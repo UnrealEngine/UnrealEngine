@@ -80,6 +80,30 @@ static UAnimSequenceTransformProviderData* CreatePerMeshTransformProvider(
 	return PerMeshProvider;
 }
 
+static const UMetaHumanItemPipeline* GetDefaultItemPipelineForSlot(FMetaHumanCrowdEditorPipelineLocals& Locals, FName RealSlotName, TSubclassOf<UMetaHumanItemPipeline> ExpectedClass)
+{
+	// Store default pipelines on Locals to prevent them from being GCed during the build
+	TObjectPtr<const UMetaHumanItemPipeline>& DefaultPipeline = Locals.SlotNameToDefaultPipeline.FindOrAdd(RealSlotName);
+	if (DefaultPipeline)
+	{
+		// Expect exact class match, as this shouldn't be called for the same slot with a different expected class
+		check(DefaultPipeline->GetClass() == ExpectedClass);
+
+		return DefaultPipeline;
+	}
+
+	UMetaHumanItemPipeline* NewPipeline = NewObject<UMetaHumanItemPipeline>(GetTransientPackageAsObject(), ExpectedClass, NAME_None, RF_Transient);
+	// We can't just return ItemPipelineClass's default object, because the editor pipeline has to 
+	// be created as a subobject of it, and because the two classes usually come from different 
+	// modules, having the CDOs intertwined causes issues.
+	NewPipeline->SetDefaultEditorPipeline();
+
+	// Assign back to the map
+	DefaultPipeline = NewPipeline;
+
+	return DefaultPipeline;
+}
+
 static bool IsGroomSlot(const UMetaHumanCharacterPipelineSpecification* Spec, FName SlotName)
 {
 	const TOptional<FName> RealSlotName = Spec->ResolveRealSlotName(SlotName);
@@ -137,9 +161,18 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	TStrongObjectPtr<UMetaHumanStructHost> LocalsHost = TStrongObjectPtr(NewObject<UMetaHumanStructHost>());
 	FMetaHumanCrowdEditorPipelineLocals& Locals = LocalsHost->Struct.InitializeAs<FMetaHumanCrowdEditorPipelineLocals>();
 
-	// The collection's own build output
-	FMetaHumanPipelineBuiltData& CollectionBuildData = BuiltData->PaletteBuiltData.ItemBuiltData.Edit().Add(FMetaHumanPaletteItemPath());
-	FMetaHumanCrowdCollectionBuildOutput& CollectionBuildOutput = CollectionBuildData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionBuildOutput>();
+	// The Collection's own build output
+	//
+	// The reference is invalidated when item built data is added, so don't keep it
+	{
+		FMetaHumanPipelineBuiltData& CollectionBuildData = BuiltData->PaletteBuiltData.ItemBuiltData.Edit().Add(FMetaHumanPaletteItemPath::Collection);
+		CollectionBuildData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionBuildOutput>();
+	}
+	// Use this accessor to get a fresh reference to the Collection's build output
+	auto GetCollectionBuildOutput = [BuiltData]() -> FMetaHumanCrowdCollectionBuildOutput&
+	{
+		return BuiltData->PaletteBuiltData.ItemBuiltData.MutableView()[FMetaHumanPaletteItemPath::Collection].BuildOutput.GetMutable<FMetaHumanCrowdCollectionBuildOutput>();
+	};
 
 	if (!TargetSkeleton)
 	{
@@ -178,7 +211,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 		if (!ItemPipeline)
 		{
-			ItemPipeline = GetDefault<UMetaHumanCrowdCharacterPipeline>();
+			ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetDefaultItemPipelineForSlot(
+				Locals, UMetaHumanCrowdPipeline::HeadSlotName, UMetaHumanCrowdCharacterPipeline::StaticClass());
 		}
 
 		const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
@@ -271,7 +305,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 		if (!ItemPipeline)
 		{
-			ItemPipeline = GetDefault<UMetaHumanCrowdCharacterPipeline>();
+			ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetDefaultItemPipelineForSlot(
+				Locals, UMetaHumanCrowdPipeline::BodySlotName, UMetaHumanCrowdCharacterPipeline::StaticClass());
 		}
 
 		const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
@@ -352,7 +387,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		{
 			if (!ItemPipeline)
 			{
-				ItemPipeline = GetDefault<UMetaHumanCrowdOutfitPipeline>();
+				ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetDefaultItemPipelineForSlot(
+					Locals, *RealSlotName, UMetaHumanCrowdOutfitPipeline::StaticClass());
 			}
 
 			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
@@ -405,7 +441,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		{
 			if (!ItemPipeline)
 			{
-				ItemPipeline = GetDefault<UMetaHumanCrowdGroomPipeline>();
+				ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetDefaultItemPipelineForSlot(
+					Locals, *RealSlotName, UMetaHumanCrowdGroomPipeline::StaticClass());
 			}
 
 			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
@@ -481,7 +518,6 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	// Phase 2: CrowdBodyMerge on geometry bundles
 	// -------------------------------------------------------------------------
 
-	CollectionBuildOutput.bBodyGeometryMergedOntoClothing = false;
 	if (Params.Collection->GetQuality() == EMetaHumanCharacterPaletteBuildQuality::Production
 		&& bApplyHiddenFaceMaps)
 	{
@@ -596,7 +632,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			const FString DebugImagePath = FPaths::ProjectSavedDir() / FString::Printf(TEXT("SlotOwnership_%s.png"), *Params.Collection->GetName());
 
 			CrowdBodyMerge::MergeBodyOntoOutfits(BodyBundlePtrMap, SlotArray, LODIndicesToProcess, TargetSkeleton, DebugImagePath);
-			CollectionBuildOutput.bBodyGeometryMergedOntoClothing = true;
+			GetCollectionBuildOutput().bBodyGeometryMergedOntoClothing = true;
 		}
 	}
 
@@ -641,7 +677,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		FMetaHumanCrowdCollectionBodyBuildOutput& BodyBuildOutput = BodyCollectionBuildOutputs.FindOrAdd(BodyPair.Key);
 
 		// Skip instanced body mesh if body geometry was merged onto clothing
-		if (!CollectionBuildOutput.bBodyGeometryMergedOntoClothing)
+		if (!GetCollectionBuildOutput().bBodyGeometryMergedOntoClothing)
 		{
 			CrowdEditorUtilities::FMeshConstructionParams InstancedBodyParams;
 			InstancedBodyParams.LODsToKeep = InstancedBodyLODs;
@@ -963,14 +999,14 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			ApplyEntrySettings(AnimEntry, MergedAnimSequence);
 
 			Locals.AnimSequencePerEntry.Add(AnimEntry.Name, FMetaHumanCrowdBakedAnimEntry{ AnimEntry, MergedAnimSequence });
-			CollectionBuildOutput.SharedAnimBPAnimations.Add(AnimEntry.Name, MergedAnimSequence);
+			GetCollectionBuildOutput().SharedAnimBPAnimations.Add(AnimEntry.Name, MergedAnimSequence);
 
 			// Register the shared merged animation in the collection-level metadata so it gets
 			// saved with the collection. Re-fetch the entry rather than using the reference
 			// captured at the top of BuildCollection: CollectionBuildData lives inside a TArray
 			// (ItemBuiltData.SortedElements) and IntegrateItemBuiltData() calls during earlier
 			// item loops can reallocate that array, invalidating the reference.
-			if (FMetaHumanPipelineBuiltData* CollectionBuildDataEntry = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(FMetaHumanPaletteItemPath()))
+			if (FMetaHumanPipelineBuiltData* CollectionBuildDataEntry = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(FMetaHumanPaletteItemPath::Collection))
 			{
 				const FString SharedAnimAssetName = FString::Format(TEXT("AS_{0}"), { AnimEntry.Name.ToString() });
 				CollectionBuildDataEntry->Metadata.Emplace(

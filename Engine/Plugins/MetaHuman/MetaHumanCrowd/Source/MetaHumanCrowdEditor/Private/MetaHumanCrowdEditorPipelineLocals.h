@@ -91,4 +91,8 @@ public:
 	/** Merged animation cache keyed by config entry name. */
 	UPROPERTY()
 	TMap<FName, FMetaHumanCrowdBakedAnimEntry> AnimSequencePerEntry;
+
+	/** Default pipelines for any items that don't have a pipeline */
+	UPROPERTY()
+	TMap<FName, TObjectPtr<const UMetaHumanItemPipeline>> SlotNameToDefaultPipeline;
 };
