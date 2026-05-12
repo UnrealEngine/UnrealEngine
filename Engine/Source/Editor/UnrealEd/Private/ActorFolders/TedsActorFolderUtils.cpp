@@ -231,37 +231,4 @@ namespace UE::Editor::DataStorage::ActorFolders
 			return FMapKey(static_cast<uint64>(HashCombine(GetTypeHash(Folder.GetRootObject()), GetTypeHash(Folder))));
 		}
 	}
-	
-	void FixupActorPostDuplicate(AActor* Actor)
-	{
-		using namespace UE::Editor::DataStorage;
-	
-		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-		{
-			FFolder ParentFolder = Actor->GetFolder();
-			
-			RowHandle FolderRow = LookupMappedRow(Storage, ParentFolder);
-
-			// If the parent folder has the duplicate event column, it was also part of the duplicate operation and we want to actor to be
-			// contained by the duplicate folder instead of the original folder, so follow the redirector.
-			
-			// Pre-Duplicate:
-			// Folder
-			//  - Actor
-			
-			// Post Duplicate:
-			// Folder
-			//  - Actor
-			// Folder1
-			//  - Actor1
-			if (FFolderDuplicateEventColumn* Column = Storage->GetColumn<FFolderDuplicateEventColumn>(FolderRow))
-			{
-				// Make sure actor has the same root object before updating path
-				if (Actor->GetFolderRootObject() == Column->DuplicatedFolder.GetRootObject())
-				{
-					Actor->SetFolderPath_Recursively(Column->DuplicatedFolder.GetPath());
-				}
-			}
-		}
-	}
 }

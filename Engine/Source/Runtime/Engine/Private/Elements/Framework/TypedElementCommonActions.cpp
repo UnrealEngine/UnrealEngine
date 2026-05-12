@@ -322,8 +322,7 @@ bool UTypedElementCommonActions::CutOrCopyNormalizedElements(const FTypedElement
 	return bHasExportedSomething;
 }
 
-bool UTypedElementCommonActions::CutSelectedElements(UTypedElementSelectionSet* SelectionSet, UWorld* World, 
-	const FTypedElementDeletionOptions& DeletionOptions, FString* OptionalOutputString)
+bool UTypedElementCommonActions::CutSelectedElements(UTypedElementSelectionSet* SelectionSet, UWorld* World, const FTypedElementDeletionOptions& DeletionOptions)
 {
 	if (!SelectionSet || !World)
 	{
@@ -331,13 +330,13 @@ bool UTypedElementCommonActions::CutSelectedElements(UTypedElementSelectionSet* 
 	}
 
 	FTypedElementListRef NormalizedElements = SelectionSet->GetNormalizedSelection(FTypedElementSelectionNormalizationOptions());
-	return CutNormalizedElements(NormalizedElements, World, SelectionSet, DeletionOptions, OptionalOutputString);
+	return CutNormalizedElements(NormalizedElements, World, SelectionSet, DeletionOptions);
 }
 
 bool UTypedElementCommonActions::CutNormalizedElements(const FTypedElementListConstPtr& ElementListPtr, UWorld* World, 
-	UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& DeletionOptions, FString* OptionalOutputString)
+	UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& DeletionOptions)
 {
-	return CutOrCopyNormalizedElements(ElementListPtr, OptionalOutputString, [World, InSelectionSet, &DeletionOptions]
+	return CutOrCopyNormalizedElements(ElementListPtr, nullptr, [World, InSelectionSet, &DeletionOptions]
 		(FTypedElementCommonActionsCustomization& CommonActionsCustomization, ITypedElementWorldInterface& WorldInterface, 
 			const TArray<FTypedElementHandle>& ElementsIn, FStringOutputDevice& Output)
 		{

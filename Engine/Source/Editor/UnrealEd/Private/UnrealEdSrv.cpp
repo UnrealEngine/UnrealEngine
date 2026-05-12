@@ -1528,52 +1528,16 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 		{
 			return true;
 		}
-		
-		// There are a few different cases that can happen here:
-		// 1. If TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled() is enabled, actors and components go through the common actions
-		//	  If not, they go through the legacy code path
-		// 2. If TEDS.Feature.Folders.TypedElements is enabled, folders go through common actions
-		//    If not, folders rely on delegates like OnEditCutActorsBegin to get copied by the Scene Outliner widget
 
-		// Since different copy paths for folders/actors/components can end up overwriting each other depending on what is enabled if we directly 
-		// modify the clipboard, we create a temporary buffer instead to append to
-		FString CopyBuffer;
-		const FScopedTransaction Transaction(TransactionName);
-	
-		// Keep track of whether the actor cut begin delegate was fired along the various code paths so we can also fire the cut end delegate
-		bool bActorCutBeginDelegateFired = false;
+		bool bExportedViaCommonActions = false;
 		
-		// When typed elements copy paste is enabled for actors, we don't need to go through the legacy cut path for actors or components
-		if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
-		{
-			// Do nothing
-		}
-		else
-		{
-			if (bComponentsSelected)
-			{
-				edactCopySelected(InWorld, &CopyBuffer);
-				const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
-				edactDeleteSelected(InWorld, true, bCheckRef, bCheckRef);
-			}
-			else
-			{
-				FEditorDelegates::OnEditCutActorsBegin.Broadcast();
-				bActorCutBeginDelegateFired = true;
-				const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
-				CopySelectedActorsToClipboard(InWorld, true, false /*bIsMove*/, bCheckRef, &CopyBuffer);
-			}
-		}
-		
-		// Unlike copy, we first go through the legacy path for actors and then the common actions for folders (if enabled). This because if we 
-		// cut (copy+delete) the folder first and then cut the actor it does not have a parent folder anymore to copy onto the clipboard, which leads
-		// to incorrect data on paste
 		if (UTypedElementCommonActions* CommonActions = GetLevelEditorCommonActions())
 		{
-			FString CommonActionsCopyBuffer;
 			// End drags to avoid deleting something out from under one.
 			FSlateApplication::Get().CancelDragDrop();
 					
+			const FScopedTransaction Transaction(TransactionName);
+
 			const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
 			FTypedElementDeletionOptions Options;
 			Options
@@ -1581,22 +1545,33 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 				.SetWarnAboutSoftReferences(bCheckRef);
 
 			UTypedElementSelectionSet* SelectionSet = GetLevelEditorSelectionSet();
-			CommonActions->CutSelectedElements(SelectionSet, InWorld, Options, &CommonActionsCopyBuffer);
-			CopyBuffer.Append(CommonActionsCopyBuffer);
+			bExportedViaCommonActions = CommonActions->CutSelectedElements(SelectionSet, InWorld, Options);
 		}
-		
-		// Append all the copy contents so far into one buffer and then copy to clipboard
-		if (!CopyBuffer.IsEmpty())
+	
+
+		// As with copy, bExportedViaCommonActions would be false when TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled()
+		//  returns false inside an actor/component common actions customization, falling into this legacy path.
+		if (bExportedViaCommonActions)
 		{
-			FPlatformApplicationMisc::ClipboardCopy(*CopyBuffer);
+			// Do nothing
 		}
-		
-		// This delegate was fired after the contents were copied onto the clipboard in the past, so we fire it at the end
-		if (bActorCutBeginDelegateFired)
+		else if (bComponentsSelected)
 		{
+			// Same transaction language used in CopySelectedActorsToClipboard below
+			const FScopedTransaction Transaction(TransactionName);
+
+			edactCopySelected(InWorld);
+			const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
+			edactDeleteSelected(InWorld, true, bCheckRef, bCheckRef);
+		}
+		else
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "Cut", "Cut"));
+			FEditorDelegates::OnEditCutActorsBegin.Broadcast();
+			const bool bCheckRef = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
+			CopySelectedActorsToClipboard(InWorld, true, false /*bIsMove*/, bCheckRef);
 			FEditorDelegates::OnEditCutActorsEnd.Broadcast();
 		}
-		
 	}
 	else if( FParse::Command(&Str,TEXT("COPY")) )
 	{
@@ -1605,58 +1580,28 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 			return true;
 		}
 		
-		// There are a few different cases that can happen here:
-		// 1. If TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled() is enabled, actors and components go through the common actions
-		//	  If not, they go through the legacy code path
-		// 2. If TEDS.Feature.Folders.TypedElements is enabled, folders go through common actions
-		//    If not, folders rely on delegates like OnEditCutActorsBegin to get copied by the Scene Outliner widget
-
-		// Since different copy paths for folders/actors/components can end up overwriting each other depending on what is enabled if we directly 
-		// modify the clipboard, we create a temporary buffer instead to append to
-		FString CopyBuffer;
+		bool bExportedViaCommonActions = false;
 		if (UTypedElementCommonActions* CommonActions = GetLevelEditorCommonActions())
 		{
 			UTypedElementSelectionSet* SelectionSet = GetLevelEditorSelectionSet();
-			CommonActions->CopySelectedElementsToString(SelectionSet, CopyBuffer);
+			bExportedViaCommonActions = CommonActions->CopySelectedElements(SelectionSet);
 		}
-		
-		// Keep track of whether the actor copy begin delegate was fired along the various code paths so we can also fire the copy end delegate
-		bool bActorCopyBeginDelegateFired = false;
-		
-		// When typed elements copy paste is enabled for actors, we don't need to go through the legacy cut path for actors or components
-		if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+
+		// Legacy code path
+		// The customization for the common actions of level editor for both components and actors prevent copy/pasting via typed elements
+		// Therefore we would fall into this legacy system
+		if (bExportedViaCommonActions)
 		{
-			// do nothing
+			// Do nothing
+		}
+		else if (bComponentsSelected)
+		{
+			edactCopySelected(InWorld);
 		}
 		else
 		{
-			FString LegacyCopyBuffer;
-			if (bComponentsSelected)
-			{
-				edactCopySelected(InWorld, &LegacyCopyBuffer);
-			}
-			else
-			{
-				FEditorDelegates::OnEditCopyActorsBegin.Broadcast();
-				bActorCopyBeginDelegateFired = true;
-				CopySelectedActorsToClipboard(InWorld, false, true, true, &LegacyCopyBuffer);
-			}
-			
-			// The old paste logic for actors and folders combined relies on the actor copy being first in the clipboard for some reason
-			// So we append the common actions copy buffer to the end of the legacy copy buffer and then do a swap
-			LegacyCopyBuffer.Append(CopyBuffer);
-			Swap(CopyBuffer, LegacyCopyBuffer);
-		}
-		
-		// Append all the copy contents so far into one buffer and then copy to clipboard
-		if (!CopyBuffer.IsEmpty())
-		{
-			FPlatformApplicationMisc::ClipboardCopy(*CopyBuffer);
-		}
-		
-		// This delegate was fired after the contents were copied onto the clipboard in the past, so we fire it at the end
-		if (bActorCopyBeginDelegateFired)
-		{
+			FEditorDelegates::OnEditCopyActorsBegin.Broadcast();
+			CopySelectedActorsToClipboard(InWorld, false);
 			FEditorDelegates::OnEditCopyActorsEnd.Broadcast();
 		}
 	}
@@ -1668,13 +1613,6 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 		}
 		
 		bool bPastedViaCommonActions = false;
-		bool bClipboardCopyFailed = false;
-		
-		// Single transaction for all paste code paths, since similar to copy/cut the actual contents of the paste depend on the various
-		// legacy code paths and enabled cvars for actors/components/folders to determine whether common actions or legacy code paths are used. 
-		// But we want a single transaction for all of those to ensure that an undo reverts all of them at once
-		const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "Paste", "Paste"));
-		
 		if (UTypedElementCommonActions* CommonActions = GetLevelEditorCommonActions())
 		{
 			FString ClipboardPaste;
@@ -1686,6 +1624,7 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 				bool bPasteAtLocation = false;
 				FVector PasteLocation = FVector::ZeroVector;
 				FString TempStr;
+				FText TransDescription = NSLOCTEXT("UnrealEd", "Paste", "Paste");
 				if (FParse::Value(Str, TEXT("TO="), TempStr))
 				{
 					if (!FCString::Strcmp(*TempStr, TEXT("HERE")))
@@ -1696,16 +1635,20 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 						FVector SaveClickLocation = FActorPositioning::GetSnappedSurfaceAlignedTransform(PositioningData).GetLocation();
 								
 						PasteLocation = SaveClickLocation;
+						TransDescription = NSLOCTEXT("UnrealEd", "PasteHere", "Paste Here");
 					}
 					else
 					{
 						if (!FCString::Strcmp(*TempStr, TEXT("ORIGIN")))
 						{
 							bPasteAtLocation = false;
+							TransDescription = NSLOCTEXT("UnrealEd", "PasteToWorldOrigin", "Paste To World Origin");
 						}
 					}
 				}
 						
+						
+				const FScopedTransaction Transaction(TransDescription);
 				FTypedElementPasteOptions Options;
 				Options.SelectionSetToModify = SelectionSet;
 				Options.bPasteAtLocation = bPasteAtLocation;
@@ -1718,11 +1661,11 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 				// Grabbing clipboard contents can fail on some platforms if another program has the lock.
 				// Our HAL doesn't expose that though.  If the clipboard is empty then fail to go the legacy path (which internally will
 				// retry the clipboard - this MAY succeed and we don't want to go down that path if it does).
-				bClipboardCopyFailed = true;
+				bPastedViaCommonActions = true;
 			}
 		}
 
-		if (bClipboardCopyFailed || (bPastedViaCommonActions && TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled()))
+		if (bPastedViaCommonActions)
 		{
 			// do nothing
 		}
@@ -1730,6 +1673,7 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 		{ 
 			if (bComponentsSelected)
 			{
+				const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "PasteComponents", "Paste Components"));
 				edactPasteSelected(InWorld, false, false, true);
 			}
 			else
@@ -1756,6 +1700,7 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 					}
 				}
 
+				const FScopedTransaction Transaction(TransDescription);
 				FEditorDelegates::OnEditPasteActorsBegin.Broadcast();
 				PasteSelectedActorsFromClipboard(InWorld, TransDescription, PasteTo);
 				FEditorDelegates::OnEditPasteActorsEnd.Broadcast();
