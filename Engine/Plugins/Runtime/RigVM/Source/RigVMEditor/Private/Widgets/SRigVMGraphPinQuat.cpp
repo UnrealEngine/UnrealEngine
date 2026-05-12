@@ -40,7 +40,7 @@ TSharedRef<SWidget>	SRigVMGraphPinQuat::GetDefaultValueWidget()
 
 TOptional<FRotator> SRigVMGraphPinQuat::GetRotator() const
 {
-	if(ModelPin)
+	if(IsValid(ModelPin))
 	{
 		const FString DefaultValue = ModelPin->GetDefaultValueStoredByUserInterface();
 		if(!DefaultValue.IsEmpty())
