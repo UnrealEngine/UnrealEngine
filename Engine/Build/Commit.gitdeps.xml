@@ -95552,6 +95552,12 @@
     <File Name="Engine/Plugins/Media/MediaPlayerEditor/Content/tab_player_16x.png" Hash="37aacabfb4a652d958cf219ff6d0acf28265d077" />
     <File Name="Engine/Plugins/Media/MediaPlayerEditor/Content/tab_playlist_16x.png" Hash="ebbef43c56317732d9244597e62c5b8d89d5ce34" />
     <File Name="Engine/Plugins/Media/MediaPlayerEditor/Content/tab_stats_16x.png" Hash="99ab5f3000f5785b18a3ee4b213672364f78d839" />
+    <File Name="Engine/Plugins/Media/MediaProfile/Resources/MediaProfile.svg" Hash="15dae71c6040d82d93a7e6aacf070455b00523b4" />
+    <File Name="Engine/Plugins/Media/MediaProfile/Resources/MediaProfile_64x.png" Hash="4826b4085774bf5f7040eb601d846f73cd010aef" />
+    <File Name="Engine/Plugins/Media/MediaProfile/Resources/ProxyMediaOutput_16x.png" Hash="66b50047824fdd462b04b60cf55c275294d7af0d" />
+    <File Name="Engine/Plugins/Media/MediaProfile/Resources/ProxyMediaOutput_64x.png" Hash="e578e642edc97399c8d795de5d1bdd38cf1cc65a" />
+    <File Name="Engine/Plugins/Media/MediaProfile/Resources/ProxyMediaSource_16x.png" Hash="715dc48ee7a8001f65b54e100a93cba81d6dec42" />
+    <File Name="Engine/Plugins/Media/MediaProfile/Resources/ProxyMediaSource_64x.png" Hash="f454c266ec91535284c55279e5caaaf24ced894a" />
     <File Name="Engine/Plugins/Media/MediaViewer/Content/M_TextureMip.uasset" Hash="3da1354a312ac0b2b0a21cc450790107fb5a5b39" />
     <File Name="Engine/Plugins/Media/MediaViewer/Content/color-chip.svg" Hash="32114dc3606beeed733d9e1ff1152c75d64cc429" />
     <File Name="Engine/Plugins/Media/MediaViewer/Resources/Icon128.png" Hash="534812f04c039e3202f3e53667fd46a87a4ca442" />

@@ -5,11 +5,11 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
-#define UE_API MEDIAFRAMEWORKUTILITIESEDITOR_API
+#define UE_API MEDIAPROFILEEDITOR_API
 
 class SWidget;
 
-namespace UE::MediaFrameworkUtilities::Menus
+namespace UE::MediaProfile::Menus
 {
 	/**
 	 * If there is an existing media profile set as the current profile, opens that media profile in the media profile editor.

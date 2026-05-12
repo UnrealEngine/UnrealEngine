@@ -4,12 +4,14 @@
 
 #include "PropertyCustomizationHelpers.h"
 
+#define UE_API MEDIAPROFILEEDITOR_API
+
 class UMediaProfile;
 
 /**
  * A SObjectPropertyEntryBox for picking a texture that adds a dropdown for picking the media texture from a media source in the active media profile
  */
-class MEDIAFRAMEWORKUTILITIESEDITOR_API SMediaProfileSourceTexturePicker : public SObjectPropertyEntryBox
+class SMediaProfileSourceTexturePicker : public SObjectPropertyEntryBox
 {
 public:
 	DECLARE_DELEGATE_TwoParams(FOnMediaSourceSelected, UMediaProfile* /* InMediaProfile */, int32 /* InMediaSourceIndex */);
@@ -30,7 +32,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 	/** Constructs the dropdown menu that shows all the media sources in the active media profile */
@@ -52,3 +54,5 @@ private:
 	/** Raised when a media source is selected */
 	FOnMediaSourceSelected OnMediaSourceSelected;
 };
+
+#undef UE_API
