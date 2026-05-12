@@ -553,8 +553,13 @@ public:
 
 	struct FRecomputeTangentSection
 	{
+		// The section participates in the recompute-tangents passes (per-triangle scatter + per-vertex resolve).
 		uint32 bEnable                  : 1  = 0;
-		uint32 bEnableIntermediate      : 1  = 0;
+		// The section blends the recomputed tangent with the originally-skinned tangent using a vertex-color mask channel.
+		// When set, the skinned tangent is preserved in a separate IntermediateTangents buffer so the vertex pass can lerp.
+		// When clear (channel == None), the recompute pass overwrites the tangent buffer directly.
+		uint32 bBlendUsingVertexColor   : 1  = 0;
+		// Offset into the shared IntermediateAccumulatedTangents (atomic int) scratch buffer for this section's vertices.
 		uint32 IntermediateBufferOffset : 30 = 0;
 	};
 
@@ -1679,20 +1684,34 @@ void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
 
 		if (EnumHasAnyFlags(DispatchData.DispatchFlags, EGPUSkinCacheDispatchFlags::Position))
 		{
-			if (DispatchData.RecomputeTangents.Section.bEnableIntermediate || DispatchData.RecomputeTangents.Section.bEnable)
+			if (DispatchData.RecomputeTangents.Section.bEnable)
 			{
 				DispatchData.DispatchFlags |= EGPUSkinCacheDispatchFlags::RecomputeTangents;
-			}
 
-			if (DispatchData.RecomputeTangents.Section.bEnableIntermediate)
-			{
-				DispatchData.RecomputeTangents.IntermediateTangentBuffer = DispatchData.PositionTracker.GetIntermediateTangentBuffer();
 				DispatchData.RecomputeTangents.IntermediateAccumulatedTangentBuffer = DispatchData.PositionTracker.GetIntermediateAccumulatedTangentBuffer();
+				check(DispatchData.RecomputeTangents.IntermediateAccumulatedTangentBuffer);
 
-				check(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
+				// The IntermediateTangents (skinned-tangent copy) buffer only exists when at least one section in the
+				// entry uses vertex-color blending, but it's allocated entry-wide. Only wire it up for sections that
+				// actually blend; sections without blending let skinning write straight to the final TangentBuffer.
+				//
+				// In both cases, the triangle pass reads the post-skinning tangents (via GetActiveTangentRWBuffer)
+				// to obtain the original tangent-basis orientation sign. That buffer must be transitioned to SRV.
+				if (DispatchData.RecomputeTangents.Section.bBlendUsingVertexColor)
+				{
+					DispatchData.RecomputeTangents.IntermediateTangentBuffer = DispatchData.PositionTracker.GetIntermediateTangentBuffer();
+					check(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
 
-				TaskData.Transitions.Skinning.Write.Emplace(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
-				TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
+					TaskData.Transitions.Skinning.Write.Emplace(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
+					TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.RecomputeTangents.IntermediateTangentBuffer);
+				}
+				else
+				{
+					// Skinning wrote into the final TangentBuffer; the triangle pass reads it as SRV, then the parallel
+					// dispatcher transitions it back to UAV (via TangentBuffers) for the vertex pass to overwrite.
+					TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.TangentBuffer);
+				}
+
 				TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.PositionBuffer);
 
 				if (GRecomputeTangentsParallelDispatch)
@@ -2078,15 +2097,15 @@ void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntr
 					if (LodData.MultiSizeIndexContainer.GetIndexBuffer() && (SkinCacheRecomputeTangents == 1 || RenderSection.bRecomputeTangent))
 					{
 						RecomputeTangentSection.bEnable = true;
+						RecomputeTangentSection.IntermediateBufferOffset = IntermediateAccumulatedTangentBufferSize;
+						IntermediateAccumulatedTangentBufferSize += RenderSection.GetNumVertices();
 
+						// The IntermediateTangents (skinned-tangent copy) buffer is only needed when the per-vertex pass
+						// has to blend the recomputed tangent with the original skinned tangent via a vertex-color mask.
 						if (RenderSection.RecomputeTangentsVertexMaskChannel < ESkinVertexColorChannel::None)
 						{
 							BufferBits |= EGPUSkinCacheBufferBits::IntermediateTangents;
-
-							RecomputeTangentSection.bEnableIntermediate = true;
-							RecomputeTangentSection.IntermediateBufferOffset = IntermediateAccumulatedTangentBufferSize;
-
-							IntermediateAccumulatedTangentBufferSize += RenderSection.GetNumVertices();
+							RecomputeTangentSection.bBlendUsingVertexColor = true;
 						}
 					}
 				}
@@ -2102,7 +2121,9 @@ void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntr
 	// Try to allocate a new entry
 	if (!InOutEntry)
 	{
-		check(!IntermediateAccumulatedTangentBufferSize || EnumHasAnyFlags(BufferBits, EGPUSkinCacheBufferBits::IntermediateTangents));
+		// If we're allocating the IntermediateTangents (skinned-tangent copy) buffer, we must also be allocating
+		// the accumulator buffer — the blend path is a strict superset of the plain recompute path.
+		check(!EnumHasAnyFlags(BufferBits, EGPUSkinCacheBufferBits::IntermediateTangents) || IntermediateAccumulatedTangentBufferSize > 0);
 
 		FRWBuffersAllocationInitializer Initializer
 		{
