@@ -35,7 +35,10 @@
 
 #include "GameProjectGenerationModule.h"
 
+#include "ActorFolders/TypedElements/ActorFolderTypedElementInterfaces.h"
+#include "ActorFolders/TypedElements/ActorFolderTypedElementSupport.h"
 #include "EditorActorFolders.h"
+#include "Elements/Framework/TypedElementRegistry.h"
 
 #include "IVREditorModule.h"
 
@@ -259,6 +262,19 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 
 	// Set up the actor folders singleton
 	FActorFolders::Get();
+	
+	// Register the typed elements interfaces for actor folders
+	{
+		using namespace UE::Editor::ActorFolders;
+		if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+		{
+			Registry->RegisterElementType<FActorFolderElementData, true>(NAME_ActorFolder);
+			Registry->RegisterElementInterface<ITypedElementSelectionInterface>(NAME_ActorFolder, NewObject<UActorFolderElementSelectionInterface>());
+			Registry->RegisterElementInterface<ITedsTypedElementBridgeInterface>(NAME_ActorFolder, NewObject<UActorFolderTypedElementBridgeInterface>());
+			Registry->RegisterElementInterface<ITypedElementWorldInterface>(NAME_ActorFolder, NewObject<UActorFolderElementWorldInterface>());
+		}
+	}
+	
 	if (!Internal::EditorModeToolsSingleton.IsValid())
 	{
 		Internal::EditorModeToolsSingleton = MakeShared<Internal::FLevelEditorModeTools>();
