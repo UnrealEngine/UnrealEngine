@@ -32,6 +32,7 @@
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Editor.h"
 #include "ActorDesc/TedsActorDescColumns.h"
+#include "TedsOutlinerHelpers.h"
 #include "Operations/DragAndDrop/RegisterDropOperations.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -131,25 +132,30 @@ void FTedsOutlinerModule::StartupModule()
 	TedsOutlinerTabName = TEXT("LevelEditorTedsOutliner");
 	RegisterLevelEditorTedsOutlinerTab();
 
-	// Register generic (non-SceneGraph) drop operations on the TEDS Outliner once the editor is up.
-	// SceneGraph-specific drop ops live in EntityEditor and are registered there separately when EntityFramework is enabled.
-	EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddLambda([](double)
+	auto OnDataStorage = [this]
 	{
-		using namespace UE::Editor::DataStorage;
-		if (!AreEditorDataStorageFeaturesEnabled())
-		{
-			return;
+		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (Storage)
+	{
+			Operations::RegisterDropOperations(*Storage);
 		}
-		if (ICoreProvider* StorageLocal = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	};
+	
+	if (AreEditorDataStorageFeaturesEnabled())
 		{
-			Operations::RegisterDropOperations(*StorageLocal);
+		OnDataStorage();
 		}
-	});
+	else
+		{
+		// Register generic (non-SceneGraph) drop operations on the TEDS Outliner once the editor is up.
+		// SceneGraph-specific drop ops live in EntityEditor and are registered there separately when EntityFramework is enabled.
+		EditorInitializedHandle = OnEditorDataStorageFeaturesEnabled().AddLambda(OnDataStorage);
+		}
 }
 
 void FTedsOutlinerModule::ShutdownModule()
 {
-	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
+	OnEditorDataStorageFeaturesEnabled().Remove(EditorInitializedHandle);
 	UnregisterLevelEditorTedsOutlinerTab();
 	IModuleInterface::ShutdownModule();
 }
@@ -184,6 +190,15 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 	if (CVarUseNewRevisionControlWidgets->GetBool())
 	{
 		OutColumns.Add(FTypedElementPackageReference::StaticStruct());
+		if (Storage)
+		{
+			Helpers::AddTedsColumnMappingToOutlinerColumn(Storage, FTypedElementPackageReference::StaticStruct(),
+				FSceneOutlinerBuiltInColumnTypes::SourceControl());
+		}
+	}
+	else if(Storage)
+	{
+		Helpers::RemoveTedsColumnMappingToOutlinerColumn(Storage, FTypedElementPackageReference::StaticStruct());
 	}
 
 	TMap<TWeakObjectPtr<const UScriptStruct>, FTedsOutlinerColumnParams> OutColumnParams
@@ -200,6 +215,7 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 		{FTedsActorSocketColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
 		{FUObjectIdNameColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
 		{FTedsActorUncachedLightsTag::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
+		{FTypedElementPackageReference::StaticStruct(), FTedsOutlinerColumnParams(EColumnPriorityGroup::Right)}
 	};
 	
 	return FTedsOutlinerColumnDescription(OutColumns, OutColumnParams);
