@@ -347,6 +347,15 @@ TArray<FName> UAttributePaintTool::GetChannelOptions()
 	return {};
 }
 
+void UAttributePaintTool::InitializeAttributes()
+{
+	Super::InitializeAttributes();
+	
+	// The base class issues a user warning if no attributes are present. For MeshPartition channels
+	// this warning is not applicable, so clear those warnings explicitly after each call to InitializeAttributes().
+	GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserWarning);
+}
+
 UMeshSurfacePointTool* UAttributePaintToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
 	MeshPartition::UAttributePaintTool* Tool = NewObject<MeshPartition::UAttributePaintTool>(SceneState.ToolManager);

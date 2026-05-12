@@ -373,7 +373,7 @@ protected:
 	bool bVisibleAttributeValid = false;
 	int32 PendingNewSelectedIndex = -1;
 	
-	UE_API void InitializeAttributes();
+	UE_API virtual void InitializeAttributes();
 	UE_API void StoreCurrentAttribute();
 	UE_API void UpdateVisibleAttribute();
 	UE_API void UpdateSelectedAttribute(int32 NewSelectedIndex);
