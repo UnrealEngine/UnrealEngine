@@ -72,7 +72,7 @@ FString UAnimGraphNode_Slot::GetNodeCategory() const
 void UAnimGraphNode_Slot::BakeDataDuringCompilation(class FCompilerResultsLog& MessageLog)
 {
 	UAnimBlueprint* AnimBlueprint = GetAnimBlueprint();
-	if (!GIsCookerLoadingPackage && AnimBlueprint->TargetSkeleton) // Don't modify skeleton during cook
+	if (!GIsCookerLoadingPackage && !IsRunningCookCommandlet() && AnimBlueprint->TargetSkeleton) // Don't modify skeleton during cook
 	{
 		AnimBlueprint->TargetSkeleton->RegisterSlotNode(Node.SlotName);
 	}
