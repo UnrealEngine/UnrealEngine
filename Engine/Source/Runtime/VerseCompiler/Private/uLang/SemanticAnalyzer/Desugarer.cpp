@@ -1633,17 +1633,14 @@ private:
         }
         else if (DesugaredChildren.Num())
         {
-            // We are using "Join" instead of "Concatenation" because it is over 40 times faster at this time.
-            const uLang::CSymbol JoinSymbol = _Symbols.AddChecked("Join");
-            uLang::TSRef<uLang::CExpressionBase> DesugaredChildrenTuple = WrapExpressionListInTuple(uLang::Move(DesugaredChildren), InterpolatedStringNode, false);
-            uLang::TSRef<uLang::CExprString> BlankStringLiteral = uLang::TSRef<uLang::CExprString>::New("");
-            uLang::TSRef<uLang::CExpressionBase> JoinArgs = uLang::TSRef<uLang::CExprMakeTuple>::New(uLang::Move(DesugaredChildrenTuple), uLang::Move(BlankStringLiteral));
-
-            uLang::TSRef<uLang::CExprInvocation> JoinInvocation = uLang::TSRef<uLang::CExprInvocation>::New(
-                uLang::CExprInvocation::EBracketingStyle::Parentheses,
-                uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(JoinSymbol),
-                JoinArgs);
-            return AddMapping(InterpolatedStringNode, uLang::Move(JoinInvocation));
+            // Build a left-associated chain of `+` operations across the desugared children.
+            uLang::TSRef<uLang::CExpressionBase> Result = uLang::Move(DesugaredChildren[0]);
+            for (int32_t I = 1; I < DesugaredChildren.Num(); ++I)
+            {
+                uLang::TSRef<uLang::CExprMakeTuple> Argument = uLang::TSRef<uLang::CExprMakeTuple>::New(uLang::Move(Result), uLang::Move(DesugaredChildren[I]));
+                Result = uLang::TSRef<uLang::CExprBinaryArithmetic>::New(uLang::CExprBinaryArithmetic::EOp::Add, uLang::Move(Argument));
+            }
+            return AddMapping(InterpolatedStringNode, uLang::Move(Result));
         }
         else
         {
