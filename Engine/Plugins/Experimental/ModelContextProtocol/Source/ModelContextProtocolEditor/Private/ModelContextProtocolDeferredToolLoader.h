@@ -49,8 +49,7 @@ struct FDescribeToolsetTool : IModelContextProtocolTool
 	virtual FString GetName() const override { return UE::ModelContextProtocol::DeferredToolLoader::DescribeToolsetName; }
 	virtual FString GetDescription() const override
 	{
-		return TEXT("Get detailed information about a toolset including all "
-			"tool names, descriptions, and input schemas.");
+		return TEXT("Get detailed information about a toolset including all tool names, descriptions, and input schemas.");
 	}
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override;
 	virtual FModelContextProtocolToolResult Run(const TSharedPtr<FJsonObject>& Params) override;
@@ -59,12 +58,7 @@ private:
 	FDescribeToolsetDelegate DescribeDelegate;
 };
 
-/**
- * Loads a toolset by name, registering its individual tools as native MCP tools.
- * After loading, the tools become available starting from the next client turn
- * (not in the same response as the load call).
- * Use list_toolsets to discover available toolsets.
- */
+/** Loads a toolset by name, registering its individual tools as native MCP tools and broadcasting tools/list_changed. Use list_toolsets to discover available toolsets. */
 struct FLoadToolsetTool : IModelContextProtocolTool
 {
 	explicit FLoadToolsetTool(FLoadToolsetDelegate InDelegate);
@@ -72,12 +66,7 @@ struct FLoadToolsetTool : IModelContextProtocolTool
 	virtual FString GetName() const override { return UE::ModelContextProtocol::DeferredToolLoader::LoadToolsetName; }
 	virtual FString GetDescription() const override
 	{
-		return TEXT("Load a toolset to register its tools as native MCP tools. "
-			"Use list_toolsets to discover available toolsets. "
-			"IMPORTANT: loaded tools are available starting from the next turn, "
-			"not in the same response as this call. Do not attempt to use them "
-			"in the same turn. The tool names follow the client's MCP naming "
-			"convention, not the names shown in this result.");
+		return TEXT("Load a toolset to register its tools as native MCP tools. Use list_toolsets to discover available toolsets. The tool names follow the client's MCP naming convention, not the names shown in this result.");
 	}
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override;
 	virtual FModelContextProtocolToolResult Run(const TSharedPtr<FJsonObject>& Params) override;
