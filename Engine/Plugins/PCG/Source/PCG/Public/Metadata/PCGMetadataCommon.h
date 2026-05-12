@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "PCGMetadataContainerTypes.h"
-#include "Misc/TVariant.h"
+#include "Algo/Transform.h"
+#include "UObject/ObjectPtr.h"
 
 #include "PCGMetadataCommon.generated.h"
 
@@ -330,76 +330,31 @@ struct FPCGMetadataAttributeDesc
 	static PCG_API FPCGMetadataAttributeDesc CreateFromProperty(const FProperty* InProperty);
 };
 
-/**
- * Variants to type erase chunk of data to be read/write in attributes or accessors
- */
+struct FPCGAttributeProperty
+{
+public:
+	PCG_API FPCGAttributeProperty(const FPCGMetadataAttributeDesc& InAttributeDesc);
+	PCG_API ~FPCGAttributeProperty();
+
+	PCG_API void Copy(void* DestPtr, const void* SrcPtr, int32 Count = 1) const;
+	PCG_API bool IsValid() const;
+	const FArrayProperty* GetProperty() const { return Property.Get(); }
+	bool CompressData() const { return bCompressData; }
+	bool IsPlainOldData() const { return bIsPlainOldData; }
+
+	/** Unsafe method that will apply pointer arithmetic to get to the element in the array at the specified index. */
+	PCG_API const void* GetPtrInArray(const void* InArrayStart, int32 Index) const;
+
+private:
+	TUniquePtr<FArrayProperty> Property;
+	size_t InnerElementCachedSize = 0;
+	bool bCompressData = false;
+	bool bIsPlainOldData = false;
+};
+
 namespace PCG::Private
 {
-	//////////////////////
-	// OutValues Section
-	//////////////////////
-	struct FOutValuesByValue
-	{
-		void* OutValues;
-	};
-	
-	struct FOutValuesByPtr
-	{
-		TArrayView<const void*> OutValues;
-	};
-	
-	struct FOutValuesAsArray
-	{
-		TArrayView<TTuple<const void*, int32>> OutValues;
-	};
-	
-	struct FOutValuesAsSet
-	{
-		TArrayView<FScriptSetHelper*> OutValues;
-	};
-	
-	struct FOutValuesAsMap
-	{
-		TArrayView<FScriptMapHelper*> OutValues;
-	};
-	
-	using FOutValues = TVariant<FOutValuesByValue, FOutValuesByPtr, FOutValuesAsArray, FOutValuesAsSet, FOutValuesAsMap>;
-	
-	//////////////////////
-	// InValues Section
-	//////////////////////
-	struct FInValuesByValue
-	{
-		const void* InValues = nullptr;
-		int32 Count = 0;
-	};
-
-	struct FInValuesSubset
-	{
-		const void* InValues = nullptr; // It is expected to be a FInValues underneath. Anything else will crash.
-		TArray<int32> Indices;
-	};
-
-	struct FInValuesAsArray
-	{
-		TArrayView<TTuple<const void*, int32>> InValues;
-
-		/**
-		 * In order to support conversion when we have mismatched types, this array contains the memory needed to store the temporary values. 
-		 * Note that there is not a 1:1 mapping with the InValues and that the data can and will be stolen for performance reasons
-		 */
-		TArray<FPCGArrayAccessorSetter> OwnMemory;
-	};
-
-	struct FInValuesAsSet
-	{
-		TArrayView<TArray<const void*>> InValues;
-	};
-
-	struct FInValuesAsMap
-	{
-		TArrayView<TArray<TPair<const void*, const void*>>> InValues;
-	};
-
-	using FInValues = TVariant<FInValuesByValue, FInValuesAsArray, FInValuesAsSet, FInValuesAsMap, FInValuesSubset>;
+	void CopyArray(const FArrayProperty* InProperty, void* DestPtr, const void* SrcPtr, int32 Count);
+	TOptional<int32> ComputeHash(const FProperty* InProperty, const void* InValuePtr, const int32 InCount);
+	bool CompareArrays(const FProperty* InProperty, const void* LHSPtr, const int32 LHSCount, const void* RHSPtr, const int32 RHSCount);
 }

@@ -3,14 +3,13 @@
 #pragma once
 
 #include "PCGCommon.h"
-#include "PCGMetadataCommon.h"
-#include "PCGMetadataContainerTypes.h"
 #include "PCGModule.h"
-
 #include "Helpers/PCGConcepts.h"
 #include "Helpers/PCGMetadataHelpers.h"
+#include "Metadata/PCGMetadataAccessorVariants.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
-
+#include "Metadata/PCGMetadataCommon.h"
+#include "Metadata/PCGMetadataContainerTypes.h"
 #include "Utils/PCGValueRange.h"
 
 #include "Algo/Compare.h"
@@ -35,33 +34,9 @@ struct FPCGAttributeDefaultValue;
 
 namespace PCG::Private
 {
-	void CopyArray(const FArrayProperty* InProperty, void* DestPtr, const void* SrcPtr, int32 Count);
-
 	/** Magic number for AddValues to know if we need to write to the DefaultValue or not. */
 	constexpr int32 ExistingIndexForDefaultValue = -2;
 }
-
-struct FPCGAttributeProperty
-{
-public:
-	PCG_API FPCGAttributeProperty(const FPCGMetadataAttributeDesc& InAttributeDesc);
-	PCG_API ~FPCGAttributeProperty();
-
-	PCG_API void Copy(void* DestPtr, const void* SrcPtr, int32 Count = 1);
-	PCG_API bool IsValid() const;
-
-private:
-	friend FPCGMetadataAttributeBase;
-	friend FPCGAttributeDefaultValue;
-
-	/** Unsafe method that will apply pointer arithmetic to get to the element in the array at the specified index. */
-	const void* GetPtrInArray(const void* InArrayStart, int32 Index) const;
-
-	TUniquePtr<FArrayProperty> Property;
-	size_t InnerElementCachedSize = 0;
-	bool bCompressData = false;
-	bool bIsPlainOldData = false;
-};
 
 // Simple wrapper around a raw pointer to hold the default value to mimic how it was stored in the typed attributes
 struct FPCGAttributeDefaultValue
@@ -99,7 +74,7 @@ public:
 	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	const FPCGMetadataAttributeDesc& GetAttributeDesc() const { return CachedDesc; }
-	bool DoesCompressData() const { return UnderlyingProperty && UnderlyingProperty->bCompressData; }
+	bool DoesCompressData() const { return UnderlyingProperty && UnderlyingProperty->CompressData(); }
 
 	template <typename T>
 	bool IsOfType() const
@@ -212,7 +187,7 @@ public:
 			return;
 		}
 
-		GetValues_Internal(ValueKeys, PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, OutValues.GetData()});
+		GetValues_Internal(ValueKeys, PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, OutValues.GetData(), OutValues.Num()});
 	}
 
 	template <typename T>
@@ -418,7 +393,7 @@ public:
 			return;
 		}
 
-		if (UnderlyingProperty->bCompressData)
+		if (UnderlyingProperty->CompressData())
 		{
 			SetValues(ItemKeys, InValues);
 		}
@@ -520,7 +495,7 @@ protected:
 		// Need the concept for Equals, since `AddUnique` require the operator '==` to be defined.
 		if constexpr (PCG::Concepts::CIsComparable<T, T>)
 		{
-			if (UnderlyingProperty->bCompressData && ExistingIndex == INDEX_NONE)
+			if (UnderlyingProperty->CompressData() && ExistingIndex == INDEX_NONE)
 			{
 				// Since we're getting raw values here, we might have duplicates
 				// so we should aim to remove duplicates here so we preserve our 'compress data' idea, otherwise it will break other foundational blocks (e.g. partition)
@@ -565,7 +540,7 @@ protected:
 		// Need the concept for Equals, since `AddUnique` require the operator '==` to be defined.
 		if constexpr (PCG::Concepts::CIsComparable<T, T>)
 		{
-			if (UnderlyingProperty->bCompressData && ExistingIndex == INDEX_NONE)
+			if (UnderlyingProperty->CompressData() && ExistingIndex == INDEX_NONE)
 			{
 				// Since we're getting raw values here, we might have duplicates
 				// so we should aim to remove duplicates here so we preserve our 'compress data' idea, otherwise it will break other foundational blocks (e.g. partition)

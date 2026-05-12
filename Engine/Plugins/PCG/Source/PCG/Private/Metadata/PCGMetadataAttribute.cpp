@@ -5,411 +5,6 @@
 #include "Metadata/PCGMetadataDomain.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
-#include "Serialization/ArchiveCountMem.h"
-#include "UObject/TextProperty.h"
-
-namespace PCG::Private
-{
-	class FNullArchive : public FArchive
-	{
-		//override FObjectPtr to do nothing
-		virtual FArchive& operator<<(struct FObjectPtr& Value) override
-		{
-			return *this;
-		}
-	};
-
-	/**
-	 * Equivalent of the method in PropertyBag to convert the descriptor to a property.
-	 *
-	 */
-	FProperty* CreatePropertyFromDesc(const FPCGMetadataAttributeDesc& Desc, const FFieldVariant PropertyScope)
-	{
-		// Handle array and nested containers properties
-		if (Desc.ContainerTypes.Num() > 0)
-		{
-			FProperty* Prop = nullptr; // the first created container will fill the return value, nested ones will fill the inner
-
-			// support for nested containers, i.e. : TArray<TArray<float>>
-			FFieldVariant PropertyOwner = PropertyScope;
-			FProperty** ValuePropertyPtr = &Prop;
-
-			// Create the container list
-			for (EPCGMetadataAttributeContainerTypes BagContainerType : Desc.ContainerTypes)
-			{
-				switch(BagContainerType)
-				{
-				case EPCGMetadataAttributeContainerTypes::Array:
-					{
-						// create an array property as a container for the tail
-						FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Desc.Name);
-						*ValuePropertyPtr = ArrayProperty;
-						ValuePropertyPtr = &ArrayProperty->Inner;
-						PropertyOwner = ArrayProperty;
-						break;
-					}
-				case EPCGMetadataAttributeContainerTypes::Set:
-					{
-						// create a set property as a container for the tail
-						FSetProperty* SetProperty = new FSetProperty(PropertyOwner, Desc.Name);
-						*ValuePropertyPtr = SetProperty;
-						ValuePropertyPtr = &SetProperty->ElementProp;
-						PropertyOwner = SetProperty;
-						break;
-					}
-				case EPCGMetadataAttributeContainerTypes::Map:
-					{
-						// create a map property as a container for the tail
-						FMapProperty* MapProperty = new FMapProperty(PropertyOwner, Desc.Name);
-						*ValuePropertyPtr = MapProperty;
-						ValuePropertyPtr = &MapProperty->ValueProp;
-						PropertyOwner = MapProperty;
-
-						// create the key property (container types are not supported for keys)
-						FPCGMetadataAttributeDesc KeyDesc;
-						KeyDesc.ValueType = Desc.KeyType;
-						KeyDesc.ValueTypeObject = Desc.KeyTypeObject;
-						KeyDesc.Name = Desc.Name;
-						FProperty* KeyProp = CreatePropertyFromDesc(KeyDesc, PropertyOwner);
-						if (!KeyProp)
-						{
-							delete MapProperty;
-							return nullptr;
-						}
-
-						MapProperty->KeyProp = KeyProp;
-						break;
-					}
-				default:
-					ensureMsgf(false, TEXT("Unsupported container type %s"), *UEnum::GetValueAsString(BagContainerType));
-					break;
-				}
-			}
-
-			// finally create the tail type
-			FPCGMetadataAttributeDesc InnerDesc = Desc;
-			InnerDesc.ContainerTypes.Reset();
-			*ValuePropertyPtr = CreatePropertyFromDesc(InnerDesc, PropertyOwner);
-
-			if (*ValuePropertyPtr == nullptr)
-			{
-				delete Prop;
-				return nullptr;
-			}
-			else
-			{
-				return Prop;
-			}
-		}
-
-		const UScriptStruct* ScriptStruct = nullptr;
-
-		switch (Desc.ValueType)
-		{
-		case EPCGMetadataTypes::Boolean:
-			{
-				FBoolProperty* Prop = new FBoolProperty(PropertyScope, Desc.Name);
-				Prop->SetBoolSize(sizeof(bool), true); // Enable native access (init the whole byte, rather than just first bit)
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
-		case EPCGMetadataTypes::Byte:
-			{
-				FByteProperty* Prop = new FByteProperty(PropertyScope, Desc.Name);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
-		case EPCGMetadataTypes::Integer32:
-			{
-				FIntProperty* Prop = new FIntProperty(PropertyScope, Desc.Name);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
-		case EPCGMetadataTypes::Integer64:
-			{
-				FInt64Property* Prop = new FInt64Property(PropertyScope, Desc.Name);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
-		case EPCGMetadataTypes::Float:
-			{
-				FFloatProperty* Prop = new FFloatProperty(PropertyScope, Desc.Name);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
-		case EPCGMetadataTypes::Double:
-			{
-				FDoubleProperty* Prop = new FDoubleProperty(PropertyScope, Desc.Name);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
-		case EPCGMetadataTypes::Name:
-			{
-				FNameProperty* Prop = new FNameProperty(PropertyScope, Desc.Name);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
-		case EPCGMetadataTypes::String:
-			{
-				FStrProperty* Prop = new FStrProperty(PropertyScope, Desc.Name);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
-		case EPCGMetadataTypes::Text:
-			{
-				FTextProperty* Prop = new FTextProperty(PropertyScope, Desc.Name);
-				return Prop;
-			}
-		case EPCGMetadataTypes::Enum:
-			if (const UEnum* Enum = Cast<UEnum>(Desc.ValueTypeObject))
-			{
-				FEnumProperty* Prop = new FEnumProperty(PropertyScope, Desc.Name);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				FNumericProperty* UnderlyingProp = new FByteProperty(Prop, "UnderlyingType"); // HACK: Hardwire to byte property for now for BP compatibility
-				UnderlyingProp->SetPropertyFlags(CPF_HasGetValueTypeHash | CPF_IsPlainOldData);
-				Prop->SetEnum(const_cast<UEnum*>(Enum));
-				Prop->AddCppProperty(UnderlyingProp);
-				return Prop;
-			}
-			break;
-		case EPCGMetadataTypes::SoftObjectPath:
-			ScriptStruct = TBaseStructure<FSoftObjectPath>::Get();
-			break;
-		case EPCGMetadataTypes::SoftClassPath:
-			ScriptStruct = TBaseStructure<FSoftClassPath>::Get();
-			break;
-		case EPCGMetadataTypes::Vector2:
-			ScriptStruct = TBaseStructure<FVector2D>::Get();
-			break;
-		case EPCGMetadataTypes::Vector:
-			ScriptStruct = TBaseStructure<FVector>::Get();
-			break;
-		case EPCGMetadataTypes::Vector4:
-			ScriptStruct = TBaseStructure<FVector4>::Get();
-			break;
-		case EPCGMetadataTypes::Quaternion:
-			ScriptStruct = TBaseStructure<FQuat>::Get();
-			break;
-		case EPCGMetadataTypes::Rotator:
-			ScriptStruct = TBaseStructure<FRotator>::Get();
-			break;
-		case EPCGMetadataTypes::Transform:
-			ScriptStruct = TBaseStructure<FTransform>::Get();
-			break;
-		case EPCGMetadataTypes::Struct:
-			ScriptStruct = Cast<UScriptStruct>(Desc.ValueTypeObject);
-			break;
-		default:
-			ensureMsgf(false, TEXT("Unhandled type %s"), *UEnum::GetValueAsString(Desc.ValueType));
-		}
-
-		if (ScriptStruct)
-		{
-			FStructProperty* Prop = new FStructProperty(PropertyScope, Desc.Name);
-			// Struct Property requires the underlying struct to be non-const. It is done like that in the engine.
-			Prop->Struct = const_cast<UScriptStruct*>(ScriptStruct);
-
-			if (ScriptStruct->GetCppStructOps() && ScriptStruct->GetCppStructOps()->HasGetTypeHash())
-			{
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-			}
-
-			if (ScriptStruct->StructFlags & STRUCT_HasInstancedReference)
-			{
-				Prop->SetPropertyFlags(CPF_ContainsInstancedReference);
-			}
-
-			return Prop;
-		}
-
-		return nullptr;
-	}
-
-	/**
-	 * Taken from FArrayProperty::CopyValuesInternal in order to leverage MemCpy when we have plain old data
-	 * with the optimization twist for Object copies (also present in CopyValuesInternal)
-	 * @todo_pcg: Refactorize it in Core to re-use it. Maybe add it to FScriptArrayHelper?
-	 */
-	void CopyArray(const FArrayProperty* InProperty, void* DestPtr, const void* SrcPtr, int32 Count)
-	{
-		const FProperty* Inner = InProperty ? InProperty->Inner : nullptr;
-
-		if (!Inner || Count <= 0 || !DestPtr || !SrcPtr)
-		{
-			return;
-		}
-
-		size_t Size = Inner->GetElementSize();
-		const uint8* SrcData = (uint8*)SrcPtr;
-		uint8* DestData = (uint8*)DestPtr;
-		if (!(Inner->PropertyFlags & CPF_IsPlainOldData))
-		{
-			// If we are in the closed body of a transaction, we have a special case for `FObjectProperty` that vastly
-			// improves performance when copying arrays around (in the order of 4x faster). We **do not want** to do
-			// this optimization with anything that derives from `FObjectProperty` though, so we **do not use** `IsA`
-			// as that would all catch classes that inherited from `FObjectProperty`!
-			if (AutoRTFM::IsClosed() && (Inner->GetClass() == FObjectProperty::StaticClass()))
-			{
-				#if UE_WITH_REMOTE_OBJECT_HANDLE
-				// CopyCompleteValue will resolve handles in the RawPtr <- TObjectPtr case.
-				// Since we can't abort while in an open scope, use a speculation scope to defer any
-				// migrations until this scope ends.
-				UE::RemoteExecutor::FSpeculationExecutionScope AvoidMigrationsInTheOpen;
-				#endif
-
-				// Since we've already written to each location that we are going to be copying over below, we know that
-				// all of the record-writes that the transactional system would have inserted are no-ops. Also, each copy
-				// of a `TObjectPtr` will go into the open to do mark the object as reachable, so by doing a single open
-				// here we can avoid doing N calls to record-write and N calls to open for each object in the array. Big
-				// saving on large arrays!
-				UE_AUTORTFM_OPEN_NO_VALIDATION
-				{
-					// This optimization assumes that `FObjectProperty` is just backed by a `TObjectPtr` which when copying
-					// does not do any heap allocations, just pulls over the pointer to the underlying `UObject` and then
-					// marks it as reachable for incremental reachability analysis. Lets check that this is still the case
-					// here so that if anyone ever changes that in future this line will shout at them!
-					static_assert(std::is_same_v<decltype(FObjectProperty::GetDefaultPropertyValue()), TObjectPtr<UObject>>);
-
-					for (int32 i = 0; i < Count; i++)
-					{
-						Inner->CopyCompleteValue(DestData + i * Size, SrcData + i * Size);
-					}
-				};
-			}
-			else
-			{
-				for (int32 i = 0; i < Count; i++)
-				{
-					Inner->CopyCompleteValue(DestData + i * Size, SrcData + i * Size);
-				}
-			}
-		}
-		else
-		{
-			FMemory::Memcpy(DestData, SrcData, Count * Size);
-		}
-	}
-	
-	inline TOptional<int32> ComputeHash(const FProperty* InProperty, const void* InValuePtr, const int32 InCount)
-	{
-		check(InProperty);
-		
-		// Empty array has a hash of 0
-		if (InCount == 0)
-		{
-			return 0;
-		}
-		
-		if (!InValuePtr)
-		{
-			return {};
-		}
-
-		const int32 ElementSize = InProperty->GetElementSize();
-		int32 Result = InProperty->GetValueTypeHash(InValuePtr);
-		for (int32 i = 1; i < InCount; i++)
-		{
-			Result = HashCombine(Result, InProperty->GetValueTypeHash(static_cast<const uint8*>(InValuePtr) + i * ElementSize));
-		}
-		
-		return Result;
-	}
-	
-	inline bool CompareArrays(const FProperty* InProperty, const void* LHSPtr, const int32 LHSCount, const void* RHSPtr, const int32 RHSCount)
-	{
-		check(InProperty);
-
-		if (LHSCount != RHSCount)
-		{
-			return false;
-		}
-		
-		// Empty arrays are equal (we know counts are equal, just test LHS)
-		if (LHSCount == 0)
-		{
-			return true;
-		}
-		
-		// If any pointer is invalid, can't compare.
-		if (!LHSPtr || !RHSPtr)
-		{
-			return false;
-		}
-		
-		const int32 ElementSize = InProperty->GetElementSize();
-		for (int32 i = 0; i < LHSCount; i++)
-		{
-			const void* LHSValue = static_cast<const uint8*>(LHSPtr) + i * ElementSize;
-			const void* RHSValue = static_cast<const uint8*>(RHSPtr) + i * ElementSize;
-			
-			if (!InProperty->Identical(LHSValue, RHSValue))
-			{
-				return false;
-			}
-		}
-		
-		return true;
-	}
-}
-
-/**
- * Create a new wrapper using the Attribute desc. This is expected to be stored in a SharedPtr to avoid having
- * to always recreate it.
- */
-FPCGAttributeProperty::FPCGAttributeProperty(const FPCGMetadataAttributeDesc& InAttributeDesc)
-{
-	// Use an array property to be able to leverage FScriptArrayHelper. It will contain the property
-	// that matches with the Descriptor.
-	// Note: CreatePropertyFromDesc will allocate a raw pointer, and Property will become its owner. When Property
-	// is destroyed, all allocated properties will also be deleted. It's all done internally.
-	Property = MakeUnique<FArrayProperty>(FFieldVariant{nullptr}, NAME_None);
-	FProperty* NewProperty = PCG::Private::CreatePropertyFromDesc(InAttributeDesc, Property.Get());
-
-	if (!NewProperty)
-	{
-		Property.Reset();
-		return;
-	}
-
-	Property->AddCppProperty(NewProperty);
-	// We need to link the property so it fills the Property Flags and other members correctly.
-	// We don't need an archive (that's how it is done in the FProperty::StaticLink), but FNullArchive is private so we copied it.
-	PCG::Private::FNullArchive ArDummy;
-	Property->Link(ArDummy);
-
-	// Cache info if the data is plain old data.
-	bIsPlainOldData = !!(NewProperty->PropertyFlags & CPF_IsPlainOldData);
-
-	// Compress strings and soft paths, if they are not in a set or map.
-	bCompressData = (InAttributeDesc.IsSingleValue() || InAttributeDesc.IsArray()) &&
-		(InAttributeDesc.ValueType == EPCGMetadataTypes::String
-		|| InAttributeDesc.ValueType == EPCGMetadataTypes::Text
-		|| InAttributeDesc.ValueType == EPCGMetadataTypes::SoftObjectPath
-		|| InAttributeDesc.ValueType == EPCGMetadataTypes::SoftClassPath
-		|| InAttributeDesc.ValueTypeObject == TBaseStructure<FSoftObjectPath>().Get()
-		|| InAttributeDesc.ValueTypeObject == TBaseStructure<FSoftClassPath>().Get());
-
-	InnerElementCachedSize = NewProperty->GetElementSize();
-}
-
-FPCGAttributeProperty::~FPCGAttributeProperty() = default;
-
-void FPCGAttributeProperty::Copy(void* DestPtr, const void* SrcPtr, int32 Count)
-{
-	PCG::Private::CopyArray(Property.Get(), DestPtr, SrcPtr, Count);
-}
-
-bool FPCGAttributeProperty::IsValid() const
-{
-	return Property.IsValid() && Property->Inner != nullptr;
-}
-
-const void* FPCGAttributeProperty::GetPtrInArray(const void* InArrayStart, int32 Index) const
-{
-	check(InnerElementCachedSize > 0);
-	return static_cast<const uint8*>(InArrayStart) + Index * InnerElementCachedSize;
-}
-
 FPCGAttributeDefaultValue::~FPCGAttributeDefaultValue()
 {
 	Destroy();
@@ -426,7 +21,7 @@ void FPCGAttributeDefaultValue::Init(TSharedPtr<FPCGAttributeProperty> InUnderly
 	// Otherwise we have to destroy it.
 	if (UnderlyingProperty && UnderlyingProperty->IsValid() && Memory)
 	{
-		if (UnderlyingProperty->Property->SameType(InUnderlyingProperty->Property.Get()))
+		if (UnderlyingProperty->GetProperty()->SameType(InUnderlyingProperty->GetProperty()))
 		{
 			UnderlyingProperty = MoveTemp(InUnderlyingProperty);
 			return;
@@ -436,7 +31,7 @@ void FPCGAttributeDefaultValue::Init(TSharedPtr<FPCGAttributeProperty> InUnderly
 	Destroy();
 
 	UnderlyingProperty = MoveTemp(InUnderlyingProperty);
-	Memory = UnderlyingProperty->Property->Inner->AllocateAndInitializeValue();
+	Memory = UnderlyingProperty->GetProperty()->Inner->AllocateAndInitializeValue();
 }
 
 void FPCGAttributeDefaultValue::CopyFrom(const void* SrcData)
@@ -452,7 +47,7 @@ void FPCGAttributeDefaultValue::Destroy()
 		if (ensureMsgf(UnderlyingProperty && UnderlyingProperty->IsValid(),
 			TEXT("Memory is allocated but we do not have an underlying property. This is ill-formed and will leak memory")))
 		{
-			UnderlyingProperty->Property->Inner->DestroyValue(Memory);
+			UnderlyingProperty->GetProperty()->Inner->DestroyValue(Memory);
 		}
 
 		FMemory::Free(Memory);
@@ -583,16 +178,16 @@ void FPCGMetadataAttributeBase::GetResourceSizeEx(FResourceSizeEx& CumulativeRes
 	// Serialize desc
 	FPCGMetadataAttributeDesc::StaticStruct()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<FPCGMetadataAttributeDesc*>(&CachedDesc), /*Defaults*/nullptr);
 
-	if (UnderlyingProperty && UnderlyingProperty->Property)
+	if (UnderlyingProperty && UnderlyingProperty->GetProperty())
 	{
-		if (UnderlyingProperty->Property->Inner && DefaultValue.GetRawPtr())
+		if (UnderlyingProperty->GetProperty()->Inner && DefaultValue.GetRawPtr())
 		{
 			// Serialize default value
-			UnderlyingProperty->Property->Inner->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<void*>(DefaultValue.GetRawPtr()), /*Defaults*/nullptr);
+			UnderlyingProperty->GetProperty()->Inner->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<void*>(DefaultValue.GetRawPtr()), /*Defaults*/nullptr);
 		}
 
 		// Serialize values
-		UnderlyingProperty->Property->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<FScriptArray*>(&Values), /*Defaults*/nullptr);
+		UnderlyingProperty->GetProperty()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<FScriptArray*>(&Values), /*Defaults*/nullptr);
 	}
 
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Archive.GetNum());
@@ -658,11 +253,11 @@ void FPCGMetadataAttributeBase::Serialize(FPCGMetadataDomain* InMetadata, FArchi
 		// Then serialize the default value
 		if (DefaultValue.IsValid())
 		{
-			UnderlyingProperty->Property->Inner->SerializeItem(FStructuredArchiveFromArchive(InArchive).GetSlot(), DefaultValue.GetRawPtr(), /*Defaults*/nullptr);
+			UnderlyingProperty->GetProperty()->Inner->SerializeItem(FStructuredArchiveFromArchive(InArchive).GetSlot(), DefaultValue.GetRawPtr(), /*Defaults*/nullptr);
 		}
 
 		// And finally serialize the values
-		UnderlyingProperty->Property->SerializeItem(FStructuredArchiveFromArchive(InArchive).GetSlot(), &Values, /*Defaults*/nullptr);
+		UnderlyingProperty->GetProperty()->SerializeItem(FStructuredArchiveFromArchive(InArchive).GetSlot(), &Values, /*Defaults*/nullptr);
 
 		if (InArchive.IsLoading())
 		{
@@ -799,7 +394,7 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddValues_Internal(const 
 				}
 				else if constexpr (std::is_same_v<T, FInValuesAsSet>)
 				{
-					const FSetProperty* InnerProperty = CastFieldChecked<FSetProperty>(UnderlyingProperty->Property->Inner);
+					const FSetProperty* InnerProperty = CastFieldChecked<FSetProperty>(UnderlyingProperty->GetProperty()->Inner);
 
 					Loop([InnerProperty, &GetRawPtr, &Value](int32 ReadIndex, int32 WriteIndex)
 					{
@@ -814,7 +409,7 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddValues_Internal(const 
 				}
 				else if constexpr (std::is_same_v<T, FInValuesAsMap>)
 				{
-					const FMapProperty* InnerProperty = CastFieldChecked<FMapProperty>(UnderlyingProperty->Property->Inner);
+					const FMapProperty* InnerProperty = CastFieldChecked<FMapProperty>(UnderlyingProperty->GetProperty()->Inner);
 
 					Loop([InnerProperty, &GetRawPtr, &Value](int32 ReadIndex, int32 WriteIndex)
 					{
@@ -829,7 +424,7 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddValues_Internal(const 
 				}
 				else if constexpr (std::is_same_v<T, FInValuesAsArray>)
 				{
-					const FArrayProperty* InnerProperty = CastFieldChecked<FArrayProperty>(UnderlyingProperty->Property->Inner);
+					const FArrayProperty* InnerProperty = CastFieldChecked<FArrayProperty>(UnderlyingProperty->GetProperty()->Inner);
 
 					Loop([InnerProperty, &GetRawPtr, &Value](int32 ReadIndex, int32 WriteIndex)
 					{
@@ -937,13 +532,13 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddCompressedValues(const
 		return {};
 	}
 
-	check(UnderlyingProperty->bCompressData);
+	check(UnderlyingProperty->CompressData());
 
 	// Since we're getting raw values here, we might have duplicates
 	// so we should aim to remove duplicates here so we preserve our 'compress data' idea, otherwise it will break other foundational blocks (e.g. partition)
 	TArray<int32> UniqueValuesIndices;
 	
-	const FProperty* InnerProperty = UnderlyingProperty->Property->Inner;
+	const FProperty* InnerProperty = UnderlyingProperty->GetProperty()->Inner;
 
 	const bool bIsArray = InValues.IsType<FInValuesAsArray>();
 	InnerProperty = bIsArray ? CastFieldChecked<FArrayProperty>(InnerProperty)->Inner : InnerProperty;
@@ -1136,7 +731,7 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 	// Can't have both at the same time.
 	check(UnderlyingValues == nullptr || UnderlyingValuesAsArray.IsEmpty());
 
-	const FProperty* InnerProperty = UnderlyingProperty->Property->Inner;
+	const FProperty* InnerProperty = UnderlyingProperty->GetProperty()->Inner;
 
 	const bool bIsArray = !UnderlyingValuesAsArray.IsEmpty();
 	InnerProperty = bIsArray ? CastFieldChecked<FArrayProperty>(InnerProperty)->Inner : InnerProperty;
@@ -1256,9 +851,9 @@ void FPCGMetadataAttributeBase::Flatten()
 
 		// Swap the current values to an empty one
 		FScriptArray NewValues{};
-		FScriptArrayHelper NewValuesHelper{UnderlyingProperty->Property.Get(), &NewValues};
+		FScriptArrayHelper NewValuesHelper{UnderlyingProperty->GetProperty(), &NewValues};
 
-		if (UnderlyingProperty->bIsPlainOldData)
+		if (UnderlyingProperty->IsPlainOldData())
 		{
 			NewValuesHelper.AddUninitializedValues(ValueCount);
 		}
@@ -1271,7 +866,7 @@ void FPCGMetadataAttributeBase::Flatten()
 		int32 Count = 0;
 		for (int32 ValuesIndex = OriginalValues.Num() - 1; ValuesIndex >= 0; --ValuesIndex)
 		{
-			FScriptArrayHelper OtherHelper{UnderlyingProperty->Property.Get(), OriginalValues[ValuesIndex]};
+			FScriptArrayHelper OtherHelper{UnderlyingProperty->GetProperty(), OriginalValues[ValuesIndex]};
 			const int32 OtherCount = OtherHelper.Num();
 			UnderlyingProperty->Copy(NewValuesHelper.GetRawPtr(Count), OtherHelper.GetRawPtr(0), /*Count=*/OtherCount);
 			Count += OtherCount;
@@ -1327,10 +922,10 @@ void FPCGMetadataAttributeBase::FlattenAndCompress(const TArrayView<const PCGMet
 
 	TMap<PCGMetadataValueKey, PCGMetadataValueKey> ValueKeyMapping;
 	FScriptArray NewValues{};
-	FScriptArrayHelper NewValuesHelper{UnderlyingProperty->Property.Get(), &NewValues};
+	FScriptArrayHelper NewValuesHelper{UnderlyingProperty->GetProperty(), &NewValues};
 
 	const TArray<PCGMetadataValueKey>& AllValueKeysRef = !bUseValueKeys ? AllValueKeys : AllUniqueValueKeys;
-	if (UnderlyingProperty->bIsPlainOldData)
+	if (UnderlyingProperty->IsPlainOldData())
 	{
 		NewValuesHelper.AddUninitializedValues(AllValueKeysRef.Num());
 	}
@@ -1564,7 +1159,7 @@ void FPCGMetadataAttributeBase::SetValue(PCGMetadataEntryKey ItemKey, const FPCG
 
 	PCGMetadataValueKey ValueKeyToAdd = PCGNotFoundValueKey;
 
-	if (UnderlyingProperty->bCompressData)
+	if (UnderlyingProperty->CompressData())
 	{
 		bool bValueKeyFound = false;
 		if (CachedDesc.IsArray())
@@ -1640,7 +1235,7 @@ bool FPCGMetadataAttributeBase::IsEqualToDefaultValue(PCGMetadataValueKey ValueK
 		return true;
 	}
 
-	if (ensure(UnderlyingProperty) && UnderlyingProperty->bCompressData)
+	if (ensure(UnderlyingProperty) && UnderlyingProperty->CompressData())
 	{
 		return false;
 	}
@@ -1675,7 +1270,7 @@ void FPCGMetadataAttributeBase::SetDefaultValueToFirstEntry()
 
 bool FPCGMetadataAttributeBase::UsesValueKeys() const
 {
-	return ensure(UnderlyingProperty) ? UnderlyingProperty->bCompressData : false;
+	return ensure(UnderlyingProperty) ? UnderlyingProperty->CompressData() : false;
 }
 
 bool FPCGMetadataAttributeBase::AreValuesEqualForEntryKeys(PCGMetadataEntryKey EntryKey1, PCGMetadataEntryKey EntryKey2) const
@@ -1706,7 +1301,7 @@ bool FPCGMetadataAttributeBase::AreValuesEqual(PCGMetadataValueKey ValueKey1, PC
 			return false;
 		}
 
-		return UnderlyingProperty->Property->Inner->Identical(Value1, Value2);
+		return UnderlyingProperty->GetProperty()->Inner->Identical(Value1, Value2);
 	}
 }
 
@@ -1803,7 +1398,7 @@ void FPCGMetadataAttributeBase::GetValues_Internal(const TArrayView<const PCGMet
 					{
 						ApplyOnLoop([this, &OutValue](const uint8* SrcPtr, int32 Index)
 						{
-							FScriptArrayHelper OtherHelper(static_cast<FArrayProperty*>(UnderlyingProperty->Property->Inner), SrcPtr);
+							FScriptArrayHelper OtherHelper(static_cast<FArrayProperty*>(UnderlyingProperty->GetProperty()->Inner), SrcPtr);
 							OutValue.OutValues[Index].template Get<0>() = OtherHelper.GetRawPtr();
 							OutValue.OutValues[Index].template Get<1>() = OtherHelper.Num();
 						});
@@ -1812,14 +1407,14 @@ void FPCGMetadataAttributeBase::GetValues_Internal(const TArrayView<const PCGMet
 					{
 						ApplyOnLoop([this, &OutValue](const uint8* SrcPtr, int32 Index)
 						{
-							new (OutValue.OutValues[Index]) FScriptSetHelper(static_cast<FSetProperty*>(UnderlyingProperty->Property->Inner), SrcPtr);
+							new (OutValue.OutValues[Index]) FScriptSetHelper(static_cast<FSetProperty*>(UnderlyingProperty->GetProperty()->Inner), SrcPtr);
 						});
 					}
 					else if constexpr (std::is_same_v<T, FOutValuesAsMap>)
 					{
 						ApplyOnLoop([this, &OutValue](const uint8* SrcPtr, int32 Index)
 						{
-							new (OutValue.OutValues[Index]) FScriptMapHelper(static_cast<FMapProperty*>(UnderlyingProperty->Property->Inner), SrcPtr);
+							new (OutValue.OutValues[Index]) FScriptMapHelper(static_cast<FMapProperty*>(UnderlyingProperty->GetProperty()->Inner), SrcPtr);
 						});
 					}
 					else if constexpr (std::is_same_v<T, FOutValuesByPtr>)
@@ -1935,7 +1530,7 @@ FInstancedPropertyBag FPCGMetadataAttributeBase::BuildStructForDebug(PCGMetadata
 
 	FInstancedPropertyBag Result;
 
-	FPropertyBagPropertyDesc Desc{Name, UnderlyingProperty->Property->Inner};
+	FPropertyBagPropertyDesc Desc{Name, UnderlyingProperty->GetProperty()->Inner};
 
 	const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs(MakeConstArrayView(&Desc, 1));
 	Result.InitializeFromBagStruct(PropertyBag);
@@ -1957,12 +1552,12 @@ FInstancedPropertyBag FPCGMetadataAttributeBase::BuildStructForDebug(PCGMetadata
 
 TOptional<FScriptArrayHelper> FPCGMetadataAttributeBase::MakeArrayHelper() const
 {
-	if (!ensure(UnderlyingProperty) || !UnderlyingProperty->Property)
+	if (!ensure(UnderlyingProperty) || !UnderlyingProperty->GetProperty())
 	{
 		return {};
 	}
 
-	return FScriptArrayHelper(UnderlyingProperty->Property.Get(), &Values);
+	return FScriptArrayHelper(UnderlyingProperty->GetProperty(), &Values);
 }
 
 const void* FPCGMetadataAttributeBase::GetReadAddressForValueKey_Unsafe(const PCGMetadataValueKey InValueKey) const
@@ -2005,7 +1600,7 @@ void FPCGMetadataAttributeBase::SetValueFromProperty(PCGMetadataEntryKey ItemKey
 
 	if (TOptional<FScriptArrayHelper> Helper = MakeArrayHelper(); Helper.IsSet())
 	{
-		if (!UnderlyingProperty->Property->Inner->SameType(Property))
+		if (!UnderlyingProperty->GetProperty()->Inner->SameType(Property))
 		{
 			return;
 		}
@@ -2014,7 +1609,7 @@ void FPCGMetadataAttributeBase::SetValueFromProperty(PCGMetadataEntryKey ItemKey
 
 		PCGMetadataValueKey ValueKeyToAdd = PCGNotFoundValueKey;
 
-		if (UnderlyingProperty->bCompressData && ItemKey != PCGInvalidEntryKey)
+		if (UnderlyingProperty->CompressData() && ItemKey != PCGInvalidEntryKey)
 		{
 			bool bValueKeyFound = false;
 			if (CachedDesc.IsSingleValue())
@@ -2023,7 +1618,7 @@ void FPCGMetadataAttributeBase::SetValueFromProperty(PCGMetadataEntryKey ItemKey
 			}
 			else if (CachedDesc.IsArray())
 			{
-				const FArrayProperty* InnerProperty = CastFieldChecked<FArrayProperty>(UnderlyingProperty->Property->Inner);
+				const FArrayProperty* InnerProperty = CastFieldChecked<FArrayProperty>(UnderlyingProperty->GetProperty()->Inner);
 				FScriptArrayHelper ArrayHelper(InnerProperty, SrcPtr);
 				TTuple<const void*, int32> ArrayData[1] = {MakeTuple(ArrayHelper.GetElementPtr(), ArrayHelper.Num())};
 
@@ -2053,7 +1648,7 @@ int32 FPCGMetadataAttributeBase::PreallocateValues(TArrayView<PCGMetadataEntryKe
 		return StartIndex;
 	}
 
-	if (!UnderlyingProperty->bCompressData)
+	if (!UnderlyingProperty->CompressData())
 	{
 		PCG::TUniqueScopeLock WriteValueLock(ValueLock, /*bShouldLock=*/!bLockless);
 		StartIndex = AllocateValues_Unsafe(EntryKeys.Num());
@@ -2063,7 +1658,7 @@ int32 FPCGMetadataAttributeBase::PreallocateValues(TArrayView<PCGMetadataEntryKe
 		PCG::TUniqueScopeLock WriteEntryMapLock(EntryMapLock, /*bShouldLock=*/!bLockless);
 		EntryToValueKeyMap.Reserve(EntryToValueKeyMap.Num() + EntryKeys.Num());
 
-		if (!UnderlyingProperty->bCompressData && StartIndex != INDEX_NONE)
+		if (!UnderlyingProperty->CompressData() && StartIndex != INDEX_NONE)
 		{
 			for (int32 i = 0; i < EntryKeys.Num(); ++i)
 			{
@@ -2088,7 +1683,7 @@ int32 FPCGMetadataAttributeBase::AllocateValues_Unsafe(int32 Count)
 	{
 		const int32 StartIndex = Helper->Num();
 
-		if (UnderlyingProperty->bIsPlainOldData)
+		if (UnderlyingProperty->IsPlainOldData())
 		{
 			Helper->AddUninitializedValues(Count);
 		}

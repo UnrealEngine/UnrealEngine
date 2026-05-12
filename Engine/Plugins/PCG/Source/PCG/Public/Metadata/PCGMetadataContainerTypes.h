@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "Metadata/PCGMetadataAttributeTraits.h"
+
+#include "Misc/Zip.h"
+#include "Templates/Function.h"
 #include "UObject/UnrealType.h"
 
 class FPCGMetadataAttributeBase;
@@ -9,6 +13,124 @@ class IPCGAttributeAccessor;
 
 namespace PCG
 {
+template <typename T> requires (!std::is_trivially_constructible_v<T>)
+static void ConstructRange(void* DestPtr, int32 Count)
+{
+	TArrayView<T> View = MakeArrayView(static_cast<T*>(DestPtr), Count);
+	for (T& Element : View)
+	{
+		new (&Element) T;
+	}
+}
+
+template <typename T> requires (!std::is_trivially_destructible_v<T>)
+static void DestructRange(void* DestPtr, int32 Count)
+{
+	DestructItems(static_cast<T*>(DestPtr), Count);
+}
+
+template <typename T> requires (!std::is_trivially_copyable_v<T>)
+static void CopyRange(void* DestPtr, const void* SrcPtr, int32 Count)
+{
+	TConstArrayView<T> SrcView = MakeArrayView(static_cast<const T*>(SrcPtr), Count);
+	TArrayView<T> DestView = MakeArrayView(static_cast<T*>(DestPtr), Count);
+	for (auto [SrcElement, DestElement] : UE::Zip(SrcView, DestView))
+	{
+		DestElement = SrcElement;
+	}
+}
+
+/**
+* Typed erased struct to be able to convert an array type to another. when we do not know the underlying type at compile time.
+* Need to know how to construct/destruct/copy the underlying type, and what is its element and alignment size.
+*/
+class FPCGAccessorBuffer
+{
+	template <typename T>
+	friend class TPCGArrayAccessorWrapper;
+
+public:
+	FPCGAccessorBuffer() = default;
+	
+	PCG_API FPCGAccessorBuffer(const FPCGAccessorBuffer& Other);
+	PCG_API FPCGAccessorBuffer& operator=(const FPCGAccessorBuffer& Other);
+	PCG_API FPCGAccessorBuffer(FPCGAccessorBuffer&& Other);
+	PCG_API FPCGAccessorBuffer& operator=(FPCGAccessorBuffer&& Other);
+
+	PCG_API ~FPCGAccessorBuffer();
+	PCG_API void SetupAndAllocate(int32 Count, const FPCGMetadataAttributeDesc& InType);
+	PCG_API void Reset(int32 Slack = 0);
+	
+	PCG_API void* GetOwnedMemoryPtr();
+	PCG_API int32 Num() const;
+	PCG_API bool IsOwningMemory() const;
+	PCG_API const FPCGMetadataAttributeDesc& GetUnderlyingDesc() const;
+
+	/** Will move our own memory to the Other array helper of a given type. Only works if the type matches perfectly. */
+	PCG_API void MoveMemoryTo(FScriptArray& Other, const FPCGMetadataAttributeDesc& InType);
+	
+	template <typename T>
+	void SetupFromKnownType()
+	{
+		ResetInternals();
+
+		Internals.UnderlyingDesc = PCG::Private::GetDefaultAttributeDesc<T>();
+		Internals.ElementSize = sizeof(T);
+		Internals.AlignmentSize = alignof(T);
+		if constexpr (!std::is_trivially_constructible_v<T>)
+		{
+			Internals.ConstructFunc = &ConstructRange<T>;
+		}
+		if constexpr (!std::is_trivially_destructible_v<T>)
+		{
+			Internals.DestructFunc = &DestructRange<T>;
+		}
+		if constexpr (!std::is_trivially_copyable_v<T>)
+		{
+			Internals.CopyFunc = &CopyRange<T>;
+		}
+	}
+
+private:
+	using FConstructFunc = void(*)(void* /*DestPtr*/, int32 /*Count*/);
+	using FDestructFunc = void(*)(void* /*DestPtr*/, int32 /*Count*/);
+	using FCopyFunc = void(*)(void* /*DestPtr*/, const void* /*SrcPtr*/, int32 /*Count*/);
+	
+	/** Will move our own memory to the Other array. */
+	PCG_API void MoveMemoryTo(FScriptArray& Other);
+
+	/** Will copy our own memory to the Other array. */
+	PCG_API void CopyMemoryTo(FScriptArray& Other) const;
+
+	PCG_API void Allocate(int32 Count);
+
+	PCG_API void ResetInternals();
+
+	struct FInternals
+	{
+		FPCGMetadataAttributeDesc UnderlyingDesc;
+
+		// If we know the type, use those accelerated functions that work on ranges
+		int32 ElementSize = -1;
+		int32 AlignmentSize = -1;
+		FConstructFunc ConstructFunc = nullptr;
+		FDestructFunc DestructFunc = nullptr;
+		FCopyFunc CopyFunc = nullptr;
+
+		// If we do not know the type, we have to rely on the FProperty system, that will go one by one.
+		TSharedPtr<FPCGAttributeProperty> UnderlyingProperty;
+		TFunction<void(void*, int32)> ComplexConstructFunc;
+		TFunction<void(void*, int32)> ComplexDestructFunc;
+		TFunction<void(void*, const void*, int32)> ComplexCopyFunc;
+	};
+
+	FInternals Internals;
+
+	bool bOwnMemory = false;
+
+	FScriptArray OwnMemory;
+};
+
 /**
  * Class meant to be used everytime we need to get an array from attributes/accessors.
  * When requesting a type that is the exact same type as the attribute/accessor underlying type, only the view will be set.
@@ -21,15 +143,17 @@ class TPCGArrayAccessorWrapper
 public:
 	using ElementType = T;
 
-	TPCGArrayAccessorWrapper() = default;
+	TPCGArrayAccessorWrapper()
+	{
+		OwnMemory.SetupFromKnownType<T>();
+	}
 
 	TPCGArrayAccessorWrapper(const TPCGArrayAccessorWrapper& Other)
 	{
-		if (Other.bOwnMemory)
+		if (Other.IsOwningMemory())
 		{
-			bOwnMemory = Other.bOwnMemory;
 			OwnMemory = Other.OwnMemory;
-			View = MakeConstArrayView(OwnMemory);
+			SetupViewOnMemory();
 		}
 		else
 		{
@@ -45,15 +169,13 @@ public:
 			return *this;
 		}
 
-		if (Other.bOwnMemory)
+		if (Other.IsOwningMemory())
 		{
-			bOwnMemory = Other.bOwnMemory;
 			OwnMemory = Other.OwnMemory;
-			View = MakeConstArrayView(OwnMemory);
+			SetupViewOnMemory();
 		}
 		else
 		{
-			bOwnMemory = false;
 			OwnMemory.Reset();
 			View = Other.View;
 		}
@@ -63,18 +185,17 @@ public:
 	
 	TPCGArrayAccessorWrapper(TPCGArrayAccessorWrapper&& Other)
 	{
-		if (Other.bOwnMemory)
+		if (Other.IsOwningMemory())
 		{
-			bOwnMemory = Other.bOwnMemory;
 			OwnMemory = MoveTemp(Other.OwnMemory);
-			View = MakeConstArrayView(OwnMemory);
+			SetupViewOnMemory();
 		}
 		else
 		{
 			View = Other.View;
 		}
 
-		Other.bOwnMemory = false;
+		Other.OwnMemory.Reset();
 		Other.View = TConstArrayView<T>{};
 	}
 	
@@ -86,20 +207,18 @@ public:
 			return *this;
 		}
 
-		if (Other.bOwnMemory)
+		if (Other.IsOwningMemory())
 		{
-			bOwnMemory = Other.bOwnMemory;
 			OwnMemory = MoveTemp(Other.OwnMemory);
-			View = MakeConstArrayView(OwnMemory);
+			SetupViewOnMemory();
 		}
 		else
 		{
-			bOwnMemory = false;
 			OwnMemory.Reset();
 			View = Other.View;
 		}
 
-		Other.bOwnMemory = false;
+		Other.OwnMemory.Reset();
 		Other.View = TConstArrayView<T>{};
 
 		return *this;
@@ -110,28 +229,18 @@ public:
 		if (Num == 0)
 		{
 			OwnMemory.Reset();
-			bOwnMemory = false;
 			View = TConstArrayView<T>{};
 			return TArrayView<T>{};
 		}
 		else
 		{
-			if constexpr (std::is_trivially_constructible_v<T>)
-			{
-				OwnMemory.SetNumUninitialized(Num);
-			}
-			else
-			{
-				OwnMemory.SetNum(Num);
-			}
-			
-			bOwnMemory = true;
-			View = MakeConstArrayView(OwnMemory);
-			return MakeArrayView(OwnMemory);
+			OwnMemory.Allocate(Num);
+			SetupViewOnMemory();
+			return MakeArrayView(static_cast<T*>(OwnMemory.GetOwnedMemoryPtr()), OwnMemory.Num());
 		}
 	}
 
-	bool IsOwningMemory() const { return bOwnMemory; }
+	bool IsOwningMemory() const { return OwnMemory.IsOwningMemory(); }
 
 	/**
 	 * Steal the memory owned by this wrapper. Will also reset the view.
@@ -139,8 +248,9 @@ public:
 	TArray<T> StealMemory()
 	{
 		View = TConstArrayView<T>{};
-		bOwnMemory = false;
-		return MoveTemp(OwnMemory);
+		TArray<T> Result;
+		OwnMemory.MoveMemoryTo(reinterpret_cast<FScriptArray&>(Result));
+		return Result;
 	}
 
 	/** Access the view on the array. Point to somewhere in memory or to our own memory. */
@@ -150,62 +260,17 @@ public:
 	void SetupView(TConstArrayView<T> InView)
 	{
 		View = InView;
-		bOwnMemory = false;
 		OwnMemory.Reset();
 	}
 
 private:
+	void SetupViewOnMemory()
+	{
+		View = MakeConstArrayView(static_cast<const T*>(OwnMemory.GetOwnedMemoryPtr()), OwnMemory.Num());
+	}
+
 	TConstArrayView<T> View;
-
-	bool bOwnMemory = false;
-	TArray<T> OwnMemory;
-};
-
-/**
-* Typed erased struct to be able to convert an array type to another. when we do not know the underlying type at compile time.
-* Need to know how to construct/destruct/copy the underlying type, and what is its element and alignment size.
-*/
-class FPCGArrayAccessorSetter
-{
-public:
-	FPCGArrayAccessorSetter() = default;
-	
-	PCG_API FPCGArrayAccessorSetter(const FPCGArrayAccessorSetter& Other);
-	PCG_API FPCGArrayAccessorSetter& operator=(const FPCGArrayAccessorSetter& Other);
-	PCG_API FPCGArrayAccessorSetter(FPCGArrayAccessorSetter&& Other);
-	PCG_API FPCGArrayAccessorSetter& operator=(FPCGArrayAccessorSetter&& Other);
-
-	PCG_API ~FPCGArrayAccessorSetter();
-	PCG_API void SetupAndAllocate(int32 Count, const int16 InPCGType);
-	PCG_API void Reset();
-	
-	PCG_API void* GetOwnedMemoryPtr();
-	PCG_API bool IsOwningMemory() const;
-	PCG_API int16 GetPCGType() const;
-
-	/** Will move our own memory to the Other array helper of a given type. Only works if the type matches perfectly. */
-	PCG_API void MoveMemoryTo(FScriptArray& Other, const int16 InPCGType);
-
-private:
-	using FConstructFunc = void(*)(void* /*DestPtr*/, int32 /*Count*/);
-	using FDestructFunc = void(*)(void* /*DestPtr*/, int32 /*Count*/);
-	using FCopyFunc = void(*)(void* /*DestPtr*/, const void* /*SrcPtr*/, int32 /*Count*/);
-	
-	/** Will move our own memory to the Other array. */
-	void MoveMemoryTo(FScriptArray& Other);
-	
-	/** Will copy our own memory to the Other array. */
-	void CopyMemoryTo(FScriptArray& Other) const;
-
-	int16 PCGType = -1;
-	int32 ElementSize = -1;
-	int32 AlignmentSize = -1;
-	FConstructFunc ConstructFunc = nullptr;
-	FDestructFunc DestructFunc = nullptr;
-	FCopyFunc CopyFunc = nullptr;
-	bool bOwnMemory = false;
-
-	FScriptArray OwnMemory;
+	FPCGAccessorBuffer OwnMemory;
 };
 
 /**
