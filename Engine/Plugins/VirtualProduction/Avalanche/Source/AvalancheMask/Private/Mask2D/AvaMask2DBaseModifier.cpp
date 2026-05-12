@@ -187,9 +187,9 @@ void UAvaMask2DBaseModifier::UpdateCanvas()
 	TryResolveCanvas();
 }
 
-void UAvaMask2DBaseModifier::CanvasParamsToLocal()
+void UAvaMask2DBaseModifier::CanvasParamsToLocal(bool bInResolveCanvas)
 {
-	if (UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
+	if (UGeometryMaskCanvas* Canvas = GetCurrentCanvas(bInResolveCanvas))
 	{
 		bUseBlur = Canvas->IsBlurApplied();
 		BlurStrength = Canvas->GetBlurStrength();
@@ -289,7 +289,8 @@ void UAvaMask2DBaseModifier::OnModifierRemoved(EActorModifierCoreDisableReason I
 
 	if (InReason == EActorModifierCoreDisableReason::Destroyed)
 	{
-		CanvasParamsToLocal();
+		constexpr bool bResolveCanvas = false;
+		CanvasParamsToLocal(bResolveCanvas);
 	}
 
 	TArray<AActor*> ActorDataActors;
@@ -657,7 +658,7 @@ UAvaMaskMaterialInstanceSubsystem* UAvaMask2DBaseModifier::GetMaterialInstanceSu
 	return MaterialInstanceSubsystem.Get();
 }
 
-UGeometryMaskCanvas* UAvaMask2DBaseModifier::GetCurrentCanvas()
+UGeometryMaskCanvas* UAvaMask2DBaseModifier::GetCurrentCanvas(bool bInResolveCanvas)
 {
 	if (LastResolvedCanvasName.IsNone() || LastResolvedCanvasName != GetChannel())
 	{
@@ -665,7 +666,7 @@ UGeometryMaskCanvas* UAvaMask2DBaseModifier::GetCurrentCanvas()
 		ResetCanvas();
 	}
 
-	if (!CanvasWeak.IsValid())
+	if (!CanvasWeak.IsValid() && bInResolveCanvas)
 	{
 		TryResolveCanvas();
 	}

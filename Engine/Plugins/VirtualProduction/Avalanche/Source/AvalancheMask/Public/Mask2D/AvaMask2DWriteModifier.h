@@ -78,6 +78,7 @@ protected:
 	//~ End UAvaMask2DBaseModifier
 
 	//~ Begin IGeometryMaskWriteInterface
+	UE_API virtual bool IsMaskWriterEnabled() const override;
 	UE_API virtual const FGeometryMaskWriteParameters& GetParameters() const override;
 	UE_API virtual void SetParameters(FGeometryMaskWriteParameters& InParameters) override;
 	UE_API virtual void DrawToCanvas(FCanvas* InCanvas) override;

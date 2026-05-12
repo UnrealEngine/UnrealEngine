@@ -255,7 +255,7 @@ void UGeometryMaskCanvas::OnDrawToCanvas(const FGeometryMaskDrawingContext& InDr
 	for (const TWeakInterfacePtr<IGeometryMaskWriteInterface>& WriterWeak : Writers)
 	{
 		IGeometryMaskWriteInterface* const Writer = WriterWeak.Get();
-		if (!Writer)
+		if (!Writer || !Writer->IsMaskWriterEnabled())
 		{
 			continue;
 		}
