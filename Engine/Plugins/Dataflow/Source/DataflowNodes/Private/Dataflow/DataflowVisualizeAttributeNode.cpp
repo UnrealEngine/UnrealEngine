@@ -34,7 +34,7 @@ void FDataflowVisualizeAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 		const FName InAttributeName = FName(GetValue(Context, &AttributeName, AttributeName));
 		if (InAttributeName.IsNone())
 		{
-			Context.Error(LOCTEXT("NoAttributeName_Msg", "Attribute name is empty, no data will be displayed"));
+			Context.Error(LOCTEXT("NoAttributeName_Msg", "Attribute name is empty, no data will be displayed"), this, Out);
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
@@ -44,14 +44,14 @@ void FDataflowVisualizeAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 		const FName InVertexGroupName = VertexGroup.Name;
 		if (!InCollection.HasGroup(InVertexGroupName))
 		{
-			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, no data will be displayed"));
+			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, no data will be displayed"), this, Out);
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
 
 		if (!InCollection.HasAttribute(InAttributeName, InVertexGroupName))
 		{
-			Context.Error(LOCTEXT("NoAttribute_Msg", "Attribute could not be found, no data will be displayed"));
+			Context.Error(LOCTEXT("NoAttribute_Msg", "Attribute could not be found, no data will be displayed"), this, Out);
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}

@@ -39,7 +39,7 @@ void FDataflowFloatSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Cont
 		const FName InAttributeName = FName(GetValue(Context, &AttributeName, AttributeName));
 		if (InAttributeName.IsNone())
 		{
-			Context.Error(LOCTEXT("NoAttributeName_Msg", "Attribute name is empty, data will not be set"));
+			Context.Error(LOCTEXT("NoAttributeName_Msg", "Attribute name is empty, data will not be set"), this, Out);
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
@@ -49,7 +49,7 @@ void FDataflowFloatSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Cont
 		const FName InVertexGroupName = VertexGroup.Name;
 		if (!InCollection.HasGroup(InVertexGroupName))
 		{
-			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, data will not be set"));
+			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, data will not be set"), this, Out);
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
@@ -71,7 +71,7 @@ void FDataflowFloatSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Cont
 		}
 		if (!VertexAttribute)
 		{
-			Context.Warning(LOCTEXT("NoVertexPosition_Msg", "No vertex position could be found in this collection, no data will be set and the attribute will be inititialized to zeros"));
+			Context.Warning(LOCTEXT("NoVertexPosition_Msg", "No vertex position could be found in this collection, no data will be set and the attribute will be inititialized to zeros"), this, Out);
 		}
 		else
 		{
@@ -115,7 +115,7 @@ void FDataflowSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 			const FName InAttributeName = FName(GetValue(Context, &AttributeName, AttributeName));
 			if (InAttributeName.IsNone())
 			{
-				Context.Error(LOCTEXT("NoAttributeName_Msg", "Attribute name is empty, data will not be set"));
+				Context.Error(LOCTEXT("NoAttributeName_Msg", "Attribute name is empty, data will not be set"), this, Out);
 				SafeForwardInput(Context, &Collection, &Collection);
 				return;
 			}
@@ -125,7 +125,7 @@ void FDataflowSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 			const FName InVertexGroupName = VertexGroup.Name;
 			if (!InCollection.HasGroup(InVertexGroupName))
 			{
-				Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, data will not be set"));
+				Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, data will not be set"), this, Out);
 			
 				SafeForwardInput(Context, &Collection, &Collection);
 				return;

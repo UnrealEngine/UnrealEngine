@@ -592,7 +592,7 @@ void FDataflowCreateGeometryForBones::Evaluate(UE::Dataflow::FContext& Context, 
 		TObjectPtr<USkeletalBodySetup> InTemplate = GetValue(Context, &TemplateBody);
 		if(!InTemplate)
 		{
-			Context.Error(TEXT("Attempted to make a body without a template body setup"));
+			Context.Error(TEXT("Attempted to make a body without a template body setup"), this);
 			SafeForwardInput(Context, &State, &State);
 			return;
 		}
@@ -601,7 +601,7 @@ void FDataflowCreateGeometryForBones::Evaluate(UE::Dataflow::FContext& Context, 
 
 		if(!InState.HasData())
 		{
-			Context.Error(TEXT("Attempted to make a body without a valid asset state"));
+			Context.Error(TEXT("Attempted to make a body without a valid asset state"), this);
 			SafeForwardInput(Context, &State, &State);
 			return;
 		}
@@ -625,7 +625,7 @@ void FDataflowCreateGeometryForBones::Evaluate(UE::Dataflow::FContext& Context, 
 			
 			if(!Geom.GeometryElement)
 			{
-				Context.Error(TEXT("Generator failed to create usable geometry"));
+				Context.Error(TEXT("Generator failed to create usable geometry"), this);
 				SafeForwardInput(Context, &State, &State);
 				return;
 			}
@@ -670,7 +670,7 @@ void FDataflowAutoConstrainBodies::Evaluate(UE::Dataflow::FContext& Context, con
 
 	if(!InTemplate)
 	{
-		Context.Error(TEXT("Attempted to make a constraint without a template"));
+		Context.Error(TEXT("Attempted to make a constraint without a template"), this);
 		SafeForwardInput(Context, &State, &State);
 		return;
 	}
