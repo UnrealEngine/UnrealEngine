@@ -650,6 +650,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_DEPRECATED(5.8, "Input inheritance data is now cached in MetaSound Preset template vertex metadata.  No need to call directly here. Use overload without 'bClearInheritsDefault' parameter.")
 	UE_API bool RemoveGraphInputDefault(FName InputName, const FGuid& InPageID, bool bClearInheritsDefault);
 	UE_API bool RemoveGraphInputDefault(FName InputName, const FGuid& InPageID);
+	// Internal function to remove graph input default for cook. Same as RemoveGraphInputDefault but removing the default page input default is allowed.
+	UE_API UE_INTERNAL bool StripGraphInputDefault(FName InputName, const FGuid& InPageID);
 
 	UE_API bool RemoveNodeInputDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr);
 	UE_API bool RemoveUnusedDependencies();
@@ -939,6 +941,8 @@ private:
 	// Returns new dependency
 	UE_INTERNAL const FMetasoundFrontendClass* ReplaceDependencyInternal(const FMetasoundFrontendClass& OldDependency, FMetasoundFrontendClass NewDependency);
 	void RemoveSwapDependencyInternal(int32 Index);
+	
+	bool RemoveGraphInputDefaultInternal(FName InputName, const FGuid& InPageID);
 
 	bool SpliceVariableNodeFromStack(const FGuid& InNodeID, const FGuid& InPageID);
 	bool UnlinkVariableNode(const FGuid& InNodeID, const FGuid& InPageID);

@@ -194,7 +194,7 @@ namespace Metasound::Engine
 
 				auto RemoveDefault = [&Builder, &GraphInput](const FGuid& InPageID)
 				{
-					return Builder.RemoveGraphInputDefault(GraphInput.Name, InPageID);
+					return Builder.StripGraphInputDefault(GraphInput.Name, InPageID);
 				};
 
 				const int32 NumInitDefaults = GraphInput.GetDefaults().Num();
