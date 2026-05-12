@@ -8,7 +8,7 @@
 #include "IMediaSamples.h"
 #include "IMediaTextureSample.h"
 #include "IMediaView.h"
-#include "Assets/ImgMediaMipMapInfo.h"
+#include "Assets/ImgMediaTileVisibilityResolver.h"
 #include "Misc/FrameRate.h"
 #include "Templates/SharedPointer.h"
 
@@ -83,7 +83,6 @@ public:
 	 *
 	 * @param InScheduler               The scheduler for image loading.
 	 * @param InGlobalCache             The global frame cache shared across loaders.
-	 * @param InMipMapInfo              Mip map configuration, or null if mips are not used.
 	 * @param InSourceColorSettings     Color space and encoding overrides for the source, or null for defaults.
 	 * @param bInFillGapsInSequence     If true, gaps in the image sequence are filled with blank frames.
 	 * @param InLayerName               EXR layer to select. Empty string reads the default (un-prefixed) channels.
@@ -91,7 +90,6 @@ public:
 	 */
 	FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::ThreadSafe>& InScheduler,
 		const TSharedRef<FImgMediaGlobalCache, ESPMode::ThreadSafe>& InGlobalCache,
-		const TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>& InMipMapInfo,
 		const TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>& InSourceColorSettings,
 		bool bInFillGapsInSequence,
 		const FString& InLayerName,
@@ -210,13 +208,14 @@ public:
 	}
 
 	/**
-	 * Get the mipmap info object used by this loader, if any.
-	 *
-	 * @return The mipmap info object.
+	 * Get the tile-visibility resolver used by this loader.
+	 * Always non-null; consumers register providers on this to influence
+	 * which tiles get loaded. When no providers register, the loader falls
+	 * back to loading every tile at every mip level.
 	 */
-	const TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>& GetMipMapInfo() const
+	const TSharedPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe>& GetTileVisibilityResolver() const
 	{
-		return MipMapInfo;
+		return TileVisibilityResolver;
 	}
 
 	/**
@@ -548,7 +547,7 @@ protected:
 	 * @param FrameIndex Frame to get mip level for.
 	 * @param OutMipsAndTiles Will be filled in with what tiles are actually needed.
 	 */
-	void GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FImgMediaTileSelection>& OutMipsAndTiles) const;
+	void GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FMediaTileSelection>& OutMipsAndTiles) const;
 
 	/**
 	 * Get what mip level supporting readers should upscale.
@@ -669,8 +668,11 @@ private:
 	/** The scheduler for image loading. */
 	TSharedPtr<FImgMediaGlobalCache, ESPMode::ThreadSafe> GlobalCache;
 
-	/** MipMapInfo object used to handle mipmaps. Could be null if we have no mipmaps. */
-	TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe> MipMapInfo;
+	/** Tile-visibility resolver. Always created; dormant until consumers register providers. */
+	TSharedPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe> TileVisibilityResolver;
+
+	/** OnEndFrame delegate handle that invalidates the resolver snapshot each frame. */
+	FDelegateHandle TileVisibilityResolverEndFrameHandle;
 
 	/** Container for media source color settings. */
 	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;

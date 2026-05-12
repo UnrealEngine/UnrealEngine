@@ -5,17 +5,17 @@
 
 #if IMGMEDIA_EXR_SUPPORTED_PLATFORM
 
+#include "Assets/MediaTileSelection.h"
 #include "Async/Async.h"
-#include "Misc/Paths.h"
 #include "ExrReaderGpu.h"
-#include "OpenExrWrapper.h"
-#include "UObject/Class.h"
-#include "UObject/UObjectGlobals.h"
 #include "HardwareInfo.h"
 #include "IImgMediaModule.h"
 #include "Loader/ImgMediaLoader.h"
-#include "Assets/ImgMediaMipMapInfo.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/Paths.h"
+#include "OpenExrWrapper.h"
+#include "UObject/Class.h"
+#include "UObject/UObjectGlobals.h"
 
 DECLARE_MEMORY_STAT(TEXT("EXR Reader Pool Memory."), STAT_ExrMediaReaderPoolMem, STATGROUP_ImgMediaPlugin);
 
@@ -164,7 +164,7 @@ FExrImgMediaReader::EReadResult FExrImgMediaReader::ReadTiles
 #endif
 }
 
-bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
+bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
 {
 	TSharedPtr<FImgMediaLoader, ESPMode::ThreadSafe> Loader = LoaderPtr.Pin();
 	if (Loader.IsValid() == false)
@@ -269,7 +269,7 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTil
 	{
 		if (InMipTiles.Contains(CurrentMipLevel))
 		{
-			const FImgMediaTileSelection& CurrentTileSelection = InMipTiles[CurrentMipLevel];
+			const FMediaTileSelection& CurrentTileSelection = InMipTiles[CurrentMipLevel];
 
 			const int MipLevelDiv = 1 << CurrentMipLevel;
 

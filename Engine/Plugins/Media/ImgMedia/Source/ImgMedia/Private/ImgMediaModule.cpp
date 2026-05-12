@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FileMediaSource.h"
-#include "Assets/ImgMediaMipMapInfo.h"
 #include "IImgMediaModule.h"
 #include "IImgMediaModulePrivate.h"
 #include "IMediaClock.h"
@@ -130,48 +129,6 @@ public:
 	{
 		return SceneViewExtension;
 	}
-	
-	//~ Begin IImgMediaModulePrivate
-
-	virtual TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe> GetOrCreateSharedMipMapInfo(const UMediaSource* InMediaSource) override
-	{
-		FScopeLock Lock(&MipMapInfoMapCS);
-
-		// Prune stale entries while we have the lock.
-		for (auto It = MipMapInfoMap.CreateIterator(); It; ++It)
-		{
-			if (!It.Key().IsValid())
-			{
-				It.RemoveCurrent();
-			}
-		}
-
-		TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe> MipMapInfo;
-
-		TWeakObjectPtr<const UMediaSource> Key(InMediaSource);
-
-		if (InMediaSource != nullptr)
-		{
-			if (TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>* FoundMipMapInfo = MipMapInfoMap.Find(Key))
-			{
-				MipMapInfo = *FoundMipMapInfo;
-			}
-		}
-
-		if (!MipMapInfo.IsValid())
-		{
-			MipMapInfo = MakeShared<FImgMediaMipMapInfo, ESPMode::ThreadSafe>();
-
-			if (InMediaSource != nullptr)
-			{
-				MipMapInfoMap.Add(Key, MipMapInfo);
-			}
-		}
-
-		return MipMapInfo;
-	}
-
-	//~ End IImgMediaModulePrivate
 
 public:
 
@@ -388,18 +345,6 @@ private:
 
 	/** Registered console commands. */
 	TArray<IConsoleObject*> ConsoleCmds;
-
-	/**
-	 * Global map that associates UMediaSource objects with FImgMediaMipMapInfo instances.
-	 * This allows sources that don't natively carry a MipMapInfo (e.g. UFileMediaSource)
-	 * to still participate in the ImgMedia mip/tile pipeline.
-	 *
-	 * MipMapInfo instances are created on first access and kept alive as long as the
-	 * UMediaSource is alive. Stale entries (for garbage-collected sources) are pruned
-	 * on subsequent accesses.
-	 */
-	FCriticalSection MipMapInfoMapCS;
-	TMap<TWeakObjectPtr<const UMediaSource>, TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>> MipMapInfoMap;
 };
 
 

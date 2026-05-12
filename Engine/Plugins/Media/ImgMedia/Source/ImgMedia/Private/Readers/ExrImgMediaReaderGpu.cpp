@@ -116,7 +116,7 @@ FExrImgMediaReaderGpu::~FExrImgMediaReaderGpu()
 
 FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 	( const int32 CurrentMipLevel
-	, const FImgMediaTileSelection& CurrentTileSelection
+	, const FMediaTileSelection& CurrentTileSelection
 	, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame
 	, FSampleConverterParameters& ConverterParams
 	, TSharedPtr<FExrMediaTextureSampleConverter, ESPMode::ThreadSafe> SampleConverter
@@ -220,7 +220,7 @@ FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 /* FExrImgMediaReaderGpu interface
  *****************************************************************************/
 
-bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
+bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
 {
 	// Fall back to cpu?
 	if (bFallBackToCPU.load(std::memory_order_acquire))
@@ -277,14 +277,14 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 
 	{
 		// Force mip level to be upscaled to all higher quality mips.
-		TMap<int32, FImgMediaTileSelection> InMipTilesCopy = InMipTiles;
+		TMap<int32, FMediaTileSelection> InMipTilesCopy = InMipTiles;
 		const int32 MipToUpscale = FMath::Clamp(Loader->GetMinimumLevelToUpscale(), -1, ConverterParams.NumMipLevels - 1);
 
 		if (ConverterParams.NumMipLevels > 1 && MipToUpscale >= 0)
 		{
 			ConverterParams.UpscaleMip = MipToUpscale;
 
-			FImgMediaTileSelection FullSelection = FImgMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
+			FMediaTileSelection FullSelection = FMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
 			if (InMipTilesCopy.Contains(MipToUpscale))
 			{
 				InMipTilesCopy[MipToUpscale] = FullSelection;
@@ -296,10 +296,10 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 		}
 
 		// Loop over all mips.
-		for (const TPair<int32, FImgMediaTileSelection>& TilesPerMip : InMipTilesCopy)
+		for (const TPair<int32, FMediaTileSelection>& TilesPerMip : InMipTilesCopy)
 		{
 			const int32 CurrentMipLevel = TilesPerMip.Key;
-			const FImgMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
+			const FMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
 
 			if (!CurrentTileSelection.IsAnyVisible())
 			{
@@ -349,9 +349,9 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 		
 		// Create viewport(s) with all mip/tiles present
 		FScopeLock Lock(&OutFrame->MipTilesPresent.CriticalSection);
-		for (const TPair<int32, FImgMediaTileSelection>& TilesPerMip : OutFrame->MipTilesPresent.GetDataUnsafe())
+		for (const TPair<int32, FMediaTileSelection>& TilesPerMip : OutFrame->MipTilesPresent.GetDataUnsafe())
 		{
-			const FImgMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
+			const FMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
 			const int32 CurrentMipLevel = TilesPerMip.Key;
 
 			// Skip this viewport since we don't have anything to render.

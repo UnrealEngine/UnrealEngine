@@ -68,7 +68,7 @@ public:
 public:
 
 	//~ FExrImgMediaReader interface
-	virtual bool ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
+	virtual bool ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
 	
 	/**
 	* For performance reasons we want to pre-allocate structured buffers to at least the number of concurrent frames.
@@ -101,7 +101,7 @@ protected:
 	*/
 	EReadResult ReadMip
 		( const int32 CurrentMipLevel
-		, const FImgMediaTileSelection& CurrentTileSelection
+		, const FMediaTileSelection& CurrentTileSelection
 		, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame
 		, FSampleConverterParameters& ConverterParams
 		, TSharedPtr<FExrMediaTextureSampleConverter, ESPMode::ThreadSafe> SampleConverter

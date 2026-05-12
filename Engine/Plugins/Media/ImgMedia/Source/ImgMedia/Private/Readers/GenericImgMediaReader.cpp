@@ -98,7 +98,7 @@ bool FGenericImgMediaReader::GetFrameInfo(const FString& ImagePath, FImgMediaFra
 }
 
 
-bool FGenericImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
+bool FGenericImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
 {
 	const TSharedPtr<FImgMediaLoader, ESPMode::ThreadSafe> Loader = LoaderPtr.Pin();
 	if (Loader.IsValid() == false)
@@ -122,7 +122,7 @@ bool FGenericImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMedi
 	{
 		if (InMipTiles.Contains(CurrentMipLevel))
 		{
-			const FImgMediaTileSelection& CurrentSelection = InMipTiles[CurrentMipLevel];
+			const FMediaTileSelection& CurrentSelection = InMipTiles[CurrentMipLevel];
 
 			// Do we want to read in this mip?
 			bool ReadThisMip = !OutFrame->MipTilesPresent.Contains(CurrentMipLevel);

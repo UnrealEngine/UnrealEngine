@@ -372,7 +372,7 @@ namespace UE::ImgMedia
 		// ImgMedia parameters
 		const int32 InCurrentMipLevel,
 		bool bInVisibleTilesOnly,
-		const FImgMediaTileSelection& InCurrentTileSelection,
+		const FMediaTileSelection& InCurrentTileSelection,
 		const TSharedPtr<FImgMediaFrame>& OutFrame,
 		// Tmv Parameters
 		const TSharedPtr<FTmvMediaTextureSampleConverter>& InSampleConverter,
@@ -455,9 +455,9 @@ namespace UE::ImgMedia
 		// Hypothesis: The OutFrame might need an additional MipTiles set to represent what has been rendered vs decoded.
 		// The set of viewports to render would the delta between MipTilesDecoded vs MipTilesRendered.
 		// Decode jobs update MipTileDecoded while Render jobs update MipTilesRendered.
-		for (const TPair<int32, FImgMediaTileSelection>& TilesPerMip : OutFrame->MipTilesPresent.GetDataUnsafe())
+		for (const TPair<int32, FMediaTileSelection>& TilesPerMip : OutFrame->MipTilesPresent.GetDataUnsafe())
 		{
-			const FImgMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
+			const FMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
 			const int32 CurrentMipLevel = TilesPerMip.Key;
 
 			// Skip this mip since we don't have anything to render.
@@ -698,7 +698,7 @@ bool FTmvImgMediaReader::GetFrameInfo(const FString& InImagePath, FImgMediaFrame
 	return true;
 }
 
-bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
+bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TmvImgMedia.ReadFrame %d"), InFrameId));
 
@@ -755,14 +755,14 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 	const int32 NumMipLevels = Loader->GetNumMipLevels();
 
 	// Force mip level to be upscaled to all higher quality mips.
-	TMap<int32, FImgMediaTileSelection> MipTilesCopy = InMipTiles;
+	TMap<int32, FMediaTileSelection> MipTilesCopy = InMipTiles;
 	const int32 MipToUpscale = FMath::Clamp(Loader->GetMinimumLevelToUpscale(), -1, NumMipLevels - 1);
 
 	if (NumMipLevels > 1 && MipToUpscale >= 0)
 	{
 		ConverterParams.UpscaleMip = MipToUpscale;
 
-		FImgMediaTileSelection FullSelection = FImgMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
+		FMediaTileSelection FullSelection = FMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
 		if (MipTilesCopy.Contains(MipToUpscale))
 		{
 			MipTilesCopy[MipToUpscale] = FullSelection;
@@ -783,10 +783,10 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 	TArray<FTmvMediaDecoderMipRequest> MipRequests;
 	MipRequests.Reserve(MipTilesCopy.Num());
 
-	for (const TPair<int32, FImgMediaTileSelection>& TilesPerMip : MipTilesCopy)
+	for (const TPair<int32, FMediaTileSelection>& TilesPerMip : MipTilesCopy)
 	{
 		const int32 CurrentMipLevel = TilesPerMip.Key;
-		const FImgMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
+		const FMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
 
 		if (!CurrentTileSelection.IsAnyVisible())
 		{
