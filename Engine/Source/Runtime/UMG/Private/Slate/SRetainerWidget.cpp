@@ -645,7 +645,8 @@ int32 SRetainerWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		}
 		else if (PaintResult == EPaintRetainedContentResult::TextureSizeZero)
 		{
-			return GetCachedMaxLayerId();
+			// Nothing was drawn, pass the caller's layer through unchanged.
+			return LayerId;
 		}
 		else
 		{
