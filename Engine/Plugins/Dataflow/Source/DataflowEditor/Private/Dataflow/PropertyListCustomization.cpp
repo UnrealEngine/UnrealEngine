@@ -42,8 +42,14 @@ namespace UE::Dataflow
 								{
 									if (const FDataflowInput* const DataflowInput = DataflowNode->FindInput(StructProperty->ContainerPtrToValuePtr<FManagedArrayCollection*>(DataflowNode)))
 									{
+										// Read-only: do not force evaluation here. Evaluation is the toolkit's responsibility (on selection / on invalidation).
 										UE::Dataflow::FContextThreaded EmptyContext;
-										return DataflowInput->GetValue(Context.IsValid() ? *Context : EmptyContext, EmptyCollection);
+										UE::Dataflow::FContext& EffectiveContext = Context.IsValid() ? *Context : EmptyContext;
+										if (const FDataflowOutput* const ConnectedOutput = DataflowInput->GetConnection())
+										{
+											return ConnectedOutput->ReadValue(EffectiveContext, EmptyCollection);
+										}
+										return EmptyCollection;
 									}
 								}
 							}

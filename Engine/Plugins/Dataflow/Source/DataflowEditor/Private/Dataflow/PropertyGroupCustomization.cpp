@@ -45,6 +45,12 @@ namespace UE::Dataflow
 	{
 		// Find all group names in the parent node's collection
 		const TArray<FName> TargetGroupNames = GetTargetGroupNames(Collection);
+		if (Collection.IsEmpty())
+		{
+			// if the collection is empty, no filtering 
+			// this may happen if the graph is in manual evaluation and will return empty collection
+			return TargetGroupNames;
+		}
 
 		// Find all group names in the parent selection node's collection
 		TArray<FName> CollectionGroupNames;
@@ -56,7 +62,6 @@ namespace UE::Dataflow
 				CollectionGroupNames.Add(GroupName);
 			}
 		}
-
 		return CollectionGroupNames;
 	}
 }  // End namespace UE::Chaos::ClothAsset
