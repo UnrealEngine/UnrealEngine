@@ -475,7 +475,7 @@ void ACompositeActor::PreDuplicateFromRoot(FObjectDuplicationParameters& DupPara
 	 * Whether DupParams.DuplicateMode == EDuplicateMode::PIE or otherwise,
 	 * we release transient scene capture render targets (which are not instanced properties)
 	 * to prevent their duplication. Allocation must instead come from the pool.
-	 * 
+	 *
 	 * This is necessary since scene capture's TextureTarget property is not instanced.
 	 */
 	TInlineComponentArray<USceneCaptureComponent2D*> SceneCaptureComponents(this);
@@ -487,6 +487,19 @@ void ACompositeActor::PreDuplicateFromRoot(FObjectDuplicationParameters& DupPara
 		{
 			Pool.ReleaseTarget(CaptureComponent->TextureTarget);
 		}
+	}
+}
+
+void ACompositeActor::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+
+	if (DuplicateMode == EDuplicateMode::Normal)
+	{
+		// Notify listeners (e.g. the Composite panel) that CompositeLayers is populated, since OnLevelActorAdded fires before the array deserializes.
+		FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+		FPropertyChangedEvent LayersChangedEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, LayersChangedEvent);
 	}
 }
 
