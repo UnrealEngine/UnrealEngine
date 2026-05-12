@@ -10,6 +10,7 @@
 #include "LandscapeInfo.h"
 #include "Landscape.h"
 #include "LandscapeProxy.h"
+#include "LandscapeSettings.h"
 #include "LandscapeStreamingProxy.h"
 #include "LandscapeSplineActor.h"
 #include "LandscapeSplineControlPoint.h"
@@ -450,13 +451,9 @@ void FLandscapeConfigHelper::MoveFoliageToLandscape(ULandscapeInfo* InLandscapeI
 	{
 		ULandscapeHeightfieldCollisionComponent* NewCollisionComponent = NewEntry.Value->GetCollisionComponent();
 
-		if (NewCollisionComponent)
+		if ((NewCollisionComponent != nullptr) && (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() != EFoliageLandscapeSnappingMode::DontSnap))
 		{
-			FBox Box = NewCollisionComponent->Bounds.GetBox();
-			Box.Min.Z = -WORLD_MAX;
-			Box.Max.Z = WORLD_MAX;
-
-			NewCollisionComponent->SnapFoliageInstances(Box);
+			NewCollisionComponent->SnapFoliageInstances(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll);
 		}
 	}
 }
