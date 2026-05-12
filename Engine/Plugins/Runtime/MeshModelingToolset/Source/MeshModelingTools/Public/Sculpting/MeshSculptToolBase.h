@@ -329,6 +329,9 @@ protected:
 
 	// For any subclass where this returns false, BrushProperties will not be automatically saved/restored, so the class won't use BrushProperties changes made in other tools.
 	virtual bool SharesBrushPropertiesChanges() const { return true; }
+	
+	// Should be overriden by subclasses so that settings are not shared across this tool and subclasses.
+	UE_API virtual FString GetPropertyCacheIdentifier() const;
 
 
 	/**

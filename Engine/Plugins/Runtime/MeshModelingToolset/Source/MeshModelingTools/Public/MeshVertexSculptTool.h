@@ -326,7 +326,7 @@ protected:
 	UE_API virtual void RegisterBrushes();
 	// Should be overriden by subclasses so that settings are not shared across
 	//  this tool and subclasses.
-	UE_API virtual FString GetPropertyCacheIdentifier() const;
+	UE_API virtual FString GetPropertyCacheIdentifier() const override;
 
 	// UMeshSculptToolBase API
 	UE_API virtual void SaveActiveStrokeModifiers() override;
