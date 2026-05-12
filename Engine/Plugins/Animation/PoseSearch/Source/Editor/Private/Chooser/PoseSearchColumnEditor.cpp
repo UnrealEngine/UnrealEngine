@@ -92,6 +92,11 @@ TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChoose
 											{
 												Button->SetIsOpen(false);
 
+												FAssetReferenceFilterContext AssetReferenceFilterContext;
+												UObject* ChooserAsObject = Chooser;
+												AssetReferenceFilterContext.AddReferencingAssets({&ChooserAsObject, 1});
+												TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
+
 												// picking a schema for the newly created database
 												FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
@@ -112,6 +117,15 @@ TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChoose
 
 												// The default view mode should be a list view
 												AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+
+												AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([AssetReferenceFilter](const FAssetData& AssetData)
+													{
+														if (AssetReferenceFilter.IsValid())
+														{
+															return !AssetReferenceFilter->PassesFilter(AssetData);
+														}
+														return false;
+													});
 
 												PickerWindow = SNew(SWindow)
 													.Title(LOCTEXT("CreateDatabaseOptions", "Pick Database Schema"))
