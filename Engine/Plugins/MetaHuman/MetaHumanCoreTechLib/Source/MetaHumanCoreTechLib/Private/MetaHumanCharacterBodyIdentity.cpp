@@ -694,17 +694,17 @@ FMetaHumanRigEvaluatedState FMetaHumanCharacterBodyIdentity::FState::GetVertices
 	return Out;
 }
 
-void FMetaHumanCharacterBodyIdentity::FState::GetVerticesWithAndWithoutDeltas(TArray<FVector3f>& OutNoDelta, TArray<FVector3f>& OutWithDelta) const
+void FMetaHumanCharacterBodyIdentity::FState::GetVerticesWithAndWithoutDeltas(FMetaHumanRigEvaluatedState& OutNoDelta, FMetaHumanRigEvaluatedState& OutWithDelta) const
 {
 	check(Impl->MHCBodyState);
 
 	const TSharedRef<FMetaHumanCharacterBodyIdentity::FState> TempState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*this);
 
 	TempState->SetGlobalDeltaScale(0.0f);
-	OutNoDelta = TempState->GetVerticesAndVertexNormals().Vertices;
+	OutNoDelta = TempState->GetVerticesAndVertexNormals();
 
 	TempState->SetGlobalDeltaScale(1.0f);
-	OutWithDelta = TempState->GetVerticesAndVertexNormals().Vertices;
+	OutWithDelta = TempState->GetVerticesAndVertexNormals();
 }
 
 TArray<int32> FMetaHumanCharacterBodyIdentity::FState::GetNumVerticesPerLOD() const
@@ -1071,6 +1071,10 @@ void FMetaHumanCharacterBodyIdentity::FState::ResetFaceModel()
 	check(Impl->MHCBodyState);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
 	Impl->MHCBodyAPI->ResetFacePatchBlendModel(*NewBodyShapeState);
+
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::AdaptNeckSeamParams NeckSeamParams;
+	NeckSeamParams.seamLockSide = TITAN_NAMESPACE::SeamLockSide::Body;
+	Impl->MHCBodyAPI->AdaptNeckSeam(*NewBodyShapeState, NeckSeamParams);
 	Impl->MHCBodyState = NewBodyShapeState;
 }
 
@@ -1079,6 +1083,18 @@ void FMetaHumanCharacterBodyIdentity::FState::ResetBodyOnly()
 	check(Impl->MHCBodyState);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
 	Impl->MHCBodyAPI->ResetGuiControls(*NewBodyShapeState);
+
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::AdaptNeckSeamParams NeckSeamParams;
+	NeckSeamParams.seamLockSide = TITAN_NAMESPACE::SeamLockSide::Face;
+	Impl->MHCBodyAPI->AdaptNeckSeam(*NewBodyShapeState, NeckSeamParams);
+	Impl->MHCBodyState = NewBodyShapeState;
+}
+
+void FMetaHumanCharacterBodyIdentity::FState::ClearVertexDeltas()
+{
+	check(Impl->MHCBodyState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
+	Impl->MHCBodyAPI->ClearVertexDeltas(*NewBodyShapeState);
 	Impl->MHCBodyState = NewBodyShapeState;
 }
 
@@ -1305,7 +1321,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	NewBodyState->SetApplyFloorOffset(false);
-	NewBodyState->ClearVertexDeltas();
+	Impl->MHCBodyAPI->ClearVertexDeltas(*NewBodyState);
 	
 	if (InConformTargetParams.StartingHeadModelCoefficients.Num() > 0)
 	{
@@ -1390,7 +1406,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::RefineVerticesToTarget(const FRefi
 	}
 	
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
-	NewBodyState->ClearVertexDeltas();
+	Impl->MHCBodyAPI->ClearVertexDeltas(*NewBodyState);
 	
 	const FRefinementSettings& RS = InRefinementTargetParams.RefinementSettings;
 	TITAN_NAMESPACE::BodySolveConfiguration solveConfig;

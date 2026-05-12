@@ -844,7 +844,7 @@ FReply SMetaHumanCharacterEditorImportFromTemplateToolView::OnImportButtonClicke
 			{
 				ImportFromTemplateProperties->ImportMesh();
 			}
-			if (ImportFromTemplateProperties->bReplaceBodyJoints)
+			if (ImportFromTemplateProperties->bReplaceBodyJoints && ImportFromTemplateProperties->CanImportJoints())
 			{
 				ImportFromTemplateProperties->ImportJoints();
 			}
