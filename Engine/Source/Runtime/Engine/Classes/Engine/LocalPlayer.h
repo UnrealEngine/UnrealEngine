@@ -661,7 +661,7 @@ public:
 	 * @param	InSize					Normalized (0-1) dimensions of the viewport sub-region to use instead of this player's Size
 	 * @return  False if there is no viewport, or if the Actor is null
 	 */
-	ENGINE_API bool GetProjectionData(FViewport* Viewport, FSceneViewProjectionData& ProjectionData, int32 StereoViewIndex, FVector2D InOrigin, FVector2D InSize) const;
+	ENGINE_API virtual bool GetProjectionData(FViewport* Viewport, FSceneViewProjectionData& ProjectionData, int32 StereoViewIndex, FVector2D InOrigin, FVector2D InSize) const;
 
 	/**
 	 * Determines whether this player is the first and primary player on their machine.
