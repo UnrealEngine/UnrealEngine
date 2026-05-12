@@ -165,6 +165,14 @@ FMetaHumanToolkitBase::FMetaHumanToolkitBase(UAssetEditor* InOwningAssetEditor)
 
 FMetaHumanToolkitBase::~FMetaHumanToolkitBase()
 {
+	// Unbind sequencer delegates to prevent callbacks on a partially-destroyed toolkit.
+	// These were bound via AddRaw in CreateSequencerTimeline(), which has no prevent-after-destroy protection.
+	if (TimelineSequencer)
+	{
+		TimelineSequencer->OnGlobalTimeChanged().RemoveAll(this);
+		TimelineSequencer->OnMovieSceneDataChanged().RemoveAll(this);
+	}
+
 	// Unregister Map Change Events
 	if (FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{
@@ -405,15 +413,18 @@ TRange<int32> FMetaHumanToolkitBase::GetSequencerPlaybackRange() const
 
 FFrameNumber FMetaHumanToolkitBase::GetCurrentFrameNumber() const
 {
-	if (UMovieScene* MovieScene = Sequence->GetMovieScene())
+	if (Sequence)
 	{
-		// TODO: Same as above, using display rate might not ideal because the user can change it at any point
-		const FFrameRate FrameRate = MovieScene->GetDisplayRate();
+		if (UMovieScene* MovieScene = Sequence->GetMovieScene())
+		{
+			// TODO: Same as above, using display rate might not ideal because the user can change it at any point
+			const FFrameRate FrameRate = MovieScene->GetDisplayRate();
 
-		// This will be the current frame number being displayed by sequencer
-		const FFrameTime CurrentFrameTime = TimelineSequencer->GetGlobalTime().ConvertTo(FrameRate);
+			// This will be the current frame number being displayed by sequencer
+			const FFrameTime CurrentFrameTime = TimelineSequencer->GetGlobalTime().ConvertTo(FrameRate);
 
-		return CurrentFrameTime.GetFrame();
+			return CurrentFrameTime.GetFrame();
+		}
 	}
 
 	return FFrameNumber{};
