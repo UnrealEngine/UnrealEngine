@@ -85,6 +85,18 @@ static TAutoConsoleVariable<int32> CVarFreezeMouseCursor(
 	TEXT("1: freeze mouse cursor position at current location"),
 	ECVF_Cheat);
 
+static TAutoConsoleVariable<int32> CVarMouseCursorX(
+	TEXT("r.MouseCursor.X"),
+	-1,
+	TEXT("Override default debug visualization cursor position. -1 disables override."),
+	ECVF_Cheat);
+
+static TAutoConsoleVariable<int32> CVarMouseCursorY(
+	TEXT("r.MouseCursor.Y"),
+	-1,
+	TEXT("Override default debug visualization cursor position. -1 disables override."),
+	ECVF_Cheat);
+
 static TAutoConsoleVariable<int32> CVarShadowFreezeCamera(
 	TEXT("r.Shadow.FreezeCamera"),
 	0,
@@ -2887,6 +2899,13 @@ void SetupCommonViewUniformBufferParameters(
 	{
 		LockedCursorPos = Inputs.CursorPosition;
 	}
+
+	if (CVarMouseCursorX.GetValueOnRenderThread() >= 0 && CVarMouseCursorY.GetValueOnRenderThread() >= 0)
+	{
+		LockedCursorPos.X = CVarMouseCursorX.GetValueOnRenderThread();
+		LockedCursorPos.Y = CVarMouseCursorY.GetValueOnRenderThread();
+	}
+
 	ViewUniformShaderParameters.CursorPosition = LockedCursorPos;
 #endif
 

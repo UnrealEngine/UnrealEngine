@@ -572,51 +572,6 @@ public:
 
 TGlobalResource<FVisualizeTracesVertexDeclaration> GVisualizeTracesVertexDeclaration;
 
-/**
- * Render gathered traces using ShaderPrint line rendering.
- */
-void RenderVisualizeTraces(FRDGBuilder& GraphBuilder, const FViewInfo& View)
-{
-	if (CVarVisualizeUseShaderPrintForTraces.GetValueOnRenderThread() == 0)
-	{
-		return;
-	}
-
-	extern void GetReflectionsVisualizeTracesBuffer(TRefCountPtr<FRDGPooledBuffer>&VisualizeTracesData);
-	extern void GetScreenProbeVisualizeTracesBuffer(TRefCountPtr<FRDGPooledBuffer>&VisualizeTracesData);
-
-	TRefCountPtr<FRDGPooledBuffer> PooledVisualizeTracesData;
-	GetReflectionsVisualizeTracesBuffer(PooledVisualizeTracesData);
-	GetScreenProbeVisualizeTracesBuffer(PooledVisualizeTracesData);
-
-	if (PooledVisualizeTracesData.IsValid())
-	{
-		FRDGBufferRef VisualizeTracesData = GraphBuilder.RegisterExternalBuffer(PooledVisualizeTracesData);
-		const int32 NumTraces = LumenScreenProbeGather::GetTracingOctahedronResolution(View) * LumenScreenProbeGather::GetTracingOctahedronResolution(View);
-
-		ShaderPrint::SetEnabled(true);
-		ShaderPrint::RequestSpaceForLines(FMath::Max(NumTraces, 1024));
-
-		FVisualizeTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeTracesCS::FParameters>();
-		PassParameters->View = View.ViewUniformBuffer;
-		PassParameters->TonemappingParameters = StochasticLightingVisualize::GetTonemappingParameters(GraphBuilder, View, /*bAllowTonemapping*/ CVarLumenVisualizeToneMap.GetValueOnRenderThread());
-		PassParameters->VisualizeTracesData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(VisualizeTracesData, PF_A32B32G32R32F));
-		PassParameters->NumTracesToVisualize = NumTraces;
-		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
-
-		auto ComputeShader = View.ShaderMap->GetShader<FVisualizeTracesCS>();
-
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumTraces, FVisualizeTracesCS::GetGroupSize());
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("VisualizeTraces %d", NumTraces),
-			ComputeShader,
-			PassParameters,
-			GroupCount);
-	}
-}
-
 void RenderVisualizeTraces(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -624,60 +579,94 @@ void RenderVisualizeTraces(
 {
 	if (CVarVisualizeUseShaderPrintForTraces.GetValueOnRenderThread() != 0)
 	{
-		return;
+		extern void GetReflectionsVisualizeTracesBuffer(TRefCountPtr<FRDGPooledBuffer>&VisualizeTracesData);
+		extern void GetScreenProbeVisualizeTracesBuffer(TRefCountPtr<FRDGPooledBuffer>&VisualizeTracesData);
+
+		TRefCountPtr<FRDGPooledBuffer> PooledVisualizeTracesData;
+		GetReflectionsVisualizeTracesBuffer(PooledVisualizeTracesData);
+		GetScreenProbeVisualizeTracesBuffer(PooledVisualizeTracesData);
+
+		if (PooledVisualizeTracesData.IsValid())
+		{
+			FRDGBufferRef VisualizeTracesData = GraphBuilder.RegisterExternalBuffer(PooledVisualizeTracesData);
+			const int32 NumTraces = LumenScreenProbeGather::GetTracingOctahedronResolution(View) * LumenScreenProbeGather::GetTracingOctahedronResolution(View);
+
+			ShaderPrint::SetEnabled(true);
+			ShaderPrint::RequestSpaceForLines(FMath::Max(NumTraces, 1024));
+
+			FVisualizeTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeTracesCS::FParameters>();
+			PassParameters->View = View.ViewUniformBuffer;
+			PassParameters->TonemappingParameters = StochasticLightingVisualize::GetTonemappingParameters(GraphBuilder, View, /*bAllowTonemapping*/ CVarLumenVisualizeToneMap.GetValueOnRenderThread());
+			PassParameters->VisualizeTracesData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(VisualizeTracesData, PF_A32B32G32R32F));
+			PassParameters->NumTracesToVisualize = NumTraces;
+			ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
+
+			auto ComputeShader = View.ShaderMap->GetShader<FVisualizeTracesCS>();
+
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumTraces, FVisualizeTracesCS::GetGroupSize());
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("VisualizeTraces %d", NumTraces),
+				ComputeShader,
+				PassParameters,
+				GroupCount);
+		}
 	}
-
-	extern void GetReflectionsVisualizeTracesBuffer(TRefCountPtr<FRDGPooledBuffer>& VisualizeTracesData);
-	extern void GetScreenProbeVisualizeTracesBuffer(TRefCountPtr<FRDGPooledBuffer>& VisualizeTracesData);
-
-	TRefCountPtr<FRDGPooledBuffer> PooledVisualizeTracesData;
-	GetReflectionsVisualizeTracesBuffer(PooledVisualizeTracesData);
-	GetScreenProbeVisualizeTracesBuffer(PooledVisualizeTracesData);
-
-	if (PooledVisualizeTracesData.IsValid())
+	else
 	{
-		FRDGBufferRef VisualizeTracesData = GraphBuilder.RegisterExternalBuffer(PooledVisualizeTracesData);
+		extern void GetReflectionsVisualizeTracesBuffer(TRefCountPtr<FRDGPooledBuffer>&VisualizeTracesData);
+		extern void GetScreenProbeVisualizeTracesBuffer(TRefCountPtr<FRDGPooledBuffer>&VisualizeTracesData);
 
-		FVisualizeTraces* PassParameters = GraphBuilder.AllocParameters<FVisualizeTraces>();
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Target, ERenderTargetLoadAction::ELoad);
-		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilNop);
-		PassParameters->VS.View = View.ViewUniformBuffer;
-		PassParameters->VS.VisualizeTracesData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(VisualizeTracesData, PF_A32B32G32R32F));
+		TRefCountPtr<FRDGPooledBuffer> PooledVisualizeTracesData;
+		GetReflectionsVisualizeTracesBuffer(PooledVisualizeTracesData);
+		GetScreenProbeVisualizeTracesBuffer(PooledVisualizeTracesData);
 
-		auto VertexShader = View.ShaderMap->GetShader<FVisualizeTracesVS>();
-		auto PixelShader = View.ShaderMap->GetShader<FVisualizeTracesPS>();
+		if (PooledVisualizeTracesData.IsValid())
+		{
+			FRDGBufferRef VisualizeTracesData = GraphBuilder.RegisterExternalBuffer(PooledVisualizeTracesData);
 
-		const int32 NumPrimitives = LumenScreenProbeGather::GetTracingOctahedronResolution(View) * LumenScreenProbeGather::GetTracingOctahedronResolution(View);
+			FVisualizeTraces* PassParameters = GraphBuilder.AllocParameters<FVisualizeTraces>();
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Target, ERenderTargetLoadAction::ELoad);
+			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilNop);
+			PassParameters->VS.View = View.ViewUniformBuffer;
+			PassParameters->VS.VisualizeTracesData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(VisualizeTracesData, PF_A32B32G32R32F));
 
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("VisualizeTraces"),
-			PassParameters,
-			ERDGPassFlags::Raster,
-			[PassParameters, VertexShader, PixelShader, &View, NumPrimitives](FRDGAsyncTask, FRHICommandList& RHICmdList)
-			{
-				FGraphicsPipelineStateInitializer GraphicsPSOInit;
-				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+			auto VertexShader = View.ShaderMap->GetShader<FVisualizeTracesVS>();
+			auto PixelShader = View.ShaderMap->GetShader<FVisualizeTracesPS>();
 
-				RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
+			const int32 NumPrimitives = LumenScreenProbeGather::GetTracingOctahedronResolution(View) * LumenScreenProbeGather::GetTracingOctahedronResolution(View);
 
-				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
-				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI();
-				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB>::GetRHI();
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("VisualizeTraces"),
+				PassParameters,
+				ERDGPassFlags::Raster,
+				[PassParameters, VertexShader, PixelShader, &View, NumPrimitives](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					FGraphicsPipelineStateInitializer GraphicsPSOInit;
+					RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
-				GraphicsPSOInit.PrimitiveType = PT_LineList;
+					RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 
-				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GVisualizeTracesVertexDeclaration.VertexDeclarationRHI;
-				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+					GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI();
+					GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB>::GetRHI();
 
-				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+					GraphicsPSOInit.PrimitiveType = PT_LineList;
 
-				SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
-				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+					GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GVisualizeTracesVertexDeclaration.VertexDeclarationRHI;
+					GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 
-				RHICmdList.SetStreamSource(0, nullptr, 0);
-				RHICmdList.DrawPrimitive(0, NumPrimitives, 1);
-			});
+					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+					SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+					SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+
+					RHICmdList.SetStreamSource(0, nullptr, 0);
+					RHICmdList.DrawPrimitive(0, NumPrimitives, 1);
+				});
+		}
 	}
 }
 
@@ -1074,8 +1063,6 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 	if (Lumen::IsLumenFeatureAllowedForView(Scene, View) 
 		&& (DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ReflectionsMethod == EReflectionsMethod::Lumen))
 	{
-		RenderVisualizeTraces(GraphBuilder, View);
-
 		const bool bVisualizeScene = Lumen::ShouldVisualizeScene(ViewFamily.EngineShowFlags);
 
 		if (bVisualizeScene && (Lumen::ShouldVisualizeHardwareRayTracing(ViewFamily) || Lumen::IsSoftwareRayTracingSupported()))
