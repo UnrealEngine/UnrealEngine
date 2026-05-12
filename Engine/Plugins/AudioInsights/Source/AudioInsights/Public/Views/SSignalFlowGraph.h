@@ -240,7 +240,7 @@ namespace UE::Audio::Insights
 		TArray<struct TreeDepthPair> CachedTreeDepthPairs;
 		int32 MaxNumNodeOutputsInGraph = 0;
 
-		float ZoomScaleFactor = 1.0f;
+		float ZoomScaleFactor = 0.5f;
 		float WireSplineAmplitudePowerFactor = 0.4f;
 		float WireSplineThicknessScalarMax = 14.0f;
 
