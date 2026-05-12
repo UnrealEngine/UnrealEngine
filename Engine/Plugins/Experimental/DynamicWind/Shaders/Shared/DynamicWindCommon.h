@@ -120,9 +120,11 @@ struct FDynamicWindIntegrateOutput
 	uint   _Pad;              // 4B → 32B
 };
 
-struct FDynamicWindLeafBlockHeader
+// One per (DataInstance, active slot). Slot index within a DataInstance: 0..7 cardinal,
+// 8.. FK tracks. The dispatch grid is (slot, bone-chunk) so the shader derives the bone
+// from GroupID.y * BONES_PER_GROUP + GroupThreadIndex.
+struct FDynamicWindLeafTrackHeader
 {
-	/** Index of the related FDynamicWindSkeletonData for the block */
 	uint SkeletonDataIndex;
 
 	/** Byte offset of the current half of this slot's transform allocation. */
@@ -131,23 +133,19 @@ struct FDynamicWindLeafBlockHeader
 	/** Byte offset of the previous half of this slot's transform allocation. */
 	uint PreviousTransformOffset;
 
-	/** Packed: NumLeavesInBlock (bits 0-7), LeafBaseIndex (bits 8-31) */
-	uint PackedNumLeavesAndBaseIndex;
+	uint DirectionalityIndex;        // 0..7 cardinal slice (cardinal slots), or snap-to-cardinal yaw bucket (FK tracks).
 
-	/** Index into LocalRotationBuffer where this instance's per-bone local rotations
-	 *  begin. Per-bone slot for SkeletonBoneIndex N lives at LocalRotationBaseIndex + N.
-	 *  Allocated transient-per-frame, written by the IntegrateCS pre-pass. */
-	uint LocalRotationBaseIndex;
-
-	/** Index into BendStateBuffer / WorldStateBuffer where this instance's per-bone
-	 *  state begins. FK pass writes the new WorldState (rotation + delta + velocity)
-	 *  at BoneStateBaseIndex + SkeletonBoneIndex for owned bones. */
+	/** Absolute base into BendStateBuffer / WorldStateBuffer for this slot's per-bone state. */
 	uint BoneStateBaseIndex;
 
-	/** Packed: TotalTransformCount (bits 0-15), bIsFirstFrame (bit 16), bWritePrevious (bit 17). */
-	uint PackedFlags;
+	/** Absolute base into LocalRotationBuffer for this slot's per-bone rotations. */
+	uint LocalRotationBaseIndex;
 
-	uint _Pad;
+	/** Total bones in the slot's transform allocation (for previous-half stride). */
+	uint TotalTransformCount;
+
+	/** Packed flags: bIsCardinal (bit 0), bIsNewlyActivated (bit 1), bWritePrevious (bit 2). */
+	uint PackedFlags;
 };
 
 // One node along a leaf-bone path. Carries both the skeleton bone index (used for
@@ -169,19 +167,14 @@ struct FDynamicWindLeafPathHeader
 	uint bIsRootOwned         : 1;
 };
 
-// Per-instance, per-(BONES_PER_GROUP-chunk) input to the IntegrateCS pre-pass.
-// One threadgroup processes one of these. Each thread handles one bone at
-// BoneOffset + GroupThreadIndex, with an early-out for indices past NumBones.
-// Self-contained: holds all per-instance integrator state (no leaf-block indirection).
-struct FDynamicWindIntegrateBlockHeader
+// One per (DataInstance, active slot). Slot index within a DataInstance: 0..7 cardinal,
+// 8.. FK tracks. The dispatch grid is (slot, bone-chunk); bone index derived inside shader.
+struct FDynamicWindIntegrateTrackHeader
 {
-	/** Packed: SkeletonDataIndex (bits 0-24, max ~16M), NumBonesInBlock (bits 25-31, 0..127).
-	 *  Co-packed so the IntegrateCS early-out doesn't need a dependent SkeletonBuffer load. */
-	uint PackedSkeletonAndCount;
-	uint BoneStateBaseIndex;        // base into BendStateBuffer / WorldStateBuffer for this instance
-	uint LocalRotationBaseIndex;    // base into LocalRotationBuffer for this instance
-	uint BoneOffset;                // first bone index this group covers (0, 64, 128, ...)
-	uint DirectionalityIndex;       // 0..7 cardinal slice; for FK tracks: snap-to-cardinal of yaw
+	uint SkeletonDataIndex;
+	uint BoneStateBaseIndex;
+	uint LocalRotationBaseIndex;
+	uint DirectionalityIndex;        // 0..7 cardinal slice (cardinal slots), or snap-to-cardinal yaw bucket (FK tracks).
 
 	/** Packed: ForceOffset (bits 0-15), ForceCount (bits 16-31). */
 	uint PackedForceRange;
@@ -191,6 +184,8 @@ struct FDynamicWindIntegrateBlockHeader
 
 	/** Packed flags: bIsCardinal (bit 0), bIsNewlyActivated (bit 1). */
 	uint PackedFlags;
+
+	uint _Padding;  // Pad to 32 bytes for structured buffer alignment.
 };
 
 #ifdef __cplusplus
@@ -198,7 +193,7 @@ struct FDynamicWindIntegrateBlockHeader
 
 using FDynamicWindSkeletonData         = UE::HLSL::FDynamicWindSkeletonData;
 using FDynamicWindBoneData             = UE::HLSL::FDynamicWindBoneData;
-using FDynamicWindLeafBlockHeader      = UE::HLSL::FDynamicWindLeafBlockHeader;
+using FDynamicWindLeafTrackHeader      = UE::HLSL::FDynamicWindLeafTrackHeader;
 using FDynamicWindLeafPathNode         = UE::HLSL::FDynamicWindLeafPathNode;
 using FDynamicWindForce                = UE::HLSL::FDynamicWindForce;
 using FDynamicWindPushCapsule          = UE::HLSL::FDynamicWindPushCapsule;
@@ -206,7 +201,7 @@ using FDynamicWindBendState            = UE::HLSL::FDynamicWindBendState;
 using FDynamicWindWorldState           = UE::HLSL::FDynamicWindWorldState;
 using FDynamicWindIntegrateOutput      = UE::HLSL::FDynamicWindIntegrateOutput;
 using FDynamicWindLeafPathHeader       = UE::HLSL::FDynamicWindLeafPathHeader;
-using FDynamicWindIntegrateBlockHeader = UE::HLSL::FDynamicWindIntegrateBlockHeader;
+using FDynamicWindIntegrateTrackHeader = UE::HLSL::FDynamicWindIntegrateTrackHeader;
 
 // C++ setters for packed fields
 
@@ -214,22 +209,17 @@ inline void SetMaxSimulationGroupIndex(FDynamicWindSkeletonData& S, uint32 V) { 
 inline void SetIsGroundCover(FDynamicWindSkeletonData& S, uint32 V) { S.PackedSimGroupAndGroundCover = (S.PackedSimGroupAndGroundCover & 0x7FFFFFFFu) | (V << 31); }
 
 
-inline void SetBlockNumLeaves(FDynamicWindLeafBlockHeader& H, uint32 V) { H.PackedNumLeavesAndBaseIndex = (H.PackedNumLeavesAndBaseIndex & 0xFFFFFF00u) | (V & 0xFFu); }
-inline void SetBlockLeafBaseIndex(FDynamicWindLeafBlockHeader& H, uint32 V) { H.PackedNumLeavesAndBaseIndex = (H.PackedNumLeavesAndBaseIndex & 0xFFu) | (V << 8); }
+inline void SetTotalTransformCount(FDynamicWindLeafTrackHeader& H, uint32 V)    { H.TotalTransformCount = V; }
+inline void SetLeafIsCardinal(FDynamicWindLeafTrackHeader& H, uint32 V)         { H.PackedFlags = (H.PackedFlags & ~1u)        | (V & 1u); }
+inline void SetLeafIsNewlyActivated(FDynamicWindLeafTrackHeader& H, uint32 V)   { H.PackedFlags = (H.PackedFlags & ~(1u << 1)) | ((V & 1u) << 1); }
+inline void SetLeafWritePrevious(FDynamicWindLeafTrackHeader& H, uint32 V)      { H.PackedFlags = (H.PackedFlags & ~(1u << 2)) | ((V & 1u) << 2); }
 
-inline void SetTotalTransformCount(FDynamicWindLeafBlockHeader& H, uint32 V) { H.PackedFlags = (H.PackedFlags & 0xFFFF0000u) | (V & 0xFFFFu); }
-inline void SetBlockIsFirstFrame(FDynamicWindLeafBlockHeader& H, uint32 V) { H.PackedFlags = (H.PackedFlags & ~(1u << 16)) | ((V & 1u) << 16); }
-inline void SetBlockWritePrevious(FDynamicWindLeafBlockHeader& H, uint32 V) { H.PackedFlags = (H.PackedFlags & ~(1u << 17)) | ((V & 1u) << 17); }
-inline void SetBlockIsCardinal(FDynamicWindLeafBlockHeader& H, uint32 V) { H.PackedFlags = (H.PackedFlags & ~(1u << 18)) | ((V & 1u) << 18); }
-
-inline void SetIntegrateForceOffset(FDynamicWindIntegrateBlockHeader& H, uint32 V) { H.PackedForceRange = (H.PackedForceRange & 0xFFFF0000u) | (V & 0xFFFFu); }
-inline void SetIntegrateForceCount(FDynamicWindIntegrateBlockHeader& H, uint32 V) { H.PackedForceRange = (H.PackedForceRange & 0x0000FFFFu) | ((V & 0xFFFFu) << 16); }
-inline void SetIntegratePushCapsuleOffset(FDynamicWindIntegrateBlockHeader& H, uint32 V) { H.PackedPushCapsuleRange = (H.PackedPushCapsuleRange & 0xFFFF0000u) | (V & 0xFFFFu); }
-inline void SetIntegratePushCapsuleCount(FDynamicWindIntegrateBlockHeader& H, uint32 V) { H.PackedPushCapsuleRange = (H.PackedPushCapsuleRange & 0x0000FFFFu) | ((V & 0xFFFFu) << 16); }
-inline void SetIntegrateIsCardinal(FDynamicWindIntegrateBlockHeader& H, uint32 V) { H.PackedFlags = (H.PackedFlags & ~1u) | (V & 1u); }
-inline void SetIntegrateIsNewlyActivated(FDynamicWindIntegrateBlockHeader& H, uint32 V) { H.PackedFlags = (H.PackedFlags & ~2u) | ((V & 1u) << 1); }
-inline void SetIntegrateSkeletonDataIndex(FDynamicWindIntegrateBlockHeader& H, uint32 V) { H.PackedSkeletonAndCount = (H.PackedSkeletonAndCount & 0xFE000000u) | (V & 0x01FFFFFFu); }
-inline void SetIntegrateNumBonesInBlock(FDynamicWindIntegrateBlockHeader& H, uint32 V) { H.PackedSkeletonAndCount = (H.PackedSkeletonAndCount & 0x01FFFFFFu) | ((V & 0x7Fu) << 25); }
+inline void SetIntegrateForceOffset(FDynamicWindIntegrateTrackHeader& H, uint32 V)       { H.PackedForceRange       = (H.PackedForceRange       & 0xFFFF0000u) | (V & 0xFFFFu); }
+inline void SetIntegrateForceCount(FDynamicWindIntegrateTrackHeader& H, uint32 V)        { H.PackedForceRange       = (H.PackedForceRange       & 0x0000FFFFu) | ((V & 0xFFFFu) << 16); }
+inline void SetIntegratePushCapsuleOffset(FDynamicWindIntegrateTrackHeader& H, uint32 V) { H.PackedPushCapsuleRange = (H.PackedPushCapsuleRange & 0xFFFF0000u) | (V & 0xFFFFu); }
+inline void SetIntegratePushCapsuleCount(FDynamicWindIntegrateTrackHeader& H, uint32 V)  { H.PackedPushCapsuleRange = (H.PackedPushCapsuleRange & 0x0000FFFFu) | ((V & 0xFFFFu) << 16); }
+inline void SetIntegrateIsCardinal(FDynamicWindIntegrateTrackHeader& H, uint32 V)        { H.PackedFlags            = (H.PackedFlags            & ~1u)        | (V & 1u); }
+inline void SetIntegrateIsNewlyActivated(FDynamicWindIntegrateTrackHeader& H, uint32 V)  { H.PackedFlags            = (H.PackedFlags            & ~2u)        | ((V & 1u) << 1); }
 
 // Packed layout: ParentIndex (16) | bIsTrunkBone (1) | SimulationGroupIndex (7). Bits 24-31 unused.
 inline void SetBoneParentIndex(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~0xFFFFu) | (V & 0xFFFFu); }
@@ -279,22 +269,17 @@ uint GetMaxSimulationGroupIndex(FDynamicWindSkeletonData S) { return S.PackedSim
 uint GetIsGroundCover(FDynamicWindSkeletonData S) { return S.PackedSimGroupAndGroundCover >> 31; }
 
 
-uint GetBlockNumLeaves(FDynamicWindLeafBlockHeader H) { return H.PackedNumLeavesAndBaseIndex & 0xFFu; }
-uint GetBlockLeafBaseIndex(FDynamicWindLeafBlockHeader H) { return H.PackedNumLeavesAndBaseIndex >> 8; }
+uint GetTotalTransformCount(FDynamicWindLeafTrackHeader H) { return H.TotalTransformCount; }
+uint GetLeafIsCardinal(FDynamicWindLeafTrackHeader H)       { return  H.PackedFlags        & 1u; }
+uint GetLeafIsNewlyActivated(FDynamicWindLeafTrackHeader H) { return (H.PackedFlags >> 1) & 1u; }
+uint GetLeafWritePrevious(FDynamicWindLeafTrackHeader H)    { return (H.PackedFlags >> 2) & 1u; }
 
-uint GetTotalTransformCount(FDynamicWindLeafBlockHeader H) { return H.PackedFlags & 0xFFFFu; }
-uint GetBlockIsFirstFrame(FDynamicWindLeafBlockHeader H) { return (H.PackedFlags >> 16) & 1u; }
-uint GetBlockWritePrevious(FDynamicWindLeafBlockHeader H) { return (H.PackedFlags >> 17) & 1u; }
-uint GetBlockIsCardinal(FDynamicWindLeafBlockHeader H) { return (H.PackedFlags >> 18) & 1u; }
-
-uint GetIntegrateForceOffset(FDynamicWindIntegrateBlockHeader H) { return H.PackedForceRange & 0xFFFFu; }
-uint GetIntegrateForceCount(FDynamicWindIntegrateBlockHeader H) { return H.PackedForceRange >> 16; }
-uint GetIntegratePushCapsuleOffset(FDynamicWindIntegrateBlockHeader H) { return H.PackedPushCapsuleRange & 0xFFFFu; }
-uint GetIntegratePushCapsuleCount(FDynamicWindIntegrateBlockHeader H) { return H.PackedPushCapsuleRange >> 16; }
-uint GetIntegrateIsCardinal(FDynamicWindIntegrateBlockHeader H) { return H.PackedFlags & 1u; }
-uint GetIntegrateIsNewlyActivated(FDynamicWindIntegrateBlockHeader H) { return (H.PackedFlags >> 1) & 1u; }
-uint GetIntegrateSkeletonDataIndex(FDynamicWindIntegrateBlockHeader H) { return H.PackedSkeletonAndCount & 0x01FFFFFFu; }
-uint GetIntegrateNumBonesInBlock(FDynamicWindIntegrateBlockHeader H) { return (H.PackedSkeletonAndCount >> 25) & 0x7Fu; }
+uint GetIntegrateForceOffset(FDynamicWindIntegrateTrackHeader H)       { return  H.PackedForceRange       & 0xFFFFu; }
+uint GetIntegrateForceCount(FDynamicWindIntegrateTrackHeader H)        { return  H.PackedForceRange       >> 16; }
+uint GetIntegratePushCapsuleOffset(FDynamicWindIntegrateTrackHeader H) { return  H.PackedPushCapsuleRange & 0xFFFFu; }
+uint GetIntegratePushCapsuleCount(FDynamicWindIntegrateTrackHeader H)  { return  H.PackedPushCapsuleRange >> 16; }
+uint GetIntegrateIsCardinal(FDynamicWindIntegrateTrackHeader H)        { return  H.PackedFlags            & 1u; }
+uint GetIntegrateIsNewlyActivated(FDynamicWindIntegrateTrackHeader H)  { return (H.PackedFlags >> 1)      & 1u; }
 
 uint GetBoneParentIndex(FDynamicWindBoneData B) { return B.PackedParentAndFlags & 0xFFFFu; }
 uint GetBoneIsTrunkBone(FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 16) & 1u; }

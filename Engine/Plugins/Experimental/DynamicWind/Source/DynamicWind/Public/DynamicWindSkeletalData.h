@@ -29,6 +29,7 @@ struct FDynamicWindMeshBoneData
 	/** Surface area of the bone's vertex cluster (m^2). Used as DragArea in the wind drag formula. */
 	UPROPERTY()
 	float DragArea = 0.0f;
+
 	/** Bone length to its parent in component space (meters). */
 	UPROPERTY()
 	float LengthInMeters = 0.0f;

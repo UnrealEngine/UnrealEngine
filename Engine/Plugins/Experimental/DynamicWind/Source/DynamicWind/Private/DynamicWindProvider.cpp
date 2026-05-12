@@ -342,7 +342,7 @@ private:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindSkeletonData>, SkeletonBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindLeafBlockHeader>, LeafHeaderBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindLeafTrackHeader>, LeafHeaderBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, LeafBonePathBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindIntegrateOutput>, LocalRotationBufferSRV)
@@ -354,6 +354,8 @@ private:
 		SHADER_PARAMETER(float, MaxSheddingHz)
 		SHADER_PARAMETER(float, DeltaTime)
 		SHADER_PARAMETER(uint32, bIsFirstFrameAfterClear)
+		SHADER_PARAMETER(uint32, TrackHeaderBaseIndex)
+		SHADER_PARAMETER(uint32, NumBones)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -384,7 +386,7 @@ private:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindSkeletonData>, SkeletonBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindIntegrateBlockHeader>, IntegrateHeaderBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindIntegrateTrackHeader>, IntegrateHeaderBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindForce>, ForceBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindPushCapsule>, PushCapsuleBuffer)
@@ -402,6 +404,8 @@ private:
 		SHADER_PARAMETER(FVector3f, WindDirection)
 		SHADER_PARAMETER(FVector4f, Debug)
 		SHADER_PARAMETER(uint32, bIsFirstFrameAfterClear)
+		SHADER_PARAMETER(uint32, TrackHeaderBaseIndex)
+		SHADER_PARAMETER(uint32, NumBones)
 		SHADER_PARAMETER(uint32, WindMode)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -1032,11 +1036,22 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	const uint32 BonesPerGroup = FDynamicWindConcatenateScatterCS::BonesPerGroup;
 
-	uint32 CardinalBlockCount  = 0;
-	uint32 FullBlockCount      = 0;
-	uint32 IntegrateBlockCount = 0;
-	uint32 LocalRotationCount  = 0;
-	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
+	struct FDispatchGroup
+	{
+		const FAssetEntry* Entry = nullptr;
+		FInstanceData* InstanceData = nullptr;
+		uint32 NumBones = 0;
+		uint32 NumLeafBones = 0;
+		uint32 NumActiveSlots = 0;
+		uint32 TrackHeaderBaseIndex = 0;
+		bool   bFirstFrameAfterClear = false;
+	};
+	TArray<FDispatchGroup, SceneRenderingAllocator> DispatchGroups;
+	DispatchGroups.Reserve(Context.Indirections.Num());
+
+	uint32 TotalSlotCount = 0;
+	uint32 LocalRotationCount = 0;
+	for (const FSkinningTransformProvider::FProviderIndirection& Indirection : Context.Indirections)
 	{
 		const FSkeletonBatch& SkeletonBatch = Context.SkeletonBatches[Indirection.Index];
 
@@ -1046,32 +1061,27 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			continue;
 		}
 
-		const uint32 LeafGroupsPerInstance      = FMath::DivideAndRoundUp(Entry->NumLeafBones, BonesPerGroup);
-		const uint32 IntegrateGroupsPerInstance = FMath::DivideAndRoundUp(Entry->NumBones,     BonesPerGroup);
+		FInstanceData* InstanceData = InstanceDatas.Find(SkeletonBatch.BatchKey.GetProviderUniqueId());
+		const uint32 NumActiveTracks = (InstanceData && InstanceData->RenderData)
+			? uint32(InstanceData->RenderData->TrackPool.GetNumActiveTracks())
+			: 0u;
 
-		CardinalBlockCount  += LeafGroupsPerInstance      * DYNAMIC_WIND_DIRECTIONALITY_SLICES;
-		IntegrateBlockCount += IntegrateGroupsPerInstance * DYNAMIC_WIND_DIRECTIONALITY_SLICES;
-		LocalRotationCount  += Entry->NumBones            * DYNAMIC_WIND_DIRECTIONALITY_SLICES;
+		const uint32 NumActiveSlots = DYNAMIC_WIND_DIRECTIONALITY_SLICES + NumActiveTracks;
 
-		uint32 NumActiveTracks = 0;
-		if (FInstanceData* RenderEntry = InstanceDatas.Find(SkeletonBatch.BatchKey.GetProviderUniqueId()))
-		{
-			if (RenderEntry->RenderData)
-			{
-				NumActiveTracks = uint32(RenderEntry->RenderData->TrackPool.GetNumActiveTracks());
-			}
-		}
+		FDispatchGroup& Group = DispatchGroups.AddDefaulted_GetRef();
+		Group.Entry                 = Entry;
+		Group.InstanceData          = InstanceData;
+		Group.NumBones              = Entry->NumBones;
+		Group.NumLeafBones          = Entry->NumLeafBones;
+		Group.NumActiveSlots        = NumActiveSlots;
+		Group.TrackHeaderBaseIndex  = TotalSlotCount;
+		Group.bFirstFrameAfterClear = Entry->bCardinalStateFresh;
 
-		if (NumActiveTracks > 0)
-		{
-			FullBlockCount      += LeafGroupsPerInstance      * NumActiveTracks;
-			IntegrateBlockCount += IntegrateGroupsPerInstance * NumActiveTracks;
-			LocalRotationCount  += Entry->NumBones            * NumActiveTracks;
-		}
+		TotalSlotCount     += NumActiveSlots;
+		LocalRotationCount += Entry->NumBones * NumActiveSlots;
 	}
 
-	const uint32 TotalBlockCount = CardinalBlockCount + FullBlockCount;
-	if (TotalBlockCount == 0)
+	if (TotalSlotCount == 0)
 	{
 		return;
 	}
@@ -1080,13 +1090,10 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	const int32 SkeletonCount = AssetLookup.Num();
 	UE::HLSL::FDynamicWindSkeletonData* SkeletonData = GraphBuilder.AllocPODArray<UE::HLSL::FDynamicWindSkeletonData>(SkeletonCount);
-	const uint32 TotalLeafBlockCount = CardinalBlockCount + FullBlockCount;
-	UE::HLSL::FDynamicWindLeafBlockHeader* LeafHeaders = TotalLeafBlockCount > 0
-		? GraphBuilder.AllocPODArray<UE::HLSL::FDynamicWindLeafBlockHeader>(TotalLeafBlockCount)
-		: nullptr;
-	UE::HLSL::FDynamicWindIntegrateBlockHeader* IntegrateHeaders = IntegrateBlockCount > 0
-		? GraphBuilder.AllocPODArray<UE::HLSL::FDynamicWindIntegrateBlockHeader>(IntegrateBlockCount)
-		: nullptr;
+	UE::HLSL::FDynamicWindLeafTrackHeader* LeafHeaders =
+		GraphBuilder.AllocPODArray<UE::HLSL::FDynamicWindLeafTrackHeader>(TotalSlotCount);
+	UE::HLSL::FDynamicWindIntegrateTrackHeader* IntegrateHeaders =
+		GraphBuilder.AllocPODArray<UE::HLSL::FDynamicWindIntegrateTrackHeader>(TotalSlotCount);
 
 	struct FForceRange
 	{
@@ -1286,8 +1293,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				}
 			}
 
-			uint32 LeafWrite           = 0;
-			uint32 IntegrateWrite      = 0;
+			uint32 SlotWrite           = 0;
 			uint32 LocalRotationCursor = 0;
 			for (const FSkinningTransformProvider::FProviderIndirection Indirection : Indirections)
 			{
@@ -1296,9 +1302,9 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				const uint32 TransformCount    = SkinnedAnimationBatch.MaxBoneTransforms;
 				const uint32 SlotStrideBytes   = sizeof(FCompressedBoneTransform) * TransformCount * 2u;
 
-				const uint32 AssetUniqueId     = SkinnedAnimationBatch.BatchKey.GetAssetUniqueId();
-				FAssetEntry* Entry             = AssetLookup.Find(FAssetKey{ AssetUniqueId });
-				const int32* SkeletonIndexPtr  = AssetIdToHeaderIndex.Find(AssetUniqueId);
+				const uint32 AssetUniqueId    = SkinnedAnimationBatch.BatchKey.GetAssetUniqueId();
+				FAssetEntry*  Entry           = AssetLookup.Find(FAssetKey{ AssetUniqueId });
+				const int32* SkeletonIndexPtr = AssetIdToHeaderIndex.Find(AssetUniqueId);
 				const uint32 SkeletonDataIndex = SkeletonIndexPtr ? uint32(*SkeletonIndexPtr) : 0u;
 
 				if (Entry == nullptr || Entry->NumLeafBones == 0)
@@ -1306,95 +1312,78 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 					continue;
 				}
 
-				const uint32 NumBones                   = Entry->NumBones;
-				const uint32 NumLeafBones               = Entry->NumLeafBones;
-				const uint32 LeafFullBlockCount         = NumLeafBones / BonesPerGroup;
-				const uint32 LeafPartialCount           = NumLeafBones - (LeafFullBlockCount * BonesPerGroup);
-				const uint32 IntegrateGroupsPerInstance = FMath::DivideAndRoundUp(NumBones, BonesPerGroup);
+				const uint32 NumBones = Entry->NumBones;
 
-				struct FInstanceInputs
+				struct FSlotInputs
 				{
-					uint32 CurrentTransformOffset      = 0;
-					uint32 PreviousTransformOffset     = 0;
-					uint32 BoneStateBaseIndex          = 0;
-					uint32 DirectionalityIndex         = 0;
-					uint32 ForceOffset                 = 0;
-					uint32 ForceCount                  = 0;
-					uint32 PushCapsuleOffset           = 0;
-					uint32 PushCapsuleCount            = 0;
-					uint32 IsCardinal                  = 0;
-					uint32 IsNewlyActivated            = 0;
-					uint32 IsFirstFrame                = 0;
-					uint32 WritePrevious               = 0;
+					uint32 CurrentTransformOffset = 0;
+					uint32 PreviousTransformOffset = 0;
+					uint32 BoneStateBaseIndex = 0;
+					uint32 LocalRotationBaseIndex = 0;
+					uint32 DirectionalityIndex = 0;
+					uint32 ForceOffset = 0;
+					uint32 ForceCount = 0;
+					uint32 PushCapsuleOffset = 0;
+					uint32 PushCapsuleCount = 0;
+					bool   bIsCardinal = false;
+					bool   bIsNewlyActivated = false;
+					bool   bWritePrevious = false;
 				};
 
-				auto EmitInstance = [&](const FInstanceInputs& Inputs)
+				auto WriteSlot = [&](const FSlotInputs& Inputs)
 				{
-					const uint32 LocalRotationBaseIndex = LocalRotationCursor;
-					LocalRotationCursor += NumBones;
-
-					const uint32 LeafBlockCount = LeafFullBlockCount + (LeafPartialCount > 0 ? 1u : 0u);
-					for (uint32 BlockIndex = 0; BlockIndex < LeafBlockCount; ++BlockIndex)
 					{
-						const uint32 LeafBase        = BlockIndex * BonesPerGroup;
-						const uint32 NumLeavesInBlock = FMath::Min(BonesPerGroup, NumLeafBones - LeafBase);
-
-						FDynamicWindLeafBlockHeader& Header = LeafHeaders[LeafWrite++];
-						Header.SkeletonDataIndex            = SkeletonDataIndex;
-						Header.CurrentTransformOffset       = Inputs.CurrentTransformOffset;
-						Header.PreviousTransformOffset      = Inputs.PreviousTransformOffset;
-						Header.PackedNumLeavesAndBaseIndex  = 0;
-						SetBlockNumLeaves(Header, NumLeavesInBlock);
-						SetBlockLeafBaseIndex(Header, LeafBase);
-						Header.LocalRotationBaseIndex       = LocalRotationBaseIndex;
-						Header.BoneStateBaseIndex           = Inputs.BoneStateBaseIndex;
-						Header.PackedFlags                  = 0;
-						SetTotalTransformCount(Header, TransformCount);
-						SetBlockIsFirstFrame(Header,  Inputs.IsFirstFrame);
-						SetBlockWritePrevious(Header, Inputs.WritePrevious);
-						SetBlockIsCardinal(Header,    Inputs.IsCardinal);
+						UE::HLSL::FDynamicWindLeafTrackHeader& H = LeafHeaders[SlotWrite];
+						H.SkeletonDataIndex      = SkeletonDataIndex;
+						H.CurrentTransformOffset  = Inputs.CurrentTransformOffset;
+						H.PreviousTransformOffset = Inputs.PreviousTransformOffset;
+						H.DirectionalityIndex    = Inputs.DirectionalityIndex;
+						H.BoneStateBaseIndex     = Inputs.BoneStateBaseIndex;
+						H.LocalRotationBaseIndex = Inputs.LocalRotationBaseIndex;
+						H.TotalTransformCount    = TransformCount;
+						H.PackedFlags            = 0;
+						SetLeafIsCardinal(H,       Inputs.bIsCardinal       ? 1u : 0u);
+						SetLeafIsNewlyActivated(H, Inputs.bIsNewlyActivated ? 1u : 0u);
+						SetLeafWritePrevious(H,    Inputs.bWritePrevious    ? 1u : 0u);
 					}
-
-					for (uint32 GroupIndex = 0; GroupIndex < IntegrateGroupsPerInstance; ++GroupIndex)
 					{
-						FDynamicWindIntegrateBlockHeader& Header = IntegrateHeaders[IntegrateWrite++];
-						const uint32 BlockBoneOffset = GroupIndex * BonesPerGroup;
-						const uint32 BlockNumBones   = FMath::Min(BonesPerGroup, NumBones - BlockBoneOffset);
-						Header.PackedSkeletonAndCount = 0;
-						SetIntegrateSkeletonDataIndex(Header, SkeletonDataIndex);
-						SetIntegrateNumBonesInBlock(Header, BlockNumBones);
-						Header.BoneStateBaseIndex     = Inputs.BoneStateBaseIndex;
-						Header.LocalRotationBaseIndex = LocalRotationBaseIndex;
-						Header.BoneOffset             = BlockBoneOffset;
-						Header.DirectionalityIndex    = Inputs.DirectionalityIndex;
-						Header.PackedForceRange       = 0;
-						SetIntegrateForceOffset(Header, Inputs.ForceOffset);
-						SetIntegrateForceCount(Header, Inputs.ForceCount);
-						Header.PackedPushCapsuleRange = 0;
-						SetIntegratePushCapsuleOffset(Header, Inputs.PushCapsuleOffset);
-						SetIntegratePushCapsuleCount(Header, Inputs.PushCapsuleCount);
-						Header.PackedFlags            = 0;
-						SetIntegrateIsCardinal(Header, Inputs.IsCardinal);
-						SetIntegrateIsNewlyActivated(Header, Inputs.IsNewlyActivated);
+						UE::HLSL::FDynamicWindIntegrateTrackHeader& H = IntegrateHeaders[SlotWrite];
+						H.SkeletonDataIndex      = SkeletonDataIndex;
+						H.BoneStateBaseIndex     = Inputs.BoneStateBaseIndex;
+						H.LocalRotationBaseIndex = Inputs.LocalRotationBaseIndex;
+						H.DirectionalityIndex    = Inputs.DirectionalityIndex;
+						H.PackedForceRange       = 0;
+						H.PackedPushCapsuleRange = 0;
+						H.PackedFlags            = 0;
+						H._Padding               = 0;
+						SetIntegrateForceOffset(H,       Inputs.ForceOffset);
+						SetIntegrateForceCount(H,        Inputs.ForceCount);
+						SetIntegratePushCapsuleOffset(H, Inputs.PushCapsuleOffset);
+						SetIntegratePushCapsuleCount(H,  Inputs.PushCapsuleCount);
+						SetIntegrateIsCardinal(H,        Inputs.bIsCardinal       ? 1u : 0u);
+						SetIntegrateIsNewlyActivated(H,  Inputs.bIsNewlyActivated ? 1u : 0u);
 					}
+					++SlotWrite;
 				};
 
 				const bool bIndirectionWritePrevious = EnumHasAnyFlags(Indirection.DirtyBoneTransforms, EDirtyBoneTransforms::Previous);
+
 				for (uint32 CardinalIndex = 0; CardinalIndex < DYNAMIC_WIND_DIRECTIONALITY_SLICES; ++CardinalIndex)
 				{
-					// Cardinal slot's state lives in the asset's persistent CardinalState region.
-					// DirectionalityIndex selects the slice; shader derives wind rotation from it.
-					FInstanceInputs Inputs;
-					Inputs.CurrentTransformOffset    = Indirection.CurrentTransformOffset  + CardinalIndex * SlotStrideBytes;
-					Inputs.PreviousTransformOffset   = Indirection.PreviousTransformOffset + CardinalIndex * SlotStrideBytes;
-					Inputs.DirectionalityIndex       = CardinalIndex;
-					Inputs.IsCardinal                = 1u;
-					Inputs.IsNewlyActivated          = Entry->bCardinalStateFresh ? 1u : 0u;
-					Inputs.WritePrevious             = bIndirectionWritePrevious ? 1u : 0u;
-					Inputs.BoneStateBaseIndex        = Entry->CardinalStateBase + CardinalIndex * NumBones;
-					EmitInstance(Inputs);
+					FSlotInputs Inputs;
+					Inputs.CurrentTransformOffset  = Indirection.CurrentTransformOffset  + CardinalIndex * SlotStrideBytes;
+					Inputs.PreviousTransformOffset = Indirection.PreviousTransformOffset + CardinalIndex * SlotStrideBytes;
+					Inputs.DirectionalityIndex     = CardinalIndex;
+					Inputs.bIsCardinal             = true;
+					Inputs.bIsNewlyActivated       = Entry->bCardinalStateFresh;
+					Inputs.bWritePrevious          = bIndirectionWritePrevious;
+					Inputs.BoneStateBaseIndex      = Entry->CardinalStateBase + CardinalIndex * NumBones;
+					Inputs.LocalRotationBaseIndex  = LocalRotationCursor;
+					LocalRotationCursor           += NumBones;
+					WriteSlot(Inputs);
 				}
 				Entry->bCardinalStateFresh = false;
+
 				FInstanceData* RenderEntry = InstanceDatas.Find(SkinnedAnimationBatch.BatchKey.GetProviderUniqueId());
 				if (!RenderEntry || !RenderEntry->RenderData)
 				{
@@ -1402,23 +1391,15 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				}
 
 				FDynamicWindRenderData& RenderData = *RenderEntry->RenderData;
-
 				RenderData.TrackPool.EnumerateActiveTracks([&](int32 PoolIndex)
 				{
 					const uint32 SlotIndex = DYNAMIC_WIND_DIRECTIONALITY_SLICES + uint32(PoolIndex);
 					FDynamicWindTrackPackedData& Track = RenderData.TrackPool.GetData(PoolIndex);
 
-					// Bucket the instance's yaw to one of the cardinal directionalities so tracked
-					// and untracked neighbors at the same yaw share the same wind noise phase.
 					const float YawRadians = float(FMath::DegreesToRadians(Track.InstanceToWorld.Rotator().Yaw));
 					const uint32 DirectionalityIndex = DynamicWindBucketFromYaw(YawRadians);
 
 					const FTrackEmitData* Emit = TrackEmitData.Find(MakeTuple(SkinnedAnimationBatch.BatchKey.GetProviderUniqueId(), PoolIndex));
-
-					// Active tracks should always have a TrackEmitData entry produced by the InstanceDatas
-					// loop above. If not, the track is active in the pool but lacks a BoneState allocation,
-					// which would cause this header to default-emit BoneStateBaseIndex=0 and corrupt the
-					// first allocated track's spring-mass state on the GPU.
 					if (!ensureMsgf(Emit != nullptr,
 						TEXT("DynamicWind: active track %d on instance %u has no BoneState allocation; skipping header emit"),
 						PoolIndex, SkinnedAnimationBatch.BatchKey.GetProviderUniqueId()))
@@ -1426,23 +1407,21 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 						return;
 					}
 
-					const bool bIsFirstFrame = Emit->bIsNewlyActivated;
-
-					FInstanceInputs Inputs;
+					FSlotInputs Inputs;
 					Inputs.CurrentTransformOffset  = Indirection.CurrentTransformOffset  + SlotIndex * SlotStrideBytes;
 					Inputs.PreviousTransformOffset = Indirection.PreviousTransformOffset + SlotIndex * SlotStrideBytes;
 					Inputs.DirectionalityIndex     = DirectionalityIndex;
-					Inputs.IsCardinal              = 0u;
-					Inputs.IsNewlyActivated        = bIsFirstFrame ? 1u : 0u;
-					Inputs.IsFirstFrame            = bIsFirstFrame ? 1u : 0u;
-					Inputs.WritePrevious           = bIndirectionWritePrevious ? 1u : 0u;
+					Inputs.bIsCardinal             = false;
+					Inputs.bIsNewlyActivated       = Emit->bIsNewlyActivated;
+					Inputs.bWritePrevious          = bIndirectionWritePrevious;
 					Inputs.ForceOffset             = Emit->ForceRange.Offset;
 					Inputs.ForceCount              = Emit->ForceRange.Count;
 					Inputs.PushCapsuleOffset       = Emit->PushCapsuleRange.Offset;
 					Inputs.PushCapsuleCount        = Emit->PushCapsuleRange.Count;
 					Inputs.BoneStateBaseIndex      = Emit->StateBase;
-
-					EmitInstance(Inputs);
+					Inputs.LocalRotationBaseIndex  = LocalRotationCursor;
+					LocalRotationCursor           += NumBones;
+					WriteSlot(Inputs);
 				});
 			}
 		},
@@ -1456,19 +1435,17 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		ERDGInitialDataFlags::NoCopy
 	);
 
-	FRDGBufferRef LeafHeaderBufferRDG = TotalLeafBlockCount > 0 ? CreateStructuredBuffer(
+	FRDGBufferRef LeafHeaderBufferRDG = CreateStructuredBuffer(
 		GraphBuilder,
 		TEXT("DynamicWind.LeafHeaders"),
-		MakeConstArrayView(LeafHeaders, TotalLeafBlockCount),
-		ERDGInitialDataFlags::NoCopy
-	) : nullptr;
+		MakeConstArrayView(LeafHeaders, TotalSlotCount),
+		ERDGInitialDataFlags::NoCopy);
 
-	FRDGBufferRef IntegrateHeaderBufferRDG = IntegrateBlockCount > 0 ? CreateStructuredBuffer(
+	FRDGBufferRef IntegrateHeaderBufferRDG = CreateStructuredBuffer(
 		GraphBuilder,
 		TEXT("DynamicWind.IntegrateHeaders"),
-		MakeConstArrayView(IntegrateHeaders, IntegrateBlockCount),
-		ERDGInitialDataFlags::NoCopy
-	) : nullptr;
+		MakeConstArrayView(IntegrateHeaders, TotalSlotCount),
+		ERDGInitialDataFlags::NoCopy);
 
 	const FRDGBufferDesc LocalRotationDesc =
 		FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FDynamicWindIntegrateOutput), FMath::Max(LocalRotationCount, 1u));
@@ -1597,70 +1574,91 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	const bool bAsync = IsDynamicWindOnAsyncCompute();
 
-	if (IntegrateBlockCount > 0)
+	// Integrate pre-pass: one threadgroup per (slot, bone-chunk).
 	{
 		FDynamicWindIntegrateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindIntegrateCS::FParameters>();
-		PassParameters->SkeletonBuffer        = SkeletonBufferSRV;
-		PassParameters->IntegrateHeaderBuffer = GraphBuilder.CreateSRV(IntegrateHeaderBufferRDG);
-		PassParameters->BoneDataBuffer        = BoneDataBufferSRV;
-		PassParameters->ForceBuffer           = GraphBuilder.CreateSRV(ForceBufferRDG);
-		PassParameters->PushCapsuleBuffer     = GraphBuilder.CreateSRV(PushCapsuleBufferRDG);
-		PassParameters->BendStateBufferUAV    = GraphBuilder.CreateUAV(BendStateBufferRDG);
-		PassParameters->WorldStateBufferSRV   = GraphBuilder.CreateSRV(WorldStateBufferRDG);
+		PassParameters->SkeletonBuffer         = SkeletonBufferSRV;
+		PassParameters->IntegrateHeaderBuffer  = GraphBuilder.CreateSRV(IntegrateHeaderBufferRDG);
+		PassParameters->BoneDataBuffer         = BoneDataBufferSRV;
+		PassParameters->ForceBuffer            = GraphBuilder.CreateSRV(ForceBufferRDG);
+		PassParameters->PushCapsuleBuffer      = GraphBuilder.CreateSRV(PushCapsuleBufferRDG);
+		PassParameters->BendStateBufferUAV     = GraphBuilder.CreateUAV(BendStateBufferRDG);
+		PassParameters->WorldStateBufferSRV    = GraphBuilder.CreateSRV(WorldStateBufferRDG);
 		PassParameters->LocalRotationBufferUAV = GraphBuilder.CreateUAV(LocalRotationBufferRDG);
-		PassParameters->WindTexture           = WindTextureSRV;
-		PassParameters->WindSampler           = WindSampler;
-		PassParameters->Time                  = Scene.GetWorld()->GetTimeSeconds();
-		PassParameters->DeltaTime             = Scene.GetWorld()->GetDeltaSeconds();
-		PassParameters->WindSpeed             = WindSpeed;
-		PassParameters->WindAmplitude         = WindAmplitude;
-		PassParameters->MinSheddingHz         = CVarDynamicWindMinSheddingHz.GetValueOnAnyThread();
-		PassParameters->MaxSheddingHz         = CVarDynamicWindMaxSheddingHz.GetValueOnAnyThread();
-		PassParameters->WindDirection         = FVector3f(WindParameters.WindDirection);
-		PassParameters->Debug                 = WindParameters.DebugModulation;
-		PassParameters->bIsFirstFrameAfterClear = bBoneStateFreshlyAllocated ? 1u : 0u;
-		PassParameters->WindMode                = uint32(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1));
+		PassParameters->WindTexture            = WindTextureSRV;
+		PassParameters->WindSampler            = WindSampler;
+		PassParameters->Time                   = Scene.GetWorld()->GetTimeSeconds();
+		PassParameters->DeltaTime              = Scene.GetWorld()->GetDeltaSeconds();
+		PassParameters->WindSpeed              = WindSpeed;
+		PassParameters->WindAmplitude          = WindAmplitude;
+		PassParameters->MinSheddingHz          = CVarDynamicWindMinSheddingHz.GetValueOnAnyThread();
+		PassParameters->MaxSheddingHz          = CVarDynamicWindMaxSheddingHz.GetValueOnAnyThread();
+		PassParameters->WindDirection          = FVector3f(WindParameters.WindDirection);
+		PassParameters->Debug                  = WindParameters.DebugModulation;
+		PassParameters->WindMode               = uint32(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1));
 
 		FDynamicWindIntegrateCS::FPermutationDomain PermutationVectorCS;
 		PermutationVectorCS.Set<FDynamicWindIntegrateCS::FUseSinFunctionDim>(CVarDynamicWindUseSine.GetValueOnAnyThread());
+		TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVectorCS);
 
-		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FDynamicWindIntegrateCS>(PermutationVectorCS);
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("DynamicWind Integrate [Blocks: %d]", IntegrateBlockCount),
-			bAsync ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
-			ComputeShader,
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("DynamicWind Integrate [Groups: %d]", DispatchGroups.Num()),
 			PassParameters,
-			FIntVector(IntegrateBlockCount, 1, 1));
+			bAsync ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
+			[PassParameters, DispatchGroups, IntegrateShader](FRHIComputeCommandList& RHICmdList)
+			{
+				RHICmdList.BeginUAVOverlap();
+				for (const FDispatchGroup& Group : DispatchGroups)
+				{
+					PassParameters->NumBones                = Group.NumBones;
+					PassParameters->TrackHeaderBaseIndex    = Group.TrackHeaderBaseIndex;
+					PassParameters->bIsFirstFrameAfterClear = Group.bFirstFrameAfterClear ? 1u : 0u;
+
+					const uint32 BoneChunks = FMath::DivideAndRoundUp(Group.NumBones, FDynamicWindIntegrateCS::BonesPerGroup);
+					FComputeShaderUtils::Dispatch(RHICmdList, IntegrateShader, *PassParameters,
+						FIntVector(Group.NumActiveSlots, BoneChunks, 1));
+				}
+				RHICmdList.EndUAVOverlap();
+			});
 	}
 
-	if (TotalLeafBlockCount > 0)
+	// FK concatenate + scatter: one threadgroup per (slot, leaf-chunk).
 	{
 		FDynamicWindConcatenateScatterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindConcatenateScatterCS::FParameters>();
-		PassParameters->SkeletonBuffer        = SkeletonBufferSRV;
-		PassParameters->LeafHeaderBuffer      = GraphBuilder.CreateSRV(LeafHeaderBufferRDG);
-		PassParameters->BoneDataBuffer        = BoneDataBufferSRV;
-		PassParameters->LeafBonePathBuffer    = LeafPathBufferSRV;
+		PassParameters->SkeletonBuffer         = SkeletonBufferSRV;
+		PassParameters->LeafHeaderBuffer       = GraphBuilder.CreateSRV(LeafHeaderBufferRDG);
+		PassParameters->BoneDataBuffer         = BoneDataBufferSRV;
+		PassParameters->LeafBonePathBuffer     = LeafPathBufferSRV;
 		PassParameters->LocalRotationBufferSRV = GraphBuilder.CreateSRV(LocalRotationBufferRDG);
-		PassParameters->BendStateBufferSRV    = GraphBuilder.CreateSRV(BendStateBufferRDG);
-		PassParameters->WorldStateBufferUAV   = GraphBuilder.CreateUAV(WorldStateBufferRDG);
-		PassParameters->TransformBuffer       = GraphBuilder.CreateUAV(
-			FRDGBufferUAVDesc(Context.TransformBuffer, COMPRESSED_BONE_TRANSFORM_PIXEL_FORMAT),
-			ERDGUnorderedAccessViewFlags::SkipBarrier);
-		PassParameters->WindMode              = uint32(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1));
-		PassParameters->MinSheddingHz         = CVarDynamicWindMinSheddingHz.GetValueOnAnyThread();
-		PassParameters->MaxSheddingHz         = CVarDynamicWindMaxSheddingHz.GetValueOnAnyThread();
-		PassParameters->DeltaTime             = Scene.GetWorld()->GetDeltaSeconds();
-		PassParameters->bIsFirstFrameAfterClear = bBoneStateFreshlyAllocated ? 1u : 0u;
+		PassParameters->BendStateBufferSRV     = GraphBuilder.CreateSRV(BendStateBufferRDG);
+		PassParameters->WorldStateBufferUAV    = GraphBuilder.CreateUAV(WorldStateBufferRDG);
+		PassParameters->TransformBuffer        = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
+		PassParameters->WindMode               = uint32(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1));
+		PassParameters->MinSheddingHz          = CVarDynamicWindMinSheddingHz.GetValueOnAnyThread();
+		PassParameters->MaxSheddingHz          = CVarDynamicWindMaxSheddingHz.GetValueOnAnyThread();
+		PassParameters->DeltaTime              = Scene.GetWorld()->GetDeltaSeconds();
 
-		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FDynamicWindConcatenateScatterCS>();
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("DynamicWind Eval [Blocks: %d]", TotalLeafBlockCount),
-			bAsync ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
-			ComputeShader,
+		TShaderMapRef<FDynamicWindConcatenateScatterCS> EvalShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("DynamicWind Eval [Groups: %d]", DispatchGroups.Num()),
 			PassParameters,
-			FIntVector(TotalLeafBlockCount, 1, 1));
+			bAsync ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
+			[PassParameters, DispatchGroups, EvalShader](FRHIComputeCommandList& RHICmdList)
+			{
+				RHICmdList.BeginUAVOverlap();
+				for (const FDispatchGroup& Group : DispatchGroups)
+				{
+					PassParameters->NumBones                = Group.NumBones;
+					PassParameters->TrackHeaderBaseIndex    = Group.TrackHeaderBaseIndex;
+					PassParameters->bIsFirstFrameAfterClear = Group.bFirstFrameAfterClear ? 1u : 0u;
+
+					const uint32 LeafChunks = FMath::DivideAndRoundUp(Group.NumLeafBones, FDynamicWindConcatenateScatterCS::BonesPerGroup);
+					FComputeShaderUtils::Dispatch(RHICmdList, EvalShader, *PassParameters,
+						FIntVector(Group.NumActiveSlots, LeafChunks, 1));
+				}
+				RHICmdList.EndUAVOverlap();
+			});
 	}
 
 	LastSimulatedFrameNumber = Scene.GetFrameNumber();
@@ -1668,8 +1666,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 #if STATS
 	SET_DWORD_STAT(STAT_DynamicWind_ActiveTracks,      NumActiveTracks);
 	SET_DWORD_STAT(STAT_DynamicWind_UniqueBatches,     NumActiveBatches);
-	SET_DWORD_STAT(STAT_DynamicWind_IntegrateBlocks,   IntegrateBlockCount);
-	SET_DWORD_STAT(STAT_DynamicWind_FKBlocks,          TotalLeafBlockCount);
+	SET_DWORD_STAT(STAT_DynamicWind_IntegrateBlocks,   TotalSlotCount);
+	SET_DWORD_STAT(STAT_DynamicWind_FKBlocks,          TotalSlotCount);
 	SET_MEMORY_STAT(STAT_DynamicWind_BoneStateBufferMem, uint64(BoneStateAllocator.GetMaxSize()) * (sizeof(UE::HLSL::FDynamicWindBendState) + sizeof(UE::HLSL::FDynamicWindWorldState)));
 	SET_MEMORY_STAT(STAT_DynamicWind_BoneDataBufferMem,  uint64(BoneDataAllocator.GetMaxSize()) * sizeof(UE::HLSL::FDynamicWindBoneData));
 	SET_MEMORY_STAT(STAT_DynamicWind_LeafPathBufferMem,  uint64(LeafPathAllocator.GetMaxSize()) * sizeof(uint32));

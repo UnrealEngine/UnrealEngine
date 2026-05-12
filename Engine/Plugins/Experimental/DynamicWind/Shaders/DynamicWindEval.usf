@@ -17,8 +17,8 @@ FCompressedBoneTransformRWBuffer                TransformBuffer;
 Texture2D<float4>                               WindTexture;
 SamplerState                                    WindSampler;
 
-StructuredBuffer<FDynamicWindLeafBlockHeader>            LeafHeaderBuffer;
-StructuredBuffer<FDynamicWindIntegrateBlockHeader>       IntegrateHeaderBuffer;
+StructuredBuffer<FDynamicWindLeafTrackHeader>            LeafHeaderBuffer;
+StructuredBuffer<FDynamicWindIntegrateTrackHeader>       IntegrateHeaderBuffer;
 ByteAddressBuffer                                        LeafBonePathBuffer;
 StructuredBuffer<FDynamicWindForce>                      ForceBuffer;
 StructuredBuffer<FDynamicWindPushCapsule>                PushCapsuleBuffer;
@@ -39,6 +39,8 @@ uint   bIsFirstFrameAfterClear;
 uint   WindMode;  // 0 = parametric (cardinal animation only), 1 = force-based (integrator)
 float  MinSheddingHz;
 float  MaxSheddingHz;
+uint   NumBones;
+uint   TrackHeaderBaseIndex;
 
 // === WIND PARAMETERS ===============================================================================================================================
 
@@ -588,7 +590,7 @@ float3 AccumulateExternalTorque(
 }
 
 void EmitOwnedBone(
-	FDynamicWindLeafBlockHeader Header,
+	FDynamicWindLeafTrackHeader Header,
 	uint   SkeletonBoneIndex,
 	uint   UnifiedBoneIndex,
 	FQuat  GlobalRot,
@@ -634,15 +636,18 @@ void EmitOwnedBone(
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
 {
-	const FDynamicWindIntegrateBlockHeader Header = IntegrateHeaderBuffer[GroupId.x];
-	const uint BoneIndex = Header.BoneOffset + GroupThreadIndex;
+	// 2D grid: (SlotIndex within DataInstance, BoneChunkIndex). The DataInstance base offset
+	// into the header buffer is TrackHeaderBaseIndex; NumBones is the per-DataInstance bone count.
+	const uint SlotIndex = GroupId.x;
+	const uint BoneIndex = GroupId.y * BONES_PER_GROUP + GroupThreadIndex;
 
-	if (GroupThreadIndex >= GetIntegrateNumBonesInBlock(Header))
+	if (BoneIndex >= NumBones)
 	{
 		return;
 	}
 
-	const uint SkeletonDataIndex = GetIntegrateSkeletonDataIndex(Header);
+	const FDynamicWindIntegrateTrackHeader Header = IntegrateHeaderBuffer[TrackHeaderBaseIndex + SlotIndex];
+	const uint SkeletonDataIndex = Header.SkeletonDataIndex;
 	const FDynamicWindSkeletonData SkeletonData = SkeletonBuffer[SkeletonDataIndex];
 
 	const uint MaxSimulationGroupIndex = GetMaxSimulationGroupIndex(SkeletonData);
@@ -755,26 +760,22 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void ConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
 {
-	const uint GlobalBlockIndex = GroupId.x;
-	const uint LeafIndexInBlock = GroupThreadIndex;
+	// 2D grid: (SlotIndex within DataInstance, LeafChunkIndex).
+	const uint SlotIndex          = GroupId.x;
+	const uint LeafIndexInSkeleton = GroupId.y * BONES_PER_GROUP + GroupThreadIndex;
 
-	const FDynamicWindLeafBlockHeader Header = LeafHeaderBuffer[GlobalBlockIndex];
-	const uint NumLeavesInBlock     = GetBlockNumLeaves(Header);
-	const uint LeafBaseIndex        = GetBlockLeafBaseIndex(Header);
-	const bool bDuplicateToPrevious = (GetBlockIsFirstFrame(Header) | GetBlockWritePrevious(Header)) != 0u;
-	// Only write PrevGlobalDelta / PrevGlobalRot / BoneVelocity to bone state when the
-	// integrator runs (force-based mode) and we're not in a cardinal slot (cardinal slots
-	// persist their own integrator state in CardinalStateBase, written by the IntegrateCS pass).
-	const bool bWriteState = (WindMode == 1u) || (GetBlockIsCardinal(Header) == 0u);
+	const FDynamicWindLeafTrackHeader Header = LeafHeaderBuffer[TrackHeaderBaseIndex + SlotIndex];
+	FDynamicWindSkeletonData SkeletonData    = SkeletonBuffer[Header.SkeletonDataIndex];
 
-	if (LeafIndexInBlock >= NumLeavesInBlock)
+	if (LeafIndexInSkeleton >= SkeletonData.NumLeafBones)
 	{
 		return;
 	}
 
-	FDynamicWindSkeletonData SkeletonData = SkeletonBuffer[Header.SkeletonDataIndex];
+	const bool bDuplicateToPrevious = (GetLeafIsNewlyActivated(Header) | GetLeafWritePrevious(Header)) != 0u;
+	const bool bIsCardinal          = GetLeafIsCardinal(Header) != 0u;
+	const bool bWriteState          = (WindMode == 1u) || !bIsCardinal;
 
-	const uint LeafIndexInSkeleton    = LeafBaseIndex + LeafIndexInBlock;
 	const uint SkeletonSpanByteOffset = SkeletonData.LeafBonePathBufferOffset;
 	const uint OffsetTableEntry       = SkeletonSpanByteOffset + LeafIndexInSkeleton * 4u;
 	const uint PathUint32Offset       = LeafBonePathBuffer.Load(OffsetTableEntry);
