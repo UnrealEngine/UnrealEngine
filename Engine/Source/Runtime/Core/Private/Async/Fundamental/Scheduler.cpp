@@ -29,18 +29,6 @@ namespace LowLevelTasks
 	thread_local FTask* FTask::ActiveTask = nullptr;
 	thread_local bool Private::FOversubscriptionTls::bIsOversubscriptionAllowed = false;
 
-	// SchedulerTls are allocated very early at thread creation and we need an allocator
-	// that is OK with being called that early.
-	void* FSchedulerTls::FTlsValues::operator new(size_t Size)
-	{
-		return AnsiMalloc(Size, PLATFORM_CACHE_LINE_SIZE);
-	}
-
-	void FSchedulerTls::FTlsValues::operator delete(void* Ptr)
-	{
-		AnsiFree(Ptr);
-	}
-
 	struct FTlsValuesAllocator
 	{
 		typedef SIZE_T SizeType;
@@ -48,14 +36,29 @@ namespace LowLevelTasks
 
 		static void* Malloc(SIZE_T Count, uint32 Alignment = DEFAULT_ALIGNMENT)
 		{
-			return AnsiMalloc(Count, Alignment);
+			// SchedulerTls are allocated very early at thread creation and we need an allocator
+			// that is OK with being called that early. We use AnsiMallocUntracked. Attempting to add tracking
+			// of the pointers causes problems with some other systems that inject themselves into thread creation,
+			// such as RenderDoc. Do not change the allocation function we are using without testing these systems:
+			//     RenderDoc, LowLevelMemTracker.
+			return AnsiMallocUntracked(Count, Alignment);
 		}
 
 		static void Free(void* Ptr)
 		{
-			AnsiFree(Ptr);
+			AnsiFreeUntracked(Ptr);
 		}
 	};
+
+	void* FSchedulerTls::FTlsValues::operator new(size_t Size)
+	{
+		return FTlsValuesAllocator::Malloc(Size, PLATFORM_CACHE_LINE_SIZE);
+	}
+
+	void FSchedulerTls::FTlsValues::operator delete(void* Ptr)
+	{
+		FTlsValuesAllocator::Free(Ptr);
+	}
 
 	class FSchedulerTls::FImpl
 	{

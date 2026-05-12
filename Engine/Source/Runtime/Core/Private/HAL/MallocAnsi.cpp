@@ -27,11 +27,102 @@
 
 #define MALLOC_ANSI_USES__ALIGNED_MALLOC !UE_AUTORTFM && PLATFORM_USES__ALIGNED_MALLOC
 
-static void* AnsiMallocInternal(SIZE_T Size, uint32 Alignment)
+static void* AnsiMallocInternal(SIZE_T Size, uint32 Alignment);
+static void AnsiFreeInternal(void* Ptr);
+static void* AnsiReallocInternal(void* Ptr, SIZE_T NewSize, uint32 Alignment);
+
+static SIZE_T AnsiGetAllocationSize(void* Original)
+{
+#if MALLOC_ANSI_USES__ALIGNED_MALLOC
+	return _aligned_msize(Original, 16, 0); // TODO: incorrectly assumes alignment of 16
+#elif PLATFORM_USE_ANSI_POSIX_MALLOC || PLATFORM_USE_ANSI_MEMALIGN
+	return malloc_usable_size(Original);
+#else
+	return *((SIZE_T*)((uint8*)Original - sizeof(void*) - sizeof(SIZE_T)));
+#endif
+}
+
+void* AnsiMalloc(SIZE_T Size, uint32 Alignment)
 {
 	LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+
+	void* Result = AnsiMallocInternal(Size, Alignment);
+
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default, Result, Size,
+		ELLMTag::Untagged, ELLMAllocType::FMalloc));
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Result, Size));
+	MemoryTrace_Alloc(uint64(Result), Size, Alignment, EMemoryTraceRootHeap::SystemMemory);
+
+	return Result;
+}
+
+void* AnsiRealloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
+{
+	LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+	LLM_REALLOC_SCOPE(Ptr);
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Ptr, ELLMAllocType::FMalloc));
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
+	MemoryTrace_ReallocFree(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
+
+	void* Result = AnsiReallocInternal(Ptr, NewSize, Alignment);
+
+	MemoryTrace_ReallocAlloc(uint64(Result), NewSize, Alignment, EMemoryTraceRootHeap::SystemMemory);
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Result, NewSize));
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default, Result, NewSize,
+		ELLMTag::Untagged, ELLMAllocType::FMalloc));
+
+	return Result;
+}
+
+void AnsiFree(void* Ptr)
+{
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Ptr, ELLMAllocType::FMalloc));
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
+	MemoryTrace_Free(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
+
+	AnsiFreeInternal(Ptr);
+}
+
+void* AnsiMallocUntracked(SIZE_T Size, uint32 Alignment)
+{
+	void* Result = AnsiMallocInternal(Size, Alignment);
+
+	// MemoryTrace tracking has been implemented and tested with all known use cases, so we can call its tracking.
+	// Do not add other tracking to AnsiMallocUntracked API without testing the known problem systems:
+	//    RenderDoc, LLM
+	MemoryTrace_Alloc(uint64(Result), Size, Alignment, EMemoryTraceRootHeap::SystemMemory);
+
+	return Result;
+}
+
+void* AnsiReallocUntracked(void* Ptr, SIZE_T NewSize, uint32 Alignment)
+{
+	// MemoryTrace tracking has been implemented and tested with all known use cases, so we can call its tracking.
+	// Do not add other tracking to AnsiMallocUntracked API without testing the known problem systems:
+	//    RenderDoc, LLM
+	MemoryTrace_ReallocFree(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
+
+	void* Result = AnsiReallocInternal(Ptr, NewSize, Alignment);
+
+	MemoryTrace_ReallocAlloc(uint64(Result), NewSize, Alignment, EMemoryTraceRootHeap::SystemMemory);
+
+	return Result;
+}
+
+void AnsiFreeUntracked(void* Ptr)
+{
+	// MemoryTrace tracking has been implemented and tested with all known use cases, so we can call its tracking.
+	// Do not add other tracking to AnsiMallocUntracked API without testing the known problem systems:
+	//    RenderDoc, LLM
+	MemoryTrace_Free(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
+
+	AnsiFreeInternal(Ptr);
+}
+
+static void* AnsiMallocInternal(SIZE_T Size, uint32 Alignment)
+{
 #if MALLOC_ANSI_USES__ALIGNED_MALLOC
-	void* Result = _aligned_malloc( Size, Alignment );
+	void* Result = _aligned_malloc(Size, Alignment);
 #elif PLATFORM_USE_ANSI_POSIX_MALLOC
 	void* Result;
 	if (UNLIKELY(posix_memalign(&Result, Alignment, Size) != 0))
@@ -46,49 +137,19 @@ static void* AnsiMallocInternal(SIZE_T Size, uint32 Alignment)
 	if (Ptr)
 	{
 		Result = Align((uint8*)Ptr + sizeof(void*) + sizeof(SIZE_T), Alignment);
-		 *((void**)((uint8*)Result - sizeof(void*))) = Ptr;
+		*((void**)((uint8*)Result - sizeof(void*))) = Ptr;
 		*((SIZE_T*)((uint8*)Result - sizeof(void*) - sizeof(SIZE_T))) = Size;
 	}
 #endif
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Result, Size));
-	MemoryTrace_Alloc(uint64(Result), Size, Alignment, EMemoryTraceRootHeap::SystemMemory);
 
 	return Result;
 }
-
-void* AnsiMalloc(SIZE_T Size, uint32 Alignment)
-{
-	// AnsiMalloc always needs to report its allocs to LLM's platform tracker, but it does not need to report its
-	// allocs to LLM's default tracker when called from FMallocAnsi or from other internal functions, because they
-	// have already been reported by the tracking in FMemory.inl or the other external caller. So do LLM's default
-	// tracking only when called externally.
-	void* Result = AnsiMallocInternal(Size, Alignment);
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default, Result, Size,
-		ELLMTag::Untagged, ELLMAllocType::FMalloc));
-	return Result;
-}
-
-static SIZE_T AnsiGetAllocationSize(void* Original)
-{
-#if MALLOC_ANSI_USES__ALIGNED_MALLOC
-	return _aligned_msize(Original, 16, 0); // TODO: incorrectly assumes alignment of 16
-#elif PLATFORM_USE_ANSI_POSIX_MALLOC || PLATFORM_USE_ANSI_MEMALIGN
-	return malloc_usable_size(Original);
-#else
-	return *((SIZE_T*)((uint8*)Original - sizeof(void*) - sizeof(SIZE_T)));
-#endif
-}
-
-static void AnsiFreeInternal(void* Ptr);
 
 static void* AnsiReallocInternal(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 {
 	void* Result;
 
-	LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
 #if MALLOC_ANSI_USES__ALIGNED_MALLOC
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
-	MemoryTrace_ReallocFree(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
 	if (Ptr && NewSize)
 	{
 		Result = _aligned_realloc(Ptr, NewSize, Alignment);
@@ -102,11 +163,7 @@ static void* AnsiReallocInternal(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 		_aligned_free(Ptr);
 		Result = nullptr;
 	}
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Result, NewSize));
-	MemoryTrace_ReallocAlloc(uint64(Result), NewSize, Alignment, EMemoryTraceRootHeap::SystemMemory);
 #elif PLATFORM_USE_ANSI_POSIX_MALLOC
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
-	MemoryTrace_ReallocFree(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
 	if (Ptr && NewSize)
 	{
 		SIZE_T UsableSize = malloc_usable_size(Ptr);
@@ -132,14 +189,8 @@ static void* AnsiReallocInternal(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 		free(Ptr);
 		Result = nullptr;
 	}
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Result, NewSize));
-	MemoryTrace_ReallocAlloc(uint64(Result), NewSize, Alignment, EMemoryTraceRootHeap::SystemMemory);
 #elif PLATFORM_USE_ANSI_MEMALIGN
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
-	MemoryTrace_ReallocFree(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
 	Result = reallocalign(Ptr, NewSize, Alignment);
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Result, NewSize));
-	MemoryTrace_ReallocAlloc(uint64(Result), NewSize, Alignment, EMemoryTraceRootHeap::SystemMemory);
 #else
 	if (Ptr && NewSize)
 	{
@@ -155,34 +206,16 @@ static void* AnsiReallocInternal(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 	}
 	else
 	{
-		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
-		MemoryTrace_Free(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
-		free(*((void**)((uint8*)Ptr - sizeof(void*))));
 		Result = nullptr;
+		AnsiFreeInternal(Ptr);
 	}
 #endif
 
 	return Result;
 }
 
-void* AnsiRealloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
-{
-	// AnsiRealloc always needs to report its allocations and frees to LLM's platform tracker, but it does not need to
-	// report its allocations to LLM's default tracker when called from FMallocAnsi, because they have already been
-	// reported by the tracking in FMemory.inl. So do LLM's default tracking only when called externally.
-	LLM_REALLOC_SCOPE(Ptr);
-	LLM_IF_ENABLED(if (Ptr != nullptr) FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default,
-		Ptr, ELLMAllocType::FMalloc));
-	void* Result = AnsiReallocInternal(Ptr, NewSize, Alignment);
-	LLM_IF_ENABLED(if (Result != nullptr) FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default,
-		Result, NewSize, ELLMTag::Untagged, ELLMAllocType::FMalloc));
-	return Result;
-}
-
 void AnsiFreeInternal(void* Ptr)
 {
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
-	MemoryTrace_Free(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
 #if MALLOC_ANSI_USES__ALIGNED_MALLOC
 	_aligned_free(Ptr);
 #elif PLATFORM_USE_ANSI_POSIX_MALLOC || PLATFORM_USE_ANSI_MEMALIGN
@@ -193,16 +226,6 @@ void AnsiFreeInternal(void* Ptr)
 		free(*((void**)((uint8*)Ptr - sizeof(void*))));
 	}
 #endif
-}
-
-void AnsiFree(void* Ptr)
-{
-	// AnsiFree always needs to report its frees to LLM's platform tracker, but it does not need to report its frees
-	// to LLM's default tracker when called from FMallocAnsi or from other internal functions, because they have
-	// already been reported by the tracking in FMemory.inl or the other external caller. So do LLM's default tracking
-	// only when called externally.
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Ptr, ELLMAllocType::FMalloc));
-	AnsiFreeInternal(Ptr);
 }
 
 FMallocAnsi::FMallocAnsi()
@@ -227,7 +250,17 @@ void* FMallocAnsi::TryMalloc(SIZE_T Size, uint32 Alignment)
 
 	Alignment = FMath::Max(Size >= 16 ? (uint32)16 : (uint32)8, Alignment);
 
-	void* Result = AnsiMallocInternal(Size, Alignment);
+	void* Result;
+	{
+		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+
+		Result = AnsiMallocInternal(Size, Alignment);
+
+		// We need to report mallocs to LLM's platform tracker, but not to LLM's default tracker; FMemory.inl (or any other
+		// caller of FMallocAnsi) is responsible for reporting to the default tracker.
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Result, Size));
+		MemoryTrace_Alloc(uint64(Result), Size, Alignment, EMemoryTraceRootHeap::SystemMemory);
+	}
 
 	return Result;
 }
@@ -256,7 +289,19 @@ void* FMallocAnsi::TryRealloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 
 	Alignment = FMath::Max(NewSize >= 16 ? (uint32)16 : (uint32)8, Alignment);
 
-	void* Result = AnsiReallocInternal(Ptr, NewSize, Alignment);
+	void* Result;
+	{
+		// We need to report reallocs to LLM's platform tracker, but not to LLM's default tracker; FMemory.inl (or any other
+		// caller of FMallocAnsi) is responsible for reporting to the default tracker.
+		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
+		MemoryTrace_ReallocFree(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
+
+		Result = AnsiReallocInternal(Ptr, NewSize, Alignment);
+
+		MemoryTrace_ReallocAlloc(uint64(Result), NewSize, Alignment, EMemoryTraceRootHeap::SystemMemory);
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Result, NewSize));
+	}
 
 	return Result;
 }
@@ -275,6 +320,11 @@ void* FMallocAnsi::Realloc( void* Ptr, SIZE_T NewSize, uint32 Alignment )
 
 void FMallocAnsi::Free( void* Ptr )
 {
+	// We need to report frees to LLM's platform tracker, but not to LLM's default tracker; FMemory.inl (or any other
+	// caller of FMallocAnsi) is responsible for reporting to the default tracker.
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
+	MemoryTrace_Free(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
+
 	AnsiFreeInternal(Ptr);
 }
 
