@@ -7,6 +7,7 @@
 #include "NiagaraToolset_Component.h"
 #include "NiagaraToolset_Blueprint.h"
 #include "NiagaraToolset_System.h"
+#include "NiagaraToolset_Assets.h"
 #include "NiagaraToolsetJsonConverters.h"
 
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
@@ -57,6 +58,7 @@ void FNiagaraToolsetsModule::RegisterToolsets()
 		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Component::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Blueprint::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_System::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Assets::StaticClass());
 
 		InstancedValueConverter = MakeShared<FToolsetNiagaraInstancedValueConverter>();
 		ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.RegisterConverter(InstancedValueConverter);
@@ -75,6 +77,7 @@ void FNiagaraToolsetsModule::UnregisterToolsets()
 		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_Component::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_Blueprint::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_System::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_Assets::StaticClass());
 
 		auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get();
 		if (ToolsetRegistrySubsystem.HasError())
