@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SAnimLayerComboBox.h"
 #include "ControlRigEditorStyle.h"
@@ -134,7 +134,7 @@ void SAnimLayerComboBox::ReloadAnimLayerData()
 	ResetCache();
 
 	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-	AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
+	UAnimLayers* AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
 	if (!AnimLayers)
 	{
 		if (ListView.IsValid())
@@ -183,6 +183,9 @@ void SAnimLayerComboBox::ReloadAnimLayerData()
 
 void SAnimLayerComboBox::RemoveAnimLayerBindings()
 {
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	UAnimLayers* AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
+
 	if (!AnimLayers)
 	{
 		return;
@@ -203,7 +206,6 @@ void SAnimLayerComboBox::RemoveAnimLayerBindings()
 
 void SAnimLayerComboBox::ResetCache()
 {
-	AnimLayers = nullptr;
 	AnimLayerItems.Reset();
 	SectionToLayerMap.Reset();
 }
@@ -243,6 +245,8 @@ EActiveTimerReturnType SAnimLayerComboBox::HandleDeferredSyncSelection(const dou
 
 void SAnimLayerComboBox::HandleAnimLayerSelectionChanged()
 {
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	UAnimLayers* AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
 	if (!AnimLayers)
 	{
 		return;
@@ -259,6 +263,12 @@ void SAnimLayerComboBox::HandleAnimLayersChanged(UAnimLayers* const InAnimLayers
 
 void SAnimLayerComboBox::HandleSelectionChanged(const FAnimLayerItemPtr InItem, const ESelectInfo::Type InSelectInfo)
 {
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	UAnimLayers* AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
+	if (!AnimLayers)
+	{
+		return;
+	}
 	if (!AnimLayers || InSelectInfo == ESelectInfo::Direct)
 	{
 		return;
@@ -392,6 +402,8 @@ void SAnimLayerComboBox::RebuildSectionToLayerMap()
 {
 	SectionToLayerMap.Reset();
 
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	UAnimLayers* AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
 	if (!AnimLayers)
 	{
 		return;
@@ -452,6 +464,9 @@ bool SAnimLayerComboBox::GetSingleAnimLayerFromSections(const TArray<UMovieScene
 
 SAnimLayerComboBox::FAnimLayerItemPtr SAnimLayerComboBox::GetBaseLayerItem() const
 {
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	UAnimLayers* AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
+
 	if (!AnimLayers || AnimLayers->AnimLayers.IsEmpty())
 	{
 		return nullptr;
@@ -463,6 +478,8 @@ SAnimLayerComboBox::FAnimLayerItemPtr SAnimLayerComboBox::GetBaseLayerItem() con
 
 void SAnimLayerComboBox::SetSelectedAnimLayers(const TSet<UAnimLayer*>& InSelectedLayers)
 {
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	UAnimLayers* AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
 	if (!AnimLayers)
 	{
 		return;
@@ -512,15 +529,15 @@ void SAnimLayerComboBox::SetSelectedAnimLayers(const TSet<UAnimLayer*>& InSelect
 	SyncListSelectionToAnimLayerSelection();
 	UpdateSelectedContent();
 
-	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
-	{
-		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::RefreshTree);
-	}
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::RefreshTree);
 }
 
 TSet<UAnimLayer*> SAnimLayerComboBox::GetSelectedAnimLayers() const
 {
 	TSet<UAnimLayer*> SelectedLayers;
+
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	UAnimLayers* AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
 
 	if (!AnimLayers)
 	{
@@ -541,6 +558,10 @@ TSet<UAnimLayer*> SAnimLayerComboBox::GetSelectedAnimLayers() const
 TSet<SAnimLayerComboBox::FAnimLayerItemPtr> SAnimLayerComboBox::GetSelectedItems() const
 {
 	TSet<FAnimLayerItemPtr> SelectedItems;
+
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	UAnimLayers* AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
+
 
 	if (!AnimLayers)
 	{

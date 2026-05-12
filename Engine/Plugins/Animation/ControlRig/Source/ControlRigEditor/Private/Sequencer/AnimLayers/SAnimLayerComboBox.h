@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -100,7 +100,6 @@ protected:
 	TSharedPtr<SListView<FAnimLayerItemPtr>> ListView;
 	TSharedPtr<SBox> SelectedContent;
 
-	TObjectPtr<UAnimLayers> AnimLayers;
 	FGuid LastMovieSceneSig;
 
 	TArray<FAnimLayerItemPtr> AnimLayerItems;
