@@ -13,6 +13,7 @@
 #include "WorldPartition/WorldPartitionDraw2DContext.h"
 #include "WorldPartition/WorldPartitionSettings.h"
 #include "WorldPartition/WorldPartitionStreamingPolicy.h"
+#include "WorldPartition/WorldPartitionStreamingTrace.h"
 #include "WorldPartition/ActorDescContainerSubsystem.h"
 #include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
@@ -709,6 +710,8 @@ void UWorldPartitionSubsystem::OnLevelStreamingStateChanged(UWorld* InWorld, con
 		return;
 	}
 
+	UE_TRACE_WP_STREAMING_CONTAINER_STATE(InWorld, InStreamingLevel, NewState);
+
 	UpdateLoadingAndPendingLoadStreamingLevels(InStreamingLevel);
 
 	if ((NewState == ELevelStreamingState::Removed) || (NewState == ELevelStreamingState::FailedToLoad))
@@ -1087,8 +1090,10 @@ void UWorldPartitionSubsystem::UpdateStreamingSources()
 		// Build hash for all streaming sources
 		StreamingSourcesHash = HashCombine(StreamingSourcesHash, StreamingSource.GetHash());
 
-
+		UE_TRACE_WP_STREAMING_SOURCE_STATE(World, StreamingSource);
 	}
+
+	UE_TRACE_WP_STREAMING_SOURCE_END_UPDATES(World);
 
 	// Cleanup StreamingSourcesVelocity
 	for (auto It(StreamingSourcesVelocity.CreateIterator()); It; ++It)

@@ -23,6 +23,7 @@
 #include "WorldPartition/WorldPartitionReplay.h"
 #include "WorldPartition/WorldPartitionDebugHelper.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
+#include "WorldPartition/WorldPartitionStreamingTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionStreamingPolicy)
 
@@ -650,8 +651,17 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 		}
 	});
 
-#if !UE_BUILD_SHIPPING
-	UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(InParams.FrameActivateCells, InParams.FrameLoadCells, InParams.bShouldMergeStreamingSourceInfo);
+#if !UE_BUILD_SHIPPING || UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+	{
+		TArray<TPair<FGuid, float>>* PriorityTraceData = nullptr;
+	#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+		if (InParams.bShouldTraceContainerPriorities)
+		{
+			PriorityTraceData = &OutTargetState.DeferredPriorityTraceData;
+		}
+	#endif
+		UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(InParams.FrameActivateCells, InParams.FrameLoadCells, InParams.bShouldMergeStreamingSourceInfo, PriorityTraceData);
+	}
 #endif
 
 	if (InParams.RuntimeHash)
@@ -727,6 +737,9 @@ void UWorldPartitionStreamingPolicy::PostUpdateStreamingStateInternal_GameThread
 
 	// Evaluate streaming performance based on cells that should be activated
 	UpdateStreamingPerformance(InOutTargetState.StreamingPerformance, InOutTargetState.bBlockOnSlowStreaming);
+
+	// Emit deferred priority trace data (captured during UpdateStreamingStateInternal)
+	UE_TRACE_WP_STREAMING_CONTAINER_PRIORITIES(GetWorld(), InOutTargetState.DeferredPriorityTraceData);
 }
 
 void UWorldPartitionStreamingPolicy::OnPreChangeStreamingContent()
@@ -799,12 +812,13 @@ void UWorldPartitionStreamingPolicy::OnStreamingStateUpdated()
 	}
 }
 
-#if !UE_BUILD_SHIPPING
-void UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo)
+#if !UE_BUILD_SHIPPING || UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+void UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo, TArray<TPair<FGuid, float>>* OutTraceData)
 {
 	// @todo_ow: This code generates debug priority values local to this partitioned world.
 	// To properly support multiple partitioned worlds, move the sorting pass and the priority update in the WorldPartitionSubsystem.
-	if (FWorldPartitionDebugHelper::IsRuntimeSpatialHashCellStreamingPriorityShown())
+	const bool bIsDebugStreamingPriorityShown = FWorldPartitionDebugHelper::IsRuntimeSpatialHashCellStreamingPriorityShown();
+	if (bIsDebugStreamingPriorityShown || OutTraceData)
 	{
 		TArray<const UWorldPartitionRuntimeCell*> Cells = InActivateStreamingCells.Array();
 		Cells.Append(InLoadStreamingCells.Array());
@@ -824,10 +838,24 @@ void UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(const TSe
 		}
 
 		const int32 CellCount = Cells.Num();
+		if (OutTraceData)
+		{
+			OutTraceData->Reset();
+			OutTraceData->Reserve(CellCount);
+		}
+
 		int32 CellPrio = 0;
 		for (const UWorldPartitionRuntimeCell* SortedCell : Cells)
 		{
-			const_cast<UWorldPartitionRuntimeCell*>(SortedCell)->SetDebugStreamingPriority(float(CellPrio++) / CellCount);
+			const float NormalizedPriority = float(CellPrio++) / CellCount;
+			if (bIsDebugStreamingPriorityShown)
+			{
+				const_cast<UWorldPartitionRuntimeCell*>(SortedCell)->SetDebugStreamingPriority(NormalizedPriority);
+			}
+			if (OutTraceData)
+			{
+				OutTraceData->Emplace(SortedCell->GetGuid(), NormalizedPriority);
+			}
 		}
 	}
 }
@@ -1283,6 +1311,9 @@ void FWorldPartitionUpdateStreamingTargetState::Reset()
 	ToDeactivateCells.Reset();
 	ToUnloadCells.Reset();
 	StreamingPerformance = EWorldPartitionStreamingPerformance::Good;
+#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+	DeferredPriorityTraceData.Reset();
+#endif
 }
 
 UWorldPartitionStreamingPolicy::FUpdateStreamingStateParams::FUpdateStreamingStateParams(UWorldPartitionStreamingPolicy* InPolicy, const FWorldPartitionUpdateStreamingCurrentState& InCurrentState)
@@ -1297,6 +1328,9 @@ UWorldPartitionStreamingPolicy::FUpdateStreamingStateParams::FUpdateStreamingSta
 	, bIsPlaybackEnabled(AWorldPartitionReplay::IsPlaybackEnabled(InPolicy->GetWorld()))
 	, bMatchStarted(InPolicy->GetWorld()->bMatchStarted)
 	, bShouldMergeStreamingSourceInfo(InPolicy->bShouldMergeStreamingSourceInfo)
+#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+	, bShouldTraceContainerPriorities(UWorldStreamingTraceSubsystem::ShouldTraceContainerPriorityThisFrame(InPolicy->GetWorld()))
+#endif
 	, PolicyUpdateStreamingStateEpoch(InPolicy->UpdateStreamingStateCounter)
 	, DataLayersLogicOperator(InPolicy->GetOuterUWorldPartition()->GetDataLayersLogicOperator())
 	, WorldPartitionInstanceTransform(InPolicy->GetOuterUWorldPartition()->GetInstanceTransform())
