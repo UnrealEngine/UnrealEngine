@@ -63,7 +63,7 @@ void UMetaHumanMassUpdateCustomDataProcessor::Execute(FMassEntityManager& Entity
 			}
 
 			const uint32 AppearanceId = IdentityList[EntityIt].AppearanceIndex;
-			if (AppearanceId == INDEX_NONE)
+			if (AppearanceId == FMetaHumanMassIdentityFragment::InvalidAppearanceIndex)
 			{
 				continue;
 			}

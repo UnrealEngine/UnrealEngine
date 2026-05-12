@@ -2,6 +2,8 @@
 
 #include "Mass/MetaHumanMassCrowdVisualizationTrait.h"
 
+#include "Mass/MetaHumanCrowdAppearanceProvider.h"
+
 #include "Mass/MetaHumanMassRepresentationSubsystem.h"
 #include "MetaHumanMassCrowdRepresentationActorManagement.h"
 
@@ -55,9 +57,11 @@ UMetaHumanMassCrowdVisualizationTrait::UMetaHumanMassCrowdVisualizationTrait()
 
 void UMetaHumanMassCrowdVisualizationTrait::SanitizeMeshParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid, const bool bSkinnedMeshDeterminedInvalid) const
 {
-	// When using CharacterInstances, SkinnedMeshInstanceDesc may be empty because the actual
-	// mesh descs come from MHI assembly. In that case, SkinnedMeshInstance is still valid.
-	bool bSkinnedMeshAndCharacterInstancesInvalid = bSkinnedMeshDeterminedInvalid && CharacterInstances.IsEmpty();
+	// When using CharacterInstances or a procedural AppearanceProviderClass, SkinnedMeshInstanceDesc
+	// may be empty because the actual mesh descs come from MHI assembly. In that case,
+	// SkinnedMeshInstance is still valid.
+	const bool bAppearanceComesFromMHI = !CharacterInstances.IsEmpty() || AppearanceProviderClass != nullptr;
+	bool bSkinnedMeshAndCharacterInstancesInvalid = bSkinnedMeshDeterminedInvalid && !bAppearanceComesFromMHI;
 	return Super::SanitizeMeshParams(InOutParams, bStaticMeshDeterminedInvalid, bSkinnedMeshAndCharacterInstancesInvalid);
 }
 
@@ -74,13 +78,25 @@ void UMetaHumanMassCrowdVisualizationTrait::BuildTemplate(FMassEntityTemplateBui
 		check(RepresentationSubsystem);
 	}
 
-	if (CharacterInstances.Num())
+	if (CharacterInstances.Num() || AppearanceProviderClass != nullptr)
 	{
 		FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(World);
 		FMetaHumanAppearanceSharedFragment SharedFragmentValues;
+		SharedFragmentValues.ProviderClass = AppearanceProviderClass;
 		if (LIKELY(BuildContext.IsInspectingData() == false))
 		{
-			SharedFragmentValues.AssignedAppearanceIndices = RepresentationSubsystem->InitializeMetaHumanInstanceRegistry(CharacterInstances, HeadMaterialOverrides);
+			if (CharacterInstances.Num())
+			{
+				SharedFragmentValues.AssignedAppearanceIndices = RepresentationSubsystem->InitializeMetaHumanInstanceRegistry(CharacterInstances, HeadMaterialOverrides);
+			}
+
+			if (AppearanceProviderClass != nullptr)
+			{
+				// Eagerly create the provider so its Initialize runs before any entities are spawned.
+				// Pass through the already-registered CharacterInstances so the provider can use
+				// them without having to re-register them.
+				RepresentationSubsystem->GetOrCreateProvider(AppearanceProviderClass, CharacterInstances);
+			}
 		}
 		BuildContext.AddSharedFragment(EntityManager.GetOrCreateSharedFragment<FMetaHumanAppearanceSharedFragment>(SharedFragmentValues));
 		BuildContext.AddFragment<FMetaHumanMassIdentityFragment>();

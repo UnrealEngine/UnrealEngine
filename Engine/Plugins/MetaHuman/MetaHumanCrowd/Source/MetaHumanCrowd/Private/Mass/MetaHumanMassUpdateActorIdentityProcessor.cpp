@@ -40,14 +40,16 @@ void UMetaHumanMassUpdateActorIdentityProcessor::Execute(FMassEntityManager& Ent
 			AActor* EntityActor = ActorFragmentList[EntityIt].GetMutable();
 			if (EntityActor && EntityActor->Implements<UMetaHumanCharacterActorInterface>())
 			{
-				// AppearanceIndex is INDEX_NONE until UMetaHumanMassIdentityInitializer has run for this entity
+				// AppearanceIndex is InvalidAppearanceIndex until UMetaHumanMassIdentityInitializer has run for this entity.
 				const uint32 MHIIndex = IdentityFragmentList[EntityIt].AppearanceIndex;
-				if (MHIIndex != INDEX_NONE)
+				if (MHIIndex != FMetaHumanMassIdentityFragment::InvalidAppearanceIndex)
 				{
-					UMetaHumanInstance* Instance = MHRepresentationSubsystem.GetMetaHumanInstanceByAppearanceId(MHIIndex);
-					if (IMetaHumanCharacterActorInterface::Execute_GetMetaHumanInstance(EntityActor) != Instance)
+					if (UMetaHumanInstance* Instance = MHRepresentationSubsystem.GetMetaHumanInstanceByAppearanceId(MHIIndex))
 					{
-						IMetaHumanCharacterActorInterface::Execute_SetMetaHumanInstance(EntityActor, Instance);
+						if (IMetaHumanCharacterActorInterface::Execute_GetMetaHumanInstance(EntityActor) != Instance)
+						{
+							IMetaHumanCharacterActorInterface::Execute_SetMetaHumanInstance(EntityActor, Instance);
+						}
 					}
 				}
 			}
