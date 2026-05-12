@@ -75,6 +75,7 @@ struct FClipboardEditorData
 
 private:
 	void CollectBindingsForEditorNodes(TNotNull<const UStateTreeEditorData*> InStateTree, TConstArrayView<FStateTreeEditorNode> InEditorNodes);
+	void CollectBindingsForTransitions(TNotNull<const UStateTreeEditorData*> InStateTree, TConstArrayView<FStateTreeTransition> InEditorNodes);
 
 	UPROPERTY()
 	TArray<FStateTreeEditorNode> EditorNodesBuffer;

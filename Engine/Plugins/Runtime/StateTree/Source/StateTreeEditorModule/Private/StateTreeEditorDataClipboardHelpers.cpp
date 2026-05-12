@@ -205,6 +205,7 @@ void FClipboardEditorData::Append(TNotNull<const UStateTreeEditorData*> InStateT
 	bBufferProcessed = false;
 	TransitionsBuffer.Append(InTransitions);
 
+	CollectBindingsForTransitions(InStateTree, InTransitions);
 	for (const FStateTreeTransition& Transition : InTransitions)
 	{
 		CollectBindingsForEditorNodes(InStateTree, Transition.Conditions);
@@ -252,6 +253,30 @@ void FClipboardEditorData::CollectBindingsForEditorNodes(TNotNull<const UStateTr
 		// recursively collect property function node bindings
 		constexpr auto EmptyStatePath = TEXT("");
 		InStateTree->VisitStructBoundPropertyFunctions(EditorNode.ID, EmptyStatePath, 
+			[InStateTree, &TempBindingPtrs](const FStateTreeEditorNode& EditorNode, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
+			{
+				TArray<const FPropertyBindingBinding*> StructBindingsPtr;
+				InStateTree->GetPropertyEditorBindings()->GetBindingsFor(Desc.ID, StructBindingsPtr);
+				TempBindingPtrs.Append(MoveTemp(StructBindingsPtr));
+
+				return EStateTreeVisitor::Continue;
+			});
+	}
+
+	Algo::Transform(TempBindingPtrs, BindingsBuffer, [](const FPropertyBindingBinding* BindingPtr) { return *static_cast<const FStateTreePropertyPathBinding*>(BindingPtr); });
+}
+
+void FClipboardEditorData::CollectBindingsForTransitions(TNotNull<const UStateTreeEditorData*> InStateTree, TConstArrayView<FStateTreeTransition> InTransitions)
+{
+	TArray<const FPropertyBindingBinding*> TempBindingPtrs;
+	
+	for (const FStateTreeTransition& Transition : InTransitions)
+	{
+		InStateTree->GetPropertyEditorBindings()->GetBindingsFor(Transition.ID, TempBindingPtrs);
+
+		// recursively collect property function node bindings
+		constexpr auto EmptyStatePath = TEXT("");
+		InStateTree->VisitStructBoundPropertyFunctions(Transition.ID, EmptyStatePath,
 			[InStateTree, &TempBindingPtrs](const FStateTreeEditorNode& EditorNode, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
 			{
 				TArray<const FPropertyBindingBinding*> StructBindingsPtr;
