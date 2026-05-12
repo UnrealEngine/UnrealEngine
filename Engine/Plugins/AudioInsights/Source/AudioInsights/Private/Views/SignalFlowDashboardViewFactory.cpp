@@ -298,6 +298,7 @@ namespace UE::Audio::Insights
 				[
 					SNew(STextBlock)
 					.Text(RowEntry->GetDisplayName())
+					.ToolTipText(RowEntry->GetDisplayName())
 				]
 			]
 			, InOwnerTable
