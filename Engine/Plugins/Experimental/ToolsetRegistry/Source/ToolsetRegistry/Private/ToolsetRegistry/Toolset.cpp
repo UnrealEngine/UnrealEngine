@@ -9,18 +9,10 @@
 #include "Templates/SharedPointer.h"
 
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/NamePatternFilter.h"
 
 namespace UE::ToolsetRegistry
 {
-	static FRegexPattern MakeNamePattern(const FString& Name)
-	{
-		if (Name.Len() > 2 && Name.StartsWith(TEXT("/")) && Name.EndsWith(TEXT("/")))
-		{
-			return FRegexPattern(Name.Mid(1, Name.Len() - 2));
-		}
-		return FRegexPattern(TEXT("(?i)\\Q") + Name + TEXT("\\E"));
-	}
-
 	static TOptional<FString> TryGetToolName(const TSharedPtr<FJsonValue>& ToolValue)
 	{
 		const TSharedPtr<FJsonObject>* ToolObject;
@@ -64,49 +56,15 @@ namespace UE::ToolsetRegistry
 		bEnabled = bInEnabled;
 	}
 
-	static bool ComputeIsToolEnabledByPatterns(
-		const FString& FullToolName,
-		const TArray<FRegexPattern>& BlockPatterns,
-		const TArray<FRegexPattern>& AllowPatterns)
-	{
-		// Block always wins.
-		for (const FRegexPattern& Pattern : BlockPatterns)
-		{
-			FRegexMatcher Matcher(Pattern, FullToolName);
-			if (Matcher.FindNext())
-			{
-				return false;
-			}
-		}
-		// If an allow-list is set, the name must match at least one entry to be visible.
-		for (const FRegexPattern& Pattern : AllowPatterns)
-		{
-			FRegexMatcher Matcher(Pattern, FullToolName);
-			if (Matcher.FindNext())
-			{
-				return true;
-			}
-		}
-		return AllowPatterns.IsEmpty();
-	}
-
 	void FToolset::SetNameFilters(
 		const TArray<FString>& BlockPatterns, const TArray<FString>& AllowPatterns)
 	{
 		// Compile patterns once for use at both toolset and tool level.
-		TArray<FRegexPattern> CompiledBlock;
-		for (const FString& P : BlockPatterns)
-		{
-			CompiledBlock.Add(MakeNamePattern(P));
-		}
-		TArray<FRegexPattern> CompiledAllow;
-		for (const FString& P : AllowPatterns)
-		{
-			CompiledAllow.Add(MakeNamePattern(P));
-		}
+		TArray<FRegexPattern> CompiledBlock = Internal::CompilePatterns(BlockPatterns);
+		TArray<FRegexPattern> CompiledAllow = Internal::CompilePatterns(AllowPatterns);
 
 		// Apply to the toolset itself.
-		SetEnabled(ComputeIsToolEnabledByPatterns(GetToolsetName(), CompiledBlock, CompiledAllow));
+		SetEnabled(Internal::IsNameAllowed(GetToolsetName(), CompiledBlock, CompiledAllow));
 
 		// Apply to individual tools.
 		DisabledTools.Empty();
@@ -118,7 +76,7 @@ namespace UE::ToolsetRegistry
 		TArray<FString> ToolNames = ListToolNames();
 		for (const FString& ToolName : ToolNames)
 		{
-			if (!ComputeIsToolEnabledByPatterns(ToolName, CompiledBlock, CompiledAllow))
+			if (!Internal::IsNameAllowed(ToolName, CompiledBlock, CompiledAllow))
 			{
 				DisabledTools.Add(ToolName);
 			}
