@@ -59,7 +59,7 @@ private:
 		static bool IsAvailable(const USocialUser& User);	\
 		static APIMacro void ExecuteInteractionWithContext(USocialUser& User, const TMap<FString, FString>& AnalyticsContext);	\
 		static APIMacro void ExecuteInteraction(USocialUser& User);	\
-		static FOnCustomIsInteractionAvailable& OnCustomIsInteractionAvailable();	\
+		static APIMacro FOnCustomIsInteractionAvailable& OnCustomIsInteractionAvailable();	\
 	private: \
 		static APIMacro bool CanExecute(const USocialUser& User); \
 	}

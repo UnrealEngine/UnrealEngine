@@ -147,7 +147,7 @@ public:
 
 	UE_API virtual bool HasBeenInvitedToParty(const FOnlinePartyTypeId& PartyTypeId) const;
 	UE_API bool CanInviteToParty(const FOnlinePartyTypeId& PartyTypeId) const;
-	UE_API bool InviteToParty(const FOnlinePartyTypeId& PartyTypeId, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other, const FString& MetaData = FString()) const;
+	UE_API virtual bool InviteToParty(const FOnlinePartyTypeId& PartyTypeId, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other, const FString& MetaData = FString()) const;
 
 	UE_API virtual bool BlockUser(ESocialSubsystem Subsystem) const;
 	UE_API virtual bool UnblockUser(ESocialSubsystem Subsystem) const;
