@@ -61,6 +61,7 @@ private:
 	void ClearFocusMode();
 	void ApplyFocusOpacity();
 	void OnToggleFocusMode();
+	void OnCreateComment();
 
 public:
 	SGraphEditor::FOnSelectionChanged OnSelectionChanged;	

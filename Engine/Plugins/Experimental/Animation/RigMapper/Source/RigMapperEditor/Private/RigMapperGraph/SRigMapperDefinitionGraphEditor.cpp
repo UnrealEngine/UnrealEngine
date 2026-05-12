@@ -5,6 +5,7 @@
 #include "SRigMapperValidationBanner.h"
 #include "RigMapperDefinitionEditorGraph.h"
 #include "RigMapperDefinitionEditorGraphNode.h"
+#include "RigMapperDefinitionEditorGraphSchema.h"
 #include "RigMapperGraphCommands.h"
 #include "RigMapperDefinition.h"
 #include "ScopedTransaction.h"
@@ -289,6 +290,11 @@ void SRigMapperDefinitionGraphEditor::BindCommands()
 		FRigMapperGraphCommands::Get().FocusConnectedNodes,
 		FExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::OnToggleFocusMode),
 		FCanExecuteAction());
+
+	CommandList.MapAction(
+		FRigMapperGraphCommands::Get().CreateComment,
+		FExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::OnCreateComment),
+		FCanExecuteAction());
 }
 
 void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
@@ -426,6 +432,33 @@ void SRigMapperDefinitionGraphEditor::OnToggleFocusMode()
 			return;
 		}
 	}
+}
+
+void SRigMapperDefinitionGraphEditor::OnCreateComment()
+{
+	UEdGraph* CurrentGraph = GraphEditor->GetCurrentGraph();
+	if (!CurrentGraph)
+	{
+		return;
+	}
+
+	const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
+	TArray<UEdGraphNode*> SelectedNodes;
+	SelectedNodes.Reserve(Selection.Num());
+	for (UObject* Obj : Selection)
+	{
+		if (UEdGraphNode* Node = Cast<UEdGraphNode>(Obj))
+		{
+			SelectedNodes.Add(Node);
+		}
+	}
+
+	const FVector2D PasteLocation = GraphEditor->GetPasteLocation2f();
+	URigMapperDefinitionEditorGraphSchema::CreateCommentNode(
+		CurrentGraph,
+		FVector2f(static_cast<float>(PasteLocation.X), static_cast<float>(PasteLocation.Y)),
+		SelectedNodes,
+		/*bSelectNewNode=*/true);
 }
 
 #undef LOCTEXT_NAMESPACE
