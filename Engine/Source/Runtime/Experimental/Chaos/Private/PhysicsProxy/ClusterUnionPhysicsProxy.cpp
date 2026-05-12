@@ -15,6 +15,12 @@ namespace Chaos
 	static int32 GShallowCopyClusterUnionGeometryOnUpdate = 1;
 	FAutoConsoleVariableRef CVar_ShallowCopyClusterUnionGeometryOnUpdate(TEXT("p.ShallowCopyOnClusterUnionUpdate"), GShallowCopyClusterUnionGeometryOnUpdate, TEXT("If 1, shallow copy the root union geometry of a cluster union when its geometry updates, otherwise deep copy the geometry hierarchy"));
 
+	static int32 GFixLockedChildXROnClusterUnionPush = 0;
+	FAutoConsoleVariableRef CVar_FixLockedChildXROnClusterUnionPush(
+		TEXT("p.Chaos.ClusterUnion.FixLockedChildXROnPush"),
+		GFixLockedChildXROnClusterUnionPush,
+		TEXT("If 1, after a cluster union receives a parent XR push, re-align locked children's cached X/R to ChildToParent * NewParentTM. Fixes a wrong-CoM bug when a child Remove lands on the same tick as a parent XR replication."));
+
 	namespace CVars
 	{
 		extern bool bChaosEnableOverrideSingleParticleTypeToCluster;
@@ -551,6 +557,34 @@ namespace Chaos
 			}
 
 			Evolution.SetParticleTransform(Particle_Internal, NewXR->GetX(), NewXR->R(), true);
+
+			// Re-align LOCKED children's cached X/R to the new parent transform.
+			// Their ChildToParent is authoritative; their cached world X/R must follow the
+			// parent so that UpdateClusterMassProperties (which derives ChildToParent from
+			// current X/R) doesn't read a stale value relative to the just-updated parent
+			// and bake a wrong CoM offset on a same-tick Remove.
+			if (GFixLockedChildXROnClusterUnionPush)
+			{
+				if (FClusterUnion* LockedUnion = ClusterUnionManager.FindClusterUnion(ClusterUnionIndex); LockedUnion && !LockedUnion->bNeedsXRInitialization)
+				{
+					for (FPBDRigidParticleHandle* Particle : LockedUnion->ChildParticles)
+					{
+						FPBDRigidClusteredParticleHandle* ClusterParticle = Particle ? Particle->CastToClustered() : nullptr;
+						if (!ClusterParticle || !ClusterParticle->IsChildToParentLocked())
+						{
+							continue;
+						}
+
+						const FRigidTransform3 NewChildWorldTM = ClusterParticle->ChildToParent() * NewTransform;
+						ClusterParticle->SetX(NewChildWorldTM.GetTranslation());
+						ClusterParticle->SetP(NewChildWorldTM.GetTranslation());
+						ClusterParticle->SetR(NewChildWorldTM.GetRotation());
+						ClusterParticle->SetQ(NewChildWorldTM.GetRotation());
+
+						Evolution.GetParticles().MarkTransientDirtyParticle(ClusterParticle);
+					}
+				}
+			}
 
 			if (!ParticlesToUpdate.IsEmpty() && !NewChildToParent.IsEmpty())
 			{
