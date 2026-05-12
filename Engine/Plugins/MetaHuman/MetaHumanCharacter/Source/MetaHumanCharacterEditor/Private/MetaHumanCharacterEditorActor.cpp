@@ -285,35 +285,6 @@ void AMetaHumanCharacterEditorActor::SetShowBinormalsOnBody(const bool InShowBin
 	BodyComponent->MarkRenderStateDirty();
 }
 
-void AMetaHumanCharacterEditorActor::SetOverlayForActor(bool bOverlayInFront)
-{
-	const float DepthOffset = bOverlayInFront ? 0.f : 100.f;
-
-	if (FaceComponent)
-	{
-		TArray<UMaterialInterface*> FaceMaterials = FaceComponent->GetMaterials();
-		for (int32 Slot = 0; Slot < FaceMaterials.Num(); ++Slot)
-		{
-			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(FaceMaterials[Slot]))
-			{
-				MID->SetScalarParameterValue(TEXT("DepthOffset"), DepthOffset);
-			}
-		}
-	}
-
-	if (BodyComponent)
-	{
-		TArray<UMaterialInterface*> BodyMaterials = BodyComponent->GetMaterials();
-		for (int32 Slot = 0; Slot < BodyMaterials.Num(); ++Slot)
-		{
-			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(BodyMaterials[Slot]))
-			{
-				MID->SetScalarParameterValue(TEXT("DepthOffset"), DepthOffset);
-			}
-		}
-	}
-}
-
 void AMetaHumanCharacterEditorActor::SetOverrideRiggedState(bool bOverrideRigged)
 {
 	bOverrideRiggedState = bOverrideRigged;

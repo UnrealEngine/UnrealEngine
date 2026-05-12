@@ -932,11 +932,6 @@ public:
 	void UpdateMatcapMaterialColorOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, FLinearColor InColor);
 
 	/*
-	* Update overlay for MetaHuman when using Import Tool
-	*/
-	void UpdateOverlayOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool InOverlay);
-
-	/*
 	* Set guide textures on matcap material used in Import Tool, this won't work if character doesn't have matcap material applied
 	*/
 	void SetGuideTexturesOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool bShowGuides);
