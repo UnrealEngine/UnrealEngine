@@ -171,6 +171,25 @@ public:
 	*/
 	UE_API AActor* SpawnBaseModifier(FDynamicMesh3&& InMesh, const TArray<UMaterialInterface*>& InMaterials, const FTransform& InTransform, const bool bRegisterModifier = true);
 	
+
+	/**
+	* Spawns a transient preview actor of the specified type into the persistent level of this component's world.
+	* Forces the spawn into the persistent level of the editor component so these actors are never placed inside
+	* the currently edited level instance or external data layer.
+	*/
+	template<class ActorType>
+	ActorType* SpawnTransientActor(const FTransform& InActorTransform = FTransform::Identity)
+	{
+		return CastChecked<ActorType>(SpawnTransientActor(ActorType::StaticClass(), InActorTransform));
+	}
+
+	/**
+	* Spawns a transient preview actor of the specified type into the persistent level of this component's world.
+	* Forces the spawn into the persistent level of the editor component so these actors are never placed inside
+	* the currently edited level instance or external data layer.
+	*/
+	UE_API AActor* SpawnTransientActor(TSubclassOf<AActor> InClass, const FTransform& InTransform = FTransform::Identity);
+
 	/** Updates the currently used material resources (section material instance and channel textures). */	
 	UE_API void UpdateMaterial();
 

@@ -166,7 +166,7 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 
 						TSharedPtr<const FMeshData> BuiltMesh = TaskHandle.GetTask()->GetMesh();
 			
-						MeshPartition::AToolPreviewMesh* PreviewMesh = EditorComponent->GetWorld()->SpawnActor<MeshPartition::AToolPreviewMesh>(MeshPartition::AToolPreviewMesh::StaticClass(), EditorComponent->GetOwner()->GetTransform());
+						MeshPartition::AToolPreviewMesh* PreviewMesh = EditorComponent->SpawnTransientActor<MeshPartition::AToolPreviewMesh>(EditorComponent->GetOwner()->GetTransform());
 						PreviewMesh->SetMesh(BuiltMesh.ToSharedRef());
 						PreviewMesh->SetMaterial(Definition->GetMaterial());
 						PreviewMesh->SetChannelData(*TaskHandle.GetTask()->GetSectionChannels());
