@@ -263,6 +263,7 @@ public:
 	bool TryUnpack(const FString& TargetFolder);
 
 	virtual void PostLoad() override;
+	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #endif // WITH_EDITOR
 
 	// TODO: The OnInstanceUpdated interface is WIP and will change
@@ -276,6 +277,11 @@ public:
 	mutable FMetaHumanCharacterInstanceUpdatedNative OnInstanceUpdatedNative;
 
 private:
+#if WITH_EDITOR
+	/** Removes entries from OverriddenInstanceParameters whose keys don't resolve to items in the Collection */
+	void RemoveStaleOverriddenInstanceParameters();
+#endif // WITH_EDITOR
+
 	// Legacy function to support item pipelines still using the deprecated Instance Parameters
 	EMetaHumanInstanceParameterOverrideResult ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const;
 

@@ -11,6 +11,7 @@
 #include "Algo/Find.h"
 #include "Algo/Transform.h"
 #include "Logging/StructuredLog.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 
 void UMetaHumanCharacterInstance::Assemble(
@@ -864,11 +865,36 @@ void UMetaHumanCharacterInstance::PostLoad()
 {
 	Super::PostLoad();
 
+	RemoveStaleOverriddenInstanceParameters();
+}
+
+void UMetaHumanCharacterInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	RemoveStaleOverriddenInstanceParameters();
+}
+
+void UMetaHumanCharacterInstance::RemoveStaleOverriddenInstanceParameters()
+{
+	if (!Collection)
+	{
+		return;
+	}
+
 	for (TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>::TIterator It = OverriddenInstanceParameters.CreateIterator(); It; ++It)
 	{
-		// The Collection's parameters are stored in OverriddenCollectionInstanceParameters, so any 
-		// empty keys in here must be due to force-deleted assets.
-		if (It.Key().IsEmpty())
+		const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+		FMetaHumanCharacterPaletteItem Item;
+
+		// Find out if the item these overrides belong to is still in the Collection.
+		//
+		// Note that this will also fail for entries with an empty item path as the key.
+		//
+		// This is by design, because the Collection's parameters are stored in 
+		// OverriddenCollectionInstanceParameters, so any empty keys in here must be due to 
+		// force-deleted assets.
+		if (!Collection->TryResolveItem(It.Key(), ContainingPalette, Item))
 		{
 			It.RemoveCurrent();
 		}
