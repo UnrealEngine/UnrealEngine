@@ -139,6 +139,9 @@ public:
 	void UpdateEstimatedMemory();
 
 private:
+	const IAssetInfoCategory& GetCategoryFromClassNode(const FObjectNode& ClassNode);
+
+private:
 	FTableTreeNode& ParentGroup;
 	TWeakPtr<FTable> ParentTable;
 	TSharedPtr<SObjectTableTreeView> ObjectTableTreeView;
@@ -168,6 +171,33 @@ void FObjectGroupingByClassImpl::AddObject(FObjectNode& ObjNode)
 		TotalSystemMemorySize += ObjNode.GetSystemMemorySize();
 		TotalVideoMemorySize += ObjNode.GetVideoMemorySize();
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const IAssetInfoCategory& FObjectGroupingByClassImpl::GetCategoryFromClassNode(const FObjectNode& ClassNode)
+{
+	checkSlow(AssetInfoProvider);
+
+	const FName ClassName(ClassNode.GetDisplayName().ToString());
+	const IAssetInfoCategory* Category = &AssetInfoProvider->GetClassCategory(ClassName);
+
+	if (Category->GetDisplayName().IsEmpty() &&
+		ClassNode.Is<FClassObjectNode>() &&
+		ensure(ObjectTableTreeView))
+	{
+		const FClassObjectNode& Class = ClassNode.As<FClassObjectNode>();
+		if (Class.GetSuperId() != FObjectNode::InvalidObjectId)
+		{
+			TSharedPtr<FObjectNode> SuperClassNode = ObjectTableTreeView->GetObjectNode(Class.GetSuperId());
+			if (SuperClassNode.IsValid())
+			{
+				return GetCategoryFromClassNode(*SuperClassNode);
+			}
+		}
+	}
+
+	return *Category;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -202,8 +232,7 @@ FTableTreeNode& FObjectGroupingByClassImpl::GetParentGroupNode(uint32 ClassId, T
 
 		if (AssetInfoProvider)
 		{
-			const FName ClassName(ClassNode->GetDisplayName().ToString());
-			auto& Category = AssetInfoProvider->GetClassCategory(ClassName);
+			auto& Category = GetCategoryFromClassNode(*ClassNode);
 			if (TSharedPtr<FClassObjectGroupNode>* FoundCategoryGroupNode = AddedCategories.Find(Category.GetId()))
 			{
 				return **FoundCategoryGroupNode;
@@ -280,8 +309,7 @@ FTableTreeNode& FObjectGroupingByClassImpl::GetParentGroupNode(uint32 ClassId, T
 
 		if (AssetInfoProvider)
 		{
-			const FName ClassName(ClassNode->GetDisplayName().ToString());
-			auto& Category = AssetInfoProvider->GetClassCategory(ClassName);
+			auto& Category = GetCategoryFromClassNode(*ClassNode);
 			ClassGroupNode->SetIconColor(Category.GetColor());
 			if (Category.GetIcon())
 			{
