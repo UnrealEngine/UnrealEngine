@@ -22,6 +22,7 @@
 #include "UObject/ObjectPtr.h"
 #include "GeometryCollection/Facades/PointsFacade.h"
 #include "Dataflow/DataflowPoints.h"
+#include "DataflowRendering/DataflowDebugMeshRenderableType.h"
 
 UDataflowPointRenderSettings::UDataflowPointRenderSettings(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
@@ -73,197 +74,246 @@ namespace UE::Dataflow::Private
 
 				GeometryCollection::Facades::FPointsFacade PointFacade = Points.GetPointsFacade();
 
-				const FName AttributeName = FName(*Settings->Attribute);
+				// Get Attribute name
+				FName AttributeName = FName(*Settings->Attribute);
 
-				if (PointFacade.HasAttribute(AttributeName))
+				if (AttributeName == NAME_None)
 				{
-					if (PointFacade.GetAttributeType(AttributeName) == EManagedArrayType::FFloatType)
+					FDataflowNode::FAttributeKey AttributeKey = Instance.GetVertexAttributeToVisualize();
+
+					AttributeName = AttributeKey.AttributeName;
+				}
+
+				if (Settings->bRenderPoints)
+				{
+					if (PointFacade.HasAttribute(AttributeName))
 					{
-						TArray<float> AttrValues = PointFacade.GetFloatAttributeValues(AttributeName);
+						if (PointFacade.GetAttributeType(AttributeName) == EManagedArrayType::FFloatType)
 						{
-							for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+							TArray<float> AttrValues = PointFacade.GetFloatAttributeValues(AttributeName);
 							{
-								float AttrValue = AttrValues[Idx];
-
-								if (AttrValue < Settings->Min)
-								{
-									AttrValue = Settings->Min;
-								}
-								else if (AttrValue > Settings->Max)
-								{
-									AttrValue = Settings->Max;
-								}
-
-								FLinearColor LinearColor = Settings->Color;
-								FColor Color = LinearColor.ToFColor(true).WithAlpha(255);
-
-								if (Settings->Max - Settings->Min > UE_SMALL_NUMBER)
-								{
-									float NormAttrValue = (AttrValue - Settings->Min) / (Settings->Max - Settings->Min);
-
-									LinearColor = Settings->ColorRamp.GetLinearColorValue(NormAttrValue);
-									Color = LinearColor.ToFColor(true).WithAlpha(255);
-								}
-
-								RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Color, Settings->Size);
-							}
-						}
-					}
-					else if (PointFacade.GetAttributeType(AttributeName) == EManagedArrayType::FInt32Type)
-					{
-						TArray<int32> AttrValues = PointFacade.GetIntAttributeValues(AttributeName);
-						{
-							for (int32 Idx = 0; Idx < NumPoints; ++Idx)
-							{
-								float AttrValue = float(AttrValues[Idx]);
-
-								if (AttrValue < Settings->Min)
-								{
-									AttrValue = Settings->Min;
-								}
-								else if (AttrValue > Settings->Max)
-								{
-									AttrValue = Settings->Max;
-								}
-
-								FLinearColor LinearColor = Settings->Color;
-								FColor Color = LinearColor.ToFColor(true).WithAlpha(255);
-
-								if (Settings->Max - Settings->Min > UE_SMALL_NUMBER)
-								{
-									float NormAttrValue = (AttrValue - Settings->Min) / (Settings->Max - Settings->Min);
-
-									LinearColor = Settings->ColorRamp.GetLinearColorValue(NormAttrValue);
-									Color = LinearColor.ToFColor(true).WithAlpha(255);
-								}
-
-								RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Color, Settings->Size);
-							}
-						}
-					}
-					else if (PointFacade.GetAttributeType(AttributeName) == EManagedArrayType::FBoolType)
-					{
-						TBitArray<> AttrValues = PointFacade.GetBoolAttributeValues(AttributeName);
-						{
-							for (int32 Idx = 0; Idx < NumPoints; ++Idx)
-							{
-								float AttrValue = AttrValues[Idx] ? 1.f : 0.f;
-
-								if (AttrValue < Settings->Min)
-								{
-									AttrValue = Settings->Min;
-								}
-								else if (AttrValue > Settings->Max)
-								{
-									AttrValue = Settings->Max;
-								}
-
-								FLinearColor LinearColor = Settings->Color;
-								FColor Color = LinearColor.ToFColor(true).WithAlpha(255);
-
-								if (Settings->Max - Settings->Min > UE_SMALL_NUMBER)
-								{
-									float NormAttrValue = (AttrValue - Settings->Min) / (Settings->Max - Settings->Min);
-
-									LinearColor = Settings->ColorRamp.GetLinearColorValue(NormAttrValue);
-									Color = LinearColor.ToFColor(true).WithAlpha(255);
-								}
-
-								RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Color, Settings->Size);
-							}
-						}
-					}
-					else if (PointFacade.GetAttributeType(AttributeName) == EManagedArrayType::FVectorType)
-					{
-						TArray<FVector3f> AttrValues = PointFacade.GetVector3AttributeValues(AttributeName);
-						{
-							for (int32 Idx = 0; Idx < NumPoints; ++Idx)
-							{
-								float AttrValue = AttrValues[Idx].Length();
-
-								if (AttrValue < Settings->Min)
-								{
-									AttrValue = Settings->Min;
-								}
-								else if (AttrValue > Settings->Max)
-								{
-									AttrValue = Settings->Max;
-								}
-
-								FLinearColor LinearColor = Settings->Color;
-								FColor Color = LinearColor.ToFColor(true).WithAlpha(255);
-
-								if (Settings->Max - Settings->Min > UE_SMALL_NUMBER)
-								{
-									float NormAttrValue = (AttrValue - Settings->Min) / (Settings->Max - Settings->Min);
-
-									LinearColor = Settings->ColorRamp.GetLinearColorValue(NormAttrValue);
-									Color = LinearColor.ToFColor(true).WithAlpha(255);
-								}
-
-								RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Color, Settings->Size);
-							}
-
-							// Render vectors
-							static const FName LineComponentName = TEXT("Vectors");
-
-							if (ULineSetComponent* LineComponent = OutComponents.AddNewComponent<ULineSetComponent>(LineComponentName))
-							{
-								TArray<FRenderableLine> RenderableLines;
-								RenderableLines.SetNumUninitialized(NumPoints);
-
 								for (int32 Idx = 0; Idx < NumPoints; ++Idx)
 								{
-									float Length = AttrValues[Idx].Length();
+									float AttrValue = AttrValues[Idx];
 
-									if (Length < Settings->LengthMin)
+									if (AttrValue < Settings->Min)
 									{
-										Length = Settings->LengthMin;
+										AttrValue = Settings->Min;
 									}
-									else if (Length > Settings->LengthMax)
+									else if (AttrValue > Settings->Max)
 									{
-										Length = Settings->LengthMax;
+										AttrValue = Settings->Max;
 									}
 
 									FLinearColor LinearColor = Settings->Color;
 									FColor Color = LinearColor.ToFColor(true).WithAlpha(255);
 
-									if (Settings->LengthMax - Settings->LengthMin > UE_SMALL_NUMBER)
+									if (Settings->Max - Settings->Min > UE_SMALL_NUMBER)
 									{
-										float NormAttrValue = (Length - Settings->LengthMin) / (Settings->LengthMax - Settings->LengthMin);
+										float NormAttrValue = (AttrValue - Settings->Min) / (Settings->Max - Settings->Min);
 
-										LinearColor = Settings->LengthColorRamp.GetLinearColorValue(NormAttrValue);
+										LinearColor = Settings->ColorRamp.GetLinearColorValue(NormAttrValue);
 										Color = LinearColor.ToFColor(true).WithAlpha(255);
 									}
 
-									RenderableLines[Idx] = FRenderableLine(PointArray[Idx], PointArray[Idx] + Settings->LengthScalar * FVector(AttrValues[Idx]), Color, Settings->LineThickness);
+									RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Color, Settings->Size);
 								}
+							}
+						}
+						else if (PointFacade.GetAttributeType(AttributeName) == EManagedArrayType::FInt32Type)
+						{
+							TArray<int32> AttrValues = PointFacade.GetIntAttributeValues(AttributeName);
+							{
+								for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+								{
+									float AttrValue = float(AttrValues[Idx]);
 
-								LineComponent->AddLines(RenderableLines);
-								LineComponent->SetLineMaterial(Material);
+									if (AttrValue < Settings->Min)
+									{
+										AttrValue = Settings->Min;
+									}
+									else if (AttrValue > Settings->Max)
+									{
+										AttrValue = Settings->Max;
+									}
+
+									FLinearColor LinearColor = Settings->Color;
+									FColor Color = LinearColor.ToFColor(true).WithAlpha(255);
+
+									if (Settings->Max - Settings->Min > UE_SMALL_NUMBER)
+									{
+										float NormAttrValue = (AttrValue - Settings->Min) / (Settings->Max - Settings->Min);
+
+										LinearColor = Settings->ColorRamp.GetLinearColorValue(NormAttrValue);
+										Color = LinearColor.ToFColor(true).WithAlpha(255);
+									}
+
+									RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Color, Settings->Size);
+								}
+							}
+						}
+						else if (PointFacade.GetAttributeType(AttributeName) == EManagedArrayType::FBoolType)
+						{
+							TBitArray<> AttrValues = PointFacade.GetBoolAttributeValues(AttributeName);
+							{
+								for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+								{
+									float AttrValue = AttrValues[Idx] ? 1.f : 0.f;
+
+									if (AttrValue < Settings->Min)
+									{
+										AttrValue = Settings->Min;
+									}
+									else if (AttrValue > Settings->Max)
+									{
+										AttrValue = Settings->Max;
+									}
+
+									FLinearColor LinearColor = Settings->Color;
+									FColor Color = LinearColor.ToFColor(true).WithAlpha(255);
+
+									if (Settings->Max - Settings->Min > UE_SMALL_NUMBER)
+									{
+										float NormAttrValue = (AttrValue - Settings->Min) / (Settings->Max - Settings->Min);
+
+										LinearColor = Settings->ColorRamp.GetLinearColorValue(NormAttrValue);
+										Color = LinearColor.ToFColor(true).WithAlpha(255);
+									}
+
+									RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Color, Settings->Size);
+								}
+							}
+						}
+						else if (PointFacade.GetAttributeType(AttributeName) == EManagedArrayType::FVectorType)
+						{
+							TArray<FVector3f> AttrValues = PointFacade.GetVector3AttributeValues(AttributeName);
+							{
+								if (Settings->bRenderAsRGB)
+								{
+									for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+									{
+										FLinearColor LinearColor = FLinearColor(AttrValues[Idx].X, AttrValues[Idx].Y, AttrValues[Idx].Z);
+										FColor Color = LinearColor.ToFColor(true).WithAlpha(255);
+
+										RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Color, Settings->Size);
+									}
+								}
+								else
+								{
+									if (Settings->bRenderPoints)
+									{
+										for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+										{
+											float AttrValue = AttrValues[Idx].Length();
+
+											if (AttrValue < Settings->Min)
+											{
+												AttrValue = Settings->Min;
+											}
+											else if (AttrValue > Settings->Max)
+											{
+												AttrValue = Settings->Max;
+											}
+
+											FLinearColor LinearColor = Settings->Color;
+											FColor Color = LinearColor.ToFColor(true).WithAlpha(255);
+
+											if (Settings->Max - Settings->Min > UE_SMALL_NUMBER)
+											{
+												float NormAttrValue = (AttrValue - Settings->Min) / (Settings->Max - Settings->Min);
+
+												LinearColor = Settings->ColorRamp.GetLinearColorValue(NormAttrValue);
+												Color = LinearColor.ToFColor(true).WithAlpha(255);
+											}
+
+											RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Color, Settings->Size);
+										}
+									}
+
+									// Render vectors
+									static const FName LineComponentName = TEXT("Vectors");
+
+									if (ULineSetComponent* LineComponent = OutComponents.AddNewComponent<ULineSetComponent>(LineComponentName))
+									{
+										TArray<FRenderableLine> RenderableLines;
+										RenderableLines.SetNumUninitialized(NumPoints);
+
+										for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+										{
+											float Length = AttrValues[Idx].Length();
+
+											if (Length < Settings->LengthMin)
+											{
+												Length = Settings->LengthMin;
+											}
+											else if (Length > Settings->LengthMax)
+											{
+												Length = Settings->LengthMax;
+											}
+
+											FLinearColor LinearColor = Settings->Color;
+											FColor Color = LinearColor.ToFColor(true).WithAlpha(255);
+
+											if (Settings->LengthMax - Settings->LengthMin > UE_SMALL_NUMBER)
+											{
+												float NormAttrValue = (Length - Settings->LengthMin) / (Settings->LengthMax - Settings->LengthMin);
+
+												LinearColor = Settings->LengthColorRamp.GetLinearColorValue(NormAttrValue);
+												Color = LinearColor.ToFColor(true).WithAlpha(255);
+											}
+
+											RenderableLines[Idx] = FRenderableLine(PointArray[Idx], PointArray[Idx] + Settings->LengthScalar * FVector(AttrValues[Idx]), Color, Settings->LineThickness);
+										}
+
+										LineComponent->AddLines(RenderableLines);
+										LineComponent->SetLineMaterial(Material);
+									}
+								}
 							}
 						}
 					}
 					else
 					{
-						RenderablePoints.SetNumUninitialized(0);
+						for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+						{
+							RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Settings->Color, Settings->Size);
+						}
 					}
 				}
 				else
 				{
-					for (int32 Idx = 0; Idx < NumPoints; ++Idx)
-					{
-						RenderablePoints[Idx] = FRenderablePoint(PointArray[Idx], Settings->Color, Settings->Size);
-					}
+					RenderablePoints.SetNumUninitialized(0);
 				}
 
 				// Render points
-				if (UPointSetComponent* PointComponent = OutComponents.AddNewComponent<UPointSetComponent>(PointComponentName))
+				if (NumPoints > 0 && RenderablePoints.Num() > 0)
 				{
-					PointComponent->ReservePoints(NumPoints);
-					PointComponent->AddPoints(RenderablePoints);
+					if (UPointSetComponent* PointComponent = OutComponents.AddNewComponent<UPointSetComponent>(PointComponentName))
+					{
+						PointComponent->ReservePoints(NumPoints);
+						PointComponent->AddPoints(RenderablePoints);
 
-					PointComponent->SetPointMaterial(Material);
+						PointComponent->SetPointMaterial(Material);
+
+						// Display point IDs
+						if (Settings->bShowPointIDs)
+						{
+							static FName DebugMeshComponentBaseName = TEXT("DebugInfo");
+
+							if (UDataflowDebugMeshComponent* DebugDrawComponent = OutComponents.AddNewComponent<UDataflowDebugMeshComponent>(DebugMeshComponentBaseName, PointComponent))
+							{
+								DebugDrawComponent->IDs.Reserve(NumPoints);
+								for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+								{
+									UDataflowDebugMeshComponent::FText3d Text;
+									Text.Color = Settings->IDsColor;
+									Text.Location = RenderablePoints[Idx].Position + FVector(4.0, 0.0, -4.0);
+									Text.Text = FString::FromInt(Idx);
+									DebugDrawComponent->IDs.Add(MoveTemp(Text));
+								}
+							}
+						}
+					}
 				}
 			}
 		}

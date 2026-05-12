@@ -19,7 +19,7 @@ namespace UE::Dataflow
 	void DataflowPointsNodes()
 	{
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FFilterPointsByAttributeDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPointsInfoDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetPointsCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSamplerToPointsNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionVerticesToPointsNode);
 
@@ -33,9 +33,22 @@ FFilterPointsByAttributeDataflowNode::FFilterPointsByAttributeDataflowNode(const
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Points);
-	RegisterOutputConnection(&Points, &Points);
-	RegisterOutputConnection(&PointSelection);
+	RegisterInputConnection(&Attribute);
+
 	RegisterOutputConnection(&FilteredPoints);
+	RegisterOutputConnection(&PointSelection);
+	RegisterOutputConnection(&Attribute, &Attribute);
+}
+
+FDataflowNode::FAttributeKey FFilterPointsByAttributeDataflowNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
+{
+	FName GroupName = TEXT("Points");
+
+	return FAttributeKey
+	{
+		.AttributeName = FName(GetValue(Context, &Attribute)),
+		.GroupName = GroupName
+	};
 }
 
 void FFilterPointsByAttributeDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -48,6 +61,8 @@ void FFilterPointsByAttributeDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 		if (IsConnected(&Points))
 		{
 			const FDataflowPoints& InPoints = GetValue(Context, &Points);
+			const FString InAttribute = GetValue(Context, &Attribute);
+			const FName InAttributeName = FName(*InAttribute);
 
 			GeometryCollection::Facades::FPointsFacade PointFacadeInPoints = InPoints.GetPointsFacade();
 
@@ -56,11 +71,11 @@ void FFilterPointsByAttributeDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 			if (NumPoints)
 			{
 				FManagedArrayCollection OutCollection = FManagedArrayCollection();
-				PointFacadeInPoints.FilterByFloatAttributeToCollection(Attribute, Operation, Value, OutCollection);
+				PointFacadeInPoints.FilterByFloatAttributeToCollection(InAttributeName, Operation, Value, OutCollection);
 				OutPoints.Set(OutCollection);
 
 				TArray<int32> Indices;
-				PointFacadeInPoints.FilterByFloatAttributeToSelection(Attribute, Operation, Value, Indices);
+				PointFacadeInPoints.FilterByFloatAttributeToSelection(InAttributeName, Operation, Value, Indices);
 
 				OutPointSelection.Initialize(NumPoints, false);
 				OutPointSelection.SetFromArray(Indices);
@@ -70,15 +85,15 @@ void FFilterPointsByAttributeDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 		SetValue(Context, MoveTemp(OutPointSelection), &PointSelection);
 		SetValue(Context, MoveTemp(OutPoints), &FilteredPoints);
 	}
-	else if (Out->IsA(&Points))
+	else if (Out->IsA(&Attribute))
 	{
-		SafeForwardInput(Context, &Points, &Points);
+		SafeForwardInput(Context, &Attribute, &Attribute);
 	}
 }
 
 /* ----------------------------------------------------------------------------------------------------------------------- */
 
-FPointsInfoDataflowNode::FPointsInfoDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+FGetPointsCollectionDataflowNode::FGetPointsCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Points);
@@ -86,7 +101,7 @@ FPointsInfoDataflowNode::FPointsInfoDataflowNode(const UE::Dataflow::FNodeParame
 	RegisterOutputConnection(&Collection);
 }
 
-void FPointsInfoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+void FGetPointsCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA(&Collection))
 	{
@@ -108,8 +123,22 @@ FDataflowSamplerToPointsNode::FDataflowSamplerToPointsNode(const UE::Dataflow::F
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Points);
-	RegisterOutputConnection(&Points, &Points);
 	RegisterInputConnection(&Sampler);
+	RegisterInputConnection(&Attribute);
+
+	RegisterOutputConnection(&Points, &Points);
+	RegisterOutputConnection(&Attribute, &Attribute);
+}
+
+FDataflowNode::FAttributeKey FDataflowSamplerToPointsNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
+{
+	FName GroupName = TEXT("Points");
+
+	return FAttributeKey
+	{
+		.AttributeName = FName(GetValue(Context, &Attribute)),
+		.GroupName = GroupName
+	};
 }
 
 void FDataflowSamplerToPointsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -118,10 +147,11 @@ void FDataflowSamplerToPointsNode::Evaluate(UE::Dataflow::FContext& Context, con
 	{
 		if (IsConnected(&Points))
 		{
-			const FName InAttributeName = FName(AttributeName);
+			const FString InAttribute = GetValue(Context, &Attribute);
+			const FName InAttributeName = FName(*InAttribute);
 			if (InAttributeName.IsNone())
 			{
-				Context.Error("Attribute name is empty, data will not be set");
+				Context.Error("Attribute name is empty, data will not be set", this, Out);
 				SafeForwardInput(Context, &Points, &Points);
 				return;
 			}
@@ -175,6 +205,10 @@ void FDataflowSamplerToPointsNode::Evaluate(UE::Dataflow::FContext& Context, con
 
 		SetValue(Context, FDataflowPoints(), &Points);
 	}
+	else if (Out->IsA(&Attribute))
+	{
+		SafeForwardInput(Context, &Attribute, &Attribute);
+	}
 }
 
 /* ----------------------------------------------------------------------------------------------------------------------- */
@@ -223,7 +257,7 @@ void FDataflowCollectionVerticesToPointsNode::Evaluate(UE::Dataflow::FContext& C
 
 						if (!PointFacadeOutPoints.AddFloatAttribute(Attr, FloatAttr.GetConstArray()))
 						{
-							SetError(Context, &Points, LOCTEXT("CollectionVerticesToPointsAttrAlreadyExist", "Attribute already exist.").ToString());
+							Context.Warning(LOCTEXT("CollectionVerticesToPointsAttrAlreadyExist", "Attribute already exist.").ToString(), this, Out);
 						}
 					}
 					else if (InCollection.GetAttributeType(Attr, FGeometryCollection::VerticesGroup) == EManagedArrayType::FInt32Type)
@@ -293,15 +327,13 @@ void FDataflowCollectionVerticesToPointsNode::Evaluate(UE::Dataflow::FContext& C
 					RandomStream.GenerateNewSeed();
 				}
 
-				GeometryCollection::Facades::FCollectionMeshFacade CollectionMeshFacade(InCollection);
-
 				const TManagedArray<FTransform3f>& BoneTransforms = InCollection.GetAttribute<FTransform3f>("Transform", FGeometryCollection::TransformGroup);
 
 				TArray<FVector3f> NewPoints;
 
 				for (int32 Idx = 0; Idx < BoneTransforms.Num(); ++Idx)
 				{
-					const TArrayView<const FIntVector> Triangles = CollectionMeshFacade.GetTriangles(Idx);
+					const TArrayView<const FIntVector> Triangles = MeshFacade.GetTriangles(Idx);
 
 					for (int32 IdxTriangle = 0; IdxTriangle < Triangles.Num(); ++IdxTriangle)
 					{

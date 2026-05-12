@@ -24,7 +24,7 @@ struct FFilterPointsByAttributeDataflowNode : public FDataflowNode
 
 private:
 	/** Points to filter */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Points", DataflowIntrinsic))
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FDataflowPoints Points;
 
 	/** Operation */
@@ -32,22 +32,23 @@ private:
 	EFilterByAttributeOperation Operation = EFilterByAttributeOperation::Equal;
 
 	/** Attribute */
-	UPROPERTY(EditAnywhere, Category = "Filter")
-	FName Attribute = FName("Attr");
+	UPROPERTY(EditAnywhere, Category = "Filter", meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Attribute"))
+	FString Attribute = FString("Dummy");
 
 	/** Attribute value for the operation */
 	UPROPERTY(EditAnywhere, Category = "Filter")
 	float Value = 0.f;
 
-	/** VertexSelection storing the filtered points */
-	UPROPERTY(meta = (DataflowOutput))
-	FDataflowVertexSelection PointSelection;
-
 	/** Points after filtering with the operation */
 	UPROPERTY(meta = (DataflowOutput))
 	FDataflowPoints FilteredPoints;
 
+	/** VertexSelection storing the filtered points */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowVertexSelection PointSelection;
+
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	virtual FAttributeKey GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const override;
 
 public:
 	FFilterPointsByAttributeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -57,10 +58,10 @@ public:
  * Adds access to the collection of the DataflowPoints
  */
 USTRUCT(meta = (DataflowGeometryCollection))
-struct FPointsInfoDataflowNode : public FDataflowNode
+struct FGetPointsCollectionDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FPointsInfoDataflowNode, "PointsInfo", "Points|Utilities", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetPointsCollectionDataflowNode, "GetPointsCollection", "Points | Utilities", "")
 
 private:
 	/** FDataflowPoints  for the information */
@@ -74,7 +75,7 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
-	FPointsInfoDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	FGetPointsCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 /**
@@ -99,10 +100,11 @@ private:
 	FDataflowSamplerTypes Sampler;
 
 	/** Name of the attribute to set the value on */
-	UPROPERTY(EditAnywhere, Category = "Attribute")
-	FString AttributeName = FString("Attr");
+	UPROPERTY(EditAnywhere, Category = "Attribute", meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Attribute"))
+	FString Attribute = FString("Dummy");
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	virtual FAttributeKey GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const override;
 };
 
 /**
@@ -122,25 +124,27 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FManagedArrayCollection Collection;
 
-	/** Copy attributes from vertices to points */
-	UPROPERTY(EditAnywhere, Category = "Attributes")
+	/** Copy attributes from vertices to points, it is ignored when ScatterExtraPoints is on */
+	UPROPERTY(EditAnywhere, Category = "Attributes", meta = (EditCondition = "!bScatterExtraPoints"))
 	bool bCopyAttributes = true;
 
 	/** If connected, only the selected vertices will be part of the output */
 	UPROPERTY(meta = (DataflowInput))
 	FDataflowVertexSelection Selection;
 
-	/**  */
+	/** Add extra points */
 	UPROPERTY(EditAnywhere, Category = "Extra Points")
 	bool bScatterExtraPoints = false;
 
+	/** Use deterministic noise for the extra points generation */
 	UPROPERTY(EditAnywhere, Category = "Extra Points")
 	bool bDeterministic = true;
 
+	/** Seed for the noise for the extra points generation */
 	UPROPERTY(EditAnywhere, Category = "Extra Points")
 	int32 RandomSeed = 0;
 
-	/**  */
+	/** Density for the extra points generation */
 	UPROPERTY(EditAnywhere, Category = "Extra Points", meta = (UIMin = 0.1f, ClampMin = 0.1f))
 	float PointDensity = 0.1f;
 
