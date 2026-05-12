@@ -173,6 +173,12 @@ UObject* UCSVImportFactory::FactoryCreateText(UClass* InClass, UObject* InParent
 	{
 		ImportSettings.ImportType = ECSVImportType::ECSV_CurveTable;
 		bReimportingCurveTable = true;
+
+		if (ExistingCurveTable->ImportCurveInterpMode != RCIM_None)
+		{
+			ImportSettings.ImportCurveInterpMode = ExistingCurveTable->ImportCurveInterpMode;
+			bHaveInfo = true;
+		}
 	}
 	else if (ExistingCurve != nullptr)
 	{

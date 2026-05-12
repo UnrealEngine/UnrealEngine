@@ -675,6 +675,10 @@ TArray<FString> UCurveTable::CreateTableFromCSVString(const FString& InString, E
 
 	CurveTableMode = (InterpMode != RCIM_Cubic ? ECurveTableMode::SimpleCurves : ECurveTableMode::RichCurves);
 
+#if WITH_EDITORONLY_DATA
+	ImportCurveInterpMode = InterpMode;
+#endif // WITH_EDITORONLY_DATA
+
 	TArray<float> XValues;
 	GetCurveValues(Rows[0], XValues);
 
@@ -867,6 +871,10 @@ TArray<FString> UCurveTable::CreateTableFromJSONString(const FString& InString, 
 	EmptyTable();
 
 	CurveTableMode = (InterpMode != RCIM_Cubic ? ECurveTableMode::SimpleCurves : ECurveTableMode::RichCurves);
+
+#if WITH_EDITORONLY_DATA
+	ImportCurveInterpMode = InterpMode;
+#endif // WITH_EDITORONLY_DATA
 
 	// Iterate over rows
 	for (int32 RowIdx = 0; RowIdx < ParsedTableRows.Num(); ++RowIdx)
