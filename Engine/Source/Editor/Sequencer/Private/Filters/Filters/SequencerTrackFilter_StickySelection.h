@@ -15,6 +15,7 @@ class FSequencer;
 namespace UE::Sequencer
 {
 class FSequencerSelection;
+class FSequencerEditorViewModel;
 
 /**
  * Prevents clicks in the Outliner or Curve Editor from changing which items the "Selected" filter shows.
@@ -50,10 +51,13 @@ public:
 	//~ End IFilter
 	
 private:
-	
+
 	/** The Sequencer for which this filter was created. */
 	const FSequencer& Sequencer;
-	
+
+	/** Cached weak reference to the view model captured at construction. */
+	TWeakPtr<FSequencerEditorViewModel> WeakViewModel;
+
 	/** Objects extending this filter. Cached at construction to speed up filtering. */
 	const TArray<TWeakObjectPtr<USequencerTrackFilterStickySelectionExtension>> WeakStickyExtensions;
 	/** Objects extending the selection filter. Cached at construction to speed up filtering. */

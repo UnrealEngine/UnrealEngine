@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/Filters/SequencerTrackFilter_Selected.h"
 
@@ -148,12 +148,6 @@ void FSequencerTrackFilter_Selected::UnbindEvents()
 {
 	UnbindSelectionChanged();
 
-	// Use the cached WeakViewModel rather than GetSequencer().GetViewModel() to avoid
-	// touching FilterInterface (a raw reference). FToolMenuEntry lambdas in the filter bar
-	// context menu capture TSharedRef<FSequencerTrackFilter>, so a UToolMenu can keep this
-	// filter alive past the owning FSequencerFilterBar's destruction. If GC then purges
-	// that UToolMenu, calling GetSequencer() on the dead FilterInterface would be a pure
-	// virtual call crash.
 	const TSharedPtr<FSequencerEditorViewModel> RootViewModel = WeakViewModel.Pin();
 	WeakViewModel.Reset();
 	const TSharedPtr<FSequencerSelection> SequencerSelection = RootViewModel ? RootViewModel->GetSelection() : nullptr;
