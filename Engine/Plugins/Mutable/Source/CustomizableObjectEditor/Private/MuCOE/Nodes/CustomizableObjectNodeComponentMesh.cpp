@@ -188,28 +188,29 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 		Graph->NotifyNodeChanged(this);
 	}
 	
-	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AddMissingOverlayPin)
-	{
-		auto PinAllocationLambdaExpr = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* RemapPins) -> void
-		{
-			UCustomizableObjectNodeComponentMesh* CastedNode = CastChecked<UCustomizableObjectNodeComponentMesh>(Node);
-				
-			// From parent
-			CastedNode->OutputPin = CastedNode->CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, TEXT("Component"), LOCTEXT("Component", "Component"));
-			CastedNode->ComponentNamePin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
-			
-			// From this
-			CastedNode->OverlayMaterialPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Overlay Material_Input_Pin"), LOCTEXT("OverlayMaterial", "Overlay Material"));
-			CastedNode->OverlayMaterialPin.Get()->PinToolTip = "Pin for an Overlay Material from a Table Node"; 
-				
-			CastedNode->SkeletalMeshPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
-		};
-		
-		FixupReconstructPins(CreateRemapPinsByName(), PinAllocationLambdaExpr);
-	}
-	
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MergedSkeletalMeshComponentNodes)
 	{
+		// AddMissingOverlayPin
+		{
+			auto PinAllocationLambdaExpr = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* RemapPins) -> void
+			{
+				UCustomizableObjectNodeComponentMesh* CastedNode = CastChecked<UCustomizableObjectNodeComponentMesh>(Node);
+				
+				// From parent
+				CastedNode->OutputPin = CastedNode->CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, TEXT("Component"), LOCTEXT("Component", "Component"));
+				CastedNode->ComponentNamePin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
+			
+				// From this
+				CastedNode->OverlayMaterialPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Overlay Material_Input_Pin"), LOCTEXT("OverlayMaterial", "Overlay Material"));
+				CastedNode->OverlayMaterialPin.Get()->PinToolTip = "Pin for an Overlay Material from a Table Node"; 
+				
+				CastedNode->SkeletalMeshPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+			};
+			
+			FixupReconstructPins(CreateRemapPinsByName(), PinAllocationLambdaExpr);
+		}
+
+	
 		// Create the node that will replace this current one 
 		
 		// Create the new node 
