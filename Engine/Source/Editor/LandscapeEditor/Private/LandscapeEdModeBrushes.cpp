@@ -491,12 +491,12 @@ public:
 
 	virtual void LeaveBrush() override
 	{
-		for (decltype(BrushMaterialComponents)::TIterator It(BrushMaterialComponents); It; ++It)
+		for (TWeakObjectPtr<ULandscapeComponent> ComponentWeakPtr : BrushMaterialComponents)
 		{
-			if ((*It) != nullptr)
+			if (ULandscapeComponent* Component = ComponentWeakPtr.Get())
 			{
-				(*It)->EditToolRenderData.ToolMaterial = nullptr;
-				(*It)->UpdateEditToolRenderData();
+				Component->EditToolRenderData.ToolMaterial = nullptr;
+				Component->UpdateEditToolRenderData();
 			}
 		}
 		BrushMaterialComponents.Empty();
@@ -610,6 +610,14 @@ public:
 		}
 		else
 		{
+			// Make sure to remove all stale weak ptrs (in case ApplyBrush is called twice before a Tick) 
+			for (auto It = BrushMaterialComponents.CreateIterator(); It; ++It)
+			{
+				if (!It->IsValid())
+				{
+					It.RemoveCurrent();
+				}
+			}
 			if (BrushMaterialComponents.Num() == 0)
 			{
 				return FLandscapeBrushData();
@@ -618,12 +626,12 @@ public:
 			// Get extent for all components
 			for (TWeakObjectPtr<ULandscapeComponent> Component : BrushMaterialComponents)
 			{
-				if (ensure(Component.IsValid()))
-				{
-					Component->GetComponentExtent(ExclusiveBounds.Min.X, ExclusiveBounds.Min.Y, ExclusiveBounds.Max.X, ExclusiveBounds.Max.Y);
-				}
+				check(Component.IsValid());
+				Component->GetComponentExtent(ExclusiveBounds.Min.X, ExclusiveBounds.Min.Y, ExclusiveBounds.Max.X, ExclusiveBounds.Max.Y);
 			}
 
+			check((ExclusiveBounds.Min.X != INT_MAX) && (ExclusiveBounds.Min.Y != INT_MAX) && (ExclusiveBounds.Max.X != INT_MIN) && (ExclusiveBounds.Max.Y != INT_MIN));
+			
 			// GetComponentExtent returns an inclusive max bound
 			ExclusiveBounds.Max += FIntPoint(1, 1);
 		}
@@ -714,12 +722,12 @@ public:
 
 	virtual void LeaveBrush() override
 	{
-		for (decltype(BrushMaterialComponents)::TIterator It(BrushMaterialComponents); It; ++It)
+		for (TWeakObjectPtr<ULandscapeComponent> ComponentWeakPtr : BrushMaterialComponents)
 		{
-			if ((*It) != nullptr)
+			if (ULandscapeComponent* Component = ComponentWeakPtr.Get())
 			{
-				(*It)->EditToolRenderData.ToolMaterial = nullptr;
-				(*It)->UpdateEditToolRenderData();
+				Component->EditToolRenderData.ToolMaterial = nullptr;
+				Component->UpdateEditToolRenderData();
 			}
 		}
 		BrushMaterialComponents.Empty();
@@ -838,24 +846,36 @@ public:
 			return FLandscapeBrushData();
 		}
 
-		if (BrushMaterialComponents.Num() == 0)
-		{
-			return FLandscapeBrushData();
-		}
-
 		Gizmo->TargetLandscapeInfo = LandscapeInfo;
 		float ScaleXY = static_cast<float>(FMath::Abs(LandscapeInfo->DrawScale.X));
 
 		// Get extent for all components
 		FIntRect ExclusiveBounds(INT_MAX, INT_MAX, INT_MIN, INT_MIN);
-		for (TWeakObjectPtr<ULandscapeComponent> Component : BrushMaterialComponents)
+		
+		// Make sure to remove all stale weak ptrs (in case ApplyBrush is called twice before a Tick) 
+		for (auto It = BrushMaterialComponents.CreateIterator(); It; ++It)
 		{
-			if (ensure(Component.IsValid()))
+			if (!It->IsValid())
 			{
-				Component->GetComponentExtent(ExclusiveBounds.Min.X, ExclusiveBounds.Min.Y, ExclusiveBounds.Max.X, ExclusiveBounds.Max.Y);
+				It.RemoveCurrent();
 			}
 		}
+		if (BrushMaterialComponents.Num() == 0)
+		{
+			return FLandscapeBrushData();
+		}
+		
+		for (TWeakObjectPtr<ULandscapeComponent> Component : BrushMaterialComponents)
+		{
+			check(Component.IsValid());
+			Component->GetComponentExtent(ExclusiveBounds.Min.X, ExclusiveBounds.Min.Y, ExclusiveBounds.Max.X, ExclusiveBounds.Max.Y);
+		}
 
+		check((ExclusiveBounds.Min.X != INT_MAX) && (ExclusiveBounds.Min.Y != INT_MAX) && (ExclusiveBounds.Max.X != INT_MIN) && (ExclusiveBounds.Max.Y != INT_MIN));
+		
+		// GetComponentExtent returns an inclusive max bound
+		ExclusiveBounds.Max += FIntPoint(1, 1);
+		
 		FLandscapeBrushData BrushData(ExclusiveBounds);
 
 		//FMatrix LandscapeToGizmoLocal = Landscape->LocalToWorld() * Gizmo->WorldToLocal();
