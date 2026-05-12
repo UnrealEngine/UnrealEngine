@@ -8,9 +8,10 @@
 #include "Engine/StaticMesh.h"
 #include "ProceduralMeshComponent.h"
 #include "RenderingThread.h"
+#include "StaticMeshResources.h"
 
-//-------------------------------------------------------------------------------
-//
+namespace UE::DisplayCluster::MeshComponent
+{
 static void ImplUpdateMeshComponentProxyData(const TSharedPtr<FDisplayClusterRender_MeshComponentProxy, ESPMode::ThreadSafe>& InMeshComponentProxy, FDisplayClusterRender_MeshComponentProxyData* NewProxyData)
 {
 	if (InMeshComponentProxy.IsValid())
@@ -44,21 +45,32 @@ static void ImplDeleteMeshComponentProxy(const TSharedPtr<FDisplayClusterRender_
 	}
 }
 
+/** Returns true the first time InStaticMesh name is seen. */
+static bool CanShowMsgOnce(const UStaticMesh* InStaticMesh)
+{
+	// Show log for mesh once.
+	static TArray<FString> MeshNamesInLog;
+
+	const FString InStaticMeshName = InStaticMesh->GetName();
+	if (MeshNamesInLog.Find(InStaticMeshName) == INDEX_NONE)
+	{
+		MeshNamesInLog.Add(InStaticMeshName);
+
+		return true;
+	}
+
+	return false;
+}
+
 static const FStaticMeshLODResources* ImplGetStaticMeshLODResources(const UStaticMesh* InStaticMesh, int32 LODIndex = 0)
 {
 	if (InStaticMesh != nullptr)
 	{
 		if (InStaticMesh->bAllowCPUAccess == false)
 		{
-			const FString InStaticMeshName = InStaticMesh->GetName();
-
-			// Removed spam in log
-			static TArray<FString> MeshNamesInLog;
-			if (MeshNamesInLog.Find(InStaticMeshName) == INDEX_NONE)
+			if (CanShowMsgOnce(InStaticMesh))
 			{
-				// Show this warning once per mesh
-				UE_LOGF(LogDisplayClusterRender, Warning, "If packaging this project, static mesh '%ls' requires its AllowCPUAccess flag to be enabled.", *InStaticMeshName);
-				MeshNamesInLog.Add(InStaticMeshName);
+				UE_LOGF(LogDisplayClusterRender, Warning, "If packaging this project, static mesh '%ls' requires its AllowCPUAccess flag to be enabled.", *InStaticMesh->GetName());
 			}
 #if !WITH_EDITOR
 			// Can't access to cooked data from CPU without this flag
@@ -66,9 +78,18 @@ static const FStaticMeshLODResources* ImplGetStaticMeshLODResources(const UStati
 #endif
 		}
 
-		const FStaticMeshLODResources& StaticMeshLODResources = InStaticMesh->GetLODForExport(LODIndex);
+		// GetLODForExport() asserts on null RenderData and indexes LODResources unchecked.
+		const FStaticMeshRenderData* RenderData = InStaticMesh->GetRenderData();
+		if (RenderData && !RenderData->LODResources.IsEmpty())
+		{
+			const FStaticMeshLODResources& StaticMeshLODResources = InStaticMesh->GetLODForExport(LODIndex);
 
-		return &StaticMeshLODResources;
+			return &StaticMeshLODResources;
+		}
+		else if (CanShowMsgOnce(InStaticMesh))
+		{
+			UE_LOGF(LogDisplayClusterRender, Warning, "Skipping static mesh '%ls': render data is unavailable (mesh may be unbuilt, cooked-out, or still streaming).", *InStaticMesh->GetName());
+		}
 	}
 
 	return nullptr;
@@ -93,6 +114,7 @@ static const FProcMeshSection* ImplGetProceduralMeshComponentSection(UProcedural
 
 	return nullptr;
 }
+}; // namespace UE::DisplayCluster::MeshComponent
 
 //-------------------------------------------------------------------------------
 //        FDisplayClusterRender_MeshComponent
@@ -105,6 +127,8 @@ FDisplayClusterRender_MeshComponent::FDisplayClusterRender_MeshComponent()
 
 FDisplayClusterRender_MeshComponent::~FDisplayClusterRender_MeshComponent()
 {
+	using namespace UE::DisplayCluster::MeshComponent;
+
 	// Delete proxy on RenderThread
 	ImplDeleteMeshComponentProxy(MeshComponentProxyPtr);
 
@@ -175,6 +199,7 @@ const UStaticMesh* FDisplayClusterRender_MeshComponent::GetStaticMesh() const
 const FStaticMeshLODResources* FDisplayClusterRender_MeshComponent::GetStaticMeshComponentLODResources(int32 InLODIndex) const
 {
 	check(IsInGameThread());
+	using namespace UE::DisplayCluster::MeshComponent;
 
 	if(GeometrySource == EDisplayClusterRender_MeshComponentGeometrySource::StaticMeshComponentRef)
 	{
@@ -187,6 +212,7 @@ const FStaticMeshLODResources* FDisplayClusterRender_MeshComponent::GetStaticMes
 void FDisplayClusterRender_MeshComponent::AssignStaticMeshComponentRefs(UStaticMeshComponent* InStaticMeshComponent, const FDisplayClusterMeshUVs& InUVs, USceneComponent* InOriginComponent, int32 InLODIndex)
 {
 	check(IsInGameThread());
+	using namespace UE::DisplayCluster::MeshComponent;
 
 	// Set component refs
 	OriginComponentRef.SetSceneComponent(InOriginComponent);
@@ -228,6 +254,7 @@ UProceduralMeshComponent* FDisplayClusterRender_MeshComponent::GetProceduralMesh
 const FProcMeshSection* FDisplayClusterRender_MeshComponent::GetProceduralMeshComponentSection(const int32 InSectionIndex) const
 {
 	check(IsInGameThread());
+	using namespace UE::DisplayCluster::MeshComponent;
 
 	if(GeometrySource == EDisplayClusterRender_MeshComponentGeometrySource::ProceduralMeshComponentRef)
 	{
@@ -240,6 +267,7 @@ const FProcMeshSection* FDisplayClusterRender_MeshComponent::GetProceduralMeshCo
 void FDisplayClusterRender_MeshComponent::AssignProceduralMeshComponentRefs(UProceduralMeshComponent* InProceduralMeshComponent, const FDisplayClusterMeshUVs& InUVs, USceneComponent* InOriginComponent, const int32 InSectionIndex)
 {
 	check(IsInGameThread());
+	using namespace UE::DisplayCluster::MeshComponent;
 
 	// Set component refs
 	OriginComponentRef.SetSceneComponent(InOriginComponent);
@@ -269,6 +297,7 @@ void FDisplayClusterRender_MeshComponent::AssignProceduralMeshComponentRefs(UPro
 void FDisplayClusterRender_MeshComponent::AssignProceduralMeshSection(const FProcMeshSection& InProcMeshSection, const FDisplayClusterMeshUVs& InUVs)
 {
 	check(IsInGameThread());
+	using namespace UE::DisplayCluster::MeshComponent;
 
 	// Reset component refs
 	OriginComponentRef.ResetSceneComponent();
@@ -288,6 +317,7 @@ void FDisplayClusterRender_MeshComponent::AssignProceduralMeshSection(const FPro
 void FDisplayClusterRender_MeshComponent::AssignStaticMesh(const UStaticMesh* InStaticMesh, const FDisplayClusterMeshUVs& InUVs, int32 InLODIndex)
 {
 	check(IsInGameThread());
+	using namespace UE::DisplayCluster::MeshComponent;
 
 	// Reset component refs
 	OriginComponentRef.ResetSceneComponent();
@@ -317,6 +347,7 @@ void FDisplayClusterRender_MeshComponent::AssignStaticMesh(const UStaticMesh* In
 void FDisplayClusterRender_MeshComponent::AssignMeshGeometry(const FDisplayClusterRender_MeshGeometry* InMeshGeometry)
 {
 	check(IsInGameThread());
+	using namespace UE::DisplayCluster::MeshComponent;
 
 	// Reset component refs
 	OriginComponentRef.ResetSceneComponent();
@@ -344,6 +375,7 @@ void FDisplayClusterRender_MeshComponent::AssignMeshGeometry(const FDisplayClust
 void FDisplayClusterRender_MeshComponent::AssignMeshGeometry_RenderThread(const FDisplayClusterRender_MeshGeometry* InMeshGeometry, const EDisplayClusterRender_MeshComponentProxyDataFunc InDataFunc) const
 {
 	check(IsInRenderingThread());
+	using namespace UE::DisplayCluster::MeshComponent;
 
 	if (InMeshGeometry != nullptr)
 	{
@@ -356,6 +388,7 @@ void FDisplayClusterRender_MeshComponent::AssignMeshGeometry_RenderThread(const 
 void FDisplayClusterRender_MeshComponent::ReleaseMeshComponent()
 {
 	check(IsInGameThread());
+	using namespace UE::DisplayCluster::MeshComponent;
 
 	// Reset component refs
 	OriginComponentRef.ResetSceneComponent();
@@ -373,6 +406,7 @@ void FDisplayClusterRender_MeshComponent::ReleaseMeshComponent()
 void FDisplayClusterRender_MeshComponent::ReleaseProxyGeometry()
 {
 	check(IsInGameThread());
+	using namespace UE::DisplayCluster::MeshComponent;
 
 	// just release  geometry on proxy
 	ImplUpdateMeshComponentProxyData(MeshComponentProxyPtr, nullptr);
