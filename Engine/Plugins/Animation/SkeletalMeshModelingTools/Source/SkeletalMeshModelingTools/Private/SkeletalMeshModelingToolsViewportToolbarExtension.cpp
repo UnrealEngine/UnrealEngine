@@ -18,8 +18,12 @@
 #include "ToolMenuDelegates.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Selection/GeometrySelector.h"
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshModelingToolsViewportToolbarExtension"
 
@@ -316,6 +320,74 @@ namespace UE::SkeletalMeshModelingTools
 										"SoftSelectionRadius", 
 										SoftSelectionRadiusWidget, 
 										LOCTEXT("SoftSelectionRadiusLabel", "Radius")));
+
+								auto GetSoftSelectionDistanceModeText = [](IGeometrySelector::ESoftSelectionDistanceMode InMode) -> FText
+								{
+									switch (InMode)
+									{
+									case IGeometrySelector::ESoftSelectionDistanceMode::Volume:
+										return LOCTEXT("SoftSelectionDistanceModeVolume", "Volume");
+									case IGeometrySelector::ESoftSelectionDistanceMode::Surface:
+									default:
+										return LOCTEXT("SoftSelectionDistanceModeSurface", "Surface");
+									}
+								};
+
+								const TSharedRef<SWidget> SoftSelectionDistanceModeWidget =
+									SNew(SHorizontalBox)
+									+ SHorizontalBox::Slot()
+									.FillWidth(0.9f)
+									[
+										SNew(SComboButton)
+										.OnGetMenuContent_Lambda([WeakEdMode, GetSoftSelectionDistanceModeText]() -> TSharedRef<SWidget>
+										{
+											FMenuBuilder MenuBuilder(true, nullptr);
+
+											auto AddModeEntry = [&MenuBuilder, WeakEdMode, GetSoftSelectionDistanceModeText](IGeometrySelector::ESoftSelectionDistanceMode InMode)
+											{
+												MenuBuilder.AddMenuEntry(
+													GetSoftSelectionDistanceModeText(InMode),
+													FText::GetEmpty(),
+													FSlateIcon(),
+													FUIAction(FExecuteAction::CreateLambda([WeakEdMode, InMode]()
+													{
+														UGeometrySelectionManager* const SelectionManager = WeakEdMode.IsValid() ? WeakEdMode->GetSelectionManager() : nullptr;
+														if (SelectionManager)
+														{
+															SelectionManager->SetSoftSelectionDistanceMode(InMode);
+														}
+													})),
+													NAME_None,
+													EUserInterfaceActionType::None);
+											};
+
+											AddModeEntry(IGeometrySelector::ESoftSelectionDistanceMode::Surface);
+											AddModeEntry(IGeometrySelector::ESoftSelectionDistanceMode::Volume);
+
+											return MenuBuilder.MakeWidget();
+										})
+										.ButtonContent()
+										[
+											SNew(STextBlock)
+											.Text_Lambda( [WeakEdMode, GetSoftSelectionDistanceModeText]() -> FText
+											{
+												const UGeometrySelectionManager* const SelectionManager = WeakEdMode.IsValid() ? WeakEdMode->GetSelectionManager() : nullptr;
+												if (!SelectionManager)
+												{
+													return GetSoftSelectionDistanceModeText(IGeometrySelector::ESoftSelectionDistanceMode::Surface);
+												}
+												return GetSoftSelectionDistanceModeText(SelectionManager->GetSoftSelectionDistanceMode());
+											})
+										]
+									]
+									+ SHorizontalBox::Slot()
+									.FillWidth(0.1f);
+
+								SoftSelectionSection.AddEntry(
+									FToolMenuEntry::InitWidget(
+										"SoftSelectionDistanceMode",
+										SoftSelectionDistanceModeWidget,
+										LOCTEXT("SoftSelectionDistanceModeLabel", "Mode")));
 							}
 
 							// Section for Morph Target actions

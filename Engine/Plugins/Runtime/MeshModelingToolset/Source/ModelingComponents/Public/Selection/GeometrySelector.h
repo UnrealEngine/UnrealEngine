@@ -421,17 +421,26 @@ public:
 
 
 	// Experimental 5.8
+	enum class ESoftSelectionDistanceMode : uint8
+	{
+		Surface = 0,
+		Volume = 1,
+	};
+
+	// Experimental 5.8
 	struct FUpdateSoftSelectionConfig
 	{
-		// When false, this serves as a hint to the call that cached data used to build the selection might be reusable,
-		// since the base selection didn't change
-		bool bBaseSelectionChanged = true;
-		
+		// When true, the selector should force a recompute of any cached per-vertex distance data.
+		bool bRecomputeDistances = true;
+
 		// When false, the update call just clears soft selection.
 		bool bEnabled = false;
 
-		// Geodesic-like distance to expand (currently actually not very even due to reliance on mesh topology)
+		// Distance to expand. Interpreted as either geodesic (Surface) or Euclidean (Volume) depending on DistanceMode.
 		double Radius = 20.0;
+
+		// Distance metric used to expand the soft selection.
+		ESoftSelectionDistanceMode DistanceMode = ESoftSelectionDistanceMode::Surface;
 	};
 	
 	/**

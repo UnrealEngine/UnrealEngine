@@ -495,7 +495,13 @@ public:
 
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	double GetSoftSelectionRadius() const {return SoftSelectionRadius; }
-	
+
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	UE_API void SetSoftSelectionDistanceMode(IGeometrySelector::ESoftSelectionDistanceMode InMode);
+
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	IGeometrySelector::ESoftSelectionDistanceMode GetSoftSelectionDistanceMode() const { return SoftSelectionDistanceMode; }
+
 protected:
 	bool bHitBackFaces = true;
 	
@@ -655,11 +661,14 @@ private:
 
 
 	void UpdateSoftSelectionOnSelectionModified();
+	void UpdateSoftSelectionOnConfigModified(bool bRecomputeDistances);
 
 	// Soft Selection
 	bool bEnableSoftSelection = false;
 
 	double SoftSelectionRadius = 20.0;
+
+	IGeometrySelector::ESoftSelectionDistanceMode SoftSelectionDistanceMode = IGeometrySelector::ESoftSelectionDistanceMode::Surface;
 };
 
 

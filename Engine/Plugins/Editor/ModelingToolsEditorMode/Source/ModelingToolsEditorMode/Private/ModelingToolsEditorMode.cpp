@@ -147,6 +147,9 @@
 #include "ToolMenus.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Widgets/Input/SSpinBox.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModelingToolsEditorMode)
 
@@ -1597,7 +1600,7 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 								.Value_Lambda(
 									[WeakThis]() -> double 
 									{
-										if (!WeakThis.IsValid())
+										if (!WeakThis.IsValid() || !WeakThis->SelectionManager)
 										{
 											return 0;
 										}
@@ -1607,7 +1610,7 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 								.OnValueChanged_Lambda(
 									[WeakThis](double InValue)
 									{
-										if (WeakThis.IsValid())
+										if (WeakThis.IsValid() && WeakThis->SelectionManager)
 										{
 											WeakThis->SelectionManager->SetSoftSelectionRadius(InValue);
 										}
@@ -1619,6 +1622,71 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 
 						SoftSelectionSection.AddEntry(FToolMenuEntry::InitWidget(
 							"SoftSelectionRadius", SoftSelectionRadiusWidget, LOCTEXT("SoftSelectionRadiusLabel", "Radius")));
+
+					auto GetSoftSelectionDistanceModeText = [](IGeometrySelector::ESoftSelectionDistanceMode InMode) -> FText
+						{
+							switch (InMode)
+							{
+							case IGeometrySelector::ESoftSelectionDistanceMode::Volume:
+								return LOCTEXT("SoftSelectionDistanceModeVolume", "Volume");
+							case IGeometrySelector::ESoftSelectionDistanceMode::Surface:
+							default:
+								return LOCTEXT("SoftSelectionDistanceModeSurface", "Surface");
+							}
+						};
+
+					TSharedRef<SWidget> SoftSelectionDistanceModeWidget =
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.FillWidth(0.9f)
+						[
+							SNew(SComboButton)
+							.OnGetMenuContent_Lambda( [WeakThis, GetSoftSelectionDistanceModeText]() -> TSharedRef<SWidget>
+							{
+								FMenuBuilder MenuBuilder(true, nullptr);
+
+								auto AddModeEntry = [&MenuBuilder, WeakThis, GetSoftSelectionDistanceModeText](
+									IGeometrySelector::ESoftSelectionDistanceMode InMode)
+									{
+										MenuBuilder.AddMenuEntry(
+											GetSoftSelectionDistanceModeText(InMode),
+											FText::GetEmpty(),
+											FSlateIcon(),
+											FUIAction(FExecuteAction::CreateLambda([WeakThis, InMode]()
+												{
+													if (WeakThis.IsValid() && WeakThis->SelectionManager)
+													{
+														WeakThis->SelectionManager->SetSoftSelectionDistanceMode(InMode);
+													}
+												})),
+											NAME_None,
+											EUserInterfaceActionType::None);
+									};
+
+								AddModeEntry(IGeometrySelector::ESoftSelectionDistanceMode::Surface);
+								AddModeEntry(IGeometrySelector::ESoftSelectionDistanceMode::Volume);
+
+								return MenuBuilder.MakeWidget();
+							})
+							.ButtonContent()
+							[
+								SNew(STextBlock)
+								.Text_Lambda([WeakThis, GetSoftSelectionDistanceModeText]() -> FText
+								{
+									if (!WeakThis.IsValid() || !WeakThis->SelectionManager)
+									{
+										return GetSoftSelectionDistanceModeText(
+											IGeometrySelector::ESoftSelectionDistanceMode::Surface);
+									}
+									return GetSoftSelectionDistanceModeText(WeakThis->SelectionManager->GetSoftSelectionDistanceMode());
+								})
+							]
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(0.1f);
+
+					SoftSelectionSection.AddEntry(FToolMenuEntry::InitWidget(
+						"SoftSelectionDistanceMode", SoftSelectionDistanceModeWidget, LOCTEXT("SoftSelectionDistanceModeLabel", "Mode")));
 				}
 
 				// Section for locking/unlocking target

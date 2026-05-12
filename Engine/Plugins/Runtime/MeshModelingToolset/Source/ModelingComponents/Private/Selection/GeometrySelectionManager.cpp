@@ -312,9 +312,10 @@ void UGeometrySelectionManager::UpdateSoftSelectionOnSelectionModified()
 	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
 
 	IGeometrySelector::FUpdateSoftSelectionConfig SoftSelectionConfig;
-	SoftSelectionConfig.bBaseSelectionChanged = true;
+	SoftSelectionConfig.bRecomputeDistances = true;
 	SoftSelectionConfig.bEnabled = bEnableSoftSelection;
 	SoftSelectionConfig.Radius = SoftSelectionRadius;
+	SoftSelectionConfig.DistanceMode = SoftSelectionDistanceMode;
 	Target->Selector->UpdateSoftSelection(Target->Selection, SoftSelectionConfig);
 	
 	MarkRenderCachesDirty(false);
@@ -441,25 +442,32 @@ void UGeometrySelectionManager::SetHitBackFaces(const bool bInHitBackFaces)
 	}
 }
 
+void UGeometrySelectionManager::UpdateSoftSelectionOnConfigModified(bool bRecomputeDistances)
+{
+	if (!HasActiveTargets())
+	{
+		return;
+	}
+	// currently only going to support one object, not sure how to support more yet...
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+	IGeometrySelector::FUpdateSoftSelectionConfig Config;
+	Config.bRecomputeDistances = bRecomputeDistances;
+	Config.bEnabled = bEnableSoftSelection;
+	Config.Radius = SoftSelectionRadius;
+	Config.DistanceMode = SoftSelectionDistanceMode;
+	Target->Selector->UpdateSoftSelection(Target->Selection, Config);
+
+	MarkRenderCachesDirty(false);
+}
+
 void UGeometrySelectionManager::SetSoftSelectionEnabled(bool bEnable)
 {
 	if (bEnableSoftSelection != bEnable)
 	{
 		bEnableSoftSelection = bEnable;
-		if (!HasActiveTargets())
-		{
-			return;
-		}
-		// currently only going to support one object, not sure how to support more yet...
-		FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
-
-		IGeometrySelector::FUpdateSoftSelectionConfig Config;
-		Config.bBaseSelectionChanged = false;
-		Config.bEnabled = bEnableSoftSelection;
-		Config.Radius = SoftSelectionRadius;
-		Target->Selector->UpdateSoftSelection(Target->Selection, Config);
-
-		MarkRenderCachesDirty(false);
+		constexpr bool bRecomputeDistances = false;
+		UpdateSoftSelectionOnConfigModified(bRecomputeDistances);
 	}
 }
 
@@ -469,21 +477,18 @@ void UGeometrySelectionManager::SetSoftSelectionRadius(double Radius)
 	if (SoftSelectionRadius != ClampedRadius)
 	{
 		SoftSelectionRadius = ClampedRadius;
-		
-		if (!HasActiveTargets())
-		{
-			return;
-		}
-		// currently only going to support one object, not sure how to support more yet...
-		FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+		constexpr bool bRecomputeDistances = false;
+		UpdateSoftSelectionOnConfigModified(bRecomputeDistances);
+	}
+}
 
-		IGeometrySelector::FUpdateSoftSelectionConfig Config;
-		Config.bBaseSelectionChanged = false;
-		Config.bEnabled = bEnableSoftSelection;
-		Config.Radius = SoftSelectionRadius;
-		Target->Selector->UpdateSoftSelection(Target->Selection, Config);
-
-		MarkRenderCachesDirty(false);
+void UGeometrySelectionManager::SetSoftSelectionDistanceMode(IGeometrySelector::ESoftSelectionDistanceMode InMode)
+{
+	if (SoftSelectionDistanceMode != InMode)
+	{
+		SoftSelectionDistanceMode = InMode;
+		constexpr bool bRecomputeDistances = true;
+		UpdateSoftSelectionOnConfigModified(bRecomputeDistances);
 	}
 }
 

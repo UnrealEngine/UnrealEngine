@@ -203,6 +203,15 @@ protected:
 	//
 	TPimplPtr<UE::Geometry::TMeshDijkstra<FDynamicMesh3>> PathFinder;
 
+	//
+	// CachedVolumeDistanceToSelection caches the Euclidean distance from each mesh vertex
+	// to its nearest seed for the current selection. Index by VertexID; 
+	//
+	TArray<double> CachedVolumeDistanceToSelection;
+
+	UE_API virtual void UpdateSoftSelection_Surface(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig);
+	UE_API virtual void UpdateSoftSelection_Volume(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig);
+
 	
 	// support for sleep/restore
 	TWeakObjectPtr<UDynamicMesh> SleepingTargetMesh = nullptr;
