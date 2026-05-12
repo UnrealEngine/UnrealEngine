@@ -335,7 +335,8 @@ public:
 		{
 			if (const FTransactionalTimer* Timer = TransactionalTimers.Find(InHandle))
 			{
-				return Timer->Status == FTransactionalTimer::Pending;
+				return Timer->Status == FTransactionalTimer::Active ||
+					Timer->Status == FTransactionalTimer::Pending;
 			}
 		}
 #endif  // UE_AUTORTFM
@@ -486,7 +487,7 @@ private:
 // This should be private, but needs to be public for testing.
 public:
 	/** Generates a handle for a timer at a given index */
-	AUTORTFM_DISABLE ENGINE_API FTimerHandle GenerateHandle(int32 Index);
+	/* AUTORTFM_DISABLE */ ENGINE_API FTimerHandle GenerateHandle(int32 Index);
 
 // These should be private, but need to be protected so IMPLEMENT_GET_PROTECTED_FUNC works for testing.
 protected:
@@ -515,16 +516,16 @@ private:
 	ENGINE_API FTimerData& GetTimer(FTimerHandle const& InHandle);
 
 	/** Adds a timer from the Timers list, also updating the TimerIndicesByObject map.  Returns the insertion index. */
-	AUTORTFM_DISABLE ENGINE_API FTimerHandle AddTimer(FTimerData&& TimerData);
+	/* AUTORTFM_DISABLE */ ENGINE_API FTimerHandle AddTimer(FTimerData&& TimerData);
 	/** Adds TimerHandle to the handle set of ObjectToTimers with the key TimerIndicesByObjectKey */
-	AUTORTFM_DISABLE ENGINE_API void AddObjectToTimers(FTimerHandle TimerHandle, const void* TimerIndicesByObjectKey);
+	/* AUTORTFM_DISABLE */ ENGINE_API void AddObjectToTimers(FTimerHandle TimerHandle, const void* TimerIndicesByObjectKey);
 	
 	/** Removes a timer from the Timers list at the given index, also cleaning up the TimerIndicesByObject map */
-	AUTORTFM_DISABLE ENGINE_API void RemoveTimer(FTimerHandle Handle);
+	/* AUTORTFM_DISABLE */ ENGINE_API void RemoveTimer(FTimerHandle Handle);
 	ENGINE_API bool WillRemoveTimerAssert(FTimerHandle Handle) const;
 
 	/** Check for expired timers that are pending destruction, and destroy them */
-	AUTORTFM_DISABLE ENGINE_API void RemoveExpiredTimers();
+	/* AUTORTFM_DISABLE */ ENGINE_API void RemoveExpiredTimers();
 
 #if UE_AUTORTFM
 	/**
@@ -555,10 +556,12 @@ private:
 		// The transactional timer state.
 		enum EStatus
 		{
-			// On commit of the transaction, the timer will be put into either
-			// the Pending or Active state (depending on the value of 
-			// HasBeenTickedThisFrame() when the transaction commits).
+			// On commit of the transaction, the timer will be put into the 
+			// Pending state.
 			Pending,
+			// On commit of the transaction, the timer will be put into the 
+			// Active state.
+			Active,
 			// On commit of the transaction, the timer will be put into the
 			// Paused state.
 			Paused,

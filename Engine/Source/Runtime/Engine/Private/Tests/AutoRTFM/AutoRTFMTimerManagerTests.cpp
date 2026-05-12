@@ -979,7 +979,7 @@ bool FAutoRTFMTimerManagerTest::RunTest(const FString & Parameters)
 		FTimer EarlyTimer{};
 		TimerManager.SetTimer(EarlyTimer.Handle, EarlyTimer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
 		// EarlyTimer.ExpireTime = InternalTime(1000.0f) + InRate(1.0)
-		
+
 		FTimer LateTimer{};
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -994,6 +994,119 @@ bool FAutoRTFMTimerManagerTest::RunTest(const FString & Parameters)
 
 		check(EarlyTimer.bCalled);
 		check(!LateTimer.bCalled);
+
+		return true;
+	});
+
+	// The following tests assert that SetTimerForNextTick called from inside a closed
+	// AutoRTFM transaction fires on the very next FTimerManager::Tick() - matching the
+	// open-path behavior when GuaranteeEngineTickDelay == 0 (the default).
+	auto SingleTick = [&](FTimerManager& TimerManager)
+	{
+		GFrameCounter++;
+		TimerManager.Tick(1.5f);
+	};
+
+	Section(TEXT("Transact(SetTimerForNextTick), SingleTick"), [&] (FTimerManager& TimerManager)
+	{
+		constexpr size_t NumTimers = 16;
+		FTimer Timers[NumTimers]{};
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (FTimer& Timer : Timers)
+			{
+				Timer.Handle = TimerManager.SetTimerForNextTick(Timer.Callback());
+			}
+		});
+
+		// One tick is enough - the closed-scheduled timers must not be deferred to a
+		// second frame.
+		SingleTick(TimerManager);
+
+		for (FTimer const& Timer : Timers)
+		{
+			check(Timer.bCalled);
+		}
+
+		return true;
+	});
+
+	Section(TEXT("Open(SetTimerForNextTick), Transact(SetTimerForNextTick), SingleTick"), [&] (FTimerManager& TimerManager)
+	{
+		// The open path and the closed path must agree on same-frame execution: a
+		// single Tick after both registrations must fire both timers.
+		FTimer OpenTimer{};
+		FTimer ClosedTimer{};
+
+		OpenTimer.Handle = TimerManager.SetTimerForNextTick(OpenTimer.Callback());
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			ClosedTimer.Handle = TimerManager.SetTimerForNextTick(ClosedTimer.Callback());
+		});
+
+		SingleTick(TimerManager);
+
+		check(OpenTimer.bCalled);
+		check(ClosedTimer.bCalled);
+
+		return true;
+	});
+
+	Section(TEXT("Transact(Open(SetTimerForNextTick), SetTimerForNextTick), SingleTick"), [&] (FTimerManager& TimerManager)
+	{
+		// Open and closed SetTimerForNextTick calls inside the same transaction must
+		// both fire on a single subsequent tick.
+		FTimer OpenTimer{};
+		FTimer ClosedTimer{};
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::Open([&]
+			{
+				OpenTimer.Handle = TimerManager.SetTimerForNextTick(OpenTimer.Callback());
+			});
+
+			ClosedTimer.Handle = TimerManager.SetTimerForNextTick(ClosedTimer.Callback());
+		});
+
+		SingleTick(TimerManager);
+
+		check(OpenTimer.bCalled);
+		check(ClosedTimer.bCalled);
+
+		return true;
+	});
+
+	Section(TEXT("Transact(SetTimerForNextTick) x N, SingleTick"), [&] (FTimerManager& TimerManager)
+	{
+		// Mirrors the camera repro: many short transactions in succession, each
+		// scheduling a next-tick timer, then a single Tick. All must fire.
+		constexpr size_t NumTransactions = 8;
+		constexpr size_t NumTimersPerTransaction = 4;
+		FTimer Timers[NumTransactions][NumTimersPerTransaction]{};
+
+		for (size_t T = 0; T < NumTransactions; T++)
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				for (FTimer& Timer : Timers[T])
+				{
+					Timer.Handle = TimerManager.SetTimerForNextTick(Timer.Callback());
+				}
+			});
+		}
+
+		SingleTick(TimerManager);
+
+		for (size_t T = 0; T < NumTransactions; T++)
+		{
+			for (FTimer const& Timer : Timers[T])
+			{
+				check(Timer.bCalled);
+			}
+		}
 
 		return true;
 	});
