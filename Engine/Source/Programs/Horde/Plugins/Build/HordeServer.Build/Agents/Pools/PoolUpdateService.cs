@@ -210,18 +210,14 @@ namespace HordeServer.Agents.Pools
 					}
 				}
 
-				// Capture compute config for V3 guard
-				ComputeConfig computeConfig = _computeConfig.CurrentValue;
+				if (_computeConfig.CurrentValue.VersionEnum >= ConfigVersion.PoolsInConfigFiles)
+				{
+					return;
+				}
 
 				// Update the list of workspaces for each pool
 				foreach (IPoolConfig currentPool in currentPools)
 				{
-					// V3+: skip config-managed pools — their workspaces come from config files
-					if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration
-						&& computeConfig.TryGetPool(currentPool.Id, out _))
-					{
-						continue;
-					}
 
 					// Get the new list of workspaces for this pool
 					List<AgentWorkspaceInfo>? newWorkspaces;
