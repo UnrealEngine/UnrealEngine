@@ -70,7 +70,6 @@ namespace UE::Editor::DataStorage
 			, _ExpandNewRows(true)
 			, _AllowInvisibleItemSelection(false)
 			, _ShowWires(false)
-			, _ShowHiddenRows(false)
 		{
 			
 		}
@@ -126,9 +125,6 @@ namespace UE::Editor::DataStorage
 		
 		// Whether to show hierarchy lines visually
         SLATE_ARGUMENT(bool, ShowWires);
-
-		// If true, rows tagged with FHideRowFromUITag will still be displayed
-		SLATE_ARGUMENT(bool, ShowHiddenRows)
 
 		SLATE_END_ARGS()
 
