@@ -33,58 +33,58 @@ public:
 	bool bAutoBake = false;
 
 	//From Editor Only UAnimSeqExportOption we cache this since we can re-import dynamically
-	UPROPERTY(BlueprintReadWrite, Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
 	bool bExportTransforms = true;
-	UPROPERTY(BlueprintReadWrite, Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
 	bool bExportMorphTargets = true;
-	UPROPERTY(BlueprintReadWrite, Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
 	bool bExportAttributeCurves = true;
-	UPROPERTY(BlueprintReadWrite, Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
 	bool bExportMaterialCurves = true;
-	UPROPERTY(BlueprintReadWrite, Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
 	bool bSkipCurvesWithZeroValue = false;
-	UPROPERTY(BlueprintReadWrite, Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
 	bool bSetRetargetSourceAsset = true;
-	UPROPERTY(BlueprintReadWrite, Category = Property);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property);
 	EAnimInterpolationType Interpolation = EAnimInterpolationType::Linear;
-	UPROPERTY(BlueprintReadWrite, Category = Property);
-	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;	
-	UPROPERTY(BlueprintReadWrite, Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property);
+	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
 	bool bRecordInWorldSpace = false;
-	UPROPERTY(BlueprintReadWrite, Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
 	bool bEvaluateAllSkeletalMeshComponents = true;
-	
+
 	/** Include only the animation bones/curves that match this list */
-	UPROPERTY(BlueprintReadWrite, Category = Property);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property);
 	TArray<FString> IncludeAnimationNames;
 	/** Exclude all animation bones/curves that match this list */
-	UPROPERTY(BlueprintReadWrite, Category = Property);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property);
 	TArray<FString> ExcludeAnimationNames;
 	/** Number of Display Rate frames to evaluate before doing the export. It will evaluate after any Delay. This will use frames before the start frame. Use it if there is some post anim BP effects you want to run before export start time.*/
-	UPROPERTY(BlueprintReadWrite, Category = Property);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property);
 	FFrameNumber WarmUpFrames = 0;
 	/** Number of Display Rate frames to delay at the same frame before doing the export. It will evalaute first, then any warm up, then the export. Use it if there is some post anim BP effects you want to ran repeatedly at the start.*/
-	UPROPERTY(BlueprintReadWrite, AdvancedDisplay, Category = Property);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property);
 	FFrameNumber DelayBeforeStart = 0;
 	/** Whether or not to use custom time range */
-	UPROPERTY(BlueprintReadWrite, Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
 	bool bUseCustomTimeRange = false;
 	/** Custom start frame in display rate*/
-	UPROPERTY(BlueprintReadWrite, meta = (EditCondition = bUseCustomTimeRange), Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (EditCondition = bUseCustomTimeRange), Category = Property)
 	FFrameNumber CustomStartFrame = 0;
 	/** Custom end frame in display rate */
-	UPROPERTY(BlueprintReadWrite, meta = (EditCondition = bUseCustomTimeRange), Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (EditCondition = bUseCustomTimeRange), Category = Property)
 	FFrameNumber CustomEndFrame = 120;
 	/** Custom display rate, should be set from the movie scene/sequencer display rate */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (EditCondition = bUseCustomTimeRange), Category = Property)
 	FFrameRate CustomDisplayRate = FFrameRate(30, 1);
 
 	/** Whether or not to use custom frame rate or Sequencer display rate */
-	UPROPERTY(BlueprintReadWrite, Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
 	bool bUseCustomFrameRate = false;
 
 	/** Custom frame rate that the anim sequence may have been recorded at */
-	UPROPERTY(BlueprintReadWrite, meta = (EditCondition = bUseCustomFrameRate), Category = Property)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (EditCondition = bUseCustomFrameRate), Category = Property)
 	FFrameRate CustomFrameRate = FFrameRate(30, 1);
 
 	LEVELSEQUENCE_API void SetAnimSequence(UAnimSequence* InAnimSequence);
