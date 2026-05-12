@@ -947,8 +947,8 @@ void StochasticLightingTileClassificationMarkCS(
 					float LumenDisocclusionDistanceThreshold = Material.bHasBackfaceDiffuse ? LumenHistoryDistanceThresholdForFoliage : LumenHistoryDistanceThreshold;
 					LumenDisocclusionDistanceThreshold *= lerp(0.5f, 1.5f, RandomScalar);
 
-					float LumenDepthTreshold = ReprojectedSceneDepth * LumenDisocclusionDistanceThreshold / max(0.1, NoV);
-					float MegaLightsDepthTreshold = ReprojectedSceneDepth * MegaLightsHistoryDistanceThreshold / max(0.1, NoV);
+					float LumenDepthTreshold = ReprojectedSceneDepth * LumenDisocclusionDistanceThreshold / lerp(0.1, 1.0, saturate(NoV));
+					float MegaLightsDepthTreshold = ReprojectedSceneDepth * MegaLightsHistoryDistanceThreshold / lerp(0.1, 1.0, saturate(NoV));
 
 					#if REPROJECT_MEGALIGHTS
 					{
@@ -1068,7 +1068,7 @@ void StochasticLightingTileClassificationMarkCS(
 				// Output a 2x2 bilinear history mask for ScreenProbeTemporalReprojectionCS and DenoiserTemporalCS
 				{
 					bool4 LumenTapValid4 = LumenTaps.GetBilinear();
-					bool4 MegaLigthsTapValid4 = MegaLightsTaps.GetBilinear();
+					bool4 MegaLightsTapValid4 = MegaLightsTaps.GetBilinear();
 
 					// Don't interpolate from low quality history taps, as this this overweight those taps after weight renormalization and cause artifacts
 					half4 HistoryWeights = half4(
@@ -1078,10 +1078,10 @@ void StochasticLightingTileClassificationMarkCS(
 						HistoryBilinearWeights.y * HistoryBilinearWeights.x);
 
 					LumenTapValid4 = and(LumenTapValid4, HistoryWeights > 0.01);
-					MegaLigthsTapValid4 = and(MegaLigthsTapValid4, HistoryWeights > 0.01);
+					MegaLightsTapValid4 = and(MegaLightsTapValid4, HistoryWeights > 0.01);
 
 					LumenPackedPixelData.SetHistorySampleValidity(LumenTapValid4);
-					MegaLightsPackedPixelData.SetHistorySampleValidity(MegaLigthsTapValid4);
+					MegaLightsPackedPixelData.SetHistorySampleValidity(MegaLightsTapValid4);
 				}
 			}
 		}

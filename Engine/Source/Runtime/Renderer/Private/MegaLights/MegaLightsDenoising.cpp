@@ -23,7 +23,7 @@ static TAutoConsoleVariable<bool> CVarMegaLightsTemporal(
 
 TAutoConsoleVariable<float> CVarMegaLightsTemporalHistoryDistanceThreshold(
 	TEXT("r.MegaLights.Temporal.HistoryDistanceThreshold"),
-	0.05f,
+	0.03f,
 	TEXT("Relative distance threshold needed to discard last frame's lighting results. Lower values reduce ghosting from characters when near a wall but increase flickering artifacts."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );

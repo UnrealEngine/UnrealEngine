@@ -52,7 +52,7 @@ FAutoConsoleVariableRef CVarLumenVisualize(
 	TEXT("20 - Card tile shadow downsample factor\n")
 	TEXT("21 - Card sharing ID\n")
 	TEXT("22 - ScreenProbeGather fast update mode amount\n")
-	TEXT("23 - ScreenProbeGather number of frames accumulated")
+	TEXT("23 - ScreenProbeGather number of frames accumulated\n")
 	TEXT("24 - Radiosity Num Frames Accumulated"),
 	ECVF_RenderThreadSafe
 );
