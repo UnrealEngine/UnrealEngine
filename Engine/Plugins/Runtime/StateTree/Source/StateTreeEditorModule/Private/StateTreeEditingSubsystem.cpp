@@ -20,13 +20,6 @@
 
 namespace UE::StateTree::Editor
 {
-	bool bEnableQueuedCompilationWhenAssetDirty = false;
-	FAutoConsoleVariableRef CVarbEnableQueuedCompilationWhenAssetDirty(
-		TEXT("StateTree.Compiler.EnableQueuedCompilationWhenAssetDirty"),
-		bEnableQueuedCompilationWhenAssetDirty,
-		TEXT("When the asset is modified, automatically queue the asset compilation.")
-	);
-
 	bool bUseHashToDetermineIfAssetNeedsCompile = true;
 	FAutoConsoleVariableRef CVarUseHashToDetermineIfAssetNeedsCompile(
 		TEXT("StateTree.Compiler.UseHashToDetermineIfAssetNeedsCompile"),
@@ -68,22 +61,12 @@ void UStateTreeEditingSubsystem::MarkAsPubliclyModified(TNotNull<UStateTree*> In
 {
 	constexpr bool bPubliclyModified = true;
 	InStateTree->MarkAsModified(bPubliclyModified);
-
-	if (UE::StateTree::Editor::bEnableQueuedCompilationWhenAssetDirty)
-	{
-		UE::StateTree::Compiler::FCompilerManager::QueueForCompilation(InStateTree);
-	}
 }
 
 void UStateTreeEditingSubsystem::MarkAsModified(TNotNull<UStateTree*> InStateTree)
 {
 	constexpr bool bPubliclyModified = false;
 	InStateTree->MarkAsModified(bPubliclyModified);
-
-	if (UE::StateTree::Editor::bEnableQueuedCompilationWhenAssetDirty)
-	{
-		UE::StateTree::Compiler::FCompilerManager::QueueForCompilation(InStateTree);
-	}
 }
 
 TSharedPtr<FStateTreeViewModel> UStateTreeEditingSubsystem::FindViewModel(TNotNull<const UStateTree*> InStateTree) const
@@ -143,14 +126,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 		{
 			constexpr bool bMarkDirty = false;
 			InStateTree->Modify(bMarkDirty);
-			if (bPubliclyModified)
-			{
-				MarkAsPubliclyModified(InStateTree);
-			}
-			else
-			{
-				MarkAsModified(InStateTree);
-			}
 		};
 	auto ModifyState = [&ModifyStateTree](TNotNull<UStateTreeState*> State)
 		{
