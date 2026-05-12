@@ -225,7 +225,7 @@ public:
 	 * They may include overrides for items and parameters that don't exist on the current assembly.
 	 * These persist indefinitely until explicitly cleared.
 	 */
-	const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& GetOverriddenInstanceParameters() const;
+	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> GetOverriddenInstanceParameters() const;
 
 	/**
 	 * Returns the Instance Parameters produced by the last assembly and their effective values.
@@ -261,6 +261,8 @@ public:
 	 * This function is intended for internal use and may change or be removed in future.
 	 */
 	bool TryUnpack(const FString& TargetFolder);
+
+	virtual void PostLoad() override;
 #endif // WITH_EDITOR
 
 	// TODO: The OnInstanceUpdated interface is WIP and will change
@@ -300,6 +302,13 @@ private:
 
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> OverriddenInstanceParameters;
+
+	/**
+	 * OverriddenInstanceParameters for the Collection pipeline itself, so that we can detect when 
+	 * a key in OverriddenInstanceParameters has been reset to the empty path due to a missing asset.
+	 */
+	UPROPERTY()
+	FInstancedPropertyBag OverriddenCollectionInstanceParameters;
 	
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient, DuplicateTransient)
