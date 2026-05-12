@@ -312,7 +312,6 @@ void FMeshTerrainModeManagerCommands::RegisterCommands()
 	UI_COMMAND(BeginHeightSculptBrushTool, "Height Sculpt", "Height Sculpt", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(BeginHeightSmoothBrushTool, "Height Smooth", "Height Smooth", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(BeginHeightFlattenBrushTool, "Height Flatten", "Height Flatten", EUserInterfaceActionType::ToggleButton, FInputChord());
-	UI_COMMAND(BeginZeroHeightBrushTool, "Zero Height", "Zero Height", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(BeginSlopeErodeBrushTool, "Slope Erode", "Slope Erode", EUserInterfaceActionType::ToggleButton, FInputChord());
 
 	UI_COMMAND(BeginCreateMegaMeshRectangleTool, "Create Rectangle", "Create a new rectangular Mega Mesh", EUserInterfaceActionType::ToggleButton, FInputChord());

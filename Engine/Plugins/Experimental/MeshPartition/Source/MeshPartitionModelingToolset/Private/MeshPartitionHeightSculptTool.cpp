@@ -104,9 +104,6 @@ void UHeightSculptTool::RegisterBrushes()
 	RegisterBrushType((int32)EBrushType::HeightFlatten, LOCTEXT("FlattenHeightBrush", "HeightFlatten"), 
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<UE::Geometry::FHeightFlattenBrushOp>(HeightSculptProperties); }),
 		NewObject<UMeshSculptBrushOpProps>(this, UE::Geometry::FHeightFlattenBrushOp::GetPropertiesClass()));
-	RegisterBrushType((int32)EBrushType::HeightZero, LOCTEXT("ZeroHeightBrush", "HeightZero"), 
-		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<UE::Geometry::FHeightEraseBrushOp>(HeightSculptProperties); }),
-		NewObject<UMeshSculptBrushOpProps>(this, UE::Geometry::FHeightEraseBrushOp::GetPropertiesClass()));
 	RegisterBrushType((int32)EBrushType::SlopeErode, LOCTEXT("SlopeErodeBrush", "SlopeErode"),
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<UE::Geometry::FSlopeErodeBrushOp>(HeightSculptProperties); }),
 		NewObject<UMeshSculptBrushOpProps>(this, UE::Geometry::FSlopeErodeBrushOp::GetPropertiesClass()));

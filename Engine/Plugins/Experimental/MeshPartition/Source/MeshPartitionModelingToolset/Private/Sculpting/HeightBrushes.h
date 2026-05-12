@@ -41,24 +41,20 @@ class UMeshHeightSculptFlattenBrushOpProps : public UMeshHeightSculptBrushOpProp
 	GENERATED_BODY()
 
 public:
+	/** Whether to flatten to the target plane/sphere (set by the gizmo). Otherwise, flatten based on the stroke start position. */
+	UPROPERTY(EditAnywhere, Category = HeightBrush, meta = (DisplayName = "To Target"))
+	bool bFlattenToTarget = true;
+
 	/** Control whether effect of brush should be limited to one side of the plane/sphere.  */
 	UPROPERTY(EditAnywhere, Category = HeightBrush)
 	EPlaneBrushSideMode WhichSide = EPlaneBrushSideMode::BothSides;
 
-	/** Snap flattening plane to global height multiples of this value (if non-zero) */
-	UPROPERTY(EditAnywhere, Category = HeightBrush, meta=(ClampMin="0.0"))
+	/** Snap the per-stroke flattening plane to global height multiples of this value (if non-zero). */
+	UPROPERTY(EditAnywhere, Category = HeightBrush, meta=(ClampMin="0.0", EditCondition="!bFlattenToTarget"))
 	float ZGridSnap = 0.f;
-};
 
-//~ Just like UMeshHeightSculptFlattenBrushOpProps, but separate class so it gets stored separately
-UCLASS()
-class UMeshHeightSculptEraseBrushOpProps : public UMeshHeightSculptFlattenBrushOpProps
-{
-	GENERATED_BODY()
-
-public:
 	/** Radius of sphere to which to set the height of vertices, if using sphere reference surface.  */
-	UPROPERTY(EditAnywhere, Category = HeightBrush)
+	UPROPERTY(EditAnywhere, Category = HeightBrush, meta=(EditCondition="bFlattenToTarget"))
 	double SphereRadius = 10000.0;
 };
 
@@ -263,6 +259,9 @@ public:
 		: FHeightBrushOpBase(HeightSculptPropertiesIn)
 	{}
 
+	// Reference plane is required for the To Target flattening mode
+	virtual EReferencePlaneType GetReferencePlaneType() const override;
+
 	virtual void BeginStroke(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, 
 		const TArray<int32>& InitialVertices) override;
 
@@ -277,32 +276,6 @@ private:
 
 	// Used when using sphere reference surface
 	double StrokeHeight = 0.0;
-};
-
-class FHeightEraseBrushOp : public FHeightBrushOpBase
-{
-public:
-	FHeightEraseBrushOp(UE::MeshPartition::UHeightSculptToolProperties* HeightSculptPropertiesIn)
-		: FHeightBrushOpBase(HeightSculptPropertiesIn)
-	{}
-
-	// Unlike other brushes that only need to know plane orientation in plane mode (which they can
-	//  get from stamp alignment), the erase brush needs to know the actual plane to erase to.
-	virtual EReferencePlaneType GetReferencePlaneType() const
-	{
-		return EReferencePlaneType::WorkPlane;
-	}
-
-	virtual void BeginStroke(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, 
-		const TArray<int32>& InitialVertices) override;
-
-	virtual void ApplyStamp(const FDynamicMesh3* SrcMesh, const FSculptBrushStamp& Stamp,
-		const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override;
-
-	static UClass* GetPropertiesClass() { return UMeshHeightSculptEraseBrushOpProps::StaticClass(); }
-
-private:
-	FFrame3d ReferencePlane;
 };
 
 class FSlopeErodeBrushOp : public FHeightBrushOpBase

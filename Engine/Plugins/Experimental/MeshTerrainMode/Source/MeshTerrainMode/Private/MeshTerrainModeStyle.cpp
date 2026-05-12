@@ -538,8 +538,6 @@ void FMeshTerrainModeStyle::Initialize()
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightSmoothBrushTool.Small",		new IMAGE_BRUSH_SVG( "Icons/HeightSmoothBrush", Icon20x20, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightFlattenBrushTool",			new IMAGE_BRUSH_SVG( "Icons/HeightFlattenBrush", Icon40x40, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightFlattenBrushTool.Small",	new IMAGE_BRUSH_SVG( "Icons/HeightFlattenBrush", Icon20x20, HeightSculptColor));
-		StyleSet->Set("MeshTerrainModeManagerCommands.BeginZeroHeightBrushTool",			new IMAGE_BRUSH_SVG( "Icons/HeightEraseBrush", Icon40x40, HeightSculptColor));
-		StyleSet->Set("MeshTerrainModeManagerCommands.BeginZeroHeightBrushTool.Small",		new IMAGE_BRUSH_SVG( "Icons/HeightEraseBrush", Icon20x20, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSlopeErodeBrushTool",			new IMAGE_BRUSH_SVG("Icons/HeightErosionBrush", Icon40x40, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSlopeErodeBrushTool.Small",		new IMAGE_BRUSH_SVG("Icons/HeightErosionBrush", Icon20x20, HeightSculptColor));
 

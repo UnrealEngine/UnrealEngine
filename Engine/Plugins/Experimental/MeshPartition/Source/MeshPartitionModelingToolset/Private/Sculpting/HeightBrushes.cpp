@@ -329,21 +329,39 @@ UClass* UE::Geometry::FHeightSmoothBrushOp::GetPropertiesClass(bool bPrimaryBrus
 	return bPrimaryBrush ? UHeightSmoothBrushOpProps::StaticClass() : USecondaryHeightSmoothBrushOpProps::StaticClass();
 }
 
-void UE::Geometry::FHeightFlattenBrushOp::BeginStroke(const FDynamicMesh3* Mesh, 
+FMeshSculptBrushOp::EReferencePlaneType UE::Geometry::FHeightFlattenBrushOp::GetReferencePlaneType() const
+{
+	if (const UMeshHeightSculptFlattenBrushOpProps* FlatOpProp = GetPropertySetAs<UMeshHeightSculptFlattenBrushOpProps>())
+	{
+		if (FlatOpProp->bFlattenToTarget)
+		{
+			return EReferencePlaneType::WorkPlane;
+		}
+	}
+	return FHeightBrushOpBase::GetReferencePlaneType();
+}
+
+void UE::Geometry::FHeightFlattenBrushOp::BeginStroke(const FDynamicMesh3* Mesh,
 	const FSculptBrushStamp& Stamp, const TArray<int32>& InitialVertices)
 {
-	StrokePlane = Stamp.LocalFrame;
-	if (UMeshHeightSculptFlattenBrushOpProps* FlatOpProp = GetPropertySetAs<UMeshHeightSculptFlattenBrushOpProps>())
+	const UMeshHeightSculptFlattenBrushOpProps* FlatOpProp = GetPropertySetAs<UMeshHeightSculptFlattenBrushOpProps>();
+
+	if (FlatOpProp && FlatOpProp->bFlattenToTarget)
 	{
-		if (FlatOpProp->ZGridSnap > 0)
-		{
-			// Find the world z offset to snap to increments of ZGridSnap
-			FVector3d WorldZ = Stamp.WorldFrame.GetAxis(2);
-			double ZDist = WorldZ.Dot(Stamp.WorldFrame.Origin);
-			double ZOff = UE::Geometry::SnapToIncrement<double>(ZDist, (double)FlatOpProp->ZGridSnap) - ZDist;
-			// Transfer the world Z snap offset back to the local origin
-			StrokePlane.Origin += Stamp.LocalFrame.FromFrameVector(Stamp.WorldFrame.ToFrameVector(WorldZ * ZOff));
-		}
+		StrokePlane = CurrentOptions.ConstantReferencePlane;
+		StrokeHeight = FlatOpProp->SphereRadius;
+		return;
+	}
+
+	StrokePlane = Stamp.LocalFrame;
+	if (FlatOpProp && FlatOpProp->ZGridSnap > 0)
+	{
+		// Find the world z offset to snap to increments of ZGridSnap
+		FVector3d WorldZ = Stamp.WorldFrame.GetAxis(2);
+		double ZDist = WorldZ.Dot(Stamp.WorldFrame.Origin);
+		double ZOff = UE::Geometry::SnapToIncrement<double>(ZDist, (double)FlatOpProp->ZGridSnap) - ZDist;
+		// Transfer the world Z snap offset back to the local origin
+		StrokePlane.Origin += Stamp.LocalFrame.FromFrameVector(Stamp.WorldFrame.ToFrameVector(WorldZ * ZOff));
 	}
 
 	FVector3d SphereCenter = SphereFrame.Origin;
@@ -355,12 +373,13 @@ void UE::Geometry::FHeightFlattenBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
 {
 	using namespace HeightBrushesLocals;
 	
+	const EPlaneBrushSideMode WhichSide = GetPropertySetAs<UMeshHeightSculptFlattenBrushOpProps>()->WhichSide;
+	static const double BrushSpeedTuning = 2.0;
+
 	if (IsSphereBrush())
 	{
 		const FVector3d& SphereCenter = SphereFrame.Origin;
 		FVector3d FallbackMoveVector = SphereFrame.Z();
-
-		static const double BrushSpeedTuning = 2.0;
 
 		ApplyFlattenStamp(
 			[this, &SphereCenter, &FallbackMoveVector](const FVector3d& OrigPos)
@@ -371,8 +390,7 @@ void UE::Geometry::FHeightFlattenBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
 			{
 				return GetSphereMoveVector(SphereCenter, OrigPos, FallbackMoveVector);
 			},
-			GetPropertySetAs<UMeshHeightSculptFlattenBrushOpProps>()->WhichSide,
-			BrushSpeedTuning, GetFalloff(),
+			WhichSide, BrushSpeedTuning, GetFalloff(),
 			Mesh, Stamp, Vertices, NewPositionsOut);
 		return;
 	}
@@ -380,62 +398,10 @@ void UE::Geometry::FHeightFlattenBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
 
 	FVector3d MoveDirection = Stamp.LocalFrame.Z();
 
-	static const double BrushSpeedTuning = 2.0;
-
 	ApplyFlattenStamp(
-		// Destination is our stroke plane
 		[this](const FVector3d& OrigPos) { return StrokePlane.ToPlane(OrigPos, 2); },
 		[&MoveDirection](const FVector3d& OrigPos) { return MoveDirection; },
-		GetPropertySetAs<UMeshHeightSculptFlattenBrushOpProps>()->WhichSide,
-		BrushSpeedTuning, GetFalloff(),
-		Mesh, Stamp, Vertices, NewPositionsOut);
-}
-
-void UE::Geometry::FHeightEraseBrushOp::BeginStroke(const FDynamicMesh3* Mesh,
-	const FSculptBrushStamp& Stamp, const TArray<int32>& InitialVertices)
-{
-	ReferencePlane = CurrentOptions.ConstantReferencePlane;
-}
-
-void UE::Geometry::FHeightEraseBrushOp::ApplyStamp(const FDynamicMesh3* Mesh, 
-	const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut)
-{
-	using namespace HeightBrushesLocals;
-
-	if (IsSphereBrush())
-	{
-		const FVector3d& SphereCenter = SphereFrame.Origin;
-		FVector3d FallbackMoveVector = SphereFrame.Z();
-		double SphereRadius = GetPropertySetAs<UMeshHeightSculptEraseBrushOpProps>()->SphereRadius;
-
-		static const double BrushSpeedTuning = 2.0;
-
-		ApplyFlattenStamp(
-			[&SphereCenter, SphereRadius, &FallbackMoveVector](const FVector3d& OrigPos)
-			{
-				return ProjectOntoSphere(SphereCenter, SphereRadius, OrigPos, FallbackMoveVector);
-			},
-			[&SphereCenter, &FallbackMoveVector](const FVector3d& OrigPos)
-			{
-				return GetSphereMoveVector(SphereCenter, OrigPos, FallbackMoveVector);
-			},
-			GetPropertySetAs<UMeshHeightSculptFlattenBrushOpProps>()->WhichSide,
-			BrushSpeedTuning, GetFalloff(),
-			Mesh, Stamp, Vertices, NewPositionsOut);
-		return;
-	}
-	// else: plane brush
-
-	FVector3d MoveDirection = Stamp.LocalFrame.Z();
-
-	static const double BrushSpeedTuning = 2.0;
-
-	ApplyFlattenStamp(
-		// Destination is our reference plane
-		[this](const FVector3d& OrigPos) { return ReferencePlane.ToPlane(OrigPos, 2); },
-		[&MoveDirection](const FVector3d& OrigPos) { return MoveDirection; },
-		GetPropertySetAs<UMeshHeightSculptFlattenBrushOpProps>()->WhichSide,
-		BrushSpeedTuning, GetFalloff(),
+		WhichSide, BrushSpeedTuning, GetFalloff(),
 		Mesh, Stamp, Vertices, NewPositionsOut);
 }
 

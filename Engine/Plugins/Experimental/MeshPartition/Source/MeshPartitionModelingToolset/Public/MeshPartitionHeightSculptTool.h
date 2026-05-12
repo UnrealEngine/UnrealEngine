@@ -82,7 +82,6 @@ public:
 		HeightSculpt = (int32)EMeshVertexSculptBrushType::LastValue + 1,
 		HeightSmooth,
 		HeightFlatten,
-		HeightZero,
 		SlopeErode
 	};
 
