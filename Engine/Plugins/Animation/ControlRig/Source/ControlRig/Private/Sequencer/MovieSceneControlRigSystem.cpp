@@ -1124,7 +1124,7 @@ struct FEvaluateBaseControlRigs
 			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundObject))
 			{
 				UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance());
-				if (!AnimInstance)
+				if (!AnimInstance && !InOutBaseEvalData.bAnimMixerPoseProducer)
 				{
 					// The ControlRigLayerInstance may have been destroyed by pre-animated state
 					// restoration during PostInstantiation (e.g. when skeletal animation entities
@@ -1718,6 +1718,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 
 				OutBaseData.bIsActive = false;
 				OutBaseData.bHasWeight = bHasWeight;
+				OutBaseData.bAnimMixerPoseProducer = bAnimMixerPoseProducer;
 				OutBaseData.WeakControlRig = nullptr;
 
 				FMovieSceneSequenceID SequenceID = OptSequenceID ? *OptSequenceID : MovieSceneSequenceID::Root;

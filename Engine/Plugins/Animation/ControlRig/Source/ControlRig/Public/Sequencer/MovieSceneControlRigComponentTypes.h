@@ -77,6 +77,7 @@ struct FBaseControlRigEvalData
 	uint8 bIsActive : 1 = true;
 	uint8 bHasWeight : 1 = false;
 	uint8 bWasDoNotKey : 1 = false;
+	uint8 bAnimMixerPoseProducer : 1 = false;
 };
 
 /**
