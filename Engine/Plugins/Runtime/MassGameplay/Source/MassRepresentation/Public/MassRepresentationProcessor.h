@@ -97,6 +97,9 @@ class UMassVisualizationProcessor : public UMassRepresentationProcessor
 {
 	GENERATED_BODY()
 
+public:
+	UE_API UMassVisualizationProcessor();
+
 protected:
 
 	/** Configure the owned FMassEntityQuery instances to express processor's requirements */
