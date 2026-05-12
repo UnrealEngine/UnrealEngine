@@ -431,9 +431,7 @@ struct FHeightmapAccessor
 				Component->RequestHeightmapUpdate();
 			}
 
-			// Legacy foliage behavior: only snap foliage within the given bounds (non-edit-layer landscape behavior)
-			// instead of updating on per-landscape component basis
-			if (GetDefault<ULandscapeSettings>()->ShouldUseLegacyFoliageSnapUpdates())
+			if (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode() == EFoliageLandscapeSnappingMode::SnapUnderBrushOnly)
 			{
 				bool bHasAttachedFoliage = false;
 				for (ULandscapeComponent* Component : Components)
@@ -464,22 +462,16 @@ struct FHeightmapAccessor
 						}
 					}
 
-					LandscapeEdit.SetHeightData(X1, Y1, X2, Y2, Data, 0, /*InCalcNormals=*/ false);
-
 					const FMatrix44d LandscapeToWorld = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld().ToMatrixWithScale();
 
 					for (int32 Index = 0; Index < CollisionComponents.Num(); ++Index)
 					{
-						CollisionComponents[Index]->SnapFoliageInstances(
+						CollisionComponents[Index]->MarkAreaForSnapFoliageInstances(
 							PreUpdateLocalBoxes[Index].TransformBy(LandscapeToWorld).ExpandBy(1.0f));
 					}
-
-					// Early exit since data has been set already 
-					return;
 				}
 			}
 			
-			// Foliage will be snapped on a per-landscape component basis during the edit layers merge
 			LandscapeEdit.SetHeightData(X1, Y1, X2, Y2, Data, 0, /*InCalcNormals=*/ false);
 		}
 	}
