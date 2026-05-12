@@ -388,7 +388,7 @@ struct FPVDistributionParametricParams
 	{
 		SpacingRamp.InitializeLinearCurve();
 		AxilAngleRamp.InitializeLinearCurve();
-		ScaleRamp.InitializeLinearCurve();
+		ScaleRamp.InitializeLinearCurve(FVector2f(0.f, 1.f), FVector2f(1.f, 0.1f));
 	}
 
 	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0, ClampMax=100))
