@@ -539,6 +539,7 @@ class DeviceUnreal(Device):
     MEDIAPROFILE_CLASS_NAMES = (
         'MediaProfile',
         '/Script/MediaFrameworkUtilities.MediaProfile',
+        '/Script/MediaProfile.MediaProfile',  # module renamed in UE5
     )
 
     csettings: dict[str, Setting] = {
