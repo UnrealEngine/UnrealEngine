@@ -45,6 +45,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/LoadUtils.h"
 #include "Nodes/CONodeClipMeshWithMesh.h"
+#include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
 #include "Nodes/CONodeTransformInMesh.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -648,6 +649,10 @@ void FCustomizableObjectEditorViewportClient::ShowGizmoClipMesh(UCustomizableObj
 	{
 		TransformExternallyChangedDelegateHandle = NodeClipMeshWithMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
 	}
+	else if (UCONodeClipSkeletalMeshWithSkeletalMesh* NodeClipSkeletalMeshWithSkeletalMesh = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(ClipMeshNode.Get()))
+	{
+		TransformExternallyChangedDelegateHandle = NodeClipSkeletalMeshWithSkeletalMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
+	}
 	else if (UCONodeTransformInMesh* NodeTransformInMesh = Cast<UCONodeTransformInMesh>(ClipMeshNode.Get()))
 	{
 		TransformExternallyChangedDelegateHandle = NodeTransformInMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
@@ -657,13 +662,28 @@ void FCustomizableObjectEditorViewportClient::ShowGizmoClipMesh(UCustomizableObj
 		unimplemented();
 	}
 
+	UMaterial* TargetMaterial = ClipMeshMaterial.Get();
+	
 	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(&InClipMesh))
 	{
 		ClipMeshStaticMeshComp->SetStaticMesh(StaticMesh);
 		ClipMeshStaticMeshComp->SetVisibility(true);
 		ClipMeshStaticMeshComp->SetWorldTransform(*ClipMeshTransform);
 		ClipMeshStaticMeshComp->EmptyOverrideMaterials();
-		ClipMeshStaticMeshComp->SetMaterial(MaterialSlotIndex, ClipMeshMaterial.Get());
+		
+		if (MaterialSlotIndex >= 0)
+		{
+			ClipMeshStaticMeshComp->SetMaterial(MaterialSlotIndex, TargetMaterial);
+		}
+		else
+		{
+			const int32 StaticMaterialCount = StaticMesh->GetStaticMaterials().Num();
+			for (int32 SlotIndex = 0; SlotIndex < StaticMaterialCount; SlotIndex++)
+			{
+				ClipMeshStaticMeshComp->SetMaterial(SlotIndex, TargetMaterial);
+			}
+		}
+		
 		ClipMeshStaticMeshComp->SetSectionPreview(SectionIndex);
 	}
 	else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(&InClipMesh))
@@ -673,7 +693,20 @@ void FCustomizableObjectEditorViewportClient::ShowGizmoClipMesh(UCustomizableObj
 		ClipMeshSkeletalMeshComp->SetWorldTransform(*ClipMeshTransform);
 		ClipMeshSkeletalMeshComp->SetForcedLOD(LODIndex);
 		ClipMeshSkeletalMeshComp->EmptyOverrideMaterials();
-		ClipMeshSkeletalMeshComp->SetMaterial(MaterialSlotIndex, ClipMeshMaterial.Get());
+		
+		if (MaterialSlotIndex >= 0)
+		{
+			ClipMeshSkeletalMeshComp->SetMaterial(MaterialSlotIndex, TargetMaterial);
+		}
+		else
+		{
+			const int32 StaticMaterialCount = SkeletalMesh->GetNumMaterials();
+			for (int32 SlotIndex = 0; SlotIndex < StaticMaterialCount; SlotIndex++)
+			{
+				ClipMeshSkeletalMeshComp->SetMaterial(SlotIndex, TargetMaterial);
+			}
+		}
+		
 		ClipMeshSkeletalMeshComp->SetSectionPreview(SectionIndex);
 	}
 	else
@@ -717,6 +750,10 @@ void FCustomizableObjectEditorViewportClient::HideGizmoClipMesh()
 			else if (UCONodeClipMeshWithMesh* NodeClipMeshWithMesh = Cast<UCONodeClipMeshWithMesh>(ClipMeshNode.Get()))
 			{
 				NodeClipMeshWithMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
+			}
+			else if (UCONodeClipSkeletalMeshWithSkeletalMesh* NodeClipSkeletalMeshWithSkeletalMesh = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(ClipMeshNode.Get()))
+			{
+				NodeClipSkeletalMeshWithSkeletalMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
 			}
 			else if (UCONodeTransformInMesh* NodeTransformInMesh = Cast<UCONodeTransformInMesh>(ClipMeshNode.Get()))
 			{

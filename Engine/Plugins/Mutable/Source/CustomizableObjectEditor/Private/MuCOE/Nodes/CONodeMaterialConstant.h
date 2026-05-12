@@ -32,6 +32,7 @@ public:
 	// UCustomizableObjectNode interface
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
+	UPROPERTY()
 	FEdGraphPinReference MaterialPin;
 };
 

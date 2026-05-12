@@ -216,6 +216,7 @@ static const char* MutableNodeNames[] =
 	"SkeletalMeshVariation",
 	"SkeletalMeshTransform",
 	"SkeletalMeshTransformWithBone",
+	"SkeletalMeshClipWithSkeletalMesh",
 
 	"SkeletalMeshObject",
 	"SkeletalMeshObjectConvert",

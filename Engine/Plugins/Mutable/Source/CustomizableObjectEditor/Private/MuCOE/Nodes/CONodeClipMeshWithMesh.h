@@ -30,8 +30,14 @@ public:
 	virtual bool IsExperimental() const override;
 	
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	
+protected:
+
+	// UCustomizableObjectNode interface
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	
+public:
 	
 	/** Transform to apply to the clip mesh before clipping. */
 	UPROPERTY(EditAnywhere, Category = ClipMesh)

@@ -60,8 +60,9 @@
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuCOE/CompileRequest.h"
-#include "MuCOE/CustomizableObjectInstanceFactory.h"
 #include "MessageLogModule.h"
+#include "ActorFactories/ActorFactoryBasicShape.h"
+#include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
 #include "Nodes/CONodeTransformInMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectEditor)
@@ -904,39 +905,52 @@ void FCustomizableObjectEditor::ShowGizmoClipMesh(UCustomizableObjectNode& Node,
 	int32 LODIndex = 0;
 	int32 SectionIndex = 0;
 	int32 MaterialSlotIndex = 0;
-
-	if (const UEdGraphPin* ConnectedPin = FollowInputPin(MeshPin))
+	
+	// Try to get the CLipMesh from the preview mesh part of the UCONodeClipSkeletalMeshWithSkeletalMesh node. This is the only node with this functionality for now.
+	if (const UCONodeClipSkeletalMeshWithSkeletalMesh* ClipSkeletalMeshWithSkeletalMeshNode = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(&Node))
 	{
-		if (const UEdGraphNode* ConnectedNode = ConnectedPin->GetOwningNode())
+		ClipMesh = ClipSkeletalMeshWithSkeletalMeshNode->PreviewMesh;
+		LODIndex = ClipSkeletalMeshWithSkeletalMeshNode->PreviewMeshLOD;
+		SectionIndex = ClipSkeletalMeshWithSkeletalMeshNode->PreviewMeshSection;			// -1 Will show all sections
+		MaterialSlotIndex = ClipSkeletalMeshWithSkeletalMeshNode->PreviewMeshSection;		// -1 Will show all sections
+	}
+	
+	// No ClipMesh could be found. try getting it from the connected node
+	if (!ClipMesh)
+	{
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(MeshPin))
 		{
-			if (const UCustomizableObjectNodeStaticMesh* StaticMeshNode = Cast<UCustomizableObjectNodeStaticMesh>(ConnectedNode))
+			if (const UEdGraphNode* ConnectedNode = ConnectedPin->GetOwningNode())
 			{
-				ClipMesh = UE::Mutable::Private::LoadObject(StaticMeshNode->GetMesh());
-				StaticMeshNode->GetPinSection(*ConnectedPin, LODIndex, SectionIndex);
-				MaterialSlotIndex = SectionIndex;
-			}
-			else if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(ConnectedNode))
-			{
-				ClipMesh = UE::Mutable::Private::LoadObject(SkeletalMeshNode->GetMesh());
-				SkeletalMeshNode->GetPinSection(*ConnectedPin, LODIndex, SectionIndex);
-				MaterialSlotIndex = SkeletalMeshNode->GetSkeletalMaterialIndexFor(*ConnectedPin);
-			}
-			else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(ConnectedNode))
-			{
-				ClipMesh = TableNode->GetColumnDefaultAssetByType<UObject>(ConnectedPin);
-
-				TableNode->GetPinLODAndSection(ConnectedPin, LODIndex, SectionIndex);
-				MaterialSlotIndex = SectionIndex;
-
-				if (TableNode->GetPinMeshType(ConnectedPin) == ETableMeshPinType::SKELETAL_MESH)
+				if (const UCustomizableObjectNodeStaticMesh* StaticMeshNode = Cast<UCustomizableObjectNodeStaticMesh>(ConnectedNode))
 				{
-					MaterialSlotIndex = TableNode->GetDefaultSkeletalMaterialIndexFor(*ConnectedPin);
+					ClipMesh = UE::Mutable::Private::LoadObject(StaticMeshNode->GetMesh());
+					StaticMeshNode->GetPinSection(*ConnectedPin, LODIndex, SectionIndex);
+					MaterialSlotIndex = SectionIndex;
+				}
+				else if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(ConnectedNode))
+				{
+					ClipMesh = UE::Mutable::Private::LoadObject(SkeletalMeshNode->GetMesh());
+					SkeletalMeshNode->GetPinSection(*ConnectedPin, LODIndex, SectionIndex);
+					MaterialSlotIndex = SkeletalMeshNode->GetSkeletalMaterialIndexFor(*ConnectedPin);
+				}
+				else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(ConnectedNode))
+				{
+					ClipMesh = TableNode->GetColumnDefaultAssetByType<UObject>(ConnectedPin);
+
+					TableNode->GetPinLODAndSection(ConnectedPin, LODIndex, SectionIndex);
+					MaterialSlotIndex = SectionIndex;
+
+					if (TableNode->GetPinMeshType(ConnectedPin) == ETableMeshPinType::SKELETAL_MESH)
+					{
+						MaterialSlotIndex = TableNode->GetDefaultSkeletalMaterialIndexFor(*ConnectedPin);
+					}
 				}
 			}
 		}
 	}
-
-	if (ClipMesh && LODIndex >= 0 && MaterialSlotIndex >= 0)
+	
+	if (ClipMesh && LODIndex >= 0)
 	{
 		if (GizmoType != EGizmoType::ClipMesh)
 		{
@@ -974,7 +988,8 @@ void FCustomizableObjectEditor::HideGizmoClipMesh()
 		if (Node->IsA<UCustomizableObjectNodeModifierClipWithMesh>() ||
 			Node->IsA<UCustomizableObjectNodeModifierTransformInMesh>() ||
 			Node->IsA<UCONodeTransformInMesh>() ||
-			Node->IsA<UCONodeClipMeshWithMesh>())
+			Node->IsA<UCONodeClipMeshWithMesh>() ||
+			Node->IsA<UCONodeClipSkeletalMeshWithSkeletalMesh>())
 		{
 			GraphEditor->ClearSelectionSet();
 			break;
@@ -1596,6 +1611,15 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 		Objects.Add(*It);
 	}
 
+	// If the previously active node was one with a preview mesh (Clip Skeletal mesh with Skeletal Mesh) then clear its delegate
+	if (PreviouslySelectedNodeWithPreview)
+	{
+		check(PreviewMeshChangedDelegateHandle.IsValid());
+		PreviouslySelectedNodeWithPreview->PreviewMeshChangedDelegate.Remove(PreviewMeshChangedDelegateHandle);
+		
+		PreviouslySelectedNodeWithPreview = nullptr;
+	}
+	
 	// Standard details
 	if (ObjectDetailsView.IsValid())
 	{
@@ -1644,6 +1668,21 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 			if (const UEdGraphPin* CLipMeshPin = NodeClipMeshWithMesh->ClipMeshPin.Get())
 			{
 				ShowGizmoClipMesh(*NodeClipMeshWithMesh, &NodeClipMeshWithMesh->Transform, *CLipMeshPin);
+			}
+		}
+		else if (UCONodeClipSkeletalMeshWithSkeletalMesh* NodeClipSkeletalMeshWithSkeletalMesh = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(Objects[0]))
+		{
+			if (const UEdGraphPin* CLipSkeletalMeshPin = NodeClipSkeletalMeshWithSkeletalMesh->ClipSkeletalMeshPin.Get())
+			{
+				ShowGizmoClipMesh(*NodeClipSkeletalMeshWithSkeletalMesh, &NodeClipSkeletalMeshWithSkeletalMesh->Transform, *CLipSkeletalMeshPin);
+				
+				// Handle changes in the preview mesh or the preview mesh settings
+				PreviewMeshChangedDelegateHandle = NodeClipSkeletalMeshWithSkeletalMesh->PreviewMeshChangedDelegate.AddSP(this,
+					&FCustomizableObjectEditor::ShowGizmoClipMesh);
+				
+				// Keep a strong reference to this object so we ensure it is valid at least until we select another node or we close the editor.
+				// If we do not do this it may happen that the node gets removed 
+				PreviouslySelectedNodeWithPreview = TStrongObjectPtr<UCONodeClipSkeletalMeshWithSkeletalMesh>(NodeClipSkeletalMeshWithSkeletalMesh);
 			}
 		}
 		else if (UCustomizableObjectNodeModifierTransformInMesh* NodeModifierTransformInMesh = Cast<UCustomizableObjectNodeModifierTransformInMesh>(Objects[0]))

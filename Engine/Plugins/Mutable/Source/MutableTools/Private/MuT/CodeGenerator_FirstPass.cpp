@@ -3,13 +3,10 @@
 #include "MuT/CodeGenerator_FirstPass.h"
 
 #include "MuT/CodeGenerator.h"
-#include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/Parameters.h"
-#include "MuR/Platform.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpConstantBool.h"
 #include "MuT/ASTOpBoolEqualIntConst.h"
@@ -33,6 +30,9 @@
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
+#include "MuT/NodeSkeletalMeshModify.h"
+#include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshModify.h"
 
 namespace UE::Mutable::Private
 {
@@ -229,6 +229,14 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshTransformWithBone::GetStaticType())
 		{
 			Generate_SkeletalMeshTransformWithBone(static_cast<const NodeSkeletalMeshTransformWithBone*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshClipWithSkeletalMesh::GetStaticType())
+		{
+			Generate_SkeletalMeshClipSkeletalMesh(static_cast<const NodeSkeletalMeshClipWithSkeletalMesh*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshTransform::GetStaticType())
+		{
+			Generate_SkeletalMeshTransform(static_cast<const NodeSkeletalMeshTransform*>(Root));
 		}
 		else
 		{
@@ -646,6 +654,7 @@ namespace UE::Mutable::Private
 		}
 	}
 
+	
 	void FirstPassGenerator::Generate_SkeletalMeshVariation(const NodeSkeletalMeshVariation* InNode)
 	{
 		AddSkeletalMeshDataForNode(InNode);
@@ -1019,6 +1028,24 @@ namespace UE::Mutable::Private
 	}
 
 
+	void FirstPassGenerator::Generate_SkeletalMeshClipSkeletalMesh(const NodeSkeletalMeshClipWithSkeletalMesh* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->SourceSkeletalMesh.get());
+		Generate_Generic(InNode->ClipSkeletalMesh.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();
+	}
+
+	
 	void FirstPassGenerator::FConditionContext::Push(Ptr<ASTOp> InNewCondition, bool bStartLocalPath)
 	{
 		auto CombineConditions = [](Ptr<ASTOp> ConditionA, Ptr<ASTOp> ConditionB) -> Ptr<ASTOp>

@@ -112,6 +112,7 @@
 #include "MuR/External/TextureAdapter.h"
 #include "MuR/External/VectorAdapter.h"
 #include "Nodes/CONodeClipMeshWithMesh.h"
+#include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
 #include "Nodes/CONodeExternalOperation.h"
 #include "Nodes/CONodeExternalTypeParameter.h"
 #include "Nodes/CONodeRemoveMesh.h"
@@ -545,6 +546,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		};
 
 		AddNewNodeCategoryActionsFiltered(MeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Mesh), GeneralGrouping, Filter);
+	}
 		
 		if (EditorSettings->bEnableDeveloperOptions)
 		{
@@ -554,13 +556,12 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMorph>(),
 				ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshVariation>(),
 				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshTransformWithBone>(),
+				ContextMenuBuilder.CreateTemplateNode<UCONodeClipSkeletalMeshWithSkeletalMesh>(),
 			};
 			
 			AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh), GeneralGrouping, Filter);
 		}
 		
-	}
-	
 	{
 		UCustomizableObjectNode* TextureTemplateNodes[] =
 		{
@@ -749,16 +750,16 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		if (EditorSettings->bEnableDeveloperOptions)
 		{
 			{	// SK Switch
-				const FName PinCategory = PC_SkeletalMesh;
-
-				UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
-				NodeSwitch->PinType = PinCategory;
-
-				const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
-
-				AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
-			}
-
+			const FName PinCategory = PC_SkeletalMesh;
+			
+			UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
+			NodeSwitch->PinType = PinCategory;
+			
+			const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
+			
+			AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
+		}
+		
 			{	// SK Passthrough Switch
 				const FName PinCategory = PC_SkeletalMesh_Passthrough;
 

@@ -14,17 +14,12 @@
 #include "MuT/NodeLOD.h"
 #include "MuT/NodeModifier.h"
 #include "MuT/NodeModifierMeshClipDeform.h"
-#include "MuT/NodeModifierMeshClipMorphPlane.h"
-#include "MuT/NodeModifierMeshClipWithMesh.h"
-#include "MuT/NodeModifierMeshClipWithUVMask.h"
-#include "MuT/NodeModifierSurfaceEdit.h"
 #include "MuT/NodeObjectGroup.h"
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
-#include "MuT/NodeMaterialParameter.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ErrorLog.h"
 #include "Async/Mutex.h"
@@ -40,6 +35,8 @@ namespace UE::Mutable::Private
 	class NodeSkeletalMeshObjectSwitch;
 	class NodeSkeletalMeshTransform;
 	class NodeSkeletalMeshTransformWithBone;
+	class NodeSkeletalMeshModify;
+	class NodeSkeletalMeshClipWithSkeletalMesh;
 	class FLayout;
 	class NodeSkeletalMeshMerge;
 	class NodeSkeletalMeshMorph;
@@ -168,6 +165,7 @@ namespace UE::Mutable::Private
 		void Generate_ObjectGroup(const NodeObjectGroup*);
 		void Generate_SkeletalMesObjectConvert(const NodeSkeletalMeshObjectConvert*);
 		void Generate_SkeletalMesObjectSwitch(const NodeSkeletalMeshObjectSwitch*);
+		void Generate_SkeletalMeshClipSkeletalMesh(const NodeSkeletalMeshClipWithSkeletalMesh*);
 
 		void AddSkeletalMeshDataForNode(const NodeSkeletalMesh*);
 
