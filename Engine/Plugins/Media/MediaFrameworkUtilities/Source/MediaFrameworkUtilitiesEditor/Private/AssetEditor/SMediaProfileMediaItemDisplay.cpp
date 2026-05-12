@@ -3,6 +3,7 @@
 
 #include "SMediaProfileMediaItemDisplay.h"
 
+#include "IMediaProfileModule.h"
 #include "LevelEditorViewport.h"
 #include "MediaFrameworkWorldSettingsAssetUserData.h"
 #include "MediaPlayer.h"
@@ -645,7 +646,12 @@ public:
 		MediaProfile = InMediaProfile;
 		MediaOutputIndex = MediaProfile->FindMediaOutputIndex(OutputInfo.MediaOutput);
 
-		ViewportClient = StaticCastSharedPtr<FLevelEditorViewportClient>(InMediaProfile->GetPlaybackManager()->GetOrCreateManagedViewportFromIndex(MediaOutputIndex, OutputInfo.ViewMode, this));
+		IMediaProfileModule& MediaProfileModule = FModuleManager::GetModuleChecked<IMediaProfileModule>("MediaProfile");
+		TSharedPtr<FViewportClient> ManagedViewport = InMediaProfile->GetPlaybackManager()->GetOrCreateManagedViewportFromIndex(MediaOutputIndex, OutputInfo.ViewMode, this);
+		if (ManagedViewport.IsValid() && MediaProfileModule.CanCaptureWithLevelEditorViewportClients())
+		{
+			ViewportClient = StaticCastSharedPtr<FLevelEditorViewportClient>(ManagedViewport);
+		}
 
 		FEditorDelegates::PostPIEStarted.AddSP(this, &SMediaCaptureViewportImage::OnPostPIEStarted);
 		FEditorDelegates::PrePIEEnded.AddSP(this, &SMediaCaptureViewportImage::OnPrePIEEnded);
@@ -838,7 +844,7 @@ private:
 	int32 MediaOutputIndex = INDEX_NONE;
 
 	/** The viewport client being used by the media output for capture */
-	TSharedPtr<FLevelEditorViewportClient> ViewportClient;
+	TSharedPtr<FLevelEditorViewportClient> ViewportClient = nullptr;
 
 	/** List of actors that can function as cameras for the viewport capture */
 	TArray<TWeakObjectPtr<AActor>> LockedActors;
@@ -1147,8 +1153,11 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 			ViewportImage->QueueViewportSizeChange(TargetSize);
 			ImageWidget = ViewportImage;
 			
-			FShowFlagMenuCommands::Get().BindCommands(*ShowFlagsCommandList.Get(), ViewportImage->GetViewportClient());
-			bDisplayShowFlags = true;
+			if (TSharedPtr<FLevelEditorViewportClient> ViewportClient = ViewportImage->GetViewportClient())
+			{
+				FShowFlagMenuCommands::Get().BindCommands(*ShowFlagsCommandList.Get(), ViewportClient);
+				bDisplayShowFlags = true;
+			}
 
 			// Sync the viewport's color channel mask settings with the saved settings in the editor config
 			if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())

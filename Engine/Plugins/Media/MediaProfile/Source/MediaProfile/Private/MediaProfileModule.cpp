@@ -14,6 +14,7 @@
 
 #if WITH_EDITOR
 #include "ISettingsModule.h"
+#include "LevelEditor.h"
 #endif //WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "FMediaProfileModule"
@@ -122,12 +123,32 @@ void FMediaProfileModule::StartupModule()
 {	
 	RegisterSettings();
 	ApplyStartupMediaProfile();
+
+#if WITH_EDITOR
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	bIsLevelEditorInitialized = LevelEditorModule.GetFirstLevelEditor().IsValid();
+	OnLevelEditorCreatedHandle = LevelEditorModule.OnLevelEditorCreated().AddLambda(
+		[this](TSharedPtr<ILevelEditor> InLevelEditor)
+		{
+			bIsLevelEditorInitialized = true;
+		}
+	);
+#endif
 }
 
 void FMediaProfileModule::ShutdownModule()
 {
 	UnregisterSettings();
 	RemoveStartupMediaProfile();
+	
+#if WITH_EDITOR
+	bIsLevelEditorInitialized = false;
+	if (OnLevelEditorCreatedHandle.IsValid())
+	{
+		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		LevelEditorModule.OnLevelEditorCreated().Remove(OnLevelEditorCreatedHandle);
+	}
+#endif
 }
 
 void FMediaProfileModule::RegisterSettings()

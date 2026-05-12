@@ -600,12 +600,15 @@ public:
 				MenuBuilder.AddMenuEntry(LOCTEXT("MediaCaptureCurrentViewportMethod", "Current Viewport"),
 					LOCTEXT("MediaCaptureCurrentViewportMethodToolTip", "Capture from the current viewport"),
 					FSlateIcon(),
-					FUIAction(FExecuteAction::CreateSP(this, &SMediaCaptureMethodComboButton::OnCurrentViewportMethodSelected)));
+					FUIAction(FExecuteAction::CreateSP(this, &SMediaCaptureMethodComboButton::OnCurrentViewportMethodSelected),
+						FCanExecuteAction::CreateStatic(&MediaProfilePlaybackManager::IsActiveViewportCaptureAllowed)));
 				
 				MenuBuilder.AddMenuEntry(LOCTEXT("MediaCaptureViewportMethod", "Media Viewport"),
 					LOCTEXT("MediaCaptureViewportMethodToolTip", "Capture from a viewport"),
 					FSlateIcon(),
-					FUIAction(FExecuteAction::CreateSP(this, &SMediaCaptureMethodComboButton::OnViewportMethodSelected)));
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SMediaCaptureMethodComboButton::OnViewportMethodSelected),
+						FCanExecuteAction::CreateStatic(&MediaProfilePlaybackManager::IsManagedViewportCaptureAllowed)));
 
 				MenuBuilder.AddMenuEntry(LOCTEXT("MediaCaptureRenderTargetMethod", "Render Target"),
 					LOCTEXT("MediaCaptureRenderTargetMethodToolTip", "Capture from a render target"),
@@ -1612,7 +1615,7 @@ void FMediaProfileMediaOutputDetailCustomization::SetMediaObject(UMediaOutput* I
 	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, InOriginalMediaObject, UpdateMediaOutputRef);
 	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, InOriginalMediaObject, UpdateMediaOutputRef);
 
-	if (!bHasExistingCaptureInfo)
+	if (!bHasExistingCaptureInfo && MediaProfilePlaybackManager::IsActiveViewportCaptureAllowed())
 	{
 		CaptureSettings->CurrentViewportMediaOutput.MediaOutput = InNewMediaObject;
 	}

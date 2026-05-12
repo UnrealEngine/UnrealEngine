@@ -17,6 +17,7 @@ public:
 	virtual void ShutdownModule() override;
 	
 	virtual IMediaProfileManager& GetProfileManager() override { return MediaProfileManager;}
+	virtual bool CanCaptureWithLevelEditorViewportClients() override { return bIsLevelEditorInitialized;}
 	
 private:
 	void RegisterSettings();
@@ -29,6 +30,10 @@ private:
 	void FixupRedirectedConfigs();
 	
 private:
+	/** Keeps track of whether the level editor module has been initialized and can be used for media capture */
+	bool bIsLevelEditorInitialized = false;
+	
 	FMediaProfileManager MediaProfileManager;
 	FDelegateHandle InitHandle;
+	FDelegateHandle OnLevelEditorCreatedHandle;
 };

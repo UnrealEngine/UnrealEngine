@@ -3,6 +3,7 @@
 
 #include "Profile/MediaProfilePlaybackManager.h"
 
+#include "IMediaProfileModule.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "MediaCapture.h"
 #include "MediaOutput.h"
@@ -12,6 +13,7 @@
 #include "TimerManager.h"
 #include "ViewportClient.h"
 #include "Engine/Engine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "Profile/MediaProfile.h"
 #include "Slate/SceneViewport.h"
@@ -30,8 +32,18 @@ namespace MediaProfilePlaybackManager
 	const FString DefaultMediaTexturesPath = TEXT("/MediaFrameworkUtilities/DefaultMediaTextures");
 	const FString DefaultMediaTextureName = TEXT("MediaProfileTexture");
 
+	/** Common interface for all types of media capture viewport clients */
+	class IMediaCaptureViewportClient : public TSharedFromThis<IMediaCaptureViewportClient>
+	{
+	public:
+		virtual ~IMediaCaptureViewportClient() = default;
+	
+		virtual void SetPIE(bool bInIsPIE) = 0;
+		virtual TSharedRef<FViewportClient> AsViewportClient() = 0;
+	};
+	
 #if WITH_EDITOR
-	class FMediaCaptureEditorViewportClient : public FLevelEditorViewportClient
+	class FMediaCaptureEditorViewportClient : public FLevelEditorViewportClient, public IMediaCaptureViewportClient
 	{
 	private:
 		using Super = FLevelEditorViewportClient;
@@ -78,7 +90,7 @@ namespace MediaProfilePlaybackManager
 			return Super::GetWorld();
 		}
 
-		void SetPIE(bool bInIsPIE)
+		virtual void SetPIE(bool bInIsPIE) override
 		{
 			FWorldContext* PIEWorldContext = GEditor->GetPIEWorldContext();
 			if (bInIsPIE)
@@ -114,16 +126,22 @@ namespace MediaProfilePlaybackManager
 			}
 		}
 
+		virtual TSharedRef<FViewportClient> AsViewportClient() override
+		{
+			return SharedThis(this);
+		}
+
 	private:
 		EViewModeIndex ViewModeIndex;
 	};
-#else
-	// TODO: If media capture in a Game build ever becomes supported, this should be filled out as appropriate
-	class FMediaCaptureGameViewportClient : public FCommonViewportClient
-	{
-		
-	};
 #endif
+
+	// TODO: If media capture in a Game build ever becomes supported, this should be filled out as appropriate
+	class FMediaCaptureGameViewportClient : public FCommonViewportClient, public IMediaCaptureViewportClient
+	{
+		virtual void SetPIE(bool bInIsPIE) override { }
+		virtual TSharedRef<FViewportClient> AsViewportClient() override { return SharedThis(this); }
+	};
 
 	/** Stores and manages all the necessary objects for a managed capture viewport */
 	class FManagedViewport
@@ -133,7 +151,7 @@ namespace MediaProfilePlaybackManager
 		TWeakObjectPtr<UMediaOutput> MediaOutput;
 
 		/** The viewport client of the viewport */
-		TSharedPtr<FViewportClient> ViewportClient;
+		TSharedPtr<IMediaCaptureViewportClient> ViewportClient;
 
 		/** The viewport being managed */
 		TSharedPtr<FSceneViewport> Viewport;
@@ -157,25 +175,31 @@ namespace MediaProfilePlaybackManager
 		TSharedPtr<FManagedViewport> ManagedViewport = MakeShared<FManagedViewport>(InMediaOutput);
 		
 #if WITH_EDITOR
-		TSharedPtr<FMediaCaptureEditorViewportClient> ViewportClient = MakeShared<FMediaCaptureEditorViewportClient>(InViewMode);
+		IMediaProfileModule& MediaProfileModule = FModuleManager::GetModuleChecked<IMediaProfileModule>("MediaProfile");
+		if (MediaProfileModule.CanCaptureWithLevelEditorViewportClients())
+		{
+			TSharedPtr<FMediaCaptureEditorViewportClient> ViewportClient = MakeShared<FMediaCaptureEditorViewportClient>(InViewMode);
 		
-		ManagedViewport->ViewportClient = ViewportClient;
-		ManagedViewport->ViewportWidget = SNew(SViewport)
-			.RenderDirectlyToWindow(false)
-			.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
-			.EnableGammaCorrection(false)
-			.EnableBlending(false);
+			ManagedViewport->ViewportClient = ViewportClient;
+			ManagedViewport->ViewportWidget = SNew(SViewport)
+				.RenderDirectlyToWindow(false)
+				.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
+				.EnableGammaCorrection(false)
+				.EnableBlending(false);
 
-		ManagedViewport->Viewport = MakeShared<FSceneViewport>(ViewportClient, ManagedViewport->ViewportWidget);
-		ManagedViewport->ViewportWidget->SetViewportInterface(ManagedViewport->Viewport.ToSharedRef());
+			ManagedViewport->Viewport = MakeShared<FSceneViewport>(ViewportClient, ManagedViewport->ViewportWidget);
+			ManagedViewport->ViewportWidget->SetViewportInterface(ManagedViewport->Viewport.ToSharedRef());
 
-		ViewportClient->Viewport = ManagedViewport->Viewport.Get();
-#else
-		TSharedPtr<FMediaCaptureGameViewportClient> ViewportClient = MakeShared<FMediaCaptureGameViewportClient>();
-
-		ManagedViewport->ViewportClient = ViewportClient;
-		ManagedViewport->Viewport = MakeShared<FSceneViewport>(ViewportClient, nullptr);
+			ViewportClient->Viewport = ManagedViewport->Viewport.Get();
+		}
+		else
 #endif
+		{
+			TSharedPtr<FMediaCaptureGameViewportClient> ViewportClient = MakeShared<FMediaCaptureGameViewportClient>();
+
+			ManagedViewport->ViewportClient = ViewportClient;
+			ManagedViewport->Viewport = MakeShared<FSceneViewport>(ViewportClient, nullptr);
+		}
 
 		return ManagedViewport;
 	}
@@ -342,6 +366,32 @@ namespace MediaProfilePlaybackManager
 		} CachedViewportFlags;
 #endif
 	};
+}
+
+bool MediaProfilePlaybackManager::IsActiveViewportCaptureAllowed()
+{
+	static TOptional<bool> bAllowActiveViewportCapture;
+	if (!bAllowActiveViewportCapture.IsSet())
+	{
+		// If the config param does not exist in the ini, default to true
+		bool bConfigValue = true;
+		GConfig->GetBool(TEXT("MediaProfile"), TEXT("bAllowActiveViewportCapture"), bConfigValue, GEngineIni);
+		bAllowActiveViewportCapture = bConfigValue;
+	}
+	return bAllowActiveViewportCapture.Get(true);
+}
+
+bool MediaProfilePlaybackManager::IsManagedViewportCaptureAllowed()
+{
+	static TOptional<bool> bAllowManagedViewportCapture;
+	if (!bAllowManagedViewportCapture.IsSet())
+	{
+		// If the config param does not exist in the ini, default to true
+		bool bConfigValue = true;
+		GConfig->GetBool(TEXT("MediaProfile"), TEXT("bAllowManagedViewportCapture"), bConfigValue, GEngineIni);
+		bAllowManagedViewportCapture = bConfigValue;
+	}
+	return bAllowManagedViewportCapture.Get(true);
 }
 
 UMediaProfilePlaybackManager::UMediaProfilePlaybackManager(const FObjectInitializer& ObjectInitializer)
@@ -634,6 +684,11 @@ TSharedPtr<FViewportClient> UMediaProfilePlaybackManager::GetOrCreateManagedView
 		return nullptr;
 	}
 	
+	if (!IsManagedViewportCaptureAllowed())
+	{
+		return nullptr;
+	}
+
 	int32 ExistingViewportIndex = ManagedOutputViewports.IndexOfByPredicate([MediaOutput](const TSharedPtr<FManagedViewport>& InManagedViewport)
 	{
 		return InManagedViewport->MediaOutput == MediaOutput;
@@ -646,7 +701,7 @@ TSharedPtr<FViewportClient> UMediaProfilePlaybackManager::GetOrCreateManagedView
 			ManagedOutputViewports[ExistingViewportIndex]->Consumers.Add(Consumer);
 		}
 		
-		return ManagedOutputViewports[ExistingViewportIndex]->ViewportClient;
+		return ManagedOutputViewports[ExistingViewportIndex]->ViewportClient->AsViewportClient();
 	}
 
 #if WITH_EDITOR
@@ -666,7 +721,7 @@ TSharedPtr<FViewportClient> UMediaProfilePlaybackManager::GetOrCreateManagedView
 
 	ManagedOutputViewports.Add(NewManagedViewport);
 
-	return NewManagedViewport->ViewportClient;
+	return NewManagedViewport->ViewportClient->AsViewportClient();
 }
 
 TSharedPtr<FViewportClient> UMediaProfilePlaybackManager::GetOrCreateManagedViewport(UMediaOutput* InMediaOutput, EViewModeIndex InViewMode, void* Consumer)
@@ -747,6 +802,11 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenManagedViewportOutputFromIndex(
 	{
 		return nullptr;
 	}
+
+	if (!IsManagedViewportCaptureAllowed())
+	{
+		return nullptr;
+	}
 	
 	int32 ManagedViewportIndex = ManagedOutputViewports.IndexOfByPredicate([MediaOutput](const TSharedPtr<FManagedViewport>& InManagedViewport)
 	{
@@ -819,6 +879,11 @@ TSharedPtr<FSceneViewport> UMediaProfilePlaybackManager::GetActiveViewportFromIn
 		return nullptr;
 	}
 	
+	if (!IsActiveViewportCaptureAllowed())
+	{
+		return nullptr;
+	}
+
 	// First, look for any stored viewports that are actively being captured for the media output, and return that if one is found
 	int32 ActiveViewportIndex = ActiveOutputViewports.IndexOfByPredicate([MediaOutput](const TSharedPtr<FActiveViewport>& InViewport)
 	{
@@ -874,6 +939,11 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenActiveViewportOutputFromIndex(i
 		return nullptr;
 	}
 	
+	if (!IsActiveViewportCaptureAllowed())
+	{
+		return nullptr;
+	}
+
 	UMediaCapture* MediaCapture = FindOrCreateMediaCaptureForIndex(InMediaOutputIndex);
 	if (!IsValid(MediaCapture))
 	{
@@ -1636,9 +1706,9 @@ void UMediaProfilePlaybackManager::OnPostPIEStarted(bool bIsSimulating)
 	
 	for (const TSharedPtr<FManagedViewport>& ManagedViewport : ManagedOutputViewports)
 	{
-		if (TSharedPtr<FMediaCaptureEditorViewportClient> ViewportClient = StaticCastSharedPtr<FMediaCaptureEditorViewportClient>(ManagedViewport->ViewportClient))
+		if (ManagedViewport->ViewportClient.IsValid())
 		{
-			ViewportClient->SetPIE(true);
+			ManagedViewport->ViewportClient->SetPIE(true);
 		}
 	}
 }
@@ -1649,9 +1719,9 @@ void UMediaProfilePlaybackManager::OnPrePIEEnded(bool bIsSimulating)
 	
 	for (const TSharedPtr<FManagedViewport>& ManagedViewport : ManagedOutputViewports)
 	{
-		if (TSharedPtr<FMediaCaptureEditorViewportClient> ViewportClient = StaticCastSharedPtr<FMediaCaptureEditorViewportClient>(ManagedViewport->ViewportClient))
+		if (ManagedViewport->ViewportClient.IsValid())
 		{
-			ViewportClient->SetPIE(false);
+			ManagedViewport->ViewportClient->SetPIE(false);
 		}
 	}
 }
