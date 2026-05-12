@@ -98,6 +98,12 @@ void UE::MeshPartition::FToggleableConstraintNameCustomization::CustomizeChildre
 		.OnSelectionChanged(SSearchableComboBox::FOnSelectionChanged::CreateSPLambda(StructHandle,
 			[NameHandle](TSharedPtr<FString> InSelectedItem, ESelectInfo::Type SelectInfo)
 		{
+			// Ignore programmatic selection changes; only write back on
+			// genuine user input from the dropdown.
+			if (SelectInfo == ESelectInfo::Direct)
+			{
+				return;
+			}
 			FName NewName(**InSelectedItem);
 			NameHandle->SetValue(NewName);
 		}))
@@ -151,7 +157,21 @@ void UE::MeshPartition::FToggleableConstraintNameCustomization::ReinitializeOpti
 	}
 
 	FName CurrentName;
-	NameHandle->GetValue(CurrentName);
+	const FPropertyAccess::Result GetValueResult = NameHandle->GetValue(CurrentName);
+
+	// When multiple objects are selected with different values, GetValue returns
+	// MultipleValues and leaves CurrentName at its default (NAME_None). We must
+	// not propagate that bogus None into the combo box or it will appear as if
+	// the property is unset.
+	if (GetValueResult == FPropertyAccess::MultipleValues)
+	{
+		if (ComboBox)
+		{
+			ComboBox->RefreshOptions();
+		}
+		return;
+	}
+
 	// None is always a valid option (we'll look for others later)
 	bCurrentNameIsValidOption = CurrentName.IsNone();
 
@@ -178,11 +198,11 @@ void UE::MeshPartition::FToggleableConstraintNameCustomization::ReinitializeOpti
 		if (ExistingOption)
 		{
 			bCurrentNameIsValidOption = true;
-			ComboBox->SetSelectedItem(*ExistingOption);
+			ComboBox->SetSelectedItem(*ExistingOption, ESelectInfo::Direct);
 		}
 		else
 		{
-			ComboBox->SetSelectedItem(MakeShared<FString>(CurrentNameString));
+			ComboBox->SetSelectedItem(MakeShared<FString>(CurrentNameString), ESelectInfo::Direct);
 		}
 	}
 }
