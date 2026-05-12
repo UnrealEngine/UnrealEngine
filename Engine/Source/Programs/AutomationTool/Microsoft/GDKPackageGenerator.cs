@@ -1112,7 +1112,7 @@ namespace AutomationUtils.GDK
 			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType, SC.CustomConfig);
 
 			IReadOnlyDictionary<string, GDKBundleSettings> InstallBundles = null;
-			if (BundleUtils.HasPlatformBundleSource(SC.RawProjectPath.Directory, SC.StageTargetPlatform.PlatformType, SC.CustomConfig))
+			if (BundleUtils.HasPlatformBundleSource(SC.RawProjectPath.Directory, SC.StageTargetPlatform.PlatformType, SC.CustomConfig) || BundleUtils.HasPlatformDLCBundleSource(SC.RawProjectPath.Directory, SC.StageTargetPlatform.PlatformType, SC.CustomConfig))
 			{
 				Logger.LogInformation("Using Intelligent Delivery Chunk mappings from install bundle config.");
 
