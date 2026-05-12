@@ -56,6 +56,11 @@ public:
 	TSharedRef<SWidget> CreateSortMenuWidget();
 	void SetSortMode(ESortMode NewMode);
 	bool IsSortMode(ESortMode Mode) const { return SortMode == Mode; }
+	TSharedRef<SWidget> CreateFilterOptionsMenuWidget();
+	void ToggleInvertFilter();
+	bool IsInvertFilterEnabled() const { return bInvertFilter; }
+	void ToggleDisableFilter();
+	bool IsDisableFilterEnabled() const { return bDisableFilter; }
 	void OnFilterTextChanged(const FText& Text);
 	FText GetFilterText() const;
 	FText GetHighlightText(FText InName) const;
@@ -113,6 +118,8 @@ protected:
 	FDelegateHandle InvalidationHandle;
 
 	ESortMode SortMode = ESortMode::Alphabetical;
+	bool bInvertFilter = false;
+	bool bDisableFilter = false;
 
 	// Commands
 	TSharedPtr<FUICommandList> CommandList;
