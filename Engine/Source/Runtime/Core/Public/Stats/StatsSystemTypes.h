@@ -47,6 +47,8 @@
 
 #if STATS
 
+#include "Misc/ScopeLock.h"
+
 class FThreadStats;
 template <typename T> struct TIsPODType;
 
@@ -1453,6 +1455,13 @@ class FEndOfPipeStats : private FThreadStats
 {
 	static CORE_API FEndOfPipeStats EndOfPipeStats;
 
+	// Serializes producers writing to the singleton's inherited Packet.
+	// Multiple workers (RHI submission thread + task-graph EOP tasks) call
+	// AddMessage on this instance; without this lock the chunked array writes
+	// race and produce torn FStatMessages that fail the DummyAlwaysOne check
+	// in FStatsThreadState::ProcessNonFrameStats.
+	FTransactionallySafeCriticalSection PacketCriticalSection;
+
 	FEndOfPipeStats()
 		: FThreadStats(EThreadType::EndOfPipe)
 	{}
@@ -1468,12 +1477,14 @@ public:
 	{
 		if (!InStatName.IsNone() && WillEverCollectData() && IsThreadingReady())
 		{
+			UE::TScopeLock Lock(PacketCriticalSection);
 			FThreadStats::AddMessageInner(InStatName, InStatOperation, Value, bIsCycle);
 		}
 	}
 
 	void Flush()
 	{
+		UE::TScopeLock Lock(PacketCriticalSection);
 		FThreadStats::Flush(false, true);
 	}
 };
