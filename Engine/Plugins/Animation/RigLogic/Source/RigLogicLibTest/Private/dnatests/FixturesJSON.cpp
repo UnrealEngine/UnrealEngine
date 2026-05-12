@@ -14,7 +14,7 @@ const char* jsonDNA = "{\n\
     },\n\
     \"version\": {\n\
         \"generation\": 2,\n\
-        \"version\": 7\n\
+        \"version\": 8\n\
     },\n\
     \"index\": {\n\
         \"entries\": [{\n\
@@ -246,6 +246,9 @@ const char* jsonDNA = "{\n\
             \"x\": 1,\n\
             \"y\": 1,\n\
             \"z\": 1\n\
+        },\n\
+        \"faceWindingOrder\": {\n\
+            \"value\": 0\n\
         }\n\
     }\n\
 }";

@@ -81,6 +81,10 @@ public:
         return {};
     }
 
+    FaceWindingOrder getFaceWindingOrder() const override {
+        return {};
+    }
+
     std::uint16_t getLODCount() const override {
         return {};
     }

@@ -37,6 +37,7 @@ public:
 	FCoordinateSystem GetCoordinateSystem() const override;
 	ERotationSequence GetRotationSequence() const override;
 	FRotationSign GetRotationSign() const override;
+	EFaceWindingOrder GetFaceWindingOrder() const override;
 	uint16 GetLODCount() const override;
 	uint16 GetDBMaxLOD() const override;
 	FString GetDBComplexity() const override;
@@ -334,6 +335,12 @@ FRotationSign FDNAReader<TWrappedReader>::GetRotationSign() const
 		};
 	const dna::RotationSign RotationSigns = ReaderPtr->getRotationSign();
 	return FRotationSign{ ConvertRotationDir(RotationSigns.x), ConvertRotationDir(RotationSigns.y), ConvertRotationDir(RotationSigns.z) };
+}
+
+template <class TWrappedReader>
+EFaceWindingOrder FDNAReader<TWrappedReader>::GetFaceWindingOrder() const
+{
+	return static_cast<EFaceWindingOrder>(ReaderPtr->getFaceWindingOrder());
 }
 
 template <class TWrappedReader>

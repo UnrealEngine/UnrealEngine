@@ -7,6 +7,8 @@
 #include "Input/Reply.h"
 #include "DNACommon.h"
 
+template <typename OptionType> class SComboBox;
+
 class FCoordinateSystemCustomization : public IPropertyTypeCustomization
 {
 public:
@@ -19,13 +21,23 @@ private:
 	/** Read the current committed values from the property handles */
 	void ReadFromProperty();
 
+	/** Push the current staged values into the combo boxes' selected-item state */
+	void RefreshComboSelections();
+
+	/** Look up the shared options pointer for a given direction (combo box compares by pointer) */
+	TSharedPtr<FString> FindOption(EDirection Dir) const;
+
 	/** Is the staged state different from the committed property? */
 	bool HasPendingChanges() const;
 
-	/** Is the staged coordinate system valid? (3 distinct spatial dimensions) */
+	/** Is the staged coordinate system valid? (3 distinct spatial dimensions, no indeterminate axes) */
 	bool IsValid() const;
 
 	FReply OnApplyClicked();
+
+	/** Reset-to-default override hooks */
+	bool IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> Handle) const;
+	void OnResetToDefault(TSharedPtr<IPropertyHandle> Handle);
 
 	TSharedRef<SWidget> GenerateDirectionWidget(TSharedPtr<FString> InItem);
 	FText GetCurrentText(int32 AxisIndex) const;
@@ -37,8 +49,14 @@ private:
 	/** Child handles for XAxis, YAxis, ZAxis */
 	TSharedPtr<IPropertyHandle> AxisHandles[3];
 
+	/** Combo box widgets for XAxis, YAxis, ZAxis (kept so we can sync their selected item with StagedAxes) */
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> AxisCombos[3];
+
 	/** Staged values (local edits before Apply) */
 	EDirection StagedAxes[3] = { EDirection::Left, EDirection::Front, EDirection::Up };
+
+	/** Per-axis indeterminate flag (set when GetValue returns MultipleValues across a multi-select) */
+	bool bIndeterminate[3] = { false, false, false };
 
 	/** Options for the combo boxes */
 	TArray<TSharedPtr<FString>> DirectionOptions;

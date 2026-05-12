@@ -5594,12 +5594,12 @@ const Matrix<float> DecodedV26::solverRawControlValues{
     {
         // Solver 0
         // Pose 0 (RA)
-        2.0f,  // Raw control index 11
-        0.0f,  // Raw control index 12
-               // Pose 1 (RB)
-        1.0f,  // Raw control index 11
-        1.0f,  // Raw control index 12
-               // Pose 2 (RC)
+        2.0f,   // Raw control index 11
+        0.0f,   // Raw control index 12
+                // Pose 1 (RB)
+        1.0f,   // Raw control index 11
+        1.0f,   // Raw control index 12
+                // Pose 2 (RC)
         3.0f,   // Raw control index 11
         -3.0f,  // Raw control index 12
     },
@@ -5613,12 +5613,12 @@ const Matrix<float> DecodedV26::solverRawControlValues{
     {
         // Solver 2
         // Pose 0 (RF)
-        2.0f,  // Raw control index 22
-        0.0f,  // Raw control index 23
-               // Pose 1 (RG)
-        1.0f,  // Raw control index 22
-        1.0f,  // Raw control index 23
-               // Pose 2 (RH)
+        2.0f,   // Raw control index 22
+        0.0f,   // Raw control index 23
+                // Pose 1 (RG)
+        1.0f,   // Raw control index 22
+        1.0f,   // Raw control index 23
+                // Pose 2 (RH)
         3.0f,   // Raw control index 22
         -3.0f,  // Raw control index 23
     },

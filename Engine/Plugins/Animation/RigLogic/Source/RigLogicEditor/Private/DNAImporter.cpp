@@ -62,6 +62,7 @@ static FDNAConfig AutoDetectDNAConfig(const FString& Path)
 		DNAConfig.CoordinateSystem = LegacyConfig.CoordinateSystem;
 		DNAConfig.RotationSign = LegacyConfig.RotationSign;
 		DNAConfig.RotationSequence = LegacyConfig.RotationSequence;
+		DNAConfig.FaceWindingOrder = LegacyConfig.FaceWindingOrder;
 	}
 	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 	return DNAConfig;

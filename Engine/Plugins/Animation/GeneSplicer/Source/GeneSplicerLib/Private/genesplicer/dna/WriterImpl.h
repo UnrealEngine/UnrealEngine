@@ -72,6 +72,7 @@ public:
     void setCoordinateSystem(CoordinateSystem system) override;
     void setRotationSequence(RotationSequence rotationSequence) override;
     void setRotationSign(const RotationSign& rotationSign) override;
+    void setFaceWindingOrder(FaceWindingOrder faceWindingOrder) override;
     void setLODCount(std::uint16_t lodCount) override;
     void setDBMaxLOD(std::uint16_t lod) override;
     void setDBComplexity(const char* name) override;
@@ -427,6 +428,11 @@ inline void WriterImpl<TWriterBase>::setRotationSequence(RotationSequence rotati
 template<class TWriterBase>
 inline void WriterImpl<TWriterBase>::setRotationSign(const RotationSign& rotationSign) {
     dna.descriptorExt.rotationSign = rotationSign;
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setFaceWindingOrder(FaceWindingOrder faceWindingOrder) {
+    dna.descriptorExt.faceWindingOrder = faceWindingOrder;
 }
 
 template<class TWriterBase>

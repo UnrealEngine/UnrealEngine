@@ -13,6 +13,7 @@
 #include "dnatests/Fixturesv25.h"
 #include "dnatests/Fixturesv26.h"
 #include "dnatests/Fixturesv27.h"
+#include "dnatests/Fixturesv28.h"
 
 #include "dna/BinaryStreamReader.h"
 #include "dna/BinaryStreamWriter.h"
@@ -610,6 +611,8 @@ static void verifyDescriptorEx(DescriptorReader* reader) {
     ASSERT_EQ(rotationSign.x, DecodedDNA::rotationSign.x);
     ASSERT_EQ(rotationSign.y, DecodedDNA::rotationSign.y);
     ASSERT_EQ(rotationSign.z, DecodedDNA::rotationSign.z);
+
+    ASSERT_EQ(reader->getFaceWindingOrder(), DecodedDNA::faceWindingOrder);
 }
 
 template<class TAPICopyParameters>
@@ -706,6 +709,25 @@ struct ReaderDataVerifier<APICopyParameters<Reader, Writer, RawV27, DecodedV27, 
     }
 };
 
+template<class Reader, class Writer, std::uint16_t MaxLOD, std::uint16_t MinLOD, std::uint16_t CurrentLOD>
+struct ReaderDataVerifier<APICopyParameters<Reader, Writer, RawV28, DecodedV28, MaxLOD, MinLOD, CurrentLOD>> {
+
+    static void assertHasAllData(Reader* reader) {
+        using TAPICopyParameters = APICopyParameters<Reader, Writer, RawV28, DecodedV28, MaxLOD, MinLOD, CurrentLOD>;
+        verifyDescriptor<TAPICopyParameters>(reader);
+        verifyDefinition<TAPICopyParameters>(reader);
+        verifyBehavior<TAPICopyParameters>(reader);
+        verifyGeometry<TAPICopyParameters>(reader);
+        verifyMachineLearnedBehavior<TAPICopyParameters>(reader);
+        verifyRBFBehavior<TAPICopyParameters>(reader);
+        verifyRBFBehaviorExt<TAPICopyParameters>(reader);
+        verifyJointBehaviorMetadata<TAPICopyParameters>(reader);
+        verifyTwistSwingBehavior<TAPICopyParameters>(reader);
+        verifyMachineLearnedBehaviorExt<TAPICopyParameters>(reader);
+        verifyDescriptorEx<TAPICopyParameters>(reader);
+    }
+};
+
 using TAPICopyTestParameters =
     ::testing::Types<APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV21, DecodedV21, 0u, 1u, 0u>,
                      APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV21, DecodedV21, 0u, 1u, 1u>,
@@ -734,7 +756,11 @@ using TAPICopyTestParameters =
                      APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV27, DecodedV27, 0u, 1u, 0u>,
                      APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV27, DecodedV27, 0u, 1u, 1u>,
                      APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV27, DecodedV27, 0u, 0u, 0u>,
-                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV27, DecodedV27, 1u, 1u, 0u>
+                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV27, DecodedV27, 1u, 1u, 0u>,
+                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV28, DecodedV28, 0u, 1u, 0u>,
+                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV28, DecodedV28, 0u, 1u, 1u>,
+                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV28, DecodedV28, 0u, 0u, 0u>,
+                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV28, DecodedV28, 1u, 1u, 0u>
 #ifdef DNA_BUILD_WITH_JSON_SUPPORT
                      ,
                      APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV21, DecodedV21, 0u, 1u, 0u>,
@@ -743,7 +769,8 @@ using TAPICopyTestParameters =
                      APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV24, DecodedV24, 0u, 1u, 0u>,
                      APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV25, DecodedV25, 0u, 1u, 0u>,
                      APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV26, DecodedV26, 0u, 1u, 0u>,
-                     APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV27, DecodedV27, 0u, 1u, 0u>
+                     APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV27, DecodedV27, 0u, 1u, 0u>,
+                     APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV28, DecodedV28, 0u, 1u, 0u>
 #endif  // DNA_BUILD_WITH_JSON_SUPPORT
                      >;
 TYPED_TEST_SUITE(StreamReadWriteAPICopyIntegrationTest, TAPICopyTestParameters, );
@@ -835,6 +862,8 @@ using TRawCopyTestParameters = ::testing::Types<
     RawCopyParameters<RawV26, RawV26, UnknownLayerPolicy::Ignore, 2, 6>,
     RawCopyParameters<RawV27, RawV27, UnknownLayerPolicy::Preserve, 2, 7>,
     RawCopyParameters<RawV27, RawV27, UnknownLayerPolicy::Ignore, 2, 7>,
+    RawCopyParameters<RawV28, RawV28, UnknownLayerPolicy::Preserve, 2, 8>,
+    RawCopyParameters<RawV28, RawV28, UnknownLayerPolicy::Ignore, 2, 8>,
     // File format conversion tests
     RawCopyParameters<RawV21, RawV22WithUnknownDataIgnoredAndDNARewritten, UnknownLayerPolicy::Preserve, 2, 2>,
     RawCopyParameters<RawV21, RawV22WithUnknownDataIgnoredAndDNARewritten, UnknownLayerPolicy::Ignore, 2, 2>,
@@ -853,7 +882,9 @@ using TRawCopyTestParameters = ::testing::Types<
     RawCopyParameters<RawV26, RawV25DowngradedFromV26, UnknownLayerPolicy::Preserve, 2, 5>,
     RawCopyParameters<RawV26, RawV25, UnknownLayerPolicy::Ignore, 2, 5>,
     RawCopyParameters<RawV27, RawV26DowngradedFromV27, UnknownLayerPolicy::Preserve, 2, 6>,
-    RawCopyParameters<RawV27, RawV26, UnknownLayerPolicy::Ignore, 2, 6>>;
+    RawCopyParameters<RawV27, RawV26, UnknownLayerPolicy::Ignore, 2, 6>,
+    RawCopyParameters<RawV28, RawV27DowngradedFromV28, UnknownLayerPolicy::Preserve, 2, 7>,
+    RawCopyParameters<RawV28, RawV27, UnknownLayerPolicy::Ignore, 2, 7>>;
 TYPED_TEST_SUITE(StreamReadWriteRawCopyIntegrationTest, TRawCopyTestParameters, );
 
 TYPED_TEST(StreamReadWriteRawCopyIntegrationTest, VerifySetFromCopiesEvenUnknownData) {
@@ -934,6 +965,7 @@ using TReadWriteMultipleParameters =
                      ReadWriteMultipleParameters<RawV25>,
                      ReadWriteMultipleParameters<RawV26>,
                      ReadWriteMultipleParameters<RawV27>,
+                     ReadWriteMultipleParameters<RawV28>,
                      ReadWriteMultipleParameters<RawV22Empty>,
                      ReadWriteMultipleParameters<RawV22WithUnknownDataIgnoredAndDNARewritten>,
                      ReadWriteMultipleParameters<RawV2xNewerWithUnknownDataIgnoredAndDNARewritten>,

@@ -90,6 +90,11 @@ FRotationSign FDNACalibDNAReader::GetRotationSign() const
 	return ReaderPtr->GetRotationSign();
 }
 
+EFaceWindingOrder FDNACalibDNAReader::GetFaceWindingOrder() const
+{
+	return ReaderPtr->GetFaceWindingOrder();
+}
+
 uint16 FDNACalibDNAReader::GetLODCount() const
 {
 	return ReaderPtr->GetLODCount();

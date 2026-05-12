@@ -69,6 +69,7 @@ static void copyDescriptor(const DescriptorReader* source, DescriptorWriter* des
     destination->setCoordinateSystem(source->getCoordinateSystem());
     destination->setRotationSequence(source->getRotationSequence());
     destination->setRotationSign(source->getRotationSign());
+    destination->setFaceWindingOrder(source->getFaceWindingOrder());
     destination->setLODCount(source->getLODCount());
     destination->setDBMaxLOD(source->getDBMaxLOD());
     destination->setDBComplexity(source->getDBComplexity());

@@ -151,9 +151,14 @@ void BinaryStreamReaderImpl::read() {
 
     const bool isSameCoordSys = (dna.descriptor.coordinateSystem == config.coordinateSystem) &&
                                 (dna.descriptorExt.rotationSequence == config.rotationSequence) &&
-                                (dna.descriptorExt.rotationSign == config.rotationSign);
+                                (dna.descriptorExt.rotationSign == config.rotationSign) &&
+                                (dna.descriptorExt.faceWindingOrder == config.faceWindingOrder);
     if ((config.coordinateSystemTransformPolicy == CoordinateSystemTransformPolicy::Transform) && !isSameCoordSys) {
-        CoordinateSystemConverter csc{config.coordinateSystem, config.rotationSequence, config.rotationSign, memRes};
+        CoordinateSystemConverter csc{config.coordinateSystem,
+                                      config.rotationSequence,
+                                      config.rotationSign,
+                                      config.faceWindingOrder,
+                                      memRes};
         csc.convert(dna);
     }
 

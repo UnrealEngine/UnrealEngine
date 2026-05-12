@@ -257,6 +257,7 @@ void UDNAAsset::ConvertDNAReaderToInitialSource()
 	DNAConfig.CoordinateSystem = {EDirection::Left, EDirection::Up, EDirection::Front};
 	DNAConfig.RotationSequence = ERotationSequence::XYZ;
 	DNAConfig.RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
+	DNAConfig.FaceWindingOrder = EFaceWindingOrder::CCW;
 	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 
 	pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();

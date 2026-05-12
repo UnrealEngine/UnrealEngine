@@ -89,6 +89,11 @@ FRotationSign FGeneSplicerDNAReader::GetRotationSign() const
 	return ReaderPtr->GetRotationSign();
 }
 
+EFaceWindingOrder FGeneSplicerDNAReader::GetFaceWindingOrder() const
+{
+	return ReaderPtr->GetFaceWindingOrder();
+}
+
 uint16 FGeneSplicerDNAReader::GetLODCount() const
 {
 	return ReaderPtr->GetLODCount();

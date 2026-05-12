@@ -72,6 +72,16 @@ enum class ERotationDirection: uint8 {
 	Negative = 255
 };
 
+// Face vertex winding order, viewed along the outward surface normal.
+// CCW: cross product of consecutive face vertices points along the stored normal direction (Maya / OpenGL convention).
+// CW:  cross product of consecutive face vertices opposes the stored normal direction (DirectX / UE renderer convention).
+UENUM(BlueprintType)
+enum class EFaceWindingOrder : uint8
+{
+	CCW = 0,
+	CW = 1
+};
+
 UENUM(BlueprintType)
 enum class ETranslationRepresentation : uint8
 {
@@ -282,6 +292,7 @@ struct FDNAConfig
 		DNAConfig.CoordinateSystem = {EDirection::Left, EDirection::Down, EDirection::Front};
 		DNAConfig.RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
 		DNAConfig.RotationSequence = ERotationSequence::XYZ;
+		DNAConfig.FaceWindingOrder = EFaceWindingOrder::CW;
 		return DNAConfig;
 	}
 
@@ -311,6 +322,9 @@ struct FDNAConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
 	ERotationSequence RotationSequence = ERotationSequence::XYZ;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
+	EFaceWindingOrder FaceWindingOrder = EFaceWindingOrder::CW;
 };
 
 UCLASS()

@@ -45,6 +45,14 @@ enum class RotationUnit {
     radians
 };
 
+// Face vertex winding order, viewed along the outward surface normal.
+// CCW: cross product of consecutive face vertices agrees in direction with stored normals.
+// CW:  cross product of consecutive face vertices opposes stored normals (left-handed / DirectX style).
+enum class FaceWindingOrder : std::uint8_t {
+    ccw = 0,
+    cw = 1
+};
+
 using Direction = tdm::axis_dir;
 using RotationDirection = tdm::rot_dir;
 using RotationSequence = tdm::rot_seq;
@@ -79,6 +87,10 @@ struct Configuration {
     RotationSequence rotationSequence = RotationSequence::xyz;
     // Rotation direction per each coordinate axis.
     RotationSign rotationSign = {RotationDirection::positive, RotationDirection::positive, RotationDirection::positive};
+    // The face winding order of the geometry data. Authored DNAs are CCW (cross product
+    // of consecutive face vertices points along the outward surface normal). Converters
+    // normalize to this value when the CoordinateSystemTransformPolicy is set to Transform.
+    FaceWindingOrder faceWindingOrder = FaceWindingOrder::ccw;
 };
 
 }  // namespace dna

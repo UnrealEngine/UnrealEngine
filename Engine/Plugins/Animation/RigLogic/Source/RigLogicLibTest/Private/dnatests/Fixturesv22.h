@@ -58,7 +58,7 @@ struct RawV2xNewerWithUnknownDataPreservedAndDNARewritten {
     static const unsigned char jointBehaviorMetaData[4];
     static const unsigned char twistSwingBehavior[8];
     static const unsigned char machineLearnedBehaviorExt[20];
-    static const unsigned char descriptorExt[16];
+    static const unsigned char descriptorExt[17];
 
     static std::vector<char> getBytes();
 };
