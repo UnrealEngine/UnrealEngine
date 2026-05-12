@@ -491,17 +491,6 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 
 	PointFacadeOut.SetSeedPScaleRatiosFromIndex(TransformedSeedPScaleRatios, PointFacadeOutStartIndex);
 	
-	const TManagedArray<TArray<float>>& BudLateralMeristemArrays = PointFacadeSourceGraft.GetBudLateralMeristemArrays();
-
-	ForEachGraftPointExcludingRoot(NumOfPointsInSourceGraft, SourceGraftTrunkRootPointIndex,
-		[&](const int32 SourcePointIndex, const int32 TargetPointIndex)
-			{
-				TArray<float> LateralMeristemValues = BudLateralMeristemArrays[SourcePointIndex];
-				check(LateralMeristemValues.Num() > 0);
-				LateralMeristemValues[0] *= ParentToGraftRootPointScaleRatio;
-				PointFacadeOut.SetBudLateralMeristem(TargetPointIndex + PointFacadeOutStartIndex, LateralMeristemValues);
-			});
-
 	const TManagedArray<float>& LFRs = PointFacadeSourceGraft.GetLengthFromRootsArray();
 	TArray<float> TransformedLFRs;
 	TransformedLFRs.SetNum(NumberOfPointsToAddToSkeleton);
@@ -592,6 +581,36 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 				}
 				PointFacadeOut.SetBudDirections(TargetPointIndex + PointFacadeOutStartIndex, TransformedValues);
 			});
+
+	const TManagedArray<TArray<float>>& BudLateralMeristemArrays = PointFacadeSourceGraft.GetBudLateralMeristemArrays();
+
+	// Index 4 (ParentDot) is preserved under the pure-rotation Transform applied to bud directions, except for the
+	// graft trunk's first non-root point in the non-tip case; that exception is patched after BudDirections are written.
+	ForEachGraftPointExcludingRoot(NumOfPointsInSourceGraft, SourceGraftTrunkRootPointIndex,
+		[&](const int32 SourcePointIndex, const int32 TargetPointIndex)
+			{
+				TArray<float> LateralMeristemValues = BudLateralMeristemArrays[SourcePointIndex];
+				check(LateralMeristemValues.Num() > 0);
+				LateralMeristemValues[0] *= ParentToGraftRootPointScaleRatio;
+				LateralMeristemValues[5] = TransformedLFRs[TargetPointIndex];
+				PointFacadeOut.SetBudLateralMeristem(TargetPointIndex + PointFacadeOutStartIndex, LateralMeristemValues);
+			});
+
+	// Patch ParentDot for the graft trunk's first non-root point in the non-tip case.
+	if (!InAttributes.bIsTipInstance && SourceGraftTrunkPoints.Num() > 1)
+	{
+		const int32 SourceFirstNonRootTrunkPointIndex = SourceGraftTrunkPoints[1];
+		const int32 TargetFirstNonRootTrunkPointIndex = PointFacadeOutStartIndex
+			+ SourceFirstNonRootTrunkPointIndex
+			- (SourceFirstNonRootTrunkPointIndex > SourceGraftTrunkRootPointIndex ? 1 : 0);
+
+		const FVector3f TransformedApical = PointFacadeOut.GetBudDirection(TargetFirstNonRootTrunkPointIndex)[PV::Facades::BudDirectionsApical];
+		const FVector3f HostApical = PointFacadeOut.GetBudDirection(InAttributes.PointIndex)[PV::Facades::BudDirectionsApical];
+
+		TArray<float> LateralMeristemValues = PointFacadeOut.GetBudLateralMeristem(TargetFirstNonRootTrunkPointIndex);
+		LateralMeristemValues[4] = FVector3f::DotProduct(HostApical, TransformedApical);
+		PointFacadeOut.SetBudLateralMeristem(TargetFirstNonRootTrunkPointIndex, LateralMeristemValues);
+	}
 
 	ForEachGraftPointExcludingRoot(NumOfPointsInSourceGraft, SourceGraftTrunkRootPointIndex,
 		[&](const int32 SourcePointIndex, const int32 TargetPointIndex)
