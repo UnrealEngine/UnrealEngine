@@ -22,21 +22,42 @@ void UActorDescWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
-	DataStorageUi.RegisterWidgetFactory<FActorDescLabelWidgetConstructor>(
-		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID()),
-		TColumn<FTypedElementLabelColumn>() && TColumn<FActorDescTag>());
-	
-	DataStorageUi.RegisterWidgetFactory<FActorDescLabelWidgetConstructor>(
-		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
-		TColumn<FTypedElementLabelColumn>() && TColumn<FActorDescTag>());
+	DataStorageUi.RegisterWidgetFactory<FOutlinerActorDescIconWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Icon").GeneratePurposeID()),
+		TColumn<FTypedElementLabelColumn>() && TColumn<FActorDescTag>() && TColumn<FEditorDataStorageWorldPartitionHandleColumn>());
+
+	DataStorageUi.RegisterWidgetFactory<FOutlinerActorDescTextWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Text").GeneratePurposeID()),
+		TColumn<FTypedElementLabelColumn>() && TColumn<FActorDescTag>() && TColumn<FEditorDataStorageWorldPartitionHandleColumn>());
 }
 
-FActorDescLabelWidgetConstructor::FActorDescLabelWidgetConstructor()
+FOutlinerActorDescIconWidgetConstructor::FOutlinerActorDescIconWidgetConstructor()
 	: Super(StaticStruct())
 {
 }
 
-TSharedPtr<SWidget> FActorDescLabelWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+TSharedPtr<SWidget> FOutlinerActorDescIconWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	
+	return SNew(SBox)
+				.WidthOverride(static_cast<float>(FSceneOutlinerDefaultTreeItemMetrics::IconSize()))
+				.HeightOverride(static_cast<float>(FSceneOutlinerDefaultTreeItemMetrics::IconSize()))
+				[
+					SNew(SImage)
+					.Image(TableViewerUtils::GetIconForRow(DataStorage, TargetRow))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				];
+}
+
+FOutlinerActorDescTextWidgetConstructor::FOutlinerActorDescTextWidgetConstructor()
+	: Super(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FOutlinerActorDescTextWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
@@ -47,35 +68,12 @@ TSharedPtr<SWidget> FActorDescLabelWidgetConstructor::CreateWidget(UE::Editor::D
 	const RowHandle OutlinerWidgetRowHandle = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
 	FAttributeBinder OutlinerWidgetRowBinder(OutlinerWidgetRowHandle, DataStorage);
 
-	return SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(FSceneOutlinerDefaultTreeItemMetrics::IconPadding())
-				[
-					SNew(SBox)
-					.WidthOverride(static_cast<float>(FSceneOutlinerDefaultTreeItemMetrics::IconSize()))
-					.HeightOverride(static_cast<float>(FSceneOutlinerDefaultTreeItemMetrics::IconSize()))
-					[
-						SNew(SImage)
-						.Image(TableViewerUtils::GetIconForRow(DataStorage, TargetRow))
-						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f)
-				[
-					SNew(STextBlock)
-					.Text(Binder.BindTextFormat(LOCTEXT("ActorDescLabel", 
-								"{Name} (Unloaded)"))
-								.Arg(TEXT("Name"), &FTypedElementLabelColumn::Label))
-					.HighlightText(OutlinerWidgetRowBinder.BindData(&FHighlightTextColumn::HighlightText))
-					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-
-				];
-		
+	return SNew(STextBlock)
+				.Text(Binder.BindTextFormat(LOCTEXT("ActorDescLabel", 
+							"{Name} (Unloaded)"))
+							.Arg(TEXT("Name"), &FTypedElementLabelColumn::Label))
+				.HighlightText(OutlinerWidgetRowBinder.BindData(&FHighlightTextColumn::HighlightText))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground());
 }
 
 #undef LOCTEXT_NAMESPACE // "OutlinerActorDescWidget"

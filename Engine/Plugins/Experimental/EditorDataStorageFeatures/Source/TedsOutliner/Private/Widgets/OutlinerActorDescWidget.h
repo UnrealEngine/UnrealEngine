@@ -26,15 +26,33 @@ public:
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
-// Label widget for folders in the Outliner that shows an icon + a text label
+// Label widget for folders in the Outliner that shows an icon 
 USTRUCT()
-struct FActorDescLabelWidgetConstructor : public FSimpleWidgetConstructor
+struct FOutlinerActorDescIconWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	TEDSOUTLINER_API FActorDescLabelWidgetConstructor(); 
-	~FActorDescLabelWidgetConstructor() override = default;
+	TEDSOUTLINER_API FOutlinerActorDescIconWidgetConstructor(); 
+	~FOutlinerActorDescIconWidgetConstructor() override = default;
+
+	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow, 
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+// Label widget for folders in the Outliner that shows the text label 
+USTRUCT()
+struct FOutlinerActorDescTextWidgetConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	TEDSOUTLINER_API FOutlinerActorDescTextWidgetConstructor(); 
+	~FOutlinerActorDescTextWidgetConstructor() override = default;
 
 	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
@@ -43,5 +61,4 @@ public:
 		UE::Editor::DataStorage::RowHandle WidgetRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
-protected:
 };
