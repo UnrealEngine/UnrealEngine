@@ -19,15 +19,6 @@ struct FGameplayAbilitySpecHandle : public FGloballyUniqueHandleBase
 	/** Sets this handle to a new valid value. Invoked from FGameplayAbilitySpec's constructor. */
 	UE_API void GenerateNewHandle();
 
-	/** Operator to expose FGameplayAbilitySpecHandle serialization to custom serialization functions like NetSerialize overrides. */
-	friend FArchive& operator<<(FArchive& Ar, FGameplayAbilitySpecHandle& Value)
-	{
-		static_assert(sizeof(FGameplayAbilitySpecHandle) <= 24, "If properties of FGameplayAbilitySpecHandle change, consider updating this operator implementation.");
-		Ar << Value.HandleValue;
-		Ar << Value.GeneratedByServerId;
-		return Ar;
-	}
-
 private:
 	/**
 	 * Absorbs the legacy int32 "Handle" tag in assets saved before this struct rebased on

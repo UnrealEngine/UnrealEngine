@@ -36,29 +36,57 @@ struct FGloballyUniqueHandleBase
 {
 	GENERATED_BODY()
 
-	bool IsValid() const { return HandleValue != 0; }
+	bool IsValid() const
+	{ 
+		return bIsValid;
+	}
+
+	void Invalidate()
+	{
+		bIsValid = false;
+	}
 
 	FString ToString() const
 	{
-		return IsValid()
-			? FString::Printf(TEXT("%s-%llu"), *GeneratedByServerId.ToString(), HandleValue)
-			: FString(TEXT("Invalid"));
+		return FString::Printf(TEXT("%s-%s-%llu"),
+			bIsValid ? TEXT("valid") : TEXT("invalid"),
+		   	*GeneratedByServerId.ToString(),
+		   	HandleValue);
+	}
+
+	friend FArchive& operator<<(FArchive& Ar, FGloballyUniqueHandleBase& Value)
+	{
+		uint8 bIsValidLocal = Value.bIsValid;
+		Ar.SerializeBits(&bIsValidLocal, 1);
+		Value.bIsValid = bIsValidLocal;
+
+		Ar << Value.HandleValue;
+		Ar << Value.GeneratedByServerId;
+		return Ar;
 	}
 
 protected:
-	/**
-	 * A generated value that should be unique to the local process. Legacy assets saved with a
-	 * "Handle" UPROPERTY of a different type can absorb the legacy tag silently via deprecation.
-	 */
-	UPROPERTY(Transient)
-	uint64 HandleValue = 0;
+	uint64 GetHandleValue() const
+	{
+		return HandleValue;
+	}
 
-	/**
-	 * Marks which Server this handle generated on.
-	 * This allows multiple processes (servers) to concurrently generate Handle values while being distinct.
-	 */
-	UPROPERTY(Transient)
-	FRemoteServerId GeneratedByServerId;
+	FRemoteServerId GetGeneratedByServerId() const
+	{
+		return GeneratedByServerId;
+	}
+
+	void SetHandleValue(uint64 NewHandleValue)
+	{
+		HandleValue = NewHandleValue;
+		bIsValid = true;
+	}
+
+	void SetGeneratedByServerId(FRemoteServerId NewGeneratedByServerId)
+	{
+		GeneratedByServerId = NewGeneratedByServerId;
+		bIsValid = true;
+	}
 
 	/**
 	 * Generate a fresh Handle value from the given counter and record the local server's id.
@@ -80,9 +108,30 @@ protected:
 				Next = Counter.fetch_add(1, std::memory_order_relaxed) + 1;
 			}
 		};
-		HandleValue = Next;
-		GeneratedByServerId = FRemoteServerId::GetLocalServerId();
+		SetHandleValue(Next);
+		SetGeneratedByServerId(FRemoteServerId::GetLocalServerId());
 	}
+
+private:
+	/**
+	 * A generated value that should be unique to the local process. Legacy assets saved with a
+	 * "Handle" UPROPERTY of a different type can absorb the legacy tag silently via deprecation.
+	 */
+	UPROPERTY(Transient)
+	uint64 HandleValue = 0;
+
+	/**
+	 * Marks which Server this handle generated on.
+	 * This allows multiple processes (servers) to concurrently generate Handle values while being distinct.
+	 */
+	UPROPERTY(Transient)
+	FRemoteServerId GeneratedByServerId;
+
+	/** 
+	 * Explicitly marks the handle as valid or invalid without modifying the identifiers above.
+	 */
+	UPROPERTY(Transient)
+	uint8 bIsValid : 1 = false;
 };
 
 /**
@@ -97,7 +146,6 @@ protected:
 	static_assert(TIsDerivedFrom<HandleType, FGloballyUniqueHandleBase>::Value,                  \
 		#HandleType " must derive from FGloballyUniqueHandleBase");                              \
 	bool UEOpEquals(const HandleType& Other) const                                               \
-	{ return HandleValue == Other.HandleValue && GeneratedByServerId == Other.GeneratedByServerId; } \
+	{ return GetHandleValue() == Other.GetHandleValue() && GetGeneratedByServerId() == Other.GetGeneratedByServerId(); } \
 	[[nodiscard]] friend uint32 GetTypeHash(const HandleType& H)                                 \
-	{ return HashCombine(::GetTypeHash(H.HandleValue), H.GeneratedByServerId.GetTypeHash()); }   \
-	void Invalidate() { *this = HandleType{}; }
+	{ return HashCombine(::GetTypeHash(H.GetHandleValue()), H.GetGeneratedByServerId().GetTypeHash()); }   \
