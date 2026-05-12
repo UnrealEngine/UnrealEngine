@@ -576,7 +576,8 @@ namespace PV::Texture2DImport::Internal
 		const TArray<FPVImportTexture2DPlantSettings>& InputPlantSettings,
 		const TArray<FPlantMesh>& InPlantMapping,
 		FBooleanVertexAttribute& RootPointAttribute,
-		FBooleanVertexAttribute& EndPointAttribute
+		FBooleanVertexAttribute& EndPointAttribute,
+		FFloatVertexAttribute& VertexScaleAttribute
 	)
 	{
 		check(InputPlantSettings.Num() == InPlantMapping.Num());
@@ -606,6 +607,8 @@ namespace PV::Texture2DImport::Internal
 				Vertex *= PlantSettings.Scale;
 				Vertex = FVector(0, Vertex.X, 1.0 - Vertex.Y); // Convert from UV space to world space
 				DynamicMesh.SetVertex(VertexIndex, Vertex);
+
+				VertexScaleAttribute.SetValue(VertexIndex, VertexScaleAttribute.GetValue(VertexIndex) * PlantSettings.Scale);
 			}
 		}
 	}
@@ -874,7 +877,8 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromPeri
 		PlantSettings,
 		PlantMapping,
 		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 
 	auto& PerimeterAttribute = PerimeterAttributeDefinition.GetOrAttachAttribute(DynamicMesh);
