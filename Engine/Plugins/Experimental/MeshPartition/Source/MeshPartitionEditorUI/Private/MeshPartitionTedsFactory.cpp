@@ -1042,7 +1042,19 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 
 			// First check if it's not already added as that could have happened in a previous iteration of this loop.
 			RowHandle LayerRow = DataStorage->LookupMappedRow(UMegaMeshEditorUISubsystem::Local::MegaMeshMappingDomain, FMapKeyView(LayerKey));
-			if (!DataStorage->IsRowAvailable(LayerRow))
+			if (DataStorage->IsRowAvailable(LayerRow))
+			{
+				// Layer row already exists, reuse it.
+			}
+			else if (LayerRow != InvalidRowHandle)
+			{
+				// A mapping exists but the row is no longer available (deleted by
+				// HandlePotentialLayerRemoval in an observer context, with mapping
+				// cleanup deferred). Skip this modifier and let it resolve on the
+				// next cycle when the stale mapping has been cleaned up.
+				continue;
+			}
+			else
 			{
 
 				
