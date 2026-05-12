@@ -67,6 +67,7 @@ public:
 				[
 					SNew(STextBlock)
 					.Text(this, &SMetaHumanCharacterEditorComboBox::GetSelectedEnumNameAsText)
+					.ToolTipText(this, &SMetaHumanCharacterEditorComboBox::GetSelectedEnumToolTipAsText)
 					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 				]
 			];
@@ -112,6 +113,13 @@ private:
 		return EnumPtr ? EnumPtr->GetDisplayNameTextByValue(EnumIndex) : FText::GetEmpty();
 	}
 
+	/** Gets the Enum name by the given index. */
+	FText GetEnumToolTipText(int64 EnumIndex) const
+	{
+		const UEnum* EnumPtr = StaticEnum<TEnum>();
+		return EnumPtr ? EnumPtr->GetToolTipTextByIndex(EnumIndex) : FText::GetEmpty();
+	}
+
 	/** Gets the name of the currently selected Enum as text. */
 	FText GetSelectedEnumNameAsText() const
 	{
@@ -120,6 +128,19 @@ private:
 		{
 			const int64 ItemValue = static_cast<int64>(static_cast<FEnumType>(*SelectedItem.Get()));
 			return GetEnumNameText(ItemValue);
+		}
+
+		return FText::GetEmpty();
+	}
+
+	/** Gets the name of the currently selected Enum as text. */
+	FText GetSelectedEnumToolTipAsText() const
+	{
+		const TSharedPtr<TEnum> SelectedItem = ComboBox.IsValid() ? ComboBox->GetSelectedItem() : nullptr;
+		if (SelectedItem.IsValid())
+		{
+			const int64 ItemValue = static_cast<int64>(static_cast<FEnumType>(*SelectedItem.Get()));
+			return GetEnumToolTipText(ItemValue);
 		}
 
 		return FText::GetEmpty();
@@ -164,10 +185,12 @@ private:
 
 		const int64 ItemValue = static_cast<int64>(static_cast<FEnumType>(*InItem.Get()));
 		const FText EnumNameText = GetEnumNameText(ItemValue);
+		const FText EnumToolTipText = GetEnumToolTipText(ItemValue);
 			
 		return 
 			SNew(STextBlock)
 			.Text(EnumNameText)
+			.ToolTipText(EnumToolTipText)
 			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")));
 	}
 

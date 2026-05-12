@@ -63,7 +63,7 @@ class UMetaHumanCharacterEditorMeshEditingToolProperties : public UInteractiveTo
 
 public:
 
-	/** Size of manipulator */
+	/** Scales the size of the on-screen blend handle in the viewport. Useful on high-DPI displays or when precision clicking is difficult. */
 	UPROPERTY(EditAnywhere, Category = "Manipulators", meta = (UIMin = "0", UIMax = "5", ClampMin = "0", ClampMax = "5"))
 	float Size = 1.0f;
 
@@ -75,7 +75,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Manipulators")
 	bool bHideWhileDragging = true;
 
-	/** Toggle whether modeling is applied symmetrically */
+	/** When enabled, any edits made to one side of the face are automatically mirrored to the other.. Disable to sculpt asymmetric features. */
 	UPROPERTY(EditAnywhere, DisplayName = "Symmetric Manipulation", Category = "Manipulators")
 	bool bSymmetricModeling = true;
 };
@@ -233,7 +233,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Head Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", DisplayName = "Global Delta"))
 	float FaceDelta = 1.0f;
 
-	/** Scale of the head relative to the body */
+	/** Changes the global scale of the head relative to the body. */
 	UPROPERTY(EditAnywhere, Category = "Head Parameters", meta = (UIMin = "0.8", UIMax = "1.3", ClampMin = "0.8", ClampMax = "1.3"))
 	float HeadScale = 1.0f;
 

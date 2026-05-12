@@ -146,6 +146,11 @@ private:
 		check(InItem.IsValid());
 
 		const FSlateBrush* Brush = OnGetSlateBrush.Execute(static_cast<uint8>(*InItem));
+		FText LabelText = UEnum::GetDisplayValueAsText(*InItem);
+		if (const UEnum* Enum = StaticEnum<TEnum>())
+		{
+			LabelText = Enum->GetDisplayNameTextByValue(static_cast<int64>(static_cast<FEnumType>(*InItem)));
+		}
 
 		return
 			SNew(STableRow<TSharedPtr<TEnum>>, InOwnerTable)
@@ -155,10 +160,7 @@ private:
 			[
 				SNew(SImage)
 				.Image(Brush)
-				.ToolTipText_Lambda([Item = *InItem]()
-				{
-					return UEnum::GetDisplayValueAsText(Item);
-				})
+				.ToolTipText(LabelText)
 			];
 	}
 

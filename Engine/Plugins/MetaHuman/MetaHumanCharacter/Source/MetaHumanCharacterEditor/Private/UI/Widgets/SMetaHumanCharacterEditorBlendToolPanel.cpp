@@ -306,7 +306,8 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 			const TSharedRef<SMetaHumanCharacterEditorBlendToolThumbnail> BlendToolThumbnail =
 				SNew(SMetaHumanCharacterEditorBlendToolThumbnail, InItemIndex)
 				.OnItemContentSet(InArgs._OnItemContentSet)
-				.OnItemDeleted(InArgs._OnItemDeleted);
+				.OnItemDeleted(InArgs._OnItemDeleted)
+				.ToolTipText(LOCTEXT("BlendToolThumbnailToolTip", "Drag up to three different MetaHuman presets here to be able to mix and match their features on your current MetaHuman."));
 
 			BlendToolThumbnails.Add(BlendToolThumbnail);
 			return BlendToolThumbnail;
@@ -352,6 +353,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 							SNew(SButton)
 							.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 							.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnCameraFocusButtonPressed, true)
+							.ToolTipText(LOCTEXT("CameraFocusHeadButtonToolTip", "Click to focus the camera on the head."))
 							[
 								SNew(SImage)
 								.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Camera")))
@@ -367,6 +369,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 							SNew(SButton)
 							.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 							.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnCameraFocusButtonPressed, false)
+							.ToolTipText(LOCTEXT("CameraFocusBodyButtonToolTip", "Click to focus the camera on the body."))
 							[
 								SNew(SImage)
 								.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.BlendTool.Camera")))
@@ -461,7 +464,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 					.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnResetHeadButtonClicked)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
-					.ToolTipText(LOCTEXT("BodyViewResetFaceToolTip", "Reverts the face back to default."))
+					.ToolTipText(LOCTEXT("BlendToolViewResetHeadToolTip", "Resets all head blend and sculpt parameters back to their default values, clearing any manual head customisation."))
 					[
 						SNew(SHorizontalBox)
 
@@ -479,7 +482,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 						.VAlign(VAlign_Center)
 						[
 							SNew(STextBlock)
-							.Text(LOCTEXT("BodyViewResetFace", "Reset Head"))
+							.Text(LOCTEXT("BlendToolViewResetHeadText", "Reset Head"))
 							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 						]
 					]
@@ -494,7 +497,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 					.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnResetBodyButtonClicked)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
-					.ToolTipText(LOCTEXT("ResetBodyToolTip", "Reverts the body back to default."))
+					.ToolTipText(LOCTEXT("BlendToolViewResetBodyToolTip", "Resets all body blend, sculpt and parameter settings back to their default values, clearing any manual body customisation."))
 					[
 						SNew(SHorizontalBox)
 
@@ -512,7 +515,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 						.VAlign(VAlign_Center)
 						[
 							SNew(STextBlock)
-							.Text(LOCTEXT("ResetBody", "Reset Body"))
+							.Text(LOCTEXT("BlendToolViewResetBodyText", "Reset Body"))
 							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 						]
 					]
@@ -530,6 +533,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 				.OnClicked(this, &SMetaHumanCharacterEditorBlendToolPanel::OnSavePresetButtonClicked)
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
+				.ToolTipText(LOCTEXT("BlendToolViewSavePresetToolTip", "Saves the current MetaHuman configuration as a named preset in your personal library, so it can be reused or blended from in future sessions."))
 				[
 					SNew(SHorizontalBox)
 
@@ -548,7 +552,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 					.VAlign(VAlign_Center)
 					[
 						SNew(STextBlock)
-						.Text(LOCTEXT("NewPreset", "New Preset"))
+						.Text(LOCTEXT("BlendToolViewNewPresetText", "New Preset"))
 						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 					]
 				]

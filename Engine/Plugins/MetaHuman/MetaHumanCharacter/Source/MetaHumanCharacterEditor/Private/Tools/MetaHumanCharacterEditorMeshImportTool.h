@@ -27,9 +27,9 @@ namespace UE::Geometry{class FDynamicMesh3;}
 UENUM()
 enum class EMetaHumanCharacterOverlay : uint8
 {
-	NoOverlay,
-	OverlayMesh,
-	OverlayMetaHuman,
+	NoOverlay UMETA(ToolTip = "Removes Overlay"),
+	OverlayMesh UMETA(ToolTip = "Places the target mesh on top of everything"),
+	OverlayMetaHuman UMETA(ToolTip = "Places the MetaHuman mesh on top of everything"),
 	Count UMETA(Hidden)
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterOverlay, EMetaHumanCharacterOverlay::Count);
@@ -65,7 +65,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Import Meshes")
 	bool bUseCharacterParts = false;
 	
-	// Static/skeletal mesh used as target for mesh/skeleton.
+	/* Assign your full body character mesh to this slot. */
 	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> CombinedMesh;
 	
@@ -78,9 +78,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Visualization")
 	bool bShowKeyPoints = true;
 	
+	/* Manually nudges the custom mesh position along each axis. Click and drag in the input text field to quickly change the offset value. */
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
 	FVector MeshOffset = FVector::ZeroVector;
 
+	/* Toggles a matcap shader on the custom mesh in the viewport. */
 	UPROPERTY(EditAnywhere, DisplayName = "Matcap", Category = "Visualization | Custom Mesh")
 	bool bUseGrayMaterialOnMesh = false;
 
@@ -99,15 +101,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Visualization | Facial Tracking", meta = (UIMin = "0.1", UIMax = "10.0", ClampMin = "0.1", ClampMax = "10.0"))
 	float TrackingPointsSize = 4.f;
 
+	/* Controls the transparency of the custom mesh overlay in the viewport. Lower values let you see the MetaHuman mesh through it, useful when checking alignment. */
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float MeshOpacity = 1.f;
 
+	/* Sets the colour of the matcap shader applied to the custom mesh. */
 	UPROPERTY(EditAnywhere, DisplayName = "Matcap Color", Category = "Visualization | Custom Mesh")
 	FLinearColor MeshColor = FLinearColor(0.3f, 0.4f, 1.0f, 1.f);
 
+	/* When fitting, the underlying body model won't perfectly match the input. The small difference, or 'vertex delta', is stored and this slider controls its application to the body mesh. */
 	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float BodyDelta = 1.0f;
 	
+	/* When fitting, the underlying head model won't perfectly match the input. The small difference, or 'vertex delta', is stored and this slider controls its application to the head mesh. */
 	UPROPERTY(EditAnywhere, Category = "Head Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float HeadDelta = 1.0f;
 	
@@ -117,15 +123,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Advanced", meta=(ShowInnerProperties))
 	FRefinementSettings RefinementSettings;
 
+	/* Toggles a matcap shader on the MetaHuman mesh in the viewport. */
 	UPROPERTY(EditAnywhere, DisplayName = "Matcap", Category = "Visualization | MetaHuman")
 	bool bUseGrayMaterialOnMetaHuman = false;
 
+	/* When enabled, overlays the MetaHuman topology guide texture onto the mesh */
 	UPROPERTY(EditAnywhere, DisplayName = "Guides Texture", Category = "Visualization | MetaHuman")
 	bool bUseGuidesTextureOnMetaHuman = true;
 
+	/* Sets the colour of the matcap shader on the MetaHuman mesh. */
 	UPROPERTY(EditAnywhere, DisplayName = "Matcap Color", Category = "Visualization | MetaHuman")
 	FLinearColor MetaHumanMeshColor = FLinearColor(1.f, 0.125f, 0.f, 1.f);
 
+	/* Controls the transparency of the MetaHuman mesh in the viewport. */
 	UPROPERTY(EditAnywhere, DisplayName = "Opacity", Category = "Visualization | MetaHuman", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float MetaHumanOpacity = 1.0f;
 
@@ -141,21 +151,27 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName = "Show MetaHuman A Pose", Category = "Visualization | Debug")
 	bool bShowMetaHumanAPose = false;
 
+	/* Toggles visibility of any additional key points you have manually added. */
 	UPROPERTY(EditAnywhere, Category = "Key Points")
 	bool bShowCustomKeyPoints = true;
 
+	/* Toggles visibility of the default MetaHuman preset key points. These are the default landmarks used on the MetaHuman mesh to guide the solve. */
 	UPROPERTY(EditAnywhere, Category = "Key Points")
 	bool bShowPresetKeyPoints = false;
 
+	/* Sets the display colour of the key points belonging to your imported custom mesh. */
 	UPROPERTY(EditAnywhere, DisplayName = "Custom Key Points Color", Category = "Key Points")
 	FLinearColor CustomKeyPointsColor = FLinearColor(0.f, 0.2f, 1.f, 1.f);
 
+	/* Sets the display colour of the key points belonging to the MetaHuman mesh. */
 	UPROPERTY(EditAnywhere, DisplayName = "MH Key Points Color", Category = "Key Points")
 	FLinearColor MHKeyPointsColor = FLinearColor::White;
 
+	/* Scales the size of the key point markers displayed in the viewport. */
 	UPROPERTY(EditAnywhere, Category = "Key Points", meta = (UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0", ClampMax = "5.0"))
 	float KeyPointsScale = 1.0f;
 
+	/* When enabled, draws lines between corresponding MetaHuman and custom mesh key points */
 	UPROPERTY(EditAnywhere, Category = "Key Points")
 	bool bShowConnectionLines = true;
 

@@ -79,29 +79,29 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(CancelOrCompleteActiveTool, "Cancel", "Cancel the active tool or clear current selection", EUserInterfaceActionType::Button, FInputChord{ EKeys::Escape });
 
 	// These get linked to various tool buttons.
-	UI_COMMAND(LoadPresetsTools, "Presets", "Preset Library, Tools to manage your collection of monitored folders that provide characters for selection and blending", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(LoadPresetsTools, "Presets", "Browse and apply pre-built MetaHuman templates. Gives a starting point for appearance before diving into custom adjustments.", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginPresetsTool, "Edit Presets", "Edit Presets Library", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(PresetProperties, "Presets Properties", "Edit Preset Properties", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(ApplyPreset, "Apply Preset", "Apply the Preset", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
-	UI_COMMAND(LoadMeshImportTools, "Import", "Mesh Import tools to import mesh to the character", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginImportFromDNATool, "From DNA", "Import a MetaHuman DNA File to alter the head’s geometry and, optionally, the joint positions of the skeleton and morph targets", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginImportFromIdentityTool, "From Identity", "Import from Identity, conform the head’s geometry to an Identity asset", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginImportFromTemplateTool, "From Template", "Import from Template, conform the head’s geometry to a Static or Skeletal Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginImportFromCustomMeshTool, "From Custom Mesh", "Import from Custom Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(LoadMeshImportTools, "Import", "Import external mesh or data to drive your MetaHuman's head and body shape.", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginImportFromDNATool, "From DNA", "Import a MetaHuman directly from a DNA file.", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginImportFromIdentityTool, "From Identity", "Create a MetaHuman derived from an existing MetaHuman Identity asset.", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginImportFromTemplateTool, "From Template", "Generate a MetaHuman starting from a predefined template shape.", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginImportFromCustomMeshTool, "From Custom Mesh", "Create a MetaHuman by uploading your own 3D mesh.", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
-	UI_COMMAND(LoadHeadAndBodyTools, "Head & Body", "Head and Body Geometry Editing, Tools to import, match, or parametrically edit the shape of the Character’s body", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginBodyModelTool, "Model", "Model, Define Body proportions by setting semantic and measurement based values", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(LoadHeadAndBodyTools, "Head & Body", "Main editing workspace for sculpting the head shape, blending features, and configuring body proportions.", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginBodyModelTool, "Body Params", "Control your character’s body shape using parametric or fixed modes.", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyModelParametricTool, "Parametric", "Parametric Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyFixedCompatibilityTool, "Fixed (Compatibility)", "Fixed Compatibility Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginHeadAndBodyBlendTool, "Blend", "Blend, Select and Blend regions or the entire body between presets from your library", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginHeadModelTools, "Teeth & Eyelashes", "Teeth and Eyelashes, select and configure the geometric details of teeth and eyelashes", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginHeadAndBodyBlendTool, "Blend", "Blend between up to four existing MetaHuman presets to create a unique face and body. Drag blending handles to weight the influence of each source character.", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginHeadModelTools, "Teeth & Eyelashes", "Granular customization for your character’s teeth and eyelashes.", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelEyelashesTool, "Eyelashes", "Eyelashes, selection of eyelash presets with corresponding grooms", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelTeethTool, "Teeth", "Teeth, parametrically adjust the teeth geometry", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginFaceMoveTool, "Transform", "Transform, rigidly transform a fixed set of the head’s features", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginFaceSculptTool, "Sculpt", "Sculpt, Add, remove, and manipulate markers to sculpt the appearance of the head", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginFaceMoveTool, "Head Transform", "Make broad adjustments to the position of your character’s facial features.", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginFaceSculptTool, "Head Sculpt", "Make fine adjustments to a smaller area of your character’s face.", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
-	UI_COMMAND(LoadMaterialsTools, "Materials", "Materials, Tools to configure the materials of all parts of your Character", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(LoadMaterialsTools, "Materials", "Use the materials controls to customize the character’s skin, eyes, makeup, and teeth.", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginSkinTool, "Skin", "Skin, edit the Character’s look through skin parameters, textures, and accents", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginEyesTool, "Eyes", "Eyes, select from presets and customize the look of the Character’s eyes", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginMakeupTool, "Makeup", "Makeup, select from presets and customize the makeup of the face’s regions", EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -110,7 +110,7 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginHeadMaterialsTeethTool, "Teeth", "Teeth, customize the teeth’ material parameters", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadMaterialsEyelashesTool, "Eyelashes", "Eyelashes, customize the eyelashes’ material parameters", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
-	UI_COMMAND(LoadHairAndClothingTools, "Hair & Clothing", "Hair and Clothing, Tools to configure available options for Clothing and Hair, select worn items, and configure their details", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(LoadHairAndClothingTools, "Hair & Clothing", "Select and style your MetaHuman's hairstyle, eyebrows, eyelashes, facial hair and clothing from a library of groom assets.", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginWardrobeSelectionTool, "Selection", "Selection, Select clothing and hair to accessorize the Character", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginCostumeDetailsTool, "Details", "Details, change the parameters for each selected clothing and groom accessory", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(PrepareAccessory, "Prepare", "Prepare the selected accessories", EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -119,10 +119,10 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(RemoveAccessory, "Remove", "Remove the selected accessories", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(AccessoryProperties, "Accessory Properties", "Open accessory properties", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
-	UI_COMMAND(LoadPipelineTools, "Assembly", "Assembly, Creation of Runtime-Ready assets for UE, and UEFN", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(LoadPipelineTools, "Assembly", "Review and configure how your MetaHuman's components (head, body, grooms, materials, clothing) are assembled together to be used in Unreal Engine.", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginPipelineTool, "Edit Assembly", "Assembly Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
-	UI_COMMAND(LoadExportTools, "Export", "Export, Tools to export character data to external formats", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(LoadExportTools, "Export", "Download the MetaHuman assets to your Unreal Engine project or export source files for use in a DCC pipeline.", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginDCCExportTool, "DCC Export", "Export character data for DCC tools", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginDNAExportTool, "DNA Export", "Export character DNA data", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginGeometryExportTool, "Geometry Export", "Export character geometry data", EUserInterfaceActionType::ToggleButton, FInputChord{});

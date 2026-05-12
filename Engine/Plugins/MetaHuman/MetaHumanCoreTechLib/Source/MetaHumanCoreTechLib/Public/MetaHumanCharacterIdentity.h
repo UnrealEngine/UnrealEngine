@@ -64,9 +64,9 @@ struct FFitToTargetOptions
 UENUM()
 enum class EBlendOptions : uint8
 {
-	Proportions,
-	Features,
-	Both
+	Proportions UMETA(ToolTip = "Blends shape-based characteristics while maintaining the core skeletal proportions."),
+	Features UMETA(ToolTip = "Only skeletal proportions are blended, while maintaining shaping."),
+	Both UMETA(ToolTip = "Both skeletal proportions and shaping (volume) are blended.")
 };
 
 class FMetaHumanCharacterIdentity

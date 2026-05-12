@@ -89,7 +89,8 @@ protected:
 
 		return
 			SNew(SVerticalBox)
-			
+			.ToolTipText(Property->GetToolTipText())
+
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[

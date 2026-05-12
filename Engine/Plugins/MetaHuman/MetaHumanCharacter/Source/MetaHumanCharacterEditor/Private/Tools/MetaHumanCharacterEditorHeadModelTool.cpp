@@ -460,8 +460,8 @@ void UMetaHumanCharacterEditorHeadMaterialsTool::RegisterSubTools()
 	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
 	SubTools->RegisterSubTools(
 		{
-			{ Commands.BeginHeadMaterialsEyelashesTool, EyelashesProperties },
 			{ Commands.BeginHeadMaterialsTeethTool, TeethProperties },
+			{ Commands.BeginHeadMaterialsEyelashesTool, EyelashesProperties },
 		}, Commands.BeginHeadMaterialsTeethTool);
 }
 

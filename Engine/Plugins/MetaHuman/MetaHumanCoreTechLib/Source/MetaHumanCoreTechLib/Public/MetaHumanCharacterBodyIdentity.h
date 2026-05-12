@@ -21,9 +21,9 @@ DECLARE_DELEGATE_RetVal_FourParams(bool, FMeshConformIteration, const FMetaHuman
 UENUM(BlueprintType)
 enum class EBodyBlendOptions : uint8
 {
-	Skeleton UMETA(Tooltip="Blends only skeletal proportions, enabling proportion changes without altering shaping"),
-	Shape UMETA(Tooltip="Blends only shaping, allowing adjustments without affecting skeletal proportions"),
-	Both UMETA(Tooltip="Blends both skeletal proportions and shaping simultaneously"),
+	Skeleton UMETA(Tooltip = "Only skeletal proportions are blended, while maintaining shaping."),
+	Shape UMETA(Tooltip = "Blends shape-based characteristics while maintaining the core skeletal proportions."),
+	Both UMETA(Tooltip = "Both skeletal proportions and shaping (volume) are blended.")
 };
 
 
