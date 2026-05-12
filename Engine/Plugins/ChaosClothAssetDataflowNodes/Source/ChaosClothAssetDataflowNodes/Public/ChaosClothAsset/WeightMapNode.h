@@ -64,7 +64,8 @@ public:
 
 	/**
 	 * The type of transfer used to transfer the weight map when a TransferCollection is connected and MeshTarget is Simulation.
-	 * Render weight maps always do a 3D transfer.
+	 * Use "Use Render Mesh" to transfer from an imported render mesh into the sim mesh via 3D spatial mapping.
+	 * Render weight maps (MeshTarget == Render) always do a 3D transfer regardless of this setting.
 	 * This property is disabled when no TransferCollection input has been connected.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Weight Map")

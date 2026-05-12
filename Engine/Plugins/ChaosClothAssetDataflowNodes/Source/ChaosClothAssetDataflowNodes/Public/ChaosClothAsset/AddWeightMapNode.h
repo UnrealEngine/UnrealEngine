@@ -16,6 +16,8 @@ enum class EChaosClothAssetWeightMapTransferType : uint8
 	Use2DSimMesh UMETA(DisplayName = "Use 2D Sim Mesh"),
 	/** Transfer weight maps from the 3D simulation mesh (rest mesh against rest mesh). */
 	Use3DSimMesh UMETA(DisplayName = "Use 3D Sim Mesh"),
+	/** Transfer weight maps from the 3D render mesh into the sim mesh using spatial (BVH) mapping. Use this when the source collection contains an imported render mesh with painted weight maps. */
+	UseRenderMesh UMETA(DisplayName = "Use Render Mesh"),
 };
 
 /** Which mesh to update with the corresponding weight map */
