@@ -10,6 +10,7 @@
 #include "Trace/Trace.h"
 #include "Trace/Detail/Writer.inl"
 #include "Trace/Detail/Transport.h"
+#include <stdint.h>
 
 namespace UE {
 namespace Trace {
