@@ -160,6 +160,7 @@ void FAssetInfoProvider::InitCategories()
 	AddClass("Animation", "AnimCurveCompressionSettings");
 	AddClass("Animation", "VariableFrameStrippingSettings");
 	AddClass("Animation", "AnimInstance");
+	AddClass("Animation", "AnimationAsset");
 
 	AddCategory(nullptr, "Audio", "Audio", FColor(128, 255, 128), nullptr);
 	AddClass("Audio", "SoundBase");
@@ -181,7 +182,10 @@ void FAssetInfoProvider::InitCategories()
 	AddCategory(nullptr, "Font", "Font", FColor::White, nullptr);
 	AddCategory("Font", "FontFace", "FontFace", FColor::White, nullptr);
 
-	AddCategory(nullptr, "MassProcessor", "Mass", FColor::White, nullptr);
+	AddCategory(nullptr, "Mass", "Mass", FColor::White, nullptr);
+	AddClass("Mass", "MassProcessor");
+	AddClass("Mass", "MassEntitySubsystem");
+	AddClass("Mass", "MassEntitySettings");
 
 	AddCategory(nullptr, "FX", "FX", FColor::White, nullptr);
 	AddCategory("FX", "ParticleSystem", "Particle System", FColor::White, nullptr);
@@ -189,25 +193,36 @@ void FAssetInfoProvider::InitCategories()
 	AddClass("Niagara", "NiagaraScript");
 	AddClass("Niagara", "NiagaraSystem");
 	AddClass("Niagara", "NiagaraEmitter");
+	AddClass("Niagara", "NiagaraRendererProperties");
+	AddClass("Niagara", "NiagaraParameterCollection");
+	AddClass("Niagara", "NiagaraNotifyOnChanged");
+	AddClass("Niagara", "NiagaraDataChannelAsset");
 
 	AddCategory(nullptr, "Gameplay", "Gameplay", FColor::White, nullptr);
-	AddClass("Gameplay", "EditableGameplayTagQuery");
-	AddClass("Gameplay", "EditableGameplayTagQueryExpression");
+	AddClass("Gameplay", "GameplayAbility");
+	AddClass("Gameplay", "GameplayEffect");
 	AddClass("Gameplay", "GameplayTagsManager");
 	AddClass("Gameplay", "GameplayTagsList");
 	AddClass("Gameplay", "GameplayTagsSettings");
 	AddClass("Gameplay", "RestrictedGameplayTagsList");
+	AddClass("Gameplay", "EditableGameplayTagQuery");
+	AddClass("Gameplay", "EditableGameplayTagQueryExpression");
 
 	AddCategory(nullptr, "Input", "Input", FColor::White, nullptr);
 
 	AddCategory(nullptr, "Material", "Material", FColor(0, 172, 172), "Icons.UMaterial.TreeItem");
+	AddClass("Material", "MaterialInterface");
+	AddClass("Material", "MaterialExpression");
+	AddClass("Material", "MaterialParameterCollection");
 	AddCategory("Material", "MaterialFunction", "Material Function", FColor(0, 172, 172), nullptr);
+	AddClass("MaterialFunction", "MaterialFunctionInterface");
 	AddCategory("Material", "MaterialInstance", "Material Instance", FColor(0, 172, 172), nullptr);
 	AddClass("MaterialInstance", "MaterialInstanceConstant");
 	AddClass("MaterialInstance", "MaterialInstanceDynamic");
 	AddClass("MaterialInstance", "LandscapeMaterialInstanceConstant");
 
 	AddCategory(nullptr, "Media", "Media", FColor::White, nullptr);
+	AddClass("Media", "MovieSceneSignedObject");
 
 	//////////////////////////////////////////////////
 	// Misc
@@ -229,6 +244,7 @@ void FAssetInfoProvider::InitCategories()
 	AddClass("Curve", "CurveFloat");
 	AddClass("Curve", "CurveVector");
 
+	AddCategory("Misc", "DeveloperSettings", "Developer Settings", FColor(64, 192, 255), nullptr);
 	AddCategory("Misc", "DeletedObjectPlaceholder", "Deleted Object Placeholder", FColor::Red, nullptr);
 	AddCategory("Misc", "DataAsset", "Data Asset", FColor(195, 28, 82), nullptr);
 	AddCategory("Misc", "DataTable", "Data Table", FColor(102, 64, 192), nullptr);
@@ -238,16 +254,27 @@ void FAssetInfoProvider::InitCategories()
 	AddCategory("Misc", "Function", "Function", FColor(64, 192, 64), "Icons.UFunction.TreeItem");
 	AddCategory("Function", "DelegateFunction", "Delegate Function", FColor(64, 192, 64), nullptr);
 
+	AddCategory("Misc", "Interface", "Interface", FColor(255, 192, 255), nullptr);
+
 	AddCategory("Misc", "ScriptStruct", "Script Struct", FColor::Cyan, nullptr);
 	AddClass("ScriptStruct", "PropertyBag");
+
+	AddCategory("Misc", "Python", "Python", FColor::Green, nullptr);
+	AddClass("Python", "PythonCallableForDelegate");
 
 	//////////////////////////////////////////////////
 
 	AddCategory(nullptr, "SkeletalMesh", "Skeletal Mesh", FColor::White, "Icons.USkeletalMesh.TreeItem");
 	AddCategory(nullptr, "StaticMesh", "Static Mesh", FColor::White, "Icons.UStaticMesh.TreeItem");
 
+	AddCategory(nullptr, "NavCollision", "Collision System", FColor::White, nullptr);
+	AddClass("NavCollision", "NavCollisionBase");
+	AddClass("NavCollision", "NavCollisionBox");
+	AddClass("NavCollision", "NavCollisionCylinder");
+
 	AddCategory(nullptr, "Physics", "Physics", FColor(200, 162, 108), nullptr);
-	AddCategory("Physics", "PhysicalMaterialMask", "Physical Material Mask", FColor(200, 162, 108), nullptr);
+	AddClass("Physics", "PhysicalMaterialMask");
+	AddClass("Physics", "PhysicsAsset");
 
 	AddCategory(nullptr, "PCG", "PCG", FColor(0, 204, 172), nullptr);
 	AddClass("PCG", "PCGGraphInterface");
@@ -272,6 +299,8 @@ void FAssetInfoProvider::InitCategories()
 	// Texture
 
 	AddCategory(nullptr, "Texture", "Texture", FColor(255, 64, 64), "Icons.UTexture.TreeItem");
+	AddClass("Texture", "VirtualTextureAdapter");
+	AddClass("Texture", "MaterialCacheVirtualTexture");
 
 	AddCategory("Texture", "Texture2D", "Texture 2D", FColor(255, 64, 64), nullptr);
 	AddClass("Texture2D", "CurveLinearColorAtlas");
@@ -294,11 +323,9 @@ void FAssetInfoProvider::InitCategories()
 	AddCategory("Texture", "Texture2DDynamic", "Texture 2D Dynamic", FColor(255, 64, 64), nullptr);
 	AddCategory("Texture", "TextureCube", "Texture Cube", FColor(255, 64, 128), nullptr);
 	AddCategory("Texture", "TextureCubeArray", "Texture Cube Array", FColor(255, 64, 128), nullptr);
-	AddCategory("Texture", "VolumeTexture", "Texture Volume", FColor(255, 64, 128), nullptr);
+	AddCategory("Texture", "VolumeTexture", "Volume Texture", FColor(255, 64, 128), nullptr);
+	AddCategory("Texture", "SparseVolumeTexture", "Sparse Volume Texture", FColor(255, 64, 128), nullptr);
 	AddCategory("Texture", "TextureLODSettings", "Texture LOD Settings", FColor(255, 64, 64), nullptr);
-
-	AddClass("Texture", "VirtualTextureAdapter");
-	AddClass("Texture", "MaterialCacheVirtualTexture");
 
 	//////////////////////////////////////////////////
 	// UI
