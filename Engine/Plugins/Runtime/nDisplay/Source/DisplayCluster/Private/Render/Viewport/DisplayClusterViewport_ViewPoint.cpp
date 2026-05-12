@@ -113,14 +113,25 @@ bool IDisplayClusterViewport::GetCameraComponentView(UCameraComponent* InCameraC
 
 bool IDisplayClusterViewport::GetPlayerCameraView(UWorld* InWorld, const bool bUseCameraPostprocess, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane)
 {
-	APlayerController* const LocalPlayerController = InWorld ? InWorld->GetFirstPlayerController() : nullptr;
-	APlayerCameraManager* const LocalPlayerCameraManager = LocalPlayerController ? LocalPlayerController->PlayerCameraManager : nullptr;
+	if (!InWorld)
+	{
+		return false;
+	}
+
+	APlayerController* const LocalPlayerController = InWorld->GetFirstPlayerController();
+	if (!LocalPlayerController)
+	{
+		return false;
+	}
+
+	APlayerCameraManager* const LocalPlayerCameraManager = LocalPlayerController->PlayerCameraManager;
 	if (!LocalPlayerCameraManager)
 	{
 		return false;
 	}
 
-	InOutViewInfo = LocalPlayerCameraManager->GetCameraCacheView(); // Get desired view with postprocess from player camera
+	// Start from the cached view to pick up postprocess settings, aspect ratio, etc.
+	InOutViewInfo = LocalPlayerCameraManager->GetCameraCacheView();
 
 	if (!bUseCameraPostprocess)
 	{
@@ -128,23 +139,17 @@ bool IDisplayClusterViewport::GetPlayerCameraView(UWorld* InWorld, const bool bU
 		InOutViewInfo.PostProcessBlendWeight = 0.0f;
 	}
 
-	const float ActualFOV = LocalPlayerCameraManager->GetFOVAngle();
-	InOutViewInfo.FOV = ActualFOV;
-
+	// Overwrite FOV and transform with live values.
+	InOutViewInfo.FOV = LocalPlayerCameraManager->GetFOVAngle();
 	LocalPlayerCameraManager->GetCameraViewPoint(/*out*/ InOutViewInfo.Location, /*out*/ InOutViewInfo.Rotation);
-
-	if (!bUseCameraPostprocess)
-	{
-		InOutViewInfo.PostProcessBlendWeight = 0.0f;
-	}
 
 	if (OutCustomNearClippingPlane)
 	{
+		// -1.0f means "no custom NCP"; overwritten below if the view actor provides one
 		*OutCustomNearClippingPlane = -1.0f;
 
 		if (AActor* ViewActor = LocalPlayerController->GetViewTarget())
 		{
-			// Optionally get custom NCP from view actor
 			UE::DisplayClusterViewport::ViewPoint::GetCustomNCPFromActor(ViewActor, OutCustomNearClippingPlane);
 		}
 	}
