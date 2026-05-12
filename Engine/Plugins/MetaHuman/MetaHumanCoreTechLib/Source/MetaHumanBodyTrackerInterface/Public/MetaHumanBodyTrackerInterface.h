@@ -102,7 +102,7 @@ public:
 
 	virtual FString GetBodyControlRigAssetPath() const = 0;
 
-	virtual FString GetMetaHumanRetargterAssetPath() const = 0;
+	virtual FString GetMetaHumanRetargeterAssetPath() const = 0;
 
 #if WITH_EDITOR
 	virtual void CustomizePerformanceDetails(IDetailLayoutBuilder& InDetailBuilder) const = 0;
