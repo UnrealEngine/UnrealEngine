@@ -425,10 +425,13 @@ namespace PV::Facades
 			BranchPoints.ModifyAt(ToIndex, BranchPoints[FromIndex]);
 			BranchNumbers.ModifyAt(ToIndex, BranchNumbers[FromIndex]);
 			BranchSourceBudNumber.ModifyAt(ToIndex, BranchSourceBudNumber[FromIndex]);
-			BranchFoliageIDs.ModifyAt(ToIndex, BranchFoliageIDs[FromIndex]);
 			BranchHierarchyNumber.ModifyAt(ToIndex, BranchHierarchyNumber[FromIndex]);
 			BranchParentNumbers.ModifyAt(ToIndex, BranchParentNumbers[FromIndex]);
 			PlantNumbers.ModifyAt(ToIndex, PlantNumbers[FromIndex]);
+			if (BranchFoliageIDs.IsValid())
+			{
+				BranchFoliageIDs.ModifyAt(ToIndex, BranchFoliageIDs[FromIndex]);
+			}
 			if (BranchUVMaterial.IsValid())
 			{
 				BranchUVMaterial.ModifyAt(ToIndex, BranchUVMaterial[FromIndex]);
