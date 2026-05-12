@@ -463,7 +463,6 @@ template <typename TVisitor>
 void VPersistentMap::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(ValueType, TEXT("ValueType"));
-	V_DIE_UNLESS_MSG(UpdatedPairs.IsEmpty(), "GC run before updated pairs were cleared - was it not cleared in the transaction?");
 }
 
 void VPersistentMap::RegisterWithSaveService(FName MountPointName)
