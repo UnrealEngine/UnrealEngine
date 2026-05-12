@@ -374,11 +374,11 @@ public:
 
 	/** The number of iterations to train the reference flow-matching network. */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "1", UIMin = "1"))
-	int32 NumberOfTrainingIterations = 1000000;
+	int32 NumberOfTrainingIterations = 500000;
 
 	/** The number of iterations to train the distilled LOD networks. */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "1", UIMin = "1"))
-	int32 NumberOfDistillationIterations = 100000;
+	int32 NumberOfDistillationIterations = 200000;
 
 	/** The number of learning rate warm-up iterations to apply. Stabilizes the beginning of training. */
 	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "1", UIMin = "1"))
@@ -410,6 +410,10 @@ public:
 	/** Scale of noise to apply to the control inputs. Larger values may improve generalization a little. */
 	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
 	float ControlNoiseScale = 0.01f;
+
+	/** Rate at which to sample random poses when doing distillation. In some cases increasing this can improve generalization at the cost of some loss of detail. */
+	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float RandomPoseSampleRate = 0.1f;
 
 	/** Number of denoising steps to use during training of distilled LODs. Larger values may improve quality marginally but makes training slower. */
 	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "1", UIMin = "1"))
