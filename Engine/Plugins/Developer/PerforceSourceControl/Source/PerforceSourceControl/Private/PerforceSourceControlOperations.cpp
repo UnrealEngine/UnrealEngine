@@ -6,6 +6,12 @@
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "Algo/Transform.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TedsRevisionControlColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "ISourceControlModule.h"
@@ -14,23 +20,21 @@
 #include "Misc/PathViews.h"
 #include "PerforceConnection.h"
 #include "PerforceMessageLog.h"
-#include "PerforceSourceControlChangeStatusOperation.h"
 #include "PerforceSourceControlChangelistState.h"
+#include "PerforceSourceControlChangeStatusOperation.h"
 #include "PerforceSourceControlCommand.h"
 #include "PerforceSourceControlInternalOperations.h"
 #include "PerforceSourceControlPrivate.h"
 #include "PerforceSourceControlProvider.h"
 #include "PerforceSourceControlRevision.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
-#include "DataStorage/Features.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Columns/TypedElementPackageColumns.h"
-#include "Elements/Columns/TedsRevisionControlColumns.h"
 #include "TedsRevisionControlStateHelper.h"
-#include "Elements/Framework/TypedElementQueryBuilder.h"
-#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
+
+#if SOURCE_CONTROL_WITH_SLATE
+	#include "Textures/SlateIcon.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "PerforceSourceControl"
 
@@ -79,33 +83,38 @@ void UpdateEditorDataStorage(const FPerforceSourceControlState& State)
 
 		FSccStateColumn StateColumn;
 
-		if (!State.IsSourceControlled())
+		if (State.IsSourceControlled())
+		{
+			// Modification priority mirrors the previous call-order: each match overwrites
+			// the prior value, so IsConflicted wins over IsDeleted wins over IsAdded wins
+			// over IsModified. If none match, Modification stays ESCCModification::None.
+			if (State.IsModified())   StateColumn.Modification = ESCCModification::Modified;
+			if (State.IsAdded())      StateColumn.Modification = ESCCModification::Added;
+			if (State.IsDeleted())    StateColumn.Modification = ESCCModification::Removed;
+			if (State.IsConflicted()) StateColumn.Modification = ESCCModification::Conflicted;
+
+			const bool bIsCheckedOutByOther = State.IsCheckedOutOther(nullptr);
+			if (bIsCheckedOutByOther && State.bExclusiveCheckout)
+			{
+				StateColumn.bIsExternallyLocked = true;
+			}
+
+			StateColumn.bIsLocked           = State.IsCheckedOut();
+			StateColumn.bIsExternallyEdited = bIsCheckedOutByOther;
+			StateColumn.bIsNotCurrent       = (State.LocalRevNumber < State.DepotRevNumber);
+		}
+		else
 		{
 			StateColumn.Modification = ESCCModification::NotInDepot;
-			ApplySccStateUpdate(*DataStorage, Row, StateColumn);
-			return;
 		}
 
-		// Modification priority mirrors the previous call-order: each match overwrites
-		// the prior value, so IsConflicted wins over IsDeleted wins over IsAdded wins
-		// over IsModified. If none match, Modification stays ESCCModification::None.
-		if (State.IsModified())   StateColumn.Modification = ESCCModification::Modified;
-		if (State.IsAdded())      StateColumn.Modification = ESCCModification::Added;
-		if (State.IsDeleted())    StateColumn.Modification = ESCCModification::Removed;
-		if (State.IsConflicted()) StateColumn.Modification = ESCCModification::Conflicted;
-
-		FString WhoCheckedOut;
-		const bool bIsCheckedOutByOther = State.IsCheckedOutOther(&WhoCheckedOut);
-		if (bIsCheckedOutByOther && State.bExclusiveCheckout)
-		{
-			StateColumn.bIsExternallyLocked = true;
-			StateColumn.ExternallyLockedBy = MoveTemp(WhoCheckedOut);
-		}
-
-		StateColumn.bIsLocked           = State.IsCheckedOut();
-		StateColumn.bIsExternallyEdited = bIsCheckedOutByOther;
-		StateColumn.bIsInChangelist     = State.Changelist.IsInitialized();
-		StateColumn.bIsNotCurrent       = (State.LocalRevNumber < State.DepotRevNumber);
+#if SOURCE_CONTROL_WITH_SLATE
+		const FSlateIcon Icon = State.GetIcon();
+		StateColumn.IconStyleSetName = Icon.GetStyleSetName();
+		StateColumn.IconStyleName    = Icon.GetStyleName();
+		StateColumn.IconOverlayName  = Icon.GetOverlayStyleName();
+		StateColumn.DisplayTooltip   = State.GetDisplayTooltip();
+#endif
 
 		ApplySccStateUpdate(*DataStorage, Row, StateColumn);
 	};
