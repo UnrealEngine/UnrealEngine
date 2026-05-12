@@ -302,7 +302,7 @@ bool UMetaHumanCharacterInstanceParameterBlueprintLibrary::SetSoftObjectInstance
 // UMetaHumanPipelineSlotSelectionBlueprintLibrary
 //-----------------------------------------------------------------------------
 
-FMetaHumanPipelineSlotSelection UMetaHumanPipelineSlotSelectionBlueprintLibrary::MakeSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& SelectedItem, const FMetaHumanPaletteItemPath& ParentItemPath)
+FMetaHumanPipelineSlotSelection UMetaHumanPipelineSlotSelectionBlueprintLibrary::MakeSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& SelectedItem, FMetaHumanPaletteItemPath ParentItemPath)
 {
 	return FMetaHumanPipelineSlotSelection(ParentItemPath, SlotName, SelectedItem);
 }
@@ -512,6 +512,20 @@ FText UMetaHumanCollectionBlueprintLibrary::GetItemDisplayName(UMetaHumanCharact
 //-----------------------------------------------------------------------------
 // UMetaHumanCharacterInstanceBlueprintLibrary
 //-----------------------------------------------------------------------------
+
+UMetaHumanInstance* UMetaHumanCharacterInstanceBlueprintLibrary::DuplicateMetaHumanInstance(UMetaHumanInstance* Source, UObject* Outer)
+{
+	if (!Source)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "DuplicateMetaHumanInstance called with a null source");
+		return nullptr;
+	}
+
+	UObject* const NewOuter = Outer ? Outer : GetTransientPackage();
+	UMetaHumanInstance* const NewInstance = NewObject<UMetaHumanInstance>(NewOuter);
+	NewInstance->CopyContentsFrom(Source);
+	return NewInstance;
+}
 
 TArray<FMetaHumanCharacterInstanceParameter> UMetaHumanCharacterInstanceBlueprintLibrary::GetInstanceParametersForItem(UMetaHumanInstance* InInstance, const FMetaHumanPaletteItemPath& ItemPath)
 {

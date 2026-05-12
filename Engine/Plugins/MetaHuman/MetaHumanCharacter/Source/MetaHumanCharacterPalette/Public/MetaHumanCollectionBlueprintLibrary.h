@@ -229,7 +229,7 @@ public:
 	 * Construct a slot selection for a virtual slot on the Collection itself.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline", meta = (NativeMakeFunc))
-	static UE_API FMetaHumanPipelineSlotSelection MakeSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& SelectedItem, const FMetaHumanPaletteItemPath& ParentItemPath = FMetaHumanPaletteItemPath());
+	static UE_API FMetaHumanPipelineSlotSelection MakeSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& SelectedItem, FMetaHumanPaletteItemPath ParentItemPath = FMetaHumanPaletteItemPath());
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline", meta = (ScriptMethod))
 	static UE_API FMetaHumanPaletteItemPath GetSelectedItemPath(const FMetaHumanPipelineSlotSelection& InSlotSelection);
@@ -317,6 +317,16 @@ class UMetaHumanCharacterInstanceBlueprintLibrary : public UBlueprintFunctionLib
 	GENERATED_BODY()
 
 public:
+	/**
+	 * Creates a new transient UMetaHumanInstance that is an unassembled duplicate of the source
+	 *
+	 * @param Source         The instance to duplicate. If null, returns null.
+	 * @param Outer          Optional outer for the new instance. If null, the transient package is used.
+	 * @return The new instance, or null if Source was null.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Instance")
+	static UE_API UMetaHumanInstance* DuplicateMetaHumanInstance(UMetaHumanInstance* Source, UObject* Outer = nullptr);
+
 	/**
 	 * @brief Gets the list of all instance parameters for a given item.
 	 */
