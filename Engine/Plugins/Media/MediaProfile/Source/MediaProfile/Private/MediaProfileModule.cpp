@@ -125,14 +125,17 @@ void FMediaProfileModule::StartupModule()
 	ApplyStartupMediaProfile();
 
 #if WITH_EDITOR
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	bIsLevelEditorInitialized = LevelEditorModule.GetFirstLevelEditor().IsValid();
-	OnLevelEditorCreatedHandle = LevelEditorModule.OnLevelEditorCreated().AddLambda(
-		[this](TSharedPtr<ILevelEditor> InLevelEditor)
-		{
-			bIsLevelEditorInitialized = true;
-		}
-	);
+	if (GIsEditor && FModuleManager::Get().IsModuleLoaded("LevelEditor"))
+	{
+		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		bIsLevelEditorInitialized = LevelEditorModule.GetFirstLevelEditor().IsValid();
+		OnLevelEditorCreatedHandle = LevelEditorModule.OnLevelEditorCreated().AddLambda(
+			[this](TSharedPtr<ILevelEditor> InLevelEditor)
+			{
+				bIsLevelEditorInitialized = true;
+			}
+		);
+	}
 #endif
 }
 
@@ -143,10 +146,12 @@ void FMediaProfileModule::ShutdownModule()
 	
 #if WITH_EDITOR
 	bIsLevelEditorInitialized = false;
-	if (OnLevelEditorCreatedHandle.IsValid())
+	if (GIsEditor && OnLevelEditorCreatedHandle.IsValid())
 	{
-		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-		LevelEditorModule.OnLevelEditorCreated().Remove(OnLevelEditorCreatedHandle);
+		if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+		{
+			LevelEditorModule->OnLevelEditorCreated().Remove(OnLevelEditorCreatedHandle);
+		}
 	}
 #endif
 }
