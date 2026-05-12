@@ -3946,15 +3946,23 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 		FSlateThrottleManager::Get().DisableThrottle(true);
 #endif
 		
+
 		UE::Tasks::FTaskEvent Event(TEXT("AssetsStreamed"));
-		Prerequisites.Add(Event);
 
 		UCustomizableObjectSystemPrivate* PrivateSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-		
-		PrivateSystem->StreamableManager->RequestAsyncLoad(
+		TSharedPtr<FStreamableHandle> Handle = PrivateSystem->StreamableManager->RequestAsyncLoad(
 			AssetsToStream,
 			FStreamableDelegate::CreateStatic(&AdditionalAssetsAsyncLoaded, Context, Event),
 			CVarMutableHighPriorityLoading.GetValueOnAnyThread() ? FStreamableManager::AsyncLoadHighPriority : FStreamableManager::DefaultAsyncLoadPriority);
+
+		if (Handle)
+		{
+			Prerequisites.Add(Event);
+		}
+		else
+		{
+			Event.Trigger();
+		}
 	}
 
 	return UE::Tasks::Launch(TEXT("CaptureContext"), [Context]() {}, // Keep a reference to make sure allocated memory is always alive. TODO Probably not necessary since AdditionalAssetsAsyncLoaded already captures Context.
