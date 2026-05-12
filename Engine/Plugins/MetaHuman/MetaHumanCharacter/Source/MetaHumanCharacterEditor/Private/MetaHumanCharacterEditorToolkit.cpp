@@ -87,6 +87,38 @@ static const TCHAR* MetaHumanCharacterEditorToolkitTransactionContext = TEXT("Me
 
 namespace UE::MetaHuman
 {
+	// Request unload of a streaming level loaded with bLoadAsTempPackage=true.
+	// Also clears RF_Standalone on the inner world + package + nested objects: the engine's
+	// GC helper skips that in editor mode, so the inner UWorld would otherwise leak.
+	static void RequestStreamingLevelUnload(ULevelStreaming* Level)
+	{
+		if (!IsValid(Level))
+		{
+			return;
+		}
+
+		if (ULevel* LoadedLevel = Level->GetLoadedLevel())
+		{
+			if (UWorld* InnerWorld = LoadedLevel->GetTypedOuter<UWorld>())
+			{
+				InnerWorld->ClearFlags(RF_Standalone | RF_Public);
+				if (UPackage* InnerPackage = InnerWorld->GetPackage())
+				{
+					InnerPackage->ClearFlags(RF_Standalone);
+					ForEachObjectWithPackage(InnerPackage, [](UObject* Obj)
+						{
+							Obj->ClearFlags(RF_Standalone);
+							return true;
+						}, EGetObjectsFlags::IncludeNestedObjects);
+				}
+			}
+		}
+
+		Level->SetShouldBeLoaded(false);
+		Level->SetShouldBeVisibleInEditor(false);
+		Level->SetIsRequestingUnloadAndRemoval(true);
+	}
+
 	static void SaveBufferToFileWithDialog(const FSharedBuffer& StateData)
 	{
 		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
@@ -266,10 +298,21 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 	// Close any color picker opened during an edit session
 	DestroyColorPicker();
 
-	UnloadCustomLightingEnvironment();
+	// Unload every streaming level in the preview world (built-in scenarios and any active custom env) before close.
+	if (UWorld* PreviewWorld = PreviewScene ? PreviewScene->GetWorld() : nullptr)
+	{
+		for (ULevelStreaming* Level : PreviewWorld->GetStreamingLevels())
+		{
+			UE::MetaHuman::RequestStreamingLevelUnload(Level);
+		}
 
-	// Remove all of the streaming levels
-	PreviewScene->GetWorld()->ClearStreamingLevels();
+		PreviewWorld->FlushLevelStreaming(EFlushLevelStreamingType::Full);
+		PreviewWorld->ClearStreamingLevels();
+	}
+
+	// We also held raw ULevelStreaming* in PostProcessLevels for the post-process scenarios.
+	// Those entries are now dangling (the levels were just removed); clear the cache.
+	PostProcessLevels.Empty();
 
 	if (UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit())
 	{
@@ -1841,16 +1884,48 @@ void FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment(const FSoft
 
 void FMetaHumanCharacterEditorToolkit::UnloadCustomLightingEnvironment()
 {
+	UWorld* PreviewWorld = PreviewScene ? PreviewScene->GetWorld() : nullptr;
+
+	// Capture loaded ULevel*s before unload so we can drop them from PreviewWorld->Levels[] after the flush.
+	// UWorld::RemoveFromWorld only removes from Levels[] for game worlds; in editor we have to do it ourselves.
+	TArray<ULevel*> LoadedLevelsToRemove;
 	for (TWeakObjectPtr<ULevelStreaming>& Level : SelectedCustomLightingEnvStreamingLevels)
 	{
-		if (Level.IsValid())
+		if (ULevelStreaming* StreamingLevel = Level.Get())
 		{
-			Level->SetShouldBeLoaded(false);
-			Level->SetShouldBeVisibleInEditor(false);
-			Level->SetIsRequestingUnloadAndRemoval(true);
+			if (ULevel* LoadedLevel = StreamingLevel->GetLoadedLevel())
+			{
+				LoadedLevelsToRemove.Add(LoadedLevel);
+			}
+			UE::MetaHuman::RequestStreamingLevelUnload(StreamingLevel);
 		}
 	}
 	SelectedCustomLightingEnvStreamingLevels.Empty();
+
+	if (PreviewWorld)
+	{
+		PreviewWorld->FlushLevelStreaming(EFlushLevelStreamingType::Full);
+
+		for (ULevel* LoadedLevel : LoadedLevelsToRemove)
+		{
+			if (IsValid(LoadedLevel))
+			{
+				PreviewWorld->RemoveLevel(LoadedLevel);
+
+				// Tear down the inner world (uninitializes WorldPartition, releases scene/physics) before it GCs;
+				// matches UEditorLevelUtils::PrivateDestroyLevel.
+				if (UWorld* InnerWorld = LoadedLevel->GetTypedOuter<UWorld>())
+				{
+					if (InnerWorld != PreviewWorld)
+					{
+						InnerWorld->CleanupWorld();
+						InnerWorld->MarkAsGarbage();
+					}
+				}
+				LoadedLevel->MarkAsGarbage();
+			}
+		}
+	}
 }
 
 bool FMetaHumanCharacterEditorToolkit::EnsureValidLightingEnvIsSelected() const
