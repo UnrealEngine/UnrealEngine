@@ -96,18 +96,22 @@ TArray<FPCGPinProperties> UPVGrafterSettings::InputPinProperties() const
 	FPCGPinProperties& ParametricPin = Properties.Emplace_GetRef(PV::Pins::DistributionParametricSettingsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoDistributionParametricSettings::AsId() });
 	ParametricPin.SetAllowMultipleConnections(false);
 	ParametricPin.SetAdvancedPin();
+	ParametricPin.bAllowMultipleData = false;
 
 	FPCGPinProperties& HormoneBasedPin = Properties.Emplace_GetRef(PV::Pins::DistributionHormoneBasedSettingsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoDistributionHormoneBasedSettings::AsId() });
 	HormoneBasedPin.SetAllowMultipleConnections(false);
 	HormoneBasedPin.SetAdvancedPin();
+	HormoneBasedPin.bAllowMultipleData = false;
 
 	FPCGPinProperties& VectorPin = Properties.Emplace_GetRef(PV::Pins::DistributionVectorSettingsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoDistributionVectorSettings::AsId() });
 	VectorPin.SetAllowMultipleConnections(false);
 	VectorPin.SetAdvancedPin();
+	VectorPin.bAllowMultipleData = false;
 
 	FPCGPinProperties& ConditionsPin = Properties.Emplace_GetRef(PV::Pins::DistributionConditionSettingsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoDistributionConditionSettings::AsId() });
 	ConditionsPin.SetAllowMultipleConnections(false);
 	ConditionsPin.SetAdvancedPin();
+	ConditionsPin.bAllowMultipleData = false;
 
 	return Properties;
 }

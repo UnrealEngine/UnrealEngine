@@ -290,6 +290,7 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	FPCGPinProperties& GrowthPin = Properties.Emplace_GetRef(PV::Pins::GrowerGrowthInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerTrunkGrowth::AsId()});
 	GrowthPin.SetAllowMultipleConnections(false);
 	GrowthPin.SetAdvancedPin();
+	GrowthPin.bAllowMultipleData = false;
 
 	FPCGPinProperties& PhototropismPin = Properties.Emplace_GetRef(PV::Pins::GrowerPhototropismInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerPhototropism::AsId()});
 	PhototropismPin.SetAllowMultipleConnections(true);
@@ -298,18 +299,22 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	FPCGPinProperties& LightSenescencePin = Properties.Emplace_GetRef(PV::Pins::GrowerLightSenescenceInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerLightSenescence::AsId()});
 	LightSenescencePin.SetAllowMultipleConnections(false);
 	LightSenescencePin.SetAdvancedPin();
+	LightSenescencePin.bAllowMultipleData = false;
 
 	FPCGPinProperties& GravityPin = Properties.Emplace_GetRef(PV::Pins::GrowerGravityInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerGravity::AsId()});
 	GravityPin.SetAllowMultipleConnections(false);
 	GravityPin.SetAdvancedPin();
+	GravityPin.bAllowMultipleData = false;
 
 	FPCGPinProperties& AgeSenescencePin = Properties.Emplace_GetRef(PV::Pins::GrowerAgeSenescenceInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerAgeSenescence::AsId()});
 	AgeSenescencePin.SetAllowMultipleConnections(false);
 	AgeSenescencePin.SetAdvancedPin();
+	AgeSenescencePin.bAllowMultipleData = false;
 
 	FPCGPinProperties& BifurcationPin = Properties.Emplace_GetRef(PV::Pins::GrowerBifurcationInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerBifurcation::AsId()});
     BifurcationPin.SetAllowMultipleConnections(false);
     BifurcationPin.SetAdvancedPin();
+    BifurcationPin.bAllowMultipleData = false;
 
 	FPCGPinProperties& DirectionalPin = Properties.Emplace_GetRef(PV::Pins::GrowerDirectionalInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerDirectional::AsId()});
 	DirectionalPin.SetAllowMultipleConnections(true);
@@ -318,11 +323,12 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	FPCGPinProperties& FoliageGrowthPin = Properties.Emplace_GetRef(PV::Pins::GrowerFoliageInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerFoliage::AsId()});
 	FoliageGrowthPin.SetAllowMultipleConnections(false);
 	FoliageGrowthPin.SetAdvancedPin();
+	FoliageGrowthPin.bAllowMultipleData = false;
 
 	FPCGPinProperties& AuxinPin = Properties.Emplace_GetRef(PV::Pins::GrowerAuxinInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerAuxin::AsId()});
 	AuxinPin.SetAllowMultipleConnections(true);
 	AuxinPin.SetAdvancedPin();
-	
+
 	return Properties;
 }
 
