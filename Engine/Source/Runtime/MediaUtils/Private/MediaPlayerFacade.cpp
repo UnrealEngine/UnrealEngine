@@ -3384,7 +3384,13 @@ void FMediaPlayerFacade::ProcessSubtitleSamples(IMediaSamples& Samples, const TR
 	}
 	else
 	{
-		while(Samples.FetchSubtitle(TimeRange, Sample))
+		const bool bReverse = CurrentRate < 0.0f;
+		TRange<FMediaTimeStamp> TempRange = bReverse ? TRange<FMediaTimeStamp>::AtLeast(TimeRange.GetUpperBoundValue()) : TRange<FMediaTimeStamp>::AtMost(TimeRange.GetUpperBoundValue());
+		while(Samples.FetchSubtitle(TempRange, Sample))
+		{ }
+		if (Sample.IsValid() &&
+			((!bReverse && ((Sample->GetTime() + Sample->GetDuration()) > TimeRange.GetLowerBoundValue())) ||
+				(bReverse && ((Sample->GetTime() - Sample->GetDuration()) < TimeRange.GetLowerBoundValue()))))
 		{
 			//UE_LOGF(LogMediaUtils, Display, "Subtitle @%.3f: %ls", Sample->GetTime().Time.GetTotalSeconds(), *Sample->GetText().ToString());
 			if (Sample.IsValid() && !SubtitleSampleSinks.Enqueue(Sample.ToSharedRef()))
