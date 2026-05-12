@@ -23,6 +23,7 @@
 #include "InterchangeTextureNode.h"
 #include "InterchangeVolumeTextureNode.h"
 #include "InterchangeVolumeTextureFactoryNode.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "Misc/Paths.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGenericTexturePipeline)
@@ -616,6 +617,8 @@ UInterchangeTextureFactoryNode* UInterchangeGenericTexturePipeline::CreateTextur
 
 		TextureFactoryNode->AddTargetNodeUid(TextureNode->GetUniqueID());
 		TextureNode->AddTargetNodeUid(TextureFactoryNode->GetUniqueID());
+
+		UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(TextureNode, TextureFactoryNode, false);
 
 		if (bAllowNonPowerOfTwo)
 		{

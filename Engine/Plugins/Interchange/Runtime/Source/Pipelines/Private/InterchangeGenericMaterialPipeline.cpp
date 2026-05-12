@@ -1031,6 +1031,8 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 
 			MaterialFactoryNode->AddTargetNodeUid(MaterialNode->GetUniqueID());
 			MaterialNode->AddTargetNodeUid(MaterialFactoryNode->GetUniqueID());
+
+			UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(MaterialNode, MaterialFactoryNode, false);
 		}
 
 		BaseMaterialFactoryNodes.Add(MaterialFactoryNode);
