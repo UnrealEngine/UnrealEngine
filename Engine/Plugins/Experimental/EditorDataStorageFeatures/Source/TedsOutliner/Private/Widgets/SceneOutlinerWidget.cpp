@@ -28,11 +28,13 @@
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "EditorActorFolders.h"
 #include "Editor.h"
+#include "SceneOutlinerModule.h"
 #include "Engine/GameViewportClient.h"
 #include "ToolMenus.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TedsRevisionControlColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
@@ -59,6 +61,24 @@ static FName SceneOutlinerModuleName = "SceneOutliner";
 static FName TedsOutlinerModuleName = "TEDSOutliner";
 static FName DoubleClickTogglesCurrentFolderOption = "FolderDoubleClickTogglesCurrentFolder";
 static FName UpdateInPIEOption = "UpdateInPIE";
+
+void UTedsOutlinerWidgetFactory::RegisterExternalFilterProvider(FName ProviderName, FExternalFilterProvider Provider)
+{
+	ExternalFilterProviders.Add(ProviderName, MoveTemp(Provider));
+}
+
+void UTedsOutlinerWidgetFactory::UnregisterExternalFilterProvider(FName ProviderName)
+{
+	ExternalFilterProviders.Remove(ProviderName);
+}
+
+void UTedsOutlinerWidgetFactory::CallExternalFilterProviders(TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters, UE::Editor::DataStorage::ICoreProvider* DataStorage) const
+{
+	for (const TPair<FName, FExternalFilterProvider>& Provider : ExternalFilterProviders)
+	{
+		Provider.Value(Filters, DataStorage);
+	}
+}
 
 static void ToggleAndSaveOption(
 	UE::Editor::DataStorage::ICoreProvider* Storage, const UE::Editor::DataStorage::RowHandle OutlinerRow,
@@ -313,6 +333,14 @@ void FTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::DataStorage::IC
 	if(WorldFilter)
 	{
 		Filters.Add(WorldFilter);
+	}
+
+	if (DataStorage)
+	{
+		if (const UTedsOutlinerWidgetFactory* Factory = DataStorage->FindFactory<UTedsOutlinerWidgetFactory>())
+		{
+			Factory->CallExternalFilterProviders(Filters, DataStorage);
+		}
 	}
 	
 	AddFavoriteFilters(DataStorage, Filters);
@@ -987,16 +1015,24 @@ TMap<FName, TVariant<UE::Editor::DataStorage::QueryHandle, UE::Editor::DataStora
 				.All<FTedsPackageDirtyTag>()
 				.Compile()))
 			},
-			// TODO: Actually add UncontrolledAssetsFilter after improving Revision control integration, right now add this way to avoid ensure
 			{
 				FName("UncontrolledAssetsFilter"),
 				TVariant<QueryHandle, TConstQueryFunction<bool>>( TInPlaceType<TConstQueryFunction<bool>>(),
-					BuildConstQueryFunction<bool>([](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result)
+					BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result,
+						TConstBatch<FTypedElementPackageReference> PackageRefColumns)
 					{
-						Context.ForEachRow([&Result](RowHandle Row)
+						Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
 						{
-							Result.Add(Row, true);
-						});
+							bool bIsUncontrolled = false;
+							if (DataStorage)
+							{
+								if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
+								{
+									bIsUncontrolled = SccState->bIsExternallyEdited;
+								}
+							}
+							Result.Add(Row, bIsUncontrolled);
+						}, PackageRefColumns);
 					})
 				)
 			},
@@ -1110,7 +1146,8 @@ FTedsSceneOutlinerCurrentDataLayerFilter::FTedsSceneOutlinerCurrentDataLayerFilt
 
 			if (Context.CurrentTableHasColumns<FWorldPartitionDataLayerColumn>())
 			{
-				if (const FWorldPartitionHandleColumn* HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Context.GetCurrentRow()))
+				if (const FWorldPartitionHandleColumn* HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Context.GetCurrentRow());
+					HandleColumn && HandleColumn->Handle.IsValid())
 				{
 				   if (const FWorldPartitionActorDescInstance* const ActorDescInstance = *HandleColumn->Handle)
 				   {
@@ -1162,7 +1199,8 @@ FTedsSceneOutlinerCurrentContentBundleFilter::FTedsSceneOutlinerCurrentContentBu
 				// Only Unloaded Actors and Actors can have content bundles
 				if (Context.CurrentTableHasColumns<FWorldPartitionContentBundleColumn>())
 				{
-					if (const FWorldPartitionHandleColumn* HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Context.GetCurrentRow()))
+					if (const FWorldPartitionHandleColumn* HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Context.GetCurrentRow());
+						HandleColumn && HandleColumn->Handle.IsValid())
 					{
 						if (const FWorldPartitionActorDescInstance* const ActorDescInstance = *HandleColumn->Handle)
 						{

@@ -26,6 +26,7 @@ public:
 public:
 
 	UE_API virtual void PreRegister(Editor::DataStorage::ICoreProvider& DataStorage) override;
+	UE_API virtual void PostRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 	UE_API virtual void RegisterTables(Editor::DataStorage::ICoreProvider& DataStorage,
 		Editor::DataStorage::ICompatibilityProvider& CompatibilityDataStorage) override;

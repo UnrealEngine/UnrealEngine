@@ -43,11 +43,20 @@ class UTedsOutlinerWidgetFactory : public UEditorDataStorageFactory
 
 public:
 	~UTedsOutlinerWidgetFactory() override = default;
-	
+
 	UE_API void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 
 	UE_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
+
+	/** Allows external filters to be provided to the Outliner */
+	using FExternalFilterProvider = TFunction<void(TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>&, UE::Editor::DataStorage::ICoreProvider*)>;
+	UE_API void RegisterExternalFilterProvider(FName ProviderName, FExternalFilterProvider Provider);
+	UE_API void UnregisterExternalFilterProvider(FName ProviderName);
+	UE_API void CallExternalFilterProviders(TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters, UE::Editor::DataStorage::ICoreProvider* DataStorage) const;
+
+private:
+	TMap<FName, FExternalFilterProvider> ExternalFilterProviders;
 };
 
 USTRUCT()
@@ -112,7 +121,7 @@ public:
 	/** Gets a conversion map to map legacy Outliner filters to TEDS Filters, if a filter is not mapped, it will not appear in the add filter menu */
 	TEDSOUTLINER_API virtual TMap<FName, TVariant<UE::Editor::DataStorage::QueryHandle, UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>>>
 		GetLegacyFilterConversionMap(UE::Editor::DataStorage::ICoreProvider* DataStorage) const;
-	
+
 protected:
 	/** Gets the FSceneOutlinerInitializationOptions defined in the Level Editor for the Scene Outliner to be used as the default */
 	TEDSOUTLINER_API void GetLevelEditorSceneOutlinerInitOptions(FSceneOutlinerInitializationOptions& OutInitOptions) const;
