@@ -33,6 +33,7 @@ THIRD_PARTY_INCLUDES_END
 FGDKPlatformDLC::FGDKPlatformDLC()
 	: CurrentStoreContext(nullptr)
 {
+	UserLoginChangedDelegateHandle = FCoreDelegates::OnUserLoginChangedEvent.AddRaw(this, &FGDKPlatformDLC::OnUserLoginChanged);
 }
 
 
@@ -42,6 +43,7 @@ FGDKPlatformDLC::~FGDKPlatformDLC()
 	{
 		Shutdown();
 	}
+	FCoreDelegates::OnUserLoginChangedEvent.Remove(UserLoginChangedDelegateHandle);
 }
 
 void FGDKPlatformDLC::BeginInitializeInternal()
@@ -66,9 +68,12 @@ void FGDKPlatformDLC::BeginInitializeInternal()
 		// make sure the package manifest module is loaded
 		IGDKPackageManifestModule::Get();
 
-		// use the default user for acquiring DLC licenses from the store
-		// @todo: should track user signing in & out in case this is advanced user model
-		SetStoreUser( FPlatformUserId::CreateFromInternalId(0) );
+		// select the default store user
+		TArray<FGDKUserHandle> AllUsers = IGDKRuntimeModule::Get().GetAllUserHandles();
+		if (AllUsers.Num() > 0)
+		{
+			SetStoreUserHandle(AllUsers[0]);
+		}
 
 		// build the StoreId map
 		TArray<FString> DLCPackages;
@@ -324,6 +329,13 @@ void FGDKPlatformDLC::AsyncQueryingProducts_GameThread()
 
 	if (!EnsureValidStoreContext())
 	{
+		// No valid store user - clear all purchase states
+		FScopeLock Lock(&PackageDataLock);
+		for (TSharedPtr<FPackageData>& Package : AllPackages)
+		{
+			Package->bIsPurchased = false;
+		}
+
 		ProcessingState = EProcessingState::Idle;
 		return;
 	}
@@ -335,12 +347,19 @@ void FGDKPlatformDLC::AsyncQueryingProducts_GameThread()
 			const char** StoreIds = AllStoreIds.GetData();
 			return XStoreQueryProductsAsync(CurrentStoreContext, XStoreProductKind::Durable, StoreIds, AllStoreIds.Num(), nullptr, 0, Block);
 		},
-		[this](XAsyncBlock* Block)
+		[this, QueryUser = CurrentStoreUser](XAsyncBlock* Block)
 		{
 			// early out if the DLC system is being destroyed
 			bool bCancel = (ProcessingState == EProcessingState::Destroying);
 			if (bCancel)
 			{
+				return;
+			}
+
+			// The store user changed while query was in flight so the results are invalid
+			if (QueryUser != CurrentStoreUser)
+			{
+				ProcessingState = EProcessingState::Idle;
 				return;
 			}
 
@@ -966,13 +985,12 @@ void FGDKPlatformDLC::OnPackageLicenseLost(void* Context)
 
 
 
-void FGDKPlatformDLC::SetStoreUser( FPlatformUserId PlatformUserId )
+void FGDKPlatformDLC::SetStoreUserHandle(const FGDKUserHandle& NewStoreUser)
 {
-	FGDKUserHandle NewStoreUser = IGDKRuntimeModule::Get().GetUserHandleByPlatformId(PlatformUserId);
 	if (NewStoreUser != CurrentStoreUser)
 	{
 		CurrentStoreUser = NewStoreUser;
-		CurrentStoreUserId = PlatformUserId;
+		CurrentStoreUserId = IGDKRuntimeModule::Get().GetPlatformIdByUserHandle(NewStoreUser);
 
 		if (CurrentStoreContext != nullptr)
 		{
@@ -984,6 +1002,46 @@ void FGDKPlatformDLC::SetStoreUser( FPlatformUserId PlatformUserId )
 		AddToTicker();
 	}
 }
+
+
+void FGDKPlatformDLC::OnUserLoginChanged(bool bSignedIn, int32 ChangedUserIndex, int32)
+{
+	if (!IsInitialized())
+	{
+		return;
+	}
+
+	FPlatformUserId ChangedUserId = FPlatformUserId::CreateFromInternalId(ChangedUserIndex);
+
+	// if we have no store user, adopt the newly signed-in user
+	if (bSignedIn && !CurrentStoreUser.IsValid())
+	{
+		FGDKUserHandle NewUser = IGDKRuntimeModule::Get().GetUserHandleByPlatformId(ChangedUserId);
+		SetStoreUserHandle(NewUser);
+		return;
+	}
+
+	// we only care if the current store user signs out
+	if (bSignedIn || ChangedUserId != CurrentStoreUserId)
+	{
+		return;
+	}
+
+	// try to find the next best store user as a fallback
+	FGDKUserHandle NewStoreUser;
+	for (const FGDKUserHandle& Handle : IGDKRuntimeModule::Get().GetAllUserHandles())
+	{
+		if (Handle != CurrentStoreUser)
+		{
+			NewStoreUser = Handle;
+			break;
+		}
+	}
+
+	// update the store user, if any
+	SetStoreUserHandle(NewStoreUser);
+}
+
 
 bool FGDKPlatformDLC::EnsureValidStoreContext()
 {

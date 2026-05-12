@@ -52,7 +52,7 @@ public:
 #endif
 
 private:
-	void SetStoreUser( FPlatformUserId PlatformUserId );
+	void SetStoreUserHandle(const FGDKUserHandle& NewStoreUser);
 
 
 	enum class EMountState : uint8
@@ -124,6 +124,7 @@ private:
 	mutable FCriticalSection         PackageDataLock;
 	TFuture<void>                    InitFuture;
 	XTaskQueueRegistrationToken      PackageInstalledToken;
+	FDelegateHandle                  UserLoginChangedDelegateHandle;
 
 	void AsyncInitDLC(const XPackageDetails& Details, bool bMount, bool bNotify);
 	TSharedPtr<FPackageData> FindDLC( FName DLCName );
@@ -184,6 +185,7 @@ private:
 	bool ProcessQueryProductsResult(XAsyncBlock* Block);
 	static void OnPackageLicenseLost(void* Context);
 	static void OnInstallationProgressChanged(void* Context, XPackageInstallationMonitorHandle Monitor);
+	void OnUserLoginChanged(bool bSignedIn, int32 ChangedUserIndex, int32 ControllerId);
 
 	// configuration
 	bool bAutoMountDLC = true;            // Whether to automatically mount any new DLC that is downloaded once the application is up and running.
