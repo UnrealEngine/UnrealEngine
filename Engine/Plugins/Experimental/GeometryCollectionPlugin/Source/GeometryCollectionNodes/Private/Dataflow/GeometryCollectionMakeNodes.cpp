@@ -57,6 +57,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionMakeNodes)
 
+#define LOCTEXT_NAMESPACE "GeometryCollectionMakeNodes"
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionMakeNodes()
@@ -84,6 +86,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeIntArrayFromListDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakePlaneDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakePointsDataflowNode_v2);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeNumericArrayDataflowNode);
 
 		// Deprecated
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTransformDataflowNode_v2);
@@ -138,22 +141,25 @@ void FMakeBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FData
 			const FVector InMin = GetValue(Context, &Min);
 			FVector InMax = GetValue(Context, &Max);
 
-			if (InMin.X >= InMax.X)
+			const FBox OutBox = FBox(InMin, InMax);
+			const FVector Extent = OutBox.GetExtent();
+
+			if (Extent.X < 0)
 			{
-				InMax.X = InMin.X + 10.0;
+				Context.Error(LOCTEXT("InvalidBoundingboxExtentX", "Invalid box specified. ExtentX is negative."), this, Out);
 			}
 
-			if (InMin.Y >= InMax.Y)
+			if (Extent.Y < 0)
 			{
-				InMax.Y = InMin.Y + 10.0;
+				Context.Error(LOCTEXT("InvalidBoundingboxExtentY", "Invalid box specified. ExtentY is negative."), this, Out);
 			}
 
-			if (InMin.Z >= InMax.Z)
+			if (Extent.Z < 0)
 			{
-				InMax.Z = InMin.Z + 10.0;
+				Context.Error(LOCTEXT("InvalidBoundingboxExtentZ", "Invalid box specified. ExtentZ is negative."), this, Out);
 			}
 
-			SetValue(Context, FBox(InMin, InMax), &Box);
+			SetValue(Context, OutBox, &Box);
 		}
 		else if (DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_CenterSize)
 		{
@@ -589,3 +595,32 @@ void FMakePointsDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const
 
 /* -------------------------------------------------------------------------------- */
 
+FMakeNumericArrayDataflowNode::FMakeNumericArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&NumElements);
+	RegisterInputConnection(&DefaultValue);
+	RegisterInputConnection(&Generator);
+	RegisterOutputConnection(&Array);
+
+	DefaultValue.Value = 0.0;
+}
+
+void FMakeNumericArrayDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Array))
+	{
+		const int32 InNumElements = FMath::Max(0, GetValue(Context, &NumElements));
+		const double InDefaultValue = GetValue(Context, &DefaultValue);
+
+		TArray<double> OutArray;
+		OutArray.Init(InDefaultValue, InNumElements);
+
+		const FDataflowValueGenerator& InGenerator = GetValue(Context, &Generator);
+		InGenerator.GenerateValues(OutArray);
+
+		SetValue(Context, MoveTemp(OutArray), &Array);
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
