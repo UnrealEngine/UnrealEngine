@@ -578,9 +578,9 @@ void SDuplicateAssemblyWindow::RemoveTracksFromFoldersRecursive(TArrayView<UMovi
 
 void SDuplicateAssemblyWindow::RestoreOriginalSubAssembliesRecursive(const TSharedPtr<FSequenceTreeItem>& InItem)
 {
-	if (InItem->bIsManagedSubAssembly && InItem->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::DuplicateOriginal)
+	if (InItem->bIsManagedSubAssembly && InItem->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::DuplicateOriginal && InItem->OriginalSequence.IsValid())
 	{
-		FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(InItem->SubSection, InItem->OriginalSequence);
+		FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(InItem->SubSection, InItem->OriginalSequence.Get());
 	}
 
 	for (const TSharedPtr<FSequenceTreeItem>& Child : InItem->Children)
@@ -594,9 +594,9 @@ void SDuplicateAssemblyWindow::BuildDuplicationMapRecursive(const TSharedPtr<FSe
 	// SubAssemblies have already been duplicated so they should not be added to the map to avoid being duplicated again
 	// Associated assets are also handled separately and don't belong in the subsequence duplication map
 	const bool bIsAlreadyDuplicated = InItem->bIsManagedSubAssembly && (InItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal);
-	if (!bIsAlreadyDuplicated && !InItem->AssociatedAssetID.IsValid())
+	if (!bIsAlreadyDuplicated && !InItem->AssociatedAssetID.IsValid() && InItem->OriginalSequence.IsValid())
 	{
-		SubsequenceDuplicationData.Add(InItem->OriginalSequence, InItem->DuplicationData);
+		SubsequenceDuplicationData.Add(InItem->OriginalSequence.Get(), InItem->DuplicationData);
 	}
 
 	for (const TSharedPtr<FSequenceTreeItem>& Child : InItem->Children)
@@ -915,7 +915,7 @@ FText SSubsequenceDuplicationRow::GetOriginalDisplayName() const
 		return FText::GetEmpty();
 	}
 
-	if (TreeItem->OriginalSequence)
+	if (TreeItem->OriginalSequence.IsValid())
 	{
 		return TreeItem->OriginalSequence->GetDisplayName();
 	}
@@ -939,7 +939,7 @@ FText SSubsequenceDuplicationRow::GetDuplicateDisplayName() const
 		return FText::GetEmpty();
 	}
 
-	if (TreeItem->OriginalSequence)
+	if (TreeItem->OriginalSequence.IsValid())
 	{
 		return TreeItem->OriginalSequence->GetDisplayName();
 	}
