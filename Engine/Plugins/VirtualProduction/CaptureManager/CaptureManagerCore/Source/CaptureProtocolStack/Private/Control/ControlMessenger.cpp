@@ -45,7 +45,6 @@ const TCHAR* FControlMessenger::HandshakeSessionId = TEXT("handshake");
 FControlMessenger::FControlMessenger()
 	: SessionId(HandshakeSessionId)
 	, AsyncRequestRunner(TQueueRunner<FAsyncRequestDelegate>::FOnProcess::CreateRaw(this, &FControlMessenger::OnAsyncRequestProcess))
-	, RandomStream(GetTimestamp())
 {
 }
 
@@ -264,10 +263,7 @@ void FControlMessenger::CommunicationStoppedHandler()
 
 uint32 FControlMessenger::GenerateTransactionId() const
 {
-	float Fraction = RandomStream.GetFraction();
-
-	uint32 RandomNumber = Fraction * MAX_uint32;
-	return RandomNumber;
+	return ++NextTransactionId;
 }
 
 uint64 FControlMessenger::GetTimestamp() const
