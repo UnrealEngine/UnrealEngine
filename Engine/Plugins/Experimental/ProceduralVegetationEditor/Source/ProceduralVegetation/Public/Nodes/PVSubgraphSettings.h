@@ -47,6 +47,7 @@ public:
 protected:
 	virtual FPCGElementPtr CreateElement() const override;
 	virtual void SetSubgraphInternal(UPCGGraphInterface* InGraph) override;
+	virtual bool HasExecutionDependencyPin() const override { return false; }
 	
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
