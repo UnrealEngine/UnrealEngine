@@ -800,3 +800,491 @@ TEST_CASE("FBindableFloat.TextSerialize.HashStability", "[UAF][unit][MustPass]")
 
 	CHECK(GetTypeHash(Text1) == GetTypeHash(Text2));
 }
+
+// ===========================================================================
+// SerializeFromMismatchedTag upgrade tests
+// ===========================================================================
+
+#if WITH_SERIALIZE_FROM_MISMATCHED_TAG
+
+namespace
+{
+
+/** Serialize OldStruct data, deserialize into NewStruct — triggers SerializeFromMismatchedTag. */
+template<typename TOld, typename TNew>
+TNew MismatchRoundTrip(const TOld& OldInstance)
+{
+	UScriptStruct* OldStruct = TOld::StaticStruct();
+	UScriptStruct* NewStruct = TNew::StaticStruct();
+
+	TArray<uint8> Buffer;
+	FMemoryWriter MemWriter(Buffer);
+	FObjectAndNameAsStringProxyArchive Writer(MemWriter, false);
+	OldStruct->SerializeTaggedProperties(Writer, (uint8*)&OldInstance, OldStruct, nullptr);
+
+	TNew NewInstance;
+	FMemoryReader MemReader(Buffer);
+	FObjectAndNameAsStringProxyArchive Reader(MemReader, false);
+	NewStruct->SerializeTaggedProperties(Reader, (uint8*)&NewInstance, NewStruct, nullptr);
+
+	return NewInstance;
+}
+
+} /* anonymous namespace */
+
+// ===========================================================================
+// 1. POD type upgrades — happy path
+// ===========================================================================
+
+TEST_CASE("FBindableBool.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.bBoolVal = true;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.bBoolVal.GetConstantValue() == true);
+	CHECK_FALSE(New.bBoolVal.HasBinding());
+}
+
+TEST_CASE("FBindableFloat.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.FloatVal = 42.5f;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.FloatVal.GetConstantValue() == 42.5f);
+	CHECK_FALSE(New.FloatVal.HasBinding());
+}
+
+TEST_CASE("FBindableDouble.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.DoubleVal = 3.14;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.DoubleVal.GetConstantValue() == 3.14);
+}
+
+TEST_CASE("FBindableInt32.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.Int32Val = -999;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.Int32Val.GetConstantValue() == -999);
+}
+
+TEST_CASE("FBindableInt64.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.Int64Val = 9876543210LL;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.Int64Val.GetConstantValue() == 9876543210LL);
+}
+
+TEST_CASE("FBindableByte.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.ByteVal = 255;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.ByteVal.GetConstantValue() == 255);
+}
+
+TEST_CASE("FBindableName.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.NameVal = FName(TEXT("SomeTestName"));
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.NameVal.GetConstantValue() == FName(TEXT("SomeTestName")));
+}
+
+TEST_CASE("FBindableName.MismatchedTag.Upgrade.EmptyName", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.NameVal = NAME_None;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.NameVal.GetConstantValue() == NAME_None);
+	CHECK_FALSE(New.NameVal.HasBinding());
+}
+
+// ===========================================================================
+// 2. Struct-value type upgrades — happy path
+// ===========================================================================
+
+TEST_CASE("FBindableVector.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.VectorVal = FVector(1.0, 2.0, 3.0);
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.VectorVal.GetConstantValue().Equals(FVector(1.0, 2.0, 3.0)));
+}
+
+TEST_CASE("FBindableQuat.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.QuatVal = FQuat(0.0, 0.0, 0.707, 0.707);
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.QuatVal.GetConstantValue().Equals(FQuat(0.0, 0.0, 0.707, 0.707), KINDA_SMALL_NUMBER));
+}
+
+TEST_CASE("FBindableTransform.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.TransformVal = FTransform(FQuat::Identity, FVector(10.0, 20.0, 30.0), FVector(2.0));
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.TransformVal.GetConstantValue().GetTranslation().Equals(FVector(10.0, 20.0, 30.0)));
+	CHECK(New.TransformVal.GetConstantValue().GetRotation().Equals(FQuat::Identity, KINDA_SMALL_NUMBER));
+	CHECK(New.TransformVal.GetConstantValue().GetScale3D().Equals(FVector(2.0)));
+}
+
+// ===========================================================================
+// 3. Struct-value LWC cross-precision upgrades
+// ===========================================================================
+
+TEST_CASE("FBindableVector.MismatchedTag.Upgrade.FromVector3f", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchLWCFloat Old;
+	Old.VectorVal = FVector3f(4.0f, 5.0f, 6.0f);
+	auto New = MismatchRoundTrip<FUAFBindableMismatchLWCFloat, FUAFBindableMismatchLWCNewFormat>(Old);
+	CHECK(New.VectorVal.GetConstantValue().Equals(FVector(4.0, 5.0, 6.0), KINDA_SMALL_NUMBER));
+}
+
+TEST_CASE("FBindableVector.MismatchedTag.Upgrade.FromVector3d", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchLWCDouble Old;
+	Old.VectorVal = FVector3d(7.0, 8.0, 9.0);
+	auto New = MismatchRoundTrip<FUAFBindableMismatchLWCDouble, FUAFBindableMismatchLWCNewFormat>(Old);
+	CHECK(New.VectorVal.GetConstantValue().Equals(FVector(7.0, 8.0, 9.0), KINDA_SMALL_NUMBER));
+}
+
+TEST_CASE("FBindableQuat.MismatchedTag.Upgrade.FromQuat4f", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchLWCFloat Old;
+	Old.QuatVal = FQuat4f(0.0f, 1.0f, 0.0f, 0.0f);
+	auto New = MismatchRoundTrip<FUAFBindableMismatchLWCFloat, FUAFBindableMismatchLWCNewFormat>(Old);
+	CHECK(New.QuatVal.GetConstantValue().Equals(FQuat(0.0, 1.0, 0.0, 0.0), KINDA_SMALL_NUMBER));
+}
+
+TEST_CASE("FBindableQuat.MismatchedTag.Upgrade.FromQuat4d", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchLWCDouble Old;
+	Old.QuatVal = FQuat4d(0.0, 0.0, 1.0, 0.0);
+	auto New = MismatchRoundTrip<FUAFBindableMismatchLWCDouble, FUAFBindableMismatchLWCNewFormat>(Old);
+	CHECK(New.QuatVal.GetConstantValue().Equals(FQuat(0.0, 0.0, 1.0, 0.0), KINDA_SMALL_NUMBER));
+}
+
+TEST_CASE("FBindableTransform.MismatchedTag.Upgrade.FromTransform3f", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchLWCFloat Old;
+	Old.TransformVal = FTransform3f(FQuat4f::Identity, FVector3f(11.0f, 22.0f, 33.0f), FVector3f(2.0f));
+	auto New = MismatchRoundTrip<FUAFBindableMismatchLWCFloat, FUAFBindableMismatchLWCNewFormat>(Old);
+	CHECK(New.TransformVal.GetConstantValue().GetTranslation().Equals(FVector(11.0, 22.0, 33.0), KINDA_SMALL_NUMBER));
+	CHECK(New.TransformVal.GetConstantValue().GetScale3D().Equals(FVector(2.0), KINDA_SMALL_NUMBER));
+}
+
+TEST_CASE("FBindableTransform.MismatchedTag.Upgrade.FromTransform3d", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchLWCDouble Old;
+	Old.TransformVal = FTransform3d(FQuat4d::Identity, FVector3d(44.0, 55.0, 66.0), FVector3d(3.0));
+	auto New = MismatchRoundTrip<FUAFBindableMismatchLWCDouble, FUAFBindableMismatchLWCNewFormat>(Old);
+	CHECK(New.TransformVal.GetConstantValue().GetTranslation().Equals(FVector(44.0, 55.0, 66.0), KINDA_SMALL_NUMBER));
+	CHECK(New.TransformVal.GetConstantValue().GetScale3D().Equals(FVector(3.0), KINDA_SMALL_NUMBER));
+}
+
+// ===========================================================================
+// 4. Enum upgrades — type recovery
+// ===========================================================================
+
+TEST_CASE("FBindableEnum.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.EnumVal = EUAFTestEnum::ValueC;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.EnumVal.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueC));
+	CHECK(New.EnumVal.GetEnumClass() == StaticEnum<EUAFTestEnum>());
+}
+
+TEST_CASE("FBindableEnum.MismatchedTag.Upgrade.ZeroValue", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.EnumVal = EUAFTestEnum::ValueA;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.EnumVal.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueA));
+	CHECK(New.EnumVal.GetEnumClass() != nullptr);
+}
+
+TEST_CASE("FBindableEnum.MismatchedTag.Upgrade.ByteProperty", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.ByteEnumVal = EUAFTestByteEnum::ByteC;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.ByteEnumVal.GetConstantValue() == static_cast<int32>(EUAFTestByteEnum::ByteC));
+	CHECK(New.ByteEnumVal.GetEnumClass() != nullptr);
+	CHECK_FALSE(New.ByteEnumVal.HasBinding());
+}
+
+// ===========================================================================
+// 5. Struct upgrade — type and value recovery
+// ===========================================================================
+
+TEST_CASE("FBindableStruct.MismatchedTag.Upgrade", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.StructVal.Vec = FVector(100.0, 200.0, 300.0);
+	Old.StructVal.Quat = FQuat(0.0, 1.0, 0.0, 0.0);
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+
+	CHECK(New.StructVal.GetStructClass() == FUAFNestedTestStruct::StaticStruct());
+	CHECK_FALSE(New.StructVal.HasBinding());
+
+	const FUAFNestedTestStruct* Loaded = reinterpret_cast<const FUAFNestedTestStruct*>(New.StructVal.GetConstantValue().GetMemory());
+	REQUIRE(Loaded != nullptr);
+	CHECK(Loaded->Vec.Equals(FVector(100.0, 200.0, 300.0)));
+	CHECK(Loaded->Quat.Equals(FQuat(0.0, 1.0, 0.0, 0.0), KINDA_SMALL_NUMBER));
+}
+
+TEST_CASE("FBindableStruct.MismatchedTag.Upgrade.DefaultValues", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	/* StructVal keeps defaults */
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+
+	CHECK(New.StructVal.GetStructClass() == FUAFNestedTestStruct::StaticStruct());
+	const FUAFNestedTestStruct* Loaded = reinterpret_cast<const FUAFNestedTestStruct*>(New.StructVal.GetConstantValue().GetMemory());
+	REQUIRE(Loaded != nullptr);
+	CHECK(Loaded->Vec.Equals(FVector::ZeroVector));
+	CHECK(Loaded->Transform.Equals(FTransform::Identity));
+}
+
+// ===========================================================================
+// 6. Object upgrade — null, non-null, and class recovery
+// ===========================================================================
+
+TEST_CASE("FBindableObject.MismatchedTag.Upgrade.Null", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.ObjectVal = nullptr;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+	CHECK(New.ObjectVal.GetConstantValue() == nullptr);
+	CHECK_FALSE(New.ObjectVal.HasBinding());
+}
+
+TEST_CASE("FBindableObject.MismatchedTag.Upgrade.NonNull", "[UAF][unit][MustPass]")
+{
+	/* Use a statically-available UObject — no NewObject needed. */
+	UObject* TestObj = FUAFTestVars::StaticStruct();
+	REQUIRE(TestObj != nullptr);
+
+	FUAFBindableMismatchOldFormat Old;
+	Old.ObjectVal = TestObj;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+
+	CHECK(New.ObjectVal.GetConstantValue() == TestObj);
+	CHECK_FALSE(New.ObjectVal.HasBinding());
+}
+
+TEST_CASE("FBindableObject.MismatchedTag.Upgrade.NonNull.ClassRecovery", "[UAF][unit][MustPass]")
+{
+	/* Verify ObjectClass is recovered — either from the tag type parameter or from the object itself. */
+	UObject* TestObj = FUAFTestVars::StaticStruct();
+	REQUIRE(TestObj != nullptr);
+
+	FUAFBindableMismatchOldFormat Old;
+	Old.ObjectVal = TestObj;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchOldFormat, FUAFBindableMismatchNewFormat>(Old);
+
+	/* ObjectClass should be recovered — either from the tag's type parameter
+	 * or from the loaded object's GetClass(). Either way it should not be null. */
+	CHECK(New.ObjectVal.GetObjectClass() != nullptr);
+}
+
+// ===========================================================================
+// 7. Failure cases — incompatible type conversions
+// ===========================================================================
+
+TEST_CASE("FBindableStruct.MismatchedTag.Fail.FromFloat", "[UAF][unit][MustPass]")
+{
+	/* Old struct has float StructVal — FBindableStruct expects NAME_StructProperty, gets NAME_FloatProperty.
+	 * SerializeFromMismatchedTag should return false, property keeps default. */
+	FUAFBindableMismatchIncompatible Old;
+	Old.StructVal = 99.f;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchIncompatible, FUAFBindableMismatchNewFormat>(Old);
+
+    /* FBindableStruct should remain default-constructed (empty FInstancedStruct, null StructClass) */
+	CHECK(New.StructVal.GetConstantValue().GetMemory() == nullptr);
+	CHECK(New.StructVal.GetStructClass() == nullptr);
+	CHECK_FALSE(New.StructVal.HasBinding());
+}
+
+TEST_CASE("FBindableObject.MismatchedTag.Fail.FromInt", "[UAF][unit][MustPass]")
+{
+	/* Old struct has int32 ObjectVal — FBindableObject expects NAME_ObjectProperty, gets NAME_IntProperty. */
+	FUAFBindableMismatchIncompatible Old;
+	Old.ObjectVal = 42;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchIncompatible, FUAFBindableMismatchNewFormat>(Old);
+
+	CHECK(New.ObjectVal.GetConstantValue() == nullptr);
+	CHECK(New.ObjectVal.GetObjectClass() == nullptr);
+	CHECK_FALSE(New.ObjectVal.HasBinding());
+}
+
+TEST_CASE("FBindableEnum.MismatchedTag.Fail.FromBool", "[UAF][unit][MustPass]")
+{
+	/* Old struct has bool EnumVal — FBindableEnum expects NAME_EnumProperty/NAME_ByteProperty, gets NAME_BoolProperty. */
+	FUAFBindableMismatchIncompatible Old;
+	Old.EnumVal = true;
+	auto New = MismatchRoundTrip<FUAFBindableMismatchIncompatible, FUAFBindableMismatchNewFormat>(Old);
+
+	CHECK(New.EnumVal.GetConstantValue() == 0);
+	CHECK(New.EnumVal.GetEnumClass() == nullptr);
+}
+
+// ===========================================================================
+// 8. Unresolvable type — direct call with hand-crafted tags
+// ===========================================================================
+
+TEST_CASE("FBindableStruct.MismatchedTag.Fail.UnresolvableStruct", "[UAF][unit][MustPass]")
+{
+    /* Hand-craft a FPropertyTag with a struct type that doesn't exist. */
+	FPropertyTag FakeTag;
+	FakeTag.Type = NAME_StructProperty;
+	UE::FPropertyTypeNameBuilder Builder;
+	Builder.AddName(NAME_StructProperty);
+	Builder.BeginParameters();
+	Builder.AddName(FName(TEXT("FDeletedNonExistentStruct")));
+	Builder.EndParameters();
+	FakeTag.SetType(Builder.Build());
+	FakeTag.Name = FName(TEXT("StructVal"));
+
+    /* Create a buffer with some dummy data — the handler should fail before reading. */
+	TArray<uint8> DummyBuffer;
+	DummyBuffer.SetNumZeroed(64);
+	FMemoryReader MemReader(DummyBuffer);
+	FStructuredArchiveFromArchive Archive(MemReader);
+	FStructuredArchive::FSlot Slot = Archive.GetSlot();
+
+	FBindableStruct Dest;
+	const bool bConverted = Dest.SerializeFromMismatchedTag(FakeTag, Slot);
+
+	CHECK_FALSE(bConverted);
+	CHECK(Dest.GetStructClass() == nullptr);
+	CHECK(Dest.GetConstantValue().GetMemory() == nullptr);
+}
+
+TEST_CASE("FBindableEnum.MismatchedTag.Fail.UnresolvableEnum", "[UAF][unit][MustPass]")
+{
+    /* Hand-craft a FPropertyTag with an enum type that doesn't exist. */
+	FPropertyTag FakeTag;
+	FakeTag.Type = NAME_EnumProperty;
+	UE::FPropertyTypeNameBuilder Builder;
+	Builder.AddName(NAME_EnumProperty);
+	Builder.BeginParameters();
+	Builder.AddName(FName(TEXT("EDeletedNonExistentEnum")));
+	Builder.EndParameters();
+	FakeTag.SetType(Builder.Build());
+	FakeTag.Name = FName(TEXT("EnumVal"));
+
+    /* Write an FName into a buffer — that's what EnumProperty serializes. */
+	TArray<uint8> Buffer;
+	FMemoryWriter MemWriter(Buffer);
+	FName FakeEnumValueName(TEXT("SomeValue"));
+	MemWriter << FakeEnumValueName;
+
+	FMemoryReader MemReader(Buffer);
+	FStructuredArchiveFromArchive Archive(MemReader);
+	FStructuredArchive::FSlot Slot = Archive.GetSlot();
+
+	FBindableEnum Dest;
+	const bool bConverted = Dest.SerializeFromMismatchedTag(FakeTag, Slot);
+
+    /* Should still return true (data was consumed), but EnumClass is null
+     * and ConstantValue is 0 (GetValueByName fails → INDEX_NONE → fallback to 0). */
+	CHECK(bConverted == true);
+	CHECK(Dest.GetEnumClass() == nullptr);
+	CHECK(Dest.GetConstantValue() == 0);
+}
+
+TEST_CASE("FBindableObject.MismatchedTag.Upgrade.UnresolvableClass", "[UAF][unit][MustPass]")
+{
+	/* Hand-craft a tag with an object class that doesn't exist.
+	 * The object itself is null, so GetClass() fallback also returns null. */
+	FPropertyTag FakeTag;
+	FakeTag.Type = NAME_ObjectProperty;
+	UE::FPropertyTypeNameBuilder Builder;
+	Builder.AddName(NAME_ObjectProperty);
+	Builder.BeginParameters();
+	Builder.AddName(FName(TEXT("UDeletedNonExistentClass")));
+	Builder.EndParameters();
+	FakeTag.SetType(Builder.Build());
+	FakeTag.Name = FName(TEXT("ObjectVal"));
+
+	/* Write a null UObject* to the buffer. */
+	TArray<uint8> Buffer;
+	FMemoryWriter MemWriter(Buffer);
+	FObjectAndNameAsStringProxyArchive Writer(MemWriter, false);
+	UObject* NullObj = nullptr;
+	Writer << NullObj;
+
+	FMemoryReader MemReader(Buffer);
+	FObjectAndNameAsStringProxyArchive Reader(MemReader, false);
+	FStructuredArchiveFromArchive Archive(Reader);
+	FStructuredArchive::FSlot Slot = Archive.GetSlot();
+
+	FBindableObject Dest;
+	const bool bConverted = Dest.SerializeFromMismatchedTag(FakeTag, Slot);
+
+	CHECK(bConverted == true);
+	CHECK(Dest.GetConstantValue() == nullptr);
+	CHECK(Dest.GetObjectClass() == nullptr);
+}
+
+// ===========================================================================
+// 9. Same-type round-trip regression — ensure mismatch trait doesn't break normal serialization
+// ===========================================================================
+
+TEST_CASE("FBindableFloat.MismatchedTag.SameTypeRoundTrip", "[UAF][unit][MustPass]")
+{
+	FBindableFloat Src(42.5f);
+	FBindableFloat Dst = BinaryRoundTrip(Src);
+	CHECK(Dst.GetConstantValue() == 42.5f);
+	CHECK_FALSE(Dst.HasBinding());
+}
+
+TEST_CASE("FBindableEnum.MismatchedTag.SameTypeRoundTrip", "[UAF][unit][MustPass]")
+{
+	FBindableEnum Src(EUAFTestEnum::ValueC);
+	FBindableEnum Dst = BinaryRoundTrip(Src);
+	CHECK(Dst.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueC));
+	CHECK(Dst.GetEnumClass() == StaticEnum<EUAFTestEnum>());
+}
+
+TEST_CASE("FBindableStruct.MismatchedTag.SameTypeRoundTrip", "[UAF][unit][MustPass]")
+{
+	FUAFNestedTestStruct Inner;
+	Inner.Vec = FVector(1.0, 2.0, 3.0);
+	FBindableStruct Src(Inner);
+	FBindableStruct Dst = BinaryRoundTrip(Src);
+	CHECK(Dst.GetStructClass() == FUAFNestedTestStruct::StaticStruct());
+	const FUAFNestedTestStruct* Loaded = reinterpret_cast<const FUAFNestedTestStruct*>(Dst.GetConstantValue().GetMemory());
+	REQUIRE(Loaded != nullptr);
+	CHECK(Loaded->Vec.Equals(FVector(1.0, 2.0, 3.0)));
+}
+
+TEST_CASE("FBindableObject.MismatchedTag.SameTypeRoundTrip", "[UAF][unit][MustPass]")
+{
+	FBindableObject Src((UObject*)nullptr);
+	FBindableObject Dst = BinaryRoundTrip(Src);
+	CHECK(Dst.GetConstantValue() == nullptr);
+	CHECK_FALSE(Dst.HasBinding());
+}
+
+TEST_CASE("FBindableObject.MismatchedTag.SameTypeRoundTrip.NonNull", "[UAF][unit][MustPass]")
+{
+	/* Verify normal FBindableObject serialization still works with a non-null value. */
+	UObject* TestObj = FUAFTestVars::StaticStruct();
+	REQUIRE(TestObj != nullptr);
+
+	FBindableObject Src(TestObj);
+	FBindableObject Dst = BinaryRoundTrip(Src);
+
+	CHECK(Dst.GetConstantValue() == TestObj);
+	CHECK_FALSE(Dst.HasBinding());
+}
+
+#endif /* WITH_SERIALIZE_FROM_MISMATCHED_TAG */

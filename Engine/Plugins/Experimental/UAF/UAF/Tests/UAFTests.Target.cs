@@ -19,5 +19,7 @@ public class UAFTestsTarget : TestTargetRules
 
 	    // Setup like any other target: set compilation flags, global definitions etc.
         GlobalDefinitions.Add("CATCH_CONFIG_ENABLE_BENCHMARKING=1");
+        
+        GlobalDefinitions.Add("WITH_SERIALIZE_FROM_MISMATCHED_TAG=1");
 	}
 }
