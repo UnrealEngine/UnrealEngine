@@ -4,10 +4,18 @@
 
 #include "ImageUtils.h"
 #include "HAL/PlatformFileManager.h"
+#include "Misc/Paths.h"
 #include "Engine/Texture2D.h"
 
 void FPVTextureChannelParams::LoadTexture()
 {
+	// Reject paths that contain characters invalid on the OS file system before
+	// attempting any disk access; they will never resolve successfully.
+	if (!FPaths::ValidatePath(TextureFilePath.FilePath))
+	{
+		ResetTexture();
+		return;
+	}
 	if (FPlatformFileManager::Get().GetPlatformFile().FileExists(* TextureFilePath.FilePath))
 	{
 		if (UTexture2D* OriginalTexture = FImageUtils::ImportFileAsTexture2D(* TextureFilePath.FilePath))
