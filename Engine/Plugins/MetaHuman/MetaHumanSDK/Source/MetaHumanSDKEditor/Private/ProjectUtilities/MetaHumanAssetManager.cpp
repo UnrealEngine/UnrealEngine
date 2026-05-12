@@ -6,7 +6,6 @@
 #include "Import/MetaHumanImport.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKEditor.h"
-#include "MetaHumanSDKSettings.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 #include "Verification/MetaHumanCharacterTypesVerificationExtensionBase.h"
 #include "Verification/MetaHumanCharacterVerification.h"
@@ -606,24 +605,7 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 
 FString UMetaHumanAssetManager::GetPackagingFolderForAssetType(const EMetaHumanAssetType AssetType)
 {
-	const UMetaHumanSDKSettings* ProjectSettings = GetDefault<UMetaHumanSDKSettings>();
-	if (AssetType == EMetaHumanAssetType::Groom)
-	{
-		return ProjectSettings->GroomPackagingPath.Path;
-	}
-	if (AssetType == EMetaHumanAssetType::SkeletalClothing)
-	{
-		return ProjectSettings->SkeletalClothingPackagingPath.Path;
-	}
-	if (AssetType == EMetaHumanAssetType::OutfitClothing)
-	{
-		return ProjectSettings->OutfitPackagingPath.Path;
-	}
-	if (AssetType == EMetaHumanAssetType::Character)
-	{
-		return ProjectSettings->CharacterAssetPackagingPath.Path;
-	}
-	return ProjectSettings->CharacterAssemblyPackagingPath.Path;
+	return FString();
 }
 
 FTopLevelAssetPath UMetaHumanAssetManager::GetMainAssetClassPathForAssetType(const EMetaHumanAssetType AssetType)
