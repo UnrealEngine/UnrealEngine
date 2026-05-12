@@ -37,6 +37,7 @@ bool FWPActorPropertiesTransformer::Execute(MeshPartition::FTransformerContext& 
 void FWPActorPropertiesTransformer::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const
 {
 	InDependencies += RuntimeGrid;
+	InDependencies += bIsSpatiallyLoaded;
 
 	for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset : DataLayerAssets)
 	{
@@ -77,6 +78,7 @@ void FWPActorPropertiesTransformer::SetActorProperties(const MeshPartition::FTra
 	
 	for (AActor* Section : Sections)
 	{
+		Section->SetIsSpatiallyLoaded(bIsSpatiallyLoaded);
 		Section->SetRuntimeGrid(RuntimeGrid);
 
 		UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(Section);

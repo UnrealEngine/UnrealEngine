@@ -37,6 +37,9 @@ private:
 
 private:
 	UPROPERTY(EditAnywhere, Category = "WorldPartition")
+	bool bIsSpatiallyLoaded = true;
+	
+	UPROPERTY(EditAnywhere, Category = "WorldPartition")
 	FName RuntimeGrid;
 
 	UPROPERTY(EditAnywhere, Category = "DataLayers")
