@@ -159,6 +159,7 @@ protected:
 	bool bCtrlToggledOnBeginDrag = false;
 	bool bIsRightClick = false;
 	bool bShiftToggledOnBeginDrag = false;
+	bool bWasPresetKeyPointClick = false;
 
 	FMetaHumanCharacterTargetKeyPoints BeginDragTargetKeyPoints;
 	TMap<FName, EKeyPointType> BeginDragKeyPointTypes;
