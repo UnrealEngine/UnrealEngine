@@ -178,9 +178,7 @@ void UMoviePipeline::ProcessAudioTick()
 
 	UMoviePipelineExecutorShot* CurrentShot = ActiveShotList[CurrentShotIndex];
 
-	// Start capturing any produced samples on the same frame we start submitting samples that will make it to disk.
-	// This comes before we process samples for this frame (below).
-	if (CurrentShot->ShotInfo.State == EMovieRenderShotState::Rendering && !AudioState.bIsRecordingAudio)
+	if (CurrentShot->ShotInfo.State == EMovieRenderShotState::WarmingUp)
 	{
 		// There can be time in the Unreal world that passes when MRQ is not yet active. When MRQ isn't active,
 		// then the NRT audio platform doesn't process anything as all the AudioComponents that would have been playing are paused.
@@ -193,7 +191,11 @@ void UMoviePipeline::ProcessAudioTick()
 				AudioRecordingCapability->bIsRecordingAudio = true; // flag to notify MovieScene::FEvaluateAudio::Evaluate that MRQ is active.
 			}
 		}
-
+	}
+	// Start capturing any produced samples on the same frame we start submitting samples that will make it to disk.
+	// This comes before we process samples for this frame (below).
+	if (CurrentShot->ShotInfo.State == EMovieRenderShotState::Rendering && !AudioState.bIsRecordingAudio)
+	{
 		StartAudioRecording();
 	}
 
