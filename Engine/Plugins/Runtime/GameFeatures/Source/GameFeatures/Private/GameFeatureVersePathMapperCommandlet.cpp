@@ -8,6 +8,7 @@
 #include "CoreGlobals.h"
 #include "Engine/AssetManager.h"
 #include "GameFeatureData.h"
+#include "GameFeaturesProjectPolicies.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameFeaturesSubsystemSettings.h"
 #include "IO/IoDispatcherInternal.h"
@@ -773,7 +774,9 @@ namespace GameFeatureVersePathMapper
 				return bDynamicModule;
 			};
 
-		ParallelFor(GFPToChunkOrBundle.Num(), [&GFPToChunkOrBundle, &PluginIsDynamicCooked, &PluginMan, &ChunkIdStringOverride, &InstallBundleResolver, Options, TargetPlatformName, NamedChunkPatternFormat, ChunkPatternFormat, bPlatformChunksAreAlwaysResident](int32 Index)
+		UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
+		const UGameFeaturesProjectPolicies& Policy = GameFeaturesSubsystem.GetPolicy();
+		ParallelFor(GFPToChunkOrBundle.Num(), [&GFPToChunkOrBundle, &PluginIsDynamicCooked, &PluginMan, &Policy, &ChunkIdStringOverride, &InstallBundleResolver, Options, TargetPlatformName, NamedChunkPatternFormat, ChunkPatternFormat, bPlatformChunksAreAlwaysResident](int32 Index)
 			{
 				TPair<FString, FGFPBundleInfo>& PluginGFPInfoPair = GFPToChunkOrBundle.Get(FSetElementId::FromInteger(Index));
 				const FString& PluginName = PluginGFPInfoPair.Key;
@@ -862,6 +865,7 @@ namespace GameFeatureVersePathMapper
 					UGameFeaturesSubsystem::GetPluginURL_InstallBundleProtocol(DescriptorFileName, InstallBundleName);
 
 				ChunkOrBundle.GfpInfo.Dependencies.Reserve(Plugin->GetDescriptor().Plugins.Num());
+				const FString PluginURLFromFile = UGameFeaturesSubsystem::GetPluginURL_FileProtocol(DescriptorFileName);
 				for (const FPluginReferenceDescriptor& Dependency : Plugin->GetDescriptor().Plugins)
 				{
 					// Currently GameFeatureSubsystem only checks bEnabled to determine if it should wait on a dependency, so match that logic here
@@ -873,6 +877,12 @@ namespace GameFeatureVersePathMapper
 					if (!GFPToChunkOrBundle.Contains(Dependency.Name))
 					{
 						// Dependency is not a GFP
+						continue;
+					}
+
+					TValueOrError<FString, FString> DependencyURLInfo = Policy.ResolvePluginDependency(PluginURLFromFile, Dependency.Name);
+					if (DependencyURLInfo.HasError() || DependencyURLInfo.GetValue().IsEmpty())
+					{
 						continue;
 					}
 
