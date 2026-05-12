@@ -44,8 +44,6 @@ public abstract class DatasmithMaxBaseTarget : TargetRules
 			WindowsPlatform.Compiler = WindowsCompiler.VisualStudio;
 		}
 
-		WindowsPlatform.bStrictPreprocessorConformance = true;
-
 		bBuildDeveloperTools = false;
 		bBuildWithEditorOnlyData = true;
 		bCompileAgainstEngine = false;
