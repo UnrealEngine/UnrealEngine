@@ -2,31 +2,8 @@
 
 #include "DataflowEditorTools/DataflowMeshSelectionTool.h"
 
-//#include "ChaosClothAsset/ClothEditorToolBuilders.h"
-//#include "ChaosClothAsset/ClothCollectionGroup.h"
-//#include "ChaosClothAsset/ClothGeometryTools.h"
-//#include "ChaosClothAsset/ClothPatternVertexType.h"
-//#include "ChaosClothAsset/SelectionNode.h"
-//#include "ChaosClothAsset/CollectionClothFacade.h"
-//#include "ChaosClothAsset/CollectionClothSelectionFacade.h"
-//#include "ChaosClothAsset/WeightedValue.h"
-//#include "InteractiveToolManager.h"
-//#include "PreviewMesh.h"
-//#include "Selection/PolygonSelectionMechanic.h"
-//#include "ModelingToolTargetUtil.h"
-//#include "GroupTopology.h"
-//#include "ToolSetupUtil.h"
-//#include "Selections/GeometrySelection.h"
-//#include "ContextObjectStore.h"
-//#include "Dataflow/DataflowContextObject.h"
-//#include "Dataflow/DataflowGraphEditor.h"
-//#include "Dataflow/DataflowEdNode.h"
-//#include "Dataflow/DataflowObject.h"
-//#include "DynamicMesh/NonManifoldMappingSupport.h"
-//#include "Selections/GeometrySelectionUtil.h"
-//#include "Materials/Material.h"
-//#include "Selections/MeshConnectedComponents.h"
-
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
 #include "InteractiveToolManager.h"
 #include "Materials/MaterialInterface.h"
 #include "ModelingToolTargetUtil.h"
@@ -34,7 +11,7 @@
 #include "Selection/PolygonSelectionMechanic.h"
 #include "ToolMeshSelector.h"
 #include "ToolSetupUtil.h"
-
+#include "UnrealEngine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowMeshSelectionTool)
 
@@ -480,6 +457,30 @@ void UDataflowMeshSelectionTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI
 	if (MeshSelector)
 	{
 		MeshSelector->DrawHUD(Canvas, RenderAPI);
+
+		if (Canvas && RenderAPI)
+		{
+			if (UPolygonSelectionMechanic* SelectionMechanic = MeshSelector->GetSelectionMechanic())
+			{
+				const UE::Geometry::FGroupTopologySelection& Selection = SelectionMechanic->GetActiveSelection();
+
+				const UE::Geometry::FDynamicMesh3* Mesh = PreviewMesh ? PreviewMesh->GetPreviewDynamicMesh() : nullptr;
+
+				const FText BaseText = LOCTEXT("UClothMeshSelectionTool_Info", "Selected : Vertices: {0} / {1} - Triangles: {2} / {3}");
+				const FText InfoText = FText::Format(BaseText,
+					FText::AsNumber(Selection.SelectedCornerIDs.Num()),
+					FText::AsNumber(Mesh ? Mesh->VertexCount() : 0),
+					FText::AsNumber(Selection.SelectedGroupIDs.Num()),
+					FText::AsNumber(Mesh ? Mesh->TriangleCount() : 0)
+				);
+				const FVector2D TextPosition = { 0.5f * Canvas->GetViewRect().Width() * Canvas->GetDPIScale(), 10 };
+				FCanvasTextItem TextItem(TextPosition, InfoText, GEngine->GetLargeFont(), FLinearColor::White);
+				TextItem.EnableShadow(FLinearColor::Black);
+				TextItem.bCentreX = true;
+				TextItem.Scale = FVector2D(1.2);
+				Canvas->DrawItem(TextItem);
+			}
+		}
 	}
 }
 
