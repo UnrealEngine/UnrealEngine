@@ -392,6 +392,9 @@ TArray<UE::MovieGraph::FMinimalCameraInfo> UMovieGraphSequenceDataSource::GetCam
 	}
 	else
 	{
+		// Keep one result per sidecar so caller indices match SidecarCameras.
+		OutInfo.SetNum(InShot->SidecarCameras.Num());
+
 		for (int32 Index = 0; Index < InShot->SidecarCameras.Num(); Index++)
 		{
 			const FGuid CameraBindingRef = InShot->SidecarCameras[Index].BindingId;
@@ -410,7 +413,7 @@ TArray<UE::MovieGraph::FMinimalCameraInfo> UMovieGraphSequenceDataSource::GetCam
 					UE::MovieGraph::FMinimalCameraInfo MinimalInfo;
 					MinimalInfo.ViewActor = BoundCamera->GetTypedOuter<AActor>();
 					MinimalInfo.ViewInfo = ViewInfo;
-					OutInfo.Add(MinimalInfo);
+					OutInfo[Index] = MinimalInfo;
 				}
 			}
 		}
