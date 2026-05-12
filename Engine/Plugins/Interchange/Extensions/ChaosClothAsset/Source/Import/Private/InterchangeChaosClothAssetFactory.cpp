@@ -205,10 +205,9 @@ void UInterchangeChaosClothAssetFactory::CreatePayloadTasks(const FImportAssetOb
 
 				// We expect to find only one mesh factory node for each mesh node
 				ensure(TargetNodeUids.Num() <= 1);
-				for (const FString& TargetNodeUid : TargetNodeUids)
+				if (!TargetNodeUids.IsEmpty())
 				{
-					MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(Arguments.NodeContainer->GetFactoryNode(TargetNodeUid));
-					break;
+					MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(Arguments.NodeContainer->GetFactoryNode(TargetNodeUids[0]));
 				}
 			}
 			if (!MeshFactoryNode)
