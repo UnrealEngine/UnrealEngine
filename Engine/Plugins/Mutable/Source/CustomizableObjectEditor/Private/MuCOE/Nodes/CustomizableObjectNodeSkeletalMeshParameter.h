@@ -63,7 +63,6 @@ public:
 
 	// UCustomizableObjectNode interface
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	UE_API virtual bool IsExperimental() const override;
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	
 	// UCustomizableObjectNodeParameter interface

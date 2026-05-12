@@ -73,12 +73,6 @@ void UCustomizableObjectNodeSkeletalMeshParameter::PostEditChangeProperty(FPrope
 }
 
 
-bool UCustomizableObjectNodeSkeletalMeshParameter::IsExperimental() const
-{
-	return true;
-}
-
-
 void UCustomizableObjectNodeSkeletalMeshParameter::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
@@ -137,7 +131,7 @@ FText UCustomizableObjectNodeSkeletalMeshParameter::GetNodeTitle(ENodeTitleType:
 
 FLinearColor UCustomizableObjectNodeSkeletalMeshParameter::GetNodeTitleColor() const
 {
-	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Mesh);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 }
 
 

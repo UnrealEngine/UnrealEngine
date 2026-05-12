@@ -18,6 +18,8 @@
 #include <MuCOE/Nodes/CONodeSkeletalMeshVariation.h>
 
 #include "GenerateMutableSourceSkeletalMeshObject.h"
+#include "GenerateMutableSourceTransform.h"
+#include "MuCOE/Nodes/CONodeMutableSkeletalMeshTransformWithBone.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
@@ -26,6 +28,7 @@
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshNew.h"
+#include "MuT/NodeSkeletalMeshTransformWithBone.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -319,6 +322,27 @@ namespace UE::Mutable::Private
 	}
 	
 
+	Ptr<NodeSkeletalMeshTransformWithBone> GenerateMutableSkeletalMeshTransformWithBone(const UCONodeMutableSkeletalMeshTransformWithBone& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshTransformWithBone> TransformNode = new NodeSkeletalMeshTransformWithBone();
+		
+		TransformNode->BoneName = FName(Node.BoneName);
+		TransformNode->ThresholdFactor = Node.ThresholdFactor;
+		
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.SkeletalMeshPin.Get()))
+		{
+			TransformNode->Source = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.TransformPin.Get()))
+		{
+			TransformNode->MatrixNode = GenerateMutableSourceTransform(ConnectedPin, GenerationContext);
+		}
+		
+		return TransformNode;
+	}
+
+
 	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceSkeletalMesh);
@@ -372,6 +396,10 @@ namespace UE::Mutable::Private
 		else if (UCustomizableObjectNodeSkeletalMeshParameter* SkeletalMeshParameterNode = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshParameter(*SkeletalMeshParameterNode, GenerationContext, Options);
+		}
+		else if (UCONodeMutableSkeletalMeshTransformWithBone* MutableSkeletalMeshTransformWithBoneNode = Cast<UCONodeMutableSkeletalMeshTransformWithBone>(Node))
+		{
+			Result = GenerateMutableSkeletalMeshTransformWithBone(*MutableSkeletalMeshTransformWithBoneNode, GenerationContext, Options);
 		}
 		else
 		{

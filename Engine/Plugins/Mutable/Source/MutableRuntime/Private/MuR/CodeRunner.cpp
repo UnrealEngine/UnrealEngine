@@ -7814,6 +7814,76 @@ namespace UE::Mutable::Private
 		}
 
 			
+		case EOpType::SK_TRANSFORMWITHBONE:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_TRANSFORMWITHBONE)
+
+			FOperation::FSkeletalMeshTransformWithBoneArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshTransformWithBoneArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					if (Args.SourceSkeletalMesh)
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.SourceSkeletalMesh, Item),
+							FScheduledOp(Args.Matrix, Item));
+					}
+					else
+					{
+						StoreMesh(Item, nullptr);
+					}
+					break;
+				}
+			case 1:
+				{
+					TManagedPtr<const FSkeletalMesh> SourceSkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SourceSkeletalMesh, Item));
+					const FMatrix44f& Transform = LoadMatrix(FCacheAddress(Args.Matrix, Item));
+					FName BoneName = Program.ConstantNames[Args.BoneId];
+
+					if (SourceSkeletalMesh)
+					{
+						TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SourceSkeletalMesh));
+
+						for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+						{
+							if (!LOD)
+							{
+								continue;
+							}
+
+							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+							for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+							{
+								if (!Mesh)
+								{
+									continue;
+								}
+
+								TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
+
+								MeshTransformWithBoneInline(MutableMesh.Get(), Transform, BoneName, Args.ThresholdFactor);
+								Mesh = MutableMesh;
+							}
+
+							LOD = MutableLOD;
+						}
+							
+						StoreSkeletalMesh(Item, Result);
+					}
+					else
+					{
+						StoreSkeletalMesh(Item, SourceSkeletalMesh);
+					}
+					break;
+				}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+			
 		default:
 		{
 			EDataType DataType = GetOpDataType(type);

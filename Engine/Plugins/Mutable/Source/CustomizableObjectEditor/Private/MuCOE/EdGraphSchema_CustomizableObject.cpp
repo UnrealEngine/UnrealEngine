@@ -121,6 +121,7 @@
 #include "Nodes/CONodeMutableSkeletalMeshMerge.h"
 #include "Nodes/CONodeMutableSkeletalMeshModify.h"
 #include "Nodes/CONodeMutableSkeletalMeshMorph.h"
+#include "Nodes/CONodeMutableSkeletalMeshTransformWithBone.h"
 #include "Nodes/CONodeTransformWithBone.h"
 #include "Nodes/CONodeTransformInMesh.h"
 #include "Nodes/CONodeSwitch.h"
@@ -552,9 +553,10 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshModify>(),
 				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMorph>(),
 				ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshVariation>(),
+				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshTransformWithBone>(),
 			};
 			
-			AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Mesh), GeneralGrouping, Filter);
+			AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh), GeneralGrouping, Filter);
 		}
 		
 	}
@@ -666,7 +668,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshReshape>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierClipDeform>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureParameter>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMeshParameter>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMeshParameter>(), // TODO SKMPIN Move to Skeletal Mesh
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMaterialParameter>(),
 		};
 
