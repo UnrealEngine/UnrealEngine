@@ -6,6 +6,15 @@
 #include "VEUV/VEUVMesh.h"
 #include "VEUVTypes.generated.h"
 
+/** Sample type classification */
+enum class EVEUVSampleType : uint8
+{
+	None,
+	Area,
+	Complexity,
+	Adaptive
+};
+
 UENUM()
 enum class EVEUVVisualizationDebugMode : uint8
 {
