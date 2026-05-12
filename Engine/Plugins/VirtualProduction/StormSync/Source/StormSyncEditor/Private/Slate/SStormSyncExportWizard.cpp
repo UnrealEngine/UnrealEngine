@@ -36,8 +36,8 @@ void SStormSyncExportWizard::Construct(const FArguments& InArgs, const TArray<FN
 	SelectedPackageNames = InPackageNames;
 	
 	// Starts with empty filename
-	ExportFilename = GetDefaultNameFromSelectedPackages(InitialPackageNames);
-	ExportDirectory = FPaths::ProjectSavedDir() / TEXT("StormSync");
+	ExportFilename = FText::FromString(GetDefaultNameFromSelectedPackages(InitialPackageNames));
+	ExportDirectory = FText::FromString(FPaths::ProjectSavedDir() / TEXT("StormSync/"));
 	
 	bLastInputValidityCheckSuccessful = true;
 	
@@ -409,8 +409,8 @@ void SStormSyncExportWizard::OnFinish()
 	CloseDialog();
 
 	const TArray<FName> PackageNames = GetPackageNamesFromReportsData();
-	const FString Filepath = GetFilePathText().ToString();
-	
+	const FString Filepath = ExportDirectory.ToString() / ExportFilename.ToString() + StormSync::ExportWizardInternal::Default_FileExtension;
+
 	OnWizardCompleted.ExecuteIfBound(PackageNames, Filepath);
 }
 
@@ -421,23 +421,23 @@ bool SStormSyncExportWizard::CanFinish() const
 
 FText SStormSyncExportWizard::GetFileNameText() const
 {
-	return FText::FromString(ExportFilename);
+	return ExportFilename;
 }
 
 void SStormSyncExportWizard::OnFileNameTextChanged(const FText& InNewText)
 {
-	ExportFilename = InNewText.ToString();
+	ExportFilename = InNewText;
 	UpdateInputValidity();
 }
 
 FText SStormSyncExportWizard::GetFilePathText() const
 {
-	return FText::FromString(ExportDirectory / ExportFilename + StormSync::ExportWizardInternal::Default_FileExtension);
+	return ExportDirectory;
 }
 
 void SStormSyncExportWizard::OnFilePathTextChanged(const FText& InNewText)
 {
-	ExportDirectory = InNewText.ToString();
+	ExportDirectory = InNewText;
 	UpdateInputValidity();
 }
 
@@ -451,14 +451,14 @@ FReply SStormSyncExportWizard::HandleChooseFolderButtonClicked()
 		FString FolderName;
 		const FString Title = LOCTEXT("ExportWizardBrowseTitle", "Choose a file location").ToString();
 
-		if (DesktopPlatform->OpenDirectoryDialog(ParentWindowWindowHandle, Title, ExportDirectory, FolderName))
+		if (DesktopPlatform->OpenDirectoryDialog(ParentWindowWindowHandle, Title, ExportDirectory.ToString(), FolderName))
 		{
 			if (!FolderName.EndsWith(TEXT("/")))
 			{
 				FolderName += TEXT("/");
 			}
 
-			ExportDirectory = FolderName;
+			ExportDirectory = FText::FromString(FolderName);
 			
 			UpdateInputValidity();
 		}
@@ -485,7 +485,7 @@ FText SStormSyncExportWizard::GetNameErrorLabelText() const
 void SStormSyncExportWizard::UpdateInputValidity()
 {
 	// Check validity for ExportFilename
-	bLastInputValidityCheckSuccessful = IsValidFilenameForCreation(ExportFilename, LastInputValidityErrorText);
+	bLastInputValidityCheckSuccessful = IsValidFilenameForCreation(ExportFilename.ToString(), LastInputValidityErrorText);
 
 	// Check Export directory too ? or rely on the fact that it can only be changed via OS file dialog and should
 	// always a valid location (should either be the Saved project folder initially, or changed via file dialog)
