@@ -76,6 +76,7 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateToolbarSettingsMenu();
 		TSharedRef<SWidget> CreateToolbarToggleControls();
 		TSharedRef<SWidget> CreateToolbarButtonActions();
+		TSharedRef<SWidget> CreateToolbarIndicators();
 #if MUTE_SOLO_ENABLED
 		TSharedRef<SWidget> CreateToolbarClearMuteSoloButton();
 #endif // MUTE_SOLO_ENABLED
@@ -105,6 +106,7 @@ namespace UE::Audio::Insights
 		void OnMainSplitterFinishedResizing();
 
 		TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource, const ESignalFlowEntryType EntryType);
+		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> GetSelectableList(const ESignalFlowEntryType EntryType);
 		bool GetSelectableListIsExpanded(const ESignalFlowEntryType EntryType) const;
 		void SetSelectableListIsExpanded(const ESignalFlowEntryType EntryType, const bool bIsExpanded);
 		void SetSelectableListSlotSize(SVerticalBox::FSlot& OutMenuSlot, const float ExpandedStretchCoeff, const bool bIsExpanded);
@@ -112,6 +114,9 @@ namespace UE::Audio::Insights
 		void SetSearchBoxFilterText(const FText& NewText);
 		void OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> SelectedItem, ESelectInfo::Type SelectInfo);
 		void SetNewSelection(const TSharedPtr<FSignalFlowDashboardEntry>& InSelectedItem);
+		void SetHighlightedItem(const TSharedPtr<FSignalFlowDashboardEntry>& InHighlightedItem);
+		void RecomputeHighlightedPathKeys(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData);
+		void ClearListHighlights();
 
 		virtual void ProcessEntries(EProcessReason Reason) override;
 		void BuildSelectionMenus(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, const EProcessReason Reason);
@@ -123,15 +128,15 @@ namespace UE::Audio::Insights
 		void CreateFilteredNodeGraph(const FSignalFlowTraceProvider& Provider, TSharedPtr<FSignalFlowDashboardEntry> FilterFromEntry, const bool bAddAllNodes);
 		
 		void AddAllNodesToGraph();
-		void AddFilteredInputsRecursive(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, TSharedPtr<FSignalFlowDashboardEntry> ChildEntry, int32 TreeDepth, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys);
-		void AddFilteredOutputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, int32 TreeDepth, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys);
-		void AddFilteredOutputsRecursive(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, TSharedPtr<FSignalFlowDashboardEntry> ParentEntry, int32 TreeDepth, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys);
-		
-		void AddFilteredLinkedSourceBus(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode& OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys);
-		void AddFilteredLinkedSources(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode& OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys);
-		void AddFilteredLinkedBusPatchInputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode& OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys);
-		void AddFilteredLinkedBusPatchOutputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode& OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys);
-		void AddFilteredLinkedEntries(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, const TSet<FSignalFlowEntryKey>& LinkedEntryKeys, TArray<FSignalFlowEntryKey>& OutFilteredLinkedEntries, TFunctionRef<void(ISignalFlowNode&)> LinkBackFunction, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys);
+		void AddFilteredInputsRecursive(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, TSharedPtr<FSignalFlowDashboardEntry> ChildEntry, int32 TreeDepth, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys, TSet<FSignalFlowEntryKey>* OutPathKeys = nullptr);
+		void AddFilteredOutputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, int32 TreeDepth, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys, TSet<FSignalFlowEntryKey>* OutPathKeys = nullptr);
+		void AddFilteredOutputsRecursive(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, TSharedPtr<FSignalFlowDashboardEntry> ParentEntry, int32 TreeDepth, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys, TSet<FSignalFlowEntryKey>* OutPathKeys = nullptr);
+
+		void AddFilteredLinkedSourceBus(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode* const OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys, TSet<FSignalFlowEntryKey>* OutPathKeys = nullptr);
+		void AddFilteredLinkedSources(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode* const OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys, TSet<FSignalFlowEntryKey>* OutPathKeys = nullptr);
+		void AddFilteredLinkedBusPatchInputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode* const OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys, TSet<FSignalFlowEntryKey>* OutPathKeys = nullptr);
+		void AddFilteredLinkedBusPatchOutputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode* const OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys, TSet<FSignalFlowEntryKey>* OutPathKeys = nullptr);
+		void AddFilteredLinkedEntries(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, const TSet<FSignalFlowEntryKey>& LinkedEntryKeys, TArray<FSignalFlowEntryKey>* OutFilteredLinkedEntries, TFunctionRef<void(ISignalFlowNode&)> LinkBackFunction, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys, TSet<FSignalFlowEntryKey>* OutPathKeys = nullptr);
 
 		void CleanUpFilteredEntries(const TSet<FSignalFlowEntryKey>& EntriesToRemove);
 
@@ -198,6 +203,7 @@ namespace UE::Audio::Insights
 		int32 ActiveSubmixesSlotIndex = INDEX_NONE;
 
 		TSortedMap<FSignalFlowEntryKey, TSharedPtr<ISignalFlowNode>> FilteredEntries;
+		TSet<FSignalFlowEntryKey> HighlightedPathKeys;
 		TArray<TSharedPtr<ISignalFlowNode>> FilteredGraphNodes;
 		TSharedPtr<SSplitter> MainSplitter;
 		TSharedPtr<SSignalFlowGraph> GraphWidgetContents;
@@ -208,6 +214,7 @@ namespace UE::Audio::Insights
 		TSharedPtr<FUICommandList> CommandList;
 
 		TSharedPtr<FSignalFlowDashboardEntry> SelectedItem;
+		TSharedPtr<FSignalFlowDashboardEntry> HighlightedItem;
 		FString SearchBoxFilterText;
 
 		FSignalFlowNodeDetailFilterSettings NodeDetailFilters;

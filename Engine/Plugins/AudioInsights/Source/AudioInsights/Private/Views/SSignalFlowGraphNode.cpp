@@ -35,6 +35,7 @@ namespace UE::Audio::Insights
 		YPos = InArgs._YPos;
 		ZoomScaleFactor = InArgs._ZoomScaleFactor;
 		IsSelected = InArgs._IsSelected;
+		IsHighlighted = InArgs._IsHighlighted;
 		ShowNodeDetails = InArgs._ShowNodeDetails;
 		IsFilteredOutByText = InArgs._IsFilteredOutByText;
 		DisplayAmpPeakInDb = InArgs._DisplayAmpPeakInDb;
@@ -82,7 +83,17 @@ namespace UE::Audio::Insights
 			})
 			.BorderBackgroundColor_Lambda([this]()
 			{
-				return IsSelected.IsBound() && IsSelected.Get() ? FStyleColors::AccentOrange.GetSpecifiedColor() : FLinearColor::Transparent;
+				if (IsSelected.IsBound() && IsSelected.Get())
+				{
+					return FStyleColors::AccentOrange.GetSpecifiedColor();
+				}
+
+				if (IsHighlighted.IsBound() && IsHighlighted.Get())
+				{
+					return FStyleColors::AccentPink.GetSpecifiedColor();
+				}
+
+				return FLinearColor::Transparent;
 			})
 			.Padding(SelectedNodeBorderThickness)
 			[
@@ -177,7 +188,8 @@ namespace UE::Audio::Insights
 		{
 			if (Entry.IsValid())
 			{
-				OnNodeSelected.ExecuteIfBound(IsSelected.IsBound() && IsSelected.Get() ? nullptr : Entry);
+				const bool bShouldToggleOff = !MouseEvent.IsShiftDown() && IsSelected.IsBound() && IsSelected.Get();
+				OnNodeSelected.ExecuteIfBound(bShouldToggleOff ? nullptr : Entry);
 			}
 
 			return FReply::Handled();

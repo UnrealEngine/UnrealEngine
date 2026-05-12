@@ -33,6 +33,7 @@ namespace UE::Audio::Insights
 	class ISignalFlowNode;
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsEntryFilteredOutByText, const FSignalFlowDashboardEntry&);
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsInHighlightedPath, const FSignalFlowEntryKey&);
 
 	class SSignalFlowScrollBox final : public SScrollBox
 	{
@@ -56,6 +57,7 @@ namespace UE::Audio::Insights
 			, _ShowNodeDetails(false)
 			, _DisplayAmpPeakInDb(true)
 			, _AnimateWires(true)
+			, _HighlightPathActive(false)
 		{
 		}
 
@@ -63,6 +65,7 @@ namespace UE::Audio::Insights
 		SLATE_ARGUMENT(FSignalFlowNodeDetailFilterSettings*, NodeDetailFilterSettings)
 
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, SelectedItem)
+		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, HighlightedItem)
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, ActiveAudioDeviceEntry)
 		SLATE_ATTRIBUTE(TWeakPtr<SSignalFlowScrollBox>, HorizontalScrollBox)
 		SLATE_ATTRIBUTE(TWeakPtr<SSignalFlowScrollBox>, VerticalScrollBox)
@@ -70,9 +73,11 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
 		SLATE_ATTRIBUTE(bool, DisplayAmpPeakInDb)
 		SLATE_ATTRIBUTE(bool, AnimateWires)
+		SLATE_ATTRIBUTE(bool, HighlightPathActive)
 
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 		SLATE_EVENT(FIsEntryFilteredOutByText, IsEntryFilteredOutByText)
+		SLATE_EVENT(FIsInHighlightedPath, IsInHighlightedPath)
 
 		SLATE_END_ARGS()
 
@@ -122,7 +127,8 @@ namespace UE::Audio::Insights
 									const FVector2D& ViewportPosInGraph,
 									const float SendLevel,
 									const int32 SendLabelIndex,
-									const bool bIsSourceBusConnection) const;
+									const bool bIsSourceBusConnection,
+									const bool bHighlightPathModeActive) const;
 
 		int32 AnimateWire(const FGeometry& AllottedGeometry,
 							FSlateWindowElementList& OutDrawElements,
@@ -217,17 +223,20 @@ namespace UE::Audio::Insights
 		FSignalFlowNodeDetailFilterSettings* NodeDetailFilterSettings = nullptr;
 
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> SelectedItem;
+		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> HighlightedItem;
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> ActiveAudioDeviceEntry;
 		TAttribute<ESignalFlowJustification> GraphJustification;
 		TAttribute<bool> ShowNodeDetails;
 		TAttribute<bool> DisplayAmpPeakInDb;
 		TAttribute<bool> AnimateWires;
+		TAttribute<bool> HighlightPathActive;
 
 		TAttribute<TWeakPtr<SSignalFlowScrollBox>> HorizontalScrollBox;
 		TAttribute<TWeakPtr<SSignalFlowScrollBox>> VerticalScrollBox;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
 		FIsEntryFilteredOutByText IsEntryFilteredOutByText;
+		FIsInHighlightedPath IsInHighlightedPath;
 
 #if WITH_EDITOR
 		TSharedPtr<IMenu> GraphContextMenu;

@@ -28,6 +28,7 @@ namespace UE::Audio::Insights
 		ListSource = InArgs._ListSource;
 		NodeDetailFilterSettings = InArgs._NodeDetailFilterSettings;
 		SelectedItem = InArgs._SelectedItem;
+		HighlightedItem = InArgs._HighlightedItem;
 		ActiveAudioDeviceEntry = InArgs._ActiveAudioDeviceEntry;
 		HorizontalScrollBox = InArgs._HorizontalScrollBox;
 		VerticalScrollBox = InArgs._VerticalScrollBox;
@@ -35,8 +36,10 @@ namespace UE::Audio::Insights
 		ShowNodeDetails = InArgs._ShowNodeDetails;
 		DisplayAmpPeakInDb = InArgs._DisplayAmpPeakInDb;
 		AnimateWires = InArgs._AnimateWires;
+		HighlightPathActive = InArgs._HighlightPathActive;
 		OnNodeSelected = InArgs._OnNodeSelected;
 		IsEntryFilteredOutByText = InArgs._IsEntryFilteredOutByText;
+		IsInHighlightedPath = InArgs._IsInHighlightedPath;
 
 		Clipping = EWidgetClipping::ClipToBounds;
 
@@ -350,6 +353,8 @@ namespace UE::Audio::Insights
 		LocalBoundsBox += FVector2D::Zero();
 		LocalBoundsBox += ViewportGeometry.GetLocalSize();
 
+		const bool bHighlightPathModeActive = HighlightPathActive.Get() && IsInHighlightedPath.IsBound();
+
 		for (const TSharedPtr<ISignalFlowNode>& Node : *ListSource)
 		{
 			if (!Node->IsRealNode())
@@ -388,7 +393,8 @@ namespace UE::Audio::Insights
 													ViewportPosInGraph,
 													SendLevel,
 													SendLabelIndex,
-													bIsSourceBusConnection);
+													bIsSourceBusConnection,
+													bHighlightPathModeActive);
 				}
 			}
 
@@ -414,7 +420,8 @@ namespace UE::Audio::Insights
 													ViewportPosInGraph,
 													SendLevel,
 													SendLabelIndex,
-													bIsBusConnection);
+													bIsBusConnection,
+													bHighlightPathModeActive);
 				}
 			}
 
@@ -441,7 +448,8 @@ namespace UE::Audio::Insights
 													ViewportPosInGraph,
 													SendLevel,
 													OutputIndex,
-													bIsSourceBusConnection);
+													bIsSourceBusConnection,
+													bHighlightPathModeActive);
 				}
 			}
 		}
@@ -459,7 +467,8 @@ namespace UE::Audio::Insights
 												  const FVector2D& ViewportPosInGraph,
 												  const float SendLevel,
 												  const int32 SendLabelIndex,
-												  const bool bIsSourceBusConnection) const
+												  const bool bIsSourceBusConnection,
+												  const bool bHighlightPathModeActive) const
 	{
 		using namespace SSignalFlowGraphStyle;
 
@@ -474,13 +483,23 @@ namespace UE::Audio::Insights
 			return LayerId;
 		}
 
-		if (AnimateWires.Get() && SenderEntry.IsValid() && SenderEntry->Amplitude.IsSet() && !SenderEntry->IsEntryAmplitudeWindowSilent())
+		const bool bConnectionIsOnHighlightedPath = !bHighlightPathModeActive
+											   || (IsInHighlightedPath.Execute(SenderNode.GetNodeEntryKey())
+												&& IsInHighlightedPath.Execute(ReceiverNode.GetNodeEntryKey()));
+
+		if (bConnectionIsOnHighlightedPath && AnimateWires.Get() && SenderEntry.IsValid() && SenderEntry->Amplitude.IsSet() && !SenderEntry->IsEntryAmplitudeWindowSilent())
 		{
 			LayerId = AnimateWire(AllottedGeometry, OutDrawElements, LayerId, SenderEntry, SendPos, ReceiverPos, SendLevel, bIsSourceBusConnection);
 		}
 		else
 		{
 			const float ScaledSplineThickness = FMath::Max(SplineThicknessDefault * ZoomScaleFactor, SplineThicknessMin);
+			FLinearColor ConnectionColor = GetConnectionColor(0.0f, WireSplineAmplitudePowerFactor, bIsSourceBusConnection);
+
+			if (!bConnectionIsOnHighlightedPath)
+			{
+				ConnectionColor.A *= NonHighlightedPathAlphaFactor;
+			}
 
 			FSlateDrawElement::MakeSpline(
 				OutDrawElements,
@@ -492,7 +511,7 @@ namespace UE::Audio::Insights
 				GetSplineEndDirection(Orientation, bIsSourceBusConnection, ZoomScaleFactor),
 				ScaledSplineThickness,
 				ESlateDrawEffect::NoPixelSnapping,
-				GetConnectionColor(0.0f, WireSplineAmplitudePowerFactor, bIsSourceBusConnection)
+				ConnectionColor
 			);
 		}
 
@@ -1091,6 +1110,10 @@ namespace UE::Audio::Insights
 			.IsSelected_Lambda([this, EntryKey]()
 			{
 				return (SelectedItem.IsBound() && SelectedItem.Get().IsValid() && SelectedItem.Get()->GetSignalFlowEntryKey() == EntryKey);
+			})
+			.IsHighlighted_Lambda([this, EntryKey]()
+			{
+				return (HighlightedItem.IsBound() && HighlightedItem.Get().IsValid() && HighlightedItem.Get()->GetSignalFlowEntryKey() == EntryKey);
 			})
 			.ShowNodeDetails_Lambda([this]()
 			{

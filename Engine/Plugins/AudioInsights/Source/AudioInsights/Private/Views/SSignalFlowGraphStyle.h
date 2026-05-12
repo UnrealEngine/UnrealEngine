@@ -47,6 +47,7 @@ namespace UE::Audio::Insights
 		constexpr float NodeBorderThickness = 2.0f;
 
 		constexpr float NodeFilteredOutByTextDimming = 0.3f;
+		constexpr float NonHighlightedPathAlphaFactor = 0.15f;
 
 		constexpr float NodeBorderPadding = 12.0f;
 		constexpr float NodeDetailVerticalPadding = 8.0f;
