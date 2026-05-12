@@ -17,6 +17,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMath.h"
 #include "Kismet/GameplayStatics.h"
+#include "Net/OnlineEngineInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "Net/Core/Trace/NetTrace.h"
 
@@ -255,6 +256,7 @@ FTestWorldInstance::~FTestWorldInstance()
 void FTestWorldInstance::Shutdown()
 {
 	UWorld* World = GetWorld();
+	FWorldContext* WorldContext = nullptr;
 
 	if (World)
 	{
@@ -264,6 +266,7 @@ void FTestWorldInstance::Shutdown()
 
 	if (GameInstance)
 	{
+		WorldContext = GetWorldContext();
 		GameInstance->Shutdown();
 		GameInstance->RemoveFromRoot();
 	}
@@ -271,6 +274,19 @@ void FTestWorldInstance::Shutdown()
 	if (World)
 	{
 		GEngine->ShutdownWorldNetDriver(World);
+
+		// Cleanup online subsystems instantiated during test
+		UOnlineEngineInterface* Online = UOnlineEngineInterface::Get();
+		if (Online && WorldContext)
+		{
+			FName OnlineIdentifier = Online->GetOnlineIdentifier(*WorldContext);
+			if (Online->DoesInstanceExist(OnlineIdentifier))
+			{
+				Online->ShutdownOnlineSubsystem(OnlineIdentifier);
+				Online->DestroyOnlineSubsystem(OnlineIdentifier);
+			}
+		}
+
 		constexpr bool bInformEngineOfDestroyedWorld = true;
 		World->DestroyWorld(bInformEngineOfDestroyedWorld);
 		GEngine->DestroyWorldContext(World);
