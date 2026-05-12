@@ -444,8 +444,10 @@ static void SampleSingleVoxel(
 		// TODO: We need to weigh the budget by the bin face count no?
 		if (ActiveBins > 0)
 		{
-			// Budget per bin
-			int32 BudgetPerBin = FMath::FloorToInt(static_cast<float>(ComplexitySamples) / ActiveBins);
+			// Distribute the budget across active bins; spread the floor remainder
+			// over the first bins so we use the full budget even when ComplexitySamples < ActiveBins
+			int32 MinBudgetPerBin = ComplexitySamples / ActiveBins;
+			int32 ExtraSamples = ComplexitySamples - MinBudgetPerBin * ActiveBins;
 
 			for (FComplexityDirectionBin& Bin : Bins)
 			{
@@ -454,15 +456,17 @@ static void SampleSingleVoxel(
 					continue;
 				}
 
+				int32 BinBudget = MinBudgetPerBin + int32(ExtraSamples-- > 0);
+
 				// Weight CDF
 				std::discrete_distribution<int> BinDist(Bin.Weights.GetData(), Bin.Weights.GetData() + Bin.Weights.Num());
 
 				// Complexity pool
-				int32 MaxAttempts = BudgetPerBin * MaxRejectionMultiplier;
+				int32 MaxAttempts = BinBudget * MaxRejectionMultiplier;
 				int32 Count = 0;
 				int32 Attempts = 0;
 
-				while (Count < BudgetPerBin && Attempts < MaxAttempts)
+				while (Count < BinBudget && Attempts < MaxAttempts)
 				{
 					Attempts++;
 					
