@@ -26,6 +26,7 @@
 #include "Engine/Engine.h"
 #include "Engine/LevelStreaming.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "Streaming/LevelStreamingDelegates.h"
 #include "UObject/UObjectGlobals.h"
@@ -273,6 +274,10 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 	FNetworkReplayDelegates::OnPreScrub.AddRaw(this, &FPCGRuntimeGenScheduler::OnNetworkReplayScrub);
 	FNetworkReplayDelegates::OnReplayScrubComplete.AddRaw(this, &FPCGRuntimeGenScheduler::OnNetworkReplayScrubComplete);
 
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
+	CVarRefreshSink = MakeUnique<FAutoConsoleVariableSink>(FConsoleCommandDelegate::CreateRaw(this, &FPCGRuntimeGenScheduler::OnCVarSinkFired));
+#endif // WITH_EDITOR || !UE_BUILD_SHIPPING
+
 #if WITH_EDITOR
 	// Handle UWorld::ReInitWorld
 	// - Actors will get unregistered and re-registered in a new subsystem, thus creating a new RGS
@@ -309,6 +314,13 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 
 FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
 {
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
+	if (CVarRefreshSink)
+	{
+		IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(CVarRefreshSink->Handle);
+	}
+#endif // WITH_EDITOR || !UE_BUILD_SHIPPING
+
 	delete GenSourceManager;
 	GenSourceManager = nullptr;
 
@@ -2584,5 +2596,82 @@ void FPCGRuntimeGenScheduler::OnGraphParametersChanged(UPCGGraphInterface* InGra
 	}
 }
 #endif // WITH_EDITOR
+
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
+void FPCGRuntimeGenScheduler::OnCVarSinkFired()
+{
+	check(IsInGameThread());
+
+	if (!TrackingManager)
+	{
+		return;
+	}
+
+	// Build a map from CVar name to the execution sources whose graph lists that CVar.
+	TMap<FString, TArray<IPCGGraphExecutionSource*>> CVarToSources;
+
+	auto GatherSources = [&](const TSet<IPCGGraphExecutionSource*>& Sources)
+	{
+		for (IPCGGraphExecutionSource* Source : Sources)
+		{
+			const UPCGGraph* Graph = Source ? Source->GetExecutionState().GetGraph() : nullptr;
+			if (!Graph || Graph->ConsoleVariablesTriggeringRefresh.IsEmpty())
+			{
+				continue;
+			}
+
+			for (const FString& CVarName : Graph->ConsoleVariablesTriggeringRefresh)
+			{
+				CVarToSources.FindOrAdd(CVarName).Add(Source);
+			}
+		}
+	};
+
+	GatherSources(TrackingManager->GetAllRegisteredPartitionedExecutionSources());
+	GatherSources(TrackingManager->GetAllRegisteredNonPartitionedExecutionSources());
+
+	// Note: Cvar access in PCG is never cached, fresh values are always pulled.
+	if (CVarToSources.IsEmpty())
+	{
+		WatchedCVarLastValues.Empty();
+		return;
+	}
+
+	// Check which watched CVars actually changed value and collect the affected sources.
+	TSet<IPCGGraphExecutionSource*> SourcesToRefresh;
+
+	for (auto& [CVarName, Sources] : CVarToSources)
+	{
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
+		if (!CVar)
+		{
+			continue;
+		}
+
+		const FString CurrentValue = CVar->GetString();
+		FString& CachedValue = WatchedCVarLastValues.FindOrAdd(CVarName);
+
+		if (CachedValue != CurrentValue)
+		{
+			CachedValue = CurrentValue;
+			SourcesToRefresh.Append(Sources);
+		}
+	}
+
+	// Remove cached entries for CVars no longer watched by any registered source.
+	for (auto It = WatchedCVarLastValues.CreateIterator(); It; ++It)
+	{
+		if (!CVarToSources.Contains(It->Key))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	for (IPCGGraphExecutionSource* Source : SourcesToRefresh)
+	{
+		RefreshExecutionSource(Source, /*bRemovePartitionActors=*/true);
+	}
+}
+#endif // WITH_EDITOR || !UE_BUILD_SHIPPING
 
 #undef PCG_RGS_ONSCREENDEBUGMESSAGES
