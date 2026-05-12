@@ -856,6 +856,11 @@ void FAvaLevelViewportClient::OnMapChanged(UWorld* InWorld, EMapChangeType InCha
 			LoadActiveCameraComponent();
 			break;
 		}
+		case EMapChangeType::TearDownWorld:
+		{
+			SetActorLock(nullptr);
+			break;
+		}
 		default:
 			// Do nothing
 			break;
