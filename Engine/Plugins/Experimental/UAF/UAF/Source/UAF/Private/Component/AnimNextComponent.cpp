@@ -5,6 +5,8 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/ModuleTaskContext.h"
@@ -32,6 +34,8 @@ void UUAFComponent::OnRegister()
 		AllocateSystem();
 
 		SetupInputOutput();
+		
+		SetupCharacterMovementDependency();
 
 #if WITH_EDITOR
 		SystemReference.RunInitialTickInEditor();
@@ -56,6 +60,8 @@ void UUAFComponent::AllocateSystem()
 void UUAFComponent::OnUnregister()
 {
 	Super::OnUnregister();
+
+	ReleaseCharacterMovementDependency();
 
 	SystemReference.Reset();
 }
@@ -993,4 +999,45 @@ USkeletalMeshComponent* UUAFComponent::DetermineSkeletalMeshComponent() const
 		return UserSpecifiedComponent;
 	}
 	return Owner->FindComponentByClass<USkeletalMeshComponent>();
+}
+
+void UUAFComponent::SetupCharacterMovementDependency()
+{
+	check(IsInGameThread());
+	if (!bSetupCharacterMovementDependency || !SystemReference.IsValid())
+	{
+		return;
+	}
+	
+	if (const ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+	{
+		if (const USkeletalMeshComponent* TargetComponent = DetermineSkeletalMeshComponent())
+		{
+			if (OwnerCharacter->GetMesh() == TargetComponent)
+			{
+				if (UCharacterMovementComponent* MovementComponent = OwnerCharacter->GetCharacterMovement())
+				{
+					AddComponentPrerequisite(MovementComponent, SystemReference.GetFirstUserEventName());
+					bCharacterMovementDependencyHasBeenSet = true;
+				}
+			}
+		}
+	}
+}
+
+void UUAFComponent::ReleaseCharacterMovementDependency()
+{
+	check(IsInGameThread());
+
+	if (bSetupCharacterMovementDependency && bCharacterMovementDependencyHasBeenSet && SystemReference.IsValid())
+	{
+		if (const ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+		{
+			if (UCharacterMovementComponent* MovementComponent = OwnerCharacter->GetCharacterMovement())
+			{
+				RemoveComponentPrerequisite(MovementComponent, SystemReference.GetFirstUserEventName());
+				bCharacterMovementDependencyHasBeenSet = false;
+			}
+		}
+	}
 }
