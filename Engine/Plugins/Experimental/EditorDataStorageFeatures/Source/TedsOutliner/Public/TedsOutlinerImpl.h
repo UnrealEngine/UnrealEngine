@@ -254,6 +254,9 @@ public:
 	// Delegate fired when the selection changes, only if SelectionSet is set
 	UE_API FOnTedsOutlinerSelectionChanged& OnSelectionChanged();
 
+	// Set the selection type to broadcast with the next OnSelectionChanged event
+	UE_API void SetPendingSelectionType(ESelectInfo::Type InSelectionType);
+
 	// Delegate fired when the hierarchy changes due to item addition/removal/move
 	UE_API ISceneOutlinerHierarchy::FHierarchyChangedEvent& OnHierarchyChanged();
 
@@ -426,6 +429,7 @@ protected:
 	TObjectPtr<UTypedElementSelectionSet> SelectionSet;
 	
 	bool bSelectionDirty = false;
+	ESelectInfo::Type PendingSelectionType = ESelectInfo::Direct;
 
 	// If true, parent nodes will remain visible if a child passes all filters even if the parent fails a filter
 	bool bForceShowParents = true;

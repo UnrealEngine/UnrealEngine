@@ -908,6 +908,11 @@ void FTedsOutlinerImpl::OnSelectionChangedHandler(const UTypedElementSelectionSe
 	bSelectionDirty = true;
 }
 
+void FTedsOutlinerImpl::SetPendingSelectionType(ESelectInfo::Type InSelectionType)
+{
+	PendingSelectionType = InSelectionType;
+}
+
 DataStorage::RowHandle FTedsOutlinerImpl::GetOutlinerRowHandle() const
 {
 	return OutlinerRowHandle;
@@ -1341,7 +1346,8 @@ void FTedsOutlinerImpl::Tick()
 {
 	if (bSelectionDirty)
 	{
-		OnTedsOutlinerSelectionChanged.Broadcast();
+		OnTedsOutlinerSelectionChanged.Broadcast(PendingSelectionType);
+		PendingSelectionType = ESelectInfo::Direct;
 		bSelectionDirty = false;
 	}
 

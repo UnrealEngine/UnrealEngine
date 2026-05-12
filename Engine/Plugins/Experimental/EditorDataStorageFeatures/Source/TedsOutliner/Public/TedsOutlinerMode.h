@@ -63,7 +63,7 @@ protected:
 	
 	UE_API virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// Called by TedsOutlinerImpl when the selection in TEDS changes
-	UE_API void OnSelectionChanged();
+	UE_API void OnSelectionChanged(ESelectInfo::Type SelectionType);
 
 	/** Functions to expose default SceneOutliner Options to the UI */
 	void OnToggleAlwaysFrameSelection();
@@ -115,6 +115,7 @@ protected:
 
 	// Number of items currently visible in the tree (reduced by text filter)
 	int32 TedsOutlinerItemCount = 0;
+
 };
 } // namespace UE::Editor::Outliner
 
