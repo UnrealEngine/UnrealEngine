@@ -10,6 +10,7 @@
 #include "Dataflow/DataflowSelection.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMeshProcessor.h"
+#include "Dataflow/DataflowMesh.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 // Some mesh-specific nodes have been moved to their own plugin
@@ -451,9 +452,9 @@ private:
 /**
  *
  * Converts a StaticMesh into a DynamicMesh
- *
+ * DEPRECATED 5.8 - use FStaticMeshToMeshDataflowNode_v2 instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FStaticMeshToMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -823,6 +824,37 @@ public:
 
 };
 
+/**
+ * Converts a StaticMesh into a DataflowMesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FStaticMeshToMeshDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FStaticMeshToMeshDataflowNode_v2, "StaticMeshToMesh", "Mesh|Utilities", "")
+
+private:
+	/** StaticMesh to convert */
+	UPROPERTY(EditAnywhere, Category = "StaticMesh", meta = (DataflowInput));
+	TObjectPtr<UStaticMesh> StaticMesh;
+
+	/** Output the HiRes representation, if set to true and HiRes doesn't exist it will output empty mesh */
+	UPROPERTY(EditAnywhere, Category = "StaticMesh", meta = (DisplayName = "Use HiRes"));
+	bool bUseHiRes = false;
+
+	/** Specifies the LOD level to use */
+	UPROPERTY(EditAnywhere, Category = "StaticMesh", meta = (DisplayName = "LOD Level"));
+	int32 LODLevel = 0;
+
+	/** Output Dataflow mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UDataflowMesh> Mesh;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FStaticMeshToMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
 
 namespace UE::Dataflow
 {
