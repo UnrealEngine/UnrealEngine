@@ -10,7 +10,7 @@
 
 /**
  * Adds a new physics solver as a component on the owner element.
- * Note: This node only runs as part of the construction event.
+ * Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
  *
  * Deprecated in favour of FRigUnit_SpawnPhysicsSolver, which exposes the new SpaceMotion +
  * TeleportDetection input pins separately. Existing graphs continue to work - the deprecated
@@ -66,7 +66,7 @@ struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 
 /**
  * Adds a new physics solver as a component on the owner element.
- * Note: This node only runs as part of the construction event.
+ * Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
  */
 USTRUCT(meta=(DisplayName="Spawn Physics Solver", Keywords="Add,Construction,Create,New,Simulation", Varying))
 struct FRigUnit_SpawnPhysicsSolver : public FRigUnit_PhysicsBaseMutable
@@ -245,6 +245,8 @@ struct FRigUnit_StepPhysicsSolver1 : public FRigUnit_PhysicsBaseMutable
 };
 
 // Sets the solver's simulation space settings.
+// Note: Solver settings are pushed to the simulation each step, so this can be modified after physics instantiation.
+//
 // Deprecated in favour of FRigUnit_SetPhysicsSolverSpaceMotion +
 // FRigUnit_SetPhysicsSolverTeleportDetection. Existing graphs continue to work - the deprecated
 // Execute body routes the legacy struct into the new component members via
@@ -310,6 +312,7 @@ struct FRigUnit_GetPhysicsSolverSimulationSpaceSettings : public FRigUnit_Physic
 };
 
 // Sets the solver's simulation space motion settings (conditioning + nested inertial-force / drag).
+// Note: Solver settings are pushed to the simulation each step, so this can be modified after physics instantiation.
 USTRUCT(meta = (DisplayName = "Set Physics Solver Space Motion"))
 struct FRigUnit_SetPhysicsSolverSpaceMotion : public FRigUnit_PhysicsBaseMutable
 {
@@ -358,6 +361,7 @@ struct FRigUnit_GetPhysicsSolverSpaceMotion : public FRigUnit_PhysicsBase
 };
 
 // Sets the solver's teleport-detection thresholds.
+// Note: Solver settings are pushed to the simulation each step, so this can be modified after physics instantiation.
 USTRUCT(meta = (DisplayName = "Set Physics Solver Teleport Detection"))
 struct FRigUnit_SetPhysicsSolverTeleportDetection : public FRigUnit_PhysicsBaseMutable
 {
@@ -405,7 +409,8 @@ struct FRigUnit_GetPhysicsSolverTeleportDetection : public FRigUnit_PhysicsBase
 	FRigPhysicsTeleportDetectionSettings TeleportDetection;
 };
 
-// Sets the external velocity of the simulation - used for adding wind effects
+// Sets the external velocity of the simulation - used for adding wind effects.
+// Note: Solver settings are pushed to the simulation each step, so this can be modified after physics instantiation.
 USTRUCT(meta = (DisplayName = "Set Physics Solver External Velocity"))
 struct FRigUnit_SetPhysicsSolverExternalVelocity : public FRigUnit_PhysicsBaseMutable
 {
@@ -517,7 +522,8 @@ struct FRigUnit_GetPhysicsSolverSpaceData : public FRigUnit_PhysicsBase
 };
 
 /**
- * Enables/disables support for CCD in the solver
+ * Enables/disables support for CCD in the solver.
+ * Note: Solver settings are pushed to the simulation each step, so this can be modified after physics instantiation.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Solver Allow CCD", Varying))
 struct FRigUnit_HierarchySetPhysicsSolverAllowCCD : public FRigUnit_PhysicsBaseMutable

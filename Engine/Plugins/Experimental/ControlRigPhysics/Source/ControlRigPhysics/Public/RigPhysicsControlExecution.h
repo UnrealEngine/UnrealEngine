@@ -11,7 +11,7 @@
 
 /**
  * Adds a new physics control as a component on the owner element.
- * Note: This node only runs as part of the construction event.
+ * Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
  */
 USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Spawn Physics Control", Keywords = "Add,Construction,Create,New,Control", Varying))
 struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
