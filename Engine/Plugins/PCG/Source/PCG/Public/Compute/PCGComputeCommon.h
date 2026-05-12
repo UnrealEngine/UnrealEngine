@@ -148,8 +148,8 @@ namespace PCGComputeHelpers
 	int32 GetMetadataAttributeIndexFromAttributeId(int32 InAttributeId);
 
 	/** Produces the data label prefixed with PCGComputeConstants::DataLabelTagPrefix. */
-	FString GetPrefixedDataLabel(const FString& InLabel);
-	void GetPrefixedDataLabel(const FString& InLabel, FString& OutPrefixedLabel);
+	PCG_API FString GetPrefixedDataLabel(const FString& InLabel);
+	PCG_API void GetPrefixedDataLabel(const FString& InLabel, FString& OutPrefixedLabel);
 
 	/** Produces the data interface name of a data label resolver. */
 	FString GetDataLabelResolverName(FName InPinLabel);
