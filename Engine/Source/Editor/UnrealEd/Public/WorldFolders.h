@@ -139,6 +139,8 @@ private:
 	
 	// Cache the editor data storage ptr to avoid having to grab it for every operation
 	UE::Editor::DataStorage::ICoreProvider* DataStorage = nullptr;
+	/**	Delegate run when TEDS is first initialized */
+	FDelegateHandle OnDataStorageInitialized;
 
 	friend class FWorldFoldersImplementation;
 	friend class FWorldPersistentFolders;
