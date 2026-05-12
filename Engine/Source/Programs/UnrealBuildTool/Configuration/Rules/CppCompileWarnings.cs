@@ -1274,7 +1274,7 @@ namespace UnrealBuildTool
 		/// <remarks>Disable needed for wxWidgets.</remarks>
 		[XmlConfigFile(Category = "BuildConfiguration", Name = nameof(DeprecationWarningLevel))]
 		[WarningsClangToolChain(["-Wno-deprecated-declarations"], ["-Wdeprecated-declarations", "-Wno-error=deprecated-declarations"], ["-Wdeprecated-declarations"])]
-		[WarningsVCToolChain(["/wd4996"], null, ["/we4996"])]
+		[WarningsVCToolChain(["/wd4996", "/wd4877"], ["/w14877"], ["/we4996", "/we4877"])]
 		[BasicWarningLevelDefault(WarningLevel.Warning)]
 		public WarningLevel DeprecationWarningLevel
 		{
