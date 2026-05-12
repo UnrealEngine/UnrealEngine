@@ -7,6 +7,7 @@
 #include "MaterialInstanceEditor.h"
 #include "MaterialEditorUtilities.h"
 #include "MaterialShared.h"
+#include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
@@ -280,6 +281,19 @@ namespace MaterialEditingLibraryImpl
 		return nullptr;
 	}
 
+	void NotifyMaterialEditorOfChange(UMaterialInterface* InAsset)
+	{
+		if (!InAsset)
+		{
+			return;
+		}
+
+		if (IMaterialEditor* MaterialEditor = FindMaterialEditorForAsset(InAsset))
+		{
+			MaterialEditor->NotifyExternalMaterialChange();
+		}
+	}
+
 	FMaterialInstanceEditor* FindMaterialInstanceEditorForAsset(UObject* InAsset)
 	{
 		if (IAssetEditorInstance* AssetEditorInstance = (InAsset != nullptr) ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(InAsset, false) : nullptr)
@@ -488,6 +502,22 @@ void UMaterialEditingLibrary::DeleteMaterialExpression(UMaterial* Material, UMat
 		Expression->MarkAsGarbage();
 
 		Material->MarkPackageDirty();
+
+		MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
+	}
+}
+
+void UMaterialEditingLibrary::DeleteUnusedExpressions(UMaterial* Material)
+{
+	if (!ensureAsRuntimeWarning(Material != nullptr))
+	{
+		return;
+	}
+	TArray<UMaterialExpression*> Unused;
+	UMaterialGraph::GetUnusedMaterialExpressions(Material, Unused);
+	for (UMaterialExpression* Expression : Unused)
+	{
+		DeleteMaterialExpression(Material, Expression);
 	}
 }
 
@@ -666,6 +696,8 @@ UMaterialExpression* UMaterialEditingLibrary::CreateMaterialExpressionEx(UMateri
 		{
 			NewExpression->MarkPackageDirty();
 		}
+
+		MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 	}
 	return NewExpression;
 }
@@ -776,6 +808,8 @@ bool UMaterialEditingLibrary::ConnectMaterialProperty(UMaterialExpression* FromE
 			{
 				Input->Connect(FromIndex, FromExpression);
 				bResult = true;
+
+				MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 			}
 		}
 	}
@@ -793,6 +827,7 @@ bool UMaterialEditingLibrary::ConnectMaterialExpressions(UMaterialExpression* Fr
 		{
 			Input->Connect(FromIndex, FromExpression);
 			bResult = true;
+			MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(FromExpression->GetOuter()));
 		}
 	}
 	return bResult;
@@ -811,6 +846,9 @@ bool UMaterialEditingLibrary::DisconnectMaterialExpressions(UMaterialExpression*
 	}
 	Input->Expression = nullptr;
 	Input->OutputIndex = 0;
+
+	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(ToExpression->GetOuter()));
+
 	return true;
 }
 
@@ -827,6 +865,9 @@ bool UMaterialEditingLibrary::DisconnectMaterialProperty(UMaterial* Material, EM
 	}
 	Input->Expression = nullptr;
 	Input->OutputIndex = 0;
+
+	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
+
 	return true;
 }
 
@@ -891,6 +932,9 @@ TArray<FString> UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 
 	RecompileMaterialInternal( { Material }, nullptr);
 
+	// Notify any open Material Editor so it refreshes its graph view
+	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
+
 	// Update the world's viewports
 	FEditorDelegates::RefreshEditor.Broadcast();
 	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
@@ -932,6 +976,7 @@ void UMaterialEditingLibrary::RecompileMaterials(TArray<UMaterial*>& Materials, 
 void UMaterialEditingLibrary::LayoutMaterialExpressions(UMaterial* Material)
 {
 	MaterialEditingLibraryImpl::LayoutMaterialExpressions( Material );
+	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 }
 
 float UMaterialEditingLibrary::GetMaterialDefaultScalarParameterValue(UMaterial* Material, FName ParameterName)
@@ -1214,10 +1259,7 @@ void UMaterialEditingLibrary::UpdateMaterialFunctionInternal(FMaterialUpdateCont
 	// Notify material editor for any materials that we are updating
 	for (UMaterialInterface* CurrentMaterial : UpdateContext.GetUpdatedMaterials())
 	{
-		if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(CurrentMaterial))
-		{
-			MaterialEditor->NotifyExternalMaterialChange();
-		}
+		MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(CurrentMaterial);
 	}
 
 	UMaterialFunction* BaseFunction = MaterialFunction->GetBaseFunction();
@@ -1588,10 +1630,7 @@ void UMaterialEditingLibrary::UpdateMaterialInstance(UMaterialInstanceConstant* 
 		Instance->UpdateParameterNames();
 
 		// Refresh the material instance editor to reflect parameter value changes in the property window.
-		if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(Instance))
-		{
-			MaterialEditor->NotifyExternalMaterialChange();
-		}
+		MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Instance);
 
 		// update the world's viewports
 		FEditorDelegates::RefreshEditor.Broadcast();

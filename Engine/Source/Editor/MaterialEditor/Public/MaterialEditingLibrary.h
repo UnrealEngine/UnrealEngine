@@ -127,6 +127,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API void DeleteMaterialExpression(UMaterial* Material, UMaterialExpression* Expression);
 
+	/** Delete all expressions not reachable from any material output. Call recompile afterwards. */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void DeleteUnusedExpressions(UMaterial* Material);
+
 	/** 
 	 *	Create a new material expression node within the supplied material 
 	 *	@param	Material			Material asset to add an expression to
