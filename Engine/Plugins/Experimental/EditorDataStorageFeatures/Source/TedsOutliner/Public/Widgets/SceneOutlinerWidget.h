@@ -5,12 +5,16 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
+#include "Delegates/Delegate.h"
 #include "ISceneOutliner.h"
+#include "TedsOutlinerFilter.h"
 
 #include "SceneOutlinerWidget.generated.h"
 
 #define UE_API TEDSOUTLINER_API
 
+class IWorldPartitionEditorModule;
 class FExtender;
 class FMenuBuilder;
 struct FSceneOutlinerInitializationOptions;
@@ -118,6 +122,37 @@ private:
 
 	// Tab Id that can be used by the parameter creation functions
 	FName TabIdentifier;
+};
+
+class FTedsSceneOutlinerActorEditorContextSubsystemFilter : public UE::Editor::Outliner::FTedsOutlinerFilter
+{
+public:
+	TEDSOUTLINER_API FTedsSceneOutlinerActorEditorContextSubsystemFilter(const FName& InFilterName, const FText InFilterDisplayName, const FText InFilterTooltip,
+		const UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>& InFilterQuery);
+
+	TEDSOUTLINER_API ~FTedsSceneOutlinerActorEditorContextSubsystemFilter();
+
+	TEDSOUTLINER_API virtual void ActiveStateChanged(bool bActive) override;
+	TEDSOUTLINER_API void OnActorEditorContextSubsystemChanged() const;
+
+protected:
+	IWorldPartitionEditorModule* WorldPartitionModule = nullptr;
+	UE::Editor::DataStorage::ICoreProvider* DataStorage = nullptr;
+	
+private:
+	FDelegateHandle OnActorEditorContextSubsystemChangedDelegate;
+};
+
+class FTedsSceneOutlinerCurrentDataLayerFilter : public FTedsSceneOutlinerActorEditorContextSubsystemFilter
+{
+public:
+	TEDSOUTLINER_API FTedsSceneOutlinerCurrentDataLayerFilter(const FName& InFilterName);
+};
+
+class FTedsSceneOutlinerCurrentContentBundleFilter : public FTedsSceneOutlinerActorEditorContextSubsystemFilter
+{
+public:
+	TEDSOUTLINER_API FTedsSceneOutlinerCurrentContentBundleFilter(const FName& InFilterName);
 };
 
 #undef UE_API

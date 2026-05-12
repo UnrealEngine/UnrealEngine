@@ -45,7 +45,7 @@ void UActorWorldPartitionContentBundleDataStorageFactory::RegisterActorAddWorldP
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Actor World Partition Content Bundle Object to New Column"),
-			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Object)
 			{
