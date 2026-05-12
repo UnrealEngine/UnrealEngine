@@ -43,6 +43,9 @@ namespace UE::Audio::Insights
 
 		void OnOnlyTraceAudioChannelsPropertyChanged(const bool bInOnlyTraceAudioChannels);
 
+		void OnPIEStarted(bool bSimulating);
+		void OnPIEStopped(bool bSimulating);
+
 		void CreateTraceBookmark();
 
 		void RefreshDeviceSelector();
@@ -80,6 +83,9 @@ namespace UE::Audio::Insights
 		FDelegateHandle OnDeviceDestroyedHandle;
 
 		FDelegateHandle OnTraceStartedHandle;
+
+		FDelegateHandle OnPIEStartedHandle;
+		FDelegateHandle OnPIEStoppedHandle;
 
 		FDelegateHandle OnOnlyTraceAudioChannelsPropertyChangedHandle;
 

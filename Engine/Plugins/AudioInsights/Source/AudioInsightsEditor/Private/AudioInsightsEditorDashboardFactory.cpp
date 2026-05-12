@@ -2,6 +2,7 @@
 #include "AudioInsightsEditorDashboardFactory.h"
 
 #include "Async/Async.h"
+#include "Audio/AudioTraceUtil.h"
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #include "AudioInsightsDashboardAssetCommands.h"
@@ -10,6 +11,7 @@
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTraceModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
+#include "Editor.h"
 #include "Engine/World.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/LayoutService.h"
@@ -213,6 +215,20 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FEditorDashboardFactory::OnPIEStarted(bool bSimulating)
+	{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		::Audio::Trace::EventLog::SendEvent(ActiveDeviceId, ::Audio::Trace::EventLog::ID::PIEStarted);
+#endif
+	}
+
+	void FEditorDashboardFactory::OnPIEStopped(bool bSimulating)
+	{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		::Audio::Trace::EventLog::SendEvent(ActiveDeviceId, ::Audio::Trace::EventLog::ID::PIEStopped);
+#endif
+	}
+
 	void FEditorDashboardFactory::OnOnlyTraceAudioChannelsPropertyChanged(const bool bInOnlyTraceAudioChannels)
 	{
 		IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
@@ -339,6 +355,18 @@ namespace UE::Audio::Insights
 		{
 			FTraceAuxiliary::OnTraceStarted.Remove(OnTraceStartedHandle);
 			OnTraceStartedHandle.Reset();
+		}
+
+		if (OnPIEStartedHandle.IsValid())
+		{
+			FEditorDelegates::PostPIEStarted.Remove(OnPIEStartedHandle);
+			OnPIEStartedHandle.Reset();
+		}
+
+		if (OnPIEStoppedHandle.IsValid())
+		{
+			FEditorDelegates::EndPIE.Remove(OnPIEStoppedHandle);
+			OnPIEStoppedHandle.Reset();
 		}
 
 		if (OnOnlyTraceAudioChannelsPropertyChangedHandle.IsValid())
@@ -1362,6 +1390,16 @@ namespace UE::Audio::Insights
 		if (!OnTraceStartedHandle.IsValid())
 		{
 			OnTraceStartedHandle = FTraceAuxiliary::OnTraceStarted.AddSP(this, &FEditorDashboardFactory::OnTraceStarted);
+		}
+
+		if (!OnPIEStartedHandle.IsValid())
+		{
+			OnPIEStartedHandle = FEditorDelegates::PostPIEStarted.AddSP(this, &FEditorDashboardFactory::OnPIEStarted);
+		}
+
+		if (!OnPIEStoppedHandle.IsValid())
+		{
+			OnPIEStoppedHandle = FEditorDelegates::EndPIE.AddSP(this, &FEditorDashboardFactory::OnPIEStopped);
 		}
 
 		if (!OnOnlyTraceAudioChannelsPropertyChangedHandle.IsValid())
