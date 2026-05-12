@@ -82,7 +82,7 @@ void UUAFRigVMAssetEditorData::ReportError(const TCHAR* InMessage)
 void UUAFRigVMAssetEditorData::ReconstructAllNodes()
 {
 	// Avoid refreshing EdGraph nodes during cook
-	if (GIsCookerLoadingPackage)
+	if (UE::GetIsCookerLoadingPackage())
 	{
 		return;
 	}

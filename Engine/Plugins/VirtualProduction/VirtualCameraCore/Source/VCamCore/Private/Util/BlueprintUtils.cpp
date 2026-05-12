@@ -43,7 +43,7 @@ namespace UE::VCamCore
 		return !Component->HasAnyFlags(ForbiddenFlags)
 			// VCams that are created by BP construction script are not marked transient while drag-dropping, but the owning actor is. 
 			&& Component->GetOuter() && !Component->GetOuter()->HasAnyFlags(ForbiddenFlags)
-			&& !GIsCookerLoadingPackage
+			&& !UE::GetIsCookerLoadingPackage()
 			&& bIsInValidWorld
 			&& !IsRunningCommandlet();
 	}

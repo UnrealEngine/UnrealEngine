@@ -97,7 +97,7 @@ FUniqueObjectGuid FUniqueObjectGuid::GetOrCreateIDForObject(FObjectPtr ObjectPtr
 	if (!ObjectGuid.IsValid())
 	{
 #if WITH_EDITOR
-		if (GIsCookerLoadingPackage)
+		if (UE::GetIsCookerLoadingPackage())
 		{
 			UE_ASSET_LOG(LogUObjectGlobals, Warning, Object, TEXT("Creating a new object GUID for object '%s' during cooking - this asset should be resaved"), *Object->GetFullName());
 		}

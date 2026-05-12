@@ -4463,7 +4463,7 @@ void IRigVMEditorAssetInterface::RefreshAllNodes()
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 #if WITH_EDITORONLY_DATA
 	// Avoid refreshing EdGraph nodes during cook
-	if (GIsCookerLoadingPackage)
+	if (UE::GetIsCookerLoadingPackage())
 	{
 		return;
 	}

@@ -469,7 +469,7 @@ void USkyLightComponent::PostLoad()
 
 	SanitizeCubemapSize();
 
-	if (!GIsCookerLoadingPackage)
+	if (!UE::GetIsCookerLoadingPackage())
 	{
 		// All components are queued for update on creation by default. But we do not want this top happen in some cases.
 		if (!GetVisibleFlag() || HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) || SkipStaticSkyLightCapture(*this))

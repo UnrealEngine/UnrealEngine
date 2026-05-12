@@ -496,9 +496,20 @@ namespace UE
 {
 	CORE_API bool GetIsEditorLoadingPackage();
 	CORE_API void SetIsEditorLoadingPackage(bool InValue);
+
+	/**
+	 * Returns whether the cooker is currently loading a package or not.
+	 */
+	CORE_API bool GetIsCookerLoadingPackage();
+
+	/**
+	 * Sets whether the cooker is currently loading a package or not.
+	 */
+	CORE_API void SetIsCookerLoadingPackage(bool InValue);
 }
 
 /** Whether the cooker is currently loading a package or not */
+UE_DEPRECATED(5.9, "Use UE::GetIsCookerLoadingPackage() instead.")
 extern CORE_API bool GIsCookerLoadingPackage;
 
 /**

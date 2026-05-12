@@ -100,7 +100,7 @@ void UMassAgentComponent::OnRegister()
 {
 	Super::OnRegister();
 
-	if (IsRunningCommandlet() || IsRunningCookCommandlet() || GIsCookerLoadingPackage)
+	if (IsRunningCommandlet() || IsRunningCookCommandlet() || UE::GetIsCookerLoadingPackage())
 	{
 		// ignore, we're not doing any registration while cooking or running a commandlet
 		return;

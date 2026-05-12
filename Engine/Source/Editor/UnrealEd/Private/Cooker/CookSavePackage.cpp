@@ -44,6 +44,7 @@
 #include "Logging/LogMacros.h"
 #include "Serialization/ArchiveCookData.h"
 #include "TargetDomain/TargetDomainUtils.h"
+#include "Templates/GuardValueAccessors.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.h"
 #include "UObject/CookEnums.h"
@@ -89,9 +90,9 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 	// that we register for garbage collection
 	TGuardValue<UE::Cook::FPackageData*> ScopedSavingPackageData(SavingPackageData, &Context.PackageData);
 	TGuardValue<bool> ScopedIsSavingPackage(bIsSavingPackage, true);
-	// For legacy reasons we set GIsCookerLoadingPackage == true during save. Some classes use it to conditionally
-	// execute cook operations in both save and load
-	TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+	// For legacy reasons we set UE::GetIsCookerLoadingPackage() to return true during save. Some classes use it
+	// to conditionally execute cook operations in both save and load.
+	TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 
 	for (int32 PlatformIndex = 0; PlatformIndex < Context.PlatformsForPackage.Num(); ++PlatformIndex)
 	{

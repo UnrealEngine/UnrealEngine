@@ -157,7 +157,7 @@ void FRemoteControlProtocolModule::UnapplyProtocolBindings(URemoteControlPreset*
 void FRemoteControlProtocolModule::OnPostLoadRemoteControlPreset(URemoteControlPreset* InPreset) const
 {
 	// Avoid protocol binding if the preset is not valid or while cooking.
-	if (!ensure(InPreset) || GIsCookerLoadingPackage)
+	if (!ensure(InPreset) || UE::GetIsCookerLoadingPackage())
 	{
 		return;
 	}

@@ -255,7 +255,7 @@ bool UObjectBaseUtility::MarkPackageDirty() const
 		// set the dirty state on load.
 		if( !IsRunningCookCommandlet() &&
 			(IsRunningCommandlet() ||
-			(!IsInAsyncLoadingThread() && GIsEditor && !UE::GetIsEditorLoadingPackage() && !GIsCookerLoadingPackage && !GIsPlayInEditorWorld && !IsReloadActive()
+			(!IsInAsyncLoadingThread() && GIsEditor && !UE::GetIsEditorLoadingPackage() && !UE::GetIsCookerLoadingPackage() && !GIsPlayInEditorWorld && !IsReloadActive()
 #if WITH_EDITORONLY_DATA
 			&& !GIsTransacting
 			&& !Package->bIsCookedForEditor // Cooked packages can't be modified nor marked as dirty

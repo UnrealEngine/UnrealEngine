@@ -154,6 +154,7 @@
 #include "String/ParseLines.h"
 #include "String/ParseTokens.h"
 #include "TargetDomain/TargetDomainUtils.h"
+#include "Templates/GuardValueAccessors.h"
 #include "Templates/UnrealTemplate.h"
 #include "TextureFormatManager.h"
 #include "ThumbnailExternalCache.h"
@@ -4015,7 +4016,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PreSaveGeneratorPackage(UE::Cook::FPa
 			FName()
 #endif
 		);
-		TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 
 		ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
 		PopulateData.OwnerPackage = Package;
@@ -4187,7 +4188,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::TryPreSaveGeneratedPackage(UE::Cook::
 			FName()
 #endif
 		);
-		TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 
 		ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
 		PopulateData.OwnerPackage = OwnerPackage;
@@ -4762,7 +4763,7 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 	if (!IsValid(OutPackage) || !OutPackage->IsFullyLoaded())
 	{
 		bool bWasPartiallyLoaded = OutPackage != nullptr;
-		GIsCookerLoadingPackage = true;
+		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 		UPackage* LoadedPackage;
 		{
 			LLM_SCOPE(ELLMTag::Untagged); // Reset the scope so that untagged memory in the package shows up as Untagged rather than Cooker
@@ -4792,8 +4793,6 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 		}
 
 		++this->StatLoadedPackageCount;
-
-		GIsCookerLoadingPackage = false;
 	}
 #if DEBUG_COOKONTHEFLY
 	else
@@ -5495,18 +5494,19 @@ void UCookOnTheFlyServer::PostLoadPackageFixup(UE::Cook::FPackageData& PackageDa
 		return;
 	}
 
-	GIsCookerLoadingPackage = true;
-	if (World->GetStreamingLevels().Num())
 	{
-		UE_SCOPED_COOKTIMER(PostLoadPackageFixup_LoadSecondaryLevels);
-		TSet<FName> NeverCookPackageNames;
-		PackageTracker->NeverCookPackageList.GetValues(NeverCookPackageNames);
+		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
+		if (World->GetStreamingLevels().Num())
+		{
+			UE_SCOPED_COOKTIMER(PostLoadPackageFixup_LoadSecondaryLevels);
+			TSet<FName> NeverCookPackageNames;
+			PackageTracker->NeverCookPackageList.GetValues(NeverCookPackageNames);
 
-		UE_LOGF(LogCook, Display, "Loading secondary levels for package '%ls'", *World->GetName());
+			UE_LOGF(LogCook, Display, "Loading secondary levels for package '%ls'", *World->GetName());
 
-		World->LoadSecondaryLevels(true, &NeverCookPackageNames);
+			World->LoadSecondaryLevels(true, &NeverCookPackageNames);
+		}
 	}
-	GIsCookerLoadingPackage = false;
 
 	TArray<FString> NewPackagesToCook;
 

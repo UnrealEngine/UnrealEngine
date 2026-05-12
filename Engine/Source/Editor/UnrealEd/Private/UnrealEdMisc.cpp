@@ -1342,7 +1342,7 @@ void FUnrealEdMisc::CB_RedrawAllViewports()
 void FUnrealEdMisc::CB_LevelActorsAdded(AActor* InActor)
 {
 	if (!UE::GetIsEditorLoadingPackage() &&
-		!GIsCookerLoadingPackage &&
+		!UE::GetIsCookerLoadingPackage() &&
 		FEngineAnalytics::IsAvailable() &&
 		InActor &&
 		InActor->GetWorld() == GUnrealEd->GetEditorWorldContext().World() &&

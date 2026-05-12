@@ -963,6 +963,23 @@ namespace UE
 	}
 }
 
+namespace UE
+{
+	bool GetIsCookerLoadingPackage()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsRunningCookCommandlet() || GIsCookerLoadingPackage;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetIsCookerLoadingPackage(bool InValue)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		GIsCookerLoadingPackage = InValue;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
 
 bool IsRunningCookOnTheFly()

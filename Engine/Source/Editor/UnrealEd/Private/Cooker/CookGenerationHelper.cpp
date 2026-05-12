@@ -21,6 +21,7 @@
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/Parse.h"
 #include "TargetDomain/TargetDomainUtils.h"
+#include "Templates/GuardValueAccessors.h"
 #include "UObject/ReferenceChainSearch.h"
 
 //////////////////////////////////////////////////////////////////////////
@@ -992,7 +993,7 @@ bool FGenerationHelper::TryReportGenerationManifest()
 			FName()
 #endif
 		);
-		TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 
 		Manifest = GetCookPackageSplitterInstance()->ReportGenerationManifest(LocalOwnerPackage, OwnerObject);
 		if (Manifest.GeneratedPackages.IsEmpty())
@@ -1275,7 +1276,7 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 			FName()
 #endif
 		);
-		TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 
 		// Get the list of Objects in the package. Read them from the PackageData if it already has them,
 		// otherwise calculate them into a temporary buffer.
@@ -1465,7 +1466,7 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 		FName()
 #endif
 	);
-	TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+	TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 
 	UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
 	ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
@@ -2086,7 +2087,7 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 				FName()
 #endif
 			);
-			TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+			TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 
 			UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
 			ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);

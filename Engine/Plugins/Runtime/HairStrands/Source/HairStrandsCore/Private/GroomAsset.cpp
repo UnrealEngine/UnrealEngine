@@ -1462,7 +1462,7 @@ void UGroomAsset::PostLoad()
 		bool bAsyncLoadEnabled = (GEnableGroomAsyncLoad > 0) && IsFullyCached();
 
 		// Some contexts like cooking and commandlets are not conducive to async load
-		bAsyncLoadEnabled = bAsyncLoadEnabled && !GIsCookerLoadingPackage && !IsRunningCommandlet() && !FApp::IsUnattended();
+		bAsyncLoadEnabled = bAsyncLoadEnabled && !UE::GetIsCookerLoadingPackage() && !IsRunningCommandlet() && !FApp::IsUnattended();
 		if (bAsyncLoadEnabled)
 		{
 			GroomAssetStrongPtr = TStrongObjectPtr<UGroomAsset>(this); // keeps itself alive while completing the async load

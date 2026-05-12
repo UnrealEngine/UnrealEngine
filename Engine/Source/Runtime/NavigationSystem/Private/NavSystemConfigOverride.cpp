@@ -167,7 +167,7 @@ void ANavSystemConfigOverride::PostRegisterAllComponents()
 	}
 
 	// Config override should not be applied during cooking.
-	if (GIsCookerLoadingPackage)
+	if (UE::GetIsCookerLoadingPackage())
 	{
 		return;
 	}
@@ -199,7 +199,7 @@ void ANavSystemConfigOverride::PostUnregisterAllComponents()
 	}
 
 	// Config override should not be applied during cooking.
-	if (GIsCookerLoadingPackage)
+	if (UE::GetIsCookerLoadingPackage())
 	{
 		return;
 	}
