@@ -1,6 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimpleViewMoveFrameKeysToolFactory.h"
+#include "Misc/InputState.h"
+#include "SequencerCommands.h"
 #include "SimpleView/Tools/SimpleViewMoveFrameKeysTool.h"
 #include "ToolableTimeline/MouseInputData.h"
 #include "ToolableTimeline/ToolableTimeline.h"
@@ -26,6 +28,7 @@ bool FSimpleViewMoveFrameKeysToolFactory::WantsToActivate(const FMouseInputData&
 {
 	return bInMouseHitKeyFrame
 		&& InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
+		&& !CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport)
 		&& (!ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys() || InMouseInput.PointerEvent.IsControlDown());
 }
 

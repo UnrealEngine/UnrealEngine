@@ -14,6 +14,7 @@
 #include "HAL/PlatformCrt.h"
 #include "ICurveEditorModule.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/InputState.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Templates/SharedPointer.h"
@@ -42,6 +43,8 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		UE::CurveEditor::InputState::Shutdown();
+
 		FCurveEditorCommands::Unregister();
 
 		UnregisterCustomizations();
@@ -149,6 +152,8 @@ private:
 		ToolbarPromotedFilters = MakeShared<UE::CurveEditor::FPromotedFilterContainer>(TEXT("ToolbarPromotedCurveEditorFilters"));
 		// By default, we surface the Euler filter to the toolbar because it is a common action.
 		ToolbarPromotedFilters->AddInstance(*GetMutableDefault<UCurveEditorEulerFilter>());
+
+		UE::CurveEditor::InputState::Initialize();
 	}
 };
 

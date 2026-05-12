@@ -57,6 +57,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/FrameRate.h"
 #include "Misc/FrameTime.h"
+#include "Misc/InputState.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateLayoutTransform.h"
 #include "Rendering/SlateRenderer.h"
@@ -1186,13 +1187,25 @@ bool SInteractiveCurveEditorView::GetCurveWithinWidgetRange(const FSlateRect& Wi
 
 void SInteractiveCurveEditorView::UpdateCurveProximities(FVector2D MousePixel)
 {
+	TOptional<FCurveModelID> PreviouslyHovered = GetHoveredCurve();
+
+	if (UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FCurveEditorCommands::Get().ScrubTime))
+	{
+		CurveProximities.Reset();
+		CachedToolTipData.Reset();
+
+		if (PreviouslyHovered.IsSet())
+		{
+			RefreshRetainer();
+		}
+		return;
+	}
+
 	if (DragOperation.IsSet())
 	{
 		// Don't update while dragging, assume the mouse remains over the hovered curve.
 		return;
 	}
-
-	TOptional<FCurveModelID> PreviouslyHovered = GetHoveredCurve();
 
 	CurveProximities.Reset();
 	CachedToolTipData.Reset();

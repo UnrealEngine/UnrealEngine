@@ -191,10 +191,6 @@ private:
 
 	void StopDragIfPossible(const bool bInCommit = true);
 
-	/** Returns true if the key event is a scrub time key event */
-	bool IsScrubModifierState(const FModifierKeysState& InModifierKeys) const;
-	bool IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent) const;
-
 	bool HitTestRange(const FMouseInputData& InMouseInput
 		, const TRange<FFrameNumber>& InRange, const bool bInTestVertical) const;
 

@@ -23,6 +23,7 @@
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "Sequencer.h"
+#include "SequencerCommands.h"
 #include "SequencerSectionPainter.h"
 #include "MovieSceneSequence.h"
 #include "ISequencerEditTool.h"
@@ -42,6 +43,7 @@
 #include "Widgets/SWeakWidget.h"
 #include "Algo/Transform.h"
 #include "Tracks/IMovieSceneSectionsToKey.h"
+#include "Misc/InputState.h"
 
 namespace UE
 {
@@ -1794,6 +1796,11 @@ void SSequencerSection::PaintEasingHandles( FSequencerSectionPainter& InPainter,
 
 void SSequencerSection::DrawSectionHandles( const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect DrawEffects, FLinearColor SelectionColor, TSharedPtr<ITrackAreaHotspot> Hotspot ) const
 {
+	if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		return;
+	}
+
 	UMovieSceneSection* ThisSection = SectionInterface->GetSectionObject();
 	if (!ThisSection)
 	{
@@ -2108,6 +2115,15 @@ FReply SSequencerSection::OnMouseButtonDoubleClick( const FGeometry& MyGeometry,
 
 FReply SSequencerSection::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		if (TSharedPtr<FTrackAreaViewModel> TrackAreaViewModel = GetTrackAreaViewModel())
+		{
+			TrackAreaViewModel->SetHotspot(nullptr);
+		}
+		return FReply::Unhandled();
+	}
+
 	if (MouseEvent.GetCursorDelta().Size() > 0)
 	{
 		if (CheckForEasingHandleInteraction(MouseEvent, MyGeometry) ||

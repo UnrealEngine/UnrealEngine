@@ -17,6 +17,7 @@
 #include "Misc/Paths.h"
 #include "Layout/WidgetPath.h"
 #include "Framework/Application/MenuStack.h"
+#include "Misc/InputState.h"
 #include "Fonts/FontMeasure.h"
 #include "Styling/CoreStyle.h"
 #include "Framework/Application/SlateApplication.h"
@@ -26,6 +27,7 @@
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
+#include "SequencerCommands.h"
 #include "SequencerCommonHelpers.h"
 #include "SequencerSettings.h"
 #include "Misc/QualifiedFrameTime.h"
@@ -1419,81 +1421,88 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 	DistanceDragged += FMath::Abs(InPointerEvent.GetCursorDelta().X);
 
 	// 1) Determine the drag mode once the drag threshold has been crossed
-	if (MouseDragType == DRAG_NONE)
+	if (MouseDragType == DRAG_NONE
+		&& DistanceDragged > 0.f/*FSlateApplication::Get().GetDragTriggerDistance()*/
+		&& (bHandleLeftMouseButton || bHandleMiddleMouseButton)
+		&& UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
 	{
-		if (DistanceDragged > 0.f/*FSlateApplication::Get().GetDragTriggerDistance()*/)
+		MouseDragType = DRAG_SCRUBBING_TIME;
+		TimeSliderArgs.OnBeginScrubberMovement.ExecuteIfBound();
+	}
+
+	if (MouseDragType == DRAG_NONE
+		&& DistanceDragged > 0.f/*FSlateApplication::Get().GetDragTriggerDistance()*/)
+	{
+		const FFrameTime MouseDownFree = ComputeFrameTimeFromMouse(InGeometry
+			, MouseDownPosition.GetValue(), InRangeToScreen, false);
+
+		//const bool       bReadOnly          = Sequencer->IsReadOnly();
+		const FFrameRate TickResolution     = GetTickResolution();
+		const bool       bLockedPlayRange   = TimeSliderArgs.IsPlaybackRangeLocked.Get();
+		const float      MouseDownPixel     = InRangeToScreen.InputToLocalX(MouseDownFree / TickResolution);
+		const bool       bHitScrubber       = GetHitTestScrubPixelMetrics(InRangeToScreen).HandleRangePx.Contains(MouseDownPixel);
+
+		const TRange<double> SelectionRange = TimeSliderArgs.SelectionRange.Get() / TickResolution;
+		const TRange<double> PlaybackRange = TimeSliderArgs.PlaybackRange.Get() / TickResolution;
+
+		int32 HitMarkIndex = INDEX_NONE;
+
+		// Disable selection range test if it's empty so that the playback range scrubbing gets priority
+		if (!bHandleMiddleMouseButton
+			&& !bHitScrubber
+			&& !SelectionRange.IsEmpty()
+			&& HitTestRangeEnd(InRangeToScreen, SelectionRange, MouseDownPixel))
 		{
-			const FFrameTime MouseDownFree = ComputeFrameTimeFromMouse(InGeometry
-				, MouseDownPosition.GetValue(), InRangeToScreen, false);
+			// selection range end scrubber
+			MouseDragType = DRAG_SELECTION_END;
+			TimeSliderArgs.OnSelectionRangeBeginDrag.ExecuteIfBound();
+		}
+		else if (!bHandleMiddleMouseButton
+			&& !bHitScrubber
+			&& !SelectionRange.IsEmpty()
+			&& HitTestRangeStart(InRangeToScreen, SelectionRange, MouseDownPixel))
+		{
+			// selection range start scrubber
+			MouseDragType = DRAG_SELECTION_START;
+			TimeSliderArgs.OnSelectionRangeBeginDrag.ExecuteIfBound();
+		}
+		else if (!bHandleMiddleMouseButton
+			&& !bHitScrubber
+			&& !bLockedPlayRange
+			&& HitTestRangeEnd(InRangeToScreen, PlaybackRange, MouseDownPixel))
+		{
+			// playback range end scrubber
+			MouseDragType = DRAG_PLAYBACK_END;
+			TimeSliderArgs.OnPlaybackRangeBeginDrag.ExecuteIfBound();
+		}
+		else if (!bHandleMiddleMouseButton
+			&& !bHitScrubber
+			&& !bLockedPlayRange
+			&& HitTestRangeStart(InRangeToScreen, PlaybackRange, MouseDownPixel))
+		{
+			// playback range start scrubber
+			MouseDragType = DRAG_PLAYBACK_START;
+			TimeSliderArgs.OnPlaybackRangeBeginDrag.ExecuteIfBound();
+		}
+		else if (!bHandleMiddleMouseButton
+			&& !bHitScrubber
+			&& !TimeSliderArgs.AreMarkedFramesLocked.Get()
+			&& HitTestMark(InGeometry, InRangeToScreen, MouseDownPixel, bInFromTimeSlider, &HitMarkIndex))
+		{
+			MouseDragType = DRAG_MARK;
 
-			//const bool       bReadOnly          = Sequencer->IsReadOnly();
-			const FFrameRate TickResolution     = GetTickResolution();
-			const bool       bLockedPlayRange   = TimeSliderArgs.IsPlaybackRangeLocked.Get();
-			const float      MouseDownPixel     = InRangeToScreen.InputToLocalX(MouseDownFree / TickResolution);
-			const bool       bHitScrubber       = GetHitTestScrubPixelMetrics(InRangeToScreen).HandleRangePx.Contains(MouseDownPixel);
+			HandleDragMark_NoDragType(HitMarkIndex);
 
-			const TRange<double> SelectionRange = TimeSliderArgs.SelectionRange.Get() / TickResolution;
-			const TRange<double> PlaybackRange = TimeSliderArgs.PlaybackRange.Get() / TickResolution;
-
-			int32 HitMarkIndex = INDEX_NONE;
-
-			// Disable selection range test if it's empty so that the playback range scrubbing gets priority
-			if (!bHandleMiddleMouseButton
-				&& !bHitScrubber
-				&& !SelectionRange.IsEmpty()
-				&& HitTestRangeEnd(InRangeToScreen, SelectionRange, MouseDownPixel))
-			{
-				// selection range end scrubber
-				MouseDragType = DRAG_SELECTION_END;
-				TimeSliderArgs.OnSelectionRangeBeginDrag.ExecuteIfBound();
-			}
-			else if (!bHandleMiddleMouseButton
-				&& !bHitScrubber
-				&& !SelectionRange.IsEmpty()
-				&& HitTestRangeStart(InRangeToScreen, SelectionRange, MouseDownPixel))
-			{
-				// selection range start scrubber
-				MouseDragType = DRAG_SELECTION_START;
-				TimeSliderArgs.OnSelectionRangeBeginDrag.ExecuteIfBound();
-			}
-			else if (!bHandleMiddleMouseButton
-				&& !bHitScrubber
-				&& !bLockedPlayRange
-				&& HitTestRangeEnd(InRangeToScreen, PlaybackRange, MouseDownPixel))
-			{
-				// playback range end scrubber
-				MouseDragType = DRAG_PLAYBACK_END;
-				TimeSliderArgs.OnPlaybackRangeBeginDrag.ExecuteIfBound();
-			}
-			else if (!bHandleMiddleMouseButton
-				&& !bHitScrubber
-				&& !bLockedPlayRange
-				&& HitTestRangeStart(InRangeToScreen, PlaybackRange, MouseDownPixel))
-			{
-				// playback range start scrubber
-				MouseDragType = DRAG_PLAYBACK_START;
-				TimeSliderArgs.OnPlaybackRangeBeginDrag.ExecuteIfBound();
-			}
-			else if (!bHandleMiddleMouseButton
-				&& !bHitScrubber
-				&& !TimeSliderArgs.AreMarkedFramesLocked.Get()
-				&& HitTestMark(InGeometry, InRangeToScreen, MouseDownPixel, bInFromTimeSlider, &HitMarkIndex))
-			{
-				MouseDragType = DRAG_MARK;
-
-				HandleDragMark_NoDragType(HitMarkIndex);
-
-				TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
-			}
-			else if (FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Control) && bHandleMiddleMouseButton == false)
-			{
-				MouseDragType = DRAG_SETTING_RANGE;
-			}
-			else if (bMouseDownInRegion)
-			{
-				MouseDragType = DRAG_SCRUBBING_TIME;
-				TimeSliderArgs.OnBeginScrubberMovement.ExecuteIfBound();
-			}
+			TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
+		}
+		else if (FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Control) && bHandleMiddleMouseButton == false)
+		{
+			MouseDragType = DRAG_SETTING_RANGE;
+		}
+		else if (bMouseDownInRegion)
+		{
+			MouseDragType = DRAG_SCRUBBING_TIME;
+			TimeSliderArgs.OnBeginScrubberMovement.ExecuteIfBound();
 		}
 	}
 
@@ -1740,9 +1749,10 @@ FCursorReply FSequencerTimeSliderController::OnCursorQuery( const SWidget& Owner
 	TRange<double>   SelectionRange   = TimeSliderArgs.SelectionRange.Get() / TickResolution;
 	TRange<double>   PlaybackRange    = TimeSliderArgs.PlaybackRange.Get()  / TickResolution;
 
-	if (MouseDragType == DRAG_SCRUBBING_TIME)
+	if (MouseDragType == DRAG_SCRUBBING_TIME
+		|| UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
 	{
-		return FCursorReply::Unhandled();
+		return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
 	}
 
 	// Use L/R resize cursor if we're dragging or hovering a playback range bound

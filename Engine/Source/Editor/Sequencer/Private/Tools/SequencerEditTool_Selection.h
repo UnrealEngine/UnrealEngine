@@ -44,17 +44,15 @@ public:
 	virtual FName GetIdentifier() const override;
 	virtual bool CanDeactivate() const override;
 	virtual TSharedPtr<UE::Sequencer::ITrackAreaHotspot> GetDragHotspot() const override;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual FReply OnKeyDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 
 	/** Update the software cursor */
 	void UpdateCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-
-	/** Are we scrubbing time*/
-	bool IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent);
-private:
 
 	/** Helper class responsible for handling delayed dragging */
 	TOptional<UE::Sequencer::FDelayedDrag_Hotspot> DelayedDrag;

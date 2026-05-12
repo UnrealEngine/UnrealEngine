@@ -9,6 +9,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "IKeyArea.h"
 #include "ISequencer.h"
+#include "Misc/InputState.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "MovieScene.h"
 #include "MVVM/Extensions/IClockExtension.h"
@@ -19,6 +20,7 @@
 #include "MVVM/Views/STrackAreaView.h"
 #include "Rendering/DrawElements.h"
 #include "SequencerChannelTraits.h"
+#include "SequencerCommands.h"
 #include "SequencerContextMenus.h"
 #include "SequencerSettings.h"
 #include "SequencerToolMenuContext.h"
@@ -353,12 +355,16 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 	const FKey EffectingButton = InPointerEvent.GetEffectingButton();
 	const bool bIsLeftOrMiddleMouse = EffectingButton == EKeys::LeftMouseButton || EffectingButton == EKeys::MiddleMouseButton;
 	const bool bIsNotRightMouse = EffectingButton != EKeys::RightMouseButton;
+	const bool bIsScrubTimeCommandPressed = bIsLeftOrMiddleMouse
+		&& CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
 
 	ResetMouseDown(InGeometry, InPointerEvent);
 	ResetPendingToolActivation();
 
 	HoverTarget.Reset();
-	ActiveDragTarget = ResolveDragTarget(MouseInput, /*bInFromTimeSlider=*/true, /*bInUseMouseDownPosition=*/true);
+	ActiveDragTarget = bIsScrubTimeCommandPressed
+		? TOptional<FResolvedDragTarget>()
+		: ResolveDragTarget(MouseInput, /*bInFromTimeSlider=*/true, /*bInUseMouseDownPosition=*/true);
 
 	const TSharedPtr<IToolableTimelineToolFactory> FactoryToActivate
 		= FindToolFactoryToActivate(MouseInput, /*bInIsDoubleClick=*/false);
@@ -699,12 +705,21 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 
 	if (!bIsDragging)
 	{
-		HoverTarget = ResolveDragTarget(MouseInput, bInFromTimeSlider, /*bInUseMouseDownPosition=*/false);
-		HoverMarkIndex = HoverTarget.IsSet() ? HoverTarget->MarkIndex : INDEX_NONE;
+		if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+		{
+			HoverTarget.Reset();
+			HoverMarkIndex = INDEX_NONE;
+			Timeline.GetKeySelection().ClearHoveredKeys();
+		}
+		else
+		{
+			HoverTarget = ResolveDragTarget(MouseInput, bInFromTimeSlider, /*bInUseMouseDownPosition=*/false);
+			HoverMarkIndex = HoverTarget.IsSet() ? HoverTarget->MarkIndex : INDEX_NONE;
 
-		TSet<FSequencerSelectedKey> NewHoveredKeys;
-		GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), NewHoveredKeys);
-		Timeline.GetKeySelection().SetHoveredKeys(NewHoveredKeys);
+			TSet<FSequencerSelectedKey> NewHoveredKeys;
+			GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), NewHoveredKeys);
+			Timeline.GetKeySelection().SetHoveredKeys(NewHoveredKeys);
+		}
 	}
 
 	// 4) Give the active tool a chance to handle the event first
@@ -801,6 +816,13 @@ void FToolableTimeSliderController::OnMouseLeave(SWidget& OwnerWidget, const FPo
 FCursorReply FToolableTimeSliderController::OnCursorQuery(const SWidget& OwnerWidget
 	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) const
 {
+	const bool bIsScrubDragging = InPointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton)
+		&& CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
+	if (bIsScrubDragging)
+	{
+		return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
+	}
+
 	if (ActiveTool.IsValid())
 	{
 		const FCursorReply Reply = ActiveTool->OnCursorQuery(OwnerWidget, InGeometry, InPointerEvent);

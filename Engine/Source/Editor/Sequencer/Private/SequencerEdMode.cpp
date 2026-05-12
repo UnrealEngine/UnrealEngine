@@ -53,6 +53,7 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportInteractions/MoveSequencerTimeSliderViewportInteraction.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "Misc/InputState.h"
 
 const FEditorModeID FSequencerEdMode::EM_SequencerMode(TEXT("EM_SequencerMode"));
 
@@ -242,6 +243,8 @@ bool FSequencerEdMode::IsCompatibleWith(FEditorModeID OtherModeID) const
 
 bool FSequencerEdMode::InputKey( FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event )
 {
+	UE::CurveEditor::InputState::SetCommandPressed(FSequencerCommands::Get().ScrubTimeViewport, Key, Event != IE_Released);
+
 	if (Event != IE_Released && !ViewportClient->IsFlightCameraActive())
 	{
 		if (const TSharedPtr<ISequencer> ActiveSequencer = GetFirstActiveSequencer())
@@ -338,6 +341,8 @@ bool FSequencerEdMode::StartTracking(FEditorViewportClient* InViewportClient, FV
 
 	if (IsPressingMoveTimeSlider(InViewport))
 	{
+		UE::CurveEditor::InputState::SetCommandPressed(FSequencerCommands::Get().ScrubTimeViewport, InViewport, true);
+
 		TSharedPtr<FSequencer> ActiveSequencer;
 		for (TWeakPtr<FSequencer> WeakSequencer : Sequencers)
 		{

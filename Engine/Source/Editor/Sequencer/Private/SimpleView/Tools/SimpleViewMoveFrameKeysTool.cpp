@@ -3,8 +3,10 @@
 #include "SimpleViewMoveFrameKeysTool.h"
 #include "Channels/MovieSceneChannel.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Misc/InputState.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
+#include "SequencerCommands.h"
 #include "SimpleView/Tools/Factories/SimpleViewMoveFrameKeysToolFactory.h"
 #include "ToolableTimeline/Caches/MultiChannelKeyCache.h"
 #include "ToolableTimeline/Drawing/ToolableTimelineDrawer.h"
@@ -60,6 +62,7 @@ void FSimpleViewMoveFrameKeysTool::NotifyToolDeactivated()
 bool FSimpleViewMoveFrameKeysTool::WantsInputPrepass(const FMouseInputData& InMouseInput) const
 {
 	return (!ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys() || InMouseInput.PointerEvent.IsControlDown())
+		&& !CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport)
 		&& (InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
 		|| InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton));
 }
@@ -168,6 +171,11 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
 	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
 	if (InPointerEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
 	{
 		return FReply::Unhandled();
 	}

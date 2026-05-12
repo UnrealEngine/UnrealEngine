@@ -11,6 +11,7 @@
 #include "MVVM/Selection/Selection.h"
 
 #include "IKeyArea.h"
+#include "Misc/InputState.h"
 #include "MovieScene.h"
 #include "Sequencer.h"
 #include "SequencerHotspots.h"
@@ -19,6 +20,7 @@
 #include "SequencerAddKeyOperation.h"
 #include "SSequencerSection.h"
 #include "SequencerChannelTraits.h"
+#include "SequencerCommands.h"
 
 #include "ScopedTransaction.h"
 
@@ -62,7 +64,8 @@ struct FSequencerKeyRendererInterface : IKeyRendererInterface
 
 		SelectedKeys     = &Sequencer->GetViewModel()->GetSelection()->KeySelection.GetSelected();
 		SelectionPreview = &Sequencer->GetSelectionPreview().GetDefinedKeyStates();
-		HoveredKeys      = KeyHotspot ? &KeyHotspot->RawKeys : nullptr;
+		HoveredKeys      = (KeyHotspot.IsValid() && !CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+			? &KeyHotspot->RawKeys : nullptr;
 	}
 
 	bool HasAnySelectedKeys() const override
@@ -297,6 +300,12 @@ FReply SChannelView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEven
 	TSharedPtr<FTrackAreaViewModel> TrackArea     = TrackAreaView ? TrackAreaView->GetViewModel() : nullptr;
 	if (!TrackArea || !Section)
 	{
+		return FReply::Unhandled();
+	}
+
+	if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		TrackArea->SetHotspot(nullptr);
 		return FReply::Unhandled();
 	}
 
