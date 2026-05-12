@@ -1793,7 +1793,7 @@ void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent&
 	// Keep viewport gizmos in sync with the updated property values.
 	if (PropertyGizmoManager)
 	{
-		PropertyGizmoManager->SyncGizmosFromNodeProperties();
+		UpdateGizmos();
 	}
 }
 
