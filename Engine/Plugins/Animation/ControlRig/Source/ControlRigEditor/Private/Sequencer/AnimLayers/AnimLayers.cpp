@@ -355,18 +355,11 @@ ECheckBoxState UAnimLayer::GetKeyed() const
 	}
 	if (CurrentVal.IsSet())
 	{
-		if (State.bKeyed != CurrentVal.GetValue() && CurrentVal.GetValue() == ECheckBoxState::Checked)
-		{
-			SetSectionToKey();
-		}
 		State.bKeyed = CurrentVal.GetValue();
+		return CurrentVal.GetValue();
 	}
-	else
-	{
-		//has no sections and is base so it's keyed, else it's not
-		State.bKeyed = State.Type == EAnimLayerType::Base ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-	}
-	return State.bKeyed;
+	//has no sections and is base so it's keyed, else it's not
+	return State.Type == EAnimLayerType::Base ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void UAnimLayer::SetSectionToKey() const
@@ -640,11 +633,14 @@ bool UAnimLayer::AddSelectedInSequencer()
 	}
 	if (bAddedSomething)
 	{
-		if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+		if (bAddedSomething)
 		{
-			AnimLayers->SetUpBaseLayerSections();
+			if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+			{
+				AnimLayers->SetUpBaseLayerSections();
+			}
+			SetKeyed();
 		}
-		SetKeyed();
 	}
 	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 	return true;
@@ -747,6 +743,137 @@ void UAnimLayer::SetSelectedInList(const FAnimLayersScopedSelection& ScopedSelec
 	}
 }
 
+void UAnimLayer::ApplyControlSelectionToSequencer(bool bSelect) const
+{
+	using namespace UE::Sequencer;
+
+	if (TSharedPtr<ISequencer> Sequencer = UAnimLayers::GetSequencerFromAsset())
+	{
+		for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayerItems)
+		{
+			if (!Pair.Key.IsValid())
+			{
+				continue;
+			}
+			
+			const UControlRig* ControlRig = Cast<UControlRig>(Pair.Key.Get());			
+			if (!ControlRig)
+			{
+				continue;
+			}
+			
+			for (const FAnimLayerSectionItem& SectionItem : Pair.Value.SectionItems)
+			{
+				if (!SectionItem.Section.IsValid())
+				{
+					continue;
+				}
+
+				UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(SectionItem.Section.Get());				
+				if (!CRSection)
+				{
+					continue;
+				}
+
+				UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(CRSection->GetTypedOuter<UMovieSceneTrack>());
+				if (!CRTrack)
+				{
+					continue;
+				}
+
+				for (const TPair<FName, FAnimLayerPropertyAndChannels>& ControlEntry : SectionItem.AnimLayerSet.Names)
+				{
+					const FName& ControlName = ControlEntry.Key;
+
+					// When selecting, only show currently selected controls.
+					// When deselecting, clear all, control selection may have changed since the last select pass.
+					if (bSelect && 
+						!ControlRig->IsControlSelected(ControlName))
+					{
+						continue;
+					}
+
+					// Only select sections to key
+					if (CRTrack->GetSectionToKey(ControlName) != CRSection)
+					{
+						continue;
+					}
+
+					// Only select root controls, SelectByNthCategoryNode selects children implicitly
+					FChannelMapInfo* ChannelMapInfo = CRSection->ControlChannelMap.Find(ControlName);
+					if (!ChannelMapInfo || 
+						ChannelMapInfo->ParentControlIndex != INDEX_NONE)
+					{
+						continue;
+					}
+
+					const int32 CategoryIndex = CRSection->GetActiveCategoryIndex(ControlName);
+					if (CategoryIndex != INDEX_NONE)
+					{
+						Sequencer->SelectByNthCategoryNode(CRSection, CategoryIndex, bSelect);
+					}
+				}
+			}
+		}
+	}
+}
+
+bool UAnimLayer::HasSectionsInCurrentEditorSelection() const
+{
+	TArray<AActor*> SelectedActors;
+	USelection* EditorSelection = GEditor ? GEditor->GetSelectedActors() : nullptr;
+	if (EditorSelection)
+	{
+		EditorSelection->GetSelectedObjects<AActor>(SelectedActors);
+	}
+
+	for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& LayerItem : AnimLayerItems)
+	{
+		if (!LayerItem.Key.IsValid())
+		{
+			continue;
+		}
+
+		for (const FAnimLayerSectionItem& SectionItem : LayerItem.Value.SectionItems)
+		{
+			UMovieSceneSection* Section = SectionItem.Section.Get();
+			if (!Section)
+			{
+				continue;
+			}
+
+			UMovieSceneControlRigParameterTrack* ControlRigParameterTrack = Section->GetTypedOuter<UMovieSceneControlRigParameterTrack>();
+			if (ControlRigParameterTrack)
+			{
+				const UControlRig* ControlRig = ControlRigParameterTrack->GetControlRig();
+				if (!ControlRig)
+				{
+					continue;
+				}
+
+				for (const TPair<FName, FAnimLayerPropertyAndChannels>& ControlName : SectionItem.AnimLayerSet.Names)
+				{
+					if (ControlRig->IsControlSelected(ControlName.Key))
+					{
+						return true;
+					}
+				}
+			}
+			else if (SectionItem.AnimLayerSet.BoundObject.IsValid())
+			{
+				if (AActor* OuterActor = SectionItem.AnimLayerSet.BoundObject->GetTypedOuter<AActor>())
+				{
+					if (SelectedActors.Contains(OuterActor))
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+
+	return false;
+}
 bool UAnimLayer::RemoveAnimLayerItem(UObject* InObject)
 {
 	if (FAnimLayerItem* Item =  AnimLayerItems.Find(InObject))
@@ -1701,7 +1828,7 @@ void UAnimLayers::AddBaseLayer()
 {
 	UAnimLayer* AnimLayer = NewObject<UAnimLayer>(this, TEXT("BaseLayer"), RF_Transactional);
 	AnimLayer->State.Type = EAnimLayerType::Base;
-	AnimLayer->State.bKeyed = ECheckBoxState::Checked;
+	AnimLayer->SetKeyed();
 	AnimLayers.Add(AnimLayer);
 	SetAnimLayerIndices(false /*bResetSectionOrders*/);
 }
@@ -2624,7 +2751,7 @@ bool UAnimLayers::SetKeyValueOrPassthrough(ISequencer* InSequencer, int32 InInde
 									{
 										if (BaseFloatChannels.Num() > 0 && CRSection->GetControlRig())
 										{
-											//passthrough and base is seperate case we call edit mode function since it does lots of special case stuff
+											//passthrough and base is separate case we call edit mode function since it does lots of special case stuff
 											//need to make sure the base section is section to key and then set it back if not
 											if (bJustValue == false && AnimLayer->GetType() == EAnimLayerType::Base)
 											{
@@ -2689,7 +2816,7 @@ bool UAnimLayers::SetKeyValueOrPassthrough(ISequencer* InSequencer, int32 InInde
 										{
 											if (CRSection->GetControlRig() == ControlPair.Key)
 											{
-												//passthrough and base is seperate case we call edit mode function since it does lots of special case stuff
+												//passthrough and base is separate case we call edit mode function since it does lots of special case stuff
 												//need to make sure the base section is section to key and then set it back if not
 												if (bJustValue == false && AnimLayer->GetType() == EAnimLayerType::Base)
 												{
@@ -3157,7 +3284,7 @@ int32 UAnimLayers::AddAnimLayerFromSelection(ISequencer* SequencerPtr)
 			AnimLayerListChangedBroadcast();
 		}
 	}
-	//may need to reselect controls here
+
 	for (FControlRigAndControlsAndTrack& CRControls : SelectedCRs)
 	{
 		for (const FName& Control : CRControls.Controls)
@@ -3168,6 +3295,7 @@ int32 UAnimLayers::AddAnimLayerFromSelection(ISequencer* SequencerPtr)
 			}
 		}
 	}
+
 	return NewIndex;
 }
 
@@ -3259,6 +3387,44 @@ void UAnimLayers::SetUpBaseLayerSections()
 					}
 				}
 			}
+
+			// Track controls in the base layer for any control present in the absolute section
+			// but not covered by any non-base layer — so the base layer is visible for those controls.
+			for (TTuple<TWeakObjectPtr<UObject>, FAnimLayerItem>& Item : BaseAnimLayer->AnimLayerItems)
+			{
+				if (!Item.Key.IsValid() || 
+					!Item.Key->IsA<UControlRig>())
+				{
+					continue;
+				}
+
+				for (FAnimLayerSectionItem& BaseSectionItem : Item.Value.SectionItems)
+				{
+					if (!BaseSectionItem.Section.IsValid())
+					{
+						continue;
+					}
+					
+					UMovieSceneControlRigParameterSection* AbsSection = Cast<UMovieSceneControlRigParameterSection>(BaseSectionItem.Section.Get());
+					if (!AbsSection)
+					{
+						continue;
+					}
+
+					for (const TPair<FName, FChannelMapInfo>& ChannelPair : AbsSection->ControlChannelMap)
+					{
+						if (!BaseSectionItem.AnimLayerSet.Names.Contains(ChannelPair.Key))
+						{
+							FAnimLayerPropertyAndChannels Channels;
+							Channels.Name = ChannelPair.Key;
+							Channels.Channels = (uint32)EControlRigContextChannelToKey::AllTransform;
+
+							BaseSectionItem.AnimLayerSet.Names.Add(ChannelPair.Key, Channels);
+						}
+					}
+				}
+			}
+
 			//set the name will set it on all base sections
 			FText LayerText = BaseAnimLayer->State.Name;
 			BaseAnimLayer->SetName(LayerText);
