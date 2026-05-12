@@ -49,6 +49,8 @@ bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosCl
 				FDynamicMesh3 DynamicMeshPiece;
 
 				constexpr bool bDisableAttributes = false;
+				constexpr bool bFlip2DSimFaces = false;
+				constexpr bool bConvertWeightMaps = false;
 				const int32 PatternIndex = INDEX_NONE;
 				DynamicMeshPiece.EnableAttributes();
 				DynamicMeshPiece.Attributes()->EnableMaterialID();
@@ -59,7 +61,9 @@ bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosCl
 					EClothPatternVertexType::Render,
 					DynamicMeshPiece,
 					bDisableAttributes,
-					MaterialOffset);
+					MaterialOffset,
+					bFlip2DSimFaces,
+					bConvertWeightMaps);
 
 				if (!DynamicMeshes[LodIndex].VertexCount() || !DynamicMeshes[LodIndex].TriangleCount())
 				{
