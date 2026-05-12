@@ -2,14 +2,11 @@
 
 #include "MuCO/CustomizableObjectSystem.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
-#include "Engine/SkeletalMeshLODSettings.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
-#include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
@@ -38,14 +35,12 @@
 #include "Logging/MessageLog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Engine/World.h"
-#include "MuT/UnrealPixelFormatOverride.h"
 #include "LevelEditorViewport.h"
 #else
 #include "Engine/Engine.h"
 #endif
 
 #include "MuCO/CustomizableObjectSkeletalMesh.h"
-#include "MuCO/LoadUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSystem)
 
@@ -1034,9 +1029,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 
 		FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance->GetPrivate()->GetComponentData(InstanceUsage->GetComponentName());
 		
-		const bool bIsTransientMesh = SkeletalMesh ? SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient) : false;
-		const bool bUseOverrideMaterials = !bIsTransientMesh || Context->bUseSkeletalMeshCache;
-		if (bUseOverrideMaterials && ComponentData)
+		if (ComponentData)
 		{
 			NewOverridenMaterials = ComponentData->OverrideMaterials;
 		}
@@ -1061,7 +1054,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 
 		{
 			UMaterialInterface* OverlayMaterial = nullptr;
-			if (bUseOverrideMaterials && ComponentData)
+			if (ComponentData)
 			{
 				OverlayMaterial = ComponentData->OverlayMaterial;
 			}
@@ -1070,7 +1063,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 			Parent->SetOverlayMaterial(OverlayMaterial);
 		}
 
-		if (bUseOverrideMaterials && ComponentData)
+		if (ComponentData)
 		{
 			for (int32 OverlayMaterialIndex = 0; OverlayMaterialIndex < ComponentData->OverlayMaterials.Num(); ++OverlayMaterialIndex)
 			{
