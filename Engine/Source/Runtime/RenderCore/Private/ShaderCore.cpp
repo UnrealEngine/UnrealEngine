@@ -1928,7 +1928,7 @@ public:
 		return true;
 	}
 
-	static void InvokeCompile(const IShaderFormat* Compiler, FShaderCompileJob& Job, FString& OutExceptionMsg, FString& OutExceptionCallstack)
+	static void InvokeCompile(const IShaderFormat* Compiler, const FShaderCompilerInput& CompileInput, FShaderCompileJob& Job, FString& OutExceptionMsg, FString& OutExceptionCallstack)
 	{
 #if PLATFORM_WINDOWS
 		__try
@@ -1941,11 +1941,11 @@ public:
 			{
 				check(Job.SecondaryPreprocessOutput.IsValid());
 				Job.SecondaryPreprocessOutput->DecompressCode();
-				Compiler->CompilePreprocessedShader(Job.Input, Job.PreprocessOutput, *Job.SecondaryPreprocessOutput, Job.Output, *Job.SecondaryOutput);
+				Compiler->CompilePreprocessedShader(CompileInput, Job.PreprocessOutput, *Job.SecondaryPreprocessOutput, Job.Output, *Job.SecondaryOutput);
 			}
 			else
 			{
-				Compiler->CompilePreprocessedShader(Job.Input, Job.PreprocessOutput, Job.Output);
+				Compiler->CompilePreprocessedShader(CompileInput, Job.PreprocessOutput, Job.Output);
 			}
 		}
 #if PLATFORM_WINDOWS
@@ -1981,7 +1981,19 @@ public:
 		{
 			Job.SecondaryOutput = MakeUnique<FShaderCompilerOutput>();
 		}
-		InvokeCompile(Compiler, Job, OutExceptionMsg, OutExceptionCallstack);
+
+		// Pass a locally-merged input to the platform compiler instead of mutating Job.Input;
+		// CompileShaderInternal can be re-entered (pipeline interpolator-removal retry, SCW fallback).
+		const FShaderCompilerInput* CompileInput = &Job.Input;
+		FShaderCompilerInput MergedInput;
+		if (IsValidRef(Job.Input.SharedEnvironment))
+		{
+			MergedInput = Job.Input;
+			MergedInput.Environment.Merge(*Job.Input.SharedEnvironment);
+			CompileInput = &MergedInput;
+		}
+
+		InvokeCompile(Compiler, *CompileInput, Job, OutExceptionMsg, OutExceptionCallstack);
 		if (Job.SecondaryOutput.IsValid())
 		{
 			Job.Output.bSucceeded = Job.Output.bSucceeded && Job.SecondaryOutput->bSucceeded;
@@ -2080,10 +2092,6 @@ void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCom
 		UE_LOGF(LogShaders, Fatal, "Can't compile shaders for format %ls, couldn't load compiler dll", *Job.Input.ShaderFormat.ToString());
 	}
 
-	if (IsValidRef(Job.Input.SharedEnvironment))
-	{
-		Job.Input.Environment.Merge(*Job.Input.SharedEnvironment);
-	}
 	FString ExceptionMsg;
 	FString ExceptionCallstack;
 	FInternalShaderCompilerFunctions::CompileShaderInternal(Compiler, Job, ExceptionMsg, ExceptionCallstack, CompileCount);
@@ -4318,13 +4326,30 @@ const FShaderCodeResource& FShaderCode::GetFinalizedResource(EShaderFrequency Fr
 {
 	// shader code must be finalized prior to calling this function
 	// the finalize process will have created the code FSharedBuffer on the resource already
-	check(OptionalDataSize == -1);
+	// Log the actual values on failure to distinguish a logic bug (plausible OptionalDataSize/Frequency)
+	// from memory corruption (e.g. 0xcdcdcdcd / out-of-range Frequency).
+	checkf(OptionalDataSize == -1,
+		TEXT("FShaderCode not finalized when GetFinalizedResource was called. OptionalDataSize=%d (0x%08x), Frequency=%s, OutputHash=%s, HeaderPopulated=%d, CodeSize=%llu, UncompressedSize=%d"),
+		OptionalDataSize, (uint32)OptionalDataSize,
+		GetShaderFrequencyString(Frequency), *OutputHash.ToString(),
+		ShaderCodeResource.Header ? 1 : 0,
+		ShaderCodeResource.Code.GetSize(),
+		UncompressedSize);
 
 	// If the header is already populated, resource has already been finalized, early out
 	if (ShaderCodeResource.Header)
 	{
 		// sanity check
-		check(ShaderCodeResource.GetFrequency() == Frequency);
+		const EShaderFrequency HeaderFrequency = ShaderCodeResource.GetFrequency();
+		checkf(HeaderFrequency == Frequency,
+			TEXT("FShaderCodeResource frequency mismatch. Header.Frequency=%s (%d), expected Frequency=%s (%d), OutputHash=%s, Header.UncompressedSize=%d, Header.ShaderCodeSize=%d, CodeSize=%llu, OptionalDataSize=%d"),
+			GetShaderFrequencyString(HeaderFrequency), (int32)HeaderFrequency,
+			GetShaderFrequencyString(Frequency), (int32)Frequency,
+			*OutputHash.ToString(),
+			ShaderCodeResource.GetUncompressedSize(),
+			ShaderCodeResource.GetShaderCodeSize(),
+			ShaderCodeResource.Code.GetSize(),
+			OptionalDataSize);
 		return ShaderCodeResource;
 	}
 
@@ -4652,6 +4677,13 @@ void FShaderCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ctx, int32
 	bool bIsSaving = Ar.IsSaving();
 	bool bIsLoading = Ar.IsLoading();
 
+	// Snapshot for the inconsistency check below: if Output.Target.Frequency drifts between the
+	// Ar << Output write (which serializes Output.Target into ShaderObjectData) and the
+	// GetFinalizedCodeResource call (which stamps the Header from current Output.Target.Frequency),
+	// the cache record ends up internally inconsistent and trips the GetFrequency() == Frequency
+	// assert on a future load. Hunt for the producer.
+	const EShaderFrequency PreSaveFrequency = bIsSaving ? Output.Target.GetFrequency() : SF_NumFrequencies;
+
 	Ar << Output;
 
 	FShaderCodeResource CodeResource;
@@ -4662,6 +4694,18 @@ void FShaderCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ctx, int32
 
 	check(Ctx.EnableCustomCodeSerialize());
 	Ctx.SerializeCode(CodeResource, CodeIndex);
+
+	if (bIsSaving)
+	{
+		const EShaderFrequency HeaderFrequency = CodeResource.GetFrequency();
+		const EShaderFrequency CurrentFrequency = Output.Target.GetFrequency();
+		const EShaderFrequency InputFrequency = Input.Target.GetFrequency();
+		checkf(PreSaveFrequency == HeaderFrequency && PreSaveFrequency == CurrentFrequency && PreSaveFrequency == InputFrequency,
+			TEXT("Inconsistent shader code cache record being written. PreSave=%s Header=%s Current=%s Input=%s, InputHash=%s, OutputHash=%s"),
+			GetShaderFrequencyString(PreSaveFrequency), GetShaderFrequencyString(HeaderFrequency),
+			GetShaderFrequencyString(CurrentFrequency), GetShaderFrequencyString(InputFrequency),
+			*LexToString(InputHash), *Output.OutputHash.ToString());
+	}
 
 	// we intentionally re-set the internal ShaderCode even when saving; GetCodeResource moves the code array into the
 	// FShaderCodeResource's internal array and this moves it back (preventing an unnecessary temporary copy of the code)
