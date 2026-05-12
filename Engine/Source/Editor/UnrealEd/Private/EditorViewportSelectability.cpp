@@ -12,9 +12,11 @@
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Volume.h"
+#include "HAL/CriticalSection.h"
 #include "LevelEditorSubsystem.h"
 #include "LevelEditorViewport.h"
 #include "Math/Color.h"
+#include "Misc/ScopeLock.h"
 #include "ScopedTransaction.h"
 #include "Selection.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -24,6 +26,70 @@
 #define LOCTEXT_NAMESPACE "SequencerSelectabilityTool"
 
 const FText FEditorViewportSelectability::DefaultLimitedSelectionText = LOCTEXT("DefaultSelectionLimitedHelp", "Viewport Selection Limited");
+
+FDelegateHandle FEditorViewportSelectability::RegisterObjectSelectablePredicate(const FOnIsObjectSelectableInViewport& InPredicate)
+{
+	if (!InPredicate.IsBound())
+	{
+		return FDelegateHandle();
+	}
+
+	const FDelegateHandle NewHandle(FDelegateHandle::GenerateNewHandle);
+
+	GetAdditionalObjectSelectablePredicates().Add(NewHandle, InPredicate);
+
+	return NewHandle;
+}
+
+void FEditorViewportSelectability::UnregisterObjectSelectablePredicate(const FDelegateHandle InHandle)
+{
+	if (!InHandle.IsValid())
+	{
+		return;
+	}
+
+	GetAdditionalObjectSelectablePredicates().Remove(InHandle);
+}
+
+bool FEditorViewportSelectability::PassesAdditionalObjectSelectablePredicates(UObject* const InObject)
+{
+	for (const TPair<FDelegateHandle, FOnIsObjectSelectableInViewport>& Pair : GetAdditionalObjectSelectablePredicates())
+	{
+		if (Pair.Value.IsBound() && !Pair.Value.Execute(InObject))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool FEditorViewportSelectability::PassesAdditionalObjectSelectablePredicates(HHitProxy* const InHitProxy)
+{
+	const HActor* const ActorHitProxy = HitProxyCast<HActor>(InHitProxy);
+	if (!ActorHitProxy)
+	{
+		return true;
+	}
+
+	if (ActorHitProxy->Actor)
+	{
+		return PassesAdditionalObjectSelectablePredicates(ActorHitProxy->Actor);
+	}
+
+	if (ActorHitProxy->PrimComponent)
+	{
+		return PassesAdditionalObjectSelectablePredicates(const_cast<UPrimitiveComponent*>(ActorHitProxy->PrimComponent.Get()));
+	}
+
+	return true;
+}
+
+TMap<FDelegateHandle, FOnIsObjectSelectableInViewport>& FEditorViewportSelectability::GetAdditionalObjectSelectablePredicates()
+{
+	static TMap<FDelegateHandle, FOnIsObjectSelectableInViewport> AdditionalPredicates;
+	return AdditionalPredicates;
+}
 
 FEditorViewportSelectability::FEditorViewportSelectability(const FOnGetWorld& InOnGetWorld, const FOnIsObjectSelectableInViewport& InOnIsObjectSelectableInViewport)
 	: OnGetWorld(InOnGetWorld)
@@ -45,11 +111,13 @@ void FEditorViewportSelectability::EnableLimitedSelection(const bool bInEnabled)
 
 bool FEditorViewportSelectability::IsObjectSelectableInViewport(UObject* const InObject) const
 {
-	if (OnIsObjectSelectableInViewportDelegate.IsBound())
+	if (OnIsObjectSelectableInViewportDelegate.IsBound()
+		&& !OnIsObjectSelectableInViewportDelegate.Execute(InObject))
 	{
-		return OnIsObjectSelectableInViewportDelegate.Execute(InObject);
+		return false;
 	}
-	return true;
+
+	return PassesAdditionalObjectSelectablePredicates(InObject);
 }
 
 void FEditorViewportSelectability::UpdatePrimitiveVisuals(const bool bInSelectedLimited, UPrimitiveComponent* const InPrimitive, const TOptional<FColor>& InColor)
@@ -374,9 +442,9 @@ bool FEditorViewportSelectability::GetCursorForHovered(EMouseCursor::Type& OutCu
 
 void FEditorViewportSelectability::UpdateHoverFromHitProxy(HHitProxy* const InHitProxy)
 {
-	AActor* Actor = nullptr;
+	AActor* ActorHit = nullptr;
 	bool bIsGizmoHit = false;
-	bool bIsActorHit = false;
+	bool bIsSelectableActorHit = false;
 
 	if (InHitProxy)
 	{
@@ -392,25 +460,26 @@ void FEditorViewportSelectability::UpdateHoverFromHitProxy(HHitProxy* const InHi
 			const HActor* const ActorHitProxy = static_cast<HActor*>(InHitProxy);
 			if (ActorHitProxy && IsValid(ActorHitProxy->Actor))
 			{
+				ActorHit = ActorHitProxy->Actor;
+
 				if (bSelectionLimited)
 				{
-					bIsActorHit = true;
+					bIsSelectableActorHit = IsObjectSelectableInViewport(ActorHitProxy->Actor);
 				}
-				Actor = ActorHitProxy->Actor;
 			}
 		}
 	}
 
-	UpdateHoveredActorPrimitives(Actor);
+	UpdateHoveredActorPrimitives(ActorHit);
 
 	// Set mouse cursor after hovered primitive component list has been updated
 	if (bIsGizmoHit)
 	{
 		MouseCursor = EMouseCursor::CardinalCross;
 	}
-	else if (bIsActorHit)
+	else if (bIsSelectableActorHit)
 	{
-		MouseCursor = HoveredPrimitiveComponents.IsEmpty() ? EMouseCursor::SlashedCircle : EMouseCursor::Crosshairs;
+		MouseCursor = EMouseCursor::Crosshairs;
 	}
 	else if (bSelectionLimited)
 	{

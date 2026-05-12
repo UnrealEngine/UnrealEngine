@@ -29,6 +29,7 @@
 
 class UAnimDetailsProxyManager;
 class UTickableConstraint;
+class FDelegateHandle;
 class FEditorViewportClient;
 class FRigVMEditorBase;
 class FViewport;
@@ -200,6 +201,7 @@ public:
 	UE_API virtual bool GetCustomInputCoordinateSystem(FMatrix& OutMatrix, void* InData) override;
 	UE_API virtual bool ShouldDrawWidget() const override;
 	UE_API virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
+	UE_API virtual bool GetCursor(EMouseCursor::Type& OutCursor) const override;
 	UE_API virtual bool MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y) override;
 	UE_API virtual bool MouseEnter( FEditorViewportClient* ViewportClient,FViewport* Viewport,int32 x, int32 y ) override;
 	UE_API virtual bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
@@ -596,6 +598,12 @@ public:
 	UE_API void RequestTransformWidgetMode(UE::Widget::EWidgetMode InWidgetMode);
 	
 private:
+	/** Adapts hovered viewport hit proxies to the controls-only selectability policy used for cursor feedback. */
+	UE_API bool IsViewportHitProxySelectable(HHitProxy* const InHitProxy) const;
+
+	/** Returns whether an object is selectable under the current Control Rig viewport policy, including controls-only mode. */
+	UE_API bool IsViewportObjectSelectable(UObject* const InObject) const;
+
 	/** Set a RigElement's selection state. */
 	UE_API void SetRigElementSelectionInternal(UControlRig* ControlRig, ERigElementType Type, const FName& InRigElementName, bool bSelected);
 
@@ -610,6 +618,8 @@ private:
 	
 	FEditorViewportClient* CurrentViewportClient;
 	TArray<UE::Widget::EWidgetMode> RequestedWidgetModes;
+
+	FDelegateHandle ViewportSelectabilityDelegateHandle;
 
 /* store coordinate system per widget mode*/
 private:

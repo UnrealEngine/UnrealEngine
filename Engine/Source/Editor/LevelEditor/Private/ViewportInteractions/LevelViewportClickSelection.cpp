@@ -4,6 +4,7 @@
 #include "BaseBehaviors/DoubleClickBehavior.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EditorModeManager.h"
+#include "EditorViewportSelectability.h"
 #include "EngineUtils.h"
 #include "HModel.h"
 #include "SceneView.h"
@@ -147,7 +148,9 @@ bool ULevelViewportClickSelection::OnUpdateHover(const FInputDeviceRay& DevicePo
 {
 	if (HHitProxy* HitProxy = GetHitProxy(DevicePos))
 	{
-		SetMouseCursorOverride(HitProxy->GetMouseCursor());
+		const EMouseCursor::Type Cursor = FEditorViewportSelectability::PassesAdditionalObjectSelectablePredicates(HitProxy)
+			? HitProxy->GetMouseCursor() : EMouseCursor::SlashedCircle;
+		SetMouseCursorOverride(Cursor);
 		if (FEditorViewportClient* Client = GetEditorViewportClient())
 		{
 			Client->CheckHoveredHitProxy(HitProxy);

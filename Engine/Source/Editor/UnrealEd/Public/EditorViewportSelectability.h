@@ -36,6 +36,18 @@ public:
 	/** Default text to display in the viewport when selection is limited as a helpful reminder to the user. */
 	static UE_API const FText DefaultLimitedSelectionText;
 
+	/** Registers an additional viewport selectability predicate that is ANDed with the primary predicate. */
+	static UE_API FDelegateHandle RegisterObjectSelectablePredicate(const FOnIsObjectSelectableInViewport& InPredicate);
+
+	/** Unregisters a predicate previously registered with RegisterObjectSelectablePredicate. */
+	static UE_API void UnregisterObjectSelectablePredicate(const FDelegateHandle InHandle);
+
+	/** Evaluates the registered additional viewport selectability predicates for an object. */
+	static UE_API bool PassesAdditionalObjectSelectablePredicates(UObject* const InObject);
+
+	/** Evaluates the registered additional viewport selectability predicates for an hit proxy. */
+	static UE_API bool PassesAdditionalObjectSelectablePredicates(HHitProxy* const InHitProxy);
+
 	/** Updates a single primitive component's hovered state and visuals. */
 	static UE_API void UpdatePrimitiveVisuals(const bool bInSelectedLimited, UPrimitiveComponent* const InPrimitive, const TOptional<FColor>& InColor = TOptional<FColor>());
 
@@ -89,6 +101,8 @@ public:
 	UE_API bool FrustumSelectWorldActors(const FConvexVolume& InFrustum, FEditorViewportClient* const InEditorViewportClient, const bool bInSelect);
 
 protected:
+	static UE_API TMap<FDelegateHandle, FOnIsObjectSelectableInViewport>& GetAdditionalObjectSelectablePredicates();
+
 	static UE_API bool IsActorSelectableClass(const AActor& InActor);
 
 	static UE_API bool IsActorInLevelHiddenLayer(const AActor& InActor, FLevelEditorViewportClient* const InLevelEditorViewportClient);
