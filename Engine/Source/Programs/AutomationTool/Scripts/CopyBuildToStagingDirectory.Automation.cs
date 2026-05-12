@@ -6725,11 +6725,19 @@ namespace AutomationScripts
 		/// </summary>
 		private static void RunPreStagingCommandlets(ProjectParams Params, DeploymentContext DeployContext)
 		{
+			// Only run if we are intending on running the pak step.
 			if (Params.RunChunkAssigner)
 			{
 				LoadPackageStoreData(Params, DeployContext);
-				Logger.LogInformation("Running OplogChunkAssigner for {CookPlatform}...", DeployContext.CookPlatform);
-				OplogChunkAssigner.RunFromStagingContext(Params, DeployContext);
+				if (DeployContext.PackageStoreData != null && DeployContext.PackageStoreData.ZenServerStore != null)
+				{
+					Logger.LogInformation("Running OplogChunkAssigner for {CookPlatform}...", DeployContext.CookPlatform);
+					OplogChunkAssigner.RunFromStagingContext(Params, DeployContext);
+				}
+				else if (!Params.SkipPak)
+				{
+					Logger.LogError("Failed to find PackageStoreData and PackageStoreData.ZenServerStore while attempting to run chunk assigner.");
+				}
 			}
 		}
 

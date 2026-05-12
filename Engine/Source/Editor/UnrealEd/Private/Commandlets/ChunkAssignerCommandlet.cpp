@@ -176,6 +176,17 @@ static int32 UpdateAssetRegistry(
 				return UE::Cook::FCookMetadataState::ComputeHashOfDevelopmentAssetRegistry(ToHash);
 			});
 		bSuccessWrite &= FFileHelper::SaveArrayToFile(SerializedAssetRegistry, *OutputPath);
+		uint64 DevArXxHash = HashTask.GetResult();
+
+		// Update Cooked Metadata information.
+		const FString CookedMetaPath = OutputPath.Replace(TEXT("DevelopmentAssetRegistry.bin"), TEXT("CookMetadata.ucookmeta"));
+		if (FPaths::FileExists(CookedMetaPath))
+		{
+			UE::Cook::FCookMetadataState MetadataState;
+			MetadataState.ReadFromFile(CookedMetaPath);
+			MetadataState.SetAssociatedDevelopmentAssetRegistryHash(DevArXxHash);
+			MetadataState.SaveToFile(CookedMetaPath);
+		}
 	}
 	else
 	{

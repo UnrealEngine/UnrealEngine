@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using AutomationTool;
+using AutomationUtils;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using Microsoft.IdentityModel.Tokens;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -75,7 +75,9 @@ namespace AutomationScripts.Oplog
 			string outputDir = ParseParamValue("OutputDir") ?? throw new AutomationException("-OutputDir is required");
 			bool skipLocalization = ParseParam("SkipLocalization");
 
-			Run(ProjectFile, zenHost, zenPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, this);
+			ZenRunContext.GetRobustHostNameAndPortStrings(zenHost, zenPort,
+				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
+			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, this);
 		}
 
 		/// <summary>
@@ -89,8 +91,6 @@ namespace AutomationScripts.Oplog
 			}
 
 			FileReference ProjectFile = Params.RawProjectPath;
-			string zenHost = "localhost";
-			int zenPort = 8558;
 			string projectId = SC.PackageStoreData.ZenServerStore.ProjectId;
 			string oplogId = SC.PackageStoreData.ZenServerStore.OplogId;
 			string targetName = SC.StageTargets.FirstOrDefault().Receipt.TargetName;
@@ -101,13 +101,15 @@ namespace AutomationScripts.Oplog
 			string outputDir = Path.Combine(SC.MetadataDir.FullName, "ChunkManifest");
 			bool skipLocalization = false;
 
-			Run(ProjectFile, zenHost, zenPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null);
+			ZenRunContext.GetRobustHostNameAndPortStrings(SC.PackageStoreData.ZenServerStore.HostName, SC.PackageStoreData.ZenServerStore.HostPort,
+				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
+			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null);
 		}
 
 		private static void Run(
 			FileReference ProjectFile,
-			string zenHost,
-			int zenPort,
+			string SocketHostNameAndPort,
+			string HttpHostNameAndPort,
 			string projectId,
 			string oplogId,
 			string targetName,
@@ -120,8 +122,7 @@ namespace AutomationScripts.Oplog
 			BuildCommand? context)
 		{
 			Logger.LogInformation("OplogChunkAssigner starting.");
-			Logger.LogInformation("  Zen:      {Host}:{Port}, project={ProjectId}, oplog={OplogId}",
-				zenHost, zenPort, projectId, oplogId);
+			Logger.LogInformation("  Zen:      {HttpHostNameAndPort}, project={ProjectId}, oplog={OplogId}", HttpHostNameAndPort, projectId, oplogId);
 			Logger.LogInformation("  Target:   {Target} {Configuration}", targetName, configName);
 			Logger.LogInformation("  Platform: {Platform}", platform);
 			Logger.LogInformation("  CookPlatform: {CookPlatform}", cookPlatform);
@@ -130,7 +131,10 @@ namespace AutomationScripts.Oplog
 
 			Logger.LogInformation($"Clearing output dir: {outputDir}");
 			var OutputFilesDir = new DirectoryInfo(outputDir);
-			OutputFilesDir.GetFiles("*.txt", SearchOption.AllDirectories).ToList().ForEach(File => File.Delete());
+			if (OutputFilesDir.Exists)
+			{
+				OutputFilesDir.GetFiles("*.txt", SearchOption.AllDirectories).ToList().ForEach(File => File.Delete());
+			}
 
 			// ---- Read target receipt ----
 			UnrealTargetPlatform TargetPlatform = UnrealTargetPlatform.Parse(platform);
@@ -167,7 +171,7 @@ namespace AutomationScripts.Oplog
 			ChunkAssigner Assigner = ChunkAssigner.CreateFromConfig(ProjectFile, engineIni, gameIni);
 
 			// ---- Read oplog entries from Zen server ----
-			var reader = new OplogReader(zenHost, zenPort, projectId, oplogId, gameIni);
+			var reader = new OplogReader(SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, gameIni);
 			IReadOnlyList<OplogEntry> entries = reader.ReadEntries();
 
 			// ---- Assign packages to chunks ----

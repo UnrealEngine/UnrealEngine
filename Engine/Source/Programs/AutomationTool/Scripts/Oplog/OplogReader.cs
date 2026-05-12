@@ -34,10 +34,10 @@ namespace AutomationScripts.Oplog
 		/// <param name="port">Zen server port (e.g. 8558).</param>
 		/// <param name="projectId">Zen project ID.</param>
 		/// <param name="oplogId">Zen oplog ID.</param>
-		public OplogReader(string host, int port, string projectId, string oplogId, ConfigHierarchy? gameIni)
+		public OplogReader(string SocketHostNameAndPort, string HttpHostNameAndPort, string projectId, string oplogId, ConfigHierarchy? gameIni)
 		{
-			ZenRunContext.GetRobustHostNameAndPortStrings(host, port,
-				out _socketHostNameAndPort, out _httpHostNameAndPort);
+			_socketHostNameAndPort = SocketHostNameAndPort;
+			_httpHostNameAndPort = HttpHostNameAndPort;
 			_projectId = projectId;
 			_oplogId   = oplogId;
 
@@ -74,7 +74,7 @@ namespace AutomationScripts.Oplog
 			}
 
 			HttpClient = ZenUtils.CreateHttpClient(_socketHostNameAndPort);
-			HttpClient.Timeout = TimeSpan.FromMinutes(1);
+			HttpClient.Timeout = TimeSpan.FromMinutes(20);
 		}
 
 		/// <summary>
