@@ -2255,20 +2255,18 @@ namespace uba
 
 	bool Session::ProcessCancelled(ProcessImpl& process)
 	{
-		Vector<u32> closeIds;
-		SCOPED_FUTEX(m_activeFilesLock, lock);
-		for (auto& kv : m_activeFiles)
-			if (kv.second.owner == &process)
-				closeIds.push_back(kv.first);
+		auto& shared = process.m_shared;
+		SCOPED_FUTEX(shared.activeFilesLock, lock);
+		auto closeIds(std::move(shared.activeFiles));
 		lock.Leave();
 
 		CloseFileResponse out;
 		CloseFileMessage msg { process };
 
-		for (u32 closeId : closeIds)
+		for (auto& kv : closeIds)
 		{
 			// TODO: Should file be deleted from disk if it is there?
-			msg.closeId = closeId;
+			msg.closeId = kv.first;
 			msg.success = false;
 			CloseFile(out, msg);
 		}
@@ -2429,24 +2427,22 @@ namespace uba
 
 		#if PLATFORM_LINUX
 		// Shebang detection: if the application's first two bytes are "#!",
-		// resolve the interpreter and rewrite outRealApplication to point
-		// at it. The kernel's own shebang resolution would otherwise chain
-		// `execve(script)` -> `execve(/usr/bin/env, ...)` -> `execve(real
-		// interp)`, which produces a second ExecProcess RPC on the same
-		// comm channel — and the protocol does not support more than one
-		// ExecProcess per process, so the second one hangs forever.
+		// resolve the interpreter inline. The kernel's own shebang resolution
+		// would otherwise chain `execve(script)` -> `execve(/usr/bin/env, ...)`
+		// -> `execve(real interp)`, which produces a second ExecProcess RPC
+		// on the same comm channel — and the protocol does not support more
+		// than one ExecProcess per process, so the second one hangs forever.
 		//
-		// startInfo.applicationStr keeps the script path (it's what the
-		// client gets back as virtualApplication and uses to detect the
-		// shebang case in UbaDetoursSharedPosix.cpp:488 to prepend the
-		// script to argv). Only outRealApplication is changed to the
-		// resolved interpreter — that's what trueExecve will hit.
+		// On a successful resolve we rewrite startInfo so the detour sees:
+		//   - virtualApplication = interpreter (so argv[0] = interpreter,
+		//     which Python uses to derive sys.executable / sys.prefix —
+		//     argv[0] = script would make it look for stdlib next to the .py
+		//     and fail with "encodings module not found")
+		//   - argumentsStr = "<script> <orig args>" (so argv[1] = script)
+		//   - outRealApplication = interpreter (what trueExecve will hit)
+		// Mirrors SessionClient::PrepareProcess's remote shebang branch.
 		//
-		// Mirrors the parsing in Session::CopyImports (UbaSession.cpp:1217)
-		// for the remote/server case; this is the local equivalent. (Server
-		// PrepareProcess only runs for local processes — remote goes
-		// through SessionClient::PrepareProcess — so no `m_runningRemote`
-		// branch needed.)
+		// Parsing mirrors Session::CopyImports (UbaSession.cpp:1217).
 		{
 			FileAccessor readFile(m_logger, outRealApplication.data);
 			if (readFile.OpenMemoryRead())
@@ -2493,12 +2489,14 @@ namespace uba
 						interpName.Append(shebang.data, binLen);
 						readFile.Close();
 
+						bool interpResolved = false;
 						if (IsAbsolutePath(interpName.data))
 						{
 							// Shebang already names an absolute path (e.g.
 							// `#!/bin/bash`). SearchPathForFile asserts on
 							// absolute inputs — use the path directly.
 							outRealApplication.Clear().Append(interpName);
+							interpResolved = true;
 						}
 						else
 						{
@@ -2506,12 +2504,28 @@ namespace uba
 							if (m_searchPathCache.SearchPathForFile(m_logger, resolvedInterp, ToView(interpName), ToView(startInfo.workingDir), {}))
 							{
 								outRealApplication.Clear().Append(resolvedInterp);
+								interpResolved = true;
 							}
 							else
 							{
 								m_logger.Warning(TC("Shebang interpreter '%s' not found via PATH for %s — leaving outRealApplication as the script and letting the kernel handle it (may chain-exec)"),
 									interpName.data, startInfo.application);
 							}
+						}
+
+						if (interpResolved)
+						{
+							// argv[0] must be the interpreter, argv[1] the script.
+							// The detour's shebang branch in UbaDetoursSharedPosix.cpp
+							// only sets tempArgv[0] = virtualApplication; argv[1..]
+							// comes from the original execve argv (script as argv[0]
+							// in the source process). startInfo.argumentsStr is the
+							// host's view used for logging/rules — keep it in sync.
+							TString scriptPath = startInfo.applicationStr;
+							startInfo.applicationStr = outRealApplication.data;
+							startInfo.application = startInfo.applicationStr.c_str();
+							startInfo.argumentsStr = scriptPath + " " + startInfo.argumentsStr;
+							startInfo.arguments = startInfo.argumentsStr.c_str();
 						}
 					}
 				}
@@ -2694,6 +2708,7 @@ namespace uba
 		const StringBufferBase& fileName = msg.fileName;
 		const StringKey& fileNameKey = msg.fileNameKey;
 		auto& process = msg.process;
+		auto& shared = process.m_shared;
 
 		if ((msg.access & ~FileAccess_Read) == 0)
 		{
@@ -2705,7 +2720,7 @@ namespace uba
 		auto tableSizeGuard = MakeGuard([&]()
 			{
 				out.mappedFileTableSize = GetFileMappingSize();
-				out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
+				out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
 			});
 
 		// if ((message.Access & FileAccess.Write) != 0)
@@ -2713,18 +2728,18 @@ namespace uba
 
 		if (m_runningRemote)
 		{
-			SCOPED_FUTEX(process.m_shared.writtenFilesLock, writtenLock);
-			auto wfIt = process.m_shared.writtenFiles.find(fileNameKey);
-			if (wfIt != process.m_shared.writtenFiles.end() && !wfIt->second.backedName.empty())
+			SCOPED_FUTEX(shared.writtenFilesLock, writtenLock);
+			auto wfIt = shared.writtenFiles.find(fileNameKey);
+			if (wfIt != shared.writtenFiles.end() && !wfIt->second.backedName.empty())
 			{
 				out.fileName.Append(wfIt->second.backedName);
 			}
 			else
 			{
-				if (fileName.StartsWith(process.m_shared.m_tempPath))
+				if (fileName.StartsWith(shared.m_tempPath))
 				{
 					// We need to create fake names because the file could be under a sub directory under temp and we don't create dirs
-					out.fileName.Append(process.m_shared.m_tempPath).Append(KeyToString(fileNameKey));
+					out.fileName.Append(shared.m_tempPath).Append(KeyToString(fileNameKey));
 				}
 				else
 				{
@@ -2739,17 +2754,18 @@ namespace uba
 			out.fileName.Append(fileName);
 		}
 
-		UBA_ASSERT(fileNameKey != StringKeyZero);
-		SCOPED_FUTEX(m_activeFilesLock, lock);
 		u32 wantsOnCloseId = m_wantsOnCloseIdCounter++;
+
+		UBA_ASSERT(fileNameKey != StringKeyZero);
+		SCOPED_FUTEX(shared.activeFilesLock, lock);
 		out.closeId = wantsOnCloseId;
-		auto insres = m_activeFiles.try_emplace(wantsOnCloseId);
+		auto insres = shared.activeFiles.try_emplace(wantsOnCloseId);
 		if (!insres.second)
 			return m_logger.Error(TC("TRYING TO ADD %s twice!"), out.fileName.data);
 		ActiveFile& activeFile = insres.first->second;
 		activeFile.name = fileName.data;
 		activeFile.nameKey = fileNameKey;
-		activeFile.owner = &msg.process;
+		activeFile.refCount = 1;
 
 		// Wire invariant: absolute or marker-prefixed (detour passes this to kernel open via tempFileName).
 		UBA_ASSERTF(out.fileName.count == 0
@@ -2876,13 +2892,17 @@ namespace uba
 
 	bool Session::CloseFile(CloseFileResponse& out, const CloseFileMessage& msg)
 	{
-		SCOPED_FUTEX(m_activeFilesLock, lock);
-		auto findIt = m_activeFiles.find(msg.closeId);
-		if (findIt == m_activeFiles.end())
-			return m_logger.Error(TC("This should not happen. Got unknown closeId %u - %s"), msg.closeId, msg.fileName.data);
+		auto& process = msg.process;
+		auto& shared = process.m_shared;
 
+		SCOPED_FUTEX(shared.activeFilesLock, lock);
+		auto findIt = shared.activeFiles.find(msg.closeId);
+		if (findIt == shared.activeFiles.end())
+			return m_logger.Error(TC("This should not happen. Got unknown closeId %u - %s"), msg.closeId, msg.fileName.data);
+		if (--findIt->second.refCount)
+			return true;
 		ActiveFile activeFile = findIt->second;
-		m_activeFiles.erase(msg.closeId);
+		shared.activeFiles.erase(msg.closeId);
 		lock.Leave();
 
 		if (!msg.success)
@@ -2895,14 +2915,12 @@ namespace uba
 		u64 lastWriteTime = msg.lastWriteTime;
 		u32 attributes = msg.attributes;
 
-		ProcessImpl::Shared& shared = msg.process.m_shared;
-
-		ProcessStartInfo& startInfo = msg.process.m_startInfo;
+		ProcessStartInfo& startInfo = process.m_startInfo;
 		auto& rules = *startInfo.rules;
 
 		if (msg.deleteOnClose)
 		{
-			RemoveWrittenFile(msg.process, activeFile.nameKey);
+			RemoveWrittenFile(process, activeFile.nameKey);
 		}
 		else
 		{
@@ -2944,10 +2962,10 @@ namespace uba
 				}
 			}
 
-			if (m_allowOutputFiles && writtenFile.ownerId && writtenFile.ownerId != msg.process.m_id)
+			if (m_allowOutputFiles && writtenFile.ownerId && writtenFile.ownerId != process.m_id)
 			{
 				// This can happen when library has /GL (whole program optimization) but target has not.. then link.exe will restart
-				//UBA_ASSERTF(false, TC("File %s changed owner.. should not happen (OldOwner: %s New owner: %s)"), name, writtenFile.owner->m_realApplication.c_str(), msg.process.m_realApplication.c_str());
+				//UBA_ASSERTF(false, TC("File %s changed owner.. should not happen (OldOwner: %s New owner: %s)"), name, writtenFile.owner->m_realApplication.c_str(), process.m_realApplication.c_str());
 			}
 
 			writtenFile.attributes = msg.attributes;
@@ -2958,7 +2976,7 @@ namespace uba
 				writtenFile.name = name.ToString();
 				writtenFile.key = key;
 				writtenFile.backedName = msgName.ToString();
-				writtenFile.ownerId = msg.process.m_id;
+				writtenFile.ownerId = process.m_id;
 			}
 			else
 			{
@@ -2968,7 +2986,7 @@ namespace uba
 					writtenFile.backedName = msgName.ToString();
 				}
 
-				if (!msg.memoryHandle.IsValid() || (msg.memoryHandle == writtenFile.originalMemoryHandle && writtenFile.ownerId == msg.process.m_id))
+				if (!msg.memoryHandle.IsValid() || (msg.memoryHandle == writtenFile.originalMemoryHandle && writtenFile.ownerId == process.m_id))
 				{
 					if (msg.fileSize)
 					{
@@ -2989,7 +3007,7 @@ namespace uba
 					writtenFile.originalMemoryHandle = {};
 				}
 
-				writtenFile.ownerId = msg.process.m_id;
+				writtenFile.ownerId = process.m_id;
 			}
 
 			if (!m_runningRemote && HasVfs(startInfo.rootsHandle)) // For posix we write the dependency file directly to disk so we need to update it if vfs is enabled
@@ -3090,7 +3108,7 @@ namespace uba
 			shared.deletedFiles.erase(msg.newName.data);
 			shared.movedFiles.erase(msg.newName.data);
 
-			//TraceWrittenFile(msg.process.m_id, msg.newName, fileSize);
+			//TraceWrittenFile(process.m_id, msg.newName, fileSize);
 		}
 		else if (msg.deleteOnClose)
 		{
@@ -3101,7 +3119,7 @@ namespace uba
 		{
 			OverlayEditScope scope(shared.overlay);
 			RegisterOverlayCreateOrWrite(scope, activeFile.nameKey, activeFile.name, fileSize, lastWriteTime, attributes);
-			//TraceWrittenFile(msg.process.m_id, activeFile.name, fileSize);
+			//TraceWrittenFile(process.m_id, activeFile.name, fileSize);
 		}
 
 		out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
@@ -3111,17 +3129,17 @@ namespace uba
 	bool Session::DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg)
 	{
 		UBA_ASSERT(!m_runningRemote); // Only implemented for local
+		auto& shared = msg.process.m_shared;
 
 		out.result = true;
 		bool deleteRealFile = true;
 
 		if (msg.closeId != 0)
 		{
-			SCOPED_FUTEX(m_activeFilesLock, lock);
-			m_activeFiles.erase(msg.closeId);
+			UBA_ASSERTF(false, TC("Deleting a file that has closeId %u. Should be closed first (%s)"), msg.closeId, msg.fileName.data);
+			SCOPED_FUTEX(shared.activeFilesLock, lock);
+			shared.activeFiles.erase(msg.closeId);
 		}
-
-		auto& shared = msg.process.m_shared;
 
 		{
 			SCOPED_FUTEX(shared.writtenFilesLock, lock);
@@ -3437,7 +3455,7 @@ namespace uba
 	{
 		DirTableOffset tableOffset;
 		u32 tableSize = WriteDirectoryEntries(dirKey, dirName, &tableOffset);
-		out.tableOffset = tableOffset.internal;
+		out.tableOffset = tableOffset;
 		u32 overlaySize = 0;
 		if (overlay)
 		{

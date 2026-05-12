@@ -762,7 +762,8 @@ namespace uba
 			
 			if (cancelled)
 			{
-				m_session.ProcessCancelled(*this);
+				if (!m_parentProcess)
+					m_session.ProcessCancelled(*this);
 			}
 			else
 			{
@@ -1714,6 +1715,22 @@ namespace uba
 			process.Cancel();
 			process.m_exitCode = exitCode;
 			return true;
+		}
+		return true;
+	}
+
+	bool ProcessImpl::HandleInheritFiles(BinaryReader& reader, BinaryWriter& writer)
+	{
+		SCOPED_FUTEX(m_shared.activeFilesLock, lock);
+
+		while (true)
+		{
+			u32 closeId = reader.ReadU32();
+			if (!closeId)
+				break;
+			auto findIt = m_shared.activeFiles.find(closeId);
+			UBA_ASSERT(findIt != m_shared.activeFiles.end()); // Race condition?
+			++findIt->second.refCount;
 		}
 		return true;
 	}

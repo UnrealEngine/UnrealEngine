@@ -701,7 +701,27 @@ namespace uba
 			g_writeEvent  = ((SharedEvent*)rptr) + 2;
 			g_messageMappingMem += sizeof(SharedEvent) * 3;
 
+			// TODO: Implement this
+			// We need to track files with closeId over forks (posix_spawn too?)
+#if 0
+			for (auto it=g_fileHandles.begin(); it!=g_fileHandles.end();)
+			{
+				if (kv.second.fileObject->closeId == 0)
+					it = g_fileHandles.erase(it);
+				else
+					++it;
+			}
+			if (!g_fileHandles.empty())
+			{
+				RPC_MESSAGE(InheritFiles, createProcess);
+				for (auto& kv : g_fileHandles)
+					writer.WriteU32(kv.second.fileObject->closeId);
+				writer.WriteU32(0);
+				writer.Flush();
+			}
+#else
 			g_fileHandles.clear();
+#endif
 		}
 		else
 		{
