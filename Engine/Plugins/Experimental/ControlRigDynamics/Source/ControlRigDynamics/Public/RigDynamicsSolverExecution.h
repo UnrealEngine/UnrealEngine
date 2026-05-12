@@ -14,8 +14,57 @@
 //======================================================================================================================
 // Spawns a new dynamics solver as a component on the owner element.
 // Note: This node only runs as part of the construction event.
-USTRUCT(meta = (DisplayName = "Spawn Dynamics Solver", Keywords = "Add,Construction,Create,New,Simulation", Varying))
+//
+// Deprecated in favour of FRigUnit_SpawnDynamicsSolver1, which exposes the new SpaceMotion +
+// TeleportDetection input pins separately. Existing graphs continue to work - the deprecated
+// Execute body routes the legacy SimulationSpaceSettings into the new component members via
+// ConvertLegacyDynamicsSimulationSpaceSettings; right-clicking the deprecated node offers a
+// one-click upgrade to the new node via GetUpgradeInfo.
+USTRUCT(meta = (DisplayName = "Spawn Dynamics Solver", Keywords = "Add,Construction,Create,New,Simulation", Varying, Deprecated = "5.8"))
 struct FRigUnit_SpawnDynamicsSolver : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	RIGVM_METHOD()
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+
+	// The owner of the newly created component (must be set/valid)
+	UPROPERTY(meta = (Input, BoneName))
+	FRigElementKey Owner = FRigElementKey(FName(TEXT("Root")), ERigElementType::Bone);
+
+	// The name to give the new solver component. Only used as a starting point - if another component
+	// with this name already exists on the owner element, the hierarchy will append a unique
+	// suffix. Read DynamicsSolverComponentKey to find the name that was actually assigned.
+	UPROPERTY(meta = (Input))
+	FName SolverComponentName = FRigDynamicsSolverComponent::GetDefaultName();
+
+	// Solver settings
+	UPROPERTY(meta = (Input))
+	FRigDynamicsSolverSettings Settings;
+
+	// Legacy combined simulation-space settings - now split into SpaceMotion + TeleportDetection on
+	// the replacement unit.
+	UPROPERTY(meta = (Input))
+	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+
+	// Drag settings (ether drag multipliers, external ether velocity, turbulence). On the
+	// replacement unit these live nested inside SpaceMotion.Drag.
+	UPROPERTY(meta = (Input))
+	FRigDynamicsSimulationDragSettings DragSettings;
+
+	// The solver component key that was created
+	UPROPERTY(meta = (Output, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey;
+};
+
+//======================================================================================================================
+// Spawns a new dynamics solver as a component on the owner element.
+// Note: This node only runs as part of the construction event.
+USTRUCT(meta = (DisplayName = "Spawn Dynamics Solver", Keywords = "Add,Construction,Create,New,Simulation", Varying))
+struct FRigUnit_SpawnDynamicsSolver1 : public FRigUnit_DynamicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -48,7 +97,6 @@ struct FRigUnit_SpawnDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 	// These do not affect teleport detection.
 	UPROPERTY(meta = (Input))
 	FRigDynamicsSimulationSpaceMotion SpaceMotion;
-
 
 	// The solver component key that was created
 	UPROPERTY(meta = (Output, DisplayName = "Solver Component Key"))

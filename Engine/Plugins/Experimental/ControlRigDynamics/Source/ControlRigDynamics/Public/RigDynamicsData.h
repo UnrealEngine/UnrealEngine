@@ -386,6 +386,86 @@ struct FRigDynamicsTeleportDetectionSettings
 };
 
 //======================================================================================================================
+// Legacy combined struct retained only for the deprecated FRigUnit_SpawnDynamicsSolver pin layout.
+// Replaced by FRigDynamicsSimulationSpaceMotion (with drag and inertial settings nested) and a
+// peer FRigDynamicsTeleportDetectionSettings as of FRigDynamicsObjectVersion::SimulationSpaceRegrouping.
+// Use ConvertLegacyDynamicsSimulationSpaceSettings to populate the new structs from this one.
+//======================================================================================================================
+USTRUCT(BlueprintType)
+struct FRigDynamicsSimulationSpaceSettings
+{
+	GENERATED_BODY()
+
+	// Overall multiplier on the effects of simulation space movement on the simulation. Mapped onto
+	// the new master FRigDynamicsInertialForceSettings::Amount during conversion.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SpaceMovementAmount = 1.0f;
+
+	// Multiplier on the components of vertical velocity and acceleration of the simulation space
+	// that is passed to the simulation. Mapped onto FRigDynamicsSimulationSpaceMotion::VerticalMotionScale.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
+	float VelocityScaleZ = 1.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bClampLinearVelocity = false;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampLinearVelocity", Units = "CentimetersPerSecond"))
+	float MaxLinearVelocity = 10000.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bClampAngularVelocity = false;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularVelocity", Units = "DegreesPerSecond"))
+	float MaxAngularVelocity = 720.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bClampLinearAcceleration = false;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampLinearAcceleration"))
+	float MaxLinearAcceleration = 10000.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bClampAngularAcceleration = false;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularAcceleration"))
+	float MaxAngularAcceleration = 7200.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bTeleportFromLinearAcceleration = true;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bTeleportFromLinearAcceleration"))
+	float LinearAccelerationThresholdForTeleport = 100000.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bTeleportFromAngularAcceleration = true;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bTeleportFromAngularAcceleration"))
+	float AngularAccelerationThresholdForTeleport = 100000.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bTeleportFromPositionChange = true;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bTeleportFromPositionChange", Units = "Centimeters"))
+	float PositionChangeThresholdForTeleport = 100.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bTeleportFromOrientationChange = true;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bTeleportFromOrientationChange", Units = "Degrees"))
+	float OrientationChangeThresholdForTeleport = 30.0f;
+};
+
+//======================================================================================================================
+// Translates the legacy combined struct (from the deprecated FRigUnit_SpawnDynamicsSolver pin
+// layout) into the new SpaceMotion / TeleportDetection structs. SpaceMotion.Drag is left untouched -
+// in the legacy layout drag fields lived on a separate FRigDynamicsSimulationDragSettings pin, so
+// the caller is expected to assign that separately.
+UE_API void ConvertLegacyDynamicsSimulationSpaceSettings(
+	const FRigDynamicsSimulationSpaceSettings& In,
+	FRigDynamicsSimulationSpaceMotion&         OutMotion,
+	FRigDynamicsTeleportDetectionSettings&     OutTeleport);
+
+//======================================================================================================================
 // Selects which particle property to display numerically next to each particle in the debug draw.
 UENUM()
 enum class ERigDynamicsParticleValueDisplay : uint8

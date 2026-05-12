@@ -78,7 +78,89 @@ FRigUnit_HierarchyGetDynamicsSolver##PropName##_Execute()                       
 }
 
 //======================================================================================================================
+// Deprecated entry-point. Cooked assets that pre-date the SpaceMotion / TeleportDetection split
+// reference this struct and its legacy SimulationSpaceSettings + DragSettings pins. The legacy
+// data is converted on the fly into the new component members so existing graphs continue to
+// work; users get a one-click upgrade via GetUpgradeInfo below.
 FRigUnit_SpawnDynamicsSolver_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SpawnDynamicsSolver can only be used during Setup"));
+		return;
+	}
+
+	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
+	{
+		FRigHierarchyControllerInstructionBracket InstructionBracket(
+			Controller, ExecuteContext.GetInstructionIndex());
+		DynamicsSolverComponentKey = Controller->AddComponent(
+			FRigDynamicsSolverComponent::StaticStruct(), SolverComponentName, Owner);
+		if (DynamicsSolverComponentKey.IsValid())
+		{
+			if (FRigDynamicsSolverComponent* Component =
+				GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))
+			{
+				Component->Settings = Settings;
+				ConvertLegacyDynamicsSimulationSpaceSettings(
+					SimulationSpaceSettings, Component->SpaceMotion, Component->TeleportDetection);
+				Component->SpaceMotion.Drag = DragSettings;
+			}
+		}
+	}
+}
+
+//======================================================================================================================
+FRigVMStructUpgradeInfo FRigUnit_SpawnDynamicsSolver::GetUpgradeInfo() const
+{
+	FRigUnit_SpawnDynamicsSolver1 NewNode;
+	NewNode.Owner = Owner;
+	NewNode.SolverComponentName = SolverComponentName;
+	NewNode.Settings = Settings;
+	ConvertLegacyDynamicsSimulationSpaceSettings(
+		SimulationSpaceSettings, NewNode.SpaceMotion, NewNode.TeleportDetection);
+	NewNode.SpaceMotion.Drag = DragSettings;
+
+	FRigVMStructUpgradeInfo Info(*this, NewNode);
+
+	// Sub-pin connections from the old monolithic SimulationSpaceSettings pin follow into the new
+	// SpaceMotion / TeleportDetection split (drag-related sub-pins on SimulationSpaceSettings did
+	// not exist - drag fields lived on the separate DragSettings pin, remapped further down).
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.SpaceMovementAmount"),                    TEXT("SpaceMotion.InertialForces.Amount"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.VelocityScaleZ"),                         TEXT("SpaceMotion.VerticalMotionScale"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearVelocity"),                   TEXT("SpaceMotion.bClampLinearVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearVelocity"),                      TEXT("SpaceMotion.MaxLinearVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularVelocity"),                  TEXT("SpaceMotion.bClampAngularVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularVelocity"),                     TEXT("SpaceMotion.MaxAngularVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearAcceleration"),               TEXT("SpaceMotion.bClampLinearAcceleration"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearAcceleration"),                  TEXT("SpaceMotion.MaxLinearAcceleration"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularAcceleration"),              TEXT("SpaceMotion.bClampAngularAcceleration"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularAcceleration"),                 TEXT("SpaceMotion.MaxAngularAcceleration"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bTeleportFromLinearAcceleration"),        TEXT("TeleportDetection.bFromLinearAcceleration"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.LinearAccelerationThresholdForTeleport"), TEXT("TeleportDetection.LinearAccelerationThreshold"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bTeleportFromAngularAcceleration"),       TEXT("TeleportDetection.bFromAngularAcceleration"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.AngularAccelerationThresholdForTeleport"),TEXT("TeleportDetection.AngularAccelerationThreshold"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bTeleportFromPositionChange"),            TEXT("TeleportDetection.bFromPositionChange"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.PositionChangeThresholdForTeleport"),     TEXT("TeleportDetection.PositionChangeThreshold"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bTeleportFromOrientationChange"),         TEXT("TeleportDetection.bFromOrientationChange"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.OrientationChangeThresholdForTeleport"),  TEXT("TeleportDetection.OrientationChangeThreshold"));
+
+	// DragSettings sub-pins move into the new SpaceMotion.Drag nested sub-pin.
+	Info.AddRemappedPin(TEXT("DragSettings.LinearDragMultiplier"),       TEXT("SpaceMotion.Drag.LinearDragMultiplier"));
+	Info.AddRemappedPin(TEXT("DragSettings.AngularDragMultiplier"),      TEXT("SpaceMotion.Drag.AngularDragMultiplier"));
+	Info.AddRemappedPin(TEXT("DragSettings.ExternalLinearVelocity"),     TEXT("SpaceMotion.Drag.ExternalLinearVelocity"));
+	Info.AddRemappedPin(TEXT("DragSettings.ExternalAngularVelocity"),    TEXT("SpaceMotion.Drag.ExternalAngularVelocity"));
+	Info.AddRemappedPin(TEXT("DragSettings.ExternalTurbulenceVelocity"), TEXT("SpaceMotion.Drag.ExternalTurbulenceVelocity"));
+
+	return Info;
+}
+
+//======================================================================================================================
+FRigUnit_SpawnDynamicsSolver1_Execute()
 {
 	if (!ExecuteContext.Hierarchy)
 	{
