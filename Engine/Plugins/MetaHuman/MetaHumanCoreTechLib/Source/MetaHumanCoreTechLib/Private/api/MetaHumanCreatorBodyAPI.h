@@ -139,7 +139,8 @@ public:
 
     TITAN_API void ResetPose(State& State) const;
     TITAN_API void ResetGuiControls(State& State) const;
-    TITAN_API void UpdateEvaluatePoseAndFloorOffset(State& State, bool bEvaluatePose) const;
+    TITAN_API void UpdateEvaluatePose(State& State, bool bEvaluatePose) const;
+	TITAN_API void UpdateApplyFloorOffset(State& State, bool bApplyFloorOffset) const;
 
     TITAN_API void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const;
 
