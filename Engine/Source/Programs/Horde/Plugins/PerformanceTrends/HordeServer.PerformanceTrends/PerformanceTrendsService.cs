@@ -23,9 +23,10 @@ namespace HordeServer.PerformanceTrends
 		/// </summary>
 		/// <param name="config">Configuration object that instruments the service.</param>
 		/// <param name="serviceProvider">Service provider to use in obtaining token provider.</param>
+		/// <param name="tableNameFormatter">The table name formatter to apply.</param>
 		/// <param name="logger">Logger.</param>
 		/// <param name="handlers">The performance summary trend handlers.</param>
-		public PerformanceTrendsService(IOptionsMonitor<PerformanceTrendsConfig> config, IServiceProvider serviceProvider, ILogger<PerformanceTrendsService> logger, IEnumerable<IPerformanceSummaryTrendHandler> handlers) : base(config, serviceProvider, logger)
+		public PerformanceTrendsService(IOptionsMonitor<PerformanceTrendsConfig> config, IServiceProvider serviceProvider, ITableNameFormatter tableNameFormatter, ILogger<PerformanceTrendsService> logger, IEnumerable<IPerformanceSummaryTrendHandler> handlers) : base(config, serviceProvider, tableNameFormatter, logger)
 		{
 			TypeHandlers.RegisterTypeHandlers();
 

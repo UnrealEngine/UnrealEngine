@@ -51,6 +51,10 @@ namespace HordeServer.Analytics
 			SqlMapper.AddTypeHandler(new NullableLogIdHandler());
 			SqlMapper.AddTypeHandler(new LeaseOutcomeHandler());
 			SqlMapper.AddTypeHandler(new LeaseOutcomeReasonHandler());
+			SqlMapper.AddTypeHandler(new JobStepOutcomeHandler());
+			SqlMapper.AddTypeHandler(new NullableJobStepOutcomeHandler());
+			SqlMapper.AddTypeHandler(new JobStepStateHandler());
+			SqlMapper.AddTypeHandler(new NullableJobStepStateHandler());
 			SqlMapper.AddTypeHandler(new UserIdHandler());
 			SqlMapper.AddTypeHandler(new NullableUserIdHandler());
 			SqlMapper.AddTypeHandler(new CommitIdHandler());
@@ -312,7 +316,7 @@ namespace HordeServer.Analytics
 		/// <inheritdoc/>
 		public override void SetValue(IDbDataParameter parameter, CommitId? value)
 		{
-			parameter.Value = (value == null ?String.Empty : value.ToString());
+			parameter.Value = (value == null ? String.Empty : value.ToString());
 		}
 
 		/// <inheritdoc/>
@@ -372,6 +376,64 @@ namespace HordeServer.Analytics
 			}
 			return Enum.TryParse<LeaseOutcomeReason>(value!.ToString(), ignoreCase: true, out LeaseOutcomeReason result) ? result : LeaseOutcomeReason.None;
 		}
+	}
+
+	/// <summary>
+	/// Type handler for <see cref="JobStepOutcome"/>.
+	/// </summary>
+	public class JobStepOutcomeHandler : SqlMapper.TypeHandler<JobStepOutcome>
+	{
+		internal static JobStepOutcome ParseCore(object value)
+			=> Enum.TryParse<JobStepOutcome>(value.ToString(), ignoreCase: true, out JobStepOutcome result) ? result : JobStepOutcome.Unspecified;
+
+		/// <inheritdoc/>
+		public override void SetValue(IDbDataParameter parameter, JobStepOutcome value) => parameter.Value = value.ToString();
+
+		/// <inheritdoc/>
+		public override JobStepOutcome Parse(object? value)
+			=> TypeHandlers.IsNullOrEmpty(value) ? JobStepOutcome.Unspecified : ParseCore(value!);
+	}
+
+	/// <summary>
+	/// Type handler for nullable <see cref="JobStepOutcome"/>.
+	/// </summary>
+	public class NullableJobStepOutcomeHandler : SqlMapper.TypeHandler<JobStepOutcome?>
+	{
+		/// <inheritdoc/>
+		public override void SetValue(IDbDataParameter parameter, JobStepOutcome? value) => parameter.Value = value?.ToString() ?? (object)DBNull.Value;
+
+		/// <inheritdoc/>
+		public override JobStepOutcome? Parse(object? value)
+			=> TypeHandlers.IsNullOrEmpty(value) ? null : JobStepOutcomeHandler.ParseCore(value!);
+	}
+
+	/// <summary>
+	/// Type handler for <see cref="JobStepState"/>.
+	/// </summary>
+	public class JobStepStateHandler : SqlMapper.TypeHandler<JobStepState>
+	{
+		internal static JobStepState ParseCore(object value)
+			=> Enum.TryParse<JobStepState>(value.ToString(), ignoreCase: true, out JobStepState result) ? result : JobStepState.Unspecified;
+
+		/// <inheritdoc/>
+		public override void SetValue(IDbDataParameter parameter, JobStepState value) => parameter.Value = value.ToString();
+
+		/// <inheritdoc/>
+		public override JobStepState Parse(object? value)
+			=> TypeHandlers.IsNullOrEmpty(value) ? JobStepState.Unspecified : ParseCore(value!);
+	}
+
+	/// <summary>
+	/// Type handler for nullable <see cref="JobStepState"/>.
+	/// </summary>
+	public class NullableJobStepStateHandler : SqlMapper.TypeHandler<JobStepState?>
+	{
+		/// <inheritdoc/>
+		public override void SetValue(IDbDataParameter parameter, JobStepState? value) => parameter.Value = value?.ToString() ?? (object)DBNull.Value;
+
+		/// <inheritdoc/>
+		public override JobStepState? Parse(object? value)
+			=> TypeHandlers.IsNullOrEmpty(value) ? null : JobStepStateHandler.ParseCore(value!);
 	}
 
 	#endregion

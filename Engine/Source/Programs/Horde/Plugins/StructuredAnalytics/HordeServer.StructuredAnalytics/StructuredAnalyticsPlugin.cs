@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using HordeServer.Analytics;
+using HordeServer.Analytics.Schemas;
 using HordeServer.Plugins;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace HordeServer
 {
@@ -31,8 +34,22 @@ namespace HordeServer
 			serviceCollection.AddSingleton<AnalyticsService>();
 
 			serviceCollection.AddSingleton<IAuthenticationProvider, DatabricksTokenProvider<StructuredAnalyticsConfig>>();
+			serviceCollection.TryAddSingleton<ITableNameFormatter, StandardTableNameFormatter>();
 
 			serviceCollection.AddHttpClient();
+
+			// Schema management services
+			serviceCollection.AddSingleton<ITelemetrySchemaCollection, TelemetrySchemaCollection>();
+			serviceCollection.AddSingleton<TelemetrySchemaService>();
+
+			// Cluster-aware warm cache of schemas. Singleton + IHostedService so consumers
+			// (e.g. ClickHouseTelemetrySink) inject ITelemetrySchemaCache and the host owns
+			// the refresh ticker lifecycle.
+			serviceCollection.AddSingleton<TelemetrySchemaCache>();
+			serviceCollection.AddSingleton<ITelemetrySchemaCache>(sp => sp.GetRequiredService<TelemetrySchemaCache>());
+			serviceCollection.AddSingleton<IHostedService>(sp => sp.GetRequiredService<TelemetrySchemaCache>());
+
+			serviceCollection.AddHostedService<TelemetrySchemaStartupService>();
 		}
 	}
 

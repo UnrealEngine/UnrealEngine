@@ -39,6 +39,7 @@ namespace HordeServer.Analytics
 
 		private readonly ILogger _logger;
 		private readonly IOptionsMonitor<TConfig> _config;
+		private readonly ITableNameFormatter _tableNameFormatter;
 		private readonly IAuthenticationProvider? _tokenProvider;
 		private bool _isDisposed = false;
 
@@ -75,6 +76,11 @@ namespace HordeServer.Analytics
 		protected IAuthenticationProvider? TokenProvider => _tokenProvider;
 
 		/// <summary>
+		/// 
+		/// </summary>
+		protected ITableNameFormatter TableNameFormatter => _tableNameFormatter;
+
+		/// <summary>
 		/// The config used for options.
 		/// </summary>
 		protected IOptionsMonitor<TConfig> Config => _config;
@@ -100,12 +106,14 @@ namespace HordeServer.Analytics
 		/// </summary>
 		/// <param name="config">Configuration object that instruments the service.</param>
 		/// <param name="serviceProvider">Service provider to use in obtaining token provider.</param>
+		/// <param name="tableNameFormatter">The table name formatter to apply.</param>
 		/// <param name="logger">Logger.</param>
 		/// <remarks>TokenProvider is optional, so it must be obtained through the service provider.</remarks>
-		protected AbstractAnalyticsService(IOptionsMonitor<TConfig> config, IServiceProvider serviceProvider, ILogger logger)
+		protected AbstractAnalyticsService(IOptionsMonitor<TConfig> config, IServiceProvider serviceProvider, ITableNameFormatter tableNameFormatter, ILogger logger)
 		{
 			_config = config;
 			_tokenProvider = serviceProvider.GetService<IAuthenticationProvider>();
+			_tableNameFormatter = tableNameFormatter;
 			_logger = logger;
 
 			CurrentDefault = _config.CurrentValue.ODBCConnectionStringRefreshTimeMins.HasValue ? _config.CurrentValue.ODBCConnectionStringRefreshTimeMins.Value : DefaultRefreshTimeMins;

@@ -981,24 +981,7 @@ namespace HordeServer.Jobs
 
 			if (_buildConfig.CurrentValue.TryGetStream(streamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
 			{
-				_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new
-				{
-					EventName = "State.Job",
-					Id = newJob.Id,
-					StreamId = newJob.StreamId,
-					Args = newJob.Arguments,
-					AutoSubmit = newJob.AutoSubmit,
-					Change = newJob.CommitId.Name,
-					CodeChange = newJob.CodeCommitId?.Name,
-					CreateTimeUtc = newJob.CreateTimeUtc,
-					GraphHash = newJob.GraphHash,
-					Name = newJob.Name,
-					PreflightChange = newJob.PreflightCommitId,
-					PreflightDescription = newJob.PreflightDescription,
-					Priority = newJob.Priority,
-					StartedByUserId = newJob.StartedByUserId,
-					TemplateId = newJob.TemplateId
-				});
+				_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobCreatedTelemetry(CreateJobObject(newJob, graph)));
 			}
 
 			return CreateJobObject(newJob, graph);

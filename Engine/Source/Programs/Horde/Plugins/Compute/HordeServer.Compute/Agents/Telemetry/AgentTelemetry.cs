@@ -12,7 +12,8 @@ namespace HordeServer.Agents
 	/// Record used for Agent telemetry.
 	/// </summary>
 	[AnalyticsTableGen]
-	[Table("ingest.horde.state_agent_telemetry")]
+	[TelemetryEvent(DefaultEventName)]
+	[Table("horde.state_agent_telemetry", Schema = "ingest")]
 	public record AgentTelemetry : AbstractTelemetryRecord
 	{
 		/// <summary>
@@ -113,8 +114,10 @@ namespace HordeServer.Agents
 			AgentId = agentId;
 		}
 
+		private const string ORMPlaceholder = "_";
+
 		/// <summary>
-		/// Default constructor
+		/// Default constructor for ORM mapping.
 		/// </summary>
 		public AgentTelemetry()
 			: base(DefaultEventName, CurrentSchemaVersion)
@@ -130,7 +133,7 @@ namespace HordeServer.Agents
 			SystemFreeDiskMb = 0;
 			SystemTotalDiskMb = 0;
 
-			AgentId = new AgentId(String.Empty);
+			AgentId = new AgentId(ORMPlaceholder);
 		}
 	}
 }

@@ -15,7 +15,7 @@ namespace HordeServer.VersionControl.Perforce
 	/// </summary>
 	/// <remarks>Modifications to this record's structure should be versioned appropriately through <see cref="AbstractTelemetryRecord.SchemaVersion"/>, and call sites should continue to publish in a backwards compatible manner.</remarks>
 	[AnalyticsTableGen]
-	[Table("ingest.horde.state_change")]
+	[Table("horde.state_change", Schema = "ingest")]
 	public record CommitTelemetry : AbstractTelemetryRecord
 	{
 		/// <summary>

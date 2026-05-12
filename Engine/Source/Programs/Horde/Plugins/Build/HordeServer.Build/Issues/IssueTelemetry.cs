@@ -18,7 +18,8 @@ namespace HordeServer.Issues
 	/// </summary>
 	/// <remarks>Modifications to this record's structure should be versioned appropriately through <see cref="AbstractTelemetryRecord.SchemaVersion"/>, and call sites should continue to publish in a backwards compatible manner.</remarks>
 	[AnalyticsTableGen]
-	[Table("ingest.horde.state_issue")]
+	[TelemetryEvent(DefaultEventName)]
+	[Table("horde.state_issue", Schema = "ingest")]
 	public record IssueTelemetry : AbstractTelemetryRecord
 	{
 		/// <summary>
@@ -319,7 +320,8 @@ namespace HordeServer.Issues
 	/// </summary>
 	/// <remarks>Modifications to this record's structure should be versioned appropriately through <see cref="AbstractTelemetryRecord.SchemaVersion"/>, and call sites should continue to publish in a backwards compatible manner.</remarks>
 	[AnalyticsTableGen]
-	[Table("ingest.horde.state_issue_span")]
+	[TelemetryEvent(DefaultEventName)]
+	[Table("horde.state_issue_span", Schema = "ingest")]
 	public record IssueSpanTelemetry : AbstractTelemetryRecord
 	{
 		/// <summary>

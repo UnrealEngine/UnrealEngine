@@ -3,6 +3,7 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using EpicGames.Analytics;
 using EpicGames.Analytics.Telemetry;
+using TelemetryEventAttribute = EpicGames.Analytics.Telemetry.TelemetryEventAttribute;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Jobs;
@@ -18,7 +19,8 @@ namespace HordeServer.Jobs
 	/// Record used for Job Summary telemetry. Models a <see cref="IJob"/>.
 	/// </summary>
 	[AnalyticsTableGen]
-	[Table("ingest.horde.state_job_summary")]
+	[Table("horde.state_job_summary", Schema = "ingest")]
+	[TelemetryEvent(DefaultEventName)]
 	public record JobSummaryTelemetry : AbstractTelemetryRecord
 	{
 		/// <summary>
@@ -275,7 +277,8 @@ namespace HordeServer.Jobs
 	/// Record used for Job Label Summary telemetry. Models a <see cref="IJob"/> and <see cref="IGraph"/>.
 	/// </summary>
 	[AnalyticsTableGen]
-	[Table("ingest.horde.state_job_label_summary")]
+	[Table("horde.state_job_label_summary", Schema = "ingest")]
+	[TelemetryEvent(DefaultEventName)]
 	public record JobLabelSummaryTelemetry : AbstractTelemetryRecord
 	{
 		/// <summary>
@@ -432,7 +435,8 @@ namespace HordeServer.Jobs
 	/// Record used for Job Label telemetry. Models a <see cref="IJob"/> and <see cref="IGraph"/>.
 	/// </summary>
 	[AnalyticsTableGen]
-	[Table("ingest.horde.state_job_label")]
+	[Table("horde.state_job_label", Schema = "ingest")]
+	[TelemetryEvent(DefaultEventName)]
 	public record JobLabelTelemetry : AbstractTelemetryRecord
 	{
 		/// <summary>
@@ -539,7 +543,8 @@ namespace HordeServer.Jobs
 	/// Record used for Job Step Ref telemetry. Models a Job Step Ref.
 	/// </summary>
 	[AnalyticsTableGen]
-	[Table("ingest.horde.state_job_step_ref")]
+	[Table("horde.state_job_step_ref", Schema = "ingest")]
+	[TelemetryEvent(DefaultEventName)]
 	public record JobStepRefTelemetry : AbstractTelemetryRecord
 	{
 		/// <summary>
@@ -811,6 +816,146 @@ namespace HordeServer.Jobs
 				(step.FinishTimeUtc != null && step.StartTimeUtc != null) ? (double)(step.FinishTimeUtc.Value - step.StartTimeUtc.Value).TotalSeconds : null);
 
 			return telemetry;
+		}
+	}
+
+	/// <summary>
+	/// Record used for Job Created telemetry. Emitted when a new job is created.
+	/// </summary>
+	[AnalyticsTableGen]
+	[Table("horde.state_job", Schema = "ingest")]
+	[TelemetryEvent(DefaultEventName)]
+	public record JobCreatedTelemetry : AbstractTelemetryRecord
+	{
+		/// <summary>
+		/// The job Id.
+		/// </summary>
+		[Column("job_id")]
+		public JobId JobId { get; init; }
+
+		/// <summary>
+		/// The stream of the job.
+		/// </summary>
+		[Column("stream_id")]
+		public StreamId StreamId { get; init; }
+
+		/// <summary>
+		/// The arguments passed to the job.
+		/// </summary>
+		[Column("args")]
+		public string[] Args { get; init; }
+
+		/// <summary>
+		/// Whether the job should auto-submit on completion.
+		/// </summary>
+		[Column("auto_submit")]
+		public bool? AutoSubmit { get; init; }
+
+		/// <summary>
+		/// The commit/change for this job.
+		/// </summary>
+		[Column("change")]
+		public string Change { get; init; }
+
+		/// <summary>
+		/// The code commit/change for this job.
+		/// </summary>
+		[Column("code_change")]
+		public string? CodeChange { get; init; }
+
+		/// <summary>
+		/// The created time of the job.
+		/// </summary>
+		[Column("create_time_utc")]
+		public DateTime CreateTimeUtc { get; init; }
+
+		/// <summary>
+		/// The graph hash for this job.
+		/// </summary>
+		[Column("graph_hash")]
+		public string GraphHash { get; init; }
+
+		/// <summary>
+		/// The name of the job.
+		/// </summary>
+		[Column("name")]
+		public string Name { get; init; }
+
+		/// <summary>
+		/// The preflight commit/change, if this is a preflight job.
+		/// </summary>
+		[Column("preflight_change")]
+		public string? PreflightChange { get; init; }
+
+		/// <summary>
+		/// Description of the preflight, if this is a preflight job.
+		/// </summary>
+		[Column("preflight_description")]
+		public string? PreflightDescription { get; init; }
+
+		/// <summary>
+		/// The priority of the job.
+		/// </summary>
+		[Column("priority")]
+		public Priority Priority { get; init; }
+
+		/// <summary>
+		/// The user who started this job.
+		/// </summary>
+		[Column("started_by_user_id")]
+		public string? StartedByUserId { get; init; }
+
+		/// <summary>
+		/// The template of the job.
+		/// </summary>
+		[Column("template_id")]
+		public TemplateId TemplateId { get; init; }
+
+		/// <summary>
+		/// Default event name for the JobCreatedTelemetry.
+		/// </summary>
+		public const string DefaultEventName = "State.Job";
+
+		/// <summary>
+		/// Current schema version.
+		/// </summary>
+		public static readonly int CurrentSchemaVersion = 1;
+
+		/// <summary>
+		/// Default constructor for an empty telemetry object.
+		/// </summary>
+		/// <remarks>This constructor is effectively reserved for ORM mapping.</remarks>
+		public JobCreatedTelemetry() : base(DefaultEventName, CurrentSchemaVersion)
+		{
+			JobId = JobId.Empty;
+			StreamId = new StreamId(String.Empty);
+			Args = Array.Empty<string>();
+			Change = String.Empty;
+			GraphHash = String.Empty;
+			Name = String.Empty;
+			TemplateId = new TemplateId(String.Empty);
+		}
+
+		/// <summary>
+		/// Constructs a JobCreatedTelemetry event from a job.
+		/// </summary>
+		/// <param name="job">The job to base this telemetry event on.</param>
+		public JobCreatedTelemetry(IJob job) : base(DefaultEventName, CurrentSchemaVersion)
+		{
+			JobId = job.Id;
+			StreamId = job.StreamId;
+			Args = job.Arguments.ToArray();
+			AutoSubmit = job.AutoSubmit;
+			Change = job.CommitId?.Name ?? String.Empty;
+			CodeChange = job.CodeCommitId?.Name;
+			CreateTimeUtc = job.CreateTimeUtc;
+			GraphHash = job.GraphHash.ToString();
+			Name = job.Name;
+			PreflightChange = job.PreflightCommitId?.Name;
+			PreflightDescription = job.PreflightDescription;
+			Priority = job.Priority;
+			StartedByUserId = job.StartedByUserId?.ToString();
+			TemplateId = job.TemplateId;
 		}
 	}
 
