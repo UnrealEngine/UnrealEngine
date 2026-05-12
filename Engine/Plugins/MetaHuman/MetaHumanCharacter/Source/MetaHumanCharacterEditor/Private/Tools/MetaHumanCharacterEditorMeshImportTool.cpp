@@ -1755,19 +1755,22 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshLoaded()
 			if (bTargetMeshesBuilt && ContextObject)
 			{
 				TSharedPtr<UE::Geometry::FDynamicMesh3> StoredBodyMesh;
+				TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> StoredBodyAABBTree;
 				if (BodyDynMesh)
 				{
 					StoredBodyMesh = MakeShared<UE::Geometry::FDynamicMesh3>(*BodyDynMesh);
+					StoredBodyAABBTree = MakeShared<UE::Geometry::FDynamicMeshAABBTree3>(StoredBodyMesh.Get());
 				}
 				TSharedPtr<UE::Geometry::FDynamicMesh3> StoredHeadMesh;
+				TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> StoredHeadAABBTree;
 				if (HeadDynMesh)
 				{
 					StoredHeadMesh = MakeShared<UE::Geometry::FDynamicMesh3>(*HeadDynMesh);
+					StoredHeadAABBTree = MakeShared<UE::Geometry::FDynamicMeshAABBTree3>(StoredHeadMesh.Get());
 				}
 				ContextObject->SetCachedMeshes(TargetMeshKey,
 					MoveTemp(StoredBodyMesh), MoveTemp(StoredHeadMesh),
-					This->MeshTargetScene->GetTargetBodyMeshAABBTree(),
-					This->MeshTargetScene->GetTargetHeadMeshAABBTree());
+					MoveTemp(StoredBodyAABBTree), MoveTemp(StoredHeadAABBTree));
 			}
 
 			if (bTargetMeshesBuilt)
