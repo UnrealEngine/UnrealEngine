@@ -73,7 +73,7 @@ const FMovementModifierBase* UPhysicsCharacterMoverComponent::FindMovementModifi
 	{
 		const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
 
-		if (DataStructType == ActiveModifierFromSyncState->GetScriptStruct())
+		if (ActiveModifierFromSyncState->GetScriptStruct()->IsChildOf(DataStructType))
 		{
 			return ActiveModifierFromSyncState.Get();
 		}
@@ -84,7 +84,7 @@ const FMovementModifierBase* UPhysicsCharacterMoverComponent::FindMovementModifi
 	{
 		const TSharedPtr<FMovementModifierBase> QueuedModifierFromSyncState = *QueuedModifierFromSyncStateIt;
 
-		if (DataStructType == QueuedModifierFromSyncState->GetScriptStruct())
+		if (QueuedModifierFromSyncState->GetScriptStruct()->IsChildOf(DataStructType))
 		{
 			return QueuedModifierFromSyncState.Get();
 		}
