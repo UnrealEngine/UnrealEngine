@@ -53,6 +53,9 @@ private:
 	bool StartButtonIsEnabled() const;
 	bool StopButtonIsEnabled() const;
 
+	static bool IsThirdPartyEncoderConfigured();
+	EVisibility GetThirdPartyEncoderWarningVisibility() const;
+
 	FReply OnClearButtonClicked();
 	FReply OnStartButtonClicked();
 	FReply OnStopButtonClicked();
