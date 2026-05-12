@@ -7629,7 +7629,9 @@ void UMetaHumanCharacterEditorSubsystem::CommitPosedStateAsAPose(UMetaHumanChara
 
 	// Set body back to A Pose
 	BodyState->SetEvaluatePose(false);
+	BodyState->SetApplyFloorOffset(false);
 	BodyStateForFaceFit->SetEvaluatePose(false);
+	BodyStateForFaceFit->SetApplyFloorOffset(false);
 	
 	// Retain delta scale on body used for face fitting
 	float faceFromBodyVertexDeltaScale = FaceState->GetFromBodyVertexDeltaScale();

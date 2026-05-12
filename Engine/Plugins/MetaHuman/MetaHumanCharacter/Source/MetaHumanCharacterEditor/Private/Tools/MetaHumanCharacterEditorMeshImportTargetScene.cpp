@@ -268,6 +268,7 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::ApplyBuiltDynamicMeshes(
 		bool bBodyMeshValid = false;
 		if (InBodyDynamicMesh.IsValid() && InBodyDynamicMesh->VertexCount() > 0)
 		{
+			TargetBodyMeshAABBTree.Reset();
 			BodyDynamicMeshComponent->GetDynamicMesh()->SetMesh(*InBodyDynamicMesh);
 			bBodyMeshValid = true;
 		}
@@ -279,6 +280,7 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::ApplyBuiltDynamicMeshes(
 		bool bHeadMeshValid = false;
 		if (InHeadDynamicMesh.IsValid() && InHeadDynamicMesh->VertexCount() > 0)
 		{
+			TargetHeadMeshAABBTree.Reset();
 			HeadDynamicMeshComponent->GetDynamicMesh()->SetMesh(*InHeadDynamicMesh);
 			bHeadMeshValid = true;
 		}
@@ -310,6 +312,7 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::ApplyBuiltDynamicMeshes(
 			return false;
 		}
 
+		TargetBodyMeshAABBTree.Reset();
 		BodyDynamicMeshComponent->GetDynamicMesh()->SetMesh(*InBodyDynamicMesh);
 		SetMeshLocation(InLocation);
 
