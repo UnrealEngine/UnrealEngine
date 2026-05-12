@@ -2,6 +2,7 @@
 
 #include "TedsTypedElementActorHandleFactory.h"
 
+#include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "TedsTypedElementBridge/TedsTypedElementBridgeCapabilities.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
 #include "DataStorage/Features.h"
@@ -34,6 +35,7 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQueries(UE::Editor::Dat
 	if (UE::Editor::DataStorage::Compatibility::IsTypedElementBridgeEnabled())
 	{
 		RegisterQuery_ActorHandlePopulate(DataStorage);
+		RegisterQuery_ActorComponentHandlePopulate(DataStorage);
 	}
 
 	using namespace UE::Editor::DataStorage::Queries;
@@ -42,6 +44,12 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQueries(UE::Editor::Dat
 		.ReadOnly<FTypedElementUObjectColumn>()
 	.Where()
 		.All<FTypedElementActorTag>()
+	.Compile());
+
+	GetAllActorComponentsQuery = DataStorage.RegisterQuery(
+	Select()
+		.ReadOnly<FTypedElementUObjectColumn>()
+	.Where(TColumn<FActorComponentTypeTag>())
 	.Compile());
 }
 
@@ -61,8 +69,11 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorHandlePopula
 		{
 			if (UObject* Object = ObjectColumn.Object.Get())
 			{
-				checkSlow(Cast<AActor>(Object));
-				FTypedElementHandle Handle = UEngineElementsLibrary::AcquireEditorActorElementHandle(static_cast<AActor*>(Object));
+				if (!ensureMsgf(Cast<AActor>(Object), TEXT("AActor cast was unsuccessful despite being in the Actor Table")))
+				{
+					return;
+				}
+				const FTypedElementHandle Handle = UEngineElementsLibrary::AcquireEditorActorElementHandle(static_cast<AActor*>(Object));
 				Context.AddColumn(Row, Compatibility::FTypedElementColumn
 				{
 					.Handle = Handle
@@ -74,6 +85,67 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorHandlePopula
 	.Compile());
 }
 
+void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorComponentHandlePopulate(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (!ensureMsgf(ActorComponentHandlePopulateQuery == InvalidQueryHandle, TEXT("Already registered query")))
+	{
+		return;
+	}
+	
+	ActorComponentHandlePopulateQuery = DataStorage.RegisterQuery(
+		Select(TEXT("Populate actor component typed element handles"),
+			FObserver::OnAdd<FTypedElementUObjectColumn>(),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				if (UObject* Object = ObjectColumn.Object.Get())
+				{
+					if (!ensureMsgf(Cast<UActorComponent>(Object), TEXT("UActorComponent cast was unsuccessful despite being in the Actor Component Table")))
+					{
+						return;
+					}
+					const FTypedElementHandle Handle = UEngineElementsLibrary::AcquireEditorComponentElementHandle(static_cast<UActorComponent*>(Object));
+					Context.AddColumn(Row, Compatibility::FTypedElementColumn
+					{
+						.Handle = Handle
+					});
+				}
+			})
+		.Where(TColumn<FActorComponentTypeTag>())
+		.Compile());
+}
+
+static void PopulateElementHandles(
+	UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::QueryHandle Query,
+	TFunctionRef<FTypedElementHandle(const FTypedElementUObjectColumn&)> GetHandle)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace Queries;
+
+	TArray<RowHandle> RowHandles;
+	TArray<TWeakObjectPtr<UObject>> Objects;
+
+	DataStorage.RunQuery(Query, CreateDirectQueryCallbackBinding(
+		[&RowHandles, &Objects](IDirectQueryContext& Context, const FTypedElementUObjectColumn* Fragments)
+		{
+			RowHandles.Append(Context.GetRowHandles());
+			for (const FTypedElementUObjectColumn& Fragment : TConstArrayView<const FTypedElementUObjectColumn>(Fragments, Context.GetRowCount()))
+			{
+				Objects.Add(Fragment.Object);
+			}
+		}));
+
+	for (int32 Index = 0; Index < RowHandles.Num(); ++Index)
+	{
+		if (FTypedElementHandle Handle = GetHandle(FTypedElementUObjectColumn{.Object = Objects[Index]}))
+		{
+			DataStorage.AddColumn(RowHandles[Index], Compatibility::FTypedElementColumn{.Handle = Handle});
+		}
+	}
+}
+
 void UTypedElementActorHandleDataStorageFactory::HandleBridgeEnabled(bool bEnabled)
 {
 	using namespace UE::Editor::DataStorage;
@@ -82,46 +154,28 @@ void UTypedElementActorHandleDataStorageFactory::HandleBridgeEnabled(bool bEnabl
 
 	if (bEnabled)
 	{
-		using namespace Queries;
-		
-		// Populate all the rows
-		TArray<RowHandle> CollatedRowHandles;
-		TArray<TWeakObjectPtr<const AActor>> Actors;
-		
-		DataStorage->RunQuery(GetAllActorsQuery, CreateDirectQueryCallbackBinding([&CollatedRowHandles, &Actors](IDirectQueryContext& Context, const FTypedElementUObjectColumn* Fragments)
-		{
-			TConstArrayView<RowHandle> RowHandles = Context.GetRowHandles();
-
-			CollatedRowHandles.Append(RowHandles);
-
-			TConstArrayView<const FTypedElementUObjectColumn> FragmentView(Fragments, Context.GetRowCount());
-
-			Actors.Reserve(Actors.Num() + FragmentView.Num());
-			for (const FTypedElementUObjectColumn& Fragment : FragmentView)
+		PopulateElementHandles(*DataStorage, GetAllActorsQuery,
+			[](const FTypedElementUObjectColumn& Column) -> FTypedElementHandle
 			{
-				const AActor* Actor = Cast<AActor>(Fragment.Object);
-				Actors.Add(Actor);
-			}
-		}));
-
-		for (int32 Index = 0, End = CollatedRowHandles.Num(); Index < End; ++Index)
-		{
-			if (const AActor* Actor = Actors[Index].Get())
-			{
-				FTypedElementHandle Handle = UEngineElementsLibrary::AcquireEditorActorElementHandle(Actor);
-				DataStorage->AddColumn(CollatedRowHandles[Index], Compatibility::FTypedElementColumn
-				{
-					.Handle = Handle
-				});
-			}
-		}
-
+				const AActor* Actor = Cast<AActor>(Column.Object);
+				return Actor ? UEngineElementsLibrary::AcquireEditorActorElementHandle(Actor) : FTypedElementHandle{};
+			});
 		RegisterQuery_ActorHandlePopulate(*DataStorage);
+
+		PopulateElementHandles(*DataStorage, GetAllActorComponentsQuery,
+			[](const FTypedElementUObjectColumn& Column) -> FTypedElementHandle
+			{
+				const UActorComponent* Component = Cast<UActorComponent>(Column.Object);
+				return Component ? UEngineElementsLibrary::AcquireEditorComponentElementHandle(Component) : FTypedElementHandle{};
+			});
+		RegisterQuery_ActorComponentHandlePopulate(*DataStorage);
 	}
 	else
 	{
 		DataStorage->UnregisterQuery(ActorHandlePopulateQuery);
+		DataStorage->UnregisterQuery(ActorComponentHandlePopulateQuery);
 		ActorHandlePopulateQuery = InvalidQueryHandle;
+		ActorComponentHandlePopulateQuery = InvalidQueryHandle;
 	}
 }
 
