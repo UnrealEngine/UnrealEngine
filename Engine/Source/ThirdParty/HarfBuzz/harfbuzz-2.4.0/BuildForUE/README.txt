@@ -24,3 +24,16 @@ Patch 2: Unused supp_size variable suppressed
   -Wunused-but-set-variable. Since hb.hh promotes -Wunused to an error, this caused
   build failures on newer toolchains. The declaration and its two assignment sites are
   commented out as the variable is dead code.
+
+Patch 3: hb_user_data_item_t::operator== takes const reference (C++20 compatibility)
+  src/hb-object.hh
+
+  hb_vector_t<Type>::find() in hb-vector.hh evaluates `array[i] == v`. Under C++20's
+  rewritten/reversed candidate rules ([over.match.oper]/9), the compiler also considers
+  the synthesized reverse `v == array[i]`. The original member operator on
+  hb_user_data_item_t took a non-const lvalue reference, which made the direct and
+  reversed candidates equally viable and produced an MSVC C2666 ambiguity error. The
+  parameter is now declared `const hb_user_data_item_t&`, which engages the standard
+  tie-breaker that prefers the non-rewritten candidate and resolves the call
+  unambiguously. Required to compile against C++20 (CMakeLists.txt sets
+  CMAKE_CXX_STANDARD 20).
