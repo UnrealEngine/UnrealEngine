@@ -886,7 +886,7 @@ namespace UE::RivermaxCore::Private
 			const ERHIInterfaceType RHIType = RHIGetInterfaceType();
 			if (RHIType != ERHIInterfaceType::D3D12)
 			{
-				UE_LOGF(LogRivermax, Warning, "Can't initialize output to use GPUDirect. RHI is %d but only Dx12 is supported at the moment.", RHIType);
+				UE_LOGF(LogRivermax, Warning, "Can't initialize output to use GPUDirect. RHI is %d but only Dx12 is supported at the moment.", EnumToUnderlyingType(RHIType));
 				bTryGPUDirect = false;
 			}
 		}

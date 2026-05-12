@@ -21,7 +21,7 @@ TAVResult<CUarray_format> ConvertFormat(EVideoFormat Format)
 	case EVideoFormat::G16:
 		return CU_AD_FORMAT_UNSIGNED_INT16;
 	default:
-		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("EVideoFormat format %d is not supported"), Format), TEXT("CUDA"));
+		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("EVideoFormat format %d is not supported"), EnumToUnderlyingType(Format)), TEXT("CUDA"));
 	}
 }
 

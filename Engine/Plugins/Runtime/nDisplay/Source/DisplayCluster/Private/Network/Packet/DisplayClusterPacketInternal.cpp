@@ -31,7 +31,7 @@ void FDisplayClusterPacketInternal::SerializeDC(FArchive& Ar)
 FString FDisplayClusterPacketInternal::ToString() const
 {
 	return FString::Printf(TEXT("<Protocol=%s, Type=%s, Name=%s, CommErr=%d Args={%s} Text_Objects=%d Bin_Objects=%d>"),
-		*GetProtocol(), *GetType(), *GetName(), CommResult, *ArgsToString(), TextObjects.Num(), BinaryObjects.Num());
+		*GetProtocol(), *GetType(), *GetName(), EnumToUnderlyingType(CommResult), *ArgsToString(), TextObjects.Num(), BinaryObjects.Num());
 }
 
 FString FDisplayClusterPacketInternal::ArgsToString() const
@@ -149,5 +149,5 @@ bool FDisplayClusterPacketInternal::RecvPacket(FDisplayClusterSocketOperations& 
 
 FString FDisplayClusterPacketInternal::ToLogString(bool bDetailed) const
 {
-	return bDetailed ? ToString() : FString::Printf(TEXT("<Protocol=%s, Type=%s, Name=%s, CommErr=%d>"), *Protocol, *Type, *Name, CommResult);
+	return bDetailed ? ToString() : FString::Printf(TEXT("<Protocol=%s, Type=%s, Name=%s, CommErr=%d>"), *Protocol, *Type, *Name, EnumToUnderlyingType(CommResult));
 }

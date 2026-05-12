@@ -217,7 +217,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 				ResponseCode == EHttpServerResponseCodes::TooManyRequests)
 			{
 				// Service Unavailable
-				UE_LOGF(LogUbaHorde, Display, "Horde agent request returned with HTTP/%d: %ls", ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Display, "Horde agent request returned with HTTP/%d: %ls", EnumToUnderlyingType(ResponseCode), *ResponseStr);
 				return;
 			}
 

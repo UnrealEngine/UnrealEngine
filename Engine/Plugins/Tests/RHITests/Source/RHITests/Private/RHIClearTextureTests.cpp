@@ -301,7 +301,7 @@ static FString GetTextureName(const FRHITextureDesc& Desc)
 	FString TextureSuffix = Desc.IsTexture3D() ? FString::Printf(TEXT("x%d"), Desc.Depth) : Desc.IsTextureArray() ? FString::Printf(TEXT("x%d"), Desc.ArraySize) : TEXT("");
 	bool bIndependentRTVPerSlice = EnumHasAnyFlags(Desc.Flags, TexCreate_TargetArraySlicesIndependently);
 	FString SliceDesc = bIndependentRTVPerSlice ? TEXT("1 / Slice") : TEXT("All Slices");
-	return FString::Printf(TEXT("(%s %dx%d%s %d mips, 0x%llX) %s %s, %s"), GetTextureDimensionString(Desc.Dimension), Desc.Extent.X, Desc.Extent.Y, *TextureSuffix, Desc.NumMips, Desc.Flags, GPixelFormats[Desc.Format].Name,
+	return FString::Printf(TEXT("(%s %dx%d%s %d mips, 0x%llX) %s %s, %s"), GetTextureDimensionString(Desc.Dimension), Desc.Extent.X, Desc.Extent.Y, *TextureSuffix, Desc.NumMips, EnumToUnderlyingType(Desc.Flags), GPixelFormats[Desc.Format].Name,
 		*Desc.ClearValue.GetClearColor().ToString(), *SliceDesc);
 }
 

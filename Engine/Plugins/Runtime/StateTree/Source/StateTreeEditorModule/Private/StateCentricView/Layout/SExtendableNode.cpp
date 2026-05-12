@@ -590,7 +590,7 @@ void SExtendableNode::AddExtension(TSharedRef<SWidget> ExtensionWidget, const FE
 			break;
 		}
 		default:
-			ensureMsgf(false, TEXT("Invalid extension location: %s - %u"), *GetNodeName().ToString(), ExtensionParams.Location);
+			ensureMsgf(false, TEXT("Invalid extension location: %s - %u"), *GetNodeName().ToString(), EnumToUnderlyingType(ExtensionParams.Location));
 			break;
 	}
 

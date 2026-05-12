@@ -246,7 +246,7 @@ const FTargetInfo* FindBestTargetInfo(const FString& TargetName, bool bContentOn
 		UE_LOGF(LogProjectPackagingSettings, Log, "UProjectPackagingSettings FindBestTargetInfo for '%ls' resulted in null FTargetInfo*.  Listing targets that were searched:", *TargetName);
 		for (const FTargetInfo& Target : TargetsRef)
 		{
-			UE_LOGF(LogProjectPackagingSettings, Log, "  %i %ls", Target.Type , *Target.Name);
+			UE_LOGF(LogProjectPackagingSettings, Log, "  %i %ls", EnumToUnderlyingType(Target.Type), *Target.Name);
 		}
 		UE_LOGF(LogProjectPackagingSettings, Log, "  End of target list.");
 	}

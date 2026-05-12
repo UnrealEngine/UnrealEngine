@@ -572,7 +572,7 @@ FResult FCasJournal::Replay(const FString& JournalFile, FEntryHandler&& Handler)
 		{
 			const FEntry::FCriticalError& Error = Entry.CriticalError;
 			UE_LOGF(LogIoStoreOnDemand, Warning, "Found critical error entry '%ls' (%d) in journal '%ls'",
-				GetErrorText(Error.ErrorCode), Error.ErrorCode, *JournalFile);
+				GetErrorText(Error.ErrorCode), EnumToUnderlyingType(Error.ErrorCode), *JournalFile);
 
 			// We append "critical error" entries to the journal when we endup in an unrecoverable error state. This will cause the cache to be reset
 			// at startup

@@ -2868,7 +2868,7 @@ void FNiagaraSystemInstance::FinalizeTick_GameThread(bool bEnqueueGPUTickIfNeede
 		FNiagaraSystemSimulation* Sim = SystemSimulation.Get();
 		checkf(Sim != nullptr,
 			TEXT("SystemSimulation is nullptr during Finalize and the System(%s) AttachComponent(%s) ActualExecutionState(%d) SystemInstanceIndex(%d) SystemInstanceState(%s)"),
-			*GetFullNameSafe(System), *GetFullNameSafe(GetAttachComponent()), ActualExecutionState, SystemInstanceIndex,
+			*GetFullNameSafe(System), *GetFullNameSafe(GetAttachComponent()), EnumToUnderlyingType(ActualExecutionState), SystemInstanceIndex,
 			*StaticEnum<ENiagaraSystemInstanceState>()->GetValueAsString(SystemInstanceState)
 		);
 		

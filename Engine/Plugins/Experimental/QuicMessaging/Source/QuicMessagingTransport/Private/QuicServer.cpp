@@ -944,7 +944,7 @@ void FQuicServer::SendToStream(
 		ServerStreamCallback, StreamCallbackInfo, &Stream)))
 	{
 		UE_LOGF(LogQuicMessagingTransport, Error,
-			"[QuicServer] Could not open stream: %d.", QuicUtils::ConvertQuicStatus(Status));
+			"[QuicServer] Could not open stream: %d.", EnumToUnderlyingType(QuicUtils::ConvertQuicStatus(Status)));
 		return;
 	}
 
@@ -954,7 +954,7 @@ void FQuicServer::SendToStream(
 	if (QUIC_FAILED(Status = MsQuic->StreamStart(Stream, QUIC_STREAM_START_FLAG_NONE)))
 	{
 		UE_LOGF(LogQuicMessagingTransport, Error,
-			"[QuicServer] Could not start stream: %d.", QuicUtils::ConvertQuicStatus(Status));
+			"[QuicServer] Could not start stream: %d.", EnumToUnderlyingType(QuicUtils::ConvertQuicStatus(Status)));
 
 		MsQuic->StreamClose(Stream);
 		return;
@@ -979,7 +979,7 @@ void FQuicServer::SendToStream(
 	{
 		UE_LOGF(LogQuicMessagingTransport, Error,
 			"[QuicServer] Could not send meta on stream: %d.",
-			QuicUtils::ConvertQuicStatus(Status));
+			EnumToUnderlyingType(QuicUtils::ConvertQuicStatus(Status)));
 		
 		MsQuic->StreamShutdown(Stream, QUIC_STREAM_SHUTDOWN_FLAG_ABORT, 0);
 		return;
@@ -999,7 +999,7 @@ void FQuicServer::SendToStream(
 	{
 		UE_LOGF(LogQuicMessagingTransport, Error,
 			"[QuicServer] Could not send message on stream: %d.",
-			QuicUtils::ConvertQuicStatus(Status));
+			EnumToUnderlyingType(QuicUtils::ConvertQuicStatus(Status)));
 		
 		MsQuic->StreamShutdown(Stream, QUIC_STREAM_SHUTDOWN_FLAG_ABORT, 0);
 	}

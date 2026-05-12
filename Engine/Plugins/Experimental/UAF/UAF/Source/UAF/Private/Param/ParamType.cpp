@@ -325,7 +325,7 @@ size_t FAnimNextParamType::GetSize() const
 		break;
 	}
 
-	checkf(false, TEXT("Error: FParameterType::GetSize: Unknown Type Container %d, Value %d"), ContainerType, ValueType);
+	checkf(false, TEXT("Error: FParameterType::GetSize: Unknown Type Container %d, Value %d"), EnumToUnderlyingType(ContainerType), EnumToUnderlyingType(ValueType));
 	return 0;
 }
 
@@ -382,7 +382,7 @@ size_t FAnimNextParamType::GetValueTypeSize() const
 		break;
 	}
 
-	checkf(false, TEXT("Error: FParameterType::GetValueTypeSize: Unknown Type Container %d, Value %d"), ContainerType, ValueType);
+	checkf(false, TEXT("Error: FParameterType::GetValueTypeSize: Unknown Type Container %d, Value %d"), EnumToUnderlyingType(ContainerType), EnumToUnderlyingType(ValueType));
 	return 0;
 }
 
@@ -398,7 +398,7 @@ size_t FAnimNextParamType::GetAlignment() const
 		break;
 	}
 
-	checkf(false, TEXT("Error: FParameterType::GetAlignment: Unknown Type: Container %d, Value %d"), ContainerType, ValueType);
+	checkf(false, TEXT("Error: FParameterType::GetAlignment: Unknown Type: Container %d, Value %d"), EnumToUnderlyingType(ContainerType), EnumToUnderlyingType(ValueType));
 	return 0;
 }
 
@@ -455,7 +455,7 @@ size_t FAnimNextParamType::GetValueTypeAlignment() const
 		break;
 	}
 
-	checkf(false, TEXT("Error: FParameterType::GetValueTypeAlignment: Unknown Type: Container %d, Value %d"), ContainerType, ValueType);
+	checkf(false, TEXT("Error: FParameterType::GetValueTypeAlignment: Unknown Type: Container %d, Value %d"), EnumToUnderlyingType(ContainerType), EnumToUnderlyingType(ValueType));
 	return 0;
 }
 

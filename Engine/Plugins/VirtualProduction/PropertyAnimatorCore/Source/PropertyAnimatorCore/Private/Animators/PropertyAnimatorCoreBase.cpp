@@ -501,7 +501,7 @@ void UPropertyAnimatorCoreBase::OnAnimatorEnabled(EPropertyAnimatorCoreUpdateEve
 		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")
 		, *GetAnimatorDisplayName().ToString()
 		, *GetAnimatorMetadata()->Name.ToString()
-		, InType);
+		, EnumToUnderlyingType(InType));
 }
 
 void UPropertyAnimatorCoreBase::OnAnimatorDisabled(EPropertyAnimatorCoreUpdateEvent InType)
@@ -512,7 +512,7 @@ void UPropertyAnimatorCoreBase::OnAnimatorDisabled(EPropertyAnimatorCoreUpdateEv
 		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")
 		, *GetAnimatorDisplayName().ToString()
 		, *GetAnimatorMetadata()->Name.ToString()
-		, InType);
+		, EnumToUnderlyingType(InType));
 
 	RestoreProperties();
 }

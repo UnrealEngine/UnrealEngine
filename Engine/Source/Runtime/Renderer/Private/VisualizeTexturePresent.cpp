@@ -133,7 +133,7 @@ void FVisualizeTexturePresent::PresentContent(FRDGBuilder& GraphBuilder, const F
 				*ExtendedName,
 				*Channels,
 				Multiplier,
-				InputUVMapping);
+				EnumToUnderlyingType(InputUVMapping));
 
 			Canvas.DrawShadowedString(X, Y += YStep, *Line, GetStatsFont(), FLinearColor(1, 1, 1));
 		}

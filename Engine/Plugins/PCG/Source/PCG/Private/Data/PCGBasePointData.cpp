@@ -171,7 +171,7 @@ namespace PCGBasePointData
 		case EPCGPointNativeProperties::MetadataEntry:
 			return MakeUnique<FPCGNativePointPropertyEnumAccessor<EPCGPointNativeProperties::MetadataEntry>>(PointData);
 		default:
-			UE_LOGF(LogPCG, Error, "EPCGPointNativeProperty value '%d' does not exist.", NativeProperty);
+			UE_LOGF(LogPCG, Error, "EPCGPointNativeProperty value '%d' does not exist.", EnumToUnderlyingType(NativeProperty));
 			return TUniquePtr<IPCGAttributeAccessor>();
 		}
 	}
@@ -197,7 +197,7 @@ namespace PCGBasePointData
 		case EPCGPointNativeProperties::MetadataEntry:
 			return MakeUnique<FPCGNativePointPropertyEnumConstAccessor<EPCGPointNativeProperties::MetadataEntry>>(PointData);
 		default:
-			UE_LOGF(LogPCG, Error, "EPCGPointNativeProperty value '%d' does not exist.", NativeProperty);
+			UE_LOGF(LogPCG, Error, "EPCGPointNativeProperty value '%d' does not exist.", EnumToUnderlyingType(NativeProperty));
 			return TUniquePtr<IPCGAttributeAccessor>();
 		}
 	}

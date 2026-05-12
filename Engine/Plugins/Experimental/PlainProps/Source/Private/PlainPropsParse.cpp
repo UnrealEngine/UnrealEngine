@@ -1459,7 +1459,7 @@ bool FEnumSchemaParser::ParseEnumSchema(FParsedEnumSchema& Out)
 		}
 		else
 		{
-			checkf(false, TEXT("Invalid token %d '%s' for enum"), Token.Token, *Print(Token));
+			checkf(false, TEXT("Invalid token %d '%s' for enum"), EnumToUnderlyingType(Token.Token), *Print(Token));
 		}
 	}
 
@@ -1486,7 +1486,7 @@ bool FEnumSchemaParser::ParseEnumSchema(FParsedEnumSchema& Out)
 		}
 		else
 		{
-			checkf(false, TEXT("Invalid token %d '%s' in enum constants"), Token.Token, *Print(Token));
+			checkf(false, TEXT("Invalid token %d '%s' in enum constants"), EnumToUnderlyingType(Token.Token), *Print(Token));
 		}
 	}
 
@@ -1569,7 +1569,7 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 		}
 		else
 		{
-			checkf(false, TEXT("Invalid token %d '%s' for struct"), Token.Token, *Print(Token));
+			checkf(false, TEXT("Invalid token %d '%s' for struct"), EnumToUnderlyingType(Token.Token), *Print(Token));
 		}
 	}
 
@@ -1587,7 +1587,7 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 		}
 		else
 		{
-			checkf(false, TEXT("Invalid token %d '%s' in struct members"), Token.Token, *Print(Token));
+			checkf(false, TEXT("Invalid token %d '%s' in struct members"), EnumToUnderlyingType(Token.Token), *Print(Token));
 		}
 	}
 
@@ -1800,7 +1800,7 @@ bool FMemberParser::ParseAll()
 		else
 		{
 			FToken Token = MemberTokens.GrabToken();
-			checkf(false, TEXT("Invalid member token %d '%s'"), Token.Token, *Print(Token))
+			checkf(false, TEXT("Invalid member token %d '%s'"), EnumToUnderlyingType(Token.Token), *Print(Token))
 		}
 	}
 	return true;

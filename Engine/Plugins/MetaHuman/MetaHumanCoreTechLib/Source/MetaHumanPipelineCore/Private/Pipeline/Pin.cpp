@@ -24,7 +24,7 @@ FString FPin::ToString() const
 {
 	FString Message;
 
-	Message += FString::Printf(TEXT("  Name [%s] Direction [%i] Type [%i] Group [%i] Address [%s]"), *Name, Direction, Type, Group, *Address);
+	Message += FString::Printf(TEXT("  Name [%s] Direction [%i] Type [%i] Group [%i] Address [%s]"), *Name, EnumToUnderlyingType(Direction), EnumToUnderlyingType(Type), Group, *Address);
 
 	return Message;
 }

@@ -65,7 +65,7 @@ void USimpleFlyingMode::GenerateMove_Implementation(const FMoverSimContext& SimC
 	case EMoveInputType::Invalid:
 	default:
 		{
-			UE_LOGF(LogMover, Warning, "Unhandled MoveInputType %i in USimpleFlyingMode", MoveInputType);
+			UE_LOGF(LogMover, Warning, "Unhandled MoveInputType %i in USimpleFlyingMode", EnumToUnderlyingType(MoveInputType));
 			DesiredVelocity = FVector::ZeroVector;
 			OutProposedMove.DirectionIntent = FVector::ZeroVector;
 		}

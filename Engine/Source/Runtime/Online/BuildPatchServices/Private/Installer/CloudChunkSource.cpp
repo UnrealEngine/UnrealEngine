@@ -831,7 +831,7 @@ namespace BuildPatchServices
 						{
 							CloudChunkSourceStat->OnDownloadCorrupt(DownloadId, TaskInfo.UrlUsed, LoadResult);
 							bDownloadSuccess = false;
-							UE_LOGF(LogCloudChunkSource, Log, "Chunk download request succeeded but the data was not valid. Load result %ls (%d) for chunk: %ls", ToString(LoadResult), LoadResult, *TaskInfo.UrlUsed);
+							UE_LOGF(LogCloudChunkSource, Log, "Chunk download request succeeded but the data was not valid. Load result %ls (%d) for chunk: %ls", ToString(LoadResult), EnumToUnderlyingType(LoadResult), *TaskInfo.UrlUsed);
 						}
 					}
 

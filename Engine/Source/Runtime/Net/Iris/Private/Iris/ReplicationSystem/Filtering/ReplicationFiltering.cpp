@@ -2516,7 +2516,7 @@ void FReplicationFiltering::SetGroupFilterStatus(FNetObjectGroupHandle GroupHand
 		return;
 	}
 
-	UE_LOGF(LogIrisFiltering, Warning, "FReplicationFiltering::SetGroupFilterStatus - Trying to set invalid filter status: %u on Group: %ls for ConnectionId: %u", ReplicationStatus, *Groups->GetGroupNameString(GroupHandle), ConnectionId);
+	UE_LOGF(LogIrisFiltering, Warning, "FReplicationFiltering::SetGroupFilterStatus - Trying to set invalid filter status: %u on Group: %ls for ConnectionId: %u", EnumToUnderlyingType(ReplicationStatus), *Groups->GetGroupNameString(GroupHandle), ConnectionId);
 }
 
 bool FReplicationFiltering::IsExcludedByAnyGroup(uint32 ObjectInternalIndex, uint32 ConnectionId) const

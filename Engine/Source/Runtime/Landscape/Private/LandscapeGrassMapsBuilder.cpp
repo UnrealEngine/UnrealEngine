@@ -291,7 +291,7 @@ FLandscapeGrassMapsBuilder::~FLandscapeGrassMapsBuilder()
 		for (auto It = ComponentStates.CreateIterator(); It; ++It)
 		{
 			FComponentState* State = It.Value();
-			UE_LOGF(LogGrass, Warning, "Failed to clear grass data state after %d iterations (stage:%d ticks:%d), forcing deletion of the state.", Iterations, State->Stage, State->TickCount);
+			UE_LOGF(LogGrass, Warning, "Failed to clear grass data state after %d iterations (stage:%d ticks:%d), forcing deletion of the state.", Iterations, EnumToUnderlyingType(State->Stage), State->TickCount);
 
 			if (State->Stage == EComponentStage::Rendering)
 			{

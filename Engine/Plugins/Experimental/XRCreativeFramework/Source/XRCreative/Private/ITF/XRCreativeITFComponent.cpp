@@ -213,7 +213,7 @@ public:
 			case EToolMessageLevel::UserMessage:      Verbosity = ELogVerbosity::Log;     break;
 			case EToolMessageLevel::Internal:         Verbosity = ELogVerbosity::Verbose; break;
 			default:
-				ensureMsgf(false, TEXT("Unhandled EToolMessageLevel: %X"), Level);
+				ensureMsgf(false, TEXT("Unhandled EToolMessageLevel: %X"), EnumToUnderlyingType(Level));
 				Verbosity = ELogVerbosity::Error;
 				break;
 		}

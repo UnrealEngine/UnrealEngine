@@ -47,7 +47,7 @@ void FStandardToolModeCommands::RegisterCommands()
 TSharedPtr<FUICommandInfo> FStandardToolModeCommands::FindStandardCommand(EStandardToolModeCommands Command) const
 {
 	const TSharedPtr<FUICommandInfo>* Found = Commands.Find(Command);
-	checkf(Found != nullptr, TEXT("FStandardToolModeCommands::FindStandardCommand: standard command %d was not found!"), Command);
+	checkf(Found != nullptr, TEXT("FStandardToolModeCommands::FindStandardCommand: standard command %d was not found!"), EnumToUnderlyingType(Command));
 	return (Found != nullptr) ? *Found : nullptr;
 }
 

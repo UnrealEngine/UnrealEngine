@@ -1439,7 +1439,7 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 				UE_CALL_ONCE([&]
 					{
 						UE_LOGF(LogCook, Warning, "CookDependency fetch was requested for package %ls with EWhereCooked value %d, which is not handled. " "TransitiveBuildDepencies will be missing and false positive incremental skips could result.",
-							*Id.PackageName.ToString(), Id.WhereCooked);
+							*Id.PackageName.ToString(), EnumToUnderlyingType(Id.WhereCooked));
 					});
 				Callback(Id.PackageName, FIncrementalCookAttachments());
 				break;

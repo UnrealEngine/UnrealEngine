@@ -106,7 +106,7 @@ namespace UE::PixelStreaming2
 		});
 
 		Manager->OnSessionErrorUpdateNative.AddLambda([](EpicRtcErrorCode Error) {
-			UE_LOGF(LogPixelStreaming2RTC, Error, "Manager->OnSessionErrorUpdate() {%d}", Error);
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Manager->OnSessionErrorUpdate() {%d}", EnumToUnderlyingType(Error));
 		});
 
 		Manager->OnRoomStateUpdateNative.AddLambda([this, &RoomState](const EpicRtcRoomState State) {

@@ -155,7 +155,7 @@ void FStreamableJustInTimeAsyncLoader::MakeProgress(const FLoadPackageAsyncProgr
 	}
 	default:
 	{
-		checkf(0, TEXT("Unexpected async loading progress type '%d'"), InParams.ProgressType);
+		checkf(0, TEXT("Unexpected async loading progress type '%d'"), EnumToUnderlyingType(InParams.ProgressType));
 		break;
 	}		
 	}

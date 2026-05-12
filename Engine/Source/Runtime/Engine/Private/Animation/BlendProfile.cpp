@@ -406,7 +406,7 @@ void UBlendProfile::FillSkeletonBoneDurationsArray(TCustomBoneIndexArrayView<flo
 
 		default:
 		{
-			checkf(false, TEXT("The selected Blend Profile Mode is not supported (Mode=%d)"), Mode);
+			checkf(false, TEXT("The selected Blend Profile Mode is not supported (Mode=%d)"), EnumToUnderlyingType(Mode));
 		}
 		break;
 	}
@@ -467,7 +467,7 @@ float UBlendProfile::CalculateBoneWeight(float BoneFactor, EBlendProfileMode Mod
 		// If you reach this point you have to add another case statement for your newly added blend profile mode.
 		default:
 		{
-			checkf(false, TEXT("The selected Blend Profile Mode is not supported (Mode=%d)"), Mode);
+			checkf(false, TEXT("The selected Blend Profile Mode is not supported (Mode=%d)"), EnumToUnderlyingType(Mode));
 			break;
 		}
 	}

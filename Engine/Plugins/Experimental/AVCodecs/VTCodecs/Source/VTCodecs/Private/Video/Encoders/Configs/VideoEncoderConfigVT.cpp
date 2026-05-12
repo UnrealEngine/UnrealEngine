@@ -21,7 +21,7 @@ TAVResult<OSType> FVideoEncoderConfigVT::ConvertFormat(EVideoFormat const& Forma
 	case EVideoFormat::NV12:
 		return kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
 	default:
-		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Pixel format %d is not supported"), Format), TEXT("VT"));
+		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Pixel format %d is not supported"), EnumToUnderlyingType(Format)), TEXT("VT"));
 	}
 }
 
@@ -75,7 +75,7 @@ DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigVT& OutConf
 			case EH264EntropyCodingMode::CAVLC:
 				return kVTH264EntropyMode_CAVLC;
 			default:
-				return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H264 entropy coding mode %d is not supported"), EntropyCodingMode), TEXT("VT"));
+				return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H264 entropy coding mode %d is not supported"), EnumToUnderlyingType(EntropyCodingMode)), TEXT("VT"));
 			}
 		};
 

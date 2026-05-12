@@ -535,7 +535,7 @@ HRESULT FD3D12LegacyBarriersForAdapterImpl::CreateReservedResource(
 #if D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
 	if (InDesc.SupportsUncompressedUAV())
 	{
-		checkf(InInitialD3D12Access == ED3D12Access::Common, TEXT("RESOURCE_STATE_COMMON is required for castable resources (Given: %d)"), InInitialD3D12Access);
+		checkf(InInitialD3D12Access == ED3D12Access::Common, TEXT("RESOURCE_STATE_COMMON is required for castable resources (Given: %d)"), EnumToUnderlyingType(InInitialD3D12Access));
 
 		// Common layout is the require starting state for any "legacy" transitions
 		const D3D12_BARRIER_LAYOUT InitialLayout = D3D12_BARRIER_LAYOUT_COMMON;

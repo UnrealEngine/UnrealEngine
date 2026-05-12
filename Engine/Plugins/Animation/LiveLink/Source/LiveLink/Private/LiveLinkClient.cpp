@@ -596,7 +596,7 @@ ELiveLinkSubjectState FLiveLinkClient::GetSubjectState(FLiveLinkSubjectName InSu
 	case ETimedDataInputState::Unresponsive: return ELiveLinkSubjectState::Unresponsive;
 	case ETimedDataInputState::Disconnected: return ELiveLinkSubjectState::Disconnected;
 	default:
-		ensureMsgf(false, TEXT("Unhandled ETimedDataInputState::%d"), InputState);
+		ensureMsgf(false, TEXT("Unhandled ETimedDataInputState::%d"), EnumToUnderlyingType(InputState));
 		return ELiveLinkSubjectState::Unknown;
 	}
 }

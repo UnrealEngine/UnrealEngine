@@ -1437,7 +1437,7 @@ namespace
             for (const FMeshBufferChannel& Channel : Buffer.Channels)
             {
 				Out += FString::Printf(TEXT("      Channel with format: %d semantic: %d %d, components: %d, offset: %d\n"),
-							Channel.Format, Channel.Semantic, Channel.SemanticIndex, Channel.ComponentCount, Channel.Offset);
+							EnumToUnderlyingType(Channel.Format), EnumToUnderlyingType(Channel.Semantic), Channel.SemanticIndex, Channel.ComponentCount, Channel.Offset);
                 
 				for (int32 ElemIndex = 0; uint32(ElemIndex) < ElemCount && ElemIndex < BufferElementLimit; ++ElemIndex)
                 {

@@ -68,7 +68,7 @@ void UActorModifierCoreBlueprintBase::OnModifierAdded(EActorModifierCoreEnableRe
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString()
-			, InReason);
+			, EnumToUnderlyingType(InReason));
 
 		OnModifierAddedEvent(TargetActor, InReason);
 	}
@@ -86,7 +86,7 @@ void UActorModifierCoreBlueprintBase::OnModifierEnabled(EActorModifierCoreEnable
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString()
-			, InReason);
+			, EnumToUnderlyingType(InReason));
 
 		OnModifierEnabledEvent(TargetActor, InReason);
 	}
@@ -104,7 +104,7 @@ void UActorModifierCoreBlueprintBase::OnModifierDisabled(EActorModifierCoreDisab
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString()
-			, InReason);
+			, EnumToUnderlyingType(InReason));
 
 		OnModifierDisabledEvent(TargetActor, InReason);
 	}
@@ -122,7 +122,7 @@ void UActorModifierCoreBlueprintBase::OnModifierRemoved(EActorModifierCoreDisabl
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString()
-			, InReason);
+			, EnumToUnderlyingType(InReason));
 
 		OnModifierRemovedEvent(TargetActor, InReason);
 	}

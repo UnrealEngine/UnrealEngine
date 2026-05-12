@@ -262,8 +262,8 @@ bool ImageCoreToMutable(const FCompressedImage2D& Compressed, UE::Mutable::Priva
 	{
 		UE_LOGF(LogMutableCore, Error, "Buffer size mismatch when trying to convert image LOD %d, mutable size is %d and ue size is %lld. Mutable is %d x %d format %d and UE is %d x %d format %d.", 
 			LOD, MutableView.Num(), Compressed.RawData.Num(), 
-			Mutable->GetSizeX(), Mutable->GetSizeY(), Mutable->GetFormat(),
-			Compressed.SizeX, Compressed.SizeY, Compressed.PixelFormat
+			Mutable->GetSizeX(), Mutable->GetSizeY(), EnumToUnderlyingType(Mutable->GetFormat()),
+			Compressed.SizeX, Compressed.SizeY, EnumToUnderlyingType(Compressed.PixelFormat)
 			);
 
 		return false;

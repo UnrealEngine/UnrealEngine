@@ -246,7 +246,7 @@ EScreenPhysicalAccuracy FAndroidApplicationMisc::ComputePhysicalScreenDimensions
 	{
 		UE_LOGF(LogAndroid, Warning, "ComputePhysicalScreenDimensions : Incorrect ScreenDensity or Unknown ScreenPhysicalAccuracy. ScreenDensity: %d, Accuracy: %d",
 			ScreenDensity,
-			Accuracy);
+			EnumToUnderlyingType(Accuracy));
 
 		return Accuracy;
 	}

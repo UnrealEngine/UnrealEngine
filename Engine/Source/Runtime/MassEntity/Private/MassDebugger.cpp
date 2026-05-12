@@ -96,7 +96,7 @@ namespace UE::Mass::Debug
 		case EMassFragmentAccess::ReadOnly:	return TEXT("RO");
 		case EMassFragmentAccess::ReadWrite:	return TEXT("RW");
 		default:
-			ensureMsgf(false, TEXT("Missing string conversion for EMassFragmentAccess=%d"), Access);
+			ensureMsgf(false, TEXT("Missing string conversion for EMassFragmentAccess=%d"), EnumToUnderlyingType(Access));
 			break;
 		}
 		return TEXT("Missing string conversion");

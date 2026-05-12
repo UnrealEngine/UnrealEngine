@@ -1491,7 +1491,7 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 	}
 
 	if (!ensureAlwaysMsgf(!bInvalidTransition, TEXT("MovieGraph An invalid transition was requested (from: %d to: %d), ignoring transition request."),
-		PipelineState, InNewState))
+		EnumToUnderlyingType(PipelineState), EnumToUnderlyingType(InNewState)))
 	{
 		return;
 	}

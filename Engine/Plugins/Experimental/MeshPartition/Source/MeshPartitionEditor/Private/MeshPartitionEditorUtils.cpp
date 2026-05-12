@@ -445,7 +445,7 @@ namespace UE::MeshPartition::EditorUtils
 				}
 			}
 
-			UE_LOGF(LogCore, Warning, "Platform: %ls %ls %ls [%d, %d, %d] [%ls, %ls]", *PlatformName, *IniPlatformName, *CookingDeviceProfileName, BuildTargetType, bIsClientOnly, bIsServerOnly,
+			UE_LOGF(LogCore, Warning, "Platform: %ls %ls %ls [%d, %d, %d] [%ls, %ls]", *PlatformName, *IniPlatformName, *CookingDeviceProfileName, EnumToUnderlyingType(BuildTargetType), bIsClientOnly, bIsServerOnly,
 				PlatformMatch ? *PlatformMatch->PlatformName() : TEXT("null"),
 				IniPlatformMatch ? *IniPlatformMatch->PlatformName() : TEXT("null"));
 		}

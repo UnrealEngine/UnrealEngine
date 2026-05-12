@@ -92,7 +92,7 @@ void UGameFrameworkComponentManager::DumpGameFrameworkComponentManagers()
 				UE_LOGF(LogModularGameplay, Display, "      RequestReceiverClass: %ls (Num:%d)", *MapIt.Key().ToDebugString(), MapIt.Value().Num());
 				for (const FComponentRequestInfo& ReceiverInfo : MapIt.Value())
 				{
-					UE_LOGF(LogModularGameplay, Display, "        RequestComponentClass: %ls	AdditionFlags: %u", *GetPathNameSafe(ReceiverInfo.Class), ReceiverInfo.AdditionFlags);
+					UE_LOGF(LogModularGameplay, Display, "        RequestComponentClass: %ls	AdditionFlags: %u", *GetPathNameSafe(ReceiverInfo.Class), EnumToUnderlyingType(ReceiverInfo.AdditionFlags));
 				}
 			}
 		}

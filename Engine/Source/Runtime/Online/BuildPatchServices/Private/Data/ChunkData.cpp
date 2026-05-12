@@ -584,8 +584,8 @@ namespace BuildPatchServices
 			{
 				UE_LOGF(LogBuildPatchServices, Error, "Failed to validate chunk. Header reported Guid=%ls HashType=%d StoredAs=%d UncompressedSize=%d DestinationSize=%llu",
 					*WriteToString<64>(OutHeader.Guid),
-					OutHeader.HashType,
-					OutHeader.StoredAs,
+					EnumToUnderlyingType(OutHeader.HashType),
+					EnumToUnderlyingType(OutHeader.StoredAs),
 					OutHeader.DataSizeUncompressed,
 					InDestinationBuffer.GetSize());
 				return false;

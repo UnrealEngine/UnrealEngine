@@ -272,7 +272,7 @@ bool UAutomatedPerfTestControllerBase::TryStartVideoCapture()
 					UE_LOGF(LogAutomatedPerfTest, Log, "Starting video recording %ls...", *GetTestID());
 					return true;
 				}
-				UE_LOGF(LogAutomatedPerfTest, Warning, "Failed to start video recording %ls. Current state is %i", *GetTestID(), VideoRecordingSystem->GetRecordingState());
+				UE_LOGF(LogAutomatedPerfTest, Warning, "Failed to start video recording %ls. Current state is %i", *GetTestID(), EnumToUnderlyingType(VideoRecordingSystem->GetRecordingState()));
 			}
 			else
 			{
@@ -308,12 +308,12 @@ bool UAutomatedPerfTestControllerBase::TryFinalizingVideoCapture(const bool bSto
 			}
 			else
 			{
-				UE_LOGF(LogAutomatedPerfTest, Warning, "Attempted to finalize video recording, but current state %i is not %i", VideoRecordingSystem->GetRecordingState(), EVideoRecordingState::Finalizing)
+				UE_LOGF(LogAutomatedPerfTest, Warning, "Attempted to finalize video recording, but current state %i is not %i", EnumToUnderlyingType(VideoRecordingSystem->GetRecordingState()), EnumToUnderlyingType(EVideoRecordingState::Finalizing))
 			}
 		}
 		else
 		{
-			UE_LOGF(LogAutomatedPerfTest, Warning, "Attempted to finalize video recording, but state is %i", VideoRecordingSystem->GetRecordingState())
+			UE_LOGF(LogAutomatedPerfTest, Warning, "Attempted to finalize video recording, but state is %i", EnumToUnderlyingType(VideoRecordingSystem->GetRecordingState()))
 		}
 	}
 	else

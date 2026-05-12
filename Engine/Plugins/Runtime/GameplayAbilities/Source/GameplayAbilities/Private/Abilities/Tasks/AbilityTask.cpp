@@ -137,7 +137,7 @@ void UAbilityTask::OnDestroy(bool bInOwnerFinished)
 	}
 	else
 	{
-		ensureMsgf(TaskState == EGameplayTaskState::Finished, TEXT("OnDestroy called twice on %s with invalid state %i"), *GetName(), TaskState);
+		ensureMsgf(TaskState == EGameplayTaskState::Finished, TEXT("OnDestroy called twice on %s with invalid state %i"), *GetName(), EnumToUnderlyingType(TaskState));
 	}
 }
 

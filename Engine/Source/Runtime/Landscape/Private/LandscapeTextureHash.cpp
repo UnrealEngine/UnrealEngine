@@ -122,7 +122,7 @@ uint64 ULandscapeTextureHash::CalculateTextureHash64(const FColor* Mip0Data, int
 			}
 			break;
 		default:
-			checkf(false, TEXT("TextureType is invalid: %d"), TextureType);
+			checkf(false, TEXT("TextureType is invalid: %d"), EnumToUnderlyingType(TextureType));
 			break;
 	}
 
@@ -222,7 +222,7 @@ bool ULandscapeTextureHash::DoesTextureDataChangeExceedThreshold(
 			}
 			break;
 		default:
-			checkf(false, TEXT("TextureType is invalid: %d"), TextureType);
+			checkf(false, TEXT("TextureType is invalid: %d"), EnumToUnderlyingType(TextureType));
 			break;
 	}
 

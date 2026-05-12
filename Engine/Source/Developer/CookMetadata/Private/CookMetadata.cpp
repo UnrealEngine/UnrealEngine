@@ -147,12 +147,12 @@ bool FCookMetadataState::Serialize(FArchive& Ar)
 	{
 		if (Version < ECookMetadataStateVersion::AddedPluginEntryType)
 		{
-			UE_LOGF(LogCookedMetadata, Error, "Cook metadata version too old: found %d, we can load %d, latest is %d", Version, ECookMetadataStateVersion::AddedPluginEntryType, ECookMetadataStateVersion::LatestVersion);
+			UE_LOGF(LogCookedMetadata, Error, "Cook metadata version too old: found %d, we can load %d, latest is %d", EnumToUnderlyingType(Version), EnumToUnderlyingType(ECookMetadataStateVersion::AddedPluginEntryType), EnumToUnderlyingType(ECookMetadataStateVersion::LatestVersion));
 			return false; // invalid version - current we don't support backcompat
 		}
 		if (Version > ECookMetadataStateVersion::LatestVersion)
 		{
-			UE_LOGF(LogCookedMetadata, Error, "Cook metadata version too new: found %d, latest is %d", Version, ECookMetadataStateVersion::LatestVersion);
+			UE_LOGF(LogCookedMetadata, Error, "Cook metadata version too new: found %d, latest is %d", EnumToUnderlyingType(Version), EnumToUnderlyingType(ECookMetadataStateVersion::LatestVersion));
 			return false;
 		}
 

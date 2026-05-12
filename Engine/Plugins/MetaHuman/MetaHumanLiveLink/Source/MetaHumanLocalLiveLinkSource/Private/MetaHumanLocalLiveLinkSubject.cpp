@@ -256,7 +256,7 @@ bool FMetaHumanLocalLiveLinkSubject::PushFrameData()
 	FrameData.MetaData.SceneTime = SceneTime;
 
 	FrameData.MetaData.StringMetaData.Add("IsNeutralFrame", bIsNeutralFrame ? "true" : "false");
-	FrameData.MetaData.StringMetaData.Add("HeadPoseMode", FString::Printf(TEXT("%i"), HeadPoseMode));
+	FrameData.MetaData.StringMetaData.Add("HeadPoseMode", FString::Printf(TEXT("%i"), EnumToUnderlyingType(HeadPoseMode)));
 
 	Settings->PreProcess(StaticData, FrameData);
 

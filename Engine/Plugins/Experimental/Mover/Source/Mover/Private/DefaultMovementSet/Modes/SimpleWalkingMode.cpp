@@ -94,7 +94,7 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext& Sim
 	case EMoveInputType::Invalid:
 	default:
 		{
-			UE_LOGF(LogMover, Warning, "Unhandled MoveInputType %i in USimpleWalkingMode", MoveInputType);
+			UE_LOGF(LogMover, Warning, "Unhandled MoveInputType %i in USimpleWalkingMode", EnumToUnderlyingType(MoveInputType));
 			DesiredVelocity = FVector::ZeroVector;
 			OutProposedMove.DirectionIntent = FVector::ZeroVector;
 		}

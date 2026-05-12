@@ -346,7 +346,7 @@ FName FAssetViewItem::GetItemAssetAccessSpecifierIconStyleName(const TCHAR* InSi
 
 			default:
 			{
-				ensureMsgf(0, TEXT("Unrecognized EAssetAccessSpecifier value '%d' found for asset: '%s'"), AssetAccessSpecifier, *GetItem().GetItemName().ToString());
+				ensureMsgf(0, TEXT("Unrecognized EAssetAccessSpecifier value '%d' found for asset: '%s'"), EnumToUnderlyingType(AssetAccessSpecifier), *GetItem().GetItemName().ToString());
 				break;
 			}
 		}

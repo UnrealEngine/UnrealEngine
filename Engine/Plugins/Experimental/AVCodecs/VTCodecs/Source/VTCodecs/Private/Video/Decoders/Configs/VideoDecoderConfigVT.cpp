@@ -20,7 +20,7 @@ TAVResult<OSType> FVideoDecoderConfigVT::ConvertFormat(EVideoFormat const& Forma
 		case EVideoFormat::NV12:
 			return kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
 		default:
-			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Pixel format %d is not supported"), Format), TEXT("NVENC"));
+			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Pixel format %d is not supported"), EnumToUnderlyingType(Format)), TEXT("NVENC"));
 	}
 }
 

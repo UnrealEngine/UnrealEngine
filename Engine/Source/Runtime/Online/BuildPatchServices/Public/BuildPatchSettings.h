@@ -738,7 +738,7 @@ inline FString LexToString(const TOptional<BuildPatchServices::FDiffAbortThresho
 	case BuildPatchServices::EDiffAbortThresholdUnits::Percentage:
 		return FString::FormatAsNumber(int32(DiffAbortThreshold.GetValue().Value)) + TEXT("%");
 	default:
-		checkf(false, TEXT("Unexpected EDiffAbortThresholdUnits value: %hhu"), DiffAbortThreshold.GetValue().Unit);
+		checkf(false, TEXT("Unexpected EDiffAbortThresholdUnits value: %hhu"), EnumToUnderlyingType(DiffAbortThreshold.GetValue().Unit));
 		break;
 	}
 
@@ -753,7 +753,7 @@ inline FString LexToString(BuildPatchServices::EDiffAbortThresholdUnits Unit)
 	{
 		CASE_ENUM_TO_STR(Absolute);
 		CASE_ENUM_TO_STR(Percentage);
-		default: return FString::Printf(TEXT("Unexpected value: %hhu"), Unit);
+		default: return FString::Printf(TEXT("Unexpected value: %hhu"), EnumToUnderlyingType(Unit));
 	}
 
 	#undef CASE_ENUM_TO_STR

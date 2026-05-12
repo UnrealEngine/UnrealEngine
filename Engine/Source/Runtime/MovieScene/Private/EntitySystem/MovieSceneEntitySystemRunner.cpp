@@ -545,7 +545,7 @@ void FMovieSceneEntitySystemRunner::FlushOutstanding(double BudgetMs, UE::MovieS
 		TargetState = FlushState::Everything;
 	}
 
-	UE_LOGF(LogMovieSceneECS, VeryVerbose, "Flushing ECS runner state '0x%#08x' with budget %fms", FlushState, BudgetMs);
+	UE_LOGF(LogMovieSceneECS, VeryVerbose, "Flushing ECS runner state '0x%#08x' with budget %fms", EnumToUnderlyingType(FlushState), BudgetMs);
 
 	const double BudgetSeconds = BudgetMs / 1000.f;
 	if (bRequireFullFlush)
@@ -916,7 +916,7 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Upd
 					*UEnum::GetValueAsString(DissectedUpdate.Context.GetStatus()),
 					*LexToString(DissectedUpdate.Context.GetRange()),
 					DissectedUpdate.OnFlushed.IsBound() ? TEXT("BOUND") : TEXT("unbound"),
-					DissectedUpdate.UpdateFlags,
+					EnumToUnderlyingType(DissectedUpdate.UpdateFlags),
 					*GetNameSafe(Sequence));
 		}
 	}
@@ -982,7 +982,7 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Upd
 					UpdateParams.InstanceHandle.InstanceID, UpdateParams.InstanceHandle.InstanceSerial,
 					*UEnum::GetValueAsString(Instance.GetContext().GetStatus()),
 					*LexToString(Instance.GetContext().GetRange()),
-					UpdateParams.UpdateFlags,
+					EnumToUnderlyingType(UpdateParams.UpdateFlags),
 					*GetNameSafe(Sequence));
 		}
 	}

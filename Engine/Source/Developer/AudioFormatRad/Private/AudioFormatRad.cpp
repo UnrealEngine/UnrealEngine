@@ -335,7 +335,7 @@ public:
 
 		if (DecodeResult != RadASeekTableReturn::Done)
 		{
-			UE_LOGF(LogAudioFormatRad, Error, "Failed to decode seek table for streaming: result = %d", DecodeResult);
+			UE_LOGF(LogAudioFormatRad, Error, "Failed to decode seek table for streaming: result = %d", EnumToUnderlyingType(DecodeResult));
 			return false;
 		}
 

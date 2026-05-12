@@ -59,7 +59,7 @@ bool FTestCloudInterface::Tick( float DeltaTime )
 	{
 		if (!bOverallSuccess)
 		{
-			UE_LOG_ONLINE_CLOUD(Log, TEXT("Testing failed in phase %d"), LastTestPhase);
+			UE_LOG_ONLINE_CLOUD(Log, TEXT("Testing failed in phase %d"), EnumToUnderlyingType(LastTestPhase));
 			CurrentTestPhase = EUserCloudTestPhase::End;
 		}
 		if (!SharedCloud.IsValid() && 

@@ -538,7 +538,7 @@ void FGDKUserManager::DebugDump( const TCHAR* BannerMessage, EDebugDumpType::Typ
 			HRESULT Result = XUserGetState(Seat.PairedUserHandle, &State);
 			if (SUCCEEDED(Result))
 			{
-				UE_CLOGF(State != XUserState::SignedIn, LogGDKUserManager, Warning, "User in seat %d is not signed in (%d)", SeatIndex, State);
+				UE_CLOGF(State != XUserState::SignedIn, LogGDKUserManager, Warning, "User in seat %d is not signed in (%d)", SeatIndex, EnumToUnderlyingType(State));
 			}
 			else if (Result == E_GAMERUNTIME_SUSPENDED)
 			{

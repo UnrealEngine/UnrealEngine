@@ -1141,7 +1141,7 @@ void ULandscapeHeightmapTextureEdgeFixup::PatchTextureEdge_Internal(UE::Landscap
 
 				if (ResourceMipIndex >= (int32) RHIHeightmapTexture->GetNumMips())
 				{
-					UE_LOGF(LogLandscape, Error, "   Can't Update Edge %d Mip %d because the texture resource does not have that mip", EdgeIndex, ResourceMipIndex);
+					UE_LOGF(LogLandscape, Error, "   Can't Update Edge %d Mip %d because the texture resource does not have that mip", EnumToUnderlyingType(EdgeIndex), ResourceMipIndex);
 				}
 				else
 				{

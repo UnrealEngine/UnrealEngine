@@ -1369,7 +1369,7 @@ ETimedDataInputState FLiveLinkSubject::GetState() const
 		case Unresponsive: return ETimedDataInputState::Unresponsive;
 		case Disconnected: return ETimedDataInputState::Disconnected;
 		default:
-			ensureMsgf(false, TEXT("Unhandled ELiveLinkSubjectState::%d"), State);
+			ensureMsgf(false, TEXT("Unhandled ELiveLinkSubjectState::%d"), EnumToUnderlyingType(State));
 			return ETimedDataInputState::Disconnected;
 	}
 }

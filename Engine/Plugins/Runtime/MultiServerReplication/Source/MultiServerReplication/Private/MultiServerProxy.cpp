@@ -2058,7 +2058,7 @@ void UProxyNetDriver::FlushSplitJoinRequests(FGameServerConnectionState* GameSer
 		UE_LOGF(LogNetProxy, Log, "Sending queued connection (multiplexed) request to game server: %ls (player=%ls flags=%d client_handshake_id=%u)",
 			   *GameServerConnectionState->NetDriver->GetName(),
 			   *Request.Player->GetName(),
-			   Request.Flags,
+			   EnumToUnderlyingType(Request.Flags),
 			   Request.ClientHandshakeId);
 
 		TArray<FString> Options;

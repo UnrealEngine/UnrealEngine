@@ -1037,7 +1037,7 @@ void FPlayFabPartyManager::ProcessPlayFabPartyEvents()
 			case Party::PartyStateChangeType::ConfigureAudioManipulationVoiceStreamCompleted:
 			case Party::PartyStateChangeType::ConfigureAudioManipulationCaptureStreamCompleted:
 			case Party::PartyStateChangeType::ConfigureAudioManipulationRenderStreamCompleted:
-				UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab Unhandled(%u) event", StateChange->stateChangeType);
+				UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab Unhandled(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 				break;
 		}
 	}
@@ -1051,7 +1051,7 @@ void FPlayFabPartyManager::ProcessPlayFabPartyEvents()
 
 void FPlayFabPartyManager::HandleRegionsChanged(const Party::PartyRegionsChangedStateChange* const StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab RegionsChanged(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab RegionsChanged(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	if (StateChange->result != Party::PartyStateChangeResult::Succeeded)
 	{
@@ -1091,7 +1091,7 @@ void FPlayFabPartyManager::HandleRegionsChanged(const Party::PartyRegionsChanged
 
 void FPlayFabPartyManager::HandleConnectToNetworkCompleted(const Party::PartyConnectToNetworkCompletedStateChange* const StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab ConnectToNetworkCompleted(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab ConnectToNetworkCompleted(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	if (!StateChange->asyncIdentifier)
 	{
@@ -1127,7 +1127,7 @@ void FPlayFabPartyManager::HandleConnectToNetworkCompleted(const Party::PartyCon
 
 void FPlayFabPartyManager::HandleAuthenticateLocalUserCompleted(const Party::PartyAuthenticateLocalUserCompletedStateChange* const StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab AuthenticateLocalUserCompleted(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab AuthenticateLocalUserCompleted(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	if (!StateChange->asyncIdentifier)
 	{
@@ -1158,7 +1158,7 @@ void FPlayFabPartyManager::HandleAuthenticateLocalUserCompleted(const Party::Par
 
 void FPlayFabPartyManager::HandleCreateEndpointCompleted(const Party::PartyCreateEndpointCompletedStateChange* const StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab CreateEndpointCompleted(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab CreateEndpointCompleted(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	if (!StateChange->asyncIdentifier)
 	{
@@ -1185,7 +1185,7 @@ void FPlayFabPartyManager::HandleCreateEndpointCompleted(const Party::PartyCreat
 
 void FPlayFabPartyManager::HandleEndpointDestroyed(const Party::PartyEndpointDestroyedStateChange* const StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab EndpointDestroyed(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab EndpointDestroyed(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	uint64* SocketContextPtr = PartyToSocketContextMap.Find(StateChange->network);
 	if (!SocketContextPtr)
@@ -1217,7 +1217,7 @@ void FPlayFabPartyManager::HandleEndpointDestroyed(const Party::PartyEndpointDes
 
 void FPlayFabPartyManager::HandleNetworkDestroyed(const Party::PartyNetworkDestroyedStateChange* const StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab NetworkDestroyed(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab NetworkDestroyed(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	uint64 SocketContext = 0;
 	if (!PartyToSocketContextMap.RemoveAndCopyValue(StateChange->network, SocketContext))
@@ -1269,7 +1269,7 @@ void FPlayFabPartyManager::HandleEndpointMessageReceived(const Party::PartyEndpo
 
 void FPlayFabPartyManager::HandleCreateInvitationCompleted(const Party::PartyCreateInvitationCompletedStateChange* const StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab CreateInvitationCompleted(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab CreateInvitationCompleted(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	FPlayFabPartySocket* Socket = SocketSubsystem.GetSocketFromContext(reinterpret_cast<uint64>(StateChange->asyncIdentifier));
 	if (!Socket)
@@ -1283,7 +1283,7 @@ void FPlayFabPartyManager::HandleCreateInvitationCompleted(const Party::PartyCre
 
 void FPlayFabPartyManager::HandleLeaveNetworkCompleted(const Party::PartyLeaveNetworkCompletedStateChange* StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab PartyLeaveNetworkCompleted(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab PartyLeaveNetworkCompleted(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	bIsNetworkConnected = false;
 }
@@ -1333,7 +1333,7 @@ void FPlayFabPartyManager::ProcessPlayFabPartyXboxEvents()
 			case Party::PartyXblStateChangeType::LocalChatUserDestroyed:
 			case Party::PartyXblStateChangeType::RequiredChatPermissionInfoChanged:
 			case Party::PartyXblStateChangeType::TokenAndSignatureRequested:
-				UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox Unhandled(%u) event", StateChange->stateChangeType);
+				UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox Unhandled(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 				break;
 		}
 	}
@@ -1348,11 +1348,11 @@ void FPlayFabPartyManager::ProcessPlayFabPartyXboxEvents()
 
 void FPlayFabPartyManager::HandleXboxCreateLocalChatUserCompleted(const Party::PartyXblCreateLocalChatUserCompletedStateChange* const StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox XboxCreateLocalChatUserCompleted(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox XboxCreateLocalChatUserCompleted(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	if (StateChange->result != Party::PartyXblStateChangeResult::Succeeded)
 	{
-		UE_LOGF(LogPlayFabParty, Warning, "PlayFabParty create local chat user failed. Result=[%u] ErrorCode=[%u] Error=[%ls]", StateChange->result, StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
+		UE_LOGF(LogPlayFabParty, Warning, "PlayFabParty create local chat user failed. Result=[%u] ErrorCode=[%u] Error=[%ls]", EnumToUnderlyingType(StateChange->result), StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
 
 		Logout();
 		return;
@@ -1498,11 +1498,11 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
 
 void FPlayFabPartyManager::HandleLoginToPlayFabCompleted(const Party::PartyXblLoginToPlayFabCompletedStateChange* const StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox LoginToPlayFabCompleted(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox LoginToPlayFabCompleted(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	if (StateChange->result != Party::PartyXblStateChangeResult::Succeeded)
 	{
-		UE_LOGF(LogPlayFabParty, Warning, "PlayFabParty login failed. Result=[%u] ErrorCode=[%u] Error=[%ls]", StateChange->result, StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
+		UE_LOGF(LogPlayFabParty, Warning, "PlayFabParty login failed. Result=[%u] ErrorCode=[%u] Error=[%ls]", EnumToUnderlyingType(StateChange->result), StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
 
 		NextLoginTimeSeconds = FPlatformTime::Seconds() + LoginFailureDelaySeconds;
 		Logout();
@@ -1527,7 +1527,7 @@ void FPlayFabPartyManager::HandleLoginToPlayFabCompleted(const Party::PartyXblLo
 
 void FPlayFabPartyManager::HandleGetEntityIdsFromXboxLiveUserIdsCompleted(const Party::PartyXblGetEntityIdsFromXboxLiveUserIdsCompletedStateChange* const StateChange)
 {
-	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox GetEntityIdsFromXboxLiveUserIdsCompleted(%u) event", StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox GetEntityIdsFromXboxLiveUserIdsCompleted(%u) event", EnumToUnderlyingType(StateChange->stateChangeType));
 
 	const bool bWasSuccessful = StateChange->result == Party::PartyXblStateChangeResult::Succeeded;
 
