@@ -125,7 +125,6 @@ static bool IsGroomSlot(const UMetaHumanCharacterPipelineSpecification* Spec, FN
 
 	return RealSlotName == CharacterPipelineSlots::Hair
 		|| RealSlotName == CharacterPipelineSlots::Eyebrows
-		|| RealSlotName == CharacterPipelineSlots::Eyelashes
 		|| RealSlotName == CharacterPipelineSlots::Mustache
 		|| RealSlotName == CharacterPipelineSlots::Beard;
 }
@@ -192,11 +191,6 @@ UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyebrows);
-		Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
-	}
-
-	{
-		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyelashes);
 		Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 	}
 
@@ -499,7 +493,6 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		}
 		else if (RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Hair
 			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyebrows
-			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyelashes
 			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Mustache
 			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Beard)
 		{

@@ -1594,7 +1594,7 @@ UMetaHumanCrowdGroomEditorPipeline::UMetaHumanCrowdGroomEditorPipeline()
 	CardsMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/Materials/MI_Hair_Cards_Instanced.MI_Hair_Cards_Instanced")));
 	HelmetsMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/Materials/MI_Hair_Helmets_Instanced.MI_Hair_Helmets_Instanced")));
 	CardConversionParams.TargetBoneName = FName("head");
-	CardConversionParams.ExcludedMaterialSlotNames = { FName("eyelashes_shader_shader") };
+	CardConversionParams.ExcludedMaterialSlotNames = { FName("eyelashes_shader_shader"), FName("eyelashes_HiLOD_shader_shader")};
 }
 
 UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Params) const
