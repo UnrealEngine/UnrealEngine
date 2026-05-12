@@ -52,6 +52,12 @@ public:
 	UMeshPartitionDefinition* GetMeshPartitionDefinition() const { return MegaMeshDefinition;	}
 	UE_API void SetMeshPartitionDefinition(UMeshPartitionDefinition* InMeshPartitionDefinition);
 
+	// World<->local AABB conversion against this actor's live transform.
+	// Convention used by the build pipeline: cell coords / build mesh vertices are in
+	// MeshPartition-local space; descriptor bounds and streaming bounds are in world space.
+	UE_API FBox WorldToLocal(const FBox& InWorldBounds) const;
+	UE_API FBox LocalToWorld(const FBox& InLocalBounds) const;
+
 #if WITH_EDITORONLY_DATA
 	// Attach target for transient editor-only section actors (APreviewSection, AInteractiveSection).
 	// Attaching temporary section actors keeps these actors' attachments off of undo-tracked state.

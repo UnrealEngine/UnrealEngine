@@ -306,7 +306,7 @@ namespace UE::MeshPartition::Utils
 				if (ComponentDescClass->IsChildOf<MeshPartition::UModifierComponent>())
 				{
 					const MeshPartition::FWorldPartitionModifierComponentDesc* ModifierComponentDesc = static_cast<const MeshPartition::FWorldPartitionModifierComponentDesc*>(ComponentDesc.Get());
-					MeshPartition::FModifierDesc ModifierDesc(*ActorDesc, *ModifierComponentDesc);
+					MeshPartition::FModifierDesc ModifierDesc(*ActorDescInstance, *ModifierComponentDesc);
 					if (ModifierDesc.IsValid())
 					{
 						PerModifierCallback(ModifierDesc);
