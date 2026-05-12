@@ -2391,7 +2391,7 @@ void FVirtualShadowMapArray::UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuild
 		// useful shadow data. Optionally we can deallocate the buffers here to save VRAM. There's a potential for allocator churn
 		// so we only do this in situations that we expect there to be a good chance that we aren't using VSMs at all for some
 		// reasonable chunk of time (i.e. MegaLights in use, etc)
-		if (AllowVirtualShadowMapDynamicDeallocation(ViewFamily))
+		if (CacheManager && AllowVirtualShadowMapDynamicDeallocation(ViewFamily))
 		{
 			CacheManager->FreePhysicalPool(GraphBuilder);
 			CacheManager->FreeHZBPhysicalPool(GraphBuilder);
