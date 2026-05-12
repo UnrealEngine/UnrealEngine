@@ -7,7 +7,6 @@
 #include "Nodes/PVBaseSettings.h"
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 
-#include "DataTypes/PVFoliageMeshData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "DataTypes/PVMeshData.h"
 
@@ -65,8 +64,7 @@ namespace PV::Graph
 	{
 		static TArray PinTypes = {
 			FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()},
-			FPCGDataTypeIdentifier{FPVDataTypeInfoMesh::AsId()},
-			FPCGDataTypeIdentifier{FPVDataTypeInfoFoliageMesh::AsId()}
+			FPCGDataTypeIdentifier{FPVDataTypeInfoMesh::AsId()}
 		};
 
 		TArray<TObjectPtr<UPCGPin>> AllPins;

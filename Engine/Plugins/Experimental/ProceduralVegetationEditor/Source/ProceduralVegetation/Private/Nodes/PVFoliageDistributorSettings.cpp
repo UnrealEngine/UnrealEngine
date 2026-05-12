@@ -5,7 +5,6 @@
 #include "DataTypes/PVDistributionSettingsData.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVMeshData.h"
-#include "DataTypes/PVFoliageMeshData.h"
 #include "Data/PCGBasePointData.h"
 #include "DataTypes/PVFoliageData.h"
 #include "Facades/PVFoliageConditionFacade.h"
@@ -68,7 +67,7 @@ FPCGDataTypeIdentifier UPVFoliageDistributorSettings::GetInputPinTypeIdentifier(
  
 FPCGDataTypeIdentifier UPVFoliageDistributorSettings::GetOutputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{ FPVDataTypeInfoFoliageMesh::AsId() };
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
 }
  
 FPCGElementPtr UPVFoliageDistributorSettings::CreateElement() const
@@ -138,7 +137,7 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			FManagedArrayCollection Collection = InputData->GetCollection();
 			
-			UPVFoliageMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVFoliageMeshData>(InContext);
+			UPVMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVMeshData>(InContext);
 			
 			if (Settings->Mode == EPVDistributionSettingsMode::HormoneBasedSettings)
 			{

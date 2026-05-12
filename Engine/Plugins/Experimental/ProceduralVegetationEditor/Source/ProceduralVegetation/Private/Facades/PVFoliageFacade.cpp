@@ -498,7 +498,7 @@ namespace PV::Facades
  
 		for (int32 Index = 0; Index < Infos.Num(); ++Index)
 		{
-			FPVFoliageInfo Info = Infos[Index];
+			const FPVFoliageInfo& Info = Infos[Index];
 			
 			FoliageInfoNamesAttribute.Modify()[Index] = Info.Mesh.ToString();
 			FoliageInfoScaleAttribute.Modify()[Index] = Info.Attributes.Scale;
@@ -508,7 +508,28 @@ namespace PV::Facades
 			FoliageInfoHealthAttribute.Modify()[Index] = Info.Attributes.Health;
 		}
 	}
- 
+	
+	int32 FFoliageFacade::AppendFoliageInfos(const TArray<FPVFoliageInfo>& Infos)
+	{
+		check(!IsConst());
+		const int32 PrevSize = Collection->AddElements(Infos.Num(), GroupNames::FoliageNamesGroup);
+
+		const int32 NewSize = PrevSize + Infos.Num();
+		for (int32 Index = PrevSize; Index < NewSize; ++Index)
+		{
+			const FPVFoliageInfo& Info = Infos[Index - PrevSize];
+
+			FoliageInfoNamesAttribute.Modify()[Index] = Info.Mesh.ToString();
+			FoliageInfoScaleAttribute.Modify()[Index] = Info.Attributes.Scale;
+			FoliageInfoLightAttribute.Modify()[Index] = Info.Attributes.Light;
+			FoliageInfoTipAttribute.Modify()[Index] = Info.Attributes.Tip;
+			FoliageInfoUpAlignmentAttribute.Modify()[Index] = Info.Attributes.UpAlignment;
+			FoliageInfoHealthAttribute.Modify()[Index] = Info.Attributes.Health;
+		}
+
+		return PrevSize;
+	}
+	
 	void FFoliageFacade::SetFoliagePath(const FString InPath)
 	{
 		check(!IsConst());
