@@ -729,7 +729,7 @@ namespace UE::Audio::Insights
 				OutTreeDepthStructure.Add(CurrentTreeDepth);
 			}
 
-			CreateGraphNode(Node, GraphWidthLimits.MinPos, GraphWidthLimits.MaxPos, OutTreeDepthStructure.Num(), OutRemainingNodeKeys);
+			CreateGraphNode(Node, GraphWidthLimits.MinPos, GraphWidthLimits.MaxPos, OutTreeDepthStructure.Num() - 1, OutRemainingNodeKeys);
 		}
 	}
 
