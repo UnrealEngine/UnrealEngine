@@ -3922,6 +3922,10 @@ void FD3D12RayTracingGeometry::Swap(FD3D12RayTracingGeometry& Other)
 		RegisterAsRenameListener(GPUIndex);
 		SetupHitGroupSystemParameters(GPUIndex);
 	});
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+	++ResourceGeneration;
+#endif
 }
 
 void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
@@ -3993,6 +3997,10 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 	Initializer = {};
 
 	AccelerationStructureCompactedSize = 0;
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+	++ResourceGeneration;
+#endif
 }
 
 FD3D12RayTracingGeometry::~FD3D12RayTracingGeometry()
@@ -4129,11 +4137,12 @@ bool FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 
 void FD3D12RayTracingGeometry::RegisterAsRenameListener(uint32 InGPUIndex)
 {
-	// Not needed if bindless
+#if !ENABLE_RESIDENCY_MANAGEMENT
 	if (AreBindlessResourcesEnabledForRayTracing(GetParentAdapter()))
 	{
 		return;
 	}
+#endif
 
 	FPerGPUState& PerGPUState = PerGPUData[InGPUIndex];
 	
@@ -4169,7 +4178,9 @@ void FD3D12RayTracingGeometry::UnregisterAsRenameListener(uint32 InGPUIndex)
 		return;
 	}
 
+#if !ENABLE_RESIDENCY_MANAGEMENT
 	check(!AreBindlessResourcesEnabledForRayTracing(GetParentAdapter()));
+#endif
 
 	FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(Initializer.IndexBuffer.GetReference(), InGPUIndex);
 	if (IndexBuffer)
@@ -4194,18 +4205,27 @@ void FD3D12RayTracingGeometry::UnregisterAsRenameListener(uint32 InGPUIndex)
 
 void FD3D12RayTracingGeometry::ResourceRenamed(FD3D12ContextArray const& Contexts, FD3D12BaseShaderResource* InRenamedResource, FD3D12ResourceLocation* InNewResourceLocation)
 {
-	check(!AreBindlessResourcesEnabledForRayTracing(GetParentAdapter()));
-
 	// Empty resource location is used on destruction of the base shader resource but this
 	// shouldn't happen for RT Geometries because it keeps smart pointers to it's resources.
 	check(InNewResourceLocation != nullptr);
 
+#if !ENABLE_RESIDENCY_MANAGEMENT
+	check(!AreBindlessResourcesEnabledForRayTracing(GetParentAdapter()));
+#endif
+
 	// Recreate the hit group parameters which cache the address to the index and vertex buffers directly if the geometry is fully valid
 	uint32 GPUIndex = InRenamedResource->GetParentDevice()->GetGPUIndex();
-	if (BuffersValid(GPUIndex))
+	if (!AreBindlessResourcesEnabledForRayTracing(GetParentAdapter()))
 	{
-		SetupHitGroupSystemParameters(GPUIndex);
+		if (BuffersValid(GPUIndex))
+		{
+			SetupHitGroupSystemParameters(GPUIndex);
+		}
 	}
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+	++ResourceGeneration;
+#endif
 }
 
 bool FD3D12RayTracingGeometry::BuffersValid(uint32 GPUIndex) const
@@ -4597,6 +4617,10 @@ void FD3D12RayTracingGeometry::CompactAccelerationStructure(FD3D12CommandContext
 	AccelerationStructureCompactedSize = InSizeAfterCompaction;
 
 	RegisterD3D12RayTracingGeometry(this);
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+	++ResourceGeneration;
+#endif
 }
 
 FD3D12RayTracingScene::FD3D12RayTracingScene(FD3D12Adapter* Adapter, FRayTracingSceneInitializer InInitializer)
@@ -4654,6 +4678,203 @@ void FD3D12RayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 	});
 
 	BufferOffset = InBufferOffset;
+}
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+void FD3D12RayTracingScene::UpdateResidencyTracking(FD3D12CommandContext& CommandContext)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateTLASResidency);
+
+	const uint32 GPUIndex = CommandContext.GetGPUIndex();
+
+	FPerGPUState& GPUState = PerGPUData[GPUIndex];
+
+	// Build lookup set of current geometries
+	TSet<FRHIRayTracingGeometry*> CurrentGeometrySet;
+	CurrentGeometrySet.Reserve(ReferencedGeometries.Num());
+	for (const TRefCountPtr<FRHIRayTracingGeometry>& GeomRef : ReferencedGeometries)
+	{
+		CurrentGeometrySet.Add(GeomRef.GetReference());
+	}
+
+	// Helpers: increment/decrement ref counts for a resource array
+	auto IncrementRefCounts = [](TMap<const FD3D12Resource*, int32>& RefCounts, TConstArrayView<const FD3D12Resource*> Resources)
+		{
+			for (const FD3D12Resource* Resource : Resources)
+			{
+				++RefCounts.FindOrAdd(Resource, 0);
+			}
+		};
+
+	auto DecrementRefCounts = [](TMap<const FD3D12Resource*, int32>& RefCounts, TConstArrayView<const FD3D12Resource*> Resources)
+		{
+			for (const FD3D12Resource* Resource : Resources)
+			{
+				int32& RefCount = RefCounts.FindChecked(Resource);
+				if (--RefCount == 0)
+				{
+					RefCounts.Remove(Resource);
+				}
+			}
+		};
+
+	// Remove stale entries from tracked geometries
+	for (auto It = GPUState.TrackedGeometries.CreateIterator(); It; ++It)
+	{
+		if (!CurrentGeometrySet.Contains(It.Key()))
+		{
+			DecrementRefCounts(GPUState.ResourceRefCounts, MakeConstArrayView(&It.Value().CachedASResource, 1));
+			DecrementRefCounts(GPUState.DispatchResourceRefCounts, It.Value().CachedDispatchResources);
+			It.RemoveCurrent();
+		}
+	}
+
+	// Helper: resolve a geometry's D3D12 resources for this GPU
+	auto ResolveGeometryResources = [&CommandContext, GPUIndex](FD3D12RayTracingGeometry* Geometry,
+			FGeometryResidencyInfo& OutResidencyInfo)
+		{
+			OutResidencyInfo.CachedASResource = Geometry->PerGPUData[GPUIndex].AccelerationStructureBuffer->GetResource();
+			
+			OutResidencyInfo.CachedDispatchResources.Reset();
+
+			if (GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
+			{
+				if (Geometry->Initializer.IndexBuffer)
+				{
+					FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Geometry->Initializer.IndexBuffer.GetReference());
+					OutResidencyInfo.CachedDispatchResources.Add(IndexBuffer->GetResource());
+				}
+
+				for (const FRayTracingGeometrySegment& Segment : Geometry->Initializer.Segments)
+				{
+					if (Segment.VertexBuffer)
+					{
+						FD3D12Buffer* VertexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Segment.VertexBuffer.GetReference());
+						OutResidencyInfo.CachedDispatchResources.Add(VertexBuffer->GetResource());
+					}
+				}
+			}
+		};
+
+	// Process additions and mutations
+	for (int32 Index = 0; Index < ReferencedGeometries.Num(); ++Index)
+	{
+		FRHIRayTracingGeometry* GeometryRHI = ReferencedGeometries[Index];
+		FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(GeometryRHI);
+
+		checkf(!Geometry->IsDirty(GPUIndex),
+			TEXT("Acceleration structures for all geometries must be built before building the top level acceleration structure for the scene."));
+
+		if (GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
+		{
+			checkf(Geometry->BuffersValid(GPUIndex),
+				TEXT("Index and vertex buffers for all geometries must be valid (streamed in) when adding geometry to the top level acceleration structure for the scene"));
+		}
+
+		FGeometryResidencyInfo* ExistingInfo = GPUState.TrackedGeometries.Find(GeometryRHI);
+
+		if (!ExistingInfo)
+		{
+			// Added geometry - resolve and track
+			FGeometryResidencyInfo Info;
+			Info.ResourceGeneration = Geometry->ResourceGeneration;
+			ResolveGeometryResources(Geometry, Info);
+
+			IncrementRefCounts(GPUState.ResourceRefCounts, MakeConstArrayView(&Info.CachedASResource, 1));
+			IncrementRefCounts(GPUState.DispatchResourceRefCounts, Info.CachedDispatchResources);
+
+			GPUState.TrackedGeometries.Add(GeometryRHI, MoveTemp(Info));
+		}
+		else if (ExistingInfo->ResourceGeneration != Geometry->ResourceGeneration)
+		{
+			// Mutated geometry - swap resources
+			DecrementRefCounts(GPUState.ResourceRefCounts, MakeConstArrayView(&ExistingInfo->CachedASResource, 1));
+			DecrementRefCounts(GPUState.DispatchResourceRefCounts, ExistingInfo->CachedDispatchResources);
+
+			ExistingInfo->ResourceGeneration = Geometry->ResourceGeneration;
+			ResolveGeometryResources(Geometry, *ExistingInfo);
+
+			IncrementRefCounts(GPUState.ResourceRefCounts, MakeConstArrayView(&ExistingInfo->CachedASResource, 1));
+			IncrementRefCounts(GPUState.DispatchResourceRefCounts, ExistingInfo->CachedDispatchResources);
+		}
+		// else: unchanged - skip entirely
+	}
+
+	// Rebuild flat arrays from tracked resources + transient referenced buffers, deduplicating by residency handle to minimize UpdateResidency calls.
+	{
+		Experimental::TSherwoodSet<FD3D12ResidencyHandle*> UniqueResidencyHandles;
+
+		auto AddUniqueResource = [&UniqueResidencyHandles](const FD3D12Resource* Resource, TArray<const FD3D12Resource*>& OutResources)
+			{
+				bool bShouldTrackResidency = false;
+
+				if (Resource->NeedsDeferredResidencyUpdate())
+				{
+					// Resources whose residency handles might change dynamically must always be tracked
+					bShouldTrackResidency = true;
+				}
+				else
+				{
+					// Resources that share *all* residency handles with what's already tracked don't need to be added to be tracked separately
+					for (FD3D12ResidencyHandle* ResidencyHandle : Resource->GetResidencyHandles())
+					{
+						if (D3DX12Residency::IsInitialized(ResidencyHandle))
+						{
+							bool bIsAlreadyInSet = false;
+							UniqueResidencyHandles.Add(ResidencyHandle, &bIsAlreadyInSet);
+							if (!bIsAlreadyInSet)
+							{
+								bShouldTrackResidency = true;
+							}
+						}
+					}
+				}
+
+				if (bShouldTrackResidency)
+				{
+					OutResources.Add(Resource);
+				}
+			};
+
+		GPUState.ResourcesToMakeResident.Reset(GPUState.ResourceRefCounts.Num() + ReferencedBuffers.Num());
+		for (const auto& Pair : GPUState.ResourceRefCounts)
+		{
+			AddUniqueResource(Pair.Key, GPUState.ResourcesToMakeResident);
+		}
+
+		for (FRHIBuffer* ReferencedBuffer : ReferencedBuffers)
+		{
+			FD3D12Buffer* Buffer = CommandContext.RetrieveObject<FD3D12Buffer>(ReferencedBuffer);
+			AddUniqueResource(Buffer->GetResource(), GPUState.ResourcesToMakeResident);
+		}
+
+		GPUState.DispatchResourcesToMakeResident.Reset(GPUState.DispatchResourceRefCounts.Num());
+		for (const auto& Pair : GPUState.DispatchResourceRefCounts)
+		{
+			AddUniqueResource(Pair.Key, GPUState.DispatchResourcesToMakeResident);
+		}
+	}
+}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
+void FD3D12RayTracingScene::UpdateResidency(FD3D12CommandContext& CommandContext, bool bIncludeDispatchResources) const
+{
+#if ENABLE_RESIDENCY_MANAGEMENT
+	const uint32 GPUIndex = CommandContext.GetGPUIndex();
+	const FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
+	CommandContext.UpdateResidency(PerGPUState.AccelerationStructureBuffer->GetResource());
+	for (const FD3D12Resource* Resource : PerGPUState.ResourcesToMakeResident)
+	{
+		CommandContext.UpdateResidency(Resource);
+	}
+	if (bIncludeDispatchResources)
+	{
+		for (const FD3D12Resource* Resource : PerGPUState.DispatchResourcesToMakeResident)
+		{
+			CommandContext.UpdateResidency(Resource);
+		}
+	}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 }
 
 void PrepareAccelerationStructureBuild(
@@ -4744,106 +4965,20 @@ void PrepareAccelerationStructureBuild(
 		}
 	}
 
+#if ENABLE_RESIDENCY_MANAGEMENT
+	Scene.UpdateResidencyTracking(CommandContext);
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
 	// Make necessary resources resident
 
 	TRefCountPtr<FD3D12Buffer>& AccelerationStructureBuffer = Scene.PerGPUData[GPUIndex].AccelerationStructureBuffer;
 	checkf(AccelerationStructureBuffer.IsValid(),
 		TEXT("Acceleration structure buffer must be set for this scene using RHIBindAccelerationStructureMemory() before build command is issued."));
 
-	CommandContext.UpdateResidency(AccelerationStructureBuffer->GetResource());
 	CommandContext.UpdateResidency(InstanceBuffer->GetResource());
 	CommandContext.UpdateResidency(ScratchBuffer->GetResource());
 
-	{
-		// at the same time also gather resources that need to be resident when using TLAS
-		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateTLASResidency);
-
-		TArray<const FD3D12Resource*>& ResourcesToMakeResidentForThisGPU = Scene.PerGPUData[GPUIndex].ResourcesToMakeResident;
-
-		ResourcesToMakeResidentForThisGPU.Reset(0);
-
-		Experimental::TSherwoodSet<FD3D12ResidencyHandle*> UniqueResidencyHandles;
-
-		auto AddResidencyHandleForResource = [&UniqueResidencyHandles, &ResourcesToMakeResidentForThisGPU] (FD3D12Resource* Resource)
-		{
-#if ENABLE_RESIDENCY_MANAGEMENT
-
-			bool bShouldTrackResidency = false;
-
-			if (Resource->NeedsDeferredResidencyUpdate())
-			{
-				// Resources whose residency handles might change dynamically must always be tracked
-				bShouldTrackResidency = true;
-			}
-			else
-			{
-				// Resources that share *all* residency handles with what's already tracked don't need to be added to be tracked separately
-				for (FD3D12ResidencyHandle* ResidencyHandle : Resource->GetResidencyHandles())
-				{
-					if (D3DX12Residency::IsInitialized(ResidencyHandle))
-					{
-						bool bIsAlreadyInSet = false;
-						UniqueResidencyHandles.Add(ResidencyHandle, &bIsAlreadyInSet);
-						if (!bIsAlreadyInSet)
-						{
-							bShouldTrackResidency = true;
-						}
-					}
-				}
-			}
-
-			if (bShouldTrackResidency)
-			{
-				ResourcesToMakeResidentForThisGPU.Add(Resource);
-			}
-
-#endif // ENABLE_RESIDENCY_MANAGEMENT
-		};
-
-		const int32 NumReferencedGeometries = Scene.ReferencedGeometries.Num();
-		for (int32 Index = 0; Index < NumReferencedGeometries; ++Index)
-		{
-			FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(Scene.ReferencedGeometries[Index].GetReference());
-
-			checkf(!Geometry->IsDirty(CommandContext.GetGPUIndex()),
-				TEXT("Acceleration structures for all geometries must be built before building the top level acceleration structure for the scene."));
-
-			CommandContext.UpdateResidency(Geometry->PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetResource());
-
-			AddResidencyHandleForResource(Geometry->PerGPUData[GPUIndex].AccelerationStructureBuffer->GetResource());
-
-			if (GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
-			{
-				checkf(Geometry->BuffersValid(CommandContext.GetGPUIndex()),
-					TEXT("Index & vertex buffers for all geometries must be valid (streamed in) when adding geometry to the top level acceleration structure for the scene"));
-
-				if (Geometry->Initializer.IndexBuffer)
-				{
-					FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Geometry->Initializer.IndexBuffer.GetReference());
-					AddResidencyHandleForResource(IndexBuffer->GetResource());
-				}
-
-				for (const FRayTracingGeometrySegment& Segment : Geometry->Initializer.Segments)
-				{
-					if (Segment.VertexBuffer)
-					{
-						FD3D12Buffer* VertexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Segment.VertexBuffer.GetReference());
-						AddResidencyHandleForResource(VertexBuffer->GetResource());
-					}
-				}
-			}
-		}
-
-		const int32 NumReferencedBuffers = Scene.ReferencedBuffers.Num();
-		for (int32 Index = 0; Index < NumReferencedBuffers; ++Index)
-		{
-			FD3D12Buffer* Buffer = CommandContext.RetrieveObject<FD3D12Buffer>(Scene.ReferencedBuffers[Index].GetReference());
-
-			CommandContext.UpdateResidency(Buffer->GetResource());
-
-			AddResidencyHandleForResource(Buffer->GetResource());
-		}
-	}
+	Scene.UpdateResidency(CommandContext, false);
 
 	if (ShouldRunRayTracingGPUValidation())
 	{
@@ -4900,19 +5035,6 @@ void PrepareAccelerationStructureBuild(
 			INC_DWORD_STAT(STAT_D3D12RayTracingBuiltTLAS);
 		}
 	}
-}
-
-void FD3D12RayTracingScene::UpdateResidency(FD3D12CommandContext& CommandContext) const
-{
-#if ENABLE_RESIDENCY_MANAGEMENT
-	const uint32 GPUIndex = CommandContext.GetGPUIndex();
-	const FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
-	CommandContext.UpdateResidency(PerGPUState.AccelerationStructureBuffer->GetResource());
-	for (const FD3D12Resource* Resource : PerGPUState.ResourcesToMakeResident)
-	{
-		CommandContext.UpdateResidency(Resource);
-	}
-#endif // ENABLE_RESIDENCY_MANAGEMENT
 }
 
 void FD3D12CommandContext::BuildAccelerationStructuresInternal(TConstArrayView<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC> BuildDescs)
@@ -4990,6 +5112,10 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 				Geometry->Initializer.Segments[i].VertexBufferStride      = P.Segments[i].VertexBufferStride;
 				Geometry->Initializer.Segments[i].VertexBufferOffset      = P.Segments[i].VertexBufferOffset;
 			}
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+			++Geometry->ResourceGeneration;
+#endif
 		}
 	}
 
@@ -5256,7 +5382,7 @@ struct FD3D12RayTracingGlobalResourceBinder
 
 	void AddRayTracingSceneReference(FD3D12RayTracingScene* D3D12RayTracingScene)
 	{
-		D3D12RayTracingScene->UpdateResidency(CommandContext);
+		D3D12RayTracingScene->UpdateResidency(CommandContext, true);
 	}
 
 	FD3D12Device* GetDevice()
