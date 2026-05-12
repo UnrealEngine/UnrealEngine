@@ -47,6 +47,21 @@ public:
 		return ESculptBrushOpTargetType::SculptMesh;
 	}
 
+	// Match FSingleNormalSculptBrushOp (Offset): Spacing-gated emission so a stationary cursor
+	// does not keep firing stamps.
+	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeType) const override
+	{
+		switch (StrokeType)
+		{
+		case EMeshSculptStrokeType::Airbrush:
+		case EMeshSculptStrokeType::Dots:
+		case EMeshSculptStrokeType::Spacing:
+			return true;
+		default:
+			return false;
+		}
+	}
+
 	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
 	{
 		const FDynamicMesh3* MeshWithoutCurentMorph = GetMeshWithoutCurrentMorphFunc();
