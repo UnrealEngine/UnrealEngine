@@ -5,6 +5,7 @@
 #include "InteractiveToolManager.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
+#include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionPipeline.h"
@@ -314,6 +315,37 @@ void UMetaHumanCharacterEditorPipelineTool::Setup()
 	PropertyObject->UpdateSelectedPipeline();
 
 	PropertyObject->RestoreProperties(this, Character->GetName());
+
+	UpdateToolMessage();
+}
+
+void UMetaHumanCharacterEditorPipelineTool::UpdateToolMessage()
+{
+	FText Message = FText::GetEmpty();
+
+	if (PropertyObject)
+	{
+		if (UMetaHumanCollectionEditorPipeline* SelectedPipeline = PropertyObject->GetSelectedEditorPipeline())
+		{
+			const FBoolProperty* BakeMaterialsProp = CastField<FBoolProperty>(SelectedPipeline->GetClass()->FindPropertyByName(TEXT("bBakeMaterials")));
+			const bool bBakeMaterials = BakeMaterialsProp ? BakeMaterialsProp->GetPropertyValue_InContainer(SelectedPipeline) : false;
+
+			if (bBakeMaterials)
+			{
+				const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+				if (Settings && Settings->ShouldUseVirtualTextures())
+				{
+					Message = LOCTEXT("PipelineToolVirtualTexturesInfo", "The assembled MetaHuman will use materials with Virtual Textures. This can be disabled in the project settings.");
+				}
+			}
+			else
+			{
+				Message = LOCTEXT("PipelineToolBakeMaterialsDisabledWarning", "Material baking is disabled. The assembled MetaHuman will use unoptimized materials and export a large number of textures.");
+			}
+		}
+	}
+
+	GetToolManager()->DisplayMessage(Message, EToolMessageLevel::UserWarning);
 }
 
 void UMetaHumanCharacterEditorPipelineTool::Shutdown(EToolShutdownType ShutdownType)
@@ -355,6 +387,8 @@ void UMetaHumanCharacterEditorPipelineTool::OnPropertyModified(UObject* InProper
 			PreviousAssemblySettings = NewAssemblySettings;
 		}
 	}
+
+	UpdateToolMessage();
 }
 
 bool UMetaHumanCharacterEditorPipelineTool::CanBuild(FText& OutErrorMsg) const

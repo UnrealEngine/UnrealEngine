@@ -146,6 +146,8 @@ public:
 
 protected:
 
+	/** Refreshes informational messages displayed by the tool (e.g. Virtual Textures usage notice). */
+	void UpdateToolMessage();
 	friend class FPipelineToolCommandChange;
 
 	UPROPERTY()
