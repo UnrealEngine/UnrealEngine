@@ -1016,7 +1016,7 @@ void FAssetViewItemCollection::UpdateItemFiltering(
 		}
 
 		FrontendFilterProgress = End;
-	} while(FPlatformTime::Seconds() < InEndTime);
+	} while(FPlatformTime::Seconds() < InEndTime && FrontendFilterProgress < Items.Num());
 
 	// Append items which have passed both text and frontend filtering to OutItems
 	int32 CanPublish = FMath::Min(FrontendFilterProgress, bAllItemsPassedTextFilter ? Items.Num() : TextFilterProgress);
