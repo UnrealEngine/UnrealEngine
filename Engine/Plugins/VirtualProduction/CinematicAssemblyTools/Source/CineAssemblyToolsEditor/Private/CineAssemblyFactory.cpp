@@ -10,6 +10,8 @@
 #include "CineAssemblySchema.h"
 #include "CineAssemblyToolsAnalytics.h"
 #include "ContentBrowserModule.h"
+#include "Engine/LevelStreaming.h"
+#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IContentBrowserSingleton.h"
 #include "Interfaces/IMainFrameModule.h"
@@ -23,6 +25,8 @@
 #include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblyFactory"
+
+DEFINE_LOG_CATEGORY_STATIC(LogCineAssemblyFactory, Log, All);
 
 namespace UE::CineAssemblyTools::Private
 {
@@ -88,28 +92,61 @@ namespace UE::CineAssemblyTools::Private
 		}
 	}
 
+	/** Returns NewParentPath / <OriginalAssetPath's folder relative to OriginalParentPath> / <OriginalAssetPath's name> */
+	FString GetDuplicatePath(const FString& OriginalAssetPath, const FString& OriginalParentPath, const FString& NewParentPath)
+	{
+		// Append '/' so MakePathRelativeTo treats OriginalParentPath as a directory
+		FString BaseParent = OriginalParentPath;
+		BaseParent.AppendChar('/');
+
+		FString RelativePath = FPaths::GetPath(OriginalAssetPath);
+		FPaths::MakePathRelativeTo(RelativePath, *BaseParent);
+
+		FString Result = NewParentPath / RelativePath / FPaths::GetBaseFilename(OriginalAssetPath);
+		FPaths::CollapseRelativeDirectories(Result);
+		return Result;
+	}
+
 	/** Returns the desired asset name and path for a duplicate of SequenceToDuplicate, placed relative to ParentSequence */
-	FString GetDuplicateNameAndPath(UMovieSceneSequence* SequenceToDuplicate, UMovieSceneSequence* ParentSequence, const TMap<UMovieSceneSequence*, FString>& OriginalPaths)
+	FString GetDuplicateSequenceNameAndPath(UMovieSceneSequence* SequenceToDuplicate, UMovieSceneSequence* ParentSequence, const TMap<UMovieSceneSequence*, FString>& OriginalPaths)
 	{
 		// Find the original path of the parent sequence (in case the parent sequence itself is already a duplicate)
 		const FString* OriginalPathPtr = OriginalPaths.Find(ParentSequence);
-		FString OriginalParentPath = OriginalPathPtr ? *OriginalPathPtr : FPaths::GetPath(ParentSequence->GetPathName());
-		OriginalParentPath = OriginalParentPath.AppendChar('/');
+		const FString OriginalParentPath = OriginalPathPtr ? *OriginalPathPtr : FPaths::GetPath(ParentSequence->GetPathName());
 
-		// Compute the relative path from the original sequence (which is being duplicated) to its parent's path
-		FString RelativePathToParent = FPaths::GetPath(SequenceToDuplicate->GetPathName());
-		FPaths::MakePathRelativeTo(RelativePathToParent, *OriginalParentPath);
-
-		// Build the desired destination path for the duplicate sequence
-		const FString DuplicatePath = FPaths::GetPath(ParentSequence->GetPathName());
-		FString DuplicateNameAndPath = DuplicatePath / RelativePathToParent / SequenceToDuplicate->GetName();
-		FPaths::CollapseRelativeDirectories(DuplicateNameAndPath);
-
-		return DuplicateNameAndPath;
+		return GetDuplicatePath(SequenceToDuplicate->GetPathName(), OriginalParentPath, FPaths::GetPath(ParentSequence->GetPathName()));
 	}
 
-	/** Recursively duplicates all of the unmanaged subsequences of the input Sequence, replacing the sequence referenced in the MovieScene with the duplicate. */
-	void DuplicateSubsequencesImpl(UMovieSceneSequence* ParentSequence, TMap<UMovieSceneSequence*, FString>& OriginalPaths, const FString& TopLevelAssemblyPath, EDuplicateExternalSequencePreference ExternalSequencePreference)
+	/** Returns the desired asset name and path for a duplicate of OriginalSubLevel, mirroring its position relative to OriginalPersistent under NewPersistent's folder */
+	FString GetDuplicateSubLevelNameAndPath(const UWorld* OriginalSubLevel, const UWorld* OriginalPersistent, const UWorld* NewPersistent)
+	{
+		return GetDuplicatePath(OriginalSubLevel->GetPathName(), FPaths::GetPath(OriginalPersistent->GetPathName()), FPaths::GetPath(NewPersistent->GetPathName()));
+	}
+
+	/** Applies the external asset placement policy */
+	bool ApplyExternalAssetPreference(FString& DesiredNameAndPath, const FString& TopLevelAssemblyPath, EDuplicateExternalAssetPreference ExternalAssetPreference)
+	{
+		switch (ExternalAssetPreference)
+		{
+		case EDuplicateExternalAssetPreference::DoNotDuplicate:
+			return false;
+
+		case EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder:
+			DesiredNameAndPath = TopLevelAssemblyPath / FPaths::GetBaseFilename(DesiredNameAndPath);
+			return true;
+
+		case EDuplicateExternalAssetPreference::DuplicateIntoOriginalFolder:
+			return true;
+
+		default:
+			checkNoEntry();
+		}
+
+		return true;
+	}
+
+	/** Recursively duplicates all of the unmanaged subsequences of the input Sequence, replacing the sequence referenced in the MovieScene with the duplicate */
+	void DuplicateSubsequencesImpl(UMovieSceneSequence* ParentSequence, TMap<UMovieSceneSequence*, FString>& OriginalPaths, const FString& TopLevelAssemblyPath, EDuplicateExternalAssetPreference ExternalAssetPreference)
 	{
 		// If this parent is a UCineAssembly, ensure its original path is in the map so original path lookups work for its subsequences
 		if (const UCineAssembly* ParentAssembly = Cast<UCineAssembly>(ParentSequence))
@@ -139,29 +176,20 @@ namespace UE::CineAssemblyTools::Private
 					UCineAssembly* ParentAssembly = Cast<UCineAssembly>(ParentSequence);
 					if (ParentAssembly && ParentAssembly->SubAssemblies.Contains(SubSection))
 					{
-						DuplicateSubsequencesImpl(Subsequence, OriginalPaths, TopLevelAssemblyPath, ExternalSequencePreference);
+						DuplicateSubsequencesImpl(Subsequence, OriginalPaths, TopLevelAssemblyPath, ExternalAssetPreference);
 						continue;
 					}
 
-					FString DesiredNameAndPath = GetDuplicateNameAndPath(Subsequence, ParentSequence, OriginalPaths);
+					FString DesiredNameAndPath = GetDuplicateSequenceNameAndPath(Subsequence, ParentSequence, OriginalPaths);
 
 					if (!FPaths::IsUnderDirectory(DesiredNameAndPath, TopLevelAssemblyPath))
 					{
-						switch (ExternalSequencePreference)
+						const bool bShouldDuplicate = ApplyExternalAssetPreference(DesiredNameAndPath, TopLevelAssemblyPath, ExternalAssetPreference);
+						if (!bShouldDuplicate)
 						{
-						case EDuplicateExternalSequencePreference::DoNotDuplicate:
-							DuplicateSubsequencesImpl(Subsequence, OriginalPaths, TopLevelAssemblyPath, ExternalSequencePreference);
+							// Recurse into the unduplicated subsequence so its own children still get walked
+							DuplicateSubsequencesImpl(Subsequence, OriginalPaths, TopLevelAssemblyPath, ExternalAssetPreference);
 							continue;
-
-						case EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder:
-							DesiredNameAndPath = TopLevelAssemblyPath / FPaths::GetBaseFilename(DesiredNameAndPath);
-							break;
-
-						case EDuplicateExternalSequencePreference::DuplicateIntoOriginalFolder:
-							break;
-
-						default:
-							checkNoEntry();
 						}
 					}
 
@@ -173,20 +201,75 @@ namespace UE::CineAssemblyTools::Private
 
 					const FString DestinationFolder = FPaths::GetPath(UniquePackageName);
 					UMovieSceneSequence* DuplicateSubsequence = Cast<UMovieSceneSequence>(AssetTools.DuplicateAsset(UniqueAssetName, DestinationFolder, Subsequence));
-
-					if (DuplicateSubsequence)
+					if (!DuplicateSubsequence)
 					{
-						FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubsequence);
-
-						// Record the original's path so the recursive call can place its children correctly
-						OriginalPaths.Add(DuplicateSubsequence, FPaths::GetPath(Subsequence->GetPathName()));
-						DuplicateSubsequencesImpl(DuplicateSubsequence, OriginalPaths, TopLevelAssemblyPath, ExternalSequencePreference);
+						UE_LOGF(LogCineAssemblyFactory, Warning, "Failed to duplicate subsequence '%ls' under parent '%ls'", *Subsequence->GetPathName(), *ParentSequence->GetPathName());
+						continue;
 					}
+
+					FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubsequence);
+
+					// Record the original's path so the recursive call can place its children correctly
+					OriginalPaths.Add(DuplicateSubsequence, FPaths::GetPath(Subsequence->GetPathName()));
+					DuplicateSubsequencesImpl(DuplicateSubsequence, OriginalPaths, TopLevelAssemblyPath, ExternalAssetPreference);
 				}
 			}
 		}
 
 		MovieScene->SetReadOnly(bIsReadOnly);
+	}
+
+	/** Duplicates each streaming sublevel of DuplicatedWorld and rewires the corresponding ULevelStreaming to point at the duplicate */
+	void DuplicateSubLevels(const UWorld* OriginalWorld, UWorld* DuplicatedWorld, const FString& TopLevelAssemblyPath, EDuplicateExternalAssetPreference ExternalAssetPreference)
+	{
+		if (!OriginalWorld || !DuplicatedWorld)
+		{
+			return;
+		}
+
+		DuplicatedWorld->Modify();
+
+		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+		for (ULevelStreaming* StreamingLevel : DuplicatedWorld->GetStreamingLevels())
+		{
+			if (!StreamingLevel)
+			{
+				continue;
+			}
+
+			UWorld* OriginalSubLevel = StreamingLevel->GetWorldAsset().LoadSynchronous();
+			if (!OriginalSubLevel)
+			{
+				continue;
+			}
+
+			// Compute the desired name and path for the duplicated sublevel
+			FString DesiredNameAndPath = GetDuplicateSubLevelNameAndPath(OriginalSubLevel, OriginalWorld, DuplicatedWorld);
+
+			if (!FPaths::IsUnderDirectory(DesiredNameAndPath, TopLevelAssemblyPath))
+			{
+				const bool bShouldDuplicate = ApplyExternalAssetPreference(DesiredNameAndPath, TopLevelAssemblyPath, ExternalAssetPreference);
+				if (!bShouldDuplicate)
+				{
+					continue;
+				}
+			}
+
+			FString UniquePackageName;
+			FString UniqueAssetName;
+			AssetTools.CreateUniqueAssetName(DesiredNameAndPath, FString(), UniquePackageName, UniqueAssetName);
+
+			UWorld* NewSubLevel = Cast<UWorld>(AssetTools.DuplicateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), OriginalSubLevel));
+			if (!NewSubLevel)
+			{
+				UE_LOGF(LogCineAssemblyFactory, Warning, "Failed to duplicate sublevel '%ls' for assembly's persistent level '%ls'", *OriginalSubLevel->GetPathName(), *DuplicatedWorld->GetPathName());
+				continue;
+			}
+
+			StreamingLevel->Modify();
+			StreamingLevel->SetWorldAsset(TSoftObjectPtr<UWorld>(NewSubLevel));
+		}
 	}
 }
 
@@ -406,12 +489,12 @@ void UCineAssemblyFactory::CreateConfiguredSubAssemblies(UCineAssembly* Configur
 	}
 }
 
-void UCineAssemblyFactory::DuplicateSubsequences(UCineAssembly* Assembly, EDuplicateExternalSequencePreference ExternalSequencePreference)
+void UCineAssemblyFactory::DuplicateSubsequences(UCineAssembly* Assembly, EDuplicateExternalAssetPreference ExternalAssetPreference)
 {
 	const FString AssemblyPath = FPaths::GetPath(Assembly->GetPathName());
 
 	TMap<UMovieSceneSequence*, FString> OriginalPaths;
-	UE::CineAssemblyTools::Private::DuplicateSubsequencesImpl(Assembly, OriginalPaths, AssemblyPath, ExternalSequencePreference);
+	UE::CineAssemblyTools::Private::DuplicateSubsequencesImpl(Assembly, OriginalPaths, AssemblyPath, ExternalAssetPreference);
 }
 
 void UCineAssemblyFactory::CreateAssociatedAssets(UCineAssembly* ConfiguredAssembly)
@@ -470,7 +553,7 @@ void UCineAssemblyFactory::CreateAssociatedAssets(UCineAssembly* ConfiguredAssem
 	UE::CineAssemblyTools::Private::PopulateLinkedMetadata(ConfiguredAssembly);
 }
 
-void UCineAssemblyFactory::DuplicateAssociatedAsset(UCineAssembly* DuplicatedAssembly, FAssemblyAssociatedAssetDesc& AssetDesc)
+void UCineAssemblyFactory::DuplicateAssociatedAsset(UCineAssembly* DuplicatedAssembly, FAssemblyAssociatedAssetDesc& AssetDesc, EDuplicateExternalAssetPreference ExternalAssetPreference)
 {
 	if (!DuplicatedAssembly)
 	{
@@ -499,13 +582,23 @@ void UCineAssemblyFactory::DuplicateAssociatedAsset(UCineAssembly* DuplicatedAss
 	AssetTools.CreateUniqueAssetName(DestinationPath / ResolvedName.ToString(), FString(), UniquePackageName, UniqueAssetName);
 
 	UObject* DuplicateAsset = AssetTools.DuplicateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), OriginalAsset);
-	if (DuplicateAsset)
+	if (!DuplicateAsset)
 	{
-		AssetDesc.CreatedAsset = DuplicateAsset;
+		UE_LOGF(LogCineAssemblyFactory, Warning, "Failed to duplicate associated asset '%ls' for assembly '%ls'", *OriginalAsset->GetPathName(), *DuplicatedAssembly->GetPathName());
+		return;
+	}
+
+	AssetDesc.CreatedAsset = DuplicateAsset;
+
+	// If the duplicated asset was a UWorld, also duplicate its sublevels
+	if (UWorld* DuplicatedWorld = Cast<UWorld>(DuplicateAsset))
+	{
+		const UWorld* OriginalWorld = Cast<UWorld>(OriginalAsset);
+		UE::CineAssemblyTools::Private::DuplicateSubLevels(OriginalWorld, DuplicatedWorld, RootFolder, ExternalAssetPreference);
 	}
 }
 
-void UCineAssemblyFactory::DuplicateAssociatedAssets(UCineAssembly* DuplicatedAssembly)
+void UCineAssemblyFactory::DuplicateAssociatedAssets(UCineAssembly* DuplicatedAssembly, EDuplicateExternalAssetPreference ExternalAssetPreference)
 {
 	if (!DuplicatedAssembly)
 	{
@@ -518,7 +611,7 @@ void UCineAssemblyFactory::DuplicateAssociatedAssets(UCineAssembly* DuplicatedAs
 	{
 		for (FAssemblyAssociatedAssetDesc& AssetDesc : DuplicatedAssembly->AssociatedAssets)
 		{
-			DuplicateAssociatedAsset(DuplicatedAssembly, AssetDesc);
+			DuplicateAssociatedAsset(DuplicatedAssembly, AssetDesc, ExternalAssetPreference);
 		}
 	}
 
@@ -531,7 +624,7 @@ void UCineAssemblyFactory::DuplicateAssociatedAssets(UCineAssembly* DuplicatedAs
 		UCineAssembly* SubAssembly = SubSection ? Cast<UCineAssembly>(SubSection->GetSequence()) : nullptr;
 		if (SubAssembly)
 		{
-			DuplicateAssociatedAssets(SubAssembly);
+			DuplicateAssociatedAssets(SubAssembly, ExternalAssetPreference);
 		}
 	}
 }

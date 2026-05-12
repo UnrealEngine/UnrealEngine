@@ -207,7 +207,7 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::FinalizeConfiguredAssembly(UC
 	return ConfiguredAssembly;
 }
 
-UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences, bool bDuplicateAssociatedAssets, const FString& NameOverride, EDuplicateExternalSequencePreference ExternalSequencePreference)
+UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences, bool bDuplicateAssociatedAssets, const FString& NameOverride, EDuplicateExternalAssetPreference ExternalAssetPreference)
 {
 	UCineAssembly* DuplicatedAssembly = DuplicateAssemblyToConfigure(SourceAssembly, Metadata, bDuplicateSubsequences);
 	if (!DuplicatedAssembly)
@@ -215,7 +215,7 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssemb
 		return nullptr;
 	}
 
-	return FinalizeDuplicateAssembly(DuplicatedAssembly, DuplicatePath, NameOverride, bDuplicateSubsequences, bDuplicateAssociatedAssets, ExternalSequencePreference);
+	return FinalizeDuplicateAssembly(DuplicatedAssembly, DuplicatePath, NameOverride, bDuplicateSubsequences, bDuplicateAssociatedAssets, ExternalAssetPreference);
 }
 
 UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssemblyToConfigure(UCineAssembly* SourceAssembly, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences)
@@ -246,7 +246,7 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssemblyToConfigure(
 	return DuplicatedAssembly;
 }
 
-UCineAssembly* UCineAssemblyEditorFunctionLibrary::FinalizeDuplicateAssembly(UCineAssembly* ConfiguredDuplicateAssembly, const FString& DuplicatePath, const FString& NameOverride, bool bDuplicateSubsequences, bool bDuplicateAssociatedAssets, EDuplicateExternalSequencePreference ExternalSequencePreference)
+UCineAssembly* UCineAssemblyEditorFunctionLibrary::FinalizeDuplicateAssembly(UCineAssembly* ConfiguredDuplicateAssembly, const FString& DuplicatePath, const FString& NameOverride, bool bDuplicateSubsequences, bool bDuplicateAssociatedAssets, EDuplicateExternalAssetPreference ExternalAssetPreference)
 {
 	if (!ConfiguredDuplicateAssembly)
 	{
@@ -285,12 +285,12 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::FinalizeDuplicateAssembly(UCi
 
 	if (bDuplicateSubsequences)
 	{
-		UCineAssemblyFactory::DuplicateSubsequences(ConfiguredDuplicateAssembly, ExternalSequencePreference);
+		UCineAssemblyFactory::DuplicateSubsequences(ConfiguredDuplicateAssembly, ExternalAssetPreference);
 	}
 
 	if (bDuplicateAssociatedAssets)
 	{
-		UCineAssemblyFactory::DuplicateAssociatedAssets(ConfiguredDuplicateAssembly);
+		UCineAssemblyFactory::DuplicateAssociatedAssets(ConfiguredDuplicateAssembly, ExternalAssetPreference);
 	}
 
 	return ConfiguredDuplicateAssembly;
