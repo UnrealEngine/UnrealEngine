@@ -14,6 +14,7 @@
 #include "RHIGPUReadback.h"
 #include "RenderGraphResources.h"
 #include "Misc/MemStack.h"
+#include "Misc/MTAccessDetector.h"
 #include "Containers/ArrayView.h"
 #include "MeshPassProcessor.h"
 #include "RayTracingShaderBindingTable.h"
@@ -307,6 +308,10 @@ private:
 
 	// Adding/freeing cached instances is not allowed when this bool is set (used for validation)
 	bool bCachedInstancesLocked = false;
+
+	// Validates concurrent access to Layer.Instances (debug-only, no actual locking).
+	// WRITE = structural mutation (Add/resize). READ = element-level access (safe to overlap if different indices).
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(InstancesAccessDetector);
 
 	struct FFeedbackReadbackData
 	{

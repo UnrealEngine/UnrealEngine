@@ -1003,6 +1003,8 @@ uint32 FRayTracingScene::GetNumNativeInstances(ERayTracingSceneLayer InLayer, FV
 
 FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, const FPrimitiveSceneProxy* Proxy, bool bDynamic, RayTracing::FGeometryHandle InGeometryHandle)
 {
+	UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
+
 	ensure(!bCachedInstancesLocked);
 
 	FLayer& Layer = Layers[uint8(InLayer)];
@@ -1045,6 +1047,8 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracin
 
 void FRayTracingScene::FreeCachedInstance(FInstanceHandle Handle)
 {
+	UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 	ensure(!bCachedInstancesLocked);
 
 	if (!Handle.IsValid())
@@ -1071,7 +1075,10 @@ void FRayTracingScene::FreeCachedInstance(uint32 PackedHandle)
 
 void FRayTracingScene::UpdateCachedInstanceGeometry(FInstanceHandle Handle, FRHIRayTracingGeometry* GeometryRHI, int32 InstanceContributionToHitGroupIndex)
 {
+	UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 	FLayer& Layer = Layers[uint8(Handle.Layer)];
+
 	Layer.Instances[Handle.Index].GeometryRHI = GeometryRHI;
 	Layer.Instances[Handle.Index].InstanceContributionToHitGroupIndex = InstanceContributionToHitGroupIndex;
 
@@ -1089,6 +1096,8 @@ void FRayTracingScene::UpdateCachedInstanceGeometry(uint32 PackedHandle, FRHIRay
 
 FRHIRayTracingGeometry* FRayTracingScene::GetCachedInstanceGeometry(FInstanceHandle Handle) const
 {
+	UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 	const FLayer& Layer = Layers[uint8(Handle.Layer)];
 	return Layer.Instances[Handle.Index].GeometryRHI;
 }
@@ -1100,6 +1109,8 @@ FRHIRayTracingGeometry* FRayTracingScene::GetCachedInstanceGeometry(uint32 Packe
 
 FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, FViewHandle InViewHandle, const FPrimitiveSceneProxy* Proxy, bool bDynamic, RayTracing::FGeometryHandle GeometryHandle)
 {
+	UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
+
 	ensure(bCachedInstancesLocked);
 
 	FLayer& Layer = Layers[uint8(InLayer)];
@@ -1139,6 +1150,8 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTra
 
 void FRayTracingScene::MarkInstanceVisible(FInstanceHandle Handle, FViewHandle InViewHandle)
 {
+	UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
+
 	FLayer& Layer = Layers[uint8(Handle.Layer)];
 
 	if(!EnumHasAnyFlags(Layer.Instances[Handle.Index].Flags, ERayTracingInstanceFlags::NaniteRayTracing))
@@ -1171,6 +1184,8 @@ uint32 FRayTracingScene::FLayer::GetCachedInstanceSectionSize()
 
 void FRayTracingScene::Reset()
 {
+	UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
+
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 
 	for (int32 ViewIndex : TransientViewIndices)
