@@ -951,12 +951,6 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportJoints()
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	TArray<FVector3f> JointTranslations;
 	TArray<FVector3f> JointRotations;
-	UObject* StaticOrSkelMesh = BodyMesh.LoadSynchronous();
-	if (Cast<USkeletalMesh>(StaticOrSkelMesh) == nullptr)
-	{
-		return;
-	}
-	
 	USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(BodyMesh.LoadSynchronous());
 	EImportErrorCode ErrorCode = Subsystem->GetJointsForBodyConforming(SkelMesh, JointTranslations, JointRotations);
 

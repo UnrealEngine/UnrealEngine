@@ -5072,20 +5072,16 @@ bool UMetaHumanCharacterEditorSubsystem::SetToTargetPosedState(TNotNull<UMetaHum
 	{
 		// Update face state from body
 		PosedBodyState->SetEvaluatePose(true); // Make sure state is evaluated in pose before getting vertices	
+		const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = PosedBodyState->GetVerticesAndVertexNormals();
+		
+		ApplyBodyState(InCharacter, PosedBodyState, EBodyMeshUpdateMode::Minimal);
 
 		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InCharacter);
-		FMetaHumanRigEvaluatedState BodyStateNoDelta;
-		FMetaHumanRigEvaluatedState BodyStateWithDelta;
-		PosedBodyState->GetVerticesWithAndWithoutDeltas(BodyStateNoDelta, BodyStateWithDelta);
+		TArray<FVector3f> BodyVerticesNoDelta;
+		TArray<FVector3f> BodyVerticesWithDelta;
+		PosedBodyState->GetVerticesWithAndWithoutDeltas(BodyVerticesNoDelta, BodyVerticesWithDelta);
+		FaceState->FitWithVertexDeltasFromBody(BodyVerticesNoDelta, BodyVerticesWithDelta);
 
-		FaceState->FitWithVertexDeltasFromBody(
-			PosedBodyState->CopyComponentPose(),
-			BodyStateNoDelta.Vertices,
-			BodyStateWithDelta.Vertices,
-			BodyStateWithDelta.VertexNormals,
-			PosedBodyState->GetNumVerticesPerLOD());
-
-		ApplyBodyState(InCharacter, PosedBodyState, EBodyMeshUpdateMode::Minimal);
 		ApplyFaceState(InCharacter, FaceState);
 
 		if (IsCharacterOutfitSelected(InCharacter))
@@ -7630,7 +7626,7 @@ void UMetaHumanCharacterEditorSubsystem::CommitPosedStateAsAPose(UMetaHumanChara
 
 	// Set body back to A Pose
 	BodyState->SetEvaluatePose(false);
-	BodyStateForFaceFit->SetEvaluatePose(false);
+	BodyStateForFaceFit->SetEvaluatePose(false);	
 	
 	// Retain delta scale on body used for face fitting
 	float faceFromBodyVertexDeltaScale = FaceState->GetFromBodyVertexDeltaScale();
