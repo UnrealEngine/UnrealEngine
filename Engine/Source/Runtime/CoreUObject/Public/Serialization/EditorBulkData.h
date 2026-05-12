@@ -194,13 +194,19 @@ public:
 		return PayloadSize; 
 	}
 
-	/** Returns true if the bulkdata object contains a valid payload greater than zero bytes in size. */
+	/** Returns true if the bulkdata object specifies a valid payload greater than zero bytes in size. */
 	bool HasPayloadData() const
 	{ 
 		return PayloadSize > 0; 
 	}
 
-	/** Returns if the payload would require loading in order to be accessed. Returns false if the payload is already in memory or of zero length */
+	/**
+	 * Returns whether the payload is loaded in memory and we have a pointer to it.
+	 * If true, calling GetPayload will return immediately with the value (unless modified inbetween).
+	 */
+	COREUOBJECT_API bool IsPayloadLoaded() const;
+
+	/** Returns if the payload would require loading in order to be accessed. Returns false if IsPayloadLoaded or GetPayloadSize() == 0. */
 	COREUOBJECT_API bool DoesPayloadNeedLoading() const;
 
 	/** Returns an immutable FCompressedBuffer reference to the payload data. */

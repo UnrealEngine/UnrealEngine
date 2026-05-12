@@ -2048,6 +2048,15 @@ FCompressedBuffer FEditorBulkData::GetDataInternal() const
 	}
 }
 
+bool FEditorBulkData::IsPayloadLoaded() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FEditorBulkData::IsPayloadLoaded);
+	// this function is very simple, but can still be a long time scope
+	//	 because acquiring the mutex blocks if the main thread is serializing the bulkdata to the undo transaction buffer
+	UE::TUniqueLock _(Mutex);
+	return !Payload.IsNull();
+}
+
 bool FEditorBulkData::DoesPayloadNeedLoading() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FEditorBulkData::DoesPayloadNeedLoading);
