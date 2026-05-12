@@ -623,11 +623,16 @@ private:
 	/** Raised when the Solo button has been pressed */
 	FReply OnItemSoloIconMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& PointerEvent)
 	{
+		if (PointerEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+		{
+			return FReply::Unhandled();
+		}
+
 		if (OnLayerSoloToggled.IsBound())
 		{
 			return OnLayerSoloToggled.Execute(TreeItem);
 		}
-		
+
 		return FReply::Unhandled();
 	}
 
