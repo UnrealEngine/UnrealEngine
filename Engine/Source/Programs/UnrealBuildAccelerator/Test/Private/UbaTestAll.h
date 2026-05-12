@@ -103,6 +103,7 @@ namespace uba
 		UBA_TEST(TestDetouredPopen) \
 		UBA_TEST(TestDetouredSymlinks) \
 		UBA_TEST(TestRemoteDetouredSymlinks) \
+		UBA_TEST(TestGlibcPatcher) \
 
 
 #define UBA_MAC_TESTS \

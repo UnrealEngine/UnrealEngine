@@ -1178,7 +1178,7 @@ namespace uba
 		// handled later (Session::PrepareProcess locally; UbaSessionServer
 		// on the agent-mode path before shipping the binary to a client).
 		#if PLATFORM_LINUX
-		if (isLinuxBinary && IsStaticallyLinkedElf(m_logger, temp3.data))
+		if (isLinuxBinary && RequiresPatching(m_logger, temp3.data))
 			return true;
 		#endif
 
@@ -2362,7 +2362,7 @@ namespace uba
 		// unaffected. Dynamic binaries fall through and take the normal
 		// LD_PRELOAD path.
 		#if PLATFORM_LINUX
-		if (process.m_detourEnabled && IsStaticallyLinkedElf(m_logger, startInfo.application))
+		if (process.m_detourEnabled && RequiresPatching(m_logger, startInfo.application))
 		{
 			StringBuffer<> stubPath;
 			if (!GetDirectoryOfCurrentModule(m_logger, stubPath))

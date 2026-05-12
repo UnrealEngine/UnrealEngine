@@ -96,6 +96,10 @@ namespace uba
 			arguments = argumentsStr.c_str();
 			workingDir = workingDirStr.c_str();
 			logFile = logFileStr.c_str();
+
+			// The wire form was written by Write() from a Holder that had
+			// already been Expanded on the host — do not re-wrap it here.
+			expanded = true;
 		}
 
 		ProcessStartInfoHolder(const ProcessStartInfoHolder& o)
@@ -123,6 +127,12 @@ namespace uba
 			overlayFiles = overlayFilesStr.c_str();
 
 			weight = o.weight;
+			// Propagate the "already-expanded" flag so callers that copy an
+			// expanded Holder into a new one (ProcessImpl::Start does this via
+			// m_startInfo = startInfo) don't trigger a second wrap on the same
+			// command — the second wrap produces `-c "sh -c \"\\"...\""` which
+			// ParseArguments can't re-tokenize correctly.
+			expanded = o.expanded;
 		}
 
 		bool Expand();
@@ -137,7 +147,6 @@ namespace uba
 		TString breadcrumbsStr;
 		TString overlayFilesStr;
 		float weight = 1.0f;
-		bool expanded = false;
 
 		bool InternalExpand(const tchar* firstArgBegin, const tchar* firstArgEnd);
 	};

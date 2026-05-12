@@ -228,20 +228,27 @@ namespace uba
 
 		if (requiresShell)
 		{
-			// Build sh -c "escaped_command" — only escape " inside the outer double-quotes.
-			// Backslashes must NOT be doubled: ninja commands already use \\n etc. to represent
-			// shell-level escapes, and the shell halves them when processing the double-quoted
-			// string. Doubling again would corrupt e.g. '\\n' (→ '\n' newline in Python) into
-			// '\\\\n' (→ '\\n' literal backslash+n in Python). Real ninja passes the raw
-			// command as argv[2] directly, achieving the same single-level shell processing.
-			TString wrapped = TC("-c \"");
+			// Build sh -c '<escaped-command>' using SINGLE quotes. Inside `'...'`
+			// every byte except `'` is literal — no `\` or `"` interactions, no
+			// `\\n`/`\"` ambiguity. The single-level encoding is: each `'` in
+			// the original becomes `'\''` (close, escaped `'`, reopen). Real
+			// ninja passes argv[2] raw and our outer ParseArguments inner-loop
+			// strips the `'...'` markers and unescapes `'\''` back to `'`, so
+			// argv[2] reaches sh byte-for-byte identical to fullCmd.
+			//
+			// Why not double quotes: a body like `\"llvmorg-1\"` (literal `\"`
+			// from ninja's shell-escape) becomes `\\"...\\"` after escaping
+			// the `"`s, which sh inside `"..."` halves to `\` + closing-`"` →
+			// unterminated quoted string. Single quotes sidestep this entire
+			// escape-pair-vs-quote conflict.
+			TString wrapped = TC("-c '");
 			wrapped.reserve(fullCmd.size() + 8);
 			for (tchar c : fullCmd)
 			{
-				if (c == TC('"')) wrapped += TC("\\\"");
-				else              wrapped += c;
+				if (c == TC('\'')) wrapped += TC("'\\''");
+				else               wrapped += c;
 			}
-			wrapped += TC('"');
+			wrapped += TC('\'');
 			argumentsStr = std::move(wrapped);
 			arguments = argumentsStr.c_str();
 			// Bare "sh" — Session::PrepareProcess resolves via SearchPathForFile,

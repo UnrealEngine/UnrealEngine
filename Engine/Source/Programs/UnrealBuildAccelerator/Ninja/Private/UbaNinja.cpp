@@ -412,6 +412,10 @@ namespace uba
 		ssci.Apply(config);
 		SessionServer sessionServer(ssci);
 
+		#if UBA_DEBUG
+		logger.Info(TC("Detour logging enabled. Written to %s%clog"), sessionServer.GetSessionDir(), PathSeparator);
+		#endif
+
 		#if PLATFORM_WINDOWS
 		SetConsoleCtrlHandler([](DWORD signal) { CtrlBreakPressed(); return TRUE; }, TRUE);
 		#else
@@ -576,12 +580,12 @@ namespace uba
 		sci.maxRacingPercent = 100;
 		sci.cacheClientCount = cacheClientCount;
 		sci.cacheClients = cacheClients;
-		sci.traceDetails = true;
 		sci.writeToCache = true;
 		sci.maxParallelCacheQueries = 800;//Min(GetLogicalProcessorCount(), 96u);
 		sci.enableSpeculativeCacheTest = true;
 		sci.forceRemote = forceRemote;
 		sci.leakMemoryAtShutdown = true;
+		//sci.traceDetails = true;
 		//sci.writeTrackedInputs = true;
 		sci.Apply(config);
 

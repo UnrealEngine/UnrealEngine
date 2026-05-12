@@ -1290,7 +1290,7 @@ namespace uba
 		if (isClientLinux && !binaryAndDeps.modules.empty())
 		{
 			const BinaryModule& app = binaryAndDeps.modules[0];
-			if (IsStaticallyLinkedElf(m_logger, app.path.c_str()))
+			if (RequiresPatching(m_logger, app.path.c_str()))
 			{
 				StringBuffer<> stubPath;
 				if (!GetDirectoryOfCurrentModule(m_logger, stubPath))

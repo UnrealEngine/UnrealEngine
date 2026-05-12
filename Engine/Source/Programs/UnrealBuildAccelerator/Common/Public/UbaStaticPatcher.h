@@ -10,28 +10,55 @@ namespace uba
 {
 	class Logger;
 
-	// Returns true if the file at `path` is an ELF with no PT_INTERP,
-	// i.e. a statically-linked executable that cannot be LD_PRELOAD'd
-	// and needs the static-detour rewrite instead.
+	// Returns true if `path` is a statically-linked ELF that UBA can
+	// detour by injecting the static stub blob — i.e. either:
+	//   * a Go-static binary (has internal/runtime/syscall.Syscall6 in
+	//     its .symtab so the stub can hook it), OR
+	//   * a glibc-static binary (has a usable .symtab AND ≥ 5 of the 9
+	//     MVP libc wrappers: __libc_open / __openat / __libc_read /
+	//     __libc_write / __libc_close / __libc_lseek / __fxstat / __mmap
+	//     / __access — STT_FUNC GLOBAL/WEAK, first byte not 0x0F 0x05).
 	//
-	// Returns false for dynamic ELFs, non-ELFs, missing files, or any
-	// parse error. Errors are logged at Info level (not Error) so this
-	// can be called speculatively on every launch.
-	bool IsStaticallyLinkedElf(Logger& logger, const tchar* path);
+	// Returns false for everything else: dynamic ELFs (use the normal
+	// LD_PRELOAD path), non-ELFs, missing files, plain static ELFs that
+	// have neither the Go nor the glibc fingerprint (musl-static and
+	// stripped statics land here — we can't hook by name without a
+	// symtab), and any parse error. All errors are logged at Info level
+	// so this can be called speculatively on every launch.
+	bool RequiresPatching(Logger& logger, const tchar* path);
 
 	// Produces a patched copy of a statically-linked ELF binary with the
-	// UBA static-detour stub embedded. The patched binary, when run,
-	// executes the stub at process entry and then jumps to the target's
-	// original entry.
+	// UBA static-detour stub embedded. Internally dispatches to the
+	// Go-static path (e_entry rewrite + Syscall6 / runtime.exit baking)
+	// or the glibc-static path (Go-style stub injection plus per-libc-
+	// wrapper JMP installation and ImportSlot stamping for the target's
+	// __errno_location). The stub blob is loaded from disk
+	// (UbaStaticStub.bin, shipped alongside UbaCli / UbaAgent).
 	//
-	// Intended for the UbaCli -patchbinary=<in> -out=<out> path and the
-	// UbaCli `local`/`remote` paths when they see a statically-linked
-	// Go or C/C++ target. Dynamic binaries use the LD_PRELOAD path
-	// instead and don't touch this code.
+	// The caller is expected to have already filtered with
+	// RequiresPatching(); calling PatchBinary on a binary that doesn't
+	// pass that filter will fail.
 	//
-	// The stub blob is loaded from disk (UbaStaticStub.bin,
-	// shipped alongside UbaCli / UbaAgent).
+	// Intended call sites:
+	//   - UbaCli -patchbinary=<in> -out=<out>
+	//   - UbaSession::CookProcessAndIo (local/native launches)
+	//   - UbaSessionServer remote-binary serving path
 	bool PatchStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
+
+	// -------------------------------------------------------------------------
+	// Granular predicates / per-flavour patchers.
+	//
+	// Production code should prefer the unified RequiresPatching /
+	// PatchBinary entry points above. These granular variants are kept
+	// public for unit tests that distinguish Go-static from glibc-static
+	// detection (UbaTestGlibcPatcher / UbaTestStaticPatcher) — the
+	// dispatcher swallows that distinction.
+	// -------------------------------------------------------------------------
+
+	bool IsGoStaticBinary(Logger& logger, const tchar* path);
+	bool IsGlibcStaticBinary(Logger& logger, const tchar* path);
+	bool PatchStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
+	bool PatchGlibcStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
 }
 
 #endif
