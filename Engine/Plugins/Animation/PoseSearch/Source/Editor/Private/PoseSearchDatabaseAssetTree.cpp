@@ -102,7 +102,7 @@ namespace UE::PoseSearch
 						.VAlign(VAlign_Center)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString(TEXT("Drag and drop Animation Sequences, Anim Composites, Blendspaces, or Anim Montages")))
+							.Text(LOCTEXT("DragDropHint", "Drag and drop Animation Sequences, Anim Composites, Blendspaces, or Anim Montages"))
 							.Font(FAppStyle::Get().GetFontStyle("DetailsView.CategoryFontStyle"))
 						]
 					]
@@ -507,7 +507,7 @@ namespace UE::PoseSearch
 		SAssignNew(SearchBox, SSearchBox)
 			.MinDesiredWidth(300.0f)
 			.InitialText(this, &SDatabaseAssetTree::GetFilterText)
-			.ToolTipText(FText::FromString(TEXT("Enter Asset Filter...")))
+			.ToolTipText(LOCTEXT("AssetFilterTooltip", "Enter Asset Filter..."))
 			.OnTextChanged(this, &SDatabaseAssetTree::OnAssetFilterTextCommitted, ETextCommit::Default)
 			.OnTextCommitted(this, &SDatabaseAssetTree::OnAssetFilterTextCommitted);
 
