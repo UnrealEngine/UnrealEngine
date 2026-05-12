@@ -6075,6 +6075,8 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 				Entry.ReadOrder = PakOrder;
 				Entry.EncryptionKeyGuid = Pak->GetInfo().EncryptionKeyGuid;
 				Entry.PakchunkIndex = Pak->PakchunkIndex;
+				Entry.MountOptions = MountArgs.MountOptions;
+				Entry.bLoadIndex = bLoadIndex;
 
 				Pak.SafeRelease();
 
@@ -6629,7 +6631,16 @@ void FPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const FAES::FA
 		{
 			if (Entry.EncryptionKeyGuid == InGuid)
 			{
-				if (Mount(*Entry.Filename, Entry.ReadOrder, Entry.Path.Len() == 0 ? nullptr : *Entry.Path))
+				FPakMountArgs MountArgs
+				{
+					.PakFilename = *Entry.Filename,
+					.PakOrder = Entry.ReadOrder,
+					.Path = Entry.Path.Len() == 0 ? nullptr : *Entry.Path,
+					.MountOptions = Entry.MountOptions,
+					.bLoadIndex = Entry.bLoadIndex
+				};
+
+				if (Mount(MountArgs))
 				{
 					UE_LOGF(LogPakFile, Log, "Successfully mounted deferred pak file '%ls'", *Entry.Filename);
 					NumMounted++;
