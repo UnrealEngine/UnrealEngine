@@ -310,6 +310,7 @@ namespace UE::Mutable::Private
 		TEXT("SK_MORPH"),
 		TEXT("SK_MATERIALMODIFY"),
 		TEXT("SK_CLIPMESHWITHMESH"),
+		TEXT("SK_TRANSFORM"),
     	
 		TEXT("SKO_CONVERT"),
 

@@ -7733,6 +7733,87 @@ namespace UE::Mutable::Private
 			break;
 		}
 			
+		case EOpType::SK_TRANSFORM:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_TRANSFORM)
+
+			FOperation::FSkeletalMeshTransformArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshTransformArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					if (Args.Source)
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.Source, Item));
+					}
+					else
+					{
+						StoreMesh(Item, nullptr);
+					}
+					break;
+				}
+			case 1:
+				{
+					TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FCacheAddress(Args.Source,Item));
+
+					TManagedPtr<FSkeletalMesh> Result;
+					
+					if (Source)
+					{
+						Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+						const FMatrix44f& Matrix = Program.ConstantMatrices[Args.Matrix];
+							
+						bool bOutSuccess = false;
+
+						[&]()
+						{
+							for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+							{
+								if (!LOD)
+								{
+									continue;
+								}
+
+								TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+								for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+								{
+									if (!Mesh)
+									{
+										continue;
+									}
+
+									TManagedPtr<FMesh> MeshResult = MakeManaged<FMesh>();
+
+									MeshTransform(MeshResult.Get(), Mesh.Get(), Matrix, bOutSuccess);
+									if (!bOutSuccess)
+									{
+										Result = nullptr;
+										return;
+									}
+						
+									Mesh = MeshResult;
+								}
+
+								LOD = MutableLOD;
+							}	
+						}();
+					}
+
+					StoreSkeletalMesh(Item, Result);
+					break;
+				}
+
+			default:
+				unimplemented();
+			}
+
+			break;
+		}
+
+			
 		default:
 		{
 			EDataType DataType = GetOpDataType(type);

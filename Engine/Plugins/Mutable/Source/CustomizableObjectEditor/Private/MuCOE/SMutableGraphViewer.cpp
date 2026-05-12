@@ -74,6 +74,7 @@
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
+#include "MuT/NodeSkeletalMeshTransform.h"
 #include "Widgets/MutableExpanderArrow.h"
 
 class FExtender;
@@ -213,6 +214,7 @@ static const char* MutableNodeNames[] =
 	"SkeletalMeshMorph",
 	"SkeletalMeshSwitch",
 	"SkeletalMeshVariation",
+	"SkeletalMeshTransform",
 
 	"SkeletalMeshObject",
 	"SkeletalMeshObjectConvert",
@@ -643,6 +645,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	{
 		UE::Mutable::Private::NodeSkeletalMeshObjectConvert* NodeSkeletalMeshObjectConvert = StaticCast<UE::Mutable::Private::NodeSkeletalMeshObjectConvert*>(ParentNode);
 		AddChildFunc(NodeSkeletalMeshObjectConvert->SkeletalMesh.get(), FString::Printf(TEXT("SKELETAL MESH ")));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshTransform::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeSkeletalMeshTransform* NodeSkeletalMeshTransform = StaticCast<UE::Mutable::Private::NodeSkeletalMeshTransform*>(ParentNode);
+		AddChildFunc(NodeSkeletalMeshTransform->Source.get(), TEXT("SOURCE"));
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshConstant::GetStaticType())

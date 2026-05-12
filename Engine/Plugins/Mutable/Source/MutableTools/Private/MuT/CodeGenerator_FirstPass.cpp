@@ -29,6 +29,7 @@
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
+#include "MuT/NodeSkeletalMeshTransform.h"
 
 namespace UE::Mutable::Private
 {
@@ -646,6 +647,24 @@ namespace UE::Mutable::Private
 		
 		CurrentNegativeTags = OldNegativeTags;
 	}
+
+	
+	void FirstPassGenerator::Generate_SkeletalMeshTransform(const NodeSkeletalMeshTransform* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->Source.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();
+	}
+
 	
 	//---------------------------------------------------------------------------------------------
 	void FirstPassGenerator::Generate_ComponentSwitch(const NodeComponentSwitch* InNode)

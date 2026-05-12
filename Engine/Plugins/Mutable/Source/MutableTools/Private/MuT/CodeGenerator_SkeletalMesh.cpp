@@ -9,6 +9,7 @@
 #include "ASTOpSkeletalMeshMerge.h"
 #include "ASTOpConditional.h"
 #include "ASTOpSkeletalMeshClipWithMesh.h"
+#include "ASTOpSkeletalMeshTransform.h"
 
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
@@ -17,6 +18,7 @@
 #include "MuT/NodeSkeletalMeshSwitch.h"
 #include "MuT/NodeSkeletalMeshVariation.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
+#include "MuT/NodeSkeletalMeshTransform.h"
 
 
 namespace UE::Mutable::Private
@@ -73,7 +75,11 @@ namespace UE::Mutable::Private
 		case Node::EType::SkeletalMeshMerge:
 			GenerateSkeletalMesh_Merge(Result, Options, static_cast<const NodeSkeletalMeshMerge*>(Node.get()));
 			break;
-			
+
+	    case Node::EType::SkeletalMeshTransform:
+			GenerateSkeletalMesh_Transform(Result, Options, static_cast<const NodeSkeletalMeshTransform*>(Node.get()));
+			break;
+
 // TODO SKM
 //		case Node::EType::SkeletalMeshClipMeshWithMesh:
 //			GenerateSkeletalMesh_ClipMeshWithMesh(Result, Options, static_cast<const NodeSkeletalMeshClipMeshWithMesh*>(Node.get()));
@@ -251,9 +257,28 @@ namespace UE::Mutable::Private
 		}
 	}
 
-	
-    void CodeGenerator::GenerateSkeletalMesh_Switch(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options,
-	    const NodeSkeletalMeshSwitch* Node)
+
+	void CodeGenerator::GenerateSkeletalMesh_Transform(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshTransform* Node)
+	{
+    	if (!Node->Source)
+    	{
+    		// This argument is required
+    		ErrorLog->Add("Mesh transform base node is not set.", ELMT_ERROR, Node->GetMessageContext());
+    		return;
+    	}
+
+    	FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+    	GenerateSkeletalMesh(SkeletalMeshGenerationResult, Options, Node->Source);
+    	
+    	Ptr<ASTOpSkeletalMeshTransform> TransformOp = new ASTOpSkeletalMeshTransform();
+    	TransformOp->Source = SkeletalMeshGenerationResult.SkeletalMeshOp;
+    	TransformOp->Matrix = Node->Transform;
+
+    	OutResult.SkeletalMeshOp = TransformOp;
+	}
+
+
+	void CodeGenerator::GenerateSkeletalMesh_Switch(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshSwitch* Node)
     {
     	MUTABLE_CPUPROFILER_SCOPE(NodeSkeletalmeshSwitch);
     	
