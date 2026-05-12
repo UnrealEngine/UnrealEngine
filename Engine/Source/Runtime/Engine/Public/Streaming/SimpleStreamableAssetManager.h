@@ -475,6 +475,8 @@ private:
 	
 	void GetAssetReferenceBounds_Impl(const UStreamableRenderAsset* Asset, TArray<FBox>& AssetBoxes) const;
 	uint32 GetAllocatedSize_Impl() const;
+
+	static void EnqueueOrReleaseCapturedHandle(FSSAMAssetHandle CapturedHandle, UStreamableRenderAsset* DebugAsset);
 public:
 	static FCriticalSection* GetCriticalSection() { return Instance ? &Instance->CriticalSection : nullptr; }
 
@@ -482,6 +484,14 @@ public:
 	 *  The asset table is a process-lifetime singleton so there is no "no instance" failure mode. */
 	static ENGINE_API FSSAMAssetHandle AllocateAssetHandle();
 	static ENGINE_API int32            ReleaseAssetHandle(FSSAMAssetHandle Handle);
+
+	/** Queue a captured asset handle for release through the standard RemovedAssetsRecords drain.
+	 *  Use this instead of ReleaseAssetHandle when the caller owns a handle that may have an
+	 *  active AssetIndex with bound elements -- the drain is what clears AssetUsedIndices /
+	 *  AssetIndexToBounds4Index / AssetIndexToHandle. Releasing such a handle directly orphans
+	 *  the FAssetBoundElement rows and permanently pins the AssetIndex slot.
+	 *  Falls back to direct release when Instance is null (no drain to process the record). */
+	static ENGINE_API void QueueRegisteredAssetHandleRelease(FSSAMAssetHandle Handle);
 
 	/** Cheap predicate for "is this asset tracked by SSAM". Hides the INDEX_NONE sentinel from
 	 *  external callers; returns false for default-constructed or stale handles. */

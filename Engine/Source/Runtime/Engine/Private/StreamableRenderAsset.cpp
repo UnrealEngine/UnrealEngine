@@ -460,19 +460,19 @@ void UStreamableRenderAsset::BeginDestroy()
 
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
-		// Atomically capture-and-clear the SSAM handle and release the slot. With SSAM enabled the
-		// handle is always valid here: the ctor allocates one, and UnregisterAsset preserves the
-		// "alive asset has a valid handle" invariant by swapping in a fresh replacement before
-		// queueing the old one for release -- so BeginDestroy still has a handle to reclaim even
-		// if UnregisterAsset already ran.
+		// Atomically capture-and-clear the SSAM handle and queue it for release. With SSAM
+		// enabled the handle is always valid here: the ctor allocates one, and UnregisterAsset
+		// preserves the "alive asset has a valid handle" invariant by swapping in a fresh
+		// replacement before queueing the old one for release -- so BeginDestroy still has a
+		// handle to reclaim even if UnregisterAsset already ran.
 		//
 		// The atomic Exchange must run from the open (AutoRTFM compiler cannot emit a closed
 		// clone over std::atomic ops); OnCommit must be registered from the closed (OnCommit
 		// from an open nest runs immediately, defeating the deferral). The reconstruction path
 		// snapshots the full UObject memory via RecordOpenWrite before BeginDestroy, so the
-		// Exchange is implicitly rolled back on abort. ReleaseAssetHandle mutates the global
-		// asset handle table outside that snapshot, so it must be deferred via OnCommit --
-		// which is a no-op outside transactions and skipped on abort.
+		// Exchange is implicitly rolled back on abort. The queue push mutates global SSAM state
+		// outside that snapshot, so it must be deferred via OnCommit -- which is a no-op outside
+		// transactions and skipped on abort.
 		const FSSAMAssetHandle Captured = AutoRTFM::Open([&]
 		{
 			return SSAMAssetHandle.Exchange(FSSAMAssetHandle{});
@@ -480,7 +480,7 @@ void UStreamableRenderAsset::BeginDestroy()
 
 		AutoRTFM::OnCommit([Captured]
 		{
-			FSimpleStreamableAssetManager::ReleaseAssetHandle(Captured);
+			FSimpleStreamableAssetManager::QueueRegisteredAssetHandleRelease(Captured);
 		});
 	}
 }

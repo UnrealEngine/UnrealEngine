@@ -183,6 +183,29 @@ void FSimpleStreamableAssetManager::ProcessFallbackRegistrations_GameThread()
 	}
 }
 
+void FSimpleStreamableAssetManager::EnqueueOrReleaseCapturedHandle(FSSAMAssetHandle CapturedHandle, UStreamableRenderAsset* DebugAsset)
+{
+	if (!CapturedHandle.IsValid())
+	{
+		return;
+	}
+
+	if (Instance == nullptr)
+	{
+		// Post-Shutdown / pre-Init: no drain to feed. Direct release is the only option;
+		// there is no slot data to reclaim because the SSAM arrays are gone.
+		ReleaseAssetHandle(CapturedHandle);
+		return;
+	}
+
+	Instance->RemovedAssetsRecords.Push(FRemovedAssetRecord{
+		.AssetHandle = CapturedHandle
+#if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
+		, .DebugStreamableRenderAsset = reinterpret_cast<UPTRINT>(DebugAsset)
+#endif
+	});
+}
+
 void FSimpleStreamableAssetManager::UnregisterAsset(UStreamableRenderAsset* InAsset)
 {
 	if (!IsEnabled())
@@ -218,18 +241,21 @@ void FSimpleStreamableAssetManager::UnregisterAsset(UStreamableRenderAsset* InAs
 		return;
 	}
 
-	// Normal runtime path: signal INDEX_NONE on the captured handle so stale readers see
-	// "not registered" before the record is drained, then queue the record for UpdateTask_Async
-	// to drain and Release -- deferred so external holders (FStreamingRenderAsset, pending
-	// records) still resolve correctly through the handle table until then.
-	SetAssetRegistrationIndex(CapturedHandle, INDEX_NONE);
+	EnqueueOrReleaseCapturedHandle(CapturedHandle, InAsset);
+}
 
-	Instance->RemovedAssetsRecords.Push(FRemovedAssetRecord{
-		.AssetHandle = CapturedHandle
-#if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
-		, .DebugStreamableRenderAsset = reinterpret_cast<UPTRINT>(InAsset)
-#endif
-	});
+void FSimpleStreamableAssetManager::QueueRegisteredAssetHandleRelease(FSSAMAssetHandle Handle)
+{
+	if (!IsEnabled())
+	{
+		return;
+	}
+
+	check(IsInGameThread()); // asset teardown is GT-only
+
+	// Caller (e.g., UStreamableRenderAsset::BeginDestroy) has already cleared the asset's
+	// field. The asset is being destroyed, so no replacement handle is needed.
+	EnqueueOrReleaseCapturedHandle(Handle, nullptr);
 }
 
 uint32 FSimpleStreamableAssetManager::GetAllocatedSize()
