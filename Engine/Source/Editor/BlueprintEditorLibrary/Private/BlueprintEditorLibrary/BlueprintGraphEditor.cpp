@@ -5,6 +5,7 @@
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "BlueprintEditorLibrary.h"
+#include "BlueprintDelegateNodeSpawner.h"
 #include "BlueprintFunctionNodeSpawner.h"
 #include "BlueprintVariableNodeSpawner.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
@@ -14,9 +15,12 @@
 #include "EdGraphSchema_K2_Actions.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
+#include "K2Node_AddDelegate.h"
+#include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_DynamicCast.h"
 #include "K2Node_Event.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
@@ -1037,7 +1041,7 @@ UK2Node_CustomEvent* UBlueprintGraphEditor::AddCustomEventNode(const FString& Ev
 	return NewNode;
 }
 
-UK2Node_Event* UBlueprintGraphEditor::AddDispatcherEventNode(FName DispatcherName)
+UK2Node_Event* UBlueprintGraphEditor::AddDispatcherEventNode(FName DispatcherName, UClass* DeclaringClass)
 {
 	if (!IsValid())
 	{
@@ -1069,6 +1073,21 @@ UK2Node_Event* UBlueprintGraphEditor::AddDispatcherEventNode(FName DispatcherNam
 			DispatcherName);
 		return nullptr;
 	}
+	if (DeclaringClass)
+	{
+		UClass* EffectiveDeclaringClass = FBlueprintEditorUtils::GetSkeletonClass(DeclaringClass);
+		if (!EffectiveDeclaringClass)
+		{
+			EffectiveDeclaringClass = DeclaringClass;
+		}
+		if (DelegateProperty->GetOwnerClass() != EffectiveDeclaringClass)
+		{
+			UE_LOGFMT(LogBlueprint, Warning,
+				"AddDispatcherEventNode: dispatcher '{Name}' is not declared on '{Class}' (declared on '{Owner}')",
+				DispatcherName, *EffectiveDeclaringClass->GetName(), *DelegateProperty->GetOwnerClass()->GetName());
+			return nullptr;
+		}
+	}
 	const UFunction* SignatureFunction = DelegateProperty->SignatureFunction;
 
 	// The event name must be unique and must not match the dispatcher name — having both an event
@@ -1083,6 +1102,83 @@ UK2Node_Event* UBlueprintGraphEditor::AddDispatcherEventNode(FName DispatcherNam
 
 	HandleNodeSpawned(NewNode);
 	return NewNode;
+}
+
+bool UBlueprintGraphEditor::RetargetNodeClass(UEdGraphNode* Node, UClass* OldClass, UClass* NewClass)
+{
+	if (!Node || !OldClass || !NewClass)
+	{
+		return false;
+	}
+
+	if (UK2Node_DynamicCast* CastNode = Cast<UK2Node_DynamicCast>(Node))
+	{
+		const UClass* CurrentClass = CastNode->TargetType;
+		if (CurrentClass == NewClass)
+		{
+			return true;
+		}
+		if (CurrentClass != OldClass)
+		{
+			return false;
+		}
+		CastNode->TargetType = NewClass;
+		CastNode->ReconstructNode();
+		return true;
+	}
+
+	if (UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node))
+	{
+		const UClass* CurrentClass = CallNode->FunctionReference.GetMemberParentClass();
+		if (CurrentClass == NewClass)
+		{
+			return true;
+		}
+		if (CurrentClass != OldClass)
+		{
+			return false;
+		}
+		CallNode->FunctionReference.SetExternalMember(
+			CallNode->FunctionReference.GetMemberName(), NewClass);
+		CallNode->ReconstructNode();
+		return true;
+	}
+
+	if (UK2Node_Event* EventNode = Cast<UK2Node_Event>(Node))
+	{
+		const UClass* CurrentClass = EventNode->EventReference.GetMemberParentClass();
+		if (CurrentClass == NewClass)
+		{
+			return true;
+		}
+		if (CurrentClass != OldClass)
+		{
+			return false;
+		}
+		EventNode->EventReference.SetExternalMember(
+			EventNode->EventReference.GetMemberName(), NewClass);
+		EventNode->ReconstructNode();
+		return true;
+	}
+
+	if (UK2Node_BaseMCDelegate* DelegateNode = Cast<UK2Node_BaseMCDelegate>(Node))
+	{
+		const UClass* CurrentClass = DelegateNode->DelegateReference.GetMemberParentClass();
+		if (CurrentClass == NewClass)
+		{
+			return true;
+		}
+		if (CurrentClass != OldClass)
+		{
+			return false;
+		}
+		DelegateNode->DelegateReference.SetExternalMember(
+			DelegateNode->DelegateReference.GetMemberName(), NewClass);
+		DelegateNode->ReconstructNode();
+		return true;
+	}
+
+	return false;
 }
 
 TArray<FName> UBlueprintGraphEditor::ListComponentEvents(UActorComponent* Component) const
@@ -1533,7 +1629,7 @@ void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TA
 	}
 }
 
-UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<FBlueprintGraphPin>& ContextPins)
+UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<FBlueprintGraphPin>& ContextPins, UClass* DeclaringClass)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UBlueprintGraphEditor::ListAvailableNodes);
 
@@ -1582,6 +1678,51 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 						*UISpec.MenuName.ToString().Replace(TEXT(" "), TEXT("")));
 					if (NodeWithCategory.Equals(NameAndCategory, ESearchCase::CaseSensitive))
 					{
+						if (DeclaringClass)
+						{
+							// Blueprint actions are registered on the skeleton class; normalize DeclaringClass
+							// to skeleton so the comparison works regardless of which class variant is passed.
+							UClass* EffectiveDeclaringClass = FBlueprintEditorUtils::GetSkeletonClass(DeclaringClass);
+							if (!EffectiveDeclaringClass)
+							{
+								EffectiveDeclaringClass = DeclaringClass;
+							}
+							if (const UFunction* Func = Cast<UFunction>(ActionObject))
+							{
+								if (Func->GetOwnerClass() != EffectiveDeclaringClass)
+								{
+									continue;
+								}
+							}
+							else if (const UClass* ActionClass = Cast<UClass>(ActionObject))
+							{
+								if (ActionClass != DeclaringClass)
+								{
+									continue;
+								}
+							}
+							else if (const UBlueprint* ActionBlueprint = Cast<UBlueprint>(ActionObject))
+							{
+								// Blueprint-defined functions and delegates are keyed by UBlueprint* in the
+								// action registry. Compare against the skeleton class to handle both variants.
+								if (ActionBlueprint->SkeletonGeneratedClass != EffectiveDeclaringClass)
+								{
+									continue;
+								}
+							}
+							else if (const UBlueprintDelegateNodeSpawner* DelegateSpawner =
+								Cast<UBlueprintDelegateNodeSpawner>(Action))
+							{
+								if (const FMulticastDelegateProperty* DelegateProp =
+									DelegateSpawner->GetDelegateProperty())
+								{
+									if (DelegateProp->GetOwnerClass() != EffectiveDeclaringClass)
+									{
+										continue;
+									}
+								}
+							}
+						}
 						UEdGraphNode* SpawnedNode = Action->Invoke(Graph, BlueprintAction.GetBindings(), Location);
 						if (!SpawnedNode)
 						{
