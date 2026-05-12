@@ -15,6 +15,7 @@
 #include "Editor/RigVMEditorStyle.h"
 #include "Editor/RigVMGraphDetailCustomization.h"
 #include "Editor/RigVMVariableDetailCustomization.h"
+#include "Framework/Commands/GenericCommands.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetDebugUtilities.h"
@@ -868,6 +869,11 @@ void FRigVMEditorModule::GetNodeActionsContextMenuActions(TScriptInterface<IRigV
 			FindReferencesTooltip)
 			.SetCommandList(FindNodeFreferencesCommandList);
 	}
+
+	NodeActionsSection.AddMenuEntry(FGenericCommands::Get().Cut);
+	NodeActionsSection.AddMenuEntry(FGenericCommands::Get().Copy);
+	NodeActionsSection.AddMenuEntry(FGenericCommands::Get().Paste);
+	NodeActionsSection.AddMenuEntry(FGenericCommands::Get().Delete);
 }
 
 void FRigVMEditorModule::GetNodeWorkflowContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
