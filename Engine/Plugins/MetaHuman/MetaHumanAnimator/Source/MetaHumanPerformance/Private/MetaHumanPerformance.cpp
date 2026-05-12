@@ -3102,6 +3102,48 @@ USkeletalMesh* UMetaHumanPerformance::GetVisualizationMesh() const
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+int32 UMetaHumanPerformance::GetTotalPipelineStage() const
+{
+	// Audio is always single-stage.
+	if (InputType == EDataInputType::Audio)
+	{
+		return 1;
+	}
+
+	// MonoFootage: single-stage by default; body tracker can extend to 2 or 3.
+	if (InputType == EDataInputType::MonoFootage)
+	{
+		if (BodyTrackerMode == EMetaHumanBodyTrackerMode::None)
+		{
+			return 1;
+		}
+
+		// Body tracker module reports its final stage (0-based) after the
+		// first pipeline run. Until then, assume the worst-case 3 stages.
+		return BodyTrackerFinalPipelineStage > 0 ? BodyTrackerFinalPipelineStage + 1 : 3;
+	}
+
+	// DepthFootage: 1, 2, or 3 stages depending on SolveType / bSkipFiltering.
+	//   Preview      + skip filter -> Stage 0 only            = 1
+	//   Preview      + keep filter -> Stage 0 + Stage 2       = 2
+	//   Standard-ish + skip filter -> Stage 0 + Stage 1       = 2
+	//   Standard-ish + keep filter -> Stage 0 + Stage 1 + 2   = 3
+	const bool bSkipPostProcessing = (SolveType == ESolveType::Preview);
+
+	int32 NumStages = 1; // Stage 0 always runs
+	if (!bSkipPostProcessing)
+	{
+		++NumStages; // Stage 1
+	}
+
+	if (!bSkipFiltering)
+	{
+		++NumStages; // Stage 2
+	}
+
+	return NumStages;
+}
+
 USkeletalMesh* UMetaHumanPerformance::GetHeadMesh() const
 {
 	if (VisualizationObject && OnGetHeadMeshDelegate.IsBound())
