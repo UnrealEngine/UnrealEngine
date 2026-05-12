@@ -42,6 +42,7 @@ public:
 	TEDSOUTLINER_API virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 	/** Generate a context menu for this item. Only called if *only* this item is selected. */
 	TEDSOUTLINER_API virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner);
+	TEDSOUTLINER_API virtual void OnExpansionChanged() override;
 	/* End ISceneOutlinerTreeItem Implementation */
 
 	TEDSOUTLINER_API static const FSceneOutlinerTreeItemType Type;

@@ -2,6 +2,7 @@
 
 #include "Widgets/SceneOutlinerWidget.h"
 
+#include "EditorActorFolders.h"
 #include "ActorFolders/ActorFolderColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
@@ -24,13 +25,14 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
+#include "Framework/Application/SlateApplication.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "WorldTreeItem.h"
-#include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
@@ -143,6 +145,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	GetOnItemDoubleClick(Params);
 	GetOnCanPopulate(Params);
 	GetInitializeOptionsMenuExtender(Params, DataStorage);
+	GetExpansionStateBridge(Params);
 
 	const FTedsOutlinerModule& TedsOutlinerModule = FModuleManager::Get().LoadModuleChecked<FTedsOutlinerModule>(TedsOutlinerModuleName);
 	TSharedRef<ISceneOutliner> Outliner = TedsOutlinerModule.CreateTedsOutliner(InitOptions, Params);
@@ -700,6 +703,53 @@ void FTedsSceneOutlinerWidgetConstructor::GetInitializeOptionsMenuExtender(UE::E
 				NAME_None,
 				EUserInterfaceActionType::ToggleButton
 			);
+		});
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	using namespace UE::Editor::DataStorage;
+	
+	OutlinerParams.ExpansionStateBridge.SetExpansionState = ([](RowHandle Row, bool bIsExpanded)
+		{
+			if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			{
+				FFolderCompatibilityColumn* FolderColumn = Storage->GetColumn<FFolderCompatibilityColumn>(Row);
+				FTypedElementWorldColumn* WorldColumn = Storage->GetColumn<FTypedElementWorldColumn>(Row);
+				// Currently only folders handle expansion state via TEDS
+				if (FolderColumn && WorldColumn && WorldColumn->World.IsValid())
+				{
+					// Since folders are eventually going to use TEDS as the source of truth, we don't need sync procesors and tags. Just directly
+					// set the value via the API for now and eventually we can just directly add/remove the tag
+					FActorFolders::Get().SetIsFolderExpanded(*WorldColumn->World.Get(), FolderColumn->Folder, bIsExpanded);
+				}
+			}
+		});
+	
+	OutlinerParams.ExpansionStateBridge.GetExpansionState = ([](RowHandle Row) -> bool
+		{
+			if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			{
+				// Folders can directly check FExpandedInUITag right now
+				if (Storage->HasColumns<FFolderCompatibilityColumn>(Row))
+				{
+					return Storage->HasColumns<FExpandedInUITag>(Row);
+				}
+				// Actor have to check their default expansion state in the AActor class
+				else if (Storage->HasColumns<FTypedElementActorTag>(Row))
+				{
+					if (FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
+					{
+						if (AActor* Actor = Cast<AActor>(ObjectColumn->Object.Get()))
+						{
+							return Actor->bDefaultOutlinerExpansionState;
+						}
+					}
+				}
+			}
+			
+			// All other types are treated as expanded by default
+			return true;
 		});
 }
 

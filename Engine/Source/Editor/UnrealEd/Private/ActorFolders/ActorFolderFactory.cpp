@@ -25,7 +25,7 @@ void UTedsActorFolderFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvi
 
 	TableHandle Table = InDataStorage.RegisterTable(
 		UE::Editor::DataStorage::TTypedElementColumnTypeList<
-		FFolderTag, FFolderCompatibilityColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn, FSlateColorColumn>(),
+		FFolderTag, FFolderCompatibilityColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn, FSlateColorColumn, FExpandedInUITag>(),
 	GetActorFolderTableName());
 
 	// Actor folders are registered with TEDS Compat for proper undo/redo support, old FFolders are handled manually in UWorldFolders
