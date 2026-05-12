@@ -2,6 +2,8 @@
 
 #include "SVariablePicker.h"
 
+#include "HAL/IConsoleManager.h"
+#include "IAnimNextUncookedOnlyModule.h"
 #include "UncookedOnlyUtils.h"
 #include "Param/ParamType.h"
 #include "Param/ParamUtils.h"
@@ -15,6 +17,9 @@
 #include "Widgets/Input/SCheckBox.h"
 
 #define LOCTEXT_NAMESPACE "SVariablePicker"
+
+// Defined in UAFBindableValueCustomization.cpp.
+extern TAutoConsoleVariable<bool> CVarShowBindingGuids;
 
 namespace UE::UAF::Editor
 {
@@ -44,6 +49,7 @@ void SVariablePicker::Construct(const FArguments& InArgs)
 				SAssignNew(PropertyViewer, UE::PropertyViewer::SPropertyViewer)
 				.OnSelectionChanged(this, &SVariablePicker::HandleFieldPicked)
 				.OnGenerateContainer(this, &SVariablePicker::HandleGenerateContainer)
+				.OnGetPostSlot(this, &SVariablePicker::HandleGenerateFieldPostSlot)
 				.FieldIterator(FieldIterator.Get())
 				.FieldExpander(&FieldExpander)
 				.bShowSearchBox(true)
@@ -268,6 +274,52 @@ TSharedRef<SWidget> SVariablePicker::HandleGenerateContainer(UE::PropertyViewer:
 	}
 
 	return SNullWidget::NullWidget;
+}
+
+TSharedPtr<SWidget> SVariablePicker::HandleGenerateFieldPostSlot(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TArrayView<const FFieldVariant> InFields)
+{
+	if (!CVarShowBindingGuids.GetValueOnGameThread())
+	{
+		return nullptr;
+	}
+
+	// Only show GUIDs on top-level variable rows, not nested sub-property rows.
+	if (InFields.Num() != 1)
+	{
+		return nullptr;
+	}
+
+	const int32* ContainerIndexPtr = ContainerMap.Find(InHandle);
+	if (!ContainerIndexPtr || !CachedContainers.IsValidIndex(*ContainerIndexPtr))
+	{
+		return nullptr;
+	}
+
+	const FProperty* Property = InFields[0].Get<FProperty>();
+	if (!Property)
+	{
+		return nullptr;
+	}
+
+	const FContainerInfo& ContainerInfo = CachedContainers[*ContainerIndexPtr];
+	const UObject* Asset = ContainerInfo.AssetData.FastGetAsset();
+	if (!Asset)
+	{
+		// Avoid forcing a load just to display a debug GUID.
+		return nullptr;
+	}
+
+	const FGuid Guid = UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Property->GetFName(), Asset);
+	if (!Guid.IsValid())
+	{
+		return nullptr;
+	}
+
+	return SNew(STextBlock)
+		.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
+		.ColorAndOpacity(FLinearColor(0.6f, 0.6f, 0.6f))
+		.Margin(FMargin(8.0f, 0.0f, 4.0f, 0.0f))
+		.Text(FText::FromString(Guid.ToString()));
 }
 
 TArray<FFieldVariant> SVariablePicker::FFieldIterator::GetFields(const UStruct* Struct, const FName FieldName, const UStruct* ContainerStruct) const

@@ -75,6 +75,14 @@ struct FAnimNextVariableReference
 		return Object;
 	}
 
+#if WITH_EDITORONLY_DATA
+	// Get the cached GUID of the variable. May be invalid for legacy data not yet validated.
+	const FGuid& GetGuid() const
+	{
+		return CachedGuid;
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	// Check whether this can ever refer to a valid variable
 	bool IsNone() const
 	{

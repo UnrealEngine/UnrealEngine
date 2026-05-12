@@ -3,6 +3,7 @@
 #include "Common/SRigVMFunctionPicker.h"
 
 #include "AnimNextRigVMAsset.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Param/ParamType.h"
 #include "DetailLayoutBuilder.h"
@@ -17,6 +18,9 @@
 #include "Widgets/Input/SCheckBox.h"
 
 #define LOCTEXT_NAMESPACE "SRigVMFunctionPicker"
+
+// Defined in UAFBindableValueCustomization.cpp.
+extern TAutoConsoleVariable<bool> CVarShowBindingGuids;
 
 namespace UE::UAF::Editor
 {
@@ -36,6 +40,7 @@ class SRigVMFunctionRowWidget : public STableRow<TSharedPtr<SRigVMFunctionPicker
 		check(Entry.IsValid());
 
 		TSharedRef<SHorizontalBox> RowContent = SNew(SHorizontalBox);
+		RowContent->SetToolTipText(Entry->ToolTip);
 
 		// Return type icon — only for function entries
 		if (Entry->Type == SRigVMFunctionPicker::EEntryType::Function)
@@ -75,6 +80,22 @@ class SRigVMFunctionRowWidget : public STableRow<TSharedPtr<SRigVMFunctionPicker
 			.Text(Entry->Name)
 			.HighlightText(HighlightText)
 		];
+
+		// GUID (debug, gated by UAF.Editor.ShowBindingGuids). Only meaningful for function entries.
+		if (Entry->Type == SRigVMFunctionPicker::EEntryType::Function && CVarShowBindingGuids.GetValueOnGameThread())
+		{
+			TSharedPtr<SRigVMFunctionPicker::FFunctionEntry> FuncEntry = StaticCastSharedPtr<SRigVMFunctionPicker::FFunctionEntry>(Entry);
+			RowContent->AddSlot()
+			.AutoWidth()
+			.Padding(8.0f, 2.0f, 4.0f, 2.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
+				.ColorAndOpacity(FLinearColor(0.6f, 0.6f, 0.6f))
+				.Text(FText::FromString(FuncEntry->FunctionHeader.Variant.Guid.ToString()))
+			];
+		}
 
 		STableRow<TSharedPtr<SRigVMFunctionPicker::FEntry>>::Construct(
 			STableRow<TSharedPtr<SRigVMFunctionPicker::FEntry>>::FArguments()
@@ -366,7 +387,21 @@ void SRigVMFunctionPicker::RefreshEntries()
 
 			TSharedPtr<FFunctionEntry> FunctionEntry = MakeShared<FFunctionEntry>();
 			FunctionEntry->Name = FText::FromName(FunctionHeader.Name);
-			FunctionEntry->ToolTip = FunctionHeader.Description.Len() > 0 ? FText::FromString(FunctionHeader.Description) : FText::FromName(FunctionHeader.Name);
+			if (FunctionHeader.Description.Len() > 0)
+			{
+				FunctionEntry->ToolTip = FText::Format(
+					LOCTEXT("FunctionEntryTooltipWithDescription", "{0}\nAsset: {1}\n{2}"),
+					FText::FromName(FunctionHeader.Name),
+					FText::FromString(AssetExport.Key.GetObjectPathString()),
+					FText::FromString(FunctionHeader.Description));
+			}
+			else
+			{
+				FunctionEntry->ToolTip = FText::Format(
+					LOCTEXT("FunctionEntryTooltip", "{0}\nAsset: {1}"),
+					FText::FromName(FunctionHeader.Name),
+					FText::FromString(AssetExport.Key.GetObjectPathString()));
+			}
 			FunctionEntry->Icon = FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x"));
 			FunctionEntry->FunctionHeader = FunctionHeader;
 

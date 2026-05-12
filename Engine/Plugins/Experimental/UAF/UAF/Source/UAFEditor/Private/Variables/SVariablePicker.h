@@ -38,6 +38,8 @@ private:
 
 	TSharedRef<SWidget> HandleGenerateContainer(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TOptional<FText> InDisplayName);
 
+	TSharedPtr<SWidget> HandleGenerateFieldPostSlot(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TArrayView<const FFieldVariant> InFields);
+
 	// Returns true if TestType is directly compatible with any entry in Args.CompatibleTypes.
 	// Returns true unconditionally when CompatibleTypes is empty.
 	bool IsDirectlyCompatible(const FAnimNextParamType& TestType) const;

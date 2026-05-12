@@ -3,6 +3,7 @@
 #include "BindableValue/UAFBindableValueCustomization.h"
 
 #include "DetailWidgetRow.h"
+#include "HAL/IConsoleManager.h"
 #include "PropertyHandle.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
@@ -39,6 +40,14 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 
 #define LOCTEXT_NAMESPACE "UAFBindableValueCustomization"
+
+// Debug: when enabled, show variable and function GUIDs in the binding picker popup rows.
+// Defined here, extern-declared in SVariablePicker.cpp and SRigVMFunctionPicker.cpp.
+TAutoConsoleVariable<bool> CVarShowBindingGuids(
+	TEXT("UAF.Editor.ShowBindingGuids"),
+	false,
+	TEXT("If true, shows the GUIDs of variables and functions in the bindable value picker popup."),
+	ECVF_Default);
 
 namespace
 {
@@ -867,17 +876,42 @@ void FBindableValueCustomization::CustomizeHeader(
 							return true;
 						}
 						const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-						if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
+						const FUAFPropertyBinding* PropertyBinding = Base->GetBinding();
+						if (!PropertyBinding)
 						{
-							if (PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->SourceFunction.IsNone())
+							return false;
+						}
+
+						TStringBuilder<256> Builder;
+
+						if (PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->SourceFunction.IsNone())
+						{
+							Builder.Append(TEXT("Function: "));
+							Builder.Append(PropertyBinding->SourceFunction.GetEventName().ToString());
+							if (const UObject* Asset = PropertyBinding->SourceFunction.GetObject())
 							{
-								Result = FText::FromName(PropertyBinding->SourceFunction.GetEventName());
-							}
-							else if (!PropertyBinding->SourceVariable.IsNone())
-							{
-								Result = FText::FromName(PropertyBinding->SourceVariable.GetName());
+								Builder.Append(TEXT("\nAsset: "));
+								Builder.Append(Asset->GetPathName());
 							}
 						}
+						else if (!PropertyBinding->SourceVariable.IsNone())
+						{
+							Builder.Append(TEXT("Variable: "));
+							Builder.Append(PropertyBinding->SourceVariable.GetName().ToString());
+							if (PropertyBinding->SourceType == EUAFBindingSourceType::SubProperty
+								&& PropertyBinding->SubPropertyPath.NumSegments() > 0)
+							{
+								Builder.Append(TEXT("."));
+								Builder.Append(PropertyBinding->SubPropertyPath.ToString());
+							}
+							if (const UObject* Asset = PropertyBinding->SourceVariable.GetObject())
+							{
+								Builder.Append(TEXT("\nAsset: "));
+								Builder.Append(Asset->GetPathName());
+							}
+						}
+
+						Result = FText::FromString(Builder.ToString());
 						return false;
 					});
 				return Result;

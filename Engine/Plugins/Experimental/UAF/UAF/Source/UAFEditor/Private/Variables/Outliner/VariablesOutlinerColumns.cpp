@@ -3,6 +3,7 @@
 #include "VariablesOutlinerColumns.h"
 
 #include "AnimNextRigVMAssetEditorData.h"
+#include "IAnimNextUncookedOnlyModule.h"
 #include "DetailLayoutBuilder.h"
 #include "EditorUtils.h"
 #include "IAnimNextRigVMExportInterface.h"
@@ -494,6 +495,75 @@ const TSharedRef<SWidget> FVariablesOutlinerValueColumn::ConstructRowWidget(FSce
 	}
 	
 	return SNew(SVariablesOutlinerValue, *TreeItem, WeakSceneOutliner.Pin().ToSharedRef().Get(), Row);
+}
+
+FLazyName VariablesOutlinerGuid("Guid");
+
+FName FVariablesOutlinerGuidColumn::GetID()
+{
+	return VariablesOutlinerGuid;
+}
+
+SHeaderRow::FColumn::FArguments FVariablesOutlinerGuidColumn::ConstructHeaderRowColumn()
+{
+	return
+		SHeaderRow::Column(GetColumnID())
+		.FillWidth(1.0f)
+		.HAlignHeader(HAlign_Left)
+		.VAlignHeader(VAlign_Center)
+		.HAlignCell(HAlign_Fill)
+		.VAlignCell(VAlign_Center)
+		.ShouldGenerateEmptyWidgetForSpacing(false)
+		[
+			SNew(SBox)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Fill)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("GuidLabel", "GUID"))
+				.ToolTipText(LOCTEXT("GuidTooltip", "Stable GUID identifying this variable across renames"))
+			]
+		];
+}
+
+const TSharedRef<SWidget> FVariablesOutlinerGuidColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef Item, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
+{
+	if (Item->CastTo<FOutlinerAssetItem>() != nullptr)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	const FVariablesOutlinerEntryItem* TreeItem = Item->CastTo<FVariablesOutlinerEntryItem>();
+	if (TreeItem == nullptr)
+	{
+		return SNew(SBox);
+	}
+
+	const UAnimNextVariableEntry* VariableEntry = TreeItem->WeakEntry.Get();
+	const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(VariableEntry);
+	if (VariableInterface == nullptr)
+	{
+		return SNew(SBox);
+	}
+
+	const UUAFRigVMAsset* Asset = VariableEntry->GetTypedOuter<UUAFRigVMAsset>();
+	if (Asset == nullptr)
+	{
+		return SNew(SBox);
+	}
+
+	const FGuid Guid = UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(VariableInterface->GetVariableName(), Asset);
+
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Guid.IsValid() ? Guid.ToString() : TEXT("(invalid)")))
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.IsEnabled(Guid.IsValid())
+		];
 }
 
 }
