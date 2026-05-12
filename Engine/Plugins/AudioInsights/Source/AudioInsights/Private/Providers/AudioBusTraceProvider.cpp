@@ -24,7 +24,7 @@ namespace UE::Audio::Insights
 			const FSoftObjectPath SoftPath(InAssetPath);
 
 			TObjectPtr<UAudioBus> AudioBus = Cast<UAudioBus>(SoftPath.ResolveObject());
-			if (AudioBus == nullptr)
+			if (AudioBus == nullptr && !IsGarbageCollecting())
 			{
 				AudioBus = Cast<UAudioBus>(SoftPath.TryLoad());
 			}
