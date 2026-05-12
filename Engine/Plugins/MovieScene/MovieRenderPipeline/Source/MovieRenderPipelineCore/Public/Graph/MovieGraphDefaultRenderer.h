@@ -29,22 +29,25 @@ namespace UE::MovieGraph::DefaultRenderer
 	struct FMovieGraphTilingParams
 	{
 		// The number of pixels that the tiles overlap each other.
-		FVector2f OverlapPad;
-		// Size of the backbuffer in pixels
-		FIntPoint TileSize;
-		// Which tile index is this 
-		FIntPoint TileIndexes;
-		// How many tiles are there total
-		FIntPoint TileCount;
+		FVector2f OverlapPad = FVector2f::ZeroVector;
+
+		// The size of the backbuffer in pixels.
+		FIntPoint TileSize = FIntPoint(0, 0);
+
+		// The index of this tile.
+		FIntPoint TileIndexes = FIntPoint(0, 0);
+
+		// The number of tiles there are in total.
+		FIntPoint TileCount = FIntPoint(1, 1);
 	};
 
 	struct FMovieGraphSamplingParams
 	{
-		int32 TemporalSampleIndex;
-		int32 TemporalSampleCount;
-		int32 SpatialSampleIndex;
-		int32 SpatialSampleCount;
-		int32 SeedOffset;
+		int32 TemporalSampleIndex = 0;
+		int32 TemporalSampleCount = 1;
+		int32 SpatialSampleIndex = 0;
+		int32 SpatialSampleCount = 1;
+		int32 SeedOffset = 0;
 	};
 
 	struct FCameraInfo
