@@ -6416,8 +6416,6 @@ void UEditorTRSGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 		return;
 	}
 
-	bZeroCrossingDeltaScaleSwap = false;
-
 	constexpr bool bLogScale = UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::bLogScale;
 
 	bInInteraction = true;
@@ -6941,59 +6939,11 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 			}
 		}
 
-		// Check if this drag is coming right after 2+ scale axes with different sign crossed the zero (see below, where the flag is turned on)
-		if (bZeroCrossingDeltaScaleSwap)
-		{
-			InOutScaleDelta *= -1.0f;
-		}
-
-		bZeroCrossingDeltaScaleSwap = false;
-
-		uint8 StartNegativeScaleAxesCount = 0;
-		StartNegativeScaleAxesCount += StartObjectScale.X < 0;
-		StartNegativeScaleAxesCount += StartObjectScale.Y < 0;
-		StartNegativeScaleAxesCount += StartObjectScale.Z < 0;
-		const bool bUniformSign = StartNegativeScaleAxesCount == 3 || StartNegativeScaleAxesCount == 0;
-
-		if (!bUniformSign)
-		{
-			// How many scale axes will change sign after this delta is applied (2+ axes interaction)
-			uint8 AxesChangingSignCount = 0;
-			const FVector TargetScaleSign = TargetScale.GetSignVector();
-			const FVector StartScaleSign = StartObjectScale.GetSignVector();
-			AxesChangingSignCount += TargetScaleSign.X != StartScaleSign.X;
-			AxesChangingSignCount += TargetScaleSign.Y != StartScaleSign.Y;
-			AxesChangingSignCount += TargetScaleSign.Z != StartScaleSign.Z;
-			if (AxesChangingSignCount > 1)
-			{
-				// While scaling with different axes signs, if more than one axis crosses zero, we need to compensate scale
-				// delta sign to prevent values from oscillating around zero itself (see FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale).
-				// We perform this operation here, since we need to have some state knowledge about the drag operation. This operation is scheduled for the next drag.
-				bZeroCrossingDeltaScaleSwap = true;
-			}
-
-			const bool bSnapScaleEnabled = GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
-			if (bSnapScaleEnabled)
-			{
-				// Recovering from scaling down 2+ axes to zero and then back up, or zero crossing, when axes of starting scale have non-uniform
-				// signs, e.g. (-X, +Y, +Z) This happens when snapping is on, and scale can actually go to precisely zero.
-				uint8 CurrentZeroScaleAxesCount = 0;
-				CurrentZeroScaleAxesCount += CurrentObjectScale.X == 0;
-				CurrentZeroScaleAxesCount += CurrentObjectScale.Y == 0;
-				CurrentZeroScaleAxesCount += CurrentObjectScale.Z == 0;
-				if (CurrentZeroScaleAxesCount > 1)
-				{
-					InOutScaleDelta *= StartObjectScale.GetSignVector();
-
-					// In case of snapped zero crossing, we apply the swap right away
-					if (bZeroCrossingDeltaScaleSwap)
-					{
-						InOutScaleDelta*=-1.0f;
-						bZeroCrossingDeltaScaleSwap = false;
-					}
-				}
-			}
-		}
+		// The ratio formula (1+cum)/(1+prev) is sign-agnostic and naturally handles negative
+		// starting scales and zero crossing without needing the legacy sign-swap logic that was
+		// designed for absolute deltas. Multiplying the ratio by sign vectors or -1 corrupts it
+		// (e.g., a ratio of +1 becomes -1, producing Scale * (1 + (-1)) = 0).
+		ScaleSignModifier = FVector::OneVector;
 
 		UE_CLOGF(
 			UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::bLogScale,
