@@ -762,6 +762,8 @@ public:
     //-------------------------------------------------------------------------------------------------
     struct SExprCtx
     {
+        SExprCtx WithCompileTimeOnlyEffects() const { return With(EffectSets::Computes | EffectSets::Dictates); }
+
         SExprCtx With(EReturnContext NewReturnCtx) const { SExprCtx Temp = *this; Temp.ReturnContext = NewReturnCtx; return Temp; }
 
         SExprCtx With(EReferenceableContext NewReferenceableCtx) const { SExprCtx Temp = *this; Temp.ReferenceableContext = NewReferenceableCtx; return Temp; }
@@ -780,7 +782,7 @@ public:
         SExprCtx WithResultIsUsedAsType() const
         {
             return With(ResultIsUsedAsType)
-                .With(EffectSets::Computes)
+                .WithCompileTimeOnlyEffects()
                 .With(nullptr)
                 .With(NotInReferenceableContext)
                 .With(NotInSetContext);
@@ -789,7 +791,7 @@ public:
         SExprCtx WithResultIsUsedAsQualifier() const
         {
             return With(ResultIsUsedAsQualifier)
-                .With(EffectSets::Computes)
+                .WithCompileTimeOnlyEffects()
                 .With(nullptr).With(NotInReferenceableContext)
                 .With(NotInSetContext);
         }
@@ -818,7 +820,7 @@ public:
         SExprCtx WithResultIsCalledAsMacro() const
         {
             return With(ResultIsCalledAsMacro)
-                .With(EffectSets::Computes)
+                .WithCompileTimeOnlyEffects()
                 .With(nullptr)
                 .With(NotInReferenceableContext)
                 .With(NotInSetContext);
@@ -837,7 +839,7 @@ public:
         SExprCtx WithResultIsUsedAsAttribute(const CTypeBase* NewRequiredType) const
         {
             return With(ResultIsUsedAsAttribute)
-                .With(EffectSets::Computes)
+                .WithCompileTimeOnlyEffects()
                 .With(NewRequiredType)
                 .With(NotInReferenceableContext)
                 .With(NotInSetContext);
@@ -928,7 +930,7 @@ public:
             }
             else
             {
-                Temp.AllowedEffects.AllowedEffects = EffectSets::Reads;
+                Temp.AllowedEffects.AllowedEffects = EffectSets::Reads | EffectSets::Dictates;
             }
             return Temp;
         }
@@ -965,7 +967,7 @@ public:
 
         static SExprCtx Default() { return SExprCtx{}; }
 
-        SAllowedEffects AllowedEffects{EffectSets::Computes};
+        SAllowedEffects AllowedEffects{EffectSets::Computes | EffectSets::Dictates};
         EResultContext ResultContext{ResultIsUsed};
         EReturnContext ReturnContext{ReturnIsDisallowedDueToNoFunction};
         EReferenceableContext ReferenceableContext{NotInReferenceableContext};
@@ -6703,7 +6705,7 @@ private:
 
         // Analyze the abstract value subexpression.
         TSRef<CExpressionBase> AbstractValueAst = Clause.Exprs()[0];
-        if (TSPtr<CExpressionBase> NewAbstractValueAst = AnalyzeExpressionAst(AbstractValueAst, SExprCtx::Default().With(EffectSets::Computes).AllowReservedUnderscoreFunctionIdentifier()))
+        if (TSPtr<CExpressionBase> NewAbstractValueAst = AnalyzeExpressionAst(AbstractValueAst, SExprCtx{}.WithCompileTimeOnlyEffects().AllowReservedUnderscoreFunctionIdentifier()))
         {
             AbstractValueAst = Move(NewAbstractValueAst.AsRef());
         }
@@ -9608,7 +9610,7 @@ private:
             TGuardValue<const CTypeBase*> AttributeSelfGuard(_Context._Self, AttributeSelf);
 
             // Analyze the attribute.
-            if (TSPtr<CExpressionBase> NewAttributeExpr = AnalyzeExpressionAst(AttributeExprRef, ExprCtx.With(EffectSets::Computes)))
+            if (TSPtr<CExpressionBase> NewAttributeExpr = AnalyzeExpressionAst(AttributeExprRef, ExprCtx.WithCompileTimeOnlyEffects()))
             {
                 AttributeExprRef = Move(NewAttributeExpr);
             }
@@ -10644,13 +10646,13 @@ private:
             return &Expression.As<CExprIdentifierData>()->_DataDefinition == Definition.As<CExprDataDefinition>()->_DataMember;
         };
 
-        TSPtr<CExpressionBase> GetDefinition = AnalyzeExpressionAst(MaybeIdentifier, SExprCtx::Default());
+        TSPtr<CExpressionBase> GetDefinition = AnalyzeExpressionAst(MaybeIdentifier, SExprCtx{}.WithCompileTimeOnlyEffects());
         if (GetDefinition)
         {
             MaybeIdentifier = Move(GetDefinition);
         }
 
-        GetDefinition = AnalyzeExpressionAst(MaybeImmediate, SExprCtx::Default());
+        GetDefinition = AnalyzeExpressionAst(MaybeImmediate, SExprCtx{}.WithCompileTimeOnlyEffects());
         if (GetDefinition)
         {
             MaybeImmediate = Move(GetDefinition);
@@ -11820,7 +11822,7 @@ private:
         {
             return false;
         }
-        if (PositiveClass->_GeneralizedClass->_ConstructorEffects != EffectSets::Computes)
+        if ((PositiveClass->_GeneralizedClass->_ConstructorEffects & ~EffectSets::Dictates) != EffectSets::Computes)
         {
             return false;
         }
@@ -12108,6 +12110,18 @@ private:
                 Context,
                 Move(Qualifier)));
 
+            if (DataDefinition->_EnclosingScope.GetKind() == CScope::EKind::Class
+                && !static_cast<const CClass&>(DataDefinition->_EnclosingScope).IsStruct()
+                && ExprCtx.SetContext == NotInSetContext)
+            {
+                SEffectSet RequiredEffects = EffectSets::Dictates;
+                if (DataDefinition->HasPredictsAttribute() || IsLocalVar(*DataDefinition))
+                {
+                    RequiredEffects &= ~EffectSets::Dictates;
+                }
+                RequireEffects(*Result, RequiredEffects, ExprCtx.AllowedEffects, "data read");
+            }
+
             if (DataDefinition->IsVar())
             {
                 TSRef<CExpressionBase> IdentifierData = Result;
@@ -12118,12 +12132,7 @@ private:
 
                 if (ExprCtx.SetContext == NotInSetContext)
                 {
-                    SEffectSet RequiredEffects = EffectSets::Reads;
-                    if (DataDefinition->HasPredictsAttribute() || IsLocalVar(*DataDefinition))
-                    {
-                        RequiredEffects &= ~EffectSets::Dictates;
-                    }
-                    RequireEffects(*Result, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
+                    RequireEffects(*Result, EffectSets::Reads, ExprCtx.AllowedEffects, "mutable data read");
                 }
 
                 const bool bIsPredictsAccess =
@@ -17072,7 +17081,7 @@ private:
         const CTypeBase* ResultType = &_Program->_voidType;
         SExprCtx SubExprCtx = ExprCtx
             .WithResultIsIgnored()
-            .With(ExprCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Reads) | EffectSets::Decides);
+            .With(ExprCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Reads | EffectSets::Dictates) | EffectSets::Decides);
         {
             TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
             TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
@@ -17160,7 +17169,7 @@ private:
         {
             SExprCtx DomainCtx = ExprCtx
                 .WithResultIsIgnored()
-                .With(ExprCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Reads) | EffectSets::Decides);
+                .With(ExprCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Reads | EffectSets::Dictates) | EffectSets::Decides);
             for (TSRef<CExpressionBase> SubExpr : DomainExprs)
             {
                 if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, DomainCtx))
@@ -18809,7 +18818,7 @@ private:
                     
                     if (DataDefAst->_DataMember->IsLive())
                     {
-                        RightCtx = RightCtx.With(RightCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Allocates | EffectSets::Reads));
+                        RightCtx = RightCtx.With(RightCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Allocates | EffectSets::Reads | EffectSets::Dictates));
                     }
 
                     TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
@@ -20227,7 +20236,7 @@ private:
                 CCaptureControlScope* LiveScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
                 Set._LiveScope = LiveScope;
                 MaybeScopeGuard.Emplace(_Context._Scope, LiveScope);
-                RightExprCtx = RightExprCtx.With(EffectSets::Computes | EffectSets::Allocates | EffectSets::Reads);
+                RightExprCtx = RightExprCtx.With(EffectSets::Computes | EffectSets::Allocates | EffectSets::Reads | EffectSets::Dictates);
                 bIsLive = true;
             }
         }
@@ -20442,8 +20451,8 @@ private:
                     const CUnknownType* UnknownType = _Program->GetDefaultUnknownType();
                     return {ETypeTypesTag::NotFunction, UnknownType, UnknownType};
                 }
-                // For now, only support `<computes><reads>` functions in type position.
-                if (!(EffectSets::Computes | EffectSets::Reads).HasAll(FunctionType->GetEffects()))
+                // For now, only support `<computes><reads><dictates>` functions in type position.
+                if (!(EffectSets::Computes | EffectSets::Reads | EffectSets::Dictates).HasAll(FunctionType->GetEffects()))
                 {
                     const CUnknownType* UnknownType = _Program->GetDefaultUnknownType();
                     return {ETypeTypesTag::NotFunction, UnknownType, UnknownType};
