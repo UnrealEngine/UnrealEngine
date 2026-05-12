@@ -14,21 +14,21 @@ DEFINE_LOG_CATEGORY_STATIC(LogDataflowStaticMeshNodes, Log, All);
 
 class UStaticMesh;
 
+/*
+* Get a existing static mesh asset
+*/
 USTRUCT()
-struct FGetStaticMeshDataflowNode : public FDataflowNode
+struct FGetStaticMeshDataflowNode_v2 : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FGetStaticMeshDataflowNode, "StaticMesh", "General", "Static Mesh")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetStaticMeshDataflowNode_v2, "StaticMesh", "General", "Static Mesh")
 
 public:
+	FGetStaticMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
+private:
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DataflowOutput, DisplayName = "StaticMesh"))
 	TObjectPtr<const UStaticMesh> StaticMesh = nullptr;
-
-	UPROPERTY(EditAnywhere, Category = "Dataflow")
-	FName PropertyName = "StaticMesh";
-
-	FGetStaticMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
@@ -67,6 +67,34 @@ private:
 public:
 	FGetStaticMeshBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
+};
+
+/// DEPRECATED NODE SECTION
+
+/*
+* Get a existing static mesh asset
+* Note that this version of the node is deprecated, please use non deprecated version of the StaticMesh node
+*/
+USTRUCT(meta = (Deprecated = 5.8))
+struct FGetStaticMeshDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetStaticMeshDataflowNode, "StaticMesh", "General", "Static Mesh")
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DataflowOutput, DisplayName = "StaticMesh"))
+	TObjectPtr<const UStaticMesh> StaticMesh = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	FName PropertyName = "StaticMesh";
+
+	FGetStaticMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+	UE_API virtual bool SupportsAssetProperty(UObject* Asset) const override;
+	UE_API virtual void SetAssetProperty(UObject* Asset) override;
 };
 
 

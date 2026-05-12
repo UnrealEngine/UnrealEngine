@@ -9,10 +9,42 @@ namespace UE::Dataflow
 {
 	void RegisterStaticMeshNodes()
 	{
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetStaticMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetStaticMeshDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetStaticMeshBoundingBoxDataflowNode);
 
-		DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(UStaticMesh, FGetStaticMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(UStaticMesh, FGetStaticMeshDataflowNode_v2);
+
+		// deprecated 
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetStaticMeshDataflowNode);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////
+
+FGetStaticMeshDataflowNode_v2::FGetStaticMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&StaticMesh);
+}
+
+void FGetStaticMeshDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&StaticMesh))
+	{
+		SetValue(Context, StaticMesh, &StaticMesh);
+	}
+}
+
+bool FGetStaticMeshDataflowNode_v2::SupportsAssetProperty(UObject* Asset) const
+{
+	return (Cast<UStaticMesh>(Asset) != nullptr);
+}
+
+void FGetStaticMeshDataflowNode_v2::SetAssetProperty(UObject* Asset)
+{
+	if (UStaticMesh* StaticMeshAsset = Cast<UStaticMesh>(Asset))
+	{
+		StaticMesh = StaticMeshAsset;
 	}
 }
 
