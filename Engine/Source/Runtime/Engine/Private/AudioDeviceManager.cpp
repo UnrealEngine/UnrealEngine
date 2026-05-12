@@ -68,6 +68,15 @@ FAutoConsoleVariableRef CVarNeverMuteNonRealtimeAudioDevices(
 	TEXT("0: Not Disabled, 1: Disabled"),
 	ECVF_Default);
 
+#if WITH_EDITOR
+	static int32 GCVarForcePieClientsToShareAudio = 0;
+	FAutoConsoleVariableRef CVarForcePieClientsToShareAudio(
+		TEXT("au.ForcePieClientsToShareAudio"),
+		GCVarForcePieClientsToShareAudio,
+		TEXT("When set to 1, pie clients will always share audio devices instead of spawning a new one, ignoring the bCreateNewAudioDeviceForPlayInEditor setting."),
+		ECVF_Default);
+#endif
+
 static FString AudioMixerModuleNameHotfixCVar;
 static FString AudioMixerModuleNameHotfixCVarName = TEXT("au.AudioMixerModuleName");
 FAutoConsoleVariableRef CVarAudioMixerModuleNameCVar(
@@ -284,6 +293,11 @@ FAudioDeviceParams FAudioDeviceManager::GetDefaultParamsForNewWorld()
 	if (GIsEditor)
 	{
 		bCreateNewAudioDeviceForPlayInEditor = GetDefault<ULevelEditorMiscSettings>()->bCreateNewAudioDeviceForPlayInEditor;
+	}
+
+	if (GCVarForcePieClientsToShareAudio)
+	{
+		bCreateNewAudioDeviceForPlayInEditor = false;
 	}
 #endif
 

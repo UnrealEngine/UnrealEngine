@@ -764,12 +764,15 @@ FScopedTestSettings::FScopedTestSettings()
 	, RepGraphBandwidthThrottlingDisabled(TEXT("Net.RepGraph.DisableBandwithLimit"), 1)
 	, RandomNetUpdateDelayDisabled(TEXT("net.DisableRandomNetUpdateDelay"), 1)
 	, GameplayDebuggerDisabled(TEXT("GameplayDebugger.AutoCreateGameplayDebuggerManager"), 0)
+#if WITH_EDITOR
+	, ClientsShareAudioDevice(TEXT("au.ForcePieClientsToShareAudio"), 1)
+#endif
 {
 	NetDriverCreatedHandle = FWorldDelegates::OnNetDriverCreated.AddLambda([](UWorld* InWorld, UNetDriver* InNetDriver)
-		{
-			// Make sure NetDriver will tick every engine frame
-			InNetDriver->MaxNetTickRate = 0;
-		});
+	{
+		// Make sure NetDriver will tick every engine frame
+		InNetDriver->MaxNetTickRate = 0;
+	});
 }
 
 FScopedTestSettings::~FScopedTestSettings()
