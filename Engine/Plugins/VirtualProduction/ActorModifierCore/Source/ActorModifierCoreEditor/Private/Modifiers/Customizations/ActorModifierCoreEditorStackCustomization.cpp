@@ -212,7 +212,7 @@ void UActorModifierCoreEditorStackCustomization::CustomizeItemHeader(const FOper
 	const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
 
 	// Customize stack and modifier header
-	if (InItem->IsA<UActorModifierCoreBase>())
+	if (InItem->IsA<UActorModifierCoreBase>() && InItem->HasValue(0))
 	{
 		FBoolProperty* ModifierEnableProperty = FindFProperty<FBoolProperty>(UActorModifierCoreBase::StaticClass(), GET_MEMBER_NAME_CHECKED(UActorModifierCoreBase, bModifierEnabled));
 

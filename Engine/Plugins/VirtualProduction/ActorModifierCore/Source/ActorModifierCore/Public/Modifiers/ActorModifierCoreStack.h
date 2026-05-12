@@ -227,10 +227,6 @@ private:
 	/** INTERNAL USE ONLY, allows tickable modifier to mark themselves dirty when checking IsModifierDirtyable */
 	void TickModifier(float InDelta) const;
 
-	/** Unregister this stack to the subsystem when this actor is destroyed */
-	UFUNCTION()
-	void OnActorDestroyed(AActor* InActor);
-
 	/** Called when the modifier stack frozen has changed */
 	void OnModifierStackFrozenChanged();
 

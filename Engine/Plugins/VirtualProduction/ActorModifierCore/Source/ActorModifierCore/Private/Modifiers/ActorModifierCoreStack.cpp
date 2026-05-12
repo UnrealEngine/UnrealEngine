@@ -149,8 +149,6 @@ void UActorModifierCoreStack::OnModifierAdded(EActorModifierCoreEnableReason InR
 				// initialize events when actor changes
 				if (AActor* Actor = GetModifiedActor())
 				{
-					Actor->OnDestroyed.AddUniqueDynamic(this, &UActorModifierCoreStack::OnActorDestroyed);
-
 					if (USceneComponent* RootComponent = ModifiedActor->GetRootComponent())
 					{
 						if (!RootComponent->TransformUpdated.IsBoundToObject(this))
@@ -1490,12 +1488,6 @@ void UActorModifierCoreStack::OnModifierEnabled(EActorModifierCoreEnableReason I
 	}
 }
 
-void UActorModifierCoreStack::OnActorDestroyed(AActor*)
-{
-	// un-initialize this modifier stack
-	UninitializeModifier(EActorModifierCoreDisableReason::Destroyed);
-}
-
 void UActorModifierCoreStack::OnModifierStackFrozenChanged()
 {
 	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Modifier stack %ls"
@@ -1781,9 +1773,6 @@ void UActorModifierCoreStack::OnModifierRemoved(EActorModifierCoreDisableReason 
 			{
 				// unregister stack from actor in subsystem
 				Subsystem->UnregisterActorModifierStack(TargetActor);
-
-				// unbind actor event
-				TargetActor->OnDestroyed.RemoveAll(this);
 
 				if (USceneComponent* RootComponent = TargetActor->GetRootComponent())
 				{
