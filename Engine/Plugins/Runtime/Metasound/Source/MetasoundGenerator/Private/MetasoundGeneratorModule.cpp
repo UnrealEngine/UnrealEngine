@@ -24,33 +24,40 @@ static TAutoConsoleVariable<bool> CVarRecordActiveOperatorsToCsv(
 	TEXT("Record the name of each active Metasound when csv profiling is recording.")
 );
 
-static FAutoConsoleCommand CommandMetaSoundExperimentalOperatorPoolSetMaxNumOperators(
-	TEXT("au.MetaSound.Experimental.OperatorPool.SetMaxNumOperators"),
-	TEXT("Set the maximum number of operators in the MetaSound operator cache."),
-	FConsoleCommandWithArgsDelegate::CreateStatic([](const TArray< FString >& Args)
+namespace Metasound::Private
+{
+	static void ApplyOperatorPoolMaxNumOperators(int32 MaxNumOperators)
 	{
-		using namespace Metasound;
-
-		if (Args.Num() < 1)
-		{
-			return;
-		}
-
-		const int32 MaxNumOperators = FCString::Atoi(*Args[0]);
-
 		if (MaxNumOperators < 0)
 		{
 			return;
 		}
 
-		FMetasoundGeneratorModule& Module = FModuleManager::GetModuleChecked<FMetasoundGeneratorModule>("MetasoundGenerator");
-		TSharedPtr<FOperatorPool> OperatorPool = Module.GetOperatorPool();
+		FMetasoundGeneratorModule* Module = FModuleManager::GetModulePtr<FMetasoundGeneratorModule>("MetasoundGenerator");
+		if (!Module)
+		{
+			// Module not loaded yet. StartupModule re-applies the current cvar value once the pool exists.
+			return;
+		}
+
+		TSharedPtr<FOperatorPool> OperatorPool = Module->GetOperatorPool();
 		if (OperatorPool.IsValid())
 		{
 			OperatorPool->SetMaxNumOperators(static_cast<uint32>(MaxNumOperators));
 			UE_LOGF(LogMetasoundGenerator, Display, "Operator cache size set to %d operators.", MaxNumOperators);
 		}
-	})
+	}
+}
+
+static TAutoConsoleVariable<int32> CVarMetaSoundExperimentalOperatorPoolSetMaxNumOperators(
+	TEXT("au.MetaSound.Experimental.OperatorPool.SetMaxNumOperators"),
+	-1,
+	TEXT("Set the maximum number of operators in the MetaSound operator cache. -1 leaves the default unchanged; negative values are otherwise ignored."),
+	FConsoleVariableDelegate::CreateStatic([](IConsoleVariable* Var)
+	{
+		Metasound::Private::ApplyOperatorPoolMaxNumOperators(Var->GetInt());
+	}),
+	ECVF_Default
 );
 
 namespace Metasound
@@ -59,6 +66,10 @@ namespace Metasound
 	{
 		OperatorPool = MakeShared<FOperatorPool>();
 		OperatorInstanceCounterManager = MakeShared<FConcurrentInstanceCounterManager>(TEXT("MetaSound/Active_Generators"));
+
+		// The cvar may have been set from [ConsoleVariables] ini before this module loaded;
+		// at that point the OnChanged delegate ran with no pool to apply to. Re-apply now.
+		Private::ApplyOperatorPoolMaxNumOperators(CVarMetaSoundExperimentalOperatorPoolSetMaxNumOperators.GetValueOnAnyThread());
 
 #if CSV_PROFILER && !UE_BUILD_SHIPPING && METASOUND_OPERATORCACHEPROFILER_ENABLED
 		CsvEndFrameDelegateHandle = FCsvProfiler::Get()->OnCSVProfileEndFrame().AddLambda([WeakCounterManager = OperatorInstanceCounterManager.ToWeakPtr()]
