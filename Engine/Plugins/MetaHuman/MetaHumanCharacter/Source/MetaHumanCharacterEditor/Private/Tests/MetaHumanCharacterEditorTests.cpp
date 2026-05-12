@@ -1000,6 +1000,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterAutoRigServiceTest, "MetaHum
 
 bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 {
+	// EOS SDK reports an expected error during authentication when the user account doesn't have the
+	// 'friends_list' scope - the test does not require it, but the SDK still queries the block list.
+	AddExpectedError(TEXT("insufficient_scopes"), EAutomationExpectedMessageFlags::Contains, 0);
+
 	// Create a transient world where we can spawn an actor
 	FScopedTestWorld TestWorld;
 	UTEST_NOT_NULL_EXPR(TestWorld.World);
