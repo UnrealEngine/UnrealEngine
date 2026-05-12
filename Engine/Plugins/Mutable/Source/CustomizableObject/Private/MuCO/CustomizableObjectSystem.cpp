@@ -2746,7 +2746,7 @@ namespace impl
 			const int32 ParameterCount = Operation->Parameters->Values.Num();
 			for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
 			{
-				auto AddToPrerequisites = [&Prerequisites](USkeletalMesh* SkeletalMesh) -> void
+				auto AddToPrerequisites = [SystemPrivate, &Prerequisites](USkeletalMesh* SkeletalMesh) -> void
 				{
 					// If the skeletal mesh is compiling wait for it to be done before proceeding
 					if (SkeletalMesh && SkeletalMesh->IsCompiling())
@@ -2754,7 +2754,11 @@ namespace impl
 						UE::Tasks::FTaskEvent Event { UE_SOURCE_LOCATION };
 						Prerequisites.Add(Event);
 
-						ExecuteOnGameThread(TEXT("FinishMeshCompilation"), [Event, SkeletalMesh = TStrongObjectPtr(SkeletalMesh)]() mutable
+						SystemPrivate->MutableTaskGraph.AddGameThreadTask(TEXT("FinishMeshCompilation"), 
+						[
+							Event, 
+							SkeletalMesh = TStrongObjectPtr(SkeletalMesh)
+						](float) mutable
 						{
 							FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh.Get() });
 							Event.Trigger();
