@@ -49,6 +49,18 @@ public:
 	virtual bool WantsToActivate(const FMouseInputData& InMouseInput, const bool bInMouseHitKeyFrame) const = 0;
 
 	/**
+	 * Determines whether the tool factory wishes to activate a tool from a mouse double-click.
+	 *
+	 * @param InMouseInput A reference to the data describing the current mouse input, including position and state.
+	 * @param bInMouseHitKeyFrame Indicates whether the mouse hit is on a frame that contains a key.
+	 * @return True if the tool factory wants to activate a tool in response to the mouse double-click; otherwise false.
+	 */
+	virtual bool WantsToActivateOnDoubleClick(const FMouseInputData& InMouseInput, const bool bInMouseHitKeyFrame) const
+	{
+		return false;
+	}
+
+	/**
 	 * Creates a new instance of the tool for the specified timeline.
 	 *
 	 * @param InTimeline A reference to the toolable timeline for which the tool instance is created.

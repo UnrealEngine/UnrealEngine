@@ -27,6 +27,11 @@ bool FSimpleViewRetimeToolFactory::WantsToActivate(const FMouseInputData& InMous
 		&& InMouseInput.PointerEvent.IsShiftDown();
 }
 
+bool FSimpleViewRetimeToolFactory::WantsToActivateOnDoubleClick(const FMouseInputData& InMouseInput, const bool bInMouseHitKeyFrame) const
+{
+	return InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton;
+}
+
 TSharedRef<FToolableTimelineBaseTool> FSimpleViewRetimeToolFactory::CreateTool(FToolableTimeline& InTimeline) const
 {
 	return MakeShared<FSimpleViewRetimeTool>(InTimeline.AsShared());

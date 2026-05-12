@@ -24,6 +24,7 @@ public:
 	virtual float GetPriority() const override;
 	virtual bool RequiresDragThresholdToActivate() const override { return true; }
 	virtual bool WantsToActivate(const ToolableTimeline::FMouseInputData& InMouseInput, const bool bInMouseHitKeyFrame) const override;
+	virtual bool WantsToActivateOnDoubleClick(const ToolableTimeline::FMouseInputData& InMouseInput, const bool bInMouseHitKeyFrame) const override;
 	virtual TSharedRef<ToolableTimeline::FToolableTimelineBaseTool> CreateTool(ToolableTimeline::FToolableTimeline& InTimeline) const override;
 	//~ End ToolableTimeline::IToolableTimelineToolFactory
 };
