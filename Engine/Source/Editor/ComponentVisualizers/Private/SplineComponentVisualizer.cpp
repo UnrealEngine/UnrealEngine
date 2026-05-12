@@ -15,6 +15,7 @@
 #include "Styling/AppStyle.h"
 #include "UnrealWidgetFwd.h"
 #include "Editor.h"
+#include "Selection.h"
 #include "EditorViewportClient.h"
 #include "EditorViewportCommands.h"
 #include "LevelEditorActions.h"
@@ -62,6 +63,13 @@ namespace SplineComponentVisualizerLocals
 		TEXT("SplineComponentVisualizer.RebuildPDICacheEveryFrame"),
 		GRebuildPDICacheEveryFrame,
 		TEXT("When true, the spline is fully resampled for rendering every frame. Otherwise, the cache is invalidated only when necessary.")
+	);
+
+	bool GIgnoreSpuriousDeselect = true;
+	FAutoConsoleVariableRef CVarIgnoreSpuriousDeselect(
+		TEXT("SplineComponentVisualizer.IgnoreSpuriousDeselect"),
+		GIgnoreSpuriousDeselect,
+		TEXT("When true, OnDeselectedInEditor ignores deselect broadcasts whose component we are no longer editing or that is still in the editor's selection set. Set false to restore the prior unconditional EndEditing.")
 	);
 	
 	bool IsEnabledForSpline(const USplineComponent* InSplineComponent)
@@ -1621,8 +1629,19 @@ bool FSplineComponentVisualizer::HandleInputDelta(FEditorViewportClient* Viewpor
 	}
 	else
 	{
-		// Transform the spline keys using an EPropertyChangeType::Interactive change. Later on, at the end of mouse tracking, a non-interactive change will be notified via void TrackingStopped :
-		bInputHandled = TransformSelectedKeys(EPropertyChangeType::Interactive, DeltaTranslate, DeltaRotate, DeltaScale);
+		const bool bHasLastKey = SelectionState->GetLastKeyIndexSelected() != INDEX_NONE;
+		const bool bHasSelectedKeys = SelectionState->GetSelectedKeys().Num() > 0;
+		if (bHasLastKey && bHasSelectedKeys)
+		{
+			// Transform the spline keys using an EPropertyChangeType::Interactive change. Later on, at the end of mouse tracking, a non-interactive change will be notified via void TrackingStopped :
+			bInputHandled = TransformSelectedKeys(EPropertyChangeType::Interactive, DeltaTranslate, DeltaRotate, DeltaScale);
+		}
+		else if (bHasLastKey != bHasSelectedKeys)
+		{
+			// One half of the selection is set, the other isn't. Reconcile -- TransformSelectedKeys would assert.
+			UE_LOG(LogSplineComponentVisualizer, Log, TEXT("Stale selection drift at TransformSelectedKeys gate -- clearing"));
+			ChangeSelectionState(INDEX_NONE, false);
+		}
 	}
 	
 	if (bInputHandled)
@@ -4440,6 +4459,22 @@ void FSplineComponentVisualizer::CreateSplineGeneratorPanel()
 
 void FSplineComponentVisualizer::OnDeselectedInEditor(TObjectPtr<USplineComponent> SplineComponent)
 {
+	if (SplineComponentVisualizerLocals::GIgnoreSpuriousDeselect && SplineComponent)
+	{
+		// Broadcast is for a component we've already moved past. HandleProxyForComponentVis updates our
+		// path before queued deselect notifications fire for the previously-edited spline.
+		if (SplineComponent != GetEditedSplineComponent())
+		{
+			return;
+		}
+
+		// Component is still in the editor's selection set -- transient deselect-then-reselect cycle.
+		if (GEditor && GEditor->GetSelectedComponents()->IsSelected(SplineComponent))
+		{
+			return;
+		}
+	}
+
 	if (DeselectedInEditorDelegateHandle.IsValid() && SplineComponent)
 	{
 		SplineComponent->OnDeselectedInEditor.Remove(DeselectedInEditorDelegateHandle);
