@@ -1468,7 +1468,7 @@ void USkinnedMeshComponent::UpdateSkinWeightProfileReadbackIfNeeded(int32 LODInd
 		// If a real GPU readback is going to fire, register stream-out protection so the
 		// underlying VB resource isn't replaced out from under the captured BaseBuffer*
 		// before the RT lambda runs EnqueueCopy.
-		if (SkinWeightProfilesData.ShouldEnqueueGPUReadback())
+		if (IStreamingManager::Get_Concurrent() && IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh) && SkinWeightProfilesData.ShouldEnqueueGPUReadback())
 		{
 			IRenderAssetStreamingManager& RAMgr = IStreamingManager::Get().GetRenderAssetStreamingManager();
 			if (!RAMgr.TryRegisterStreamOutProtectedAsset(Asset))

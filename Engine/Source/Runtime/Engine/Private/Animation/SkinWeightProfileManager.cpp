@@ -585,16 +585,24 @@ void FSkinWeightProfileManagerAsyncTask::DoTask(ENamedThreads::Type CurrentThrea
 					{
 						if (SkinweightData.IsPendingReadback())
 						{
-							// Atomically test "no pending streaming op" and protect against
-							// StreamOut for the duration of the readback. 
-							USkeletalMesh* MutableMesh = const_cast<USkeletalMesh*>(SkeletalMesh);
-							IRenderAssetStreamingManager& RAMgr = IStreamingManager::Get().GetRenderAssetStreamingManager();
-							if (RAMgr.TryRegisterStreamOutProtectedAsset(MutableMesh))
+							if (!IStreamingManager::Get_Concurrent() || !IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh))
 							{
 								SkinweightData.EnqueueGPUReadback();
-								Owner->RegisterStreamOutProtection_AsyncSafe(MutableMesh);
 							}
-							// else: pending streaming op in flight; leave status at None and retry next tick.
+							else
+							{
+								// Atomically test "no pending streaming op" and protect against
+								// StreamOut for the duration of the readback. 
+								USkeletalMesh* MutableMesh = const_cast<USkeletalMesh*>(SkeletalMesh);
+								IRenderAssetStreamingManager& RAMgr = IStreamingManager::Get().GetRenderAssetStreamingManager();
+								if (RAMgr.TryRegisterStreamOutProtectedAsset(MutableMesh))
+								{
+									SkinweightData.EnqueueGPUReadback();
+									Owner->RegisterStreamOutProtection_AsyncSafe(MutableMesh);
+								}
+								// else: pending streaming op in flight; leave status at None and retry next tick.
+							}
+							
 						}
 						else if (SkinweightData.IsGPUReadbackFinished())
 						{
