@@ -63,7 +63,7 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="cancellationToken">Cancellation token.</param>
 		/// <returns>A list of metric entries.</returns>
 		[HttpGet]
-		[Route("/api/v1/buildhealth/performancetrends/metrics")]
+		[Route("/api/v1/performancetrends/metrics")]
 		[ProducesResponseType(typeof(List<PerformanceTrendTelemetry>), StatusCodes.Status200OK)]
 		public async Task<IActionResult> GetPerformanceMetricsAsync([FromQuery] string type, [FromQuery] string[] streams, [FromQuery] int count = 100, [FromQuery] string? testProject = null, [FromQuery] string? testIdentity = null, [FromQuery] string[]? testTypes = null, [FromQuery] string[]? platforms = null, [FromQuery] int? startCommitIdOrdered = null, [FromQuery] int? endCommitIdOrdered = null, CancellationToken cancellationToken = default)
 		{
@@ -127,7 +127,7 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="cancellationToken">The token to use throughout.</param>
 		/// <returns>Test projects and their possible summary table types.</returns>
 		[HttpGet]
-		[Route("/api/v1/buildhealth/performancetrends/testprojects")]
+		[Route("/api/v1/performancetrends/testprojects")]
 		public async Task<ActionResult<List<TestProjectResponse>>> GetPerformanceTestProjectsAsync([FromQuery] bool excludeOrphanedSummaryTypes = true, [FromQuery] string[]? streams = null, CancellationToken cancellationToken = default)
 		{
 			// Determine authorized streams if explicit filter is provided
@@ -183,7 +183,7 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="cancellationToken">The cancellation token to use throughout.</param>
 		/// <returns>A list of all the distinct platforms for a summary metricSummaryType, given the filter criteria.</returns>
 		[HttpGet]
-		[Route("/api/v1/buildhealth/performancetrends/platforms")]
+		[Route("/api/v1/performancetrends/platforms")]
 		public async Task<ActionResult<List<TestProjectPlatformResponse>>> GetPlatformsAsync([FromQuery] string metricSummaryType, [FromQuery] string[] streams, [FromQuery] string? testProject = null, [FromQuery] string? testIdentity = null, [FromQuery] string[]? testTypes = null, CancellationToken cancellationToken = default)
 		{
 			if (String.IsNullOrEmpty(metricSummaryType))
@@ -254,7 +254,7 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="cancellationToken">The cancellation token to use throughout.</param>
 		/// <returns>An ascending ordered list of all the distinct commits for a summary metricSummaryType, given the filter criteria and where the commit id is not <see cref="HordeContextTelemetryRecord.InvalidCommitId"/>.</returns>
 		[HttpGet]
-		[Route("/api/v1/buildhealth/performancetrends/commits")]
+		[Route("/api/v1/performancetrends/commits")]
 		public async Task<ActionResult<List<TestProjectCommitResponse>>> GetCommitsAsync([FromQuery] string metricSummaryType, [FromQuery] string[] streams, [FromQuery] string? testProject = null, [FromQuery] string? testIdentity = null, [FromQuery] string[]? testTypes = null, [FromQuery] string[]? platforms = null, CancellationToken cancellationToken = default)
 		{
 			if (String.IsNullOrEmpty(metricSummaryType))
@@ -323,7 +323,7 @@ namespace HordeServer.PerformanceTrends
 		/// </summary>
 		/// <returns>A list of all the performance trend types that this server supports.</returns>
 		[HttpGet]
-		[Route("/api/v1/buildhealth/performancetrends/types")]
+		[Route("/api/v1/performancetrends/types")]
 		public ActionResult<List<string>> GetPerformanceTrendTypes()
 		{
 			return _performanceTrendsService.GetPerformanceTrendTypes();
@@ -341,7 +341,7 @@ namespace HordeServer.PerformanceTrends
 		/// <returns>The newly created budget if successful.</returns>
 		/// <remarks>The requesting user will become the implicit owner of the new budget.</remarks>
 		[HttpPost]
-		[Route("/api/v1/buildhealth/performancetrends/budgets")]
+		[Route("/api/v1/performancetrends/budgets")]
 		[ProducesResponseType(typeof(PerformanceBudgetResponse), 200)]
 		public async Task<ActionResult<PerformanceBudgetResponse>?> AddPerformanceBudgetAsync([FromBody] PerformanceBudgetAddRequest request, CancellationToken cancellationToken = default)
 		{
@@ -393,7 +393,7 @@ namespace HordeServer.PerformanceTrends
 		/// <returns>The updated budget if successful.</returns>
 		/// <remarks>Users can only update budgets that don't have an owner, ones they own, or any budget if they are an admin.</remarks>
 		[HttpPut]
-		[Route("/api/v1/buildhealth/performancetrends/budgets/{budgetId}")]
+		[Route("/api/v1/performancetrends/budgets/{budgetId}")]
 		[ProducesResponseType(typeof(PerformanceBudgetResponse), 200)]
 		public async Task<ActionResult<PerformanceBudgetResponse>?> UpdatePerformanceBudgetAsync(PerformanceBudgetId budgetId, [FromBody] PerformanceBudgetUpdateRequest request, CancellationToken cancellationToken = default)
 		{
@@ -448,7 +448,7 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
 		/// <returns>The budget if found.</returns>
 		[HttpGet]
-		[Route("/api/v1/buildhealth/performancetrends/budgets/{budgetId}")]
+		[Route("/api/v1/performancetrends/budgets/{budgetId}")]
 		[ProducesResponseType(typeof(PerformanceBudgetResponse), 200)]
 		public async Task<ActionResult<PerformanceBudgetResponse>?> GetPerformanceBudgetAsync(PerformanceBudgetId budgetId, CancellationToken cancellationToken = default)
 		{
@@ -477,7 +477,7 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
 		/// <returns>A list of matching budget groups.</returns>
 		[HttpGet]
-		[Route("/api/v1/buildhealth/performancetrends/budgets")]
+		[Route("/api/v1/performancetrends/budgets")]
 		[ProducesResponseType(typeof(List<PerformanceBudgetResponse>), 200)]
 		public async Task<ActionResult<List<PerformanceBudgetResponse>>> GetPerformanceBudgetsAsync([FromQuery] string computedStream, [FromQuery] string? testProject = null, [FromQuery] string? platform = null, CancellationToken cancellationToken = default)
 		{
@@ -508,7 +508,7 @@ namespace HordeServer.PerformanceTrends
 		/// <returns>Ok if successful.</returns>
 		/// <remarks>Users can only delete budgets that don't have an owner, ones they own, or any budget if they are an admin.</remarks>
 		[HttpDelete]
-		[Route("/api/v1/buildhealth/performancetrends/budgets/{budgetId}")]
+		[Route("/api/v1/performancetrends/budgets/{budgetId}")]
 		public async Task<ActionResult> DeletePerformanceBudgetAsync(PerformanceBudgetId budgetId, CancellationToken cancellationToken = default)
 		{
 			// Verify budget exists
