@@ -669,12 +669,12 @@ void FAnimModel_AnimSequenceBase::UpdateRange()
 	}
 }
 
-bool FAnimModel_AnimSequenceBase::IsNotifiesTimingElementDisplayEnabled(ENotifyTimingElementType::Type ElementType) const
+bool FAnimModel_AnimSequenceBase::IsNotifiesTimingElementDisplayEnabled(ETimingElementType::Type ElementType) const
 {
 	return NotifiesTimingElementNodeDisplayFlags[ElementType];
 }
 
-void FAnimModel_AnimSequenceBase::ToggleNotifiesTimingElementDisplayEnabled(ENotifyTimingElementType::Type ElementType)
+void FAnimModel_AnimSequenceBase::ToggleNotifiesTimingElementDisplayEnabled(ETimingElementType::Type ElementType)
 {
 	NotifiesTimingElementNodeDisplayFlags[ElementType] = !NotifiesTimingElementNodeDisplayFlags[ElementType];
 }
