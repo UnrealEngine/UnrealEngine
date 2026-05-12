@@ -1561,7 +1561,9 @@ void AInstancedActorsManager::UnregisterInstanceDatasComponent(UInstancedStaticM
 void AInstancedActorsManager::CreateISMComponents(const FInstancedActorsVisualizationDesc& VisualizationDesc, FConstSharedStruct SharedSettings
 	, TArray<TObjectPtr<UInstancedStaticMeshComponent>>& OutComponents, const bool bEditorPreviewISMCs)
 {
-	const bool bEnableInstanceCollision = IsNetMode(NM_DedicatedServer) ? UE::InstancedActors::CVars::bInstanceCollisionsOnServer : UE::InstancedActors::CVars::bInstanceCollisionsOnClient;
+	const bool bEnableInstanceCollision = (GetNetMode() == NM_Client) 
+		? UE::InstancedActors::CVars::bInstanceCollisionsOnClient
+		: UE::InstancedActors::CVars::bInstanceCollisionsOnServer;
 
 	const FInstancedActorsSettings* Settings = SharedSettings.GetPtr<const FInstancedActorsSettings>();
 
