@@ -23,6 +23,7 @@
 #include "IO/IoContainerHeader.h"
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
+#include "Misc/PathTypes.h"
 #include "Serialization/PackageStore.h"
 #include "IasCache.h"
 #include "Logging/StructuredLog.h"
@@ -103,6 +104,30 @@ bool IsPackageStreamingEnabled()
 #else
 	static bool bPackageStreamingEnabled = FParse::Param(FCommandLine::Get(), TEXT("iax.PackageStreamingEnabled"));
 	return bPackageStreamingEnabled || GIaxPackageStreamingEnabled;
+#endif
+}
+
+///////////////////////////////////////////////////////////////////////////////
+bool IsIasEnabled()
+{
+#if UE_BUILD_SHIPPING
+	return true;
+#else
+	bool bEnabled = true;
+#if WITH_EDITOR
+	static const bool bEnabledInEditor = []
+	{
+		bool bConfigValue = false;
+		if (GConfig)
+		{
+			GConfig->GetBool(TEXT("Ias"), TEXT("EnableInEditor"), bConfigValue, GEngineIni);
+		}
+		return bConfigValue;
+	}();
+	bEnabled = bEnabledInEditor;
+#endif // WITH_EDITOR
+	static bool bNoIas = FParse::Param(FCommandLine::Get(), TEXT("NoIas"));
+	return bEnabled && !bNoIas;
 #endif
 }
 
@@ -278,83 +303,6 @@ FIoStatus FOnDemandIoStore::Initialize()
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 
-#if 0
-	OnMountPakHandle = FCoreInternalDelegates::GetOnPakMountOperation().AddLambda(
-		[this](EMountOperation Operation, const TCHAR* ContainerPath, int32 Order) -> void
-		{
-			IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
-			const FString OnDemandTocPath = FPathViews::ChangeExtension(ContainerPath, *FOnDemandToc::FileExt);
-
-			if (Ipf.FileExists(*OnDemandTocPath) == false)
-			{
-				return;
-			}
-
-			switch (Operation)
-			{
-			case EMountOperation::Mount:
-			{
-				UE::FManualResetEvent DoneEvent;
-				Mount(FOnDemandMountArgs
-				{
-					.MountId = OnDemandTocPath,
-					.FilePath = OnDemandTocPath
-				},
-				[&DoneEvent](TIoStatusOr<FOnDemandMountResult> Result)
-				{
-					UE_CLOGF(!Result.IsOk(), LogIoStoreOnDemand, Error,
-						"Failed to mount container, reason '%ls'", *Result.Status().ToString());
-					DoneEvent.Notify();
-				});
-				DoneEvent.Wait();
-				break;
-			}
-			case EMountOperation::Unmount:
-			{
-				const FIoStatus Status = Unmount(OnDemandTocPath);
-				UE_CLOGF(!Status.IsOk(), LogIoStoreOnDemand, Error,
-					"Failed to unmount container, reason '%ls'", *Status.ToString());
-				break;
-			}
-			default:
-				checkNoEntry();
-			}
-		}
-	);
-
-	{
-		FCurrentlyMountedPaksDelegate& Delegate = FCoreInternalDelegates::GetCurrentlyMountedPaksDelegate();
-		if (Delegate.IsBound())
-		{
-			IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
-			TArray<FMountedPakInfo> PakInfo = Delegate.Execute();
-			for (const FMountedPakInfo& Info : PakInfo)
-			{
-				check(Info.PakFile != nullptr);
-				const FString OnDemandTocPath = FPathViews::ChangeExtension(Info.PakFile->PakGetPakFilename(), *FOnDemandToc::FileExt);
-				if (Ipf.FileExists(*OnDemandTocPath))
-				{
-					FSharedMountRequest MountRequest = MakeShared<FMountRequest>();
-					MountRequest->Args = FOnDemandMountArgs
-					{
-						.MountId	= OnDemandTocPath,
-						.FilePath	= OnDemandTocPath
-					};
-					MountRequest->OnCompleted = [](TIoStatusOr<FOnDemandMountResult> Result)
-					{
-						UE_CLOGF(!Result.IsOk(), LogIoStoreOnDemand, Error, "Failed to mount container, reason '%ls'",
-							*Result.Status().ToString());
-					};
-					MountRequests.Add(MoveTemp(MountRequest));
-				}
-			}
-
-			// Process mount requests synchronously at startup
-			TickLoop();
-		}
-	}
-#endif
-
 	TIoStatusOr<FOnDemandInstallCacheConfig> InstallCacheConfig = Config::TryParseInstallCacheConfig(FCommandLine::Get());
 
 	FIoStatus InstallCacheStatus = InstallCacheConfig.IsOk() ?
@@ -446,128 +394,98 @@ FIoStatus FOnDemandIoStore::Initialize()
 
 FIoStatus FOnDemandIoStore::InitializePostHotfix()
 {
-	const TCHAR* CommandLine = FCommandLine::Get();
-
-	TIoStatusOr<FOnDemandIoStoreConfig> ConfigStatus = Config::TryParseConfig(CommandLine);
-	if (ConfigStatus.IsOk() == false)
+	FOnDemandIoStoreConfig Config;
+	if (TIoStatusOr<FOnDemandIoStoreConfig> Status = Config::TryParseConfig(FCommandLine::Get()); Status.IsOk())
 	{
-		// Temporary solution: Delete the ias cache directory if the game hasn't been configured to use IAS
-		if (FPaths::HasProjectPersistentDownloadDir())
-		{
-			TStringBuilder<256> CachePath;
-			CachePath << FPaths::ProjectPersistentDownloadDir();
-			FPathViews::Append(CachePath, TEXTVIEW("ias"));
+		Config = Status.ConsumeValueOrDie();
+	}
+	else
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to parse config, reason '%ls'", *Status.Status().ToString());
+	}
 
-			IFileManager& Ifm = IFileManager::Get();
-			if (Ifm.DirectoryExists(CachePath.ToString()))
+	bool bFirstAttempt = false;
+	if (FIoStatus Status = LoadDefaultHttpCertificates(bFirstAttempt); !Status.IsOk())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load certificates, reason '%ls'", *Status.ToString());
+	}
+
+	for (const FOnDemandHostGroupConfig& HostConfig : Config.HostConfigs)
+	{
+		if (FIoStatus Status = FHttpIoDispatcher::RegisterHostGroup(HostConfig.HostGroupName, HostConfig.Urls); !Status.IsOk())
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to register host group, reason '%ls'", *Status.ToString());
+		}
+	}
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Using per container TOCs=%ls", Config.bUsePerContainerTocs ? TEXT("True") : TEXT("False"));
+	if (Config.bUsePerContainerTocs)
+	{
+		OnMountPakHandle = FCoreInternalDelegates::GetOnPakMountOperation().AddLambda(
+			[this](EMountOperation Operation, const TCHAR* ContainerPath, int32 Order) -> void
 			{
-				Ifm.DeleteDirectory(CachePath.ToString(), false, true);
+				IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
+				const FString OnDemandTocPath = FPathViews::ChangeExtension(ContainerPath, *FOnDemandToc::FileExt);
+
+				if (Ipf.FileExists(*OnDemandTocPath) == false)
+				{
+					return;
+				}
+
+				switch (Operation)
+				{
+				case EMountOperation::Mount:
+				{
+					UE::FManualResetEvent DoneEvent;
+					Mount(FOnDemandMountArgs
+					{
+						.MountId = OnDemandTocPath,
+						.FilePath = OnDemandTocPath
+					},
+					[&DoneEvent](TIoStatusOr<FOnDemandMountResult> Result)
+					{
+						UE_CLOGF(!Result.IsOk(), LogIoStoreOnDemand, Error,
+							"Failed to mount container, reason '%ls'", *Result.Status().ToString());
+						DoneEvent.Notify();
+					});
+					DoneEvent.Wait();
+					break;
+				}
+				case EMountOperation::Unmount:
+				{
+					const FIoStatus Status = Unmount(OnDemandTocPath);
+					UE_CLOGF(!Status.IsOk(), LogIoStoreOnDemand, Error,
+						"Failed to unmount container, reason '%ls'", *Status.ToString());
+					break;
+				}
+				default:
+					checkNoEntry();
+				}
+			}
+		);
+
+		{
+			FCurrentlyMountedPaksDelegate& Delegate = FCoreInternalDelegates::GetCurrentlyMountedPaksDelegate();
+			if (Delegate.IsBound())
+			{
+				IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
+				TArray<FMountedPakInfo> PakInfo = Delegate.Execute();
+				for (const FMountedPakInfo& Info : PakInfo)
+				{
+					check(Info.PakFile != nullptr);
+					const FString FilePath = FPathViews::ChangeExtension(Info.PakFile->PakGetPakFilename(), *FOnDemandToc::FileExt);
+					if (Ipf.FileExists(*FilePath))
+					{
+						Config.StartupMountArgs.Add(FOnDemandMountArgs
+						{
+							.MountId	= FilePath,
+							.FilePath	= FilePath,
+							.Options	= EOnDemandMountOptions::WithSoftReferences
+						});
+					}
+				}
 			}
 		}
-
-		return ConfigStatus.Status();
-	}
-
-	FOnDemandIoStoreConfig Config = ConfigStatus.ConsumeValueOrDie();
-
-	{
-		bool bFirstAttempt = false;
-		if (FIoStatus CertStatus = LoadDefaultHttpCertificates(bFirstAttempt); !CertStatus.IsOk())
-		{
-			if (Config.RequiresTls())
-			{
-				FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
-					<< TEXT("Endpoint requires TLS but certificates failed to load due to '")
-					<< CertStatus.ToString()
-					<< TEXT("'");
-				return Status;
-			}
-		}
-	}
-
-	bool bUsePerContainerTocsConfigValue = false;
-	if (GConfig)
-	{
-		GConfig->GetBool(TEXT("Ias"), TEXT("UsePerContainerTocs"), bUsePerContainerTocsConfigValue, GEngineIni);
-	}
-	bool bUsePerContainerTocsParam = false;
-#if !UE_BUILD_SHIPPING
-	bUsePerContainerTocsParam = FParse::Param(CommandLine, TEXT("Ias.UsePerContainerTocs"));
-#endif
-
-	const bool bUsePerContainerTocs = bUsePerContainerTocsConfigValue || bUsePerContainerTocsParam;
-#if !UE_BUILD_SHIPPING
-	UE_LOGF(LogIas, Log, "Using per container TOCs=%ls", bUsePerContainerTocs ? TEXT("True") : TEXT("False"));
-#endif
-
-	TOptional<FOnDemandMountArgs> MountArgs;
-	if (Config.TocFilePath.IsEmpty() == false)
-	{
-		FOnDemandHostGroup HostGroup;
-		if (Config.ServiceUrls.IsEmpty() == false)
-		{
-			TIoStatusOr<FOnDemandHostGroup> HostGroupStatus = FOnDemandHostGroup::Create(Config.ServiceUrls);
-			if (HostGroupStatus.IsOk())
-			{
-				HostGroup = HostGroupStatus.ConsumeValueOrDie();
-			}
-		}
-		
-		if (bUsePerContainerTocs == false)
-		{
-			MountArgs.Emplace(FOnDemandMountArgs
-			{
-				.MountId = TEXT("global"),
-				.FilePath = Config.TocFilePath,
-				.HostGroup = HostGroup
-			});
-		}
-	}
-	else if (!Config.ServiceUrls.IsEmpty() && !Config.TocPath.IsEmpty())
-	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "Mounting on-demand container TOC from URL is no longer supporeted");
-	}
-
-#if !UE_BUILD_SHIPPING
-	TOptional<FOnDemandInstallArgs> InstallArgs;
-	if (FParse::Param(FCommandLine::Get(), TEXT("Iad.InstallAllContent")))
-	{
-		TIoStatusOr<FOnDemandHostGroup> HostGroup = FOnDemandHostGroup::Create(Config.ServiceUrls);
-		check(HostGroup.IsOk());
-
-		if (MountArgs)
-		{
-			MountArgs.GetValue().HostGroup = HostGroup.ConsumeValueOrDie(); 
-			MountArgs.GetValue().TocRelativeUrl = Config.TocPath;
-
-			static FOnDemandContentHandle ContentHandle = FOnDemandContentHandle::Create(UE::FSharedString(TEXT("AllContent")));
-			InstallArgs.Emplace();
-			InstallArgs->MountId = MountArgs.GetValue().MountId;
-			InstallArgs->ContentHandle = ContentHandle;
-		}
-	}
-#endif
-
-	if (MountArgs)
-	{
-		// Directly enqueue to skip the global TOC validation
-		EnqueueMountRequest(MoveTemp(MountArgs.GetValue()), [](FOnDemandMountResult MountResult)
-		{
-			MountResult.LogResult();
-		});
-#if !UE_BUILD_SHIPPING
-		if (InstallArgs)
-		{
-			FEventRef InstallDone;
-			Install(MoveTemp(InstallArgs.GetValue()), [&InstallDone](FOnDemandInstallResult InstallResult)
-			{
-				UE_CLOGF(!InstallResult.IsOk(), LogIoStoreOnDemand, Error,
-					"Failed to install content, reason '%ls'", *LexToString(InstallResult.Error.GetValue()));
-				InstallDone->Trigger();
-			});
-			InstallDone->Wait();
-		}
-#endif
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -578,7 +496,15 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 		static FOnDemandContentInstallReplayRecorder Recorder;
 		FOnDemandContentInstallReplayRecorder::StartRecording(&Recorder);
 	}
-#endif // !UE_BUILD_SHIPPING
+#endif
+
+	for (FOnDemandMountArgs& MountArgs : Config.StartupMountArgs)
+	{
+		EnqueueMountRequest(MoveTemp(MountArgs), [](FOnDemandMountResult MountResult)
+		{
+			MountResult.LogResult();
+		});
+	}
 
 	return FIoStatus::Ok;
 }
@@ -1282,6 +1208,19 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 		return Status;
 	}
 
+	{
+		RequestedContainers.SetNum(Algo::RemoveIf(
+			RequestedContainers, [](const FSharedOnDemandContainer& Container)
+			{
+				if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand) && !IsIasEnabled())
+				{
+					UE_LOGF(LogIoStoreOnDemand, Log, "Skipping container '%ls', streaming containers disabled", *Container->Name());
+					return true;
+				}
+				return false;
+			}));
+	}
+
 	for (FSharedOnDemandContainer& Container : RequestedContainers)
 	{
 		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand | EOnDemandContainerFlags::InstallOnDemand) == false)
@@ -1571,6 +1510,7 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 
 	if (FHttpIoDispatcher::IsHostGroupRegistered(Container->HostGroupName))
 	{
+		FHostGroupManager::Get().TrySetTestPath(Container->HostGroupName, Container->GetTestUrl());
 		return FIoStatus::Ok;
 	}
 

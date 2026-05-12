@@ -7,6 +7,7 @@
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/IoStoreOnDemandInternals.h"
+#include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasCache.h"
 #include "Misc/Base64.h"
 #include "Misc/ConfigCacheIni.h"
@@ -24,6 +25,14 @@
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 #include <catch2/generators/catch_generators.hpp>
+#endif
+
+#ifndef UE_ALL_ONDEMAND_TOCS_WILDCARD
+#define UE_ALL_ONDEMAND_TOCS_WILDCARD ""
+#endif
+
+#ifndef UE_MOUNT_STARTUP_ONDEMAND_TOCS_WILDCARD
+#define UE_MOUNT_STARTUP_ONDEMAND_TOCS_WILDCARD UE_ALL_ONDEMAND_TOCS_WILDCARD
 #endif
 
 namespace UE::IoStore::Config
@@ -81,45 +90,6 @@ static bool ApplyEncryptionKeyFromString(const FString& GuidKeyPair)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static bool TryParseConfigContent(const FString& ConfigContent, const FString& ConfigFileName, FOnDemandIoStoreConfig& OutConfig)
-{
-	if (ConfigContent.IsEmpty())
-	{
-		return false;
-	}
-
-	FConfigFile ConfigFile;
-	ConfigFile.ProcessInputFileContents(ConfigContent, ConfigFileName);
-
-	ConfigFile.GetArray(TEXT("Endpoint"), TEXT("ServiceUrl"), OutConfig.ServiceUrls);
-	ConfigFile.GetString(TEXT("Endpoint"), TEXT("TocPath"), OutConfig.TocPath);
-
-	for (FString& ServiceUrl : OutConfig.ServiceUrls)
-	{
-		if (ServiceUrl.EndsWith(TEXT("/")))
-		{
-			ServiceUrl.LeftInline(ServiceUrl.Len() - 1);
-		}
-	}
-
-	if (OutConfig.TocPath.StartsWith(TEXT("/")))
-	{
-		OutConfig.TocPath.RightChopInline(1);
-	}
-
-	FString ContentKey;
-	if (ConfigFile.GetString(TEXT("Endpoint"), TEXT("ContentKey"), ContentKey))
-	{
-		if (!ApplyEncryptionKeyFromString(ContentKey))
-		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to parse encryption key from '%ls'", *ConfigFileName);
-		}
-	}
-
-	return OutConfig.IsValid();
-}
-
-////////////////////////////////////////////////////////////////////////////////
 int64 ParseSizeParam(FStringView Value)
 {
 	Value = Value.TrimStartAndEnd();
@@ -159,6 +129,35 @@ int64 ParseSizeParam(const TCHAR* CommandLine, const TCHAR* Param)
 	}
 
 	return ParseSizeParam(ParamValue);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+static void FindTocFiles(const FString& WildCard, TArray<FString>& OutFiles)
+{
+	if (WildCard.IsEmpty())
+	{
+		return;
+	}
+
+	TStringBuilder<128> Sb;
+	Sb << FPaths::ProjectContentDir() << TEXT("Paks/") << WildCard;
+
+	TArray<FString> FileNames;
+	IFileManager::Get().FindFiles(FileNames, Sb.ToString(), true, false);
+
+	const FStringView TocExt = FStringView(UE::IoStore::Serialization::FOnDemandFileExt::Toc);
+	for (const FString& FileName : FileNames)
+	{
+		FStringView Ext = FPathViews::GetExtension(FileName, UE::Paths::EFlags::IncludeDot);
+		if (Ext != TocExt)
+		{
+			continue;
+		}
+
+		Sb.Reset();
+		Sb << FPaths::ProjectContentDir() << TEXT("Paks/") << FileName;
+		OutFiles.Add(Sb.ToString());
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -230,88 +229,74 @@ TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 		}
 	}
 
-#if WITH_EDITOR
-	bool bEnabledInEditor = false;
-	GConfig->GetBool(TEXT("Ias"), TEXT("EnableInEditor"), bEnabledInEditor, GEngineIni);
-
-	if (!bEnabledInEditor)
-	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::Disabled) << TEXT("Disabled in Editor");
-		return Status;
-	}
-#endif //WITH_EDITOR
-
-#if !UE_BUILD_SHIPPING
-	if (FParse::Param(CommandLine, TEXT("NoIas")))
-	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::Disabled) << TEXT("Disabled by '-NoIas'");
-		return Status;
-	}
-#endif
-
 	FOnDemandIoStoreConfig OutConfig;
 
-	// Check for global TOC
-	bool bGlobalToc = false;
+	const FString GlobalTocPath = FString::Printf(TEXT("%sPaks/global%s"),
+		*FPaths::ProjectContentDir(), UE::IoStore::Serialization::FOnDemandFileExt::Toc);
+
+	//NOTE: Look for the global on-demand TOC file (Legacy)
+	if (IFileManager::Get().FileExists(*GlobalTocPath))
 	{
-		const FString GlobalTocPath = FString::Printf(TEXT("%sPaks/global.uondemandtoc"), *FPaths::ProjectContentDir());
-		if (bGlobalToc = IFileManager::Get().FileExists(*GlobalTocPath); bGlobalToc)
+		OutConfig.StartupMountArgs.Add(FOnDemandMountArgs
 		{
-			OutConfig.TocFilePath = GlobalTocPath;
-		}
+			.MountId	= GlobalTocPath,
+			.FilePath	= GlobalTocPath
+		});
 	}
-
-	// Look for the global TOC in the cloud directory (legacy path)
-	if (bGlobalToc == false)
+	else
 	{
-		const FString ConfigFileName = "IoStoreOnDemand.ini";
-		const FString ConfigPath = FPaths::Combine(TEXT("Cloud"), ConfigFileName);
+		const FString StartupWildCard = TEXT(UE_MOUNT_STARTUP_ONDEMAND_TOCS_WILDCARD);
+		TArray<FString> FilePaths;
+		FindTocFiles(StartupWildCard, FilePaths);
 
-		if (FPlatformMisc::FileExistsInPlatformPackage(ConfigPath) == false)
+		for (const FString& FilePath : FilePaths)
 		{
-			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::NotFound)
-				<< TEXT("Failed to find config file '")
-				<< ConfigPath
-				<< TEXT("'");
-			return Status;
-		}
-
-		const FString ConfigContent = FPlatformMisc::LoadTextFileFromPlatformPackage(ConfigPath);
-		if (TryParseConfigContent(ConfigContent, ConfigFileName, OutConfig) == false || OutConfig.IsValid() == false)
-		{
-			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
-				<< TEXT("Failed to read config file '")
-				<< ConfigPath
-				<< TEXT("'");
-			return Status;
-		}
-
-		{
-			TStringBuilder<256> TocFilePath;
-			FPathViews::Append(TocFilePath, TEXT("Cloud"), FPaths::GetBaseFilename(OutConfig.TocPath));
-			TocFilePath.Append(TEXT(".iochunktoc"));
-
-			if (FPlatformMisc::FileExistsInPlatformPackage(*TocFilePath))
+			OutConfig.StartupMountArgs.Add(FOnDemandMountArgs
 			{
-				OutConfig.TocFilePath = TocFilePath;
-			}
+				.MountId	= FilePath,
+				.FilePath	= FilePath
+			});
 		}
 	}
+
+	//TODO: Read host groups from config
 
 #if !UE_BUILD_SHIPPING
 	FString HostsOverride;
 	if (FParse::Value(CommandLine, TEXT("Iax.DefaultHostGroup="), HostsOverride))
 	{
-		OutConfig.ServiceUrls.Empty();
-		HostsOverride.ParseIntoArray(OutConfig.ServiceUrls, TEXT(","), true);
-		for (FString& Host : OutConfig.ServiceUrls)
+		FOnDemandHostGroupConfig& HostConfig = OutConfig.HostConfigs.AddDefaulted_GetRef();
+		HostConfig.HostGroupName = FOnDemandHostGroup::DefaultName;
+		TArray<FString> Urls;
+		HostsOverride.ParseIntoArray(Urls, TEXT(","), true);
+		for (FString& Url : Urls)
 		{
-			Host.TrimStartAndEndInline();
+			Url.TrimStartAndEndInline();
+			if (!Url.StartsWith(TEXT("http")))
+			{
+				// Default to HTTPS if no scheme specified
+				Url = TEXT("https://") + Url;
+			}
+			HostConfig.Urls.Add(*Url);
 		}
 	}
 	else if (FParse::Param(CommandLine, TEXT("Iax.Zen")))
 	{
-		OutConfig.ServiceUrls.Add(TEXT("http://localhost:8558"));
+		FOnDemandHostGroupConfig& HostConfig = OutConfig.HostConfigs.AddDefaulted_GetRef();
+		HostConfig.HostGroupName = FOnDemandHostGroup::DefaultName;
+		HostConfig.Urls.Add(TEXT("http://localhost:8558"));
+	}
+#endif
+
+	if (GConfig)
+	{
+		GConfig->GetBool(TEXT("Ias"), TEXT("UsePerContainerTocs"), OutConfig.bUsePerContainerTocs, GEngineIni);
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(CommandLine, TEXT("Ias.UsePerContainerTocs")))
+	{
+		OutConfig.bUsePerContainerTocs = true;
 	}
 #endif
 

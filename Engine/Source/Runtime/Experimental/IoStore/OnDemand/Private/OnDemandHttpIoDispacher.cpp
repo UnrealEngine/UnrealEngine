@@ -1834,29 +1834,6 @@ FIoStatus FHttpDispatcher::RegisterHostGroup(const FName& HostGroupName, TConstA
 
 	FIASHostGroup NewGroup = RegisterResult.ConsumeValueOrDie();
 
-#if !UE_BUILD_SHIPPING
-	TArray<FAnsiString> HostsOverride;
-	if (HostGroupName == FOnDemandHostGroup::DefaultName)
-	{
-		FString HostValue;
-		if (FParse::Value(FCommandLine::Get(), TEXT("Iax.DefaultHostGroup="), HostValue))
-		{
-			TArray<FString> HostArray;
-			HostValue.ParseIntoArray(HostArray, TEXT(","), true);
-			for (FString& Host : HostArray)
-			{
-				Host.TrimStartAndEndInline();
-				if (!Host.StartsWith(TEXT("http")))
-				{
-					Host = TEXT("http://") + Host;
-				}
-				HostsOverride.Add(FAnsiString(StringCast<ANSICHAR>(*Host)));
-			}
-			HostNames = HostsOverride; 
-		}
-	}
-#endif
-
 	if (FIoStatus Status = NewGroup.Resolve(HostNames); !Status.IsOk())
 	{
 		UE_LOGF(LogHttpIoDispatcher, Warning, "Failed to create host group '%ls'", *HostGroupName.ToString());
