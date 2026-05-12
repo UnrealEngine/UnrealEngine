@@ -64,7 +64,11 @@ private:
 	
 	/** Widgets this presenter manages. */
 	const FCurveEditorWidgets Widgets;
-	
+
+	/** Tracks whether this curve editor instance has been shown at least once.
+	 * Used to seed the curve editor with the current view range from Sequencer. */
+	bool bHasOpenedCurveEditor = false;
+
 	USequencerSettings* GetSequencerSettings() const;
 	TSharedPtr<FTabManager> GetTabManager() const;
 
