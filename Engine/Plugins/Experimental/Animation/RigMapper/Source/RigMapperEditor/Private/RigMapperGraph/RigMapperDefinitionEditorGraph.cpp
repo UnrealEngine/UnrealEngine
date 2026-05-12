@@ -58,10 +58,6 @@ void URigMapperDefinitionEditorGraph::ApplyToDefinition()
 			RigMapperNode->ApplyToDefinition(Definition);
 		}
 	}
-
-	// Invalidate compiled cache
-	Definition->Validate();
-	Definition->InvalidateCache();
 }
 
 void URigMapperDefinitionEditorGraph::RebuildGraph()

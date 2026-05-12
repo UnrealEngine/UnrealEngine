@@ -7,6 +7,7 @@
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
+#include "RigMapperGraph/SRigMapperValidationBanner.h"
 #include "RigMapperEditorModule.h"
 
 #include "DetailsViewObjectFilter.h"
@@ -15,6 +16,7 @@
 #include "RigMapperGraph/SRigMapperDefinitionStructureView.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Logging/MessageLog.h"
 
 #define LOCTEXT_NAMESPACE "RigMapperDefinitionEditorToolkit"
 
@@ -111,6 +113,35 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 		{
 			Graph->ApplyToDefinition();
 			Graph->OnGraphStructureUpdated.RemoveAll(this);
+
+			// Validate new definition
+			FRigMapperValidationContext Context;
+			const bool bValid = Definition->Validate(&Context);
+			Definition->InvalidateCache();
+
+			// Log to output log
+			Context.LogAll();
+
+			// Open MessageLog for errors, if any
+			if (Context.HasErrors())
+			{
+				FMessageLog MessageLog("RigMapperEditor");
+				for (const FRigMapperValidationMessage& Msg : Context.Messages)
+				{
+					if (Msg.Severity == ERigMapperValidationSeverity::Error)
+					{
+						MessageLog.Error(FText::FromString(Msg.Message));
+					}
+					else
+					{
+						MessageLog.Warning(FText::FromString(Msg.Message));
+					}
+				}
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("ObjectName"), FText::FromString(Definition->GetName()));
+				MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_ValidateFailed", "Failed to validate definition \"{ObjectName}\". See output log for more details"), Arguments));
+				MessageLog.Open(EMessageSeverity::Error);
+			}
 		}
 	}
 	if (DetailsView)
@@ -176,6 +207,20 @@ void FRigMapperDefinitionEditorToolkit::SaveAsset_Execute()
 			Cast<URigMapperDefinitionEditorGraph>(GraphEditor->GetEditorGraphObject()))
 		{
 			Graph->ApplyToDefinition();
+
+			if (Definition)
+			{
+				FRigMapperValidationContext Context;
+				const bool bValid = Definition->Validate(&Context);
+				Definition->InvalidateCache();
+
+				// Log to output log
+				Context.LogAll();
+				if (TSharedPtr<SRigMapperValidationBanner> Banner = GraphEditor->GetValidationBanner())
+				{
+					Banner->SetValidationResult(Context);
+				}
+			}
 		}
 	}
 

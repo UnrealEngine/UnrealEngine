@@ -25,6 +25,9 @@
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperGraph/RigMapperGraphCommands.h"
+#include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
+#include "RigMapperGraph/SRigMapperValidationBanner.h"
+#include "RigMapperDefinitionEditorToolkit.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
@@ -34,6 +37,8 @@
 #include "Animation/AnimCurveMetadata.h"
 #include "ControlRig.h"
 #include "ControlRigBlueprintLegacy.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 const FName FRigMapperEditorModule::AppIdentifier("RigMapperEditorApp");
 
@@ -390,13 +395,44 @@ void FRigMapperEditorModule::ValidateDefinition(const FToolMenuContext& ToolMenu
 
 	for (URigMapperDefinition* Definition : Definitions)
 	{
-		if (!Definition->Validate())
+		FRigMapperValidationContext Context;
+		const bool bValid = Definition->Validate(&Context);
+
+		// Log to output log
+		Context.LogAll();
+
+		// Update the validation banner
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(Definition, false);
+		FRigMapperDefinitionEditorToolkit* Toolkit = static_cast<FRigMapperDefinitionEditorToolkit*>(EditorInstance);
+		if (Toolkit)
+		{
+			if (TSharedPtr<SRigMapperDefinitionGraphEditor> GraphEditor = Toolkit->GetGraphEditorWidget())
+			{
+				if (TSharedPtr<SRigMapperValidationBanner> Banner = GraphEditor->GetValidationBanner())
+				{
+					Banner->SetValidationResult(Context);
+				}
+			}
+		}
+
+		// Open MessageLog for errors, if any
+		if (Context.HasErrors())
 		{
 			FMessageLog MessageLog(MessageLogIdentifier);
-
+			for (const FRigMapperValidationMessage& Msg : Context.Messages)
+			{
+				if (Msg.Severity == ERigMapperValidationSeverity::Error)
+				{
+					MessageLog.Error(FText::FromString(Msg.Message));
+				}
+				else
+				{
+					MessageLog.Warning(FText::FromString(Msg.Message));
+				}
+			}
 			FFormatNamedArguments Arguments;
 			Arguments.Add(TEXT("ObjectName"), FText::FromString(Definition->GetName()));
-	
 			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_ValidateFailed", "Failed to validate definition \"{ObjectName}\". See output log for more details"), Arguments));
 			MessageLog.Open(EMessageSeverity::Error);
 		}
@@ -409,13 +445,63 @@ void FRigMapperEditorModule::BakeDefinitions(const FToolMenuContext& ToolMenuCon
 	
 	for (URigMapperLinkedDefinitions* LinkedDefinition : Definitions)
 	{
-		if (!LinkedDefinition->BakeDefinitions())
+		FRigMapperValidationContext Context;
+		const bool bValid = LinkedDefinition->BakeDefinitions(&Context);
+
+		// Log to output log
+		Context.LogAll();
+
+		FNotificationInfo Info(FText::GetEmpty());
+		Info.bFireAndForget = false;  // Persists until dismissed
+		Info.FadeOutDuration = 0.0f;
+		Info.ExpireDuration = 0.0f;
+
+		if (Context.HasErrors())
+		{
+			Info.Text = FText::Format(LOCTEXT("LinkedDefBakingFailed", "Baking linked definitions failed: {0} error(s), {1} warning(s)"),
+				FText::AsNumber(Context.GetErrorCount()), FText::AsNumber(Context.GetWarningCount()));
+			Info.Image = FAppStyle::GetBrush("Icons.ErrorWithColor");
+		}
+		else if (Context.HasWarnings())
+		{
+			Info.Text = FText::Format(LOCTEXT("LinkedDefBakingWarnings", "Baking linked definitions passed with {0} warning(s)"),
+				FText::AsNumber(Context.GetWarningCount()));
+			Info.Image = FAppStyle::GetBrush("Icons.WarningWithColor");
+		}
+		else
+		{
+			Info.Text = LOCTEXT("LinkedDefBakingSuccess", "Baking linked definitions successful");
+			Info.Image = FAppStyle::GetBrush("Icons.SuccessWithColor");
+			Info.bFireAndForget = true;
+			Info.ExpireDuration = 5.0f;  // Auto-dismiss success after 5s
+		}
+
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification)
+		{
+			Notification->SetCompletionState(Context.HasErrors() ? SNotificationItem::CS_Fail :
+				Context.HasWarnings() ? SNotificationItem::CS_None :
+				SNotificationItem::CS_Success);
+		}
+
+		// Open MessageLog for errors, if any
+		if (Context.HasErrors())
 		{
 			FMessageLog MessageLog(MessageLogIdentifier);
-
+			for (const FRigMapperValidationMessage& Msg : Context.Messages)
+			{
+				if (Msg.Severity == ERigMapperValidationSeverity::Error)
+				{
+					MessageLog.Error(FText::FromString(Msg.Message));
+				}
+				else
+				{
+					MessageLog.Warning(FText::FromString(Msg.Message));
+				}
+			}
 			FFormatNamedArguments Arguments;
 			Arguments.Add(TEXT("ObjectName"), FText::FromString(LinkedDefinition->GetName()));
-	
+
 			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_BakeFailed", "Failed to bake definitions from Linked Definition \"{ObjectName}\". See output log for more details"), Arguments));
 			MessageLog.Open(EMessageSeverity::Error);
 		}
@@ -428,13 +514,63 @@ void FRigMapperEditorModule::ValidateLinkedDefinitions(const FToolMenuContext& T
 
 	for (URigMapperLinkedDefinitions* LinkedDefinition : Definitions)
 	{
-		if (!LinkedDefinition->Validate())
+		FRigMapperValidationContext Context;
+		const bool bValid = LinkedDefinition->Validate(&Context);
+
+		// Log to output log
+		Context.LogAll();
+
+		FNotificationInfo Info(FText::GetEmpty());
+		Info.bFireAndForget = false;  // Persists until dismissed
+		Info.FadeOutDuration = 0.0f;
+		Info.ExpireDuration = 0.0f;
+
+		if (Context.HasErrors())
+		{
+			Info.Text = FText::Format(LOCTEXT("LinkedDefValidationFailed", "Validation failed: {0} error(s), {1} warning(s)"),
+				FText::AsNumber(Context.GetErrorCount()), FText::AsNumber(Context.GetWarningCount()));
+			Info.Image = FAppStyle::GetBrush("Icons.ErrorWithColor");
+		}
+		else if (Context.HasWarnings())
+		{
+			Info.Text = FText::Format(LOCTEXT("LinkedDefValidationWarnings", "Validation passed with {0} warning(s)"),
+				FText::AsNumber(Context.GetWarningCount()));
+			Info.Image = FAppStyle::GetBrush("Icons.WarningWithColor");
+		}
+		else
+		{
+			Info.Text = LOCTEXT("LinkedDefValidationSuccess", "Validation successful");
+			Info.Image = FAppStyle::GetBrush("Icons.SuccessWithColor");
+			Info.bFireAndForget = true;
+			Info.ExpireDuration = 5.0f;  // Auto-dismiss success after 5s
+		}
+
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification)
+		{
+			Notification->SetCompletionState(Context.HasErrors() ? SNotificationItem::CS_Fail :
+				Context.HasWarnings() ? SNotificationItem::CS_None :
+				SNotificationItem::CS_Success);
+		}
+
+		// Open MessageLog for errors, if any
+		if (Context.HasErrors())
 		{
 			FMessageLog MessageLog(MessageLogIdentifier);
-
+			for (const FRigMapperValidationMessage& Msg : Context.Messages)
+			{
+				if (Msg.Severity == ERigMapperValidationSeverity::Error)
+				{
+					MessageLog.Error(FText::FromString(Msg.Message));
+				}
+				else
+				{
+					MessageLog.Warning(FText::FromString(Msg.Message));
+				}
+			}
 			FFormatNamedArguments Arguments;
 			Arguments.Add(TEXT("ObjectName"), FText::FromString(LinkedDefinition->GetName()));
-	
+
 			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_ValidateLinkFailed", "Failed to validate definitions from Linked Definition \"{ObjectName}\". See output log for more details"), Arguments));
 			MessageLog.Open(EMessageSeverity::Error);
 		}

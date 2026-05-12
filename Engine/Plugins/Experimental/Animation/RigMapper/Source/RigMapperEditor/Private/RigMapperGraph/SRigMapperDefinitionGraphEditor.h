@@ -11,6 +11,7 @@
 class URigMapperDefinitionEditorGraphNode;
 class URigMapperDefinition;
 class URigMapperDefinitionEditorGraph;
+class SRigMapperValidationBanner;
 
 /**
  * 
@@ -35,6 +36,11 @@ public:
 	UE_API void RebuildGraph();
 	UE_API void RefreshGraphNode(URigMapperDefinitionEditorGraphNode* InNode);
 	UE_API void CaptureKeyboard();
+
+	TSharedPtr<SRigMapperValidationBanner> GetValidationBanner() const 
+	{ 
+		return ValidationBanner; 
+	}
 
 	TObjectPtr<URigMapperDefinitionEditorGraph> GetEditorGraphObject() const
 	{
@@ -64,6 +70,7 @@ private:
 	TObjectPtr<URigMapperDefinitionEditorGraph> GraphObj;
 	/** Commands that are bound to delegates*/
 	TSharedPtr<FUICommandList> UICommandList;
+	TSharedPtr<SRigMapperValidationBanner> ValidationBanner;
 
 	/** Designates if focus mode is on*/
 	bool bFocusMode = false;
