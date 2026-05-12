@@ -3564,9 +3564,9 @@ void UDrawDebugLibrary::DrawDebugGraphAxes(
 			Drawer,
 			{
 				{ A0, A1 },
-				{ A1, A2},
+				{ A1, A2 },
 				{ A2, A3 },
-				{ A2, A0 },
+				{ A3, A0 },
 			},
 			AxesLineStyle,
 			bDepthTest);
