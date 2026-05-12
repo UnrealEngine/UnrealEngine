@@ -9,6 +9,7 @@
 #include "Containers/Array.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Tests/EnsureScope.h"
 
 class IConsoleVariable;
 class UGameInstance;
@@ -145,6 +146,29 @@ private:
 	UWorld* OldGWorld = nullptr;
 	int32 OldPIEID = 0;
 	bool OldGIsPlayInEditorWorld = false;
+};
+
+/** 
+ * Scope used when a test is expected to trigger an ensure. 
+ * Prevents the ensure from triggering a DEBUG_BREAK when running with a debugger attached.
+ */
+class FNetTestEnsureScope : public FEnsureScope
+{
+public:
+	FNetTestEnsureScope()	
+		: FEnsureScope()
+		, bIgnoreDebugger(GIgnoreDebugger)
+	{
+		GIgnoreDebugger = true;
+	}
+
+	~FNetTestEnsureScope()
+	{
+		GIgnoreDebugger = bIgnoreDebugger;
+	}
+
+private:
+	bool bIgnoreDebugger;
 };
 
 /**
