@@ -60,6 +60,7 @@ namespace UE::MovieScene
 		Tags.Transition = ComponentRegistry->NewTag(TEXT("Transition"));
 		Tags.SkipPoseWeight = ComponentRegistry->NewTag(TEXT("Skip Pose Weight"));
 		Tags.LayerWeight = ComponentRegistry->NewTag(TEXT("Layer Weight"));
+		Tags.PreBakeRootMotion = ComponentRegistry->NewTag(TEXT("Pre Bake Root Motion"));
 
 		ComponentRegistry->Factories.DuplicateChildComponent(Priority);
 		ComponentRegistry->Factories.DuplicateChildComponent(Target);

@@ -265,6 +265,41 @@ struct FAnimNextSetRootTransformAttributeTask : public FAnimNextEvaluationTask
 	FTransform Transform;
 };
 
+// Writes the RootTransformAttribute onto the top pose's bone[0] in actor-relative space
+// so a non-consuming eval task (e.g. a layered Control Rig) can read it. Paired with
+// FAnimNextResetRootBoneTask to restore the input pose afterwards.
+USTRUCT()
+struct FAnimNextBakeRootAttributeToBoneTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBakeRootAttributeToBoneTask)
+
+	FAnimNextBakeRootAttributeToBoneTask() = default;
+
+	static FAnimNextBakeRootAttributeToBoneTask Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData);
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+
+	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotionData;
+};
+
+// Undoes FAnimNextBakeRootAttributeToBoneTask: targets stack index 1 (the bake's pose,
+// pushed down when a non-consuming eval task ran on top) and resets bone[0] to identity.
+USTRUCT()
+struct FAnimNextResetRootBoneTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextResetRootBoneTask)
+
+	FAnimNextResetRootBoneTask() = default;
+
+	static FAnimNextResetRootBoneTask Make();
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+};
+
 // Generic root motion extraction task. Reads the top keyframe's pose,
 // extracts root motion from either the root bone or the first animated
 // child of root based on the Source setting, and stores the transform as a

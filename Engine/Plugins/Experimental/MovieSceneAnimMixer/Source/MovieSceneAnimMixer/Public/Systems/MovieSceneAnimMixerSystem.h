@@ -82,6 +82,11 @@ struct FMovieSceneAnimMixerEntry
 	int32 Priority = 0;
 	bool bAdditive = false;
 	bool bSkipPoseWeight = false;
+	// True when this entry's eval task reads bone[0] from the previous pose on the stack
+	// (layered Control Rigs). The mixer brackets such tasks with a bake-into-bone[0] before
+	// and an extract or reset after to maintain the bone[0]=identity / attribute-populated
+	// invariant downstream layers rely on.
+	bool bPreBakeRootMotion = false;
 	TObjectPtr<UMirrorDataTable> MirrorTable;
 	UE::MovieScene::FMovieSceneEntityID EntityID;
 	UE::MovieScene::FInstanceHandle InstanceHandle;

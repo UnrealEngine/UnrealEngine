@@ -69,6 +69,11 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 	// (entities with non-absolute blend type where weight is already applied to parameters)
 	mutable TArray<FMovieSceneEntityID> EntitiesToAddSkipPoseWeight;
 
+	// Entity IDs that need the PreBakeRootMotion tag added after the mutation completes.
+	// CR eval tasks read the previous pose's bone[0] to position their hierarchy, so the
+	// mixer must bake accumulated root motion onto bone[0] before the eval task runs.
+	mutable TArray<FMovieSceneEntityID> EntitiesToAddPreBakeRootMotion;
+
 	FControlRigMixerMutation(UMovieSceneEntitySystemLinker* InLinker)
 	{
 		BuiltInComponents = FBuiltInComponentTypes::Get();
@@ -280,6 +285,11 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 							const FMovieSceneEntityID EntityID = EntityIDs[Index];
 							EntitiesToAddSkipPoseWeight.Add(EntityID);
 						}
+
+						if (OutTasks[Index])
+						{
+							EntitiesToAddPreBakeRootMotion.Add(EntityIDs[Index]);
+						}
 					}
 				}
 			}
@@ -431,6 +441,13 @@ void UMovieSceneMixedControlRigSystem::OnRun(FSystemTaskPrerequisites& InPrerequ
 		for (const FMovieSceneEntityID& EntityID : ControlRigMixerMutation.EntitiesToAddSkipPoseWeight)
 		{
 			Linker->EntityManager.AddComponent(EntityID, AnimMixerComponents->Tags.SkipPoseWeight);
+		}
+
+		// Add PreBakeRootMotion tag to CR entities with eval tasks so the mixer brackets
+		// their eval task with bake-into-bone[0] before and extract-or-reset after.
+		for (const FMovieSceneEntityID& EntityID : ControlRigMixerMutation.EntitiesToAddPreBakeRootMotion)
+		{
+			Linker->EntityManager.AddComponent(EntityID, AnimMixerComponents->Tags.PreBakeRootMotion);
 		}
 	}
 }

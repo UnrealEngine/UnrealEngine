@@ -200,6 +200,24 @@ namespace UE::MovieScene
 
 	} GActorMovementTracker;
 
+	// Convert a world-space root motion attribute value to the actor-relative space
+	// expected on bone[0]. No-op when the destination keeps the root in world space.
+	static FTransform ConvertRootAttributeToComponentSpace(const FTransform& InAttributeValue, const FMovieSceneMixerRootMotionComponentData& InRootMotionData)
+	{
+		if (!InRootMotionData.bComponentSpaceRoot)
+		{
+			return InAttributeValue;
+		}
+
+		FTransform Result = InAttributeValue * InRootMotionData.ActorTransform.Inverse();
+		TOptional<FQuat> InverseMeshToActorRotation = InRootMotionData.GetInverseMeshToActorRotation();
+		if (InverseMeshToActorRotation.IsSet())
+		{
+			Result.SetTranslation(InverseMeshToActorRotation.GetValue().Inverse() * Result.GetTranslation());
+		}
+		return Result;
+	}
+
 } // namespace UE::MovieScene
 
 
@@ -456,18 +474,7 @@ void FAnimNextStoreRootTransformTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		? EMovieSceneRootMotionDestination::RootBone
 		: RootMotionData->RootDestination;
 
-	FTransform RootTransform = RootMotionAttribute->Value;
-
-	if (RootMotionData->bComponentSpaceRoot)
-	{
-		RootTransform *= RootMotionData->ActorTransform.Inverse();
-
-		TOptional<FQuat> InverseMeshToActorRotation = RootMotionData->GetInverseMeshToActorRotation();
-		if (InverseMeshToActorRotation.IsSet())
-		{
-			RootTransform.SetTranslation(InverseMeshToActorRotation.GetValue().Inverse() * RootTransform.GetTranslation());
-		}
-	}
+	FTransform RootTransform = ConvertRootAttributeToComponentSpace(RootMotionAttribute->Value, *RootMotionData);
 
 	const int32 RootBoneIndex = (*Keyframe)->Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
 
@@ -613,6 +620,89 @@ void FAnimNextSetRootTransformAttributeTask::Execute(UE::UAF::FEvaluationVM& VM)
 	FTransformAnimationAttribute* RootMotionAttribute =
 		(*Keyframe)->Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
 	RootMotionAttribute->Value = Transform;
+}
+
+FAnimNextBakeRootAttributeToBoneTask FAnimNextBakeRootAttributeToBoneTask::Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData)
+{
+	FAnimNextBakeRootAttributeToBoneTask Task;
+	Task.WeakRootMotionData = InRootMotionData;
+	return Task;
+}
+
+void FAnimNextBakeRootAttributeToBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
+{
+	using namespace UE::UAF;
+	using namespace UE::MovieScene;
+
+	if (VM.GetActiveNamedSet())
+	{
+		return;
+	}
+
+	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+	{
+		return;
+	}
+
+	TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValueMutable<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0);
+	if (!Keyframe || !Keyframe->IsValid())
+	{
+		return;
+	}
+
+	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+	const FTransformAnimationAttribute* RootMotionAttribute =
+		(*Keyframe)->Attributes.Find<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+	if (!RootMotionAttribute)
+	{
+		return;
+	}
+
+	const int32 RootBoneIndex = (*Keyframe)->Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+	if (RootBoneIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	FTransform RootTransform = RootMotionAttribute->Value;
+	if (TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin())
+	{
+		RootTransform = ConvertRootAttributeToComponentSpace(RootTransform, *RootMotionData);
+	}
+
+	(*Keyframe)->Pose.LocalTransformsView[RootBoneIndex] = RootTransform;
+}
+
+FAnimNextResetRootBoneTask FAnimNextResetRootBoneTask::Make()
+{
+	return FAnimNextResetRootBoneTask();
+}
+
+void FAnimNextResetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
+{
+	using namespace UE::UAF;
+
+	if (VM.GetActiveNamedSet())
+	{
+		return;
+	}
+
+	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+	{
+		return;
+	}
+
+	TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValueMutable<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 1);
+	if (!Keyframe || !Keyframe->IsValid())
+	{
+		return;
+	}
+
+	const int32 RootBoneIndex = (*Keyframe)->Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+	if (RootBoneIndex != INDEX_NONE)
+	{
+		(*Keyframe)->Pose.LocalTransformsView[RootBoneIndex] = FTransform::Identity;
+	}
 }
 
 FAnimNextExtractRootMotionTask FAnimNextExtractRootMotionTask::Make(EMovieSceneRootMotionSource InSource)

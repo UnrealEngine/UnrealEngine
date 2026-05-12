@@ -540,6 +540,27 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 	// Helper: append eval + mirror + extraction + space conversion for an entry.
 	auto AppendEntryEvaluation = [&](const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry)
 	{
+		// Pre-bake root motion entries (e.g. layered Control Rigs) read bone[0] from the
+		// previous pose to drive their hierarchy; bake accumulated root motion into bone[0]
+		// so they see the moved root rather than the identity left by the previous extract.
+		// Restricted to component-space-root destinations (RootBone, Component-non-root)
+		// since the attribute is in actor-relative space only in those modes.
+		// Also skipped when the eval task itself populates the attribute (legacy SwapRootBone
+		// override) - the bake's write would just be discarded.
+		const bool bHasRootMotionOverride = MixerEntry->RootMotionSettings.IsSet()
+			&& MixerEntry->RootMotionSettings->bHasRootMotionOverride;
+		const bool bWantsBakedBone = MixerEntry->bPreBakeRootMotion
+			&& Context.RootMotion.IsValid()
+			&& Context.RootMotion->bComponentSpaceRoot
+			&& !MixerEntry->bIsTransition
+			&& MixerEntry->MixerLayer.IsValid()
+			&& !bHasRootMotionOverride;
+
+		if (bWantsBakedBone)
+		{
+			Program->AppendTask(FAnimNextBakeRootAttributeToBoneTask::Make(Context.RootMotion));
+		}
+
 		Program->AppendTaskPtr(MixerEntry->EvalTask);
 
 		if (MixerEntry->MirrorTable)
@@ -568,6 +589,11 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 				Program->AppendTask(FAnimNextExtractRootMotionTask::Make(
 					MixerEntry->RootMotionSettings->RootMotionSource));
 			}
+		}
+
+		if (bWantsBakedBone)
+		{
+			Program->AppendTask(FAnimNextResetRootBoneTask::Make());
 		}
 
 		if (!Filter.bSkipRootMotionConversion && !MixerEntry->bIsTransition)
@@ -1816,6 +1842,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				const FComponentMask& Type = Linker->EntityManager.GetEntityType(EntityID);
 				Entry->bAdditive = Type.Contains(BuiltInComponents->Tags.AdditiveAnimation);
 				Entry->bSkipPoseWeight = Type.Contains(AnimMixerComponents->Tags.SkipPoseWeight);
+				Entry->bPreBakeRootMotion = Type.Contains(AnimMixerComponents->Tags.PreBakeRootMotion);
 				Entry->MirrorTable = OptMirrorDataTable ? *OptMirrorDataTable : nullptr;
 				Entry->bIsTransition = Type.Contains(AnimMixerComponents->Tags.Transition);
 
