@@ -75,7 +75,7 @@ public:
  * 
  * Contains shared functionality for building simple MetaHumans.
  */
-UCLASS(Abstract, MinimalAPI)
+UCLASS(Abstract, MinimalAPI, meta=(MetaHumanCreatorOnly))
 class UMetaHumanDefaultPipelineBase : public UMetaHumanCollectionPipeline
 {
 	GENERATED_BODY()

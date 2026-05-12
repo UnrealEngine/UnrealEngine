@@ -286,8 +286,18 @@ protected:
 private:
 	// IMPORTANT: If you're adding a new property that would be considered contents, you *must* update CopyContentsFrom to handle it
 
+#if WITH_EDITOR
+	/**
+	 * Returns the list of Collection Pipeline classes that should *not* be selectable in the Collection editor.
+	 *
+	 * This is used to exclude pipelines that are intended for use by MetaHuman Creator only.
+	 */
+	UFUNCTION()
+	TArray<UClass*> GetDisallowedPipelineClasses() const;
+#endif // WITH_EDITOR
+
 	/** The MetaHuman Collection Pipeline used to build this collection */
-	UPROPERTY(EditAnywhere, Instanced, Category = "Character")
+	UPROPERTY(EditAnywhere, Instanced, Category = "Character", meta = (GetDisallowedClasses = "GetDisallowedPipelineClasses"))
 	TObjectPtr<UMetaHumanCollectionPipeline> Pipeline;
 	
 	UPROPERTY(BlueprintReadOnly, Category = "Character", meta = (AllowPrivateAccess))
