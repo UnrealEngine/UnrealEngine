@@ -147,7 +147,10 @@ FSlateIcon UMovieGraphDeferredPanoramicNode::GetIconAndTint(FLinearColor& OutCol
 
 void UMovieGraphDeferredPanoramicNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
+	Super::UpdateTelemetry(InTelemetry);
+
 	InTelemetry->bUsesPanoramic = true;
+	InTelemetry->AntiAliasingType = UEnum::GetValueAsString(UE::MovieRenderPipeline::GetEffectiveAntiAliasingMethod(bOverride_AntiAliasingMethod, AntiAliasingMethod));
 }
 
 TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UMovieGraphDeferredPanoramicNode::CreateInstance() const

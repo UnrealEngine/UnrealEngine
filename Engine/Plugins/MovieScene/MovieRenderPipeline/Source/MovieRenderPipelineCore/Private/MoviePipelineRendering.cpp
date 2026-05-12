@@ -333,6 +333,8 @@ void UMoviePipeline::RenderFrame()
 	// If this is the first sample for a new frame, we want to notify the output builder that it should expect data to accumulate for this frame.
 	if (CachedOutputState.IsFirstTemporalSample())
 	{
+		CurrentShotRenderedFrameCount++;
+
 		// This happens before any data is queued for this frame.
 		FMoviePipelineMergerOutputFrame& OutputFrame = OutputBuilder->QueueOutputFrame_GameThread(CachedOutputState);
 

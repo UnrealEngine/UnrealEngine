@@ -288,6 +288,8 @@ bool UMovieGraphPathTracerRenderPassNode::GetEnableHistoryPerTile() const
 
 void UMovieGraphPathTracerRenderPassNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
+	Super::UpdateTelemetry(InTelemetry);
+
 	InTelemetry->bUsesPathTracer = true;
 	InTelemetry->bUsesPPMs |= Algo::AnyOf(AdditionalPostProcessMaterials, [](const FMoviePipelinePostProcessPass& Pass) { return Pass.bEnabled; });
 	InTelemetry->SpatialSampleCount = FMath::Max(InTelemetry->SpatialSampleCount, SpatialSampleCount);

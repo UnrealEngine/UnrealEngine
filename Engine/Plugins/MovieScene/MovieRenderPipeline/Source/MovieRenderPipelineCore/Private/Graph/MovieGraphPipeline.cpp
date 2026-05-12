@@ -11,6 +11,7 @@
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphCVarManager.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphLinearTimeStep.h"
 #include "Graph/MovieGraphOutputMerger.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
@@ -92,6 +93,7 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	}
 
 	CurrentJob = InJob;
+	bWasInitializedWithBasicConfig = CurrentJob->IsUsingBasicConfiguration();
 	CurrentShotIndex = 0;
 	GraphInitializationTime = FDateTime::UtcNow();
 	InitializationTimeOffset = FDateTime::Now() - FDateTime::UtcNow();
@@ -863,6 +865,8 @@ void UMovieGraphPipeline::StopUnrealInsightsCapture()
 
 void UMovieGraphPipeline::SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot)
 {
+	CurrentShotStartOutputFrameNumber = GetCustomEngineTimeStep()->SharedTimeStepData.OutputFrameNumber;
+
 	ExecutePreShotScripts(InShot);
 
 	// Set the new shot as the active shot. This enables the specified shot section and disables all other shot sections.
@@ -911,7 +915,11 @@ void UMovieGraphPipeline::SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>
 	// Setup required rendering architecture for all passes in this shot.
 	GraphRendererInstance->SetupRenderingPipelineForShot(InShot);
 
-	FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(InShot, EvaluatedConfig);
+	FMoviePipelineBeginShotRenderTelemetryContext BeginShotTelemetry;
+	BeginShotTelemetry.Shot = InShot;
+	BeginShotTelemetry.EvaluatedConfig = EvaluatedConfig;
+	BeginShotTelemetry.bIsBasicConfig = bWasInitializedWithBasicConfig;
+	FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(BeginShotTelemetry);
 }
 
 void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot)
@@ -1001,8 +1009,20 @@ void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorSh
 		GlobalGameOverridesNode->ApplySettings(bOverrideValues, GetWorld());
 	}
 
-	constexpr bool bIsGraph = true;
-	FMoviePipelineTelemetry::SendEndShotRenderTelemetry(bIsGraph, !bShutdownSetErrorFlag, bShutdownRequested);
+	const int32 CurrentShotEndOutputFrameNumber = GetCustomEngineTimeStep()->SharedTimeStepData.OutputFrameNumber;
+	FMoviePipelineEndShotRenderTelemetryContext EndShotTelemetry;
+	EndShotTelemetry.bIsGraph = true;
+	EndShotTelemetry.bIsBasicConfig = bWasInitializedWithBasicConfig;
+	EndShotTelemetry.bWasSuccessful = !bShutdownSetErrorFlag;
+	EndShotTelemetry.bWasCanceled = bShutdownRequested;
+	EndShotTelemetry.TotalRenderedFrameCount = FMath::Max(0, CurrentShotEndOutputFrameNumber - CurrentShotStartOutputFrameNumber);
+
+	if (const UMovieGraphDefaultRenderer* DefaultRenderer = Cast<UMovieGraphDefaultRenderer>(GraphRendererInstance))
+	{
+		DefaultRenderer->UpdateRenderPassTelemetry(EndShotTelemetry);
+	}
+
+	FMoviePipelineTelemetry::SendEndShotRenderTelemetry(EndShotTelemetry);
 
 	if (bIsPostShotCallbackNeeded)
 	{

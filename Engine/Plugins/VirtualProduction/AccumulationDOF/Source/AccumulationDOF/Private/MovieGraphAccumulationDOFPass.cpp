@@ -19,6 +19,7 @@
 #include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
+#include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "SceneManagement.h"
@@ -45,6 +46,10 @@ FMovieGraphAccumulationDOFPass::~FMovieGraphAccumulationDOFPass()
 void FMovieGraphAccumulationDOFPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> InRenderer, TWeakObjectPtr<UMovieGraphImagePassBaseNode> InRenderPassNode, const FMovieGraphRenderPassLayerData& InLayer)
 {
 	FMovieGraphDeferredPass::Setup(InRenderer, InRenderPassNode, InLayer);
+
+	// For telemetry
+	CachedActualNumSamples = 0;
+	CachedEffectiveDOFSplatSize = 0.f;
 
 	const UWorld* World = InRenderer->GetWorld();
 	if (!World)
@@ -103,6 +108,18 @@ void FMovieGraphAccumulationDOFPass::AddReferencedObjects(FReferenceCollector& C
 	{
 		InjectionViewRef->AddReferencedObjects(Collector);
 	}
+}
+
+void FMovieGraphAccumulationDOFPass::UpdateRenderPassTelemetry(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const
+{
+	if (CachedActualNumSamples <= 0)
+	{
+		return;
+	}
+
+	InOutTelemetry.bUsesAccumulationDepthOfField = true;
+	InOutTelemetry.AccumulationDepthOfFieldSampleCount = FMath::Max(InOutTelemetry.AccumulationDepthOfFieldSampleCount, CachedActualNumSamples);
+	InOutTelemetry.AccumulationDepthOfFieldSplatSize = FMath::Max(InOutTelemetry.AccumulationDepthOfFieldSplatSize, CachedEffectiveDOFSplatSize);
 }
 
 void FMovieGraphAccumulationDOFPass::UpdateCameraDependentState()
@@ -887,6 +904,11 @@ void FMovieGraphAccumulationDOFPass::InitializeSampler(UMovieGraphEvaluatedConfi
 
 		ApertureSampler->Shutdown();
 		ApertureSampler = nullptr;
+	}
+	else
+	{
+		CachedActualNumSamples = ApertureSampler->GetActualNumSamples();
+		CachedEffectiveDOFSplatSize = Config.DOFSplatSize;
 	}
 }
 

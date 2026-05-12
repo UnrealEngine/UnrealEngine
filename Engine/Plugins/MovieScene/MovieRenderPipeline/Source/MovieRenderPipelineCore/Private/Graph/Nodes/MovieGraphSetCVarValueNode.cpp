@@ -5,6 +5,7 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Internationalization/FastDecimalFormat.h"
 #include "Math/BasicMathExpressionEvaluator.h"
+#include "MoviePipelineTelemetry.h"
 #include "Styling/AppStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphSetCVarValueNode)
@@ -17,6 +18,11 @@ FString UMovieGraphSetCVarValueNode::GetNodeInstanceName() const
 EMovieGraphBranchRestriction UMovieGraphSetCVarValueNode::GetBranchRestriction() const
 {
 	return EMovieGraphBranchRestriction::Globals;
+}
+
+void UMovieGraphSetCVarValueNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bSetsConsoleVariables = !Name.TrimStartAndEnd().IsEmpty();
 }
 
 TArray<FMovieGraphPropertyInfo> UMovieGraphSetCVarValueNode::GetOverrideablePropertyInfo() const

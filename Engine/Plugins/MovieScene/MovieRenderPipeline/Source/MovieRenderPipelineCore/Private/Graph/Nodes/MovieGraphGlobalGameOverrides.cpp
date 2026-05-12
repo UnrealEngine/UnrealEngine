@@ -3,6 +3,7 @@
 #include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 
 #include "Graph/MovieGraphPipeline.h"
+#include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
 #include "Styling/AppStyle.h"
 
@@ -119,6 +120,11 @@ void UMovieGraphGlobalGameOverridesNode::PostLoad()
 		bOverride_GameModeOverride = false;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UMovieGraphGlobalGameOverridesNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->ScalabilityQualityLevel = StaticEnum<EMovieGraphScalabilityQualityLevel>()->GetNameStringByValue(static_cast<int64>(ScalabilityQualityLevel));
 }
 
 void UMovieGraphGlobalGameOverridesNode::ApplySettings(const bool bOverrideValues, UWorld* InWorld)

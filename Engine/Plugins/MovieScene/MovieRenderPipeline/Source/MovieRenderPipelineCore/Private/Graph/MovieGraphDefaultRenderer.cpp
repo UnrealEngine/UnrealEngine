@@ -34,6 +34,8 @@
 
 void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot)
 {
+	// Cached values for render-pass telemetry; other values in the struct are kept as-is
+	CachedRenderPassTelemetry = FMoviePipelineEndShotRenderTelemetryContext();
 
 	// Iterate through the graph config and look for Render Layers.
 	UMovieGraphConfig* RootGraph = GetOwningGraph()->GetRootGraphForShot(InShot);
@@ -229,6 +231,12 @@ void UMovieGraphDefaultRenderer::TeardownRenderingPipelineForShot(UMoviePipeline
 	
 
 	{
+		// Gather telemetry from render passes before they're torn down.
+		for (const TObjectPtr<UMovieGraphRenderPassNode>& RenderPass : RenderPassesInUse)
+		{
+			RenderPass->UpdateRenderPassTelemetry(CachedRenderPassTelemetry);
+		}
+
 		TRACE_CPUPROFILER_EVENT_SCOPE(MRQ_TeardownRenderPasses);
 		
 		for (const TObjectPtr<UMovieGraphRenderPassNode>& RenderPass : RenderPassesInUse)
@@ -247,7 +255,6 @@ void UMovieGraphDefaultRenderer::TeardownRenderingPipelineForShot(UMoviePipeline
 		PooledSurfaceQueues.Reset();
 	}
 }
-
 
 void UMovieGraphDefaultRenderer::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
@@ -725,6 +732,11 @@ UTextureRenderTarget2D* UMovieGraphDefaultRenderer::GetOrCreateViewRenderTarget(
 	PooledViewRenderTargetStates.Emplace(CombinedParams, UE::MovieGraph::DefaultRenderer::FMovieGraphImagePreviewPoolState());
 	
 	return NewViewRenderTarget.Get();
+}
+
+void UMovieGraphDefaultRenderer::UpdateRenderPassTelemetry(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const
+{
+	InOutTelemetry.MergeRenderPassTelemetry(CachedRenderPassTelemetry);
 }
 
 TObjectPtr<UTextureRenderTarget2D> UMovieGraphDefaultRenderer::CreateViewRenderTarget(const UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams& InInitParams) const

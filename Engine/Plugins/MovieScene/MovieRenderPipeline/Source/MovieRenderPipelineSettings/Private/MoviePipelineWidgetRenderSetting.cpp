@@ -17,6 +17,7 @@
 #include "Slate/SGameLayerManager.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MoviePipelineQueue.h"
+#include "MoviePipelineTelemetry.h"
 #include "TextureResource.h"
 #include "RenderingThread.h"
 
@@ -38,6 +39,11 @@ void UMoviePipelineWidgetRenderer::GatherOutputPassesImpl(TArray<FMoviePipelineP
 
 		ExpectedRenderPasses.Add(PassIdentifierForCurrentCamera);
 	}
+}
+
+void UMoviePipelineWidgetRenderer::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesUIRenderer = true;
 }
 
 void UMoviePipelineWidgetRenderer::RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState)

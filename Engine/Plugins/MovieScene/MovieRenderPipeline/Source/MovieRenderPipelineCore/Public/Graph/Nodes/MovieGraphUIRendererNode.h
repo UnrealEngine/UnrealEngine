@@ -29,6 +29,8 @@ public:
 	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+
 public:
 	UE_DEPRECATED(5.7, "RendererName usage is deprecated, please use GetRendererName() instead.")
 	static UE_API const FString RendererName;

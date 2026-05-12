@@ -17,6 +17,7 @@ public:
 
 	// UMovieGraphSettingNode Interface
 	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 #if WITH_EDITOR
 	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive) const override;
 	UE_API virtual FText GetMenuCategory() const override;

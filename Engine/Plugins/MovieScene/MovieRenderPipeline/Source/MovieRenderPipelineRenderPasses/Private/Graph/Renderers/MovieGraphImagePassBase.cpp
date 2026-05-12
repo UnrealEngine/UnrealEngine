@@ -48,6 +48,10 @@ void FMovieGraphImagePassBase::Teardown()
 	RenderCameraSource.Reset();
 }
 
+void FMovieGraphImagePassBase::UpdateRenderPassTelemetry(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const
+{
+}
+
 void FMovieGraphImagePassBase::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	if (RenderCameraSource.IsValid())

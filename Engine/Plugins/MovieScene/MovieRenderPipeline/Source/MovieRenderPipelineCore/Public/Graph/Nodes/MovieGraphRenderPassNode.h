@@ -12,6 +12,7 @@
 // Forward Declare
 struct FMovieGraphRenderPassSetupData;
 struct FMovieGraphTimeStepData;
+struct FMoviePipelineEndShotRenderTelemetryContext;
 
 #define UE_API MOVIERENDERPIPELINECORE_API
 
@@ -78,6 +79,9 @@ public:
 	* Called on the CDO.
 	*/
 	void GatherOutputPasses(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const { GatherOutputPassesImpl(InConfig, OutExpectedPasses); }
+
+	/** Called by the renderer to gather runtime telemetry from live render pass instances. Called on the CDO. */
+	void UpdateRenderPassTelemetry(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const { UpdateRenderPassTelemetryImpl(InOutTelemetry); }
 
 	/** Gets the number of Scene Views (that is, renders of the 3d scene) that this pass will produce. Can be zero for things like UI Renderers,
 	* or more than one for things like panoramic or tiling. */
@@ -150,6 +154,7 @@ protected:
 	virtual void TeardownImpl() {}
 	virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) {}
 	virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const {}
+	virtual void UpdateRenderPassTelemetryImpl(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const {}
 	virtual int32 GetNumSceneViewsRenderedImpl() const { return 0; }
 	virtual void GetPreviewBannerMessagesImpl(const FMovieGraphRenderDataIdentifier& InIdentifier, TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const {}
 	virtual TArray<FSoftClassPath> GetOutputTypeRestrictionsImpl() const { return {}; } 

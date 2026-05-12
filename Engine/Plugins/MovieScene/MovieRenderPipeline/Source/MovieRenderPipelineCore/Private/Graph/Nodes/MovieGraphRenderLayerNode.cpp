@@ -61,4 +61,9 @@ void UMovieGraphRenderLayerNode::PostEditChangeProperty(FPropertyChangedEvent& P
 void UMovieGraphRenderLayerNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	++InTelemetry->RenderLayerCount;
+
+	if (bOverride_LayerWarmUpFrames)
+	{
+		InTelemetry->LayerWarmUpFrames = FMath::Max(InTelemetry->LayerWarmUpFrames, FMath::Max(LayerWarmUpFrames, 0));
+	}
 }

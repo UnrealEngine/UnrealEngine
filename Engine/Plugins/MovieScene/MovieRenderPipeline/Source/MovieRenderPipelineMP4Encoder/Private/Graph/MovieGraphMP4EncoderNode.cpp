@@ -273,6 +273,7 @@ bool UMovieGraphMP4EncoderNode::IsAudioSupported() const
 void UMovieGraphMP4EncoderNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	InTelemetry->bUsesMP4 = true;
+	InTelemetry->bMovieEncodesAudio |= bIncludeAudio;
 }
 
 void UMovieGraphMP4EncoderNode::InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes)

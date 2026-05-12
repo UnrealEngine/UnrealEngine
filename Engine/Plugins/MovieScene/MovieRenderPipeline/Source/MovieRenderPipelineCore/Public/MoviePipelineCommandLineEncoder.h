@@ -43,6 +43,7 @@ public:
 	virtual bool IsValidOnPrimary() const override { return true; }
 	UE_API virtual bool HasFinishedExportingImpl() override;
 	UE_API virtual void BeginExportImpl() override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	
 protected:
 	UE_API bool NeedsPerShotFlushing() const;

@@ -15,6 +15,7 @@
 // Forward Declare
 struct FMovieGraphRenderPassSetupData;
 struct FMovieGraphTimeStepData;
+struct FMoviePipelineEndShotRenderTelemetryContext;
 
 /**
 * The UMovieGraphImagePassBaseNode is an abstract base-class for render nodes that wish to create
@@ -131,6 +132,7 @@ protected:
 	UE_API virtual void TeardownImpl() override;
 	UE_API virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) override;
 	UE_API virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
+	UE_API virtual void UpdateRenderPassTelemetryImpl(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const override;
 	UE_API virtual void GatherRenderCameraSourcesImpl(TArray<TSharedRef<FMovieGraphRenderCameraSource>>& OutSources) const override;
 	virtual int32 GetNumSceneViewsRenderedImpl() const { return CurrentInstances.Num(); }
 	UE_API virtual void GetPreviewBannerMessagesImpl(const FMovieGraphRenderDataIdentifier& InIdentifier, TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const override;

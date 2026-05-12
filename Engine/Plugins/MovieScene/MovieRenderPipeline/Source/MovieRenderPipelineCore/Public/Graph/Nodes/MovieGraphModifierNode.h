@@ -129,6 +129,7 @@ public:
 
 	//~ Begin UMovieGraphSettingNode interface
 	UE_API virtual FString GetNodeInstanceName() const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	//~ End UMovieGraphSettingNode interface
 
 	//~ Begin IMovieGraphModifierNodeInterface

@@ -170,4 +170,5 @@ void UMoviePipelineMP4EncoderOutput::Finalize_EncodeThread(MovieRenderPipeline::
 void UMoviePipelineMP4EncoderOutput::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	InTelemetry->bUsesMP4 = true;
+	InTelemetry->bMovieEncodesAudio |= bIncludeAudio;
 }

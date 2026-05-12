@@ -5,6 +5,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphPipeline.h"
+#include "MoviePipelineTelemetry.h"
 #include "Slate/SGameLayerManager.h"
 #include "TextureResource.h"
 #include "UnrealClient.h"
@@ -43,6 +44,11 @@ FSlateIcon UMovieGraphUIRendererNode::GetIconAndTint(FLinearColor& OutColor) con
 	return UIRendererIcon;
 }
 #endif	// WITH_EDITOR
+
+void UMovieGraphUIRendererNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesUIRenderer = true;
+}
 
 void UMovieGraphUIRendererNode::FMovieGraphUIPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> InRenderer, const FMovieGraphRenderPassLayerData& InLayer)
 {

@@ -4,6 +4,7 @@
 
 #include "Graph/Nodes/MovieGraphMaterialParameterCollectionModifier.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "MoviePipelineTelemetry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphMaterialParameterCollectionModifierNode)
 
@@ -265,6 +266,11 @@ FString UMovieGraphMaterialParameterCollectionModifierNode::GetNodeInstanceName(
 	}
 
 	return FString();
+}
+
+void UMovieGraphMaterialParameterCollectionModifierNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesMpcModifier = true;
 }
 
 void UMovieGraphMaterialParameterCollectionModifierNode::PrepareForFlattening(const UMovieGraphSettingNode* InSourceNode)

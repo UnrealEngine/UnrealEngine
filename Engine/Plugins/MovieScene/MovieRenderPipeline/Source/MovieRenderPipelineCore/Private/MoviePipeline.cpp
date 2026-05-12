@@ -993,6 +993,8 @@ void UMoviePipeline::BuildShotListFromSequence()
 
 void UMoviePipeline::InitializeShot(UMoviePipelineExecutorShot* InShot)
 {
+	CurrentShotRenderedFrameCount = 0;
+
 	// Set the new shot as the active shot. This enables the specified shot section and disables all other shot sections.
 	SetSoloShot(InShot);
 
@@ -1015,7 +1017,9 @@ void UMoviePipeline::InitializeShot(UMoviePipelineExecutorShot* InShot)
 		}
 	}
 
-	FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(InShot);
+	FMoviePipelineBeginShotRenderTelemetryContext BeginShotTelemetry;
+	BeginShotTelemetry.Shot = InShot;
+	FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(BeginShotTelemetry);
 }
 
 void UMoviePipeline::TeardownShot(UMoviePipelineExecutorShot* InShot)
@@ -1073,8 +1077,12 @@ void UMoviePipeline::TeardownShot(UMoviePipelineExecutorShot* InShot)
 	UE::MoviePipeline::RestoreSkeletalMeshClothSubSteps(ClothSimCache);
 	ClothSimCache.Reset();
 
-	constexpr bool bIsGraph = false;
-	FMoviePipelineTelemetry::SendEndShotRenderTelemetry(bIsGraph, !bFatalError, bShutdownRequested);
+	FMoviePipelineEndShotRenderTelemetryContext EndShotTelemetry;
+	EndShotTelemetry.bIsGraph = false;
+	EndShotTelemetry.bWasSuccessful = !bFatalError;
+	EndShotTelemetry.bWasCanceled = bShutdownRequested;
+	EndShotTelemetry.TotalRenderedFrameCount = CurrentShotRenderedFrameCount;
+	FMoviePipelineTelemetry::SendEndShotRenderTelemetry(EndShotTelemetry);
 	
 	if (IsFlushDiskWritesPerShot())
 	{

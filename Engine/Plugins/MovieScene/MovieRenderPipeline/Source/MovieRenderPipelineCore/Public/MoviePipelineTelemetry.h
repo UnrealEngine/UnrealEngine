@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "Graph/MovieGraphQuickRenderSettings.h"
 #include "HAL/Platform.h"
 
@@ -12,10 +13,35 @@ class UMovieGraphEvaluatedConfig;
 class UMoviePipelineExecutorJob;
 class UMoviePipelineExecutorShot;
 
+/** Context used to send begin-shot render telemetry. */
+struct FMoviePipelineBeginShotRenderTelemetryContext
+{
+	UMoviePipelineExecutorShot* Shot = nullptr;
+	UMovieGraphEvaluatedConfig* EvaluatedConfig = nullptr;
+	bool bIsBasicConfig = false;
+};
+
+/** Context used to send end-shot render telemetry. */
+struct FMoviePipelineEndShotRenderTelemetryContext
+{
+	/** Merges in relevant properties within InTelemetry into this context instance. */
+	UE_API void MergeRenderPassTelemetry(const FMoviePipelineEndShotRenderTelemetryContext& InTelemetry);
+
+	bool bIsGraph = false;
+	bool bIsBasicConfig = false;
+	bool bWasSuccessful = false;
+	bool bWasCanceled = false;
+	int32 TotalRenderedFrameCount = 0;
+	bool bUsesAccumulationDepthOfField = false;
+	int32 AccumulationDepthOfFieldSampleCount = 0;
+	float AccumulationDepthOfFieldSplatSize = 0.f;
+};
+
 /** Telemetry data that is captured when a shot begins rendering. Only for use with settings/nodes shipped with Movie Render Queue/Graph. */
 struct FMoviePipelineShotRenderTelemetry
 {
 	bool bIsGraph = false;
+	bool bIsBasicConfig = false;
 	bool bIsQuickRender = false;
 	bool bUsesDeferred = false;
 	bool bUsesPathTracer = false;
@@ -23,11 +49,20 @@ struct FMoviePipelineShotRenderTelemetry
 	bool bUsesHighResTiling = false;
 	bool bUsesNDisplay = false;
 	bool bUsesObjectID = false;
+	bool bUsesUIRenderer = false;
 	bool bUsesMultiCamera = false;
 	bool bUsesScripting = false;
 	bool bUsesSubgraphs = false;
 	bool bUsesPPMs = false;
 	bool bUsesAudio = false;
+	bool bMovieEncodesAudio = false;
+	bool bUsesCommandLineEncoder = false;
+	bool bSetsConsoleVariables = false;
+	bool bSetsQueueConsoleVariables = false;
+	bool bUsesConsoleVariablePreset = false;
+	bool bUsesModifier = false;
+	bool bUsesLightModifier = false;
+	bool bUsesMpcModifier = false;
 	bool bUsesAvid = false;
 	bool bUsesProRes = false;
 	bool bUsesMP4 = false;
@@ -36,15 +71,21 @@ struct FMoviePipelineShotRenderTelemetry
 	bool bUsesBMP = false;
 	bool bUsesEXR = false;
 	bool bUsesMultiEXR = false;
+	bool bUsesTmvMovie = false;
+	bool bUsesTmvImageSequence = false;
 	int32 ResolutionX = 0;
 	int32 ResolutionY = 0;
 	int32 HandleFrameCount = 0;
 	int32 TemporalSampleCount = 0;
 	int32 SpatialSampleCount = 0;
+	int32 WarmUpFrames = 0;
+	int32 LayerWarmUpFrames = 0;
 	int32 RenderLayerCount = 0;
 	int32 HighResTileCount = 0;
 	float HighResOverlap = 0;
 	bool bUsesPageToSystemMemory = false;
+	FString ScalabilityQualityLevel;
+	FString AntiAliasingType;
 
 	// Note: If adding an entry here, make sure to also update FMoviePipelineTelemetry::SendBeginShotRenderTelemetry()
 	// Also remember to track the telemetry in both the graph and legacy, and perform schematization.
@@ -61,10 +102,10 @@ public:
 	static UE_API void SendQuickRenderRequestedTelemetry(const EMovieGraphQuickRenderMode QuickRenderMode);
 
 	/** Sends out telemetry that includes information about the shot being rendered (the type of rendering being done, which types of settings/nodes are being used, etc). */
-	static UE_API void SendBeginShotRenderTelemetry(UMoviePipelineExecutorShot* InShot, UMovieGraphEvaluatedConfig* InEvaluatedConfig = nullptr);
+	static UE_API void SendBeginShotRenderTelemetry(const FMoviePipelineBeginShotRenderTelemetryContext& InContext);
 
 	/** Sends out telemetry that indicates whether the shot was rendered successfully. */
-	static UE_API void SendEndShotRenderTelemetry(const bool bIsGraph, const bool bWasSuccessful, const bool bWasCanceled);
+	static UE_API void SendEndShotRenderTelemetry(const FMoviePipelineEndShotRenderTelemetryContext& InContext);
 
 private:
 	/** Tracks whether the current render request originated from Quick Render. If false, the render originated from a queue in either MRQ or MRG. */
@@ -74,7 +115,7 @@ private:
 	static UE_API FString GetSessionType();
 
 	/** Returns a populated telemetry object for the shot and graph that's specified. */
-	static UE_API FMoviePipelineShotRenderTelemetry GatherShotRenderTelemetryForGraph(const UMoviePipelineExecutorShot* InShot, UMovieGraphEvaluatedConfig* InEvaluatedConfig);
+	static UE_API FMoviePipelineShotRenderTelemetry GatherShotRenderTelemetryForGraph(const UMoviePipelineExecutorShot* InShot, UMovieGraphEvaluatedConfig* InEvaluatedConfig, const bool bIsBasicConfig);
 
 	/** Returns a populated telemetry object for the shot that's specified. For use with the legacy system, not the graph. */
 	static UE_API FMoviePipelineShotRenderTelemetry GatherShotRenderTelemetryForLegacy(UMoviePipelineExecutorShot* InShot);

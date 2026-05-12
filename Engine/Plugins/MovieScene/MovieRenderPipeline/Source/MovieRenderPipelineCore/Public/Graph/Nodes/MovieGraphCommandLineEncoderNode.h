@@ -33,6 +33,10 @@ public:
 	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 	// ~UMovieGraphNode interface
 
+	// UMovieGraphSettingNode interface
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	// ~UMovieGraphSettingNode interface
+
 	/** Begins the encode process (as long as there are no validation errors). */
 	UE_API void StartEncodingProcess(TArray<FMovieGraphRenderOutputData>& InGeneratedData, const bool bInIsShotEncode);
 	
