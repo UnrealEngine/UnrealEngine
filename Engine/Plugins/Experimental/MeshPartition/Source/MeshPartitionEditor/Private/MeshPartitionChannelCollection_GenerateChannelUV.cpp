@@ -417,7 +417,14 @@ namespace MegaMeshChannelCollectionLocals
 							// Quick initial UV layout method, TODO: revisit algorithm choice and scale
 							Geometry::FDynamicMeshUVEditor UVEditor(&Mesh, 0, true);
 							UVEditor.SetTriangleUVsFromBoxProjection(AllMeshTIDs, [](const FVector3d& V) { return V; }, Geometry::FFrame3d(), FVector3d(100, 100, 100));
-							UVEditor.QuickPack(InSectionDomainMapping.MinImageResolution, 2 * InSectionDomainMapping.GetGutterTexelCount());
+							// Cap EffectiveRes at MaxImageResolution to match the final ImageResolution ceiling
+							const int32 EffectiveRes = FMath::Min(InSectionDomainMapping.MinImageResolution, InSectionDomainMapping.MaxImageResolution);
+							const float GutterTexels = FMath::Max(1.0f, InSectionDomainMapping.GetGutterTexelCount());
+							
+							// QuickPack ignores GutterSize and uses 1-pixel gutters at its rasterization resolution --
+							// Set TargetRes such that one pixel covers GutterTexels output texels at the final atlas scale
+							const int32 QuickPackTargetRes = FMath::Max(1, FMath::RoundToInt(EffectiveRes / GutterTexels));
+							UVEditor.QuickPack(QuickPackTargetRes);
 							UVEditor.ScaleUVAreaTo3DArea(AllMeshTIDs, true, .00001);
 						}
 					},
@@ -1177,7 +1184,8 @@ void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh,
 	
 	FSectionDomainMapping DomainMapping{
 		.TexelSize3D = GenerationOptions.TexelSize,
-		.MaxImageResolution = GenerationOptions.MaxTextureResolution
+		.MaxImageResolution = GenerationOptions.MaxTextureResolution,
+		.GutterTexelCount = GenerationOptions.GutterTexelCount
 	};
 	MegaMeshChannelCollectionLocals::CreateUVLayout_Evaluate3DDomainDimensions(DomainMapping, InOutSectionMesh);
 

@@ -51,6 +51,8 @@ struct FChannelCollectionUVLayoutOptions
 
 	float TexelSize;
 	int32 MaxTextureResolution;
+	// Desired (approx.) texels between UV islands
+	float GutterTexelCount = 4.0f;
 	EChannelCollectionUVLayoutMethod UVLayoutMethod;
 	EChannelUVUnwrapQuality UVQuality = EChannelUVUnwrapQuality::Full;
 	UE_EXPERIMENTAL(5.8, "VEUV layout options are experimental; the parameter set may change without deprecation as the algorithm evolves.")
@@ -70,7 +72,10 @@ struct FSectionDomainMapping
 	double	Size3D = 0;
 	double  SizeUV = 0;
 
-	float GetGutterTexelCount() const { return 4.0; }
+	// Output-texel-space gap between UV islands
+	float	GutterTexelCount = 4.0f;
+
+	float GetGutterTexelCount() const { return GutterTexelCount; }
 	float GetGutterUV() const { return GetGutterTexelCount() / (float) ImageResolution; }
 };
 
