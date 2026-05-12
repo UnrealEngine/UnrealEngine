@@ -43,5 +43,16 @@ public class MetaHumanCrowd : ModuleRules
 			"UAF",
 			"UAFMass"
 		});
+
+		// Private dependencies for the ISKM debug overlay, which is disabled in Shipping.
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
+				"SlateIM",
+				"Slate",
+				"SlateCore",
+			});
+		}
 	}
 }
