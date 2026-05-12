@@ -200,10 +200,13 @@ public:
 		FHazardRecordChunk* p = &Head;
 		if (Cached)
 		{
-			p = p->Next.load(std::memory_order_relaxed);
+			// acquire pairs with the release store in Grow() that publishes a new chunk;
+			// without it, the chunk constructor's writes to Records[] are not
+			// synchronized with the CAS below.
+			p = p->Next.load(std::memory_order_acquire);
 			goto TestCondition;
 		}
-		
+
 		//search HazardPointerList for an empty Entry
 		do
 		{
@@ -218,7 +221,10 @@ public:
 					return &p->Records[i];
 				}
 			}
-			p = p->Next.load(std::memory_order_relaxed);
+			// acquire pairs with the release store in Grow() that publishes a new chunk;
+			// without it, the chunk constructor's writes to Records[] are not
+			// synchronized with the CAS below.
+			p = p->Next.load(std::memory_order_acquire);
 			TestCondition:;
 		} while (p);
 
