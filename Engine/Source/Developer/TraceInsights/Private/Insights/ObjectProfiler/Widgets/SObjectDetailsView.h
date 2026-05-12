@@ -79,9 +79,6 @@ private:
 	FText GetThumbnailToolTipText() const;
 	const FSlateBrush* GetThumbnail() const;
 
-	EVisibility GetValidationIssuesVisibility() const;
-	FText GetValidationIssuesText() const;
-
 	EVisibility GetActorsVisibility() const;
 
 	void GatherObjectNodesRec(TSharedPtr<FBaseTreeNode> Node);
@@ -99,8 +96,6 @@ private:
 	TSharedPtr<FObjectNode> SelectedObjectNode;
 	FAssetData SelectedAssetData;
 	FName SelectedAssetClassName;
-
-	TArray<FText> ValidationIssues;
 
 	TSet<FActorInfo> UniqueActors;
 
