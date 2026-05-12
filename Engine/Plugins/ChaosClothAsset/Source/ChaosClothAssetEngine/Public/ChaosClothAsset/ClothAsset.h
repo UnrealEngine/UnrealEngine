@@ -204,9 +204,13 @@ private:
 	UE_API virtual void ExecuteBuildInternal(FSkinnedAssetBuildContext& Context) override;
 	/** Complete the building process - Can't be done in parallel. USkinnedAsset Interface. */
 	UE_API virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
-	virtual void BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) override;
-	virtual void ExecutePostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) override;
 #endif
+	/** Initial step for the Post Load process - Can't be done in parallel. */
+	UE_API virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	/** Thread-safe part of the Post Load */
+	UE_API virtual void ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	/** Complete the postload process - Can't be done in parallel. */
+	UE_API virtual void FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
 	/** Convert async property from enum value to string. */
 	UE_API virtual FString GetAsyncPropertyName(uint64 Property) const override;
 	//~ End USkinnedAsset interface
@@ -250,18 +254,18 @@ private:
 	UPROPERTY(EditAnywhere, Category = Collision, Meta = (EditCondition = "!HasDataflow()"))
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 
-	/** Whether to blend positions between the skinned/simulated transitions of the cloth render mesh. Only used when not overridden in Dataflow by the ProxyDeformer node. */
-	UE_DEPRECATED(5.4, "Superseded by the ProxyDeformer node.")
+	/** Whether to blend positions between the skinned/simulated transitions of the cloth render mesh. Only used when not overriden in Dataflow by the ProxyDefomer node. */
+	UE_DEPRECATED(5.4, "Superseded by the ProxyDefomer node.")
 	UPROPERTY()
 	bool bSmoothTransition_DEPRECATED = true;
 
-	/** Whether to use multiple triangle influences on the proxy wrap deformer to help smoothe deformations. Only used when not overridden in Dataflow by the ProxyDeformer node. */
-	UE_DEPRECATED(5.4, "Superseded by the ProxyDeformer node.")
+	/** Whether to use multiple triangle influences on the proxy wrap deformer to help smoothe deformations. Only used when not overriden in Dataflow by the ProxyDefomer node. */
+	UE_DEPRECATED(5.4, "Superseded by the ProxyDefomer node.")
 	UPROPERTY()
 	bool bUseMultipleInfluences_DEPRECATED = false;
 
-	/** The radius from which to get the multiple triangle influences from the simulated proxy mesh. Only used when not overridden in Dataflow with the ProxyDeformer node. */
-	UE_DEPRECATED(5.4, "Superseded by the ProxyDeformer node.")
+	/** The radius from which to get the multiple triangle influences from the simulated proxy mesh. Only used when not overriden in Dataflow with the ProxyDefomer node. */
+	UE_DEPRECATED(5.4, "Superseded by the ProxyDefomer node.")
 	UPROPERTY()
 	float SkinningKernelRadius_DEPRECATED = 30.f;
 

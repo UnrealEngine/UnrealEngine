@@ -8,8 +8,8 @@
 
 #define UE_API CHAOSOUTFITASSETENGINE_API
 
-class FSkeletalMeshModel;
 struct FChaosOutfitPiece;
+struct FSkeletalMaterial;
 namespace UE::Dataflow { struct IContextAssetStoreInterface; }
 
 /**
@@ -24,16 +24,11 @@ public:
 	UE_API UChaosOutfitAsset(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
 	UE_API virtual ~UChaosOutfitAsset() override;
 
-	UE_API void Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE::Dataflow::IContextAssetStoreInterface* ContextAssetStore = nullptr, bool bDeferResourceInit = false);
+	UE_API void Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE::Dataflow::IContextAssetStoreInterface* ContextAssetStore = nullptr);
 
 	//~ Begin UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
-#if WITH_EDITOR
-	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
-	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
-	UE_API virtual void ClearAllCachedCookedPlatformData() override;
-#endif
 	//~ End UObject interface
 
 	const FManagedArrayCollection& GetOutfitCollection() const
@@ -61,15 +56,27 @@ private:
 	UE_API virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const override;
 	UE_API virtual FGuid GetAssetGuid(int32 ModelIndex) const override;
 #if WITH_EDITOR
-	virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context) override;
-
 	virtual UChaosClothAssetBase* CreatePreviewAssetCopy(UObject* Outer, EObjectFlags Flags) const override
 	{
 		constexpr bool bFilterToSingleSize = true;
 		constexpr bool bBuildSimModelRenderData = true;
-		return CreatePreviewAssetCopyImpl(Outer, Flags, bFilterToSingleSize, bBuildSimModelRenderData);
+		return CreatePreviewAssetCopy(Outer, Flags, bFilterToSingleSize, bBuildSimModelRenderData);
 	}
 
+	/**
+	 * Create a preview copy with outfit-specific options.
+	 * @param Outer The outer object for the preview copy.
+	 * @param Flags Object flags for the preview copy.
+	 * @param bFilterToSingleSize If true, multi-size outfits are filtered to the first body size.
+	 * @param bBuildSimModelRenderData If true and the asset has no render data, creates render data
+	 *   from the simulation model vertex positions, normals, and bone weights for preview visualization.
+	 * @return A transient asset copy, or nullptr if this asset can be used directly.
+	 */
+	UE_API UChaosClothAssetBase* CreatePreviewAssetCopy(
+		UObject* Outer,
+		EObjectFlags Flags,
+		bool bFilterToSingleSize,
+		bool bBuildSimModelRenderData) const;
 #endif
 	//~ End UChaosClothAssetBase interface
 
@@ -89,48 +96,20 @@ private:
 	virtual void SetSkeleton(USkeleton* InSkeleton) override {}
 #if WITH_EDITOR
 	UE_API virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
-	virtual bool IsInitialBuildDone() const override;
-	virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
-	virtual void BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) override;
-#endif
-#if WITH_EDITORONLY_DATA
-	virtual FSkeletalMeshModel* GetImportedModel() const override
+	virtual bool IsInitialBuildDone() const override
 	{
-		return MeshModel.Get();
+		return true;
 	}
 #endif
-	//~ End USkinnedAsset interface
-
-	/** Return the number of LODs derived from Pieces (at least 1). */
-	int32 GetNumLODsFromPieces() const;
-
-#if WITH_EDITOR
-	/** Prepare the FSkeletalMeshModel with empty LODModels for each outfit LOD. */
-	void PrepareMeshModel();
-
-	/** Store the current running-platform render data to DDC. */
-	void StoreDerivedData();
-
-	/** Get or build platform-specific render data for cooking (linked-list pattern). */
-	FSkeletalMeshRenderData& GetPlatformSkeletalMeshRenderData(const ITargetPlatform* TargetPlatform, bool bIsSerializeSaving);
-
-	struct FBuilder;  // Defined in OutfitAssetBuilder.h
-
-	/**
-	 * Create a preview copy with outfit-specific options.
-	 * @param Outer The outer object for the preview copy.
-	 * @param Flags Object flags for the preview copy.
-	 * @param bFilterToSingleSize If true, multi-size outfits are filtered to the first body size.
-	 * @param bBuildSimModelRenderData If true and the asset has no render data, creates render data
-	 *   from the simulation model vertex positions, normals, and bone weights for preview visualization.
-	 * @return A transient asset copy, or nullptr if this asset can be used directly.
-	 */
-	UE_API UChaosClothAssetBase* CreatePreviewAssetCopyImpl(
-		UObject* Outer,
-		EObjectFlags Flags,
-		bool bFilterToSingleSize,
-		bool bBuildSimModelRenderData) const;
+#if WITH_EDITORONLY_DATA
+	virtual class FSkeletalMeshModel* GetImportedModel() const override
+	{
+		return nullptr;
+	}
 #endif
+	virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	virtual void FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	//~ End USkinnedAsset interface
 
 	UPROPERTY()
 	TArray<FChaosOutfitPiece> Pieces;
@@ -144,9 +123,6 @@ private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Instanced)
 	TObjectPtr<UChaosOutfit> Outfit;  // Outfit source model used for generating this outfit asset
-
-	/** Transient source mesh model used to feed BuildLODModel during Cache(); built in PrepareMeshModel() and reset once GetPlatformSkeletalMeshRenderData() finishes caching. */
-	TSharedPtr<FSkeletalMeshModel> MeshModel;
 #endif
 };
 

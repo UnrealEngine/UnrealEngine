@@ -18,26 +18,6 @@ struct FChaosClothSimulationModel;
 struct FManagedArrayCollection;
 
 /**
- * Async build property lock identifiers for UChaosClothAssetBase.
- * Bits 0-31 are reserved for the base class. Derived classes (e.g. UChaosClothAsset, UChaosOutfitAsset)
- * use bits 32-63 via the generic AcquireAsyncProperty/ReleaseAsyncProperty/WaitUntilAsyncPropertyReleased
- * templates declared on the base, which left-shift derived enum values by 32. 
- * The base class uses these bits directly via the EChaosClothAssetBaseAsyncProperties specializations.
- */
-UENUM()
-enum class EChaosClothAssetBaseAsyncProperties : uint32
-{
-	None = 0,
-	RenderData = 1 << 0,
-	RefSkeleton = 1 << 1,
-	HasVertexColors = 1 << 2,
-	OverlayMaterial = 1 << 3,
-	OverlayMaterialMaxDrawDistance = 1 << 4,
-	All = MAX_uint32
-};
-ENUM_CLASS_FLAGS(EChaosClothAssetBaseAsyncProperties);
-
-/**
  * Base cloth asset class.
  * Any object slot based on this type can be either a Cloth Asset or an Outfit Asset.
  */
@@ -348,20 +328,6 @@ public:
 #endif
 
 protected:
-#if WITH_EDITOR
-	/** Append build settings to a DDC key suffix (GPU bone limits, bone influences, LODInfo GUIDs). */
-	UE_API void AppendBuildSettingsToDDCKey(FString& InOutKeySuffix, const ITargetPlatform* TargetPlatform);
-
-	/** Asset-specific BeginPostLoadInternal work, called on the game thread. */
-	virtual void BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) {}
-
-	/** Asset-specific ExecutePostLoadInternal work, may run on a worker thread. */
-	virtual void ExecutePostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) {}
-#endif
-
-	/** Resolve the names of base-class async property bits (bits 0-31) for diagnostic logging. */
-	UE_API virtual FString GetAsyncPropertyName(uint64 Property) const override;
-
 	/** Update all properties for components currently using this asset. */
 	UE_API void OnPropertyChanged(const bool bReregisterComponents = false) const;
 
@@ -436,7 +402,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = LODSettings)
 	FPerPlatformBool DisableBelowMinLodStripping;
 
-	/** Set the Minimum LOD by platform. This property is overridden by "Quality Level Minimum LOD" when "Use Cloth Asset Min LOD Per Quality Levels" is set at the Project level.*/
+	/** Set the Minimum LOD by platform. This property is overriden by "Quality Level Minimum LOD" when "Use Cloth Asset Min LOD Per Quality Levels" is set at the Project level.*/
 	UPROPERTY(EditAnywhere, Category = LODSettings, Meta = (DisplayName = "Minimum LOD"))
 	FPerPlatformInt MinLod = 0;
 
@@ -487,33 +453,32 @@ protected:
 	FRenderCommandFence ReleaseResourcesFence;
 
 private:
-	/** Lock base-class async property bits (0-31) directly, without the derived-class left-shift by 32. */
+	enum class EAsyncProperties : uint32;
+	FRIEND_ENUM_CLASS_FLAGS(EAsyncProperties);
+
+	/** Lock properties that should not be modified/accessed during async build. */
 	template <>
-	void AcquireAsyncProperty<EChaosClothAssetBaseAsyncProperties>(const EChaosClothAssetBaseAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
+	void AcquireAsyncProperty<EAsyncProperties>(const EAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
 	{
 		Super::AcquireAsyncProperty((uint64)AsyncProperties, LockType);
 	}
 
-	/** Release base-class async property bits (0-31) directly, without the derived-class left-shift by 32. */
+	/** Release properties that should not be modified/accessed during async build. */
 	template <>
-	void ReleaseAsyncProperty<EChaosClothAssetBaseAsyncProperties>(const EChaosClothAssetBaseAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
+	void ReleaseAsyncProperty<EAsyncProperties>(const EAsyncProperties  AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
 	{
 		Super::ReleaseAsyncProperty((uint64)AsyncProperties, LockType);
 	}
 
-	/** Wait for base-class async property bits (0-31) directly, without the derived-class left-shift by 32. */
+	/**
+	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
+	 * This should be called before accessing all async accessible properties.
+	 */
 	template <>
-	void WaitUntilAsyncPropertyReleased<EChaosClothAssetBaseAsyncProperties>(const EChaosClothAssetBaseAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType) const
+	void WaitUntilAsyncPropertyReleased<EAsyncProperties>(const EAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType) const
 	{
 		WaitUntilAsyncPropertyReleasedInternal((uint64)AsyncProperties, LockType);
 	}
-
-	//~ Begin USkinnedAsset interface
-	UE_API virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
-	UE_API virtual void ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
-	/** Complete the postload process - shared by all cloth asset types. */
-	UE_API virtual void FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
-	//~ End USkinnedAsset interface
 
 	/** Update simulation actor/components from the asset data */
 	void UpdateSimulationActor(TObjectPtr<AActor>& SimulationActor) const;
