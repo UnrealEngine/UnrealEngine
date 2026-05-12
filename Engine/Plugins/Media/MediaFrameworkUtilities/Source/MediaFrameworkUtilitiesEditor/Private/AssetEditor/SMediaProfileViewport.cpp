@@ -40,8 +40,28 @@ void SMediaProfileViewport::SetSelectedMediaItems(const TArray<int32>& InSelecte
 		return;
 	}
 	
+	TArray<int32> MediaSourceIndices = InSelectedMediaSourceIndices;
+	TArray<int32> MediaOutputIndices = InSelectedMediaOutputIndices;
+	
+	// If a selected media source or media output is already being displayed in the panel contents as a locked panel,
+	// don't add a new panel for it, only configure sources and outputs that aren't already being displayed
+	for (const FPanelContent& Panel : PanelContents)
+	{
+		if (Panel.bIsLocked)
+		{
+			if (Panel.MediaType->IsChildOf(UMediaSource::StaticClass()))
+			{
+				MediaSourceIndices.Remove(Panel.MediaItemIndex);
+			}
+			else if (Panel.MediaType->IsChildOf(UMediaOutput::StaticClass()))
+			{
+				MediaOutputIndices.Remove(Panel.MediaItemIndex);
+			}
+		}
+	}
+
 	constexpr int32 MaxNumPanels = 4;
-	const int NumMediaItems = InSelectedMediaSourceIndices.Num() + InSelectedMediaOutputIndices.Num();
+	const int NumMediaItems = MediaSourceIndices.Num() + MediaOutputIndices.Num();
 	int32 PanelIndex = 0;
 	
 	for (int32 Index = 0; Index < NumMediaItems; ++Index)
@@ -56,10 +76,10 @@ void SMediaProfileViewport::SetSelectedMediaItems(const TArray<int32>& InSelecte
 			break;
 		}
 
-		const int32 MediaItemIndex = Index < InSelectedMediaSourceIndices.Num() ? InSelectedMediaSourceIndices[Index] : InSelectedMediaOutputIndices[Index - InSelectedMediaSourceIndices.Num()];
+		const int32 MediaItemIndex = Index < MediaSourceIndices.Num() ? MediaSourceIndices[Index] : MediaOutputIndices[Index - MediaSourceIndices.Num()];
 		
 		UClass* MediaType;
-		if (Index < InSelectedMediaSourceIndices.Num())
+		if (Index < MediaSourceIndices.Num())
 		{
 			if (UMediaSource* MediaSource = MediaProfile->GetMediaSource(MediaItemIndex))
 			{
