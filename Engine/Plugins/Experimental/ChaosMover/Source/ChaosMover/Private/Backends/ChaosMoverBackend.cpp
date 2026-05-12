@@ -22,6 +22,8 @@
 #include "PhysicsProxy/CharacterGroundConstraintProxy.h"
 #include "PhysicsProxy/JointConstraintProxy.h"
 #include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
+#include "MotionWarpingComponent.h"
+#include "DefaultMovementSet/LayeredMoves/AnimRootMotionWarpingTypes.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverBackend)
@@ -108,7 +110,7 @@ void UChaosMoverBackendComponent::InitializeComponent()
 				}
 				else
 				{
-					// If the owner isn't a pawn, there's no chance of player input happening, so inputs to the PT are always produced on the server
+					// If the owner isn't a pawn, there's no chance of player input happening, so inputs to the simulation are always produced on the server
 					NetworkPhysicsComponent->SetIsRelayingLocalInputs(true);
 				}
 			}
@@ -553,6 +555,27 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 	SimInputs.OwningActor = GetOwner();
 	SimInputs.World = GetWorld();
 	SimInputs.AsyncNetworkPhysicsComponent = NetworkPhysicsComponent ? NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal() : nullptr;
+	SimInputs.PrimaryVisualComponentRelativeTransform = MoverComp.GetBaseVisualComponentTransform();
+
+	// Snapshot warp targets from UMotionWarpingComponent into the replicated input collection.
+	// Only the locally-controlled machine has valid targets registered; the network delivers them
+	// to all other participants so every endpoint uses consistent targets during root motion warping.
+	if (bIsGeneratingInputsLocally)
+	{
+		FMoverMotionWarpingInputs& WarpInputs = InputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FMoverMotionWarpingInputs>();
+		WarpInputs.WarpTargets.Reset();
+		if (const UMotionWarpingComponent* WarpComp = MoverComp.GetOwner()->GetComponentByClass<UMotionWarpingComponent>())
+		{
+			for (const FMotionWarpingTarget& Target : WarpComp->GetWarpTargets())
+			{
+				FMoverResolvedWarpTarget& Resolved = WarpInputs.WarpTargets.AddDefaulted_GetRef();
+				Resolved.Name     = Target.Name;
+				const FTransform TargetTransform = Target.GetTargetTrasform();
+				Resolved.Location = TargetTransform.GetLocation();
+				Resolved.Rotation = TargetTransform.GetRotation();
+			}
+		}
+	}
 
 	if (USceneComponent* UpdatedComponent = MoverComp.GetUpdatedComponent())
 	{

@@ -15,6 +15,7 @@
 #include "MoverComponent.h"
 #include "MoverDeveloperSettings.h"
 #include "MoverSimulationTypes.h"
+#include "DefaultMovementSet/LayeredMoves/AnimRootMotionWarpingTypes.h"
 #include "MoverLog.h"
 #include "Templates/SubclassOf.h"
 #include "Framework/Threading.h"
@@ -559,6 +560,23 @@ namespace UE::ChaosMover
 				Modifier->OnPreMovement_Async(ModifierParams);
 			}
 
+			// Expose the skeletal mesh component's transform relative to the actor root so that async
+			// layered moves (e.g. AnimRootMotion) can convert mesh-local root motion into world space
+			// without touching game-thread-only objects.
+			// TODO: This blackboard write is a workaround for GenerateMove_Async not receiving a
+			// simulation context. Once FLayeredMoveBase::GenerateMove_Async is updated to accept a
+			// context struct analogous to FMovementModifierParams_Async (which already carries
+			// UMoverSimulation*), this data can be read directly from LocalSimInput via that context
+			// instead, and this blackboard write can be removed.
+			if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+			{
+				SimBlackboard->Set(AnimRootMotionBlackboard::LastPrimaryVisualComponentRelativeTransform, SimInputs->PrimaryVisualComponentRelativeTransform);
+			}
+			if (const FMoverMotionWarpingInputs* WarpInputs = StartState.InputCmd.InputCollection.FindDataByType<FMoverMotionWarpingInputs>())
+			{
+				SimBlackboard->Set(AnimRootMotionBlackboard::LastResolvedMotionWarpTargets, WarpInputs->WarpTargets);
+			}
+
 			FLayeredMoveGroup& CurrentLayeredMoves = OutputState.SyncState.LayeredMoves;
 
 			// Gather any layered move contributions
@@ -816,7 +834,7 @@ namespace UE::ChaosMover
 		const FGameplayTagContainer& OldTags,
 		const FGameplayTagContainer& NewSimTags)
 	{
-		if (MoverCVars::EnableGameplayTagLog)
+		if (MoverCVars::bEnableGameplayTagLog)
 		{
 			if (TStrongObjectPtr<UChaosMoverSimulation> DbgSim = Simulation.Pin())
 			{

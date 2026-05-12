@@ -14,6 +14,7 @@
 #include "MovementModifier.h"
 #include "Backends/MoverBackendLiaison.h"
 #include "Classes/GameFramework/MovementInterface.h"
+#include "DefaultMovementSet/MoverMontageSimulationTypes.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Templates/SharedPointer.h"
 
@@ -23,6 +24,8 @@ struct FMoverTimeStep;
 struct FInstantMovementEffect;
 struct FMoverSimulationEventData;
 struct FMovementBaseTransformDelta;
+class UAnimInstance;
+class UAnimMontage;
 class UMovementModeStateMachine;
 class UMovementMixer;
 class URollbackBlackboard;
@@ -685,6 +688,12 @@ public:	// Queries
 	template <typename ModifierT = FMovementModifierBase UE_REQUIRES(std::is_base_of_v<FMovementModifierBase, ModifierT>)>
 	const ModifierT* FindMovementModifierByType() const { return static_cast<const ModifierT*>(FindMovementModifierByType(ModifierT::StaticStruct())); }
 	
+	// Returns true if the current backend runs the simulation asynchronously on the worker thread.
+	// Use this to decide whether simulation output (e.g. montage position) is the sole authority
+	// or whether the game thread is also advancing state independently.
+	UFUNCTION(BlueprintPure, Category = Mover)
+	bool IsBackendAsync() const { return BackendLiaisonComp && BackendLiaisonComp->IsAsync(); }
+
 	// Get the gameplay tags currently active, combining simulation-reported tags and externally-added tags.
 	// In the async backend (ChaosMover), or when mover.UseSnapshotGameplayTagsForSyncBackend is set,
 	// returns the cached AllGameplayTags snapshot. Otherwise performs a live walk of the current sync state.
@@ -966,6 +975,16 @@ protected:
 	MOVER_API virtual void SetAdditionalSimulationOutput(const FMoverDataCollection& Data);
 	MOVER_API virtual void CheckForExternalMovement(const FMoverTickStartData& SimStartingData);
 
+	// Flush the simulation-authoritative montage state accumulated during SetAdditionalSimulationOutput
+	// calls for this frame. Drives GT montage lifecycle (position, blend-out, finish) from sim output.
+	MOVER_API void FlushMontageStates(const FMoverSimDrivenMontageData& MontageData);
+
+	// Apply a single montage entry: start, position, blend-out, or finish the GT montage instance.
+	MOVER_API void ApplyMontageEntry(const FMoverSimDrivenMontageEntry& Entry, UAnimInstance* AnimInstance);
+
+	// Stop a GT montage instance that disappeared from simulation output without a normal finish signal.
+	MOVER_API void StopDrivenMontage(const FMoverSimDrivenMontageEntry& LastEntry, UAnimInstance* AnimInstance);
+
 private:
 	// Whether to override the up direction with a fixed value instead of using gravity to deduce it
 	UPROPERTY(EditDefaultsOnly, Category="Mover|UpDirection")
@@ -1012,7 +1031,13 @@ private:
 	 */
 	UPROPERTY(Category="Mover|Gravity", VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = true))
 	FQuat GravityToWorldTransform;
-	
+
+	// Simulation-authoritative montage driving state.
+	// Tracks each active move (keyed by montage asset) to detect blend-out edge transitions
+	// and abrupt cancellations across dispatch cycles.
+	TMap<UAnimMontage*, FMoverSimDrivenMontageEntry> DrivenMontageStateMap;
+
+
 protected:
 
 	/** If enabled, this actor will be moved to follow a base actor that it's standing on. Typically disabled for physics-based movement, which handles based movement internally. */

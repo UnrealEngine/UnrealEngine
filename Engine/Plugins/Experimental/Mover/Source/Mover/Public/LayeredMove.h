@@ -4,6 +4,7 @@
 
 #include "GameplayTagContainer.h"
 #include "MoveLibrary/MovementUtilsTypes.h"
+#include "StructUtils/InstancedStruct.h"
 #include "LayeredMove.generated.h"
 
 #define UE_API MOVER_API
@@ -11,6 +12,7 @@
 class UMovementMixer;
 struct FMoverTickStartData;
 struct FMoverTimeStep;
+struct FMoverTime;
 class UMoverBlackboard;
 class UMoverComponent;
 
@@ -118,18 +120,22 @@ struct FLayeredMoveBase
 	// Kicks off this move, allowing any initialization to occur.
 	UE_API void StartMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
 	// Async version of the above
-	UE_API void StartMove_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
+	UE_API void StartMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime);
 
 	// Called when this layered move starts.
 	virtual void OnStart(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard) {}
 	// Async version of the above
-	virtual void OnStart_Async(UMoverBlackboard* SimBlackboard) {}
+	virtual void OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) {}
 
 	// TODO: consider whether MoverComp should just be part of FMoverTickStartData
 	// Generate a movement that will be combined with other sources
 	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) { return false; }
 	// Async version of the above
 	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove);
+
+	// Returns true if this move supports async (worker thread) execution via GenerateMove_Async.
+	// Moves that return false will only have GenerateMove called on them, never GenerateMove_Async.
+	virtual bool SupportsAsync() const { return false; }
 
 	// Runtime query whether this move is finished and can be destroyed. The default implementation is based on DurationMs.
 	UE_API virtual bool IsFinished(double CurrentSimTimeMs) const;
@@ -221,6 +227,12 @@ struct FLayeredMoveGroup
 	/** Get a simplified string representation of this group. Typically for debugging. */
 	UE_API FString ToSimpleString() const;
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	// Populate Debug_ActiveMoves from ActiveLayeredMoves so CVD can display them via reflection.
+	// Call just before tracing.
+	UE_API void PrepareCVDMirror() const;
+#endif
+
 	const TArray<TSharedPtr<FLayeredMoveBase>>& GetActiveMoves() const { return ActiveLayeredMoves; }
 	const TArray<TSharedPtr<FLayeredMoveBase>>& GetQueuedMoves() const { return QueuedLayeredMoves; }
 
@@ -274,7 +286,7 @@ struct FLayeredMoveGroup
 
 protected:
 	// Clears out any finished or invalid active moves and adds any queued moves to the active moves
-	UE_API void FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs, bool bIsAsync);
+	UE_API void FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime, bool bIsAsync);
 
 	// Helper function for gathering any residual velocity settings from layered moves that just ended
 	UE_API void GatherResidualVelocitySettings(const TSharedPtr<FLayeredMoveBase>& Move, bool& bResidualVelocityOverriden, bool& bClampVelocityOverriden);
@@ -287,6 +299,13 @@ protected:
 
 	/** Moves that are queued to become active next sim frame */
 	TArray< TSharedPtr<FLayeredMoveBase> > QueuedLayeredMoves;
+
+	// Reflected snapshot of ActiveLayeredMoves, populated just before CVD tracing in
+	// UChaosMoverSimulation::TraceMoverData. TSharedPtr arrays cannot be UPROPERTY so
+	// this mirror is the only way for CVD's reflection-based display to see active moves.
+	// mutable so it can be filled from a const reference during tracing.
+	UPROPERTY(VisibleAnywhere, Transient, Category = Mover, DisplayName = "ActiveMoves")
+	mutable TArray<FInstancedStruct> Debug_ActiveMoves;
 
 	/** Used during simulation to cancel any moves that match a tag */
 	TArray<TPair<FGameplayTag, bool>> TagCancellationRequests;

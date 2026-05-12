@@ -18,6 +18,8 @@
 #include "MoverLog.h"
 #include "InstantMovementEffect.h"
 #include "Backends/MoverNetworkPredictionLiaison.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Components/MeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/ScopedMovementUpdate.h"
@@ -42,11 +44,19 @@
 
 namespace MoverCVars
 {
-	bool EnableGameplayTagLog = false;
+	bool bEnableGameplayTagLog = false;
 	FAutoConsoleVariableRef CVarEnableGameplayTagLog(
 		TEXT("mover.debug.EnableGameplayTagLog"),
-		EnableGameplayTagLog,
+		bEnableGameplayTagLog,
 		TEXT("Enable Mover gameplay tag event logging across the worker thread (WT:*) and game thread (GT:*)."),
+		ECVF_Default
+	);
+
+	bool bEnableAsyncMontageSimMaster = true;
+	FAutoConsoleVariableRef CVarEnableAsyncMontageSimMaster(
+		TEXT("mover.anim.AsyncMontageSimMaster"),
+		bEnableAsyncMontageSimMaster,
+		TEXT("true (default): simulation is master of montage position, GT advances to interpolated simulation position in post sim. false: GT starts playing montage in presim, then snaps position to interpolated sim in post sim to avoid drift"),
 		ECVF_Default
 	);
 }
@@ -2958,6 +2968,13 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
 	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
 	SetAdditionalSimulationOutput(OutputData.AdditionalOutputData);
+
+	// Flush montage states immediately after additional output is set, this drives the position of animation progress (in sim master mode)
+	// or adjusts their position to prevent drift (when GT is allowed to predictively start playing montages, non sim master mode)
+	if (const FMoverSimDrivenMontageData* MontageData = OutputData.AdditionalOutputData.FindDataByType<FMoverSimDrivenMontageData>())
+	{
+		FlushMontageStates(*MontageData);
+	}
 }
 
 void UMoverComponent::DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData)
@@ -3221,7 +3238,158 @@ void UMoverComponent::CollectGameplayTagsFromSyncState(const FMoverSyncState& Sy
 
 void UMoverComponent::SetAdditionalSimulationOutput(const FMoverDataCollection& Data)
 {
+}
 
+void UMoverComponent::FlushMontageStates(const FMoverSimDrivenMontageData& MontageData)
+{
+	UAnimInstance* AnimInstance = nullptr;
+	if (const USkeletalMeshComponent* MeshComp = Cast<USkeletalMeshComponent>(GetPrimaryVisualComponent()))
+	{
+		AnimInstance = MeshComp->GetAnimInstance();
+	}
+
+	// Apply all entries present in the latest simulation snapshot
+	TSet<UAnimMontage*> SeenMontages;
+	SeenMontages.Reserve(MontageData.MontageStates.Num());
+	for (const FMoverSimDrivenMontageEntry& Entry : MontageData.MontageStates)
+	{
+		SeenMontages.Add(Entry.Montage);
+		ApplyMontageEntry(Entry, AnimInstance);
+	}
+
+	// Stop any montages that disappeared from simulation output without a normal finish signal (abrupt cancel)
+	TArray<UAnimMontage*> ToRemove;
+	for (const auto& [Montage, LastEntry] : DrivenMontageStateMap)
+	{
+		if (!SeenMontages.Contains(Montage))
+		{
+			if (!LastEntry.bShouldBlendOut && !LastEntry.bIsFinished)
+			{
+				// Abrupt cancellation -- no lifecycle signal was sent by the simulation, hard stop
+				StopDrivenMontage(LastEntry, AnimInstance);
+			}
+			ToRemove.Add(Montage);
+		}
+	}
+	for (UAnimMontage* Montage : ToRemove)
+	{
+		DrivenMontageStateMap.Remove(Montage);
+	}
+}
+
+void UMoverComponent::ApplyMontageEntry(const FMoverSimDrivenMontageEntry& Entry, UAnimInstance* AnimInstance)
+{
+	// Read previous state before updating so we can detect edge transitions
+	const FMoverSimDrivenMontageEntry* Previous = DrivenMontageStateMap.Find(Entry.Montage);
+	const bool bWasBlendOutTriggered = Previous ? Previous->bShouldBlendOut : false;
+
+	// Always update to the latest simulation state
+	DrivenMontageStateMap.FindOrAdd(Entry.Montage) = Entry;
+
+	if (!AnimInstance || !Entry.Montage)
+	{
+		return;
+	}
+
+	// In async mode. when the simulation owns montage position, PlayRate is held at 0 between flushes
+	// so the GT tick cannot advance position independently. We use SetNextPositionWithEvents to
+	// move the montage to the sim-authoritative position and fire notifies for the traversed range;
+	// this also drains any accumulated FMontageSubStepper::TimeRemaining, preventing the overshoot
+	// that occurs when Advance() is called directly with PlayRate locked at 0.
+	// In non-async mode the GT tick is the sole driver of position so we leave it alone entirely.
+	if (IsBackendAsync())
+	{
+		// GetInstanceForMontage returns the instance even while blending out, which we need
+		// so position stays correct through the entire blend-out window.
+		FAnimMontageInstance* MontageInst = AnimInstance->GetInstanceForMontage(Entry.Montage);
+		if (!MontageInst && !Previous)
+		{
+			// Montage not yet started on the GT. Start with rate 1 (PlayRate=0 is not guaranteed
+			// to create an active instance), then lock to 0 so the anim graph cannot advance
+			// between this call and our SetPlayRate below -- we are in the game thread flush path.
+			AnimInstance->Montage_Play(Entry.Montage, /* InPlayRate= */ 1.f);
+			MontageInst = AnimInstance->GetInstanceForMontage(Entry.Montage);
+		}
+
+		if (MontageInst)
+		{
+			if (MoverCVars::bEnableAsyncMontageSimMaster)
+			{
+				if (!Previous)
+				{
+					// First encounter: jump directly to the sim-authoritative position and lock.
+					// SetNextPositionWithEvents(0, CurrentPosition) would fire notifies for the
+					// entire range [0, CurrentPosition), retroactively triggering notifies the
+					// move started past. SetPosition bypasses that. No TimeRemaining has
+					// accumulated yet (montage was just created by Montage_Play above), so
+					// skipping the FMontageSubStepper drain path is safe here.
+					MontageInst->SetPosition(Entry.CurrentPosition);
+					MontageInst->SetPlayRate(0.f);
+				}
+				else
+				{
+					// Subsequent frames: advance with events so notifies fire for the traversed
+					// range and any accumulated FMontageSubStepper::TimeRemaining is drained,
+					// preventing the overshoot that Advance() causes with PlayRate locked at 0.
+					MontageInst->SetNextPositionWithEvents(Previous->CurrentPosition, Entry.CurrentPosition);
+				}
+			}
+			else
+			{
+				// GT-playing mode: snap the montage position to the sim value at each flush but
+				// leave PlayRate unlocked so the anim graph animates bones freely between flushes.
+				MontageInst->SetPosition(Entry.CurrentPosition);
+			}
+		}
+	}
+
+	// Trigger blend-out once on the first simulation substep that signals it.
+	// In async mode the blend-out is always a natural completion driven by the simulation,
+	// so pass bInterrupt=false. UAnimInstance::Montage_Stop always passes bInterrupt=true,
+	// which would fire OnInterrupted instead of OnBlendOut/OnCompleted.
+	if (Entry.bShouldBlendOut && !bWasBlendOutTriggered)
+	{
+		if (IsBackendAsync())
+		{
+			if (FAnimMontageInstance* MontageInst = AnimInstance->GetInstanceForMontage(Entry.Montage))
+			{
+				MontageInst->Stop(FAlphaBlend(Entry.BlendOutTimeSeconds), /* bInterrupt= */ false);
+			}
+		}
+		else
+		{
+			AnimInstance->Montage_Stop(Entry.BlendOutTimeSeconds, Entry.Montage);
+		}
+	}
+	else if (Entry.bIsFinished && !Entry.bShouldBlendOut)
+	{
+		// Montage played to natural completion with no blend-out phase configured.
+		if (IsBackendAsync())
+		{
+			if (FAnimMontageInstance* MontageInst = AnimInstance->GetInstanceForMontage(Entry.Montage))
+			{
+				MontageInst->Stop(FAlphaBlend(0.f), /* bInterrupt= */ false);
+			}
+		}
+		else
+		{
+			AnimInstance->Montage_Stop(0.f, Entry.Montage);
+		}
+	}
+
+	// Remove from tracking once the simulation marks the move as fully done
+	if (Entry.bIsFinished)
+	{
+		DrivenMontageStateMap.Remove(Entry.Montage);
+	}
+}
+
+void UMoverComponent::StopDrivenMontage(const FMoverSimDrivenMontageEntry& LastEntry, UAnimInstance* AnimInstance)
+{
+	if (AnimInstance && LastEntry.Montage)
+	{
+		AnimInstance->Montage_Stop(0.f, LastEntry.Montage);
+	}
 }
 
 

@@ -46,6 +46,8 @@ struct FLayeredMove_LinearVelocity : public FLayeredMoveBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(Bitmask, BitmaskEnum="/Script/Mover.ELayeredMove_ConstantVelocitySettingsFlags"))
 	uint8 SettingsFlags;
 
+	virtual bool SupportsAsync() const override { return true; }
+
 	// Generate a movement
 	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 	// Async safe version of movement generation (does not use MagnitudeOverTime)

@@ -19,7 +19,8 @@ UPlayMoverMontageCallbackProxy* UPlayMoverMontageCallbackProxy::CreateProxyObjec
 	float PlayRate,
 	float StartingPosition,
 	FName StartingSection,
-	bool bShouldStopAllMontages)
+	bool bShouldStopAllMontages,
+	float BlendOutOverride)
 {
 	USkeletalMeshComponent* SkelMeshComp = nullptr; 
 	
@@ -35,7 +36,7 @@ UPlayMoverMontageCallbackProxy* UPlayMoverMontageCallbackProxy::CreateProxyObjec
 
 	UPlayMoverMontageCallbackProxy* Proxy = NewObject<UPlayMoverMontageCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
-	Proxy->PlayMoverMontage(InMoverComponent, SkelMeshComp, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages);
+	Proxy->PlayMoverMontage(InMoverComponent, SkelMeshComp, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages, BlendOutOverride);
 
 	return Proxy;
 }
@@ -48,8 +49,15 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 	float PlayRate,
 	float StartingPosition,
 	FName StartingSection,
-	bool bShouldStopAllMontages)
+	bool bShouldStopAllMontages,
+	float BlendOutOverride)
 {
+	if (!MontageToPlay)
+	{
+		UE_LOG(LogMover, Error, TEXT("PlayMoverMontage: MontageToPlay is null"));
+		return false;
+	}
+
 	bool bDidPlay = PlayMontage(InSkeletalMeshComponent, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages);
 
 	if (bDidPlay && PlayRate != 0.f && MontageToPlay->HasRootMotion())
@@ -70,12 +78,24 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 
 				const float StartingMontagePosition = MontageInstance->GetPosition();	// position in seconds, disregarding PlayRate
 
-				// Queue a layered move to perform the same anim root motion over the same time span
-				TSharedPtr<FLayeredMove_AnimRootMotion> AnimRootMotionMove = MakeShared<FLayeredMove_AnimRootMotion>();
+				// Queue a layered move to perform the same anim root motion over the same time span.
+				// Use the async variant when the backend runs on a worker thread so that GenerateMove_Async
+				// is called instead of the game-thread-only GenerateMove.
+				TSharedPtr<FLayeredMove_AnimRootMotion> AnimRootMotionMove = InMoverComponent->IsBackendAsync()
+					? MakeShared<FLayeredMove_AnimRootMotion_SimDriven>()
+					: MakeShared<FLayeredMove_AnimRootMotion>();
 				AnimRootMotionMove->MontageState.Montage = MontageToPlay;
 				AnimRootMotionMove->MontageState.PlayRate = PlayRate;
 				AnimRootMotionMove->MontageState.StartingMontagePosition = StartingMontagePosition;
 				AnimRootMotionMove->MontageState.CurrentPosition = StartingMontagePosition;
+				AnimRootMotionMove->MontageState.BlendOutTimeSeconds = (BlendOutOverride >= 0.f) ? BlendOutOverride : MontageToPlay->GetDefaultBlendOutTime();
+				// Heuristic: auto blend-out is enabled when the last declared section has no outgoing link.
+				// Montages with non-linear section graphs where the terminal section is not the last declared
+				// one will be not blend out. If more control is needed, PlayMontage will have to expose more options.
+				AnimRootMotionMove->MontageState.bEnableAutoBlendOut = MontageToPlay->CompositeSections.IsEmpty() || MontageToPlay->CompositeSections.Last().NextSectionName == NAME_None;
+#if !UE_BUILD_SHIPPING
+				AnimRootMotionMove->MontageState.Debug_MontageName = MontageToPlay ? MontageToPlay->GetFName() : NAME_None;
+#endif
 				
 				float RemainingUnscaledMontageSeconds(0.f);
 

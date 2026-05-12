@@ -31,7 +31,8 @@ class UPlayMoverMontageCallbackProxy : public UPlayMontageCallbackProxy
 		float PlayRate = 1.f,
 		float StartingPosition = 0.f,
 		FName StartingSection = NAME_None,
-		bool bShouldStopAllMontages = true);
+		bool bShouldStopAllMontages = true,
+		float BlendOutOverride = -1.f);
 
 public:
 	//~ Begin UObject Interface
@@ -46,7 +47,8 @@ protected:
 		float PlayRate = 1.f,
 		float StartingPosition = 0.f,
 		FName StartingSection = NAME_None,
-		bool bShouldStopAllMontages = true);
+		bool bShouldStopAllMontages = true,
+		float BlendOutOverride = -1.f);
 
 	UFUNCTION()
 	UE_API void OnMoverMontageEnded(FName IgnoredNotifyName);

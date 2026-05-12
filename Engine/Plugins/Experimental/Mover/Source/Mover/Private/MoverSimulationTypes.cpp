@@ -85,7 +85,7 @@ namespace UE::Mover
 
 	void FSimulationOutputRecord::LogTagInterpolate(uint8 PrevIndex, double AtBaseTimeMs, bool bIsInterpolated) const
 	{
-		if (!MoverCVars::EnableGameplayTagLog)
+		if (!MoverCVars::bEnableGameplayTagLog)
 		{
 			return;
 		}
