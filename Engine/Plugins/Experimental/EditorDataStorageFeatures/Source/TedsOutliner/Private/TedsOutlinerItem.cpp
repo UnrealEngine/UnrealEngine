@@ -10,11 +10,13 @@
 
 #include "UObject/PropertyBagRepository.h"
 
+#include "ActorFolders/ActorFolderColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "GameFramework/Actor.h"
 
 
 #include "UObject/InstanceDataObjectUtils.h"
@@ -51,6 +53,23 @@ bool FTedsOutlinerTreeItem::IsValid() const
 FSceneOutlinerTreeItemID FTedsOutlinerTreeItem::GetID() const
 {
 	return FSceneOutlinerTreeItemID(RowHandle);
+}
+
+FFolder::FRootObject FTedsOutlinerTreeItem::GetRootObject() const
+{
+	using namespace UE::Editor::DataStorage;
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!Storage)
+	{
+		return FFolder::GetInvalidRootObject();
+	}
+
+	if (const FRootObjectColumn* RootObjectColumn = Storage->GetColumn<FRootObjectColumn>(RowHandle))
+	{
+		return RootObjectColumn->RootObject;
+	}
+
+	return FFolder::GetInvalidRootObject();
 }
 
 FString FTedsOutlinerTreeItem::GetDisplayString() const
@@ -92,56 +111,6 @@ void FTedsOutlinerTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner&
 {
 	using namespace UE::Editor::DataStorage;
 	ICoreProvider* DataStorageInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-
-	FToolMenuSection& Section = Menu->FindOrAddSection("Options", LOCTEXT("Options Section", "Options"));
-	// Favorites
-	{
-		if (DataStorageInterface->HasColumns<FFavoriteTag>(RowHandle))
-		{
-			Section.AddMenuEntry
-			(
-				"RemoveFromFavorites",
-				LOCTEXT("RemoveFromFavorites_Title", "Remove From Favorites"),
-				LOCTEXT("RemoveFromFavorites_ToolTip", "Removes the item from Favorites"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "PropertyWindow.Favorites_Disabled"),
-				FUIAction
-				(
-					FExecuteAction::CreateLambda([this, DataStorageInterface]()
-						{
-							if (!DataStorageInterface)
-							{
-								return;
-							}
-							DataStorageInterface->AddColumn<FTypedElementSyncFromWorldTag>(RowHandle);
-							DataStorageInterface->RemoveColumn<FFavoriteTag>(RowHandle);
-						})
-				)
-			);
-		}
-		else
-		{
-			Section.AddMenuEntry
-			(
-				"AddToFavorites",
-				LOCTEXT("AddToFavorites_Title", "Add To Favorites"),
-				LOCTEXT("AddToFavorites_ToolTip", "Adds the item to Favorites"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Star"),
-				FUIAction
-				(
-					FExecuteAction::CreateLambda([this, DataStorageInterface]()
-						{
-							if (!DataStorageInterface)
-							{
-								return;
-							}
-							DataStorageInterface->AddColumn<FTypedElementSyncFromWorldTag>(RowHandle);
-							DataStorageInterface->AddColumn<FFavoriteTag>(RowHandle);
-						})
-				)
-			);
-		}
-		Section.InsertPosition = FToolMenuInsert(NAME_None, EToolMenuInsertType::First);
-	}
 
 	if (FTedsOutlinerContextMenuColumn* Column = DataStorageInterface->GetColumn<FTedsOutlinerContextMenuColumn>(RowHandle))
 	{
