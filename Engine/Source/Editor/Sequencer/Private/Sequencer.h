@@ -1292,6 +1292,9 @@ public:
 	/** Enables or disables the Sequencer simplified view */
 	virtual void EnableSimpleView(const bool bInEnable) override;
 
+	/** Toggles the enabled state of the Sequencer simplified view */
+	void ToggleSimpleView();
+
 	/** Toggles the visibility of the Sequencer sidebar. */
 	void ToggleSidebar();
 

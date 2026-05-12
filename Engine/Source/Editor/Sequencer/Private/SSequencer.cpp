@@ -1318,11 +1318,6 @@ void SSequencer::BindCommands(TSharedRef<FUICommandList> SequencerCommandBinding
 		FSequencerCommands::Get().ToggleToolBarVisible,
 		FExecuteAction::CreateSP(this, &SSequencer::ToggleToolBarVisible)
 	);
-
-	SequencerCommandBindings->MapAction(
-		FSequencerCommands::Get().ToggleSimpleView,
-		FExecuteAction::CreateSP(this, &SSequencer::ToggleSimpleView)
-	);
 }
 
 void SSequencer::OpenTickResolutionOptions()
