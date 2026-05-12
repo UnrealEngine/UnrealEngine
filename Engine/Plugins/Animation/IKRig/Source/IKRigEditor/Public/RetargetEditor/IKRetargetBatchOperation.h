@@ -252,9 +252,12 @@ private:
 	// If user cancelled half way, cleanup all the duplicated assets
 	UE_API void CleanupIfCancelled(const FScopedSlowTask& Progress) const;
 
-	// Set the processed curve data into the target animation sequence
-	UE_API void AddCurveValuesToAnimSequence(USkeleton* InTargetSkeleton, const FIKRetargetCurvesOpBase::FCurveData& InCurveMetaData,
-		const FIKRetargetCurvesOpBase::FFrameValues& InCurveValuesPerFrame, const FFrameRate& InFrameRate, const TArray<FFrameTime>& InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const;
+	// Set the processed curve data into the target animation sequence.
+	// Curves not modified by any op are copied directly from source to preserve tangents and exact key times.
+	UE_API void AddCurveValuesToAnimSequence(const UAnimSequence* InSourceSequence, USkeleton* InSourceSkeleton, USkeleton* InTargetSkeleton,
+		const FIKRetargetCurvesOpBase::FCurveData& InCurveMetaData, const FIKRetargetCurvesOpBase::FFrameValues& InCurveValuesPerFrame,
+		const FIKRetargetCurvesOpBase::FFrameValues& InOriginalCurveValuesPerFrame, const FFrameRate& InFrameRate,
+		const TArray<FFrameTime>& InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const;
 
 	
 	// Lists of assets to retarget. Populated from selection during init
