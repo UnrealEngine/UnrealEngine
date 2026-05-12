@@ -225,6 +225,7 @@ struct VMap : VMapBase
 
 	using VMapBase::VMapBase;
 
+	static constexpr bool SerializeIdentity = false;
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMap>(Context, This, Visitor); }
 };
 
