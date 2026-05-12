@@ -430,6 +430,11 @@ FName FMovieGraphDeferredPanoramicPass::GetBranchName() const
 	return LayerData.BranchName;
 }
 
+FString FMovieGraphDeferredPanoramicPass::GetCameraName() const
+{
+	return LayerData.CameraName;
+}
+
 int32 FMovieGraphDeferredPanoramicPass::GetRenderCameraIndex() const
 {
 	return LayerData.CameraIndex;

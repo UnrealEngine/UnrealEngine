@@ -21,6 +21,7 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
+#include "Styling/StyleColors.h"
 #include "TextureResource.h"
 
 DEFINE_LOG_CATEGORY(LogAccumulationDOFMRG);
@@ -341,6 +342,13 @@ FSceneViewStateInterface* FMovieGraphAccumulationDOFPass::GetSceneViewState(UMov
 	FSceneViewStateInterface* BaseState = FMovieGraphDeferredPass::GetSceneViewState(ParentNodeThisFrame, TileX, TileY);
 
 	return BaseState;
+}
+
+void FMovieGraphAccumulationDOFPass::GetPreviewBannerMessages(TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const
+{
+	FMovieGraphPreviewBannerMessage& Message = OutMessages.AddDefaulted_GetRef();
+	Message.Message = NSLOCTEXT("AccumulationDOF", "PreviewBanner_AccumulationDOF", "Accumulation DOF");
+	Message.TextColor = FSlateColor(EStyleColor::AccentOrange).GetSpecifiedColor();
 }
 
 void FMovieGraphAccumulationDOFPass::RenderSamples(

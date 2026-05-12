@@ -332,6 +332,11 @@ FName FMovieGraphDeferredPass::GetBranchName() const
 	return LayerData.BranchName;
 }
 
+FString FMovieGraphDeferredPass::GetCameraName() const
+{
+	return LayerData.CameraName;
+}
+
 bool FMovieGraphDeferredPass::ShouldDiscardOutput(const TSharedRef<FSceneViewFamilyContext>& InFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const
 {
 	TObjectPtr<UMovieGraphDefaultRenderer> GraphRenderer = GetRenderer().Get();

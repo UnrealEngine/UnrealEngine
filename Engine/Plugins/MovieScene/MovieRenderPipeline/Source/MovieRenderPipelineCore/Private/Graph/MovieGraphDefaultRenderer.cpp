@@ -777,6 +777,15 @@ TArray<FMovieGraphImagePreviewData> UMovieGraphDefaultRenderer::GetPreviewData()
 			Data.Identifier = RenderTarget.Key.Identifier;
 			Data.Texture = RenderTarget.Value.Get();
 			Data.bMultipleCameraNames = CameraNamesInUse.Num() > 1;
+
+			// Let any active render pass contribute per-tile banner messages
+			for (const TObjectPtr<UMovieGraphRenderPassNode>& RenderPass : RenderPassesInUse)
+			{
+				if (RenderPass)
+				{
+					RenderPass->GetPreviewBannerMessages(Data.Identifier, Data.BannerMessages);
+				}
+			}
 		}
 	}
 
