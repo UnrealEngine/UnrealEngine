@@ -62,7 +62,7 @@ namespace UE::Composite::Private
 				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(IntermediateOutput), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 			Parameters->Dir = FVector2f(0, 1);
-			Parameters->Radius = Radius;
+			Parameters->Radius = Radius.Y;
 			Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
 			Parameters->RenderTargets[0] = IntermediateOutput.GetRenderTargetBinding();
 
@@ -84,7 +84,7 @@ namespace UE::Composite::Private
 				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(IntermediateOutput), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 			Parameters->Dir = FVector2f(1, 0);
-			Parameters->Radius = Radius;
+			Parameters->Radius = Radius.X;
 			Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
 			Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
@@ -106,16 +106,31 @@ namespace UE::Composite::Private
 UCompositePassBlur::UCompositePassBlur(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, Method(ECompositePassBlurMethod::Gaussian)
-	, Radius(1)
+	, RadiusXY(1, 1)
 	, bAlphaOnly(false)
 {
 }
 
 UCompositePassBlur::~UCompositePassBlur() = default;
 
+void UCompositePassBlur::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (Radius_DEPRECATED > 0)
+	{
+		RadiusXY = FIntPoint(Radius_DEPRECATED, Radius_DEPRECATED);
+		Radius_DEPRECATED = 0;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+}
+
 bool UCompositePassBlur::GetIsActive() const
 {
-	return Super::GetIsActive() && Radius > 1;
+	return Super::GetIsActive() && (RadiusXY.X > 1 || RadiusXY.Y > 1);
 }
 
 FCompositeCorePassProxy* UCompositePassBlur::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
@@ -123,7 +138,7 @@ FCompositeCorePassProxy* UCompositePassBlur::GetProxy(const UE::CompositeCore::F
 	using namespace UE::Composite::Private;
 
 	FCompositePassBlurProxy* Proxy = InFrameAllocator.Create<FCompositePassBlurProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
-	Proxy->Radius = Radius;
+	Proxy->Radius = RadiusXY;
 	Proxy->bAlphaOnly = bAlphaOnly;
 
 	return Proxy;

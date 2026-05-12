@@ -17,7 +17,7 @@ enum class ECompositePassBlurMethod : uint8
 
 /**
  * Applies a blur to the layer input.
- * Currently supports Gaussian blur with a configurable radius.
+ * Currently supports Gaussian blur with independent X and Y radius controls.
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Blur"))
 class UCompositePassBlur : public UCompositePassBase
@@ -35,18 +35,28 @@ public:
 
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
-public:
-    /** Blur pass method. */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
-    ECompositePassBlurMethod Method;
+	UE_API virtual void PostLoad() override;
 
-	/** Size of the blur in pixels. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (ClampMin = "1", UIMin = "1", UIMax = "64"))
-	int32 Radius = 1;
+public:
+	/** Blur pass method. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
+	ECompositePassBlurMethod Method;
+
+	/** Blur radius in pixels (X = horizontal, Y = vertical). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayName = "Radius", ClampMin = "1", ClampMax = "64", UIMin = "1", UIMax = "64"))
+	FIntPoint RadiusXY = FIntPoint(1, 1);
 
 	/** Only blur the alpha channel, leaving RGB unchanged. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bAlphaOnly = false;
+
+#if WITH_EDITORONLY_DATA
+private:
+	/** Deprecated scalar radius from prior versions. Tagged-property load matches old "Radius" int32 tag; migrated to RadiusXY in PostLoad. */
+	UE_DEPRECATED(5.8, "Radius has been deprecated, use RadiusXY instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Radius has been deprecated, use RadiusXY instead."))
+	int32 Radius_DEPRECATED = 0;
+#endif
 };
 
 namespace UE
@@ -68,8 +78,8 @@ namespace UE
 				/** Adds the Gaussian blur RDG passes (horizontal then vertical) and returns the blurred output. */
 				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
-				/** Blur kernel half-width in pixels; larger values produce a softer result. */
-				int32 Radius    = 1;
+				/** Blur kernel half-width in pixels (X = horizontal, Y = vertical). */
+				FIntPoint Radius = FIntPoint(1, 1);
 				/** When true, only the alpha channel is blurred; RGB is passed through unchanged. */
 				bool bAlphaOnly = false;
 			};
