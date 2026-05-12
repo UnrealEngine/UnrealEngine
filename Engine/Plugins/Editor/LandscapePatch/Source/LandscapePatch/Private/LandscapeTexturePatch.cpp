@@ -321,7 +321,12 @@ void FLandscapeTexturePatchAlphaSettings::SetAlphaSourceMode(ELandscapeTexturePa
 		{
 			check(InOuter);
 			ULandscapeWeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeWeightTextureBackedRenderTarget>(InOuter);
-			InternalDataToReturn->SetFlags(RF_Transactional);
+			// Only set the transactional flag on that new sub-object if the outer is (it can happen that the outer is temporarily made non-transactional in which case, we don't want
+			//  one of its sub-objects to become transactional) : 
+			if (InOuter->GetFlags() & RF_Transactional)
+			{
+				InternalDataToReturn->SetFlags(RF_Transactional);
+			}
 			InternalDataToReturn->SetResolution(Resolution.X, Resolution.Y);
 			// Alpha texture only uses a single color channel and will use RTF_R8/TSF_G8 formats for internal texture/render targets
 			InternalDataToReturn->SetUseAlphaChannel(false);
@@ -1519,45 +1524,52 @@ TStructOnScope<FActorComponentInstanceData> ULandscapeTexturePatch::GetComponent
 			Object->ClearFlags(RF_Transactional);
 		}
 	};
-	auto SetInternalDataTransactionalFlags = [&SetObjectTransactionalFlag](TObjectPtr<ULandscapeTextureBackedRenderTargetBase> InternalData, bool bOn)
+	auto MakeTemporarilyNonTransactional = [this, SetObjectTransactionalFlag](bool bInIsTemporarilyNonTransactional)
 	{
-		if (!InternalData)
+		SetObjectTransactionalFlag(const_cast<ULandscapeTexturePatch*>(this), !bInIsTemporarilyNonTransactional);
+
+		// ULandscapeTextureBackedRenderTargetBase::SetTemporarilyNonTransactional will internally make all of its sub-objects transactional or non-transactionals as well
+		//  as prevent the RF_Transactional flags from inadvertently being set by one of the functions called in the duplication process (e.g. ULandscapeTextureBackedRenderTargetBase::PostLoad)
+		if (IsValid(HeightInternalData))
 		{
-			return;
+			HeightInternalData->SetTemporarilyNonTransactional(bInIsTemporarilyNonTransactional);
 		}
-		SetObjectTransactionalFlag(InternalData, bOn);
-		SetObjectTransactionalFlag(InternalData->GetRenderTarget(), bOn);
-		SetObjectTransactionalFlag(InternalData->GetInternalTexture(), bOn);
-	};
-	auto SetAllInternalDataTransactionalFlags = [this, &SetObjectTransactionalFlag, &SetInternalDataTransactionalFlags](bool bOn)
-	{
-		SetInternalDataTransactionalFlags(HeightInternalData, bOn);
 
 		// Default heightmap alpha
-		SetInternalDataTransactionalFlags(HeightAlphaSettings.InternalAlphaData, bOn);
+		if (IsValid(HeightAlphaSettings.InternalAlphaData))
+		{
+			HeightAlphaSettings.InternalAlphaData->SetTemporarilyNonTransactional(bInIsTemporarilyNonTransactional);
+		}
 
 		// Default weightmap alpha
-		SetInternalDataTransactionalFlags(WeightPatchesAlphaSettings.InternalAlphaData, bOn);
+		if (IsValid(WeightPatchesAlphaSettings.InternalAlphaData))
+		{
+			WeightPatchesAlphaSettings.InternalAlphaData->SetTemporarilyNonTransactional(bInIsTemporarilyNonTransactional);
+		}
 
 		for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
 		{
 			if (IsValid(WeightPatch))
 			{
-				SetObjectTransactionalFlag(WeightPatch, bOn);
-				SetInternalDataTransactionalFlags(WeightPatch->InternalData, bOn);
+				SetObjectTransactionalFlag(WeightPatch, !bInIsTemporarilyNonTransactional);
+
+				if (IsValid(WeightPatch->InternalData))
+				{
+					WeightPatch->InternalData->SetTemporarilyNonTransactional(bInIsTemporarilyNonTransactional);
+				}
 				
 				// Override weightmap alpha
-				if (WeightPatch->bOverrideWeightAlphaSettings)
+				if (WeightPatch->bOverrideWeightAlphaSettings && IsValid(WeightPatch->WeightPatchAlphaSettings.InternalAlphaData))
 				{
-					SetInternalDataTransactionalFlags(WeightPatch->WeightPatchAlphaSettings.InternalAlphaData, bOn);
+					WeightPatch->WeightPatchAlphaSettings.InternalAlphaData->SetTemporarilyNonTransactional(bInIsTemporarilyNonTransactional);
 				}
 			}
 		}
 	};
 	
-	SetAllInternalDataTransactionalFlags(false);
+	MakeTemporarilyNonTransactional(true);
 	TStructOnScope<FActorComponentInstanceData> ToReturn = Super::GetComponentInstanceData();
-	SetAllInternalDataTransactionalFlags(true);
+	MakeTemporarilyNonTransactional(false);
 
 	return ToReturn;
 }
@@ -2108,7 +2120,12 @@ void ULandscapeWeightPatchTextureInfo::TransitionSourceModeInternal(ELandscapeTe
 	TransitionSourceMode<ULandscapeWeightTextureBackedRenderTarget>(SourceMode, NewMode, TextureAsset, InternalData, WeightPatchTextureChannel, [&Resolution, this]()
 	{
 		ULandscapeWeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeWeightTextureBackedRenderTarget>(this);
-		InternalDataToReturn->SetFlags(RF_Transactional);
+		// Only set the transactional flag on that new sub-object if we are (it can happen that we are made temporarily non-transactional in which case, we don't want
+		//  one of its sub-objects to become transactional) : 
+		if (GetFlags() & RF_Transactional)
+		{
+			InternalDataToReturn->SetFlags(RF_Transactional);
+		}
 		InternalDataToReturn->SetResolution(Resolution.X, Resolution.Y);
 		return InternalDataToReturn;
 	});
@@ -2217,7 +2234,12 @@ void ULandscapeTexturePatch::TransitionHeightSourceModeInternal(ELandscapeTextur
 	TransitionSourceMode<ULandscapeHeightTextureBackedRenderTarget>(HeightSourceMode, NewMode, HeightTextureAsset, HeightInternalData, HeightTextureChannel, [this]()
 	{
 		ULandscapeHeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeHeightTextureBackedRenderTarget>(this);
-		InternalDataToReturn->SetFlags(RF_Transactional);
+		// Only set the transactional flag on that new sub-object if we are (it can happen that we are made temporarily non-transactional in which case, we don't want
+		//  one of its sub-objects to become transactional) : 
+		if (GetFlags() & RF_Transactional)
+		{
+			InternalDataToReturn->SetFlags(RF_Transactional);
+		}
 		InternalDataToReturn->SetResolution(ResolutionX, ResolutionY);
 		InternalDataToReturn->SetFormat(HeightRenderTargetFormat);
 		InternalDataToReturn->ConversionParams = GetHeightConvertToNativeParams();
@@ -2489,7 +2511,12 @@ void ULandscapeTexturePatch::CreateWeightPatch(const FName& InWeightmapLayerName
 		|| NewWeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget)
 	{
 		NewWeightPatch->InternalData = NewObject<ULandscapeWeightTextureBackedRenderTarget>(NewWeightPatch);
-		NewWeightPatch->InternalData->SetFlags(RF_Transactional);
+		// Only set the transactional flag on that new sub-object if the weight patch is (it can happen that is is made temporarily non-transactional in which case, we don't want
+		//  one of its sub-objects to become transactional) : 
+		if (NewWeightPatch->GetFlags() & RF_Transactional)
+		{
+			NewWeightPatch->InternalData->SetFlags(RF_Transactional);
+		}
 		NewWeightPatch->InternalData->SetResolution(ResolutionX, ResolutionY);
 		NewWeightPatch->InternalData->SetUseAlphaChannel(InAlphaSourceMode == ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel);
 		NewWeightPatch->InternalData->Initialize();
