@@ -46,19 +46,25 @@ struct FMetaHumanCrowdOutfitCustomDataFormat
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
+	/**
+	 * Offset into the ISKM's per-instance custom-data float buffer.
+	 *
+	 * The custom-data buffer is shared across every material slot on a single ISKM, so the
+	 * offsets authored here must not overlap each other across slots on the same mesh.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Materials")
 	int32 CustomDataOffset = INDEX_NONE;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Materials")
 	uint8 bUseChannelR : 1 = true;
 	
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Materials")
 	uint8 bUseChannelG : 1 = true;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Materials")
 	uint8 bUseChannelB : 1 = true;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Materials")
 	uint8 bUseChannelA : 1 = true;
 };
 
@@ -68,10 +74,10 @@ struct FMetaHumanCrowdOutfitInstancedMaterial
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Materials")
 	TObjectPtr<UMaterialInterface> InstancedComponentMaterial;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Materials")
 	TMap<FName, FMetaHumanCrowdOutfitCustomDataFormat> InstanceParameterNameToCustomDataFormat;
 };
 
@@ -85,9 +91,18 @@ public:
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMaterialInterface>> MeshComponentOverrideMaterials;
 
-	/** Per-slot ISKM material and custom data for instanced meshes. */
+	/** Per-slot ISKM material binding for instanced meshes. */
 	UPROPERTY()
-	TMap<FName, FMetaHumanCrowdInstancedMeshMaterialData> InstancedMaterialData;
+	TMap<FName, TObjectPtr<UMaterialInterface>> InstancedMaterialData;
+
+	/**
+	 * ISKM-wide per-instance custom data float buffer.
+	 *
+	 * Sized once during assembly to fit every slot's authored offsets. Slots write into this via
+	 * absolute CustomDataOffset values that must not overlap across slots on the same ISKM.
+	 */
+	UPROPERTY()
+	TArray<float> InstancedMeshCustomDataFloats;
 };
 
 UCLASS(Blueprintable, EditInlineNew)

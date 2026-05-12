@@ -145,40 +145,63 @@ void UMetaHumanCrowdOutfitPipeline::AssembleItem(const FAssembleItemParams& Para
 		}
 	}
 
-	// Populate instanced mesh material data from the pipeline's InstancedComponentOverrideMaterials
+	// Populate instanced mesh material bindings from the pipeline's InstancedComponentOverrideMaterials
 	for (const TPair<FName, FMetaHumanCrowdOutfitInstancedMaterial>& Pair : InstancedComponentOverrideMaterials)
 	{
-		FMetaHumanCrowdInstancedMeshMaterialData& SlotData = OutfitAssemblyOutput.InstancedMaterialData.Add(Pair.Key);
-		SlotData.Material = Pair.Value.InstancedComponentMaterial;
+		OutfitAssemblyOutput.InstancedMaterialData.Add(Pair.Key, Pair.Value.InstancedComponentMaterial);
+	}
 
-		SlotData.CustomDataFloats.SetNumZeroed(
-			UE::MetaHuman::MaterialUtils::ComputeCustomDataSize(Pair.Value.InstanceParameterNameToCustomDataFormat));
+	// Size the ISKM-wide custom-data buffer once and validate that authored offsets across slots
+	// don't collide. The validation is a soft warning -- runtime writes still happen via absolute
+	// offsets and silent corruption follows if an overlap goes uncaught here.
+	//
+	// Validation is scoped to the slot names present on this fitted mesh: fitted outfits derived
+	// from a single source may carry disjoint subsets of the source's slots, and offsets that
+	// would collide on the source's full slot set can be safely shared between slots that never
+	// co-occur on any one fitted mesh.
+	{
+		// Fitted outfits are produced per (source outfit, body) pair, so include both in the
+		// validation context: the same source can produce different fitted variants per body
+		// with disjoint slot subsets, and we want a warning to point at the specific variant.
+		const FString SourceOutfitName = Params.BaseItemPath.GetPathEntry(Params.BaseItemPath.GetNumPathEntries() - 1).ToAssetNameString();
+		const FString ItemContext = FString::Printf(TEXT("%s fitted to body %s"), *SourceOutfitName, *OutfitAssemblyInput.BodyItem.ToDebugString());
 
-		// Populate initial values from assembly parameters
-		if (SourceOutfitItem)
+		TArray<FName> MeshSlotNames;
+		MeshSlotNames.Reserve(OutfitBundle->Materials.Num());
+		for (const FSkeletalMaterial& Material : OutfitBundle->Materials)
 		{
-			if (const UMetaHumanOutfitPipeline* SourcePipeline = Cast<UMetaHumanOutfitPipeline>(SourceOutfitItem->GetPipeline()))
-			{
-				if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
-				{
-					// Silent filter -- SlotIndices-targeted parameters already warned above (or
-					// will warn once the branch above runs). Skipping them here is sufficient.
-					TArray<FMetaHumanMaterialParameter> FilteredRuntimeMaterialParameters;
-					FilteredRuntimeMaterialParameters.Reserve(SourcePipeline->RuntimeMaterialParameters.Num());
-					for (const FMetaHumanMaterialParameter& Parameter : SourcePipeline->RuntimeMaterialParameters)
-					{
-						if (Parameter.SlotTarget != EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices)
-						{
-							FilteredRuntimeMaterialParameters.Add(Parameter);
-						}
-					}
+			MeshSlotNames.Add(Material.MaterialSlotName);
+		}
 
-					UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
-						FilteredRuntimeMaterialParameters,
-						InstancedComponentOverrideMaterials,
-						*AssemblyParameters,
-						SlotData.CustomDataFloats);
+		UE::MetaHuman::MaterialUtils::ValidateNoOverlappingCustomDataOffsets(InstancedComponentOverrideMaterials, MeshSlotNames, ItemContext);
+		OutfitAssemblyOutput.InstancedMeshCustomDataFloats.SetNumZeroed(
+			UE::MetaHuman::MaterialUtils::ComputeISKMCustomDataSize(InstancedComponentOverrideMaterials));
+	}
+
+	// Populate initial values from assembly parameters into the ISKM-wide buffer
+	if (SourceOutfitItem && !OutfitAssemblyOutput.InstancedMeshCustomDataFloats.IsEmpty())
+	{
+		if (const UMetaHumanOutfitPipeline* SourcePipeline = Cast<UMetaHumanOutfitPipeline>(SourceOutfitItem->GetPipeline()))
+		{
+			if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
+			{
+				// Silent filter -- SlotIndices-targeted parameters already warned above (or
+				// will warn once the branch above runs). Skipping them here is sufficient.
+				TArray<FMetaHumanMaterialParameter> FilteredRuntimeMaterialParameters;
+				FilteredRuntimeMaterialParameters.Reserve(SourcePipeline->RuntimeMaterialParameters.Num());
+				for (const FMetaHumanMaterialParameter& Parameter : SourcePipeline->RuntimeMaterialParameters)
+				{
+					if (Parameter.SlotTarget != EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices)
+					{
+						FilteredRuntimeMaterialParameters.Add(Parameter);
+					}
 				}
+
+				UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
+					FilteredRuntimeMaterialParameters,
+					InstancedComponentOverrideMaterials,
+					*AssemblyParameters,
+					OutfitAssemblyOutput.InstancedMeshCustomDataFloats);
 			}
 		}
 	}
@@ -194,8 +217,7 @@ void UMetaHumanCrowdOutfitPipeline::AssembleItem(const FAssembleItemParams& Para
 	{
 		if (!InstancedComponentOverrideMaterials.Contains(Override.Key))
 		{
-			FMetaHumanCrowdInstancedMeshMaterialData& SlotData = OutfitAssemblyOutput.InstancedMaterialData.FindOrAdd(Override.Key);
-			SlotData.Material = Override.Value;
+			OutfitAssemblyOutput.InstancedMaterialData.FindOrAdd(Override.Key) = Override.Value;
 		}
 	}
 
@@ -227,13 +249,13 @@ void UMetaHumanCrowdOutfitPipeline::SetPostAssemblyParameters(const FSetPostAsse
 				Params.ModifiedPostAssemblyParameters);
 
 			// Update instanced mesh custom data floats
-			for (TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& Pair : OutfitAssemblyOutput->InstancedMaterialData)
+			if (!OutfitAssemblyOutput->InstancedMeshCustomDataFloats.IsEmpty())
 			{
 				UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
 					FilteredRuntimeMaterialParameters,
 					InstancedComponentOverrideMaterials,
 					Params.ModifiedPostAssemblyParameters,
-					Pair.Value.CustomDataFloats);
+					OutfitAssemblyOutput->InstancedMeshCustomDataFloats);
 			}
 		}
 	}

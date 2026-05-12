@@ -33,19 +33,4 @@ public:
 	TArray<TArray<int32>> LODMaterialMaps;
 };
 
-/** Per-instance custom data for a material slot on an instanced mesh. */
-USTRUCT(BlueprintType)
-struct FMetaHumanCrowdInstancedMeshMaterialData
-{
-	GENERATED_BODY()
 
-public:
-	/** The material to use on this slot in the ISKM */
-	UPROPERTY()
-	TObjectPtr<UMaterialInterface> Material;
-
-	/** Per-instance custom data float values. Offsets defined by
-	  * InstanceParameterNameToCustomDataFormat on the item pipeline. */
-	UPROPERTY()
-	TArray<float> CustomDataFloats;
-};

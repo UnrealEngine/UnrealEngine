@@ -166,23 +166,43 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 		}
 	}
 
-	// Populate instanced mesh material data from the pipeline's InstancedComponentOverrideMaterials
+	// Populate instanced mesh material bindings from the pipeline's InstancedComponentOverrideMaterials.
+	//
+	// Custom-data floats live on the assembly output as a single ISKM-wide flat buffer; per-slot
+	// CustomDataOffsets index into that buffer with non-overlapping ranges across slots.
 	for (const TPair<FName, FMetaHumanCrowdOutfitInstancedMaterial>& Pair : InstancedComponentOverrideMaterials)
 	{
-		FMetaHumanCrowdInstancedMeshMaterialData& SlotData = GroomAssemblyOutput.InstancedMaterialData.Add(Pair.Key);
-		SlotData.Material = Pair.Value.InstancedComponentMaterial;
+		GroomAssemblyOutput.InstancedMaterialData.Add(Pair.Key, Pair.Value.InstancedComponentMaterial);
+	}
 
-		SlotData.CustomDataFloats.SetNumZeroed(
-			UE::MetaHuman::MaterialUtils::ComputeCustomDataSize(Pair.Value.InstanceParameterNameToCustomDataFormat));
+	// Size the ISKM-wide custom-data buffer once and validate that authored offsets across slots
+	// don't collide. The validation is a soft warning -- runtime writes still happen via absolute
+	// offsets and silent corruption follows if an overlap goes uncaught here.
+	//
+	// Validation is scoped to the slot names present on this fitted mesh: fitted grooms derived
+	// from a single source may carry disjoint subsets of the source's slots, and offsets that
+	// would collide on the source's full slot set can be safely shared between slots that never
+	// co-occur on any one fitted mesh.
+	TArray<FName> MeshSlotNames;
+	MeshSlotNames.Reserve(GroomBundle->Materials.Num());
+	for (const FSkeletalMaterial& Material : GroomBundle->Materials)
+	{
+		MeshSlotNames.Add(Material.MaterialSlotName);
+	}
+	UE::MetaHuman::MaterialUtils::ValidateNoOverlappingCustomDataOffsets(InstancedComponentOverrideMaterials, MeshSlotNames, ItemContext);
+	GroomAssemblyOutput.InstancedMeshCustomDataFloats.SetNumZeroed(
+		UE::MetaHuman::MaterialUtils::ComputeISKMCustomDataSize(InstancedComponentOverrideMaterials));
 
-		// Populate initial values from assembly parameters
+	// Populate initial values from assembly parameters into the ISKM-wide buffer
+	if (!GroomAssemblyOutput.InstancedMeshCustomDataFloats.IsEmpty())
+	{
 		if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
 		{
 			UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
 				FilteredRuntimeMaterialParameters,
 				InstancedComponentOverrideMaterials,
 				*AssemblyParameters,
-				SlotData.CustomDataFloats);
+				GroomAssemblyOutput.InstancedMeshCustomDataFloats);
 		}
 	}
 
@@ -208,13 +228,13 @@ void UMetaHumanCrowdGroomPipeline::SetPostAssemblyParameters(const FSetPostAssem
 		Params.ModifiedPostAssemblyParameters);
 
 	// Update instanced mesh custom data floats
-	for (TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& Pair : GroomAssemblyOutput->InstancedMaterialData)
+	if (!GroomAssemblyOutput->InstancedMeshCustomDataFloats.IsEmpty())
 	{
 		UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
 			FilteredRuntimeMaterialParameters,
 			InstancedComponentOverrideMaterials,
 			Params.ModifiedPostAssemblyParameters,
-			Pair.Value.CustomDataFloats);
+			GroomAssemblyOutput->InstancedMeshCustomDataFloats);
 	}
 }
 

@@ -337,6 +337,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 						InstancedClothing.TransformProvider = *InstancedProvider;
 					}
 					InstancedClothing.InstancedMaterialData = OutfitAssemblyOutput->InstancedMaterialData;
+					InstancedClothing.InstancedMeshCustomDataFloats = OutfitAssemblyOutput->InstancedMeshCustomDataFloats;
 					
 					Result.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
 					Result.PostAssemblyParameters.Edit().Append(ItemAssemblyOutput.PostAssemblyParameters.Edit());
@@ -419,6 +420,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 						InstancedGroom.TransformProvider = *InstancedProvider;
 					}
 					InstancedGroom.InstancedMaterialData = GroomAssemblyOutput->InstancedMaterialData;
+					InstancedGroom.InstancedMeshCustomDataFloats = GroomAssemblyOutput->InstancedMeshCustomDataFloats;
 					
 					Result.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
 					Result.PostAssemblyParameters.Edit().Append(ItemAssemblyOutput.PostAssemblyParameters.Edit());
@@ -558,6 +560,7 @@ FInstancedStruct UMetaHumanCrowdPipeline::GetItemAssemblyOutputValue(
 		if (CollectionOutput->InstancedClothing.IsValidIndex(ArrayIndex))
 		{
 			CrowdOutfitOutput.InstancedMaterialData = CollectionOutput->InstancedClothing[ArrayIndex].InstancedMaterialData;
+			CrowdOutfitOutput.InstancedMeshCustomDataFloats = CollectionOutput->InstancedClothing[ArrayIndex].InstancedMeshCustomDataFloats;
 		}
 
 		return Result;
@@ -588,6 +591,7 @@ FInstancedStruct UMetaHumanCrowdPipeline::GetItemAssemblyOutputValue(
 		if (CollectionOutput->InstancedGrooms.IsValidIndex(ArrayIndex))
 		{
 			CrowdGroomOutput.InstancedMaterialData = CollectionOutput->InstancedGrooms[ArrayIndex].InstancedMaterialData;
+			CrowdGroomOutput.InstancedMeshCustomDataFloats = CollectionOutput->InstancedGrooms[ArrayIndex].InstancedMeshCustomDataFloats;
 		}
 
 		return Result;
@@ -645,6 +649,7 @@ void UMetaHumanCrowdPipeline::SetItemAssemblyOutputValue(
 		if (CollectionOutput->InstancedClothing.IsValidIndex(ArrayIndex))
 		{
 			CollectionOutput->InstancedClothing[ArrayIndex].InstancedMaterialData = MoveTemp(CrowdOutfitOutput.InstancedMaterialData);
+			CollectionOutput->InstancedClothing[ArrayIndex].InstancedMeshCustomDataFloats = MoveTemp(CrowdOutfitOutput.InstancedMeshCustomDataFloats);
 		}
 	}
 	else if (IsGroomSlot(RealSlotName.GetValue()))
@@ -663,6 +668,7 @@ void UMetaHumanCrowdPipeline::SetItemAssemblyOutputValue(
 		if (CollectionOutput->InstancedGrooms.IsValidIndex(ArrayIndex))
 		{
 			CollectionOutput->InstancedGrooms[ArrayIndex].InstancedMaterialData = MoveTemp(CrowdGroomOutput.InstancedMaterialData);
+			CollectionOutput->InstancedGrooms[ArrayIndex].InstancedMeshCustomDataFloats = MoveTemp(CrowdGroomOutput.InstancedMeshCustomDataFloats);
 		}
 	}
 	else

@@ -140,9 +140,16 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TObjectPtr<class UAnimSequenceTransformProviderData> TransformProvider;
 
-	/** Per-slot ISKM material and custom data. Keyed by material slot name. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TMap<FName, FMetaHumanCrowdInstancedMeshMaterialData> InstancedMaterialData;
+	TMap<FName, TObjectPtr<UMaterialInterface>> InstancedMaterialData;
+
+	/**
+	 * ISKM-wide per-instance custom data float buffer (single flat array shared across all
+	 * material slots on this ISKM). See FMetaHumanCrowdOutfitAssemblyOutput::InstancedMeshCustomDataFloats
+	 * for offset semantics.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<float> InstancedMeshCustomDataFloats;
 };
 
 USTRUCT(BlueprintType)
@@ -172,9 +179,16 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TObjectPtr<class UAnimSequenceTransformProviderData> TransformProvider;
 
-	/** Per-slot ISKM material and custom data. Keyed by material slot name. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TMap<FName, FMetaHumanCrowdInstancedMeshMaterialData> InstancedMaterialData;
+	TMap<FName, TObjectPtr<UMaterialInterface>> InstancedMaterialData;
+
+	/**
+	 * ISKM-wide per-instance custom data float buffer (single flat array shared across all
+	 * material slots on this ISKM). See FMetaHumanCrowdOutfitAssemblyOutput::InstancedMeshCustomDataFloats
+	 * for offset semantics.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<float> InstancedMeshCustomDataFloats;
 };
 
 USTRUCT(BlueprintType)

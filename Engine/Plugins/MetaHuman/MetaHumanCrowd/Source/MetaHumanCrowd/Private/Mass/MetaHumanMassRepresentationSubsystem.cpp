@@ -54,6 +54,45 @@ namespace UE::MetaHuman::Private
 		TArray<TArray<float>> Data;
 		TMap<uint32, int32>& Registry;
 	};
+
+	// Flattens an InstancedMaterialData TMap (keyed by material slot name) into the positional
+	// MaterialOverrides array consumed by the MassRepresentation visualization pipeline
+	void BuildMaterialOverridesArray(
+		const USkinnedAsset* Asset,
+		const TMap<FName, TObjectPtr<UMaterialInterface>>& InInstancedMaterialData,
+		TArray<TObjectPtr<UMaterialInterface>>& OutMaterialOverrides)
+	{
+		if (!Asset)
+		{
+			return;
+		}
+
+		const TArray<FSkeletalMaterial>& AssetMaterials = Asset->GetMaterials();
+		OutMaterialOverrides.Reset();
+		OutMaterialOverrides.SetNum(AssetMaterials.Num());
+
+		for (const TPair<FName, TObjectPtr<UMaterialInterface>>& MatDataPair : InInstancedMaterialData)
+		{
+			const int32 SlotIndex = AssetMaterials.IndexOfByPredicate(
+				[SlotName = MatDataPair.Key](const FSkeletalMaterial& Material)
+				{
+					return Material.MaterialSlotName == SlotName;
+				});
+
+			if (SlotIndex == INDEX_NONE)
+			{
+				// Slot was authored on the source pipeline but isn't present on this fitted
+				// mesh, e.g. fitted variants that carry only a subset of the source's slots.
+				// Skip rather than misindex.
+				UE_LOGFMT(LogMetaHumanMassRepresentation, Verbose,
+					"BuildMaterialOverridesArray: slot '{Slot}' not found on asset '{Asset}'; skipping override.",
+					MatDataPair.Key, Asset->GetName());
+				continue;
+			}
+
+			OutMaterialOverrides[SlotIndex] = MatDataPair.Value;
+		}
+	}
 }
 
 FSkinnedMeshInstanceVisualizationDescHandle UMetaHumanMassRepresentationSubsystem::GetSkinnedMeshInstanceByAppearanceId(uint32 AppearanceId) const
@@ -178,13 +217,12 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 						GroomMeshDescription.AnimationMinScreenSize = AlwaysAnimate;
 						GroomMeshDescription.Asset = GroomAssembly.CardsMesh;
 						GroomMeshDescription.TransformProvider = GroomAssembly.TransformProvider;
-						for (const TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& MatDataPair : GroomAssembly.InstancedMaterialData)
-						{
-							GroomMeshDescription.MaterialOverrides.Add(MatDataPair.Value.Material);
-						}
+						UE::MetaHuman::Private::BuildMaterialOverridesArray(
+							GroomAssembly.CardsMesh,
+							GroomAssembly.InstancedMaterialData,
+							GroomMeshDescription.MaterialOverrides);
 						MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(GroomMeshDescription);
-						CustomData.Add(GroomMeshDescription, {});
-						// CustomData.Add(GroomMeshDescription, GroomAssembly.InstancedMeshCustomDataFloats);
+						CustomData.Add(GroomMeshDescription, GroomAssembly.InstancedMeshCustomDataFloats);
 #if !UE_BUILD_SHIPPING
 						PerMeshRoles.Add(UE::MetaHuman::Crowd::ISKMRole::Groom);
 #endif // !UE_BUILD_SHIPPING
@@ -200,13 +238,12 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 						OutfitPartDescription.AnimationMinScreenSize = AlwaysAnimate;
 						OutfitPartDescription.Asset = ClothingInfo.OutfitMesh;
 						OutfitPartDescription.TransformProvider = ClothingInfo.TransformProvider;
-						for (const TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& MatDataPair : ClothingInfo.InstancedMaterialData)
-						{
-							OutfitPartDescription.MaterialOverrides.Add(MatDataPair.Value.Material);
-						}
+						UE::MetaHuman::Private::BuildMaterialOverridesArray(
+							ClothingInfo.OutfitMesh,
+							ClothingInfo.InstancedMaterialData,
+							OutfitPartDescription.MaterialOverrides);
 						MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(OutfitPartDescription);
-						CustomData.Add(OutfitPartDescription, {});
-						// CustomData.Add(OutfitPartDescription, ClothingInfo.InstancedMeshCustomDataFloats);
+						CustomData.Add(OutfitPartDescription, ClothingInfo.InstancedMeshCustomDataFloats);
 #if !UE_BUILD_SHIPPING
 						PerMeshRoles.Add(UE::MetaHuman::Crowd::ISKMRole::Outfit);
 #endif // !UE_BUILD_SHIPPING
