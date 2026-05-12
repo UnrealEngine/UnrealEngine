@@ -36,6 +36,7 @@
 #include "DataflowEditorTools/DataflowEditorCorrectSkinWeightsNode.h"
 #include "Dataflow/DataflowColorRamp.h"
 #include "Dataflow/DataflowColorRampCustomization.h"
+#include "Dataflow/DataflowTemplateRegistry.h"
 
 #include "DataflowRendering/DataflowStaticMeshRenderableType.h"
 #include "DataflowRendering/DataflowSkeletalMeshRenderableType.h"
@@ -380,6 +381,28 @@ void FDataflowEditorModule::StartupModule()
 
 	FDataflowAttachmentFactory::Get().Register(USkeletalMesh::StaticClass()->GetFName(), [](UObject* Owner) { return NewObject<UDataflowSkeletalMeshAttachment>(Owner); });
 	SkeletalMeshDataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(USkeletalMesh::StaticClass());
+
+	const FSlateIcon SkeletalMeshIcon(FAppStyle::GetAppStyleSetName(), "Icons.SkeletalMesh");
+
+	// Mesh to skeletal mesh ( via Medial Skeleton )
+	FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
+		USkeletalMesh::StaticClass(),
+		{
+			.AssetPath = FSoftObjectPath(TEXT("/Dataflow/Templates/SKM/DF_SKM_FromMesh_Template.DF_SKM_FromMesh_Template")),
+			.DisplayName = LOCTEXT("Dataflow_SkeletalMesh_FromMesh_Template_Label", "Auto Rig Mesh Template"),
+			.Tooltip = LOCTEXT("Dataflow_SkeletalMesh_FromMesh_Template_Tooltip", "Dataflow graph that generate a skeleton mesh from a static mesh using medial skeleton nodes to auto-rig it"),
+			.Icon = SkeletalMeshIcon
+		});
+
+	// Skeleton mesh subdivision
+	FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
+		USkeletalMesh::StaticClass(),
+		{
+			.AssetPath = FSoftObjectPath(TEXT("/Dataflow/Templates/SKM/DF_SKM_SubD_Template.DF_SKM_SubD_Template")),
+			.DisplayName = LOCTEXT("Dataflow_SkeletalMesh_Subd_Template_Label", "Subdivision Template"),
+			.Tooltip = LOCTEXT("Dataflow_SkeletalMesh_Subd_Template_Tooltip", "Dataflow graph that subdivide a base skeletal mesh into a high resolution one. It is recommended to set this Dataflow on a copy of the base skeletal mesh you are trying to subdivide"),
+			 .Icon = SkeletalMeshIcon
+		});
 }
 
 void FDataflowEditorModule::ShutdownModule()
