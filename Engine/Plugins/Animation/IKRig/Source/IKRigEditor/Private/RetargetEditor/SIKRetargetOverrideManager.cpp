@@ -689,6 +689,25 @@ TSharedPtr<SWidget> SIKRetargetOverrideManager::OnGenerateContextMenu()
 		})));
 
 		MenuBuilder.AddMenuEntry(
+		LOCTEXT("DuplicateItem", "Duplicate"),
+		LOCTEXT("DuplicateLabel", "Duplicate the selected override set."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Duplicate"),
+		FUIAction(FExecuteAction::CreateLambda([this]()
+		{
+			TArray<TSharedPtr<FIKRetargetOverrideSetElement>> Selection = TreeView->GetSelectedItems();
+			if (Selection.IsEmpty())
+			{
+				return;
+			}
+
+			EditorController.Pin()->AssetController->DuplicateRetargetOverrideSet(Selection[0]->Name);
+		}),
+		FCanExecuteAction::CreateLambda([this]()
+		{
+			return TreeView.IsValid() && TreeView->GetNumItemsSelected() == 1;
+		})));
+
+		MenuBuilder.AddMenuEntry(
 		LOCTEXT("AddChildItem", "Add Child"),
 		LOCTEXT("AddChildLabel", "Create a new override set parented under the selected set."),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
