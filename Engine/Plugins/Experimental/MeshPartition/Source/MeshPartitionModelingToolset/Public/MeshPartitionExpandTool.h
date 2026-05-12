@@ -129,8 +129,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<MeshPartition::UExpandToolProperties> ExpandProperties;
 
-	TObjectPtr<AMeshPartition> MegaMeshActor;
+	// Note we use a WeakObjectPtr (rather than UPROPERTY) here b/c this actor belongs to the world, not the tool
+	TWeakObjectPtr<AMeshPartition> MegaMeshActor;
 
+	UPROPERTY()
 	TArray<TObjectPtr<UBoundarySelectionMechanic>> SelectionMechanics;
 
 	TArray<TUniquePtr<Geometry::FDynamicMesh3>> OriginalMeshes;
@@ -139,7 +141,8 @@ private:
 
 	TArray<TUniquePtr<Geometry::FDynamicMeshAABBTree3>> MeshSpatials;
 
-	TArray<UPreviewMesh*> PreviewMeshes;
+	UPROPERTY()
+	TArray<TObjectPtr<UPreviewMesh>> PreviewMeshes;
 
 	// Helpers
 
