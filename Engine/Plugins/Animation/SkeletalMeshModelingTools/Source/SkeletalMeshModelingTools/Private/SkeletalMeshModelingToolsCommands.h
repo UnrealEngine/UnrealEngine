@@ -78,14 +78,3 @@ public:
 	static void UnregisterAllToolActions();
 	static void UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind = false);
 };
-
-#define DECLARE_TOOL_ACTION_COMMANDS(CommandsClassName) \
-class CommandsClassName : public TInteractiveToolCommands<CommandsClassName> \
-{\
-public:\
-CommandsClassName();\
-virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) override;\
-};\
-
-DECLARE_TOOL_ACTION_COMMANDS(FSkeletonEditingToolActionCommands);
-DECLARE_TOOL_ACTION_COMMANDS(FSkinWeightsPaintToolActionCommands);
