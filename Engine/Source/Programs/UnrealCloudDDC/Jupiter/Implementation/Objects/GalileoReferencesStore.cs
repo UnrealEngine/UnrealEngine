@@ -48,6 +48,13 @@ namespace Jupiter.Implementation
 					if (!refRecord.BlobIdentifier.Equals(datastoreRecord.BlobIdentifier))
 					{
 						_logger.LogWarning("Mismatching blob record between datastore ({DataStoreBlobIdentifier}) and scylla ({ScyllaBlobIdentifier})", datastoreRecord.BlobIdentifier, refRecord.BlobIdentifier);
+
+						if (_settings.CurrentValue.Repair)
+						{
+							// we do not need to care if the payload is inlined or not, we want it to retain which ever form it is in for data store. If it references a blob it is up to the blob stores to make sure that it is correct in data store
+							byte[] payload = refRecord.InlinePayload ?? Array.Empty<byte>();
+							await _datastoreReferenceStore.PutAsync(ns, bucket, key, refRecord.BlobIdentifier, payload, refRecord.IsFinalized, allowOverwrite: true, cancellationToken: cancellationToken);
+						}
 					}
 				}
 			}

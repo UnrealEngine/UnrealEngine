@@ -361,5 +361,10 @@ namespace Jupiter
 		/// When set Galileo will only write data to data store but never read from it, meaning that all read operations rely exclusively on Scylla
 		/// </summary>
 		public bool WriteOnly { get; set; } = false;
+
+		/// <summary>
+		/// When enabled Galileo will attempt to repair any inconsistencies found between Scylla and Data Store assuming that the Scylla state is authoritative 
+		/// </summary>
+		public bool Repair { get; set; } = true;
 	}
 }

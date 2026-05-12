@@ -90,6 +90,14 @@ public class GalileoBlobIndex : IBlobIndex
 				if (exists != existedInDataStore)
 				{
 					_logger.LogWarning("Mismatching state for Blob {Blob} in {Namespace}. Scylla: {ScyllaState} DataStore: {DataStoreState}", blobIdentifier, ns, exists, existedInDataStore);
+
+					if (_settings.CurrentValue.Repair && !existedInDataStore)
+					{
+						ulong rawSize = 0; // we are unable to determine rawsize as the Scylla tables do not store it
+						await _datastoreBlobIndex.AddBlobToIndexAsync(ns, blobIdentifier, rawSize, cancellationToken: cancellationToken);
+						_logger.LogWarning("Repaired {Blob} in {Namespace}", blobIdentifier, ns);
+
+					}
 				}
 			}
 			catch (Exception e)
