@@ -950,7 +950,17 @@ void FMetaHumanCharacterBodyIdentity::FState::SetEvaluatePose(bool bEvaluatePose
 	if (Impl->MetaHumanBodyType == EMetaHumanBodyType::BlendableBody)
 	{
 		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
-		Impl->MHCBodyAPI->UpdateEvaluatePoseAndFloorOffset(*NewBodyShapeState, bEvaluatePose);
+		Impl->MHCBodyAPI->UpdateEvaluatePose(*NewBodyShapeState, bEvaluatePose);
+		Impl->MHCBodyState = NewBodyShapeState;
+	}
+}
+
+void FMetaHumanCharacterBodyIdentity::FState::SetApplyFloorOffset(bool bApplyFloorOffset)
+{
+	if (Impl->MetaHumanBodyType == EMetaHumanBodyType::BlendableBody)
+	{
+		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
+		Impl->MHCBodyAPI->UpdateApplyFloorOffset(*NewBodyShapeState, bApplyFloorOffset);
 		Impl->MHCBodyState = NewBodyShapeState;
 	}
 }

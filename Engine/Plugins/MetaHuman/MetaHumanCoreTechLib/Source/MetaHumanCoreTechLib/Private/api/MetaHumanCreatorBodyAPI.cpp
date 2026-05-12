@@ -753,21 +753,26 @@ void MetaHumanCreatorBodyAPI::ResetGuiControls(State& State) const
     m->ptr.EvaluateState(*State.m->ptr);
 }
 
-void MetaHumanCreatorBodyAPI::UpdateEvaluatePoseAndFloorOffset(State& State, bool bEvaluatePose) const
+void MetaHumanCreatorBodyAPI::UpdateEvaluatePose(State& State, bool bEvaluatePose) const
 {
-    const bool bApplyFloorOffset = !bEvaluatePose;
-	
-    if (State.GetEvaluatePose() != bEvaluatePose ||
-        State.GetApplyFloorOffset() != bApplyFloorOffset)
+    if (State.GetEvaluatePose() != bEvaluatePose)
     {
         auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
-		
         newBodyShapeState->SetEvaluatePose(bEvaluatePose);
-        newBodyShapeState->SetApplyFloorOffset(bApplyFloorOffset);
         m->ptr.EvaluateState(*newBodyShapeState);
-		
         State.m->ptr = newBodyShapeState;
     }
+}
+
+void MetaHumanCreatorBodyAPI::UpdateApplyFloorOffset(State& State, bool bApplyFloorOffset) const
+{
+	if (State.GetApplyFloorOffset() != bApplyFloorOffset)
+	{
+		auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+		newBodyShapeState->SetApplyFloorOffset(bApplyFloorOffset);
+		m->ptr.EvaluateState(*newBodyShapeState);
+		State.m->ptr = newBodyShapeState;
+	}
 }
 
 void MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const
