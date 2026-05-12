@@ -5040,7 +5040,7 @@ void UMaterialExpressionSkyAtmosphereViewLuminance::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionSkyLightEnvMapSample::Build(MIR::FEmitter& Em)
 {
-	if (Material->bIsSky)
+	if (Material && Material->bIsSky)
 	{
 		UE_LOGF(LogMaterial, Warning, "Using SkyLightEnvMapSample from a IsSky material can result in visual artifact. For instance, if the previous frame capture was super bright, it might leak onto a new frame, e.g. transtion from menu to game.");
 	}
