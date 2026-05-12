@@ -131,7 +131,7 @@ struct FInitialCharacterControls
 };
 
 //
-UCLASS(meta = (BlueprintSpawnableComponent), ClassGroup = Physics, Experimental)
+UCLASS(meta = (BlueprintSpawnableComponent), ClassGroup = Physics)
 class UPhysicsControlInitializerComponent : public USceneComponent
 {
 	GENERATED_UCLASS_BODY()
