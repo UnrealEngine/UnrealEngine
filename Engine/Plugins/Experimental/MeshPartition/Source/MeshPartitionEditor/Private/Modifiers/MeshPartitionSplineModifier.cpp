@@ -50,8 +50,9 @@ namespace MegaMeshSplineModifierLocals
 		MeshPartition::ESplineModifierInteriorSmoothMode InteriorSmoothMode;
 		
 		double FalloffDistance;
-		float FalloffPlateauRatio = 0.0f;
+		float PlateauDistance = 0.0f;
 		bool bUseSplineScaleForFalloff;
+		bool bUseSplineScaleForPlateau;
 		bool bUseEdgeFalloffCurve;
 		TUniquePtr<FRichCurve> EdgeFalloffCurve;
 		bool bSplineIsLeftOfFalloffCurve;
@@ -85,7 +86,7 @@ namespace MegaMeshSplineModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("c8213f9d-693b-4987-9fd8-f040e8ec5bc2"));
+			static FGuid VersionKey(TEXT("dde4b32e-4467-4130-a9f3-c11809379d43"));
 			return VersionKey;
 		}
 
@@ -192,6 +193,19 @@ void USplineModifier::PostLoad()
 	{
 		BlendMode = ESplineModifierBlendMode::Max;
 		bSingleSidedProjection_DEPRECATED = false;
+	}
+
+	if (FalloffPlateauRatio != 0.0f)
+	{
+		// Old behavior: plateau was a ratio of (scaled) FalloffDistance, carved out of it.
+		// New behavior: plateau and falloff are additive (total width = PlateauDistance + FalloffDistance).
+		// Adjust both values to preserve the same total width and plateau size.
+		// Also match the scale flag so that the plateau continues to scale with the spline
+		// the same way it did when it was a ratio of the falloff.
+		PlateauDistance = FalloffPlateauRatio * FalloffDistance;
+		FalloffDistance -= PlateauDistance;
+		bUseSplineScaleForPlateau = bUseSplineScaleForFalloff;
+		FalloffPlateauRatio = 0.0f;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
@@ -490,8 +504,9 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> USplineModifier::CreateBa
 	Op->BlendMode = BlendMode;
 
 	Op->FalloffDistance = FalloffDistance;
-	Op->FalloffPlateauRatio = FalloffPlateauRatio;
+	Op->PlateauDistance = PlateauDistance;
 	Op->bUseSplineScaleForFalloff = bUseSplineScaleForFalloff;
+	Op->bUseSplineScaleForPlateau = bUseSplineScaleForPlateau;
 	Op->bUseEdgeFalloffCurve = bUseEdgeFalloffCurve;
 	if (EdgeFalloffCurve && bUseEdgeFalloffCurve)
 	{
@@ -808,29 +823,35 @@ void MegaMeshSplineModifierLocals::FBackgroundOp::ApplyModifications(MeshPartiti
 			FalloffToUse *= SplineCurves.Scale.Eval(NearestSplineT).Y;
 		}
 			
+		double PlateauToUse = PlateauDistance;
+		if (bUseSplineScaleForPlateau)
+		{
+			PlateauToUse *= SplineCurves.Scale.Eval(NearestSplineT).Y;
+		}
+
+		// Total coverage is plateau + falloff. Vertices beyond this range are unaffected.
+		const double TotalDistance = PlateauToUse + FalloffToUse;
+
 		// Now apply our results
-		if (ProjectedDistanceToSpline >= FalloffToUse)
+		if (ProjectedDistanceToSpline >= TotalDistance)
 		{
 			// Vertex is too far away
 			return;
 		}
 
-		const double PlateauDistance = FalloffToUse * FalloffPlateauRatio;
-		const double FalloffRegion = FalloffToUse - PlateauDistance;
-
 		float HeightAlpha;
-		if (FalloffRegion <= 0.0)
+		if (FalloffToUse <= 0.0)
 		{
-			// Ratio is 1.0: hard edge, full influence everywhere within FalloffToUse
+			// No falloff region: full influence everywhere within the plateau, hard edge
 			HeightAlpha = 1.0f;
 		}
 		else if (bUseNearestSplineFrameForDisplacement && bProjectSplineToSurface)
 		{
-			HeightAlpha = 1.0 - FMath::Clamp((ActualDistanceToProjectedSpline - PlateauDistance) / FalloffRegion, 0.0, 1.0);
+			HeightAlpha = 1.0 - FMath::Clamp((ActualDistanceToProjectedSpline - PlateauToUse) / FalloffToUse, 0.0, 1.0);
 		}
 		else
 		{
-			HeightAlpha = 1.0 - FMath::Clamp((ProjectedDistanceToSpline - PlateauDistance) / FalloffRegion, 0.0, 1.0);
+			HeightAlpha = 1.0 - FMath::Clamp((ProjectedDistanceToSpline - PlateauToUse) / FalloffToUse, 0.0, 1.0);
 		}
 
 		if (bUseEdgeFalloffCurve && EdgeFalloffCurve)
@@ -951,8 +972,9 @@ void USplineModifier::GatherDependencies(MeshPartition::IDependencyInterface& De
 	Dependencies += BlendMode;
 
 	Dependencies += FalloffDistance;
-	Dependencies += FalloffPlateauRatio;
+	Dependencies += PlateauDistance;
 	Dependencies += bUseSplineScaleForFalloff;
+	Dependencies += bUseSplineScaleForPlateau;
 	Dependencies += bExpandBoundsBySplineScale;
 	Dependencies += FalloffBoundsMultiplier;
 	Dependencies += bUseEdgeFalloffCurve;
@@ -1015,7 +1037,7 @@ FBox USplineModifier::ComputeLocalBounds() const
 	}
 
 	float BoundsMultiplier = FalloffBoundsMultiplier;
-	if (bUseSplineScaleForFalloff && bExpandBoundsBySplineScale)
+	if ((bUseSplineScaleForFalloff || bUseSplineScaleForPlateau) && bExpandBoundsBySplineScale)
 	{
 		// Find a safe upper bound for Scale.Y along the spline. The Hermite curve is equivalent to a
 		// Bezier curve, which is bounded by its convex hull, so checking the Bezier control points for
@@ -1048,15 +1070,21 @@ FBox USplineModifier::ComputeLocalBounds() const
 		BoundsMultiplier = MaxAbsScaleY;
 	}
 
+	// Total lateral reach is plateau + falloff. Each component is scaled independently
+	// based on whether it uses spline scale.
+	const float FalloffBounds = FalloffDistance * (bUseSplineScaleForFalloff ? BoundsMultiplier : 1.0f);
+	const float PlateauBounds = PlateauDistance * (bUseSplineScaleForPlateau ? BoundsMultiplier : 1.0f);
+	const float TotalLateralDistance = PlateauBounds + FalloffBounds;
+
 	// If BoundsMultiplier is zero due to all scale points being zero this will return the bounds around the spline points
 	FBox ToReturn(LocalBounds);
 	if (bUseNearestSplineFrameForDisplacement && !ShouldFillInterior())
 	{
-		ToReturn = ToReturn.ExpandBy(FMath::Max(FalloffDistance * BoundsMultiplier, MaxProjectionHeightExtent));
+		ToReturn = ToReturn.ExpandBy(FMath::Max(TotalLateralDistance, MaxProjectionHeightExtent));
 	}
 	else
 	{
-		ToReturn = ToReturn.ExpandBy(FVector(FalloffDistance * BoundsMultiplier, FalloffDistance * BoundsMultiplier, MaxZDistance));
+		ToReturn = ToReturn.ExpandBy(FVector(TotalLateralDistance, TotalLateralDistance, MaxZDistance));
 	}
 
 	return ToReturn;
@@ -1261,11 +1289,6 @@ void USplineModifier::SetUseNearestSplineFrameForDisplacement(bool InUseNearestS
 void USplineModifier::SetFalloffDistance(float InFalloffDistance)
 {
 	FalloffDistance = InFalloffDistance;
-}
-
-void USplineModifier::SetFalloffPlateauRatio(float InFalloffPlateauRatio)
-{
-	FalloffPlateauRatio = FMath::Clamp(InFalloffPlateauRatio, 0.0f, 1.0f);
 }
 
 void USplineModifier::SetSplinePolygonErrorTolerance(float InSplinePolygonErrorTolerance)
