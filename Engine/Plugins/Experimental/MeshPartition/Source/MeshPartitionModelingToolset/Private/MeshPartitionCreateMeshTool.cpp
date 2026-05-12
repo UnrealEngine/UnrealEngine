@@ -1066,6 +1066,16 @@ bool UCreateRectangleMeshTool::IsConfigurationValid(FText* OutErrorMessage) cons
 		}
 	}
 
+	if (CreateRectangleProperties->bSaveAndUnload && World && World->GetPackage()->GetLoadedPath().IsEmpty())
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = LOCTEXT("SaveLevelFirst",
+				"The current level must be saved before using \"Save and Unload\". Please save the level and try again.");
+		}
+		return false;
+	}
+
 	return true;
 }
 
