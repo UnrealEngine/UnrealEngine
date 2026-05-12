@@ -100,16 +100,26 @@ int UseLightFunctionAtlas;
 float TransmissionSampleWeight;
 uint DebugLightId;
 
-void FindNextLocalLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], inout uint NextLocalLightIndex)
+bool FindNextLocalLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], inout uint NextLocalLightIndex)
 {
+	bool bAnySampleValid = false;
+
 	for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
 	{
 		FLightSample LightSample = UnpackLightSample(PackedLightSamples[SampleIndex]);
+
+		if (LightSample.LocalLightIndex < MAX_LOCAL_LIGHT_INDEX)
+		{
+			bAnySampleValid = true;
+		}
+
 		if (LightSample.bVisible)
 		{	
 			NextLocalLightIndex = min(NextLocalLightIndex, LightSample.LocalLightIndex);
 		}
 	}
+
+	return bAnySampleValid;
 }
 
 void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], uint LocalLightIndex, inout uint NextLocalLightIndex, inout float SampleWeightSum, inout float WeightRatioSum, inout uint ValidSampleMask, inout FDebugContext DebugContext)
@@ -202,7 +212,7 @@ void ShadeLightSamplesCS(
 
 			float3 DiffuseLighting = INVALID_LIGHTING;
 			float3 SpecularLighting = INVALID_LIGHTING;
-			float WeightRatioSum = 0.0f;
+			float WeightRatioSum = 0.0;
 
 			if (Material.Depth > 0.0f && Material.IsValid())
 			{
@@ -268,7 +278,13 @@ void ShadeLightSamplesCS(
 					}
 
 					uint NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
-					FindNextLocalLightIndex(PackedLightSamples, NextLocalLightIndex);
+					bool bAnySampleValid = FindNextLocalLightIndex(PackedLightSamples, NextLocalLightIndex);
+
+					if (!bAnySampleValid)
+					{
+						// Set shading confidence to 1 when there are no lights affecting this pixel
+						WeightRatioSum = 1.0 * NUM_SAMPLES_PER_PIXEL_1D;
+					}
 
 					while (NextLocalLightIndex < MAX_LOCAL_LIGHT_INDEX)
 					{
@@ -453,6 +469,9 @@ void ShadeLightSamplesCS(
 						}
 					}
 
+					// Normalize weight by a number of samples taken
+					WeightRatioSum /= float(NUM_SAMPLES_PER_PIXEL_1D);
+
 					// Apply pre-exposure
 					DiffuseLighting *= View.PreExposure;
 					SpecularLighting *= View.PreExposure;
@@ -489,9 +508,6 @@ void ShadeLightSamplesCS(
 					#endif
 				}
 			}
-
-			// Normalize weight by a number of samples taken
-			WeightRatioSum /= float(NUM_SAMPLES_PER_PIXEL_1D);
 
 			#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 			if (ShadingSampleIndex == 0)
