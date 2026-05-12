@@ -2267,23 +2267,8 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 		// Write handle with the needed bitCount
 		WriteNetRefHandleId(Context, ObjectData.RefHandle);
 
-		// Deprecated data needed for IsUsingNewDetachAPI() == false
-		{
-			// Write bit indicating if the static instance should be destroyed or not (could skip the bit for dynamic objects)
-			const bool bShouldDestroyInstance = ObjectData.RefHandle.IsDynamic() || NetRefHandleManager->IsDestroyedStartupObject(InternalIndex);
-			Writer.WriteBool(bShouldDestroyInstance);
-
-			const bool bHasDestroyReason = ObjectData.CloseReason != ECloseReplicationReason::None;
-			Writer.WriteBool(bHasDestroyReason);
-			if (bHasDestroyReason)
-			{
-				Writer.WriteBits(static_cast<uint32>(ObjectData.CloseReason), GetCloseReasonBits());
-			}
-		}
-
 		EInternalDetachReason Reason = ObjectData.InternalDetachReason;
 
-		// New path for IsUsingNewDetachAPI() == true
 		{
 			// Look if the object is stopping replication for an explicit reason
 			if (NetRefHandleManager->IsDestroyedStartupObject(InternalIndex))

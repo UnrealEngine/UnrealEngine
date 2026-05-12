@@ -125,27 +125,6 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 	return Result;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UNetRootObjectFactory::DetachedFromReplication(const FDestroyedContext& Context)
-{
-	UE_LOGF(LogIris, Verbose, "%s: %ls | Reason: %ls | Flags: %ls", __FUNCTION__, *GetNameSafe(Context.DestroyedInstance), LexToString(Context.DestroyReason), LexToString(Context.DestroyFlags));
-
-	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy ||
-		Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff)
-	{
-		return;
-	}
-
-	if (EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
-	{
-		Context.DestroyedInstance->PreDestroyFromReplication();
-
-		//TODO: Some objects will want to opt-out of being MarkAsGarbage to support verse semantics
-		Context.DestroyedInstance->MarkAsGarbage();
-	}
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void UNetRootObjectFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)
 {
 	using namespace UE::Net;

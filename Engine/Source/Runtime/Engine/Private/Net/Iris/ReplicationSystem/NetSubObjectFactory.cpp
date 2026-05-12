@@ -273,31 +273,6 @@ void UNetSubObjectFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandl
 	ensureMsgf(false, TEXT("NetSubObjectFactory::SubObjectCreatedFromReplication should never be called since subobjects cannot have their own subobject list. RootObject: %s, SubObjectCreated: %s"), *Bridge->PrintObjectFromNetRefHandle(RootObject), *Bridge->PrintObjectFromNetRefHandle(SubObjectCreated));
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UNetSubObjectFactory::DetachedFromReplication(const FDestroyedContext& Context)
-{
-	// If the SubObject is being torn off it is up to owning actor to clean it up properly
-	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff)
-	{
-		return;
-	}
-
-	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
-	{
-		// Nothing to do if the subobject shouldn't be destroyed
-		return;
-	}
-
-	if (!EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
-	{
-		return;
-	}
-
-	Context.DestroyedInstance->PreDestroyFromReplication();
-	Context.DestroyedInstance->MarkAsGarbage();
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void UNetSubObjectFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)
 {
 	using namespace UE::Net;

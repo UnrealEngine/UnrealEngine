@@ -566,74 +566,9 @@ void UNetActorFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle Ro
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UNetActorFactory::SubObjectDetachedFromReplication(const FDestroyedContext& Context)
-{
-	// DEPRECATED PATH
-	if (UE::Net::IsUsingNewDetachAPI())
-	{
-		return;
-	}
-
-	if (!Context.DestroyedInstance)
-	{
-		return;
-	}
-
-	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff ||
-		Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy ||
-		!EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
-	{
-		// Nothing to do if the subobject shouldn't be destroyed
-		return;
-	}
-
-	if (AActor* ActorOwner = Cast<AActor>(Context.RootObject))
-	{
-		ActorOwner->OnSubobjectDestroyFromReplication(Context.DestroyedInstance);
-	}
-}
-
-void UNetActorFactory::DetachedFromReplication(const FDestroyedContext& Context)
-{
-	// DEPRECATED PATH
-	if (UE::Net::IsUsingNewDetachAPI())
-	{
-		return;
-	}
-
-	UEngineReplicationBridge* ActorBridge = CastChecked<UEngineReplicationBridge>(Bridge);
-	UNetDriver* NetDriver = ActorBridge->GetNetDriver();
-
-	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
-	{
-		return;
-	}
-
-	if (AActor* Actor = Cast<AActor>(Context.DestroyedInstance))
-	{
-		if ((Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff) && !NetDriver->ShouldClientDestroyTearOffActors())
-		{
-			NetDriver->ClientSetActorTornOff(Actor);
-		}
-		else if (EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote) && NetDriver->ShouldClientDestroyActor(Actor))
-		{
-			// Note that subobjects have already been detached by the ReplicationBridge
-			Actor->PreDestroyFromReplication();
-			Actor->Destroy(true);
-		}
-	}	
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void UNetActorFactory::SubObjectDetachedFromReplication(const FDetachContext& Context, const FSubObjectDetachContext& SubObjectContext)
 {
 	using namespace UE::Net;
-
-	if (!UE::Net::IsUsingNewDetachAPI())
-	{
-		return;
-	}
 
 	if (!Context.DetachedInstance)
 	{
@@ -662,11 +597,6 @@ void UNetActorFactory::SubObjectDetachedFromReplication(const FDetachContext& Co
 void UNetActorFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)
 {
 	using namespace UE::Net;
-
-	if (!UE::Net::IsUsingNewDetachAPI())
-	{
-		return;
-	}
 
 	AActor* Actor = Cast<AActor>(Context.DetachedInstance);
 	if (!Actor)

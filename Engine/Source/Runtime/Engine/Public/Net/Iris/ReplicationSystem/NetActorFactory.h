@@ -188,11 +188,6 @@ public:
 
 	ENGINE_API virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual void SubObjectDetachedFromReplication(const FDestroyedContext& Context) override;
-	virtual void DetachedFromReplication(const FDestroyedContext& Context) override;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	ENGINE_API virtual void SubObjectDetachedFromReplication(const FDetachContext& Context, const FSubObjectDetachContext& SubObjectContext) override;
 	ENGINE_API virtual void DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext) override;
 
