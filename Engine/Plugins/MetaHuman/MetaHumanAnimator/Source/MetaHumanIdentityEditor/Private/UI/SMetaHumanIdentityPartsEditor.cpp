@@ -28,6 +28,8 @@
 #include "AssetToolsModule.h"
 #include "Algo/AllOf.h"
 #include "Misc/MessageDialog.h"
+#include "Dialogs/Dialogs.h"
+#include "Dialog/DialogUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 
@@ -489,11 +491,22 @@ void SMetaHumanIdentityPartsEditor::AddPartsFromAsset(UObject* InAsset, bool bIn
 		if (bInIsInputConformed)
 		{
 			ETargetTemplateCompatibility Compatibility = UMetaHumanIdentityFace::CheckTargetTemplateMesh(InAsset);
-			if (ETargetTemplateCompatibility::Valid != Compatibility)
+			if (ETargetTemplateCompatibility::PotentialDegenerateTriangles == Compatibility)
+			{
+				FSuppressableWarningDialog::FSetupInfo Info(
+					LOCTEXT("DegenerateTrianglesHintMessage", "The mesh contains potential degenerate (zero-area) triangles which may cause autorig to fail."),
+					LOCTEXT("DegenerateTrianglesHintTitle", "Add Components From Conformed Mesh Warning"),
+					TEXT("SuppressDegenerateTrianglesHint"));
+				Info.ConfirmText = FDialogButtonTexts::Get().Ok;
+
+				FSuppressableWarningDialog DegenerateTrianglesDialog{ Info };
+				DegenerateTrianglesDialog.ShowModal();
+			}
+			else if (ETargetTemplateCompatibility::Valid != Compatibility)
 			{
 				const FText Title = LOCTEXT("FailedToConformMessageTitle", "Add Components From Conformed Mesh Error");
 				FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("FailedToConformMessage",
-					"Failed to add already conformed mesh. The mesh must be compatible with MetaHuman topology for this operation. Reason: {0}"), 
+					"Failed to add already conformed mesh. The mesh must be compatible with MetaHuman topology for this operation. Reason: {0}"),
 					FText::FromString(UMetaHumanIdentityFace::TargetTemplateCompatibilityAsString(Compatibility))), Title);
 
 				return;

@@ -35,6 +35,7 @@
 #include "MeshDescriptionToDynamicMesh.h"
 #include "UDynamicMesh.h"
 #include "DynamicMesh/MeshNormals.h"
+#include "VectorUtil.h"
 #include "MeshDescription.h"
 #include "DynamicMeshToMeshDescription.h"
 #include "StaticMeshAttributes.h"
@@ -1849,6 +1850,31 @@ ETargetTemplateCompatibility UMetaHumanIdentityFace::CheckTargetTemplateMesh(con
 
 	int32 ExpectedVertexCount = ArchetypeDnaReader->GetVertexPositionCount(Template2MHLODIndex);
 
+	auto HasDegenerateTriangles = [](const FMeshDescription* InMeshDescription) -> bool
+	{
+		if (!InMeshDescription)
+		{
+			return false;
+		}
+		const FStaticMeshConstAttributes Attributes(*InMeshDescription);
+		TVertexAttributesConstRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
+		for (const FTriangleID TriangleID : InMeshDescription->Triangles().GetElementIDs())
+		{
+			TConstArrayView<FVertexID> TriVerts = InMeshDescription->GetTriangleVertices(TriangleID);
+			const float Area = UE::Geometry::VectorUtil::Area<float>(
+				VertexPositions[TriVerts[0]],
+				VertexPositions[TriVerts[1]],
+				VertexPositions[TriVerts[2]]);
+			if (FMath::IsNearlyZero(Area, FMathf::ZeroTolerance))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	bool bHasDegenerateTriangles = false;
+
 	// Load the input mesh to check against the archetype
 	if (const USkeletalMesh* SkelMesh = Cast<const USkeletalMesh>(InAsset))
 	{
@@ -1897,18 +1923,29 @@ ETargetTemplateCompatibility UMetaHumanIdentityFace::CheckTargetTemplateMesh(con
 			{
 				return ETargetTemplateCompatibility::MismatchNumVertices;
 			}
-		}		
+		}
+
+		bHasDegenerateTriangles = HasDegenerateTriangles(MeshDescription);
 	}
 	else if (const UStaticMesh* StaticMesh = Cast<const UStaticMesh>(InAsset))
 	{
+		const FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(Template2MHHeadMeshIndex);
+
 		FDynamicMesh3 ImportedMesh;
 		FMeshDescriptionToDynamicMesh DynamicMeshConverter;
-		DynamicMeshConverter.Convert(StaticMesh->GetMeshDescription(Template2MHHeadMeshIndex), ImportedMesh);
+		DynamicMeshConverter.Convert(MeshDescription, ImportedMesh);
 		// Check expected number of vertices against the dynamic mesh since dynamic mesh is used as a template.
 		if (ExpectedVertexCount != ImportedMesh.VertexCount())
 		{
 			return ETargetTemplateCompatibility::MismatchNumVertices;
 		}
+
+		bHasDegenerateTriangles = HasDegenerateTriangles(MeshDescription);
+	}
+
+	if (bHasDegenerateTriangles)
+	{
+		return ETargetTemplateCompatibility::PotentialDegenerateTriangles;
 	}
 
 	return ETargetTemplateCompatibility::Valid;

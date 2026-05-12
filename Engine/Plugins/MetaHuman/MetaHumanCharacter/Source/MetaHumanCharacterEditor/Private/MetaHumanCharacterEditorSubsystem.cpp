@@ -3156,6 +3156,25 @@ void UMetaHumanCharacterEditorSubsystem::RequestAutoRigging(UMetaHumanCharacter*
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
+	const ETargetTemplateCompatibility FaceMeshCompatibility = UMetaHumanIdentityFace::CheckTargetTemplateMesh(CharacterData->FaceMesh);
+	if (FaceMeshCompatibility != ETargetTemplateCompatibility::Valid)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor,
+				  Warning,
+				  "RequestAutoRigging for {Character}: face mesh is not fully compatible with MetaHuman topology (Reason: {Reason}). Auto-rigging may fail. Continuing with the request.",
+				  InCharacter->GetName(),
+				  UMetaHumanIdentityFace::TargetTemplateCompatibilityAsString(FaceMeshCompatibility));
+
+		const FText NotificationMessage = FText::Format(
+			LOCTEXT("AutoRiggingMayFailMessage", "Face mesh is not fully compatible with MetaHuman topology (Reason: {0}). Auto-rigging may fail."),
+			UEnum::GetDisplayValueAsText(FaceMeshCompatibility));
+
+		UE::MetaHuman::ShowNotification(
+			NotificationMessage,
+			SNotificationItem::ECompletionState::CS_None,
+			/* InExpireDuration */ 5.f);
+	}
+
 	// Prepare AutoRig parameters.
 	TSharedPtr<IDNAReader> FaceDNAReader = USkelMeshDNAUtils::GetDNAReader(CharacterData->FaceMesh);
 	UE::MetaHuman::FTargetSolveParameters AutoRigParameters;
