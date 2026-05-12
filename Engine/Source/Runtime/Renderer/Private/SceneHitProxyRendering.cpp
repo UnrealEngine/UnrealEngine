@@ -96,12 +96,14 @@ static bool RequiresEditorPermutations(const FMeshMaterialShaderPermutationParam
 class FHitProxyShaderElementData : public FMeshMaterialShaderElementData
 {
 public:
-	FHitProxyShaderElementData(FHitProxyId InBatchHitProxyId)
+	FHitProxyShaderElementData(FHitProxyId InBatchHitProxyId, bool bInEditorSelectionPass = false)
 		: BatchHitProxyId(InBatchHitProxyId)
+		, bEditorSelectionPass(bInEditorSelectionPass)
 	{
 	}
 
 	FHitProxyId BatchHitProxyId;
+	bool bEditorSelectionPass; // When true, BatchHitProxyId is treated as OverlayColor
 };
 
 /**
@@ -185,6 +187,7 @@ public:
 		FMeshMaterialShader(Initializer)
 	{
 		HitProxyId.Bind(Initializer.ParameterMap,TEXT("HitProxyId"), SPF_Optional); // There is no way to guarantee that this parameter will be preserved in a material that kill()s all fragments as the optimiser can remove the global - this happens in various projects.
+		WriteInstanceHitProxyId.Bind(Initializer.ParameterMap, TEXT("WriteInstanceHitProxyId"), SPF_Optional);
 	}
 
 	FHitProxyPS() {}
@@ -202,29 +205,37 @@ public:
 
 		FHitProxyId hitProxyId = ShaderElementData.BatchHitProxyId;
 
+		// In the editor-selection pass, HitProxyId is actually the primitive's OverlayColor and must pass through untouched.
+		if (!ShaderElementData.bEditorSelectionPass)
+		{
 #if WITH_EDITOR
-		if (PrimitiveSceneProxy && PrimitiveSceneProxy->GetCustomHitProxyIdBuffer())
-		{
-			hitProxyId = FColor(0);
-		}
-		else 
+			if (PrimitiveSceneProxy && PrimitiveSceneProxy->GetCustomHitProxyIdBuffer())
+			{
+				hitProxyId = FColor(0);
+			}
+			else
 #endif
-		if (PrimitiveSceneProxy && ShaderElementData.BatchHitProxyId == FHitProxyId())
-		{
-			hitProxyId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->DefaultDynamicHitProxyId;
-		}
+			if (PrimitiveSceneProxy && ShaderElementData.BatchHitProxyId == FHitProxyId())
+			{
+				hitProxyId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->DefaultDynamicHitProxyId;
+			}
 
-		// Per-instance hitproxies are supplied by the vertex factory.
-		if (PrimitiveSceneProxy && PrimitiveSceneProxy->HasPerInstanceHitProxies())
-		{
-			hitProxyId = FColor(0);
+			// Per-instance hitproxies are supplied by the vertex factory.
+			if (PrimitiveSceneProxy && PrimitiveSceneProxy->HasPerInstanceHitProxies())
+			{
+				hitProxyId = FColor(0);
+			}
 		}
 
 		ShaderBindings.Add(HitProxyId, hitProxyId.GetColor().ReinterpretAsLinear());
+
+		// This prevents the per-instance hit proxy ID from being added to the output when we're writing overlay color
+		ShaderBindings.Add(WriteInstanceHitProxyId, ShaderElementData.bEditorSelectionPass ? 0.0f : 1.0f);
 	}
 
 private:
 	LAYOUT_FIELD(FShaderParameter, HitProxyId)
+	LAYOUT_FIELD(FShaderParameter, WriteInstanceHitProxyId)
 };
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(,FHitProxyPS,TEXT("/Engine/Private/HitProxyPixelShader.usf"),TEXT("Main"),SF_Pixel);
@@ -1076,7 +1087,7 @@ bool FEditorSelectionMeshProcessor::Process(
 	PassDrawRenderState.SetStencilRef(StencilRef);
 
 	const FHitProxyId OverlayColor = PrimitiveSceneProxy->GetOverlayColor();
-	FHitProxyShaderElementData ShaderElementData(OverlayColor);
+	FHitProxyShaderElementData ShaderElementData(OverlayColor, /*bEditorSelectionPass =*/ true);
 	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, false);
 
 	const FMeshDrawCommandSortKey SortKey = CalculateMeshStaticSortKey(HitProxyPassShaders.VertexShader, HitProxyPassShaders.PixelShader);
