@@ -122,7 +122,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Modules")
 	FModularRigSettings ModularRigSettings;
 	
-	UPROPERTY(EditAnywhere, Category = "Modules")
+	UPROPERTY(AssetRegistrySearchable, EditAnywhere, Category = "Modules")
 	FRigModuleSettings RigModuleSettings;
 	
 	UPROPERTY(AssetRegistrySearchable)
