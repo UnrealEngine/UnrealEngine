@@ -2627,6 +2627,7 @@ void FPCGRuntimeGenScheduler::OnCVarSinkFired()
 	GatherSources(TrackingManager->GetAllRegisteredPartitionedExecutionSources());
 	GatherSources(TrackingManager->GetAllRegisteredNonPartitionedExecutionSources());
 
+	// Note: Cvar access in PCG is never cached, fresh values are always pulled.
 	if (CVarToSources.IsEmpty())
 	{
 		WatchedCVarLastValues.Empty();
