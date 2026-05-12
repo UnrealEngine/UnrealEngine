@@ -526,8 +526,8 @@ void UMassAgentComponent::KillEntity(const bool bDestroyActor)
 
 void UMassAgentComponent::PausePuppet(const bool bPause)
 {
-	MASSAGENT_CHECK(IsPuppet(), TEXT("%s can only be called when the the mass agent component acts as a puppet. Current state is %s"), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State));
-	if (IsPuppetPaused() != bPause)
+	if (ensureMsgf(IsPuppet(), TEXT("%s can only be called when the the mass agent component acts as a puppet. Current state is %s"), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State))
+		&& IsPuppetPaused() != bPause)
 	{
 		if (UMassAgentSubsystem* AgentSubsystem = UWorld::GetSubsystem<UMassAgentSubsystem>(GetWorld()))
 		{
