@@ -240,6 +240,13 @@ public:
 
 	UE_API virtual bool ShouldAlwaysJoinPlatformSession(const FSessionId& SessionId) const;
 
+	/** Hook for subclasses to add game-specific keys to NAME_PartySession (default: no-op). */
+	UE_API virtual void AugmentPlatformSessionSettings(FOnlineSessionSettings& SessionSettings) const;
+
+	/** Fired by subclasses to ask FPartyPlatformSessionMonitor to re-advertise the platform session. */
+	DECLARE_EVENT(USocialParty, FOnPlatformSessionUpdateRequested);
+	FOnPlatformSessionUpdateRequested& OnPlatformSessionUpdateRequested() const { return OnPlatformSessionUpdateRequestedEvent; }
+
 	UE_API virtual void JoinSessionCompleteAnalytics(const FSessionId& SessionId, const FString& JoinBootableGroupSessionResult);
 	UE_API bool IsCurrentlyLeaving() const;
 
@@ -539,6 +546,7 @@ private:
 	mutable FOnPartyFunctionalityDegradedChanged OnPartyFunctionalityDegradedChangedEvent;
 	mutable FOnInviteSent OnInviteSentEvent;
 	mutable FOnInitializationCompletePreNotify OnInitializationCompletePreNotifyEvent;
+	mutable FOnPlatformSessionUpdateRequested OnPlatformSessionUpdateRequestedEvent;
 };
 
 namespace UE::OnlineFramework

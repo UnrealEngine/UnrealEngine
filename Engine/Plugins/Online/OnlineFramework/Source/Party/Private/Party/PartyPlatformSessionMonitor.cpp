@@ -518,6 +518,7 @@ void FPartyPlatformSessionMonitor::Initialize()
 	Party.GetRepData().OnPlatformSessionsChanged().AddSP(this, &FPartyPlatformSessionMonitor::HandlePlatformSessionsChanged);
 	Party.OnPartyLeft().AddSP(this, &FPartyPlatformSessionMonitor::HandlePartyLeft);
 	Party.OnPartyMemberLeft().AddSP(this, &FPartyPlatformSessionMonitor::HandlePartyMemberLeft);
+	Party.OnPlatformSessionUpdateRequested().AddSP(this, &FPartyPlatformSessionMonitor::QueuePlatformSessionUpdate);
 
 	EvaluateCurrentSession();
 
@@ -1230,6 +1231,8 @@ bool FPartyPlatformSessionMonitor::ConfigurePlatformSessionSettings(FOnlineSessi
 		const bool bIsAcceptingMembers = !PublicJoinDenialReason.HasAnyReason() || PublicJoinDenialReason.GetReason() == EPartyJoinDenialReason::PartyPrivate;
 		SessionSettings.bAllowInvites = bIsAcceptingMembers;
 		SessionSettings.bAllowJoinInProgress = bIsAcceptingMembers;
+
+		MonitoredParty->AugmentPlatformSessionSettings(SessionSettings);
 
 		return true;
 	}
