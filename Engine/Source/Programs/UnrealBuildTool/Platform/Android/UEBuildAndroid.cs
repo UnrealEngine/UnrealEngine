@@ -648,8 +648,18 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public override void Deploy(TargetReceipt Receipt)
 		{
-			// do not package data if building via UBT
-			new UEDeployAndroid(Receipt.ProjectFile, false, Logger).PrepTargetForDeployment(Receipt);
+			// do not package data if building via UBT.
+			FileReference? ProjectFile = Receipt.ProjectFile;
+			if (ProjectFile == null)
+			{
+				Utils.TryParseProjectFileArgument(new CommandLineArguments(Environment.GetCommandLineArgs()), Logger, out ProjectFile, MarkArgumentAsUsed: false);
+				if (ProjectFile != null)
+				{
+					Logger.LogInformation("Deploy: receipt has no ProjectFile; recovered {ProjectFile} from command line.", ProjectFile);
+				}
+			}
+
+			new UEDeployAndroid(ProjectFile, false, Logger).PrepTargetForDeployment(Receipt);
 		}
 	}
 
