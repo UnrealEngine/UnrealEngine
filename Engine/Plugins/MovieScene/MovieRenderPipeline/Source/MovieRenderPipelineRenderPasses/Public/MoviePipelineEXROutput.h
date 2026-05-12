@@ -162,8 +162,8 @@ private:
 	{
 		Imf::Header Header;
 		Imf::FrameBuffer FrameBuffer;
-		int32 Scanlines;
-		int64 BytesWritten;
+		int32 Scanlines = 0;
+		int64 BytesWritten = 0;
 	};
 
 	/** Generates EXR file parts (header, framebuffer, etc) for the specified layers at the specified resolution */
