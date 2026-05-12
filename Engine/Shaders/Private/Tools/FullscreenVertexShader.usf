@@ -27,11 +27,6 @@ void MainVS(
 	,	out nointerpolation uint OutViewId : VIEW_ID
 #elif SCREEN_VS_FOR_MOBILE_MULTI_VIEW
 	,	out noperspective float2 OutUV : TEXCOORD0
-	#if INSTANCED_STEREO // Mobile multi view fallback path
-	,	in uint InstanceId : SV_InstanceID
-	,	out nointerpolation uint OutViewId : VIEW_ID
-	,	out uint OutLayerIndex : SV_RenderTargetArrayIndex
-	#endif
 #endif
 	)
 {
@@ -41,13 +36,9 @@ void MainVS(
 	OutViewId = InstanceId;
 	OutViewportId = OutViewId;
 #endif
-	
+
 #if SCREEN_VS_FOR_MOBILE_MULTI_VIEW
 	OutUV = UV;
-	#if INSTANCED_STEREO // Mobile multi view fallback path
-		OutViewId = InstanceId;
-		OutLayerIndex = OutViewId;
-	#endif
 #endif
 }
 
