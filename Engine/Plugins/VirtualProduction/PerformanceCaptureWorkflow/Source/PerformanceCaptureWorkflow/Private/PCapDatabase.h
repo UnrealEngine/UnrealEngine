@@ -223,7 +223,7 @@ public:
 
 	/** Reference to the Takes datatable created for and used by this session record. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Session")
-	TSoftObjectPtr<UDataTable> TakesDataTable;
+	TSoftObjectPtr<UPCapDataTable> TakesDataTable;
 
 	/** Array of soft-refs to Performers spawned during this session. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Session")
