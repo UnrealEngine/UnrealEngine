@@ -488,8 +488,21 @@ public:
 		EShadowDepthType Types = GetEffectiveShadowDepthTypes(Parameters.Platform, ShaderMode);
 		check(Types != EShadowDepthType::None);		// Should have been killed by ShouldCompilePermutation
 		SetEnvironmentDefinesForShadowDepthTypes(OutEnvironment, Types);
-		
+
 		OutEnvironment.SetDefine(TEXT("POSITION_ONLY"), (uint32)bUsePositionOnlyStream);
+
+		// TransformShadowDirectional in ShadowDepthVertexShader.usf uses a "precise" modifier on its final depth output to avoid
+		// shadow-triangle clipping artifacts that we historically saw on D3D.  DXIL validation forbids "precise" instructions
+		// from referring to min16float operands, and adding "precise" on an output forces the compiler to implicitly tag
+		// all calculations feeding into it as precise as well.  Half precision math can come from using half precision tangents
+		// or normals to compute WPO (which is a fairly common use case).  So FORCE_FLOATS needs to be set at the same time, to
+		// guarantee no half precision math in the shader, which is why setting PLATFORM_NEEDS_PRECISE_SHADOW_DEPTH has been moved
+		// here from D3DCommon.ush, so we can set both defines narrowly, only for the shadow VS permutations where it applies.
+		if (IsD3DPlatform(Parameters.Platform) && EnumHasAnyFlags(Types, EShadowDepthType::Directional))
+		{
+			OutEnvironment.SetDefine(TEXT("PLATFORM_NEEDS_PRECISE_SHADOW_DEPTH"), 1);
+			OutEnvironment.SetDefine(TEXT("FORCE_FLOATS"), 1);
+		}
 
 		if (EnumHasAnyFlags(Types, EShadowDepthType::VSM))
 		{
