@@ -133,9 +133,9 @@ public:
 	
 	D3D12_GPU_VIRTUAL_ADDRESS GetGPUVirtualAddress(uint64 GPUIndex) const
 	{
-		checkf(AccelerationStructureBuffers[GPUIndex],
+		checkf(PerGPUData[GPUIndex].AccelerationStructureBuffer,
 			TEXT("Trying to get address of acceleration structure '%s' without allocated memory."), *DebugName.ToString());
-		return AccelerationStructureBuffers[GPUIndex]->ResourceLocation.GetGPUVirtualAddress();
+		return PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress();
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -167,17 +167,16 @@ public:
 
 	void ReleaseUnderlyingResource();
 
-	bool bIsAccelerationStructureDirty[MAX_NUM_GPUS] = {};
 	void SetDirty(FRHIGPUMask GPUMask, bool bState)
 	{
 		for (uint32 GPUIndex : GPUMask)
 		{
-			bIsAccelerationStructureDirty[GPUIndex] = bState;
+			PerGPUData[GPUIndex].bIsAccelerationStructureDirty = bState;
 		}
 	}
 	bool IsDirty(uint32 GPUIndex) const
 	{
-		return bIsAccelerationStructureDirty[GPUIndex];
+		return PerGPUData[GPUIndex].bIsAccelerationStructureDirty;
 	}
 	bool BuffersValid(uint32 GPUIndex) const;
 
@@ -187,17 +186,17 @@ public:
 	static constexpr uint32 IndicesPerTriangle = 3;
 	static constexpr uint32 IndicesPerLinearSweptSphere = 2;
 
-	TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffers[MAX_NUM_GPUS];
-
-	bool bRegisteredAsRenameListener[MAX_NUM_GPUS];
-	bool bHasPendingCompactionRequests[MAX_NUM_GPUS];
-
-	// Hit shader parameters per geometry segment
-	TArray<FD3D12HitGroupSystemParameters> HitGroupSystemParameters[MAX_NUM_GPUS];
-
-	// RAW SRVs to index and vertex buffers when using bindless hit group paramaters
-	TSharedPtr<FD3D12ShaderResourceView> HitGroupSystemIndexBufferSRV[MAX_NUM_GPUS];
-	TArray<TSharedPtr<FD3D12ShaderResourceView>> HitGroupSystemSegmentVertexBufferSRVs[MAX_NUM_GPUS];
+	struct FPerGPUState
+	{
+		TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffer;
+		bool bIsAccelerationStructureDirty = false;
+		bool bRegisteredAsRenameListener = false;
+		bool bHasPendingCompactionRequests = false;
+		TArray<FD3D12HitGroupSystemParameters> HitGroupSystemParameters;
+		TSharedPtr<FD3D12ShaderResourceView> HitGroupSystemIndexBufferSRV;
+		TArray<TSharedPtr<FD3D12ShaderResourceView>> HitGroupSystemSegmentVertexBufferSRVs;
+	};
+	TArray<FPerGPUState, TInlineAllocator<1>> PerGPUData;
 
 	FDebugName DebugName;
 	FName OwnerName;		// Store the path name of the owner object for resource tracking
@@ -260,15 +259,19 @@ public:
 
 	uint32 NumInstances = 0;
 
-	TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffers[MAX_NUM_GPUS];
+	struct FPerGPUState
+	{
+		TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffer;
+
+		// Scene keeps track of child acceleration structure buffers to ensure
+		// they are resident when any ray tracing work is dispatched.
+		// Resources that share residency handles are deduplicated.
+		TArray<const FD3D12Resource*> ResourcesToMakeResident;
+	};
+	TArray<FPerGPUState, TInlineAllocator<1>> PerGPUData;
 	uint32 BufferOffset = 0;
 
 	const FRayTracingSceneInitializer Initializer;
-
-	// Scene keeps track of child acceleration structure buffers to ensure
-	// they are resident when any ray tracing work is dispatched.
-	// Resources that share residency handles are deduplicated.
-	TArray<const FD3D12Resource*> ResourcesToMakeResident[MAX_NUM_GPUS];
 
 	void UpdateResidency(FD3D12CommandContext& CommandContext) const;
 
