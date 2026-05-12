@@ -737,6 +737,9 @@ bool FPluginManager::RemoveFromPluginsList(const FString& PluginFilename, FText*
 	}
 #endif //if WITH_EDITOR
 
+	const uint32 PluginNameHash = GetTypeHash(FoundPlugin->GetName());
+	PluginsToConfigure.RemoveByHash(PluginNameHash, FoundPlugin->GetName());
+
 	DiscoveredPluginMapUtils::RemovePluginFromMap(AllPlugins, FoundPlugin);
 #endif //if (WITH_ENGINE && !IS_PROGRAM) || WITH_PLUGIN_SUPPORT
 
