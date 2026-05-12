@@ -118,27 +118,39 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 					.MinWidth(300)
 					[
 						SAssignNew(WeakCharacterEnvironmentTileView, SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEnvironment>)
-						.ExcludedItems({ EMetaHumanCharacterEnvironment::Custom })
 						.IsFocusable_Lambda([WeakMetaHumanCharacterEditorViewport]() -> bool
 						{
 							if (const TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 							{
 								UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 								check(MetaHumanCharacter);
-								return MetaHumanCharacter->ViewportSettings.CharacterEnvironment != EMetaHumanCharacterEnvironment::Custom;
+								return MetaHumanCharacter->ViewportSettings.CharacterEnvironment != EMetaHumanCharacterEnvironment::Custom && MetaHumanCharacter->ViewportSettings.CharacterEnvironment != EMetaHumanCharacterEnvironment::Default;
 							}
 							return true;
 						})
 						.InitiallySelectedItem_Lambda([WeakMetaHumanCharacterEditorViewport]
 						{
+							// Default isn't a real tile in the dropdown - resolve it to whatever the project setting points to
+							auto ResolveProjectDefault = []()
+							{
+								const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+								check(Settings);
+								EMetaHumanCharacterEnvironment ResolvedEnv;
+								FString DefaultPresetKey;
+								TSoftObjectPtr<UWorld> DefaultPresetWorld;
+								Settings->ResolveDefaultLightingEnvironment(ResolvedEnv, DefaultPresetKey, DefaultPresetWorld);
+								return ResolvedEnv;
+							};
+
 							if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 							{
-								UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 								UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 								check(MetaHumanCharacter);
-								return MetaHumanCharacter->ViewportSettings.CharacterEnvironment;
+
+								const EMetaHumanCharacterEnvironment Env = MetaHumanCharacter->ViewportSettings.CharacterEnvironment;
+								return Env == EMetaHumanCharacterEnvironment::Default ? ResolveProjectDefault() : Env;
 							}
-							return EMetaHumanCharacterEnvironment::Studio;
+							return ResolveProjectDefault();
 						})
 						.OnGetSlateBrush_Lambda([](uint8 InItem) -> const FSlateBrush*
 						{
@@ -286,7 +298,7 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 									// Same map name in different dirs can exist which can cause a key to not be unique. MakeUniqueKeyForCustomLightPresets ensures that does not happen.
 									const FString UniqueKey = UMetaHumanCharacterEditorSettings::MakeUniqueKey(DuplicatedAsset->GetName(), [MetaHumanEditorSettings](const FString& Key)
 									{
-										return MetaHumanEditorSettings->CustomLightPresets.Contains(Key);
+										return MetaHumanEditorSettings->CustomLightPresets.Contains(Key) || UMetaHumanCharacterEditorSettings::IsReservedLightingEnvironmentName(Key);
 									});
 									MetaHumanEditorSettings->CustomLightPresets.Add(UniqueKey, CastChecked<UWorld>(DuplicatedAsset));
 									MetaHumanEditorSettings->SaveConfig();

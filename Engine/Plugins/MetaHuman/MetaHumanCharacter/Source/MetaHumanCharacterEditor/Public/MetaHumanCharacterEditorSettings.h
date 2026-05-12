@@ -73,9 +73,25 @@ public:
 
 	void ShowInvalidOperationError(const FText& ErrorText);
 
+	/** Returns true if the given name matches a built-in lighting environment name (e.g. Studio, Fireside, etc.) */
+	static bool IsReservedLightingEnvironmentName(const FString& InName);
+
+	/**
+	 * Resolves DefaultLightingEnvironment into an environment enum and (when applicable) the matching custom preset.
+	 * Falls back to Studio if the name is invalid or the matching preset is empty/null. Guarantees that when
+	 * OutEnvironment == Custom, OutCustomPresetKey and OutCustomPresetWorld both refer to a valid (non-null) preset.
+	 * @param OutEnvironment 		The resolved environment enum value
+	 * @param OutCustomPresetKey 	If the resolved environment is Custom, the preset key; otherwise empty
+	 * @param OutCustomPresetWorld 	If the resolved environment is Custom, the preset world asset; otherwise null
+	 */
+	void ResolveDefaultLightingEnvironment(EMetaHumanCharacterEnvironment& OutEnvironment, FString& OutCustomPresetKey, TSoftObjectPtr<UWorld>& OutCustomPresetWorld) const;
+
 private:
 	UFUNCTION()
 	bool CustomLightPresetAssetsFilter(const FAssetData& AssetData);
+
+	UFUNCTION()
+	TArray<FName> GetDefaultLightingEnvironmentOptions() const;
 
 	void OnAssetRemoved(const FAssetData& InAssetData);
 
@@ -156,6 +172,10 @@ public:
 	// Boost factor to apply when streaming textures in the MetaHumanCharacter asset editor. A higher boost value will stream higher resolution textures in the viewport
 	UPROPERTY(Config, EditAnywhere, Category = "Viewport", meta = (ClampMin = "1", ClampMax = "5"))
 	int32 TextureStreamingBoost = 5;
+
+	/** The default lighting environment to use when opening a character. Can be any built-in environment name (Studio, Split, etc.) or a CustomLightPresets key */
+	UPROPERTY(Config, EditAnywhere, Category = "Lighting Environments", meta = (GetOptions = "GetDefaultLightingEnvironmentOptions"))
+	FName DefaultLightingEnvironment = "Studio";
 
 	UPROPERTY(Config, BlueprintReadWrite, EditAnywhere, Category = "Lighting Environments", meta = (GetAssetFilter="CustomLightPresetAssetsFilter"))
 	TMap<FString, TSoftObjectPtr<UWorld>> CustomLightPresets;

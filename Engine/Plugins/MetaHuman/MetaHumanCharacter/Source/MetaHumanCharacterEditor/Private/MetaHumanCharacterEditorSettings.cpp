@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterViewport.h"
 #include "MetaHumanSDKSettings.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "Logging/MessageLog.h"
@@ -206,14 +207,20 @@ void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyC
 		TMap<FString, TSoftObjectPtr<UWorld>> UpdatedCustomLightPresets;
 		for (auto It = CustomLightPresets.CreateIterator(); It; ++It)
 		{
-			if (!It->Value.IsNull() && It->Key.TrimStartAndEnd().IsEmpty())
+			const bool bIsEmptyKey = !It->Value.IsNull() && It->Key.TrimStartAndEnd().IsEmpty();
+			const bool bIsReservedKey = IsReservedLightingEnvironmentName(It->Key);
+			if (bIsEmptyKey || bIsReservedKey)
 			{
 				const FString UniqueKey = MakeUniqueKey(It->Value.GetAssetName(), [this, &UpdatedCustomLightPresets](const FString& Key)
 				{
-					return CustomLightPresets.Contains(Key) || UpdatedCustomLightPresets.Contains(Key);
+					return CustomLightPresets.Contains(Key) || UpdatedCustomLightPresets.Contains(Key) || IsReservedLightingEnvironmentName(Key);
 				});
 				UpdatedCustomLightPresets.Add(UniqueKey, MoveTemp(It->Value));
-				ShowInvalidOperationError(LOCTEXT("EmptyStringKey", "Empty Key Value is not allowed"));
+
+				if (bIsReservedKey)
+				{
+					ShowInvalidOperationError(FText::Format(LOCTEXT("ReservedLightingEnvName", "\"{0}\" is reserved for a default lighting environment and cannot be used as a Custom Light Preset name"), FText::FromString(It->Key)));
+				}
 			}
 			else
 			{
@@ -331,6 +338,81 @@ void UMetaHumanCharacterEditorSettings::ShowInvalidOperationError(const FText& E
 		InvalidOperation.ExpireDuration = 3.0f;
 		InvalidOperationError = FSlateNotificationManager::Get().AddNotification(InvalidOperation);
 	}
+}
+
+bool UMetaHumanCharacterEditorSettings::IsReservedLightingEnvironmentName(const FString& InName)
+{
+	const UEnum* EnvEnum = StaticEnum<EMetaHumanCharacterEnvironment>();
+	for (EMetaHumanCharacterEnvironment Value : TEnumRange<EMetaHumanCharacterEnvironment>())
+	{
+		if (InName.Equals(EnvEnum->GetAuthoredNameStringByValue(static_cast<uint8>(Value)), ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+TArray<FName> UMetaHumanCharacterEditorSettings::GetDefaultLightingEnvironmentOptions() const
+{
+	TArray<FName> Options;
+
+	// Add built-in environment names (TEnumRange already skips Custom, Default, and Count)
+	const UEnum* EnvEnum = StaticEnum<EMetaHumanCharacterEnvironment>();
+	for (EMetaHumanCharacterEnvironment Value : TEnumRange<EMetaHumanCharacterEnvironment>())
+	{
+		Options.Add(FName(*EnvEnum->GetAuthoredNameStringByValue(static_cast<uint8>(Value))));
+	}
+
+	// Add valid custom light preset keys
+	for (const TPair<FString, TSoftObjectPtr<UWorld>>& Preset : CustomLightPresets)
+	{
+		if (!Preset.Value.IsNull())
+		{
+			Options.AddUnique(FName(*Preset.Key));
+		}
+	}
+
+	return Options;
+}
+
+void UMetaHumanCharacterEditorSettings::ResolveDefaultLightingEnvironment(EMetaHumanCharacterEnvironment& OutEnvironment, FString& OutCustomPresetKey, TSoftObjectPtr<UWorld>& OutCustomPresetWorld) const
+{
+	OutCustomPresetKey.Reset();
+	OutCustomPresetWorld.Reset();
+
+	const FString NameStr = DefaultLightingEnvironment.ToString();
+
+	// Try matching a built-in environment name (TEnumRange already skips Custom, Default, and Count)
+	const UEnum* EnvEnum = StaticEnum<EMetaHumanCharacterEnvironment>();
+	for (EMetaHumanCharacterEnvironment Value : TEnumRange<EMetaHumanCharacterEnvironment>())
+	{
+		if (NameStr.Equals(EnvEnum->GetAuthoredNameStringByValue(static_cast<uint8>(Value)), ESearchCase::IgnoreCase))
+		{
+			OutEnvironment = Value;
+			return;
+		}
+	}
+
+	// Try matching a custom light preset key. The path may still be serialized after the asset
+	// has been deleted, so check the asset registry rather than just IsNull (which only tells us
+	// the path is empty). This avoids loading the asset.
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	for (const TPair<FString, TSoftObjectPtr<UWorld>>& Preset : CustomLightPresets)
+	{
+		if (Preset.Key.Equals(NameStr, ESearchCase::IgnoreCase)
+			&& !Preset.Value.IsNull()
+			&& AssetRegistry.GetAssetByObjectPath(Preset.Value.ToSoftObjectPath()).IsValid())
+		{
+			OutEnvironment = EMetaHumanCharacterEnvironment::Custom;
+			OutCustomPresetKey = Preset.Key;
+			OutCustomPresetWorld = Preset.Value;
+			return;
+		}
+	}
+
+	// Fallback to Studio
+	OutEnvironment = EMetaHumanCharacterEnvironment::Studio;
 }
 
 #undef LOCTEXT_NAMESPACE

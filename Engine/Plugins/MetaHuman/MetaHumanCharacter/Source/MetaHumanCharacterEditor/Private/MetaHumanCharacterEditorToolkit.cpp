@@ -1719,10 +1719,24 @@ bool FMetaHumanCharacterEditorToolkit::EnsureValidLightingEnvIsSelected() const
 	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(Character);
 
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	check(Settings);
+
+	auto ApplyDefaultLightingEnvironment = [&]()
+	{
+		EMetaHumanCharacterEnvironment DefaultEnv;
+		FString DefaultPresetKey;
+		TSoftObjectPtr<UWorld> DefaultPresetWorld;
+		Settings->ResolveDefaultLightingEnvironment(DefaultEnv, DefaultPresetKey, DefaultPresetWorld);
+
+		Character->ViewportSettings.CharacterEnvironment = DefaultEnv;
+		Character->ViewportSettings.CustomLightingEnvironmentKey = DefaultPresetKey;
+		Character->ViewportSettings.CustomLightingEnvironment = DefaultPresetWorld;
+		bShouldUpdateEnvironment = true;
+	};
+
 	if (Character->ViewportSettings.CharacterEnvironment == EMetaHumanCharacterEnvironment::Custom)
 	{
-		const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-		check(Settings);
 		bool bFound = false;
 		// Find by Key Match first, only if a key match not found we assume that it might be a key rename
 		for (const TPair<FString, TSoftObjectPtr<UWorld>>& CustomLightPreset: Settings->CustomLightPresets)
@@ -1762,12 +1776,13 @@ bool FMetaHumanCharacterEditorToolkit::EnsureValidLightingEnvIsSelected() const
 
 		if (!bFound || Character->ViewportSettings.CustomLightingEnvironment.IsNull())
 		{
-			Character->ViewportSettings.CharacterEnvironment = EMetaHumanCharacterEnvironment::Studio;
-			Character->ViewportSettings.CustomLightingEnvironmentKey.Reset();
-			Character->ViewportSettings.CustomLightingEnvironment.Reset();
+			ApplyDefaultLightingEnvironment();
 			Character->MarkPackageDirty();
-			bShouldUpdateEnvironment = true;
 		}
+	}
+	else if (Character->ViewportSettings.CharacterEnvironment == EMetaHumanCharacterEnvironment::Default)
+	{
+		ApplyDefaultLightingEnvironment();
 	}
 
 	return bShouldUpdateEnvironment;

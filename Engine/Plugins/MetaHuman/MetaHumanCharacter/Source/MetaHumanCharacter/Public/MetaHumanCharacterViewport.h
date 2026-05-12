@@ -19,9 +19,14 @@ enum class EMetaHumanCharacterEnvironment : uint8
 	Portrait,
 	RedLantern,
 	TextureBooth,
-	Custom,
 
-	Count UMETA(Hidden)
+	Count UMETA(Hidden),
+
+	// Custom and Default are not real environments. They live after Count so TEnumRange skips them.
+	// Custom means the character is using a lighting world picked from the Custom Light Presets list.
+	// Default means use whatever the project setting "Default Lighting Environment" is set to.
+	Custom,
+	Default,
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEnvironment, EMetaHumanCharacterEnvironment::Count);
 
@@ -82,7 +87,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
-	EMetaHumanCharacterEnvironment CharacterEnvironment = EMetaHumanCharacterEnvironment::Studio;
+	EMetaHumanCharacterEnvironment CharacterEnvironment = EMetaHumanCharacterEnvironment::Default;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	TSoftObjectPtr<UWorld> CustomLightingEnvironment;
