@@ -83,7 +83,7 @@ TAutoConsoleVariable<int32> CVarHttpCurlMaxIdleConnections(
 	ECVF_SaveForNextBoot
 );
 
-TAutoConsoleVariable<bool> CVarHttpCurlReuseConnectionEnabled(
+TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled(
 	TEXT("http.CurlReuseConnectionEnabled"),
 	UE_HTTP_CURL_REUSE_CONNECTION_ENABLED_BY_DEFAULT,
 	TEXT("Whether to reuse connection by default"),
@@ -125,6 +125,25 @@ static void SetMaxHostConnections(int32 InMaxHostConnections)
 
 	UE_LOGF(LogHttp, Log, "SetMaxHostConnections: Changed from %d to %d", FCurlHttpManager::CurlRequestOptions.MaxHostConnections, EffectiveMaxHostConnections);
 	FCurlHttpManager::CurlRequestOptions.MaxHostConnections = EffectiveMaxHostConnections;
+}
+
+/** Set the max idle connections (CURLMOPT_MAXCONNECTS) based on reuse enabled CVar. Must be called from the HTTP thread. */
+static void SetMaxConnects()
+{
+	if (!FCurlHttpManager::IsInit())
+	{
+		return;
+	}
+
+	const bool bReuseEnabled = CVarHttpReuseConnectionEnabled.GetValueOnAnyThread();
+	const long MaxConnects = static_cast<long>(bReuseEnabled ? CVarHttpCurlMaxIdleConnections.GetValueOnAnyThread() : 0);
+
+	const CURLMcode SetOptResult = curl_multi_setopt(FCurlHttpManager::GMultiHandle, CURLMOPT_MAXCONNECTS, MaxConnects);
+	if (SetOptResult != CURLM_OK)
+	{
+		FUTF8ToTCHAR Converter(curl_multi_strerror(SetOptResult));
+		UE_LOGF(LogHttp, Warning, "SetMaxConnects: Failed to set to %ld, error %d ('%ls')", MaxConnects, (int32)SetOptResult, Converter.Get());
+	}
 }
 
 }
@@ -220,11 +239,11 @@ void FCurlHttpManager::InitCurl()
 		}
 
 		// Support of customization by game settings
-		bool bCurlReuseConnectionEnabled = true;
-		if (GConfig->GetBool(TEXT("http"), TEXT("CurlReuseConnectionEnabled"), bCurlReuseConnectionEnabled, GEngineIni))
+		bool bCurlReuseConnectionEnabledFromConfig = true;
+		if (GConfig->GetBool(TEXT("http"), TEXT("CurlReuseConnectionEnabled"), bCurlReuseConnectionEnabledFromConfig, GEngineIni))
 		{
-			// If CVarHttpCurlReuseConnectionEnabled was set by ECVF_SetByHotfix through ECVF_SaveForNextBoot, this call will be an none operation
-			CVarHttpCurlReuseConnectionEnabled.AsVariable()->Set(bCurlReuseConnectionEnabled, ECVF_SetByGameSetting);
+			// If CVarHttpReuseConnectionEnabled was set by ECVF_SetByHotfix through ECVF_SaveForNextBoot, this call will be a none operation
+			CVarHttpReuseConnectionEnabled.AsVariable()->Set(bCurlReuseConnectionEnabledFromConfig, ECVF_SetByGameSetting);
 		}
 
 		// Support of customization by game settings
@@ -235,12 +254,7 @@ void FCurlHttpManager::InitCurl()
 			CVarHttpCurlMaxIdleConnections.AsVariable()->Set(MaxIdleConnections, ECVF_SetByGameSetting);
 		}
 
-		SetOptResult = curl_multi_setopt(GMultiHandle, CURLMOPT_MAXCONNECTS, static_cast<long>(CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread() ? CVarHttpCurlMaxIdleConnections.GetValueOnAnyThread() : 0));
-		if (SetOptResult != CURLM_OK)
-		{
-			UE_LOGF(LogInit, Warning, "Failed to set libcurl max connects options (%d), error %d ('%ls')",
-				CVarHttpCurlMaxIdleConnections.GetValueOnAnyThread(), static_cast<int32>(SetOptResult), StringCast<TCHAR>(curl_multi_strerror(SetOptResult)).Get());
-		}
+		UE::Curl::SetMaxConnects();
 
 		GShareHandle = curl_share_init();
 		if (NULL != GShareHandle)
@@ -341,6 +355,26 @@ void FCurlHttpManager::InitCurl()
 			});
 		})
 	);
+
+	CVarHttpReuseConnectionEnabled.AsVariable()->SetOnChangedCallback(
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			FHttpModule::Get().GetHttpManager().AddHttpThreadTask([]()
+			{
+				UE::Curl::SetMaxConnects();
+			});
+		})
+	);
+
+	CVarHttpCurlMaxIdleConnections.AsVariable()->SetOnChangedCallback(
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			FHttpModule::Get().GetHttpManager().AddHttpThreadTask([]()
+			{
+				UE::Curl::SetMaxConnects();
+			});
+		})
+	);
 }
 
 void FCurlHttpManager::FCurlRequestOptions::Log()
@@ -362,9 +396,9 @@ void FCurlHttpManager::FCurlRequestOptions::Log()
 		UE_LOGF(LogInit, Log, " - HttpProxyAddress = '%ls'", *ProxyAddress);
 	}
 
-	UE_LOGF(LogInit, Log, " - CVarHttpCurlReuseConnectionEnabled = %ls  - Libcurl will %lsreuse connections",
-		CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread() ? TEXT("true") : TEXT("false"),
-		CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread() ? TEXT("") : TEXT("NOT ")
+	UE_LOGF(LogInit, Log, " - CVarHttpReuseConnectionEnabled = %ls  - Libcurl will %lsreuse connections",
+		CVarHttpReuseConnectionEnabled.GetValueOnAnyThread() ? TEXT("true") : TEXT("false"),
+		CVarHttpReuseConnectionEnabled.GetValueOnAnyThread() ? TEXT("") : TEXT("NOT ")
 		);
 
 	UE_LOGF(LogInit, Log, " - MaxHostConnections = %d  - Libcurl will %lslimit the number of connections to a host",
@@ -390,6 +424,8 @@ void FCurlHttpManager::ShutdownCurl()
 #endif
 
 	CVarHttpCurlMaxHostConnections.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate());
+	CVarHttpReuseConnectionEnabled.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate());
+	CVarHttpCurlMaxIdleConnections.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate());
 
 	if (GMultiHandle != nullptr)
 	{

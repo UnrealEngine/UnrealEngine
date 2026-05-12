@@ -57,6 +57,10 @@ extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToInspect;
 extern TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly;
 extern TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringBackOffEnabled;
 
+#if UE_HTTP_SUPPORT_OPTION_REUSE_CONNECTION
+extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
+#endif
+
 class FMockHttpModule : public FHttpModule
 {
 public:
@@ -3689,6 +3693,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Test platform request requests 
 {
 	bool bCheckCancel = GENERATE(false, true);
 	int32 NumRequests = GENERATE(1, 10, 20, 50, 100, 200, 500, 1000);
+#if UE_HTTP_SUPPORT_OPTION_REUSE_CONNECTION
+	bool bChangeReuseConnection = GENERATE(false, true);
+#endif
 	//Output NumRequests when error occurs.
 	UNSCOPED_INFO(NumRequests);
 	UNSCOPED_INFO(bCheckCancel);
@@ -3741,6 +3748,22 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Test platform request requests 
 				Request->CancelRequest();
 			}
 		}
+
+#if UE_HTTP_SUPPORT_OPTION_REUSE_CONNECTION
+		if (bChangeReuseConnection)
+		{
+			// Make sure requests are running in http thread with random delay (0.1s to 10s)
+			FPlatformProcess::Sleep(FMath::FRandRange(0.1f, 10.0f));
+
+			const bool bOriginalValue = CVarHttpReuseConnectionEnabled.GetValueOnAnyThread();
+			CVarHttpReuseConnectionEnabled->Set(!bOriginalValue);
+
+			// Let requests continue running with the new setting with random delay (0.1s to 10s)
+			FPlatformProcess::Sleep(FMath::FRandRange(0.1f, 10.0f));
+
+			CVarHttpReuseConnectionEnabled->Set(bOriginalValue);
+		}
+#endif
 	}
 }
 
