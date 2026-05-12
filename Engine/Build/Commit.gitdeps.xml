@@ -40346,6 +40346,8 @@
     <File Name="Engine/Content/Editor/Slate/Fonts/NanumGothicExtraBold.ttf" Hash="2c332329c397a4e4daedc953b60b0c0271dc9295" />
     <File Name="Engine/Content/Editor/Slate/Fonts/NotoColorEmoji.ttf" Hash="583df41ad8a4c4f30c6c45102353fdc57f66ea58" />
     <File Name="Engine/Content/Editor/Slate/Fonts/NotoFonts.tps" Hash="a629e1c5413426e43a7b6e0958f8453c38fc0522" />
+    <File Name="Engine/Content/Editor/Slate/Fonts/NotoSansDevanagari-Regular.ttf" Hash="e0474da60f6bd43f693270be2dbab093b7c181e6" />
+    <File Name="Engine/Content/Editor/Slate/Fonts/NotoSansGurmukhi-Regular.ttf" Hash="d101b6d10a334717fc49bab4d7cef56057ac4d9d" />
     <File Name="Engine/Content/Editor/Slate/Fonts/NotoSansMath-Regular.ttf" Hash="dea589530d304f852729bc4d028a2a9b3831d291" />
     <File Name="Engine/Content/Editor/Slate/GameProjectDialog/IncludeStarterContent.png" Hash="8d0fb2225d3f256655c471cefd344bf9297538cd" />
     <File Name="Engine/Content/Editor/Slate/GameProjectDialog/NoStarterContent.png" Hash="b56d064ad47604d7aa71418e9a31edce7ff038ea" />
@@ -205160,6 +205162,7 @@
     <Blob Hash="d10076e404344d712a445c4b0ec4958acd186679" Size="3949" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1091792" />
     <Blob Hash="d100d4f78fd2575f1a02e45aae500896ac8bb2a5" Size="40200" PackHash="a2f1b695e1c0a4fc73e1716910e0da76a16c26e2" PackOffset="1330792" />
     <Blob Hash="d1013a05ddebd440e7ede13701f3acd21f1f1865" Size="342" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="306286" />
+    <Blob Hash="d101b6d10a334717fc49bab4d7cef56057ac4d9d" Size="58724" PackHash="97f799e8c758f26d597eabf89124347984491fc5" PackOffset="221092" />
     <Blob Hash="d102a10a80bb16517056265c390d4ca37de4644a" Size="221068" PackHash="04096b4a8ec2003062d5fbf7e7ea75f7d9f0d82e" PackOffset="962486" />
     <Blob Hash="d102b23a946a07493b16f13733d265f857f95b75" Size="832" PackHash="5fc51df29f31c8f31803e7056ad5fd87cb8d96c9" PackOffset="1577" />
     <Blob Hash="d10312698a2214686b2af4df88770f25b0351f40" Size="726320" PackHash="05231efbe19659545ccaca008b43c7b430883966" PackOffset="8" />
@@ -210633,6 +210636,7 @@
     <Blob Hash="e0452a2ba0c6372550a36ca9f3c7905515be783c" Size="2629628" PackHash="abbfe7d88aaf98fa164207fdf3889c2b04c50a58" PackOffset="8" />
     <Blob Hash="e04596b470d289433229b09ada910c65a1d8c318" Size="30367" PackHash="ef4bd08229fa0ff98614520ce6756e384f255b67" PackOffset="108288" />
     <Blob Hash="e04669fb6c7ef30a3bf5a9826142f6a73e22132a" Size="1118" PackHash="320c337fca2202b33d589de8cc832ad77bf826eb" PackOffset="2008661" />
+    <Blob Hash="e0474da60f6bd43f693270be2dbab093b7c181e6" Size="221084" PackHash="97f799e8c758f26d597eabf89124347984491fc5" PackOffset="8" />
     <Blob Hash="e047a6a24c820810d43990b9ef8cac5a86a6cea4" Size="2618" PackHash="6a5e7a29083b3670274a33fea050143de3b3e064" PackOffset="9680" />
     <Blob Hash="e0489189634fce7943ab70db22ee6ef2d1f2a97f" Size="133088" PackHash="290bdc1a76702b6f5ca1149f6fe23a1a334b6a79" PackOffset="132696" />
     <Blob Hash="e048d6d1ffcd6884fc29289c9d26807a177aaea2" Size="1319" PackHash="f2e359c1ae91552a766ac413fd8cfec6cd2d0f8e" PackOffset="2071944" />
@@ -228604,6 +228608,7 @@
     <Pack Hash="97edbf31f4396dc27fbba024afad8dd0ff050b67" Size="1415741" CompressedSize="186288" RemotePath="UnrealEngine-51522582" />
     <Pack Hash="97f34a7d2b872f98c9293efbc9744968502f06dd" Size="521721" CompressedSize="327517" RemotePath="UnrealEngine-41875562" />
     <Pack Hash="97f6370ca619436a94bdd1a70ff8a83188aedd53" Size="29423900" CompressedSize="2603648" RemotePath="UnrealEngine-53739904" />
+    <Pack Hash="97f799e8c758f26d597eabf89124347984491fc5" Size="279816" CompressedSize="123101" RemotePath="UnrealEngine-53178960" />
     <Pack Hash="9800aa50d674860fa1cc9097bf990a5023184ba6" Size="2086657" CompressedSize="1930292" RemotePath="UnrealEngine-41788330" />
     <Pack Hash="98036cc5a054c31584eb3f467b0052bf9dea7fc6" Size="2115" CompressedSize="789" RemotePath="UnrealEngine-33115951" />
     <Pack Hash="980ae5e56496e26787b23fd84c5f82ab4d9be0e5" Size="2096316" CompressedSize="1081945" RemotePath="UnrealEngine-42923927" />
