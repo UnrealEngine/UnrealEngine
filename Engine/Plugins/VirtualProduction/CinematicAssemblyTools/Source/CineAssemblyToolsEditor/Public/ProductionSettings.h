@@ -499,8 +499,8 @@ private:
 	FString ProjectDefaultDisplayRate;
 	float ProjectDefaultStartTime;
 
-	/** Default asset names previously registered with AssetTools, used to reset them when the active production changes */
-	TMap<const UClass*, FString> ProjectDefaultAssetNames;
+	/** Asset classes for which Production Settings has currently registered a default name override with AssetTools. Tracked so we can unregister if the active production changes. */
+	TSet<const UClass*> RegisteredAssetNameClasses;
 
 	/** Original tooltip text for sequencer settings */
 	FString OriginalDefaultDisplayRateTooltip;
