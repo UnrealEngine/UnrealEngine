@@ -2,8 +2,11 @@
 
 #include "ChaosClothAsset/RenderMeshImport.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
-#include "ChaosClothAsset/CollectionClothRenderPatternFacade.h"
+#include "ChaosClothAsset/ClothDataflowTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
+#include "ChaosClothAsset/CollectionClothRenderPatternFacade.h"
+#include "ChaosClothAsset/CollectionClothSelectionFacade.h"
+
 #include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
@@ -286,7 +289,25 @@ namespace UE::Chaos::ClothAsset
 		const TSharedRef<FManagedArrayCollection> ClothCollection,
 		const TArray<FStaticMaterial>& Materials,
 		const FName OriginalTrianglesName,
-		const FName OriginalVerticesName)
+		const FName OriginalVerticesName
+	)
+	{
+		TArray<FSoftObjectPath> MaterialPaths;
+		MaterialPaths.Reserve(Materials.Num());
+		for (const FStaticMaterial& StaticMaterial : Materials)
+		{
+			MaterialPaths.Add(StaticMaterial.MaterialInterface ? StaticMaterial.MaterialInterface.GetPathName() : FString());
+		}
+
+		AddRenderSections(ClothCollection, MaterialPaths, OriginalTrianglesName, OriginalVerticesName);
+	}
+
+	void FRenderMeshImport::AddRenderSections(
+		const TSharedRef<FManagedArrayCollection> ClothCollection,
+		const TArray<FSoftObjectPath>& MaterialPaths,
+		const FName OriginalTrianglesName,
+		const FName OriginalVerticesName
+	)
 	{
 		FCollectionClothFacade ClothFacade(ClothCollection);
 		if (!ClothFacade.IsValid())
@@ -355,10 +376,59 @@ namespace UE::Chaos::ClothAsset
 				}
 
 				const int32 MaterialIndex = Section.Key;
-				const FString RenderMaterialPathName = Materials[MaterialIndex].MaterialInterface ?
-					Materials[MaterialIndex].MaterialInterface->GetPathName() :
-					FString();
-				ClothPatternFacade.SetRenderMaterialSoftObjectPathName(RenderMaterialPathName);
+				if (MaterialPaths.IsValidIndex(MaterialIndex))
+				{
+					ClothPatternFacade.SetRenderMaterialSoftObjectPathName(MaterialPaths[MaterialIndex]);
+				}
+			}
+		}
+	}
+
+	void FRenderMeshImport::AddRenderPatternSelectionSets(
+		const TSharedRef<FManagedArrayCollection> ClothCollection,
+		const TMap<FName, TSet<int32>>& PatternNamesToIndices,
+		const FName OriginalTrianglesName
+	)
+	{
+		FCollectionClothFacade ClothFacade(ClothCollection);
+		if (!ClothFacade.IsValid())
+		{
+			// The caller should ensure this is a cloth collection
+			return;
+		}
+
+		FCollectionClothSelectionFacade ClothSelectionFacade(ClothCollection);
+		if (!ClothSelectionFacade.IsValid())
+		{
+			ClothSelectionFacade.DefineSchema();
+		}
+
+		// Create pattern selection sets
+		const TConstArrayView<TArray<int32>> OriginalTriangles = ClothFacade.GetUserDefinedAttribute<TArray<int32>>(
+			OriginalTrianglesName,
+			ClothCollectionGroup::RenderFaces
+		);
+
+		if (OriginalTriangles.Num())
+		{
+			const TConstArrayView<FIntVector3> TriangleToVertexIndex = ClothFacade.GetRenderIndices();
+			const TArray<int32> OriginalToNewTriangles = FClothDataflowTools::GetOriginalToNewIndices<TArray<int32>>(
+				OriginalTriangles,
+				TriangleToVertexIndex.Num()
+			);
+
+			for (const TPair<FName, TSet<int32>>& PatternNameFaces : PatternNamesToIndices)
+			{
+				// Add the pattern triangle list as a selection set
+				TSet<int32>& SelectionSet = ClothSelectionFacade.FindOrAddSelectionSet(PatternNameFaces.Key, ClothCollectionGroup::RenderFaces);
+				SelectionSet.Empty(PatternNameFaces.Value.Num());
+				for (const int32 Index : PatternNameFaces.Value)
+				{
+					if (OriginalToNewTriangles.IsValidIndex(Index) && OriginalToNewTriangles[Index] != INDEX_NONE)
+					{
+						SelectionSet.Emplace(OriginalToNewTriangles[Index]);
+					}
+				}
 			}
 		}
 	}

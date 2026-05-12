@@ -260,6 +260,9 @@ namespace UsdUtils
 	/** Returns all of the Prim attributes that contain timeSamples */
 	USDUTILITIES_API TArray<UE::FUsdAttribute> GetAnimatedAttributes(const pxr::UsdPrim& Prim);
 
+	/** Returns a list of all the registered property names for a provided APISchema name. Also works for codeless schemas */
+	USDUTILITIES_API TArray<FString> GetAppliedAPISchemaPropertyNames(const FString& SchemaName);
+
 	/** Returns true if this prim has any authored opinion for prim kind */
 	USDUTILITIES_API bool HasAuthoredKind(const pxr::UsdPrim& Prim);
 

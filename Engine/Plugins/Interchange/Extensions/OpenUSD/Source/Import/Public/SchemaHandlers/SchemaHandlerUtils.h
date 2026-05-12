@@ -5,6 +5,7 @@
 #if USE_USD_SDK
 
 #include "InterchangeUsdTraversalInfo.h"
+#include "USDConversionUtils.h"
 #include "USDLog.h"
 #include "UsdWrappers/UsdPrim.h"
 
@@ -123,18 +124,34 @@ namespace UE::Interchange::USD
 	 */
 	UE_API UInterchangeSceneNode* GetOrCreateDefaultSceneNode(const UE::FUsdPrim& Prim, const FTraversalInfo& Info, UInterchangeUsdContext& UsdContext);
 
+	/*
+	 * Generically converts a non-animated prim attribute into Interchange user attributes, adding them to Node.
+	 */
+	UE_API void TranslateAttributeAsUserAttribute(
+		const UE::FUsdPrim& Prim,
+		const FString& AttributeName,
+		UInterchangeBaseNode* Node,
+		const double TimeCode = UsdUtils::GetDefaultTimeCode(),
+		bool bAuthoredOnly = true
+	);
+
 	/**
 	 * Generically converts non-animated prim attributes into Interchange user attributes, adding them to Node.
 	 * A regex can be provided and will be matched against the attribute's name to select which attributes to convert.
 	 */
-	 UE_API void TranslateAttributes(const UE::FUsdPrim& Prim, UInterchangeSceneNode* Node, const FString& AllowedAttributeRegex);
+	UE_API void TranslateAttributes(const UE::FUsdPrim& Prim, UInterchangeBaseNode* Node, const FString& AllowedAttributeRegex);
+
+	/**
+	 * Retrieves all attribute names registered for the provided schema, and translates them all into Interchange user attributes on Node
+	 */
+	UE_API bool TranslateAPISchemaAttributes(const UE::FUsdPrim& Prim, const FString& AppliedAPISchemaName, UInterchangeBaseNode* Node);
 
 	/**
 	 * Generically converts prim metadata values into Interchange user attributes, adding them to Node.
 	 * A regex can be provided and will be matched against the metadata field's name to select which fields to convert.
 	 * Nested metadata dictionaries will be flattened, using ':' as a separator
 	 */
-	UE_API void TranslateMetadata(const UE::FUsdPrim& Prim, UInterchangeSceneNode* Node, const FString& AllowedMetadataRegex);
+	UE_API void TranslateMetadata(const UE::FUsdPrim& Prim, UInterchangeBaseNode* Node, const FString& AllowedMetadataRegex);
 
 	/**
 	 * Creates a new UInterchangeTransformAnimationTrackNode node describing transform animations on Prim, and adds the node to
@@ -359,12 +376,12 @@ namespace UE::Interchange::USD
 	/**
 	* Queries the PrimPath from the BaseNode
 	*/
-	UE_API FString GetPrimPath(UInterchangeBaseNode& BaseNode);
+	UE_API FString GetPrimPath(const UInterchangeBaseNode& BaseNode);
 
 	/**
 	* Queries the Mesh PrimPath from the BaseNode, if it does not exist it will try to deduce form the UniqueID.
 	*/
-	UE_API FString GetMeshPrimPath(UInterchangeBaseNode& BaseNode);
+	UE_API FString GetMeshPrimPath(const UInterchangeBaseNode& BaseNode);
 }
 
 #undef UE_API

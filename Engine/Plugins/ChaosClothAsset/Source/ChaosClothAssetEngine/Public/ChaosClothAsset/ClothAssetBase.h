@@ -298,6 +298,21 @@ public:
 
 	UE_API void SetPreviewSceneAnimation(class UAnimationAsset* Animation);
 	UE_API class UAnimationAsset* GetPreviewSceneAnimation() const;
+
+	class UAssetImportData* GetAssetImportData() const
+	{
+		return AssetImportData;
+	}
+
+	void SetAssetImportData(class UAssetImportData* InAssetImportData)
+	{
+		AssetImportData = InAssetImportData;
+	}
+
+	static FName GetAssetImportDataMemberName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UChaosClothAssetBase, AssetImportData);
+	}
 #endif
 
 	UE_API void SetHasVertexColors(bool InbHasVertexColors);
@@ -493,6 +508,10 @@ private:
 	/** Optional animation attached to PreviewSceneSkeletalMesh in the Preview Scene in the Cloth Editor */
 	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
 	TSoftObjectPtr<class UAnimationAsset> PreviewSceneAnimation;
+
+	/** Asset data to be used when re-importing */
+	UPROPERTY(VisibleAnywhere, Instanced, Category = ImportSettings)
+	TObjectPtr<class UAssetImportData> AssetImportData;
 #endif
 
 	/** Rendering data. */

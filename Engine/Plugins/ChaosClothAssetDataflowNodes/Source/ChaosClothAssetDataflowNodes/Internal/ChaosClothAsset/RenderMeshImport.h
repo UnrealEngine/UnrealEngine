@@ -54,6 +54,17 @@ namespace UE::Chaos::ClothAsset
 			const TArray<FStaticMaterial>& Materials,
 			const FName OriginalTrianglesName,
 			const FName OriginalVerticesName);
+
+		UE_API void AddRenderSections(
+			const TSharedRef<FManagedArrayCollection> ClothCollection,
+			const TArray<FSoftObjectPath>& Materials,
+			const FName OriginalTrianglesName,
+			const FName OriginalVerticesName);
+
+		UE_API void AddRenderPatternSelectionSets(
+			const TSharedRef<FManagedArrayCollection> ClothCollection,
+			const TMap<FName, TSet<int32>>& PatternNamesToIndices,
+			const FName OriginalTrianglesName);
 	};
 }  // End namespace UE::Chaos::ClothAsset
 
