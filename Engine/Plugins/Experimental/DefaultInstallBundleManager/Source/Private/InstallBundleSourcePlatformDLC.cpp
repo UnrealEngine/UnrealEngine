@@ -12,7 +12,6 @@
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Containers/Ticker.h"
-#include "Async/Async.h" // only for placeholder ExecuteOnGameThread
 #include "IPlatformFilePak.h"
 #include "Stats/Stats.h"
 
@@ -245,38 +244,10 @@ void FInstallBundleSourcePlatformDLC::AsyncInit(FInstallBundleSourceInitDelegate
 		OnInitCompleteCallback.Execute(AsShared(), MoveTemp(InitInfo));
 	};
 
-	auto OnPlatformDLCComplete = [this, Context, AsyncInit = MoveTemp(AsyncInit), OnAsyncInitComplete = MoveTemp(OnAsyncInitComplete)](bool bSuccess) mutable
+	PlatformDLC->RegisterInitializationCallback([this, AsyncInit = MoveTemp(AsyncInit), OnAsyncInitComplete = MoveTemp(OnAsyncInitComplete)]() mutable
 	{
-		check(IsInGameThread());
-
-		if (bSuccess)
-		{
-			// next start the async bundle initialize
-			LOG_SOURCE_DLC(Display, TEXT("Platform chunk installer init succeeded") );
-			InstallBundleUtil::StartInstallBundleAsyncIOTask(GeneralAsyncTasks, MoveTemp(AsyncInit), MoveTemp(OnAsyncInitComplete));
-		}
-		else
-		{
-			LOG_SOURCE_DLC(Error, TEXT("Initialization Failed - platform chunk installer async init failed"));
-			Context->InitResult = EInstallBundleManagerInitResult::ConfigurationError;
-			OnAsyncInitComplete();
-		}
-	};
-	
-	/* @fixme: no async init on DLC yet ... hacky wait instead
-	PlatformDLC->AsyncInit(OnPlatformDLCComplete);
-	*/
-	InstallBundleUtil::StartInstallBundleAsyncIOTask([this,OnPlatformDLCComplete]() mutable
-	{
-		while(!PlatformDLC->IsInitialized())
-		{
-			FPlatformProcess::Sleep(0);
-		}
-		
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [OnPlatformDLCComplete]() mutable
-		{
-			OnPlatformDLCComplete(true);
-		});
+		LOG_SOURCE_DLC(Display, TEXT("Platform DLC init succeeded"));
+		InstallBundleUtil::StartInstallBundleAsyncIOTask(GeneralAsyncTasks, MoveTemp(AsyncInit), MoveTemp(OnAsyncInitComplete));
 	});
 }
 

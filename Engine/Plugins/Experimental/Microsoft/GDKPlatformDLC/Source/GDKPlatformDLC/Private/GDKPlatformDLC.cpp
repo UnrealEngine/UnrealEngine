@@ -31,116 +31,119 @@ THIRD_PARTY_INCLUDES_END
 
 
 FGDKPlatformDLC::FGDKPlatformDLC()
-	: bIsInitialized(false)
-	, CurrentStoreContext(nullptr)
+	: CurrentStoreContext(nullptr)
 {
 }
 
 
 FGDKPlatformDLC::~FGDKPlatformDLC()
 {
-	if (bIsInitialized)
+	if (IsInitialized())
 	{
 		Shutdown();
 	}
 }
 
-void FGDKPlatformDLC::Initialize()
+void FGDKPlatformDLC::BeginInitializeInternal()
 {
-	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) XPackageEnumeratePackages is not safe to call on a time-sensitive thread
+	check(ProcessingState == EProcessingState::Idle);
+	ProcessingState = EProcessingState::Initializing;
 
-	// read configuration
-	GConfig->GetBool(ConfigSectionName, TEXT("AutoMountDLC"), bAutoMountDLC, GEngineIni);
-	GConfig->GetBool(ConfigSectionName, TEXT("AutoMountExistingDLC"), bAutoMountExistingDLC, GEngineIni);
-	GConfig->GetBool(ConfigSectionName, TEXT("AutoMountPakFiles"), bAutoMountPakFiles, GEngineIni);
-	GConfig->GetBool(ConfigSectionName, TEXT("AutoMountPlugin"), bAutoMountPlugin, GEngineIni);
-	GConfig->GetBool(ConfigSectionName, TEXT("AutoMountAgeRestricted"), bAutoMountAgeRestricted, GEngineIni);
-
-	// make sure the package manifest module is loaded
-	IGDKPackageManifestModule::Get();
-
-	// use the default user for acquiring DLC licenses from the store
-	// @todo: should track user signing in & out in case this is advanced user model
-	SetStoreUser( FPlatformUserId::CreateFromInternalId(0) );
-
-	// build the StoreId map
-	TArray<FString> DLCPackages;
-	if (GConfig->GetArray(IGDKRuntimeModule::Get().GetConfigSectionName(), TEXT("DLCPackages"), DLCPackages, GEngineIni))
+	Async(EAsyncExecution::Thread, [this]()
 	{
-		FScopeLock Lock(&PackageDataLock);
-		for (FString& DLCPackage : DLCPackages)
-		{
-			DLCPackage.TrimStartAndEndInline();
-			DLCPackage.ReplaceInline(TEXT("("), TEXT(""));
-			DLCPackage.ReplaceInline(TEXT(")"), TEXT(""));
-		
-			FString DLCName;
-			FString StoreId;
-			if (FParse::Value(*DLCPackage, TEXT("DLCName="), DLCName) && FParse::Value(*DLCPackage, TEXT("StoreId="), StoreId))
-			{
-				DLCNameToStoreIdMap.Add(FName(*DLCName), StoreId);
+		// read configuration
+		GConfig->GetBool(ConfigSectionName, TEXT("AutoMountDLC"), bAutoMountDLC, GEngineIni);
+		GConfig->GetBool(ConfigSectionName, TEXT("AutoMountExistingDLC"), bAutoMountExistingDLC, GEngineIni);
+		GConfig->GetBool(ConfigSectionName, TEXT("AutoMountPakFiles"), bAutoMountPakFiles, GEngineIni);
+		GConfig->GetBool(ConfigSectionName, TEXT("AutoMountPlugin"), bAutoMountPlugin, GEngineIni);
+		GConfig->GetBool(ConfigSectionName, TEXT("AutoMountAgeRestricted"), bAutoMountAgeRestricted, GEngineIni);
 
-				TSharedPtr<FPackageData> Package = AllPackages.Add_GetRef(MakeShared<FPackageData>(this, FName(*DLCName), StoreId));
-				Package->Context.Package = Package;
+		// make sure the package manifest module is loaded
+		IGDKPackageManifestModule::Get();
 
-				AllStoreIds.Add(Package->StoreId);
-			}
-		}
-	}
-	
-	// build the plugin map
-	TArray<FString> DLCPlugins;
-	if (GConfig->GetArray(IGDKRuntimeModule::Get().GetConfigSectionName(), TEXT("DLCPlugins"), DLCPlugins, GEngineIni))
-	{
-		FScopeLock Lock(&PackageDataLock);
-		for (FString& DLCPlugin : DLCPlugins)
+		// use the default user for acquiring DLC licenses from the store
+		// @todo: should track user signing in & out in case this is advanced user model
+		SetStoreUser( FPlatformUserId::CreateFromInternalId(0) );
+
+		// build the StoreId map
+		TArray<FString> DLCPackages;
+		if (GConfig->GetArray(IGDKRuntimeModule::Get().GetConfigSectionName(), TEXT("DLCPackages"), DLCPackages, GEngineIni))
 		{
-			DLCPlugin.TrimStartAndEndInline();
-			DLCPlugin.ReplaceInline(TEXT("("), TEXT(""));
-			DLCPlugin.ReplaceInline(TEXT(")"), TEXT(""));
-		
-			FString DLCName;
-			FString Plugin;
-			if (FParse::Value(*DLCPlugin, TEXT("DLCName="), DLCName) && FParse::Value(*DLCPlugin, TEXT("Plugin="), Plugin))
+			FScopeLock Lock(&PackageDataLock);
+			for (FString& DLCPackage : DLCPackages)
 			{
-				if (ensure(DLCNameToStoreIdMap.Contains(FName(*DLCName))))
-				{			
-					DLCNameToPluginNameMap.Add(FName(*DLCName), Plugin);
-				}
-				else
+				DLCPackage.TrimStartAndEndInline();
+				DLCPackage.ReplaceInline(TEXT("("), TEXT(""));
+				DLCPackage.ReplaceInline(TEXT(")"), TEXT(""));
+
+				FString DLCName;
+				FString StoreId;
+				if (FParse::Value(*DLCPackage, TEXT("DLCName="), DLCName) && FParse::Value(*DLCPackage, TEXT("StoreId="), StoreId))
 				{
-					UE_LOGF(LogPlatformDLC, Warning, "Ignoring DLCPlugin %ls because DLC %ls is not known", *Plugin, *DLCName);
+					DLCNameToStoreIdMap.Add(FName(*DLCName), StoreId);
+
+					TSharedPtr<FPackageData> Package = AllPackages.Add_GetRef(MakeShared<FPackageData>(this, FName(*DLCName), StoreId));
+					Package->Context.Package = Package;
+
+					AllStoreIds.Add(Package->StoreId);
 				}
 			}
 		}
-	}
 
-	// create package data for any DLC
-	// @todo: make this async
-	auto EnumeratePackageCallback = [](void* Context, const XPackageDetails* Details)
-	{
-		FGDKPlatformDLC* This = (FGDKPlatformDLC*)Context;
-		This->AsyncInitDLC(*Details, This->bAutoMountExistingDLC, false);
-		return true;
-	};
-	XPackageEnumeratePackages( XPackageKind::Content, XPackageEnumerationScope::ThisOnly, this, EnumeratePackageCallback );
+		// build the plugin map
+		TArray<FString> DLCPlugins;
+		if (GConfig->GetArray(IGDKRuntimeModule::Get().GetConfigSectionName(), TEXT("DLCPlugins"), DLCPlugins, GEngineIni))
+		{
+			FScopeLock Lock(&PackageDataLock);
+			for (FString& DLCPlugin : DLCPlugins)
+			{
+				DLCPlugin.TrimStartAndEndInline();
+				DLCPlugin.ReplaceInline(TEXT("("), TEXT(""));
+				DLCPlugin.ReplaceInline(TEXT(")"), TEXT(""));
 
-	// register a callback when new packages are downloaded
-	auto PackageInstalledCallback = [](void* Context, const XPackageDetails* Details)
-	{
-		FGDKPlatformDLC* This = (FGDKPlatformDLC*)Context;
-		This->AsyncInitDLC(*Details, This->bAutoMountDLC, true);
-	};
-	XPackageRegisterPackageInstalled(FGDKAsyncTaskQueue::GetGenericQueue(), this, PackageInstalledCallback, &PackageInstalledToken);
+				FString DLCName;
+				FString Plugin;
+				if (FParse::Value(*DLCPlugin, TEXT("DLCName="), DLCName) && FParse::Value(*DLCPlugin, TEXT("Plugin="), Plugin))
+				{
+					if (ensure(DLCNameToStoreIdMap.Contains(FName(*DLCName))))
+					{
+						DLCNameToPluginNameMap.Add(FName(*DLCName), Plugin);
+					}
+					else
+					{
+						UE_LOGF(LogPlatformDLC, Warning, "Ignoring DLCPlugin %ls because DLC %ls is not known", *Plugin, *DLCName);
+					}
+				}
+			}
+		}
 
-	// start out by querying the store to find out which DLC we already own
-	if (AllPackages.Num() > 0)
-	{
-		bPendingProductsRequery = true;
-		AddToTicker();
-	}
+		// create package data for any already-installed DLC
+		auto EnumeratePackageCallback = [](void* Context, const XPackageDetails* Details)
+		{
+			FGDKPlatformDLC* This = (FGDKPlatformDLC*)Context;
+			This->AsyncInitDLC(*Details, This->bAutoMountExistingDLC, false);
+			return true;
+		};
+		XPackageEnumeratePackages( XPackageKind::Content, XPackageEnumerationScope::ThisOnly, this, EnumeratePackageCallback );
 
-	bIsInitialized = true;
+		// register a callback when new packages are downloaded
+		auto PackageInstalledCallback = [](void* Context, const XPackageDetails* Details)
+		{
+			FGDKPlatformDLC* This = (FGDKPlatformDLC*)Context;
+			This->AsyncInitDLC(*Details, This->bAutoMountDLC, true);
+		};
+		XPackageRegisterPackageInstalled(FGDKAsyncTaskQueue::GetGenericQueue(), this, PackageInstalledCallback, &PackageInstalledToken);
+
+		// start out by querying the store to find out which DLC we already own
+		if (AllPackages.Num() > 0)
+		{
+			bPendingProductsRequery = true;
+			AddToTicker();
+		}
+
+		ProcessingState = EProcessingState::Idle;
+		EndInitializeInternal();
+	});
 }
 
 void FGDKPlatformDLC::Shutdown()
@@ -170,7 +173,7 @@ void FGDKPlatformDLC::Shutdown()
 
 	RemoveFromTicker();
 
-	bIsInitialized = false;
+	FGenericPlatformDLC::Shutdown();
 }
 
 
@@ -179,6 +182,11 @@ bool FGDKPlatformDLC::Tick( float DeltaSeconds )
 {
 	switch (ProcessingState)
 	{
+		case EProcessingState::Initializing:
+		{
+		}
+		break;
+
 		case EProcessingState::Idle:
 		{
 			FScopeLock Lock(&PackageDataLock);
@@ -813,6 +821,8 @@ void FGDKPlatformDLC::LicenseLost_GameThread( TSharedPtr<FPackageData> Package )
 
 bool FGDKPlatformDLC::Unmount( FName DLCName )
 {
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	TSharedPtr<FGDKPlatformDLC::FPackageData> Package = FindDLC(DLCName);
 	if (!Package.IsValid())
 	{
@@ -1051,19 +1061,18 @@ TSharedPtr<FGDKPlatformDLC::FPackageData> FGDKPlatformDLC::FindDLCByStoreId( con
 	return nullptr;
 }
 
-bool FGDKPlatformDLC::IsInitialized() const
-{
-	return bIsInitialized;
-}
-
 bool FGDKPlatformDLC::HasEntitlement( FName DLCName ) const
 {
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	TSharedPtr<const FPackageData> Package = FindDLC(DLCName);
 	return Package.IsValid() && (Package->LicenseState == ELicenseState::Licensed);
 }
 
 IPlatformDLC::EState FGDKPlatformDLC::GetState( FName DLCName ) const
 {
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	TSharedPtr<const FPackageData> Package = FindDLC(DLCName);
 	if (Package.IsValid())
 	{
@@ -1086,6 +1095,8 @@ IPlatformDLC::EState FGDKPlatformDLC::GetState( FName DLCName ) const
 
 bool FGDKPlatformDLC::Mount( FName DLCName )
 {
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	TSharedPtr<FPackageData> Package = FindDLC(DLCName);
 	if (!Package.IsValid())
 	{
@@ -1108,6 +1119,8 @@ bool FGDKPlatformDLC::GetDownloadSize( FName DLCName, uint64& OutCurrentInstallS
 	OutCurrentInstallSize = 0;
 	OutFullInstallSize = 0;
 
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	TSharedPtr<const FPackageData> Package = FindDLC(DLCName);
 	if (!Package.IsValid())
 	{
@@ -1127,6 +1140,8 @@ bool FGDKPlatformDLC::GetDownloadSize( FName DLCName, uint64& OutCurrentInstallS
 
 FString FGDKPlatformDLC::GetRootDirectory( FName DLCName ) const
 {
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	TSharedPtr<const FPackageData> Package = FindDLC(DLCName);
 	if (ensure(Package.IsValid() && Package->MountState == EMountState::Mounted))
 	{
@@ -1138,6 +1153,8 @@ FString FGDKPlatformDLC::GetRootDirectory( FName DLCName ) const
 
 TArray<FName> FGDKPlatformDLC::GetAllDLCNames() const
 {
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	FScopeLock Lock(&PackageDataLock);
 
 	TArray<FName> DLCNames;
@@ -1148,6 +1165,8 @@ TArray<FName> FGDKPlatformDLC::GetAllDLCNames() const
 
 TArray<FName> FGDKPlatformDLC::GetMountedDLCNames() const
 {
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	TArray<FName> DLCNames;
 	for (const FName& DLCName : GetAllDLCNames())
 	{
@@ -1162,6 +1181,8 @@ TArray<FName> FGDKPlatformDLC::GetMountedDLCNames() const
 
 FString FGDKPlatformDLC::GetStoreId( FName DLCName ) const
 {
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	const FString* StoreIdPtr = DLCNameToStoreIdMap.Find(DLCName);
 	if (StoreIdPtr != nullptr)
 	{
@@ -1284,6 +1305,8 @@ void FGDKPlatformDLC::FPackageData::DestroyInstallationMonitor()
 
 bool FGDKPlatformDLC::Uninstall( FName DLCName )
 {
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (debug only) XPackageUninstallPackage is not safe to call on a time-sensitive thread
 
 	TSharedPtr<FGDKPlatformDLC::FPackageData> Package = FindDLC(DLCName);
@@ -1323,6 +1346,8 @@ bool FGDKPlatformDLC::Uninstall( FName DLCName )
 
 bool FGDKPlatformDLC::Download( FName DLCName )
 {
+	checkf(IsInitialized(), TEXT("Platform DLC is not initialized"));
+
 	TSharedPtr<FGDKPlatformDLC::FPackageData> Package = FindDLC(DLCName);
 	if (!Package.IsValid())
 	{
@@ -1522,6 +1547,7 @@ FString LexToString( FGDKPlatformDLC::EProcessingState ProcessingState )
 {
 	switch(ProcessingState)
 	{
+		case FGDKPlatformDLC::EProcessingState::Initializing:                return TEXT("Initializing");
 		case FGDKPlatformDLC::EProcessingState::Idle:                        return TEXT("Idle");
 		case FGDKPlatformDLC::EProcessingState::QueryingProducts:            return TEXT("QueryingProducts");
 		
