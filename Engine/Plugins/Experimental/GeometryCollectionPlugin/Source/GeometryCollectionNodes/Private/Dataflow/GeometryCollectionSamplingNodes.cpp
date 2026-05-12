@@ -24,8 +24,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FNonUniformPointSamplingDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVertexWeightedPointSamplingDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshMedialSkeletonSamplingDataflowNode_v2);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSimplifyMedialSkeletonDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSubdivideMedialSkeletonDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSimplifyMedialSkeletonDataflowNode_v2);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSubdivideMedialSkeletonDataflowNode_v2);
 
 		// Deprecated
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FFilterPointSetWithMeshDataflowNode);
@@ -33,6 +33,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FNonUniformPointSamplingDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVertexWeightedPointSamplingDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshMedialSkeletonSamplingDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSimplifyMedialSkeletonDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSubdivideMedialSkeletonDataflowNode);
 	}
 }
 
@@ -986,6 +988,88 @@ void FSimplifyMedialSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 	}
 }
 
+// -------------------------------------------------------------------------------------------------------------------------------------------------
+
+FSimplifyMedialSkeletonDataflowNode_v2::FSimplifyMedialSkeletonDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&MedialSkeleton);
+	RegisterInputConnection(&TargetMesh);
+	RegisterInputConnection(&MinSpheres).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&QEMErrorThresholdSqrt).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&EdgeLengthThreshold).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SphereRadiusThreshold).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SphereOverlapThreshold).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bOnlySimplifySurfaces).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ClusterSkeletonDistanceWt).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bPreventEdgeSurfaceIntersections).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bSplitThinTriEdges).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SplitThinTriEdgeAngleThresholdDeg).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SplitThinTriEdgePosErrorWt).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&MedialSkeleton);
+	RegisterOutputConnection(&MedialSpheres);
+}
+
+void FSimplifyMedialSkeletonDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&MedialSkeleton) || Out->IsA(&MedialSpheres))
+	{
+		FDataflowMedialSkeleton OutMedialSkeleton = GetValue(Context, &MedialSkeleton);
+		UE::Geometry::MedialAxis::FMedialSkeleton& Skeleton = OutMedialSkeleton.Skeleton;
+
+		if (TObjectPtr<const UDataflowMesh>InTargetDataflowMesh = GetValue(Context, &TargetMesh))
+		{
+			const FDynamicMesh3& InDynTargetMesh = InTargetDataflowMesh->GetDynamicMeshRef();
+
+			bool bIsMeshCompatible = Skeleton.IsCompatibleWithMesh(InDynTargetMesh);
+			bool bIsNonEmpty = Skeleton.Spheres.Num() > 0;
+			if (bIsMeshCompatible && bIsNonEmpty)
+			{
+				UE::Geometry::TMeshAABBTree3<FDynamicMesh3> Spatial(&InDynTargetMesh);
+
+				UE::Geometry::MedialAxis::FSkeletonSimplifier Simplifier;
+				Simplifier.MinSpheres = GetValue(Context, &MinSpheres);
+				double UseQEMThresholdSqrt = GetValue(Context, &QEMErrorThresholdSqrt);
+				Simplifier.QEMErrorThreshold = UseQEMThresholdSqrt * UseQEMThresholdSqrt;
+				Simplifier.EdgeLengthThreshold = GetValue(Context, &EdgeLengthThreshold);
+				Simplifier.SphereRadiusThreshold = GetValue(Context, &SphereRadiusThreshold);
+				Simplifier.SphereOverlapThreshold = GetValue(Context, &SphereOverlapThreshold);
+				Simplifier.bOnlySimplifySurfaces = GetValue(Context, &bOnlySimplifySurfaces);
+				Simplifier.ClusterSkeletonDistanceWt = GetValue(Context, &ClusterSkeletonDistanceWt);
+				Simplifier.bPreventEdgeSurfaceIntersections = GetValue(Context, &bPreventEdgeSurfaceIntersections);
+				Simplifier.ClusterRegularizeWeight = ClusterRegularizeWeight;
+				Simplifier.bSplitThinTriEdges = GetValue(Context, &bSplitThinTriEdges);
+				Simplifier.SplitThinTriEdgeAngleThresholdDeg = GetValue(Context, &SplitThinTriEdgeAngleThresholdDeg);
+				Simplifier.SplitThinTriEdgePosErrorWt = GetValue(Context, &SplitThinTriEdgePosErrorWt);
+
+				Simplifier.Simplify(Skeleton, Spatial);
+			}
+			else
+			{
+				if (!bIsMeshCompatible)
+				{
+					Context.Error(LOCTEXT("SimplifyMedialSkeletonIncompatibleMesh", "SimplifyMedialSkeleton: Incompatible mesh provided. Simplify expects a mesh matching what was used to generate the skeleton."), this, Out);
+				}
+				if (!bIsNonEmpty)
+				{
+					Context.Warning(LOCTEXT("SimplifyMedialSkeletonEmptySkeleton", "SimplifyMedialSkeleton: Empty skeleton has nothing to simplify."), this, Out);
+				}
+			}
+		}
+		else
+		{
+			Context.Error(LOCTEXT("SimplifyMedialSkeletonNullMeshError", "SimplifyMedialSkeleton: TargetMesh input is null"), this, Out);
+		}
+
+		TArray<FSphere> Spheres = Skeleton.Spheres;
+		SetValue(Context, MoveTemp(OutMedialSkeleton), &MedialSkeleton);
+		SetValue(Context, MoveTemp(Spheres), &MedialSpheres);
+	}
+}
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
+
 FSubdivideMedialSkeletonDataflowNode::FSubdivideMedialSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
@@ -1097,6 +1181,123 @@ void FSubdivideMedialSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 		SetValue(Context, MoveTemp(Spheres), &MedialSpheres);
 	}
 }
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
+
+FSubdivideMedialSkeletonDataflowNode_v2::FSubdivideMedialSkeletonDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&MedialSkeleton);
+	RegisterInputConnection(&TargetMesh);
+	RegisterInputConnection(&TargetEdgeLengthRadiusFraction).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RadiusReference).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinTargetEdgeLength).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxTargetEdgeLength).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bSubdivideOnSurfaces).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ReassignClusterPosErrorWt).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bProjectNewMedialSpheres).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&MedialSkeleton);
+	RegisterOutputConnection(&MedialSpheres);
+}
+
+void FSubdivideMedialSkeletonDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&MedialSkeleton) || Out->IsA(&MedialSpheres))
+	{
+		FDataflowMedialSkeleton OutMedialSkeleton = GetValue(Context, &MedialSkeleton);
+		UE::Geometry::MedialAxis::FMedialSkeleton& Skeleton = OutMedialSkeleton.Skeleton;
+
+		if (TObjectPtr<const UDataflowMesh>InTargetDataflowMesh = GetValue(Context, &TargetMesh))
+		{
+			const FDynamicMesh3& InDynTargetMesh = InTargetDataflowMesh->GetDynamicMeshRef();
+
+			bool bIsMeshCompatible = Skeleton.IsCompatibleWithMesh(InDynTargetMesh);
+			bool bIsNonEmpty = Skeleton.Spheres.Num() > 0;
+			if (bIsMeshCompatible && bIsNonEmpty)
+			{
+				const double RadiusFraction = GetValue(Context, &TargetEdgeLengthRadiusFraction);
+				const ESubdivideEdgeRadiusReference RadRef = GetValue(Context, &RadiusReference);
+				const double MinLen = GetValue(Context, &MinTargetEdgeLength);
+				const double MaxLen = GetValue(Context, &MaxTargetEdgeLength);
+
+				if (MinLen > 0 && MaxLen > 0 && MinLen > MaxLen)
+				{
+					Context.Warning(LOCTEXT("SubdivideMinMaxInverted", "SubdivideMedialSkeleton: MinTargetEdgeLength exceeds MaxTargetEdgeLength; Max will take precedence."), this, Out);
+				}
+
+				// If all parameters are zero, skip subdivision
+				if (RadiusFraction > 0 || MinLen > 0 || MaxLen > 0)
+				{
+					UE::Geometry::TMeshAABBTree3<FDynamicMesh3> Spatial(&InDynTargetMesh);
+
+					UE::Geometry::MedialAxis::FSkeletonSubdivider Subdivider;
+					Subdivider.bSubdivideOnSurfaces = GetValue(Context, &bSubdivideOnSurfaces);
+					Subdivider.ReassignClusterPosErrorWt = GetValue(Context, &ReassignClusterPosErrorWt);
+					Subdivider.bReprojectMedialSpheres = GetValue(Context, &bProjectNewMedialSpheres);
+					Subdivider.GetTargetEdgeLength = [RadiusFraction, RadRef, MinLen, MaxLen](const FSphere& A, const FSphere& B) -> double
+						{
+							double Radius;
+							switch (RadRef)
+							{
+							default:
+							case ESubdivideEdgeRadiusReference::Larger:
+								Radius = FMath::Max(A.W, B.W);
+								break;
+							case ESubdivideEdgeRadiusReference::Smaller:
+								Radius = FMath::Min(A.W, B.W);
+								break;
+							case ESubdivideEdgeRadiusReference::Average:
+								Radius = (A.W + B.W) * 0.5;
+								break;
+							}
+							double TargetLen = RadiusFraction * Radius;
+							if (MinLen > 0)
+							{
+								TargetLen = FMath::Max(TargetLen, MinLen);
+							}
+							if (MaxLen > 0)
+							{
+								// Use MaxLen as the target if nothing else has set one
+								TargetLen = (TargetLen > 0) ? FMath::Min(TargetLen, MaxLen) : MaxLen;
+							}
+							return TargetLen;
+						};
+
+					const UE::Geometry::TFastWindingTree<FDynamicMesh3>* FWTreePtr = nullptr;
+					TOptional<UE::Geometry::TFastWindingTree<FDynamicMesh3>> FWTree;
+					if (Subdivider.bReprojectMedialSpheres)
+					{
+						FWTree.Emplace(&Spatial);
+						FWTreePtr = &FWTree.GetValue();
+					}
+					Subdivider.Subdivide(Skeleton, Spatial, UE_DOUBLE_KINDA_SMALL_NUMBER, FWTreePtr);
+				}
+			}
+			else
+			{
+				if (!bIsMeshCompatible)
+				{
+					Context.Error(LOCTEXT("SubdivideMedialSkeletonIncompatibleMesh", "SubdivideMedialSkeleton: Incompatible mesh provided. Subdivide expects a mesh matching what was used to generate the skeleton."), this, Out);
+				}
+				if (!bIsNonEmpty)
+				{
+					Context.Warning(LOCTEXT("SubdivideMedialSkeletonEmptySkeleton", "SubdivideMedialSkeleton: Empty skeleton has nothing to subdivide."), this, Out);
+				}
+			}
+		}
+		else
+		{
+			Context.Error(LOCTEXT("SubdivideMedialSkeletonNullMeshError", "SubdivideMedialSkeleton: TargetMesh input is null"), this, Out);
+		}
+
+		TArray<FSphere> Spheres = Skeleton.Spheres;
+		SetValue(Context, MoveTemp(OutMedialSkeleton), &MedialSkeleton);
+		SetValue(Context, MoveTemp(Spheres), &MedialSpheres);
+	}
+}
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
 
 #undef LOCTEXT_NAMESPACE
 
