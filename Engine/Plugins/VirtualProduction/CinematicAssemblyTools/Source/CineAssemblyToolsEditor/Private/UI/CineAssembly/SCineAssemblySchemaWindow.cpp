@@ -21,6 +21,7 @@
 #include "IContentBrowserSingleton.h"
 #include "ISequencerModule.h"
 #include "IStructureDetailsView.h"
+#include "LevelSequenceEditorSubsystem.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
@@ -222,10 +223,20 @@ void SCineAssemblySchemaWindow::InitializeSequencer()
 	SequencerInitParams.HostCapabilities.bSupportsAddFromContentBrowser = true;
 	SequencerInitParams.HostCapabilities.bSupportsDragAndDrop = true;
 	SequencerInitParams.HostCapabilities.bSupportsSidebar = true;
+	SequencerInitParams.HostCapabilities.bSupportsSimpleView = false;
 
 	Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer").CreateSequencer(SequencerInitParams);
 	Sequencer->OnActorAddedToSequencer().AddSP(this, &SCineAssemblySchemaWindow::OnActorAddedToSequencer);
 	Sequencer->OnMovieSceneDataChanged().AddSP(this, &SCineAssemblySchemaWindow::OnMovieSceneDataChanged);
+
+	// Force bAutoSetTrackDefaults to true
+	if (USequencerSettings* SequencerSettings = Sequencer->GetSequencerSettings())
+	{
+		if (!SequencerSettings->GetAutoSetTrackDefaults())
+		{
+			SequencerSettings->SetAutoSetTrackDefaults(true);
+		}
+	}
 }
 
 void SCineAssemblySchemaWindow::FindSchema(FGuid SchemaID)
@@ -893,6 +904,27 @@ void SCineAssemblySchemaWindow::OnMovieSceneDataChanged(EMovieSceneDataChangeTyp
 	{
 		TreeView->Reinitialize();
 	}
+
+	// Workaround for some outliner rows not appearing on freshly-added tracks/sections (like the channel groups on a new Transform track).
+	// MarkAsChanged() will trigger a layout refresh for each track/section to update the outliner rows.
+	if (InChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemAdded && SchemaToConfigure->TemplateSequence)
+	{
+		if (const UMovieScene* MovieScene = SchemaToConfigure->TemplateSequence->GetMovieScene())
+		{
+			for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+			{
+				for (UMovieSceneTrack* Track : Binding.GetTracks())
+				{
+					Track->MarkAsChanged();
+				}
+			}
+
+			for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+			{
+				Track->MarkAsChanged();
+			}
+		}
+	}
 }
 
 void SCineAssemblySchemaWindow::ValidateSubAssemblyLinks()
@@ -943,6 +975,12 @@ void SCineAssemblySchemaWindow::OnActorAddedToSequencer(AActor* InActor, const F
 	// Possessables in our template sequence may not actually bind to any actors in the world
 	if (InActor && InBinding.IsValid())
 	{
+		if (ULevelSequenceEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<ULevelSequenceEditorSubsystem>())
+		{
+			Subsystem->AddDefaultTracksForActor(Sequencer.ToSharedRef(), *InActor, InBinding);
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+		}
+
 		// There are likely other delegates that are bound to OnActorAddedToSequencer, but we cannot control the order in which they execute.
 		// It might be dangerous to remove the actor from the newly created binding too early, before other delegates have a chance to do something with that binding.
 		// Therefore, we delay our action until the next tick to ensure that this do execute AFTER any other bound delegates. 
