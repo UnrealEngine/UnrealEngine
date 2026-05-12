@@ -911,7 +911,7 @@ bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Width, uint
 	else
 	{
 		// not supported yet
-		check(0);
+		checkf(0, TEXT("Surface data to linear color conversion not supported for format %s"), GetPixelFormatString(Format));
 		return false;
 	}
 }
@@ -973,7 +973,7 @@ bool ConvertRAWSurfaceDataToFColor(EPixelFormat Format, uint32 Width, uint32 Hei
 	else
 	{
 		// not supported yet
-		check(0);
+		checkf(0, TEXT("Surface data to color conversion not supported for format %s"), GetPixelFormatString(Format));
 		return false;
 	}
 }
