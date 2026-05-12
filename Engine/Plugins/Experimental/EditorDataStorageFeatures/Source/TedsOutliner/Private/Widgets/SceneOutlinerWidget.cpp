@@ -4,6 +4,7 @@
 
 #include "ActorFolders/ActorFolderColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
+#include "Columns/TedsOutlinerColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "ILevelEditor.h"
 #include "ISourceControlModule.h"
@@ -13,8 +14,13 @@
 #include "Modules/ModuleManager.h"
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerModule.h"
+#include "TedsOutlinerMode.h"
+#include "TedsOutlinerModeSettings.h"
 #include "TedsOutlinerImpl.h"
 #include "Columns/TedsActorComponentCompatibilityColumns.h"
+#include "EditorActorFolders.h"
+#include "Editor.h"
+#include "Engine/GameViewportClient.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -26,12 +32,32 @@
 #include "WorldTreeItem.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Framework/Application/SlateApplication.h"
+#include "ScopedTransaction.h"
+#include "WorldPartition/IWorldPartitionEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerWidget"
 
 static FName LevelEditorModuleName = "LevelEditor";
 static FName SceneOutlinerModuleName = "SceneOutliner";
 static FName TedsOutlinerModuleName = "TEDSOutliner";
+static FName DoubleClickTogglesCurrentFolderOption = "FolderDoubleClickTogglesCurrentFolder";
+static FName UpdateInPIEOption = "UpdateInPIE";
+
+static void ToggleAndSaveOption(
+	UE::Editor::DataStorage::ICoreProvider* Storage, const UE::Editor::DataStorage::RowHandle OutlinerRow,
+	const FName OutlinerId, const FName OptionKey)
+{
+	if (FTedsSceneOutlinerSettingsCacheColumn* SettingsCache = Storage->GetColumn<FTedsSceneOutlinerSettingsCacheColumn>(OutlinerRow))
+	{
+		bool& bOptionValue = SettingsCache->CachedSettings.FindOrAdd(OptionKey);
+		bOptionValue = !bOptionValue;
+		if (UTedsOutlinerConfig* Config = UTedsOutlinerConfig::Get())
+		{
+			Config->TedsOutliners.FindOrAdd(OutlinerId).OptionSettingsActive.FindOrAdd(OptionKey) = bOptionValue;
+			Config->SaveEditorConfig();
+		}
+	}
+}
 
 static bool bShowTedsOutlinerRowHandles = false;
 // Cvar to add a column to show row handles for items in Teds Outliners
@@ -77,9 +103,9 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::Outliner;
-	
+
 	// Fallback to the main SceneOutliner Tab Id
-	FName TabIdentifier = LevelEditorTabIds::LevelEditorSceneOutliner;
+	TabIdentifier = LevelEditorTabIds::LevelEditorSceneOutliner;
 	const FMetaDataEntryView OutlinerIdMeta = Arguments.FindGeneric("OutlinerIdentifier");
 	if(const FString* const* IdMetaData = OutlinerIdMeta.TryGetExact<const FString*>())
 	{
@@ -89,7 +115,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	WorldFilter = MakeShared<FTedsSceneOutlinerWorldFilter>(TEXT("WorldFilter"));
 
 	FSceneOutlinerInitializationOptions InitOptions;
-	GetSceneOutlinerInitializationOptions(TabIdentifier, InitOptions);
+	GetSceneOutlinerInitializationOptions(InitOptions);
 
 	TMap<FName, TSharedPtr<FTedsOutlinerFilter>> ShowOptionsFilters;
 	GetShowOptionsFilters(DataStorage, ShowOptionsFilters);
@@ -97,10 +123,10 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = GetQueryDescription();
 	Params.ColumnDescription = GetColumnDescription();
-	
+
 	Helpers::ConvertLegacyFiltersToTedsFilters(InitOptions.FilterBarOptions, Params.Filters, GetLegacyFilterConversionMap(DataStorage), Params.FilterCategoryMap);
 	GetFilters(DataStorage, Params.Filters);
-	
+
 	for (const TPair<FName, TSharedPtr<FTedsOutlinerFilter>>& Filter : ShowOptionsFilters)
 	{
 		Params.ShowOptionsFilters.Add(Filter.Value);
@@ -113,18 +139,51 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	Params.bShowViewButton = ShowViewButton();
 	Params.HierarchyData = GetHierarchyData(DataStorage);
 	Params.SelectionSet = GetSelectionSet();
+
 	GetOnItemDoubleClick(Params);
+	GetOnCanPopulate(Params);
+	GetInitializeOptionsMenuExtender(Params, DataStorage);
 
 	const FTedsOutlinerModule& TedsOutlinerModule = FModuleManager::Get().LoadModuleChecked<FTedsOutlinerModule>(TedsOutlinerModuleName);
 	TSharedRef<ISceneOutliner> Outliner = TedsOutlinerModule.CreateTedsOutliner(InitOptions, Params);
 	DataStorage->AddColumn(WidgetRow, FSceneOutlinerColumn { .Outliner = Outliner });
-	
+
+	PostOutlinerCreated(DataStorage, DataStorage->LookupMappedRow(MappingDomain, FMapKey(TabIdentifier)));
+
 	return Outliner;
 }
 
-void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(FName TabIdentifier, FSceneOutlinerInitializationOptions& InitOptions)
+void FTedsSceneOutlinerWidgetConstructor::PostOutlinerCreated(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle OutlinerRow)
 {
-	GetLevelEditorSceneOutlinerInitOptions(TabIdentifier, InitOptions);
+	using namespace UE::Editor::DataStorage;
+
+	if (!DataStorage || !DataStorage->IsRowAvailable(OutlinerRow))
+	{
+		return;
+	}
+
+	FTedsSceneOutlinerSettingsCacheColumn InitSettingsColumn;
+	UTedsOutlinerConfig::Initialize();
+	if (UTedsOutlinerConfig* Config = UTedsOutlinerConfig::Get())
+	{
+		Config->LoadEditorConfig();
+		if (const FTedsOutlinerModeConfig* ModeConfig = Config->TedsOutliners.Find(TabIdentifier))
+		{
+			InitSettingsColumn.CachedSettings = ModeConfig->OptionSettingsActive;
+		}
+	}
+
+	if (InitSettingsColumn.CachedSettings.IsEmpty())
+	{
+		InitSettingsColumn.CachedSettings.Add(DoubleClickTogglesCurrentFolderOption, false);
+		InitSettingsColumn.CachedSettings.Add(UpdateInPIEOption, true);
+	}
+	DataStorage->AddColumn(OutlinerRow, MoveTemp(InitSettingsColumn));
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(FSceneOutlinerInitializationOptions& InitOptions)
+{
+	GetLevelEditorSceneOutlinerInitOptions(InitOptions);
 	
 	InitOptions.FilterBarOptions.bUseSharedSettings = true;
 	InitOptions.FilterBarOptions.bHasFilterBar = true;
@@ -470,36 +529,178 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnItemDoubleClick(UE::Editor::Outli
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::Outliner;
+
 	OutlinerParams.OnItemDoubleClick =
-		FOnOutlinerItemDoubleClick::CreateLambda([](RowHandle RowHandle) -> FReply
+		FOnOutlinerItemDoubleClick::CreateLambda(
+		[](ICoreProvider* Storage, RowHandle OutlinerRow, RowHandle Row) -> FReply
+		{
+			if (!Storage)
 			{
-				ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-				if (!Storage)
+				return FReply::Unhandled();
+			}
+			
+			// Folder double-click: toggle expansion or toggle current folder
+			if (const FFolderCompatibilityColumn* FolderColumn = Storage->GetColumn<FFolderCompatibilityColumn>(Row))
+			{
+				if (const FTedsSceneOutlinerSettingsCacheColumn* CachedSettingsColumn = Storage->GetColumn<FTedsSceneOutlinerSettingsCacheColumn>(OutlinerRow))
 				{
-					return FReply::Unhandled();
-				}
-				// Alt+double-click: LevelInstance enter/exit edit
-				if (FSlateApplication::Get().GetModifierKeys().IsAltDown())
-				{
-					if (const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(RowHandle))
+					if (const bool* CachedFolderDoubleClick = CachedSettingsColumn->CachedSettings.Find(DoubleClickTogglesCurrentFolderOption))
 					{
-						if (UObject* Object = ObjectColumn->Object.Get(); ILevelInstanceInterface * LevelInstance = Cast<ILevelInstanceInterface>(Object))
+						if (*CachedFolderDoubleClick)
 						{
-							if (LevelInstance->CanEnterEdit())
+							if (const FTypedElementWorldColumn* WorldColumn = Storage->GetColumn<FTypedElementWorldColumn>(Row))
 							{
-								LevelInstance->EnterEdit();
-								return FReply::Handled();
+								if (UWorld* World = WorldColumn->World.Get())
+								{
+									const FScopedTransaction Transaction(LOCTEXT("ToggleCurrentActorFolder", "Toggle Current Actor Folder"));
+									const FFolder& Folder = FolderColumn->Folder;
+									if (FActorFolders::Get().GetActorEditorContextFolder(*World) == Folder)
+									{
+										FActorFolders::Get().SetActorEditorContextFolder(*World, FFolder::GetWorldRootFolder(World));
+									}
+									else
+									{
+										FActorFolders::Get().SetActorEditorContextFolder(*World, Folder);
+									}
+								}
 							}
-							if (LevelInstance->CanExitEdit())
+						}
+						else
+						{
+							if (const FSceneOutlinerColumn* OutlinerColumn = Storage->GetColumn<FSceneOutlinerColumn>(OutlinerRow);
+								OutlinerColumn && OutlinerColumn->Outliner.IsValid())
 							{
-								LevelInstance->ExitEdit();
-								return FReply::Handled();
+								if (TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.Pin())
+								{
+									if (const FSceneOutlinerTreeItemPtr TreeItem = Outliner->GetTreeItem(Row))
+									{
+										Outliner->SetItemExpansion(TreeItem, !Outliner->GetTree().IsItemExpanded(TreeItem));
+									}
+								}
 							}
 						}
 					}
 				}
-				return FReply::Unhandled();
-			});
+				
+				return FReply::Handled();
+			}
+
+			// Alt+double-click: LevelInstance enter/exit edit
+			if (FSlateApplication::Get().GetModifierKeys().IsAltDown())
+			{
+				if (const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
+				{
+					if (UObject* Object = ObjectColumn->Object.Get(); ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Object))
+					{
+						if (LevelInstance->CanEnterEdit())
+						{
+							LevelInstance->EnterEdit();
+							return FReply::Handled();
+						}
+						if (LevelInstance->CanExitEdit())
+						{
+							LevelInstance->ExitEdit();
+							return FReply::Handled();
+						}
+					}
+				}
+			}
+			return FReply::Unhandled();
+		});
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetOnCanPopulate(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Outliner;
+	
+	OutlinerParams.OnCanPopulate = FOnCanPopulate::CreateLambda(
+	[](ICoreProvider* Storage, RowHandle OutlinerRow)
+	{
+		if (Storage)
+		{
+			if (const FTedsSceneOutlinerSettingsCacheColumn* SettingsCache = Storage->GetColumn<FTedsSceneOutlinerSettingsCacheColumn>(OutlinerRow))
+			{
+				if (const bool* bUpdateInPIE = SettingsCache->CachedSettings.Find(UpdateInPIEOption); bUpdateInPIE && !*bUpdateInPIE)
+				{
+					if (const FTypedElementWorldColumn* WorldColumn = Storage->GetColumn<FTypedElementWorldColumn>(OutlinerRow))
+					{
+						if (const UWorld* World = WorldColumn->World.Get())
+						{
+							if (const UGameViewportClient* GameViewport = World->GetGameViewport())
+							{
+								return !GameViewport->Viewport || !GameViewport->Viewport->HasFocus();
+							}
+						}
+					}
+				}
+			}
+		}
+		return true;
+	});
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetInitializeOptionsMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage)
+{
+	using namespace UE::Editor::Outliner;
+
+	OutlinerParams.OnExtendOptionsMenu = FOnExtendOptionsMenu::CreateLambda(
+		[OutlinerId = TabIdentifier, Storage = DataStorage](FMenuBuilder& MenuBuilder)
+		{
+			const RowHandle OutlinerRow = Storage->LookupMappedRow(MappingDomain, FMapKeyView(OutlinerId));
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("FolderDoubleClickToggleCurrentFolderLabel", "Double Click toggles Current Folder"),
+				LOCTEXT("FolderDoubleClickToggleCurrentFolderTooltip", "When enabled, double clicking on a folder will toggle its Current Folder state instead of its expansion."),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([OutlinerId, OutlinerRow, Storage]()
+					{
+						ToggleAndSaveOption(Storage, OutlinerRow, OutlinerId, DoubleClickTogglesCurrentFolderOption);
+					}),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([Storage, OutlinerRow]()
+					{
+						if (const FTedsSceneOutlinerSettingsCacheColumn* SettingsCache = Storage->GetColumn<FTedsSceneOutlinerSettingsCacheColumn>(OutlinerRow))
+						{
+							const bool* bDoubleClickFolderOption = SettingsCache->CachedSettings.Find(DoubleClickTogglesCurrentFolderOption);
+							return bDoubleClickFolderOption && *bDoubleClickFolderOption;
+						}
+						return false;
+					})
+				),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("ShouldUpdateContentWhileInPIEFocusedLabel", "Update In PIE"),
+				LOCTEXT("ShouldUpdateContentWhileInPIEFocusedTooltip", "When enabled, the Outliner will update in PIE."),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([OutlinerId, OutlinerRow, Storage]()
+					{
+						ToggleAndSaveOption(Storage, OutlinerRow, OutlinerId, UpdateInPIEOption);
+					}),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([Storage, OutlinerRow]()
+					{
+						if (const FTedsSceneOutlinerSettingsCacheColumn* SettingsCache = Storage->GetColumn<FTedsSceneOutlinerSettingsCacheColumn>(OutlinerRow))
+						{
+							const bool* bUpdateInPIEOption = SettingsCache->CachedSettings.Find(UpdateInPIEOption);
+							return bUpdateInPIEOption && *bUpdateInPIEOption;
+						}
+						return true;
+					}),
+					FIsActionButtonVisible::CreateLambda([]()
+					{
+						const IWorldPartitionEditorModule* WorldPartitionModule = FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
+						return WorldPartitionModule ? !WorldPartitionModule->GetDisablePIE() : true;
+					})
+				),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+		});
 }
 
 
@@ -580,7 +781,7 @@ TMap<FName, TVariant<UE::Editor::DataStorage::QueryHandle, UE::Editor::DataStora
 }
 
 
-void FTedsSceneOutlinerWidgetConstructor::GetLevelEditorSceneOutlinerInitOptions(FName TabIdentifier, FSceneOutlinerInitializationOptions& OutInitOptions) const
+void FTedsSceneOutlinerWidgetConstructor::GetLevelEditorSceneOutlinerInitOptions(FSceneOutlinerInitializationOptions& OutInitOptions) const
 {
 	TWeakPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName).GetLevelEditorInstance();
 	if (TSharedPtr<ILevelEditor> LevelEditorPinned = LevelEditor.Pin())

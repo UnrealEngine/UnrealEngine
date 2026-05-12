@@ -40,6 +40,7 @@ public:
 	UE_API virtual TSharedPtr<SWidget> CreateContextMenu() override;
 	UE_API virtual void OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item) override;
 	UE_API virtual void Tick() override;
+	UE_API virtual bool CanPopulate() const override;
 	UE_API virtual bool ShowViewButton() const override;
 	UE_API virtual void InitializeViewMenuExtender(TSharedPtr<FExtender> Extender) override;
 	UE_API virtual bool ShowFilterOptions() const override;
@@ -103,8 +104,12 @@ protected:
 	
 	// Delegate for extending the View Menu with options (World picker, frame on selection, etc.)
 	FOnExtendViewMenu OnInitializeViewMenuExtender;
+	// Delegate for injecting entries into the "Options" section of the View Menu
+	FOnExtendOptionsMenu OnExtendOptionsMenu;
 	// Delegate called before the default double-click behavior. Return true if handled.
 	FOnOutlinerItemDoubleClick OnItemDoubleClickDelegate;
+	// Delegate called in CanPopulate if there is logic needed to disable populating (i.e during PIE)
+	FOnCanPopulate OnCanPopulateDelegate;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 

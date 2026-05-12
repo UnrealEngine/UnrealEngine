@@ -70,3 +70,12 @@ struct FTedsOutlinerSelectionChangeColumn final : public FEditorDataStorageColum
 
 	UE::Editor::Outliner::FOnTedsOutlinerSelectionChanged OnSelectionChanged;
 };
+
+/** Column with a map containing boolean settings for a SceneOutliner */
+USTRUCT()
+struct FTedsSceneOutlinerSettingsCacheColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TMap<FName, bool> CachedSettings;
+};

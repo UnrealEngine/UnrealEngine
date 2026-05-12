@@ -50,8 +50,10 @@ class SWidget;
 namespace UE::Editor::Outliner
 {
 	DECLARE_DELEGATE_OneParam(FOnExtendViewMenu, TSharedPtr<FExtender>);
-	DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnOutlinerItemDoubleClick, DataStorage::RowHandle);
-	
+	DECLARE_DELEGATE_RetVal_ThreeParams(FReply, FOnOutlinerItemDoubleClick, ICoreProvider*, DataStorage::RowHandle /* Outliner */, DataStorage::RowHandle /* Item */);
+	DECLARE_DELEGATE_OneParam(FOnExtendOptionsMenu, FMenuBuilder&);
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnCanPopulate, ICoreProvider*, DataStorage::RowHandle /* Outliner */);
+
 struct FTedsOutlinerColumnParams
 {
 	// Defines the priority groups, where Left priority is ordered first and Right priority is ordered last
@@ -167,8 +169,14 @@ struct FTedsOutlinerParams
 	// Delegate for extending the View Menu with additional options
 	FOnExtendViewMenu OnInitializeViewMenuExtender;
 
+	// Delegate for adding entries into the "Options" section of the View Menu
+	FOnExtendOptionsMenu OnExtendOptionsMenu;
+
 	// Delegate called before the default double-click behavior. Return true if handled.
 	FOnOutlinerItemDoubleClick OnItemDoubleClick;
+
+	// Delegate used by the SSceneOutliner to decide whether to populate
+	FOnCanPopulate OnCanPopulate;
 
 	// If true, this Outliner will include a column for row handle
 	bool bShowRowHandleColumn;
