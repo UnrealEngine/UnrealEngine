@@ -2047,6 +2047,17 @@ public:
 	 */
 	void ForEachCharacterActor(TNotNull<const UMetaHumanCharacter*> InCharacter, TFunction<void(TScriptInterface<class IMetaHumanCharacterEditorActorInterface>)> InFunc);
 
+	/**
+	 * Destroys an editor actor previously created via CreateMetaHumanCharacterEditorActor and unregisters it
+	 * from the character's actor list.
+	 *
+	 * RemoveObjectToEdit already destroys all actors registered for the character, so callers that paired
+	 * Create with TryAddObjectToEdit / RemoveObjectToEdit do not need to invoke this directly. This is only
+	 * required when CreateMetaHumanCharacterEditorActor was called without going through TryAddObjectToEdit
+	 * (e.g. transient preview/thumbnail use cases) and the caller is responsible for tearing the actor down.
+	 */
+	void DestroyMetaHumanCharacterEditorActor(TScriptInterface<class IMetaHumanCharacterEditorActorInterface> InCharacterActor);
+
 	//
 	// Editing environment changes from toolbar options
 	//

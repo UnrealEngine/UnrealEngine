@@ -171,9 +171,9 @@ void FMetaHumanCharacterThumbnailScene::CreatePreview(UMetaHumanCharacter* InCha
 
 void FMetaHumanCharacterThumbnailScene::DestroyPreview()
 {
-	if (AActor* PrevActor = Cast<AActor>(PreviewActor.GetObject()))
+	if (PreviewActor)
 	{
-		PrevActor->Destroy();
+		UMetaHumanCharacterEditorSubsystem::Get()->DestroyMetaHumanCharacterEditorActor(PreviewActor);
 	}
 	PreviewActor = nullptr;
 }

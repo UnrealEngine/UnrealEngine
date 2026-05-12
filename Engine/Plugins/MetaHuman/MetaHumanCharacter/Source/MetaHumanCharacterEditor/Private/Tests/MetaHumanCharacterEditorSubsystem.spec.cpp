@@ -1196,6 +1196,8 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 					TestNotNull(TEXT("Actor Face mesh assigned"), ActorInterface->GetFaceComponent()->GetSkeletalMeshAsset());
 					TestNotNull(TEXT("Actor Body mesh assigned"), ActorInterface->GetBodyComponent()->GetSkeletalMeshAsset());
 				}
+
+				Subsystem->DestroyMetaHumanCharacterEditorActor(ActorInterface);
 			});
 		});
 
@@ -1241,6 +1243,8 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 					TObjectPtr<AMetaHumanInvisibleDrivingActor> DrivingActor = Subsystem->GetInvisibleDrivingActor(Character.Get());
 					TestNotNull(TEXT("Driving actor created"), DrivingActor.Get());
 				}
+
+				Subsystem->DestroyMetaHumanCharacterEditorActor(ActorInterface);
 			});
 		});
 	});
