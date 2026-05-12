@@ -271,7 +271,8 @@ UAnimSequence* BakeAnimation(
 	TNotNull<UAnimSequence*> SourceAnim,
 	TNotNull<USkeletalMesh*> TargetMesh,
 	const FString& AnimAssetName,
-	UObject* Outer)
+	UObject* Outer,
+	FName FaceRootBoneName)
 {
 	const int32 NumFrames = SourceAnim->GetNumberOfSampledKeys();
 
@@ -289,7 +290,54 @@ UAnimSequence* BakeAnimation(
 		return nullptr;
 	}
 
-	// Create a FPreviewScene to host the component.The component is not world-ticked,
+	USkeleton* TargetSkeleton = TargetMesh->GetSkeleton();
+	if (!TargetSkeleton)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "BakeAnimation: target mesh '{Mesh}' has no skeleton.", TargetMesh->GetName());
+		return nullptr;
+	}
+
+	const FReferenceSkeleton& TargetRefSkel = TargetSkeleton->GetReferenceSkeleton();
+
+	// Resolve which target bones are inside the face sub-tree. Strict descendants of
+	// FaceRootBoneName end up in the bake; the root itself (e.g. 'head') is intentionally
+	// excluded so the body animation's head transform passes through unchanged. The face
+	// bake on the head mesh would otherwise overwrite head with the post-process ABP's view
+	// of it, losing any body-driven head motion.
+	TSet<int32> FaceSubtreeBoneIndices;
+	if (!FaceRootBoneName.IsNone())
+	{
+		const int32 FaceRootTargetIdx = TargetRefSkel.FindBoneIndex(FaceRootBoneName);
+		if (FaceRootTargetIdx != INDEX_NONE)
+		{
+			const int32 NumTargetBones = TargetRefSkel.GetNum();
+			for (int32 BoneIdx = 0; BoneIdx < NumTargetBones; ++BoneIdx)
+			{
+				if (TargetRefSkel.BoneIsChildOf(BoneIdx, FaceRootTargetIdx))
+				{
+					FaceSubtreeBoneIndices.Add(BoneIdx);
+				}
+			}
+		}
+		else
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+				"BakeAnimation: FaceRootBoneName '{BoneName}' not found on target skeleton '{Skeleton}'; no bones will "
+				"be baked from the head pose, all tracks will pass through from the source animation.",
+				FaceRootBoneName, TargetSkeleton->GetName());
+		}
+	}
+
+	// If the caller specified a FaceRootBoneName, only bones inside the resolved sub-tree get
+	// baked from the head mesh pose -- never the face root itself, never anything outside it.
+	// If the caller passed NAME_None, the filter is disabled and every bone the head mesh has
+	// skin weights for is baked.
+	auto IsInFaceSubtree = [&FaceSubtreeBoneIndices, &FaceRootBoneName](int32 TargetBoneIdx) -> bool
+	{
+		return FaceRootBoneName.IsNone() || FaceSubtreeBoneIndices.Contains(TargetBoneIdx);
+	};
+
+	// Create a FPreviewScene to host the component. The component is not world-ticked,
 	// instead we drive it manually per frame.
 	FPreviewScene PreviewScene;
 
@@ -298,9 +346,16 @@ UAnimSequence* BakeAnimation(
 	Component->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 	Component->SetAnimation(SourceAnim);
 
-	// Disable URO, as per MovieSceneToolHelpers.cpp
 	Component->bEnableUpdateRateOptimizations = false;
 	Component->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+	// Allow ctrl_expressions_* curves through the BoneContainer filter so RigLogic in the
+	// PostProcess ABP receives them and can drive FACIAL_* bones. Without this, the curves get
+	// stripped during InitAnim and RigLogic produces ref-pose output (eyes don't blink, etc.).
+	TArray<FName> FloatCurveNames;
+	UAnimationBlueprintLibrary::GetAnimationCurveNames(SourceAnim, ERawCurveTrackTypes::RCT_Float, FloatCurveNames);
+	Component->SetAllowAnimCurveEvaluation(true);
+	Component->SetAllowedAnimCurvesEvaluation(FloatCurveNames, true);
 
 	PreviewScene.AddComponent(Component, FTransform::Identity);
 	Component->InitAnim(true);
@@ -315,32 +370,28 @@ UAnimSequence* BakeAnimation(
 	// graph evaluation which is not active in this path. SetPreviewCurveOverride writes values
 	// directly into the PreviewCurveOverride map; PropagatePreviewCurve then combines them into
 	// the pose context after each evaluation, making them available to the post-process ABP.
-	TArray<FName> FloatCurveNames;
-	UAnimationBlueprintLibrary::GetAnimationCurveNames(SourceAnim, ERawCurveTrackTypes::RCT_Float, FloatCurveNames);
 	UAnimSingleNodeInstance* SingleNodeInstance = Component->GetSingleNodeInstance();
 
-	const FReferenceSkeleton& RefSkeleton = TargetMesh->GetRefSkeleton();
-	const int32 NumMeshBones = RefSkeleton.GetNum();
+	const FReferenceSkeleton& MeshRefSkel = TargetMesh->GetRefSkeleton();
+	const int32 NumMeshBones = MeshRefSkel.GetNum();
 
-	USkeleton* MeshSkeleton = TargetMesh->GetSkeleton();
-
-	// Build mesh-to-skeleton bone index map. Mesh bone indices don't map 1:1 to skeleton bone indices
+	// Build mesh-to-skeleton bone index map. Only record face-subtree bones that exist on the
+	// head mesh - those are the ones we'll write from the baked component-space transforms.
+	// When multiple mesh bones share the same skeleton bone, only the first one is recorded.
 	TArray<int32> MeshToSkeletonBoneIndexMap;
-	TSet<FName> SkeletonBoneNames;
-
-	// Map each mesh bone to its skeleton bone index. When multiple mesh bones share the same
-	// skeleton bone, only the first one is recorded to avoid writing duplicate keys per frame.
+	TSet<FName> FaceSubtreeBoneNames;
 	TSet<int32> SeenSkeletonBoneIndices;
-	for (int32 MeshBoneIdx = 0; MeshBoneIdx < NumMeshBones; MeshBoneIdx++)
+	for (int32 MeshBoneIdx = 0; MeshBoneIdx < NumMeshBones; ++MeshBoneIdx)
 	{
-		const int32 SkeletonBoneIdx = MeshSkeleton->GetSkeletonBoneIndexFromMeshBoneIndex(TargetMesh, MeshBoneIdx);
+		const int32 SkeletonBoneIdx = TargetSkeleton->GetSkeletonBoneIndexFromMeshBoneIndex(TargetMesh, MeshBoneIdx);
 
-		if (SkeletonBoneIdx != INDEX_NONE && !SeenSkeletonBoneIndices.Contains(SkeletonBoneIdx))
+		if (SkeletonBoneIdx != INDEX_NONE
+			&& !SeenSkeletonBoneIndices.Contains(SkeletonBoneIdx)
+			&& IsInFaceSubtree(SkeletonBoneIdx))
 		{
 			SeenSkeletonBoneIndices.Add(SkeletonBoneIdx);
 			MeshToSkeletonBoneIndexMap.Add(SkeletonBoneIdx);
-			const FName SkeletonBoneName = MeshSkeleton->GetReferenceSkeleton().GetBoneName(SkeletonBoneIdx);
-			SkeletonBoneNames.Add(SkeletonBoneName);
+			FaceSubtreeBoneNames.Add(TargetRefSkel.GetBoneName(SkeletonBoneIdx));
 		}
 		else
 		{
@@ -352,13 +403,56 @@ UAnimSequence* BakeAnimation(
 	TMap<FName, TArray<FQuat>> RotationKeys;
 	TMap<FName, TArray<FVector>> ScaleKeys;
 
-	for (const FName& BoneName : SkeletonBoneNames)
+	for (const FName& BoneName : FaceSubtreeBoneNames)
 	{
 		PositionKeys.Add(BoneName).Reserve(NumFrames);
 		RotationKeys.Add(BoneName).Reserve(NumFrames);
 		ScaleKeys.Add(BoneName).Reserve(NumFrames);
 	}
 
+	// Copy bone tracks verbatim from the source animation for any bone the bake won't already
+	// capture (i.e. bones not in FaceSubtreeBoneNames). The head mesh's evaluated pose only
+	// contains transforms for bones it has skin weights on, so without this pass-through the
+	// output would be missing body bone tracks the source carried.
+	IAnimationDataModel* SourceModel = SourceAnim->GetDataModelInterface().GetInterface();
+
+	if (!SourceModel)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+			"BakeAnimation: source animation '{AnimName}' has no data model; bone tracks outside the face sub-tree will be missing from the output.",
+			SourceAnim->GetName());
+	}
+	else
+	{
+		TArray<FName> SourceBodyTrackNames;
+		SourceModel->GetBoneTrackNames(SourceBodyTrackNames);
+
+		for (const FName& BoneName : SourceBodyTrackNames)
+		{
+			const int32 TargetBoneIdx = TargetRefSkel.FindBoneIndex(BoneName);
+			if (TargetBoneIdx == INDEX_NONE || FaceSubtreeBoneNames.Contains(BoneName))
+			{
+				continue;
+			}
+
+			TArray<FVector>& Positions = PositionKeys.Add(BoneName);
+			TArray<FQuat>& Rotations = RotationKeys.Add(BoneName);
+			TArray<FVector>& Scales = ScaleKeys.Add(BoneName);
+			Positions.Reserve(NumFrames);
+			Rotations.Reserve(NumFrames);
+			Scales.Reserve(NumFrames);
+
+			for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+			{
+				const FTransform LocalTransform = SourceModel->GetBoneTrackTransform(BoneName, FFrameNumber(Frame));
+				Positions.Add(LocalTransform.GetTranslation());
+				Rotations.Add(LocalTransform.GetRotation());
+				Scales.Add(LocalTransform.GetScale3D());
+			}
+		}
+	}
+
+	// Bake face-subtree bone tracks from the head mesh component's evaluated pose.
 	for (int32 Frame = 0; Frame < NumFrames; ++Frame)
 	{
 		const float Time = SourceAnim->GetTimeAtFrame(Frame);
@@ -380,21 +474,18 @@ UAnimSequence* BakeAnimation(
 		Component->UpdateComponentToWorld();
 		Component->FinalizeBoneTransform();
 
-		// Read the final evaluated component-space transforms (includes PostProcess ABP output).
-		// Map mesh bone indices to skeleton bone indices, compute local transform relative to parent in component space.
 		const TArray<FTransform>& ComponentSpaceTransforms = Component->GetComponentSpaceTransforms();
 
-		for (int32 MeshBoneIdx = 0; MeshBoneIdx < NumMeshBones && MeshBoneIdx < ComponentSpaceTransforms.Num(); MeshBoneIdx++)
+		for (int32 MeshBoneIdx = 0; MeshBoneIdx < NumMeshBones && MeshBoneIdx < ComponentSpaceTransforms.Num(); ++MeshBoneIdx)
 		{
 			const int32 SkeletonBoneIdx = MeshToSkeletonBoneIndexMap[MeshBoneIdx];
-
 			if (SkeletonBoneIdx == INDEX_NONE)
 			{
 				continue;
 			}
 
-			const FName BoneName = MeshSkeleton->GetReferenceSkeleton().GetBoneName(SkeletonBoneIdx);
-			const int32 MeshParentIdx = RefSkeleton.GetParentIndex(MeshBoneIdx);
+			const FName BoneName = TargetRefSkel.GetBoneName(SkeletonBoneIdx);
+			const int32 MeshParentIdx = MeshRefSkel.GetParentIndex(MeshBoneIdx);
 			FTransform LocalTransform = ComponentSpaceTransforms[MeshBoneIdx];
 
 			if (ComponentSpaceTransforms.IsValidIndex(MeshParentIdx))
@@ -409,12 +500,8 @@ UAnimSequence* BakeAnimation(
 	}
 
 	UAnimSequence* OutAnim = NewObject<UAnimSequence>(Outer, *AnimAssetName, RF_Public);
-	OutAnim->SetSkeleton(TargetMesh->GetSkeleton());
-	OutAnim->SetPreviewMesh(TargetMesh);
-	// Set the retarget source to the target mesh so the runtime knows the bone transforms
-	// were authored for this specific mesh's bone positions, not the skeleton ref pose.
-	OutAnim->RetargetSource = NAME_None;
-	OutAnim->SetRetargetSourceAsset(TargetMesh);
+	OutAnim->SetSkeleton(TargetSkeleton);
+	OutAnim->SetPreviewMesh(TargetSkeleton->GetAssetPreviewMesh(OutAnim));
 
 	IAnimationDataController& Controller = OutAnim->GetController();
 	Controller.OpenBracket(NSLOCTEXT("MetaHumanCrowdEditorUtilities", "BakeAnim", "Bake Animation"));
@@ -596,15 +683,13 @@ UAnimSequence* MergeAnimations(
 
 				if (FaceRootBoneIdx != INDEX_NONE)
 				{
+					// Descendants only: the face root bone itself comes from the body animation
+					// so the neck/head chain stays continuous with body motion.
 					FaceTrackNames.RemoveAll([&](const FName& BoneName)
 					{
 						const int32 BoneIdx = FaceRefSkel.FindBoneIndex(BoneName);
 						return BoneIdx == INDEX_NONE || !FaceRefSkel.BoneIsChildOf(BoneIdx, FaceRootBoneIdx);
 					});
-					if (!FaceTrackNames.Contains(FaceRootBoneName))
-					{
-						FaceTrackNames.AddUnique(FaceRootBoneName);
-					}
 				}
 				else
 				{
@@ -868,6 +953,20 @@ USkeletalMesh* ConstructMeshFromBundle(
 	for (const FName& BoneName : ReferencedBoneNames)
 	{
 		int32 BoneIdx = SourceRefSkel.FindRawBoneIndex(BoneName);
+		while (BoneIdx != INDEX_NONE && !BoneIndicesToKeep.Contains(BoneIdx))
+		{
+			BoneIndicesToKeep.Add(BoneIdx);
+			BoneIdx = SourceRefSkel.GetParentIndex(BoneIdx);
+		}
+	}
+
+	// Step 3b: Force-keep bones that are part of the animation chain even if no geometry
+	// is weighted to them (e.g. neck_01/02 and head on a body mesh). Without these the
+	// pruned mesh has no place to put the head animation track at runtime, which makes
+	// ISKM-driven head positions disagree with ABP-driven ones.
+	for (const FName& ForceKeepName : Params.ForceKeepBoneNames)
+	{
+		int32 BoneIdx = SourceRefSkel.FindRawBoneIndex(ForceKeepName);
 		while (BoneIdx != INDEX_NONE && !BoneIndicesToKeep.Contains(BoneIdx))
 		{
 			BoneIndicesToKeep.Add(BoneIdx);
@@ -1414,6 +1513,135 @@ FScopedSkeletalMeshChange::~FScopedSkeletalMeshChange()
 	// EngineScope is declared last and therefore destructs after this body, which is what
 	// actually triggers PostEditChange / the build when the outermost scope exits.
 	ApplyContentAddressableSkelMeshGuid(Mesh);
+}
+
+UAnimSequence* CopyAnimationCurves(
+	TNotNull<UAnimSequence*> FaceAnim,
+	TNotNull<UAnimSequence*> BodyAnim,
+	TNotNull<USkeleton*> TargetSkeleton,
+	const FString& AnimAssetName,
+	UObject* Outer)
+{
+	// TODO: We need better handling here. For now, report warnings.
+	// Output frame rate and length are taken from BodyAnim; face curves are sampled at the
+	// body's frame times, so a mismatch can produce subtly off-time face motion.
+	if (FaceAnim->GetSamplingFrameRate() != BodyAnim->GetSamplingFrameRate())
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+			"CopyAnimationCurves: frame rate mismatch between face ('{FaceAnimName}', {FaceAnimFps} fps) and body ('{BodyAnimName}', {BodyAnimFps} fps). "
+			"Using body frame rate; face curves will be resampled at the body's frame times.",
+			FaceAnim->GetName(),
+			FaceAnim->GetSamplingFrameRate().AsDecimal(),
+			BodyAnim->GetName(),
+			BodyAnim->GetSamplingFrameRate().AsDecimal());
+	}
+	if (FaceAnim->GetNumberOfSampledKeys() != BodyAnim->GetNumberOfSampledKeys())
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+			"CopyAnimationCurves: length mismatch between face ('{FaceAnimName}', {FaceAnimFrameNum} frames) and body ('{BodyAnimName}', {BodyAnimFrameNum} frames). "
+			"Output length matches body. Face curve keys are copied verbatim with their original times: if face is longer, keys past the body duration remain in the "
+			"asset but lie beyond the playable range; if face is shorter, the last key value extrapolates for the remainder of the body duration.",
+			FaceAnim->GetName(),
+			FaceAnim->GetNumberOfSampledKeys(),
+			BodyAnim->GetName(),
+			BodyAnim->GetNumberOfSampledKeys());
+	}
+
+	const FFrameRate FrameRate = BodyAnim->GetSamplingFrameRate();
+	const USkeleton* BodySourceSkeleton = BodyAnim->GetSkeleton();
+
+	if (!BodySourceSkeleton)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "CopyAnimationCurves: BodyAnim '{BodyAnimName}' has no skeleton.", BodyAnim->GetName());
+		return nullptr;
+	}
+
+	IAnimationDataModel* FaceModel = FaceAnim->GetDataModelInterface().GetInterface();
+
+	if (!FaceModel)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "CopyAnimationCurves: face animations {FaceAnimName} have no data model.", FaceAnim->GetName());
+		return nullptr;
+	}
+
+	IAnimationDataModel* BodyModel = BodyAnim->GetDataModelInterface().GetInterface();
+
+	if (!BodyModel)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "CopyAnimationCurves: body animation {BodyAnimName} have no data model.", BodyAnim->GetName());
+		return nullptr;
+	}
+
+	const int32 BodyNumFrames = BodyAnim->GetNumberOfSampledKeys();
+	if (BodyNumFrames <= 0)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "CopyAnimationCurves: BodyAnim '{BodyAnimName}' has no sampled keys.", BodyAnim->GetName());
+		return nullptr;
+	}
+
+	UAnimSequence* OutAnim = NewObject<UAnimSequence>(Outer, *AnimAssetName, RF_Public);
+	OutAnim->SetSkeleton(TargetSkeleton);
+	OutAnim->SetPreviewMesh(TargetSkeleton->GetAssetPreviewMesh(OutAnim));
+	
+	// Propagate the body animation's retarget source to the output.
+	OutAnim->RetargetSource = NAME_None;
+	if (USkeletalMesh* RetargetMesh = BodyAnim->GetRetargetSourceAsset().LoadSynchronous())
+	{
+		OutAnim->SetRetargetSourceAsset(RetargetMesh);
+	}
+
+	IAnimationDataController& Controller = OutAnim->GetController();
+	Controller.OpenBracket(NSLOCTEXT("MetaHumanCrowdEditorPipeline", "CopyAnimCurves", "Copy Animation Curves"));
+	Controller.InitializeModel();
+	Controller.SetFrameRate(FrameRate);
+	Controller.SetNumberOfFrames(FFrameNumber(BodyNumFrames - 1));
+
+	// Copy bone tracks verbatim from the body animation.
+	TArray<FName> BodyTrackNames;
+	BodyModel->GetBoneTrackNames(BodyTrackNames);
+
+	TArray<FVector> PositionKeys;
+	TArray<FQuat> RotationKeys;
+	TArray<FVector> ScaleKeys;
+	PositionKeys.Reserve(BodyNumFrames);
+	RotationKeys.Reserve(BodyNumFrames);
+	ScaleKeys.Reserve(BodyNumFrames);
+
+	for (const FName& BoneName : BodyTrackNames)
+	{
+		PositionKeys.Reset();
+		RotationKeys.Reset();
+		ScaleKeys.Reset();
+
+		for (int32 Frame = 0; Frame < BodyNumFrames; ++Frame)
+		{
+			const FTransform LocalTransform = BodyModel->GetBoneTrackTransform(BoneName, FFrameNumber(Frame));
+			PositionKeys.Add(LocalTransform.GetTranslation());
+			RotationKeys.Add(LocalTransform.GetRotation());
+			ScaleKeys.Add(LocalTransform.GetScale3D());
+		}
+
+		Controller.AddBoneCurve(BoneName);
+		Controller.SetBoneTrackKeys(BoneName, PositionKeys, RotationKeys, ScaleKeys);
+	}
+
+	// Copy float curves from the face animation. Each float curve becomes a new curve on the output.
+	const FAnimationCurveData& FaceCurveData = FaceModel->GetCurveData();
+	for (const FFloatCurve& FaceCurve : FaceCurveData.FloatCurves)
+	{
+		const FAnimationCurveIdentifier CurveId(FaceCurve.GetName(), ERawCurveTrackTypes::RCT_Float);
+		Controller.AddCurve(CurveId, FaceCurve.GetCurveTypeFlags());
+		Controller.SetCurveKeys(CurveId, FaceCurve.FloatCurve.GetConstRefOfKeys());
+		Controller.SetCurveColor(CurveId, FaceCurve.GetColor());
+	}
+
+	Controller.NotifyPopulated();
+	Controller.CloseBracket();
+
+	OutAnim->PostEditChange();
+	OutAnim->MarkPackageDirty();
+
+	return OutAnim;
 }
 
 } // namespace UE::MetaHuman::CrowdEditorUtilities

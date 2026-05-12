@@ -13,6 +13,7 @@
 #define UE_API METAHUMANCROWD_API
 
 class UAnimSequenceTransformProviderData;
+class UAnimSequence;
 
 USTRUCT()
 struct FMetaHumanCrowdCollectionHeadBuildOutput
@@ -44,6 +45,14 @@ public:
 	/** If true, body geometry has been merged onto clothing meshes during the collection build. */
 	UPROPERTY()
 	bool bBodyGeometryMergedOntoClothing = false;
+
+	/**
+	 * Merged animations (body bone tracks + face curves) shared across all characters.
+	 * Keyed by FMetaHumanCrowdBakeAnimationData::Name from the animation config. Anim BPs
+	 * read the equivalent map on FMetaHumanCrowdAssemblyOutput to drive character animation.
+	 */
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UAnimSequence>> SharedAnimBPAnimations;
 };
 
 /** Collection-level build output for a body item. */
@@ -215,6 +224,14 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TObjectPtr<class UAnimSequenceTransformProviderData> BakedAnimRootProvider;
+
+	/**
+	 * Merged animations (body bone tracks + face curves) keyed by animation name.
+	 * Counterpart to BakedAnimRootProvider for non-ISKM playback: Anim BPs read this
+	 * map to drive the character with a full animation graph rather than GPU ISKM sequences.
+	 * Shared across every character in the collection. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TMap<FName, TObjectPtr<UAnimSequence>> AnimBPAnimations;
 };
 
 UCLASS(MinimalAPI, Abstract, Blueprintable, EditInlineNew)

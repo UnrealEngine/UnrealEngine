@@ -214,6 +214,8 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 	FMetaHumanAssemblyOutput Result;
 	FMetaHumanCrowdAssemblyOutput& AssemblyOutput = Result.PipelineAssemblyOutput.InitializeAs<FMetaHumanCrowdAssemblyOutput>();
 
+	AssemblyOutput.AnimBPAnimations = CollectionBuildOutput.SharedAnimBPAnimations;
+
 	// Head
 	FMetaHumanPaletteItemKey HeadItemKey;
 	if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, HeadSlotName, HeadItemKey))
