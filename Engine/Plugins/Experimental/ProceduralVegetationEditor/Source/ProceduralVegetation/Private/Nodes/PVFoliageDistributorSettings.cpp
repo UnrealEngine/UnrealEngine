@@ -173,6 +173,8 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					.PhyllotaxyOffset = Settings->HormoneBasedSettings.PhyllotaxyOffset
 				};
 
+				PVE_PARAM_DEBUG_INIT(Settings, OutManagedArrayCollectionData);
+	
 				FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 					Collection, 
 					FoliageCollection, 
@@ -183,6 +185,8 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					Settings->VectorSettings,
 					Settings->RandomSeed, 
 					Settings->Conditions);
+				
+				PVE_PARAM_DEBUG_END()
 			}
 			else
 			{

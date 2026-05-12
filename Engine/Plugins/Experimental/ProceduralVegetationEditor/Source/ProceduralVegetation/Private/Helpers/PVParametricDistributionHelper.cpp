@@ -187,9 +187,6 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			BranchBudDirPerPoint.Add(PV::AttributesHelper::GetBudDirection(BudDirectionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, PointPositionAttribute, BranchIndex, i));
 		}
 
-		// TODO: Enable this after fixing BranchGradientNormalized
-		// const FVector2f BranchGradientRange = PV::AttributesHelper::GetBranchGradientRange(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex);
-
 #if DO_ENSURE
 		for (int32 i = 0; i < BranchPoints.Num() - 1; ++i)
 		{
@@ -235,8 +232,6 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 		for (int32 j = 0; j < LoopNumber; j++)
 		{
 			float BaseValue = static_cast<float>(j) / FMath::Max(LoopNumber - 1, 1);
-			float PlantGradient = 0.0f;
-			float BranchGradient = 0.0f;
 			float AttachmentPointLengthFromRoot = 0.0f;
 			FVector3f Pos(0.0f, 0.0f, 0.0f);
 			int32 PointIndexA = INDEX_NONE;
@@ -245,41 +240,56 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			int32 NextBranchPointIndex = INDEX_NONE;
 			
 			float PointAlpha = 0.0f;
-
+			
+			float PlantGradientRemapped = BaseValue;
+			PlantGradientRemapped = SpacingSettings.SpacingRamp->GetRichCurveConst()->Eval(PlantGradientRemapped);
+			PlantGradientRemapped = FMath::GetMappedRangeValueClamped(
+				FVector2f(0.0f, 1.0f),
+				FVector2f(SpacingSettings.RelativeStart, SpacingSettings.RelativeEnd),
+				PlantGradientRemapped);
+			
+			const float PlantGradientNormalized = FMath::GetMappedRangeValueClamped(
+				FVector2f(SpacingSettings.RelativeStart, SpacingSettings.RelativeEnd),
+				FVector2f(0, 1),
+				PlantGradientRemapped);
+			
+			float BranchGradientRemapped = SpacingSettings.SpacingRamp->GetRichCurveConst()->Eval(BaseValue);
+			BranchGradientRemapped = FMath::GetMappedRangeValueClamped(
+				FVector2f(0.0f, 1.0f),
+				FVector2f(SpacingSettings.RelativeStart, SpacingSettings.RelativeEnd),
+				BranchGradientRemapped);
+			
+			const float BranchGradientNormalized = FMath::GetMappedRangeValueClamped(
+				FVector2f(SpacingSettings.RelativeStart, SpacingSettings.RelativeEnd),
+				FVector2f(0, 1),
+				BranchGradientRemapped);
+			
 			if (SpacingSettings.SpacingBasis == FParametricSettings::EDistributionBasis::Plant)
 			{
-				PlantGradient = BaseValue;
-				PlantGradient = SpacingSettings.SpacingRamp->GetRichCurveConst()->Eval(PlantGradient);
-				PlantGradient = FMath::GetMappedRangeValueClamped(
-					FVector2f(0.0f, 1.0f),
-					FVector2f(SpacingSettings.RelativeStart, SpacingSettings.RelativeEnd),
-					PlantGradient);
-
-				if (PlantGradient < PlantGradientAtRoot)
+				if (PlantGradientRemapped < PlantGradientAtRoot)
 				{
 					continue;
 				}
 
 				Pos = SampleVectorByFloat(
-					PlantGradient,
+					PlantGradientRemapped,
 					BranchPoints,
 					PointPlantGradientAttribute,
 					PointPositionAttribute);
 
 				AttachmentPointLengthFromRoot = SampleFloatByFloat(
-					PlantGradient,
+					PlantGradientRemapped,
 					BranchPoints,
 					PointPlantGradientAttribute,
 					PointLengthFromRootAttribute);
-
-				BranchGradient = FMath::GetMappedRangeValueClamped(
+				
+				float BranchGradientForPoint = FMath::GetMappedRangeValueClamped(
 					FVector2f(LFRofRoot, LFRofTip),
 					FVector2f(0.0f, 1.0f),
 					AttachmentPointLengthFromRoot);
-
 				
 				FindPointByNormalizedLengthFromRoot(
-					BranchGradient,
+					BranchGradientForPoint,
 					BranchPoints,
 					PointLengthFromRootAttribute,
 					LFRofRoot,
@@ -290,20 +300,14 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			}
 			else // SpacingBasis is Branch
 			{
-				BranchGradient = SpacingSettings.SpacingRamp->GetRichCurveConst()->Eval(BaseValue);
-				BranchGradient = FMath::GetMappedRangeValueClamped(
-					FVector2f(0.0f, 1.0f),
-					FVector2f(SpacingSettings.RelativeStart, SpacingSettings.RelativeEnd),
-					BranchGradient);
-
 				if (SpacingSettings.BranchDensity == 1)
 				{
-					BranchGradient = SpacingSettings.RelativeEnd;
+					BranchGradientRemapped = SpacingSettings.RelativeEnd;
 					BaseValue = 1.0f;
 				}
 
 				if (!FindPointByNormalizedLengthFromRoot(
-					BranchGradient,
+					BranchGradientRemapped,
 					BranchPoints,
 					PointLengthFromRootAttribute,
 					LFRofRoot,
@@ -324,7 +328,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 				AttachmentPointLengthFromRoot = FMath::GetMappedRangeValueClamped(
 					FVector2f(0.0f, 1.0f),
 					FVector2f(LFRofRoot, LFRofTip),
-					BranchGradient);
+					BranchGradientRemapped);
 			}
 			
 			if (PreviousBranchPointIndex == INDEX_NONE || NextBranchPointIndex == INDEX_NONE)
@@ -337,7 +341,11 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 
 			const float PlantGradient0 = 1.0f - PointPlantGradientAttribute[PointIndexA];
 			const float PlantGradient1 = 1.0f - PointPlantGradientAttribute[PointIndexB];
-			PlantGradient = FMath::Lerp(PlantGradient0, PlantGradient1, PointAlpha);
+			float PlantGradient = FMath::Lerp(PlantGradient0, PlantGradient1, PointAlpha);
+			
+			const float BranchGradient0 = AttributesHelper::GetBranchPointBranchGradient(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex, PreviousBranchPointIndex);
+			const float BranchGradient1 = AttributesHelper::GetBranchPointBranchGradient(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex, NextBranchPointIndex);
+			float BranchGradient = FMath::Lerp(BranchGradient0, BranchGradient1, PointAlpha);
 
 			const float PreviousDistance = FVector3f::Distance(Pos, PreviousAcceptedPosition);
 			if (PreviousDistance < 0.001f)
@@ -355,7 +363,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 
 			const bool bIsTipInstance =
 				FMath::IsNearlyEqual(AttachmentPointLengthFromRoot, LFRofTip, 0.001f) &&
-				(BranchGradient >= 0.999f || FMath::IsNearlyEqual(BranchGradient, SpacingSettings.RelativeEnd, 0.001f));
+				(BranchGradientRemapped >= 0.999f || FMath::IsNearlyEqual(BranchGradientRemapped, SpacingSettings.RelativeEnd, 0.001f));
 			
 			if (j == 0 || bIsTipInstance)
 			{
@@ -369,7 +377,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			const FVector3f BudDirectionUp = FMath::Lerp(BudDirA.UpVector, BudDirB.UpVector, PointAlpha);
 			const FVector3f BudLightOptimalVector = FMath::Lerp(BudDirA.LightOptimal, BudDirB.LightOptimal, PointAlpha);
 			const FVector3f BudLightSubOptimalVector = FMath::Lerp(BudDirA.LightSubOptimal, BudDirB.LightSubOptimal, PointAlpha);
-
+			
 			float SitePhaseDegrees = 0.0f;
 			if (j > 0)
 			{
@@ -391,7 +399,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					GlobalBudIndex,
 					RandomSeed,
 					PlantGradient,
-					BranchGradient,
+					BranchGradientRemapped,
 					LengthRatio,
 					ScaleSettings, 
 					SpacingSettings.RelativeStart, 
@@ -405,7 +413,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					BudDirectionUp,
 					SiteAxillaryDirection,
 					PlantGradient,
-					BranchGradient,
+					BranchGradientRemapped,
 					j,
 					k,
 					NumBuds,
@@ -441,9 +449,9 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 				PointVectorData.LightOptimal = BudLightOptimalVector;
 				PointVectorData.LightSubOptimal = BudLightSubOptimalVector;
 				PointVectorData.BranchGradient = BranchGradient;
-				// TODO: Enable this after fixing BranchGradientNormalized
-				PointVectorData.BranchGradientNormalized = 0;// FMath::GetMappedRangeValueClamped(BranchGradientRange, FVector2f(0.f, 1.f), PointBranchGradient); 
+				PointVectorData.BranchGradientNormalized = BranchGradientNormalized; 
 				PointVectorData.PlantGradient = PlantGradient;
+				PointVectorData.PlantGradientNormalized = PlantGradientNormalized;
 							
 				DistributionVectorUtils::ApplyVectorSettings(VectorSettings, PointVectorData, GlobalBudIndex, UpDirection, NormalDirection);
 

@@ -581,7 +581,9 @@ float PV::DistributionVectorUtils::GetBlendPosition(const EPVAimVectorBlendAttri
   switch (BlendAttr)                                                                                                                      
   {                                                                                                                                       
   case EPVAimVectorBlendAttribute::PlantGradient:                                                                                         
-	  return Point.PlantGradient;                                                                                                         
+	  return Point.PlantGradient;
+  	case EPVAimVectorBlendAttribute::PlantGradientNormalized:                                                                                         
+	  return Point.PlantGradientNormalized;                                                                                                         
   case EPVAimVectorBlendAttribute::BranchGradient:                                                                                        
 	  return Point.BranchGradient;                                                                                                        
   case EPVAimVectorBlendAttribute::BranchGradientNormalized:                                                                              

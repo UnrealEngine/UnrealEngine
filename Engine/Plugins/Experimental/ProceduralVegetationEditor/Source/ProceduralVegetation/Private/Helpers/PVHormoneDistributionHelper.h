@@ -53,6 +53,17 @@ namespace PV::HormoneDistributionHelper
 		};
 	}
 	
+	TArray<float> RemapPlantGradientToEthyleneThreshold(
+		PV::FPointPlantGradientAttributeConstView PointPlantGradient,
+		PV::FBudHormoneLevelsAttributeConstView BudHormoneLevels,
+		float EthyleneThreshold);
+
+	TArray<TArray<float>> RemapBranchGradientToEthyleneThreshold(
+		PV::FBranchPointsAttributeConstView BranchPoints,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRoot,
+		PV::FBudHormoneLevelsAttributeConstView BudHormoneLevels,
+		float EthyleneThreshold);
+
 	void ComputeHormoneBasedAttachmentPoints(
 		FManagedArrayCollection& OutCollection,
 		const DistributionConditionUtils::FNormalizedPointCaches& NormalizedPointCaches,
