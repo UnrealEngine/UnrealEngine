@@ -15,6 +15,8 @@ struct FFortniteMainInterchangePipelineObjectVersion
 		// Interchange Move generic animation pipeline property bAddCurveMetadataToSkeleton to the generic shared skeletalmesh and animation pipeline
 		InterchangeAddCurveMetadataToSkeletonPropertyMove,
 
+		InterchangeAddFrameAlignmentGenericAnimationPipelineConfig,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
