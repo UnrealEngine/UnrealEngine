@@ -17,3 +17,14 @@ struct FFolderCompatibilityColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 	FFolder Folder;
 };
+
+/**
+ * Event column that is added to a folder row for one frame when it is duplicated or pasted, to redirect to the new folder
+ */
+UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
+USTRUCT(meta = (DisplayName = "FFolder duplicate event"))
+struct FFolderDuplicateEventColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	FFolder DuplicatedFolder;
+};

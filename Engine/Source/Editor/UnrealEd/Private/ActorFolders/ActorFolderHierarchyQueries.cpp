@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ActorFolderHierarchyQueries.h"
+
 #include "ActorFolders/TedsActorFolderUtils.h"
 #include "ActorFolders/ActorFolderColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -98,7 +99,7 @@ void UTedsActorFolderHierarchyFactory::RegisterFolderHierarchyQueries(UE::Editor
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Sync folder's parent to column"),
+			TEXT("Sync folder's parent from world to storage"),
 			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 			.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle TargetRow, const FFolderCompatibilityColumn& FolderColumn, const FTypedElementWorldColumn& WorldColumn)
