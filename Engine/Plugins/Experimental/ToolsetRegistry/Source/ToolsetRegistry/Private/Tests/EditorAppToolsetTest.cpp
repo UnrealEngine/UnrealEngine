@@ -8,6 +8,8 @@
 #include "Engine/World.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Misc/App.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
@@ -18,6 +20,7 @@
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "ToolsetRegistryTestUtilities.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -462,6 +465,87 @@ void FEditorAppToolsetSpec::Define()
 				TEXT(R"({"assetPath": "/Game/NonExistent/DoesNotExist"})")),
 			Handler);
 		TestTrue("Script error raised", Handler->GetException().Contains(TEXT("is not a valid asset path")));
+	});
+
+	// PIE tests
+
+	It(TEXT("StartPIE and StopPIE round-trip, IsPIERunning reflects state"), [this]()
+	{
+		FPIESessionOptions Options;
+		Options.WarmupSeconds = 0.1f;
+		UE::ToolsetRegistry::Testing::RunPlaySessionTest(*this,
+			[Options]() { return UEditorAppToolset::StartPIE(Options); },
+			[]() { /* helper already asserts no error + IsPIERunning */ });
+	});
+
+	It(TEXT("StopPIE errors synchronously when no session is running"), [this]()
+	{
+		if (UEditorAppToolset::IsPIERunning())
+		{
+			AddInfo(TEXT("Skipped: PIE is already running from a prior test."));
+			return;
+		}
+
+		UToolCallAsyncResultVoid* Result = UEditorAppToolset::StopPIE();
+		if (!TestNotNull("Result", Result))
+		{
+			return;
+		}
+		TestTrue("Complete synchronously", Result->bIsComplete);
+		TestTrue(FString::Printf(TEXT("Error mentions 'not currently running': '%s'"), *Result->Error),
+		Result->Error.Contains(TEXT("not currently running")));
+	});
+
+	It(TEXT("StartPIE in Simulate mode reflects IsSimulatingInEditor"), [this]()
+	{
+		FPIESessionOptions Options;
+		Options.bSimulate = true;
+		Options.WarmupSeconds = 0.1f;
+		UE::ToolsetRegistry::Testing::RunPlaySessionTest(*this,
+			[Options]() { return UEditorAppToolset::StartPIE(Options); },
+			[this]()
+			{
+				TestTrue("GEditor reports Simulate mode", GEditor && GEditor->IsSimulatingInEditor());
+			});
+	});
+
+	It(TEXT("StartPIE with StartTransform spawns the player pawn at the requested transform"), [this]()
+	{
+		const FVector ExpectedLocation(1234.5f, 6789.0f, 500.0f);
+		const FRotator ExpectedRotation(0.f, 90.f, 0.f);
+		const FTransform ExpectedTransform(ExpectedRotation, ExpectedLocation);
+
+		FPIESessionOptions Options;
+		Options.StartTransform = ExpectedTransform;
+		Options.WarmupSeconds = 0.1f;
+
+		UE::ToolsetRegistry::Testing::RunPlaySessionTest(*this,
+			[Options]() { return UEditorAppToolset::StartPIE(Options); },
+			[this, ExpectedLocation]()
+			{
+				// Verify the pawn spawned at (or very near) the requested location.
+				// XY drift shouldn't happen; Z may drift within ~0.1s of gravity.
+				// Tolerance is deliberately generous to catch "transform ignored entirely"
+				// without being fragile to physics settling.
+				UWorld* PlayWorld = GEditor ? GEditor->PlayWorld : nullptr;
+				APlayerController* PC = PlayWorld ? PlayWorld->GetFirstPlayerController() : nullptr;
+				APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+				if (Pawn == nullptr)
+				{
+					AddInfo(TEXT("No player pawn spawned in this level; skipping location check."));
+					return;
+				}
+
+				const FVector Actual = Pawn->GetActorLocation();
+				const float HorizontalDist = FVector::Dist2D(Actual, ExpectedLocation);
+				const float VerticalDist = FMath::Abs(Actual.Z - ExpectedLocation.Z);
+				TestTrue(FString::Printf(TEXT("Pawn XY within 10cm of requested (actual=%s, expected=%s)"),
+						*Actual.ToString(), *ExpectedLocation.ToString()),
+					HorizontalDist < 10.f);
+				TestTrue(
+					TEXT("Pawn Z within 200cm of requested (gravity tolerance)"),
+					VerticalDist < 200.f);
+			});
 	});
 }
 

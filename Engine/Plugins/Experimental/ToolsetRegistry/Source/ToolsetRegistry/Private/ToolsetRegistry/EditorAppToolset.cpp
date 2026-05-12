@@ -21,14 +21,17 @@
 #include "EngineUtils.h"
 #include "HAL/ConsoleManager.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "IAssetViewport.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
+#include "Settings/LevelEditorPlaySettings.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
+#include "PlayInEditorDataTypes.h"
 #include "RenderingThread.h"
 #include "SceneView.h"
 #include "SLevelViewport.h"
@@ -37,6 +40,7 @@
 #include "Templates/SharedPointer.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetImage.h"
@@ -864,3 +868,250 @@ FToolsetImage UEditorAppToolset::CaptureEditorImage()
 	}
 	return Image;
 }
+
+namespace
+{
+	// Waits for PostPIEStarted to fire (signalling BeginPlay has been called),
+	// then waits an additional warmup period before completing. The warmup is a
+	// heuristic: agents use it to let game-level initialization (services,
+	// authentication, plugin warmup) settle before inspecting state or logs.
+	class FPIEStartupWatcher : public TSharedFromThis<FPIEStartupWatcher>
+	{
+	public:
+		static void Start(TNotNull<UToolCallAsyncResultVoid*> InResult, double InWarmupSeconds, double InTimeoutSeconds)
+		{
+			TSharedRef<FPIEStartupWatcher> Watcher = MakeShared<FPIEStartupWatcher>();
+			Watcher->Result = TStrongObjectPtr<UToolCallAsyncResultVoid>(InResult);
+			Watcher->WarmupSeconds = InWarmupSeconds;
+			Watcher->TimeoutSeconds = InTimeoutSeconds;
+			Watcher->RequestTime = FPlatformTime::Seconds();
+
+			// Subscribe before kicking the play request to avoid missing the event.
+			Watcher->PIEStartedHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+				FEditorDelegates::PostPIEStarted,
+				FEditorDelegates::PostPIEStarted.AddLambda(
+					[WeakWatcher = Watcher->AsWeak()](const bool /*bIsSimulating*/) mutable
+					{
+						if (TSharedPtr<FPIEStartupWatcher> Pinned = WeakWatcher.Pin())
+						{
+							Pinned->PIEStartedTime = FPlatformTime::Seconds();
+						}
+					}));
+
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[This = Watcher.ToSharedPtr()](float) mutable -> bool
+				{
+					bool bContinue = This->OnTick();
+					if (!bContinue)
+					{
+						This.Reset();
+					}
+					return bContinue;
+				}));
+		}
+
+	private:
+		// Returns true to keep ticking, false when done.
+		bool OnTick()
+		{
+			const double Now = FPlatformTime::Seconds();
+
+			if (Now - RequestTime > TimeoutSeconds)
+			{
+				Result->SetError(TEXT("Timed out waiting for PIE to start."));
+				return false;
+			}
+
+			// PostPIEStarted hasn't fired yet — keep waiting.
+			if (!PIEStartedTime.IsSet())
+			{
+				return true;
+			}
+
+			// PIE started, then ended before warmup completed.
+			if (!GEditor || !GEditor->PlayWorld)
+			{
+				Result->SetError(TEXT("PIE ended before warmup completed."));
+				return false;
+			}
+
+			if (Now - PIEStartedTime.GetValue() < WarmupSeconds)
+			{
+				return true;
+			}
+
+			Result->SetCompleted();
+			return false;
+		}
+
+	private:
+		// The result object passed in externally. We hold a strong ref to it so it doesn't get GC'd.
+		TStrongObjectPtr<UToolCallAsyncResultVoid> Result;
+		UE::ToolsetRegistry::FDelegateHandleRaii PIEStartedHandle;
+		double RequestTime = 0.0;
+		TOptional<double> PIEStartedTime;
+		double WarmupSeconds = 0.0;
+		double TimeoutSeconds = 30.0;
+	};
+
+	// Waits for ShutdownPIE to fire (PIE session has completely shutdown - the
+	// symmetric counterpart to PostPIEStarted) and then completes the result.
+	class FPIEShutdownWatcher : public TSharedFromThis<FPIEShutdownWatcher>
+	{
+	public:
+		static void Start(TNotNull<UToolCallAsyncResultVoid*> InResult, double InTimeoutSeconds)
+		{
+			TSharedRef<FPIEShutdownWatcher> Watcher = MakeShared<FPIEShutdownWatcher>();
+			Watcher->Result = TStrongObjectPtr<UToolCallAsyncResultVoid>(InResult);
+			Watcher->TimeoutSeconds = InTimeoutSeconds;
+			Watcher->RequestTime = FPlatformTime::Seconds();
+
+			// Subscribe before kicking the end request to avoid missing the event.
+			Watcher->ShutdownHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+				FEditorDelegates::ShutdownPIE,
+				FEditorDelegates::ShutdownPIE.AddLambda(
+					[WeakWatcher = Watcher->AsWeak()](const bool /*bIsSimulating*/) mutable
+					{
+						if (TSharedPtr<FPIEShutdownWatcher> Pinned = WeakWatcher.Pin())
+						{
+							Pinned->bShutdownFired = true;
+						}
+					}));
+
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[This = Watcher.ToSharedPtr()](float) mutable -> bool
+				{
+					bool bContinue = This->OnTick();
+					if (!bContinue)
+					{
+						This.Reset();
+					}
+					return bContinue;
+				}));
+		}
+
+	private:
+		// Returns true to keep ticking, false when done.
+		bool OnTick()
+		{
+			if (bShutdownFired)
+			{
+				Result->SetCompleted();
+				return false;
+			}
+			if (FPlatformTime::Seconds() - RequestTime > TimeoutSeconds)
+			{
+				Result->SetError(TEXT("Timed out waiting for PIE to stop."));
+				return false;
+			}
+			return true;
+		}
+
+	private:
+		// The result object passed in externally. We hold a strong ref to it so it doesn't get GC'd.
+		TStrongObjectPtr<UToolCallAsyncResultVoid> Result;
+		UE::ToolsetRegistry::FDelegateHandleRaii ShutdownHandle;
+		double RequestTime = 0.0;
+		double TimeoutSeconds = 30.0;
+		bool bShutdownFired = false;
+	};
+
+	// Shared setup for StartPIE. Assumes the caller has verified GEditor is valid
+	// and no session is active. The watcher subscribes to FEditorDelegates::PostPIEStarted,
+	// which fires for in-process PIE only, so out-of-process editor play modes
+	// are downgraded to in-viewport with a warning.
+	void StartPlaySession(TNotNull<UToolCallAsyncResultVoid*> Result, const FPIESessionOptions& Options)
+	{
+		FPIEStartupWatcher::Start(Result, /*WarmupSeconds=*/FMath::Max(0.f, Options.WarmupSeconds), /*TimeoutSeconds=*/30.0);
+
+		FRequestPlaySessionParams Params;
+		Params.SessionDestination = EPlaySessionDestinationType::InProcess;
+		Params.WorldType = Options.bSimulate
+			? EPlaySessionWorldType::SimulateInEditor
+			: EPlaySessionWorldType::PlayInEditor;
+
+		// Caller-supplied transform overrides the GameMode's default spawn logic.
+		if (Options.StartTransform.IsSet())
+		{
+			Params.StartLocation = Options.StartTransform->GetLocation();
+			Params.StartRotation = Options.StartTransform->Rotator();
+		}
+
+		// Attach to the active level viewport so the session plays inside the editor
+		// viewport instead of spawning a floating window. Mirrors the editor's own
+		// Play button (FLevelEditorModule::StartPlayInEditorSession).
+		TSharedPtr<IAssetViewport> ActiveLevelViewport;
+		if (FModuleManager::Get().IsModuleLoaded(TEXT("LevelEditor")))
+		{
+			FLevelEditorModule& LevelEditorModule =
+				FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+			ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
+		}
+
+		switch (Options.PlayMode.GetValue())
+		{
+		case PlayMode_InEditorFloating:
+			// Caller asked for a floating window — leave DestinationSlateViewport unset.
+			break;
+
+		case PlayMode_InNewProcess:
+		case PlayMode_InMobilePreview:
+		case PlayMode_InVR:
+		case PlayMode_QuickLaunch:
+			UE_LOG(LogToolsetRegistry, Warning, TEXT("Requested play mode is out-of-process and incompatible with ")
+				TEXT("this tool (the watcher needs in-process PIE). Falling back to Play In Viewport."));
+			// fall through to attach to viewport
+		default:
+			if (ActiveLevelViewport.IsValid())
+			{
+				Params.DestinationSlateViewport = ActiveLevelViewport;
+			}
+			break;
+		}
+
+		GEditor->RequestPlaySession(Params);
+	}
+}
+
+UToolCallAsyncResultVoid* UEditorAppToolset::StartPIE(const FPIESessionOptions& Options)
+{
+	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+	if (!GEditor)
+	{
+		Result->SetError(TEXT("Editor not found."));
+		return Result;
+	}
+	if (GEditor->PlayWorld)
+	{
+		Result->SetError(TEXT("A play session is already running."));
+		return Result;
+	}
+
+	StartPlaySession(Result, Options);
+	return Result;
+}
+
+UToolCallAsyncResultVoid* UEditorAppToolset::StopPIE()
+{
+	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+	if (!GEditor)
+	{
+		Result->SetError(TEXT("Editor not found."));
+		return Result;
+	}
+	if (!GEditor->PlayWorld)
+	{
+		Result->SetError(TEXT("No play session is currently running."));
+		return Result;
+	}
+
+	FPIEShutdownWatcher::Start(Result, /*TimeoutSeconds=*/30.0);
+	GEditor->RequestEndPlayMap();
+	return Result;
+}
+
+bool UEditorAppToolset::IsPIERunning()
+{
+	return GEditor && GEditor->PlayWorld != nullptr;
+}
+
