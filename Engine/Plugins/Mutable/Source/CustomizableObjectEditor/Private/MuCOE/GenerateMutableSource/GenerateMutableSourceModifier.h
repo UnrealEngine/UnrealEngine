@@ -3,6 +3,8 @@
 #pragma once
 
 #include "MuT/NodeModifier_TempName.h"
+#include "MuR/Ptr.h"
+#include "Containers/Array.h"
 
 class UEdGraphPin;
 struct FMutableGraphGenerationContext;
