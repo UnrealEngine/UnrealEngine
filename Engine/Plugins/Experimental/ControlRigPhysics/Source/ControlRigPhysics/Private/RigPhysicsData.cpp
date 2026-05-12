@@ -5,6 +5,21 @@
 #include "PhysicsControlHelpers.h"
 #include "Chaos/ChaosConstraintSettings.h"
 
+//======================================================================================================================
+FRigPhysicsVisualizationSettings1::FRigPhysicsVisualizationSettings1(const FRigPhysicsVisualizationSettings& Other)
+{
+	LineThickness = Other.LineThickness;
+	ShapeSize = Other.ShapeSize;
+	ShapeDetail = Other.ShapeDetail;
+	bShowBodies = Other.bEnableVisualization && Other.bShowBodies;
+	bShowCentreOfMass = Other.bEnableVisualization && Other.bShowCentreOfMass;
+	bShowJoints = Other.bEnableVisualization && Other.bShowJoints;
+	bShowControls = Other.bEnableVisualization && Other.bShowControls;
+	bShowWorldObjects = Other.bEnableVisualization && Other.bShowWorldObjects;
+	bShowWorldOverlapBox = Other.bEnableVisualization && Other.bShowWorldOverlapBox;
+	bShowActiveContacts = Other.bEnableVisualization && Other.bShowActiveContacts;
+	bShowInactiveContacts = Other.bEnableVisualization && Other.bShowInactiveContacts;
+}
 
 //======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionShape& Data)
