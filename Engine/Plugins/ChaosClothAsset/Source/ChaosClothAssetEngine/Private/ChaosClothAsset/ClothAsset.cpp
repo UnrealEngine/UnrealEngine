@@ -15,7 +15,6 @@
 #if WITH_EDITORONLY_DATA
 #include "Animation/AnimationAsset.h"
 #endif
-#include "Engine/RendererSettings.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -27,8 +26,8 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "EngineUtils.h"
 #if WITH_EDITOR
-#include "IMeshBuilderModule.h"
 #include "DerivedDataCacheInterface.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAsset)
@@ -184,10 +183,11 @@ namespace UE::Chaos::ClothAsset::Private
 					ClothFacade.InitializeCookedOnly(InClothFacade);
 				}
 
+				const int32 CollectionAllocatedSize = PropertyCollection->GetAllocatedSize();
 				OutputCollections.Emplace(MoveTemp(PropertyCollection));
 
 				UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook[ON] %ls:[%d] [size:%zu]",
-					*InAssetName, Index++, PropertyCollection->GetAllocatedSize());
+					*InAssetName, Index++, CollectionAllocatedSize);
 			}
 			return OutputCollections;
 		}
@@ -377,21 +377,12 @@ void UChaosClothAsset::FinishBuildInternal(FSkinnedAssetBuildContext& Context)
 }
 #endif // #if WITH_EDITOR
 
-void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
-{
 #if WITH_EDITOR
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::BeginPostLoadInternal);
+void UChaosClothAsset::BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::BeginPostLoadAssetImpl);
 
 	using namespace UE::Chaos::ClothAsset;
-
-	checkf(IsInGameThread(), TEXT("Cannot execute function UChaosClothAsset::BeginPostLoadInternal asynchronously. Asset: %s"), *GetFullName());
-	SetInternalFlags(EInternalObjectFlags::Async);
-
-	// Lock all properties that should not be modified/accessed during async post-load
-	USkinnedAsset::AcquireAsyncProperty();
-
-	// This scope allows us to use any locked properties without causing stalls
-	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
 
 	// Make sure that there is at least one valid collection
 	if (GetClothCollectionsInternal().IsEmpty())
@@ -435,16 +426,11 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 		constexpr bool bRequireAllPlatformsKnownTrue = true;
 		MinQualityLevelLOD.ConvertQualityLevelDataUsingCVar(MinLod.PerPlatform, MinLod.Default, bRequireAllPlatformsKnownTrue);
 	}
-#endif // #if WITH_EDITOR
 }
 
-void UChaosClothAsset::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context)
+void UChaosClothAsset::ExecutePostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context)
 {
-#if WITH_EDITOR
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::ExecutePostLoadInternal);
-
-	// This scope allows us to use any locked properties without causing stalls
-	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::ExecutePostLoadAssetImpl);
 
 	if (!GetOutermost()->bIsCookedForEditor)
 	{
@@ -454,37 +440,9 @@ void UChaosClothAsset::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Con
 			Context.bHasCachedDerivedData = true;
 		}
 	}
+}
+
 #endif // WITH_EDITOR
-}
-
-void UChaosClothAsset::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
-{
-#if WITH_EDITOR
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::FinishPostLoadInternal);
-
-	checkf(IsInGameThread(), TEXT("Cannot execute function UChaosClothAsset::FinishPostLoadInternal asynchronously. Asset: %s"), *this->GetFullName());
-	ClearInternalFlags(EInternalObjectFlags::Async);
-
-	// This scope allows us to use any locked properties without causing stalls
-	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
-#endif
-
-	if (FApp::CanEverRender())
-	{
-		InitResources();
-	}
-	else
-	{
-		// Update any missing data when cooking.
-		UpdateUVChannelData(false);
-	}
-
-	CalculateInvRefMatrices();
-
-#if WITH_EDITOR
-	USkinnedAsset::ReleaseAsyncProperty();
-#endif
-}
 
 void UChaosClothAsset::SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections, bool bReregisterComponents)
 {
@@ -604,12 +562,18 @@ void UChaosClothAsset::Build(
 		{
 			using namespace ::Chaos::Softs;
 			PhysicsAssetPathName = InClothFacade.GetPhysicsAssetSoftObjectPathName();
-			const FSoftObjectPath& SkeletalMeshPathName = InClothFacade.GetSkeletalMeshSoftObjectPathName(); 
-			USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.TryLoad());				
+			const FSoftObjectPath& SkeletalMeshPathName = InClothFacade.GetSkeletalMeshSoftObjectPathName();
+			USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.TryLoad());
+			if (!SkeletalMeshPathName.IsNull() && !SkeletalMesh && ErrorText)
+			{
+				*ErrorText = ErrorText->IsEmpty() ?
+					FText::Format(LOCTEXT("BuildErrorTextMissingSkeletalMeshFirstError", "Skeletal Mesh {0} is missing cannot be loaded and used as source skeleton for this asset."), FText::FromString(SkeletalMeshPathName.ToString())) :
+					FText::Format(LOCTEXT("BuildErrorTextMissingSkeletalMeshThereafter", "{0}\nSkeletal Mesh {1} is missing cannot be loaded and used as source skeleton for this asset."), *ErrorText, FText::FromString(SkeletalMeshPathName.ToString()));
+			}
 
 			// Set reference skeleton
-			SetSkeleton(SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr); // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
-			Super::SetReferenceSkeleton(SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr);
+			SetSkeleton(SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr);  // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
+			Super::SetReferenceSkeleton(SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr);  // When nullptr is specified a single root bone skeleton is created
 		}
 
 		// Fix the skeleton mesh binding if needed, which can cause crashes in the render code, or make the sim mesh disappear
@@ -727,7 +691,29 @@ void UChaosClothAsset::BuildClothSimulationModel(TArray<FChaosClothAssetLodTrans
 
 FString UChaosClothAsset::GetAsyncPropertyName(uint64 Property) const
 {
-	return StaticEnum<EClothAssetAsyncProperties>()->GetNameByValue(Property).ToString();
+	// Async property bits are partitioned: base class uses bits 0-31, derived classes use bits 32-63
+	// (the generic AcquireAsyncProperty template in UChaosClothAssetBase shifts derived enum values left by 32).
+	constexpr uint64 DerivedShift = 32ull;
+	constexpr uint64 BaseMask = (1ull << DerivedShift) - 1ull;
+
+	FString Result;
+	if (const uint64 DerivedBits = Property >> DerivedShift)
+	{
+		Result = StaticEnum<EClothAssetAsyncProperties>()->GetValueOrBitfieldAsString(DerivedBits);
+	}
+	if (const uint64 BaseBits = Property & BaseMask)
+	{
+		const FString BaseName = Super::GetAsyncPropertyName(BaseBits);
+		if (!BaseName.IsEmpty())
+		{
+			if (!Result.IsEmpty())
+			{
+				Result += TEXT("|");
+			}
+			Result += BaseName;
+		}
+	}
+	return Result;
 }
 
 #if WITH_EDITOR
@@ -771,30 +757,8 @@ FString UChaosClothAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlatf
 	TmpPartialKeySuffix = GetImportedModel()->GetLODModelIdString();
 	KeySuffix += TmpPartialKeySuffix;
 
-	//Add the max gpu bone per section (deprecated, kept for DDC key backward compatibility)
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const int32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	KeySuffix += FString::FromInt(MaxGPUSkinBones);
-	// Add unlimited bone influences mode
-	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(KeySuffix, true);
-	const bool bUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(TargetPlatform);
-	KeySuffix += bUnlimitedBoneInfluences ? "1" : "0";
-
-	// Include the global default bone influences limit in case any LODs don't set an explicit limit (highly likely)
-	KeySuffix += FString::FromInt(GetDefault<URendererSettings>()->DefaultBoneInfluenceLimit.GetValueForPlatform(*TargetPlatform->IniPlatformName()));
-
-	// Add LODInfoArray
-	TmpPartialKeySuffix = TEXT("");
-	TArray<FSkeletalMeshLODInfo>& LODInfos = GetLODInfoArray();
-	for (int32 LODIndex = 0; LODIndex < GetLODNum(); ++LODIndex)
-	{
-		check(LODInfos.IsValidIndex(LODIndex));
-		FSkeletalMeshLODInfo& LOD = LODInfos[LODIndex];
-		LOD.BuildGUID = LOD.ComputeDeriveDataCacheKey(nullptr);	// TODO: FSkeletalMeshLODGroupSettings
-		TmpPartialKeySuffix += LOD.BuildGUID.ToString(EGuidFormats::Digits);
-	}
-	KeySuffix += TmpPartialKeySuffix;
+	// Build settings (GPU bone limits, bone influences, LODInfo GUIDs)
+	AppendBuildSettingsToDDCKey(KeySuffix, TargetPlatform);
 
 	//KeySuffix += GetHasVertexColors() ? "1" : "0";
 	//KeySuffix += GetVertexColorGuid().ToString(EGuidFormats::Digits);
