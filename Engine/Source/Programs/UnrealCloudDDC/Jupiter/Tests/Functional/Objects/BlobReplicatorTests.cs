@@ -327,6 +327,7 @@ namespace Jupiter.FunctionalTests.Replication
 		}
 
 		[TestMethod]
+		[TestCategory("SlowTests")]
 		public async Task ReplicationMultipartWithBlobSizeEvenlyDivisibleByChunkSizeAsync()
 		{
 			ReplicatorSettings replicatorSettings = new()
