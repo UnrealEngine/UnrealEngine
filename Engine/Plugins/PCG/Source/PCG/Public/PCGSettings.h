@@ -289,6 +289,8 @@ public:
 #if WITH_EDITOR
 	UE_API bool IsNodeToolActive() const { return bNodeToolActive; }
 	UE_API void SetNodeToolActive(bool InActive) { bNodeToolActive = InActive; }
+	
+	UE_API virtual EPCGNodeToolStartBehavior GetNodeToolStartBehaviour() const { return EPCGNodeToolStartBehavior::OnToolStartButton; }
 #endif // WITH_EDITOR
 	
 	/** Return the concatenation of InputPinProperties, ExecutionDependencyPin, and FillOverridableParamsPins */

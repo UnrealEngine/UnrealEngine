@@ -653,7 +653,7 @@ void UPVSkeletonEditTool::Render(IToolsContextRenderAPI* RenderAPI)
 			}
 
 			PDI->SetHitProxy(new HPVSkeletonPointProxy(BranchIndex, BranchPointIndex));
-			PDI->DrawPoint(CurrentPosition, DrawColor, 5.0f, SDPG_World);
+			PDI->DrawPoint(CurrentPosition, DrawColor, 5.0f, SDPG_Foreground);
 			PDI->SetHitProxy(nullptr);
 
 			if (BranchPointIndex != 0)
@@ -680,7 +680,7 @@ void UPVSkeletonEditTool::Render(IToolsContextRenderAPI* RenderAPI)
 					CurrentPosition,
 					DrawColor,
 					1.0f,
-					SDPG_World,
+					SDPG_Foreground,
 					0.0f
 				);
 			}
