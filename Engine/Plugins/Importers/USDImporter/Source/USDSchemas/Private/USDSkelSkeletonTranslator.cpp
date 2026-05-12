@@ -424,7 +424,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 	bool LoadAllSkeletalData(
 		const pxr::UsdSkelBinding& InSkeletonBinding,
-		const pxr::UsdSkelCache& InSkelCache,
+		pxr::UsdSkelCache& InSkelCache,
 		TArray<FSkeletalMeshImportData>& OutLODIndexToSkeletalMeshImportData,
 		TArray<UsdUtils::FUsdPrimMaterialAssignmentInfo>& OutLODIndexToMaterialInfo,
 		FUsdCombinedPrimMetadata& LODMetadata,
@@ -656,6 +656,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 		}
 
 		// Repopulate the skeleton cache because flipping through LODs can invalidate some stuff like skeleton references
+		InSkelCache.Clear();
 		InSkelCache.Populate(pxr::UsdSkelRoot{Stage->GetPrimAtPath(SkelRootPrimPath)}, pxr::UsdTraverseInstanceProxies());
 
 		// Place the LODs in order as we can't have e.g. LOD0 and LOD2 without LOD1, and there's no reason downstream code needs to care about
@@ -1347,6 +1348,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 			bool bSuccess = false;
 
 			ClosestParentSkelRoot = pxr::UsdSkelRoot{UsdUtils::GetClosestParentSkelRoot(SkeletonPrim)};
+			SkelCache.Get().Clear();
 			if (ClosestParentSkelRoot.Get() && SkelCache.Get().Populate(ClosestParentSkelRoot.Get(), pxr::UsdTraverseInstanceProxies()))
 			{
 				bSuccess = UsdUtils::GetSkelQueries(
@@ -1394,6 +1396,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 			}
 		}
 
+		InOutSkelCache.Clear();
 		InOutSkelCache.Populate(InSkelRootPrim, pxr::UsdTraverseInstanceProxies());
 		ensure(UsdUtils::GetSkelQueries(InSkelRootPrim, InSkeletonPrim, InOutSkelBinding, InOutSkeletonQuery, &InOutSkelCache));
 	}
