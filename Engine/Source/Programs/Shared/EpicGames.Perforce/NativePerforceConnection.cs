@@ -79,6 +79,9 @@ namespace EpicGames.Perforce
 		static extern void Client_Command(IntPtr client, [MarshalAs(UnmanagedType.LPStr)] string command, int numArgs, IntPtr[] args, byte[]? inputData, int inputLength, byte[]? promptResponse, bool interceptIo);
 
 		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
+		static extern void Client_CancelCommand(IntPtr client);
+
+		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
 		static extern void Client_Destroy(IntPtr client);
 
 		/// <summary>
@@ -154,6 +157,9 @@ namespace EpicGames.Perforce
 			int _nextBufferPos;
 			int _nextBufferLen;
 
+			CancellationTokenRegistration _cancelRegistration;
+			bool _cancelRegistered;
+
 			public Channel<(PinnedBuffer Buffer, int Length)> _readBuffers = Channel.CreateUnbounded<(PinnedBuffer, int)>();
 
 			public ReadOnlyMemory<byte> Data => (_buffer == null) ? ReadOnlyMemory<byte>.Empty : _buffer.Data.Slice(_bufferPos, _bufferLen - _bufferPos);
@@ -165,6 +171,8 @@ namespace EpicGames.Perforce
 
 			public async ValueTask DisposeAsync()
 			{
+				_cancelRegistration.Dispose();
+
 				if (_buffer != null)
 				{
 					_outer._writeBuffers.Add(_buffer);
@@ -186,11 +194,11 @@ namespace EpicGames.Perforce
 				_outer._responseCompleteEvent.Set();
 			}
 
-			async Task<(PinnedBuffer?, int)> GetNextReadBufferAsync()
+			async Task<(PinnedBuffer?, int)> GetNextReadBufferAsync(CancellationToken token = default)
 			{
 				for (; ; )
 				{
-					if (!await _readBuffers.Reader.WaitToReadAsync())
+					if (!await _readBuffers.Reader.WaitToReadAsync(token))
 					{
 						return (null, 0);
 					}
@@ -205,10 +213,17 @@ namespace EpicGames.Perforce
 
 			public async Task<bool> ReadAsync(CancellationToken token)
 			{
+				if (!_cancelRegistered && token.CanBeCanceled)
+				{
+					_cancelRegistered = true;
+					IntPtr clientPtr = _outer._client;
+					_cancelRegistration = token.Register(() => Client_CancelCommand(clientPtr));
+				}
+
 				// If we don't have any data yet, wait until a read completes
 				if (_buffer == null)
 				{
-					(_buffer, _bufferLen) = await GetNextReadBufferAsync();
+					(_buffer, _bufferLen) = await GetNextReadBufferAsync(token);
 					return _buffer != null;
 				}
 
@@ -250,7 +265,7 @@ namespace EpicGames.Perforce
 				// Read the next buffer
 				if (_nextBuffer == null)
 				{
-					(_nextBuffer, _nextBufferLen) = await GetNextReadBufferAsync();
+					(_nextBuffer, _nextBufferLen) = await GetNextReadBufferAsync(token);
 					if (_nextBuffer == null)
 					{
 						return false;

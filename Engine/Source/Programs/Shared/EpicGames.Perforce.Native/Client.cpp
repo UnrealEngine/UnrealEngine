@@ -19,6 +19,7 @@ THIRD_PARTY_INCLUDES_START
 #pragma warning(pop)
 #include <signal.h>
 #include <assert.h>
+#include <atomic>
 THIRD_PARTY_INCLUDES_END
 
 #ifdef _MSC_VER
@@ -690,11 +691,23 @@ FileSys* FClientUser::File(FileSysType type)
 	}
 }
 
+class FKeepAlive : public KeepAlive
+{
+public:
+	std::atomic<bool> Cancelled{ false };
+
+	virtual int IsAlive() override
+	{
+		return Cancelled.load() ? 0 : 1;
+	}
+};
+
 class FClient
 {
 public:
 	ClientApi ClientApi;
 	FClientUser User;
+	FKeepAlive KeepAlive;
 	char* AppVersion;
 
 	FClient(FWriteBuffer* WriteBuffer, FOnBufferReadyFn* OnBufferReady)
@@ -765,6 +778,7 @@ extern "C" NATIVE_API FClient* Client_Create(const FSettings* Settings, FWriteBu
 
 	Error Err;
 	Client->ClientApi.Init(&Err);
+	Client->ClientApi.SetBreak(&Client->KeepAlive);
 	Client->User.HandleError(&Err);
 	Client->User.Flush();
 
@@ -780,6 +794,7 @@ extern "C" NATIVE_API void Client_Command(FClient* Client, const char* Func, int
 		Client->ClientApi.SetVersion(Client->AppVersion);
 	}
 
+	Client->KeepAlive.Cancelled.store(false);
 	Client->User.InterceptIo = InterceptIo;
 	Client->User.Func = Func;
 	Client->User.SetInputBuffer(InputData, InputLength);
@@ -791,6 +806,11 @@ extern "C" NATIVE_API void Client_Command(FClient* Client, const char* Func, int
 	Client->User.SetInputBuffer(nullptr, 0);
 	Client->User.Func = nullptr;
 	Client->User.InterceptIo = false;
+}
+
+extern "C" NATIVE_API void Client_CancelCommand(FClient* Client)
+{
+	Client->KeepAlive.Cancelled.store(true);
 }
 
 extern "C" NATIVE_API void Client_Destroy(FClient* Client)
