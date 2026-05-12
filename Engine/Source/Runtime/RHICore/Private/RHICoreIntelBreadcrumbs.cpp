@@ -70,7 +70,6 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 	static TIndirectArray<FRHIBreadcrumb::FBuffer> NameStorage;
 #endif
 
-	bool IntelExtensionEnabled = false;		// This is set by SetIntelExtensionsVersion during Intel Extensions initialization (checks version compatibility)
 	static INTC_CRASHDUMP_INFO* CrashDumpInfo = nullptr;
 
 	bool IsEnabled()
