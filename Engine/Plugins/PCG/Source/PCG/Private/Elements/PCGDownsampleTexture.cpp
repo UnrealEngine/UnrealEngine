@@ -120,6 +120,8 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 
 			OutputTextureDesc.NumMips = FMath::FloorLog2(FMath::Max(Resolution.X, Resolution.Y)) + 1;
 
+			++Context->NumSubmittedRenderCommands;
+
 			ENQUEUE_RENDER_COMMAND(PCGDownsampleTexture)([ContextHandle=Context->GetOrCreateHandle(), InputTextureHandle, OutputTextureDesc, OutputIndex, Mode=Settings->GetMode()](FRHICommandListImmediate& RHICmdList)
 			{
 				LLM_SCOPE_BYTAG(PCG);
@@ -185,10 +187,21 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 					if (FPCGDownsampleTextureContext* Context = SharedContext.Get())
 					{
 						Context->TextureOutputInfo[OutputIndex].OutputHandle = OutputTextureExported;
-						Context->bIsPaused = false;
+						++Context->NumCompletedRenderCommands;
+
+						if (Context->NumCompletedRenderCommands >= Context->NumSubmittedRenderCommands)
+						{
+							Context->bIsPaused = false;
+						}
 					}
 				});
 			});
+		}
+
+		if (Context->NumSubmittedRenderCommands == 0)
+		{
+			// No valid data, nothing to be done, finish execution.
+			return true;
 		}
 
 		Context->bSubmittedRenderCommands = true;

@@ -65,6 +65,9 @@ public:
 	bool bSubmittedRenderCommands = false;
 	bool bCreatedOutputData = false;
 
+	int32 NumSubmittedRenderCommands = 0;
+	int32 NumCompletedRenderCommands = 0;
+
 	struct FTextureOutputInfo
 	{
 		TRefCountPtr<IPooledRenderTarget> OutputHandle;
