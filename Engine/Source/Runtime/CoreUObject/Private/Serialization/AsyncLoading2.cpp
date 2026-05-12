@@ -6525,20 +6525,8 @@ void FEventLoadNode2::ParallelLoadingWork(FAsyncLoadingThreadState2* InParentSta
 	// to this package if they don't belong to any other package.
 	ThreadContext.AsyncPackage = Package;
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	Verse::FIOContext Context = Verse::FIOContext::CreateForManualStackScanning();
-	Context.SetIsInManuallyEmptyStack(false);
-	Verse::FRunningContext RunningContext = Context.AcquireAccessForManualStackScanning();
-#endif
-
 	EEventLoadNodeExecutionResult Result = Execute(LocalThreadState);
 	check(Result == EEventLoadNodeExecutionResult::Complete);
-
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	RunningContext.RelinquishAccessForManualStackScanning();
-	Context.SetIsInManuallyEmptyStack(true);
-	Context.ReleaseForManualStackScanning();
-#endif
 
 	ThreadContext.AsyncPackage = nullptr;
 
@@ -6575,7 +6563,11 @@ void FEventLoadNode2::Fire(FAsyncLoadingThreadState2* ThreadState)
 				TEXT("ParallelLoadingWork"),
 				[this, ParentState = ThreadState]()
 				{
+#if WITH_VERSE_VM
+					Verse::FRunningContext::Create([this, ParentState](Verse::FRunningContext Context) { ParallelLoadingWork(ParentState); });
+#else
 					ParallelLoadingWork(ParentState);
+#endif
 
 					FGCCSyncObject::Get().UnlockAsync(bShouldLock);
 				}

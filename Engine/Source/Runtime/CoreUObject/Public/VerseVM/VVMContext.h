@@ -208,7 +208,13 @@ struct FIOContext : FContext
 	// Create the context for this thread and run some code in it without heap access. You can only have one
 	// context created per thread.
 	template <typename TFunc>
-	static decltype(auto) Create(AUTORTFM_IMPLICIT_DISABLE const TFunc& Func, EContextHeapRole HeapRole = EContextHeapRole::Mutator);
+	static void Create(AUTORTFM_IMPLICIT_DISABLE const TFunc& Func, EContextHeapRole HeapRole = EContextHeapRole::Mutator)
+	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		FIOContext Context(FContextImpl::ClaimOrAllocateContext(HeapRole), EIsInHandshake::No);
+		Func(Context);
+		Context.GetImpl()->ReleaseContext();
+	}
 
 	template <typename TFunc>
 	void AcquireAccess(AUTORTFM_IMPLICIT_DISABLE const TFunc& Func) const;
@@ -303,34 +309,9 @@ protected:
 	}
 
 private:
-	friend struct FIOContextScope;
-
 	friend struct FRunningContext;
 
 	FIOContext(const FRunningContext& Other);
-};
-
-struct FIOContextScope
-{
-	explicit FIOContextScope(EContextHeapRole HeapRole = EContextHeapRole::Mutator)
-		: Context{FContextImpl::ClaimOrAllocateContext(HeapRole), EIsInHandshake::No}
-	{
-	}
-
-	FIOContextScope(const FIOContext&) = delete;
-
-	FIOContextScope& operator=(const FIOContextScope&) = delete;
-
-	FIOContextScope(FIOContextScope&&) = delete;
-
-	FIOContextScope& operator=(FIOContextScope&&) = delete;
-
-	~FIOContextScope()
-	{
-		Context.GetImpl()->ReleaseContext();
-	}
-
-	FIOContext Context;
 };
 
 class FPackageScope
@@ -910,14 +891,6 @@ inline FIOContext::FIOContext(const FRunningContext& Other)
 	: FContext(Other)
 {
 	checkSlow(!GetImpl()->HasAccess());
-}
-
-template <typename TFunc>
-decltype(auto) FIOContext::Create(const TFunc& Func, EContextHeapRole HeapRole)
-{
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-	FIOContextScope Scope{HeapRole};
-	return Func(Scope.Context);
 }
 
 template <typename TFunc>

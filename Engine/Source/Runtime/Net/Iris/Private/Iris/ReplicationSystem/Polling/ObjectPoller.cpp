@@ -25,6 +25,8 @@
 
 #include "Tasks/Task.h"
 
+#include "VerseVM/VVMContext.h"
+
 namespace UE::Net::Private
 {
 namespace CVars
@@ -237,7 +239,19 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 				TasksToComplete.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &Data]()
 					{
 						FReplicationPollTask NewTask = FReplicationPollTask(this, Data, ReplicationSystemInternal);
-						NewTask.DoTask();
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+						if (IsInGameThread())
+#endif
+						{
+							NewTask.DoTask();
+						}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+						else
+						{
+							// Acquire Verse heap access in case the property data to be copied includes VCell references.
+							Verse::FRunningContext::Create([&NewTask](Verse::FRunningContext Context) { NewTask.DoTask(); });
+						}
+#endif
 					}
 				));
 			}

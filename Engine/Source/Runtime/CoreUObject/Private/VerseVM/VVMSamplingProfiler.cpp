@@ -155,45 +155,45 @@ void FSamplingProfiler::Start()
 
 uint32 FSamplingProfiler::Run()
 {
-	FIOContextScope ContextScope;
-	bIsRunning = true;
-	while (true)
-	{
-		UE::FEventCountToken Token = WaitEvent.PrepareWait();
-		if (bStopRequested)
+	FIOContext::Create([this](FIOContext Context) {
+		bIsRunning = true;
+		while (true)
 		{
-			break;
-		}
-
-		if (bPauseRequested)
-		{
-			WaitEvent.Wait(Token);
-			continue;
-		}
-
-		FPlatformProcess::Sleep(1.0f / 1000.0f);
-
-		TArray<FContextImpl*> Snapshot;
-		{
-			UE::TUniqueLock Lock(FContextImpl::LiveAndFreeContextsMutex);
-			Snapshot = FContextImpl::LiveContexts->Array();
-		}
-		for (FContextImpl* Impl : Snapshot)
-		{
-			if (Impl->NativeFrame() != nullptr)
+			UE::FEventCountToken Token = WaitEvent.PrepareWait();
+			if (bStopRequested)
 			{
-				// TODO: This samples each context... but blocks on handshake which
-				// drops our sample ~1ms rate per context We really need to request all
-				// handshakes at once and then wait for them but we need to be careful
-				// not to lock around 'HandshakeMutex'
-				SampleRequested.store(true, std::memory_order_seq_cst);
-				FRunningContext Context(Impl, EIsInHandshake::No);
-				ContextScope.Context.PairHandshake(
-					Context, [](FHandshakeContext HandshakeContext) {});
+				break;
+			}
+
+			if (bPauseRequested)
+			{
+				WaitEvent.Wait(Token);
+				continue;
+			}
+
+			FPlatformProcess::Sleep(1.0f / 1000.0f);
+
+			TArray<FContextImpl*> Snapshot;
+			{
+				UE::TUniqueLock Lock(FContextImpl::LiveAndFreeContextsMutex);
+				Snapshot = FContextImpl::LiveContexts->Array();
+			}
+			for (FContextImpl* Impl : Snapshot)
+			{
+				if (Impl->NativeFrame() != nullptr)
+				{
+					// TODO: This samples each context... but blocks on handshake which
+					// drops our sample ~1ms rate per context We really need to request all
+					// handshakes at once and then wait for them but we need to be careful
+					// not to lock around 'HandshakeMutex'
+					SampleRequested.store(true, std::memory_order_seq_cst);
+					FRunningContext LiveContext(Impl, EIsInHandshake::No);
+					Context.PairHandshake(LiveContext, [](FHandshakeContext HandshakeContext) {});
+				}
 			}
 		}
-	}
-	bIsRunning = false;
+		bIsRunning = false;
+	});
 	return 0;
 }
 
