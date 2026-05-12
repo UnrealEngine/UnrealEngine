@@ -288,6 +288,7 @@ struct FLayeredMoveInstance
 
 	UE_API FLayeredMoveInstance Clone() const;
 	UScriptStruct* GetDataStructType() const { return InstanceMoveData->GetScriptStruct(); }
+	const FLayeredMoveInstancedData* GetMoveData() const { return InstanceMoveData.Get(); }
 	void AddReferencedObjects(FReferenceCollector& Collector) const { InstanceMoveData->AddReferencedObjects(Collector); } 
 
 	UE_API void NetSerialize(FArchive& Ar);

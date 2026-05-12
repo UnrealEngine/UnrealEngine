@@ -1020,13 +1020,8 @@ void UMoverComponent::RequestStopMovement()
 	// Todo when stop movement function is implemented
 }
 
-void UMoverComponent::PreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd)
+void UMoverComponent::FlushPendingMoveRegistrations()
 {
-	if (OnPreSimulationTick.IsBound())
-	{
-		OnPreSimulationTick.Broadcast(TimeStep, InputCmd);
-	}
-
 	for (const TSubclassOf<ULayeredMoveLogic>& PendingRegistrantClass : MovesPendingRegistration)
 	{
 		TObjectPtr<ULayeredMoveLogic> RegisteredMove = NewObject<ULayeredMoveLogic>(this, PendingRegistrantClass);
@@ -1042,13 +1037,23 @@ void UMoverComponent::PreSimulationTick(const FMoverTimeStep& TimeStep, const FM
 				{
 					return true;
 				}
-				
+
 				return false;
 			});
 	}
-	
+
 	MovesPendingRegistration.Empty();
 	MovesPendingUnregistration.Empty();
+}
+
+void UMoverComponent::PreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd)
+{
+	if (OnPreSimulationTick.IsBound())
+	{
+		OnPreSimulationTick.Broadcast(TimeStep, InputCmd);
+	}
+
+	FlushPendingMoveRegistrations();
 }
 
 void UMoverComponent::UpdateCachedFrameState(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)

@@ -250,6 +250,11 @@ public:
 	TObjectPtr<UMovementMixer> MovementMixer;
 
 	MOVER_API const TArray<TObjectPtr<ULayeredMoveLogic>>* GetRegisteredMoves() const;
+
+	// Flushes MovesPendingRegistration and MovesPendingUnregistration into RegisteredMoves.
+	// Extracted so async backends (e.g. ChaosMover) can drive registration without calling
+	// the full PreSimulationTick, which is intended for the synchronous path only.
+	MOVER_API void FlushPendingMoveRegistrations();
 	
 	/** Registers layered move logic */
 	template <typename MoveT UE_REQUIRES(std::is_base_of_v<ULayeredMoveLogic, MoveT>)>
