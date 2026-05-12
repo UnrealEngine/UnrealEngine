@@ -12,6 +12,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Engine/Level.h"
 
 void UTedsActorFolderSyncFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& InDataStorage)
 {
@@ -100,13 +101,36 @@ void UTedsActorFolderSyncFactory::RegisterMiscQueries(UE::Editor::DataStorage::I
 	InDataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync FFolder from ActorFolder"),
-			FProcessor(EQueryTickPhase::PrePhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
+			FProcessor(EQueryTickPhase::PrePhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[this](RowHandle RowHandle, const FTypedElementUObjectColumn& ObjectColumn, FFolderCompatibilityColumn& FolderColumn)
 			{
 				if (UActorFolder* ActorFolder = Cast<UActorFolder>(ObjectColumn.Object.Get(true)))
 				{
 					FolderColumn.Folder = ActorFolder->GetFolder();
+				}
+			}
+		)
+		.Where(TColumn<FFolderTag>() && TColumn<FTypedElementSyncFromWorldTag>())
+		.Compile()
+	);
+	
+	InDataStorage.RegisterQuery(
+		Select(
+			TEXT("Add level column to folder row"),
+			FProcessor(EQueryTickPhase::DuringPhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[this](IQueryContext& Context, RowHandle RowHandle, FFolderCompatibilityColumn& FolderColumn)
+			{
+				UObject* RootObj = FolderColumn.Folder.GetRootObjectPtr();
+					
+				if (ULevel* OwningLevel = Cast<ULevel>(RootObj))
+				{
+					Context.AddColumn(RowHandle, FTypedElementLevelColumn{.Level = OwningLevel});
+				}
+				else
+				{
+					Context.RemoveColumns<FTypedElementLevelColumn>(RowHandle);
 				}
 			}
 		)

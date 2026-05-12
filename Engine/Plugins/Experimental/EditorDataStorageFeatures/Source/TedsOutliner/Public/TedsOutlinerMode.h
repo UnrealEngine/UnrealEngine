@@ -50,6 +50,10 @@ public:
 	UE_API virtual bool ShowStatusBar() const override;
 	UE_API virtual void BindCommands(const TSharedRef<FUICommandList>& OutCommandList) override;
 	UE_API virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
+	UE_API virtual bool CanDelete() const override;
+	UE_API virtual bool CanCut() const override;
+	UE_API virtual bool CanCopy() const override;
+	UE_API virtual bool CanPaste() const override;
 	/* end ISceneOutlinerMode interface */
 
 	UE_API int32 GetFilteredRowCount() const;
