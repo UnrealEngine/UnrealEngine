@@ -11,6 +11,8 @@
 
 #include "Implementations/PVCarve.h"
 
+#include "PVCommon.h"
+
 #define LOCTEXT_NAMESPACE "PVManualEditSettings"
 
 #if WITH_EDITOR
@@ -23,6 +25,16 @@ FName UPVManualEditSettings::GetDefaultNodeName() const
 FText UPVManualEditSettings::GetNodeTooltipText() const
 {
 	return FText::FromString("Manual Edit");
+}
+
+FLinearColor UPVManualEditSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVManualEditSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
 }
 
 #endif

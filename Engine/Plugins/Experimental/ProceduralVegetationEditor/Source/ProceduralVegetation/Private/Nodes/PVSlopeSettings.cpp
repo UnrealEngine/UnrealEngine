@@ -7,10 +7,22 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVSlope.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVSlopeSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVSlopeSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVSlopeSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVSlopeSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Slope"); 

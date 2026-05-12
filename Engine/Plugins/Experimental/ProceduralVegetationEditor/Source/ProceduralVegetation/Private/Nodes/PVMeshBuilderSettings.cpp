@@ -24,6 +24,17 @@
 #define LOCTEXT_NAMESPACE "PVMeshBuilderSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVMeshBuilderSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Mesh;
+}
+
+FText UPVMeshBuilderSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Mesh;
+}
+
+
 FText UPVMeshBuilderSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Mesh Builder"); 

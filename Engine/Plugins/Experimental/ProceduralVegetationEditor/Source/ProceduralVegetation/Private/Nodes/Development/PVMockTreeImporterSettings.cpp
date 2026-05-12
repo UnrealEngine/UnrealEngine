@@ -7,10 +7,22 @@
 #include "DataTypes/PVGrowthData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Tests/PVMockTree.h"
+#include "PVCommon.h"
  
 #define LOCTEXT_NAMESPACE "PVMockTreeImporterSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVMockTreeImporterSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Development;
+}
+
+FText UPVMockTreeImporterSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Development;
+}
+
+
 FName UPVMockTreeImporterSettings::GetDefaultNodeName() const 
 { 
 	return FName(TEXT("ProceduralVegetationMockTreeImporter")); 

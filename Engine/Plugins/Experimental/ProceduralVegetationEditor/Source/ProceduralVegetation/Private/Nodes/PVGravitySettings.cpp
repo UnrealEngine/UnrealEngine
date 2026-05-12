@@ -7,10 +7,22 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVGravity.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVGravitySettings"
 
 #if WITH_EDITOR
+FLinearColor UPVGravitySettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVGravitySettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVGravitySettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Gravity"); 

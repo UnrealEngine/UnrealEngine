@@ -12,6 +12,7 @@
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVDistributionHelper.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVGraftPaletteSettings"
 
@@ -24,6 +25,17 @@ UPVGraftPaletteSettings::UPVGraftPaletteSettings()
 }
 
 #if WITH_EDITOR
+FLinearColor UPVGraftPaletteSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Growth;
+}
+
+FText UPVGraftPaletteSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Growth;
+}
+
+
 FText UPVGraftPaletteSettings::GetDefaultNodeTitle() const
 {
 	return LOCTEXT("NodeTitle", "Graft Palette");

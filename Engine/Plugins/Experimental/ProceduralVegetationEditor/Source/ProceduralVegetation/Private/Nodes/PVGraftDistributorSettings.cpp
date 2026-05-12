@@ -14,6 +14,17 @@
 #define LOCTEXT_NAMESPACE "PVGraftDistributorSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVGraftDistributorSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Growth;
+}
+
+FText UPVGraftDistributorSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Growth;
+}
+
+
 
 FText UPVGraftDistributorSettings::GetDefaultNodeTitle() const
 {

@@ -6,10 +6,22 @@
 #include "Data/PCGBasePointData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVRotateBranchesSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVRotateBranchesSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVRotateBranchesSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVRotateBranchesSettings::GetDefaultNodeTitle() const
 {
 	return LOCTEXT("NodeTitle", "RotateBranches");

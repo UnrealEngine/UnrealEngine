@@ -7,10 +7,22 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVScale.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVScaleSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVScaleSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVScaleSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVScaleSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Scale"); 

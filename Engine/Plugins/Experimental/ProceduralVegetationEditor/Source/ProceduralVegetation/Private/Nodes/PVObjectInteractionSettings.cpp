@@ -8,6 +8,7 @@
 #include "Helpers/PVUtilities.h"
 
 #include "Implementations/PVObjectInteraction.h"
+#include "PVCommon.h"
 
 FPCGDataTypeIdentifier UPVObjectInteractionSettings::GetInputPinTypeIdentifier() const
 {
@@ -61,3 +62,16 @@ bool FPVObjectInteractionElement::ExecuteInternal(FPCGContext* InContext) const
 
 	return true;
 }
+
+#if WITH_EDITOR
+FLinearColor UPVObjectInteractionSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVObjectInteractionSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+#endif

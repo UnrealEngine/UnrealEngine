@@ -53,6 +53,17 @@ void UPVGrowerSettings::PostLoad()
 }
 
 #if WITH_EDITOR
+FLinearColor UPVGrowerSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Growth;
+}
+
+FText UPVGrowerSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Growth;
+}
+
+
 FText UPVGrowerSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Grower"); 

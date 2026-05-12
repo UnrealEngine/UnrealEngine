@@ -16,6 +16,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 #include "GeometryCollection/GeometryCollectionUtility.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVExtractFromImageSettings"
 
@@ -342,13 +343,23 @@ UPVExtractFromImageSettings::UPVExtractFromImageSettings()
 }
 
 #if WITH_EDITOR
+FLinearColor UPVExtractFromImageSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::InputOutput;
+}
+
+FText UPVExtractFromImageSettings::GetCategoryOverride() const
+{
+	return PV::Categories::InputOutput;
+}
+
 FText UPVExtractFromImageSettings::GetDefaultNodeTitle() const
-{ 
-	return LOCTEXT("NodeTitle", "Extract from Image"); 
+{
+	return LOCTEXT("NodeTitle", "Extract from Image");
 }
 
 FText UPVExtractFromImageSettings::GetNodeTooltipText() const
-{	
+{
 	return FText::GetEmpty();
 }
 #endif

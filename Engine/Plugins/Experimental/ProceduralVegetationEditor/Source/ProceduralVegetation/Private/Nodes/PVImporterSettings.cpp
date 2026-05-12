@@ -14,6 +14,7 @@
 #include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVJSONHelper.h"
 #include "Misc/Paths.h"
+#include "PVCommon.h"
  
 UPVImporterSettings::UPVImporterSettings()
 {
@@ -24,6 +25,18 @@ UPVImporterSettings::UPVImporterSettings()
 	}
 #endif
 }
+
+#if WITH_EDITOR
+FLinearColor UPVImporterSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Development;
+}
+
+FText UPVImporterSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Development;
+}
+#endif
  
 TArray<FPCGPinProperties> UPVImporterSettings::InputPinProperties() const
 {

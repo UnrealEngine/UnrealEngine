@@ -12,8 +12,8 @@ class UPVDistributionBaseSettings : public UPVBaseSettings
 
 public:
 #if WITH_EDITOR
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("7BF851FF"))); }
-	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryDistributionSettingsLabel", "Distribution Settings"); }
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetCategoryOverride() const override;
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::None }; }
 #endif
 };
