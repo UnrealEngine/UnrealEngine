@@ -265,7 +265,7 @@ static FAutoConsoleCommandWithWorldAndArgs CmdNavMeshDrawDistance(
 		}
 	));
 
-#if !UE_BUILD_SHIPPING
+#if WITH_RECAST && !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpNavMeshMemory(
 	TEXT("ai.debug.nav.DumpNavMeshMemory"),
 	TEXT("Dumps detailed tile memory usage statistics for all active navmeshes."),
@@ -288,7 +288,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpNavMeshMemory(
 			}
 		}
 	));
-#endif // !UE_BUILD_SHIPPING
+#endif // WITH_RECAST && !UE_BUILD_SHIPPING
 
 FVector::FReal ARecastNavMesh::DrawDistanceSq = 0.;
 float ARecastNavMesh::MinimumSizeForChaosNavMeshInfluenceSq = 0.0f;
@@ -3242,8 +3242,8 @@ void ARecastNavMesh::OnNavMeshGenerationFinished()
 	}
 }
 
-#if !UE_BUILD_SHIPPING
-uint32 ARecastNavMesh::LogMemUsed() const 
+#if WITH_RECAST && !UE_BUILD_SHIPPING
+uint32 ARecastNavMesh::LogMemUsed() const
 {
 	const uint32 SuperMemUsed = Super::LogMemUsed();
 
@@ -3604,7 +3604,7 @@ void ARecastNavMesh::DumpDetailedMemoryStats() const
 	UE_LOGF(LogNavigation, Display, "%ls: Recast not available.", *GetName());
 #endif // WITH_RECAST
 }
-#endif // !UE_BUILD_SHIPPING
+#endif // WITH_RECAST && !UE_BUILD_SHIPPING
 
 uint16 ARecastNavMesh::GetDefaultForbiddenFlags() const
 {
