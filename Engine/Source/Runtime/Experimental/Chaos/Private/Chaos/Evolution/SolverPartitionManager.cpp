@@ -16,8 +16,8 @@ namespace Chaos
 		int32 Chaos_SolverPartitionManager_ParallelSolve = -1;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerParallelMode(TEXT("p.Chaos.Solver.PartitionManager.ParallelSolve"), Chaos_SolverPartitionManager_ParallelSolve, TEXT("Execute the constraint solver in parallel, -1: default (i.e. off without partitioning, on with partitioning), 0: off, 1: on (task-graph parallel)."), ECVF_Cheat);
 
-		int32 Chaos_SolverPartitionManager_BatchSize = 200;
-		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerBatchSize(TEXT("p.Chaos.Solver.PartitionManager.BatchSize"), Chaos_SolverPartitionManager_BatchSize, TEXT("Number of constraints per solver batch."));
+		int32 Chaos_SolverPartitionManager_MinBatchSize = 200;
+		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerBatchSize(TEXT("p.Chaos.Solver.PartitionManager.MinBatchSize"), Chaos_SolverPartitionManager_MinBatchSize, TEXT("Minimum number of constraints or bodies per solver batch."));
 
 		int32 Chaos_SolverPartitionManager_MinConstraintsForColoring = 1000;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerMinConstraintsForColoring(TEXT("p.Chaos.Solver.PartitionManager.MinConstraintsForColoring"), Chaos_SolverPartitionManager_MinConstraintsForColoring, TEXT("Minimum number of constraints per constraint type needed to activate coloring."));
@@ -206,7 +206,7 @@ namespace Chaos
 				ConstraintsBatchIndices.SetNum(ColorStartIndices.Num());
 
 				const int32 NumConstraints = Container.GetNumConstraints();
-				const int32 MinConstraintsPerTask = CVars::Chaos_SolverPartitionManager_BatchSize;
+				const int32 MinConstraintsPerTask = CVars::Chaos_SolverPartitionManager_MinBatchSize;
 				const int32 NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 1;
 
 				for (int32 SerialIndex = 0; SerialIndex < ColorStartIndices.Num(); ++SerialIndex)
@@ -225,7 +225,7 @@ namespace Chaos
 					const int32 SerialEndIndex = SerialIndex < (ColorStartIndices.Num() - 1) ? (ColorStartIndices[SerialIndex + 1]) : (NumConstraints);
 					const int32 NumConstraintsPerParallelBatch = SerialEndIndex - SerialStartIndex;
 					const int32 ConstraintsByTask = FMath::Max(FMath::DivideAndRoundUp(NumConstraintsPerParallelBatch, NumWorkerThreads), MinConstraintsPerTask);
-					const int32 NumConstraintBatches = FMath::DivideAndRoundUp(NumConstraintsPerParallelBatch, ConstraintsByTask);
+					const int32 NumConstraintBatches = FMath::Max(FMath::DivideAndRoundUp(NumConstraintsPerParallelBatch, ConstraintsByTask), 1);
 
 					ConstraintsBatchIndices[SerialIndex].Reset(NumConstraintBatches);
 

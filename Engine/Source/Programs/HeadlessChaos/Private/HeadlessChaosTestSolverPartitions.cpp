@@ -37,7 +37,7 @@ namespace ChaosTest
 			GraphColoring_EditorDefault = CVarGraphColoring->GetInt();
 			CVarGraphColoring->Set(GraphColoring_UnitTestDefault);
 
-			CVarBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.BatchSize"), false);
+			CVarBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.MinBatchSize"), false);
 			check(CVarBatchSize && CVarBatchSize->IsVariableInt());
 			BatchSize_EditorDefault = CVarBatchSize->GetInt();
 			CVarBatchSize->Set(BatchSize_UnitTestDefault);
@@ -46,6 +46,9 @@ namespace ChaosTest
 			check(CVarMinConstraintsForColoring && CVarMinConstraintsForColoring->IsVariableInt());
 			MinConstraintsForColoring_EditorDefault = CVarMinConstraintsForColoring->GetInt();
 			CVarMinConstraintsForColoring->Set(MinConstraintsForColoring_UnitTestDefault);
+
+			// Make sure the hard-coded default for partitioning is off (0).
+			EXPECT_EQ(GraphColoring_EditorDefault, 0);
 		}
 
 		void TearDown()
@@ -335,7 +338,7 @@ namespace ChaosTest
 			GraphColoring_EditorDefault = CVarGraphColoring->GetInt();
 			CVarGraphColoring->Set(GraphColoring_UnitTestDefault);
 
-			CVarBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.BatchSize"), false);
+			CVarBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.MinBatchSize"), false);
 			check(CVarBatchSize && CVarBatchSize->IsVariableInt());
 			BatchSize_EditorDefault = CVarBatchSize->GetInt();
 			CVarBatchSize->Set(BatchSize_UnitTestDefault);
@@ -343,7 +346,11 @@ namespace ChaosTest
 			CVarMinConstraintsForColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.MinConstraintsForColoring"), false);
 			check(CVarMinConstraintsForColoring && CVarMinConstraintsForColoring->IsVariableInt());
 			MinConstraintsForColoring_EditorDefault = CVarMinConstraintsForColoring->GetInt();
-			CVarMinConstraintsForColoring->Set(MinConstraintsForColoring_UnitTestDefault);
+			CVarMinConstraintsForColoring->Set(MinConstraintsForColoring_UnitTestDefault);			
+			
+			// Make sure the hard-coded default for partitioning is off (0) and parallel solver tied to partitioning (-1).
+			EXPECT_EQ(GraphColoring_EditorDefault, 0);
+			EXPECT_EQ(ParallelSolve_EditorDefault, -1);
 		}
 
 		void TearDown()
