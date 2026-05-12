@@ -31,7 +31,7 @@ public:
  * Output(s): vector sampler
  *
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowCombineFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

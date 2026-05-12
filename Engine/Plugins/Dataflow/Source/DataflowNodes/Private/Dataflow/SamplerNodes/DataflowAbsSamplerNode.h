@@ -41,7 +41,7 @@ public:
 /**
  * Output an abs float sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowAbsSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

@@ -49,7 +49,7 @@ public:
 /**
  * Output an Remap float sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowRemapFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

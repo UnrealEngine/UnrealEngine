@@ -36,7 +36,7 @@ public:
 /**
 * Max sampler results together
 */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowMaxSamplerNode : public FDataflowMultiInputSamplerNodeBase
 {
 	GENERATED_USTRUCT_BODY()

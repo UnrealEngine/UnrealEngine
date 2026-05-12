@@ -25,7 +25,7 @@ public:
 /**
  * Output a uniform float sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowUniformFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
@@ -62,7 +62,7 @@ public:
 /**
  * Output a uniform vector sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowUniformVectorSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

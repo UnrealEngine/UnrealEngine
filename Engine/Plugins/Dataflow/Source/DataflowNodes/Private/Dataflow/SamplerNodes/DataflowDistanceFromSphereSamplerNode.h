@@ -29,7 +29,7 @@ public:
  * Output(s): for every sampled point the distance from the input sphere
  * 
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowDistanceFromSphereFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

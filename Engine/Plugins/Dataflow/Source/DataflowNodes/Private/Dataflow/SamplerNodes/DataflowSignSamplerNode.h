@@ -41,7 +41,7 @@ public:
 /**
  * Output an Sign float sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowSignSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

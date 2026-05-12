@@ -32,7 +32,7 @@ public:
 /**
  * Output a Perlin Noise float sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowPerlinNoiseFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
@@ -76,7 +76,7 @@ public:
 /**
  * Output a Perlin Noise vector sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowPerlinNoiseVectorSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

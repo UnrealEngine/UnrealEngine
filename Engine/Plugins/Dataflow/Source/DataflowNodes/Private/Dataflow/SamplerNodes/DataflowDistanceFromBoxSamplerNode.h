@@ -29,7 +29,7 @@ public:
  * Output(s): for every sampled point the distance from the input box
  * 
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowDistanceFromBoxFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

@@ -7,9 +7,6 @@
 
 #include "DataflowfBmSamplerNode.generated.h"
 
-/***********************************************************************************************************************
- * No Input Sampler nodes
- ***********************************************************************************************************************/
 USTRUCT()
 struct FDataflowfBmFloatSampler : public FDataflowFloatSamplerBase
 {
@@ -46,9 +43,9 @@ public:
 };
 
 /**
- * Output a Perlin Noise float sampler
+ * Output a fBm Noise float sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowfBmFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
@@ -105,7 +102,7 @@ public:
 /**
  * Output a fBm vector sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowfBmVectorSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

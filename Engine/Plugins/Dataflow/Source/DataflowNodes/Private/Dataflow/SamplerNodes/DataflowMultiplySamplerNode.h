@@ -35,7 +35,7 @@ public:
 /**
 * Multiply sampler results together
 */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowMultiplySamplerNode : public FDataflowMultiInputSamplerNodeBase
 {
 	GENERATED_USTRUCT_BODY()

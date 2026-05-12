@@ -45,7 +45,7 @@ public:
 /**
  * Output a Turbulence float sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowTurbulenceFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

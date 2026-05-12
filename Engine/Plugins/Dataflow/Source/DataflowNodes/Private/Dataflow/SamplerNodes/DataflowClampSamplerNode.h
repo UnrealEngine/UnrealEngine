@@ -32,7 +32,7 @@ public:
 /**
  * Output an Clamp float sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowClampFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

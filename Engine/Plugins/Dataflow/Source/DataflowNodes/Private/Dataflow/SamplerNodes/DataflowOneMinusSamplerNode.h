@@ -24,7 +24,7 @@ public:
 /**
  * Output an OneMinus float sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowOneMinusFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

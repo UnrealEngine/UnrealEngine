@@ -30,7 +30,7 @@ public:
  * Output(s): for every sampled point the distance from the input plane
  * 
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowDistanceFromPlaneFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
