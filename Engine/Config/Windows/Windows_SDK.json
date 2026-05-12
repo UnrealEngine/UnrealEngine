@@ -50,12 +50,8 @@
 	],
 	"MinimumIntelOneApiVersion": "2025.3.0",
 
-	"//04.1": "Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64 -- Only LTSC versions of MSVC should be suggested",
-	"//04.2": "Microsoft.VisualStudio.Component.VC.14.50.18.0.ATL -- Match version of MSVC",
 	"VisualStudioSuggestedComponents": [
 		"Microsoft.Net.Component.4.6.2.TargetingPack",
-		"Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64",
-		"Microsoft.VisualStudio.Component.VC.14.50.18.0.ATL",
 		"Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
 		"Microsoft.VisualStudio.Component.Windows11SDK.22621",
 		"Microsoft.VisualStudio.Component.VC.Llvm.Clang",
@@ -71,19 +67,25 @@
 		"Microsoft.VisualStudio.Workload.NativeCrossPlat"
 	],
 
+	"//04.1": "Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 -- Only LTSC versions of MSVC should be suggested",
+	"//04.2": "Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL -- Match version of MSVC",
 	"VisualStudio2022SuggestedComponents": [
+		"Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64",
+		"Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL"
 	],
 
+	"//05.1": "Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64 -- Only LTSC versions of MSVC should be suggested",
+	"//05.2": "Microsoft.VisualStudio.Component.VC.14.50.18.0.ATL -- Match version of MSVC",
 	"VisualStudio2026SuggestedComponents": [
 		"Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64",
-		"Microsoft.VisualStudio.Component.VC.14.50.18.0.ATL",
+		"Microsoft.VisualStudio.Component.VC.14.50.18.0.ATL"
 	],
 
 	"MinimumVisualStudio2022Version": "17.8",
 	"MinimumVisualStudio2026Version": "18.0",
 
-	"//05.1": "X64 -- 0xA00 = Win10",
-	"//05.2": "Arm64 -- 0xA00 = Win10",
+	"//06.1": "X64 -- 0xA00 = Win10",
+	"//06.2": "Arm64 -- 0xA00 = Win10",
 	"MinimumWindowsX64TargetVersion": "0xA00",
 	"MinimumWindowsArm64TargetVersion": "0xA00",
 
