@@ -27,15 +27,15 @@ if [ $UID -eq 0 ]; then
 		# now install stuff
 		yum install -y epel-release
 		yum install -y cmake3 make gcc-c++
-		yum install -y libXcursor-devel libXinerama-devel libxi-dev libXrandr-devel libXScrnSaver-devel libXi-devel mesa-libGL-devel mesa-libEGL-devel pulseaudio-libs-devel wayland-protocols-devel wayland-devel libxkbcommon-devel mesa-libwayland-egl-devel alsa-lib-devel libudev-devel
+		yum install -y libXcursor-devel libXinerama-devel libxi-dev libXrandr-devel libXScrnSaver-devel libXi-devel libXtst-devel mesa-libGL-devel mesa-libEGL-devel pulseaudio-libs-devel wayland-protocols-devel wayland-devel libxkbcommon-devel mesa-libwayland-egl-devel alsa-lib-devel libudev-devel
 	elif [ ${DISTRO} == "Rocky8" ]; then
 		yum install -y epel-release
 		yum install -y gcc gcc-c++ git-core make cmake \
 			alsa-lib-devel pulseaudio-libs-devel pipewire-devel libX11-devel \
 			libXext-devel libXrandr-devel libXcursor-devel libXfixes-devel \
-			libXi-devel libXScrnSaver-devel dbus-devel systemd-devel \
+			libXi-devel libXScrnSaver-devel libXtst-devel dbus-devel systemd-devel \
 			mesa-libGL-devel libxkbcommon-devel mesa-libGLES-devel \
-			mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libdrm-devel 
+			mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libdrm-devel
 
 	else
 		echo Unsupported distro ${DISTRO}
