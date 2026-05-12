@@ -65,6 +65,7 @@
 
 #include "FramePathResolver.h"
 #include "MetaHumanCommonDataUtils.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformance)
 
@@ -430,6 +431,46 @@ bool UMetaHumanPerformance::ShouldFilterControlRigAsset(const FAssetData& InAsse
 	constexpr bool bCheckInversion = true;
 	static FControlRigClassFilter Filter(bCheckSkeleton, bCheckAnimatable, bCheckInversion, nullptr);
 	return !Filter.MatchesFilter(InAssetData);
+}
+
+bool UMetaHumanPerformance::ShouldFilterVisualizationObject(const FAssetData& InAssetData)
+{
+	UE_SCOPED_TIMER(TEXT("ShouldFilterVisualizationObject"), LogMetaHumanPerformance, Display);
+
+	if (InAssetData.AssetClassPath == USkeletalMesh::StaticClass()->GetClassPathName())
+	{
+		return false;
+	}
+
+	if (InAssetData.AssetClassPath == UBlueprint::StaticClass()->GetClassPathName())
+	{
+		FString NativeParent;
+		if (InAssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, NativeParent))
+		{
+			static const FTopLevelAssetPath ParentAssetPath(TEXT("/Script/Engine"), TEXT("Actor"));
+
+			const FSoftClassPath SoftClass(NativeParent);
+			const FTopLevelAssetPath AsTopLevel = SoftClass.GetAssetPath();
+			if (ParentAssetPath == AsTopLevel)
+			{
+				const IAssetRegistry& Registry = IAssetRegistry::GetChecked();
+
+				TArray<FName> HardPackageDeps;
+
+				Registry.GetDependencies(InAssetData.PackageName, HardPackageDeps,
+										 UE::AssetRegistry::EDependencyCategory::Package,
+										 UE::AssetRegistry::FDependencyQuery { UE::AssetRegistry::EDependencyQuery::Hard });
+
+				const bool bDependsOnMHRuntime =
+					HardPackageDeps.Contains(FName(TEXT("/Script/MetaHumanSDKRuntime")));
+
+				return !bDependsOnMHRuntime;
+			}
+		}
+	}
+
+	// Returning true filters out the current Asset Data
+	return true;
 }
 
 void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)

@@ -225,7 +225,7 @@ public:
 	UPROPERTY()
 	TObjectPtr<class USkeletalMesh> VisualizationMesh;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (AllowedClasses = "/Script/Engine.SkeletalMesh, /Script/Engine.Blueprint"))
+	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (GetAssetFilter = "ShouldFilterVisualizationObject"))
 	TObjectPtr<class UObject> VisualizationObject;
 
 	/** Head movement type */
@@ -551,6 +551,9 @@ private:
 	/** Returns true if the given asset should be filtered out from the Control Rig asset picker. */
 	UFUNCTION()
 	static bool ShouldFilterControlRigAsset(const FAssetData& InAssetData);
+
+	UFUNCTION()
+	static bool ShouldFilterVisualizationObject(const FAssetData& InAssetData);
 
 #if WITH_EDITOR
 	FOnDataInputTypeChanged OnDataInputTypeChangedDelegate;
