@@ -35,6 +35,8 @@ namespace UE::Audio::Insights
 		UE_API void UpdateAudioMeters() const;
 		UE_API void ReactivateAudioMeters();
 
+		UE_API void SetSubmixEnvelopeFollowerEnabled(const FSubmixDashboardEntry& InSubmixDashboardEntry, const bool bInEnabled);
+
 		UE_API virtual void SortTable() override;
 
 		UE_API void HandleOnSubmixAdded(const uint32 InSubmixId);

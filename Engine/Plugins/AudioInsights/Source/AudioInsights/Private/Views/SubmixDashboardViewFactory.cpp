@@ -167,19 +167,33 @@ namespace UE::Audio::Insights
 					{
 						const bool bIsChecked = NewState == ECheckBoxState::Checked;
 
-						const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*InRowData);
+						// When the clicked row is part of the current multi-selection, the new state propagates to
+						// every selected row (bulk-enable after Shift+Click). Otherwise it only affects the clicked row.
+						TArray<TSharedPtr<IDashboardDataViewEntry>> EntriesToToggle;
 
-						SendSubmixEnvelopeFollowerCVar(bIsChecked, SubmixDashboardEntry);
-
-						if (bIsChecked)
+						if (FilteredEntriesListView.IsValid())
 						{
-							CheckedSubmixes.Emplace(SubmixDashboardEntry.SubmixId);
-							FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor);
+							const TArray<TSharedPtr<IDashboardDataViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
+
+							if (SelectedItems.Contains(InRowData.ToSharedPtr()))
+							{
+								EntriesToToggle = SelectedItems;
+							}
 						}
-						else
+
+						// Clicked row is not part of the current selection: toggle only that one row.
+						if (EntriesToToggle.IsEmpty())
 						{
-							CheckedSubmixes.Remove(SubmixDashboardEntry.SubmixId);
-							FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId);
+							EntriesToToggle.Emplace(InRowData.ToSharedPtr());
+						}
+
+						for (const TSharedPtr<IDashboardDataViewEntry>& Entry : EntriesToToggle)
+						{
+							if (Entry.IsValid())
+							{
+								const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
+								SetSubmixEnvelopeFollowerEnabled(SubmixDashboardEntry, bIsChecked);
+							}
 						}
 					})
 				]
@@ -257,11 +271,6 @@ namespace UE::Audio::Insights
 			AudioInsightsModule.GetTimingViewExtender().OnTimeControlMethodReset.AddSP(this, &FSubmixDashboardViewFactory::HandleOnTimeControlMethodReset);
 
 			DashboardWidget = FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs);
-
-			if (FilteredEntriesListView.IsValid())
-			{
-				FilteredEntriesListView->SetSelectionMode(ESelectionMode::Single);
-			}
 		}
 #if WITH_EDITOR
 		else
@@ -302,6 +311,24 @@ namespace UE::Audio::Insights
 
 		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsModule::GetChecked().GetTraceModule();
 		AudioInsightsTraceModule.ExecuteConsoleCommand(SubmixCommandStr);
+	}
+
+	void FSubmixDashboardViewFactory::SetSubmixEnvelopeFollowerEnabled(const FSubmixDashboardEntry& InSubmixDashboardEntry, const bool bInEnabled)
+	{
+		using namespace FSubmixDashboardViewFactoryPrivate;
+
+		SendSubmixEnvelopeFollowerCVar(bInEnabled, InSubmixDashboardEntry);
+
+		if (bInEnabled)
+		{
+			CheckedSubmixes.Emplace(InSubmixDashboardEntry.SubmixId);
+			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InSubmixDashboardEntry.SubmixId, InSubmixDashboardEntry.AudioMeterInfo, InSubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor);
+		}
+		else
+		{
+			CheckedSubmixes.Remove(InSubmixDashboardEntry.SubmixId);
+			FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(InSubmixDashboardEntry.SubmixId);
+		}
 	}
 
 	const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& FSubmixDashboardViewFactory::GetColumns() const

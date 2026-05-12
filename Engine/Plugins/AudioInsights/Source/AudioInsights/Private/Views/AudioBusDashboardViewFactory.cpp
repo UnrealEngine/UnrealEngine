@@ -184,19 +184,33 @@ namespace UE::Audio::Insights
 					{
 						const bool bIsChecked = NewState == ECheckBoxState::Checked;
 
-						const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*InRowData);
+						// When the clicked row is part of the current multi-selection, the new state propagates to
+						// every selected row (bulk-enable after Shift+Click). Otherwise it only affects the clicked row.
+						TArray<TSharedPtr<IDashboardDataViewEntry>> EntriesToToggle;
 
-						SendAudioBusEnvelopeFollowerCVar(bIsChecked, AudioBusDashboardEntry.AudioBusId);
-
-						if (bIsChecked)
+						if (FilteredEntriesListView.IsValid())
 						{
-							CheckedAudioBuses.Emplace(AudioBusDashboardEntry.AudioBusId);
-							FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
+							const TArray<TSharedPtr<IDashboardDataViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
+
+							if (SelectedItems.Contains(InRowData.ToSharedPtr()))
+							{
+								EntriesToToggle = SelectedItems;
+							}
 						}
-						else
+
+						// Clicked row is not part of the current selection: toggle only that one row.
+						if (EntriesToToggle.IsEmpty())
 						{
-							CheckedAudioBuses.Remove(AudioBusDashboardEntry.AudioBusId);
-							FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId);
+							EntriesToToggle.Emplace(InRowData.ToSharedPtr());
+						}
+
+						for (const TSharedPtr<IDashboardDataViewEntry>& Entry : EntriesToToggle)
+						{
+							if (Entry.IsValid())
+							{
+								const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
+								SetAudioBusEnvelopeFollowerEnabled(AudioBusDashboardEntry, bIsChecked);
+							}
 						}
 					})
 				]
@@ -345,11 +359,6 @@ namespace UE::Audio::Insights
 			[
 				FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs)
 			];
-
-			if (FilteredEntriesListView.IsValid())
-			{
-				FilteredEntriesListView->SetSelectionMode(ESelectionMode::Single);
-			}
 		}
 #if WITH_EDITOR
 		else
@@ -365,6 +374,24 @@ namespace UE::Audio::Insights
 		UpdateAudioMeters();
 
 		return DashboardWidget->AsShared();
+	}
+
+	void FAudioBusDashboardViewFactory::SetAudioBusEnvelopeFollowerEnabled(const FAudioBusDashboardEntry& InAudioBusDashboardEntry, const bool bInEnabled)
+	{
+		using namespace FAudioBusDashboardViewFactoryPrivate;
+
+		SendAudioBusEnvelopeFollowerCVar(bInEnabled, InAudioBusDashboardEntry.AudioBusId);
+
+		if (bInEnabled)
+		{
+			CheckedAudioBuses.Emplace(InAudioBusDashboardEntry.AudioBusId);
+			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InAudioBusDashboardEntry.AudioBusId, InAudioBusDashboardEntry.AudioMeterInfo, InAudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
+		}
+		else
+		{
+			CheckedAudioBuses.Remove(InAudioBusDashboardEntry.AudioBusId);
+			FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(InAudioBusDashboardEntry.AudioBusId);
+		}
 	}
 
 	const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& FAudioBusDashboardViewFactory::GetColumns() const
