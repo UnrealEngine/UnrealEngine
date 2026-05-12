@@ -453,6 +453,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 	SCOPED_AUTORELEASE_POOL;
 	if (MacApplication)
 	{
+		MacApplication->DismissAllMenusOnGameThread();
 		MacApplication->DeferEvent(Notification);
 	}
 }

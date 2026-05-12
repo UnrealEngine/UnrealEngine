@@ -527,7 +527,7 @@ public:
 	SLATE_API TSharedPtr<SWidget> GetMenuHostWidget() const;
 
 	/** Dismisses all open menus */
-	SLATE_API void DismissAllMenus();
+	SLATE_API virtual void DismissAllMenus() override;
 
 	/**
 	 * Dismisses a menu and all its children
