@@ -14,6 +14,18 @@
 
 class UBlendProfileStandalone;
 
+/** The space in which bone rotations are blended */
+UENUM(BlueprintType)
+enum class EBlendProfileRotationBlendSpace : uint8
+{
+	/** Blend bone rotations in local space */
+	LocalSpace	UMETA(DisplayName = "Local Space"),
+	/** Blend bone rotations in mesh space */
+	MeshSpace	UMETA(DisplayName = "Mesh Space"),
+	/** Blend bone rotations in root space (mesh space relative to the root bone) */
+	RootSpace	UMETA(DisplayName = "Root Space"),
+};
+
 USTRUCT(BlueprintInternalUseOnly)
 struct FAnimNode_BlendProfileLayeredBlend : public FAnimNode_Base
 {
@@ -34,9 +46,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config, meta = (PinHiddenByDefault))
 	TObjectPtr<UBlendProfileStandalone> BlendProfileAsset;
 
-	/** Whether to blend bone rotations in mesh space or in local space */
+	/** The space in which bone rotations are blended */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config, meta = (PinHiddenByDefault))
-	bool bMeshSpaceRotationBlend = false;
+	EBlendProfileRotationBlendSpace RotationBlendSpace = EBlendProfileRotationBlendSpace::LocalSpace;
+
+#if WITH_EDITORONLY_DATA
+	/** Whether to blend bone rotations in mesh space or in local space */
+	UE_DEPRECATED(5.8, "bMeshSpaceRotationBlend is deprecated, use RotationBlendSpace instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use RotationBlendSpace instead."))
+	bool bMeshSpaceRotationBlend_DEPRECATED = false;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config)
 	bool bCustomCurveBlending;
@@ -76,6 +95,16 @@ public:
 		, bBlendRootMotionBasedOnRootBone(true)
 	{
 	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+	// this is a requirement for clang to compile without warnings.
+	~FAnimNode_BlendProfileLayeredBlend() = default;
+	FAnimNode_BlendProfileLayeredBlend(const FAnimNode_BlendProfileLayeredBlend&) = default;
+	FAnimNode_BlendProfileLayeredBlend(FAnimNode_BlendProfileLayeredBlend&&) = default;
+	FAnimNode_BlendProfileLayeredBlend& operator=(const FAnimNode_BlendProfileLayeredBlend&) = default;
+	FAnimNode_BlendProfileLayeredBlend& operator=(FAnimNode_BlendProfileLayeredBlend&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// FAnimNode_Base interface
 	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;

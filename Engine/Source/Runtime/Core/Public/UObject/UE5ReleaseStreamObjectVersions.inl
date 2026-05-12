@@ -204,5 +204,8 @@ UE5_RELEASE_VERSION(RemovedSmartNameContainerPayload, 64)
 // Composite plugin: UCompositeDepthMeshComponent's default StaticMesh is no longer set on the CDO
 UE5_RELEASE_VERSION(CompositeDepthMeshDefaultRemovedFromCDO, 65)
 
+// Add RotationBlendSpace enum to FAnimNode_BlendProfileLayeredBlend, replacing bMeshSpaceRotationBlend
+UE5_RELEASE_VERSION(BlendProfileLayeredBlendRotationSpace, 66)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION
