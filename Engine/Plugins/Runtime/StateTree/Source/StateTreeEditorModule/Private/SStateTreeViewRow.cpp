@@ -1296,7 +1296,7 @@ FSlateColor SStateTreeViewRow::GetTitleColor(const float Alpha, const float Ligh
 
 		// @TODO: Dependency onto state centric to enable hierarchy driven colors. 
 		// Should instead be driven by view model.
-		if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(StateTreeViewModel.Get()).bEnableHierarchyDrivenColors)
+		if (UStateCentricViewSettings::IsStateCentricViewEnabled() && UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(StateTreeViewModel.Get()).bEnableHierarchyDrivenColors)
 		{
 			Color = StateTreeViewModel->GetHierarchyBasedBackgroundColor(State);
 		}
