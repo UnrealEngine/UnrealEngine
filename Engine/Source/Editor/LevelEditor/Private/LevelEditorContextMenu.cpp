@@ -646,6 +646,9 @@ void FLevelEditorContextMenu::RegisterElementContextMenu()
 			return;
 		}
 
+		const UTypedElementSelectionSet* Selection = LevelEditorContext->CurrentSelection;
+		int32 NumSelectedElements = ensure(Selection) ? Selection->GetNumSelectedElements() : 0;
+
 		// This menu will mostly follow FLevelEditorContextMenu::RegisterActorContextMenu as more support for
 		//  non-actors is added.
 
@@ -688,7 +691,41 @@ void FLevelEditorContextMenu::RegisterElementContextMenu()
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Actors.SnapObjectToView")
 			);
 
-			// TODO: Support piloting like we do for actors. This requires changes to viewport code.
+			// Add "pilot" action
+			if (NumSelectedElements == 1)
+			{
+				const FLevelViewportCommands& Actions = FLevelViewportCommands::Get();
+
+				TSharedPtr<SLevelViewport> Viewport = LevelEditorContext->LevelEditor.Pin()->GetActiveViewportInterface();
+				if (Viewport.IsValid())
+				{
+					FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
+
+					if (ViewportClient.IsPerspective() && !ViewportClient.IsLockedToCinematic())
+					{
+						FText ObjectName = LOCTEXT("UnknownPilotObject", "Unknown");
+						if (UObject* SelectedObject = Selection->GetTopSelectedObject())
+						{
+							ObjectName = FText::FromName(SelectedObject->GetFName());
+						}
+
+						if (Viewport->IsSelectedElementLocked())
+						{
+							Section.AddMenuEntry(
+								Actions.EjectActorPilot,
+								FText::Format(LOCTEXT("PilotElement_Stop", "Stop piloting '{0}'"), ObjectName)
+							);
+						}
+						else
+						{
+							Section.AddMenuEntry(
+								Actions.PilotSelectedActor,
+								FText::Format(LOCTEXT("PilotElement", "Pilot '{0}'"), ObjectName)
+							);
+						}
+					}
+				}
+			}
 		}
 
 		{

@@ -2,6 +2,9 @@
 
 #include "SActorPilotViewportToolbar.h"
 
+#include "Elements/Framework/TypedElementHandle.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxDefs.h"
 #include "Layout/Margin.h"
@@ -87,14 +90,31 @@ void SActorPilotViewportToolbar::Construct(const FArguments& InArgs)
 
 FText SActorPilotViewportToolbar::GetActiveText() const
 {
-	const AActor* Pilot = nullptr;
 	const TSharedPtr<SLevelViewport> ViewportPtr = Viewport.Pin();
-	if (ViewportPtr.IsValid())
+	if (!ViewportPtr.IsValid())
 	{
-		Pilot = ViewportPtr->GetLevelViewportClient().GetActiveActorLock().Get();
+		return FText();
 	}
 
-	return Pilot ? FText::Format(LOCTEXT("ActiveText", "Pilot Actor: {0} "), FText::FromString(Pilot->GetActorLabel())) : FText();
+	const FLevelEditorViewportClient& Client = ViewportPtr->GetLevelViewportClient();
+
+	if (const AActor* Pilot = Client.GetActiveActorLock().Get())
+	{
+		return FText::Format(LOCTEXT("ActiveText_Actor", "Pilot Actor: {0} "), FText::FromString(Pilot->GetActorLabel()));
+	}
+	else if (FTypedElementHandle Element = Client.GetActorLock().GetLockedElement())
+	{
+		UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+		ITypedElementObjectInterface* ObjectInterface = Registry ? Registry->GetElementInterface<ITypedElementObjectInterface>(Element) : nullptr;
+		const UObject* PilotObject = ObjectInterface ? ObjectInterface->GetObject(Element) : nullptr;
+		if (PilotObject)
+		{
+			return FText::Format(LOCTEXT("ActiveText_Element", "Pilot Element: {0} "), FText::FromName(PilotObject->GetFName()));
+		}
+		return LOCTEXT("ActiveText_UnknownElement", "Pilot Element: Unknown ");
+	}
+
+	return FText();
 }
 
 EVisibility SActorPilotViewportToolbar::GetLockedTextVisibility() const

@@ -82,7 +82,7 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 	FActorElementEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate(InElementWorldHandle, InWidgetMode, InDragAxis, InInputState, ModifiedDeltaTransform, InPivotLocation);
 
 	// Update the cameras from their locked actor (if any) only if the viewport is real-time enabled
-	GetMutableLevelEditorViewportClient()->UpdateLockedActorViewports(Actor, true);
+	GetMutableLevelEditorViewportClient()->UpdateLockedViewports(FLevelViewportActorLock(InElementWorldHandle), true);
 }
 
 void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const ETypedElementViewportInteractionGizmoManipulationType InManipulationType)

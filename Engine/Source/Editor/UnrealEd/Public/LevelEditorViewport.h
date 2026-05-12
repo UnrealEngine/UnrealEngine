@@ -12,6 +12,7 @@
 #include "EditorViewportClient.h"
 #include "UObject/ObjectKey.h"
 #include "UnrealEdMisc.h"
+#include "Elements/Framework/TypedElementHandle.h"
 #include "Elements/Framework/TypedElementListFwd.h"
 
 struct FAssetData;
@@ -26,7 +27,6 @@ class UActorFactory;
 class UModel;
 class UTypedElementSelectionSet;
 struct FWorldContext;
-struct FTypedElementHandle;
 struct FGizmoState;
 
 /** Describes an object that's currently hovered over in the level viewport */
@@ -138,16 +138,17 @@ struct FLevelViewportActorLock
 	static UNREALED_API const FLevelViewportActorLock None;
 
 	/** Creates a new instance of FLevelViewportActorLock. */
-	FLevelViewportActorLock() 
-		: LockedActor(nullptr) {}
+	UNREALED_API FLevelViewportActorLock() {}
 
-	/** Creates a new instance of FLevelViewportActorLock. */
-	FLevelViewportActorLock(AActor* InActor) 
-		: LockedActor(InActor) {}
+	/** Creates a new instance of FLevelViewportActorLock from an element. */
+	UE_EXPERIMENTAL(5.8, "This API is subject to change")
+	UNREALED_API FLevelViewportActorLock(const FTypedElementHandle& InElement);
 
-	/** Creates a new instance of FLevelViewportActorLock. */
-	FLevelViewportActorLock(AActor* InActor, TOptional<EAspectRatioAxisConstraint> InAspectRatioAxisConstraint) 
-		: LockedActor(InActor), AspectRatioAxisConstraint(InAspectRatioAxisConstraint) {}
+	/** Creates a new instance of FLevelViewportActorLock from an actor. */
+	UNREALED_API FLevelViewportActorLock(AActor* InActor);
+
+	/** Creates a new instance of FLevelViewportActorLock from an actor. */
+	UNREALED_API FLevelViewportActorLock(AActor* InActor, TOptional<EAspectRatioAxisConstraint> InAspectRatioAxisConstraint);
 
 	/** Returns whether the locked actor is valid. */
 	bool HasValidLockedActor() const { return LockedActor.IsValid(); }
@@ -155,11 +156,19 @@ struct FLevelViewportActorLock
 	/** Gets the locked actor. */
 	AActor* GetLockedActor() const { return LockedActor.Get(); }
 
-	/** The actor the viewport should be locked to. */
+	/** Gets the locked element. */
+	UE_EXPERIMENTAL(5.8, "This API is subject to change")
+	const FTypedElementHandle& GetLockedElement() const { return LockedElement; }
+
+	/** The actor the viewport should be locked to, if LockedElement is an actor. */
 	TWeakObjectPtr<AActor> LockedActor;
 
 	/** An optional aspect ratio axis constraint to use when resizing the viewport. */
 	TOptional<EAspectRatioAxisConstraint> AspectRatioAxisConstraint;
+
+private:
+	/** The typed element the viewport should be locked to. Mirrors LockedActor when piloting an actor. */
+	FTypedElementHandle LockedElement;
 };
 
 /** */
@@ -323,11 +332,14 @@ public:
 
 	UNREALED_API virtual void NudgeSelectedObjects( const struct FInputEventState& InputState ) override;
 
+	UE_DEPRECATED(5.8, "Use MoveCameraToLockedItem instead.")
+	UNREALED_API void MoveCameraToLockedActor(const bool bInvalidateHitProxies = true);
+
 	/**
-	 * Moves the viewport camera according to the locked actors location and rotation
+	 * Moves the viewport camera according to the locked item's location and rotation
 	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
 	 */
-	UNREALED_API void MoveCameraToLockedActor(const bool bInvalidateHitProxies = true);
+	UNREALED_API void MoveCameraToLockedItem(const bool bInvalidateHitProxies = true);
 
 	/**
 	 * Check to see if this actor is locked by the viewport
@@ -335,9 +347,24 @@ public:
 	UNREALED_API bool IsActorLocked(const TWeakObjectPtr<const AActor> InActor) const;
 
 	/**
-	 * Check to see if any actor is locked by the viewport
+	 * Check to see if this element is locked by the viewport
+	 */
+	UE_EXPERIMENTAL(5.8, "This API is subject to change")
+	bool IsElementLocked(const FTypedElementHandle& InElement) const;
+
+	/**
+	 * Check to see if any actor is locked by the viewport.
+	 * Note: This function is likely to be deprecated in favor of IsAnyElementLocked. In the meantime,
+	 *  Editor.Piloting.IsAnyActorLockedIncludesElements controls whether it would return true
+	 *  for a non-actor element lock.
 	 */
 	UNREALED_API bool IsAnyActorLocked() const;
+
+	/**
+	 * Check to see if any element (actor or non-actor) is locked by the viewport for piloting.
+	 */
+	UE_EXPERIMENTAL(5.8, "This API is subject to change")
+	UNREALED_API bool IsAnyElementLocked() const;
 
 	UNREALED_API void ApplyDeltaToActors( const FVector& InDrag, const FRotator& InRot, const FVector& InScale );
 	UNREALED_API void ApplyDeltaToActor( AActor* InActor, const FVector& InDeltaDrag, const FRotator& InDeltaRot, const FVector& InDeltaScale );
@@ -533,6 +560,17 @@ public:
 		}
 		return ActorLocks.ActorLock.LockedActor;
 	}
+
+	UE_EXPERIMENTAL(5.8, "This API is subject to change")
+	const FTypedElementHandle& GetActiveElementLock() const
+	{
+		if (ActorLocks.CinematicActorLock.HasValidLockedActor())
+		{
+			static FTypedElementHandle UnsetElement;
+			return UnsetElement;
+		}
+		return ActorLocks.ActorLock.GetLockedElement();
+	}
 	
 	/**
 	 * Find a view component to use for the specified actor. Prioritizes selected 
@@ -578,6 +616,12 @@ public:
 	 * Set the actor lock. This is the actor locked to the viewport via the viewport menus.
 	 */
 	UNREALED_API void SetActorLock(const FLevelViewportActorLock& InActorLock);
+
+	/**
+	 * Set the element lock (actor or non-actor).
+	 */
+	UE_EXPERIMENTAL(5.8, "This API is subject to change")
+	UNREALED_API void SetElementLock(FTypedElementHandle InElementHandle);
 
 	/**
 	 * Get the actor locked to the viewport by cinematic tools like Sequencer.
@@ -765,25 +809,25 @@ private:
 	UNREALED_API FTransform GetPreDragActorTransform(const AActor* InActor) const;
 
 	/**
-	 * Checks to see the viewports locked actor need updating
-	 * @param InActor The actor to check against each viewport's locked actor.
-	 * @param bCheckRealtime If true, only update viewports that have realtime enabled.
-	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
-	 */
-	UNREALED_API void UpdateLockedActorViewports(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies = true);
-
-	/**
-	 * Checks to see the viewports locked actor need updating
-	 * @param InActor The actor to check against this viewport's locked actor.
+	 * Check all level editor viewports to see if they need updating due to a locked item having moved.
+	 * @param LockedItem The item to check against this viewport's locked item.
 	 * @param bCheckRealtime If true, only update this viewport if realtime is enabled.
 	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
 	 */
-	UNREALED_API void UpdateLockedActorViewport(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies = true);
+	UNREALED_API void UpdateLockedViewports(const FLevelViewportActorLock& LockedItem, const bool bCheckRealtime, const bool bInvalidateHitProxies = true);
+	
+	/**
+	 * Checks to see if the viewport needs updating based on a locked item.
+	 * @param LockedItem The item to check against this viewport's locked item.
+	 * @param bCheckRealtime If true, only update this viewport if realtime is enabled.
+	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
+	 */
+	void UpdateIfLockedToItem(const FLevelViewportActorLock& LockedItem, const bool bCheckRealtime, const bool bInvalidateHitProxies);
 
 	/**
-	 * Moves the locked actor according to the viewport cameras location and rotation
+	 * Moves the locked item according to the viewport camera's location and rotation
 	 */
-	UNREALED_API void MoveLockedActorToCamera();
+	void MoveLockedItemToCamera();
 	
 	/** @return	Returns true if the delta tracker was used to modify any selected actors or BSP.  Must be called before EndTracking(). */
 	UNREALED_API bool HaveSelectedObjectsBeenChanged() const;
