@@ -108,8 +108,31 @@ FSceneViewInitOptions FMovieGraphImagePassBase::CreateViewInitOptions(const UE::
 	ViewInitOptions.SceneViewStateInterface = InViewStateInterface;
 	ViewInitOptions.FOV = InCameraInfo.ViewInfo.FOV;
 	ViewInitOptions.DesiredFOV = InCameraInfo.ViewInfo.FOV;
-	
+
+	// Propagate the overscan resolution fraction.
+	ViewInitOptions.OverscanResolutionFraction = InCameraInfo.ViewInfo.OverscanResolutionFraction;
+
 	return ViewInitOptions;
+}
+
+void FMovieGraphImagePassBase::ReapplyOverscanPreservingEngineScaling(
+	UE::MovieGraph::DefaultRenderer::FCameraInfo& InOutCameraInfo,
+	float InOverscanMagnitude,
+	const FIntPoint& InAccumulatorResolution,
+	const FIntPoint& InOutputResolution)
+{
+	// MRG is offline rendering, so we always quality-preserve via engine-side view-rect scaling — except when
+	// MRG has already enlarged the accumulator (legacy "render bigger, crop back" or a custom source), where
+	// scaling on top would over-render. UCameraComponent::bScaleResolutionWithOverscan is intentionally not
+	// honored: it's a real-time GPU-saving knob and shouldn't affect offline output quality.
+	const bool bAccumulatorIsEnlarged = InAccumulatorResolution.X > InOutputResolution.X
+	                                 || InAccumulatorResolution.Y > InOutputResolution.Y;
+	const float OverscanResolutionFraction = bAccumulatorIsEnlarged ? 1.0f : 1.0f + InOverscanMagnitude;
+
+	InOutCameraInfo.ViewInfo.ClearOverscan();
+	InOutCameraInfo.ViewInfo.ApplyOverscan(InOverscanMagnitude);
+
+	InOutCameraInfo.ViewInfo.OverscanResolutionFraction = OverscanResolutionFraction;
 }
 
 FSceneView* FMovieGraphImagePassBase::CreateSceneView(const FSceneViewInitOptions& InInitOptions, TSharedRef<FSceneViewFamilyContext> InViewFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const

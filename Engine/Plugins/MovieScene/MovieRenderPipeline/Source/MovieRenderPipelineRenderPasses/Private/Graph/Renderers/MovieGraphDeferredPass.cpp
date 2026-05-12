@@ -132,6 +132,7 @@ FMovieGraphDeferredPass::FResolutionAndCameraInfo FMovieGraphDeferredPass::GetRe
 	Info.CameraInfo = GetRenderCameraInfo();
 
 	// Get the overscan fraction and if all cameras should be rendered
+	bool bOverscanFromMRGOverride = false;
 	{
 		// By default, use the overscan fraction specified directly on the camera actor
 		Info.OverscanFraction = GetRenderCameraOverscan();
@@ -140,10 +141,11 @@ FMovieGraphDeferredPass::FResolutionAndCameraInfo FMovieGraphDeferredPass::GetRe
 		if (CameraNode)
 		{
 			Info.bRenderAllCameras = CameraNode->bRenderAllCameras;
-		
+
 			if (CameraNode->bOverride_OverscanPercentage)
 			{
 				Info.OverscanFraction = FMath::Clamp(CameraNode->OverscanPercentage / 100.f, 0.f, 1.f);
+				bOverscanFromMRGOverride = true;
 			}
 		}
 	}
@@ -152,13 +154,26 @@ FMovieGraphDeferredPass::FResolutionAndCameraInfo FMovieGraphDeferredPass::GetRe
 		? Info.CameraInfo.ViewInfo.AspectRatio
 		: 0.f;
 
-	// The Accumulator Resolution is the size of the accumulator we should allocate. This can be bigger than the final output resolution due to camera overscan and
-	// later cropping. Eg, 1920x1080 w/ 10% overscan makes a 2112x1188 accumulator, and then the overscan crop rectangle crops it back down to 1080 for jpeg/etc,
-	// and for exr it sticks it in the margins.
-	Info.AccumulatorResolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InEvaluatedConfig, Info.OverscanFraction, Info.CameraAspectRatio);
+	// Camera asked for overscan-without-crop (UCameraComponent::bCropOverscan == false), expecting a downstream
+	// pass like lens distortion to consume the extra pixels. Don't enlarge the accumulator and don't center-cut
+	// at output because the rendered overscanned frame is the intended output.
+	const bool bCameraRequestsNoCrop =
+		!bOverscanFromMRGOverride
+		&& !FMath::IsNearlyZero(Info.OverscanFraction)
+		&& FMath::IsNearlyEqual(Info.CameraInfo.ViewInfo.CropFraction, 1.0f);
 
-	// Specifies a crop within the AccumulatorResolution for us to take center-out crops later where needed.
-	Info.AccumulatorResolutionCropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InEvaluatedConfig, Info.OverscanFraction, Info.CameraAspectRatio);
+	const float OverscanFractionForAccumulator = bCameraRequestsNoCrop ? 0.0f : Info.OverscanFraction;
+	Info.AccumulatorResolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InEvaluatedConfig, OverscanFractionForAccumulator, Info.CameraAspectRatio);
+
+	if (bCameraRequestsNoCrop)
+	{
+		Info.AccumulatorResolutionCropRect = FIntRect(FIntPoint::ZeroValue, Info.AccumulatorResolution);
+	}
+	else
+	{
+		// Center cut applied at write time: non-EXR formats crop to this rect, but EXR uses it as the display window.
+		Info.AccumulatorResolutionCropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InEvaluatedConfig, Info.OverscanFraction, Info.CameraAspectRatio);
+	}
 
 	// If a custom camera source is active, let it override the accumulator resolution, crop rect,
 	// and overscan fraction computed above with per-camera values.
@@ -558,8 +573,8 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 				// Make sure our View Info is updated with the correct values from global camera overscan, this needs to happen
 				// before we start tinkering with the matrices for tiling.
-				CameraInfo.ViewInfo.ClearOverscan();
-				CameraInfo.ViewInfo.ApplyOverscan(ResolutionAndCameraInfo.OverscanFraction);
+				const FIntPoint OutputResolution = UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(InTimeData.EvaluatedConfig.Get(), ResolutionAndCameraInfo.CameraAspectRatio);
+				ReapplyOverscanPreservingEngineScaling(CameraInfo, ResolutionAndCameraInfo.OverscanFraction, ResolutionAndCameraInfo.AccumulatorResolution, OutputResolution);
 
 				// For this particular tile, what is the offset into the output image
 				FIntPoint OverlappedOffset = FIntPoint(CameraInfo.TilingParams.TileIndexes.X * TileSize.X - OverlappedPad.X, CameraInfo.TilingParams.TileIndexes.Y * TileSize.Y - OverlappedPad.Y);

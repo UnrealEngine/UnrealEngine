@@ -15,6 +15,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "EngineModule.h"
+#include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
@@ -172,8 +173,10 @@ void FMovieGraphAccumulationDOFPass::Render(const FMovieGraphTraversalContext& I
 		CameraInfo.TilingParams.TileSize = ResolutionAndCameraInfo.TileSize;
 		CameraInfo.ProjectionMatrixJitterAmount = ComputeProjectionMatrixJitter(FVector2D::ZeroVector, ResolutionAndCameraInfo.BackbufferResolution);
 		CameraInfo.bUseCameraManagerPostProcess = !ResolutionAndCameraInfo.bRenderAllCameras;
-		CameraInfo.ViewInfo.ClearOverscan();
-		CameraInfo.ViewInfo.ApplyOverscan(ResolutionAndCameraInfo.OverscanFraction);
+		{
+			const FIntPoint OutputResolution = UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(InTimeData.EvaluatedConfig.Get(), ResolutionAndCameraInfo.CameraAspectRatio);
+			ReapplyOverscanPreservingEngineScaling(CameraInfo, ResolutionAndCameraInfo.OverscanFraction, ResolutionAndCameraInfo.AccumulatorResolution, OutputResolution);
+		}
 
 		UE::MovieGraph::Rendering::FViewFamilyInitData ViewFamilyInitData;
 		ViewFamilyInitData.RenderTarget = RenderTargetResource;
@@ -524,8 +527,10 @@ void FMovieGraphAccumulationDOFPass::RenderSingleApertureSample(
 	CameraInfo.SamplingParams.SpatialSampleCount = 1;
 	CameraInfo.ProjectionMatrixJitterAmount = ComputeProjectionMatrixJitter(FVector2D::ZeroVector, BackbufferResolution);
 	CameraInfo.bUseCameraManagerPostProcess = !InResolutionInfo.bRenderAllCameras;
-	CameraInfo.ViewInfo.ClearOverscan();
-	CameraInfo.ViewInfo.ApplyOverscan(InResolutionInfo.OverscanFraction);
+	{
+		const FIntPoint OutputResolution = UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(InTimeData.EvaluatedConfig.Get(), InResolutionInfo.CameraAspectRatio);
+		ReapplyOverscanPreservingEngineScaling(CameraInfo, InResolutionInfo.OverscanFraction, InResolutionInfo.AccumulatorResolution, OutputResolution);
+	}
 
 	// Build view family init data
 	const int32 FrameIndex = InTimeData.RenderedFrameNumber;
@@ -693,8 +698,10 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	CameraInfo.SamplingParams.SpatialSampleCount = 1;
 	CameraInfo.ProjectionMatrixJitterAmount = FVector2D::ZeroVector;
 	CameraInfo.bUseCameraManagerPostProcess = !InResolutionInfo.bRenderAllCameras;
-	CameraInfo.ViewInfo.ClearOverscan();
-	CameraInfo.ViewInfo.ApplyOverscan(InResolutionInfo.OverscanFraction);
+	{
+		const FIntPoint OutputResolution = UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(InTimeData.EvaluatedConfig.Get(), InResolutionInfo.CameraAspectRatio);
+		ReapplyOverscanPreservingEngineScaling(CameraInfo, InResolutionInfo.OverscanFraction, InResolutionInfo.AccumulatorResolution, OutputResolution);
+	}
 
 	// Build view family init data
 	const ESceneCaptureSource SceneCaptureSource = ParentNodeThisFrame->GetDisableToneCurve() ? ESceneCaptureSource::SCS_FinalColorHDR : ESceneCaptureSource::SCS_FinalToneCurveHDR;

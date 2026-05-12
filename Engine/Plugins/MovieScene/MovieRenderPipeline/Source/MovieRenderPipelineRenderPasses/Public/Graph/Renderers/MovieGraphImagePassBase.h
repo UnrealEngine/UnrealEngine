@@ -120,6 +120,21 @@ namespace UE::MovieGraph::Rendering
 		/** Utility function for creating FSceneViewInitOptions based on the specified camera info. */
 		UE_API virtual FSceneViewInitOptions CreateViewInitOptions(const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo, FSceneViewFamilyContext* InViewFamily, FSceneViewStateInterface* InViewStateInterface) const;
 
+		/**
+		 * Reapplies an overscan magnitude to ViewInfo and enables engine-side view-rect scaling so the renderer
+		 * supersamples for quality preservation. 
+		 * 
+		 * Note: The camera's bScaleResolutionWithOverscan is intentionally ignored to preserve offline render quality.
+		 *
+		 * Render passes should call this instead of ClearOverscan + ApplyOverscan directly because the raw
+		 * pattern silently drops OverscanResolutionFraction.
+		 */
+		static UE_API void ReapplyOverscanPreservingEngineScaling(
+			UE::MovieGraph::DefaultRenderer::FCameraInfo& InOutCameraInfo,
+			float InOverscanMagnitude,
+			const FIntPoint& InAccumulatorResolution,
+			const FIntPoint& InOutputResolution);
+
 		UE_DEPRECATED(5.6, "Use the version which takes a FSceneViewStateInterface pointer instead.")
 		UE_API virtual FSceneViewInitOptions CreateViewInitOptions(const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo, FSceneViewFamilyContext* InViewFamily, FSceneViewStateReference& InViewStateRef) const;
 		
