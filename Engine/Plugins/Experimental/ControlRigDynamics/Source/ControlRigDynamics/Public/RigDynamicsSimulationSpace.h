@@ -58,6 +58,10 @@ public:
 	// Convert a transform from world space into simulation space (rotation + translation, no scale).
 	RigParticleSimulation::FSimTransform ConvertWorldSpaceTransformToSimSpace(const FTransform& WorldSpaceTransform) const;
 
+	// World-space transform of the rig's component (component-to-world). Tracked by the most
+	// recent Update() / Reset() call.
+	const FTransform& GetComponentTM() const { return ComponentTM; }
+
 	// World-space linear velocity of the simulation space as computed by the most recent Update().
 	// Zero on a frame where a teleport was detected.
 	const FVector& GetLinearVelocity() const { return LinearVelocity; }

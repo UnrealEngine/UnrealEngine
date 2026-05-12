@@ -9,6 +9,8 @@
 #include "Units/RigUnitContext.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 
+#include "Curves/RichCurve.h"
+
 TAutoConsoleVariable<float> CVarControlRigDynamicsMaxTimeStepOverride(
 	TEXT("ControlRig.Dynamics.MaxTimeStepOverride"), -1,
 	TEXT("-1 disables the override, so the max timestep authored in the simulation settings will be used. A +ve value is used to specify the maximum timestep."));
@@ -984,6 +986,106 @@ void FRigDynamicsSolver::ClearParticlePendingForces(URigHierarchy& Hierarchy)
 }
 
 //======================================================================================================================
+void FRigDynamicsSolver::AddFieldForcesToParticles(
+	URigHierarchy&                     Hierarchy,
+	const FRigDynamicsSolverComponent& SolverComponent,
+	const ERigDynamicsSimulationSpace  FieldSpace,
+	const FTransform&                  FieldTransform,
+	const EPhysicsControlForceType     Type,
+	const float                        RadialForce,
+	const FRichCurve*                  RadialMultiplier,
+	const FVector&                     LinearForceDirection,
+	const float                        LinearForce,
+	const FRichCurve*                  LinearMultiplier,
+	const FVector&                     RotationalForceAxis,
+	const float                        RotationalForce,
+	const FRichCurve*                  RotationalMultiplier,
+	FRigVMDrawInterface*               DrawInterface,
+	const bool                         bDrawDebug,
+	const float                        DebugForceScale)
+{
+	const int32 NumParticles = SimulationState.Particles.Num();
+
+	// Field extents come from the FieldTransform's scale; degenerate axes mean no ellipsoid.
+	const FVector Radii = FieldTransform.GetScale3D();
+	if (Radii.X < KINDA_SMALL_NUMBER || Radii.Y < KINDA_SMALL_NUMBER || Radii.Z < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	// Resolve the field into component space (rotation + translation only - Radii holds extents).
+	FTransform FieldCompTM;
+	switch (FieldSpace)
+	{
+	case ERigDynamicsSimulationSpace::World:
+		FieldCompTM = FieldTransform.GetRelativeTransform(SimulationSpaceState.GetComponentTM());
+		break;
+	case ERigDynamicsSimulationSpace::Component:
+		FieldCompTM = FieldTransform;
+		break;
+	case ERigDynamicsSimulationSpace::SpaceBone:
+		FieldCompTM = FieldTransform * Hierarchy.GetGlobalTransform(SolverComponent.Settings.SpaceBone);
+		break;
+	}
+	const FQuat FieldCompRotation = FieldCompTM.GetRotation();
+
+	// LinearForceDirection / RotationalForceAxis are auto-normalised so non-unit input doesn't
+	// double-encode magnitude. The cross-product tangent is normalised inside the loop.
+	const FVector LinearDirLocal = LinearForceDirection.GetSafeNormal();
+
+	auto EvalCurve = [](const FRichCurve* Curve, float X)
+	{
+		return Curve ? Curve->Eval(X, 1.0f) : 1.0f;
+	};
+
+	const bool bDraw = ShouldDrawForceFieldDebug(bDrawDebug) && DrawInterface != nullptr;
+	const float EffectiveDebugForceScale = GetForceFieldDebugScale(DebugForceScale);
+	if (bDraw)
+	{
+		DrawForceFieldEllipsoid(DrawInterface, FieldCompTM, Radii);
+	}
+
+	// Add the per-particle forces.
+	for (int32 i = 0; i < NumParticles; ++i)
+	{
+		const FVector ParticleCompPos =
+			SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(SimulationState.Particles[i].Position);
+		// Particle position relative to the field
+		const FVector ParticleLocal = FieldCompTM.InverseTransformPositionNoScale(ParticleCompPos);
+		// Normalized position in the field's space
+		const FVector ParticleNorm(ParticleLocal.X / Radii.X, ParticleLocal.Y / Radii.Y, ParticleLocal.Z / Radii.Z);
+		const float RadiusFraction = static_cast<float>(ParticleNorm.Size());
+		if (RadiusFraction > 1.0f)
+		{
+			continue;
+		}
+
+		// Radial: zero direction at field centre falls out naturally via GetSafeNormal.
+		const FVector RadialDir = ParticleLocal.GetSafeNormal();
+		const FVector RadialContrib = RadialDir * (RadialForce * EvalCurve(RadialMultiplier, RadiusFraction));
+
+		const FVector LinearContrib = LinearDirLocal * (LinearForce * EvalCurve(LinearMultiplier, RadiusFraction));
+
+		// Rotational: zero on the rotation axis (cross-product is zero) - falls out via GetSafeNormal.
+		const FVector Tangent = FVector::CrossProduct(RotationalForceAxis, ParticleLocal).GetSafeNormal();
+		const FVector RotContrib = Tangent * (RotationalForce * EvalCurve(RotationalMultiplier, RadiusFraction));
+
+		const FVector ForceLocal = RadialContrib + LinearContrib + RotContrib;
+		const FVector ForceComp = FieldCompRotation.RotateVector(ForceLocal);
+
+		if (FRigDynamicsParticleComponent* PC = GetParticle(Hierarchy, ParticleOwnerComponents[i]))
+		{
+			PC->PendingForces.Emplace(ForceComp, EPhysicsControlSpace::Component, Type);
+		}
+
+		if (bDraw)
+		{
+			DrawForceFieldArrow(DrawInterface, ParticleCompPos, ForceComp * EffectiveDebugForceScale);
+		}
+	}
+}
+
+//======================================================================================================================
 void FRigDynamicsSolver::TrackParticlePositions(const URigHierarchy& Hierarchy, const float DeltaTime)
 {
 	// We're an internal function and will only be called if DeltaTime > 0
@@ -1088,6 +1190,13 @@ void FRigDynamicsSolver::StepSimulation(
 		SimulationSpaceDeltaTime = SimulationSpaceDeltaTimeOverride;
 	}
 
+	// Capture the interval since the previous evaluation before we overwrite the tracker. A
+	// negative value on the first frame after instantiation means "no prior evaluation" and skips
+	// the test.
+	const double CurrentAbsoluteTime = ExecuteContext.GetAbsoluteTime();
+	const double PreviousAbsoluteTime = LastEvaluationAbsoluteTime;
+	LastEvaluationAbsoluteTime = CurrentAbsoluteTime;
+
 	// Pass-through when alpha is zero: bypass the full simulation
 	if (Alpha <= 0.0f)
 	{
@@ -1134,10 +1243,25 @@ void FRigDynamicsSolver::StepSimulation(
 	// Full simulation path
 	bKinematicSpeedResetInLastStep = false;
 	bPositionResetInLastStep = false;
+	bEvaluationIntervalResetInLastStep = false;
 
 	if (bNeedToInstantiate)
 	{
 		Instantiate(ExecuteContext, Hierarchy, SolverComponent);
+	}
+
+	// Evalualation interval reset. If the rig wasn't ticked for a while (and the interval is larger
+	// than this frame's delta time), reset to the input pose so we don't integrate across the
+	// discontinuity. A -ve value for PreviousAbsoluteTime indicates it's from the first
+	// frame/hasn't been updated yet.
+	if (SolverComponent.Settings.bResetFromEvaluationInterval && PreviousAbsoluteTime >= 0.0)
+	{
+		const double Interval = CurrentAbsoluteTime - PreviousAbsoluteTime;
+		if (Interval > SolverComponent.Settings.EvaluationIntervalThresholdForReset && Interval > DeltaTime)
+		{
+			bNeedToResetPose = true;
+			bEvaluationIntervalResetInLastStep = true;
+		}
 	}
 
 	if (bNeedToResetPose)

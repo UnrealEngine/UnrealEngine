@@ -299,5 +299,122 @@ struct FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset1 : public FRigU
 	TArray<FRigComponentKey> DynamicsColliderComponentKeys;
 };
 
+//======================================================================================================================
+// Multiplier curves applied to a force-field's three contributions. Each curve is evaluated at the
+// particle's normalised radial position inside the field (0 at the centre, 1 at the surface) and
+// multiplies the corresponding magnitude. Default is a ramp down to zero at the edge of the force field.
+USTRUCT(BlueprintType)
+struct FRigDynamicsForceFieldCurves
+{
+	GENERATED_BODY()
+
+	FRigDynamicsForceFieldCurves()
+	{
+		// Default each multiplier curve to ramp down from 1.0 to 0 across the 0..1 range.
+		auto InitRamp = [](FRuntimeFloatCurve& Curve)
+		{
+			FRichCurve* C = Curve.GetRichCurve();
+			C->AddKey(0.0f, 1.0f);
+			C->AddKey(1.0f, 0.0f);
+		};
+		InitRamp(RadialMultiplier);
+		InitRamp(LinearMultiplier);
+		InitRamp(RotationalMultiplier);
+	}
+
+	// Multiplier on the radial force magnitude.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ForceFieldCurves,
+		meta = (XAxisName = "Radius fraction", YAxisName = "Radial Force Multiplier"))
+	FRuntimeFloatCurve RadialMultiplier;
+
+	// Multiplier on the linear force magnitude.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ForceFieldCurves,
+		meta = (XAxisName = "Radius fraction", YAxisName = "Linear Force Multiplier"))
+	FRuntimeFloatCurve LinearMultiplier;
+
+	// Multiplier on the rotational force magnitude.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ForceFieldCurves,
+		meta = (XAxisName = "Radius fraction", YAxisName = "Rotational Force Multiplier"))
+	FRuntimeFloatCurve RotationalMultiplier;
+};
+
+//======================================================================================================================
+// Specifies forces on Dynamics particles to be applied in the next simulation step, based on the
+// particle's location relative to the field. Multiple calls within the same frame accumulate.
+// Forces queued during a pass-through frame (the next StepDynamicsSolver has Alpha <= 0) are
+// discarded. Particles have no orientation, so there is no torque or location-offset variant.
+//
+// The force (which can be specified as a force, acceleration, impulse or velocity change) is made
+// up of a radial, linear and rotational contribution.
+USTRUCT(meta = (DisplayName = "Add Dynamics Particle Force Field", Keywords = "Force,Impulse,Acceleration,Velocity", Varying))
+struct FRigUnit_HierarchyAddDynamicsParticleForceField : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	FRigUnit_HierarchyAddDynamicsParticleForceField()
+	{
+		// Somewhat arbitrary size for the field (in cm)
+		float FieldSize = 1000;
+		FieldTransform.SetScale3D(FVector(FieldSize));
+	}
+
+	// The Solver to use
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The position, orientation and extents of the field shape. The scale specifies the radius (cm) in
+	// each direction, so the field ends up being an ellipsoid shape.
+	UPROPERTY(meta = (Input))
+	FTransform FieldTransform;
+
+	// The space in which the field is specified.
+	UPROPERTY(meta = (Input))
+	ERigDynamicsSimulationSpace Space = ERigDynamicsSimulationSpace::World;
+
+	// How Force is interpreted: Force (kg cm/s^2), Acceleration (cm/s^2, mass-independent),
+	// Impulse (kg cm/s, one-shot momentum change), VelocityChange (cm/s, one-shot, mass-independent).
+	UPROPERTY(meta = (Input))
+	EPhysicsControlForceType Type = EPhysicsControlForceType::Force;
+
+	// The magnitude of the radial contribution
+	UPROPERTY(meta = (Input))
+	float RadialForce = 0.0f;
+
+	// The direction of the linear contribution. Auto-normalised internally, so a non-unit vector
+	// does not double-encode the magnitude.
+	UPROPERTY(meta = (Input))
+	FVector LinearForceDirection = FVector::XAxisVector;
+
+	// The magnitude of the linear contribution
+	UPROPERTY(meta = (Input))
+	float LinearForce = 0.0f;
+
+	// The axis around which the rotational contribution is applied. Only the direction is used;
+	// magnitude comes from RotationalForce.
+	UPROPERTY(meta = (Input))
+	FVector RotationalForceAxis = FVector::ZAxisVector;
+
+	// The magnitude of the rotational contribution
+	UPROPERTY(meta = (Input))
+	float RotationalForce = 0.0f;
+
+	// Per-radius-fraction multiplier curves applied to each of the three contributions.
+	UPROPERTY(meta = (Input))
+	FRigDynamicsForceFieldCurves FieldCurves;
+
+	// If true, the field draws its ellipsoid shape and an arrow per in-field particle showing
+	// this field's force contribution. Subject to the ControlRig.Dynamics.AllowVisualization CVar.
+	UPROPERTY(meta = (Input))
+	bool bDrawDebug = false;
+
+	// Multiplier on the debug arrow length. Force magnitudes (kg cm/s^2 for Force, kg cm/s for
+	// Impulse, etc.) are unwieldy as world-space lengths; tune until the arrows are legible.
+	UPROPERTY(meta = (Input))
+	float DebugForceScale = 1.0f;
+};
 
 #undef UE_API

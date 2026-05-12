@@ -37,6 +37,8 @@ namespace ControlRigDynamicsDebugWidgetPrivate
 		TEXT("ControlRig.Dynamics.ShowSoftConstraintsOverride"),
 		TEXT("ControlRig.Dynamics.ShowAngleLimitsOverride"),
 		TEXT("ControlRig.Dynamics.ShowConeLimitsOverride"),
+		TEXT("ControlRig.Dynamics.ShowForceFieldsOverride"),
+		TEXT("ControlRig.Dynamics.ForceFieldDebugScaleOverride"),
 	};
 
 	constexpr int32 ColOverride = 0;
@@ -97,6 +99,10 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		"Overrides whether per-particle angle-limit cones are drawn.");
 	const FText ShowConeLimitsTooltip = LOCTEXT("ShowConeLimitsTooltip",
 		"Overrides whether triple-particle cone-limit cones are drawn.");
+	const FText ShowForceFieldsTooltip = LOCTEXT("ShowForceFieldsTooltip",
+		"Overrides per-instance force-field debug drawing (the field node's bDrawDebug pin). Affects both the ellipsoid wireframe and the per-particle arrows.");
+	const FText ForceFieldDebugScaleTooltip = LOCTEXT("ForceFieldDebugScaleTooltip",
+		"When applied, overrides every force-field's DebugForceScale pin. Use to globally rescale arrow lengths without editing individual nodes.");
 	const FText ParticleValueDisplayTooltip = LOCTEXT("ParticleValueDisplayTooltip",
 		"Overrides which particle property the numeric overlay prints (None/Radius/Mass/Drag/...).");
 
@@ -133,6 +139,10 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		TEXT("ControlRig.Dynamics.ShowAngleLimitsOverride"), ShowAngleLimitsTooltip);
 	ShowConeLimitsBinding = MakeShared<FCVarOverrideToggleBinding>(
 		TEXT("ControlRig.Dynamics.ShowConeLimitsOverride"), ShowConeLimitsTooltip);
+	ShowForceFieldsBinding = MakeShared<FCVarOverrideToggleBinding>(
+		TEXT("ControlRig.Dynamics.ShowForceFieldsOverride"), ShowForceFieldsTooltip);
+	ForceFieldDebugScaleBinding = MakeShared<FCVarOverrideNumericBinding<float>>(
+		TEXT("ControlRig.Dynamics.ForceFieldDebugScaleOverride"), ForceFieldDebugScaleTooltip, 1.0f, 0.0f);
 	ParticleValueDisplayBinding = MakeShared<FCVarEnumDropdownBinding>(
 		TEXT("ControlRig.Dynamics.ParticleValueDisplayOverride"), ParticleValueDisplayTooltip,
 		StaticEnum<ERigDynamicsParticleValueDisplay>(), TEXT("Mass"));
@@ -259,6 +269,16 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		ShowConeLimitsBinding->BuildValueCell());
 
 	AddBindingRow(
+		ShowForceFieldsBinding->BuildOverrideCell(),
+		LOCTEXT("ShowForceFieldsLabel", "Show Force Fields"), ShowForceFieldsTooltip,
+		ShowForceFieldsBinding->BuildValueCell());
+
+	AddBindingRow(
+		ForceFieldDebugScaleBinding->BuildOverrideCell(),
+		LOCTEXT("ForceFieldDebugScaleLabel", "Force Field Debug Scale"), ForceFieldDebugScaleTooltip,
+		ForceFieldDebugScaleBinding->BuildValueCell());
+
+	AddBindingRow(
 		ParticleValueDisplayBinding->BuildOverrideCell(),
 		LOCTEXT("ParticleValueDisplayLabel", "Particle Value Display"), ParticleValueDisplayTooltip,
 		ParticleValueDisplayBinding->BuildValueCell());
@@ -339,6 +359,8 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 	ShowSoftConstraintsBinding->Initialize(WeakSelf);
 	ShowAngleLimitsBinding->Initialize(WeakSelf);
 	ShowConeLimitsBinding->Initialize(WeakSelf);
+	ShowForceFieldsBinding->Initialize(WeakSelf);
+	ForceFieldDebugScaleBinding->Initialize(WeakSelf);
 	ParticleValueDisplayBinding->Initialize(WeakSelf);
 	EnableDrawInterfaceInGameBinding->Initialize(WeakSelf);
 	AnimNodeControlRigDebugBinding->Initialize(WeakSelf);
