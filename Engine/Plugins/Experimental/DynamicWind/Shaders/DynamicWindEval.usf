@@ -11,18 +11,6 @@
 // Enable to debug always outputting identity bones
 #define FORCE_IDENTITY_OUTPUT 0
 
-// Skip cardinal wind evaluation (treat each bone's local rotation as identity).
-// The shader still walks root → leaf and concatenates, so output should be the
-// rest pose if forward kinematics are correct. Useful for isolating concatenation
-// bugs from wind-math bugs.
-#define DYNAMIC_WIND_FORCE_REST_POSE 0
-
-// Apply a small fixed rotation to every bone instead of evaluating cardinal wind.
-// Each bone gets the SAME local rotation, exercising chain composition in the
-// simplest non-trivial way. With N bones in a chain and rotation Q each, the leaf
-// ends up rotated by Q^N — visible bend if math is correct, garbage if not.
-#define DYNAMIC_WIND_FORCE_FIXED_ROTATION 0
-
 StructuredBuffer<FDynamicWindSkeletonData>      SkeletonBuffer;
 ByteAddressBuffer                               BoneDataBuffer;
 FCompressedBoneTransformRWBuffer                TransformBuffer;
@@ -34,9 +22,12 @@ StructuredBuffer<FDynamicWindIntegrateBlockHeader>       IntegrateHeaderBuffer;
 ByteAddressBuffer                                        LeafBonePathBuffer;
 StructuredBuffer<FDynamicWindForce>                      ForceBuffer;
 StructuredBuffer<FDynamicWindPushCapsule>                PushCapsuleBuffer;
-RWStructuredBuffer<FDynamicWindBoneState>                BoneStateBuffer;
-RWStructuredBuffer<float4>                               LocalRotationBufferUAV;
-StructuredBuffer<float4>                                 LocalRotationBufferSRV;
+RWStructuredBuffer<FDynamicWindBendState>                BendStateBufferUAV;
+StructuredBuffer<FDynamicWindBendState>                  BendStateBufferSRV;
+RWStructuredBuffer<FDynamicWindWorldState>               WorldStateBufferUAV;
+StructuredBuffer<FDynamicWindWorldState>                 WorldStateBufferSRV;
+RWStructuredBuffer<FDynamicWindIntegrateOutput>          LocalRotationBufferUAV;
+StructuredBuffer<FDynamicWindIntegrateOutput>            LocalRotationBufferSRV;
 
 float  Time;
 float  DeltaTime;
@@ -341,16 +332,13 @@ void ClosestPointsBetweenSegments(
 }
 
 
-FDynamicWindBoneState IntegrateLaplaceStep(
+void IntegrateLaplaceStep(
 	FDynamicWindBoneData BoneData,
-	FDynamicWindBoneState PrevState,
+	inout float3 BendDir,
+	inout float3 BendVel,
 	float3 ExternalTorque,
 	float Dt)
 {
-	FDynamicWindBoneState NewState = PrevState;
-	float3 BendDir = PrevState.BendDir;
-	float3 BendVel = PrevState.BendVel;
-
 	const float Stiffness = BoneData.Stiffness;
 	const float Damping   = BoneData.Damping;
 	const float InvInertia = BoneData.InvInertia;
@@ -389,10 +377,6 @@ FDynamicWindBoneState IntegrateLaplaceStep(
 			BendVel -= OutwardDir * OutwardVel;
 		}
 	}
-
-	NewState.BendDir = BendDir;
-	NewState.BendVel = BendVel;
-	return NewState;
 }
 
 // Computes drag torque on the bone from a localized wind velocity, with multi-octave
@@ -610,6 +594,7 @@ void EmitOwnedBone(
 	FQuat  GlobalRot,
 	float3 GlobalLoc,
 	float3 BindPos,
+	float3 OldDelta,
 	bool   bDuplicateToPrevious,
 	bool   bWriteState)
 {
@@ -629,7 +614,6 @@ void EmitOwnedBone(
 	{
 		const uint StateIdx = Header.BoneStateBaseIndex + SkeletonBoneIndex;
 		const float3 NewDelta = GlobalLoc - BindPos;
-		const float3 OldDelta = BoneStateBuffer[StateIdx].PrevGlobalDelta;
 
 		// Linear velocity from frame-to-frame delta. Force zero on the first frame after
 		// allocation — OldDelta is uninitialized then. Teleports and other transient huge
@@ -639,9 +623,11 @@ void EmitOwnedBone(
 			? float3(0, 0, 0)
 			: (NewDelta - OldDelta) * 0.01f / SafeDt;  // cm/frame -> m/s
 
-		BoneStateBuffer[StateIdx].PrevGlobalDelta = NewDelta;
-		BoneStateBuffer[StateIdx].PrevGlobalRot   = GlobalRot;
-		BoneStateBuffer[StateIdx].BoneVelocity    = NewVel;
+		FDynamicWindWorldState World;
+		World.PackedPrevGlobalRot = PackUnitQuat(GlobalRot);
+		World.BoneVelocity        = NewVel;
+		World.PrevGlobalDelta     = NewDelta;
+		WorldStateBufferUAV[StateIdx] = World;
 	}
 }
 
@@ -675,6 +661,8 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 			SkeletonDataIndex, Header.DirectionalityIndex)
 		: QuatIdentity();
 
+	float3 PrevGlobalDelta = float3(0, 0, 0);
+
 	// Integrator always runs — per-instance forces and capsules apply in both modes.
 	// WindMode controls only whether global wind drag is layered on top via ComputeWindFieldTorque.
 	{
@@ -687,21 +675,15 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		const uint ReadIdx = bSeedFromCardinal
 			? (SkeletonData.CardinalStateBase + Header.DirectionalityIndex * SkeletonData.NumBones + BoneIndex)
 			: StateIdx;
-		FDynamicWindBoneState PrevState = BoneStateBuffer[ReadIdx];
+		const FDynamicWindBendState  PrevBend  = BendStateBufferUAV[ReadIdx];
+		const FDynamicWindWorldState PrevWorld = WorldStateBufferSRV[ReadIdx];
 
-		// On the first frame after a fresh buffer allocation the state is uninitialized.
-		// All position/rotation reads downstream are gated by bUseBindPoseLevers, but the
-		// integrator still consumes BendDir/BendVel from PrevState; force them to rest so
-		// the integrator starts from a clean state without needing to zero-clear the buffer.
-		if (bUseBindPoseLevers)
-		{
-			PrevState.BendDir = float3(0, 0, 0);
-			PrevState.BendVel = float3(0, 0, 0);
-			PrevState.PrevGlobalDelta = float3(0, 0, 0);
-			PrevState.BoneVelocity = float3(0, 0, 0);
-		}
+		float3 BendDir            = bUseBindPoseLevers ? float3(0, 0, 0) : UnpackHalf3(PrevBend.PackedBendDir);
+		float3 BendVel            = bUseBindPoseLevers ? float3(0, 0, 0) : UnpackHalf3(PrevBend.PackedBendVel);
+		PrevGlobalDelta           = bUseBindPoseLevers ? float3(0, 0, 0) : PrevWorld.PrevGlobalDelta;
+		const float3 BoneVelocity = bUseBindPoseLevers ? float3(0, 0, 0) : PrevWorld.BoneVelocity;
 
-		const float3 PrevGlobalPos = BoneData.BindPosePosition + PrevState.PrevGlobalDelta;
+		const float3 PrevGlobalPos = BoneData.BindPosePosition + PrevGlobalDelta;
 		float3 BoneGlobalPos   = bUseBindPoseLevers ? BoneData.BindPosePosition : PrevGlobalPos;
 		float3 ParentGlobalPos = bUseBindPoseLevers ? float3(0, 0, 0)           : PrevGlobalPos;
 		float3 ParentBindPos   = float3(0, 0, 0);
@@ -722,38 +704,37 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 				const uint ParentReadIdx = bSeedFromCardinal
 					? (SkeletonData.CardinalStateBase + Header.DirectionalityIndex * SkeletonData.NumBones + ParentBoneIndex)
 					: (Header.BoneStateBaseIndex + ParentBoneIndex);
-				ParentGlobalPos = ParentData.BindPosePosition + BoneStateBuffer[ParentReadIdx].PrevGlobalDelta;
-				ParentGlobalRot = BoneStateBuffer[ParentReadIdx].PrevGlobalRot;
+				ParentGlobalPos = ParentData.BindPosePosition + WorldStateBufferSRV[ParentReadIdx].PrevGlobalDelta;
+				ParentGlobalRot = UnpackUnitQuat(WorldStateBufferSRV[ParentReadIdx].PackedPrevGlobalRot);
 			}
 		}
 
 		// On the first frame after a clear (or fresh allocation) PrevGlobalRot is
 		// zero/garbage, so use bind-pose orientation (identity) instead.
-		const FQuat BoneGlobalRot = bUseBindPoseLevers
-			? QuatIdentity()
-			: PrevState.PrevGlobalRot;
+		const FQuat BoneGlobalRot = bUseBindPoseLevers ? QuatIdentity() : UnpackUnitQuat(PrevWorld.PackedPrevGlobalRot);
 
 		const float3 ExternalTorque = AccumulateExternalTorque(
 			BoneData,
 			BoneGlobalPos, ParentGlobalPos,
 			BoneGlobalRot, ParentGlobalRot,
-			PrevState.BoneVelocity,
+			BoneVelocity,
 			GetIntegrateForceOffset(Header), GetIntegrateForceCount(Header),
 			GetIntegratePushCapsuleOffset(Header), GetIntegratePushCapsuleCount(Header),
 			BoneIndex, Header.DirectionalityIndex);
 
-		const FDynamicWindBoneState NewState = IntegrateLaplaceStep(
-			BoneData, PrevState, ExternalTorque, DeltaTime);
+		IntegrateLaplaceStep(BoneData, BendDir, BendVel, ExternalTorque, DeltaTime);
 
 		// Only write the integrator-owned fields. PrevGlobalDelta, PrevGlobalRot, BoneVelocity
 		// are written exclusively by the FK pass, so leaving them untouched here means
 		// concurrent reads from sibling threads (sampling parent state for force levers)
 		// see stable last-frame values — no race against this thread group's stores.
-		BoneStateBuffer[StateIdx].BendDir = NewState.BendDir;
-		BoneStateBuffer[StateIdx].BendVel = NewState.BendVel;
+		FDynamicWindBendState Bend;
+		Bend.PackedBendDir = PackHalf3(BendDir);
+		Bend.PackedBendVel = PackHalf3(BendVel);
+		BendStateBufferUAV[StateIdx] = Bend;
 
 		// Compose bend onto cardinal local rotation.
-		const float3 BendDir   = NewState.BendDir;
+		const float3 OutputBendDir = BendDir;
 		const float  BendMagSq = dot(BendDir, BendDir);
 		if (BendMagSq > 1e-8f)
 		{
@@ -764,7 +745,11 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		}
 	}
 
-	LocalRotationBufferUAV[Header.LocalRotationBaseIndex + BoneIndex] = LocalRot;
+	FDynamicWindIntegrateOutput Out;
+	Out.LocalRotation    = LocalRot;
+	Out.PrevGlobalDelta  = PrevGlobalDelta;
+	Out._Pad             = 0;
+	LocalRotationBufferUAV[Header.LocalRotationBaseIndex + BoneIndex] = Out;
 }
 
 [numthreads(BONES_PER_GROUP, 1, 1)]
@@ -806,7 +791,8 @@ void ConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV
 
 	{
 		FDynamicWindBoneData RootData = BoneDataBuffer.Load<FDynamicWindBoneData>(GetBoneDataAddress(SkeletonData.BoneDataOffset, 0u));
-		const float4 RootLocalRot = LocalRotationBufferSRV[Header.LocalRotationBaseIndex + 0u];
+		const FDynamicWindIntegrateOutput RootEntry = LocalRotationBufferSRV[Header.LocalRotationBaseIndex + 0u];
+		const float4 RootLocalRot = RootEntry.LocalRotation;
 
 		ParentGlobalRot = RootLocalRot;
 		ParentLocation  = float3(0, 0, 0);
@@ -814,7 +800,7 @@ void ConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV
 
 		if (bIsRootOwned && RootUnifiedBoneIndex != DYNAMIC_WIND_INVALID_UNIFIED_BONE_INDEX)
 		{
-			EmitOwnedBone(Header, 0u, RootUnifiedBoneIndex, ParentGlobalRot, ParentLocation, RootData.BindPosePosition, bDuplicateToPrevious, bWriteState);
+			EmitOwnedBone(Header, 0u, RootUnifiedBoneIndex, ParentGlobalRot, ParentLocation, RootData.BindPosePosition, RootEntry.PrevGlobalDelta, bDuplicateToPrevious, bWriteState);
 		}
 	}
 
@@ -838,7 +824,8 @@ void ConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV
 		FDynamicWindBoneData BoneData = BoneDataBuffer.Load<FDynamicWindBoneData>(
 			GetBoneDataAddress(SkeletonData.BoneDataOffset, SkeletonBoneIndex));
 
-		const float4 LocalRot  = LocalRotationBufferSRV[Header.LocalRotationBaseIndex + SkeletonBoneIndex];
+		const FDynamicWindIntegrateOutput Entry = LocalRotationBufferSRV[Header.LocalRotationBaseIndex + SkeletonBoneIndex];
+		const float4 LocalRot = Entry.LocalRotation;
 		const FQuat  GlobalRot = QuatMultiply(LocalRot, ParentGlobalRot);
 
 		const float3 OffsetFromParent = BoneData.BindPosePosition - ParentBindPos;
@@ -846,7 +833,7 @@ void ConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV
 
 		if (bIsOwned && UnifiedBoneIndex != DYNAMIC_WIND_INVALID_UNIFIED_BONE_INDEX)
 		{
-			EmitOwnedBone(Header, SkeletonBoneIndex, UnifiedBoneIndex, GlobalRot, GlobalLoc, BoneData.BindPosePosition, bDuplicateToPrevious, bWriteState);
+			EmitOwnedBone(Header, SkeletonBoneIndex, UnifiedBoneIndex, GlobalRot, GlobalLoc, BoneData.BindPosePosition, Entry.PrevGlobalDelta, bDuplicateToPrevious, bWriteState);
 		}
 
 		ParentGlobalRot = GlobalRot;

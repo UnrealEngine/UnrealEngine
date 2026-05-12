@@ -224,7 +224,7 @@ TAutoConsoleVariable<bool> CVarDynamicWindPreferAsyncCompute(
 
 TAutoConsoleVariable<int32> CVarDynamicWindMode(
 	TEXT("DynamicWind.Mode"),
-	0,
+	1,
 	TEXT("0 = parametric (legacy stylized cardinal animation, no force-based simulation)\n")
 	TEXT("1 = force-based wind (drag + integrator, supports per-instance forces)"),
 	ECVF_RenderThreadSafe | ECVF_Default
@@ -345,8 +345,9 @@ private:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindLeafBlockHeader>, LeafHeaderBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, LeafBonePathBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LocalRotationBufferSRV)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<UE::HLSL::FDynamicWindBoneState>, BoneStateBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindIntegrateOutput>, LocalRotationBufferSRV)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindBendState>, BendStateBufferSRV)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<UE::HLSL::FDynamicWindWorldState>, WorldStateBufferUAV)
 		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_UAV(TransformBuffer)
 		SHADER_PARAMETER(uint32, WindMode)
 		SHADER_PARAMETER(float, MinSheddingHz)
@@ -387,8 +388,9 @@ private:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindForce>, ForceBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindPushCapsule>, PushCapsuleBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<UE::HLSL::FDynamicWindBoneState>, BoneStateBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, LocalRotationBufferUAV)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<UE::HLSL::FDynamicWindBendState>, BendStateBufferUAV)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindWorldState>, WorldStateBufferSRV)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<UE::HLSL::FDynamicWindIntegrateOutput>, LocalRotationBufferUAV)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, WindTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, WindSampler)
 		SHADER_PARAMETER(float, Time)
@@ -1469,7 +1471,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	) : nullptr;
 
 	const FRDGBufferDesc LocalRotationDesc =
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(float) * 4, FMath::Max(LocalRotationCount, 1u));
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FDynamicWindIntegrateOutput), FMath::Max(LocalRotationCount, 1u));
 	FRDGBufferRef LocalRotationBufferRDG =
 		GraphBuilder.CreateBuffer(LocalRotationDesc, TEXT("DynamicWind.LocalRotation"));
 
@@ -1487,19 +1489,22 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		ERDGInitialDataFlags::None
 	);
 
-	FRDGBufferRef BoneStateBufferRDG = nullptr;
+	FRDGBufferRef BendStateBufferRDG = nullptr;
+	FRDGBufferRef WorldStateBufferRDG = nullptr;
 	bool bBoneStateFreshlyAllocated = false;
 	{
 		const uint32 RequiredCapacity = FMath::Max(uint32(BoneStateAllocator.GetMaxSize()), 1u);
-		const FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FDynamicWindBoneState), RequiredCapacity);
-		bBoneStateFreshlyAllocated = !BoneStateBuffer.IsValid();
-		BoneStateBufferRDG = ResizeBufferIfNeeded(GraphBuilder, BoneStateBuffer, Desc, TEXT("DynamicWind.BoneState"));
+		const FRDGBufferDesc BendDesc  = FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FDynamicWindBendState),  RequiredCapacity);
+		const FRDGBufferDesc WorldDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FDynamicWindWorldState), RequiredCapacity);
 
-		// On first allocation the buffer contents are undefined. The shader handles this
+		bBoneStateFreshlyAllocated = !BendStateBuffer.IsValid() || !WorldStateBuffer.IsValid();
+		BendStateBufferRDG  = ResizeBufferIfNeeded(GraphBuilder, BendStateBuffer,  BendDesc,  TEXT("DynamicWind.BendState"));
+		WorldStateBufferRDG = ResizeBufferIfNeeded(GraphBuilder, WorldStateBuffer, WorldDesc, TEXT("DynamicWind.WorldState"));
+
+		// On first allocation buffer contents are undefined. The shader handles this
 		// via bUseBindPoseLevers / bIsFirstFrameAfterClear: it ignores PrevGlobalDelta and
-		// PackedPrevGlobalRot for force-lever computation, and explicitly zeros BendDir /
-		// BendVel / PrevGlobalDelta in PrevState before integration. No buffer-wide clear
-		// is needed.
+		// PackedPrevGlobalRot for force-lever computation, and explicitly zeros bend state
+		// before integration. No buffer-wide clear is needed.
 	}
 
 	FRDGBufferRef BoneDataBufferRDG = nullptr; 
@@ -1600,7 +1605,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		PassParameters->BoneDataBuffer        = BoneDataBufferSRV;
 		PassParameters->ForceBuffer           = GraphBuilder.CreateSRV(ForceBufferRDG);
 		PassParameters->PushCapsuleBuffer     = GraphBuilder.CreateSRV(PushCapsuleBufferRDG);
-		PassParameters->BoneStateBuffer       = GraphBuilder.CreateUAV(BoneStateBufferRDG);
+		PassParameters->BendStateBufferUAV    = GraphBuilder.CreateUAV(BendStateBufferRDG);
+		PassParameters->WorldStateBufferSRV   = GraphBuilder.CreateSRV(WorldStateBufferRDG);
 		PassParameters->LocalRotationBufferUAV = GraphBuilder.CreateUAV(LocalRotationBufferRDG);
 		PassParameters->WindTexture           = WindTextureSRV;
 		PassParameters->WindSampler           = WindSampler;
@@ -1636,7 +1642,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		PassParameters->BoneDataBuffer        = BoneDataBufferSRV;
 		PassParameters->LeafBonePathBuffer    = LeafPathBufferSRV;
 		PassParameters->LocalRotationBufferSRV = GraphBuilder.CreateSRV(LocalRotationBufferRDG);
-		PassParameters->BoneStateBuffer       = GraphBuilder.CreateUAV(BoneStateBufferRDG);
+		PassParameters->BendStateBufferSRV    = GraphBuilder.CreateSRV(BendStateBufferRDG);
+		PassParameters->WorldStateBufferUAV   = GraphBuilder.CreateUAV(WorldStateBufferRDG);
 		PassParameters->TransformBuffer       = GraphBuilder.CreateUAV(
 			FRDGBufferUAVDesc(Context.TransformBuffer, COMPRESSED_BONE_TRANSFORM_PIXEL_FORMAT),
 			ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -1663,7 +1670,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	SET_DWORD_STAT(STAT_DynamicWind_UniqueBatches,     NumActiveBatches);
 	SET_DWORD_STAT(STAT_DynamicWind_IntegrateBlocks,   IntegrateBlockCount);
 	SET_DWORD_STAT(STAT_DynamicWind_FKBlocks,          TotalLeafBlockCount);
-	SET_MEMORY_STAT(STAT_DynamicWind_BoneStateBufferMem, uint64(BoneStateAllocator.GetMaxSize()) * sizeof(UE::HLSL::FDynamicWindBoneState));
+	SET_MEMORY_STAT(STAT_DynamicWind_BoneStateBufferMem, uint64(BoneStateAllocator.GetMaxSize()) * (sizeof(UE::HLSL::FDynamicWindBendState) + sizeof(UE::HLSL::FDynamicWindWorldState)));
 	SET_MEMORY_STAT(STAT_DynamicWind_BoneDataBufferMem,  uint64(BoneDataAllocator.GetMaxSize()) * sizeof(UE::HLSL::FDynamicWindBoneData));
 	SET_MEMORY_STAT(STAT_DynamicWind_LeafPathBufferMem,  uint64(LeafPathAllocator.GetMaxSize()) * sizeof(uint32));
 #endif

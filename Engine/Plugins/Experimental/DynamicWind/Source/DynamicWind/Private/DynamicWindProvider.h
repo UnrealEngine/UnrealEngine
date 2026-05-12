@@ -130,7 +130,8 @@ private:
 	// all active (track, bone) pairs across all DataInstances. Resized via ResizeBufferIfNeeded.
 	// Slot offsets are allocated per-track at activation time and held until deactivation,
 	// so spring state survives unrelated track add/remove activity in other DataInstances.
-	TRefCountPtr<FRDGPooledBuffer> BoneStateBuffer;
+	TRefCountPtr<FRDGPooledBuffer> BendStateBuffer;
+	TRefCountPtr<FRDGPooledBuffer> WorldStateBuffer;
 	FSpanAllocator BoneStateAllocator;
 
 	// Per-DataInstance render-side state. Refcounted by FDynamicWindDataProxy: multiple

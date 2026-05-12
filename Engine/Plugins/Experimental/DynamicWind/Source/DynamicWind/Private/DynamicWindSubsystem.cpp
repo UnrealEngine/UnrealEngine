@@ -47,7 +47,7 @@ namespace
 
 	TAutoConsoleVariable<bool> CVarDynamicWindEnableForceSimulation(
 		TEXT("DynamicWind.Force.Enable"),
-		false,
+		true,
 		TEXT("Whether to register the dynamic wind subsystem's component delegates and run ")
 		TEXT("the force / push-capsule simulation pipeline. When false, foliage still gets ")
 		TEXT("cardinal wind via the base provider but no per-instance force response. Read-only ")

@@ -87,20 +87,37 @@ struct FDynamicWindPushCapsule
 	float  _Pad2;
 };
 
-// Per-bone simulation state. 64 bytes exact. Full-precision throughout.
-//   - BendDir/BendVel: angular displacement (axis*angle) / velocity, in radians.
-//   - PrevGlobalDelta: component-space delta from bind pose. Storing the delta keeps
-//     magnitudes small and arithmetic well-conditioned. Reconstructed as BindPos + Delta.
-//   - PrevGlobalRot: full quaternion (x,y,z,w).
-//   - BoneVelocity: linear velocity in component-space (m/s). Computed by the FK pass
-//     from frame-to-frame delta, consumed by the integrator's drag eval as v_rel = v_wind - v_bone.
-struct FDynamicWindBoneState
+// Per-bone simulation state, split into two buffers to remove read-modify-write thrash:
+//
+//   FDynamicWindBendState  (16B): integrator output. Read+written by IntegrateCS; read-only in FK.
+//                                  Half precision — small dynamic range, settled values, OK to round.
+//
+//   FDynamicWindWorldState (32B): FK output. Written by ConcatenateScatterCS, read-only in IntegrateCS
+//                                  (self + parent reads for force lever arms and apparent-wind drag).
+//                                  Mixed precision: float3 delta + float3 velocity (full precision
+//                                  for motion-vector quality and apparent-wind drag), half4 quat.
+struct FDynamicWindBendState
 {
-	float3 BendDir;          // 12B
-	float3 BendVel;          // 12B
-	float3 PrevGlobalDelta;  // 12B
-	float3 BoneVelocity;     // 12B
-	float4 PrevGlobalRot;    // 16B (placed last so HLSL doesn't pad earlier float3s up to 16B alignment)
+	uint2 PackedBendDir;        // half3 in 2 uints, 8B
+	uint2 PackedBendVel;        // half3 in 2 uints, 8B
+};
+
+struct FDynamicWindWorldState
+{
+	uint2  PackedPrevGlobalRot;  // half4 in 2 uints, 8B
+	float3 BoneVelocity;         // 12B, m/s. Full precision so apparent-wind drag at high
+	                             // wind speeds doesn't quantize against the wind term.
+	float3 PrevGlobalDelta;      // 12B, cm. Full precision for motion vector quality.
+};
+
+// Transient per-frame entry produced by IntegrateCS, consumed by ConcatenateScatterCS.
+// Bundles the integrator's two outputs so FK reads both with a single load and avoids
+// touching WorldState read-side (FK becomes pure write to WorldState).
+struct FDynamicWindIntegrateOutput
+{
+	float4 LocalRotation;     // 16B: composed cardinal + bend rotation
+	float3 PrevGlobalDelta;   // 12B: passed through from this frame's WorldState SRV read
+	uint   _Pad;              // 4B → 32B
 };
 
 struct FDynamicWindLeafBlockHeader
@@ -122,13 +139,15 @@ struct FDynamicWindLeafBlockHeader
 	 *  Allocated transient-per-frame, written by the IntegrateCS pre-pass. */
 	uint LocalRotationBaseIndex;
 
-	/** Index into BoneStateBuffer where this instance's per-bone state begins.
-	 *  FK pass writes State.PrevGlobalPos at BoneStateBaseIndex + SkeletonBoneIndex
-	 *  for owned bones, providing next frame's pre-pass with component-space positions. */
+	/** Index into BendStateBuffer / WorldStateBuffer where this instance's per-bone
+	 *  state begins. FK pass writes the new WorldState (rotation + delta + velocity)
+	 *  at BoneStateBaseIndex + SkeletonBoneIndex for owned bones. */
 	uint BoneStateBaseIndex;
 
 	/** Packed: TotalTransformCount (bits 0-15), bIsFirstFrame (bit 16), bWritePrevious (bit 17). */
 	uint PackedFlags;
+
+	uint _Pad;
 };
 
 // One node along a leaf-bone path. Carries both the skeleton bone index (used for
@@ -159,7 +178,7 @@ struct FDynamicWindIntegrateBlockHeader
 	/** Packed: SkeletonDataIndex (bits 0-24, max ~16M), NumBonesInBlock (bits 25-31, 0..127).
 	 *  Co-packed so the IntegrateCS early-out doesn't need a dependent SkeletonBuffer load. */
 	uint PackedSkeletonAndCount;
-	uint BoneStateBaseIndex;        // base into BoneStateBuffer for this instance
+	uint BoneStateBaseIndex;        // base into BendStateBuffer / WorldStateBuffer for this instance
 	uint LocalRotationBaseIndex;    // base into LocalRotationBuffer for this instance
 	uint BoneOffset;                // first bone index this group covers (0, 64, 128, ...)
 	uint DirectionalityIndex;       // 0..7 cardinal slice; for FK tracks: snap-to-cardinal of yaw
@@ -172,7 +191,6 @@ struct FDynamicWindIntegrateBlockHeader
 
 	/** Packed flags: bIsCardinal (bit 0), bIsNewlyActivated (bit 1). */
 	uint PackedFlags;
-
 };
 
 #ifdef __cplusplus
@@ -184,7 +202,9 @@ using FDynamicWindLeafBlockHeader      = UE::HLSL::FDynamicWindLeafBlockHeader;
 using FDynamicWindLeafPathNode         = UE::HLSL::FDynamicWindLeafPathNode;
 using FDynamicWindForce                = UE::HLSL::FDynamicWindForce;
 using FDynamicWindPushCapsule          = UE::HLSL::FDynamicWindPushCapsule;
-using FDynamicWindBoneState            = UE::HLSL::FDynamicWindBoneState;
+using FDynamicWindBendState            = UE::HLSL::FDynamicWindBendState;
+using FDynamicWindWorldState           = UE::HLSL::FDynamicWindWorldState;
+using FDynamicWindIntegrateOutput      = UE::HLSL::FDynamicWindIntegrateOutput;
 using FDynamicWindLeafPathHeader       = UE::HLSL::FDynamicWindLeafPathHeader;
 using FDynamicWindIntegrateBlockHeader = UE::HLSL::FDynamicWindIntegrateBlockHeader;
 
@@ -308,5 +328,36 @@ float GetBoneMaxBendAngle(FDynamicWindBoneData B) { return f16tof32(B.PackedAuth
 float GetBoneSheddingCoefficient(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored2 >> 16); }
 float GetBoneChainLength(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored3 & 0xFFFFu); }
 float GetBoneSheddingFrequencyScale(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored3 >> 16); }
+
+// State buffer pack/unpack helpers ===========================================================
+
+uint2 PackHalf3(float3 V)
+{
+	return uint2(f32tof16(V.x) | (f32tof16(V.y) << 16), f32tof16(V.z));
+}
+
+float3 UnpackHalf3(uint2 Packed)
+{
+	return float3(f16tof32(Packed.x & 0xFFFFu), f16tof32(Packed.x >> 16), f16tof32(Packed.y & 0xFFFFu));
+}
+
+uint2 PackUnitQuat(float4 Q)
+{
+	// Canonicalize w >= 0 for stable half-precision round-trip. Q and -Q represent
+	// the same rotation; choose the one with non-negative w.
+	if (Q.w < 0.0f) Q = -Q;
+	return uint2(f32tof16(Q.x) | (f32tof16(Q.y) << 16), f32tof16(Q.z) | (f32tof16(Q.w) << 16));
+}
+
+float4 UnpackUnitQuat(uint2 Packed)
+{
+	const float4 Q = float4(
+		f16tof32(Packed.x & 0xFFFFu),
+		f16tof32(Packed.x >> 16),
+		f16tof32(Packed.y & 0xFFFFu),
+		f16tof32(Packed.y >> 16));
+	const float LenSq = dot(Q, Q);
+	return (LenSq > 1e-8f) ? Q * rsqrt(LenSq) : float4(0, 0, 0, 1);
+}
 
 #endif //__cplusplus
