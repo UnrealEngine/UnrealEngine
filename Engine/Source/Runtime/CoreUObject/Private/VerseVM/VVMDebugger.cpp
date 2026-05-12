@@ -5,7 +5,6 @@
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/Inline/VVMContextImplInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
-#include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMLog.h"
@@ -26,7 +25,6 @@ void Verse::SetDebugger(FDebugger* Arg)
 
 namespace Verse
 {
-COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 
 static bool IsFalse(VValue Arg)
 {
@@ -49,10 +47,6 @@ void Debugger::ForEachStackFrame(
 	TWriteBarrier<VUniqueString> SelfName{Context, VUniqueString::New(Context, "Self")};
 
 	auto OnVFrame = [Context, Callback, &SelfName](const FOp* CurrentOp, VFrame* Frame) {
-		if (CurrentOp == &StopInterpreterSentry)
-		{
-			return;
-		}
 		VUniqueString& FilePath = *Frame->Procedure->FilePath;
 		if (FilePath.Num() == 0)
 		{
