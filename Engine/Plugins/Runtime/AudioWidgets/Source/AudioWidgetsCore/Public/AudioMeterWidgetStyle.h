@@ -55,6 +55,11 @@ struct FAudioMeterWidgetStyle : public FSlateWidgetStyle
 	FSlateBrush MeterPeakImage;
 	FAudioMeterWidgetStyle& SetMeterPeakImage(const FSlateBrush& InMeterPeakImage) { MeterPeakImage = InMeterPeakImage; return *this; }
 
+	// Image to use to represent the meter clipping indicator.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FSlateBrush MeterClippingImage;
+	FAudioMeterWidgetStyle& SetMeterClippingImage(const FSlateBrush& InMeterClippingImage) { MeterClippingImage = InMeterClippingImage; return *this; }
+
 	// How thick to draw the meter
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FVector2D MeterSize = FVector2D(250.0f, 25.0f);
@@ -74,6 +79,11 @@ struct FAudioMeterWidgetStyle : public FSlateWidgetStyle
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	float PeakValueWidth = 2.0f;
 	FAudioMeterWidgetStyle& SetPeakValueWidth(float InPeakValueWidth) { PeakValueWidth = InPeakValueWidth; return *this; }
+
+	// How wide to draw the clipping value indicator
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	float ClippingValueWidth = 2.0f;
+	FAudioMeterWidgetStyle& SetClippingValueWidth(float InClippingValueWidth) { ClippingValueWidth = InClippingValueWidth; return *this; }
 
 	// The minimum and maximum value to display in dB (values are clamped in this range)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
@@ -160,7 +170,7 @@ struct FAudioMeterDefaultColorWidgetStyle : public FSlateWidgetStyle
 	FLinearColor MeterPeakColor = FLinearColor(0.24349f, 0.708333f, 0.357002f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
-	FLinearColor MeterClippingColor = FLinearColor(1.0f, 0.0f, 0.112334f, 1.0f);
+	FLinearColor MeterClippingColor = FLinearColor::Transparent;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
 	FLinearColor MeterScaleColor = FLinearColor(0.017642f, 0.017642f, 0.017642f, 1.0f);
