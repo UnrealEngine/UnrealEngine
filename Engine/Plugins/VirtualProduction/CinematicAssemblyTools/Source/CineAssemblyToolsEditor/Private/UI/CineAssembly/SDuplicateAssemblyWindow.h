@@ -48,7 +48,7 @@ struct FSequenceTreeItem
 	UMovieSceneSubSection* SubSection = nullptr;
 
 	/** The original sequence referenced by this SubSection before any duplication occured */
-	UMovieSceneSequence* OriginalSequence = nullptr;
+	TWeakObjectPtr<UMovieSceneSequence> OriginalSequence;
 
 	/** The duplication data associated with this subsequence */
 	FSubsequenceDuplicationData DuplicationData;
