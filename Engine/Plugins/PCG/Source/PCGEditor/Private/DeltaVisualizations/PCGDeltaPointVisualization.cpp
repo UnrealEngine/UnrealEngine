@@ -8,14 +8,14 @@
 
 #define LOCTEXT_NAMESPACE "PCGDeltaVisualization"
 
-namespace PCGDeltaPoints::Constants
+namespace PCG::DeltaPoints::Constants
 {
 	static constexpr float TransformComponentColumnWidth = 120.f;
 	static constexpr EPCGTableVisualizerCellAlignment TransformComponentColumnAlignment = EPCGTableVisualizerCellAlignment::Right;
-} // namespace PCGDeltaPoints::Constants
+} // namespace PCG::DeltaPoints::Constants
 
 // SHeaderRow column identifiers for point delta visualizers.
-namespace PCGDeltaVisualizationColumns
+namespace PCG::DeltaVisualization::Columns
 {
 	static const FName ElementIndexId = TEXT("ElementIndex");
 
@@ -41,8 +41,22 @@ namespace PCGDeltaVisualizationColumns
 	static const FName OverrideScaleY = TEXT("Override.Scale.Y");
 	static const FName OverrideScaleZ = TEXT("Override.Scale.Z");
 
+	// Per-component transform columns — Offset (TransformOffset)
+	static const FName OffsetPosX = TEXT("Offset.Position.X");
+	static const FName OffsetPosY = TEXT("Offset.Position.Y");
+	static const FName OffsetPosZ = TEXT("Offset.Position.Z");
+	static const FName OffsetRotRoll = TEXT("Offset.Rotation.Roll");
+	static const FName OffsetRotPitch = TEXT("Offset.Rotation.Pitch");
+	static const FName OffsetRotYaw = TEXT("Offset.Rotation.Yaw");
+	static const FName OffsetScaleX = TEXT("Offset.Scale.X");
+	static const FName OffsetScaleY = TEXT("Offset.Scale.Y");
+	static const FName OffsetScaleZ = TEXT("Offset.Scale.Z");
+
 	// Point edit delta columns
 	static const FName OverrideFlagsId = TEXT("OverrideFlags");
+
+	// Point offset delta columns
+	static const FName OffsetFlagsId = TEXT("OffsetFlags");
 
 	// Point insertion delta columns
 	static const FName InsertionSignatureId = TEXT("InsertionSignature");
@@ -50,9 +64,9 @@ namespace PCGDeltaVisualizationColumns
 
 	// Spacer (visual end-cap padding)
 	static const FName SpacerId = TEXT("Spacer");
-} // namespace PCGDeltaVisualizationColumns
+} // namespace PCG::DeltaVisualization::Columns
 
-namespace PCGDeltaPointVisualizationHelpers
+namespace PCG::DeltaPointVisualization::Helpers
 {
 	/** Bundles the 9 column IDs for one decomposed FTransform. */
 	struct FTransformColumnIds
@@ -64,22 +78,29 @@ namespace PCGDeltaPointVisualizationHelpers
 
 	static const FTransformColumnIds PreviousTransformColumnIds =
 	{
-		PCGDeltaVisualizationColumns::PreviousPosX, PCGDeltaVisualizationColumns::PreviousPosY, PCGDeltaVisualizationColumns::PreviousPosZ,
-		PCGDeltaVisualizationColumns::PreviousRotRoll, PCGDeltaVisualizationColumns::PreviousRotPitch, PCGDeltaVisualizationColumns::PreviousRotYaw,
-		PCGDeltaVisualizationColumns::PreviousScaleX, PCGDeltaVisualizationColumns::PreviousScaleY, PCGDeltaVisualizationColumns::PreviousScaleZ
+		DeltaVisualization::Columns::PreviousPosX, DeltaVisualization::Columns::PreviousPosY, DeltaVisualization::Columns::PreviousPosZ,
+		DeltaVisualization::Columns::PreviousRotRoll, DeltaVisualization::Columns::PreviousRotPitch, DeltaVisualization::Columns::PreviousRotYaw,
+		DeltaVisualization::Columns::PreviousScaleX, DeltaVisualization::Columns::PreviousScaleY, DeltaVisualization::Columns::PreviousScaleZ
 	};
 
 	static const FTransformColumnIds OverrideTransformColumnIds =
 	{
-		PCGDeltaVisualizationColumns::OverridePosX, PCGDeltaVisualizationColumns::OverridePosY, PCGDeltaVisualizationColumns::OverridePosZ,
-		PCGDeltaVisualizationColumns::OverrideRotRoll, PCGDeltaVisualizationColumns::OverrideRotPitch, PCGDeltaVisualizationColumns::OverrideRotYaw,
-		PCGDeltaVisualizationColumns::OverrideScaleX, PCGDeltaVisualizationColumns::OverrideScaleY, PCGDeltaVisualizationColumns::OverrideScaleZ
+		DeltaVisualization::Columns::OverridePosX, DeltaVisualization::Columns::OverridePosY, DeltaVisualization::Columns::OverridePosZ,
+		DeltaVisualization::Columns::OverrideRotRoll, DeltaVisualization::Columns::OverrideRotPitch, DeltaVisualization::Columns::OverrideRotYaw,
+		DeltaVisualization::Columns::OverrideScaleX, DeltaVisualization::Columns::OverrideScaleY, DeltaVisualization::Columns::OverrideScaleZ
+	};
+
+	static const FTransformColumnIds OffsetTransformColumnIds =
+	{
+		DeltaVisualization::Columns::OffsetPosX, DeltaVisualization::Columns::OffsetPosY, DeltaVisualization::Columns::OffsetPosZ,
+		DeltaVisualization::Columns::OffsetRotRoll, DeltaVisualization::Columns::OffsetRotPitch, DeltaVisualization::Columns::OffsetRotYaw,
+		DeltaVisualization::Columns::OffsetScaleX, DeltaVisualization::Columns::OffsetScaleY, DeltaVisualization::Columns::OffsetScaleZ
 	};
 
 	/** Appends 9 per-component transform columns (Position X/Y/Z, Rotation Roll/Pitch/Yaw, Scale X/Y/Z). */
 	static void AppendTransformColumns(TArray<FPCGDeltaVisualizerColumnInfo>& OutColumns, const FText& GroupLabel, const FText& TooltipBase, const FTransformColumnIds& Ids)
 	{
-		using namespace PCGDeltaPoints::Constants;
+		using namespace PCG::DeltaPoints::Constants;
 
 		auto CreateLabel = [&GroupLabel](const FText& Component) { return FText::Format(INVTEXT("{0}.{1}"), GroupLabel, Component); };
 		auto CreateToolTip = [&TooltipBase](const FText& Component) { return FText::Format(INVTEXT("{0} - {1}"), TooltipBase, Component); };
@@ -129,7 +150,7 @@ namespace PCGDeltaPointVisualizationHelpers
 	/** Appends columns common to point-based deltas (Element Index, Previous Transform components). */
 	static void AppendPointDeltaBaseColumns(TArray<FPCGDeltaVisualizerColumnInfo>& OutColumns)
 	{
-		using namespace PCGDeltaVisualizationColumns;
+		using namespace PCG::DeltaVisualization::Columns;
 
 		OutColumns.Add({ElementIndexId, LOCTEXT("ElementIndexLabel", "Element Index"), LOCTEXT("ElementIndexTooltip", "Original element index (debug only)"), 95.f, EPCGTableVisualizerCellAlignment::Center});
 		AppendTransformColumns(OutColumns, LOCTEXT("PreviousGroupLabel_Base", "Previous"), LOCTEXT("PreviousTransformTooltip_Base", "The original transform of the point"), PreviousTransformColumnIds);
@@ -138,15 +159,19 @@ namespace PCGDeltaPointVisualizationHelpers
 	/** Returns cell text for point delta base columns. Returns empty text if the column is not handled. */
 	static FText GetPointDeltaBaseCellText(const FName ColumnId, const FConstStructView Delta)
 	{
-		using namespace PCGDeltaVisualizationColumns;
+		using namespace PCG::DeltaVisualization::Columns;
 
 		if (ColumnId == ElementIndexId)
 		{
-			// ElementIndex is on both FPCGPointEditDelta and FPCGPointDeletionDelta but not on FPCGPointDeltaBase itself.
-			// Check each concrete type.
+			// ElementIndex is on FPCGPointEditDelta, FPCGPointTransformDelta, and FPCGPointDeletionDelta but not on FPCGPointDeltaBase itself.
+			// Check each concrete type. @todo_pcg: Evaluate abstracting the index out for all deltas?
 			if (const FPCGPointEditDelta* EditDelta = Delta.GetPtr<const FPCGPointEditDelta>())
 			{
 				return FText::AsNumber(EditDelta->ElementIndex);
+			}
+			else if (const FPCGPointTransformDelta* TransformDelta = Delta.GetPtr<const FPCGPointTransformDelta>())
+			{
+				return FText::AsNumber(TransformDelta->ElementIndex);
 			}
 			else if (const FPCGPointDeletionDelta* DeletionDelta = Delta.GetPtr<const FPCGPointDeletionDelta>())
 			{
@@ -167,13 +192,14 @@ namespace PCGDeltaPointVisualizationHelpers
 
 		return FText::GetEmpty();
 	}
-} // namespace PCGDeltaPointVisualizationHelpers
+} // namespace PCG::DeltaPointVisualization::Helpers
 
 // --- FPCGPointEditDeltaVisualization ---
 
 TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointEditDeltaVisualization::GetColumnInfos() const
 {
-	using namespace PCGDeltaVisualizationColumns;
+	using namespace PCG::DeltaVisualization::Columns;
+	using namespace PCG::DeltaPointVisualization::Helpers;
 
 	TArray<FPCGDeltaVisualizerColumnInfo> Columns;
 
@@ -181,8 +207,8 @@ TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointEditDeltaVisualization::GetColumn
 	Columns.Add({ElementIndexId, LOCTEXT("PreviousIndexLabel", "Previous Index"), LOCTEXT("PreviousIndexTooltip", "Original element index before overrides"), 85.f, EPCGTableVisualizerCellAlignment::Center});
 	Columns.Add({PCGDeltaVisualization::Constants::DeltaTypeId, LOCTEXT("EditDeltaTypeLabel", "Delta Type"), LOCTEXT("EditDeltaTypeTooltip", "Name of the delta type"), 100.f, EPCGTableVisualizerCellAlignment::Left});
 	Columns.Add({OverrideFlagsId, LOCTEXT("SignatureLabel", "Signature"), LOCTEXT("SignatureTooltip", "Which components are overridden (P=Position, R=Rotation, S=Scale)"), 100.f, EPCGTableVisualizerCellAlignment::Center});
-	PCGDeltaPointVisualizationHelpers::AppendTransformColumns(Columns, LOCTEXT("PreviousGroupLabel_Edit", "Previous"), LOCTEXT("PreviousTransformTooltip_Edit", "The original transform of the point"), PCGDeltaPointVisualizationHelpers::PreviousTransformColumnIds);
-	PCGDeltaPointVisualizationHelpers::AppendTransformColumns(Columns, LOCTEXT("OverrideGroupLabel_Edit", "Override"), LOCTEXT("OverrideTransformTooltip_Edit", "The overridden transform value"), PCGDeltaPointVisualizationHelpers::OverrideTransformColumnIds);
+	AppendTransformColumns(Columns, LOCTEXT("PreviousGroupLabel_Edit", "Previous"), LOCTEXT("PreviousTransformTooltip_Edit", "The original transform of the point"), PreviousTransformColumnIds);
+	AppendTransformColumns(Columns, LOCTEXT("OverrideGroupLabel_Edit", "Override"), LOCTEXT("OverrideTransformTooltip_Edit", "The overridden transform value"), OverrideTransformColumnIds);
 	Columns.Add({SpacerId, FText::GetEmpty(), FText::GetEmpty(), 16.f, EPCGTableVisualizerCellAlignment::Left});
 
 	return Columns;
@@ -191,30 +217,28 @@ TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointEditDeltaVisualization::GetColumn
 // Returns the text for any column this visualizer supports, or empty if unhandled.
 FText FPCGPointEditDeltaVisualization::GetCellText(const FName ColumnId, const FPCGDeltaKey& DeltaKey, const FConstStructView Delta) const
 {
-	using namespace PCGDeltaVisualizationColumns;
+	using namespace PCG::DeltaVisualization::Columns;
+	using namespace PCG::DeltaPointVisualization::Helpers;
 
-	// Try base columns first.
 	FText BaseText = PCGDeltaVisualization::Helpers::GetBaseDeltaCellText(ColumnId, DeltaKey, Delta);
 	if (!BaseText.IsEmpty())
 	{
 		return BaseText;
 	}
 
-	// Try point delta base columns.
-	FText PointBaseText = PCGDeltaPointVisualizationHelpers::GetPointDeltaBaseCellText(ColumnId, Delta);
+	FText PointBaseText = GetPointDeltaBaseCellText(ColumnId, Delta);
 	if (!PointBaseText.IsEmpty())
 	{
 		return PointBaseText;
 	}
 
-	// Edit-specific columns.
 	const FPCGPointEditDelta* EditDelta = Delta.GetPtr<const FPCGPointEditDelta>();
 	if (!EditDelta)
 	{
 		return FText::GetEmpty();
 	}
 
-	FText OverrideTransformText = PCGDeltaPointVisualizationHelpers::GetTransformCellText(ColumnId, EditDelta->TransformOverride, PCGDeltaPointVisualizationHelpers::OverrideTransformColumnIds);
+	FText OverrideTransformText = GetTransformCellText(ColumnId, EditDelta->TransformOverride, OverrideTransformColumnIds);
 	if (!OverrideTransformText.IsEmpty())
 	{
 		return OverrideTransformText;
@@ -237,35 +261,40 @@ FText FPCGPointEditDeltaVisualization::GetCellText(const FName ColumnId, const F
 
 TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointDeletionDeltaVisualization::GetColumnInfos() const
 {
+	using namespace PCG::DeltaPointVisualization::Helpers;
+
 	TArray<FPCGDeltaVisualizerColumnInfo> Columns;
 	PCGDeltaVisualization::Helpers::AppendBaseDeltaColumns(Columns);
-	PCGDeltaPointVisualizationHelpers::AppendPointDeltaBaseColumns(Columns);
+	AppendPointDeltaBaseColumns(Columns);
 	return Columns;
 }
 
 FText FPCGPointDeletionDeltaVisualization::GetCellText(const FName ColumnId, const FPCGDeltaKey& DeltaKey, const FConstStructView Delta) const
 {
+	using namespace PCG::DeltaPointVisualization::Helpers;
+
 	FText BaseText = PCGDeltaVisualization::Helpers::GetBaseDeltaCellText(ColumnId, DeltaKey, Delta);
 	if (!BaseText.IsEmpty())
 	{
 		return BaseText;
 	}
 
-	return PCGDeltaPointVisualizationHelpers::GetPointDeltaBaseCellText(ColumnId, Delta);
+	return GetPointDeltaBaseCellText(ColumnId, Delta);
 }
 
 // --- FPCGPointInsertionDeltaVisualization ---
 
 TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointInsertionDeltaVisualization::GetColumnInfos() const
 {
-	using namespace PCGDeltaVisualizationColumns;
+	using namespace PCG::DeltaVisualization::Columns;
+	using namespace PCG::DeltaPointVisualization::Helpers;
 
 	TArray<FPCGDeltaVisualizerColumnInfo> Columns;
 
 	Columns.Add({PCGDeltaVisualization::Constants::DeltaTypeId, LOCTEXT("InsertDeltaTypeLabel", "Delta Type"), LOCTEXT("InsertDeltaTypeTooltip", "Name of the delta type"), 100.f, EPCGTableVisualizerCellAlignment::Left});
 	Columns.Add({InsertionSignatureId, LOCTEXT("InsertionSignatureLabel", "Signature"), LOCTEXT("InsertionSignatureTooltip", "Identifies this delta as a point insertion"), 100.f, EPCGTableVisualizerCellAlignment::Center});
 	Columns.Add({InsertedPointsId, LOCTEXT("InsertedPointsLabel", "Inserted Points"), LOCTEXT("InsertedPointsTooltip", "Number of points to be inserted"), 105.f, EPCGTableVisualizerCellAlignment::Center});
-	PCGDeltaPointVisualizationHelpers::AppendTransformColumns(Columns, LOCTEXT("OverrideGroupLabel_Insert", "Override"), LOCTEXT("OverrideTransformTooltip_Insert", "The transform of the inserted point"), PCGDeltaPointVisualizationHelpers::OverrideTransformColumnIds);
+	AppendTransformColumns(Columns, LOCTEXT("OverrideGroupLabel_Insert", "Override"), LOCTEXT("OverrideTransformTooltip_Insert", "The transform of the inserted point"), OverrideTransformColumnIds);
 	Columns.Add({SpacerId, FText::GetEmpty(), FText::GetEmpty(), 16.f, EPCGTableVisualizerCellAlignment::Left});
 
 	return Columns;
@@ -273,7 +302,8 @@ TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointInsertionDeltaVisualization::GetC
 
 FText FPCGPointInsertionDeltaVisualization::GetCellText(const FName ColumnId, const FPCGDeltaKey& DeltaKey, const FConstStructView Delta) const
 {
-	using namespace PCGDeltaVisualizationColumns;
+	using namespace PCG::DeltaVisualization::Columns;
+	using namespace PCG::DeltaPointVisualization::Helpers;
 
 	FText BaseText = PCGDeltaVisualization::Helpers::GetBaseDeltaCellText(ColumnId, DeltaKey, Delta);
 	if (!BaseText.IsEmpty())
@@ -299,11 +329,69 @@ FText FPCGPointInsertionDeltaVisualization::GetCellText(const FName ColumnId, co
 
 	if (!InsertionDelta->InsertedPoints.IsEmpty())
 	{
-		FText OverrideTransformText = PCGDeltaPointVisualizationHelpers::GetTransformCellText(ColumnId, InsertionDelta->InsertedPoints[0].Transform, PCGDeltaPointVisualizationHelpers::OverrideTransformColumnIds);
+		FText OverrideTransformText = GetTransformCellText(ColumnId, InsertionDelta->InsertedPoints[0].Transform, OverrideTransformColumnIds);
 		if (!OverrideTransformText.IsEmpty())
 		{
 			return OverrideTransformText;
 		}
+	}
+
+	return FText::GetEmpty();
+}
+
+TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointTransformDeltaVisualization::GetColumnInfos() const
+{
+	using namespace PCG::DeltaVisualization::Columns;
+	using namespace PCG::DeltaPointVisualization::Helpers;
+
+	TArray<FPCGDeltaVisualizerColumnInfo> Columns;
+
+	Columns.Add({ElementIndexId, LOCTEXT("OffsetPreviousIndexLabel", "Previous Index"), LOCTEXT("OffsetPreviousIndexTooltip", "Original element index before overrides"), 85.f, EPCGTableVisualizerCellAlignment::Center});
+	Columns.Add({PCGDeltaVisualization::Constants::DeltaTypeId, LOCTEXT("TransformDeltaTypeLabel", "Delta Type"), LOCTEXT("TransformDeltaTypeTooltip", "Name of the delta type"), 100.f, EPCGTableVisualizerCellAlignment::Left});
+	Columns.Add({OffsetFlagsId, LOCTEXT("OffsetSignatureLabel", "Signature"), LOCTEXT("OffsetSignatureTooltip", "Which components are offset (P=Position, R=Rotation, S=Scale)"), 100.f, EPCGTableVisualizerCellAlignment::Center});
+	AppendTransformColumns(Columns, LOCTEXT("PreviousGroupLabel_Offset", "Previous"), LOCTEXT("PreviousTransformTooltip_Offset", "The original transform of the point"), PreviousTransformColumnIds);
+	AppendTransformColumns(Columns, LOCTEXT("OffsetGroupLabel_Offset", "Offset"), LOCTEXT("OffsetTransformTooltip_Offset", "The local offset applied to the transform"), OffsetTransformColumnIds);
+	Columns.Add({SpacerId, FText::GetEmpty(), FText::GetEmpty(), 16.f, EPCGTableVisualizerCellAlignment::Left});
+
+	return Columns;
+}
+
+FText FPCGPointTransformDeltaVisualization::GetCellText(const FName ColumnId, const FPCGDeltaKey& DeltaKey, const FConstStructView Delta) const
+{
+	using namespace PCG::DeltaVisualization::Columns;
+	using namespace PCG::DeltaPointVisualization::Helpers;
+
+	FText BaseText = PCGDeltaVisualization::Helpers::GetBaseDeltaCellText(ColumnId, DeltaKey, Delta);
+	if (!BaseText.IsEmpty())
+	{
+		return BaseText;
+	}
+
+	FText PointBaseText = GetPointDeltaBaseCellText(ColumnId, Delta);
+	if (!PointBaseText.IsEmpty())
+	{
+		return PointBaseText;
+	}
+
+	const FPCGPointTransformDelta* TransformDelta = Delta.GetPtr<const FPCGPointTransformDelta>();
+	if (!TransformDelta)
+	{
+		return FText::GetEmpty();
+	}
+
+	FText OffsetTransformText = GetTransformCellText(ColumnId, TransformDelta->TransformOffset, OffsetTransformColumnIds);
+	if (!OffsetTransformText.IsEmpty())
+	{
+		return OffsetTransformText;
+	}
+
+	if (ColumnId == OffsetFlagsId)
+	{
+		FString Flags;
+		if (TransformDelta->bOffsetPosition) { Flags += TEXT("P"); }
+		if (TransformDelta->bOffsetRotation) { Flags += TEXT("R"); }
+		if (TransformDelta->bOffsetScale) { Flags += TEXT("S"); }
+		return FText::FromString(Flags);
 	}
 
 	return FText::GetEmpty();
