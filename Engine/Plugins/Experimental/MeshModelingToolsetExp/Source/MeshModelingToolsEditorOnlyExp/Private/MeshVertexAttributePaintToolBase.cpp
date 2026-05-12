@@ -2749,6 +2749,13 @@ void UMeshVertexAttributePaintToolBase::SetColorMode(EMeshVertexAttributePaintTo
 	{
 		ToolProperties->DisplayProperties.ColorMode = NewColorMode;
 		ToolProperties->SaveConfig();
+
+		// FullMaterial shows the asset's real materials with no weight visualisation.
+		// Greyscale and Ramp swap to the vertex-color override material so the painted weights render.
+		UpdateMaterialMode(NewColorMode == EMeshVertexAttributePaintToolColorMode::FullMaterial
+			? EMeshEditingMaterialModes::ExistingMaterial
+			: EMeshEditingMaterialModes::VertexColor);
+
 		UpdatePreview();
 
 		FPropertyChangedEvent ColorModePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolDisplayProperties, ColorMode)));
