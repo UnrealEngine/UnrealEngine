@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "ControlRigModalAwareTicker.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "Misc/Optional.h"
 #include "Styling/SlateColor.h"
@@ -144,8 +143,5 @@ namespace UE::ControlRigEditor
 
 		/** Timer for the icon to flash */
 		float FlashTimer = 0.f;
-
-		/** Ticker for the flash effect */
-		TOptional<FControlRigModalAwareTicker> FlashTicker;
 	};
 }

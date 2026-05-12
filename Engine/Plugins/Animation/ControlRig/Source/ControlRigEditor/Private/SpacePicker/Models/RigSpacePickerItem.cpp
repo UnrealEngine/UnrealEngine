@@ -298,8 +298,8 @@ namespace UE::ControlRigEditor
 		FlashTimer = Duration;
 		const FLinearColor BaseColor = SpacePickerItemDetails::ComputeColor(ERigSpacePickerItemActiveState::FullyActive, Bindings).GetColor(FWidgetStyle());
 
-		FlashTicker.Emplace(
-			[Duration, BaseColor, WeakThis = AsWeak(), this](uint32 FrameNumber, float DeltaSeconds) -> bool
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[Duration, BaseColor, WeakThis = AsWeak(), this](float DeltaSeconds) mutable
 			{
 				if (!WeakThis.IsValid())
 				{
@@ -311,24 +311,24 @@ namespace UE::ControlRigEditor
 				{
 					FlashTimer = 0.f;
 					Color = SpacePickerItemDetails::ComputeColor(ActiveState, Bindings);
-
+					
 					return false;
 				}
 
 				// Nearest integer cycle to 2Hz so the wave completes cleanly at duration
 				const int32 Cycles = FMath::Max(1, FMath::RoundToInt(2.f * Duration));
 				const float Frequency = static_cast<float>(Cycles) / Duration;
-
+				
 				const float Wave = FMath::Cos(2.f * PI * Frequency * FlashTimer);
-
-				const float Alpha = ActiveState == ERigSpacePickerItemActiveState::Inactive ?
+								
+				const float Alpha = ActiveState == ERigSpacePickerItemActiveState::Inactive ? 
 					(-Wave + 1.f) * 0.375f :			// 0.0 to 0.75
 					0.25f + (Wave + 1.f) * 0.375f;		// 1.0 to 0.25
 
 				Color = BaseColor.CopyWithNewOpacity(Alpha);
 
 				return true;
-			});
+			}));
 	}
 
 	bool FRigSpacePickerItem::IsFlashing() const

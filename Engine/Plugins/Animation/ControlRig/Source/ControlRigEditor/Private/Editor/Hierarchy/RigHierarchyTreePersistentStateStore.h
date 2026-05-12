@@ -94,16 +94,6 @@ namespace UE::ControlRigEditor
 			const FName& Id = OptionalId.GetValue();
 
 			const TSharedRef<FRigHierarchyTreePersistentState>* PersistentStatePtr = IdToPersistentStateMap.Find(Id);
-
-			// Clean up completed entries
-			if (PersistentStatePtr &&
-				!(*PersistentStatePtr)->IsPersistent() &&
-				!(*PersistentStatePtr)->IsPendingRestore())
-			{
-				IdToPersistentStateMap.Remove(Id);
-				PersistentStatePtr = nullptr;
-			}
-
 			if (PersistentStatePtr && (*PersistentStatePtr)->IsPersistent())
 			{
 				TSharedPtr<TGuardValue<bool>> SuspendDetailsPanelRefreshGuard;
@@ -120,7 +110,7 @@ namespace UE::ControlRigEditor
 			else if (PersistentStatePtr && (*PersistentStatePtr)->IsPendingRestore())
 			{
 				// Defer the frame on which this state can be restored
-				(*PersistentStatePtr)->DeferRestoreState(OnRebuildItems, OnStateRestored);
+				(*PersistentStatePtr)->DeferRestoreState();
 			}
 			else
 			{
