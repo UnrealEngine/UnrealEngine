@@ -3590,7 +3590,8 @@ void BodyShapeEditor::SolveFace(
         // mask separates the two on the rig side.
         if (target.HasMesh(BodyShapeEditorTarget::MeshSlot::Body))
         {
-            const Mesh<float>& bodyTarget = *target.MeshFor(BodyShapeEditorTarget::MeshSlot::Body);
+            const auto bodyTargetPtr = target.MeshFor(BodyShapeEditorTarget::MeshSlot::Body);
+            const Mesh<float>& bodyTarget = *bodyTargetPtr;
             bodyIcpConstraints = std::make_unique<ICPConstraints<float>>();
             bodyIcpConstraints->SetTargetMesh(bodyTarget);
             if (target.NonDegenerateMaskFor(BodyShapeEditorTarget::MeshSlot::Body).size() == (int)bodyTarget.NumVertices())
