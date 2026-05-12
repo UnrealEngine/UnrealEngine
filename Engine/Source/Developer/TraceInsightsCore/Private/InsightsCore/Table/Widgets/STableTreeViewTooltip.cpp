@@ -240,8 +240,12 @@ TSharedPtr<SToolTip> STableTreeViewTooltip::GetRowTooltip(const TSharedPtr<FTabl
 		{
 			if (!Column->IsHierarchy())
 			{
-				FText Name = FText::Format(LOCTEXT("TooltipValueFormat", "{0}:"), Column->GetTitleName());
-				AddGridRow(GridPanel, Row, Name, Column->GetValueAsTooltipText(*TreeNodePtr));
+				const FText Value = Column->GetValueAsTooltipText(*TreeNodePtr);
+				if (!Value.IsEmpty())
+				{
+					const FText Name = FText::Format(LOCTEXT("TooltipValueFormat", "{0}:"), Column->GetTitleName());
+					AddGridRow(GridPanel, Row, Name, Value);
+				}
 			}
 		}
 	}
