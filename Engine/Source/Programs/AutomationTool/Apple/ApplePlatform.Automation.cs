@@ -226,6 +226,16 @@ public abstract class ApplePlatform : Platform
 			return;
 		}
 
+		// Strip any .DS_Store files from the staged tree before xcodebuild assembles the .app/.xcarchive.
+		if (DirectoryReference.Exists(SC.StageDirectory))
+		{
+			foreach (string DSStorePath in Directory.EnumerateFiles(SC.StageDirectory.FullName, ".DS_Store", SearchOption.AllDirectories))
+			{
+				Logger.LogInformation("Removing .DS_Store file from stage: {File}", DSStorePath);
+				File.Delete(DSStorePath);
+			}
+		}
+
 		foreach (StageTarget Target in SC.StageTargets)
 		{
 			TargetReceipt Receipt = Target.Receipt;
