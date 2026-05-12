@@ -1600,6 +1600,9 @@ void FSceneRenderer::WaitOcclusionTests(FRHICommandListImmediate& RHICmdList)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_OcclusionSubmittedFence_Wait);
 
+		// Wait for async execution tasks from the previous render frame, namely the FenceOcclusionTasks pass.
+		FRDGBuilder::WaitForAsyncExecuteTask();
+
 		// Count the number of fences in the queue for the view in question
 		const uint32 ViewStateUniqueID = GetViewStateUniqueID(this);
 
