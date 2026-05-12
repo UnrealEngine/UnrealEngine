@@ -79,7 +79,7 @@ void FMetaHumanCharacterPaletteItemWrapperCustomization::CustomizeDetails(IDetai
 		Wrapper = Cast<UMetaHumanCharacterPaletteItemWrapper>(EditedObjects[0].Get());
 	}
 
-	UMetaHumanWardrobeItem* WardrobeItem = Wrapper ? Wrapper->Item.WardrobeItem : nullptr;
+	UMetaHumanWardrobeItem* WardrobeItem = Wrapper ? static_cast<UMetaHumanWardrobeItem*>(Wrapper->Item.WardrobeItem) : nullptr;
 
 	const TSharedRef<IPropertyHandle> WardrobeItemPropertyHandle = DetailBuilder.GetProperty(
 		GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterPaletteItem, WardrobeItem),
