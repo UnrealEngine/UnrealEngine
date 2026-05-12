@@ -60,24 +60,87 @@ void FChaosClothAssetWeightMapNode::OnTransfer(UE::Dataflow::FContext& Context)
 	FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 	const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
 	FCollectionClothConstFacade ClothFacade(ClothCollection);
-	if (ClothFacade.IsValid())  // Can only act on the collection if it is a valid cloth collection
+	if (!ClothFacade.IsValid())
+	{
+		Context.Error(LOCTEXT("OnTransferError_InvalidCollection", "The input Collection is not a valid cloth collection"), this);
+		return;
+	}
+
 	{
 		FManagedArrayCollection InTransferCollection = GetValue<FManagedArrayCollection>(Context, &TransferCollection);
+
+		// UseRenderMesh targeting the sim mesh can read directly from the Collection's own render mesh,
+		// so a connected TransferCollection is optional in that case. All other paths require it.
+		const bool bTransferCollectionRequired =
+			MeshTarget != EChaosClothAssetWeightMapMeshTarget::Simulation ||
+			TransferType != EChaosClothAssetWeightMapTransferType::UseRenderMesh;
+
+		// Build the transfer facade only when a TransferCollection is actually connected.
+		TSharedPtr<const FManagedArrayCollection> TransferClothCollectionPtr;
+		TUniquePtr<FCollectionClothConstFacade> OwnedTransferFacade;
 		if (InTransferCollection.IsEmpty())
 		{
-			Context.Error(LOCTEXT("OnTransferError_TransferCollectionEmpty", "Transfer collection is empty, no source data to transfer from"), this);
-			return;
+			if (bTransferCollectionRequired)
+			{
+				Context.Error(LOCTEXT("OnTransferError_TransferCollectionEmpty", "Transfer collection is empty, no source data to transfer from"), this);
+				return;
+			}
+			// No TransferCollection provided and none required — continue with a null facade
+			// (sim-target UseRenderMesh will fall back to the input Collection's own render mesh).
 		}
-		const TSharedRef<const FManagedArrayCollection> TransferClothCollection = MakeShared<const FManagedArrayCollection>(MoveTemp(InTransferCollection));
+		else
+		{
+			TransferClothCollectionPtr = MakeShared<const FManagedArrayCollection>(MoveTemp(InTransferCollection));
+			OwnedTransferFacade = MakeUnique<FCollectionClothConstFacade>(TransferClothCollectionPtr.ToSharedRef());
+		}
 
-		FCollectionClothConstFacade TransferClothFacade(TransferClothCollection);
 		const FName InInputName = GetInputName(Context);
 
 		if (MeshTarget == EChaosClothAssetWeightMapMeshTarget::Simulation)
 		{
-			if (TransferClothFacade.HasWeightMap(InInputName))
+			if (TransferType == EChaosClothAssetWeightMapTransferType::UseRenderMesh)
+			{
+				// Transfer render mesh weight map → sim mesh via 3D spatial (BVH) mapping.
+				// Source: TransferCollection render mesh when connected; otherwise the Collection's own render mesh
+				// (a SkeletalMeshImport with "Import Sim Mesh" produces a collection with both render and sim data).
+				// HasWeightMap() only covers SimVertices3D, so render attributes are read via GetUserDefinedAttribute.
+				const FCollectionClothConstFacade& SourceFacade = OwnedTransferFacade ? *OwnedTransferFacade : ClothFacade;
+
+				const TConstArrayView<float> TransferRenderWeights =
+					SourceFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices);
+
+				if (TransferRenderWeights.Num() > 0 && TransferRenderWeights.Num() == SourceFacade.GetNumRenderVertices())
+				{
+					TArray<float> RemappedWeights;
+					RemappedWeights.SetNumZeroed(ClothFacade.GetNumSimVertices3D());
+
+					FClothGeometryTools::TransferWeightMap(
+						SourceFacade.GetRenderPosition(),
+						SourceFacade.GetRenderIndices(),
+						TransferRenderWeights,
+						ClothFacade.GetSimPosition3D(),
+						ClothFacade.GetSimNormal(),
+						ClothFacade.GetSimIndices3D(),
+						TArrayView<float>(RemappedWeights));
+
+					TArray<float> WeightsToStore;
+					Private::SetVertexWeights(ClothFacade.GetWeightMap(InInputName), RemappedWeights, MapOverrideType, WeightsToStore);
+					StoreWeightsInSnapshot(&ClothFacade, WeightsToStore, AddSnapshot());
+				}
+				else
+				{
+					Context.Error(
+						FText::Format(LOCTEXT("OnTransferError_InvalidRenderWeightmapForSim", "Invalid render weightmap [{0}]: no matching attribute found on the render mesh"),
+							FText::FromName(InInputName)
+						),
+						this
+					);
+				}
+			}
+			else if (OwnedTransferFacade && OwnedTransferFacade->HasWeightMap(InInputName))
 			{
 				// Remap the weights
+				FCollectionClothConstFacade& TransferClothFacade = *OwnedTransferFacade;
 				TArray<float> RemappedWeights;
 				RemappedWeights.SetNumZeroed(ClothFacade.GetNumSimVertices3D());
 
@@ -107,7 +170,9 @@ void FChaosClothAssetWeightMapNode::OnTransfer(UE::Dataflow::FContext& Context)
 				default: unimplemented();
 				}
 
-				SetVertexWeights(ClothFacade.GetWeightMap(InInputName), RemappedWeights);
+				TArray<float> WeightsToStore;
+				Private::SetVertexWeights(ClothFacade.GetWeightMap(InInputName), RemappedWeights, MapOverrideType, WeightsToStore);
+				StoreWeightsInSnapshot(&ClothFacade, WeightsToStore, AddSnapshot());
 			}
 			else
 			{
@@ -119,13 +184,15 @@ void FChaosClothAssetWeightMapNode::OnTransfer(UE::Dataflow::FContext& Context)
 				);
 			}
 		}
-		else 
+		else
 		{
 			check(MeshTarget == EChaosClothAssetWeightMapMeshTarget::Render);
+			check(OwnedTransferFacade); // TransferCollection is required for render mesh target (enforced above)
+			FCollectionClothConstFacade& TransferClothFacade = *OwnedTransferFacade;
 
 			// Try to get a render weight map
 			TConstArrayView<float> TransferWeightMap = TransferClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices);
-			if (TransferWeightMap.Num() == TransferClothFacade.GetNumRenderVertices())
+			if (TransferWeightMap.Num() > 0 && TransferWeightMap.Num() == TransferClothFacade.GetNumRenderVertices())
 			{
 				// Remap the weights
 				TArray<float> RemappedWeights;
@@ -140,7 +207,9 @@ void FChaosClothAssetWeightMapNode::OnTransfer(UE::Dataflow::FContext& Context)
 					ClothFacade.GetRenderIndices(),
 					TArrayView<float>(RemappedWeights));
 
-				SetVertexWeights(ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices), RemappedWeights);
+				TArray<float> WeightsToStore;
+				Private::SetVertexWeights(ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices), RemappedWeights, MapOverrideType, WeightsToStore);
+				StoreWeightsInSnapshot(&ClothFacade, WeightsToStore, AddSnapshot());
 			}
 			else
 			{
