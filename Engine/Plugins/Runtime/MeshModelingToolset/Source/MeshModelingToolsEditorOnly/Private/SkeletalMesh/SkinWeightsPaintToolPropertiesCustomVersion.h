@@ -22,6 +22,10 @@ enum class ESkinWeightsPaintToolPropertiesCustomVersion : uint32
 	// Upgrade SkinWeightsPaintToolProperties to use FLinearColorRamp instead of an array of linear colors
 	SkinWeightPaintToolUseLinearColorRamp = 0x01 << 0,
 
+	// Clamp per-mode brush Strength values to [0,1] (Multiply slider semantics changed
+	// from "factor 0..2" to "factor 0..1 with Ctrl mirroring across 1.0").
+	SkinWeightPaintToolClampStrengthToUnit = 0x01 << 1,
+
 	// Add new versions above 
 	VersionPlusOne,
 	LatestVersion = VersionPlusOne - 1

@@ -270,8 +270,9 @@ void FSkinWeightDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuil
 		{
 			if (ToolSettings.IsValid())
 			{
+				// Radius is shared across all brush modes; propagate to every per-mode config.
 				ToolSettings->BrushRadius = NewValue;
-				ToolSettings->GetBrushConfig().Radius = NewValue;
+				ToolSettings->SetSharedRadius(NewValue);
 				FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushRadius)));
 				ToolSettings->PostEditChangeProperty(PropertyChangedEvent);
 			}
@@ -297,10 +298,9 @@ void FSkinWeightDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuil
 	[
 		SNew(SSpinBox<float>)
 		.MinValue(0.f)
-		.MaxValue(2.0f)
-		.MaxSliderValue(1.f)
+		.MaxValue(1.0f)
+		.MaxSliderValue(1.0f)
 		.Value(1.0f)
-		.SupportDynamicSliderMaxValue(true)
 		.Value_Lambda([this]()
 		{
 			return ToolSettings.IsValid() ? ToolSettings->GetBrushConfig().Strength : 1.f;

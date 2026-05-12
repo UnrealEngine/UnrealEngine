@@ -591,6 +591,10 @@ USkinWeightsPaintToolProperties::USkinWeightsPaintToolProperties()
 	BrushConfigs.Add(EWeightEditOperation::Multiply, &BrushConfigMultiply);
 	BrushConfigs.Add(EWeightEditOperation::Relax, &BrushConfigRelax);
 
+	// Multiply's slider value is the literal multiplier (1.0 = identity); default to a
+	// gentle shrink so the brush has a visible effect out of the box.
+	BrushConfigMultiply.Strength = 0.9f;
+
 	LoadConfig();
 
 	if (LinearColorRamp.IsEmpty())
@@ -653,6 +657,29 @@ void USkinWeightsPaintToolProperties::RestoreProperties(UInteractiveTool* Restor
 		SaveConfig();
 	}
 
+	// Clamp restored per-mode Strength values to the slider's [0,1] range. Older configs
+	// could hold values outside this range (e.g. BrushConfigRelax.Strength = 5 from the
+	// pre-fix 0-10 slider) and would otherwise leave the slider stuck at its new max
+	// until the user touched it.
+	if (CustomVersion < ESkinWeightsPaintToolPropertiesCustomVersion::SkinWeightPaintToolClampStrengthToUnit)
+	{
+		BrushConfigAdd.Strength = FMath::Clamp(BrushConfigAdd.Strength, 0.f, 1.f);
+		BrushConfigReplace.Strength = FMath::Clamp(BrushConfigReplace.Strength, 0.f, 1.f);
+		BrushConfigRelax.Strength = FMath::Clamp(BrushConfigRelax.Strength, 0.f, 1.f);
+		BrushConfigMultiply.Strength = FMath::Clamp(BrushConfigMultiply.Strength, 0.f, 1.f);
+
+		CustomVersion = ESkinWeightsPaintToolPropertiesCustomVersion::SkinWeightPaintToolClampStrengthToUnit;
+		SaveProperties(RestoreToTool, CacheIdentifier);
+		SaveConfig();
+	}
+
+	// Force Radius and FalloffMode into sync across every per-mode config. Old configs may
+	// have stored different per-mode values; from here on the shared-write helpers keep them
+	// in lockstep, but we still need to canonicalise the initial state. Use the currently
+	// active mode's values so the user sees what they last had on screen.
+	const FSkinWeightBrushConfig& Active = GetBrushConfig();
+	SetSharedRadius(Active.Radius);
+	SetSharedFalloffMode(Active.FalloffMode);
 }
 
 namespace SkinWeightLayer
@@ -2476,7 +2503,7 @@ void USkinWeightsPaintTool::ShutdownBrushStampIndicator()
 
 void USkinWeightsPaintTool::UpdateBrushIndicators()
 {
-	const bool bUseVolumnetricBrush = WeightToolProperties? (WeightToolProperties->GetBrushConfig().FalloffMode == EWeightBrushFalloffMode::Volume): false;
+	const bool bUseVolumnetricBrush = WeightToolProperties ? (WeightToolProperties->GetBrushConfig().FalloffMode == EWeightBrushFalloffMode::Volume) : false;
 	const bool bIsInBrushMode = WeightToolProperties ? (WeightToolProperties->EditingMode == EWeightEditMode::Brush) : false;
 
 	if (BrushStampIndicator)
@@ -2760,11 +2787,30 @@ void USkinWeightsPaintToolProperties::SetComponentSelectionMode(const EComponent
 
 void USkinWeightsPaintToolProperties::SetFalloffMode(EWeightBrushFalloffMode InFalloffMode)
 {
-	GetBrushConfig().FalloffMode = InFalloffMode;
+	SetSharedFalloffMode(InFalloffMode);
 	SaveConfig();
 
 	WeightTool->UpdateBrushIndicators();
 	WeightTool->SetFocusInViewport();
+}
+
+void USkinWeightsPaintToolProperties::SetSharedRadius(const float InRadius)
+{
+	// Radius behaves as a shared brush field — propagate to every per-mode config so a
+	// later SetBrushMode pull sees the same value regardless of which mode is active.
+	BrushConfigAdd.Radius = InRadius;
+	BrushConfigReplace.Radius = InRadius;
+	BrushConfigMultiply.Radius = InRadius;
+	BrushConfigRelax.Radius = InRadius;
+}
+
+void USkinWeightsPaintToolProperties::SetSharedFalloffMode(const EWeightBrushFalloffMode InFalloffMode)
+{
+	// FalloffMode behaves as a shared brush field — propagate to every per-mode config.
+	BrushConfigAdd.FalloffMode = InFalloffMode;
+	BrushConfigReplace.FalloffMode = InFalloffMode;
+	BrushConfigMultiply.FalloffMode = InFalloffMode;
+	BrushConfigRelax.FalloffMode = InFalloffMode;
 }
 
 void USkinWeightsPaintToolProperties::SetColorMode(EWeightColorMode InColorMode)
@@ -2780,6 +2826,8 @@ void USkinWeightsPaintToolProperties::SetBrushMode(EWeightEditOperation InBrushM
 
 	// sync base tool settings with the mode specific saved values
 	// these are the source of truth for the base class viewport rendering of brush
+	// (Radius and FalloffMode are stored per-mode for config compat but kept in lockstep
+	// across all modes via SetSharedRadius / SetSharedFalloffMode, so this pull is consistent)
 	BrushRadius = GetBrushConfig().Radius;
 	BrushStrength = GetBrushConfig().Strength;
 	BrushFalloffAmount = GetBrushConfig().Falloff;
@@ -3191,6 +3239,8 @@ void USkinWeightsPaintTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
 	// B+drag is owned by BrushEditBehavior (UBaseBrushTool::BrushEditBehavior), not a FUICommandInfo.
 	OutHints.Add({ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") });
 	OutHints.Add({ LOCTEXT("HintBrushStrength", "Brush Strength"), LOCTEXT("HintBrushStrengthChord", "B + drag up/down") });
+	OutHints.Add({ LOCTEXT("HintSmoothBrush", "Smooth Brush"), LOCTEXT("HintSmoothBrushChord", "Shift") });
+	OutHints.Add({ LOCTEXT("HintInvertBrush", "Invert Brush"), LOCTEXT("HintInvertBrushChord", "Ctrl") });
 }
 
 void USkinWeightsPaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
@@ -3296,12 +3346,15 @@ float USkinWeightsPaintTool::CalculateBrushStrengthToUse(EWeightEditOperation Ed
 		}
 	case EWeightEditOperation::Multiply:
 		{
-			UseStrength = bInvertStroke ? 1.0f + UseStrength : UseStrength;
+			UseStrength = bInvertStroke ? (2.0f - UseStrength) : UseStrength;
 			break;
 		}
 	case EWeightEditOperation::Relax:
 		{
-			UseStrength = bInvertStroke ? 1.0f - UseStrength : UseStrength;
+			// Invert is intentionally not supported for Relax — sharpening skin weights
+			// would leave the [0,1] simplex and isn't a useful brush operation. The previous
+			// formula (1 - UseStrength) also produced negative lerp factors when Strength > 1,
+			// causing unbounded oscillation across strokes.
 			break;
 		}
 	default:
@@ -3408,7 +3461,15 @@ void USkinWeightsPaintTool::CreateWeightEditsToRelaxVertices(
 			{
 				// record an edit for this vertex, for this bone
 				const int32 BoneIndex = FinalWeight.Key;
-				const float NewWeight = FinalWeight.Value;
+				const float RawWeight = FinalWeight.Value;
+				// The smoothing operator is expected to keep results on the [0,1] simplex.
+				// Ensure here so out-of-range values are surfaced during development; clamp
+				// after so a one-off stale value (e.g. left over in PreChangeWeights from an
+				// earlier buggy stroke) doesn't corrupt CurrentWeights at runtime.
+				ensureMsgf(RawWeight >= 0.f && RawWeight <= 1.f,
+					TEXT("Smoothing produced out-of-range weight %f for bone %d on vertex %d."),
+					RawWeight, BoneIndex, VertexID);
+				const float NewWeight = FMath::Clamp(RawWeight, 0.f, 1.f);
 				constexpr bool bPruneInfluence = false;
 				InOutWeightEdits.MergeSingleEdit(BoneIndex, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
 			}
@@ -5459,7 +5520,8 @@ void USkinWeightsPaintTool::OnPropertyModified(UObject* ModifiedObject, FPropert
 		}
 		else if (ModifiedProperty->GetName() == GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, BrushRadius))
 		{
-			WeightToolProperties->GetBrushConfig().Radius = WeightToolProperties->BrushRadius;
+			// Radius is shared across all brush modes — propagate to every per-mode config.
+			WeightToolProperties->SetSharedRadius(WeightToolProperties->BrushRadius);
 		}
 		else if (ModifiedProperty->GetName() == GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, BrushFalloffAmount))
 		{
