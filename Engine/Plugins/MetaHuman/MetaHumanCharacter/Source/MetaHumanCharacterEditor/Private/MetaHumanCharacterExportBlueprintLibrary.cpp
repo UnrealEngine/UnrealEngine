@@ -8,6 +8,7 @@
 #include "DNAUtils.h"
 #include "IContentBrowserSingleton.h"
 #include "SkelMeshDNAUtils.h"
+#include "SkinnedAssetCompiler.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/Texture2D.h"
@@ -393,6 +394,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 
 	bool bHasErrors = false;
 	TArray<UObject*> AssetToSyncContentBrowser;
+	TArray<USkinnedAsset*> ExportedMeshesToFinalize;
 
 	// Export Head Skeletal Mesh
 	if (InParams.bHeadSkeletalMesh)
@@ -411,6 +413,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		{
 			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(ExportedHeadMesh);
 			AssetToSyncContentBrowser.Add(ExportedHeadMesh);
+			ExportedMeshesToFinalize.Add(ExportedHeadMesh);
 		}
 	}
 
@@ -431,6 +434,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		{
 			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(ExportedBodyMesh);
 			AssetToSyncContentBrowser.Add(ExportedBodyMesh);
+			ExportedMeshesToFinalize.Add(ExportedBodyMesh);
 		}
 	}
 
@@ -449,7 +453,22 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		{
 			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(FullBodyMesh);
 			AssetToSyncContentBrowser.Add(FullBodyMesh);
+			ExportedMeshesToFinalize.Add(FullBodyMesh);
 		}
+	}
+
+	// PostEditChange after all mutations (material overrides etc.) so the async skel mesh build
+	// uses the final state. Then bulk-wait so per-mesh builds can overlap.
+	if (!ExportedMeshesToFinalize.IsEmpty())
+	{
+		for (USkinnedAsset* Mesh : ExportedMeshesToFinalize)
+		{
+			Mesh->PostEditChange();
+		}
+
+		FScopedSlowTask SlowTask(0.0f, LOCTEXT("GeometryExport_Finalizing", "Finalizing exported meshes..."));
+		SlowTask.MakeDialog();
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(ExportedMeshesToFinalize);
 	}
 
 	if (bHasErrors)

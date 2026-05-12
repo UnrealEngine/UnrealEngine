@@ -78,17 +78,15 @@ namespace UE::UAF::Editor
 					.Font(DetailFontInfo)
 			];
 
-		TStrongObjectPtr<USkeletalMesh> SkeletalMesh = SkeletalMeshWeak.Pin();
-
 		TSharedPtr<SObjectPropertyEntryBox> PostProcessAnimGraphWidget = SNew(SObjectPropertyEntryBox)
 			.OnShouldFilterAsset(FOnShouldFilterAsset::CreateStatic(&FPostProcessAnimationCustomization::OnShouldFilterPostProcessAnimation))
-			.ObjectPath_Lambda([SkeletalMesh]()
+			.ObjectPath_Lambda([SkeletalMeshWeak]()
 				{
-					return GetCurrentPostProcessAnimationPath(SkeletalMesh.Get());
+					return GetCurrentPostProcessAnimationPath(SkeletalMeshWeak.Get());
 				})
-			.OnObjectChanged_Lambda([SkeletalMesh](const FAssetData& AssetData)
+			.OnObjectChanged_Lambda([SkeletalMeshWeak](const FAssetData& AssetData)
 				{
-					OnSetPostProcessAnimation(AssetData, SkeletalMesh);
+					OnSetPostProcessAnimation(AssetData, SkeletalMeshWeak.Pin());
 				})
 			;
 
