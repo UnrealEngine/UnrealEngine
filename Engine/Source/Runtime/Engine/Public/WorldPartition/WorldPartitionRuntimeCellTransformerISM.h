@@ -40,6 +40,10 @@ public:
 	/** Minimum number of instances required to allow converting actors to ISM */
 	UPROPERTY(EditAnywhere, Category = ISM)
 	uint32 MinNumInstances;
+
+	/** When true, bucket additionally on UPrimitiveComponent fields the merge would otherwise drop (e.g. CanCharacterStepUpOn). */
+	UPROPERTY(EditAnywhere, Category = ISM)
+	bool bStrictBucketing = false;
 #endif
 };
 
