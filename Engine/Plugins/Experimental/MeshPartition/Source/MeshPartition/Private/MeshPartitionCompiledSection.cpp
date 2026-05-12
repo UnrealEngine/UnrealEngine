@@ -65,6 +65,12 @@ void ACompiledSection::Serialize(FArchive& Ar)
 	{
 		if (Ar.IsPersistent() && !Ar.IsTransacting())
 		{
+			// Detachment must occur here while keeping the world transform.
+			// This ensures that when actor descriptors/runtime streaming bounds are computed for this actor,
+			// they are generated correctly.
+			// If this was using KeepRelative, the root component transform would be the transform relative to the parent actor.
+			// NOTE: doing this implicitly bakes the transform of the parent MeshPartition actor into the transform of this section.
+			// Thus, transform changes of the parent will invalidate this CS and will require a rebuild.
 			DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		}
 	}

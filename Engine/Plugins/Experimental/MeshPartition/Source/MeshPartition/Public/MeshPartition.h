@@ -14,6 +14,7 @@ namespace UE::MeshPartition
 {
 class UMeshPartitionComponent;
 class UMeshPartitionDefinition;
+struct IDependencyInterface;
 
 /**
 * Actor class defining globally a MegaMesh.
@@ -33,7 +34,10 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PostActorCreated() override;
-#endif // WITH_EDITOR	
+
+	/** Adds dependencies on actor-level data (transform, etc.) that affect compiled section results. */
+	UE_API void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const;
+#endif // WITH_EDITOR
 	// End UObject Implementation
 	
 	// AActor Implementation

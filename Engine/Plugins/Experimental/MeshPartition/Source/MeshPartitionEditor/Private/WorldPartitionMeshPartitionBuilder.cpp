@@ -360,6 +360,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 		BuildInfo.BuildVariantName = BuildVariant.Name;
 
 		FDependencyHash DependencyHash;
+		InMeshPartition->GatherDependencies(DependencyHash);
 		BuildInfo.GetMegaMeshDefinition()->GatherDependencies(DependencyHash, BuildVariant.Name);
 
 		// Resolve grid cell size from the pipeline's WP transformer and hash it into the build variant

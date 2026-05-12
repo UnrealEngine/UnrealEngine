@@ -5,6 +5,7 @@
 #include "MeshPartitionComponent.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionSettings.h"
+#include "MeshPartitionDependencyInterface.h"
 
 namespace UE::MeshPartition
 {
@@ -58,7 +59,12 @@ void AMeshPartition::PostActorCreated()
 	InitializeDefinition();
 }
 
-#endif // WITH_EDITOR	
+void AMeshPartition::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const
+{
+	InDependencies += GetActorTransform();
+}
+
+#endif // WITH_EDITOR
 
 void AMeshPartition::PostRegisterAllComponents()
 {
