@@ -37,6 +37,8 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
 #include "UObject/GCObjectScopeGuard.h"
+#include "UObject/ObjectRedirector.h"
+#include "UObject/UObjectHash.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SkeletalMeshTypes.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -579,6 +581,74 @@ namespace UE::MetaHuman::Build
 
 		return true;
 	}
+
+	// MH-16474: Validate the target package handed back by UPackageTools::FindOrCreatePackageForAssetType
+	// before duplicating into it. Two things can go wrong:
+	//
+	//   1. ON-DISK CLASS MISMATCH (fatal). When an on-disk asset of a different class already
+	//      occupies the requested path, FindOrCreatePackageForAssetType silently falls back to a
+	//      unique-name package (e.g. /Common/.../Foo_1). That breaks downstream references which
+	//      expect the asset at the original path, so we log an error and tell the caller to bail
+	//      (same behaviour as the in-memory class-mismatch guard).
+	//
+	//   2. ORPHAN IN PACKAGE (warning). A top-level asset whose name doesn't match the package
+	//      path — typically left behind by a prior rename done with REN_DontCreateRedirectors.
+	//      DuplicateObject won't conflict on a differently-named object, so we proceed; but we
+	//      surface a warning so the user can clean up manually before the package ends up with
+	//      two same-class assets, one of which is no longer referenced.
+	//
+	//      Filters: IsAsset() + RF_Standalone exclude CDOs, generated classes, ubergraph methods
+	//      and other inner sub-objects that legitimately share the package with their primary
+	//      asset (especially Blueprints).
+	//
+	// Returns true if the target package is valid to duplicate into, false if the caller must
+	// bail out.
+	static bool CheckValidDependencyPackage(const UObject* DependencyAsset, const UPackage* TargetPackage, const FString& AssetPackagePath)
+	{
+		// (1) On-disk class mismatch — FindOrCreatePackageForAssetType returned a different
+		// package than we asked for. Look up the conflicting class for the error message.
+		if (TargetPackage->GetName() != AssetPackagePath)
+		{
+			FString ExistingClassName = TEXT("Unknown");
+			IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+			TArray<FAssetData> ExistingAssets;
+			AssetRegistry.GetAssetsByPackageName(FName{ AssetPackagePath }, ExistingAssets, /*bIncludeOnlyOnDiskAssets=*/true);
+			if (ExistingAssets.Num() > 0)
+			{
+				ExistingClassName = ExistingAssets[0].AssetClassPath.ToString();
+			}
+
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(
+				FText::Format(
+					LOCTEXT("DuplicateDependencyClassMismatchOnDisk", "Cannot copy Common asset '{0}' an incompatible asset of type '{1}' already exists at the target location. Remove or rename the conflicting asset and try again."),
+					FText::FromString(DependencyAsset->GetName()),
+					FText::FromString(ExistingClassName)));
+
+			return false;
+		}
+
+		// (2) Orphan asset already in the package — warn and continue.
+		const FName ExpectedName = DependencyAsset->GetFName();
+		ForEachObjectWithOuter(const_cast<UPackage*>(TargetPackage),
+			[TargetPackage, ExpectedName](UObject* InObject)
+			{
+				if (InObject->IsAsset()
+					&& InObject->HasAnyFlags(RF_Standalone)
+					&& !InObject->IsA<UObjectRedirector>()
+					&& InObject->GetFName() != ExpectedName)
+				{
+					FMessageLog(UE::MetaHuman::MessageLogName).Warning(
+						FText::Format(
+							LOCTEXT("DuplicateDependencyOrphanInPackage", "Common asset target package '{0}' contains an orphan asset '{1}' of type '{2}' that does not match the package path. Continuing assembly may leave the package in an inconsistent state. Consider removing or renaming the orphan asset."),
+							FText::FromString(TargetPackage->GetName()),
+							FText::FromString(InObject->GetName()),
+							FText::FromString(InObject->GetClass()->GetName())));
+				}
+			},
+			EGetObjectsFlags::None);
+
+		return true;
+	}
 }
 
 namespace UE::MetaHuman
@@ -908,7 +978,7 @@ void FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(TNotNull<UObjec
 	DestMetadata.SetValue(InObject, VersionTag, *(VersionValue.AsString()));
 }
 
-void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
+bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 	const TSet<UObject*>& InDependencies, 
 	const FString& InDependencyRootPath, 
 	TSet<UObject*>& InOutObjectsToReplaceWithin, 
@@ -942,9 +1012,26 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 		const FString AssetPackagePath = InDependencyRootPath / RelativePath;
 
 		UPackage* TargetPackage = UPackageTools::FindOrCreatePackageForAssetType(FName{ AssetPackagePath }, DependencyAsset->GetClass());
+		if (!UE::MetaHuman::Build::CheckValidDependencyPackage(DependencyAsset, TargetPackage, AssetPackagePath))
+		{
+			return false;
+		}
 
 		if (UObject* FoundObject = FindObject<UObject>(TargetPackage, *DependencyAsset->GetName()))
 		{
+			// MH-16474: Bail out if the existing asset is a fundamentally incompatible class.
+			if (!FoundObject->IsA(DependencyAsset->GetClass()) && !DependencyAsset->IsA(FoundObject->GetClass()))
+			{
+				FMessageLog(UE::MetaHuman::MessageLogName).Error(
+					FText::Format(
+						LOCTEXT("DuplicateDependencyClassMismatch", "Cannot copy Common asset '{0}' an incompatible asset of type '{1}' "
+							"already exists at the target location. Remove or rename the conflicting asset and try again."),
+						FText::FromString(DependencyAsset->GetName()),
+						FText::FromString(FoundObject->GetClass()->GetName())));
+
+				return false;
+			}
+
 			UBlueprint* FoundBlueprint = Cast<UBlueprint>(FoundObject);
 			if (FoundBlueprint)
 			{
@@ -1067,6 +1154,8 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 			DuplicatedBP->PostEditChange();
 		}
 	}
+
+	return true;
 }
 
 void FMetaHumanCharacterEditorBuild::DeleteMaterialInstanceChildren(TNotNull<UMaterialInterface*> InParentMI)
@@ -1524,11 +1613,17 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 				UnpackedDependencies.Append(RootObjects);
 
 				TMap<UObject*, UObject*> DuplicatedDependencies;
-				DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
+				if (!DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
 					[](const UObject* Obj) -> bool
 					{
 						return true;
-					});
+					}))
+				{
+					const FText FailureMessageText = LOCTEXT("CommonAssetConflict",
+						"MetaHuman assembly failed due to conflicting assets in the Common folder. Check the Message Log for details.");
+					ReportMessageLogErrors(false, FText::GetEmpty(), FailureMessageText);
+					return;
+				}
 
 				if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
 				{

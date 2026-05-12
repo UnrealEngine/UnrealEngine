@@ -226,8 +226,9 @@ struct FMetaHumanCharacterEditorBuild
 	 * @param InOutObjectsToReplaceWithin set with all objects that reference the dependencies and need to resolve their references
 	 * @param OutDuplicatedDependencies map for every dependency to its new referenced object
 	 * @param InIsAssetSupported Callable to check if an asset should be duplicated
+	 * @return true if all dependencies were duplicated successfully, false if a fatal conflict was detected
 	 */
-	UE_API static void DuplicateDepedenciesToNewRoot(
+	UE_API static bool DuplicateDepedenciesToNewRoot(
 		const TSet<UObject*>& InDependencies,
 		const FString& InDependencyRootPath,
 		TSet<UObject*>& InOutObjectsToReplaceWithin,
