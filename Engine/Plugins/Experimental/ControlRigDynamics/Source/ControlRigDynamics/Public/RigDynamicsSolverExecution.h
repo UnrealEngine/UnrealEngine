@@ -42,7 +42,7 @@ struct FRigUnit_SpawnDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 	FName SolverComponentName = FRigDynamicsSolverComponent::GetDefaultName();
 
 	// Solver settings
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Settings"))
 	FRigDynamicsSolverSettings Settings;
 
 	// Legacy combined simulation-space settings - now split into SpaceMotion + TeleportDetection on

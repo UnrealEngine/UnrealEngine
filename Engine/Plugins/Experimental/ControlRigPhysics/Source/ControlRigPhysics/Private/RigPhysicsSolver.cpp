@@ -1436,13 +1436,11 @@ void FRigPhysicsSolver::CheckForResetsPrePhysics(
 	{
 		if (HighestSpeedSq > SpeedThresholdForResetSquared)
 		{
-			UE_LOGF(LogRigPhysics, Log, "Speed %f triggered reset",
-				FMath::Sqrt(HighestSpeedSq));
+			UE_LOGF(LogRigPhysics, Log, "Speed %f triggered reset", FMath::Sqrt(HighestSpeedSq));
 		}
 		if (HighestAccelerationSq > AccelerationThresholdForResetSquared)
 		{
-			UE_LOGF(LogRigPhysics, Log, "Acceleration %f triggered reset",
-				FMath::Sqrt(HighestAccelerationSq));
+			UE_LOGF(LogRigPhysics, Log, "Acceleration %f triggered reset", FMath::Sqrt(HighestAccelerationSq));
 		}
 		SolverComponent.TrackInputCounter = FMath::Max(SolverComponent.TrackInputCounter, 3);
 	}
@@ -1882,6 +1880,30 @@ void FRigPhysicsSolver::StepSimulation(
 	if (SimulationSpaceDeltaTimeOverride > 0.0f)
 	{
 		PhysicsSimulationSpaceDeltaTime = SimulationSpaceDeltaTimeOverride;
+	}
+
+	// Capture the interval since the previous evaluation before we overwrite the tracker. A value <
+	// 0 (on the first frame after instantiation) means "no prior evaluation" and skips the test.
+	// Force tracking for a few frames if the interval is large enough to count as a real gap in
+	// evaluation - mirrors the existing speed/acceleration reset path in CheckForResetsPrePhysics.
+	{
+		const FRigPhysicsSolverSettings& SolverSettings = SolverComponent.SolverSettings;
+		const double CurrentAbsoluteTime = ExecuteContext.GetAbsoluteTime();
+		const double PreviousAbsoluteTime = LastEvaluationAbsoluteTime;
+		LastEvaluationAbsoluteTime = CurrentAbsoluteTime;
+
+		if (SolverSettings.bResetFromEvaluationInterval && PreviousAbsoluteTime >= 0.0)
+		{
+			const double Interval = CurrentAbsoluteTime - PreviousAbsoluteTime;
+			// Slightly more than the typical variability between absolute delta times and the frame delta time
+			double constexpr DeltaTimeMargin = 0.01;
+			if (Interval > SolverSettings.EvaluationIntervalThresholdForReset && 
+				Interval > (PhysicsDeltaTime + DeltaTimeMargin))
+			{
+				UE_LOGF(LogRigPhysics, Log, "Evaluation interval %f triggered reset", Interval);
+				SolverComponent.TrackInputCounter = FMath::Max(SolverComponent.TrackInputCounter, 3);
+			}
+		}
 	}
 
 	// Lock against access to the simulation, in case of access by the WorldObject task

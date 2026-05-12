@@ -18,6 +18,12 @@ struct FRigVMDrawInterface;
 struct FRichCurve;
 class URigHierarchy;
 
+#if UE_BUILD_SHIPPING || UE_BUILD_TEST
+DECLARE_LOG_CATEGORY_EXTERN(LogRigDynamics, Warning, Warning);
+#else
+DECLARE_LOG_CATEGORY_EXTERN(LogRigDynamics, Log, All);
+#endif
+
 //======================================================================================================================
 // True if any per-element draw would emit geometry OR the per-particle text overlay would draw, given
 // the rig's bShow flags + ParticleValueDisplay AND the per-element ControlRig.Dynamics.Show*Override
@@ -255,7 +261,7 @@ private:
 	bool bEvaluationIntervalResetInLastStep = false;
 
 	// Absolute time (from the rig's ExecuteContext) at the end of the most recent StepSimulation
-	// call. Sentinel < 0 means "no prior evaluation" - the interval test is skipped on the first
+	// call. A value < 0 means "no prior evaluation" - the interval test is skipped on the first
 	// frame after instantiation. Populated regardless of bResetFromEvaluationInterval so toggling
 	// the flag on doesn't have a one-frame priming delay.
 	double LastEvaluationAbsoluteTime = -1.0;

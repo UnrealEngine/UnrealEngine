@@ -15,6 +15,7 @@ struct FRigPhysicsObjectVersion
 		SimulationSpaceRegrouping,    // FRigPhysicsSimulationSpaceSettings split into 4 structs
 		ResetGatesSplit,              // bResetFromX gates added to FRigPhysicsSolverSettings
 		WorldCollisionFilterFlags,    // bWorldCollisionInclude{Physics,Query,Probe} now serialized
+		EvaluationIntervalReset,      // bResetFromEvaluationInterval + EvaluationIntervalThresholdForReset
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,
