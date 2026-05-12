@@ -2,6 +2,7 @@
 
 #include "InsightsStyle.h"
 
+#include "Brushes/SlateNoResource.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Styling/AppStyle.h"
@@ -255,6 +256,9 @@ void FInsightsStyle::FStyle::Initialize()
 
 	Set("Icons.ObjectDetailsView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon16x16));
 	Set("Icons.ObjectDetailsView.ToolBar", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon20x20));
+
+	Set("ObjectDetailsView.ListView", FTableViewStyle()
+		.SetBackgroundBrush(FSlateNoResource()));
 
 	//////////////////////////////////////////////////
 	// Tasks

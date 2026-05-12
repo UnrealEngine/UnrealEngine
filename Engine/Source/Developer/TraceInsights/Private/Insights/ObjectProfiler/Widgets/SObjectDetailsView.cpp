@@ -12,19 +12,23 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBar.h"
+#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
 #if WITH_EDITOR
+#include "AssetThumbnail.h"
 #include "GameFramework/Actor.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 #endif
 
 // TraceInsightsCore
 #include "InsightsCore/Table/ViewModels/BaseTreeNode.h"
 
 // TraceInsights
+#include "Insights/InsightsStyle.h"
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
@@ -237,11 +241,51 @@ SObjectDetailsView::~SObjectDetailsView()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SObjectDetailsView::OnClose()
+{
+#if WITH_EDITOR
+	AssetThumbnail.Reset();
+	AssetThumbnailPool.Reset();
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SObjectDetailsView::Construct(const FArguments& InArgs)
 {
 	SAssignNew(ExternalScrollbar, SScrollBar)
 	.AlwaysShowScrollbar(true);
+
+	TSharedPtr<SWidget> ThumbnailWidget;
+	constexpr uint32 ThumbnailSize = 64;
+#if WITH_EDITOR
+	AssetThumbnailPool = UThumbnailManager::Get().GetSharedThumbnailPool();
+	if (AssetThumbnailPool.IsValid())
+	{
+		AssetThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), ThumbnailSize, ThumbnailSize, AssetThumbnailPool);
+
+		FAssetThumbnailConfig ThumbnailConfig;
+		ThumbnailConfig.GenericThumbnailSize = (int32)ThumbnailSize;
+		ThumbnailConfig.bAllowFadeIn = true;
+		ThumbnailConfig.bAllowHintText = false;
+		ThumbnailConfig.ShowAssetColor = false;
+		ThumbnailConfig.ShowAssetBorder = false;
+		ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::NoLabel;
+
+		ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig);
+	}
+#endif
+
+	if (!ThumbnailWidget.IsValid())
+	{
+		ThumbnailWidget = SNew(SBorder)
+			.BorderBackgroundColor(FSlateColor::UseForeground())
+			[
+				SNew(SImage)
+				.Image(this, &SObjectDetailsView::GetThumbnail)
+			];
+	}
 
 	ChildSlot
 	[
@@ -249,13 +293,29 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(FMargin(8.0f, 8.0f, 8.0f, 4.0f))
+		.Padding(FMargin(8.0f, 8.0f, 8.0f, 12.0f))
 		[
 			SNew(SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(SBox)
+				.Visibility(this, &SObjectDetailsView::GetThumbnailVisibility)
+				.WidthOverride((float) ThumbnailSize)
+				.HeightOverride((float) ThumbnailSize)
+				.ToolTipText(this, &SObjectDetailsView::GetThumbnailToolTipText)
+				[
+					ThumbnailWidget.ToSharedRef()
+				]
+			]
+
+			+ SHorizontalBox::Slot()
 			.FillWidth(1.0f)
 			.VAlign(VAlign_Center)
+			.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
 			[
 				SNew(SVerticalBox)
 
@@ -272,6 +332,7 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 
 				+ SVerticalBox::Slot()
 				.AutoHeight()
+				.Padding(0.0f, 2.0f, 0, 0)
 				[
 					SNew(STextBlock)
 					.Text(this, &SObjectDetailsView::GetSubTitleText)
@@ -279,36 +340,23 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				]
 			]
+		]
 
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
-			[
-				SNew(SBox)
-				.Visibility(this, &SObjectDetailsView::GetThumbnailVisibility)
-				.WidthOverride(50.0f)
-				.HeightOverride(50.0f)
-				.ToolTipText(this, &SObjectDetailsView::GetThumbnailToolTipText)
-				[
-					SNew(SBorder)
-					.BorderBackgroundColor(FSlateColor::UseForeground())
-					[
-						SNew(SImage)
-						.Image(this, &SObjectDetailsView::GetThumbnail)
-					]
-				]
-			]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SSeparator)
+			.Orientation(EOrientation::Orient_Horizontal)
 		]
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.HAlign(HAlign_Left)
-		.Padding(FMargin(8.0f, 12.0f, 8.0f, 4.0f))
+		.Padding(FMargin(8.0f, 12.0f, 8.0f, 8.0f))
 		[
 			SNew(STextBlock)
 			.Visibility(this, &SObjectDetailsView::GetActorsVisibility)
-			//.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+			.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
 			.Text(LOCTEXT("RefBy", "Referenced by"))
 		]
 
@@ -320,10 +368,11 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.0f)
-			.Padding(0.0f)
+			.Padding(FMargin(5.0f, 0.0f, 0.0f, 0.0f))
 			.VAlign(VAlign_Fill)
 			[
 				SAssignNew(ListView, SListView<TSharedPtr<FAssetInfoNode>>)
+				.ListViewStyle(&FInsightsStyle::Get().GetWidgetStyle<FTableViewStyle>("ObjectDetailsView.ListView"))
 				.ExternalScrollbar(ExternalScrollbar)
 				.SelectionMode(ESelectionMode::Single)
 				.ListItemsSource(&AssetEntries)
@@ -446,7 +495,7 @@ FText SObjectDetailsView::GetSubTitleText() const
 		{
 			TotalEstimatedMemorySize += Node->GetEstimatedMemorySize();
 		}
-		return FText::Format(LOCTEXT("SizeFmt", "Size: {0}"), FText::AsMemory(TotalEstimatedMemorySize));
+		return FText::Format(LOCTEXT("SizeFmt", "Estimated Size: {0}"), FText::AsMemory(TotalEstimatedMemorySize));
 	}
 	return FText::GetEmpty();
 }
@@ -537,6 +586,13 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 		// Reset AssetData if multiple objects are selected.
 		SelectedAssetData = FAssetData();
 	}
+
+#if WITH_EDITOR
+	if (AssetThumbnail.IsValid())
+	{
+		AssetThumbnail->SetAsset(SelectedAssetData);
+	}
+#endif
 
 	ListView->RequestListRefresh();
 }
