@@ -633,14 +633,11 @@ bool UAnimLayer::AddSelectedInSequencer()
 	}
 	if (bAddedSomething)
 	{
-		if (bAddedSomething)
+		if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 		{
-			if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
-			{
-				AnimLayers->SetUpBaseLayerSections();
-			}
-			SetKeyed();
+			AnimLayers->SetUpBaseLayerSections();
 		}
+		SetKeyed();
 	}
 	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 	return true;
