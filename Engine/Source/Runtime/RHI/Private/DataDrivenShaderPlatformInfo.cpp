@@ -446,12 +446,6 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 			{
 				const FString& SectionName = Section.Key;
 				const FConfigSection& SectionSettings = Section.Value;
-				const FName PreviewShaderPlatformName(*SectionName.Mid(22));
-				const TArray<FPreviewPlatformMenuItem>* Items = FDataDrivenPlatformInfoRegistry::GetMenuItemForShaderPlatformName(PreviewShaderPlatformName);
-				if (!Items)
-				{
-					continue;
-				}
 
 				// get enum value for the string name
 				const EShaderPlatform ShaderPlatform = EShaderPlatform(CustomShaderPlatform++);
@@ -469,7 +463,7 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 					}
 				}
 
-				Info.Name = PreviewShaderPlatformName;
+				Info.Name = *SectionName.Mid(22);
 
 				ParseDataDrivenShaderInfo(SectionSettings, ShaderPlatform);
 				Info.bContainsValidPlatformInfo = true;
@@ -483,10 +477,17 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 
 				PlatformNameToShaderPlatformMap.FindOrAdd(Info.Name) = ShaderPlatform;
 
+				DataDrivenShaderPlatformInfoEditorOnlyInfos[ShaderPlatform].PreviewShaderPlatformParent = ShaderPlatform;
+
+				const TArray<FPreviewPlatformMenuItem>* Items = FDataDrivenPlatformInfoRegistry::GetMenuItemForShaderPlatformName(Info.Name);
+				if (!Items)
+				{
+					continue;
+				}
+
 				for (const FPreviewPlatformMenuItem & Item : *Items)
 				{
 					FDataDrivenShaderPlatformInfoEditorOnly& PreviewEditorInfo = DataDrivenShaderPlatformInfoEditorOnlyInfos[ShaderPlatform];
-					PreviewEditorInfo.PreviewShaderPlatformParent = ShaderPlatform;
 					if (!Item.OptionalFriendlyNameOverride.IsEmpty())
 					{
 						PreviewEditorInfo.DeviceProfileToFriendlyName.FindOrAdd(Item.DeviceProfileName) = Item.OptionalFriendlyNameOverride;
