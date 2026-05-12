@@ -2,7 +2,6 @@
 
 #include "Widgets/SShaderSessionView.h"
 
-#include "ShaderAuditUtils.h"
 #include "IShaderAuditExtension.h"
 #include "ShaderAuditSession.h"
 #include "Widgets/Input/SButton.h"
@@ -22,6 +21,7 @@
 void SShaderSessionView::Construct(const FArguments& InArgs)
 {
 	Session = InArgs._Session;
+	OnFetchMaterialHierarchyHook = InArgs._OnFetchMaterialHierarchy;
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -70,14 +70,17 @@ void SShaderSessionView::Construct(const FArguments& InArgs)
 					return FReply::Handled();
 				})
 			]
-#if WITH_EDITOR
-			// Connect to Editor button (editor-only: dispatches to the in-process MCP command
-			// registry to read the Asset Registry material parent chain).
+			// "Fetch Material Hierarchy" button -- visible only when the caller bound a hook
+			// (typically: editor module that walks the Asset Registry).
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(16.f, 0.f, 2.f, 0.f)
 			[
 				SNew(SButton)
+				.Visibility_Lambda([this]()
+				{
+					return OnFetchMaterialHierarchyHook.IsBound() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
 				.Text_Lambda([this]()
 				{
 					return Session.IsValid() && Session->HasMaterialHierarchy()
@@ -92,16 +95,7 @@ void SShaderSessionView::Construct(const FArguments& InArgs)
 						return FReply::Handled();
 					}
 
-					// Editor-only: populates the session's material parent map by walking the
-					// Asset Registry via the shared utility in ShaderAuditUtils.
-					const UE::ShaderAudit::Utils::FMaterialParentMapResult MapResult = UE::ShaderAudit::Utils::BuildMaterialParentMap(FString());
-					TMap<FString, FString> ParentMap;
-					ParentMap.Reserve(MapResult.Pairs.Num());
-					for (const UE::ShaderAudit::Utils::FMaterialParentEntry& Entry : MapResult.Pairs)
-					{
-						ParentMap.Add(Entry.Child, Entry.Parent);
-					}
-					Session->SetupMaterialParents(ParentMap);
+					OnFetchMaterialHierarchyHook.ExecuteIfBound(Session);
 
 					if (Session->HasMaterialHierarchy() && CostTreeMapWidget.IsValid())
 					{
@@ -111,7 +105,6 @@ void SShaderSessionView::Construct(const FArguments& InArgs)
 					return FReply::Handled();
 				})
 			]
-#endif // WITH_EDITOR
 		]
 
 		// Content area

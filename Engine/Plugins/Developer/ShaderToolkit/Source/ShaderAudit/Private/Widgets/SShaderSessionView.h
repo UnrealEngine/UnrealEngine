@@ -8,6 +8,10 @@
 
 struct FShaderAuditSession;
 
+/** Caller-supplied hook to populate a session's material parent map (typically: walk the
+ *  editor's Asset Registry). Unbound -> the "Fetch Material Hierarchy" button is hidden. */
+DECLARE_DELEGATE_OneParam(FOnFetchMaterialHierarchy, TSharedPtr<FShaderAuditSession> /*Session*/);
+
 /**
  * Session document view -- toolbar (view toggle) over a widget switcher
  * containing spreadsheet, raw SHK, cost treemap, and extension-contributed views.
@@ -21,6 +25,9 @@ public:
 		/** Forwarded to the embedded cost-treemap widget. */
 		SLATE_EVENT(FOnExtendShaderAssetContextMenu, OnExtendAssetContextMenu)
 		SLATE_EVENT(FOnOpenShaderAssetInContentBrowser, OnOpenAssetInContentBrowser)
+
+		/** If bound, a "Fetch Material Hierarchy" button is shown; clicking it invokes the hook. */
+		SLATE_EVENT(FOnFetchMaterialHierarchy, OnFetchMaterialHierarchy)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -42,4 +49,6 @@ private:
 	void OnModularFeatureUnregistered(const FName& Type, class IModularFeature* Feature);
 
 	TSharedPtr<class SHorizontalBox> ToolbarBox;
+
+	FOnFetchMaterialHierarchy OnFetchMaterialHierarchyHook;
 };
