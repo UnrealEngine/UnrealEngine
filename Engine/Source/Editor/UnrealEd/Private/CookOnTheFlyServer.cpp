@@ -5172,6 +5172,38 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 					continue;
 				}
 			}
+			else
+			{
+				// Move the PackageData to the end of the urgent packages in the SaveQueue but before all of
+				// the non-urgent packages.
+				TArray<FPackageData*> UrgentSaves;
+				TArray<FPackageData*> NonUrgentSaves;
+				UrgentSaves.Reserve(SaveQueue.Num());
+				NonUrgentSaves.Reserve(SaveQueue.Num());
+				for (FPackageData* Next : SaveQueue)
+				{
+					((Next->GetUrgency() == EUrgency::Blocking) ? &UrgentSaves : &NonUrgentSaves)->Add(Next);
+				}
+				// We don't have a count of the Original number of urgent packages, so just keep cycling through all
+				// blocked urgent packages up to OriginalPackagesToSaveCount times. But abort that cycling if there are
+				// no other urgent packages left in the SaveQueue.
+				bool HasCheckedAllPackagesAreCached = HandledCount >= OriginalPackagesToSaveCount || UrgentSaves.Num() == 0;
+				if (!HasCheckedAllPackagesAreCached)
+				{
+					SaveQueue.Reset();
+					for (FPackageData* Next : UrgentSaves)
+					{
+						SaveQueue.Add(Next);
+					}
+					SaveQueue.Add(&PackageData);
+					for (FPackageData* Next : NonUrgentSaves)
+					{
+						SaveQueue.Add(Next);
+					}
+					continue;
+				}
+			}
+
 			// Should we wait?
 			if (PackageData.GetUrgency() == EUrgency::Blocking && !IsRealtimeMode())
 			{
