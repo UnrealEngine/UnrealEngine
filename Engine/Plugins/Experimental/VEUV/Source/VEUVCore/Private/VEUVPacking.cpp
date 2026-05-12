@@ -217,6 +217,8 @@ void VEUV::FPacking::PackCharts(
 
 	// TODO: Prototype logic, not very clean
 	
+	SolveContext.bPackingSucceeded = false;
+
 	// Power iteration over the domain
 	for (float Power = 2.0f; Power > 0.1f; Power -= 0.1f)
 	{
@@ -287,8 +289,7 @@ void VEUV::FPacking::PackCharts(
 			SolveContext.Charts[i].SolvedUV = AtlasUVs[i];
 		}
 
+		SolveContext.bPackingSucceeded = true;
 		break;
 	}
-	
-	// TODO: What if all iterations failed? e.g., degenerate area or whatever.
 }

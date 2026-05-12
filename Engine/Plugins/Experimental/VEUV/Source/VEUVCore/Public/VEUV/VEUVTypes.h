@@ -261,6 +261,16 @@ struct FVEUVConfig
 
 namespace VEUV
 {
+	enum class EChartStatus : uint8
+	{
+		Valid          = 0,
+		Empty          = 1 << 0, // No voxels / no faces in this chart
+		NonFinite      = 1 << 1, // At least one vertex UV is NaN/Inf
+		PackingFailed  = 1 << 2, // Atlas packer couldn't allocate this chart at any power
+		Inverted       = 1 << 3, // At least one face has UV winding opposite to chart majority
+	};
+	ENUM_CLASS_FLAGS(EChartStatus);
+
 	struct FChart
 	{
 		/** All voxels belonging to this chart */
@@ -274,6 +284,9 @@ namespace VEUV
 
 		/** World surface area */
 		float Area = 0.0f;
+
+		/** Per-chart status flags */
+		EChartStatus Status = EChartStatus::Valid;
 	};
 
 	struct FStatistics
@@ -309,6 +322,11 @@ namespace VEUV
 		int32 AdaptiveSamplesAdded = 0;
 		FIntVector ComplexityFieldResolution = FIntVector::ZeroValue;
 		int32 RasterizationWidth = 0;
+		int32 InvertedFaceCount = 0;
+		int32 UnassignedFaceCount = 0;
+		int32 FailedChartCount = 0;
+		float InvertedUVArea = 0.0f; // Sum of |signed UV area| over inverted faces
+		float TotalUVArea    = 0.0f; // Sum of |signed UV area| over all faces
 
 		FString ToString() const
 		{
@@ -319,7 +337,11 @@ namespace VEUV
 			S += FString::Printf(TEXT("    Output         %d verts, %d faces\n"), OutputVertices, OutputFaces);
 			S += FString::Printf(TEXT("  Grid\n"));
 			S += FString::Printf(TEXT("    Voxels         %d total, %d occupied\n"), VoxelCount, OccupiedVoxels);
-			S += FString::Printf(TEXT("    Charts         %d\n"), ChartCount);
+			S += FString::Printf(TEXT("    Charts         %d (%d failed)\n"), ChartCount, FailedChartCount);
+			const double InvertedAreaPct = TotalUVArea > 0.0f ? 100.0 * InvertedUVArea / TotalUVArea : 0.0;
+			S += FString::Printf(TEXT("    Inverted Faces %d (%.3f%% of UV area)\n"), InvertedFaceCount, InvertedAreaPct);
+			const double UnassignedPct = OutputFaces > 0 ? 100.0 * UnassignedFaceCount / OutputFaces : 0.0;
+			S += FString::Printf(TEXT("    Unassigned     %d (%.3f%% of faces)\n"), UnassignedFaceCount, UnassignedPct);
 			S += FString::Printf(TEXT("    Samples        %d (%.1f/voxel)\n"), TotalSamples, OccupiedVoxels > 0 ? static_cast<double>(TotalSamples) / OccupiedVoxels : 0.0);
 			S += FString::Printf(TEXT("    Adaptive       +%d samples\n"), AdaptiveSamplesAdded);
 			S += FString::Printf(TEXT("    Field          %dx%dx%d\n"), ComplexityFieldResolution.X, ComplexityFieldResolution.Y, ComplexityFieldResolution.Z);
@@ -375,5 +397,8 @@ namespace VEUV
 
 		/** Timing statistics */
 		FStatistics Stats;
+
+		/** Bitwise-OR of per-chart statuses. Equals EChartStatus::Valid (0) iff every chart is Valid. Collection-level concerns (e.g. unassigned faces) are reported via FStatistics. */
+		EChartStatus Status = EChartStatus::Valid;
 	};
 }
