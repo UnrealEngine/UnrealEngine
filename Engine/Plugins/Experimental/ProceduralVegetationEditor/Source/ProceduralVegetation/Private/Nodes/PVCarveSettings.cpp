@@ -6,10 +6,22 @@
 #include "Data/PCGBasePointData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVCarveSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVCarveSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVCarveSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVCarveSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Carve"); 

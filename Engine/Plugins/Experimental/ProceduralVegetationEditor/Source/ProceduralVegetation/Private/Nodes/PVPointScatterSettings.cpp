@@ -5,6 +5,7 @@
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGHelpers.h"
 #include "UObject/SoftObjectPath.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVPointScatterSettings"
 
@@ -14,8 +15,8 @@ UPVPointScatterSettings::UPVPointScatterSettings(const FObjectInitializer& InObj
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
 #if WITH_EDITOR
-		DebugSettings.PointScale = 0.5f; 
-		DebugSettings.ScaleMethod = EPCGDebugVisScaleMethod::Relative; 
+		DebugSettings.PointScale = 0.5f;
+		DebugSettings.ScaleMethod = EPCGDebugVisScaleMethod::Relative;
 #endif
 		
 		TWeakObjectPtr WeakThis(this);
@@ -44,5 +45,12 @@ bool FPVPointScatterElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	return FPCGSubgraphElement::ExecuteInternal(InContext);
 }
+
+#if WITH_EDITOR
+FLinearColor UPVPointScatterSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Seed;
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

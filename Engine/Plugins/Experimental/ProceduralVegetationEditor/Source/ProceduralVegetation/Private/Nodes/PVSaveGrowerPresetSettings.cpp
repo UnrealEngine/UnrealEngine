@@ -17,6 +17,17 @@ namespace
 }
 
 #if WITH_EDITOR
+FLinearColor UPVSaveGrowerPresetSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::InputOutput;
+}
+
+FText UPVSaveGrowerPresetSettings::GetCategoryOverride() const
+{
+	return PV::Categories::InputOutput;
+}
+
+
 FText UPVSaveGrowerPresetSettings::GetDefaultNodeTitle() const
 {
 	return LOCTEXT("NodeTitle", "Save Grower Preset");

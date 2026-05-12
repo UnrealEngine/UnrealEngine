@@ -17,8 +17,8 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SeedGenerator")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("UPVSeedGeneratorSettings", "NodeTitle", "Seed Generator"); }
 	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("UPVSeedGeneratorSettings", "NodeTooltip", "Create Seeds, that are used to grow plant"); }
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("EFB09EFF"))); }
-	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategorySeedLabel", "Seed"); }
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetCategoryOverride() const override;
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::Seed }; }
 #endif
 

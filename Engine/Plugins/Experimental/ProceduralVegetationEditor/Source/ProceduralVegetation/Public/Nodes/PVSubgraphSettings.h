@@ -22,7 +22,7 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationSubgraph")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVSubgraphSettings", "NodeTitle", "Subgraph"); }
 	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVSubgraphSettings", "NodeTooltip", "Create Procedural Vegetation subgraph"); }
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("E55348FF"))); }
+	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Subgraph; }
 	virtual UObject* GetJumpTargetForDoubleClick() const override;
 	virtual bool GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const override { return false; }

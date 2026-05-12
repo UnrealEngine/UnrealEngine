@@ -61,9 +61,9 @@ public:
 		return FText::FromString("Object Interaction");
 	}
 
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("FCFD58FF"))); }
+	virtual FLinearColor GetNodeTitleColor() const override;
 
-	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryPostGrowthModifiersLabel", "Post Growth Modifiers"); }
+	virtual FText GetCategoryOverride() const override;
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override
 	{

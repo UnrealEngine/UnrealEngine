@@ -6,10 +6,22 @@
 #include "DataAssets/ProceduralVegetationGrowthDataAsset.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Facades/PVPointFacade.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowthDataLoaderSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVGrowthDataLoaderSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::InputOutput;
+}
+
+FText UPVGrowthDataLoaderSettings::GetCategoryOverride() const
+{
+	return PV::Categories::InputOutput;
+}
+
+
 FText UPVGrowthDataLoaderSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Growth Data Loader"); 

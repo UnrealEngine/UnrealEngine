@@ -7,10 +7,22 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVRemoveBranches.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVRemoveBranchesSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVRemoveBranchesSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVRemoveBranchesSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVRemoveBranchesSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Remove Branches");

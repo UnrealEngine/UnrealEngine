@@ -17,8 +17,8 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationBoneReduction")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("E640C4FF"))); }
-	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryMeshLabel", "Mesh"); }
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetCategoryOverride() const override;
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{EPVRenderType::Bones, EPVRenderType::Mesh}; }
 	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return TArray{ EPVRenderType::Bones, EPVRenderType::Mesh, EPVRenderType::FoliageAttachments }; }

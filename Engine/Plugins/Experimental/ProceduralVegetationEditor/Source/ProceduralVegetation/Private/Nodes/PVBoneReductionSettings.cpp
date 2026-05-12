@@ -7,10 +7,22 @@
 #include "Facades/PVBoneFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVBoneReductionSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVBoneReductionSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::BoneReduction;
+}
+
+FText UPVBoneReductionSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Mesh;
+}
+
+
 FText UPVBoneReductionSettings::GetDefaultNodeTitle() const 
 { 
 	return LOCTEXT("NodeTitle", "Bone Reduction"); 

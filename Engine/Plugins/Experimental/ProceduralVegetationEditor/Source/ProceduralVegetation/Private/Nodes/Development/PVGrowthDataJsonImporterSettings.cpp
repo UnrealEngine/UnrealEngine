@@ -9,10 +9,22 @@
 #include "Helpers/PVJSONHelper.h"
 #include "Utils/PVAttributes.h"
 #include "Helpers/PVAttributesHelper.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowthDataJsonImporterSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVGrowthDataJsonImporterSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Development;
+}
+
+FText UPVGrowthDataJsonImporterSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Development;
+}
+
+
 FName UPVGrowthDataJsonImporterSettings::GetDefaultNodeName() const
 { 
 	return FName(TEXT("GrowthDataJsonImporter")); 

@@ -4,6 +4,7 @@
 #include "DataTypes/PVGrowthData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVRecomputePointScale.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVRecomputePointScaleSettings"
 
@@ -13,6 +14,17 @@ UPVRecomputePointScaleSettings::UPVRecomputePointScaleSettings()
 }
 
 #if WITH_EDITOR
+FLinearColor UPVRecomputePointScaleSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVRecomputePointScaleSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVRecomputePointScaleSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Recompute Point Scale"); 

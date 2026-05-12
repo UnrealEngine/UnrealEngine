@@ -6,10 +6,22 @@
 #include "DataAssets/ProceduralVegetationPlantProfileDataAsset.h"
 #include "DataTypes/PVPlantProfileData.h"
 #include "Facades/PVProfileFacade.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVPlantProfileLoaderSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVPlantProfileLoaderSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::InputOutput;
+}
+
+FText UPVPlantProfileLoaderSettings::GetCategoryOverride() const
+{
+	return PV::Categories::InputOutput;
+}
+
+
 FText UPVPlantProfileLoaderSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Plant Profile Loader"); 

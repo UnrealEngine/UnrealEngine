@@ -8,11 +8,23 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "Helpers/PVAnalyticsHelper.h"
+#include "PVCommon.h"
 
 
 #define LOCTEXT_NAMESPACE "PVExportSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVExportSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Subgraph;
+}
+
+FText UPVExportSettings::GetCategoryOverride() const
+{
+	return PV::Categories::InputOutput;
+}
+
+
 FText UPVExportSettings::GetDefaultNodeTitle() const
 {
 	return ExportSettings.MeshName.IsNone() 

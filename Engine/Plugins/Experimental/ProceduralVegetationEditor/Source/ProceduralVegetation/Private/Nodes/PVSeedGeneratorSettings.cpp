@@ -7,6 +7,7 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
 #include "Facades/PVPointFacade.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVSeedGeneratorSettings"
 
@@ -53,5 +54,19 @@ bool FPVSeedGeneratorElement::ExecuteInternal(FPCGContext* InContext) const
 	
 	return true;
 }
+
+#if WITH_EDITOR
+FLinearColor UPVSeedGeneratorSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Seed;
+}
+
+FText UPVSeedGeneratorSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Seed;
+}
+
+
+#endif
 
 #undef LOCTEXT_NAMESPACE

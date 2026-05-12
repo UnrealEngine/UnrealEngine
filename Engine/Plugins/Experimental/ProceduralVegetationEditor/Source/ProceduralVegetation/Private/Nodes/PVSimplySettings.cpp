@@ -4,10 +4,22 @@
 #include "DataTypes/PVGrowthData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSimplifyPlantSkeleton.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVSimplySettings"
 
 #if WITH_EDITOR
+FLinearColor UPVSimplySettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVSimplySettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVSimplySettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Simply");

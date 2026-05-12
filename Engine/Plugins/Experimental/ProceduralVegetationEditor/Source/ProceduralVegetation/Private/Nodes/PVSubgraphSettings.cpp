@@ -5,6 +5,7 @@
 #include "ProceduralVegetation.h"
 #include "ProceduralVegetationModule.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVSubgraph"
 
@@ -37,6 +38,12 @@ void FPVSubgraphElement::PostExecuteInternal(FPCGContext* InContext) const
 }
 
 #if WITH_EDITOR
+FLinearColor UPVSubgraphSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Subgraph;
+}
+
+
 void UPVSubgraphSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPVSubgraphSettings, SubgraphInstance))

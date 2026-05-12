@@ -21,6 +21,17 @@
 #define LOCTEXT_NAMESPACE "PVFoliagePaletteSettings"
  
 #if WITH_EDITOR
+FLinearColor UPVFoliagePaletteSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Foliage;
+}
+
+FText UPVFoliagePaletteSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Foliage;
+}
+
+
 FText UPVFoliagePaletteSettings::GetDefaultNodeTitle() const 
 { 
 	return LOCTEXT("NodeTitle", "Foliage Palette");

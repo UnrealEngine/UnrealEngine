@@ -10,10 +10,22 @@
 #include "Engine/StaticMesh.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVExtractFromMeshSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVExtractFromMeshSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::InputOutput;
+}
+
+FText UPVExtractFromMeshSettings::GetCategoryOverride() const
+{
+	return PV::Categories::InputOutput;
+}
+
+
 FText UPVExtractFromMeshSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Extract from Mesh"); 

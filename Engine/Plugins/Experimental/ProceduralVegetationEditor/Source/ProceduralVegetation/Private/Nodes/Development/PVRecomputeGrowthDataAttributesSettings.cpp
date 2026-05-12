@@ -4,10 +4,22 @@
  
 #include "DataTypes/PVGrowthData.h"
 #include "Helpers/PVAttributesHelper.h"
+#include "PVCommon.h"
  
 #define LOCTEXT_NAMESPACE "PVRecomputeGrowthDataAttributesSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVRecomputeGrowthDataAttributesSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Development;
+}
+
+FText UPVRecomputeGrowthDataAttributesSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Development;
+}
+
+
 FName UPVRecomputeGrowthDataAttributesSettings::GetDefaultNodeName() const
 { 
 	return FName(TEXT("RecomputeGrowthDataAttributes")); 

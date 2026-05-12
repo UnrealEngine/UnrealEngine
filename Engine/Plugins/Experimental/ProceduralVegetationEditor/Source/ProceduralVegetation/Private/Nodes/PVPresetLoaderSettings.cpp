@@ -2,6 +2,7 @@
 
 #include "PVPresetLoaderSettings.h"
 #include "PCGContext.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVPresetLoaderSettings"
 
@@ -16,6 +17,11 @@ UPVPresetLoaderSettings::UPVPresetLoaderSettings()
 }
 
 #if WITH_EDITOR
+FText UPVPresetLoaderSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Development;
+}
+
 FText UPVPresetLoaderSettings::GetDefaultNodeTitle() const
 {
 	return LOCTEXT("NodeTitle", "[DEPRECATED] Procedural Vegetation Preset Loader");

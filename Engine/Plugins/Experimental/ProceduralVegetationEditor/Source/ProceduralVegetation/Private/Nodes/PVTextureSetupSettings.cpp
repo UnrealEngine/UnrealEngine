@@ -7,6 +7,7 @@
 #include "Engine/Texture.h"
 #include "Implementations/PVTextureSetup.h"
 #include "Misc/Paths.h"
+#include "PVCommon.h"
 
 class UTexture2D;
 
@@ -16,6 +17,17 @@ UPVTextureSetupSettings::UPVTextureSetupSettings()
 }
 
 #if WITH_EDITOR
+FLinearColor UPVTextureSetupSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::InputOutput;
+}
+
+FText UPVTextureSetupSettings::GetCategoryOverride() const
+{
+	return PV::Categories::InputOutput;
+}
+
+
 
 // Rebuilds the trim-sheet render targets (needed for UV data and live preview) while
 // preserving the saved baked UTexture2D references in the material.

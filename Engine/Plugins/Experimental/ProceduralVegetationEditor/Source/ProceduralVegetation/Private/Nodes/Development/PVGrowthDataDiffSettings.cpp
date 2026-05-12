@@ -7,6 +7,7 @@
 #include "DataTypes/PVGrowthData.h"
 #include "Utils/PVAttributes.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "PVCommon.h"
  
 #define LOCTEXT_NAMESPACE "PVGrowthDataDiffSettings"
 
@@ -312,6 +313,17 @@ namespace PVGrowthDataDiffPins
 };
 
 #if WITH_EDITOR
+FLinearColor UPVGrowthDataDiffSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::Development;
+}
+
+FText UPVGrowthDataDiffSettings::GetCategoryOverride() const
+{
+	return PV::Categories::Development;
+}
+
+
 FName UPVGrowthDataDiffSettings::GetDefaultNodeName() const
 { 
 	return FName(TEXT("GrowthDataDiff")); 
