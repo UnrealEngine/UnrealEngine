@@ -4721,7 +4721,77 @@ void USkeletalMesh::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 void USkeletalMesh::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
 {
 	Super::GetAssetRegistryTagMetadata(OutMetadata);
-	OutMetadata.Add("PhysicsAsset", FAssetRegistryTagMetadata().SetImportantValue(TEXT("None")));
+
+	OutMetadata.Add("NaniteEnabled",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "NaniteEnabled_Label", "Nanite Enabled"))
+		);
+
+	OutMetadata.Add("NaniteTriangles",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "NaniteTriangles_Label", "Nanite Triangles"))
+		);
+
+	OutMetadata.Add("NaniteVertices",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "NaniteVertices_Label", "Nanite Vertices"))
+		);
+
+	OutMetadata.Add("Vertices",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "Vertices_Label", "Vertices"))
+		);
+
+	OutMetadata.Add("Triangles",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "Triangles_Label", "Triangles"))
+		);
+
+	OutMetadata.Add("LODs",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "LODs_Label", "LODs"))
+		);
+
+	OutMetadata.Add("Bones",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "Bones_Label", "Bones"))
+		);
+
+	OutMetadata.Add("MorphTargets",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "MorphTargets_Label", "Morph Targets"))
+		);
+
+	OutMetadata.Add("SkinWeightProfiles",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "SkinWeightProfiles_Label", "Skin Weight Profiles"))
+		);
+
+	OutMetadata.Add("EstTotalCompressedSize",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "EstTotalCompressedSize_Label", "Estimated Total Compressed Size"))
+		);
+
+	OutMetadata.Add("EstNaniteCompressedSize",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "EstNaniteCompressedSize_Label", "Estimated Nanite Compressed Size"))
+		);
+
+	OutMetadata.Add("MaxBoneInfluences",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "MaxBoneInfluences_Label", "Max Bone Influences"))
+		);
+
+	OutMetadata.Add("PhysicsSize",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "PhysicsSize_Label", "Physics Size"))
+		);
+
+	OutMetadata.Add("PhysicsAsset",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("USkeletalMesh", "PhysicsAsset_Label", "Physics Asset"))
+			.SetImportantValue(TEXT("None"))
+		);
 }
 #endif
 

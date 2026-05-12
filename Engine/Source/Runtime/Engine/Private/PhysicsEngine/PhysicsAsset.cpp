@@ -790,6 +790,23 @@ void UPhysicsAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UPhysicsAsset::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Bodies",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UPhysicsAsset", "Bodies_Label", "Bodies"))
+		);
+
+	OutMetadata.Add("Constraints",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UPhysicsAsset", "Constraints_Label", "Constraints"))
+		);
+}
+#endif
+
 
 void UPhysicsAsset::BodyFindConstraints(int32 BodyIndex, TArray<int32>& Constraints)
 {
