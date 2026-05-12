@@ -173,9 +173,8 @@ struct FNiagaraExt_SetParameterEntry
 	UPROPERTY(EditAnywhere, Category="Parameter")
 	FNiagaraExt_Variable Variable;
 
-	/** Default value as a string. Leave empty for no default. */
 	UPROPERTY(EditAnywhere, Category="Parameter")
-	FString DefaultValue;
+	FNiagaraExt_VariableValue DefaultValue;
 };
 
 USTRUCT(BlueprintInternalUseOnly)
