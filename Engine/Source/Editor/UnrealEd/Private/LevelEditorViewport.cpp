@@ -3998,6 +3998,16 @@ void FLevelEditorViewportClient::OnMapChanged(UWorld* InWorld, EMapChangeType Ma
 	}
 
 	bDisableInput = (MapChangeType == EMapChangeType::TearDownWorld);
+
+	if (MapChangeType == EMapChangeType::TearDownWorld)
+	{
+		// Clear pilot state before the world's actors are destroyed. Reset
+		// CachedPilotTransform first so SetActorLock won't attempt transform
+		// restoration or open an undo transaction against a world being torn down.
+		CachedPilotTransform.Reset();
+		SetCinematicActorLock(nullptr);
+		SetActorLock(nullptr);
+	}
 }
 
 void FLevelEditorViewportClient::OnActorMoved(AActor* InActor)

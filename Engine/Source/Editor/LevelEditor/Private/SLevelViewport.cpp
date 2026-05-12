@@ -1479,6 +1479,14 @@ void SLevelViewport::OnEditorClose()
 
 void SLevelViewport::OnLevelActorsRemoved(AActor* InActor)
 {
+	// If the piloted actor is being deleted, stop piloting before it becomes invalid.
+	// OnLevelActorDeleted fires while the actor is still fully alive, so SetActorLock
+	// can safely restore the transform here.
+	if (InActor && LevelViewportClient->IsActorLocked(InActor))
+	{
+		OnActorUnlock();
+	}
+
 	// Kill any existing actor previews that have expired
 	for( int32 PreviewIndex = 0; PreviewIndex < ActorPreviews.Num(); ++PreviewIndex )
 	{
