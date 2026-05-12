@@ -342,11 +342,45 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 	{
 		GetParentRelativeOffset(Props, ParentHWnd, ToParentX, ToParentY);
 	}
-	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_X_NUMBER, X + ToParentX);
-	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, Y + ToParentY);
+
+	const int32 CreateX = X + ToParentX;
+	const int32 CreateY = Y + ToParentY;
+	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_X_NUMBER, CreateX );
+	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, CreateY );
+
+	// Diagnostic trace for popup and tooltip placement: requested abs position, parent
+	// origin used to convert to parent-relative, and the final create-time properties.
+	if (UE_LOG_ACTIVE(LogLinuxWindowType, Verbose))
+	{
+		if (ParentHWnd)
+		{
+			int32 ParentScreenX = 0;
+			int32 ParentScreenY = 0;
+			SDL_GetWindowPosition(ParentHWnd, &ParentScreenX, &ParentScreenY);
+			UE_LOGF(LogLinuxWindowType, Verbose,
+				"Window create coords: req_abs=(%d,%d) parent=%p parent_pos=(%d,%d) to_parent_offset=(%d,%d) create_xy=(%d,%d)",
+				X, Y, ParentHWnd, ParentScreenX, ParentScreenY, ToParentX, ToParentY, CreateX, CreateY);
+		}
+		else
+		{
+			UE_LOGF(LogLinuxWindowType, Verbose,
+				"Window create coords: req_abs=(%d,%d) no parent, create_xy=(%d,%d)",
+				X, Y, CreateX, CreateY);
+		}
+	}
 
 	HWnd = SDL_CreateWindowWithProperties( Props );
 	SDL_DestroyProperties( Props );
+
+	if (HWnd && UE_LOG_ACTIVE(LogLinuxWindowType, Verbose))
+	{
+		int32 PostCreateX = 0;
+		int32 PostCreateY = 0;
+		SDL_GetWindowPosition(HWnd, &PostCreateX, &PostCreateY);
+		UE_LOGF(LogLinuxWindowType, Verbose,
+			"Window create coords: post-create SDL_GetWindowPosition=(%d,%d) (sdl_id=%u)",
+			PostCreateX, PostCreateY, SDL_GetWindowID(HWnd));
+	}
 
 	// Window is created hidden -- disable Vulkan presenting until Show() is called.
 	// This prevents Vulkan from committing buffers before the shell surface role is assigned.
@@ -577,8 +611,32 @@ void FLinuxWindow::MoveWindowTo( int32 X, int32 Y )
 		return;
 	}
 
+	const int32 RequestedAbsX = X;
+	const int32 RequestedAbsY = Y;
+
 	// NOTE: For SDL parent-relative windows, this modifies X and Y!
 	ConvertToParentRelativePosition(HWnd, X, Y);
+
+	// Diagnostic trace for popup and tooltip moves: requested abs position vs the parent-
+	// relative value handed to SDL_SetWindowPosition, plus the parent origin used for the walk.
+	if (UE_LOG_ACTIVE(LogLinuxWindow, Verbose))
+	{
+		int32 ParentScreenX = 0;
+		int32 ParentScreenY = 0;
+		SDL_Window* WalkParent = SDL_GetWindowParent(HWnd);
+		if (WalkParent)
+		{
+			SDL_GetWindowPosition(WalkParent, &ParentScreenX, &ParentScreenY);
+		}
+		const SDL_WindowFlags HwndFlags = SDL_GetWindowFlags(HWnd);
+		UE_LOGF(LogLinuxWindow, Verbose,
+			"MoveWindowTo wid=%u flags=0x%llx req_abs=(%d,%d) parent_pos=(%d,%d) parent_relative=(%d,%d)",
+			SDL_GetWindowID(HWnd),
+			static_cast<unsigned long long>(HwndFlags),
+			RequestedAbsX, RequestedAbsY,
+			ParentScreenX, ParentScreenY,
+			X, Y);
+	}
 
 	if (UE_USING_BORDERS_AWARE_SDL)
 	{
