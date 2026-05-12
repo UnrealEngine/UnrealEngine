@@ -100,6 +100,7 @@ UVerseClass::UVerseClass(const FObjectInitializer& ObjectInitializer)
 
 UE::Core::FVersePath UVerseClass::GetVersePath() const
 {
+#if WITH_VERSE_BPVM
 	if (MangledPackageVersePath.IsNone())
 	{
 		return {};
@@ -110,6 +111,15 @@ UE::Core::FVersePath UVerseClass::GetVersePath() const
 	UE::Core::FVersePath Result;
 	ensure(UE::Core::FVersePath::TryMake(Result, MoveTemp(VersePath)));
 	return Result;
+#endif
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	TUtf8StringBuilder<Verse::Names::DefaultNameLength> ScopeName;
+	Class->AppendScopeName(ScopeName);
+
+	UE::Core::FVersePath Result;
+	ensure(UE::Core::FVersePath::TryMake(Result, FString(ScopeName)));
+	return Result;
+#endif
 }
 
 EStructPropertyLinkFlags UVerseClass::GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const
