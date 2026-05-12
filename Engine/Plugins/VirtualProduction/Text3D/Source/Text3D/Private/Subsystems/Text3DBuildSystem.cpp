@@ -287,10 +287,11 @@ void UText3DBuildSystem::IncrementalTextBuild()
 
 void UText3DBuildSystem::BlockBuildTexts()
 {
-	Algo::ForEach(TextBuilders, &UE::Text3D::FTextBuilder::BlockingBuild);
-	Algo::ForEach(QueuedBuilders, &UE::Text3D::FTextBuilder::BlockingBuild);
-	TextBuilders.Empty();
+	TextBuilders.Append(MoveTemp(QueuedBuilders));
 	QueuedBuilders.Empty();
+
+	Algo::ForEach(TextBuilders, &UE::Text3D::FTextBuilder::BlockingBuild);
+	TextBuilders.Empty();
 }
 
 bool UText3DBuildSystem::IsBuildingText() const
