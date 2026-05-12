@@ -482,14 +482,6 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 			VisualizeTemporalFilterTexture = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 				MEGALIGHTS_RESOURCE_NAME("Visualize.TemporalFilter"));
-
-			VisualizeSpatialFilterTexture = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-				MEGALIGHTS_RESOURCE_NAME("Visualize.SpatialFilter"));
-
-			VisualizeSpatialFilterTexture2 = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-				MEGALIGHTS_RESOURCE_NAME("Visualize.SpatialFilter2"));
 		}
 	}
 
@@ -577,6 +569,17 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 	
 	// Copy SceneColor before it's overwritten by Spatial Filtering (only when MegaFilters is enabled)
 	SceneColorBeforeDenoising = AddMegaFiltersTextureCopy(GraphBuilder, View, OutputColorTarget, UE::Renderer::Private::EMegaFiltersPassType::MegaLights, MEGALIGHTS_RESOURCE_NAME("SceneColorBeforeDenoising"));
+
+	if (bDebug || bVisualize)
+	{
+		VisualizeSpatialFilterTexture = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			MEGALIGHTS_RESOURCE_NAME("Visualize.SpatialFilter"));
+
+		VisualizeSpatialFilterTexture2 = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			MEGALIGHTS_RESOURCE_NAME("Visualize.SpatialFilter2"));
+	}
 
 	// Spatial filter
 	{
