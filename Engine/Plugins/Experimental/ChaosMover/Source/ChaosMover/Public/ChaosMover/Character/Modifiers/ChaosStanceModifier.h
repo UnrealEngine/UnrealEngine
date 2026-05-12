@@ -58,6 +58,7 @@ public:
 	TOptional<float> AccelerationOverride;
 
 	CHAOSMOVER_API virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const override;
+	CHAOSMOVER_API virtual void GetGameplayTags(FGameplayTagContainer& InOutTags) const override;
 
 	CHAOSMOVER_API virtual void OnStart_Async(const FMovementModifierParams_Async& Params) override;
 	CHAOSMOVER_API virtual void OnEnd_Async(const FMovementModifierParams_Async& Params) override;

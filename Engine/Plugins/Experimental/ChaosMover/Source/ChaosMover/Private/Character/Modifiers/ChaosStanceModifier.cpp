@@ -33,6 +33,11 @@ bool FChaosStanceModifier::HasGameplayTag(FGameplayTag TagToFind, bool bExactMat
 	return TagToFind.MatchesTag(Mover_IsCrouching);
 }
 
+void FChaosStanceModifier::GetGameplayTags(FGameplayTagContainer& InOutTags) const
+{
+	InOutTags.AddTag(Mover_IsCrouching);
+}
+
 const Chaos::FCapsule* FChaosStanceModifier::GetCapsule(Chaos::FPBDRigidParticleHandle* ParticleHandle) const
 {
 	const Chaos::FCapsule* FoundCapsule = nullptr;
