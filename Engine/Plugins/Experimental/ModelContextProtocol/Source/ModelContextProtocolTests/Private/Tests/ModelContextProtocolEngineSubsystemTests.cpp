@@ -1411,6 +1411,283 @@ void FModelContextProtocolServerTests::Define()
 			}));
 		});
 	});
+
+	Describe("Session Validation", [this]()
+	{
+		LatentIt("tools/call without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+			Params->SetStringField(TEXT("name"), TEXT("test_tool"));
+			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(1), Params);
+			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 400 for missing session header", Response->GetResponseCode(), 400);
+				}
+				Done.Execute();
+			});
+		});
+
+		LatentIt("tools/call with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+			Params->SetStringField(TEXT("name"), TEXT("test_tool"));
+			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(1), Params);
+			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 404 for unknown session id", Response->GetResponseCode(), 404);
+				}
+				Done.Execute();
+			}, TEXT("test-stale-session-id"));
+		});
+
+		LatentIt("tools/list without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("tools/list"), MakeShared<FJsonValueNumber>(1));
+			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 400 for missing session header", Response->GetResponseCode(), 400);
+				}
+				Done.Execute();
+			});
+		});
+
+		LatentIt("tools/list with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("tools/list"), MakeShared<FJsonValueNumber>(1));
+			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 404 for unknown session id", Response->GetResponseCode(), 404);
+				}
+				Done.Execute();
+			}, TEXT("test-stale-session-id"));
+		});
+
+		LatentIt("resources/list without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("resources/list"), MakeShared<FJsonValueNumber>(1));
+			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 400 for missing session header", Response->GetResponseCode(), 400);
+				}
+				Done.Execute();
+			});
+		});
+
+		LatentIt("resources/list with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("resources/list"), MakeShared<FJsonValueNumber>(1));
+			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 404 for unknown session id", Response->GetResponseCode(), 404);
+				}
+				Done.Execute();
+			}, TEXT("test-stale-session-id"));
+		});
+
+		LatentIt("resources/read without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+			Params->SetStringField(TEXT("uri"), TEXT("mcp://test-resource"));
+			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("resources/read"), MakeShared<FJsonValueNumber>(1), Params);
+			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 400 for missing session header", Response->GetResponseCode(), 400);
+				}
+				Done.Execute();
+			});
+		});
+
+		LatentIt("resources/read with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+			Params->SetStringField(TEXT("uri"), TEXT("mcp://test-resource"));
+			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("resources/read"), MakeShared<FJsonValueNumber>(1), Params);
+			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 404 for unknown session id", Response->GetResponseCode(), 404);
+				}
+				Done.Execute();
+			}, TEXT("test-stale-session-id"));
+		});
+
+		LatentIt("notifications/initialized without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> Notification = MakeJsonRpcNotification(TEXT("notifications/initialized"));
+			SendJsonRpcRequest(Notification, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 400 for missing session header", Response->GetResponseCode(), 400);
+				}
+				Done.Execute();
+			});
+		});
+
+		LatentIt("notifications/initialized with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> Notification = MakeJsonRpcNotification(TEXT("notifications/initialized"));
+			SendJsonRpcRequest(Notification, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 404 for unknown session id", Response->GetResponseCode(), 404);
+				}
+				Done.Execute();
+			}, TEXT("test-stale-session-id"));
+		});
+
+		LatentIt("notifications/cancelled without Mcp-Session-Id header returns 400", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Missing required Mcp-Session-Id header"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> CancelParams = MakeShared<FJsonObject>();
+			CancelParams->SetField(TEXT("requestId"), MakeShared<FJsonValueNumber>(999));
+			TSharedRef<FJsonObject> Notification = MakeJsonRpcNotification(TEXT("notifications/cancelled"), CancelParams);
+			SendJsonRpcRequest(Notification, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 400 for missing session header (was silent 202)", Response->GetResponseCode(), 400);
+				}
+				Done.Execute();
+			});
+		});
+
+		LatentIt("notifications/cancelled with unknown Mcp-Session-Id returns 404", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
+			TSharedRef<FJsonObject> CancelParams = MakeShared<FJsonObject>();
+			CancelParams->SetField(TEXT("requestId"), MakeShared<FJsonValueNumber>(999));
+			TSharedRef<FJsonObject> Notification = MakeJsonRpcNotification(TEXT("notifications/cancelled"), CancelParams);
+			SendJsonRpcRequest(Notification, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("Should return 404 for unknown session id", Response->GetResponseCode(), 404);
+				}
+				Done.Execute();
+			}, TEXT("test-stale-session-id"));
+		});
+
+		LatentIt("stale id from prior session is rejected with 404, fresh session works", [this](const FDoneDelegate& Done)
+		{
+			AddExpectedError(TEXT("Unknown session id"), EAutomationExpectedErrorFlags::Contains);
+			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+			{
+				if (SessionId.IsEmpty())
+				{
+					Done.Execute();
+					return;
+				}
+				const FString StaleId = SessionId;
+
+				FHttpModule& HttpModule = FHttpModule::Get();
+				TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
+				DeleteRequest->SetURL(GetTestBaseUrl());
+				DeleteRequest->SetVerb(TEXT("DELETE"));
+				DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), StaleId);
+				DeleteRequest->OnProcessRequestComplete().BindLambda(
+					[this, Done, StaleId](FHttpRequestPtr, FHttpResponsePtr DeleteResponse, bool bDeleteConnected)
+				{
+					SessionId.Reset();
+					TestTrue("DELETE should succeed", bDeleteConnected && DeleteResponse.IsValid()
+						&& DeleteResponse->GetResponseCode() == 202);
+
+					TSharedRef<FJsonObject> StaleRequest = MakeJsonRpcRequest(TEXT("tools/list"), MakeShared<FJsonValueNumber>(2));
+					SendJsonRpcRequest(StaleRequest, [this, Done](FHttpResponsePtr StaleResponse, bool bStaleConnected)
+					{
+						if (TestTrue("Stale request should connect", bStaleConnected)
+							&& TestTrue("Stale request should have response", StaleResponse.IsValid()))
+						{
+							TestEqual("Stale id should be 404", StaleResponse->GetResponseCode(), 404);
+						}
+
+						InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+						{
+							if (SessionId.IsEmpty())
+							{
+								Done.Execute();
+								return;
+							}
+							TSharedRef<FJsonObject> FreshRequest = MakeJsonRpcRequest(TEXT("tools/list"), MakeShared<FJsonValueNumber>(3));
+							SendJsonRpcRequest(FreshRequest, [this, Done](FHttpResponsePtr FreshResponse, bool bFreshConnected)
+							{
+								if (TestTrue("Fresh request should connect", bFreshConnected)
+									&& TestTrue("Fresh request should have response", FreshResponse.IsValid()))
+								{
+									TestEqual("Fresh id should succeed", FreshResponse->GetResponseCode(), 200);
+								}
+								CleanupSession(Done);
+							}, SessionId);
+						}));
+					}, StaleId);
+				});
+				DeleteRequest->ProcessRequest();
+			}));
+		});
+
+		LatentIt("ping without Mcp-Session-Id header succeeds (exempt method)", [this](const FDoneDelegate& Done)
+		{
+			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("ping"), MakeShared<FJsonValueNumber>(1));
+			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("ping is exempt; should return 200", Response->GetResponseCode(), 200);
+				}
+				Done.Execute();
+			});
+		});
+
+		LatentIt("initialize without Mcp-Session-Id header succeeds and assigns one (exempt method)", [this](const FDoneDelegate& Done)
+		{
+			TSharedRef<FJsonObject> InitParams = MakeShared<FJsonObject>();
+			InitParams->SetStringField(TEXT("protocolVersion"), UE::ModelContextProtocol::ProtocolVersion);
+			TSharedRef<FJsonObject> ClientInfo = MakeShared<FJsonObject>();
+			ClientInfo->SetStringField(TEXT("name"), TEXT("TestClient"));
+			ClientInfo->SetStringField(TEXT("version"), TEXT("1.0"));
+			InitParams->SetObjectField(TEXT("clientInfo"), ClientInfo);
+			InitParams->SetObjectField(TEXT("capabilities"), MakeShared<FJsonObject>());
+
+			TSharedRef<FJsonObject> Request = MakeJsonRpcRequest(TEXT("initialize"), MakeShared<FJsonValueNumber>(1), InitParams);
+			SendJsonRpcRequest(Request, [this, Done](FHttpResponsePtr Response, bool bConnected)
+			{
+				if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+				{
+					TestEqual("initialize is exempt; should return 200", Response->GetResponseCode(), 200);
+					const FString AssignedId = Response->GetHeader(TEXT("Mcp-Session-Id"));
+					TestFalse("Should assign Mcp-Session-Id header", AssignedId.IsEmpty());
+					SessionId = AssignedId;
+				}
+				CleanupSession(Done);
+			});
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
