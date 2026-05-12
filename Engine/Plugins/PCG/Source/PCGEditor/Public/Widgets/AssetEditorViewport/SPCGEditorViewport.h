@@ -9,6 +9,7 @@
 
 class FAdvancedPreviewScene;
 class FPCGEditorViewportClient;
+class SBox;
 
 class SPCGEditorViewport : public SAssetEditorViewport, public ICommonEditorViewportToolbarInfoProvider
 {
@@ -73,6 +74,9 @@ protected:
 
 	/** Used when focusing the data viewport to the visualization for orthographic views. If not set then FocusBounds is used to determin zoom. */
 	TOptional<float> FocusOrthoZoom;
+
+	/** Slot in the viewport toolbar populated by the active visualization with its ViewportToolbarWidget. */
+	TSharedPtr<SBox> DynamicToolbarSlot;
 
 private:
 	/** Set by OnNewNodeInspected(); consumed by ResetScene() to restore viewport type and trigger auto-focus. */

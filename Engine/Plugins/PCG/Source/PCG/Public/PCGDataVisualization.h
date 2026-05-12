@@ -18,6 +18,7 @@ struct FPCGContext;
 
 class FAdvancedPreviewScene;
 class FEditorViewportClient;
+class SWidget;
 struct FStreamableHandle;
 enum ELevelViewportType: int;
 
@@ -40,6 +41,9 @@ struct FPCGSceneSetupParams
 
 	/** Preferred viewport type for this data (e.g. orthographic for 2D data). Applied on first inspection of a node. */
 	TOptional<ELevelViewportType> PreferredViewportType;
+
+	/** Optional widget placed in the viewport toolbar for the duration of this scene. The visualization owns any state the widget needs to update its scene resources. Cleared by the viewport on the next scene reset. */
+	TSharedPtr<SWidget> ViewportToolbarWidget;
 };
 
 using FPCGSetupSceneFunc = TFunction<void(FPCGSceneSetupParams& InOutParams)>;

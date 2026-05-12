@@ -16,6 +16,8 @@
 #include "SceneInterface.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SBox.h"
 
 namespace PCGEditorViewportConstants
 {
@@ -194,6 +196,11 @@ void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const F
 		FocusBounds = MoveTemp(SceneSetupParams.FocusBounds);
 		FocusOrthoZoom = SceneSetupParams.FocusOrthoZoom;
 
+		if (DynamicToolbarSlot.IsValid() && SceneSetupParams.ViewportToolbarWidget.IsValid())
+		{
+			DynamicToolbarSlot->SetContent(SceneSetupParams.ViewportToolbarWidget.ToSharedRef());
+		}
+
 		if (bPendingViewportReset)
 		{
 			if (SceneSetupParams.PreferredViewportType.IsSet())
@@ -247,6 +254,11 @@ void SPCGEditorViewport::ResetScene()
 	}
 
 	ReleaseManagedResources();
+
+	if (DynamicToolbarSlot.IsValid())
+	{
+		DynamicToolbarSlot->SetContent(SNullWidget::NullWidget);
+	}
 
 	FocusBounds = FBoxSphereBounds(EForceInit::ForceInit);
 	FocusOrthoZoom.Reset();
@@ -309,8 +321,22 @@ TSharedPtr<SWidget> SPCGEditorViewport::BuildViewportToolbar()
 		Context.AddExtender(GetExtenders());
 		Context.AddObject(UE::UnrealEd::CreateViewportToolbarDefaultContext(GetViewportWidget()));
 	}
-	
-	return UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
+
+	const TSharedRef<SWidget> GeneratedMenu = UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+		[
+			SAssignNew(DynamicToolbarSlot, SBox)
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		[
+			GeneratedMenu
+		];
 }
 
 TSharedPtr<IPreviewProfileController> SPCGEditorViewport::CreatePreviewProfileController()
