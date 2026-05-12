@@ -66,10 +66,10 @@ class UPCGSkinnedMeshSelector : public UObject
 
 public:
 	// ~Begin UObject interface
-	virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 	// ~End UObject interface
 
-	virtual bool SelectInstances(
+	PCG_API virtual bool SelectInstances(
 		FPCGSkinnedMeshSpawnerContext& Context,
 		const UPCGSkinnedMeshSpawnerSettings* Settings,
 		const UPCGPointData* InPointData,
