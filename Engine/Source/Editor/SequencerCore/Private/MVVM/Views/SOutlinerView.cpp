@@ -1203,8 +1203,11 @@ TSharedPtr<STrackLane> SOutlinerView::FindOrCreateParentLane(TViewModelPtr<IOutl
 				TSharedPtr<STrackLane> TrackLane = TrackArea->FindTrackSlot(OutlinerExtItem);
 				if (!TrackLane)
 				{
-					// Add a track slot for the nested track lane parent if it doesn't already exist
-					TrackLane = SNew(STrackLane, TrackArea, OutlinerExtItem, nullptr, TrackAreaParameters, SharedThis(this));
+					// Wire up the grandparent chain so PositionParentTrackLanes can climb past this lane
+					// to ancestor lanes that own widgets like layer bars when this lane was never directly
+					// created via CreateTrackLanesForRow.
+					TSharedPtr<STrackLane> GrandparentLane = FindOrCreateParentLane(OutlinerExtItem);
+					TrackLane = SNew(STrackLane, TrackArea, OutlinerExtItem, GrandparentLane, TrackAreaParameters, SharedThis(this));
 					TrackArea->AddTrackSlot(OutlinerExtItem, TrackLane);
 				}
 
