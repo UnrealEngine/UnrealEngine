@@ -6,6 +6,7 @@
 
 #include "GPUSortManager.h"
 #include "GPUSort.h"
+#include "GPUBitonicSort.h"
 #include "GlobalShader.h"
 #include "Math/Float16.h"
 #include "ShaderParameterUtils.h"
@@ -46,6 +47,45 @@ static FAutoConsoleVariableRef CVarGPUSortStressTest(
 	TEXT("Force a stress test on the GPU sort by release persistent data every frame (default=0)"),
 	ECVF_Cheat
 );
+
+enum class EGPUSortAlgorithm : int32
+{
+	Auto    = -1,
+	Radix   = 0,
+	Bitonic = 1,
+};
+
+// Bitonic wins at low counts (low dispatch overhead); Radix wins at high counts (better asymptotic scaling).
+int32 GGPUSortAlgorithm = (int32)EGPUSortAlgorithm::Auto;
+FAutoConsoleVariableRef CVarGPUSortAlgorithm(
+	TEXT("fx.GPUSort.Algorithm"),
+	GGPUSortAlgorithm,
+	TEXT("GPU sort: 0=Radix (scales to high counts), 1=Bitonic (low overhead at low counts), -1=Auto (default; choose by fx.GPUSort.Bitonic.AutoThresholdLog2)."),
+	ECVF_Default
+);
+
+int32 GGPUSortBitonicAutoThresholdLog2 = 17;
+FAutoConsoleVariableRef CVarGPUSortBitonicAutoThresholdLog2(
+	TEXT("fx.GPUSort.Bitonic.AutoThresholdLog2"),
+	GGPUSortBitonicAutoThresholdLog2,
+	TEXT("Auto-mode threshold (log2): use Bitonic when Count <= (1 << value) (default=17, 131072)."),
+	ECVF_Default
+);
+
+EGPUSortAlgorithm GetPreferredGPUSortAlgorithm(int32 Count)
+{
+	switch (static_cast<EGPUSortAlgorithm>(GGPUSortAlgorithm))
+	{
+	case EGPUSortAlgorithm::Bitonic: return EGPUSortAlgorithm::Bitonic;
+	case EGPUSortAlgorithm::Auto:
+	{
+		const int32 ClampedLog2 = FMath::Clamp(GGPUSortBitonicAutoThresholdLog2, 0, 30);
+		return Count <= (1 << ClampedLog2) ? EGPUSortAlgorithm::Bitonic : EGPUSortAlgorithm::Radix;
+	}
+	case EGPUSortAlgorithm::Radix:
+	default:                         return EGPUSortAlgorithm::Radix;
+	}
+}
 
 
 //*****************************************************************************
@@ -496,7 +536,18 @@ void FGPUSortManager::FSortBatch::SortAndResolve(FRHICommandListImmediate& RHICm
 		const int32 InitialIndex = 0;
 		const FGPUSortManager::FKeyGenInfo KeyGenInfo((uint32)NumElements, EnumHasAnyFlags(Flags, EGPUSortFlags::HighPrecisionKeys) != 0);
 		const uint32 KeyMask = (KeyGenInfo.ElementKeyMask << KeyGenInfo.ElementKeyShift) | KeyGenInfo.SortKeyMask;
-		const int32 ResultIndex = SortGPUBuffers(RHICmdList, SortBuffer, InitialIndex, KeyMask, DynamicValueBuffer->GetUsedCount(), InFeatureLevel);
+		const int32 SortCount = DynamicValueBuffer->GetUsedCount();
+		const EGPUSortAlgorithm Algorithm = GetPreferredGPUSortAlgorithm(SortCount);
+
+		int32 ResultIndex;
+		if (Algorithm == EGPUSortAlgorithm::Bitonic)
+		{
+			ResultIndex = BitonicSortGPUBuffers(RHICmdList, SortBuffer, InitialIndex, SortCount, InFeatureLevel);
+		}
+		else
+		{
+			ResultIndex = SortGPUBuffers(RHICmdList, SortBuffer, InitialIndex, KeyMask, SortCount, InFeatureLevel);
+		}
 
 		if (ValueBuffers.Num() > 1)
 		{
