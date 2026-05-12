@@ -731,9 +731,9 @@ UStaticMesh* FMeshUtilities::ConvertMeshesToStaticMesh(const TArray<UMeshCompone
 				int32 SectionIndex = 0;
 				for (int32 UniqueMaterialIndex : UniqueMaterialIndices)
 				{
-					if (RawMesh.MaterialIndexToImportIndex.IsValidIndex(SectionIndex))
+					if (RawMesh.MaterialIndexToImportIndex.IsValidIndex(UniqueMaterialIndex))
 					{
-						StaticMesh->GetSectionInfoMap().Set(RawMeshLODIndex, SectionIndex, FMeshSectionInfo(RawMesh.MaterialIndexToImportIndex[SectionIndex]));
+						StaticMesh->GetSectionInfoMap().Set(RawMeshLODIndex, SectionIndex, FMeshSectionInfo(RawMesh.MaterialIndexToImportIndex[UniqueMaterialIndex]));
 					}
 					else
 					{
