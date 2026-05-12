@@ -255,7 +255,7 @@ private:
 	int32 EncodedPoseVectorSize = 0;
 	int32 PoseVectorSize = 0;
 	TLearningArray<2, float> EncodedPoseVector;
-	TLearningArray<2, float> EncodedPoseVectorBlock;
+	TLearningArray<2, float> NextEncodedPoseVector;
 	TLearningArray<2, float> UnnormalizedEncodedPoseVector;
 	TLearningArray<2, float> PoseVector;
 	UE::AnimDatabase::FPoseData CurrPoseData;

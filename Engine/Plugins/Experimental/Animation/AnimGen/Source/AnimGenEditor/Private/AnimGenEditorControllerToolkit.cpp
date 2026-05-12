@@ -1269,13 +1269,6 @@ namespace UE::AnimGen::Editor
 				ControlEncoderNetworkData = UE::Learning::SharedMemory::Allocate<1, uint8>({ Controller->ControlEncoderNetwork->GetSnapshotByteNum() });
 				Controller->ControlEncoderNetwork->SaveToSnapshot(MakeArrayView<uint8>(ControlEncoderNetworkData.View.GetData(), ControlEncoderNetworkData.View.Num()));
 
-				TLearningArray<1, float> NetworkOutputStd;
-				NetworkOutputStd.SetNumUninitialized({ 4 * PoseEncodingSize });
-				UE::Learning::Array::Copy<1, float>(NetworkOutputStd.Slice(0 * PoseEncodingSize, PoseEncodingSize), TLearningArrayView<1, const float>(Controller->NormalizedPoseStds));
-				UE::Learning::Array::Copy<1, float>(NetworkOutputStd.Slice(1 * PoseEncodingSize, PoseEncodingSize), TLearningArrayView<1, const float>(Controller->NormalizedPoseStds));
-				UE::Learning::Array::Copy<1, float>(NetworkOutputStd.Slice(2 * PoseEncodingSize, PoseEncodingSize), TLearningArrayView<1, const float>(Controller->NormalizedPoseStds));
-				UE::Learning::Array::Copy<1, float>(NetworkOutputStd.Slice(3 * PoseEncodingSize, PoseEncodingSize), TLearningArrayView<1, const float>(Controller->NormalizedPoseStds));
-
 				{
 					int32 LOD0CompatibilityHash = 0;
 					TArray<uint8> LOD0FileData;
@@ -1286,17 +1279,17 @@ namespace UE::AnimGen::Editor
 						LOD0FileData, LOD0InputSize, LOD0OutputSize,
 						LOD0Builder.MakeSequence({
 							LOD0Builder.MakeResidualMLPWithLayerNorm(
-								// [ Prev, Noise, Control ]
-								PoseEncodingSize * 5 + Controller->EncodedControlVectorSize,
-								PoseEncodingSize * 4,
+								// [ Prev, Noise, DeltaTime, Control ]
+								PoseEncodingSize * 2 + 1 + Controller->EncodedControlVectorSize,
+								PoseEncodingSize,
 								Controller->TrainingSettings->LOD0HiddenUnitNum,
 								Controller->TrainingSettings->LOD0LayerNum,
 								BuilderActivationFunction,
 								false,
 								LODLinearLayerSettings),
-							LOD0Builder.MakeDenormalize(4 * PoseEncodingSize,
-								LOD0Builder.MakeValuesZero(4 * PoseEncodingSize),
-								NetworkOutputStd)
+							LOD0Builder.MakeDenormalize(PoseEncodingSize,
+								LOD0Builder.MakeValuesZero(PoseEncodingSize),
+								Controller->NormalizedPoseStds)
 							}));
 
 					Controller->LOD0Network = NewObject<ULearningNeuralNetworkData>(Controller);
@@ -1317,17 +1310,17 @@ namespace UE::AnimGen::Editor
 						LOD1FileData, LOD1InputSize, LOD1OutputSize,
 						LOD1Builder.MakeSequence({
 							LOD1Builder.MakeResidualMLPWithLayerNorm(
-								// [ Prev, Noise, Control ]
-								PoseEncodingSize * 5 + Controller->EncodedControlVectorSize,
-								PoseEncodingSize * 4,
+								// [ Prev, Noise, DeltaTime, Control ]
+								PoseEncodingSize * 2 + 1 + Controller->EncodedControlVectorSize,
+								PoseEncodingSize,
 								Controller->TrainingSettings->LOD1HiddenUnitNum,
 								Controller->TrainingSettings->LOD1LayerNum,
 								BuilderActivationFunction,
 								false,
 								LODLinearLayerSettings),
-							LOD1Builder.MakeDenormalize(4 * PoseEncodingSize,
-								LOD1Builder.MakeValuesZero(4 * PoseEncodingSize),
-								NetworkOutputStd)
+							LOD1Builder.MakeDenormalize(PoseEncodingSize,
+								LOD1Builder.MakeValuesZero(PoseEncodingSize),
+								Controller->NormalizedPoseStds)
 							}));
 
 					Controller->LOD1Network = NewObject<ULearningNeuralNetworkData>(Controller);
@@ -1348,17 +1341,17 @@ namespace UE::AnimGen::Editor
 						LOD2FileData, LOD2InputSize, LOD2OutputSize,
 						LOD2Builder.MakeSequence({
 							LOD2Builder.MakeResidualMLPWithLayerNorm(
-								// [ Prev, Noise, Control ]
-								PoseEncodingSize * 5 + Controller->EncodedControlVectorSize,
-								PoseEncodingSize * 4,
+								// [ Prev, Noise, DeltaTime, Control ]
+								PoseEncodingSize * 2 + 1 + Controller->EncodedControlVectorSize,
+								PoseEncodingSize,
 								Controller->TrainingSettings->LOD2HiddenUnitNum,
 								Controller->TrainingSettings->LOD2LayerNum,
 								BuilderActivationFunction,
 								false,
 								LODLinearLayerSettings),
-							LOD2Builder.MakeDenormalize(4 * PoseEncodingSize,
-								LOD2Builder.MakeValuesZero(4 * PoseEncodingSize),
-								NetworkOutputStd)
+							LOD2Builder.MakeDenormalize(PoseEncodingSize,
+								LOD2Builder.MakeValuesZero(PoseEncodingSize),
+								Controller->NormalizedPoseStds)
 							}));
 
 					Controller->LOD2Network = NewObject<ULearningNeuralNetworkData>(Controller);
