@@ -85,30 +85,41 @@ namespace UE::InterchangeUsdTranslator::Private
 	bool DecompressUSDZFileToTempFolder(const FString& InUSDZFilePath, FString& OutDecompressedUSDZRoot)
 	{
 #if USE_USD_SDK
-		const bool bIncludeDot = false;
-		FString Extension = FPaths::GetExtension(InUSDZFilePath, bIncludeDot).ToLower();
-		if (Extension == TEXT("usdz"))
+		if (!UsdUtils::IsZipArchive(InUSDZFilePath))
 		{
-			const FString Prefix = FPaths::GetBaseFilename(InUSDZFilePath);
-			const FString EmptyExtension = TEXT("");
-			const FString TempFolder = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), *Prefix, *EmptyExtension);
-			FString DecompressedRoot;
-			const bool bSuccess = UsdUtils::DecompressUSDZFile(InUSDZFilePath, TempFolder, &DecompressedRoot);
-			if (bSuccess && !DecompressedRoot.IsEmpty())
-			{
-				OutDecompressedUSDZRoot = DecompressedRoot;
-				return true;
-			}
-			else
-			{
-				USD_LOG_USERWARNING(FText::Format(
-					LOCTEXT("FailedToDecompressUSDZ", "Failed to decompress USDZ file '{0}': Textures may not be handled correctly."),
-					FText::FromString(InUSDZFilePath)
-				));
-			}
+			return false;
 		}
-#endif	  // USE_USD_SDK
 
+		const FString Prefix = FPaths::GetBaseFilename(InUSDZFilePath);
+		const FString EmptyExtension = TEXT("");
+		const FString TempFolder = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), *Prefix, *EmptyExtension);
+		FString DecompressedRoot;
+		const UsdUtils::EUSDZDecompressResult DecompressResult = UsdUtils::DecompressUSDZFile(InUSDZFilePath, TempFolder, &DecompressedRoot);
+		if (UsdUtils::EUSDZDecompressResult::Failed == DecompressResult)
+		{
+			USD_LOG_USERERROR(FText::Format(
+				LOCTEXT("FailedToDecompressUSDZ", "Failed to decompress USDZ file '{0}'."),
+				FText::FromString(InUSDZFilePath)
+			));
+
+			return false;
+		}
+
+		OutDecompressedUSDZRoot = DecompressedRoot;
+
+		ensure(!OutDecompressedUSDZRoot.IsEmpty());
+
+		if (UsdUtils::EUSDZDecompressResult::SuccessWithSkippedEntries == DecompressResult)
+		{
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("FailedToFullyDecompressUSDZ", "Failed to fully decompress USDZ file '{0}': Textures may not be handled correctly."),
+				FText::FromString(InUSDZFilePath)
+			));
+		}
+
+		return true;
+
+#endif	  // USE_USD_SDK
 		return false;
 	}
 
