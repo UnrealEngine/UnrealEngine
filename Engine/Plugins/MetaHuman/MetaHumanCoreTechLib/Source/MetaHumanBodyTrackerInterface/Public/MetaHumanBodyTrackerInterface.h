@@ -32,6 +32,8 @@ class UE_API AMetaHumanBodyDriverActorInterface : public AActor
 
 public:
 
+	virtual void Initialize() { }
+
 	virtual void Update(const FFrameAnimationData& InAnimationData) { }
 
 	virtual void SetBodyDriverSkeletalMeshComponent(TWeakObjectPtr<USkeletalMeshComponent> InSkeletalMeshComponent) { }
