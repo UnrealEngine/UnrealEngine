@@ -3,10 +3,13 @@
 #include "SAssetGroupNavigation.h"
 
 #include "MetaHumanAssetReport.h"
+#include "MetaHumanSDKSettings.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "UI/MetaHumanStyleSet.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/PathViews.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -216,6 +219,8 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 	IsMultiSelectModeAttr = InArgs._IsMultiSelectMode;
 	CheckedItems = InArgs._CheckedItems;
 
+	RebuildDisplayedItems();
+
 	ChildSlot
 	[
 		SAssignNew(ExpandableArea, SExpandableArea)
@@ -240,6 +245,26 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 				.Visibility(this, &SNavigationSection::GetSelectionBadgeVisibility)
 				.ColorAndOpacity(FSlateColor(FLinearColor(0.5f, 0.8f, 1.0f)))
 			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(2.f, 0.f, 2.f, 0.f))
+			[
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+				.Padding(FMargin(2.f))
+				.Visibility(this, &SNavigationSection::GetFolderFilterButtonVisibility)
+				.IsEnabled(this, &SNavigationSection::IsFolderFilterPathConfigured)
+				.IsChecked(this, &SNavigationSection::GetFolderFilterButtonCheckedState)
+				.OnCheckStateChanged(this, &SNavigationSection::OnFolderFilterButtonCheckChanged)
+				.ToolTipText(this, &SNavigationSection::GetFolderFilterButtonTooltip)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Filter"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.DesiredSizeOverride(FVector2D(12.f, 12.f))
+				]
+			]
 		]
 		.HeaderPadding(FMetaHumanStyleSet::Get().GetFloat("ItemNavigation.HeaderPadding"))
 		.OnAreaExpansionChanged(FOnBooleanValueChanged::CreateSP(this, &SNavigationSection::OnExpansionChanged))
@@ -248,7 +273,7 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 		.BodyContent()
 		[
 			SAssignNew(ItemsList, SListView<TSharedRef<FMetaHumanAssetDescription>>)
-			.ListItemsSource(&SectionItem->GetItems())
+			.ListItemsSource(&DisplayedItems)
 			.OnGenerateRow(this, &SNavigationSection::OnGenerateWidgetForItem)
 			// Multi-select is handled manually via Ctrl+click; we use Single here so that
 			// a plain click on the SListView does not steal focus from our custom logic.
@@ -258,20 +283,19 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 		]
 	];
 
-	SectionItem->SetOnUpdateItems(FOnUpdateItems::CreateSP(ItemsList.Get(),
-		&SListView<TSharedRef<FMetaHumanAssetDescription>>::RebuildList));
+	SectionItem->SetOnUpdateItems(FOnUpdateItems::CreateSP(this, &SNavigationSection::OnSectionItemsChanged));
 
-	if (!InArgs._InitiallyCollapsed)
+	if (!InArgs._InitiallyCollapsed && !DisplayedItems.IsEmpty())
 	{
-		ItemsList->SetSelection(SectionItem->GetItems()[0]);
+		ItemsList->SetSelection(DisplayedItems[0]);
 
 		// SetSelection uses ESelectInfo::Direct which is (correctly) filtered out by
 		// OnSelectionChanged to avoid interfering with multi-select logic. But for the
 		// very first display we need to tell the parent that items exist, so fire the
 		// navigate callback explicitly for the initial item.
 		FNavigatePayload InitialPayload;
-		InitialPayload.DetailItems = {SectionItem->GetItems()[0]};
-		InitialPayload.MultiSelectItems = {SectionItem->GetItems()[0]};
+		InitialPayload.DetailItems = {DisplayedItems[0]};
+		InitialPayload.MultiSelectItems = {DisplayedItems[0]};
 		NavigateCallback.ExecuteIfBound(InitialPayload);
 	}
 }
@@ -339,9 +363,9 @@ void SNavigationSection::OnSelectionChanged(TSharedPtr<FMetaHumanAssetDescriptio
 void SNavigationSection::OnExpansionChanged(bool bIsExpanded) const
 {
 	ExpansionCallback.ExecuteIfBound(SectionItem, bIsExpanded);
-	if (bIsExpanded && SectionItem->GetItems().Num())
+	if (bIsExpanded && !DisplayedItems.IsEmpty())
 	{
-		ItemsList->SetSelection(SectionItem->GetItems()[0]);
+		ItemsList->SetSelection(DisplayedItems[0]);
 	}
 }
 
@@ -401,6 +425,103 @@ EVisibility SNavigationSection::GetSelectionBadgeVisibility() const
 		return EVisibility::Visible;
 	}
 	return EVisibility::Collapsed;
+}
+
+bool SNavigationSection::IsFolderFilterApplicable() const
+{
+	return SectionItem.IsValid() && SectionItem->GetType() == EMetaHumanAssetType::SkeletalClothing;
+}
+
+bool SNavigationSection::IsFolderFilterPathConfigured() const
+{
+	const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>();
+	return Settings && !Settings->SkeletalClothingPackagingPath.Path.IsEmpty();
+}
+
+EVisibility SNavigationSection::GetFolderFilterButtonVisibility() const
+{
+	return IsFolderFilterApplicable() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+ECheckBoxState SNavigationSection::GetFolderFilterButtonCheckedState() const
+{
+	return bFolderFilterActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SNavigationSection::OnFolderFilterButtonCheckChanged(ECheckBoxState NewState)
+{
+	const bool bWasActive = bFolderFilterActive;
+	bFolderFilterActive = (NewState == ECheckBoxState::Checked);
+	if (bWasActive == bFolderFilterActive)
+	{
+		return;
+	}
+
+	RebuildDisplayedItems();
+	if (ItemsList.IsValid())
+	{
+		ItemsList->RebuildList();
+	}
+}
+
+FText SNavigationSection::GetFolderFilterButtonTooltip() const
+{
+	const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>();
+	const FString CurrentFolder = Settings ? Settings->SkeletalClothingPackagingPath.Path : FString();
+	if (CurrentFolder.IsEmpty())
+	{
+		return LOCTEXT("FolderFilterTooltipUnconfigured",
+			"No Skeletal Clothing filter path set.\n"
+			"Configure this folder in Project Settings → MetaHuman SDK → Skeletal Clothing.");
+	}
+	return FText::Format(
+		LOCTEXT("FolderFilterTooltipFmt",
+			"Show only Skeletal Clothing assets located under \"{0}\".\n"
+			"Configure this folder in Project Settings → MetaHuman SDK → Skeletal Clothing."),
+		FText::FromString(CurrentFolder));
+}
+
+void SNavigationSection::RebuildDisplayedItems()
+{
+	DisplayedItems.Reset();
+	if (!SectionItem.IsValid())
+	{
+		return;
+	}
+
+	const TArray<TSharedRef<FMetaHumanAssetDescription>>& Source = SectionItem->GetItems();
+
+	if (!bFolderFilterActive || !IsFolderFilterApplicable())
+	{
+		DisplayedItems = Source;
+		return;
+	}
+
+	const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>();
+	if (!Settings)
+	{
+		DisplayedItems = Source;
+		return;
+	}
+
+	const FString& FilterRoot = Settings->SkeletalClothingPackagingPath.Path;
+	for (const TSharedRef<FMetaHumanAssetDescription>& Item : Source)
+	{
+		const FString PackagePath = Item->AssetData.PackagePath.ToString();
+		if (FPathViews::IsParentPathOf(FilterRoot, PackagePath))
+		{
+			DisplayedItems.Add(Item);
+		}
+	}
+}
+
+void SNavigationSection::OnSectionItemsChanged()
+{
+	RebuildDisplayedItems();
+	if (ItemsList.IsValid())
+	{
+		ItemsList->RebuildList();
+	}
 }
 
 // ─── SAssetGroupNavigation ────────────────────────────────────────────────────
