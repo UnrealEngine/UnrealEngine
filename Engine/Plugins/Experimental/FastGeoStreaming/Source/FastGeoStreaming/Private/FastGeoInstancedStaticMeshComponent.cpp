@@ -550,6 +550,7 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 				FBodyInstance* Instance = new FBodyInstance;
 				InstanceBodiesSanitized.Add(Instance);
 				InstanceBodies[InstanceBodyIndex] = Instance;
+				// Struct-copy propagates the prototype's PhysicsCreationInputs cache for worker-side InitStaticBodies.
 				Instance->CopyBodyInstancePropertiesFrom(&BodyInstance);
 				Instance->InstanceBodyIndex = BaseOffset + InstanceBodyIndex;
 				Instance->bAutoWeld = false;

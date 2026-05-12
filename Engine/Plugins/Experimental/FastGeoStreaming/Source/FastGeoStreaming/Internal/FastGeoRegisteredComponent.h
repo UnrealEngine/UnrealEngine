@@ -16,6 +16,7 @@ struct FFastGeoRegisteredComponent
 		RegistrationEpoch = InComponent->GetOwnerContainer()->RegistrationEpoch;
 	}
 
+	// Game-thread only -- IsRegistered / IsRegistering below assert IsInGameThread.
 	template <class T>
 	FORCEINLINE T* TryGetRegistered() const
 	{

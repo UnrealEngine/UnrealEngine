@@ -738,13 +738,16 @@ void FFastGeoPrimitiveComponent::PrecachePSOs_Concurrent()
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
 	PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
 
-	auto OnPrecacheFinishedGT = [this]()
+	auto OnPrecacheFinishedGT = [WeakComponent = FWeakFastGeoComponent(this)]()
 	{
-		if (GetWorld())
+		if (FFastGeoPrimitiveComponent* Component = WeakComponent.Get<FFastGeoPrimitiveComponent>())
 		{
-			if (UFastGeoContainer* Container = GetOwnerContainer())
+			if (UFastGeoContainer* Container = Component->GetOwnerContainer())
 			{
-				Container->OnComponentPSOPrecacheCompleted(this);
+				if (Container->GetWorld())
+				{
+					Container->OnComponentPSOPrecacheCompleted(Component);
+				}
 			}
 		}
 	};
