@@ -136,6 +136,11 @@ int16 UGeometryMaskCanvas::GetRenderTargetSliceIndex() const
 	return CanvasResource ? CanvasResource->GetRenderTargetSliceIndex() : -1;
 }
 
+int32 UGeometryMaskCanvas::BP_GetRenderTargetSliceIndex() const
+{
+	return GetRenderTargetSliceIndex();
+}
+
 const FGeometryMaskCanvasId& UGeometryMaskCanvas::GetCanvasId() const
 {
 	return CanvasId;
