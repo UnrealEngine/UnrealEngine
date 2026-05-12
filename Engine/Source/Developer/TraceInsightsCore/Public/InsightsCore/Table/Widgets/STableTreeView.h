@@ -447,10 +447,15 @@ protected:
 	UE_API void ContextMenu_HideAllColumns_Execute();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
-	//Async
+	// Async
 
 	UE_API virtual void OnPreAsyncUpdate();
 	UE_API virtual void OnPostAsyncUpdate();
+
+	void AddPendingAsyncOperation(EAsyncOperationType InType) { EnumAddFlags(PendingAsyncOperations, InType); }
+	bool HasPendingAsyncOperation(EAsyncOperationType InType) const { return EnumHasAnyFlags(PendingAsyncOperations, InType); }
+	void ClearPendingAsyncOperation(EAsyncOperationType InType) { EnumRemoveFlags(PendingAsyncOperations, InType); }
+	void ClearPendingAsyncOperations() { PendingAsyncOperations = static_cast<EAsyncOperationType>(0); }
 
 	void AddInProgressAsyncOperation(EAsyncOperationType InType) { EnumAddFlags(InProgressAsyncOperations, InType); }
 	bool HasInProgressAsyncOperation(EAsyncOperationType InType) const { return EnumHasAnyFlags(InProgressAsyncOperations, InType); }
@@ -632,6 +637,7 @@ protected:
 	TArray<FTableTreeNodePtr> DummyGroupNodes;
 	FGraphEventRef InProgressAsyncOperationEvent;
 	FGraphEventRef AsyncCompleteTaskEvent;
+	EAsyncOperationType PendingAsyncOperations = static_cast<EAsyncOperationType>(0);
 	EAsyncOperationType InProgressAsyncOperations = static_cast<EAsyncOperationType>(0);
 	TSharedPtr<class SAsyncOperationStatus> AsyncOperationStatus;
 	FStopwatch AsyncUpdateStopwatch;

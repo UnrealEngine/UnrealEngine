@@ -1043,13 +1043,17 @@ void STableTreeView::OnNodeFilteringChanged()
 		ApplySorting();
 		ApplyHierarchyFiltering();
 	}
-	else if (!bIsUpdateRunning)
-	{
-		ScheduleNodeFilteringAsyncOperation();
-	}
 	else
 	{
-		CancelCurrentAsyncOp();
+		AddPendingAsyncOperation(EAsyncOperationType::NodeFiltering);
+		if (!bIsUpdateRunning)
+		{
+			ScheduleNodeFilteringAsyncOperation();
+		}
+		else
+		{
+			CancelCurrentAsyncOp();
+		}
 	}
 }
 
@@ -1057,7 +1061,8 @@ void STableTreeView::OnNodeFilteringChanged()
 
 bool STableTreeView::ScheduleNodeFilteringAsyncOperationIfNeeded()
 {
-	if (HasInProgressAsyncOperation(EAsyncOperationType::NodeFiltering) ||
+	if (HasPendingAsyncOperation(EAsyncOperationType::NodeFiltering) ||
+		HasInProgressAsyncOperation(EAsyncOperationType::NodeFiltering) ||
 		(FilterConfigurator.IsValid() &&
 		 CurrentAsyncOpFilterConfigurator &&
 		 *FilterConfigurator != *CurrentAsyncOpFilterConfigurator))
@@ -1074,6 +1079,8 @@ bool STableTreeView::ScheduleNodeFilteringAsyncOperationIfNeeded()
 void STableTreeView::ScheduleNodeFilteringAsyncOperation()
 {
 	OnPreAsyncUpdate();
+
+	ClearPendingAsyncOperation(EAsyncOperationType::NodeFiltering);
 
 	FGraphEventRef CompletedEvent = StartNodeFilteringTask();
 	CompletedEvent = StartGroupingTask(CompletedEvent);
@@ -1348,13 +1355,17 @@ void STableTreeView::OnHierarchyFilteringChanged()
 	{
 		ApplyHierarchyFiltering();
 	}
-	else if (!bIsUpdateRunning)
-	{
-		ScheduleHierarchyFilteringAsyncOperation();
-	}
 	else
 	{
-		CancelCurrentAsyncOp();
+		AddPendingAsyncOperation(EAsyncOperationType::HierarchyFiltering);
+		if (!bIsUpdateRunning)
+		{
+			ScheduleHierarchyFilteringAsyncOperation();
+		}
+		else
+		{
+			CancelCurrentAsyncOp();
+		}
 	}
 }
 
@@ -1362,7 +1373,8 @@ void STableTreeView::OnHierarchyFilteringChanged()
 
 bool STableTreeView::ScheduleHierarchyFilteringAsyncOperationIfNeeded()
 {
-	if (HasInProgressAsyncOperation(EAsyncOperationType::HierarchyFiltering) ||
+	if (HasPendingAsyncOperation(EAsyncOperationType::HierarchyFiltering) ||
+		HasInProgressAsyncOperation(EAsyncOperationType::HierarchyFiltering) ||
 		TextFilter->GetRawFilterText().CompareTo(CurrentAsyncOpTextFilter->GetRawFilterText()) != 0)
 	{
 		ScheduleHierarchyFilteringAsyncOperation();
@@ -1377,6 +1389,8 @@ bool STableTreeView::ScheduleHierarchyFilteringAsyncOperationIfNeeded()
 void STableTreeView::ScheduleHierarchyFilteringAsyncOperation()
 {
 	OnPreAsyncUpdate();
+
+	ClearPendingAsyncOperation(EAsyncOperationType::HierarchyFiltering);
 
 	InProgressAsyncOperationEvent = StartHierarchyFilteringTask();
 }
@@ -1770,13 +1784,17 @@ void STableTreeView::OnGroupingChanged()
 		ApplySorting();
 		ApplyHierarchyFiltering();
 	}
-	else if (!bIsUpdateRunning)
-	{
-		ScheduleGroupingAsyncOperation();
-	}
 	else
 	{
-		CancelCurrentAsyncOp();
+		AddPendingAsyncOperation(EAsyncOperationType::Grouping);
+		if (!bIsUpdateRunning)
+		{
+			ScheduleGroupingAsyncOperation();
+		}
+		else
+		{
+			CancelCurrentAsyncOp();
+		}
 	}
 }
 
@@ -1784,27 +1802,29 @@ void STableTreeView::OnGroupingChanged()
 
 bool STableTreeView::ScheduleGroupingAsyncOperationIfNeeded()
 {
-	bool bGroupingHasChanged = HasInProgressAsyncOperation(EAsyncOperationType::Grouping);
+	bool bIsGroupingNeeded =
+		HasPendingAsyncOperation(EAsyncOperationType::Grouping) ||
+		HasInProgressAsyncOperation(EAsyncOperationType::Grouping);
 
-	if (!bGroupingHasChanged &&
+	if (!bIsGroupingNeeded &&
 		CurrentGroupings.Num() != CurrentAsyncOpGroupings.Num())
 	{
-		bGroupingHasChanged = true;
+		bIsGroupingNeeded = true;
 	}
 
-	if (!bGroupingHasChanged)
+	if (!bIsGroupingNeeded)
 	{
 		for (int32 Index = 0; Index < CurrentGroupings.Num(); ++Index)
 		{
 			if (CurrentGroupings[Index] != CurrentAsyncOpGroupings[Index])
 			{
-				bGroupingHasChanged = true;
+				bIsGroupingNeeded = true;
 				break;
 			}
 		}
 	}
 
-	if (bGroupingHasChanged)
+	if (bIsGroupingNeeded)
 	{
 		ScheduleGroupingAsyncOperation();
 		return true;
@@ -1818,6 +1838,8 @@ bool STableTreeView::ScheduleGroupingAsyncOperationIfNeeded()
 void STableTreeView::ScheduleGroupingAsyncOperation()
 {
 	OnPreAsyncUpdate();
+
+	ClearPendingAsyncOperation(EAsyncOperationType::Grouping);
 
 	FGraphEventRef CompletedEvent = StartGroupingTask();
 	CompletedEvent = StartSortingTask(CompletedEvent);
@@ -2893,13 +2915,17 @@ void STableTreeView::OnSortingChanged()
 		ApplySorting();
 		ApplyHierarchyFiltering();
 	}
-	else if (!bIsUpdateRunning)
-	{
-		ScheduleSortingAsyncOperation();
-	}
 	else
 	{
-		CancelCurrentAsyncOp();
+		AddPendingAsyncOperation(EAsyncOperationType::Sorting);
+		if (!bIsUpdateRunning)
+		{
+			ScheduleSortingAsyncOperation();
+		}
+		else
+		{
+			CancelCurrentAsyncOp();
+		}
 	}
 }
 
@@ -2907,22 +2933,24 @@ void STableTreeView::OnSortingChanged()
 
 bool STableTreeView::ScheduleSortingAsyncOperationIfNeeded()
 {
-	bool bSortingHasChanged = HasInProgressAsyncOperation(EAsyncOperationType::Sorting);
+	bool bIsSortingNeeded =
+		HasPendingAsyncOperation(EAsyncOperationType::Sorting) ||
+		HasInProgressAsyncOperation(EAsyncOperationType::Sorting);
 
-	if (!bSortingHasChanged &&
+	if (!bIsSortingNeeded &&
 		CurrentSorter.Get() != CurrentAsyncOpSorter)
 	{
-		bSortingHasChanged = true;
+		bIsSortingNeeded = true;
 	}
 
-	if (!bSortingHasChanged &&
+	if (!bIsSortingNeeded &&
 		CurrentSorter.IsValid() &&
 		ColumnSortMode != CurrentAsyncOpColumnSortMode)
 	{
-		bSortingHasChanged = true;
+		bIsSortingNeeded = true;
 	}
 
-	if (bSortingHasChanged)
+	if (bIsSortingNeeded)
 	{
 		ScheduleSortingAsyncOperation();
 		return true;
@@ -2936,6 +2964,8 @@ bool STableTreeView::ScheduleSortingAsyncOperationIfNeeded()
 void STableTreeView::ScheduleSortingAsyncOperation()
 {
 	OnPreAsyncUpdate();
+
+	ClearPendingAsyncOperation(EAsyncOperationType::Sorting);
 
 	FGraphEventRef CompletedEvent = StartSortingTask();
 	InProgressAsyncOperationEvent = StartHierarchyFilteringTask(CompletedEvent);
