@@ -1088,6 +1088,24 @@ bool UE::MeshTerrain::CreateBrushSizeWidget(FProperty* BrushSizeProperty, UObjec
 }
 
 
+bool UE::MeshTerrain::GetBrushRadiusRangeOverride(
+	const UInteractiveTool* Tool,
+	FString& OutUIMin, FString& OutUIMax,
+	FString& OutClampMin, FString& OutClampMax)
+{
+	// MeshPartition channel painting deals with brushes that can be much larger than the default
+	// 1.0..1000.0 slider range allows. Widen the slider here. Leave clamps untouched so the
+	// typed-input bounds inherited from UBrushBaseProperties::BrushRadius (ClampMin=0.1,
+	// ClampMax=50000.0) stand.
+	if (Cast<const UE::MeshPartition::UAttributePaintTool>(Tool))
+	{
+		OutUIMin = TEXT("1.0");
+		OutUIMax = TEXT("10000.0");
+		return true;
+	}
+	return false;
+}
+
 bool UE::MeshTerrain::CreateBrushRadiusWidget(FProperty* BrushRadiusProperty, UObject* PropListOwner,
 	TArray<FPropertyWidget>& WidgetsToAdd, UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType)
 {
@@ -1116,10 +1134,12 @@ bool UE::MeshTerrain::CreateBrushRadiusWidget(FProperty* BrushRadiusProperty, UO
 	};
 		
 	// begin calculation of slider min and maxes
-	const FString& MetaUIMinString = BrushRadiusProperty->GetMetaData(TEXT("UIMin"));
-	const FString& MetaUIMaxString = BrushRadiusProperty->GetMetaData(TEXT("UIMax"));
-	const FString& ClampMinString = BrushRadiusProperty->GetMetaData(TEXT("ClampMin"));
-	const FString& ClampMaxString = BrushRadiusProperty->GetMetaData(TEXT("ClampMax"));
+	FString MetaUIMinString = BrushRadiusProperty->GetMetaData(TEXT("UIMin"));
+	FString MetaUIMaxString = BrushRadiusProperty->GetMetaData(TEXT("UIMax"));
+	FString ClampMinString = BrushRadiusProperty->GetMetaData(TEXT("ClampMin"));
+	FString ClampMaxString = BrushRadiusProperty->GetMetaData(TEXT("ClampMax"));
+
+	GetBrushRadiusRangeOverride(Tool, MetaUIMinString, MetaUIMaxString, ClampMinString, ClampMaxString);
 
 	const FString& UIMinString = MetaUIMinString.Len() ? MetaUIMinString : ClampMinString;
 	const FString& UIMaxString = MetaUIMaxString.Len() ? MetaUIMaxString : ClampMaxString;

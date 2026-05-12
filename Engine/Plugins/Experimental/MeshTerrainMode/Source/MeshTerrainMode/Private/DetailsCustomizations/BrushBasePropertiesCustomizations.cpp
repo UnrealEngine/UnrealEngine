@@ -5,7 +5,10 @@
 #include "BaseTools/BaseBrushTool.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "MeshPartitionAttributePaintTool.h"
 #include "ModelingToolsEditorModeStyle.h"
+#include "PropertyHandle.h"
+#include "Widgets/MeshTerrainModeUtil.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -25,6 +28,30 @@ void FBrushBasePropertiesDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 	DetailBuilder.GetObjectsBeingCustomized((ObjectsBeingCustomized));
 	check(ObjectsBeingCustomized.Num() > 0)
 	UBrushBaseProperties* BrushProperties = Cast<UBrushBaseProperties>(ObjectsBeingCustomized[0]);
+
+	// Per-instance slider range override for BrushRadius. SetInstanceMetaData mutates the property
+	// handle (FPropertyNode), not the FProperty itself, so other UBrushBaseProperties instances
+	// keep the default 1.0..1000.0 range declared on UBrushBaseProperties::BrushRadius.
+	{
+		const UInteractiveTool* OwningTool = BrushProperties
+			? Cast<UInteractiveTool>(BrushProperties->GetOuter())
+			: nullptr;
+
+		FString UIMinOverride, UIMaxOverride, ClampMinOverride, ClampMaxOverride;
+		if (UE::MeshTerrain::GetBrushRadiusRangeOverride(OwningTool, UIMinOverride, UIMaxOverride, ClampMinOverride, ClampMaxOverride))
+		{
+			TSharedPtr<IPropertyHandle> BrushRadiusHandle = DetailBuilder.GetProperty(
+				GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushRadius),
+				UBrushBaseProperties::StaticClass());
+			if (BrushRadiusHandle.IsValid() && BrushRadiusHandle->IsValidHandle())
+			{
+				if (!UIMinOverride.IsEmpty())    { BrushRadiusHandle->SetInstanceMetaData(TEXT("UIMin"),    UIMinOverride);    }
+				if (!UIMaxOverride.IsEmpty())    { BrushRadiusHandle->SetInstanceMetaData(TEXT("UIMax"),    UIMaxOverride);    }
+				if (!ClampMinOverride.IsEmpty()) { BrushRadiusHandle->SetInstanceMetaData(TEXT("ClampMin"), ClampMinOverride); }
+				if (!ClampMaxOverride.IsEmpty()) { BrushRadiusHandle->SetInstanceMetaData(TEXT("ClampMax"), ClampMaxOverride); }
+			}
+		}
+	}
 
 	TSharedPtr<IPropertyHandle> BrushSizeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushSize), UBrushBaseProperties::StaticClass());
 	ensure (BrushSizeHandle->IsValidHandle());
