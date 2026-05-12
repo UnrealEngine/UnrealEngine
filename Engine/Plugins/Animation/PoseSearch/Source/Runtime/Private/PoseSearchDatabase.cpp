@@ -274,34 +274,72 @@ float FPoseSearchDatabaseAnimationAssetBase::GetPlayLength(const FVector& BlendP
 #if WITH_EDITOR
 bool FPoseSearchDatabaseAnimationAssetBase::IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const
 {
-	if (InSchema)
+	if (!InSchema)
 	{
-		TArray<FPoseSearchRoledSkeleton> RoledSkeletons = InSchema->GetRoledSkeletons();
+		return false;
+	}
 
-		if (GetAnimationAsset())
+	if (!GetAnimationAsset())
+	{
+		return true;
+	}
+
+	const TArray<FPoseSearchRoledSkeleton>& RoledSkeletons = InSchema->GetRoledSkeletons();
+	const int32 NumRoles = GetNumRoles();
+	int32 NumValidRoles = 0;
+
+	for (int RoleIdx = 0; RoleIdx < NumRoles; ++RoleIdx)
+	{
+		const UE::PoseSearch::FRole Role = GetRole(RoleIdx);
+		const FAssetData AssetData = IAssetRegistry::Get()->GetAssetByObjectPath(FSoftObjectPath(GetAnimationAssetForRole(Role)));
+
+		for (const FPoseSearchRoledSkeleton& RoledSkeleton : RoledSkeletons)
 		{
-			const int32 NumRoles = GetNumRoles();
-			for (int RoleIdx = 0; RoleIdx < NumRoles; ++RoleIdx)
+			if (RoledSkeleton.Role == Role && RoledSkeleton.Skeleton && RoledSkeleton.Skeleton->IsCompatibleForEditor(AssetData))
 			{
-				UE::PoseSearch::FRole Role = GetRole(RoleIdx);
-				FAssetData AssetData = IAssetRegistry::Get()->GetAssetByObjectPath(FSoftObjectPath(GetAnimationAssetForRole(Role)));
-		
-				for (const FPoseSearchRoledSkeleton& RoledSkeleton : RoledSkeletons)
-				{
-					if (RoledSkeleton.Role == Role)
-					{
-						// Match skeleton
-						if (RoledSkeleton.Skeleton && RoledSkeleton.Skeleton->IsCompatibleForEditor(AssetData))
-						{
-							return true;
-						}
-					}
-				}
+				++NumValidRoles;
 			}
 		}
 	}
-	
-	return false;
+
+	return NumValidRoles == NumRoles;
+}
+
+bool FPoseSearchDatabaseAnimationAssetBase::IsMirrorOptionCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const
+{
+	if (!InSchema)
+	{
+		return false;
+	}
+
+	if (MirrorOption == EPoseSearchMirrorOption::UnmirroredOnly)
+	{
+		return true;
+	}
+
+	if (!GetAnimationAsset())
+	{
+		return true;
+	}
+
+	const TArray<FPoseSearchRoledSkeleton>& RoledSkeletons = InSchema->GetRoledSkeletons();
+	const int32 NumRoles = GetNumRoles();
+	int32 NumValidRoles = 0;
+
+	for (int RoleIdx = 0; RoleIdx < NumRoles; ++RoleIdx)
+	{
+		const UE::PoseSearch::FRole Role = GetRole(RoleIdx);
+
+		for (const FPoseSearchRoledSkeleton& RoledSkeleton : RoledSkeletons)
+		{
+			if (RoledSkeleton.Role == Role && RoledSkeleton.MirrorDataTable)
+			{
+				++NumValidRoles;
+			}
+		}
+	}
+
+	return NumValidRoles == NumRoles;
 }
 
 USkeletalMesh* FPoseSearchDatabaseAnimationAssetBase::GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const

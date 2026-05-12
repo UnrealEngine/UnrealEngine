@@ -68,6 +68,8 @@ struct FPoseSearchDatabaseAnimationAssetBase
 #if WITH_EDITOR
 	UE_API virtual bool IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
 	// Experimental, this feature might be removed without warning, not for production use
+	UE_API virtual bool IsMirrorOptionCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
+	// Experimental, this feature might be removed without warning, not for production use
 	UE_API virtual USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
 	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const;
 #endif // WITH_EDITOR
