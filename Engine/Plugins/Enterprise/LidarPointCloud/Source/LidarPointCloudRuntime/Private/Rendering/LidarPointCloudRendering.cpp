@@ -480,20 +480,16 @@ public:
 						Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
 					}
 
-					Collector.AddRayTracingGeometryUpdate(
-						FirstActiveViewIndex,
-						FRayTracingDynamicGeometryUpdateParams
-						{
-							NodeRayTracingMaterials,
-							false,
-							Geometry->GetNumVertices(),
-							Geometry->GetBufferSize(),
-							Geometry->GetNumPrimitives(),
-							Geometry,
-							nullptr,
-							true
-						}
-					);
+					{
+						FRayTracingDynamicGeometryUpdateParams UpdateParams;
+						UpdateParams.MeshBatchesView = NodeRayTracingMaterials;
+						UpdateParams.NumVertices = Geometry->GetNumVertices();
+						UpdateParams.VertexBufferSize = Geometry->GetBufferSize();
+						UpdateParams.NumTriangles = Geometry->GetNumPrimitives();
+						UpdateParams.Geometry = Geometry;
+
+						Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
+					}
 				}
 			}
 		}

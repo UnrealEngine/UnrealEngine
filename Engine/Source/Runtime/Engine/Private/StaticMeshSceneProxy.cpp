@@ -2377,23 +2377,14 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		{
 			const uint32 NumVertices = RayTracingLOD.VertexBuffers->PositionVertexBuffer.GetNumVertices();
 
-			// Use the shared vertex buffer - needs to be updated every frame
-			FRWBuffer* VertexBuffer = nullptr;
-
-			Collector.AddRayTracingGeometryUpdate(
-				FirstActiveViewIndex,
-				FRayTracingDynamicGeometryUpdateParams
-				{
-					CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
-					false,
-					NumVertices,
-					uint32((size_t)NumVertices * sizeof(FVector3f)),
-					Geometry.GetInitializer().TotalPrimitiveCount,
-					&Geometry,
-					VertexBuffer,
-					true
-				}
-			);
+			FRayTracingDynamicGeometryUpdateParams UpdateParams;
+			UpdateParams.MeshBatchesView = CachedRayTracingMaterials;
+			UpdateParams.NumVertices = NumVertices;
+			UpdateParams.VertexBufferSize = uint32((size_t)NumVertices * sizeof(FVector3f));
+			UpdateParams.NumTriangles = Geometry.GetInitializer().TotalPrimitiveCount;
+			UpdateParams.Geometry = &Geometry;
+			UpdateParams.Buffer = nullptr; // Use the shared vertex buffer - needs to be updated every frame
+			Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
 		}
 
 		check(CachedRayTracingMaterials.Num() == RayTracingInstance.GetMaterials().Num());

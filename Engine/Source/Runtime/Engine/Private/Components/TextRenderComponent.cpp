@@ -958,20 +958,14 @@ void FTextRenderSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 	if (bRayTracingWithWPO && VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
 	{
-		Collector.AddRayTracingGeometryUpdate(
-			FirstActiveViewIndex, // BLAS is shared across all views
-			FRayTracingDynamicGeometryUpdateParams
-			{
-				CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
-				false,
-				(uint32)VertexBuffers.PositionVertexBuffer.GetNumVertices(),
-				uint32((SIZE_T)VertexBuffers.PositionVertexBuffer.GetNumVertices() * sizeof(FVector3f)),
-				RayTracingGeometry.GetInitializer().TotalPrimitiveCount,
-				&RayTracingGeometry,
-				nullptr /* VertexBuffer */,
-				true
-			}
-		);
+		FRayTracingDynamicGeometryUpdateParams UpdateParams;
+		UpdateParams.MeshBatchesView = CachedRayTracingMaterials;
+		UpdateParams.NumVertices = (uint32)VertexBuffers.PositionVertexBuffer.GetNumVertices();
+		UpdateParams.VertexBufferSize = uint32((SIZE_T)VertexBuffers.PositionVertexBuffer.GetNumVertices() * sizeof(FVector3f));
+		UpdateParams.NumTriangles = RayTracingGeometry.GetInitializer().TotalPrimitiveCount;
+		UpdateParams.Geometry = &RayTracingGeometry;
+
+		Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
 	}
 	else if (RayTracingGeometry.IsEvicted())
 	{

@@ -1078,25 +1078,27 @@ void FWaterMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceColl
 
 				FRayTracingWaterData& WaterInstanceRayTracingData = RayTracingWaterData[DensityIndex][DensityInstanceIndex++];
 
+				TArray<FMeshBatch>& CollectorMeshBatches = Collector.AllocateMeshBatchArray();
+				CollectorMeshBatches.Add(BaseMesh);
+
+				{
+					FRayTracingDynamicGeometryUpdateParams UpdateParams;
+					UpdateParams.MeshBatchesView = CollectorMeshBatches;
+					UpdateParams.bUsingIndirectDraw = false;
+					UpdateParams.NumVertices = uint32(WaterVertexFactories[DensityIndex]->VertexBuffer->GetVertexCount());
+					UpdateParams.VertexBufferSize = uint32(WaterVertexFactories[DensityIndex]->VertexBuffer->GetVertexCount() * sizeof(FVector3f));
+					UpdateParams.NumTriangles = uint32(WaterVertexFactories[DensityIndex]->IndexBuffer->GetIndexCount() / 3);
+					UpdateParams.Geometry = &WaterInstanceRayTracingData.Geometry;
+					UpdateParams.Buffer = nullptr;
+					UpdateParams.bApplyWorldPositionOffset = true;
+
+					Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
+				}
+
 				FRayTracingInstance RayTracingInstance;
 				RayTracingInstance.Geometry = &WaterInstanceRayTracingData.Geometry;
 				RayTracingInstance.InstanceTransforms.Add(FMatrix::Identity);
-				RayTracingInstance.Materials.Add(BaseMesh);
-
-				Collector.AddRayTracingGeometryUpdate(
-					FirstActiveViewIndex,
-					FRayTracingDynamicGeometryUpdateParams
-					{
-						RayTracingInstance.Materials,
-						false,
-						uint32(WaterVertexFactories[DensityIndex]->VertexBuffer->GetVertexCount()),
-						uint32(WaterVertexFactories[DensityIndex]->VertexBuffer->GetVertexCount() * sizeof(FVector3f)),
-						uint32(WaterVertexFactories[DensityIndex]->IndexBuffer->GetIndexCount() / 3),
-						&WaterInstanceRayTracingData.Geometry,
-						nullptr,
-						true
-					}
-				);
+				RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 				{

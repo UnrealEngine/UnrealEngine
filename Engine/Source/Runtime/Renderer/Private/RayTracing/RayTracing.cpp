@@ -897,14 +897,26 @@ namespace RayTracing
 			for (int32 Index = DynamicRayTracingPrimitive.GeometriesToUpdateRange.GetLowerBoundValue(); Index < DynamicRayTracingPrimitive.GeometriesToUpdateRange.GetUpperBoundValue(); ++Index)
 			{
 				FRayTracingInstanceCollector::FRayTracingDynamicGeometryUpdateRequest& UpdateRequest = RayTracingInstanceCollector.RayTracingGeometriesToUpdate[Index];
+
+				const FViewInfo* View = Views[UpdateRequest.ViewIndex];
+
+				uint32 PrimitiveId = PersistentPrimitiveIndex.Index;
+
+				TConstArrayView<FMeshBatch> MeshBatches = UpdateRequest.Params.GetMeshBatches();
+				if (MeshBatches.Num() > 0 && MeshBatches[0].Elements.Num() > 0 && MeshBatches[0].Elements[0].DynamicPrimitiveData != nullptr)
+				{
+					const int32 ViewDynamicPrimitiveId = View->RayTracingDynamicPrimitiveCollector.GetPrimitiveIdRange().GetLowerBoundValue();
+					ensure(MeshBatches[0].Elements[0].DynamicPrimitiveIndex != INDEX_NONE);
+					PrimitiveId = ViewDynamicPrimitiveId + MeshBatches[0].Elements[0].DynamicPrimitiveIndex;
+				}
 				
 				DynamicGeometryUpdateManager->AddDynamicGeometryToUpdate(
 					*RHICmdList,
 					&Scene,
-					Views[UpdateRequest.ViewIndex],
+					View,
 					SceneProxy,
 					MoveTemp(UpdateRequest.Params),
-					PersistentPrimitiveIndex.Index
+					PrimitiveId
 				);
 			}
 		}
@@ -995,8 +1007,7 @@ namespace RayTracing
 					FRayTracingInstanceCollector::FRayTracingInstanceAndViewIndex& InstanceAndViewIndex = RayTracingInstanceCollector.RayTracingInstances[DynamicInstanceIndex];
 					FRayTracingInstance& Instance = InstanceAndViewIndex.Instance;
 					FViewInfo& View = *Views[InstanceAndViewIndex.ViewIndex];
-					 
-					const int32 ViewDynamicPrimitiveId = View.RayTracingDynamicPrimitiveCollector.GetPrimitiveIdRange().GetLowerBoundValue();
+
 					const int32 ViewInstanceSceneDataOffset = View.RayTracingDynamicPrimitiveCollector.GetInstanceSceneDataOffset();
 
 					const FRayTracingGeometry* Geometry = Instance.Geometry;

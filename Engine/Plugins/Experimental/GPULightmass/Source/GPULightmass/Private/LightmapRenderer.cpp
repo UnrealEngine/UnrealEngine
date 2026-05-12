@@ -1086,17 +1086,14 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 								MeshBatch.MaterialRenderProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 							}
 							
-							FRayTracingDynamicGeometryUpdateParams UpdateParams
-							{
-								MeshBatches,
-								false,
-								(uint32)FMath::Square(Landscape.SubsectionSizeVerts),
-								FMath::Square(Landscape.SubsectionSizeVerts) * (uint32)sizeof(FVector3f),
-								(uint32)FMath::Square(Landscape.SubsectionSizeVerts - 1) * 2,
-								&Landscape.SectionRayTracingStates[SubSectionIdx]->Geometry,
-								&Landscape.SectionRayTracingStates[SubSectionIdx]->RayTracingDynamicVertexBuffer,
-								false
-							};
+							FRayTracingDynamicGeometryUpdateParams UpdateParams;
+							UpdateParams.MeshBatchesView = MeshBatches;
+							UpdateParams.NumVertices = (uint32)FMath::Square(Landscape.SubsectionSizeVerts);
+							UpdateParams.VertexBufferSize = (uint32)FMath::Square(Landscape.SubsectionSizeVerts) * (uint32)sizeof(FVector3f);
+							UpdateParams.NumTriangles = (uint32)FMath::Square(Landscape.SubsectionSizeVerts - 1) * 2;
+							UpdateParams.Geometry = &Landscape.SectionRayTracingStates[SubSectionIdx]->Geometry;
+							UpdateParams.Buffer = &Landscape.SectionRayTracingStates[SubSectionIdx]->RayTracingDynamicVertexBuffer;
+							UpdateParams.bApplyWorldPositionOffset = false;
 
 							DynamicGeometryUpdateManager.AddDynamicGeometryToUpdate(
 								GraphBuilder.RHICmdList,

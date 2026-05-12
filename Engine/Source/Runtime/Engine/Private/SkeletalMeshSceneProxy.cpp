@@ -1142,8 +1142,7 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	// Update BLAS if build is required, RT geometry is not valid or evicted
 	bool bRequiresUpdate = RayTracingGeometry->GetRequiresUpdate() || !RayTracingGeometry->IsValid() || RayTracingGeometry->IsEvicted();
 				
-	FRayTracingInstance RayTracingInstance;
-	RayTracingInstance.Geometry = RayTracingGeometry;
+	TArray<FMeshBatch>& CollectorMeshBatches = Collector.AllocateMeshBatchArray();
 
 	// Setup materials for each segment
 	check(LODIndex < RenderData->LODRenderData.Num());
@@ -1186,7 +1185,7 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		FMeshBatch MeshBatch;
 		CreateBaseMeshBatch(nullptr, LODData, LODIndex, SectionIndex, SectionElementInfo, MeshBatch, ESkinVertexFactoryMode::RayTracing);
 
-		RayTracingInstance.Materials.Add(MeshBatch);
+		CollectorMeshBatches.Add(MeshBatch);
 
 		if (bAnySegmentUsesWorldPositionOffset && !Section.bDisabled)
 		{
@@ -1201,13 +1200,10 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		}
 	}
 
-	if (RayTracingInstance.Materials.IsEmpty())
+	if (CollectorMeshBatches.IsEmpty())
 	{
 		return;
 	}
-
-	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
-	RayTracingInstance.NumTransforms = 1;
 
 	const uint32 VertexBufferNumVertices = LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 	const uint32 VertexBufferStride = LODData.StaticVertexBuffers.PositionVertexBuffer.GetStride();
@@ -1236,20 +1232,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		RayTracingGeometry->Initializer.Segments = GeometrySections;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		Collector.AddRayTracingGeometryUpdate(
-			FirstActiveView,
-			FRayTracingDynamicGeometryUpdateParams
-			{
-				RayTracingInstance.Materials,
-				false,
-				LODData.GetNumVertices(),
-				LODData.GetNumVertices() * (uint32)sizeof(FVector3f),
-				RayTracingGeometry->GetInitializer().TotalPrimitiveCount,
-				RayTracingGeometry,
-				MeshObject->GetRayTracingDynamicVertexBuffer(),
-				true
-			}
-		);
+		FRayTracingDynamicGeometryUpdateParams UpdateParams;
+		UpdateParams.MeshBatchesView = CollectorMeshBatches;
+		UpdateParams.bUsingIndirectDraw = false;
+		UpdateParams.NumVertices = LODData.GetNumVertices();
+		UpdateParams.VertexBufferSize = LODData.GetNumVertices() * (uint32)sizeof(FVector3f);
+		UpdateParams.NumTriangles = RayTracingGeometry->GetInitializer().TotalPrimitiveCount;
+		UpdateParams.Geometry = RayTracingGeometry;
+		UpdateParams.Buffer = MeshObject->GetRayTracingDynamicVertexBuffer();
+		UpdateParams.bApplyWorldPositionOffset = true;
+		Collector.AddRayTracingGeometryUpdate(FirstActiveView, MoveTemp(UpdateParams));
 	}
 	else if (bRequiresUpdate)
 	{
@@ -1258,6 +1250,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UpdateParams.Geometry = RayTracingGeometry;
 		Collector.AddRayTracingGeometryUpdate(FirstActiveView, MoveTemp(UpdateParams));
 	}
+
+	FRayTracingInstance RayTracingInstance;
+	RayTracingInstance.Geometry = RayTracingGeometry;
+	RayTracingInstance.MaterialsView = CollectorMeshBatches;
+	RayTracingInstance.NumTransforms = 1; // Instance transforms are copied from GPUScene while building ray tracing instance buffer.
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{

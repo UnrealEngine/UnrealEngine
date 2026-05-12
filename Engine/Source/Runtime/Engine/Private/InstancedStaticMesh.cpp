@@ -1925,7 +1925,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 		float DistanceToView = 0;
 	};
 
-	TArray<FMeshBatch> RayTracingMeshBatches;
+	TArray<FMeshBatch>& RayTracingMeshBatches = Collector.AllocateMeshBatchArray();
 
 	{
 		int32 SectionCount = 0;
@@ -2147,7 +2147,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 
 	FRayTracingInstance StaticRayTracingInstance;
 	StaticRayTracingInstance.Geometry = RayTracingGeometry;
-	StaticRayTracingInstance.Materials = RayTracingMeshBatches;
+	StaticRayTracingInstance.MaterialsView = RayTracingMeshBatches;
 	//preallocate the worst-case to prevent an explosion of reallocs
 	//#dxr_todo: possibly track used instances and reserve based on previous behavior
 	StaticRayTracingInstance.PrimitiveInstanceIndices.Reserve(InstanceCount);
@@ -2178,27 +2178,24 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 				ActiveInstances[DynamicInstanceIdx] = RayTracingInstances.Num();
 				FRayTracingInstance& RayTracingInstance = RayTracingInstances.AddDefaulted_GetRef();
 				RayTracingInstance.Geometry = &DynamicData.Geometry;
-				RayTracingInstance.Materials = RayTracingMeshBatches;
+				RayTracingInstance.MaterialsView = RayTracingMeshBatches;
 				RayTracingInstance.PrimitiveInstanceIndices.Reserve(InstanceCount);
 
 				DynamicInstance = &RayTracingInstance;
 
-				Collector.AddRayTracingGeometryUpdate(
-					FirstActiveViewIndex,
-					FRayTracingDynamicGeometryUpdateParams
-					{
-						RayTracingInstance.Materials,
-						false,
-						NumVertices,
-						uint32((SIZE_T)NumVertices * sizeof(FVector3f)),
-						DynamicData.Geometry.GetInitializer().TotalPrimitiveCount,
-						&DynamicData.Geometry,
-						nullptr,
-						true,
-						InstanceIndex,
-						(FMatrix44f) InstanceToWorld.Inverse()
-					}
-				);
+				FRayTracingDynamicGeometryUpdateParams UpdateParams;
+				UpdateParams.MeshBatchesView = RayTracingMeshBatches;
+				UpdateParams.bUsingIndirectDraw = false;
+				UpdateParams.NumVertices = NumVertices;
+				UpdateParams.VertexBufferSize = uint32((SIZE_T)NumVertices * sizeof(FVector3f));
+				UpdateParams.NumTriangles = DynamicData.Geometry.GetInitializer().TotalPrimitiveCount;
+				UpdateParams.Geometry = &DynamicData.Geometry;
+				UpdateParams.Buffer = nullptr;
+				UpdateParams.bApplyWorldPositionOffset = true;
+				UpdateParams.InstanceId = InstanceIndex;
+				UpdateParams.WorldToInstance = (FMatrix44f) InstanceToWorld.Inverse();
+
+				Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
 			}
 			else
 			{

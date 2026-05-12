@@ -1197,6 +1197,9 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 			continue;
 		}
 
+		TArray<FMeshBatch>& CollectorMeshBatches = Collector.AllocateMeshBatchArray();
+		CollectorMeshBatches.Add(MeshBatch);
+
 		FRayTracingInstance RayTracingInstance;
 		RayTracingInstance.Geometry = &RayTracingGeometry;
 		RayTracingInstance.InstanceTransforms.Add(FMatrix::Identity);
@@ -1208,7 +1211,7 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 			RayTracingGeometry.Initializer.IndexBufferOffset = RenderingViewResources->IndexBuffer->FirstIndex * RenderingViewResources->IndexBuffer->IndexBufferRHI->GetStride();
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
-		RayTracingInstance.Materials.Add(MeshBatch);
+		RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 		// Use the internal vertex buffer only when initialized otherwise used the shared vertex buffer - needs to be updated every frame
 		FRWBuffer* VertexBuffer = RayTracingDynamicVertexBuffer.NumBytes > 0 ? &RayTracingDynamicVertexBuffer : nullptr;
@@ -1219,20 +1222,19 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 			GpuRibbonDataManager.RegisterRenderer(this, SourceParticleData, RenderingResources.RibbonResources);
 		}
 
-		Collector.AddRayTracingGeometryUpdate(
-			ViewIndex,
-			FRayTracingDynamicGeometryUpdateParams
-			{
-				RayTracingInstance.Materials,
-				bDataGeneratedOnGpu,
-				VertexCount,
-				VertexCount * static_cast<uint32>(sizeof(FVector3f)),
-				TriangleCount,
-				&RayTracingGeometry,
-				VertexBuffer,
-				true
-			}
-		);
+		{
+			FRayTracingDynamicGeometryUpdateParams UpdateParams;
+			UpdateParams.MeshBatchesView = CollectorMeshBatches;
+			UpdateParams.bUsingIndirectDraw = bDataGeneratedOnGpu;
+			UpdateParams.NumVertices = VertexCount;
+			UpdateParams.VertexBufferSize = VertexCount * static_cast<uint32>(sizeof(FVector3f));
+			UpdateParams.NumTriangles = TriangleCount;
+			UpdateParams.Geometry = &RayTracingGeometry;
+			UpdateParams.Buffer = VertexBuffer;
+			UpdateParams.bApplyWorldPositionOffset = true;
+
+			Collector.AddRayTracingGeometryUpdate(ViewIndex, MoveTemp(UpdateParams));
+		}
 
 		Collector.AddRayTracingInstance(ViewIndex, MoveTemp(RayTracingInstance));
 	}

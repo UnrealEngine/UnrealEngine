@@ -431,20 +431,15 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 	{
 		const uint32 NumVertices = RayTracingLOD.VertexBuffers->PositionVertexBuffer.GetNumVertices();
 
-		Collector.AddRayTracingGeometryUpdate(
-			FirstActiveViewIndex,
-			FRayTracingDynamicGeometryUpdateParams
-			{
-				CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
-				false,
-				NumVertices,
-				uint32((size_t)NumVertices * sizeof(FVector3f)),
-				Geometry.GetInitializer().TotalPrimitiveCount,
-				&Geometry,
-				VertexBuffer,
-				true
-			}
-		);
+		FRayTracingDynamicGeometryUpdateParams UpdateParams;
+		UpdateParams.MeshBatchesView = CachedRayTracingMaterials;
+		UpdateParams.NumVertices = NumVertices;
+		UpdateParams.VertexBufferSize = uint32((size_t)NumVertices * sizeof(FVector3f));
+		UpdateParams.NumTriangles = Geometry.GetInitializer().TotalPrimitiveCount;
+		UpdateParams.Geometry = &Geometry;
+		UpdateParams.Buffer = VertexBuffer;
+
+		Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
 
 		bUpdateRayTracingGeometry = false;
 	}
