@@ -60,7 +60,16 @@ TSharedRef<SWidget> SDataflowSubGraphPaletteItem::CreateTextSlotWidget(FCreateWi
 
 bool SDataflowSubGraphPaletteItem::OnNameTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage)
 {
-	return SubGraphAction ? SubGraphAction->CanRenameItem(InNewText) : false;
+	if (SubGraphAction)
+	{
+		const bool bCanRename = SubGraphAction->CanRenameItem(InNewText);
+		if (!bCanRename)
+		{
+			OutErrorMessage = FText::FromString(TEXT("Invalid or existing subgraph name"));
+		}
+		return bCanRename;
+	}
+	return false;
 }
 
 void SDataflowSubGraphPaletteItem::OnNameTextCommitted(const FText& InNewText, ETextCommit::Type InTextCommit)

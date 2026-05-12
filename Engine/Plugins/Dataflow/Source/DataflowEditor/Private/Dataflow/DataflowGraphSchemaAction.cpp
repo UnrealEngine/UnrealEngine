@@ -140,12 +140,17 @@ bool FEdGraphSchemaAction_DataflowVariable::CanRenameItem(FText NewName) const
 {
 	if (TStrongObjectPtr<const UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
-		const FString NewVariableName(NewName.ToString());
-		if (NewVariableName.Contains("|"))
+		if (VariableName == NewName.ToString())
+		{
+			return true; // same value allowed
+		}
+		const FName NewVariableName(NewName.ToString());
+		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(NewVariableName);
+		if (SanitizedName != NewVariableName)
 		{
 			return false;
 		}
-		const bool bVariableAlreadyExists = (nullptr != DataflowAsset->Variables.FindPropertyDescByName(FName(NewVariableName)));
+		const bool bVariableAlreadyExists = (nullptr != DataflowAsset->Variables.FindPropertyDescByName(NewVariableName));
 		return !bVariableAlreadyExists;
 	}
 	return false;
@@ -163,7 +168,7 @@ void FEdGraphSchemaAction_DataflowVariable::RenameItem(FText NewName)
 		else
 		{
 			NewVariableName = FName(FString::Format(TEXT("{0}|{1}"), { VariableCategory, NewName.ToString() }));
-		}
+		}		
 		UE::Dataflow::FEditAssetUtils::RenameVariable(DataflowAsset.Get(), FullVariableName, NewVariableName);
 	}
 }
@@ -340,6 +345,10 @@ bool FEdGraphSchemaAction_DataflowSubGraph::CanRenameItem(FText NewNameAsText) c
 	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
 		const FName NewName(NewNameAsText.ToString());
+		if (NewName == GetSubGraphName())
+		{
+			return true;
+		}
 		return UE::Dataflow::FEditAssetUtils::IsUniqueDataflowSubObjectName(DataflowAsset.Get(), NewName);
 	}
 	return false;
