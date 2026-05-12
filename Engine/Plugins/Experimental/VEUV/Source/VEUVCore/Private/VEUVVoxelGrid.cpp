@@ -119,10 +119,12 @@ void VEUV::FVoxelGrid::Distribute(const TArray<Eigen::Vector3f>& Vertices, const
 				));
 
 				// Assign max bounds
-				Voxel.LogicalMax = Voxel.LogicalMin + Extent.cwiseProduct(Eigen::Vector3f(
-					1.0f / VoxelCount.X,
-					1.0f / VoxelCount.Y,
-					1.0f / VoxelCount.Z
+				// Note: Uses identical floating point math to LogicalMin -- so that each voxel's
+				// max should matches its neighbors corresponding min
+				Voxel.LogicalMax = LogicalMin + Extent.cwiseProduct(Eigen::Vector3f(
+					static_cast<float>(x + 1) / VoxelCount.X,
+					static_cast<float>(y + 1) / VoxelCount.Y,
+					static_cast<float>(z + 1) / VoxelCount.Z
 				));
 			}
 		}
