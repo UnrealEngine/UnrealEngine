@@ -185,6 +185,7 @@ namespace UE::Audio::Insights
 
 			AssetIconImage->SetImage(FSlateIconFinder::FindIconForClass(InAsset->GetClass()).GetIcon());
 			AssetNameText->SetText(FText::FromName(InAsset->GetFName()));
+			AssetNameText->SetToolTipText(FText::FromName(InAsset->GetFName()));
 
 			DetailsViewWidget->SetVisibility(EVisibility::Visible);
 			NoSelectionMessageWidget->SetVisibility(EVisibility::Collapsed);
@@ -195,6 +196,7 @@ namespace UE::Audio::Insights
 
 			AssetIconImage->SetImage(nullptr);
 			AssetNameText->SetText(FText::GetEmpty());
+			AssetNameText->SetToolTipText(FText::GetEmpty());
 
 			DetailsViewWidget->SetVisibility(EVisibility::Collapsed);
 			NoSelectionMessageWidget->SetVisibility(EVisibility::Visible);
