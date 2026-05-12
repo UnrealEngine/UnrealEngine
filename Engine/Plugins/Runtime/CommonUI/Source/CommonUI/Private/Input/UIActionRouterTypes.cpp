@@ -244,6 +244,35 @@ FUIActionBinding::FUIActionBinding(const UWidget& InBoundWidget, const FBindUIAc
         RegisterKeyMappingFunc(KeyMapping_KBM);
         RegisterKeyMappingFunc(KeyMapping_Touch);
 		RegisterKeyMappingFunc(KeyMapping_Gamepad);
+
+		// Register additional keys for each input type
+		auto RegisterAdditionalKeysForTypeInfo = [&](const FCommonInputTypeInfo& TypeInfo, float ForceHoldTime)
+		{
+			const float HoldTime = TypeInfo.bActionRequiresHold ? TypeInfo.HoldTime : ForceHoldTime;
+			const float RollbackTime = TypeInfo.bActionRequiresHold ? TypeInfo.HoldRollbackTime : 0.f;
+			for (const FKey& AdditionalKey : TypeInfo.GetAllKeys())
+			{
+				if (AdditionalKey != TypeInfo.GetKey())
+				{
+					RegisterKeyMappingFunc(FUIActionKeyMapping(AdditionalKey, HoldTime, RollbackTime));
+				}
+			}
+		};
+
+		float ForceHoldTime_KBM = 0.f;
+		float ForceHoldTime_Touch = 0.f;
+		float ForceHoldTime_Gamepad = 0.f;
+		if (BindArgs.bForceHold && ICommonInputModule::GetSettings().GetDefaultHoldData())
+		{
+			UCommonUIHoldData* CommonUIHoldBehaviorValues = ICommonInputModule::GetSettings().GetDefaultHoldData().GetDefaultObject();
+			ForceHoldTime_KBM = CommonUIHoldBehaviorValues->KeyboardAndMouse.HoldTime;
+			ForceHoldTime_Touch = CommonUIHoldBehaviorValues->Touch.HoldTime;
+			ForceHoldTime_Gamepad = CommonUIHoldBehaviorValues->Gamepad.HoldTime;
+		}
+
+		RegisterAdditionalKeysForTypeInfo(LegacyMapping_KBM, ForceHoldTime_KBM);
+		RegisterAdditionalKeysForTypeInfo(LegacyMapping_Touch, ForceHoldTime_Touch);
+		RegisterAdditionalKeysForTypeInfo(LegacyMapping_Gamepad, ForceHoldTime_Gamepad);
 	}
 
 #if !UE_BUILD_SHIPPING
