@@ -1406,7 +1406,12 @@ bool UMeshVertexSculptTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 			case EMeshSculptFalloffType::BoxRound:
 				BrushIndicatorMaterial->SetScalarParameterValue(TEXT("FalloffShape"), 1.0f);
 			}
-			
+
+			// Drive the stamp opacity through IndicatorColor's alpha channel
+			FLinearColor IndicatorColor;
+			BrushIndicatorMaterial->GetVectorParameterDefaultValue(TEXT("IndicatorColor"), IndicatorColor);
+			IndicatorColor.A = SculptProperties->StampOpacity;
+			BrushIndicatorMaterial->SetVectorParameterValue(TEXT("IndicatorColor"), IndicatorColor);
 		}
 	}
 

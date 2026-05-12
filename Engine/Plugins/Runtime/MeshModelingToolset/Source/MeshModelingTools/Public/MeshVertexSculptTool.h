@@ -165,6 +165,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Sculpting)
 	bool bLockBoundaries = false;
 
+	/** Scale the rendered opacity of the on-surface brush stamp indicator */
+	UPROPERTY(EditAnywhere, Category = Sculpting, AdvancedDisplay, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StampOpacity = 1.0f;
+
 	UPROPERTY()
 	bool bCanFreezeTarget = false;
 
