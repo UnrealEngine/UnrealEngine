@@ -122,7 +122,7 @@ public:
 				.AutoWidth()
 				.Padding(0.f, 0.f, 4.f, 0.f)
 				[
-					UE::MediaFrameworkUtilities::Menus::CreateMediaProfileToolBarButton()
+					UE::MediaFrameworkUtilities::Menus::CreateMediaProfileToolBarButton(LOCTEXT("MediaProfileToolBarButtonTooltip", "Open or select a media profile"))
 				]
 				
 				+SHorizontalBox::Slot()
@@ -406,6 +406,7 @@ private:
 				[
 					SNew(SCheckBox)
 						.Style(FAppStyle::Get(), "RadioButton")
+						.ToolTipText(LOCTEXT("ItemActiveTooltip", "Activate this composite actor (only one can be active at a time)"))
 						.Visibility(this, &SCompositePanelLayerTreeItemRow::IsItemActiveVisible)
 						.IsChecked(this, &SCompositePanelLayerTreeItemRow::IsItemActive)
 						.IsEnabled(this, &SCompositePanelLayerTreeItemRow::IsItemActiveEnabled)
@@ -419,6 +420,7 @@ private:
 				.Padding(ColumnHorizontalPadding, 0.0f)
 				[
 					SNew(SCheckBox)
+						.ToolTipText(LOCTEXT("ItemEnabledTooltip", "Enable rendering of this layer"))
 						.IsChecked(this, &SCompositePanelLayerTreeItemRow::IsItemEnabled)
 						.OnCheckStateChanged(this, &SCompositePanelLayerTreeItemRow::OnIsItemEnabledChanged)
 				];
@@ -430,6 +432,7 @@ private:
 				.Padding(ColumnHorizontalPadding, 0.0f)
 				[
 					SAssignNew(SoloButtonImage, SImage).Image(FAppStyle::GetBrush("MediaAsset.AssetActions.Solo.Small"))
+					.ToolTipText(LOCTEXT("ItemSoloTooltip", "Solo this layer (hides all others)"))
 					.ColorAndOpacity_Raw(this, &SCompositePanelLayerTreeItemRow::GetItemSoloIconColor)
 					.OnMouseButtonDown(this, &SCompositePanelLayerTreeItemRow::OnItemSoloIconMouseButtonDown)
 				];
@@ -987,6 +990,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 					[
 						SNew(SCheckBox)
 							.Style(FAppStyle::Get(), "RadioButton")
+							.ToolTipText(LOCTEXT("HeaderActiveTooltip", "Toggle the active composite actor"))
 							.IsChecked(this, &SCompositePanelLayerTree::GetGlobalActiveCheckState)
 							.OnCheckStateChanged(this, &SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged)
 					]
@@ -1000,6 +1004,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 					.VAlignCell(VAlign_Center)
 					[
 						SNew(SCheckBox)
+						.ToolTipText(LOCTEXT("HeaderEnabledTooltip", "Toggle rendering of all layers"))
 						.IsChecked(this, &SCompositePanelLayerTree::GetGlobalEnabledCheckState)
 						.OnCheckStateChanged(this, &SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged)
 					]
@@ -1014,6 +1019,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 					[
 						SNew(SImage)
 						.Image(FAppStyle::GetBrush("MediaAsset.AssetActions.Solo.Small"))
+						.ToolTipText(LOCTEXT("HeaderSoloTooltip", "Soloed layer"))
 						.ColorAndOpacity(FSlateColor::UseForeground())
 					]
 					
