@@ -31,10 +31,12 @@ namespace Gauntlet
 		public bool HasSentMessage = false;
 
 		/// <summary>
-		/// Returns true if a valid numeric IP address has been set or a valid IP has been received from the game via /updateip.
-		/// Returns false if the address is still a hostname or placeholder, which prevents RPC routing.
+		/// Returns true if a valid numeric IP address has been set, a valid IP has been received from the game via /updateip,
+		/// or the address is localhost (which is a valid local target on Win64 even without a /updateip update).
+		/// Returns false if the address is still an unresolved hostname or placeholder.
 		/// </summary>
-		public bool HasValidIpAddress => IPAddress.TryParse(IpAddress, out _);
+		public bool HasValidIpAddress => IPAddress.TryParse(IpAddress, out _) ||
+			string.Equals(IpAddress, "localhost", StringComparison.OrdinalIgnoreCase);
 		public bool IsDeferStart = false;
 		protected bool bIsInvalidated = false;
 		public ConcurrentQueue<GauntletIncomingRpcMessage> IncomingMessageQueue = new ();
