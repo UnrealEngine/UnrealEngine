@@ -1068,7 +1068,7 @@ bool UAnimDataController::SetCurveKey(const FAnimationCurveIdentifier& CurveId, 
 		Payload.Identifier = CurveId;
 
 		// Set or add rich curve value
-		const FKeyHandle Handle = RichCurve->FindKey(Key.Time, 0.f);
+		const FKeyHandle Handle = RichCurve->FindKey(Key.Time);
 		if (Handle != FKeyHandle::Invalid())
 		{
 			FTransaction Transaction = ConditionalTransaction(LOCTEXT("SetNamedCurveKey", "Setting Curve Key"), bShouldTransact);
@@ -1108,7 +1108,7 @@ bool UAnimDataController::RemoveCurveKey(const FAnimationCurveIdentifier& CurveI
 		Payload.Identifier = CurveId;
 
 		// Remove key at time value		
-		const FKeyHandle Handle = RichCurve->FindKey(Time, 0.f);
+		const FKeyHandle Handle = RichCurve->FindKey(Time);
 		if (Handle != FKeyHandle::Invalid())
 		{
 			FTransaction Transaction = ConditionalTransaction(LOCTEXT("RemoveNamedCurveKey", "Removing Curve Key"), bShouldTransact);
