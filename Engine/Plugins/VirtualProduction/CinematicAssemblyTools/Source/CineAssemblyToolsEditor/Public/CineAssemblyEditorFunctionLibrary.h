@@ -11,6 +11,8 @@
 
 #include "CineAssemblyEditorFunctionLibrary.generated.h"
 
+#define UE_API CINEASSEMBLYTOOLSEDITOR_API
+
 class UCineAssembly;
 class UCineAssemblySchema;
 class UTexture2D;
@@ -44,14 +46,14 @@ class UCineAssemblyEditorFunctionLibrary : public UBlueprintFunctionLibrary
 public:
 	/** Opens a CineAssembly in Sequencer, and optionally opens its associated Level */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AdvancedDisplay = "SaveOptions"))
-	static void OpenAssembly(UCineAssembly* CineAssembly, bool bOpenAssociatedLevel = true, FCineAssemblyLevelSaveOptions SaveOptions = FCineAssemblyLevelSaveOptions());
+	static UE_API void OpenAssembly(UCineAssembly* CineAssembly, bool bOpenAssociatedLevel = true, FCineAssemblyLevelSaveOptions SaveOptions = FCineAssemblyLevelSaveOptions());
 
 	/**
 	 * Opens the Level associated with the input CineAssembly (if it has one).
 	 * Returns false only if the input assembly was invalid, or if its associated level was valid but could not be opened.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AdvancedDisplay = "SaveOptions"))
-	static bool OpenAssociatedLevel(UCineAssembly* CineAssembly, FCineAssemblyLevelSaveOptions SaveOptions = FCineAssemblyLevelSaveOptions());
+	static UE_API bool OpenAssociatedLevel(UCineAssembly* CineAssembly, FCineAssemblyLevelSaveOptions SaveOptions = FCineAssemblyLevelSaveOptions());
 
 	/**
 	 * Create a new CineAssembly asset using the input Schema, Level, and Metadata.
@@ -67,7 +69,7 @@ public:
 	 * @return The newly created assembly, or nullptr if creation failed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata"))
-	static UCineAssembly* CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata, const FString& Path, const FString& NameOverride = FString());
+	static UE_API UCineAssembly* CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata, const FString& Path, const FString& NameOverride = FString());
 
 	/**
 	 * Creates an in-memory (transient) CineAssembly object, with defaults configured from the input Schema, ready for further configuration.
@@ -83,7 +85,7 @@ public:
 	 * @return The transient assembly, or nullptr if creation failed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata"))
-	static UCineAssembly* CreateAssemblyToConfigure(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata);
+	static UE_API UCineAssembly* CreateAssemblyToConfigure(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata);
 
 	/**
 	 * Persists an in-memory, pre-configured CineAssembly object (typically returned by CreateAssemblyToConfigure()) to the specified path.
@@ -95,7 +97,7 @@ public:
 	 * @return The persisted CineAssembly asset, or nullptr if the operation failed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
-	static UCineAssembly* FinalizeConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& Path, const FString& NameOverride = FString());
+	static UE_API UCineAssembly* FinalizeConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& Path, const FString& NameOverride = FString());
 
 	/**
 	 * Duplicates a CineAssembly asset at the specified path.
@@ -111,7 +113,7 @@ public:
 	 * @return The duplicated assembly, or nullptr if duplication failed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata", AdvancedDisplay = "ExternalAssetPreference"))
-	static UCineAssembly* DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, const FString& NameOverride = FString(), EDuplicateExternalAssetPreference ExternalAssetPreference = EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder);
+	static UE_API UCineAssembly* DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, const FString& NameOverride = FString(), EDuplicateExternalAssetPreference ExternalAssetPreference = EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder);
 
 	/**
 	 * Creates an in-memory (transient) duplicate of the source CineAssembly, ready for further configuration.
@@ -127,7 +129,7 @@ public:
 	 * @return The transient duplicate, or nullptr if duplication failed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata"))
-	static UCineAssembly* DuplicateAssemblyToConfigure(UCineAssembly* SourceAssembly, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true);
+	static UE_API UCineAssembly* DuplicateAssemblyToConfigure(UCineAssembly* SourceAssembly, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true);
 
 	/**
 	 * Persists an in-memory, pre-configured CineAssembly duplicate (typically returned by DuplicateAssemblyToConfigure()) to the specified path,
@@ -143,7 +145,7 @@ public:
 	 * @return The now-persisted assembly, or nullptr if the input was not a transient assembly or the path was invalid
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AdvancedDisplay = "ExternalAssetPreference"))
-	static UCineAssembly* FinalizeDuplicateAssembly(UCineAssembly* ConfiguredDuplicateAssembly, const FString& DuplicatePath, const FString& NameOverride = FString(), bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, EDuplicateExternalAssetPreference ExternalAssetPreference = EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder);
+	static UE_API UCineAssembly* FinalizeDuplicateAssembly(UCineAssembly* ConfiguredDuplicateAssembly, const FString& DuplicatePath, const FString& NameOverride = FString(), bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, EDuplicateExternalAssetPreference ExternalAssetPreference = EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder);
 
 	/**
 	 * Creates a new CineAssemblySchema asset at the specified path.
@@ -161,7 +163,7 @@ public:
 	 * @return The new schema, or nullptr if creation failed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AdvancedDisplay = "Description, ParentSchema, ThumbnailImage, bIsDataOnly, bIsHidden"))
-	static UCineAssemblySchema* CreateSchema(
+	static UE_API UCineAssemblySchema* CreateSchema(
 		const FString& SchemaName,
 		const FString& AssetPath,
 		const FString& DefaultAssemblyName = FString(),
@@ -187,7 +189,7 @@ public:
 	 * @return The new SubAssemblySection, or null if creation failed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
-	static UMovieSceneSubAssemblySection* AddSubAssemblyTemplate(
+	static UE_API UMovieSceneSubAssemblySection* AddSubAssemblyTemplate(
 		UCineAssemblySchema* Schema,
 		ESubAssemblyTrackType TrackType = ESubAssemblyTrackType::SubsequenceTrack,
 		const FString& SubAssemblyName = FString(),
@@ -207,8 +209,10 @@ public:
 	 * @return The new SubAssemblySection, or null if creation failed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
-	static UMovieSceneSubAssemblySection* AddSubAssemblyReference(
+	static UE_API UMovieSceneSubAssemblySection* AddSubAssemblyReference(
 		UCineAssemblySchema* Schema,
 		ESubAssemblyTrackType TrackType = ESubAssemblyTrackType::SubsequenceTrack,
 		UMovieSceneSequence* Sequence = nullptr);
 };
+
+#undef UE_API
