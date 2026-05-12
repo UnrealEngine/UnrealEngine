@@ -26,8 +26,21 @@ struct FEditorDataStorageWorldPartitionHandleColumn final : public FEditorDataSt
 	FWorldPartitionHandle Handle;
 };
 
+/**
+ * Column that stores the World Partition pinned state of a row
+ */
+USTRUCT(meta = (DisplayName = "World Partition Pinned"))
+struct FEditorDataStorageWorldPartitionPinnedColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool bIsPinned = false;
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FActorDescTag = FEditorDataStorageActorDescTag;
 	using FWorldPartitionHandleColumn = FEditorDataStorageWorldPartitionHandleColumn;
+	using FWorldPartitionPinnedColumn = FEditorDataStorageWorldPartitionPinnedColumn;
 }

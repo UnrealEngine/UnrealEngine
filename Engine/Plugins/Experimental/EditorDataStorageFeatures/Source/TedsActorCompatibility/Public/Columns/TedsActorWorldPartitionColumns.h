@@ -7,19 +7,6 @@
 #include "TedsActorWorldPartitionColumns.generated.h"
 
 /**
- * Column that stores the World Partition pinned state of an actor.
- * Only added to rows for actors that support pinning (spatially loaded WP actors).
- */
-USTRUCT(meta = (DisplayName = "World Partition Pinned"))
-struct FWorldPartitionPinnedColumn final : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	bool bIsPinned = false;
-};
-
-/**
  * Column that stores the World Partition data layer names for an actor.
  * Only added to rows for actors in worlds with World Partition enabled.
  */

@@ -64,11 +64,19 @@ namespace UE::Editor::DataStorage::UnloadedActor
 				if (const FWorldPartitionActorDescInstance* ParentActorDesc = ContainerInstance->GetActorDescInstance(ParentActorGuid))
 				{
 					// If parent actor is loaded
-					if (AActor* ParentActor = ParentActorDesc->GetActor())
+					constexpr bool bEvenIfPendingKill = false;
+					if (AActor* ParentActor = ParentActorDesc->GetActor(bEvenIfPendingKill))
 					{
-						OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
-						OutParentMappingKey = FMapKey(ParentActor);
-						return true;
+						// Depending on when the sync query is run, this can be called after the parent is marked for destruction (unloaded)
+						// but before it is fully destroyed. E.g when an actor desc is marked as visible in the UI by the OnRemove observer for the
+						// loaded actor being destroyed/unloaded. In that case we don't want it to parent to the actor since it's going to be removed
+						// from TEDS soon
+						if (IsValid(ParentActor) && !ParentActor->HasAnyFlags(RF_BeginDestroyed))
+						{
+							OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
+							OutParentMappingKey = FMapKey(ParentActor);
+							return true;
+						}
 					}
 					else
 					{
@@ -89,9 +97,16 @@ namespace UE::Editor::DataStorage::UnloadedActor
 				// If parent actor is loaded
 				if (AActor* ParentActor = OuterWorld ? Cast<AActor>(LevelInstanceSubsystem->GetOwningLevelInstance(OuterWorld->PersistentLevel)) : nullptr)
 				{
-					OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
-					OutParentMappingKey = FMapKey(ParentActor);
-					return true;
+					// Depending on when the sync query is run, this can be called after the parent is marked for destruction (unloaded)
+					// but before it is fully destroyed. E.g when an actor desc is marked as visible in the UI by the OnRemove observer for the
+					// loaded actor being destroyed/unloaded. In that case we don't want it to parent to the actor since it's going to be removed
+					// from TEDS soon
+					if (IsValid(ParentActor) && !ParentActor->HasAnyFlags(RF_BeginDestroyed))
+					{
+						OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
+						OutParentMappingKey = FMapKey(ParentActor);
+						return true;
+					}
 				}
 			}
 			// If parent actor is not loaded
@@ -118,7 +133,8 @@ void UTedsActorDescFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvide
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::DataStorage::UnloadedActor;
 
-	TableHandle ActorDescTable = DataStorage.RegisterTable<FActorDescTag, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn, FTypedElementWorldColumn, FWorldPartitionHandleColumn>(
+	TableHandle ActorDescTable = DataStorage.RegisterTable<FActorDescTag, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn, 
+	FTypedElementWorldColumn, FWorldPartitionHandleColumn, FWorldPartitionPinnedColumn, FGuidColumn>(
 		GetActorDescTableName());
 	
 	DataStorage.RegisterTableForeignKey(ActorDescTable, FName("Serialization"), 
@@ -150,10 +166,10 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 	// all the updates
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Sync actor desc data"),
+			TEXT("Sync actor desc data from world to TEDS"),
 			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
 				.SetExecutionMode(EExecutionMode::GameThread),
-				[](IQueryContext& Context, RowHandle ActorDescRow, const FWorldPartitionHandleColumn& ActorDescColumn, 
+				[](IQueryContext& Context, RowHandle ActorDescRow, const FWorldPartitionHandleColumn& ActorDescColumn, FGuidColumn& GuidColumn,
 					FTypedElementLabelColumn& LabelColumn, FTypedElementClassTypeInfoColumn& TypeInfoColumn, const FTypedElementWorldColumn& WorldColumn)
 				{
 					if (const FWorldPartitionActorDescInstance* const ActorDescInstance = *ActorDescColumn.Handle)
@@ -166,6 +182,11 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 						// Sync type info
 						{
 							TypeInfoColumn.TypeInfo = ActorDescInstance->GetActorNativeClass();
+						}
+						
+						// Sync GUID
+						{
+							GuidColumn.Guid = ActorDescInstance->GetGuid();
 						}
 						
 						// Sync parent row
@@ -231,7 +252,7 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 			FObserver::OnRemove<FTypedElementUObjectColumn>().SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
 			{
-				if (AActor* Actor = Cast<AActor>(ObjectColumn.Object))
+				if (AActor* Actor = Cast<AActor>(ObjectColumn.Object.Get(true)))
 				{
 					if (UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(Actor))
 					{
@@ -314,7 +335,15 @@ void UTedsActorDescFactory::UnregisterActorDesc(UActorDescContainerInstance* Con
 	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 	{
 		RowHandle ActorDescRow = Storage->LookupMappedRow(GetActorDescMappingDomain(), GetActorDescMappingKey(ActorDescInstance));
-		Storage->RemoveRow(ActorDescRow);
+		
+		// Similar to RegisterActorDesc, the same actor desc can get into this call multiple times e.g when a level instance container is unloaded
+		// In that case the actual actor desc is still in memory and we don't want to remove the row, so we make sure that the actor desc being
+		// unregistered is actually the one represented by this row and not the duplicate from a level instance container being unloaded
+		const FWorldPartitionHandleColumn* HandleColumn = Storage->GetColumn<FWorldPartitionHandleColumn>(ActorDescRow);
+		if (HandleColumn && *HandleColumn->Handle == ActorDescInstance)
+		{
+			Storage->RemoveRow(ActorDescRow);
+		}
 	}
 }
 

@@ -170,6 +170,16 @@ struct FEditorDataStoragePieObjectTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+/**
+ * Tag on a row that stores the editor only guid of the row
+ */
+USTRUCT(meta = (DisplayName = "Guid"))
+struct FEditorDataStorageGuidColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	FGuid Guid;
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FUObjectIdNameColumn = FEditorDataStorageUObjectIdNameColumn;
@@ -177,4 +187,5 @@ namespace UE::Editor::DataStorage
 	using FLevelTag = FEditorDataStorageLevelTag;
 	using FWorldTag = FEditorDataStorageWorldTag;
 	using FPieObjectTag = FEditorDataStoragePieObjectTag;
+	using FGuidColumn = FEditorDataStorageGuidColumn;
 }  // namespace UE::Editor::DataStorage

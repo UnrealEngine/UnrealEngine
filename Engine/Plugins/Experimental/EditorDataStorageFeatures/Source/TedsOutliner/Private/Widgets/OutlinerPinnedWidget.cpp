@@ -2,6 +2,7 @@
 
 #include "Widgets/OutlinerPinnedWidget.h"
 
+#include "ActorDesc/TedsActorDescColumns.h"
 #include "Columns/SlateHeaderColumns.h"
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
@@ -177,7 +178,7 @@ void STedsPinnedWidget::SetIsPinned(RowHandle InRow, bool bPinned)
 
 void STedsPinnedWidget::CommitPinnedState(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bPinned)
 {
-	if (FWorldPartitionPinnedColumn* PinnedColumn = DataStorage.GetColumn<FWorldPartitionPinnedColumn>(Row))
+	if (UE::Editor::DataStorage::FWorldPartitionPinnedColumn* PinnedColumn = DataStorage.GetColumn<UE::Editor::DataStorage::FWorldPartitionPinnedColumn>(Row))
 	{
 		PinnedColumn->bIsPinned = bPinned;
 	}
