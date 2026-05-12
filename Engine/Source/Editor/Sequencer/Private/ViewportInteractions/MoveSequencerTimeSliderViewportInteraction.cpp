@@ -11,6 +11,8 @@
 
 UMoveSequencerTimeSliderViewportInteraction::UMoveSequencerTimeSliderViewportInteraction()
 {
+	InteractionName = TEXT("SequencerTimeSliderInteraction");
+	
 	if (ensure(ViewportClickDragBehavior.IsValid()))
 	{
 		using namespace UE::Editor::ViewportInteractions;
