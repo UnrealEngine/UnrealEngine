@@ -315,8 +315,8 @@ public:
 	{
 		Super::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		// @todo MetalMRT: Remove this hack and implement proper atmospheric-fog solution for Metal MRT...
-		OutEnvironment.SetDefine(TEXT("BASEPASS_SKYATMOSPHERE_AERIALPERSPECTIVE"), !IsMetalMRTPlatform(Parameters.Platform) ? 1 : 0);
+		// @todo MetalMobile: Remove this hack and implement proper atmospheric-fog solution for Metal Mobile...
+		OutEnvironment.SetDefine(TEXT("BASEPASS_SKYATMOSPHERE_AERIALPERSPECTIVE"), !(IsMetalMobileSM5Platform(Parameters.Platform)) ? 1 : 0);
 
 		// GBUFFER_LAYOUT is used to derive GBUFFER_HAS_VELOCITY, which influences whether VelocityPrevScreenPosition is computed by the vertex shader.
 		// SLW can force velocity to be drawn in the water base pass even if the rest of the scene outputs in the depth prepass. SLW achieves this override

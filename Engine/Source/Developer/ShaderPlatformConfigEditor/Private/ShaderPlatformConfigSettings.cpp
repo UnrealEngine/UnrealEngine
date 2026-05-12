@@ -39,7 +39,8 @@ void UShaderPlatformConfigSettings::OverridePerObjectConfigSection(FString& InOu
 
 bool UShaderPlatformConfigSettings::CanEditBindlessConfiguration() const
 {
-	return FDataDrivenShaderPlatformInfo::GetSupportsBindless(ShaderPlatform);
+	// UE-TODO - Carl: Don't expose Metal SM6 platforms here as they must use bindless, we need a more generic way to handle this
+	return FDataDrivenShaderPlatformInfo::GetSupportsBindless(ShaderPlatform) && !IsMetalSM6Platform(ShaderPlatform);
 }
 
 bool UShaderPlatformConfigSettings::IsBindlessEnabledForGraphics() const

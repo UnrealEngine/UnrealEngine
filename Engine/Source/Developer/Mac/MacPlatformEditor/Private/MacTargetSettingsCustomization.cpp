@@ -131,13 +131,16 @@ static FText GetFriendlyNameFromRHINameMac(FName InRHIName)
 		FriendlyRHIName = LOCTEXT("Metal", "iOS Metal Mobile Renderer (Mobile, Metal 2.4+, iOS 15.0 or later)");
 		break;
 	case SP_METAL_SM5_IOS:
-		FriendlyRHIName = LOCTEXT("MetalMRT", "iOS Metal Desktop Renderer (SM5, Metal 2.4+, iOS 15.0 or later)");
+		FriendlyRHIName = LOCTEXT("MetalMobileSM5", "iOS Metal Desktop Renderer (SM5, Metal 2.4+, iOS 15.0 or later)");
+		break;
+	case SP_METAL_SM6_IOS:
+		FriendlyRHIName = LOCTEXT("MetalMobileSM6", "iOS Metal Desktop Renderer (SM6, Metal 3.0+, iOS 18.0 or later)");
 		break;
 	case SP_METAL_ES3_1_TVOS:
 		FriendlyRHIName = LOCTEXT("MetalTV", "tvOS Metal Mobile Renderer (Mobile, Metal 2.4+, tvOS 15.0 or later)");
 		break;
 	case SP_METAL_SM5_TVOS:
-		FriendlyRHIName = LOCTEXT("MetalMRTTV", "tvOS Metal Desktop Renderer (SM5, Metal 2.4+, tvOS 15.0 or later)");
+		FriendlyRHIName = LOCTEXT("MetalMobileSM5TV", "tvOS Metal Desktop Renderer (SM5, Metal 2.4+, tvOS 15.0 or later)");
 		break;
 	case SP_METAL_SM5:
 		FriendlyRHIName = LOCTEXT("MetalSM5", "Mac Metal Desktop Renderer (SM5, Metal 2.4+, macOS Monterey 12.0 or later)");

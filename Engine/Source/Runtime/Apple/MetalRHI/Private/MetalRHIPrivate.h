@@ -41,8 +41,10 @@ const uint32 MetalBufferBytesSize = BufferOffsetAlignment * 2;
 const uint32 MetalBufferBytesSize = BufferOffsetAlignment * 32;
 #endif
 
+#ifndef METAL_USE_METAL_SHADER_CONVERTER
+#define METAL_USE_METAL_SHADER_CONVERTER 0
+#endif
 
-#define METAL_USE_METAL_SHADER_CONVERTER PLATFORM_SUPPORTS_BINDLESS_RENDERING
 #define METAL_RHI_RAYTRACING (METAL_USE_METAL_SHADER_CONVERTER)
 
 // Metal Shader Converter
@@ -183,10 +185,7 @@ FORCEINLINE MTL::LoadAction GetMetalRTLoadAction(ERenderTargetLoadAction LoadAct
 }
 
 MTL::PrimitiveType TranslatePrimitiveType(uint32 PrimitiveType);
-
-#if PLATFORM_MAC
 MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType);
-#endif
 
 MTL::PixelFormat UEToMetalFormat(FMetalDevice& Device, EPixelFormat UEFormat, bool bSRGB);
 

@@ -32,6 +32,7 @@ public class IOSPlatformEditor : ModuleRules
                 "MacTargetPlatformSettings",
 				"MacTargetPlatformControls",
 				"ShaderPlatformConfigEditor",
+				"RHI"
 			}
 		);
 

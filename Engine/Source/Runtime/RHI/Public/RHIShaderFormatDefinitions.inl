@@ -24,6 +24,7 @@ static FName NAME_SF_METAL_MRT_MAC_DEPRECATED("SF_METAL_MRT_MAC");
 
 static FName NAME_SF_METAL_ES3_1_IOS("SF_METAL_ES3_1_IOS");
 static FName NAME_SF_METAL_SM5_IOS("SF_METAL_SM5_IOS");
+static FName NAME_SF_METAL_SM6_IOS("SF_METAL_SM6_IOS");
 static FName NAME_SF_METAL_ES3_1_TVOS("SF_METAL_ES3_1_TVOS");
 static FName NAME_SF_METAL_SM5_TVOS("SF_METAL_SM5_TVOS");
 static FName NAME_SF_METAL_SM5("SF_METAL_SM5");
@@ -50,6 +51,7 @@ static EShaderPlatform ShaderFormatNameToShaderPlatform(FName ShaderFormat)
 	if (ShaderFormat == NAME_SF_METAL_ES3_1_IOS_DEPRECATED)		return SP_METAL_ES3_1_IOS;
 	if (ShaderFormat == NAME_SF_METAL_SM5_IOS)					return SP_METAL_SM5_IOS;
 	if (ShaderFormat == NAME_SF_METAL_SM5_IOS_DEPRECATED)		return SP_METAL_SM5_IOS;
+	if (ShaderFormat == NAME_SF_METAL_SM6_IOS)					return SP_METAL_SM6_IOS;
 	if (ShaderFormat == NAME_SF_METAL_ES3_1_TVOS)				return SP_METAL_ES3_1_TVOS;
 	if (ShaderFormat == NAME_SF_METAL_ES3_1_TVOS_DEPRECATED)	return SP_METAL_ES3_1_TVOS;
 	if (ShaderFormat == NAME_SF_METAL_SM5_TVOS)					return SP_METAL_SM5_TVOS;

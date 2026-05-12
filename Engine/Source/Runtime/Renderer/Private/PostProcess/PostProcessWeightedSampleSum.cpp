@@ -121,7 +121,7 @@ uint32 GetSampleCountMax(ERHIFeatureLevel::Type InFeatureLevel, EShaderPlatform 
 	{
 		return MAX_FILTER_SAMPLES;
 	}
-	else if (IsMetalMRTPlatform(InPlatform))
+	else if (IsMetalMobileSM5Platform(InPlatform) || IsMetalMobileSM6Platform(InPlatform))
 	{
 		return MAX_FILTER_COMPILE_TIME_SAMPLES_IOS;
 	}
@@ -235,7 +235,7 @@ public:
 
 	static bool ShouldCompilePermutation(EShaderPlatform Platform, uint32 StaticSampleCount)
 	{
-		if (IsMetalMRTPlatform(Platform))
+		if (IsMetalMobileSM5Platform(Platform) || IsMetalMobileSM6Platform(Platform))
 		{
 			return StaticSampleCount <= MAX_FILTER_COMPILE_TIME_SAMPLES_IOS;
 		}

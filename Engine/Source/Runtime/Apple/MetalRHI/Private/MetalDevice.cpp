@@ -164,6 +164,7 @@ static FAutoConsoleVariableRef CVarMetalShaderValidationShaderName(
 
 #if PLATFORM_MAC
 static NS::Object* GMetalDeviceObserver;
+#endif
 
 MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType)
 {
@@ -181,7 +182,6 @@ MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType)
 			return MTL::PrimitiveTopologyClassTriangle;
 	}
 }
-#endif
 
 FMetalDevice* FMetalDevice::CreateDevice()
 {
@@ -286,18 +286,7 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice)
 	TransferBufferAllocator = new FMetalTempAllocator(*this, GMetalDefaultTransferAllocation, GMetalTargetTransferAllocatorLimit, BufferBackedLinearTextureOffsetAlignment);
 	
 	PSOManager = new FMetalPipelineStateCacheManager(*this);
-	
-#if METAL_RHI_RAYTRACING
-	InitializeRayTracing();
-#endif
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-    BindlessDescriptorManager = new FMetalBindlessDescriptorManager(*this);
-	StaticSamplers = new FMetalStaticSamplers(*this);
-#endif
-	
-	CounterSampler = new FMetalCounterSampler(this, 4096);
-	Heap.Init(GetCommandQueue(EMetalQueueType::Direct));
-	
+
 	FrameSemaphore = dispatch_semaphore_create(FParse::Param(FCommandLine::Get(),TEXT("gpulockstep")) ? 1 : 3);
 }
 
@@ -331,6 +320,20 @@ FMetalDevice::~FMetalDevice()
 #endif
 	
 	Device->release();
+}
+
+void FMetalDevice::PostInit()
+{
+#if METAL_RHI_RAYTRACING
+	InitializeRayTracing();
+#endif
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	BindlessDescriptorManager = new FMetalBindlessDescriptorManager(*this);
+	StaticSamplers = new FMetalStaticSamplers(*this);
+#endif
+	
+	CounterSampler = new FMetalCounterSampler(this, 4096);
+	Heap.Init(GetCommandQueue(EMetalQueueType::Direct));
 }
 
 void FMetalDevice::EnumerateFeatureSupport()
@@ -367,7 +370,12 @@ void FMetalDevice::EnumerateFeatureSupport()
 		Features |= EMetalFeaturesLayeredRendering;
 	}
 	
-	if(Device->supportsRaytracing())
+	// Check the device supports RT and for iPhones hardware RT specifically
+	if(Device->supportsRaytracing() 
+#if PLATFORM_IOS
+	   && Device->supportsFamily(MTL::GPUFamilyApple9)
+#endif
+		)
 	{
 		Features |= EMetalFeaturesRayTracing;
 	}

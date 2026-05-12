@@ -437,12 +437,18 @@ static bool SupportsMetal()
 	return bSupportsMetal;
 }
 
-static bool SupportsMetalMRT()
+static bool SupportsMetalMobileSM5()
 {
-	// default to NOT supporting metal MRT
-	bool bSupportsMetalMRT = false;
-	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bSupportsMetalMRT, GEngineIni);
-	return bSupportsMetalMRT;
+	bool bSupportsMetalMobileSM5 = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMobileSM5"), bSupportsMetalMobileSM5, GEngineIni);
+	return bSupportsMetalMobileSM5;
+}
+
+static bool SupportsMetalMobileSM6()
+{
+	bool bSupportsMetalMobileSM6 = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMobileSM6"), bSupportsMetalMobileSM6, GEngineIni);
+	return bSupportsMetalMobileSM6;
 }
 
 void FIOSTargetPlatformControls::GetPlatformSpecificProjectAnalytics( TArray<FAnalyticsEventAttribute>& AnalyticsParamArray ) const
@@ -450,7 +456,8 @@ void FIOSTargetPlatformControls::GetPlatformSpecificProjectAnalytics( TArray<FAn
 	TNonDesktopTargetPlatformControlsBase<FIOSPlatformProperties>::GetPlatformSpecificProjectAnalytics( AnalyticsParamArray );
 
 	AppendAnalyticsEventAttributeArray(AnalyticsParamArray,
-		TEXT("SupportsMetalMRT"), SupportsMetalMRT()
+		TEXT("SupportsMetalMobileSM5"), SupportsMetalMobileSM5(),
+		TEXT("SupportsMetalMobileSM6"), SupportsMetalMobileSM6()
 	);
 }
 

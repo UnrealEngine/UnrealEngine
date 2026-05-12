@@ -877,8 +877,7 @@ RENDERCORE_API void RenderUtilsInit()
 					GVelocityEncodeDepthPlatformMask[ShaderPlatformIndex] = TargetPlatformSettings->VelocityEncodeDepth();
 				}
 			}
-
-
+			
 			if (TargetPlatformSettings->UsesRayTracing())
 			{
 				TArray<FName> PlatformRayTracingShaderFormats;

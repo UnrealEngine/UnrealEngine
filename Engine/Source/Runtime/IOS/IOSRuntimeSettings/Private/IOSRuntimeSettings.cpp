@@ -7,6 +7,7 @@
 #include "Misc/StringOutputDevice.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/ConfigCacheIni.h"
 
 #if WITH_EDITOR
 #include "Misc/App.h"
@@ -60,7 +61,8 @@ UIOSRuntimeSettings::UIOSRuntimeSettings(const FObjectInitializer& ObjectInitial
     bEnableRemoteNotificationsSupport = false;
     bEnableBackgroundFetch = false;
 	bSupportsMetal = true;
-	bSupportsMetalMRT = false;
+	bSupportsMetalMobileSM5 = false;
+	bSupportsMetalMobileSM6 = false;
     bSupportHighRefreshRates = false;
 	bDisableHTTPS = false;
     bSupportsBackgroundAudio = false;
@@ -91,7 +93,7 @@ void UIOSRuntimeSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 	}
 
 	// Ensure that at least one API is supported
-	if (!bSupportsMetal && !bSupportsMetalMRT)
+	if (!bSupportsMetal && !bSupportsMetalMobileSM5 && !bSupportsMetalMobileSM6)
 	{
 		bSupportsMetal = true;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetal)), GetDefaultConfigFilename());
@@ -103,6 +105,17 @@ void UIOSRuntimeSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
 
+	// Migrate old values using MRT to SM5
+	bool bSupportsMetalMRT = false;
+	if (GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bSupportsMetalMRT, GEngineIni))
+	{
+		bSupportsMetalMobileSM5 = bSupportsMetalMRT;
+		UpdateSinglePropertyInConfigFile(
+			GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetalMobileSM5)),
+			GetDefaultConfigFilename());
+		GConfig->RemoveKey(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), GEngineIni);
+	}
+	
 	// We can have a look for potential keys
 	if (!RemoteServerName.IsEmpty() && !RSyncUsername.IsEmpty())
 	{
@@ -145,7 +158,7 @@ void UIOSRuntimeSettings::PostInitProperties()
 		MinimumiOSVersion = EIOSVersion::IOS_Minimum;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, MinimumiOSVersion)), GetDefaultConfigFilename());
 	}
-	if (!bSupportsMetal && !bSupportsMetalMRT)
+	if (!bSupportsMetal && !bSupportsMetalMobileSM5 && !bSupportsMetalMobileSM6)
 	{
 		bSupportsMetal = true;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetal)), GetDefaultConfigFilename());

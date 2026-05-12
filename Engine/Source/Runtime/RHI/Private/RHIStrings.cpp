@@ -97,6 +97,7 @@ FString LexToString(EShaderPlatform Platform, bool bError)
 	case SP_OPENGL_ES3_1_ANDROID: return TEXT("OPENGL_ES3_1_ANDROID");
 	case SP_METAL_ES3_1_IOS: return TEXT("METAL_ES3_1_IOS");
 	case SP_METAL_SM5_IOS: return TEXT("METAL_SM5_IOS");
+	case SP_METAL_SM6_IOS: return TEXT("METAL_SM6_IOS");
 	case SP_METAL_ES3_1_TVOS: return TEXT("METAL_ES3_1_TVOS");
 	case SP_METAL_SM5_TVOS: return TEXT("METAL_SM5_TVOS");
 	case SP_METAL_SM5: return TEXT("METAL_SM5");
@@ -219,6 +220,7 @@ FName ShaderPlatformToPlatformName(EShaderPlatform Platform)
 		return NAME_PLATFORM_ANDROID;
 	case SP_METAL_ES3_1_IOS:
 	case SP_METAL_SM5_IOS:
+	case SP_METAL_SM6_IOS:
 	case SP_METAL_SIM:
 		return NAME_PLATFORM_IOS;
 	case SP_METAL_SM5:
