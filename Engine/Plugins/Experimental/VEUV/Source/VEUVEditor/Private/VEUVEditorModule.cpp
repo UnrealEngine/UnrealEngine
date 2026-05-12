@@ -4,6 +4,7 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Styling/AppStyle.h"
 #include "VEUVDebugPanel.h"
 
 #define LOCTEXT_NAMESPACE "VEUVEditor"
@@ -27,6 +28,7 @@ public:
 					];
 			}))
 			.SetDisplayName(LOCTEXT("VEUVDebugTab", "VEUV Debug"))
+			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"))
 			.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsMiscCategory()
 		);
 	}
