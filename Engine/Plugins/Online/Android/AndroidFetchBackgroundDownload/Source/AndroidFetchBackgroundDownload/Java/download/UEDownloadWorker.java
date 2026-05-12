@@ -788,6 +788,11 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		editor.commit();
 	}
 	
+	@Override
+	public void OnDownloadStart(@NonNull String DestinationLocation, @NonNull String DebugString, long StartTimeUTC)
+	{
+	}
+
 	//
 	// DownloadCompletionListener Implementation
 	//
@@ -808,7 +813,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		{
 		}
 	}
-	
+
 	//
 	// This has to be called regularly, so that the notification description updates when there's no internet, or when we're waiting for cellular approval!
 	// Normally, this gets called through Tick()'s call to mFetchManager.RequestGroupProgressUpdate

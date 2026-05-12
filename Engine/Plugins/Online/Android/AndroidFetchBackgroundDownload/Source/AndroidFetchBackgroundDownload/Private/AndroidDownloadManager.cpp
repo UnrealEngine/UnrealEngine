@@ -48,7 +48,18 @@ namespace UE::Jni::Download
 		inline static TMember<FDownloadManager, void (Java::Lang::FString* DestinationLocation)> Resume;
 		inline static TMember<FDownloadManager, void (Java::Lang::FString* DestinationLocation)> Cancel;
 		inline static TMember<FDownloadManager, Java::Lang::FString* ()> GetActiveDestinations;
-		
+
+		static void JNICALL OnStart(JNIEnv* env, Java::Lang::TClass<FDownloadManager>* clazz, Java::Lang::FString* DestinationLocation, Java::Lang::FString* DebugString, jlong StartTimeUTC)
+		{
+			AsyncTask(ENamedThreads::GameThread, [DestinationLocation = Env.Marshal(DestinationLocation), DebugString = Env.Marshal(DebugString), StartTimeUTC]
+			{
+				if (TSharedPtr<Online::Download::Android::FDownloadManager> Manager = StaticCastSharedPtr<Online::Download::Android::FDownloadManager>(FBackgroundHttpModule::Get().GetBackgroundHttpManager()))
+				{
+					Manager->OnStart(DestinationLocation, DebugString, StartTimeUTC);
+				}
+			});
+		}
+
 		static void JNICALL OnProgress(JNIEnv* env, Java::Lang::TClass<FDownloadManager>* clazz, Java::Lang::FString* DestinationLocation, jlong TotalBytesWritten, jlong BytesWrittenSinceLastCall)
 		{
 			AsyncTask(ENamedThreads::GameThread, [DestinationLocation = Env.Marshal(DestinationLocation), TotalBytesWritten, BytesWrittenSinceLastCall]
@@ -70,7 +81,7 @@ namespace UE::Jni::Download
 				}
 			});
 		}
-		
+
 		static constexpr FMember Members[]
 		{
 			UE_JNI_MEMBER(Initialize),
@@ -81,9 +92,10 @@ namespace UE::Jni::Download
 			UE_JNI_MEMBER(Cancel),
 			UE_JNI_MEMBER(GetActiveDestinations)
 		};
-		
+
 		static constexpr FNativeMethod NativeMethods[]
 		{
+			UE_JNI_NATIVE_METHOD(OnStart),
 			UE_JNI_NATIVE_METHOD(OnProgress),
 			UE_JNI_NATIVE_METHOD(OnComplete)
 		};
@@ -153,6 +165,39 @@ namespace UE::Online::Download::Android
 			Jni::Download::FDownloadManager::Resume(Jni::Class<Jni::Download::FDownloadManager>, *Jni::Env.Marshal(DestinationLocation));
 		}
 	}
+
+#if !UE_BUILD_SHIPPING
+	void FDownloadManager::FRequest::GetDebugText(TArray<FString>& Output)
+	{
+		const FString CurrentURL = URLList.Num() > 0 ? URLList[0] : TEXT("no url");
+
+		const double DownloadedSizeMB = (double)DownloadedBytes / (1024.0 * 1024.0);
+		const FString DownloadedString = FString::Printf(TEXT(" %.2fMB"), DownloadedSizeMB);
+
+		const double ExpectedSizeMB = (double)GetExpectedResultSize() / (1024.0 * 1024.0);
+		const FString ExpectedString = (ExpectedSizeMB > 0.0) ? FString::Printf(TEXT("/%.2fMB"), ExpectedSizeMB) : TEXT("");
+
+		FString DetailSpeed;
+		if (DownloadStartTime > 0.0 && DownloadedBytes > 0)
+		{
+			const double Elapsed = FPlatformTime::Seconds() - DownloadStartTime;
+			if (Elapsed > 0.0)
+			{
+				const double MBps = DownloadedSizeMB / Elapsed;
+				DetailSpeed = FString::Printf(TEXT(" %.2fMB/s"), MBps);
+			}
+		}
+
+		Output.Add(FString::Printf(TEXT("%s\n%s p%d%s%s%s %s"),
+			*CurrentURL,
+			bIsPaused ? TEXT("P") : TEXT("R"),
+			GetPriorityAsAndroidPriority(),
+			*DownloadedString,
+			*ExpectedString,
+			*DetailSpeed,
+			*DebugString));
+	}
+#endif
 
 	int FDownloadManager::FRequest::GetPriorityAsAndroidPriority() const
 	{
@@ -421,6 +466,28 @@ namespace UE::Online::Download::Android
 		EnqueueRequest(Request);
 	}
 
+#if !UE_BUILD_SHIPPING
+	void FDownloadManager::RestartAllDownloads()
+	{
+		ensureAlwaysMsgf(IsInGameThread(), TEXT("RestartAllDownloads called from unexpected thread!"));
+
+		UE_LOGF(LogBackgroundHttpManager, Display, "RestartAllDownloads: cycling %d active request(s)", Requests.Num());
+
+		// RequeueRequest mutates Requests via CancelRequest, so snapshot first.
+		TArray<TSharedPtr<FRequest>> Snapshot;
+		Snapshot.Reserve(Requests.Num());
+		for (const TPair<FStringView, TSharedPtr<FRequest>>& Pair : Requests)
+		{
+			Snapshot.Add(Pair.Value);
+		}
+
+		for (const TSharedPtr<FRequest>& Request : Snapshot)
+		{
+			RequeueRequest(Request);
+		}
+	}
+#endif
+
 	void FDownloadManager::GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const
 	{
 		OutActiveIDs.Reset();
@@ -448,12 +515,30 @@ namespace UE::Online::Download::Android
 #endif
 	}
 
+	void FDownloadManager::OnStart(const FString& DestinationLocation, const FString& InDebugString, int64 InStartTimeUTC) const
+	{
+		if (TSharedPtr<FRequest> Request = Requests.FindRef(DestinationLocation))
+		{
+#if !UE_BUILD_SHIPPING
+			Request->DebugString = InDebugString;
+#endif
+			Request->StartTimeUTC = InStartTimeUTC;
+		}
+	}
+
 	void FDownloadManager::OnProgress(const FString& DestinationLocation, int64 TotalBytesWritten, int64 BytesWrittenSinceLastCall) const
 	{
 		UE_LOGF(LogBackgroundHttpManager, VeryVerbose, "Download Progress... DestinationLocation:%ls BytesWrittenSinceLastCall:%lld TotalBytesWritten:%lld", *DestinationLocation, BytesWrittenSinceLastCall, TotalBytesWritten);
 		
 		if (TSharedPtr<FRequest> Request = Requests.FindRef(DestinationLocation))
 		{
+			Request->DownloadedBytes = TotalBytesWritten;
+
+			if (Request->DownloadStartTime == 0.0)
+			{
+				Request->DownloadStartTime = FPlatformTime::Seconds();
+			}
+
 			Request->OnProgressUpdated().ExecuteIfBound(Request, TotalBytesWritten, BytesWrittenSinceLastCall);
 		}
 	}
@@ -673,12 +758,23 @@ namespace UE::Online::Download::Android
 	{
 		//Store this separately so we don't get bad behavior if the same Array is supplied for both parameters
 		TArray<FString> FilenamesToOutput;
-		
+
 		for(const FString& ExistingFilename : FilenamesToConvertToFullPaths)
 		{
 			FilenamesToOutput.Add(FBackgroundHttpFileHashHelper::GetFullPathOfTempFilename(ExistingFilename));
 		}
-		
+
 		OutFilenamesAsFullPaths = FilenamesToOutput;
 	}
 }
+
+#if !UE_BUILD_SHIPPING
+void BackgroundFetchDownload_RestartAllDownloads()
+{
+	using namespace UE::Online::Download::Android;
+	if (TSharedPtr<FDownloadManager> Manager = StaticCastSharedPtr<FDownloadManager>(FBackgroundHttpModule::Get().GetBackgroundHttpManager()))
+	{
+		Manager->RestartAllDownloads();
+	}
+}
+#endif

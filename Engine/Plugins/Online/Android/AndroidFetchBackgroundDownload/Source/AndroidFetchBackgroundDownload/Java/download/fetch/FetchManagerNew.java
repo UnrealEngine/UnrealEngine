@@ -323,8 +323,9 @@ public class FetchManagerNew implements FetchManagerInterface
 		}
 
 		@Override
-		public void OnStart(@NonNull String Id) {
-			StartTime = System.currentTimeMillis();
+		public void OnStart(@NonNull String Id, @NonNull String DebugString, long StartTimeUTC) {
+			StartTime = StartTimeUTC;
+			ProgressListener.OnDownloadStart(Id, DebugString, StartTimeUTC);
 		}
 		@Override
 		public void OnProgress(@NonNull String Id, long bytesDownloadedSoFar) {
