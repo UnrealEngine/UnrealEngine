@@ -39,6 +39,7 @@ namespace UE::Editor::DataStorage
 			, _TileStyle(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
 			, _TilePadding(FMargin(0.f))
 			, _ItemAlignment(EListItemAlignment::EvenlyDistributed)
+			, _ShowHiddenRows(false)
 		{
 			
 		}
@@ -72,6 +73,9 @@ namespace UE::Editor::DataStorage
 
 		// Tile View alignment
 		SLATE_ATTRIBUTE( EListItemAlignment, ItemAlignment )
+
+		// If true, rows tagged with FHideRowFromUITag will still be displayed
+		SLATE_ARGUMENT( bool, ShowHiddenRows )
 
 		SLATE_END_ARGS()
 

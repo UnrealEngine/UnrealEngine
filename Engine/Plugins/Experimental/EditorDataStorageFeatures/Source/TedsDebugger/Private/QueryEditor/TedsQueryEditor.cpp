@@ -136,6 +136,31 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				}));
 		}
 
+		ToolBarBuilder.AddWidget(
+			SNew(SBox)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(8.f, 0.f))
+			[
+				SNew(SCheckBox)
+				.ForegroundColor(FSlateColor::UseForeground())
+				.IsChecked_Lambda([this]()
+				{
+					return Model && Model->GetShowHiddenRows() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+				{
+					if (Model)
+					{
+						Model->SetShowHiddenRows(NewState == ECheckBoxState::Checked);
+					}
+				})
+				.ToolTipText(LOCTEXT("ShowHiddenRowsTooltip", "Show rows tagged with FHideRowFromUITag that are normally hidden from UI viewers"))
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("ShowHiddenRows", "Show Hidden Rows"))
+				]
+			]);
+
 		return ToolBarBuilder.MakeWidget();
 	}
 
