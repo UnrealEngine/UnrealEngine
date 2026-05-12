@@ -154,6 +154,22 @@ public:
 		return WarpTargets.FindByPredicate([&WarpTargetName](const FMotionWarpingTarget& WarpTarget){ return WarpTarget.Name == WarpTargetName; });
 	}
 
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use.")
+	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
+	UE_API void FindWarpTarget(FName WarpTargetName, FMotionWarpingTarget& MotionWarpingTarget, bool& bFound)
+	{
+		if (const FMotionWarpingTarget* FoundMotionWarpingTarget = FindWarpTarget(WarpTargetName))
+		{
+			MotionWarpingTarget = *FoundMotionWarpingTarget;
+			bFound = true;
+		}
+		else
+		{
+			MotionWarpingTarget = FMotionWarpingTarget();
+			bFound = false;
+		}
+	}
+
 	/** Returns the full list of warp targets */
 	inline TConstArrayView<FMotionWarpingTarget> GetWarpTargets() const { return WarpTargets; }
 
