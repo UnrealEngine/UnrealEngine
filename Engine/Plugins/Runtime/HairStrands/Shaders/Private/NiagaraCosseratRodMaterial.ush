@@ -11,6 +11,11 @@
 	in float RestLength, in float DeltaTime, in bool ProjectConstraint, in float MaterialDamping, out float OutMaterialCompliance, out float OutMaterialWeight, out float3 OutMaterialMultiplier)
 {
 	const int LocalIndex = (GGroupThreadId.x % StrandsSize);
+	
+	OutMaterialMultiplier = float3(0, 0, 0);
+	OutMaterialCompliance = 0.0;
+	OutMaterialWeight = 0.0;
+	
 	if( LocalIndex > 1 )
 	{
 		// Compliance = 1.0 / (k * dt * dt)
@@ -22,8 +27,6 @@
 
 		const float SchurDiagonal = ( (1.0  + MaterialDamping / DeltaTime ) * SumInverseMass + OutMaterialCompliance );
 		OutMaterialWeight = ( SchurDiagonal != 0.0 ) ? 1.0 / SchurDiagonal : 0.0;
-
-		OutMaterialMultiplier = float3(0,0,0);
 	}
 }
 
@@ -123,6 +126,11 @@ void SetupStretchRodMaterial(in int StrandsSize, in float YoungModulus, in float
 	in float RestLength, in float DeltaTime, in bool ProjectConstraint, in float MaterialDamping, out float OutMaterialCompliance, out float OutMaterialWeight, out float3 OutMaterialMultiplier)
 {
 	const int LocalIndex = (GGroupThreadId.x % StrandsSize);
+	
+	OutMaterialMultiplier = float3(0, 0, 0);
+	OutMaterialWeight = 0.0;
+	OutMaterialCompliance = 0.0;
+	
 	if( LocalIndex > 1 )
 	{
 		// Compliance = 1.0 / (k * dt * dt)
@@ -135,8 +143,6 @@ void SetupStretchRodMaterial(in int StrandsSize, in float YoungModulus, in float
 
 		const float SchurDiagonal = ( (1.0  + MaterialDamping / DeltaTime ) * SumInverseMass + OutMaterialCompliance );
 		OutMaterialWeight = ( SchurDiagonal != 0.0 ) ? 1.0 / SchurDiagonal : 0.0;
-
-		OutMaterialMultiplier = float3(0,0,0);
 	}
 }
 
@@ -233,6 +239,11 @@ void ProjectStretchRodMaterial(in bool EnableConstraint, in int StrandsSize, in 
 	in float RestLength, in float DeltaTime, in bool ProjectConstraint, in float MaterialDamping, out float OutMaterialCompliance, out float OutMaterialWeight, out float3 OutMaterialMultiplier)
 {
 	const int LocalIndex = (GGroupThreadId.x % StrandsSize);
+	
+	OutMaterialMultiplier = float3(0, 0, 0);
+	OutMaterialWeight = 0.0;
+	OutMaterialCompliance = 0.0;
+	
 	if( LocalIndex > 0 )
 	{
 		// Compliance = 1.0 / (k * dt * dt)
@@ -248,8 +259,6 @@ void ProjectStretchRodMaterial(in bool EnableConstraint, in int StrandsSize, in 
 
 		const float SchurDiagonal = ( (1.0  + MaterialDamping / DeltaTime ) * SumInverseMass + OutMaterialCompliance );
 		OutMaterialWeight = ( SchurDiagonal != 0.0 ) ? 1.0 / SchurDiagonal : 0.0;
-
-		OutMaterialMultiplier = float3(0,0,0);
 	}
 }
 
