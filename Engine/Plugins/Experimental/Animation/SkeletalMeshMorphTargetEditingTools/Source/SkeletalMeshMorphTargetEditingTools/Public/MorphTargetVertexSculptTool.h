@@ -62,6 +62,7 @@ public:
 
 	// UMeshSculptToolBase overrides
 	virtual void InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor) override;
+	virtual void SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior) override;
 
 	// UMeshVertexSculptTool overrides
 	virtual void Setup() override;
