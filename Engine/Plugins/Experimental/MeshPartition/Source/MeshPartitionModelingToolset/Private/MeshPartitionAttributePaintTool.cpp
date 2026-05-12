@@ -120,7 +120,12 @@ void UAttributePaintTool::Setup()
 	bPreferMeshDescription = false;
 
 	Super::Setup();
-	// Mesh Partition tools all should default to showing the existing material.
+	
+	// Update default brush size mode to Radius
+	BrushProperties->bSpecifyRadius = true;
+	BrushProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
+	
+	// Update default material mode to ExistingMaterial.
 	ViewProperties->MaterialMode = EMeshAttributePaintMaterialMode::ExistingMaterial;
 	ViewProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
 

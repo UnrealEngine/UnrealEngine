@@ -61,11 +61,17 @@ void UHeightSculptTool::Setup()
 	{
 		ModifierTarget->ConfigurePreviewForRendering(DynamicMeshComponent);
 	}
-
-	ViewProperties->MaterialMode = EMeshEditingMaterialModes::ExistingMaterial;
-	SculptProperties->bLockBoundaries = true;
 	
+	SculptProperties->bLockBoundaries = true;
+
+	// Update default material mode to ExistingMaterial
+	ViewProperties->MaterialMode = EMeshEditingMaterialModes::ExistingMaterial;
 	ViewProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
+	
+	// Update default brush size type to World.
+	BrushProperties->BrushSize.SizeType = EBrushToolSizeType::World;
+	BrushProperties->StrokeType = EMeshSculptStrokeType::Airbrush;
+	BrushProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
 }
 
 void UHeightSculptTool::Shutdown(EToolShutdownType ShutdownType)
