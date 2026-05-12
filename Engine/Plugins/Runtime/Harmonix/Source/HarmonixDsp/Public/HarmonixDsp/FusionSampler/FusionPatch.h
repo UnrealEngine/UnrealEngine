@@ -15,6 +15,15 @@
 class UAudioSample;
 class FFusionSampler;
 
+// Empty base class for data that will be passed along to the sampler
+struct FFusionPatchUserData
+{
+	virtual ~FFusionPatchUserData() {}
+
+	virtual void OnSamplerConnected(const FFusionSampler* Sampler) {}
+	virtual void OnSamplerDisconnected(const FFusionSampler* Sampler) {}
+};
+
 // User facing data of FusionPatch
 USTRUCT(BlueprintType)
 struct FFusionPatchData
@@ -31,7 +40,8 @@ public:
 	const FFusionPatchSettings& GetSettings() const { return Settings; }
 	UE_API void InitProxyData(const Audio::FProxyDataInitParams& InitParams);
 
-	UE_API void DisconnectSampler(const FFusionSampler* sampler);
+	UE_API void ConnectSampler(const FFusionSampler* Sampler);
+	UE_API void DisconnectSampler(const FFusionSampler* Sampler);
 
 private:
 
@@ -43,6 +53,8 @@ private:
 
 	UPROPERTY()
 	TArray<FFusionPatchSettings> Presets_DEPRECATED;
+
+	TSharedPtr<FFusionPatchUserData> UserData;
 };
 
 // This next macro does a few things. 
@@ -84,6 +96,9 @@ public:
 	const TArray<FKeyzoneSettings>& GetKeyzones() const { return FusionPatchData.GetKeyzones(); }
 	int32 GetNumKeyzones() const { return FusionPatchData.GetKeyzones().Num(); }
 	UE_API void UpdateKeyzones(const TArray<FKeyzoneSettings>& NewKeyzones);
+
+	TSharedPtr<FFusionPatchUserData> GetUserData() { return FusionPatchData.UserData; }
+	UE_API void SetUserData(TSharedRef<FFusionPatchUserData> UserData);
 
 #if WITH_EDITORONLY_DATA
 

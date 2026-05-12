@@ -67,6 +67,12 @@ void UFusionPatch::UpdateKeyzones(const TArray<FKeyzoneSettings>& NewKeyzones)
 }
 
 
+void UFusionPatch::SetUserData(TSharedRef<FFusionPatchUserData> UserData)
+{
+	FusionPatchData.UserData = UserData;
+	UpdateRenderableForNonTrivialChange();
+}
+
 void UFusionPatch::UpdatePatch(const FFusionPatchData& InPatchData)
 {
 	FusionPatchData = InPatchData;
@@ -283,6 +289,14 @@ void FFusionPatchData::InitProxyData(const Audio::FProxyDataInitParams& InitPara
 	}
 }
 
+void FFusionPatchData::ConnectSampler(const FFusionSampler* Sampler)
+{
+	if (UserData)
+	{
+		UserData->OnSamplerConnected(Sampler);
+	}
+}
+
 void FFusionPatchData::DisconnectSampler(const FFusionSampler* Sampler)
 {
 	for (FKeyzoneSettings& Keyzone : Keyzones)
@@ -291,5 +305,10 @@ void FFusionPatchData::DisconnectSampler(const FFusionSampler* Sampler)
 		{
 			Keyzone.SingletonFusionVoicePool->SamplerDisconnecting(Sampler);
 		}
+	}
+
+	if (UserData)
+	{
+		UserData->OnSamplerDisconnected(Sampler);
 	}
 }
