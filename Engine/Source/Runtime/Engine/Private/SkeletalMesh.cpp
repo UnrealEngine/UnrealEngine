@@ -49,6 +49,7 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/ICookInfo.h"
+#include "Animation/Skeleton.h"
 #include "GPUSkinCache.h"
 #include "UObject/DevObjectVersion.h"
 #include "UnrealEngine.h"
@@ -68,6 +69,7 @@
 #include "Animation/MeshDeformerCollection.h"
 #include "Animation/MeshDeformer.h"
 #include "Streaming/UVChannelDensity.h"
+#include "ObjectCacheContext.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/IAssetRegistry.h"
@@ -6703,7 +6705,23 @@ bool USkeletalMesh::RemoveSkinWeightProfiles(TConstArrayView<FName> InProfileNam
 
 void USkeletalMesh::ReleaseSkinWeightProfileResources()
 {
-	// This assumes that skin weights buffers are not used anywhere
+	// Mark every component using this mesh dirty so its render state is
+	// recreated, dropping cached pointers into the profile buffers
+	// (FSkeletalMeshObjectLOD::MeshObjectWeightBuffer, FVertexFactory::Streams,
+	// cached FMeshDrawCommands) before we release them.
+	{
+		FObjectCacheContextScope ObjectCacheScope;
+		for (ISkinnedMeshComponent* Component :
+			 ObjectCacheScope.GetContext().GetSkinnedMeshComponents(this))
+		{
+			IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
+			if (PrimitiveComponent->IsRenderStateCreated())
+			{
+				PrimitiveComponent->MarkRenderStateDirty();
+			}
+		}
+	}
+
 	if (FSkeletalMeshRenderData* RenderData = GetResourceForRendering())
 	{
 		for (FSkeletalMeshLODRenderData& LODData : RenderData->LODRenderData)
