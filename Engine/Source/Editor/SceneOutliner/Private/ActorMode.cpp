@@ -137,7 +137,7 @@ FActorMode::FActorMode(const FActorModeParams& Params)
 	{
 		if (ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(InFolder.GetRootObjectPtr()))
 		{
-			if (LevelInstance->IsEditing())
+			if (LevelInstance->IsEditing() || LevelInstance->IsEditingPropertyOverrides())
 			{
 				return true;
 			}

@@ -43,7 +43,7 @@ private:
 	using UWorldPartitionPropertyOverride::ApplyPropertyOverrides;
 	// End UWorldPartitionPropertyOverride Interface
 
-	static bool SerializeActorPropertyOverrides(ULevelStreamingLevelInstanceEditorPropertyOverride* InLevelStreaming, AActor* InActor, bool bForReset, FActorPropertyOverride& OutActorPropertyOverrides);
+	static bool SerializeActorPropertyOverrides(ULevelStreamingLevelInstanceEditorPropertyOverride* InLevelStreaming, AActor* InActor, bool bForReset, FActorPropertyOverride& OutActorPropertyOverrides, const TMap<UObject*, UObject*>* InInstanceToArchetypeMap = nullptr, const TMap<UObject*, UObject*>* InArchetypeToInstanceMap = nullptr);
 
 	void Initialize(const TSoftObjectPtr<UWorld> InWorldAsset) { WorldAsset = InWorldAsset; }
 	void SerializePropertyOverrides(ILevelInstanceInterface* InLevelInstanceOverrideOwner, ULevelStreamingLevelInstanceEditorPropertyOverride* InLevelStreamingInterface);

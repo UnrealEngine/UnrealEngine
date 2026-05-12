@@ -36,10 +36,6 @@ struct FPropertyOverrideReferenceTable
 	UPROPERTY()
 	TArray<FSoftObjectPath> SoftObjectPathTable;
 
-	// Contains hard refs from the SoftObjectPathTable
-	UPROPERTY()
-	TSet<TObjectPtr<UObject>> ObjectReferences;
-
 	// Support previous data this will be false until this override is resaved
 	UPROPERTY()
 	bool bIsValid = false;

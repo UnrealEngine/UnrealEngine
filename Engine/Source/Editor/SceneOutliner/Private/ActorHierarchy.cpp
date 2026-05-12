@@ -171,9 +171,9 @@ FSceneOutlinerTreeItemPtr FActorHierarchy::FindOrCreateParentItem(const ISceneOu
 			if (ILevelInstanceInterface* OwningLevelInstance = Cast<ILevelInstanceInterface>(Folder.GetRootObjectPtr()))
 			{
 				const ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Actor);
-				const bool bIsAnEditingLevelInstance = LevelInstance ? LevelInstance->IsEditing() : false;
+				const bool bIsAnEditingLevelInstance = LevelInstance ? (LevelInstance->IsEditing() || LevelInstance->IsEditingPropertyOverrides()) : false;
 				// Parent this to a LevelInstance if the parent LevelInstance is being edited or if this is a sub LevelInstance which is being edited
-				if (bShowingLevelInstances || (OwningLevelInstance->IsEditing() || bIsAnEditingLevelInstance))
+				if (bShowingLevelInstances || OwningLevelInstance->IsEditing() || OwningLevelInstance->IsEditingPropertyOverrides() || bIsAnEditingLevelInstance)
 				{
 					AActor* OwningActor = CastChecked<AActor>(OwningLevelInstance);
 					if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(OwningActor))
@@ -225,7 +225,7 @@ FSceneOutlinerTreeItemPtr FActorHierarchy::FindOrCreateParentItem(const ISceneOu
 		// Parent Level Instance
 		else if (ILevelInstanceInterface* OwningLevelInstance = Cast<ILevelInstanceInterface>(ParentPath.GetRootObjectPtr()))
 		{
-			if (bShowingLevelInstances || OwningLevelInstance->IsEditing())
+			if (bShowingLevelInstances || OwningLevelInstance->IsEditing() || OwningLevelInstance->IsEditingPropertyOverrides())
 			{
 				AActor* OwningActor = CastChecked<AActor>(OwningLevelInstance);
 				if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(OwningActor))
@@ -445,7 +445,7 @@ bool FActorHierarchy::CheckLevelInstanceEditing(UWorld* World, AActor* Actor) co
 	{
 		if (const ILevelInstanceInterface* ParentLevelInstance = LevelInstanceSubsystem->GetParentLevelInstance(Actor))
 		{
-			if (!bShowingLevelInstances && !ParentLevelInstance->IsEditing())
+			if (!bShowingLevelInstances && !ParentLevelInstance->IsEditing() && !ParentLevelInstance->IsEditingPropertyOverrides())
 			{
 				return false;
 			}

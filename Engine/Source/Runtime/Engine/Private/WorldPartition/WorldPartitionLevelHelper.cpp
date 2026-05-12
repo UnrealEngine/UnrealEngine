@@ -838,6 +838,18 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 	{
 		int32 NumPendingLoadRequests;
 		int32 NumFailedLoadedRequests;
+
+		struct FDeferredGameWorldOverride
+		{
+			TWeakObjectPtr<AActor> Actor;
+			FActorPropertyOverride Override;
+			FActorContainerID ContainerID;
+			FString SourceWorldPath;
+			FTransform ContainerTransform;
+			FTransform EditorOnlyParentTransform;
+			FGuid ActorInstanceGuid;
+		};
+		TArray<FDeferredGameWorldOverride> DeferredGameWorldOverrides;
 	};
 
 	TSharedPtr<FLoadProgress> LoadProgress = MakeShared<FLoadProgress>();
@@ -879,6 +891,90 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 				}
 				return;
 			}
+
+			// Deferred or immediate post-ops: annotation, transform, instance guid, soft path fixup, and resolver.
+			// In game world, called in the deferred block after all overrides are applied; otherwise called immediately.
+			auto ApplyContainerActorPostOps = [OuterWorld](
+				AActor* InActor,
+				TArray<FActorPropertyOverride>&& InPropertyOverrides,
+				const FActorContainerID& InContainerID,
+				const FTransform& InContainerTransform,
+				const FTransform& InEditorOnlyParentTransform,
+				const FGuid& InActorInstanceGuid,
+				const FString& InSourceWorldPath,
+				const FString& InSourceOuterWorldPath)
+			{
+				// Store annotation for Post RerunConstructionScript apply
+				if (InPropertyOverrides.Num() > 0)
+				{
+					ActorPropertyOverridesAnnotation.AddAnnotation(InActor, FWorldPartitionLevelHelper::FActorPropertyOverridesAnnotation(MoveTemp(InPropertyOverrides), InContainerTransform));
+				}
+
+				USceneComponent* RootComponent = InActor->GetRootComponent();
+				const bool bAbsLoc   = RootComponent && RootComponent->IsUsingAbsoluteLocation();
+				const bool bAbsRot   = RootComponent && RootComponent->IsUsingAbsoluteRotation();
+				const bool bAbsScale = RootComponent && RootComponent->IsUsingAbsoluteScale();
+
+				// Apply the editor-only parent transform inline, per axis, never through
+				// ApplyLevelTransform: that sets bApplyingLevelTransform, which causes
+				// EntityProxyActor to skip local-transform updates — wrong here since we are
+				// baking out a parent-child relationship and local coordinates must change.
+				// If all components flagged as absolute, nothing to do as the parent had no contribution to transform
+				if (!InEditorOnlyParentTransform.Equals(FTransform::Identity) && RootComponent && !(bAbsLoc && bAbsRot && bAbsScale))
+				{
+					if (!bAbsLoc)
+					{
+						RootComponent->SetRelativeLocation_Direct(InEditorOnlyParentTransform.TransformPosition(RootComponent->GetRelativeLocation()));
+					}
+					if (!bAbsRot)
+					{
+						RootComponent->SetRelativeRotation_Direct(InEditorOnlyParentTransform.TransformRotation(RootComponent->GetRelativeRotation().Quaternion()).Rotator());
+					}
+					if (!bAbsScale)
+					{
+						RootComponent->SetRelativeScale3D_Direct(InEditorOnlyParentTransform.GetScale3D() * RootComponent->GetRelativeScale3D());
+					}
+					InActor->MarkNeedsRecomputeBoundsOnceForGame();
+				}
+
+				// Apply the container transform unconditionally, absolute flags are
+				// irrelevant here, as the container offset should not be affected by absolute flags
+				FLevelUtils::FApplyLevelTransformParams ContainerParams(nullptr, InContainerTransform);
+				ContainerParams.Actor = InActor;
+				ContainerParams.bDoPostEditMove = false;
+				FLevelUtils::ApplyLevelTransform(ContainerParams);
+
+				// Set the actor's instance guid
+				FSetActorInstanceGuid SetActorInstanceGuid(InActor, InActorInstanceGuid);
+
+				// Fixup any FSoftObjectPath from this Actor (and its SubObjects) in this container to another object in the same container with a ContainerID suffix that can be remapped to
+				// a Cell package in the StreamingPolicy.
+				//
+				// At  this point we are remapping the SubPathString and adding a ContainerID suffix so
+				// '/Game/SomePath/WorldName.WorldName:PersistentLevel.ActorA' becomes
+				// '/Game/SomeOtherPath/OuterWorldName.OuterWorldName:PersistentLevel.ActorA_{ContainerID}'
+				FSoftObjectPathFixupArchive FixupArchive([&](FSoftObjectPath& Value)
+				{
+					if (!Value.IsNull() && Value.GetAssetPathString().Equals(InSourceWorldPath, ESearchCase::IgnoreCase))
+					{
+						if (OuterWorld->GetWorldPartition())
+						{
+							OuterWorld->GetWorldPartition()->ConvertContainerPathToEditorPath(InContainerID, FSoftObjectPath(Value), Value);
+						}
+						else
+						{
+							// Remap container path to source world path + container id
+							Value = RemapActorPath(InContainerID, InSourceOuterWorldPath, Value);
+						}
+					}
+				});
+				FixupArchive.Fixup(InActor);
+
+				if (IWorldPartitionObjectResolver* ObjectResolver = Cast<IWorldPartitionObjectResolver>(InActor))
+				{
+					ObjectResolver->SetWorldPartitionResolveData(FWorldPartitionResolveData(InContainerID, FTopLevelAssetPath(InSourceWorldPath)));
+				}
+			};
 
 			AActor* Actor = nullptr;
 
@@ -946,6 +1042,7 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 
 					// Apply Pre-ConstructionScript Properties
 					TArray<FActorPropertyOverride> ActorPropertyOverrides;
+					bool bHasDeferredOverrides = false;
 					for (auto ActorOverrideMapping : PackageObjectMapping->PropertyOverrides)
 					{
 						if (const UWorldPartitionPropertyOverride*const* LoadedOverride = LoadedOverrides.PropertyOverrides.Find(ActorOverrideMapping.OwnerContainerID))
@@ -955,87 +1052,38 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 								if (const FActorPropertyOverride* ActorOverride = ContainerOverride->ActorOverrides.Find(Actor->GetActorGuid()))
 								{
 									const bool bConstructionScriptProperties = false;
-									UWorldPartitionPropertyOverride::ApplyPropertyOverrides(ActorOverride, Actor, bConstructionScriptProperties);
-									
-									// Store ActorOverride for Post Construction Script apply
-									ActorPropertyOverrides.Add(*ActorOverride);
+
+									// Without DestLevel, SoftObjectPathTable fixup won't work anyway, so no point in deferring
+									if (OuterWorld->IsGameWorld() && DestLevel)
+									{
+										// In PIE/standalone, we need to fix SoftObjectPathTable for raw pointers. But we also need to defer ApplyPropertyOverrides until all actors have been loaded with
+										// their ContainerID-suffixed names, otherwise remapping may fail - this is because overrides are serialized through ResolveObject() which needs the final path.
+										// See FWorldPartitionPropertyOverrideArchive::operator<<(UObject*& Obj)
+										bHasDeferredOverrides = true;
+										FLoadProgress::FDeferredGameWorldOverride& Deferred = LoadProgress->DeferredGameWorldOverrides.AddDefaulted_GetRef();
+										Deferred.Actor = Actor;
+										Deferred.Override = *ActorOverride;
+										Deferred.ContainerID = PackageObjectMapping->ContainerID;
+										Deferred.SourceWorldPath = SourceWorldPath;
+										Deferred.ContainerTransform = PackageObjectMapping->ContainerTransform;
+										Deferred.EditorOnlyParentTransform = PackageObjectMapping->EditorOnlyParentTransform;
+										Deferred.ActorInstanceGuid = PackageObjectMapping->ActorInstanceGuid;
+									}
+									else
+									{
+										UWorldPartitionPropertyOverride::ApplyPropertyOverrides(ActorOverride, Actor, bConstructionScriptProperties);
+
+										// Store ActorOverride for Post Construction Script apply
+										ActorPropertyOverrides.Add(*ActorOverride);
+									}
 								}
 							}
 						}
 					}
 
-					// Store annotation for Post RerunConstructionScript apply
-					if (ActorPropertyOverrides.Num() > 0)
+					if (!bHasDeferredOverrides)
 					{
-						ActorPropertyOverridesAnnotation.AddAnnotation(Actor, FWorldPartitionLevelHelper::FActorPropertyOverridesAnnotation(MoveTemp(ActorPropertyOverrides), PackageObjectMapping->ContainerTransform));
-					}
-
-					const FTransform& EditorOnlyParentTransform = PackageObjectMapping->EditorOnlyParentTransform;
-					const FTransform& ContainerTransform        = PackageObjectMapping->ContainerTransform;
-
-					USceneComponent* RootComponent = Actor->GetRootComponent();
-					const bool bAbsLoc   = RootComponent && RootComponent->IsUsingAbsoluteLocation();
-					const bool bAbsRot   = RootComponent && RootComponent->IsUsingAbsoluteRotation();
-					const bool bAbsScale = RootComponent && RootComponent->IsUsingAbsoluteScale();
-
-					// Apply the editor-only parent transform inline, per axis, never through
-					// ApplyLevelTransform: that sets bApplyingLevelTransform, which causes
-					// EntityProxyActor to skip local-transform updates — wrong here since we are
-					// baking out a parent-child relationship and local coordinates must change.
-					// If all components flagged as absolute, nothing to do as the parent had no contribution to transform
-					if (!EditorOnlyParentTransform.Equals(FTransform::Identity) && RootComponent && !(bAbsLoc && bAbsRot && bAbsScale))
-					{
-						if (!bAbsLoc)
-						{
-							RootComponent->SetRelativeLocation_Direct(EditorOnlyParentTransform.TransformPosition(RootComponent->GetRelativeLocation()));
-						}
-						if (!bAbsRot)
-						{
-							RootComponent->SetRelativeRotation_Direct(EditorOnlyParentTransform.TransformRotation(RootComponent->GetRelativeRotation().Quaternion()).Rotator());
-						}
-						if (!bAbsScale)
-						{
-							RootComponent->SetRelativeScale3D_Direct(EditorOnlyParentTransform.GetScale3D() * RootComponent->GetRelativeScale3D());
-						}
-						Actor->MarkNeedsRecomputeBoundsOnceForGame();
-					}
-
-					// Apply the container transform unconditionally, absolute flags are
-					// irrelevant here, as the container offset should not be affected by absolute flags
-					FLevelUtils::FApplyLevelTransformParams ContainerParams(nullptr, ContainerTransform);
-					ContainerParams.Actor = Actor;
-					ContainerParams.bDoPostEditMove = false;
-					FLevelUtils::ApplyLevelTransform(ContainerParams);
-
-					// Set the actor's instance guid
-					FSetActorInstanceGuid SetActorInstanceGuid(Actor, PackageObjectMapping->ActorInstanceGuid);
-						
-					// Fixup any FSoftObjectPath from this Actor (and its SubObjects) in this container to another object in the same container with a ContainerID suffix that can be remapped to
-					// a Cell package in the StreamingPolicy.
-					// 
-					// At  this point we are remapping the SubPathString and adding a ContainerID suffix so
-					// '/Game/SomePath/WorldName.WorldName:PersistentLevel.ActorA' becomes
-					// '/Game/SomeOtherPath/OuterWorldName.OuterWorldName:PersistentLevel.ActorA_{ContainerID}'
-					FSoftObjectPathFixupArchive FixupArchive([&](FSoftObjectPath& Value)
-					{
-						if (!Value.IsNull() && Value.GetAssetPathString().Equals(SourceWorldPath, ESearchCase::IgnoreCase))
-						{
-							if (OuterWorld->GetWorldPartition())
-							{
-								OuterWorld->GetWorldPartition()->ConvertContainerPathToEditorPath(PackageObjectMapping->ContainerID, FSoftObjectPath(Value), Value);
-							}
-							else
-							{
-								// Remap container path to source world path + container id
-								Value = RemapActorPath(PackageObjectMapping->ContainerID, SourceOuterWorldPath, Value);
-							}
-						}
-					});
-					FixupArchive.Fixup(Actor);
-
-					if (IWorldPartitionObjectResolver* ObjectResolver = Cast<IWorldPartitionObjectResolver>(Actor))
-					{
-						ObjectResolver->SetWorldPartitionResolveData(FWorldPartitionResolveData(PackageObjectMapping->ContainerID, FTopLevelAssetPath(SourceWorldPath)));
+						ApplyContainerActorPostOps(Actor, MoveTemp(ActorPropertyOverrides), PackageObjectMapping->ContainerID, PackageObjectMapping->ContainerTransform, PackageObjectMapping->EditorOnlyParentTransform, PackageObjectMapping->ActorInstanceGuid, SourceWorldPath, SourceOuterWorldPath);
 					}
 				}
 				else if (!PackageObjectMapping->EditorOnlyParentTransform.Equals(FTransform::Identity))
@@ -1126,8 +1174,76 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 				LoadProgress->NumFailedLoadedRequests++;
 			}
 
-			if (!LoadProgress->NumPendingLoadRequests)
+			if (LoadProgress->NumPendingLoadRequests == 0)
 			{
+				// All actor packages have been loaded and renamed into DestLevel. Now apply all property overrides that were deferred.
+				// At this point FSoftObjectPath::ResolveObject() should succeed for all entries.
+				if (!LoadProgress->DeferredGameWorldOverrides.IsEmpty() && OuterWorld && DestLevel)
+				{
+					// Group deferred overrides by actor because editing annotations created in a previous iteration is fiddly.
+					TMap<AActor*, TArray<int32>> ActorToOverrideIndices;
+					for (int32 OverrideIdx = 0; OverrideIdx < LoadProgress->DeferredGameWorldOverrides.Num(); ++OverrideIdx)
+					{
+						if (AActor* DeferredActor = LoadProgress->DeferredGameWorldOverrides[OverrideIdx].Actor.Get())
+						{
+							ActorToOverrideIndices.FindOrAdd(DeferredActor).Add(OverrideIdx);
+						}
+					}
+
+					FString DeferredSourceOuterWorldPath;
+					{
+						FString DummyUnused;
+						OuterWorld->GetSoftObjectPathMapping(DeferredSourceOuterWorldPath, DummyUnused);
+					}
+
+					for (const TPair<AActor*, TArray<int32>>& Override : ActorToOverrideIndices)
+					{
+						AActor* DeferredActor = Override.Key;
+						const TArray<int32>& OverrideIndices = Override.Value;
+						TArray<FActorPropertyOverride> FixedOverrides;
+						for (int32 OverrideIdx : OverrideIndices)
+						{
+							FLoadProgress::FDeferredGameWorldOverride& Deferred = LoadProgress->DeferredGameWorldOverrides[OverrideIdx];
+							FActorPropertyOverride FixedOverride = Deferred.Override;
+
+							// Fix SoftObjectPathTable for raw pointers
+							for (FSoftObjectPath& Path : FixedOverride.ReferenceTable.SoftObjectPathTable)
+							{
+								if (!Path.IsNull() && Path.GetAssetPathString().Equals(Deferred.SourceWorldPath, ESearchCase::IgnoreCase))
+								{
+									// Example conversion
+									// From: "/Game/LI_MyLevelInstance.LI_MyLevelInstance:PersistentLevel.StaticMeshActor_UAID_387C7649309B16A202_2034137445"
+									// To:   "/Memory/UEDPIE_0_LV_MainLevel_9BSKPGTV8STCZQCVAAPOCF3VX.LV_MainLevel:PersistentLevel.StaticMeshActor_UAID_387C7649309B16A202_a141e76736713457_2034137445"
+									const FString SubPath = Path.GetSubPathString();
+									const int32 FirstDot = SubPath.Find(TEXT("."));
+									if (FirstDot != INDEX_NONE)
+									{
+										const int32 SecondDot = SubPath.Find(TEXT("."), ESearchCase::IgnoreCase, ESearchDir::FromStart, FirstDot + 1);
+										const FString ActorLocalName = (SecondDot != INDEX_NONE)
+											? SubPath.Mid(FirstDot + 1, SecondDot - FirstDot - 1)
+											: SubPath.Mid(FirstDot + 1);
+										const FString SubObjectRemainder = (SecondDot != INDEX_NONE) ? SubPath.Mid(SecondDot) : TEXT("");
+										const FString RenamedActorName = AddActorContainerID(Deferred.ContainerID, ActorLocalName);
+										const FSoftObjectPath FixedPath(DestLevel->GetWorld()->GetPathName() + TEXT(":") + DestLevel->GetName() + TEXT(".") + RenamedActorName + SubObjectRemainder);
+										if (FixedPath.ResolveObject())
+										{
+											Path = FixedPath;
+										}
+									}
+								}
+							}
+
+							// And ApplyPropertyOverrides now that ResolveObject will find the object being pointed to, since they all actors were iterated and renamed
+							const bool bConstructionScriptProperties = false;
+							UWorldPartitionPropertyOverride::ApplyPropertyOverrides(&FixedOverride, DeferredActor, bConstructionScriptProperties);
+							FixedOverrides.Add(MoveTemp(FixedOverride));
+						}
+
+						const FLoadProgress::FDeferredGameWorldOverride& FirstDeferred = LoadProgress->DeferredGameWorldOverrides[OverrideIndices[0]];
+						ApplyContainerActorPostOps(DeferredActor, MoveTemp(FixedOverrides), FirstDeferred.ContainerID, FirstDeferred.ContainerTransform, FirstDeferred.EditorOnlyParentTransform, FirstDeferred.ActorInstanceGuid, FirstDeferred.SourceWorldPath, DeferredSourceOuterWorldPath);
+					}
+				}
+
 				CompletionCallback(!LoadProgress->NumFailedLoadedRequests);
 			}
 		});

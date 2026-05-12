@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/WorldPartitionPropertyOverride.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionPropertyOverride)
 
@@ -55,6 +57,22 @@ bool UWorldPartitionPropertyOverride::ApplyPropertyOverrides(const FActorPropert
 			Object->Modify(false);
 			FWorldPartitionPropertyOverrideReader Reader(SubObjectOverride->SerializedTaggedProperties);
 			FWorldPartitionPropertyOverrideArchive Archive(Reader, InPropertyOverride->ReferenceTable);
+
+			// Remap archetype paths (e.g. /Game/MyLevel.MyLevel:...) to the
+			// current streaming level's domain (e.g. /Temp/Game/MyLevel_PropertyOverride_123456789.MyLevel) 
+			// so that object refs resolve in editor streaming. Not used for Game Worlds (PIE/standalone),
+			// the WP level helper's FSoftObjectPathFixupArchive handles path remapping.
+			if (!InActor->GetWorld()->IsGameWorld())
+			{
+				FString SourceWorldPath, RemappedWorldPath;
+				UWorld* LevelOuterWorld = Cast<UWorld>(InActor->GetLevel()->GetOuter());
+				const bool bRemapped = (LevelOuterWorld && LevelOuterWorld->GetSoftObjectPathMapping(SourceWorldPath, RemappedWorldPath)) || InActor->GetWorld()->GetSoftObjectPathMapping(SourceWorldPath, RemappedWorldPath);
+				if (bRemapped)
+				{
+					Archive.SetInstancingContext(SourceWorldPath, RemappedWorldPath);
+				}
+			}
+
 			UClass* ObjectClass = Object->GetClass();
 			ObjectClass->SerializeTaggedProperties(Archive, (uint8*)Object, ObjectClass, nullptr);
 			bAppliedProperties = true;
