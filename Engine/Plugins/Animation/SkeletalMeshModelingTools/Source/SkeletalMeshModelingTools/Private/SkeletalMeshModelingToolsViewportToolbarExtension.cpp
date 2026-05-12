@@ -224,22 +224,22 @@ namespace UE::SkeletalMeshModelingTools
 								
 								SelectionEditsSection.AddEntry(
 									FToolMenuEntry::InitMenuEntryWithCommandList(
-										FModelingToolsManagerCommands::Get().BeginSelectionAction_SelectAll, CommandList));
+										FSkeletalMeshModelingToolsCommands::Get().BeginSelectionAction_SelectAll, CommandList));
 								SelectionEditsSection.AddEntry(
 									FToolMenuEntry::InitMenuEntryWithCommandList(
-										FModelingToolsManagerCommands::Get().BeginSelectionAction_ExpandToConnected, CommandList));
+										FSkeletalMeshModelingToolsCommands::Get().BeginSelectionAction_ExpandToConnected, CommandList));
 								SelectionEditsSection.AddEntry(
 									FToolMenuEntry::InitMenuEntryWithCommandList(
-										FModelingToolsManagerCommands::Get().BeginSelectionAction_Invert, CommandList));
+										FSkeletalMeshModelingToolsCommands::Get().BeginSelectionAction_Invert, CommandList));
 								SelectionEditsSection.AddEntry(
 									FToolMenuEntry::InitMenuEntryWithCommandList(
-										FModelingToolsManagerCommands::Get().BeginSelectionAction_InvertConnected, CommandList));
+										FSkeletalMeshModelingToolsCommands::Get().BeginSelectionAction_InvertConnected, CommandList));
 								SelectionEditsSection.AddEntry(
 									FToolMenuEntry::InitMenuEntryWithCommandList(
-										FModelingToolsManagerCommands::Get().BeginSelectionAction_Expand, CommandList));
+										FSkeletalMeshModelingToolsCommands::Get().BeginSelectionAction_Expand, CommandList));
 								SelectionEditsSection.AddEntry(
 									FToolMenuEntry::InitMenuEntryWithCommandList(
-										FModelingToolsManagerCommands::Get().BeginSelectionAction_Contract, CommandList));
+										FSkeletalMeshModelingToolsCommands::Get().BeginSelectionAction_Contract, CommandList));
 							}
 							
 							// Section for Local Frame Mode setting

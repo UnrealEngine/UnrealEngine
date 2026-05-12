@@ -5,7 +5,7 @@
 #include "DynamicMeshBrushTool.h"
 #include "GroupTopology.h"
 #include "ISkeletalMeshGeometryIsolationAwareTool.h"
-#include "IHotkeyHintProviderTool.h"
+#include "IHotkeyHintProvider.h"
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
 
 #include "SkeletalMeshNotifier.h"
@@ -140,7 +140,7 @@ class USkeletonEditingTool :
 	public ISkeletalMeshEditingInterface,
 	public ISkeletalMeshGeometryIsolationAwareTool,
 	public IInteractiveToolManageGeometrySelectionAPI,
-	public IHotkeyHintProviderTool
+	public IHotkeyHintProvider
 {
 	GENERATED_BODY()
 
@@ -208,7 +208,7 @@ public:
 	// IInteractiveToolManageGeometrySelectionAPI
 	UE_API virtual bool IsInputSelectionValidOnOutput() override;
 
-	// IHotkeyHintProviderTool
+	// IHotkeyHintProvider
 	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
 protected:
 

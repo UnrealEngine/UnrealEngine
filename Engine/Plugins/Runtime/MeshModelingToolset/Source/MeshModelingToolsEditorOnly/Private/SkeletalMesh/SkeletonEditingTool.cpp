@@ -1751,7 +1751,7 @@ void USkeletonEditingTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
 {
 	for (const TCHAR* CommandName : SkeletonEditingTool::Private::HotkeyHintCommands)
 	{
-		IHotkeyHintProviderTool::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
 	}
 }
 

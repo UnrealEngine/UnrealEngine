@@ -11,7 +11,7 @@
 #include "DynamicSubmesh3.h"
 #include "GroupTopology.h"
 #include "ISkeletalMeshGeometryIsolationAwareTool.h"
-#include "IHotkeyHintProviderTool.h"
+#include "IHotkeyHintProvider.h"
 #include "SkeletalMeshAttributes.h"
 #include "Misc/Optional.h"
 #include "Containers/Map.h"
@@ -687,7 +687,7 @@ class USkinWeightsPaintTool :
 	public ISkeletalMeshEditingInterface, 
 	public ISkeletalMeshGeometryIsolationAwareTool,
 	public IInteractiveToolManageGeometrySelectionAPI,
-	public IHotkeyHintProviderTool
+	public IHotkeyHintProvider
 {
 	GENERATED_BODY()
 
@@ -893,7 +893,7 @@ public:
 	// IInteractiveToolManageGeometrySelectionAPI
 	UE_API virtual bool IsInputSelectionValidOnOutput() override;
 
-	// IHotkeyHintProviderTool
+	// IHotkeyHintProvider
 	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
 protected:
 	// UInteractiveTool overrides

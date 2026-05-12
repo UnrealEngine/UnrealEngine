@@ -10,7 +10,7 @@
 #include "MeshDescription.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
-#include "SkeletalMesh/IHotkeyHintProviderTool.h"
+#include "SkeletalMesh/IHotkeyHintProvider.h"
 #include "SkeletalMesh/ISkeletalMeshGeometryIsolationAwareTool.h"
 
 #include "MorphTargetVertexSculptTool.generated.h"
@@ -39,7 +39,7 @@ class UMorphTargetVertexSculptTool :
 	public ISkeletalMeshEditingInterface,
 	public IMorphTargetEditingToolInterface,
 	public ISkeletalMeshGeometryIsolationAwareTool,
-	public IHotkeyHintProviderTool
+	public IHotkeyHintProvider
 {
 	GENERATED_BODY()
 
@@ -78,7 +78,7 @@ public:
 	// ISkeletalMeshGeometryIsolationAwareTool
 	virtual bool IsInputIsolationValidOnOutput() const override;
 
-	// IHotkeyHintProviderTool
+	// IHotkeyHintProvider
 	virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
 
 protected:

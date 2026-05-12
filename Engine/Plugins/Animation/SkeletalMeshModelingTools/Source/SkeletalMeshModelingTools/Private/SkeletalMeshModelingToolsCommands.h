@@ -59,6 +59,15 @@ public:
 	TSharedPtr<FUICommandInfo> HideSelection;
 	TSharedPtr<FUICommandInfo> ShowFullMesh;
 
+	// Mirror the entries in FModelingToolsManagerCommands so chords are remappable
+	// independently from the Modeling Mode shortcuts.
+	TSharedPtr<FUICommandInfo> BeginSelectionAction_SelectAll;
+	TSharedPtr<FUICommandInfo> BeginSelectionAction_Invert;
+	TSharedPtr<FUICommandInfo> BeginSelectionAction_ExpandToConnected;
+	TSharedPtr<FUICommandInfo> BeginSelectionAction_InvertConnected;
+	TSharedPtr<FUICommandInfo> BeginSelectionAction_Expand;
+	TSharedPtr<FUICommandInfo> BeginSelectionAction_Contract;
+
 	// Opens a context-menu-style popup at the cursor with selection-mode toggles and the last-used tool.
 	TSharedPtr<FUICommandInfo> ShowQuickAccessMenu;
 
