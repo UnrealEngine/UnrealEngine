@@ -1968,7 +1968,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (PipelineIndex == 0)
 		{
 			Pipelines.Reset();
-			TongueSolver = nullptr;
 		}
 	}
 }
@@ -2890,6 +2889,9 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 		SolverHierarchicalDefinitionsData.Reset();
 		SolverHierarchicalDefinitionsPlusChinCompressData.Reset();
 		TongueSolver.Reset();
+		SpeechToAnimSolver.Reset();
+		RealtimeMonoSolver.Reset();
+		RealtimeSpeechToAnimSolver.Reset();
 		BodyTrackerData.Reset();
 		BodyTrackerFinalPipelineStage = 0;
 
@@ -2900,7 +2902,6 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 		{
 			Pipelines[CompletedPipeline]->Reset();
 			Pipelines.Reset();
-			TongueSolver = nullptr;
 		}
 
 		OnProcessingFinishedDynamic.Broadcast();
