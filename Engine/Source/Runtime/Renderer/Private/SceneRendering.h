@@ -2203,10 +2203,7 @@ public:
 	/**
 	* Utility function to retrieve from a View the appropriate ViewRect used to create an HZB
 	*/
-	static FIntRect GetHZBViewRect ( const FViewInfo& View )
-	{
-		return View.UpperBoundViewRect;
-	}
+	static FIntRect GetHZBViewRect(const FViewInfo& View);
 
 private:
 	FSceneUniformBuffer SceneUniforms;

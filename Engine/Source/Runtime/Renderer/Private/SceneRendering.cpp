@@ -353,6 +353,20 @@ static TAutoConsoleVariable<int32> CVarRefractionQuality(
 	TEXT("  3: high quality (e.g. color fringe, not yet implemented)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+// HZB reallocate it's RT when dynamic resolution changes. While this behaviour needs to be addressed we don't want to pay the allocation cost on some platforms keeping the size fixed.
+#if PLATFORM_DESKTOP
+static constexpr int32 GHZBUseUpperBoundViewRectDefault = 1;
+#else
+static constexpr int32 GHZBUseUpperBoundViewRectDefault = 0;
+#endif
+
+static TAutoConsoleVariable<int32> CVarHZBUseUpperBoundViewRect(
+	TEXT("r.HZB.UseUpperBoundViewRect"),
+	GHZBUseUpperBoundViewRectDefault,
+	TEXT(" 0: HZB sized to View.ViewRect (variable, smaller HZB, reallocation cost).\n")
+	TEXT(" 1: HZB sized to View.UpperBoundViewRect (fixed, larger HZB, no reallocation cost).\n"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarInstancedStereo(
 	TEXT("vr.InstancedStereo"),
 	0,
@@ -2831,6 +2845,11 @@ FSceneRendererBase* FSceneRendererBase::GetActiveInstance(FRDGBuilder& GraphBuil
 		return Struct->SceneRenderer;
 	}
 	return nullptr;
+}
+
+FIntRect FSceneRendererBase::GetHZBViewRect(const FViewInfo& View)
+{
+	return CVarHZBUseUpperBoundViewRect.GetValueOnRenderThread() != 0 ? View.UpperBoundViewRect : View.ViewRect;
 }
 
 FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer)
