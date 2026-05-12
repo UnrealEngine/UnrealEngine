@@ -33,6 +33,9 @@ class AOnlineBeaconHostObject : public AActor
 	/** Simple accessor for client beacon actor class */
 	TSubclassOf<AOnlineBeaconClient> GetClientBeaconActorClass() const { return ClientBeaconActorClass; }
 
+	/** Simple accessor for client beacon actor channel name used to create the channel for when generic replication is used. The channel must be UActorChannel derived. */
+	FName GetClientBeaconActorChannelName() const { return ClientBeaconActorChannelName; }
+
 	/**
 	 * Each beacon host must be able to spawn the appropriate client beacon actor to communicate with the initiating client
 	 *
@@ -86,6 +89,10 @@ protected:
 	/** List of all client beacon actors with active connections */
 	UPROPERTY()
 	TArray<TObjectPtr<AOnlineBeaconClient>> ClientActors;
+
+	/** NetDriver channel name to use for the BeaconClient. The class mapped to the name must be derived from UActorChannel. If not set or the channel can't be created or actually isn't UActorChannel derived then the default channel associated with 'Actor' will be used. */
+	UPROPERTY()
+	FName ClientBeaconActorChannelName;
 };
 
 #undef UE_API
