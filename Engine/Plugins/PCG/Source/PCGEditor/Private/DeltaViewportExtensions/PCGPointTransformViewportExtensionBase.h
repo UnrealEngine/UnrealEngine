@@ -13,7 +13,7 @@ template <typename ItemType> class SListView;
 
 /**
  * Shared list entry for point-transform viewport extensions. Stores a display vector that might represents an absolute
- * position (ex. Point Edit), a local offset (ex. Point Offset), etc. */
+ * position (ex. Point Transform), a local offset (ex. Point Transform Offset), etc. */
 struct FPCGPointTransformDeltaEntry
 {
 	FPCGDeltaKey Key;

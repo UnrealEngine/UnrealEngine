@@ -64,12 +64,12 @@ int32 FPCGPointDeltaBase::Resolve(const UPCGData* InData, const PCGIndexing::FPC
 	return ResolvedIndex;
 }
 
-FName FPCGPointEditDelta::GetDeltaName() const
+FName FPCGPointTransformDelta::GetDeltaName() const
 {
 	return GetDeltaNameStatic();
 }
 
-bool FPCGPointEditDelta::Apply(UPCGData* InData, const int32 ResolvedIndex) const
+bool FPCGPointTransformDelta::Apply(UPCGData* InData, const int32 ResolvedIndex) const
 {
 	if (UPCGPointArrayData* PointData = Cast<UPCGPointArrayData>(InData))
 	{
