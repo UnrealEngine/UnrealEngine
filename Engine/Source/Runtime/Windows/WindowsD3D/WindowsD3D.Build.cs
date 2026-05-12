@@ -12,6 +12,6 @@ public class WindowsD3D : ModuleRules
 			}
 		);
 
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12", "IntelExtensionsFramework");
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12");
 	}
 }

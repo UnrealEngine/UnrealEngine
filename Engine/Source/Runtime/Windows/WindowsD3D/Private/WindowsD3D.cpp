@@ -8,7 +8,6 @@
 #include "Misc/Parse.h"
 #include "Templates/RefCounting.h"
 #include "Windows/D3D11ThirdParty.h"
-#include "Windows/D3DIntelExtensions.h"
 #include "Windows/WindowsD3D12ThirdParty.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogD3D, Log, All);
@@ -195,9 +194,9 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 
 	const uint64 Luid = BitCast<uint64>(AdapterDesc.AdapterLuid);
 	ID3D12Device* Device = FWindowsD3D::FindCachedD3D12AdapterDevice(Luid);
+	TRefCountPtr<ID3D12Device> DevicePtr;
 	if (!Device)
 	{
-		TRefCountPtr<ID3D12Device> DevicePtr;
 		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(DevicePtr.GetInitReference()));
 		if (FAILED(D3D12CreateDeviceResult))
 		{
@@ -206,7 +205,10 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 		}
 
 		Device = DevicePtr.GetReference();
-		FWindowsD3D::CacheD3D12AdapterDevice(Luid, MoveTemp(DevicePtr));
+		if (FWindowsD3D::ShouldCacheAdapterDevices(AdapterDesc.VendorId))
+		{
+			FWindowsD3D::CacheD3D12AdapterDevice(Luid, MoveTemp(DevicePtr));
+		}
 	}
 
 	D3D12_FEATURE_DATA_ARCHITECTURE data{};
@@ -274,13 +276,13 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 	const uint64 Luid = BitCast<uint64>(AdapterDesc.AdapterLuid);
 	int32 Unused;
 	ID3D11Device* D3DDevice = FWindowsD3D::FindCachedD3D11AdapterDevice(Luid, Unused);
+	TRefCountPtr<ID3D11Device> DevicePtr;
 	if (!D3DDevice)
 	{
 		// We don't want software renderer. Ideally we specify D3D_DRIVER_TYPE_HARDWARE on creation but
 		// when we specify an adapter we need to specify D3D_DRIVER_TYPE_UNKNOWN (otherwise the call fails).
 		// We cannot check the device type later (seems this is missing functionality in D3D).
 		D3D_FEATURE_LEVEL DeviceFeatureLevel = (D3D_FEATURE_LEVEL)0;
-		TRefCountPtr<ID3D11Device> DevicePtr;
 		HRESULT Result = D3D11CreateDevice(
 			Adapter,
 			D3D_DRIVER_TYPE_UNKNOWN,
@@ -308,7 +310,10 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 		}
 
 		D3DDevice = DevicePtr.GetReference();
-		FWindowsD3D::CacheD3D11AdapterDevice(Luid, MoveTemp(DevicePtr), DeviceFeatureLevel);
+		if (FWindowsD3D::ShouldCacheAdapterDevices(AdapterDesc.VendorId))
+		{
+			FWindowsD3D::CacheD3D11AdapterDevice(Luid, MoveTemp(DevicePtr), DeviceFeatureLevel);
+		}
 	}
 
 	D3D11_FEATURE_DATA_D3D11_OPTIONS2 FeatureData = {};
@@ -537,24 +542,9 @@ uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 		// Check that if adapter supports D3D12.
 		if (TempAdapter)
 		{
+			bool bUMA;
 			DXGI_ADAPTER_DESC AdapterDesc{};
-			if (FAILED(TempAdapter->GetDesc(&AdapterDesc)))
-			{
-				continue;
-			}
-
-#if INTEL_EXTENSIONS
-			// Enable Intel App Discovery
-			if (AdapterDesc.VendorId == (uint32)ED3DGpuVendorId::Intel)
-			{
-				// Intel's App information needs to be registered *before* device creation, so we have to do it here at the last second.
-				// Even though it takes the device ID as an argument, we've been told by Intel that this isn't going to cause problems if multiple Intel devices are detected.
-				EnableIntelAppDiscovery(AdapterDesc.DeviceId);
-			}
-#endif
-
-			bool bUMA{};
-			if (SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc, bUMA))
+			if (SUCCEEDED(TempAdapter->GetDesc(&AdapterDesc)) && SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc, bUMA))
 			{
 				const bool bIsWARP = ConvertToGpuVendorId(AdapterDesc.VendorId) == ED3DGpuVendorId::Microsoft;
 
@@ -643,6 +633,12 @@ uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 		CachedAdapterLuid = Luid;
 	}
 	return Luid;
+}
+
+bool FWindowsD3D::ShouldCacheAdapterDevices(uint32 GPUVendorId)
+{
+	// Do not cache Intel devices until order initialization issue with Intel App Discovery is resolved.
+	return GPUVendorId != static_cast<uint32>(ED3DGpuVendorId::Intel);
 }
 
 ID3D11Device* FWindowsD3D::FindCachedD3D11AdapterDevice(uint64 AdapterLuid, int32& OutFeatureLevel)
