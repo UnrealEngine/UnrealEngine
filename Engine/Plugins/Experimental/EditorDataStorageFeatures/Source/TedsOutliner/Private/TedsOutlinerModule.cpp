@@ -31,6 +31,7 @@
 #include "Layers/Columns/LayersColumns.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Editor.h"
+#include "ActorDesc/TedsActorDescColumns.h"
 #include "Operations/DragAndDrop/RegisterDropOperations.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -161,7 +162,7 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 	TArray<TWeakObjectPtr<const UScriptStruct>> OutColumns({
 		FVisibleInEditorColumn::StaticStruct(),
 		FTedsPrimaryPackageObjectTag::StaticStruct(),
-		FWorldPartitionPinnedColumn::StaticStruct(),
+		FEditorDataStorageWorldPartitionPinnedColumn::StaticStruct(),
 		FTypedElementClassTypeInfoColumn::StaticStruct(),
 		FWorldPartitionDataLayerColumn::StaticStruct(),
 		FWorldPartitionSubPackageColumn::StaticStruct(),
