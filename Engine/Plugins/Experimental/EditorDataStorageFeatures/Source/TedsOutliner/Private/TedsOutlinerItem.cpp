@@ -145,9 +145,9 @@ void FTedsOutlinerTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner&
 
 	if (FTedsOutlinerContextMenuColumn* Column = DataStorageInterface->GetColumn<FTedsOutlinerContextMenuColumn>(RowHandle))
 	{
-		if (Column->OnCreateContextMenu.IsBound())
+		if (Column->OnCreateContextMenu && Column->OnCreateContextMenu->IsBound())
 		{
-			Column->OnCreateContextMenu.Execute(Menu, Outliner);
+			Column->OnCreateContextMenu->Execute(Menu, Outliner);
 		}
 	}
 }

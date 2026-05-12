@@ -45,10 +45,7 @@ TSharedPtr<SWidget> FAssetDataItemTypeWidgetConstructor::CreateWidget(UE::Editor
 			.Font(WidgetBinder.BindData(&FFontStyleColumn_Experimental::FontInfo, FAppStyle::GetFontStyle("NormalFont")))
 			.Visibility(WidgetBinder.BindData(&FWidgetVisibilityColumn_Experimental::Visibility, EVisibility::Visible))
 			.OverflowPolicy(WidgetBinder.BindData(&FTextOverflowPolicyColumn_Experimental::OverflowPolicy, ETextOverflowPolicy::Ellipsis).Get())
-			.ColorAndOpacity(WidgetBinder.BindData(&FOnGetWidgetColorAndOpacityColumn_Experimental::OnGetWidgetColorAndOpacity, [] (FOnGetWidgetColorAndOpacity InOnGetWidgetColorAndOpacity)
-			{
-				return InOnGetWidgetColorAndOpacity.IsBound() ? InOnGetWidgetColorAndOpacity.Execute() : FSlateColor::UseForeground();
-			}))
+			.ColorAndOpacity(WidgetBinder.BindEventAttribute(&FOnGetWidgetColorAndOpacityColumn_Experimental::OnGetWidgetColorAndOpacity, FSlateColor::UseForeground()))
 			.Text(Binder.BindData(&FAssetClassColumn::ClassPath, [bIsFolder](FTopLevelAssetPath InClassPath)
 			{
 				if (bIsFolder)

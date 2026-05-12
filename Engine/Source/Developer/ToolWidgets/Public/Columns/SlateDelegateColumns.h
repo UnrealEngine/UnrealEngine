@@ -4,6 +4,7 @@
 
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/SlateDelegates.h"
+#include "Templates/SharedPointer.h"
 
 #include "SlateDelegateColumns.generated.h"
 
@@ -22,7 +23,7 @@ struct FExternalWidgetSelectionColumn : public FEditorDataStorageColumn
 	 * E.g usage: Enables renaming by clicking the label twice if the widget is editable.
 	 * @see SInlineEditableTextBlock::IsSelected
 	 */
-	FIsSelected IsSelected;
+	TSharedPtr<FIsSelected> IsSelected;
 };
 
 /**
@@ -32,7 +33,7 @@ USTRUCT(meta = (DisplayName = "Widget with context menu"))
 struct FWidgetContextMenuColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
-	FOnContextMenuOpening OnContextMenuOpening;
+	TSharedPtr<FOnContextMenuOpening> OnContextMenuOpening;
 };
 
 /**
@@ -44,7 +45,7 @@ struct FWidgetRowScrolledIntoView : public FEditorDataStorageColumn
 	using FOnItemScrolledIntoView = TSlateDelegates<FTedsRowHandle>::FOnItemScrolledIntoView;
 
 	GENERATED_BODY()
-	FOnItemScrolledIntoView OnItemScrolledIntoView;
+	TSharedPtr<FOnItemScrolledIntoView> OnItemScrolledIntoView;
 };
 
 /**
@@ -56,7 +57,7 @@ struct FWidgetDoubleClickedColumn : public FEditorDataStorageColumn
 	using FOnMouseButtonDoubleClick = TSlateDelegates<FTedsRowHandle>::FOnMouseButtonDoubleClick;
 	
 	GENERATED_BODY()
-	FOnMouseButtonDoubleClick OnMouseButtonDoubleClick;
+	TSharedPtr<FOnMouseButtonDoubleClick> OnMouseButtonDoubleClick;
 };
 
 /**
@@ -66,5 +67,5 @@ USTRUCT(meta = (DisplayName = "On Label Edit"))
 struct FWidgetEnterEditModeColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
-	FSimpleDelegate OnEnterEditMode;
+	TSharedPtr<FSimpleDelegate> OnEnterEditMode;
 };

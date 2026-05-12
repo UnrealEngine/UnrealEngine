@@ -69,7 +69,7 @@ namespace UE::Editor::DataStorage
 
 		// Currently only this column is needed (not FExternalWidgetExclusiveSelectionColumn) since the double-click action will automatically
 		// deselect all and select only the desired row. 
-		InStorage.AddColumn(InUIRowHandle, FExternalWidgetSelectionColumn { .IsSelected = FIsSelected::CreateSP(this, &STedsTableViewerRow::IsSelected)});
+		InStorage.AddColumn(InUIRowHandle, FExternalWidgetSelectionColumn { .IsSelected = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTableViewerRow::IsSelected))});
 	}
 
 	FOptionalSize STedsTableViewerRow::GetCurrentItemHeight() const

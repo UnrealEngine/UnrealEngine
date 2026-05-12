@@ -170,10 +170,10 @@ TSharedRef<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateLabel(UE::Edito
 			.DoubleSelectDelay(0.f);
 
 		DataStorage->AddColumn<FWidgetEnterEditModeColumn>(WidgetRow, FWidgetEnterEditModeColumn{
-				.OnEnterEditMode = FSimpleDelegate::CreateLambda([TextBlock]()
+				.OnEnterEditMode = MakeShared<FSimpleDelegate>(FSimpleDelegate::CreateLambda([TextBlock]()
 				{
 					TextBlock->EnterEditingMode();
-				})
+				}))
 			});
 
 		Result = TextBlock.ToSharedRef();

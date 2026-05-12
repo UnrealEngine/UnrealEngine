@@ -256,7 +256,10 @@ namespace UE::Editor::DataStorage
 		{
 			if (FTableViewerSelectionChangedColumn* Column = Storage->GetColumn<FTableViewerSelectionChangedColumn>(GetWidgetRowHandle()))
 			{
-				Column->OnSelectionChanged.Broadcast();
+				if (Column->OnSelectionChanged)
+				{
+					Column->OnSelectionChanged->Broadcast();
+				}
 			}
 		}
 	}

@@ -40,7 +40,7 @@ struct FTedsOutlinerContextMenuColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	FTedsOutlinerContextMenuDelegate OnCreateContextMenu;
+	TSharedPtr<FTedsOutlinerContextMenuDelegate> OnCreateContextMenu;
 };
 
 /** Column used to refresh information about the columns being viewed in the Teds Outliner */
@@ -50,7 +50,7 @@ struct FTedsOutlinerColumnRefreshEventColumn final : public FEditorDataStorageCo
 	GENERATED_BODY()
 
 	// Call this delegate to refresh the columns in the Teds Outliner
-	UE::Editor::Outliner::FOnRefreshColumns OnRefreshColumns;
+	TSharedPtr<UE::Editor::Outliner::FOnRefreshColumns> OnRefreshColumns;
 };
 
 /** Column used to store a dealiaser from outliner item -> row handle */
@@ -68,7 +68,7 @@ struct FTedsOutlinerSelectionChangeColumn final : public FEditorDataStorageColum
 {
 	GENERATED_BODY()
 
-	UE::Editor::Outliner::FOnTedsOutlinerSelectionChanged OnSelectionChanged;
+	TSharedPtr<UE::Editor::Outliner::FOnTedsOutlinerSelectionChanged> OnSelectionChanged;
 };
 
 /** Column with a map containing boolean settings for a SceneOutliner */

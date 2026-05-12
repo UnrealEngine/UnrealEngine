@@ -1077,7 +1077,8 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 
 				if (LayerStackIndex != UngroupedLayerIndex)
 				{
-					PlaceholderSection.OnCreateContextMenu.BindLambda([LayerRow, LayerName](UToolMenu* ToolMenu, SSceneOutliner& SceneOutliner)
+					PlaceholderSection.OnCreateContextMenu = MakeShared<FTedsOutlinerContextMenuDelegate>();
+					PlaceholderSection.OnCreateContextMenu->BindLambda([LayerRow, LayerName](UToolMenu* ToolMenu, SSceneOutliner& SceneOutliner)
 						{
 							ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 							if (DataStorage == nullptr)
