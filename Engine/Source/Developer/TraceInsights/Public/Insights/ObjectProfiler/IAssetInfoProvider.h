@@ -28,37 +28,56 @@ namespace UE::Insights::ObjectProfiler
 class FObjectNode;
 struct FAssetInfoNode;
 
-struct FActorInfo
+class FActorInfo
 {
-	FSoftObjectPath Path;
-	FGuid Guid;
+public:
+	FActorInfo() = default;
+	FActorInfo(FSoftObjectPath&& InPath, FGuid&& InGuid) : Path(InPath), Guid(InGuid) { UpdateHashInternal(); }
+
+	const FSoftObjectPath& GetPath() const { return Path; }
+	const FGuid& GetGuid() const { return Guid; }
 
 	friend uint32 GetTypeHash(const FActorInfo& Info)
 	{
-		return HashCombine(GetTypeHash(Info.Path), GetTypeHash(Info.Guid));
+		return Info.Hash;
 	}
 	friend bool operator==(const FActorInfo& Left, const FActorInfo& Right)
 	{
-		return Left.Path == Right.Path
+		return Left.Hash == Right.Hash
+			&& Left.Path == Right.Path
 			&& Left.Guid == Right.Guid;
 	}
 	friend bool operator!=(const FActorInfo& Left, const FActorInfo& Right)
 	{
 		return !(Left == Right);
 	}
+
+private:
+	void UpdateHashInternal()
+	{
+		Hash = HashCombine(GetTypeHash(Path), GetTypeHash(Guid));
+	}
+
+private:
+	FSoftObjectPath Path;
+	FGuid Guid;
+	uint32 Hash = 0;
 };
 
 struct FActorSet
 {
-	TSet<FActorInfo> Actors;
-
+public:
 	FActorSet() = default;
 	FActorSet(TSet<FActorInfo>&& InActors)
 		: Actors(MoveTemp(InActors))
 	{
 	}
 
+	const TSet<FActorInfo>& GetActors() const { return Actors; }
 	int32 Num() const { return Actors.Num(); }
+
+private:
+	TSet<FActorInfo> Actors;
 };
 
 class IAssetInfoCategory
@@ -67,7 +86,7 @@ public:
 	IAssetInfoCategory() = default;
 	virtual ~IAssetInfoCategory() = default;
 
-	virtual uint64 GetId() const = 0;
+	virtual uint32 GetId() const = 0;
 
 	virtual FText GetDisplayName() const = 0;
 	virtual FLinearColor GetColor() const = 0;

@@ -71,6 +71,7 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForExter
 				AssetRegistry.GetAssetsByPackageName(Ident.PackageName, Assets, true);
 				for (const FAssetData& AssetData : Assets)
 				{
+					FSoftObjectPath ActorPath = AssetData.GetSoftObjectPath();
 					FGuid ActorGuid;
 #if WITH_EDITOR
 					if (const TUniquePtr<FWorldPartitionActorDesc> ActorDesc =
@@ -79,7 +80,7 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForExter
 						ActorGuid = ActorDesc->GetGuid();
 					}
 #endif // WITH_EDITOR
-					ElemInfo.Info.AddUnique({ .Path = AssetData.GetSoftObjectPath(), .Guid = ActorGuid });
+					ElemInfo.Info.AddUnique(FActorInfo(MoveTemp(ActorPath), MoveTemp(ActorGuid)));
 				}
 			}
 			ElemInfo.ScanState |= EScanState::AssetRegistry;
@@ -144,11 +145,12 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForInter
 						}
 						if (AActor* Actor = Cast<AActor>(Obj))
 						{
+							FSoftObjectPath ActorPath = Obj;
 							FGuid ActorGuid;
 #if WITH_EDITOR
 							ActorGuid = Actor->GetActorGuid();
 #endif // WITH_EDITOR
-							ElemInfo.Info.AddUnique({ .Path = Obj, .Guid = ActorGuid });
+							ElemInfo.Info.AddUnique(FActorInfo(MoveTemp(ActorPath), MoveTemp(ActorGuid)));
 							break;
 						}
 					}
@@ -215,11 +217,12 @@ TOptional<FActorInfo> FBuildPackageDependencyMapBuilder::TryExtractActorFromChai
 
 		if (const AActor* Actor = Cast<AActor>(Obj))
 		{
+			FSoftObjectPath ActorPath = Actor;
 			FGuid ActorGuid;
 #if WITH_EDITOR
 			ActorGuid = Actor->GetActorGuid();
 #endif
-			return FActorInfo{ .Path = Actor, .Guid = ActorGuid };
+			return FActorInfo(MoveTemp(ActorPath), MoveTemp(ActorGuid));
 		}
 	}
 

@@ -50,8 +50,7 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateAssetViewPreset(
 			auto GroupingByClassCategory = InAvailableGroupings.FindByPredicate(
 				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
 				{
-					return Grouping->Is<FObjectGroupingByClassCategory>() &&
-						Grouping->As<FObjectGroupingByClassCategory>().IsCategoryGrouping() == true;
+					return Grouping->Is<FObjectGroupingByClassCategory>();
 				});
 			if (GroupingByClassCategory)
 			{
@@ -204,8 +203,7 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateClassViewPreset(
 			auto GroupingByClassHierarchy = InAvailableGroupings.FindByPredicate(
 				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
 				{
-					return Grouping->Is<FObjectGroupingByClassCategory>() &&
-						Grouping->As<FObjectGroupingByClassCategory>().IsCategoryGrouping() == false;
+					return Grouping->Is<FObjectGroupingByClassHierarchy>();
 				});
 			if (GroupingByClassHierarchy)
 			{

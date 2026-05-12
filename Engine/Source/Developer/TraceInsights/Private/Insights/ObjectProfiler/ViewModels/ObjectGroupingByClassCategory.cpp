@@ -22,10 +22,12 @@ namespace UE::Insights::ObjectProfiler
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// FObjClassBarGraphSegment
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FObjClassBarGraphSegment : public UE::Insights::IBarGraphSegment
 {
-	friend class FObjectGroupingByClassCategory;
+	friend class FObjectGroupingByClass;
 
 public:
 	FObjClassBarGraphSegment() {}
@@ -111,15 +113,15 @@ void FClassObjectGroupNode::UpdateEstimatedMemory(int64 TotalMemorySize, bool bU
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// FObjectGroupingByClassCategoryImpl
+// FObjectGroupingByClassImpl
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FObjectGroupingByClassCategoryImpl final
+class FObjectGroupingByClassImpl final
 {
-	friend class FObjectGroupingByClassCategory;
+	friend class FObjectGroupingByClass;
 
 public:
-	FObjectGroupingByClassCategoryImpl(FTableTreeNode& InParentGroup, TWeakPtr<FTable> InParentTable, TSharedPtr<SObjectTableTreeView> InObjectTableTreeView)
+	FObjectGroupingByClassImpl(FTableTreeNode& InParentGroup, TWeakPtr<FTable> InParentTable, TSharedPtr<SObjectTableTreeView> InObjectTableTreeView)
 		: ParentGroup(InParentGroup)
 		, ParentTable(InParentTable)
 		, ObjectTableTreeView(InObjectTableTreeView)
@@ -130,7 +132,7 @@ public:
 			bUseTotalEstimatedMemory = ObjectTableTreeView->HasTotalEstimatedMemory();
 		}
 	}
-	~FObjectGroupingByClassCategoryImpl() {}
+	~FObjectGroupingByClassImpl() {}
 
 	void AddObject(FObjectNode& ObjNode);
 	FTableTreeNode& GetParentGroupNode(uint32 ClassId, TSharedPtr<FObjectNode> ClassNode);
@@ -141,8 +143,10 @@ private:
 	TWeakPtr<FTable> ParentTable;
 	TSharedPtr<SObjectTableTreeView> ObjectTableTreeView;
 	TSharedPtr<IAssetInfoProvider> AssetInfoProvider;
-	TSharedPtr<FClassObjectGroupNode> InvalidClassGroupNode;
 	TMap<uint32, TSharedPtr<FClassObjectGroupNode>> AddedClasses;
+	TMap<uint32, TSharedPtr<FClassObjectGroupNode>> AddedCategories;
+	TSharedPtr<FClassObjectGroupNode> InvalidClassGroupNode;
+	TSharedPtr<FClassObjectGroupNode> UncategorizedGroupNode;
 	int64 TotalSystemMemorySize = 0;
 	int64 TotalVideoMemorySize = 0;
 	bool bShouldCreateCategoryGroups = false;
@@ -152,7 +156,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FObjectGroupingByClassCategoryImpl::AddObject(FObjectNode& ObjNode)
+void FObjectGroupingByClassImpl::AddObject(FObjectNode& ObjNode)
 {
 	if (bUseTotalEstimatedMemory)
 	{
@@ -168,10 +172,9 @@ void FObjectGroupingByClassCategoryImpl::AddObject(FObjectNode& ObjNode)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FTableTreeNode& FObjectGroupingByClassCategoryImpl::GetParentGroupNode(uint32 ClassId, TSharedPtr<FObjectNode> ClassNode)
+FTableTreeNode& FObjectGroupingByClassImpl::GetParentGroupNode(uint32 ClassId, TSharedPtr<FObjectNode> ClassNode)
 {
-	TSharedPtr<FClassObjectGroupNode>* FoundClassGroupNode = AddedClasses.Find(ClassId);
-	if (FoundClassGroupNode)
+	if (TSharedPtr<FClassObjectGroupNode>* FoundClassGroupNode = AddedClasses.Find(ClassId))
 	{
 		return **FoundClassGroupNode;
 	}
@@ -193,61 +196,108 @@ FTableTreeNode& FObjectGroupingByClassCategoryImpl::GetParentGroupNode(uint32 Cl
 		return *InvalidClassGroupNode;
 	}
 
-	if (bShouldHideObjectBaseClass)
+	if (bShouldCreateCategoryGroups)
 	{
-		// Hides the root "Object" class.
-		if (FCString::Strcmp(ClassNode->GetObjectName(), TEXT("Object")) == 0)
-		{
-			return ParentGroup;
-		}
-	}
+		// Group by Class Category
 
-	FTableTreeNode* ParentGroupPtr = &ParentGroup;
-
-	if (!bShouldCreateCategoryGroups && ensure(ClassNode->Is<FClassObjectNode>()))
-	{
-		// Create class hierarchy.
-		FClassObjectNode& ClassObjectNode = ClassNode->As<FClassObjectNode>();
-		if (ClassObjectNode.GetSuperId() != FObjectNode::InvalidObjectId)
+		if (AssetInfoProvider)
 		{
-			if (ensure(ObjectTableTreeView))
+			const FName ClassName(ClassNode->GetDisplayName().ToString());
+			auto& Category = AssetInfoProvider->GetClassCategory(ClassName);
+			if (TSharedPtr<FClassObjectGroupNode>* FoundCategoryGroupNode = AddedCategories.Find(Category.GetId()))
 			{
-				TSharedPtr<FObjectNode> SuperClassNode = ObjectTableTreeView->GetObjectNode(ClassObjectNode.GetSuperId());
-				ParentGroupPtr = &GetParentGroupNode(ClassObjectNode.GetSuperId(), SuperClassNode);
+				return **FoundCategoryGroupNode;
 			}
-		}
-	}
 
-	TSharedRef<FClassObjectGroupNode> ClassGroupNode = MakeShared<FClassObjectGroupNode>(ParentTable, ClassNode->GetDisplayName(), ClassId);
-	ClassGroupNode->SetColor(FLinearColor(1.0f, 1.0f, 0.3f, 1.0f));
+			if (Category.GetDisplayName().IsEmpty())
+			{
+				if (!UncategorizedGroupNode)
+				{
+					const FText UncategorizedDisplayName = LOCTEXT("UncategorizedDisplayName", "<Uncategorized>");
+					UncategorizedGroupNode = MakeShared<FClassObjectGroupNode>(ParentTable, UncategorizedDisplayName, FObjectNode::InvalidObjectId);
+					UncategorizedGroupNode->SetColor(FLinearColor(0.7f, 0.7f, 0.7f, 1.0f));
+					ParentGroup.AddChildAndSetParent(UncategorizedGroupNode);
+				}
+				AddedCategories.Add(Category.GetId(), UncategorizedGroupNode);
+				AddedClasses.Add(ClassId, UncategorizedGroupNode);
+				return *UncategorizedGroupNode;
+			}
 
-	if (AssetInfoProvider)
-	{
-		const FName ClassName(ClassNode->GetDisplayName().ToString());
-		auto& Category = AssetInfoProvider->GetClassCategory(ClassName);
-		ClassGroupNode->SetIconColor(Category.GetColor());
-		if (Category.GetIcon())
-		{
-			ClassGroupNode->SetIcon(Category.GetIcon());
-		}
-		if (bShouldCreateCategoryGroups)
-		{
+			TSharedRef<FClassObjectGroupNode> ClassGroupNode = MakeShared<FClassObjectGroupNode>(ParentTable, Category.GetDisplayName(), ClassId);
 			ClassGroupNode->SetColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
-			if (!Category.GetDisplayName().IsEmpty())
+			ClassGroupNode->SetIconColor(Category.GetColor());
+			if (Category.GetIcon())
 			{
-				ClassGroupNode->SetDisplayName(Category.GetDisplayName());
+				ClassGroupNode->SetIcon(Category.GetIcon());
 			}
+
+			ParentGroup.AddChildAndSetParent(ClassGroupNode);
+			AddedCategories.Add(Category.GetId(), ClassGroupNode);
+			AddedClasses.Add(ClassId, ClassGroupNode);
+			return *ClassGroupNode;
+		}
+		else
+		{
+			// Just create a group for each class.
+			TSharedPtr<FClassObjectGroupNode> ClassGroupNode = MakeShared<FClassObjectGroupNode>(ParentTable, ClassNode->GetDisplayName(), ClassId);
+			ClassGroupNode->SetColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
+			ParentGroup.AddChildAndSetParent(ClassGroupNode);
+			AddedClasses.Add(ClassId, ClassGroupNode);
+			return *ClassGroupNode;
 		}
 	}
+	else
+	{
+		// Group by Class Hierarchy
 
-	ParentGroupPtr->AddChildAndSetParent(ClassGroupNode);
-	AddedClasses.Add(ClassId, ClassGroupNode);
-	return *ClassGroupNode;
+		if (bShouldHideObjectBaseClass)
+		{
+			// Hides the root "Object" class.
+			if (FCString::Strcmp(ClassNode->GetObjectName(), TEXT("Object")) == 0)
+			{
+				return ParentGroup;
+			}
+		}
+
+		FTableTreeNode* ParentGroupPtr = &ParentGroup;
+
+		if (ensure(ClassNode->Is<FClassObjectNode>()))
+		{
+			// Create class hierarchy.
+			FClassObjectNode& ClassObjectNode = ClassNode->As<FClassObjectNode>();
+			if (ClassObjectNode.GetSuperId() != FObjectNode::InvalidObjectId)
+			{
+				if (ensure(ObjectTableTreeView))
+				{
+					TSharedPtr<FObjectNode> SuperClassNode = ObjectTableTreeView->GetObjectNode(ClassObjectNode.GetSuperId());
+					ParentGroupPtr = &GetParentGroupNode(ClassObjectNode.GetSuperId(), SuperClassNode);
+				}
+			}
+		}
+
+		TSharedRef<FClassObjectGroupNode> ClassGroupNode = MakeShared<FClassObjectGroupNode>(ParentTable, ClassNode->GetDisplayName(), ClassId);
+		ClassGroupNode->SetColor(FLinearColor(1.0f, 1.0f, 0.3f, 1.0f));
+
+		if (AssetInfoProvider)
+		{
+			const FName ClassName(ClassNode->GetDisplayName().ToString());
+			auto& Category = AssetInfoProvider->GetClassCategory(ClassName);
+			ClassGroupNode->SetIconColor(Category.GetColor());
+			if (Category.GetIcon())
+			{
+				ClassGroupNode->SetIcon(Category.GetIcon());
+			}
+		}
+
+		ParentGroupPtr->AddChildAndSetParent(ClassGroupNode);
+		AddedClasses.Add(ClassId, ClassGroupNode);
+		return *ClassGroupNode;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FObjectGroupingByClassCategoryImpl::UpdateEstimatedMemory()
+void FObjectGroupingByClassImpl::UpdateEstimatedMemory()
 {
 	// Update Estimated Memory (System + Video Memory) and Impact for each ClassGroupNode.
 	const int64 TotalMemorySize = TotalSystemMemorySize + TotalVideoMemorySize;
@@ -259,50 +309,29 @@ void FObjectGroupingByClassCategoryImpl::UpdateEstimatedMemory()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// FObjectGroupingByClassCategory
+// FObjectGroupingByClass
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-INSIGHTS_IMPLEMENT_RTTI(FObjectGroupingByClassCategory)
+INSIGHTS_IMPLEMENT_RTTI(FObjectGroupingByClass)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FObjectGroupingByClassCategory::FObjectGroupingByClassCategory(TWeakPtr<SObjectTableTreeView> InTreeView)
+FObjectGroupingByClass::FObjectGroupingByClass(TWeakPtr<SObjectTableTreeView> InTreeView)
 	: FTreeNodeGrouping(FText::GetEmpty(), FText::GetEmpty(), FText::GetEmpty(), nullptr)
 	, WeakObjectTableTreeView(InTreeView)
 {
-	SetCategoryGrouping(true);
 	SetColor(FLinearColor(1.0f, 1.0f, 0.3f, 1.0f));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FObjectGroupingByClassCategory::SetCategoryGrouping(bool bOnOff)
-{
-	bIsCategoryGrouping = bOnOff;
-
-	if (bIsCategoryGrouping)
-	{
-		ShortName = LOCTEXT("Grouping_ByClassCategory_ShortName", "Class Category");
-		TitleName = LOCTEXT("Grouping_ByClassCategory_TitleName", "By Class Category");
-		Description = LOCTEXT("Grouping_ByClassCategory_Desc", "Creates a tree based on registered class categories.");
-	}
-	else
-	{
-		ShortName = LOCTEXT("Grouping_ByClassHierarchy_ShortName", "Class Hierarchy");
-		TitleName = LOCTEXT("Grouping_ByClassHierarchy_TitleName", "By Class Hierarchy");
-		Description = LOCTEXT("Grouping_ByClassHierarchy_Desc", "Creates a tree based on object's class hierarchy.");
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FObjectGroupingByClassCategory::~FObjectGroupingByClassCategory()
+FObjectGroupingByClass::~FObjectGroupingByClass()
 {
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FObjectGroupingByClassCategory::GroupNodes(
+void FObjectGroupingByClass::GroupNodes(
 	const TArray<FTableTreeNodePtr>& Nodes,
 	FTableTreeNode& ParentGroup,
 	TWeakPtr<FTable> InParentTable,
@@ -310,8 +339,8 @@ void FObjectGroupingByClassCategory::GroupNodes(
 {
 	ParentGroup.ClearChildren();
 
-	FObjectGroupingByClassCategoryImpl Impl(ParentGroup, InParentTable, WeakObjectTableTreeView.Pin());
-	Impl.bShouldCreateCategoryGroups = bIsCategoryGrouping;
+	FObjectGroupingByClassImpl Impl(ParentGroup, InParentTable, WeakObjectTableTreeView.Pin());
+	Impl.bShouldCreateCategoryGroups = IsCategoryGrouping();
 	Impl.bShouldHideObjectBaseClass = bShouldHideObjectBaseClass;
 
 	for (FTableTreeNodePtr NodePtr : Nodes)
@@ -350,7 +379,7 @@ void FObjectGroupingByClassCategory::GroupNodes(
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FObjectGroupingByClassCategory::UpdateSegmentedBarGraph(FTableTreeNode& ParentGroup) const
+void FObjectGroupingByClass::UpdateSegmentedBarGraph(FTableTreeNode& ParentGroup) const
 {
 	if (ParentGroup.GetDisplayName().CompareTo(LOCTEXT("GroupName_All", "All")) != 0)
 	{
@@ -425,6 +454,50 @@ void FObjectGroupingByClassCategory::UpdateSegmentedBarGraph(FTableTreeNode& Par
 	{
 		ExecuteOnGameThread(TEXT("RefreshSegmentedBarGraph"), [SegmentedBarGraph]() { SegmentedBarGraph->RequestGraphRefresh(); });
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FObjectGroupingByClassCategory
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+INSIGHTS_IMPLEMENT_RTTI(FObjectGroupingByClassCategory)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FObjectGroupingByClassCategory::FObjectGroupingByClassCategory(TWeakPtr<SObjectTableTreeView> InTreeView)
+	: FObjectGroupingByClass(InTreeView)
+{
+	ShortName = LOCTEXT("Grouping_ByClassCategory_ShortName", "Class Category");
+	TitleName = LOCTEXT("Grouping_ByClassCategory_TitleName", "By Class Category");
+	Description = LOCTEXT("Grouping_ByClassCategory_Desc", "Creates a tree based on registered class categories.");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FObjectGroupingByClassCategory::~FObjectGroupingByClassCategory()
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FObjectGroupingByClassHierarchy
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+INSIGHTS_IMPLEMENT_RTTI(FObjectGroupingByClassHierarchy)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FObjectGroupingByClassHierarchy::FObjectGroupingByClassHierarchy(TWeakPtr<SObjectTableTreeView> InTreeView)
+	: FObjectGroupingByClass(InTreeView)
+{
+	ShortName = LOCTEXT("Grouping_ByClassHierarchy_ShortName", "Class Hierarchy");
+	TitleName = LOCTEXT("Grouping_ByClassHierarchy_TitleName", "By Class Hierarchy");
+	Description = LOCTEXT("Grouping_ByClassHierarchy_Desc", "Creates a tree based on object's class hierarchy.");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FObjectGroupingByClassHierarchy::~FObjectGroupingByClassHierarchy()
+{
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

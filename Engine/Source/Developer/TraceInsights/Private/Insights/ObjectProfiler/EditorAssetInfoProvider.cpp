@@ -50,36 +50,21 @@ FEditorAssetInfoProvider::FEditorAssetInfoCategory::FEditorAssetInfoCategory()
 
 FText FEditorAssetInfoProvider::FEditorAssetInfoCategory::GetDisplayName() const
 {
-	if (Def)
-	{
-		return Def->GetAssetDisplayName();
-	}
-	return FText::GetEmpty();
+	return Def ? Def->GetAssetDisplayName() : FText::GetEmpty();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FLinearColor FEditorAssetInfoProvider::FEditorAssetInfoCategory::GetColor() const
 {
-	if (Def)
-	{
-		return Def->GetAssetColor();
-	}
-	return FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
+	return Def ? Def->GetAssetColor() : FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 const FSlateBrush* FEditorAssetInfoProvider::FEditorAssetInfoCategory::GetIcon() const
 {
-	if (Def)
-	{
-		if (const UClass* Class = FindFirstObject<UClass>(ClassName.ToString()))
-		{
-			return FSlateIconFinder::FindIconBrushForClass(Class);
-		}
-	}
-	return nullptr;
+	return Icon;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -101,38 +86,35 @@ FEditorAssetInfoProvider::~FEditorAssetInfoProvider()
 
 const IAssetInfoCategory& FEditorAssetInfoProvider::GetClassCategory(FName InClassName) const
 {
-	const FEditorAssetInfoCategory* FoundCategory = Categories.Find(InClassName);
-	if (FoundCategory)
+	if (uint32* FoundIndex = CategoryByClassName.Find(InClassName))
 	{
-		return *FoundCategory;
+		return *FoundIndex < uint32(Categories.Num()) ? Categories[*FoundIndex] : DefaultCategory;
 	}
 
-	//if (const UClass* Class = FindObject<UClass>(nullptr, InClassName.ToString()))
-	if (const UClass* Class = FindFirstObject<UClass>(InClassName.ToString()))
+	const UClass* Class = FindFirstObject<UClass>(InClassName.ToString());
+	const UAssetDefinition* Def = Class ? UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(Class) : nullptr;
+	if (!Def)
 	{
-		if (const UAssetDefinition* Def = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(Class))
-		{
-			//TConstArrayView<FAssetCategoryPath> CategoryPaths = Def->GetAssetCategories();
-			//if (CategoryPaths.Num() > 0)
-			//{
-				FEditorAssetInfoCategory Category;
-				Category.ClassName = InClassName;
-				Category.Def = Def;
-
-				// TBD: Use category path (with sub-categories)...
-				//Category.Path = CategoryPaths[0]; // TBD: ???
-				//Category.DisplayName = CategoryPaths[0].GetCategoryText();
-
-				// TBD: Maybe we should cache these:
-				//Category.DisplayName = Def->GetAssetDisplayName()
-				//Category.Color = Def->GetAssetColor();
-				//Category.Icon = FSlateIconFinder::FindIconBrushForClass(Class);
-
-				return Categories.Add(InClassName, Category);
-			//}
-		}
+		CategoryByClassName.Add(InClassName, ~0u);
+		return DefaultCategory;
 	}
-	return DefaultCategory;
+
+	if (uint32* FoundIndex = CategoriesByDef.Find(Def))
+	{
+		CategoryByClassName.Add(InClassName, *FoundIndex);
+		return Categories[*FoundIndex];
+	}
+
+	const uint32 CategoryIndex = uint32(Categories.Num());
+	CategoriesByDef.Add(Def, CategoryIndex);
+
+	FEditorAssetInfoCategory& Category = Categories.AddDefaulted_GetRef();
+	Category.Id = CategoryIndex;
+	Category.Def = Def;
+	Category.Icon = FSlateIconFinder::FindIconBrushForClass(Class);
+
+	CategoryByClassName.Add(InClassName, CategoryIndex);
+	return Category;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -172,10 +154,9 @@ const FSlateBrush* FEditorAssetInfoProvider::GetIcon(const FAssetData& InAssetDa
 
 const FSlateBrush* FEditorAssetInfoProvider::GetThumbnail(const FAssetData& InAssetData, const FName InClassName) const
 {
-	const FEditorAssetInfoCategory& Category = static_cast<const FEditorAssetInfoCategory&>(GetClassCategory(InClassName));
-
 	const FSlateBrush* Brush = nullptr;
 
+	const FEditorAssetInfoCategory& Category = static_cast<const FEditorAssetInfoCategory&>(GetClassCategory(InClassName));
 	if (Category.Def)
 	{
 		// Try getting the thumbnail brush unique for the given asset data.
@@ -259,7 +240,7 @@ bool FEditorAssetInfoProvider::GetActors(const FAssetData& InAssetData, TArray<F
 	{
 		for (auto& Actor : Entry.Value)
 		{
-			OutActors.Add(Actor.Path);
+			OutActors.Add(Actor.GetPath());
 		}
 	}
 
@@ -286,12 +267,13 @@ bool FEditorAssetInfoProvider::BrowseToAsset(const FAssetInfoNode& InAssetInfo) 
 
 bool FEditorAssetInfoProvider::BrowseToActor(const FAssetInfoNode& InAssetInfo) const
 {
-	if (InAssetInfo.Actor.Path.IsValid())
+	const FSoftObjectPath& ActorPath = InAssetInfo.Actor.GetPath();
+	if (ActorPath.IsValid())
 	{
-		UObject* Obj = InAssetInfo.Actor.Path.ResolveObject();
+		UObject* Obj = ActorPath.ResolveObject();
 		if (!Obj)
 		{
-			Obj = InAssetInfo.Actor.Path.TryLoad();
+			Obj = ActorPath.TryLoad();
 		}
 		if (AActor* AsActor = Cast<AActor>(Obj))
 		{

@@ -967,16 +967,14 @@ void SObjectTableTreeView::InternalCreateGroupings()
 	int32 Index = 1; // after the Flat ("All") grouping
 
 	auto ClassCategoryGrouping = MakeShared<FObjectGroupingByClassCategory>(SharedThis(this));
-	ClassCategoryGrouping->SetCategoryGrouping(true);
 	ClassCategoryGrouping->SetShouldHideObjectBaseClass(true);
 	ClassCategoryGrouping->SetShouldUpdateSegmentedBarGraph(true);
 	AvailableGroupings.Insert(ClassCategoryGrouping, Index++);
 
-	auto ClassHierrarchyGrouping = MakeShared<FObjectGroupingByClassCategory>(SharedThis(this));
-	ClassHierrarchyGrouping->SetCategoryGrouping(false);
-	ClassHierrarchyGrouping->SetShouldHideObjectBaseClass(true);
-	ClassHierrarchyGrouping->SetShouldUpdateSegmentedBarGraph(false);
-	AvailableGroupings.Insert(ClassHierrarchyGrouping, Index++);
+	auto ClassHierarchyGrouping = MakeShared<FObjectGroupingByClassHierarchy>(SharedThis(this));
+	ClassHierarchyGrouping->SetShouldHideObjectBaseClass(true);
+	ClassHierarchyGrouping->SetShouldUpdateSegmentedBarGraph(false);
+	AvailableGroupings.Insert(ClassHierarchyGrouping, Index++);
 
 	AvailableGroupings.Insert(MakeShared<FObjectGroupingByObjectName>(), Index++);
 	AvailableGroupings.Insert(MakeShared<FObjectGroupingByOuter>(), Index++);

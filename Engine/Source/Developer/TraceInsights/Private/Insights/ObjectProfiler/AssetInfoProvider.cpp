@@ -23,8 +23,10 @@
 	macro(Blueprint,    Blueprint,                       FColor(63, 127, 255),   "Blueprint") \
 	macro(Blueprint,    BlueprintGeneratedClass,         FColor(133, 173, 255),  "Blueprint Generated Class") \
 	macro(Blueprint,    CompiledBlueprintClass,          FColor(133, 173, 255),  "Compiled Blueprint Class") \
+	macro(BodySetup,    BodySetup,                       FColor::White,          "Body Setup") \
 	macro(Cinematics,   Cinematics,                      FColor::White,          "Cinematics") \
 	macro(Foliage,      Foliage,                         FColor::White,          "Foliage") \
+	macro(FontFace,     FontFace,                        FColor::White,          "FontFace") \
 	macro(FX,           FX,                              FColor::White,          "FX") \
 	macro(FX,           Niagara,                         FColor::White,          "Niagara System") \
 	macro(Gameplay,     Gameplay,                        FColor::White,          "Gameplay") \

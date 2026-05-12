@@ -14,20 +14,16 @@ namespace UE::Insights::ObjectProfiler
 
 class FObjectNode;
 class SObjectTableTreeView;
-class FClassObjectGroupNode;
 
-class FObjectGroupingByClassCategory : public FTreeNodeGrouping
+class FObjectGroupingByClass : public FTreeNodeGrouping
 {
-	INSIGHTS_DECLARE_RTTI(FObjectGroupingByClassCategory, FTreeNodeGrouping)
+	INSIGHTS_DECLARE_RTTI(FObjectGroupingByClass, FTreeNodeGrouping)
 
 public:
-	FObjectGroupingByClassCategory(TWeakPtr<SObjectTableTreeView> InTreeView);
-	virtual ~FObjectGroupingByClassCategory() override;
+	FObjectGroupingByClass(TWeakPtr<SObjectTableTreeView> InTreeView);
+	virtual ~FObjectGroupingByClass() override;
 
-	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
-
-	bool IsCategoryGrouping() const { return bIsCategoryGrouping; }
-	void SetCategoryGrouping(bool bOnOff);
+	virtual bool IsCategoryGrouping() const = 0;
 
 	bool ShouldHideObjectBaseClass() const { return bShouldHideObjectBaseClass; }
 	void SetShouldHideObjectBaseClass(bool bOnOff) { bShouldHideObjectBaseClass = bOnOff; }
@@ -35,14 +31,41 @@ public:
 	bool ShouldUpdateSegmentedBarGraph() const { return bShouldUpdateSegmentedBarGraph; }
 	void SetShouldUpdateSegmentedBarGraph(bool bOnOff) { bShouldUpdateSegmentedBarGraph = bOnOff; }
 
+	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
+
 private:
 	void UpdateSegmentedBarGraph(FTableTreeNode& ParentGroup) const;
 
 private:
 	TWeakPtr<SObjectTableTreeView> WeakObjectTableTreeView;
-	bool bIsCategoryGrouping = true;
 	bool bShouldHideObjectBaseClass = true;
 	bool bShouldUpdateSegmentedBarGraph = true;
+};
+
+class FObjectGroupingByClassCategory : public FObjectGroupingByClass
+{
+	INSIGHTS_DECLARE_RTTI(FObjectGroupingByClassCategory, FObjectGroupingByClass)
+
+public:
+	FObjectGroupingByClassCategory(TWeakPtr<SObjectTableTreeView> InTreeView);
+	virtual ~FObjectGroupingByClassCategory() override;
+
+	virtual bool IsCategoryGrouping() const override { return true; }
+
+private:
+};
+
+class FObjectGroupingByClassHierarchy : public FObjectGroupingByClass
+{
+	INSIGHTS_DECLARE_RTTI(FObjectGroupingByClassHierarchy, FObjectGroupingByClass)
+
+public:
+	FObjectGroupingByClassHierarchy(TWeakPtr<SObjectTableTreeView> InTreeView);
+	virtual ~FObjectGroupingByClassHierarchy() override;
+
+	virtual bool IsCategoryGrouping() const override { return false; }
+
+private:
 };
 
 class FClassObjectGroupNode : public FCustomTableTreeNode

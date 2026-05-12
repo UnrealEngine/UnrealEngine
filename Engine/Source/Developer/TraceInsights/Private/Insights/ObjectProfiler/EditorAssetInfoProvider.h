@@ -38,16 +38,16 @@ private:
 		FEditorAssetInfoCategory();
 		virtual ~FEditorAssetInfoCategory() = default;
 
-		virtual uint64 GetId() const override { return uint64(ClassName.GetComparisonIndex().ToUnstableInt()); }
+		virtual uint32 GetId() const override { return Id; }
 
 		virtual FText GetDisplayName() const override;
 		virtual FLinearColor GetColor() const override;
 		virtual const FSlateBrush* GetIcon() const override;
 
 	private:
-		FName ClassName;
-		TObjectPtr<const UAssetDefinition> Def;
-		//FAssetCategoryPath Path;
+		uint32 Id = ~0u;
+		TObjectPtr<const UAssetDefinition> Def = nullptr;
+		const FSlateBrush* Icon = nullptr;
 	};
 
 public:
@@ -81,8 +81,10 @@ protected:
 
 private:
 	FAssetRegistryModule& AssetRegistryModule;
-	mutable TMap<FName, FEditorAssetInfoCategory> Categories; // ClassName -> Category
+	mutable TArray<FEditorAssetInfoCategory> Categories;
 	FEditorAssetInfoCategory DefaultCategory;
+	mutable TMap<FName, uint32> CategoryByClassName;
+	mutable TMap<TObjectPtr<const UAssetDefinition>, uint32> CategoriesByDef;
 };
 
 } // namespace UE::Insights::ObjectProfiler
