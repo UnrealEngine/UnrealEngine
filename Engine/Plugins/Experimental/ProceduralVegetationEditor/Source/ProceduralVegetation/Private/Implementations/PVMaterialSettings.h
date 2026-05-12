@@ -44,11 +44,11 @@ struct FTrunkGenerationMaterialSetup
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName="Use Texture Setup",
-		Tooltip="When enabled, the Material and X Range for this generation are sourced automatically from the connected Texture Setup pin, matched by generation index."))
-	bool bDeriveFromTextureSetup = false;
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName="Use Trunk Texture Setup",
+		Tooltip="When enabled, the Material and X Range for this generation are sourced automatically from the connected Trunk Texture Setup pin, matched by generation index."))
+	bool bDeriveFromTrunkTextureSetup = false;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(EditCondition="!bDeriveFromTextureSetup", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category="Materials", meta=(EditCondition="!bDeriveFromTrunkTextureSetup", EditConditionHides))
 	TObjectPtr<UMaterialInterface> Material;
 
 	UPROPERTY(EditAnywhere, Category="Materials" , meta=(DisplayName = "Y Texture Mode", Tooltip="Projection/alignment mode along Y.\n\nChooses how textures are aligned or projected along the Y axis of the mesh (e.g., to align bark grain vertically on trunk and branches)."))
@@ -70,7 +70,7 @@ struct FTrunkGenerationMaterialSetup
 	float XOffsetRandom = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Materials", meta=(DisplayName = "X Range",
-		EditCondition="!bDeriveFromTextureSetup", EditConditionHides,
+		EditCondition="!bDeriveFromTrunkTextureSetup", EditConditionHides,
 		Tooltip="Limits horizontal coverage range.\n\nSets the portion of the mesh affected along the X axis, useful for restricting materials (e.g., moss/lichen) to a subsection."))
 	FFloatRange URange = FFloatRange(0,1);
 	

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVTextureSetup.h"
+#include "PVTrunkTextureSetup.h"
 #include "ImageUtils.h"
-#include "PVTextureSetupCS.h"
+#include "PVTrunkTextureSetupCS.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
@@ -14,14 +14,14 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/PackageName.h"
 #include "UObject/SavePackage.h"
-#include "Params//PVTextureSetupParams.h"
+#include "Params//PVTrunkTextureSetupParams.h"
 
-#define LOCTEXT_NAMESPACE "PVTextureSetup"
+#define LOCTEXT_NAMESPACE "PVTrunkTextureSetup"
 
-IMPLEMENT_GLOBAL_SHADER(FPVTextureSetupDilationCS, "/Plugins/Experimental/ProceduralVegetationEditor/PVTextureSetupCS.usf", "DilationCS", SF_Compute);
-IMPLEMENT_GLOBAL_SHADER(FPVTextureSetupScaleCS, "/Plugins/Experimental/ProceduralVegetationEditor/PVTextureSetupCS.usf", "ScaleCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FPVTrunkTextureSetupDilationCS, "/Plugins/Experimental/ProceduralVegetationEditor/PVTrunkTextureSetupCS.usf", "DilationCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FPVTrunkTextureSetupScaleCS, "/Plugins/Experimental/ProceduralVegetationEditor/PVTrunkTextureSetupCS.usf", "ScaleCS", SF_Compute);
 
-TArray<FString> FPVTextureSetupImplementation::GetChannels(const TArray<FPVTextureGenerationParams>& Array)
+TArray<FString> FPVTrunkTextureSetupImplementation::GetChannels(const TArray<FPVTextureGenerationParams>& Array)
 {
 	TArray<FString> Channels;
 
@@ -35,7 +35,7 @@ TArray<FString> FPVTextureSetupImplementation::GetChannels(const TArray<FPVTextu
 	return Channels;
 }
 
-UTexture* FPVTextureSetupImplementation::CreateTexture(int Width, int Height, bool bCanCreateUAV, FName Name)
+UTexture* FPVTrunkTextureSetupImplementation::CreateTexture(int Width, int Height, bool bCanCreateUAV, FName Name)
 {
 	UTextureRenderTarget2D* RenderTargetTexture = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), Name);
 	RenderTargetTexture->ClearColor = FColor::Black;
@@ -47,7 +47,7 @@ UTexture* FPVTextureSetupImplementation::CreateTexture(int Width, int Height, bo
 	return RenderTargetTexture;
 }
 
-TMap<FString, TObjectPtr<UTexture>> FPVTextureSetupImplementation::CreateTextures(int32 Resolution,const TArray<FString>& ChannelNames, const FString& AssetNamePrefix, bool bVirtualTextureStreaming)
+TMap<FString, TObjectPtr<UTexture>> FPVTrunkTextureSetupImplementation::CreateTextures(int32 Resolution,const TArray<FString>& ChannelNames, const FString& AssetNamePrefix, bool bVirtualTextureStreaming)
 {
 	TMap<FString, TObjectPtr<UTexture>> TextureSet;
 	for (const auto& ChannelName : ChannelNames)
@@ -60,7 +60,7 @@ TMap<FString, TObjectPtr<UTexture>> FPVTextureSetupImplementation::CreateTexture
 	return TextureSet;
 }
 
-FRHITexture* FPVTextureSetupImplementation::GetRHITexture(UTexture* Texture)
+FRHITexture* FPVTrunkTextureSetupImplementation::GetRHITexture(UTexture* Texture)
 {
 	if (UTextureRenderTarget2D* RenderTarget = Cast<UTextureRenderTarget2D>(Texture))
 	{
@@ -72,17 +72,18 @@ FRHITexture* FPVTextureSetupImplementation::GetRHITexture(UTexture* Texture)
 	
 		return Resource->GetRenderTargetTexture();
 	}
-
-	const FTextureResource* Resource = Texture->GetResource();
-	if (!Resource)
+	
+	if (Texture && Texture->GetResource())
 	{
-		return nullptr;
+		const FTextureResource* Resource = Texture->GetResource();
+		
+		return Resource->GetTexture2DRHI();
 	}
-
-	return Resource->GetTexture2DRHI();
+	
+	return nullptr;
 }
 
-FRDGTextureSRVRef FPVTextureSetupImplementation::GetTextureSRVRef(FRDGBuilder& GraphBuilder,UTexture* InputTexture,const TCHAR* Name)
+FRDGTextureSRVRef FPVTrunkTextureSetupImplementation::GetTextureSRVRef(FRDGBuilder& GraphBuilder,UTexture* InputTexture,const TCHAR* Name)
 {
 	FRHITexture* RHITexture = GetRHITexture(InputTexture);
 	TRefCountPtr<IPooledRenderTarget> InputRenderTarget = CreateRenderTarget(RHITexture, Name);
@@ -92,7 +93,7 @@ FRDGTextureSRVRef FPVTextureSetupImplementation::GetTextureSRVRef(FRDGBuilder& G
 	return InputTextureSRV;
 }
 
-FRDGTextureUAVRef FPVTextureSetupImplementation::GetTextureUAVRef(FRDGBuilder& GraphBuilder,UTexture* Texture,const TCHAR* Name)
+FRDGTextureUAVRef FPVTrunkTextureSetupImplementation::GetTextureUAVRef(FRDGBuilder& GraphBuilder,UTexture* Texture,const TCHAR* Name)
 {
 	FRHITexture* RHITexture = GetRHITexture(Texture);
 	
@@ -106,14 +107,14 @@ FRDGTextureUAVRef FPVTextureSetupImplementation::GetTextureUAVRef(FRDGBuilder& G
 	return TextureUAV;
 }
 
-void FPVTextureSetupImplementation::DilationPass(FRDGBuilder& GraphBuilder, float DilationFactor, float TileX, float TileY, UTexture* InputTexture, UTexture* OutputTexture)
+void FPVTrunkTextureSetupImplementation::DilationPass(FRDGBuilder& GraphBuilder, float DilationFactor, float TileX, float TileY, UTexture* InputTexture, UTexture* OutputTexture)
 {
 	float ScaleX = 1.0 - (DilationFactor * 2.0);
 	
 	FRDGTextureSRVRef InputTextureSRV = GetTextureSRVRef(GraphBuilder, InputTexture, TEXT("PVDilationInputTexture"));
 	FRDGTextureUAVRef RWOutputTextureUAV = GetTextureUAVRef(GraphBuilder, OutputTexture, TEXT("PVDilationOutputTexture"));
 		
-	FPVTextureSetupDilationCS::FParameters* Params = GraphBuilder.AllocParameters<FPVTextureSetupDilationCS::FParameters>();
+	FPVTrunkTextureSetupDilationCS::FParameters* Params = GraphBuilder.AllocParameters<FPVTrunkTextureSetupDilationCS::FParameters>();
 	Params->OffsetX = DilationFactor;
 	Params->ScaleX = ScaleX;
 	Params->TileX = TileX;
@@ -122,20 +123,20 @@ void FPVTextureSetupImplementation::DilationPass(FRDGBuilder& GraphBuilder, floa
 	Params->SourceSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap>::GetRHI();
 	Params->Target = RWOutputTextureUAV;
 	Params->TargetSize = FIntPoint(OutputTexture->GetSurfaceWidth(), OutputTexture->GetSurfaceHeight());
-	TShaderMapRef<FPVTextureSetupDilationCS> PVTextureSetupDilationCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FPVTrunkTextureSetupDilationCS> PVTrunkTextureSetupDilationCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(Params->TargetSize, FIntPoint(8,8));
 	//FIntVector DispatchCount(FMath::DivideAndRoundUp(Params->TargetSize.X, 8),FMath::DivideAndRoundUp(Params->TargetSize.Y, 8),1);
-	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVDilation"), PVTextureSetupDilationCS, Params, GroupCount);
+	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVDilation"), PVTrunkTextureSetupDilationCS, Params, GroupCount);
 	
 }
 
-void FPVTextureSetupImplementation::ScaleAndCombineTexturePass(FRDGBuilder& GraphBuilder, UTexture* TargetTexture, UTexture* InputTexture, const float WidthRatio, const float OffsetX, const FPVTextureGenerationParams& Generation)
+void FPVTrunkTextureSetupImplementation::ScaleAndCombineTexturePass(FRDGBuilder& GraphBuilder, UTexture* TargetTexture, UTexture* InputTexture, const float WidthRatio, const float OffsetX, const FPVTextureGenerationParams& Generation)
 {
 	FRDGTextureSRVRef InputTextureSRV = GetTextureSRVRef(GraphBuilder, InputTexture, TEXT("PVDilationInputTexture"));
 	FRDGTextureUAVRef RWOutputTextureUAV = GetTextureUAVRef(GraphBuilder, Cast<UTextureRenderTarget2D>(TargetTexture), TEXT("PVTrimSheetTexture"));
 		
-	FPVTextureSetupScaleCS::FParameters* Params = GraphBuilder.AllocParameters<FPVTextureSetupScaleCS::FParameters>();
+	FPVTrunkTextureSetupScaleCS::FParameters* Params = GraphBuilder.AllocParameters<FPVTrunkTextureSetupScaleCS::FParameters>();
 	Params->OffsetX = OffsetX;
 	Params->ScaleX = Generation.XScale / WidthRatio;
 	Params->TileX = Generation.BaseTileX;
@@ -144,14 +145,14 @@ void FPVTextureSetupImplementation::ScaleAndCombineTexturePass(FRDGBuilder& Grap
 	Params->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	Params->Target = RWOutputTextureUAV;
 	Params->TargetSize = FIntPoint(TargetTexture->GetSurfaceWidth(), TargetTexture->GetSurfaceHeight());
-	TShaderMapRef<FPVTextureSetupScaleCS> PVTextureSetupScaleCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FPVTrunkTextureSetupScaleCS> PVTrunkTextureSetupScaleCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(Params->TargetSize, FIntPoint(8,8));
 	//FIntVector DispatchCount(FMath::DivideAndRoundUp(Params->TargetSize.X, 8),FMath::DivideAndRoundUp(Params->TargetSize.Y, 8),1);
-	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVScale"), PVTextureSetupScaleCS, Params, GroupCount);
+	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVScale"), PVTrunkTextureSetupScaleCS, Params, GroupCount);
 }
 
-void FPVTextureSetupImplementation::AddChannelTextureToTextureSet(const float InOffsetX, const FPVTextureGenerationParams& Generation, const FPVTextureChannelParams& Channel, UTexture* Texture)
+void FPVTrunkTextureSetupImplementation::AddChannelTextureToTextureSet(const float InOffsetX, const FPVTextureGenerationParams& Generation, const FPVTextureChannelParams& Channel, UTexture* Texture)
 {
 	UTexture* ChannelTexture = Channel.Texture;
 	UTexture* DilatedTexture = CreateTexture(ChannelTexture->GetSurfaceWidth(), ChannelTexture->GetSurfaceHeight(), true, NAME_None);
@@ -169,7 +170,7 @@ void FPVTextureSetupImplementation::AddChannelTextureToTextureSet(const float In
 	FlushRenderingCommands();
 }
 
-void FPVTextureSetupImplementation::AddGenerationIntoChannel(const FString& ChannelName, UTexture* Texture, const FPVTextureSetupParams& Params)
+void FPVTrunkTextureSetupImplementation::AddGenerationIntoChannel(const FString& ChannelName, UTexture* Texture, const FPVTrunkTextureSetupParams& Params)
 {
 	float XOffset = 0.0f;
 	for (auto Generation : Params.Generations)
@@ -186,8 +187,8 @@ void FPVTextureSetupImplementation::AddGenerationIntoChannel(const FString& Chan
 	}
 }
 
-void FPVTextureSetupImplementation::AddGenerationIntoChannel(const TMap<FString, TObjectPtr<UTexture>>& Map,
-	const FPVTextureSetupParams& Params)
+void FPVTrunkTextureSetupImplementation::AddGenerationIntoChannel(const TMap<FString, TObjectPtr<UTexture>>& Map,
+	const FPVTrunkTextureSetupParams& Params)
 {
 	for (auto Pair : Map)
 	{
@@ -196,7 +197,7 @@ void FPVTextureSetupImplementation::AddGenerationIntoChannel(const TMap<FString,
 }
 
 
-FString FPVTextureSetupImplementation::NormalizeString(FString InString)
+FString FPVTrunkTextureSetupImplementation::NormalizeString(FString InString)
 {
 	InString = InString.ToLower();
 	InString.ReplaceInline(TEXT(" "), TEXT(""));
@@ -205,7 +206,7 @@ FString FPVTextureSetupImplementation::NormalizeString(FString InString)
 	return InString;
 }
 
-EPVTextureChannel FPVTextureSetupImplementation::GetTextureChannelFromString(const FString& InString)
+EPVTextureChannel FPVTrunkTextureSetupImplementation::GetTextureChannelFromString(const FString& InString)
 {
 	FString NormalizedString = NormalizeString(InString);
 
@@ -259,24 +260,24 @@ EPVTextureChannel FPVTextureSetupImplementation::GetTextureChannelFromString(con
 	return EPVTextureChannel::Custom;
 }
 
-TObjectPtr<UTexture> FPVTextureSetupImplementation::GetChannelTextureForMaterialParam(FPVTextureSetupInfo& TextureSetupInfo, const FString MaterialParamName)
+TObjectPtr<UTexture> FPVTrunkTextureSetupImplementation::GetChannelTextureForMaterialParam(FPVTrunkTextureSetupInfo& TrunkTextureSetupInfo, const FString MaterialParamName)
 {
 	EPVTextureChannel Channel = GetTextureChannelFromString(MaterialParamName);
 	FString ChannelName = StaticEnum<EPVTextureChannel>()->GetNameStringByValue((int64)Channel);
 
-	if (TextureSetupInfo.Channels.Contains(ChannelName))
+	if (TrunkTextureSetupInfo.Channels.Contains(ChannelName))
 	{
-		return TextureSetupInfo.Channels[ChannelName];
+		return TrunkTextureSetupInfo.Channels[ChannelName];
 	}
-	else if (TextureSetupInfo.Channels.Contains(MaterialParamName))
+	else if (TrunkTextureSetupInfo.Channels.Contains(MaterialParamName))
 	{
-		return TextureSetupInfo.Channels[MaterialParamName];
+		return TrunkTextureSetupInfo.Channels[MaterialParamName];
 	}
 
 	return nullptr;
 }
 
-void FPVTextureSetupImplementation::SetupMaterial(TObjectPtr<UMaterialInterface> Material, FPVTextureSetupInfo& TextureSetupInfo)
+void FPVTrunkTextureSetupImplementation::SetupMaterial(TObjectPtr<UMaterialInterface> Material, FPVTrunkTextureSetupInfo& TrunkTextureSetupInfo)
 {
 	TObjectPtr<UMaterialInstanceConstant> MaterialInstance = Cast<UMaterialInstanceConstant>(Material);
 	if (MaterialInstance)
@@ -289,7 +290,7 @@ void FPVTextureSetupImplementation::SetupMaterial(TObjectPtr<UMaterialInterface>
 
 		for (auto Info : Infos)
 		{
-			UTexture* Texture = GetChannelTextureForMaterialParam(TextureSetupInfo, Info.Name.ToString());
+			UTexture* Texture = GetChannelTextureForMaterialParam(TrunkTextureSetupInfo, Info.Name.ToString());
 			if (Texture)
 			{
 				MaterialInstance->SetTextureParameterValueEditorOnly(Info, Texture);
@@ -302,13 +303,13 @@ void FPVTextureSetupImplementation::SetupMaterial(TObjectPtr<UMaterialInterface>
 #endif
 	}
 	
-	TextureSetupInfo.Material = Material;
+	TrunkTextureSetupInfo.Material = Material;
 }
 
-void FPVTextureSetupImplementation::CreateTrimSheetTexture( FPVTextureSetupParams& Params, FPVTextureSetupInfo& TextureSetupInfo)
+void FPVTrunkTextureSetupImplementation::CreateTrimSheetTexture( FPVTrunkTextureSetupParams& Params, FPVTrunkTextureSetupInfo& TrunkTextureSetupInfo)
 {
-	TextureSetupInfo.Channels.Empty();
-	TextureSetupInfo.GenerationUVs.Empty();
+	TrunkTextureSetupInfo.Channels.Empty();
+	TrunkTextureSetupInfo.GenerationUVs.Empty();
 	//Create one texture per Channel with given Resolution
 	int32 Resolution = static_cast<int32>(Params.Resolution);
 	TArray<FString> Channels = GetChannels(Params.Generations);
@@ -325,19 +326,19 @@ void FPVTextureSetupImplementation::CreateTrimSheetTexture( FPVTextureSetupParam
 		UV.OffsetXStart = PreviousOffsetX + DilationFactor;
 		UV.OffsetXEnd = PreviousOffsetX + (Scale - DilationFactor);
 		UV.DilationFactor = DilationFactor;
-		TextureSetupInfo.GenerationUVs.Add(UV);
+		TrunkTextureSetupInfo.GenerationUVs.Add(UV);
 		PreviousOffsetX += Scale;
 	}
 	
-	TextureSetupInfo.Channels = MoveTemp(TextureSet);
-	TextureSetupInfo.Resolution = Resolution;
+	TrunkTextureSetupInfo.Channels = MoveTemp(TextureSet);
+	TrunkTextureSetupInfo.Resolution = Resolution;
 
-	SetupMaterial(Params.Material, TextureSetupInfo);
+	SetupMaterial(Params.Material, TrunkTextureSetupInfo);
 
-	TextureSetupInfo.PreviewChannelName = StaticEnum<EPVTextureChannel>()->GetNameStringByValue((int64)Params.PreviewChannel);
+	TrunkTextureSetupInfo.PreviewChannelName = StaticEnum<EPVTextureChannel>()->GetNameStringByValue((int64)Params.PreviewChannel);
 }
 
-UTexture2D* FPVTextureSetupImplementation::ConvertRenderTargetToTexture2D(UTextureRenderTarget2D* InRenderTarget, const FString& Path, FString& OutError)
+UTexture2D* FPVTrunkTextureSetupImplementation::ConvertRenderTargetToTexture2D(UTextureRenderTarget2D* InRenderTarget, const FString& Path, FString& OutError)
 {
 	if (!InRenderTarget)
 	{

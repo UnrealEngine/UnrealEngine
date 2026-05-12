@@ -29,7 +29,7 @@
 #include "DataTypes/PVMeshData.h"
 #include "Params/PVExportParams.h"
 #include "Params/PVImportStaticMeshParams.h"
-#include "Nodes/PVTextureSetupSettings.h"
+#include "Nodes/PVTrunkTextureSetupSettings.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -44,7 +44,7 @@
 #include "Customizations/PVGrowerSettingsCustomization.h"
 #include "Customizations/PVImportStaticMeshParamsCustomization.h"
 #include "Customizations/PVLoopDebugStepperCustomization.h"
-#include "Customizations/PVTextureSetupSettingsCustomization.h"
+#include "Customizations/PVTrunkTextureSetupSettingsCustomization.h"
 
 #include "Helpers/PVUtilities.h"
 
@@ -81,7 +81,7 @@ void FProceduralVegetationEditorModule::StartupModule()
 	PropertyEditor.RegisterCustomPropertyTypeLayout(FLoopDebugStepper::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVLoopDebugStepperCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVImportStaticMeshParams::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVImportStaticMeshParamsCustomization::MakeInstance));
 
-	PropertyEditor.RegisterCustomClassLayout(UPVTextureSetupSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVTextureSetupSettingsCustomization::MakeInstance));
+	PropertyEditor.RegisterCustomClassLayout(UPVTrunkTextureSetupSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVTrunkTextureSetupSettingsCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomClassLayout(UPVGrowerSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVGrowerSettingsCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomClassLayout(UPVGrowerBaseSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVGrowerSettingsCustomization::MakeInstance));
 	
@@ -104,7 +104,7 @@ void FProceduralVegetationEditorModule::ShutdownModule()
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName());
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FLoopDebugStepper::StaticStruct()->GetFName());
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVImportStaticMeshParams::StaticStruct()->GetFName());
-			PropertyEditor->UnregisterCustomClassLayout(UPVTextureSetupSettings::StaticClass()->GetFName());
+			PropertyEditor->UnregisterCustomClassLayout(UPVTrunkTextureSetupSettings::StaticClass()->GetFName());
 			PropertyEditor->UnregisterCustomClassLayout(UPVGrowerSettings::StaticClass()->GetFName());
 			PropertyEditor->UnregisterCustomClassLayout(UPVGrowerBaseSettings::StaticClass()->GetFName());
 		}

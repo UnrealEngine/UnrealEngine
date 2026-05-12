@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVTextureSetupSettingsCustomization.h"
+#include "PVTrunkTextureSetupSettingsCustomization.h"
 
 #include "ClassIconFinder.h"
 #include "DetailWidgetRow.h"
@@ -11,18 +11,18 @@
 
 #include "AssetRegistry/IAssetRegistry.h"
 
-#include "Nodes/PVTextureSetupSettings.h"
+#include "Nodes/PVTrunkTextureSetupSettings.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 
-#define LOCTEXT_NAMESPACE "PVTextureSetupSettingsCustomization"
+#define LOCTEXT_NAMESPACE "PVTrunkTextureSetupSettingsCustomization"
 
-TSharedRef<IDetailCustomization> FPVTextureSetupSettingsCustomization::MakeInstance()
+TSharedRef<IDetailCustomization> FPVTrunkTextureSetupSettingsCustomization::MakeInstance()
 {
-	return MakeShareable(new FPVTextureSetupSettingsCustomization());
+	return MakeShareable(new FPVTrunkTextureSetupSettingsCustomization());
 }
 
-void FPVTextureSetupSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+void FPVTrunkTextureSetupSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	SelectedSettings.Empty();
 	
@@ -36,7 +36,7 @@ void FPVTextureSetupSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder
 
 	for (const TWeakObjectPtr<UObject>& Object : ObjectsBeingCustomized)
 	{
-		UPVTextureSetupSettings* Settings = Cast<UPVTextureSetupSettings>(Object.Get());
+		UPVTrunkTextureSetupSettings* Settings = Cast<UPVTrunkTextureSetupSettings>(Object.Get());
 		if (ensure(Settings))
 		{
 			SelectedSettings.Add(Settings);
@@ -54,8 +54,8 @@ void FPVTextureSetupSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder
 			.Padding(4.0f)
 			[
 				SNew(SButton)
-				.OnClicked(this, &FPVTextureSetupSettingsCustomization::OnBakeTexturesClicked)
-				.IsEnabled_Raw(this, &FPVTextureSetupSettingsCustomization::BakeTexturesButtonEnabled)
+				.OnClicked(this, &FPVTrunkTextureSetupSettingsCustomization::OnBakeTexturesClicked)
+				.IsEnabled_Raw(this, &FPVTrunkTextureSetupSettingsCustomization::BakeTexturesButtonEnabled)
 				[
 					SNew(STextBlock)
 					.Font(IDetailLayoutBuilder::GetDetailFont())
@@ -66,9 +66,9 @@ void FPVTextureSetupSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder
 	}
 }
 
-bool FPVTextureSetupSettingsCustomization::BakeTexturesButtonEnabled() const
+bool FPVTrunkTextureSetupSettingsCustomization::BakeTexturesButtonEnabled() const
 {
-	UPVTextureSetupSettings* Settings = !SelectedSettings.IsEmpty() ? SelectedSettings[0].Get() : nullptr;
+	UPVTrunkTextureSetupSettings* Settings = !SelectedSettings.IsEmpty() ? SelectedSettings[0].Get() : nullptr;
 	if (Settings)
 	{
 		return !Settings->GetTextureBaked();
@@ -77,9 +77,9 @@ bool FPVTextureSetupSettingsCustomization::BakeTexturesButtonEnabled() const
 	return true;
 }
 
-FReply FPVTextureSetupSettingsCustomization::OnBakeTexturesClicked()
+FReply FPVTrunkTextureSetupSettingsCustomization::OnBakeTexturesClicked()
 {
-	UPVTextureSetupSettings* Settings = !SelectedSettings.IsEmpty() ? SelectedSettings[0].Get() : nullptr;
+	UPVTrunkTextureSetupSettings* Settings = !SelectedSettings.IsEmpty() ? SelectedSettings[0].Get() : nullptr;
 
 	if (!Settings || !IsValid(Settings))
 	{

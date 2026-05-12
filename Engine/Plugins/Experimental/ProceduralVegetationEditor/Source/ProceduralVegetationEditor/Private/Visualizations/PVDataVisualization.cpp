@@ -26,7 +26,7 @@
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrafterPaletteData.h"
 #include "DataTypes/PVPlantProfileData.h"
-#include "DataTypes/PVTextureSetupData.h"
+#include "DataTypes/PVTrunkTextureSetupData.h"
 
 #include "DebugVisualization/PVDebugVisualizer.h"
 
@@ -735,7 +735,7 @@ void FPVDataVisualization::SeedRenderer(const UPVData* Data, const FManagedArray
 void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
 	FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
-	const UPVTextureSetupData* TextureData = Cast<UPVTextureSetupData>(Data);
+	const UPVTrunkTextureSetupData* TextureData = Cast<UPVTrunkTextureSetupData>(Data);
 	if (!ensure(TextureData))
 	{
 		UE_LOGF(LogProceduralVegetationDataVisualization, Warning, "Cannot visualize Textures, Texture Data is not valid.");
@@ -745,7 +745,7 @@ void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedA
 	const TObjectPtr<UStaticMeshComponent> StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 	StaticMeshComponent->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
 
-	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/Materials/M_TextureSetup.M_TextureSetup"));
+	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/Materials/M_TrunkTextureSetup.M_TrunkTextureSetup"));
 
 	if (Material)
 	{
@@ -753,10 +753,10 @@ void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedA
 
 		if (DynamicMaterial)
 		{
-			FString ChannelToPreview = TextureData->TextureSetupInfo.PreviewChannelName;
-			if (TextureData->TextureSetupInfo.Channels.Contains(ChannelToPreview))
+			FString ChannelToPreview = TextureData->TrunkTextureSetupInfo.PreviewChannelName;
+			if (TextureData->TrunkTextureSetupInfo.Channels.Contains(ChannelToPreview))
 			{
-				DynamicMaterial->SetTextureParameterValue(TEXT("PreviewTexture"), TextureData->TextureSetupInfo.Channels[ChannelToPreview]);
+				DynamicMaterial->SetTextureParameterValue(TEXT("PreviewTexture"), TextureData->TrunkTextureSetupInfo.Channels[ChannelToPreview]);
 			}
 	
 			StaticMeshComponent->SetMaterial(0, DynamicMaterial);
@@ -782,9 +782,9 @@ void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedA
 	float Generation = 0;
 	float PreviousEnd = 0;
 	constexpr float Scale = 1000;
-	const int NumGenerations = TextureData->TextureSetupInfo.GenerationUVs.Num();
+	const int NumGenerations = TextureData->TrunkTextureSetupInfo.GenerationUVs.Num();
 	
-	for (auto GenerationUV : TextureData->TextureSetupInfo.GenerationUVs)
+	for (auto GenerationUV : TextureData->TrunkTextureSetupInfo.GenerationUVs)
 	{
 		float DilationFactor = (GenerationUV.OffsetXStart * Scale) - PreviousEnd;
 		const FLinearColor Color = PV::Utilities::GetRandomHueColor(NumGenerations > 0 ? Generation / static_cast<float>(NumGenerations) : Generation);
@@ -805,7 +805,7 @@ void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedA
 		);
 
 		float OverflowValue = GenerationUV.GetOverflowValue();
-		int Pixels = static_cast<int>( OverflowValue * static_cast<float>(TextureData->TextureSetupInfo.Resolution));
+		int Pixels = static_cast<int>( OverflowValue * static_cast<float>(TextureData->TrunkTextureSetupInfo.Resolution));
 		FString LegendString = OverflowValue > 0 ? FString::Printf(TEXT("Generation %i Overflow by %i pixels."), static_cast<int>(Generation + 1), Pixels)
 		: FString::Printf(TEXT("Generation %i"), static_cast<int>(Generation + 1));
 

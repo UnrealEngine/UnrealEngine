@@ -4,12 +4,12 @@
 #include "CoreMinimal.h"
 #include "RenderGraphBuilder.h"
 #include "TextureResource.h"
-#include "DataTypes/PVTextureSetupData.h"
+#include "DataTypes/PVTrunkTextureSetupData.h"
 #include "Materials/MaterialInstance.h"
-#include "PVTextureSetupParams.generated.h"
+#include "PVTrunkTextureSetupParams.generated.h"
 
 UENUM()
-enum class EPVTextureSetupMode : uint8
+enum class EPVTrunkTextureSetupMode : uint8
 {
 	TextureCreate UMETA(DisplayName="Texture Create"),
 	TextureLoad   UMETA(DisplayName="Texture Load"),
@@ -84,12 +84,12 @@ struct FPVTextureGenerationParams
 };
 
 USTRUCT()
-struct FPVTextureSetupParams
+struct FPVTrunkTextureSetupParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category=TextureSetup, meta=(Tooltip="Texture Create: configure and bake textures to disk.\nTexture Load: use previously baked textures from the bake folder."))
-	EPVTextureSetupMode Mode = EPVTextureSetupMode::TextureCreate;
+	UPROPERTY(EditAnywhere, Category=TrunkTextureSetup, meta=(Tooltip="Texture Create: configure and bake textures to disk.\nTexture Load: use previously baked textures from the bake folder."))
+	EPVTrunkTextureSetupMode Mode = EPVTrunkTextureSetupMode::TextureCreate;
 
 	UPROPERTY(EditAnywhere, Category= "Baked Textures")
 	FString AssetNamePrefix;
@@ -97,19 +97,19 @@ struct FPVTextureSetupParams
 	UPROPERTY(EditAnywhere, Category= "Baked Textures", meta=(ContentDir, RelativeToGameDir, ToolTip="Select a folder from content browser to save the baked textures."))
 	FDirectoryPath BakeTextureFolder;
 
-	UPROPERTY(EditAnywhere, Category= "Baked Textures", meta=(EditCondition="Mode == EPVTextureSetupMode::TextureCreate", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category= "Baked Textures", meta=(EditCondition="Mode == EPVTrunkTextureSetupMode::TextureCreate", EditConditionHides))
 	bool bVirtualTexture = false;
 
 	UPROPERTY(EditAnywhere, Category= NoCategory)
 	TObjectPtr<UMaterialInstance> Material;
 
-	UPROPERTY(EditAnywhere, Category=TextureSetup, meta=(EditCondition="Mode == EPVTextureSetupMode::TextureCreate", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category=TrunkTextureSetup, meta=(EditCondition="Mode == EPVTrunkTextureSetupMode::TextureCreate", EditConditionHides))
 	EPVTextureChannel PreviewChannel = EPVTextureChannel::BaseColor;
 
-	UPROPERTY(EditAnywhere, Category=TextureSetup, meta=(EditCondition="Mode == EPVTextureSetupMode::TextureCreate", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category=TrunkTextureSetup, meta=(EditCondition="Mode == EPVTrunkTextureSetupMode::TextureCreate", EditConditionHides))
 	EPVTextureResolution Resolution = EPVTextureResolution::Resolution1024;
 
-	UPROPERTY(EditAnywhere, Category=TextureSetup, meta=(EditCondition="Mode == EPVTextureSetupMode::TextureCreate", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category=TrunkTextureSetup, meta=(EditCondition="Mode == EPVTrunkTextureSetupMode::TextureCreate", EditConditionHides))
 	TArray<FPVTextureGenerationParams> Generations;
 
 	void LoadGenerationChannelTexture(int GenerationIndex, int ChannelIndex);

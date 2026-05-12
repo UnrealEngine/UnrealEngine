@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PVData.h"
-#include "PVTextureSetupData.generated.h"
+#include "PVTrunkTextureSetupData.generated.h"
 
 class UMaterialInterface;
 class UTexture;
@@ -41,7 +41,7 @@ struct FPVGenerationUVRange
 };
 
 USTRUCT()
-struct FPVTextureSetupInfo
+struct FPVTrunkTextureSetupInfo
 {
 	GENERATED_BODY()
 
@@ -64,7 +64,7 @@ struct FPVTextureSetupInfo
 };
 
 USTRUCT()
-struct FPVDataTypeInfoTextureSetup : public FPCGDataTypeInfo
+struct FPVDataTypeInfoTrunkTextureSetup : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
@@ -77,15 +77,15 @@ struct FPVDataTypeInfoTextureSetup : public FPCGDataTypeInfo
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVTextureSetupData : public UPVData
+class UPVTrunkTextureSetupData : public UPVData
 {
 	GENERATED_BODY()
 
 public:
 	UPROPERTY()
-	FPVTextureSetupInfo TextureSetupInfo;
+	FPVTrunkTextureSetupInfo TrunkTextureSetupInfo;
 	//~ Begin UPCGData interface
-	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoTextureSetup)
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoTrunkTextureSetup)
 
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	
