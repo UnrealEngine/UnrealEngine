@@ -223,7 +223,11 @@ namespace uba
 
 		bool ExtractSymbolsFromObjectFile(ProcessImpl& process, const CloseFileMessage& msg, const tchar* fileName, u64 fileSize);
 		bool DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint);
-		
+
+		#if PLATFORM_LINUX
+		bool TryPatchBinary(StringBufferBase& out, StringView in);
+		#endif
+
 		void TraceWrittenFile(u32 processId, const StringView& file, u64 size = 0);
 
 		void RunDependencyCrawler(ProcessImpl& process);
@@ -390,6 +394,12 @@ namespace uba
 		DependencyCrawler m_dependencyCrawler;
 
 		SearchPathCache m_searchPathCache;
+
+		#if PLATFORM_LINUX
+		Futex m_patchedBinariesLock;
+		struct PatchedBinary { CasKey key; Futex lock; bool handled = false; };
+		UnorderedMap<TString, PatchedBinary> m_patchedBinaries;
+		#endif
 
 		friend class ProcessImpl;
 		friend struct WrittenFile;

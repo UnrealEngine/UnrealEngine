@@ -1178,8 +1178,13 @@ namespace uba
 		// handled later (Session::PrepareProcess locally; UbaSessionServer
 		// on the agent-mode path before shipping the binary to a client).
 		#if PLATFORM_LINUX
-		if (isLinuxBinary && RequiresPatching(m_logger, temp3.data))
-			return true;
+		{
+			FileAccessor sourceFile(m_logger, temp3.data);
+			if (!sourceFile.OpenMemoryRead())
+				return false;
+			if (BinaryRequiresPatching(m_logger, temp3, sourceFile.GetData(), sourceFile.GetSize()))
+				return true;
+		}
 		#endif
 
 		StringBuffer<> errorStr;
@@ -2362,21 +2367,8 @@ namespace uba
 		// unaffected. Dynamic binaries fall through and take the normal
 		// LD_PRELOAD path.
 		#if PLATFORM_LINUX
-		if (process.m_detourEnabled && RequiresPatching(m_logger, startInfo.application))
-		{
-			StringBuffer<> stubPath;
-			if (!GetDirectoryOfCurrentModule(m_logger, stubPath))
-				return m_logger.Error(TC("Failed to resolve stub blob directory"));
-			stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
-
-			StringBuffer<> patchedApp;
-			patchedApp.Append(startInfo.application).Append(TCV(".uba"));
-
-			if (!PatchStaticBinary(m_logger, startInfo.application, patchedApp.data, stubPath.data))
-				return m_logger.Error(TC("Failed to produce static-detoured copy of %s"), startInfo.application);
-
-			outRealApplication.Clear().Append(patchedApp);
-		}
+		if (process.m_detourEnabled && !TryPatchBinary(outRealApplication, startInfo.applicationStr))
+			return false;
 		#endif
 
 		if (!isChild && !m_runningRemote && m_readIntermediateFilesCompressed && m_allowLinkDependencyCrawler)
@@ -3837,6 +3829,59 @@ namespace uba
 
 		return rootsEntry.roots.NormalizeString<char>(m_logger, (const char*)sourceData, sourceSize, handleString, true, hint);
 	}
+
+#if PLATFORM_LINUX
+	bool Session::TryPatchBinary(StringBufferBase& out, StringView in)
+	{
+		SCOPED_FUTEX(m_patchedBinariesLock, lookupLock);
+		auto insres = m_patchedBinaries.try_emplace(in.ToString());
+		PatchedBinary& binary = insres.first->second;
+		lookupLock.Leave();
+
+		SCOPED_FUTEX(binary.lock, lock);
+
+		if (binary.handled)
+		{
+			lock.Leave();
+			if (binary.key != CasKey())
+				out.Clear().Append(m_sessionDir).Append(TCV("bin/1111/")).Append(CasKeyString(binary.key));
+			return true;
+		}
+		binary.handled = true;
+
+		StringBuffer<> temp;
+		temp.Append(m_sessionDir).Append(TCV("bin/1111/"));
+		if (!m_storage.CreateDirectory(temp.data))
+			return false;
+
+		FileAccessor sourceFile(m_logger, in.CheckTerminated());
+		if (!sourceFile.OpenMemoryRead())
+			return false;
+
+		if (!BinaryRequiresPatching(m_logger, in, sourceFile.GetData(), sourceFile.GetSize()))
+			return true;
+
+		StringBuffer<> stubPath;
+		if (!GetDirectoryOfCurrentModule(m_logger, stubPath))
+			return m_logger.Error(TC("Failed to resolve stub blob directory"));
+		stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
+
+
+		CasKey key = CalculateCasKey(sourceFile.GetData(), sourceFile.GetSize(), false, &m_workManager, in.data);
+		if (key == CasKey())
+			return false;
+
+		temp.Append(CasKeyString(key));
+
+		if (!PatchStaticBinary(m_logger, in, sourceFile.GetData(), sourceFile.GetSize(), temp, stubPath))
+			return m_logger.Error(TC("Failed to produce static-detoured copy of %.*s"), in.count, in.data);
+
+		binary.key = key;
+
+		out.Clear().Append(temp);
+		return true;
+	}
+#endif
 
 	void Session::TraceWrittenFile(u32 processId, const StringView& file, u64 size)
 	{

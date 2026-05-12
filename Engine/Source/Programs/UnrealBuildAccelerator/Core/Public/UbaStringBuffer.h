@@ -135,6 +135,8 @@ namespace uba
 		StringView SubStr(u32 startOffset, u32 length) const { return StringView(data + startOffset, length); }
 		StringView Trim();
 
+		const tchar* CheckTerminated() const;
+
 		TString ToString() const { return TString(data, data + count); }
 
 		bool Parse(u64& out) const;
