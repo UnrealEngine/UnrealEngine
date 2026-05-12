@@ -165,6 +165,7 @@ bool FFastGeoComponent::IsRenderStateDirty() const
 
 void FFastGeoComponent::MarkRenderStateDirty(bool bEvenIfNotCreated)
 {
+	check(IsInGameThread());
 	if ((IsRenderStateCreated() || IsRenderStateDelayed() || bEvenIfNotCreated) && !IsRenderStateDirty())
 	{
 		bRenderStateDirty = true;

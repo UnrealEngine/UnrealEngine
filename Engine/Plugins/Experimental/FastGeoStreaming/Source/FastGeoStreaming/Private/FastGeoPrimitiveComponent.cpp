@@ -655,8 +655,7 @@ bool FFastGeoPrimitiveComponent::UsePSOPrecacheFallbackMaterial() const
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	// Skip fallback material during blocking wait -- force real material creation.
-	// GetWorld() is guaranteed valid during CreateSceneProxy -- the container initiated this work.
-	if (GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion())
+	if (GetOwnerContainer()->GetWorldSubsystem()->IsWaitingForCompletion())
 	{
 		return false;
 	}
@@ -680,8 +679,7 @@ bool FFastGeoPrimitiveComponent::CheckPSOPrecachingAndBoostPriority(EPSOPrecache
 	// skip the PSO delay check to create proxies immediately regardless of PSO compilation
 	// state. GT is blocked and PSO callbacks cannot fire, so we force proxy creation to
 	// match the AddToWorld contract (all proxies created when blocking completes).
-	// GetWorld() is guaranteed valid during CreateSceneProxy -- the container initiated this work.
-	if (GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion())
+	if (GetOwnerContainer()->GetWorldSubsystem()->IsWaitingForCompletion())
 	{
 		return false;
 	}

@@ -361,6 +361,11 @@ FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxy(EScenePr
 	check(StaticMesh);
 	check(StaticMesh->GetRenderData());
 	check(StaticMesh->GetRenderData()->IsInitialized());
+	// IsCompiling() reads UStaticMesh state mutated on GT during async compile workflows. This
+	// read is safe by configuration gating: cooked builds compile-out async compile entirely
+	// (!WITH_EDITOR), and Editor builds disable IsAsyncRenderWorkAllowed so workers run under
+	// FTaskTagScope(EParallelGameThread) with GT blocked. Flipping either gate would re-open
+	// a race here.
 	check(!StaticMesh->IsCompiling());
 
 	if (OutError)

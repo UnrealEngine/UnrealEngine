@@ -536,6 +536,12 @@ void UFastGeoContainer::Unregister()
 	RegistrationTargetState = ERegistrationTargetState::Unregistered;
 	ApplyRegistrationTargetState();
 
+	// Tick is invoked with bShouldWaitForCompletion=false so Unregister returns
+	// without blocking GT. Any in-flight async work is expected to be driven to
+	// completion by the world subsystem's per-frame Tick. Callers outside the
+	// subsystem-driven flow must explicitly drive Tick() until HasAnyPendingTasks()
+	// returns false (or call Tick(/*bWaitForCompletion=*/true)) to avoid stalling
+	// the unregister transition.
 	if (HasAnyPendingTasks())
 	{
 		Tick();

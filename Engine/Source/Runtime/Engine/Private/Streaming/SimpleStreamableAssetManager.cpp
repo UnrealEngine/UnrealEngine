@@ -142,6 +142,11 @@ void FSimpleStreamableAssetManager::ProcessFallbackRegistrations_GameThread()
 
 		check(IsInGameThread());
 		check(Instance != nullptr);
+		// ExtractAll drains the entire FallbackComponentRegistration queue each frame; there is
+		// currently no per-frame cap. A burst of RecreateRenderState across many components
+		// (e.g., level streaming, material reload, or PSO fallback recreate flushes) is handled
+		// in a single GT batch rather than time-sliced. If this becomes a hitch source, introduce
+		// a per-frame cap with leftover entries re-pushed for the next tick.
 		TArray<FFallbackEntry> FallbackEntries;
 		Instance->FallbackComponentRegistration.ExtractAll(FallbackEntries);
 
@@ -222,7 +227,7 @@ void FSimpleStreamableAssetManager::UnregisterAsset(UStreamableRenderAsset* InAs
 	Instance->RemovedAssetsRecords.Push(FRemovedAssetRecord{
 		.AssetHandle = CapturedHandle
 #if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
-		, .DebugStreamableRenderAsset = InAsset
+		, .DebugStreamableRenderAsset = reinterpret_cast<UPTRINT>(InAsset)
 #endif
 	});
 }
@@ -444,6 +449,12 @@ void FSimpleStreamableAssetManager::Unregister(IPrimitiveComponent* ComponentInt
 	{
 		return;
 	}
+	// Render-thread BatchRemovePrimitives commands can pump after Shutdown has cleared Instance;
+	// drop the unregister rather than dereferencing the null manager.
+	if (!Instance)
+	{
+		return;
+	}
 	check(SceneProxy);
 
 	UPrimitiveComponent* PrimitiveComponent = ComponentInterface ? ComponentInterface->GetUObject<UPrimitiveComponent>() : nullptr;
@@ -581,7 +592,10 @@ void FSimpleStreamableAssetManager::UpdateLastRenderTime(const FPrimitiveScenePr
 void FSimpleStreamableAssetManager::GetAssetReferenceBounds_Impl(const UStreamableRenderAsset* Asset, TArray<FBox>& AssetBoxes) const
 {
 	const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
-	check(AssetHandle.IsValid());
+	if (!AssetHandle.IsValid())
+	{
+		return;
+	}
 	const int32 AssetIndex = GetAssetRegistrationIndex(AssetHandle);
 
 	if (AssetIndex != INDEX_NONE)
@@ -999,7 +1013,7 @@ void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FReg
 
 		ObjectAssets.Add(FAssetRecord{ .AssetHandle = RegisteredAsset.AssetHandle, .AssetElementIndex = AssetElementIndex
 #if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
-			, .DebugStreamableRenderAsset = RenderAsset
+			, .DebugStreamableRenderAsset = reinterpret_cast<UPTRINT>(RenderAsset)
 #endif
 			});
 	}

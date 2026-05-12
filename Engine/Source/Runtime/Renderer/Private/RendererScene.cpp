@@ -1448,8 +1448,6 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 	
 		checkf(!Primitive->IsUnreachable(), TEXT("%s"), *Primitive->GetFullName());
 
-		const float WorldTime = GetWorld()->GetTimeSeconds();
-
 		FPrimitiveSceneProxy* PrimitiveSceneProxy  = nullptr;
 
 		if (Primitive->GetPrimitiveComponentInterface() && !Primitive->GetSceneProxy())

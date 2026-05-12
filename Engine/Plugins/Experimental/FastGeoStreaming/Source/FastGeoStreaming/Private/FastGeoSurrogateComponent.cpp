@@ -140,7 +140,6 @@ const FCollisionResponseContainer& UFastGeoSurrogateComponent::GetCollisionRespo
 void UFastGeoSurrogateComponent::RegisterBodyInstances(const TArray<FBodyInstance*>& InBodyInstances)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoSurrogateComponent::RegisterBodyInstances);
-	check(RegisteredBodyInstanceCount == 0);
 	check(IndexToBodyInstance.IsEmpty());
 	check(!IsPhysicsStateCreated());
 	IndexToBodyInstance.SetNumZeroed(InBodyInstances.Num());
@@ -175,7 +174,6 @@ void UFastGeoSurrogateComponent::UnregisterBodyInstances()
 		DestroyPhysicsState();
 	}
 
-	RegisteredBodyInstanceCount = 0;
 	IndexToBodyInstance.Reset();
 }
 

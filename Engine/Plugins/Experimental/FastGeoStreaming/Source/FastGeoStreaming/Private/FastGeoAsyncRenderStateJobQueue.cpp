@@ -10,12 +10,12 @@
 FFastGeoAsyncRenderStateJobQueue::FFastGeoAsyncRenderStateJobQueue(FSceneInterface* InScene)
 	: Scene(InScene)
 {
-	Scene->GetWorld()->OnAllLevelsChanged().AddRaw(this, &FFastGeoAsyncRenderStateJobQueue::OnUpdateLevelStreamingDone);
+	OnAllLevelsChangedHandle = Scene->GetWorld()->OnAllLevelsChanged().AddLambda([this]() { OnUpdateLevelStreamingDone(); });
 }
 
 FFastGeoAsyncRenderStateJobQueue::~FFastGeoAsyncRenderStateJobQueue()
 {
-	Scene->GetWorld()->OnAllLevelsChanged().RemoveAll(this);
+	Scene->GetWorld()->OnAllLevelsChanged().Remove(OnAllLevelsChangedHandle);
 	Launch();
 	WaitForAsyncTasksExecution();
 	OnAsyncTasksExecuted();
