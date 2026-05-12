@@ -135,7 +135,7 @@ USplineModifier::USplineModifier()
 
 USplineModifier::~USplineModifier()
 {
-	UnregisterSplineTransactedDelegate();
+	UnregisterSplineDelegates();
 }
 
 void USplineModifier::PreEditChange(FProperty* InPropertyAboutToChange)
@@ -165,6 +165,12 @@ void USplineModifier::PostEditChangeProperty(FPropertyChangedEvent& InPropertyCh
 		|| InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(USplineModifier, SplinePolygonErrorTolerance))
 	{
 		CurrentCachedData.Reset();
+	}
+	else if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(USplineModifier, SplinePtr))
+	{
+		// Handle when the bound spline component is changed; note RegisterSplineDelegates handles unregistering any previously bound spline as well
+		CurrentCachedData.Reset();
+		RegisterSplineDelegates();
 	}
 }
 
@@ -201,13 +207,13 @@ void USplineModifier::InitializeModifier()
 
 	if (TemplateSplineComponentName.IsEmpty())
 	{
-		RegisterSplineTransactedDelegate();
+		RegisterSplineDelegates();
 		return;
 	}
 
 	if (SplinePtr.IsValid() && SplinePtr->GetName() == TemplateSplineComponentName)
 	{
-		RegisterSplineTransactedDelegate();
+		RegisterSplineDelegates();
 		return;
 	}
 
@@ -222,18 +228,18 @@ void USplineModifier::InitializeModifier()
 			if ((SplineComponent->GetName() == TemplateSplineComponentName) && (SplineComponent->GetOwner() == GetOwner()))
 			{
 				SetSplineComponent(SplineComponent);
-				// SetSplineComponent calls RegisterSplineTransactedDelegate
+				// SetSplineComponent calls RegisterSplineDelegates
 				return;
 			}
 		}
 	}
 
-	RegisterSplineTransactedDelegate();
+	RegisterSplineDelegates();
 }
 
 void USplineModifier::UninitializeModifier()
 {
-	UnregisterSplineTransactedDelegate();
+	UnregisterSplineDelegates();
 
 	if (EdgeFalloffCurve && EdgeFalloffUpdateHandle.IsValid())
 	{
@@ -243,42 +249,61 @@ void USplineModifier::UninitializeModifier()
 	Super::UninitializeModifier();
 }
 
-void USplineModifier::RegisterSplineTransactedDelegate()
+void USplineModifier::RegisterSplineDelegates()
 {
-	UnregisterSplineTransactedDelegate();
+	UnregisterSplineDelegates();
 
-	const USplineComponent* const Spline = GetSplineComponent();
+	USplineComponent* const Spline = GetSplineComponent();
 	if (!Spline)
 	{
 		return;
 	}
 
-	OnSplineTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddLambda(
-		[this, Spline](UObject* Object, const FTransactionObjectEvent& Transaction)
+	RegisteredSpline = Spline;
+
+	OnSplineTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddWeakLambda(this,
+		[this](UObject* Object, const FTransactionObjectEvent& Transaction)
 		{
-			if (Object == Spline && Transaction.GetEventType() == ETransactionObjectEventType::UndoRedo)
+			if (Object == RegisteredSpline.Get() && Transaction.GetEventType() == ETransactionObjectEventType::UndoRedo)
 			{
 				CurrentCachedData.Reset();
 				OnChanged(ComputeBounds(), EChangeType::StateChange);
 			}
 		});
+
+	// OnSplineChanged fires on spline property changes (see USplineComponent::PostEditChangeChainProperty)
+	OnSplineChangedHandle = Spline->GetOnSplineChanged().AddWeakLambda(this,
+		[this]()
+		{
+			CurrentCachedData.Reset();
+			OnChanged(ComputeBounds(), EChangeType::StateChange);
+		});
 }
 
-void USplineModifier::UnregisterSplineTransactedDelegate()
+void USplineModifier::UnregisterSplineDelegates()
 {
 	if (OnSplineTransactedHandle.IsValid())
 	{
 		FCoreUObjectDelegates::OnObjectTransacted.Remove(OnSplineTransactedHandle);
 		OnSplineTransactedHandle.Reset();
 	}
+
+	if (OnSplineChangedHandle.IsValid())
+	{
+		// Use the spline we bound to, not the current one: SplinePtr may have been swapped to a different instance.
+		if (USplineComponent* const Spline = RegisteredSpline.Get())
+		{
+			Spline->GetOnSplineChanged().Remove(OnSplineChangedHandle);
+		}
+		OnSplineChangedHandle.Reset();
+	}
+
+	RegisteredSpline.Reset();
 }
 
 void USplineModifier::PostEditComponentMove(bool bFinished)
 {
-	// TODO: This callback is triggered when a spline on the actor has one of its vertices moved,
-	//  and we're currently using that to know when the spline has changed. This is not ideal (for
-	//  example it doesn't trigger on closing/opening the spline loop). We should instead listen
-	//  to spline change events somehow.
+	// Catches spline-point moves; property edits (bClosedLoop, etc.) come through OnSplineChanged.
 	if (bFinished && CurrentCachedData)
 	{
 		USplineComponent* Spline = GetSplineComponent();
@@ -312,6 +337,7 @@ void USplineModifier::SetSplineComponent(USplineComponent* Spline, bool bUpdate)
 
 	if (bUpdate)
 	{
+		// PostEditChangeProperty's SplinePtr branch handles delegate (re)registration.
 		FProperty* const Prop = FindFProperty<FProperty>(USplineModifier::StaticClass(), GET_MEMBER_NAME_CHECKED(USplineModifier, SplinePtr));
 		PreEditChange(Prop);
 
@@ -325,11 +351,10 @@ void USplineModifier::SetSplineComponent(USplineComponent* Spline, bool bUpdate)
 	}
 	else
 	{
-		// silent mode
+		// Silent mode: assign without firing PostEditChangeProperty, so register here directly.
 		SplinePtr = TSoftObjectPtr<USplineComponent>(FSoftObjectPath(Spline));
+		RegisterSplineDelegates();
 	}
-
-	RegisterSplineTransactedDelegate();
 }
 
 void USplineModifier::BP_SetSplineComponent(USplineComponent* InSplineComponent)
@@ -352,7 +377,7 @@ void USplineModifier::BP_SetSplineComponent(USplineComponent* InSplineComponent)
 	// Update the UI but use EPropertyChangeType::Interactive so we don't trigger a rerun of the construction script
 	if (GIsEditor)
 	{
-		if (FProperty* const Prop = FindFProperty<FWeakObjectProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(USplineModifier, SplinePtr)))
+		if (FProperty* const Prop = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(USplineModifier, SplinePtr)))
 		{
 			FPropertyChangedEvent Ev(Prop, EPropertyChangeType::Interactive);
 			PostEditChangeProperty(Ev);
