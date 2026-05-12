@@ -253,7 +253,7 @@ struct FPSOPrecacheData
 
 	FShaderPreloadData ShaderPreloadData;
 
-	void SetComputeShader(const TShaderRef<FShader>& InComputeShader)
+	bool SetComputeShader(const TShaderRef<FShader>& InComputeShader)
 	{
 		if (GetPSOPrecacheMode() == EPSOPrecacheMode::PreloadShader)
 		{
@@ -261,8 +261,14 @@ struct FPSOPrecacheData
 		}
 		else
 		{
-			ComputeInitializer = FComputePipelineStateInitializer(InComputeShader.GetComputeShader(), InComputeShader.GetSpecializationConstants());
+			FRHIComputeShader* ComputeShaderRHI = InComputeShader.GetComputeShader(false);
+			if (!ComputeShaderRHI)
+			{
+				return false;
+			}
+			ComputeInitializer = FComputePipelineStateInitializer(ComputeShaderRHI, InComputeShader.GetSpecializationConstants());
 		}
+		return true;
 	}
 
 #if PSO_PRECACHING_VALIDATE

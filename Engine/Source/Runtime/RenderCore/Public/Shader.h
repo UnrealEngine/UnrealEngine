@@ -1116,9 +1116,9 @@ public:
 		return static_cast<FRHIGeometryShader*>(GetRHIShaderBase(SF_Geometry));
 	}
 	/** @return the shader's compute shader */
-	inline FRHIComputeShader* GetComputeShader() const
+	inline FRHIComputeShader* GetComputeShader(bool bRequired = true) const
 	{
-		return static_cast<FRHIComputeShader*>(GetRHIShaderBase(SF_Compute));
+		return static_cast<FRHIComputeShader*>(GetRHIShaderBase(SF_Compute, bRequired));
 	}
 	/** @return the shader's work graph shader */
 	inline FRHIWorkGraphShader* GetWorkGraphShader() const

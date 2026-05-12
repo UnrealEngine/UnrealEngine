@@ -296,7 +296,14 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 		MinimalPipelineStateInitializer.bAllowVariableRateShading = MaterialResource.IsVariableRateShadingAllowed() && HardwareVariableRateShadingSupportedByPlatform(GMaxRHIShaderPlatform);
 
 		// NOTE: AsGraphicsPipelineStateInitializer will create the RHIShaders internally if they are not cached yet
-		FGraphicsPipelineStateInitializer PipelineStateInitializer = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer();
+		// Always pass false for shader creation - this function is only called during PSO precache collection.
+		// bRequired above is for FPSOPrecacheData::bRequired (PSO compilation priority) which is a separate concern.
+		// If any shaders fail to load, skip subsequent work and early out.
+		FGraphicsPipelineStateInitializer PipelineStateInitializer = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer(false);
+		if (!MinimalPipelineStateInitializer.BoundShaderState.IsShaderAllLoaded())
+		{
+			return;
+		}
 #if PSO_PRECACHING_VALIDATE
 		if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
 		{

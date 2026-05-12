@@ -661,9 +661,10 @@ namespace DecalRendering
 
 	bool SetupShaderState(
 		ERHIFeatureLevel::Type FeatureLevel,
-		const FMaterial& Material, 
-		EDecalRenderStage DecalRenderStage, 
-		FBoundShaderStateInput& OutBoundShaderState)
+		const FMaterial& Material,
+		EDecalRenderStage DecalRenderStage,
+		FBoundShaderStateInput& OutBoundShaderState,
+		bool bRequired)
 	{
 		TShaderRef<FShader> VertexShader;
 		TShaderRef<FShader> PixelShader;
@@ -672,9 +673,16 @@ namespace DecalRendering
 			return false;
 		}
 
+		FRHIVertexShader* VertexShaderRHI = VertexShader.GetVertexShader(bRequired);
+		FRHIPixelShader* PixelShaderRHI = PixelShader.GetPixelShader(bRequired);
+		if (!VertexShaderRHI || !PixelShaderRHI)
+		{
+			return false;
+		}
+
 		OutBoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector4();
-		OutBoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-		OutBoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+		OutBoundShaderState.VertexShaderRHI = VertexShaderRHI;
+		OutBoundShaderState.PixelShaderRHI = PixelShaderRHI;
 
 		return true;
 	}

@@ -233,19 +233,21 @@ void CollectLumenCardPSOInitializers(
 
 	FPSOPrecacheData ComputePSOPrecacheData;
 	ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
-	ComputePSOPrecacheData.SetComputeShader(LumenCardComputeShader);
-	ComputePSOPrecacheData.bRequired = UPSOPrecacheSettingsManager::GetSettings().bNaniteLumenCardRequired;
-#if PSO_PRECACHING_VALIDATE
-	ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
-	ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-	ComputePSOPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
-	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+	if (ComputePSOPrecacheData.SetComputeShader(LumenCardComputeShader))
 	{
-		ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
-		ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
-	}
+		ComputePSOPrecacheData.bRequired = UPSOPrecacheSettingsManager::GetSettings().bNaniteLumenCardRequired;
+#if PSO_PRECACHING_VALIDATE
+		ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
+		ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+		ComputePSOPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
+		if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+		{
+			ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
+			ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
+		}
 #endif // PSO_PRECACHING_VALIDATE
-	PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
+		PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
+	}
 }
 
 void RecordLumenCardParameters(

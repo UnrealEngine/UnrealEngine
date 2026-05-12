@@ -2968,29 +2968,31 @@ void CollectRasterPSOInitializersForPermutation(
 			MinimalPipelineStateInitializer.BoundShaderState.PixelShaderIndex = PixelMaterialShaders->Shaders[SF_Pixel]->GetResourceIndex();
 
 			// NOTE: AsGraphicsPipelineStateInitializer will create the RHIShaders internally if they are not cached yet
-			FGraphicsPipelineStateInitializer GraphicsPSOInit = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer();
-
-		#if PSO_PRECACHING_VALIDATE
-			if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+			FGraphicsPipelineStateInitializer GraphicsPSOInit = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer(false);
+			if (MinimalPipelineStateInitializer.BoundShaderState.IsShaderAllLoaded())
 			{
-				MinimalPipelineStateInitializer.StatePrecachePSOHash = GraphicsPSOInit.StatePrecachePSOHash;
-				FGraphicsMinimalPipelineStateInitializer ShadersOnlyInitializer = PSOCollectorStats::GetShadersOnlyInitializer(MinimalPipelineStateInitializer);
-				PSOCollectorStats::GetShadersOnlyPSOPrecacheStatsCollector().AddStateToCache(EPSOPrecacheType::MeshPass, ShadersOnlyInitializer, PSOCollectorStats::GetPSOPrecacheHash, &Material, PSOCollectorIndex, nullptr);
-				FGraphicsMinimalPipelineStateInitializer PatchedMinimalInitializer = PSOCollectorStats::PatchMinimalPipelineStateToCheck(MinimalPipelineStateInitializer);
-				PSOCollectorStats::GetMinimalPSOPrecacheStatsCollector().AddStateToCache(EPSOPrecacheType::MeshPass, PatchedMinimalInitializer, PSOCollectorStats::GetPSOPrecacheHash, &Material, PSOCollectorIndex, nullptr);
+			#if PSO_PRECACHING_VALIDATE
+				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+				{
+					MinimalPipelineStateInitializer.StatePrecachePSOHash = GraphicsPSOInit.StatePrecachePSOHash;
+					FGraphicsMinimalPipelineStateInitializer ShadersOnlyInitializer = PSOCollectorStats::GetShadersOnlyInitializer(MinimalPipelineStateInitializer);
+					PSOCollectorStats::GetShadersOnlyPSOPrecacheStatsCollector().AddStateToCache(EPSOPrecacheType::MeshPass, ShadersOnlyInitializer, PSOCollectorStats::GetPSOPrecacheHash, &Material, PSOCollectorIndex, nullptr);
+					FGraphicsMinimalPipelineStateInitializer PatchedMinimalInitializer = PSOCollectorStats::PatchMinimalPipelineStateToCheck(MinimalPipelineStateInitializer);
+					PSOCollectorStats::GetMinimalPSOPrecacheStatsCollector().AddStateToCache(EPSOPrecacheType::MeshPass, PatchedMinimalInitializer, PSOCollectorStats::GetPSOPrecacheHash, &Material, PSOCollectorIndex, nullptr);
+				}
+			#endif
+
+				FPSOPrecacheData PSOPrecacheData;
+				PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
+				PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
+				PSOPrecacheData.bRequired = bPSORequired;
+			#if PSO_PRECACHING_VALIDATE
+				PSOPrecacheData.ResourceName = Material.GetAssetName();
+				PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+				PSOPrecacheData.VertexFactoryType = &FNaniteVertexFactory::StaticType;
+			#endif
+				PSOInitializers.Add(MoveTemp(PSOPrecacheData));
 			}
-		#endif
-			
-			FPSOPrecacheData PSOPrecacheData;
-			PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
-			PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
-			PSOPrecacheData.bRequired = bPSORequired;
-		#if PSO_PRECACHING_VALIDATE
-			PSOPrecacheData.ResourceName = Material.GetAssetName();
-			PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-			PSOPrecacheData.VertexFactoryType = &FNaniteVertexFactory::StaticType;
-		#endif
-			PSOInitializers.Add(MoveTemp(PSOPrecacheData));
 		}
 
 		// Cluster CS PSO Setup
@@ -3002,19 +3004,21 @@ void CollectRasterPSOInitializersForPermutation(
 			{
 				FPSOPrecacheData ComputePSOPrecacheData;
 				ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
-				ComputePSOPrecacheData.SetComputeShader(ClusterCS);
-				ComputePSOPrecacheData.bRequired = bPSORequired;
-			#if PSO_PRECACHING_VALIDATE
-				ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
-				ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-				ComputePSOPrecacheData.VertexFactoryType = nullptr;
-				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+				if (ComputePSOPrecacheData.SetComputeShader(ClusterCS))
 				{
-					ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
-					ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
+					ComputePSOPrecacheData.bRequired = bPSORequired;
+				#if PSO_PRECACHING_VALIDATE
+					ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
+					ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+					ComputePSOPrecacheData.VertexFactoryType = nullptr;
+					if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+					{
+						ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
+						ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
+					}
+				#endif
+					PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
 				}
-			#endif
-				PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
 			}
 		}
 
@@ -3027,19 +3031,21 @@ void CollectRasterPSOInitializersForPermutation(
 			{
 				FPSOPrecacheData ComputePSOPrecacheData;
 				ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
-				ComputePSOPrecacheData.SetComputeShader(PatchCS);
-				ComputePSOPrecacheData.bRequired = bPSORequired;
-			#if PSO_PRECACHING_VALIDATE
-				ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
-				ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-				ComputePSOPrecacheData.VertexFactoryType = nullptr;
-				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+				if (ComputePSOPrecacheData.SetComputeShader(PatchCS))
 				{
-					ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
-					ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
+					ComputePSOPrecacheData.bRequired = bPSORequired;
+				#if PSO_PRECACHING_VALIDATE
+					ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
+					ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+					ComputePSOPrecacheData.VertexFactoryType = nullptr;
+					if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+					{
+						ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
+						ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
+					}
+				#endif
+					PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
 				}
-			#endif
-				PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
 			}
 		}
 	}

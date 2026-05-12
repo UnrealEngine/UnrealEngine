@@ -4666,11 +4666,17 @@ inline void ValidateGraphicsPipelineStateInitializer(const FGraphicsPipelineStat
 {
 	if (GRHISupportsMeshShadersTier0)
 	{
-		checkf(Initializer.BoundShaderState.VertexShaderRHI || Initializer.BoundShaderState.GetMeshShader(), TEXT("GraphicsPipelineState must include a vertex or mesh shader"));
+		if (!Initializer.BoundShaderState.VertexShaderRHI && !Initializer.BoundShaderState.GetMeshShader())
+		{
+			UE_LOG(LogRHI, Warning, TEXT("GraphicsPipelineState must include a vertex or mesh shader"));
+		}
 	}
 	else
 	{
-		checkf(Initializer.BoundShaderState.VertexShaderRHI, TEXT("GraphicsPipelineState must include a vertex shader"));
+		if (!Initializer.BoundShaderState.VertexShaderRHI)
+		{
+			UE_LOG(LogRHI, Warning, TEXT("GraphicsPipelineState must include a vertex shader"));
+		}
 	}
 
 	check(Initializer.DepthStencilState && Initializer.BlendState && Initializer.RasterizerState);

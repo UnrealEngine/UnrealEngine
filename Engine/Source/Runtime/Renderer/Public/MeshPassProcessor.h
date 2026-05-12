@@ -253,10 +253,11 @@ struct FMinimalBoundShaderStateInput
 #endif
 	{}
 
-	FBoundShaderStateInput AsBoundShaderState() const
+	FBoundShaderStateInput AsBoundShaderState(bool bRequired = true) const
 	{
 		bool bLocalAllShaderAreLoaded = true;
 		bool bCanSkipShader = AllowSkipUnloadedShaders();
+		const bool bShaderRequired = bRequired && !bCanSkipShader;
 
 		auto GetShaderResource = [&bLocalAllShaderAreLoaded](FRHIShader* Shader) -> FRHIShader* {
 			if (Shader == nullptr)
@@ -266,17 +267,17 @@ struct FMinimalBoundShaderStateInput
 			return Shader;
 		};
 
-		FRHIVertexShader* LocalCachedVertexShader = CachedVertexShader.load(std::memory_order_acquire);   
+		FRHIVertexShader* LocalCachedVertexShader = CachedVertexShader.load(std::memory_order_acquire);
 		if (!LocalCachedVertexShader || !bAllShaderAreLoaded)
 		{
-			CachedPixelShader = PixelShaderResource ? static_cast<FRHIPixelShader*>(GetShaderResource(PixelShaderResource->GetShader(PixelShaderIndex, !bCanSkipShader))) : nullptr;
+			CachedPixelShader = PixelShaderResource ? static_cast<FRHIPixelShader*>(GetShaderResource(PixelShaderResource->GetShader(PixelShaderIndex, bShaderRequired))) : nullptr;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-			CachedGeometryShader = GeometryShaderResource ? static_cast<FRHIGeometryShader*>(GeometryShaderResource->GetShader(GeometryShaderIndex)) : nullptr;
+			CachedGeometryShader = GeometryShaderResource ? static_cast<FRHIGeometryShader*>(GetShaderResource(GeometryShaderResource->GetShader(GeometryShaderIndex, bShaderRequired))) : nullptr;
 #endif
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-			CachedMeshShader = MeshShaderResource ? static_cast<FRHIMeshShader*>(MeshShaderResource->GetShader(MeshShaderIndex)) : nullptr;
+			CachedMeshShader = MeshShaderResource ? static_cast<FRHIMeshShader*>(GetShaderResource(MeshShaderResource->GetShader(MeshShaderIndex, bShaderRequired))) : nullptr;
 #endif
-			LocalCachedVertexShader = VertexShaderResource ? static_cast<FRHIVertexShader*>(GetShaderResource(VertexShaderResource->GetShader(VertexShaderIndex, !bCanSkipShader))) : nullptr;
+			LocalCachedVertexShader = VertexShaderResource ? static_cast<FRHIVertexShader*>(GetShaderResource(VertexShaderResource->GetShader(VertexShaderIndex, bShaderRequired))) : nullptr;
 
 			bAllShaderAreLoaded = bLocalAllShaderAreLoaded;
 			CachedVertexShader.store(LocalCachedVertexShader, std::memory_order_release);
@@ -435,10 +436,10 @@ public:
 
  	RENDERER_API void ComputeStatePrecachePSOHash();
 
-	FGraphicsPipelineStateInitializer AsGraphicsPipelineStateInitializer() const
-	{	
+	FGraphicsPipelineStateInitializer AsGraphicsPipelineStateInitializer(bool bRequired = true) const
+	{
 		FGraphicsPipelineStateInitializer result(
-			BoundShaderState.AsBoundShaderState()
+			BoundShaderState.AsBoundShaderState(bRequired)
 			, BlendState
 			, RasterizerState
 			, DepthStencilState

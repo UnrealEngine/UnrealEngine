@@ -96,6 +96,16 @@ static FAutoConsoleVariableRef CVarPreloadShaderPriority(
 	ECVF_Default
 );
 
+#if !UE_BUILD_SHIPPING
+float GShaderCodeLibraryOptionalShaderFailChance = 0.0f;
+static FAutoConsoleVariableRef CVarShaderCodeLibraryOptionalShaderFailChance(
+	TEXT("r.ShaderCodeLibrary.OptionalShaderFailChance"),
+	GShaderCodeLibraryOptionalShaderFailChance,
+	TEXT("Chance (0.0-1.0) of artificially failing creation of any optional (bRequired=false) shader, to test failure handling"),
+	ECVF_Default
+);
+#endif
+
 int32 GetShaderCodeArchivePriority()
 {
 	switch (GPreloadShaderPriority)
@@ -3118,10 +3128,17 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderWaitTime, WaitDuration * 1000.0f, ECsvCustomStatOp::Accumulate);
 		}
 		
-		// we should not have this situation, but if we do, log a little more info about it before dying
-		if (UNLIKELY(PreloadEntryPtr->ShaderGroupData->IoRequest.GetResult() == nullptr))
+#if !UE_BUILD_SHIPPING
+		const bool bSimulateFailure = !bRequired && GShaderCodeLibraryOptionalShaderFailChance > 0.0f && FMath::FRand() < GShaderCodeLibraryOptionalShaderFailChance;
+#else
+		const bool bSimulateFailure = false;
+#endif
+
+		// If we get here log information, but if the shader isn't required, return. Otherwise continue on and crash
+		if (bSimulateFailure || UNLIKELY(PreloadEntryPtr->ShaderGroupData->IoRequest.GetResult() == nullptr))
 		{
-			UE_LOGF(LogShaderLibrary, Warning, "IoRequest backing buffer is not there when we need it, about to crash. Library '%ls', shader hash '%ls' (freq=%lld), group %d IoChunkId '%ls', started preloading at frame %d, current frame is %d, preloading %ls",
+			UE_LOGF(LogShaderLibrary, Warning, "IoRequest backing buffer is not there %s. Library '%ls', shader hash '%ls' (freq=%lld), group %d IoChunkId '%ls', started preloading at frame %d, current frame is %d, preloading %ls",
+				bRequired ? "when we need it, about to crash" : "and not required",
 				*GetName(),
 				*Header.ShaderHashes[ShaderIndex].ToString(),
 				ShaderEntry.Frequency,
@@ -3131,6 +3148,15 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 				GFrameNumber,
 				PreloadEntryPtr->PreloadEvent.IsValid() ? (PreloadEntryPtr->PreloadEvent->IsComplete() ? TEXT("is complete") : TEXT("is NOT complete!")) : TEXT("event is NOT VALID!")
 				);
+			if (!bRequired)
+			{
+				ReleasePreloadEntry(GroupIndex
+#if UE_SCA_DEBUG_PRELOADING
+					, Callsite
+#endif
+				);
+				return Shader;
+			}
 		}
 	}
 	

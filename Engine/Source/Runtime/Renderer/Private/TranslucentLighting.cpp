@@ -1702,12 +1702,13 @@ static FRDGTextureRef GetSkyTransmittanceLutTexture(FRDGBuilder& GraphBuilder, c
 	return TransmittanceLutTexture;
 }
 
-static void SetupPSOStateForVolumeInjection(
+static bool SetupPSOStateForVolumeInjection(
 	TShaderMapRef<FWriteToSliceVS> VertexShader,
 	TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader,
 	FRHIPixelShader* PixelShaderRHI,
 	bool bDirectionalLight,
-	FGraphicsPipelineStateInitializer &OutGraphicsPSOInit)
+	FGraphicsPipelineStateInitializer &OutGraphicsPSOInit,
+	bool bRequired = true)
 {
 	OutGraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 	OutGraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
@@ -1728,10 +1729,17 @@ static void SetupPSOStateForVolumeInjection(
 		CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One>::GetRHI();
 	}
 
+	// Early out on missing vertex and pixel shaders. The geometry shader is optional, so we do not early out for that. 
+	FRHIVertexShader* VertexShaderRHI = VertexShader.GetVertexShader(bRequired);
+	if (!VertexShaderRHI || !PixelShaderRHI)
+	{
+		return false;
+	}
 	OutGraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GScreenVertexDeclaration.VertexDeclarationRHI;
-	OutGraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+	OutGraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShaderRHI;
 	OutGraphicsPSOInit.BoundShaderState.SetGeometryShader(GeometryShader.GetGeometryShader());
 	OutGraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
+	return true;
 }
 
 static void SetPSOStateForVolumeInjection(
@@ -1745,6 +1753,7 @@ static void SetPSOStateForVolumeInjection(
 {
 	RHICmdList.ApplyCachedRenderTargets(OutGraphicsPSOInit);
 
+	// Shaders are required for regular rendering, so no need to check the return value here
 	SetupPSOStateForVolumeInjection(VertexShader, GeometryShader, PixelShaderRHI, bDirectionalLight, OutGraphicsPSOInit);
 
 	SetGraphicsPipelineState(RHICmdList, OutGraphicsPSOInit, 0);
@@ -3293,7 +3302,10 @@ void FTranslucentLightingMaterialPSOCollector::CollectPSOInitializers(
 			auto PixelShader = MaterialShaderMap->GetShader< FTranslucentLightingInjectPS >(PermutationVector);
 			
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
-			SetupPSOStateForVolumeInjection(VertexShader, GeometryShader, PixelShader.GetPixelShader(), bDirectionalLight, GraphicsPSOInit);
+			if (!SetupPSOStateForVolumeInjection(VertexShader, GeometryShader, PixelShader.GetPixelShader(false), bDirectionalLight, GraphicsPSOInit, false))
+			{
+				return;
+			}
 			
 			// What render target formats to support?
 			FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;

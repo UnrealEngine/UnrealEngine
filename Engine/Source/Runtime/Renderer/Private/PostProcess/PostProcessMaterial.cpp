@@ -1581,9 +1581,15 @@ void FPostProcessMaterialPSOCollector::CollectPSOInitializers(
 		GraphicsPSOInit.BlendState = BlendState;
 		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 		GraphicsPSOInit.DepthStencilState = DepthStencilState;
+		FRHIVertexShader* VertexShaderRHI = VertexShader.GetVertexShader(false);
+		FRHIPixelShader* PixelShaderRHI = PixelShader.GetPixelShader(false);
+		if (!VertexShaderRHI || !PixelShaderRHI)
+		{
+			return;
+		}
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShaderRHI;
+		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
 		GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 			
 		// What render target formats to support?
