@@ -284,24 +284,36 @@ void FWindowsCursor::Show( bool bShow )
 
 static TOptional<RECT> ClipBounds;
 
-static void HandleDynamicClip()
+static void HandleDynamicClipTask(const TOptional<RECT>& InClipBounds)
 {
-	static DWORD ProcessId = GetCurrentProcessId();
-	DWORD idProcess = 0;
-	HWND hWnd = GetForegroundWindow();
-	bool bAllowClip = ClipBounds.IsSet() && GetWindowThreadProcessId(hWnd, &idProcess) && (idProcess == ProcessId);
+	bool bAllowClip = ClipBounds.IsSet();
 	if (bAllowClip)
 	{
-		RECT WindowRect;
-		if (GetWindowRect(hWnd, &WindowRect))
+		static const DWORD ProcessId = GetCurrentProcessId();
+		const HWND hWnd = GetForegroundWindow();
+		DWORD idProcess = 0;
+		bAllowClip = GetWindowThreadProcessId(hWnd, &idProcess) && (idProcess == ProcessId);
+		if (bAllowClip)
 		{
-			const RECT& ClipRect = ClipBounds.GetValue();
-			bAllowClip =
-				(FMath::Max(WindowRect.left, ClipRect.left) < FMath::Min(WindowRect.right, ClipRect.right)) &&
-				(FMath::Max(WindowRect.top, ClipRect.top) < FMath::Min(WindowRect.bottom, ClipRect.bottom));
+			RECT WindowRect;
+			if (GetWindowRect(hWnd, &WindowRect))
+			{
+				const RECT& ClipRect = ClipBounds.GetValue();
+				bAllowClip =
+					(FMath::Max(WindowRect.left, ClipRect.left) < FMath::Min(WindowRect.right, ClipRect.right)) &&
+					(FMath::Max(WindowRect.top, ClipRect.top) < FMath::Min(WindowRect.bottom, ClipRect.bottom));
+			}
 		}
 	}
 	::ClipCursor(bAllowClip ? &ClipBounds.GetValue() : nullptr);
+}
+
+static void HandleDynamicClip()
+{
+	UE::Tasks::Launch(
+		UE_SOURCE_LOCATION,
+		[InClipBounds = ClipBounds] { HandleDynamicClipTask(InClipBounds); },
+		UE::Tasks::ETaskPriority::BackgroundLow);
 }
 
 void FWindowsCursor::Tick()
@@ -314,12 +326,11 @@ void FWindowsCursor::Tick()
 
 void FWindowsCursor::Lock( const RECT* const Bounds )
 {
-	// Lock/Unlock the cursor
 	if (CVarDynamicLockToggle.GetValueOnGameThread())
 	{
 		if (Bounds)
 		{
-			ClipBounds = *Bounds;
+			ClipBounds.Emplace(*Bounds);
 		}
 		else
 		{
@@ -331,7 +342,6 @@ void FWindowsCursor::Lock( const RECT* const Bounds )
 	{
 		::ClipCursor(Bounds);
 	}
-	// If the cursor is not visible and we're running game, assume we're in a mode where the mouse is controlling the camera and lock it to the center of the widget.
 }
 
 void FWindowsCursor::SetTypeShape(EMouseCursor::Type InCursorType, void* InCursorHandle)
