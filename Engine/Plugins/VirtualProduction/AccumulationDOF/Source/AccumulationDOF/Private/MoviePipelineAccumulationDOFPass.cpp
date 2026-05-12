@@ -649,12 +649,8 @@ AccumulationDOF::FApertureSamplerCameraState UMoviePipelineAccumulationDOFPass::
 
 	if (CachedCineCameraComponent.IsValid())
 	{
-		if (AActor* Owner = CachedCineCameraComponent->GetOwner())
-		{
-			State.CameraLocation = Owner->GetActorLocation();
-			State.CameraRotation = Owner->GetActorRotation();
-		}
-
+		State.CameraLocation = CachedCineCameraComponent->GetComponentLocation();
+		State.CameraRotation = CachedCineCameraComponent->GetComponentRotation();
 		State.bInitialized = true;
 	}
 

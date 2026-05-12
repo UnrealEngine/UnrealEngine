@@ -831,12 +831,8 @@ AccumulationDOF::FApertureSamplerCameraState FMovieGraphAccumulationDOFPass::Bui
 
 	if (CachedCineCameraComponent.IsValid())
 	{
-		if (const AActor* Owner = CachedCineCameraComponent->GetOwner())
-		{
-			State.CameraLocation = Owner->GetActorLocation();
-			State.CameraRotation = Owner->GetActorRotation();
-		}
-
+		State.CameraLocation = CachedCineCameraComponent->GetComponentLocation();
+		State.CameraRotation = CachedCineCameraComponent->GetComponentRotation();
 		State.bInitialized = true;
 	}
 

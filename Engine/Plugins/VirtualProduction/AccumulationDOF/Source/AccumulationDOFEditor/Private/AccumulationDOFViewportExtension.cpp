@@ -548,8 +548,8 @@ AccumulationDOF::FApertureSamplerCameraState FAccumulationDOFViewportExtension::
 	if (CineActor)
 	{
 		State.CineCameraComponent = CineActor->GetCineCameraComponent();
-		State.CameraLocation      = CineActor->GetActorLocation();
-		State.CameraRotation      = CineActor->GetActorRotation();
+		State.CameraLocation      = CineActor->GetCineCameraComponent()->GetComponentLocation();
+		State.CameraRotation      = CineActor->GetCineCameraComponent()->GetComponentRotation();
 		State.bInitialized        = true;
 	}
 
@@ -847,11 +847,11 @@ FCameraParamsSnapshot FAccumulationDOFViewportExtension::CaptureCameraParams() c
 
 	if (ACineCameraActor* CineActor = GetPilotedCineCameraActor())
 	{
-		Params.Location = CineActor->GetActorLocation();
-		Params.Rotation = CineActor->GetActorRotation();
 
 		if (UCineCameraComponent* CineCam = CineActor->GetCineCameraComponent())
 		{
+			Params.Location = CineCam->GetComponentLocation();
+			Params.Rotation = CineCam->GetComponentRotation();
 			Params.FocusDistance = CineCam->FocusSettings.ManualFocusDistance;
 			Params.Aperture = CineCam->CurrentAperture;
 			Params.FocalLength = CineCam->CurrentFocalLength;
