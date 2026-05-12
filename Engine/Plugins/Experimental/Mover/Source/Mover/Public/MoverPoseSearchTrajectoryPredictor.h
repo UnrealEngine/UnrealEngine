@@ -36,12 +36,17 @@ public:
 	UE_API virtual void GetAngularVelocity(FVector& OutAngularVelocityDegrees) override;
 
 	// Share code in static helper functions so we can call it from AnimNext, which doesn't support interfaces
-	static UE_API void Predict(UMoverComponent& Mover, FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples, float MoverSamplingInterval);
+	static UE_API void Predict(UMoverComponent& Mover, FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples, float MoverSamplingInterval, bool bDisableGravity = true);
 	static UE_API void GetCurrentState(UMoverComponent& Mover, FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity);
 
 
 protected:
 	TObjectPtr<UMoverComponent> MoverComponent;
+
+	// If true, the prediction will not take gravity into account
+	// If false, mover prediction will account for gravity (e.g. in falling state)
+	UPROPERTY(EditAnywhere, Category = "Animation|PoseSearch|Experimental", BlueprintReadWrite)
+	bool bDisableGravity = false;
 
 	// Sampling frame rate to query the mover, doesn't necessarily match the SecondsPerPredictionSample which is used to write to the trajectory
 	// This allows sampling of mover at a high frequency for accuracy but then we can downsample the results to a more coarse grained trajectory

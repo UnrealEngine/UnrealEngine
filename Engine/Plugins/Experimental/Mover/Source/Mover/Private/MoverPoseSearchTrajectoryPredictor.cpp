@@ -18,10 +18,10 @@ void UMoverTrajectoryPredictor::Predict(FTransformTrajectory& InOutTrajectory,
 		return;
 	}
 
-	Predict(*MoverComponent, InOutTrajectory, NumPredictionSamples, SecondsPerPredictionSample, NumHistorySamples, static_cast<float>(MoverSamplingFrameRate.AsInterval()));
+	Predict(*MoverComponent, InOutTrajectory, NumPredictionSamples, SecondsPerPredictionSample, NumHistorySamples, static_cast<float>(MoverSamplingFrameRate.AsInterval()), bDisableGravity);
 }
 
-void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples, float MoverSamplingInterval)
+void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples, float MoverSamplingInterval, bool bDisableGravity)
 {
 	FMoverPredictTrajectoryParams PredictParams;
 
@@ -32,7 +32,7 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransf
 	PredictParams.NumPredictionSamples = NumMoverPredictionSamplesRequired;
 	PredictParams.SecondsPerSample = MoverSamplingInterval;
 	PredictParams.bUseVisualComponentRoot = true;
-	PredictParams.bDisableGravity = true;
+	PredictParams.bDisableGravity = bDisableGravity;
 
 	// IMPORTANT! The first sample returned is actually the current state
 	TArray<FTrajectorySampleInfo> MoverPredictionSamples = MoverComponent.GetPredictedTrajectory(PredictParams);
