@@ -18,8 +18,8 @@ DEFINE_LOG_CATEGORY(LogControlRigPhysics);
 // FPhysicsControlObjectVersion::GUID.
 const FGuid FRigPhysicsObjectVersion::GUID(0xB7F3D285, 0x4A1C5E08, 0x2D6B9F71, 0xC50E8A14);
 
-// Register custom version with Core
-FDevVersionRegistration GRegisterPhysicsObjectVersion(
+// Register custom version with Core. 
+FDevVersionRegistration GRegisterRigPhysicsObjectVersion(
 	FRigPhysicsObjectVersion::GUID, FRigPhysicsObjectVersion::LatestVersion, TEXT("Dev-RigPhysics"));
 
 //======================================================================================================================
