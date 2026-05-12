@@ -24,7 +24,7 @@ FText UAnimGraphNode_Steering::GetControllerDescription() const
 
 FText UAnimGraphNode_Steering::GetTooltipText() const
 {
-	return LOCTEXT("SteeringTooltip", "Rotates the root and lower body by the specified angle, while counter rotating the upper body to maintain the forward facing direction.");
+	return LOCTEXT("SteeringTooltip", "Adds root motion rotation to the Root Motion Attribute, in order to face the Target Orientation.");
 }
 
 FText UAnimGraphNode_Steering::GetNodeTitle(ENodeTitleType::Type TitleType) const
