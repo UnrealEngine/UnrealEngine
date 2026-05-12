@@ -19,17 +19,9 @@ namespace UE::Audio::Insights
 		TSharedPtr<const FUICommandInfo> GetEditCommand() const { return Edit; }
 		TSharedPtr<const FUICommandInfo> GetResetInspectTimestampCommand() const { return ResetInspectTimestampEventLog; }
 
-		TSharedPtr<const FUICommandInfo> GetAutoStopCachingWhenLastInCacheCommand() const { return AutoStopCachingWhenLastInCache; }
-		TSharedPtr<const FUICommandInfo> GetAutoStopCachingOnInspectCommand() const { return AutoStopCachingOnInspect; }
-		TSharedPtr<const FUICommandInfo> GetAutoStopCachingDisabledCommand() const { return AutoStopCachingDisabled; }
-
 	private:
 		TSharedPtr<FUICommandInfo> Browse;
 		TSharedPtr<FUICommandInfo> Edit;
 		TSharedPtr<FUICommandInfo> ResetInspectTimestampEventLog;
-
-		TSharedPtr<FUICommandInfo> AutoStopCachingWhenLastInCache;
-		TSharedPtr<FUICommandInfo> AutoStopCachingOnInspect;
-		TSharedPtr<FUICommandInfo> AutoStopCachingDisabled;
 	};
 } // namespace UE::Audio::Insights

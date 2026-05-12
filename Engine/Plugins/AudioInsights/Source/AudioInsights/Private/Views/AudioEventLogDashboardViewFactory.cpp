@@ -3,6 +3,7 @@
 
 #include "AudioEventLogEditorCommands.h"
 #include "AudioInsightsModule.h"
+#include "AudioInsightsSettings.h"
 #include "AudioInsightsStyle.h"
 #include "AudioMixerTrace.h"
 #include "Features/IModularFeatures.h"
@@ -220,24 +221,6 @@ namespace UE::Audio::Insights
 		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
 		CommandList->MapAction(Commands.GetEditCommand(), FExecuteAction::CreateLambda([this]() { OpenAsset(); }));
 #endif // WITH_EDITOR
-
-		CommandList->MapAction(
-			Commands.GetAutoStopCachingWhenLastInCacheCommand(),
-			FExecuteAction::CreateLambda([this]() { AutoStopCachingMode = EAutoStopCachingMode::WhenInLastChunk; }),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda([this]() { return AutoStopCachingMode == EAutoStopCachingMode::WhenInLastChunk; }));
-
-		CommandList->MapAction(
-			Commands.GetAutoStopCachingOnInspectCommand(),
-			FExecuteAction::CreateLambda([this]() { AutoStopCachingMode = EAutoStopCachingMode::OnInspect; }),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda([this]() { return AutoStopCachingMode == EAutoStopCachingMode::OnInspect; }));
-
-		CommandList->MapAction(
-			Commands.GetAutoStopCachingDisabledCommand(),
-			FExecuteAction::CreateLambda([this]() { AutoStopCachingMode = EAutoStopCachingMode::Never; }),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda([this]() { return AutoStopCachingMode == EAutoStopCachingMode::Never; }));
 	}
 
 	void FAudioEventLogDashboardViewFactory::ResetInspectTimestamp()
@@ -742,14 +725,6 @@ namespace UE::Audio::Insights
 				LOCTEXT("AudioEventLog_Settings_VisibleColumnsTooltip", "Show/hide columns"),
 				FNewMenuDelegate::CreateRaw(this, &FAudioEventLogDashboardViewFactory::BuildVisibleColumnsMenuContent)
 			);
-
-			// Auto-stop monitoring
-			MenuBuilder.AddSubMenu
-			(
-				LOCTEXT("AudioEventLog_Settings_AutoStopCaching", "Automatically Stop Caching"),
-				LOCTEXT("AudioEventLog_Settings_AutoStopCachingTooltip", "Choose if/how the event log automatically stops caching when inspecting an event."),
-				FNewMenuDelegate::CreateRaw(this, &FAudioEventLogDashboardViewFactory::BuildAutoStopCachingMenuContent)
-			);
 		}
 
 		MenuBuilder.EndSection();
@@ -1007,15 +982,6 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioEventLogDashboardViewFactory::BuildAutoStopCachingMenuContent(FMenuBuilder& MenuBuilder)
-	{
-		const FAudioEventLogEditorCommands& Commands = FAudioEventLogEditorCommands::Get();
-
-		MenuBuilder.AddMenuEntry(Commands.GetAutoStopCachingWhenLastInCacheCommand());
-		MenuBuilder.AddMenuEntry(Commands.GetAutoStopCachingOnInspectCommand());
-		MenuBuilder.AddMenuEntry(Commands.GetAutoStopCachingDisabledCommand());
-	}
-
 	void FAudioEventLogDashboardViewFactory::SortByPredicate(TFunctionRef<bool(const FAudioEventLogDashboardEntry&, const FAudioEventLogDashboardEntry&)> Predicate)
 	{
 		using namespace AudioEventLogPrivate;
@@ -1206,11 +1172,14 @@ namespace UE::Audio::Insights
 
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 
-		if (AutoStopCachingMode == EAutoStopCachingMode::OnInspect)
+		const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>();
+		const EStopCacheWhenPausedBehaviour StopCacheWhenPausedBehaviour = Settings ? Settings->CacheSettings.StopCacheWhenPausedBehaviour : EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion;
+
+		if (StopCacheWhenPausedBehaviour == EStopCacheWhenPausedBehaviour::Always)
 		{
 			AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
 		}
-		else if (AutoStopCachingMode == EAutoStopCachingMode::WhenInLastChunk)
+		else if (StopCacheWhenPausedBehaviour == EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion)
 		{
 			if (TimestampIsInChunkMarkedToDelete(InTimeMarker))
 			{
@@ -1275,7 +1244,10 @@ namespace UE::Audio::Insights
 	{
 		using namespace AudioEventLogPrivate;
 
-		if (AutoStopCachingMode != EAutoStopCachingMode::WhenInLastChunk || !FilteredEntriesListView.IsValid())
+		const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>();
+		const EStopCacheWhenPausedBehaviour StopCacheWhenPausedBehaviour = Settings ? Settings->CacheSettings.StopCacheWhenPausedBehaviour : EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion;
+
+		if (StopCacheWhenPausedBehaviour != EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion || !FilteredEntriesListView.IsValid())
 		{
 			return;
 		}

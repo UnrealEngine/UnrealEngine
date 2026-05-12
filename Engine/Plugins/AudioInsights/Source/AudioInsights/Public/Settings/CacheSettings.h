@@ -7,6 +7,23 @@
 
 #define UE_API AUDIOINSIGHTS_API
 
+/** EStopCacheWhenPausedBehaviour
+ *
+ * Controls whether the cache stops collecting new data when paused.
+ */
+UENUM()
+enum class EStopCacheWhenPausedBehaviour : uint8
+{
+	/** Stops caching new data when the cache playhead is paused in the cache region marked for deletion. */
+	WhenMarkedForDeletion			UMETA(DisplayName = "When marked for deletion"),
+
+	/** Always stops caching new data when paused. */
+	Always							UMETA(DisplayName = "Always"),
+
+	/** Never stops caching new data. When the cache playhead is paused in the cache region being deleted, the cache will resume. */
+	Never							UMETA(DisplayName = "Never")
+};
+
 USTRUCT()
 struct FCacheSettings
 {
@@ -23,6 +40,12 @@ struct FCacheSettings
 	/** Whether to show cache stats in the Audio Insights toolbar. */
 	UPROPERTY(EditAnywhere, config, Category = Cache)
 	bool bShowCacheStats = true;
+
+	/** When the time marker is paused, controls whether the cache also stops collecting new data. */
+	UPROPERTY(EditAnywhere, config, Category = Cache, meta = (
+		DisplayName = "Stop Cache When Paused",
+		ToolTip = "Controls whether the cache stops collecting new data when paused."))
+	EStopCacheWhenPausedBehaviour StopCacheWhenPausedBehaviour = EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion;
 
 	/** Maximum cache size. Changing this value will reset the current cache. */
 	UPROPERTY(EditAnywhere, config, Category = Cache, meta = (
