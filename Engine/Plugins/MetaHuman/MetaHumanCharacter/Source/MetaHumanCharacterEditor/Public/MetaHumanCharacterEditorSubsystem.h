@@ -1708,11 +1708,43 @@ public:
 	/* Conforms the body and head meshes to target meshes */
 	bool ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams, bool bBlocking = false);
 
-	/** Synchronously conforms the body and head meshes to target meshes with optional keypoint constraints.
-	 * Python/Blueprint-friendly wrapper that calls ConformTargetMeshesAsync in blocking mode.
+	/** Extract topology vertices and triangle indices from a static or skeletal mesh.
+	 * Uses the MeshDescription to return the same data that the interactive conform tool uses internally.
+	 * @param InMesh The source mesh (UStaticMesh or USkeletalMesh)
+	 * @param OutVertices Topology vertex positions
+	 * @param OutTriangleIndices Triangle indices (3 per triangle, referencing OutVertices)
+	 * @return true if extraction succeeded
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	static bool GetMeshDataForConforming(UObject* InMesh, TArray<FVector3f>& OutVertices, TArray<int32>& OutTriangleIndices);
+
+	/** Synchronously conforms the body and head meshes to target parameters.
+	 * Python/Blueprint-friendly wrapper around ConformTargetMeshesAsync that
+	 * runs with bBlocking=true and returns the solver result.
+	 * @param InMetaHumanCharacter The character to conform. Must be open for editing.
+	 * @param InTargetMeshKey Identifies which target mesh slot (body / head / combined) the
+	 *                       conform applies to. Used as the per-mesh key for target-pose state
+	 *                       storage so successive conforms against different meshes don't
+	 *                       overwrite each other.
+	 * @param InConformTargetParams Solver inputs: target mesh data, keypoints, face tracking, solver settings.
+	 * @return true if the conform solver succeeded; false on invalid input or solve failure.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	bool ConformToTargetMeshes(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams);
+
+	/** Run face landmark detection on an image and return tracking contour curves.
+	 * Use with a front-facing portrait of the target mesh — typically a SceneCapture2D
+	 * render. The first call after editor start synchronously loads the face contour
+	 * tracker NNE models (the default tracker asset), so it can take several seconds;
+	 * subsequent calls hit the cached models and are fast.
+	 * @param InImageData Raw pixel data (BGRA8); length must equal InWidth * InHeight.
+	 * @param InWidth Image width in pixels.
+	 * @param InHeight Image height in pixels.
+	 * @param OutCurveTrackingPoints Named contour curves (2D points in image space).
+	 * @return true if any landmarks were detected; false on invalid input, model load failure, or no face found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	bool TrackFaceLandmarksFromImage(const TArray<FColor>& InImageData, int32 InWidth, int32 InHeight, TMap<FString, FTrackingPoints>& OutCurveTrackingPoints);
 
 	/* Rigidly aligns the character state to the target meshes */
 	bool AlignToTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams, bool bBlocking = false);
