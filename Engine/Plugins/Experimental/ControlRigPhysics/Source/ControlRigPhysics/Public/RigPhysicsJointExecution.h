@@ -56,6 +56,25 @@ struct FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsBaseMutable
 	FRigPhysicsDriveData DriveData;
 };
 
+// Indicates whether the component exists and is a Physics Joint
+USTRUCT(meta=(DisplayName="Get Physics Joint Exists", Keywords="Query,Joint,Articulation,Constraint"))
+struct FRigUnit_GetPhysicsJointExists : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The component key to check
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsJointComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigPhysicsJointComponent::GetDefaultName());
+
+	// Whether the component exists and is a Physics Joint
+	UPROPERTY(meta = (Output))
+	bool bExists = false;
+};
+
 // Sets the joint data for a physics joint component
 USTRUCT(meta = (DisplayName = "Set Physics Joint Properties", Varying))
 struct FRigUnit_HierarchySetJointData : public FRigUnit_PhysicsBaseMutable

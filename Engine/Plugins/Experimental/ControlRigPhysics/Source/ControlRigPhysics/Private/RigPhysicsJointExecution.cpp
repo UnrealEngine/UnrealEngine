@@ -55,6 +55,17 @@ FRigUnit_AddPhysicsJoint_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_GetPhysicsJointExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = Cast<FRigPhysicsJointComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)) != nullptr;
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetJointData_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

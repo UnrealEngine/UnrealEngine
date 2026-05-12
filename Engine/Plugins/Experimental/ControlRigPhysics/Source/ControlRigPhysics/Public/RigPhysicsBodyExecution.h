@@ -52,6 +52,25 @@ struct FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBaseMutable
 	FPhysicsControlModifierData BodyData;
 };
 
+// Indicates whether the component exists and is a Physics Body
+USTRUCT(meta=(DisplayName="Get Physics Body Exists", Keywords="Query,Body"))
+struct FRigUnit_GetPhysicsBodyExists : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The component key to check
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigPhysicsBodyComponent::GetDefaultName());
+
+	// Whether the component exists and is a Physics Body
+	UPROPERTY(meta = (Output))
+	bool bExists = false;
+};
+
 // Discards any existing collision data and replaces it with a shape based on the joint positions.
 // Note that this must be called before the physics solver is instantiated/stepped.
 USTRUCT(meta = (DisplayName = "Calculate Physics Collision", Varying))
