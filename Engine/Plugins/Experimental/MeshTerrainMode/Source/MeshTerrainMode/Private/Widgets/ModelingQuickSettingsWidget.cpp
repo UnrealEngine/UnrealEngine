@@ -59,15 +59,6 @@ void SModelingQuickSettingsWidget::SetActiveTool(UInteractiveTool* Tool)
 				.DesiredSizeOverride(FVector2D(20,20))
 				.Image(FAppStyle::GetBrush("EditorViewportToolBar.OptionsDropdown"))
 			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Font(FAppStyle::GetFontStyle( TEXT( "MenuItem.Font" ) ))
-				.Justification(ETextJustify::Center)
-				.Text(FText::FromName(FName("Properties")))
-			]
 		];
 
 	if (!ToolShutdownButtons.IsValid())
