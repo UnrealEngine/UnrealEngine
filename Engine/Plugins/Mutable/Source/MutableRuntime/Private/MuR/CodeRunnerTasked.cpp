@@ -2201,6 +2201,109 @@ namespace UE::Mutable::Private
 		return bSuccess;
 	}
 
+	/** This task is used to load a SkeletalMesh parameter (by its FName) or a mesh reference (from its ID).
+	*/
+	class FSkeletalMeshExternalLoadTask : public CodeRunner::FIssuedTask
+	{
+	public:
+
+		FSkeletalMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId, uint16 SkeletalMeshOptions, uint32 MeshID, uint8 ConversionFlags);
+
+		// FIssuedTask interface
+		virtual bool Prepare(CodeRunner*, bool& bOutFailed) override;
+		virtual bool Complete(CodeRunner* Runner) override;
+
+	private:
+
+		CodeRunner::FExternalResourceId Id;
+	
+		const uint16 SkeletalMeshOptions = 0;
+		uint32 MeshID;
+		uint8 ConversionFlags;
+
+		TManagedPtr<FSkeletalMesh> Result;
+
+		TFunction<void()> ExternalCleanUpFunc;
+	};
+
+
+	FSkeletalMeshExternalLoadTask::FSkeletalMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId, uint16 InSkeletalMeshOptions, uint32 InMeshID, uint8 InConversionFlags)
+		: FIssuedTask(InOp)
+		, Id(InId)
+		, SkeletalMeshOptions(InSkeletalMeshOptions)
+		, MeshID(InMeshID)
+		, ConversionFlags(InConversionFlags)
+	{
+	}
+
+
+	bool FSkeletalMeshExternalLoadTask::Prepare(CodeRunner* Runner, bool& bOutFailed)
+	{
+		// This runs in the mutable Runner thread
+		MUTABLE_CPUPROFILER_SCOPE(FMeshExternalLoadTask_Prepare);
+
+		// LoadExternalMeshAsync will always generate some mesh even if it is a dummy one.
+		bOutFailed = false;
+
+		// Capturing this here should not be a problem. The lifetime of the callback lambda is tied to 
+		// the task and the later will always outlive the former. 
+
+		bool bInitialGeneration = false;
+		uint8 LODIndex = 0;
+		uint8 FirstLODResident = 0;
+		uint8 FirstLODAvailable = 0;
+		uint8 NumLODs = 0;
+
+		SkeletalMeshOptionsUnpack(SkeletalMeshOptions, bInitialGeneration, LODIndex, FirstLODResident, FirstLODAvailable, NumLODs);
+
+		int32 LODBegin = 0;
+		int32 LODEnd   = 0;
+
+		int32 GeometryLODBegin = 0;
+		int32 GeometryLODEnd   = 0;
+
+		if (bInitialGeneration)
+		{
+			LODBegin = 0;
+			LODEnd = NumLODs;
+			GeometryLODBegin = FirstLODResident;
+			GeometryLODEnd   = NumLODs;
+		}
+		else
+		{
+			LODBegin = LODIndex;
+			LODEnd = LODIndex + 1;
+			
+			GeometryLODBegin = LODBegin;
+			GeometryLODEnd = LODEnd;
+		}
+
+		// Probably we could simply pass a reference to the result mesh. 
+		TFunction<void(TManagedPtr<FSkeletalMesh>)> ResultCallback = [this](TManagedPtr<FSkeletalMesh> InResult)
+		{
+			Result = InResult;
+		};
+
+		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalSkeletalMeshAsync(
+					Id, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
+
+		// return false indicating there is no work to do so Event is not overriden by a DoWork task.
+		return false;
+	}
+
+
+	bool FSkeletalMeshExternalLoadTask::Complete(CodeRunner* Runner)
+	{
+		if (ExternalCleanUpFunc)
+		{
+			Invoke(ExternalCleanUpFunc);
+		}
+
+		Runner->StoreSkeletalMesh(Op, Result);
+		
+		bool bSuccess = true;
+		return bSuccess;
+	}
 
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
@@ -2296,6 +2399,23 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::SK_CONVERT:
+		{
+			if (Item.Stage == 1)
+			{
+				FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
+
+				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshObject, Item));
+
+				CodeRunner::FExternalResourceId FullId;
+				FullId.MeshParameter = SkeletalMesh->PassthroughObject.Get();
+
+				uint16 SkeletalMeshExecutionOptions = Item.ExecutionOptions;
+				Issued = MakeShared<FSkeletalMeshExternalLoadTask>(Item, FullId, SkeletalMeshExecutionOptions, Args.MeshID, Args.ConversionFlags);
+			}
+
+			break;
+		}
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
 		{
 			const FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);

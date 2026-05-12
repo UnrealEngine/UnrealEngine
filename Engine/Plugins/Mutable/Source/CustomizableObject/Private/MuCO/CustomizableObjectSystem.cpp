@@ -1807,15 +1807,34 @@ namespace impl
 					Surface->SurfaceId = SurfaceId;
 					Surface->SurfaceMetadataId = Component->SkeletalMesh->MaterialSlotExternalIds[MaterialSlotIndex];
 					Surface->MaterialSlotName = Component->SkeletalMesh->MaterialSlotNames[MaterialSlotIndex];
+					Surface->MaterialIndex = INDEX_NONE;
 
-					const UE::Mutable::Private::FOperation::ADDRESS Address = Component->SkeletalMesh->MaterialSlotMaterials[MaterialSlotIndex].Get<UE::Mutable::Private::FOperation::ADDRESS>();
-					const UE::Mutable::Private::FMaterialId MaterialId = UE::Mutable::Private::FSystem::GetMaterialId(OperationData->LiveInstance->MaterialIdRegistry, *OperationData->Model.Get(), *OperationData->Parameters.Get(), Address);
-					if (MaterialId)
+					const TVariant<UE::Mutable::Private::FOperation::ADDRESS, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>& MaterialOrAddress = 
+							Component->SkeletalMesh->MaterialSlotMaterials[MaterialSlotIndex];
+
+					UE::Mutable::Private::FMaterialId MaterialId;
+
+					if (MaterialOrAddress.IsType<UE::Mutable::Private::FOperation::ADDRESS>())
 					{
-						Surface->MaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
-						TSharedRef<FInstanceUpdateData::FMaterial>& Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
+						const UE::Mutable::Private::FOperation::ADDRESS Address = Component->SkeletalMesh->MaterialSlotMaterials[MaterialSlotIndex].Get<UE::Mutable::Private::FOperation::ADDRESS>();
+						MaterialId = UE::Mutable::Private::FSystem::GetMaterialId(OperationData->LiveInstance->MaterialIdRegistry, *OperationData->Model.Get(), *OperationData->Parameters.Get(), Address);
+					}
 
-						Material->MaterialId = MaterialId;
+					if (MaterialId || MaterialOrAddress.IsType<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>())
+					{	
+						Surface->MaterialIndex = OperationData->InstanceUpdateData.Materials.Add(MakeShared<FInstanceUpdateData::FMaterial>());
+
+						if (MaterialOrAddress.IsType<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>())
+						{
+							OperationData->InstanceUpdateData.Materials[Surface->MaterialIndex]->Material = 
+									MaterialOrAddress.Get<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>();
+
+							OperationData->InstanceUpdateData.Materials[Surface->MaterialIndex]->MaterialId = {};
+						}
+						else
+						{
+							OperationData->InstanceUpdateData.Materials[Surface->MaterialIndex]->MaterialId = MaterialId;
+						}
 					}
 				}
 			}
@@ -1854,8 +1873,21 @@ namespace impl
 		{
 			TSharedRef<FInstanceUpdateData::FMaterial> Material = Context->InstanceUpdateData.Materials[MaterialIndex];
 			
-			UE::Tasks::TTask<UE::Mutable::Private::FGetMaterialResult> GetMaterialTask = Context->MutableSystem->GetMaterial(LastTask, Context->LiveInstance.ToSharedRef(), Material->MaterialId);
-			
+			UE::Tasks::TTask<UE::Mutable::Private::FGetMaterialResult> GetMaterialTask;
+			if (Material->Material)
+			{
+				check(!Material->MaterialId);
+				GetMaterialTask = UE::Tasks::MakeCompletedTask<UE::Mutable::Private::FGetMaterialResult>(UE::Mutable::Private::FGetMaterialResult
+				{
+					.MutableMaterial = Material->Material,
+					.bWasOperationSuccessful = !!Material->Material,
+				});
+			}
+			else
+			{
+				GetMaterialTask = Context->MutableSystem->GetMaterial(LastTask, Context->LiveInstance.ToSharedRef(), Material->MaterialId);
+			}
+
 			LastTask = UE::Tasks::Launch(TEXT("GetMaterialResult"), [Context, ModelResources, Material, GetMaterialTask]() mutable
 			{
 				const UE::Mutable::Private::FGetMaterialResult Result = GetMaterialTask.GetResult();
@@ -2041,7 +2073,7 @@ namespace impl
 			
 			bool bNoGeometry = false;
 
-			for (int32 LODIndex = SkeletalMesh->FirstLODAvailable; LODIndex < SkeletalMesh->LODs.Num(); ++LODIndex)
+			for (int32 LODIndex = SkeletalMesh->FirstLODResident; LODIndex < SkeletalMesh->LODs.Num(); ++LODIndex)
 			{
 				const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLOD>& LOD = SkeletalMesh->LODs[LODIndex];
 				if (!LOD || !LOD->Meshes.Num())
@@ -2082,7 +2114,8 @@ namespace impl
 				MUTABLE_CPUPROFILER_SCOPE(GetMesh);
 
 				TSharedRef<FInstanceUpdateData::FLOD>& LOD = OperationData->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-				LOD->Mesh = Component->SkeletalMesh->LODs[LODIndex]->Meshes[0]; // TODO SKMPIN
+				LOD->Mesh = Component->SkeletalMesh->LODs[LODIndex]->Meshes[0];
+				// TODO SKMPIN
 			}
 		}
 	}

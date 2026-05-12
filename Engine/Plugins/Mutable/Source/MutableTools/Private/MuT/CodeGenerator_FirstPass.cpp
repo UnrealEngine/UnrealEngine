@@ -190,6 +190,10 @@ namespace UE::Mutable::Private
 		{
 			Generate_SkeletalMeshNew(static_cast<const NodeSkeletalMeshNew*>(Root));
 		}
+		else if (Root->GetType() == NodeSkeletalMeshConvert::GetStaticType())
+		{
+			Generate_SkeletalMeshConvert(static_cast<const NodeSkeletalMeshConvert*>(Root));
+		}
 		else if (Root->GetType() == NodeSkeletalMeshObjectParameter::GetStaticType())
 		{
 			// Do nothing.
@@ -208,7 +212,7 @@ namespace UE::Mutable::Private
 		}
 		else if (Root->GetType() == NodeSkeletalMeshObjectConvert::GetStaticType())
 		{
-			Generate_SkeletalMesObjectConvert(static_cast<const NodeSkeletalMeshObjectConvert*>(Root));
+			Generate_SkeletalMeshObjectConvert(static_cast<const NodeSkeletalMeshObjectConvert*>(Root));
 		}
 		else if (Root->GetType() == NodeSkeletalMeshMorph::GetStaticType())
 		{
@@ -218,13 +222,9 @@ namespace UE::Mutable::Private
 		{
 			Generate_SkeletalMeshModify(static_cast<const NodeSkeletalMeshModify*>(Root));
 		}
-		else if (Root->GetType() == NodeSkeletalMeshConvert::GetStaticType())
-		{
-			// Do nothing.
-		}
 		else if (Root->GetType() == NodeSkeletalMeshObjectSwitch::GetStaticType())
 		{
-			Generate_SkeletalMesObjectSwitch(static_cast<const NodeSkeletalMeshObjectSwitch*>(Root));
+			Generate_SkeletalMeshObjectSwitch(static_cast<const NodeSkeletalMeshObjectSwitch*>(Root));
 		}
 		else if (Root->GetType() == NodeSkeletalMeshTransformWithBone::GetStaticType())
 		{
@@ -570,6 +570,10 @@ namespace UE::Mutable::Private
 		CurrentLOD = -1;
 	}
 
+	void FirstPassGenerator::Generate_SkeletalMeshConvert(const NodeSkeletalMeshConvert* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+	}
 
 	void FirstPassGenerator::Generate_SkeletalMeshMerge(const NodeSkeletalMeshMerge* InNode)
 	{
@@ -946,7 +950,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void FirstPassGenerator::Generate_SkeletalMesObjectConvert(const NodeSkeletalMeshObjectConvert* Node)
+	void FirstPassGenerator::Generate_SkeletalMeshObjectConvert(const NodeSkeletalMeshObjectConvert* Node)
 	{
 		Generate_Generic(Node->SkeletalMesh.get());
 	}
@@ -986,7 +990,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void FirstPassGenerator::Generate_SkeletalMesObjectSwitch(const NodeSkeletalMeshObjectSwitch* InNode)
+	void FirstPassGenerator::Generate_SkeletalMeshObjectSwitch(const NodeSkeletalMeshObjectSwitch* InNode)
 	{
 		if (InNode->Options.Num() == 0)
 		{

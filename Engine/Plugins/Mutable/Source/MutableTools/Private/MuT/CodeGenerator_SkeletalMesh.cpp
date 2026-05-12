@@ -8,6 +8,9 @@
 #include "MuT/ASTOpSkeletalMeshMorph.h"
 #include "MuT/ASTOpSkeletalMeshMerge.h"
 #include "MuT/ASTOpSkeletalMeshClipWithMesh.h"
+#include "MuT/ASTOpSkeletalMeshConvert.h"
+#include "MuT/ASTOpSkeletalMeshTransform.h"
+#include "MuT/ASTOpSkeletalMeshTransformWithBone.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
@@ -17,8 +20,6 @@
 #include "MuT/NodeSkeletalMeshVariation.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
-#include "MuT/ASTOpSkeletalMeshTransform.h"
-#include "MuT/ASTOpSkeletalMeshTransformWithBone.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
 
 
@@ -215,9 +216,16 @@ namespace UE::Mutable::Private
     }
 
 
-    void CodeGenerator::GenerateSkeletalMesh_Convert(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshConvert*)
+    void CodeGenerator::GenerateSkeletalMesh_Convert(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshConvert* Node)
     {
-    	// TODO SKMPIN
+		Ptr<ASTOpSkeletalMeshConvert> SkeletalMeshConvertOp = new ASTOpSkeletalMeshConvert();
+		
+		FSkeletalMeshObjectGenerationResult SkeletalMeshObjectResult;
+		GenerateSkeletalMeshObject(SkeletalMeshObjectResult, Options, Node->SkeletalMesh);
+		SkeletalMeshConvertOp->SkeletalMeshObject = SkeletalMeshObjectResult.SkeletalMeshOp;
+		SkeletalMeshConvertOp->ConversionFlags = Node->ConversionFlags;
+
+		OutResult.SkeletalMeshOp = SkeletalMeshConvertOp;
     }
 
 	

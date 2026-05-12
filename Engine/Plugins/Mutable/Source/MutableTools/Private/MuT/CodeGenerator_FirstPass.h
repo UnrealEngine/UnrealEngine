@@ -27,6 +27,7 @@
 #include "MuR/ManagedPointer.h"
 #include "MuT/NodeSkeletalMeshSwitch.h"
 #include "MuT/NodeSkeletalMeshVariation.h"
+#include "MuT/NodeSkeletalMeshConvert.h"
 
 namespace UE::Mutable::Private
 {
@@ -153,6 +154,7 @@ namespace UE::Mutable::Private
 		void Generate_ComponentSwitch(const NodeComponentSwitch*);
 		void Generate_ComponentVariation(const NodeComponentVariation*);
 		void Generate_SkeletalMeshNew(const NodeSkeletalMeshNew*);
+		void Generate_SkeletalMeshConvert(const NodeSkeletalMeshConvert*);
 		void Generate_SkeletalMeshMerge(const NodeSkeletalMeshMerge*);
 		void Generate_SkeletalMeshSwitch(const NodeSkeletalMeshSwitch*);
 		void Generate_SkeletalMeshVariation(const NodeSkeletalMeshVariation*);
@@ -163,8 +165,8 @@ namespace UE::Mutable::Private
 		void Generate_LOD(const NodeLOD*);
 		void Generate_ObjectNew(const NodeObjectNew*);
 		void Generate_ObjectGroup(const NodeObjectGroup*);
-		void Generate_SkeletalMesObjectConvert(const NodeSkeletalMeshObjectConvert*);
-		void Generate_SkeletalMesObjectSwitch(const NodeSkeletalMeshObjectSwitch*);
+		void Generate_SkeletalMeshObjectConvert(const NodeSkeletalMeshObjectConvert*);
+		void Generate_SkeletalMeshObjectSwitch(const NodeSkeletalMeshObjectSwitch*);
 		void Generate_SkeletalMeshClipSkeletalMesh(const NodeSkeletalMeshClipWithSkeletalMesh*);
 
 		void AddSkeletalMeshDataForNode(const NodeSkeletalMesh*);

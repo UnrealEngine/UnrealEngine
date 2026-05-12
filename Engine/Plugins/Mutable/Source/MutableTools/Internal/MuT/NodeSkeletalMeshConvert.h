@@ -16,7 +16,8 @@ namespace UE::Mutable::Private
 	{
 	public:
 		Ptr<NodeSkeletalMeshObject> SkeletalMesh;
-		
+		uint8 ConversionFlags = 0;
+
 		// Node interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }

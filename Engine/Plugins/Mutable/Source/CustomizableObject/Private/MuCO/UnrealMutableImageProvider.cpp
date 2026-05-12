@@ -14,6 +14,8 @@
 #include "MuR/ImageTypes.h"
 #include "MuR/Model.h"
 #include "MuR/Mesh.h"
+#include "MuR/SkeletalMesh.h"
+#include "MuR/LOD.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/BoneReference.h"
 #include "Animation/Skeleton.h"
@@ -453,6 +455,48 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 	);
 }
 
+
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetSkeletalMeshAsync(
+		USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh>)>& ResultCallback)
+{
+	using namespace UE::Mutable::Private;
+
+	// Thread: worker
+	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetSkeletalMeshAsync);
+
+	auto TrivialReturn = []() -> TTuple<UE::Tasks::FTask, TFunction<void()>>
+	{
+		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
+	};
+
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh> Result = 
+			UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FSkeletalMesh>();
+
+	if (!SkeletalMesh)
+	{
+		ResultCallback(Result);
+		return Invoke(TrivialReturn);
+	}
+
+	UE::Tasks::FTask SkeletalMeshTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(
+			SkeletalMesh, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags,  Result);
+
+	return MakeTuple(
+		// Some post-game conversion stuff can happen here in a worker thread
+		UE::Tasks::Launch(TEXT("MutableMeshParameterLoadPostGame"),
+		[
+			ResultCallback, 
+			Result
+		]()
+		{
+			ResultCallback(Result);
+		},
+		UE::Tasks::Prerequisites(SkeletalMeshTask)),
+
+		// Cleanup code that will be called after the result is received in calling code.
+		[](){}
+	);
+}
 
 #if WITH_EDITOR
 void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TArray<TSoftObjectPtr<UTexture2D>>& RuntimeReferencedTextures)

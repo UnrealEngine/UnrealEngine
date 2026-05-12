@@ -710,7 +710,18 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
-				
+			case EOpType::SK_CONVERT:
+				{
+					check(!Item.bEvaluate);
+					
+					MUTABLE_CPUPROFILER_SCOPE(SK_CONVERT);
+					FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
+
+					PushOp(FScheduledOpInline(Args.SkeletalMeshObject, Item));
+
+					StoreNone(Item);
+					break;
+				}
 				
 			case EOpType::SK_MORPH:
 				{

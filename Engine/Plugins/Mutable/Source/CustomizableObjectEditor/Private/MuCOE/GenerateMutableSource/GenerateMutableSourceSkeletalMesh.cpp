@@ -318,8 +318,17 @@ namespace UE::Mutable::Private
 	{
 		Ptr<NodeSkeletalMeshConvert> SkeletalMeshConvertNode = new NodeSkeletalMeshConvert();
 
+		EMutableMeshConversionFlags ConversionFlags = GenerationContext.MeshGenerationFlags.Last();
+
 		SkeletalMeshConvertNode->SkeletalMesh = GenerateMutableSourceSkeletalMeshObjectParameter(Node, GenerationContext);
 		
+		if (GenerationContext.CompilationContext->Options.bRealTimeMorphTargetsEnabled)
+		{
+			EnumAddFlags(ConversionFlags, EMutableMeshConversionFlags::AddMorphsAsRealTime); 
+		}
+
+		SkeletalMeshConvertNode->ConversionFlags = (uint8)ConversionFlags;
+
 		return SkeletalMeshConvertNode;
 	}
 	
