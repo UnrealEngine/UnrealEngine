@@ -443,7 +443,19 @@ void FSubtitleDecoder::AUdataPushAU(FAccessUnit* AccessUnit)
 			{
 				Addtl.Set(SubtitleOptionKeys::PresentationTimeOffset, AccessUnit->AUCodecData->ParsedInfo.GetExtras().GetValue(StreamCodecInformationOptions::PresentationTimeOffset));
 			}
-			PluginDecoder->AddStreamedSubtitleData(TArray<uint8>((const uint8*)AccessUnit->AUData, (int32)AccessUnit->AUSize), AccessUnit->PTS, AccessUnit->Duration, Addtl);
+
+			FTimeValue PTS(AccessUnit->PTS);
+			FTimeValue Duration(AccessUnit->Duration);
+			// Check if the duration is zero. This might happen with the last sample that is usually used to send
+			// blank text to remove the subtitle from the screen. We cannot have zero duration for media samples
+			// as this leaves their time interval empty, causing issues with timestamp overlap checks.
+			if (Duration.IsZero())
+			{
+				// Set a short duration for overlap tests to work. Adjust the PTS down by that amount as well.
+				Duration.SetFromMicroseconds(10);
+				PTS -= Duration;
+			}
+			PluginDecoder->AddStreamedSubtitleData(TArray<uint8>((const uint8*)AccessUnit->AUData, (int32)AccessUnit->AUSize), PTS, Duration, Addtl);
 		}
 	}
 }
