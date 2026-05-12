@@ -212,7 +212,7 @@ void FVirtualTexturePhysicalSpace::FinalizeTextures(FRDGBuilder& GraphBuilder, F
 		// It's only necessary to enable external access mode on textures modified by RDG this frame.
 		if (FRDGTexture* Texture = GraphBuilder.FindExternalTexture(PooledRenderTarget[Layer]))
 		{
-			ExternalAccessQueue.Add(Texture, ERHIAccess::SRVMask);
+			ExternalAccessQueue.Add(Texture, ERHIAccess::SRVMask, ERHIPipeline::All);
 		}
 	}
 }
