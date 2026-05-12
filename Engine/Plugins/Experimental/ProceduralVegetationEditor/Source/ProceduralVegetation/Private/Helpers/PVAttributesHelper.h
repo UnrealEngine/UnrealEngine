@@ -51,6 +51,16 @@ namespace PV::AttributesHelper
 		int32 BranchIndex,
 		int32 BranchPointIndex
 	);
+
+	// Returns the Generation of the given branch. Returns INDEX_NONE if the inputs 
+	// are invalid or the branch has no points.
+	int32 GetBranchGeneration(
+		PV::FBudDevelopmentAttributeConstView BudDevelopmentAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		int32 BranchIndex
+	);
+
 	struct FComputeBudNumbersAttributes
 	{
 		FPointBudNumberAttributeView PointBudNumber;

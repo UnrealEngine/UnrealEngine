@@ -148,6 +148,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 	auto BranchPointsAttribute = FBranchPointsAttribute::GetAttribute(OutCollection);
 	auto PointPositionAttribute = FPointPositionAttribute::GetAttribute(OutCollection);
 	auto BudDirectionAttribute = FBudDirectionAttribute::GetAttribute(OutCollection);
+	auto BudDevelopmentAttribute = FBudDevelopmentAttribute::GetAttribute(OutCollection);
 	auto PointLengthFromRootAttribute = FPointLengthFromRootAttribute::GetAttribute(OutCollection);
 
 	if (!ValidateAttributeCollection(
@@ -157,6 +158,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 		BranchPointsAttribute,
 		PointPositionAttribute,
 		BudDirectionAttribute,
+		BudDevelopmentAttribute,
 		PointLengthFromRootAttribute
 	))
 	{
@@ -213,14 +215,19 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 
 	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; BranchIndex++)
 	{
-		// Check generation limit
-		const TArray<int32>& BranchParents = BranchFacadeOut.GetParents(BranchIndex);
-		if (SpacingSettings.LimitStartGeneration && BranchParents.Num() < SpacingSettings.StartGeneration)
+		const int32 Generation = PV::AttributesHelper::GetBranchGeneration(
+			BudDevelopmentAttribute,
+			BranchPointsAttribute,
+			BranchParentNumberAttribute,
+			BranchIndex
+		);
+
+		if (SpacingSettings.LimitStartGeneration && Generation < SpacingSettings.StartGeneration)
 		{
 			continue;
 		}
 
-		if (SpacingSettings.LimitEndGeneration && BranchParents.Num() > SpacingSettings.EndGeneration)
+		if (SpacingSettings.LimitEndGeneration && Generation > SpacingSettings.EndGeneration)
 		{
 			continue;
 		}
