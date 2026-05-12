@@ -14,6 +14,7 @@ namespace Audio::Trace
 	namespace Util
 	{
 		ENGINE_API FString GetSoundBaseAssetName(const TObjectPtr<UClass> SoundClass);
+		ENGINE_API FString GetAudioComponentName(const FActiveSound& InActiveSound);
 		ENGINE_API FString GetOwnerActorLabel(const FActiveSound& InActiveSound);
 		ENGINE_API FName GetOwnerActorIconName(const FActiveSound& InActiveSound);
 		ENGINE_API TObjectPtr<UObject> GetSoundObjectPointer(const FActiveSound& InActiveSound);
@@ -32,7 +33,8 @@ namespace Audio::Trace
 								, const FString& AssetPath = FString()
 								, const FString& ActorLabel = FString()
 								, const FString& ActorIconName = FString()
-								, const FString& SoundClassName = FString());
+								, const FString& SoundClassName = FString()
+								, const FString& AudioComponentName = FString());
 
 	} // namespace EventLog
 

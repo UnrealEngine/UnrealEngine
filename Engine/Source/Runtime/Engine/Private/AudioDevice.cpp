@@ -217,6 +217,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundStart)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundIsAlivePing)
@@ -237,6 +238,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundStop)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopStopOrRealize)
@@ -5056,7 +5058,8 @@ void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSoun
 			<< SoundStart.EventLogName(*Audio::Trace::EventLog::ID::SoundStart)
 			<< SoundStart.SoundClassName(*Audio::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()))
 			<< SoundStart.ActorLabel(*Audio::Trace::Util::GetOwnerActorLabel(InActiveSound))
-			<< SoundStart.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(InActiveSound).ToString());
+			<< SoundStart.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(InActiveSound).ToString())
+			<< SoundStart.AudioComponentName(*Audio::Trace::Util::GetAudioComponentName(InActiveSound));
 	}
 }
 
@@ -6050,7 +6053,8 @@ void FAudioDevice::RemoveActiveSound(FActiveSound* ActiveSound)
 				<< SoundStop.EventLogName(*Audio::Trace::EventLog::ID::SoundStop)
 				<< SoundStop.SoundClassName(*Audio::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()))
 				<< SoundStop.ActorLabel(*Audio::Trace::Util::GetOwnerActorLabel(*ActiveSound))
-				<< SoundStop.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*ActiveSound).ToString());
+				<< SoundStop.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*ActiveSound).ToString())
+				<< SoundStop.AudioComponentName(*Audio::Trace::Util::GetAudioComponentName(*ActiveSound));
 		}
 	}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED

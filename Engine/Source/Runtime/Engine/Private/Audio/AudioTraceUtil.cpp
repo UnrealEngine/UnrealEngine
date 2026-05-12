@@ -17,6 +17,7 @@ UE_TRACE_EVENT_BEGIN(Audio, EventLog)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
 UE_TRACE_EVENT_END()
 
 namespace Audio::Trace
@@ -41,6 +42,16 @@ namespace Audio::Trace
 
 	namespace Util
 	{
+		FString GetAudioComponentName(const FActiveSound& InActiveSound)
+		{
+			if (const TObjectPtr<UAudioComponent> AudioComponent = UAudioComponent::GetAudioComponentFromID(InActiveSound.GetAudioComponentID()))
+			{
+				return AudioComponent->GetName();
+			}
+
+			return FString();
+		}
+
 		FString GetSoundBaseAssetName(const TObjectPtr<UClass> SoundClass)
 		{
 			if (SoundClass == nullptr)
@@ -118,11 +129,12 @@ namespace Audio::Trace
 						, SoundObjectPtr->GetPathName()
 						, Util::GetOwnerActorLabel(InActiveSound)
 						, Util::GetOwnerActorIconName(InActiveSound).ToString()
-						, Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()));
+						, Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass())
+						, Util::GetAudioComponentName(InActiveSound));
 			}
 		}
 
-		void SendEvent(const Audio::FDeviceId AudioDeviceID, const FString& Event, const uint32 AudioObjectID, const FString& AssetPath, const FString& ActorLabel, const FString& ActorIconName, const FString& SoundClassName)
+		void SendEvent(const Audio::FDeviceId AudioDeviceID, const FString& Event, const uint32 AudioObjectID, const FString& AssetPath, const FString& ActorLabel, const FString& ActorIconName, const FString& SoundClassName, const FString& AudioComponentName)
 		{
 			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 
@@ -136,7 +148,8 @@ namespace Audio::Trace
 					<< EventLog.EventLogName(*Event)
 					<< EventLog.ActorLabel(*ActorLabel)
 					<< EventLog.ActorIconName(*ActorIconName)
-					<< EventLog.SoundClassName(*SoundClassName);
+					<< EventLog.SoundClassName(*SoundClassName)
+					<< EventLog.AudioComponentName(*AudioComponentName);
 			}
 		}
 	} // namespace EventLog

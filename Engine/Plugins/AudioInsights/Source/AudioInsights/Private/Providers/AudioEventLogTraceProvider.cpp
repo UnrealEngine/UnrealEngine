@@ -239,6 +239,7 @@ namespace UE::Audio::Insights
 			if (const FActorInformation* FoundActorInfo = PlayOrderToActorInfoMap.Find(Entry->PlayOrder))
 			{
 				Entry->ActorLabel = *FoundActorInfo->ActorLabel;
+				Entry->AudioComponentName = FoundActorInfo->AudioComponentName;
 #if WITH_EDITOR
 				Entry->ActorIconName = FoundActorInfo->ActorIconName;
 #else
@@ -254,6 +255,7 @@ namespace UE::Audio::Insights
 		else
 		{
 			Entry->ActorLabel = Msg.ActorLabel;
+			Entry->AudioComponentName = Msg.AudioComponentName;
 
 #if WITH_EDITOR
 			Entry->ActorIconName = FName(Msg.ActorIconName);
@@ -262,7 +264,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 			
 			// Cache the actor information associated with this PlayOrder ID so we can look it up later
-			PlayOrderToActorInfoMap.Add(Entry->PlayOrder, FActorInformation{ Msg.ActorLabel, FName(Msg.ActorIconName), Msg.DeviceId });
+			PlayOrderToActorInfoMap.Add(Entry->PlayOrder, FActorInformation{ Msg.ActorLabel, FName(Msg.ActorIconName), Msg.AudioComponentName, Msg.DeviceId });
 		}
 
 		return Entry;

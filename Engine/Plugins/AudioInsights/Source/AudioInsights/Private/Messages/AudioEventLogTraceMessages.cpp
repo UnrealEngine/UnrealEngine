@@ -21,6 +21,7 @@ namespace UE::Audio::Insights
 		EventData.GetString("AssetPath", AssetPath);
 		EventData.GetString("ActorLabel", ActorLabel);
 		EventData.GetString("ActorIconName", ActorIconName);
+		EventData.GetString("AudioComponentName", AudioComponentName);
 		EventData.GetString("SoundClassName", CategoryName);
 
 		if (CategoryName == SoundClassNames::SoundCue)
@@ -59,6 +60,7 @@ namespace UE::Audio::Insights
 		MemorySize += AssetPath.GetAllocatedSize();
 		MemorySize += ActorLabel.GetAllocatedSize();
 		MemorySize += ActorIconName.GetAllocatedSize();
+		MemorySize += AudioComponentName.GetAllocatedSize();
 		MemorySize += CategoryName.GetAllocatedSize();
 
 		return MemorySize;
@@ -84,6 +86,7 @@ namespace UE::Audio::Insights
 					.Field(ANSITEXTVIEW("ActorLabel"),     UE::Trace::ETraceWriterFieldType::WideString)
 					.Field(ANSITEXTVIEW("ActorIconName"),  UE::Trace::ETraceWriterFieldType::WideString)
 					.Field(ANSITEXTVIEW("SoundClassName"), UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("AudioComponentName"), UE::Trace::ETraceWriterFieldType::WideString)
 					.End();
 			},
 			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
@@ -99,6 +102,7 @@ namespace UE::Audio::Insights
 					.Field("ActorLabel",     FStringView(Msg.ActorLabel))
 					.Field("ActorIconName",  FStringView(Msg.ActorIconName))
 					.Field("SoundClassName", FStringView(Msg.CategoryName))
+					.Field("AudioComponentName", FStringView(Msg.AudioComponentName))
 					.End();
 			}
 		};
