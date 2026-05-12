@@ -71,6 +71,7 @@
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Transform/TransformConstraint.h"
 #include "Animation/DebugSkelMeshComponent.h"
+#include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "Tools/ControlRigPose.h"
 #include "Materials/Material.h"
 #include "ControlRigEditorStyle.h"
@@ -3245,6 +3246,14 @@ void FControlRigEditMode::BindCommands()
 	);
 
 	CommandBindings->MapAction(
+		Commands.IsolateLinkedAnimTracks,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::IsolateLinkedAnimTracksForAllBindings, true));
+
+	CommandBindings->MapAction(
+		Commands.UnIsolateLinkedAnimTracks,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::IsolateLinkedAnimTracksForAllBindings, false));
+
+	CommandBindings->MapAction(
 		Commands.ToggleControlShapeTransformEdit,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ToggleControlShapeTransformEdit));
 
@@ -3307,6 +3316,34 @@ void FControlRigEditMode::BindCommands()
 	CommandBindings->MapAction(
 		Commands.ToggleMotionTrails,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ToggleMotionTrails));
+}
+
+void FControlRigEditMode::IsolateLinkedAnimTracksForAllBindings(bool bIsolate)
+{
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!Sequence)
+	{
+		return;
+	}
+	const UMovieScene* MovieScene = Sequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return;
+	}
+	const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();;
+	TArray<FGuid> Guids;
+	Guids.SetNum(Bindings.Num());
+	for (int32 Index = 0; Index < Bindings.Num(); ++Index)
+	{
+		Guids[Index] = Bindings[Index].GetObjectGuid();
+	}
+	UE::Sequencer::FCommonAnimationTrackEditor::IsolateLinkedAnimTracks(Sequencer, Guids, bIsolate);
+
 }
 
 bool FControlRigEditMode::IsControlSelected(const bool bUseShapes) const

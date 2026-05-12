@@ -148,9 +148,6 @@ protected:
 	/** If we can open a linked anim sequence on any binding*/
 	UE_API bool CanOpenLinkedAnimSequences(TArray<FGuid> Bindings);
 
-	/** If bIsolate is true it will activate any linked and autobaked anim tracks, and deactivate control rig or non linked anim tracks, if false does opposite */
-	UE_API void IsolateLinkedAnimTracks(TArray<FGuid> Bindings, bool bIsolate); 
-
 	/** If we can isolate baked anim tracks since they exists*/
 	UE_API bool HasNoLinkedTracks(TArray<FGuid> Bindings);
 
@@ -175,6 +172,7 @@ public:
 	UE_API static bool DeleteLinkedAnimTrackForBinding(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, bool bOnlyAutoBaked);
 
 	UE_API static TArray<FLevelSequenceAnimSequenceLinkItem*> GetLinkedAnimSequences(const TWeakPtr<ISequencer>& InSequencer, FGuid Binding);
+
 	//isolate the linked anim track by muting other tracks here, return true if items were changed
 	UE_API static bool IsolateLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, bool bIsolate);
 
@@ -188,6 +186,9 @@ public:
 
 	/** Find the first linked anim track provider that can handle this binding. */
 	UE_API static IMovieSceneLinkedAnimTrackProvider* FindProviderForBinding(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID);
+
+	/** If bIsolate is true it will activate any linked and autobaked anim tracks, and deactivate control rig or non linked anim tracks, if false does opposite */
+	UE_API static  bool IsolateLinkedAnimTracks(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings, bool bIsolate);
 
 	/** Find an empty skeletal animation track on the binding. Used by linked anim track providers. */
 	UE_API UMovieSceneSkeletalAnimationTrack* FindEmptyAnimationTrack(FGuid BindingID);

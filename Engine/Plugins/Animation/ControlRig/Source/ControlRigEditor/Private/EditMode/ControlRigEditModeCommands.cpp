@@ -45,6 +45,8 @@ void FControlRigEditModeCommands::RegisterCommands()
 	UI_COMMAND(ToggleControlShapeTransformEdit, "Toggle Shape Transform Edit", "Toggle Editing Selected Control's Shape Transform", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::Period, EModifierKey::Control)); 
 	UI_COMMAND(OpenSpacePickerWidget, "Open the Space Picker", "Allows space switching on the control", EUserInterfaceActionType::Button, FInputChord(EKeys::Tab)); 
 
+	UI_COMMAND(IsolateLinkedAnimTracks, "Isolate Linked Anim Tracks", "Isolate linked anim tracks for every binding in the current Sequencer", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(UnIsolateLinkedAnimTracks, "Un-Isolate Linked Anim Tracks", "Un-isolate linked anim tracks for every binding in the current Sequencer", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(SummonSelectionSetsWidget, "Move Selection Sets to cursor", "Places the selection sets overlay at your mouse position", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ToggleSelectionSetsWidget, "Show or hide Selection Sets", "Shows the selection sets UI if it's hidden, and hides it if it's visible.", EUserInterfaceActionType::Button, FInputChord());

@@ -406,6 +406,9 @@ public:
 	/** Toggle Pivot Mode*/
 	UE_API void TogglePivotMode();
 
+	/** Isolate or un-isolate linked anim tracks for every binding in the current Sequencer */
+	UE_API void IsolateLinkedAnimTracksForAllBindings(bool bIsolate);
+
 private:
 
 	/** Opens the space picker or a contextual menu with the picker and utility actions if any. */
