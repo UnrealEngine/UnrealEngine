@@ -389,8 +389,8 @@ void FDataflowEditorModule::StartupModule()
 		USkeletalMesh::StaticClass(),
 		{
 			.AssetPath = FSoftObjectPath(TEXT("/Dataflow/Templates/SKM/DF_SKM_FromMesh_Template.DF_SKM_FromMesh_Template")),
-			.DisplayName = LOCTEXT("Dataflow_SkeletalMesh_FromMesh_Template_Label", "Auto Rig Mesh Template"),
-			.Tooltip = LOCTEXT("Dataflow_SkeletalMesh_FromMesh_Template_Tooltip", "Dataflow graph that generate a skeleton mesh from a static mesh using medial skeleton nodes to auto-rig it"),
+			.DisplayName = LOCTEXT("Dataflow_SkeletalMesh_FromMesh_Template_Label", "Skeletonizer Template"),
+			.Tooltip = LOCTEXT("Dataflow_SkeletalMesh_FromMesh_Template_Tooltip", "Dataflow graph that procedurally generates a skeleton mesh and associated skeleton from a static mesh using medial skeleton nodes"),
 			.Icon = SkeletalMeshIcon
 		});
 
@@ -400,7 +400,7 @@ void FDataflowEditorModule::StartupModule()
 		{
 			.AssetPath = FSoftObjectPath(TEXT("/Dataflow/Templates/SKM/DF_SKM_SubD_Template.DF_SKM_SubD_Template")),
 			.DisplayName = LOCTEXT("Dataflow_SkeletalMesh_Subd_Template_Label", "Subdivision Template"),
-			.Tooltip = LOCTEXT("Dataflow_SkeletalMesh_Subd_Template_Tooltip", "Dataflow graph that subdivide a base skeletal mesh into a high resolution one. It is recommended to set this Dataflow on a copy of the base skeletal mesh you are trying to subdivide"),
+			.Tooltip = LOCTEXT("Dataflow_SkeletalMesh_Subd_Template_Tooltip", "Dataflow graph that subdivides a base skeletal mesh into a high resolution one. It is recommended to set this Dataflow on a copy of the base skeletal mesh you are trying to subdivide"),
 			 .Icon = SkeletalMeshIcon
 		});
 }
