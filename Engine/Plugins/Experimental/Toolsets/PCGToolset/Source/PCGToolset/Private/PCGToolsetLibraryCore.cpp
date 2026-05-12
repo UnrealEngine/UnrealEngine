@@ -513,12 +513,14 @@ TArray<FString> PCGToolsetLibrary::Graph::FindGraphPaths(const TSet<FName>& Pack
 		{
 			continue;
 		}
-		UPCGGraph* Graph = Cast<UPCGGraph>(Data.GetAsset());
-		if (!Graph || Graph->bIsTemplate)
+		// bIsTemplate is AssetRegistrySearchable on UPCGGraph, so we can filter without loading.
+		bool bIsTemplate = false;
+		Data.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsTemplate), bIsTemplate);
+		if (bIsTemplate)
 		{
 			continue;
 		}
-		const FString PathName = Graph->GetPathName();
+		const FString PathName = Data.GetSoftObjectPath().ToString();
 		if (!PathPredicate(PathName))
 		{
 			continue;

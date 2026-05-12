@@ -228,7 +228,6 @@ FPCGGraphSchema UPCGToolset::GetGraphSchema(const UPCGGraph* Graph)
 
 	FPCGGraphSchema Result;
 	Result.Name = Graph->GetFName().ToString();
-	Result.Description = Graph->Description.ToString();
 
 	FInstancedPropertyBag FilteredBag = Graph::GetGraphParams(Graph);
 	if (const UPropertyBag* BagStruct = FilteredBag.GetPropertyBagStruct())
@@ -240,6 +239,16 @@ FPCGGraphSchema UPCGToolset::GetGraphSchema(const UPCGGraph* Graph)
 	Result.InputPins = Graph::GetNodePinsSchema(Graph->GetInputNode()->OutputPinProperties());
 	Result.OutputPins = Graph::GetNodePinsSchema(Graph->GetOutputNode()->InputPinProperties());
 	return Result;
+}
+
+FString UPCGToolset::GetGraphDescription(const UPCGGraph* Graph)
+{
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
+		return {};
+	}
+	return Graph->Description.ToString();
 }
 
 bool UPCGToolset::SetGraphDescription(UPCGGraph* Graph, const FString& Description)

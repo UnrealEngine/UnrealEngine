@@ -66,10 +66,19 @@ public:
 	 * Returns the schema for a PCG Graph's graph parameters
 	 *
 	 * @param Graph - Graph to get the graph parameters of.
-	 * @return FPCGGraphSchema with graph name, description, params schema (JSON), input/output pins
+	 * @return FPCGGraphSchema with graph name, params schema (JSON), input/output pins
 	 */
 	UFUNCTION(meta = (AICallable), Category = "PCG|GraphParams")
 	static FPCGGraphSchema GetGraphSchema(const UPCGGraph* Graph);
+
+	/**
+	 * Returns the description of a PCG graph.
+	 *
+	 * @param Graph - Graph to get the description of.
+	 * @return The graph's description text, or empty string if the graph has no description set.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "PCG|GraphParams")
+	static FString GetGraphDescription(const UPCGGraph* Graph);
 
 	/**
 	 * Set the description of a PCGGraph

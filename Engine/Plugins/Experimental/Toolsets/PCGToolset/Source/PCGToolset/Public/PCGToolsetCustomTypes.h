@@ -131,9 +131,6 @@ struct FPCGGraphSchema
 	FString Name;
 
 	UPROPERTY()
-	FString Description;
-
-	UPROPERTY()
 	FString GraphParamsSchema;
 
 	UPROPERTY()
