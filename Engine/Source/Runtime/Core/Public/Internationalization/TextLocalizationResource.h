@@ -93,7 +93,8 @@ public:
 	CORE_API void AddEntry(const FTextKey& InNamespace, const FTextKey& InKey, const FString& InSourceString, const FTextConstDisplayStringRef& InLocalizedString, const int32 InPriority, const FTextKey& InLocResID = FTextKey());
 	CORE_API void AddEntry(const FTextKey& InNamespace, const FTextKey& InKey, const uint32 InSourceStringHash, const FString& InLocalizedString, const int32 InPriority, const FTextKey& InLocResID = FTextKey());
 	CORE_API void AddEntry(const FTextKey& InNamespace, const FTextKey& InKey, const uint32 InSourceStringHash, const FTextConstDisplayStringRef& InLocalizedString, const int32 InPriority, const FTextKey& InLocResID = FTextKey());
-
+	CORE_API void AddEntry(const FTextKey& InNamespace, const FTextKey& InKey, const FString& InSourceString, const FString& InLocalizedString, const int32 InPriority, const FTextKey& InLocResID, const int32 InLocalizationTargetPathID);
+	CORE_API void AddEntry(const FTextKey& InNamespace, const FTextKey& InKey, const uint32 InSourceStringHash, const FTextConstDisplayStringRef& InLocalizedString, const int32 InPriority, const FTextKey& InLocResID, const int32 InLocalizationTargetPathID);
 	/** Is this resource empty? */
 	CORE_API bool IsEmpty() const;
 
@@ -182,4 +183,8 @@ CORE_API const TArray<FString>& GetDisabledLocalizationTargets();
  */
 CORE_API FString GetLocalizationTargetNameForChunkId(const FString& InLocalizationTargetName, const int32 InChunkId);
 
+/**
+ * Derive the target path ID from the given text key.
+ */
+CORE_API int32 GetLocalizationTargetPathIdFromLocResId(const FTextKey& InLocResID);
 }

@@ -746,24 +746,43 @@ bool CompileLocalizationTarget(const FString& LocalizationTargetDirectory, const
 		}
 	}
 
-	// Generate the LocRes files
-	for (const FString& CultureToGenerate : LocTextHelper.GetAllCultures())
 	{
-		FTextLocalizationResource LocRes;
-		TMap<FName, TSharedRef<FTextLocalizationResource>> PerPlatformLocRes;
-		if (FTextLocalizationResourceGenerator::GenerateLocRes(LocTextHelper, CultureToGenerate, EGenerateLocResFlags::None, LocalizationTargetDirectory / CultureToGenerate / LocResName, LocRes, PerPlatformLocRes))
-		{
-			checkf(PerPlatformLocRes.Num() == 0, TEXT("UGC localization does not support per-platform LocRes!"));
-
-			if (!LocRes.SaveToFile(LocalizationTargetDirectory / CultureToGenerate / LocResName))
+		std::atomic<bool> bAnySaveFailed{false};
+		
+		const TArray<FString>& AllCultures = LocTextHelper.GetAllCultures();
+		const int32 NumCultures = AllCultures.Num();
+		ParallelFor (NumCultures, [&bAnySaveFailed, &AllCultures, &LocTextHelper, &LocalizationTargetDirectory, &LocResName](const int32 Index)
 			{
-				UE_LOGF(LogUGCLocalization, Error, "Failed to save LocRes file for '%ls' (culture '%ls')", *LocTextHelper.GetTargetName(), *CultureToGenerate);
-				return false;
-			}
-		}
-		else
+				if (bAnySaveFailed.load(std::memory_order::relaxed))
+				{
+					return;
+				}
+				
+				const FString& CultureToGenerate = AllCultures[Index];
+				
+				FTextLocalizationResource LocRes;
+				TMap<FName, TSharedRef<FTextLocalizationResource>> PerPlatformLocRes;
+				if (FTextLocalizationResourceGenerator::GenerateLocRes(LocTextHelper, CultureToGenerate, EGenerateLocResFlags::None, LocalizationTargetDirectory / CultureToGenerate / LocResName, LocRes, PerPlatformLocRes))
+				{
+					checkf(PerPlatformLocRes.Num() == 0, TEXT("UGC localization does not support per-platform LocRes!"));
+		
+					if (!LocRes.SaveToFile(LocalizationTargetDirectory / CultureToGenerate / LocResName))
+					{
+						UE_LOGF(LogUGCLocalization, Error, "Failed to save LocRes file for '%ls' (culture '%ls')", *LocTextHelper.GetTargetName(), *CultureToGenerate);
+						bAnySaveFailed.store(true, std::memory_order::relaxed);
+						return;
+					}
+				}
+				else
+				{
+					UE_LOGF(LogUGCLocalization, Error, "Failed to generate LocRes file for '%ls' (culture '%ls')", *LocTextHelper.GetTargetName(), *CultureToGenerate);
+					bAnySaveFailed.store(true, std::memory_order::relaxed);
+					return;
+				}
+			});
+		
+		if (bAnySaveFailed.load(std::memory_order::relaxed))
 		{
-			UE_LOGF(LogUGCLocalization, Error, "Failed to generate LocRes file for '%ls' (culture '%ls')", *LocTextHelper.GetTargetName(), *CultureToGenerate);
 			return false;
 		}
 	}
@@ -903,9 +922,11 @@ ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, 
 
 	// Do we actually have any PO files to load?
 	// If we don't then consider this to be a NoData result (rather than error), as the user likely deleted the PO files but left the UGC localization descriptor
+	
+	const TArray<FString>& AllCultures = OutLocTextHelper->GetAllCultures();
 	{
 		bool bHasPOFiles = false;
-		for (const FString& CultureToGenerate : OutLocTextHelper->GetAllCultures())
+		for (const FString& CultureToGenerate : AllCultures)
 		{
 			if (const FString POFilename = GetLocalizationTargetPOFile(OutLocTextHelper->GetTargetName(), LocalizationTargetDirectory, CultureToGenerate);
 				FPaths::FileExists(POFilename))
@@ -919,12 +940,14 @@ ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, 
 			return ELoadLocalizationResult::NoData;
 		}
 	}
-
+	
+	const FString NativeCulture = OutLocTextHelper->GetNativeCulture();
+	
 	// If the native PO file is missing then we effectively have no localization data, but consider that case a warning
-	if (const FString POFilename = GetLocalizationTargetPOFile(OutLocTextHelper->GetTargetName(), LocalizationTargetDirectory, OutLocTextHelper->GetNativeCulture());
+	if (const FString POFilename = GetLocalizationTargetPOFile(OutLocTextHelper->GetTargetName(), LocalizationTargetDirectory, NativeCulture);
 		!FPaths::FileExists(POFilename))
 	{
-		UE_LOGF(LogUGCLocalization, Warning, "Missing PO file for '%ls' (culture '%ls')", *OutLocTextHelper->GetTargetName(), *OutLocTextHelper->GetNativeCulture());
+		UE_LOGF(LogUGCLocalization, Warning, "Missing PO file for '%ls' (culture '%ls')", *OutLocTextHelper->GetTargetName(), *NativeCulture);
 		return ELoadLocalizationResult::NoData;
 	}
 
@@ -932,31 +955,47 @@ ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, 
 	// We always process the native culture first as it's also used to populate the manifest with the source texts
 	if (!ImportPortableObject(LocalizationTargetDirectory, OutLocTextHelper->GetNativeCulture(), UGCLocDescriptor.PoFormat, *OutLocTextHelper))
 	{
-		UE_LOGF(LogUGCLocalization, Error, "Failed to load PO file for '%ls' (culture '%ls')", *OutLocTextHelper->GetTargetName(), *OutLocTextHelper->GetNativeCulture());
+		UE_LOGF(LogUGCLocalization, Error, "Failed to load PO file for '%ls' (culture '%ls')", *OutLocTextHelper->GetTargetName(), *NativeCulture);
 		return ELoadLocalizationResult::Failed;
 	}
-	for (const FString& CultureToGenerate : OutLocTextHelper->GetAllCultures())
+	
 	{
-		if (CultureToGenerate == OutLocTextHelper->GetNativeCulture())
+		std::atomic<bool> bAnyImportFailed{false};
+		const FString& OutLocTargetName = OutLocTextHelper->GetTargetName();
+		ParallelFor(AllCultures.Num(), [&bAnyImportFailed, &AllCultures, &NativeCulture, &OutLocTargetName, &OutLocTextHelper, &LocalizationTargetDirectory, &UGCLocDescriptor](const int32 Index)
+			{	
+				// this is a simple early-out flag so 'relaxed' is sufficient
+				if (bAnyImportFailed.load(std::memory_order::relaxed))
+				{
+					return;
+				}
+				
+				const FString& Culture = AllCultures[Index];
+				if (Culture == NativeCulture)
+				{
+					return;
+				}
+				
+				// Quick existence check (fast)
+				const FString POFilename = GetLocalizationTargetPOFile(OutLocTargetName, LocalizationTargetDirectory, Culture);
+				if (!FPaths::FileExists(POFilename))
+				{
+					UE_LOGF(LogUGCLocalization, Warning, "Missing PO file for '%ls' (culture '%ls')", *OutLocTargetName, *Culture);
+					return;
+				}
+				
+				if (!ImportPortableObject(LocalizationTargetDirectory, Culture, UGCLocDescriptor.PoFormat, *OutLocTextHelper))
+				{
+					UE_LOGF(LogUGCLocalization, Error, "Failed to load PO file for '%ls' (culture '%ls')", *OutLocTargetName, *Culture);
+					bAnyImportFailed.store(true, std::memory_order::relaxed);
+				}
+			});
+		
+		if (bAnyImportFailed.load(std::memory_order::relaxed))
 		{
-			continue;
-		}
-
-		// If the foreign PO file is missing then consider that a warning rather than an error
-		if (const FString POFilename = GetLocalizationTargetPOFile(OutLocTextHelper->GetTargetName(), LocalizationTargetDirectory, CultureToGenerate);
-			!FPaths::FileExists(POFilename))
-		{
-			UE_LOGF(LogUGCLocalization, Warning, "Missing PO file for '%ls' (culture '%ls')", *OutLocTextHelper->GetTargetName(), *CultureToGenerate);
-			continue;
-		}
-
-		if (!ImportPortableObject(LocalizationTargetDirectory, CultureToGenerate, UGCLocDescriptor.PoFormat, *OutLocTextHelper))
-		{
-			UE_LOGF(LogUGCLocalization, Error, "Failed to load PO file for '%ls' (culture '%ls')", *OutLocTextHelper->GetTargetName(), *CultureToGenerate);
 			return ELoadLocalizationResult::Failed;
 		}
 	}
-
 	return ELoadLocalizationResult::Success;
 }
 
