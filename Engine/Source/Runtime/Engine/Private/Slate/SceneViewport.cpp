@@ -229,15 +229,22 @@ void FSceneViewport::GetMousePos( FIntPoint& MousePosition, const bool bLocalPos
 
 void FSceneViewport::GetUnboundedMousePos(FIntPoint& OutUnboundedMousePosition, const bool bLocalPosition)
 {
-	if (bLocalPosition)
+	if (const FIntPoint* UnboundedPosition = CachedUnboundedCursorPos.GetPtrOrNull())
 	{
-		OutUnboundedMousePosition = CachedUnboundedCursorPos;
+		if (bLocalPosition)
+		{
+			OutUnboundedMousePosition = *UnboundedPosition;
+		}
+		else
+		{
+			const FVector2D AbsoluteMousePos = CachedGeometry.LocalToAbsolute(FVector2D(UnboundedPosition->X / CachedGeometry.Scale, UnboundedPosition->Y / CachedGeometry.Scale));
+			OutUnboundedMousePosition.X = AbsoluteMousePos.X;
+			OutUnboundedMousePosition.Y = AbsoluteMousePos.Y;
+		}
 	}
 	else
 	{
-		const FVector2D AbsoluteMousePos = CachedGeometry.LocalToAbsolute(FVector2D(CachedUnboundedCursorPos.X / CachedGeometry.Scale, CachedUnboundedCursorPos.Y / CachedGeometry.Scale));
-		OutUnboundedMousePosition.X = AbsoluteMousePos.X;
-		OutUnboundedMousePosition.Y = AbsoluteMousePos.Y;
+		GetMousePos(OutUnboundedMousePosition, bLocalPosition);
 	}
 }
 
@@ -274,18 +281,26 @@ void FSceneViewport::UpdateCachedCursorPos( const FGeometry& InGeometry, const F
 		
 		CachedCursorPos = NewPos;
 		
-		if (NewPos.X > 0 && NewPos.X < PixelWidth - 1 && NewPos.Y > 0 && NewPos.Y < PixelHeight - 1)
+		if (CachedUnboundedCursorPos.IsSet())
 		{
-			// When the mouse is over the viewport and not on the edge, the unbound cursor should move in lock step with the normal cursor
-			CachedUnboundedCursorPos += Delta;
+			if (NewPos.X > 0 && NewPos.X < PixelWidth - 1 && NewPos.Y > 0 && NewPos.Y < PixelHeight - 1)
+			{
+				// When the mouse is over the viewport and not on the edge, the unbound cursor should move in lock step with the normal cursor
+				CachedUnboundedCursorPos = CachedUnboundedCursorPos.GetValue() + Delta;
+			}
+			else if (bIsMoveEvent)
+			{
+				// When the mouse is outside the viewport or on the edge, rely on straight deltas.
+				// This distinction was made due to seeing duplicate OnMouseMove deltas being applied.
+				// If that problem can be ameliorated, the above branch should no longer be necessary.
+				const FIntPoint UnboundDelta = (InMouseEvent.GetCursorDelta() * ToViewportPixelScale).IntPoint();
+				CachedUnboundedCursorPos = CachedUnboundedCursorPos.GetValue() + UnboundDelta;
+			}
 		}
-		else if (bIsMoveEvent)
+		else
 		{
-			// When the mouse is outside the viewport or on the edge, rely on straight deltas.
-			// This distinction was made due to seeing duplicate OnMouseMove deltas being applied.
-			// If that problem can be ameliorated, the above branch should no longer be necessary.
-			const FIntPoint UnboundDelta = (InMouseEvent.GetCursorDelta() * ToViewportPixelScale).IntPoint();
-			CachedUnboundedCursorPos += UnboundDelta;
+			// Seed with initial mouse values
+			CachedUnboundedCursorPos = CachedCursorPos;
 		}
 	}
 }
@@ -1437,6 +1452,7 @@ void FSceneViewport::OnFocusLost( const FFocusEvent& InFocusEvent )
 		return;
 	}
 
+	CachedUnboundedCursorPos.Reset();
 	bShouldCaptureMouseOnActivate = false;
 	bCursorHiddenDueToCapture = false;
 	KeyStateMap.Empty();
