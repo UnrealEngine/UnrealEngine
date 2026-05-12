@@ -294,13 +294,20 @@ void FAnimationRecorder::StartRecord(USkeletalMeshComponent* Component, UAnimSeq
 			RawTracks.AddDefaulted();
 		}
 	}
-
 	if (bSetRetargetSourceAsset)
 	{
 		AnimationObject->RetargetSource = Component->GetSkeletalMeshAsset() ? AnimSkeleton->GetRetargetSourceForMesh(Component->GetSkeletalMeshAsset()) : NAME_None;
 		if (AnimationObject->RetargetSource == NAME_None)
 		{
 			AnimationObject->SetRetargetSourceAsset(Component->GetSkeletalMeshAsset());
+			AnimationObject->UpdateRetargetSourceAssetData();
+		}
+	}
+	else
+	{
+		if (AnimationObject->GetRetargetSourceAsset())
+		{
+			AnimationObject->SetRetargetSourceAsset(nullptr);
 			AnimationObject->UpdateRetargetSourceAssetData();
 		}
 	}
