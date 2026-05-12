@@ -11,6 +11,8 @@ struct FMassExecutionContext;
 
 #define UE_API MASSENTITY_API
 
+#define MASS_CONCURRENCY_STATS (!UE_BUILD_SHIPPING) && MASS_DO_PARALLEL
+
 namespace UE::Mass
 {
 	struct FProcessingQueue
@@ -59,6 +61,12 @@ namespace UE::Mass
 		std::atomic<int32> PendingMainThreadProcessorCount;
 		std::atomic<int32> PendingProcessorCount;
 		std::atomic<int32> CompletedProcessorCount;
+#if MASS_CONCURRENCY_STATS
+		std::atomic<int32> ActiveProcessorCount{0};
+		std::atomic<int32> ExecutionConcurrencyHWM{0};
+		std::atomic<int32> ActiveChunkCount{0};
+		std::atomic<int32> ExecutionChunkHWM{0};
+#endif
 
 		/** Removes RequestorIndex from ActiveItems */
 		void Release(int32 RequestorIndex);
@@ -75,9 +83,6 @@ namespace UE::Mass
 
 		bool TryActivateChunk(FQueuedChunk& InChunk, int32 DirectChunkContentionIndex);
 		void DeactivateChunk(FQueuedChunk& InChunk);
-		bool TryReserveChunkWorkerSlot();
-		void ReserveChunkWorkerSlot();
-		void ReleaseChunkWorkerSlot();
 
 		/** Report that a processor is finished, set its internal state and update queue bookkeeping */
 		void ProcessorFinished(FQueuedProcessor& CompletedProcessor);
@@ -120,14 +125,7 @@ namespace UE::Mass
 		int32 MainThreadProcessorCount = 0;
 
 		FRWLock CommandBuffersLock;
-		std::atomic<int32> ChunkWorkerCount{ 0 };
-		std::atomic<int32> ProcessorWorkerCount{ 0 };
 		std::atomic<uint32> QueueChangeTracker{ 0 };
-		//FActiveChunkSet ActiveChunks;
-#if WITH_MASSENTITY_DEBUG
-		int32 MaxUsedProcessorWorkers = 0;
-		int32 MaxUsedChunkWorkers = 0;
-#endif
 		TArray<TSharedPtr<FMassCommandBuffer>> CommandBufferPool;
 	};
 

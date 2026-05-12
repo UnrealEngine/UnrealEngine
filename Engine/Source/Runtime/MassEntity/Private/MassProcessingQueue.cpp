@@ -18,25 +18,21 @@
 #define MASS_PROCESSING_QUEUE_LOGGING 0
 #define REUSE_CHUNK_QUEUE_ENTRIES 1
 
-namespace UE::Mass::Tweakables
-{
-#if MASS_DO_PARALLEL
-	int32 MaxProcessorWorkerCount = 8;
-	int32 MaxChunkWorkerCount = 16;
-#else
-	// Non-parallel builds (e.g. dedicated server): all processors run inline on the calling thread.
-	int32 MaxProcessorWorkerCount = 0;
-	int32 MaxChunkWorkerCount = 1;
-#endif
+#if MASS_CONCURRENCY_STATS
+#include "ProfilingDebugging/CountersTrace.h"
 
-#if MASS_DO_PARALLEL
-	// Configuration is only applicable to parallel builds
-	FAutoConsoleVariableRef ProcessingQueueCVars[] = {
-		{TEXT("mass.ProcessingQueue.MaxProcessorWorkers"), MaxProcessorWorkerCount, TEXT("Max number of concurrent Processor Workers")},
-		{TEXT("mass.ProcessingQueue.MaxChunkWorkers"), MaxChunkWorkerCount, TEXT("Max number of concurrent Chunk Workers")},
-	};
+static std::atomic<int32> GActiveMassProcessorCount{0};
+static std::atomic<int32> GGlobalMassConcurrencyHWM{0};
+static std::atomic<int32> GActiveMassChunkCount{0};
+static std::atomic<int32> GGlobalMassChunkHWM{0};
+
+TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ActiveProcessors,  TEXT("Mass Active Processors"));
+TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ExecutionHWM,      TEXT("Mass Execution Concurrency HWM"));
+TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_GlobalHWM,         TEXT("Mass Global Concurrency HWM"));
+TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ActiveChunks,      TEXT("Mass Active Chunks"));
+TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ExecutionChunkHWM, TEXT("Mass Execution Chunk HWM"));
+TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_GlobalChunkHWM,    TEXT("Mass Global Chunk HWM"));
 #endif
-} // namespace UE::Mass::Tweakables
 
 namespace UE::Mass
 {
@@ -92,7 +88,7 @@ namespace UE::Mass
 		for (FQueuedProcessor& QueuedProcessor : ProcessorQueue)
 		{
 			QueuedProcessor.PrepareForExecute();
-			if (QueuedProcessor.bRequiresGameThread || UE::Mass::Tweakables::MaxProcessorWorkerCount <= 0)
+			if (QueuedProcessor.bRequiresGameThread || !MASS_DO_PARALLEL)
 			{
 				MainThreadProcessorCount++;
 				RemainingMainThreadProcessorIndices.Add(QueueIndex++);
@@ -106,6 +102,12 @@ namespace UE::Mass
 		PendingMainThreadProcessorCount.store(MainThreadProcessorCount);
 		PendingProcessorCount.store(ProcessorQueue.Num());
 		CompletedProcessorCount.store(0);
+#if MASS_CONCURRENCY_STATS
+		ActiveProcessorCount.store(0, std::memory_order_relaxed);
+		ExecutionConcurrencyHWM.store(0, std::memory_order_relaxed);
+		ActiveChunkCount.store(0, std::memory_order_relaxed);
+		ExecutionChunkHWM.store(0, std::memory_order_relaxed);
+#endif
 
 		{
 			FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager.NewProcessingScope();
@@ -239,7 +241,24 @@ namespace UE::Mass
 				FChangeScope QueueChange(QueueChangeTracker);
 
 				QueuedProcessor.State = FQueuedProcessor::EState::Running;
-				
+
+#if MASS_CONCURRENCY_STATS
+				const int32 QueueActive = ++ActiveProcessorCount;
+				const int32 GlobalActive = ++GActiveMassProcessorCount;
+				TRACE_COUNTER_SET(MassProcessing_ActiveProcessors, GlobalActive);
+
+				{
+					int32 Prev = ExecutionConcurrencyHWM.load(std::memory_order_relaxed);
+					while (QueueActive > Prev && !ExecutionConcurrencyHWM.compare_exchange_weak(Prev, QueueActive, std::memory_order_relaxed)) {}
+				}
+				TRACE_COUNTER_SET(MassProcessing_ExecutionHWM, ExecutionConcurrencyHWM.load(std::memory_order_relaxed));
+
+				{
+					int32 Prev = GGlobalMassConcurrencyHWM.load(std::memory_order_relaxed);
+					while (QueueActive > Prev && !GGlobalMassConcurrencyHWM.compare_exchange_weak(Prev, QueueActive, std::memory_order_relaxed)) {}
+				}
+				TRACE_COUNTER_SET(MassProcessing_GlobalHWM, GGlobalMassConcurrencyHWM.load(std::memory_order_relaxed));
+#endif
 
 				--PendingProcessorCount;
 				if (QueuedProcessor.bRequiresGameThread)
@@ -254,41 +273,6 @@ namespace UE::Mass
 		return nullptr;
 	}
 
-	bool FProcessingQueue::TryReserveChunkWorkerSlot()
-	{
-		int32 CurrentWorkerCount = ChunkWorkerCount.fetch_add(1, std::memory_order_release) + 1;
-		if (CurrentWorkerCount > UE::Mass::Tweakables::MaxChunkWorkerCount)
-		{
-			// we exceeded the chunk worker count so we need to undo the increment and fail
-			--ChunkWorkerCount;
-			return false;
-		}
-		return true;
-	}
-
-	void FProcessingQueue::ReserveChunkWorkerSlot()
-	{
-		// @todo: allow processors to request N number of workers and 
-		int32 CurrentWorkerCount = ChunkWorkerCount.fetch_add(1, std::memory_order_release) + 1;
-
-		while (CurrentWorkerCount > UE::Mass::Tweakables::MaxChunkWorkerCount)
-		{
-			// we exceeded the chunk worker count so we need to undo the increment and wait for it to go down
-			--ChunkWorkerCount;
-
-			FChangeListener ChunkWorkerCountListener(ChunkWorkerCount);
-			ChunkWorkerCountListener.WaitForChange();
-
-			// try again
-			CurrentWorkerCount = ChunkWorkerCount.fetch_add(1, std::memory_order_release) + 1;
-		}
-	}
-
-	void FProcessingQueue::ReleaseChunkWorkerSlot()
-	{
-		--ChunkWorkerCount;
-	}
-	
 	bool FProcessingQueue::TryActivateChunk(FQueuedChunk& InChunk, int32 DirectChunkContentionIndex)
 	{
 		// Calculated from "ProcessChunksBefore" or "ProcessChunksAfter"
@@ -298,12 +282,37 @@ namespace UE::Mass
 		}
 
 		const bool bActive = ActiveChunkContentionTracker.TryAcquireAccess(InChunk, DirectChunkContentionIndex);
+#if MASS_CONCURRENCY_STATS
+		if (bActive)
+		{
+			const int32 QueueActive = ++ActiveChunkCount;
+			const int32 GlobalActive = ++GActiveMassChunkCount;
+			TRACE_COUNTER_SET(MassProcessing_ActiveChunks, GlobalActive);
+
+			{
+				int32 Prev = ExecutionChunkHWM.load(std::memory_order_relaxed);
+				while (QueueActive > Prev && !ExecutionChunkHWM.compare_exchange_weak(Prev, QueueActive, std::memory_order_relaxed)) {}
+			}
+			TRACE_COUNTER_SET(MassProcessing_ExecutionChunkHWM, ExecutionChunkHWM.load(std::memory_order_relaxed));
+
+			{
+				int32 Prev = GGlobalMassChunkHWM.load(std::memory_order_relaxed);
+				while (QueueActive > Prev && !GGlobalMassChunkHWM.compare_exchange_weak(Prev, QueueActive, std::memory_order_relaxed)) {}
+			}
+			TRACE_COUNTER_SET(MassProcessing_GlobalChunkHWM, GGlobalMassChunkHWM.load(std::memory_order_relaxed));
+		}
+#endif
 		return bActive;
 	}
 
 	void FProcessingQueue::DeactivateChunk(FQueuedChunk& InChunk)
 	{
 		ActiveChunkContentionTracker.ReleaseAccess(InChunk, InChunk.QueryInfo->ChunkContentionIndex);
+#if MASS_CONCURRENCY_STATS
+		--ActiveChunkCount;
+		const int32 GlobalActive = --GActiveMassChunkCount;
+		TRACE_COUNTER_SET(MassProcessing_ActiveChunks, GlobalActive);
+#endif
 	}
 
 	void FProcessingQueue::ProcessorFinished(FQueuedProcessor& CompletedProcessor)
@@ -311,6 +320,11 @@ namespace UE::Mass
 		FChangeScope QueueChange(QueueChangeTracker);
 
 		++CompletedProcessorCount;
+#if MASS_CONCURRENCY_STATS
+		--ActiveProcessorCount;
+		const int32 GlobalActive = --GActiveMassProcessorCount;
+		TRACE_COUNTER_SET(MassProcessing_ActiveProcessors, GlobalActive);
+#endif
 		CompletedProcessor.State = FQueuedProcessor::EState::Completed;
 
 		if (CompletedProcessor.DependentProcessorIndices.Num() > 0)
@@ -382,8 +396,13 @@ namespace UE::Mass
 					}
 				}
 				, UE::Tasks::ETaskPriority::Normal);
+
+			// Store the task on the persistent FQueuedProcessor so ProcessChunks can Wait() on it.
+			if (AssignedChunk && AssignedChunk->OwningProcessorWorker && AssignedChunk->OwningProcessorWorker->RunningProcessor)
+			{
+				AssignedChunk->OwningProcessorWorker->RunningProcessor->DispatchedChunkTasks.Add(MoveTemp(WorkerTask));
+			}
 		}
-		
 	}
 
 	TSharedPtr<FMassCommandBuffer> FProcessingQueue::GetOrCreateCommandBuffer()
@@ -424,8 +443,8 @@ namespace UE::Mass
 				MakeProcessorWorker(ExecutionContext, QueuedProcessor, true);
 			}
 
-			// count all processors if there are not off-main-thread workers
-			CountRemaining = UE::Mass::Tweakables::MaxProcessorWorkerCount > 0 ? PendingMainThreadProcessorCount.load() : PendingProcessorCount.load();
+			// In non-parallel builds all processors run on the main thread, so count everything
+			CountRemaining = MASS_DO_PARALLEL ? PendingMainThreadProcessorCount.load() : PendingProcessorCount.load();
 		} while (CountRemaining > 0);
 	}
 
@@ -434,23 +453,15 @@ namespace UE::Mass
 		FChangeListener ChangeListener(QueueChangeTracker);
 		for (;;)
 		{
-			int32 ProcessorsRemaining = PendingProcessorCount.load() - PendingMainThreadProcessorCount.load();
-
-			if (ProcessorsRemaining > 0)
+			// Dispatch all currently ready processors
+			while (PendingProcessorCount.load() > PendingMainThreadProcessorCount.load())
 			{
-				int32 ProcessorWorkersToMake = UE::Mass::Tweakables::MaxProcessorWorkerCount - ProcessorWorkerCount.load();
-				while (ProcessorWorkersToMake-- > 0)
+				FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingProcessorIndices);
+				if (!QueuedProcessor)
 				{
-					FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingProcessorIndices);
-					if (QueuedProcessor)
-					{
-						MakeProcessorWorker(ExecutionContext, QueuedProcessor);
-					}
-					else
-					{
-						break;
-					}
+					break;
 				}
+				MakeProcessorWorker(ExecutionContext, QueuedProcessor);
 			}
 
 			if (IsComplete())

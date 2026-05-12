@@ -4,6 +4,7 @@
 
 #include "MassEntityQuery.h"
 #include "MassExecutionContext.h"
+#include "Tasks/Task.h"
 
 #define UE_API MASSENTITY_API
 
@@ -949,6 +950,9 @@ namespace UE::Mass
 
 		/** List of indices into ChunkQueue that have not been processed yet. */
 		TArray<int32> PendingChunkIndices;
+
+		/** Async chunk tasks dispatched during the current query */
+		TArray<UE::Tasks::FTask> DispatchedChunkTasks;
 #if WITH_MASSENTITY_DEBUG
 		FProcessorWorker* DebugCurrentProcessorWorker = nullptr;
 #endif
@@ -983,15 +987,6 @@ namespace UE::Mass
 		std::atomic<int32> ChunksRemaining{ 0 };
 		TSharedPtr<FMassCommandBuffer> CommandBuffer;
 		int32 GlobalChunkContentionIndex = INDEX_NONE;
-
-		/** Total number of chunks this processor currently wants to process */
-		std::atomic<int32> DesiredChunkCount{ 0 };
-
-		/** Number of chunk workers explicitly granted to this processor by the Queue */
-		std::atomic<int32> GrantedChunkSlots{ 0 };
-
-		/** Number of slots currently effectively used */
-		std::atomic<int32> ActiveChunkSlots{ 0 };
 
 #if WITH_MASSENTITY_DEBUG
 		FMassExecutionContext* DebugCurrentExecutionContext = nullptr;
