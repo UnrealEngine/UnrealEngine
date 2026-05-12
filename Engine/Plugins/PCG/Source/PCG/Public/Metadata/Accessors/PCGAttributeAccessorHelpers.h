@@ -26,32 +26,32 @@ class UStruct;
 
 namespace PCGAttributeAccessorHelpers
 {
-	/** Returns true if the property is supported by PCG types and has a conversion to a Metadata type. */
-	PCG_API bool IsPropertyAccessorSupported(const FProperty* InProperty);
+	/** Returns true if the property is supported by PCG types and has a conversion to a Metadata type. For deprecation, the default behavior will be to return the old accessors. For the new ones, set bUseGenericAccessor to true. */
+	PCG_API bool IsPropertyAccessorSupported(const FProperty* InProperty, bool bUseGenericAccessor = false);
 
-	/** Returns true if the property is supported by PCG types and has a conversion to a Metadata type. */
-	PCG_API bool IsPropertyAccessorSupported(const FName InPropertyName, const UStruct* InStruct);
+	/** Returns true if the property is supported by PCG types and has a conversion to a Metadata type.  For deprecation, the default behavior will be to return the old accessors. For the new ones, set bUseGenericAccessor to true. */
+	PCG_API bool IsPropertyAccessorSupported(const FName InPropertyName, const UStruct* InStruct, bool bUseGenericAccessor = false);
 
-	/** Returns true if the property chain exists,  and the last property is supported by PCG types and has a conversion to a Metadata type. */
-	PCG_API bool IsPropertyAccessorChainSupported(const TArray<FName>& InPropertyNames, const UStruct* InStruct);
+	/** Returns true if the property chain exists,  and the last property is supported by PCG types and has a conversion to a Metadata type.  For deprecation, the default behavior will be to return the old accessors. For the new ones, set bUseGenericAccessor to true. */
+	PCG_API bool IsPropertyAccessorChainSupported(const TArray<FName>& InPropertyNames, const UStruct* InStruct, bool bUseGenericAccessor = false);
 
-	/** Returns the metadata type associated with this property. */
-	PCG_API EPCGMetadataTypes GetMetadataTypeForProperty(const FProperty* InProperty);
+	/** Returns the metadata type associated with this property. For deprecation, the default behavior will be to return the old accessors. For the new ones, set bUseGenericAccessor to true. */
+	PCG_API EPCGMetadataTypes GetMetadataTypeForProperty(const FProperty* InProperty, bool bUseGenericAccessor = false);
 
-	/** Create an accessor for the given property. Property needs to be supported by PCG (cf. IsPropertyAccessorSupported). */
-	PCG_API TUniquePtr<IPCGAttributeAccessor> CreatePropertyAccessor(const FProperty* InProperty);
+	/** Create an accessor for the given property. Property needs to be supported by PCG (cf. IsPropertyAccessorSupported). For deprecation, the default behavior will be to return the old accessors. For the new ones, set bUseGenericAccessor to true. */
+	PCG_API TUniquePtr<IPCGAttributeAccessor> CreatePropertyAccessor(const FProperty* InProperty, bool bUseGenericAccessor = false);
 	
-	/** Look for a property in the provided class/struct and create an accessor for it. Property needs to be supported by PCG (cf. IsPropertyAccessorSupported). */
-	PCG_API TUniquePtr<IPCGAttributeAccessor> CreatePropertyAccessor(const FName InPropertyName, const UStruct* InStruct);
+	/** Look for a property in the provided class/struct and create an accessor for it. Property needs to be supported by PCG (cf. IsPropertyAccessorSupported). For deprecation, the default behavior will be to return the old accessors. For the new ones, set bUseGenericAccessor to true. */
+	PCG_API TUniquePtr<IPCGAttributeAccessor> CreatePropertyAccessor(const FName InPropertyName, const UStruct* InStruct, bool bUseGenericAccessor = false);
 
 	/**
-	 * Create a chain accessor for the given properties. Last property needs to be supported by PCG (cf. IsPropertyAccessorSupported).
+	 * Create a chain accessor for the given properties. Last property needs to be supported by PCG (cf. IsPropertyAccessorSupported). For deprecation, the default behavior will be to return the old accessors. For the new ones, set bUseGenericAccessor to true.
 	 * USE WITH CAUTION: There is no validation that the properties are related and may corrupt memory if used incorrectly.
 	 */
-	PCG_API TUniquePtr<IPCGAttributeAccessor> CreatePropertyChainAccessor(TArray<const FProperty*>&& InProperties);
+	PCG_API TUniquePtr<IPCGAttributeAccessor> CreatePropertyChainAccessor(TArray<const FProperty*>&& InProperties, bool bUseGenericAccessor = false);
 
-	/** Create a chain accessor for the given properties, starting from the provided class/struct. Last property needs to be supported by PCG (cf. IsPropertyAccessorSupported). */
-	PCG_API TUniquePtr<IPCGAttributeAccessor> CreatePropertyChainAccessor(const TArray<FName>& InPropertyNames, const UStruct* InStruct);
+	/** Create a chain accessor for the given properties, starting from the provided class/struct. Last property needs to be supported by PCG (cf. IsPropertyAccessorSupported). For deprecation, the default behavior will be to return the old accessors. For the new ones, set bUseGenericAccessor to true. */
+	PCG_API TUniquePtr<IPCGAttributeAccessor> CreatePropertyChainAccessor(const TArray<FName>& InPropertyNames, const UStruct* InStruct, bool bUseGenericAccessor = false);
 
 	/** Create a special accessor for all the supported extra properties (cf. EPCGExtraProperties). */
 	PCG_API TUniquePtr<IPCGAttributeAccessor> CreateExtraAccessor(EPCGExtraProperties InExtraProperties);

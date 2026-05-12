@@ -137,41 +137,6 @@ private:
 	bool bWillNeedLoading = false;
 	bool bAllowedToUseAllSourceDataForContainers = false;
 	bool bIsContainer = false;
-
-	// InputKeyIndex, OutputKeys
-	using ApplyOverrideFunction = bool(FPCGObjectSingleOverride::*)(int32, IPCGAttributeAccessorKeys&);
-	ApplyOverrideFunction ObjectOverrideFunction = nullptr;
-
-	template <typename Type>
-	bool ApplyImpl(int32 InputKeyIndex, IPCGAttributeAccessorKeys& OutputKey)
-	{
-		if (!IsValid())
-		{
-			return false;
-		}
-
-		check(ObjectOverrideInputAccessor.IsValid());
-		check(ObjectOverrideOutputAccessor.IsValid());
-
-		if (bAllowedToUseAllSourceDataForContainers && bIsContainer)
-		{
-			TArray<Type> Values;
-			if (PCGAttributeAccessorHelpers::ExtractAllValues(ObjectOverrideInputAccessor.Get(), InputKeys.Get(), Values, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
-			{
-				return ObjectOverrideOutputAccessor->SetRange<Type>(Values, 0, OutputKey);
-			}
-		}
-		else
-		{
-			Type Value{};
-			if (ObjectOverrideInputAccessor->Get<Type>(Value, InputKeyIndex, *InputKeys.Get(), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
-			{
-				return ObjectOverrideOutputAccessor->Set<Type>(Value, OutputKey);
-			}
-		}
-
-		return false;
-	}
 };
 
 /**

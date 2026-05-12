@@ -199,48 +199,56 @@ void FPCGObjectSingleOverride::Initialize(const FInitializeParams& InParams)
 			return;
 		}
 		
-		ObjectOverrideOutputAccessor = NumContainers == 1 ? PCGContainerAccessorHelpers::MakeContainerAccessor(PropertyChain) : PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(MoveTemp(PropertyChain));
-		bIsContainer = NumContainers == 1;
+		// To support old flows, use the old accessors to access the attribute, only in single value and if the descriptors don't match.
+		const FPCGMetadataAttributeDesc PropertyDesc = FPCGMetadataAttributeDesc::CreateFromProperty(PropertyChain.Last());
+		const bool bDescriptorsMatch = PropertyDesc.IsSameType(ObjectOverrideInputAccessor->GetUnderlyingDesc());
+		const bool bUseGenericAccessors = PropertyDesc.IsValid() && (!ObjectOverrideInputAccessor->GetUnderlyingDesc().IsSingleValue() || bDescriptorsMatch);
+		
+		if (PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(PropertyChain.Last(), bUseGenericAccessors))
+		{
+			ObjectOverrideOutputAccessor = NumContainers == 1 ? PCGContainerAccessorHelpers::MakeContainerAccessor(PropertyChain, bUseGenericAccessors) : PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(MoveTemp(PropertyChain), bUseGenericAccessors);
+			bIsContainer = NumContainers == 1;
+		}
 	}
 
 	if (!ObjectOverrideOutputAccessor.IsValid())
 	{
+		ObjectOverrideInputAccessor.Reset();
 		PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "OverrideOutputInvalid", "ObjectOverride for object property '{0}' is invalid or unsupported. Check the attribute or property selection."), FText::FromStringView(InParams.OutputProperty)), InParams.OptionalContext);
 		return;
 	}
+	
+	// We support converting single value to array
+	FPCGMetadataAttributeDesc InputDesc = ObjectOverrideInputAccessor->GetUnderlyingDesc();
+	const FPCGMetadataAttributeDesc& OutputDesc = ObjectOverrideOutputAccessor->GetUnderlyingDesc();
+	if (OutputDesc.IsArray() && InputDesc.IsSingleValue())
+	{
+		InputDesc.ContainerTypes = OutputDesc.ContainerTypes;
+	}
 
-	if (!PCG::Private::IsBroadcastableOrConstructible(ObjectOverrideInputAccessor->GetUnderlyingType(), ObjectOverrideOutputAccessor->GetUnderlyingType()))
+	if (!PCG::Private::IsBroadcastableOrConstructible(InputDesc, OutputDesc))
 	{
 		PCGLog::LogWarningOnGraph(
 			FText::Format(
 				NSLOCTEXT("PCGObjectPropertyOverride", "TypesIncompatible", "ObjectOverride cannot set input '{0}' to output '{1}'. Cannot convert type '{2}' to type '{3}'. Will be skipped."),
 				InParams.InputSelector->GetDisplayText(),
 				FText::FromStringView(InParams.OutputProperty),
-				PCG::Private::GetTypeNameText(ObjectOverrideInputAccessor->GetUnderlyingType()),
-				PCG::Private::GetTypeNameText(ObjectOverrideOutputAccessor->GetUnderlyingType())),
+				ObjectOverrideInputAccessor->GetUnderlyingDesc().GetTypeText(),
+				ObjectOverrideOutputAccessor->GetUnderlyingDesc().GetTypeText()),
 			InParams.OptionalContext);
 
 		ObjectOverrideInputAccessor.Reset();
 		ObjectOverrideOutputAccessor.Reset();
 		return;
 	}
-
-	auto CreateGetterSetter = [this](auto Dummy)
-	{
-		using Type = decltype(Dummy);
-
-		ObjectOverrideFunction = &FPCGObjectSingleOverride::ApplyImpl<Type>;
-	};
-
-	PCGMetadataAttribute::CallbackWithRightType(ObjectOverrideOutputAccessor->GetUnderlyingType(), CreateGetterSetter);
-
+	
 	ObjectOverrideInputSelector = *InParams.InputSelector;
 	bAllowedToUseAllSourceDataForContainers = InParams.bAllowedToUseAllSourceDataForContainers;
 }
 
 bool FPCGObjectSingleOverride::IsValid() const
 {
-	return InputKeys.IsValid() && ObjectOverrideInputAccessor.IsValid() && ObjectOverrideOutputAccessor.IsValid() && ObjectOverrideFunction;
+	return InputKeys.IsValid() && ObjectOverrideInputAccessor.IsValid() && ObjectOverrideOutputAccessor.IsValid();
 }
 
 void FPCGObjectSingleOverride::PreApply(UObject* TargetObject)
@@ -266,7 +274,22 @@ void FPCGObjectSingleOverride::PostApply(UObject* TargetObject)
 
 bool FPCGObjectSingleOverride::Apply(int32 InputKeyIndex, IPCGAttributeAccessorKeys& OutputKey)
 {
-	return Invoke(ObjectOverrideFunction, this, InputKeyIndex, OutputKey);
+	if (!IsValid())
+	{
+		return false;
+	}
+
+	check(ObjectOverrideInputAccessor.IsValid());
+	check(ObjectOverrideOutputAccessor.IsValid());
+	
+	if (bAllowedToUseAllSourceDataForContainers && bIsContainer)
+	{
+		return ObjectOverrideInputAccessor->CopyTo(*InputKeys, *ObjectOverrideOutputAccessor, OutputKey, InputKeyIndex, /*OutputIndex=*/0, /*Count=*/InputKeys->GetNum(), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible | EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer);
+	}
+	else
+	{
+		return ObjectOverrideInputAccessor->CopyTo(*InputKeys, *ObjectOverrideOutputAccessor, OutputKey, InputKeyIndex, /*OutputIndex=*/0, /*Count=*/1, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
+	}
 }
 
 void FPCGObjectSingleOverride::GatherAllOverridesToLoad(TArray<FSoftObjectPath>& OutObjectsToLoad) const

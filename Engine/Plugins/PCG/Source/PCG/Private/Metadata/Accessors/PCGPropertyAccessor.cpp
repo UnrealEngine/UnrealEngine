@@ -116,6 +116,9 @@ FPCGPropertyGenericAccessor::FPCGPropertyGenericAccessor(const FProperty* InProp
 	UnderlyingDesc = FPCGMetadataAttributeDesc::CreateFromProperty(InProperty);
 	UnderlyingType = static_cast<int16>(UnderlyingDesc.ValueType);
 
+	// Make sure we never create accessors that are not supported.
+	check(UnderlyingDesc.IsValid());
+
 	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
 		ObjectProperty = CastField<FObjectProperty>(ArrayProperty->Inner);

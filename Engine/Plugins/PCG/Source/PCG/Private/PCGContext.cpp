@@ -455,108 +455,42 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		
 		FPCGAttributeAccessorKeysSingleObjectPtr PropertyObjectKey(Container);
+
+		// To support old flows, use the old accessors to access the attribute, only in single value and if the descriptors don't match.
+		const FPCGMetadataAttributeDesc PropertyDesc = FPCGMetadataAttributeDesc::CreateFromProperty(Param.Properties.Last());
+		const bool bDescriptorsMatch = PropertyDesc.IsSameType(AttributeAccessor->GetUnderlyingDesc());
+		const bool bUseGenericAccessors = PropertyDesc.IsValid() && (!AttributeAccessor->GetUnderlyingDesc().IsSingleValue() || bDescriptorsMatch);
 		
-		TUniquePtr<IPCGAttributeAccessor> PropertyAccessor = Param.NumContainers == 1
-			? PCGContainerAccessorHelpers::MakeContainerAccessor(Param.Properties)
-			: PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(TArray<const FProperty*>(Param.Properties));
+		TUniquePtr<IPCGAttributeAccessor> PropertyAccessor;
+		
+		if (PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(Param.Properties.Last(), bUseGenericAccessors))
+		{
+			PropertyAccessor = Param.NumContainers == 1
+				? PCGContainerAccessorHelpers::MakeContainerAccessor(Param.Properties, bUseGenericAccessors)
+				: PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(TArray<const FProperty*>(Param.Properties), bUseGenericAccessors);
+		}
 		
 		if (!PropertyAccessor.IsValid() || (Param.NumContainers == 1 && !AccessorResult.Keys))
 		{
 			continue;
 		}
-
-		const bool bParamOverridden = PCGMetadataAttribute::CallbackWithRightType(PropertyAccessor->GetUnderlyingType(), [this, &AttributeAccessor, &PropertyAccessor, &Param, &AttributeName, &AccessorResult, &PropertyObjectKey](auto Dummy) -> bool
+		
+		FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
+		// If we are converting single value attribute to array attribute we need to use the keys, otherwise it is the first entry and a count of 1
+		const bool bSingleValueToArrayConversion = AttributeAccessor->GetUnderlyingDesc().IsSingleValue() && Param.NumContainers == 1 && AccessorResult.Keys;
+		const int32 Count = bSingleValueToArrayConversion ? AccessorResult.Keys->GetNum() : 1;
+		const IPCGAttributeAccessorKeys& AttributeKeys = bSingleValueToArrayConversion ? *AccessorResult.Keys : FirstEntry;
+		
+		const bool bParamOverridden = AttributeAccessor->CopyTo(AttributeKeys, *PropertyAccessor, PropertyObjectKey, /*Index=*/ 0, /*Count=*/ Count, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible | EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer);
+		if (!bParamOverridden)
 		{
-			using PropertyType = decltype(Dummy);
-					
-			TArray<PropertyType> Values{};
-			bool bSuccess = false;
-			if (Param.NumContainers == 1 && ensure(AccessorResult.Keys))
-			{
-				// Having an attribute with 0 entry means that we should empty the array, but the keys for attributes always have at least one key
-				// in case of default value. So keep Values empty if we know we explicitly don't have entries.
-				if (AccessorResult.bHasNoEntry)
-				{
-					bSuccess = true;
-				}
-				else
-				{
-					bSuccess = PCGAttributeAccessorHelpers::ExtractAllValues<PropertyType>(AttributeAccessor.Get(), AccessorResult.Keys.Get(), Values);
-				}
-			}
-			else
-			{
-				bSuccess = PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, Values.Emplace_GetRef());
-			}
-
-			if (!bSuccess)
-			{
-				PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("ConversionFailed", "Parameter '{0}' ({1}) cannot be converted from attribute '{2}' ({3})"),
-					FText::FromName(Param.Label), 
-					PCG::Private::GetTypeNameText(PCG::Private::MetadataTypes<PropertyType>::Id),
-					FText::FromName(AttributeName),
-					PCG::Private::GetTypeNameText(AttributeAccessor->GetUnderlyingType())));
-				return false;
-			}
-
-			// Resolving/setting properties (ex: FSoftObjectPath) can end up doing StaticFindObject which needs to be protected from running at same time as GC
-			FGCScopeGuard GCScope;
-
-			// Add some validation on Object Ptr overrides, to make sure that the object/class stored there has the right class
-			if constexpr (std::is_base_of_v<FSoftObjectPath, PropertyType>)
-			{
-				if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Param.Properties.Last()))
-				{
-					for (PropertyType& Value : Values)
-					{
-						bool bInvalid = false;
-						if constexpr (std::is_same_v<FSoftObjectPath, PropertyType>)
-						{
-							if (const UObject* Object = Value.ResolveObject())
-							{
-								bInvalid = ObjectProperty->PropertyClass && Object->GetClass() && !Object->GetClass()->IsChildOf(ObjectProperty->PropertyClass);
-							}
-						}
-						else if constexpr (std::is_same_v<FSoftClassPath, PropertyType>)
-						{
-							UClass* Subclass = nullptr;
-							if (const FClassProperty* ClassProp = CastField<const FClassProperty>(Param.Properties.Last()))
-							{
-								Subclass = ClassProp->MetaClass;
-							}
-							else if (const FSoftClassProperty* SoftClassProp = CastField<const FSoftClassProperty>(Param.Properties.Last()))
-							{
-								Subclass = SoftClassProp->MetaClass;
-							}
-							else
-							{
-								// TODO: should we use prop -> GetOwnerProperty()->GetClassMetadata(TEXT("MetaClass")) ?
-								bInvalid = true;
-							}
-
-							const UClass* ValueClass = (bInvalid ? nullptr : Cast<UClass>(Value.ResolveObject()));
-
-							if (ValueClass)
-							{
-								bInvalid = !Subclass || !ValueClass->IsChildOf(Subclass);
-							}
-						}
-
-						if (bInvalid)
-						{
-							PCGE_LOG_C(Error, GraphAndLog, this, FText::Format(LOCTEXT("WrongObjectClass", "Parameter '{0}' was set with an attribute that is not a child class. It will be nulled out."), FText::FromName(Param.Label)));
-							Value = PropertyType{};
-						}
-					}
-				}
-			}
-
-			PropertyAccessor->SetRange<PropertyType>(Values, 0, PropertyObjectKey);
-
-			return true;
-		});
-
-		if (bParamOverridden)
+			PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("ConversionFailed", "Parameter '{0}' ({1}) cannot be converted from attribute '{2}' ({3})"),
+				FText::FromName(Param.Label), 
+				PropertyAccessor->GetUnderlyingDesc().GetTypeText(),
+				FText::FromName(AttributeName),
+				AttributeAccessor->GetUnderlyingDesc().GetTypeText()));
+		}
+		else
 		{
 			OverriddenParams.Add(&Param);
 		}
