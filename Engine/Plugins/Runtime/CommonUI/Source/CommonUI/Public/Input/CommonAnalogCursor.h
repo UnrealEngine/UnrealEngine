@@ -7,6 +7,7 @@
 #include "InputCoreTypes.h"
 #include "Input/Events.h"
 #include "Rendering/SlateRenderTransform.h"
+#include "UObject/GCObject.h"
 
 #define UE_API COMMONUI_API
 
@@ -14,6 +15,7 @@ class UCommonUIActionRouterBase;
 class UCommonInputSubsystem;
 class SWidget;
 class UWidget;
+class UUserWidget;
 class UGameViewportClient;
 
 struct FInputEvent;
@@ -28,7 +30,7 @@ DECLARE_EVENT_OneParam(FCommonAnalogCursor, FVirtualPointerVisibilityChanged, bo
  * Introduces a separate focus-driven mode of operation, wherein the cursor is made invisible and automatically updated
  * to be centered over whatever widget is currently focused (except the game viewport - we completely hide it then)
  */
-class FCommonAnalogCursor : public FAnalogCursor
+class FCommonAnalogCursor : public FAnalogCursor, public FGCObject
 {
 public:
 	template <typename AnalogCursorT = FCommonAnalogCursor>
@@ -71,6 +73,13 @@ public:
 	UE_API void SetVirtualPointerVisibility(bool bVisible);
 
 	FVirtualPointerVisibilityChanged& GetOnVirtualPointerVisibilityChanged();
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		Collector.AddReferencedObject(DefaultVirtualPointerWidget);
+		Collector.AddReferencedObject(VirtualPointerWidget);
+	}
+	virtual FString GetReferencerName() const override { return TEXT("FCommonAnalogCursor"); }
 
 protected:
 	UE_API FCommonAnalogCursor(const UCommonUIActionRouterBase& InActionRouter);
@@ -120,6 +129,7 @@ private:
 
 	UE_API void HandleOnEnableVirtualPointerChanged(IConsoleVariable* ConsoleVariable);
 	UE_API void UpdateInputPreProcessor();
+	UE_API TObjectPtr<UUserWidget> GetOrLoadDefaultVirtualPointer();
 
 	/** The current set of pointer buttons being used as keys. */
 	TSet<FKey> PointerButtonDownKeys;
@@ -128,6 +138,9 @@ private:
 	FSlateRenderTransform LastCursorTargetTransform;
 
 	TOptional<FKeyEvent> ActiveKeyUpEvent;
+
+	TObjectPtr<UUserWidget> DefaultVirtualPointerWidget = nullptr;
+	TObjectPtr<UUserWidget> VirtualPointerWidget = nullptr;
 
 	float TimeUntilScrollUpdate = 0.f;
 
