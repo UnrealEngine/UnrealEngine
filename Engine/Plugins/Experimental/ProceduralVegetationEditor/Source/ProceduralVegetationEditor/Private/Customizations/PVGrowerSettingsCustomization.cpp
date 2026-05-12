@@ -24,7 +24,7 @@
 
 #define LOCTEXT_NAMESPACE "PVGrowerSettingsCustomization"
 
-FString FPVGrowerSettingsCustomization::ActiveSection(TEXT("Basic"));
+FString FPVGrowerSettingsCustomization::ActiveSection(TEXT("All"));
 
 namespace
 {
@@ -298,9 +298,9 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	}
 
 	// Ensure ActiveSection is still valid after a potential schema change.
-	if (ActiveSection != TEXT("All") && ActiveSection != TEXT("Preset") && !DiscoveredSections.Contains(ActiveSection) && ActiveSection != TEXT("Basic"))
+	if (ActiveSection != TEXT("All") && ActiveSection != TEXT("Preset") && !DiscoveredSections.Contains(ActiveSection))
 	{
-		ActiveSection = DiscoveredSections.IsEmpty() ? TEXT("Preset") : DiscoveredSections[0];
+		ActiveSection = TEXT("All");
 	}
 
 	// ---- Settings category: button bar + section content ----
@@ -359,81 +359,17 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	};
 
 	AddSectionButton(TEXT("All"),    LOCTEXT("All",    "All"));
-	AddSectionButton(TEXT("Preset"), LOCTEXT("Preset", "Preset"));
 	for (const FString& Section : DiscoveredSections)
 	{
 		AddSectionButton(Section, FText::FromString(GetSectionLabel(Section)));
 	}
+	AddSectionButton(TEXT("Preset"), LOCTEXT("Preset", "Preset"));
 
 	SettingsCategory.AddCustomRow(FText::GetEmpty())
 	.WholeRowContent()
 	[
 		ButtonBar
 	];
-
-	// ---- Preset section content ----
-
-	{
-		auto PresetVis = MakeAttributeLambda([]() -> EVisibility
-		{
-			return (ActiveSection == TEXT("Preset") || ActiveSection == TEXT("All"))
-				? EVisibility::Visible : EVisibility::Collapsed;
-		});
-
-		if (PresetHandle->IsValidHandle())
-		{
-			SettingsCategory.AddProperty(PresetHandle)
-				.ShouldAutoExpand(true)
-				.Visibility(PresetVis);
-		}
-
-		TArray<TWeakObjectPtr<UObject>> SelectedObjects;
-		DetailBuilder.GetObjectsBeingCustomized(SelectedObjects);
-
-		SettingsCategory.AddCustomRow(LOCTEXT("SaveToPreset", "Save to Preset"))
-		.Visibility(PresetVis)
-		.WholeRowContent()
-		[
-			SNew(SButton)
-			.Text(LOCTEXT("SaveToPreset", "Save to Preset"))
-			.OnClicked_Lambda([SelectedObjects]()
-			{
-				for (const TWeakObjectPtr<UObject>& WeakObj : SelectedObjects)
-				{
-					if (UObject* Obj = WeakObj.Get())
-					{
-						if (UFunction* Func = Obj->FindFunction(FName("SaveToPreset")))
-						{
-							Obj->ProcessEvent(Func, nullptr);
-						}
-					}
-				}
-				return FReply::Handled();
-			})
-		];
-
-		SettingsCategory.AddCustomRow(LOCTEXT("ApplyToSelectedPreset", "Apply to Selected Preset"))
-		.Visibility(PresetVis)
-		.WholeRowContent()
-		[
-			SNew(SButton)
-			.Text(LOCTEXT("ApplyToSelectedPreset", "Apply to Selected Preset"))
-			.OnClicked_Lambda([SelectedObjects]()
-			{
-				for (const TWeakObjectPtr<UObject>& WeakObj : SelectedObjects)
-				{
-					if (UObject* Obj = WeakObj.Get())
-					{
-						if (UFunction* Func = Obj->FindFunction(FName("ApplyToSelectedPreset")))
-						{
-							Obj->ProcessEvent(Func, nullptr);
-						}
-					}
-				}
-				return FReply::Handled();
-			})
-		];
-	}
 
 	// ---- Section content ----
 	//
@@ -603,6 +539,70 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 				.ShouldAutoExpand(true)
 				.Visibility(VisAttr);
 		}
+	}
+
+	// ---- Preset section content ----
+
+	{
+		auto PresetVis = MakeAttributeLambda([]() -> EVisibility
+		{
+			return (ActiveSection == TEXT("Preset") || ActiveSection == TEXT("All"))
+				? EVisibility::Visible : EVisibility::Collapsed;
+		});
+
+		if (PresetHandle->IsValidHandle())
+		{
+			SettingsCategory.AddProperty(PresetHandle)
+				.ShouldAutoExpand(true)
+				.Visibility(PresetVis);
+		}
+
+		TArray<TWeakObjectPtr<UObject>> SelectedObjects;
+		DetailBuilder.GetObjectsBeingCustomized(SelectedObjects);
+
+		SettingsCategory.AddCustomRow(LOCTEXT("SaveToPreset", "Save to Preset"))
+		.Visibility(PresetVis)
+		.WholeRowContent()
+		[
+			SNew(SButton)
+			.Text(LOCTEXT("SaveToPreset", "Save to Preset"))
+			.OnClicked_Lambda([SelectedObjects]()
+			{
+				for (const TWeakObjectPtr<UObject>& WeakObj : SelectedObjects)
+				{
+					if (UObject* Obj = WeakObj.Get())
+					{
+						if (UFunction* Func = Obj->FindFunction(FName("SaveToPreset")))
+						{
+							Obj->ProcessEvent(Func, nullptr);
+						}
+					}
+				}
+				return FReply::Handled();
+			})
+		];
+
+		SettingsCategory.AddCustomRow(LOCTEXT("ApplyToSelectedPreset", "Apply to Selected Preset"))
+		.Visibility(PresetVis)
+		.WholeRowContent()
+		[
+			SNew(SButton)
+			.Text(LOCTEXT("ApplyToSelectedPreset", "Apply to Selected Preset"))
+			.OnClicked_Lambda([SelectedObjects]()
+			{
+				for (const TWeakObjectPtr<UObject>& WeakObj : SelectedObjects)
+				{
+					if (UObject* Obj = WeakObj.Get())
+					{
+						if (UFunction* Func = Obj->FindFunction(FName("ApplyToSelectedPreset")))
+						{
+							Obj->ProcessEvent(Func, nullptr);
+						}
+					}
+				}
+				return FReply::Handled();
+			})
+		];
 	}
 
 }
