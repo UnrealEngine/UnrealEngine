@@ -357,12 +357,12 @@ static TAutoConsoleVariable<int32> CVarTranslucencyVelocity(
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarTranslucencyEarlyVelocityPass(
-	TEXT("r.Translucency.EarlyVelocityPass"), 0,
+	TEXT("r.Translucency.EarlyVelocityPass"), 2,
 	TEXT("Enable translucency velocity pass to run earlier than the translucency pass so later passes like TSR can start earlier on async pipe.\n")
 	TEXT("When it's enabled, stencil is maintained in the original scene depth. DOF PP reads depth from early depth and stencil from original depth.\n")
-	TEXT(" 0: Disabled. Velocity renders in the standard translucency block (default)\n")
+	TEXT(" 0: Disabled. Velocity renders in the standard translucency block.\n")
 	TEXT(" 1: After deferred lighting. Maximum TSR async overlap.\n")
-	TEXT(" 2: After volumetric cloud reconstruction. Avoid TSR/cloud bandwidth contention\n")
+	TEXT(" 2: After volumetric cloud reconstruction. Avoid TSR/cloud bandwidth contention (Default)\n")
 	TEXT(" 3: At the beginning of Translucency. Best if translucency occupancy is low and has a high rendering cost."),
 	ECVF_RenderThreadSafe);
 
