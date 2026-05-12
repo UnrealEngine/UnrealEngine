@@ -348,7 +348,14 @@ bool GHttpCacheEnabled = true;
 static FAutoConsoleVariableRef CVar_HttpCacheEnabled(
 	TEXT("iax.HttpCacheEnabled"),
 	GHttpCacheEnabled,
-	TEXT("")
+	TEXT("When set to false the IAS cache will be ignored. No new data will be written to it and no data will be read from it.")
+);
+
+int32 GIasHttpCacheJournalMagic = 0;
+static FAutoConsoleVariableRef CVar_IasHttpCacheJournalMagic(
+	TEXT("ias.HttpCacheJournalMagic"),
+	GIasHttpCacheJournalMagic,
+	TEXT("A value used to mark entries in the IAS cache. Change the value to invalidate existing entries without deleting the cache on disk.")
 );
 
 /** Note that this will most likely be used before config hotfixs are applied */
@@ -1529,6 +1536,9 @@ private:
 	/** Keeps assignment of the CancellationToken safe between ::CancelRequest and ::ProcessHttpRequests */
 	FMutex									CancellationMutex;
 	FDelegateHandle							OnRecreateHttpClientHandle;
+#if !NO_CVARS
+	FDelegateHandle							OnJournalMagicChangedHandle;
+#endif // !NO_CVARS
 	std::atomic_bool						bRecreateHttpClient = false;
 	std::atomic_bool						bStopRequested = false;
 	std::atomic_int32_t						InflightRequestCount{0};
@@ -1553,6 +1563,16 @@ private:
 FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 	: Cache(MoveTemp(InCache))
 {
+#if !NO_CVARS
+	if (Cache)
+	{
+		OnJournalMagicChangedHandle = CVar_IasHttpCacheJournalMagic->OnChangedDelegate().AddLambda([this](IConsoleVariable* Cvar)
+			{
+				Cache->UpdateMagicValue(GIasHttpCacheJournalMagic);
+			});
+	}
+#endif // !NO_CVARS
+
 #if UE_ALLOW_HTTP_PAUSE
 	PauseCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("iax.HttpPause"),
@@ -1607,6 +1627,14 @@ FHttpDispatcher::~FHttpDispatcher()
 		OnRecreateHttpClient.Remove(OnRecreateHttpClientHandle);
 		OnRecreateHttpClientHandle.Reset();
 	}
+
+#if !NO_CVARS
+	if (OnJournalMagicChangedHandle.IsValid())
+	{
+		CVar_IasHttpCacheJournalMagic->OnChangedDelegate().Remove(OnJournalMagicChangedHandle);
+		OnJournalMagicChangedHandle.Reset();
+	}
+#endif // !NO_CVARS
 
 	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);

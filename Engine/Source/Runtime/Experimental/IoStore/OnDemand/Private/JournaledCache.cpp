@@ -425,7 +425,7 @@ bool FDiskPhrase::Add(uint64 Key, FIoBuffer&& Data, uint32 PartialBias)
 class FDiskJournal
 {
 public:
-							FDiskJournal(FStringView InRootPath, uint32 InMaxSize, uint32 MagicSeed=0);
+							FDiskJournal(FStringView InRootPath, uint32 InMaxSize, uint32 MagicSeed = 0);
 	uint32					GetAilments() const;
 	void					Drop();
 	int32					Flush();
@@ -435,12 +435,17 @@ public:
 	uint32					GetCursor() const	{ return Cursor; }
 	uint32					GetMarker() const	{ return Marker; }
 
+	bool					DoesMagicSeedMatch(uint32 MagicSeed) const;
+
 private:
 	friend int32			LoadCache(FDiskCache&);
 	uint32					GetMagic() const { return Magic; }
 	void					GetPath(TStringBuilder<64>& Out);
 	void					OpenJrnFile();
+
+	static uint32			ProcessMagicSeed(uint32 MagicSeed);
 	static uint32			HashBytes(const uint8* Data, uint32 Size, uint32 Seed);
+
 	TArray<FDataEntry>		Entries;
 	FStringView				RootPath;
 	TUniquePtr<IFileHandle>	JrnHandle;
@@ -457,12 +462,7 @@ FDiskJournal::FDiskJournal(FStringView InRootPath, uint32 InMaxSize, uint32 Magi
 {
 	// Align down to keep to some assumptions
 	MaxSize &= ~(sizeof(FDataEntry) - 1);
-
-	// High word is constant to identify the magic value, lower word mixes in the
-	// seed to afford some control over validation. The value "3" is for backwards
-	// compatibilty; it comes from the hardcoded magic value already in use.
-	Magic = 0x0493'0003;
-	Magic += ((Magic + MagicSeed) & 0xffff);
+	Magic = ProcessMagicSeed(MagicSeed);
 
 	OpenJrnFile();
 }
@@ -522,6 +522,18 @@ void FDiskJournal::OpenJrnFile()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+uint32 FDiskJournal::ProcessMagicSeed(uint32 MagicSeed)
+{
+	// High word is constant to identify the magic value, lower word mixes in the
+	// seed to afford some control over validation. The value "3" is for backwards
+	// compatibilty; it comes from the hardcoded magic value already in use.
+	uint32 Magic  = 0x0493'0003;
+	Magic += ((Magic + MagicSeed) & 0xffff);
+
+	return Magic;
+}
+////////////////////////////////////////////////////////////////////////////////
+
 uint32 FDiskJournal::HashBytes(const uint8* Data, uint32 Size, uint32 Seed)
 {
 	return Seed + CityHash32((const char*)Data, Size);
@@ -597,6 +609,12 @@ void FDiskJournal::ClosePhrase(FDiskPhrase&& Phrase, uint64 DataCursor)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+bool FDiskJournal::DoesMagicSeedMatch(uint32 MagicSeed) const
+{
+	return Magic == ProcessMagicSeed(MagicSeed);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 int32 FDiskJournal::Flush()
 {
 	if (Entries.IsEmpty())
@@ -634,7 +652,7 @@ int32 FDiskJournal::Flush()
 class FDiskCache
 {
 public:
-							FDiskCache(FString&& Path, uint64 InMaxDataSize, uint32 InJournalSize);
+							FDiskCache(FString&& Path, uint64 InMaxDataSize, uint32 InJournalSize, uint32 InJournalMagic);
 	uint32					GetAilments() const;
 	FDiskPhrase				OpenPhrase(uint32 DataSize);
 	void					ClosePhrase(FDiskPhrase&& Phrase);
@@ -645,6 +663,8 @@ public:
 	void					Drop();
 	uint64					RemainingUntilWrap();
 	uint32					DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback);
+
+	static void				UpdateMagicValue(FDiskCache* Cache, uint32 MagicValue);
 
 private:
 	struct FMapEntry
@@ -675,10 +695,10 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-FDiskCache::FDiskCache(FString&& Path, uint64 InMaxDataSize, uint32 InJournalSize)
+FDiskCache::FDiskCache(FString&& Path, uint64 InMaxDataSize, uint32 InJournalSize, uint32 InJournalMagic)
 : BinPath(MoveTemp(Path))
 , MaxDataSize(InMaxDataSize)
-, Journal(BinPath, InJournalSize)
+, Journal(BinPath, InJournalSize, InJournalMagic)
 {
 	check(MaxDataSize >= HASH_CHECKSUM_SIZE);
 
@@ -1029,6 +1049,37 @@ uint32 FDiskCache::DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback)
 	return DataMap.Num();
 }
 
+////////////////////////////////////////////////////////////////////////////////
+void FDiskCache::UpdateMagicValue(FDiskCache* Cache, uint32 MagicValue)
+{
+	check(Cache != nullptr);
+
+	// Early out if the magic value matches what the journal already has
+	if (Cache->Journal.DoesMagicSeedMatch(MagicValue))
+	{
+		return;
+	}
+
+	UE_LOGF(LogIas, Display, "JournaledCache: A new magic value (%u) has been set, reloading the cache from disk...", MagicValue);
+
+	// Preserve the values we will need to reload the cache
+	FString Path = MoveTemp(Cache->BinPath);
+	const uint64 MaxDataSize = Cache->MaxDataSize;
+	const uint32 JournalMaxSize = Cache->Journal.GetMaxSize();
+
+	// Unload the old cache
+	Cache->~FDiskCache();
+
+	// Inform the statistics system that the cache has been emptied
+	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(0, 0);
+
+	// Load the cache fresh off disk, this will take the new magic value into account
+	new (Cache) FDiskCache(MoveTemp(Path), MaxDataSize, JournalMaxSize, MagicValue);
+	LoadCache(*Cache);
+
+	UE_LOGF(LogIas, Display, "JournaledCache: Cache has been reloaded with the new magic value");
+}
+
 // {{{1 loader .................................................................
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1170,7 +1221,10 @@ static int32 LoadCache(FDiskCache& DiskCache)
 
 	if (Paragraphs.IsEmpty())
 	{
-		return -1;
+		Journal.Marker = 0;
+		Journal.Cursor = 0;
+
+		return 0;
 	}
 
 	auto LessWithWrap = [] (
@@ -1358,6 +1412,8 @@ public:
 	uint32			WriteMemToDisk(int32 Allowance);
 	uint32			DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback);
 
+	void			UpdateMagicValue(uint32 MagicValue);
+
 private:
 	struct FPartial
 	{
@@ -1376,7 +1432,7 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 FCache::FCache(FConfig&& Config)
 : MemCache(Config.MemoryQuota)
-, DiskCache(MoveTemp(Config.Path), Config.DiskQuota, Config.JournalQuota)
+, DiskCache(MoveTemp(Config.Path), Config.DiskQuota, Config.JournalQuota, Config.JournalMagic)
 {
 	if (Config.DropCache)
 	{
@@ -1650,6 +1706,11 @@ uint32 FCache::DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback)
 	return Count;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+void FCache::UpdateMagicValue(uint32 MagicValue)
+{
+	FDiskCache::UpdateMagicValue(&DiskCache, MagicValue);
+}
 
 // {{{1 service-thread .........................................................
 
@@ -1682,6 +1743,7 @@ public:
 	void					BeginRead(const FCache* Cache, const FReadRequest& Request);
 	void					CancelRead(const FIoBuffer* GivenDest);
 	void					Drop();
+	void					UpdateMagicValue(FCache* Cache, uint32 MagicValue);
 
 private:
 	union FWork
@@ -1693,6 +1755,7 @@ private:
 			Work_Read,
 			Work_Cancel,
 			Work_Drop,
+			Work_UpdateMagicValue
 		};
 
 		template <typename Type>
@@ -1851,6 +1914,18 @@ void FServiceThread::Drop()
 {
 	FWork Work;
 	Work.What = FWork::Work_Drop;
+	SubmitWork(&Work, 1);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FServiceThread::UpdateMagicValue(FCache* Cache, uint32 MagicValue)
+{
+	FWork Work;
+
+	Work.Cache = Cache;
+	Work.What = FWork::Work_UpdateMagicValue;
+	Work.Key = MagicValue;
+
 	SubmitWork(&Work, 1);
 }
 
@@ -2050,6 +2125,13 @@ void FServiceThread::ReceiveWork()
 			continue;
 		}
 
+		if (Work.What == FWork::Work_UpdateMagicValue)
+		{
+			FCache* Cache = Work.Cache;
+			Cache->UpdateMagicValue((uint32)Work.Key);
+			continue;
+		}
+
 		if (Work.What == FWork::Work_Gov)
 		{
 			Governor = Work.Gov;
@@ -2164,7 +2246,7 @@ public:
 	virtual void				Cancel(FIoBuffer& GivenDest) override;
 	virtual FIoStatus			Put(const FIoHash& Key, FIoBuffer& Data) override;
 	virtual FIoStatus			Evict(const FIoHash& Key) override;
-
+	virtual void				UpdateMagicValue(uint32 MagicValue) override;
 private:
 	struct FMaterialOp
 	{
@@ -2363,6 +2445,12 @@ FIoStatus FJournaledCache::Evict(const FIoHash& Key)
 	uint64 InnerKey = ReduceKey(Key);
 	bool Ok = Cache->Evict(InnerKey);
 	return Ok ? FIoStatus::Ok : FIoStatus(EIoErrorCode::Unknown);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FJournaledCache::UpdateMagicValue(uint32 MagicValue)
+{
+	JournaledCache::FServiceThread::Get().UpdateMagicValue(Cache, MagicValue);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
