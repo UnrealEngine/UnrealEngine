@@ -30,6 +30,8 @@
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
 #include "Layers/Columns/LayersColumns.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
+#include "Editor.h"
+#include "Operations/DragAndDrop/RegisterDropOperations.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutlinerModule"
@@ -127,10 +129,26 @@ void FTedsOutlinerModule::StartupModule()
 
 	TedsOutlinerTabName = TEXT("LevelEditorTedsOutliner");
 	RegisterLevelEditorTedsOutlinerTab();
+
+	// Register generic (non-SceneGraph) drop operations on the TEDS Outliner once the editor is up.
+	// SceneGraph-specific drop ops live in EntityEditor and are registered there separately when EntityFramework is enabled.
+	EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddLambda([](double)
+	{
+		using namespace UE::Editor::DataStorage;
+		if (!AreEditorDataStorageFeaturesEnabled())
+		{
+			return;
+		}
+		if (ICoreProvider* StorageLocal = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			Operations::RegisterDropOperations(*StorageLocal);
+		}
+	});
 }
 
 void FTedsOutlinerModule::ShutdownModule()
 {
+	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
 	UnregisterLevelEditorTedsOutlinerTab();
 	IModuleInterface::ShutdownModule();
 }
