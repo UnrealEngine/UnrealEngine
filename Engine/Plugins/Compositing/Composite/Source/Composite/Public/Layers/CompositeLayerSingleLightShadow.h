@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "Passes/CompositePassColorGrading.h"
-
 #include "EngineDefines.h"
 #include "CompositeLayerBase.h"
 #include "UObject/WeakObjectPtr.h"
@@ -19,6 +17,7 @@
 
 class AActor;
 class ALight;
+class UCompositePassBase;
 class UCompositeSceneCapture2DComponent;
 
 /**
@@ -106,9 +105,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float ShadowStrength;
 
-	/** Color grading pass settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
-	FCompositeColorGradingPassSettings ColorGrading;
+	/** Sub-passes applied to the shadow result before it is multiplied onto the plate. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite", meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion"))
+	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Shadow Bias is now deprecated.")

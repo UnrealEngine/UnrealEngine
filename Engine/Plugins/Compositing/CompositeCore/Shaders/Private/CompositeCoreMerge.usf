@@ -66,6 +66,7 @@ uint MergeOp;
 uint OutputEncoding;
 uint bFlags; // 0: bInvertedAlphaOutput
 uint bBlendInDisplaySpace;
+uint bLuminanceOnly; // Divide-only: when set, the matte's RGB uses a single luminance ratio uniformly across all channels.
 
 float3 Decode(float3 InColor, uint InEncoding)
 {
@@ -139,6 +140,12 @@ float4 SafeDiv(float4 A, float4 B)
     );
 }
 
+// Biased ratio: pulls (A + eps) / (B + eps) toward 1.0 in low-signal regions to suppress speckle.
+float4 BiasedDiv(float4 A, float4 B, float Eps)
+{
+    return max(0.0, (A + Eps) / (B + Eps));
+}
+
 void MainPS(
     float4 SvPosition : SV_POSITION,
     out float4 OutColor : SV_Target0
@@ -197,7 +204,21 @@ void MainPS(
     }
     else if(MergeOp == ECompositeCoreMergeOp_Div)
     {
-        OutColor = SafeDiv(Color0, Color1);
+        const float DivisionEpsilon = 1e-3;
+
+        BRANCH
+        if (bLuminanceOnly)
+        {
+            // Single luminance ratio applied uniformly across RGB; per-channel ratio for alpha to preserve holdout semantics.
+            float LumA = Luminance(Color0.rgb);
+            float LumB = Luminance(Color1.rgb);
+            OutColor.rgb = max(0.0, (LumA + DivisionEpsilon) / (LumB + DivisionEpsilon));
+            OutColor.a = max(0.0, (Color0.a + DivisionEpsilon) / (Color1.a + DivisionEpsilon));
+        }
+        else
+        {
+            OutColor = BiasedDiv(Color0, Color1, DivisionEpsilon);
+        }
     }
     else if(MergeOp == ECompositeCoreMergeOp_Min)
     {

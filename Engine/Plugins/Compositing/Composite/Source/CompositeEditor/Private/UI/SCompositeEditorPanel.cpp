@@ -16,11 +16,20 @@
 #include "ScopedTransaction.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "Customizations/CompositeLayerPassesCustomization.h"
+#include "Customizations/CompositeLayerPlanarReflectionCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
+#include "Customizations/CompositeLayerShadowReflectionCustomization.h"
+#include "Customizations/CompositeLayerSingleLightShadowCustomization.h"
 #include "Sequencer/CompositeDetailKeyframeHandler.h"
+#include "Layers/CompositeLayerMainRender.h"
+#include "Layers/CompositeLayerPlanarReflection.h"
 #include "Layers/CompositeLayerPlate.h"
+#include "Layers/CompositeLayerProcessing.h"
 #include "Layers/CompositeLayerSceneCapture.h"
+#include "Layers/CompositeLayerShadowReflection.h"
+#include "Layers/CompositeLayerSingleLightShadow.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboBox.h"
@@ -281,7 +290,7 @@ void SCompositeEditorPanel::SelectObjects(const TArray<UObject*>& InSelection)
 					continue;
 				}
 
-				TWeakPtr<IDetailCustomization>* Customization = InstancedCustomizations[UCompositeLayerPlate::StaticClass()].FindByPredicate([TypedLayer](const TWeakPtr<IDetailCustomization>& Customization)
+				TWeakPtr<IDetailCustomization>* Customization = InstancedCustomizations[TClass::StaticClass()].FindByPredicate([TypedLayer](const TWeakPtr<IDetailCustomization>& Customization)
 				{
 					if (TSharedPtr<IDetailCustomization> PinnedCustomization = Customization.Pin())
 					{
@@ -296,9 +305,9 @@ void SCompositeEditorPanel::SelectObjects(const TArray<UObject*>& InSelection)
 
 				if (Customization)
 				{
-					if (TSharedPtr<TCustomization> PlateCustomization = StaticCastSharedPtr<TCustomization>(Customization->Pin()))
+					if (TSharedPtr<TCustomization> TypeCustomization = StaticCastSharedPtr<TCustomization>(Customization->Pin()))
 					{
-						if (TSharedPtr<SCompositePassTreePanel> PassPanel = PlateCustomization->GetPassPanelWidget())
+						if (TSharedPtr<SCompositePassTreePanel> PassPanel = TypeCustomization->GetPassPanelWidget())
 						{
 							PassPanel->SelectPasses(Passes);
 						}
@@ -310,6 +319,8 @@ void SCompositeEditorPanel::SelectObjects(const TArray<UObject*>& InSelection)
 	
 	SelectPassesForClass.operator()<UCompositeLayerPlate, FCompositeLayerPlateCustomization>();
 	SelectPassesForClass.operator()<UCompositeLayerSceneCapture, FCompositeLayerSceneCaptureCustomization>();
+	SelectPassesForClass.operator()<UCompositeLayerShadowReflection, FCompositeLayerShadowReflectionCustomization>();
+	SelectPassesForClass.operator()<UCompositeLayerSingleLightShadow, FCompositeLayerSingleLightShadowCustomization>();
 }
 
 TArray<UObject*> SCompositeEditorPanel::GetSelectedObjects() const
@@ -347,7 +358,12 @@ TArray<UObject*> SCompositeEditorPanel::GetSelectedObjects() const
 	
 	GetSelectedPassesForClass.operator()<UCompositeLayerPlate, FCompositeLayerPlateCustomization>();
 	GetSelectedPassesForClass.operator()<UCompositeLayerSceneCapture, FCompositeLayerSceneCaptureCustomization>();
-	
+	GetSelectedPassesForClass.operator()<UCompositeLayerShadowReflection, FCompositeLayerShadowReflectionCustomization>();
+	GetSelectedPassesForClass.operator()<UCompositeLayerSingleLightShadow, FCompositeLayerSingleLightShadowCustomization>();
+	GetSelectedPassesForClass.operator()<UCompositeLayerPlanarReflection, FCompositeLayerPlanarReflectionCustomization>();
+	GetSelectedPassesForClass.operator()<UCompositeLayerMainRender, TCompositeLayerPassesCustomization<UCompositeLayerMainRender>>();
+	GetSelectedPassesForClass.operator()<UCompositeLayerProcessing, TCompositeLayerPassesCustomization<UCompositeLayerProcessing>>();
+
 	return SelectedObjects;
 }
 

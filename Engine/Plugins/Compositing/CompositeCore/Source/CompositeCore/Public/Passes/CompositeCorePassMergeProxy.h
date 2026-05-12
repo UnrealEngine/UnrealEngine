@@ -73,6 +73,12 @@ namespace UE
 
 			/** When enabled, both inputs are encoded to sRGB before blending and decoded back to linear after. */
 			bool bBlendInDisplaySpace = false;
+
+			/**
+			 * Divide-only: when true, the matte's RGB uses a single luminance ratio applied uniformly to all channels
+			 * instead of independent per-channel ratios.
+			 */
+			bool bLuminanceOnly = false;
 		};
 
 		const FName& GetMergePassPassName();
