@@ -468,6 +468,133 @@ namespace UE { namespace TasksTests
 		CHECK(!Collector.Contains(&x));
 	}
 
+	TEST_CASE_NAMED(FRaceDetectorAtomicRefMixedAccessRaceTest, "System::Core::Sanitizer::RaceDetector::AtomicRefMixedAccessRace", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+		FThreadRaceCollector Collector;
+		ToggleRaceDetection(true);
+
+		// One thread writes Data directly (non-atomic); the other writes the same memory
+		// through atomic_ref. A non-atomic write racing with an atomic write at the same
+		// address is undefined under the C++ memory model and must be reported on &Data.
+		uint32 Data = 0;
+
+		std::thread WriterA([&Data]() {
+			Data = 0xAA;
+		});
+
+		std::thread WriterB([&Data]() {
+			std::atomic_ref<uint32>(Data).store(0xBB, std::memory_order_relaxed);
+		});
+
+		WriterA.join();
+		WriterB.join();
+
+		ToggleRaceDetection(false);
+
+		CHECK(Data == 0xAA || Data == 0xBB);
+		CHECK(Collector.Contains(&Data));
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorAtomicRefSyncTest, "System::Core::Sanitizer::RaceDetector::AtomicRefSync", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+		FThreadRaceCollector Collector;
+		ToggleRaceDetection(true);
+
+		// Producer writes Data, then publishes via release atomic_ref.store on Flag.
+		// Consumer waits on acquire atomic_ref.load on Flag, then reads Data. The
+		// release/acquire pair must establish happens-before, so the non-atomic
+		// access to Data is NOT a race. With the bug, the atomic_ref operations
+		// record synchronization at a stack-local instead of &Flag, no
+		// happens-before is established for Flag, and Data shows up as a race.
+		int32 Data = 0;
+		bool Flag = false;
+
+		std::thread Producer([&Data, &Flag]() {
+			Data = 42;
+			std::atomic_ref<bool>(Flag).store(true, std::memory_order_release);
+		});
+
+		while (!std::atomic_ref<bool>(Flag).load(std::memory_order_acquire))
+		{
+			FPlatformProcess::Yield();
+		}
+		volatile int32 Sink = Data;
+		(void)Sink;
+
+		Producer.join();
+
+		ToggleRaceDetection(false);
+
+		CHECK(!Collector.Contains(&Data));
+		CHECK(!Collector.Contains(&Flag));
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorAtomicRefFetchAddRaceTest, "System::Core::Sanitizer::RaceDetector::AtomicRefFetchAddRace", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+		FThreadRaceCollector Collector;
+		ToggleRaceDetection(true);
+
+		// Same conflict as the mixed-access test, but exercises the
+		// _Atomic_integral<T&, N>::fetch_add path instead of plain store.
+		int32 Counter = 0;
+
+		std::thread WriterA([&Counter]() {
+			Counter = Counter + 1;
+		});
+
+		std::thread WriterB([&Counter]() {
+			std::atomic_ref<int32>(Counter).fetch_add(1, std::memory_order_relaxed);
+		});
+
+		WriterA.join();
+		WriterB.join();
+
+		ToggleRaceDetection(false);
+		
+		CHECK(Counter > 0 && Counter <= 2);
+		CHECK(Collector.Contains(&Counter));
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorAtomicRefAtomicAccessTest, "System::Core::Sanitizer::RaceDetector::AtomicRefAtomicAccess", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+		FThreadRaceCollector Collector;
+		ToggleRaceDetection(true);
+
+		// Two threads access the same memory exclusively through atomic_ref.
+		// Mirrors FRaceDetectorAsyncThreadAtomicAccessTest but with atomic_ref
+		// in place of std::atomic. After the fix, both stores are recorded as
+		// atomic accesses to &x, so no race must be reported.
+		uint32 x = 0;
+
+		std::thread WriterA([&x]() {
+			std::atomic_ref<uint32>(x).store(1, std::memory_order_relaxed);
+		});
+
+		std::thread WriterB([&x]() {
+			std::atomic_ref<uint32>(x).store(2, std::memory_order_relaxed);
+		});
+
+		WriterA.join();
+		WriterB.join();
+
+		ToggleRaceDetection(false);
+
+		CHECK(x == 1 || x == 2);
+		CHECK(!Collector.Contains(&x));
+	}
+
 	TEST_CASE_NAMED(FRaceDetectorVirtualPointerHarmfulTest, "System::Core::Sanitizer::RaceDetector::VirtualPointerHarmful", "[ApplicationContextMask][EngineFilter]")
 	{
 		CHECK(UE::Sanitizer::RaceDetector::Initialize());
