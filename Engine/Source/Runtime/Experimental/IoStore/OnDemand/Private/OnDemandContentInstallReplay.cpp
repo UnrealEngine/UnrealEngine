@@ -467,7 +467,7 @@ int64 FOnDemandContentInstallReplayRecorder::GetTimeOffset() const
 } // namespace UE::IoStore
 
 ////////////////////////////////////////////////////////////////////////////////
-#if WITH_IOSTORE_ONDEMAND_TESTS
+#if WITH_IOSTORE_ONDEMAND_TESTS && !UE_BUILD_SHIPPING
 
 TEST_CASE("IoStore::OnDemand::InstallReplay", "[IoStoreOnDemand][InstallReplay]")
 {
@@ -591,4 +591,4 @@ TEST_CASE("IoStore::OnDemand::InstallReplay", "[IoStoreOnDemand][InstallReplay]"
 	}
 }
 
-#endif // WITH_IOSTORE_ONDEMAND_TESTS
+#endif // WITH_IOSTORE_ONDEMAND_TESTS && !UE_BUILD_SHIPPING

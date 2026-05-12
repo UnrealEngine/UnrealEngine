@@ -26,6 +26,7 @@ struct FAnalyticsEventAttribute;
 namespace UE::IoStore
 {
 
+class FInstallCacheHandle;
 class FOnDemandHttpThread;
 class FOnDemandIoStore;
 
@@ -88,6 +89,8 @@ class FOnDemandContentInstaller
 				FOnDemandInstallCompleted&& InOnCompleted,
 				FOnDemandInstallProgressed&& InOnProgress);
 
+			~FInstall();
+
 			FOnDemandInstallArgs						Args;
 			FOnDemandInstallCompleted					OnCompleted;
 			FOnDemandInstallProgressed					OnProgress;
@@ -97,8 +100,8 @@ class FOnDemandContentInstaller
 			FOnDemandInstallProgress					Progress;
 			uint64										DownloadedChunkCount = 0;
 			uint64										LastProgressCycles = 0;
+			TUniquePtr<FInstallCacheHandle>				CacheHandle;
 			bool										bHttpRequestsIssued = false;
-			bool										bUsesMMapCas = false; // Fine for now, but this will need to be bit flags if we have more than one CAS that needs flushing
 			std::atomic_bool							bNotifyingProgressOnGameThread{false};
 		};
 
@@ -232,13 +235,9 @@ class FOnDemandContentInstaller
 
 	using FRequestAllocator	= TSingleThreadedSlabAllocator<FRequest, 32>;
 
-	struct FEagerDefragChunks
-	{
-		TStaticArray<TArray<FEagerDefragChunkList>, EOnDemandInstallCasType::Count> CandidateChunks;
-	};
 
 public:
-									FOnDemandContentInstaller(FOnDemandIoStore& IoStore, const FOnDemandInstallCacheConfig& CacheConfig);
+									FOnDemandContentInstaller(FOnDemandIoStore& IoStore);
 									~FOnDemandContentInstaller();
 
 	FSharedInternalInstallRequest	EnqueueInstallRequest(
@@ -255,16 +254,12 @@ public:
 	void							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
 
 private:
-	EOnDemandInstallCasType			GetCasType(EIoChunkType ChunkType) const;
 	bool							CanExecuteRequest(FRequest& Request) const;
 	void							TryExecuteNextRequest();
 	void							ExecuteRequest(FRequest& Request);
 	void							PinCachedChunks(
-										FRequest::FInstall& InstallRequest, 
-										TFunctionRef<void(int32, int32, bool)> OnChunkFound,
-										FEagerDefragChunks* OutEagerDefragChunks = nullptr) const;
-	void							EagerDefrag(const FEagerDefragChunks& EagerDefragChunks) const;
-	bool							IsEagerDefragRequired(const FEagerDefragChunks& EagerDefragChunks) const;
+										FRequest::FInstall& InstallRequest,
+										TFunctionRef<void(int32, int32, bool)> OnChunkFound) const;
 	void							ProcessInstallRequest(FRequest& Request);
 	void							ExecuteInstallRequest(FRequest& Request);
 	void							ExecutePurgeRequest(FRequest& Request);
@@ -299,13 +294,6 @@ private:
 	// requests for the same iochunk but only one of them should be active with the remainder
 	// waiting on final callbacks after being cancelled. See FChunkDownloadRequest.
 	TMultiMap<FOnDemandChunkHash, FChunkDownloadRequest> PendingChunkDownloads;
-
-	struct FCasData
-	{
-		bool bEnabled = false;
-		bool bEagerDefragEnabled = false;
-	};
-	TStaticArray<FCasData, EOnDemandInstallCasType::Count> CasData;
 
 	std::atomic_bool				bShuttingDown{false};
 };

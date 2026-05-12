@@ -120,6 +120,7 @@ struct FOnDemandContainer
 	FIoRelativeUrl							RelativeUrl;
 	FName									CompressionFormat;
 	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
+	mutable UE::FMutex						ReferencesMutex;
 	EOnDemandContainerFlags 				Flags = EOnDemandContainerFlags::None;
 };
 

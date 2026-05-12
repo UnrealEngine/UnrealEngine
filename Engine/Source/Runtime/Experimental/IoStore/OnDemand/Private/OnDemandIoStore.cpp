@@ -361,7 +361,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 		InitializeInstallCache(InstallCacheConfig.ValueOrDie()) : InstallCacheConfig.Status();
 	if (InstallCacheStatus.IsOk())
 	{
-		Installer = MakeUnique<FOnDemandContentInstaller>(*this, InstallCacheConfig.ValueOrDie());
+		Installer = MakeUnique<FOnDemandContentInstaller>(*this);
 	}
 	else if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
 	{
@@ -375,7 +375,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 						InitializeInstallCache(InstallCacheConfig.ValueOrDie()) : InstallCacheConfig.Status();
 					if (InstallCacheStatus.IsOk())
 					{
-						Installer = MakeUnique<FOnDemandContentInstaller>(*this, InstallCacheConfig.ValueOrDie());
+						Installer = MakeUnique<FOnDemandContentInstaller>(*this);
 					}
 					else
 					{
@@ -922,6 +922,8 @@ FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& Chu
 		int32 EntryIndex = INDEX_NONE;
 		if (const FOnDemandChunkEntry* Entry = Container->FindChunkEntry(ChunkId, &EntryIndex))
 		{
+			TUniqueLock RefsLock(Container->ReferencesMutex);
+
 			if (Container->IsReferenced(EntryIndex))
 			{
 				OutErrorCode = EIoErrorCode::Ok;
@@ -1075,6 +1077,8 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(FOnDemandInstallCacheConfig& 
 
 			UE_LOGF(LogIoStoreOnDemand, Log, "Filling install cache with %.2lf MiB of dummy data", double(FillSize) / 1024.0 / 1024.0);
 
+			TUniquePtr<FInstallCacheHandle> CacheHandle = InstallCache->BeginInstall();
+
 			FResult		Result = MakeValue();
 			uint64		Seed = 1;
 			while (FillSize >= 0 && Result.HasError() == false)
@@ -1089,15 +1093,13 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(FOnDemandInstallCacheConfig& 
 				}
 
 				const FOnDemandChunkHash ChunkAddr = FOnDemandChunkHash::HashBuffer(Chunk.GetView());
-				TResult<bool> PutResult = InstallCache->PutChunk(EOnDemandInstallCasType::General, MoveTemp(Chunk), ChunkAddr);
+				FResult PutResult = InstallCache->PutChunk(EIoChunkType::ExportBundleData, MoveTemp(Chunk), ChunkAddr);
 				if (PutResult.HasError())
 				{
-					Result = MakeError(PutResult.StealError());
+					Result = MoveTemp(PutResult);
 				}
-				else if (PutResult.GetValue() == false)
-				{
-					Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError(EOnDemandInstallCasType::General));
-				}
+
+				InstallCache->PostPutChunk(*CacheHandle, EIoChunkType::ExportBundleData);
 
 				Seed++;
 				FillSize -= ChunkSize;
@@ -1105,7 +1107,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(FOnDemandInstallCacheConfig& 
 
 			if (Result.HasError() == false)
 			{
-				Result = InstallCache->Flush(EOnDemandInstallCasType::General);
+				Result = InstallCache->ConditionallyFlushInstall(*CacheHandle);
 			}
 
 			UE_CLOGF(Result.HasError(), LogIoStoreOnDemand, Warning, "Failed to fill install cache with dummy data, reason '%ls'", *LexToString(Result.GetError()));
@@ -1765,6 +1767,8 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 			continue;
 		}
 
+		TUniqueLock RefsLock(Container->ReferencesMutex);
+
 		TBitArray<> Indices = Container->GetReferencedChunkEntries();
 		if (Indices.IsEmpty() && bPackageStore)
 		{
@@ -1782,7 +1786,7 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 
 TBitArray<> FOnDemandIoStore::GetReferencedContent(const FSharedOnDemandContainer& Container)
 {
-	UE::TUniqueLock Lock(ContainerMutex);
+	TUniqueLock RefsLock(Container->ReferencesMutex);
 	return Container->GetReferencedChunkEntries();
 }
 
@@ -1791,6 +1795,7 @@ void FOnDemandIoStore::GetReferencedContentByHandle(TMap<FOnDemandWeakContentHan
 	UE::TUniqueLock Lock(ContainerMutex);
 	for (const FSharedOnDemandContainer& Container : Containers)
 	{
+		TUniqueLock RefsLock(Container->ReferencesMutex);
 		for (const FOnDemandChunkEntryReferences& Refs : Container->ChunkEntryReferences)
 		{
 			FOnDemandWeakContentHandle WeakHandle = FOnDemandWeakContentHandle::FromUnsafeHandle(Refs.ContentHandleId);
