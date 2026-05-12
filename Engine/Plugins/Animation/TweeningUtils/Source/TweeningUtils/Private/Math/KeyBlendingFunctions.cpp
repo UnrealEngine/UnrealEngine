@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Math/KeyBlendingFunctions.h"
 
@@ -159,7 +159,8 @@ double Blend_OffsetTime(
 	double InBlendValue, const FVector2d& InCurrent,
 	const FVector2d& InFirstBlended, const FVector2d& InLastBlended,
 	const FVector2d& InBeforeBlendRange, const FVector2d& InAfterBlendRange,
-	const TFunctionRef<double(double X)>& InEvaluate
+	const TFunctionRef<double(double X)>& InEvaluate,
+	bool bAllowExtrapolation
 	)
 {
 	if (FMath::IsNearlyZero(InBlendValue))
@@ -183,13 +184,14 @@ double Blend_OffsetTime(
 
 	// If ShiftedX lies to the left or right of blended range of X values, use the Y value of the key to the left or right of the blended range, respectively.
 	// Previous implementations would wrap around (i.e. evaluating it as mathematically periodic function) but that does not make any sense for animators.
+	// When bAllowExtrapolation is true (e.g. cyclic curves), delegate to InEvaluate which handles the curve's infinity settings correctly.
 	if (ShiftedX >= InLastBlended.X)
 	{
-		return BlendEdge(InLastBlended, InAfterBlendRange);
+		return bAllowExtrapolation ? InEvaluate(ShiftedX) : BlendEdge(InLastBlended, InAfterBlendRange);
 	}
 	if (ShiftedX <= InFirstBlended.X)
 	{
-		return BlendEdge(InFirstBlended, InBeforeBlendRange);
+		return bAllowExtrapolation ? InEvaluate(ShiftedX) : BlendEdge(InFirstBlended, InBeforeBlendRange);
 	}
 	
 	return InEvaluate(ShiftedX);
