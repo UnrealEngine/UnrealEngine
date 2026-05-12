@@ -126,6 +126,27 @@ bool FRigPhysicsSolver::ShouldComponentBeInSimulation(
 
 
 //======================================================================================================================
+FRigComponentKey FRigPhysicsSolver::FindAncestorBodyInSimulation(
+	const URigHierarchy&              Hierarchy,
+	const FRigPhysicsSolverComponent& SolverComponent,
+	const FRigElementKey&             InChildElementKey) const
+{
+	FRigElementKey AncestorElementKey = Hierarchy.GetFirstParent(InChildElementKey);
+	while (AncestorElementKey.IsValid())
+	{
+		for (const FRigComponentKey& AncestorComponentKey : Hierarchy.GetComponentKeys(AncestorElementKey))
+		{
+			if (ShouldComponentBeInSimulation(Hierarchy, SolverComponent, AncestorComponentKey))
+			{
+				return AncestorComponentKey;
+			}
+		}
+		AncestorElementKey = Hierarchy.GetFirstParent(AncestorElementKey);
+	}
+	return FRigComponentKey();
+}
+
+//======================================================================================================================
 void FRigPhysicsSolver::InitialiseSimulation()
 {
 	DestroyPhysicsSimulation();
@@ -188,16 +209,8 @@ void FRigPhysicsSolver::InitialiseControlRecords(
 			{
 				if (!ControlRecord.ParentBodyComponentKey.IsValid())
 				{
-					FRigElementKey ParentElementKey = Hierarchy.GetFirstParent(ComponentKey.ElementKey);
-					TArray<FRigComponentKey> ParentComponentKeys = Hierarchy.GetComponentKeys(ParentElementKey);
-					for (FRigComponentKey ParentComponentKey : ParentComponentKeys)
-					{
-						if (ShouldComponentBeInSimulation(Hierarchy, SolverComponent, ParentComponentKey))
-						{
-							ControlRecord.ParentBodyComponentKey = ParentComponentKey;
-							break;
-						}
-					}
+					ControlRecord.ParentBodyComponentKey =
+						FindAncestorBodyInSimulation(Hierarchy, SolverComponent, ComponentKey.ElementKey);
 				}
 			}
 
@@ -227,6 +240,7 @@ void FRigPhysicsSolver::InitialiseJointRecords(
 
 	for (FRigComponentKey ComponentKey : AllComponentKeys)
 	{
+		// Consider all the joint components in turn
 		if (const FRigPhysicsJointComponent* JointComponent = Cast<FRigPhysicsJointComponent>(
 			Hierarchy.FindComponent(ComponentKey)))
 		{
@@ -237,6 +251,7 @@ void FRigPhysicsSolver::InitialiseJointRecords(
 
 			if (!JointRecord.ChildBodyComponentKey.IsValid())
 			{
+				// Look for a suitable child body
 				TArray<FRigComponentKey> SiblingComponentKeys = Hierarchy.GetComponentKeys(ComponentKey.ElementKey);
 				for (FRigComponentKey SiblingComponentKey : SiblingComponentKeys)
 				{
@@ -250,16 +265,9 @@ void FRigPhysicsSolver::InitialiseJointRecords(
 
 			if (!JointRecord.ParentBodyComponentKey.IsValid())
 			{
-				FRigElementKey ParentElementKey = Hierarchy.GetFirstParent(ComponentKey.ElementKey);
-				TArray<FRigComponentKey> ParentComponentKeys = Hierarchy.GetComponentKeys(ParentElementKey);
-				for (FRigComponentKey ParentComponentKey : ParentComponentKeys)
-				{
-					if (ShouldComponentBeInSimulation(Hierarchy, SolverComponent, ParentComponentKey))
-					{
-						JointRecord.ParentBodyComponentKey = ParentComponentKey;
-						break;
-					}
-				}
+				// Look for a suitable parent body, making sure it is in the same solver
+				JointRecord.ParentBodyComponentKey =
+					FindAncestorBodyInSimulation(Hierarchy, SolverComponent, ComponentKey.ElementKey);
 			}
 
 			if (ShouldComponentBeInSimulation(Hierarchy, SolverComponent, JointRecord.ChildBodyComponentKey))

@@ -280,9 +280,19 @@ private:
 	// Returns true if the component is physics, and its solver matches the/our solver component
 	// (directly, or automatically)
 	bool ShouldComponentBeInSimulation(
-		const URigHierarchy&              Hierarchy, 
-		const FRigPhysicsSolverComponent& SolverComponent, 
+		const URigHierarchy&              Hierarchy,
+		const FRigPhysicsSolverComponent& SolverComponent,
 		const FRigComponentKey&           ComponentKey) const;
+
+	// Walks the parent-element chain starting from InChildElementKey's first parent and returns
+	// the first component on any ancestor that ShouldComponentBeInSimulation accepts. Returns an
+	// invalid key if no ancestor has a qualifying component. Used to auto-resolve the parent body
+	// for joint and control components when the user left the parent key blank - physics assets
+	// may skip bodies on intermediate joints, so we keep walking until we find one.
+	FRigComponentKey FindAncestorBodyInSimulation(
+		const URigHierarchy&              Hierarchy,
+		const FRigPhysicsSolverComponent& SolverComponent,
+		const FRigElementKey&             InChildElementKey) const;
 
 	// Creates an actor with collision. This will be dynamic if Dynamics is valid, or otherwise kinematic
 	ImmediatePhysics::FActorHandle* CreateBody(

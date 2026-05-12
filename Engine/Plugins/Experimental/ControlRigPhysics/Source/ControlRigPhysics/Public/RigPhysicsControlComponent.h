@@ -44,9 +44,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
 	FRigComponentKey ParentBodyComponentKey;
 
-	// If true, then if the parent body component key is not set, the the default parent body comes
-	// from the parent joint. If it is false, then this search is not done, so the control will be
-	// in simulation space.
+	// If true, and if the parent body component key is not set, the parent body takes a default
+	// value, obtained by searching upwards in the hierarchy until a bone with a suitable physics
+	// body is found (if there is no body found, then the control will be inactive). If it is false,
+	// then this search is not done, so the control will be in simulation space.
 	UPROPERTY(BlueprintReadOnly, DisplayName = "Use Parent Body", EditAnywhere, Category = Control)
 	bool bUseParentBodyAsDefault = false;
 
