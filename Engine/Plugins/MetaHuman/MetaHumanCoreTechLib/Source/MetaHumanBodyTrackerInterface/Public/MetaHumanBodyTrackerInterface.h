@@ -84,6 +84,7 @@ public:
 		FFrameRange ImageSequenceRange;
 
 		bool bSkipPreview = false;
+		float Fps = 30.0f;
 		class UMetaHumanPerformance* Performance = nullptr;
 
 		TSharedPtr<FBodyTrackerDataInterface> BodyTrackerData;

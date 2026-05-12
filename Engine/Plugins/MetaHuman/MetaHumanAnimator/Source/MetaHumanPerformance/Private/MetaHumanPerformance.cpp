@@ -1327,6 +1327,7 @@ void UMetaHumanPerformance::StartPipelineStage()
 			BodyTrackerInputParams.ImageSequenceRange.StartFrame = MediaFrameRanges[ImageSequence].GetLowerBoundValue().Value;
 			BodyTrackerInputParams.ImageSequenceRange.EndFrame = MediaFrameRanges[ImageSequence].GetUpperBoundValue().Value;
 			BodyTrackerInputParams.bSkipPreview = bSkipPreview;
+			BodyTrackerInputParams.Fps = GetFrameRate().AsDecimal();
 			BodyTrackerInputParams.Performance = this;
 			BodyTrackerInputParams.BodyTrackerData = BodyTrackerData;
 
@@ -1721,6 +1722,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BodyTrackerInputParams.PipelineExcludedFrames = PipelineExcludedFrames;
 			BodyTrackerInputParams.AnimationData = AnimationData;
 			BodyTrackerInputParams.bSkipPreview = bSkipPreview;
+			BodyTrackerInputParams.Fps = GetFrameRate().AsDecimal();
 			BodyTrackerInputParams.Performance = this;
 			BodyTrackerInputParams.BodyTrackerData = BodyTrackerData;
 
