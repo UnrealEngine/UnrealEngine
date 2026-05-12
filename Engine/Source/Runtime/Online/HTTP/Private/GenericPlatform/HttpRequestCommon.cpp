@@ -9,10 +9,7 @@
 #include "HttpManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
-#include "ProfilingDebugging/CsvProfiler.h"
 #include "Stats/Stats.h"
-
-CSV_DEFINE_CATEGORY(HttpRequest, true);
 
 TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly(
 	TEXT("http.LogJsonContentOnly"),
@@ -20,44 +17,6 @@ TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly(
 	TEXT("When log request/response payload, log json content only"),
 	ECVF_SaveForNextBoot
 );
-
-TAutoConsoleVariable<bool> CVarHttpCsvRegions(
-	TEXT("http.csvRegions"),
-	false,
-	TEXT("Add CSV regions for requests"),
-	ECVF_Default
-);
-
-static void CsvRegion(const FHttpRequestCommon* Request, bool bBegin)
-{
-#if CSV_PROFILER_STATS && !UE_BUILD_SHIPPING
-	if (CVarHttpCsvRegions.GetValueOnAnyThread(true) && FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(HttpRequest)))
-	{
-		// Trim the https:// and anything passed via URL params
-		FString Name=Request->GetURL();
-		if (Name.StartsWith(TEXT("https://")))
-		{
-			Name.RightChopInline(8);
-		}
-		int32 Index;
-		if (Name.FindChar(TCHAR('?'), Index))
-		{
-			Name.MidInline(0,Index);
-		}
-		Name = FString::Printf(TEXT("%s (%s)"), *Name, *Request->GetVerb());
-		if (bBegin)
-		{
-			CSV_REGION_BEGIN(HttpRequest, *Name);
-		}
-		else
-		{
-			CSV_REGION_END(HttpRequest, *Name);
-		}		
-	}
-#endif
-}
-
-
 
 FHttpRequestCommon::FHttpRequestCommon()
 	: RequestStartTimeAbsoluteSeconds(FPlatformTime::Seconds())
@@ -321,8 +280,6 @@ void FHttpRequestCommon::SetOption(const FName Option, const FString& OptionValu
 
 void FHttpRequestCommon::HandleRequestSucceed()
 {
-	CsvRegion(this, false);
-
 	SetStatus(EHttpRequestStatus::Succeeded);
 
 	LogResponse(ResponseCommon);
@@ -333,7 +290,6 @@ void FHttpRequestCommon::HandleRequestSucceed()
 
 void FHttpRequestCommon::HandleRequestFailed()
 {
-	CsvRegion(this, false);
 	if (FailureReason == EHttpFailureReason::None) // Failure reason was not set by platform, will set it here
 	{
 		if (bCanceled)
@@ -711,7 +667,6 @@ float FHttpRequestCommon::GetElapsedTime() const
 
 bool FHttpRequestCommon::StartThreadedRequest()
 {
-	CsvRegion(this, true);
 	LogRequest();
 	return true;
 }
