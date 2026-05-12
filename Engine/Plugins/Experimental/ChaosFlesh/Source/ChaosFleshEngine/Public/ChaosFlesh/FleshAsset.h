@@ -188,7 +188,7 @@ public:
 	TObjectPtr<USkeletalMesh> TargetDeformationSkeleton;
 
 	//
-	// SkeletalMesh
+	// Static Mesh
 	//
 	UPROPERTY(EditAnywhere, Category = "Geometry")
 	TObjectPtr<UStaticMesh> StaticMesh;
