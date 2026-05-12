@@ -75,7 +75,8 @@ public class WebBrowser : ModuleRules
 		{
 			PublicSystemLibraries.Add("libjnigraphics");
 
-			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "WebBrowser_UPL.xml"));
+			string ModulePath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModulePath, "WebBrowser_UPL.xml"));
 		}
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
