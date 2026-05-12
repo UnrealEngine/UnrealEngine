@@ -997,7 +997,7 @@ enum class ETextureReadMode
 const TCHAR* LexToString(ETextureReadMode Mode);
 
 // Attribute set to sample from a sparse volume texture.
-enum class ESVTAttributeSet : int32
+enum class ESVTAttributeSet : uint32
 {
 	AttributesA = 0,
 	AttributesB = 1,
