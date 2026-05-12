@@ -3393,9 +3393,9 @@ void FAudioDevice::SetListener(UWorld* World, const int32 InViewportIndex, const
 		else 
 		{
 			// World change event triggered on change in world of existing listener.
-			if (InViewportIndex < Listeners.Num())
+			if (InViewportIndex < ListenerProxies.Num())
 			{
-				if (Listeners[InViewportIndex].WorldID != WorldID)
+				if (ListenerProxies[InViewportIndex].WorldID != WorldID)
 				{
 					NotifyPluginListenersWorldChanged(World);
 				}
