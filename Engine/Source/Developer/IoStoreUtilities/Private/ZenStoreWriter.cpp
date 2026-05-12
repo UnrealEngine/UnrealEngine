@@ -16,17 +16,18 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
-#include "Interfaces/ITargetPlatform.h"
 #include "IO/IoDispatcher.h"
 #include "IPAddress.h"
+#include "Interfaces/ITargetPlatform.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
 #include "PackageStoreOptimizer.h"
 #include "Serialization/ArrayReader.h"
+#include "Serialization/BulkData.h"
 #include "Serialization/CompactBinaryContainerSerialization.h"
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinarySerialization.h"
@@ -50,6 +51,13 @@ static FAutoConsoleVariableRef CVar_ZenStoreWriterProjectIdOverride(
 	TEXT("ZenStoreWriter.ProjectIdOverride"),
 	GZenStoreWriterProjectIdOverride,
 	TEXT("Overrides the project ID otherwise taken from FApp/-DLCNAME. Format; '[<ParentId>/]ProjectId'")
+);
+
+static bool GZenStoreWriterExperimentalOutputPayloadInfo = false;
+static FAutoConsoleVariableRef CVar_ZenStoreWriterExperimentalOutputPayloadInfo(
+	TEXT("ZenStoreWriter.Experimental.OutputPayloadInfo"),
+	GZenStoreWriterExperimentalOutputPayloadInfo,
+	TEXT("Output metadata about each bulkdata payload owned by a package data entry to the oplog")
 );
 
 static void GetZenStoreProjectId(FString& ProjectId, FString& ParentId)
@@ -912,6 +920,43 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 				OplogEntryDesc << "size" << Payload.GetCompressedSize();
 				OplogEntryDesc << "rawsize" << Payload.GetRawSize();
 				OplogEntryDesc << "data" << PkgDataAttachment;
+
+				if (GZenStoreWriterExperimentalOutputPayloadInfo && PkgData.OptimizedPackage.IsValid())
+				{
+					const TArray<FBulkDataMapEntry>& BulkDataMap = PkgData.OptimizedPackage->GetBulkDataEntries();
+
+					if (BulkDataMap.IsEmpty() == false)
+					{
+						// TODO: What if all payloads are inline?
+						OplogEntryDesc.BeginArray("bulkdatapayloads");
+
+						for (const FBulkDataMapEntry& MapEntry : BulkDataMap)
+						{
+							const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(MapEntry.Flags);
+							if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadAtEndOfFile) == false)
+							{
+								continue; // Skip inline
+							}
+
+							const FPackageId* PackageId = (const FPackageId*)PkgData.Info.ChunkId.GetData();	// TODO: Better to pass in this index but that can wait until larger interface refactors.
+																												// but for now we know that the FPackageId is at the start of the FIoChunkId so this is
+																												// ugly but safe.
+							const EIoChunkType IoChunkType = GetIoChunkTypeFromFlags(BulkDataFlags);
+							const FIoChunkId ChunkId = CreateBulkDataIoChunkId(PackageId->Value(), PkgData.Info.MultiOutputIndex, MapEntry.CookedIndex.GetValue(), IoChunkType);
+
+							OplogEntryDesc.BeginObject();
+							OplogEntryDesc << "chunkid" << ToObjectId(ChunkId);
+							OplogEntryDesc << "offset" << MapEntry.SerialOffset;
+							OplogEntryDesc << "duplicateoffset" << MapEntry.DuplicateSerialOffset;
+							OplogEntryDesc << "size" << MapEntry.SerialSize;
+							OplogEntryDesc << "flags" << MapEntry.Flags;
+							OplogEntryDesc.EndObject();
+						}
+
+						OplogEntryDesc.EndArray();
+					}
+				}
+
 				AppendFileNameAndRegionsToOplog(PkgData.Info.LooseFilePath, PkgData.FileRegions);
 				OplogEntryDesc.EndObject();
 			}
