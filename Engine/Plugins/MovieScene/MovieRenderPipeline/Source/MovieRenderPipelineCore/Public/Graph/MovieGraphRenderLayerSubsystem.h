@@ -737,7 +737,7 @@ public:
 public:
 	/** Whether the actor is a spawnable or not. */
 	UPROPERTY(EditAnywhere, Category="General")
-	bool bIsSpawnable;
+	bool bIsSpawnable = false;
 };
 
 /** Provides the actors/components returned by a collection or condition group evaluation. */
