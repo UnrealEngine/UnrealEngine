@@ -1190,7 +1190,8 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 	FTransform OffsetTransform;
 	FName NoseBoneName = "FACIAL_C_12IPV_NoseTip2";
-	float IdentityNosePositionZ = 0.0;	
+	const float DefaultNoseHeight = 145.98f;
+	float IdentityNosePositionZ = DefaultNoseHeight; // default nose height, since if there is no Identity, this is also used for MetaHuman export ie mono and audio cases
 	float IdentityNosePositionY = 0.0;
 	if (CanExportIdentity(InPerformance))
 	{
@@ -1208,7 +1209,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 	}
 	else
 	{
-		OffsetTransform = FTransform{ FVector{ 0.0, 0.0, 145.98f } }; // default nose height
+		OffsetTransform = FTransform{ FVector{ 0.0, 0.0, DefaultNoseHeight } }; // default nose height
 	}
 
 	// Reference frame transform from performance.
