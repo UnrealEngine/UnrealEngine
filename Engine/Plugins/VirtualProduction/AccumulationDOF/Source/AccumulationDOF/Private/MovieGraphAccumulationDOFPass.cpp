@@ -18,6 +18,7 @@
 #include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
+#include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
@@ -782,6 +783,17 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	}
 
 	ApplyMovieGraphOverridesToSampleState(SampleState);
+	WritePerViewMetadata(SampleState.AdditionalFileMetadata, *View, ViewResult.SceneViewInitOptions, CameraInfo, RenderDataIdentifier);
+
+	// Accumulation DOF metadata
+	{
+		const FString MetadataPrefix = UE::MoviePipeline::GetMetadataPrefixPath(RenderDataIdentifier);
+		const int32 ActualNumSamples = ApertureSampler ? ApertureSampler->GetActualNumSamples() : 0;
+		SampleState.AdditionalFileMetadata.Add(
+			FString::Printf(TEXT("%s/accumulationDof/numSamples"), *MetadataPrefix), FString::FromInt(ActualNumSamples));
+		SampleState.AdditionalFileMetadata.Add(
+			FString::Printf(TEXT("%s/accumulationDof/splatSize"), *MetadataPrefix), FString::SanitizeFloat(GetEffectiveDOFSplatSize()));
+	}
 
 	PostRendererSubmission(SampleState, InRenderTargetInitParams, Canvas, CameraInfo);
 
