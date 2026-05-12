@@ -29,6 +29,7 @@
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "DynamicMesh/MeshNormals.h"
+#include "Sculpting/MeshInflateBrushOps.h"
 #include "Sculpting/MeshMoveBrushOps.h"
 #include "Sculpting/MeshPlaneBrushOps.h"
 #include "Sculpting/MeshSculptBrushOps.h"
@@ -227,10 +228,10 @@ void UMorphTargetVertexSculptTool::Setup()
 
 namespace MorphTargetVertexSculptTool::Private
 {
-	// Subclass FSmoothBrushOp / FFlattenBrushOp to also support Spacing-mode stroke emission so the
-	// morph target tool's Smooth/Flatten brushes stop accumulating while the cursor is stationary.
-	// The upstream base default rejects Spacing, which drops UpdateStampPendingState into a per-tick
-	// emit fallback.
+	// Subclass FSmoothBrushOp / FFlattenBrushOp / FInflateBrushOp to also support Spacing-mode stroke
+	// emission so the morph target tool's Smooth/Flatten/Inflate brushes stop accumulating while the
+	// cursor is stationary. The upstream base default rejects Spacing, which drops
+	// UpdateStampPendingState into a per-tick emit fallback.
 	class FMorphTargetSmoothBrushOp : public FSmoothBrushOp
 	{
 	public:
@@ -248,6 +249,16 @@ namespace MorphTargetVertexSculptTool::Private
 		{
 			return StrokeType == EMeshSculptStrokeType::Spacing
 				|| FFlattenBrushOp::SupportsStrokeType(StrokeType);
+		}
+	};
+
+	class FMorphTargetInflateBrushOp : public FInflateBrushOp
+	{
+	public:
+		virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeType) const override
+		{
+			return StrokeType == EMeshSculptStrokeType::Spacing
+				|| FInflateBrushOp::SupportsStrokeType(StrokeType);
 		}
 	};
 }
@@ -273,35 +284,38 @@ void UMorphTargetVertexSculptTool::SetupBrushEditBehaviorSetup(ULocalTwoAxisProp
 void UMorphTargetVertexSculptTool::RegisterBrushes()
 {
 	// Curated brush list for face morph target sculpting. Skip Super::RegisterBrushes() entirely
-	// and register only the brushes we want, so the Kelvinlet, Inflate, Sculpt*, SmoothFill, and
-	// Plane variants from the base do not appear in the dropdown. If upstream adds new brushes to
+	// and register only the brushes we want, so the Kelvinlet, Sculpt*, SmoothFill, and Plane
+	// variants from the base do not appear in the dropdown. If upstream adds new brushes to
 	// UMeshVertexSculptTool::RegisterBrushes(), they need to be opted-in here explicitly.
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Move, LOCTEXT("Move", "Move"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FMoveBrushOp>>(),
 		NewObject<UMoveBrushOpProps>(this));
 
-
-	RegisterBrushType((int32)EMeshVertexSculptBrushType::Smooth, LOCTEXT("SmoothBrush", "Smooth"),
-		MakeUnique<TBasicMeshSculptBrushOpFactory<MorphTargetVertexSculptTool::Private::FMorphTargetSmoothBrushOp>>(),
-		NewObject<USmoothBrushOpProps>(this));
-
-
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Offset, LOCTEXT("Offset", "SculptN"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<UE::Geometry::FSingleNormalSculptBrushOp>>(),
 		NewObject<UStandardSculptBrushOpProps>(this));
+
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::Inflate, LOCTEXT("Inflate", "Inflate"),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<MorphTargetVertexSculptTool::Private::FMorphTargetInflateBrushOp>>(),
+		NewObject<UInflateBrushOpProps>(this));
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Flatten, LOCTEXT("Flatten", "Flatten"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<MorphTargetVertexSculptTool::Private::FMorphTargetFlattenBrushOp>>(),
 		NewObject<UFlattenBrushOpProps>(this));
 
-		// Had to hijack the EraseSculptLayer identifier from base mesh vertex sculpt tool for our erase morph target tool since it is the simplest way to get an icon for the tool.
+	// Had to hijack the EraseSculptLayer identifier from base mesh vertex sculpt tool for our erase
+	// morph target tool since it is the simplest way to get an icon for the tool.
 	RegisterBrushType(
 		(int32)EMeshVertexSculptBrushType::EraseSculptLayer,
 		LOCTEXT("EraseSculptLayerBrushTypeName", "EraseSculptLayer"),
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FEraseMorphTargetBrushOp>(GetMeshWithoutCurrentMorphFunc);}),
 		NewObject<UEraseMorphTargetBrushOpProps>(this));
 
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::Smooth, LOCTEXT("SmoothBrush", "Smooth"),
+	MakeUnique<TBasicMeshSculptBrushOpFactory<MorphTargetVertexSculptTool::Private::FMorphTargetSmoothBrushOp>>(),
+	NewObject<USmoothBrushOpProps>(this));
+	
 	// Secondary brush (shift-modifier smoothing). Activated as ID 0; matches base behaviour.
 	RegisterSecondaryBrushType(0, LOCTEXT("Smooth", "Smooth"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<MorphTargetVertexSculptTool::Private::FMorphTargetSmoothBrushOp>>(),
