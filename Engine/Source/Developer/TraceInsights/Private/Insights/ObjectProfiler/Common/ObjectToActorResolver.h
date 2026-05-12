@@ -5,6 +5,7 @@
 #if WITH_EDITOR || defined(__INTELLISENSE__)
 
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Containers/SortedSet.h"
 #include "UObject/ReferenceChainSearch.h"
 
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
@@ -23,16 +24,28 @@ enum class EScanState : uint8
 
 ENUM_CLASS_FLAGS(EScanState);
 
+// Sparse set of target package indices, sorted ascending. Replaces TBitArray<>(NumTargetPackages) for memory and op-cost reasons at large NumTargetPackages.
+using FTargetHitMask = TSortedSet<int32, TInlineAllocator<8>>;
+
 struct FDependencyChainActorInfo
 {
 	EScanState ScanState = EScanState::None;
-	TArray<FActorInfo, TInlineAllocator<1>> Info;
+	TArray<int32, TInlineAllocator<1>> Info;   // indices into FBuildPackageDependencyMapBuilder::ActorInfoPool. Typically one element (OFPA), occasionally several (OFMA / non-WP packages).
+	FTargetHitMask ContributedTargets;         // targets that this frame's Info has already been pushed into. Short-circuits redundant work across cache-hits.
 
 	void Reset()
 	{
 		ScanState = EScanState::None;
 		Info.Reset();
+		ContributedTargets.Empty();
 	}
+};
+
+// Result of a chain scan: the chain frame the actors came from (so the caller can address its ContributedTargets), and a view of the actor indices.
+struct FActorScanResult
+{
+	int32 SourceChainIndex = INDEX_NONE;
+	TConstArrayView<int32> ActorRefs;
 };
 
 struct FPackageDependencyStackFrame
@@ -42,7 +55,7 @@ struct FPackageDependencyStackFrame
 	int32 StartIndex = INDEX_NONE;
 	int32 CurrIndex = INDEX_NONE;
 	int32 EndIndex = INDEX_NONE;
-	TBitArray<> TargetHitMask;
+	FTargetHitMask TargetHitMask;
 	bool bHit = false;
 };
 	
@@ -63,7 +76,14 @@ private:
 
 	IAssetRegistry& AssetRegistry;
 	const int32 NumTargetPackages;
-	TArray<TSet<FActorInfo>> TargetPackageActorInfos;
+
+	// Interned FActorInfo storage. Each unique actor is stored once; per-target sets and
+	// chain-frame Info arrays carry int32 indices into this pool. Saves redundant FString
+	// allocations when the same actor appears in many per-target sets.
+	TArray<FActorInfo> ActorInfoPool;
+	TMap<FActorInfo, int32> ActorInfoToIndex;
+
+	TArray<TSet<int32>> TargetPackageActorInfos;   // values are indices into ActorInfoPool
 	TMap<FName, int32> TargetPackageIndices;
 
 	TArray<FAssetData> Assets;                            // Scratch for FAssetData results for registry queries during actor scans
@@ -71,7 +91,7 @@ private:
 	TArray<FAssetIdentifier> Dependencies;                // Flat list of all dependencies discovered on the current path
 	TArray<FPackageDependencyStackFrame> Stack;           // DFS stack frames, one per package on the current path
 	TSet<FAssetIdentifier> CurrentPath;                   // Set of nodes on the current DFS path (for cycle detection)
-	TArray<TBitArray<>> TargetHitMasksCache;              // Cache of unique hit-mask patterns (one bit-array per visited pattern)
+	TArray<FTargetHitMask> TargetHitMasksCache;           // Cache of unique hit-mask patterns (one sorted set of target indices per visited pattern)
 	TMap<uint32, TArray<int32>> TargetHitMaskHashBuckets; // Hash buckets to speed up lookups into TargetHitMasksCache.
 
 	// Records visit status per AssetId:
@@ -82,11 +102,14 @@ private:
 	UWorld* RootWorld = nullptr;
 	const FStringView ExternalActorsFolderName = FPackagePath::GetExternalActorsFolderName();
 
-	TConstArrayView<FActorInfo> ScanChainForExternalActors();
+	FActorScanResult ScanChainForExternalActors();
 
-	TConstArrayView<FActorInfo> ScanChainForInternalActors();
+	FActorScanResult ScanChainForInternalActors();
 
-	TConstArrayView<FActorInfo> ScanChainForActors();
+	FActorScanResult ScanChainForActors();
+
+	// Returns an interned index for the actor (existing if previously seen; else newly added to ActorInfoPool).
+	int32 InternActorInfo(FActorInfo Info);
 
 	/**
 		* Attempts to extract an actor from a reference chain.
@@ -103,7 +126,7 @@ private:
 		*/
 	void PerformBatchedReferenceChainSearch(TSet<int32>& TargetIndicesNeedingSearch);
 
-	int32 FindOrCreateBitmaskIndex(const TBitArray<>& Bitmask);
+	int32 FindOrCreateHitMaskIndex(const FTargetHitMask& HitMask);
 };
 
 } // namespace UE::Insights::ObjectProfiler
