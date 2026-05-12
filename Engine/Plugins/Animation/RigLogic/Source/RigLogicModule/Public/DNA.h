@@ -90,10 +90,18 @@ public:
 	UE_API void Serialize(FArchive& Ar) override;
 	UE_API void PreSave(FObjectPreSaveContext SaveContext);
 
-	/** Used when importing behavior into archetype SkelMesh in the editor,
-	* and when updating SkeletalMesh runtime with GeneSplicer
+	/** Alias or Copy DNA Reader and optionally reinitialize RigLogic with the new DNA data.
+	*
+	* Pass EDNACopyPolicy::Alias to prevent creation of a deep-copy of the given DNA and
+	* instead just take the given shared pointer as-is.
+	*
+	* Pass ERigLogicInitPolicy::Defer when this call is immediately followed by another
+	* operation that rebuilds the runtime context (e.g. ConvertDNAReaderToInitialSource)
+	* to avoid constructing an FRigLogic that will be thrown away.
 	**/
-	UE_API void SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader);
+	UE_API void SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader,
+							 EDNACopyPolicy CopyPolicy = EDNACopyPolicy::Copy,
+							 ERigLogicInitPolicy InitPolicy = ERigLogicInitPolicy::Initialize);
 
 	/** Initialize this object for use at runtime from another instance that has already been
 	  * initialized. 

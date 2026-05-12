@@ -2004,8 +2004,7 @@ USkeletalMesh* UMetaHumanIdentityFace::CreateFaceArchetypeSkelmesh(const FString
 	{
 		TSharedPtr<IDNAReader> FaceDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::All);
 		USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetAnimatorPluginFaceSkeletonPath());
-        FDNAConfig DNAConfig = FDNAConfig::Legacy();
-		DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+		FDNAConfig DNAConfig = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
 
 		if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InNewRigAssetName, InNewRigPath, FaceDnaReader, FaceSkel, DNAConfig))
 		{

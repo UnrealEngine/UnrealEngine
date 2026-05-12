@@ -228,17 +228,19 @@ public:
     void populateRBFPoseJointOutputValues(const Reader* source) {
         const std::uint16_t poseCount = source->getRBFPoseCount();
         rbfPoseJointOutputValues.resize(poseCount);
-        const auto findJointGroupIndex = [source](std::uint16_t outputIndex) {
+
+        auto memRes = rbfPoseJointOutputValues.get_allocator().getMemoryResource();
+        auto jointIndexToJointGroupMap = [&]() {
+            Vector<std::uint16_t> map{source->getJointCount(), {}, memRes};
             const auto groupCount = source->getJointGroupCount();
-            const auto jointIndex = static_cast<std::uint16_t>(outputIndex / 9);
             for (std::uint16_t gi = {}; gi < groupCount; ++gi) {
                 const auto jointIndices = source->getJointGroupJointIndices(gi);
-                if (extd::contains(jointIndices, jointIndex)) {
-                    return gi;
+                for (auto ji : jointIndices) {
+                    map[ji] = gi;
                 }
             }
-            return std::numeric_limits<std::uint16_t>::max();
-        };
+            return map;
+        }();
 
         const auto indexOf = [](ConstArrayView<std::uint16_t> container, std::uint16_t val) {
             const auto valIt = std::find(container.begin(), container.end(), val);
@@ -253,7 +255,8 @@ public:
                 rbfPoseJointOutputValues[pi].resize(jointOutputIndices.size(), 0.0f);
                 for (std::uint16_t oi = {}; oi < jointOutputIndicesCount; ++oi) {
                     const auto outputIndex = jointOutputIndices[oi];
-                    const auto jointGroupIndex = findJointGroupIndex(outputIndex);
+                    const auto jointIndex = static_cast<std::uint16_t>(outputIndex / 9);
+                    const auto jointGroupIndex = jointIndexToJointGroupMap[jointIndex];
 
                     const auto jointGroupOutputIndices = source->getJointGroupOutputIndices(jointGroupIndex);
                     const auto rowCount = jointGroupOutputIndices.size();
