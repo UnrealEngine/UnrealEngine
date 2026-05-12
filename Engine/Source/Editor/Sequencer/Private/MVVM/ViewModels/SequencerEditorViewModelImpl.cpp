@@ -36,7 +36,9 @@ void FSequencerEditorViewModelImpl::InitLinkedFiltering()
 	const TCHAR* ConfigId = ConfigIds::LinkedConfigSubId;
 	// Linked filter state should be affected by the USequencerSettings::bIncludePinnedInFilter setting.
 	constexpr EFilterFlags LinkedFilterFlags = EFilterFlags::PinnedItemsCanSkipFiltering;
-	const TSharedRef<FSequencerFilterBar> LinkedFilterBar = FSequencerFilterBar::Make(FFilterBarInitArgs(*Sequencer, ConfigId, LinkedFilterFlags));
+	FFilterBarInitArgs LinkedFilterBarArgs(*Sequencer, ConfigId, LinkedFilterFlags);
+	LinkedFilterBarArgs.FilterAreaConfigId = ConfigIds::FilterArea_Outliner;
+	const TSharedRef<FSequencerFilterBar> LinkedFilterBar = FSequencerFilterBar::Make(LinkedFilterBarArgs);
 	
 	LinkedFilterFactory = MakeShared<FLinkedFilterFactoryViewModel>(
 		*Sequencer, LinkedFilterBar, Sequencer->GetNodeTree()->GetFilterEvaluator()
@@ -44,9 +46,9 @@ void FSequencerEditorViewModelImpl::InitLinkedFiltering()
 	
 	// The unlinked filter state for the Outliner should also be affected by the USequencerSettings::bIncludePinnedInFilter setting.
 	constexpr EFilterFlags UnlinkedFilterFlags = EFilterFlags::PinnedItemsCanSkipFiltering;
-	SequenceFilterInstanceViewModel = LinkedFilterFactory->MakeFilteringModelImpl(
-		FMakeLinkedFilterViewModelArgs(ConfigIds::Sequencer_InstancedConfigSubId, UnlinkedFilterFlags)
-		);
+	FMakeLinkedFilterViewModelArgs OutlinerInstanceArgs(ConfigIds::Sequencer_InstancedConfigSubId, UnlinkedFilterFlags);
+	OutlinerInstanceArgs.FilterAreaConfigId = ConfigIds::FilterArea_Outliner;
+	SequenceFilterInstanceViewModel = LinkedFilterFactory->MakeFilteringModelImpl(OutlinerInstanceArgs);
 	OutlinerFilterArea = MakeShared<FOutlinerFilterAreaManager>(Sequencer, SequenceFilterInstanceViewModel.ToSharedRef());
 }
 }

@@ -73,9 +73,9 @@ static TSharedRef<FCurveEditor> MakeCurveEditor(const TSharedRef<FSequencer>& In
 static TSharedRef<FLinkedFilterViewModel> MakeFilteringModel(const TSharedRef<FSequencer>& InSequencer)
 {
 	const TSharedPtr<FLinkedFilterFactoryViewModel> FilterFactory = InSequencer->GetViewModelImpl()->GetLinkedFilterViewModelFactoryImpl();
-	const TSharedRef<FLinkedFilterViewModel> ViewModelImpl = FilterFactory->MakeFilteringModelImpl(
-		FMakeLinkedFilterViewModelArgs(ConfigIds::CurveEditor_InstancedConfigId)
-		);
+	FMakeLinkedFilterViewModelArgs CurveEditorInstanceArgs(ConfigIds::CurveEditor_InstancedConfigId);
+	CurveEditorInstanceArgs.FilterAreaConfigId = ConfigIds::FilterArea_CurveEditor;
+	const TSharedRef<FLinkedFilterViewModel> ViewModelImpl = FilterFactory->MakeFilteringModelImpl(CurveEditorInstanceArgs);
 	
 	return ViewModelImpl;
 }

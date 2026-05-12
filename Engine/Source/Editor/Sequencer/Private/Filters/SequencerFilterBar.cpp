@@ -72,6 +72,7 @@ FSequencerFilterBar::FSequencerFilterBar(FFilterBarInitArgs InArgs, FPrivateToke
 	, ModifiedFilter(MakeShared<FSequencerTrackFilter_Modified>(*this, MiscCategory))
 	, SubIdentifier(MoveTemp(InArgs.SubIdentifier))
 	, Flags(InArgs.Flags)
+	, FilterAreaConfigId(InArgs.FilterAreaConfigId)
 {
 	InstanceCount++;
 
@@ -268,9 +269,41 @@ void FSequencerFilterBar::CreateDefaultFilters()
 	SelectedFilter->OnChanged().Broadcast();
 }
 
+bool FSequencerFilterBar::IsFilterBarVisible() const
+{
+	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return true;
+	}
+	const FSequencerFilterAreaConfig* const Config = SequencerSettings->FindTrackFilterArea(FilterAreaConfigId);
+	return !Config || Config->IsFilterBarVisible();
+}
+
+void FSequencerFilterBar::ToggleFilterBarVisibilityCommand()
+{
+	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return;
+	}
+	constexpr bool bSaveConfig = false;
+	FSequencerFilterAreaConfig& Config = SequencerSettings->FindOrAddTrackFilterArea(FilterAreaConfigId, bSaveConfig);
+	Config.SetIsFilterBarVisible(!Config.IsFilterBarVisible());
+	SequencerSettings->SaveConfig();
+}
+
 void FSequencerFilterBar::BindCommands()
 {
 	const FSequencerTrackFilterCommands& TrackFilterCommands = FSequencerTrackFilterCommands::Get();
+
+	if (!FilterAreaConfigId.IsNone())
+	{
+		CommandList->MapAction(TrackFilterCommands.ToggleFilterBarVisibility,
+			FExecuteAction::CreateSP(this, &FSequencerFilterBar::ToggleFilterBarVisibilityCommand),
+			FCanExecuteAction::CreateLambda([]{ return true; }),
+			FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarVisible));
+	}
 
 	CommandList->MapAction(TrackFilterCommands.ResetFilters,
 		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ResetFilters),

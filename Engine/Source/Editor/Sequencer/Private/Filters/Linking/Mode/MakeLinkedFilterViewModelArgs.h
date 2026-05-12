@@ -4,6 +4,7 @@
 
 #include "Containers/UnrealString.h"
 #include "Filters/FilterBarFlags.h"
+#include "UObject/NameTypes.h"
 
 namespace UE::Sequencer
 {
@@ -20,14 +21,21 @@ struct FMakeLinkedFilterViewModelArgs
 	 */
 	FString ConfigSubIdentifier;
 	
-	/** 
+	/**
 	 * The filter flags to use for the unlinked filter bar.
-	 * 
-	 * By default, unlinked filter state should not be affected by the USequencerSettings::bIncludePinnedInFilter setting, so you likely don't want 
-	 * to set PinnedItemsCanSkipFiltering. 
+	 *
+	 * By default, unlinked filter state should not be affected by the USequencerSettings::bIncludePinnedInFilter setting, so you likely don't want
+	 * to set PinnedItemsCanSkipFiltering.
 	 */
 	EFilterFlags UnlinkedFilterFlags = EFilterFlags::None;
-	
+
+	/**
+	 * Optional. ID used to look up the filter area config (FSequencerFilterAreaConfig).
+	 * When set, allows the instanced filter bar to bind the ToggleFilterBarVisibility command.
+	 * @see USequencerSettings::FindOrAddTrackFilterArea
+	 */
+	FName FilterAreaConfigId = NAME_None;
+
 	explicit FMakeLinkedFilterViewModelArgs(FString InConfigSubIdentifier, EFilterFlags InFilterFlags = EFilterFlags::None)
 		: ConfigSubIdentifier(MoveTemp(InConfigSubIdentifier))
 		, UnlinkedFilterFlags(InFilterFlags)

@@ -318,9 +318,19 @@ private:
 	 * @see FSequencerFilterBarConfig, USequencerSettings::FindTrackFilterBar, FSequencerFilterBar::GetIdentifier.
 	 */
 	const FString SubIdentifier;
-	
+
 	/** Affects how filtering is performed. */
 	const UE::Sequencer::EFilterFlags Flags;
+
+	/**
+	 * ID used to look up the filter area config (FSequencerFilterAreaConfig).
+	 * When set, enables the ToggleFilterBarVisibility command binding.
+	 * @see USequencerSettings::FindOrAddTrackFilterArea
+	 */
+	FName FilterAreaConfigId;
+
+	bool IsFilterBarVisible() const;
+	void ToggleFilterBarVisibilityCommand();
 	
 	/** @return Gets the selected IOutlinerExtensions, or all of them if nothing is selected. */
 	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracksOrAll() const;
