@@ -134,13 +134,13 @@ namespace CoreMLActiveControlFlags
 	};
 	static_assert(UE_ARRAY_COUNT(GenericRigSolver) == 174);
 
-	// StereoHMCRigSolver — 113 active controls
+	// StereoHMCRigSolver — 115 active controls
 	static const bool StereoHMCRigSolver[174] = {
 		true,  true,  true,  true,  true,  true,  true,  true,  false, false, // brow
 		true,  true,  false, false, true,  true,  true,  true,  true,  true,  // eye blink..faceScrunch
 		false, false, false, false, true,  true,  true,  true,  false, false, // eyelid..eye
-		false, false, false, false, false, true,  true,  true,  true,  false, // eyelashes..nose
-		false, true,  true,  true,  true,  true,  true,  false, true,  true,  // nasolabial..mouth
+		false, false, false, false, false, true,  true,  true,  true,  true,  // eyelashes..nose
+		true,  true,  true,  true,  true,  true,  true,  false, true,  true,  // nasolabial..mouth
 		true,  true,  true,  true,  true,  true,  true,  false, false, true,  // upperLip..dimple
 		true,  true,  true,  false, false, false, false, true,  true,  true,  // cornerDepress..purse
 		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // towards..lipsTogether
@@ -209,9 +209,9 @@ namespace ModelVariants
 		{
 			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 105}), CoreMLActiveControlFlags::GenericRigSolver } },
 		},
-		// StereoHMCRigSolver CoreML (113 active controls)
+		// StereoHMCRigSolver CoreML (115 active controls)
 		{
-			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 113}), CoreMLActiveControlFlags::StereoHMCRigSolver } },
+			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 115}), CoreMLActiveControlFlags::StereoHMCRigSolver } },
 		},
 	};
 }
