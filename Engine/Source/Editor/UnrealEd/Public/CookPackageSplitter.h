@@ -54,6 +54,14 @@ public:
 	// Virtual API functions - functions called from the cooker after creating the splitter.
 	virtual ~ICookPackageSplitter() = default;
 
+	/**
+	 * Called immediately after construction. This is useful for adding a reference to the OwnerObject
+	 * to prevent it from being garbage collected, if the class does not want to allow that possibility.
+	 */
+	virtual void Initialize(UPackage* OwnerPackage, UObject* OwnerObject)
+	{
+	}
+
 	enum class ETeardown
 	{
 		Complete,
@@ -470,7 +478,7 @@ public:
 	virtual UClass* GetSplitDataClass() const = 0;
 	virtual bool RequiresCachedCookedPlatformDataBeforeSplit() const = 0;
 	virtual bool ShouldSplitPackage(UObject* Object) const = 0;
-	virtual ICookPackageSplitter* CreateInstance(UObject* Object) const = 0;
+	virtual ICookPackageSplitter* CreateInstance(UPackage* OwnerPackage, UObject* OwnerObject) const = 0;
 	virtual FString GetSplitterDebugName() const = 0;
 
 	static UNREALED_API void ForEach(TFunctionRef<void(FRegisteredCookPackageSplitter*)> Func);
@@ -513,9 +521,11 @@ class UE_JOIN(SplitterClass, SplitDataClass, _Register) \
 	{ \
 		return SplitterClass::ShouldSplit(Object); \
 	} \
-	virtual ICookPackageSplitter* CreateInstance(UObject* SplitData) const override \
+	virtual ICookPackageSplitter* CreateInstance(UPackage* OwnerPackage, UObject* OwnerObject) const override \
 	{ \
-		return new SplitterClass(); \
+		ICookPackageSplitter* Result = new SplitterClass(); \
+		Result->Initialize(OwnerPackage, OwnerObject); \
+		return Result; \
 	} \
 	virtual FString GetSplitterDebugName() const override \
 	{ \

@@ -814,7 +814,7 @@ void FGenerationHelper::SearchForRegisteredSplitDataObject(UCookOnTheFlyServer& 
 	}
 
 	// Create instance of CookPackageSplitter class
-	ICookPackageSplitter* SplitterInstance = SplitterType->CreateInstance(LocalSplitDataObject);
+	ICookPackageSplitter* SplitterInstance = SplitterType->CreateInstance(Package, LocalSplitDataObject);
 	if (!SplitterInstance)
 	{
 		UE_LOGF(LogCook, Error, "Error instantiating Cook Package Splitter %ls for object %ls.",

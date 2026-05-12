@@ -15,6 +15,7 @@ public:
 	static bool RequiresCachedCookedPlatformDataBeforeSplit();
 
 	// ICookPackageSplitter interface
+	virtual void Initialize(UPackage* OwnerPackage, UObject* OwnerObject) override;
 	virtual FGenerationManifest ReportGenerationManifest(const UPackage* OwnerPackage, const UObject* OwnerObject) override;
 	virtual bool PopulateGeneratorPackage(FPopulateContext& PopulateContext) override;
 	virtual EGeneratedRequiresGenerator DoesGeneratedRequireGenerator() override;
