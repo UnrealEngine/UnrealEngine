@@ -6,6 +6,7 @@
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTimingViewExtender.h"
 #include "AudioInsightsTraceModule.h"
+#include "Brushes/SlateColorBrush.h"
 #include "Cache/AudioInsightsCacheManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformTime.h"
@@ -73,6 +74,25 @@ namespace UE::Audio::Insights
 
 			return FMath::Clamp(RawValue, FCacheSettings::MinNudgeStepSeconds, FCacheSettings::MaxNudgeStepSeconds);
 		}
+
+		// Intentionally override SSimpleTimeSlider, as the internal Background and ScrubHandle colours/brushes are 'Editor-only'
+		// Overriding here, allows our cache controls within Standalone to be rendered correctly without any missing textures
+		class SAudioInsightsTimeSlider final : public SSimpleTimeSlider
+		{
+		public:
+			void Construct(const FArguments& InArgs)
+			{
+				SSimpleTimeSlider::Construct(InArgs);
+
+				// Using White base, allows for TimeSlider Background and ScrubHandle tint colour to stay visible
+				static const TUniquePtr<FSlateColorBrush> BackgroundOverride = MakeUnique<FSlateColorBrush>(FStyleColors::White);
+				static const TUniquePtr<FSlateColorBrush> ScrubHandleOverride = MakeUnique<FSlateColorBrush>(FLinearColor::White);
+
+				CursorBackground = BackgroundOverride.Get();
+				ScrubHandleUp    = ScrubHandleOverride.Get();
+				ScrubHandleDown  = ScrubHandleOverride.Get();
+			}
+		};
 
 	} // namespace ToolbarWidgetsPrivate
 
@@ -590,7 +610,7 @@ namespace UE::Audio::Insights
 				SNew(SBox)
 				.HeightOverride(22.0f)
 				[
-					SNew(SSimpleTimeSlider)
+					SNew(SAudioInsightsTimeSlider)
 					.DesiredSize(FVector2f(200.0f, 22.0f))
 					.OnFormatTickLabel_Lambda([](double InSeconds) { return FSlateStyle::Get().FormatTimestamp(InSeconds).ToString(); })
 					.MinPixelsPerDisplayTick(10)
