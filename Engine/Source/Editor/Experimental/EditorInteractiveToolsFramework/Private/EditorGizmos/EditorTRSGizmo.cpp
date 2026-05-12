@@ -1409,7 +1409,7 @@ void UEditorTRSGizmo::SetupBehaviors()
 		// Filter out Alt unless we need it for duplication
 		if (FInputDeviceState::IsAltKeyDown(InputDeviceState))
 		{
-			return AllowsDragDuplicate();
+			return AllowsDragDuplicate(EDragDuplicateContext::Capture);
 		}
 
 		return true;
@@ -1435,7 +1435,7 @@ void UEditorTRSGizmo::SetupBehaviors()
 		// Filter out Alt unless we need it for duplication
 		if (FInputDeviceState::IsAltKeyDown(InputDeviceState))
 		{
-			return AllowsDragDuplicate();
+			return AllowsDragDuplicate(EDragDuplicateContext::Capture);
 		}
 
 		return true;
@@ -4019,7 +4019,7 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 	}
 }
 
-bool UEditorTRSGizmo::AllowsDragDuplicate() const
+bool UEditorTRSGizmo::AllowsDragDuplicate(EDragDuplicateContext Context) const
 {
 	const bool bDuplicateInCurrentMode = CurrentMode == EGizmoTransformMode::Translate || (CurrentMode == EGizmoTransformMode::Rotate && GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation);
 	if (!bDuplicateInCurrentMode)
@@ -4081,11 +4081,23 @@ bool UEditorTRSGizmo::AllowsDragDuplicate() const
 	{
 		return false;
 	}
-
-	const bool bIsGlobalModeTools = &GLevelEditorModeTools() == ModeTools;
+	
 	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
-	if ((bIsGlobalModeTools && GUnrealEd->ComponentVisManager.IsActive()) || ModeTools->GetActionDragDuplicate() != EEditAction::Skip)
+	const bool bIsGlobalModeTools = &GLevelEditorModeTools() == ModeTools;
+	if (bIsGlobalModeTools && GUnrealEd->ComponentVisManager.IsActive())
 	{
+		// The gizmo can capture this action but cannot execute it
+		return Context == EDragDuplicateContext::Capture;
+	}
+	
+	switch (ModeTools->GetActionDragDuplicate())
+	{
+	case EEditAction::Skip:
+		return true;
+	case EEditAction::Process:
+		// Capture the action, but do not execute it
+		return Context == EDragDuplicateContext::Capture;
+	case EEditAction::Halt:
 		return false;
 	}
 	
@@ -5203,7 +5215,7 @@ void UEditorTRSGizmo::OnUpdateModifierState(int ModifierID, bool bIsOn)
 		{
 			bAltKeyDown = bIsOn;
 
-			if (bAltKeyDown && bInInteraction && AllowsDragDuplicate())
+			if (bAltKeyDown && bInInteraction && AllowsDragDuplicate(EDragDuplicateContext::Action))
 			{
 				// If already dragging, let's drop a duplicate
 				constexpr bool bDroppingDuplicate = true;
@@ -5294,7 +5306,7 @@ void UEditorTRSGizmo::BeginTransformEditSequence()
 	}
 
 	// Handle Drag Duplicate interaction
-	if (bAltKeyDown && bInInteraction && AllowsDragDuplicate())
+	if (bAltKeyDown && bInInteraction && AllowsDragDuplicate(EDragDuplicateContext::Action))
 	{
 		DuplicateSelection();
 	}
