@@ -111,10 +111,8 @@ namespace PerforceWorkersTedsUtility {
 			Filename = FPaths::ConvertRelativePathToFull(Filename);
 
 			FMapKey Key = FMapKey(Filename);
-			RowHandle Row = DataStorage->LookupMappedRow(MappingDomain, Key);
-
 			r = DataStorage->AddRow(PackageTable);
-			DataStorage->MapRow(MappingDomain, Key, Row);
+			DataStorage->MapRow(MappingDomain, Key, r);
 		}
 		return r;
 	}
