@@ -194,11 +194,11 @@ void UPhysicsControlComponent::UpdateCachedSkeletalBoneData(float DeltaTime)
 		{
 			// Ensure any in-flight parallel animation evaluation or physics blend task has
 			// completed before we read the editable component space transforms. Without this,
-			// SwapEvaluationContextBuffers() (called during parallel
-			// work) can temporarily replace the buffer that GetEditableComponentSpaceTransforms()
-			// returns, causing us to read stale or invalid data. This can occur when tick
-			// prerequisites push this component into a later tick group (e.g. PostPhysics),
-			// overlapping with the skeletal mesh's EndPhysicsTickFunction.
+			// SwapEvaluationContextBuffers() (called during parallel work) can temporarily replace
+			// the buffer that GetEditableComponentSpaceTransforms() returns, causing us to read
+			// stale or invalid data. This can occur when tick prerequisites push this component
+			// into a later tick group (e.g. PostPhysics), overlapping with the skeletal mesh's 
+			// EndPhysicsTickFunction.
 			SkeletalMesh->HandleExistingParallelEvaluationTask(true, true);
 			CachedSkeletalMeshData.Update(
 				SkeletalMesh, DeltaTime, TeleportDistanceThreshold, TeleportRotationThreshold);
@@ -645,6 +645,9 @@ bool UPhysicsControlComponent::ApplyControlStrengths(
 		LinearSpring.Z = 0;
 		LinearDamping.Z = 0;
 	}
+
+	ConstraintInstance->SetLinearDriveAccelerationMode(Data.bUseAccelerationDriveMode);
+	ConstraintInstance->SetAngularDriveAccelerationMode(Data.bUseAccelerationDriveMode);
 
 	ConstraintInstance->SetDriveParams(
 		LinearSpring, LinearDamping, MaxForce,

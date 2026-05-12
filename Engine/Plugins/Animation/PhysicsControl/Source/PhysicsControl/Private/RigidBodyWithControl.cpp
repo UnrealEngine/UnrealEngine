@@ -615,6 +615,11 @@ bool UpdateDriveSpringDamperSettings(
 		LinearDamping.Z = 0;
 	}
 
+	const Chaos::EJointForceMode DriveForceMode = Data.bUseAccelerationDriveMode ?
+		Chaos::EJointForceMode::Acceleration : Chaos::EJointForceMode::Force;
+	Constraint->SetLinearDriveForceMode(DriveForceMode);
+	Constraint->SetAngularDriveForceMode(DriveForceMode);
+
 	Constraint->SetDriveParams(
 		LinearSpring, LinearDamping, MaxForce,
 		Chaos::FVec3(AngularSpring), Chaos::FVec3(AngularDamping), Chaos::FVec3(MaxTorque));
