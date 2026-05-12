@@ -1558,9 +1558,18 @@ void FViewInfo::UpdatePreExposure()
 		// How much the local exposure may change the overall image exposure when configured wrongly.
 		const float LocalExposure = GetLastAverageLocalExposure();
 
+		bool bUseFixedExposure = (ExposureMethod == AEM_Manual);
+		if (!bUseFixedExposure)
+		{
+			// Mobile renderer skips EyeAdaptationBuffer update if there's no brightness range for the histogram
+			bUseFixedExposure = bMobilePlatform &&
+				(ExposureMethod == AEM_Histogram) &&
+				(FinalPostProcessSettings.AutoExposureMinBrightness >= FinalPostProcessSettings.AutoExposureMaxBrightness);
+		}
+
 		// The global exposure of the scene regardless of the method used.
 		float GlobalExposure = 1.0;
-		if (ExposureMethod == AEM_Manual)
+		if (bUseFixedExposure)
 		{
 			// Bypasses round trip CPU -> GPU -> CPU and instead directly use current frame's manual exposure.
 			GlobalExposure = FixedExposure;
