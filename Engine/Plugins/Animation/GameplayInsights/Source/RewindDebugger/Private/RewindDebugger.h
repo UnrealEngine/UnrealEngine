@@ -145,8 +145,6 @@ public:
 	void OpenTrace(const FString& FilePath);
 	void OpenTrace();
 
-	void AttachToSession();
-
 	/** @return Whether there is an active analysis session to close and/or tracks data to clear */
 	bool CanClearAnalysis() const;
 
@@ -215,6 +213,7 @@ public:
 	static void MakeOtherWorldsMenu(class UToolMenu* Menu);
 	void SetDisplayWorld(uint64 WorldId);
 	static void MakeWorldsMenu(class UToolMenu* Menu);
+	static void RegisterPreviewMenu();
 	static void RegisterToolBar();
 
 	DECLARE_DELEGATE_OneParam(FOnTrackCursor, bool)

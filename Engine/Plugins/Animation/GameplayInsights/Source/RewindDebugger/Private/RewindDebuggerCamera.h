@@ -7,6 +7,7 @@
 #include "UObject/WeakObjectPtr.h"
 
 class ACameraActor;
+class UToolMenu;
 
 // Rewind debugger extension for camera support
 //  replay of recorded camera data
@@ -18,7 +19,7 @@ public:
 
 
 	FRewindDebuggerCamera();
-	virtual ~FRewindDebuggerCamera() = default;
+	virtual ~FRewindDebuggerCamera();
 	void Initialize();
 
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
@@ -28,6 +29,8 @@ public:
 	void SetCameraMode(ERewindDebuggerCameraMode Mode);
 	
 private:
+
+	void MakeCameraModeMenu(UToolMenu* InMenu);
 	
 	bool bLastPositionValid;
 	FVector LastPosition;

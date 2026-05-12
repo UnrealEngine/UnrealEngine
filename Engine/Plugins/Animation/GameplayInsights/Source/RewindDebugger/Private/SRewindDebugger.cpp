@@ -456,40 +456,28 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 	const TSharedRef<SWidget> RightToolBar = UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::RightToolBarName, ToolMenuContext);
 
 	ChildSlot
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()
+			+ SVerticalBox::Slot().MaxHeight(48)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.AutoWidth()
 				[
-					SNew(SVerticalBox)
-						+ SVerticalBox::Slot().MaxHeight(48)
-						[
-							SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								[
-									SNew(SComboButton)
-										.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-										.OnGetMenuContent(this, &SRewindDebugger::MakeMainMenu)
-										.ButtonContent()
-										[
-											SNew(SImage)
-												.Image(FAppStyle::Get().GetBrush("ClassIcon.CameraComponent"))
-										]
-								]
-								+ SHorizontalBox::Slot()
-								.HAlign(HAlign_Left)
-								.AutoWidth()
-								[
-									ToolBar
-								]
-								+ SHorizontalBox::Slot()
-								.HAlign(HAlign_Right)
-								.FillContentWidth(1.f)
-								[
-									RightToolBar
-								]
-						]
+					ToolBar
 				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.FillContentWidth(1.f)
+				[
+					RightToolBar
+				]
+			]
+		]
 				+ SVerticalBox::Slot().FillHeight(1.0)
 				[
 					SNew(SSplitter)
@@ -679,10 +667,6 @@ void SRewindDebugger::RefreshTracks()
 	TimelinesView->Refresh();
 }
 
-TSharedRef<SWidget> SRewindDebugger::MakeMainMenu()
-{
-	return UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::MainMenuName, FToolMenuContext());
-}
 
 TSharedRef<SWidget> SRewindDebugger::MakeFilterMenu()
 {

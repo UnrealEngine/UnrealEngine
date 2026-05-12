@@ -9,8 +9,12 @@
 #include "RemoteSessionsManager.h"
 #include "RewindDebuggerEngineEditorBridge.h"
 #include "RewindDebuggerVLogRuntimeTypes.h"
+#include "RewindDebuggerVLogSettings.h"
 #include "SessionInfo.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -18,16 +22,33 @@
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
-#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "RewindDebuggerVLog"
 
 namespace UE::RewindDebugger
 {
+
+namespace LogCategoryFilterLayout
+{
+	constexpr float RecordingColumnWidth = 155.f;
+	constexpr float DisplayColumnWidth = 179.f;
+	constexpr float ScrollbarAllowance = 18.f;
+}
+
+namespace ColumnIds
+{
+	static const FName Category("Category");
+	static const FName Recording("Recording");
+	static const FName Display("Display");
+}
+
 
 FVLogExtensionSessionData* GetVLogExtensionData()
 {
@@ -60,6 +81,12 @@ FText GetVerbosityAsText(const ELogVerbosity::Type InVerbosity)
 	if (InVerbosity == UnknownVerbosity)
 	{
 		return LOCTEXT("UnknownVerbosity", "(unknown)");
+	}
+
+	// We reuse NoLogging to mean "category off". The logging system itself never uses it as a verbosity.
+	if (InVerbosity == ELogVerbosity::NoLogging)
+	{
+		return LOCTEXT("NoneVerbosity", "None");
 	}
 
 	return FText::FromString(ToString(InVerbosity));
@@ -104,10 +131,9 @@ FSlateColor GetVerbosityColor(const ELogVerbosity::Type InVerbosity)
 
 void SLogCategoryFilter::Construct(const FArguments& InArgs)
 {
+	// Fatal is omitted: the remote's "Log" command collapses NoLogging → Fatal, so we use Fatal as the "off" signal internally.
 	VerbosityOptions =
 	{
-		MakeShared<ELogVerbosity::Type>(ELogVerbosity::NoLogging),
-		MakeShared<ELogVerbosity::Type>(ELogVerbosity::Fatal),
 		MakeShared<ELogVerbosity::Type>(ELogVerbosity::Error),
 		MakeShared<ELogVerbosity::Type>(ELogVerbosity::Warning),
 		MakeShared<ELogVerbosity::Type>(ELogVerbosity::Display),
@@ -118,14 +144,7 @@ void SLogCategoryFilter::Construct(const FArguments& InArgs)
 
 	ChildSlot
 	[
-		SNew(SComboButton)
-		.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton"))
-		.OnGetMenuContent(this, &SLogCategoryFilter::OnGetMenuContent)
-		.ButtonContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("ManageRecordingVerbosityLevels", "Recording Verbosity Levels"))
-		]
+		BuildContent()
 	];
 }
 
@@ -155,88 +174,69 @@ void SLogCategoryFilter::OnSearchTextChanged(const FText& InText)
 	}
 }
 
-TSharedRef<SWidget> SLogCategoryFilter::OnGetMenuContent()
+void SLogCategoryFilter::MeasureCategoryColumnWidth()
 {
-	// Create switcher widget first since RefreshCategoryList will set the active slot
-	SAssignNew(Switcher, SWidgetSwitcher)
-		// Slot 0: waiting state (throbber while fetching verbosity levels from the remote process)
-		+ SWidgetSwitcher::Slot()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			[
-				SNew(SCircularThrobber)
-			]
-		]
-		// Slot 1: ready state (verbosity filter checkbox + category list)
-		+ SWidgetSwitcher::Slot()
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(FMargin(5, 2))
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Right)
-				.Padding(FMargin(5, 2))
-				[
-					SNew(SCheckBox)
-					.ToolTipText(LOCTEXT("VerbosityFilteringTooltip", "Whether logging functions based on LogCategories should record an entry based on the category active verbosity level."))
-					.IsChecked_Lambda([this]()
-						{
-							return bUsingVerbosityFilterWhenRecording ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-						})
-					.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-						{
-							SetUseVerbosityLevelFiltering(InCheckBoxState == ECheckBoxState::Checked);
-						})
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Right)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("FilteringEnabled", "Use verbosity level filtering"))
-				]
-			]
-			+ SVerticalBox::Slot()
-			[
-				SAssignNew(ListView, SListView<TSharedPtr<FLogCategoryVerbosity>>)
-				.ListItemsSource(&FilteredCategories)
-				.OnGenerateRow(this, &SLogCategoryFilter::OnGenerateRow)
-				.IsEnabled_Lambda([this]
-					{
-						return bUsingVerbosityFilterWhenRecording;
-					})
-			]
-		]
-		// Slot 2: no-connection state (shown when no remote session is established)
-		+ SWidgetSwitcher::Slot()
-		[
-			SNew(SBox)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.Padding(FMargin(10.0f))
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("NoRemoteSessionConnected", "No remote session connected.\nConnect to a remote session to manage verbosity filters."))
-				.AutoWrapText(true)
-				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-			]
-		];
+	constexpr float CategoryCellPadding = 40.f;
+	constexpr float MinCategoryWidth = 120.f;
+
+	const FSlateFontInfo NormalFont = FAppStyle::GetFontStyle("NormalFont");
+	float MaxWidth = MinCategoryWidth;
+
+	// Get max category name width.
+	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+	{
+		if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
+		{
+			if (const IVisualLoggerProvider* VisualLoggerProvider = Session->ReadProvider<IVisualLoggerProvider>("VisualLoggerProvider"))
+			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*VisualLoggerProvider);
+
+				const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+				VisualLoggerProvider->EnumerateCategories([&MaxWidth, &FontMeasure, &NormalFont](const FName& Category)
+				{
+					const FVector2D TextSize(FontMeasure->Measure(Category.ToString(), NormalFont));
+					MaxWidth = FMath::Max(MaxWidth, static_cast<float>(TextSize.X));
+				});
+			}
+		}
+	}
+
+	// Never shrink.
+	CategoryColumnWidth = FMath::Max(CategoryColumnWidth, MaxWidth + CategoryCellPadding);
+}
+
+FOptionalSize SLogCategoryFilter::GetTotalWidth() const
+{
+	using namespace LogCategoryFilterLayout;
+	const float RecordingWidth = bUsingVerbosityFilterWhenRecording ? RecordingColumnWidth : 0.f;
+	return FOptionalSize(CategoryColumnWidth + RecordingWidth + DisplayColumnWidth + ScrollbarAllowance);
+}
+
+TSharedRef<SWidget> SLogCategoryFilter::BuildContent()
+{
+	MeasureCategoryColumnWidth();
+
+	HeaderRowStyle = FAppStyle::Get().GetWidgetStyle<FHeaderRowStyle>("TableView.Header");
+	HeaderRowStyle.BackgroundBrush = HeaderRowStyle.ColumnStyle.NormalBrush;
+	HeaderRowStyle.SplitterHandleSize = 0.f;
+	HeaderRowStyle.HorizontalSeparatorBrush = FSlateNoResource();
+	HeaderRowStyle.HorizontalSeparatorThickness = 0.f;
+
+	RowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("ComboBox.Row");
+	RowStyle.SetEvenRowBackgroundBrush(HeaderRowStyle.ColumnStyle.NormalBrush);
+	RowStyle.SetOddRowBackgroundBrush(HeaderRowStyle.ColumnStyle.NormalBrush);
+
+	BuildHeaderRow();
+	BuildSwitcher();
 
 	RefreshCategoryList();
+	HeaderRow->SetShowGeneratedColumn(ColumnIds::Recording, bUsingVerbosityFilterWhenRecording);
 
 	return SNew(SBox)
-	.WidthOverride(400.0f)
+	.WidthOverride(MakeAttributeSP(this, &SLogCategoryFilter::GetTotalWidth))
 	[
 		SNew(SVerticalBox)
+
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
@@ -244,77 +244,410 @@ TSharedRef<SWidget> SLogCategoryFilter::OnGetMenuContent()
 			.OnTextChanged(this, &SLogCategoryFilter::OnSearchTextChanged)
 			.InitialText(SearchText)
 		]
+
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
 			SNew(SImage).Image(FAppStyle::GetBrush("Menu.Separator"))
 		]
+
 		+ SVerticalBox::Slot()
+		.AutoHeight()
 		[
 			Switcher.ToSharedRef()
 		]
 	];
 }
 
-TSharedRef<ITableRow> SLogCategoryFilter::OnGenerateRow(TSharedPtr<FLogCategoryVerbosity> InItem, const TSharedRef<STableViewBase>& InTable)
+void SLogCategoryFilter::BuildHeaderRow()
 {
-	return SNew(STableRow<TSharedPtr<UE::RewindDebugger::FLogCategoryVerbosity>>, InTable)
-		.Padding(FMargin(5, 2))
-		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("ComboBox.Row"))
+	using namespace LogCategoryFilterLayout;
+
+	constexpr float ColumnGap = 16.f;
+	constexpr float RecordingDisplayGap = 32.f;
+	constexpr float DisplayRightPad = 8.f;
+
+	const FSlateFontInfo BoldFont = FCoreStyle::GetDefaultFontStyle("Bold", 10);
+
+	SAssignNew(HeaderRow, SHeaderRow)
+	.Style(&HeaderRowStyle)
+
+	+ SHeaderRow::Column(ColumnIds::Category)
+	.FixedWidth(CategoryColumnWidth)
+	.HeaderContentPadding(FMargin(6.f, 5.f))
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("CategoryColumnLabel", "Category"))
+		.Font(BoldFont)
+	]
+
+	+ SHeaderRow::Column(ColumnIds::Recording)
+	.FixedWidth(RecordingColumnWidth)
+	.HeaderContentPadding(FMargin(6.f + ColumnGap, 5.f, 6.f, 5.f))
+	[
+		SNew(SHorizontalBox)
+		.ToolTipText(LOCTEXT("RecordingColumnTooltip", "Minimum severity level to record for each category."))
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
+		[
+			SNew(SBox)
+			.WidthOverride(16.f)
+			.HeightOverride(16.f)
+			.Padding(2.f)
+			[
+				SNew(SImage)
+				.Image(FSlateStyleRegistry::FindSlateStyle("RewindDebuggerStyle")->GetBrush("RewindDebugger.Filter.Recording"))
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("RecordingColumnLabel", "Recording"))
+			.Font(BoldFont)
+		]
+	]
+
+	+ SHeaderRow::Column(ColumnIds::Display)
+	.FixedWidth(DisplayColumnWidth)
+	.HeaderContentPadding(FMargin(6.f + RecordingDisplayGap, 5.f, 6.f + DisplayRightPad, 5.f))
+	[
+		SNew(SHorizontalBox)
+		.ToolTipText(LOCTEXT("DisplayColumnTooltip", "Minimum severity level to show in the viewport when scrubbing the timeline."))
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
+		[
+			SNew(SBox)
+			.WidthOverride(16.f)
+			.HeightOverride(16.f)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("Icons.Visible"))
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("DisplayColumnLabel", "Display"))
+			.TextStyle(FAppStyle::Get(), "Graph.Node.NodeTitle")
+			.Font(BoldFont)
+		]
+	];
+}
+
+void SLogCategoryFilter::BuildSwitcher()
+{
+	// Create switcher widget first since RefreshCategoryList will set the active slot
+	SAssignNew(Switcher, SWidgetSwitcher)
+
+	// Slot 0 - Waiting state: throbber while fetching verbosity levels from the remote process.
+	+ SWidgetSwitcher::Slot()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SCircularThrobber)
+		]
+	]
+
+	// Slot 1 - Ready state: recording filter checkbox + category list.
+	+ SWidgetSwitcher::Slot()
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(FMargin(4.f, 3.f))
 		[
 			SNew(SHorizontalBox)
-			// Category name
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			.VAlign(VAlign_Center)
-			.MinWidth(40.f)
-			[
-				SNew(STextBlock)
-				.Text(FText::FromName(InItem->CategoryName))
-				.ToolTipText(FText::FromName(InItem->CategoryName))
-				.Font(FAppStyle::GetFontStyle("NormalFont"))
-			]
-			// Verbosity combo selector
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.Padding(FMargin(2.f, 0.f))
 			[
-				SNew(SBox)
-				.WidthOverride(150.0f)
-				[
-					SNew(SComboBox<TSharedPtr<ELogVerbosity::Type>>)
-					.OptionsSource(&VerbosityOptions)
-					.OnGenerateWidget_Lambda([](TSharedPtr<ELogVerbosity::Type> InOption)
-						{
-							return SNew(STextBlock)
-							.Text(GetVerbosityAsText(*InOption))
-							.ColorAndOpacity(GetVerbosityColor(*InOption))
-							.Font(GetVerbosityFont(*InOption));
-						})
-					.OnSelectionChanged_Lambda([this, InItem](TSharedPtr<ELogVerbosity::Type> InNewValue, ESelectInfo::Type InSelectInfo)
-						{
-							if (InNewValue)
-							{
-								SetCategoryVerbosity(InItem->CategoryName, *InNewValue);
-
-								// Set the verbosity for proper UI feedback but the value will be updated by the response message
-								InItem->Verbosity = *InNewValue;
-							}
-						})
-					[
-						SNew(STextBlock)
-						.Text_Lambda([InItem]()
-							{
-								return GetVerbosityAsText(InItem->GetVerbosity());
-							})
-						.ColorAndOpacity_Lambda([InItem]()
-							{
-								return GetVerbosityColor(InItem->GetVerbosity());
-							})
-						.Font(GetVerbosityFont(InItem->GetVerbosity()))
-					]
-				]
+				SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("VerbosityFilteringTooltip", "Whether logging functions based on LogCategories should record an entry based on the category active verbosity level."))
+				.IsChecked_Lambda([this]()
+					{
+						return bUsingVerbosityFilterWhenRecording ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
+					{
+						SetUseVerbosityLevelFiltering(InCheckBoxState == ECheckBoxState::Checked);
+					})
 			]
-		];
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("FilteringEnabled", "Use recording filters"))
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SBox)
+			.MaxDesiredHeight(250.f)
+			[
+				SAssignNew(ListView, SListView<TSharedPtr<FLogCategoryVerbosity>>)
+				.ListItemsSource(&FilteredCategories)
+				.HeaderRow(HeaderRow.ToSharedRef())
+				.OnGenerateRow(this, &SLogCategoryFilter::OnGenerateRow)
+				.ScrollbarVisibility(EVisibility::Visible)
+				.SelectionMode(ESelectionMode::None)
+			]
+		]
+	]
+
+	// Slot 2 - No-connection state: shown when no remote session is established.
+	+ SWidgetSwitcher::Slot()
+	[
+		SNew(SBox)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(10.0f))
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("NoRemoteSessionConnected", "No remote session connected.\nConnect to a remote session to manage verbosity filters."))
+			.AutoWrapText(true)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		]
+	];
+}
+
+static TSharedRef<SWidget> MakeVerbosityCell(
+	const TArray<TSharedPtr<ELogVerbosity::Type>>& VerbosityOptions,
+	const TFunction<ELogVerbosity::Type()>& GetVerbosity,
+	const TFunction<void(ELogVerbosity::Type)>& SetVerbosity,
+	const TFunction<bool()>& IsComboEnabled,
+	const TFunction<bool()>& IsCheckboxEnabled)
+{
+	return SNew(SHorizontalBox)
+	.Clipping(EWidgetClipping::ClipToBounds)
+
+	// Enable/Disable checkbox
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(FMargin(2, 0, 2, 0))
+	[
+		SNew(SCheckBox)
+		.IsEnabled(IsCheckboxEnabled)
+		.IsChecked_Lambda([GetVerbosity]()
+			{
+				const ELogVerbosity::Type Verbosity = GetVerbosity();
+				return (Verbosity != ELogVerbosity::NoLogging && Verbosity != UnknownVerbosity) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			}
+		)
+		.OnCheckStateChanged_Lambda([GetVerbosity, SetVerbosity](ECheckBoxState InState)
+			{
+				if (InState == ECheckBoxState::Checked)
+				{
+					const ELogVerbosity::Type Current = GetVerbosity();
+					// Treat UnknownVerbosity the same as NoLogging: default to Warning when enabling
+					const bool bCurrentIsOff = (Current == ELogVerbosity::NoLogging || Current == UnknownVerbosity);
+					SetVerbosity(bCurrentIsOff ? ELogVerbosity::Warning : Current);
+				}
+				else
+				{
+					SetVerbosity(ELogVerbosity::NoLogging);
+				}
+			}
+		)
+	]
+
+	// Category log picker
+	+ SHorizontalBox::Slot()
+	.FillWidth(1.f)
+	[
+		SNew(SComboBox<TSharedPtr<ELogVerbosity::Type>>)
+		.IsEnabled(IsComboEnabled)
+		.OptionsSource(&VerbosityOptions)
+		.OnGenerateWidget_Lambda([](TSharedPtr<ELogVerbosity::Type> InOption)
+			{
+				return SNew(STextBlock)
+				.Text(GetVerbosityAsText(*InOption))
+				.ColorAndOpacity(GetVerbosityColor(*InOption))
+				.Font(GetVerbosityFont(*InOption));
+			}
+		)
+		.OnSelectionChanged_Lambda([SetVerbosity, GetVerbosity](TSharedPtr<ELogVerbosity::Type> InNewValue, ESelectInfo::Type)
+			{
+				if (InNewValue && GetVerbosity() != ELogVerbosity::NoLogging)
+				{
+					SetVerbosity(*InNewValue);
+				}
+			}
+		)
+		[
+			SNew(STextBlock)
+			.Text_Lambda([GetVerbosity]()
+				{
+					const ELogVerbosity::Type Verbosity = GetVerbosity();
+					return Verbosity == ELogVerbosity::NoLogging ? LOCTEXT("NoneVerbositySelected", "None") : GetVerbosityAsText(Verbosity);
+				}
+			)
+			.ColorAndOpacity_Lambda([GetVerbosity]()
+				{
+					const ELogVerbosity::Type Verbosity = GetVerbosity();
+					return Verbosity == ELogVerbosity::NoLogging ? FSlateColor(FLinearColor(0.3f, 0.3f, 0.3f, 1.f)) : GetVerbosityColor(Verbosity);
+				}
+			)
+			.Font_Lambda([GetVerbosity]()
+				{
+					const ELogVerbosity::Type Verbosity = GetVerbosity();
+					return Verbosity == ELogVerbosity::NoLogging ? FAppStyle::GetFontStyle("NormalFont") : GetVerbosityFont(Verbosity);
+				}
+			)
+		]
+	];
+}
+
+class SLogCategoryFilterRow : public SMultiColumnTableRow<TSharedPtr<FLogCategoryVerbosity>>
+{
+public:
+	SLATE_BEGIN_ARGS(SLogCategoryFilterRow) {}
+		SLATE_ARGUMENT(TSharedPtr<FLogCategoryVerbosity>, Item)
+		SLATE_ARGUMENT(TArray<TSharedPtr<ELogVerbosity::Type>>, VerbosityOptions)
+		SLATE_ARGUMENT(TFunction<void(FName, ELogVerbosity::Type)>, OnSetRecordingVerbosity)
+		SLATE_STYLE_ARGUMENT(FTableRowStyle, RowStyle)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable)
+	{
+		Item = InArgs._Item;
+		VerbosityOptions = InArgs._VerbosityOptions;
+		OnSetRecordingVerbosity = InArgs._OnSetRecordingVerbosity;
+
+		SMultiColumnTableRow::Construct(
+			SMultiColumnTableRow::FArguments()
+				.Padding(FMargin(5, 2))
+				.Style(InArgs._RowStyle),
+			InOwnerTable);
+	}
+
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnId) override
+	{
+		const FName CategoryName = Item->CategoryName;
+
+		if (InColumnId == ColumnIds::Category)
+		{
+			return SNew(SBox)
+			.Padding(FMargin(8.f, 0.f, 0.f, 0.f))
+			[
+				SNew(STextBlock)
+				.Text(FText::FromName(CategoryName))
+				.ToolTipText(FText::FromName(CategoryName))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Font(FAppStyle::GetFontStyle("NormalFont"))
+			];
+		}
+
+		if (InColumnId == ColumnIds::Recording)
+		{
+			auto GetRecordingVerbosity = [Item = Item]()
+			{
+				return Item->GetVerbosity();
+			};
+
+			auto SetRecordingVerbosity = [Item = Item, OnSet = OnSetRecordingVerbosity](ELogVerbosity::Type InVerbosity)
+			{
+				// No optimistic local write — the row's verbosity is only updated once the server response arrives (via the Sync callback).
+				if (OnSet)
+				{
+					OnSet(Item->CategoryName, InVerbosity);
+				}
+			};
+
+			auto CategoryRecordingEnabled = [Item = Item]()
+			{
+				const ELogVerbosity::Type Verbosity = Item->GetVerbosity();
+				return Verbosity != ELogVerbosity::NoLogging && Verbosity != UnknownVerbosity;
+			};
+
+			auto IsCategoryKnown = [Item = Item]()
+			{
+				return Item->GetVerbosity() != UnknownVerbosity;
+			};
+
+			return SNew(SBox)
+			.Padding(FMargin(16.f, 0.f, 0.f, 0.f))
+			[
+				MakeVerbosityCell(VerbosityOptions, GetRecordingVerbosity, SetRecordingVerbosity, CategoryRecordingEnabled, IsCategoryKnown)
+			];
+		}
+
+		// ColumnIds::Display
+		{
+			auto GetDisplayVerbosity = [CategoryName]()
+				{
+					URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
+					return Settings.DisplayCategories.Contains(CategoryName)
+						? Settings.GetCategoryVerbosity(CategoryName)
+						: ELogVerbosity::NoLogging;
+				};
+
+			auto SetDisplayVerbosity = [CategoryName](ELogVerbosity::Type InVerbosity)
+				{
+					URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
+					if (InVerbosity == ELogVerbosity::NoLogging)
+					{
+						Settings.DisplayCategories.Remove(CategoryName);
+						Settings.Modify();
+						Settings.SaveConfig();
+					}
+					else
+					{
+						if (!Settings.DisplayCategories.Contains(CategoryName))
+						{
+							Settings.ToggleCategory(CategoryName);
+						}
+						Settings.SetCategoryVerbosity(CategoryName, InVerbosity);
+					}
+				};
+
+			auto CategoryDisplayEnabled = [CategoryName]()
+				{
+					return URewindDebuggerVLogSettings::Get().DisplayCategories.Contains(CategoryName);
+				};
+
+			auto IsDisplayCheckboxEnabled = []() { return true; };
+
+			return SNew(SBox)
+			.Padding(FMargin(32.f, 0.f, 8.f, 0.f))
+			[
+				MakeVerbosityCell(VerbosityOptions, GetDisplayVerbosity, SetDisplayVerbosity, CategoryDisplayEnabled, IsDisplayCheckboxEnabled)
+			];
+		}
+	}
+
+private:
+	TSharedPtr<FLogCategoryVerbosity> Item;
+	TArray<TSharedPtr<ELogVerbosity::Type>> VerbosityOptions;
+	TFunction<void(FName, ELogVerbosity::Type)> OnSetRecordingVerbosity;
+};
+
+TSharedRef<ITableRow> SLogCategoryFilter::OnGenerateRow(TSharedPtr<FLogCategoryVerbosity> InItem, const TSharedRef<STableViewBase>& InTable)
+{
+	return SNew(SLogCategoryFilterRow, InTable)
+		.Item(InItem)
+		.VerbosityOptions(VerbosityOptions)
+		.RowStyle(&RowStyle)
+		.OnSetRecordingVerbosity([this](FName InName, ELogVerbosity::Type InVerbosity)
+		{
+			SetCategoryRecordingVerbosity(InName, InVerbosity);
+		});
 }
 
 void SLogCategoryFilter::RefreshCategoryList()
@@ -354,6 +687,14 @@ void SLogCategoryFilter::RefreshCategoryList()
 		}
 	}
 
+	// Re-measure in case newly discovered categories are wider than the initial build-time measurement.
+	const float PreviousWidth = CategoryColumnWidth;
+	MeasureCategoryColumnWidth();
+	if (HeaderRow && CategoryColumnWidth != PreviousWidth)
+	{
+		HeaderRow->SetColumnWidth(ColumnIds::Category, CategoryColumnWidth);
+	}
+
 	// Fetch verbosity levels from the remote process
 	SyncVerbosityLevels();
 
@@ -364,6 +705,7 @@ void SLogCategoryFilter::RefreshCategoryList()
 void SLogCategoryFilter::SyncVerbosityLevels()
 {
 #if WITH_TRACE_BASED_DEBUGGERS
+
 	int32 SwitcherStateIndex = SwitcherSlotIndexForReadyState;
 	ON_SCOPE_EXIT
 	{
@@ -378,11 +720,14 @@ void SLogCategoryFilter::SyncVerbosityLevels()
 	using namespace UE::TraceBasedDebuggers;
 	const TSharedPtr<FRemoteSessionsManager> RemoteSessionsManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager();
 	const TSharedPtr<FSessionInfo> SessionInfo = RewindDebugger ? RewindDebugger->GetSelectedDebugSessionInfo() : nullptr;
-	if (!SessionInfo.IsValid()
-		|| !RemoteSessionsManager.IsValid())
+
+	if (!SessionInfo.IsValid() || !RemoteSessionsManager.IsValid())
 	{
-		// No active remote session — show the no-connection placeholder instead of the controls
-		SwitcherStateIndex = SwitcherSlotIndexForNoConnectionState;
+		// No live session: recording verbosity controls are unavailable, but display verbosity still works.
+		// Show the category rows as long as there's analysis data to display; fall back to the no-connection placeholder only when there is truly nothing to show.
+		const bool bHasDisplayableCategories = RewindDebugger && (RewindDebugger->GetAnalysisSession() != nullptr) && !AllCategories.IsEmpty();
+		SetRecordingColumnVisibility(false);
+		SwitcherStateIndex = bHasDisplayableCategories ? SwitcherSlotIndexForReadyState : SwitcherSlotIndexForNoConnectionState;
 		return;
 	}
 
@@ -439,10 +784,18 @@ void SLogCategoryFilter::SyncVerbosityLevels()
 				bUsingVerbosityFilterWhenRecording = DebuggerData->bUsingVerbosityFilterWhenRecording;
 			}
 
+			SetRecordingColumnVisibility(bUsingVerbosityFilterWhenRecording);
+
 			// We can now display the refreshed categories
 			if (Switcher)
 			{
 				Switcher->SetActiveWidgetIndex(SwitcherSlotIndexForReadyState);
+			}
+
+			// Force row repaint after the switcher flip so mutated Item data is visible.
+			if (ListView)
+			{
+				ListView->RequestListRefresh();
 			}
 		});
 
@@ -463,8 +816,7 @@ void SLogCategoryFilter::SetUseVerbosityLevelFiltering(const bool bEnable)
 	using namespace UE::TraceBasedDebuggers;
 	const TSharedPtr<FRemoteSessionsManager> RemoteSessionsManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager();
 	const TSharedPtr<FSessionInfo> SessionInfo = RewindDebugger->GetSelectedDebugSessionInfo();
-	if (!SessionInfo.IsValid()
-		|| !RemoteSessionsManager.IsValid())
+	if (!SessionInfo.IsValid() || !RemoteSessionsManager.IsValid())
 	{
 		// Can't send request without a valid sessions managers and an active session
 		return;
@@ -494,6 +846,8 @@ void SLogCategoryFilter::SetUseVerbosityLevelFiltering(const bool bEnable)
 				bUsingVerbosityFilterWhenRecording = DebuggerData->bUsingVerbosityFilterWhenRecording;
 			}
 
+			SetRecordingColumnVisibility(bUsingVerbosityFilterWhenRecording);
+
 			// We can now display the refreshed state
 			if (Switcher)
 			{
@@ -506,7 +860,20 @@ void SLogCategoryFilter::SetUseVerbosityLevelFiltering(const bool bEnable)
 #endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
-void SLogCategoryFilter::SetCategoryVerbosity(const FName InCategoryName, const ELogVerbosity::Type InVerbosity) const
+void SLogCategoryFilter::SetRecordingColumnVisibility(const bool bVisible)
+{
+	if (HeaderRow)
+	{
+		HeaderRow->SetShowGeneratedColumn(ColumnIds::Recording, bVisible);
+	}
+
+	if (ListView)
+	{
+		ListView->RequestListRefresh();
+	}
+}
+
+void SLogCategoryFilter::SetCategoryRecordingVerbosity(const FName InCategoryName, const ELogVerbosity::Type InVerbosity) const
 {
 #if WITH_TRACE_BASED_DEBUGGERS
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
@@ -518,8 +885,8 @@ void SLogCategoryFilter::SetCategoryVerbosity(const FName InCategoryName, const 
 	using namespace UE::TraceBasedDebuggers;
 	const TSharedPtr<FRemoteSessionsManager> RemoteSessionsManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager();
 	const TSharedPtr<FSessionInfo> SessionInfo = RewindDebugger->GetSelectedDebugSessionInfo();
-	if (!SessionInfo.IsValid()
-		|| !RemoteSessionsManager.IsValid())
+
+	if (!SessionInfo.IsValid() || !RemoteSessionsManager.IsValid())
 	{
 		// Can't send request without a valid sessions managers and an active session
 		return;
@@ -549,15 +916,21 @@ void SLogCategoryFilter::SetCategoryVerbosity(const FName InCategoryName, const 
 		Switcher->SetActiveWidgetIndex(SwitcherSlotIndexForWaitingState);
 	}
 
+	// No custom OnDataUpdated binding here — the SyncVerbosityLevels callback installed on the last RefreshCategoryList
+	// remains bound and will faithfully apply whatever the server echoes back (including UnknownVerbosity for
+	// categories the remote did not find). This keeps the UI server-authoritative instead of masking not-found
+	// results with the user's requested value.
+
 	// Send command to change the verbosity level
 	RemoteSessionsManager->SendCommand(SessionInfo->Address, FLogCategoryStateChangeCommandMessage
 		{
 			FLogCategoryVerbosity{.CategoryName = CategoryState->CategoryName, .Verbosity = InVerbosity}
 		});
+
 #endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
-ELogVerbosity::Type SLogCategoryFilter::GetCategoryVerbosity(const FName InCategoryName) const
+ELogVerbosity::Type SLogCategoryFilter::GetCategoryRecordingVerbosity(const FName InCategoryName) const
 {
 	if (FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData())
 	{

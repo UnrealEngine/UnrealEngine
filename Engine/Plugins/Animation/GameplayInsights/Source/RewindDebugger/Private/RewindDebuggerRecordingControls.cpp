@@ -2,17 +2,27 @@
 
 #include "RewindDebuggerRecordingControls.h"
 
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "RewindDebugger.h"
+#include "ToolMenu.h"
+#include "ToolMenus.h"
 #include "RewindDebuggerEngineEditorBridge.h"
 #include "RewindDebuggerModule.h"
 #include "RewindDebuggerRemoteSessionsHandler.h"
 #include "RewindDebuggerStyle.h"
 #include "SessionInfo.h"
+#include "Styling/StyleColors.h"
+#include "Styling/ToolBarStyle.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SComboButton.h"
 
 #define LOCTEXT_NAMESPACE "RewindDebuggerRecordingControls"
 
 namespace UE::RewindDebugger
 {
+
+const FName FDebuggerRecordingControls::RecordingOptionsMenuName = "RewindDebugger.RecordingOptions";
 
 FDebuggerRecordingControls::FDebuggerRecordingControls(const FName& InStatusBarId
 	, const TSharedRef<TraceBasedDebuggers::FRemoteSessionsManager>& InRemoteSessionManager
@@ -22,11 +32,51 @@ FDebuggerRecordingControls::FDebuggerRecordingControls(const FName& InStatusBarI
 {
 	StartRecordingBrush = FRewindDebuggerStyle::Get().GetBrush("RewindDebugger.StartRecording");
 	StopRecordingBrush = FRewindDebuggerStyle::Get().GetBrush("RewindDebugger.StopRecording");
+	StatusBarRecordingBrush = FRewindDebuggerStyle::Get().GetBrush("RewindDebugger.StartRecording.StatusBar");
 	RecordingSessionIcon = FSlateIcon("RewindDebuggerStyle", FName("RewindDebugger.StartRecording"), FName("RewindDebugger.StartRecording"));
 
 #if WITH_TRACE_BASED_DEBUGGERS
 	TraceRelayTransportInstanceWeakPtr = FRewindDebuggerEngineEditorBridge::Get().GetTraceRelayTransportInstance().ToWeakPtr();
 #endif
+
+	// Register the recording options menu
+	if (!UToolMenus::Get()->IsMenuRegistered(RecordingOptionsMenuName))
+	{
+		UToolMenu* OptionsMenu = UToolMenus::Get()->RegisterMenu(RecordingOptionsMenuName, FRecordingControls::BaseRecordingOptionsMenuName);
+		FToolMenuSection& ActionsSection = OptionsMenu->FindOrAddSection("FolderActions", LOCTEXT("FolderOptionsLabel", "Folder Actions"));
+		ActionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+			"OpenRecordingsFolder",
+			LOCTEXT("OpenRecordingsFolderLabel", "Open Recordings Folder"),
+			LOCTEXT("OpenRecordingsFolderTooltip", "Open trace analysis recordings folder"),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.OpenRecordingDirectory"),
+			FUIAction(FExecuteAction::CreateLambda([]()
+			{
+				if (const TSharedPtr<UE::TraceBasedDebuggers::FTraceSessionsManager> TraceSessionsManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
+				{
+					FPlatformProcess::ExploreFolder(*TraceSessionsManager->GetSaveDirPath());
+				}
+			}))
+		));
+		ActionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+			"DeleteAllRecordings",
+			LOCTEXT("DeleteAllRecordingsLabel", "Delete Old Recordings"),
+			LOCTEXT("DeleteAllRecordingsTooltip", "Delete all old trace analysis files"),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.DeleteOldTraces"),
+			FUIAction(FExecuteAction::CreateLambda([]()
+			{
+				if (const TSharedPtr<UE::TraceBasedDebuggers::FTraceSessionsManager> TraceSessionsManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
+				{
+					const FString Dir = TraceSessionsManager->GetSaveDirPath();
+					TArray<FString> Files;
+					IFileManager::Get().FindFiles(Files, *Dir, TEXT("utrace"));
+					for (const FString& File : Files)
+					{
+						IFileManager::Get().Delete(*FString::Printf(TEXT("%s/%s"), *Dir, *File));
+					}
+				}
+			}))
+		));
+	}
 }
 
 bool FDebuggerRecordingControls::IsRecordingLocalSession() const
@@ -61,47 +111,58 @@ TSharedPtr<TraceBasedDebuggers::FSessionInfo> FDebuggerRecordingControls::GetLoc
 	return LocalSessionInfo;
 }
 
+TraceBasedDebuggers::FRecordingControlsConfig FDebuggerRecordingControls::GetControlsConfig() const
+{
+	return {
+		.OptionsMenuName = RecordingOptionsMenuName,
+		.bHasRecordingLabel = false,
+		.SectionInsertPosition = FToolMenuInsert("PlaybackControls", EToolMenuInsertType::After),
+	};
+}
+
 void FDebuggerRecordingControls::AddToMenuInternal(FToolMenuSection& InSection)
 {
-	InSection.AddEntry(FToolMenuEntry::InitToolBarButton("Open Folder",
-		FUIAction(
-			FExecuteAction::CreateSPLambda(this,
-				[this]()
-				{
-					FPlatformProcess::ExploreFolder(*GetSaveDirPath());
-				}
-			),
-			FCanExecuteAction()
-		),
-		FText::GetEmpty(),
-		LOCTEXT("OpenRecordingsFolderTooltip", "Open trace analysis recordings folder"),
-		FSlateIcon(FRewindDebuggerStyle::Get().GetStyleSetName(), "RewindDebugger.OpenRecordingDirectory")
-	));
+	FToolMenuEntry Separator = FToolMenuEntry::InitSeparator(NAME_None);
+	Separator.InsertPosition = FToolMenuInsert("AvailableSessions", EToolMenuInsertType::Before);
+	InSection.AddEntry(Separator);
+}
 
-	InSection.AddEntry(FToolMenuEntry::InitToolBarButton("Delete all old recordings",
-		FUIAction(
-			FExecuteAction::CreateSPLambda(this,
-				[this]()
+TSharedRef<SWidget> FDebuggerRecordingControls::GenerateTargetSessionSelector()
+{
+	return SNew(SComboButton)
+		.MenuPlacement(MenuPlacement_AboveAnchor)
+		.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar").ComboButtonStyle)
+		.OnGetMenuContent(FOnGetContent::CreateSPLambda(this, [this]()
+			{
+				return GenerateTargetSessionDropdown();
+			}))
+		.HasDownArrow(true)
+		.ToolTipText(MakeAttributeSPLambda(this, [this]() -> FText
+			{
+				if (const TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo = GetCurrentSessionInfo())
 				{
-					const FString Dir = GetSaveDirPath();
-					if (Dir.Len() > 0)
+					return FText::Format(LOCTEXT("SessionSelectorCurrentTarget", "Target: {0}"), FText::AsCultureInvariant(SessionInfo->SessionName));
+				}
+				return LOCTEXT("SessionSelectorNoTarget", "No target session selected\nOpen to select a session");
+			}))
+		.ButtonContent()
+		[
+			SNew(SImage)
+			.Image(FRewindDebuggerStyle::Get().GetBrush("RewindDebugger.ConnectToSession"))
+			.ColorAndOpacity(MakeAttributeSPLambda(this, [this]() -> FSlateColor
+				{
+					if (const TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo = GetCurrentSessionInfo())
 					{
-						TArray<FString> Files;
-						IFileManager::Get().FindFiles(Files, *Dir, TEXT("utrace"));
-						for (const FString& File : Files)
+						// Accent color only for non-editor targets (standalone, game, device)
+						if (SessionInfo->BuildTargetType != EBuildTargetType::Editor)
 						{
-							const FString FullPath = FString::Printf(TEXT("%s/%s"), *Dir, *File);
-							IFileManager::Get().Delete(*FullPath);
+							return FStyleColors::AccentBlue;
 						}
 					}
-				}
-			),
-			FCanExecuteAction()
-		),
-		FText::GetEmpty(),
-		LOCTEXT("DeleteAllRecordingsTooltip", "Delete all old trace analysis files"),
-		FSlateIcon(FRewindDebuggerStyle::Get().GetStyleSetName(), "RewindDebugger.DeleteOldTraces")
-	));
+					
+					return FSlateColor::UseStyle();
+				}))
+		];
 }
 
 FString FDebuggerRecordingControls::GetSaveDirPath() const

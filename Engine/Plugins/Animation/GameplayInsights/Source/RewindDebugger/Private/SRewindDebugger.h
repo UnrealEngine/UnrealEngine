@@ -100,7 +100,6 @@ private:
 
 	TBindableProperty<FString, BindingType_Out> DebuggedObjectName;
 
-	TSharedRef<SWidget> MakeMainMenu();
 	TSharedRef<SWidget> MakeFilterMenu();
 
 

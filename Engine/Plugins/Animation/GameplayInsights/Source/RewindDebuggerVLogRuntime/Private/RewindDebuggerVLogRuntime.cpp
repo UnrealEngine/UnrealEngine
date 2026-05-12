@@ -89,7 +89,10 @@ void FRewindDebuggerVLogRuntime::RegisterMessageHandlers(
 					FLogCategoryStateChangeResponseMessage ResponseMessage;
 					ResponseMessage.InstanceID = FApp::GetInstanceId();
 					ResponseMessage.NewState.CategoryName = InMessage.NewState.CategoryName;
-					ResponseMessage.NewState.Verbosity = ELogVerbosity::NoLogging;
+					// Default to UnknownVerbosity so the editor side knows the category was not found.
+					// The editor callback distinguishes "found and set to X" from "not found" by checking
+					// for UnknownVerbosity in the response.
+					ResponseMessage.NewState.Verbosity = UnknownVerbosity;
 
 					// Make sure the category exists
 					FStringOutputDevice OutputDevice;
@@ -103,9 +106,14 @@ void FRewindDebuggerVLogRuntime::RegisterMessageHandlers(
 					// If it exists we can then execute the command and send confirmation of the new verbosity level
 					if (CategoryIndex != INDEX_NONE)
 					{
+						// "Log" command parser does not accept "NoLogging"; map it to "None".
+						const ELogVerbosity::Type RequestedVerbosity = InMessage.NewState.GetVerbosity();
+						const TCHAR* VerbosityArg = (RequestedVerbosity == ELogVerbosity::NoLogging)
+							? TEXT("None")
+							: ToString(RequestedVerbosity);
 						const FString Command = FString::Printf(TEXT("Log %s %s")
 							, *InMessage.NewState.CategoryName.ToString()
-							, ToString(InMessage.NewState.GetVerbosity()));
+							, VerbosityArg);
 						GEngine->Exec(/*World*/nullptr, *Command);
 
 						ResponseMessage.NewState.Verbosity = InMessage.NewState.Verbosity;
@@ -139,8 +147,9 @@ void FRewindDebuggerVLogRuntime::RegisterMessageHandlers(
 								const int32 VerbosityIndex = CategoryIndex + 1;
 								if (AllCategories.IsValidIndex(VerbosityIndex))
 								{
+									// "None" collapses to Fatal on the remote; fold it back so the UI round-trips cleanly.
 									const ELogVerbosity::Type Verbosity = ParseLogVerbosityFromString(AllCategories[VerbosityIndex]);
-									CategoryInfo.Verbosity = Verbosity;
+									CategoryInfo.Verbosity = (Verbosity == ELogVerbosity::Fatal) ? ELogVerbosity::NoLogging : Verbosity;
 								}
 							}
 						}
@@ -187,6 +196,7 @@ void FRewindDebuggerVLogRuntime::RegisterMessageHandlers(
 								*FoundState = Category;
 							}
 						}
+						DebuggerData->bUsingVerbosityFilterWhenRecording = InMessage.bUsingVerbosityFilterWhenRecording;
 						DebuggerData->NotifyDataUpdated();
 					}
 				});

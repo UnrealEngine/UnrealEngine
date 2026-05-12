@@ -14,6 +14,7 @@
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 #include "TraceSessionsManager.h"
+#include "Styling/ToolBarStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -25,6 +26,8 @@
 #define LOCTEXT_NAMESPACE "RecordingControls"
 namespace UE::TraceBasedDebuggers
 {
+
+const FName FRecordingControls::BaseRecordingOptionsMenuName = "TraceBasedDebuggers.RecordingOptions";
 
 FRecordingControls::FRecordingControls(const FName InStatusBarId
 	, const TSharedRef<FRemoteSessionsManager>& InRemoteSessionManager
@@ -104,7 +107,37 @@ TSharedRef<SWidget> FRecordingControls::GenerateToggleRecordingStateButton(const
 			return FSlateColor::UseSubduedForeground();
 		}));
 
+	TSharedPtr<SWidget> ButtonContent = Animation;
+	
+	if (GetControlsConfig().bHasRecordingLabel)
+	{
+		ButtonContent = SNew(SHorizontalBox)
+			
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(0, 0, 0, 0))
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		[
+			Animation
+		]
+			
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(4, 0, 0, 0))
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		[
+			SNew(STextBlock)
+			.Visibility_Lambda([this]()
+				{
+					return IsRecording() ? EVisibility::Collapsed : EVisibility::Visible;
+				})
+			.TextStyle(FAppStyle::Get(), "SmallButtonText")
+			.Text(LOCTEXT("StartRecordingButtonLabel", "Start Recording"))
+		];
+	}
+	
 	return SNew(SButton)
+		.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar").ButtonStyle)
 		.OnClicked(FOnClicked::CreateRaw(this, &FRecordingControls::ToggleRecordingState))
 		.ForegroundColor(FSlateColor::UseForeground())
 		.IsFocusable(false)
@@ -118,24 +151,7 @@ TSharedRef<SWidget> FRecordingControls::GenerateToggleRecordingStateButton(const
 				return IsRecording() ? LOCTEXT("StopRecordButtonDesc", "Stop the current recording ") : StartRecordingTooltip;
 			})
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(FMargin(0, 0, 0, 0))
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				Animation
-			]
-			+ SHorizontalBox::Slot()
-			.Padding(FMargin(4, 0, 0, 0))
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Visibility_Lambda([this]() {return IsRecording() ? EVisibility::Collapsed : EVisibility::Visible; })
-				.TextStyle(FAppStyle::Get(), "SmallButtonText")
-				.Text(LOCTEXT("StartRecordingButtonLabel", "Start Recording"))
-			]
+			ButtonContent.ToSharedRef()
 		];
 }
 
@@ -158,7 +174,7 @@ TSharedRef<SWidget> FRecordingControls::GenerateTargetSessionSelector()
 		.AutoWidth()
 		[
 			SNew(SComboButton)
-			.MenuPlacement(MenuPlacement_AboveAnchor).ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton"))
+			.MenuPlacement(MenuPlacement_AboveAnchor).ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar").ComboButtonStyle)
 			.OnGetMenuContent(this, &FRecordingControls::GenerateTargetSessionDropdown)
 			.HasDownArrow(true)
 			.ButtonContent()
@@ -179,7 +195,7 @@ TSharedRef<SWidget> FRecordingControls::GenerateTargetSessionDropdown()
 	{
 		if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin())
 		{
-			RemoteSessionManager->EnumerateActiveSessions([this, &MenuBuilder](const TSharedRef<FSessionInfo>& InSessionInfoRef)
+			RemoteSessionManager->EnumerateActiveSessions([this, &MenuBuilder, bIsRecording = IsRecording()](const TSharedRef<FSessionInfo>& InSessionInfoRef)
 				{
 					if (EnumHasAnyFlags(InSessionInfoRef->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper))
 					{
@@ -193,11 +209,25 @@ TSharedRef<SWidget> FRecordingControls::GenerateTargetSessionDropdown()
 					}
 
 					const FText SessionNameAsText = FText::AsCultureInvariant(InSessionInfoRef->SessionName);
+					FUIAction Action(
+						FExecuteAction::CreateSP(this, &FRecordingControls::SelectTargetSession, InSessionInfoRef->InstanceId),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateSPLambda(this, [CurrentSelectedSessionId = CurrentSelectedSessionId, InstanceId = InSessionInfoRef->InstanceId]()
+						{
+							return InstanceId == CurrentSelectedSessionId ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}),
+						EUIActionRepeatMode::RepeatDisabled
+					);
+					
 					MenuBuilder.AddMenuEntry(
 						SessionNameAsText,
 						FText::Format(LOCTEXT("SingleTargetItemTooltip", "Select {0} session as current target"), SessionNameAsText),
 						GetIconForSession(InSessionInfoRef->InstanceId),
-						FUIAction(FExecuteAction::CreateSP(this, &FRecordingControls::SelectTargetSession, InSessionInfoRef->InstanceId), EUIActionRepeatMode::RepeatDisabled));
+						Action,
+						NAME_None,
+						bIsRecording ? EUserInterfaceActionType::Button : EUserInterfaceActionType::RadioButton
+					);
+					
 					return true;
 				});
 		}
@@ -325,9 +355,46 @@ void FRecordingControls::HandleRecordingStart(const TSharedPtr<FSessionInfo>& In
 		StatusBarSubsystem->PopStatusBarMessage(StatusBarID, LiveSessionEndedMessageHandle);
 		LiveSessionEndedMessageHandle = FStatusBarMessageHandle();
 	}
+	
+	// Show user that we are recording (and for how long)
+	{
+		const TAttribute<FText> RecordingText = TAttribute<FText>::CreateLambda([WeakSessionInfo = InSessionInfo.ToWeakPtr()]()
+		{
+			const TSharedPtr<FSessionInfo> SessionInfo = WeakSessionInfo.Pin();
+			if (!SessionInfo)
+			{
+				return FText::GetEmpty();
+			}
 
-	RecordingMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, LOCTEXT("RecordingMessage", "Recording..."));
+			static const FNumberFormattingOptions SecondsFormat = FNumberFormattingOptions()
+				.SetMinimumIntegralDigits(2)
+				.SetMinimumFractionalDigits(1)
+				.SetMaximumFractionalDigits(1)
+				.SetUseGrouping(false);
 
+			const float ElapsedTime = SessionInfo->LastKnownRecordingState.ElapsedTime;
+			const int32 Minutes = FMath::FloorToInt(ElapsedTime) / 60;
+			const float RemainingSecs = ElapsedTime - static_cast<float>(Minutes) * 60.f;
+			return FText::Format(LOCTEXT("RecordingMessageWithDuration", "Recording {0}:{1}"), FText::AsNumber(Minutes), FText::AsNumber(RemainingSecs, &SecondsFormat));
+		});
+
+		const FSlateBrush* IconBrush = StatusBarRecordingBrush != nullptr ? StatusBarRecordingBrush : StartRecordingBrush;
+		if (IconBrush != nullptr)
+		{
+			RecordingMessageHandle = StatusBarSubsystem->PushStatusBarMessage(
+				StatusBarID, 
+				RecordingText, 
+				TAttribute<FText>(),
+				TAttribute<const FSlateBrush*>(IconBrush),
+				FSlateColor(FLinearColor(1.f, 0.f, 0.f, 1.f))
+			);
+		}
+		else
+		{
+			RecordingMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, RecordingText);
+		}
+	}
+	
 	OnRecordingStarted.ExecuteIfBound(InSessionInfo);
 }
 
@@ -768,9 +835,7 @@ bool FRecordingControls::IsRecordingPossibleForSession(const TSharedPtr<FSession
 	// Do not allow start/stop recording if a trace-based debuggers is already recording in the current session
 	// AND it is not associated to the current debugger type (i.e., DebuggerId)
 	// OR it was not requested by the current application instance (e.g., multiple editors trying to debug the same remote process)
-	if (bWasRecording
-		&& (LastState.DebuggerId != DebuggerGuid
-			|| LastState.RequesterId != FApp::GetInstanceId()))
+	if (bWasRecording && (LastState.DebuggerId != DebuggerGuid || LastState.RequesterId != FApp::GetInstanceId()))
 	{
 		return false;
 	}
@@ -797,51 +862,142 @@ void FRecordingControls::AddToMenu(const FName ExistingMenu)
 		return;
 	}
 
-	FToolMenuSection& Section = ToolBar->AddSection("RecordingControls");
+	// Register the shared parent options menu that plugins can extend to hook into all debuggers
+	if (!UToolMenus::Get()->IsMenuRegistered(BaseRecordingOptionsMenuName))
+	{
+		UToolMenus::Get()->RegisterMenu(BaseRecordingOptionsMenuName);
+	}
 
+	const FRecordingControlsConfig Config = GetControlsConfig();
+	const FText RecordTooltipFormat = LOCTEXT("RecordButtonDesc", "Starts a recording and analysis for the current session, saving it directly to '{0}'");
+	FToolMenuSection& Section = ToolBar->FindOrAddSection("RecordingControls", FText::GetEmpty(), Config.SectionInsertPosition);
+
+	if (!Config.OptionsMenuName.IsNone())
+	{
+		Section.AddDynamicEntry("RecordButton", FNewToolMenuSectionDelegate::CreateSPLambda(this, [RecordingControls = this, RecordTooltipFormat](FToolMenuSection& InSection)
+			{
+				const FText StartTooltip = FText::Format(RecordTooltipFormat, FText::FromString(RecordingControls->GetSaveDirPath()));
+
+				FToolMenuEntry RecordEntry = FToolMenuEntry::InitToolBarButton(
+					"StartRecording",
+					FUIAction(
+						FExecuteAction::CreateLambda([RecordingControls]()
+						{
+							RecordingControls->ToggleRecordingState(RecordingControls->GetCurrentSessionInfo());
+						}),
+						FCanExecuteAction::CreateLambda([RecordingControls]()
+						{
+							return RecordingControls->IsRecordingToggleButtonEnabled();
+						})
+					),
+					FText::GetEmpty(),
+					TAttribute<FText>::CreateLambda([RecordingControls, StartTooltip]()
+					{
+						return RecordingControls->IsRecording()
+							? LOCTEXT("StopRecordButtonDesc", "Stop the current recording")
+							: StartTooltip;
+					})
+				);
+
+				// Custom ButtonContent so we still get the "stop" icon on hover.
+				RecordEntry.MakeCustomWidget = FNewToolMenuCustomWidget::CreateLambda([RecordingControls](const FToolMenuContext& MenuContext, const FToolMenuCustomWidgetContext& WidgetContext) -> TSharedRef<SWidget>
+					{
+						TSharedRef<SImage> Animation = SNew(SImage);
+						Animation->SetVisibility(EVisibility::Visible);
+
+						// Switch to stop-brush on hover while recording
+						Animation->SetImage(TAttribute<const FSlateBrush*>::CreateLambda([RecordingControls, Animation]() -> const FSlateBrush*
+							{
+								if (Animation->IsHovered() && RecordingControls->IsRecording())
+								{
+									return RecordingControls->StopRecordingBrush;
+								}
+								
+								return RecordingControls->StartRecordingBrush;
+							})
+						);
+
+						Animation->SetColorAndOpacity(MakeAttributeSPLambda(Animation, [RecordingControls, Animation]
+							{
+								// Pulse record button (and adjust style when showing stop icon on hover)
+								if (RecordingControls->IsRecording())
+								{
+									if (!RecordingControls->RecordingAnimation.IsPlaying())
+									{
+										RecordingControls->RecordingAnimation.Play(Animation, true);
+									}
+							
+									const bool bHovered = Animation->IsHovered();
+									const FLinearColor Color = bHovered ? FLinearColor::Red : FLinearColor::White;
+									
+									return FSlateColor(bHovered ? Color : Color.CopyWithNewOpacity(0.2f + 0.8f * RecordingControls->RecordingAnimation.GetLerp()));
+								}
+								
+								// Stop playing pulsing when not recording.
+								RecordingControls->RecordingAnimation.Pause();
+								
+								return FSlateColor::UseSubduedForeground();
+							})
+						);
+
+						return Animation;
+					});
+
+				InSection.AddEntry(RecordEntry);
+			})
+		);
+		
+		Section.AddDynamicEntry("RecordingOptionsEntry", FNewToolMenuSectionDelegate::CreateSPLambda(this, [RecordingControls = this, Config](FToolMenuSection& InSection)
+			{
+				FToolMenuEntry OptionsEntry = FToolMenuEntry::InitComboButton(
+					"RecordingOptions",
+					FUIAction(),
+					FOnGetContent::CreateLambda([Config]() -> TSharedRef<SWidget>
+					{
+						FToolMenuContext Context;
+						return UToolMenus::Get()->GenerateWidget(Config.OptionsMenuName, Context);
+					}),
+					FText::GetEmpty(),
+					LOCTEXT("RecordingOptionsTooltip", "Recording options"),
+					FSlateIcon(),
+					true
+				);
+				
+				InSection.AddEntry(OptionsEntry);
+			})
+		);
+	}
+	else
+	{
+		Section.AddDynamicEntry("RecordButton", FNewToolMenuSectionDelegate::CreateSPLambda(this, [RecordingControls = this, RecordTooltipFormat](FToolMenuSection& InSection)
+			{
+				const TSharedRef<SWidget> StartRecordingButton = SNew(SBox).Padding(4.0f, 0.0f)
+					[
+						RecordingControls->GenerateToggleRecordingStateButton(
+							FText::Format(RecordTooltipFormat, FText::FromString(RecordingControls->GetSaveDirPath()))
+						)
+					];
+
+				InSection.AddEntry(FToolMenuEntry::InitWidget("StartRecording", StartRecordingButton, FText::GetEmpty(), true, false));
+			})
+		);
+	}
+
+	// Session selector + remaining controls (always the same regardless of path)
 	Section.AddDynamicEntry("Controls", FNewToolMenuSectionDelegate::CreateSPLambda(this, [RecordingControls = this](FToolMenuSection& InSection)
 		{
-			const TSharedRef<SWidget> StartRecordingButton = SNew(SBox).Padding(4.0f, 0.0f)
-				[
-					RecordingControls->GenerateToggleRecordingStateButton(
-						FText::Format(LOCTEXT("RecordButtonDesc", "Starts a recording and analysis for the current session, saving it directly to '{0}'")
-							, FText::FromString(RecordingControls->GetSaveDirPath())))
-				];
 			const TSharedRef<SWidget> SessionsDropdown = SNew(SBox).Padding(4.0f, 0.0f)
 				[
 					RecordingControls->GenerateTargetSessionSelector()
 				];
 
-			const TSharedRef<SWidget> RecordingTime = RecordingControls->GenerateRecordingTimeTextBlock();
-
-			InSection.AddSeparator("RecordingControlsDivider");
-
-			InSection.AddEntry(
-				FToolMenuEntry::InitWidget(
-					"AvailableSessions",
-					SessionsDropdown,
-					FText::GetEmpty(),
-					false,
-					false
-				));
-
-			InSection.AddEntry(
-				FToolMenuEntry::InitWidget(
-					"StartRecording",
-					StartRecordingButton,
-					FText::GetEmpty(),
-					true,
-					false
-				));
-
-			InSection.AddEntry(
-				FToolMenuEntry::InitWidget(
-					"RecordingTime",
-					RecordingTime,
-					FText::GetEmpty(),
-					false,
-					false
-				));
+			InSection.AddEntry(FToolMenuEntry::InitWidget(
+				"AvailableSessions",
+				SessionsDropdown,
+				FText::GetEmpty(),
+				false,
+				false
+			));
 
 			RecordingControls->AddToMenuInternal(InSection);
 		}));

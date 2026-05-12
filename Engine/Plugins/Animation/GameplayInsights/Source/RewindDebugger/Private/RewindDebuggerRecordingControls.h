@@ -27,6 +27,8 @@ struct FDebuggerRecordingControls : TraceBasedDebuggers::FRecordingControls
 protected:
 	TSharedPtr<TraceBasedDebuggers::FSessionInfo> GetLocalSessionInfo() const;
 
+	virtual TraceBasedDebuggers::FRecordingControlsConfig GetControlsConfig() const override;
+	virtual TSharedRef<SWidget> GenerateTargetSessionSelector() override;
 	virtual void AddToMenuInternal(FToolMenuSection& InSection) override;
 	virtual FString GetSaveDirPath() const override;
 
@@ -43,6 +45,8 @@ protected:
 	virtual void OnToggleRecordingStateInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) override;
 	virtual void CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId) override;
 	virtual const TraceBasedDebuggers::FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() override;
+	
+	static const FName RecordingOptionsMenuName;
 };
 
 }

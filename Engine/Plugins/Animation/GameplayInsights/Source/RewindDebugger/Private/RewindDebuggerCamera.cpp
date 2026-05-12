@@ -24,47 +24,83 @@ FRewindDebuggerCamera::FRewindDebuggerCamera()
 {
 }
 
+FRewindDebuggerCamera::~FRewindDebuggerCamera()
+{
+	if (UToolMenus* Menus = UToolMenus::Get())
+	{
+		if (UToolMenu* Menu = Menus->FindMenu(FRewindDebuggerModule::MainToolBarName))
+		{
+			Menu->RemoveSection("CameraControls");
+		}
+	}
+}
+
 void FRewindDebuggerCamera::Initialize()
 {
-	UToolMenu* Menu = UToolMenus::Get()->FindMenu(FRewindDebuggerModule::MainMenuName);
+	UToolMenu* ToolBar = UToolMenus::Get()->ExtendMenu(FRewindDebuggerModule::MainToolBarName);
+	FToolMenuSection& Section = ToolBar->AddSection("CameraControls", FText::GetEmpty(), FToolMenuInsert("CategoriesControls", EToolMenuInsertType::Before));
 
-	Menu->AddSection("Camera Mode", LOCTEXT("Camera Mode","Camera Mode"));
-	Menu->AddMenuEntry("Camera Mode",
-			FToolMenuEntry::InitMenuEntry("CameraModeDisabled",
-				LOCTEXT("Camera Mode Disabled", "Disabled"),
-				FText(),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateRaw(this, &FRewindDebuggerCamera::SetCameraMode, ERewindDebuggerCameraMode::Disabled),
-					FCanExecuteAction(),
-					FGetActionCheckState::CreateLambda([this] { return CameraMode() == ERewindDebuggerCameraMode::Disabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; } )),
-				EUserInterfaceActionType::Check
-				)
-			);
+	Section.AddEntry(FToolMenuEntry::InitComboButton(
+		"CameraMode",
+		FUIAction(),
+		FNewToolMenuDelegate::CreateRaw(this, &FRewindDebuggerCamera::MakeCameraModeMenu),
+		TAttribute<FText>(),
+		LOCTEXT("CameraModeTooltip", "Choose how the viewport camera behaves during playback"),
+		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.Camera")
+	));
+}
 
-	Menu->AddMenuEntry("Camera Mode",
-			FToolMenuEntry::InitMenuEntry("CameraModeFollow",
-				LOCTEXT("Camera Mode Follow", "Follow Target Actor"),
-				FText(),
-				FSlateIcon(),
-				FUIAction( FExecuteAction::CreateRaw(this, &FRewindDebuggerCamera::SetCameraMode, ERewindDebuggerCameraMode::FollowTargetActor),
-					FCanExecuteAction(),
-					FGetActionCheckState::CreateLambda([this] { return CameraMode() == ERewindDebuggerCameraMode::FollowTargetActor ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; } )),
-				EUserInterfaceActionType::Check
-				)
-			);
+void FRewindDebuggerCamera::MakeCameraModeMenu(UToolMenu* InMenu)
+{
+	FToolMenuSection& Section = InMenu->FindOrAddSection("CameraMode", LOCTEXT("CameraModeLabel", "Camera Mode"));
 
-	Menu->AddMenuEntry("Camera Mode",
-			FToolMenuEntry::InitMenuEntry("CameraModeReplay",
-				LOCTEXT("Camera Mode Recorded", "Replay Recorded Camera"),
-				FText(),
-				FSlateIcon(),
-				FUIAction( FExecuteAction::CreateRaw(this, &FRewindDebuggerCamera::SetCameraMode, ERewindDebuggerCameraMode::Replay),
-					FCanExecuteAction(),
-					FGetActionCheckState::CreateLambda([this] { return CameraMode() == ERewindDebuggerCameraMode::Replay ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; } )),
-				EUserInterfaceActionType::Check
-				)
-			);
+	Section.AddEntry(FToolMenuEntry::InitMenuEntry("CameraModeDisabled",
+		LOCTEXT("Camera Mode Disabled", "Disabled"),
+		LOCTEXT("CameraModeDisabledTooltip", "Camera moves freely, no automatic tracking"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &FRewindDebuggerCamera::SetCameraMode, ERewindDebuggerCameraMode::Disabled),
+			FCanExecuteAction(),
+			FGetActionCheckState::CreateLambda([this]
+				{
+					return CameraMode() == ERewindDebuggerCameraMode::Disabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				}
+			)
+		),
+		EUserInterfaceActionType::Check
+	));
+
+	Section.AddEntry(FToolMenuEntry::InitMenuEntry("CameraModeFollow",
+		LOCTEXT("Camera Mode Follow", "Follow Target Actor"),
+		LOCTEXT("CameraModeFollowTooltip", "Camera offset stays fixed relative to the selected actor as it moves through the recording"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &FRewindDebuggerCamera::SetCameraMode, ERewindDebuggerCameraMode::FollowTargetActor),
+			FCanExecuteAction(),
+			FGetActionCheckState::CreateLambda([this]
+				{
+					return CameraMode() == ERewindDebuggerCameraMode::FollowTargetActor ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				}
+			)
+		),
+		EUserInterfaceActionType::Check
+	));
+
+	Section.AddEntry(FToolMenuEntry::InitMenuEntry("CameraModeReplay",
+		LOCTEXT("Camera Mode Recorded", "Replay Recorded Camera"),
+		LOCTEXT("CameraModeReplayTooltip", "Locks the viewport to the recorded in-game camera, replaying its exact position and rotation"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &FRewindDebuggerCamera::SetCameraMode, ERewindDebuggerCameraMode::Replay),
+			FCanExecuteAction(),
+			FGetActionCheckState::CreateLambda([this]
+				{
+					return CameraMode() == ERewindDebuggerCameraMode::Replay ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				}
+			)
+		),
+		EUserInterfaceActionType::Check
+	));
 }
 
 ERewindDebuggerCameraMode FRewindDebuggerCamera::CameraMode() const

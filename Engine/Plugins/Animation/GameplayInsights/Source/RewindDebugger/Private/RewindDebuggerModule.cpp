@@ -27,10 +27,11 @@
 
 const FName FRewindDebuggerModule::MainTabName("RewindDebugger2");
 const FName FRewindDebuggerModule::DetailsTabName("RewindDebuggerDetails2");
-const FName FRewindDebuggerModule::MainMenuName("RewindDebugger.MainMenu");
 const FName FRewindDebuggerModule::TrackContextMenuName("RewindDebugger.TrackContextMenu");
 const FName FRewindDebuggerModule::MainToolBarName = FName("RewindDebugger.ToolBar");
 const FName FRewindDebuggerModule::RightToolBarName = FName("RewindDebugger.RightToolBar");
+const FName FRewindDebuggerModule::CategoriesMenuName = FName("RewindDebugger.CategoriesMenu");
+const FName FRewindDebuggerModule::PreviewMenuName = FName("RewindDebugger.PreviewMenu");
 const FName FRewindDebuggerModule::MainStatusBarName = FName("RewindDebugger.StatusBar");
 
 #include "TraceServices/ModuleService.h"
@@ -53,6 +54,11 @@ FName FRewindDebuggerModule::GetDetailsTabName() const
 FName FRewindDebuggerModule::GetMainToolbarName() const
 {
 	return MainToolBarName;
+}
+
+FName FRewindDebuggerModule::GetPreviewMenuName() const
+{
+	return PreviewMenuName;
 }
 
 TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerDetailsTab(const FSpawnTabArgs& SpawnTabArgs)
@@ -176,12 +182,6 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 							FIsActionChecked(),
 							FIsActionButtonVisible());
 
-	CommandList->MapAction(Commands.AttachToSession,
-							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::AttachToSession),
-							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanOpenTrace),
-							FIsActionChecked(),
-							FIsActionButtonVisible());
-
 	CommandList->MapAction(Commands.ClearAnalysis,
 							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ClearAnalysis),
 							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanClearAnalysis),
@@ -259,8 +259,8 @@ void FRewindDebuggerModule::StartupModule()
 		, /*SaveDirectorySubPathInUserDir*/TEXT("RewindDebugger"));
 #endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS && WITH_TRACE_BASED_DEBUGGERS
 
-	UToolMenus::Get()->RegisterMenu(MainMenuName);
 	UToolMenus::Get()->RegisterMenu(TrackContextMenuName);
+	UToolMenus::Get()->RegisterMenu(CategoriesMenuName);
 
 	FRewindDebuggerStyle::Initialize();
 	FRewindDebuggerCommands::Register();
