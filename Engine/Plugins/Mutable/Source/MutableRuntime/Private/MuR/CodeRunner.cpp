@@ -7516,7 +7516,7 @@ namespace UE::Mutable::Private
 								NewSkeletalMesh->LODHysteresis = Program.ConstantFloatLists[Args.LODHysteresis];
 								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
 								NewSkeletalMesh->bAllowCPUAccess = Program.ConstantBoolLists[Args.bAllowCPUAccess];
-								
+								NewSkeletalMesh->Name = Program.ConstantNames[Args.Name];
 								
 								MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMerge);
 

@@ -1695,13 +1695,17 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		USkeletalMesh* SkeletalMesh = nullptr;
 		{
-			const uint32 SkeletalMeshHash = UE::Mutable::Private::GetTypeHashPersistent(Component->SkeletalMeshId);
-			FString SkeletalMeshName = FString::Printf(TEXT("SK_%s_%s_h%lu"), *CustomizableObject->GetName(), *ComponentName.ToString(), SkeletalMeshHash);
-
-#if WITH_EDITOR
-			if (Context->bBake)
+			FString SkeletalMeshName;
+			
+			if (!Context->bBake)
 			{
-				SkeletalMeshName = FBakingConfiguration::BakedResourcePrefix + SkeletalMeshName;
+				SkeletalMeshName = *Component->SkeletalMesh->Name.ToString();
+			}
+#if WITH_EDITOR
+			else
+			{
+				const uint32 SkeletalMeshHash = UE::Mutable::Private::GetTypeHashPersistent(Component->SkeletalMeshId);
+				SkeletalMeshName = FString::Printf(TEXT("%sSK_%s_%s_h%lu"), *FBakingConfiguration::BakedResourcePrefix, *CustomizableObject->GetName(), *ComponentName.ToString(), SkeletalMeshHash);
 			}
 #endif
 
