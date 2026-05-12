@@ -260,9 +260,22 @@ int32 GetPortFromNetDriver(FName InstanceName)
 			if (Colon != INDEX_NONE)
 			{
 				FString PortStr = AddressStr.Mid(Colon + 1);
-				if (!PortStr.IsEmpty())
+				// Require fully-numeric trailing token: rejects non-IP addresses like EOS:<PUID> where Atoi would consume hex-prefix digits and yield a bogus port.
+				if (PortStr.IsNumeric())
 				{
-					Port = FCString::Atoi(*PortStr);
+					const int32 ParsedPort = FCString::Atoi(*PortStr);
+					if (ParsedPort >= 0 && ParsedPort <= MAX_uint16)
+					{
+						Port = ParsedPort;
+					}
+					else
+					{
+						UE_LOGF(LogOnline, Verbose, "GetPortFromNetDriver: parsed port %d from address '%ls' is out of range [0, %u]; returning 0.", ParsedPort, *AddressStr, MAX_uint16);
+					}
+				}
+				else
+				{
+					UE_LOGF(LogOnline, Verbose, "GetPortFromNetDriver: trailing token '%ls' from address '%ls' is not numeric; returning 0.", *PortStr, *AddressStr);
 				}
 			}
 		}
@@ -318,15 +331,22 @@ uint64 GetBaseVoiceChatTeamId(const UWorld* World)
 
 			bool bIsValid = false;
 			LocalAddr->SetIp(*AddressStr, bIsValid);
+
+			uint32 OutAddr = 0;
 			if (bIsValid)
 			{
-				uint32 OutAddr = 0;
 				LocalAddr->GetIp(OutAddr);
-				const uint32 ProcId = FPlatformProcess::GetCurrentProcessId();
-				// <32bit IP Addr> | <EmptySpace> | <24bit ProcessId>
-				VoiceChatIdBase = ((static_cast<uint64>(OutAddr) << 32) & 0xFFFFFFFF00000000);
-				VoiceChatIdBase |= (ProcId & 0x0000000000FFFFFF);
 			}
+			else
+			{
+				// Address is not parseable as IP (e.g. EOS:<PUID>); hash it for a deterministic per-host base id.
+				OutAddr = GetTypeHash(AddressStr);
+			}
+
+			const uint32 ProcId = FPlatformProcess::GetCurrentProcessId();
+			// Layout: bits 32..63 = IP-or-address-hash | bits 24..31 = reserved for TeamIndex (filled in by GetVoiceChatTeamId) | bits 0..23 = ProcessId
+			VoiceChatIdBase = ((static_cast<uint64>(OutAddr) << 32) & 0xFFFFFFFF00000000);
+			VoiceChatIdBase |= (ProcId & 0x0000000000FFFFFF);
 		}
 	}
 

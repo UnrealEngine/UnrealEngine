@@ -74,8 +74,12 @@ void FSessionLAN::Initialize()
 		OwnerInternetAddr->SetIp(0x7f000001); // 127.0.0.1
 	}
 
-	// Now set the port that was configured
-	OwnerInternetAddr->SetPort(GetPortFromNetDriver(NAME_None));
+	// Guard SetPort with IsPortValid: GetPortFromNetDriver can return out-of-range values for non-IP addresses (e.g. EOS:<PUID>).
+	const int32 NetDriverPort = GetPortFromNetDriver(NAME_None);
+	if (OwnerInternetAddr->IsPortValid(NetDriverPort))
+	{
+		OwnerInternetAddr->SetPort(NetDriverPort);
+	}
 
 	if (OwnerInternetAddr->GetPort() == 0)
 	{

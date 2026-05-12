@@ -29,9 +29,13 @@ FLobbyNull::FLobbyNull()
 		HostAddr->SetIp(0x7f000001);	// 127.0.0.1
 	}
 
-	// Now set the port that was configured
-	HostAddr->SetPort(GetPortFromNetDriver(NAME_None));
-	
+	// Guard SetPort with IsPortValid: GetPortFromNetDriver can return out-of-range values for non-IP addresses (e.g. EOS:<PUID>).
+	const int32 NetDriverPort = GetPortFromNetDriver(NAME_None);
+	if (HostAddr->IsPortValid(NetDriverPort))
+	{
+		HostAddr->SetPort(NetDriverPort);
+	}
+
 	if (HostAddr->GetPort() == 0)
 	{
 		HostAddr->SetPort(7777); // temp workaround

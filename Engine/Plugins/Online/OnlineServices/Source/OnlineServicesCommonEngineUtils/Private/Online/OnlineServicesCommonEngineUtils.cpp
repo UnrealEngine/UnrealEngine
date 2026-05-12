@@ -2,6 +2,7 @@
 
 #include "Online/OnlineServicesCommonEngineUtils.h"
 #include "Online/CoreOnline.h"
+#include "Online/OnlineServicesLog.h"
 
 #if WITH_ENGINE
 #include "Engine/GameEngine.h"
@@ -50,9 +51,22 @@ int32 GetPortFromNetDriver(FName InstanceName)
 			if (Colon != INDEX_NONE)
 			{
 				FString PortStr = AddressStr.Mid(Colon + 1);
-				if (!PortStr.IsEmpty())
+				// Require fully-numeric trailing token: rejects non-IP addresses like EOS:<PUID> where Atoi would consume hex-prefix digits and yield a bogus port.
+				if (PortStr.IsNumeric())
 				{
-					Port = FCString::Atoi(*PortStr);
+					const int32 ParsedPort = FCString::Atoi(*PortStr);
+					if (ParsedPort >= 0 && ParsedPort <= MAX_uint16)
+					{
+						Port = ParsedPort;
+					}
+					else
+					{
+						UE_LOGF(LogOnlineServices, Verbose, "GetPortFromNetDriver: parsed port %d from address '%ls' is out of range [0, %u]; returning 0.", ParsedPort, *AddressStr, MAX_uint16);
+					}
+				}
+				else
+				{
+					UE_LOGF(LogOnlineServices, Verbose, "GetPortFromNetDriver: trailing token '%ls' from address '%ls' is not numeric; returning 0.", *PortStr, *AddressStr);
 				}
 			}
 		}
