@@ -33,6 +33,18 @@ namespace Private
                 TIsBitwiseConstructible<ToElementType, FromElementType>::Value  // ... the element type of the source container must be bitwise constructible from the element type in the destination container
             );
     };
+
+    template <typename Type, typename = void>
+    struct TLessThanComparable
+    {
+        static constexpr bool Value = false;
+    };
+
+    template <typename Type>
+    struct TLessThanComparable<Type, std::void_t<decltype(std::declval<const Type&>() < std::declval<const Type&>())>>
+    {
+        static constexpr bool Value = std::is_convertible_v<decltype(std::declval<const Type&>() < std::declval<const Type&>()), bool>;
+    };
 }
 
 /**
@@ -861,6 +873,47 @@ public:
     bool operator!=(const TArrayG& OtherArray) const
     {
         return !(*this == OtherArray);
+    }
+
+    /**
+     * Less than operator.
+     *
+     * @param OtherArray Array to compare.
+     * @returns True if this array is less than OtherArray. False otherwise.
+     */
+    bool operator<(const TArrayG& OtherArray) const
+        requires (Private::TLessThanComparable<InElementType>::Value)
+    {
+        const int32_t MyNum = (*this).Num();
+        const int32_t OtherNum = OtherArray.Num();
+
+        if (MyNum < OtherNum)
+        {
+            return true;
+        }
+        else if (OtherNum < MyNum)
+        {
+            return false;
+        }
+        else
+        {
+            for (int32_t Index = 0; Index < MyNum; Index++)
+            {
+                const InElementType& MyElement = (*this)[Index];
+                const InElementType& OtherElement = OtherArray[Index];
+
+                if (MyElement < OtherElement)
+                {
+                    return true;
+                }
+                else if (OtherElement < MyElement)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
