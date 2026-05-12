@@ -6,6 +6,7 @@
 
 #include "PCGCommon.h"
 
+enum class EPCGPinDirection : uint8;
 struct FOverlayBrushInfo;
 
 class UPCGEditorGraphNodeBase;
@@ -17,7 +18,6 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UPCGEditorGraphNodeBase* InNode);
-	void CreateAddPinButtonWidget();
 
 	//~ Begin SGraphNode Interface
 	virtual void UpdateGraphNode() override;
@@ -47,6 +47,11 @@ protected:
 	virtual bool UsesInspectBrush() const;
 	/** Will add the debug brush to the node. */
 	virtual bool UsesDebugBrush() const;
+
+	void CreateDynamicPinButton(EPCGPinDirection Direction);
+	FReply OnAddDynamicPin(EPCGPinDirection Direction);
+	EVisibility IsDynamicPinButtonVisible(EPCGPinDirection Direction) const;
+	void OnRequestPinRename(UEdGraphPin* InPin);
 
 private:
 	FLinearColor GetGridLabelColor(uint32 NodeGrid) const;

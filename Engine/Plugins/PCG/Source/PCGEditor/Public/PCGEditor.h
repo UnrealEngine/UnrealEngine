@@ -517,10 +517,10 @@ private:
 	/** Whether we can collapse nodes in a subgraph */
 	bool CanCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph) const;
 
-	/** User is attempting to add a dynamic source pin to a node */
-	void OnAddDynamicInputPin();
-	/** Whether the user can add a dynamic source pin to a node */
-	bool CanAddDynamicInputPin() const;
+	/** User is attempting to add a dynamic pin in the given direction to a node. */
+	void OnAddDynamicPin(EPCGPinDirection Direction);
+	/** Returns true if the user can add a dynamic pin in the given direction to the selected node. */
+	bool CanAddDynamicPin(EPCGPinDirection Direction) const;
 
 	/** User is attempting to rename a node */
 	void OnRenameNode();

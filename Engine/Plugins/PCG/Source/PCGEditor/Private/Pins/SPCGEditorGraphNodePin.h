@@ -4,6 +4,7 @@
 
 #include "SGraphPin.h"
 
+class SInlineEditableTextBlock;
 class UPCGPin;
 class UPCGNode;
 
@@ -16,12 +17,14 @@ public:
 		, _SideToSideMargin(5.0f)
 		, _UsePinColorForText(false)
 		, _ShowLabel(true)
+		, _IsRenameable(false)
 	{}
 
 	SLATE_ARGUMENT(FName, PinLabelStyle)
 	SLATE_ARGUMENT(float, SideToSideMargin)
 	SLATE_ARGUMENT(bool, UsePinColorForText)
 	SLATE_ARGUMENT(bool, ShowLabel)
+	SLATE_ARGUMENT(bool, IsRenameable)
 
 	SLATE_END_ARGS()
 
@@ -35,6 +38,9 @@ public:
 	/** Whether pin is required to be connected for execution. */
 	bool ShouldDisplayAsRequiredForExecution() const;
 
+	/** Enters inline edit mode on the pin label. Only valid for renameable dynamic pins. */
+	void EnterLabelEditMode();
+
 protected:
 	/** Sets pin default value inside a scoped transaction if the value changed. Returns true if the value was set. */
 	bool SetPinDefaultValue(const FString& NewValue);
@@ -44,4 +50,9 @@ protected:
 private:
 	void ApplyUnusedPinStyle(FSlateColor& InOutColor) const;
 	void GetPCGNodeAndPin(const UPCGNode*& OutNode, const UPCGPin*& OutPin) const;
+
+	bool OnVerifyPinLabelChanged(const FText& InText, FText& OutErrorMessage);
+	void OnPinLabelCommitted(const FText& InText, ETextCommit::Type CommitType);
+
+	TSharedPtr<SInlineEditableTextBlock> InlineEditableLabel;
 };

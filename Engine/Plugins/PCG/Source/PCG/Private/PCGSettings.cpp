@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGCustomVersion.h"
+#include "PCGDynamicPins.h"
 #include "PCGEdge.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
@@ -1055,12 +1056,15 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return LegacyResult;
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	if (HasDynamicPins() && InPin->IsOutputPin())
+
+	// @todo_pcg: investigate the nodes that still rely on this fallback (i.e. CustomHLSL kernels) and migrate them to IPCGDynamicPinsProvider.
+	// IPCGDynamicPinsProvider implementers store explicit pin types in their containers, so use the declared type directly.
+	// Other HasDynamicPins() nodes need their output type inferred from the first input pin's incident edges.
+	if (HasDynamicPins() && InPin->IsOutputPin() && !GetClass()->ImplementsInterface(UPCGDynamicPinsProvider::StaticClass()))
 	{
 		const UPCGNode* Node = Cast<const UPCGNode>(GetOuter());
 		const UPCGPin* FirstPin = Node && !Node->GetInputPins().IsEmpty() ? Node->GetInputPins()[0] : nullptr;
-		
+
 		if (FirstPin != nullptr && !FirstPin->Properties.IsAdvancedPin() && !FirstPin->Properties.IsDatalessPin())
 		{
 			const FPCGDataTypeIdentifier InputTypeUnion = GetTypeUnionIDOfIncidentEdges(FirstPin->Properties.Label);

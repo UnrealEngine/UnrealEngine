@@ -40,6 +40,14 @@ enum class EPCGPinStatus : uint8
 	OverrideOrUserParam UMETA(Hidden)
 };
 
+// Alternative to EEdGraphPinDirection which is an EdGraph dependency, which Runtime PCG avoids.
+UENUM()
+enum class EPCGPinDirection : uint8
+{
+	Input,
+	Output
+};
+
 USTRUCT(BlueprintType, meta=(HasNativeBreak="/Script/PCG.PCGBlueprintPinHelpers.BreakPinProperty", HasNativeMake="/Script/PCG.PCGBlueprintPinHelpers.MakePinProperty"))
 struct FPCGPinProperties
 {
