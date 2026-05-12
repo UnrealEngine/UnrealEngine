@@ -777,6 +777,7 @@ class UAnimBankData : public UTransformProviderData
 
 public:
 	virtual bool IsEnabled() const override;
+	virtual bool IsGpuOnly() const override { return true; }
 	virtual const FGuid& GetTransformProviderID() const override;
 	virtual uint32 GetUniqueAnimationCount() const override;
 	virtual bool UsesSkeletonBatching() const override;

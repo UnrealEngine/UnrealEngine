@@ -34,6 +34,7 @@
 #include "LevelInstance/LevelInstanceEditorInstanceActor.h"
 #include "LevelInstance/LevelInstanceEditorPivotInterface.h"
 #include "ActorEditorUtils.h"
+#include "Animation/AnimBank.h"
 #include "Animation/AnimInstance.h"
 #include "Selection.h"
 #include "FastGeoContainer.h"
@@ -1391,15 +1392,23 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 
 	if (UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent = Cast<UInstancedSkinnedMeshComponent>(PrimitiveComponent))
 	{
-		const UTransformProviderData* TransformProvider = InstancedSkinnedMeshComponent->GetTransformProvider();
-		if (TransformProvider != nullptr && TransformProvider->IsEnabled())
-		{
-			return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Instanced skinned mesh component %s is animated"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
-		}
+		// FastGeo accepts static-pose ISKMCs and ISKMCs driven by a GPU-only TransformProvider
+		// (UTransformProviderData::IsGpuOnly() == true). CPU-driven providers are rejected because
+		// the cell transformer drops the owning component's game-thread tick.
+		//
+		// Note: ISKMC is structurally GPU-driven - FInstancedSkinnedMeshSceneProxyDesc::CreateMeshObject
+		// only returns Nanite/Static/GPUSkin mesh objects, never CPU skin. The platform-specific dispatch
+		// between Nanite and GPU-skin happens at runtime, so we deliberately don't gate on Nanite here.
 
 		if (InstancedSkinnedMeshComponent->GetInstanceCount() == 0)
 		{
 			return { EFastGeoTransform::Discard, [PrimitiveComponent] { return FString::Printf(TEXT("Instanced skinned mesh component %s has no instances"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		}
+
+		const UTransformProviderData* TransformProvider = InstancedSkinnedMeshComponent->GetTransformProvider();
+		if (TransformProvider && TransformProvider->IsEnabled() && !TransformProvider->IsGpuOnly())
+		{
+			return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Instanced skinned mesh component %s uses a CPU-driven TransformProvider (only GPU-only providers are supported by FastGeo)"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
 		}
 	}
 

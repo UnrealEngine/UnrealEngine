@@ -40,9 +40,11 @@ protected:
 	//~ Begin FFastGeoSkinnedMeshComponentBase interface
 	virtual FSkinnedMeshSceneProxyDesc& GetSkinnedMeshSceneProxyDesc() override { return SceneProxyDesc; }
 	virtual const FSkinnedMeshSceneProxyDesc& GetSkinnedMeshSceneProxyDesc() const override { return SceneProxyDesc; }
-	virtual void UpdateSkinning() override {}
 	virtual FSkeletalMeshObject* CreateMeshObject() override;
 	virtual FPrimitiveSceneProxy* AllocateSceneProxy() override;
+	// FInstancedSkeletalMeshObject::Update consumes only LODIndex; skinning runs GPU-side through
+	// the AnimBank scene-extension proxy (or static-pose path), so we skip the ref-pose fill.
+	virtual void UpdateSkinning() override;
 
 	int32 GetInstanceCount() const
 	{
@@ -51,7 +53,7 @@ protected:
 
 	UTransformProviderData* GetTransformProvider() const
 	{
-		return nullptr;
+		return SceneProxyDesc.TransformProvider;
 	}
 	//~ End FFastGeoSkinnedMeshComponentBase interface
 
