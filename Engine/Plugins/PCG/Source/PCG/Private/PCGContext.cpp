@@ -672,6 +672,12 @@ void FPCGContext::InitializeGraphExecutor(FPCGContext* InContext)
 
 bool FPCGContext::IsCacheEnabled()
 {
+	IPCGGraphExecutionSource* Source = ExecutionSource.IsValid() ? ExecutionSource.Get() : nullptr;
+	if (Source && !Source->GetExecutionState().IsCacheEnabled())
+	{
+		return false;
+	}
+
 	TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin();
 	return Executor && Executor->GetCache().IsEnabled();
 }

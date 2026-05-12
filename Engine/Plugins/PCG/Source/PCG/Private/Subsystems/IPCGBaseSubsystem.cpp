@@ -321,6 +321,9 @@ void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InEx
 		{
 			ManagedResourceContainerHelper.ForgetAll();
 		}
+
+		// Marks the source in such a way that it will be removed from the PCG editor.
+		ExecutionSource->MarkAsGarbage();
 	}
 #endif // WITH_EDITOR
 }

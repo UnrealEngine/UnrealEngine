@@ -176,6 +176,9 @@ public:
 	/** Get the immutable data container from the execution source. */
 	virtual const FPCGSourceDataContainer* GetSourceDataContainer() const { return nullptr; }
 
+	/** Whether this execution source uses the graph cache. */
+	virtual bool IsCacheEnabled() const { return true; }
+
 #if WITH_EDITOR
 	/** Returns the FExtraCapture object for this ExecutionState */
 	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const = 0;
@@ -224,6 +227,9 @@ public:
 
 	/** Whether this execution source has been generated at any point during this editor session. */
 	virtual bool WasGeneratedThisSession() const { return false; }
+
+	/** Whether this execution source will create scoped transaction around operations that impact the world/data. */
+	virtual bool UseTransactions() const { return false; }
 #endif // WITH_EDITOR
 
 	/** If this is a local execution source returns the original execution source, otherwise returns self. */
