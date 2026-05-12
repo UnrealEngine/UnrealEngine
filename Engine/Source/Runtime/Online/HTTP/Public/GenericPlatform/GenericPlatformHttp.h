@@ -208,7 +208,6 @@ public:
 	 */
 	static HTTP_API bool IsOperatingSystemProxyInformationSupported();
 
-protected:
 	/**
 	 * Internal helper that checks command-line and INI config for a proxy address.
 	 * Returns the proxy if found (set), or unset if neither cmdline nor INI has a proxy.
@@ -218,7 +217,6 @@ protected:
 	 */
 	static HTTP_API TOptional<FString> GetProxyAddressFromConfig();
 
-public:
 	/**
 	 * Helper function for checking if a byte array is in URL encoded format.
 	 */
