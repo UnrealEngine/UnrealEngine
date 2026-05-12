@@ -2512,7 +2512,8 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 		}
 		else // No valid frame found
 		{
-			ValidFrame = bResimIncompleteHistory ? RequestedFrame : INDEX_NONE;
+			// Clamp the incomplete-history fallback, if outside of rewind history return an invalid resim frame (INDEX_NONE)
+			ValidFrame = (bResimIncompleteHistory && IsFrameWithinRewindHistory(RequestedFrame)) ? RequestedFrame : INDEX_NONE;
 
 			// If we can't perform a resim, clear bNeedsResim flags on dirty physics objects, else they will get cleared during AdvanceFrame if we are resimulating
 			for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
