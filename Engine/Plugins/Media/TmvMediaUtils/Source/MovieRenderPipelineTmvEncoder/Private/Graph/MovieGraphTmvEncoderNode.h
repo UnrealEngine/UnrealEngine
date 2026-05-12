@@ -195,11 +195,11 @@ public:
 	// --- Color Management ---
 
 	/** Specify the destination color space. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Color Management", meta = (EditCondition = "bOverride_DestinationColorSpace"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Color Management", meta = (EditCondition = "bOverride_DestinationColorSpace", ValidEnumValues = "TCS_sRGB, TCS_Rec2020"))
 	ETextureColorSpace DestinationColorSpace = ETextureColorSpace::TCS_sRGB;
 
 	/** Specify the destination color encoding. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Color Management", meta = (EditCondition = "bOverride_DestinationEncoding"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Color Management", meta = (EditCondition = "bOverride_DestinationEncoding", ValidEnumValues = "Linear, sRGB, ST2084, SLog3, HLG"))
 	ETmvMediaEncoderEncoding DestinationEncoding = ETmvMediaEncoderEncoding::sRGB;
 
 	/** Reference-white standard used to scale UE scene-linear 1.0 to diffuse white. */

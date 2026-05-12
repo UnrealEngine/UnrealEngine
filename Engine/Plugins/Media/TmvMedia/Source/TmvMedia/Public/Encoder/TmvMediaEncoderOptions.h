@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Engine/TextureDefines.h"
 #include "UObject/NameTypes.h"
 
@@ -98,6 +99,16 @@ struct FTmvMediaEncoderOptions
 
 	/** Returns the FOURCC sample entry format identifying the codec (e.g. 'apv1'). Used for container muxing. */
 	virtual uint32 GetCodecFourCC() const { return 0; }
+
+	/**
+	 * Returns the destination color spaces supported by this encoder. An empty array means all values are allowed.
+	 */
+	virtual void GetSupportedDestinationColorSpaces(TArray<ETextureColorSpace>& OutSupportedColorSpaces) const {}
+
+	/**
+	 * Returns the destination encodings (transfer functions) supported by this encoder. An empty array means all values are allowed.
+	 */
+	virtual void GetSupportedDestinationEncodings(TArray<ETmvMediaEncoderEncoding>& OutSupportedEncodings) const {}
 
 	virtual ~FTmvMediaEncoderOptions() = default;
 

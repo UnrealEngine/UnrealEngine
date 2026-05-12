@@ -3,6 +3,7 @@
 #include "STmvMediaTranscoderJobDetails.h"
 
 #include "Customizations/TmvMediaDirectoryPathCustomization.h"
+#include "Customizations/TmvMediaEncoderOptionsEnumCustomization.h"
 #include "Customizations/TmvMediaFilePathCustomization.h"
 #include "Customizations/TmvMediaMuxerSettingsCustomization.h"
 #include "DetailLayoutBuilder.h"
@@ -298,7 +299,22 @@ void STmvMediaTranscoderJobDetails::RefreshEncoderOptionsDetailsView()
 	if (!EncoderDetailsView)
 	{
 		EncoderDetailsView = UE::TmvMediaEditor::Transcode::CreateStructureDetailView(StructProvider, this);
-		if (!EncoderDetailsView)
+		if (EncoderDetailsView && EncoderDetailsView->GetDetailsView())
+		{
+			// Filter the DestinationColorSpace / DestinationEncoding dropdowns to the values the active encoder
+			// can actually produce (queried via FTmvMediaEncoderOptions virtuals). The identifier scopes the
+			// customization to those two property names only, so other enum uses in the view are unaffected.
+			const TSharedRef<FTmvMediaEncoderOptionsEnumIdentifier> Identifier = MakeShared<FTmvMediaEncoderOptionsEnumIdentifier>();
+			EncoderDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(
+				TEXT("ETextureColorSpace"),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTmvMediaEncoderOptionsEnumCustomization::MakeInstance),
+				Identifier);
+			EncoderDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(
+				TEXT("ETmvMediaEncoderEncoding"),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTmvMediaEncoderOptionsEnumCustomization::MakeInstance),
+				Identifier);
+		}
+		else
 		{
 			UE_LOGF(LogTmvMediaEditor, Error, "Failed to create encoder options detail view.");
 		}
