@@ -170,12 +170,6 @@ public:
 	}
 	UE_API void SetFalloffDistance(float InFalloffDistance);
 
-	float GetFalloffPlateauRatio() const
-	{
-		return FalloffPlateauRatio;
-	}
-	UE_API void SetFalloffPlateauRatio(float InFalloffPlateauRatio);
-
 	float GetSplinePolygonErrorTolerance() const
 	{
 		return SplinePolygonErrorTolerance;
@@ -252,18 +246,27 @@ private:
 	float FalloffDistance = 50.f;
 
 	/**
-	* Fraction of the total falloff distance that is a flat plateau of full influence before the falloff begins.
-	* At 0, the full distance is falloff (triangular profile). At 0.5, half is plateau and half is falloff (trapezoid).
-	* At 1.0, the entire distance is full influence with a hard edge (rectangular profile).
-	*/
-	UPROPERTY(EditAnywhere, Category = "Coverage", meta = (UIMin = 0, UIMax = 1, ClampMin = 0, ClampMax = 1))
-	float FalloffPlateauRatio = 0.0f;
-
-	/**
 	* When true, the scale Y values along the spline are multiplied by FalloffDistance to get the final falloff distance to use.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Coverage", meta = (DisplayName = "Spline Scale for Falloff"))
 	bool bUseSplineScaleForFalloff = true;
+
+	/**
+	* Distance from the spline that remains at full influence before the falloff begins.
+	* At 0, the falloff starts immediately at the spline (triangular profile).
+	* Values greater than 0 create a flat plateau of that width, followed by the falloff region (trapezoid profile).
+	*/
+	UPROPERTY(EditAnywhere, Category = "Coverage", meta = (UIMin = 0, UIMax = 1500, ClampMin = 0))
+	float PlateauDistance = 0.0f;
+
+	/**
+	* When true, the scale Y values along the spline are multiplied by PlateauDistance to get the final plateau distance to use.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Coverage", meta = (DisplayName = "Spline Scale for Plateau"))
+	bool bUseSplineScaleForPlateau = false;
+
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use PlateauDistance instead"))
+	float FalloffPlateauRatio = 0.0f;
 
 	/**
 	* When true, closed splines get meshed to create a plateau. When false, they continue to operate like open
