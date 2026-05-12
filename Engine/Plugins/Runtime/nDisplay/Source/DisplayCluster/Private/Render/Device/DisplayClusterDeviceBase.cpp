@@ -24,6 +24,7 @@
 #include "HAL/IConsoleManager.h"
 
 #include "RHIStaticStates.h"
+#include "RenderGraphUtils.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/SlateViewportProvider.h"
 #include "Framework/Application/SlateApplication.h"
@@ -415,7 +416,17 @@ void FDisplayClusterDeviceBase::RenderTexture_RenderThread(class FRDGBuilder& Gr
 	// Allow custom GUI related jobs to be done first. After that, we'll use the texture it returns (can be the same).
 	SrcTexture = FDisplayClusterGuiLayerController::Get().ProcessFinalTexture_RenderThread(GraphBuilder, SrcTexture);
 
-	AddCopyTexturePass(GraphBuilder, SrcTexture, BackBuffer, CopyInfo);
+	if (SrcTexture->Desc.Format != BackBuffer->Desc.Format)
+	{
+		// If formats differ on Vulkan this requires an explicit conversion (e.g. A2B10G10R10 src vs RGBA8 backbuffer on Vulkan)
+		FRDGDrawTextureInfo DrawInfo;
+		DrawInfo.Size = FIntPoint(CopyInfo.Size.X, CopyInfo.Size.Y);
+		AddDrawTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), SrcTexture, BackBuffer, DrawInfo);
+	}
+	else
+	{
+		AddCopyTexturePass(GraphBuilder, SrcTexture, BackBuffer, CopyInfo);
+	}
 
 	if (RenderFrameMode == EDisplayClusterRenderFrameMode::Stereo)
 	{
