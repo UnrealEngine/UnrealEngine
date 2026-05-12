@@ -2515,8 +2515,8 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 			continue;
 		}
 
-#if IS_MONOLITHIC
-		// In monolithic builds, if the plugin is optional, and any modules are not compiled in this build, do not load it. This makes content compiled with plugins enabled compatible with builds where they are disabled.
+#if IS_MONOLITHIC || UE_MERGED_MODULES
+		// In monolithic or merged-modular builds, if the plugin is optional, and any modules are not compiled in this build, do not load it. This makes content compiled with plugins enabled compatible with builds where they are disabled.
 		if (Reference.bOptional)
 		{
 			bool bAllModulesAvailable = true;
@@ -2535,7 +2535,7 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 				continue;
 			}
 		}
-#endif // IS_MONOLITHIC
+#endif // IS_MONOLITHIC || UE_MERGED_MODULES
 
 #if !UE_BUILD_SHIPPING
 		if (Reference.bOptional && !AllowedOptionalDependencies.IsEmpty() && !AllowedOptionalDependencies.Contains(Reference.Name))
