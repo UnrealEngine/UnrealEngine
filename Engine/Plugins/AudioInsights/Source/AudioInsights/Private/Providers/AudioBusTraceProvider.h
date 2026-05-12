@@ -36,6 +36,13 @@ namespace UE::Audio::Insights
 		DECLARE_DELEGATE(FOnTimeMarkerUpdated);
 		FOnTimeMarkerUpdated OnTimeMarkerUpdated;
 
+#if WITH_EDITOR
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAudioBusNameResolved, uint32 /*AudioBusId*/);
+		FOnAudioBusNameResolved OnAudioBusNameResolved;
+
+		FString GetResolvedBusName(const ::Audio::FDeviceId InDeviceId, const uint32 InAudioBusId, const FString& InFallbackName) const;
+#endif // WITH_EDITOR
+
 	protected:
 		virtual void OnTraceChannelsEnabled() override;
 
@@ -48,6 +55,9 @@ namespace UE::Audio::Insights
 		void HandleOnAudioBusAssetAdded(const FString& InAssetPath);
 		void HandleOnAudioBusAssetRemoved(const FString& InAssetPath);
 		void HandleOnAudioBusAssetListUpdated(const TArray<FString>& InAssetPaths);
+
+		// Returns true if any existing entry's Name was upgraded to InAssetPath.
+		bool ApplyAssetEntryToAllDevices(const FString& InAssetPath, const TObjectPtr<UAudioBus> InAudioBus, const uint32 InAudioBusId);
 #endif // WITH_EDITOR
 
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
