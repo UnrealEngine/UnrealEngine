@@ -2080,7 +2080,7 @@ bool FStaticMeshRayTracingProxyLOD::IsBVHStreamedIn() const
 	return bRayTracingGeometryStreamedIn;
 }
 
-void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly)
+void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, EAsyncIOPriorityAndFlags Priority, bool bBuffersOnly)
 {
 	checkf(!StreamableData.IsBulkDataLoaded(), TEXT("Bulk data should not be loaded yet!"));
 	checkf(StreamableData.CanLoadFromDisk(), TEXT("Bulk data is not loaded and cannot be loaded from disk!"));
@@ -2105,7 +2105,7 @@ void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request,
 	{
 		Batch.Read(StreamableData, OfflineBVHOffset, OfflineBVHSize);
 	}
-	Batch.Issue(RequestBuffer, AIOP_Low, [](FBulkDataRequest::EStatus)
+	Batch.Issue(RequestBuffer, Priority, [](FBulkDataRequest::EStatus)
 		{
 #if !UE_BUILD_SHIPPING
 			// On some platforms the IO is too fast to test cancellation requests timing issues.
