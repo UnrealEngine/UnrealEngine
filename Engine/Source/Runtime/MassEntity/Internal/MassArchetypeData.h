@@ -107,6 +107,12 @@ namespace UE::Mass
 			return PerEntityElements[Index];
 		}
 
+		/**
+		 * Reports the size of memory allocations owned by this instance, including the per-entity bitset payloads
+		 * and the FElementCounter dense arrays. Returns 0 when the instance has not been initialized
+		 * (i.e. IsEmpty() == true).
+		 */
+		SIZE_T GetAllocatedSize() const;
 
 	private:
 		FMassElementBitSet SparseElementsPresent;
@@ -141,6 +147,12 @@ namespace UE::Mass
 
 				return DenseCounters[DenseIndex];
 			}
+
+			SIZE_T GetAllocatedSize() const
+			{
+				return DenseCounters.GetAllocatedSize() + DenseIndexToElementIndex.GetAllocatedSize();
+			}
+
 		private:
 			int32 LastAccessedDenseIndex = INDEX_NONE;
 			TArray<uint16, TInlineAllocator<16>> DenseCounters;
@@ -239,6 +251,16 @@ public:
 	const UE::Mass::FChunkSparseElements& GetSparseElementsUnsafe() const
 	{
 		return SparseElements;
+	}
+
+	/**
+	 * Reports the size of memory allocations owned by this chunk, excluding the raw chunk buffer
+	 * (which is accounted for separately via FMassArchetypeData::GetChunkAllocSize). Currently
+	 * covers the per-chunk SparseElements bookkeeping.
+	 */
+	SIZE_T GetAllocatedSize() const
+	{
+		return SparseElements.GetAllocatedSize();
 	}
 
 	bool DoesMatchComposition(const FMassElementBitSet& RequiredAllSparseElements, const FMassElementBitSet& RequiredAnySparseElements) const
@@ -638,6 +660,9 @@ public:
 	void GetRequirementsSharedFragmentMapping(TConstArrayView<FMassFragmentRequirementDescription> Requirements, FMassFragmentIndicesMapping& OutFragmentIndices) const;
 
 	SIZE_T GetAllocatedSize() const;
+
+	/** Sum of FChunkSparseElements::GetAllocatedSize across all chunks; subset of GetAllocatedSize. */
+	SIZE_T GetSparseElementsBookkeepingAllocatedSize() const;
 
 	void ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const;
 
