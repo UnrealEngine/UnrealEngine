@@ -156,19 +156,19 @@ FPlanetaryBodyKinematicState UCelestialMaths::GetPlanetaryBodyKinematicState_AU(
 	return BodyKinematicState;
 }
 
-void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude, bool bGeoCentric,
-                                                    bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU) 
+void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude, bool bGeoCentricObserver,
+                                                    bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& RAGeocentricHours, double& DECGeocentricDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GetBodyCelestialCoordinatesAU);
 
 	// Compute Earth Reference location
 	FPlanetaryBodyKinematicState EarthKinematicState = GetPlanetaryBodyKinematicState_AU(JulianDate, EVSOP87BodyType::Earth);
 
-	// Call the actual computation method with the Earth as a reference. 
-	GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDate, VSOP87BodyType, EarthKinematicState, ObserverLatitude, ObserverLongitude, bGeoCentric, bIgnoreRelativisticEffect, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
+	// Call the actual computation method with the Earth as a reference.
+	GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDate, VSOP87BodyType, EarthKinematicState, ObserverLatitude, ObserverLongitude, bGeoCentricObserver, bIgnoreRelativisticEffect, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, RAGeocentricHours, DECGeocentricDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
 }
 
-void UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(double JulianDate, EVSOP87BodyType VSOP87BodyType, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude, bool bGeoCentric, bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU)
+void UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(double JulianDate, EVSOP87BodyType VSOP87BodyType, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude, bool bGeoCentricObserver, bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& RAGeocentricHours, double& DECGeocentricDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GetBodyCelestialCoordinatesAU_UsingKnownState);
 	
@@ -213,15 +213,6 @@ void UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(double Julia
 	
 	FVector BodyLocation_Heliocentric_FK5J2000_AU = VSOPEclipticToFK5Equatorial.TransformVector(BodyLocation_VSOP87);
 
-	// Compute the Observer Location in the same, applying the effects of Precession matrix.
-	FVector ObserverLocationGeoCentric_FK5J2000AU = FVector::ZeroVector;
-	if (!bGeoCentric)
-	{
-		ObserverLocationGeoCentric_FK5J2000AU = GetObserverGeocentricLocationAU(ObserverLatitude, ObserverLongitude, 0, JulianDate );
-		ObserverLocationGeoCentric_FK5J2000AU = NutationMatrix.TransformPosition(ObserverLocationGeoCentric_FK5J2000AU);
-		ObserverLocationGeoCentric_FK5J2000AU = PrecessionMatrix.TransformPosition(ObserverLocationGeoCentric_FK5J2000AU);
-	}
-
 
 	// In the FK5J2000AU Frame (S = Sun, B = Body, E = Earth, O = Observer
 	//   B
@@ -230,34 +221,68 @@ void UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(double Julia
 	//            O
 	//  S        E
 	//
-	//  // Compute the OB vector
+	// We want to compute the RA, DEC in two flavors: 
+	//   - TopoCentric --> This will be OB (Relative to the Observer, for display) 
+	//   - GeoCentric  --> This will be EB (Relative to the Earth Center, for objects placement)
+	// 
+	// With 
+	//  * SB = BodyLocation_Heliocentric_FK5J2000_AU
+	//  * SE = EarthKinematicState.Location_Heliocentric_FK5J2000
+	//  * EB = BodyLocation_GeoCentric_FK5J2000_AU
+	//  * EO = ObserverLocationGeoCentric_FK5J2000AU
+	//  * OB = BodyLocation_TopoCentric_FK5J2000_AU
+	
+	// For the GeoCentric RA/DEC, we need to compute the EB vector 
+	// EB = ES + SB = SB - SE 
+	//   => BodyLocation_GeoCentric_FK5J2000_AU = BodyLocation_Heliocentric_FK5J2000_AU - EarthKinematicState.Location_Heliocentric_FK5J2000;
+	FVector BodyLocation_GeoCentric_FK5J2000_AU = BodyLocation_Heliocentric_FK5J2000_AU - EarthKinematicState.Location_Heliocentric_FK5J2000;
+	
+	// For the TopoCentric RA/DEC, we need to compute the OB vector
 	// OB = OE + EB
 	// OB = EB - EO
-	// OB = B-E - EO
-	// OB = BodyLocation_Heliocentric_FK5J2000_AU - EarthLocation_Heliocentric_FK5J2000 - ObserverLocationGeoCentric_FK5J2000AU
-	//
-	// From the above formula, it looks like some values are expressed in different frames (Heliocentric/GeoCentric), which still share the same axes. 
-	// It fine to do so, because we subtract the Body and Earth location, therefore the origin doesn't matter.
-	// The last argument, ObserverLocation GeoCentric is also expressed as a difference between the Observer location and the Earth center.    
+	//   => BodyLocation_TopoCentric_FK5J2000_AU = BodyLocation_GeoCentric_FK5J2000_AU - ObserverLocationGeoCentric_FK5J2000AU
 
-	// Convert the XYZ Coordinates to RA, DEC - This will be the J2000 ones!
-	// Topocentric means “from the point of view of a specific location on Earth.” TopoCentric is not Geocentric! 
-	FVector BodyLocation_TopoCentric_FK5J2000_AU = BodyLocation_Heliocentric_FK5J2000_AU - EarthKinematicState.Location_Heliocentric_FK5J2000 - ObserverLocationGeoCentric_FK5J2000AU;
-	double RAJ2000Degrees; 
-	XYZToRADEC_RH(BodyLocation_TopoCentric_FK5J2000_AU, RAJ2000Degrees, DECJ2000Degrees, DistanceBodyToEarthAU);
-    RAJ2000Hours = RAJ2000Degrees / 15.0;
-
-	// Compute the RA and DEC of Date
-	// Transform the Body Topographic location with the Precession and Nutation Matrices at Date. 
-	FVector BodyLocation_TopoCentric_FK5J2000_Aberrated_AU = ComputeAberration(BodyLocation_TopoCentric_FK5J2000_AU, EarthKinematicState.Velocity_FK5J2000);
-	FVector BodyLocation_TopoCentric_FK5J2000_Precessed_AU = PrecessionMatrix.InverseTransformVector(BodyLocation_TopoCentric_FK5J2000_Aberrated_AU);
-	FVector BodyLocation_TopoCentric_FK5J2000_OfDate_AU = NutationMatrix.InverseTransformVector(BodyLocation_TopoCentric_FK5J2000_Precessed_AU);
 	
-	double RADegrees = 0.0;
-	XYZToRADEC_RH(BodyLocation_TopoCentric_FK5J2000_OfDate_AU, RADegrees, DECDegrees, DistanceBodyToEarthAU);
-	RAHours = RADegrees / 15.0;
+	// Let's compute the EO, the Observer location in the GeoCentric Frame
+	// If the end user works in a geocentric frame in UE, using Latitude = 0 and Longitude = 0 will not work. It's on the surface of the Atlantic Ocean
+	// We need to handle the special case where the user requests for a GeoCentric observer. In this case EO = FVector::ZeroVector
+	FVector ObserverLocationGeoCentric_FK5J2000AU = FVector::ZeroVector;
+	if (!bGeoCentricObserver)
+	{
+		ObserverLocationGeoCentric_FK5J2000AU = GetObserverGeocentricLocationAU(ObserverLatitude, ObserverLongitude, 0, JulianDate);
+		ObserverLocationGeoCentric_FK5J2000AU = NutationMatrix.TransformPosition(ObserverLocationGeoCentric_FK5J2000AU);
+		ObserverLocationGeoCentric_FK5J2000AU = PrecessionMatrix.TransformPosition(ObserverLocationGeoCentric_FK5J2000AU);
+	}
 
-	DistanceBodyToEarthAU = (BodyLocation_Heliocentric_FK5J2000_AU - EarthKinematicState.Location_Heliocentric_FK5J2000).Length();
+	// Topocentric J2000 RA/DEC — matches Horizons "Astrometric RA & Dec" with an observer location.
+	FVector BodyLocation_TopoCentric_FK5J2000_AU = BodyLocation_GeoCentric_FK5J2000_AU - ObserverLocationGeoCentric_FK5J2000AU;
+	double RAJ2000Degrees;
+	XYZToRADEC_RH(BodyLocation_TopoCentric_FK5J2000_AU, RAJ2000Degrees, DECJ2000Degrees, DistanceBodyToEarthAU);
+	RAJ2000Hours = RAJ2000Degrees / 15.0;
+
+	
+	// Topocentric RA/DEC of date — We need to apply the Precession and Nutation matrices to account for the earth axis oscillations. 
+	FVector BodyLocation_TopoCentric_Aberrated_AU = ComputeAberration(BodyLocation_TopoCentric_FK5J2000_AU, EarthKinematicState.Velocity_FK5J2000);
+	FVector BodyLocation_TopoCentric_Precessed_AU = PrecessionMatrix.InverseTransformVector(BodyLocation_TopoCentric_Aberrated_AU);
+	FVector BodyLocation_TopoCentric_OfDate_AU = NutationMatrix.InverseTransformVector(BodyLocation_TopoCentric_Precessed_AU);
+
+	double RATopocentricDegrees = 0.0;
+	double DistanceTopocentric = 0.0;
+	XYZToRADEC_RH(BodyLocation_TopoCentric_OfDate_AU, RATopocentricDegrees, DECDegrees, DistanceTopocentric);
+	RAHours = RATopocentricDegrees / 15.0;
+	
+	
+	// Geocentric RA/DEC of date — used for body placement in the scene.
+	// Geocentric only differs from Topocentric for close bodies (Moon: up to ~57', Sun: ~8.7”).
+	FVector BodyLocation_GeoCentric_Aberrated_AU = ComputeAberration(BodyLocation_GeoCentric_FK5J2000_AU, EarthKinematicState.Velocity_FK5J2000);
+	FVector BodyLocation_GeoCentric_Precessed_AU = PrecessionMatrix.InverseTransformVector(BodyLocation_GeoCentric_Aberrated_AU);
+	FVector BodyLocation_GeoCentric_OfDate_AU = NutationMatrix.InverseTransformVector(BodyLocation_GeoCentric_Precessed_AU);
+
+	double RAGeocentricDegrees = 0.0;
+	XYZToRADEC_RH(BodyLocation_GeoCentric_OfDate_AU, RAGeocentricDegrees, DECGeocentricDegrees, DistanceBodyToEarthAU);
+	RAGeocentricHours = RAGeocentricDegrees / 15.0;
+
+	DistanceBodyToEarthAU = BodyLocation_GeoCentric_FK5J2000_AU.Length();
 	DistanceBodyToSunAU = BodyLocation_Heliocentric_FK5J2000_AU.Length();
 	DistanceEarthToSunAU = EarthKinematicState.Location_Heliocentric_FK5J2000.Length();
 }
@@ -1072,14 +1097,16 @@ FStellarBody UCelestialMaths::GetSunInformation_UsingKnownState(double JulianDat
 	// Get the Celestial Body Coordinates
 	double RAJ2000Hours;
 	double DECJ2000Degrees;
+	double RAGeocentricHours;
+	double DECGeocentricDegrees;
 	double RAHours;
 	double DECDegrees;
 	double DistanceBodyToEarthAU;
 	double DistanceBodyToSunAU;
 	double DistanceEarthToSunAU;
-	GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDate, EVSOP87BodyType::Sun, EarthKinematicState, ObserverLatitude, ObserverLongitude, bGeoCentric, false, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);  
+	GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDate, EVSOP87BodyType::Sun, EarthKinematicState, ObserverLatitude, ObserverLongitude, bGeoCentric, false, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, RAGeocentricHours, DECGeocentricDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
 
-	// Set the Sun properties. Some properties can be hardcoded for the Sun (CI, Magnitude, Radius) 
+	// Set the Sun properties. Some properties can be hardcoded for the Sun (CI, Magnitude, Radius)
 	FStellarBody SunInfo;
 	SunInfo.ColorIndex = 0.656;
 	SunInfo.Color = UCelestialMaths::BVtoLinearColor(SunInfo.ColorIndex);
@@ -1088,6 +1115,8 @@ FStellarBody UCelestialMaths::GetSunInformation_UsingKnownState(double JulianDat
 	SunInfo.DECJ2000 = DECJ2000Degrees;
 	SunInfo.RA = RAHours;
 	SunInfo.DEC = DECDegrees;
+	SunInfo.RAGeocentric = RAGeocentricHours;
+	SunInfo.DECGeocentric = DECGeocentricDegrees;
 	SunInfo.DistanceInAU = DistanceEarthToSunAU;
 	SunInfo.Magnitude = -26.74;
 	SunInfo.Radius = 695700;

@@ -152,7 +152,17 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 		CelestialVaultComponent->SetupAttachment(PlanetCenterComponent);	
 	}
 	
+	// Observer-centered frame for at-infinity sky content. Attached to Root (We replicate the observer location with a t translation)
+	// so that fixed stars and the deep-sky dome are not subject to the ~R_earth/R_vault parallax
+	// bias introduced by the Earth-centered PlanetCenterComponent.
+	TopocentricVaultComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Topocentric Vault"));
+	TopocentricVaultComponent->SetupAttachment(RootComponent);
 
+	// Sidereal-rotation child of the topocentric vault. Shares its yaw track with
+	// CelestialVaultComponent via CelestialVaultSequence so the at-infinity sky rotates in lockstep.
+	TopocentricSiderealComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Topocentric Sidereal"));
+	TopocentricSiderealComponent->SetupAttachment(TopocentricVaultComponent);
+	
 	// Components attached to the Celestial Vaul
 	
 	// Deep Sky background
@@ -161,7 +171,7 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 	DeepSkyComponent = CreateOptionalDefaultSubobject<UStaticMeshComponent>(TEXT("Deep Sky"));
 	if (DeepSkyComponent)
 	{
-		DeepSkyComponent->SetupAttachment(CelestialVaultComponent);
+		DeepSkyComponent->SetupAttachment(TopocentricSiderealComponent);
 		DeepSkyComponent->SetStaticMesh(SkySphereDefaultMesh.Object);
 		DeepSkyComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		DeepSkyComponent->SetGenerateOverlapEvents(false);
@@ -314,6 +324,7 @@ void ACelestialVaultDaySequenceActor::BeginPlay()
 			DaySequenceSubsystem->SetDaySequenceActor(this);
 		}
 		SequenceLoopCount = 0;
+		LastViewportCameraLocation = FVector::ZeroVector;
 	}
 }
 
@@ -376,24 +387,26 @@ void ACelestialVaultDaySequenceActor::Tick(float DeltaTime)
 		}
 	}
 	
-	if (bAdjustSkyAtmosphereToLocalRadius)
+	if (IViewportCameraProvider* Provider = GetCameraProvider())
 	{
-		if (IViewportCameraProvider* Provider = GetCameraProvider())
+		FVector CameraLocation;
+		FRotator CameraRotation;
+
+		if (Provider->GetCamera(CameraLocation, CameraRotation))
 		{
-			FVector CameraLocation;
-			FRotator CameraRotation;
-
-			if (Provider->GetCamera(CameraLocation, CameraRotation))
+			
+			// Check if we moved by more than ObserverBasedEffectsMovementThreshold
+			if ( FVector::DistSquared(LastViewportCameraLocation, CameraLocation) >  (ObserverBasedEffectsMovementThreshold * ObserverBasedEffectsMovementThreshold * UE_ONE_KILOMETER * UE_ONE_KILOMETER))
 			{
-				// Check if we moved by more than AdjustSkyAtmosphereMovementThreshold
-				if ( FVector::DistSquared(LastViewportCameraLocation, CameraLocation) >  (AdjustSkyAtmosphereMovementThreshold * AdjustSkyAtmosphereMovementThreshold * UE_ONE_KILOMETER * UE_ONE_KILOMETER))
+				LastViewportCameraLocation = CameraLocation;
+				
+				// Adjust the SkyAtmosphere radius
+				if (bAdjustSkyAtmosphereToLocalRadius)
 				{
-					LastViewportCameraLocation = CameraLocation;
-
 					if (PlanetCenterComponent)
 					{
 						FVector CameraECEFLocationMeters = PlanetCenterComponent->GetComponentTransform().InverseTransformPosition(CameraLocation) * FVector(0.01, -0.01, 0.01);
-						const FVector CameraECEFLocationAU =  CameraECEFLocationMeters * UCelestialMaths::MetersToAstronomicalUnits(1);
+						const FVector CameraECEFLocationAU = CameraECEFLocationMeters * UCelestialMaths::MetersToAstronomicalUnits(1);
 
 						double CameraLatitude, CameraLongitude, CameraAltitudeMeters;
 						UCelestialMaths::ECEFXYZAUToGeodeticLatLon(CameraECEFLocationAU, CameraLatitude, CameraLongitude, CameraAltitudeMeters);
@@ -405,6 +418,15 @@ void ACelestialVaultDaySequenceActor::Tick(float DeltaTime)
 						SkyAtmosphereComponent->SetBottomRadius(AdjustedRadiusKm);
 					}
 				}
+			
+				// To Avoid Parallax issues with the stars, we need to center the Deep Sky around the current observer 
+				if (TopocentricVaultComponent)
+				{
+					TopocentricVaultComponent->SetWorldLocation(CameraLocation);
+				}
+			 
+				// Trigger UpdateBodiesMotion to adjust the Lights directions if the observer moved
+				UpdateBodiesMotion();
 			}
 		}
 	}
@@ -428,6 +450,7 @@ void ACelestialVaultDaySequenceActor::SequencePlayerUpdated(float CurrentTime, f
 		// Update Celestial Bodies Motion.
 		UpdateBodiesMotion();
 	}
+	
 }
 
 void ACelestialVaultDaySequenceActor::PostRegisterAllComponents()
@@ -567,10 +590,10 @@ FStellarBody ACelestialVaultDaySequenceActor::ComputeSunInfo_UsingKnownState(dou
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeSunInfo_UsingKnownState);
 
 	
-	FStellarBody ResultSunInfo = UCelestialMaths::GetSunInformation_UsingKnownState(JulianDate, EarthKinematicState, Latitude, Longitude, bGeocentric);
+	FStellarBody ResultSunInfo = UCelestialMaths::GetSunInformation_UsingKnownState(JulianDate, EarthKinematicState, Latitude, Longitude, bLevelIsGeocentric);
 
 	// Location
-	FVector SunLocation = UCelestialMaths::RADECToXYZ_RH(ResultSunInfo.RA * 15.0, ResultSunInfo.DEC, UCelestialMaths::AstronomicalUnitsToMeters(ResultSunInfo.DistanceInAU) * 100); 
+	FVector SunLocation = UCelestialMaths::RADECToXYZ_RH(ResultSunInfo.RAGeocentric * 15.0, ResultSunInfo.DECGeocentric, UCelestialMaths::AstronomicalUnitsToMeters(ResultSunInfo.DistanceInAU) * 100);
 	SunLocation.Y *= -1.0; // Convert to UE Frame by inverting Y
 	ResultSunInfo.UELocalTransform.SetLocation(SunLocation);
 	ResultSunInfo.DirectionTowardEarth = (FVector::ZeroVector - SunLocation).GetSafeNormal();
@@ -611,8 +634,8 @@ FPlanetaryBody ACelestialVaultDaySequenceActor::ComputeMoonInfo_UsingKnownState(
 
 		// Location
 		FStellarBody SunInfoTemp = ComputeSunInfo_UsingKnownState(JulianDate,  EarthKinematicState);
-		ResultMoonInfo.RA = UCelestialMaths::ModPositive(SunInfoTemp.RA + MoonOffset_RA, 24.0);
-		ResultMoonInfo.DEC = UCelestialMaths::ModPositive(SunInfoTemp.DEC + MoonOffset_DEC + 180.0, 360.0) - 180.0;
+		ResultMoonInfo.RAGeocentric = UCelestialMaths::ModPositive(SunInfoTemp.RAGeocentric + MoonOffset_RA, 24.0);
+		ResultMoonInfo.DECGeocentric = UCelestialMaths::ModPositive(SunInfoTemp.DECGeocentric + MoonOffset_DEC + 180.0, 360.0) - 180.0;
 		// We changed the RA, so we need to update the transform
 		ResultMoonInfo.ComputeUELocalTransform(MoonScale, UEDistance);
 	}
@@ -843,7 +866,7 @@ void ACelestialVaultDaySequenceActor::PostEditChangeProperty(FPropertyChangedEve
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, DaylightSavingsStart) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, DaylightSavingsEnd) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, DaylightSavingsSwitchHour) ||
-		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, bGeocentric)))
+		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, bLevelIsGeocentric)))
 	{
 		// DateTime has changed, we need to update the Reference CelestialVault Angle.
 		FDateTime LocalTime0 = GetDate();
@@ -851,6 +874,7 @@ void ACelestialVaultDaySequenceActor::PostEditChangeProperty(FPropertyChangedEve
 		GMST0_Unwrapped = UCelestialMaths::DateTimeToGreenwichMeanSiderealTimeUnwrapped(UTCTime0);
 		
 		CelestialVaultComponent->SetRelativeRotation( FRotator(0.0, UCelestialMaths::ModPositive(GMST0_Unwrapped, 360), 0.0) );
+		TopocentricSiderealComponent->SetRelativeRotation( FRotator(0.0, UCelestialMaths::ModPositive(GMST0_Unwrapped, 360), 0.0) );
 
 		UpdatePlanetCenter();
 		
@@ -1016,6 +1040,9 @@ void ACelestialVaultDaySequenceActor::InitStarsComponent()
 								StarInfo.DECJ2000 = CelestialStarInputData.DEC;
 								StarInfo.RA = RAHours;
 								StarInfo.DEC = DECDegrees;
+								// Stellar topocentric parallax is physically negligible (~1e-13") — topocentric == geocentric for stars.
+								StarInfo.RAGeocentric = RAHours;
+								StarInfo.DECGeocentric = DECDegrees;
 								StarInfo.DistanceInAU = UCelestialMaths::ParsecsToAstronomicalUnits(CelestialStarInputData.DistanceInPC);
 								StarInfo.Name = CelestialStarInputData.Name;
 								StarInfo.Magnitude = CelestialStarInputData.Magnitude;
@@ -1071,6 +1098,9 @@ void ACelestialVaultDaySequenceActor::InitStarsComponent()
 								FStellarBody StarInfo;
 								StarInfo.RA = StarInputData.RA;
 								StarInfo.DEC = StarInputData.DEC;
+								// Stellar topocentric parallax is physically negligible (~1e-13") — topocentric == geocentric for stars.
+								StarInfo.RAGeocentric = StarInputData.RA;
+								StarInfo.DECGeocentric = StarInputData.DEC;
 								StarInfo.DistanceInAU = UCelestialMaths::ParsecsToAstronomicalUnits(StarInputData.DistanceInPC);
 								StarInfo.Name = StarInputData.Name;
 								StarInfo.Magnitude = StarInputData.Magnitude;
@@ -1162,14 +1192,16 @@ FPlanetaryBody ACelestialVaultDaySequenceActor::GetPlanetaryBodyInfo_UsingKnownS
 	BodyInfo.Name = InputPlanetaryBody.Name;
 	BodyInfo.Radius = InputPlanetaryBody.Radius;
 
-	// Compute location	
-	double RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU;
-	
-	UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDay, InputPlanetaryBody.VSOP87BodyType, EarthKinematicState, Latitude, Longitude, bGeocentric, bIgnoreRelativisticEffect, RAJ2000Hours,DECJ2000Degrees, RAHours, DECDegrees, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU);
+	// Compute location
+	double RAJ2000Hours, DECJ2000Degrees, RAGeocentricHours, DECGeocentricDegrees, RAHours, DECDegrees, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU;
+
+	UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDay, InputPlanetaryBody.VSOP87BodyType, EarthKinematicState, Latitude, Longitude, bLevelIsGeocentric, bIgnoreRelativisticEffect, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, RAGeocentricHours, DECGeocentricDegrees, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU);
 	BodyInfo.RAJ2000 = RAJ2000Hours;
 	BodyInfo.DECJ2000 = DECJ2000Degrees;
 	BodyInfo.RA = RAHours;
 	BodyInfo.DEC = DECDegrees;
+	BodyInfo.RAGeocentric = RAGeocentricHours;
+	BodyInfo.DECGeocentric = DECGeocentricDegrees;
 	BodyInfo.DistanceInAU = DistanceToEarthAU;
 
 	// Compute Magnitude
@@ -1185,12 +1217,14 @@ FPlanetaryBody ACelestialVaultDaySequenceActor::GetPlanetaryBodyInfo_UsingKnownS
 void ACelestialVaultDaySequenceActor::UpdatePlanetCenter()
 {
 	// Get the transformation in proper UE Frame units, and set it to the Component 
-	PlanetCenterTransform = UCelestialMaths::GetEarthCenterTransformUEFrame(Latitude, Longitude, 0, bGeocentric);
+	PlanetCenterTransform = UCelestialMaths::GetEarthCenterTransformUEFrame(Latitude, Longitude, 0, bLevelIsGeocentric);
 	PlanetCenterComponent->SetRelativeTransform(PlanetCenterTransform);
+	// Mirror PlanetCenter's rotation onto the observer-centered vault so at-infinity content (Stars, DeepSky) shares the same ENU basis but with zero translation.
+	TopocentricVaultComponent->SetWorldRotation(PlanetCenterTransform.GetRotation());
 
 	// Adjust the SkyAtmosphere to the new radius
 
-	if (bGeocentric)
+	if (bLevelIsGeocentric)
 	{
 		SkyAtmosphereComponent->SetBottomRadius(6378.137); // Reset to max Earth ellipsoidal radius. 
 	}
@@ -1214,6 +1248,7 @@ void ACelestialVaultDaySequenceActor::RebuildAll()
 		GMST0_Unwrapped = UCelestialMaths::DateTimeToGreenwichMeanSiderealTimeUnwrapped(UTCTime0);
 		
 		CelestialVaultComponent->SetRelativeRotation( FRotator(0.0, UCelestialMaths::ModPositive(GMST0_Unwrapped, 360.0), 0.0) );
+		TopocentricSiderealComponent->SetRelativeRotation( FRotator(0.0, UCelestialMaths::ModPositive(GMST0_Unwrapped, 360.0), 0.0) );
 
 		UpdatePlanetCenter();
 
@@ -1234,27 +1269,39 @@ void ACelestialVaultDaySequenceActor::UpdateBodiesMotion()
 		
 	EnsureKeysAroundTimeOfDay(TimeOfDay); 
 	
+	FTransform GeocentricTransform = CelestialVaultComponent->GetComponentTransform();
+	
+	FVector MoonDiscLocation = MoonDiscLocationCurve.Eval(TimeOfDay);
 	if (MoonDiscComponent)
 	{
-		MoonDiscComponent->SetRelativeLocation(MoonDiscLocationCurve.Eval(TimeOfDay));
+		MoonDiscComponent->SetRelativeLocation(MoonDiscLocation);
 		MoonDiscComponent->SetRelativeRotation(MoonDiscRotationCurve.Eval(TimeOfDay));
 		SetMoonDiscAge(MoonAgeCurve.Eval(TimeOfDay));
 	}
-
+	
 	if ( MoonLightComponent)
 	{
-		MoonLightComponent->SetRelativeRotation(MoonLightRotationCurve.Eval(TimeOfDay));
+		// Update World direction based on Moon and Observer Locations
+		FVector MoonWorldLocation = GeocentricTransform.TransformPosition( MoonDiscLocation);
+		FVector MoonDirection = MoonWorldLocation - LastViewportCameraLocation;
+		MoonLightComponent->SetWorldRotation(FQuat::FindBetweenVectors(FVector::ForwardVector, -MoonDirection));
 	}
 
 	if ( SunLightComponent)
 	{
-		SunLightComponent->SetRelativeRotation(SunLightRotationCurve.Eval(TimeOfDay));
+		// Update World direction based on Sun and Observer Locations
+		FVector SunLocation = SunLocationCurve.Eval(TimeOfDay);
+		FVector SunWorldLocation = GeocentricTransform.TransformPosition(SunLocation);
+		FVector SunDirection = SunWorldLocation - LastViewportCameraLocation;
+		SunLightComponent->SetWorldRotation(FQuat::FindBetweenVectors(FVector::ForwardVector, -SunDirection));
+		
 		SunLightComponent->SetIntensity(SunLightIntensity);
 	}
 
 	// Don't use a curve cache for the Celestial Vault rotation. It's a basic angular rotation.
 	double VaultYaw = GetCelestialVaultAngle(TimeOfDay );
 	CelestialVaultComponent->SetRelativeRotation(FRotator(0.0, VaultYaw, 0.0));
+	TopocentricSiderealComponent->SetRelativeRotation(FRotator(0.0, VaultYaw, 0.0));
 }
 
 /// Bodies Motion Cache
@@ -1266,11 +1313,10 @@ void ACelestialVaultDaySequenceActor::ResetBodyMotionCache()
 	MoonAgeCurve.Reset();
 	MoonDiscLocationCurve.Reset();
 	MoonDiscRotationCurve.Reset();
-	MoonLightRotationCurve.Reset();
-	SunLightRotationCurve.Reset();
+	SunLocationCurve.Reset();
 
 	BodyMotionCacheMax = 0.0;
-	BodyMotionCacheMin = 0.0;
+	BodyMotionCacheMin = 24.0;
 }
 
 void ACelestialVaultDaySequenceActor::EnsureKeysAroundTimeOfDay(double TimeOfDay)
@@ -1284,7 +1330,7 @@ void ACelestialVaultDaySequenceActor::EnsureKeysAroundTimeOfDay(double TimeOfDay
 	double RightKeyValue = LeftKeyValue + TimeStep;
 
 	// Nothing in cache, add two points
-	if (BodyMotionCacheMin == 0 && BodyMotionCacheMax == 0)
+	if (BodyMotionCacheMin == 24 && BodyMotionCacheMax == 0)
 	{
 		// First query, we don't have KeyFrames yet, so add them
 		AddBodyMotionCacheKey(LeftKeyValue);
@@ -1324,7 +1370,6 @@ void ACelestialVaultDaySequenceActor::AddBodyMotionCacheKey(double TimeOfDay)
 	MoonAgeCurve.AddPoint(TimeOfDay, MoonInfo.Age);
 	MoonDiscLocationCurve.AddPoint(TimeOfDay, MoonInfo.UELocalTransform.GetLocation());
 	MoonDiscRotationCurve.AddPoint(TimeOfDay, MoonInfo.UELocalTransform.GetRotation());
-	MoonLightRotationCurve.AddPoint(TimeOfDay, FQuat::FindBetweenVectors(FVector::ForwardVector, MoonInfo.DirectionTowardEarth));
 	// Scale won't change over time but at least make sure we apply it once
 	if (MoonDiscComponent)
 	{
@@ -1333,7 +1378,7 @@ void ACelestialVaultDaySequenceActor::AddBodyMotionCacheKey(double TimeOfDay)
 	
 	// Get Sun Data
 	FStellarBody SunInfo = ComputeSunInfo_UsingKnownState(JulianDate, EarthKinematicState);
-	SunLightRotationCurve.AddPoint(TimeOfDay, FQuat::FindBetweenVectors(FVector::ForwardVector, SunInfo.DirectionTowardEarth));
+	SunLocationCurve.AddPoint(TimeOfDay, SunInfo.UELocalTransform.GetLocation());
 
 	// Update our known interval cache. 
 	BodyMotionCacheMax = FMath::Max(TimeOfDay, BodyMotionCacheMax);

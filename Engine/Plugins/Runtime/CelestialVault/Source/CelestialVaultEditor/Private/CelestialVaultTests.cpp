@@ -30,7 +30,8 @@ bool CelestialVault_RADEC::RunTest(const FString& Parameters)
 	struct SpecificBodyCases
 	{
 		EVSOP87BodyType VSOP87BodyType;
-		double AcceptableError;
+		double RelativeErrorPercent;     // relative tolerance: error must be < RelativeErrorPercent% of the expected value
+		double AbsoluteErrorArcsec;      // absolute tolerance (arcseconds): kicks in near 0 where relative is too strict
 		TArray<FRADECCase> Cases;
 	};
 
@@ -305,26 +306,32 @@ bool CelestialVault_RADEC::RunTest(const FString& Parameters)
 	};
 
 	TArray<SpecificBodyCases> AllTestCases = {
-		{EVSOP87BodyType::Sun, 0.1f, SunCases}, 
-		{EVSOP87BodyType::Moon, 0.1f, MoonCases},
-		{EVSOP87BodyType::Mercury, 0.1f, MercuryCases},
-		{EVSOP87BodyType::Venus, 0.1f, VenusCases},
-		{EVSOP87BodyType::Mars, 0.1f, MarsCases},
-		{EVSOP87BodyType::Jupiter, 0.1f, JupiterCases},
-		{EVSOP87BodyType::Saturn, 0.1f, SaturnCases},
-		{EVSOP87BodyType::Uranus, 3.0f, UranusCases},  // We barely see them - 3%
-		{EVSOP87BodyType::Neptune, 3.0f, NeptuneCases} // We barely see them - 3%
+		// Body                        RelErr%  AbsErr"  Cases
+		{EVSOP87BodyType::Sun,     0.1, 2.0, SunCases},
+		{EVSOP87BodyType::Moon,    0.1, 2.0, MoonCases},
+		{EVSOP87BodyType::Mercury, 0.1, 2.0, MercuryCases},
+		{EVSOP87BodyType::Venus,   0.1, 2.0, VenusCases},
+		{EVSOP87BodyType::Mars,    0.1, 2.0, MarsCases},
+		{EVSOP87BodyType::Jupiter, 0.1, 2.0, JupiterCases},
+		{EVSOP87BodyType::Saturn,  0.1, 2.0, SaturnCases},
+		{EVSOP87BodyType::Uranus,  0.1, 2.0, UranusCases},
+		{EVSOP87BodyType::Neptune, 0.1, 2.0, NeptuneCases}
 	};
 
 	bool success = true;
 
 	for (SpecificBodyCases BodyCases : AllTestCases)
 	{
-		// Reset error statistics
-		double AverageError = 0.0;
-		double MaxError = 0.0;
-		int AverageErrorSampleCount = 0;
-		double AcceptableError = BodyCases.AcceptableError;
+		// Reset error statistics (tracked in arcseconds)
+		double AverageErrorArcsec = 0.0;
+		double MaxErrorArcsec = 0.0;
+		int SampleCount = 0;
+
+		// Tolerance: pass if absolute error <= max(relative tol, absolute tol)
+		// This handles values near 0° cleanly: the absolute floor kicks in so that
+		// e.g. a DEC of -0.15° isn't subject to an impossibly tight 0.1% = 0.54" tolerance.
+		const double AbsTolDeg = BodyCases.AbsoluteErrorArcsec / 3600.0;
+		const double RelTolFactor = BodyCases.RelativeErrorPercent / 100.0;
 
 		// Get Body Name
 		FString BodyName = FString("Unknown");
@@ -333,70 +340,50 @@ bool CelestialVault_RADEC::RunTest(const FString& Parameters)
 			BodyName = EnumClass->GetNameStringByValue(static_cast<int64>(BodyCases.VSOP87BodyType));
 		}
 
+		// Helper: check one angle (degrees), record stats, emit error on failure
+		auto CheckAngle = [&](const FRADECCase& TheCase, double Computed, double Expected, const TCHAR* Label)
+		{
+			double AbsErrDeg = FMath::Abs(Computed - Expected);
+			double ToleranceDeg = FMath::Max(AbsTolDeg, FMath::Abs(Expected) * RelTolFactor);
+
+			double AbsErrArcsec = AbsErrDeg * 3600.0;
+			double TolArcsec = ToleranceDeg * 3600.0;
+
+			++SampleCount;
+			AverageErrorArcsec += (AbsErrArcsec - AverageErrorArcsec) / SampleCount;
+			MaxErrorArcsec = FMath::Max(MaxErrorArcsec, AbsErrArcsec);
+
+			if (AbsErrDeg > ToleranceDeg)
+			{
+				AddError(FString::Printf(TEXT("Case failed: %s error %.4f\" (tolerance %.4f\") - Body = %s, Case = %s"),
+					Label, AbsErrArcsec, TolArcsec, *BodyName, *TheCase.ToString()));
+				success = false;
+			}
+		};
+
 		for (FRADECCase Case : BodyCases.Cases)
 		{
-			double Error = 0.0;
-
 			// Computed results
-			double RAJ2000Hours = 0.0;
+			double RAJ2000Hours = 0.0;         // topocentric J2000/ICRF — matches Horizons "Astrometric RA & Dec" with surface observer
 			double DECJ2000Degrees = 0.0;
-			double RAHours = 0.0;
+			double RAGeocentricHours = 0.0;    // geocentric of-date — used for 3D placement
+			double DECGeocentricDegrees = 0.0;
+			double RAHours = 0.0;              // topocentric of-date — matches Horizons "Apparent RA & Dec"
 			double DECDegrees = 0.0;
 			double DistanceBodyToEarthAU = 0.0;
 			double DistanceBodyToSunAU = 0.0;
 			double DistanceEarthToSunAU = 0.0;
 
-			// Compute Values
-			UCelestialMaths::GetBodyCelestialCoordinatesAU(Case.JulianDate, BodyCases.VSOP87BodyType, Case.Latitude, Case.Longitude, false,  false, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
-			double RAJ2000Degrees = RAJ2000Hours * 15;
-			double RADegrees = RAHours * 15;
+			UCelestialMaths::GetBodyCelestialCoordinatesAU(Case.JulianDate, BodyCases.VSOP87BodyType, Case.Latitude, Case.Longitude, false, false, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, RAGeocentricHours, DECGeocentricDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
 
-			// Check RAJ2000
-			Error = FMath::Abs((RAJ2000Degrees - Case.ExpectedRAJ2000Degrees) / FMath::Max(Case.ExpectedRAJ2000Degrees, KINDA_SMALL_NUMBER)) * 100.0;
-			++AverageErrorSampleCount;
-			AverageError += (Error - AverageError) / AverageErrorSampleCount;
-			MaxError = FMath::Max(MaxError, Error);
-			if (Error > AcceptableError)
-			{
-				AddError(FString::Printf(TEXT("Case failed: RAJ2000 error above threshold %0.2f %% - Body = %s, Case = %s"), Error, *BodyName, *Case.ToString()));
-				success &= false;
-			}
-
-			// Check DECJ2000
-			Error = FMath::Abs((DECJ2000Degrees - Case.ExpectedDecJ2000Degrees) /  FMath::Max(Case.ExpectedDecJ2000Degrees, KINDA_SMALL_NUMBER)) * 100.0;
-			++AverageErrorSampleCount;
-			AverageError += (Error - AverageError) / AverageErrorSampleCount;
-			MaxError = FMath::Max(MaxError, Error);
-			if (Error > AcceptableError)
-			{
-				AddError(FString::Printf(TEXT("Case failed: DECJ2000 error above threshold %0.2f %% - Body = %s, Case = %s"), Error, *BodyName, *Case.ToString()));
-				success &= false;
-			}
-
-			// Check RA at Date
-			Error = FMath::Abs((RADegrees - Case.ExpectedRADegrees) /  FMath::Max(Case.ExpectedRADegrees, KINDA_SMALL_NUMBER)) * 100.0;
-			++AverageErrorSampleCount;
-			AverageError += (Error - AverageError) / AverageErrorSampleCount;
-			MaxError = FMath::Max(MaxError, Error);
-			if (Error > AcceptableError)
-			{
-				AddError(FString::Printf(TEXT("Case failed: RA at Date error above threshold %0.2f %% - Body = %s, Case = %s"), Error, *BodyName, *Case.ToString()));
-				success &= false;
-			}
-
-			// Check DEC at Date
-			Error = FMath::Abs((DECDegrees - Case.ExpectedDecDegrees) /  FMath::Max(Case.ExpectedDecDegrees, KINDA_SMALL_NUMBER)) * 100.0;
-			++AverageErrorSampleCount;
-			AverageError += (Error - AverageError) / AverageErrorSampleCount;
-			MaxError = FMath::Max(MaxError, Error);
-			if (Error > AcceptableError)
-			{
-				AddError(FString::Printf(TEXT("Case failed: DEC at Date error above threshold %0.2f %% - Body = %s, Case = %s"), Error, *BodyName, *Case.ToString()));
-				success &= false;
-			}
+			CheckAngle(Case, RAJ2000Hours * 15.0, Case.ExpectedRAJ2000Degrees,  TEXT("RAJ2000"));
+			CheckAngle(Case, DECJ2000Degrees,     Case.ExpectedDecJ2000Degrees, TEXT("DECJ2000"));
+			CheckAngle(Case, RAHours * 15.0,      Case.ExpectedRADegrees,       TEXT("RA at Date"));
+			CheckAngle(Case, DECDegrees,          Case.ExpectedDecDegrees,      TEXT("DEC at Date"));
 		}
 
-		AddInfo(FString::Printf(TEXT("RA/DEC Precision Test for %s returned an average error of %f %% - Max Error was %f %%"), *BodyName, AverageError, MaxError));
+		AddInfo(FString::Printf(TEXT("RA/DEC Precision Test for %s — avg %.4f\", max %.4f\" (abs tol %.1f\", rel tol %.2f%%)"),
+			*BodyName, AverageErrorArcsec, MaxErrorArcsec, BodyCases.AbsoluteErrorArcsec, BodyCases.RelativeErrorPercent));
 	}
 
 	return success;

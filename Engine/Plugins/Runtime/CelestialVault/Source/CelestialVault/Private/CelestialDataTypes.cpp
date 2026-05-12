@@ -8,10 +8,12 @@ FString FCelestialBody::ToString() const
 {
 	return FString::Printf(TEXT(
 			"Name: %s\n"
-			"RA J2000: %s\n"
-			"DEC J2000: %s\n"
-			"RA of Date: %s\n"
-			"DEC of Date: %s\n"
+			"RA J2000 (Topocentric): %s\n"
+			"DEC J2000 (Topocentric): %s\n"
+			"RA of Date (Topocentric): %s\n"
+			"DEC of Date (Topocentric): %s\n"
+			"RA of Date (Geocentric): %s\n"
+			"DEC of Date (Geocentric): %s\n"
 			"Distance: %.0f AU (%.0f Parsecs)\n"
 			"Radius: %.0f km\n"
 			"Magnitude: %.2f\n"),
@@ -20,6 +22,8 @@ FString FCelestialBody::ToString() const
 		*UCelestialMaths::Conv_DeclinationToString(DECJ2000),
 		*UCelestialMaths::Conv_RightAscensionToString(RA),
 		*UCelestialMaths::Conv_DeclinationToString(DEC),
+		*UCelestialMaths::Conv_RightAscensionToString(RAGeocentric),
+		*UCelestialMaths::Conv_DeclinationToString(DECGeocentric),
 		DistanceInAU, UCelestialMaths::AstronomicalUnitsToParsec(DistanceInAU),
 		Radius,
 		Magnitude
@@ -43,8 +47,8 @@ void FCelestialBody::ComputeUELocalTransform(double ExtraScale, double UEDistanc
 		UEDistance = UEDistanceOverride;
 	}
 
-	// Location
-	FVector BodyLocation = UCelestialMaths::RADECToXYZ_RH(RA * 15, DEC, UEDistance);
+	// Location — use geocentric RA/DEC for placement; topocentric parallax is handled by the camera being offset from PlanetCenterComponent (Earth's center).
+	FVector BodyLocation = UCelestialMaths::RADECToXYZ_RH(RAGeocentric * 15, DECGeocentric, UEDistance);
 	BodyLocation.Y *= -1; // Convert to UE Frame by inverting Y
 
 	// Rotation - Orient the Body mesh towards the earth -
