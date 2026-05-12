@@ -21,7 +21,7 @@
 #include "Engine/DemoNetDriver.h"
 #include "Engine/Player.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Classes/GameFramework/MovementInterface.h"
+#include "GameFramework/MovementInterface.h"
 #include "Net/Core/PropertyConditions/PropertyConditions.h"
 
 #include "Components/BoxComponent.h"
