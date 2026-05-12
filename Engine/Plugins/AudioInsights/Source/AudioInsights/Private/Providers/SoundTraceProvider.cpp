@@ -1001,6 +1001,11 @@ namespace UE::Audio::Insights
 		TSet<uint32> AliveActiveSoundIDs;
 		TSet<uint32> AliveWaveInstanceIDs;
 
+		// IsAlive pings are sent every second - therefore we should only need to check for alive nodes from the last second
+		// Double this to 2s to ensure we do catch all alive sounds
+		constexpr double MaxLookbackTime = 2.0;
+		const double RangeCheckStart = FMath::Max(TimeMarker - MaxLookbackTime, 0.0);
+
 		// Collect all the start messages registered until this point in time
 		auto ProcessStartMessage = [this, &AliveActiveSoundIDs, &InitActiveSoundEntry](const FSoundStartMessage& StartCachedMessage)
 		{
@@ -1017,7 +1022,7 @@ namespace UE::Audio::Insights
 		};
 
 		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
-		CacheManager.IterateTo<FSoundStartMessage>(SoundMessageNames::SoundStart, TimeMarker, [&ProcessStartMessage](const FSoundStartMessage& StartCachedMessage)
+		CacheManager.IterateOverRange<FSoundStartMessage>(SoundMessageNames::SoundStart, RangeCheckStart, TimeMarker, [&ProcessStartMessage](const FSoundStartMessage& StartCachedMessage)
 		{
 			ProcessStartMessage(StartCachedMessage);
 		});
@@ -1038,7 +1043,7 @@ namespace UE::Audio::Insights
 			InitActiveSoundEntry(IsAlivePingCachedMessage, *ActiveSoundEntry);
 		};
 
-		CacheManager.IterateTo<FSoundIsAlivePingMessage>(SoundMessageNames::SoundIsAlivePing, TimeMarker, [&ProcessSoundIsAlivePingMessage](const FSoundIsAlivePingMessage& IsAlivePingCachedMessage)
+		CacheManager.IterateOverRange<FSoundIsAlivePingMessage>(SoundMessageNames::SoundIsAlivePing, RangeCheckStart, TimeMarker, [&ProcessSoundIsAlivePingMessage](const FSoundIsAlivePingMessage& IsAlivePingCachedMessage)
 		{
 			ProcessSoundIsAlivePingMessage(IsAlivePingCachedMessage);
 		});
@@ -1071,7 +1076,7 @@ namespace UE::Audio::Insights
 			CreateChildEntry(SoundWaveStartCachedMessage, ParentSoundEntryReturn);
 		};
 
-		CacheManager.IterateTo<FSoundWaveStartMessage>(SoundMessageNames::SoundWaveStart, TimeMarker, [&ProcessSoundWaveStartMessage](const FSoundWaveStartMessage& SoundWaveStartCachedMessage)
+		CacheManager.IterateOverRange<FSoundWaveStartMessage>(SoundMessageNames::SoundWaveStart, RangeCheckStart, TimeMarker, [&ProcessSoundWaveStartMessage](const FSoundWaveStartMessage& SoundWaveStartCachedMessage)
 		{
 			ProcessSoundWaveStartMessage(SoundWaveStartCachedMessage);
 		});
@@ -1105,7 +1110,7 @@ namespace UE::Audio::Insights
 			CreateChildEntry(SoundWaveIsAlivePingCachedMessage, ParentSoundIsAlivePingEntryReturn);
 		};
 
-		CacheManager.IterateTo<FSoundWaveIsAlivePingMessage>(SoundMessageNames::SoundWaveIsAlivePing, TimeMarker, [&ProcessSoundWaveIsAlivePingMessage](const FSoundWaveIsAlivePingMessage& SoundWaveIsAlivePingCachedMessage)
+		CacheManager.IterateOverRange<FSoundWaveIsAlivePingMessage>(SoundMessageNames::SoundWaveIsAlivePing, RangeCheckStart, TimeMarker, [&ProcessSoundWaveIsAlivePingMessage](const FSoundWaveIsAlivePingMessage& SoundWaveIsAlivePingCachedMessage)
 		{
 			ProcessSoundWaveIsAlivePingMessage(SoundWaveIsAlivePingCachedMessage);
 		});
@@ -1161,7 +1166,7 @@ namespace UE::Audio::Insights
 			}
 		};
 
-		CacheManager.IterateTo<FSoundStopMessage>(SoundMessageNames::SoundStop, TimeMarker, [&ProcessSoundStopMessageMessage](const FSoundStopMessage& StopCachedMessage)
+		CacheManager.IterateOverRange<FSoundStopMessage>(SoundMessageNames::SoundStop, RangeCheckStart, TimeMarker, [&ProcessSoundStopMessageMessage](const FSoundStopMessage& StopCachedMessage)
 		{
 			ProcessSoundStopMessageMessage(StopCachedMessage);
 		});
