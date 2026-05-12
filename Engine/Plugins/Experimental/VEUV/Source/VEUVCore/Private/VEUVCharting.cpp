@@ -270,9 +270,9 @@ VEUV::FTraversalInfo VEUV::FCharting::TraverseLowestCut(const FVoxelGrid& Grid, 
 
 			// Bounds check
 			if ((Pos.array() < 0).any() ||
-				Pos.x() >= Grid.Config.VoxelCount.X ||
-				Pos.y() >= Grid.Config.VoxelCount.Y ||
-				Pos.z() >= Grid.Config.VoxelCount.Z)
+				Pos.x() >= Grid.VoxelCount.X ||
+				Pos.y() >= Grid.VoxelCount.Y ||
+				Pos.z() >= Grid.VoxelCount.Z)
 			{
 				continue;
 			}
