@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Data.Odbc;
+using System.Data.Common;
 using EpicGames.Analytics.PerformanceTrends;
 using HordeServer.Analytics;
 using Microsoft.Extensions.Logging;
@@ -13,7 +13,6 @@ namespace HordeServer.PerformanceTrends
 	///
 	/// This service owns the primary Api around access, and filtering.
 	/// </summary>
-	/// <remarks>This is the default implementation of an <see cref="OdbcConnection"/> based performance trend service.</remarks>
 	public class PerformanceTrendsService : AbstractAnalyticsService<PerformanceTrendsConfig>, IPerformanceTrendsService
 	{
 		private readonly Dictionary<string, IPerformanceSummaryTrendHandler> _handlersByType = new Dictionary<string, IPerformanceSummaryTrendHandler>(StringComparer.OrdinalIgnoreCase);
@@ -22,11 +21,10 @@ namespace HordeServer.PerformanceTrends
 		/// Constructor.
 		/// </summary>
 		/// <param name="config">Configuration object that instruments the service.</param>
-		/// <param name="serviceProvider">Service provider to use in obtaining token provider.</param>
-		/// <param name="tableNameFormatter">The table name formatter to apply.</param>
+		/// <param name="serviceProvider">DI service provider used to resolve the keyed analytics data source named by <c>BackendName</c>. The data source bundles the table-name formatter and SQL dialect.</param>
 		/// <param name="logger">Logger.</param>
 		/// <param name="handlers">The performance summary trend handlers.</param>
-		public PerformanceTrendsService(IOptionsMonitor<PerformanceTrendsConfig> config, IServiceProvider serviceProvider, ITableNameFormatter tableNameFormatter, ILogger<PerformanceTrendsService> logger, IEnumerable<IPerformanceSummaryTrendHandler> handlers) : base(config, serviceProvider, tableNameFormatter, logger)
+		public PerformanceTrendsService(IOptionsMonitor<PerformanceTrendsConfig> config, IServiceProvider serviceProvider, ILogger<PerformanceTrendsService> logger, IEnumerable<IPerformanceSummaryTrendHandler> handlers) : base(config, serviceProvider, logger)
 		{
 			TypeHandlers.RegisterTypeHandlers();
 
@@ -48,25 +46,16 @@ namespace HordeServer.PerformanceTrends
 		/// <inheritdoc/>
 		public async Task<List<PerformanceTrendTelemetry>> GetPerformanceSummaryRecordsAsync(PerformanceTrendFilter filter, string type, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-
-				return [];
-			}
-
 			IEnumerable<PerformanceTrendTelemetry> rows;
 
 			if (Config.CurrentValue.MinQuerySchemaVersion != null)
 			{
 				filter.MinSchemaVersion = Config.CurrentValue.MinQuerySchemaVersion;
 			}
+			filter.Dialect = Dialect;
 
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
 				if (!String.IsNullOrEmpty(type) && _handlersByType.TryGetValue(type, out IPerformanceSummaryTrendHandler? handler) && handler != null)
 				{
 					rows = await handler.ProcessGeneralMetricRequest(dbConnection, filter, Logger, cancellationToken);
@@ -85,14 +74,6 @@ namespace HordeServer.PerformanceTrends
 		/// <inheritdoc/>
 		public async Task<List<PerformanceTrendTelemetry>> GetPerformanceTrendTestProjectsAsync(bool excludeOrphanedSummaryTypes = true, CancellationToken cancellationToken = default)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-
-				return [];
-			}
-
 			List<PerformanceTrendTelemetry> returnList = new List<PerformanceTrendTelemetry>(16);
 
 			PerformanceTrendFilter filter = new PerformanceTrendFilter();
@@ -101,10 +82,10 @@ namespace HordeServer.PerformanceTrends
 			{
 				filter.MinSchemaVersion = Config.CurrentValue.MinQuerySchemaVersion;
 			}
+			filter.Dialect = Dialect;
 
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
 				foreach (IPerformanceSummaryTrendHandler handler in _handlersByType.Values)
 				{
 					IEnumerable<PerformanceTrendTelemetry> rows = await handler.ProcessDistinctTestProjectRequestAsync(dbConnection, filter, Logger, cancellationToken);
@@ -125,25 +106,16 @@ namespace HordeServer.PerformanceTrends
 		/// <inheritdoc/>
 		public async Task<List<PerformanceTrendTelemetry>> GetPerformanceSummaryPlatformsAsync(PerformanceTrendFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-
-				return [];
-			}
-
 			IEnumerable<PerformanceTrendTelemetry> rows;
 
 			if (Config.CurrentValue.MinQuerySchemaVersion != null)
 			{
 				filter.MinSchemaVersion = Config.CurrentValue.MinQuerySchemaVersion;
 			}
+			filter.Dialect = Dialect;
 
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
 				if (!String.IsNullOrEmpty(filter.SummaryName) && _handlersByType.TryGetValue(filter.SummaryName, out IPerformanceSummaryTrendHandler? handler) && handler != null)
 				{
 					rows = await handler.GetDistinctPlatformsAsync(dbConnection, filter, Logger, cancellationToken);
@@ -162,25 +134,16 @@ namespace HordeServer.PerformanceTrends
 		/// <inheritdoc/>
 		public async Task<List<PerformanceTrendTelemetry>> GetPerformanceSummaryCommitsAsync(PerformanceTrendFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-
-				return [];
-			}
-
 			IEnumerable<PerformanceTrendTelemetry> rows;
 
 			if (Config.CurrentValue.MinQuerySchemaVersion != null)
 			{
 				filter.MinSchemaVersion = Config.CurrentValue.MinQuerySchemaVersion;
 			}
+			filter.Dialect = Dialect;
 
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
 				if (!String.IsNullOrEmpty(filter.SummaryName) && _handlersByType.TryGetValue(filter.SummaryName, out IPerformanceSummaryTrendHandler? handler) && handler != null)
 				{
 					rows = await handler.GetDistinctCommitsAsync(dbConnection, filter, Logger, cancellationToken);

@@ -1,21 +1,91 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Data;
-using System.Data.Odbc;
+using System.Data.Common;
 using System.Text;
 using EpicGames.Horde.Streams;
+using HordeServer.Dialects;
 
 namespace HordeServer.Analytics
 {
 	/// <summary>
+	/// One bound parameter — name, value, and logical <see cref="DbType"/> — produced by <see cref="WhereClauseBuilder"/> and consumed by <see cref="WhereClauseResult.ApplyTo"/>. Backend-agnostic; the concrete <see cref="DbParameter"/> is materialised from the command's own factory at apply time.
+	/// </summary>
+	public readonly struct ParameterEntry : IEquatable<ParameterEntry>
+	{
+		/// <summary>
+		/// Auto-generated parameter name (e.g. <c>p0</c>, <c>p1</c>) corresponding to the placeholder in the clause text.
+		/// </summary>
+		public string Name { get; }
+
+		/// <summary>
+		/// Parameter value. Null is preserved here and converted to <see cref="DBNull.Value"/> by the dialect at bind time.
+		/// </summary>
+		public object? Value { get; }
+
+		/// <summary>
+		/// Logical type of the value.
+		/// </summary>
+		public DbType DbType { get; }
+
+		/// <summary>
+		/// Constructor.
+		/// </summary>
+		public ParameterEntry(string name, object? value, DbType dbType)
+		{
+			Name = name;
+			Value = value;
+			DbType = dbType;
+		}
+
+		/// <inheritdoc/>
+		public bool Equals(ParameterEntry other) => Name == other.Name && DbType == other.DbType && Equals(Value, other.Value);
+
+		/// <inheritdoc/>
+		public override bool Equals(object? obj) => obj is ParameterEntry other && Equals(other);
+
+		/// <inheritdoc/>
+		public override int GetHashCode() => HashCode.Combine(Name, Value, DbType);
+
+		/// <summary>
+		/// Equality.
+		/// </summary>
+		public static bool operator ==(ParameterEntry left, ParameterEntry right) => left.Equals(right);
+
+		/// <summary>
+		/// Inequality.
+		/// </summary>
+		public static bool operator !=(ParameterEntry left, ParameterEntry right) => !left.Equals(right);
+	}
+
+	/// <summary>
 	/// Fluent builder for constructing SQL WHERE clauses with parameterized queries.
 	/// </summary>
+	/// <remarks>
+	/// Placeholder syntax is dialect-controlled: pass an <see cref="ISqlDialect"/> in the constructor to emit backend-specific placeholders (e.g. <c>{p0:Int32}</c> for ClickHouse). The no-arg constructor defaults to positional <c>?</c> placeholders for ODBC and tests.
+	/// </remarks>
 	public class WhereClauseBuilder
 	{
+		private readonly ISqlDialect _dialect;
 		private readonly List<string> _clauses = new();
-		private readonly List<OdbcParameter> _parameters = new();
+		private readonly List<ParameterEntry> _parameters = new();
 		private readonly StringBuilder _currentGroup = new();
 		private string _pendingOperator = String.Empty;
+
+		/// <summary>
+		/// Constructs a builder that emits positional <c>?</c> placeholders. Used by tests and by call sites that don't have access to a backend's dialect via DI.
+		/// </summary>
+		public WhereClauseBuilder() : this(PositionalQuestionMarkDialect.Instance)
+		{
+		}
+
+		/// <summary>
+		/// Constructs a builder that delegates placeholder formatting and parameter binding to <paramref name="dialect"/>. Backend-fronted call sites (e.g. <c>AbstractAnalyticsService.Dialect</c>) supply this.
+		/// </summary>
+		public WhereClauseBuilder(ISqlDialect dialect)
+		{
+			_dialect = dialect;
+		}
 
 		/// <summary>
 		/// Adds an AND condition.
@@ -23,15 +93,15 @@ namespace HordeServer.Analytics
 		/// <param name="column">The column name.</param>
 		/// <param name="op">The operator (e.g., "=", ">=", "LIKE").</param>
 		/// <param name="value">The parameter value.</param>
-		/// <param name="odbcType">The ODBC type of the parameter.</param>
-		public WhereClauseBuilder And(string column, string op, object value, OdbcType odbcType)
+		/// <param name="dbType">The logical type of the parameter.</param>
+		public WhereClauseBuilder And(string column, string op, object value, DbType dbType)
 		{
 			if (NeedsOperator())
 			{
 				_pendingOperator = " AND ";
 			}
 
-			AppendCondition(column, op, value, odbcType);
+			AppendCondition(column, op, value, dbType);
 
 			return this;
 		}
@@ -42,15 +112,15 @@ namespace HordeServer.Analytics
 		/// <param name="column">The column name.</param>
 		/// <param name="op">The operator (e.g., "=", ">=", "LIKE").</param>
 		/// <param name="value">The parameter value.</param>
-		/// <param name="odbcType">The ODBC type of the parameter.</param>
-		public WhereClauseBuilder Or(string column, string op, object value, OdbcType odbcType)
+		/// <param name="dbType">The logical type of the parameter.</param>
+		public WhereClauseBuilder Or(string column, string op, object value, DbType dbType)
 		{
 			if (NeedsOperator())
 			{
 				_pendingOperator = " OR ";
 			}
 
-			AppendCondition(column, op, value, odbcType);
+			AppendCondition(column, op, value, dbType);
 
 			return this;
 		}
@@ -98,12 +168,12 @@ namespace HordeServer.Analytics
 		/// <param name="column">The column name.</param>
 		/// <param name="op">The operator.</param>
 		/// <param name="value">The parameter value.</param>
-		/// <param name="odbcType">The ODBC type of the parameter.</param>
-		public WhereClauseBuilder AndIf(bool condition, string column, string op, object value, OdbcType odbcType)
+		/// <param name="dbType">The logical type of the parameter.</param>
+		public WhereClauseBuilder AndIf(bool condition, string column, string op, object value, DbType dbType)
 		{
 			if (condition)
 			{
-				And(column, op, value, odbcType);
+				And(column, op, value, dbType);
 			}
 
 			return this;
@@ -114,12 +184,12 @@ namespace HordeServer.Analytics
 		/// </summary>
 		/// <param name="value">The value to check and use.</param>
 		/// <param name="column">The column name.</param>
-		/// <param name="odbcType">The ODBC type of the parameter.</param>
-		public WhereClauseBuilder AndIfNotEmpty(string? value, string column, OdbcType odbcType = OdbcType.VarChar)
+		/// <param name="dbType">The logical type of the parameter.</param>
+		public WhereClauseBuilder AndIfNotEmpty(string? value, string column, DbType dbType = DbType.AnsiString)
 		{
 			if (!String.IsNullOrEmpty(value))
 			{
-				And(column, "=", value, odbcType);
+				And(column, "=", value, dbType);
 			}
 
 			return this;
@@ -132,12 +202,12 @@ namespace HordeServer.Analytics
 		/// <param name="value">The nullable value to check and use.</param>
 		/// <param name="column">The column name.</param>
 		/// <param name="op">The operator.</param>
-		/// <param name="odbcType">The ODBC type of the parameter.</param>
-		public WhereClauseBuilder AndIfNotNull<T>(T? value, string column, string op, OdbcType odbcType) where T : struct
+		/// <param name="dbType">The logical type of the parameter.</param>
+		public WhereClauseBuilder AndIfNotNull<T>(T? value, string column, string op, DbType dbType) where T : struct
 		{
 			if (value.HasValue)
 			{
-				And(column, op, value.Value, odbcType);
+				And(column, op, value.Value, dbType);
 			}
 
 			return this;
@@ -191,29 +261,29 @@ namespace HordeServer.Analytics
 		/// <summary>
 		/// Builds the final WHERE clause result.
 		/// </summary>
-		/// <returns>A <see cref="WhereClauseResult"/> containing the clause and parameters.</returns>
+		/// <returns>A <see cref="WhereClauseResult"/> containing the clause, parameters, and dialect.</returns>
 		public WhereClauseResult Build()
 		{
 			FlushCurrentGroup();
 
 			if (_clauses.Count == 0)
 			{
-				return new WhereClauseResult(String.Empty, _parameters);
+				return new WhereClauseResult(String.Empty, _parameters, _dialect);
 			}
 
 			string clause = "WHERE " + String.Join("", _clauses);
 
-			return new WhereClauseResult(clause, new List<OdbcParameter>(_parameters));
+			return new WhereClauseResult(clause, new List<ParameterEntry>(_parameters), _dialect);
 		}
 
 		/// <summary>
-		/// Creates a builder initialized with an existing <see cref="WhereClauseResult"/>.
+		/// Creates a builder initialized with an existing <see cref="WhereClauseResult"/>. Inherits the existing result's dialect so the merged builder emits matching placeholders.
 		/// </summary>
 		/// <param name="existing">The existing result to extend.</param>
 		/// <returns>A new builder with the existing clause and parameters.</returns>
 		public static WhereClauseBuilder From(WhereClauseResult existing)
 		{
-			WhereClauseBuilder builder = new WhereClauseBuilder();
+			WhereClauseBuilder builder = new WhereClauseBuilder(existing.Dialect);
 
 			if (!String.IsNullOrEmpty(existing.Clause))
 			{
@@ -243,17 +313,15 @@ namespace HordeServer.Analytics
 			return clausesNeedOperator || groupNeedsOperator;
 		}
 
-		private void AppendCondition(string column, string op, object value, OdbcType odbcType)
+		private void AppendCondition(string column, string op, object value, DbType dbType)
 		{
-			_currentGroup.Append(_pendingOperator);
-			_currentGroup.Append($"{column} {op} ?");
+			string name = $"p{_parameters.Count}";
+			string placeholder = _dialect.FormatParameterPlaceholder(name, dbType);
 
-			OdbcParameter param = new OdbcParameter
-			{
-				OdbcType = odbcType,
-				Value = value
-			};
-			_parameters.Add(param);
+			_currentGroup.Append(_pendingOperator);
+			_currentGroup.Append($"{column} {op} {placeholder}");
+
+			_parameters.Add(new ParameterEntry(name, value, dbType));
 
 			_pendingOperator = String.Empty;
 		}
@@ -271,7 +339,7 @@ namespace HordeServer.Analytics
 	}
 
 	/// <summary>
-	/// Utility struct representing a where clause for <see cref="OdbcCommand"/>.
+	/// Utility struct representing a where clause and its bound parameters. Apply via <see cref="ApplyTo"/> on any <see cref="DbCommand"/>.
 	/// </summary>
 	public readonly struct WhereClauseResult
 	{
@@ -285,33 +353,51 @@ namespace HordeServer.Analytics
 		/// <summary>
 		/// The parameters associated with the where <see cref="Clause"/>.
 		/// </summary>
-		public IReadOnlyList<OdbcParameter> Parameters { get; }
+		public IReadOnlyList<ParameterEntry> Parameters { get; }
 
 		/// <summary>
-		/// Constructor.
+		/// The dialect that produced this result. Reused by <see cref="ApplyTo"/> for parameter binding and by <see cref="WhereClauseBuilder.From"/> when extending.
+		/// </summary>
+		public ISqlDialect Dialect { get; }
+
+		/// <summary>
+		/// Constructor that defaults to the positional <c>?</c> dialect. Used by tests and by call sites that don't have access to a backend's dialect.
 		/// </summary>
 		/// <param name="clause">The string representation of the where clause.</param>
 		/// <param name="parameters">The parameters associated with the where clause.</param>
-		public WhereClauseResult(string clause, IReadOnlyList<OdbcParameter> parameters)
+		public WhereClauseResult(string clause, IReadOnlyList<ParameterEntry> parameters)
+			: this(clause, parameters, PositionalQuestionMarkDialect.Instance)
 		{
-			Clause = clause;
-			Parameters = parameters;
 		}
 
 		/// <summary>
-		/// Applies the where clause to a provided command.
+		/// Constructor that captures a backend-specific dialect.
 		/// </summary>
-		/// <param name="command">The command to apply the where clause to.</param>
-		public void ApplyTo(IDbCommand command)
+		/// <param name="clause">The string representation of the where clause.</param>
+		/// <param name="parameters">The parameters associated with the where clause.</param>
+		/// <param name="dialect">The dialect that produced the clause and that should bind the parameters.</param>
+		public WhereClauseResult(string clause, IReadOnlyList<ParameterEntry> parameters, ISqlDialect dialect)
+		{
+			Clause = clause;
+			Parameters = parameters;
+			Dialect = dialect;
+		}
+
+		/// <summary>
+		/// Applies the where clause's parameters to a provided command. Binds via the captured dialect so the concrete <see cref="DbParameter"/> instances match the command (Odbc, ClickHouse, ADBC, etc.).
+		/// </summary>
+		/// <param name="command">The command to apply the where clause's parameters to.</param>
+		public void ApplyTo(DbCommand command)
 		{
 			if (Parameters == null)
 			{
 				return;
 			}
 
-			foreach (OdbcParameter parameter in Parameters)
+			ISqlDialect dialect = Dialect ?? PositionalQuestionMarkDialect.Instance;
+			foreach (ParameterEntry entry in Parameters)
 			{
-				command.Parameters.Add(parameter);
+				dialect.AddParameter(command, entry.Name, entry.Value, entry.DbType);
 			}
 		}
 
@@ -370,10 +456,11 @@ namespace HordeServer.Analytics
 		/// <param name="streamIdColumn">The column name for stream ID filtering.</param>
 		/// <param name="dateColumn">The column name for date filtering (optional).</param>
 		/// <param name="schemaVersionColumn">The column name for schema version filtering (optional).</param>
-		/// <returns>A where clause result containing the sql where clause, and the <see cref="OdbcParameter"/> array associated with.</returns>
-		public WhereClauseResult BuildWhereClause(string streamIdColumn, string? dateColumn = null, string? schemaVersionColumn = null)
+		/// <param name="dialect">Backend dialect supplying placeholder syntax. When null, defaults to positional <c>?</c> (ODBC/test behavior).</param>
+		/// <returns>A where clause result containing the sql where clause, and the bound <see cref="ParameterEntry"/> list.</returns>
+		public WhereClauseResult BuildWhereClause(string streamIdColumn, string? dateColumn = null, string? schemaVersionColumn = null, ISqlDialect? dialect = null)
 		{
-			WhereClauseBuilder builder = new WhereClauseBuilder();
+			WhereClauseBuilder builder = new WhereClauseBuilder(dialect ?? PositionalQuestionMarkDialect.Instance);
 
 			// Add stream ID filter
 			if (StreamIds != null && StreamIds.Length > 0)
@@ -382,7 +469,7 @@ namespace HordeServer.Analytics
 
 				for (int i = 0; i < StreamIds.Length; ++i)
 				{
-					builder.Or(streamIdColumn, "=", StreamIds[i].ToString(), OdbcType.VarChar);
+					builder.Or(streamIdColumn, "=", StreamIds[i].ToString(), DbType.AnsiString);
 				}
 
 				builder.EndGroup();
@@ -391,14 +478,14 @@ namespace HordeServer.Analytics
 			// Add date filters
 			if (!String.IsNullOrEmpty(dateColumn))
 			{
-				builder.AndIfNotNull(MinDate, dateColumn, ">=", OdbcType.DateTime);
-				builder.AndIfNotNull(MaxDate, dateColumn, "<=", OdbcType.DateTime);
+				builder.AndIfNotNull(MinDate, dateColumn, ">=", DbType.DateTime);
+				builder.AndIfNotNull(MaxDate, dateColumn, "<=", DbType.DateTime);
 			}
 
 			// Add schema version filter
 			if (!String.IsNullOrEmpty(schemaVersionColumn))
 			{
-				builder.AndIfNotNull(MinSchemaVersion, schemaVersionColumn, ">=", OdbcType.Int);
+				builder.AndIfNotNull(MinSchemaVersion, schemaVersionColumn, ">=", DbType.Int32);
 			}
 
 			return builder.Build();

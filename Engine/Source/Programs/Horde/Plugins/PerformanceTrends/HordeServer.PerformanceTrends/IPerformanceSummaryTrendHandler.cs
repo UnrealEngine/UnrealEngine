@@ -2,10 +2,10 @@
 
 using System.Data;
 using System.Data.Common;
-using System.Data.Odbc;
 using EpicGames.Analytics.Generated;
 using EpicGames.Analytics.PerformanceTrends;
 using HordeServer.Analytics;
+using HordeServer.Dialects;
 using Microsoft.Extensions.Logging;
 
 namespace HordeServer.PerformanceTrends
@@ -13,10 +13,10 @@ namespace HordeServer.PerformanceTrends
 
 	/// <summary>
 	/// Interface that describes performance trend summary handler that is used for dispatch based off of the summary type.
-	/// 
+	///
 	/// It is closely related to a <see cref="IPerformanceTrendsService"/>, in that it defines and performs the data retrieval as made specific by the summary type.
 	/// </summary>
-	/// <remarks>Non-generic interface for DI and polymorphic dispatch</remarks>
+	/// <remarks>Non-generic interface for DI and polymorphic dispatch. Backend-agnostic: takes <see cref="DbConnection"/>, not <c>OdbcConnection</c>, so the same handler runs against any registered <see cref="IAnalyticsDataSource"/>.</remarks>
 	public interface IPerformanceSummaryTrendHandler
 	{
 		/// <summary>
@@ -32,7 +32,7 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="logger">The logger.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout.</param>
 		/// <returns>The collection of telemetry.</returns>
-		Task<IEnumerable<PerformanceTrendTelemetry>> ProcessGeneralMetricRequest(OdbcConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken);
+		Task<IEnumerable<PerformanceTrendTelemetry>> ProcessGeneralMetricRequest(DbConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Gets the distinct test projects for a specific Summary Trend.
@@ -42,7 +42,7 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="logger">The logger.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout.</param>
 		/// <returns>A list of narrow performance trend telemetry that describes the test projects that meet the filter criteria.</returns>
-		Task<IEnumerable<PerformanceTrendTelemetry>> ProcessDistinctTestProjectRequestAsync(OdbcConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken);
+		Task<IEnumerable<PerformanceTrendTelemetry>> ProcessDistinctTestProjectRequestAsync(DbConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Gets the distinct platforms for a specific filter criteria.
@@ -52,7 +52,7 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="logger">The logger to use throughout.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout.</param>
 		/// <returns>A list of narrow performance trend telemetry that describes the platforms that meet the filter criteria.</returns>
-		Task<IEnumerable<PerformanceTrendTelemetry>> GetDistinctPlatformsAsync(OdbcConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken = default);
+		Task<IEnumerable<PerformanceTrendTelemetry>> GetDistinctPlatformsAsync(DbConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Gets the distinct commits for a specific filter criteria.
@@ -62,7 +62,7 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="logger">The logger to use throughout.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout.</param>
 		/// <returns>A list of narrow performance trend telemetry that describes the commits that meet the filter criteria.</returns>
-		Task<IEnumerable<PerformanceTrendTelemetry>> GetDistinctCommitsAsync(OdbcConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken = default);
+		Task<IEnumerable<PerformanceTrendTelemetry>> GetDistinctCommitsAsync(DbConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken = default);
 	}
 
 	/// <summary>
@@ -70,15 +70,11 @@ namespace HordeServer.PerformanceTrends
 	/// </summary>
 	public abstract class AbstractPerformanceSummaryTrendHandler<TTelemetry> : IPerformanceSummaryTrendHandler where TTelemetry : PerformanceTrendTelemetry
 	{
-		readonly ITableNameFormatter _tableNameFormatter;
-
 		/// <summary>
 		/// Constructor.
 		/// </summary>
-		/// <param name="tableNameFormatter">The table formatter to use.</param>
-		protected AbstractPerformanceSummaryTrendHandler(ITableNameFormatter tableNameFormatter)
+		protected AbstractPerformanceSummaryTrendHandler()
 		{
-			_tableNameFormatter = tableNameFormatter;
 		}
 
 		/// <inheritdoc/>
@@ -89,18 +85,18 @@ namespace HordeServer.PerformanceTrends
 		#region -- Abstract API --
 
 		/// <inheritdoc/>
-		public abstract Task<IEnumerable<PerformanceTrendTelemetry>> ProcessGeneralMetricRequest(OdbcConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken);
+		public abstract Task<IEnumerable<PerformanceTrendTelemetry>> ProcessGeneralMetricRequest(DbConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken);
 
 		#endregion -- Abstract API --
 
 		#region -- Virtual API - Common Performance Trend Telemetry Metadata Operations --
 
 		/// <inheritdoc/>
-		public virtual async Task<IEnumerable<PerformanceTrendTelemetry>> ProcessDistinctTestProjectRequestAsync(OdbcConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken)
+		public virtual async Task<IEnumerable<PerformanceTrendTelemetry>> ProcessDistinctTestProjectRequestAsync(DbConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken)
 		{
 			IReadOnlyList<PerformanceTrendTelemetry> results = [];
 
-			using (OdbcCommand cmd = dbConnection.CreateCommand())
+			using (DbCommand cmd = dbConnection.CreateCommand())
 			{
 				// Create base filter and clause.
 				WhereClauseResult whereClauseResult = filter.BuildWhereClause();
@@ -116,13 +112,13 @@ namespace HordeServer.PerformanceTrends
 				mergedResult.ApplyTo(cmd);
 
 				string sql = $@"
-								SELECT 
+								SELECT
 									DISTINCT {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.TestName},
 									{EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.SummaryName},
 									{EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.TestIdentity},
 									{EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.GauntletSubTest},
 									COALESCE({EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StreamId}, {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Branch}) AS {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.ComputedStream}
-								FROM {GetTableName()}
+								FROM {GetTableName(filter)}
 								{whereSql}";
 
 				// We can suppress these as the issue here is:
@@ -145,11 +141,11 @@ namespace HordeServer.PerformanceTrends
 		}
 
 		/// <inheritdoc/>
-		public virtual async Task<IEnumerable<PerformanceTrendTelemetry>> GetDistinctPlatformsAsync(OdbcConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken = default)
+		public virtual async Task<IEnumerable<PerformanceTrendTelemetry>> GetDistinctPlatformsAsync(DbConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			IReadOnlyList<PerformanceTrendTelemetry> platforms;
 
-			using (OdbcCommand cmd = dbConnection.CreateCommand())
+			using (DbCommand cmd = dbConnection.CreateCommand())
 			{
 				WhereClauseResult whereClauseResult = filter.BuildWhereClause();
 				string whereSql = whereClauseResult.Clause;
@@ -161,13 +157,13 @@ namespace HordeServer.PerformanceTrends
 										{EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Platform},
 										{EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.GauntletSubTest},
 										COALESCE({EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StreamId}, {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Branch}) AS {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.ComputedStream}
-								FROM {GetTableName()}
+								FROM {GetTableName(filter)}
 								{whereSql}
 								ORDER BY {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Platform} DESC";
 
 				// We can suppress these as the issue here is:
 				// - GetTableName - which is not user provided, and protected as a compile time, generated strings.
-				// - whereSql - which is not user provided, and represents compliant OdbcParameters.
+				// - whereSql - which is not user provided, and represents compliant parameter bindings.
 #pragma warning disable CA2100 // Review SQL queries for security vulnerabilities
 				cmd.CommandText = sql;
 #pragma warning restore CA2100 // Review SQL queries for security vulnerabilities
@@ -185,11 +181,11 @@ namespace HordeServer.PerformanceTrends
 		}
 
 		/// <inheritdoc/>
-		public virtual async Task<IEnumerable<PerformanceTrendTelemetry>> GetDistinctCommitsAsync(OdbcConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken = default)
+		public virtual async Task<IEnumerable<PerformanceTrendTelemetry>> GetDistinctCommitsAsync(DbConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			IReadOnlyList<PerformanceTrendTelemetry> commits;
 
-			using (OdbcCommand cmd = dbConnection.CreateCommand())
+			using (DbCommand cmd = dbConnection.CreateCommand())
 			{
 				WhereClauseResult whereClauseResult = filter.BuildWhereClause();
 				string whereSql = whereClauseResult.Clause;
@@ -201,13 +197,13 @@ namespace HordeServer.PerformanceTrends
 										{EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.CommitIdOrdered},
 										{EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.GauntletSubTest},
 										COALESCE({EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StreamId}, {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Branch}) AS {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.ComputedStream}
-								FROM {GetTableName()}
+								FROM {GetTableName(filter)}
 								{whereSql}
 								ORDER BY {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.CommitIdOrdered} DESC";
 
 				// We can suppress these as the issue here is:
 				// - GetTableName - which is not user provided, and protected as a compile time, generated strings.
-				// - whereSql - which is not user provided, and represents compliant OdbcParameters.
+				// - whereSql - which is not user provided, and represents compliant parameter bindings.
 #pragma warning disable CA2100 // Review SQL queries for security vulnerabilities
 				cmd.CommandText = sql;
 #pragma warning restore CA2100 // Review SQL queries for security vulnerabilities
@@ -237,11 +233,12 @@ namespace HordeServer.PerformanceTrends
 #pragma warning restore CA1721 // Property names should not match get methods
 
 		/// <summary>
-		/// Returns the fully qualified, backend-formatted identifier suitable for inclusion in a SQL <c>FROM</c> clause.
+		/// Returns the fully qualified, backend-formatted identifier suitable for inclusion in a SQL <c>FROM</c> clause. Routes through the dialect carried on the per-call filter (set by the calling service from the active backend's <see cref="IAnalyticsDataSource.Dialect"/>) so handlers always format identifiers per the consumer's selected backend.
 		/// </summary>
-		protected string GetTableName()
+		protected string GetTableName(PerformanceTrendFilter filter)
 		{
-			return _tableNameFormatter.FormatTableName(SchemaName, TableName);
+			ISqlDialect dialect = filter.Dialect ?? PositionalQuestionMarkDialect.Instance;
+			return dialect.FormatTableName(SchemaName, TableName);
 		}
 
 		/// <summary>

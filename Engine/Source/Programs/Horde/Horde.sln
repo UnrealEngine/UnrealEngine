@@ -250,6 +250,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "ClickHouseTelemetry", "Clic
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.Epic.ClickHouseTelemetry", "Plugins\ClickHouseTelemetry\HordeServer.Epic.ClickHouseTelemetry\HordeServer.Epic.ClickHouseTelemetry.csproj", "{009BDF5E-588B-5038-4EA1-16FB24447659}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "OdbcTelemetry", "OdbcTelemetry", "{52777BD4-5C05-496A-9E8F-99E05CDF2873}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.OdbcTelemetry", "Plugins\OdbcTelemetry\HordeServer.OdbcTelemetry\HordeServer.OdbcTelemetry.csproj", "{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Analyze|Any CPU = Analyze|Any CPU
@@ -1244,6 +1248,18 @@ Global
 		{009BDF5E-588B-5038-4EA1-16FB24447659}.Release|Any CPU.Build.0 = Release|Any CPU
 		{009BDF5E-588B-5038-4EA1-16FB24447659}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
 		{009BDF5E-588B-5038-4EA1-16FB24447659}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.DebugAutoUpdate|Any CPU.ActiveCfg = Analyze|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.DebugAutoUpdate|Any CPU.Build.0 = Analyze|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.Development|Any CPU.Build.0 = Development|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1341,6 +1357,8 @@ Global
 		{224979C3-BCA9-7373-7A3B-93780BC517AB} = {34AE650E-0489-4312-AB63-3348FBDBB33F}
 		{EB42C3DB-02D0-46F3-AD80-7B7C6E0C028C} = {C0214E80-0A85-4432-834D-9DC48104AD26}
 		{009BDF5E-588B-5038-4EA1-16FB24447659} = {EB42C3DB-02D0-46F3-AD80-7B7C6E0C028C}
+		{52777BD4-5C05-496A-9E8F-99E05CDF2873} = {C0214E80-0A85-4432-834D-9DC48104AD26}
+		{9EF17D70-85AF-3E6A-1EFF-D1B606EBECDB} = {52777BD4-5C05-496A-9E8F-99E05CDF2873}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {F06D2583-1509-4254-BEE6-5921340022BF}

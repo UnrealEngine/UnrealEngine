@@ -93,14 +93,8 @@ namespace HordeServer.Analytics
 				await using AsyncServiceScope scope = _serviceProvider.CreateAsyncScope();
 				ISecretCollection? secretCollection = scope.ServiceProvider.GetService<ISecretCollection>();
 
-				if (secretCollection == null)
-				{
-					_logger.LogError("Unable to obtain secret collection.");
-					return null;
-				}
-
 				string secretId = _config.CurrentValue.OAuthCredentialsSecretId;
-				if (String.IsNullOrEmpty(secretId))
+				if (String.IsNullOrEmpty(secretId) || secretCollection == null)
 				{
 					_logger.LogError("OAuth credentials secret ID is empty; cannot retrieve client_id/client_secret.");
 					return null;

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.PerformanceTrends;
-using HordeServer.Analytics;
 using HordeServer.PerformanceTrends;
 using HordeServer.Plugins;
 using Microsoft.AspNetCore.Builder;
@@ -37,8 +36,6 @@ namespace HordeServer
 			serviceCollection.AddSingleton<IPerformanceBudgetCollection, PerformanceBudgetCollection>();
 
 			serviceCollection.AddHttpClient();
-
-			serviceCollection.AddSingleton<IAuthenticationProvider<PerformanceTrendsConfig>, OAuthClientCredentialsTokenProvider<PerformanceTrendsConfig>>();
 		}
 	}
 

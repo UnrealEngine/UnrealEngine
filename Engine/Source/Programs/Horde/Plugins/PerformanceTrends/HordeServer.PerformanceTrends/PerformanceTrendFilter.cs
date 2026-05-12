@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Data.Odbc;
+using System.Data;
 using EpicGames.Analytics.Generated;
 using HordeServer.Analytics;
+using HordeServer.Dialects;
 
 namespace HordeServer.PerformanceTrends
 {
@@ -86,20 +87,25 @@ namespace HordeServer.PerformanceTrends
 		public string[]? ComputedStreams { get; set; }
 
 		/// <summary>
+		/// Backend dialect used by handlers for WHERE-clause materialisation, table-name formatting, and parameter binding. Set by the calling service so handlers don't need to thread it through their method signatures. Falls back to positional <c>?</c> placeholders when null (ODBC/test behavior).
+		/// </summary>
+		public ISqlDialect? Dialect { get; set; }
+
+		/// <summary>
 		/// Constructs a <see cref="WhereClauseResult"/> based on the AND of every enabled filter parameter.
 		/// </summary>
-		/// <returns>A where clause result containing the sql where clause, and the <see cref="OdbcParameter"/> array associated with.</returns>
+		/// <returns>A where clause result containing the sql where clause, and the bound <see cref="ParameterEntry"/> list.</returns>
 		public WhereClauseResult BuildWhereClause()
 		{
-			WhereClauseBuilder builder = new WhereClauseBuilder()
+			WhereClauseBuilder builder = new WhereClauseBuilder(Dialect ?? PositionalQuestionMarkDialect.Instance)
 				.AndIfNotEmpty(TestProject, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.TestName)
 				.AndIfNotEmpty(SummaryName, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.SummaryName)
 				.AndIfNotEmpty(TestIdentity, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.TestIdentity)
-				.AndIfNotNull(MinChangelist, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.CommitIdOrdered, ">=", OdbcType.Int)
-				.AndIfNotNull(MaxChangelist, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.CommitIdOrdered, "<=", OdbcType.Int)
-				.AndIfNotNull(MinDate, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StartTimestamp, ">=", OdbcType.DateTime)
-				.AndIfNotNull(MaxDate, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StartTimestamp, "<=", OdbcType.DateTime)
-				.AndIfNotNull(MinSchemaVersion, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.SchemaVersion, ">=", OdbcType.Int);
+				.AndIfNotNull(MinChangelist, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.CommitIdOrdered, ">=", DbType.Int32)
+				.AndIfNotNull(MaxChangelist, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.CommitIdOrdered, "<=", DbType.Int32)
+				.AndIfNotNull(MinDate, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StartTimestamp, ">=", DbType.DateTime)
+				.AndIfNotNull(MaxDate, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StartTimestamp, "<=", DbType.DateTime)
+				.AndIfNotNull(MinSchemaVersion, EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.SchemaVersion, ">=", DbType.Int32);
 
 			if (TestTypes != null && TestTypes.Length > 0 && TestTypes.Any(x => !String.IsNullOrEmpty(x)))
 			{
@@ -109,7 +115,7 @@ namespace HordeServer.PerformanceTrends
 				{
 					if (!String.IsNullOrEmpty(TestTypes[i]))
 					{
-						builder.Or(EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.GauntletSubTest, "=", TestTypes[i], OdbcType.VarChar);
+						builder.Or(EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.GauntletSubTest, "=", TestTypes[i], DbType.AnsiString);
 					}
 				}
 
@@ -124,7 +130,7 @@ namespace HordeServer.PerformanceTrends
 				{
 					if (!String.IsNullOrEmpty(Platforms[i]))
 					{
-						builder.Or(EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Platform, "=", Platforms[i], OdbcType.VarChar);
+						builder.Or(EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Platform, "=", Platforms[i], DbType.AnsiString);
 					}
 				}
 
@@ -139,7 +145,7 @@ namespace HordeServer.PerformanceTrends
 				{
 					if (!String.IsNullOrEmpty(ComputedStreams[i]))
 					{
-						builder.Or($"COALESCE({EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StreamId}, {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Branch})", "=", ComputedStreams[i], OdbcType.VarChar);
+						builder.Or($"COALESCE({EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StreamId}, {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Branch})", "=", ComputedStreams[i], DbType.AnsiString);
 					}
 				}
 				builder.EndGroup();

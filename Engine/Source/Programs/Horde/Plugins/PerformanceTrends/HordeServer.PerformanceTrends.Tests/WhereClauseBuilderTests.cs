@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Data.Odbc;
+using System.Data;
 using HordeServer.Analytics;
 using HordeServer.PerformanceTrends;
 
@@ -37,14 +37,14 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.And("column1", "=", "value1", OdbcType.VarChar)
+					.And("column1", "=", "value1", DbType.AnsiString)
 					.Build();
 
 			// Assert
 			Assert.AreEqual("WHERE column1 = ?", result.Clause);
 			Assert.AreEqual(1, result.Parameters.Count);
 			Assert.AreEqual("value1", result.Parameters[0].Value);
-			Assert.AreEqual(OdbcType.VarChar, result.Parameters[0].OdbcType);
+			Assert.AreEqual(DbType.AnsiString, result.Parameters[0].DbType);
 		}
 
 		[TestMethod]
@@ -55,8 +55,8 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.And("column1", "=", "value1", OdbcType.VarChar)
-					.And("column2", ">=", 100, OdbcType.Int)
+					.And("column1", "=", "value1", DbType.AnsiString)
+					.And("column2", ">=", 100, DbType.Int32)
 					.Build();
 
 			// Assert
@@ -74,9 +74,9 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.And("col1", "=", "first", OdbcType.VarChar)
-					.And("col2", "=", "second", OdbcType.VarChar)
-					.And("col3", "=", "third", OdbcType.VarChar)
+					.And("col1", "=", "first", DbType.AnsiString)
+					.And("col2", "=", "second", DbType.AnsiString)
+					.And("col3", "=", "third", DbType.AnsiString)
 					.Build();
 
 			// Assert
@@ -97,8 +97,8 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.And("column1", "=", "value1", OdbcType.VarChar)
-					.Or("column2", "=", "value2", OdbcType.VarChar)
+					.And("column1", "=", "value1", DbType.AnsiString)
+					.Or("column2", "=", "value2", DbType.AnsiString)
 					.Build();
 
 			// Assert
@@ -114,7 +114,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.Or("column1", "=", "value1", OdbcType.VarChar)
+					.Or("column1", "=", "value1", DbType.AnsiString)
 					.Build();
 
 			// Assert
@@ -150,7 +150,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.And("column1", "=", "value1", OdbcType.VarChar)
+					.And("column1", "=", "value1", DbType.AnsiString)
 					.AndIsNotNull("column2")
 					.Build();
 
@@ -191,7 +191,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.AndIf(true, "column1", "=", "value1", OdbcType.VarChar)
+					.AndIf(true, "column1", "=", "value1", DbType.AnsiString)
 					.Build();
 
 			// Assert
@@ -207,7 +207,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.AndIf(false, "column1", "=", "value1", OdbcType.VarChar)
+					.AndIf(false, "column1", "=", "value1", DbType.AnsiString)
 					.Build();
 
 			// Assert
@@ -223,9 +223,9 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.AndIf(true, "column1", "=", "value1", OdbcType.VarChar)
-					.AndIf(false, "column2", "=", "value2", OdbcType.VarChar)
-					.AndIf(true, "column3", "=", "value3", OdbcType.VarChar)
+					.AndIf(true, "column1", "=", "value1", DbType.AnsiString)
+					.AndIf(false, "column2", "=", "value2", DbType.AnsiString)
+					.AndIf(true, "column3", "=", "value3", DbType.AnsiString)
 					.Build();
 
 			// Assert
@@ -301,7 +301,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.AndIfNotNull(value, "column1", ">=", OdbcType.Int)
+					.AndIfNotNull(value, "column1", ">=", DbType.Int32)
 					.Build();
 
 			// Assert
@@ -319,7 +319,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.AndIfNotNull(value, "column1", ">=", OdbcType.Int)
+					.AndIfNotNull(value, "column1", ">=", DbType.Int32)
 					.Build();
 
 			// Assert
@@ -336,14 +336,14 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.AndIfNotNull(value, "timestamp", ">=", OdbcType.DateTime)
+					.AndIfNotNull(value, "timestamp", ">=", DbType.DateTime)
 					.Build();
 
 			// Assert
 			Assert.AreEqual("WHERE timestamp >= ?", result.Clause);
 			Assert.AreEqual(1, result.Parameters.Count);
 			Assert.AreEqual(value, result.Parameters[0].Value);
-			Assert.AreEqual(OdbcType.DateTime, result.Parameters[0].OdbcType);
+			Assert.AreEqual(DbType.DateTime, result.Parameters[0].DbType);
 		}
 
 		#endregion -- AndIfNotNull Tests --
@@ -358,10 +358,10 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 
 			// Act
 			WhereClauseResult result = builder
-					.And("column1", "=", "value1", OdbcType.VarChar)
+					.And("column1", "=", "value1", DbType.AnsiString)
 					.BeginGroupAnd()
-					.And("column2", "=", "value2", OdbcType.VarChar)
-					.Or("column3", "=", "value3", OdbcType.VarChar)
+					.And("column2", "=", "value2", DbType.AnsiString)
+					.Or("column3", "=", "value3", DbType.AnsiString)
 					.EndGroup()
 					.Build();
 
@@ -379,10 +379,10 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 			// Act
 			WhereClauseResult result = builder
 					.BeginGroupAnd()
-					.And("col1", "=", "a", OdbcType.VarChar)
-					.Or("col2", "=", "b", OdbcType.VarChar)
+					.And("col1", "=", "a", DbType.AnsiString)
+					.Or("col2", "=", "b", DbType.AnsiString)
 					.EndGroup()
-					.And("col3", "=", "c", OdbcType.VarChar)
+					.And("col3", "=", "c", DbType.AnsiString)
 					.Build();
 
 			// Assert
@@ -399,12 +399,12 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			WhereClauseResult existing = new WhereClauseBuilder()
-					.And("column1", "=", "value1", OdbcType.VarChar)
+					.And("column1", "=", "value1", DbType.AnsiString)
 					.Build();
 
 			// Act
 			WhereClauseResult result = WhereClauseBuilder.From(existing)
-					.And("column2", "=", "value2", OdbcType.VarChar)
+					.And("column2", "=", "value2", DbType.AnsiString)
 					.Build();
 
 			// Assert
@@ -418,11 +418,11 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		public void From_EmptyResult_ReturnsBuilderThatWorks()
 		{
 			// Arrange
-			WhereClauseResult existing = new WhereClauseResult(String.Empty, new List<OdbcParameter>());
+			WhereClauseResult existing = new WhereClauseResult(String.Empty, new List<ParameterEntry>());
 
 			// Act
 			WhereClauseResult result = WhereClauseBuilder.From(existing)
-					.And("column1", "=", "value1", OdbcType.VarChar)
+					.And("column1", "=", "value1", DbType.AnsiString)
 					.Build();
 
 			// Assert
@@ -435,7 +435,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			WhereClauseResult existing = new WhereClauseBuilder()
-					.And("column1", "=", "value1", OdbcType.VarChar)
+					.And("column1", "=", "value1", DbType.AnsiString)
 					.Build();
 
 			// Act
@@ -459,11 +459,11 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 			WhereClauseBuilder builder = new WhereClauseBuilder();
 
 			// Act & Assert - verify fluent API returns builder
-			Assert.IsInstanceOfType(builder.And("col", "=", "val", OdbcType.VarChar), typeof(WhereClauseBuilder));
-			Assert.IsInstanceOfType(builder.Or("col", "=", "val", OdbcType.VarChar), typeof(WhereClauseBuilder));
-			Assert.IsInstanceOfType(builder.AndIf(true, "col", "=", "val", OdbcType.VarChar), typeof(WhereClauseBuilder));
+			Assert.IsInstanceOfType(builder.And("col", "=", "val", DbType.AnsiString), typeof(WhereClauseBuilder));
+			Assert.IsInstanceOfType(builder.Or("col", "=", "val", DbType.AnsiString), typeof(WhereClauseBuilder));
+			Assert.IsInstanceOfType(builder.AndIf(true, "col", "=", "val", DbType.AnsiString), typeof(WhereClauseBuilder));
 			Assert.IsInstanceOfType(builder.AndIfNotEmpty("val", "col"), typeof(WhereClauseBuilder));
-			Assert.IsInstanceOfType(builder.AndIfNotNull<int>(1, "col", "=", OdbcType.Int), typeof(WhereClauseBuilder));
+			Assert.IsInstanceOfType(builder.AndIfNotNull<int>(1, "col", "=", DbType.Int32), typeof(WhereClauseBuilder));
 			Assert.IsInstanceOfType(builder.AndIsNotNull("col"), typeof(WhereClauseBuilder));
 			Assert.IsInstanceOfType(builder.AndIsNull("col"), typeof(WhereClauseBuilder));
 			Assert.IsInstanceOfType(builder.BeginGroupAnd(), typeof(WhereClauseBuilder));

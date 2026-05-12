@@ -2,7 +2,6 @@
 
 using System.Data;
 using System.Data.Common;
-using System.Data.Odbc;
 using Dapper;
 using EpicGames.Analytics.Generated;
 using HordeServer.Agents;
@@ -16,7 +15,7 @@ using Microsoft.Extensions.Options;
 namespace HordeServer.Analytics
 {
 	/// <summary>
-	/// Service responsible for obtaining analytics data.
+	/// Service responsible for obtaining analytics data. Backend-agnostic: opens connections via <see cref="IAnalyticsDataSource"/> and reads results via <see cref="DbDataReader"/>.
 	/// </summary>
 	public sealed class AnalyticsService : AbstractAnalyticsService<StructuredAnalyticsConfig>
 	{
@@ -24,11 +23,9 @@ namespace HordeServer.Analytics
 		/// Constructor.
 		/// </summary>
 		/// <param name="config">Configuration object that instruments the service.</param>
-		/// <param name="serviceProvider">Service provider to use in obtaining token provider.</param>
-		/// <param name="tableNameFormatter">The table name formatter to apply.</param>
+		/// <param name="serviceProvider">DI service provider used to resolve the keyed analytics data source named by <c>BackendName</c>. The data source bundles the table-name formatter and SQL dialect.</param>
 		/// <param name="logger">Logger.</param>
-		/// <remarks>TokenProvider is optional, so it must be obtained through the service provider.</remarks>
-		public AnalyticsService(IOptionsMonitor<StructuredAnalyticsConfig> config, IServiceProvider serviceProvider, ITableNameFormatter tableNameFormatter, ILogger<AnalyticsService> logger) : base(config, serviceProvider, tableNameFormatter, logger)
+		public AnalyticsService(IOptionsMonitor<StructuredAnalyticsConfig> config, IServiceProvider serviceProvider, ILogger<AnalyticsService> logger) : base(config, serviceProvider, logger)
 		{
 			TypeHandlers.RegisterTypeHandlers();
 			ColumnHandlers.RegisterDapperColumnMapping<JobSummaryTelemetry>();
@@ -52,24 +49,16 @@ namespace HordeServer.Analytics
 		/// <returns>The list of job summaries.</returns>
 		public async Task<List<JobSummaryTelemetry>> GetJobSummariesAsync(StructuredAnalyticsFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger?.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-				return [];
-			}
-
 			WhereClauseResult whereClause = filter.BuildWhereClause(
 				HordeServer_Jobs_JobSummaryTelemetryGen.StreamId,
 				HordeServer_Jobs_JobSummaryTelemetryGen.CreateTimeUtc,
-				HordeServer_Jobs_JobSummaryTelemetryGen.SchemaVersion);
+				HordeServer_Jobs_JobSummaryTelemetryGen.SchemaVersion,
+				Dialect);
 
 			List<JobSummaryTelemetry> results = [];
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
-				using (OdbcCommand cmd = dbConnection.CreateCommand())
+				using (DbCommand cmd = dbConnection.CreateCommand())
 				{
 					whereClause.ApplyTo(cmd);
 
@@ -95,7 +84,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Jobs_JobSummaryTelemetryGen.StepPassCount},
 							{HordeServer_Jobs_JobSummaryTelemetryGen.StepTotalCount},
 							{HordeServer_Jobs_JobSummaryTelemetryGen.IsPreflight}
-						FROM {TableNameFormatter.FormatTableName(HordeServer_Jobs_JobSummaryTelemetryGen.SchemaName, HordeServer_Jobs_JobSummaryTelemetryGen.TableName)}
+						FROM {Dialect.FormatTableName(HordeServer_Jobs_JobSummaryTelemetryGen.SchemaName, HordeServer_Jobs_JobSummaryTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Jobs_JobSummaryTelemetryGen.CreateTimeUtc} DESC
 						LIMIT {filter.RecordCount}";
@@ -124,24 +113,16 @@ namespace HordeServer.Analytics
 		/// <returns>The list of commit telemetry records.</returns>
 		public async Task<List<CommitTelemetry>> GetCommitsAsync(StructuredAnalyticsFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger?.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-				return [];
-			}
-
 			WhereClauseResult whereClause = filter.BuildWhereClause(
 				HordeServer_VersionControl_Perforce_CommitTelemetryGen.StreamId,
 				HordeServer_VersionControl_Perforce_CommitTelemetryGen.SubmittedAt,
-				HordeServer_VersionControl_Perforce_CommitTelemetryGen.SchemaVersion);
+				HordeServer_VersionControl_Perforce_CommitTelemetryGen.SchemaVersion,
+				Dialect);
 
 			List<CommitTelemetry> results = [];
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
-				using (OdbcCommand cmd = dbConnection.CreateCommand())
+				using (DbCommand cmd = dbConnection.CreateCommand())
 				{
 					whereClause.ApplyTo(cmd);
 
@@ -162,7 +143,7 @@ namespace HordeServer.Analytics
 							{HordeServer_VersionControl_Perforce_CommitTelemetryGen.ReviewTag},
 							{HordeServer_VersionControl_Perforce_CommitTelemetryGen.PreflightTag},
 							{HordeServer_VersionControl_Perforce_CommitTelemetryGen.Virtualized}
-						FROM {TableNameFormatter.FormatTableName(HordeServer_VersionControl_Perforce_CommitTelemetryGen.SchemaName, HordeServer_VersionControl_Perforce_CommitTelemetryGen.TableName)}
+						FROM {Dialect.FormatTableName(HordeServer_VersionControl_Perforce_CommitTelemetryGen.SchemaName, HordeServer_VersionControl_Perforce_CommitTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_VersionControl_Perforce_CommitTelemetryGen.SubmittedAt} DESC
 						LIMIT {filter.RecordCount}";
@@ -191,26 +172,17 @@ namespace HordeServer.Analytics
 		/// <returns>The list of issue telemetry records.</returns>
 		public async Task<List<IssueTelemetry>> GetIssuesAsync(StructuredAnalyticsFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger?.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-				return [];
-			}
-
 			// Issues don't have a stream_id column directly - use a date-only filter
-			WhereClauseBuilder builder = new WhereClauseBuilder();
-			builder.AndIfNotNull(filter.MinDate, HordeServer_Issues_IssueTelemetryGen.CreatedAt, ">=", OdbcType.DateTime);
-			builder.AndIfNotNull(filter.MaxDate, HordeServer_Issues_IssueTelemetryGen.CreatedAt, "<=", OdbcType.DateTime);
-			builder.AndIfNotNull(filter.MinSchemaVersion, HordeServer_Issues_IssueTelemetryGen.SchemaVersion, ">=", OdbcType.Int);
+			WhereClauseBuilder builder = new WhereClauseBuilder(Dialect);
+			builder.AndIfNotNull(filter.MinDate, HordeServer_Issues_IssueTelemetryGen.CreatedAt, ">=", DbType.DateTime);
+			builder.AndIfNotNull(filter.MaxDate, HordeServer_Issues_IssueTelemetryGen.CreatedAt, "<=", DbType.DateTime);
+			builder.AndIfNotNull(filter.MinSchemaVersion, HordeServer_Issues_IssueTelemetryGen.SchemaVersion, ">=", DbType.Int32);
 			WhereClauseResult whereClause = builder.Build();
 
 			List<IssueTelemetry> results = [];
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
-				using (OdbcCommand cmd = dbConnection.CreateCommand())
+				using (DbCommand cmd = dbConnection.CreateCommand())
 				{
 					whereClause.ApplyTo(cmd);
 
@@ -239,7 +211,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Issues_IssueTelemetryGen.RootCauseOwnerId},
 							{HordeServer_Issues_IssueTelemetryGen.RootCauseCategory},
 							{HordeServer_Issues_IssueTelemetryGen.RootCauseSummary}
-						FROM {TableNameFormatter.FormatTableName(HordeServer_Issues_IssueTelemetryGen.SchemaName, HordeServer_Issues_IssueTelemetryGen.TableName)}
+						FROM {Dialect.FormatTableName(HordeServer_Issues_IssueTelemetryGen.SchemaName, HordeServer_Issues_IssueTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Issues_IssueTelemetryGen.CreatedAt} DESC
 						LIMIT {filter.RecordCount}";
@@ -268,24 +240,16 @@ namespace HordeServer.Analytics
 		/// <returns>The list of issue span telemetry records.</returns>
 		public async Task<List<IssueSpanTelemetry>> GetIssueSpansAsync(StructuredAnalyticsFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger?.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-				return [];
-			}
-
 			WhereClauseResult whereClause = filter.BuildWhereClause(
 				HordeServer_Issues_IssueSpanTelemetryGen.StreamId,
 				dateColumn: null,
-				HordeServer_Issues_IssueSpanTelemetryGen.SchemaVersion);
+				HordeServer_Issues_IssueSpanTelemetryGen.SchemaVersion,
+				Dialect);
 
 			List<IssueSpanTelemetry> results = [];
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
-				using (OdbcCommand cmd = dbConnection.CreateCommand())
+				using (DbCommand cmd = dbConnection.CreateCommand())
 				{
 					whereClause.ApplyTo(cmd);
 
@@ -301,7 +265,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Issues_IssueSpanTelemetryGen.StreamId},
 							{HordeServer_Issues_IssueSpanTelemetryGen.StreamName},
 							{HordeServer_Issues_IssueSpanTelemetryGen.TemplateRefId}
-						FROM {TableNameFormatter.FormatTableName(HordeServer_Issues_IssueSpanTelemetryGen.SchemaName, HordeServer_Issues_IssueSpanTelemetryGen.TableName)}
+						FROM {Dialect.FormatTableName(HordeServer_Issues_IssueSpanTelemetryGen.SchemaName, HordeServer_Issues_IssueSpanTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Issues_IssueSpanTelemetryGen.IssueId} DESC
 						LIMIT {filter.RecordCount}";
@@ -330,24 +294,16 @@ namespace HordeServer.Analytics
 		/// <returns>The list of job label telemetry records.</returns>
 		public async Task<List<JobLabelTelemetry>> GetJobLabelsAsync(StructuredAnalyticsFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger?.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-				return [];
-			}
-
 			WhereClauseResult whereClause = filter.BuildWhereClause(
 				HordeServer_Jobs_JobLabelTelemetryGen.StreamId,
 				dateColumn: null,
-				HordeServer_Jobs_JobLabelTelemetryGen.SchemaVersion);
+				HordeServer_Jobs_JobLabelTelemetryGen.SchemaVersion,
+				Dialect);
 
 			List<JobLabelTelemetry> results = [];
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
-				using (OdbcCommand cmd = dbConnection.CreateCommand())
+				using (DbCommand cmd = dbConnection.CreateCommand())
 				{
 					whereClause.ApplyTo(cmd);
 
@@ -364,7 +320,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Jobs_JobLabelTelemetryGen.Label},
 							{HordeServer_Jobs_JobLabelTelemetryGen.Outcome},
 							{HordeServer_Jobs_JobLabelTelemetryGen.State}
-						FROM {TableNameFormatter.FormatTableName(HordeServer_Jobs_JobLabelTelemetryGen.SchemaName, HordeServer_Jobs_JobLabelTelemetryGen.TableName)}
+						FROM {Dialect.FormatTableName(HordeServer_Jobs_JobLabelTelemetryGen.SchemaName, HordeServer_Jobs_JobLabelTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Jobs_JobLabelTelemetryGen.JobId} DESC
 						LIMIT {filter.RecordCount}";
@@ -393,28 +349,20 @@ namespace HordeServer.Analytics
 		/// <returns>The list of job label summary telemetry records.</returns>
 		public async Task<List<JobLabelSummaryTelemetry>> GetJobLabelSummariesAsync(StructuredAnalyticsFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger?.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-				return [];
-			}
-
 			WhereClauseResult whereClause = filter.BuildWhereClause(
 				HordeServer_Jobs_JobLabelSummaryTelemetryGen.StreamId,
 				dateColumn: null,
-				HordeServer_Jobs_JobLabelSummaryTelemetryGen.SchemaVersion);
+				HordeServer_Jobs_JobLabelSummaryTelemetryGen.SchemaVersion,
+				Dialect);
 
 			List<JobLabelSummaryTelemetry> results = [];
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
-				using (OdbcCommand cmd = dbConnection.CreateCommand())
+				using (DbCommand cmd = dbConnection.CreateCommand())
 				{
 					whereClause.ApplyTo(cmd);
 
-					// Note: Array columns (SuccessfulLabels, WarningLabels, etc.) may require special handling
+					// Note: Array columns (SuccessfulLabels, WarningLabels, etc.) may require special handling per backend
 					string sql = $@"
 						SELECT
 							{HordeServer_Jobs_JobLabelSummaryTelemetryGen.EventName},
@@ -430,7 +378,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Jobs_JobLabelSummaryTelemetryGen.SuccessfulCategories},
 							{HordeServer_Jobs_JobLabelSummaryTelemetryGen.WarningCategories},
 							{HordeServer_Jobs_JobLabelSummaryTelemetryGen.FailedCategories}
-						FROM {TableNameFormatter.FormatTableName(HordeServer_Jobs_JobLabelSummaryTelemetryGen.SchemaName, HordeServer_Jobs_JobLabelSummaryTelemetryGen.TableName)}
+						FROM {Dialect.FormatTableName(HordeServer_Jobs_JobLabelSummaryTelemetryGen.SchemaName, HordeServer_Jobs_JobLabelSummaryTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Jobs_JobLabelSummaryTelemetryGen.JobId} DESC
 						LIMIT {filter.RecordCount}";
@@ -459,24 +407,16 @@ namespace HordeServer.Analytics
 		/// <returns>The list of job step ref telemetry records.</returns>
 		public async Task<List<JobStepRefTelemetry>> GetJobStepRefsAsync(StructuredAnalyticsFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger?.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-				return [];
-			}
-
 			WhereClauseResult whereClause = filter.BuildWhereClause(
 				HordeServer_Jobs_JobStepRefTelemetryGen.StreamId,
 				HordeServer_Jobs_JobStepRefTelemetryGen.StartTime,
-				HordeServer_Jobs_JobStepRefTelemetryGen.SchemaVersion);
+				HordeServer_Jobs_JobStepRefTelemetryGen.SchemaVersion,
+				Dialect);
 
 			List<JobStepRefTelemetry> results = [];
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
-				using (OdbcCommand cmd = dbConnection.CreateCommand())
+				using (DbCommand cmd = dbConnection.CreateCommand())
 				{
 					whereClause.ApplyTo(cmd);
 
@@ -506,7 +446,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Jobs_JobStepRefTelemetryGen.Duration},
 							{HordeServer_Jobs_JobStepRefTelemetryGen.Message},
 							{HordeServer_Jobs_JobStepRefTelemetryGen.MessageSeverity}
-						FROM {TableNameFormatter.FormatTableName(HordeServer_Jobs_JobStepRefTelemetryGen.SchemaName, HordeServer_Jobs_JobStepRefTelemetryGen.TableName)}
+						FROM {Dialect.FormatTableName(HordeServer_Jobs_JobStepRefTelemetryGen.SchemaName, HordeServer_Jobs_JobStepRefTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Jobs_JobStepRefTelemetryGen.StartTime} DESC
 						LIMIT {filter.RecordCount}";
@@ -535,35 +475,26 @@ namespace HordeServer.Analytics
 		/// <returns>The list of lease complete telemetry records.</returns>
 		public async Task<List<LeaseCompleteTelemetry>> GetLeaseCompletesAsync(StructuredAnalyticsFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger?.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-				return [];
-			}
-
 			// Leases can optionally be filtered by stream
-			WhereClauseBuilder builder = new WhereClauseBuilder();
+			WhereClauseBuilder builder = new WhereClauseBuilder(Dialect);
 			if (filter.StreamIds != null && filter.StreamIds.Length > 0)
 			{
 				builder.BeginGroupAnd();
 				for (int i = 0; i < filter.StreamIds.Length; ++i)
 				{
-					builder.Or(HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.StreamId, "=", filter.StreamIds[i].ToString(), OdbcType.VarChar);
+					builder.Or(HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.StreamId, "=", filter.StreamIds[i].ToString(), DbType.AnsiString);
 				}
 				builder.EndGroup();
 			}
-			builder.AndIfNotNull(filter.MinDate, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.StartTimeUtc, ">=", OdbcType.DateTime);
-			builder.AndIfNotNull(filter.MaxDate, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.FinishTimeUtc, "<=", OdbcType.DateTime);
-			builder.AndIfNotNull(filter.MinSchemaVersion, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.SchemaVersion, ">=", OdbcType.Int);
+			builder.AndIfNotNull(filter.MinDate, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.StartTimeUtc, ">=", DbType.DateTime);
+			builder.AndIfNotNull(filter.MaxDate, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.FinishTimeUtc, "<=", DbType.DateTime);
+			builder.AndIfNotNull(filter.MinSchemaVersion, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.SchemaVersion, ">=", DbType.Int32);
 			WhereClauseResult whereClause = builder.Build();
 
 			List<LeaseCompleteTelemetry> results = [];
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
-				using (OdbcCommand cmd = dbConnection.CreateCommand())
+				using (DbCommand cmd = dbConnection.CreateCommand())
 				{
 					whereClause.ApplyTo(cmd);
 
@@ -591,7 +522,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.CpuUserTimeSecs},
 							{HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.CpuSystemTimeSecs},
 							{HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.CpuIdleTimeSecs}
-						FROM {TableNameFormatter.FormatTableName(HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.SchemaName, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.TableName)}
+						FROM {Dialect.FormatTableName(HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.SchemaName, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.StartTimeUtc} DESC
 						LIMIT {filter.RecordCount}";
@@ -620,24 +551,15 @@ namespace HordeServer.Analytics
 		/// <returns>The list of agent telemetry records.</returns>
 		public async Task<List<AgentTelemetry>> GetAgentTelemetryAsync(StructuredAnalyticsFilter filter, CancellationToken cancellationToken)
 		{
-			string? connStr = await GetConnectionStringAsync();
-			if (String.IsNullOrEmpty(connStr))
-			{
-				Logger?.LogWarning("Unable to obtain a valid connection string for the data source connection.");
-				return [];
-			}
-
-			// Agent telemetry doesn't have stream filtering - use date-only filter
-			WhereClauseBuilder builder = new WhereClauseBuilder();
-			builder.AndIfNotNull(filter.MinSchemaVersion, HordeServer_Agents_AgentTelemetryGen.SchemaVersion, ">=", OdbcType.Int);
+			// Agent telemetry doesn't have stream filtering - use schema-version-only filter
+			WhereClauseBuilder builder = new WhereClauseBuilder(Dialect);
+			builder.AndIfNotNull(filter.MinSchemaVersion, HordeServer_Agents_AgentTelemetryGen.SchemaVersion, ">=", DbType.Int32);
 			WhereClauseResult whereClause = builder.Build();
 
 			List<AgentTelemetry> results = [];
-			using (OdbcConnection dbConnection = new OdbcConnection(connStr))
+			using (DbConnection dbConnection = await OpenConnectionAsync(cancellationToken))
 			{
-				await dbConnection.OpenAsync(cancellationToken);
-
-				using (OdbcCommand cmd = dbConnection.CreateCommand())
+				using (DbCommand cmd = dbConnection.CreateCommand())
 				{
 					whereClause.ApplyTo(cmd);
 
@@ -656,7 +578,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Agents_AgentTelemetryGen.WorkingTotalDiskMb},
 							{HordeServer_Agents_AgentTelemetryGen.SystemFreeDiskMb},
 							{HordeServer_Agents_AgentTelemetryGen.SystemTotalDiskMb}
-						FROM {TableNameFormatter.FormatTableName(HordeServer_Agents_AgentTelemetryGen.SchemaName, HordeServer_Agents_AgentTelemetryGen.TableName)}
+						FROM {Dialect.FormatTableName(HordeServer_Agents_AgentTelemetryGen.SchemaName, HordeServer_Agents_AgentTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Agents_AgentTelemetryGen.AgentId} DESC
 						LIMIT {filter.RecordCount}";
