@@ -25,11 +25,12 @@ namespace PV::Pins
 	const FName DistributionVectorSettingsInputLabel       = TEXT("VectorSettings");
 	const FName DistributionConditionSettingsInputLabel    = TEXT("ConditionSettings");
 
-	const FName MeshBuilderPlantProfileInputLabel = TEXT("PlantProfile");
+	const FName MeshBuilderProfileInputLabel = TEXT("Profile");
 
-	const FName MeshBuilderMeshSettingsInputLabel            = TEXT("MeshSettings");
-	const FName MeshBuilderPlantProfileSettingsInputLabel    = TEXT("PlantProfileSettings");
-	const FName MeshBuilderBranchRadiusSettingsInputLabel    = TEXT("BranchRadiusSettings");
-	const FName MeshBuilderDisplacementSettingsInputLabel    = TEXT("DisplacementSettings");
-	const FName MeshBuilderSkeletonShapingSettingsInputLabel = TEXT("SkeletonShapingSettings");
+	const FName MeshBuilderSkeletonShapingInputLabel = TEXT("SkeletonShaping");
+	const FName MeshBuilderBranchRadiusInputLabel    = TEXT("BranchRadius");
+	const FName MeshBuilderProfileDetailsInputLabel  = TEXT("ProfileDetails");
+	const FName MeshBuilderMeshDetailsInputLabel     = TEXT("MeshDetails");
+	const FName MeshBuilderMaterialDetailsInputLabel = TEXT("MaterialDetails");
+	const FName MeshBuilderDisplacementInputLabel    = TEXT("Displacement");
 }
