@@ -307,14 +307,13 @@ TArray<int32> UStaticMeshReadOnlyToolTarget::MapSectionToMaterialID(const UStati
 
 const FMeshDescription* UStaticMeshReadOnlyToolTarget::GetMeshDescriptionWithScaleApplied(const UStaticMesh* StaticMesh, int32 UseLOD, FMeshDescriptionCache& CachedMeshDescriptions, const FGetMeshDescriptionOptions& Options)
 {
-	static FMeshDescription EmptyMeshDescription;
-	static bool bFirst = true;
-	if (bFirst)
+	// Note: Static init is thread-safe, as long as it's done entirely in this assignment; do not change the EmptyMeshDescription object after.
+	static const FMeshDescription EmptyMeshDescription = []
 	{
-		FStaticMeshAttributes Attributes(EmptyMeshDescription);
-		Attributes.Register();
-		bFirst = false;
-	}
+		FMeshDescription MD;
+		FStaticMeshAttributes(MD).Register();
+		return MD;
+	}();
 
 	if (!StaticMesh)
 	{
