@@ -905,7 +905,7 @@ namespace UE::ReferenceChainSearch
 	{
 		// We consider chains identical if the direct referencer of the target node and the root node are identical
 		typedef TTuple<FVertex, FVertex, FVertex> FChainDedupKey;
-		TMap<FChainDedupKey, FGraphPath*> UniqueChains;
+		TSparseMap<FChainDedupKey, FGraphPath*> UniqueChains;
 
 		for (int32 ChainIndex = 0; ChainIndex < InOutPaths.Num(); ++ChainIndex)
 		{
