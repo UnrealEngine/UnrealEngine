@@ -87,7 +87,7 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accumulation DOF",
 		meta = (EditCondition = "bOverride_NumSamples", ClampMin = "1", UIMin = "1", UIMax = "32768"))
-	int32 NumSamples = 512;
+	int32 NumSamples = 256;
 
 	/** 
 	 * The splat size that the Accumulation DOF component should use.

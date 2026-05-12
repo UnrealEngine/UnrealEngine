@@ -35,7 +35,7 @@ public:
 	 * The actual number of rendered samples may be different in order to comply with the sampling pattern.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accumulation Depth of Field", meta = (ClampMin = "1", UIMin = "1", UIMax = "32768"))
-	int32 NumSamples = 512;
+	int32 NumSamples = 256;
 
 	/**
 	 * Fraction of main aperture diameter for DOF splat size (0.125 = 1/8th, 1.0 = full aperture, 0 = disabled).
