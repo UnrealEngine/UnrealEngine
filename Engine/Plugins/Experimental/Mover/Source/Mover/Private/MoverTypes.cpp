@@ -23,6 +23,7 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_IsCrouching, "Mover.Stance.IsCrouching", "D
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_IsNavWalking, "Mover.IsNavWalking", "Default Mover state flag indicating character is NavWalking.");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_SkipAnimRootMotion, "Mover.SkipAnimRootMotion", "Default Mover state flag indicating Animation Root Motion proposed movement should be skipped.");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_SkipVerticalAnimRootMotion, "Mover.SkipVerticalAnimRootMotion", "Default Mover state flag indicating Animation Root Motion proposed movements should not include a vertical velocity component (along the up/down axis).");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_DisableLanding, "Mover.DisableLanding", "Default Mover state flag indicating the transition to landing is not allowed.")
 
 FMoverOnImpactParams::FMoverOnImpactParams() 
 	: AttemptedMoveDelta(0) 
