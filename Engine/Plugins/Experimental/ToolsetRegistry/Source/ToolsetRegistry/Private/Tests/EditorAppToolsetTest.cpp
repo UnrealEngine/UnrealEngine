@@ -391,8 +391,10 @@ void FEditorAppToolsetSpec::Define()
 
 	It(TEXT("GetSelectedAssets and SelectAssets round-trip"), [this]()
 	{
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		AssetRegistry.WaitForCompletion(); // ensure background scan is done before lookup
 		TArray<FAssetData> GameAssets;
-		IAssetRegistry::GetChecked().GetAssetsByPath(
+		AssetRegistry.GetAssetsByPath(
 			TEXT("/Game"), GameAssets, /*bRecursive=*/true);
 		if (GameAssets.IsEmpty())
 		{
