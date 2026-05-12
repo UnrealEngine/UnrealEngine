@@ -18,6 +18,8 @@ using static AutomationTool.CommandUtils;
 /* Remote Windows device support currently requires the Microsoft.Gaming.RemoteIterationClient WinGet package. 
 * (The remote devices need the Microsoft.Gaming.RemoteIterationEndpoint WinGet package)
 * 
+* 0.0.10-preview is the minimum supported version of the Microsoft.Gaming.RemoteIteration packages, and both versions must match
+* 
 * It is recommended to use the Xbox PC Toolbox installer to configure host and remote devices : https://aka.ms/ToolboxInstaller
 * See https://aka.ms/GameRemoteDevtools for more details
 * 
@@ -75,7 +77,16 @@ public static class RemoteWinSupport
 
 	public static bool Deploy( string DeviceName, string SourcePath, string DestinationPath )
 	{
-		return RunWdRemote($"/action:deploy /source:{StringUtils.QuoteArgument(SourcePath)} /destination:{StringUtils.QuoteArgument(DestinationPath)}", DeviceName);
+		bool bHasPCGDK = File.Exists( Path.Combine(SourcePath, "MicrosoftGame.config" ));
+		if (bHasPCGDK)
+		{
+			return RunWdRemote($"/action:deploy /source:{StringUtils.QuoteArgument(SourcePath)} /destination:{StringUtils.QuoteArgument(DestinationPath)}", DeviceName);
+		}
+		else
+		{
+			// copy requires 0.0.10-preview or higher of the wdremote tools
+			return RunWdRemote($"/action:copy /source:{StringUtils.QuoteArgument(SourcePath)} /destination:{StringUtils.QuoteArgument(DestinationPath)}", DeviceName);
+		}
 	}
 
 	public static bool Run(string DeviceName, string RemoteExecutablePath, string ClientCmdLine)
