@@ -2233,13 +2233,13 @@ void FLinuxApplication::RemoveGameController(SDL_JoystickID Id)
 	}
 
 	SDL_CloseGamepad(ControllerState.Controller);
-	ControllerStates.Remove(Id);
 
-	FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
-	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-
+	// Use the device/user we recorded at AddGameController time.
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-	DeviceMapper.RemapControllerIdToPlatformUserAndDevice(Id, OUT PlatformUserId, OUT DeviceId);
+	FInputDeviceId DeviceId = ControllerState.DeviceId;
+	FPlatformUserId PlatformUserId = DeviceMapper.GetUserForInputDevice(DeviceId);
+
+	ControllerStates.Remove(Id);
 
 	DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, EInputDeviceConnectionState::Disconnected);
 }
