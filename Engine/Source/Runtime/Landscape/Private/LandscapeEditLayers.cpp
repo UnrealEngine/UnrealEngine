@@ -5893,8 +5893,6 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 		return InMergeParams.WeightmapUpdateModes;
 	}
 
-	TArray<ULandscapeComponent*> FinalComponentsToResolve;
-	FinalComponentsToResolve.Reserve(InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.Num());
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ReallocateWeightmaps);
 		TMap<ULandscapeComponent*, TArray<ULandscapeLayerInfoObject*>> PerComponentAllocations;
@@ -5905,11 +5903,7 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 			{
 				const TBitArray<>* ComponentTargetLayerBitIndices = MergeRenderContext.ComponentToTargetLayerBitIndices.Find(ComponentToResolve);
 				check(ComponentTargetLayerBitIndices != nullptr);
-				TArray<ULandscapeLayerInfoObject*>& ComponentAllocations = PerComponentAllocations.Add(ComponentToResolve, MergeRenderContext.ConvertTargetLayerBitIndicesToLayerInfos(*ComponentTargetLayerBitIndices));
-				if (!ComponentAllocations.IsEmpty())
-				{
-					FinalComponentsToResolve.Add(ComponentToResolve);
-				}
+				PerComponentAllocations.Add(ComponentToResolve, MergeRenderContext.ConvertTargetLayerBitIndicesToLayerInfos(*ComponentTargetLayerBitIndices));
 			}
 		}
 
@@ -5923,7 +5917,6 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 	}
 
 	TSet<ULandscapeComponent*> ResolvedLandscapeComponents;
-	ResolvedLandscapeComponents.Reserve(FinalComponentsToResolve.Num());
 	// Key = texture, Value = channels mask resolved so far. If all channels have been resolved, we remove the entry as the texture is already fully resolved :
 	TMap<UTexture2D*, uint8> TexturesNeedingResolve; 
 	TexturesNeedingResolve.Reserve(InUpdateLayersContentContext.WeightmapsToResolve.Num());
@@ -6185,7 +6178,6 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 	// Render everything now. Every time a group from a batch is done, the OnRenderBatchGroupDone callback is called : 
 	MergeRenderContext.Render(OnRenderBatchGroupDone);
 
-	check(ResolvedLandscapeComponents.Intersect(TSet<ULandscapeComponent*>(FinalComponentsToResolve)).Num() == ResolvedLandscapeComponents.Num());
 	check(TexturesNeedingResolve.IsEmpty());
 
 	// Prepare the UTexture2D readbacks we'll need to perform :
