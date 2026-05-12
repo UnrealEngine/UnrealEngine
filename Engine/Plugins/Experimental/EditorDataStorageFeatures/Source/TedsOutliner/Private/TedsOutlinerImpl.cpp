@@ -1268,6 +1268,39 @@ void FTedsOutlinerImpl::RecompileQueries()
 	MergeQueries(LabelUpdateQueryDescription, FinalQueryDescription);
 
 	LabelUpdateQuery = Storage->RegisterQuery(MoveTemp(LabelUpdateQueryDescription));
+	
+	// Additional use specified queries to add/remove nodes based on custom conditions
+	FQueryDescription AdditionalAddObserverQueryDescription(CreationParams.AddObserverQuery);
+	
+	AdditionalAddObserverQueryDescription.Callback.Function = [this](const FQueryDescription&, const IQueryContext& Context)
+		{
+			FRowHandleArray Rows(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
+			
+			// Weak ptr in case the Teds Outliner is destroyed before the next tick
+			TWeakPtr<FTedsOutlinerImpl> WeakThis = AsWeak();
+			
+			// We need to defer the add by one frame so the query stack has a chance to update, otherwise the row won't be in the query stack results
+			// and will get treated as not passing the filters and not get added
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis, Rows](float)
+			{
+				if (TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl = WeakThis.Pin())
+				{
+					TedsOutlinerImpl->OnMonitoredRowsAdded(Rows.GetRows());
+				}
+				return false;
+			}));
+		};
+	
+	AdditionalAddObserverQuery = Storage->RegisterQuery(MoveTemp(AdditionalAddObserverQueryDescription));
+	
+	FQueryDescription AdditionalRemoveObserverQueryDescription(CreationParams.RemoveObserverQuery);
+	
+	AdditionalRemoveObserverQueryDescription.Callback.Function = [this](const FQueryDescription&, const IQueryContext& Context)
+		{
+			OnMonitoredRowsRemoved(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
+		};
+	
+	AdditionalRemoveObserverQuery = Storage->RegisterQuery(MoveTemp(AdditionalRemoveObserverQueryDescription));
 }
 
 void FTedsOutlinerImpl::UnregisterQueries()
@@ -1286,11 +1319,16 @@ void FTedsOutlinerImpl::UnregisterQueries()
 		Storage->UnregisterQuery(SelectionAddedQuery);
 		Storage->UnregisterQuery(SelectionRemovedQuery);
 		Storage->UnregisterQuery(LabelUpdateQuery);
-		
+		Storage->UnregisterQuery(AdditionalAddObserverQuery);
+		Storage->UnregisterQuery(AdditionalRemoveObserverQuery);
+
 		SelectedRowsQuery = DataStorage::InvalidQueryHandle;
 		SelectionAddedQuery = DataStorage::InvalidQueryHandle;
 		SelectionRemovedQuery = DataStorage::InvalidQueryHandle;
 		LabelUpdateQuery = DataStorage::InvalidQueryHandle;
+		AdditionalAddObserverQuery = DataStorage::InvalidQueryHandle;
+		AdditionalRemoveObserverQuery = DataStorage::InvalidQueryHandle;
+
 	}
 }
 

@@ -215,6 +215,11 @@ struct FTedsOutlinerParams
 
 	// The purpose to use when generating widgets for the "Item Label" column through TEDS UI
 	DataStorage::IUiProvider::FPurposeID LabelWidgetPurpose;
+	
+	// Additional queries that the TEDS Outliner will use to add or remove certain rows when the query is run.
+	// NOTE: The callback function for these queries will be overriden by the Outliner.
+	FQueryDescription AddObserverQuery;
+	FQueryDescription RemoveObserverQuery;
 };
 
 
@@ -420,6 +425,10 @@ protected:
 
 	// Query to track when a row's label gets changed
 	DataStorage::QueryHandle LabelUpdateQuery = DataStorage::InvalidQueryHandle;
+	
+	// Additional observer queries
+	DataStorage::QueryHandle AdditionalAddObserverQuery = DataStorage::InvalidQueryHandle;
+	DataStorage::QueryHandle AdditionalRemoveObserverQuery = DataStorage::InvalidQueryHandle;
 
 	// Handle to keep track of the lifetime of the OnChanged delegate handler for the SelectionSet
 	// This handler is responsible for setting bSelectionDirty

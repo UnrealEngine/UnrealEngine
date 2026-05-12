@@ -73,6 +73,18 @@ FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* /*CVar*/)
 	UE::Editor::Outliner::Helpers::RefreshLevelEditorOutliners();
 }));
 
+UE::Editor::DataStorage::FQueryDescription static GetBaseOutlinerQuery()
+{
+	using namespace UE::Editor::DataStorage::Queries;
+	// Show all rows with a label and world that are either a UObject, folder or unloaded actor
+	return
+		Select()
+		.Where()
+			.All<FTypedElementLabelColumn, FTypedElementWorldColumn>()
+			.Any<FTypedElementUObjectColumn, FFolderCompatibilityColumn, FActorDescTag>()
+		.Compile();
+}
+
 void UTedsOutlinerWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage;
@@ -147,6 +159,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	GetOnCanPopulate(Params);
 	GetInitializeOptionsMenuExtender(Params, DataStorage);
 	GetExpansionStateBridge(Params);
+	GetAdditionalObserverQueries(Params);
 
 	const FTedsOutlinerModule& TedsOutlinerModule = FModuleManager::Get().LoadModuleChecked<FTedsOutlinerModule>(TedsOutlinerModuleName);
 	TSharedRef<ISceneOutliner> Outliner = TedsOutlinerModule.CreateTedsOutliner(InitOptions, Params);
@@ -217,14 +230,14 @@ UE::Editor::DataStorage::FQueryDescription FTedsSceneOutlinerWidgetConstructor::
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
-	// Show all rows with a label and world that are either a UObject, folder or unloaded actor
-	return
-		Select()
-		.Where()
-			.All<FTypedElementLabelColumn, FTypedElementWorldColumn>()
-			.Any<FTypedElementUObjectColumn, FFolderCompatibilityColumn, FActorDescTag>()
-			.None<FHideRowFromUITag>()
-		.Compile();
+	FQueryDescription QueryDescription = GetBaseOutlinerQuery();
+	
+	// This isn't a part of the base query description since that is used for observers as well, and if we did we would end up with an observer for
+	// OnAdd<FHideRowFromUITag> with a condition .None<FHideRowFromUITag>() which would never trigger
+	QueryDescription.ConditionTypes.Add(FQueryDescription::EOperatorType::SimpleNone);
+	QueryDescription.ConditionOperators.AddZeroed_GetRef().Type = FHideRowFromUITag::StaticStruct();
+	
+	return QueryDescription;
 }
 
 UE::Editor::Outliner::FTedsOutlinerColumnDescription FTedsSceneOutlinerWidgetConstructor::GetColumnDescription() const
@@ -757,6 +770,29 @@ void FTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE::Editor::Ou
 			// All other types are treated as expanded by default
 			return true;
 		});
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetAdditionalObserverQueries(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	using namespace UE::Editor::DataStorage;
+	
+	FQueryDescription OnAddObserver(GetBaseOutlinerQuery());
+	OnAddObserver.Callback.Name = TEXT("Hide row from Outliner on FHideRowFromUITag addition");
+	OnAddObserver.Callback.Type = EQueryCallbackType::ObserveAdd;
+	OnAddObserver.Callback.ExecutionMode = EExecutionMode::GameThread;
+	OnAddObserver.Callback.MonitoredType = FHideRowFromUITag::StaticStruct();
+	
+	// Flip the logic here, we want to REMOVE rows from the Outliner when the FHideRowFromUITag is ADDED
+	OutlinerParams.RemoveObserverQuery = MoveTemp(OnAddObserver);
+	
+	FQueryDescription OnRemoveObserver(GetBaseOutlinerQuery());
+	OnRemoveObserver.Callback.Name = TEXT("Show row in Outliner on FHideRowFromUITag removal");
+	OnRemoveObserver.Callback.Type = EQueryCallbackType::ObserveRemove;
+	OnRemoveObserver.Callback.ExecutionMode = EExecutionMode::GameThread;
+	OnRemoveObserver.Callback.MonitoredType = FHideRowFromUITag::StaticStruct();
+	
+	// Flip the logic here, we want to ADD rows to the Outliner when the FHideRowFromUITag is REMOVED
+	OutlinerParams.AddObserverQuery = MoveTemp(OnRemoveObserver);
 }
 
 
