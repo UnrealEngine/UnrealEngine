@@ -318,7 +318,7 @@ namespace BuoyancyAlgorithms
 		// most shapes, especially those which are hollow.
 		//
 		// In some cases, if the mass of the submerged object has been changed independently of the
-		// density, which increases		
+		// density, which increases
 		if (ParticleVol > UE_SMALL_NUMBER &&
 			ShapeVol > UE_SMALL_NUMBER &&
 			(bBuoyancyAlgorithmsAllowVolRatioOverOne || ParticleVol < ShapeVol))
@@ -355,7 +355,7 @@ namespace BuoyancyAlgorithms
 		SCOPE_CYCLE_COUNTER(STAT_BuoyancyAlgorithms_ComputeSubmergedVolume)
 
 		if (ComputeSubmergedVolume(ParticleData, SubmergedParticle, WaterParticle, WaterX, WaterN, NumSubdivisions, MinVolume, SubmergedVol, SubmergedCoM))
-		{			
+		{
 			ScaleSubmergedVolume(Evolution, SubmergedParticle, true, SubmergedVol, TotalVol);
 
 
@@ -704,11 +704,13 @@ namespace BuoyancyAlgorithms
 	}
 
 	template <typename SamplerType>
-	void ComputeSubmergedVolumeAndForcesForParticle(FBuoyancyParticleData& ParticleData, 
-		const Chaos::FGeometryParticleHandle* SubmergedParticle, const FGeometryParticleHandle* WaterParticle, 
+	void ComputeSubmergedVolumeAndForcesForParticle(FBuoyancyParticleData& ParticleData,
+		const Chaos::FGeometryParticleHandle* SubmergedParticle, const FGeometryParticleHandle* WaterParticle,
 		TSharedPtr<SamplerType> WaterSampler,
 		const Chaos::FPBDRigidsEvolution& Evolution, const float DeltaSeconds, const float WaterDensity, const float WaterDrag, const float WaterLift,
-		float &OutTotalParticleVol, float &OutTotalSubmergedVol, Chaos::FVec3 &OutTotalSubmergedCoM, Chaos::FVec3 &OutTotalForce, Chaos::FVec3 &OutTotalTorque)
+		float &OutTotalParticleVol, float &OutTotalSubmergedVol, Chaos::FVec3 &OutTotalSubmergedCoM,
+		Chaos::FVec3 &OutTotalDragForce, Chaos::FVec3 &OutTotalDragTorque,
+		Chaos::FVec3 &OutTotalBuoyancyForce, Chaos::FVec3 &OutTotalBuoyancyTorque)
 	{		
 		SCOPE_CYCLE_COUNTER(STAT_BuoyancyAlgorithms_ComputeSubmergedVolumeAndForcesForParticle)
 
@@ -716,11 +718,10 @@ namespace BuoyancyAlgorithms
 		OutTotalParticleVol = 0.f;
 		OutTotalSubmergedVol = 0.f;
 		OutTotalSubmergedCoM = FVec3::ZeroVector;
-		OutTotalForce = FVec3::ZeroVector;
-		OutTotalTorque = FVec3::ZeroVector;
-
-		Chaos::FVec3 OutTotalBuoyancyForce = FVec3::ZeroVector;
-		Chaos::FVec3 OutTotalBuoyancyTorque = FVec3::ZeroVector;
+		OutTotalDragForce = FVec3::ZeroVector;
+		OutTotalDragTorque = FVec3::ZeroVector;
+		OutTotalBuoyancyForce = FVec3::ZeroVector;
+		OutTotalBuoyancyTorque = FVec3::ZeroVector;
 
 		// Get some initial data about the submerged particle
 		const FImplicitObject* RootImplicit = SubmergedParticle->GetGeometry();
@@ -750,7 +751,7 @@ namespace BuoyancyAlgorithms
 			ParticleVol, ShapeVolBBox, ShapeVolGeom,
 			ParticleIndex, &ShapeInstances, WaterShapeType, WaterShapeInstance, &ParticleWorldTransform,
 			&SubmergedShapes, &OutTotalSubmergedVol, &OutTotalSubmergedCoM,
-			&OutTotalForce, &OutTotalTorque, &OutTotalBuoyancyForce, &OutTotalBuoyancyTorque]
+			&OutTotalDragForce, &OutTotalDragTorque, &OutTotalBuoyancyForce, &OutTotalBuoyancyTorque]
 			(const FImplicitObject* Implicit, const FRigidTransform3& RelativeTransform, const int32 RootObjectIndex, const int32 ObjectIndex, const int32 LeafObjectIndex)
 			{								
 				const int32 ShapeIndex = (ShapeInstances.IsValidIndex(RootObjectIndex)) ? RootObjectIndex : 0;
@@ -859,8 +860,8 @@ namespace BuoyancyAlgorithms
 				// mark the shape as submerged
 				if (OutSubmergedVol > SMALL_NUMBER)
 				{
-					OutTotalForce += OutForce;
-					OutTotalTorque += OutTorque;
+					OutTotalDragForce += OutForce;
+					OutTotalDragTorque += OutTorque;
 					OutTotalSubmergedCoM += OutSubmergedCoM * OutSubmergedVol;
 
 					OutTotalSubmergedVol += OutSubmergedVol;
@@ -872,9 +873,6 @@ namespace BuoyancyAlgorithms
 				}
 			});
 
-		OutTotalForce += OutTotalBuoyancyForce;
-		OutTotalTorque += OutTotalBuoyancyTorque;
-
 		// compute final force and torque for particle as weighted average of all the shapes
 		if (OutTotalSubmergedVol > UE_SMALL_NUMBER)
 		{
@@ -884,24 +882,24 @@ namespace BuoyancyAlgorithms
 		OutTotalParticleVol = ParticleVol;
 	}
 
-	// forward declaration of usage	
+	// forward declaration of usage
 	template void ComputeSubmergedVolumeAndForcesForParticle<FBuoyancyConstantSplineSampler>(FBuoyancyParticleData&,
 		const Chaos::FGeometryParticleHandle*, const Chaos::FGeometryParticleHandle*,
 		TSharedPtr<FBuoyancyConstantSplineSampler>,
 		const Chaos::FPBDRigidsEvolution&, const float, const float, const float, const float,
-		float&, float&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&);
+		float&, float&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&);
 
 	template void ComputeSubmergedVolumeAndForcesForParticle<FBuoyancyShallowWaterSampler>(FBuoyancyParticleData&,
 		const Chaos::FGeometryParticleHandle*, const Chaos::FGeometryParticleHandle*,
 		TSharedPtr<FBuoyancyShallowWaterSampler>,
 		const Chaos::FPBDRigidsEvolution&, const float, const float, const float, const float,
-		float&, float&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&);
+		float&, float&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&);
 
 	template void ComputeSubmergedVolumeAndForcesForParticle<FBuoyancyConstantSplineWithWavesSampler>(FBuoyancyParticleData&,
 		const Chaos::FGeometryParticleHandle*, const Chaos::FGeometryParticleHandle*,
 		TSharedPtr<FBuoyancyConstantSplineWithWavesSampler>,
 		const Chaos::FPBDRigidsEvolution&, const float, const float, const float, const float,
-		float&, float&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&);
+		float&, float&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&);
 
 	template <typename ShapeType, typename SamplerType>
 	void ComputeSubmergedVolumeAndForcesForShape(const Chaos::FGeometryParticleHandle* SubmergedParticle, const ShapeType& ShapeQuery,
@@ -1219,7 +1217,8 @@ namespace BuoyancyAlgorithms
 		OutSubmergedCoM /= SubmergedCOMTotalWeight;
 
 		// compute buoyancy force and delta velocity for solver
-		Chaos::FVec3 WorldBuoyantForce, WorldBuoyantTorque;
+		Chaos::FVec3 WorldBuoyantForce = Chaos::FVec3(0.0, 0.0, 0.0);
+		Chaos::FVec3 WorldBuoyantTorque = Chaos::FVec3(0.0, 0.0, 0.0);
 		BuoyancyAlgorithms::ComputeBuoyantForceForShape(Evolution, RigidParticle, DeltaSeconds,
 			WaterDensity, ParticleVol, ShapeVol,
 			OutSubmergedCoM, OutSubmergedVol, ShapeWaterN, WorldBuoyantForce, WorldBuoyantTorque);
@@ -1412,7 +1411,7 @@ namespace BuoyancyAlgorithms
 			= PerParticleGravity != nullptr && GravityGroupIndex != INDEX_NONE
 			? (Chaos::FVec3) PerParticleGravity->GetAcceleration(GravityGroupIndex)
 			: Chaos::FVec3::DownVector * 980.f; // Default to "regular" gravity
-								
+
 		// NOTE: We assume gravity is -Z for perf... If we want to support buoyancy for
 		// weird gravity setups, this is where we'd have to fix it up.
 		const FVec3 GravityDir = FVec3::DownVector;

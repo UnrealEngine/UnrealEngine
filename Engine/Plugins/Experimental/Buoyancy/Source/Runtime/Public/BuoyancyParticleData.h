@@ -128,6 +128,8 @@ public:
 		WaterVel = WaterSpline.Velocity.IsSet()
 			? WaterSpline.Velocity->Eval(ClosestSplineKey) * ClosestPointDerivative.GetSafeNormal()
 			: Chaos::FVec3::ZeroVector;
+
+		AverageVelocity = WaterVel;
 	}
 
 	virtual void SampleWaterAtPosition(const FVector& WorldPosition, FVector& OutVelocity, float& OutHeight, float& OutDepth) const override
