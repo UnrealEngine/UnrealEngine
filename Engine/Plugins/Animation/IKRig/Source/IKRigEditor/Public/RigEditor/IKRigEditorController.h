@@ -173,7 +173,8 @@ public:
 	void CreateNewRetargetChains();
 	
 	// show single transform of bone in details view 
-	void ShowDetailsForBone(const FName BoneName) const;
+	void ShowDetailsForBone(const FName BoneName) const { ShowDetailsForBones({BoneName}); }
+	void ShowDetailsForBones(const TArray<FName>& BoneNames) const;
 	// show BONE settings in details view 
 	void ShowDetailsForBoneSettings(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const;
 	// show GOAL settings in details view 
@@ -240,7 +241,7 @@ public:
 	// FGCObject interface 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
-		Collector.AddReferencedObject(BoneDetails);
+		Collector.AddReferencedObjects(BoneDetails);
 		Collector.AddReferencedObject(AnimInstance);
 		Collector.AddReferencedObject(AssetController);
 	};
@@ -279,7 +280,7 @@ private:
 
 	EIKRigSelectionType LastSelectedType;
 
-	TObjectPtr<UIKRigBoneDetails> BoneDetails;
+	mutable TArray<TObjectPtr<UIKRigBoneDetails>> BoneDetails;
 
 	// remove delegate when closing editor 
 	FDelegateHandle ReinitializeDelegateHandle;
