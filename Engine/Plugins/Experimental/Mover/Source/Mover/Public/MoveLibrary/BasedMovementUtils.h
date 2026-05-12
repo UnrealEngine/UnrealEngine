@@ -59,19 +59,6 @@ public:
 	UE_API FString ToString() const;
 };
 
-// Data representing how a movement base's transform changed between a single movement sim step
-// i.e. for a character walking on a moving platform, this is how the platform changed since the character's last movement simulation step
-USTRUCT(BlueprintType)
-struct FMovementBaseTransformDelta
-{
-	GENERATED_BODY()
-
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = "Mover")
-	FTransform BaseTransformDelta;
-
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = "Mover")
-	FMoverTimeStep TimeStep;
-};
 
 /**
  * MovementBaseUtils: a collection of stateless static BP-accessible functions for based movement

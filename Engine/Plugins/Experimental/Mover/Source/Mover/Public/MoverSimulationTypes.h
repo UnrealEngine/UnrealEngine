@@ -35,7 +35,8 @@ namespace CommonBlackboard
 
 	extern MOVER_API const FName LastFoundDynamicMovementBase;
 	extern MOVER_API const FName LastFinalizedMovementBase;
-	extern MOVER_API const FName LastMovementBaseDelta;
+	extern MOVER_API const FName AccumulatedBasedTransformDelta;
+	extern MOVER_API const FName LastBasedMovementAppliedEventTime;
 
 	extern MOVER_API const FName TimeSinceSupported;
 

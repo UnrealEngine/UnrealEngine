@@ -82,8 +82,8 @@ DECLARE_DYNAMIC_DELEGATE_ThreeParams(FMover_ProcessGeneratedMovement, const FMov
 // via a dedicated dynamic delegate (like OnMovementModeChanged).
 DECLARE_MULTICAST_DELEGATE_OneParam(FMover_OnPostSimEventReceived, const FMoverSimulationEventData&);
 
-// Fired when we've updated our kinematic based movement for the frame. (See @bSupportsKinematicBasedMovement)
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMover_OnBasedMovementUpdated, const FMovementBaseTransformDelta&, TransformDeltaInfo);
+// Fired after based movement is applied to this MoverComponent. TransformDelta is this component's cumulative transform change in world space during the most recent movement simulation tick.  (See @bSupportsKinematicBasedMovement)
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnBasedMovementApplied, const FTransform&, TransformDelta, const FMoverTimeStep&, TimeStep);
 
 
 /**
@@ -134,10 +134,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnTeleportFailed OnTeleportFailed;
 
-	// Broadcast after any based movement for the frame has updated. This is always on the game 
-	// thread, after the base has moved or when the current base is lost. (see @bSupportsKinematicBasedMovement)
+	// Broadcast after any based movement has been finished appling to the owner of this MoverComponent during a single 
+	// movement simulation tick. This is always on the game thread, after the base has moved. (see @bSupportsKinematicBasedMovement)
 	UPROPERTY(BlueprintAssignable, Category = Mover)
-	FMover_OnBasedMovementUpdated OnBasedMovementUpdated;
+	FMover_OnBasedMovementApplied OnBasedMovementApplied;
 
 	// Broadcast when a gameplay tag becomes active, whether driven by the simulation internally or applied externally via AddGameplayTag. Fired on the game thread.
 	UPROPERTY(BlueprintAssignable, Category = Mover)
