@@ -11,12 +11,15 @@
 #include "MovieScene.h"
 #include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
+#include "ScopedTransaction.h"
 #include "Sections/MovieSceneSubSection.h"
+#include "SNamingTokensEditableTextBox.h"
+#include "Styling/SlateIconFinder.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
-#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SAssemblyMetadataLink"
 
@@ -58,6 +61,12 @@ void SAssemblyMetadataLink::ConstructInternal(const FArguments& InArgs)
 	bEvaluateTokens = InArgs._EvaluateTokens;
 	const bool bHasValueWidget = InArgs._UnlinkedValueWidget.Widget != SNullWidget::NullWidget;
 
+	NamingTokensContext = TStrongObjectPtr<UCineAssemblyNamingTokensContext>(NewObject<UCineAssemblyNamingTokensContext>());
+	UpdateNamingTokensContext();
+
+	FNamingTokenFilterArgs TokenFilterArgs;
+	TokenFilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
 	TSharedRef<SHorizontalBox> Content = SNew(SHorizontalBox);
 
 	constexpr int32 UnlinkedWidgetIndex = 0;
@@ -65,24 +74,69 @@ void SAssemblyMetadataLink::ConstructInternal(const FArguments& InArgs)
 
 	if (bHasValueWidget && !bIsAssetMode)
 	{
+		// HAlign_Left + SBox(Min/Max) renders the value widget at its clamped natural width inside the FillWidth slot.
+		// MinDesiredWidth + MaxDesiredWidth help ensure that the link button is not pushed offscreen.
+		constexpr float MinValueWidgetWidth = 200.0f;
+		constexpr float MaxValueWidgetWidth = 400.0f;
+
 		Content->AddSlot()
 			.FillWidth(1.0f)
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
 			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
 			[
-				SNew(SWidgetSwitcher)
-					.WidgetIndex_Lambda([this]() { return HasAnyLink() ? LinkedWidgetIndex : UnlinkedWidgetIndex; })
-
-				+ SWidgetSwitcher::Slot()
+				SNew(SBox)
+					.MinDesiredWidth(MinValueWidgetWidth)
+					.MaxDesiredWidth(MaxValueWidgetWidth)
 					[
-						InArgs._UnlinkedValueWidget.Widget
-					]
+						SNew(SWidgetSwitcher)
+							.WidgetIndex_Lambda([this]() { return HasAnyLink() ? LinkedWidgetIndex : UnlinkedWidgetIndex; })
 
-				+ SWidgetSwitcher::Slot()
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-							.Text(this, &SAssemblyMetadataLink::GetLinkedAssetName)
-							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+						+ SWidgetSwitcher::Slot()
+							[
+								InArgs._UnlinkedValueWidget.Widget
+							]
+
+						+ SWidgetSwitcher::Slot()
+							.VAlign(VAlign_Center)
+							[
+								SNew(SHorizontalBox)
+
+								+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.VAlign(VAlign_Fill)
+									.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+									[
+										SNew(SBox)
+											.WidthOverride(16.0f)
+											.VAlign(VAlign_Center)
+											.HAlign(HAlign_Center)
+											.Visibility(this, &SAssemblyMetadataLink::GetLinkedAssetIconVisibility)
+											[
+												SNew(SImage)
+													.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
+													.Image(this, &SAssemblyMetadataLink::GetLinkedAssetIcon)
+											]
+									]
+
+								+ SHorizontalBox::Slot()
+									.FillWidth(1.0f)
+									.VAlign(VAlign_Center)
+									[
+										SNew(SNamingTokensEditableTextBox)
+											.IsReadOnly(true)
+											.AllowMultiLine(false)
+											.DisplayTokenIcon(false)
+											.DisplayBorderImage(false)
+											.DisplayErrorMessage(false)
+											.ShouldEvaluateTokens(bEvaluateTokens)
+											.EvaluationFrequency(1.0f)
+											.Contexts({ NamingTokensContext.Get() })
+											.FilterArgs(TokenFilterArgs)
+											.OnPreEvaluateNamingTokens_Lambda([this]() { UpdateNamingTokensContext(); })
+											.Text(this, &SAssemblyMetadataLink::GetLinkedAssetTemplateText)
+									]
+							]
 					]
 			];
 	}
@@ -116,75 +170,182 @@ void SAssemblyMetadataLink::ConstructInternal(const FArguments& InArgs)
 
 TSharedRef<SWidget> SAssemblyMetadataLink::BuildMenuContent()
 {
-	UCineAssembly* Assembly = WeakAssembly.Get();
-	const UCineAssemblySchema* Schema = GetSchema();
-	if (!Assembly || !Schema)
-	{
-		return SNullWidget::NullWidget;
-	}
-
 	constexpr bool bCloseAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bCloseAfterMenuSelection, nullptr);
 
 	if (bIsAssetMode)
 	{
-		// Asset Mode: list compatible metadata fields as checkboxes (an associated asset can be linked to multiple metadata fields)
-		Schema->ForEachMetadataDesc([this, &MenuBuilder](const FAssemblyMetadataDesc& MetadataDesc)
-		{
-			if (IsMetadataDescCompatible(MetadataDesc))
-			{
-				const FText Tooltip = IsAssetLinked(MetadataDesc.Key, AssociatedAssetID)
-					? FText::Format(LOCTEXT("UnlinkMetaTooltip", "Unlink from the '{0}' metadata field"), FText::FromString(MetadataDesc.Key))
-					: FText::Format(LOCTEXT("LinkMetaTooltip", "Link to the '{0}' metadata field"), FText::FromString(MetadataDesc.Key));
-
-				MenuBuilder.AddMenuEntry(
-					FText::FromString(MetadataDesc.Key),
-					Tooltip,
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateSP(this, &SAssemblyMetadataLink::ToggleMetadataLink, MetadataDesc.Key, AssociatedAssetID),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateSP(this, &SAssemblyMetadataLink::IsAssetLinked, MetadataDesc.Key, AssociatedAssetID)
-					),
-					NAME_None,
-					EUserInterfaceActionType::Check
-				);
-			}
-			return true;
-		});
+		BuildAssetModeMenu(MenuBuilder);
 	}
-	else if (const FAssemblyMetadataDesc* MetadataDesc = Schema->FindMetadataDesc(MetadataKey.Get()))
+	else
 	{
-		// Metadata Mode: list compatible associated assets as radio buttons (a metadata field can only be linked to one asset)
-		// Associated assets are only compatible with String and AssetPath metadata types, not CineAssembly
-		if (MetadataDesc->Type == ECineAssemblyMetadataType::String || MetadataDesc->Type == ECineAssemblyMetadataType::AssetPath)
-		{
-			const UClass* AllowedClass = MetadataDesc->AssetClass.ResolveClass();
-			for (const FAssemblyAssociatedAssetDesc& AssetDesc : Assembly->AssociatedAssets)
-			{
-				if (IsAssetClassCompatible(AssetDesc.AssetClass.Get(), AllowedClass))
-				{
-					AddMenuEntryForAsset(MenuBuilder, AssetDesc.AssetID, FText::FromString(AssetDesc.AssetName.Template));
-				}
-			}
-		}
-
-		// Also list compatible SubAssemblies
-		ForEachSubAssembly([this, &MenuBuilder, &MetadataDesc](FGuid SubAssemblyID, const FText& DisplayName, const UCineAssemblySchema*)
-		{
-			if (IsSubAssemblyCompatible(SubAssemblyID, *MetadataDesc))
-			{
-				AddMenuEntryForAsset(MenuBuilder, SubAssemblyID, DisplayName);
-			}
-			return true;
-		});
+		BuildMetadataModeMenu(MenuBuilder);
 	}
+
+	// Actions section: "Unlink All" — clears every link relevant to this widget's mode
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("ActionsSection", "Actions"));
+
+	const FText UnlinkAllTooltip = bIsAssetMode
+		? LOCTEXT("UnlinkAllAssetTooltip", "Clear every metadata field that links to this asset")
+		: LOCTEXT("UnlinkAllFieldTooltip", "Clear this field's link");
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("UnlinkAllLabel", "Unlink All"),
+		UnlinkAllTooltip,
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SAssemblyMetadataLink::UnlinkAll),
+			FCanExecuteAction::CreateSP(this, &SAssemblyMetadataLink::HasAnyLink)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+
+	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
 }
 
+void SAssemblyMetadataLink::BuildAssetModeMenu(FMenuBuilder& MenuBuilder)
+{
+	const UCineAssemblySchema* Schema = GetSchema();
+	if (!Schema)
+	{
+		return;
+	}
+
+	// "Properties" section: schema's built-in linkable assembly properties (e.g. DefaultLevel).
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("AssetModeSectionProperties", "Properties"));
+	for (const FAssemblyMetadataDesc& MetadataDesc : Schema->GetAssemblyPropertyMetadata())
+	{
+		if (!IsMetadataDescCompatible(MetadataDesc))
+		{
+			continue;
+		}
+		const FText Tooltip = IsAssetLinked(MetadataDesc.Key, AssociatedAssetID)
+			? FText::Format(LOCTEXT("UnlinkMetaTooltip", "Unlink from the '{0}' metadata field"), FText::FromString(MetadataDesc.Key))
+			: FText::Format(LOCTEXT("LinkMetaTooltip", "Link to the '{0}' metadata field"), FText::FromString(MetadataDesc.Key));
+
+		MenuBuilder.AddMenuEntry(
+			FText::FromString(MetadataDesc.Key),
+			Tooltip,
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SAssemblyMetadataLink::ToggleMetadataLink, MetadataDesc.Key, AssociatedAssetID),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &SAssemblyMetadataLink::IsAssetLinked, MetadataDesc.Key, AssociatedAssetID)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Check
+		);
+	}
+	MenuBuilder.EndSection();
+
+	// "Metadata" section: user-defined fields on the schema.
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("AssetModeSectionMetadata", "Metadata"));
+	for (const FAssemblyMetadataDesc& MetadataDesc : Schema->AssemblyMetadata)
+	{
+		if (!IsMetadataDescCompatible(MetadataDesc))
+		{
+			continue;
+		}
+		const FText Tooltip = IsAssetLinked(MetadataDesc.Key, AssociatedAssetID)
+			? FText::Format(LOCTEXT("UnlinkMetaTooltip", "Unlink from the '{0}' metadata field"), FText::FromString(MetadataDesc.Key))
+			: FText::Format(LOCTEXT("LinkMetaTooltip", "Link to the '{0}' metadata field"), FText::FromString(MetadataDesc.Key));
+
+		MenuBuilder.AddMenuEntry(
+			FText::FromString(MetadataDesc.Key),
+			Tooltip,
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SAssemblyMetadataLink::ToggleMetadataLink, MetadataDesc.Key, AssociatedAssetID),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &SAssemblyMetadataLink::IsAssetLinked, MetadataDesc.Key, AssociatedAssetID)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Check
+		);
+	}
+	MenuBuilder.EndSection();
+}
+
+void SAssemblyMetadataLink::BuildMetadataModeMenu(FMenuBuilder& MenuBuilder)
+{
+	UCineAssembly* Assembly = WeakAssembly.Get();
+	const UCineAssemblySchema* Schema = GetSchema();
+	if (!Assembly || !Schema)
+	{
+		return;
+	}
+
+	const FAssemblyMetadataDesc* MetadataDesc = Schema->FindMetadataDesc(MetadataKey.Get());
+	if (!MetadataDesc)
+	{
+		return;
+	}
+
+	// Metadata Mode: list compatible associated assets as radio buttons (a metadata field can only be linked to one asset)
+	// Associated assets are only compatible with String and AssetPath metadata types, not CineAssembly
+	if (MetadataDesc->Type == ECineAssemblyMetadataType::String || MetadataDesc->Type == ECineAssemblyMetadataType::AssetPath)
+	{
+		const UClass* AllowedClass = MetadataDesc->AssetClass.ResolveClass();
+
+		// Collect the distinct classes among compatible associated assets to make distinct menu sections
+		TArray<UClass*> AssetClasses;
+		for (const FAssemblyAssociatedAssetDesc& AssetDesc : Assembly->AssociatedAssets)
+		{
+			UClass* AssetClass = AssetDesc.AssetClass.Get();
+			if (IsAssetClassCompatible(AssetClass, AllowedClass))
+			{
+				AssetClasses.AddUnique(AssetClass);
+			}
+		}
+
+		// Add associated assets to the appropriate menu section
+		for (UClass* SectionClass : AssetClasses)
+		{
+			const FText SectionLabel = SectionClass
+				? FText::Format(LOCTEXT("AssociatedAssetSectionFmt", "{0}s"), SectionClass->GetDisplayNameText())
+				: LOCTEXT("AssociatedAssetSectionGeneric", "Associated Assets");
+
+			MenuBuilder.BeginSection(NAME_None, SectionLabel);
+			for (const FAssemblyAssociatedAssetDesc& AssetDesc : Assembly->AssociatedAssets)
+			{
+				if (AssetDesc.AssetClass.Get() == SectionClass)
+				{
+					AddMenuEntryForAsset(MenuBuilder, AssetDesc.AssetID, FText::FromString(AssetDesc.AssetName.Template));
+				}
+			}
+			MenuBuilder.EndSection();
+		}
+	}
+
+	// Also list compatible SubAssemblies in their own section
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("SubAssemblySection", "Sub-Assemblies"));
+	ForEachSubAssembly([this, &MenuBuilder, MetadataDesc](FGuid SubAssemblyID, const FText& DisplayName, const UCineAssemblySchema*)
+	{
+		if (IsSubAssemblyCompatible(SubAssemblyID, *MetadataDesc))
+		{
+			AddMenuEntryForAsset(MenuBuilder, SubAssemblyID, DisplayName);
+		}
+		return true;
+	});
+	MenuBuilder.EndSection();
+}
+
 void SAssemblyMetadataLink::AddMenuEntryForAsset(FMenuBuilder& MenuBuilder, FGuid AssetID, const FText& DisplayName)
 {
+	// Resolve the icon based on whether the entry is an associated asset or a SubAssembly
+	FSlateIcon AssetIcon = FSlateIconFinder::FindIconForClass(UCineAssembly::StaticClass());
+
+	if (UCineAssembly* Assembly = WeakAssembly.Get())
+	{
+		if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, AssetID, &FAssemblyAssociatedAssetDesc::AssetID))
+		{
+			AssetIcon = FSlateIconFinder::FindIconForClass(AssetDesc->AssetClass.Get());
+		}
+	}
+
 	const FString CurrentKey = MetadataKey.Get();
 	const FText Tooltip = IsAssetLinked(CurrentKey, AssetID)
 		? FText::Format(LOCTEXT("UnlinkTooltip", "Unlink from '{0}'"), DisplayName)
@@ -193,7 +354,7 @@ void SAssemblyMetadataLink::AddMenuEntryForAsset(FMenuBuilder& MenuBuilder, FGui
 	MenuBuilder.AddMenuEntry(
 		DisplayName,
 		Tooltip,
-		FSlateIcon(),
+		AssetIcon,
 		FUIAction(
 			FExecuteAction::CreateSP(this, &SAssemblyMetadataLink::ToggleMetadataLink, CurrentKey, AssetID),
 			FCanExecuteAction(),
@@ -206,17 +367,65 @@ void SAssemblyMetadataLink::AddMenuEntryForAsset(FMenuBuilder& MenuBuilder, FGui
 
 void SAssemblyMetadataLink::ToggleMetadataLink(FString InMetadataKey, FGuid InAssetID)
 {
-	if (UCineAssembly* Assembly = WeakAssembly.Get())
+	UCineAssembly* Assembly = WeakAssembly.Get();
+	if (!Assembly)
 	{
-		Assembly->Modify();
-		if (IsAssetLinked(InMetadataKey, InAssetID))
+		return;
+	}
+
+	Assembly->Modify();
+	if (IsAssetLinked(InMetadataKey, InAssetID))
+	{
+		Assembly->MetadataLinks.Remove(InMetadataKey);
+	}
+	else
+	{
+		Assembly->MetadataLinks.Add(InMetadataKey, InAssetID);
+
+		if (InMetadataKey == UCineAssemblySchema::DefaultLevelMetadataKey)
 		{
-			Assembly->MetadataLinks.Remove(InMetadataKey);
+			if (UCineAssemblySchema* Schema = Assembly->GetTypedOuter<UCineAssemblySchema>())
+			{
+				if (!Schema->bOverrideDefaultLevel)
+				{
+					Schema->Modify();
+					Schema->bOverrideDefaultLevel = true;
+				}
+			}
 		}
-		else
+	}
+}
+
+void SAssemblyMetadataLink::UnlinkAll()
+{
+	UCineAssembly* Assembly = WeakAssembly.Get();
+	if (!Assembly)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(bIsAssetMode ? LOCTEXT("UnlinkAllAssetTransaction", "Unlink all metadata fields from asset") : LOCTEXT("UnlinkAllFieldTransaction", "Unlink metadata field"));
+	Assembly->Modify();
+
+	if (bIsAssetMode)
+	{
+		TArray<FString> KeysToRemove;
+		for (const TPair<FString, FGuid>& MetadataLink : Assembly->MetadataLinks)
 		{
-			Assembly->MetadataLinks.Add(InMetadataKey, InAssetID);
+			if (MetadataLink.Value == AssociatedAssetID)
+			{
+				KeysToRemove.Add(MetadataLink.Key);
+			}
 		}
+
+		for (const FString& Key : KeysToRemove)
+		{
+			Assembly->MetadataLinks.Remove(Key);
+		}
+	}
+	else
+	{
+		Assembly->MetadataLinks.Remove(MetadataKey.Get());
 	}
 }
 
@@ -315,7 +524,7 @@ FSlateColor SAssemblyMetadataLink::GetLinkButtonColor() const
 	return HasAnyLink() ? FStyleColors::White : FSlateColor::UseSubduedForeground();
 }
 
-FText SAssemblyMetadataLink::GetLinkedAssetName() const
+FText SAssemblyMetadataLink::GetLinkedAssetTemplateText() const
 {
 	if (bIsAssetMode)
 	{
@@ -323,51 +532,105 @@ FText SAssemblyMetadataLink::GetLinkedAssetName() const
 		return FText::GetEmpty();
 	}
 
-	if (UCineAssembly* Assembly = WeakAssembly.Get())
+	UCineAssembly* Assembly = WeakAssembly.Get();
+	if (!Assembly)
 	{
-		// In Metadata Mode, show the linked target's name (resolved or template depending on bEvaluateTokens)
+		return FText::GetEmpty();
+	}
+
+	const FGuid* LinkedID = Assembly->MetadataLinks.Find(MetadataKey.Get());
+	if (!LinkedID)
+	{
+		return FText::GetEmpty();
+	}
+
+	if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, *LinkedID, &FAssemblyAssociatedAssetDesc::AssetID))
+	{
+		return FText::FromString(AssetDesc->AssetName.Template);
+	}
+
+	FText SubAssemblyName;
+	ForEachSubAssembly([&LinkedID, &SubAssemblyName](FGuid ID, const FText& DisplayName, const UCineAssemblySchema*)
+	{
+		if (ID == *LinkedID)
+		{
+			SubAssemblyName = DisplayName;
+			return false;
+		}
+		return true;
+	});
+
+	if (!SubAssemblyName.IsEmpty())
+	{
+		return SubAssemblyName;
+	}
+
+	return LOCTEXT("LinkedAssetNotFound", "(Linked target not found)");
+}
+
+void SAssemblyMetadataLink::UpdateNamingTokensContext()
+{
+	if (!NamingTokensContext.IsValid())
+	{
+		return;
+	}
+
+	UCineAssembly* Assembly = WeakAssembly.Get();
+	if (!Assembly)
+	{
+		NamingTokensContext->Assembly = nullptr;
+		return;
+	}
+
+	// For SubAssembly links, use the SubAssembly for the naming tokens context
+	if (!bIsAssetMode)
+	{
 		if (const FGuid* LinkedID = Assembly->MetadataLinks.Find(MetadataKey.Get()))
 		{
-			// Check associated assets first
-			if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, *LinkedID, &FAssemblyAssociatedAssetDesc::AssetID))
+			if (UCineAssembly* LinkedSubAssembly = Assembly->FindSubAssembly(*LinkedID))
 			{
-				if (bEvaluateTokens)
-				{
-					return UCineAssemblyNamingTokens::GetResolvedText(AssetDesc->AssetName.Template, Assembly);
-				}
-				return FText::FromString(AssetDesc->AssetName.Template);
+				NamingTokensContext->Assembly = LinkedSubAssembly;
+				return;
 			}
-
-			// Check SubAssemblies
-			FText SubAssemblyName;
-			ForEachSubAssembly([&LinkedID, &SubAssemblyName](FGuid ID, const FText& DisplayName, const UCineAssemblySchema*)
-			{
-				if (ID == *LinkedID)
-				{
-					SubAssemblyName = DisplayName;
-					return false;
-				}
-				return true;
-			});
-
-			if (!SubAssemblyName.IsEmpty())
-			{
-				if (bEvaluateTokens)
-				{
-					if (UCineAssembly* LinkedSubAssembly = Assembly->FindSubAssembly(*LinkedID))
-					{
-						return UCineAssemblyNamingTokens::GetResolvedText(SubAssemblyName.ToString(), LinkedSubAssembly);
-					}
-				}
-				return SubAssemblyName;
-			}
-
-			// Link exists but target not found
-			return LOCTEXT("LinkedAssetNotFound", "(Linked target not found)");
 		}
 	}
 
-	return FText::GetEmpty();
+	// For Associated Asset links (or asset mode), use the parent assembly.
+	NamingTokensContext->Assembly = Assembly;
+}
+
+const FSlateBrush* SAssemblyMetadataLink::GetLinkedAssetIcon() const
+{
+	if (bIsAssetMode)
+	{
+		return nullptr;
+	}
+
+	UCineAssembly* Assembly = WeakAssembly.Get();
+	if (!Assembly)
+	{
+		return nullptr;
+	}
+
+	const FGuid* LinkedID = Assembly->MetadataLinks.Find(MetadataKey.Get());
+	if (!LinkedID)
+	{
+		return nullptr;
+	}
+
+	// If the linked asset is an associated asset, get the icon for its class.
+	// Otherwise the link targets a SubAssembly (or a stale GUID)
+	const UClass* IconClass = UCineAssembly::StaticClass();
+	if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, *LinkedID, &FAssemblyAssociatedAssetDesc::AssetID))
+	{
+		IconClass = AssetDesc->AssetClass.Get();
+	}
+	return FSlateIconFinder::FindIconForClass(IconClass ? IconClass : UObject::StaticClass()).GetIcon();
+}
+
+EVisibility SAssemblyMetadataLink::GetLinkedAssetIconVisibility() const
+{
+	return GetLinkedAssetIcon() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 const UCineAssemblySchema* SAssemblyMetadataLink::GetSchema() const

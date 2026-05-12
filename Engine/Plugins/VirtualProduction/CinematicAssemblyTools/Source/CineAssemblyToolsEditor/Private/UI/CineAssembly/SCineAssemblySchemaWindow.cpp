@@ -918,7 +918,7 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 		// When bOverrideDefaultLevel is unchecked, remove any existing Level link
 		if (!SchemaToConfigure->bOverrideDefaultLevel && SchemaToConfigure->TemplateSequence)
 		{
-			const FString LevelKey = GET_MEMBER_NAME_CHECKED(UCineAssembly, Level).ToString();
+			const FString& LevelKey = UCineAssemblySchema::DefaultLevelMetadataKey;
 			if (SchemaToConfigure->TemplateSequence->MetadataLinks.Contains(LevelKey))
 			{
 				SchemaToConfigure->TemplateSequence->Modify();

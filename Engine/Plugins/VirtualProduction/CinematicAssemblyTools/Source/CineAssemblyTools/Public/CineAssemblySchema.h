@@ -161,7 +161,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
 	TObjectPtr<UTexture2D> ThumbnailImage;
 
-	/** The default Level to assign to assemblies created from this schema */
+	/**
+	 * If checked, the selected override will be used to initialize the Level property for a new Assembly made from this Schema.
+	 * If unchecked, the default Level for new Assemblies will be the currently open level when the Assembly is created.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Assembly Defaults", meta = (AllowedClasses = "/Script/Engine.World", EditCondition = "bOverrideDefaultLevel"))
 	FSoftObjectPath DefaultLevel;
 
@@ -184,6 +187,9 @@ public:
 	/** Hidden schemas will not appear in the UI when creating new Cine Assemblies. */
 	UPROPERTY(AssetRegistrySearchable, BlueprintReadWrite, EditAnywhere, Category = "Default", AdvancedDisplay, meta = (DisplayName = "Hidden"))
 	bool bIsHidden = false;
+
+	/** Metadata key identifying the schema's DefaultLevel as a linkable target. */
+	static CINEASSEMBLYTOOLS_API const FString DefaultLevelMetadataKey;
 
 	static CINEASSEMBLYTOOLS_API const FName SchemaGuidPropertyName;
 

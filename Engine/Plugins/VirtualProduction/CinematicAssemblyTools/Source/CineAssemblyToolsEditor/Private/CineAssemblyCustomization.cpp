@@ -5,6 +5,7 @@
 #include "Algo/Find.h"
 #include "CineAssembly.h"
 #include "CineAssemblyNamingTokens.h"
+#include "CineAssemblySchema.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -139,7 +140,7 @@ void FCineAssemblyCustomization::CustomizeDefaultCategory(IDetailLayoutBuilder& 
 	// Wrap the Level property in a metadata link widget during configuration
 	if (bIsBeingConfigured)
 	{
-		const FString LevelKey = GET_MEMBER_NAME_CHECKED(UCineAssembly, Level).ToString();
+		const FString& LevelKey = UCineAssemblySchema::DefaultLevelMetadataKey;
 
 		LevelPropertyRow.CustomWidget()
 			.NameContent()

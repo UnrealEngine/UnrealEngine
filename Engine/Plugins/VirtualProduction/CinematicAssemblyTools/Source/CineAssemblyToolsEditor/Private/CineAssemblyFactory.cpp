@@ -77,8 +77,7 @@ namespace UE::CineAssemblyTools::Private
 			// If the metadata key refers to a CineAssembly property, set that property directly. Otherwise, add this as metadata on the assembly
 			if (Schema && Algo::FindBy(Schema->GetAssemblyPropertyMetadata(), MetadataLink.Key, &FAssemblyMetadataDesc::Key))
 			{
-				const FName PropertyName(*MetadataLink.Key);
-				if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssembly, Level))
+				if (MetadataLink.Key == UCineAssemblySchema::DefaultLevelMetadataKey)
 				{
 					Assembly->Level = FSoftObjectPath(LinkedAsset);
 				}

@@ -18,6 +18,7 @@
 #endif
 
 const FName UCineAssemblySchema::SchemaGuidPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, SchemaGuid);
+const FString UCineAssemblySchema::DefaultLevelMetadataKey = TEXT("DefaultLevel");
 
 UCineAssemblySchema::UCineAssemblySchema()
 {
@@ -56,7 +57,7 @@ void UCineAssemblySchema::PostInitProperties()
 
 		// Create a metadata desc for each linkable Assembly property
 		FAssemblyMetadataDesc& LevelPropertyMetadataDesc = AssemblyPropertyMetadata.AddDefaulted_GetRef();
-		LevelPropertyMetadataDesc.Key = GET_MEMBER_NAME_CHECKED(UCineAssembly, Level).ToString();
+		LevelPropertyMetadataDesc.Key = UCineAssemblySchema::DefaultLevelMetadataKey;
 		LevelPropertyMetadataDesc.Type = ECineAssemblyMetadataType::AssetPath;
 		LevelPropertyMetadataDesc.AssetClass = UWorld::StaticClass();
 	}
