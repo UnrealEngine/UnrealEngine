@@ -20,11 +20,11 @@ namespace UE::Audio::Insights
 	namespace SSignalFlowGraphStyle
 	{
 		const FSlateRoundedBoxBrush& GetNodeRoundedBoxBrush();
-		float GetNodeMaxHeight(const int32 NumParamsVisible, const bool bShowNodeDetails);
+		float GetNodeMaxHeight(const int32 NumParamsVisible, const bool bShowNodeDetails, const float ZoomScaleFactor);
 		FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType);
 		FLinearColor GetConnectionColor(const float AmplitudeValue, const float WireSplineAmplitudePowerFactor, const bool bIsSourceBusConnection);
-		FVector2d GetSplineStartDirection(const EOrientation Orientation, const bool bIsSourceBusConnection);
-		FVector2d GetSplineEndDirection(const EOrientation Orientation, const bool bIsSourceBusConnection);
+		FVector2d GetSplineStartDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor);
+		FVector2d GetSplineEndDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor);
 		TOptional<float> GetNodeDetailParamValue(const TSharedPtr<FSignalFlowDashboardEntry>& Entry, const ESignalFlowNodeDetailParam ParamType);
 		FSlateColor GetNodeDetailParamColor(const ESignalFlowNodeDetailParam ParamType);
 		FText GetNodeDetailDisplayName(const ESignalFlowNodeDetailParam ParamType);
@@ -58,7 +58,7 @@ namespace UE::Audio::Insights
 		constexpr float AnimationSpeed = 15.0f;
 		constexpr float DefaultZoomScale = 1.0f;
 		constexpr float ZoomStepFactor = 0.1f;
-		constexpr float MinZoomScale = 0.5f;
+		constexpr float MinZoomScale = 0.125f;
 		constexpr float MaxZoomScale = 2.0f;
 		constexpr float ScrollAnimInRangeThreshold = (1.e-2f);
 	}

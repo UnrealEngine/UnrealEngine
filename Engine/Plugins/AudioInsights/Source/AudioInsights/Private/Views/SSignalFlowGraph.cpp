@@ -486,9 +486,9 @@ namespace UE::Audio::Insights
 				++LayerId,
 				AllottedGeometry.ToPaintGeometry(),
 				SendPos,
-				GetSplineStartDirection(Orientation, bIsSourceBusConnection),
+				GetSplineStartDirection(Orientation, bIsSourceBusConnection, ZoomScaleFactor),
 				ReceiverPos,
-				GetSplineEndDirection(Orientation, bIsSourceBusConnection),
+				GetSplineEndDirection(Orientation, bIsSourceBusConnection, ZoomScaleFactor),
 				ScaledSplineThickness,
 				ESlateDrawEffect::NoPixelSnapping,
 				GetConnectionColor(0.0f, WireSplineAmplitudePowerFactor, bIsSourceBusConnection)
@@ -536,8 +536,8 @@ namespace UE::Audio::Insights
 		int32 ReadIndex = Entry->AmplitudeDataRange.GetPreviousIndex(AmpWriteIndex);
 		uint32 AmpReadingCount = 0u;
 
-		const FVector2D StartDirection = GetSplineStartDirection(Orientation, bIsSourceBusConnection);
-		const FVector2D EndDirection = GetSplineEndDirection(Orientation, bIsSourceBusConnection);
+		const FVector2D StartDirection = GetSplineStartDirection(Orientation, bIsSourceBusConnection, ZoomScaleFactor);
+		const FVector2D EndDirection = GetSplineEndDirection(Orientation, bIsSourceBusConnection, ZoomScaleFactor);
 		FVector2D LastPointPos = ConnectionStartPos;
 
 		float InterpolationAmount = 0.0f;
@@ -690,7 +690,7 @@ namespace UE::Audio::Insights
 		const int32 MaxNumParamRows = FMath::Max(NumParamsVisible, MaxNumVisibleSendLabels);
 
 		const float YPaddingBetweenNodes = Orientation == EOrientation::Orient_Horizontal ? SmallBetweenNodePadding : LargeBetweenNodesPadding;
-		return GetNodeMaxHeight(MaxNumParamRows, ShowNodeDetails.Get()) + YPaddingBetweenNodes;
+		return GetNodeMaxHeight(MaxNumParamRows, ShowNodeDetails.Get(), ZoomScaleFactor) + YPaddingBetweenNodes;
 	}
 
 	void SSignalFlowGraph::CreateGraphNodes(TSet<FSignalFlowEntryKey>& OutRemainingNodeKeys, const FGraphLimits& GraphWidthLimits, TArray<TreeDepthPair>& OutTreeDepthStructure)

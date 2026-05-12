@@ -20,12 +20,20 @@ namespace UE::Audio::Insights
 			return RoundedBoxBrush;
 		}
 
-		float GetNodeMaxHeight(const int32 NumParamsVisible, const bool bShowNodeDetails)
+		float GetNodeMaxHeight(const int32 NumParamsVisible, const bool bShowNodeDetails, const float ZoomScaleFactor)
 		{
 			constexpr float NodeMaxHeight = 50.0f;
 			constexpr float NodeDetailsRowHeight = 24.0f;
 
-			return bShowNodeDetails ? NodeMaxHeight + (NodeDetailsRowHeight * NumParamsVisible) : NodeMaxHeight;
+			float BorderInflationDelta = 0.0f;
+			if (ZoomScaleFactor < 1.0f)
+			{
+				constexpr float BorderInflationAtUnitZoom = 2.0f * (SelectedNodeBorderThickness + NodeBorderThickness);
+				BorderInflationDelta = (BorderInflationAtUnitZoom / ZoomScaleFactor) - BorderInflationAtUnitZoom;
+			}
+
+			const float BaseHeight = bShowNodeDetails ? NodeMaxHeight + (NodeDetailsRowHeight * NumParamsVisible) : NodeMaxHeight;
+			return BaseHeight + BorderInflationDelta;
 		}
 
 		FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType)
@@ -56,15 +64,15 @@ namespace UE::Audio::Insights
 			return FLinearColor::LerpUsingHSV(FStyleColors::Hover.GetSpecifiedColor(), FStyleColors::AccentWhite.GetSpecifiedColor(), FMath::Pow(AmplitudeValue, WireSplineAmplitudePowerFactor));
 		}
 
-		FVector2d GetSplineStartDirection(const EOrientation Orientation, const bool bIsSourceBusConnection)
+		FVector2d GetSplineStartDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor)
 		{
-			const float SplineRadius = bIsSourceBusConnection ? SplineRadiusFlowingBackwards : SplineRadiusFlowingForwards;
+			const float SplineRadius = (bIsSourceBusConnection ? SplineRadiusFlowingBackwards : SplineRadiusFlowingForwards) * ZoomScaleFactor;
 			return Orientation == EOrientation::Orient_Horizontal ? FVector2d{ SplineRadius, 0.0f } : FVector2d{ 0.0f, SplineRadius };
 		}
 
-		FVector2d GetSplineEndDirection(const EOrientation Orientation, const bool bIsSourceBusConnection)
+		FVector2d GetSplineEndDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor)
 		{
-			const float SplineRadius = bIsSourceBusConnection ?  SplineRadiusFlowingBackwards : SplineRadiusFlowingForwards;
+			const float SplineRadius = (bIsSourceBusConnection ? SplineRadiusFlowingBackwards : SplineRadiusFlowingForwards) * ZoomScaleFactor;
 			return Orientation == EOrientation::Orient_Horizontal ? FVector2d{ SplineRadius, 0.0f } : FVector2d{ 0.0f, SplineRadius };
 		}
 
