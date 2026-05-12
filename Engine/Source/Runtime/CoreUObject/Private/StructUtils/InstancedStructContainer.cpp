@@ -517,6 +517,12 @@ bool FInstancedStructContainer::Serialize(FArchive& Ar, UStruct* DefaultsStruct,
 				{
 					// Use the parent Defaults
 					const void* DefaultMemory = DefaultInstancedStructContainer->Memory + DefaultInstancedStructContainer->GetItem(Index).Offset;
+					
+					if (Ar.IsLoading())
+					{
+						ConstCast(Item.ScriptStruct)->CopyScriptStruct(Self->Memory + Item.Offset, DefaultMemory);
+					}
+					
 					ConstCast(Item.ScriptStruct)->SerializeItem(Ar, Self->Memory + Item.Offset, DefaultMemory);
 				}
 				else
@@ -528,6 +534,12 @@ bool FInstancedStructContainer::Serialize(FArchive& Ar, UStruct* DefaultsStruct,
 					TmpMemoryBuffer.SetNumUninitialized(FMath::Max(1, RequiredSize) + FMath::Max(0, MinAlignment - (int32)MIN_ALIGNMENT));
 					void* TempMemory = Align(TmpMemoryBuffer.GetData(), MinAlignment);
 					ConstCast(Item.ScriptStruct)->InitializeStruct(TempMemory);
+
+					if (Ar.IsLoading())
+					{
+						ConstCast(Item.ScriptStruct)->CopyScriptStruct(Self->Memory + Item.Offset, TempMemory);
+					}
+
 					ConstCast(Item.ScriptStruct)->SerializeItem(Ar, Self->Memory + Item.Offset, TempMemory);
 					ConstCast(Item.ScriptStruct)->DestroyStruct(TempMemory);
 				}
