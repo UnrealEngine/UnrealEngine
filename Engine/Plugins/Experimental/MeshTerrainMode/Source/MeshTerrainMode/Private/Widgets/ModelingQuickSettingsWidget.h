@@ -39,6 +39,9 @@ public:
 	TSharedPtr<UE::MeshTerrain::FModelingQuickPropertyCustomizations> GetCustomizations() { return QuickSettingsCustomizations;}
 private:
 	TSharedPtr<SHorizontalBox> Container;
+	TSharedPtr<SHorizontalBox> ShutdownContainer;
+
+	FMargin ComputeContentPadding() const;
 
 	// add widgets to the Quick Settings Overlay for given tool properties
 	void AddToolPropertiesToWidget(const TArray<UObject*>&) const;

@@ -7,6 +7,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Styling/StyleColors.h"
@@ -24,16 +25,40 @@ void SModelingQuickSettingsWidget::Construct(const FArguments& InArgs)
 	this->ToolShutdownButtons = InArgs._ToolShutdownButtons;
 	
 	ChildSlot
-	.HAlign(HAlign_Center)
+	.HAlign(HAlign_Fill)
 	.VAlign(VAlign_Center)
 	[
-		SAssignNew(Container, SHorizontalBox)
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Center)
+		[
+			// This outer box is intended to constrain this overlay slot's width to:
+			// SlotWidth = TotalWidth - ShutdownContainerSlotWidth.
+			// This ensures that this overlay slot will clip before the ShutdownContainer.
+			SNew(SBox)
+			.Padding(this, &SModelingQuickSettingsWidget::ComputeContentPadding)
+			[
+				SNew(SBox)
+				.Clipping(EWidgetClipping::ClipToBounds)
+				[
+					SAssignNew(Container, SHorizontalBox)
+				]
+			]
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		[
+			SAssignNew(ShutdownContainer, SHorizontalBox)
+		]
 	];
 }
 
 void SModelingQuickSettingsWidget::SetActiveTool(UInteractiveTool* Tool)
 {
 	Container->ClearChildren();
+	ShutdownContainer->ClearChildren();
 
 	// toggle button to show/hide details view
 	const TSharedRef<SWidget> PropertiesButton =
@@ -80,33 +105,26 @@ void SModelingQuickSettingsWidget::SetActiveTool(UInteractiveTool* Tool)
 	ActiveTool = Tool;
 	AddToolPropertiesToWidget(CurToolProperties);
 
-	// add the tool shutdown (accept/cancel/complete) widget(s) to the Quick Settings bar
-	Container->AddSlot()
-	.HAlign(HAlign_Right)
+	// add the tool shutdown (accept/cancel/complete) widget(s) to the persistent right layer
+	ShutdownContainer->AddSlot()
+	.Padding(8.f, 2.f, 8.f, 2.f)
+	.HAlign(HAlign_Center)
+	.VAlign(VAlign_Fill)
+	.AutoWidth()
+	[
+		SNew(SSeparator)
+		.Orientation(Orient_Vertical)
+		.Thickness(1.f)
+		.ColorAndOpacity(FStyleColors::Hover)
+		.SeparatorImage(FAppStyle::GetBrush("ThinLine.Horizontal"))
+	];
+	ShutdownContainer->AddSlot()
+	.Padding(4.f, 0.f, 2.f, 0.f)
+	.HAlign(HAlign_Center)
 	.VAlign(VAlign_Center)
 	.AutoWidth()
 	[
-		SNew(SHorizontalBox)
-		+SHorizontalBox::Slot()
-		.Padding(8.f, 2.f, 8.f, 2.f)
-		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Fill)
-		.AutoWidth()
-		[
-			SNew(SSeparator)
-			.Orientation(Orient_Vertical)
-			.Thickness(1.f)
-			.ColorAndOpacity(FStyleColors::Hover)
-			.SeparatorImage(FAppStyle::GetBrush( "ThinLine.Horizontal" ))
-		]
-		+SHorizontalBox::Slot()
-		.Padding(4.f, 0.f, 2.f, 0.f)
-		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			ToolShutdownButtons.ToSharedRef()
-		]
+		ToolShutdownButtons.ToSharedRef()
 	];
 }
 
@@ -114,6 +132,15 @@ void SModelingQuickSettingsWidget::SetActiveTool(UInteractiveTool* Tool)
 TSharedRef<SWidget> SModelingQuickSettingsWidget::CreateDetailPanel() const
 {
 	return DetailsView.ToSharedRef();
+}
+
+FMargin SModelingQuickSettingsWidget::ComputeContentPadding() const
+{
+	if (!ShutdownContainer.IsValid())
+	{
+		return FMargin(0.f);
+	}
+	return FMargin(0.f, 0.f, ShutdownContainer->GetDesiredSize().X, 0.f);
 }
 
 void SModelingQuickSettingsWidget::AddToolPropertiesToWidget(const TArray<UObject*>& AllToolPropertySets) const
@@ -184,10 +211,16 @@ void SModelingQuickSettingsWidget::AddToolPropertiesToWidget(const TArray<UObjec
 	}
 
 	Container->AddSlot()
-	.HAlign(HAlign_Center)
+	.HAlign(HAlign_Fill)
 	.VAlign(VAlign_Center)
-	.AutoWidth()
+	.FillWidth(1.0f)
 	[
-		SArgumentNew(PropsArgs, SHorizontalBox)
+		// To ensure that the tool properties clip first as the widget is compressed. 
+		SNew(SBox)
+		.HAlign(HAlign_Center)
+		.Clipping(EWidgetClipping::ClipToBounds)
+		[
+			SArgumentNew(PropsArgs, SHorizontalBox)
+		]
 	];
 }
