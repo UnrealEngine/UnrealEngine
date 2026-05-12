@@ -32,7 +32,7 @@ enum class EMetaHumanCharacterMigrationAction : uint8
 /**
  * Settings for the MetaHuman Character Editor plug-in.
  */
-UCLASS(BlueprintType, config = Editor, defaultconfig)
+UCLASS(BlueprintType, config = MetaHumanCharacter, defaultconfig)
 class METAHUMANCHARACTEREDITOR_API UMetaHumanCharacterEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -96,7 +96,7 @@ private:
 	TArray<FMetaHumanCharacterRenderingQualityProfile> DefaultRenderingQualityProfiles;
 
 	/** User-created rendering quality profiles. Serialized to config. */
-	UPROPERTY(config)
+	UPROPERTY(config, VisibleAnywhere, Category = "Lighting Environments")
 	TArray<FMetaHumanCharacterRenderingQualityProfile> UserRenderingQualityProfiles;
 
 public:
