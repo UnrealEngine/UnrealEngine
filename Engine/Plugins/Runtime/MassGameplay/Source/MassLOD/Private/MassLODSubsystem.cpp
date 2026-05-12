@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "MassSimulationSubsystem.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
 #include "SceneView.h"
@@ -377,13 +378,24 @@ void UMassLODSubsystem::SynchronizeViewers()
 				ViewerInfo.Rotation = PlayerCameraRotation;
 			}
 
-			// Try to fetch a more precise FOV
-			if (ViewerAsPlayerController->PlayerCameraManager)
+			// LocalPlayer is null on a dedicated server; leave FOV / AspectRatio at their defaults.
+			const ULocalPlayer* LocalPlayer = ViewerAsPlayerController->GetLocalPlayer();
+			if (LocalPlayer && LocalPlayer->ViewportClient && LocalPlayer->ViewportClient->Viewport)
 			{
-				ViewerInfo.FOV = ViewerAsPlayerController->PlayerCameraManager->GetFOVAngle();
-
-				// @todo need to find a way to retrieve aspect ratio, this does not seems to work
-				//ViewerInfo.AspectRatio = MinViewInfo.AspectRatio;
+				FSceneViewProjectionData ProjectionData;
+				if (LocalPlayer->GetProjectionData(LocalPlayer->ViewportClient->Viewport, ProjectionData))
+				{
+					const FMatrix& Proj = ProjectionData.ProjectionMatrix;
+					// M[3][3] == 0 for perspective matrices, 1 for orthographic. FOV / aspect
+					// recovery from M[0][0] / M[1][1] only makes sense for perspective.
+					if (FMath::Abs(Proj.M[3][3]) < UE_KINDA_SMALL_NUMBER)
+					{
+						const double TanHalfH = (FMath::Abs(Proj.M[0][0]) > UE_KINDA_SMALL_NUMBER) ? 1.0 / FMath::Abs(Proj.M[0][0]) : 1.0;
+						const double TanHalfV = (FMath::Abs(Proj.M[1][1]) > UE_KINDA_SMALL_NUMBER) ? 1.0 / FMath::Abs(Proj.M[1][1]) : 1.0;
+						ViewerInfo.FOV = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan(TanHalfH) * 2.0));
+						ViewerInfo.AspectRatio = static_cast<float>(TanHalfH / TanHalfV);
+					}
+				}
 			}
 		}
 		else if (AActor* Actor = ViewerInfo.ActorViewer.Get())
