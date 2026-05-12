@@ -94,6 +94,10 @@ public:
 	UPROPERTY()
 	FString ImportPath_DEPRECATED;
 
+	/** Interpolation mode persisted for reimport. */
+	UPROPERTY(VisibleAnywhere, Category=ImportSettings)
+	TEnumAsByte<ERichCurveInterpMode> ImportCurveInterpMode = RCIM_None;
+
 #endif	// WITH_EDITORONLY_DATA
 
 	//~ End  UObject Interface
