@@ -19,6 +19,7 @@
 
 class UInterchangeBaseNode;
 class UInterchangeSceneNode;
+class UInterchangeGenericPayloadData;
 class UInterchangeUsdContext;
 struct FInterchangeGroomPayloadKey;
 struct FInterchangeMeshPayLoadKey;
@@ -180,6 +181,11 @@ namespace UE::Interchange::USD
 			const FString& PayloadKey,
 			UInterchangeUsdContext& UsdContext,
 			TOptional<UE::Interchange::FInterchangeAudioPayloadData>& InOutPayloadData
+		);
+		UE_API virtual bool OnGetGenericPayloadData(
+			const FString& PayloadKey,
+			UInterchangeUsdContext& UsdContext,
+			TObjectPtr<UInterchangeGenericPayloadData>& InOutPayloadData
 		);
 
 	protected:

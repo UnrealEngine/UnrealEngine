@@ -6,6 +6,7 @@
 #include "Audio/InterchangeAudioPayloadInterface.h"
 #include "Groom/InterchangeGroomPayloadInterface.h"
 #include "InterchangeTranslatorBase.h"
+#include "InterchangeGenericPayloadInterface.h"
 #include "Mesh/InterchangeMeshPayloadInterface.h"
 #include "Texture/InterchangeBlockedTexturePayloadInterface.h"
 #include "Texture/InterchangeTexturePayloadInterface.h"
@@ -23,6 +24,7 @@
 #define UE_API INTERCHANGEOPENUSDIMPORT_API
 
 class UInterchangeSceneNode;
+class UInterchangeGenericPayloadData;
 class UInterchangeUsdContext;
 enum class EUsdInterpolationType : uint8;
 struct FInterchangeGroomPayloadKey;
@@ -166,6 +168,7 @@ class UInterchangeUSDTranslator
 	, public IInterchangeVolumePayloadInterface
 	, public IInterchangeGroomPayloadInterface
 	, public IInterchangeAudioPayloadInterface
+	, public IInterchangeGenericPayloadInterface
 {
 	GENERATED_BODY()
 
@@ -235,7 +238,8 @@ public:
 	virtual TArray<UE::Interchange::FAnimationPayloadData> GetAnimationPayloadData(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries) const override;
 	virtual TOptional<UE::Interchange::FVolumePayloadData> GetVolumePayloadData(const UE::Interchange::FVolumePayloadKey& PayloadKey) const override;
 	virtual TOptional<UE::Interchange::FGroomPayloadData> GetGroomPayloadData(const FInterchangeGroomPayloadKey& PayloadKey) const override;
-	virtual TOptional< UE::Interchange::FInterchangeAudioPayloadData > GetAudioPayloadData(const FString& PayloadSourceFileKey) const override;
+	virtual TOptional<UE::Interchange::FInterchangeAudioPayloadData> GetAudioPayloadData(const FString& PayloadSourceFileKey) const override;
+	virtual TObjectPtr<UInterchangeGenericPayloadData> GetGenericPayloadData(const FString& PayloadKey) const override;
 	/** End Interchange payload interfaces */
 
 private:
