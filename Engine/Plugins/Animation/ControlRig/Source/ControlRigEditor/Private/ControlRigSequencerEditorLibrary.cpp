@@ -1241,6 +1241,45 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 	return bResult;
 }
 
+bool UControlRigSequencerEditorLibrary::DeleteLinkedAnimSequence(const FMovieSceneBindingProxy& Binding)
+{
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(Binding.Sequence);
+	if (!LevelSequence)
+	{
+		return false;
+	}
+	if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(LevelSequence))
+	{
+		ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+		if (LevelAnimLink)
+		{
+			for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
+			{
+				if (Item.SkelTrackGuid == Binding.BindingID)
+				{
+					if (UAnimSequence* AnimSequence = Item.ResolveAnimSequence())
+					{
+						UE::Sequencer::FCommonAnimationTrackEditor::UnlinkLinkedAnimSequence(AnimSequence);
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool UControlRigSequencerEditorLibrary::DeleteLinkedAnimTrack(const FMovieSceneBindingProxy& Binding)
+{
+	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+	return UE::Sequencer::FCommonAnimationTrackEditor::DeleteLinkedAnimTrackForBinding(
+		Sequencer, Binding.BindingID, /*bOnlyAutoBaked=*/false);
+}
+
 UMovieSceneTrack* UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding)
 {
 	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();

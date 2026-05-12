@@ -178,6 +178,22 @@ public:
 	static UE_API bool ExportAnimSequenceFromSequencer(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOption, const FMovieSceneBindingProxy& Binding, bool bCreateLink);
 
 	/**
+	 * Remove the bidirectional link between the AnimSequence owned by the given binding and its LevelSequence.
+	 * @param Binding The binding whose linked AnimSequence should be unlinked
+	 * @return True if a linked AnimSequence was found and unlinked
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API bool DeleteLinkedAnimSequence(const FMovieSceneBindingProxy& Binding);
+
+	/**
+	 * Remove the linked animation track and its linked animation sequence for the given binding.
+	 * @param Binding The binding whose linked track and anim sequence should be removed
+	 * @return True if a linked track was found and removed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API bool DeleteLinkedAnimTrack(const FMovieSceneBindingProxy& Binding);
+
+	/**
 	 * Get the linked animation track for the given binding (read-only lookup).
 	 * @param InBinding The binding to look up
 	 * @return The linked UMovieSceneTrack, or nullptr if none exists
@@ -186,7 +202,7 @@ public:
 	static UE_API UMovieSceneTrack* GetLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding);
 
 	/**
-	 * Find or create the linked animation track for the given binding.
+	 * Find or create the linked animation track for the given binding. Same as Configure AutoBake in the UI.
 	 * Creates the necessary track structure, linked anim sequence, and section if none exist.
 	 * @param InBinding The binding to find or create the linked track for
 	 * @return The linked UMovieSceneTrack, or nullptr on failure
