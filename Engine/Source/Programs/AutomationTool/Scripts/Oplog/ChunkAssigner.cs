@@ -28,11 +28,6 @@ namespace AutomationScripts.Oplog
 	public abstract class ChunkAssigner
 	{
 		/// <summary>
-		/// Context Object of the BuildCommand running this processes. Can be useful for parsing additional commandline variables a custom chunk assigner might need.
-		/// </summary>
-		public BuildCommand? context;
-
-		/// <summary>
 		/// Assigns packages in the graph to chunk IDs.
 		/// OplogEntries can be transformed into a package graph. <see cref="PackageGraphBuilder.Build"/>.
 		/// All package metadata is accessible via <see cref="PackageGraph.GetMetadata"/> and
@@ -125,7 +120,8 @@ namespace AutomationScripts.Oplog
 	public struct ChunkAssignmentEntry
 	{
 		public string ChunkId;
-		public HashSet<string> Packages;
+		public HashSet<string> CookedPackages;
+		public HashSet<string> UncookedFiles;
 		public string Parameters;
 	}
 

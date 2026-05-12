@@ -46,6 +46,7 @@
 #include "Cooker/CookWorkerClient.h"
 #include "Cooker/DiffPackageWriter.h"
 #include "Cooker/GlobalCookArtifact.h"
+#include "LocalizationCookArtifact.h"
 #include "Cooker/IncrementalValidatePackageWriter.h"
 #include "Cooker/IoStoreCookOnTheFlyRequestManager.h"
 #include "Cooker/LooseCookedPackageWriter.h"
@@ -12947,6 +12948,10 @@ void UCookOnTheFlyServer::RegisterLocalizationChunkDataGenerator()
 				LocalizationTargetsToChunk, CookByTheBookOptions->AllCulturesToCook);
 		RegistryGenerator.RegisterChunkDataGenerator(MoveTemp(LocalizationGenerator));
 	}
+
+	FLocalizationCookArtifact* LocalizationArtifact = new FLocalizationCookArtifact(CookByTheBookOptions->AllCulturesToCook);
+	TRefCountPtr<UE::Cook::ICookArtifact> LocalizationRefCounter(LocalizationArtifact);
+	RegisterArtifact(LocalizationArtifact);
 }
 
 void UCookOnTheFlyServer::RouteBeginCacheForCookedPlatformData(UE::Cook::FPackageData& PackageData, UObject* Obj,
