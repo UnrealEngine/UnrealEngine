@@ -163,15 +163,15 @@ namespace PCG::DeltaPointVisualization::Helpers
 
 		if (ColumnId == ElementIndexId)
 		{
-			// ElementIndex is on FPCGPointEditDelta, FPCGPointTransformDelta, and FPCGPointDeletionDelta but not on FPCGPointDeltaBase itself.
+			// ElementIndex is on FPCGPointEditDelta, FPCGPointTransformOffsetDelta, and FPCGPointDeletionDelta but not on FPCGPointDeltaBase itself.
 			// Check each concrete type. @todo_pcg: Evaluate abstracting the index out for all deltas?
 			if (const FPCGPointEditDelta* EditDelta = Delta.GetPtr<const FPCGPointEditDelta>())
 			{
 				return FText::AsNumber(EditDelta->ElementIndex);
 			}
-			else if (const FPCGPointTransformDelta* TransformDelta = Delta.GetPtr<const FPCGPointTransformDelta>())
+			else if (const FPCGPointTransformOffsetDelta* OffsetDelta = Delta.GetPtr<const FPCGPointTransformOffsetDelta>())
 			{
-				return FText::AsNumber(TransformDelta->ElementIndex);
+				return FText::AsNumber(OffsetDelta->ElementIndex);
 			}
 			else if (const FPCGPointDeletionDelta* DeletionDelta = Delta.GetPtr<const FPCGPointDeletionDelta>())
 			{
@@ -339,7 +339,7 @@ FText FPCGPointInsertionDeltaVisualization::GetCellText(const FName ColumnId, co
 	return FText::GetEmpty();
 }
 
-TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointTransformDeltaVisualization::GetColumnInfos() const
+TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointTransformOffsetDeltaVisualization::GetColumnInfos() const
 {
 	using namespace PCG::DeltaVisualization::Columns;
 	using namespace PCG::DeltaPointVisualization::Helpers;
@@ -347,7 +347,7 @@ TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointTransformDeltaVisualization::GetC
 	TArray<FPCGDeltaVisualizerColumnInfo> Columns;
 
 	Columns.Add({ElementIndexId, LOCTEXT("OffsetPreviousIndexLabel", "Previous Index"), LOCTEXT("OffsetPreviousIndexTooltip", "Original element index before overrides"), 85.f, EPCGTableVisualizerCellAlignment::Center});
-	Columns.Add({PCGDeltaVisualization::Constants::DeltaTypeId, LOCTEXT("TransformDeltaTypeLabel", "Delta Type"), LOCTEXT("TransformDeltaTypeTooltip", "Name of the delta type"), 100.f, EPCGTableVisualizerCellAlignment::Left});
+	Columns.Add({PCGDeltaVisualization::Constants::DeltaTypeId, LOCTEXT("TransformOffsetDeltaTypeLabel", "Delta Type"), LOCTEXT("TransformOffsetDeltaTypeTooltip", "Name of the delta type"), 100.f, EPCGTableVisualizerCellAlignment::Left});
 	Columns.Add({OffsetFlagsId, LOCTEXT("OffsetSignatureLabel", "Signature"), LOCTEXT("OffsetSignatureTooltip", "Which components are offset (P=Position, R=Rotation, S=Scale)"), 100.f, EPCGTableVisualizerCellAlignment::Center});
 	AppendTransformColumns(Columns, LOCTEXT("PreviousGroupLabel_Offset", "Previous"), LOCTEXT("PreviousTransformTooltip_Offset", "The original transform of the point"), PreviousTransformColumnIds);
 	AppendTransformColumns(Columns, LOCTEXT("OffsetGroupLabel_Offset", "Offset"), LOCTEXT("OffsetTransformTooltip_Offset", "The local offset applied to the transform"), OffsetTransformColumnIds);
@@ -356,7 +356,7 @@ TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointTransformDeltaVisualization::GetC
 	return Columns;
 }
 
-FText FPCGPointTransformDeltaVisualization::GetCellText(const FName ColumnId, const FPCGDeltaKey& DeltaKey, const FConstStructView Delta) const
+FText FPCGPointTransformOffsetDeltaVisualization::GetCellText(const FName ColumnId, const FPCGDeltaKey& DeltaKey, const FConstStructView Delta) const
 {
 	using namespace PCG::DeltaVisualization::Columns;
 	using namespace PCG::DeltaPointVisualization::Helpers;
@@ -373,13 +373,13 @@ FText FPCGPointTransformDeltaVisualization::GetCellText(const FName ColumnId, co
 		return PointBaseText;
 	}
 
-	const FPCGPointTransformDelta* TransformDelta = Delta.GetPtr<const FPCGPointTransformDelta>();
-	if (!TransformDelta)
+	const FPCGPointTransformOffsetDelta* OffsetDelta = Delta.GetPtr<const FPCGPointTransformOffsetDelta>();
+	if (!OffsetDelta)
 	{
 		return FText::GetEmpty();
 	}
 
-	FText OffsetTransformText = GetTransformCellText(ColumnId, TransformDelta->TransformOffset, OffsetTransformColumnIds);
+	FText OffsetTransformText = GetTransformCellText(ColumnId, OffsetDelta->TransformOffset, OffsetTransformColumnIds);
 	if (!OffsetTransformText.IsEmpty())
 	{
 		return OffsetTransformText;
@@ -388,9 +388,9 @@ FText FPCGPointTransformDeltaVisualization::GetCellText(const FName ColumnId, co
 	if (ColumnId == OffsetFlagsId)
 	{
 		FString Flags;
-		if (TransformDelta->bOffsetPosition) { Flags += TEXT("P"); }
-		if (TransformDelta->bOffsetRotation) { Flags += TEXT("R"); }
-		if (TransformDelta->bOffsetScale) { Flags += TEXT("S"); }
+		if (OffsetDelta->bOffsetPosition) { Flags += TEXT("P"); }
+		if (OffsetDelta->bOffsetRotation) { Flags += TEXT("R"); }
+		if (OffsetDelta->bOffsetScale) { Flags += TEXT("S"); }
 		return FText::FromString(Flags);
 	}
 

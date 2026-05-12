@@ -4,13 +4,13 @@
 
 #include "DeltaViewportExtensions/PCGPointTransformViewportExtensionBase.h"
 
-/** Viewport extension for FPCGPointTransformDelta. */
-class FPCGPointTransformViewportExtension : public FPCGPointTransformViewportExtensionBase
+/** Viewport extension for FPCGPointTransformOffsetDelta. */
+class FPCGPointTransformOffsetViewportExtension : public FPCGPointTransformViewportExtensionBase
 {
 public:
 	// ~Begin IPCGDeltaViewportExtension interface
-	virtual FText GetDisplayName() const override { return NSLOCTEXT("PCGPointTransformViewportExtension", "PointTransformDisplayName", "Point Transform"); }
-	virtual FName GetDeltaName() const override { return FPCGPointTransformDelta::GetDeltaNameStatic(); }
+	virtual FText GetDisplayName() const override { return NSLOCTEXT("PCGPointTransformOffsetViewportExtension", "PointTransformOffsetDisplayName", "Point Transform Offset"); }
+	virtual FName GetDeltaName() const override { return FPCGPointTransformOffsetDelta::GetDeltaNameStatic(); }
 	virtual int32 GetSortPriority() const override { return 1; }
 	virtual FLinearColor GetDisplayColor(bool bIsSelected) const override;
 	virtual FTransform GetDisplayTransform(const FTransform& SourceElementTransform, FConstStructView DeltaStruct) const override;

@@ -12,8 +12,8 @@ public:
 	virtual FText GetCellText(FName ColumnId, const FPCGDeltaKey& DeltaKey, FConstStructView Delta) const override;
 };
 
-/** Visualizer for FPCGPointTransformDelta. Extends base columns with offset transform info. */
-class FPCGPointTransformDeltaVisualization : public IPCGDeltaVisualization
+/** Visualizer for FPCGPointTransformOffsetDelta. Extends base columns with offset transform info. */
+class FPCGPointTransformOffsetDeltaVisualization : public IPCGDeltaVisualization
 {
 public:
 	virtual TArray<FPCGDeltaVisualizerColumnInfo> GetColumnInfos() const override;

@@ -1,23 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DeltaViewportExtensions/PCGPointTransformViewportExtension.h"
+#include "DeltaViewportExtensions/PCGPointTransformOffsetViewportExtension.h"
 
-#define LOCTEXT_NAMESPACE "PCGPointTransformViewportExtension"
+#define LOCTEXT_NAMESPACE "PCGPointTransformOffsetViewportExtension"
 
-namespace PCG::PointTransformDelta::Constants
+namespace PCG::PointTransformOffsetDelta::Constants
 {
 	constexpr FLinearColor SelectedColor(0.3f, 0.8f, 1.0f, 0.5f);
 	constexpr FLinearColor NormalColor(0.0f, 0.45f, 0.75f, 0.3f);
 }
 
-FLinearColor FPCGPointTransformViewportExtension::GetDisplayColor(const bool bIsSelected) const
+FLinearColor FPCGPointTransformOffsetViewportExtension::GetDisplayColor(const bool bIsSelected) const
 {
-	return bIsSelected ? PCG::PointTransformDelta::Constants::SelectedColor : PCG::PointTransformDelta::Constants::NormalColor;
+	return bIsSelected ? PCG::PointTransformOffsetDelta::Constants::SelectedColor : PCG::PointTransformOffsetDelta::Constants::NormalColor;
 }
 
-FTransform FPCGPointTransformViewportExtension::GetDisplayTransform(const FTransform& SourceElementTransform, const FConstStructView DeltaStruct) const
+FTransform FPCGPointTransformOffsetViewportExtension::GetDisplayTransform(const FTransform& SourceElementTransform, const FConstStructView DeltaStruct) const
 {
-	if (const FPCGPointTransformDelta* TransformDelta = DeltaStruct.GetPtr<const FPCGPointTransformDelta>())
+	if (const FPCGPointTransformOffsetDelta* TransformDelta = DeltaStruct.GetPtr<const FPCGPointTransformOffsetDelta>())
 	{
 		FTransform DisplayTransform = TransformDelta->OriginalTransform;
 
@@ -42,9 +42,9 @@ FTransform FPCGPointTransformViewportExtension::GetDisplayTransform(const FTrans
 	return SourceElementTransform;
 }
 
-bool FPCGPointTransformViewportExtension::ApplyGizmoTransform(const FTransform& NewTransform, TInstancedStruct<FPCGDeltaBase>& DeltaStruct, int32 ElementIndex) const
+bool FPCGPointTransformOffsetViewportExtension::ApplyGizmoTransform(const FTransform& NewTransform, TInstancedStruct<FPCGDeltaBase>& DeltaStruct, int32 ElementIndex) const
 {
-	if (FPCGPointTransformDelta* TransformDelta = DeltaStruct.GetMutablePtr<FPCGPointTransformDelta>())
+	if (FPCGPointTransformOffsetDelta* TransformDelta = DeltaStruct.GetMutablePtr<FPCGPointTransformOffsetDelta>())
 	{
 		const FTransform& Original = TransformDelta->OriginalTransform;
 
@@ -64,14 +64,14 @@ bool FPCGPointTransformViewportExtension::ApplyGizmoTransform(const FTransform& 
 	return false;
 }
 
-void FPCGPointTransformViewportExtension::CreateNewDelta(
+void FPCGPointTransformOffsetViewportExtension::CreateNewDelta(
 	const FPCGDeltaKey& DeltaKey,
 	FPCGDeltaCollection& Collection,
 	const FTransform& OriginalTransform,
 	const FTransform& NewTransform,
 	const FPCGDeltaCreateContext& Context) const
 {
-	FPCGPointTransformDelta NewDelta;
+	FPCGPointTransformOffsetDelta NewDelta;
 	NewDelta.OriginalTransform = OriginalTransform;
 	NewDelta.Bounds = Context.ComponentBounds;
 	NewDelta.bOffsetPosition = bOverridePosition;
@@ -90,22 +90,22 @@ void FPCGPointTransformViewportExtension::CreateNewDelta(
 
 	NewDelta.ElementIndex = Context.OriginalElementIndex;
 
-	Collection.Add(DeltaKey, TInstancedStruct<FPCGPointTransformDelta>::Make(MoveTemp(NewDelta)));
+	Collection.Add(DeltaKey, TInstancedStruct<FPCGPointTransformOffsetDelta>::Make(MoveTemp(NewDelta)));
 }
 
-FText FPCGPointTransformViewportExtension::GetCheckboxGroupLabel() const
+FText FPCGPointTransformOffsetViewportExtension::GetCheckboxGroupLabel() const
 {
 	return LOCTEXT("TransformLabel", "Transform:");
 }
 
-FText FPCGPointTransformViewportExtension::GetListHeaderLabel() const
+FText FPCGPointTransformOffsetViewportExtension::GetListHeaderLabel() const
 {
 	return LOCTEXT("TransformsHeader", "Transforms");
 }
 
-FVector FPCGPointTransformViewportExtension::GetDisplayVector(const TInstancedStruct<FPCGDeltaBase>& Delta) const
+FVector FPCGPointTransformOffsetViewportExtension::GetDisplayVector(const TInstancedStruct<FPCGDeltaBase>& Delta) const
 {
-	if (const FPCGPointTransformDelta* TransformDelta = Delta.GetPtr<FPCGPointTransformDelta>())
+	if (const FPCGPointTransformOffsetDelta* TransformDelta = Delta.GetPtr<FPCGPointTransformOffsetDelta>())
 	{
 		return TransformDelta->TransformOffset.GetLocation();
 	}
@@ -113,22 +113,22 @@ FVector FPCGPointTransformViewportExtension::GetDisplayVector(const TInstancedSt
 	return FVector::ZeroVector;
 }
 
-void FPCGPointTransformViewportExtension::SetDisplayVector(TInstancedStruct<FPCGDeltaBase>& Delta, const FVector& NewValue) const
+void FPCGPointTransformOffsetViewportExtension::SetDisplayVector(TInstancedStruct<FPCGDeltaBase>& Delta, const FVector& NewValue) const
 {
-	if (FPCGPointTransformDelta* TransformDelta = Delta.GetMutablePtr<FPCGPointTransformDelta>())
+	if (FPCGPointTransformOffsetDelta* TransformDelta = Delta.GetMutablePtr<FPCGPointTransformOffsetDelta>())
 	{
 		TransformDelta->TransformOffset.SetLocation(NewValue);
 	}
 }
 
-bool FPCGPointTransformViewportExtension::IsManagedDelta(const TInstancedStruct<FPCGDeltaBase>& Delta) const
+bool FPCGPointTransformOffsetViewportExtension::IsManagedDelta(const TInstancedStruct<FPCGDeltaBase>& Delta) const
 {
-	return Delta.GetPtr<FPCGPointTransformDelta>() != nullptr;
+	return Delta.GetPtr<FPCGPointTransformOffsetDelta>() != nullptr;
 }
 
-void FPCGPointTransformViewportExtension::SetDeltaOverrideFlags(TInstancedStruct<FPCGDeltaBase>& Delta, const bool bPosition, const bool bRotation, const bool bScale) const
+void FPCGPointTransformOffsetViewportExtension::SetDeltaOverrideFlags(TInstancedStruct<FPCGDeltaBase>& Delta, const bool bPosition, const bool bRotation, const bool bScale) const
 {
-	if (FPCGPointTransformDelta* TransformDelta = Delta.GetMutablePtr<FPCGPointTransformDelta>())
+	if (FPCGPointTransformOffsetDelta* TransformDelta = Delta.GetMutablePtr<FPCGPointTransformOffsetDelta>())
 	{
 		TransformDelta->bOffsetPosition = bPosition;
 		TransformDelta->bOffsetRotation = bRotation;
@@ -136,9 +136,9 @@ void FPCGPointTransformViewportExtension::SetDeltaOverrideFlags(TInstancedStruct
 	}
 }
 
-bool FPCGPointTransformViewportExtension::DeltaOverrideFlagsMatch(const TInstancedStruct<FPCGDeltaBase>& Delta, const bool bPosition, const bool bRotation, const bool bScale) const
+bool FPCGPointTransformOffsetViewportExtension::DeltaOverrideFlagsMatch(const TInstancedStruct<FPCGDeltaBase>& Delta, const bool bPosition, const bool bRotation, const bool bScale) const
 {
-	if (const FPCGPointTransformDelta* TransformDelta = Delta.GetPtr<FPCGPointTransformDelta>())
+	if (const FPCGPointTransformOffsetDelta* TransformDelta = Delta.GetPtr<FPCGPointTransformOffsetDelta>())
 	{
 		return TransformDelta->bOffsetPosition == bPosition
 			&& TransformDelta->bOffsetRotation == bRotation
@@ -148,9 +148,9 @@ bool FPCGPointTransformViewportExtension::DeltaOverrideFlagsMatch(const TInstanc
 	return true;
 }
 
-int32 FPCGPointTransformViewportExtension::GetElementIndex(const TInstancedStruct<FPCGDeltaBase>& Delta) const
+int32 FPCGPointTransformOffsetViewportExtension::GetElementIndex(const TInstancedStruct<FPCGDeltaBase>& Delta) const
 {
-	if (const FPCGPointTransformDelta* TransformDelta = Delta.GetPtr<FPCGPointTransformDelta>())
+	if (const FPCGPointTransformOffsetDelta* TransformDelta = Delta.GetPtr<FPCGPointTransformOffsetDelta>())
 	{
 		return TransformDelta->ElementIndex;
 	}

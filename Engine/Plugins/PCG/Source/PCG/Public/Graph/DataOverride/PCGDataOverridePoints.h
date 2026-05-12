@@ -10,7 +10,7 @@
 namespace PCG::DataOverride::Points::Constants
 {
 	inline constexpr FLazyName PointEditDeltaName = "PointEdit";
-	inline constexpr FLazyName PointTransformDeltaName = "PointTransform";
+	inline constexpr FLazyName PointTransformOffsetDeltaName = "PointTransformOffset";
 	inline constexpr FLazyName PointDeleteDeltaName = "PointDelete";
 	inline constexpr FLazyName PointInsertDeltaName = "PointInsert";
 }
@@ -71,11 +71,11 @@ struct FPCGPointEditDelta : public FPCGPointDeltaBase
 
 /** Delta that adds a local offset to the transform of a specific point. Position is additive, rotation is composed, scale is multiplicative. */
 USTRUCT()
-struct FPCGPointTransformDelta : public FPCGPointDeltaBase
+struct FPCGPointTransformOffsetDelta : public FPCGPointDeltaBase
 {
 	GENERATED_BODY()
 
-	static FName GetDeltaNameStatic() { return PCG::DataOverride::Points::Constants::PointTransformDeltaName; }
+	static FName GetDeltaNameStatic() { return PCG::DataOverride::Points::Constants::PointTransformOffsetDeltaName; }
 	PCG_API virtual FName GetDeltaName() const override;
 	PCG_API virtual bool Apply(UPCGData* InData, int32 ResolvedIndex) const override;
 

@@ -105,12 +105,12 @@ bool FPCGPointEditDelta::Apply(UPCGData* InData, const int32 ResolvedIndex) cons
 	return false;
 }
 
-FName FPCGPointTransformDelta::GetDeltaName() const
+FName FPCGPointTransformOffsetDelta::GetDeltaName() const
 {
 	return GetDeltaNameStatic();
 }
 
-bool FPCGPointTransformDelta::Apply(UPCGData* InData, int32 ResolvedIndex) const
+bool FPCGPointTransformOffsetDelta::Apply(UPCGData* InData, int32 ResolvedIndex) const
 {
 	if (UPCGPointArrayData* PointData = Cast<UPCGPointArrayData>(InData))
 	{
