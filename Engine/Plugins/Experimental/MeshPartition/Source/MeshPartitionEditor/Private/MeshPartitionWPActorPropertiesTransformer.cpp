@@ -8,6 +8,7 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 
 namespace UE::MeshPartition
 {
@@ -101,7 +102,19 @@ void FWPActorPropertiesTransformer::SetActorProperties(const MeshPartition::FTra
 					continue;
 				}
 		
-				DataLayerInstance->AddActor(Section);
+				if (const UExternalDataLayerInstance* ExternalDataLayer = Cast<UExternalDataLayerInstance>(DataLayerInstance))
+				{
+					FText FailureReason;
+					FExternalDataLayerHelper::MoveActorsToExternalDataLayer( { Section }, { ExternalDataLayer, true }, &FailureReason);
+					if (!FailureReason.IsEmpty())
+					{
+						UE_LOGF(LogMegaMeshEditor, Warning, "Failed to move to external data layer: %ls", *FailureReason.ToString());
+					}
+				}
+				else
+				{
+					DataLayerInstance->AddActor(Section);
+				}
 			}
 		}
 		
