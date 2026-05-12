@@ -115,9 +115,10 @@ void FDebugCanvasDrawer::ReleaseInternalTexture()
 		LayerTexture = nullptr;
 	}
 
-	if (LayerID != INVALID_LAYER_ID && 
-    	GEngine->StereoRenderingDevice.IsValid() && 
-    	GEngine->StereoRenderingDevice->GetStereoLayers())
+	if (LayerID != INVALID_LAYER_ID
+		&& GEngine
+    	&& GEngine->StereoRenderingDevice.IsValid()
+    	&& GEngine->StereoRenderingDevice->GetStereoLayers())
     {
     	GEngine->StereoRenderingDevice->GetStereoLayers()->DestroyLayer(LayerID);
     	LayerID = INVALID_LAYER_ID;
