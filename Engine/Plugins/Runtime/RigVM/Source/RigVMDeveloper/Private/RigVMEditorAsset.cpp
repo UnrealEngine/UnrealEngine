@@ -3347,6 +3347,10 @@ void IRigVMEditorAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNoti
 			case ERigVMGraphNotifType::InteractionBracketCanceled:
 			{
 				DecrementVMRecompileBracket();
+				
+				// RecompileVM already updates the status, no need to dirty it again
+				const bool bSkipDirty = !bVMRecompilationRequired;
+				FGuardSkipDirtyBlueprintStatus DoNotDirtyStatus(GetObject(), bSkipDirty);
 				MarkBlueprintAsStructurallyModified();
 				break;
 			}
