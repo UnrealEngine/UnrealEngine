@@ -18,6 +18,7 @@ class IAnalysisSession;
 
 namespace UE::Audio::Insights
 {
+	class FAudioInsightsCacheManager;
 	class FTraceModule;
 
 	// How the cache manage handles new incoming messages
@@ -69,6 +70,9 @@ namespace UE::Audio::Insights
 		void BindToTraceModule(FTraceModule& InTraceModule);
 		void UnbindFromTraceModule(FTraceModule& InTraceModule);
 
+		void BindToCacheManager(FAudioInsightsCacheManager& InCacheManager);
+		void UnbindFromCacheManager(FAudioInsightsCacheManager& InCacheManager);
+
 	private:
 		// Insights::ITimingViewExtender interface
 		virtual void OnBeginSession(UE::Insights::Timing::ITimingViewSession& InSession) override;
@@ -81,13 +85,19 @@ namespace UE::Audio::Insights
 		const TraceServices::IAnalysisSession* AnalysisSession = nullptr;
 		UE::Insights::Timing::ITimingViewSession* TimingView = nullptr;
 
+		void SetPausedTimeMarker(const double InTimeMarker);
+		void ApplyStopCacheWhenPausedBehaviour();
+		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
+
 		ECacheAndProcess CacheAndProcessMessageStatus = ECacheAndProcess::Latest;
 		TOptional<ESystemControllingTimeMarker> SystemControllingTime;
 		TRange<double> PlottingRange { 0.0, MaxPlottingHistorySeconds };
 		double TraceDurationSeconds = 0.0;
+		double PausedTimeMarker = 0.0;
 		bool bUserInputDetected = false;
 
 		FDelegateHandle OnAnalysisStartingHandle;
+		FDelegateHandle OnCacheChunkOverwrittenHandle;
 	};
 } // namespace UE::Audio::Insights
 

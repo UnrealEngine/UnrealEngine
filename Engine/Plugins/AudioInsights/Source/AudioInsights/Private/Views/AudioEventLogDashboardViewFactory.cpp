@@ -42,20 +42,6 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 		}
 
-		bool TimestampIsInChunkMarkedToDelete(const double Timestamp)
-		{
-			FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-
-			if (CacheManager.GetNumUsedChunks() != CacheManager.GetNumChunks())
-			{
-				// The cache is not full - no chunks are marked to delete
-				return false;
-			}
-
-			const TOptional<uint32> NumChunksFromStart = CacheManager.TryGetNumChunksFromStartForTimestamp(Timestamp);
-			return NumChunksFromStart.IsSet() && NumChunksFromStart.GetValue() == 0u;
-		}
-
 		const FString CategorySoundActivity = LOCTEXT("EventLogCategory_SoundActivity", "Sound Activity").ToString();
 		const FString CategoryVirtualization = LOCTEXT("EventLogCategory_Virtualization", "Virtualization").ToString();
 		const FString CategoryPlayRequests = LOCTEXT("EventLogCategory_PlayRequests", "Play Requests").ToString();
@@ -178,9 +164,6 @@ namespace UE::Audio::Insights
 		FAudioEventLogEditorCommands::Register();
 		BindCommands();
 
-		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-		CacheManager.OnChunkOverwritten.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnCacheChunkOverwritten);
-
 #if WITH_EDITOR
 		FAudioEventLogSettings::OnReadSettings.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnReadEditorSettings);
 		FAudioEventLogSettings::OnWriteSettings.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnWriteEditorSettings);
@@ -197,8 +180,6 @@ namespace UE::Audio::Insights
 				TraceModule.OnAnalysisStarting.RemoveAll(this);
 			}
 			
-			FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-			CacheManager.OnChunkOverwritten.RemoveAll(this);
 		}
 
 #if WITH_EDITOR
@@ -1161,46 +1142,10 @@ namespace UE::Audio::Insights
 	}
 #endif // WITH_EDITOR
 
-	void FAudioEventLogDashboardViewFactory::OnCacheChunkOverwritten(const double NewCacheStartTimestamp)
-	{
-		if (IsInGameThread())
-		{
-			UpdateCacheMessageProcessMethod();
-		}
-		else
-		{
-			ExecuteOnGameThread(TEXT("FAudioEventLogDashboardViewFactory::UpdateCacheMessageProcessMethod"), [this] { UpdateCacheMessageProcessMethod(); });
-		}
-	}
 
 	void FAudioEventLogDashboardViewFactory::OnTimingViewTimeMarkerChanged(double InTimeMarker)
 	{
 		using namespace AudioEventLogPrivate;
-
-		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-
-		const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>();
-		const EStopCacheWhenPausedBehaviour StopCacheWhenPausedBehaviour = Settings ? Settings->CacheSettings.StopCacheWhenPausedBehaviour : EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion;
-
-		if (StopCacheWhenPausedBehaviour == EStopCacheWhenPausedBehaviour::Always)
-		{
-			AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
-		}
-		else if (StopCacheWhenPausedBehaviour == EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion)
-		{
-			if (TimestampIsInChunkMarkedToDelete(InTimeMarker))
-			{
-				AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
-			}
-			else if (AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::None)
-			{
-				AudioInsightsModule.GetTimingViewExtender().StopProcessingNewMessages();
-			}
-		}
-		else
-		{
-			AudioInsightsModule.GetTimingViewExtender().StopProcessingNewMessages();
-		}
 
 		bAutoScroll = false;
 
@@ -1250,53 +1195,6 @@ namespace UE::Audio::Insights
 	void FAudioEventLogDashboardViewFactory::OnTimeControlMethodReset()
 	{
 		ClearInspectState();
-	}
-
-	void FAudioEventLogDashboardViewFactory::UpdateCacheMessageProcessMethod()
-	{
-		using namespace AudioEventLogPrivate;
-
-		const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>();
-		const EStopCacheWhenPausedBehaviour StopCacheWhenPausedBehaviour = Settings ? Settings->CacheSettings.StopCacheWhenPausedBehaviour : EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion;
-
-		if (StopCacheWhenPausedBehaviour != EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion || !FilteredEntriesListView.IsValid())
-		{
-			return;
-		}
-
-		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-
-#if !WITH_EDITOR
-		if (!IAudioInsightsModule::IsLiveSession())
-		{
-			// Don't update the caching and processing status if the cache isn't limited (i.e. loading in a .urace file)
-			return;
-		}
-#endif // !WITH_EDITOR
-
-		if (AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::CacheLatestNoProcess)
-		{
-			return;
-		}
-
-		const TArray<TSharedPtr<IDashboardDataViewEntry>>& SelectedItems = FilteredEntriesListView->GetSelectedItems();
-		if (SelectedItems.Num() == 0 || !SelectedItems[0].IsValid())
-		{
-			return;
-		}
-
-		const FAudioEventLogDashboardEntry& SelectedEventLogEntry = CastEntry(*SelectedItems[0]);
-
-		if (TimestampIsInChunkMarkedToDelete(SelectedEventLogEntry.Timestamp))
-		{
-			AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
-
-			if (FilteredEntriesListView->IsItemVisible(SelectedItems[0]))
-			{
-				// Make sure the selected row remains visible if the top of the cache is removed
-				FocusedItem = SelectedItems[0];
-			}
-		}
 	}
 
 } // namespace UE::Audio::Insights

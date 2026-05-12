@@ -83,6 +83,9 @@ namespace UE::Audio::Insights
 		// e.g. NumChunksFromStart = 0u will return the chunk with the earliest messages in the cache
 		UE_API const FAudioCachedMessageChunk* const GetChunk(const uint32 NumChunksFromStart) const;
 
+		// Returns true if the cache is full and the timestamp falls within the oldest chunk (next to be overwritten)
+		UE_API bool IsTimestampMarkedForDeletion(const double Timestamp) const;
+
 		// Returns one representative message per FName, collected as messages flow into the cache.
 		// Used by the cache trace writer to discover and declare events without iterating all chunks.
 		const TMap<FName, TSharedPtr<const IAudioCachedMessage>>& GetMessageTypeRegistry() const { return MessageTypeRegistry; }

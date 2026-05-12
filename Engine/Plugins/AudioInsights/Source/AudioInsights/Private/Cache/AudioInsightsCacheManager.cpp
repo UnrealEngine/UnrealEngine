@@ -182,6 +182,17 @@ namespace UE::Audio::Insights
 		return &Cache[ReadIndex];
 	}
 
+	bool FAudioInsightsCacheManager::IsTimestampMarkedForDeletion(const double Timestamp) const
+	{
+		if (GetNumUsedChunks() != GetNumChunks())
+		{
+			return false;
+		}
+
+		const TOptional<uint32> NumChunksFromStart = TryGetNumChunksFromStartForTimestamp(Timestamp);
+		return NumChunksFromStart.IsSet() && (NumChunksFromStart.GetValue() == 0u);
+	}
+
 	void FAudioInsightsCacheManager::CreateCache()
 	{
 		Cache.ResetCache(Allocator, NumChunks);

@@ -37,6 +37,8 @@ struct FCacheSettings
 	static constexpr float MaxNudgeStepSeconds = 5.0f;
 	static constexpr float DefaultNudgeStepSeconds = 0.5f;
 
+	static constexpr EStopCacheWhenPausedBehaviour DefaultStopCacheWhenPausedBehaviour = EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion;
+
 	/** Whether to show cache stats in the Audio Insights toolbar. */
 	UPROPERTY(EditAnywhere, config, Category = Cache)
 	bool bShowCacheStats = true;
@@ -45,7 +47,7 @@ struct FCacheSettings
 	UPROPERTY(EditAnywhere, config, Category = Cache, meta = (
 		DisplayName = "Stop Cache When Paused",
 		ToolTip = "Controls whether the cache stops collecting new data when paused."))
-	EStopCacheWhenPausedBehaviour StopCacheWhenPausedBehaviour = EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion;
+	EStopCacheWhenPausedBehaviour StopCacheWhenPausedBehaviour = DefaultStopCacheWhenPausedBehaviour;
 
 	/** Maximum cache size. Changing this value will reset the current cache. */
 	UPROPERTY(EditAnywhere, config, Category = Cache, meta = (
