@@ -336,6 +336,11 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 		// Since we're not processing cursor target this frame, the cursor position may change externally and therefore invalidate our cache
 		LastCursorTarget.Reset();
 	}
+
+	if (IsUsingVirtualPointer())
+	{
+		UpdateVirtualPointerVisualState();
+	}
 }
 
 bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
@@ -367,6 +372,15 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 		// We support binding actions to the virtual accept key, so it's a special flower that gets processed right now
 		const bool bIsVirtualAccept = InKeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey();
 		const EInputEvent InputEventType = InKeyEvent.IsRepeat() ? IE_Repeat : IE_Pressed;
+		if (bIsVirtualAccept)
+		{
+			bVirtualAcceptDown = true;
+			if (InKeyEvent.IsRepeat())
+			{
+				bVirtualAcceptHeld = true;
+			}
+			UpdateVirtualPointerVisualState();
+		}
 		if (bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), InputEventType) == ERouteUIInputResult::Handled)
 		{
 			return true;
@@ -418,6 +432,12 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 
 		// We support binding actions to the virtual accept key, so it's a special flower that gets processed right now
 		const bool bIsVirtualAccept = InKeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey();
+		if (bIsVirtualAccept)
+		{
+			bVirtualAcceptDown = false;
+			bVirtualAcceptHeld = false;
+			UpdateVirtualPointerVisualState();
+		}
 		if (bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), IE_Released) == ERouteUIInputResult::Handled)
 		{
 			return true;
@@ -726,6 +746,12 @@ bool FCommonAnalogCursor::IsUsingVirtualPointer() const
 void FCommonAnalogCursor::SetVirtualPointerVisibility(bool bVisible)
 {
 	bShowVirtualPointer = bVisible;
+	if (!bVisible)
+	{
+		bVirtualAcceptDown = false;
+		bVirtualAcceptHeld = false;
+		CurrentVirtualPointerVisualState = ECursorVisualState::Default;
+	}
 	RefreshCursorVisibility();
 	OnVirtualPointerVisibilityChanged.Broadcast(IsUsingVirtualPointer());
 }
@@ -860,6 +886,41 @@ TObjectPtr<UUserWidget> FCommonAnalogCursor::GetOrLoadDefaultVirtualPointer()
 	return DefaultVirtualPointerWidget;
 }
 
+void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
+{
+	if (!IsUsingVirtualPointer())
+	{
+		CurrentVirtualPointerVisualState = ECursorVisualState::Default;
+		return;
+	}
 
+	UUserWidget* Widget = VirtualPointerWidget ? VirtualPointerWidget : GetOrLoadDefaultVirtualPointer();
+	if (!Widget || !Widget->Implements<UVirtualPointerVisualStateInterface>())
+	{
+		return;
+	}
+
+	ECursorVisualState NewState = ECursorVisualState::Default;
+	if (bVirtualAcceptHeld)
+	{
+		NewState = ECursorVisualState::Hold;
+	}
+	else if (bVirtualAcceptDown)
+	{
+		NewState = ECursorVisualState::Pressed;
+	}
+	else if (GetAnalogValues(EAnalogStick::Left).SizeSquared() > FMath::Square(DeadZone))
+	{
+		NewState = ECursorVisualState::Drag;
+	}
+
+	if (NewState == CurrentVirtualPointerVisualState)
+	{
+		return;
+	}
+
+	IVirtualPointerVisualStateInterface::Execute_OnVirtualPointerVisualStateChanged(Widget, CurrentVirtualPointerVisualState, NewState);
+	CurrentVirtualPointerVisualState = NewState;
+}
 
 #undef LOCTEXT_NAMESPACE
