@@ -2414,15 +2414,15 @@ TSharedPtr<SWidget> FSequencerTimeSliderController::OpenContextMenu(const FGeome
 					);
 				}
 
-				Section.AddMenuEntry( 
+				Section.AddMenuEntry(
 					"AddMark",
-					LOCTEXT("AddMark", "Add Mark"),
+					LOCTEXT("AddMarkAtPlayhead", "Add Mark at Playhead"),
 					FText(),
 					FSlateIcon(),
 					FUIAction(
-						FExecuteAction::CreateLambda( [TimeSliderController, FrameNumber]
+						FExecuteAction::CreateLambda( [TimeSliderController]
 						{
-							TimeSliderController->AddMarkAtFrame(FrameNumber);
+							TimeSliderController->AddMarkAtFrame(TimeSliderController->TimeSliderArgs.ScrubPosition.Get().FloorToFrame());
 						}),
 						FCanExecuteAction::CreateLambda([TimeSliderController, MarkedIndex]
 						{
