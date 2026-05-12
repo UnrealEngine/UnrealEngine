@@ -46,13 +46,17 @@ bool WardrobeItemHasClothingMask(TNotNull<const UMetaHumanWardrobeItem*> Wardrob
 	if(const UMetaHumanItemEditorPipeline* EditorPipeline = WardrobeItem->GetEditorPipeline())
 	{
 		// Use reflection to avoid a circular dependency on MetaHumanDefaultEditorPipeline.
-		if (FProperty* BodyHiddenFaceMap = EditorPipeline->GetClass()->FindPropertyByName(TEXT("BodyHiddenFaceMap")))
+		if (const FStructProperty* BodyHiddenFaceMapTextureProp = CastField<FStructProperty>(EditorPipeline->GetClass()->FindPropertyByName(TEXT("BodyHiddenFaceMapTexture"))))
 		{
-			UTexture2D* Value = nullptr;
-			BodyHiddenFaceMap->GetValue_InContainer(EditorPipeline, &Value);
-			if (Value)
+			if (FProperty* TextureProp = BodyHiddenFaceMapTextureProp->Struct->FindPropertyByName(TEXT("Texture")))
 			{
-				return true;
+				const void* StructValuePtr = BodyHiddenFaceMapTextureProp->ContainerPtrToValuePtr<void>(EditorPipeline);
+				UTexture2D* Texture = nullptr;
+				TextureProp->GetValue_InContainer(StructValuePtr, &Texture);
+				if (Texture)
+				{
+					return true;
+				}
 			}
 		}
 	}
