@@ -328,4 +328,23 @@ void FDefaultLinkedAnimTrackProvider::UpdateLinkedAnimSectionRange(const TWeakPt
 	}
 }
 
+bool FDefaultLinkedAnimTrackProvider::DeleteLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID)
+{
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
+	if (!SequencerPtr.IsValid())
+	{
+		return false;
+	}
+	if (UMovieSceneTrack* Track = GetLinkedAnimTrack(InSequencer, BindingID))
+	{
+		if (UMovieScene* MovieScene = SequencerPtr->GetFocusedMovieSceneSequence()->GetMovieScene())
+		{
+			MovieScene->Modify();
+			MovieScene->RemoveTrack(*Track);
+			return true;
+		}
+	}
+	return false;
+}
+
 #undef LOCTEXT_NAMESPACE

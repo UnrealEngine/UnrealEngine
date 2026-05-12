@@ -418,4 +418,21 @@ void FMixerLinkedAnimTrackProvider::UpdateLinkedAnimSectionRange(const TWeakPtr<
 	}
 }
 
+bool FMixerLinkedAnimTrackProvider::DeleteLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid InBindingID)
+{
+	TPair<UMovieSceneAnimationMixerTrack*, UMovieSceneSection*> MixerTrackPair = FindMixerTrack(InSequencer, InBindingID);
+	UMovieSceneAnimationMixerTrack* MixerTrack = MixerTrackPair.Key;
+	UMovieSceneSection* Section = MixerTrackPair.Value;
+
+	if (MixerTrack && Section)
+	{
+		if (UMovieSceneTrack* ChildTrack = Section->GetTypedOuter<UMovieSceneTrack>())
+		{
+			MixerTrack->RemoveChildTrack(ChildTrack);
+			return true;
+		}
+	}
+	return false;
+}
+
 #undef LOCTEXT_NAMESPACE

@@ -65,6 +65,12 @@ public:
 
 	/** Update linked anim section ranges after bake, in case the playback range changed. */
 	virtual void UpdateLinkedAnimSectionRange(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID) = 0;
+
+	/**
+	 * Delete the linked animation track setup for this binding.
+	 * @return true if a track was found and removed.
+	 */
+	virtual bool DeleteLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID) = 0;
 };
 
 #undef UE_API
