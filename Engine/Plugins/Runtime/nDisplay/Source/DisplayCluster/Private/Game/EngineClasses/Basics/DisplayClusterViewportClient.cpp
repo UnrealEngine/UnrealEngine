@@ -849,7 +849,7 @@ bool UDisplayClusterViewportClient::Draw_PIE(FViewport* InViewport, FCanvas* Sce
 		//       to the ADisplayClusterRootActor::PreparePreviewRendererSettings()
 
 		// Do nothing if this DCRA is under an exclusive lock.
-		if (ViewportManager->GetConfiguration().IsExclusiveLocked())
+		if (ViewportManager->GetConfiguration().IsRootActorExclusivelyLocked())
 		{
 			return false;
 		}

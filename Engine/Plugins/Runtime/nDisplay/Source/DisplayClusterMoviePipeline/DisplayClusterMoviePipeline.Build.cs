@@ -12,6 +12,9 @@ public class DisplayClusterMoviePipeline : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"Json",
+				"Imath",
+				"UEOpenExr", // Needed for multilayer EXRs
+				"UEOpenExrRTTI", // Needed for EXR metadata
 				"DisplayCluster"
 			}
 		);
@@ -20,6 +23,9 @@ public class DisplayClusterMoviePipeline : ModuleRules
 			new string[] {
 				"MovieRenderPipelineCore",
 				"MovieRenderPipelineRenderPasses",
+				"CinematicCamera",
+				"MovieScene",
+				"LevelSequence",
 				"ImageWriteQueue",
 				"RenderCore",
 				"RHI",

@@ -18,15 +18,72 @@
 #include "GameFramework/PlayerController.h"
 #include "Camera/CameraComponent.h"
 
-namespace UE::DisplayCluster::Viewport::ViewPoint
+#define DISPLAYCLUSTER_VALIDATE_PROJECTION_ENCODING 0
+
+/**
+ * Controls two per-frame view caches to avoid redundant recalculation within a frame:
+ *   FDisplayClusterViewport::CurrentFrameData.CachedCameraViewInfo  - camera view info resolved from the view point component
+ *   FDisplayClusterViewport_Context::CachedViewPoint                 - nDisplay viewport calculated view (projection policy warpblend, etc)
+ */
+int32 GDisplayClusterEnableViewInfoCaches = 1;
+static FAutoConsoleVariableRef CVarDisplayClusterEnableViewInfoCaches(
+	TEXT("nDisplay.render.ViewPoint.EnableCache"),
+	GDisplayClusterEnableViewInfoCaches,
+	TEXT("Enable per-frame caching of view point and camera view info (0=disabled, 1=enabled).\n"),
+	ECVF_RenderThreadSafe
+);
+
+namespace UE::DisplayClusterViewport::ViewPoint
 {
-	enum EDisplayClusterEyeType : int32
+	/** Optionally get custom NearClippingPlane from a camera component. Supports ICVFXCameraComponent by resolving
+	 *  it to the underlying CineCameraComponent before reading the override value.
+	 * @param InCameraComponent          - camera component
+	 * @param OutCustomNearClippingPlane - receives the custom NCP value; set to -1 if not overridden; unchanged if nullptr
+	 */
+	static void GetCustomNCPFromCameraComponent(UCameraComponent* InCameraComponent, float* OutCustomNearClippingPlane)
 	{
-		StereoLeft = 0,
-		Mono = 1,
-		StereoRight = 2,
-		COUNT
-	};
+		// Get custom NCP from CineCamera component:
+		if (OutCustomNearClippingPlane)
+		{
+			*OutCustomNearClippingPlane = -1;
+
+			// Get settings from this cinecamera component
+			if (UCineCameraComponent* CineCameraComponent = Cast<UCineCameraComponent>(InCameraComponent))
+			{
+				// Supports ICVFX camera component as input
+				if (UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent = Cast<UDisplayClusterICVFXCameraComponent>(CineCameraComponent))
+				{
+					// Getting settings from the actual CineCamera component
+					CineCameraComponent = ICVFXCameraComponent->GetActualCineCameraComponent();
+				}
+
+				if (CineCameraComponent && CineCameraComponent->bOverride_CustomNearClippingPlane)
+				{
+					*OutCustomNearClippingPlane = CineCameraComponent->CustomNearClippingPlane;
+				}
+			}
+		}
+	}
+
+	/** Optionally get custom NearClippingPlane from the first CameraComponent found on the actor.
+	 * @param InActor                   - actor to search for a camera component
+	 * @param OutCustomNearClippingPlane - receives the custom NCP value; set to -1 if not overridden; unchanged if nullptr
+	 */
+	static void GetCustomNCPFromActor(AActor* InActor, float* OutCustomNearClippingPlane)
+	{
+		if (OutCustomNearClippingPlane)
+		{
+			*OutCustomNearClippingPlane = -1.0f;
+
+			TArray<UCameraComponent*> CameraComponents;
+			InActor->GetComponents<UCameraComponent>(CameraComponents, true);
+
+			if (CameraComponents.IsValidIndex(0))
+			{
+				GetCustomNCPFromCameraComponent(CameraComponents[0], OutCustomNearClippingPlane);
+			}
+		}
+	}
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////
@@ -48,83 +105,51 @@ bool IDisplayClusterViewport::GetCameraComponentView(UCameraComponent* InCameraC
 		InOutViewInfo.PostProcessBlendWeight = 0.0f;
 	}
 
-	// Get custom NCP from CineCamera component:
-	if (OutCustomNearClippingPlane)
-	{
-		*OutCustomNearClippingPlane = -1;
-
-		// Get settings from this cinecamera component
-		if (UCineCameraComponent* CineCameraComponent = Cast<UCineCameraComponent>(InCameraComponent))
-		{
-			// Supports ICVFX camera component as input
-			if (UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent = Cast<UDisplayClusterICVFXCameraComponent>(CineCameraComponent))
-			{
-				// Getting settings from the actual CineCamera component
-				CineCameraComponent = ICVFXCameraComponent->GetActualCineCameraComponent();
-			}
-
-			if (CineCameraComponent && CineCameraComponent->bOverride_CustomNearClippingPlane)
-			{
-				*OutCustomNearClippingPlane = CineCameraComponent->CustomNearClippingPlane;
-			}
-		}
-	}
+	// Optionally get custom NCP from camera component
+	UE::DisplayClusterViewport::ViewPoint::GetCustomNCPFromCameraComponent(InCameraComponent, OutCustomNearClippingPlane);
 
 	return true;
 }
 
 bool IDisplayClusterViewport::GetPlayerCameraView(UWorld* InWorld, const bool bUseCameraPostprocess, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane)
 {
-	if (InWorld)
+	APlayerController* const LocalPlayerController = InWorld ? InWorld->GetFirstPlayerController() : nullptr;
+	APlayerCameraManager* const LocalPlayerCameraManager = LocalPlayerController ? LocalPlayerController->PlayerCameraManager : nullptr;
+	if (!LocalPlayerCameraManager)
 	{
-		if (APlayerController* const LocalPlayerController = InWorld->GetFirstPlayerController())
+		return false;
+	}
+
+	InOutViewInfo = LocalPlayerCameraManager->GetCameraCacheView(); // Get desired view with postprocess from player camera
+
+	if (!bUseCameraPostprocess)
+	{
+		InOutViewInfo.PostProcessSettings = FPostProcessSettings();
+		InOutViewInfo.PostProcessBlendWeight = 0.0f;
+	}
+
+	const float ActualFOV = LocalPlayerCameraManager->GetFOVAngle();
+	InOutViewInfo.FOV = ActualFOV;
+
+	LocalPlayerCameraManager->GetCameraViewPoint(/*out*/ InOutViewInfo.Location, /*out*/ InOutViewInfo.Rotation);
+
+	if (!bUseCameraPostprocess)
+	{
+		InOutViewInfo.PostProcessBlendWeight = 0.0f;
+	}
+
+	if (OutCustomNearClippingPlane)
+	{
+		*OutCustomNearClippingPlane = -1.0f;
+
+		if (AActor* ViewActor = LocalPlayerController->GetViewTarget())
 		{
-			if (APlayerCameraManager* const LocalPlayerCameraManager = LocalPlayerController->PlayerCameraManager)
-			{
-				if (OutCustomNearClippingPlane)
-				{
-					*OutCustomNearClippingPlane = -1;
-
-					if (AActor* ViewActor = LocalPlayerController->GetViewTarget())
-					{
-						TArray<UCineCameraComponent*> CineCameraComponents;
-						ViewActor->GetComponents<UCineCameraComponent>(CineCameraComponents, true);
-
-						// Get settings from this cinecamera component
-						if (UCineCameraComponent* CineCameraComponent = !CineCameraComponents.IsEmpty() ? CineCameraComponents[0] : nullptr)
-						{
-							if (CineCameraComponent->bOverride_CustomNearClippingPlane)
-							{
-								*OutCustomNearClippingPlane = CineCameraComponent->CustomNearClippingPlane;
-							}
-						}
-					}
-				}
-
-				InOutViewInfo = LocalPlayerCameraManager->GetCameraCacheView(); // Get desired view with postprocess from player camera
-
-				if (!bUseCameraPostprocess)
-				{
-					InOutViewInfo.PostProcessSettings = FPostProcessSettings();
-					InOutViewInfo.PostProcessBlendWeight = 0.0f;
-				}
-
-				const float ActualFOV = LocalPlayerCameraManager->GetFOVAngle();
-				InOutViewInfo.FOV = ActualFOV;
-
-				LocalPlayerCameraManager->GetCameraViewPoint(/*out*/ InOutViewInfo.Location, /*out*/ InOutViewInfo.Rotation);
-
-				if (!bUseCameraPostprocess)
-				{
-					InOutViewInfo.PostProcessBlendWeight = 0.0f;
-				}
-
-				return true;
-			}
+			// Optionally get custom NCP from view actor
+			UE::DisplayClusterViewport::ViewPoint::GetCustomNCPFromActor(ViewActor, OutCustomNearClippingPlane);
 		}
 	}
 
-	return false;
+	return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////
@@ -188,14 +213,14 @@ UDisplayClusterCameraComponent* FDisplayClusterViewport::GetViewPointCameraCompo
 	return CameraId.IsEmpty() ? nullptr : RootActor->GetDefaultCamera();
 }
 
-bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimalViewInfo& InOutViewInfo)
+bool FDisplayClusterViewport::GetCameraViewPoint(FMinimalViewInfo& InOutViewInfo)
 {
-	if (!Contexts.IsValidIndex(InContextNum))
+	// Use cached value if possible
+	if (GDisplayClusterEnableViewInfoCaches && CurrentFrameData.CachedCameraViewInfo.IsSet())
 	{
-		return false;
+		InOutViewInfo = CurrentFrameData.CachedCameraViewInfo.GetValue();
+		return true;
 	}
-
-	const FDisplayClusterViewport_Context& SrcContext = Contexts[InContextNum];
 
 	// Get DCRA ViewPoint component (required).
 	UDisplayClusterCameraComponent* ViewPointComponent = GetViewPointCameraComponent(EDisplayClusterRootActorType::Scene);
@@ -204,17 +229,51 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		return false;
 	}
 
-	// Get ViewInfo
+	// Get ViewInfo from the ViewPoint component
+	ViewPointComponent->GetDesiredView(*Configuration, InOutViewInfo, &CustomNearClippingPlane);
+
+	// Apply projection policy overrides (policy type 'camera', etc)
+	if (ProjectionPolicy.IsValid())
 	{
-		// Get ViewInfo from the ViewPoint component
-		ViewPointComponent->GetDesiredView(*Configuration, InOutViewInfo, &CustomNearClippingPlane);
+		ProjectionPolicy->SetupProjectionViewPoint(this, Configuration->GetRootActorWorldDeltaSeconds(), InOutViewInfo, &CustomNearClippingPlane);
+	}
 
-		// Apply projection policy overrides (policy type 'camera', etc)
-		if (ProjectionPolicy.IsValid())
-		{
-			ProjectionPolicy->SetupProjectionViewPoint(this, Configuration->GetRootActorWorldDeltaSeconds(), InOutViewInfo, &CustomNearClippingPlane);
-		}
+	// Cache new value
+	CurrentFrameData.CachedCameraViewInfo = InOutViewInfo;
 
+	return true;
+}
+
+bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimalViewInfo& InOutViewInfo)
+{
+	// Use cached value if possible
+	if (GDisplayClusterEnableViewInfoCaches && Contexts.IsValidIndex(InContextNum) && Contexts[InContextNum].CachedViewPoint.IsSet())
+	{
+		InOutViewInfo = Contexts[InContextNum].CachedViewPoint.GetValue();
+
+		return true;
+	}
+
+	if (!GetCameraViewPoint(InOutViewInfo))
+	{
+		return false;
+	}
+
+	// nDisplay always uses its own overscan - ignore camera overscan settings.
+	InOutViewInfo.ClearOverscan();
+
+	// Override near clipping plane from nDisplay viewport.
+	InOutViewInfo.PerspectiveNearClipPlane = GetClippingPlanes().X;
+
+	if (!Contexts.IsValidIndex(InContextNum))
+	{
+		return false;
+	}
+
+	const FDisplayClusterViewport_Context& SrcContext = Contexts[InContextNum];
+
+	// Calculate nDisplay ViewInfo
+	{
 		// Calculate View data for the current viewport context.
 		if (!CalculateView(InContextNum, InOutViewInfo.Location, InOutViewInfo.Rotation, 0.f))
 		{
@@ -227,12 +286,6 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 
 	// Override FMinimalViewInfo fields with nDisplay-specific values.
 	{
-		// nDisplay always uses its own overscan - ignore camera overscan settings.
-		InOutViewInfo.ClearOverscan();
-
-		// Override near clipping plane from nDisplay viewport.
-		InOutViewInfo.PerspectiveNearClipPlane = GetClippingPlanes().X;
-
 		// Encode the nDisplay projection matrix into FMinimalViewInfo so that
 		// CalculateProjectionMatrix() reproduces it exactly.
 		// Note: FMinimalViewInfo carries no far-plane distance,
@@ -256,10 +309,28 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 			InOutViewInfo.OffCenterProjectionOffset.Y = -P.M[2][1];
 		}
 
-		// Optionally set the previous-frame view transform for motion blur.
-		if (PrevFrameContexts.IsValidIndex(InContextNum))
+		// Temporary validation: encoding the nDisplay projection matrix into FMinimalViewInfo parameters
+		// (FOV, AspectRatio, OffCenterProjectionOffset) and recovering it via CalculateProjectionMatrix()
+		// is a new feature. This check verifies the round-trip math is correct and should be removed
+		// once the encoding is well-tested.
+#if DISPLAYCLUSTER_VALIDATE_PROJECTION_ENCODING
+		FMatrix ProjectionMatrix = InOutViewInfo.CalculateProjectionMatrix();
+		if (!FDisplayClusterProjectionMath::MatricesNearlyEqual(
+			ProjectionMatrix, SrcContext.GetRenderProjectionMatrix()))
 		{
-			const FDisplayClusterViewport_Context& PrevFrameContext = PrevFrameContexts[InContextNum];
+			UE_LOGF(LogDisplayClusterViewport, Warning,
+				"nDisplay projection matrix encoding mismatch for viewport '%ls'.\n  Computed: %ls\n  Expected: %ls",
+				*GetId(),
+				*ProjectionMatrix.ToString(),
+				*SrcContext.GetRenderProjectionMatrix().ToString()
+			);
+		}
+#endif /** DISPLAYCLUSTER_VALIDATE_PROJECTION_ENCODING */
+
+		// Optionally set the previous-frame view transform for motion blur.
+		if (PreviousFrameData.Contexts.IsValidIndex(InContextNum))
+		{
+			const FDisplayClusterViewport_Context& PrevFrameContext = PreviousFrameData.Contexts[InContextNum];
 			InOutViewInfo.PreviousViewTransform = FTransform(
 				PrevFrameContext.ViewData.RenderRotation,
 				PrevFrameContext.ViewData.RenderCameraLocation);
@@ -287,13 +358,14 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		DestContext.DepthOfField.SqueezeFactor = FMath::Clamp(InOutViewInfo.PostProcessSettings.DepthOfFieldSqueezeFactor, 1.0f, 2.0f);
 	}
 
+	// Update cache
+	Contexts[InContextNum].CachedViewPoint = InOutViewInfo;
+
 	return true;
 }
 
 bool FDisplayClusterViewport::PreCalculateViewData(const uint32 InContextNum, const FVector& InViewLocation, const FRotator& InViewRotation, const float WorldToMeters)
 {
-	using namespace UE::DisplayCluster::Viewport::ViewPoint;
-
 	check(Contexts.IsValidIndex(InContextNum));
 
 	FDisplayClusterViewport_Context& OutContext = Contexts[InContextNum];
@@ -346,12 +418,18 @@ bool FDisplayClusterViewport::PreCalculateViewData(const uint32 InContextNum, co
 
 float FDisplayClusterViewport::GetStereoEyeOffsetDistance(const uint32 InContextNum)
 {
-	using namespace UE::DisplayCluster::Viewport::ViewPoint;
-
 	float StereoEyeOffsetDistance = 0.f;
 
 	if (UDisplayClusterCameraComponent* ConfigurationCameraComponent = GetViewPointCameraComponent(EDisplayClusterRootActorType::Configuration))
 	{
+		enum EDisplayClusterEyeType : int32
+		{
+			StereoLeft = 0,
+			Mono = 1,
+			StereoRight = 2,
+			COUNT
+		};
+
 		// Calculate eye offset considering the world scale
 		const float CfgEyeDist = ConfigurationCameraComponent->GetInterpupillaryDistance();
 		const float EyeOffset = CfgEyeDist / 2.f;

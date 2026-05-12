@@ -166,10 +166,26 @@ bool FDisplayClusterViewportHelpers::IsValidTextureSize(const FIntPoint& InSize)
 
 FIntPoint FDisplayClusterViewportHelpers::ScaleTextureSize(const FIntPoint& InSize, float InMult)
 {
-	const int32 ScaledX = FMath::CeilToInt(InSize.X * InMult);
-	const int32 ScaledY = FMath::CeilToInt(InSize.Y * InMult);
+	// Floor-scale each axis and clamp to at least 1x1.
+	return FIntPoint(
+		FMath::Max(1, FMath::FloorToInt(InSize.X * InMult)),
+		FMath::Max(1, FMath::FloorToInt(InSize.Y * InMult)));
+}
 
-	return FIntPoint(ScaledX, ScaledY);
+FIntRect FDisplayClusterViewportHelpers::ScaleViewportRect(const FIntRect& InRect, const FVector2D& InPerAxisMult)
+{
+	FIntRect OutRect(
+		FIntPoint(FMath::FloorToInt(InRect.Min.X * InPerAxisMult.X),
+				  FMath::FloorToInt(InRect.Min.Y * InPerAxisMult.Y)),
+		FIntPoint(FMath::FloorToInt(InRect.Max.X * InPerAxisMult.X),
+				  FMath::FloorToInt(InRect.Max.Y * InPerAxisMult.Y))
+		);
+	
+	// Ensure the rect is at least 1x1 after scaling.
+	OutRect.Max.X = FMath::Max(OutRect.Max.X, OutRect.Min.X + 1);
+	OutRect.Max.Y = FMath::Max(OutRect.Max.Y, OutRect.Min.Y + 1);
+
+	return OutRect;
 }
 
 float FDisplayClusterViewportHelpers::GetValidSizeMultiplier(const FIntPoint& InSize, const float InSizeMult, const float InBaseSizeMult)

@@ -31,6 +31,23 @@ public:
 	virtual void SetRootActor(const EDisplayClusterRootActorType InRootActorType, const ADisplayClusterRootActor* InRootActor) = 0;
 
 	/**
+	 * Applies or releases an exclusive lock on all DCRAs currently referenced by this configuration.
+	 * DCRAs assigned later via SetRootActor() are also locked/unlocked automatically.
+	 * Counterpart: ADisplayClusterRootActor::IsRootActorExclusivelyLocked().
+	 *
+	 * @param bLocked  When true, locks all referenced DCRAs; when false, releases the lock.
+	 */
+	virtual void SetExclusiveLockOnRootActors(const bool bLocked) = 0;
+
+	/**
+	 * Returns true if this configuration currently holds an exclusive lock on InRootActor.
+	 * Counterpart: ADisplayClusterRootActor::RootActorExclusiveLockOwners.
+	 *
+	 * @param InRootActor  The DCRA to query.
+	 */
+	virtual bool IsRootActorLockedByThis(const ADisplayClusterRootActor* InRootActor) const = 0;
+
+	/**
 	* Assign new preview settings for rendering previews.
 	*
 	* @param InPreviewSettings - a new preview settings
@@ -39,6 +56,23 @@ public:
 
 	/** Gets the current preview settings. */
 	virtual const FDisplayClusterViewport_PreviewSettings& GetPreviewSettings() const = 0;
+
+	/**
+	 * Enables external overscan, bypassing nDisplay's own overscan settings.
+	 * When enabled, a symmetric overscan is applied from InOverscanOverride, or from
+	 * FMinimalViewInfo.GetOverscan() when InOverscanOverride is nullptr.
+	 *
+	 * @param bInEnable          - When true, nDisplay's own overscan is ignored and the external value is used.
+	 * @param InOverscanOverride - (opt) Per-side overscan fraction [0..1]. When nullptr, read from FMinimalViewInfo.GetOverscan().
+	 */
+	virtual void SetExternalOverscan(bool bInEnable, const float* InOverscanOverride = nullptr) = 0;
+
+	/**
+	 * Scales the render resolution of all viewports uniformly.
+	 *
+	 * @param InScale - Resolution scale factor [0..1]. 1.0 = full resolution, 0.5 = half resolution.
+	 */
+	virtual void SetRenderResolutionScale(const float InScale) = 0;
 
 	/**
 	* Update\Create\Delete local node viewports
@@ -135,6 +169,9 @@ public:
 	*/
 	virtual bool IsSceneOpened() const = 0;
 
+	/** Returns true if ICVFX rendering can be used. */
+	virtual bool IsICVFXEnabled() const = 0;
+
 	/**
 	* Returns true if media can be used.
 	*
@@ -168,7 +205,7 @@ public:
 	* Intended for scenarios where a system (e.g. Movie Render Queue) requires
 	* sole ownership of the DCRA without interference.
 	*/
-	virtual bool IsExclusiveLocked() const = 0;
+	virtual bool IsRootActorExclusivelyLocked() const = 0;
 
 	/**
 	 * Checks whether the current cluster node is rendering offscreen (headless).

@@ -35,6 +35,9 @@ public:
 
 public:
 	//~ BEGIN IDisplayClusterViewportConfiguration
+	virtual void SetExclusiveLockOnRootActors(const bool bLocked) override	{ SetExclusiveLockOnRootActorsImpl(bLocked); }
+	virtual bool IsRootActorLockedByThis(const ADisplayClusterRootActor* InRootActor) const override { return IsRootActorLockedByThisImpl(InRootActor); };
+
 	virtual void SetRootActor(const EDisplayClusterRootActorType InRootActorType, const ADisplayClusterRootActor* InRootActor) override;
 	
 	virtual void SetPreviewSettings(const FDisplayClusterViewport_PreviewSettings& InPreviewSettings) override
@@ -45,6 +48,17 @@ public:
 	virtual const FDisplayClusterViewport_PreviewSettings& GetPreviewSettings() const override
 	{
 		return RenderFrameSettings.PreviewSettings;
+	}
+
+	virtual void SetExternalOverscan(bool bInEnable, const float* InOverscanOverride = nullptr) override
+	{
+		RenderFrameSettings.bUseExternalOverscan = bInEnable;
+		RenderFrameSettings.ExternalOverscanOverride = InOverscanOverride ? TOptional<float>(*InOverscanOverride) : TOptional<float>();
+	}
+
+	virtual void SetRenderResolutionScale(const float InScale) override
+	{
+		RenderFrameSettings.RenderResolutionScale = FMath::Clamp(InScale, 0.f, 1.f);
 	}
 
 	virtual bool UpdateConfigurationForClusterNode(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const FString& InClusterNodeId, const uint32* InFrameNumberOverride = nullptr) override
@@ -79,6 +93,11 @@ public:
 	virtual bool IsSceneOpened() const override
 	{
 		return bCurrentSceneActive && GetCurrentWorld();
+	}
+
+	virtual bool IsICVFXEnabled() const override
+	{
+		return RenderFrameSettings.IsICVFXEnabled();
 	}
 
 	virtual bool IsClusterNodeRenderingOffscreen() const override;
@@ -126,7 +145,7 @@ public:
 		return RenderFrameSettings.IsPreviewInGameEnabled();
 	}
 
-	virtual bool IsExclusiveLocked() const override;
+	virtual bool IsRootActorExclusivelyLocked() const override;
 
 	virtual const float GetWorldToMeters() const override;
 	// ~~END IDisplayClusterViewportConfiguration
@@ -305,6 +324,79 @@ private:
 	/** Set current world.*/
 	void SetCurrentWorldImpl(const UWorld* InWorld);
 
+private:
+	/** Returns all DCRAs currently referenced by this configuration. */
+	TSet<ADisplayClusterRootActor*> GatherRootActorsImpl() const;
+
+	/** Applies or releases the exclusive lock on all referenced DCRAs to match bExclusiveLockOnRootActors. */
+	void UpdateExclusiveLockOnRootActorsImpl(const bool bExclusivelyLocked) const;
+
+	/**
+	 * Applies the current lock state to any new or recreated DCRAs.
+	 * Called from SetRootActor/GetRootActor so the lock follows actor recreation automatically.
+	 *
+	 * Re-applies if: (a) any previously locked actor's weak pointer expired (DCRA was destroyed/recreated),
+	 * or (b) the gathered actor set contains an actor not present in the last locked set.
+	 */
+	inline void UpdateExclusiveLockOnRootActors() const
+	{
+		if (bExclusiveLockOnRootActors.IsSet())
+		{
+			const bool bExclusivelyLocked = bExclusiveLockOnRootActors.GetValue();
+			UpdateExclusiveLockOnRootActorsImpl(bExclusivelyLocked);
+
+			if (!bExclusivelyLocked)
+			{
+				// Lock released: clear the optional so UpdateExclusiveLockOnRootActors() becomes a no-op
+				// for any DCRAs assigned later via SetRootActor(), until SetExclusiveLockOnRootActors() is called again.
+				bExclusiveLockOnRootActors.Reset();
+			}
+		}
+	}
+
+	/**
+	 * Applies or releases the exclusive lock on all referenced root actors.
+	 * No-op if the lock state is already set to the requested value.
+	 *
+	 * @param bExclusivelyLocked  true to acquire the exclusive lock; false to release it.
+	 */
+	inline void SetExclusiveLockOnRootActorsImpl(const bool bExclusivelyLocked)
+	{
+		// Skip only when the state is already set to exactly the requested value.
+		// Treat unset as distinct from false: an unlock request (false) while unset must still
+		// call UpdateExclusiveLockOnRootActors() to release any stale locks.
+		if (bExclusiveLockOnRootActors.IsSet() && bExclusiveLockOnRootActors.GetValue() == bExclusivelyLocked)
+		{
+			return;
+		}
+
+		bExclusiveLockOnRootActors = bExclusivelyLocked;
+		UpdateExclusiveLockOnRootActors();
+	}
+
+	/**
+	 * Returns true if this configuration currently holds an exclusive lock on InRootActor.
+	 * Counterpart to ADisplayClusterRootActor::IsRootActorExclusivelyLocked(), which queries all its holders.
+	 *
+	 * @param InRootActor  The root actor to test.
+	 */
+	inline bool IsRootActorLockedByThisImpl(const ADisplayClusterRootActor* InRootActor) const
+	{
+		const bool bExclusivelyLocked = bExclusiveLockOnRootActors.IsSet() && bExclusiveLockOnRootActors.GetValue();
+
+		return bExclusivelyLocked && GatherRootActorsImpl().Contains(InRootActor);
+	}
+
+private:
+	/** Desired exclusive lock state for all referenced DCRAs.
+	 *  Unset means SetExclusiveLockOnRootActors() has never been called;
+	 *  true/false is applied to each DCRA via UpdateExclusiveLockOnRootActors(). */
+	mutable TOptional<bool> bExclusiveLockOnRootActors;
+
+	/** Weak pointers to the DCRAs that were locked on the last UpdateExclusiveLockOnRootActorsImpl() call.
+	 *  An expired entry means the DCRA was destroyed and a re-lock is needed for its successor. */
+	mutable TSet<TWeakObjectPtr<ADisplayClusterRootActor>> LockedRootActorsCache;
+
 public:
 	// Reference to configuration proxy object
 	const TSharedRef<FDisplayClusterViewportConfigurationProxy, ESPMode::ThreadSafe> Proxy;
@@ -321,6 +413,11 @@ private:
 
 	// A reference to the owning viewport manager
 	TWeakPtr<FDisplayClusterViewportManager, ESPMode::ThreadSafe> ViewportManagerWeakPtr;
+
+	// FDisplayClusterActorRef is not a raw pointer: it resolves the current live actor by name/reference,
+	// so GatherRootActorsImpl() always returns the effective instance even if the DCRA was recreated.
+	// This is what makes the symmetric lock architecture correct: UpdateExclusiveLockOnRootActors()
+	// (called from SetRootActor/GetRootActor) re-applies the lock to the new instance automatically.
 
 	// This DCRA will be used to render previews. The meshes and preview materials are created at runtime.
 	FDisplayClusterActorRef PreviewRootActorRef;

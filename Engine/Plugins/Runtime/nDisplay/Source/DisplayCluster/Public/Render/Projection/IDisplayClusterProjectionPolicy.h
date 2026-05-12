@@ -11,6 +11,7 @@ class IDisplayClusterWarpBlend;
 class IDisplayClusterWarpPolicy;
 class UMeshComponent;
 class USceneComponent;
+class UCameraComponent;
 struct FDisplayClusterConfigurationProjection;
 struct FMinimalViewInfo;
 
@@ -105,6 +106,14 @@ public:
 	 * which contains the calibrated geometry data used for the warp.
 	 */
 	virtual USceneComponent* const GetOriginComponent() const
+	{
+		return nullptr;
+	}
+
+	/**
+	 * Returns the camera component driving this projection policy, or nullptr if the policy does not use one.
+	 */
+	virtual UCameraComponent* GetCameraComponent() const
 	{
 		return nullptr;
 	}

@@ -46,6 +46,15 @@ public:
 	*/
 	static FIntPoint ScaleTextureSize(const FIntPoint& InSize, float InMult);
 
+	/** Scale a viewport rect by a per-axis multiplier.
+	*
+	* @param InRect        - the input rect
+	* @param InPerAxisMult - per-axis size multiplier
+	*
+	* @return - scaled viewport rect
+	*/
+	static FIntRect ScaleViewportRect(const FIntRect& InRect, const FVector2D& InPerAxisMult);
+
 	/** Find an acceptable multiplier for the texture size
 	* 
 	* @param InSize - in texture size

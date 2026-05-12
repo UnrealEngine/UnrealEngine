@@ -66,6 +66,17 @@ struct FDisplayClusterRenderFrameSettings
 	// Performance: Stereoscopic rendering uses a single viewfamily(RTT) for both eyes
 	uint8 bEnableStereoscopicRenderingOptimization : 1 = 0;
 
+	// When set, nDisplay's own overscan settings are ignored and this external value is used instead.
+	uint8 bUseExternalOverscan : 1 = 0;
+
+	// When external overscan is active, controls whether viewports render at the overscan resolution (true)
+	// or at the configured resolution with post-render scaling (false).
+	uint8 bExternalOverscanOversize : 1 = 1;
+
+	// Overrides the camera overscan value when bUseExternalOverscan is true.
+	// When not set, the overscan is read from FMinimalViewInfo.GetOverscan().
+	TOptional<float> ExternalOverscanOverride;
+
 	/** Settings for the current cluster node. */
 	struct FCurrentClusterNodeSettings
 	{
@@ -82,6 +93,10 @@ struct FDisplayClusterRenderFrameSettings
 	} CurrentNode;
 
 public:
+	// Scales the render resolution of all viewports uniformly.
+	// Set via IDisplayClusterViewportConfiguration::SetRenderResolutionScale().
+	float RenderResolutionScale = 1.f;
+
 	// Multiply all viewports RTT size's for whole cluster by this value
 	float ClusterRenderTargetRatioMult = 1.f;
 
@@ -108,6 +123,9 @@ public:
 	TOptional<FIntPoint> PreviewMultiGPURendering;
 
 public:
+	/** Returns true if ICVFX rendering can be used. */
+	bool IsICVFXEnabled() const;
+
 	/** Current frame is preview. */
 	bool IsPreviewRendering() const;
 

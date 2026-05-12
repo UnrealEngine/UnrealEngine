@@ -6,11 +6,11 @@
 #include "Render/Viewport/IDisplayClusterViewportConfiguration.h"
 #include "Render/Viewport/IDisplayClusterViewportPreview.h"
 
-#include "Render/Viewport/Containers/DisplayClusterViewport_Context.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_OverscanSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_PostRenderSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_RenderSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_RenderSettingsICVFX.h"
-#include "Render/Viewport/Containers/DisplayClusterViewport_PostRenderSettings.h"
-#include "Render/Viewport/Containers/DisplayClusterViewport_OverscanSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewportFrameData.h"
 
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameEnums.h"
 
@@ -70,6 +70,9 @@ public:
 
 	/** Get viewport preview API */
 	virtual IDisplayClusterViewportPreview& GetViewportPreview() const = 0;
+
+	/** Get viewport proxy object. */
+	virtual TSharedRef<class IDisplayClusterViewportProxy, ESPMode::ThreadSafe> GetViewportProxy() const = 0;
 
 	/** Get main viewport render settings. */
 	virtual const FDisplayClusterViewport_RenderSettings&      GetRenderSettings() const = 0;
@@ -171,6 +174,12 @@ public:
 
 	/** Get viewport contexts captured during the previous frame. */
 	virtual const TArray<FDisplayClusterViewport_Context>& GetPrevFrameContexts() const = 0;
+
+	/** Get the frame data snapshot captured for the current frame. */
+	virtual const FDisplayClusterViewportFrameData& GetFrameData() const = 0;
+
+	/** Get the frame data snapshot captured during the previous frame. */
+	virtual const FDisplayClusterViewportFrameData& GetPrevFrameData() const = 0;
 
 	/**
 	 * Returns the ViewState for the specified viewport context, creating it if necessary.

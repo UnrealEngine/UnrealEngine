@@ -3,33 +3,34 @@
 #pragma once
 
 #include "Render/Viewport/IDisplayClusterViewport.h"
+
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 
-#include "Render/Viewport/Containers/ImplDisplayClusterViewport_CameraMotionBlur.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_CameraDepthOfField.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_CustomFrustumRuntimeSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_OverscanRuntimeSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewportRemap.h"
-#include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
+#include "Render/Viewport/Containers/ImplDisplayClusterViewport_CameraMotionBlur.h"
 
 #include "Render/Viewport/DisplayClusterViewport_CustomPostProcessSettings.h"
-#include "Render/Viewport/DisplayClusterViewport_VisibilitySettings.h"
 #include "Render/Viewport/DisplayClusterViewport_OpenColorIO.h"
+#include "Render/Viewport/DisplayClusterViewport_VisibilitySettings.h"
 #include "Render/Viewport/DisplayClusterViewportResources.h"
 
 #include "SceneViewExtension.h"
 #include "SceneViewExtensionContext.h"
-
 #include "Templates/SharedPointer.h"
 
 class UDisplayClusterConfigurationViewport;
 
 class FDisplayClusterViewportManager;
 class FDisplayClusterViewportManagerProxy;
-class FDisplayClusterViewportProxy;
 class FDisplayClusterViewportPreview;
+class FDisplayClusterViewportProxy;
 
 struct FDisplayClusterRenderFrameSettings;
+
 
 /**
  * Rendering viewport (sub-region of the main viewport)
@@ -103,6 +104,7 @@ public:
 
 	/** Get viewport preview API */
 	virtual IDisplayClusterViewportPreview& GetViewportPreview() const override;
+	virtual TSharedRef<IDisplayClusterViewportProxy, ESPMode::ThreadSafe> GetViewportProxy() const override;
 
 	virtual EDisplayClusterViewportFlags GetViewportFlags() const override
 	{
@@ -188,7 +190,19 @@ public:
 	virtual const TArray<FDisplayClusterViewport_Context>& GetPrevFrameContexts() const override
 	{
 		check(IsInGameThread());
-		return PrevFrameContexts;
+		return PreviousFrameData.Contexts;
+	}
+
+	virtual const FDisplayClusterViewportFrameData& GetFrameData() const override
+	{
+		check(IsInGameThread());
+		return CurrentFrameData;
+	}
+
+	virtual const FDisplayClusterViewportFrameData& GetPrevFrameData() const override
+	{
+		check(IsInGameThread());
+		return PreviousFrameData;
 	}
 
 	virtual TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> GetOrCreateViewState(uint32 InContextNum) override;
@@ -244,6 +258,9 @@ public:
 
 		return false;
 	}
+	
+	/** Returns the raw ViewInfo from the camera, before stereo or warp-blend modification. */
+	bool GetCameraViewPoint(FMinimalViewInfo& InOutViewInfo);
 
 	void OnHandleStartScene();
 	void OnHandleEndScene();
@@ -569,14 +586,14 @@ private:
 	FDisplayClusterViewport_RenderSettingsICVFX  RenderSettingsICVFX;
 	FDisplayClusterViewport_PostRenderSettings   PostRenderSettings;
 
-	// Viewport contexts (left/center/right eyes)
-	TArray<FDisplayClusterViewport_Context> Contexts;
+	/** Frame data snapshot for the current frame (contexts, cached view info). */
+	FDisplayClusterViewportFrameData CurrentFrameData;
 
-	// Viewport contexts captured during the previous frame.
-	TArray<FDisplayClusterViewport_Context> PrevFrameContexts;
+	/** Legacy reference alias to the current frame's viewport contexts stored in CurrentFrameData.Contexts. */
+	TArray<FDisplayClusterViewport_Context>& Contexts;
 
-	// Frame number for the previous-frame viewport contexts (PrevFrameContexts).
-	uint32 PrevFrameContextsFrameNumber = 0;
+	/** Frame data snapshot from the previous frame; used for motion blur and temporal effects. */
+	FDisplayClusterViewportFrameData PreviousFrameData;
 
 	// View states (preview only)
 	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;

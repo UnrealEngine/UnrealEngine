@@ -435,11 +435,15 @@ void UDisplayClusterMoviePipelineViewportPassBase::ReleaseDisplayCluster()
 	ADisplayClusterRootActor* DCRootActor = GetRootActor();
 	if (DCRootActor)
 	{
-		// Delete all used rendering resources
-		DCRootActor->RemoveViewportManager();
+		if (IDisplayClusterViewportManager* ViewportManager = DCRootActor->GetViewportManager())
+		{
+			// Re-enable preview/PIE rendering for this DCRA.
+			ViewportManager->GetConfiguration().SetExclusiveLockOnRootActors(false);
+		}
 
-		// Unlock DCRA when MRQ rendering done.
-		DCRootActor->RemoveExclusiveLockOwner(this);
+		// Delete all used rendering resources
+		// Note: FDisplayClusterViewportManager::Release() remove exclusive locks on release.
+		DCRootActor->RemoveViewportManager();
 	}
 
 	// Reset all runtime values
@@ -487,13 +491,12 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 
 			if (IDisplayClusterViewportManager* ViewportManager = DCRootActor->GetOrCreateViewportManager())
 			{
+				// Disable preview/PIE rendering for this DCRA.
+				ViewportManager->GetConfiguration().SetExclusiveLockOnRootActors(true);
+
 				// Update local node viewports (update\create\delete) and build new render frame
 				if (ViewportManager->GetConfiguration().UpdateConfigurationForViewportsList(EDisplayClusterRenderFrameMode::MRQ_Mono, GetWorld(), DisplayClusterViewports))
 				{
-
-					// Disable preview/PIE rendering for this DCRA.
-					DCRootActor->AddExclusiveLockOwner(this);
-
 					// Finally set this DCRA for rendering
 					RootActorWeakPtr = DCRootActor;
 

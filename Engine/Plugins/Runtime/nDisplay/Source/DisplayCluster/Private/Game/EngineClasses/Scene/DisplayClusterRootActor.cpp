@@ -1301,7 +1301,7 @@ void ADisplayClusterRootActor::TickPreviewRenderer()
 	if (IDisplayClusterViewportManager* ViewportManager = bEnablePreviewInScene ? GetOrCreateViewportManager() : GetViewportManager())
 	{
 		// Disable preview rendering if this DCRA is under an exclusive lock.
-		if (ViewportManager->GetConfiguration().IsExclusiveLocked())
+		if (ViewportManager->GetConfiguration().IsRootActorExclusivelyLocked())
 		{
 			// Disable preview in scene
 			NewPreviewSettings.bPreviewEnable = false;
@@ -1631,6 +1631,55 @@ bool ADisplayClusterRootActor::SetFreezeOuterViewports(bool bEnable)
 	}
 
 	return true;
+}
+
+void ADisplayClusterRootActor::RemoveRootActorExpiredLockOwners()
+{
+	for (auto LockOwnerIt = RootActorExclusiveLockOwners.CreateIterator(); LockOwnerIt; ++LockOwnerIt)
+	{
+		if (!LockOwnerIt->IsValid()
+		 || !LockOwnerIt->Pin().IsValid()
+		 || !LockOwnerIt->Pin().Get()->GetConfiguration().IsRootActorLockedByThis(this))
+		{
+			LockOwnerIt.RemoveCurrent();
+		}
+	}
+}
+
+void ADisplayClusterRootActor::AddRootActorExclusiveLockOwner(const TSharedRef<IDisplayClusterViewportManager, ESPMode::ThreadSafe> InOwner)
+{
+	FScopeLock Lock(&RootActorExclusiveLockOwnersMutex);
+	RootActorExclusiveLockOwners.Add(InOwner);
+	RemoveRootActorExpiredLockOwners();
+}
+
+void ADisplayClusterRootActor::RemoveRootActorExclusiveLockOwner(const TSharedRef<IDisplayClusterViewportManager, ESPMode::ThreadSafe> InOwner)
+{
+	FScopeLock Lock(&RootActorExclusiveLockOwnersMutex);
+	RootActorExclusiveLockOwners.Remove(InOwner);
+	RemoveRootActorExpiredLockOwners();
+}
+
+bool ADisplayClusterRootActor::IsRootActorExclusivelyLocked() const
+{
+	FScopeLock Lock(&RootActorExclusiveLockOwnersMutex);
+
+	if (RootActorExclusiveLockOwners.IsEmpty())
+	{
+		return false;
+	}
+
+	for(const TWeakPtr<IDisplayClusterViewportManager, ESPMode::ThreadSafe>& LockOwnerIt : RootActorExclusiveLockOwners)
+	{
+		if (LockOwnerIt.IsValid()
+		 && LockOwnerIt.Pin().IsValid()
+		 && LockOwnerIt.Pin().Get()->GetConfiguration().IsRootActorLockedByThis(this))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void ADisplayClusterRootActor::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)

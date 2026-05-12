@@ -149,6 +149,9 @@ void FDisplayClusterViewportConfiguration::SetRootActor(const EDisplayClusterRoo
 			ImplSetRootActor(InRootActor, ConfigurationRootActorRef);
 		}
 	}
+
+	// Sync exclusive lock on RootActors
+	UpdateExclusiveLockOnRootActors();
 }
 
 ADisplayClusterRootActor* FDisplayClusterViewportConfiguration::GetRootActor(const EDisplayClusterRootActorType InRootActorType) const
@@ -159,6 +162,9 @@ ADisplayClusterRootActor* FDisplayClusterViewportConfiguration::GetRootActor(con
 	{
 		if (ADisplayClusterRootActor* OutRootActor = ImplGetRootActor(PreviewRootActorRef))
 		{
+			// Sync exclusive lock on RootActors
+			UpdateExclusiveLockOnRootActors();
+
 			return OutRootActor;
 		}
 	}
@@ -167,6 +173,9 @@ ADisplayClusterRootActor* FDisplayClusterViewportConfiguration::GetRootActor(con
 	{
 		if (ADisplayClusterRootActor* OutRootActor = ImplGetRootActor(SceneRootActorRef))
 		{
+			// Sync exclusive lock on RootActors
+			UpdateExclusiveLockOnRootActors();
+
 			return OutRootActor;
 		}
 	}
@@ -175,11 +184,90 @@ ADisplayClusterRootActor* FDisplayClusterViewportConfiguration::GetRootActor(con
 	{
 		if (ADisplayClusterRootActor* OutRootActor = ImplGetRootActor(ConfigurationRootActorRef))
 		{
+			// Sync exclusive lock on RootActors
+			UpdateExclusiveLockOnRootActors();
+
 			return OutRootActor;
 		}
 	}
 
 	return nullptr;
+}
+
+void FDisplayClusterViewportConfiguration::UpdateExclusiveLockOnRootActorsImpl(const bool bExclusivelyLocked) const
+{
+	FDisplayClusterViewportManager* ViewportManagerPtr = GetViewportManagerImpl();
+	if (!ViewportManagerPtr)
+	{
+		return;
+	}
+
+	const TSet<ADisplayClusterRootActor*> CurrentActors = GatherRootActorsImpl();
+	bool bNeedsUpdate = CurrentActors.Num() != LockedRootActorsCache.Num();
+
+	// Unlock previously locked DCRAs that are no longer used.
+	for (const TWeakObjectPtr<ADisplayClusterRootActor>& CachedIt : LockedRootActorsCache)
+	{
+		ADisplayClusterRootActor* CachedRootActorIt = CachedIt.Get();
+		if (CachedRootActorIt && CurrentActors.Contains(CachedRootActorIt))
+		{
+			continue;
+		}
+
+		bNeedsUpdate = true;
+
+		if (CachedRootActorIt)
+		{
+			// DCRA no more used, - unlock
+			CachedIt->RemoveRootActorExclusiveLockOwner(ViewportManagerPtr->ToSharedRef());
+		}
+	}
+
+	if (!bNeedsUpdate && bExclusivelyLocked)
+	{
+		// Actor set is unchanged and we are locking: actors are already locked, nothing to do.
+		return;
+	}
+
+	LockedRootActorsCache.Reset();
+
+	for (ADisplayClusterRootActor* RootActorIt : CurrentActors)
+	{
+		if (bExclusivelyLocked)
+		{
+			// Exclusively lock the DCRA: disabling preview and PIE rendering.
+			RootActorIt->AddRootActorExclusiveLockOwner(ViewportManagerPtr->ToSharedRef());
+			LockedRootActorsCache.Add(RootActorIt);
+		}
+		else
+		{
+			// Release the exclusive lock so preview and PIE rendering can resume.
+			RootActorIt->RemoveRootActorExclusiveLockOwner(ViewportManagerPtr->ToSharedRef());
+		}
+	}
+}
+
+TSet<ADisplayClusterRootActor*> FDisplayClusterViewportConfiguration::GatherRootActorsImpl() const
+{
+	using namespace UE::DisplayCluster::Configuration;
+
+	// Collect all live DCRAs referenced by this configuration. TSet deduplicates in case
+	// the same actor is assigned to multiple slots (Preview, Scene, Configuration).
+	TSet<ADisplayClusterRootActor*> ReferencedRootActors;
+	if (ADisplayClusterRootActor* RootActorPtr = ImplGetRootActor(PreviewRootActorRef))
+	{
+		ReferencedRootActors.Add(RootActorPtr);
+	}
+	if (ADisplayClusterRootActor* RootActorPtr = ImplGetRootActor(SceneRootActorRef))
+	{
+		ReferencedRootActors.Add(RootActorPtr);
+	}
+	if (ADisplayClusterRootActor* RootActorPtr = ImplGetRootActor(ConfigurationRootActorRef))
+	{
+		ReferencedRootActors.Add(RootActorPtr);
+	}
+
+	return ReferencedRootActors;
 }
 
 FString FDisplayClusterViewportConfiguration::GetRootActorName() const
@@ -336,7 +424,7 @@ EDisplayClusterRenderFrameMode FDisplayClusterViewportConfiguration::GetRenderMo
 	return EDisplayClusterRenderFrameMode::PIE_Mono;
 }
 
-bool FDisplayClusterViewportConfiguration::IsExclusiveLocked() const
+bool FDisplayClusterViewportConfiguration::IsRootActorExclusivelyLocked() const
 {
 #if WITH_EDITOR
 	// Use the DCRA in scene to ensure that all proxies comply with its rules.
@@ -344,7 +432,7 @@ bool FDisplayClusterViewportConfiguration::IsExclusiveLocked() const
 	if (ADisplayClusterRootActor* SceneRootActor = GetRootActor(EDisplayClusterRootActorType::Scene))
 	{
 		// MRQ requires exclusivity: preview and proxies cannot use or modify the DCRA in scene.
-		if (SceneRootActor->IsExclusiveLocked())
+		if (SceneRootActor->IsRootActorExclusivelyLocked())
 		{
 			return true;
 		}
@@ -463,12 +551,6 @@ bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(
 	// The current world should always be initialized immediately before updating the configuration, since there is a dependency (e.g., visibility lists, etc.)
 	SetCurrentWorldImpl(InWorld);
 
-	if (!IsSceneOpened())
-	{
-		// Before render we need to start scene
-		ViewportManager->HandleStartScene();
-	}
-
 	FDisplayClusterViewportConfiguration_ViewportManager  ConfigurationViewportManager(*this);
 	FDisplayClusterViewportConfiguration_Postprocess      ConfigurationPostprocess(*this);
 	FDisplayClusterViewportConfiguration_ProjectionPolicy ConfigurationProjectionPolicy(*this);
@@ -493,6 +575,13 @@ bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(
 	// Tiled viewports should be created and updated at the very end, when all base viewports are already set up.
 	// Because tile viewports copy configuration data from the base viewport that is used to create the tile.
 	ConfigurationTile.Update();
+
+	// Viewports created at this point, so lets handle start scene.
+	if (!IsSceneOpened())
+	{
+		// Before render we need to start scene
+		ViewportManager->HandleStartScene();
+	}
 
 	if (!InViewportNames)
 	{

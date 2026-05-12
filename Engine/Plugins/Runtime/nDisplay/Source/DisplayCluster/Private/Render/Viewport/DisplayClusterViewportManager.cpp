@@ -264,6 +264,9 @@ void FDisplayClusterViewportManager::Release()
 {
 	check(IsInGameThread());
 
+	// Remove exclusive locks on release.
+	Configuration->SetExclusiveLockOnRootActors(false);
+
 	// Calls OnSceneEnd() for all subsystems. They will release their own resources.
 	HandleEndScene();
 
