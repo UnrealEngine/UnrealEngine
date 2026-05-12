@@ -76,8 +76,10 @@ public:
  * Provides comprehensive access to Niagara System editing, including:
  * - System, emitter, and module creation and modification
  * - Schema discovery for understanding structure
- * - Topology inspection for viewing current configuration
+ * - Topology and Summary inspection for viewing current configuration
  * - Data access for reading and writing properties
+ * - Dependency rollups via GetSystemDependencies
+ * - Dynamic-input chain traversal via GetDynamicInputChain
  *
  * This is the primary toolset for working with Niagara Systems in the editor.
  */
@@ -113,17 +115,6 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 	// Schema Layer - Discover structure and available properties
-	
-	/**
-	 * Returns complete system overview including topology, data, and all schemas.
-	 * Call this when starting to work with a system to get a full picture.
-	 * After initial inspection, use more targeted functions for specific queries.
-	 *
-	 * @param System The Niagara System to retrieve information from
-	 * @return Complete system information including all topology, data, and schema details
-	 */
-	UFUNCTION(meta = (AICallable), Category = "Schema")
-	static FNiagaraExt_SystemInfo GetSystemInfo(UNiagaraSystem* System);
 
 	/**
 	 * Returns property schema for Niagara System.
@@ -214,61 +205,80 @@ public:
 	static FNiagaraExt_DynamicInputSchema GetDynamicInputSchemaFromAsset(const UNiagaraScript* DynamicInputAsset);
 
 	//////////////////////////////////////////////////////////////////////////
-	// Topology Layer - Inspect current system structure
-	
-	/**
-	 * Returns complete system topology.
-	 * Includes all emitters, scripts, modules, inputs, and renderers in the system's current structure.
-	 *
-	 * @param System The Niagara System to get the topology for
-	 * @return Complete topology describing the system's structure and all contained elements
-	 */
-	UFUNCTION(meta = (AICallable), Category = "Topology")
-	static FNiagaraExt_SystemTopology GetSystemTopology(UNiagaraSystem* System);
+	// Summary tier — cheap metadata-only calls, no child walk.
 
 	/**
-	 * Returns script stack topology.
-	 * Includes all modules and inputs in a specific script (e.g., Emitter Spawn, Particle Update).
+	 * Returns lightweight system metadata: name, user variables, and one summary entry per emitter.
+	 * Use this for first contact with an unfamiliar system. For full structural detail call GetEmitterTopology per emitter.
 	 *
-	 * @param ScriptRef Reference to the script to get the topology for
-	 * @return Topology describing all modules and inputs in the script stack
+	 * @param System The Niagara System to summarise.
+	 * @return Summary containing system name, user variables, and per-emitter metadata.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Topology")
-	static FNiagaraExt_ScriptStackTopology GetScriptStackTopology(const FNiagaraExt_StackItemReference& ScriptRef);
+	static FNiagaraExt_SystemSummary GetSystemSummary(UNiagaraSystem* System);
 
 	/**
-	 * Returns emitter topology.
-	 * Includes all scripts, modules, inputs, and renderers contained in the emitter.
+	 * Returns lightweight emitter metadata: name, enabled state, sim target, renderer classes.
+	 * Use this when you only need to check metadata without walking the full emitter structure.
 	 *
-	 * @param EmitterRef Reference to the emitter to get the topology for
-	 * @return Topology describing the emitter's structure and all contained elements
+	 * @param EmitterRef Reference to the emitter to summarise.
+	 * @return Summary containing emitter name, enabled, sim target, de-duplicated renderer classes.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Topology")
+	static FNiagaraExt_EmitterSummary GetEmitterSummary(const FNiagaraExt_StackItemReference& EmitterRef);
+
+	//////////////////////////////////////////////////////////////////////////
+	// Topology tier — full structural walk, no resolved input values.
+	//
+	// Every field on every returned struct is always populated.
+	// To get resolved input values, make a parallel data call (GetEmitterInputValues etc.).
+	// To get dependency rollups, call GetSystemDependencies.
+	// To inspect a dynamic-input chain, call GetDynamicInputChain.
+
+	/**
+	 * Returns full emitter topology: four script stacks with all modules and inputs, renderer references.
+	 * All fields always populated. The returned topology carries no input values; call GetEmitterInputValues in parallel.
+	 * Note: mutation endpoints (AddEmitter, AddModule) also return topology structs — input values require a separate data call.
+	 *
+	 * @param EmitterRef Reference to the emitter to describe.
+	 * @return Emitter topology with all four script stacks and renderer references fully walked.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Topology")
 	static FNiagaraExt_EmitterTopology GetEmitterTopology(const FNiagaraExt_StackItemReference& EmitterRef);
 
 	/**
-	 * Returns module topology.
-	 * Includes all inputs and their configuration for a specific module.
+	 * Returns script stack topology: all modules and their inputs in execution order.
+	 * All fields always populated.
 	 *
-	 * @param ModuleRef Reference to the module to get the topology for
-	 * @return Topology describing all inputs in the module
+	 * @param ScriptRef Reference to the script stack to describe.
+	 * @return Script stack topology with all modules and inputs fully walked.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Topology")
+	static FNiagaraExt_ScriptStackTopology GetScriptStackTopology(const FNiagaraExt_StackItemReference& ScriptRef);
+
+	/**
+	 * Returns module topology: metadata and all inputs (name/type/visibility only, no values).
+	 * All fields always populated.
+	 *
+	 * @param ModuleRef Reference to the module to describe.
+	 * @return Module topology with all inputs in walk order.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Topology")
 	static FNiagaraExt_ModuleTopology GetModuleTopology(const FNiagaraExt_StackItemReference& ModuleRef);
 
 	/**
-	 * Returns stack input topology.
-	 * Includes the input's configuration and any nested dynamic inputs that may be providing its value.
+	 * Returns stack input topology: name, type, visibility, editability. No value payload.
+	 * For the resolved value call GetStackInputData. For a dynamic-input chain call GetDynamicInputChain.
 	 *
-	 * @param StackInputRef Reference to the stack input to get the topology for
-	 * @return Topology describing the input and any nested dynamic inputs
+	 * @param StackInputRef Reference to the stack input to describe.
+	 * @return Input topology with structural metadata only.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Topology")
 	static FNiagaraExt_StackInputTopology GetStackInputTopology(const FNiagaraExt_StackItemReference& StackInputRef);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Data Layer - Read and write property values
-	
+
 	/**
 	 * Returns all user variables defined on the system.
 	 * User variables are parameters exposed for external control and can be overridden per component instance.
@@ -290,11 +300,16 @@ public:
 	static FNiagaraExt_SystemData GetSystemData(UNiagaraSystem* System);
 
 	/**
-	 * Returns emitter property values.
-	 * Retrieves the current values of all configurable emitter-level properties.
+	 * Returns emitter property values as a single JSON-string blob in PropertyValues.
+	 * The blob contains the full FVersionedNiagaraEmitterData (SimTarget, bLocalSpace, RandomSeed,
+	 * FixedBounds, etc.) — fields use C++ PascalCase, must be parsed to read individual values.
+	 *
+	 * For typed access to common metadata (SimTarget, EmitterName, bEnabled, RendererClasses) prefer
+	 * GetEmitterSummary — it returns those as named fields directly and avoids a JSON parse step.
+	 * Use this endpoint when you need the full property set or a less-common field.
 	 *
 	 * @param EmitterRef Reference to the emitter to retrieve data from
-	 * @return Data structure containing all emitter property values
+	 * @return Data structure with PropertyValues set to a JSON blob of all emitter properties
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Data")
 	static FNiagaraExt_EmitterData GetEmitterData(const FNiagaraExt_StackItemReference& EmitterRef);
@@ -318,6 +333,66 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Data")
 	static FNiagaraExt_StackInputValue GetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef);
+
+	/**
+	 * Returns all resolved input values for every module across all four emitter script stacks.
+	 * One FNiagaraExt_ModuleInputValues entry per module, each carrying all its resolved input values.
+	 * Call this in parallel with GetEmitterTopology to get both structure and values in two passes.
+	 *
+	 * @param EmitterRef Reference to the emitter to retrieve input values from
+	 * @return Array of per-module input value bundles across all four script stacks
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Data")
+	static TArray<FNiagaraExt_ModuleInputValues> GetEmitterInputValues(const FNiagaraExt_StackItemReference& EmitterRef);
+
+	/**
+	 * Returns all resolved input values for every module in the given script stack.
+	 * One FNiagaraExt_ModuleInputValues entry per module.
+	 *
+	 * @param ScriptRef Reference to the script stack
+	 * @return Array of per-module input value bundles in execution order
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Data")
+	static TArray<FNiagaraExt_ModuleInputValues> GetScriptStackInputValues(const FNiagaraExt_StackItemReference& ScriptRef);
+
+	/**
+	 * Returns resolved input values for a single module.
+	 * Use when you need values for one specific module without walking the whole emitter.
+	 *
+	 * @param ModuleRef Reference to the module
+	 * @return Input value bundle for the module
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Data")
+	static FNiagaraExt_ModuleInputValues GetModuleInputValues(const FNiagaraExt_StackItemReference& ModuleRef);
+
+	//////////////////////////////////////////////////////////////////////////
+	// Dynamic-input chain endpoint
+
+	/**
+	 * Returns the full recursive chain for a dynamic input: topology metadata and resolved values at every level.
+	 * The starting input must have value mode Dynamic; an error is surfaced otherwise.
+	 * The schema expands one full level and emits a typed recursion stub at deeper levels;
+	 * the wire format recurses to arbitrary depth matching the underlying chain.
+	 *
+	 * @param StackInputRef Reference to the dynamic input to traverse
+	 * @return Recursive chain of entries, each carrying topology metadata and a resolved Value payload
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Topology")
+	static FNiagaraExt_DynamicInputChainRef GetDynamicInputChain(const FNiagaraExt_StackItemReference& StackInputRef);
+
+	//////////////////////////////////////////////////////////////////////////
+	// Dependency endpoint
+
+	/**
+	 * Returns the four Used* sets (renderers, data interfaces, modules, dynamic inputs)
+	 * gathered across all emitters and system scripts.
+	 * These sets are not included in topology structs; call this endpoint separately when needed.
+	 *
+	 * @param System The Niagara System to scan
+	 * @return Dependency rollup with four distinct asset sets
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Data")
+	static FNiagaraExt_SystemDependencies GetSystemDependencies(UNiagaraSystem* System);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Edit Operations - Modify system structure and properties
@@ -375,11 +450,12 @@ public:
 	/**
 	 * Adds an emitter to a Niagara System.
 	 * The new emitter will be based on the template emitter, inheriting its configuration and modules.
+	 * Returns the full emitter topology (no input values — call GetEmitterInputValues for values).
 	 *
 	 * @param System The Niagara System to add the emitter to
 	 * @param TemplateEmitter The emitter asset to use as a template for the new emitter
 	 * @param EmitterName Name for the new emitter instance
-	 * @return Topology of the newly added emitter, including all scripts, modules, and inputs
+	 * @return Topology of the newly added emitter with all scripts and modules walked
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Edit")
 	static FNiagaraExt_EmitterTopology AddEmitter(UNiagaraSystem* System, UNiagaraEmitter* TemplateEmitter, FName EmitterName);
@@ -396,12 +472,15 @@ public:
 	/**
 	 * Adds a renderer to an emitter.
 	 * Creates a new renderer of the specified type and adds it to the emitter's renderer list.
+	 * Returns an FNiagaraExt_RendererRef with the new renderer's Index and RendererClass,
+	 * usable directly with SetRendererData / GetRendererData without a follow-up topology call.
 	 *
 	 * @param NewRendererLocation Reference specifying which emitter to add the renderer to
 	 * @param RendererClass The class of renderer to create (e.g., UNiagaraSpriteRendererProperties)
+	 * @return Renderer reference (Index + RendererClass) for the newly added renderer.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Edit")
-	static void AddRenderer(const FNiagaraExt_StackItemReference& NewRendererLocation, const TSubclassOf<UNiagaraRendererProperties> RendererClass);
+	static FNiagaraExt_RendererRef AddRenderer(const FNiagaraExt_StackItemReference& NewRendererLocation, const TSubclassOf<UNiagaraRendererProperties> RendererClass);
 
 	/**
 	 * Removes a renderer from an emitter.
@@ -415,10 +494,11 @@ public:
 	/**
 	 * Adds a module to a script stack.
 	 * The module will be inserted into the specified script's execution stack.
+	 * Returns the module topology with all inputs walked (no input values — call GetModuleInputValues for values).
 	 *
-	 * @param ModuleLocationRef Reference specifying where to add the module (if referencing another module, new module is placed after it; if referencing a script, it's added to that script's stack)
+	 * @param ModuleLocationRef Reference specifying where to add the module
 	 * @param ModuleAsset The module script asset to add to the stack
-	 * @return Topology of the newly added module, including all its inputs and their current values
+	 * @return Topology of the newly added module with all inputs populated
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Edit")
 	static FNiagaraExt_ModuleTopology AddModule(const FNiagaraExt_StackItemReference& ModuleLocationRef, const UNiagaraScript* ModuleAsset);
@@ -448,7 +528,7 @@ public:
 	 * values to named parameters and generates its own internal script. Use this when you need
 	 * to set one or more particle/emitter/system parameters directly in the stack.
 	 *
-	 * @param ModuleLocationRef Reference specifying where to add the module (if referencing another module, new module is placed after it; if referencing a script, it's added to that script's stack)
+	 * @param ModuleLocationRef Reference specifying where to add the module
 	 * @param Parameters Array of parameter entries, each with a variable (name + type) and an optional default value string
 	 * @return Topology of the newly added module, including all its inputs
 	 */
@@ -479,14 +559,15 @@ public:
 	static void RemoveSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, FName ParameterName);
 
 	/**
-	 * Sets the value of a stack module input.
+	 * Sets the value of a stack module input and returns the resulting stored value.
 	 * Updates the value and configuration for a specific module input parameter.
 	 *
 	 * @param StackInputRef Reference to the stack input to modify
 	 * @param InputData The new value and configuration to apply to the input
+	 * @return The value now stored on the input after the operation
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Edit")
-	static void SetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef, const FNiagaraExt_StackInputValue& InputData);
+	static FNiagaraExt_StackInputValue SetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef, const FNiagaraExt_StackInputValue& InputData);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Diagnostics Layer - Read compile state and stack issues

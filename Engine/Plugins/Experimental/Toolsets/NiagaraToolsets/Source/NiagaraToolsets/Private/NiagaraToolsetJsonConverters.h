@@ -105,6 +105,16 @@ private:
 	/// Builds a oneOf JSON schema with descriptions for each allowed type
 	TSharedPtr<FJsonObject> BuildOneOfSchema(const TArray<const UScriptStruct*>& AllowedTypes, const FString& Description, int32 SpecializedTypeCount);
 
+	/// Builds a terminal inline schema used at recursion boundaries. Avoids $ref so the schema
+	/// stays consumable by validators without cross-reference support. The stub carries the
+	/// struct's path in `title` and a human-readable field inventory in `description`.
+	TSharedPtr<FJsonObject> MakeRecursiveStubSchema(const UScriptStruct* Struct) const;
+
 	/// Cache for discovered derived types to avoid repeated reflection queries
 	TMap<FString, TArray<const UScriptStruct*>> DerivedTypesCache;
+
+	/// Stack of struct types currently being expanded into the schema. When a struct
+	/// re-enters expansion (self- or mutually-recursive FInstancedStruct wrappers), the
+	/// second encounter is replaced with the recursion stub from MakeRecursiveStubSchema.
+	TArray<const UScriptStruct*> ExpansionStack;
 };

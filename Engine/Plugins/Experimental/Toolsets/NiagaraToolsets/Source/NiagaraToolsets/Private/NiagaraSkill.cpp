@@ -86,27 +86,40 @@ Per-particle random values: use Random Min/Max on InitializeParticle or other mo
 
 UNiagaraToolsetSkill_System::UNiagaraToolsetSkill_System()
 {
-	Description = TEXT("Overview of the Niagara System Toolset: Schema / Topology / Data layering, the GetSystemInfo-first workflow, and the diagnostics tools for compile state and stack issues. Consult before the first tool call on any Niagara System and whenever deciding between GetSystemInfo, a targeted layer fetch, or trusting previously fetched data.");
+	Description = TEXT("Overview of the Niagara System Toolset: Schema / Summary / Topology / Data / Dependencies / Chain layering, the GetSystemSummary-first workflow, and the diagnostics tools for compile state and stack issues. Consult before the first tool call on any Niagara System and whenever deciding between a Summary, Topology, or InputValues fetch.");
 	Instructions = TEXT(R"NGSKILL(
 # Niagara Toolset Workflow
 
-Tool Access to Niagara Systems is split into three data layers:
+Tool access to Niagara Systems is split across orthogonal concerns. Each call returns one concern only -- combine them by issuing parallel calls, not by re-fetching.
 
-1. **Schema** - Asset metadata. Changes rarely; call infrequently.
-2. **Topology** - Emitter / script / module arrangement. Refresh after structural changes.
-3. **Data** - Actual property and Stack Input values.
+1. **Schema** -- Asset metadata. Constant for a class; call once per object class, not per system.
+2. **Summary** -- Lightweight metadata only. No child walk. Cheapest first-contact call.
+3. **Topology** -- Full structural walk: emitters, scripts, modules, inputs, renderer references. All fields always populated. Carries no resolved input values.
+4. **Data** -- Resolved values. Property data for system/emitter/renderer; per-input or per-scope resolved Stack Input values.
+5. **Dependencies** -- The four Used* sets (renderers, data interfaces, modules, dynamic inputs) gathered across all emitters. Separate endpoint; not embedded in topology.
+6. **Dynamic-input chain** -- Recursive chain for a Dynamic Input: topology metadata + resolved values at every level. Separate endpoint.
 
 ## Starting a Task
 
-Start every task with `GetSystemInfo()` to pull full Topology, Schema, and Data in one call. From there:
+Start every task with `GetSystemSummary(System)` to see system name, user variables, and per-emitter metadata in one cheap call. Then drill in only as deep as the task requires.
 
-- Use `SetStackInputData` / `GetStackInputData` for most edits. These are the highest-bandwidth operations and are what you will call most often.
-- Fetch individual layers (Schema or Topology) only when a structural change has occurred (module added/removed, emitter added/removed, renderer added/removed).
-- Do not re-fetch data you already have from `GetSystemInfo()`; it is authoritative until you mutate the system.
+Typical drill-down patterns:
+- "What's in this system?" -> `GetSystemSummary(System)`, then `GetEmitterTopology` per emitter only if structural detail is needed.
+- "Module structure of emitter X" -> `GetEmitterTopology(EmitterRef)`.
+- "Structure AND current values for emitter X" -> `GetEmitterTopology(EmitterRef)` + `GetEmitterInputValues(EmitterRef)` issued in parallel.
+- "Set an input on module M" -> `GetStackInputData(InputRef)` to inspect, `SetStackInputData(InputRef, Value)` to write. The setter returns the post-coercion stored value -- no follow-up read needed.
+- "What assets does this system use?" -> `GetSystemDependencies(System)`.
+- "What is this Dynamic Input doing?" -> `GetDynamicInputChain(StackInputRef)` for the full chain in one call.
+
+Topology and Data are decoupled by design: topology endpoints carry no input values; *InputValues endpoints carry no topology. Make them parallel calls when you need both.
 
 ## When Structure Changes
 
-After any `AddEmitter`, `AddModule`, `AddRenderer`, `RemoveModule`, `RemoveEmitter`, or similar structural mutation, the cached Topology is stale. Re-fetch just the affected layer (e.g. `GetSystemTopology` or `GetEmitterTopology`) rather than calling `GetSystemInfo()` again.
+After any `AddEmitter`, `AddModule`, `AddRenderer`, `RemoveModule`, `RemoveEmitter`, or similar structural mutation:
+
+- `AddEmitter` and `AddModule` already return fresh topology -- no refetch needed (input values still require a parallel `GetEmitterInputValues` / `GetModuleInputValues` if you need them).
+- `AddRenderer` returns an `FNiagaraExt_RendererRef` (Index + RendererClass) usable directly with `SetRendererData` / `GetRendererData` -- no follow-up topology call needed.
+- For mutations that don't return topology, refetch just the affected scope (e.g. `GetEmitterTopology` for the affected emitter) rather than re-summarising the whole system.
 
 ## Diagnostics
 
@@ -307,7 +320,7 @@ After creating, **STOP** and ask if further modification is needed.
 
 1. Search `/Niagara/DefaultAssets/Templates` for templates relevant to the requested change.
 2. Read their descriptions via `GetSystemData` / `GetEmitterData`.
-3. Call `GetSystemInfo()` on relevant templates to learn the correct module choices, ordering, and input configuration.
+3. Inspect relevant templates with `GetSystemSummary` first, then `GetEmitterTopology` + `GetEmitterInputValues` per emitter to learn the correct module choices, ordering, and input configuration.
 4. Also read the target system/emitter's description before altering it.
 5. Apply the change using the template as the reference pattern.
 )NGSKILL");
@@ -342,7 +355,7 @@ Only offer cleanup when the template used to create the system is a **generic** 
 When in doubt, lean toward **not** offering cleanup.
 
 ## Step 1 -- Inspect
-Call `GetSystemInfo()` to get the full Topology and Data of the system. Understand the intended use case of the effect before making any judgments.
+Start with `GetSystemSummary(System)` and `GetSystemDependencies(System)` for an overview. Then call `GetEmitterTopology` + `GetEmitterInputValues` per emitter to inspect actual stack contents and resolved values. Understand the intended use case of the effect before making any judgments.
 
 ## Step 2 -- Identify candidates
 Look for the following categories of cleanup candidates. Use the effect's use case as the lens for evaluation -- something that appears unused in one context may be intentional in another:
