@@ -16,7 +16,7 @@ enum class EMetaHumanCharacterSkinPreviewMaterial : uint8;
  * as a fallback if the implementation specified by the Character Pipeline is invalid.
  * 
  * Since it's used as a fallback for any pipeline, it can't rely on any pipeline-specific data in
- * the passed-in Character Instance.
+ * the passed-in Instance.
  */
 UCLASS(Transient, NotPlaceable, Blueprintable)
 class METAHUMANCHARACTEREDITOR_API AMetaHumanCharacterEditorActor : public AActor, public IMetaHumanCharacterEditorActorInterface
@@ -34,7 +34,7 @@ public:
 
 	// Begin IMetaHumanCharacterEditorActorInterface
 	virtual void InitializeMetaHumanCharacterEditorActor(
-		TNotNull<const UMetaHumanCharacterInstance*> InCharacterInstance,
+		TNotNull<const UMetaHumanInstance*> InCharacterInstance,
 		TNotNull<UMetaHumanCharacter*> InCharacter,
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,
@@ -88,7 +88,7 @@ protected:
 	void OnRiggingStateChanged();
 
 	UPROPERTY(BlueprintReadOnly, Category = "Character")
-	TObjectPtr<const class UMetaHumanCharacterInstance> CharacterInstance;
+	TObjectPtr<const class UMetaHumanInstance> CharacterInstance;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<class UDebugSkelMeshComponent> BodyComponent;

@@ -63,7 +63,7 @@ public:
  * A collection of character parts (e.g. MetaHuman Characters, clothing, hairstyles) that target 
  * slots on a Character Pipeline.
  * 
- * Create a Character Instance from a Collection to assemble a renderable character from the parts
+ * Create an Instance from a Collection to assemble a renderable character from the parts
  * contained in the Collection.
  */
 UCLASS(BlueprintType)
@@ -90,7 +90,7 @@ public:
 	 */
 	void SetQuality(EMetaHumanCharacterPaletteBuildQuality InQuality);
 	
-	/** Builds the collection so that Character Instances can assemble characters from it */
+	/** Builds the collection so that Instances can assemble characters from it */
 	void Build(
 		const FInstancedStruct& BuildInput,
 		const FOnBuildComplete& OnComplete,
@@ -196,10 +196,10 @@ public:
 	 * 
 	 * Guaranteed to be non-null.
 	 */
-	TNotNull<const UMetaHumanCharacterInstance*> GetDefaultInstance() const;
+	TNotNull<const UMetaHumanInstance*> GetDefaultInstance() const;
 
 #if WITH_EDITOR
-	TNotNull<UMetaHumanCharacterInstance*> GetMutableDefaultInstance();
+	TNotNull<UMetaHumanInstance*> GetMutableDefaultInstance();
 
 	// Begin UObject interface
 	virtual void PostInitProperties() override;
@@ -291,7 +291,7 @@ private:
 	TObjectPtr<UMetaHumanCollectionPipeline> Pipeline;
 	
 	UPROPERTY(BlueprintReadOnly, Category = "Character", meta = (AllowPrivateAccess))
-	TObjectPtr<UMetaHumanCharacterInstance> DefaultInstance;
+	TObjectPtr<UMetaHumanInstance> DefaultInstance;
 
 	/** 
 	 * IMPORTANT: All properties populated from Build should be marked DuplicateTransient and must

@@ -3,7 +3,7 @@
 #include "MetaHumanCharacterPalette.h"
 
 #include "MetaHumanCharacterEditorPipeline.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteLog.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"

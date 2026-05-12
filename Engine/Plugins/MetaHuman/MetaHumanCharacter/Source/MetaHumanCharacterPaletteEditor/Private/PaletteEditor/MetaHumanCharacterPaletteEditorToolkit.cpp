@@ -6,7 +6,7 @@
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
 #include "PaletteEditor/MetaHumanCharacterPaletteEditorCommands.h"
 #include "MetaHumanCharacterActorInterface.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteItemWrapper.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
@@ -111,7 +111,7 @@ FMetaHumanCharacterPaletteEditorToolkit::FMetaHumanCharacterPaletteEditorToolkit
 		bShouldAutoApplyInstanceEdits = false;
 	}
 
-	PreviewInstance = TStrongObjectPtr(DuplicateObject<UMetaHumanCharacterInstance>(Editor->GetMetaHumanInstance(), Editor));
+	PreviewInstance = TStrongObjectPtr(DuplicateObject<UMetaHumanInstance>(Editor->GetMetaHumanInstance(), Editor));
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -493,7 +493,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::ApplyEditsToAsset()
 
 			// The Instance being edited is PreviewInstance, so any user choices will be stored 
 			// there rather than the PreviewCollection's default Instance.
-			UMetaHumanCharacterInstance* AssetDefaultInstance = CollectionAsset->GetMutableDefaultInstance();
+			UMetaHumanInstance* AssetDefaultInstance = CollectionAsset->GetMutableDefaultInstance();
 			AssetDefaultInstance->CopyContentsFrom(PreviewInstance.Get());
 			AssetDefaultInstance->SetMetaHumanCollection(CollectionAsset);
 
@@ -520,7 +520,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::ApplyEditsToAsset()
 		else if (bInstanceHasUnappliedEdits)
 		{
 			UMetaHumanCollection* CollectionAsset = GetCharacterEditor()->GetMetaHumanCollection();
-			UMetaHumanCharacterInstance* AssetDefaultInstance = CollectionAsset->GetMutableDefaultInstance();
+			UMetaHumanInstance* AssetDefaultInstance = CollectionAsset->GetMutableDefaultInstance();
 			AssetDefaultInstance->CopyContentsFrom(PreviewInstance.Get());
 
 			if (!ensure(AssetDefaultInstance->GetMetaHumanCollection() == CollectionAsset))
@@ -543,7 +543,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::ApplyEditsToAsset()
 	{
 		UMetaHumanCollection* CollectionAsset = GetCharacterEditor()->GetMetaHumanCollection();
 
-		UMetaHumanCharacterInstance* InstanceAsset = GetCharacterEditor()->GetMetaHumanInstance();
+		UMetaHumanInstance* InstanceAsset = GetCharacterEditor()->GetMetaHumanInstance();
 		InstanceAsset->CopyContentsFrom(PreviewInstance.Get());
 
 		if (!ensure(InstanceAsset->GetMetaHumanCollection() == CollectionAsset))

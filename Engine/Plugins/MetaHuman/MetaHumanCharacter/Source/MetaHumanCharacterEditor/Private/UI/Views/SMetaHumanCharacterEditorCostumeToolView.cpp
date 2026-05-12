@@ -7,7 +7,7 @@
 #include "IStructureDetailsView.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Modules/ModuleManager.h"
@@ -126,7 +126,7 @@ void SMetaHumanCharacterEditorCostumeToolView::Refresh()
 		// Re-apply all instance parameters in case they were touched by undo/redo
 		if (UMetaHumanCharacterEditorCostumeToolProperties* CostumeToolProperties = CostumeTool->GetCostumeToolProperties())
 		{
-			TNotNull<UMetaHumanCharacterInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
+			TNotNull<UMetaHumanInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
 			const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& OverridenParams = Instance->GetOverriddenInstanceParameters();
 
 			for (const TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& ParamIt : OverridenParams)
@@ -365,7 +365,7 @@ void SMetaHumanCharacterEditorCostumeToolView::OnObjectPropertyChanged(UObject* 
 				PropertyChangeTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("ApplyOverrideInstanceParameter", "Apply Parameter"));
 			}
 
-			TNotNull<UMetaHumanCharacterInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
+			TNotNull<UMetaHumanInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
 			Instance->Modify();
 			const EMetaHumanInstanceParameterOverrideResult OverrideResult = Instance->OverrideInstanceParameters(Item->ItemPath, InstanceParameterBag);
 

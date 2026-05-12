@@ -14,7 +14,7 @@ class FAssetThumbnailPool;
 class SSearchBox;
 class SWrapBox;
 class SOverlay;
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 class UMetaHumanCollection;
 
 struct FCollectionItemTileData;
@@ -31,7 +31,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SCollectionItemTileView) 
 	{}
-		SLATE_ARGUMENT(UMetaHumanCharacterInstance*, MetaHumanInstance)
+		SLATE_ARGUMENT(UMetaHumanInstance*, MetaHumanInstance)
 		/** 
 		 * This widget supports editing a Collection that is different from the MetaHumanInstance's
 		 * Collection.
@@ -107,7 +107,7 @@ private:
 	void ShowDropZoneOverlay(const TArray<FName>& CompatibleSlots);
 	void HideDropZoneOverlay();
 
-	TStrongObjectPtr<UMetaHumanCharacterInstance> MetaHumanInstance;
+	TStrongObjectPtr<UMetaHumanInstance> MetaHumanInstance;
 	TStrongObjectPtr<UMetaHumanCollection> MetaHumanCollection;
 	FOnSelectionChanged OnSelectionChangedDelegate;
 	FOnMouseButtonDoubleClick OnMouseButtonDoubleClickDelegate;

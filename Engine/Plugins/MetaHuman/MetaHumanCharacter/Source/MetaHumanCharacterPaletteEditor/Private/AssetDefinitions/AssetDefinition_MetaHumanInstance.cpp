@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetDefinitions/AssetDefinition_MetaHumanCharacterInstance.h"
+#include "AssetDefinitions/AssetDefinition_MetaHumanInstance.h"
 
 #include "ReplaceItemDialog.h"
 
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
 #include "MetaHumanInstanceActorFactory.h"
 
@@ -15,32 +15,32 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPalette"
 
-FText UAssetDefinition_MetaHumanCharacterInstance::GetAssetDisplayName() const
+FText UAssetDefinition_MetaHumanInstance::GetAssetDisplayName() const
 {
-	return LOCTEXT("MetaHumanCharacterInstanceDisplayName", "MetaHuman Character Instance");
+	return LOCTEXT("MetaHumanInstanceDisplayName", "MetaHuman Instance");
 }
 
-FLinearColor UAssetDefinition_MetaHumanCharacterInstance::GetAssetColor() const
+FLinearColor UAssetDefinition_MetaHumanInstance::GetAssetColor() const
 {
 	return FColor::Orange;
 }
 
-TSoftClassPtr<UObject> UAssetDefinition_MetaHumanCharacterInstance::GetAssetClass() const
+TSoftClassPtr<UObject> UAssetDefinition_MetaHumanInstance::GetAssetClass() const
 {
-	return UMetaHumanCharacterInstance::StaticClass();
+	return UMetaHumanInstance::StaticClass();
 }
 
-TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanCharacterInstance::GetAssetCategories() const
+TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanInstance::GetAssetCategories() const
 {
 	static const FAssetCategoryPath Categories[] = { FAssetCategoryPath{ LOCTEXT("MetaHumanAssetCategoryPath", "MetaHuman") } };
 	return Categories;
 }
 
-EAssetCommandResult UAssetDefinition_MetaHumanCharacterInstance::OpenAssets(const FAssetOpenArgs& InOpenArgs) const
+EAssetCommandResult UAssetDefinition_MetaHumanInstance::OpenAssets(const FAssetOpenArgs& InOpenArgs) const
 {
 	EAssetCommandResult HandleResult = EAssetCommandResult::Unhandled;
 
-	for (UMetaHumanCharacterInstance* Instance : InOpenArgs.LoadObjects<UMetaHumanCharacterInstance>())
+	for (UMetaHumanInstance* Instance : InOpenArgs.LoadObjects<UMetaHumanInstance>())
 	{
 		if (Instance->GetMetaHumanCollection() != nullptr)
 		{
@@ -70,7 +70,7 @@ void ExecutePlaceInLevel(const FToolMenuContext& InContext)
 		return;
 	}
 
-	TArray<UMetaHumanCharacterInstance*> Instances = Context->LoadSelectedObjects<UMetaHumanCharacterInstance>();
+	TArray<UMetaHumanInstance*> Instances = Context->LoadSelectedObjects<UMetaHumanInstance>();
 	if (Instances.Num() == 0)
 	{
 		// Nothing to do
@@ -86,7 +86,7 @@ void ExecutePlaceInLevel(const FToolMenuContext& InContext)
 	while (Instances.Num() > 0)
 	{
 		const int32 Index = FMath::RandRange(0, Instances.Num() - 1);
-		const UMetaHumanCharacterInstance* Instance = Instances[Index];
+		const UMetaHumanInstance* Instance = Instances[Index];
 
 		// Place the actors near the origin for now. 
 		//
@@ -112,7 +112,7 @@ static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::
 			[]()
 			{
 				FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
-				UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UMetaHumanCharacterInstance::StaticClass());
+				UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UMetaHumanInstance::StaticClass());
 
 				FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
 				Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
@@ -126,7 +126,7 @@ static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::
 
 							FToolUIAction UIAction;
 							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecutePlaceInLevel);
-							InSection.AddMenuEntry("MetaHumanCharacterInstance_ExecutePlaceInLevel", Label, ToolTip, Icon, UIAction);
+							InSection.AddMenuEntry("MetaHumanInstance_ExecutePlaceInLevel", Label, ToolTip, Icon, UIAction);
 						}
 
 						// Replace Item
@@ -141,9 +141,9 @@ static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::
 								{
 									const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
 									check(Context);
-									UE::MetaHuman::OpenReplaceItemDialog(Context->LoadSelectedObjects<UMetaHumanCharacterInstance>());
+									UE::MetaHuman::OpenReplaceItemDialog(Context->LoadSelectedObjects<UMetaHumanInstance>());
 								});
-							InSection.AddMenuEntry("MetaHumanCharacterInstance_ExecuteReplaceItem", Label, ToolTip, Icon, UIAction);
+							InSection.AddMenuEntry("MetaHumanInstance_ExecuteReplaceItem", Label, ToolTip, Icon, UIAction);
 						}
 					}));
 			}));

@@ -2,7 +2,7 @@
 
 #include "Widgets/SCollectionItemTileView.h"
 
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"

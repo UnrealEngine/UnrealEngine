@@ -24,7 +24,7 @@ struct FMetaHumanCharacterGeneratedAssets;
 class ITargetPlatform;
 class UControlRigBlueprint;
 class UMetaHumanCharacterEditorPipelineSpecification;
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 class UTexture2D;
 
 namespace UE::MetaHuman
@@ -501,7 +501,7 @@ public:
 		const FOnUnpackComplete& OnComplete) const override;
 
 	virtual bool TryUnpackInstanceAssets(
-		TNotNull<UMetaHumanCharacterInstance*> Instance,
+		TNotNull<UMetaHumanInstance*> Instance,
 		FInstancedStruct& AssemblyOutput,
 		TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
 		const FString& TargetFolder) const override;

@@ -1942,7 +1942,7 @@ private:
 	static void UpdatePhysicsAssetFromBodyState(TNotNull<UPhysicsAsset*> InPhysicsAsset, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState);
 
 	/**
-	 * Called on character instance updated. Updates head and body hidden face maps and materials
+	 * Called on instance updated. Updates head and body hidden face maps and materials
 	 */
 	void OnCharacterInstanceUpdated(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
@@ -2003,7 +2003,7 @@ private:
 	// Skin Tone Texture created from FaceTextureSynthesizer used in UI skin tone picker
 	TWeakObjectPtr<class UTexture2D> SkinToneTexture;
 
-	// Delegate handle for character instance update
+	// Delegate handle for instance update
 	FDelegateHandle CharacterInstanceUpdatedDelegateHandle;
 
 	// Cached archetype meshes imported from DNA

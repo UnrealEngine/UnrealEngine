@@ -8,10 +8,10 @@
 
 #include "MetaHumanCharacterActorInterface.generated.h"
 
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 
 /**
- * Interface for actors that can be initialized from a UMetaHumanCharacterInstance.
+ * Interface for actors that can be initialized from a UMetaHumanInstance.
  *
  * An actor implementing this interface can be used as a preview actor in the Collection editor.
  */
@@ -26,7 +26,7 @@ class METAHUMANCHARACTERPALETTE_API IMetaHumanCharacterActorInterface
 	GENERATED_BODY()
 
 public:
-	/** Initializes the actor from the given Character Instance */
+	/** Initializes the actor from the given Instance */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, CallInEditor, Category = "MetaHuman|Character")
-	void SetCharacterInstance(UMetaHumanCharacterInstance* CharacterInstance);
+	void SetCharacterInstance(UMetaHumanInstance* CharacterInstance);
 };

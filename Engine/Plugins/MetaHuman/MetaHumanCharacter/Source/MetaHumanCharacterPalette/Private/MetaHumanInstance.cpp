@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 
 #include "MetaHumanCharacterPaletteLog.h"
 #include "MetaHumanCollection.h"
@@ -14,7 +14,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 
-void UMetaHumanCharacterInstance::Assemble(
+void UMetaHumanInstance::Assemble(
 	const FMetaHumanCharacterAssembled& OnAssembled,
 	const FMetaHumanCharacterAssembledNative& OnAssembledNative)
 {
@@ -206,27 +206,27 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	check(AssemblyResult.IsSet());
 }
 
-void UMetaHumanCharacterInstance::Assemble(const FMetaHumanCharacterAssembled& OnAssembled)
+void UMetaHumanInstance::Assemble(const FMetaHumanCharacterAssembled& OnAssembled)
 {
 	Assemble(OnAssembled, FMetaHumanCharacterAssembledNative());
 }
 
-void UMetaHumanCharacterInstance::Assemble(const FMetaHumanCharacterAssembledNative& OnAssembledNative)
+void UMetaHumanInstance::Assemble(const FMetaHumanCharacterAssembledNative& OnAssembledNative)
 {
 	Assemble(FMetaHumanCharacterAssembled(), OnAssembledNative);
 }
 
-void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled)
+void UMetaHumanInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled)
 {
 	Assemble(OnAssembled);
 }
 
-void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembledNative& OnAssembledNative)
+void UMetaHumanInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembledNative& OnAssembledNative)
 {
 	Assemble(OnAssembledNative);
 }
 
-void UMetaHumanCharacterInstance::Assemble(
+void UMetaHumanInstance::Assemble(
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	const FMetaHumanCharacterAssembled& OnAssembled,
 	const FMetaHumanCharacterAssembledNative& OnAssembledNative)
@@ -234,12 +234,12 @@ void UMetaHumanCharacterInstance::Assemble(
 	Assemble(OnAssembled, OnAssembledNative);
 }
 
-const FInstancedStruct& UMetaHumanCharacterInstance::GetAssemblyOutput() const
+const FInstancedStruct& UMetaHumanInstance::GetAssemblyOutput() const
 {
 	return AssemblyOutput;
 }
 
-void UMetaHumanCharacterInstance::ClearAssemblyOutput()
+void UMetaHumanInstance::ClearAssemblyOutput()
 {
 	AssemblyOutput.Reset();
 	PostAssemblyParametersFromPipeline.Edit().Empty();
@@ -253,7 +253,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void UMetaHumanCharacterInstance::SetMetaHumanCollection(UMetaHumanCollection* InCollection)
+void UMetaHumanInstance::SetMetaHumanCollection(UMetaHumanCollection* InCollection)
 {
 	if (Collection == InCollection)
 	{
@@ -270,12 +270,12 @@ void UMetaHumanCharacterInstance::SetMetaHumanCollection(UMetaHumanCollection* I
 	Collection = InCollection;
 }
 
-UMetaHumanCollection* UMetaHumanCharacterInstance::GetMetaHumanCollection() const
+UMetaHumanCollection* UMetaHumanInstance::GetMetaHumanCollection() const
 {
 	return Collection;
 }
 
-void UMetaHumanCharacterInstance::CopyContentsFrom(TNotNull<const UMetaHumanCharacterInstance*> Other)
+void UMetaHumanInstance::CopyContentsFrom(TNotNull<const UMetaHumanInstance*> Other)
 {
 	ClearAssemblyOutput();
 	
@@ -297,12 +297,12 @@ void UMetaHumanCharacterInstance::CopyContentsFrom(TNotNull<const UMetaHumanChar
 	SlotSelections = Other->SlotSelections;
 }
 
-void UMetaHumanCharacterInstance::SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
+void UMetaHumanInstance::SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
 {
 	SetSingleSlotSelection(FMetaHumanPaletteItemPath::Collection, SlotName, ItemKey);
 }
 
-void UMetaHumanCharacterInstance::SetSingleSlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
+void UMetaHumanInstance::SetSingleSlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
 {
 	// This is not the most efficient implementation, but it is very simple and this is not a 
 	// performance critical function.
@@ -321,7 +321,7 @@ void UMetaHumanCharacterInstance::SetSingleSlotSelection(const FMetaHumanPalette
 	}
 }
 
-bool UMetaHumanCharacterInstance::TryAddSlotSelection(const FMetaHumanPipelineSlotSelection& Selection)
+bool UMetaHumanInstance::TryAddSlotSelection(const FMetaHumanPipelineSlotSelection& Selection)
 {
 	// TODO: Validation
 
@@ -333,17 +333,17 @@ bool UMetaHumanCharacterInstance::TryAddSlotSelection(const FMetaHumanPipelineSl
 	return true;
 }
 
-bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(FName SlotName, FMetaHumanPaletteItemKey& OutItemKey) const
+bool UMetaHumanInstance::TryGetAnySlotSelection(FName SlotName, FMetaHumanPaletteItemKey& OutItemKey) const
 {
 	return TryGetAnySlotSelection(SlotSelections, FMetaHumanPaletteItemPath::Collection, SlotName, OutItemKey);
 }
 
-bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, FMetaHumanPaletteItemKey& OutItemKey) const
+bool UMetaHumanInstance::TryGetAnySlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, FMetaHumanPaletteItemKey& OutItemKey) const
 {
 	return TryGetAnySlotSelection(SlotSelections, ParentItemPath, SlotName, OutItemKey);
 }
 
-bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
+bool UMetaHumanInstance::TryGetAnySlotSelection(
 	TConstArrayView<FMetaHumanPipelineSlotSelectionData> SlotSelections, 
 	FName SlotName, 
 	FMetaHumanPaletteItemKey& OutItemKey)
@@ -351,7 +351,7 @@ bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
 	return TryGetAnySlotSelection(SlotSelections, FMetaHumanPaletteItemPath::Collection, SlotName, OutItemKey);
 }
 
-bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
+bool UMetaHumanInstance::TryGetAnySlotSelection(
 	TConstArrayView<FMetaHumanPipelineSlotSelectionData> SlotSelections, 
 	const FMetaHumanPaletteItemPath& ParentItemPath, 
 	FName SlotName, 
@@ -375,7 +375,7 @@ bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
 	return true;
 }
 
-bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
+bool UMetaHumanInstance::TryGetAnySlotSelection(
 	TConstArrayView<FMetaHumanPipelineSlotSelection> SlotSelections, 
 	FName SlotName, 
 	FMetaHumanPaletteItemKey& OutItemKey)
@@ -383,7 +383,7 @@ bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
 	return TryGetAnySlotSelection(SlotSelections, FMetaHumanPaletteItemPath(), SlotName, OutItemKey);
 }
 
-bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
+bool UMetaHumanInstance::TryGetAnySlotSelection(
 	TConstArrayView<FMetaHumanPipelineSlotSelection> SlotSelections, 
 	const FMetaHumanPaletteItemPath& ParentItemPath, 
 	FName SlotName, 
@@ -407,7 +407,7 @@ bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
 	return true;
 }
 
-bool UMetaHumanCharacterInstance::ContainsSlotSelection(const FMetaHumanPipelineSlotSelection& Selection) const
+bool UMetaHumanInstance::ContainsSlotSelection(const FMetaHumanPipelineSlotSelection& Selection) const
 {
 	return SlotSelections.ContainsByPredicate(
 		[&Selection](const FMetaHumanPipelineSlotSelectionData& Element)
@@ -416,7 +416,7 @@ bool UMetaHumanCharacterInstance::ContainsSlotSelection(const FMetaHumanPipeline
 		});
 }
 
-bool UMetaHumanCharacterInstance::TryRemoveSlotSelection(const FMetaHumanPipelineSlotSelection& Selection)
+bool UMetaHumanInstance::TryRemoveSlotSelection(const FMetaHumanPipelineSlotSelection& Selection)
 {
 	const int32 Index = SlotSelections.IndexOfByPredicate(
 		[&Selection](const FMetaHumanPipelineSlotSelectionData& Element)
@@ -433,12 +433,12 @@ bool UMetaHumanCharacterInstance::TryRemoveSlotSelection(const FMetaHumanPipelin
 	return true;
 }
 
-const TArray<FMetaHumanPipelineSlotSelectionData>& UMetaHumanCharacterInstance::GetSlotSelectionData() const
+const TArray<FMetaHumanPipelineSlotSelectionData>& UMetaHumanInstance::GetSlotSelectionData() const
 {
 	return SlotSelections;
 }
 
-TArray<FMetaHumanPinnedSlotSelection> UMetaHumanCharacterInstance::ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior UnusedSlotBehavior) const
+TArray<FMetaHumanPinnedSlotSelection> UMetaHumanInstance::ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior UnusedSlotBehavior) const
 {
 	TArray<FMetaHumanPinnedSlotSelection> Result;
 	Result.Reserve(SlotSelections.Num());
@@ -488,12 +488,12 @@ TArray<FMetaHumanPinnedSlotSelection> UMetaHumanCharacterInstance::ToPinnedSlotS
 	return Result;
 }
 
-TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstance::GetAssemblyInstanceParameters() const
+TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanInstance::GetAssemblyInstanceParameters() const
 {
 	return GetPostAssemblyParameters();
 }
 
-TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstance::GetAssemblyParameters() const
+TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanInstance::GetAssemblyParameters() const
 {
 	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> Result;
 
@@ -535,7 +535,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return Result;
 }
 
-TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstance::GetPostAssemblyParameters() const
+TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanInstance::GetPostAssemblyParameters() const
 {
 	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> Result;
 	
@@ -550,7 +550,7 @@ TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstan
 	return Result;
 }
 
-TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstance::GetOverriddenInstanceParameters() const
+TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanInstance::GetOverriddenInstanceParameters() const
 {
 	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> Result = OverriddenInstanceParameters;
 	
@@ -562,7 +562,7 @@ TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstan
 	return Result;
 }
 
-FInstancedPropertyBag UMetaHumanCharacterInstance::GetCurrentInstanceParametersForItem(const FMetaHumanPaletteItemPath& ItemPath) const
+FInstancedPropertyBag UMetaHumanInstance::GetCurrentInstanceParametersForItem(const FMetaHumanPaletteItemPath& ItemPath) const
 {
 	if (!Collection)
 	{
@@ -618,7 +618,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return Result;
 }
 
-EMetaHumanInstanceParameterOverrideResult UMetaHumanCharacterInstance::OverrideInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& NewParameters)
+EMetaHumanInstanceParameterOverrideResult UMetaHumanInstance::OverrideInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& NewParameters)
 {
 	EMetaHumanInstanceParameterOverrideResult Result = EMetaHumanInstanceParameterOverrideResult::NoParametersWereModified;
 
@@ -826,13 +826,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return Result;
 }
 
-void UMetaHumanCharacterInstance::ClearAllOverriddenInstanceParameters()
+void UMetaHumanInstance::ClearAllOverriddenInstanceParameters()
 {
 	OverriddenInstanceParameters.Reset();
 	OverriddenCollectionInstanceParameters.Reset();
 }
 
-void UMetaHumanCharacterInstance::ClearOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath)
+void UMetaHumanInstance::ClearOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath)
 {
 	if (ItemPath == FMetaHumanPaletteItemPath::Collection)
 	{
@@ -845,7 +845,7 @@ void UMetaHumanCharacterInstance::ClearOverriddenInstanceParameters(const FMetaH
 }
 
 #if WITH_EDITOR
-bool UMetaHumanCharacterInstance::TryUnpack(const FString& TargetFolder)
+bool UMetaHumanInstance::TryUnpack(const FString& TargetFolder)
 {
 	if (!Collection)
 	{
@@ -861,21 +861,21 @@ bool UMetaHumanCharacterInstance::TryUnpack(const FString& TargetFolder)
 	return Pipeline->TryUnpackInstanceAssets(this, AssemblyOutput, AssemblyAssetMetadata, TargetFolder);
 }
 
-void UMetaHumanCharacterInstance::PostLoad()
+void UMetaHumanInstance::PostLoad()
 {
 	Super::PostLoad();
 
 	RemoveStaleOverriddenInstanceParameters();
 }
 
-void UMetaHumanCharacterInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
+void UMetaHumanInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 
 	RemoveStaleOverriddenInstanceParameters();
 }
 
-void UMetaHumanCharacterInstance::RemoveStaleOverriddenInstanceParameters()
+void UMetaHumanInstance::RemoveStaleOverriddenInstanceParameters()
 {
 	if (!Collection)
 	{
@@ -902,7 +902,7 @@ void UMetaHumanCharacterInstance::RemoveStaleOverriddenInstanceParameters()
 }
 #endif // WITH_EDITOR
 
-EMetaHumanInstanceParameterOverrideResult UMetaHumanCharacterInstance::ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const
+EMetaHumanInstanceParameterOverrideResult UMetaHumanInstance::ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const
 {
 	const FInstancedPropertyBag* OverriddenParameters = ItemPath.IsEmpty() ? &OverriddenCollectionInstanceParameters : OverriddenInstanceParameters.Find(ItemPath);
 
@@ -959,12 +959,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return EMetaHumanInstanceParameterOverrideResult::PostAssemblyParametersWereModified;
 }
 
-void UMetaHumanCharacterInstance::RegisterOnInstanceUpdated(const FMetaHumanCharacterInstanceUpdated_Unicast& Delegate)
+void UMetaHumanInstance::RegisterOnInstanceUpdated(const FMetaHumanCharacterInstanceUpdated_Unicast& Delegate)
 {
 	OnInstanceUpdated.Add(Delegate);
 }
 
-void UMetaHumanCharacterInstance::UnregisterOnInstanceUpdated(UObject* Object)
+void UMetaHumanInstance::UnregisterOnInstanceUpdated(UObject* Object)
 {
 	OnInstanceUpdated.RemoveAll(Object);
 }

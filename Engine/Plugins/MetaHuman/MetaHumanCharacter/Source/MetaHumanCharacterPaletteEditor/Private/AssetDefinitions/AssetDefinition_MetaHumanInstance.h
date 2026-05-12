@@ -4,10 +4,10 @@
 
 #include "AssetDefinitionDefault.h"
 
-#include "AssetDefinition_MetaHumanCharacterInstance.generated.h"
+#include "AssetDefinition_MetaHumanInstance.generated.h"
 
 UCLASS()
-class UAssetDefinition_MetaHumanCharacterInstance : public UAssetDefinitionDefault
+class UAssetDefinition_MetaHumanInstance : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 

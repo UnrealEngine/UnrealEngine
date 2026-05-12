@@ -20,7 +20,7 @@
 
 class AActor;
 class ITargetPlatform;
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 class UMetaHumanCharacterPalette;
 
 USTRUCT()

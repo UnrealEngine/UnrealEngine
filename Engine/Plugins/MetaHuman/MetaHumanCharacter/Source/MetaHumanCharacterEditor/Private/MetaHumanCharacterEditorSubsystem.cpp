@@ -15,7 +15,7 @@
 #include "Subsystem/MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterSkelMeshUtils.h"
 #include "MetaHumanRigEvaluatedState.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterThumbnailRenderer.h"
@@ -6870,7 +6870,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TargetCollection->RemoveAllItemsForSlot(SlotName);
 	}
 	// Remove all existing selections from Target instance.
-	TNotNull<UMetaHumanCharacterInstance*> TargetInstance = TargetCollection->GetMutableDefaultInstance();
+	TNotNull<UMetaHumanInstance*> TargetInstance = TargetCollection->GetMutableDefaultInstance();
 	TArray<FMetaHumanPipelineSlotSelectionData> ExistingSlotSelections = TargetInstance->GetSlotSelectionData();
 	for (const FMetaHumanPipelineSlotSelectionData& ExistingSelection : ExistingSlotSelections)
 	{
@@ -6923,7 +6923,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	}
 
 	// Copy over all selections from Source instance.
-	TNotNull<const UMetaHumanCharacterInstance*> SourceInstance = SourceCollection->GetDefaultInstance();
+	TNotNull<const UMetaHumanInstance*> SourceInstance = SourceCollection->GetDefaultInstance();
 	for (const FMetaHumanPipelineSlotSelectionData& SourceSelectionData : SourceInstance->GetSlotSelectionData())
 	{
 		if (SourceSelectionData.Selection.SlotName != UE::MetaHuman::CharacterPipelineSlots::Character)

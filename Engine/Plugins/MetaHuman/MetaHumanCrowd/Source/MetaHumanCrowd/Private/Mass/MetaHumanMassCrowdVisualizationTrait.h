@@ -8,7 +8,7 @@
 
 #define UE_API METAHUMANCROWD_API
 
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 
 UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories, meta=(DisplayName="MetaHuman Crowd Visualization"))
 class UMetaHumanMassCrowdVisualizationTrait : public UMassVisualizationTrait
@@ -17,7 +17,7 @@ class UMetaHumanMassCrowdVisualizationTrait : public UMassVisualizationTrait
 public:
 	/** MetaHuman Instance descriptions to use. Entities will be assigned an instance to use for their appearance */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
-	TArray<TObjectPtr<UMetaHumanCharacterInstance>> CharacterInstances;
+	TArray<TObjectPtr<UMetaHumanInstance>> CharacterInstances;
 
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides;

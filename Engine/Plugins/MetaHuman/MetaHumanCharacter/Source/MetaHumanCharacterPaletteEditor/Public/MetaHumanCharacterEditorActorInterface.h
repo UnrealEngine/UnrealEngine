@@ -9,7 +9,7 @@
 
 class UMaterialInterface;
 class UMetaHumanCharacter;
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 class USkeletalMesh;
 
 UENUM(BlueprintType)
@@ -84,7 +84,7 @@ public:
 	 * 	component and assign InFaceLODMapping to it. See AMetaHumanCharacterEditorActor for reference.
 	 */
 	virtual void InitializeMetaHumanCharacterEditorActor(
-		TNotNull<const UMetaHumanCharacterInstance*> InCharacterInstance,
+		TNotNull<const UMetaHumanInstance*> InCharacterInstance,
 		TNotNull<UMetaHumanCharacter*> InCharacter,
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,

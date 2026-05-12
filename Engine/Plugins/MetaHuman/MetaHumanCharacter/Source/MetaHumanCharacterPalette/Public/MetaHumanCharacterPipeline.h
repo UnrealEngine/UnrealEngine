@@ -23,7 +23,7 @@
 class AActor;
 struct FMetaHumanPinnedSlotSelection;
 class UMetaHumanCharacterEditorPipeline;
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 class UMetaHumanCharacterPipelineSpecification;
 class UScriptStruct;
 
@@ -48,7 +48,7 @@ enum class EMetaHumanCharacterPaletteBuildQuality : uint8
  * factors, so users must always refer to the Parameter Output from the latest assembly to see what
  * parameters are available and the context that should be passed when setting them.
  * 
- * See the Instance Parameter functions on UMetaHumanCharacterInstance for more info.
+ * See the Instance Parameter functions on UMetaHumanInstance for more info.
  */
 USTRUCT()
 struct FMetaHumanInstanceParameterOutput
@@ -72,7 +72,7 @@ struct FMetaHumanInstanceParameterOutput
 };
 
 /**
- * The result of assembling a Character Instance using a Collection.
+ * The result of assembling an Instance using a Collection.
  */
 USTRUCT()
 struct FMetaHumanAssemblyOutput
@@ -125,13 +125,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 /**
- * A Pipeline contains the functionality for building a Palette and assembling Character Instances
+ * A Pipeline contains the functionality for building a Palette and assembling Instances
  * from it.
  * 
  * Each Pipeline owns an Editor Pipeline that provides its editor-only functionality, such as 
  * building the Palette.
  * 
- * The Pipeline itself is responsible for assembling Character Instances, so this can be done
+ * The Pipeline itself is responsible for assembling Instances, so this can be done
  * either in editor or in a cooked build.
  */
 UCLASS(Abstract, MinimalAPI)

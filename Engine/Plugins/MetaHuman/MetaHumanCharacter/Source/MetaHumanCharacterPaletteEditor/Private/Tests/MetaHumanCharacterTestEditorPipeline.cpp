@@ -20,7 +20,7 @@ bool UMetaHumanCharacterTestEditorPipeline::CanBuild() const
 }
 
 bool UMetaHumanCharacterTestEditorPipeline::TryUnpackInstanceAssets(
-	TNotNull<UMetaHumanCharacterInstance*> Instance,
+	TNotNull<UMetaHumanInstance*> Instance,
 	FInstancedStruct& AssemblyOutput,
 	TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
 	const FString& TargetFolder) const

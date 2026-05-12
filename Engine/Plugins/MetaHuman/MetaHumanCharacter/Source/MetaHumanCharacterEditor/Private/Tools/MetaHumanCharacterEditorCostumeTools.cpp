@@ -5,7 +5,7 @@
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanWardrobeItem.h"
@@ -96,7 +96,7 @@ void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
 	TArray<TObjectPtr<UMetaHumanCharacterEditorCostumeItem>>& CostumeItems = PropertyObject->CostumeItems;
 	CostumeItems.Reset();
 
-	TNotNull<const UMetaHumanCharacterInstance*> MetaHumanInstance = PropertyObject->Collection->GetDefaultInstance();
+	TNotNull<const UMetaHumanInstance*> MetaHumanInstance = PropertyObject->Collection->GetDefaultInstance();
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections = MetaHumanInstance->GetSlotSelectionData();
 	for (const FMetaHumanPipelineSlotSelectionData& SlotSelection : SlotSelections)
 	{

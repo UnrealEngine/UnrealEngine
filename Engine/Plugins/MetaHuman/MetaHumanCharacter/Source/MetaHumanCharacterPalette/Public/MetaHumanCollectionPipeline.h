@@ -85,7 +85,7 @@ public:
 		FInstancedStruct& InOutCollectionAssemblyOutput) const;
 
 	/**
-	 * Returns an actor class that supports Character Instances targeting this pipeline.
+	 * Returns an actor class that supports Instances targeting this pipeline.
 	 *
 	 * The returned class must implement IMetaHumanCharacterActorInterface.
 	 *

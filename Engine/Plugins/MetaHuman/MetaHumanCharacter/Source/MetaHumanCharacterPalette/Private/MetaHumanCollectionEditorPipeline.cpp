@@ -329,7 +329,7 @@ UBlueprint* UMetaHumanCollectionEditorPipeline::WriteActorBlueprint(const FWrite
 	return nullptr;
 }
 
-bool UMetaHumanCollectionEditorPipeline::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
+bool UMetaHumanCollectionEditorPipeline::UpdateActorBlueprint(const UMetaHumanInstance* InCharacterInstance, UBlueprint* InBlueprint) const
 {
 	return false;
 }

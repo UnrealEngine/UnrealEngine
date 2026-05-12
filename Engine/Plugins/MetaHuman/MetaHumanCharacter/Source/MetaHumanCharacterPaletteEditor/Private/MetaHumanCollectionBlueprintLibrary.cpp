@@ -2,7 +2,7 @@
 
 #include "MetaHumanCollectionBlueprintLibrary.h"
 
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
 
 #include "Logging/StructuredLog.h"
@@ -25,7 +25,7 @@ namespace UE::MetaHuman::Private
 	{
 		if (!InInstanceParam.Instance.IsValid())
 		{
-			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "GetInstanceParam called with invalid character instance");
+			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "GetInstanceParam called with invalid instance");
 			return false;
 		}
 
@@ -35,7 +35,7 @@ namespace UE::MetaHuman::Private
 		{
 			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor,
 					  Error,
-					  "Failed to find parameters for item '{Item}' in character instance '{Instance}'",
+					  "Failed to find parameters for item '{Item}' in instance '{Instance}'",
 					  InInstanceParam.ItemPath.ToDebugString(),
 					  InInstanceParam.Instance->GetPathName());
 			return false;
@@ -49,7 +49,7 @@ namespace UE::MetaHuman::Private
 			const EPropertyBagResult Error = Result.GetError();
 			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor,
 					  Error,
-					  "Failed to get '{Param}' of type '{Type}' for item '{Item}' in character instance '{Instance}: {Error}'",
+					  "Failed to get '{Param}' of type '{Type}' for item '{Item}' in instance '{Instance}: {Error}'",
 					  InInstanceParam.Name.ToString(),
 					  UEnum::GetDisplayValueAsText(InInstanceParam.Type).ToString(),
 					  InInstanceParam.ItemPath.ToDebugString(),
@@ -64,7 +64,7 @@ namespace UE::MetaHuman::Private
 	}
 
 	/**
-	 * @brief Template function to set a value of an instance parameter to a property bag and apply it back to the character instance
+	 * @brief Template function to set a value of an instance parameter to a property bag and apply it back to the instance
 	 * 
 	 * @param InInstanceParam The instance parameter to set the value for
 	 * @param InValue The value to be set
@@ -76,7 +76,7 @@ namespace UE::MetaHuman::Private
 	{
 		if (!InInstanceParam.Instance.IsValid())
 		{
-			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "SetInstanceParam called with invalid character instance");
+			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "SetInstanceParam called with invalid instance");
 			return false;
 		}
 
@@ -86,7 +86,7 @@ namespace UE::MetaHuman::Private
 		{
 			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor,
 					  Error,
-					  "Failed to find parameters for item '{Item}' in character instance '{Instance}'",
+					  "Failed to find parameters for item '{Item}' in instance '{Instance}'",
 					  InInstanceParam.ItemPath.ToDebugString(),
 					  InInstanceParam.Instance->GetPathName());
 			return false;
@@ -100,7 +100,7 @@ namespace UE::MetaHuman::Private
 		{
 			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor,
 					  Error,
-					  "Failed to set '{Param}' of type '{Type}' for item '{Item}' in character instance '{Instance}: {Error}'",
+					  "Failed to set '{Param}' of type '{Type}' for item '{Item}' in instance '{Instance}: {Error}'",
 					  InInstanceParam.Name.ToString(),
 					  UEnum::GetDisplayValueAsText(InInstanceParam.Type).ToString(),
 					  InInstanceParam.ItemPath.ToDebugString(),
@@ -183,11 +183,11 @@ FMetaHumanPaletteItemPath UMetaHumanPipelineSlotSelectionBlueprintLibrary::GetSe
 	return InSlotSelection.GetSelectedItemPath();
 }
 
-TArray<FMetaHumanCharacterInstanceParameter> UMetaHumanCharacterInstanceBlueprintLibrary::GetInstanceParameters(UMetaHumanCharacterInstance* InInstance, const FMetaHumanPaletteItemPath& ItemPath)
+TArray<FMetaHumanCharacterInstanceParameter> UMetaHumanCharacterInstanceBlueprintLibrary::GetInstanceParameters(UMetaHumanInstance* InInstance, const FMetaHumanPaletteItemPath& ItemPath)
 {
 	if (!IsValid(InInstance))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "GetInstanceParameters called with an invalid character instance");
+		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "GetInstanceParameters called with an invalid instance");
 		return {};
 	}
 	
@@ -196,7 +196,7 @@ TArray<FMetaHumanCharacterInstanceParameter> UMetaHumanCharacterInstanceBlueprin
 	if (!InstanceParametersBag.IsValid())
 	{
 		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor,
-				  Error, "Failed to find parameters for item '{Item}' in character instance '{Instance}'",
+				  Error, "Failed to find parameters for item '{Item}' in instance '{Instance}'",
 				  ItemPath.ToDebugString(),
 				  InInstance->GetPathName());
 		return {};

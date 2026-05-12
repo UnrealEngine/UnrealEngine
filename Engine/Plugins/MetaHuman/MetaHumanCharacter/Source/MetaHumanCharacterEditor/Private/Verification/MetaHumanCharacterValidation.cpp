@@ -12,7 +12,7 @@
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCollection.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterEditorSettings.h"

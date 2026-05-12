@@ -94,9 +94,9 @@ struct FMetaHumanCharacterInstanceParameter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parameters")
 	FMetaHumanPaletteItemPath ItemPath;
 
-	// Pointer back to the character instance this parameter represents
+	// Pointer back to the instance this parameter represents
 	UPROPERTY()
-	TWeakObjectPtr<class UMetaHumanCharacterInstance> Instance;
+	TWeakObjectPtr<class UMetaHumanInstance> Instance;
 };
 
 /**
@@ -143,7 +143,7 @@ public:
 };
 
 /**
- * @brief Exposes blueprint functions to operate on UMetaHumanCharacterInstance
+ * @brief Exposes blueprint functions to operate on UMetaHumanInstance
  * 
  * This can be used to add functions that are only needed for the scripting interface.
  * The main use right now is to provide a way to get and set instance parameters since
@@ -160,5 +160,5 @@ public:
 	 * @brief Gets the list of all instance parameters for a given item
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Parameters", meta = (ScriptMethod))
-	static TArray<FMetaHumanCharacterInstanceParameter> GetInstanceParameters(class UMetaHumanCharacterInstance* InInstance, const FMetaHumanPaletteItemPath& ItemPath);
+	static TArray<FMetaHumanCharacterInstanceParameter> GetInstanceParameters(class UMetaHumanInstance* InInstance, const FMetaHumanPaletteItemPath& ItemPath);
 };

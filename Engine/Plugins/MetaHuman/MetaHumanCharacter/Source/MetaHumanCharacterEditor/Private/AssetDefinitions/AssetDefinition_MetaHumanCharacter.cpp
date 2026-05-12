@@ -9,7 +9,7 @@
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCollection.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
@@ -129,7 +129,7 @@ namespace MenuExtension_MetaHumanCharacter
 							continue;
 						}
 
-						TNotNull<const UMetaHumanCharacterInstance*> Instance = Collection->GetDefaultInstance();
+						TNotNull<const UMetaHumanInstance*> Instance = Collection->GetDefaultInstance();
 						const FMetaHumanPaletteItemKey PaletteItemKey = Item.GetItemKey();
 
 						const FMetaHumanPipelineSlotSelection SlotSelection{ Item.SlotName, PaletteItemKey };

@@ -25,7 +25,7 @@
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCollectionPipeline.h"
@@ -1404,8 +1404,8 @@ bool FMetaHumanInitializeFromPresetTest::RunTest(const FString& InParams)
 
 	UTEST_EQUAL("Mutable collection items", TargetItems.Num(), PresetItems.Num());
 
-	TNotNull<UMetaHumanCharacterInstance*> TargetInstance = TargetCollection->GetMutableDefaultInstance();
-	TNotNull<const UMetaHumanCharacterInstance*> PresetInstance = PresetCollection->GetMutableDefaultInstance();
+	TNotNull<UMetaHumanInstance*> TargetInstance = TargetCollection->GetMutableDefaultInstance();
+	TNotNull<const UMetaHumanInstance*> PresetInstance = PresetCollection->GetMutableDefaultInstance();
 	for (int32 ItemIndex = 0; ItemIndex < PresetItems.Num(); ItemIndex++)
 	{
 		const FMetaHumanCharacterPaletteItem& PresetItem = PresetItems[ItemIndex];

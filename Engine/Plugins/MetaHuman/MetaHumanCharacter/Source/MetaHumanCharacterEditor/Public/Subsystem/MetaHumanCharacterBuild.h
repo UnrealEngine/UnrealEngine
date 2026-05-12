@@ -12,7 +12,7 @@
 #include "Templates/Function.h"
 #include "UObject/SoftObjectPtr.h"
 #include "SkelMeshDNAUtils.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 
 #include "MetaHumanCharacterBuild.generated.h"
 
@@ -109,7 +109,7 @@ public:
 	UE_API virtual TArray<UObject*> GetRootObjects(const FMetaHumanCharacterEditorBuildParameters& BuildParameters) const;
 
 	/** Called after dependencies are duplicated, allowing extenders to perform custom modifications. */
-	UE_API virtual void PostDuplicateDependencies(const FString& AssetBuildPath, TNotNull<UMetaHumanCharacterInstance*> CharacterInstance);
+	UE_API virtual void PostDuplicateDependencies(const FString& AssetBuildPath, TNotNull<UMetaHumanInstance*> CharacterInstance);
 };
 
 namespace UE::MetaHuman

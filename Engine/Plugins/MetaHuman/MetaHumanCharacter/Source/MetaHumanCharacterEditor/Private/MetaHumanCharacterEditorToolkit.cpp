@@ -43,7 +43,7 @@
 #include "MetaHumanCharacterEditorUILayer.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
 #include "MetaHumanCharacterEnvironmentLightRig.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCollection.h"

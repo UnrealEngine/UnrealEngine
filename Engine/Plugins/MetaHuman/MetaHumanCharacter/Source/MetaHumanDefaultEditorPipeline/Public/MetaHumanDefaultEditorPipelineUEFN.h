@@ -20,7 +20,7 @@ public:
 	virtual void EndCharacterEditorAssemble(TNotNull<class UMetaHumanCollection*> InCollection) override;
 
 	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const override;
-	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
+	virtual bool UpdateActorBlueprint(const UMetaHumanInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
 	//~End UMetaHumanCollectionEditorPipeline interface
 
 public:

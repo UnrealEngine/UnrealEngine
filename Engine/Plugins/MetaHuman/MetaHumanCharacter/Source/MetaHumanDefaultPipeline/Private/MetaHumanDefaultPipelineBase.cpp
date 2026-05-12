@@ -5,7 +5,7 @@
 #include "Item/MetaHumanGroomPipeline.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
 
@@ -192,7 +192,7 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(const FAssembleCollection
 	{
 		const FName SlotName = UE::MetaHuman::CharacterPipelineSlots::Character;
 		
-		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, SlotName, SelectedCharacterItem))
+		if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, SlotName, SelectedCharacterItem))
 		{
 			const FMetaHumanPipelineBuiltData* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(FMetaHumanPaletteItemPath(SelectedCharacterItem));
 
@@ -217,7 +217,7 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(const FAssembleCollection
 		check(AssemblyStruct.FaceMesh);
 
 		FMetaHumanPaletteItemKey ItemKey;
-		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, SlotName, ItemKey))
+		if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, SlotName, ItemKey))
 		{
 			const FMetaHumanPaletteItemPath ItemPath(ItemKey);
 			if (BuildOutput.PaletteBuiltData.ItemBuiltData.View().Contains(ItemPath))
@@ -298,7 +298,7 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(const FAssembleCollection
 			{
 				FMetaHumanPaletteItemKey ItemKey;
 
-				if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, ItemKey))
+				if (UMetaHumanInstance::TryGetAnySlotSelection(SlotSelections, SlotName, ItemKey))
 				{
 					ItemKeys.Add(ItemKey);
 				}

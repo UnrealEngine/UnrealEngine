@@ -10,7 +10,7 @@
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanCollection.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanDefaultPipelineBase.h"
 #include "MetaHumanCommonDataUtils.h"
 #include "Interfaces/ITargetPlatform.h"
