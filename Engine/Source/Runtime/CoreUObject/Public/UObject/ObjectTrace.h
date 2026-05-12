@@ -9,6 +9,16 @@
 #define UE_UOBJECT_TRACE_ENABLED UE_TRACE_MINIMAL_ENABLED
 #endif
 
+namespace UE::Trace
+{
+enum class EUObjectTraceFlags : uint32
+{
+	None = 0,
+	IncludeTotalResourceSizes = 1 << 0,
+	IncludePackageTotalResourceSizes = 1 << 1,
+};
+} // namespace UE::Trace
+
 #if UE_UOBJECT_TRACE_ENABLED
 
 #include "Containers/UnrealString.h"
@@ -22,13 +32,6 @@ class UObject;
 
 namespace UE::Trace
 {
-
-enum class EUObjectTraceFlags : uint32
-{
-	None = 0,
-	IncludeTotalResourceSizes = 1 << 0,
-	IncludePackageTotalResourceSizes = 1 << 1,
-};
 
 class FUObjectTrace
 {
