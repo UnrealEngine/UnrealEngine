@@ -7,6 +7,7 @@
 #include "MetaHumanCrowdLog.h"
 
 #include "Logging/StructuredLog.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "MetaHumanCrowdMaterialUtils.h"
 #include "GroomBindingAsset.h"
 #include "UObject/ObjectSaveContext.h"
@@ -115,6 +116,8 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 	FMetaHumanAssemblyOutput AssemblyOutput;
 	FMetaHumanCrowdGroomAssemblyOutput& GroomAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanCrowdGroomAssemblyOutput>();
 	
+	// Runtime AssembleItem reads the actor variant's bundle for material identity.
+	// ProcessAssemblyParameters generates MIDs from these MICs to feed the actor mesh component override slots.
 	const FMetaHumanCrowdMeshGeometryBundle* GroomBundle = GroomBuildOutput.ItemToGroomGeometryMap.Find(GroomAssemblyInput.TargetItem);
 
 	if (!GroomBundle)
@@ -206,6 +209,62 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 		}
 	}
 
+	// Build instanced-variant MIDs from the instanced bundle's MICs (which may be parented to
+	// HelmetsMaterial for helmet LODs, distinct from the actor bundle's parents). Each MID
+	// goes into InstancedMaterialData by slot - SetPostAssemblyParameters updates them
+	// alongside the actor MIDs.
+	if (const FMetaHumanCrowdGroomMaterialOverride* InstancedOverride =
+			GroomBuildOutput.InstancedMaterialOverrides.Find(GroomAssemblyInput.TargetItem);
+		InstancedOverride && !FilteredRuntimeMaterialParameters.IsEmpty())
+	{
+		const TArray<FSkeletalMaterial>& InstancedMaterials = InstancedOverride->Materials;
+		if (!InstancedMaterials.IsEmpty())
+		{
+			const UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate FetchInstancedSlotName =
+				UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(InstancedMaterials);
+
+			TMap<FName, TObjectPtr<UMaterialInterface>> InstancedMIDMap;
+			FInstancedPropertyBag UnusedParameters;
+
+			UE::MetaHuman::MaterialUtils::ProcessAssemblyParameters(
+				{},
+				FilteredRuntimeMaterialParameters,
+				ItemContext,
+				{},
+				InstancedMaterials.Num(),
+				FetchInstancedSlotName,
+				UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(InstancedMaterials),
+				Params.OuterForGeneratedObjects,
+				InstancedMIDMap,
+				UnusedParameters,
+				AssemblyOutput.Metadata);
+
+			// Apply the initial parameter values from the assembly parameter bag, mirroring
+			// the actor-path block above.
+			if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
+			{
+				UE::MetaHuman::MaterialUtils::SetInstanceParameters(
+					FilteredRuntimeMaterialParameters,
+					UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(InstancedMIDMap),
+					FetchInstancedSlotName,
+					*AssemblyParameters);
+			}
+
+			// Push each instanced MID into InstancedMaterialData by slot. Slots already populated
+			// by InstancedComponentOverrideMaterials (above) take precedence and aren't overwritten --
+			// they use the authored ISKM material with the per-instance custom-data float buffer
+			// (GroomAssemblyOutput.InstancedMeshCustomDataFloats) for parameter-driven variation,
+			// rather than a MID.
+			for (TPair<FName, TObjectPtr<UMaterialInterface>>& MIDPair : InstancedMIDMap)
+			{
+				if (!InstancedComponentOverrideMaterials.Contains(MIDPair.Key))
+				{
+					GroomAssemblyOutput.InstancedMaterialData.Add(MIDPair.Key, MIDPair.Value);
+				}
+			}
+		}
+	}
+
 	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }
 
@@ -227,7 +286,35 @@ void UMetaHumanCrowdGroomPipeline::SetPostAssemblyParameters(const FSetPostAssem
 		UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate(),
 		Params.ModifiedPostAssemblyParameters);
 
-	// Update instanced mesh custom data floats
+	// Update instanced MIDs and per-instance custom data floats. Each slot in
+	// InstancedMaterialData may use either path:
+	//  - If Material is a UMaterialInstanceDynamic (created from the instanced bundle in
+	//    AssembleItem), parameter writes go to that MID via SetInstanceParameters below.
+	//  - If the slot was authored with InstancedComponentOverrideMaterials, parameter values
+	//    flow through the ISKM-wide custom-data float buffer instead.
+	TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> InstancedMIDMap;
+	for (TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : GroomAssemblyOutput->InstancedMaterialData)
+	{
+		if (InstancedComponentOverrideMaterials.Contains(Pair.Key))
+		{
+			continue;
+		}
+		if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Pair.Value))
+		{
+			InstancedMIDMap.Add(Pair.Key, MID);
+		}
+	}
+
+	if (!InstancedMIDMap.IsEmpty())
+	{
+		UE::MetaHuman::MaterialUtils::SetInstanceParameters(
+			FilteredRuntimeMaterialParameters,
+			InstancedMIDMap,
+			UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate(),
+			Params.ModifiedPostAssemblyParameters);
+	}
+
+	// Update the ISKM-wide per-instance custom-data float buffer if present.
 	if (!GroomAssemblyOutput->InstancedMeshCustomDataFloats.IsEmpty())
 	{
 		UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(

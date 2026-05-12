@@ -31,10 +31,22 @@ struct FMetaHumanCrowdGroomBuildInput
 public:
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget> FitTargets;
+
+	UPROPERTY()
+	TArray<int32> ActorFaceLODs;
+
+	UPROPERTY()
+	TArray<int32> InstancedFaceLODs;
 };
 
 /**
  * Method for copying skin weights from source to target mesh.
+ *
+ * Note: this setting only applies fully to hair-card LODs. Helmet LODs (sourced from
+ * FHairGroupsMeshesSourceDescription) are solid hair caps rather than strands, so the
+ * pipeline only honours None vs. SingleBone for them: if you pick None, helmets get no
+ * skin weights; otherwise (PerVertex / StrandBased / SingleBone) helmets are forced to
+ * SingleBone (every helmet vertex parented to TargetBoneName).
  */
 UENUM(BlueprintType)
 enum class EMetaHumanCrowdGroomSkinWeightCopyMethod : uint8
@@ -42,7 +54,12 @@ enum class EMetaHumanCrowdGroomSkinWeightCopyMethod : uint8
 	/** Do not copy any weights */
 	None,
 
-	/** Each vertex finds closest point on source surface, interpolates weights (smooth, independent per-vertex) */
+	/**
+	 * Each vertex finds closest point on source surface, interpolates weights
+	 * (smooth, independent per-vertex). When TargetBoneName is specified, only source
+	 * triangles influenced by that bone or its descendants are considered (same filtering
+	 * as StrandBased; prevents long hair from picking up shoulder/spine weights).
+	 */
 	PerVertex,
 
 	/**
@@ -80,8 +97,9 @@ struct FGroomCardConversionParams
 	/**
 	 * Target bone used by multiple skin weight methods:
 	 *  - SingleBone: All vertices are assigned to this bone with weight 1.0
-	 *  - StrandBased: Only source triangles influenced by this bone or its descendants
-	 *    are considered for anchor matching (prevents long hair from picking up body weights)
+	 *  - StrandBased / PerVertex: Only source triangles influenced by this bone or its
+	 *    descendants are considered for closest-point matching (prevents long hair from
+	 *    picking up body weights).
 	 */
 	UPROPERTY(EditAnywhere, Category = "Groom")
 	FName TargetBoneName;
@@ -105,6 +123,14 @@ public:
 	/** Parent material used for hair cards. Card textures will be applied to this material's parameters. */
 	UPROPERTY(EditAnywhere, Category = "Groom")
 	TSoftObjectPtr<UMaterialInterface> CardsMaterial;
+
+	/**
+	 * Parent material used for helmet (solid hair cap) LODs. Same texture parameters as
+	 * CardsMaterial, but the difference is that the helmet variant authoring sets up the shading
+	 * graph for solid-cap rendering rather than strand sampling.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Groom")
+	TSoftObjectPtr<UMaterialInterface> HelmetsMaterial;
 
 	/** Parameters controlling how groom hair cards are converted to skinned skeletal meshes. */
 	UPROPERTY(EditAnywhere, Category = "Groom")

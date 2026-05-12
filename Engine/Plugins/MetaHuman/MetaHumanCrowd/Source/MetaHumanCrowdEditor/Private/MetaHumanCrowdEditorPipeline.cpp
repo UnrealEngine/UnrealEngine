@@ -462,6 +462,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdGroomBuildInput& GroomBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdGroomBuildInput>();
 			GroomBuildInput.FitTargets = Locals.HeadGroomFitTargets;
+			GroomBuildInput.ActorFaceLODs = ActorFaceLODs;
+			GroomBuildInput.InstancedFaceLODs = InstancedFaceLODs;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 
@@ -789,8 +791,24 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> ActorMeshMap;
 		TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> InstancedMeshMap;
 
+		TArray<FMetaHumanGeneratedAssetMetadata> GroomGeneratedAssetMetadata;
+		const FString GroomAssetName = GroomOutput->GroomAssetName;
+
+		// One geometry bundle per (groom, head) pair, with a parallel per-key override map for
+		// the instanced variant's MICs. Geometry is shared; the actor mesh consumes the bundle
+		// directly, the instanced mesh consumes a copy of the bundle with Materials/LODMaterialMaps
+		// swapped to the instanced override. Two MIC sets per key because actor and ISKM
+		// consume different LOD subsets and any mix of card-vs-helmet source-LOD is possible
+		// (card-card, helmet-card, card-helmet, helmet-helmet); cards and helmets need distinct
+		// MICs (different parent material), and same-kind MICs across variants stay as
+		// independent UObjects so neither skeletal mesh references the other's materials.
 		for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& BundlePair : GroomOutput->ItemToGroomGeometryMap)
 		{
+			const FMetaHumanPaletteItemKey& ItemKey = BundlePair.Key;
+			const FString HeadAssetName = ItemKey.ToAssetNameString();
+			const FMetaHumanCrowdMeshGeometryBundle& ActorBundle = BundlePair.Value;
+			const FMetaHumanCrowdGroomMaterialOverride* InstancedOverride = GroomOutput->InstancedMaterialOverrides.Find(ItemKey);
+
 			// Instanced groom mesh
 			{
 				CrowdEditorUtilities::FMeshConstructionParams InstancedParams;
@@ -805,7 +823,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				InstancedParams.LODsToKeep.Reserve(InstancedFaceLODs.Num());
 				for (const int32 FaceLOD : InstancedFaceLODs)
 				{
-					if (BundlePair.Value.MeshDescriptions.IsValidIndex(FaceLOD))
+					if (ActorBundle.MeshDescriptions.IsValidIndex(FaceLOD))
 					{
 						InstancedParams.LODsToKeep.Add(FaceLOD);
 					}
@@ -817,11 +835,28 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					}
 				}
 
+				FMetaHumanCrowdMeshGeometryBundle InstancedBundle = ActorBundle;
+				if (InstancedOverride)
+				{
+					InstancedBundle.Materials = InstancedOverride->Materials;
+					InstancedBundle.LODMaterialMaps = InstancedOverride->LODMaterialMaps;
+				}
+				else
+				{
+					UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+						"ItemToGroomGeometryMap has entry for {Head}/{Groom} but InstancedMaterialOverrides does not. Falling back to actor materials for the instanced groom mesh.",
+						HeadAssetName, GroomAssetName);
+				}
+
 				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
-					BundlePair.Value, InstancedParams, Params.OuterForGeneratedAssets);
+					InstancedBundle, InstancedParams, Params.OuterForGeneratedAssets);
 				if (Mesh)
 				{
-					InstancedMeshMap.Add(BundlePair.Key, Mesh);
+					InstancedMeshMap.Add(ItemKey, Mesh);
+					GroomGeneratedAssetMetadata.Emplace(
+						Mesh,
+						ItemPipelineBuiltData->DefaultUnpackSubfolder,
+						FString::Format(TEXT("SKM_{0}_{1}_Inst"), { GroomAssetName, HeadAssetName }));
 				}
 			}
 
@@ -830,12 +865,17 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				CrowdEditorUtilities::FMeshConstructionParams ActorParams;
 				ActorParams.LODsToKeep = ActorFaceLODs;
 				ActorParams.TargetSkeleton = TargetSkeleton;
+				ActorParams.ForceKeepBoneNames = BodyForceKeepBones;
 
 				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
-					BundlePair.Value, ActorParams, Params.OuterForGeneratedAssets);
+					ActorBundle, ActorParams, Params.OuterForGeneratedAssets);
 				if (Mesh)
 				{
-					ActorMeshMap.Add(BundlePair.Key, Mesh);
+					ActorMeshMap.Add(ItemKey, Mesh);
+					GroomGeneratedAssetMetadata.Emplace(
+						Mesh,
+						ItemPipelineBuiltData->DefaultUnpackSubfolder,
+						FString::Format(TEXT("SKM_{0}_{1}_Actor"), { GroomAssetName, HeadAssetName }));
 				}
 			}
 		}
@@ -850,6 +890,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		CollectionLevelPipelineBuiltData.DefaultUnpackSubfolder = MoveTemp(ItemPipelineBuiltData->DefaultUnpackSubfolder);
 		CollectionLevelPipelineBuiltData.bDefaultSubfolderIsAbsolute = ItemPipelineBuiltData->bDefaultSubfolderIsAbsolute;
 		CollectionLevelPipelineBuiltData.Metadata = MoveTemp(ItemPipelineBuiltData->Metadata);
+		CollectionLevelPipelineBuiltData.Metadata.Append(MoveTemp(GroomGeneratedAssetMetadata));
 		CollectionLevelPipelineBuiltData.AssemblyParameters = MoveTemp(ItemPipelineBuiltData->AssemblyParameters);
 
 		BuiltData->PaletteBuiltData.IntegrateItemBuiltData(GroomItemPath, Deferred.SlotName, MoveTemp(CollectionLevelBuiltData));
