@@ -22,7 +22,6 @@
 #include "Messages/BookmarkTraceMessages.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -44,7 +43,8 @@ namespace UE::Audio::Insights
 
 		static const FText ViewResetLayoutText = LOCTEXT("AudioDashboardEditor_View_ResetLayout_Text", "Reset Layout");
 
-		static const FText OnlyTraceAudioChannelsTooltipText = LOCTEXT("AudioDashboardEditor_OnlyTraceAudioChannels_TooltipText", "Disable all non-command line trace channels apart from Audio, Audio Mixer and Bookmark when starting a live monitoring / live trace. This will reduce the file size of snapshots / trace sessions while using Audio Insights.");
+		static const FText OnlyTraceAudioChannelsText = LOCTEXT("AudioDashboardEditor_OnlyTraceAudioChannels_Text", "Audio Only Tracing");
+		static const FText OnlyTraceAudioChannelsTooltipText = LOCTEXT("AudioDashboardEditor_OnlyTraceAudioChannels_TooltipText", "When trace monitoring or recording is started from Audio Insights, only the Audio, Audio Mixer and Bookmark channels are enabled, reducing RAM usage and trace file size.\nIf a trace session is already active, Audio Insights channels are simply added to the existing session.");
 
 		static const FText StartMonitoringText = LOCTEXT("AudioDashboardEditor_StartMonitoring_Text", "Start Monitoring");
 		static const FText StartMonitoringTooltipText = LOCTEXT("AudioDashboardEditor_StartMonitoring_TooltipText", "Starts monitoring for audio trace data without saving the data to a .utrace file.");
@@ -746,41 +746,60 @@ namespace UE::Audio::Insights
 							.Thickness(2.0f)
 						]
 					]
-					// Only trace audio channels icon
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(20.0f, 0.0f, 0.0f, 0.0f)
-					[
-						SNew(SImage)
-						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.OnlyTraceAudioChannels"))
-						.ToolTipText(OnlyTraceAudioChannelsTooltipText)
-					]
-					// Only trace audio channels checkbox
+					// Only trace audio channels toggle button
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Left)
 					.VAlign(VAlign_Center)
 					.AutoWidth()
-					.Padding(8.0f, 0.0f, 18.0f, 0.0f)
+					.Padding(20.0f, 0.0f, 18.0f, 0.0f)
 					[
-						SNew(SCheckBox)
+						SNew(SButton)
+						.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
 						.ToolTipText(OnlyTraceAudioChannelsTooltipText)
-						.IsChecked_Lambda([this]()
+						.OnClicked_Lambda([this]()
 						{
-							return ShouldOnlyTraceAudioChannels() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-						})
-						.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) 
-						{ 
-							TObjectPtr<UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetMutableDefault<UAudioInsightsEditorSettings>();
+							TObjectPtr<UAudioInsightsEditorSettings> const AudioInsightsEditorSettings = GetMutableDefault<UAudioInsightsEditorSettings>();
 							if (AudioInsightsEditorSettings)
 							{
-								AudioInsightsEditorSettings->bOnlyTraceAudioChannels = NewState == ECheckBoxState::Checked;
+								AudioInsightsEditorSettings->bOnlyTraceAudioChannels = !AudioInsightsEditorSettings->bOnlyTraceAudioChannels;
 								AudioInsightsEditorSettings->SaveConfig();
 
 								IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
 								TraceModule.OnOnlyTraceAudioChannelsStateChanged(AudioInsightsEditorSettings->bOnlyTraceAudioChannels);
 							}
+
+							return FReply::Handled();
 						})
+						[
+							SNew(SBox)
+							.HeightOverride(16.0f)
+							[
+								SNew(SHorizontalBox)
+								// Only trace audio channels icon
+								+ SHorizontalBox::Slot()
+								.VAlign(VAlign_Center)
+								.AutoWidth()
+								[
+									SNew(SImage)
+									.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.OnlyTraceAudioChannels"))
+									.ColorAndOpacity_Lambda([this]()
+									{
+										return ShouldOnlyTraceAudioChannels() ? FSlateColor(FLinearColor::Green) : FSlateColor::UseForeground();
+									})
+								]
+								// Only trace audio channels text
+								+ SHorizontalBox::Slot()
+								.VAlign(VAlign_Center)
+								.AutoWidth()
+								.Padding(6.0f, 1.0f, 0.0f, 0.0f)
+								[
+									SNew(STextBlock)
+									.Text(OnlyTraceAudioChannelsText)
+									.Justification(ETextJustify::Center)
+									.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
+								]
+							]
+						]
 					]
 
 					// World filter label
