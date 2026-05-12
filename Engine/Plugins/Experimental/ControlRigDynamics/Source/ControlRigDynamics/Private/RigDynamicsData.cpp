@@ -165,5 +165,9 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsVisualizationSettings& Data)
 	{
 		Ar << Data.bShowConfiners;
 	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ConeLimitVisualization)
+	{
+		Ar << Data.bShowConeLimits;
+	}
 	return Ar;
 }

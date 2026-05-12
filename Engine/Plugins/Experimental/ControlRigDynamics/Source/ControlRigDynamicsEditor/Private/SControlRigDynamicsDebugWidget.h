@@ -35,5 +35,6 @@ private:
 	TSharedPtr<FCVarOverrideToggleBinding> ShowHardConstraintsBinding;
 	TSharedPtr<FCVarOverrideToggleBinding> ShowSoftConstraintsBinding;
 	TSharedPtr<FCVarOverrideToggleBinding> ShowAngleLimitsBinding;
+	TSharedPtr<FCVarOverrideToggleBinding> ShowConeLimitsBinding;
 	TSharedPtr<FCVarEnumDropdownBinding>   ParticleValueDisplayBinding;
 };
