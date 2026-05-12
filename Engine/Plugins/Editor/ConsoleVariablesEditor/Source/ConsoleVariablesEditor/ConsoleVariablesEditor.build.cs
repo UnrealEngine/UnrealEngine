@@ -22,6 +22,7 @@ public class ConsoleVariablesEditor : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
+				"AssetDefinition",
 				"AssetRegistry",
 				"AssetTools",
 				"CoreUObject",

@@ -2,7 +2,9 @@
 
 #include "Factories/RemoteControlPresetFactory.h"
 
+#include "AssetToolsModule.h"
 #include "EngineAnalytics.h"
+#include "IAssetTools.h"
 #include "RemoteControlPreset.h"
 
 #define LOCTEXT_NAMESPACE "RemoteControlPresetFactory"
@@ -26,6 +28,12 @@ UObject* URemoteControlPresetFactory::FactoryCreateNew(UClass* Class, UObject* I
 bool URemoteControlPresetFactory::ShouldShowInNewMenu() const
 {
 	return true;
+}
+
+uint32 URemoteControlPresetFactory::GetMenuCategories() const
+{
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	return AssetTools.FindAdvancedAssetCategory("VirtualProduction");
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -16,10 +16,13 @@ namespace UnrealBuildTool.Rules
             PrivateDependencyModuleNames.AddRange(
                 new string[]
                 {
+                    "AssetDefinition",
                     "CoreUObject",
                     "Engine",
                     "MediaAssets",
                     "MediaIOCore",
+                    "MediaIOEditor",
+                    "MediaPlayerEditor",
                     "MediaProfile",
                     "Projects",
                     "PropertyEditor",

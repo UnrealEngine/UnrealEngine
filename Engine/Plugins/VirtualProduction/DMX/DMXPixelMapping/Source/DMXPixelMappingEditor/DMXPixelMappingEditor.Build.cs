@@ -12,6 +12,7 @@ public class DMXPixelMappingEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange( new string[] {
 			"AppFramework",
 			"ApplicationCore",
+			"AssetDefinition",
 			"Core",
 			"CoreUObject",
 			"DMXEditor",

@@ -53,13 +53,12 @@ UPixelStreaming2VideoProducerBackBufferFactory::UPixelStreaming2VideoProducerBac
 
 FText UPixelStreaming2VideoProducerBackBufferFactory::GetDisplayName() const
 {
-	return LOCTEXT("VideoProducerBackBufferDisplayName", "Back Buffer  Video Input");
+	return LOCTEXT("VideoProducerBackBufferDisplayName", "Back Buffer Video Input");
 }
 
 uint32 UPixelStreaming2VideoProducerBackBufferFactory::GetMenuCategories() const
 {
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	return AssetTools.RegisterAdvancedAssetCategory("PixelStreaming2", LOCTEXT("AssetCategoryDisplayName", "PixelStreaming2"));
+	return EAssetTypeCategories::Misc;
 }
 
 UObject* UPixelStreaming2VideoProducerBackBufferFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
@@ -85,13 +84,12 @@ UPixelStreaming2VideoProducerMediaCaptureFactory::UPixelStreaming2VideoProducerM
 
 FText UPixelStreaming2VideoProducerMediaCaptureFactory::GetDisplayName() const
 {
-	return LOCTEXT("VideoProducerMediaCaptureDisplayName", "Media Capture  Video Input");
+	return LOCTEXT("VideoProducerMediaCaptureDisplayName", "Media Capture Video Input");
 }
 
 uint32 UPixelStreaming2VideoProducerMediaCaptureFactory::GetMenuCategories() const
 {
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	return AssetTools.RegisterAdvancedAssetCategory("PixelStreaming2", LOCTEXT("AssetCategoryDisplayName", "PixelStreaming2"));
+	return EAssetTypeCategories::Misc;
 }
 
 UObject* UPixelStreaming2VideoProducerMediaCaptureFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
@@ -118,13 +116,12 @@ UPixelStreaming2VideoProducerRenderTargetFactory::UPixelStreaming2VideoProducerR
 
 FText UPixelStreaming2VideoProducerRenderTargetFactory::GetDisplayName() const
 {
-	return LOCTEXT("VideoProducerRenderTargetDisplayName", "Render Target  Video Input");
+	return LOCTEXT("VideoProducerRenderTargetDisplayName", "Render Target Video Input");
 }
 
 uint32 UPixelStreaming2VideoProducerRenderTargetFactory::GetMenuCategories() const
 {
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	return AssetTools.RegisterAdvancedAssetCategory("PixelStreaming2", LOCTEXT("AssetCategoryDisplayName", "PixelStreaming2"));
+	return EAssetTypeCategories::Misc;
 }
 
 UObject* UPixelStreaming2VideoProducerRenderTargetFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)

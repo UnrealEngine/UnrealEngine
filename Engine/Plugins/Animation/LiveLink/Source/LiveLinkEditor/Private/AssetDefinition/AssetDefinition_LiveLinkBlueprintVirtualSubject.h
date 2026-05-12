@@ -15,10 +15,13 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return ULiveLinkBlueprintVirtualSubject::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const TArray<FAssetCategoryPath> Categories = 
-			{
-				FAssetCategoryPath(EAssetCategoryPaths::Misc, NSLOCTEXT("AssetDefinition", "AssetDefinition_LiveLinkBlueprintVirtualSubjectSubMenu", "Other"), ECategoryMenuType::Section)
-			};
+		static const FAssetCategoryPath Categories[] =
+		{
+			FAssetCategoryPath(
+				FAssetCategoryPath(NSLOCTEXT("AssetDefinition", "LiveLinkBlueprintVirtualSubject_AssetCategory", "Virtual Production")),
+				NSLOCTEXT("AssetDefinition", "LiveLinkBlueprintVirtualSubject_CategorySection", "Live Link"), ECategoryMenuType::Section)
+		};
+
 		return Categories;
 	}
 	// UAssetDefinition End

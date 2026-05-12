@@ -14,11 +14,7 @@ class UAssetDefinition_LensFile : public UAssetDefinitionDefault
 
 public:
 	// Begin UAssetDefinition interface
-	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
-	{
-		static const auto Categories = { EAssetCategoryPaths::Misc };
-		return Categories;
-	}
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
 	virtual bool CanImport() const override { return true; }
 
 	virtual FText GetAssetDisplayName() const override;

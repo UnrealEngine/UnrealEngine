@@ -24,6 +24,7 @@ public class DMXEditor : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
+				"AssetDefinition",
 				"AssetRegistry",
 				"AssetTools",
 				"ContentBrowser",

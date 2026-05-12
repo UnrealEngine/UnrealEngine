@@ -3,7 +3,6 @@
 #include "RemoteControlUIModule.h"
 
 #include "AssetEditor/RemoteControlPresetEditorToolkit.h"
-#include "AssetTools/RemoteControlPresetActions.h"
 #include "AssetToolsModule.h"
 #include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviorNew.h"
 #include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviour.h"
@@ -282,7 +281,6 @@ void FRemoteControlUIModule::StartupModule()
 	FRemoteControlPanelStyle::Initialize();
 	FRemoteControlExposeMenuStyle::Initialize();
 	BindRemoteControlCommands();
-	RegisterAssetTools();
 	RegisterDetailRowExtension();
 	RegisterContextMenuExtender();
 	RegisterEvents();
@@ -290,6 +288,11 @@ void FRemoteControlUIModule::StartupModule()
 	RegisterSettings();
 	RegisterWidgetFactories();
 	RegisterDefaultPropertyResolvers();
+	
+	if (FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
+	{
+		RemoteControlAssetCategoryBit = AssetToolsModule->Get().RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
+	}
 }
 
 void FRemoteControlUIModule::ShutdownModule()
@@ -299,7 +302,6 @@ void FRemoteControlUIModule::ShutdownModule()
 	UnregisterEvents();
 	UnregisterContextMenuExtender();
 	UnregisterDetailRowExtension();
-	UnregisterAssetTools();
 	UnbindRemoteControlCommands();
 	FRemoteControlPanelStyle::Shutdown();
 	FRemoteControlExposeMenuStyle::Shutdown();
@@ -688,26 +690,6 @@ void FRemoteControlUIModule::RegisterExposedEntityWidgetFactory(const TSharedRef
 void FRemoteControlUIModule::UnregisterExposedEntityWidgetFactory(const TSharedRef<IRCPanelExposedEntityWidgetFactory>& InFactory)
 {
 	ExposedEntityWidgetFactories.RemoveSingle(InFactory);
-}
-
-void FRemoteControlUIModule::RegisterAssetTools()
-{
-	if (FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
-	{
-		RemoteControlAssetCategoryBit = AssetToolsModule->Get().RegisterAdvancedAssetCategory(FName(TEXT("Remote Control")), LOCTEXT("RemoteControlAssetCategory", "Remote Control"));
-
-		RemoteControlPresetActions = MakeShared<FRemoteControlPresetActions>(FRemoteControlPanelStyle::Get().ToSharedRef());
-		AssetToolsModule->Get().RegisterAssetTypeActions(RemoteControlPresetActions.ToSharedRef());
-	}
-}
-
-void FRemoteControlUIModule::UnregisterAssetTools()
-{
-	if (FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
-	{
-		AssetToolsModule->Get().UnregisterAssetTypeActions(RemoteControlPresetActions.ToSharedRef());
-	}
-	RemoteControlPresetActions.Reset();
 }
 
 void FRemoteControlUIModule::BindRemoteControlCommands()

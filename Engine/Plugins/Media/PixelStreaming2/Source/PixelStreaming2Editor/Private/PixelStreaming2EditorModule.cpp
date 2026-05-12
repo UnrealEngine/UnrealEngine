@@ -4,7 +4,6 @@
 
 #include "PixelStreaming2Style.h"
 #include "PixelStreaming2Toolbar.h"
-#include "AssetTypeActions_VideoProducer.h"
 #include "Engine/GameViewportClient.h"
 #include "UtilsCore.h"
 #include "Editor/EditorPerformanceSettings.h"
@@ -72,8 +71,6 @@ namespace UE::EditorPixelStreaming2
 			return;
 		}
 
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_VideoProducer>());
 
 		// Initialize the editor toolbar
 		FPixelStreaming2Style::Initialize();

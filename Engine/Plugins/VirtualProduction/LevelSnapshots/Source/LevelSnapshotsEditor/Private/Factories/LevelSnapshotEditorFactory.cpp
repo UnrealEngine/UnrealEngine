@@ -33,7 +33,7 @@ bool ULevelSnapshotEditorFactory::ShouldShowInNewMenu() const
 uint32 ULevelSnapshotEditorFactory::GetMenuCategories() const
 {
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	return AssetTools.RegisterAdvancedAssetCategory("Level Snapshots", LOCTEXT("AssetCategoryName", "Level Snapshots"));
+	return AssetTools.FindAdvancedAssetCategory("VirtualProduction");
 }
 
 #undef LOCTEXT_NAMESPACE

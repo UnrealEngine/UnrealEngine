@@ -5,6 +5,7 @@
 #include "CineAssembly.h"
 #include "CineAssemblyToolsStyle.h"
 #include "CineAssemblyEditorFunctionLibrary.h"
+#include "CineAssemblyToolsEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
@@ -52,7 +53,7 @@ FLinearColor UAssetDefinition_CineAssembly::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_CineAssembly::GetAssetCategories() const
 {
-	static const FAssetCategoryPath Categories[] = { EAssetCategoryPaths::Cinematics };
+	static const FAssetCategoryPath Categories[] = { UE::CineAssemblyTools::CineAssemblyAssetCategory };
 	return Categories;
 }
 

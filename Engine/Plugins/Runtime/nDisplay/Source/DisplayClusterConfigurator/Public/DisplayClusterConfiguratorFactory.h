@@ -32,6 +32,7 @@ public:
 	virtual UObject* FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& InFilename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled) override;
 	virtual bool FactoryCanImport(const FString& Filename) override { return true; }
 	virtual FString GetDefaultNewAssetName() const override;
+	virtual uint32 GetMenuCategories() const override;
 	//~ End UFactory Interface
 
 	/** Create initial config data and components. */

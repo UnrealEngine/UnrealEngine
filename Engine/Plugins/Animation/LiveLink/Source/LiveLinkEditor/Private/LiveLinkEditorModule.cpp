@@ -103,7 +103,7 @@ public:
 		FLiveLinkClientCommands::Register();
 
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.RegisterAdvancedAssetCategory("LiveLink", LOCTEXT("AssetCategoryName", "Live Link"));
+		AssetTools.RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
 
 		const FVector2D Icon8x8(8.0f, 8.0f);
 		const FVector2D Icon16x16(16.0f, 16.0f);

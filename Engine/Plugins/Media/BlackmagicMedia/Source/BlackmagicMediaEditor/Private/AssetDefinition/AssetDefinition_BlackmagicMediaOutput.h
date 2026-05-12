@@ -15,7 +15,7 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UBlackmagicMediaOutput::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Media, NSLOCTEXT("AssetDefinition", "AssetDefinition_BlackmagicMediaOutputSubMenu", "Media Output"), ECategoryMenuType::Section) };
+		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Media, NSLOCTEXT("AssetDefinition", "AssetDefinition_BlackmagicMediaOutputSubMenu", "Media Sources + Outputs"), ECategoryMenuType::Section) };
 		return Categories;
 	}
 	// UAssetDefinition End

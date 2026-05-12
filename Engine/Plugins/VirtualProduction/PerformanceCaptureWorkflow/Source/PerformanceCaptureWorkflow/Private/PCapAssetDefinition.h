@@ -25,7 +25,13 @@ class PERFORMANCECAPTUREWORKFLOW_API UAssetDefinition_PCapDataTable : public UAs
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPCapDataTable::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Misc) };
+		static const FAssetCategoryPath Categories[] =
+		{
+			FAssetCategoryPath(
+				FAssetCategoryPath(NSLOCTEXT("AssetDefinition", "PCapDataTable_AssetCategory", "Virtual Production")),
+				NSLOCTEXT("AssetDefinition", "PCapDataTable_CategorySection", "Performance Capture"), ECategoryMenuType::Section)
+		};
+
 		return Categories;
 	}
 	virtual bool CanImport() const override { return true; }
@@ -41,6 +47,17 @@ public:
 	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetDefinition", "PCapDataAsset", "PCap DataAsset"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(161, 57, 191)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPCapDataAsset::StaticClass(); }
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
+	{
+		static const FAssetCategoryPath Categories[] =
+		{
+			FAssetCategoryPath(
+				FAssetCategoryPath(NSLOCTEXT("AssetDefinition", "PCapDataAsset_AssetCategory", "Virtual Production")),
+				NSLOCTEXT("AssetDefinition", "PCapDataAsset_CategorySection", "Performance Capture"), ECategoryMenuType::Section)
+		};
+
+		return Categories;
+	}
 	// UAssetDefinition End
 };
 

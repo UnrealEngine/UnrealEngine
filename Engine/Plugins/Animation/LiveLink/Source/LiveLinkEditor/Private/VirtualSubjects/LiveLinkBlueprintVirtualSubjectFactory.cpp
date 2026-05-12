@@ -245,7 +245,8 @@ bool ULiveLinkBlueprintVirtualSubjectFactory::ShouldShowInNewMenu() const
 
 uint32 ULiveLinkBlueprintVirtualSubjectFactory::GetMenuCategories() const
 {
-	return EAssetTypeCategories::Misc;
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	return AssetTools.FindAdvancedAssetCategory("VirtualProduction");
 }
 
 TArray<FAssetCategoryPath> ULiveLinkBlueprintVirtualSubjectFactory::GetAssetMenuPathsForCategory(FName InCategory) const

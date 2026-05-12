@@ -13,7 +13,6 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
-#include "AssetTypeActions/AssetTypeActions_LevelSnapshot.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "IAssetTools.h"
@@ -46,11 +45,11 @@ void FLevelSnapshotsEditorModule::StartupModule()
 	FLevelSnapshotsEditorStyle::Initialize();
 	FLevelSnapshotsEditorCommands::Register();
 
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	AssetTools.RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
+
 	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
-	{
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_LevelSnapshot>());
-		
+	{		
 		RegisterTabSpawner();
 		RegisterEditorToolbar();
 

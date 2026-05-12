@@ -2,7 +2,6 @@
 
 #include "ConsoleVariablesEditorModule.h"
 
-#include "AssetTypeActions/AssetTypeActions_ConsoleVariables.h"
 #include "ConsoleVariablesAsset.h"
 #include "ConsoleVariablesEditorCommandInfo.h"
 #include "ConsoleVariablesEditorLog.h"
@@ -55,10 +54,6 @@ FConsoleVariablesEditorModule& FConsoleVariablesEditorModule::Get()
 
 void FConsoleVariablesEditorModule::StartupModule()
 {
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-	AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_ConsoleVariables>());
-
 	FConsoleVariablesEditorStyle::Initialize();
 
 	FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FConsoleVariablesEditorModule::OnFEngineLoopInitComplete);

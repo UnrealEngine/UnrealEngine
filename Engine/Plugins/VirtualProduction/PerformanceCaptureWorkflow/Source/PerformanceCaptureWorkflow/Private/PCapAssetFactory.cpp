@@ -223,7 +223,7 @@ bool UPCapDataTableFactory::ShouldShowInNewMenu() const
 uint32 UPCapDataTableFactory::GetMenuCategories() const
 {
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	return AssetTools.RegisterAdvancedAssetCategory("PerformanceCapture", LOCTEXT("AssetCategoryName", "Performance Capture"));
+	return AssetTools.FindAdvancedAssetCategory("VirtualProduction");
 }
 
 FName UPCapDataTableFactory::GetNewAssetThumbnailOverride() const
@@ -324,7 +324,7 @@ UObject* UPCap_DataAssetFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 uint32 UPCap_DataAssetFactory::GetMenuCategories() const
 {
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	return AssetTools.RegisterAdvancedAssetCategory("PerformanceCapture", LOCTEXT("AssetCategoryName", "Performance Capture"));
+	return AssetTools.FindAdvancedAssetCategory("VirtualProduction");
 }
 
 #undef  LOCTEXT_NAMESPACE

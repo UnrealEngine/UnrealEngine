@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ICineAssemblyToolsEditorModule.h"
+#include "Misc/AssetCategoryPath.h"
 #include "Modules/ModuleManager.h"
 #include "ProductionExtensions.h"
 #include "TakeRecorder/CineAssemblyTakeRecorderIntegration.h"
@@ -15,6 +16,11 @@ class SCineAssemblySchemaWindow;
 class UMoviePipelineExecutorJob;
 class ULevelSequence;
 struct FCinematicProduction;
+
+namespace UE::CineAssemblyTools
+{
+	extern FAssetCategoryPath CineAssemblyAssetCategory;
+}
 
 class FCineAssemblyToolsEditorModule : public ICineAssemblyToolsEditorModule
 {

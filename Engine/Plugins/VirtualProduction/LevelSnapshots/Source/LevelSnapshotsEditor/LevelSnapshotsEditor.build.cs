@@ -21,12 +21,14 @@ public class LevelSnapshotsEditor : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
+				"AssetDefinition",
 				"AssetRegistry",
 				"AssetTools",
 				"BlueprintGraph",
 				"CoreUObject",
 				"ContentBrowser",
 				"Engine",
+				"EngineAssetDefinitions",
 				"EditorFramework",
 				"EditorStyle",
 				"EditorWidgets",

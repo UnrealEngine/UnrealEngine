@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Factories/DMXPixelMappingFactoryNew.h"
+
+#include "AssetDefinitionRegistry.h"
 #include "DMXPixelMappingEditorModule.h"
 #include "DMXPixelMapping.h"
-#include "AssetsTools/AssetTypeActions_DMXPixelMapping.h"
 #include "DMXPixelMappingEditorUtils.h"
 
 
@@ -41,24 +42,12 @@ UObject* UDMXPixelMappingFactoryNew::FactoryCreateNew(UClass* Class, UObject* In
 
 FText UDMXPixelMappingFactoryNew::GetDisplayName() const
 {
-	// Get the displayname for this factory from the action type.
-	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-
-	UClass* LocalSupportedClass = GetSupportedClass();
-	if (LocalSupportedClass)
+	// Get the display name for this factory from the asset definition
+	if (UClass* LocalSupportedClass = GetSupportedClass())
 	{
-		TArray<TWeakPtr<IAssetTypeActions>> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsListForClass(LocalSupportedClass);
-		for (auto& CurrentAssetTypeAction : AssetTypeActions)
+		if (const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(LocalSupportedClass))
 		{
-			TSharedPtr<FAssetTypeActions_DMXPixelMapping> AssetTypeAction = StaticCastSharedPtr<FAssetTypeActions_DMXPixelMapping>(CurrentAssetTypeAction.Pin());
-			if (AssetTypeAction.IsValid())
-			{
-				FText Name = AssetTypeAction->GetName();
-				if (!Name.IsEmpty())
-				{
-					return Name;
-				}
-			}
+			return AssetDefinition->GetAssetDisplayName();
 		}
 	}
 
