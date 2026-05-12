@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 
+#define UE_API UNREALED_API
+
 /** An interface to handle the creation, destruction, and restoration of auto-saved packages */
 class IPackageAutoSaver
 {
@@ -27,6 +29,19 @@ public:
 
 	/** Forces auto-save timer to equal auto-save time limit, causing an auto-save attempt */
 	virtual void ForceAutoSaveTimer() = 0;
+
+	/** 
+	 * Pause the autosaver timer-based saving, preventing auto-save from being triggered automatically.
+	 * The autosave can still be triggered manually with the bForceAutoSave parameter in AttemptAutoSave().
+	 * Each call to SuspendAutoSave() must be paired with a ResumeAutoSave() call.
+	 */
+	virtual void SuspendAutoSave() = 0;
+
+	/** Resume the autosave timer-based saving, effectively unpausing it. */
+	virtual void ResumeAutoSave() = 0;
+
+	/** Returns if the autosave timer is currently suspended or not. */
+	virtual bool IsAutoSaveSuspended() const = 0;
 
 	/**
 	 * Forces the auto-save timer to be the auto-save time limit less the passed in value
@@ -74,3 +89,19 @@ public:
 	 */
 	virtual void DisableRestorePromptAndDeclinePackageRecovery() = 0;
 };
+
+/**
+ * Helper scope guard struct used for suspending the autosave.
+ * While active, the auto-saver won't trigger automatically.
+ */
+struct FPackageAutoSaverScopeGuard : private FNoncopyable
+{
+	UE_API FPackageAutoSaverScopeGuard();
+	UE_API FPackageAutoSaverScopeGuard(FPackageAutoSaverScopeGuard&& Other);
+	UE_API ~FPackageAutoSaverScopeGuard();
+	UE_API FPackageAutoSaverScopeGuard& operator=(FPackageAutoSaverScopeGuard&& Other);
+private:
+	bool bSuspended = false;
+};
+
+#undef UE_API
