@@ -48,6 +48,9 @@ namespace Audio
 		/** Returns the current number of samples buffered on this output. */
 		SIGNALPROCESSING_API int32 GetNumSamplesAvailable() const;
 
+		/** Returns the amount of space available in this output. */
+		SIGNALPROCESSING_API int32 GetNumSamplesOverhead() const;
+
 		/** Pauses the current thread until there are the given number of samples available to pop. Will return true if it succeeded, false if it timed out. */
 		SIGNALPROCESSING_API bool WaitUntilNumSamplesAvailable(int32 NumSamples, uint32 TimeOutMilliseconds = MAX_uint32);
 
@@ -118,6 +121,9 @@ namespace Audio
 
 		/** Returns the current number of samples buffered in this input. */
 		SIGNALPROCESSING_API int32 GetNumSamplesAvailable() const;
+
+		/** Returns the amount of space available in this input. */
+		SIGNALPROCESSING_API int32 GetNumSamplesOverhead() const;
 
 		SIGNALPROCESSING_API void SetGain(float InGain);
 
