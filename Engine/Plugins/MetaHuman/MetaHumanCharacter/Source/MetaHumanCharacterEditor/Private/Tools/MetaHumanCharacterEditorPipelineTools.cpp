@@ -91,7 +91,7 @@ namespace UE::MetaHuman::Private
 
 		auto IsParentedToMHMaterial = [&ValidParents](const UMaterialInstance* InMIC) -> bool
 		{
-			const UMaterialInterface* Cur = InMIC ? InMIC->Parent : nullptr;
+			const UMaterialInterface* Cur = InMIC ? InMIC->Parent.Get() : nullptr;
 			while (Cur)
 			{
 				if (ValidParents.Contains(Cur))
