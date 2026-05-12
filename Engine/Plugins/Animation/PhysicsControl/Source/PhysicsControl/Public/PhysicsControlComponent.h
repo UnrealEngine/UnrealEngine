@@ -51,7 +51,7 @@ enum class EResetToCachedTargetBehavior : uint8
 //
 // Note that Controls and Body Modifiers are given names (which are predictable). These names can then be stored
 // (perhaps in arrays) to make it easy to quickly change multiple Controls/Body Modifiers.
-UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent), ClassGroup = Physics, Experimental)
+UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent), ClassGroup = Physics)
 class UPhysicsControlComponent : public USceneComponent
 {
 	GENERATED_UCLASS_BODY()
