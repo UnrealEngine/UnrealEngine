@@ -1025,3 +1025,102 @@ bool FHttpServerSSECallbackReinvocationTest::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+// Regression: a synchronous handler that invokes `OnComplete` twice on the same stack
+// crashed with `check(AwaitingProcessing == State)` at HttpConnection.cpp:184 when the
+// connection had transitioned out of `AwaitingProcessing` between the two invocations.
+//
+// This is exactly the pattern an MCP `tools/call` produces when the tool's `RunAsync`
+// falls back to the default `Run`-then-`OnComplete` path: the SSE handshake response
+// and the tool result are emitted on the same call stack. Production hit `Destroyed`
+// when the first write failed (`HandleWriteError` -> `Destroy`); this test reproduces
+// the same end state deterministically by tearing the connection down inside the
+// handler between the two `OnComplete` calls.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerSSECallbackSyncReentryAfterDestroyTest, "System.Online.HttpServer.SSE.CallbackSyncReentryAfterDestroy", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerSSECallbackSyncReentryAfterDestroyTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpServerTestHelpers;
+
+	FLoopbackSocketPair Sockets;
+	if (!TestTrue(TEXT("Socket pair created"), Sockets.Create()))
+	{
+		return false;
+	}
+
+	TSharedPtr<FHttpRouter> Router = MakeShared<FHttpRouter>();
+	TSharedPtr<FHttpConnection> Connection = MakeShared<FHttpConnection>(Sockets.ServerSocket, Router, 0, 0);
+	// Prevent the socket-pair destructor from double-destroying the server socket now owned by the connection.
+	Sockets.ServerSocket = nullptr;
+
+	TWeakPtr<FHttpConnection> WeakConn = Connection;
+	bool bFirstOnCompleteInvoked = false;
+	bool bSecondOnCompleteReturned = false;
+
+	FHttpRouteHandle RouteHandle = Router->BindRoute(
+		FHttpPath(TEXT("/sse")),
+		EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([WeakConn, &bFirstOnCompleteInvoked, &bSecondOnCompleteReturned](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) -> bool
+		{
+			// Stage 1: open the SSE stream (MWS|HAW, empty body, custom headers).
+			TUniquePtr<FHttpServerResponse> Open = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Open->Code = EHttpServerResponseCodes::Ok;
+			Open->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Open->Headers.Add(TEXT("Connection"), { TEXT("keep-alive") });
+			Open->Headers.Add(TEXT("Cache-Control"), { TEXT("no-cache") });
+			Open->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Open));
+			bFirstOnCompleteInvoked = true;
+
+			// Force the connection into `Destroyed` between the two invocations. This is the
+			// state the production `HandleWriteError` -> `Destroy` path leaves the connection in
+			// when the first write fails on the wire.
+			if (TSharedPtr<FHttpConnection> Pinned = WeakConn.Pin())
+			{
+				Pinned->RequestDestroy(false);
+			}
+
+			// Stage 2: emit the second frame on the same stack. Pre-fix this asserted in the
+			// connection's `OnProcessingComplete` lambda; post-fix it must return cleanly.
+			TUniquePtr<FHttpServerResponse> Second = MakeUnique<FHttpServerResponse>();
+			Second->Code = EHttpServerResponseCodes::Ok;
+			Second->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Second->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites | EHttpServerResponseFlags::SkipHeaderWrite;
+			const FString Chunk = TEXT("data: tool-result\n\n");
+			FTCHARToUTF8 Utf8(*Chunk);
+			Second->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+			OnComplete(MoveTemp(Second));
+			bSecondOnCompleteReturned = true;
+
+			return true;
+		})
+	);
+	TestTrue(TEXT("Route handle valid"), RouteHandle.IsValid());
+
+	const FString HttpRequest = TEXT("GET /sse HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+	FTCHARToUTF8 RequestUtf8(*HttpRequest);
+	int32 BytesSent = 0;
+	Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent);
+
+	// Tick until the connection enters `Destroyed`. The handler runs inside the tick that
+	// promotes the connection to `AwaitingProcessing`, so the destroyed state is observed
+	// on the same tick the handler returns. Stop ticking immediately to avoid the
+	// `ensure(false)` guard for `Destroyed` in `FHttpConnection::Tick`.
+	bool bReachedDestroyed = false;
+	for (int32 i = 0; i < 5000; ++i)
+	{
+		Connection->Tick(0.016f);
+		if (Connection->GetState() == EHttpConnectionState::Destroyed)
+		{
+			bReachedDestroyed = true;
+			break;
+		}
+	}
+
+	TestTrue(TEXT("Handler invoked first OnComplete"), bFirstOnCompleteInvoked);
+	TestTrue(TEXT("Second OnComplete returned without crashing"), bSecondOnCompleteReturned);
+	TestTrue(TEXT("Connection ended in Destroyed state"), bReachedDestroyed);
+
+	Router->UnbindRoute(RouteHandle);
+
+	return true;
+}
