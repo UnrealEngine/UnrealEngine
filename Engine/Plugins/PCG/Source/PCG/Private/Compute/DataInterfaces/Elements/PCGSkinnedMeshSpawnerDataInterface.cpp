@@ -93,6 +93,22 @@ void UPCGSkinnedMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunct
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("SMSpawner_GetSelectedMeshAttributeId"))
 		.AddReturnType(EShaderFundamentalType::Uint); // Attribute id to output mesh path string key to
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("SMSpawner_GetNumCullingCells"))
+		.AddReturnType(EShaderFundamentalType::Int, 3);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("SMSpawner_GetNumCullingCellsTotal"))
+		.AddReturnType(EShaderFundamentalType::Int);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("SMSpawner_GetBoundsMin"))
+		.AddReturnType(EShaderFundamentalType::Float, 3);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("SMSpawner_GetBucketExtent"))
+		.AddReturnType(EShaderFundamentalType::Float);
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGSkinnedMeshSpawnerDataInterfaceParameters,)
@@ -193,6 +209,28 @@ void UPCGSkinnedMeshSpawnerDataInterface::GetHLSL(FString& OutHLSL, FString cons
 		"int SMSpawner_GetSelectedMeshAttributeId_{DataInterfaceName}()\n"
 		"{\n"
 		"	return -1; \n" // Not currently supported by skinned mesh spawner node. Stubbed here so that single spawner usf can be used.
+		"}\n"
+		"\n"
+		// todo_pcg: Culling cell functions are not implemented for the skinned mesh spawner. Stubs return the
+		// 'no culling' defaults so that the if (NumCullingCellsTotal > 1) block in the USF is skipped.
+		"int3 SMSpawner_GetNumCullingCells_{DataInterfaceName}()\n"
+		"{\n"
+		"	return int3(1, 1, 1);\n"
+		"}\n"
+		"\n"
+		"int SMSpawner_GetNumCullingCellsTotal_{DataInterfaceName}()\n"
+		"{\n"
+		"	return 1;\n"
+		"}\n"
+		"\n"
+		"float3 SMSpawner_GetBoundsMin_{DataInterfaceName}()\n"
+		"{\n"
+		"	return float3(0, 0, 0);\n"
+		"}\n"
+		"\n"
+		"float SMSpawner_GetBucketExtent_{DataInterfaceName}()\n"
+		"{\n"
+		"	return 0.0;\n"
 		"}\n\n"
 	), TemplateArgs);
 }
