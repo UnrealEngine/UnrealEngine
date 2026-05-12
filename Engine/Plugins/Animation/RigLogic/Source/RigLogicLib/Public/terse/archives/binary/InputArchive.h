@@ -65,6 +65,10 @@ public:
     void label(const char* /*unused*/) {
     }
 
+    std::size_t boundSize(std::size_t size) {
+        return size;
+    }
+
 protected:
     template<typename T>
     void process(Transparent<T>&& dest) {
@@ -245,10 +249,6 @@ protected:
     void process(std::tuple<K, V>& dest) {
         BaseArchive::dispatch(std::get<0>(dest));
         BaseArchive::dispatch(std::get<1>(dest));
-    }
-
-    std::size_t boundSize(std::size_t size) {
-        return size;
     }
 
     std::size_t processSize() {

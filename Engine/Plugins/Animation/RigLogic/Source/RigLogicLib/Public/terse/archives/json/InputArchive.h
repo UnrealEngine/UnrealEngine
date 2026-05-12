@@ -62,6 +62,10 @@ public:
     void sync() {
     }
 
+    std::size_t boundSize(std::size_t size) {
+        return size;
+    }
+
     void label(const char* value) {
         if (state.malformed) {
             return;

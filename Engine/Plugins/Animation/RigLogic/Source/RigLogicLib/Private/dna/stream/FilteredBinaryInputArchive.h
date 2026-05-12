@@ -43,6 +43,8 @@ public:
 
     bool isOk();
 
+    std::size_t boundSize(std::size_t size);
+
 private:
     void process(RawDescriptor& dest);
     void process(RawDefinition& dest);
@@ -90,8 +92,6 @@ private:
     void process(RawJointBehaviorMetadata& dest);
     void process(RawTwistSwingBehavior& dest);
     void process(RawMachineLearnedBehaviorExt& dest);
-
-    std::size_t boundSize(std::size_t size);
 
     void process(DNA& dest);
     void removeUnreferencedBlendShapes(DNA& dest);
