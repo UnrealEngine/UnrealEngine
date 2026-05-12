@@ -582,12 +582,19 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 	FProxyUserData* ProxyUserData = new FProxyUserData(Proxy);
 	check(Proxy->GetNumLayers() >= 1);
 	ProxyUserData->Sequences.Reserve(ProviderSequences.Num());
-	ProxyUserData->SequenceToMappingTable.Reserve(ProviderSequences.Num());
 	ProxyUserData->NumMeshBones = InvGlobalRefPoseTransforms.Num();
-	ProxyUserData->MinLODLevel = MeshObject->MinLODLevel;
 
-	const int32 MinLODIndex = MeshObject->MinLODLevel;
-	const int32 NumLODs = MeshRenderData->LODRenderData.Num();
+	// Nanite performs its own per-cluster LOD selection at render time and always reads LOD0
+	// bone transforms. For Nanite proxies, build only LOD0 and treat MinLODLevel as 0 — evaluating
+	// at any other LOD would leave bones that LOD0 needs but the active LOD doesn't process stuck
+	// at stale values, causing visual artifacts.
+	const bool bIsNaniteMesh = MeshObject->IsNaniteMesh();
+	ProxyUserData->bIsNaniteMesh = bIsNaniteMesh;
+
+	const int32 NumLODs = bIsNaniteMesh ? 1 : MeshRenderData->LODRenderData.Num();
+	const int32 MinLODIndex = bIsNaniteMesh ? 0 : (int32)MeshObject->MinLODLevel;
+	ProxyUserData->MinLODLevel = MinLODIndex;
+
 	ProxyUserData->LODs.SetNum(NumLODs);
 	ProxyUserData->SequenceToMappingTable.Reserve(ProviderSequences.Num() * NumLODs);
 
@@ -606,7 +613,8 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 		const FSequenceRegistryKey SequenceRegistryKey(AnimSequence);
 
 		TUniquePtr<FSequence>& Sequence = SequenceRegistry.FindOrAdd(SequenceRegistryKey);
-		if (!Sequence)
+		const bool bIsNewSequence = !Sequence;
+		if (bIsNewSequence)
 		{
 			Sequence = MakeUnique<FSequence>();
 
@@ -619,37 +627,31 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 			Sequence->NumAnimBones           = SourceSkeleton->GetReferenceSkeleton().GetNum();
 			Sequence->NumSampleRateLevels    = GetMaxSampleRateLevels(Sequence->NumFrames);
 			Sequence->InitUploadState();
+		}
 
-			TUniquePtr<FAnimCompactBoneTable>& AnimCompactBoneTable = AnimCompactBoneTableRegistry.FindOrAdd(SourceSkeleton);
-			if (!AnimCompactBoneTable)
-			{
-				AnimCompactBoneTable = MakeUnique<FAnimCompactBoneTable>();
-				AnimCompactBoneTable->Init(Sequence->NumAnimBones);
-			}
+		TUniquePtr<FAnimCompactBoneTable>& AnimCompactBoneTable = AnimCompactBoneTableRegistry.FindOrAdd(SourceSkeleton);
+		if (!AnimCompactBoneTable)
+		{
+			AnimCompactBoneTable = MakeUnique<FAnimCompactBoneTable>();
+			AnimCompactBoneTable->Init(Sequence->NumAnimBones);
+		}
 
+		if (!Sequence->AnimCompactBoneTable)
+		{
 			Sequence->AnimCompactBoneTable = AnimCompactBoneTable.Get();
 			AnimCompactBoneTable->ReferencingSequences.Add(Sequence.Get());
-			++AnimCompactBoneTable->RefCount;
+		}
 
+		++AnimCompactBoneTable->RefCount;
+		++Sequence->RefCount;
+
+		if (bIsNewSequence)
+		{
 			check(!SequencesToUpload.Contains(Sequence.Get()));
 			SequencesToUpload.Add(Sequence.Get());
 
 			TotalSequenceMemory += Sequence->GetAllocatedSize();
 			INC_DWORD_STAT(STAT_AnimSequenceTransformProvider_Sequences);
-		}
-		++Sequence->RefCount;
-
-		if (!Sequence->AnimCompactBoneTable)
-		{
-			TUniquePtr<FAnimCompactBoneTable>& AnimCompactBoneTable = AnimCompactBoneTableRegistry.FindOrAdd(SourceSkeleton);
-			if (!AnimCompactBoneTable)
-			{
-				AnimCompactBoneTable = MakeUnique<FAnimCompactBoneTable>();
-				AnimCompactBoneTable->Init(Sequence->NumAnimBones);
-			}
-			Sequence->AnimCompactBoneTable = AnimCompactBoneTable.Get();
-			AnimCompactBoneTable->ReferencingSequences.Add(Sequence.Get());
-			++AnimCompactBoneTable->RefCount;
 		}
 
 		for (int32 LODIndex = 0; LODIndex < MinLODIndex; ++LODIndex)
@@ -832,6 +834,9 @@ void FAnimSequenceTransformProvider::UnregisterProxy(FAnimSequenceTransformProvi
 		check(Sequence && Sequence->RefCount > 0);
 		--Sequence->RefCount;
 
+		FAnimCompactBoneTable* AnimCompactBoneTable = Sequence->AnimCompactBoneTable;
+		const USkeleton* Skeleton = Sequence->Skeleton;
+
 		if (Sequence->RefCount == 0)
 		{
 			if (Sequence->BufferAllocation.IsValid())
@@ -840,17 +845,9 @@ void FAnimSequenceTransformProvider::UnregisterProxy(FAnimSequenceTransformProvi
 				Sequence->BufferAllocation = {};
 			}
 
-			if (Sequence->AnimCompactBoneTable)
+			if (AnimCompactBoneTable)
 			{
-				FAnimCompactBoneTable* AnimCompactBoneTable = Sequence->AnimCompactBoneTable;
 				AnimCompactBoneTable->ReferencingSequences.Remove(Sequence);
-				--AnimCompactBoneTable->RefCount;
-
-				if (AnimCompactBoneTable->RefCount == 0)
-				{
-					AnimCompactBoneTablesToUpload.Remove(AnimCompactBoneTable);
-					AnimCompactBoneTableRegistry.Remove(Sequence->Skeleton);
-				}
 			}
 
 			TotalSequenceMemory -= Sequence->GetAllocatedSize();
@@ -859,6 +856,18 @@ void FAnimSequenceTransformProvider::UnregisterProxy(FAnimSequenceTransformProvi
 			Sequence = nullptr;
 
 			DEC_DWORD_STAT(STAT_AnimSequenceTransformProvider_Sequences);
+		}
+
+		// Decrement the bone table refcount in lockstep with RegisterProxy's increment
+		// (one per proxy registration, regardless of whether the sequence was new).
+		if (AnimCompactBoneTable)
+		{
+			check(AnimCompactBoneTable->RefCount > 0);
+			if (--AnimCompactBoneTable->RefCount == 0)
+			{
+				AnimCompactBoneTablesToUpload.Remove(AnimCompactBoneTable);
+				AnimCompactBoneTableRegistry.Remove(Skeleton);
+			}
 		}
 	}
 
@@ -953,7 +962,7 @@ struct FAnimSequenceTransformProvider::FDispatchGroup
 	uint32 NextSampleWriteIndex           = 0;
 };
 
-void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& ScatterUploader, uint32& NumTotalFramesRequested)
+void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& ScatterUploader, uint32 NumTotalFramesRequested)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceTransformProvider::UploadSequences);
 
@@ -1313,7 +1322,7 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 		FInstancedSkinningSceneExtensionProxy* ExtensionProxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Proxies[Indirection.Index]);
 		FProxyUserData& ProxyUserData = static_cast<FProxyUserData&>(ExtensionProxy->GetUserDataChecked());
 		FAnimSequenceTransformProviderRenderData& RenderData = *ProxyUserData.GetRenderData();
-		const uint32 LODIndex = ExtensionProxy->GetLOD();
+		const uint32 LODIndex = ProxyUserData.bIsNaniteMesh ? 0u : ExtensionProxy->GetLOD();
 		const uint32 NumTransforms = ExtensionProxy->GetMaxBoneTransformCount();
 		FProxyUserData::FLOD& LOD = ProxyUserData.LODs[LODIndex];
 		FAnimSequenceTrackRenderPool& Tracks = RenderData.GetLayers()[0].Tracks;
@@ -1414,7 +1423,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 	{
 		FInstancedSkinningSceneExtensionProxy* ExtensionProxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Context.Proxies[Indirection.Index]);
 		FProxyUserData& ProxyUserData = static_cast<FProxyUserData&>(ExtensionProxy->GetUserDataChecked());
-		const uint32 LODIndex = ExtensionProxy->GetLOD();
+		const uint32 LODIndex = ProxyUserData.bIsNaniteMesh ? 0u : ExtensionProxy->GetLOD();
 		FProxyUserData::FLOD& LOD = ProxyUserData.LODs[LODIndex];
 		FAnimSequenceTransformProviderRenderData& RenderData = *ProxyUserData.GetRenderData();
 		FAnimSequenceTrackRenderPool& Tracks = RenderData.GetLayers()[0].Tracks;

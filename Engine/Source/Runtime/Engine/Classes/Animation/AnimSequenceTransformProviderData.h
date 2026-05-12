@@ -561,7 +561,7 @@ public:
 
 	bool IsBlending() const
 	{
-		return BlendWeight.GetFloat() > 0.0f;
+		return BlendWeight.Encoded != 0;
 	}
 
 	float GetBlendWeight(bool bPrevious = false) const
@@ -574,8 +574,8 @@ public:
 		const bool bUpdatePrevious = (UpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious);
 		const uint32 SourceSamples = Source.GetNumSamples();
 		const uint32 TargetSamples = Target.GetNumSamples();
-		const uint32 CurrentSamples = SourceSamples + ((BlendWeight.GetFloat() > 0.0f) ? TargetSamples : 0);
-		const uint32 PreviousSamples = SourceSamples + ((PreviousBlendWeight.GetFloat() > 0.0f) ? TargetSamples : 0);
+		const uint32 CurrentSamples = SourceSamples + ((BlendWeight.Encoded != 0) ? TargetSamples : 0);
+		const uint32 PreviousSamples = SourceSamples + ((PreviousBlendWeight.Encoded != 0) ? TargetSamples : 0);
 
 		return CurrentSamples + (bUpdatePrevious ? PreviousSamples : 0);
 	}
@@ -649,6 +649,11 @@ public:
 	}
 
 #if WITH_EDITOR
+	virtual FText GetDisplayNameText() const override
+	{
+		return NSLOCTEXT("AnimSequenceTransformProvider", "LayerStackDesc", "Animation Layer Stack");
+	}
+
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
@@ -674,6 +679,11 @@ public:
 	}
 
 #if WITH_EDITOR
+	virtual FText GetDisplayNameText() const override
+	{
+		return NSLOCTEXT("AnimSequenceTransformProvider", "SequenceListDesc", "Animation Sequence List");
+	}
+
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
@@ -699,6 +709,11 @@ public:
 	}
 
 #if WITH_EDITOR
+	virtual FText GetDisplayNameText() const override
+	{
+		return NSLOCTEXT("AnimSequenceTransformProvider", "BlendSpaceListDesc", "Animation Blend Space List");
+	}
+
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 

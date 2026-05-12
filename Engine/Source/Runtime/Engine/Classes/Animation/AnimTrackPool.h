@@ -199,8 +199,17 @@ public:
 		FPatch Patch;
 		Patch.NumTracks = Datas.Num();
 		Patch.NumActiveTracks = NumActiveTracks;
-		Patch.DeactivateOps.Reserve(Datas.Num());
-		Patch.ActivateOps.Reserve(Datas.Num());
+
+		// Early-out when nothing is dirty: callers still get authoritative metadata
+		// (NumTracks / NumActiveTracks) without the cost of empty Reserve allocations
+		// or a SetAllClean memset.
+		if (NumDirtyTracks == 0)
+		{
+			return Patch;
+		}
+
+		Patch.DeactivateOps.Reserve(NumDirtyTracks);
+		Patch.ActivateOps.Reserve(NumDirtyTracks);
 
 		for (TConstSetBitIterator<> BitIt(DirtyBits); BitIt; ++BitIt)
 		{
