@@ -142,9 +142,11 @@ protected:
 private:
 	bool Tick(float DeltaTime);
 	void OnObjectPostCDOCompiled(UObject* CDO, const FObjectPostCDOCompiledContext& Context);
-	void ClearCacheAndBroadcast(TSoftObjectPtr<const UStruct> ObjectStruct = nullptr, FName OwnerName = NAME_None);
 
-	/** Clear the given class (and any derived classes) from the cache. You must hold a write lock on CachedPropertyPermissionListRW before calling this function! */
+	/** Reset the cache and queue a broadcast. You must hold a write lock on PermissionListRW before calling this function! */
+	void ClearCacheAndQueueBroadcast_NoLock(TSoftObjectPtr<const UStruct> ObjectStruct = nullptr, FName OwnerName = NAME_None);
+
+	/** Clear the given class (and any derived classes) from the cache. You must hold a write lock on PermissionListRW before calling this function! */
 	void ClearCacheForClass_NoLock(const UClass* Class);
 
 	/** Delegate to return whether DoesPropertyPassFilter should perform its PermissionList check or always return true */
@@ -179,7 +181,9 @@ private:
 	};
 	/** Lazily-constructed combined cache of both the flattened class PermissionList and struct PermissionList */
 	mutable TMap<TWeakObjectPtr<const UStruct>, TSharedRef<const FCachedPermissionList>> CachedPropertyPermissionList;
-	mutable FRWLock CachedPropertyPermissionListRW;
+
+	/** Protects RawPropertyPermissionList, CachedPropertyPermissionList, and PendingUpdates */
+	mutable FRWLock PermissionListRW;
 
 	/** Get or create the cached PermissionList for a specific UStruct */
 	TSharedRef<const FCachedPermissionList> GetCachedPermissionListEntryForStruct(const UStruct* Struct) const;

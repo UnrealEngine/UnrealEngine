@@ -60,13 +60,18 @@ FPropertyPermissionList::~FPropertyPermissionList()
 
 bool FPropertyPermissionList::Tick(float DeltaTime)
 {
-	if (PendingUpdates.Num() == 0)
+	TArray<FPermissionListUpdate> PendingUpdatesCopy;
 	{
-		return true;
+		FWriteScopeLock _(PermissionListRW);
+		if (PendingUpdates.Num() == 0)
+		{
+			return true;
+		}
+
+		PendingUpdatesCopy = PendingUpdates.Array();
+		PendingUpdates.Reset();
 	}
 
-	TArray<FPermissionListUpdate> PendingUpdatesCopy = PendingUpdates.Array();
-	PendingUpdates.Reset();
 	for (const FPermissionListUpdate& PermissionListUpdate : PendingUpdatesCopy)
 	{
 		PermissionListUpdatedDelegate.Broadcast(PermissionListUpdate.ObjectStruct, PermissionListUpdate.OwnerName);
@@ -83,16 +88,16 @@ void FPropertyPermissionList::OnObjectPostCDOCompiled(UObject* CDO, const FObjec
 	}
 
 	{
-		FWriteScopeLock _(CachedPropertyPermissionListRW);
+		FWriteScopeLock _(PermissionListRW);
 		ClearCacheForClass_NoLock(CDO->GetClass());
 	}
 }
 
-void FPropertyPermissionList::ClearCacheAndBroadcast(TSoftObjectPtr<const UStruct> ObjectStruct, FName OwnerName)
+void FPropertyPermissionList::ClearCacheAndQueueBroadcast_NoLock(TSoftObjectPtr<const UStruct> ObjectStruct, FName OwnerName)
 {
 	// The cache isn't too expensive to recompute, so it is cleared
 	// and lazily repopulated any time the raw PermissionList changes.
-	ClearCache();
+	CachedPropertyPermissionList.Reset();
 
 	if (!bSuppressUpdateDelegate && OnTickHandle.IsValid())
 	{
@@ -118,6 +123,8 @@ void FPropertyPermissionList::ClearCacheForClass_NoLock(const UClass* Class)
 
 void FPropertyPermissionList::AddPermissionList(TSoftObjectPtr<const UStruct> Struct, const FNamePermissionList& PermissionList, const EPropertyPermissionListRules Rules, const TConstArrayView<FName> InAdditionalOwnerNames)
 {
+	FWriteScopeLock _(PermissionListRW);
+
 	FPropertyPermissionListEntry& Entry = RawPropertyPermissionList.FindOrAdd(Struct);
 	Entry.PermissionList = PermissionList;
 
@@ -131,7 +138,7 @@ void FPropertyPermissionList::AddPermissionList(TSoftObjectPtr<const UStruct> St
 		Entry.Rules = Rules;
 	}
 
-	ClearCacheAndBroadcast(Struct);
+	ClearCacheAndQueueBroadcast_NoLock(Struct);
 }
 
 void FPropertyPermissionList::AddPermissionList(TSoftObjectPtr<const UStruct> Struct, const FNamePermissionList& PermissionList, const EPropertyPermissionListRules Rules)
@@ -141,21 +148,26 @@ void FPropertyPermissionList::AddPermissionList(TSoftObjectPtr<const UStruct> St
 
 void FPropertyPermissionList::RemovePermissionList(TSoftObjectPtr<const UStruct> Struct)
 {
+	FWriteScopeLock _(PermissionListRW);
+
 	if (RawPropertyPermissionList.Remove(Struct) > 0)
 	{
-		ClearCacheAndBroadcast(Struct);
+		ClearCacheAndQueueBroadcast_NoLock(Struct);
 	}
 }
 
 void FPropertyPermissionList::ClearPermissionList()
 {
-	TArray<TSoftObjectPtr<UStruct>> Keys;
+	FWriteScopeLock _(PermissionListRW);
+
 	RawPropertyPermissionList.Reset();
-	ClearCacheAndBroadcast();
+	ClearCacheAndQueueBroadcast_NoLock();
 }
 
 void FPropertyPermissionList::UnregisterOwner(const FName Owner)
 {
+	FWriteScopeLock _(PermissionListRW);
+
 	TArray<TSoftObjectPtr<const UStruct>> StructsToRemove;
 
 	for (TPair<TSoftObjectPtr<const UStruct>, FPropertyPermissionListEntry>& Pair : RawPropertyPermissionList)
@@ -168,28 +180,29 @@ void FPropertyPermissionList::UnregisterOwner(const FName Owner)
 		}
 	}
 
+	for (const TSoftObjectPtr<const UStruct>& StructToRemove : StructsToRemove)
 	{
-		TGuardValue<bool> SuppressGuard(bSuppressUpdateDelegate, true);
-		for (TSoftObjectPtr<const UStruct>& StructToRemove : StructsToRemove)
-		{
-			RemovePermissionList(StructToRemove);
-		}
+		RawPropertyPermissionList.Remove(StructToRemove);
 	}
 
-	ClearCacheAndBroadcast(nullptr, Owner);
+	ClearCacheAndQueueBroadcast_NoLock(nullptr, Owner);
 }
 
 void FPropertyPermissionList::AddToAllowList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner)
 {
+	FWriteScopeLock _(PermissionListRW);
+
 	FPropertyPermissionListEntry& Entry = RawPropertyPermissionList.FindOrAdd(Struct);
 	if (Entry.PermissionList.AddAllowListItem(Owner, PropertyName))
 	{
-		ClearCacheAndBroadcast(Struct, Owner);
+		ClearCacheAndQueueBroadcast_NoLock(Struct, Owner);
 	}
 }
 
 void FPropertyPermissionList::AddToAllowList(TSoftObjectPtr<const UStruct> Struct, const TArray<FName>& PropertyNames, const FName Owner)
 {
+	FWriteScopeLock _(PermissionListRW);
+
 	FPropertyPermissionListEntry& Entry = RawPropertyPermissionList.FindOrAdd(Struct);
 	bool bAddedItem = false;
 	for (const FName& PropertyName : PropertyNames)
@@ -202,34 +215,40 @@ void FPropertyPermissionList::AddToAllowList(TSoftObjectPtr<const UStruct> Struc
 
 	if (bAddedItem)
 	{
-		ClearCacheAndBroadcast(Struct, Owner);
+		ClearCacheAndQueueBroadcast_NoLock(Struct, Owner);
 	}
 }
 
 void FPropertyPermissionList::RemoveFromAllowList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner)
 {
+	FWriteScopeLock _(PermissionListRW);
+
 	FPropertyPermissionListEntry& Entry = RawPropertyPermissionList.FindOrAdd(Struct);
 	if (Entry.PermissionList.RemoveAllowListItem(Owner, PropertyName))
 	{
-		ClearCacheAndBroadcast(Struct, Owner);
+		ClearCacheAndQueueBroadcast_NoLock(Struct, Owner);
 	}
 }
 
 void FPropertyPermissionList::AddToDenyList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner)
 {
+	FWriteScopeLock _(PermissionListRW);
+
 	FPropertyPermissionListEntry& Entry = RawPropertyPermissionList.FindOrAdd(Struct);
 	if (Entry.PermissionList.AddDenyListItem(Owner, PropertyName))
 	{
-		ClearCacheAndBroadcast(Struct, Owner);
+		ClearCacheAndQueueBroadcast_NoLock(Struct, Owner);
 	}
 }
 
 void FPropertyPermissionList::RemoveFromDenyList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner)
 {
+	FWriteScopeLock _(PermissionListRW);
+
 	FPropertyPermissionListEntry& Entry = RawPropertyPermissionList.FindOrAdd(Struct);
 	if (Entry.PermissionList.RemoveDenyListItem(Owner, PropertyName))
 	{
-		ClearCacheAndBroadcast(Struct, Owner);
+		ClearCacheAndQueueBroadcast_NoLock(Struct, Owner);
 	}
 }
 
@@ -274,7 +293,7 @@ void FPropertyPermissionList::SetEnabled(const FDelegateEnablePathFilter& bEnabl
 
 void FPropertyPermissionList::ClearCache()
 {
-	FWriteScopeLock _(CachedPropertyPermissionListRW);
+	FWriteScopeLock _(PermissionListRW);
 
 	CachedPropertyPermissionList.Reset();
 }
@@ -344,13 +363,20 @@ TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermis
 	}
 #endif
 
+	TOptional<FPropertyPermissionListEntry> EntryCopy;
 	{
-		FReadScopeLock _(CachedPropertyPermissionListRW);
+		FReadScopeLock _(PermissionListRW);
 
 		// Is this struct already cached? If so, we can just return its result
 		if (const TSharedRef<const FCachedPermissionList>* CachedPermissionListPtr = CachedPropertyPermissionList.Find(Struct))
 		{
 			return *CachedPermissionListPtr;
+		}
+
+		// Otherwise snapshot the raw entry so we don't need a second lock
+		if (const FPropertyPermissionListEntry* Found = RawPropertyPermissionList.Find(Struct))
+		{
+			EntryCopy.Emplace(*Found);
 		}
 	}
 
@@ -388,7 +414,7 @@ TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermis
 	}
 
 	// Resolve the permission list rule for this entry
-	const FPropertyPermissionListEntry* Entry = RawPropertyPermissionList.Find(Struct);
+	const FPropertyPermissionListEntry* Entry = EntryCopy.GetPtrOrNull();
 	EPropertyPermissionListRules EntryRule = EPropertyPermissionListRules::UseExistingPermissionList;
 	if (Entry)
 	{
@@ -454,7 +480,7 @@ TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermis
 	}
 
 	{
-		FWriteScopeLock _(CachedPropertyPermissionListRW);
+		FWriteScopeLock _(PermissionListRW);
 
 		// Check the cache again in case another thread beat us to it
 		if (const TSharedRef<const FCachedPermissionList>* CachedPermissionListPtr = CachedPropertyPermissionList.Find(Struct))
@@ -471,13 +497,14 @@ TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermis
 
 bool FPropertyPermissionList::HasSpecificList(const UStruct* ObjectStruct) const
 {
+	FReadScopeLock _(PermissionListRW);
 	return RawPropertyPermissionList.Find(ObjectStruct) != nullptr;
 }
 
 bool FPropertyPermissionList::IsSpecificPropertyAllowListed(const UStruct* ObjectStruct, FName PropertyName) const
 {
-	const FPropertyPermissionListEntry* Entry = RawPropertyPermissionList.Find(ObjectStruct);
-	if (Entry)
+	FReadScopeLock _(PermissionListRW);
+	if (const FPropertyPermissionListEntry* Entry = RawPropertyPermissionList.Find(ObjectStruct))
 	{
 		return Entry->PermissionList.GetAllowList().Contains(PropertyName);
 	}
@@ -486,8 +513,8 @@ bool FPropertyPermissionList::IsSpecificPropertyAllowListed(const UStruct* Objec
 
 bool FPropertyPermissionList::IsSpecificPropertyDenyListed(const UStruct* ObjectStruct, FName PropertyName) const
 {
-	const FPropertyPermissionListEntry* Entry = RawPropertyPermissionList.Find(ObjectStruct);
-	if (Entry)
+	FReadScopeLock _(PermissionListRW);
+	if (const FPropertyPermissionListEntry* Entry = RawPropertyPermissionList.Find(ObjectStruct))
 	{
 		return Entry->PermissionList.GetDenyList().Contains(PropertyName);
 	}
