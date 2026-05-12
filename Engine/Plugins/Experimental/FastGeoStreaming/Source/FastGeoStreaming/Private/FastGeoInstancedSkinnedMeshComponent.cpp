@@ -34,6 +34,10 @@ void FFastGeoInstancedSkinnedMeshComponent::Serialize(FArchive& Ar)
 	Ar << SceneProxyDesc.InstanceMinDrawDistance;
 	Ar << SceneProxyDesc.InstanceStartCullDistance;
 	Ar << SceneProxyDesc.InstanceEndCullDistance;
+	Ar << SceneProxyDesc.TransformProvider;
+	Ar << SceneProxyDesc.bUseGpuLodSelection;
+	Ar << SceneProxyDesc.bForceAnimateSockets;
+	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bAllowAlwaysVisible);
 }
 	
 #if WITH_EDITOR
@@ -89,4 +93,13 @@ FPrimitiveSceneProxy* FFastGeoInstancedSkinnedMeshComponent::AllocateSceneProxy(
 FSkeletalMeshObject* FFastGeoInstancedSkinnedMeshComponent::CreateMeshObject()
 {
 	return FInstancedSkinnedMeshComponentHelper::CreateMeshObject(*this, SceneProxyDesc);
+}
+
+void FFastGeoInstancedSkinnedMeshComponent::UpdateSkinning()
+{
+	// FInstancedSkeletalMeshObject::Update consumes only LODIndex, but DynamicData must still be
+	// seeded or UpdateSceneExtensionHeader asserts on check(DynamicData) for the GPU-skin path.
+	FSkinnedMeshSceneProxyDynamicData DynamicData;
+	DynamicData.bRenderStateRecreating = true;
+	RunMeshObjectUpdate(DynamicData);
 }

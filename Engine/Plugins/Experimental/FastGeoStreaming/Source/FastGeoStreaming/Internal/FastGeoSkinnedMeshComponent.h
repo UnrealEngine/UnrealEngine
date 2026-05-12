@@ -60,8 +60,16 @@ protected:
 	virtual FSkinnedMeshSceneProxyDesc& GetSkinnedMeshSceneProxyDesc() = 0;
 	virtual const FSkinnedMeshSceneProxyDesc& GetSkinnedMeshSceneProxyDesc() const = 0;
 	virtual FPrimitiveSceneProxy* AllocateSceneProxy() = 0;
-	virtual void UpdateSkinning() = 0;
+	/** Default implementation builds ref-pose DynamicData and calls RunMeshObjectUpdate. Paths
+	 *  whose FSkeletalMeshObject consumes only LODIndex (e.g. the instanced path) override this
+	 *  to skip the ref-pose fill. */
+	virtual void UpdateSkinning();
 	//~ End FastGeoSkinnedMeshComponent interface
+
+	/** Shared MeshObject->Update plumbing: LOD compute + clamp + asset/render-data validation +
+	 *  the Update call itself. Callers provide a pre-built DynamicData; this routine fills in
+	 *  the LOD index and does the safety guards. */
+	void RunMeshObjectUpdate(FSkinnedMeshSceneProxyDynamicData& InOutDynamicData);
 
 	FBoxSphereBounds CalcMeshBound(const FVector3f& InRootOffset, bool bInUsePhysicsAsset, const FTransform& InLocalToWorld) const;
 	USkinnedAsset* GetSkinnedAsset() const { return GetSkinnedMeshSceneProxyDesc().GetSkinnedAsset(); }
@@ -114,8 +122,7 @@ protected:
 	virtual FSkinnedMeshSceneProxyDesc& GetSkinnedMeshSceneProxyDesc() override { return SceneProxyDesc; }
 	virtual const FSkinnedMeshSceneProxyDesc& GetSkinnedMeshSceneProxyDesc() const override { return SceneProxyDesc; }
 	virtual FPrimitiveSceneProxy* AllocateSceneProxy() override;
-	virtual void UpdateSkinning() override;
-	//~ End FFastGeoSkinnedMeshComponentBase interface	
+	//~ End FFastGeoSkinnedMeshComponentBase interface
 
 private:
 	friend class FSkinnedMeshComponentHelper;

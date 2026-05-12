@@ -54,7 +54,7 @@ struct FSkinnedMeshInstanceData
 	}
 };
 
-UCLASS(ClassGroup=Rendering, hidecategories=(Object,Activation,"Components|Activation"), editinlinenew, meta=(BlueprintSpawnableComponent), Blueprintable, MinimalAPI)
+UCLASS(ClassGroup=Rendering, hidecategories=(Object,Activation,"Components|Activation"), ShowCategories=(Mobility), editinlinenew, meta=(BlueprintSpawnableComponent), Blueprintable, MinimalAPI)
 class UInstancedSkinnedMeshComponent : public USkinnedMeshComponent
 {
 	GENERATED_UCLASS_BODY()

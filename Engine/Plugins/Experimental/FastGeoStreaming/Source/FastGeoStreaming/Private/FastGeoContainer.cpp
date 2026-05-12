@@ -12,6 +12,7 @@
 #include "FastGeoDestroyRenderStateContext.h"
 #include "FastGeoLog.h"
 #include "AI/Navigation/NavigationElement.h"
+#include "Animation/TransformProviderData.h"
 #include "Async/ParallelFor.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
@@ -1787,6 +1788,7 @@ private:
 		KnownClasses.Add(UMaterialInterface::StaticClass());
 		KnownClasses.Add(UPhysicalMaterial::StaticClass());
 		KnownClasses.Add(USkeletalMesh::StaticClass());
+		KnownClasses.Add(UTransformProviderData::StaticClass());
 
 		SetIsPersistent(true);
 		SetIsSaving(true);

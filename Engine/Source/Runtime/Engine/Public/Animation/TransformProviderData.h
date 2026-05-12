@@ -36,6 +36,17 @@ public:
 		return true;
 	}
 
+	/**
+	 * Returns true when this provider's per-frame evaluation runs entirely on the render thread
+	 * (through FTransformProviderRenderProxy) and does not require a game-thread CPU tick on the
+	 * owning component. Used by streaming systems (e.g. FastGeo) to decide whether the provider
+	 * can be hosted on components that won't receive a per-frame game-thread tick.
+	 */
+	virtual bool IsGpuOnly() const
+	{
+		return false;
+	}
+
 	virtual const FGuid& GetTransformProviderID() const
 	{
 		static FGuid InvalidID(0, 0, 0, 0);
