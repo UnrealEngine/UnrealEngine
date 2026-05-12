@@ -17,8 +17,6 @@ public:
 	UPVBaseSettings();
 	
 #if WITH_EDITOR
-	bool bLockInspection = false;
-	
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 
 	/**
@@ -38,6 +36,9 @@ public:
 	virtual bool IsCollectionRenderingEnabled() const override { return true; }
 	virtual bool IsVisualizationCollectionsRenderingEnabled() const override { return true; }
 	virtual ELevelViewportType GetPreferredViewportType() const { return ELevelViewportType::LVT_Perspective; }
+
+	virtual bool IsInspectionLocked() const override { return bLockInspection; }
+	virtual void SetInspectionLocked(bool bInLocked) override { bLockInspection = bInLocked; }
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	
@@ -63,6 +64,11 @@ protected:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta=(EditCondition = "bDebug", EditConditionHides))
 	FPVSettingsVisualization Visualization;
+#endif
+
+private:
+#if WITH_EDITOR
+	bool bLockInspection = false;
 #endif
 };
 

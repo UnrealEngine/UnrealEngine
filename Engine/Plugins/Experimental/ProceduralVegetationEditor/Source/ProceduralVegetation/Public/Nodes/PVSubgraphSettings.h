@@ -38,6 +38,9 @@ public:
 	virtual bool IsCollectionRenderingEnabled() const override { return true; }
 	virtual bool IsVisualizationCollectionsRenderingEnabled() const override { return true; }
 	virtual ELevelViewportType GetPreferredViewportType() const { return ELevelViewportType::LVT_Perspective; }
+
+	virtual bool IsInspectionLocked() const override { return bLockInspection; }
+	virtual void SetInspectionLocked(bool bInLocked) override { bLockInspection = bInLocked; }
 #endif
 	
 	//~UPCGSettings interface implementation
@@ -69,7 +72,12 @@ protected:
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta=(EditCondition = "bDebug", EditConditionHides))
 	FPVSettingsVisualization Visualization;
 #endif
-	
+
+private:
+#if WITH_EDITOR
+	bool bLockInspection = false;
+#endif
+
 };
 
 class FPVSubgraphElement : public FPCGSubgraphElement
