@@ -38,11 +38,14 @@ public:
 	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override;
 	virtual void ExecutePreGraph(FPCGContext* InContext) override;
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
 	virtual PCGUtils::FExtraCapture& GetExtraCapture() override;
 	virtual const FPCGGraphExecutionInspection& GetInspection() const override;
 	virtual FPCGGraphExecutionInspection& GetInspection() override;
+#endif // PCG_PROFILING_ENABLED
+
+#if WITH_EDITOR
 	PCG_API virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const override;
 	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override;
 	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override;

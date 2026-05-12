@@ -811,15 +811,17 @@ private:
 	FPCGChangeTracker ChangeTracker;
 #endif
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	FPCGGraphExecutionInspection ExecutionInspection;
+#endif // PCG_PROFILING_ENABLED
 
+#if WITH_EDITOR
 	/** The tracking system will not trigger a generation on this component for these change origins. Populated within the scope
 	* of an element. Entries removed when counter is decremented to 0, so empty map means no active ignores.
 	*/
 	TMap<TObjectKey<UObject>, int32> IgnoredChangeOriginsToCounters;
 	mutable FTransactionallySafeRWLock IgnoredChangeOriginsLock;
-#endif
+#endif // WITH_EDITOR
 
 	mutable FTransactionallySafeCriticalSection GeneratedResourcesLock;
 
@@ -836,10 +838,10 @@ private:
 	/** Will set the given graph interface into our owned graph instance. Must not be used on local components.*/
 	UE_API void SetGraphInterfaceLocal(UPCGGraphInterface* InGraphInterface);
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 public:
 	mutable PCGUtils::FExtraCapture ExtraCapture;
-#endif // WITH_EDITOR
+#endif // PCG_PROFILING_ENABLED
 
 private:
 	/** Generalized storage for the execution source (ex. tool data, runtime gen data, manual overrides, etc.) */

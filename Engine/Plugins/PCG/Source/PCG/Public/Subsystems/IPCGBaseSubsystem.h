@@ -145,6 +145,11 @@ public:
 		return InMakeEntry();
 	}
 
+#if PCG_PROFILING_ENABLED
+public:
+	PCG_API virtual void OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus);
+#endif // PCG_PROFILING_ENABLED
+
 #if WITH_EDITOR
 public:
 	/** Propagate to the graph compiler graph changes */
@@ -161,8 +166,6 @@ public:
 
 	/** Returns how many times InElement is present in the cache. */
 	PCG_API uint32 GetGraphCacheEntryCount(IPCGElement* InElement) const;
-	
-	PCG_API virtual void OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus);
 
 	FPCGOnPCGSourceGenerationDone& GetOnPCGSourceGenerationDone() { return OnPCGSourceGenerationDoneDelegate; }
 	FPCGOnPCGSourceUnregistered& GetOnPCGSourceUnregistered() { return OnPCGSourceUnregisteredDelegate; }
@@ -233,5 +236,5 @@ protected:
 
 	FPCGOnPCGSourceGenerationDone OnPCGSourceGenerationDoneDelegate;
 	FPCGOnPCGSourceUnregistered OnPCGSourceUnregisteredDelegate;
-#endif
+#endif // WITH_EDITOR
 };

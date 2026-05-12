@@ -10,6 +10,7 @@
 #include "PCGModule.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
+#include "PCGProfilingLog.h"
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
@@ -1390,16 +1391,24 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 				DebugDisplayTask(WeakHandler, ActiveTaskPtr);
 			});
 		}
-		
-		if (IPCGGraphExecutionSource* ExecutionSource = ActiveTask.Context->ExecutionSource.Get())
-		{
-			if (ActiveTask.StackIndex != INDEX_NONE)
-			{
-				const FPCGStack* Stack = ActiveTask.StackContext->GetStack(ActiveTask.StackIndex);
-				ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(Stack, ActiveTask.Context->Node, &ActiveTask.Context->Timer, ActiveTask.Context->InputData, ActiveTask.Context->OutputData, /*bUsedCache=*/false);
-			}
-		}
 #endif // WITH_EDITOR
+		
+#if PCG_PROFILING_ENABLED
+		// Outside of editor, only collect this information if profiling is enabled. In editor inspection data is always collected.
+#if !WITH_EDITOR
+		if (PCGProfilingLog::IsEnabled())
+#endif
+		{
+			if (IPCGGraphExecutionSource* ExecutionSource = ActiveTask.Context->ExecutionSource.Get())
+			{
+				if (ActiveTask.StackIndex != INDEX_NONE)
+				{
+					const FPCGStack* Stack = ActiveTask.StackContext->GetStack(ActiveTask.StackIndex);
+					ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(Stack, ActiveTask.Context->Node, &ActiveTask.Context->Timer, ActiveTask.Context->InputData, ActiveTask.Context->OutputData, /*bUsedCache=*/false);
+				}
+			}
+	}
+#endif // PCG_PROFILING_ENABLED
 
 		// If the task is a post execute, then we can safely clear the data after getting it from the results.
 		const bool bNeedsManualClear = (ActiveTask.Element == GraphCompiler.GetSharedTrivialPostGraphElement());
@@ -1606,17 +1615,23 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	if (!bNeedsToCreateActiveTask)
 	{
 		check(OutCachedResult);
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 		// Doing this now since we're about to modify ReadyTasks potentially reallocating while Task is a reference. 
-		if (IPCGGraphExecutionSource* ExecutionSource = Task.ExecutionSource.Get())
+#if !WITH_EDITOR
+		// Outside of editor, only collect this information if profiling is enabled. In editor inspection data is always collected.
+		if (PCGProfilingLog::IsEnabled())
+#endif
 		{
-			if (Task.StackIndex != INDEX_NONE)
+			if (IPCGGraphExecutionSource* ExecutionSource = Task.ExecutionSource.Get())
 			{
-				const FPCGStack* Stack = Task.GetStack();
-				ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(Stack, Task.Node, nullptr, Task.TaskInput, OutCachedResult->Output, /*bUsedCache=*/true);
+				if (Task.StackIndex != INDEX_NONE)
+				{
+					const FPCGStack* Stack = Task.GetStack();
+					ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(Stack, Task.Node, nullptr, Task.TaskInput, OutCachedResult->Output, /*bUsedCache=*/true);
+				}
 			}
 		}
-#endif
+#endif // PCG_PROFILING_ENABLED
 
 		if (PCGGraphExecutor::CVarDynamicTaskCulling.GetValueOnAnyThread() && TaskSettings && TaskSettings->OutputPinsCanBeDeactivated() && OutCachedResult->Output.InactiveOutputPinBitmask != 0)
 		{

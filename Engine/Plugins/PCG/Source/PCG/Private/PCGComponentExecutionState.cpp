@@ -330,7 +330,7 @@ FPCGTaskId FPCGComponentExecutionState::Cleanup(const FCleanupParams& InCleanupP
 	return Component->CleanupLocal(InCleanupParams.bReleaseManagedResources, InCleanupParams.Dependencies);
 }
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 const PCGUtils::FExtraCapture& FPCGComponentExecutionState::GetExtraCapture() const
 {
 	check(Component);
@@ -354,7 +354,9 @@ FPCGGraphExecutionInspection& FPCGComponentExecutionState::GetInspection()
 	check(Component);
 	return Component->ExecutionInspection;
 }
+#endif // PCG_PROFILING_ENABLED
 
+#if WITH_EDITOR
 void FPCGComponentExecutionState::RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling)
 {
 	check(Component);

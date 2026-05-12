@@ -367,7 +367,7 @@ private:
 	/** Handle for the current call stack. */
 	FPCGStackHandle StackHandle;
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	friend class PCGUtils::FExtraCapture;
 	PCGUtils::FCallTime Timer;
 #endif

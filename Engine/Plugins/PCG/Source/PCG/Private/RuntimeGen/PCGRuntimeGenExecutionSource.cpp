@@ -248,12 +248,12 @@ void UPCGRuntimeGenExecutionSource::OnGraphExecutionAborted(bool bQuiet, bool bC
 		ContainerHelper.CleanupUnusedManagedResources();
 	}
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	if (IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem())
 	{
 		Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 	}
-#endif
+#endif // PCG_PROFILING_ENABLED
 }
 
 bool UPCGRuntimeGenExecutionSource::IsGenerating() const
@@ -295,12 +295,12 @@ FPCGTaskId UPCGRuntimeGenExecutionSource::Generate(const IPCGGraphExecutionState
 				This->bGenerated = true;
 				This->GenerationTaskId = InvalidPCGTaskId;
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 				if (IPCGBaseSubsystem* Subsystem = This->GetExecutionState().GetSubsystem())
 				{
 					Subsystem->OnPCGSourceGenerationDone(This, EPCGGenerationStatus::Completed);
 				}
-#endif
+#endif // PCG_PROFILING_ENABLED
 
 				return true;
 			};
@@ -406,7 +406,7 @@ void UPCGRuntimeGenExecutionSource::ExecutePreGraph(FPCGContext* InContext)
 	GetOriginalLocalSpaceBounds();
 }
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 const PCGUtils::FExtraCapture& UPCGRuntimeGenExecutionSource::GetExtraCapture() const
 {
 	return ExtraCapture;
@@ -426,7 +426,9 @@ FPCGGraphExecutionInspection& UPCGRuntimeGenExecutionSource::GetInspection()
 {
 	return ExecutionInspection;
 }
+#endif // PCG_PROFILING_ENABLED
 
+#if WITH_EDITOR
 FPCGDynamicTrackingPriority UPCGRuntimeGenExecutionSource::GetDynamicTrackingPriority() const
 {
 	return FPCGDynamicTrackingPriority(); 

@@ -64,11 +64,14 @@ public:
 	FTransactionallySafeCriticalSection* GetManagedResourceContainerLock();
 	void ExecutePreGraph(FPCGContext* InContext);
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	const PCGUtils::FExtraCapture& GetExtraCapture() const;
 	PCGUtils::FExtraCapture& GetExtraCapture();
 	const FPCGGraphExecutionInspection& GetInspection() const;
 	FPCGGraphExecutionInspection& GetInspection();
+#endif // PCG_PROFILING_ENABLED
+
+#if WITH_EDITOR
 	FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const;
 	void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling);
 	void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings);
@@ -141,10 +144,13 @@ private:
 	FPCGManagedResourceContainer ManagedResourceContainer;
 	mutable FTransactionallySafeCriticalSection ManagedResourcesLock;
 
-#if WITH_EDITOR
-	FPCGGraphExecutionInspection ExecutionInspection;
-	FPCGChangeTracker ChangeTracker;
+#if PCG_PROFILING_ENABLED
 	mutable PCGUtils::FExtraCapture ExtraCapture;
+	FPCGGraphExecutionInspection ExecutionInspection;
+#endif // PCG_PROFILING_ENABLED
+
+#if WITH_EDITOR
+	FPCGChangeTracker ChangeTracker;
 #endif
 
 	UPROPERTY()

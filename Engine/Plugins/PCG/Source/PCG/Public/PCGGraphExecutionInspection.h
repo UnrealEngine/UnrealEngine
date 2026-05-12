@@ -2,9 +2,10 @@
 
 #pragma once
 
-#if WITH_EDITOR
-
 #include "PCGCommon.h"
+
+#if PCG_PROFILING_ENABLED
+
 #include "PCGData.h"
 #include "PCGNode.h"
 #include "Graph/PCGStackContext.h"
@@ -13,6 +14,7 @@
 #include "UObject/GCObject.h"
 #include "UObject/ObjectKey.h"
 
+#if WITH_EDITOR
 /* Helper struct to keep references on data collection UPCGData visible to GC even if inspection data source gets cleared */
 struct FPCGInspectionData : public FGCObject
 {
@@ -23,6 +25,7 @@ struct FPCGInspectionData : public FGCObject
 
 	TSharedPtr<FPCGDataCollection> Data;
 };
+#endif // WITH_EDITOR
 
 class FPCGGraphExecutionInspection
 {
@@ -41,10 +44,20 @@ public:
 		PCGUtils::FCallTime Timer;
 	};
 
+    /** Called at execution time each time a node has been executed. */
+    PCG_API void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
+
+    PCG_API TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> GetExecutedNodeStacks() const;
+
+    /** Clears per-node execution data. Called by the profiling log after reading in non-editor builds. */
+    PCG_API void ClearExecutedNodeData();
+
+	PCG_API void StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache);
+
+#if WITH_EDITOR
 	PCG_API bool IsInspecting() const;
 	PCG_API void EnableInspection();
 	PCG_API void DisableInspection();
-	PCG_API void StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache);
 
 	/** Data is only valid inside the function call. If you want the data to outlive the call, use GetInspectionDataPtr instead. */
 	PCG_API bool InspectData(const FPCGStack& InStack, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const;
@@ -56,11 +69,6 @@ public:
 
 	/** Whether a task for the given node and stack was executed during the last execution. */
 	PCG_API bool WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const;
-
-	/** Called at execution time each time a node has been executed. */
-	PCG_API void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
-		
-	PCG_API TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> GetExecutedNodeStacks() const;
 
 	/** Retrieve the inactive pin bitmask for the given node and stack in the last execution. */
 	PCG_API uint64 GetNodeInactivePinMask(const UPCGNode* InNode, const FPCGStack& Stack) const;
@@ -87,7 +95,14 @@ public:
 
 	UE_DEPRECATED(5.8, "Use GetInspectionDataPtr/InspectData instead")
 	const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const { return nullptr;}
+#endif // WITH_EDITOR
+
 private:
+    /** Map from nodes to all stacks for which a task for the node was executed. */
+    TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> NodeToStacksInWhichNodeExecuted;
+    mutable PCG::FSharedLock NodeToStacksInWhichNodeExecutedLock;
+
+#if WITH_EDITOR
 	int32 InspectionCounter = 0;
 
 	TMap<FPCGStack, TSharedPtr<FPCGDataCollection>> InspectionCache;
@@ -97,10 +112,6 @@ private:
 	/** Map from nodes to all stacks for which the node produced at least one data item. */
 	TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksThatProducedData;
 	mutable PCG::FSharedLock NodeToStacksThatProducedDataLock;
-
-	/** Map from nodes to all stacks for which a task for the node was executed. */
-	TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> NodeToStacksInWhichNodeExecuted;
-	mutable PCG::FSharedLock NodeToStacksInWhichNodeExecutedLock;
 
 	/** Map from nodes to stacks to mask of output pins that were deactivated during execution. */
 	mutable TMap<TObjectKey<const UPCGNode>, TMap<const FPCGStack, uint64>> NodeToStackToInactivePinMask;
@@ -114,5 +125,7 @@ private:
 	/** Map from nodes to all stacks for which data overrides were applied. */
 	mutable TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksWithOverridesApplied;
 	mutable PCG::FSharedLock NodeToStacksWithOverridesAppliedLock;
+#endif // WITH_EDITOR
 };
-#endif
+
+#endif // PCG_PROFILING_ENABLED

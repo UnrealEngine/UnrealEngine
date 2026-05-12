@@ -6,6 +6,7 @@
 #include "PCGDefaultExecutionSource.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
+#include "PCGProfilingLog.h"
 #include "Components/PCGProceduralISMComponent.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeKernel.h"
@@ -543,7 +544,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			return false;
 		}
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 		// Compute per-node output memory sizes from the data descriptions before they are flushed.
 		ComputeNodeOutputMemorySize(Context);
 #endif
@@ -609,7 +610,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ScheduleComputeGraph);
 
-#if WITH_EDITOR && HAS_GPU_STATS
+#if HAS_GPU_STATS
 		// Discard any futures from a previous dispatch round. Old stat objects are deleted by ProcessFrame after all per-queue OnTimingResults calls have fired.
 		Context->KernelTimingFutures.Reset();
 		const int32 NumKernels = Context->ComputeGraph->GetNumKernels();
@@ -622,7 +623,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->KernelTimingFutures.Add(Promise.GetFuture());
 			KernelTimingPromises.Add(MoveTemp(Promise));
 		}
-#endif // WITH_EDITOR && HAS_GPU_STATS
+#endif // HAS_GPU_STATS
 
 		const bool bGraphEnqueued = Context->ComputeGraphInstance->EnqueueWork(
 			Context->ComputeGraph.Get(),
@@ -644,7 +645,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 				Context->bGraphSubmitFailed = true;
 			}),
 			/*InOwnerPointer=*/Context->DataBinding // Use data binding as owner UObject as binding is created per-execution, and owner is needed if we abort the work.
-#if WITH_EDITOR && HAS_GPU_STATS
+#if HAS_GPU_STATS
 			, /*InGraphSortPriorityOffset=*/0, MoveTemp(KernelTimingPromises)
 #endif
 		);
@@ -739,6 +740,13 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			return false;
 		}
+#elif HAS_GPU_STATS
+		Context->ExecutionSubPhase = Context->KernelTimingFutures.IsEmpty() ? EPCGComputeGraphExecutionPhase::Done : EPCGComputeGraphExecutionPhase::WaitForPerformanceData;
+		if (Context->ExecutionSubPhase == EPCGComputeGraphExecutionPhase::Done)
+		{
+			return true;
+		}
+		// Falls through the empty DebugAndInspection case body to WaitForPerformanceData.
 #else
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
 		return true;
@@ -773,14 +781,14 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		ExecuteDebugDraw(Context);
 		StoreDataForInspection(Context);
 
-#if WITH_EDITOR && HAS_GPU_STATS
+#if HAS_GPU_STATS
 		Context->ExecutionSubPhase = Context->KernelTimingFutures.IsEmpty() ? EPCGComputeGraphExecutionPhase::Done : EPCGComputeGraphExecutionPhase::WaitForPerformanceData;
 #else
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
 #endif
 #endif // WITH_EDITOR
 	}
-#if WITH_EDITOR && HAS_GPU_STATS
+#if HAS_GPU_STATS
 	case EPCGComputeGraphExecutionPhase::WaitForPerformanceData:
 	{
 		bool bAllFuturesReady = true;
@@ -801,7 +809,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
 	}
-#endif // WITH_EDITOR && HAS_GPU_STATS
+#endif // HAS_GPU_STATS
 	}
 
 	return true;
@@ -809,7 +817,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 {
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	check(InContext);
 	FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
 	const FPCGStack* Stack = Context->GetStack();
@@ -841,7 +849,7 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 				Timer.OutputGPUMemorySize = *MemSize;
 			}
 
-#if WITH_EDITOR && HAS_GPU_STATS
+#if HAS_GPU_STATS
 			if (Context->KernelTimingFutures.IsValidIndex(KernelIndex) && Context->KernelTimingFutures[KernelIndex].IsReady())
 			{
 				Timer.GPUTime = Timer.GPUTime.Get(0.0) + Context->KernelTimingFutures[KernelIndex].Get().BusyMs / 1000.0;
@@ -849,7 +857,11 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 #endif
 		}
 
-		if (ExecutionSource && Stack)
+		if (ExecutionSource && Stack
+#if !WITH_EDITOR
+			&& PCGProfilingLog::IsEnabled()
+#endif
+			)
 		{
 			for (auto& [Node, Timer] : NodeTimers)
 			{
@@ -857,7 +869,7 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 			}
 		}
 	}
-#endif
+#endif // PCG_PROFILING_ENABLED
 }
 
 void FPCGComputeGraphElement::AbortInternal(FPCGContext* InContext) const
@@ -1127,7 +1139,9 @@ void FPCGComputeGraphElement::LogCompilationMessages(FPCGComputeGraphContext* In
 		}
 	}
 }
+#endif // WITH_EDITOR
 
+#if PCG_PROFILING_ENABLED
 void FPCGComputeGraphElement::ComputeNodeOutputMemorySize(FPCGComputeGraphContext* InContext) const
 {
 	check(IsInGameThread());
@@ -1167,7 +1181,7 @@ void FPCGComputeGraphElement::ComputeNodeOutputMemorySize(FPCGComputeGraphContex
 		InContext->NodeOutputMemorySizes.FindOrAdd(Node) += KernelMemorySize;
 	}
 }
-#endif // WITH_EDITOR
+#endif // PCG_PROFILING_ENABLED
 
 UPCGComputeGraphSettings::UPCGComputeGraphSettings()
 {

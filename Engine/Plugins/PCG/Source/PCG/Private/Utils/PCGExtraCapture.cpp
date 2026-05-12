@@ -6,19 +6,23 @@
 #include "PCGContext.h"
 #include "PCGGraph.h"
 #include "PCGInputOutputSettings.h"
+#include "PCGProfilingLog.h"
 #include "PCGSubgraph.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"
 
-#if WITH_EDITOR
-
-void PCGUtils::FExtraCapture::ResetCapturedMessages()
-{
-	CapturedMessages.Empty();
-}
+#if PCG_PROFILING_ENABLED
 
 void PCGUtils::FExtraCapture::Update(const PCGUtils::FScopedCall& InScopedCall)
 {
+#if !WITH_EDITOR
+	// Capture only required for profiling data outside of editor.
+	if (!PCGProfilingLog::IsEnabled())
+	{
+		return;
+	}
+#endif
+
 	if (!InScopedCall.Context || !InScopedCall.Context->GetStack())
 	{
 		return;
@@ -103,12 +107,21 @@ void PCGUtils::FExtraCapture::Update(const PCGUtils::FScopedCall& InScopedCall)
 		break;
 	}
 
+#if WITH_EDITOR
 	PCG::TScopeLock ScopedLock(Lock);
 	if (!InScopedCall.CapturedMessages.IsEmpty())
 	{
 		TArray<FCapturedMessage>& InstanceMessages = CapturedMessages.FindOrAdd(InScopedCall.Context->Node);
 		InstanceMessages.Append(std::move(InScopedCall.CapturedMessages));
 	}
+#endif // WITH_EDITOR
+}
+
+#if WITH_EDITOR
+
+void PCGUtils::FExtraCapture::ResetCapturedMessages()
+{
+	CapturedMessages.Empty();
 }
 
 namespace PCGUtils
@@ -274,6 +287,8 @@ PCGUtils::FCallTreeInfo PCGUtils::FExtraCapture::CalculateCallTreeInfo(const IPC
 	return RootInfo;
 }
 
+#endif // WITH_EDITOR
+
 PCGUtils::FScopedCall::FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice)
 	: Owner(InOwner)
 	, Context(InContext)
@@ -281,9 +296,10 @@ PCGUtils::FScopedCall::FScopedCall(const IPCGElement* InOwner, FPCGContext* InCo
 	, OutputDevice(InOutputDevice)
 {
 	StartTime = FPlatformTime::Seconds();
-
+#if WITH_EDITOR
 	check(!OutputDevice.ScopedCall);
 	OutputDevice.ScopedCall = this;
+#endif
 }
 
 PCGUtils::FScopedCall::~FScopedCall()
@@ -292,8 +308,13 @@ PCGUtils::FScopedCall::~FScopedCall()
 	{
 		Context->ExecutionSource->GetExecutionState().GetExtraCapture().Update(*this);
 	}
+
+#if WITH_EDITOR
 	OutputDevice.ScopedCall = nullptr;
+#endif
 }
+
+#if WITH_EDITOR
 
 PCGUtils::FScopedCallOutputDevice::FScopedCallOutputDevice()
 	: ThreadID(FPlatformTLS::GetCurrentThreadId())
@@ -327,3 +348,5 @@ void PCGUtils::FScopedCallOutputDevice::Serialize(const TCHAR* V, ELogVerbosity:
 }
 
 #endif // WITH_EDITOR
+
+#endif // PCG_PROFILING_ENABLED
