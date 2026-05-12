@@ -20,11 +20,11 @@ FMetaHumanPaletteItemKey FMetaHumanCharacterPaletteItem::GetItemKey() const
 	// principal asset.
 	if (WardrobeItem->IsExternal())
 	{
-		return FMetaHumanPaletteItemKey(TSoftObjectPtr<UMetaHumanWardrobeItem>(WardrobeItem), Variation);
+		return FMetaHumanPaletteItemKey::FromExternalWardrobeItem(TSoftObjectPtr<UMetaHumanWardrobeItem>(WardrobeItem), Variation);
 	}
 	else
 	{
-		return FMetaHumanPaletteItemKey(WardrobeItem->PrincipalAsset, Variation);
+		return FMetaHumanPaletteItemKey::FromPrincipalAsset(TSoftObjectPtr<UObject>(WardrobeItem->PrincipalAsset.ToSoftObjectPath()), Variation);
 	}
 }
 
@@ -74,7 +74,11 @@ FText FMetaHumanCharacterPaletteItem::GetOrGenerateDisplayName() const
 	return FText::FromString(FString::Format(TEXT("{0} ({1})"), { WardrobeItem->GetName(), VariationString }));
 }
 
+#if WITH_EDITORONLY_DATA
+
 UObject* FMetaHumanCharacterPaletteItem::LoadPrincipalAssetSynchronous() const
 {
 	return WardrobeItem ? WardrobeItem->PrincipalAsset.LoadSynchronous() : nullptr;
 }
+
+#endif // WITH_EDITORONLY_DATA

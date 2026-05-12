@@ -146,12 +146,12 @@ namespace MenuExtension_MetaHumanCharacter
 						if (Collection->TryRemoveItem(ItemKeyToRemove))
 						{
 							// Remove any external wardrobe items from WardrobeIndividualAssets since they are not being referenced
-							TSoftObjectPtr<UMetaHumanWardrobeItem> ExternalWardrobeItem;
+							FEditorOnlyAssetReference ExternalWardrobeItem;
 							if (ItemKeyToRemove.TryGetExternalWardrobeItem(ExternalWardrobeItem))
 							{
 								if (FMetaHumanCharacterWardrobeIndividualAssets* IndividualAssets = Character->WardrobeIndividualAssets.Find(Item.SlotName))
 								{
-									IndividualAssets->Items.Remove(ExternalWardrobeItem);
+									IndividualAssets->Items.Remove(TSoftObjectPtr<UMetaHumanWardrobeItem>(ExternalWardrobeItem.ToSoftObjectPath()));
 								}
 							}
 						}

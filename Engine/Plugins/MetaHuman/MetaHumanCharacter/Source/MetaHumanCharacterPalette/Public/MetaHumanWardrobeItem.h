@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MetaHumanCharacterPalette.h"
+#include "EditorOnlyAssetReference.h"
 
 #include "MetaHumanWardrobeItem.generated.h"
 
@@ -41,8 +42,8 @@ public:
 	/** 
 	 * The main asset this item represents, e.g. a mesh.
 	 */
-	UPROPERTY(EditAnywhere, DisplayName = "Principal Asset", Category = "Character")
-	TSoftObjectPtr<UObject> PrincipalAsset;
+	UPROPERTY(EditAnywhere, DisplayName = "Principal Asset", Category = "Character", meta = (ShowOnlyInnerProperties))
+	FEditorOnlyAssetReference PrincipalAsset;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, DisplayName = "Thumbnail Info", Category = "Thumbnail")
