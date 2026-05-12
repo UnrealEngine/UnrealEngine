@@ -22,8 +22,8 @@ using namespace ControlRigPhysicsEditor;
 
 namespace ControlRigPhysicsDebugWidgetPrivate
 {
-	// Kept in a single place so the layout and the reset action agree on the list. Every CVar here uses
-	// -1 as its "override inactive" sentinel; the simple-toggle CVars are reset separately.
+	// Kept in a single place so the layout and the Clear Overrides action agree on the list. Every CVar here
+	// uses -1 as its "override inactive" sentinel; the simple-toggle CVars are reset separately.
 	static const TCHAR* const AllOverrideCVarNames[] =
 	{
 		TEXT("ControlRig.Physics.FixedTimeStepOverride"),
@@ -288,7 +288,7 @@ void SControlRigPhysicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 				]
 			]
 
-			// Separator and Reset button stay pinned at the bottom, outside the scroll area.
+			// Separator and Clear Overrides button stay pinned at the bottom, outside the scroll area.
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.Padding(0.0f, 8.0f)
@@ -302,11 +302,11 @@ void SControlRigPhysicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 			.Padding(4.0f)
 			[
 				SNew(SButton)
-				.Text(LOCTEXT("ResetAllButton", "Reset All to Defaults"))
-				.ToolTipText(LOCTEXT("ResetAllTooltip",
-					"Clears every override checkbox and restores the simple toggles to their default values. "
-					"Note: the value each override would apply when re-enabled is preserved, not reset."))
-				.OnClicked(this, &SControlRigPhysicsDebugWidget::OnResetAllClicked)
+				.Text(LOCTEXT("ClearOverridesButton", "Clear Overrides"))
+				.ToolTipText(LOCTEXT("ClearOverridesTooltip",
+					"Clears the override checkboxes, and resets only the values that don't have an override checkbox to their defaults. "
+					"Values guarded by an override checkbox are preserved, so re-enabling the checkbox restores what you had."))
+				.OnClicked(this, &SControlRigPhysicsDebugWidget::OnClearOverridesClicked)
 			]
 		]
 	];
@@ -332,7 +332,7 @@ void SControlRigPhysicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 }
 
 //======================================================================================================================
-FReply SControlRigPhysicsDebugWidget::OnResetAllClicked()
+FReply SControlRigPhysicsDebugWidget::OnClearOverridesClicked()
 {
 	using namespace ControlRigPhysicsDebugWidgetPrivate;
 

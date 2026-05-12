@@ -24,7 +24,7 @@ using namespace ControlRigDynamicsEditor;
 
 namespace ControlRigDynamicsDebugWidgetPrivate
 {
-	// Kept in a single place so the layout and the reset action agree on the list.
+	// Kept in a single place so the layout and the Clear Overrides action agree on the list.
 	static const TCHAR* const AllOverrideCVarNames[] =
 	{
 		TEXT("ControlRig.Dynamics.MaxTimeStepOverride"),
@@ -270,7 +270,7 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 				]
 			]
 
-			// Separator and Reset button stay pinned at the bottom, outside the scroll area.
+			// Separator and Clear Overrides button stay pinned at the bottom, outside the scroll area.
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.Padding(0.0f, 8.0f)
@@ -284,11 +284,11 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 			.Padding(4.0f)
 			[
 				SNew(SButton)
-				.Text(LOCTEXT("ResetAllButton", "Reset All to Defaults"))
-				.ToolTipText(LOCTEXT("ResetAllTooltip",
-					"Clears every override checkbox and restores Enable Step Solver to its default (on). "
-					"Note: the value each override would apply when re-enabled is preserved, not reset."))
-				.OnClicked(this, &SControlRigDynamicsDebugWidget::OnResetAllClicked)
+				.Text(LOCTEXT("ClearOverridesButton", "Clear Overrides"))
+				.ToolTipText(LOCTEXT("ClearOverridesTooltip",
+					"Clears the override checkboxes, and resets only the values that don't have an override checkbox to their defaults. "
+					"Values guarded by an override checkbox are preserved, so re-enabling the checkbox restores what you had."))
+				.OnClicked(this, &SControlRigDynamicsDebugWidget::OnClearOverridesClicked)
 			]
 		]
 	];
@@ -313,7 +313,7 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 }
 
 //======================================================================================================================
-FReply SControlRigDynamicsDebugWidget::OnResetAllClicked()
+FReply SControlRigDynamicsDebugWidget::OnClearOverridesClicked()
 {
 	using namespace ControlRigDynamicsDebugWidgetPrivate;
 
