@@ -14,6 +14,8 @@ public class uLangUE : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]{
 			"Core",
+			"CoreUObject",
+			"VerseCompiler",
 		});
 
 		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;

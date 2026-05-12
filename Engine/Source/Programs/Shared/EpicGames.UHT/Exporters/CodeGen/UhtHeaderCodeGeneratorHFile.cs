@@ -718,7 +718,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Verse declarations
 				if (scriptStruct.IsVerseField)
 				{
-					if (!scriptStruct.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias))
+					if (!scriptStruct.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias) && scriptStruct.Namespace.FullSourceName != "verse::")
 					{
 						builder.Append("namespace verse { using ").Append(scriptStruct.VerseName).Append(" = ").Append(scriptStruct.SourceName).Append("; }\r\n");
 					}
@@ -1014,7 +1014,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Verse declarations
 			if (classObj.IsVerseField)
 			{
-				if (!classObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias))
+				if (!classObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias) && classObj.Namespace.FullSourceName != "verse::")
 				{
 					if (classObj.ClassType == UhtClassType.Class)
 					{
@@ -1033,7 +1033,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("class ").AppendClassSourceNameOrInterfaceProxyName(classObj).Append("\r\n");
 			builder.Append("{\r\n");
 			builder.Append("public:\r\n");
-			builder.Append("\tusing StaticClassType = ").Append(classObj.SourceName).Append(";\r\n");
+			builder.Append("\tusing StaticClassType = ").Append(classObj.FullyQualifiedSourceName).Append(";\r\n");
 			foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
 			{
 				AppendNativeInterfaceVerseProxyFunctions(builder, baseClass.InterfaceClass);
@@ -1055,7 +1055,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					.Append("> { enum { Value = true }; };\r\n");
 			}
 
-			if (!classObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias))
+			if (!classObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias) && classObj.Namespace.FullSourceName != "verse::")
 			{
 				builder.Append("namespace verse { using ").Append(classObj.VerseName).Append(" = ").AppendClassSourceNameOrInterfaceProxyName(classObj).Append("; }\r\n");
 			}

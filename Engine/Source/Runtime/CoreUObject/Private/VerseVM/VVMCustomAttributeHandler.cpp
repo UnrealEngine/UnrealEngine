@@ -5,6 +5,112 @@
 namespace Verse
 {
 
+CAttributeValue::CAttributeValue(EAttributeValueType InType)
+	: Type(InType)
+{
+}
+
+FString CAttributeValue::GetName() const
+{
+	checkf(false, TEXT("Attempt to get attribute value name from a type that doesn't support it"));
+	return {};
+}
+
+CAttributeLogicValue::CAttributeLogicValue(bool InValue)
+	: CAttributeValue(EAttributeValueType::Logic)
+	, Value(InValue)
+{
+}
+
+TOptional<FString> CAttributeLogicValue::ToString() const
+{
+	return FString(Value ? "true" : "false");
+}
+
+CAttributeIntValue::CAttributeIntValue(int64 InValue)
+	: CAttributeValue(EAttributeValueType::Int)
+	, Value(InValue)
+{
+}
+
+TOptional<FString> CAttributeIntValue::ToString() const
+{
+	return FString::Printf(TEXT("%lld"), Value);
+}
+
+CAttributeFloatValue::CAttributeFloatValue(double InValue)
+	: CAttributeValue(EAttributeValueType::Float)
+	, Value(InValue)
+{
+}
+
+TOptional<FString> CAttributeFloatValue::ToString() const
+{
+	return FString::Printf(TEXT("%lf"), Value);
+}
+
+CAttributeTypeValue::CAttributeTypeValue()
+	: CAttributeValue(EAttributeValueType::Type)
+{
+}
+
+FString CAttributeTypeValue::GetName() const
+{
+	return TypeName;
+}
+
+TOptional<FString> CAttributeTypeValue::ToString() const
+{
+	return {};
+}
+
+CAttributeClassValue::CAttributeClassValue()
+	: CAttributeValue(EAttributeValueType::Class)
+{
+}
+
+FString CAttributeClassValue::GetName() const
+{
+	return ClassType->TypeName;
+}
+
+TOptional<FString> CAttributeClassValue::ToString() const
+{
+	// These attributes should have at most one field, which is a string.
+	if (Value.Num() != 1)
+	{
+		return {};
+	}
+
+	const CAttributeValueMap::ElementType& Pair = *Value.begin();
+	if (Pair.Value->Type != EAttributeValueType::String)
+	{
+		return {};
+	}
+	return static_cast<CAttributeStringValue&>(*Pair.Value).Value;
+}
+
+CAttributeArrayValue::CAttributeArrayValue()
+	: CAttributeValue(EAttributeValueType::Array)
+{
+}
+
+TOptional<FString> CAttributeArrayValue::ToString() const
+{
+	return {};
+}
+
+CAttributeStringValue::CAttributeStringValue(FString InValue)
+	: CAttributeValue(EAttributeValueType::String)
+	, Value(InValue)
+{
+}
+
+TOptional<FString> CAttributeStringValue::ToString() const
+{
+	return Value;
+}
+
 TMap<FName, ICustomAttributeHandler*> ICustomAttributeHandler::AttributeHandlers;
 
 ICustomAttributeHandler::~ICustomAttributeHandler()
