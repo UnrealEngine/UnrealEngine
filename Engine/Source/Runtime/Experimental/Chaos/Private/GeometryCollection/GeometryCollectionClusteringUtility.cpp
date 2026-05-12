@@ -584,7 +584,12 @@ void FGeometryCollectionClusteringUtility::GetChildBonesAtLevel(const FGeometryC
 
 void FGeometryCollectionClusteringUtility::RecursiveAddAllChildren(const TManagedArray<TSet<int32>>& Children, int32 SourceBone, TArray<int32>& BonesOut)
 {
-	BonesOut.AddUnique(SourceBone);
+	if (BonesOut.Contains(SourceBone))
+	{
+		// likely a recursive loop, we need to break the cycle as soon as possible 
+		return;
+	}
+	BonesOut.Add(SourceBone);
 	for (int32 Child : Children[SourceBone])
 	{
 		RecursiveAddAllChildren(Children, Child, BonesOut);
