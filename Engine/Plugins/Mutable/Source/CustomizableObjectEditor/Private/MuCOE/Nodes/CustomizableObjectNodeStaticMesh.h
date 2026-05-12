@@ -138,6 +138,7 @@ public:
 
 	// UEdGraphNode interface
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface

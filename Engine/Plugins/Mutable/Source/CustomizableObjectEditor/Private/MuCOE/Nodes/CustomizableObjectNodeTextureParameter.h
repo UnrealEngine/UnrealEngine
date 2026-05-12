@@ -43,7 +43,6 @@ public:
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual bool IsExperimental() const override;
 
 	// CustomizableObjectNodeParameter interface
 	virtual FName GetCategory() const override;

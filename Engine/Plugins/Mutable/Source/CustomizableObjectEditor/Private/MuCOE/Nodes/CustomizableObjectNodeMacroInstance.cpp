@@ -157,12 +157,6 @@ void UCustomizableObjectNodeMacroInstance::PostEditChangeProperty(FPropertyChang
 }
 
 
-bool UCustomizableObjectNodeMacroInstance::IsExperimental() const
-{
-	return true;
-}
-
-
 UEdGraphPin* UCustomizableObjectNodeMacroInstance::GetMacroTunnelPin(ECOMacroIOType IONodeType, const FName& PinName) const
 {
 	UEdGraphPin* MacroIOPin = nullptr;

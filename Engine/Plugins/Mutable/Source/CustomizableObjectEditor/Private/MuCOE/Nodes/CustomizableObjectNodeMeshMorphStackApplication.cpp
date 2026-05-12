@@ -53,6 +53,17 @@ void UCustomizableObjectNodeMeshMorphStackApplication::BackwardsCompatibleFixup(
 			OutMeshPin->PinFriendlyName = LOCTEXT("Mesh_Pin_Category", "Mesh");
 		}
 	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MorphStackCategoryName)
+	{
+		for (UEdGraphPin* Pin : Pins)
+		{
+			if (Pin->PinName == TEXT("Stack"))
+			{
+				Pin->PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_Stack);
+			}
+		}
+	}
 }
 
 

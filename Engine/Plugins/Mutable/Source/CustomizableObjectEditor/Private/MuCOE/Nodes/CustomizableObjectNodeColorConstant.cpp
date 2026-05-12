@@ -29,7 +29,7 @@ void UCustomizableObjectNodeColorConstant::AllocateDefaultPins(UCustomizableObje
 
 FText UCustomizableObjectNodeColorConstant::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Color_Constant", "Color Constant");
+	return LOCTEXT("Color_Constant", "Color");
 }
 
 

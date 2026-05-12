@@ -139,7 +139,7 @@ void UCustomizableObjectNodeProjectorConstant::SetProjectorAngle(float Angle)
 
 FText UCustomizableObjectNodeProjectorConstant::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Projector_Constant", "Projector Constant");
+	return LOCTEXT("Projector_Constant", "Projector");
 }
 
 

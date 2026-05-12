@@ -13,12 +13,6 @@ class UCustomizableObjectNodeRemapPins;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-bool UCustomizableObjectNodeTextureParameter::IsExperimental() const
-{
-	return true;
-}
-
-
 void UCustomizableObjectNodeTextureParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	Super::AllocateDefaultPins(RemapPins);

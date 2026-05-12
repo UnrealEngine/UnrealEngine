@@ -32,7 +32,7 @@ void UCONodeMaterialModifyParameterPinData::PostEditChangeProperty(FPropertyChan
 
 FText UCONodeMaterialModify::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("ModifyMaterialNodeTitle","Modify Material");
+	return LOCTEXT("ModifyMaterialNodeTitle","Material Modify");
 }
 
 
@@ -248,12 +248,6 @@ void UCONodeMaterialModify::GetMaterialTextureParameterPins(TArray<FEdGraphPinRe
 			OutTextureParameterPins.Add(NonOrphanPin);
 		}
 	}
-}
-
-
-bool UCONodeMaterialModify::IsExperimental() const
-{
-	return true;
 }
 
 

@@ -167,6 +167,12 @@ FText UCustomizableObjectNodeStaticMesh::GetNodeTitle(ENodeTitleType::Type Title
 }
 
 
+FLinearColor UCustomizableObjectNodeStaticMesh::GetNodeTitleColor() const
+{
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_StaticMesh);
+}
+
+
 UTexture2D* UCustomizableObjectNodeStaticMesh::FindTextureForPin(const UEdGraphPin* Pin) const
 {
 	if (!UE::Mutable::Private::LoadObject(StaticMesh))

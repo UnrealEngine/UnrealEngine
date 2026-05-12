@@ -11,7 +11,7 @@
 
 FText UCONodeModifierTransformWithBone::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Transform_Mesh_In_Bone_Hierarchy_Modifier", "Transform Mesh In Bone Hierarchy");
+	return LOCTEXT("Transform_Mesh_In_Bone_Hierarchy_Modifier", "Mesh Transform In Bone Hierarchy");
 }
 
 

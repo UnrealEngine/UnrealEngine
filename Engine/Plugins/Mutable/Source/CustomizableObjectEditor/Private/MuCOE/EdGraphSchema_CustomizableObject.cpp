@@ -321,6 +321,7 @@ const FName UEdGraphSchema_CustomizableObject::PC_Wildcard("wildcard");
 const FName UEdGraphSchema_CustomizableObject::PC_PoseAsset("poseAsset");
 const FName UEdGraphSchema_CustomizableObject::PC_Transform("transform");
 const FName UEdGraphSchema_CustomizableObject::PC_String("string");
+const FName UEdGraphSchema_CustomizableObject::PC_StaticMesh("staticMesh");
 
 // DO NOT change the values because it will break the external pin nodes!
 const FName UEdGraphSchema_CustomizableObject::PSC_Material_Override("overrideMaterial");
@@ -486,14 +487,30 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	{
 		UCustomizableObjectNode* ObjectTemplateNodes[]
 		{
-			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshSection>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshSectionVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTable>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMacroInstance>(),
+		};
+
+		AddNewNodeCategoryActionsFiltered(ObjectTemplateNodes, ContextMenuBuilder, LOCTEXT("Category_Other", "Other"), GeneralGrouping, Filter);
+	}
+	
+	{
+		UCustomizableObjectNode* ObjectTemplateNodes[]
+		{
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStaticString>()
 		};
 
-		AddNewNodeCategoryActionsFiltered(ObjectTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Object), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(ObjectTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_String), GeneralGrouping, Filter);
+	}
+	
+	{
+		UCustomizableObjectNode* ObjectTemplateNodes[]
+		{
+				ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshSection>(),
+				ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshSectionVariation>(),
+		};
+
+		AddNewNodeCategoryActionsFiltered(ObjectTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_MeshSection), GeneralGrouping, Filter);
 	}
 
 	{
@@ -509,6 +526,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierClipWithUVMask>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeModifierTransformWithBone>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierTransformInMesh>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeModifierMutableSkeletalMeshMerge>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(ModifierTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Modifier), GeneralGrouping, Filter);
@@ -527,50 +545,74 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	{
 		UCustomizableObjectNode* MeshTemplateNodes[]
 		{
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMesh>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStaticMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorph>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshVariation>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorphStackDefinition>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorphStackApplication>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeAnimationPose>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeClipMeshWithMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeRemoveMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeTransformWithBone>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeTransformInMesh>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshBreak>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMake>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshMake>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMerge>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshReshape>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(MeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Mesh), GeneralGrouping, Filter);
 	}
-		
-		if (EditorSettings->bEnableDeveloperOptions)
+
+	{
+		UCustomizableObjectNode* MeshTemplateNodes[]
 		{
-			UCustomizableObjectNode* DeveloperModeMeshTemplateNodes[]
-			{
-				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshModify>(),
-				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMorph>(),
-				ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshVariation>(),
-				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshTransformWithBone>(),
-				ContextMenuBuilder.CreateTemplateNode<UCONodeClipSkeletalMeshWithSkeletalMesh>(),
-			};
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorphStackDefinition>(),
+		};
+
+		AddNewNodeCategoryActionsFiltered(MeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Stack), GeneralGrouping, Filter);
+	}	
+
+	{
+		UCustomizableObjectNode* DeveloperModeMeshTemplateNodes[]
+		{
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMesh>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshModify>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMorph>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshVariation>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshTransformWithBone>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeClipSkeletalMeshWithSkeletalMesh>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMeshParameter>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshBreak>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMake>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMerge>(),
+		};
 			
-			AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh), GeneralGrouping, Filter);
-		}
+		AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh), GeneralGrouping, Filter);
+	}
+	
+	{
+		UCustomizableObjectNode* DeveloperModeMeshTemplateNodes[]
+		{
+			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshMake>(),
+		};
+			
+		AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh_Passthrough), GeneralGrouping, Filter);
+	}
+	
+	{
+		UCustomizableObjectNode* DeveloperModeMeshTemplateNodes[]
+		{
+		
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStaticMesh>(),
+		};
+			
+		AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_StaticMesh), GeneralGrouping, Filter);
+	}
 		
 	{
 		UCustomizableObjectNode* TextureTemplateNodes[] =
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTexture>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodePassThroughTexture>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureBinarise>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureInterpolate>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureLayer>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureVariation>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodePassThroughTextureVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureToChannels>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureFromChannels>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureFromColor>(),
@@ -580,11 +622,22 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureColourMap>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureTransform>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureSaturate>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureParameter>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(TextureTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Texture), GeneralGrouping, Filter);
 	}
+	
+	{
+		UCustomizableObjectNode* TextureTemplateNodes[] =
+		{
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodePassThroughTexture>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodePassThroughTextureVariation>(),
+		};
 
+		AddNewNodeCategoryActionsFiltered(TextureTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Texture_Passthrough), GeneralGrouping, Filter);
+	}
+	
 	{
 		UCustomizableObjectNode* ColorTemplateNodes[] =
 		{
@@ -649,43 +702,47 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		AddNewNodeCategoryActionsFiltered(TransformTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Transform), GeneralGrouping, Filter);
 	}
 	
-	
+	{
+		UCustomizableObjectNode* ProjectorTemplateNodes[] =
+		{
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeGroupProjectorParameter>(),
+		};
+
+		AddNewNodeCategoryActionsFiltered(ProjectorTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_GroupProjector), GeneralGrouping, Filter);
+	}
+
 	{
 		UCustomizableObjectNode* ProjectorTemplateNodes[] =
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeProjectorConstant>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeProjectorParameter>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeGroupProjectorParameter>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(ProjectorTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Projector), GeneralGrouping, Filter);
 	}
 	
 	{
-		UCustomizableObjectNode* ExperimentalTemplateNodes[] =
-		{
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentPassthroughMesh>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshReshape>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierClipDeform>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureParameter>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMeshParameter>(), // TODO SKMPIN Move to Skeletal Mesh
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMaterialParameter>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeModifierMutableSkeletalMeshMerge>(),
-		};
-
-		AddNewNodeCategoryActionsFiltered(ExperimentalTemplateNodes, ContextMenuBuilder, NC_Experimental, 2, Filter);
-	}
-
-	{
 		UCustomizableObjectNode* MaterialTemplateNodes[] =
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialConstant>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialBreak>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialModify>()
+			ContextMenuBuilder.CreateTemplateNode<UCONodeMaterialModify>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMaterialParameter>(),
 		};
 
-		AddNewNodeCategoryActionsFiltered(MaterialTemplateNodes, ContextMenuBuilder, NC_Material, 2, Filter);
+		AddNewNodeCategoryActionsFiltered(MaterialTemplateNodes, ContextMenuBuilder, NC_Material, GeneralGrouping, Filter);
+	}
+	
+	if (EditorSettings->bEnableDeveloperOptions)
+	{
+		UCustomizableObjectNode* ExperimentalTemplateNodes[] =
+		{
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentPassthroughMesh>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierClipDeform>(),
+		};
+
+		AddNewNodeCategoryActionsFiltered(ExperimentalTemplateNodes, ContextMenuBuilder, NC_Experimental, 2, Filter);
 	}
 	
 	// Extensions
@@ -726,9 +783,8 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		}
 	}
 	
-	// External Pin Nodes
 	{
-		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Passthrough, PC_Material, PC_Component });
+		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Passthrough, PC_Material, PC_Component, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough });
 		
 		// External Types
 		for (const TTuple<FName, TStrongObjectPtr<const UScriptStruct>>& Pair : ExternalPinTypes)
@@ -744,32 +800,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
 			
 			AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
-		}
-		
-		// Developer only node switch node types
-		if (EditorSettings->bEnableDeveloperOptions)
-		{
-			{	// SK Switch
-			const FName PinCategory = PC_SkeletalMesh;
-			
-			UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
-			NodeSwitch->PinType = PinCategory;
-			
-			const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
-			
-			AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
-		}
-		
-			{	// SK Passthrough Switch
-				const FName PinCategory = PC_SkeletalMesh_Passthrough;
-
-				UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
-				NodeSwitch->PinType = PinCategory;
-
-				const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
-
-				AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
-			}
 		}
 		
 		PinTypes.Append({  PC_Stack, PC_Modifier, PC_Projector, PC_GroupProjector, PC_PoseAsset, PC_Enum });
@@ -948,6 +978,11 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 			PinCategoryColors.Add(PC_SkeletalMesh, Color);
 			PinCategoryColors.Add(PC_SkeletalMesh_Passthrough, Color); 	
 			PinCategoryColors.Add(PC_SkeletalMesh_PassthroughParameter, Color);
+		}
+		
+		{
+			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(UStaticMesh::StaticClass())->GetAssetColor();
+			PinCategoryColors.Add(PC_StaticMesh, Color);
 		}
 
 		{
@@ -1622,6 +1657,10 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("Skeletal Mesh");
 	}
+	else if (PinCategory == PC_StaticMesh)
+	{
+		return TEXT("Static Mesh");
+	}
 	else if (PinCategory == PC_SkeletalMesh_Passthrough)
 	{
 		return TEXT("Passthrough Skeletal Mesh");
@@ -1668,7 +1707,7 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	}
 	else if (PinCategory == PC_Stack)
 	{
-		return TEXT("Stack");
+		return TEXT("Morph Stack");
 	}
 	else if (PinCategory == PC_Material)
 	{
@@ -1791,6 +1830,10 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	{
 		return LOCTEXT("Skeletal_Mesh_Pin_Category", "Skeletal Mesh");
 	}
+	else if (PinCategory == PC_StaticMesh)
+	{
+		return LOCTEXT("Static_Mesh_Pin_Category", "Static Mesh");
+	}
 	else if (PinCategory == PC_SkeletalMesh_Passthrough)
 	{
 		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_Category", "Passthrough Skeletal Mesh");
@@ -1837,7 +1880,7 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	}
 	else if (PinCategory == PC_Stack)
 	{
-		return LOCTEXT("Stack_Pin_Category", "Stack");
+		return LOCTEXT("Stack_Pin_Category", "Morph Stack");
 	}
 	else if (PinCategory == PC_Material)
 	{

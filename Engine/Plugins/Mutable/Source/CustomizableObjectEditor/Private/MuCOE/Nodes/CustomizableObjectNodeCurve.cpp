@@ -135,7 +135,7 @@ int32 UCustomizableObjectNodeCurve::GetNumCurvePins() const
 
 FText UCustomizableObjectNodeCurve::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Curve_Node", "Curve");
+	return LOCTEXT("Curve_Node", "Float Sample Curve");
 }
 
 

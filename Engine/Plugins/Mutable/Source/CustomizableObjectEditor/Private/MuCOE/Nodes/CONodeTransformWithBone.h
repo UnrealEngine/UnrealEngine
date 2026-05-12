@@ -30,7 +30,6 @@ public:
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual bool IsExperimental() const override;
 
 	/** Root bone used to filter vertices based on skinning weights. Vertices skinned to this
 	  * bone or below will be transformed. */

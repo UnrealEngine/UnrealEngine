@@ -37,15 +37,9 @@ void UCONodeClipMeshWithMesh::PostEditChangeProperty(FPropertyChangedEvent& Prop
 }
 
 
-bool UCONodeClipMeshWithMesh::IsExperimental() const
-{
-	return true;
-}
-
-
 FText UCONodeClipMeshWithMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Clip_Mesh_With_Mesh", "Clip Mesh With Mesh");
+	return LOCTEXT("Clip_Mesh_With_Mesh", "Mesh Clip With Mesh");
 }
 
 

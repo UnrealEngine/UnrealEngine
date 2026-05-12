@@ -27,7 +27,7 @@ void UCustomizableObjectNodeFloatConstant::AllocateDefaultPins(UCustomizableObje
 
 FText UCustomizableObjectNodeFloatConstant::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Float_Constant", "Float Constant");
+	return LOCTEXT("Float_Constant", "Float");
 }
 
 

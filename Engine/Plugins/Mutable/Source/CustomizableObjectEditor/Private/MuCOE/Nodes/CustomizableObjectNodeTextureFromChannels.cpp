@@ -40,7 +40,7 @@ void UCustomizableObjectNodeTextureFromChannels::BackwardsCompatibleFixup(int32 
 
 FText UCustomizableObjectNodeTextureFromChannels::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Texture_From_Channels", "Make Texture");
+	return LOCTEXT("Texture_From_Channels", "Texture Make");
 }
 
 

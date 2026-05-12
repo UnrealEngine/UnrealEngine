@@ -18,27 +18,25 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeMeshMorphStackDefinition::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
 	UpdateMorphList();
 	
 	// Input pins
-	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, TEXT("Mesh"), LOCTEXT("Mesh", "Mesh"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh, TEXT("Mesh"), LOCTEXT("Mesh", "Mesh"));
 
 	for (int32 i = 0; i < MorphNames.Num(); ++i)
 	{
 		FString PinName = MorphNames[i] + FString("_Morph");
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName), FText::FromString(MorphNames[i]));
+		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(*PinName), FText::FromString(MorphNames[i]));
 	}
 
 	// Output pins
-	CustomCreatePin(EGPD_Output, Schema->PC_Stack, TEXT("Stack"), LOCTEXT("Stack", "Stack"));
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Stack);
 }
 
 
 FText UCustomizableObjectNodeMeshMorphStackDefinition::GetNodeTitle(ENodeTitleType::Type TittleType)const
 {
-	return LOCTEXT("Mesh_Morph_Stack_Definition", "Mesh Morph Stack Definition");
+	return LOCTEXT("Mesh_Morph_Stack_Definition", "Morph Stack Definition");
 }
 
 
@@ -122,12 +120,6 @@ void UCustomizableObjectNodeMeshMorphStackDefinition::UpdateMorphList()
 UEdGraphPin* UCustomizableObjectNodeMeshMorphStackDefinition::GetMeshPin() const
 {
 	return FindPin(TEXT("Mesh"), EGPD_Input);
-}
-
-
-UEdGraphPin* UCustomizableObjectNodeMeshMorphStackDefinition::GetStackPin() const
-{
-	return FindPin(TEXT("Stack"), EGPD_Output);
 }
 
 

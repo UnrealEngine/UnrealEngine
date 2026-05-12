@@ -45,7 +45,7 @@ void UCustomizableObjectNodeTextureSample::BackwardsCompatibleFixup(int32 Custom
 
 FText UCustomizableObjectNodeTextureSample::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Sample_Texture", "Sample Texture");
+	return LOCTEXT("Sample_Texture", "Color Sample Texture");
 }
 
 
