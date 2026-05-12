@@ -22,7 +22,7 @@ const referenceLineColors = [
     "#65a30d", // lime-600
 ];
 
-export type MetricSelectionHandler<T extends PerformanceTrendContext> = (selectedSeriesElements: T[]) => void
+export type MetricSelectionHandler<T extends PerformanceTrendContext> = (selectedSeriesElements: T[], isFiltered: boolean) => void
 
 /**
  * Represents a horizontal reference line to be drawn on the chart.
@@ -122,7 +122,15 @@ export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor
     const graphRef = useRef<d3.Selection<SVGGElement, unknown, null, undefined> | null>(null);
     const tooltipRef = useRef<HTMLDivElement | null>(null);
 
-    const [selectedIndex, setSelectedIndex] = useState(-1);
+    const [selectedIndices, setSelectedIndices] = useState<Set<number>>(() => new Set());
+
+    // Ref mirror of selectedIndices so the d3 mousemove handler (installed inside the chart-building
+    // useEffect, which intentionally does NOT re-run on selection changes) can read the live selection
+    // without stale closure bugs.
+    const selectedIndicesRef = useRef<Set<number>>(selectedIndices);
+    useEffect(() => {
+        selectedIndicesRef.current = selectedIndices;
+    }, [selectedIndices]);
 
     // #endregion -- Graph Component Refs --
 
@@ -604,7 +612,10 @@ export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor
 
                     // Tooltip: show avg, min, max, count
                     const tooltipText = `avg: ${data.avg.toFixed(2)} | min: ${data.min.toFixed(2)} | max: ${data.max.toFixed(2)} | n: ${data.data.length}`;
-                    generateTableTooltipRow(tooltipElement, label, tooltipText, colors[idx]);
+                    const selection = selectedIndicesRef.current;
+                    if (selection.size === 0 || selection.has(idx)) {
+                        generateTableTooltipRow(tooltipElement, label, tooltipText, colors[idx]);
+                    }
 
                     // Highlight circle at avg
                     const xpos = xScale(bucket);
@@ -708,8 +719,15 @@ export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor
                 const mouseX = event.clientX - parentRect.left - margin.left;
                 const index = xInvert(mouseX);
 
+                const selection = selectedIndicesRef.current;
+                const filterToSelected = selection.size > 0;
+
                 let selectedItems: T[] = [];
                 for (let idx: number = 0; idx < summarizedSeries.length; ++idx) {
+                    if (filterToSelected && !selection.has(idx)) {
+                        continue;
+                    }
+
                     const result = findClosestBucket(summarizedSeries[idx], index);
 
                     if (!result) {
@@ -717,17 +735,16 @@ export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor
                     }
 
                     const [bucket, data] = result;
+
                     if (bucket === index) {
                         selectedItems.push(...data.data);
                     }
                 }
 
-                onClick(selectedItems);
+                onClick(selectedItems, filterToSelected);
             });
 
-        // #endregion -- Legend --
-
-    }, [series, width, height, yAxisZeroScale, applyCurveSmoothing, referenceLines]);
+    }, [series, width, height, selectedIndices, yAxisZeroScale, applyCurveSmoothing, referenceLines]);
 
     useEffect(() => {
         if (!graphRef.current) {
@@ -737,17 +754,21 @@ export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor
         const lines = graphRef.current.selectAll<SVGPathElement, unknown>(".series-line");
         const ranges = graphRef.current.selectAll<SVGPathElement, unknown>(".series-range");
 
-        if (selectedIndex === -1) {
+        if (selectedIndices.size === 0) {
+            // Nothing selected — everything visible at full opacity.
             lines.style("opacity", 1);
             ranges.style("opacity", 0.65);
         } else {
+            // Dim everything first, then re-brighten the selected indices.
             lines.style("opacity", 0.2);
             ranges.style("opacity", 0.05);
 
-            graphRef.current.select<SVGPathElement>(`.series-line.series-${selectedIndex}`).style("opacity", 1);
-            graphRef.current.select<SVGPathElement>(`.series-range.series-${selectedIndex}`).style("opacity", 0.65);
+            for (const idx of selectedIndices) {
+                graphRef.current.select<SVGPathElement>(`.series-line.series-${idx}`).style("opacity", 1);
+                graphRef.current.select<SVGPathElement>(`.series-range.series-${idx}`).style("opacity", 0.65);
+            }
         }
-    }, [selectedIndex]);
+    }, [selectedIndices]);
 
     // #endregion -- Use Effects --
 
@@ -778,14 +799,35 @@ export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor
                 {series.map((s, i) => (
                     <div
                         key={i}
+                        title="Click to isolate. Ctrl/Cmd-click to add or remove from the active selection."
                         style={{
                             display: "flex",
                             alignItems: "flex-start",
                             marginBottom: 6,
                             cursor: "pointer",
-                            opacity: selectedIndex === -1 || selectedIndex === i ? 1 : 0.2,
+                            opacity: selectedIndices.size === 0 || selectedIndices.has(i) ? 1 : 0.2,
                         }}
-                        onClick={() => setSelectedIndex(prev => prev === i ? -1 : i)}
+                        onClick={(e) => {
+                            const isModifier = e.ctrlKey || e.metaKey;
+                            setSelectedIndices(prev => {
+                                const next = new Set(prev);
+                                if (isModifier) {
+                                    if (next.has(i)) {
+                                        next.delete(i);
+                                    } else {
+                                        next.add(i);
+                                    }
+                                } else {
+                                    if (next.size === 1 && next.has(i)) {
+                                        next.clear();
+                                    } else {
+                                        next.clear();
+                                        next.add(i);
+                                    }
+                                }
+                                return next;
+                            });
+                        }}
                     >
                         <div
                             style={{

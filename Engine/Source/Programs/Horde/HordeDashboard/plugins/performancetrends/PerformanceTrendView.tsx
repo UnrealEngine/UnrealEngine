@@ -388,11 +388,13 @@ type MetricDetailModalProps = {
     performanceTrendOptions: PerformanceTrendOptionsController;
     viewGenerator: IMetricViewGenerator<MetricConstraint>;
     onDismiss: () => void;
+    isFilteredContext: boolean;
 };
 
-const MetricDetailModal: React.FC<MetricDetailModalProps> = ({ context, performanceTrendOptions, viewGenerator, onDismiss }) => {
-    const view: IMetricDetailedView = useMemo(() => viewGenerator.getSelectedDetailView(context, performanceTrendOptions.uiState), [context, viewGenerator, performanceTrendOptions.uiOptionsChangeVersion]);
+const MetricDetailModal: React.FC<MetricDetailModalProps> = ({ context, performanceTrendOptions, viewGenerator, onDismiss, isFilteredContext }) => {
+    const view: IMetricDetailedView = useMemo(() => viewGenerator.getSelectedDetailView(context, isFilteredContext, performanceTrendOptions.uiState), [context, viewGenerator, performanceTrendOptions.uiOptionsChangeVersion, isFilteredContext]);
     const Render = view.Render;
+
     return (
         <Dialog
             modalProps={{
@@ -483,10 +485,12 @@ interface PerformanceTrendComponentProps {
 const PerformanceTrendComponent: React.FC<PerformanceTrendComponentProps> = observer(({ performanceTrendOptions, filter, selectedBudget }) => {
     const { hordeClasses, modeColors } = getHordeStyling();
     const [selectedMetric, setSelectedMetric] = useState<PerformanceTrendContext[] | null>(null);
+    const [filteredContext, setFilteredContext] = useState<boolean>(false);
     const { dataProvider, viewGenerator } = selectDataProviderAndViewGenerator(performanceTrendOptions);
 
-    const handleMetricSelection: MetricSelectionHandler<PerformanceTrendContext> = (context) => {
+    const handleMetricSelection: MetricSelectionHandler<PerformanceTrendContext> = (context, isFiltered) => {
         setSelectedMetric(context);
+        setFilteredContext(isFiltered);
     };
 
     // Convert selected budget to reference point using adapter
@@ -518,7 +522,7 @@ const PerformanceTrendComponent: React.FC<PerformanceTrendComponentProps> = obse
             No data available for the selected filters.
         </Text>) : (
         <Stack styles={{ root: { width: "100%" } }} tokens={{ childrenGap: 24 }}>
-            {selectedMetric && (<MetricDetailModal context={selectedMetric} viewGenerator={viewGenerator} performanceTrendOptions={performanceTrendOptions} onDismiss={() => setSelectedMetric(null)} />)}
+            {selectedMetric && (<MetricDetailModal context={selectedMetric} viewGenerator={viewGenerator} performanceTrendOptions={performanceTrendOptions} onDismiss={() => setSelectedMetric(null)} isFilteredContext={filteredContext} />)}
             <AnalyticsGraphCluster dataProvider={dataProvider} viewGenerator={viewGenerator} performanceTrendOptions={performanceTrendOptionsController} selectionHandler={handleMetricSelection} referencePoint={referencePoint} />
             <Stack></Stack>
             {/*<CSVTable dataProvider={dataProvider} columnProvider={dataProvider} />*/}

@@ -449,9 +449,9 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
     /**
      * @inheritdoc
      */
-    getSelectedDetailView(metrics: KeyStatsData[], _uiState: PerformanceTrendUIOptionsState): IMetricDetailedView {
+    getSelectedDetailView(metrics: KeyStatsData[], isFilteredContext: boolean, _uiState: PerformanceTrendUIOptionsState): IMetricDetailedView {
         return {
-            Render: (props) => <KeyStatsDetailView metrics={metrics} {...props} />
+            Render: (props) => <KeyStatsDetailView metrics={metrics} isFilteredContext={isFilteredContext} {...props} />
         };
     }
 
@@ -474,7 +474,7 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
  * Detail view component for KeyStats data.
  * Extracted as standalone component to avoid MobX observer warnings.
  */
-const KeyStatsDetailView: React.FC<{ metrics: KeyStatsData[], width: number, height: number }> = ({ metrics, width, height }) => {
+const KeyStatsDetailView: React.FC<{ metrics: KeyStatsData[], isFilteredContext: boolean, width: number, height: number }> = ({ metrics, isFilteredContext, width, height }) => {
     if (!metrics || metrics.length === 0) {
         return <span>No data selected</span>;
     }
@@ -524,6 +524,11 @@ const KeyStatsDetailView: React.FC<{ metrics: KeyStatsData[], width: number, hei
     return (
         <>
             <Label>Key Stats</Label>
+            {isFilteredContext && (
+                <div style={{ fontStyle: "italic", fontSize: 12, opacity: 0.75, marginBottom: 4 }}>
+                    Filtered result set.
+                </div>
+            )}
             <CSVTable
                 dataProvider={dataProvider}
                 columnProvider={{ columns }}

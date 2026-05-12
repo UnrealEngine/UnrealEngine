@@ -93,10 +93,11 @@ export interface IMetricViewGenerator<TMetric extends PerformanceTrendContext> {
     /**
      * Gets a view that represents a detailed perspective when a set of metrics is selected for analysis.
      * @param metrics The metrics to provide a detailed view for.
+     * @param isFilteredContext Whether the metric set was filtered or
      * @param uiState The UI options.
      * @returns A single @see IMetricDetailedView representing a detailed analysis.
      */
-    getSelectedDetailView(metrics: TMetric[], uiState: PerformanceTrendUIOptionsState): IMetricDetailedView;
+    getSelectedDetailView(metrics: TMetric[], isFilteredContext: boolean, uiState: PerformanceTrendUIOptionsState): IMetricDetailedView;
 
     /**
      * Gets the viewable properties for this metric type.
