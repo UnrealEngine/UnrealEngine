@@ -59,12 +59,8 @@ namespace UE::Subsonic::Editor
 				const FName ParameterName = ValueHandle->GetProperty()->GetFName();
 				const TWeakPtr<IPropertyHandle> WeakStoreHandle = StoreHandle;
 
-				// Returns true only when EVERY edited store reports the parameter as Public.
-				// In a multi-edit selection where some objects have it Public and others Private,
-				// the toggle's displayed state must reflect the conservative (non-uniform → not
-				// Public) reading; otherwise clicking would silently flip Private instances on
-				// the way to Private and produce a no-op transaction on objects that were already
-				// at the target state.
+				// Returns true only when EVERY edited store reports the parameter as 'Public'
+				// (true only with all reporting to support multi-edit).
 				auto IsParameterPublic = [WeakStoreHandle, ParameterName]() -> bool
 				{
 					const TSharedPtr<IPropertyHandle> StoreHandlePinned = WeakStoreHandle.Pin();
