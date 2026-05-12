@@ -276,12 +276,12 @@ bool FNiagaraStackEditorWidgetsUtilities::AddStackEntryAssetContextMenuActions(F
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("OpenAndFocusAsset", "Open and Focus Asset"),
 				FText::Format(LOCTEXT("OpenAndFocusAssetTooltip", "Open {0} in separate editor"), StackEntry.GetDisplayName()),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
 				FUIAction(FExecuteAction::CreateStatic(&OpenSourceAsset, TWeakObjectPtr<UNiagaraStackEntry>(&StackEntry))));
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("ShowAssetInContentBrowser", "Show in Content Browser"),
 				FText::Format(LOCTEXT("ShowAssetInContentBrowserToolTip", "Navigate to {0} in the Content Browser window"), StackEntry.GetDisplayName()),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser.Small"),
 				FUIAction(FExecuteAction::CreateStatic(&ShowAssetInContentBrowser, TWeakObjectPtr<UNiagaraStackEntry>(&StackEntry))));
 		}
 		MenuBuilder.EndSection();

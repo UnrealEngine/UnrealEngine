@@ -1434,7 +1434,7 @@ TSharedPtr<SWidget> FNiagaraSystemToolkitParameterPanelViewModel::CreateContextM
 
 			FText DeleteToolTip;
 			GetCanDeleteParameterAndToolTip(SelectedItem, DeleteToolTip);
-			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip);
+			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip, FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"));
 
 			FText RenameToolTip;
 			GetCanRenameParameterAndToolTip(SelectedItem, FText(), false, RenameToolTip);
@@ -1470,7 +1470,7 @@ TSharedPtr<SWidget> FNiagaraSystemToolkitParameterPanelViewModel::CreateContextM
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("DuplicateParameter", "Duplicate"),
 				DuplicateToolTip,
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::DuplicateParameters, Items),
 					FCanExecuteAction::CreateLambda([bCanDuplicateParameter](){return bCanDuplicateParameter;})));
@@ -3038,7 +3038,7 @@ TSharedPtr<SWidget> FNiagaraScriptToolkitParameterPanelViewModel::CreateContextM
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("CopyParameterMetadata", "Copy Metadata"),
 			CopyParameterMetaDataToolTip,
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &INiagaraImmutableParameterPanelViewModel::CopyParameterMetaData, SelectedItemBase),
 				FCanExecuteAction::CreateLambda([bCanCopyParameterMetaData]() { return bCanCopyParameterMetaData; })));
@@ -3048,7 +3048,7 @@ TSharedPtr<SWidget> FNiagaraScriptToolkitParameterPanelViewModel::CreateContextM
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("PasteParameterMetadata", "Paste Metadata"),
 			PasteParameterMetaDataToolTip,
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &INiagaraParameterPanelViewModel::PasteParameterMetaData, Items),
 				FCanExecuteAction::CreateLambda([bCanPasteParameterMetaData]() { return bCanPasteParameterMetaData; })));
@@ -3069,7 +3069,7 @@ TSharedPtr<SWidget> FNiagaraScriptToolkitParameterPanelViewModel::CreateContextM
 
 			FText DeleteToolTip;
 			GetCanDeleteParameterAndToolTip(SelectedItem, DeleteToolTip);
-			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip);
+			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip, FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"));
 
 			FText RenameToolTip;
 			GetCanRenameParameterAndToolTip(SelectedItem, FText(), false, RenameToolTip);
@@ -3116,7 +3116,7 @@ TSharedPtr<SWidget> FNiagaraScriptToolkitParameterPanelViewModel::CreateContextM
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("DuplicateParameter", "Duplicate"),
 				DuplicateToolTip,
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &FNiagaraScriptToolkitParameterPanelViewModel::DuplicateParameters, Items),
 					FCanExecuteAction::CreateLambda([bCanDuplicateParameter]() {return bCanDuplicateParameter; })));
@@ -3576,7 +3576,7 @@ TSharedPtr<SWidget> FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::
 
 			FText DeleteToolTip;
 			GetCanDeleteParameterAndToolTip(SelectedItem, DeleteToolTip);
-			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip);
+			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip, FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"));
 
 			FText RenameToolTip;
 			GetCanRenameParameterAndToolTip(SelectedItem, FText(), false, RenameToolTip);
@@ -3603,7 +3603,7 @@ TSharedPtr<SWidget> FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("DuplicateParameter", "Duplicate"),
 				DuplicateToolTip,
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::DuplicateParameters, Items),
 					FCanExecuteAction::CreateLambda([bCanDuplicateParameter]() {return bCanDuplicateParameter; })));

@@ -286,7 +286,7 @@ void FNiagaraSimCacheToolkit::ExtendToolbar()
 					NAME_None,
 					LOCTEXT("ExportToJson", "Export To Disk"),
 					LOCTEXT("ExportToJsonTooltip", "Exports the raw data for each frame to disk. Note that data from data interfaces is only exported if they implement support for it."),
-					FSlateIcon()//-TODO:FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy")
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Save")
 				);
 
 				ToolbarBuilder.AddToolBarButton(

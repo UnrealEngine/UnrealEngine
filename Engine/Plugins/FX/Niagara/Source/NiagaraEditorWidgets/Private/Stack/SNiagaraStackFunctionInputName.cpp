@@ -137,7 +137,7 @@ void SNiagaraStackFunctionInputName::FillRowContextMenu(class FMenuBuilder& Menu
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("CopyParameterReference", "Copy Reference"),
 				CopyReferenceToolTip,
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputName::OnCopyParameterReference),
 					FCanExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputName::CanCopyParameterReference)));
@@ -157,7 +157,7 @@ void SNiagaraStackFunctionInputName::FillRowContextMenu(class FMenuBuilder& Menu
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("DeleteInput", "Remove this parameter"),
 					LOCTEXT("DeleteInputToolTip", "Remove this parameter from set parameters node."),
-					FSlateIcon(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
 					FUIAction(
 						FNiagaraMenuAction_Generic::FOnExecuteAction::CreateUObject(FunctionInput, &UNiagaraStackFunctionInput::DeleteInput),
 						FNiagaraMenuAction_Generic::FCanExecuteAction::CreateUObject(FunctionInput, &UNiagaraStackFunctionInput::CanDeleteInput)));
