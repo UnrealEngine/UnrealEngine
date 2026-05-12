@@ -3283,6 +3283,10 @@ FCompilerResultsLog UControlRigEditorAsset::CompileBlueprint()
 	RecompileVM();
 	
 	GetHierarchy()->ResetPoseToInitial(ERigElementType::All);
+	// ResetPoseToInitial copies stale Initial dirty flags (both local and global) verbatim
+	// to Current. Resolve all dirty state so instances copying from this hierarchy via
+	// InitializeFromCDO get consistent dirty flags for both Initial and Current transforms.
+	GetHierarchy()->ComputeAllTransforms();
 #if WITH_EDITOR
 	GetHierarchy()->ClearListeningHierarchy();
 #endif
