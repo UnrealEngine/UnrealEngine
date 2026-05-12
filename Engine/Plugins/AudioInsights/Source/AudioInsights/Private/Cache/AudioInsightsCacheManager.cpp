@@ -3,6 +3,7 @@
 
 #include "AudioInsightsModule.h"
 #include "AudioInsightsSettings.h"
+#include "AudioInsightsTimingViewExtender.h"
 #if !WITH_EDITOR
 #include "AudioInsightsComponent.h"
 #include "Insights/IInsightsManager.h"
@@ -75,6 +76,12 @@ namespace UE::Audio::Insights
 			if (Cache.Capacity() != NumChunks)
 			{
 				ClearCache();
+
+				// Always restart/resume the cache when we reset it
+				if (IAudioInsightsModule::IsModuleLoaded())
+				{
+					IAudioInsightsModule::GetChecked().GetTimingViewExtender().ResumeTimeMarker();
+				}
 			}
 		}
 	}
