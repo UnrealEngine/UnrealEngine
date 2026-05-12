@@ -162,15 +162,14 @@ public:
 	 * @param BoneName The name of the bone below which controls should be created. Each bone will be the child in a control
 	 * @param bIncludeSelf Whether or not to include BoneName when creating controls
 	 * @param ConstraintProfile The constraint profile to use for initializing the control strength and
-	 *                          damping (etc) parameters. Note that the controls will all be created in "
-	 *                          parent space" - i.e. with each part controlled relative to its parent. The
-	 *                          strength and damping will be taken from the values that the relevant joint
-	 *                          in the physics asset would have given the constraint profile (or the default
-	 *                          profile if it can't be found) - though they will not match exactly if the linear
-	 *                          drive and different x/y/z values, or if the angular drive was using twist/swing
-	 *                          instead of slerp. Note also that the joint constraints do not use the animation
-	 *                          velocity as a target, so when creating controls in this way the control 
-	 *                          will set the skeletal animation velocity multiplier to zero.
+	 *        damping (etc) parameters. Note that the controls will all be created in "parent space" 
+	 *        - i.e. with each part controlled relative to its parent. The strength and damping will 
+	 *        be taken from the values that the relevant joint in the physics asset would have given 
+	 *        the constraint profile (or the default profile if it can't be found) - though they will 
+	 *        not match exactly if the linear drive and different x/y/z values, or if the angular drive 
+	 *        was using twist/swing instead of slerp. Note also that the joint constraints do not use 
+	 *        the animation velocity as a target, so when creating controls in this way the control 
+	 *        will set the skeletal animation velocity multiplier to zero.
 	 * @param Set Which set to include the control in (optional). Note that it automatically
 	 *        gets added to the set "All"
 	 * @param bEnabled If true then the control will be enabled immediately. If false you will need to call
@@ -212,15 +211,14 @@ public:
 	 * @param SkeletalMeshComponent The skeletal mesh which will have controls
 	 * @param BoneNames The names of bones for which controls should be created. Each bone will be the child in a control
 	 * @param ConstraintProfile The constraint profile to use for initializing the control strength and
-	 *                          damping (etc) parameters. Note that the controls will all be created in "
-	 *                          parent space" - i.e. with each part controlled relative to its parent. The
-	 *                          strength and damping will be taken from the values that the relevant joint
-	 *                          in the physics asset would have given the constraint profile (or the default
-	 *                          profile if it can't be found) - though they will not match exactly if the linear
-	 *                          drive and different x/y/z values, or if the angular drive was using twist/swing
-	 *                          instead of slerp. Note also that the joint constraints do not use the animation
-	 *                          velocity as a target, so when creating controls in this way the control 
-	 *                          will set the skeletal animation velocity multiplier to zero.
+	 *        damping (etc) parameters. Note that the controls will all be created in "parent space" 
+	 *        - i.e. with each part controlled relative to its parent. The strength and damping will 
+	 *        be taken from the values that the relevant joint in the physics asset would have given 
+	 *        the constraint profile (or the default profile if it can't be found) - though they will 
+	 *        not match exactly if the linear drive and different x/y/z values, or if the angular drive 
+	 *        was using twist/swing instead of slerp. Note also that the joint constraints do not use 
+	 *        the animation velocity as a target, so when creating controls in this way the control 
+	 *        will set the skeletal animation velocity multiplier to zero.
 	 * @param Set Which set to include the control in (optional). Note that it automatically
 	 *        gets added to the set "All"
 	 * @param bEnabled If true then the control will be enabled immediately. If false you will need to call
@@ -240,10 +238,10 @@ public:
 	 * 
 	 * @param SkeletalMeshComponent The skeletal mesh which will be analyzed
 	 * @param LimbSetupData This needs to be filled in with the list of limbs to "discover". Note that the 
-	 *                      limbs should be listed starting at the "leaf" (i.e. outer) parts of the skeleton 
-	 *                      first, typically finishing with the spine. In addition, the spine limb is typically 
-	 *                      specified using the first spine bone, but flagging it to include its parent 
-	 *                      (normally the pelvis). 
+	 *        limbs should be listed starting at the "leaf" (i.e. outer) parts of the skeleton 
+	 *        first, typically finishing with the spine. In addition, the spine limb is typically 
+	 *        specified using the first spine bone, but flagging it to include its parent 
+	 *        (normally the pelvis). 
 	 * @return A map of limb names to bones
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
@@ -282,19 +280,18 @@ public:
 	 *
 	 * @param AllControls A single container for all the controls that have been created
 	 * @param LimbBones A map relating the limbs and the bones that they contain. Typically create this
-	 *                  using GetLimbBonesFromSkeletalMesh
-	 * @param ConstraintProfile The constraint profile to use for initializing the control strength and 
-	 *                          damping (etc) parameters. Note that the controls will all be created in "
-	 *                          parent space" - i.e. with each part controlled relative to its parent. The 
-	 *                          strength and damping will be taken from the values that the relevant joint 
-	 *                          in the physics asset would have given the constraint profile (or the default 
-	 *                          profile if it can't be found) - though they will not match exactly if the linear
-	 *                          drive and different x/y/z values, or if the angular drive was using twist/swing
-	 *                          instead of slerp. Note also that the joint constraints do not use the animation 
-	 *                          velocity as a target, so when creating controls in this way the control 
-	 *                          will set the skeletal animation velocity multiplier to zero.
+	 *        using GetLimbBonesFromSkeletalMesh
+	 * @param ConstraintProfile The constraint profile to use for initializing the control strength and
+	 *        damping (etc) parameters. Note that the controls will all be created in "parent space" 
+	 *        - i.e. with each part controlled relative to its parent. The strength and damping will 
+	 *        be taken from the values that the relevant joint in the physics asset would have given 
+	 *        the constraint profile (or the default profile if it can't be found) - though they will 
+	 *        not match exactly if the linear drive and different x/y/z values, or if the angular drive 
+	 *        was using twist/swing instead of slerp. Note also that the joint constraints do not use 
+	 *        the animation velocity as a target, so when creating controls in this way the control 
+	 *        will set the skeletal animation velocity multiplier to zero.
 	 * @param bEnabled If true then the control will be enabled immediately. If false you will need to call
-	 *                 SetControlEnabled(true) in order to enable it.
+	 *        SetControlEnabled(true) in order to enable it.
 	 * @return A map containing the controls for each limb
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
@@ -1230,8 +1227,8 @@ public:
 	 * Destroys body modifiers or body modifiers in sets
 	 * Standard sets will include "All" and things like "ArmLeft", depending on how body modifiers have been created.
 	 *
-	 * @param Names The names of the body modifiers or sets of body modifiers to destroy. Note that if you have these in a FPhysicsControlNameArray
-	 *              then it can be split.
+	 * @param Names The names of the body modifiers or sets of body modifiers to destroy. Note that if you 
+	 *        have these in a FPhysicsControlNameArray then it can be split.
 	 * @param bApplyToModifiersWithName If true, then body modifiers with the name will be modified
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 * @return Returns true if all the body modifiers can be found/destroyed
@@ -1268,8 +1265,8 @@ public:
 	 * Modifies existing body modifier data in body modifiers or body modifiers in sets
 	 * Standard sets will include "All" and things like "ArmLeft", depending on how body modifiers have been created.
 	 *
-	 * @param Names The names of the modifiers or sets to update. Note that if you have these in a FPhysicsControlNameArray
-	 *              then it can be split.
+	 * @param Names The names of the modifiers or sets to update. Note that if you have these 
+	 *        in a FPhysicsControlNameArray then it can be split.
 	 * @param ModifierData The new data
 	 * @param bApplyToModifiersWithName If true, then body modifiers with the name will be modified
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
