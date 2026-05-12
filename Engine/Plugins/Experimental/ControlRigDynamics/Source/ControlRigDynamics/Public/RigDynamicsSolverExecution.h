@@ -36,17 +36,43 @@ struct FRigUnit_SpawnDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 	UPROPERTY(meta = (Input))
 	FRigDynamicsSolverSettings Settings;
 
-	// Simulation space settings
+	// Teleport-detection thresholds based on the movement of the simulation space. These operate on
+	// raw deltas in the simulation-space transform (not on the animation pose itself). When any
+	// threshold is crossed the solver zeroes velocities/accelerations for the frame without
+	// resetting the simulation pose.
 	UPROPERTY(meta = (Input))
-	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+	FRigDynamicsTeleportDetectionSettings TeleportDetection;
 
-	// Drag settings (ether drag multipliers, external ether velocity, turbulence)
+	// How the simulation-space linear/angular velocity and acceleration are conditioned (vertical scale
+	// + clamps) before being passed to the the inertial/pseudo-forces and the air/ether drag effects.
+	// These do not affect teleport detection.
 	UPROPERTY(meta = (Input))
-	FRigDynamicsSimulationDragSettings DragSettings;
+	FRigDynamicsSimulationSpaceMotion SpaceMotion;
+
 
 	// The solver component key that was created
 	UPROPERTY(meta = (Output, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey;
+};
+
+//======================================================================================================================
+// Indicates whether the component exists and is a Dynamics Solver
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Exists", Keywords = "Query,Simulation"))
+struct FRigUnit_GetDynamicsSolverExists : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The component key to check
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Whether the component exists and is a Dynamics Solver
+	UPROPERTY(meta = (Output))
+	bool bExists = false;
 };
 
 //======================================================================================================================
@@ -359,9 +385,10 @@ struct FRigUnit_HierarchyGetDynamicsSolverNumConstraintSubIterations : public FR
 };
 
 //======================================================================================================================
-// Sets the simulation space settings of a Dynamics solver
-USTRUCT(meta = (DisplayName = "Set Dynamics Solver Simulation Space Settings", Varying))
-struct FRigUnit_HierarchySetDynamicsSolverSimulationSpaceSettings : public FRigUnit_DynamicsBaseMutable
+// Sets the simulation-space motion settings (conditioning + nested inertial-force / drag) of a
+// Dynamics solver.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Space Motion", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverSpaceMotion : public FRigUnit_DynamicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -373,15 +400,15 @@ struct FRigUnit_HierarchySetDynamicsSolverSimulationSpaceSettings : public FRigU
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
-	// The simulation space settings
+	// The simulation-space motion conditioning, including the nested inertial-force gain and drag settings.
 	UPROPERTY(meta = (Input))
-	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+	FRigDynamicsSimulationSpaceMotion SpaceMotion;
 };
 
 //======================================================================================================================
-// Gets the simulation space settings of a Dynamics solver
-USTRUCT(meta = (DisplayName = "Get Dynamics Solver Simulation Space Settings", Varying))
-struct FRigUnit_HierarchyGetDynamicsSolverSimulationSpaceSettings : public FRigUnit_DynamicsBase
+// Gets the simulation-space motion settings of a Dynamics solver.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Space Motion", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverSpaceMotion : public FRigUnit_DynamicsBase
 {
 	GENERATED_BODY()
 
@@ -393,15 +420,15 @@ struct FRigUnit_HierarchyGetDynamicsSolverSimulationSpaceSettings : public FRigU
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
-	// The simulation space settings
+	// The simulation-space motion conditioning, including the nested inertial-force gain and drag settings.
 	UPROPERTY(meta = (Output))
-	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+	FRigDynamicsSimulationSpaceMotion SpaceMotion;
 };
 
 //======================================================================================================================
-// Sets the drag settings of a Dynamics solver
-USTRUCT(meta = (DisplayName = "Set Dynamics Solver Drag Settings", Varying))
-struct FRigUnit_HierarchySetDynamicsSolverDragSettings : public FRigUnit_DynamicsBaseMutable
+// Sets the teleport-detection thresholds of a Dynamics solver.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Teleport Detection", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverTeleportDetection : public FRigUnit_DynamicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -413,15 +440,15 @@ struct FRigUnit_HierarchySetDynamicsSolverDragSettings : public FRigUnit_Dynamic
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
-	// The drag settings (ether drag multipliers, external ether velocity, turbulence)
+	// Per-channel teleport-detection thresholds applied to raw simulation-space deltas.
 	UPROPERTY(meta = (Input))
-	FRigDynamicsSimulationDragSettings DragSettings;
+	FRigDynamicsTeleportDetectionSettings TeleportDetection;
 };
 
 //======================================================================================================================
-// Gets the drag settings of a Dynamics solver
-USTRUCT(meta = (DisplayName = "Get Dynamics Solver Drag Settings", Varying))
-struct FRigUnit_HierarchyGetDynamicsSolverDragSettings : public FRigUnit_DynamicsBase
+// Gets the teleport-detection thresholds of a Dynamics solver.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Teleport Detection", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverTeleportDetection : public FRigUnit_DynamicsBase
 {
 	GENERATED_BODY()
 
@@ -433,9 +460,9 @@ struct FRigUnit_HierarchyGetDynamicsSolverDragSettings : public FRigUnit_Dynamic
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
-	// The drag settings (ether drag multipliers, external ether velocity, turbulence)
+	// Per-channel teleport-detection thresholds applied to raw simulation-space deltas.
 	UPROPERTY(meta = (Output))
-	FRigDynamicsSimulationDragSettings DragSettings;
+	FRigDynamicsTeleportDetectionSettings TeleportDetection;
 };
 
 //======================================================================================================================

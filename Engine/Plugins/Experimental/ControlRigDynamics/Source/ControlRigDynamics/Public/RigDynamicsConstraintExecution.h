@@ -83,6 +83,26 @@ struct FRigUnit_SpawnDynamicsConstraint : public FRigUnit_DynamicsBaseMutable
 };
 
 //======================================================================================================================
+// Indicates whether the component exists and is a Dynamics Constraint
+USTRUCT(meta = (DisplayName = "Get Dynamics Constraint Exists", Keywords = "Query,Rod,Distance"))
+struct FRigUnit_GetDynamicsConstraintExists : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The component key to check
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// Whether the component exists and is a Dynamics Constraint
+	UPROPERTY(meta = (Output))
+	bool bExists = false;
+};
+
+//======================================================================================================================
 // Sets the strength of a Dynamics constraint
 USTRUCT(meta = (DisplayName = "Set Dynamics Constraint Strength", Varying))
 struct FRigUnit_HierarchySetDynamicsConstraintStrength : public FRigUnit_DynamicsBaseMutable

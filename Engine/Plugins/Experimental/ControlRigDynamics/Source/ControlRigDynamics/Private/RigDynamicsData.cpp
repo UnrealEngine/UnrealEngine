@@ -54,10 +54,41 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeCollection& Data)
 }
 
 //======================================================================================================================
-FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceSettings& Data)
+FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationDragSettings& Data)
 {
-	Ar << Data.SpaceMovementAmount;
-	Ar << Data.VelocityScaleZ;
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::SimulationAdditionalDrag)
+	{
+		Ar << Data.AdditionalDrag;
+	}
+	// Older saves leave AdditionalDrag at the constructor default of 0 (no global drag baseline).
+	Ar << Data.LinearDragMultiplier;
+	Ar << Data.AngularDragMultiplier;
+	Ar << Data.ExternalLinearVelocity;
+	Ar << Data.ExternalAngularVelocity;
+	Ar << Data.ExternalTurbulenceVelocity;
+	return Ar;
+}
+
+//======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigDynamicsInertialForceSettings& Data)
+{
+	Ar << Data.Amount;
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::InertialForcePerTermAmounts)
+	{
+		Ar << Data.LinearEulerAmount;
+		Ar << Data.AngularEulerAmount;
+		Ar << Data.CentrifugalAmount;
+		Ar << Data.CoriolisAmount;
+	}
+	// Older saves leave the per-term multipliers at their constructor default of 1.0, which
+	// reproduces the legacy single-knob behaviour exactly.
+	return Ar;
+}
+
+//======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceMotion& Data)
+{
+	Ar << Data.VerticalMotionScale;
 	Ar << Data.bClampLinearVelocity;
 	Ar << Data.MaxLinearVelocity;
 	Ar << Data.bClampAngularVelocity;
@@ -66,54 +97,64 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceSettings& Data)
 	Ar << Data.MaxLinearAcceleration;
 	Ar << Data.bClampAngularAcceleration;
 	Ar << Data.MaxAngularAcceleration;
-	Ar << Data.LinearAccelerationThresholdForTeleport;
-	Ar << Data.AngularAccelerationThresholdForTeleport;
-	Ar << Data.PositionChangeThresholdForTeleport;
-	Ar << Data.OrientationChangeThresholdForTeleport;
-	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::TeleportFlags)
-	{
-		Ar << Data.bTeleportFromLinearAcceleration;
-		Ar << Data.bTeleportFromAngularAcceleration;
-		Ar << Data.bTeleportFromPositionChange;
-		Ar << Data.bTeleportFromOrientationChange;
-	}
-	else if (Ar.IsLoading())
-	{
-		// Pre-TeleportFlags the gate was "threshold > 0" - infer the toggle from the loaded value.
-		Data.bTeleportFromLinearAcceleration  = Data.LinearAccelerationThresholdForTeleport  > 0.0f;
-		Data.bTeleportFromAngularAcceleration = Data.AngularAccelerationThresholdForTeleport > 0.0f;
-		Data.bTeleportFromPositionChange      = Data.PositionChangeThresholdForTeleport      > 0.0f;
-		Data.bTeleportFromOrientationChange   = Data.OrientationChangeThresholdForTeleport   > 0.0f;
-	}
-	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) < FRigDynamicsObjectVersion::DragSettings)
-	{
-		// Fields moved to FRigDynamicsSimulationDragSettings. Drain the old bytes so subsequent
-		// reads stay aligned; the values are discarded and the new struct keeps its defaults.
-		float  LegacyLinearDragMultiplier = 0.0f;
-		float  LegacyAngularDragMultiplier = 0.0f;
-		FVector LegacyExternalLinearDrag = FVector::ZeroVector;
-		FVector LegacyExternalLinearVelocity = FVector::ZeroVector;
-		FVector LegacyExternalAngularVelocity = FVector::ZeroVector;
-		FVector LegacyExternalTurbulenceVelocity = FVector::ZeroVector;
-		Ar << LegacyLinearDragMultiplier;
-		Ar << LegacyAngularDragMultiplier;
-		Ar << LegacyExternalLinearDrag;
-		Ar << LegacyExternalLinearVelocity;
-		Ar << LegacyExternalAngularVelocity;
-		Ar << LegacyExternalTurbulenceVelocity;
-	}
+	Ar << Data.InertialForces;
+	Ar << Data.Drag;
 	return Ar;
 }
 
 //======================================================================================================================
-FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationDragSettings& Data)
+FArchive& operator <<(FArchive& Ar, FRigDynamicsTeleportDetectionSettings& Data)
 {
-	Ar << Data.LinearDragMultiplier;
-	Ar << Data.AngularDragMultiplier;
-	Ar << Data.ExternalLinearVelocity;
-	Ar << Data.ExternalAngularVelocity;
-	Ar << Data.ExternalTurbulenceVelocity;
+	Ar << Data.bFromPositionChange;
+	Ar << Data.PositionChangeThreshold;
+	Ar << Data.bFromOrientationChange;
+	Ar << Data.OrientationChangeThreshold;
+	Ar << Data.bFromLinearAcceleration;
+	Ar << Data.LinearAccelerationThreshold;
+	Ar << Data.bFromAngularAcceleration;
+	Ar << Data.AngularAccelerationThreshold;
 	return Ar;
+}
+
+//======================================================================================================================
+// Drains the bytes of a pre-SimulationSpaceRegrouping FRigDynamicsSimulationSpaceSettings record.
+// All values are discarded. Mirrors the layout the old operator<< wrote so subsequent fields in
+// the parent archive stay aligned.
+void DrainLegacySimulationSpaceSettings(FArchive& Ar)
+{
+	float   LegacySpaceMovementAmount = 0.0f;
+	float   LegacyVelocityScaleZ = 0.0f;
+	bool    LegacyBool = false;
+	float   LegacyFloat = 0.0f;
+
+	Ar << LegacySpaceMovementAmount;
+	Ar << LegacyVelocityScaleZ;
+	Ar << LegacyBool; Ar << LegacyFloat;   // bClampLinearVelocity      / MaxLinearVelocity
+	Ar << LegacyBool; Ar << LegacyFloat;   // bClampAngularVelocity     / MaxAngularVelocity
+	Ar << LegacyBool; Ar << LegacyFloat;   // bClampLinearAcceleration  / MaxLinearAcceleration
+	Ar << LegacyBool; Ar << LegacyFloat;   // bClampAngularAcceleration / MaxAngularAcceleration
+	Ar << LegacyFloat;                     // LinearAccelerationThresholdForTeleport
+	Ar << LegacyFloat;                     // AngularAccelerationThresholdForTeleport
+	Ar << LegacyFloat;                     // PositionChangeThresholdForTeleport
+	Ar << LegacyFloat;                     // OrientationChangeThresholdForTeleport
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::TeleportFlags)
+	{
+		Ar << LegacyBool;                  // bTeleportFromLinearAcceleration
+		Ar << LegacyBool;                  // bTeleportFromAngularAcceleration
+		Ar << LegacyBool;                  // bTeleportFromPositionChange
+		Ar << LegacyBool;                  // bTeleportFromOrientationChange
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) < FRigDynamicsObjectVersion::DragSettings)
+	{
+		// Even older: drag fields were inside FRigDynamicsSimulationSpaceSettings.
+		FVector LegacyVector;
+		Ar << LegacyFloat;                 // LegacyLinearDragMultiplier
+		Ar << LegacyFloat;                 // LegacyAngularDragMultiplier
+		Ar << LegacyVector;                // LegacyExternalLinearDrag
+		Ar << LegacyVector;                // LegacyExternalLinearVelocity
+		Ar << LegacyVector;                // LegacyExternalAngularVelocity
+		Ar << LegacyVector;                // LegacyExternalTurbulenceVelocity
+	}
 }
 
 //======================================================================================================================
@@ -126,8 +167,8 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data)
 	Ar << Data.NumConstraintSubIterations;
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::BonePositionAndOrientationSetting)
 	{
-		Ar << Data.bSetBoneOrientations;
-		Ar << Data.bSetBonePositions;
+		Ar << Data.bReadBoneOrientations;
+		Ar << Data.bReadBonePositions;
 	}
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::SimulationSpace)
 	{

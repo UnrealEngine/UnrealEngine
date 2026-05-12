@@ -48,6 +48,26 @@ struct FRigUnit_SpawnDynamicsCollider : public FRigUnit_DynamicsBaseMutable
 };
 
 //======================================================================================================================
+// Indicates whether the component exists and is a Dynamics Collider
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Exists", Keywords = "Query,Shape,Collision"))
+struct FRigUnit_GetDynamicsColliderExists : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The component key to check
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// Whether the component exists and is a Dynamics Collider
+	UPROPERTY(meta = (Output))
+	bool bExists = false;
+};
+
+//======================================================================================================================
 // Replaces the entire shape collection on a Dynamics collider. Construction-event only because the
 // solver's parallel arrays are sized at Instantiate time and cannot grow or shrink at runtime; for
 // editing existing shapes during simulation use the per-shape Set nodes (by Name) instead.

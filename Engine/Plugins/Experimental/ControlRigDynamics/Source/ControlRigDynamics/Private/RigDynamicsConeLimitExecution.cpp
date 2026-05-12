@@ -79,6 +79,16 @@ FRigUnit_SpawnDynamicsConeLimit_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_GetDynamicsConeLimitExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = GetConeLimit(*ExecuteContext.Hierarchy, DynamicsConeLimitComponentKey) != nullptr;
+}
+
+//======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_CONE_LIMIT(Strength)
 IMPLEMENT_GET_DYNAMICS_CONE_LIMIT(Strength)
 //======================================================================================================================

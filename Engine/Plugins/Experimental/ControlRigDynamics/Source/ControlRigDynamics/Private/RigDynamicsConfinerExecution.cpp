@@ -65,6 +65,16 @@ FRigUnit_SpawnDynamicsConfiner_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_GetDynamicsConfinerExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = GetConfiner(*ExecuteContext.Hierarchy, DynamicsConfinerComponentKey) != nullptr;
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetDynamicsConfinerShapes_Execute()
 {
 	if (!ExecuteContext.Hierarchy)

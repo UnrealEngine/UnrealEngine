@@ -74,6 +74,16 @@ FRigUnit_SpawnDynamicsParticle_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_GetDynamicsParticleExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey) != nullptr;
+}
+
+//======================================================================================================================
 FRigUnit_HierarchyDisableDynamicsCollisionWithCollider_Execute()
 {
 	if (!ExecuteContext.Hierarchy)
