@@ -24,7 +24,9 @@
 #include "IContentBrowserSingleton.h"
 #include "ImageUtils.h"
 #include "LevelInstance/LevelInstanceInterface.h"
+#include "Logging/MessageLog.h"
 #include "Logging/StructuredLog.h"
+#include "Logging/TokenizedMessage.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterAnalytics.h"
@@ -55,6 +57,7 @@
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Misc/ITransaction.h"
+#include "Misc/UObjectToken.h"
 #include "Verification/MetaHumanCharacterValidation.h"
 #include "Misc/FileHelper.h"
 #include "PackageTools.h"
@@ -936,6 +939,9 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 
 	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
 
+	// Refresh after the streaming flush so any light rigs / background actors in sublevels or LevelInstances have spawned.
+	RefreshEnvironmentCapabilityState();
+
 	// Restore the parent light rig rotation on the new level's rig.
 	if (CurrentLightRigParentRotation.IsSet())
 	{
@@ -959,6 +965,120 @@ void FMetaHumanCharacterEditorToolkit::OnLightRotationChanged(float InRotation)
 			IMetaHumanCharacterEnvironmentLightRig::Execute_SetRotation(Actor, InRotation);
 		}
 	}
+}
+
+void FMetaHumanCharacterEditorToolkit::RefreshEnvironmentCapabilityState()
+{
+	check(PreviewScene->GetWorld());
+
+	bool bHasLightRig = false;
+	bool bHasBackground = false;
+	for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
+	{
+		const AActor* Actor = *It;
+		if (!Actor)
+		{
+			continue;
+		}
+
+		if (!bHasLightRig && Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
+		{
+			bHasLightRig = true;
+		}
+
+		if (!bHasBackground && Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentBackground::StaticClass()))
+		{
+			bHasBackground = true;
+		}
+
+		if (bHasLightRig && bHasBackground)
+		{
+			break;
+		}
+	}
+
+	if (TSharedPtr<FMetaHumanCharacterViewportClient> MHCViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(ViewportClient))
+	{
+		MHCViewportClient->SetEnvironmentHasLightRig(bHasLightRig);
+		MHCViewportClient->SetEnvironmentHasBackground(bHasBackground);
+	}
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (!Settings || !Settings->bValidateLightingEnvironments)
+	{
+		return;
+	}
+
+	const UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	bool bAnyMessage = false;
+
+	if (!bHasLightRig)
+	{
+		TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning);
+		Message->AddToken(FUObjectToken::Create(Character));
+		Message->AddText(LOCTEXT(
+			"LightingEnvironmentMissingLightRig_Body",
+			": Current lighting environment has no light rig. Add"));
+		Message->AddToken(FAssetNameToken::Create(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/Dependencies/LightMouseRotator.LightMouseRotator")));
+		Message->AddText(LOCTEXT(
+			"LightingEnvironmentMissingLightRig_Tail",
+			"to the level to enable rotation."));
+
+		FMessageLog(UE::MetaHuman::MessageLogName).AddMessage(Message);
+		bAnyMessage = true;
+	}
+
+	if (!bHasBackground)
+	{
+		TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning);
+		Message->AddToken(FUObjectToken::Create(Character));
+		Message->AddText(LOCTEXT(
+			"LightingEnvironmentMissingBackground_Body",
+			": Current lighting environment has no background actor. Add"));
+		Message->AddToken(FAssetNameToken::Create(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/Dependencies/BP_HalfSphereBackground.BP_HalfSphereBackground")));
+		Message->AddText(LOCTEXT(
+			"LightingEnvironmentMissingBackground_Tail",
+			"to the level to enable the background color picker."));
+
+		FMessageLog(UE::MetaHuman::MessageLogName).AddMessage(Message);
+		bAnyMessage = true;
+	}
+
+	if (bAnyMessage)
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Open();
+	}
+}
+
+void FMetaHumanCharacterEditorToolkit::WarnIfWorldPartitionEnvironment(const FSoftObjectPath& InEnvironmentPath, const UWorld* InLoadedWorld) const
+{
+	if (!InLoadedWorld || !InLoadedWorld->IsPartitionedWorld())
+	{
+		return;
+	}
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (!Settings || !Settings->bValidateLightingEnvironments)
+	{
+		return;
+	}
+
+	const UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+
+	// FAssetNameToken targets the source asset by package path. FUObjectToken on the loaded world
+	// would point at the temp package created via LoadLevelInstanceBySoftObjectPtr(bLoadAsTempPackage=true).
+	TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning);
+	Message->AddToken(FUObjectToken::Create(Character));
+	Message->AddText(LOCTEXT(
+		"CustomEnvironmentUsesWorldPartition_Body",
+		": Custom lighting environment"));
+	Message->AddToken(FAssetNameToken::Create(InEnvironmentPath.GetLongPackageName()));
+	Message->AddText(LOCTEXT(
+		"CustomEnvironmentUsesWorldPartition_Tail",
+		"uses World Partition. World Partition levels are not supported in the MetaHuman Character editor and may not load correctly."));
+
+	FMessageLog(UE::MetaHuman::MessageLogName).AddMessage(Message);
+	FMessageLog(UE::MetaHuman::MessageLogName).Open();
 }
 
 void FMetaHumanCharacterEditorToolkit::OnBackgroundColorChanged(const FLinearColor& InBackgroundColor)
@@ -1556,6 +1676,22 @@ ULevelStreaming* FMetaHumanCharacterEditorToolkit::LoadLevelInWorld(const FSoftO
 
 	ResetLoaders(StreamingLevel->GetWorldAsset().LoadSynchronous());
 
+	// External actors (One File Per Actor / World Partition) live in their own .uasset packages.
+	// Reset loaders on those too, otherwise their FLinkerLoad keeps a file handle open and the
+	// source asset can't be saved while MHC has the level loaded as a temp package.
+	TSet<UObject*> ExternalActorPackages;
+	for (const AActor* Actor : NewLevel->Actors)
+	{
+		if (UPackage* ExternalPackage = Actor ? Actor->GetExternalPackage() : nullptr)
+		{
+			ExternalActorPackages.Add(ExternalPackage);
+		}
+	}
+	if (!ExternalActorPackages.IsEmpty())
+	{
+		ResetLoaders(ExternalActorPackages.Array());
+	}
+
 	return StreamingLevel;
 }
 
@@ -1639,6 +1775,9 @@ void FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment(const FSoft
 	SelectedCustomLightingEnvStreamingLevels.Add(MainLevel);
 
 	UWorld* OuterWorld = MainLevel->GetWorldAsset().LoadSynchronous();
+
+	WarnIfWorldPartitionEnvironment(EnvironmentPath, OuterWorld);
+
 	if (IsValid(OuterWorld))
 	{
 		for (const ULevelStreaming* SubLevelStreaming : OuterWorld->GetStreamingLevels())

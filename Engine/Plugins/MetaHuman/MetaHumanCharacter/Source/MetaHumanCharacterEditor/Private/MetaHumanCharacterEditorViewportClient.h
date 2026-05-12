@@ -84,6 +84,18 @@ public:
 	/** Fired when Ctrl+Alt+LMB successfully finds a selection point and orbit begins */
 	FSimpleMulticastDelegate OnSelectPointOrbitStarted;
 
+	/** Set by the toolkit after each environment swap. False when the loaded environment has no actor implementing IMetaHumanCharacterEnvironmentLightRig. */
+	void SetEnvironmentHasLightRig(bool bInHasLightRig) { bEnvironmentHasLightRig = bInHasLightRig; }
+
+	/** True if the loaded environment exposes a light rig. Drives whether the Light Rig Rotation slider is interactive. */
+	bool DoesEnvironmentHaveLightRig() const { return bEnvironmentHasLightRig; }
+
+	/** Set by the toolkit after each environment swap. False when the loaded environment has no actor implementing IMetaHumanCharacterEnvironmentBackground. */
+	void SetEnvironmentHasBackground(bool bInHasBackground) { bEnvironmentHasBackground = bInHasBackground; }
+
+	/** True if the loaded environment exposes a background actor. Drives whether the Background Color picker is interactive. */
+	bool DoesEnvironmentHaveBackground() const { return bEnvironmentHasBackground; }
+
 private:
 
 	void FocusOnFace(float InDistanceScale, const FVector& InOffset, bool bInInstant);
@@ -182,6 +194,12 @@ private:
 
 	/** Camera bookmarks saved with Ctrl+1..4, recalled with 1..4 */
 	TOptional<FCameraBookmark> CameraBookmarks[4];
+
+	/** True when the loaded environment contains a light rig. See SetEnvironmentHasLightRig. */
+	bool bEnvironmentHasLightRig = true;
+
+	/** True when the loaded environment contains a background actor. See SetEnvironmentHasBackground. */
+	bool bEnvironmentHasBackground = true;
 
 	/** Bone drawing information*/
 	TArray<FTransform> FaceBonesWorldTransforms;

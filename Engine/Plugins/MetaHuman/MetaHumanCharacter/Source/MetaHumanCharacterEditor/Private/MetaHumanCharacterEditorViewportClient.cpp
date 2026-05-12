@@ -11,6 +11,7 @@
 #include "EngineUtils.h"
 #include "Engine/Canvas.h"
 #include "Engine/Light.h"
+#include "Logging/MessageLog.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
@@ -19,10 +20,13 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCharacterEnvironmentLightRig.h"
+#include "MetaHumanSDKEditor.h"
 #include "PhysicsEngine/BoxElem.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "PreviewScene.h"
+#include "RenderUtils.h"
+#include "SceneManagement.h"
 #include "SceneView.h"
 #include "SkeletalDebugRendering.h"
 #include "Styling/StyleColors.h"
@@ -46,6 +50,13 @@ namespace UE::MetaHuman::Private
 		{ LOCTEXT("PanCamera_ShortcutKey", "Pan"), LOCTEXT("PanCamera_ShortcutValue", "MMB")},
 		{ LOCTEXT("ZoomCamera_ShortcutKey", "Zoom"), LOCTEXT("ZoomCamera_ShortcutValue", "RMB Drag")}
 	};
+
+	// Returns true when the project has the data Lumen needs to render. Mirrors the
+	// public-API parts of Lumen::IsLumenFeatureAllowedForView (Renderer/Private/Lumen/Lumen.cpp).
+	static bool CanUseLumen()
+	{
+		return IsRayTracingEnabled() || DoesProjectSupportDistanceFields();
+	}
 }
 
 FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
@@ -113,6 +124,17 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	BodyBonesWorldTransforms.AddUninitialized(MetaHumanSkeletalMeshBodyComponent->GetNumComponentSpaceTransforms());
 	FaceBoneColors.AddUninitialized(MetaHumanSkeletalMeshFaceComponent->GetNumComponentSpaceTransforms());
 	BodyBoneColors.AddUninitialized(MetaHumanSkeletalMeshBodyComponent->GetNumComponentSpaceTransforms());
+
+	// Apply the saved debug rendering flags so the viewport matches the toolbar state on reopen.
+	const FMetaHumanCharacterViewportSettings& InitialViewportSettings = InCharacter.Get()->ViewportSettings;
+	ShowFaceBonesOnCharacter(InitialViewportSettings.bShowFaceBones);
+	ShowBodyBonesOnCharacter(InitialViewportSettings.bShowBodyBones);
+	ShowFaceNormalsOnCharacter(InitialViewportSettings.bShowFaceNormals);
+	ShowBodyNormalsOnCharacter(InitialViewportSettings.bShowBodyNormals);
+	ShowFaceTangentsOnCharacter(InitialViewportSettings.bShowFaceTangents);
+	ShowBodyTangentsOnCharacter(InitialViewportSettings.bShowBodyTangents);
+	ShowFaceBinormalsOnCharacter(InitialViewportSettings.bShowFaceBinormals);
+	ShowBodyBinormalsOnCharacter(InitialViewportSettings.bShowBodyBinormals);
 
 	ClearShortcuts();
 }
@@ -481,8 +503,36 @@ void FMetaHumanCharacterViewportClient::UpdateRenderingQuality(const int32 InAct
 		EngineShowFlags.SetSubsurfaceScattering(ViewportRenderingFlags.bSubsurfaceScattering);
 		EngineShowFlags.SetGlobalIllumination(ViewportRenderingFlags.bGlobalIllumination);
 		EngineShowFlags.SetTemporalAA(ViewportRenderingFlags.bTemporalAA);
-		EngineShowFlags.SetLumenGlobalIllumination(ViewportRenderingFlags.bLumenGlobalIllumination);
-		EngineShowFlags.SetLumenReflections(ViewportRenderingFlags.bLumenReflections);
+
+		// Don't enable Lumen show flags if the project can't actually run Lumen, otherwise
+		// the renderer prints an on-screen warning about missing ray tracing data.
+		bool bUseLumenGlobalIllumination = ViewportRenderingFlags.bLumenGlobalIllumination;
+		bool bUseLumenReflections = ViewportRenderingFlags.bLumenReflections;
+		const bool bProfileWantsLumen = bUseLumenGlobalIllumination || bUseLumenReflections;
+		if ((bProfileWantsLumen && !UE::MetaHuman::Private::CanUseLumen()))
+		{
+			FMessageLog MessageLog(UE::MetaHuman::MessageLogName);
+			MessageLog.Warning(FText::Format(
+				LOCTEXT("LumenDisabledNoTracingData",
+					"Lumen is enabled in rendering quality profile '{0}', but has no ray tracing data and won't operate correctly. Disabling Lumen show flags in the MetaHuman Character viewport.\n"
+					"Either configure Lumen to use software distance field ray tracing and enable 'Generate Mesh Distancefields' in project settings\n"
+					"or configure Lumen to use Hardware Ray Tracing and enable 'Support Hardware Ray Tracing' in project settings."),
+				FText::FromString(ActiveProfile.ProfileName)));
+
+			// Only open the message log panel once.
+			static bool bOpenedMessageLog = false;
+			if (!bOpenedMessageLog)
+			{
+				MessageLog.Open(EMessageSeverity::Warning, /*bForce=*/ false);
+				bOpenedMessageLog = true;
+			}
+
+			bUseLumenGlobalIllumination = false;
+			bUseLumenReflections = false;
+		}
+
+		EngineShowFlags.SetLumenGlobalIllumination(bUseLumenGlobalIllumination);
+		EngineShowFlags.SetLumenReflections(bUseLumenReflections);
 
 		SetPreviewingScreenPercentage(ViewportRenderingFlags.bPreviewingScreenPercentage);
 		SetPreviewScreenPercentage(ViewportRenderingFlags.PreviewScreenPercentage);
@@ -1061,7 +1111,8 @@ void FMetaHumanCharacterViewportClient::MouseMove(FViewport* InViewport, int32 X
 
 void FMetaHumanCharacterViewportClient::ProcessAccumulatedPointerInput(FViewport* InViewport)
 {
-	if (PreviousMousePosition.IsSet() && NextMousePosition.IsSet() && InViewport->KeyState(EKeys::LeftMouseButton) && InViewport->KeyState(EKeys::L) && InViewport->GetSizeXY().X > 0)
+	// Hold L + left-mouse drag rotates the light rig. Skip when no rig is present so we don't silently mutate the cached LightRotation.
+	if (bEnvironmentHasLightRig && PreviousMousePosition.IsSet() && NextMousePosition.IsSet() && InViewport->KeyState(EKeys::LeftMouseButton) && InViewport->KeyState(EKeys::L) && InViewport->GetSizeXY().X > 0)
 	{
 		UMetaHumanCharacter* Character = WeakCharacter.Get();
 		const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
