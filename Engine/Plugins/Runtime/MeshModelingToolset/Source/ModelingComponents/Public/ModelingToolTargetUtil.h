@@ -289,6 +289,20 @@ namespace Internal
 	 * to toggle this behavior.
 	 */
 	MODELINGCOMPONENTS_API void PostEditChangeWithConditionalUndo(UObject* Object);
+
+	/** Scoped override that forces PostEditChangeWithConditionalUndo onto its safe branch. */
+	class MODELINGCOMPONENTS_API FScopedSuppressPostEditChangeCapture
+	{
+	public:
+		FScopedSuppressPostEditChangeCapture();
+		~FScopedSuppressPostEditChangeCapture();
+
+		FScopedSuppressPostEditChangeCapture(const FScopedSuppressPostEditChangeCapture&) = delete;
+		FScopedSuppressPostEditChangeCapture& operator=(const FScopedSuppressPostEditChangeCapture&) = delete;
+
+	private:
+		bool bSavedValue;
+	};
 #endif
 }
 
