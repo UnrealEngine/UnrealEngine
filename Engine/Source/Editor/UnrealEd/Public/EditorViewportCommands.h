@@ -255,6 +255,10 @@ public:
 
 	TSharedPtr< FUICommandInfo > CycleTransformGizmos;
 	TSharedPtr< FUICommandInfo > CycleTransformGizmoCoordSystem;
+	
+	TSharedPtr<FUICommandInfo> IncreaseGizmoSize;
+	TSharedPtr<FUICommandInfo> DecreaseGizmoSize;
+	TSharedPtr<FUICommandInfo> ResetGizmoSize;
 
 	TSharedPtr< FUICommandInfo > FocusAllViewportsToSelection;
 	TSharedPtr< FUICommandInfo > FocusViewportToSelection;

@@ -56,15 +56,6 @@ public:
 	/** Frame selected elements */
 	TSharedPtr<FUICommandInfo> FrameSelection;
 
-	/** Increase Shape Size */
-	TSharedPtr< FUICommandInfo > IncreaseControlShapeSize;
-
-	/** Decrease Shape Size */
-	TSharedPtr< FUICommandInfo > DecreaseControlShapeSize;
-
-	/** Reset Shape Size */
-	TSharedPtr< FUICommandInfo > ResetControlShapeSize;
-
 	/** Toggle Shape Transform Edit*/
 	TSharedPtr< FUICommandInfo > ToggleControlShapeTransformEdit;
 

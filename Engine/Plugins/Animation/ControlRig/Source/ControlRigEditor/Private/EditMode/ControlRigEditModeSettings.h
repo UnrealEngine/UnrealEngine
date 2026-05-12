@@ -40,7 +40,6 @@ class UControlRigEditModeSettings : public UDeveloperSettings
 		, bCoordSystemPerWidgetMode(true)
 		, bOnlySelectRigControls(false)
 		, bLocalTransformsInEachLocalSpace(true)
-		, GizmoScale(1.0f)
 	{
 		DrivenControlColor = FLinearColor::White * FLinearColor(FVector::OneVector * 0.8f);
 	}
@@ -102,10 +101,6 @@ public:
 	/** If true when we transform multiple selected objects in the viewport they each transforms along their own local transform space */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	bool bLocalTransformsInEachLocalSpace;
-	
-	/** The scale for Gizmos */
-	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
-	float GizmoScale;
 
 	/** Data to restore the UI state control rig had last time it was open. */
 	UPROPERTY(config)
@@ -138,9 +133,6 @@ public:
     UPROPERTY(config, EditAnywhere, Category = "Animation Settings", meta = (EditCondition = "!bHideControlShapes"))
     FLinearColor HoveredColor = FLinearColor(0.5f, 0.5f, 0.5f, 0.25f);
 	
-	/** Delegate broadcasted whenever GizmoScale is modified */
-	FGizmoScaleSet GizmoScaleDelegate;
-
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdateSettings, const UControlRigEditModeSettings*);
 	static FOnUpdateSettings OnSettingsChange;
 };

@@ -41,6 +41,7 @@
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Widgets/Input/SButton.h"
 #include "RenderUtils.h"
+#include "TransformGizmoEditorSettings.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewport"
 
@@ -580,6 +581,23 @@ void SEditorViewport::BindCommands()
 	CommandListRef.MapAction(
 		Commands.CycleTransformGizmoCoordSystem,
 		FExecuteAction::CreateSP( this, &SEditorViewport::OnCycleCoordinateSystem )
+		);
+		
+	CommandListRef.MapAction(
+		Commands.IncreaseGizmoSize,
+		FExecuteAction::CreateSP( this, &SEditorViewport::OnIncreaseGizmoSize ),
+		EUIActionRepeatMode::RepeatEnabled
+		);
+		
+	CommandListRef.MapAction(
+		Commands.DecreaseGizmoSize,
+		FExecuteAction::CreateSP( this, &SEditorViewport::OnDecreaseGizmoSize ),
+		EUIActionRepeatMode::RepeatEnabled
+		);
+		
+	CommandListRef.MapAction(
+		Commands.ResetGizmoSize,
+		FExecuteAction::CreateSP( this, &SEditorViewport::OnResetGizmoSize )
 		);
 
 	CommandListRef.MapAction( 
@@ -1236,6 +1254,26 @@ void SEditorViewport::OnCycleCoordinateSystem()
 	}
 
 	Client->SetWidgetCoordSystemSpace( (ECoordSystem)CoordSystemAsInt );
+}
+
+void SEditorViewport::OnIncreaseGizmoSize()
+{
+	UTransformGizmoEditorSettings* GizmoSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
+	const float NewValue = GizmoSettings->GetTransformGizmoAxisMultiplier() + 0.1f;
+	GizmoSettings->SetTransformGizmoAxisMultiplier(NewValue);
+}
+
+void SEditorViewport::OnDecreaseGizmoSize()
+{
+	UTransformGizmoEditorSettings* GizmoSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
+	const float NewValue = FMath::Max(GizmoSettings->GetTransformGizmoAxisMultiplier() - 0.1f, 0.1f);
+	GizmoSettings->SetTransformGizmoAxisMultiplier(NewValue);
+}
+
+void SEditorViewport::OnResetGizmoSize()
+{
+	UTransformGizmoEditorSettings* GizmoSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
+	GizmoSettings->SetTransformGizmoAxisMultiplier(1.0f);
 }
 
 TSharedPtr<SWidget> SEditorViewport::BuildViewportDepthBar()
