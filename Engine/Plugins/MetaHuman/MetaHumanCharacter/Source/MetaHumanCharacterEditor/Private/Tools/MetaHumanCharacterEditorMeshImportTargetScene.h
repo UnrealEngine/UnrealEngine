@@ -13,6 +13,7 @@
 class AInternalToolFrameworkActor;
 class UDynamicMeshComponent;
 class UMetaHumanCharacter;
+class UMetaHumanCharacterEditorMeshImportContextObject;
 namespace UE::Geometry{class FDynamicMesh3;}
 UCLASS()
 class UMetaHumanCharacterEditorMeshImportTargetScene : public UObject
@@ -24,10 +25,22 @@ public:
 	void Shutdown();
 	
 	void BuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bShowCharacterMesh);
+	/** Resets the target mesh components to an empty state, ready for a new mesh to be loaded. */
+	void ClearTargetMesh();
+
 	bool ApplyBuiltDynamicMeshes(
 		bool bInUseCharacterParts,
-		TSharedPtr<UE::Geometry::FDynamicMesh3> InBodyDynamicMesh,
-		TSharedPtr<UE::Geometry::FDynamicMesh3> InHeadDynamicMesh,
+		const TSharedPtr<UE::Geometry::FDynamicMesh3>& InBodyDynamicMesh,
+		const TSharedPtr<UE::Geometry::FDynamicMesh3>& InHeadDynamicMesh,
+		UObject* InBodyMesh, UObject* InHeadMesh, UObject* InCombinedMesh,
+		const FVector& InLocation,
+		TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> InBodyAABBTree = nullptr,
+		TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> InHeadAABBTree = nullptr);
+
+	/** Convenience overload that applies the cached dynamic meshes and AABB trees stored in UMetaHumanCharacterEditorMeshImportContextObject */
+	bool ApplyBuiltDynamicMeshesFromContextObject(
+		const UMetaHumanCharacterEditorMeshImportContextObject& InContextObject,
+		bool bInUseCharacterParts,
 		UObject* InBodyMesh, UObject* InHeadMesh, UObject* InCombinedMesh,
 		const FVector& InLocation);
 	
@@ -51,6 +64,8 @@ public:
 	FBox GetTargetMeshBounds() const;
     UDynamicMeshComponent* GetHeadDynamicMeshComponent() const { return HeadDynamicMeshComponent; }
     UDynamicMeshComponent* GetBodyDynamicMeshComponent() const { return BodyDynamicMeshComponent; }
+	TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> GetTargetBodyMeshAABBTree() const { return TargetBodyMeshAABBTree; }
+	TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> GetTargetHeadMeshAABBTree() const { return TargetHeadMeshAABBTree; }
 
 	UPROPERTY()
 	TObjectPtr<AInternalToolFrameworkActor> PreviewMeshActor;
@@ -79,8 +94,8 @@ private:
 	TUniquePtr<UE::Geometry::FDynamicMesh3> CharacterBodyDynamicMesh;
 	TUniquePtr<UE::Geometry::FDynamicMesh3> CharacterHeadDynamicMesh;
 	
-	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> TargetBodyMeshAABBTree;
-	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> TargetHeadMeshAABBTree;
+	TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> TargetBodyMeshAABBTree;
+	TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> TargetHeadMeshAABBTree;
 	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> CharacterBodyAABBTree;
 	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> CharacterHeadAABBTree;
 };

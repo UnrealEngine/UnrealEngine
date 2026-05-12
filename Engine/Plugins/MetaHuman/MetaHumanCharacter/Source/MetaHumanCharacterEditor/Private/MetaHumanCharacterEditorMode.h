@@ -8,6 +8,7 @@
 #include "MetaHumanCharacterEditorMode.generated.h"
 
 class UMetaHumanCharacter;
+class UMetaHumanCharacterEditorMeshImportContextObject;
 enum class EMetaHumanCharacterRigState : uint8;
 
 UCLASS(Transient)
@@ -70,4 +71,8 @@ private:
 
 	/** Calls FMetaHumanCharacterEditorModeToolkit::UpdateWarningText to update warning text dependent on rigging state and if downloading textures*/
 	void UpdateWarningText() const;
+
+	/** Context object registered in the tools context store so the mesh import tool can cache and re-use built dynamic meshes across restarts. */
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorMeshImportContextObject> MeshImportContextObject;
 };

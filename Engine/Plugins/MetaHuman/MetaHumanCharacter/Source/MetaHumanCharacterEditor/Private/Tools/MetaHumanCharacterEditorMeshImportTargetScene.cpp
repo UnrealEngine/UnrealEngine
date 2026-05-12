@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorMeshImportTargetScene.h"
+#include "MetaHumanCharacterEditorMeshImportContextObject.h"
 
 #include "MeshDescriptionToDynamicMesh.h"
 #include "MetaHumanRigEvaluatedState.h"
@@ -227,12 +228,28 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::BuildCharacterDynamicMeshes
 		}
 	}
 }
+void UMetaHumanCharacterEditorMeshImportTargetScene::ClearTargetMesh()
+{
+	if (BodyDynamicMeshComponent)
+	{
+		BodyDynamicMeshComponent->GetDynamicMesh()->Reset();
+	}
+	if (HeadDynamicMeshComponent)
+	{
+		HeadDynamicMeshComponent->GetDynamicMesh()->Reset();
+	}
+	TargetBodyMeshAABBTree.Reset();
+	TargetHeadMeshAABBTree.Reset();
+}
+
 bool UMetaHumanCharacterEditorMeshImportTargetScene::ApplyBuiltDynamicMeshes(
 	bool bInUseCharacterParts,
-	TSharedPtr<UE::Geometry::FDynamicMesh3> InBodyDynamicMesh,
-	TSharedPtr<UE::Geometry::FDynamicMesh3> InHeadDynamicMesh,
+	const TSharedPtr<UE::Geometry::FDynamicMesh3>& InBodyDynamicMesh,
+	const TSharedPtr<UE::Geometry::FDynamicMesh3>& InHeadDynamicMesh,
 	UObject* InBodyMesh, UObject* InHeadMesh, UObject* InCombinedMesh,
-	const FVector& InLocation)
+	const FVector& InLocation,
+	TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> InBodyAABBTree,
+	TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> InHeadAABBTree)
 {
 	if (!BodyDynamicMeshComponent)
 	{
@@ -251,7 +268,7 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::ApplyBuiltDynamicMeshes(
 		bool bBodyMeshValid = false;
 		if (InBodyDynamicMesh.IsValid() && InBodyDynamicMesh->VertexCount() > 0)
 		{
-			BodyDynamicMeshComponent->SetMesh(MoveTemp(*InBodyDynamicMesh));
+			BodyDynamicMeshComponent->GetDynamicMesh()->SetMesh(*InBodyDynamicMesh);
 			bBodyMeshValid = true;
 		}
 		else
@@ -262,7 +279,7 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::ApplyBuiltDynamicMeshes(
 		bool bHeadMeshValid = false;
 		if (InHeadDynamicMesh.IsValid() && InHeadDynamicMesh->VertexCount() > 0)
 		{
-			HeadDynamicMeshComponent->SetMesh(MoveTemp(*InHeadDynamicMesh));
+			HeadDynamicMeshComponent->GetDynamicMesh()->SetMesh(*InHeadDynamicMesh);
 			bHeadMeshValid = true;
 		}
 		else
@@ -273,8 +290,8 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::ApplyBuiltDynamicMeshes(
 		BodyDynamicMeshComponent->SetWorldLocation(InLocation);
 		HeadDynamicMeshComponent->SetWorldLocation(InLocation);
 
-		TargetBodyMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
-		TargetHeadMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(HeadDynamicMeshComponent->GetMesh());
+		TargetBodyMeshAABBTree = InBodyAABBTree ? InBodyAABBTree : MakeShared<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
+		TargetHeadMeshAABBTree = InHeadAABBTree ? InHeadAABBTree : MakeShared<UE::Geometry::FDynamicMeshAABBTree3>(HeadDynamicMeshComponent->GetMesh());
 
 		SetTargetMaterialsFromMeshes(InBodyMesh, InHeadMesh);
 
@@ -293,15 +310,30 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::ApplyBuiltDynamicMeshes(
 			return false;
 		}
 
-		BodyDynamicMeshComponent->SetMesh(MoveTemp(*InBodyDynamicMesh));
+		BodyDynamicMeshComponent->GetDynamicMesh()->SetMesh(*InBodyDynamicMesh);
 		SetMeshLocation(InLocation);
 
-		TargetBodyMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
+		TargetBodyMeshAABBTree = InBodyAABBTree ? InBodyAABBTree : MakeShared<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
 
 		SetTargetMaterialFromMesh(InCombinedMesh);
 
 		return true;
 	}
+}
+
+bool UMetaHumanCharacterEditorMeshImportTargetScene::ApplyBuiltDynamicMeshesFromContextObject(
+	const UMetaHumanCharacterEditorMeshImportContextObject& InContextObject,
+	bool bInUseCharacterParts,
+	UObject* InBodyMesh, UObject* InHeadMesh, UObject* InCombinedMesh,
+	const FVector& InLocation)
+{
+	return ApplyBuiltDynamicMeshes(
+		bInUseCharacterParts,
+		InContextObject.BodyDynamicMesh, InContextObject.HeadDynamicMesh,
+		InBodyMesh, InHeadMesh, InCombinedMesh,
+		InLocation,
+		InContextObject.BodyAABBTree,
+		InContextObject.HeadAABBTree);
 }
 
 void UMetaHumanCharacterEditorMeshImportTargetScene::SetTargetTranslucentMaterial()

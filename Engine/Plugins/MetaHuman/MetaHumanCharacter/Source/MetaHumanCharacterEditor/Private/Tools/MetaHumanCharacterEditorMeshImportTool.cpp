@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorMeshImportTool.h"
+#include "MetaHumanCharacterEditorMeshImportContextObject.h"
 
 #include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"
@@ -1646,16 +1647,48 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshChange()
 	MetaHumanCharacter->MarkPackageDirty();
 
 	// Clear existing target mesh before loading the new one
-	MeshTargetScene->ApplyBuiltDynamicMeshes(
-		MeshImportProperties->bUseCharacterParts, nullptr, nullptr,
-		nullptr, nullptr, nullptr,
-		FVector::ZeroVector);
+	MeshTargetScene->ClearTargetMesh();
 	KeyPointsMechanic3D->Clear();
 	ContourMechanic->Clear();
 	OnUpdateFacialTrackingCurvesDelegate.Broadcast();
-	
+
 	if (!PathsToLoad.IsEmpty())
 	{
+		// Check whether the context object store already holds dynamic meshes for this exact
+		// target-mesh key.  If so, skip the async asset load + conversion and apply the cached
+		// meshes directly on the game thread.
+		const FMetaHumanCharacterTargetMeshKey CurrentKey = MeshImportProperties->GetTargetMeshKey();
+		UMetaHumanCharacterEditorMeshImportContextObject* ContextObject =
+			GetToolManager()->GetContextObjectStore()->FindContext<UMetaHumanCharacterEditorMeshImportContextObject>();
+
+		if (ContextObject && ContextObject->HasValidMeshesForKey(CurrentKey))
+		{
+			UObject* BodyMeshObj     = MeshImportProperties->bUseCharacterParts  ? MeshImportProperties->BodyMesh.Get()     : nullptr;
+			UObject* HeadMeshObj     = MeshImportProperties->bUseCharacterParts  ? MeshImportProperties->HeadMesh.Get()     : nullptr;
+			UObject* CombinedMeshObj = !MeshImportProperties->bUseCharacterParts ? MeshImportProperties->CombinedMesh.Get() : nullptr;
+
+			const bool bTargetMeshesBuilt = MeshTargetScene->ApplyBuiltDynamicMeshesFromContextObject(
+				*ContextObject,
+				MeshImportProperties->bUseCharacterParts,
+				BodyMeshObj, HeadMeshObj, CombinedMeshObj,
+				MeshImportProperties->MeshOffset);
+
+			if (bTargetMeshesBuilt)
+			{
+				UpdateTargetMeshMaterial();
+
+				ContourMechanic->Initialize(MetaHumanCharacter, MeshTargetScene, CurrentKey);
+				Initialize3DKeyPoints();
+
+				UMetaHumanCharacterEditorSubsystem::Get()->SetToTargetPosedState(MetaHumanCharacter, CurrentKey);
+				SetBodyDelta(MeshImportProperties->BodyDelta, false /*bRebuildDynamicMeshes*/);
+				SetHeadDelta(MeshImportProperties->HeadDelta, true /*bRebuildDynamicMeshes*/); // Rebuild dynamic mesh once
+
+				OnUpdateFacialTrackingCurvesDelegate.Broadcast();
+				return;
+			}
+		}
+
 		bIsLoadingTargetMesh = true;
 
 		FNotificationInfo Info(LOCTEXT("LoadingTargetMesh", "Loading Target Mesh..."));
@@ -1736,24 +1769,47 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshLoaded()
 					
 			FVector MeshOffset = This->MeshImportProperties->MeshOffset;
 
+			const FMetaHumanCharacterTargetMeshKey TargetMeshKey = This->MeshImportProperties->GetTargetMeshKey();
+			UMetaHumanCharacterEditorMeshImportContextObject* ContextObject =
+				This->GetToolManager()->GetContextObjectStore()->FindContext<UMetaHumanCharacterEditorMeshImportContextObject>();
+
 			bool bTargetMeshesBuilt = This->MeshTargetScene->ApplyBuiltDynamicMeshes(
 				bUseCharacterParts, BodyDynMesh, HeadDynMesh,
 				BodyMeshObj, HeadMeshObj, CombinedMeshObj,
 				MeshOffset);
+
+			// Populate the context object store so the meshes can be re-used on the next
+			// tool restart without triggering another async load. Only written on success
+			// so the store never holds a key that maps to degenerate/empty meshes.
+			if (bTargetMeshesBuilt && ContextObject)
+			{
+				TSharedPtr<UE::Geometry::FDynamicMesh3> StoredBodyMesh;
+				if (BodyDynMesh)
+				{
+					StoredBodyMesh = MakeShared<UE::Geometry::FDynamicMesh3>(*BodyDynMesh);
+				}
+				TSharedPtr<UE::Geometry::FDynamicMesh3> StoredHeadMesh;
+				if (HeadDynMesh)
+				{
+					StoredHeadMesh = MakeShared<UE::Geometry::FDynamicMesh3>(*HeadDynMesh);
+				}
+				ContextObject->SetCachedMeshes(TargetMeshKey,
+					MoveTemp(StoredBodyMesh), MoveTemp(StoredHeadMesh),
+					This->MeshTargetScene->GetTargetBodyMeshAABBTree(),
+					This->MeshTargetScene->GetTargetHeadMeshAABBTree());
+			}
 
 			if (bTargetMeshesBuilt)
 			{
 				// Apply material settings when mesh is changed
 				This->UpdateTargetMeshMaterial();
 				
-				FMetaHumanCharacterTargetMeshKey TargetMeshKey = This->MeshImportProperties->GetTargetMeshKey();
 				This->ContourMechanic->Initialize(This->MetaHumanCharacter, This->MeshTargetScene, TargetMeshKey);
 				This->Initialize3DKeyPoints();
 
 				UMetaHumanCharacterEditorSubsystem::Get()->SetToTargetPosedState(This->MetaHumanCharacter, TargetMeshKey);
-				constexpr bool bRebuildDynamicMeshes = true;
-				This->SetBodyDelta(This->MeshImportProperties->BodyDelta, bRebuildDynamicMeshes);
-				This->SetHeadDelta(This->MeshImportProperties->HeadDelta, bRebuildDynamicMeshes);
+				This->SetBodyDelta(This->MeshImportProperties->BodyDelta, false /*bRebuildDynamicMeshes*/);
+				This->SetHeadDelta(This->MeshImportProperties->HeadDelta, true /*bRebuildDynamicMeshes*/);
 				
 				This->OnUpdateFacialTrackingCurvesDelegate.Broadcast();
 			}
