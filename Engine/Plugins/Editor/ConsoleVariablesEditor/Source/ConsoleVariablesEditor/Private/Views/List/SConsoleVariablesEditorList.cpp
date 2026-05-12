@@ -21,11 +21,14 @@
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/InputChord.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Layout/SWrapBox.h"
@@ -232,6 +235,11 @@ void SConsoleVariablesEditorList::Construct(const FArguments& InArgs, TSharedRef
 			.HAlign(HAlign_Fill)
 			.Padding(0.0f, 24.0f, 0.0f, 2.0f)
 			[
+				SAssignNew(EmptyAreaBorder, SBorder)
+				.BorderImage(FStyleDefaults::GetNoBrush())
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Fill)
+				[
 				SNew(SRichTextBlock)
 				.DecoratorStyleSet(&FAppStyle::Get())
 				.AutoWrapText(true)
@@ -256,9 +264,16 @@ void SConsoleVariablesEditorList::Construct(const FArguments& InArgs, TSharedRef
 					// Preset Empty List (with filter)
                     return LOCTEXT("ConsoleVariablesEditorList_EmptyListPresetWithFilter", "No matching console variables in your list.\n\nCheck your filter or <RichTextBlock.Bold>Search All</> console variables instead.");
 				})
+				]
 			]
 		]
 	];
+
+	if (EmptyAreaBorder.IsValid())
+	{
+		EmptyAreaBorder->SetOnMouseButtonUp(
+			FPointerEventHandler::CreateSP(this, &SConsoleVariablesEditorList::OnEmptyAreaMouseButtonUp));
+	}
 
 	EvaluateIfRowsPassFilters();
 }
@@ -1341,6 +1356,7 @@ FReply SConsoleVariablesEditorList::OnKeyDown(const FGeometry& MyGeometry, const
 		if (InKeyEvent.GetKey() == EKeys::C)
 		{
 			CopySelectedNamesAndValues();
+			FlashSelectedRows();
 			return FReply::Handled();
 		}
 		if (InKeyEvent.GetKey() == EKeys::V)
@@ -1350,6 +1366,34 @@ FReply SConsoleVariablesEditorList::OnKeyDown(const FGeometry& MyGeometry, const
 		}
 	}
 	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
+void SConsoleVariablesEditorList::FlashSelectedRows()
+{
+	for (const FConsoleVariablesEditorListRowPtr& Row : TreeViewPtr->GetSelectedItems())
+	{
+		if (Row.IsValid())
+		{
+			Row->RequestFlash();
+		}
+	}
+}
+
+void SConsoleVariablesEditorList::FlashRowByCommand(const FString& InCommandName)
+{
+	for (const FConsoleVariablesEditorListRowPtr& Row : TreeViewRootObjects)
+	{
+		if (!Row.IsValid())
+		{
+			continue;
+		}
+		const TSharedPtr<FConsoleVariablesEditorCommandInfo> RowCommand = Row->GetCommandInfo().Pin();
+		if (RowCommand.IsValid() && RowCommand->Command.Equals(InCommandName, ESearchCase::IgnoreCase))
+		{
+			Row->RequestFlash();
+			break;
+		}
+	}
 }
 
 void SConsoleVariablesEditorList::CopySelectedVariableNames()
@@ -1501,6 +1545,7 @@ void SConsoleVariablesEditorList::PasteValueToSelectedVariable()
 
 	CommandInfo->ExecuteCommand(ClipboardText);
 	Row->SetCachedValue(ClipboardText);
+	Row->RequestFlash();
 	FindVisibleObjectsAndRequestTreeRefresh();
 }
 
@@ -1562,6 +1607,7 @@ void SConsoleVariablesEditorList::PasteNameAndValue()
 		CommandInfo->ExecuteCommand(Value);
 		bAppliedAny = true;
 
+		bool bFoundExistingRow = false;
 		for (const FConsoleVariablesEditorListRowPtr& Row : TreeViewRootObjects)
 		{
 			if (Row.IsValid() && Row->GetCommandInfo().IsValid())
@@ -1570,9 +1616,20 @@ void SConsoleVariablesEditorList::PasteNameAndValue()
 				if (RowCommand.IsValid() && RowCommand->Command.Equals(CommandName, ESearchCase::IgnoreCase))
 				{
 					Row->SetCachedValue(Value);
+					Row->RequestFlash();
+					bFoundExistingRow = true;
 					break;
 				}
 			}
+		}
+
+		// If the variable isn't already in the preset list, add it. The list will rebuild and
+		// the new row will flash on scroll-into-view via SetShouldFlashOnScrollIntoView.
+		if (!bFoundExistingRow)
+		{
+			const FString CommandLine = FString::Printf(TEXT("%s %s"), *CommandName, *Value);
+			FConsoleVariablesEditorModule::Get().ValidateConsoleInputAndAddToCurrentPreset(
+				FText::FromString(CommandLine));
 		}
 	}
 
@@ -1583,6 +1640,11 @@ void SConsoleVariablesEditorList::PasteNameAndValue()
 }
 
 TSharedPtr<SWidget> SConsoleVariablesEditorList::OnTreeViewContextMenuOpening()
+{
+	return BuildContextMenuWidget();
+}
+
+TSharedRef<SWidget> SConsoleVariablesEditorList::BuildContextMenuWidget()
 {
 	const TArray<FConsoleVariablesEditorListRowPtr> SelectedItems = TreeViewPtr->GetSelectedItems();
 	const bool bHasSelection = SelectedItems.Num() > 0;
@@ -1599,28 +1661,49 @@ TSharedPtr<SWidget> SConsoleVariablesEditorList::OnTreeViewContextMenuOpening()
 		}
 	}
 
+	const TAttribute<FText> CopyValueChord =
+		FInputChord(EModifierKey::Shift, EKeys::RightMouseButton).GetInputText(false);
+	const TAttribute<FText> PasteValueChord =
+		FInputChord(EModifierKey::Shift, EKeys::LeftMouseButton).GetInputText(false);
+	const TAttribute<FText> CopyNameAndValueChord =
+		FInputChord(EModifierKey::Control, EKeys::C).GetInputText(false);
+	const TAttribute<FText> PasteNameAndValueChord =
+		FInputChord(EModifierKey::Control, EKeys::V).GetInputText(false);
+
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	MenuBuilder.BeginSection("Edit", LOCTEXT("EditSectionHeading", "Edit"));
 	{
 		MenuBuilder.AddMenuEntry(
-			LOCTEXT("CopyValue", "Copy"),
-			LOCTEXT("CopyValueTooltip", "Copy the selected console variable value(s) to the clipboard (Shift+RMB)"),
+			LOCTEXT("CopyValue", "Copy Value"),
+			LOCTEXT("CopyValueTooltip", "Copy the selected console variable value(s) to the clipboard"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 			FUIAction(
-				FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::CopySelectedValues),
+				FExecuteAction::CreateLambda([this]()
+				{
+					CopySelectedValues();
+					FlashSelectedRows();
+				}),
 				FCanExecuteAction::CreateLambda([bHasSelection]() { return bHasSelection; })
-			)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button,
+			NAME_None,
+			CopyValueChord
 		);
 
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("PasteValue", "Paste Value"),
-			LOCTEXT("PasteValueTooltip", "Paste the clipboard value into the selected console variable (Shift+LMB)"),
+			LOCTEXT("PasteValueTooltip", "Paste the clipboard value into the selected console variable"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::PasteValueToSelectedVariable),
 				FCanExecuteAction::CreateLambda([bCanPasteValue]() { return bCanPasteValue; })
-			)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button,
+			NAME_None,
+			PasteValueChord
 		);
 
 		MenuBuilder.AddMenuEntry(
@@ -1628,35 +1711,69 @@ TSharedPtr<SWidget> SConsoleVariablesEditorList::OnTreeViewContextMenuOpening()
 			LOCTEXT("CopyNameTooltip", "Copy the selected console variable name(s) to the clipboard"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::CopySelectedVariableNames),
+				FExecuteAction::CreateLambda([this]()
+				{
+					CopySelectedVariableNames();
+					FlashSelectedRows();
+				}),
 				FCanExecuteAction::CreateLambda([bHasSelection]() { return bHasSelection; })
 			)
 		);
 
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("CopyNameAndValue", "Copy Console Variable Name And Value"),
-			LOCTEXT("CopyNameAndValueTooltip", "Copy the selected console variable(s) as 'Name Value' to the clipboard (Ctrl+C)"),
+			LOCTEXT("CopyNameAndValueTooltip", "Copy the selected console variable(s) as 'Name Value' to the clipboard"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::CopySelectedNamesAndValues),
+				FExecuteAction::CreateLambda([this]()
+				{
+					CopySelectedNamesAndValues();
+					FlashSelectedRows();
+				}),
 				FCanExecuteAction::CreateLambda([bHasSelection]() { return bHasSelection; })
-			)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button,
+			NAME_None,
+			CopyNameAndValueChord
 		);
 
-
+		// Paste Name and Value is always enabled — it can target an existing row OR add a new
+		// variable to the preset, including when the list is empty or the user right-clicks
+		// the table background.
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("PasteNameAndValue", "Paste Name and Value"),
-			LOCTEXT("PasteNameAndValueTooltip", "Paste 'Name Value' from the clipboard and apply (Ctrl+V)"),
+			LOCTEXT("PasteNameAndValueTooltip", "Paste 'Name Value' from the clipboard and apply, adding the variable to the preset if it isn't already present"),
 			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::PasteNameAndValue),
-				FCanExecuteAction::CreateLambda([bCanPasteValue]() { return bCanPasteValue; })
-			)
+			FUIAction(FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::PasteNameAndValue)),
+			NAME_None,
+			EUserInterfaceActionType::Button,
+			NAME_None,
+			PasteNameAndValueChord
 		);
 	}
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
+}
+
+FReply SConsoleVariablesEditorList::OnEmptyAreaMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	const TSharedRef<SWidget> MenuWidget = BuildContextMenuWidget();
+	FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
+	FSlateApplication::Get().PushMenu(
+		AsShared(),
+		WidgetPath,
+		MenuWidget,
+		MouseEvent.GetScreenSpacePosition(),
+		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+	);
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE
