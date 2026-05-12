@@ -33,7 +33,7 @@ public:
 
 	/** Name of the float curve to add to the animation */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	FName CurveName;
+	FName CurveName = "CurveFromSyncMarkersModifier";
 
 	/** If true, the generated curve is removed when the modifier is reverted */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
