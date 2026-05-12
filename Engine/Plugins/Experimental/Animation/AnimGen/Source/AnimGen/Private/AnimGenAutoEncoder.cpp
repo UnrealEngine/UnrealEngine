@@ -376,6 +376,11 @@ const TArray<int32>& UAnimGenAutoEncoder::GetBoneParents() const
 	return BoneParents;
 }
 
+int32 UAnimGenAutoEncoder::GetBoneParent(const int32 BoneIdx) const
+{
+	return BoneParents.IsValidIndex(BoneIdx) ? BoneParents[BoneIdx] : INDEX_NONE;
+}
+
 void UAnimGenAutoEncoder::ToPoseVectors(
 	const TLearningArrayView<2, float> OutPoseVectors,
 	const UE::AnimDatabase::FPoseDataConstView& InPoseData) const

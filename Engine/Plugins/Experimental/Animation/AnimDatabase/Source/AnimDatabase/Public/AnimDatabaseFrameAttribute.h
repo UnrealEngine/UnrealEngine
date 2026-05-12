@@ -329,9 +329,19 @@ public:
 
 public:
 
+	/** Makes a location frame attribute from X, Y and Z attributes. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeLocationFrameAttribute(const FAnimDatabaseFrameAttribute& X, const FAnimDatabaseFrameAttribute& Y, const FAnimDatabaseFrameAttribute& Z);
+
 	/** Makes a location frame attribute from the given ranges, filled with the provided value. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute MakeLocationFrameAttributeFromConstant(const FAnimDatabaseFrameRanges& FrameRanges, const FVector Location = FVector::ZeroVector);
+
+public:
+
+	/** Makes a rotation frame attribute from Yaw, Pitch and Roll. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeRotationFrameAttribute(const FAnimDatabaseFrameAttribute& Pitch, const FAnimDatabaseFrameAttribute& Yaw, const FAnimDatabaseFrameAttribute& Roll);
 
 	/** Makes a rotation frame attribute from the given ranges, filled with the provided value. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
@@ -345,19 +355,27 @@ public:
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute MakeRotationFrameAttributeFromBasisDirections(const FAnimDatabaseFrameAttribute& ForwardDirection, const FAnimDatabaseFrameAttribute& RightDirection, const FAnimDatabaseFrameAttribute& UpDirection);
 
+public:
+
+	/** Makes a direction frame attribute from X, Y and Z attributes. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeDirectionFrameAttribute(const FAnimDatabaseFrameAttribute& X, const FAnimDatabaseFrameAttribute& Y, const FAnimDatabaseFrameAttribute& Z);
+
+	/** Makes a direction frame attribute from the given ranges, filled with the provided value. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeDirectionFrameAttributeFromConstant(const FAnimDatabaseFrameRanges& FrameRanges, const FVector Direction = FVector::ForwardVector);
+
+public:
+
+	/** Makes a scale frame attribute from X, Y and Z attributes. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeScaleFrameAttribute(const FAnimDatabaseFrameAttribute& X, const FAnimDatabaseFrameAttribute& Y, const FAnimDatabaseFrameAttribute& Z);
+
 	/** Makes a scale frame attribute from the given ranges, filled with the provided value. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute MakeScaleFrameAttributeFromConstant(const FAnimDatabaseFrameRanges& FrameRanges, const FVector Scale = FVector(1, 1, 1));
 
 public:
-
-	/** Makes an angle frame attribute from the given ranges, filled with the provided value in degrees. */
-	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
-	static UE_API FAnimDatabaseFrameAttribute MakeAngleFrameAttributeFromConstantDegrees(const FAnimDatabaseFrameRanges& FrameRanges, const float Value = 0.0f);
-
-	/** Makes an angle frame attribute from the given ranges, filled with the provided value in radians. */
-	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
-	static UE_API FAnimDatabaseFrameAttribute MakeAngleFrameAttributeFromConstantRadians(const FAnimDatabaseFrameRanges& FrameRanges, const float Value = 0.0f);
 
 	/** Makes an angle frame attribute from a float frame attribute with values in degrees */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
@@ -367,6 +385,13 @@ public:
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute MakeAngleFrameAttributeFromFloatRadians(const FAnimDatabaseFrameAttribute& A);
 
+	/** Makes an angle frame attribute from the given ranges, filled with the provided value in degrees. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeAngleFrameAttributeFromConstantDegrees(const FAnimDatabaseFrameRanges& FrameRanges, const float Value = 0.0f);
+
+	/** Makes an angle frame attribute from the given ranges, filled with the provided value in radians. */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute MakeAngleFrameAttributeFromConstantRadians(const FAnimDatabaseFrameRanges& FrameRanges, const float Value = 0.0f);
 
 public:
 
@@ -1640,13 +1665,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeProject(const FAnimDatabaseFrameAttribute& A, const FVector Projection = FVector(1.0f, 1.0f, 0.0f));
 
-	/** Extracts the Yaw component of a rotation frame attribute. */
-	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
-	static UE_API FAnimDatabaseFrameAttribute FrameAttributeYaw(const FAnimDatabaseFrameAttribute& A);
-
 	/** Extracts the Pitch component of a rotation frame attribute. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributePitch(const FAnimDatabaseFrameAttribute& A);
+
+	/** Extracts the Yaw component of a rotation frame attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeYaw(const FAnimDatabaseFrameAttribute& A);
 
 	/** Extracts the Roll component of a rotation frame attribute. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")

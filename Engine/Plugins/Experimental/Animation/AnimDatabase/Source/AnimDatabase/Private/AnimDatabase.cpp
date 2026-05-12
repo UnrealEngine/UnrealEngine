@@ -723,7 +723,7 @@ namespace UE::AnimDatabase::Private
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 				FVector Location = FVector::ZeroVector; FQuat4f Rotation = FQuat4f::Identity; FVector3f Scale = FVector3f::OneVector;
-				Math::TransformSampleLinear(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, Alpha, SequenceDeltaTime);
+				Math::TransformSampleLinear(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, Alpha);
 
 				OutDatabaseTransforms[FrameIdx] = FTransform(
 					((FQuat)Rotation).GetNormalized(),
@@ -743,7 +743,7 @@ namespace UE::AnimDatabase::Private
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 				FVector Location = FVector::ZeroVector; FQuat4f Rotation = FQuat4f::Identity; FVector3f Scale = FVector3f::OneVector;
-				Math::TransformSampleCubic(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+				Math::TransformSampleCubic(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, I2, I3, Alpha);
 
 				OutDatabaseTransforms[FrameIdx] = FTransform(
 					((FQuat)Rotation).GetNormalized(),
@@ -763,7 +763,7 @@ namespace UE::AnimDatabase::Private
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 				FVector Location = FVector::ZeroVector; FQuat4f Rotation = FQuat4f::Identity; FVector3f Scale = FVector3f::OneVector;
-				Math::TransformSampleCubicMono(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+				Math::TransformSampleCubicMono(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, I2, I3, Alpha);
 
 				OutDatabaseTransforms[FrameIdx] = FTransform(
 					((FQuat)Rotation).GetNormalized(),
@@ -1043,7 +1043,7 @@ namespace UE::AnimDatabase::Private
 					I0, I1, Alpha,
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
-				Math::LocationSampleLinear(OutDatabaseLocations[FrameIdx], InSequenceLocations, I0, I1, Alpha, SequenceDeltaTime);
+				Math::LocationSampleLinear(OutDatabaseLocations[FrameIdx], InSequenceLocations, I0, I1, Alpha);
 			}
 		}
 		else if (Sampler == EAnimDatabaseSampler::Cubic)
@@ -1057,7 +1057,7 @@ namespace UE::AnimDatabase::Private
 					I0, I1, I2, I3, Alpha,
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
-				Math::LocationSampleCubic(OutDatabaseLocations[FrameIdx], InSequenceLocations, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+				Math::LocationSampleCubic(OutDatabaseLocations[FrameIdx], InSequenceLocations, I0, I1, I2, I3, Alpha);
 			}
 		}
 		else if (Sampler == EAnimDatabaseSampler::CubicMono)
@@ -1071,7 +1071,7 @@ namespace UE::AnimDatabase::Private
 					I0, I1, I2, I3, Alpha,
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
-				Math::LocationSampleCubicMono(OutDatabaseLocations[FrameIdx], InSequenceLocations, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+				Math::LocationSampleCubicMono(OutDatabaseLocations[FrameIdx], InSequenceLocations, I0, I1, I2, I3, Alpha);
 			}
 		}
 		else
@@ -1116,7 +1116,7 @@ namespace UE::AnimDatabase::Private
 					I0, I1, Alpha,
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
-				Math::RotationSampleLinear(OutDatabaseRotations[FrameIdx], InSequenceRotations, I0, I1, Alpha, SequenceDeltaTime);
+				Math::RotationSampleLinear(OutDatabaseRotations[FrameIdx], InSequenceRotations, I0, I1, Alpha);
 			}
 		}
 		else if (Sampler == EAnimDatabaseSampler::Cubic)
@@ -1130,7 +1130,7 @@ namespace UE::AnimDatabase::Private
 					I0, I1, I2, I3, Alpha,
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
-				Math::RotationSampleCubic(OutDatabaseRotations[FrameIdx], InSequenceRotations, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+				Math::RotationSampleCubic(OutDatabaseRotations[FrameIdx], InSequenceRotations, I0, I1, I2, I3, Alpha);
 			}
 		}
 		else if (Sampler == EAnimDatabaseSampler::CubicMono)
@@ -1144,7 +1144,7 @@ namespace UE::AnimDatabase::Private
 					I0, I1, I2, I3, Alpha,
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
-				Math::RotationSampleCubicMono(OutDatabaseRotations[FrameIdx], InSequenceRotations, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+				Math::RotationSampleCubicMono(OutDatabaseRotations[FrameIdx], InSequenceRotations, I0, I1, I2, I3, Alpha);
 			}
 		}
 		else
@@ -1193,7 +1193,7 @@ namespace UE::AnimDatabase::Private
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 				FQuat4f Rotation = FQuat4f::Identity;
-				Math::RotationSampleLinear(Rotation, InSequenceRotations, I0, I1, Alpha, SequenceDeltaTime);
+				Math::RotationSampleLinear(Rotation, InSequenceRotations, I0, I1, Alpha);
 				OutDatabaseDirections[FrameIdx] = Rotation.RotateVector(ForwardVector);
 			}
 		}
@@ -1209,7 +1209,7 @@ namespace UE::AnimDatabase::Private
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 				FQuat4f Rotation = FQuat4f::Identity;
-				Math::RotationSampleCubic(Rotation, InSequenceRotations, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+				Math::RotationSampleCubic(Rotation, InSequenceRotations, I0, I1, I2, I3, Alpha);
 				OutDatabaseDirections[FrameIdx] = Rotation.RotateVector(ForwardVector);
 			}
 		}
@@ -1225,7 +1225,7 @@ namespace UE::AnimDatabase::Private
 					DatabaseToSequence * (DatabaseStartFrame + FrameIdx) - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 				FQuat4f Rotation = FQuat4f::Identity;
-				Math::RotationSampleCubicMono(Rotation, InSequenceRotations, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+				Math::RotationSampleCubicMono(Rotation, InSequenceRotations, I0, I1, I2, I3, Alpha);
 				OutDatabaseDirections[FrameIdx] = Rotation.RotateVector(ForwardVector);
 			}
 		}
@@ -1532,7 +1532,7 @@ namespace UE::AnimDatabase::Private
 				DatabaseToSequence * DatabaseFrameTime - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 			FVector Location = FVector::ZeroVector; FQuat4f Rotation = FQuat4f::Identity; FVector3f Scale = FVector3f::OneVector;
-			Math::TransformSampleLinear(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, Alpha, SequenceDeltaTime);
+			Math::TransformSampleLinear(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, Alpha);
 
 			return FTransform(
 				((FQuat)Rotation).GetNormalized(),
@@ -1549,7 +1549,7 @@ namespace UE::AnimDatabase::Private
 				DatabaseToSequence * DatabaseFrameTime - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 			FVector Location = FVector::ZeroVector; FQuat4f Rotation = FQuat4f::Identity; FVector3f Scale = FVector3f::OneVector;
-			Math::TransformSampleCubic(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+			Math::TransformSampleCubic(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, I2, I3, Alpha);
 
 			return FTransform(
 				((FQuat)Rotation).GetNormalized(),
@@ -1566,7 +1566,7 @@ namespace UE::AnimDatabase::Private
 				DatabaseToSequence * DatabaseFrameTime - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 			FVector Location = FVector::ZeroVector; FQuat4f Rotation = FQuat4f::Identity; FVector3f Scale = FVector3f::OneVector;
-			Math::TransformSampleCubicMono(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+			Math::TransformSampleCubicMono(Location, Rotation, Scale, InSequenceLocations, InSequenceRotations, InSequenceScales, I0, I1, I2, I3, Alpha);
 
 			return FTransform(
 				((FQuat)Rotation).GetNormalized(),
@@ -1610,7 +1610,7 @@ namespace UE::AnimDatabase::Private
 				DatabaseToSequence * DatabaseFrameTime - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 			FVector Location = FVector::ZeroVector;
-			Math::LocationSampleLinear(Location, InSequenceLocations, I0, I1, Alpha, SequenceDeltaTime);
+			Math::LocationSampleLinear(Location, InSequenceLocations, I0, I1, Alpha);
 
 			return Location;
 		}
@@ -1624,7 +1624,7 @@ namespace UE::AnimDatabase::Private
 				DatabaseToSequence * DatabaseFrameTime - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 			FVector Location = FVector::ZeroVector;
-			Math::LocationSampleCubic(Location, InSequenceLocations, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+			Math::LocationSampleCubic(Location, InSequenceLocations, I0, I1, I2, I3, Alpha);
 
 			return Location;
 		}
@@ -1638,7 +1638,7 @@ namespace UE::AnimDatabase::Private
 				DatabaseToSequence * DatabaseFrameTime - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 			FVector Location = FVector::ZeroVector;
-			Math::LocationSampleCubicMono(Location, InSequenceLocations, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+			Math::LocationSampleCubicMono(Location, InSequenceLocations, I0, I1, I2, I3, Alpha);
 
 			return Location;
 		}
@@ -1679,7 +1679,7 @@ namespace UE::AnimDatabase::Private
 				DatabaseToSequence * DatabaseFrameTime - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 			FQuat4f Rotation = FQuat4f::Identity;
-			Math::RotationSampleLinear(Rotation, InSequenceRotations, I0, I1, Alpha, SequenceDeltaTime);
+			Math::RotationSampleLinear(Rotation, InSequenceRotations, I0, I1, Alpha);
 
 			return Rotation;
 		}
@@ -1693,7 +1693,7 @@ namespace UE::AnimDatabase::Private
 				DatabaseToSequence * DatabaseFrameTime - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 			FQuat4f Rotation = FQuat4f::Identity;
-			Math::RotationSampleCubic(Rotation, InSequenceRotations, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+			Math::RotationSampleCubic(Rotation, InSequenceRotations, I0, I1, I2, I3, Alpha);
 
 			return Rotation;
 		}
@@ -1707,7 +1707,7 @@ namespace UE::AnimDatabase::Private
 				DatabaseToSequence * DatabaseFrameTime - SequenceStartFrame, SequenceStopFrame - SequenceStartFrame);
 
 			FQuat4f Rotation = FQuat4f::Identity;
-			Math::RotationSampleCubicMono(Rotation, InSequenceRotations, I0, I1, I2, I3, Alpha, SequenceDeltaTime);
+			Math::RotationSampleCubicMono(Rotation, InSequenceRotations, I0, I1, I2, I3, Alpha);
 
 			return Rotation;
 		}
@@ -2648,7 +2648,7 @@ int32 UAnimDatabase::GetContentHash() const
 			// Hash Animation Data
 
 #if WITH_EDITOR
-			if (Sequence->IsCompressedDataOutOfDate()) { Sequence->WaitOnExistingCompression(true); }
+			Sequence->WaitOnExistingCompression(true);
 			const FIoHash EntryIoHash = Sequence->GetDerivedDataKeyHash(nullptr);
 			const int32 AnimDataHash = CityHash32((const char*)&EntryIoHash, sizeof(EntryIoHash));
 #else
@@ -2812,9 +2812,10 @@ void UAnimDatabase::WaitForCompressionOnAnimSequence(const int32 SequenceIdx) co
 	UAnimSequence* Sequence = GetAnimSequence(SequenceIdx);
 
 #if WITH_EDITOR
-	if (IsInGameThread() && Sequence && Sequence->IsCompressedDataOutOfDate())
+	if (IsInGameThread() && Sequence)
 	{
 		Sequence->WaitOnExistingCompression(true);
+		ensure(!Sequence->IsCompressedDataOutOfDate());
 	}
 #endif
 }

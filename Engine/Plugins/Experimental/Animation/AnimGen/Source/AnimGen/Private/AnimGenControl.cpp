@@ -473,7 +473,7 @@ bool FAnimGenControlSchema::Serialize(FArchive& Ar)
 		Ar << bSaveIsValid;
 		if (bSaveIsValid)
 		{
-			FReadScopeLock SchemaLock(ObservationSchema->Lock);
+			UE::AnimGen::FSpinLockScope SchemaLock(ObservationSchema->Lock);
 			return ObservationSchema->Schema.Serialize(Ar);
 		}
 	}
@@ -493,7 +493,7 @@ bool FAnimGenControlSchema::Serialize(FArchive& Ar)
 		{
 			if (ObservationSchema)
 			{
-				FWriteScopeLock SchemaLock(ObservationSchema->Lock);
+				UE::AnimGen::FSpinLockScope SchemaLock(ObservationSchema->Lock);
 				return ObservationSchema->Schema.Serialize(Ar);
 			}
 			else
@@ -532,7 +532,7 @@ bool FAnimGenControlObject::Serialize(FArchive& Ar)
 		Ar << bSaveIsValid;
 		if (bSaveIsValid)
 		{
-			FReadScopeLock ObjectLock(ObservationObject->Lock);
+			UE::AnimGen::FSpinLockScope ObjectLock(ObservationObject->Lock);
 			return ObservationObject->Object.Serialize(Ar);
 		}
 	}
@@ -552,7 +552,7 @@ bool FAnimGenControlObject::Serialize(FArchive& Ar)
 		{
 			if (ObservationObject)
 			{
-				FWriteScopeLock ObjectLock(ObservationObject->Lock);
+				UE::AnimGen::FSpinLockScope ObjectLock(ObservationObject->Lock);
 				return ObservationObject->Object.Serialize(Ar);
 			}
 			else
@@ -642,7 +642,7 @@ void UAnimGenControls::ResetControlSchema(FAnimGenControlSchema& Schema)
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		Schema.ObservationSchema->Schema.Reset();
 	}
 }
@@ -656,7 +656,7 @@ void UAnimGenControls::ResetControlObject(FAnimGenControlObject& Object)
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 		Object.ObservationObject->Object.Reset();
 	}
 }
@@ -690,8 +690,8 @@ bool UAnimGenControls::ValidateControlObjectMatchesSchema(
 	}
 
 	{
-		FReadScopeLock SchemaLock(Schema.ObservationSchema->Lock);
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		return UE::AnimGen::Control::Private::ValidateControlObjectMatchesSchema(
 			Schema.ObservationSchema->Schema,
@@ -711,7 +711,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyNullControl(FAnimGenContro
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateNull(Tag) };
 	}
 }
@@ -731,7 +731,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyContinuousControl(FAnimGen
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateContinuous({ Size, {}, {}, UE::Learning::Observation::ENormalization::AutoDimensionAverage}, Tag) };
 	}
 }
@@ -761,7 +761,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyNamedExclusiveDiscreteCont
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateNamedDiscreteExclusive({ ElementNames }, Tag) };
 	}
 }
@@ -786,7 +786,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyNamedInclusiveDiscreteCont
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateNamedDiscreteInclusive({ ElementNames }, Tag) };
 	}
 }
@@ -811,7 +811,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyExclusiveDiscreteControl(F
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateDiscreteExclusive({ Size }, Tag) };
 	}
 }
@@ -836,7 +836,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyInclusiveDiscreteControl(F
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateDiscreteInclusive({ Size }, Tag) };
 	}
 }
@@ -927,7 +927,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyStructControlFromArrayView
 	for (const FAnimGenControlSchemaElement& Element : Elements)
 	{
 		{
-			FReadScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+			UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 
 			if (!Schema.ObservationSchema->Schema.IsValid(Element.SchemaElement))
 			{
@@ -940,7 +940,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyStructControlFromArrayView
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateAnd({ ElementNames, SubElements }, Tag) };
 	}
 }
@@ -1038,7 +1038,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyExclusiveUnionControlFromA
 	for (const FAnimGenControlSchemaElement& Element : Elements)
 	{
 		{
-			FReadScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+			UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 
 			if (!Schema.ObservationSchema->Schema.IsValid(Element.SchemaElement))
 			{
@@ -1051,7 +1051,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyExclusiveUnionControlFromA
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateOrExclusive({ ElementNames, SubElements, EncodingSize }, Tag) };
 	}
 }
@@ -1149,7 +1149,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyInclusiveUnionControlFromA
 	for (const FAnimGenControlSchemaElement& Element : Elements)
 	{	
 		{
-			FReadScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+			UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 
 			if (!Schema.ObservationSchema->Schema.IsValid(Element.SchemaElement))
 			{
@@ -1162,7 +1162,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyInclusiveUnionControlFromA
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateOrInclusive({ ElementNames, SubElements, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize }, Tag) };
 	}
 }
@@ -1187,7 +1187,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyStaticArrayControl(FAnimGe
 	}
 
 	{
-		FReadScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 
 		if (!Schema.ObservationSchema->Schema.IsValid(Element.SchemaElement))
 		{
@@ -1197,7 +1197,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyStaticArrayControl(FAnimGe
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateArray({ Element.SchemaElement, Num }, Tag) };
 	}
 }
@@ -1228,7 +1228,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifySetControl(FAnimGenControl
 	}
 
 	{
-		FReadScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 
 		if (!Schema.ObservationSchema->Schema.IsValid(Element.SchemaElement))
 		{
@@ -1238,7 +1238,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifySetControl(FAnimGenControl
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateSet({ Element.SchemaElement, MaxNum, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize }, Tag) };
 	}
 }
@@ -1263,7 +1263,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyNamedSparseControlFromArra
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateNamedSparse({ ElementNames }, Tag) };
 	}
 }
@@ -1288,7 +1288,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifySparseControl(FAnimGenCont
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateSparse({ Size }, Tag) };
 	}
 }
@@ -1381,7 +1381,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyEncodingControl(FAnimGenCo
 	}
 
 	{
-		FReadScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 
 		if (!Schema.ObservationSchema->Schema.IsValid(Element.SchemaElement))
 		{
@@ -1391,7 +1391,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyEncodingControl(FAnimGenCo
 	}
 
 	{
-		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		return { Schema.ObservationSchema->Schema.CreateEncoding({ Element.SchemaElement, EncodingSize, HiddenLayerNum, UE::AnimGen::Control::Private::GetEncodingActivationFunction(ActivationFunction) }, Tag) };
 	}
 }
@@ -1527,7 +1527,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeNullControl(FAnimGenControlOb
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 		return { Object.ObservationObject->Object.CreateNull(Tag) };
 	}
 }
@@ -1551,7 +1551,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeContinuousControlFromArrayVie
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 		return { Object.ObservationObject->Object.CreateContinuous({ Values }, Tag) };
 	}
 }
@@ -1565,7 +1565,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeNamedExclusiveDiscreteControl
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 		return { Object.ObservationObject->Object.CreateNamedDiscreteExclusive({ ElementName }, Tag) };
 	}
 }
@@ -1590,7 +1590,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeNamedInclusiveDiscreteControl
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 		return { Object.ObservationObject->Object.CreateNamedDiscreteInclusive({ ElementNames }, Tag) };
 	}
 }
@@ -1604,7 +1604,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeExclusiveDiscreteControl(FAni
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 		return { Object.ObservationObject->Object.CreateDiscreteExclusive({ DiscreteIndex }, Tag) };
 	}
 }
@@ -1629,7 +1629,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeInclusiveDiscreteControlFromA
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 		return { Object.ObservationObject->Object.CreateDiscreteInclusive({ DiscreteIndices }, Tag) };
 	}
 }
@@ -1701,7 +1701,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeStructControlFromArrayViews(F
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		TArray<UE::Learning::Observation::FObjectElement, TInlineAllocator<16>> SubElements;
 		SubElements.Empty(Elements.Num());
@@ -1730,7 +1730,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeExclusiveUnionControl(FAnimGe
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -1786,7 +1786,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeInclusiveUnionControlFromArra
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		TArray<UE::Learning::Observation::FObjectElement, TInlineAllocator<16>> SubElements;
 		SubElements.Empty(Elements.Num());
@@ -1825,7 +1825,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeStaticArrayControlFromArrayVi
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		TArray<UE::Learning::Observation::FObjectElement, TInlineAllocator<16>> SubElements;
 		SubElements.Empty(Elements.Num());
@@ -1854,7 +1854,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeSetControl(FAnimGenControlObj
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		TArray<UE::Learning::Observation::FObjectElement, TInlineAllocator<16>> SubElements;
 		SubElements.Empty(Elements.Num());
@@ -1888,7 +1888,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeSetControlFromArrayView(FAnim
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		TArray<UE::Learning::Observation::FObjectElement, TInlineAllocator<16>> SubElements;
 		SubElements.Empty(Elements.Num());
@@ -1934,7 +1934,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeNamedSparseControlFromArrayVi
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 		return { Object.ObservationObject->Object.CreateNamedSparse({ ElementNames, ElementValues }, Tag) };
 	}
 }
@@ -1965,7 +1965,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeSparseControlFromArrayView(FA
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 		return { Object.ObservationObject->Object.CreateSparse({ Indices, Values }, Tag) };
 	}
 }
@@ -2148,7 +2148,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeEncodingControl(FAnimGenContr
 	}
 
 	{
-		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -2486,7 +2486,7 @@ bool UAnimGenControls::GetNullControl(const FAnimGenControlObject& Object, const
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -2523,7 +2523,7 @@ bool UAnimGenControls::GetContinuousControlNum(int32& OutNum, const FAnimGenCont
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -2582,7 +2582,7 @@ bool UAnimGenControls::GetContinuousControlToArrayView(TArrayView<float> OutValu
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -2632,7 +2632,7 @@ bool UAnimGenControls::GetNamedExclusiveDiscreteControl(FName& OutElement, const
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -2671,7 +2671,7 @@ bool UAnimGenControls::GetNamedInclusiveDiscreteControlNum(int32& OutNum, const 
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -2730,7 +2730,7 @@ bool UAnimGenControls::GetNamedInclusiveDiscreteControlToArrayView(TArrayView<FN
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -2780,7 +2780,7 @@ bool UAnimGenControls::GetExclusiveDiscreteControl(int32& OutIndex, const FAnimG
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -2819,7 +2819,7 @@ bool UAnimGenControls::GetInclusiveDiscreteControlNum(int32& OutNum, const FAnim
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -2878,7 +2878,7 @@ bool UAnimGenControls::GetInclusiveDiscreteControlToArrayView(TArrayView<int32> 
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -2941,7 +2941,7 @@ bool UAnimGenControls::GetStructControlNum(int32& OutNum, const FAnimGenControlO
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3035,7 +3035,7 @@ bool UAnimGenControls::GetStructControlToArrayViews(TArrayView<FName> OutElement
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3106,7 +3106,7 @@ bool UAnimGenControls::GetStructControlElement(FAnimGenControlObjectElement& Out
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3162,7 +3162,7 @@ bool UAnimGenControls::GetExclusiveUnionControl(FName& OutElementName, FAnimGenC
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3205,7 +3205,7 @@ bool UAnimGenControls::GetInclusiveUnionControlNum(int32& OutNum, const FAnimGen
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3299,7 +3299,7 @@ bool UAnimGenControls::GetInclusiveUnionControlToArrayViews(TArrayView<FName> Ou
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3366,7 +3366,7 @@ bool UAnimGenControls::FindInclusiveUnionControlElement(FAnimGenControlObjectEle
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3423,7 +3423,7 @@ bool UAnimGenControls::GetStaticArrayControlNum(int32& OutNum, const FAnimGenCon
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3482,7 +3482,7 @@ bool UAnimGenControls::GetStaticArrayControlToArrayView(TArrayView<FAnimGenContr
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3548,7 +3548,7 @@ bool UAnimGenControls::GetSetControlNum(int32& OutNum, const FAnimGenControlObje
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3594,7 +3594,7 @@ bool UAnimGenControls::GetSetControl(TSet<FAnimGenControlObjectElement>& OutElem
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3667,7 +3667,7 @@ bool UAnimGenControls::GetSetControlToArrayView(TArrayView<FAnimGenControlObject
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3728,7 +3728,7 @@ bool UAnimGenControls::GetNamedSparseControlNum(int32& OutNum, const FAnimGenCon
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3791,7 +3791,7 @@ bool UAnimGenControls::GetNamedSparseControlToArrayView(TArrayView<FName> OutEle
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3847,7 +3847,7 @@ bool UAnimGenControls::GetSparseControlNum(int32& OutNum, const FAnimGenControlO
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -3910,7 +3910,7 @@ bool UAnimGenControls::GetSparseControlToArrayView(TArrayView<int32> OutIndices,
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{
@@ -4228,7 +4228,7 @@ bool UAnimGenControls::GetEncodingControl(FAnimGenControlObjectElement& OutEleme
 	}
 
 	{
-		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 
 		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
 		{

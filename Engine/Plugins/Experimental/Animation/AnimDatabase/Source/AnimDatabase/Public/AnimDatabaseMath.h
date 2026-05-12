@@ -202,20 +202,19 @@ namespace UE::AnimDatabase::Math
 		const float X,
 		const float FrameTime);
 
-	UE_API void HermiteValueInterpolate(float& OutValue, const float P0, const float P1, const float V0, const float V1, const float X, const float FrameTime);
-	UE_API void HermiteAngleInterpolate(float& OutAngle , const float A0, const float A1, const float V0, const float V1, const float X, const float FrameTime);
-	UE_API void HermiteLocationInterpolate(FVector& OutPosition, const FVector P0, const FVector P1, const FVector3f V0, const FVector3f V1, const float X, const float FrameTime);
-	UE_API void HermiteLocationInterpolate(FVector3f& OutPosition, const FVector3f P0, const FVector3f P1, const FVector3f V0, const FVector3f V1, const float X, const float FrameTime);
-	UE_API void HermiteRotationInterpolate(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const FVector3f V0, const FVector3f V1, const float X, const float FrameTime);
-	UE_API void HermiteScaleInterpolate(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const FVector3f V0, const FVector3f V1, const float X, const float FrameTime);
+	UE_API void HermiteValueInterpolate(float& OutValue, const float P0, const float P1, const float V0, const float V1, const float X);
+	UE_API void HermiteAngleInterpolate(float& OutAngle , const float A0, const float A1, const float V0, const float V1, const float X);
+	UE_API void HermiteLocationInterpolate(FVector& OutPosition, const FVector P0, const FVector P1, const FVector3f V0, const FVector3f V1, const float X);
+	UE_API void HermiteLocationInterpolate(FVector3f& OutPosition, const FVector3f P0, const FVector3f P1, const FVector3f V0, const FVector3f V1, const float X);
+	UE_API void HermiteRotationInterpolate(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const FVector3f V0, const FVector3f V1, const float X);
+	UE_API void HermiteScaleInterpolate(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const FVector3f V0, const FVector3f V1, const float X);
 	UE_API void HermiteArrayInterpolate(
 		const TLearningArrayView<1, float> OutValues,
 		const TLearningArrayView<1, const float> P0,
 		const TLearningArrayView<1, const float> P1,
 		const TLearningArrayView<1, const float> V0,
 		const TLearningArrayView<1, const float> V1,
-		const float X,
-		const float FrameTime);
+		const float X);
 
 	// Linear Interpolation
 
@@ -233,20 +232,19 @@ namespace UE::AnimDatabase::Math
 		const float Alpha,
 		const float FrameTime);
 
-	UE_API void ValueInterpolateLinear(float& OutValue, const float P0, const float P1, const float Alpha, const float FrameTime);
-	UE_API void AngleInterpolateLinear(float& OutAngle, const float A0, const float A1, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateLinear(FVector& OutLocation, const FVector P0, const FVector P1, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateLinear(FVector3f& OutLocation, const FVector3f P0, const FVector3f P1, const float Alpha, const float FrameTime);
-	UE_API void RotationInterpolateLinear(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const float Alpha, const float FrameTime);
-	UE_API void ScaleInterpolateLinear(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const float Alpha, const float FrameTime);
-	UE_API void DirectionInterpolateLinear(FVector3f& OutDirection, const FVector3f D0, const FVector3f D1, const float Alpha, const float FrameTime);
-	UE_API void TransformInterpolateLinear(FTransform3f& OutTransform, const FTransform3f T0, const FTransform3f T1, const float Alpha, const float FrameTime);
+	UE_API void ValueInterpolateLinear(float& OutValue, const float P0, const float P1, const float Alpha);
+	UE_API void AngleInterpolateLinear(float& OutAngle, const float A0, const float A1, const float Alpha);
+	UE_API void LocationInterpolateLinear(FVector& OutLocation, const FVector P0, const FVector P1, const float Alpha);
+	UE_API void LocationInterpolateLinear(FVector3f& OutLocation, const FVector3f P0, const FVector3f P1, const float Alpha);
+	UE_API void RotationInterpolateLinear(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const float Alpha);
+	UE_API void ScaleInterpolateLinear(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const float Alpha);
+	UE_API void DirectionInterpolateLinear(FVector3f& OutDirection, const FVector3f D0, const FVector3f D1, const float Alpha);
+	UE_API void TransformInterpolateLinear(FTransform3f& OutTransform, const FTransform3f T0, const FTransform3f T1, const float Alpha);
 	UE_API void ArrayInterpolateLinear(
 		const TLearningArrayView<1, float> OutValues,
 		const TLearningArrayView<1, const float> P0,
 		const TLearningArrayView<1, const float> P1,
-		const float Alpha,
-		const float FrameTime);
+		const float Alpha);
 
 	// Cubic Interpolation
 
@@ -266,22 +264,21 @@ namespace UE::AnimDatabase::Math
 		const float Alpha,
 		const float FrameTime);
 
-	UE_API void ValueInterpolateCubic(float& OutValue, const float P0, const float P1, const float P2, const float P3, const float Alpha, const float FrameTime);
-	UE_API void AngleInterpolateCubic(float& OutAngle, const float A0, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubic(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubic(FVector3f& OutLocation, const FVector3f P0, const FVector3f P1, const FVector3f P2, const FVector3f P3, const float Alpha, const float FrameTime);
-	UE_API void RotationInterpolateCubic(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const FQuat4f R2, const FQuat4f R3, const float Alpha, const float FrameTime);
-	UE_API void ScaleInterpolateCubic(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const FVector3f S2, const FVector3f S3, const float Alpha, const float FrameTime);
-	UE_API void DirectionInterpolateCubic(FVector3f& OutDirection, const FVector3f D0, const FVector3f D1, const FVector3f D2, const FVector3f D3, const float Alpha, const float FrameTime);
-	UE_API void TransformInterpolateCubic(FTransform3f& OutTransform, const FTransform3f T0, const FTransform3f T1, const FTransform3f T2, const FTransform3f T3, const float Alpha, const float FrameTime);
+	UE_API void ValueInterpolateCubic(float& OutValue, const float P0, const float P1, const float P2, const float P3, const float Alpha);
+	UE_API void AngleInterpolateCubic(float& OutAngle, const float A0, const float A1, const float A2, const float A3, const float Alpha);
+	UE_API void LocationInterpolateCubic(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const FVector P3, const float Alpha);
+	UE_API void LocationInterpolateCubic(FVector3f& OutLocation, const FVector3f P0, const FVector3f P1, const FVector3f P2, const FVector3f P3, const float Alpha);
+	UE_API void RotationInterpolateCubic(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const FQuat4f R2, const FQuat4f R3, const float Alpha);
+	UE_API void ScaleInterpolateCubic(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const FVector3f S2, const FVector3f S3, const float Alpha);
+	UE_API void DirectionInterpolateCubic(FVector3f& OutDirection, const FVector3f D0, const FVector3f D1, const FVector3f D2, const FVector3f D3, const float Alpha);
+	UE_API void TransformInterpolateCubic(FTransform3f& OutTransform, const FTransform3f T0, const FTransform3f T1, const FTransform3f T2, const FTransform3f T3, const float Alpha);
 	UE_API void ArrayInterpolateCubic(
 		const TLearningArrayView<1, float> OutValues,
 		const TLearningArrayView<1, const float> P0,
 		const TLearningArrayView<1, const float> P1,
 		const TLearningArrayView<1, const float> P2,
 		const TLearningArrayView<1, const float> P3,
-		const float Alpha,
-		const float FrameTime);
+		const float Alpha);
 
 	// Cubic Interpolation Start
 
@@ -300,21 +297,20 @@ namespace UE::AnimDatabase::Math
 		const float Alpha,
 		const float FrameTime);
 
-	UE_API void ValueInterpolateCubicStart(float& OutValue, const float P1, const float P2, const float P3, const float Alpha, const float FrameTime);
-	UE_API void AngleInterpolateCubicStart(float& OutAngle, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubicStart(FVector& OutLocation, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubicStart(FVector3f& OutLocation, const FVector3f P1, const FVector3f P2, const FVector3f P3, const float Alpha, const float FrameTime);
-	UE_API void RotationInterpolateCubicStart(FQuat4f& OutRotation, const FQuat4f R1, const FQuat4f R2, const FQuat4f R3, const float Alpha, const float FrameTime);
-	UE_API void ScaleInterpolateCubicStart(FVector3f& OutScale, const FVector3f S1, const FVector3f S2, const FVector3f S3, const float Alpha, const float FrameTime);
-	UE_API void DirectionInterpolateCubicStart(FVector3f& OutDirection, const FVector3f D1, const FVector3f D2, const FVector3f D3, const float Alpha, const float FrameTime);
-	UE_API void TransformInterpolateCubicStart(FTransform3f& OutTransform, const FTransform3f T1, const FTransform3f T2, const FTransform3f T3, const float Alpha, const float FrameTime);
+	UE_API void ValueInterpolateCubicStart(float& OutValue, const float P1, const float P2, const float P3, const float Alpha);
+	UE_API void AngleInterpolateCubicStart(float& OutAngle, const float A1, const float A2, const float A3, const float Alpha);
+	UE_API void LocationInterpolateCubicStart(FVector& OutLocation, const FVector P1, const FVector P2, const FVector P3, const float Alpha);
+	UE_API void LocationInterpolateCubicStart(FVector3f& OutLocation, const FVector3f P1, const FVector3f P2, const FVector3f P3, const float Alpha);
+	UE_API void RotationInterpolateCubicStart(FQuat4f& OutRotation, const FQuat4f R1, const FQuat4f R2, const FQuat4f R3, const float Alpha);
+	UE_API void ScaleInterpolateCubicStart(FVector3f& OutScale, const FVector3f S1, const FVector3f S2, const FVector3f S3, const float Alpha);
+	UE_API void DirectionInterpolateCubicStart(FVector3f& OutDirection, const FVector3f D1, const FVector3f D2, const FVector3f D3, const float Alpha);
+	UE_API void TransformInterpolateCubicStart(FTransform3f& OutTransform, const FTransform3f T1, const FTransform3f T2, const FTransform3f T3, const float Alpha);
 	UE_API void ArrayInterpolateCubicStart(
 		const TLearningArrayView<1, float> OutValues,
 		const TLearningArrayView<1, const float> P1,
 		const TLearningArrayView<1, const float> P2,
 		const TLearningArrayView<1, const float> P3,
-		const float Alpha,
-		const float FrameTime);
+		const float Alpha);
 
 	// Cubic Interpolation End
 
@@ -333,21 +329,20 @@ namespace UE::AnimDatabase::Math
 		const float Alpha,
 		const float FrameTime);
 
-	UE_API void ValueInterpolateCubicEnd(float& OutValue, const float P0, const float P1, const float P2, const float Alpha, const float FrameTime);
-	UE_API void AngleInterpolateCubicEnd(float& OutAngle, const float A0, const float A1, const float A2, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubicEnd(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubicEnd(FVector3f& OutLocation, const FVector3f P0, const FVector3f P1, const FVector3f P2, const float Alpha, const float FrameTime);
-	UE_API void RotationInterpolateCubicEnd(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const FQuat4f R2, const float Alpha, const float FrameTime);
-	UE_API void ScaleInterpolateCubicEnd(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const FVector3f S2, const float Alpha, const float FrameTime);
-	UE_API void DirectionInterpolateCubicEnd(FVector3f& OutDirection, const FVector3f D0, const FVector3f D1, const FVector3f D2, const float Alpha, const float FrameTime);
-	UE_API void TransformInterpolateCubicEnd(FTransform3f& OutTransform, const FTransform3f T0, const FTransform3f T1, const FTransform3f T2, const float Alpha, const float FrameTime);
+	UE_API void ValueInterpolateCubicEnd(float& OutValue, const float P0, const float P1, const float P2, const float Alpha);
+	UE_API void AngleInterpolateCubicEnd(float& OutAngle, const float A0, const float A1, const float A2, const float Alpha);
+	UE_API void LocationInterpolateCubicEnd(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const float Alpha);
+	UE_API void LocationInterpolateCubicEnd(FVector3f& OutLocation, const FVector3f P0, const FVector3f P1, const FVector3f P2, const float Alpha);
+	UE_API void RotationInterpolateCubicEnd(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const FQuat4f R2, const float Alpha);
+	UE_API void ScaleInterpolateCubicEnd(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const FVector3f S2, const float Alpha);
+	UE_API void DirectionInterpolateCubicEnd(FVector3f& OutDirection, const FVector3f D0, const FVector3f D1, const FVector3f D2, const float Alpha);
+	UE_API void TransformInterpolateCubicEnd(FTransform3f& OutTransform, const FTransform3f T0, const FTransform3f T1, const FTransform3f T2, const float Alpha);
 	UE_API void ArrayInterpolateCubicEnd(
 		const TLearningArrayView<1, float> OutValues,
 		const TLearningArrayView<1, const float> P0,
 		const TLearningArrayView<1, const float> P1,
 		const TLearningArrayView<1, const float> P2,
-		const float Alpha,
-		const float FrameTime);
+		const float Alpha);
 
 	// Monotone Velocities
 
@@ -372,22 +367,21 @@ namespace UE::AnimDatabase::Math
 		const float Alpha,
 		const float FrameTime);
 
-	UE_API void ValueInterpolateCubicMono(float& OutValue, const float P0, const float P1, const float P2, const float P3, const float Alpha, const float FrameTime);
-	UE_API void AngleInterpolateCubicMono(float& OutAngle, const float A0, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubicMono(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubicMono(FVector3f& OutLocation, const FVector3f P0, const FVector3f P1, const FVector3f P2, const FVector3f P3, const float Alpha, const float FrameTime);
-	UE_API void RotationInterpolateCubicMono(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const FQuat4f R2, const FQuat4f R3, const float Alpha, const float FrameTime);
-	UE_API void ScaleInterpolateCubicMono(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const FVector3f S2, const FVector3f S3, const float Alpha, const float FrameTime);
-	UE_API void DirectionInterpolateCubicMono(FVector3f& OutDirection, const FVector3f D0, const FVector3f D1, const FVector3f D2, const FVector3f D3, const float Alpha, const float FrameTime);
-	UE_API void TransformInterpolateCubicMono(FTransform3f& OutTransform, const FTransform3f T0, const FTransform3f T1, const FTransform3f T2, const FTransform3f T3, const float Alpha, const float FrameTime);
+	UE_API void ValueInterpolateCubicMono(float& OutValue, const float P0, const float P1, const float P2, const float P3, const float Alpha);
+	UE_API void AngleInterpolateCubicMono(float& OutAngle, const float A0, const float A1, const float A2, const float A3, const float Alpha);
+	UE_API void LocationInterpolateCubicMono(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const FVector P3, const float Alpha);
+	UE_API void LocationInterpolateCubicMono(FVector3f& OutLocation, const FVector3f P0, const FVector3f P1, const FVector3f P2, const FVector3f P3, const float Alpha);
+	UE_API void RotationInterpolateCubicMono(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const FQuat4f R2, const FQuat4f R3, const float Alpha);
+	UE_API void ScaleInterpolateCubicMono(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const FVector3f S2, const FVector3f S3, const float Alpha);
+	UE_API void DirectionInterpolateCubicMono(FVector3f& OutDirection, const FVector3f D0, const FVector3f D1, const FVector3f D2, const FVector3f D3, const float Alpha);
+	UE_API void TransformInterpolateCubicMono(FTransform3f& OutTransform, const FTransform3f T0, const FTransform3f T1, const FTransform3f T2, const FTransform3f T3, const float Alpha);
 	UE_API void ArrayInterpolateCubicMono(
 		const TLearningArrayView<1, float> OutValues,
 		const TLearningArrayView<1, const float> P0,
 		const TLearningArrayView<1, const float> P1,
 		const TLearningArrayView<1, const float> P2,
 		const TLearningArrayView<1, const float> P3,
-		const float Alpha,
-		const float FrameTime);
+		const float Alpha);
 
 	// Cubic Monotone Interpolation Start
 
@@ -406,21 +400,20 @@ namespace UE::AnimDatabase::Math
 		const float Alpha,
 		const float FrameTime);
 
-	UE_API void ValueInterpolateCubicMonoStart(float& OutValue, const float P1, const float P2, const float P3, const float Alpha, const float FrameTime);
-	UE_API void AngleInterpolateCubicMonoStart(float& OutAngle, const float A1, const float A2, const float A3, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubicMonoStart(FVector& OutLocation, const FVector P1, const FVector P2, const FVector P3, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubicMonoStart(FVector3f& OutLocation, const FVector3f P1, const FVector3f P2, const FVector3f P3, const float Alpha, const float FrameTime);
-	UE_API void RotationInterpolateCubicMonoStart(FQuat4f& OutRotation, const FQuat4f R1, const FQuat4f R2, const FQuat4f R3, const float Alpha, const float FrameTime);
-	UE_API void ScaleInterpolateCubicMonoStart(FVector3f& OutScale, const FVector3f S1, const FVector3f S2, const FVector3f S3, const float Alpha, const float FrameTime);
-	UE_API void DirectionInterpolateCubicMonoStart(FVector3f& OutDirection, const FVector3f D1, const FVector3f D2, const FVector3f D3, const float Alpha, const float FrameTime);
-	UE_API void TransformInterpolateCubicMonoStart(FTransform3f& OutTransform, const FTransform3f T1, const FTransform3f T2, const FTransform3f T3, const float Alpha, const float FrameTime);
+	UE_API void ValueInterpolateCubicMonoStart(float& OutValue, const float P1, const float P2, const float P3, const float Alpha);
+	UE_API void AngleInterpolateCubicMonoStart(float& OutAngle, const float A1, const float A2, const float A3, const float Alpha);
+	UE_API void LocationInterpolateCubicMonoStart(FVector& OutLocation, const FVector P1, const FVector P2, const FVector P3, const float Alpha);
+	UE_API void LocationInterpolateCubicMonoStart(FVector3f& OutLocation, const FVector3f P1, const FVector3f P2, const FVector3f P3, const float Alpha);
+	UE_API void RotationInterpolateCubicMonoStart(FQuat4f& OutRotation, const FQuat4f R1, const FQuat4f R2, const FQuat4f R3, const float Alpha);
+	UE_API void ScaleInterpolateCubicMonoStart(FVector3f& OutScale, const FVector3f S1, const FVector3f S2, const FVector3f S3, const float Alpha);
+	UE_API void DirectionInterpolateCubicMonoStart(FVector3f& OutDirection, const FVector3f D1, const FVector3f D2, const FVector3f D3, const float Alpha);
+	UE_API void TransformInterpolateCubicMonoStart(FTransform3f& OutTransform, const FTransform3f T1, const FTransform3f T2, const FTransform3f T3, const float Alpha);
 	UE_API void ArrayInterpolateCubicMonoStart(
 		const TLearningArrayView<1, float> OutValues,
 		const TLearningArrayView<1, const float> P1,
 		const TLearningArrayView<1, const float> P2,
 		const TLearningArrayView<1, const float> P3,
-		const float Alpha,
-		const float FrameTime);
+		const float Alpha);
 
 	// Cubic Monotone Interpolation End
 
@@ -439,21 +432,20 @@ namespace UE::AnimDatabase::Math
 		const float Alpha,
 		const float FrameTime);
 
-	UE_API void ValueInterpolateCubicMonoEnd(float& OutValue, const float P0, const float P1, const float P2, const float Alpha, const float FrameTime);
-	UE_API void AngleInterpolateCubicMonoEnd(float& OutAngle, const float A0, const float A1, const float A2, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubicMonoEnd(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const float Alpha, const float FrameTime);
-	UE_API void LocationInterpolateCubicMonoEnd(FVector3f& OutLocation, const FVector3f P0, const FVector3f P1, const FVector3f P2, const float Alpha, const float FrameTime);
-	UE_API void RotationInterpolateCubicMonoEnd(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const FQuat4f R2, const float Alpha, const float FrameTime);
-	UE_API void ScaleInterpolateCubicMonoEnd(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const FVector3f S2, const float Alpha, const float FrameTime);
-	UE_API void DirectionInterpolateCubicMonoEnd(FVector3f& OutDirection, const FVector3f D0, const FVector3f D1, const FVector3f D2, const float Alpha, const float FrameTime);
-	UE_API void TransformInterpolateCubicMonoEnd(FTransform3f& OutTransform, const FTransform3f T0, const FTransform3f T1, const FTransform3f T2, const float Alpha, const float FrameTime);
+	UE_API void ValueInterpolateCubicMonoEnd(float& OutValue, const float P0, const float P1, const float P2, const float Alpha);
+	UE_API void AngleInterpolateCubicMonoEnd(float& OutAngle, const float A0, const float A1, const float A2, const float Alpha);
+	UE_API void LocationInterpolateCubicMonoEnd(FVector& OutLocation, const FVector P0, const FVector P1, const FVector P2, const float Alpha);
+	UE_API void LocationInterpolateCubicMonoEnd(FVector3f& OutLocation, const FVector3f P0, const FVector3f P1, const FVector3f P2, const float Alpha);
+	UE_API void RotationInterpolateCubicMonoEnd(FQuat4f& OutRotation, const FQuat4f R0, const FQuat4f R1, const FQuat4f R2, const float Alpha);
+	UE_API void ScaleInterpolateCubicMonoEnd(FVector3f& OutScale, const FVector3f S0, const FVector3f S1, const FVector3f S2, const float Alpha);
+	UE_API void DirectionInterpolateCubicMonoEnd(FVector3f& OutDirection, const FVector3f D0, const FVector3f D1, const FVector3f D2, const float Alpha);
+	UE_API void TransformInterpolateCubicMonoEnd(FTransform3f& OutTransform, const FTransform3f T0, const FTransform3f T1, const FTransform3f T2, const float Alpha);
 	UE_API void ArrayInterpolateCubicMonoEnd(
 		const TLearningArrayView<1, float> OutValues,
 		const TLearningArrayView<1, const float> P0,
 		const TLearningArrayView<1, const float> P1,
 		const TLearningArrayView<1, const float> P2,
-		const float Alpha,
-		const float FrameTime);
+		const float Alpha);
 
 	// Frame Sample Indices and Alpha
 
@@ -580,24 +572,21 @@ namespace UE::AnimDatabase::Math
 		const TLearningArrayView<1, const float> InValues,
 		const int32 SampleFrame0,
 		const int32 SampleFrame1,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void AngleSampleLinear(
 		float& OutAngle,
 		const TLearningArrayView<1, const float> InAngles,
 		const int32 SampleFrame0,
 		const int32 SampleFrame1,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void LocationSampleLinear(
 		FVector& OutLocation,
 		const TLearningArrayView<1, const FVector> InLocations,
 		const int32 SampleFrame0,
 		const int32 SampleFrame1,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void LocationSampleLinear(
 		FVector& OutLocation,
@@ -613,8 +602,7 @@ namespace UE::AnimDatabase::Math
 		const TLearningArrayView<1, const FQuat4f> InRotations,
 		const int32 SampleFrame0,
 		const int32 SampleFrame1,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void RotationSampleLinear(
 		FQuat4f& OutRotation,
@@ -634,8 +622,7 @@ namespace UE::AnimDatabase::Math
 		const TLearningArrayView<1, const FVector3f> InScales,
 		const int32 SampleFrame0,
 		const int32 SampleFrame1,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void TransformSampleLinear(
 		FVector& OutLocation,
@@ -672,8 +659,7 @@ namespace UE::AnimDatabase::Math
 		const TLearningArrayView<2, const float> InValues,
 		const int32 SampleFrame0,
 		const int32 SampleFrame1,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void ArraySampleLinear(
 		const TLearningArrayView<1, float> OutValues,
@@ -691,8 +677,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void AngleSampleCubic(
 		float& OutAngle,
@@ -701,8 +686,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void LocationSampleCubic(
 		FVector& OutLocation,
@@ -711,8 +695,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void LocationSampleCubic(
 		FVector& OutLocation,
@@ -732,8 +715,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void RotationSampleCubic(
 		FQuat4f& OutRotation,
@@ -757,8 +739,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void TransformSampleCubic(
 		FVector& OutLocation,
@@ -801,8 +782,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void ArraySampleCubic(
 		const TLearningArrayView<1, float> OutValues,
@@ -822,8 +802,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void AngleSampleCubicMono(
 		float& OutAngle,
@@ -832,8 +811,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void LocationSampleCubicMono(
 		FVector& OutLocation,
@@ -842,8 +820,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void LocationSampleCubicMono(
 		FVector& OutLocation,
@@ -863,8 +840,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void RotationSampleCubicMono(
 		FQuat4f& OutRotation,
@@ -888,8 +864,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void TransformSampleCubicMono(
 		FVector& OutLocation,
@@ -932,8 +907,7 @@ namespace UE::AnimDatabase::Math
 		const int32 SampleFrame1,
 		const int32 SampleFrame2,
 		const int32 SampleFrame3,
-		const float SampleAlpha,
-		const float FrameDeltaTime);
+		const float SampleAlpha);
 
 	UE_API void ArraySampleCubicMono(
 		const TLearningArrayView<1, float> OutValues,

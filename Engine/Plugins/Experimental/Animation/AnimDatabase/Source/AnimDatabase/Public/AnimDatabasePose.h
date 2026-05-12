@@ -950,16 +950,11 @@ public:
 	/** Initialize the pose state */
 	UE_API void Init(const UE::AnimDatabase::FPoseDataConstView& PoseData, const TLearningArrayView<1, const int32> InBoneParents);
 
-	/** Copies the new pose, recording the previous. Updates DeltaTime, and computes forward kinematics to update the global pose data */
-	UE_API void Update(const UE::AnimDatabase::FPoseDataConstView& PoseData, const float InDeltaTime);
-
 public:
 
 	int32 PoseIdx = 0;
-	float DeltaTime = 0.0f;
 	TLearningArray<1, int32> BoneParents;
 	TSharedPtr<UE::AnimDatabase::FPoseData, ESPMode::ThreadSafe> CurrPoseData;
-	TSharedPtr<UE::AnimDatabase::FPoseData, ESPMode::ThreadSafe> PrevPoseData;
 	TSharedPtr<UE::AnimDatabase::FPoseGlobalBoneData, ESPMode::ThreadSafe> PoseGlobalBoneData;
 };
 
@@ -1095,10 +1090,6 @@ public:
 	/** Get the given attribute as an event */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API void PoseStateEventAttribute(bool& bOutTimeUntilEventKnown, float& OutTimeUntilEvent, const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex);
-
-	/** Check if the given attribute (as an event) has occurred */
-	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
-	static UE_API bool PoseStateHasEventHappened(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex, const float Apprehension = 0.0f, const float MaxDeltaTime = 0.1f);
 };
 
 #undef UE_API
