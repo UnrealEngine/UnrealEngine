@@ -482,11 +482,11 @@ void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToLog()
 				const uint32 FinalizeTime = uint32(FPlatformTime::ToMilliseconds64(GT.AccumulatedStats.FinalizeCycles) * 1000.0);
 				const uint32 EndOfFrameTime = uint32(FPlatformTime::ToMilliseconds64(GT.AccumulatedStats.EndOfFrameCycles) * 1000.0);
 				
-				UE_LOGF(LogNiagara, Log, "| Game Thread | Num: %4u | Avg: %6u | Max: %6u | AvgRatio: %g | Max Ratio: %g |", GT.AccumulatedStats.NumInstances, (uint32)GT.GetPerInstanceAvg(), (uint32)GT.GetPerInstanceMax(GTMaxIndex), Ratio.PerInstanceAvg_GT, Ratio.PerInstanceMax_GT);
-				UE_LOGF(LogNiagara, Log, "| | Tick            | Total: %5u | Avg: %5u |", TickGameThreadTime, TickGameThreadTime / GT.AccumulatedStats.NumInstances);
-				UE_LOGF(LogNiagara, Log, "| | Tick Concurrent | Total: %5u | Avg: %5u |", TickConcurrentTime, TickConcurrentTime / GT.AccumulatedStats.NumInstances);
-				UE_LOGF(LogNiagara, Log, "| | Finalize        | Total: %5u | Avg: %5u |", FinalizeTime, FinalizeTime / GT.AccumulatedStats.NumInstances);
-				UE_LOGF(LogNiagara, Log, "| | EOF Update      | Total: %5u | Avg: %5u |", EndOfFrameTime, EndOfFrameTime / GT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| Game Thread | Num: %4llu | Avg: %6u | Max: %6u | AvgRatio: %g | Max Ratio: %g |", GT.AccumulatedStats.NumInstances, (uint32)GT.GetPerInstanceAvg(), (uint32)GT.GetPerInstanceMax(GTMaxIndex), Ratio.PerInstanceAvg_GT, Ratio.PerInstanceMax_GT);
+				UE_LOGF(LogNiagara, Log, "| | Tick            | Total: %5u | Avg: %5llu |", TickGameThreadTime, TickGameThreadTime / GT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| | Tick Concurrent | Total: %5u | Avg: %5llu |", TickConcurrentTime, TickConcurrentTime / GT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| | Finalize        | Total: %5u | Avg: %5llu |", FinalizeTime, FinalizeTime / GT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| | EOF Update      | Total: %5u | Avg: %5llu |", EndOfFrameTime, EndOfFrameTime / GT.AccumulatedStats.NumInstances);
 			}
 			FAccumulatedParticlePerfStats_RT& RT = TestInfo.AccumulatedStats.GetRenderThreadStats();
 			if (RT.AccumulatedStats.NumInstances)
@@ -503,9 +503,9 @@ void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToLog()
 				const uint32 RTMax = uint32(RT.GetPerInstanceMax(RTMaxIndex));
 				const uint32 RenderUpdateTime = uint32(FPlatformTime::ToMilliseconds64(RT.AccumulatedStats.RenderUpdateCycles) * 1000.0);
 				const uint32 GDMETime = uint32(FPlatformTime::ToMilliseconds64(RT.AccumulatedStats.GetDynamicMeshElementsCycles) * 1000.0);
-				UE_LOGF(LogNiagara, Log, "| Render Thread | Num: %4u | Avg: %6u | Max: %6u | AvgRatio: %g | Max Ratio: %g |", RT.AccumulatedStats.NumInstances, RTAvg, RTMax, Ratio.PerInstanceAvg_RT, Ratio.PerInstanceMax_RT);
-				UE_LOGF(LogNiagara, Log, "| | Update | Total: %5u | Avg: %5u |", RenderUpdateTime, RenderUpdateTime / RT.AccumulatedStats.NumInstances);
-				UE_LOGF(LogNiagara, Log, "| | GDME   | Total: %5u | Avg: %5u |", GDMETime, GDMETime / RT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| Render Thread | Num: %4llu | Avg: %6u | Max: %6u | AvgRatio: %g | Max Ratio: %g |", RT.AccumulatedStats.NumInstances, RTAvg, RTMax, Ratio.PerInstanceAvg_RT, Ratio.PerInstanceMax_RT);
+				UE_LOGF(LogNiagara, Log, "| | Update | Total: %5u | Avg: %5llu |", RenderUpdateTime, RenderUpdateTime / RT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| | GDME   | Total: %5u | Avg: %5llu |", GDMETime, GDMETime / RT.AccumulatedStats.NumInstances);
 			}
 		};
 		PrintHeader(TEXT("Systems with bad performance relative to their baseline."));

@@ -27,7 +27,7 @@ CFStringRef FApplePlatformString::TCHARToCFString( const TCHAR *TChar )
 	const SIZE_T Length = Strlen( TChar );
 	CFStringRef String = CFStringCreateWithBytes( kCFAllocatorDefault, ( const uint8 *)TChar, Length * sizeof( TCHAR ), sizeof( TCHAR ) == 4 ? kCFStringEncodingUTF32LE : kCFStringEncodingUnicode, false );
 	// we are getting some crashes on strings that aren't converting - so, instead of crashing, print them out instead
-	ensureMsgf(String, TEXT("Failed to allocated CFString for '%s' -- Length id %d"), TChar ? TChar : TEXT("nullptr"), Length);
+	ensureMsgf(String, TEXT("Failed to allocated CFString for '%s' -- Length id %zu"), TChar ? TChar : TEXT("nullptr"), Length);
 	return String;
 }
 

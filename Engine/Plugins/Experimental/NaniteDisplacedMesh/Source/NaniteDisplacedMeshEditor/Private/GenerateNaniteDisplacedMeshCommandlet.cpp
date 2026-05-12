@@ -835,25 +835,25 @@ bool UGenerateNaniteDisplacedMeshCommandlet::ShouldFreeMemory() const
 	const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 	if (MemoryMinFreeVirtual > 0 && MemoryStats.AvailableVirtual < MemoryMinFreeVirtual)
 	{
-		UE_LOGF(LogNaniteDisplacedMesh, Display, "Low virtual memory available (%d MiB). kicking GC.", MemoryStats.AvailableVirtual / 1024 / 1024);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Low virtual memory available (%lld MiB). kicking GC.", MemoryStats.AvailableVirtual / 1024 / 1024);
 		return true;
 	}
 
 	if (MemoryMinFreePhysical > 0 && MemoryStats.AvailablePhysical < MemoryMinFreePhysical)
 	{
-		UE_LOGF(LogNaniteDisplacedMesh, Display, "Low physical memory available (%d MiB). kicking GC.", MemoryStats.AvailablePhysical / 1024 / 1024);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Low physical memory available (%lld MiB). kicking GC.", MemoryStats.AvailablePhysical / 1024 / 1024);
 		return true;
 	}
 
 	if (MemoryMaxUsedVirtual > 0 && MemoryStats.UsedVirtual > MemoryMaxUsedVirtual)
 	{
-		UE_LOGF(LogNaniteDisplacedMesh, Display, "High virtual memory usage (%d MiB). kicking GC.", MemoryStats.UsedVirtual / 1024 / 1024);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "High virtual memory usage (%lld MiB). kicking GC.", MemoryStats.UsedVirtual / 1024 / 1024);
 		return true;
 	}
 
 	if (MemoryMaxUsedPhysical > 0 && MemoryStats.UsedPhysical > MemoryMaxUsedPhysical)
 	{
-		UE_LOGF(LogNaniteDisplacedMesh, Display, "High physical memory usage (% dMiB). kicking GC.", MemoryStats.UsedPhysical / 1024 / 1024);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "High physical memory usage (%lld MiB). kicking GC.", MemoryStats.UsedPhysical / 1024 / 1024);
 		return true;
 	}
 

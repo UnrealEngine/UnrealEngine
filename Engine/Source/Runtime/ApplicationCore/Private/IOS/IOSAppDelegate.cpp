@@ -801,12 +801,12 @@ static IOSAppDelegate* CachedDelegate = nil;
 		[[[AVAudioSession sharedInstance] mode] compare:Mode] != NSOrderedSame ||
 		[[AVAudioSession sharedInstance] categoryOptions] != TestOptions)
 	{
-		UE_LOGF(LogIOSAudioSession, Log, "Setting AVAudioSession category to Category:%ls Mode:%ls Options:%x", *FString(Category), *FString(Mode), Options);
+		UE_LOGF(LogIOSAudioSession, Log, "Setting AVAudioSession category to Category:%ls Mode:%ls Options:%llx", *FString(Category), *FString(Mode), Options);
 
 		[[AVAudioSession sharedInstance] setCategory:Category mode:Mode options:Options error:&ActiveError];
 		if (ActiveError)
 		{
-			UE_LOGF(LogIOSAudioSession, Error, "Failed to set AVAudioSession category to Category:%ls (current %ls) Mode:%ls (current %ls) Options:%x (current %x)! [Error = %ls].", 
+			UE_LOGF(LogIOSAudioSession, Error, "Failed to set AVAudioSession category to Category:%ls (current %ls) Mode:%ls (current %ls) Options:%llx (current %llx)! [Error = %ls].", 
 				   *FString(Category), *FString([[AVAudioSession sharedInstance] category]), 
 				   *FString(Mode), *FString([[AVAudioSession sharedInstance] mode]), 
 				   Options, [[AVAudioSession sharedInstance] categoryOptions] & ~AVAudioSessionCategoryOptionMixWithOthers, 

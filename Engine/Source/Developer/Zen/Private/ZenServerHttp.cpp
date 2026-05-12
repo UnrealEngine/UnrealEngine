@@ -634,12 +634,12 @@ namespace UE::Zen {
 
 			case CURLINFO_HEADER_IN:
 				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Received header (%zd bytes)", Request, DebugInfoSize);
-				UE_LOGF(LogZenHttp, VeryVerbose, "CURL HEADER <<< %*s", DebugInfoSize, DebugInfo);
+				UE_LOGF(LogZenHttp, VeryVerbose, "CURL HEADER <<< %*s", uint32(DebugInfoSize), DebugInfo);
 				break;
 
 			case CURLINFO_HEADER_OUT:
 				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Send header (%zd bytes)", Request, DebugInfoSize);
-				UE_LOGF(LogZenHttp, VeryVerbose, "CURL HEADER >>> %*s", DebugInfoSize, DebugInfo);
+				UE_LOGF(LogZenHttp, VeryVerbose, "CURL HEADER >>> %*s", uint32(DebugInfoSize), DebugInfo);
 				break;
 
 			case CURLINFO_DATA_IN:

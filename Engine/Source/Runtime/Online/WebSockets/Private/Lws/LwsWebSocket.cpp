@@ -315,7 +315,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 				FString ReasonString = FString::Printf(TEXT("Received text message exceeded memory limit of %" UINT64_FMT " bytes"), MaxTextMessageBufferSize);
 				Close(LWS_CLOSE_STATUS_MESSAGE_TOO_LARGE, ReasonString);
 
-				UE_LOGF(LogWebSockets, Verbose, "Received text message too large - use SetTextMessageMemoryLimit() to increase buffer size. Current Size=%lu", MaxTextMessageBufferSize);
+				UE_LOGF(LogWebSockets, Verbose, "Received text message too large - use SetTextMessageMemoryLimit() to increase buffer size. Current Size=%llu", MaxTextMessageBufferSize);
 			}
 			else
 			{

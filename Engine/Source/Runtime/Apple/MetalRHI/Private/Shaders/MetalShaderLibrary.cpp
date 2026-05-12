@@ -84,7 +84,7 @@ MTLLibraryPtr FMetalShaderLibrary::FLazyMetalLib::EnsureLoaded(FMetalDevice& Met
 			FShaderLibDataOwner* MyData = Data.Release();
 			if (MyData->MappedRegion.IsValid())
 			{
-				UE_LOGF(LogMetal, Display, "mmapping %ls, %d bytes", *FilePath, MyData->MappedCacheFile->GetFileSize());
+				UE_LOGF(LogMetal, Display, "mmapping %ls, %lld bytes", *FilePath, MyData->MappedCacheFile->GetFileSize());
 				RawData = MyData->MappedRegion->GetMappedPtr();
 				RawSize = MyData->MappedRegion->GetMappedSize();
 			}

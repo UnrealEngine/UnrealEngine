@@ -249,7 +249,7 @@ void FCrashInfo::GenerateReport( const FString& DiagnosticsPath )
 			FString ModuleDetail = FString::Printf( TEXT( "%40s" ), *ModuleName );
 			FString Version = FString::Printf( TEXT( " (%d.%d.%d.%d)" ), Module.Major, Module.Minor, Module.Patch, Module.Revision );
 			ModuleDetail += FString::Printf( TEXT( " %22s" ), *Version );
-			ModuleDetail += FString::Printf( TEXT( " 0x%016x 0x%08x" ), Module.BaseOfImage, Module.SizeOfImage );
+			ModuleDetail += FString::Printf( TEXT( " 0x%016llx 0x%08x" ), Module.BaseOfImage, Module.SizeOfImage );
 			ModuleDetail += FString::Printf( TEXT( " %s" ), *ModuleDirectory );
 
 			WriteLine( ReportFile, ModuleDetail );

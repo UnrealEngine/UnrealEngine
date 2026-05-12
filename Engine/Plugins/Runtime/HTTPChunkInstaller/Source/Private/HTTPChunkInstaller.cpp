@@ -416,7 +416,7 @@ public:
 		{
 			const int32 TaskIdx = ItemsToRemove[ItemIdx];
 			FTitleAsyncReadData& TaskToDelete = AsyncLocalReads[TaskIdx];
-			UE_LOGF(LogHTTPChunkInstaller, VeryVerbose, "Title Task Removal: %ls read: %d", *TaskToDelete.Filename, TaskToDelete.BytesRead.GetValue());
+			UE_LOGF(LogHTTPChunkInstaller, VeryVerbose, "Title Task Removal: %ls read: %lld", *TaskToDelete.Filename, TaskToDelete.BytesRead.GetValue());
 			delete TaskToDelete.AsyncTask;
 			AsyncLocalReads.RemoveAtSwap(TaskIdx);
 		}

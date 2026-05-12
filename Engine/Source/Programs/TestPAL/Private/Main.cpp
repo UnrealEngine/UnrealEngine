@@ -1925,20 +1925,20 @@ struct FThreadStackTest : public FRunnable
 		ANSICHAR StackTrace[StackTraceSize] = {0};
 		FPlatformStackWalk::ThreadStackWalkAndDump(StackTrace, StackTraceSize, 0, ThreadId);
 
-		UE_LOGF(LogTestPAL, Warning, "***** ThreadStackWalkAndDump for ThreadId(%lu) ******\n%ls", ThreadId, ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogTestPAL, Warning, "***** ThreadStackWalkAndDump for ThreadId(%llu) ******\n%ls", ThreadId, ANSI_TO_TCHAR(StackTrace));
 
 		const SIZE_T BackTraceSize = 100;
 		uint64 BackTrace[BackTraceSize];
 		int32 BackTraceCount = FPlatformStackWalk::CaptureThreadStackBackTrace(ThreadId, BackTrace, BackTraceSize);
 
-		UE_LOGF(LogTestPAL, Warning, "***** CaptureThreadStackBackTrace for ThreadId(%lu) ******", ThreadId);
+		UE_LOGF(LogTestPAL, Warning, "***** CaptureThreadStackBackTrace for ThreadId(%llu) ******", ThreadId);
 		for (int i = 0; i < BackTraceCount; i++)
 		{
 			UE_LOGF(LogTestPAL, Warning, "0x%llx", BackTrace[i]);
 		}
 		UE_LOGF(LogTestPAL, Warning, "\n\n");
 
-		UE_LOGF(LogTestPAL, Warning, "***** ProgramCounterToHumanReadableString for BackTrace for ThreadId(%lu) ******", ThreadId);
+		UE_LOGF(LogTestPAL, Warning, "***** ProgramCounterToHumanReadableString for BackTrace for ThreadId(%llu) ******", ThreadId);
 		for (int i = 0; i < BackTraceCount; i++)
 		{
 			ANSICHAR TempString[1024] = {0};

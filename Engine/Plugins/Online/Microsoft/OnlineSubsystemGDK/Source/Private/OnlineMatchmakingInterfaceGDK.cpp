@@ -397,7 +397,7 @@ void FOnlineMatchmakingInterfaceGDK::SubmitMatchingTicket(
 		const uint64 CurrentSessionSize = NumMembers;
 		if (CurrentSessionSize >= NamedSession->SessionSettings.NumPublicConnections)
 		{
-			UE_LOG_ONLINE(Log, TEXT("FOnlineSessionGDK::SubmitMatchingTicket: Maximum players reached for this session. No longer matchmaking. Size: %d"), CurrentSessionSize);
+			UE_LOG_ONLINE(Log, TEXT("FOnlineSessionGDK::SubmitMatchingTicket: Maximum players reached for this session. No longer matchmaking. Size: %lld"), CurrentSessionSize);
 			return;
 		}
 	}

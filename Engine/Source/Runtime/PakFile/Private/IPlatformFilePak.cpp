@@ -2811,12 +2811,12 @@ public:
 		UE_CLOGF(!Handle, LogPakFile, Fatal, "PanicSyncRead failed to open pak file %ls", *PanicPakFile.ToString());
 		if (!Handle->Seek(Offset))
 		{
-			UE_LOGF(LogPakFile, Fatal, "PanicSyncRead failed to seek pak file %ls   %d bytes at %lld ", *PanicPakFile.ToString(), BytesToRead, Offset);
+			UE_LOGF(LogPakFile, Fatal, "PanicSyncRead failed to seek pak file %ls   %lld bytes at %lld ", *PanicPakFile.ToString(), BytesToRead, Offset);
 		}
 
 		if (!Handle->Read(Buffer, BytesToRead))
 		{
-			UE_LOGF(LogPakFile, Fatal, "PanicSyncRead failed to read pak file %ls   %d bytes at %lld ", *PanicPakFile.ToString(), BytesToRead, Offset);
+			UE_LOGF(LogPakFile, Fatal, "PanicSyncRead failed to read pak file %ls   %lld bytes at %lld ", *PanicPakFile.ToString(), BytesToRead, Offset);
 		}	
 		delete Handle;
 	}

@@ -139,7 +139,7 @@ private:
 		{
 			if (iree_all_bits_set(Params->type, IREE_HAL_MEMORY_TYPE_HOST_VISIBLE))
 			{
-				UE_LOGF(LogIREEDriverRDG, Display, "Buffer compability for Size %d: Device local and host visible not supported, falling back to host local and device visible!", (int64)*AllocationSize);
+				UE_LOGF(LogIREEDriverRDG, Display, "Buffer compability for Size %lld: Device local and host visible not supported, falling back to host local and device visible!", (int64)*AllocationSize);
 				Params->type &= ~(IREE_HAL_MEMORY_TYPE_DEVICE_LOCAL | IREE_HAL_MEMORY_TYPE_HOST_VISIBLE);
 				Params->type |= IREE_HAL_MEMORY_TYPE_HOST_LOCAL | IREE_HAL_MEMORY_TYPE_DEVICE_VISIBLE;
 			}
@@ -147,13 +147,13 @@ private:
 
 		if (iree_all_bits_set(Params->type, IREE_HAL_MEMORY_TYPE_HOST_LOCAL))
 		{
-			UE_LOGF(LogIREEDriverRDG, Warning, "Buffer compability for Size %d: Host local not supported!", (int64)*AllocationSize);
+			UE_LOGF(LogIREEDriverRDG, Warning, "Buffer compability for Size %lld: Host local not supported!", (int64)*AllocationSize);
 			Compatibility = IREE_HAL_BUFFER_COMPATIBILITY_NONE;
 		}
 
 		if (IREE_UNLIKELY(iree_all_bits_set(Params->usage, IREE_HAL_BUFFER_USAGE_MAPPING)))
 		{
-			UE_LOGF(LogIREEDriverRDG, Display, "Buffer compability for Size %d contains unsupported IREE_HAL_BUFFER_USAGE_MAPPING bit flag set.", (int64)*AllocationSize);
+			UE_LOGF(LogIREEDriverRDG, Display, "Buffer compability for Size %lld contains unsupported IREE_HAL_BUFFER_USAGE_MAPPING bit flag set.", (int64)*AllocationSize);
 			Params->usage &= ~IREE_HAL_BUFFER_USAGE_MAPPING;
 		}
 

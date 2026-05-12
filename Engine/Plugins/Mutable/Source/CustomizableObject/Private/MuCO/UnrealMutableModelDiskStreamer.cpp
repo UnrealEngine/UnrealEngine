@@ -291,7 +291,7 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 
 	FScopeLock Lock(&CriticalSection);
 	
-	UE_LOGF(LogMutable, VeryVerbose, "Streaming: reading data %08llu.", Key);
+	UE_LOGF(LogMutable, VeryVerbose, "Streaming: reading data %08u.", Key);
 
 	// Find the object we are streaming for
 	FObjectData* ObjectData = Objects.FindByPredicate(

@@ -131,7 +131,7 @@ public:
 	FORCENOINLINE static void RegisterCueType(const FString& TypeName)
 	{
 		FRegisteredCueTypeInfo& RegisteredTypes = GetRegistedTypeInfo();
-		UE_LOGF(LogNetworkPredictionCues, Verbose, "RegisterCueType %ls @ 0x%X. (NumPending: %d) ", *TypeName, &TCue::ID, RegisteredTypes.CueTypes.Num());
+		UE_LOGF(LogNetworkPredictionCues, Verbose, "RegisterCueType %ls @ 0x%llX. (NumPending: %d) ", *TypeName, &TCue::ID, RegisteredTypes.CueTypes.Num());
 
 		RegisteredTypes.bDirty = true;
 
@@ -156,7 +156,7 @@ public:
 			return;
 		}
 
-		UE_LOGF(LogNetworkPredictionCues, Verbose, "UnregisterCueType 0x%X.", &TCue::ID);
+		UE_LOGF(LogNetworkPredictionCues, Verbose, "UnregisterCueType 0x%llX.", &TCue::ID);
 
 		FRegisteredCueTypeInfo& RegisteredTypes = GetRegistedTypeInfo();
 
@@ -204,7 +204,7 @@ public:
 		FRegisteredCueTypeInfo& RegisteredTypes = GetRegistedTypeInfo();
 		if (RegisteredTypes.bDirty)
 		{
-			UE_LOGF(LogNetworkPredictionCues, Verbose, "FinalizeTypes: 0x%X. %d Pending Types", &RegisteredTypes, RegisteredTypes.CueTypes.Num());
+			UE_LOGF(LogNetworkPredictionCues, Verbose, "FinalizeTypes: 0x%llX. %d Pending Types", &RegisteredTypes, RegisteredTypes.CueTypes.Num());
 			RegisteredTypes.bDirty = false;
 
 			RegisteredTypes.CueTypes.Sort([](const FTypeInfo& LHS, const FTypeInfo& RHS) { return LHS.TypeName < RHS.TypeName; });
@@ -216,7 +216,7 @@ public:
 				*TypeInfo.IDPtr = ++ID;
 				TypeInfoMap.Add(*TypeInfo.IDPtr) = TypeInfo;
 
-				UE_LOGF(LogNetworkPredictionCues, Verbose, "    Cue %ls assigned ID: %d (0x%X)", *TypeInfo.TypeName, *TypeInfo.IDPtr, TypeInfo.IDPtr);
+				UE_LOGF(LogNetworkPredictionCues, Verbose, "    Cue %ls assigned ID: %d (0x%llX)", *TypeInfo.TypeName, *TypeInfo.IDPtr, TypeInfo.IDPtr);
 			}
 
 			RegisteredTypes.InitDispatchTablesDelegate.Broadcast();

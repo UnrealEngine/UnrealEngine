@@ -624,7 +624,7 @@ void FD3D11Viewport::PresentWithVsyncDWM(IRHICommandContext& RHICmdContext)
 
 	if (bSync != bSyncedLastFrame || UE_LOG_ACTIVE(LogRHI,VeryVerbose))
 	{
-		UE_LOGF(LogRHI,Verbose,"BlockForVsync[%d]: CPUTime:%.2fms GPUTime[%d]:%.2fms Blocked:%.2fms Pending/Complete:%d/%d",
+		UE_LOGF(LogRHI,Verbose,"BlockForVsync[%d]: CPUTime:%.2fms GPUTime[%d]:%.2fms Blocked:%.2fms Pending/Complete:%lld/%lld",
 			bSync,
 			CPUTime,
 			bValidGPUTime,

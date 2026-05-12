@@ -149,7 +149,7 @@ namespace ChaosFlesh
 				}
 			}
 			if(nonManifold)
-				UE_LOGF(LogChaosFlesh, Display, "WARNING: Encountered %d non-manifold tetrahedral mesh faces.", nonManifold);
+				UE_LOGF(LogChaosFlesh, Display, "WARNING: Encountered %zu non-manifold tetrahedral mesh faces.", nonManifold);
 		}
 	}
 

@@ -305,7 +305,7 @@ static bool appUncompressMemoryGZIP(void* UncompressedBuffer, int64 Uncompressed
 	// Sanity check to make sure we uncompressed as much data as we expected to.
 	if (UncompressedSize != ZUncompressedSize)
 	{
-		UE_LOG(LogCompression, Warning, TEXT("appUncompressMemoryGZIP failed: Mismatched uncompressed size. Expected: %" INT64_FMT ", Got:%d. Result: %d"), UncompressedSize, ZUncompressedSize, Result);
+		UE_LOG(LogCompression, Warning, TEXT("appUncompressMemoryGZIP failed: Mismatched uncompressed size. Expected: %" INT64_FMT ", Got:%ld. Result: %d"), UncompressedSize, ZUncompressedSize, Result);
 		bOperationSucceeded = false;
 	}
 	return bOperationSucceeded;
@@ -379,7 +379,7 @@ static bool appUncompressMemoryZLIB( void* UncompressedBuffer, int64 Uncompresse
 	// Sanity check to make sure we uncompressed as much data as we expected to.
 	if( UncompressedSize != ZUncompressedSize )
 	{
-		UE_LOG( LogCompression, Warning, TEXT("appUncompressMemoryZLIB failed: Mismatched uncompressed size. Expected: %" INT64_FMT ", Got:%d. Result: %d"), UncompressedSize, ZUncompressedSize, Result );
+		UE_LOG( LogCompression, Warning, TEXT("appUncompressMemoryZLIB failed: Mismatched uncompressed size. Expected: %" INT64_FMT ", Got:%ld. Result: %d"), UncompressedSize, ZUncompressedSize, Result );
 		bOperationSucceeded = false;
 	}
 	return bOperationSucceeded;

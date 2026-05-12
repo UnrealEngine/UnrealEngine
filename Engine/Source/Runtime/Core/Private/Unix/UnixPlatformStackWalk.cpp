@@ -102,10 +102,10 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 
 			// Allocate and jump by an extra page size so we can make sure we read only *our* memory and dont read only someone elses.
 			GModuleSymbolFileMemory = (uint8_t*)FMemory::Malloc(GModuleSymbolFileMemorySize +  2 * (FPlatformMemory::GetConstants().PageSize));
-			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%x, GModuleSymbolFileMemorySize = %ld bytes", GModuleSymbolFileMemory, GModuleSymbolFileMemorySize);
+			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%llx, GModuleSymbolFileMemorySize = %zu bytes", GModuleSymbolFileMemory, GModuleSymbolFileMemorySize);
 
 			GModuleSymbolFileMemory += FPlatformMemory::GetConstants().PageSize;
-			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%x (After adding additional memory page", GModuleSymbolFileMemory);
+			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%llx (After adding additional memory page", GModuleSymbolFileMemory);
 
 			// On linux read() will transfer at most 2,147,479,552 bytes
 			const int32 MaxBytesToRead = 0x7FFFF000;
@@ -137,7 +137,7 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 			// Did not read expected amount of bytes
 			if (BytesRead != GModuleSymbolFileMemorySize)
 			{
-				UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: BytesRead %d Expected %ld", BytesRead, GModuleSymbolFileMemorySize);
+				UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: BytesRead %zd Expected %zu", BytesRead, GModuleSymbolFileMemorySize);
 				UnixPlatformStackWalk_UnloadPreloadedModuleSymbol();
 
 				if (BytesRead == -1)

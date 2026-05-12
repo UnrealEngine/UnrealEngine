@@ -680,7 +680,7 @@ namespace BuildPatchServices
 					int32 ChunkFileSize = OptimisedDeltaManifestB->GetDataSize(ChunkB);
 					TotalChunkSize += ChunkFileSize;
 					NewChunkPaths.Add(FBuildPatchUtils::GetDataFilename(OptimisedDeltaManifestB.ToSharedRef(), ChunkB));
-					UE_LOGF(LogDiffManifests, Verbose, "New chunk discovered: Size: %10lld, Path: %ls", ChunkFileSize, *NewChunkPaths.Last());
+					UE_LOGF(LogDiffManifests, Verbose, "New chunk discovered: Size: %10d, Path: %ls", ChunkFileSize, *NewChunkPaths.Last());
 				}
 			}
 

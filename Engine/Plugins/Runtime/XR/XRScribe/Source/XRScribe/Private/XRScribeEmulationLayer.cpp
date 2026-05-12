@@ -427,7 +427,7 @@ bool FOpenXREmulationLayer::SessionHandleCheck(XrSession InputSession)
 	if ((InputSession == XR_NULL_HANDLE) ||
 		(InputSession != reinterpret_cast<XrSession>(CurrentSession.Get())))
 	{
-		UE_LOGF(LogXRScribeEmulate, Error, "Session handle invalid: %x", reinterpret_cast<intptr_t>(InputSession));
+		UE_LOGF(LogXRScribeEmulate, Error, "Session handle invalid: %llx", reinterpret_cast<intptr_t>(InputSession));
 		return false;
 	}
 

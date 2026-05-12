@@ -1005,11 +1005,11 @@ void UDiffCookCommandlet::PrintPackageDiffs(FDiffResult& Diff)
 		{
 			FString WhichFile = FPathViews::SetExtension(FPathViews::GetCleanFilename(*BasePath),
 				LexToString(PackageDiff.Extension));
-			UE_LOGF(LogCook, Display, "Modified: %ls\n\tBase: %ls\n\tComp: %ls" "\n\t      Different at Byte %d in %ls%ls.",
+			UE_LOGF(LogCook, Display, "Modified: %ls\n\tBase: %ls\n\tComp: %ls" "\n\t      Different at Byte %lld in %ls%ls.",
 				*PackageNameStr, **BasePath, **CompPath,
 				PackageDiff.Offset, *WhichFile,
 				(PackageDiff.CombinedOffset >= 0
-					? *FString::Printf(TEXT(", Combined/DiffBreak Offset %d"), PackageDiff.CombinedOffset)
+					? *FString::Printf(TEXT(", Combined/DiffBreak Offset %lld"), PackageDiff.CombinedOffset)
 					: TEXT("")));
 
 			if (bShowHeaders)

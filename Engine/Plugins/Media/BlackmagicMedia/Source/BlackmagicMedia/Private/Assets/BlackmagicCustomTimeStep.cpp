@@ -104,7 +104,7 @@ namespace BlackmagicCustomTimeStepHelpers
 
 			if (bEnableOverrunDetection && bIsPreviousSyncCountValid && SyncCountDelta != ExpectedSyncCountDelta)
 			{
-				UE_LOGF(LogBlackmagicMedia, Warning, "The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. '%d' frame(s) was dropped.", SyncCountDelta - ExpectedSyncCountDelta);
+				UE_LOGF(LogBlackmagicMedia, Warning, "The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. '%lld' frame(s) was dropped.", SyncCountDelta - ExpectedSyncCountDelta);
 			}
 
 			bIsPreviousSyncCountValid = true;

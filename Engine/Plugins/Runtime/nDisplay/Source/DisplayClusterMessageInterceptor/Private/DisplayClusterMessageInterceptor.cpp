@@ -111,7 +111,7 @@ void FDisplayClusterMessageInterceptor::SyncMessages()
 			SyncMessagesEvent.Type = MessageId;					// the actually message id we received
 			const bool bPrimaryOnly = false; //All nodes are broadcasting events to synchronize them across cluster
 			ClusterManager->EmitClusterEventJson(SyncMessagesEvent, bPrimaryOnly);
-			UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Emitting cluster event for message %ls on frame %d", *MessageId, GFrameCounter);
+			UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Emitting cluster event for message %ls on frame %lld", *MessageId, GFrameCounter);
 		}
 	}
 
@@ -162,7 +162,7 @@ void FDisplayClusterMessageInterceptor::HandleClusterEvent(const FDisplayCluster
 			ContextSync->NodesReceived.Add(InEvent.Name);
 			if (ContextSync->NodesReceived.Num() >= (int32)ClusterManager->GetNodesAmount())
 			{
-				UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Fowarding message for message id %ls on frame %d", *InEvent.Type, GFrameCounter);
+				UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Fowarding message for message id %ls on frame %lld", *InEvent.Type, GFrameCounter);
 				ContextToForward.Add(ContextSync->ContextPtr);
 				ContextMap.Remove(InEvent.Type);
 			}
@@ -203,7 +203,7 @@ void FDisplayClusterMessageInterceptor::HandleClusterNodeFailure(const FString& 
 			const uint32 NodesReceivedNum = static_cast<uint32>(MessageContext.Value.NodesReceived.Num());
 			if (NodesReceivedNum >= NodesInCluster)
 			{
-				UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Fowarding message for message id %ls on frame %d", *MessageContext.Key, GFrameCounter);
+				UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Fowarding message for message id %ls on frame %lld", *MessageContext.Key, GFrameCounter);
 				ContextToForward.Add(MessageContext.Value.ContextPtr);
 				ContextsToClear.Add(MessageContext.Key);
 			}

@@ -1236,10 +1236,10 @@ void FEmbreeVerifyAggregateMesh::DumpCheckStats() const
 	UE_LOGF(LogLightmass, Display, "============================================================");
 
 	float r = TransmissionMismatchCount > 0 ? (TransmissionMismatchCount / (float)(TransmissionEqualCount + TransmissionMismatchCount)) : 0;
-	UE_LOGF(LogLightmass, Log, "Embree transmission divergence : %d / %d [%.7f]", TransmissionMismatchCount, TransmissionEqualCount + TransmissionMismatchCount, r);
+	UE_LOGF(LogLightmass, Log, "Embree transmission divergence : %lld / %lld [%.7f]", TransmissionMismatchCount, TransmissionEqualCount + TransmissionMismatchCount, r);
 
 	r = CheckMismatchCount > 0 ? (CheckMismatchCount / (float)(CheckEqualCount + CheckMismatchCount)) : 0;
-	UE_LOGF(LogLightmass, Log, "Embree check divergence : %d / %d [%.7f]", CheckMismatchCount, CheckEqualCount + CheckMismatchCount, r);
+	UE_LOGF(LogLightmass, Log, "Embree check divergence : %lld / %lld [%.7f]", CheckMismatchCount, CheckEqualCount + CheckMismatchCount, r);
 
 	UE_LOGF(LogLightmass, Display, "============================================================");
 	UE_LOGF(LogLightmass, Display, "\n\n");

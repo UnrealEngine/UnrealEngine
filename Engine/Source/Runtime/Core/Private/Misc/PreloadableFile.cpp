@@ -563,7 +563,7 @@ void FPreloadableArchive::SerializeSynchronously(void* V, int64 Length)
 		{
 			if (!IsError())
 			{
-				UE_LOGF(LogCore, Warning, "Failed to seek to offset %ld in %ls.", Pos, *GetArchiveName());
+				UE_LOGF(LogCore, Warning, "Failed to seek to offset %lld in %ls.", Pos, *GetArchiveName());
 				SetError();
 			}
 		}
@@ -572,7 +572,7 @@ void FPreloadableArchive::SerializeSynchronously(void* V, int64 Length)
 			SynchronousArchive->Serialize(V, Length);
 			if (SynchronousArchive->IsError() && !IsError())
 			{
-				UE_LOGF(LogCore, Warning, "Failed to read %ld bytes at offset %ld in %ls.", Length, Pos, *GetArchiveName());
+				UE_LOGF(LogCore, Warning, "Failed to read %lld bytes at offset %lld in %ls.", Length, Pos, *GetArchiveName());
 				SetError();
 			}
 		}
@@ -590,7 +590,7 @@ void FPreloadableArchive::SerializeSynchronously(void* V, int64 Length)
 		{
 			if (!IsError())
 			{
-				UE_LOGF(LogCore, Warning, "Failed to create ReadRequest to offset %ld in %ls.", Pos, *GetArchiveName());
+				UE_LOGF(LogCore, Warning, "Failed to create ReadRequest to offset %lld in %ls.", Pos, *GetArchiveName());
 				SetError();
 			}
 		}
@@ -600,7 +600,7 @@ void FPreloadableArchive::SerializeSynchronously(void* V, int64 Length)
 			{
 				if (!IsError())
 				{
-					UE_LOGF(LogCore, Warning, "Failed to WaitCompletion on ReadRequest to offset %ld in %ls.", Pos, *GetArchiveName());
+					UE_LOGF(LogCore, Warning, "Failed to WaitCompletion on ReadRequest to offset %lld in %ls.", Pos, *GetArchiveName());
 					SetError();
 				}
 			}

@@ -1089,7 +1089,7 @@ void FMetalSubBufferRing::Shrink()
 		{
 			Submit();
 			
-			UE_LOGF(LogMetal, Verbose, "Shrinking RingBuffer from %u to %u as max. usage is %u at frame %lld]", (uint32)RingBufferRef->GetBuffer()->GetLength(), (uint32)ThreeQuarterSize, (uint32)FrameMax, GFrameNumberRenderThread);
+			UE_LOGF(LogMetal, Verbose, "Shrinking RingBuffer from %u to %u as max. usage is %u at frame %d]", (uint32)RingBufferRef->GetBuffer()->GetLength(), (uint32)ThreeQuarterSize, (uint32)FrameMax, GFrameNumberRenderThread);
 			
             RingBufferRef = MakeShared<FMetalRingBufferRef, ESPMode::ThreadSafe>(Device, Device.GetResourceHeap().CreateBuffer(ThreeQuarterSize, MinAlign, BUF_Dynamic, Options, true));
 			BufferSize = ThreeQuarterSize;

@@ -799,7 +799,7 @@ void FRawInputWindows::QueryConnectedDevices()
 
 		if (DeviceInfoLen != sizeof(RawDeviceInfo))
 		{
-			UE_LOGF(LogRawInputWindows, Warning, "Device info size mismatch. Expected for %d but was actually %d", sizeof( RawDeviceInfo), DeviceInfoLen);
+			UE_LOGF(LogRawInputWindows, Warning, "Device info size mismatch. Expected for %zu but was actually %d", sizeof( RawDeviceInfo), DeviceInfoLen);
 			continue;
 		}
 

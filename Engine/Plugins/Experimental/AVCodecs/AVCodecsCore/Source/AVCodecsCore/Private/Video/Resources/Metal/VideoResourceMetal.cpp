@@ -22,7 +22,7 @@ static TAVResult<EVideoFormat> ConvertFormat(MTL::PixelFormat Format)
 		case MTL::PixelFormatBGR10A2Unorm:
 			return EVideoFormat::ABGR10;
 		default:
-			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("MTL::PixelFormat format %d is not supported"), Format), TEXT("Metal"));
+			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("MTL::PixelFormat format %lld is not supported"), Format), TEXT("Metal"));
 	}
 }
 

@@ -855,7 +855,7 @@ void FDiffOutputRecorder::RecordUnreportedDiffs(const TCHAR* SectionFilename, in
 	int32 FirstUnreportedDiffIndex)
 {
 	MessageCallback(ELogVerbosity::Warning, FString::Printf(
-		TEXT("%s: %lld difference(s) not logged (first at offset: %lld)."),
+		TEXT("%s: %d difference(s) not logged (first at offset: %d)."),
 		SectionFilename,NumUnreportedDiffs, FirstUnreportedDiffIndex));
 
 	if (DetailRecorder != nullptr)

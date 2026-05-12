@@ -132,7 +132,7 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 				// - start watchdog timer
 				if (CallersAwaiting.Num() == 1)
 				{
-					UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': sync start, cycle %lu", *Name, SyncCycleCounter);
+					UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': sync start, cycle %llu", *Name, SyncCycleCounter);
 
 					// Prepare for new sync iteration
 					HandleBarrierPreSyncStart();
@@ -153,7 +153,7 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 					BarrierWaitTimeFinish = FPlatformTime::Seconds();
 					BarrierWaitTimeOverall = BarrierWaitTimeFinish - BarrierWaitTimeStart;
 
-					UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': sync end, cycle %lu, barrier wait time %f", *Name, SyncCycleCounter, BarrierWaitTimeOverall);
+					UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': sync end, cycle %llu, barrier wait time %f", *Name, SyncCycleCounter, BarrierWaitTimeOverall);
 
 					// Increment cycle counter
 					++SyncCycleCounter;

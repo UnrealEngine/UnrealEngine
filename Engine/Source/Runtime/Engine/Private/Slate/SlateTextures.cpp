@@ -92,7 +92,7 @@ void FSlateTexture2DRHIRef::InitRHI(FRHICommandListBase& RHICmdList)
 				{
 					uint8* WritePointer = reinterpret_cast<uint8*>(Subresource.Data);
 
-					checkf(SourceDataStride < Subresource.Stride, TEXT("Texture stride of %u is smaller than source data stride of %u, PixelFormat=%s (%d)"), Subresource.Stride, SourceDataStride, GPixelFormats[PixelFormat].Name, (int32)PixelFormat);
+					checkf(SourceDataStride < Subresource.Stride, TEXT("Texture stride of %llu is smaller than source data stride of %u, PixelFormat=%s (%d)"), Subresource.Stride, SourceDataStride, GPixelFormats[PixelFormat].Name, (int32)PixelFormat);
 					for (uint32 i = 0; i < BlocksY; i++)
 					{
 						FMemory::Memcpy(WritePointer, SourceTextureData, SourceDataStride);

@@ -193,7 +193,7 @@ AsyncInt TextureExporter::ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMap
 
 		if (BufferSizeRequired > RawBufferSize)
 		{
-			UE_LOGF(LogTexture, Warning, "Export dimensions are invalid and require buffer size larger than is available. Expected to be less than: %d [Asked: %d, %dx%d]. Clamping ...", 
+			UE_LOGF(LogTexture, Warning, "Export dimensions are invalid and require buffer size larger than is available. Expected to be less than: %zu [Asked: %d, %dx%d]. Clamping ...",
 				RawBufferSize, BufferSizeRequired, WidthToUse, HeightToUse);
 			WidthToUse = RawObj->Width();
 			HeightToUse = RawObj->Height();

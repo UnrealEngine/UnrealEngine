@@ -753,12 +753,12 @@ bool UAjaMediaCapture::FAjaOutputCallback::OnOutputFrameCopied(const AJA::AJAOut
 			static const int32 NumMaxFrameBeforeWarning = 50;
 			if (PreviousDroppedCount % NumMaxFrameBeforeWarning == 0)
 			{
-				UE_LOGF(LogAjaMediaOutput, Warning, "Loosing frames on AJA output %ls. The current count is %d.", *Owner->PortName, PreviousDroppedCount);
+				UE_LOGF(LogAjaMediaOutput, Warning, "Loosing frames on AJA output %ls. The current count is %lld.", *Owner->PortName, PreviousDroppedCount);
 			}
 		}
 		else if (PreviousDroppedCount > 0)
 		{
-			UE_LOGF(LogAjaMediaOutput, Warning, "Lost %d frames on AJA output %ls. Frame rate may be too slow.", PreviousDroppedCount, *Owner->PortName);
+			UE_LOGF(LogAjaMediaOutput, Warning, "Lost %lld frames on AJA output %ls. Frame rate may be too slow.", PreviousDroppedCount, *Owner->PortName);
 			PreviousDroppedCount = 0;
 		}
 	}

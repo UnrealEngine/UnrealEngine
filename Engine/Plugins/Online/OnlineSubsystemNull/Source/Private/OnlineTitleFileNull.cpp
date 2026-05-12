@@ -295,7 +295,7 @@ void FOnlineTitleFileNull::Tick(float DeltaTime)
 		const int32 TaskIdx = ItemsToRemove[ItemIdx];
 		FAsyncTask<FTitleFileNullAsyncLoadLocalDevFile>* TaskToDelete = AsyncLocalDevReads[TaskIdx];
 		const FTitleFileNullAsyncLoadLocalDevFile& TaskInfo = TaskToDelete->GetTask();
-		UE_LOG_ONLINE(VeryVerbose, TEXT("removed local dev file read task for: %s (bytes read: %d)"), *TaskInfo.LocalDevFileName, TaskInfo.BytesRead.GetValue());
+		UE_LOG_ONLINE(VeryVerbose, TEXT("removed local dev file read task for: %s (bytes read: %lld)"), *TaskInfo.LocalDevFileName, TaskInfo.BytesRead.GetValue());
 		delete TaskToDelete;
 		AsyncLocalDevReads.RemoveAtSwap(TaskIdx);
 	}

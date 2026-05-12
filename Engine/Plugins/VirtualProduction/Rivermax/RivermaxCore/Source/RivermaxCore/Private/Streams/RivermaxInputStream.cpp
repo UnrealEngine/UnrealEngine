@@ -680,7 +680,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemAddressReserve(&CudaBaseAddress, CudaAlignedAllocation, Granularity, InitialAddress, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to reserve memory for %d bytes. Status: %d", CudaAlignedAllocation, Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to reserve memory for %zu bytes. Status: %d", CudaAlignedAllocation, Status);
 			return false;
 		}
 
@@ -692,7 +692,7 @@ namespace UE::RivermaxCore::Private
 			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to create memory on device. Status: %d", Status);
 			return false;
 		}
-		UE_LOGF(LogRivermax, Verbose, "Allocated %d cuda memory", CudaAlignedAllocation);
+		UE_LOGF(LogRivermax, Verbose, "Allocated %zu cuda memory", CudaAlignedAllocation);
 
 		bool bExit = false;
 		constexpr int32 Offset = 0;
@@ -778,7 +778,7 @@ namespace UE::RivermaxCore::Private
 			{
 				UE_LOGF(LogRivermax, Warning, "Failed to free cuda memory used for input stream. Status: %d", Status);
 			}
-			UE_LOGF(LogRivermax, Verbose, "Deallocated %d cuda memory at address %d", GPUAllocatedMemorySize, GPUAllocatedMemoryBaseAddress);
+			UE_LOGF(LogRivermax, Verbose, "Deallocated %d cuda memory at address %lld", GPUAllocatedMemorySize, GPUAllocatedMemoryBaseAddress);
 
 			GPUAllocatedMemorySize = 0;
 			GPUAllocatedMemoryBaseAddress = 0;

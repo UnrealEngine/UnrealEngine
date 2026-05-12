@@ -727,7 +727,7 @@ FString FDisplayClusterCommDataCache::FDataCacheHolder::ToLogString() const
 			LogStr += FString::Printf(TEXT("\t\t> %s - %d callers\n"), *BarrierSlot.Key.ToString(), BarrierSlot.Value.Num());
 			for (const TPair<FName, uint64>& BarrierCaller : BarrierSlot.Value)
 			{
-				LogStr += FString::Printf(TEXT("\t\t\t%s=%lu\n"), *BarrierCaller.Key.ToString(), BarrierCaller.Value);
+				LogStr += FString::Printf(TEXT("\t\t\t%s=%llu\n"), *BarrierCaller.Key.ToString(), BarrierCaller.Value);
 			}
 		}
 	}

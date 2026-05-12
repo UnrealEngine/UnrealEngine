@@ -596,7 +596,7 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 				else
 				{
 					USD_LOG_WARNING(
-						TEXT("Prim '%s' with schema '%s' has empty primvar '%s' which does not match the number of instances (%d).")
+						TEXT("Prim '%s' with schema '%s' has empty primvar '%s' which does not match the number of instances (%zu).")
 						, *UsdToUnreal::ConvertPath(Prim.GetPath())
 						, *UsdToUnreal::ConvertToken(UnrealIdentifiers::NaniteAssemblySkelBindingAPI)
 						, *UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJoints)
@@ -642,7 +642,7 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 					{
 						USD_LOG_WARNING(
 							TEXT("Element size (%d) for Nanite assembly pointinstancer primvar '%s.%s' is invalid for the "
-							     "number of bindings (%d) compared to the number of point instances (%d)")
+							     "number of bindings (%d) compared to the number of point instances (%zu)")
 							, ElementSize
 							, *UsdToUnreal::ConvertPath(Prim.GetPath())
 							, *UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJoints)

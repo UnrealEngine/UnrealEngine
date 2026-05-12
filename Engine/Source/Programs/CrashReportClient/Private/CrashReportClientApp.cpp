@@ -1146,7 +1146,7 @@ static void HandleAbnormalShutdown(FSharedCrashContext& CrashContext, uint64 Pro
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 	// create a temporary crash directory
-	const FString TempCrashDirectory = FPlatformProcess::UserTempDir() / FString::Printf(TEXT("UECrashContext-%d"), ProcessID);
+	const FString TempCrashDirectory = FPlatformProcess::UserTempDir() / FString::Printf(TEXT("UECrashContext-%lld"), ProcessID);
 	FCString::Strcpy(CrashContext.CrashFilesDirectory, *TempCrashDirectory);
 
 	if (PlatformFile.CreateDirectory(CrashContext.CrashFilesDirectory))

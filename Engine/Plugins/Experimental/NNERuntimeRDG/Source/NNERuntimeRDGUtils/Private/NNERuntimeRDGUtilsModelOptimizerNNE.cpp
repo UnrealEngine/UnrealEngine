@@ -283,7 +283,7 @@ namespace ModelOptimizerNNEHelper
 		uint32 ExpectedDataSize = TensorShape.Volume() * UE::NNE::GetTensorDataTypeSizeInBytes(DataType);
 		if (ExpectedDataSize != DataView.NumBytes())
 		{
-			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Tensor data size %i doesn't match expected data size %i", 
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Tensor data size %zu doesn't match expected data size %i",
 				   					DataView.NumBytes(), ExpectedDataSize);
 			return false;
 		}

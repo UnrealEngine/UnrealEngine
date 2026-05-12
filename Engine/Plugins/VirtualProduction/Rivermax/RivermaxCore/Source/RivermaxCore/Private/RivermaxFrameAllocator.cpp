@@ -78,7 +78,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemAddressReserve(&CudaBaseAddress, TotalCudaAllocSize, Granularity, InitialAddress, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOGF(LogRivermax, Warning, "Can't allocate GPUMemory. Failed to reserve memory for %d bytes. Status: %d", TotalCudaAllocSize, Status);
+			UE_LOGF(LogRivermax, Warning, "Can't allocate GPUMemory. Failed to reserve memory for %zu bytes. Status: %d", TotalCudaAllocSize, Status);
 			return false;
 		}
 

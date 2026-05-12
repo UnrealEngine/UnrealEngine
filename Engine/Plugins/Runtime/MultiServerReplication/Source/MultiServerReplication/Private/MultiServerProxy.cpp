@@ -2014,7 +2014,7 @@ void UProxyNetDriver::FinalizePlayerControllerReassignment(UNetConnection* Proxy
 	// Perform any logic that depends on the order that the proxy receives reassigned game and no pawn player controllers, or having received
 	// both controllers.
 
-	UE_LOGF(LogNetProxy, Log, "Finalizing reassignment of primary player from route %d, with player %ls, to route %d and player %ls.",
+	UE_LOGF(LogNetProxy, Log, "Finalizing reassignment of primary player from route %lld, with player %ls, to route %lld and player %ls.",
 		   Reassignment.PreviousClientHandshakeId,
 		   *Reassignment.PreviousPrimaryPlayer->GetName(),
 		   Reassignment.ClientHandshakeId,

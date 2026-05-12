@@ -569,11 +569,11 @@ FGPUScene::FGPUScene(FScene &InScene)
 		if (InstancePayloadDataSizeReserveUnclamped  >= uint64(MaxPayloadBufferSizeInFloat4))
 		{
 			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("GPU-Scene Payload data overflow detected, reduce instance count and/or e.g, use of custom data to avoid rendering artifacts and potentially crashes (depending on the use of payload data)"))));
-			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Buffer size requested %dM, max instance buffer size (in float4s): %dM"), uint32(InstancePayloadDataSizeReserveUnclamped >> 20), MaxPayloadBufferSizeInFloat4 >> 20)));
+			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Buffer size requested %dM, max instance buffer size (in float4s): %lldM"), uint32(InstancePayloadDataSizeReserveUnclamped >> 20), MaxPayloadBufferSizeInFloat4 >> 20)));
 			if (!bLoggedPayloadBufferOverflow )
 			{
 				UE_LOGF(LogRenderer, Warning, "GPU-Scene Payload data overflow detected, reduce instance count and/or e.g, use of custom data to avoid rendering artifacts and potentially crashes (depending on the use of payload data).\n"
-					" Attempted allocation (POT) %dM, instance buffer size: %dM", uint32(InstancePayloadDataSizeReserveUnclamped >> 20),  MaxPayloadBufferSizeInFloat4 >> 20);
+					" Attempted allocation (POT) %dM, instance buffer size: %lldM", uint32(InstancePayloadDataSizeReserveUnclamped >> 20),  MaxPayloadBufferSizeInFloat4 >> 20);
 				bLoggedPayloadBufferOverflow = true;
 			}
 		}

@@ -103,7 +103,7 @@ namespace UE::Learning::SharedMemoryTraining
 
 			if (NetworkData.Num() != OutNetwork.GetSnapshotByteNum())
 			{
-				UE_LOGF(LogLearning, Error, "Error receiving network. Incorrect buffer size. Buffer is %i bytes, expected %i.", NetworkData.Num(), OutNetwork.GetSnapshotByteNum());
+				UE_LOGF(LogLearning, Error, "Error receiving network. Incorrect buffer size. Buffer is %lli bytes, expected %i.", NetworkData.Num(), OutNetwork.GetSnapshotByteNum());
 				bSuccess = false;
 			}
 			else
@@ -178,7 +178,7 @@ namespace UE::Learning::SharedMemoryTraining
 			FScopeNullableReadLock ScopeLock(NetworkLock);
 			if (NetworkData.Num() != Network.GetSnapshotByteNum())
 			{
-				UE_LOGF(LogLearning, Error, "Error sending network. Incorrect buffer size. Buffer is %i bytes, expected %i.", NetworkData.Num(), Network.GetSnapshotByteNum());
+				UE_LOGF(LogLearning, Error, "Error sending network. Incorrect buffer size. Buffer is %lli bytes, expected %i.", NetworkData.Num(), Network.GetSnapshotByteNum());
 				bSuccess = false;
 			}
 			else

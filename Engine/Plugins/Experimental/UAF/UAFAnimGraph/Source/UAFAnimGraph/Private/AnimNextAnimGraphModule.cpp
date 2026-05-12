@@ -363,7 +363,7 @@ void FAnimNextAnimGraphModule::ListNodeTemplates(const TArray<FString>& Args)
 	const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
 
 	UE_LOGF(LogAnimation, Log, "===== UAF Node Templates =====");
-	UE_LOGF(LogAnimation, Log, "Template Buffer Size: %u bytes", NodeTemplateRegistry.TemplateBuffer.GetAllocatedSize());
+	UE_LOGF(LogAnimation, Log, "Template Buffer Size: %zu bytes", NodeTemplateRegistry.TemplateBuffer.GetAllocatedSize());
 
 	for (auto It = NodeTemplateRegistry.TemplateUIDToHandleMap.CreateConstIterator(); It; ++It)
 	{

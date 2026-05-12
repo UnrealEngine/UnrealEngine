@@ -30,7 +30,7 @@ void FAppleContactManager::RequestContactAccess()
 		{
 			const char* DomainCString = [Error.domain UTF8String];
 			
-			UE_LOGF(LogAppleContactManager, Error, "Couldn't get access to contacts due to NSError %s:%d", DomainCString, Error.code)
+			UE_LOGF(LogAppleContactManager, Error, "Couldn't get access to contacts due to NSError %s:%lld", DomainCString, Error.code)
 		}
 		
 		OnContactsPermissionChanged.Broadcast(static_cast<bool>(Granted));       
@@ -127,7 +127,7 @@ TArray<FAppleContactManager::FAppleContact> FAppleContactManager::GetAllContacts
 		const char* ErrorDomain = [Error.domain UTF8String];
 		
 		UE_LOGF(LogAppleContactManager, Error, 
-			   "Couldn't fetch contacts! NSError domain %s, code %d", ErrorDomain, Error.code);
+			   "Couldn't fetch contacts! NSError domain %s, code %lld", ErrorDomain, Error.code);
 	}
 	
 	return ReturnValue;

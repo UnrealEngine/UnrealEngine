@@ -102,7 +102,7 @@ static bool _StartBackgroundPlasticShell(const FString& InPathToPlasticBinary, c
 	else
 	{
 		const double ElapsedTime = (FPlatformTime::Seconds() - StartTimestamp);
-		UE_LOGF(LogSourceControl, Verbose, "_StartBackgroundPlasticShell: '%ls %ls' ok (in %.3lfs, handle %d)", *InPathToPlasticBinary, *FullCommand, ElapsedTime, ShellProcessHandle.Get());
+		UE_LOGF(LogSourceControl, Verbose, "_StartBackgroundPlasticShell: '%ls %ls' ok (in %.3lfs, handle %lld)", *InPathToPlasticBinary, *FullCommand, ElapsedTime, uint64(ShellProcessHandle.Get()));
 		ShellCommandCounter = 0;
 		ShellCumulatedTime = ElapsedTime;
 	}
@@ -315,7 +315,7 @@ static bool _RunCommandInternal(const FString& InCommand, const TArray<FString>&
 	}
 
 	ShellCumulatedTime += ElapsedTime;
-	UE_LOGF(LogSourceControl, Verbose, "RunCommand: cumulated time spent in shell: %.3lfs (count %d)", ShellCumulatedTime, ShellCommandCounter);
+	UE_LOGF(LogSourceControl, Verbose, "RunCommand: cumulated time spent in shell: %.3lfs (count %zu)", ShellCumulatedTime, ShellCommandCounter);
 
 	return bResult;
 }

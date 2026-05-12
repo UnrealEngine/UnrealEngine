@@ -279,7 +279,7 @@ namespace UE::RivermaxMedia
 			if (Sample->GetReceptionState() != IRivermaxVideoSample::ESampleState::Idle)
 			{
 				const TCHAR*& SampleStateString = FRivermaxMediaTextureSample::SampleStateToStringRef(Sample->GetReceptionState());
-				UE_LOGF(LogRivermaxMedia, Warning, "The sample hasn't completed it's cycle. The frame number of the incomplete Sample: %u Frame Number of the sample about to be received: %u, State: %ls", Sample->GetFrameNumber(), FrameInfo.FrameNumber, SampleStateString);
+				UE_LOGF(LogRivermaxMedia, Warning, "The sample hasn't completed it's cycle. The frame number of the incomplete Sample: %llu Frame Number of the sample about to be received: %u, State: %ls", Sample->GetFrameNumber(), FrameInfo.FrameNumber, SampleStateString);
 			}
 
 			// With Unreal as the sender the receiver shouldn't be in situations where it receives the same number twice in a row. However it might be different with other devices.
@@ -318,7 +318,7 @@ namespace UE::RivermaxMedia
 		TSharedPtr<FRivermaxMediaTextureSample> Sample = StaticCastSharedPtr<FRivermaxMediaTextureSample>(InReceivedVideoFrame);
 		check(Sample.IsValid());
 
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::OnVideoFrameReceived %u"), (Sample->GetFrameNumber())));
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::OnVideoFrameReceived %llu"), (Sample->GetFrameNumber())));
 		if (!IS_FRAMELOCKED())
 		{
 			Samples->AddVideo(Sample.ToSharedRef());
@@ -556,7 +556,7 @@ namespace UE::RivermaxMedia
 		// Player renders into an intermediate render target that is then used to be converted into the right color encoding if needed.
 		InDestinationTexture = ProxySampleDummy->GetTexture();
 		TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxPlayerLateUpdate);
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::StartingRender %u"), (GFrameCounterRenderThread)));
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::StartingRender %llu"), (GFrameCounterRenderThread)));
 
 		// Sanity check to make sure that we are not rendering this sample twice per frame.
 		check(LastEngineRTFrameThatUpdatedJustInTime != GFrameCounterRenderThread);
@@ -577,7 +577,7 @@ namespace UE::RivermaxMedia
 
 		if (!InDestinationTexture.IsValid())
 		{
-			UE_LOGF(LogRivermaxMedia, Warning, "Couldn't find texture to render into for sample %u.", SamplePtr->GetFrameNumber());
+			UE_LOGF(LogRivermaxMedia, Warning, "Couldn't find texture to render into for sample %llu.", SamplePtr->GetFrameNumber());
 			return false;
 		}
 
@@ -586,12 +586,12 @@ namespace UE::RivermaxMedia
 		{
 			if (IS_FRAMELOCKED())
 			{
-				UE_LOGF(LogRivermaxMedia, Warning, "Framelocked sample %u was still rendering when we expected to reuse its location.", SamplePtr->GetFrameNumber());
+				UE_LOGF(LogRivermaxMedia, Warning, "Framelocked sample %llu was still rendering when we expected to reuse its location.", SamplePtr->GetFrameNumber());
 				return false;
 			}
 			else
 			{
-				UE_LOGF(LogRivermaxMedia, Verbose, "Sample %u was either already rendered or is already being rendered.", SamplePtr->GetFrameNumber());
+				UE_LOGF(LogRivermaxMedia, Verbose, "Sample %llu was either already rendered or is already being rendered.", SamplePtr->GetFrameNumber());
 				return false;
 			}
 		}
@@ -831,7 +831,7 @@ namespace UE::RivermaxMedia
 			{
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, RivermaxMedia_SampleUsageFence, "RivermaxMedia_SampleUsageFence");
 
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::ReleasingSample %u"), (SamplePtr->GetFrameNumber())));
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::ReleasingSample %llu"), (SamplePtr->GetFrameNumber())));
 
 				// Write a fence in the post sample usage pass to be able to know when we can reuse it
 				RHICmdList.WriteGPUFence(SamplePtr->SampleConversionFence);
@@ -875,7 +875,7 @@ namespace UE::RivermaxMedia
 			return;
 		}
 
-		UE_LOGF(LogRivermaxMedia, Warning, "Issue receiving frame number %u.", Sample->GetFrameNumber());
+		UE_LOGF(LogRivermaxMedia, Warning, "Issue receiving frame number %llu.", Sample->GetFrameNumber());
 		if (Sample->IsBeingRendered())
 		{
 			Sample->SetReceptionState(IRivermaxSample::ESampleState::ReceptionError);
@@ -950,7 +950,7 @@ namespace UE::RivermaxMedia
 			{
 				if (((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds))
 				{
-					UE_LOGF(LogRivermaxMedia, Error, "Timed out waiting for frame %u.", AwaitingFrameNumber);
+					UE_LOGF(LogRivermaxMedia, Error, "Timed out waiting for frame %llu.", AwaitingFrameNumber);
 					return false;
 				}
 			}
@@ -967,7 +967,7 @@ namespace UE::RivermaxMedia
 
 		OutConverterSetup.PreConvertFunc = [SamplePtr = Sample, NextFrameExpectations, this](const FRDGBuilder& GraphBuilder)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::01_PreConvertFunction %u"), NextFrameExpectations));
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::01_PreConvertFunction %llu"), NextFrameExpectations));
 
 				SamplePtr->SetAwaitingForGPUTransfer(true);
 
@@ -988,7 +988,7 @@ namespace UE::RivermaxMedia
 								--TasksInFlight;
 							};
 							TRACE_CPUPROFILER_EVENT_SCOPE(RmaxWaitAndCopyPixels);
-							TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::WaitAndCopyPixels %u"), (NextFrameExpectations)));
+							TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::WaitAndCopyPixels %llu"), (NextFrameExpectations)));
 
 							// Indicates if we sample reception started on the input thread.
 							bool bStreamReceptionStarted = true;
@@ -1011,7 +1011,7 @@ namespace UE::RivermaxMedia
 								{
 									if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 									{
-										UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for frame #%u to start being received.", NextFrameExpectations);
+										UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for frame #%llu to start being received.", NextFrameExpectations);
 										bStreamReceptionStarted = false;
 										break;
 									}
@@ -1024,13 +1024,13 @@ namespace UE::RivermaxMedia
 
 							if (SamplePtr->GetFrameNumber() != NextFrameExpectations)
 							{
-								UE_LOGF(LogRivermaxMedia, Warning, "Rendering unexpected frame %u, when frame %u was expected.", SamplePtr->GetFrameNumber(), NextFrameExpectations);
+								UE_LOGF(LogRivermaxMedia, Warning, "Rendering unexpected frame %llu, when frame %llu was expected.", SamplePtr->GetFrameNumber(), NextFrameExpectations);
 							}
 
 							// In case reception failed mid way.
 							if (!bStreamReceptionStarted || SamplePtr->GetReceptionState() == IRivermaxSample::ESampleState::ReceptionError)
 							{
-								UE_LOGF(LogRivermaxMedia, Warning, "Incomplete or failed pixels will be rendered for frame %u", NextFrameExpectations);
+								UE_LOGF(LogRivermaxMedia, Warning, "Incomplete or failed pixels will be rendered for frame %llu", NextFrameExpectations);
 							}
 
 							// Set this for debugging purposes to know exactly when this sample is shifted to rendering state.
@@ -1055,7 +1055,7 @@ namespace UE::RivermaxMedia
 							};
 
 							TRACE_CPUPROFILER_EVENT_SCOPE(RmaxWaitSampleReceptionGPUDirect);
-							TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::02_WaitSampleReceivedGpuDirect %u"), (NextFrameExpectations)));
+							TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::02_WaitSampleReceivedGpuDirect %llu"), (NextFrameExpectations)));
 
 							double StartTime = FPlatformTime::Seconds();
 							// In frame locked mode the packets potentially haven't started being received yet. 
@@ -1074,7 +1074,7 @@ namespace UE::RivermaxMedia
 								{
 									if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 									{
-										UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for frame #%u to start being received.", NextFrameExpectations);
+										UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for frame #%llu to start being received.", NextFrameExpectations);
 										break;
 									}
 
@@ -1089,13 +1089,13 @@ namespace UE::RivermaxMedia
 								double Elapsed = FPlatformTime::Seconds() - StartTime;
 								const TCHAR*& SampleStateString = FRivermaxMediaTextureSample::SampleStateToStringRef(SamplePtr->GetReceptionState());
 
-								UE_LOGF(LogRivermaxMedia, Warning, "1. Rendering unexpected frame %u, when frame %u was expected. Elapsed wait time %f. State: %ls", SamplePtr->GetFrameNumber(), NextFrameExpectations, Elapsed, SampleStateString);
+								UE_LOGF(LogRivermaxMedia, Warning, "1. Rendering unexpected frame %llu, when frame %llu was expected. Elapsed wait time %f. State: %ls", SamplePtr->GetFrameNumber(), NextFrameExpectations, Elapsed, SampleStateString);
 							}
 
 							// In case reception failed mid way.
 							if (SamplePtr->GetReceptionState() == IRivermaxSample::ESampleState::ReceptionError)
 							{
-								UE_LOGF(LogRivermaxMedia, Warning, "Incomplete or failed pixels will be rendered for frame %u", NextFrameExpectations);
+								UE_LOGF(LogRivermaxMedia, Warning, "Incomplete or failed pixels will be rendered for frame %llu", NextFrameExpectations);
 							}
 
 							// Set this for debugging purposes to know exactly when this sample is shifted to rendering state.
@@ -1124,7 +1124,7 @@ namespace UE::RivermaxMedia
 								return Sample->IsAwaitingForGPUTransfer() == false;
 							};
 
-						TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::04_WaitForUploadToFinish %u"), (NextFrameExpectations)));
+						TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::04_WaitForUploadToFinish %llu"), (NextFrameExpectations)));
 
 						// Set timeout to 10 seconds which should be enough to make sure that the frame is received or errors out.
 						const double TimeoutSeconds = 10.;
@@ -1132,7 +1132,7 @@ namespace UE::RivermaxMedia
 
 						if (SamplePtr->GetFrameNumber() != NextFrameExpectations)
 						{
-							UE_LOGF(LogRivermaxMedia, Warning, "2. Rendering unexpected frame %u, when frame %u was expected.", SamplePtr->GetFrameNumber(), NextFrameExpectations);
+							UE_LOGF(LogRivermaxMedia, Warning, "2. Rendering unexpected frame %llu, when frame %llu was expected.", SamplePtr->GetFrameNumber(), NextFrameExpectations);
 						}
 
 					}

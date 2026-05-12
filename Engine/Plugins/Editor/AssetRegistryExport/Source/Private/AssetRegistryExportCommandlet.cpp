@@ -651,7 +651,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 					uint64 blah = 0;
 					AD->GetTagValue(UE::AssetRegistry::Stage_ChunkCompressedSizeFName, blah);
 
-					UE_LOGF(LogAssetRegistryExport, Warning, "......Package has %ls %d", *AD->AssetName.ToString(), blah);
+					UE_LOGF(LogAssetRegistryExport, Warning, "......Package has %ls %lld", *AD->AssetName.ToString(), blah);
 
 				}
 

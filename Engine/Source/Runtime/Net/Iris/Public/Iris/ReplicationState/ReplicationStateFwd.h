@@ -65,7 +65,7 @@ inline void FReplicationStateHeaderAccessor::SetNetHandleId(FReplicationStateHea
 	const uint64 Id = NetHandle.GetId();
 
 	static constexpr uint64 LargestId = UE::Net::LargestBitValueForBits(FNetHandle::IdBits);
-	ensureMsgf(static_cast<uint64>(Id) < LargestId, TEXT("Setting a NetHandle identifier %llu that cannot be packed into %d bits (largest value of %llu)."), Id, FNetHandle::IdBits, LargestId);
+	ensureMsgf(static_cast<uint64>(Id) < LargestId, TEXT("Setting a NetHandle identifier %llu that cannot be packed into %lld bits (largest value of %llu)."), Id, FNetHandle::IdBits, LargestId);
 
 	Header.NetHandleId = Id;
 }

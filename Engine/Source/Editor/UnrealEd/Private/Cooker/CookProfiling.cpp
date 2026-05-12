@@ -506,7 +506,7 @@ namespace DetailedCookStats
 			UE_LOGF(LogCookStats, Display, "----------------------------------  ----------------  ---------------------  ------------  ------------");
 			for (const FDerivedDataCacheResourceStat& Stat : DDCResourceUsageStats)
 			{
-				UE_LOGF(LogCookStats, Display, "%-34ls  %16.2f  %21.2f  %12d  %12.2f",
+				UE_LOGF(LogCookStats, Display, "%-34ls  %16.2f  %21.2f  %12lld  %12.2f",
 					*Stat.AssetType, Stat.LoadTimeSec + Stat.BuildTimeSec, Stat.GameThreadTimeSec,
 					Stat.BuildCount, Stat.LoadSizeMB + Stat.BuildSizeMB);
 			}
@@ -535,7 +535,7 @@ namespace DetailedCookStats
 
 			for (const TPair< FString, FDerivedDataCacheResourceStat>& Stat : DDCStatsPerAssetType)
 			{
-				UE_LOGF(LogCookStats, Display, "%-34ls  %16.2f  %21.2f  %12d  %12.2f",
+				UE_LOGF(LogCookStats, Display, "%-34ls  %16.2f  %21.2f  %12lld  %12.2f",
 					*Stat.Key, Stat.Value.LoadTimeSec + Stat.Value.BuildTimeSec, Stat.Value.GameThreadTimeSec,
 					Stat.Value.BuildCount, Stat.Value.LoadSizeMB + Stat.Value.BuildSizeMB);
 			}

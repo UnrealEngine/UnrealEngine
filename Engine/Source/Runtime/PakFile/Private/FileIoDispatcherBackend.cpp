@@ -1089,7 +1089,7 @@ void FFileIoDispatcherBackend::HandleSignatureError(FIoRequestImpl& DispatcherRe
 			PartIdx++;
 		}
 
-		UE_LOGF(LogIoStore, Warning, "Signature error detected, ChunkId='%ls', Filename='%ls', Offset=%lu",
+		UE_LOGF(LogIoStore, Warning, "Signature error detected, ChunkId='%ls', Filename='%ls', Offset=%llu",
 				*LexToString(DispatcherRequest.ChunkId), *Container.Partitions[PartIdx].Filename, Block.GetOffset());
 
 		SignatureError.ContainerName	= Container.BaseFilePath; 

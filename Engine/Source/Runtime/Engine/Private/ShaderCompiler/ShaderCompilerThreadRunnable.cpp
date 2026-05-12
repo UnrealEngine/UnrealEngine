@@ -1716,7 +1716,7 @@ void FShaderCompileThreadRunnable::UpdateDynamicSCWMemoryBudget(const FShaderCom
 
 		if(MemoryAvailable < MinMemoryAvailable)
 		{
-			UE_LOGF(LogShaderCompilers, Display, "Memory available for shader compilation is low, %dMiB. Shader compilation speed will be slow.", MemoryAvailable / (1024ull * 1024ull));
+			UE_LOGF(LogShaderCompilers, Display, "Memory available for shader compilation is low, %lldMiB. Shader compilation speed will be slow.", MemoryAvailable / (1024ull * 1024ull));
 			MinMemoryAvailable = MemoryAvailable;
 		}
 	}

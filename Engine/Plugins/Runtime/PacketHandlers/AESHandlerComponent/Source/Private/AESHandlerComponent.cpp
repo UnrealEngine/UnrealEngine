@@ -167,7 +167,7 @@ void FAESHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits
 
 		if (bEncryptionEnabled)
 		{
-			UE_LOGF(PacketHandlerLog, VeryVerbose, "AES packet handler sending %ld bits before encryption.", Packet.GetNumBits());
+			UE_LOGF(PacketHandlerLog, VeryVerbose, "AES packet handler sending %lld bits before encryption.", Packet.GetNumBits());
 
 			// Write a termination bit so that the receiving side can calculate the exact number of bits sent.
 			// Same technique used in UNetConnection.
@@ -199,7 +199,7 @@ void FAESHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits
 					return;
 				}
 
-				UE_LOGF(PacketHandlerLog, VeryVerbose, "  AES packet handler sending %d bytes after encryption.", NewPacket.GetNumBytes());
+				UE_LOGF(PacketHandlerLog, VeryVerbose, "  AES packet handler sending %lld bytes after encryption.", NewPacket.GetNumBytes());
 			}
 		}
 		else

@@ -40,7 +40,7 @@ Blobber::BlobCacheEntryPtr Blobber::FindInternal(HashType Hash)
 
 	SCOPE_CYCLE_COUNTER(STAT_Blobber_Find);
 
-	UE_LOGF(LogBlob, VeryVerbose, "Blobber Find_Internal: %#016lx", Hash);
+	UE_LOGF(LogBlob, VeryVerbose, "Blobber Find_Internal: %#016llx", Hash);
 
 	FScopeLock CacheLock(&BlobLookupLock);
 	HashType OrgHash = Hash;
@@ -70,14 +70,14 @@ Blobber::BlobCacheEntryPtr Blobber::FindInternal(HashType Hash)
 			/// then just ignore it ...
 			if (HashIter == HashMappings.end())
 			{
-				UE_LOGF(LogBlob, VeryVerbose, "Blobber Find_Internal: %#016lx => NONE", Hash);
+				UE_LOGF(LogBlob, VeryVerbose, "Blobber Find_Internal: %#016llx => NONE", Hash);
 				return nullptr;
 			}
 
 			/// there's a cyclical Hash link, then ignore it as well
 			if (HashIter->second->Value() == Hash)
 			{
-				UE_LOGF(LogBlob, VeryVerbose, "Blobber Find_Internal: %#016lx => NONE", Hash);
+				UE_LOGF(LogBlob, VeryVerbose, "Blobber Find_Internal: %#016llx => NONE", Hash);
 				return nullptr;
 			}
 
@@ -110,7 +110,7 @@ bool Blobber::IsBlobCached(HashType Hash)
 
 BlobRef Blobber::FindSingle(HashType Hash)
 {
-	UE_LOGF(LogBlob, VeryVerbose, "Blobber Find_Single: %#016lx", Hash);
+	UE_LOGF(LogBlob, VeryVerbose, "Blobber Find_Single: %#016llx", Hash);
 
 	BlobCacheEntryPtr Entry = FindInternal(Hash);
 
@@ -142,7 +142,7 @@ BlobRef Blobber::FindSingle(HashType Hash)
 
 TiledBlobRef Blobber::FindTiled(HashType Hash)
 {
-	UE_LOGF(LogBlob, VeryVerbose, "Blobber Find_Tiled: %#016lx", Hash);
+	UE_LOGF(LogBlob, VeryVerbose, "Blobber Find_Tiled: %#016llx", Hash);
 
 	BlobCacheEntryPtr Entry = FindInternal(Hash);
 
@@ -722,7 +722,7 @@ void Blobber::AddHashMapping(HashType LHS, CHashPtr RHS)
 	if (LHS == RHS->Value())
 		return;
 
-	UE_LOGF(LogBlob, VeryVerbose, "Blobber AddHashMapping: %#016lx => %#016lx", LHS, RHS->Value());
+	UE_LOGF(LogBlob, VeryVerbose, "Blobber AddHashMapping: %#016llx => %#016llx", LHS, RHS->Value());
 
 	auto ExistingMapping = HashMappings.find(RHS->Value());
 
@@ -818,7 +818,7 @@ BlobRef Blobber::AddResult(CHashPtr LHash, BlobRef Result, BlobCacheOptions Opti
 
 BlobRef Blobber::AddResult(CHashPtr LHash, BlobPtr InBlob, BlobCacheOptions Options /* = {} */)
 {
-	UE_LOGF(LogBlob, VeryVerbose, "AddResult: %#016lx => %ls", LHash->Value(), *InBlob->Name());
+	UE_LOGF(LogBlob, VeryVerbose, "AddResult: %#016llx => %ls", LHash->Value(), *InBlob->Name());
 
 	check(LHash && LHash->IsValid());
 	check(InBlob);
@@ -880,7 +880,7 @@ void Blobber::AddBlobEntry(HashType Hash, BlobPtr BlobObj, BlobCacheOptions Opti
 
 void Blobber::RemoveHashMapping(HashType Hash)
 {
-	UE_LOGF(LogBlob, Warning, "Removing incorrect hash mapping: %#016lx", Hash);
+	UE_LOGF(LogBlob, Warning, "Removing incorrect hash mapping: %#016llx", Hash);
 
 	FScopeLock HashLock(&HashMutex);
 
@@ -907,7 +907,7 @@ BlobRef Blobber::AddInternal(BlobPtr BlobObj, BlobCacheOptions Options)
 	CHashPtr Hash = BlobObj->Hash();
 	check(Hash && !Hash->IsNull());
 
-	UE_LOGF(LogBlob, VeryVerbose, "Blobber Add_Internal BlobObj: %#016lx => %ls", Hash->Value(), *BlobObj->Name());
+	UE_LOGF(LogBlob, VeryVerbose, "Blobber Add_Internal BlobObj: %#016llx => %ls", Hash->Value(), *BlobObj->Name());
 
 	BlobRef Existing = Find(Hash->Value());
 

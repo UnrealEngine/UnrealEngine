@@ -46,7 +46,7 @@ void FOpenXRSwapchain::IncrementSwapChainIndex_RHIThread()
 	RHITexture = RHITextureSwapChain[SwapChainIndex];
 	SwapChainIndex_RHIThread = SwapChainIndex;
 	
-	UE_LOGF(LogHMD, VeryVerbose, "FOpenXRSwapchain::IncrementSwapChainIndex_RHIThread() Acquired image %d in swapchain %p metal texture: 0x%x", SwapChainIndex, reinterpret_cast<const void*>(Handle), RHITexture.GetReference()->GetNativeResource());
+	UE_LOGF(LogHMD, VeryVerbose, "FOpenXRSwapchain::IncrementSwapChainIndex_RHIThread() Acquired image %d in swapchain %p metal texture: 0x%llx", SwapChainIndex, reinterpret_cast<const void*>(Handle), RHITexture.GetReference()->GetNativeResource());
 }
 
 void FOpenXRSwapchain::WaitCurrentImage_RHIThread(int64 Timeout)

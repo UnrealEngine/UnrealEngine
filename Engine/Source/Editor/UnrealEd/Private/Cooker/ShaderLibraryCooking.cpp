@@ -626,7 +626,7 @@ void UCookOnTheFlyServer::SaveShaderLibrary(const ITargetPlatform* TargetPlatfor
 	{
 		for (const FString& Item : PlatformSCLCSVPaths)
 		{
-			UE_LOGF(LogCook, Display, "Saved scl.csv %ls for platform %ls, %d bytes", *Item, *TargetPlatform->PlatformName(),
+			UE_LOGF(LogCook, Display, "Saved scl.csv %ls for platform %ls, %lld bytes", *Item, *TargetPlatform->PlatformName(),
 				IFileManager::Get().FileSize(*Item));
 		}
 	}

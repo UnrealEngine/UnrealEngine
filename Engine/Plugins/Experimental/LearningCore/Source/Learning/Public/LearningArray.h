@@ -347,7 +347,7 @@ namespace UE::Learning
 				{
 					checkf(
 						FMath::IsFinite(View.GetData()[Idx]) && View.GetData()[Idx],
-						TEXT("Invalid value %f found at flat array index %lld"), View.GetData()[Idx], Idx);
+						TEXT("Invalid value %f found at flat array index %d"), View.GetData()[Idx], Idx);
 				}
 			}
 		}
@@ -1075,7 +1075,7 @@ namespace UE::Learning
 
 		static inline FString FormatUint64(const TLearningArrayView<1, const uint64> Array, const int32 MaxItemNum = 16)
 		{
-			return Format<uint64>(Array, [](const uint64& Value) { return FString::Printf(TEXT("%ul"), Value); }, MaxItemNum);
+			return Format<uint64>(Array, [](const uint64& Value) { return FString::Printf(TEXT("%llu"), Value); }, MaxItemNum);
 		}
 	}
 }

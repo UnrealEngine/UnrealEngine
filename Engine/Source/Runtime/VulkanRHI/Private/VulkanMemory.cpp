@@ -3043,7 +3043,7 @@ namespace VulkanRHI
 			{
 				DumpMemory();
 				FPlatformMemory::bIsOOM = true;
-				UE_LOGF(LogVulkanRHI, Fatal, "Out Of Memory, trying to allocate %d bytes\n", MemoryReqs.size);
+				UE_LOGF(LogVulkanRHI, Fatal, "Out Of Memory, trying to allocate %lld bytes\n", MemoryReqs.size);
 				return false;
 			}
 		}
@@ -3111,7 +3111,7 @@ namespace VulkanRHI
 			{
 				DumpMemory();
 				FPlatformMemory::bIsOOM = true;
-				UE_LOGF(LogVulkanRHI, Fatal, "Out Of Memory, trying to allocate %d bytes\n", MemoryReqs.size);
+				UE_LOGF(LogVulkanRHI, Fatal, "Out Of Memory, trying to allocate %lld bytes\n", MemoryReqs.size);
 				return false;
 			}
 		}
@@ -3338,7 +3338,7 @@ namespace VulkanRHI
 				for (int32 Index = 0; Index < UsedAllocations.Num(); ++Index)
 				{
 					FVulkanSubresourceAllocator* BA = UsedAllocations[Index];
-					VULKAN_LOGMEMORY(TEXT("%6d 0x%016llx 0x%016llx 0x%06x 0x%08x %6d   %6d        %u/%u"), Index, (void*)BA->Buffer, (void*)BA->MemoryAllocation->GetHandle(), BA->MemoryPropertyFlags, BA->BufferUsageFlags, BA->NumSubAllocations, BA->FreeList.Num(), BA->UsedSize, BA->MaxSize);
+					VULKAN_LOGMEMORY(TEXT("%6d 0x%016llx 0x%016llx 0x%06x 0x%08x %6d   %6d        %llu/%u"), Index, (void*)BA->Buffer, (void*)BA->MemoryAllocation->GetHandle(), BA->MemoryPropertyFlags, BA->BufferUsageFlags, BA->NumSubAllocations, BA->FreeList.Num(), BA->UsedSize, BA->MaxSize);
 
 					if (PoolSizeIndex == (int32)EPoolSizes::SizesCount)
 					{
@@ -3427,7 +3427,7 @@ namespace VulkanRHI
 		{
 			const uint64 FreeMemory = Stat.TotalMemory - FMath::Min<uint64>(Stat.TotalMemory, Stat.UsedBufferMemory + Stat.UsedImageMemory);
 			FString HostString = (Stat.MemoryFlags != 0) ? VK_FLAGS_TO_STRING(VkMemoryPropertyFlags, Stat.MemoryFlags) : TEXT("");
-			VULKAN_LOGMEMORY(TEXT("\t\t%-33s  |%8.2fmb / %8.2fmb / %11.2fmb / %11.2fmb | %10d %10d | %6d %6d %6d | %05x | %s"),
+			VULKAN_LOGMEMORY(TEXT("\t\t%-33s  |%8.2fmb / %8.2fmb / %11.2fmb / %11.2fmb | %10lld %10lld | %6lld %6lld %6lld | %05x | %s"),
 				*Name,
 				Stat.UsedBufferMemory / (1024.f * 1024.f),
 				Stat.UsedImageMemory / (1024.f * 1024.f),

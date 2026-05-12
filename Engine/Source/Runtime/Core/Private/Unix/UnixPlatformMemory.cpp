@@ -419,7 +419,7 @@ static void MarkMappedMemoryMergable(void* Pointer, SIZE_T Size)
 		if (Ret != 0)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Fatal, "madvise(addr=%p, length=%d, advice=MADV_MERGEABLE) failed with errno = %d (%ls)",
+			UE_LOGF(LogHAL, Fatal, "madvise(addr=%p, length=%zu, advice=MADV_MERGEABLE) failed with errno = %d (%ls)",
 				Pointer, Size, ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 			// unreachable
 		}
@@ -762,7 +762,7 @@ static uint32 ReadProcFields(const char *FileName, FProcField *ProcFields, uint3
 			BytesAvailableInChunk += BytesRead;
 
 			uint64 BytesParsed = ParseProcFieldsChunk(Buffer, BytesAvailableInChunk, ProcFields, NumFields, NumFieldsFound);
-			checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %u %u"), BytesParsed, BytesAvailableInChunk);
+			checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %llu %llu"), BytesParsed, BytesAvailableInChunk);
 
 			if (BytesRead < BytesToRead || NumFieldsFound == NumFields)
 			{
@@ -1111,7 +1111,7 @@ bool FUnixPlatformMemory::GetForkedPageAllocationInfo(TArray<FForkedPageAllocati
 		BytesAvailableInChunk += BytesRead;
 
 		uint64 BytesParsed = ParseSMapsPage(Buffer, BytesAvailableInChunk, ParseState, OutPages, SMapsFields, UE_ARRAY_COUNT(SMapsFields));
-		checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %u %u"), BytesParsed, BytesAvailableInChunk);
+		checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %llu %llu"), BytesParsed, BytesAvailableInChunk);
 		if (BytesParsed > BytesAvailableInChunk)
 		{
 			FPlatformMisc::LowLevelOutputDebugString(TEXT("Critical parse fail in ParseSMapsPage"));
@@ -1191,7 +1191,7 @@ FExtendedPlatformMemoryStats FUnixPlatformMemory::GetExtendedStats()
 				BytesAvailableInChunk += BytesRead;
 
 				uint64 BytesParsed = ParseSMapsFileChunk(Buffer, BytesAvailableInChunk, SMapsFields, UE_ARRAY_COUNT(SMapsFields));
-				checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %u %u"), BytesParsed, BytesAvailableInChunk);
+				checkf(BytesParsed <= BytesAvailableInChunk, TEXT("BytesParsed more than BytesAvailableInChunk %llu %llu"), BytesParsed, BytesAvailableInChunk);
 				if (BytesParsed > BytesAvailableInChunk)
 				{
 					FPlatformMisc::LowLevelOutputDebugString(TEXT("Critical parse fail in ParseSMapsPage"));
@@ -1321,7 +1321,7 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 		if (Res != 0)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "ftruncate(fd=%d, size=%d) failed with errno = %d (%ls)", SharedMemoryFd, Size, ErrNo, 
+			UE_LOGF(LogHAL, Warning, "ftruncate(fd=%d, size=%zu) failed with errno = %d (%ls)", SharedMemoryFd, Size, ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 			shm_unlink(NameUTF8.Get());
 			return NULL;
@@ -1344,7 +1344,7 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 	if (Ptr == MAP_FAILED)
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogHAL, Warning, "mmap(addr=NULL, length=%d, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%ls)", Size, MmapProtFlags, SharedMemoryFd, ErrNo, 
+		UE_LOGF(LogHAL, Warning, "mmap(addr=NULL, length=%zu, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%ls)", Size, MmapProtFlags, SharedMemoryFd, ErrNo,
 			StringCast< TCHAR >(strerror(ErrNo)).Get());
 
 		if (bCreate)
@@ -1370,7 +1370,7 @@ bool FUnixPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Mem
 			bAllSucceeded = false;
 
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "munmap(addr=%p, len=%d) failed with errno = %d (%ls)", UnixRegion->GetAddress(), UnixRegion->GetSize(), ErrNo, 
+			UE_LOGF(LogHAL, Warning, "munmap(addr=%p, len=%zu) failed with errno = %d (%ls)", UnixRegion->GetAddress(), UnixRegion->GetSize(), ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 		}
 

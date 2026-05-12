@@ -205,8 +205,8 @@ bool FDataRegistryTransformsTest::RunTest(const FString& InParameters)
 	AverageSoA /= NumToAverage;
 
 
-	AddInfo(FString::Printf(TEXT("Average AoS Duration: %d nanosecs."), AverageAoS));
-	AddInfo(FString::Printf(TEXT("Average SoA Duration: %d nanosecs."), AverageSoA));
+	AddInfo(FString::Printf(TEXT("Average AoS Duration: %lld nanosecs."), AverageAoS));
+	AddInfo(FString::Printf(TEXT("Average SoA Duration: %lld nanosecs."), AverageSoA));
 
 	// Final GC to make sure everything is cleaned up
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);

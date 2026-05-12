@@ -165,11 +165,11 @@ namespace UE::Learning
 			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::OptimizationPlanner::Plan);
 
 			checkf(OptimizationPlannerBuffer.Samples.Num<0>() == SampleInstances.Num(),
-				TEXT("Number of samples in OptimizationPlannerBuffer (%i) must match the number of SampleInstances (%i)."),
+				TEXT("Number of samples in OptimizationPlannerBuffer (%lli) must match the number of SampleInstances (%i)."),
 				OptimizationPlannerBuffer.Samples.Num<0>(), SampleInstances.Num());
 
 			checkf(OptimizationPlannerBuffer.Samples.Num<1>() == InOutActionVectors.Num<0>(),
-				TEXT("Number of steps in OptimizationPlannerBuffer (%i) must match the number of steps in InOutActionVectors (%i)."),
+				TEXT("Number of steps in OptimizationPlannerBuffer (%lli) must match the number of steps in InOutActionVectors (%lli)."),
 				OptimizationPlannerBuffer.Samples.Num<1>(), InOutActionVectors.Num<0>());
 
 			const int32 StepNum = OptimizationPlannerBuffer.Samples.Num<1>();
@@ -248,15 +248,15 @@ namespace UE::Learning
 			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::OptimizationPlanner::PlanWindowed);
 
 			checkf(WindowStepNum <= InOutActionVectors.Num<0>(),
-				TEXT("WindowStepNum (%i) must be less than or equal to the number of steps in the action vectors (%i)"),
+				TEXT("WindowStepNum (%i) must be less than or equal to the number of steps in the action vectors (%lli)"),
 				WindowStepNum, InOutActionVectors.Num<0>());
 
 			checkf(OptimizationPlannerBuffer.Losses.Num() == SampleInstances.Num(),
-				TEXT("Number of samples in OptimizationPlannerBuffer (%i) must match the number of SampleInstances (%i)."),
+				TEXT("Number of samples in OptimizationPlannerBuffer (%lli) must match the number of SampleInstances (%i)."),
 				OptimizationPlannerBuffer.Losses.Num(), SampleInstances.Num());
 
 			checkf(OptimizationPlannerBuffer.Samples.Num<1>() == WindowStepNum,
-				TEXT("Number of steps in OptimizationPlannerBuffer (%i) must match WindowStepNum (%i)."),
+				TEXT("Number of steps in OptimizationPlannerBuffer (%lli) must match WindowStepNum (%i)."),
 				OptimizationPlannerBuffer.Samples.Num<1>(), WindowStepNum);
 
 			check(!SampleInstances.Contains(PlanInstance));

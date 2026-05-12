@@ -298,12 +298,12 @@ bool FDataflowOutput::EvaluateImpl(UE::Dataflow::FContext& Context) const
 		// check if the cache has a valid version
 		if (Context.HasData(CacheKey(), OwningNode->GetTimestamp()))
 		{
-			UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowOutput::EvaluateImpl(): Context has data, NodeTimestamp [%ul], CacheTimestamp [%lu]", OwningNode->GetTimestamp().Value, Context.GetTimestamp(CacheKey()).Value);
+			UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowOutput::EvaluateImpl(): Context has data, NodeTimestamp [%llu], CacheTimestamp [%llu]", OwningNode->GetTimestamp().Value, Context.GetTimestamp(CacheKey()).Value);
 			return true;
 		}
 
 		// if not, add to the callstack and evaluate
-		UE_LOGF(LogChaosDataflow, Verbose, "FDataflowNode::Evaluate(): Node [%ls], Output [%ls], NodeTimestamp [%lu]", *GetOwningNode()->GetName().ToString(), *GetName().ToString(), OwningNode->GetTimestamp().Value);
+		UE_LOGF(LogChaosDataflow, Verbose, "FDataflowNode::Evaluate(): Node [%ls], Output [%ls], NodeTimestamp [%llu]", *GetOwningNode()->GetName().ToString(), *GetName().ToString(), OwningNode->GetTimestamp().Value);
 
 		UE::Dataflow::FContextScopedCallstack Callstack(Context, this);
 		OwningNode->Evaluate(Context, this);

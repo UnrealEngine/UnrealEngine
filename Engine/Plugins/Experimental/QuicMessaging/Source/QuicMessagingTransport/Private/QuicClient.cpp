@@ -476,7 +476,7 @@ void FQuicClient::OnConnectionShutdownByPeer(QUIC_UINT62 ErrorCode)
 	bTransportClosed = true;
 
 	UE_LOGF(LogQuicMessagingTransport, Verbose,
-		"[QuicClient] Connection end (by peer). Server: %ls / Error code: %d.",
+		"[QuicClient] Connection end (by peer). Server: %ls / Error code: %lld.",
 		*Endpoint.ToString(), ErrorCode);
 }
 
@@ -527,7 +527,7 @@ void FQuicClient::OnConnectionPeerStreamStarted(HQUIC Stream)
 	}
 
 	UE_LOGF(LogQuicMessagingTransport, VeryVerbose,
-		"[QuicClient] Peer stream started. Server: %ls / StreamId: %d.",
+		"[QuicClient] Peer stream started. Server: %ls / StreamId: %lld.",
 		*Endpoint.ToString(), StreamId);
 }
 
@@ -630,7 +630,7 @@ bool FQuicClient::ReceiveFromStream(const FInboundQuicBuffer& QuicBuffer)
 	if (!Buffer)
 	{
 		UE_LOGF(LogQuicMessagingTransport, Error,
-			"[QuicClient] Invalid inbound buffer in ReceiveFromStream %d.",
+			"[QuicClient] Invalid inbound buffer in ReceiveFromStream %lld.",
 			QuicBuffer.StreamId);
 
 		return false;
@@ -696,7 +696,7 @@ void FQuicClient::ReachedEndOfStream(const FInboundQuicBuffer& QuicBuffer)
 	if (InboundData->Num() < static_cast<int32>(MessageHeader.SerializedMessageSize))
 	{
 		UE_LOGF(LogQuicMessagingTransport, Error,
-			"[QuicClient] Transmitted message size smaller than expected %d / %d / %d.",
+			"[QuicClient] Transmitted message size smaller than expected %lld / %d / %d.",
 			QuicBuffer.StreamId, InboundData->Num(), MessageHeader.SerializedMessageSize);
 
 		return;

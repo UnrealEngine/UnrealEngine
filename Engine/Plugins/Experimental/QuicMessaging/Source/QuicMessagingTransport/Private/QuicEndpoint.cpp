@@ -155,7 +155,7 @@ void FQuicEndpoint::OnStreamReceive(const HQUIC Stream,
 		if (BufferLength < 1)
 		{
 			UE_LOGF(LogTemp, Warning,
-				"[QuicEndpoint] BufferLength less than 1 on streamId %d.", StreamId);
+				"[QuicEndpoint] BufferLength less than 1 on streamId %lld.", StreamId);
 
 			continue;
 		}

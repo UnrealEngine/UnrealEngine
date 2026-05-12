@@ -1085,7 +1085,7 @@ namespace BlackmagicDesign
 			check(!FrameReadyToWrite.empty());
 			if (FrameReadyToWrite.size() < 3)
 			{
-				UE_LOGF(LogBlackmagicCore, Error,"Can't initiate PreRoll. Need at least 3 frames and only '%d' are available.", FrameReadyToWrite.size());
+				UE_LOGF(LogBlackmagicCore, Error,"Can't initiate PreRoll. Need at least 3 frames and only '%zu' are available.", FrameReadyToWrite.size());
 				return false;
 			}
 
@@ -1647,7 +1647,7 @@ namespace BlackmagicDesign
 						++LostFrameCounter;
 						if (ChannelOptions.bLogDropFrames)
 						{
-							UE_LOGF(LogBlackmagicCore, Warning,"Could not find frame. id %d, total flight %d, available %d", InFrame.FrameIdentifier, InFlightFrames.load(), FrameReadyToWrite.size());
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not find frame. id %d, total flight %d, available %zu", InFrame.FrameIdentifier, InFlightFrames.load(), FrameReadyToWrite.size());
 						}
 
 						return nullptr;
@@ -1683,7 +1683,7 @@ namespace BlackmagicDesign
 			std::lock_guard<std::mutex> Lock(FrameLock);
 			if (IsFrameReadyToBeRead(InFrame))
 			{
-				UE_LOGF(LogBlackmagicCore, Verbose, "Pushing frame %d, FrameReadyToWriteSize = %d", InFrame->FrameIdentifier, FrameReadyToWrite.size());
+				UE_LOGF(LogBlackmagicCore, Verbose, "Pushing frame %d, FrameReadyToWriteSize = %zu", InFrame->FrameIdentifier, FrameReadyToWrite.size());
 				auto FoundItt = std::find(std::begin(FrameReadyToWrite), std::end(FrameReadyToWrite), InFrame);
 				if (FoundItt != std::end(FrameReadyToWrite))
 				{

@@ -72,7 +72,7 @@ void UXRVisualizationFunctionLibrary::RenderHMD(const FXRHMDData& XRHMDData)
 	UStaticMesh* MeshToUse = LocalLoadHelper->GenericHMD;
 	FTransform WorldTransform(XRHMDData.Rotation, XRHMDData.Position);
 
-	FName ActorName(*FString::Printf(TEXT("XR_%s_%x"), *XRHMDData.DeviceName.ToString(), (PTRINT)&XRHMDData));
+	FName ActorName(*FString::Printf(TEXT("XR_%s_%llx"), *XRHMDData.DeviceName.ToString(), (PTRINT)&XRHMDData));
 
 	//now render at the proper transform
 	if (MeshToUse != nullptr)
@@ -154,7 +154,7 @@ void UXRVisualizationFunctionLibrary::RenderHandTracking(const FXRHandTrackingSt
 			{
 				bLocalRender = true;
 
-				FName ActorName(*FString::Printf(TEXT("XR_hand_mesh_%s_%x_%d"), *XRHandTrackingState.DeviceName.ToString(), (PTRINT)&XRHandTrackingState, HandIndex));
+				FName ActorName(*FString::Printf(TEXT("XR_hand_mesh_%s_%llx_%d"), *XRHandTrackingState.DeviceName.ToString(), (PTRINT)&XRHandTrackingState, HandIndex));
 				ULevel* CurrentLevel = GWorld->GetCurrentLevel();
 
 				AActor* FoundActor = FindObjectFast<AActor>(CurrentLevel, ActorName, EFindObjectFlags::ExactClass);

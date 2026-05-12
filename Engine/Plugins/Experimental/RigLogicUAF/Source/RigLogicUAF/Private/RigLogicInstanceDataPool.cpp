@@ -83,7 +83,7 @@ namespace UE::UAF
 				const TArray<TSharedPtr<FRigLogicInstanceData>>& InstanceDataArray = Iterator->Value;
 				for (int32 i = 0; i < InstanceDataArray.Num(); ++i)
 				{
-					UE_LOGF(LogRigLogicUAF, Display, "      + InstanceData %i (0x%d):", i, InstanceDataArray[i].Get());
+					UE_LOGF(LogRigLogicUAF, Display, "      + InstanceData %i (0x%lld):", i, InstanceDataArray[i].Get());
 				}
 			}
 			else

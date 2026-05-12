@@ -542,7 +542,7 @@ FString FText3DFontFaceCache::ToDebugString() const
 	}
 
 	const FT_Face Face = FontFace->GetFace();
-	return FString::Printf(TEXT("Cached Font Face Family=%s Style=%s Index=%i Hash=%u Meshes=%i Usage=%i")
+	return FString::Printf(TEXT("Cached Font Face Family=%s Style=%s Index=%li Hash=%u Meshes=%i Usage=%i")
 		, Face->family_name ? *FString(Face->family_name) : TEXT("(invalid)")
 		, Face->style_name ? *FString(Face->style_name) : TEXT("(invalid)")
 		, Face->face_index

@@ -955,7 +955,7 @@ bool UIpNetDriver::InitBase( bool bInitAsClient, FNetworkNotify* InNotify, const
 
 			RecvMultiState->CountBytes(MemArc);
 
-			UE_LOGF(LogNet, Log, "NetDriver RecvMulti state size: %i, Retrieve Timestamps: %i", MemArc.GetMax(),
+			UE_LOGF(LogNet, Log, "NetDriver RecvMulti state size: %zu, Retrieve Timestamps: %i", MemArc.GetMax(),
 					(uint32)bRetrieveTimestamps);
 		}
 		else

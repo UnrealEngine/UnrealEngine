@@ -220,7 +220,7 @@ void FSessionMessageRouter::OnMultiplayerSubscriptionLost()
 
 void FSessionMessageRouter::OnMultiplayerSessionChanged(const XblMultiplayerSessionChangeEventArgs& EventArgs)
 {
-	UE_LOG_ONLINE(Log, TEXT("FSessionMessageRouter::OnMultiplayerSessionChanged - Session: %hs, Branch: %hs, ChangeNumber: %u"), EventArgs.SessionReference.SessionName, EventArgs.Branch, EventArgs.ChangeNumber);
+	UE_LOG_ONLINE(Log, TEXT("FSessionMessageRouter::OnMultiplayerSessionChanged - Session: %hs, Branch: %hs, ChangeNumber: %llu"), EventArgs.SessionReference.SessionName, EventArgs.Branch, EventArgs.ChangeNumber);
 
 	// If there are multiple local users, we'll get multiple events for each session change. Only process the
 	// event if we haven't seen this change yet.

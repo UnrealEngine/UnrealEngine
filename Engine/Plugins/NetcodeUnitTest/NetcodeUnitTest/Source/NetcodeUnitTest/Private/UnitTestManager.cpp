@@ -861,11 +861,11 @@ void UUnitTestManager::DumpStatus(bool bForce/*=false*/)
 		{
 			TotalMemoryUsage += CurUnitTest->CurrentMemoryUsage;
 
-			STATUS_LOG(, TEXT("     - (%s) %s (Memory usage: %uMB)"), *CurUnitTest->GetUnitTestType(), *CurUnitTest->GetUnitTestName(),
+			STATUS_LOG(, TEXT("     - (%s) %s (Memory usage: %lluMB)"), *CurUnitTest->GetUnitTestType(), *CurUnitTest->GetUnitTestName(),
 					(CurUnitTest->CurrentMemoryUsage / 1048576));
 		}
 
-		STATUS_LOG(, TEXT("- Total unit test memory usage: %uMB"), (TotalMemoryUsage / 1048576));
+		STATUS_LOG(, TEXT("- Total unit test memory usage: %zuMB"), (TotalMemoryUsage / 1048576));
 
 		STATUS_LOG(, TEXT("- Number of pending unit tests: %i"), PendingUnitTests.Num());
 

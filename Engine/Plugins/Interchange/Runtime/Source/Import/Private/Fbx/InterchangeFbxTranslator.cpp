@@ -457,7 +457,7 @@ void UInterchangeFbxTranslator::ReleaseSource()
 		ElapsedSeconds = FPlatformTime::ToSeconds64(MeshPayloadTime);
 		ElapsedMin = int(ElapsedSeconds / 60.0);
 		ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-		UE_LOGF(LogInterchangeImport, Log, "MeshPayload (%ls) of %ls, [%d %d %d], in [%d min %.3f s]", FbxParser.GetName(), *FileName, MeshMeshCount, MeshTriangleCount, MeshVertexCount, ElapsedMin, ElapsedSeconds);
+		UE_LOGF(LogInterchangeImport, Log, "MeshPayload (%ls) of %ls, [%lld %lld %lld], in [%d min %.3f s]", FbxParser.GetName(), *FileName, MeshMeshCount, MeshTriangleCount, MeshVertexCount, ElapsedMin, ElapsedSeconds);
 	}
 
 	FbxParser.ReleaseResources();

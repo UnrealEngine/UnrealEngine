@@ -1011,7 +1011,7 @@ namespace Metasound
 					}
 					else 
 					{
-						UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %d due to multiple cue points in same render block", *CuePoint->Label, CuePoint->FramePosition);
+						UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %lld due to multiple cue points in same render block", *CuePoint->Label, CuePoint->FramePosition);
 					}
 				}
 			}
@@ -1036,7 +1036,7 @@ namespace Metasound
 				{
 					const FSoundWaveCuePoint& CuePoint = SortedCuePoints[i];
 
-					UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %d due to multiple cue points in same render block", *CuePoint.Label, CuePoint.FramePosition);
+					UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %lld due to multiple cue points in same render block", *CuePoint.Label, CuePoint.FramePosition);
 				}
 				return &SortedCuePoints[LowerBoundIndex];
 			}
@@ -1103,7 +1103,7 @@ namespace Metasound
 					}
 					else
 					{
-						UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %d due to multiple cue points in same render block", *Events.CuePoint->Label, Events.CuePoint->FramePosition);
+						UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %lld due to multiple cue points in same render block", *Events.CuePoint->Label, Events.CuePoint->FramePosition);
 					}
 				}
 			}

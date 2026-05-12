@@ -580,7 +580,7 @@ const UPCGBasePointData* UPCGLandscapeData::CreateBasePointData(FPCGContext* Con
 		}
 
 		check(NumPoints - PointsBeforeNum <= PointCountUpperBound);
-		UE_LOGF(LogPCG, Verbose, "Landscape %ls extracted %d of %d potential points", *LandscapeProxy->GetFName().ToString(), NumPoints - PointsBeforeNum, PointCountUpperBound);
+		UE_LOGF(LogPCG, Verbose, "Landscape %ls extracted %d of %lld potential points", *LandscapeProxy->GetFName().ToString(), NumPoints - PointsBeforeNum, PointCountUpperBound);
 	}
 
 	return Data;

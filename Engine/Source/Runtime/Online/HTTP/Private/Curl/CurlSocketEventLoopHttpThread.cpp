@@ -203,14 +203,14 @@ int FCurlSocketEventLoopHttpThread::CurlTimerCallback(CURLM* CurlM, long Timeout
 int FCurlSocketEventLoopHttpThread::HandleCurlTimerCallback(CURLM* CurlM, long TimeoutMS)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlSocketEventLoopHttpThread_HandleCurlTimerCallback);
-	UE_LOGF(LogHttp, VeryVerbose, "[FCurlSocketEventLoopHttpThread::HandleCurlTimerCallback] Timeout: %d", TimeoutMS);
+	UE_LOGF(LogHttp, VeryVerbose, "[FCurlSocketEventLoopHttpThread::HandleCurlTimerCallback] Timeout: %ld", TimeoutMS);
 
 	// Start by canceling any previous timer.
 	EventLoop->ClearTimer(RequestTimeoutTimer);
 
 	if (TimeoutMS >= 0)
 	{
-		UE_LOGF(LogHttp, VeryVerbose, "[FCurlSocketEventLoopHttpThread::HandleCurlTimerCallback] Set timer for: %d ms", TimeoutMS);
+		UE_LOGF(LogHttp, VeryVerbose, "[FCurlSocketEventLoopHttpThread::HandleCurlTimerCallback] Set timer for: %ld ms", TimeoutMS);
 
 		RequestTimeoutTimer = EventLoop->SetTimer([this]()
 		{

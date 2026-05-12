@@ -97,7 +97,7 @@ public:
 		 
 		check(EarlyStartupSize == 0 || RequestNumberOfBytes == EarlyStartupSize);
 
-		UE_LOGF(LogIndexedCacheStorageManager, Display, "CreateCacheStorage request for %ull bytes at cache %d. Current state %ls", RequestNumberOfBytes, CacheIndex, LexToString(CacheStorageState));
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "CreateCacheStorage request for %llu bytes at cache %d. Current state %ls", RequestNumberOfBytes, CacheIndex, LexToString(CacheStorageState));
 
 		WaitForPredicateWhileLocked([this]()->bool 
 		{ 
@@ -113,7 +113,7 @@ public:
 		//	return true;
 		//}
 
-		UE_LOGF(LogIndexedCacheStorageManager, Display, "CreateCacheStorage creating cache %d with %ull bytes", CacheIndex, RequestNumberOfBytes);
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "CreateCacheStorage creating cache %d with %llu bytes", CacheIndex, RequestNumberOfBytes);
 		bool bCacheExists = IIndexedCacheStorage::Get().CreateCacheStorage(RequestNumberOfBytes, CacheIndex);
 		
 		if (bCacheExists)

@@ -175,7 +175,7 @@ namespace Chaos
 					}
 				}
 				//if (nonManifold)
-				//	UE_LOGF(LogChaosFlesh, Display, "WARNING: Encountered %d non-manifold tetrahedral mesh faces.", nonManifold);
+				//	UE_LOGF(LogChaosFlesh, Display, "WARNING: Encountered %lld non-manifold tetrahedral mesh faces.", nonManifold);
 			}
 		}
 	

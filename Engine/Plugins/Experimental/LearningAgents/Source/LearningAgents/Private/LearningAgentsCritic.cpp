@@ -288,7 +288,7 @@ void ULearningAgentsCritic::EvaluateCritic()
 
 	if (CriticObject->GetNeuralNetwork()->GetInputSize() != Policy->GetObservationVectorsEncoded().Num<1>() + Policy->GetMemoryState().Num<1>())
 	{
-		UE_LOGF(LogLearning, Error, "%ls: Critic Network Input size doesn't match. Network input size is %i but Critic expects %i.", *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Critic Network Input size doesn't match. Network input size is %i but Critic expects %lli.", *GetName(),
 			CriticObject->GetNeuralNetwork()->GetInputSize(), Policy->GetObservationVectorsEncoded().Num<1>() + Policy->GetMemoryState().Num<1>());
 		return;
 	}

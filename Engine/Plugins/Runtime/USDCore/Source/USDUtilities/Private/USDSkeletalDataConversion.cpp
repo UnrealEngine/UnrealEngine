@@ -3351,7 +3351,7 @@ bool UsdUtils::ApplyBlendShape(
 		{
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
 			USD_LOG_WARNING(
-				TEXT("Failed to apply position offsets from BlendShape '%s'%s: Expected MeshDescription to have %d vertex positions, but it has %u!"),
+				TEXT("Failed to apply position offsets from BlendShape '%s'%s: Expected MeshDescription to have %zu vertex positions, but it has %u!"),
 				*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath()),
 				*InbetweenText,
 				PositionOffsets.size(),
@@ -3379,7 +3379,7 @@ bool UsdUtils::ApplyBlendShape(
 		{
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
 			USD_LOG_WARNING(
-				TEXT("Failed to apply normal offsets from BlendShape '%s'%s: Expected MeshDescription to have %d vertices, but it has %u!"),
+				TEXT("Failed to apply normal offsets from BlendShape '%s'%s: Expected MeshDescription to have %zu vertices, but it has %u!"),
 				*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath()),
 				*InbetweenText,
 				NormalOffsets.size(),
@@ -3410,7 +3410,7 @@ bool UsdUtils::ApplyBlendShape(
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
 			USD_LOG_WARNING(
 				TEXT(
-					"Failed to apply indexed position offsets from BlendShape '%s'%s: The blend shape has %u offsets, but %u indices! (those should match)"
+					"Failed to apply indexed position offsets from BlendShape '%s'%s: The blend shape has %zu offsets, but %zu indices! (those should match)"
 				),
 				*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath()),
 				*InbetweenText,
@@ -3444,7 +3444,7 @@ bool UsdUtils::ApplyBlendShape(
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
 			USD_LOG_WARNING(
 				TEXT(
-					"Failed to apply indexed normal offsets from BlendShape '%s'%s: The blend shape has %u offsets, but %u indices! (those should match)"
+					"Failed to apply indexed normal offsets from BlendShape '%s'%s: The blend shape has %zu offsets, but %zu indices! (those should match)"
 				),
 				*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath()),
 				*InbetweenText,

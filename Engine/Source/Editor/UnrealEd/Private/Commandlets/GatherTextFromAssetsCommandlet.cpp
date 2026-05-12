@@ -1584,7 +1584,7 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(const TMap<
 
 		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Ingesting the cached localization data for %d package(s) took %.2f seconds.", InitialNumPackagesToGather, FPlatformTime::Seconds() - IngestStartTime);
 	}
-	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Number of packages with duplicate loc ids: %d", NumPackagesDupLocId);
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Number of packages with duplicate loc ids: %lld", NumPackagesDupLocId);
 	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Number of packages to load: %d", PackagesPendingGather.Num());
 }
 

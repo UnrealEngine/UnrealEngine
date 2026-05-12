@@ -277,7 +277,7 @@ namespace BuildPatchServices
 			}
 			else
 			{
-				UE_LOGF(LogDataScanner, VeryVerbose, "@%llu: Collision at %d with chunkhash %X SHA %ls", DataOffset, DataStart, RollingHash.GetWindowHash(), *OutChunkSha.ToString());
+				UE_LOGF(LogDataScanner, VeryVerbose, "@%llu: Collision at %d with chunkhash %llX SHA %ls", DataOffset, DataStart, RollingHash.GetWindowHash(), *OutChunkSha.ToString());
 				++CollisionCount;
 				FStatsCollector::Accumulate(StatHashCollisions, 1);
 				// Check for aborting based on high collisions. This is an emergency feature for rare problems

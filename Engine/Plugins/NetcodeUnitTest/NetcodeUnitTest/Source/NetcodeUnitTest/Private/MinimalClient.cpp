@@ -284,7 +284,7 @@ bool UMinimalClient::SendRawBunch(FOutBunch& Bunch, bool bAllowPartial/*=false*/
 				NewBunch->SetDebugString(FString::Printf(TEXT("Partial[%d]: %s"), SendBunches.Num(), *Bunch.GetDebugString()));
 			}
 
-			UNIT_LOG(, TEXT("SendRawBunch: Split oversized bunch (%i bits) into '%i' partial packets."), BunchNumBits,
+			UNIT_LOG(, TEXT("SendRawBunch: Split oversized bunch (%lli bits) into '%i' partial packets."), BunchNumBits,
 						SendBunches.Num());
 		}
 		else

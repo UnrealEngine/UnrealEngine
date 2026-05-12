@@ -709,7 +709,7 @@ public:
 				CSVFile->Serialize(TCHAR_TO_ANSI(*Header), Header.Len());
 				for (FEntry Entry : Entries)
 				{
-					FString Row = FString::Printf(TEXT("%s,%s,%s,%d,%s,%s,%s,%.2f,%x,%llx\n"),
+					FString Row = FString::Printf(TEXT("%s,%s,%s,%lld,%s,%s,%s,%.2f,%x,%llx\n"),
 												  *Entry.MaterialName,
 												  *Entry.VertexFactoryName,
 												  *Entry.PassName,

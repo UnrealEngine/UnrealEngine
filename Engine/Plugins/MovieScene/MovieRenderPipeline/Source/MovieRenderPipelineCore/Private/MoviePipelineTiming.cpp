@@ -105,7 +105,7 @@ void UMoviePipeline::TickProducingFrames()
 
 	if (bShutdownRequested)
 	{
-		UE_LOGF(LogMovieRenderPipeline, Log, "[GFrameCounter: %d] Async Shutdown Requested, abandoning remaining work and moving to Finalize.", GFrameCounter);
+		UE_LOGF(LogMovieRenderPipeline, Log, "[GFrameCounter: %lld] Async Shutdown Requested, abandoning remaining work and moving to Finalize.", GFrameCounter);
 		TransitionToState(EMovieRenderPipelineState::Finalize);
 		return;
 	}
@@ -153,7 +153,7 @@ void UMoviePipeline::TickProducingFrames()
 		CachedOutputState.ShotOutputFrameNumber = -1;
 		CachedOutputState.TemporalSampleCount = CurrentCameraCut->ShotInfo.NumTemporalSamples;
 
-		UE_LOGF(LogMovieRenderPipeline, Log, "[%d] Initializing Camera Cut [%d/%d] in [%ls] %ls.", GFrameCounter,
+		UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Initializing Camera Cut [%d/%d] in [%ls] %ls.", GFrameCounter,
 			CurrentShotIndex + 1, ActiveShotList.Num(), *CurrentCameraCut->OuterName, *CurrentCameraCut->InnerName);
 		
 		CurrentCameraCut->ShotInfo.SetNextStateAfter(EMovieRenderShotState::Uninitialized);
@@ -248,7 +248,7 @@ void UMoviePipeline::TickProducingFrames()
 		SetupRenderingPipelineForShot(CurrentCameraCut);
 		
 		// We can safely fall through to the below states as they're OK to process the same frame we set up.
-		UE_LOGF(LogMovieRenderPipeline, Log, "[%d] Finished initializing Camera Cut [%d/%d] in [%ls] %ls.", GFrameCounter,
+		UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Finished initializing Camera Cut [%d/%d] in [%ls] %ls.", GFrameCounter,
 			CurrentShotIndex + 1, ActiveShotList.Num(), *CurrentCameraCut->OuterName, *CurrentCameraCut->InnerName);
 	}
 	
@@ -264,7 +264,7 @@ void UMoviePipeline::TickProducingFrames()
 	// If the shot is warming up then we will just pass a reasonable amount of time this frame (no output data will be produced).
 	if (CurrentCameraCut->ShotInfo.State == EMovieRenderShotState::WarmingUp)
 	{
-		UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] Evaluating WarmUp frame %d. Remaining: %d", GFrameCounter, CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining, CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining - 1);
+		UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] Evaluating WarmUp frame %d. Remaining: %d", GFrameCounter, CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining, CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining - 1);
 
 		// This if block will get called the same frame that we transition into the Warm Up state. We should not be in the
 		// warm up state unless we have at least one frame. 
@@ -285,7 +285,7 @@ void UMoviePipeline::TickProducingFrames()
 		// Render the next frame at a reasonable frame rate to pass time in the world.
 		double FrameDeltaTime = GetPipelinePrimaryConfig()->GetEffectiveFrameRate(TargetSequence).AsInterval();
 
-		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%d] Shot WarmUp set engine DeltaTime to %f seconds.", GFrameCounter, FrameDeltaTime);
+		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%lld] Shot WarmUp set engine DeltaTime to %f seconds.", GFrameCounter, FrameDeltaTime);
 		CustomTimeStep->SetCachedFrameTiming(MoviePipeline::FFrameTimeStepCache(FrameDeltaTime));
 
 		if (!CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur)
@@ -389,7 +389,7 @@ void UMoviePipeline::TickProducingFrames()
 		// MotionBlur because the render tick needs to know that it is processing motion blur (it's a special case
 		// with many renders for a frame to fill history buffers).
 		CurrentCameraCut->ShotInfo.bHasEvaluatedMotionBlurFrame = true;
-		UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] Shot MotionBlur set engine DeltaTime to %f seconds.", GFrameCounter, FrameDeltaTime);
+		UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] Shot MotionBlur set engine DeltaTime to %f seconds.", GFrameCounter, FrameDeltaTime);
 		TRACE_BOOKMARK(TEXT("MoviePipeline - MotionBlurEmulation"));
 
 		return;
@@ -598,7 +598,7 @@ void UMoviePipeline::TickProducingFrames()
 		FFrameTime UndilatedDeltaFrameTime = DeltaFrameTime;
 		if (!FMath::IsNearlyEqual(WorldTimeDilation, 1.f))
 		{
-			UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%d] Modified FrameDeltaTime by a factor of %f to account for World Time Dilation.", GFrameCounter, WorldTimeDilation);
+			UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%lld] Modified FrameDeltaTime by a factor of %f to account for World Time Dilation.", GFrameCounter, WorldTimeDilation);
 
 			// This is technically always a frame behind as this function executes before Sequencer evaluates slow-mo tracks
 			// and sets the World Time Dilation, but it is close enough for now.
@@ -662,7 +662,7 @@ void UMoviePipeline::TickProducingFrames()
 		CurrentCameraCut->ShotInfo.CurrentTickInRoot += DeltaFrameTime.GetFrame();
 
 		FFrameTime FinalEvalTime = FrameMetrics.GetFinalEvalTime(CurrentCameraCut->ShotInfo.CurrentTickInRoot);
-		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%d] FinalEvalTime: %ls (Tick: %d SOffset: %d MOffset: %d)", 
+		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%lld] FinalEvalTime: %ls (Tick: %d SOffset: %d MOffset: %d)", 
 			GFrameCounter, *LexToString(FinalEvalTime.FloorToFrame()),
 			CurrentCameraCut->ShotInfo.CurrentTickInRoot.Value, FrameMetrics.ShutterOffsetTicks.GetFrame().Value, FrameMetrics.MotionBlurCenteringOffsetTicks.GetFrame().Value);
 

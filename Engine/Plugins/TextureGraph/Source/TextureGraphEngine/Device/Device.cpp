@@ -310,7 +310,7 @@ DeviceBufferRef Device::AddInternal(DeviceBufferRef& Buffer)
 		if (Cached)
 		{
 			/// Copy from Cached => Buffer (replaces the underlying object)
-			UE_LOGF(LogDevice, Log, "DeviceBuffer with Hash: %llu already exists [0x%x] [Will replace: 0x%x]", Hash->Value(), Cached.get(), Buffer.get());
+			UE_LOGF(LogDevice, Log, "DeviceBuffer with Hash: %llu already exists [0x%llx] [Will replace: 0x%llx]", Hash->Value(), Cached.get(), Buffer.get());
 			Buffer = Cached;
 
 			return Cached;
@@ -952,7 +952,7 @@ void Device::ExecThreadFunc()
 						Task->ExecAsync(ENamedThreads::AnyThread, ENamedThreads::AnyThread)
 							.then([this, Task](int32) mutable
 							{
-								UE_LOGF(LogDevice, VeryVerbose, "[%u] END - Device::ExecAsync Task: %ls [SUCCESS]", Task->GetTaskId(), *Task->GetName());
+								UE_LOGF(LogDevice, VeryVerbose, "[%llu] END - Device::ExecAsync Task: %ls [SUCCESS]", Task->GetTaskId(), *Task->GetName());
 								if (!Task->IsDone())
 								{
 									if (Task->IsAsync())
@@ -965,7 +965,7 @@ void Device::ExecThreadFunc()
 							})
 							.fail([this, Task](std::exception_ptr e) mutable
 							{
-								UE_LOGF(LogDevice, VeryVerbose, "[%u] END - Device::ExecAsync Task: %ls [FAIL]", Task->GetTaskId(), *Task->GetName());
+								UE_LOGF(LogDevice, VeryVerbose, "[%llu] END - Device::ExecAsync Task: %ls [FAIL]", Task->GetTaskId(), *Task->GetName());
 								if (!Task->IsDone())
 								{
 									if (Task->IsAsync())

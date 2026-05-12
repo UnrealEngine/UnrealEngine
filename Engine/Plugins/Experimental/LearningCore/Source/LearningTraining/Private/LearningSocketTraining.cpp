@@ -128,7 +128,7 @@ namespace UE::Learning::SocketTraining
 
 			if (OutNetworkBuffer.Num() != OutNetwork.GetSnapshotByteNum())
 			{
-				UE_LOGF(LogLearning, Error, "Error receiving network. Incorrect buffer size. Buffer is %i bytes, expected %i.", OutNetworkBuffer.Num(), OutNetwork.GetSnapshotByteNum());
+				UE_LOGF(LogLearning, Error, "Error receiving network. Incorrect buffer size. Buffer is %lli bytes, expected %i.", OutNetworkBuffer.Num(), OutNetwork.GetSnapshotByteNum());
 				bSuccess = false;
 			}
 			else
@@ -263,7 +263,7 @@ namespace UE::Learning::SocketTraining
 			FScopeNullableReadLock ScopeLock(NetworkLock);
 			if (NetworkBuffer.Num() != Network.GetSnapshotByteNum())
 			{
-				UE_LOGF(LogLearning, Error, "Error sending network. Incorrect buffer size. Buffer is %i bytes, expected %i.", NetworkBuffer.Num(), Network.GetSnapshotByteNum());
+				UE_LOGF(LogLearning, Error, "Error sending network. Incorrect buffer size. Buffer is %lli bytes, expected %i.", NetworkBuffer.Num(), Network.GetSnapshotByteNum());
 				bSuccess = false;
 			}
 			else

@@ -710,7 +710,7 @@ bool FOpenXRActionPoseManager::ValidateSubpath(const TSet<FName>& ValidSubpaths,
 		else
 		{
 			bSubpathValid = false;
-			UE_LOGF(LogXRScribePoseManager, Warning, "Unknown emulated path (%d) to check against action subpaths", ActionSubPath);
+			UE_LOGF(LogXRScribePoseManager, Warning, "Unknown emulated path (%lld) to check against action subpaths", ActionSubPath);
 		}
 	}
 	return bSubpathValid;

@@ -190,7 +190,7 @@ FMeshDrawCommandStatsManager::FMeshDrawCommandStatsManager()
 							{
 								uint64 Budget = bUseVertexCount ? Category.DrawBudgets.VertexCount : Category.DrawBudgets.PrimitiveCount;
 								FCoreDelegates::EOnScreenMessageSeverity Severity = Budget < Count ? FCoreDelegates::EOnScreenMessageSeverity::Warning : FCoreDelegates::EOnScreenMessageSeverity::Info;
-								OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5" UINT64_FMT "K / %5dK - %s (%s)"),
+								OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5" UINT64_FMT "K / %5lldK - %s (%s)"),
 									NumberToK(Count),
 									NumberToK(Budget),
 									*(Category.Name.ToString()),
@@ -207,7 +207,7 @@ FMeshDrawCommandStatsManager::FMeshDrawCommandStatsManager()
 						int32 CollectionBudget = StatCollection ? (bUseVertexCount ? StatCollection->DrawBudgets.VertexCount : StatCollection->DrawBudgets.PrimitiveCount) : INT32_MAX;
 
 						FCoreDelegates::EOnScreenMessageSeverity Severity = TotalTracked < CollectionBudget ? FCoreDelegates::EOnScreenMessageSeverity::Info : FCoreDelegates::EOnScreenMessageSeverity::Warning;
-						OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5dK - Total Tracked"), NumberToK(TotalTracked))));
+						OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5lldK - Total Tracked"), NumberToK(TotalTracked))));
 					}
 				}
 
@@ -221,14 +221,14 @@ FMeshDrawCommandStatsManager::FMeshDrawCommandStatsManager()
 					uint64 Count = bUseVertexCount ? Pair.Value.VertexCount : Pair.Value.PrimitiveCount;
 					if (Count > 0)
 					{
-						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("\t%5dK - %s%s"), NumberToK(Count), *(Name.ToString()), *PassFriendlyNames)));
+						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("\t%5lldK - %s%s"), NumberToK(Count), *(Name.ToString()), *PassFriendlyNames)));
 						TotalUntracked += Count;
 					}					
 				}
 
 				if (TotalUntracked > 0 && !bShowPassNameStats)
 				{
-					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("%5dK - Total Untracked"), NumberToK(TotalUntracked))));
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("%5lldK - Total Untracked"), NumberToK(TotalUntracked))));
 				}
 
 				int32 TotalBudget = StatCollection ? (bUseVertexCount ? StatCollection->DrawBudgets.VertexCount : StatCollection->DrawBudgets.PrimitiveCount) : 0;
@@ -236,11 +236,11 @@ FMeshDrawCommandStatsManager::FMeshDrawCommandStatsManager()
 				if (TotalBudget)
 				{
 					FCoreDelegates::EOnScreenMessageSeverity Severity = TotalBudget < TotalCount ? FCoreDelegates::EOnScreenMessageSeverity::Warning : FCoreDelegates::EOnScreenMessageSeverity::Info;
-					OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5dK / %5dK - Total"), NumberToK(TotalTracked + TotalUntracked), NumberToK(TotalBudget))));
+					OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5lldK / %5lldK - Total"), NumberToK(TotalTracked + TotalUntracked), NumberToK(TotalBudget))));
 				}
 				else
 				{
-					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(FString::Printf(TEXT("\t%5dK - Total"), NumberToK(TotalCount))));
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(FString::Printf(TEXT("\t%5lldK - Total"), NumberToK(TotalCount))));
 				}
 			}
 		});

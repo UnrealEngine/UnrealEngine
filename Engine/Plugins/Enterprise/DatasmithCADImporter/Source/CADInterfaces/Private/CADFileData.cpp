@@ -25,7 +25,7 @@ void FCADFileData::InitCsvFile()
 	//FileSize
 	FFileStatData FileStatData = IFileManager::Get().GetStatData(*FileDescription.GetSourcePath());
 	constexpr int64 OneKiloBit = 1024;
-	CsvData += FString::Printf(TEXT("%d,"), FileStatData.FileSize / OneKiloBit);
+	CsvData += FString::Printf(TEXT("%lld,"), FileStatData.FileSize / OneKiloBit);
 	CsvData += TEXT("\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0");
 	FString CsvPath = GetValidationFilePath();
 	FFileHelper::SaveStringToFile(*CsvData, *CsvPath, FFileHelper::EEncodingOptions::ForceUTF8);

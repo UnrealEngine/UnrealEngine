@@ -218,7 +218,7 @@ void SBuildArtifactMetadataViewer::ParseMetadata(const FCbObjectId& BuildId, con
 		// Check container types
 		else if (Field.IsArray())
 		{
-			Value = FString::Printf(TEXT("[%d elements]"), Field.AsArrayView().Num());
+			Value = FString::Printf(TEXT("[%lld elements]"), Field.AsArrayView().Num());
 			Type = TEXT("Array");
 		}
 		else if (Field.IsObject())

@@ -84,7 +84,7 @@ bool FModelInstanceRDG::LoadModel(TConstArrayView<uint8> ModelData, FNNERuntimeR
 
 			if (WeightRDG.GetDataSize() != FormatTensorDesc.DataSize)
 			{
-				UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Weight %ls has incorrect size. Expected %d bytes, got %d", *SymbolicTensor.GetName(), FormatTensorDesc.DataSize, WeightRDG.GetDataSize());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Weight %ls has incorrect size. Expected %lld bytes, got %lld", *SymbolicTensor.GetName(), FormatTensorDesc.DataSize, WeightRDG.GetDataSize());
 				return false;
 			}
 

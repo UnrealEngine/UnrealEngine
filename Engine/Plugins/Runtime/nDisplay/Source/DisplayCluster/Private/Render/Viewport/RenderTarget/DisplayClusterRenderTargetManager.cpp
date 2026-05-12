@@ -163,7 +163,7 @@ bool FDisplayClusterRenderTargetManager::AllocateRenderFrameResources(FViewport*
 								if (EnumHasAnyFlags(NewResource->GetResourceState(), EDisplayClusterViewportResourceState::Initialized) == false)
 								{
 									// Log: New resource created
-									UE_LOGF(LogDisplayClusterViewport, Verbose, "Created new ViewportRenderTarget resource %08X (%dx%d) for viewport '%ls'", NewResource.Get(), NewResource->GetResourceSettings().GetSizeX(), NewResource->GetResourceSettings().GetSizeY(), *ViewportPtr->GetId());
+									UE_LOGF(LogDisplayClusterViewport, Verbose, "Created new ViewportRenderTarget resource %08llX (%dx%d) for viewport '%ls'", NewResource.Get(), NewResource->GetResourceSettings().GetSizeX(), NewResource->GetResourceSettings().GetSizeY(), *ViewportPtr->GetId());
 								}
 							}
 						}

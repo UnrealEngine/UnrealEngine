@@ -2668,7 +2668,7 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	RecordHMDAnalytics();
 
 #if !UE_BUILD_SHIPPING
-	UE_CLOGF(FPlatformMemory::IsExtraDevelopmentMemoryAvailable(), LogInit, Warning, "Running with %dMB of extra development memory!",FPlatformMemory::GetExtraDevelopmentMemorySize()/1024ull/1024ull);
+	UE_CLOGF(FPlatformMemory::IsExtraDevelopmentMemoryAvailable(), LogInit, Warning, "Running with %lldMB of extra development memory!",FPlatformMemory::GetExtraDevelopmentMemorySize()/1024ull/1024ull);
 #endif
 
 	InitThreadConfig();

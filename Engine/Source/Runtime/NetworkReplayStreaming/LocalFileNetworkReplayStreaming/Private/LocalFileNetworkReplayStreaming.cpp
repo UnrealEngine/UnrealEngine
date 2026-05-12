@@ -411,7 +411,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 
 				if ((Chunk.SizeInBytes < 0) || ((Chunk.DataOffset + Chunk.SizeInBytes) > TotalSize))
 				{
-					UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid chunk size: %lld", Chunk.SizeInBytes);
+					UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid chunk size: %d", Chunk.SizeInBytes);
 					Archive.SetError();
 					return false;
 				}
@@ -451,7 +451,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 					
 					if ((Checkpoint.SizeInBytes < 0) || ((Checkpoint.EventDataOffset + Checkpoint.SizeInBytes) > TotalSize))
 					{
-						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid checkpoint disk size: %lld", Checkpoint.SizeInBytes);
+						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid checkpoint disk size: %d", Checkpoint.SizeInBytes);
 						Archive.SetError();
 						return false;
 					}
@@ -497,7 +497,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 
 					if ((DataChunk.SizeInBytes < 0) || ((DataChunk.ReplayDataOffset + DataChunk.SizeInBytes) > TotalSize))
 					{
-						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid stream chunk disk size: %lld", DataChunk.SizeInBytes);
+						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid stream chunk disk size: %d", DataChunk.SizeInBytes);
 						Archive.SetError();
 						return false;
 					}
@@ -530,7 +530,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 
 					if ((Event.SizeInBytes < 0) || ((Event.EventDataOffset + Event.SizeInBytes) > TotalSize))
 					{
-						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid event disk size: %lld", Event.SizeInBytes);
+						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid event disk size: %d", Event.SizeInBytes);
 						Archive.SetError();
 						return false;
 					}

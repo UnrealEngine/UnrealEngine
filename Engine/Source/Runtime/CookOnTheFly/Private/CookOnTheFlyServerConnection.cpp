@@ -248,7 +248,7 @@ private:
 			MessagePayload << MessageHeader;
 			MessagePayload << MessageBody;
 
-			UE_LOGF(LogCotfServerConnection, Verbose, "Received: %ls, Size='%lld'", *MessageHeader.ToString(), MessagePayload.Num());
+			UE_LOGF(LogCotfServerConnection, Verbose, "Received: %ls, Size='%d'", *MessageHeader.ToString(), MessagePayload.Num());
 
 			const bool bIsResponse = EnumHasAnyFlags(MessageHeader.MessageType, ECookOnTheFlyMessage::Response);
 			const bool bIsRequest = EnumHasAnyFlags(MessageHeader.MessageType, ECookOnTheFlyMessage::Request);

@@ -525,7 +525,7 @@ void FNDIPhysicsAssetProxy::ConsumePerInstanceDataFromGameThread(void* PerInstan
 	}
 	else
 	{
-		UE_LOGF(LogPhysicsAsset, Log, "ConsumePerInstanceDataFromGameThread() ... could not find %d", Instance);
+		UE_LOGF(LogPhysicsAsset, Log, "ConsumePerInstanceDataFromGameThread() ... could not find %lld", Instance);
 	}
 	SourceData->~FNDIPhysicsAssetData();
 }

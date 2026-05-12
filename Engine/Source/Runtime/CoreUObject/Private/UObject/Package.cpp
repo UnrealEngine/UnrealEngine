@@ -41,7 +41,7 @@ FText AssetAccessSpecifierAsText(EAssetAccessSpecifier InAccess)
 		return LOCTEXT("Private", "Private");
 	}
 	default:
-		ensureMsgf(false, TEXT("Unknwon EAssetAccessSpecifier value %d"), (int64)InAccess);
+		ensureMsgf(false, TEXT("Unknwon EAssetAccessSpecifier value %d"), EnumToUnderlyingType(InAccess));
 		return FText::GetEmpty();
 	}
 #undef LOCTEXT_NAMESPACE

@@ -916,7 +916,7 @@ bool FMetalRHICommandContext::PrepareToDraw(uint32 PrimitiveType)
 						// If the vertex attribute is required and either no Metal buffer is bound or the size of the buffer is smaller than the stride, or the stride is explicitly specified incorrectly then the layouts don't match.
 						if (BufferLayoutStride > 0 && MetalSize < BufferLayoutStride)
 						{
-							FString Report = FString::Printf(TEXT("Vertex Layout Mismatch: Index: %d, Len: %lld, Decl. Stride: %d"), Attribute->bufferIndex(), MetalSize, BufferLayoutStride);
+							FString Report = FString::Printf(TEXT("Vertex Layout Mismatch: Index: %lld, Len: %lld, Decl. Stride: %d"), Attribute->bufferIndex(), MetalSize, BufferLayoutStride);
 							UE_LOGF(LogMetal, Warning, "%ls", *Report);
 						}
 					}

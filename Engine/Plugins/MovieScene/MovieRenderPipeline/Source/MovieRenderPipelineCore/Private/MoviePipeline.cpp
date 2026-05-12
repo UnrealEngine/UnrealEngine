@@ -108,7 +108,7 @@ void UMoviePipeline::Initialize(UMoviePipelineExecutorJob* InJob)
 	// This function is called after the PIE world has finished initializing, but before
 	// the PIE world is ticked for the first time. We'll end up waiting for the next tick
 	// for FCoreDelegateS::OnBeginFrame to get called to actually start processing.
-	UE_LOGF(LogMovieRenderPipeline, Log, "[%d] Initializing overall Movie Pipeline", GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Initializing overall Movie Pipeline", GFrameCounter);
 
 	bPrevGScreenMessagesEnabled = GAreScreenMessagesEnabled;
 	GAreScreenMessagesEnabled = false;
@@ -322,7 +322,7 @@ void UMoviePipeline::Initialize(UMoviePipelineExecutorJob* InJob)
 	const bool bAllShotsDisabled = ActiveShotList.IsEmpty();
 	if (bAllShotsDisabled)
 	{
-		UE_LOGF(LogMovieRenderPipeline, Warning, "[%d] No shots detected to render. Either all outside playback range, or disabled via shot mask, bailing.", GFrameCounter);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%lld] No shots detected to render. Either all outside playback range, or disabled via shot mask, bailing.", GFrameCounter);
 	}
 
 	// If there's no work to do, shut down.
@@ -374,7 +374,7 @@ void UMoviePipeline::RequestShutdownImpl(bool bIsError)
 		// You can call Shutdown during these two, but they won't do anything as we're already shutting down at that point.
 	case EMovieRenderPipelineState::Finalize:
 	case EMovieRenderPipelineState::Export:
-		UE_LOGF(LogMovieRenderPipeline, Log, "[GFrameCounter: %d] Async Shutdown Requested, ignoring due to already being on the way to shutdown.", GFrameCounter);
+		UE_LOGF(LogMovieRenderPipeline, Log, "[GFrameCounter: %lld] Async Shutdown Requested, ignoring due to already being on the way to shutdown.", GFrameCounter);
 		break;
 	}
 }
@@ -585,7 +585,7 @@ void UMoviePipeline::TransitionToState(const EMovieRenderPipelineState InNewStat
 		break;
 	}
 
-	if (!ensureAlwaysMsgf(!bInvalidTransition, TEXT("[GFrameCounter: %d] An invalid transition was requested (from: %d to: %d), ignoring transition request."),
+	if (!ensureAlwaysMsgf(!bInvalidTransition, TEXT("[GFrameCounter: %lld] An invalid transition was requested (from: %d to: %d), ignoring transition request."),
 		GFrameCounter, PipelineState, InNewState))
 	{
 		return;
@@ -597,7 +597,7 @@ void UMoviePipeline::TransitionToState(const EMovieRenderPipelineState InNewStat
 
 void UMoviePipeline::OnEngineTickBeginFrame()
 {
-	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickBeginFrame (Start) Engine Frame: [%d]", GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickBeginFrame (Start) Engine Frame: [%lld]", GFrameCounter);
 	
 	// We should have a custom timestep set up by now.
 	check(CustomTimeStep);
@@ -622,7 +622,7 @@ void UMoviePipeline::OnEngineTickBeginFrame()
 	}
 
 	bHasRunBeginFrameOnce = true;
-	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickBeginFrame (End) Engine Frame: [%d]", GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickBeginFrame (End) Engine Frame: [%lld]", GFrameCounter);
 }
 
 void UMoviePipeline::OnSequenceEvaluated(const UMovieSceneSequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime)
@@ -630,7 +630,7 @@ void UMoviePipeline::OnSequenceEvaluated(const UMovieSceneSequencePlayer& Player
 	// This callback exists for logging purposes. DO NOT HINGE LOGIC ON THIS CALLBACK
 	// because this may get called multiple times per frame and may be the result of
 	// a seek operation which is reverted before a frame is even rendered.
-	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[GFrameCounter: %d] Sequence Evaluated. CurrentTime: %ls PreviousTime: %ls", GFrameCounter, *LexToString(CurrentTime), *LexToString(PreviousTime));
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[GFrameCounter: %lld] Sequence Evaluated. CurrentTime: %ls PreviousTime: %ls", GFrameCounter, *LexToString(CurrentTime), *LexToString(PreviousTime));
 }
 
 void UMoviePipeline::OnEngineTickEndFrame()
@@ -665,17 +665,17 @@ void UMoviePipeline::OnEngineTickEndFrame()
 		bPauseAtEndOfFrame = false;
 	}
 
-	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickEndFrame (Start) Engine Frame: [%d]", GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickEndFrame (Start) Engine Frame: [%lld]", GFrameCounter);
 
 	ProcessAudioTick();
 	RenderFrame();
 
-	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickEndFrame (End) Engine Frame: [%d]", GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickEndFrame (End) Engine Frame: [%lld]", GFrameCounter);
 }
 
 void UMoviePipeline::ProcessEndOfCameraCut(UMoviePipelineExecutorShot* InCameraCut)
 {
-	UE_LOGF(LogMovieRenderPipeline, Log, "[%d] Finished processing Camera Cut [%d/%d].", GFrameCounter, CurrentShotIndex + 1, ActiveShotList.Num());
+	UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Finished processing Camera Cut [%d/%d].", GFrameCounter, CurrentShotIndex + 1, ActiveShotList.Num());
 	InCameraCut->ShotInfo.State = EMovieRenderShotState::Finished;
 
 	// We pause at the end too, just so that frames during finalize don't continue to trigger Sequence Eval messages.
@@ -757,7 +757,7 @@ void UMoviePipeline::TickPostFinalizeExport(const bool bInForceFinish)
 {
 	// This step assumes you have produced data and filled the data structures.
 	check(PipelineState == EMovieRenderPipelineState::Export);
-	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] PostFinalize Export (Start).", GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] PostFinalize Export (Start).", GFrameCounter);
 
 	// ToDo: Loop through any extensions (such as XML export) and let them export using all of the
 	// data that was generated during this run such as containers, output names and lengths.
@@ -787,7 +787,7 @@ void UMoviePipeline::TickPostFinalizeExport(const bool bInForceFinish)
 
 	} while (true);
 
-	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] PostFinalize Export (End).", GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] PostFinalize Export (End).", GFrameCounter);
 
 	// If an output container is still working, we'll early out to keep the UI responsive.
 	// If they've forced a finish this will have to be true before we can reach this block.
@@ -1125,7 +1125,7 @@ void UMoviePipeline::TeardownShot(UMoviePipelineExecutorShot* InShot)
 	// tick the new shot will be initialized and processed.
 	if (CurrentShotIndex >= ActiveShotList.Num())
 	{
-		UE_LOGF(LogMovieRenderPipeline, Log, "[%d] Finished rendering last shot. Moving to Finalize to finish writing items to disk.", GFrameCounter);
+		UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Finished rendering last shot. Moving to Finalize to finish writing items to disk.", GFrameCounter);
 		TransitionToState(EMovieRenderPipelineState::Finalize);
 	}
 }
@@ -1382,7 +1382,7 @@ void UMoviePipeline::LoadDebugWidget()
 FFrameTime FMoviePipelineTimeController::OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
 {
 	FFrameTime RequestTime = FFrameRate::TransformTime(TimeCache.Time, TimeCache.Rate, InCurrentTime.Rate);
-	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%d] OnRequestCurrentTime: %d %f", GFrameCounter, RequestTime.FloorToFrame().Value, RequestTime.GetSubFrame());
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%lld] OnRequestCurrentTime: %d %f", GFrameCounter, RequestTime.FloorToFrame().Value, RequestTime.GetSubFrame());
 
 	return RequestTime;
 }

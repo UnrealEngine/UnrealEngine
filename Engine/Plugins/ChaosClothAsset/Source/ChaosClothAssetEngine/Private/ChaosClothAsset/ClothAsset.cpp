@@ -186,7 +186,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 				OutputCollections.Emplace(MoveTemp(PropertyCollection));
 
-				UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook[ON] %ls:[%d] [size:%d]", 
+				UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook[ON] %ls:[%d] [size:%zu]",
 					*InAssetName, Index++, PropertyCollection->GetAllocatedSize());
 			}
 			return OutputCollections;
@@ -194,7 +194,7 @@ namespace UE::Chaos::ClothAsset::Private
 #endif
 		for (TSharedRef<const FManagedArrayCollection> ClothCollection : InClothCollections)
 		{
-			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook [OFF] %ls:[%d] [size:%d]",
+			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook [OFF] %ls:[%d] [size:%zu]",
 				*InAssetName, Index++, ClothCollection->GetAllocatedSize());
 		}
 		return InClothCollections;

@@ -46,7 +46,7 @@ namespace UE::MultiUserServer::NetworkStatistics
 	
 	FString FormatWindowSize(const FMessageTransportStatistics& Stats)
 	{
-		return FString::Printf(TEXT("%lld"), Stats.WindowSize);
+		return FString::Printf(TEXT("%d"), Stats.WindowSize);
 	}
 	
 	FString FormatTotalBytesLost(const FMessageTransportStatistics& Stats)

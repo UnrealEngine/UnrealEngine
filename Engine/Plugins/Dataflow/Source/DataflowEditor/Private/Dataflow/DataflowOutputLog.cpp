@@ -26,7 +26,7 @@ void FDataflowOutputLog::CreateMessageLog()
 {
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 
-	const FString NameString = FString::Printf(TEXT("LogDataflow%d"), UE::Dataflow::FTimestamp::Current());
+	const FString NameString = FString::Printf(TEXT("LogDataflow%lld"), UE::Dataflow::FTimestamp::Current());
 	const FName MessageLogName = FName(*NameString);
 
 	if (MessageLogModule.IsRegisteredLogListing(MessageLogName))

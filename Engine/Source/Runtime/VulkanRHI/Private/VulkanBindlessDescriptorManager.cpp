@@ -889,7 +889,7 @@ void FVulkanBindlessDescriptorManager::InitDescriptorBuffers()
 		};
 
 		checkf((uint32)EPushConstantRangeType::Count == UE_ARRAY_COUNT(PushConstantRanges),
-			TEXT("Mismatch between expected push constant range count (%d) and provided array size (%d)"), 
+			TEXT("Mismatch between expected push constant range count (%d) and provided array size (%zu)"),
 			(uint32)EPushConstantRangeType::Count, UE_ARRAY_COUNT(PushConstantRanges));
 
 		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineLayout(DeviceHandle, &PipelineLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &BindlessPipelineLayout));

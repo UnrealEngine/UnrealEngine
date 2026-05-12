@@ -293,7 +293,7 @@ void FStormSyncTransportClientEndpointSpec::Define()
 
 			MockTcpServer->OnReceivedBuffer.BindLambda([this, Done](const FStormSyncBufferPtr& Buffer)
 			{
-				AddInfo(FString::Printf(TEXT("Mock TCP Server Received Buffer of size %d"), Buffer->Num()));
+				AddInfo(FString::Printf(TEXT("Mock TCP Server Received Buffer of size %lld"), Buffer->Num()));
 
 				TestEqual(TEXT("Received buffer has the expected size"), Buffer->Num(), MockTcpServer->GetBufferExpectedSize());
 				Done.Execute();

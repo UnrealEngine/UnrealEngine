@@ -79,7 +79,7 @@ void FCookConfigAccessTracker::DumpStats() const
 		}
 	}
 	UE_LOGF(LogConfigBuildDependencyTracker, Display,
-		"Config Accesses (%u referencing packages with a total of %u unique accesses). %u unique accesses that were not associated with a package.",
+		"Config Accesses (%llu referencing packages with a total of %llu unique accesses). %llu unique accesses that were not associated with a package.",
 		ReferencingPackageCount, ReferenceCount, GlobalReferenceCount);
 
 	constexpr bool bDetailedDump = false;

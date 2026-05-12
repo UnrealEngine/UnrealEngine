@@ -211,7 +211,7 @@ namespace UE::PixelStreaming
 				}
 				else if (CurrentFrameId - LastEncodedFrameId > 1)
 				{
-					UE_LOGF(LogPixelStreaming, Verbose, "Missed encoding %d frames", CurrentFrameId - LastEncodedFrameId - 1);
+					UE_LOGF(LogPixelStreaming, Verbose, "Missed encoding %lld frames", CurrentFrameId - LastEncodedFrameId - 1);
 				}
 			}
 			LastEncodedFrameId = CurrentFrameId;

@@ -1125,7 +1125,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				Touches.Add(FingerId, NewTouch);
 				TouchIds[NewTouch.TouchIndex] = TOptional<uint64>(FingerId);
 
-				UE_LOGF(LogLinuxWindow, Verbose, "OnTouchStarted at (%f, %f), finger %d (system touch id %llu)", NewTouch.Location.X, NewTouch.Location.Y, FingerId, NewTouch.TouchIndex);
+				UE_LOGF(LogLinuxWindow, Verbose, "OnTouchStarted at (%f, %f), finger %lld (system touch id %u)", NewTouch.Location.X, NewTouch.Location.Y, FingerId, NewTouch.TouchIndex);
 				MessageHandler->OnTouchStarted(CurrentEventWindow, NewTouch.Location, 1.0f, NewTouch.TouchIndex, 0);// NewTouch.DeviceId);
 			}
 			else
@@ -1154,7 +1154,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					TouchContext->Location = GetTouchEventLocation(NativeWindow, Event);
 					// check touch device?
 
-					UE_LOGF(LogLinuxWindow, Verbose, "OnTouchEnded at (%f, %f), finger %d (system touch id %llu)", TouchContext->Location.X, TouchContext->Location.Y, FingerId, TouchContext->TouchIndex);
+					UE_LOGF(LogLinuxWindow, Verbose, "OnTouchEnded at (%f, %f), finger %lld (system touch id %u)", TouchContext->Location.X, TouchContext->Location.Y, FingerId, TouchContext->TouchIndex);
 					MessageHandler->OnTouchEnded(TouchContext->Location, TouchContext->TouchIndex, 0);// TouchContext->DeviceId);
 
 					// remove the touch

@@ -92,7 +92,7 @@ namespace PCGGraphExecutionLogging
 			TEXT("MISSINGPINDEPS");
 #endif
 
-		UE_LOGF(LogPCG, Log, "\t\tID: %u\tParent: %u\tNode: %ls\tInputs: %ls\tPinDeps: %ls\tSuccessors: %ls",
+		UE_LOGF(LogPCG, Log, "\t\tID: %llu\tParent: %llu\tNode: %ls\tInputs: %ls\tPinDeps: %ls\tSuccessors: %ls",
 			TaskId,
 			Task.ParentId != InvalidPCGTaskId ? Task.ParentId : 0,
 			Task.Node ? (*Task.Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString()) : TEXT("NULL"),
@@ -331,7 +331,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOGF(LogPCG, Log, "BEGIN CullInactiveDownstreamNodes, CompletedTaskId: %u, InactiveOutputPinBitmask: %u, Deactivating pin IDs: %ls",
+		UE_LOGF(LogPCG, Log, "BEGIN CullInactiveDownstreamNodes, CompletedTaskId: %llu, InactiveOutputPinBitmask: %llu, Deactivating pin IDs: %ls",
 			CompletedTaskId, InactiveOutputPinBitmask, *GetPinsToDeactivateString(PinIdsToDeactivate));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
@@ -344,7 +344,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOGF(LogPCG, Log, "LOOP: DEACTIVATE %u_%u, remaining IDs: %ls", PinTaskId, PinIndex, *GetPinsToDeactivateString(PinIdsToDeactivate));
+		UE_LOGF(LogPCG, Log, "LOOP: DEACTIVATE %llu_%llu, remaining IDs: %ls", PinTaskId, PinIndex, *GetPinsToDeactivateString(PinIdsToDeactivate));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
 
@@ -363,11 +363,11 @@ namespace PCGGraphExecutionLogging
 			TEXT("MISSINGPINDEPS");
 #endif
 
-		UE_LOGF(LogPCG, Log, "UPDATED PIN DEP EXPRESSION (task ID %u): %ls", TaskId, *PinDependencyString);
+		UE_LOGF(LogPCG, Log, "UPDATED PIN DEP EXPRESSION (task ID %llu): %ls", TaskId, *PinDependencyString);
 
 		if (bDependencyExpressionBecameFalse)
 		{
-			UE_LOGF(LogPCG, Log, "CULL task ID %u", TaskId);
+			UE_LOGF(LogPCG, Log, "CULL task ID %llu", TaskId);
 		}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}

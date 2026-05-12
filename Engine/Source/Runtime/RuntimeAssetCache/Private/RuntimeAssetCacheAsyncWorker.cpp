@@ -114,7 +114,7 @@ void FRuntimeAssetCacheAsyncWorker::DoWork()
 	}
 
 	checkf(DataSize, TEXT("Size of asset to cache cannot be null. Asset cache key: %s"), *CacheKey);
-	checkf(DataSize < CurrentBucket->GetSize(), TEXT("Cached asset is bigger than cache size. Increase cache size (%d) or reduce asset size(%d). Asset cache key: %s"), CurrentBucket->GetSize(), DataSize, *CacheKey);
+	checkf(DataSize < CurrentBucket->GetSize(), TEXT("Cached asset is bigger than cache size. Increase cache size (%d) or reduce asset size(%lld). Asset cache key: %s"), CurrentBucket->GetSize(), DataSize, *CacheKey);
 
 	FRuntimeAssetCacheBucketScopeLock Lock(*CurrentBucket);
 

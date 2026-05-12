@@ -1218,7 +1218,7 @@ void FAudioChunkCache::AddMemoryCountedFeature(const FAudioStreamCacheMemoryHand
 void FAudioChunkCache::RemoveMemoryCountedFeature(const FAudioStreamCacheMemoryHandle& Feature)
 {
 	UE_LOGF(LogAudioStreamCaching, Log, "Removing Memory Counted Feature (%ls) Memory Usage: %d", *Feature.GetFeatureName().ToString(), (int32)Feature.GetMemoryUseInBytes());
-	checkf(FeatureMemoryCounterBytes->Load() >= Feature.GetMemoryUseInBytes(), TEXT("Count (%lu) < Remove (%lu)"), FeatureMemoryCounterBytes->Load(), Feature.GetMemoryUseInBytes());
+	checkf(FeatureMemoryCounterBytes->Load() >= Feature.GetMemoryUseInBytes(), TEXT("Count (%llu) < Remove (%llu)"), FeatureMemoryCounterBytes->Load(), Feature.GetMemoryUseInBytes());
 	const uint32 OldMemoryCount = FeatureMemoryCounterBytes->SubExchange(Feature.GetMemoryUseInBytes());
 	UE_LOGF(LogAudioStreamCaching, Log, "Total Memory Usage for all features: %d -> %d", (int32)OldMemoryCount, (int32)FeatureMemoryCounterBytes->Load());
 }
@@ -1800,7 +1800,7 @@ FAudioChunkCache::FCacheElement* FAudioChunkCache::EvictLeastRecentChunk(bool bB
 		// If we ever hit this, it means that we couldn't find any cache elements that aren't in use.
 		if (!CacheElement || CacheElement == ElementToStopAt)
 		{
-			UE_LOGF(LogAudioStreamCaching, Warning, "Cache blown! Please increase the cache size (currently %lu bytes) or load less audio.", ReportCacheSize());
+			UE_LOGF(LogAudioStreamCaching, Warning, "Cache blown! Please increase the cache size (currently %llu bytes) or load less audio.", ReportCacheSize());
 			return nullptr;
 		}
 

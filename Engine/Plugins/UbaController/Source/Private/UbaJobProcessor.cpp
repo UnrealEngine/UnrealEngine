@@ -731,7 +731,7 @@ void FUbaJobProcessor::HandleUbaJobFinished(FDistributedBuildTask* CompileTask, 
 		{
 			ExpectedFileSizeStr << TEXT("Unknown");
 		}
-		UE_LOGF(LogUbaController, Display, "Output virtual file [%ls] size is not correct (task %ls, exit code %d) (Expected Size : [%ls], Actual Size : [%lld]); job will retry locally", *CompileTask->CommandData.OutputFileName, *CompileTask->CommandData.Command, ExitCode, ExpectedFileSizeStr.ToString(), OutputFileData.Num());
+		UE_LOGF(LogUbaController, Display, "Output virtual file [%ls] size is not correct (task %ls, exit code %d) (Expected Size : [%ls], Actual Size : [%d]); job will retry locally", *CompileTask->CommandData.OutputFileName, *CompileTask->CommandData.Command, ExitCode, ExpectedFileSizeStr.ToString(), OutputFileData.Num());
 
 		// Save current snapshot of UBA trace in case this failure crashes the cook later on
 		SaveSnapshotOfTrace();

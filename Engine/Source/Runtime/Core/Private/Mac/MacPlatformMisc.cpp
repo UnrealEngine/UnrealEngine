@@ -580,7 +580,7 @@ void FMacPlatformMisc::PlatformPreInit()
 	}
 	if (Limit.rlim_cur < OPEN_MAX)
 	{
-		UE_LOGF(LogInit, Warning, "Open files limit too small: %llu, should be at least OPEN_MAX (%llu). rlim_max is %llu, kern.maxfilesperproc is %u. UE may be unstable.", Limit.rlim_cur, OPEN_MAX, Limit.rlim_max, MaxFilesPerProc);
+		UE_LOGF(LogInit, Warning, "Open files limit too small: %llu, should be at least OPEN_MAX (%u). rlim_max is %llu, kern.maxfilesperproc is %u. UE may be unstable.", Limit.rlim_cur, OPEN_MAX, Limit.rlim_max, MaxFilesPerProc);
 	}
 	Result = setrlimit(RLIMIT_NOFILE, &Limit);
 	if (Result != 0)
@@ -602,7 +602,7 @@ void FMacPlatformMisc::PlatformInit()
 	FCStringAnsi::Strncpy(GMacAppInfo.AppLogPath, TCHAR_TO_UTF8(*LogPath), PATH_MAX + 1);
 
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOGF(LogInit, Log, "CPU Page size=%i, Cores=%i, HT=%i", MemoryConstants.PageSize, FPlatformMisc::NumberOfCores(), FPlatformMisc::NumberOfCoresIncludingHyperthreads() );
+	UE_LOGF(LogInit, Log, "CPU Page size=%zu, Cores=%i, HT=%i", MemoryConstants.PageSize, FPlatformMisc::NumberOfCores(), FPlatformMisc::NumberOfCoresIncludingHyperthreads() );
 
 	// Identity.
 	UE_LOGF(LogInit, Log, "Computer: %ls", FPlatformProcess::ComputerName() );
@@ -616,7 +616,7 @@ void FMacPlatformMisc::PlatformInit()
 #if WITH_EDITOR
 	if (GMacAppInfo.XcodePath.Len())
 	{
-		UE_LOGF(LogInit, Log, "Xcode developer folder path: %ls, version %d.%d.%d", *GMacAppInfo.XcodePath, GMacAppInfo.XcodeVersion.majorVersion, GMacAppInfo.XcodeVersion.minorVersion, GMacAppInfo.XcodeVersion.patchVersion);
+		UE_LOGF(LogInit, Log, "Xcode developer folder path: %ls, version %lld.%lld.%lld", *GMacAppInfo.XcodePath, GMacAppInfo.XcodeVersion.majorVersion, GMacAppInfo.XcodeVersion.minorVersion, GMacAppInfo.XcodeVersion.patchVersion);
 	}
 	else
 	{

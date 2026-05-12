@@ -780,7 +780,7 @@ void FKismetDebugUtilities::AttemptToBreakExecution(UBlueprint* BlueprintObj, co
 	}
 	else
 	{
-		UE_LOGF(LogBlueprintDebug, Warning, "Tried to break execution in an unknown spot at object %ls:%04X", *StackFrame.Node->GetFullName(), StackFrame.Code - StackFrame.Node->Script.GetData());
+		UE_LOGF(LogBlueprintDebug, Warning, "Tried to break execution in an unknown spot at object %ls:%04llX", *StackFrame.Node->GetFullName(), StackFrame.Code - StackFrame.Node->Script.GetData());
 	}
 
 	// A check to !GIsAutomationTesting was removed from here as it seemed redundant.

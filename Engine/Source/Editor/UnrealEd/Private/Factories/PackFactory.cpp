@@ -665,7 +665,7 @@ UObject* UPackFactory::FactoryCreateBinary
 					}
 
 					DestFilename = PackFactoryHelper::MakeSafeDestPath(NormalizedSourceRoot, DestFilename, *EntryFilename);
-					UE_LOGF(LogPackFactory, Log, "%ls (%ld) -> %ls", **EntryFilename, Entry.Size, *DestFilename);
+					UE_LOGF(LogPackFactory, Log, "%ls (%lld) -> %ls", **EntryFilename, Entry.Size, *DestFilename);
 
 					FString SourceContents;
 					PackFactoryHelper::ExtractFileToString(Entry, PakReader, CopyBuffer, PersistentCompressionBuffer, SourceContents, PakFile);
@@ -706,7 +706,7 @@ UObject* UPackFactory::FactoryCreateBinary
 						}
 					}
 					DestFilename = PackFactoryHelper::MakeSafeDestPath(ContentDestinationRoot, DestFilename, *EntryFilename);
-					UE_LOGF(LogPackFactory, Log, "%ls (%ld) -> %ls", **EntryFilename, Entry.Size, *DestFilename);
+					UE_LOGF(LogPackFactory, Log, "%ls (%lld) -> %ls", **EntryFilename, Entry.Size, *DestFilename);
 
 					TUniquePtr<FArchive> FileHandle(IFileManager::Get().CreateFileWriter(*DestFilename));
 

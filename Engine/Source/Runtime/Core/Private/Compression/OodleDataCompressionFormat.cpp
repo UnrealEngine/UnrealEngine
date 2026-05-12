@@ -213,7 +213,7 @@ struct FOodleDataCompressionFormat : ICompressionFormat
 		{
 			return false;
 		}
-		checkf(CompressedBufferSize >= CheckCompressedBufferSize, TEXT("The compressed buffer size (%ld) must be larger than %ld"), CompressedBufferSize, CheckCompressedBufferSize);
+		checkf(CompressedBufferSize >= CheckCompressedBufferSize, TEXT("The compressed buffer size (%lld) must be larger than %lld"), CompressedBufferSize, CheckCompressedBufferSize);
 
 		if ( Flags & COMPRESS_ForPackaging )
 		{

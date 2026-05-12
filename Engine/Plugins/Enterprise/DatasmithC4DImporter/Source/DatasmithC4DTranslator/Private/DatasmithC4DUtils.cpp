@@ -342,7 +342,7 @@ FString GeDataToString(const cineware::GeData& Data)
 	case cineware::DA_ALIASLINK:
 	{
 		cineware::BaseList2D* Target = Data.GetLink();
-		return  FString::Printf(TEXT("%s @0x%x"), *MelangeObjectName(Target), Target);
+		return  FString::Printf(TEXT("%s @0x%llx"), *MelangeObjectName(Target), Target);
 	}
 	case cineware::DA_MARKER:
 		return TEXT("MARKER");

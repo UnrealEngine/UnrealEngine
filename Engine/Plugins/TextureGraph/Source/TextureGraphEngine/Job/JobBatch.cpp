@@ -371,7 +371,7 @@ void JobBatch::OnJobDone(Job* JobObj, int64 JobId)
 
 	check(!JobObj || JobObj->GetRunInfo().Batch == this);
 
-	UE_LOGF(LogBatch, VeryVerbose, "Finished JobObj id: %d [Total: %d]", JobId, (int32)JobsFinished.size());
+	UE_LOGF(LogBatch, VeryVerbose, "Finished JobObj id: %lld [Total: %d]", JobId, (int32)JobsFinished.size());
 
 	if (JobsFinished[JobId] == false) 
 	{
@@ -379,7 +379,7 @@ void JobBatch::OnJobDone(Job* JobObj, int64 JobId)
 		check(JobId < (int64)NumJobs());
 		check(NumJobsAlive >= 0);
 
-		UE_LOGF(LogBatch, VeryVerbose, "Job done: %d [Num left: %d, Batch Id: %llu]", JobId, (uint32)NumJobsAlive, BatchId);
+		UE_LOGF(LogBatch, VeryVerbose, "Job done: %lld [Num left: %d, Batch Id: %llu]", JobId, (uint32)NumJobsAlive, BatchId);
 
 		JobsFinished[JobId] = true;
 

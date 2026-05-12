@@ -4849,11 +4849,11 @@ void PrepareAccelerationStructureBuild(
 		D3D12_GPU_VIRTUAL_ADDRESS ScratchAddress = ScratchBuffer->ResourceLocation.GetGPUVirtualAddress() + ScratchBufferOffset;
 
 		checkf(BufferAddress % GRHIRayTracingAccelerationStructureAlignment == 0,
-			TEXT("TLAS buffer (plus offset) must be aligned to %lld bytes."),
+			TEXT("TLAS buffer (plus offset) must be aligned to %d bytes."),
 			GRHIRayTracingAccelerationStructureAlignment);
 
 		checkf(ScratchAddress % GRHIRayTracingScratchBufferAlignment == 0,
-			TEXT("TLAS scratch buffer (plus offset) must be aligned to %lld bytes."),
+			TEXT("TLAS scratch buffer (plus offset) must be aligned to %d bytes."),
 			GRHIRayTracingScratchBufferAlignment);
 
 		OutBuildDesc.Inputs = {};
@@ -4992,7 +4992,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 	uint32 ScratchBufferSize = ScratchBufferRange.Size ? ScratchBufferRange.Size : ScratchBufferRange.Buffer->GetSize();
 
 	checkf(ScratchBufferSize + ScratchBufferRange.Offset <= ScratchBufferRange.Buffer->GetSize(),
-		TEXT("BLAS scratch buffer range size is %lld bytes with offset %lld, but the buffer only has %lld bytes. "),
+		TEXT("BLAS scratch buffer range size is %lld bytes with offset %lld, but the buffer only has %d bytes. "),
 		ScratchBufferRange.Size, ScratchBufferRange.Offset, ScratchBufferRange.Buffer->GetSize());
 
 
@@ -5022,7 +5022,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 		{
 			uint64 ScratchBufferRequiredSize = P.BuildMode == EAccelerationStructureBuildMode::Update ? Geometry->SizeInfo.UpdateScratchSize : Geometry->SizeInfo.BuildScratchSize;
 			checkf(ScratchBufferRequiredSize + ScratchBufferOffset <= ScratchBufferSize,
-				TEXT("BLAS scratch buffer size is %lld bytes with offset %lld (%lld bytes available), but the build requires %lld bytes. "),
+				TEXT("BLAS scratch buffer size is %d bytes with offset %d (%d bytes available), but the build requires %lld bytes. "),
 				ScratchBufferSize, ScratchBufferOffset, ScratchBufferSize - ScratchBufferOffset, ScratchBufferRequiredSize);
 
 			D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress = ScratchBuffer->ResourceLocation.GetGPUVirtualAddress() + ScratchBufferOffset;
@@ -5030,7 +5030,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 			ScratchBufferOffset = Align(ScratchBufferOffset + ScratchBufferRequiredSize, ScratchAlignment);
 
 			checkf(ScratchBufferAddress % GRHIRayTracingAccelerationStructureAlignment == 0,
-				TEXT("BLAS scratch buffer (plus offset) must be aligned to %lld bytes."),
+				TEXT("BLAS scratch buffer (plus offset) must be aligned to %d bytes."),
 				GRHIRayTracingAccelerationStructureAlignment);
 
 #if WITH_NVAPI

@@ -382,7 +382,7 @@ struct FOnlinePurchaseInProgressTransactionIOS
         TranslatedState = EPurchaseTransactionState::Deferred;
         break;
     default:
-        UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FStoreKitPurchaseProxy::TryTranslateTransaction unknown transaction state: %d"), [Transaction transactionState]);
+        UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FStoreKitPurchaseProxy::TryTranslateTransaction unknown transaction state: %lld"), [Transaction transactionState]);
         break;
     }
 

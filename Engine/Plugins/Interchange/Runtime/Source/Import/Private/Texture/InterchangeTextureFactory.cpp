@@ -925,7 +925,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 			NewSizeY = LargerDim;
 		}
 
-		UE_LOGF(LogInterchangeImport, Display, "Image %ls larger than GetAutoLimitPixelCount.  Resizing %d x %d -> %d x %d (%d slices)",
+		UE_LOGF(LogInterchangeImport, Display, "Image %ls larger than GetAutoLimitPixelCount.  Resizing %d x %d -> %lld x %lld (%lld slices)",
 			*Texture->GetName(),
 			Image.SizeX,Image.SizeY,
 			NewSizeX,NewSizeY,

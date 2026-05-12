@@ -59,7 +59,7 @@ void FPackageBuildDependencyTracker::DumpStats() const
 			++ReferenceCount;
 		}
 	}
-	UE_LOGF(LogPackageBuildDependencyTracker, Display, "Package Accesses (%u referencing packages with a total of %u unique accesses)", ReferencingPackageCount, ReferenceCount);
+	UE_LOGF(LogPackageBuildDependencyTracker, Display, "Package Accesses (%llu referencing packages with a total of %llu unique accesses)", ReferencingPackageCount, ReferenceCount);
 
 	constexpr bool bDetailedDump = false;
 	if (bDetailedDump)

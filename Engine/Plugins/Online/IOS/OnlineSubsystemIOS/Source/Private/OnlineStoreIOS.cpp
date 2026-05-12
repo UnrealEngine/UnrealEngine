@@ -257,7 +257,7 @@ void FOnlineStoreIOS::OnProductsRequestResponse(SKProductsResponse* Response, co
                 AddOffer(NewProductOffer);
                 OfferIds.Add(NewProductOffer.Offer->OfferId);
                 
-                UE_LOG_ONLINE_STOREV2(Log, TEXT("Product Identifier: %s, Name: %s, Desc: %s, Long Desc: %s, Price: %s IntPrice: %d"),
+                UE_LOG_ONLINE_STOREV2(Log, TEXT("Product Identifier: %s, Name: %s, Desc: %s, Long Desc: %s, Price: %s IntPrice: %lld"),
                     *NewProductOffer.Offer->OfferId,
                     *NewProductOffer.Offer->Title.ToString(),
                     *NewProductOffer.Offer->Description.ToString(),

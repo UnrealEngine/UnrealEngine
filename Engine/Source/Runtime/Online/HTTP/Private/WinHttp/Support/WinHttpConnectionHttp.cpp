@@ -715,7 +715,7 @@ bool FWinHttpConnectionHttp::SendAdditionalRequestBody()
 	// Resize our buffer based on how much was actually written to it
 	PayloadBuffer.SetNumUninitialized(ActualDataSize, EAllowShrinking::No);
 
-	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Writing Data. NumBytes=[%llu] TotalBytesWritten=[%llu] TotalBytes=[%llu]", this, PayloadBuffer.Num(), NumBytesSuccessfullySent, Payload->GetContentLength())
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Writing Data. NumBytes=[%u] TotalBytesWritten=[%llu] TotalBytes=[%llu]", this, PayloadBuffer.Num(), NumBytesSuccessfullySent, Payload->GetContentLength())
 
 	CurrentAction = EState::WaitForSendComplete;
 	if (!WinHttpWriteData(RequestHandle.Get(), PayloadBuffer.GetData(), PayloadBuffer.Num(), NULL))
@@ -1263,7 +1263,7 @@ void FWinHttpConnectionHttp::HandleHttpStatusCallback(HINTERNET ResourceHandle, 
 			check(StatusInformationLength == sizeof(DWORD));
 			check(StatusInformation != nullptr);
 			const DWORD NumBytesSent = *static_cast<DWORD*>(StatusInformation);
-			UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Callback Status=[REQUEST_SENT] NumBytesSent=[%llu]", this, NumBytesSent);
+			UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Callback Status=[REQUEST_SENT] NumBytesSent=[%u]", this, NumBytesSent);
 			return;
 		}
 		case EWinHttpCallbackStatus::ConnectingToServer:

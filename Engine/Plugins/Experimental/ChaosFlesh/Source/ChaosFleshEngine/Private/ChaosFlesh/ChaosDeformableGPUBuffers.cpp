@@ -64,7 +64,7 @@ void FFloatArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
 				.SetFormat(PF_R32_FLOAT));
 
 		UE_LOGF(LogFleshDeformerBuffers, Log,
-			"FFloatArrayBufferWithSRV - '%ls' - Buffer size: %d, Array num: %d",
+			"FFloatArrayBufferWithSRV - '%ls' - Buffer size: %zu, Array num: %d",
 			*BufferName, Array.Num() * sizeof(float), Array.Num());
 	}
     else

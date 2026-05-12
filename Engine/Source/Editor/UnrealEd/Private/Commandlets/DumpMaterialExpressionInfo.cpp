@@ -448,7 +448,7 @@ int32 UDumpMaterialExpressionInfoCommandlet::Main(const FString& Params)
 		uint64 NumAssetsDone = Index+1;
 		if (NumAssetsDone % 100 == 0 || NumAssetsDone == Assets.Num())
 		{
-			UE_LOGF(LogDumpMaterialExpressionInfo, Display, "%llu/%d done (%f%%)", (uint64)NumAssetsDone, (uint64)Assets.Num(), (float)NumAssetsDone * 100.0f / Assets.Num());
+			UE_LOGF(LogDumpMaterialExpressionInfo, Display, "%llu/%lld done (%f%%)", (uint64)NumAssetsDone, (uint64)Assets.Num(), (float)NumAssetsDone * 100.0f / Assets.Num());
 		}
 	}
 

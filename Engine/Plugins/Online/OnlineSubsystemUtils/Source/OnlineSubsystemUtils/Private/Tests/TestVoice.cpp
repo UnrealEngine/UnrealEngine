@@ -287,7 +287,7 @@ bool FTestVoice::Tick(float DeltaTime)
 					// Check to make sure this buffer has a valid, chronological buffer count.
 					if (SampleCount <= CachedSampleCount)
 					{
-						UE_LOGF(LogVoice, Log, "Out of order or ambiguous sample count detected! This sample count: %lu Previous sample count: %lu", SampleCount, CachedSampleCount);
+						UE_LOGF(LogVoice, Log, "Out of order or ambiguous sample count detected! This sample count: %llu Previous sample count: %llu", SampleCount, CachedSampleCount);
 					}
 
 					CachedSampleCount = SampleCount;

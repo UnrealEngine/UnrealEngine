@@ -3121,7 +3121,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 		// we should not have this situation, but if we do, log a little more info about it before dying
 		if (UNLIKELY(PreloadEntryPtr->ShaderGroupData->IoRequest.GetResult() == nullptr))
 		{
-			UE_LOGF(LogShaderLibrary, Warning, "IoRequest backing buffer is not there when we need it, about to crash. Library '%ls', shader hash '%ls' (freq=%d), group %d IoChunkId '%ls', started preloading at frame %d, current frame is %d, preloading %ls",
+			UE_LOGF(LogShaderLibrary, Warning, "IoRequest backing buffer is not there when we need it, about to crash. Library '%ls', shader hash '%ls' (freq=%lld), group %d IoChunkId '%ls', started preloading at frame %d, current frame is %d, preloading %ls",
 				*GetName(),
 				*Header.ShaderHashes[ShaderIndex].ToString(),
 				ShaderEntry.Frequency,

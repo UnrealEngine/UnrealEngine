@@ -647,7 +647,7 @@ bool FSoundWaveData::LoadZerothChunk()
 					UE_CLOGF(ZerothChunk.BulkData.GetBulkDataSize() != ZerothChunk.DataSize, LogAudio, Warning
 						, "SoundWave '%ls' bulk data serialized out had a mismatched size with the DataSize field."
 							"\nBulk Data Reported Size: %d"
-							"\nBulk Data Actual Size: %ld"
+							"\nBulk Data Actual Size: %lld"
 						, *GetFName().ToString(), ZerothChunk.DataSize, ZerothChunk.BulkData.GetBulkDataSize());
 
 					ZerothChunkData = ZerothChunk.BulkData.GetCopyAsBuffer(ZerothChunk.AudioDataSize, true);
@@ -2473,7 +2473,7 @@ bool USoundWave::LoadZerothChunk()
 	// Otherwise, the zeroth chunk is cooked out to RunningPlatformData, and we just need to retrieve it.
 	FStreamedAudioChunk& ZerothChunk = SoundWaveDataPtr->RunningPlatformData.Chunks[0];
 	// Some sanity checks to ensure that the bulk size set up
-	UE_CLOGF(ZerothChunk.BulkData.GetBulkDataSize() != ZerothChunk.DataSize, LogAudio, Warning, "Bulk data serialized out had a mismatched size with the DataSize field. Soundwave: %ls Bulk Data Reported Size: %d Bulk Data Actual Size: %ld", *GetFullName(), ZerothChunk.DataSize, ZerothChunk.BulkData.GetBulkDataSize());
+	UE_CLOGF(ZerothChunk.BulkData.GetBulkDataSize() != ZerothChunk.DataSize, LogAudio, Warning, "Bulk data serialized out had a mismatched size with the DataSize field. Soundwave: %ls Bulk Data Reported Size: %d Bulk Data Actual Size: %lld", *GetFullName(), ZerothChunk.DataSize, ZerothChunk.BulkData.GetBulkDataSize());
 
 	SoundWaveDataPtr->ZerothChunkData = ZerothChunk.BulkData.GetCopyAsBuffer(ZerothChunk.AudioDataSize, true);
 #endif // WITH_EDITOR

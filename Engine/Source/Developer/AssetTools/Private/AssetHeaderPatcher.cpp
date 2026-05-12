@@ -3215,7 +3215,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 			const int64 Delta = ThumbnailTableSize - SourceSection.Size;
 			PatchSummaryOffsets(Summary, ThumbnailTableStartOffset, Delta);
 			Summary.TotalHeaderSize += (int32)Delta;
-			checkf(ThumbnailTableStartOffset == Summary.ThumbnailTableOffset, TEXT("%" INT64_FMT " == %" INT64_FMT),
+			checkf(ThumbnailTableStartOffset == Summary.ThumbnailTableOffset, TEXT("%" INT64_FMT " == %d"),
 				ThumbnailTableStartOffset, Summary.ThumbnailTableOffset);
 
 			break;
@@ -3224,7 +3224,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 		case EPatchedSection::AssetRegistryData:
 		{
 			const int64 AssetRegistryDataStartOffset = Writer.Tell();
-			checkf(AssetRegistryDataStartOffset == Summary.AssetRegistryDataOffset, TEXT("%" INT64_FMT " == %" INT64_FMT),
+			checkf(AssetRegistryDataStartOffset == Summary.AssetRegistryDataOffset, TEXT("%" INT64_FMT " == %d"),
 				AssetRegistryDataStartOffset, Summary.AssetRegistryDataOffset);
 
 			// Code to write this section copied and modified from UE::AssetRegistry::WritePackageData.

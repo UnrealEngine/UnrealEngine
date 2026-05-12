@@ -140,7 +140,7 @@ FString UEnumFlagsToString(EnumType Flags)
 		}
 	}
 
-	Result.Append(FString::Printf(TEXT(" (0x%x)"), uint64(Flags)));
+	Result.Append(FString::Printf(TEXT(" (0x%llx)"), uint64(Flags)));
 
 	return Result;
 }

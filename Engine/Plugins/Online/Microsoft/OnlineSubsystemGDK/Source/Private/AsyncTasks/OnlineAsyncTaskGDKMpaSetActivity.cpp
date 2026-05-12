@@ -201,7 +201,7 @@ void FOnlineAsyncTaskGDKMpaSetActivity::ProcessResults()
 		bWasSuccessful = true;
 	}
 
-	UE_LOG_ONLINE(Verbose, TEXT("Setting MPA activity %s for user %d, groupId: %s, currentPLayers: %d, maxPlayers: %d, joinRestriction: %s, allowCrossPlatformJoin: %s, connectionString: %s"), 
+	UE_LOG_ONLINE(Verbose, TEXT("Setting MPA activity %s for user %lld, groupId: %s, currentPLayers: %d, maxPlayers: %d, joinRestriction: %s, allowCrossPlatformJoin: %s, connectionString: %s"), 
 		bWasSuccessful ? TEXT("succeed") : TEXT("failed"),
 		UE::Online::Private::GetLocalUserId(GDKContext),
 		UTF8_TO_TCHAR(GroupId.c_str()),

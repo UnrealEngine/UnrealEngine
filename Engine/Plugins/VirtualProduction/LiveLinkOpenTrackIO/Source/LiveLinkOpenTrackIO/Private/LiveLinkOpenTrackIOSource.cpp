@@ -445,7 +445,7 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 
 	// Find the right cache for this OpenTrackIO source id and number
 	{
-		const FString OpenTrackIOStreamKey = FString::Printf(TEXT("%s:%d"), *InData.SourceId, InData.SourceNumber);
+		const FString OpenTrackIOStreamKey = FString::Printf(TEXT("%s:%lld"), *InData.SourceId, InData.SourceNumber);
 
 		if (OpenTrackIOCacheMap.Contains(OpenTrackIOStreamKey))
 		{

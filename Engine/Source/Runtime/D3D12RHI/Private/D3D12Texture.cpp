@@ -573,7 +573,7 @@ void SafeCreateTexture2D(
 		if (bDriverCrash)
 		{
 			UE_LOGF(LogD3D12RHI, Error,
-				"Driver crashed while creating texture: %ux%ux%u %ls(0x%08x) with %u mips",
+				"Driver crashed while creating texture: %llux%ux%u %ls(0x%08x) with %u mips",
 				TextureDesc.Width,
 				TextureDesc.Height,
 				TextureDesc.DepthOrArraySize,

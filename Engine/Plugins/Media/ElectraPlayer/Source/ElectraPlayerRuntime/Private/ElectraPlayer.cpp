@@ -2159,7 +2159,7 @@ void FElectraPlayer::HandlePlayerEventJumpInPlayPosition(const Electra::FTimeVal
 			++Statistics.NumTimesLooped;
 			Electra::IAdaptiveStreamingPlayer::FLoopState loopState;
 			Player->AdaptivePlayer->GetLoopState(loopState);
-			UE_LOGF(LogElectraPlayer, Log, "[%u] Looping (%d) from %.3f to %.3f", PlayerUniqueID, loopState.Count, FromTime.GetAsSeconds(), ToNewTime.GetAsSeconds());
+			UE_LOGF(LogElectraPlayer, Log, "[%u] Looping (%lld) from %.3f to %.3f", PlayerUniqueID, loopState.Count, FromTime.GetAsSeconds(), ToNewTime.GetAsSeconds());
 			Statistics.AddMessageToHistory(TEXT("Looped"));
 		}
 

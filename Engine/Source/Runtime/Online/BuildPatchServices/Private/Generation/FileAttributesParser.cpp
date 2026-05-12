@@ -111,7 +111,7 @@ namespace BuildPatchServices
 			}
 			else
 			{
-				UE_LOGF(LogFileAttributesParser, Error, "Did not find opening quote for filename. Pos:%d", CharPtr - *AttributesList);
+				UE_LOGF(LogFileAttributesParser, Error, "Did not find opening quote for filename. Pos:%lld", CharPtr - *AttributesList);
 				return false;
 			}
 			while (*CharPtr != Quote && *CharPtr != EOFile && *CharPtr != EOLine) { ++CharPtr; }

@@ -42,7 +42,7 @@ void FUserContextsManagerXbl::CreateGDKContext(FGDKUserHandle GDKUser)
 			// register for device presence updates. Things like online/offline status, playing on xbox/pc
 			auto DevicePresenceChangedHandler = [](void* Context, uint64_t XUID, XblPresenceDeviceType deviceType, bool IsUserLoggedOnDevice)
 				{
-					UE_LOGF(LogOnlineServices,Verbose, "Received DevicePresenceChanged Event Player:%d DeviceType:%d IsUserLoggedIn:%d", XUID, deviceType, IsUserLoggedOnDevice);
+					UE_LOGF(LogOnlineServices,Verbose, "Received DevicePresenceChanged Event Player:%lld DeviceType:%d IsUserLoggedIn:%d", XUID, deviceType, IsUserLoggedOnDevice);
 
 					FOnlineServicesXbl* Service = reinterpret_cast<FOnlineServicesXbl*>(Context);
 					
@@ -60,7 +60,7 @@ void FUserContextsManagerXbl::CreateGDKContext(FGDKUserHandle GDKUser)
 			//register for title Presence, things like rich presence
 			auto TitlePresenceChangedHandler = [](void* Context, uint64 XUID, uint32 InTitleId, XblPresenceTitleState InTitleState)
 				{
-					UE_LOGF(LogOnlineServices, Verbose, "Received TitlePresenceChanged Event Player: %d TitleId: %u TitleState:%d", XUID, InTitleId, InTitleState);
+					UE_LOGF(LogOnlineServices, Verbose, "Received TitlePresenceChanged Event Player: %lld TitleId: %u TitleState:%d", XUID, InTitleId, InTitleState);
 
 					FOnlineServicesXbl* Service = reinterpret_cast<FOnlineServicesXbl*>(Context);
 

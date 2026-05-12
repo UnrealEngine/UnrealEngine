@@ -60,7 +60,7 @@ void FStormSyncTransportTcpServerSpec::Define()
 		{			
 			MockTcpServer->OnReceivedBuffer().AddLambda([this, Done](const FIPv4Endpoint& InEndpoint, const TSharedPtr<FSocket>& InSocket, const FStormSyncBufferPtr& InBuffer)
 			{
-				AddInfo(FString::Printf(TEXT("Received Buffer from %s - Buffer Size: %d"), *InEndpoint.ToString(), InBuffer->Num()));
+				AddInfo(FString::Printf(TEXT("Received Buffer from %s - Buffer Size: %lld"), *InEndpoint.ToString(), InBuffer->Num()));
 				Done.Execute();
 			});
 

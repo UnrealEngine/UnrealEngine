@@ -304,7 +304,7 @@ bool FAppleProResEncoder::Initialize()
 	// Delete the file on disk if it already exists as ProRes doesn't handle that for us.
 	if (IFileManager::Get().FileExists(*Options.OutputFilename))
 	{
-		UE_LOGF(LogAppleProResMedia, Display, "Deleting existing file \"%ls\" (%d bytes) before initializing new one.", *Options.OutputFilename, IFileManager::Get().FileSize(*Options.OutputFilename));
+		UE_LOGF(LogAppleProResMedia, Display, "Deleting existing file \"%ls\" (%lld bytes) before initializing new one.", *Options.OutputFilename, IFileManager::Get().FileSize(*Options.OutputFilename));
 		IFileManager::Get().Delete(*Options.OutputFilename);
 	}
 

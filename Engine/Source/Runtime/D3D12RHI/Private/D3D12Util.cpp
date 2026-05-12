@@ -667,7 +667,7 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 	uint64 CachedFenceValue = FrameFence.GetCompletedFenceValue(false);
 	uint64 ActualFenceValue = FrameFence.GetCompletedFenceValue(true);
 	uint64 NextFenceValue = FrameFence.GetNextFenceToSignal();
-	UE_LOGF(LogD3D12RHI, Error, "PageFault: Last completed frame ID: %d (cached: %d) - Current frame ID: %d", ActualFenceValue, CachedFenceValue, NextFenceValue);
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Last completed frame ID: %lld (cached: %lld) - Current frame ID: %lld", ActualFenceValue, CachedFenceValue, NextFenceValue);
 	UE_LOGF(LogD3D12RHI, Error, "PageFault: Logging all resource enabled: %ls", InAdapter->IsTrackingAllAllocations() ? TEXT("Yes") : TEXT("No"));
 
 	// Try and find all current allocations near that range
@@ -723,7 +723,7 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 
 			FString ResourceDescString = MakeResourceDescDebugString(AllocationData.ResourceDesc);
 
-			UE_LOGF(LogD3D12RHI, Error, "\tGPU Address: [0x%llX .. 0x%llX] - Size: %lld bytes, %3.2f MB - FrameID: %4d - DefragFree: %d - Transient: %d - Heap: %d - Name: %ls - Desc: %ls",
+			UE_LOGF(LogD3D12RHI, Error, "\tGPU Address: [0x%llX .. 0x%llX] - Size: %lld bytes, %3.2f MB - FrameID: %4lld - DefragFree: %d - Transient: %d - Heap: %d - Name: %ls - Desc: %ls",
 				(uint64)AllocationData.GPUVirtualAddress,
 				(uint64)AllocationData.GPUVirtualAddress + AllocationData.AllocationSize,
 				AllocationData.AllocationSize,
@@ -744,7 +744,7 @@ void LogMemoryStats(FD3D12Adapter* InAdapter)
 {	
 	const FRHIMemoryStats& MemoryStats = InAdapter->GetMemoryStats();
 
-	UE_LOGF(LogD3D12RHI, Error, "Video Memory Stats from frame ID %d:", InAdapter->GetMemoryStatsUpdateFrame());
+	UE_LOGF(LogD3D12RHI, Error, "Video Memory Stats from frame ID %lld:", InAdapter->GetMemoryStatsUpdateFrame());
 	UE_LOGF(LogD3D12RHI, Error, "\tLocal Budget:\t%7.2f MB", MemoryStats.BudgetLocal / (1024.0f * 1024));
 	UE_LOGF(LogD3D12RHI, Error, "\tLocal Used:\t%7.2f MB", MemoryStats.UsedLocal / (1024.0f * 1024));
 	UE_LOGF(LogD3D12RHI, Error, "\tSystem Budget:\t%7.2f MB", MemoryStats.BudgetSystem / (1024.0f * 1024));
@@ -1149,7 +1149,7 @@ namespace D3D12RHI
 		const TCHAR* D3DFormatString = UE::DXGIUtilities::GetFormatString(TextureDesc.Format);
 
 		FD3D12DynamicRHI::GetD3DRHI()->HandleFailedD3D12Result(D3DResult, Device, true, *FString::Printf(
-			TEXT("%s failed \n at %s:%u \n with error %s, \n Size=%ix%ix%i Format=%s(0x%08X), NumMips=%i, Flags=%s"),
+			TEXT("%s failed \n at %s:%u \n with error %s, \n Size=%llix%ix%i Format=%s(0x%08X), NumMips=%i, Flags=%s"),
 			ANSI_TO_TCHAR(Code),
 			ANSI_TO_TCHAR(Filename),
 			Line,
