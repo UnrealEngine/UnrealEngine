@@ -654,12 +654,7 @@ static void ConnectAndTraceBranches(
 					FIndex2i Edge = FIndex2i(Triangle[j], Triangle[(j + 1) % 3]);
 					Edge.Sort();
 
-					// Do not allow attchments to end points as end point vertices can be removed during fusing step further down.
-					// This could cause issues where we fail to connect certain branches if an end-point is the only valid connection point.
-					const bool bEdgeHasEndPoint = EndPointAttribute.GetValue(Edge.A) || EndPointAttribute.GetValue(Edge.B);
-
-					if (FillerVertexAttribute.GetValue(Edge.A) || FillerVertexAttribute.GetValue(Edge.B)
-						|| bEdgeHasEndPoint)
+					if (FillerVertexAttribute.GetValue(Edge.A) || FillerVertexAttribute.GetValue(Edge.B))
 					{
 						continue;
 					}
@@ -743,6 +738,31 @@ static void ConnectAndTraceBranches(
 	};
 	TArray<FLevelConnection> LevelConnections;
 	TArray<int32> EndPointToAttachVertex;
+
+	// Union-find over vertex IDs: when a vertex is merged away its ID maps to the survivor.
+	// ResolveVertexID walks the chain (with path compression) to translate a stale ID captured
+	// in an earlier level into the current surviving vertex.
+	TMap<int32, int32> VertexIDRemap;
+	const auto ResolveVertexID = [&VertexIDRemap](int32 ID) -> int32
+	{
+		if (ID == INDEX_NONE)
+		{
+			return INDEX_NONE;
+		}
+		int32 Root = ID;
+		while (const int32* Next = VertexIDRemap.Find(Root))
+		{
+			Root = *Next;
+		}
+		while (ID != Root)
+		{
+			int32& Slot = VertexIDRemap.FindChecked(ID);
+			const int32 Next = Slot;
+			Slot = Root;
+			ID = Next;
+		}
+		return Root;
+	};
 
 	while (BFSQueues[BFSQueueIndex].Num() > 0)
 	{
@@ -847,8 +867,10 @@ static void ConnectAndTraceBranches(
 				return LevelConnections[A].TargetPointEdgeAlpha < LevelConnections[B].TargetPointEdgeAlpha;
 			});
 
-			int32 TailA       = Edge.A;
-			const int32 TailB = Edge.B;
+			// Edge.A/Edge.B come from candidate edges captured against the original mesh,
+			// so they may be stale after earlier-level merges — resolve through the remap.
+			int32 TailA       = ResolveVertexID(Edge.A);
+			const int32 TailB = ResolveVertexID(Edge.B);
 			for (const int32 ConnIdx : ConnectionIndices)
 			{
 				const FLevelConnection& Conn = LevelConnections[ConnIdx];
@@ -864,6 +886,12 @@ static void ConnectAndTraceBranches(
 				if (bSnapToTailB)
 				{
 					EndPointToAttachVertex[Conn.EndPointIndex] = TailB;
+					continue;
+				}
+
+				if (DynamicMesh.FindEdge(TailA, TailB) == FDynamicMesh3::InvalidID)
+				{
+					// Both endpoints of the original candidate edge collapsed into the same survivor so the edge no longer exists.
 					continue;
 				}
 
@@ -906,7 +934,10 @@ static void ConnectAndTraceBranches(
 				MergeOptions,
 				MergeInfo
 			);
-			ensure(MergeResult == UE::Geometry::EMeshResult::Ok);
+			if (ensure(MergeResult == UE::Geometry::EMeshResult::Ok))
+			{
+				VertexIDRemap.Add(EndPointVertexIndex, AttachVertex);
+			}
 		}
 
 		// Re-trace so the newly connected components gain valid LengthFromRoot / NextBranchPoint
