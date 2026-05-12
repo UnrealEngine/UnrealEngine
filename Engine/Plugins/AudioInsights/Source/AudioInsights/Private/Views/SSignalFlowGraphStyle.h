@@ -30,6 +30,7 @@ namespace UE::Audio::Insights
 		FText GetNodeDetailDisplayName(const ESignalFlowNodeDetailParam ParamType);
 		const FNumberFormattingOptions* GetNodeDetailNumberFormat(const ESignalFlowNodeDetailParam ParamType);
 
+		constexpr float GraphMinPadding = 400.0f;
 		constexpr float NodeMaxWidth = 256.0f;
 
 		constexpr float NodeRoundedBrushRadius = 12.0f;
