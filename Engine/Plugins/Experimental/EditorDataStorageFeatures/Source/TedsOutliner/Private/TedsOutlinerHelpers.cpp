@@ -10,6 +10,7 @@
 #include "ISceneOutliner.h"
 #include "LevelEditor.h"
 #include "TedsOutlinerImpl.h"
+#include "TedsOutlinerItem.h"
 #include "Filters/CustomClassFilterData.h"
 #include "TedsTableViewerUtils.h"
 #include "Columns/SceneOutlinerColumns.h"
@@ -18,6 +19,11 @@
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "FolderTreeItem.h"
+#include "ActorTreeItem.h"
+#include "ActorDescTreeItem.h"
+#include "ActorDesc/TedsActorDescUtils.h"
+#include "ActorFolders/TedsActorFolderUtils.h"
 
 namespace UE::Editor::Outliner::Helpers
 {
@@ -385,4 +391,51 @@ namespace UE::Editor::Outliner::Helpers
     		});
     	
     }
+
+	RowHandle GetRowHandleFromOutlinerItem(ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility, const RowHandle OutlinerRow, const ISceneOutlinerTreeItem& Item)
+	{
+		if (const FTedsOutlinerTreeItem* TedsItem = Item.CastTo<FTedsOutlinerTreeItem>())
+		{
+			return TedsItem->GetRowHandle();
+		}
+
+		if (const FFolderTreeItem* FolderItem = Item.CastTo<FFolderTreeItem>())
+		{
+			if (const FFolder& Folder = FolderItem->GetFolder(); !Folder.IsNone())
+			{
+				return ActorFolders::LookupMappedRow(&DataStorage, Folder);
+			}
+
+			// SSceneOutlinerTreeView generates an empty FFolderTreeItem when the user drops on empty tree geometry.
+			// Make the TargetRow the World RowHandle.
+			if (const FTypedElementWorldColumn* WorldColumn = DataStorage.GetColumn<FTypedElementWorldColumn>(OutlinerRow))
+			{
+				if (UWorld* World = WorldColumn->World.Get())
+				{
+					return Compatibility.FindRowWithCompatibleObject(World);
+				}
+			}
+		}
+
+		if (const FActorTreeItem* ActorItem = Item.CastTo<FActorTreeItem>())
+		{
+			if (AActor* Actor = ActorItem->Actor.Get())
+			{
+				return Compatibility.FindRowWithCompatibleObject(Actor);
+			}
+			return InvalidRowHandle;
+		}
+
+		if (const FActorDescTreeItem* ActorDescItem = Item.CastTo<FActorDescTreeItem>())
+		{
+			if (const FWorldPartitionActorDescInstance* ActorDescInstance = *ActorDescItem->ActorDescHandle)
+			{
+				return DataStorage.LookupMappedRow(UnloadedActor::GetActorDescMappingDomain(), UnloadedActor::GetActorDescMappingKey(ActorDescInstance));
+			}
+			return InvalidRowHandle;
+		}
+
+		return InvalidRowHandle;
+	}
+			
 }

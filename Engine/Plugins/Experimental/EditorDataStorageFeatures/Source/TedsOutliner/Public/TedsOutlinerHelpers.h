@@ -7,6 +7,7 @@
 #include "Filters/FilterBase.h"
 #include "SceneOutlinerFwd.h"
 #include "Columns/TedsOutlinerColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 
 namespace UE::Editor::Outliner
 {
@@ -67,4 +68,8 @@ namespace UE::Editor::Outliner::Helpers
 	// Helper function to get the Outliner Display color for a text/icon item label widget
 	TAttribute<FSlateColor> GetLabelWidgetForegroundColor(TNotNull<DataStorage::ICoreProvider*> DataStorage, DataStorage::RowHandle DataRow, 
 		DataStorage::RowHandle WidgetRow);
+
+	// Helper function to resolve the row handle from a SceneOutlinerTreeItem
+	DataStorage::RowHandle GetRowHandleFromOutlinerItem(DataStorage::ICoreProvider& DataStorage, const DataStorage::ICompatibilityProvider& Compatibility, const DataStorage::RowHandle OutlinerRow, const ISceneOutlinerTreeItem& Item);
+
 }
