@@ -185,6 +185,7 @@ void FSpeechAnimationSolverV4::ClearCache()
 	CurveValues.SetNumZeroed(81); // The second input to the model is state of the 81 curves from the previous iteration. Initially zero
 	MoodState.SetNumZeroed(50 * 21); // The 4th input to the model is state of the mood from the previous iteration. Initially zero
 	BlinkBound.SetNumZeroed(3); // The 5th input to the model is state of the blinks from the previous iteration. Initially zero
+	BlinkBound[2] = FMath::RandRange(3.0, 5.0) * 50; // First blink is sometime between 3 and 5 seconds. Value in 50fps ticks.
 	BlinkSel.SetNumZeroed(2); // The 6th input to the model is state of the blinks from the previous iteration. Initially zero
 	Step.SetNumZeroed(1); // The 8th input to the model is a step counter that increments every frame. Initially zero.
 	FrameBuffer.SetNumUninitialized(320); // A buffer to hold the 20ms (=320 mono samples at 16kHz) of audio required to advance the model to the next interaction
@@ -208,6 +209,7 @@ bool FSpeechAnimationSolverV4::SolveAudioFrame(const FSpeechAnimationAudioFrame&
 		CurveValues.SetNumZeroed(81);
 		MoodState.SetNumZeroed(50 * 21);
 		BlinkBound.SetNumZeroed(3);
+		BlinkBound[2] = FMath::RandRange(3.0, 5.0) * 50;
 		BlinkSel.SetNumZeroed(2);
 		Step.SetNumZeroed(1);
 		FrameBuffer.SetNumUninitialized(320);
