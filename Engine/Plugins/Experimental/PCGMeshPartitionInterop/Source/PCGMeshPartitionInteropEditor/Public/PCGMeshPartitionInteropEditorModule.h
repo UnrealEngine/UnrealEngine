@@ -10,4 +10,10 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPCGMegaMeshInteropEditor, Log, All);
 class FPCGMegaMeshInteropEditorModule final : public IModuleInterface
 {
 public:
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
+
+private:
+	void RegisterPinColors();
+	void UnregisterPinColors();
 };
