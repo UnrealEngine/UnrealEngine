@@ -23,6 +23,8 @@
 #include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionHandle.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblyFactory"
 
@@ -271,6 +273,83 @@ namespace UE::CineAssemblyTools::Private
 			StreamingLevel->SetWorldAsset(TSoftObjectPtr<UWorld>(NewSubLevel));
 		}
 	}
+
+	/** Creates the asset for AssetDesc inside Assembly's content tree. If SourceAsset is valid, it will be duplicated. Otherwise, a new asset will be created. */
+	UObject* CreateAssetFromSource(UObject* SourceAsset, UCineAssembly* Assembly, FAssemblyAssociatedAssetDesc& AssetDesc, EDuplicateExternalAssetPreference ExternalAssetPreference)
+	{
+		if (!Assembly)
+		{
+			return nullptr;
+		}
+
+		UClass* AssetClass = AssetDesc.AssetClass.LoadSynchronous();
+		if (!AssetClass)
+		{
+			return nullptr;
+		}
+
+		// Guard against a mismatched source: refuse to duplicate if SourceAsset isn't an instance of the descriptor's declared AssetClass.
+		if (SourceAsset && !SourceAsset->IsA(AssetClass))
+		{
+			UE_LOGF(LogCineAssemblyFactory, Warning, "Source asset '%ls' (class %ls) does not match the associated asset class '%ls' for assembly '%ls'; skipping",
+				*SourceAsset->GetPathName(),
+				*SourceAsset->GetClass()->GetName(),
+				*AssetClass->GetName(),
+				*Assembly->GetPathName());
+			return nullptr;
+		}
+
+		FString AssetPath;
+		FString RootFolder;
+		Assembly->GetAssetPathAndRootFolder(AssetPath, RootFolder);
+
+		const FText ResolvedName = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.AssetName.Template, Assembly);
+		const FText ResolvedPath = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.RelativePath.Template, Assembly);
+		const FString DestinationPath = RootFolder / ResolvedPath.ToString();
+
+		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+		FString UniquePackageName;
+		FString UniqueAssetName;
+		AssetTools.CreateUniqueAssetName(DestinationPath / ResolvedName.ToString(), FString(), UniquePackageName, UniqueAssetName);
+
+		if (!SourceAsset)
+		{
+			UFactory* Factory = CreateFactoryForClass(AssetClass);
+			return AssetTools.CreateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), AssetClass, Factory);
+		}
+
+		// Special case handling for World Partition levels. Load all external actor packages into memory so that they are properly duplicated.
+		// The references go out of scope when this function returns, releasing the loaded actors.
+		TArray<FWorldPartitionReference> ActorReferences;
+		if (UWorld* SourceWorld = Cast<UWorld>(SourceAsset))
+		{
+			if (UWorldPartition* Partition = SourceWorld->GetWorldPartition())
+			{
+				if (!Partition->IsInitialized())
+				{
+					Partition->Initialize(SourceWorld, FTransform::Identity);
+				}
+				Partition->LoadAllActors(ActorReferences);
+			}
+		}
+
+		UObject* DuplicateAsset = AssetTools.DuplicateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), SourceAsset);
+		if (!DuplicateAsset)
+		{
+			UE_LOGF(LogCineAssemblyFactory, Warning, "Failed to duplicate associated asset '%ls' for assembly '%ls'", *SourceAsset->GetPathName(), *Assembly->GetPathName());
+			return nullptr;
+		}
+
+		// Special case handling for Level assets to handle duplication of sublevels
+		if (UWorld* DuplicatedWorld = Cast<UWorld>(DuplicateAsset))
+		{
+			const UWorld* OriginalWorld = Cast<UWorld>(SourceAsset);
+			DuplicateSubLevels(OriginalWorld, DuplicatedWorld, RootFolder, ExternalAssetPreference);
+		}
+
+		return DuplicateAsset;
+	}
 }
 
 UCineAssemblyFactory::UCineAssemblyFactory()
@@ -499,16 +578,12 @@ void UCineAssemblyFactory::DuplicateSubsequences(UCineAssembly* Assembly, EDupli
 
 void UCineAssemblyFactory::CreateAssociatedAssets(UCineAssembly* ConfiguredAssembly)
 {
+	using namespace UE::CineAssemblyTools::Private;
+
 	if (!ConfiguredAssembly)
 	{
 		return;
 	}
-
-	FString AssetPath;
-	FString AssemblyRootFolder;
-	ConfiguredAssembly->GetAssetPathAndRootFolder(AssetPath, AssemblyRootFolder);
-
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
 	// Remove any associated asset descs that should not be created, and clean up any stale metadata links that might be referencing them
 	const int32 NumAssociatedAssetsRemoved = ConfiguredAssembly->AssociatedAssets.RemoveAll([](const FAssemblyAssociatedAssetDesc& AssetDesc) { return !AssetDesc.bShouldCreate; });
@@ -525,76 +600,39 @@ void UCineAssemblyFactory::CreateAssociatedAssets(UCineAssembly* ConfiguredAssem
 			continue;
 		}
 
-		UClass* AssetClass = AssetDesc.AssetClass.LoadSynchronous();
-		if (!AssetClass)
+		// If a template is configured, use it as the duplication source.
+		UObject* SourceAsset = nullptr;
+		if (!AssetDesc.TemplateAsset.IsNull())
 		{
-			continue;
+			SourceAsset = AssetDesc.TemplateAsset.LoadSynchronous();
+			if (!SourceAsset)
+			{
+				UE_LOGF(LogCineAssemblyFactory, Warning, "Template asset '%ls' could not be loaded for assembly '%ls'. A new asset will be created instead.", *AssetDesc.TemplateAsset.ToString(), *ConfiguredAssembly->GetPathName());
+			}
 		}
 
-		const FText ResolvedName = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.AssetName.Template, ConfiguredAssembly);
-		const FText ResolvedPath = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.RelativePath.Template, ConfiguredAssembly);
-
-		const FString DestinationPath = AssemblyRootFolder / ResolvedPath.ToString();
-
-		FString UniquePackageName;
-		FString UniqueAssetName;
-		AssetTools.CreateUniqueAssetName(DestinationPath / ResolvedName.ToString(), FString(), UniquePackageName, UniqueAssetName);
-
-		UFactory* Factory = UE::CineAssemblyTools::Private::CreateFactoryForClass(AssetClass);
-		UObject* NewAsset = AssetTools.CreateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), AssetClass, Factory);
-
-		if (NewAsset)
+		if (UObject* NewAsset = CreateAssetFromSource(SourceAsset, ConfiguredAssembly, AssetDesc, EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder))
 		{
 			AssetDesc.CreatedAsset = NewAsset;
 		}
 	}
 
 	// Auto-populate metadata fields that are linked to associated assets
-	UE::CineAssemblyTools::Private::PopulateLinkedMetadata(ConfiguredAssembly);
+	PopulateLinkedMetadata(ConfiguredAssembly);
 }
 
 void UCineAssemblyFactory::DuplicateAssociatedAsset(UCineAssembly* DuplicatedAssembly, FAssemblyAssociatedAssetDesc& AssetDesc, EDuplicateExternalAssetPreference ExternalAssetPreference)
 {
-	if (!DuplicatedAssembly)
-	{
-		return;
-	}
-
+	// The source asset that should be duplicated is the Created Asset from the original asset descriptor.
 	UObject* OriginalAsset = AssetDesc.CreatedAsset.LoadSynchronous();
 	if (!OriginalAsset)
 	{
 		return;
 	}
 
-	FString AssetPath;
-	FString RootFolder;
-	DuplicatedAssembly->GetAssetPathAndRootFolder(AssetPath, RootFolder);
-
-	const FText ResolvedName = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.AssetName.Template, DuplicatedAssembly);
-	const FText ResolvedPath = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.RelativePath.Template, DuplicatedAssembly);
-
-	const FString DestinationPath = RootFolder / ResolvedPath.ToString();
-
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-	FString UniquePackageName;
-	FString UniqueAssetName;
-	AssetTools.CreateUniqueAssetName(DestinationPath / ResolvedName.ToString(), FString(), UniquePackageName, UniqueAssetName);
-
-	UObject* DuplicateAsset = AssetTools.DuplicateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), OriginalAsset);
-	if (!DuplicateAsset)
+	if (UObject* DuplicateAsset = UE::CineAssemblyTools::Private::CreateAssetFromSource(OriginalAsset, DuplicatedAssembly, AssetDesc, ExternalAssetPreference))
 	{
-		UE_LOGF(LogCineAssemblyFactory, Warning, "Failed to duplicate associated asset '%ls' for assembly '%ls'", *OriginalAsset->GetPathName(), *DuplicatedAssembly->GetPathName());
-		return;
-	}
-
-	AssetDesc.CreatedAsset = DuplicateAsset;
-
-	// If the duplicated asset was a UWorld, also duplicate its sublevels
-	if (UWorld* DuplicatedWorld = Cast<UWorld>(DuplicateAsset))
-	{
-		const UWorld* OriginalWorld = Cast<UWorld>(OriginalAsset);
-		UE::CineAssemblyTools::Private::DuplicateSubLevels(OriginalWorld, DuplicatedWorld, RootFolder, ExternalAssetPreference);
+		AssetDesc.CreatedAsset = DuplicateAsset;
 	}
 }
 

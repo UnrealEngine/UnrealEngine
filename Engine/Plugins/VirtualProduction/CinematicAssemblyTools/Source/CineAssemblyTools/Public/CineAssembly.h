@@ -33,6 +33,10 @@ struct FAssemblyAssociatedAssetDesc
 	UPROPERTY()
 	FTemplateString RelativePath;
 
+	/** Template asset that will be duplicated when creating an asset for this descriptor. If null, a new asset of type AssetClass will be created. */
+	UPROPERTY()
+	TSoftObjectPtr<UObject> TemplateAsset;
+
 	/** Reference to the asset created from this definition (populated after the asset is created) */
 	UPROPERTY()
 	TSoftObjectPtr<UObject> CreatedAsset;
