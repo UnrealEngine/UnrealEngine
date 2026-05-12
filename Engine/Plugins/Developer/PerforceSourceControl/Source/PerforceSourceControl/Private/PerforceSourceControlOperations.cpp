@@ -26,7 +26,8 @@
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
-#include "Elements/Columns/TypedElementRevisionControlColumns.h"
+#include "Elements/Columns/TedsRevisionControlColumns.h"
+#include "TedsRevisionControlStateHelper.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -58,93 +59,56 @@ static FAutoConsoleVariableRef CVarParseIgnores(
 }
 
 namespace PerforceWorkersTedsUtility {
-
-	UE::Editor::DataStorage::ICoreProvider* GetDataStorage() {
-		using namespace UE::Editor::DataStorage;
-		return GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);		
-	}
 	
-	UE::Editor::DataStorage::RowHandle FindPackageRow(UE::Editor::DataStorage::ICoreProvider* DataStorage, const FString& InFilename)
+void UpdateEditorDataStorage(const FPerforceSourceControlState& State)
 	{
 		using namespace UE::Editor::DataStorage;
 		using namespace UE::Editor::RevisionControl;
 
-		RowHandle foundRow = InvalidRowHandle;
-		const TableHandle PackageTable = DataStorage->FindTable(PackageTableName);
-		if (PackageTable == InvalidTableHandle)
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
 		{
-			return foundRow;
+			return;
 		}
 
-		FString Filename = InFilename;
-		FPaths::NormalizeFilename(Filename);
-		Filename = FPaths::ConvertRelativePathToFull(Filename);
-
-		FMapKey Key = FMapKey(Filename);
-		foundRow = DataStorage->LookupMappedRow(MappingDomain, Key);
-
-		if (!DataStorage->IsRowAvailable(foundRow))
+		const RowHandle Row = FindOrAddPackageRow(*DataStorage, State.GetFilename());
+		if (Row == InvalidRowHandle)
 		{
-			foundRow = InvalidRowHandle;
+			return;
 		}
-		return foundRow;
-	}
 
-	UE::Editor::DataStorage::RowHandle FindOrAddPackageRow(UE::Editor::DataStorage::ICoreProvider* DataStorage, const FString& InFilename)
-	{
-		using namespace UE::Editor::DataStorage;
-		using namespace UE::Editor::RevisionControl;
+		FSccStateColumn StateColumn;
 
-		RowHandle r = InvalidRowHandle;
-
-		r = FindPackageRow(DataStorage, InFilename);
-		if (r == InvalidRowHandle)
+		if (!State.IsSourceControlled())
 		{
-			const TableHandle PackageTable = DataStorage->FindTable(PackageTableName);
-			if (PackageTable == InvalidTableHandle)
-			{
-				return r;
-			}
-
-			FString Filename = InFilename;
-			FPaths::NormalizeFilename(Filename);
-			Filename = FPaths::ConvertRelativePathToFull(Filename);
-
-			FMapKey Key = FMapKey(Filename);
-			r = DataStorage->AddRow(PackageTable);
-			DataStorage->MapRow(MappingDomain, Key, r);
+			StateColumn.Modification = ESCCModification::NotInDepot;
+			ApplySccStateUpdate(*DataStorage, Row, StateColumn);
+			return;
 		}
-		return r;
-	}
 
-	void AddStatusUpdateRequiredTagOnAllReferencesToPackage(const FString& InFilePathOnDisk)
-	{
-		using namespace UE::Editor::DataStorage;
-		using namespace UE::Editor::DataStorage::Queries;
+		// Modification priority mirrors the previous call-order: each match overwrites
+		// the prior value, so IsConflicted wins over IsDeleted wins over IsAdded wins
+		// over IsModified. If none match, Modification stays ESCCModification::None.
+		if (State.IsModified())   StateColumn.Modification = ESCCModification::Modified;
+		if (State.IsAdded())      StateColumn.Modification = ESCCModification::Added;
+		if (State.IsDeleted())    StateColumn.Modification = ESCCModification::Removed;
+		if (State.IsConflicted()) StateColumn.Modification = ESCCModification::Conflicted;
 
-		if (ICoreProvider* DataStorage = PerforceWorkersTedsUtility::GetDataStorage())
+		FString WhoCheckedOut;
+		const bool bIsCheckedOutByOther = State.IsCheckedOutOther(&WhoCheckedOut);
+		if (bIsCheckedOutByOther && State.bExclusiveCheckout)
 		{
-			const RowHandle packageRow = PerforceWorkersTedsUtility::FindPackageRow(DataStorage, InFilePathOnDisk);
-			if (packageRow != InvalidRowHandle)
-			{
-				QueryHandle Query = DataStorage->RegisterQuery(
-					Select()
-					.ReadOnly<FTypedElementPackageReference>()
-					.Compile());
-
-				DataStorage->RunQuery(Query, CreateDirectQueryCallbackBinding(
-					[DataStorage, packageRow](IDirectQueryContext& Context, RowHandle Row, const FTypedElementPackageReference& PackageReference)
-					{
-						if (PackageReference.Row == packageRow)
-						{
-							DataStorage->AddColumns<FSCCStatusUpdateRequiredTag>(Row);
-						}
-					}));
-
-				DataStorage->UnregisterQuery(Query);
-			}
+			StateColumn.bIsExternallyLocked = true;
+			StateColumn.ExternallyLockedBy = MoveTemp(WhoCheckedOut);
 		}
-	}
+
+		StateColumn.bIsLocked           = State.IsCheckedOut();
+		StateColumn.bIsExternallyEdited = bIsCheckedOutByOther;
+		StateColumn.bIsInChangelist     = State.Changelist.IsInitialized();
+		StateColumn.bIsNotCurrent       = (State.LocalRevNumber < State.DepotRevNumber);
+
+		ApplySccStateUpdate(*DataStorage, Row, StateColumn);
+	};
 }
 
 template<typename Type>
@@ -469,6 +433,8 @@ static bool UpdateCachedStates(FPerforceSourceControlProvider& SCCProvider, cons
 		TSharedRef<FPerforceSourceControlState, ESPMode::ThreadSafe> State = SCCProvider.GetStateInternal(It.Key());
 		State->SetState(It.Value());
 		State->TimeStamp = FDateTime::Now();
+
+		PerforceWorkersTedsUtility::UpdateEditorDataStorage(*State);
 	}
 
 	return InResults.Num() > 0;
@@ -633,12 +599,6 @@ bool FPerforceCheckOutWorker::Execute(FPerforceSourceControlCommand& InCommand)
 bool FPerforceCheckOutWorker::UpdateStates() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceCheckOutWorker::UpdateStates);
-
-	using namespace UE::Editor::DataStorage;
-	for (TMap<FString, EPerforceState::Type>::TConstIterator It(OutResults); It; ++It)
-	{
-		PerforceWorkersTedsUtility::AddStatusUpdateRequiredTagOnAllReferencesToPackage(It->Key);
-	}
 
 	// If files have been checkedout directly to a CL, modify the cached state to reflect it.
 	UpdateChangelistState(GetSCCProvider(), InChangelist, OutResults);
@@ -1023,12 +983,6 @@ bool FPerforceMarkForAddWorker::Execute(FPerforceSourceControlCommand& InCommand
 bool FPerforceMarkForAddWorker::UpdateStates() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceMarkForAddWorker::UpdateStates);
-
-	using namespace UE::Editor::DataStorage;
-	for (TMap<FString, EPerforceState::Type>::TConstIterator It(OutResults); It; ++It)
-	{
-		PerforceWorkersTedsUtility::AddStatusUpdateRequiredTagOnAllReferencesToPackage(It->Key);
-	}
 
 	UpdateChangelistState(GetSCCProvider(), InChangelist, OutResults);
 
@@ -2221,106 +2175,6 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceUpdateStatusWorker::UpdateStates);
 
-	auto UpdateDataStorage = [](const FPerforceSourceControlState& State)
-	{
-		using namespace UE::Editor::DataStorage;
-		using namespace UE::Editor::DataStorage::Queries;
-		using namespace UE::Editor::RevisionControl;
-
-		ICoreProvider* DataStorage = PerforceWorkersTedsUtility::GetDataStorage();
-		if (!DataStorage)
-		{
-			return;
-		}
-
-		const TableHandle PackageTable = DataStorage->FindTable(PackageTableName);
-		if (PackageTable == InvalidTableHandle)
-		{
-			return;
-		}
-		
-		RowHandle Row = PerforceWorkersTedsUtility::FindOrAddPackageRow(DataStorage, State.GetFilename());
-
-		// Signal that the SCC query completed for this file, regardless of source control status.
-		DataStorage->AddColumns(Row, { FSCCStatusUpdateEndedTag::StaticStruct() });
-
-		if (!State.IsSourceControlled())
-		{
-			DataStorage->AddColumn(Row, FSCCStatusColumn{ .Modification = ESCCModification::NotInDepot });
-			return;
-		}
-		
-		FSCCRevisionIdColumn RevisionId;
-		RevisionId.RevisionId.Id[0] = State.LocalRevNumber;
-		DataStorage->AddColumn(Row, MoveTemp(RevisionId));
-		
-		FSCCExternalRevisionIdColumn ExternalRevisionId;
-		ExternalRevisionId.RevisionId.Id[0] = State.DepotRevNumber;
-		DataStorage->AddColumn(Row, MoveTemp(ExternalRevisionId));
-
-		TArray<UScriptStruct*> ToAdd;
-		TArray<UScriptStruct*> ToRemove;
-		auto SyncTagFromState = [&](bool bCondition, UScriptStruct* Tag)
-		{
-			if (bCondition)
-			{
-				ToAdd.Add(Tag);
-			}
-			else
-			{
-				ToRemove.Add(Tag);
-			}
-		};
-		bool bAnyStatus = false;
-		auto SyncStatusFromState = [&](bool bCondition, ESCCModification Modification)
-		{
-			if (bCondition)
-			{
-				DataStorage->AddColumn(Row, FSCCStatusColumn{ .Modification = Modification });
-				bAnyStatus = true;
-			}
-		};
-		SyncStatusFromState(State.IsModified(), ESCCModification::Modified);
-		SyncStatusFromState(State.IsAdded(), ESCCModification::Added);
-		SyncStatusFromState(State.IsDeleted(), ESCCModification::Removed);
-		SyncStatusFromState(State.IsConflicted(), ESCCModification::Conflicted);
-		if (!bAnyStatus)
-		{
-			ToRemove.Add(FSCCStatusColumn::StaticStruct());
-		}
-						
-		FString WhoCheckedOut;
-		const bool bIsCheckedOutByOther = State.IsCheckedOutOther(&WhoCheckedOut);
-		if (bIsCheckedOutByOther && State.bExclusiveCheckout)
-		{
-			FSCCExternallyLockedColumn Locked;
-			Locked.LockedBy.Name = WhoCheckedOut;
-			DataStorage->AddColumn(Row, MoveTemp(Locked));
-		}
-		else
-		{
-			ToRemove.Add(FSCCExternallyLockedColumn::StaticStruct());
-		}
-		SyncTagFromState(bIsCheckedOutByOther, FSCCExternallyEditedTag::StaticStruct());
-		SyncTagFromState(State.IsCheckedOut(), FSCCLockedTag::StaticStruct());
-		SyncTagFromState(State.Changelist.IsInitialized(), FSCCInChangelistTag::StaticStruct());
-		SyncTagFromState(State.LocalRevNumber < State.DepotRevNumber, FSCCNotCurrentTag::StaticStruct());
-
-		DataStorage->AddColumns(Row, ToAdd);
-		// Not using batched removal for now because it ensures that all are present
-		for (UScriptStruct* Column : ToRemove)
-		{
-			DataStorage->RemoveColumn(Row, Column);
-		}
-		
-		// While the backreference via FTypedElementPackageReference isn't reliable because you can have multiple actors referencing a single SCC
-		// row, it at least lets us filter out rows that don't have any actors
-		if (DataStorage->HasColumns<FTypedElementPackageReference>(Row))
-		{
-			DataStorage->ActivateQueries(TEXT("UpdateSCCForActors"));
-		}
-	};
-
 	bool bUpdated = false;
 
 	const FDateTime Now = FDateTime::Now();
@@ -2337,7 +2191,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 		State->History = MoveTemp(History);
 		State->TimeStamp = Now;
 		bUpdated = true;
-		UpdateDataStorage(*State);
+		PerforceWorkersTedsUtility::UpdateEditorDataStorage(*State);
 	}
 
 	// next update state from 'opened' call
@@ -2351,7 +2205,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 		State->History = History;
 		State->TimeStamp = Now;
 		bUpdated = true;
-		UpdateDataStorage(*State);
+		PerforceWorkersTedsUtility::UpdateEditorDataStorage(*State);
 	}
 
 	// add modified state
@@ -2362,7 +2216,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 		State->bModifed = true;
 		State->TimeStamp = Now;
 		bUpdated = true;
-		UpdateDataStorage(*State);
+		PerforceWorkersTedsUtility::UpdateEditorDataStorage(*State);
 	}
 
 	return !bForceQuiet && bUpdated;
