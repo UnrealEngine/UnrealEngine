@@ -179,6 +179,7 @@ void SCurveEditorViewNormalized::FrameVertical(double InOutputMin, double InOutp
 void SCurveEditorViewNormalized::OnCurveListChanged()
 {
 	InternalUpdateViewToTransformCurves();
+	bDrawParamsCacheNeedsRebuild = true;
 }
 
 void SCurveEditorViewNormalized::UpdateViewToTransformCurves(double InputMin, double InputMax) 
@@ -206,7 +207,12 @@ void SCurveEditorViewNormalized::UpdateViewToTransformCurves(double InputMin, do
 		double CurveOutputMin = 0, CurveOutputMax = 1;
 		Curve->GetValueRange(MinTime, MaxTime, CurveOutputMin, CurveOutputMax);
 
-		It->Value.ViewToCurveTransform = CalculateViewToCurveTransform(CurveOutputMin, CurveOutputMax);
+		const FTransform2d NewViewToCurveTransform = CalculateViewToCurveTransform(CurveOutputMin, CurveOutputMax);
+		if (NewViewToCurveTransform != It->Value.ViewToCurveTransform)
+		{
+			It->Value.ViewToCurveTransform = NewViewToCurveTransform;
+			bDrawParamsCacheNeedsRebuild = true;
+		}
 	}
 }
 
@@ -217,6 +223,12 @@ void SCurveEditorViewNormalized::Tick(const FGeometry& AllottedGeometry, const d
 	if (CurveEditor.IsValid() && !CurveEditor->AreBoundTransformUpdatesSuppressed())
 	{
 		InternalUpdateViewToTransformCurves();
+	}
+
+	if (bDrawParamsCacheNeedsRebuild)
+	{
+		bDrawParamsCacheNeedsRebuild = false;
+		CheckCacheAndInvalidateIfNeeded();
 	}
 
 	SInteractiveCurveEditorView::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
