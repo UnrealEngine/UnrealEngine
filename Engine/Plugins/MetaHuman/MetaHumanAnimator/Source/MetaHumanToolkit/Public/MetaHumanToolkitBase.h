@@ -208,6 +208,8 @@ protected:
 	/** The media texture representing the depth track */
 	TObjectPtr<class UMediaTexture> DepthMediaTexture;
 
+	const float InitialFloorOffset = 250.0f;
+
 private:
 	/** Increases the display rate of the movie scene if the supplied rate is higher */
 	UE_API void RatchetMovieSceneDisplayRate(FFrameRate InFrameRate);
