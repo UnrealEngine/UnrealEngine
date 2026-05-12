@@ -2,7 +2,7 @@
 #
 # Android toolchain: layers UE defaults onto the NDK-shipped toolchain.
 # NDK provides compiler/sysroot/ABI/hardening; UE adds c++_static STL,
-# C++17 default, and a few extra flags. Per-arch wrappers (Android-ARM64.cmake,
+# C++20 default, and a few extra flags. Per-arch wrappers (Android-ARM64.cmake,
 # Android-x64.cmake) set CMAKE_ANDROID_ARCH_ABI before including this file.
 
 # Reentrancy guard - CMake re-loads the toolchain during try_compile.
@@ -70,16 +70,10 @@ include("${CMAKE_ANDROID_NDK}/build/cmake/android.toolchain.cmake")
 
 # --- Layer 2: UE defaults on top -----------------------------------------
 
-# Default C++ standard; targets can raise via target_compile_features(... cxx_std_NN).
-if(NOT DEFINED CMAKE_CXX_STANDARD)
-	set(CMAKE_CXX_STANDARD 17)
-endif()
-if(NOT DEFINED CMAKE_CXX_STANDARD_REQUIRED)
-	set(CMAKE_CXX_STANDARD_REQUIRED ON)
-endif()
-if(NOT DEFINED CMAKE_CXX_EXTENSIONS)
-	set(CMAKE_CXX_EXTENSIONS OFF)
-endif()
+# All libraries built with this toolchain compile against C++20.
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Lock STL to c++_static; final UE binary manages C++ runtime linkage.
 set(CMAKE_ANDROID_STL_TYPE "c++_static" CACHE STRING "Android STL type" FORCE)
