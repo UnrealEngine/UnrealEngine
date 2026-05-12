@@ -4,12 +4,14 @@
 
 #include "Policy/DisplayClusterProjectionPolicyBase.h"
 #include "Policy/VIOSO/Windows/DisplayClusterProjectionVIOSOPolicyViewData.h"
+#include "Templates/SharedPointer.h"
 
 /**
  * VIOSO projection policy
  */
 class FDisplayClusterProjectionVIOSOPolicy
 	: public FDisplayClusterProjectionPolicyBase
+	, public TSharedFromThis<FDisplayClusterProjectionVIOSOPolicy, ESPMode::ThreadSafe>
 {
 public:
 	FDisplayClusterProjectionVIOSOPolicy(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy, const TSharedRef<FDisplayClusterProjectionVIOSOLibrary, ESPMode::ThreadSafe>& InVIOSOLibrary);
@@ -56,6 +58,8 @@ public:
 			| EDisplayClusterProjectionPolicyFlags::UseLocalSpace;
 	}
 
+	virtual void UpdateProxyData(IDisplayClusterViewport* InViewport) override;
+
 	//~~END IDisplayClusterProjectionPolicy
 
 protected:
@@ -68,9 +72,11 @@ protected:
 
 	FViosoPolicyConfiguration ViosoConfigData;
 
-	TArray<TSharedPtr<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>> Views;
+	// View data owned and updated on the game thread
+	TArray<TSharedRef<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>> PolicyViewData;
+
+	// Snapshot of PolicyViewData pushed to the render thread each frame via UpdateProxyData()
+	TArray<TSharedRef<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>> PolicyViewDataProxy;
 
 	FDisplayClusterSceneComponentRef PreviewMeshComponentRef;
-
-	FCriticalSection DllAccessCS;
 };

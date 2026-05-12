@@ -229,4 +229,8 @@ public:
 
 	/** Return current value for WorldToMeters. */
 	virtual const float GetWorldToMeters() const = 0;
+
+	/** Return number of views per viewport. */
+	virtual int32 GetViewPerViewportAmount() const = 0;
+
 };

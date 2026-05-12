@@ -171,6 +171,9 @@ bool FDisplayClusterProjectionVIOSOWarper::CalculateViewProjection(IDisplayClust
 	const FIntPoint ViewportSize = InViewport->GetContexts()[InContextNum].ContextSize;
 	const float ViewportAspectRatio = GDisplayClusterProjectionVIOSOPolicyFrustumFitToViewport ? float(ViewportSize.X) / float(ViewportSize.Y) : 0;
 
+	// Protect VIOSO SDK calls: the DLL is not thread-safe.
+	FScopeLock lock(&VIOSOLibrary->DllAccessCS);
+
 	if (VWB_ERROR_NONE == VIOSOLibrary->VWB_getPosDirClip(pWarper, &InOutEye.X, &InOutRot.X, &OutPos.X, &OutDir.X, &VWB_ViewClip[0], bSymmetric, ViewportAspectRatio))
 	{
 		//Direction values in euler degrees - directly from the Warper - Roll inverted
@@ -207,6 +210,9 @@ bool FDisplayClusterProjectionVIOSOWarper::ExportGeometry(FDisplayClusterProject
 
 	if (Initialize(VWB_DUMMYDEVICE, FVector2D(GNearClippingPlane, GNearClippingPlane)))
 	{
+		// Protect VIOSO SDK calls: the DLL is not thread-safe.
+		FScopeLock lock(&VIOSOLibrary->DllAccessCS);
+
 		VWB_WarpBlendMesh PreviewMesh;
 		if (VWB_ERROR_NONE == VIOSOLibrary->VWB_getWarpBlendMesh(pWarper, VIOSOConfigData.PreviewMeshWidth, VIOSOConfigData.PreviewMeshHeight, PreviewMesh))
 		{
@@ -246,7 +252,18 @@ bool FDisplayClusterProjectionVIOSOWarper::ExportGeometry(FDisplayClusterProject
 
 bool FDisplayClusterProjectionVIOSOWarper::Render(VWB_param RenderParam, VWB_uint StateMask)
 {
-	return IsInitialized() && (VWB_ERROR_NONE == VIOSOLibrary->VWB_render(pWarper, RenderParam, StateMask));
+	if (IsInitialized())
+	{
+		// Protect VIOSO SDK calls: the DLL is not thread-safe.
+		FScopeLock lock(&VIOSOLibrary->DllAccessCS);
+
+		if (VWB_ERROR_NONE == VIOSOLibrary->VWB_render(pWarper, RenderParam, StateMask))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void FDisplayClusterProjectionVIOSOWarper::UpdateClippingPlanes(const FVector2D& InClippingPlanes)
@@ -277,6 +294,9 @@ bool FDisplayClusterProjectionVIOSOWarper::Initialize(void* pDxDevice, const FVe
 
 		if (VIOSOConfigData.INIFile.IsEmpty())
 		{
+			// Protect VIOSO SDK calls: the DLL is not thread-safe.
+			FScopeLock lock(&VIOSOLibrary->DllAccessCS);
+
 			// Create without INI file
 			if (VWB_ERROR_NONE != VIOSOLibrary->VWB_CreateA(pDxDevice, nullptr, nullptr, &pWarper, 0, nullptr))
 			{
@@ -338,6 +358,9 @@ bool FDisplayClusterProjectionVIOSOWarper::Initialize(void* pDxDevice, const FVe
 		}
 		else
 		{
+			// Protect VIOSO SDK calls: the DLL is not thread-safe.
+			FScopeLock lock(&VIOSOLibrary->DllAccessCS);
+
 			// Create with INI file
 			if (VWB_ERROR_NONE != VIOSOLibrary->VWB_CreateA(pDxDevice, TCHAR_TO_ANSI(*VIOSOConfigData.INIFile), TCHAR_TO_ANSI(*VIOSOConfigData.ChannelName), &pWarper, 0, nullptr))
 			{
@@ -351,6 +374,9 @@ bool FDisplayClusterProjectionVIOSOWarper::Initialize(void* pDxDevice, const FVe
 
 		// update clipping planes
 		UpdateClippingPlanes(InClippingPlanes);
+
+		// Protect VIOSO SDK calls: the DLL is not thread-safe.
+		FScopeLock lock(&VIOSOLibrary->DllAccessCS);
 
 		// initialize VIOSO warper
 		if (VWB_ERROR_NONE == VIOSOLibrary->VWB_Init(pWarper))
@@ -371,6 +397,9 @@ void FDisplayClusterProjectionVIOSOWarper::Release()
 
 	if (pWarper)
 	{
+		// Protect VIOSO SDK calls: the DLL is not thread-safe.
+		FScopeLock lock(&VIOSOLibrary->DllAccessCS);
+
 		VIOSOLibrary->VWB_Destroy(pWarper);
 	}
 

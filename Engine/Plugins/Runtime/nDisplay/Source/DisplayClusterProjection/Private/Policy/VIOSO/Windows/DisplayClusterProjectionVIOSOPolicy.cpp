@@ -2,21 +2,21 @@
 
 #include "Policy/VIOSO/Windows/DisplayClusterProjectionVIOSOPolicy.h"
 
-#include "DisplayClusterProjectionStrings.h"
 #include "DisplayClusterProjectionLog.h"
+#include "DisplayClusterProjectionStrings.h"
 
-#include "IDisplayCluster.h"
-#include "Misc/DisplayClusterHelpers.h"
 #include "Config/IDisplayClusterConfigManager.h"
 #include "Game/IDisplayClusterGameManager.h"
+#include "IDisplayCluster.h"
+#include "Misc/DisplayClusterHelpers.h"
+#include "Render/Viewport/IDisplayClusterViewport.h"
+#include "Render/Viewport/IDisplayClusterViewportManager.h"
+#include "Render/Viewport/IDisplayClusterViewportProxy.h"
 
+#include "Engine/RendererSettings.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
-#include "Engine/RendererSettings.h"
-
-#include "Render/Viewport/IDisplayClusterViewportManager.h"
-#include "Render/Viewport/IDisplayClusterViewport.h"
-#include "Render/Viewport/IDisplayClusterViewportProxy.h"
+#include "RenderingThread.h"
 
 #include "ProceduralMeshComponent.h"
 
@@ -42,6 +42,11 @@ const FString& FDisplayClusterProjectionVIOSOPolicy::GetType() const
 
 bool FDisplayClusterProjectionVIOSOPolicy::HandleStartScene(IDisplayClusterViewport* InViewport)
 {
+	if (!InViewport)
+	{
+		return false;
+	}
+
 	check(IsInGameThread());
 
 	// Read VIOSO config data from nDisplay config file
@@ -58,14 +63,12 @@ bool FDisplayClusterProjectionVIOSOPolicy::HandleStartScene(IDisplayClusterViewp
 	// Find origin component if it exists
 	InitializeOriginComponent(InViewport, ViosoConfigData.OriginCompId);
 
-	Views.AddDefaulted(2);
+	const int32 NumViews = InViewport->GetConfiguration().GetViewPerViewportAmount();
 
-	// Initialize data for all views
-	FScopeLock lock(&DllAccessCS);
-	int32 ViewIndex = 0;
-	for (TSharedPtr<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>& ViewIt : Views)
+	PolicyViewData.Reset();
+	for (int32 ViewIndex = 0; ViewIndex < NumViews; ++ViewIndex)
 	{
-		ViewIt = MakeShared<FDisplayClusterProjectionVIOSOPolicyViewData>(VIOSOLibrary, ViosoConfigData, InViewport, ViewIndex++);
+		PolicyViewData.Add(MakeShared<FDisplayClusterProjectionVIOSOPolicyViewData>(VIOSOLibrary, ViosoConfigData, InViewport, ViewIndex));
 	}
 
 	UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "VIOSO policy has been initialized: %ls", *ViosoConfigData.ToString());
@@ -80,28 +83,40 @@ void FDisplayClusterProjectionVIOSOPolicy::HandleEndScene(IDisplayClusterViewpor
 	ImplRelease();
 }
 
+void FDisplayClusterProjectionVIOSOPolicy::UpdateProxyData(IDisplayClusterViewport* InViewport)
+{
+	// Snapshot all per-view data before handing off to the render thread — game thread may mutate PolicyViewData after this point.
+	TArray<TSharedRef<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>> ViewDataSnapshot;
+	for (const TSharedRef<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>& ViewDataIt : PolicyViewData)
+	{
+		ViewDataSnapshot.Add(MakeShared<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>(ViewDataIt.Get()));
+	}
+
+	// Enqueue proxy update so the render thread sees the new snapshots this frame.
+	ENQUEUE_RENDER_COMMAND(DisplayClusterProjectionVIOSO_UpdateProxyData)(
+		[InProjectionPolicy = SharedThis(this), ViewDataSnapshot](FRHICommandListImmediate& RHICmdList)
+		{
+			InProjectionPolicy->PolicyViewDataProxy = ViewDataSnapshot;
+		});
+}
+
 void FDisplayClusterProjectionVIOSOPolicy::ImplRelease()
 {
 	ReleaseOriginComponent();
 
 	PreviewMeshComponentRef.ResetSceneComponent();
-
-	// Destroy VIOSO for all views
-	FScopeLock lock(&DllAccessCS);
-	Views.Reset();
+	PolicyViewData.Reset();
 }
 
 bool FDisplayClusterProjectionVIOSOPolicy::CalculateView(IDisplayClusterViewport* InViewport, const uint32 InContextNum, FVector& InOutViewLocation, FRotator& InOutViewRotation, const FVector& ViewOffset, const float WorldToMeters, const float InNCP, const float InFCP)
 {
-	check(Views.IsValidIndex(InContextNum));
-	TSharedPtr<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>& CurrentView = Views[InContextNum];
-	if (!CurrentView.IsValid())
+	if (!PolicyViewData.IsValidIndex(InContextNum) || !InViewport)
 	{
 		return false;
 	}
+	TSharedRef<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>& CurrentView = PolicyViewData[InContextNum];
 
 	// Get view prj data from VIOSO
-	FScopeLock lock(&DllAccessCS);
 	if (!CurrentView->UpdateVIOSO(InViewport, InContextNum, InOutViewLocation, InOutViewRotation, WorldToMeters, InNCP, InFCP))
 	{
 		if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
@@ -123,12 +138,12 @@ bool FDisplayClusterProjectionVIOSOPolicy::CalculateView(IDisplayClusterViewport
 bool FDisplayClusterProjectionVIOSOPolicy::GetProjectionMatrix(IDisplayClusterViewport* InViewport, const uint32 InContextNum, FMatrix& OutPrjMatrix)
 {
 	check(IsInGameThread());
-	check(Views.IsValidIndex(InContextNum));
-	TSharedPtr<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>& CurrentView = Views[InContextNum];
-	if (!CurrentView.IsValid())
+
+	if (!PolicyViewData.IsValidIndex(InContextNum))
 	{
 		return false;
 	}
+	TSharedRef<FDisplayClusterProjectionVIOSOPolicyViewData, ESPMode::ThreadSafe>& CurrentView = PolicyViewData[InContextNum];
 
 	OutPrjMatrix = CurrentView->ProjectionMatrix;
 	
@@ -182,24 +197,25 @@ bool FDisplayClusterProjectionVIOSOPolicy::ImplApplyWarpBlend_RenderThread(FRHIC
 		return false;
 	}
 
-	check(InputTextures.Num() == OutputTextures.Num());
-	check(InViewportProxy->GetContexts_RenderThread().Num() == InputTextures.Num());
+	// All parallel arrays (output textures, contexts, proxy view data) must have at least as many entries as input textures.
+	const int32 ContextAmmount = InputTextures.Num();
+	if(!OutputTextures.IsValidIndex(ContextAmmount-1)
+	|| !InViewportProxy->GetContexts_RenderThread().IsValidIndex(ContextAmmount-1)
+	|| !PolicyViewDataProxy.IsValidIndex(ContextAmmount-1))
+	{
+		return false;
+	}
 
 	// External SDK not use our RHI flow, call flush to finish resolve context image to input resource
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay VIOSO::Render);
 	{
-		FScopeLock lock(&DllAccessCS);
-
-		for (int32 ContextNum = 0; ContextNum < InputTextures.Num(); ContextNum++)
+		for (int32 ContextNum = 0; ContextNum < ContextAmmount; ContextNum++)
 		{
-			if (Views[ContextNum].IsValid())
+			if (!PolicyViewDataProxy[ContextNum]->RenderVIOSO_RenderThread(RHICmdList, InputTextures[ContextNum], OutputTextures[ContextNum]))
 			{
-				if (!Views[ContextNum]->RenderVIOSO_RenderThread(RHICmdList, InputTextures[ContextNum], OutputTextures[ContextNum]))
-				{
-					return false;
-				}
+				return false;
 			}
 		}
 	}
@@ -210,7 +226,7 @@ bool FDisplayClusterProjectionVIOSOPolicy::ImplApplyWarpBlend_RenderThread(FRHIC
 
 bool FDisplayClusterProjectionVIOSOPolicy::HasPreviewMesh(IDisplayClusterViewport* InViewport)
 {
-	if (!ViosoConfigData.bIsPreviewMeshEnabled || Views.IsEmpty() || !Views[0].IsValid() || !Views[0]->IsWarperInterfaceValid())
+	if (!ViosoConfigData.bIsPreviewMeshEnabled || PolicyViewData.IsEmpty() || !PolicyViewData[0]->IsWarperInterfaceValid())
 	{
 		PreviewMeshComponentRef.ResetSceneActor();
 

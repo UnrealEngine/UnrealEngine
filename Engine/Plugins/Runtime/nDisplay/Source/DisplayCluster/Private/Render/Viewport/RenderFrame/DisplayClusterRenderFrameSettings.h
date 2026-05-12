@@ -187,7 +187,7 @@ public:
 	/** Ability to reuse the viewport across all nodes in the cluster (DCRA Preview). */
 	bool CanReuseViewportWithinClusterNodes() const;
 
-	/** Return number of contexts per viewport. */
+	/** Return number of views per viewport. */
 	int32 GetViewPerViewportAmount() const;
 
 	/** Return current frame number. */
