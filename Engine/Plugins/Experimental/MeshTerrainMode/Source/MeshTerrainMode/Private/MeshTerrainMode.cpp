@@ -176,6 +176,7 @@
 #include "MeshPartitionSplitTool.h"
 #include "MeshPartitionStitchTool.h"
 #include "MeshTerrainModeStylusInputHandler.h"
+#include "MeshPartition.h"
 #include "MeshPartitionModifierActor.h"
 #include "MeshPartitionModifierComponent.h"
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
@@ -303,10 +304,9 @@ bool UMeshTerrainMode::ShouldDrawWidget() const
 			return false;
 		}
 
-		// Even if the tool opts in to editor gizmos, hide the widget when a modifier
-		// component or its parent actor is selected, so the user doesn't see a gizmo
-		// on the thing they're actively sculpting. The gizmo will appear when they
-		// select something else (e.g. a reference object).
+		// Even if the tool opts in to editor gizmos, try to hide the widget for mesh partition actors/components they're actively sculpting.
+		// Covers modifier components, AModifierActor, AMeshPartition, and actors hosting UMeshProviderModifier components.
+		// The gizmo still appears when they select something else (e.g. a reference object).
 		if (GEditor)
 		{
 			TArray<UE::MeshPartition::UModifierComponent*> SelectedModifiers;
@@ -321,6 +321,24 @@ bool UMeshTerrainMode::ShouldDrawWidget() const
 			if (SelectedModifierActors.Num() > 0)
 			{
 				return false;
+			}
+
+			TArray<UE::MeshPartition::AMeshPartition*> SelectedPartitionActors;
+			GEditor->GetSelectedActors()->GetSelectedObjects<UE::MeshPartition::AMeshPartition>(SelectedPartitionActors);
+			if (SelectedPartitionActors.Num() > 0)
+			{
+				return false;
+			}
+
+			// Base sections are spawned as plain AActors that own a UModifierComponent
+			TArray<AActor*> SelectedActors;
+			GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors);
+			for (const AActor* const SelectedActor : SelectedActors)
+			{
+				if (SelectedActor && SelectedActor->FindComponentByClass<UE::MeshPartition::UModifierComponent>())
+				{
+					return false;
+				}
 			}
 		}
 	}
