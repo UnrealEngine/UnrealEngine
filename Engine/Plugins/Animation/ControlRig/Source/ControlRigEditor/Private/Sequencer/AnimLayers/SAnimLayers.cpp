@@ -544,6 +544,7 @@ private:
 	void DeleteAnimLayer();
 	void Rename();
 
+	mutable bool bWaitingToUpdateSourceList = false;
 
 public:
 	// Holds the data that will be displayed in the list view
@@ -1103,7 +1104,7 @@ void FAnimLayerSourcesView::RenameItem(int32 Index) const
 
 void FAnimLayerSourcesView::CreateSourcesListView()
 {
-
+	bWaitingToUpdateSourceList = false;
 	SAssignNew(SourcesListView, SAnimLayerListView)
 	//	.ListItemsSource(&SourceData)
 		.TreeItemsSource(&SourceData)
@@ -1711,36 +1712,40 @@ TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 
 void FAnimLayerSourcesView::OnSourceListSelectionChanged(FAnimLayerSourceUIEntryPtr Entry, ESelectInfo::Type SelectionType) const
 {
-	if (Controller && Controller->bSelectionChangedGuard)
+	if ((Controller && Controller->bSelectionChangedGuard) || bWaitingToUpdateSourceList == true)
 	{
 		return;
 	}
-
 	using namespace UE::Sequencer;
 	if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
 	{
-		TArray<FAnimLayerSourceUIEntryPtr> Selected;
-		SourcesListView->GetSelectedItems(Selected);
-		GEditor->GetTimerManager()->SetTimerForNextTick([Selected, WeakSequencer = SequencerPtr.ToWeakPtr()]()
+		bWaitingToUpdateSourceList = true;
+		GEditor->GetTimerManager()->SetTimerForNextTick([WeakThis = AsWeak(), this, WeakSequencer = SequencerPtr.ToWeakPtr()]()
 		{
-			if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
-			{
-				if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+			if(WeakThis.IsValid())
+			{ 
+				if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
 				{
-					const FAnimLayersScopedSelection ScopedSelection(*AnimLayers);
-					FSelectionEventSuppressor SuppressSelectionEvents = SequencerPtr->GetViewModel()->GetSelection()->SuppressEvents();
+					if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+					{
+						TArray<FAnimLayerSourceUIEntryPtr> Selected;
+						SourcesListView->GetSelectedItems(Selected);
+						const FAnimLayersScopedSelection ScopedSelection(*AnimLayers);
+						FSelectionEventSuppressor SuppressSelectionEvents = SequencerPtr->GetViewModel()->GetSelection()->SuppressEvents();
 
-					for (UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
-					{
-						AnimLayer->SetSelectedInList(ScopedSelection, false);
-					}
-					for (const FAnimLayerSourceUIEntryPtr& Item : Selected)
-					{
-						Item->SetSelectedInList(ScopedSelection, true);
+						for (UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
+						{
+							AnimLayer->SetSelectedInList(ScopedSelection, false);
+						}
+						for (const FAnimLayerSourceUIEntryPtr& Item : Selected)
+						{
+							Item->SetSelectedInList(ScopedSelection, true);
+						}
 					}
 				}
+				bWaitingToUpdateSourceList = false;
 			}
-			});
+		});
 	}
 }
 
