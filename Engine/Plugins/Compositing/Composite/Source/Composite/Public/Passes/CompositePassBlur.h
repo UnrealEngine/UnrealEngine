@@ -43,7 +43,7 @@ public:
 	ECompositePassBlurMethod Method;
 
 	/** Blur radius in pixels (X = horizontal, Y = vertical). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayName = "Radius", ClampMin = "1", ClampMax = "64", UIMin = "1", UIMax = "64"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayName = "Radius", ClampMin = "1", ClampMax = "64", UIMin = "1", UIMax = "64", AllowPreserveRatio))
 	FIntPoint RadiusXY = FIntPoint(1, 1);
 
 	/** Only blur the alpha channel, leaving RGB unchanged. */
