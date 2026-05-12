@@ -104,6 +104,16 @@ namespace PCGGetMeshTerrainSectionChannelTexturesHelpers
 		const uint8 Slice = ChannelTable[GlobalIndex];
 		return Slice == AbsentChannelSentinel ? INDEX_NONE : static_cast<int32>(Slice);
 	}
+
+	bool IsTextureFullyStreamedIn(UTexture* InTexture)
+	{
+		return InTexture
+#if WITH_EDITOR
+			&& !InTexture->IsDefaultTexture()
+#endif
+			&& !InTexture->HasPendingInitOrStreaming()
+			&& InTexture->IsFullyStreamedIn();
+	}
 }
 
 #if WITH_EDITOR
@@ -309,7 +319,50 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 		return true;
 	}
 
-	// Phase 2: GPU composite. Only needed in array mode without the fast path.
+	// Phase 2: Wait for the source channel texture to be fully streamed in.
+	// @todo_pcg: This pins the texture at full residency for the lifetime of the UTexture (the flag is transient but never reset here), matching FPCGGenerateLandscapeTexturesElement.
+	// The output PCG data wraps the source texture and is sampled by downstream nodes after this element finishes, so releasing the hold here would risk the streamer evicting mips mid-graph.
+	// The proper fix is to push residency ownership into UPCGTextureData / UPCGTexture2DArrayData so the PCG data pins the texture for its own lifetime.
+	if (!Context->bStreamingComplete)
+	{
+		if (!Context->bStreamingRequested)
+		{
+			SourceTexture->bForceMiplevelsToBeResident = true;
+			Context->bStreamingRequested = true;
+		}
+
+		if (!PCGGetMeshTerrainSectionChannelTexturesHelpers::IsTextureFullyStreamedIn(SourceTexture))
+		{
+			if (Context->StreamingWaitStartTime == 0.0)
+			{
+				Context->StreamingWaitStartTime = FPlatformTime::Seconds();
+				UE_LOGF(LogPCG, Log, "Waiting for channel texture '%ls' on section '%ls' to stream in.", *SourceTexture->GetName(), *SectionActor->GetName());
+			}
+
+			Context->bIsPaused = true;
+
+			FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
+			{
+				FPCGContext::FSharedContext<FPCGGetMeshTerrainSectionChannelTexturesContext> SharedContext(ContextHandle);
+				if (FPCGGetMeshTerrainSectionChannelTexturesContext* ContextPtr = SharedContext.Get())
+				{
+					ContextPtr->bIsPaused = false;
+				}
+			});
+
+			return false;
+		}
+
+		if (Context->StreamingWaitStartTime > 0.0)
+		{
+			const double WaitSeconds = FPlatformTime::Seconds() - Context->StreamingWaitStartTime;
+			UE_LOGF(LogPCG, Log, "Channel texture '%ls' on section '%ls' streamed in after %.2fs.", *SourceTexture->GetName(), *SectionActor->GetName(), WaitSeconds);
+		}
+
+		Context->bStreamingComplete = true;
+	}
+
+	// Phase 3: GPU composite. Only needed in array mode without the fast path.
 	const bool bNeedsComposite = Settings->bOutputTextureArray && !Context->bUseFastPath;
 	if (bNeedsComposite && !Context->bRenderingComplete)
 	{
@@ -395,7 +448,7 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 		return false;
 	}
 
-	// Phase 3: Initialize output PCG data, polling on async resource readiness.
+	// Phase 4: Initialize output PCG data, polling on async resource readiness.
 	bool bAllInit = true;
 	const FTransform SectionTransform = SectionActor->GetActorTransform();
 
@@ -473,7 +526,7 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 		return false;
 	}
 
-	// Phase 4: Emit PCG data.
+	// Phase 5: Emit PCG data.
 	if (Settings->bOutputTextureArray)
 	{
 		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
