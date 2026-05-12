@@ -7,11 +7,15 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/DebugSkelMeshComponent.h"
+#include "Animation/PreviewAssetAttachComponent.h"
+#include "Animation/Skeleton.h"
 #include "Animation/TrajectoryTypes.h"
 #include "Animation/MirrorDataTable.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "ComponentAssetBroker.h"
 #include "EngineUtils.h"
+#include "Particles/ParticleSystemComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Modules/ModuleManager.h"
@@ -42,6 +46,93 @@ static FAutoConsoleVariableRef CVarDatabasePreviewDebugDrawSamplerTimeOffset(TEX
 static float GVarDatabasePreviewDebugDrawSamplerRootAxisLength = 0.f;
 static FAutoConsoleVariableRef CVarDatabasePreviewDebugDrawSamplerRootAxisLength(TEXT("a.DatabasePreview.DebugDrawSamplerRootAxisLength"), GVarDatabasePreviewDebugDrawSamplerRootAxisLength, TEXT("Debug Draw Sampler Root Axis Length"));
 #endif
+
+namespace
+{
+	static USceneComponent* FindExistingPreviewAttachment(USceneComponent* Parent, UObject* Asset, FName AttachedTo)
+	{
+		if (!Parent || !Asset)
+		{
+			return nullptr;
+		}
+
+		for (USceneComponent* Child : Parent->GetAttachChildren())
+		{
+			if (Child && Child->GetAttachSocketName() == AttachedTo &&
+				FComponentAssetBrokerage::GetAssetFromComponent(Child) == Asset)
+			{
+				return Child;
+			}
+		}
+		return nullptr;
+	}
+
+	static void AttachPreviewAssetToMesh(USkeletalMeshComponent* Mesh, UObject* Asset, FName AttachedTo)
+	{
+		if (!Mesh || !Asset || FindExistingPreviewAttachment(Mesh, Asset, AttachedTo))
+		{
+			return;
+		}
+
+		TSubclassOf<UActorComponent> ComponentClass = FComponentAssetBrokerage::GetPrimaryComponentForAsset(Asset->GetClass());
+		if (!*ComponentClass || !ComponentClass->IsChildOf(USceneComponent::StaticClass()))
+		{
+			return;
+		}
+
+		USceneComponent* SceneComponent = NewObject<USceneComponent>(Mesh->GetOwner() ? (UObject*)Mesh->GetOwner() : (UObject*)Mesh, ComponentClass, NAME_None, RF_Transient);
+		FComponentAssetBrokerage::AssignAssetToComponent(SceneComponent, Asset);
+
+		if (UParticleSystemComponent* PSysComp = Cast<UParticleSystemComponent>(SceneComponent))
+		{
+			PSysComp->SetTickGroup(TG_PostUpdateWork);
+		}
+
+		SceneComponent->SetupAttachment(Mesh, AttachedTo);
+		SceneComponent->RegisterComponent();
+	}
+
+	static void RefreshPreviewAttachedAssets(UDebugSkelMeshComponent* Mesh)
+	{
+		if (!Mesh)
+		{
+			return;
+		}
+
+		// Detach any prior preview attachments so a mesh swap doesn't leave stale ones behind.
+		// Iterate backwards because DestroyComponent mutates the AttachChildren array.
+		const TArray<TObjectPtr<USceneComponent>> ChildrenSnapshot = Mesh->GetAttachChildren();
+		for (int32 Index = ChildrenSnapshot.Num() - 1; Index >= 0; --Index)
+		{
+			USceneComponent* Child = ChildrenSnapshot[Index];
+			if (Child && FComponentAssetBrokerage::GetAssetFromComponent(Child))
+			{
+				Child->DestroyComponent();
+			}
+		}
+
+		// Reapply attachments declared on the skeletal mesh asset...
+		if (USkeletalMesh* SkeletalMesh = Mesh->GetSkeletalMeshAsset())
+		{
+			FPreviewAssetAttachContainer& Container = SkeletalMesh->GetPreviewAttachedAssetContainer();
+			for (int32 Index = 0; Index < Container.Num(); ++Index)
+			{
+				const FPreviewAttachedObjectPair& Pair = Container[Index];
+				AttachPreviewAssetToMesh(Mesh, Pair.GetAttachedObject(), Pair.AttachedTo);
+			}
+
+			// ...and on the skeleton.
+			if (const USkeleton* Skeleton = SkeletalMesh->GetSkeleton())
+			{
+				for (int32 Index = 0; Index < Skeleton->PreviewAttachedAssetContainer.Num(); ++Index)
+				{
+					const FPreviewAttachedObjectPair& Pair = Skeleton->PreviewAttachedAssetContainer[Index];
+					AttachPreviewAssetToMesh(Mesh, Pair.GetAttachedObject(), Pair.AttachedTo);
+				}
+			}
+		}
+	}
+}
 
 // FDatabasePreviewActor
 bool FDatabasePreviewActor::SpawnPreviewActor(UWorld* World, const UPoseSearchDatabase* PoseSearchDatabase, int32 IndexAssetIdx, const FRole& Role, const FTransform& SamplerRootTransformOrigin, int32 PoseIdxForTimeOffset)
@@ -92,6 +183,7 @@ bool FDatabasePreviewActor::SpawnPreviewActor(UWorld* World, const UPoseSearchDa
 	}
 	
 	Mesh->SetSkeletalMesh(PreviewMesh);
+	RefreshPreviewAttachedAssets(Mesh);
 	Mesh->EnablePreview(true, PreviewAsset);
 		
 	AnimInstance->SetAnimationAsset(PreviewAsset, IndexAsset.IsLooping(), 0.f);
@@ -207,7 +299,8 @@ void FDatabasePreviewActor::UpdatePreviewActor(const UPoseSearchDatabase* PoseSe
 	if (Mesh->GetSkeletalMeshAsset() != PreviewMesh)
 	{
 		Mesh->SetSkeletalMesh(PreviewMesh);
-	}	
+		RefreshPreviewAttachedAssets(Mesh);
+	}
 
 	CurrentTime = 0.f;
 	float CurrentPlayTime = PlayTime + IndexAsset.GetFirstSampleTime(PoseSearchDatabase->Schema->SampleRate) + PlayTimeOffset;
