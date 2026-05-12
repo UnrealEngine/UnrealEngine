@@ -511,6 +511,8 @@ public:
 	METAHUMANPERFORMANCE_API TRange<FFrameNumber> GetExportFrameRange(EPerformanceExportRange InExportRange) const;
 
 	int32 GetPipelineStage() const { return PipelineStage; }
+	int32 GetPipelineFrameRange() const { return PipelineFrameRangesIndex; }
+	int32 GetPipelineFrameRanges() const { return PipelineFrameRanges.Num(); }
 
 	int32 GetTotalPipelineStage() const;
 
@@ -582,7 +584,7 @@ private:
 	static bool ShouldFilterControlRigAsset(const FAssetData& InAssetData);
 
 	UFUNCTION()
-	static bool ShouldFilterVisualizationObject(const FAssetData& InAssetData);
+	bool ShouldFilterVisualizationObject(const FAssetData& InAssetData);
 
 #if WITH_EDITOR
 	FOnDataInputTypeChanged OnDataInputTypeChangedDelegate;
