@@ -3,6 +3,7 @@
 #include "SequencerTrackFilter_StickySelection.h"
 
 #include "Sequencer.h"
+#include "Filters/SequencerTrackFilterSelectedExtension.h"
 #include "Filters/SequencerTrackFilterStickySelectionExtension.h"
 #include "Filters/Utils/HierarchyFilterCache.h"
 #include "MVVM/Selection/Selection.h"
@@ -13,12 +14,13 @@ namespace UE::Sequencer
 {
 namespace StickySelection
 {
-static TArray<TWeakObjectPtr<USequencerTrackFilterStickySelectionExtension>> GetSelectionExtensions()
+template<typename T>
+static TArray<TWeakObjectPtr<T>> GetSelectionExtensions()
 {
-	TArray<TWeakObjectPtr<USequencerTrackFilterStickySelectionExtension>> Extensions;
-	for (TObjectIterator<USequencerTrackFilterStickySelectionExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
+	TArray<TWeakObjectPtr<T>> Extensions;
+	for (TObjectIterator<T> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
 	{
-		USequencerTrackFilterStickySelectionExtension* PotentialExtension = *ExtensionIt;
+		T* PotentialExtension = *ExtensionIt;
 		if (PotentialExtension
 			&& PotentialExtension->HasAnyFlags(RF_ClassDefaultObject)
 			&& !PotentialExtension->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
@@ -35,7 +37,8 @@ FSequencerTrackFilter_StickySelection::FSequencerTrackFilter_StickySelection(
 	)
 	: FSequencerTrackFilter_HierarchyBased(InFilterInterface, MoveTemp(InCategory))
 	, Sequencer(InSequencer)
-	, CachedWeakExtensions(StickySelection::GetSelectionExtensions())
+	, WeakStickyExtensions(StickySelection::GetSelectionExtensions<USequencerTrackFilterStickySelectionExtension>())
+	, WeakSelectionExtensions(StickySelection::GetSelectionExtensions<USequencerTrackFilterSelectedExtension>())
 {
 	if (const TSharedPtr<FSequencerSelection> Selection = GetSequencerSelection())
 	{
@@ -74,15 +77,7 @@ void FSequencerTrackFilter_StickySelection::OnPreFilter()
 		FilterCache.Empty(FilterCache.Num());
 	}
 	
-	for (const FViewModelPtr& ViewModel : OutlinerSelection)
-	{
-		if (!FilterCache.Contains(ViewModel))
-		{
-			IncludeTree(FilterCache, ViewModel);
-		}
-	}
-	
-	FilterCache.Shrink();
+	IncludeSelection(FilterCache, OutlinerSelection, GetSequencer(), WeakSelectionExtensions);
 }
 
 FFilterResult FSequencerTrackFilter_StickySelection::Evaluate(FSequencerTrackFilterType InItem) const
@@ -105,7 +100,7 @@ void FSequencerTrackFilter_StickySelection::OnSelectionChanged()
 	{
 		return Extension.IsValid() && Extension->IsPerformingSelectionThatShouldClearStickySelection(Sequencer);
 	};
-	const bool bIsExternalSystemClearingStickySelection = Algo::AnyOf(CachedWeakExtensions, ProcessExtension);
+	const bool bIsExternalSystemClearingStickySelection = Algo::AnyOf(WeakStickyExtensions, ProcessExtension);
 	bResetCacheOnUpdate |= Sequencer.IsUpdatingSequencerSelection() || bIsExternalSystemClearingStickySelection;
 }
 } // namespace UE::Sequencer

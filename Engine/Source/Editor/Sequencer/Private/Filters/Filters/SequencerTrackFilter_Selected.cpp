@@ -112,40 +112,12 @@ void FSequencerTrackFilter_Selected::OnPreFilter()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSequencerTrackFilter_Selected::OnPreFilter);
 	bNeedsPrefilterRebuild = false;
 	FilterCache.Empty(FilterCache.Num());
-	ON_SCOPE_EXIT{ FilterCache.Shrink(); };
 	
 	const TSharedPtr<FSequencerEditorViewModel> RootViewModel = GetSequencer().GetViewModel();
 	const TSharedPtr<FSequencerSelection> SequencerSelection = RootViewModel ? RootViewModel->GetSelection() : nullptr;
-	if (!SequencerSelection.IsValid())
+	if (SequencerSelection.IsValid())
 	{
-		return;
-	}
-	
-	const auto ProcessSelected = [this](const FViewModelPtr& ViewModel)
-	{
-		if (!FilterCache.Contains(ViewModel))
-		{
-			IncludeTree(FilterCache, ViewModel);
-		}
-	};
-
-	for (const FViewModelPtr& ViewModel : SequencerSelection->Outliner)
-	{
-		ProcessSelected(ViewModel);
-	}
-	
-	for (const TWeakObjectPtr<USequencerTrackFilterSelectedExtension>& Extension : CachedWeakExtensions)
-	{
-		if (!Extension.IsValid())
-		{
-			continue;
-		}
-		
-		Extension->EnumerateViewModelsConsideredAsSelected(*this, [&ProcessSelected](const FViewModelPtr& ViewModel)
-		{
-			ProcessSelected(ViewModel);
-			return USequencerTrackFilterSelectedExtension::EBreakBehavior::Continue;
-		});
+		IncludeSelection(FilterCache, SequencerSelection->Outliner, GetSequencer(), CachedWeakExtensions);
 	}
 }
 

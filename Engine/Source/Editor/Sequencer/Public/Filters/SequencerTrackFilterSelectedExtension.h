@@ -4,6 +4,7 @@
 
 #include "SequencerCoreFwd.h"
 #include "Templates/FunctionFwd.h"
+#include "UObject/Object.h"
 #include "SequencerTrackFilterSelectedExtension.generated.h"
 
 class FSequencerTrackFilter_Selected;
@@ -21,7 +22,7 @@ public:
 	
 	/** Enumerates all view models that the FSequencerTrackFilter_Selected should treat as selected on top of what is selected in Sequencer. */
 	virtual void EnumerateViewModelsConsideredAsSelected(
-		const FSequencerTrackFilter_Selected& InFilter, TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
+		const ISequencer& InSequencer, TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
 		)
 	{}
 

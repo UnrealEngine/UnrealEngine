@@ -43,7 +43,7 @@ namespace UE::ControlRig::SelectionFilterDetail
 			// This is an optimization to avoid reiterating the subhierarchy in case the user has selected e.g. "Location.X" and "Location.Y".
 			if (InAlreadyVisited.Contains(Current))
 			{
-				return;
+				continue;
 			}
 			InAlreadyVisited.Add(Current);
 
@@ -168,14 +168,14 @@ namespace UE::ControlRig::SelectionFilterDetail
 }
 
 void UControlRigSelectionFilterExtension::EnumerateViewModelsConsideredAsSelected(
-	const FSequencerTrackFilter_Selected& InFilter,
+	const ISequencer& InSequencer,
 	TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
 )
 {
 	using namespace UE::ControlRig::SelectionFilterDetail;
 
 	// Preserve the original selected-filter behavior for existing Sequencer filter paths.
-	EnumerateParentControlChildren(InFilter.GetSequencer(), InCallback);
+	EnumerateParentControlChildren(InSequencer, InCallback);
 }
 
 void UControlRigSelectionFilterExtension::EnumerateAdditionalViewModelsForSelectionCache(

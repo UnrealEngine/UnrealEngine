@@ -8,8 +8,12 @@
 
 #define UE_API SEQUENCER_API
 
+class ISequencer;
+class USequencerTrackFilterSelectedExtension;
+
 namespace UE::Sequencer
 {
+class FOutlinerSelection;
 using FHierarchyFilterCache = TMap<TWeakViewModelPtr<FViewModel>, EFilterResultFlags>;
 
 /**
@@ -25,6 +29,16 @@ void IncludeTree(FHierarchyFilterCache& InCache, const FViewModelPtr& InItem);
  * @return Whether InItem passes the filter result. 
  */
 FFilterResult EvaluateFilterCache(const FHierarchyFilterCache& InCache, const FViewModelPtr& InItem, EItemFilterState InNotIncludedResult = EItemFilterState::Exclude);
+
+/** 
+ * Adds the items that are supposed to be considered selected to the cache: 
+ * 1. the items explicitly selected, and 
+ * 2. the items that USequencerTrackFilterSelectedExtension reports should be considered selected.
+ */
+void IncludeSelection(
+	FHierarchyFilterCache& InCache, const FOutlinerSelection& InOutlinerSelection, 
+	const ISequencer& InSequencer, TConstArrayView<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> InExtensions
+	);
 } // namespace UE::Sequencer
 
 #undef UE_API
