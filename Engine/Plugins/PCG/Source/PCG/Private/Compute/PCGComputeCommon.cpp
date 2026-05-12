@@ -476,6 +476,7 @@ namespace PCGComputeHelpers
 			UPCGTextureDataInterface* TextureDataInterface = Context.NewObject_AnyThread<UPCGTextureDataInterface>(InParams.ObjectOuter);
 			TextureDataInterface->SetRequiresExport(InParams.bRequiresExport);
 			TextureDataInterface->SetInitializeFromDataCollection(InParams.bProducedByCPU);
+			TextureDataInterface->SetSingleData(!PinProperties.bAllowMultipleData);
 
 			DataInterface = TextureDataInterface;
 		}

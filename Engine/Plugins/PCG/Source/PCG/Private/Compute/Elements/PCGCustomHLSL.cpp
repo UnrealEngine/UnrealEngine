@@ -121,15 +121,12 @@ void UPCGCustomHLSLSettings::PreEditChange(FProperty* PropertyAboutToChange)
 {
 	Super::PreEditChange(PropertyAboutToChange);
 
-	// If a pin label is about to change, cache all input label names to diff against in PostEditChangeProperty. We'll use this to fix-up pin label references.
-	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, Label))
+	// If a pin label or type is about to change, snapshot all input pins to diff against in PostEditChangeProperty.
+	if (PropertyAboutToChange
+		&& (PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, Label)
+			|| PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, AllowedTypes)))
 	{
-		InputPinLabelsPreEditChange.Reset();
-
-		for (const FPCGPinProperties& PinProps : InputPins)
-		{
-			InputPinLabelsPreEditChange.Add(PinProps.Label);
-		}
+		InputPinsPreEditChange = InputPins;
 	}
 }
 
@@ -156,14 +153,29 @@ void UPCGCustomHLSLSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 		}
 	}
 	else if (MemberProperty == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, InputPins)
-		&& Property == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, Label))
+		&& Property == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, AllowedTypes)
+		&& InputPinsPreEditChange.Num() == InputPins.Num())
 	{
-		check(InputPinLabelsPreEditChange.Num() == InputPins.Num());
-
-		// Fix-up pin input pin label references if an input pin label changed.
-		for (int Index = 0; Index < InputPinLabelsPreEditChange.Num(); ++Index)
+		// When a pin's type changes from non-texture to texture, default bAllowMultipleData to false. General texture
+		// pins have no hard limit on data count, so the user can still toggle it back on via the UI if needed.
+		for (int32 PinIndex = 0; PinIndex < InputPins.Num(); ++PinIndex)
 		{
-			const FName InputLabelBeforeChange = InputPinLabelsPreEditChange[Index];
+			const bool bWasTexture = InputPinsPreEditChange[PinIndex].AllowedTypes.IsChildOf(EPCGDataType::BaseTexture);
+			const bool bIsTexture = InputPins[PinIndex].AllowedTypes.IsChildOf(EPCGDataType::BaseTexture);
+			if (!bWasTexture && bIsTexture)
+			{
+				InputPins[PinIndex].bAllowMultipleData = false;
+			}
+		}
+	}
+	else if (MemberProperty == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, InputPins)
+		&& Property == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, Label)
+		&& InputPinsPreEditChange.Num() == InputPins.Num())
+	{
+		// Fix-up output pin initialization references if an input pin label changed.
+		for (int32 Index = 0; Index < InputPinsPreEditChange.Num(); ++Index)
+		{
+			const FName InputLabelBeforeChange = InputPinsPreEditChange[Index].Label;
 			const FName InputLabelAfterChange = InputPins[Index].Label;
 
 			if (InputLabelBeforeChange != InputLabelAfterChange)
@@ -1191,8 +1203,9 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 			Properties.bAllowMultipleData = false;
 			Properties.bAllowEditMultipleData = false;
 		}
-		else
+		else if (!(PinIndex == 0 && IsTextureKernel()))
 		{
+			// Only re-enable editing here if the kernel-specific block above didn't already lock it.
 			Properties.bAllowEditMultipleData = true;
 		}
 

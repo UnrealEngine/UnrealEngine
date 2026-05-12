@@ -42,16 +42,22 @@ public:
 	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	void GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const override;
-	void GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const override;
 	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
 	void SetInitializeFromDataCollection(bool bInInitializeFromDataCollection) { bInitializeFromDataCollection = bInInitializeFromDataCollection; }
 	bool GetInitializeFromDataCollection() const { return bInitializeFromDataCollection; }
 
+	void SetSingleData(bool bInSingleData) { bSingleData = bInSingleData; }
+	bool GetSingleData() const { return bSingleData; }
+
 protected:
 	UPROPERTY()
 	bool bInitializeFromDataCollection = false;
+
+	/** When single data, the multi-data SRVs are stripped, minimizing number of resource binders and combined samplers. */
+	UPROPERTY()
+	bool bSingleData = false;
 
 private:
 	static TCHAR const* TemplateFilePath;
@@ -76,6 +82,7 @@ public:
 
 	const TArray<FPCGTextureBindingInfo>& GetBindingInfos() const { return BindingInfos; }
 	const TArray<FPCGTextureInfo>& GetTextureInfos() const { return TextureInfos; }
+	bool GetSingleData() const { return bSingleData; }
 
 protected:
 	void BuildInfosFromDataCollection(UPCGDataBinding* InBinding);
@@ -85,6 +92,7 @@ public:
 	TArray<FPCGTextureBindingInfo> BindingInfos;
 	TArray<FPCGTextureInfo> TextureInfos;
 	bool bInitializeFromDataCollection = false;
+	bool bSingleData = false;
 };
 
 class FPCGTextureDataProviderProxy : public FComputeDataProviderRenderProxy
@@ -94,7 +102,6 @@ public:
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
-	void GatherPermutations(FPermutationData& InOutPermutationData) const override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
@@ -119,10 +126,12 @@ protected:
 	/** Generation count of the data provider when the proxy was created. */
 	uint64 OriginatingGenerationCount = 0;
 
+	bool bSingleData = false;
+
 	// Weak pointer useful for passing back texture handles. Do not access this directly from the render thread.
 	TWeakObjectPtr<UPCGTextureDataProvider> DataProviderWeakPtr_GT;
 
-	// Allocated resources
+	// Allocated resources. Arrays are always full size; in single-data mode only slot 0 is populated and referenced.
 	FRDGTextureSRVRef TextureSRV[PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS];
 	FRDGTextureSRVRef TextureArraySRV[PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS];
 	FRDGTextureUAVRef TextureUAV[PCGTextureDataInterfaceConstants::MAX_NUM_UAV_BINDINGS];
