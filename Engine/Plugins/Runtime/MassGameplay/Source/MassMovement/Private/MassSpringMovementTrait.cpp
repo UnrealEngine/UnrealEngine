@@ -17,12 +17,3 @@ void USpringMovementTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildC
 	BuildContext.AddConstSharedFragment(SpringSettingsFragment);
 }
 
-bool USpringMovementTrait::ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const
-{
-	if (BuildContext.HasTag<FMassCustomMovementTag>())
-	{
-		UE_LOG(LogMass, Warning, TEXT("%s: Spring movement apply will be skipped because a custom movement processor is active (FMassCustomMovementTag present). Spring update will still run for trajectory prediction."), *GetName());
-	}
-
-	return Super::ValidateTemplate(BuildContext, World, OutTraitRequirements);
-}
