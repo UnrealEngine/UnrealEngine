@@ -434,7 +434,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 
 				TArray<FName> ArrayBoneName;
 				TArray<FTransform> ArrayTransform;
-				UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(PoseAsset, GenerationContext.GetCurrentComponentInfo()->RefSkeletalMesh.Get(), ArrayBoneName, ArrayTransform);
+				UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(PoseAsset, TableNode->PoseReferenceMesh, ArrayBoneName, ArrayTransform);
 
 				UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = 
 						UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();

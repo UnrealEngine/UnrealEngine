@@ -181,8 +181,10 @@ namespace UE::Mutable::Private
 					OpBind->bApplyLaplacian = false;
 					OpBind->bRecomputeNormals = false;
 					OpBind->bReshapeSkeleton = Node->bReshapeSkeleton;
+					OpBind->bReshapeSkeletonInvertSelection = Node->bReshapeSkeletonInvertSelection;
 					OpBind->BonesToDeform = Node->BonesToDeform;
 					OpBind->bReshapePhysicsVolumes = Node->bReshapePhysicsVolumes;
+					OpBind->bReshapePhysicsVolumesInvertSelection = Node->bReshapePhysicsVolumesInvertSelection;
 					OpBind->PhysicsToDeform = Node->PhysicsToDeform;
 					OpBind->BindingMethod = static_cast<uint32>(EShapeBindingMethod::ReshapeClosestProject);
 
@@ -1540,8 +1542,10 @@ namespace UE::Mutable::Private
 				Ptr<ASTOpMeshApplyShape> OpApply = new ASTOpMeshApplyShape();
 
 				OpBind->bReshapeSkeleton = Node->bReshapeSkeleton;
+				OpBind->bReshapeSkeletonInvertSelection = Node->bReshapeSkeletonInvertSelection;
 				OpBind->BonesToDeform = Node->BonesToDeform;
 				OpBind->bReshapePhysicsVolumes = Node->bReshapePhysicsVolumes;
+				OpBind->bReshapePhysicsVolumesInvertSelection = Node->bReshapePhysicsVolumesInvertSelection;
 				OpBind->PhysicsToDeform = Node->PhysicsToDeform;
 				OpBind->bReshapeVertices = Node->bReshapeVertices;
 				OpBind->bRecomputeNormals = Node->bRecomputeNormals;

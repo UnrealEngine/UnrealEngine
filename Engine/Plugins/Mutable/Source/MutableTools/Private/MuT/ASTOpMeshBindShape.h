@@ -14,9 +14,6 @@ namespace UE::Mutable::Private
 {
 	struct FProgram;
 
-	//---------------------------------------------------------------------------------------------
-	//!
-	//---------------------------------------------------------------------------------------------
 	class ASTOpMeshBindShape final : public ASTOp
 	{
 	public:
@@ -29,32 +26,31 @@ namespace UE::Mutable::Private
 
 		uint32 BindingMethod = 0;
 		
-		uint32 bRecomputeNormals	  : 1;
-		uint32 bReshapeSkeleton	      : 1;
-		uint32 bReshapePhysicsVolumes : 1;
-		uint32 bReshapeVertices       : 1;
-		uint32 bApplyLaplacian        : 1;
+		uint32 bRecomputeNormals	  					: 1;
+		uint32 bReshapeSkeleton	      					: 1;
+		uint32 bReshapePhysicsVolumes 					: 1;
+		uint32 bReshapeVertices       					: 1;
+		uint32 bApplyLaplacian        					: 1;
+		uint32 bReshapeSkeletonInvertSelection			: 1;
+		uint32 bReshapePhysicsVolumesInvertSelection	: 1;
 
 		EVertexColorUsage RChannelUsage = EVertexColorUsage::None;
 		EVertexColorUsage GChannelUsage = EVertexColorUsage::None;
 		EVertexColorUsage BChannelUsage = EVertexColorUsage::None;
 		EVertexColorUsage AChannelUsage = EVertexColorUsage::None;
-	public:
 
 		ASTOpMeshBindShape();
 		ASTOpMeshBindShape(const ASTOpMeshBindShape&) = delete;
-		~ASTOpMeshBindShape();
+		virtual ~ASTOpMeshBindShape() override;
 
-		EOpType GetOpType() const override { return EOpType::ME_BINDSHAPE; }
-		uint32 Hash() const override;
-		bool IsEqual(const ASTOp& otherUntyped) const override;
-		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
-		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
-		void Link(FProgram& program, FLinkerOptions* Options) override;
-		Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
+		virtual EOpType GetOpType() const override { return EOpType::ME_BINDSHAPE; }
+		virtual uint32 Hash() const override;
+		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
+		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
+		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
+		virtual void Link(FProgram& program, FLinkerOptions* Options) override;
+		virtual Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
-
 	};
-
 }
 

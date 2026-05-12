@@ -26,6 +26,8 @@ namespace UE::Mutable::Private
 		bool bApplyLaplacian = false;
 		bool bReshapeSkeleton = false;
 		bool bReshapePhysicsVolumes = false;
+		bool bReshapeSkeletonInvertSelection = false;
+		bool bReshapePhysicsVolumesInvertSelection = false;
 
 		EVertexColorUsage ColorRChannelUsage = EVertexColorUsage::None;
 		EVertexColorUsage ColorGChannelUsage = EVertexColorUsage::None;

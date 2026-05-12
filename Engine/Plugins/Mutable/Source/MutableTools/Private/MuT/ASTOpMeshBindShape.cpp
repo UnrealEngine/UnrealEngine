@@ -16,8 +16,6 @@
 
 namespace UE::Mutable::Private
 {
-
-
 	ASTOpMeshBindShape::ASTOpMeshBindShape()
 		: Mesh(this)
 		, Shape(this)
@@ -48,7 +46,9 @@ namespace UE::Mutable::Private
 				bReshapeSkeleton == Other->bReshapeSkeleton	&&
 				bReshapePhysicsVolumes == Other->bReshapePhysicsVolumes &&
 				bReshapeVertices == Other->bReshapeVertices &&
-				bApplyLaplacian == Other->bApplyLaplacian;
+				bApplyLaplacian == Other->bApplyLaplacian &&
+				bReshapeSkeletonInvertSelection == Other->bReshapeSkeletonInvertSelection &&
+				bReshapePhysicsVolumesInvertSelection == Other->bReshapePhysicsVolumesInvertSelection;
 
 			return bSameFlags &&
 				Mesh == Other->Mesh &&
@@ -77,6 +77,8 @@ namespace UE::Mutable::Private
 		Result = HashCombineFast(Result, GetTypeHash(bReshapePhysicsVolumes));
 		Result = HashCombineFast(Result, GetTypeHash(bReshapeVertices));
 		Result = HashCombineFast(Result, GetTypeHash(bApplyLaplacian));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapeSkeletonInvertSelection));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapePhysicsVolumesInvertSelection));
 		Result = HashCombineFast(Result, GetTypeHash(BindingMethod));
 		Result = HashCombineFast(Result, GetTypeHash(RChannelUsage));
 		Result = HashCombineFast(Result, GetTypeHash(GChannelUsage));
@@ -107,6 +109,8 @@ namespace UE::Mutable::Private
 		NewOp->bReshapePhysicsVolumes = bReshapePhysicsVolumes;
 		NewOp->bReshapeVertices = bReshapeVertices;
 		NewOp->bApplyLaplacian = bApplyLaplacian;
+		NewOp->bReshapeSkeletonInvertSelection = bReshapeSkeletonInvertSelection;
+		NewOp->bReshapePhysicsVolumesInvertSelection = bReshapePhysicsVolumesInvertSelection;
 		NewOp->BonesToDeform = BonesToDeform;
 		NewOp->PhysicsToDeform = PhysicsToDeform;
 		NewOp->BindingMethod = BindingMethod;
@@ -142,6 +146,8 @@ namespace UE::Mutable::Private
 			EnumAddFlags(BindFlags, bReshapePhysicsVolumes ? EMeshBindShapeFlags::ReshapePhysicsVolumes : NoFlags);
 			EnumAddFlags(BindFlags, bReshapeVertices ? EMeshBindShapeFlags::ReshapeVertices : NoFlags);
 			EnumAddFlags(BindFlags, bApplyLaplacian ? EMeshBindShapeFlags::ApplyLaplacian : NoFlags);
+			EnumAddFlags(BindFlags, bReshapeSkeletonInvertSelection ? EMeshBindShapeFlags::ReshapeSkeletonInvertSelection : NoFlags);
+			EnumAddFlags(BindFlags, bReshapePhysicsVolumesInvertSelection ? EMeshBindShapeFlags::ReshapePhysicsVolumesInvertSelection : NoFlags);
 
 			{
 				auto ConvertColorUsage = [](EVertexColorUsage Usage)

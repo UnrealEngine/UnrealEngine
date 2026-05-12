@@ -454,25 +454,12 @@ struct FGroupNodeIdsTempData
 /** Struct used to store info specific to each component during compilation */
 struct FSkeletalMeshComponentInfo
 {
-	FName ComponentName;
-	
 	UE::Mutable::Private::FComponentId ComponentId = INDEX_NONE;
 	
 	// Each component must have a reference SkeletalMesh with a valid Skeleton
 	TStrongObjectPtr<USkeletalMesh> RefSkeletalMesh;
-	TObjectPtr<USkeleton> RefSkeleton;
-	
-	// Map to check skeleton compatibility
-	TMap<SIZE_T, bool> SkeletonCompatibility;
-	
-	// Hierarchy hash from parent-bone to root bone, used to check if additional skeletons are compatible with
-	// the RefSkeleton
-	TMap<FName, uint32> BoneNamesToPathHash;
 	
 	UCustomizableObjectNodeComponentMesh* Node = nullptr;
-
-	// Keeps track of the macro context where this component node is instantiated
-	TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext;
 };
 
 
@@ -552,10 +539,7 @@ struct FMutableCompilationContext
 		
 	/** Compilation options, including target platform. */
 	FCompilationOptions Options;
-
-	/** */
-	TArray<TSoftObjectPtr<USkeleton>> ReferencedSkeletons;
-
+	
 	/** Global morph selection overrides. */
 	TArray<FRealTimeMorphSelectionOverride> RealTimeMorphTargetsOverrides;
 
@@ -835,9 +819,6 @@ struct FMutableGraphGenerationContext
 	* Use only if GetNodeIdUnique is used in another part of the code.
 	*/
 	const FGuid GetNodeIdUnchecked(const UCustomizableObjectNode* Node);
-
-	/** Get the reference skeletal mesh associated to the current mesh component being generated */
-	FSkeletalMeshComponentInfo* GetCurrentComponentInfo();
 	
 	UObject* LoadObject(const FSoftObjectPtr& SoftObject);
 	
