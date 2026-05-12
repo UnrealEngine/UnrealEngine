@@ -270,6 +270,16 @@ void UMoviePipeline::TickProducingFrames()
 		// warm up state unless we have at least one frame. 
 		CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining--;
 		CurrentCameraCut->ShotInfo.WorkMetrics.EngineWarmUpFrameIndex++;
+
+		// On the last non-emulated warm-up frame, flag the shot so the renderer
+		// issues a sequencer jump to reset MetaSounds, whose internal state advanced 
+		// while the sequence was playing during warm-up.
+		// The emulated path already triggers a jump via the existing !IsPlaying() branch.
+		if (CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining == 0
+			&& !CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur)
+		{
+			CurrentCameraCut->ShotInfo.bNeedsAudioResetOnRenderStart = true;
+		}
 		
 		// Warm up frames will discard the result and not contribute to output.
 		CachedOutputState.bDiscardRenderResult = true;
@@ -667,15 +677,25 @@ void UMoviePipeline::TickProducingFrames()
 			CurrentCameraCut->ShotInfo.CurrentTickInRoot.Value, FrameMetrics.ShutterOffsetTicks.GetFrame().Value, FrameMetrics.MotionBlurCenteringOffsetTicks.GetFrame().Value);
 
 
-		if (!LevelSequenceActor->GetSequencePlayer()->IsPlaying())
+		if (!LevelSequenceActor->GetSequencePlayer()->IsPlaying()
+			|| CurrentCameraCut->ShotInfo.bNeedsAudioResetOnRenderStart)
 		{
 			// If the level sequence actor isn't playing then this is the first frame that we're trying to render for the shot.
 			// We want to trigger a jump and then a play (and then set the SetCachedFrameTiming below as normal). The jump is
 			// important because we're going backwards in time from the motion blur frame, and some tracks need to be notified
 			// of a jump when time goes backwards.
+			//
+			// bNeedsAudioResetOnRenderStart covers the non-emulated warm-up path where the sequence was already playing:
+			// the jump causes the audio system to issue StopAndPlay for all sounds, resetting procedural generators
+			// (e.g. MetaSound) whose state advanced during warm-up, before recording opens.
+			CurrentCameraCut->ShotInfo.bNeedsAudioResetOnRenderStart = false;
+
 			FFrameTime TimeInPlayRate = FFrameRate::TransformTime(FinalEvalTime, FrameMetrics.TickResolution, TargetSequence->GetMovieScene()->GetDisplayRate());
 			LevelSequenceActor->GetSequencePlayer()->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(TimeInPlayRate, EUpdatePositionMethod::Jump));
-			LevelSequenceActor->GetSequencePlayer()->Play();
+			if (!LevelSequenceActor->GetSequencePlayer()->IsPlaying())
+			{
+				LevelSequenceActor->GetSequencePlayer()->Play();
+			}
 		}
 
 		if (DeltaFrameTime.GetFrame() == FFrameNumber(0))
