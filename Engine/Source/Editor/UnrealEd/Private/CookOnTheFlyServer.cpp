@@ -6073,14 +6073,12 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	GCDiagnosticContext = MakeUnique<UE::Cook::FCookGCDiagnosticContext>();
 	StallDetector = MakeUnique<UE::Cook::FStallDetector>();
 	LogHandler.Reset(UE::Cook::CreateLogHandler(*this));
-	if (!IsCookWorkerMode())
-	{
-		GlobalArtifact = new UE::Cook::FGlobalCookArtifact(*this);
-		TRefCountPtr<UE::Cook::ICookArtifact> RefCounter(GlobalArtifact);
-		RegisterArtifact(GlobalArtifact);
-		// We keep a raw pointer and rely on RegisterArtifact holding the reference.
-		check(RefCounter.GetRefCount() > 1);
-	}
+
+	GlobalArtifact = new UE::Cook::FGlobalCookArtifact(*this);
+	TRefCountPtr<UE::Cook::ICookArtifact> RefCounter(GlobalArtifact);
+	RegisterArtifact(GlobalArtifact);
+	// We keep a raw pointer and rely on RegisterArtifact holding the reference.
+	check(RefCounter.GetRefCount() > 1);
 
 	if (!IsCookWorkerMode())
 	{
