@@ -1623,6 +1623,7 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 						SoftSelectionSection.AddEntry(FToolMenuEntry::InitWidget(
 							"SoftSelectionRadius", SoftSelectionRadiusWidget, LOCTEXT("SoftSelectionRadiusLabel", "Radius")));
 
+					PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 					auto GetSoftSelectionDistanceModeText = [](IGeometrySelector::ESoftSelectionDistanceMode InMode) -> FText
 						{
 							switch (InMode)
@@ -1634,6 +1635,7 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 								return LOCTEXT("SoftSelectionDistanceModeSurface", "Surface");
 							}
 						};
+					PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 					TSharedRef<SWidget> SoftSelectionDistanceModeWidget =
 						SNew(SHorizontalBox)
@@ -1645,6 +1647,7 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 							{
 								FMenuBuilder MenuBuilder(true, nullptr);
 
+								PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 								auto AddModeEntry = [&MenuBuilder, WeakThis, GetSoftSelectionDistanceModeText](
 									IGeometrySelector::ESoftSelectionDistanceMode InMode)
 									{
@@ -1665,6 +1668,7 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 
 								AddModeEntry(IGeometrySelector::ESoftSelectionDistanceMode::Surface);
 								AddModeEntry(IGeometrySelector::ESoftSelectionDistanceMode::Volume);
+								PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 								return MenuBuilder.MakeWidget();
 							})
@@ -1673,12 +1677,14 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 								SNew(STextBlock)
 								.Text_Lambda([WeakThis, GetSoftSelectionDistanceModeText]() -> FText
 								{
+									PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 									if (!WeakThis.IsValid() || !WeakThis->SelectionManager)
 									{
 										return GetSoftSelectionDistanceModeText(
 											IGeometrySelector::ESoftSelectionDistanceMode::Surface);
 									}
 									return GetSoftSelectionDistanceModeText(WeakThis->SelectionManager->GetSoftSelectionDistanceMode());
+									PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 								})
 							]
 						]

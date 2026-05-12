@@ -438,7 +438,9 @@ public:
 		double Radius = 20.0;
 
 		// Distance metric used to expand the soft selection.
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		ESoftSelectionDistanceMode DistanceMode = ESoftSelectionDistanceMode::Surface;
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS	
 	};
 	
 	/**

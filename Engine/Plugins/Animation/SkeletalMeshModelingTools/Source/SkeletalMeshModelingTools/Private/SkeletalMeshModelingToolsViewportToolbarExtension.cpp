@@ -321,6 +321,7 @@ namespace UE::SkeletalMeshModelingTools
 										SoftSelectionRadiusWidget, 
 										LOCTEXT("SoftSelectionRadiusLabel", "Radius")));
 
+								PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 								auto GetSoftSelectionDistanceModeText = [](IGeometrySelector::ESoftSelectionDistanceMode InMode) -> FText
 								{
 									switch (InMode)
@@ -332,6 +333,7 @@ namespace UE::SkeletalMeshModelingTools
 										return LOCTEXT("SoftSelectionDistanceModeSurface", "Surface");
 									}
 								};
+								PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 								const TSharedRef<SWidget> SoftSelectionDistanceModeWidget =
 									SNew(SHorizontalBox)
@@ -343,6 +345,7 @@ namespace UE::SkeletalMeshModelingTools
 										{
 											FMenuBuilder MenuBuilder(true, nullptr);
 
+											PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 											auto AddModeEntry = [&MenuBuilder, WeakEdMode, GetSoftSelectionDistanceModeText](IGeometrySelector::ESoftSelectionDistanceMode InMode)
 											{
 												MenuBuilder.AddMenuEntry(
@@ -363,6 +366,7 @@ namespace UE::SkeletalMeshModelingTools
 
 											AddModeEntry(IGeometrySelector::ESoftSelectionDistanceMode::Surface);
 											AddModeEntry(IGeometrySelector::ESoftSelectionDistanceMode::Volume);
+											PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 											return MenuBuilder.MakeWidget();
 										})
@@ -371,12 +375,14 @@ namespace UE::SkeletalMeshModelingTools
 											SNew(STextBlock)
 											.Text_Lambda( [WeakEdMode, GetSoftSelectionDistanceModeText]() -> FText
 											{
+												PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 												const UGeometrySelectionManager* const SelectionManager = WeakEdMode.IsValid() ? WeakEdMode->GetSelectionManager() : nullptr;
 												if (!SelectionManager)
 												{
 													return GetSoftSelectionDistanceModeText(IGeometrySelector::ESoftSelectionDistanceMode::Surface);
 												}
 												return GetSoftSelectionDistanceModeText(SelectionManager->GetSoftSelectionDistanceMode());
+												PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 											})
 										]
 									]

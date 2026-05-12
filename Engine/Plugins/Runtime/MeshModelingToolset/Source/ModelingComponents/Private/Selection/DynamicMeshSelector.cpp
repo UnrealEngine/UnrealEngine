@@ -600,6 +600,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 	}
 }
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 void FBaseDynamicMeshSelector::UpdateSoftSelection(
 	FGeometrySelection& Selection,
 	const FUpdateSoftSelectionConfig& InSoftSelectionConfig
@@ -838,6 +839,7 @@ void FBaseDynamicMeshSelector::UpdateSoftSelection_Volume(
 		}
 	});
 }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 bool FBaseDynamicMeshSelector::ConvertSelection(
 	const FGeometrySelection& FromSelectionIn,
