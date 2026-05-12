@@ -15,6 +15,7 @@
 
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/LineBatchComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -45,16 +46,17 @@
 
 #include "Nodes/PVBaseSettings.h"
 #include "Nodes/PVObjectInteractionSettings.h"
-//#include "ProceduralVegetation/Private/Helpers/PVDistributionHelper.h"
+
 #include "ProceduralVegetation/Private/Utils/PVAttributes.h"
 #include "ProceduralVegetation/Private/Nodes/PVPlantProfileLoaderSettings.h"
 #include "ProceduralVegetation/Private/DataAssets/ProceduralVegetationPlantProfileDataAsset.h"
+#include "ProceduralVegetation/Private/Implementations/PVFoliage.h"
 
+#include "UObject/Package.h"
 
 #include "Rendering/SkeletalMeshRenderData.h"
  
 #include "Visualizations/PVSkeletonVisualizerComponent.h"
-#include "ProceduralVegetation/Private/Implementations/PVFoliage.h"
  
 #define LOCTEXT_NAMESPACE "PCGManagedArrayCollectionDataVisualization"
  
@@ -265,22 +267,103 @@ void FPVDataVisualization::FoliageRenderer(const UPVData* Data, const FManagedAr
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::FoliageRenderer);
  
 	PV::Facades::FFoliageFacade FoliageFacade(InCollection);
- 
+	const int32 NumInstances = FoliageFacade.NumFoliageEntries();
+	if (NumInstances <= 0)
+	{
+		return;
+	}
+
 	auto OnComponentCreated = [&InOutParams](UMeshComponent* InInstancedComponent)
 	{
 		InOutParams.ManagedResources.Add(InInstancedComponent);
 		InOutParams.Scene->AddComponent(InInstancedComponent, FTransform::Identity);
 	};
  
-	TMap<FString, TObjectPtr<UMeshComponent>> OutInstancedComponentMap;
- 
-	PV::Utilities::AddFoliageInstances(FoliageFacade, nullptr,
-	                                           PV::Utilities::FFoliageComponentCreatedCallback::CreateLambda(OnComponentCreated),
-	                                           OutInstancedComponentMap);
+	TMap<FString, TObjectPtr<UMeshComponent>> InstancedComponentMap;
+	InstancedComponentMap.Reserve(FoliageFacade.NumFoliageInfo());
+
+	for (int32 FoliageNameIndex = 0; FoliageNameIndex < FoliageFacade.NumFoliageInfo(); ++FoliageNameIndex)
+	{
+		const FPVFoliageInfo FoliageInfo = FoliageFacade.GetFoliageInfo(FoliageNameIndex);
+		const FString FoliageName = FoliageInfo.Mesh.ToString();
+		const FSoftObjectPath MeshPath(FoliageName);
+
+		UStaticMesh* StaticFoliageMesh = PV::Utilities::PackageExists(MeshPath.GetLongPackageName(), UStaticMesh::StaticClass()) 
+			? LoadObject<UStaticMesh>(nullptr, *FoliageName, {}, LOAD_NoWarn | LOAD_Quiet) 
+			: nullptr;
+		USkeletalMesh* SkeletalFoliageMesh = PV::Utilities::PackageExists(MeshPath.GetLongPackageName(), USkeletalMesh::StaticClass()) 
+			? LoadObject<USkeletalMesh>(nullptr, *FoliageName, {}, LOAD_NoWarn | LOAD_Quiet) 
+			: nullptr;
+
+		if (StaticFoliageMesh)
+		{
+			UPackage* ParentPackage = GetTransientPackage();
+			const FName ObjectName = MakeUniqueObjectName(ParentPackage, UInstancedStaticMeshComponent::StaticClass(), StaticFoliageMesh->GetFName());
+			UInstancedStaticMeshComponent* InstancedComponent = NewObject<UInstancedStaticMeshComponent>(ParentPackage, ObjectName);
+			InstancedComponent->SetStaticMesh(StaticFoliageMesh);
+			InstancedComponentMap.Add(FoliageName, InstancedComponent);
+			OnComponentCreated(InstancedComponent);
+		}
+		else if (SkeletalFoliageMesh)
+		{
+			if (!SkeletalFoliageMesh->NaniteSettings.bEnabled)
+			{
+				SkeletalFoliageMesh->NaniteSettings.bEnabled = true;
+				SkeletalFoliageMesh->Build();
+				SkeletalFoliageMesh->MarkPackageDirty();
+				UE_LOGF(LogProceduralVegetationDataVisualization, Warning, "Enabling Nanite for the Skeletal Mesh {%ls}, its required for InstancedSkinnedMeshComponent", *FoliageName);
+			}
+
+			UPackage* ParentPackage = GetTransientPackage();
+			const FName ObjectName = MakeUniqueObjectName(ParentPackage, UInstancedSkinnedMeshComponent::StaticClass(), SkeletalFoliageMesh->GetFName());
+			UInstancedSkinnedMeshComponent* InstancedComponent = NewObject<UInstancedSkinnedMeshComponent>(ParentPackage, ObjectName);
+			InstancedComponent->SetSkinnedAssetAndUpdate(SkeletalFoliageMesh);
+			InstancedComponentMap.Add(FoliageName, InstancedComponent);
+			OnComponentCreated(InstancedComponent);
+		}
+	}
+
+	TMap<FString, TArray<FTransform>> InstanceTransformsMap;
+	InstanceTransformsMap.Reserve(NumInstances);
+
+	for (int32 Id = 0; Id < NumInstances; Id++)
+	{
+		const PV::Facades::FFoliageEntryData FoliageEntry = FoliageFacade.GetFoliageEntry(Id);
+		const FPVFoliageInfo FoliageInfo = FoliageFacade.GetFoliageInfo(FoliageEntry.NameId);
+		const FString FoliageName = FoliageInfo.Mesh.ToString();
+		const FTransform Transform = FoliageFacade.GetFoliageTransform(Id);
+
+		InstanceTransformsMap.FindOrAdd(FoliageName).Add(Transform);
+	}
+
+	for (const auto& [FoliageName, Transforms] : InstanceTransformsMap)
+	{
+		if (Transforms.Num() <= 0)
+		{
+			continue;
+		}
+
+		auto* InstancedComponent = InstancedComponentMap.Find(FoliageName);
+		if (!InstancedComponent)
+		{
+			continue;
+		}
+
+		if (TObjectPtr<UInstancedStaticMeshComponent> StaticMeshInstancedComponent = Cast<UInstancedStaticMeshComponent>(*InstancedComponent))
+		{
+			StaticMeshInstancedComponent->AddInstances(Transforms, false);
+		}
+		else if (TObjectPtr<UInstancedSkinnedMeshComponent> SkinnedInstancedComponent = Cast<UInstancedSkinnedMeshComponent>(*InstancedComponent))
+		{
+			TArray<int32> BankIndices;
+			BankIndices.SetNum(Transforms.Num());
+			SkinnedInstancedComponent->AddInstances(Transforms, BankIndices, false);
+		}
+	}
  
 	const TSharedPtr<SPVEditorViewport> ViewportWidget = StaticCastSharedPtr<SPVEditorViewport>(
 			InOutParams.EditorViewportClient->GetEditorViewportWidget());
-	for (const auto& [FoliageName , Component] : OutInstancedComponentMap)
+	for (const auto& [FoliageName, Component] : InstancedComponentMap)
 	{
 		ViewportWidget->AddInstancedFoliageComponent(Component);
 		OutBounds = OutBounds + Component->CalcLocalBounds();
