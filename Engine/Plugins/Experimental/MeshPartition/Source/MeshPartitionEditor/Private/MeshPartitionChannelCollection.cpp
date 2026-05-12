@@ -75,8 +75,9 @@ static void RebuildAllSectionsOnCVarChange(IConsoleVariable*)
 
 static TAutoConsoleVariable<int32> CVarMeshPartition_UnwrapUVsMethod(
 	TEXT("MeshPartition.Channels.UnwrapUVsMethod"),
-	2,
-	TEXT("Sets the method used to automatically unwrap UVs. 1: Fast unwrap (with artifacts); 2: Reference box unwrap (slow); 3: Volume Encoded (VEUV). Default Value: 2"),
+	-1,
+	TEXT("Override for the UV unwrap method. -1 (default): use the value from the MeshPartitionDefinition asset. ")
+	TEXT("1: Fast Box Project. 2: Reference Box Project. 3: Volume Encoded (VEUV)."),
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
@@ -109,6 +110,18 @@ static TAutoConsoleVariable<int32> CVarMeshPartition_BorderFillMethod(
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
+// Returns the uv method cvar's explicit override if set to a valid enum value, otherwise unset
+static TOptional<EChannelCollectionUVLayoutMethod> GetUVLayoutMethodCVarOverride()
+{
+	const int32 UVMethodCVar = CVarMeshPartition_UnwrapUVsMethod.GetValueOnAnyThread();
+	if (UVMethodCVar >= static_cast<int32>(EChannelCollectionUVLayoutMethod::FastBoxProject) &&
+		UVMethodCVar <= static_cast<int32>(EChannelCollectionUVLayoutMethod::VolumeEncoded))
+	{
+		return static_cast<EChannelCollectionUVLayoutMethod>(UVMethodCVar);
+	}
+	return {};
+}
+
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetDefaults()
 {
@@ -116,7 +129,7 @@ FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetDefaults
 	{
 		.TexelSize = FChannelTextureRenderer::DefaultTexelSize,
 		.MaxTextureResolution = FChannelTextureRenderer::DefaultMaxImageResolution,
-		.UVLayoutMethod = static_cast<EChannelCollectionUVLayoutMethod>(CVarMeshPartition_UnwrapUVsMethod.GetValueOnAnyThread()),
+		.UVLayoutMethod = GetUVLayoutMethodCVarOverride().Get(EChannelCollectionUVLayoutMethod::ReferenceBoxProject),
 		.VEUVSamplesPerSquareMeter = CVarMeshPartition_VEUVSamplesPerSquareMeter.GetValueOnAnyThread(),
 		.bVEUVAcceptOutputOnFailure = !CVarMeshPartition_VEUVEnableFailureFallback.GetValueOnAnyThread(),
 	};
@@ -129,6 +142,13 @@ FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetFromDefi
 	if (InDefinition)
 	{
 		Options.TexelSize = InDefinition->GetChannelTexelSize();
+
+		// The cvar default is a -1 sentinel meaning "use the asset value".
+		// An explicit, valid cvar value overrides the per-asset choice; anything else falls through to the asset.
+		if (!GetUVLayoutMethodCVarOverride().IsSet())
+		{
+			Options.UVLayoutMethod = InDefinition->GetChannelUVLayoutMethod();
+		}
 	}
 	return Options;
 }

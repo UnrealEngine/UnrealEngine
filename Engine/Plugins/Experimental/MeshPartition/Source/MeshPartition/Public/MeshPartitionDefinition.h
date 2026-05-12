@@ -10,6 +10,7 @@
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionTransformer.h"
 #include "MeshPartitionTransformerPipeline.h"
+#include "MeshPartitionUVLayoutMethod.h"
 #include "MeshReductionSettings.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/PerPlatformProperties.h"
@@ -187,6 +188,7 @@ public:
 
 	float GetChannelTexelSize() const { return ChannelTexelSize; }
 	float GetMaterialCacheTexelSize() const { return MaterialCacheTexelSize; }
+	EChannelCollectionUVLayoutMethod GetChannelUVLayoutMethod() const { return ChannelUVLayoutMethod; }
 
 	const TArray<FPhysicalMaterialChannel>& GetPhysicalMaterialChannels() const { return PhysicalMaterialChannels; }
 	UPhysicalMaterial* GetDefaultPhysicalMaterial() const { return DefaultPhysicalMaterial; }
@@ -263,6 +265,10 @@ private:
 	
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(ClampMin="0.05"))
 	float MaterialCacheTexelSize = 0.25f;
+
+	// Algorithm used to unwrap section UVs when rasterizing channel textures.
+	UPROPERTY(EditAnywhere, Category = "Material", meta=(DisplayName="Channel UV Layout Method"))
+	EChannelCollectionUVLayoutMethod ChannelUVLayoutMethod = EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
 
 	UPROPERTY(EditAnywhere, Category = "Material|Physics")
 	TArray<FPhysicalMaterialChannel> PhysicalMaterialChannels;

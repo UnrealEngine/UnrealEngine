@@ -53,7 +53,8 @@ bool UMeshPartitionDefinition::DoesPropertyNameRequireRebuild(const FName& InMem
 	return 	(InName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ModifierTypePriorities)) ||
 			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, PreviewSectionBuildVariant)) ||
 			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelMap)) ||
-			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelTexelSize));
+			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelTexelSize)) ||
+			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelUVLayoutMethod));
 }
 
 TConstArrayView<MeshPartition::FCompiledSectionBuildVariant> UMeshPartitionDefinition::GetCompiledSectionBuildVariants() const
@@ -98,6 +99,7 @@ void UMeshPartitionDefinition::GatherDependencies(MeshPartition::IDependencyInte
 
 	InDependencies += ChannelMap;
 	InDependencies += ChannelTexelSize;
+	InDependencies += static_cast<uint8>(ChannelUVLayoutMethod);
 
 	for (const MeshPartition::FPhysicalMaterialChannel& PhysicalChannel : PhysicalMaterialChannels)
 	{
