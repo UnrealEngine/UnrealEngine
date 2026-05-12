@@ -249,7 +249,6 @@ void UDirectMeshControlTool::GenerateDMCSubSkeletalMeshes()
 				RootComp->RegisterComponent();
 				SubMeshActor->SetRootComponent(RootComp);
 				
-				//SubSkeletalMeshComponent = NewObject<USkeletalMeshComponent>(SubMeshActor);
 				SubSkeletalMeshComponent = NewObject<UDirectMeshControlComponent>(SubMeshActor);
 	
 				SubSkeletalMeshComponent->SetSkeletalMesh(SubSkeletalMesh);
@@ -258,16 +257,12 @@ void UDirectMeshControlTool::GenerateDMCSubSkeletalMeshes()
 				
 				SubMeshActor->AttachToActor(SourceSKMActor, FAttachmentTransformRules::KeepWorldTransform);
 				
-				if (UE::DMC::UseMaterialHover())
-				{
-					UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(UE::DMC::GetMaterial(), SubMeshActor);
-					MaterialInstance->SetScalarParameterValue(TEXT("Hovered"), 1.f);
-					SubSkeletalMeshComponent->SetMaterial(0, MaterialInstance);
-				}
+				UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(UE::DMC::GetMaterial(), SubMeshActor);
+				MaterialInstance->SetScalarParameterValue(TEXT("Hovered"), 1.f);
+				SubSkeletalMeshComponent->SetMaterial(0, MaterialInstance);
 			}
 			else
 			{
-				//SubSkeletalMeshComponent = NewObject<USkeletalMeshComponent>(SourceSKMActor);
 				SubSkeletalMeshComponent = NewObject<UDirectMeshControlComponent>(SourceSKMActor);
 				SubSkeletalMeshComponent->SetSkeletalMesh(SubSkeletalMesh);
 				SubSkeletalMeshComponent->AttachToComponent(SourceSkeletalMeshComponent.Get(), FAttachmentTransformRules::KeepWorldTransform);
@@ -275,16 +270,6 @@ void UDirectMeshControlTool::GenerateDMCSubSkeletalMeshes()
 			}
 
 			SubSkeletalMeshComponent->SetMeshDeformer(MeshDeformer);
-			if (!UE::DMC::UseMaterialHover())
-			{
-				UOptimusDeformerInstance* MeshDeformerInstance = Cast<UOptimusDeformerInstance>(SubSkeletalMeshComponent->GetMeshDeformerInstance());
-				if (ensure(MeshDeformerInstance))
-				{
-					FColor Color = LinearColors::SelectFColor(GroudID);
-					Color.A = 255.f;
-					ensure(MeshDeformerInstance->SetLinearColorVariable(UE::DMC::GetColorVarName(), FLinearColor(Color)));
-				}
-			}
 			
 			SubSkeletalMeshComponent->SetRelativeLocation(Properties->OffsetSub);
 			const int32 Index = SubComponents.Add(SubSkeletalMeshComponent);
@@ -861,41 +846,8 @@ void UDirectMeshControlTool::UpdateVisualization()
 	{
 		return;
 	}
-
-	// {
-	// 	TSet<int> Triangles;
-	// 	if (ActiveGroupSet)
-	// 	{
-	// 		PreviewMesh->SetTriangleColorFunction([this, &Triangles](const FDynamicMesh3* Mesh, int TriangleID)
-	// 	   {
-	// 		   const int32 GroupId = ActiveGroupSet->GetGroup(TriangleID);
-	// 		   FColor Color = UE::Geometry::LinearColors::SelectFColor(GroupId);
-	//
-	// 		   // const int32* BoneIndex = PolyGroupToBone.Find(GroupId);
-	// 		   // if (BoneIndex)
-	// 		   // {
-	// 		   // 	FLinearColor BoneColor = SkeletalDebugRendering::GetSemiRandomColorForBone(*BoneIndex);
-	// 		   // 	Color = BoneColor.ToFColor(false);
-	// 		   // }
-	// 		
-	// 		   Color.A = (uint8)(0.5f + Properties->Alpha * 255.f);
-	// 		
-	// 		   if (Properties->Action == EDMCAction::Pose)
-	// 		   {
-	// 			   if (/*!BoneIndex || */GroupId != CurrentPolyGroup)
-	// 			   {
-	// 				   Color.A = 0;
-	// 			   }
-	// 		   }
-	// 		   return Color;
-	// 	   }, 
-	// 	   UPreviewMesh::ERenderUpdateMode::FastUpdate);
-	// 	}
-	// }
-
-	{
-		
-		
+	
+	{	
 		const bool bPosing = Properties->Action == EDMCAction::Pose;
 		const float Alpha = Properties->Alpha;
 		for (const auto&[GroupId, SubMeshIndex]: PolyGroupToSubMesh)
@@ -907,18 +859,9 @@ void UDirectMeshControlTool::UpdateVisualization()
 				if (ensure(MeshDeformerInstance))
 				{
 					const bool bCurrentGroup = GroupId == CurrentPolyGroup;
-					if (!UE::DMC::UseMaterialHover())
+					if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(SkeletalMeshComponent->GetMaterial(0)))
 					{
-						FColor Color = UE::Geometry::LinearColors::SelectFColor(GroupId);
-						Color.A = bPosing && !bCurrentGroup ? 0 : static_cast<uint8>(0.5f + Alpha * 255.f);
-						MeshDeformerInstance->SetLinearColorVariable(UE::DMC::GetColorVarName(), FLinearColor(Color));
-					}
-					else
-					{
-						if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(SkeletalMeshComponent->GetMaterial(0)))
-						{
-							MaterialInstance->SetScalarParameterValue(TEXT("Hovered"), bPosing && !bCurrentGroup ? 0.f : Alpha);
-						}
+						MaterialInstance->SetScalarParameterValue(TEXT("Hovered"), bPosing && !bCurrentGroup ? 0.f : Alpha);
 					}
 				}
 			}

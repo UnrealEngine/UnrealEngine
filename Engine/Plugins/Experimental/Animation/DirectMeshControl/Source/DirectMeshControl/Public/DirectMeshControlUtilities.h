@@ -115,9 +115,6 @@ struct FSubSkeletalMeshData
 
 namespace UE::DMC
 {
-	/** Returns true if the material-based hover visualization mode is active. */
-	UE_API bool UseMaterialHover();
-	
 	/**
 	 * Fetches or builds the FGroupSubMeshes for the given (mesh, layer) pair.
 	 * @param InSkeletalMesh  Source skeletal mesh.
