@@ -39,12 +39,116 @@ namespace AudioWidgetsCore
 			.SetMaximumFractionalDigits(1);
 
 		const FText NegativeInfinityText = LOCTEXT("NegativeInfinity", "-∞");
+		const FName ColorMixingBrushName(TEXT("AudioWidgetsCoreStyle.ColorMixing"));
+		const FName ResetBrushName(TEXT("AudioWidgetsCoreStyle.Reset"));
+		const FVector2D IconSize(16.0f, 16.0f);
 
 		bool SupportsMaxValueDisplay(const FName& InLoudnessMeterName)
 		{
 			return InLoudnessMeterName == GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, ShortTermLoudness) ||
 				   InLoudnessMeterName == GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, MomentaryLoudness) ||
 			       InLoudnessMeterName == GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, TruePeak);
+		}
+
+		void AddToggleMenuEntry(FMenuBuilder& InMenuBuilder, const FText& InLabel, const FExecuteAction& InToggleAction, const TAttribute<bool>& InIsChecked)
+		{
+			InMenuBuilder.AddMenuEntry(
+				InLabel,
+				FText(),
+				FSlateIcon(),
+				FUIAction(
+					InToggleAction,
+					FCanExecuteAction::CreateLambda([bCanExecute = InToggleAction.IsBound()]() { return bCanExecute; }),
+					FIsActionChecked::CreateLambda([InIsChecked]() { return InIsChecked.Get(); })
+				),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton);
+		}
+
+		TSharedRef<SWidget> MakeColorPickerRow(
+			const TAttribute<FLinearColor>& InColor,
+			const FOnLinearColorValueChanged& InOnColorChanged,
+			const FOnWindowClosed& InOnPickerClosed,
+			const FSimpleDelegate& InOnReset,
+			const FText& InLabel,
+			const FText& InTooltip,
+			const FText& InResetTooltip,
+			const FLinearColor& InDefaultColor)
+		{
+			return SNew(SBox)
+				.Padding(FMargin(10.0f, 0.0f, 0.0f, 0.0f))
+				[
+					SNew(SHorizontalBox)
+					// Color picker button
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SButton)
+						.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+						.ToolTipText(InTooltip)
+						.OnClicked_Lambda([ParentWidget = FSlateApplication::Get().GetMenuHostWidget().ToWeakPtr(), InColor, InOnColorChanged, InOnPickerClosed]()
+						{
+							FColorPickerArgs PickerArgs(InColor.Get(), InOnColorChanged);
+							PickerArgs.ParentWidget = ParentWidget.Pin();
+							PickerArgs.bUseAlpha = true;
+							PickerArgs.bOnlyRefreshOnMouseUp = true;
+							PickerArgs.OnColorPickerWindowClosed = InOnPickerClosed;
+							OpenColorPicker(PickerArgs);
+
+							return FReply::Handled();
+						})
+						[
+							SNew(SHorizontalBox)
+							// Color icon
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(0.0f, 0.0f, 12.0f, 0.0f)
+							[
+								SNew(SImage)
+								.Image(FAudioWidgetsCoreStyle::Get().GetBrush(ColorMixingBrushName))
+								.ColorAndOpacity(FSlateColor::UseForeground())
+								.DesiredSizeOverride(IconSize)
+							]
+							// Color label
+							+ SHorizontalBox::Slot()
+							.FillWidth(1.0f)
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Text(InLabel)
+								.ColorAndOpacity(FLinearColor::White)
+							]
+						]
+					]
+					// Reset button
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+						.ToolTipText(InResetTooltip)
+						.Visibility_Lambda([InColor, InDefaultColor]()
+						{
+							return InColor.Get().Equals(InDefaultColor) ? EVisibility::Hidden : EVisibility::Visible;
+						})
+						.OnClicked_Lambda([InOnReset]()
+						{
+							InOnReset.ExecuteIfBound();
+
+							return FReply::Handled();
+						})
+						[
+							SNew(SImage)
+							.Image(FAudioWidgetsCoreStyle::Get().GetBrush(ResetBrushName))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.DesiredSizeOverride(IconSize)
+						]
+					]
+				];
 		}
 
 		/**
@@ -881,7 +985,7 @@ namespace AudioWidgetsCore
 							.OnValueChanged(LoudnessScaleParams.OnRangeValueChanged)
 							.OnValueCommitted(LoudnessScaleParams.OnRangeValueCommitted);
 
-						MenuBuilder.AddWidget(RangeWidget, LOCTEXT("LoudnessScale_Range", "Range"));
+						MenuBuilder.AddWidget(RangeWidget, LOCTEXT("LoudnessScale_Range", "Range"), false, true, LOCTEXT("LoudnessScale_Range_ToolTip", "Range of the loudness meter scale in LUFS"));
 					}
 
 					if (LoudnessScaleParams.OnOffsetValueCommitted.IsBound())
@@ -895,8 +999,27 @@ namespace AudioWidgetsCore
 							.OnValueChanged(LoudnessScaleParams.OnOffsetValueChanged)
 							.OnValueCommitted(LoudnessScaleParams.OnOffsetValueCommitted);
 
-						MenuBuilder.AddWidget(OffsetWidget, LOCTEXT("LoudnessScale_Offset", "Offset"));
+						MenuBuilder.AddWidget(OffsetWidget, LOCTEXT("LoudnessScale_Offset", "Offset"), false, true, LOCTEXT("LoudnessScale_Offset_ToolTip", "Offset of the loudness meter scale in LUFS"));
 					}
+
+					if (LoudnessScaleParams.OnRelativeScaleToggleRequested.IsBound())
+					{
+						MenuBuilder.AddMenuEntry(
+							LOCTEXT("LoudnessScale_RelativeScale_Label", "Relative Scale"),
+							LOCTEXT("LoudnessScale_RelativeScale_ToolTip", "Display loudness values relative to the loudness target"),
+							FSlateIcon(),
+							FUIAction(
+								LoudnessScaleParams.OnRelativeScaleToggleRequested,
+								FCanExecuteAction(),
+								FIsActionChecked::CreateLambda([bRelativeScale = LoudnessScaleParams.bRelativeScale]() { return bRelativeScale.Get(); })
+							),
+							NAME_None,
+							EUserInterfaceActionType::ToggleButton);
+					}
+
+					MenuBuilder.EndSection();
+
+					MenuBuilder.BeginSection(NAME_None, LOCTEXT("ReferenceLevels", "Reference Levels"));
 
 					if (LoudnessScaleParams.OnTargetValueCommitted.IsBound())
 					{
@@ -909,7 +1032,7 @@ namespace AudioWidgetsCore
 							.OnValueChanged(LoudnessScaleParams.OnTargetValueChanged)
 							.OnValueCommitted(LoudnessScaleParams.OnTargetValueCommitted);
 
-						MenuBuilder.AddWidget(TargetWidget, LOCTEXT("LoudnessScale_Target", "Target"));
+						MenuBuilder.AddWidget(TargetWidget, LOCTEXT("ReferenceLevels_LoudnessTarget", "Loudness Target"), false, true, LOCTEXT("ReferenceLevels_LoudnessTarget_ToolTip", "Target loudness level in LUFS"));
 					}
 
 					if (LoudnessScaleParams.OnTruePeakLimitValueCommitted.IsBound())
@@ -926,56 +1049,20 @@ namespace AudioWidgetsCore
 							.OnValueChanged(LoudnessScaleParams.OnTruePeakLimitValueChanged)
 							.OnValueCommitted(LoudnessScaleParams.OnTruePeakLimitValueCommitted);
 
-						MenuBuilder.AddWidget(TruePeakLimitWidget, LOCTEXT("LoudnessScale_TruePeakLimit", "True Peak Limit"));
+						MenuBuilder.AddWidget(TruePeakLimitWidget, LOCTEXT("ReferenceLevels_TruePeakLimit", "True Peak Limit  "), false, true, LOCTEXT("ReferenceLevels_TruePeakLimit_ToolTip", "Maximum allowed true peak level in dBTP"));
 					}
 
 					if (LoudnessScaleParams.OnTargetColorChanged.IsBound())
 					{
-						MenuBuilder.AddMenuEntry(
-							LOCTEXT("LoudnessScale_TargetColor", "Target Color"),
-							FText(),
-							FSlateIcon(FAudioWidgetsCoreStyle::StyleName, "AudioWidgetsCoreStyle.ColorMixing"),
-							FExecuteAction::CreateLambda([
-								ParentWidget = FSlateApplication::Get().GetMenuHostWidget().ToWeakPtr(),
-								Color = LoudnessScaleParams.TargetColor,
-								OnColorChanged = LoudnessScaleParams.OnTargetColorChanged,
-								OnColorPickerWindowClosed = LoudnessScaleParams.OnTargetColorPickerWindowClosed]()
-								{
-									FColorPickerArgs PickerArgs(Color.Get(), OnColorChanged);
-									PickerArgs.ParentWidget = ParentWidget.Pin();
-									PickerArgs.bUseAlpha = true;
-									PickerArgs.bIsModal = true;
-									PickerArgs.OnColorPickerWindowClosed = OnColorPickerWindowClosed;
-									OpenColorPicker(PickerArgs);
-								}),
-							NAME_None,
-							EUserInterfaceActionType::Button);
-					}
-
-					if (LoudnessScaleParams.OnResetTargetColorRequested.IsBound())
-					{
-						MenuBuilder.AddMenuEntry(
-							LOCTEXT("LoudnessScale_ResetTargetColor", "Reset Target Color"),
-							FText(),
-							FSlateIcon(FAudioWidgetsCoreStyle::StyleName, "AudioWidgetsCoreStyle.Reset"),
+						MenuBuilder.AddWidget(MakeColorPickerRow(
+							LoudnessScaleParams.TargetColor,
+							LoudnessScaleParams.OnTargetColorChanged,
+							LoudnessScaleParams.OnTargetColorPickerWindowClosed,
 							LoudnessScaleParams.OnResetTargetColorRequested,
-							NAME_None,
-							EUserInterfaceActionType::Button);
-					}
-
-					if (LoudnessScaleParams.OnRelativeScaleToggleRequested.IsBound())
-					{
-						MenuBuilder.AddMenuEntry(
-							LOCTEXT("LoudnessScale_RelativeScale_Label", "Relative Scale"),
-							LOCTEXT("LoudnessScale_RelativeScale_ToolTip", "Loudness values should be displayed relative to the Target loudness"),
-							FSlateIcon(),
-							FUIAction(
-								LoudnessScaleParams.OnRelativeScaleToggleRequested,
-								FCanExecuteAction(),
-								FIsActionChecked::CreateLambda([bRelativeScale = LoudnessScaleParams.bRelativeScale]() { return bRelativeScale.Get(); })
-							),
-							NAME_None,
-							EUserInterfaceActionType::ToggleButton);
+							LOCTEXT("ReferenceLevels_TargetColor", "Loudness Target / True Peak Limit Color"),
+							LOCTEXT("ReferenceLevels_TargetColor_ToolTip", "Color used for the target and true peak limit indicators"),
+							LOCTEXT("ReferenceLevels_ResetTargetColor_ToolTip", "Reset to default target color"),
+							FLoudnessMeterWidgetView::GetDefaultTargetColor()), FText::GetEmpty());
 					}
 
 					MenuBuilder.EndSection();
@@ -987,8 +1074,8 @@ namespace AudioWidgetsCore
 					if (TimerPanelParams.OnVisibilityToggleRequested.IsBound())
 					{
 						MenuBuilder.AddMenuEntry(
-							LOCTEXT("LayoutOptions_Time_Label", "Time"),
-							LOCTEXT("LayoutOptions_Time_ToolTip", "Display analysis timer"),
+							LOCTEXT("LayoutOptions_Time_Label", "Integrated Loudness Timer"),
+							LOCTEXT("LayoutOptions_Time_ToolTip", "Display the elapsed time since the last loudness analysis reset"),
 							FSlateIcon(),
 							FUIAction(
 								TimerPanelParams.OnVisibilityToggleRequested,
@@ -1006,65 +1093,21 @@ namespace AudioWidgetsCore
 							FText(),
 							FNewMenuDelegate::CreateSPLambda(LoudnessMetricRef, [&LoudnessMetric = LoudnessMetricRef.Get()](FMenuBuilder& SubMenu)
 								{
-									SubMenu.BeginSection(NAME_None, LoudnessMetric.DisplayName);
-
-									SubMenu.AddMenuEntry(
-										LOCTEXT("LayoutOptions_LoudnessMetric_ShowValue", "Show Value"),
-										FText(),
-										FSlateIcon(),
-										FUIAction(
-											LoudnessMetric.OnShowValueToggleRequested,
-											FCanExecuteAction::CreateLambda([bCanExecute = LoudnessMetric.OnShowValueToggleRequested.IsBound()]() { return bCanExecute; }),
-											FIsActionChecked::CreateLambda([bShowValue = LoudnessMetric.bShowValue]() { return bShowValue.Get(); })),
-										NAME_None,
-										EUserInterfaceActionType::ToggleButton);
-
-									SubMenu.AddMenuEntry(
-										LOCTEXT("LayoutOptions_LoudnessMetric_ShowMeter", "Show Meter"),
-										FText(),
-										FSlateIcon(),
-										FUIAction(
-											LoudnessMetric.OnShowMeterToggleRequested,
-											FCanExecuteAction::CreateLambda([bCanExecute = LoudnessMetric.OnShowMeterToggleRequested.IsBound()]() { return bCanExecute; }),
-											FIsActionChecked::CreateLambda([bShowMeter = LoudnessMetric.bShowMeter]() { return bShowMeter.Get(); })),
-										NAME_None,
-										EUserInterfaceActionType::ToggleButton);
+									AddToggleMenuEntry(SubMenu, LOCTEXT("LayoutOptions_LoudnessMetric_ShowValue", "Show Value"), LoudnessMetric.OnShowValueToggleRequested, LoudnessMetric.bShowValue);
+									AddToggleMenuEntry(SubMenu, LOCTEXT("LayoutOptions_LoudnessMetric_ShowMeter", "Show Meter"), LoudnessMetric.OnShowMeterToggleRequested, LoudnessMetric.bShowMeter);
 
 									if (LoudnessMetric.OnColorChanged.IsBound())
 									{
-										SubMenu.AddMenuEntry(
-											LOCTEXT("LayoutOptions_LoudnessMetric_ValueColor", "Value Color"),
-											FText(),
-											FSlateIcon(FAudioWidgetsCoreStyle::StyleName, "AudioWidgetsCoreStyle.ColorMixing"),
-											FExecuteAction::CreateLambda([
-												ParentWidget = FSlateApplication::Get().GetMenuHostWidget().ToWeakPtr(),
-												Color = LoudnessMetric.Color,
-												OnColorChanged = LoudnessMetric.OnColorChanged,
-												OnColorPickerWindowClosed = LoudnessMetric.OnColorPickerWindowClosed]()
-												{
-													FColorPickerArgs PickerArgs(Color.Get(), OnColorChanged);
-													PickerArgs.ParentWidget = ParentWidget.Pin();
-													PickerArgs.bUseAlpha = true;
-													PickerArgs.bOnlyRefreshOnMouseUp = true;
-													PickerArgs.OnColorPickerWindowClosed = OnColorPickerWindowClosed;
-													OpenColorPicker(PickerArgs);
-												}),
-											NAME_None,
-											EUserInterfaceActionType::Button);
-									}
-
-									if (LoudnessMetric.OnResetColorRequested.IsBound())
-									{
-										SubMenu.AddMenuEntry(
-											LOCTEXT("LayoutOptions_LoudnessMetric_ResetColor", "Reset Color"),
-											FText(),
-											FSlateIcon(FAudioWidgetsCoreStyle::StyleName, "AudioWidgetsCoreStyle.Reset"),
+										SubMenu.AddWidget(MakeColorPickerRow(
+											LoudnessMetric.Color,
+											LoudnessMetric.OnColorChanged,
+											LoudnessMetric.OnColorPickerWindowClosed,
 											LoudnessMetric.OnResetColorRequested,
-											NAME_None,
-											EUserInterfaceActionType::Button);
+											LOCTEXT("LayoutOptions_LoudnessMetric_Color", "Color"),
+											FText(),
+											LOCTEXT("LayoutOptions_LoudnessMetric_ResetColor_ToolTip", "Reset to default color"),
+											FLoudnessMeterWidgetView::GetDefaultMeterColor(LoudnessMetric.Name)), FText::GetEmpty());
 									}
-
-									SubMenu.EndSection();
 								}));
 					}
 
@@ -1190,7 +1233,7 @@ namespace AudioWidgetsCore
 									.OnClicked(TimerPanelParams.OnResetButtonClicked)
 									[
 										SNew(SImage)
-										.Image(FAudioWidgetsCoreStyle::Get().GetBrush("AudioWidgetsCoreStyle.Reset"))
+										.Image(FAudioWidgetsCoreStyle::Get().GetBrush(ResetBrushName))
 										.ColorAndOpacity(FSlateColor::UseForeground())
 										.ToolTipText(LOCTEXT("ResetButtonToolTip", "Reset loudness analyzers"))
 									]
@@ -1269,13 +1312,9 @@ namespace AudioWidgetsCore
 								.Font(FStyleDefaults::GetFontInfo(10))
 								.Text_Lambda([this]()
 								{
-									FNumberFormattingOptions FloatFormat;
-									FloatFormat.SetMinimumFractionalDigits(1);
-									FloatFormat.SetMaximumFractionalDigits(1);
-
 									return FText::Format(
 										LOCTEXT("TruePeakValue", "{0} dB"),
-										FText::AsNumber(LoudnessScaleParams.TruePeakLimit.Get(), &FloatFormat)
+										FText::AsNumber(LoudnessScaleParams.TruePeakLimit.Get(), &NumberFormattingOptions)
 									);
 								})
 							]
