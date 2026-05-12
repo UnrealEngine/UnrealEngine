@@ -73,6 +73,12 @@ namespace AutomationScripts.Oplog
 		/// </summary>
 		public bool IsStartupPackage { get; }
 
+		/// <summary>Full class path (e.g. "/Script/Engine.World"). Empty if unknown.</summary>
+		public string Class { get; }
+
+		/// <summary>True if the asset's class derives from UPrimaryDataAsset.</summary>
+		public bool IsPrimaryAsset { get; }
+
 		/// <summary>Files from the oplog packagedata array for this package (e.g. .uasset).</summary>
 		public IReadOnlyList<PackageFileInfo> PackageFiles { get; }
 
@@ -84,6 +90,8 @@ namespace AutomationScripts.Oplog
 			ulong packageId,
 			uint flags,
 			bool isStartupPackage,
+			string className = "",
+			bool isPrimaryAsset = false,
 			IReadOnlyList<PackageFileInfo>? packageFiles = null,
 			IReadOnlyList<PackageFileInfo>? bulkDataFiles = null)
 		{
@@ -91,6 +99,8 @@ namespace AutomationScripts.Oplog
 			PackageId = packageId;
 			Flags = flags;
 			IsStartupPackage = isStartupPackage;
+			Class = className;
+			IsPrimaryAsset = isPrimaryAsset;
 			PackageFiles = packageFiles ?? [];
 			BulkDataFiles = bulkDataFiles ?? [];
 		}

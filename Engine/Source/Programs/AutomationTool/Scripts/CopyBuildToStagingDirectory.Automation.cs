@@ -538,13 +538,23 @@ namespace AutomationScripts
 			return Extension == ".m";
 		}
 
+		private static bool IsLocRes(string Extension)
+		{
+			return Extension == ".locres";
+		}
+
+		private static bool IsLocMeta(string Extension)
+		{
+			return Extension == ".locmeta";
+		}
+
 		private static string StripPackageExtension(string FullPath)
 		{
 			string Extension = Path.GetExtension(FullPath);
 			string TrimmedPath = FullPath.Substring(0, FullPath.Length - Extension.Length);
 			string SecondExtension = Path.GetExtension(TrimmedPath);
 
-			if (IsBulkDataExtension(Extension) || IsOptionalSegment(SecondExtension) || IsMemoryMapped(SecondExtension))
+			if (IsBulkDataExtension(Extension) || IsOptionalSegment(SecondExtension) || IsMemoryMapped(SecondExtension) || IsLocRes(SecondExtension) || IsLocMeta(SecondExtension))
 			{
 				if(SecondExtension.Length != 0)
 				{
@@ -5485,6 +5495,88 @@ namespace AutomationScripts
 			return null;
 		}
 
+#nullable enable
+		/// <summary>
+		/// Reads a <c>chunk_assignments.json</c> produced by <c>OplogChunkAssigner</c> and builds
+		/// one <see cref="ChunkDefinition"/> per chunk entry.
+		/// </summary>
+		private static List<ChunkDefinition> ReadChunkAssignmentJson(
+			string jsonPath,
+			DeploymentContext SC,
+			EncryptionAndSigning.CryptoSettings PakCryptoSettings)
+		{
+			using var stream = File.OpenRead(jsonPath);
+			using JsonDocument doc = JsonDocument.Parse(stream);
+
+			// Accumulate by numeric chunk ID so the result list is ordered.
+			var byChunkId = new SortedDictionary<int, ChunkDefinition>();
+
+			foreach (JsonElement chunkEl in doc.RootElement.EnumerateArray())
+			{
+				string chunkName = chunkEl.TryGetProperty("pakchunk_name", out JsonElement nameEl)
+					? nameEl.GetString() ?? ""
+					: "";
+
+				// Derive a stable integer key from "pakchunkN".
+				int chunkId = byChunkId.Count;
+				const string Prefix = "pakchunk";
+				if (chunkName.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
+				{
+					int.TryParse(chunkName[Prefix.Length..], out chunkId);
+				}
+
+				var cd = new ChunkDefinition(chunkName);
+				cd.Manifest = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
+
+				// Optional per-chunk encryption key guid.
+				if (chunkEl.TryGetProperty("encryption_key_guid", out JsonElement encryptionGuid))
+				{
+					string encryptionKeyGuid = encryptionGuid.GetString() ?? "";
+					if (!string.IsNullOrEmpty(encryptionKeyGuid))
+					{
+						cd.RequestedEncryptionKeyGuid = encryptionKeyGuid;
+						if (PakCryptoSettings.SecondaryEncryptionKeys != null)
+						{
+							foreach (EncryptionAndSigning.EncryptionKey Key in PakCryptoSettings.SecondaryEncryptionKeys)
+							{
+								if (string.Compare(Key.Guid, encryptionKeyGuid, StringComparison.OrdinalIgnoreCase) == 0)
+								{
+									cd.EncryptionKeyGuid = encryptionKeyGuid;
+									break;
+								}
+							}
+						}
+					}
+				}
+
+				if (chunkEl.TryGetProperty("files", out JsonElement files))
+				{
+					foreach (JsonElement file in files.EnumerateArray())
+					{
+						string filename = file.TryGetProperty("cooked_path", out JsonElement fnEl)
+							? fnEl.GetString() ?? ""
+							: "";
+						if (!string.IsNullOrEmpty(filename))
+						{
+							string absolutePath = FileReference.Combine(SC.LocalRoot, filename).FullName;
+							cd.Manifest.Add(absolutePath);
+						}
+					}
+				}
+				byChunkId[chunkId] = cd;
+			}
+
+			var result = new List<ChunkDefinition>(byChunkId.Count);
+			foreach (var kv in byChunkId)
+			{
+				Logger.LogInformation("ReadChunkAssignmentJson: chunk {Id} ({Name}) has {Count} files.",
+					kv.Key, kv.Value.ChunkName, kv.Value.Manifest.Count);
+				result.Add(kv.Value);
+			}
+			return result;
+		}
+#nullable disable
+
 		/// <summary>
 		/// Creates pak files using streaming install chunk manifests.
 		/// </summary>
@@ -5522,48 +5614,59 @@ namespace AutomationScripts
 				// DefaultChunkIndex assumes 0 is the 'base' chunk
 				const int DefaultChunkIndex = 0;
 
-				var ChunkListFilename = GetChunkPakManifestListFilename(Params, SC);
-				List<string> ChunkList = new List<string>(ReadAllLinesFilesystemOrPackageStore(SC, ChunkListFilename));
-				Logger.LogInformation("Reading chunk list file {ChunkListFilename} which contains {Arg1} entries", ChunkListFilename, ChunkList.Count);
-
-				for (int Index = 0; Index < ChunkList.Count; ++Index)
+				string jsonPath = GetChunkPakManifestJsonFilename(Params, SC);
+				if (File.Exists(jsonPath))
 				{
-					string[] ChunkOptions = ChunkList[Index].Split(' ');
+					// ---- JSON path (OplogChunkAssigner output) ----
+					Logger.LogInformation("Reading chunk assignments from JSON: {JsonPath}", jsonPath);
+					ChunkDefinitions = ReadChunkAssignmentJson(jsonPath, SC, PakCryptoSettings);
+				}
+				else
+				{
+					// ---- Legacy .txt path ----
+					var ChunkListFilename = GetChunkPakManifestListFilename(Params, SC);
+					List<string> ChunkList = new List<string>(ReadAllLinesFilesystemOrPackageStore(SC, ChunkListFilename));
+					Logger.LogInformation("Reading chunk list file {ChunkListFilename} which contains {Arg1} entries", ChunkListFilename, ChunkList.Count);
 
-					// Set chunk name to string like "pakchunk0"
-					var ChunkManifestFilename = CombinePaths(ChunkManifestPath, ChunkOptions[0]);
-					ChunkDefinition CD = new ChunkDefinition(Path.GetFileNameWithoutExtension(ChunkOptions[0]));
-					for (int IOption = 1; IOption < ChunkOptions.Length; ++IOption)
+					for (int Index = 0; Index < ChunkList.Count; ++Index)
 					{
-						if (string.Compare(ChunkOptions[IOption], "compressed", true) == 0)
-						{
-							CD.bCompressed = true;
-						}
-						else if(string.Compare(ChunkOptions[IOption], "AllowPerChunkCompression", true) == 0)
-						{
-							CD.bAllowPerChunkCompression = true;
-						}
-						else if (ChunkOptions[IOption].StartsWith("encryptionkeyguid="))
-						{
-							CD.RequestedEncryptionKeyGuid = ChunkOptions[IOption].Substring(ChunkOptions[IOption].IndexOf('=') + 1);
+						string[] ChunkOptions = ChunkList[Index].Split(' ');
 
-							if (PakCryptoSettings.SecondaryEncryptionKeys != null)
+						// Set chunk name to string like "pakchunk0"
+						var ChunkManifestFilename = CombinePaths(ChunkManifestPath, ChunkOptions[0]);
+						ChunkDefinition CD = new ChunkDefinition(Path.GetFileNameWithoutExtension(ChunkOptions[0]));
+						for (int IOption = 1; IOption < ChunkOptions.Length; ++IOption)
+						{
+							if (string.Compare(ChunkOptions[IOption], "compressed", true) == 0)
 							{
-								foreach (EncryptionAndSigning.EncryptionKey Key in PakCryptoSettings.SecondaryEncryptionKeys)
+								CD.bCompressed = true;
+							}
+							else if(string.Compare(ChunkOptions[IOption], "AllowPerChunkCompression", true) == 0)
+							{
+								CD.bAllowPerChunkCompression = true;
+							}
+							else if (ChunkOptions[IOption].StartsWith("encryptionkeyguid="))
+							{
+								CD.RequestedEncryptionKeyGuid = ChunkOptions[IOption].Substring(ChunkOptions[IOption].IndexOf('=') + 1);
+
+								if (PakCryptoSettings.SecondaryEncryptionKeys != null)
 								{
-									if (string.Compare(Key.Guid, CD.RequestedEncryptionKeyGuid, true) == 0)
+									foreach (EncryptionAndSigning.EncryptionKey Key in PakCryptoSettings.SecondaryEncryptionKeys)
 									{
-										CD.EncryptionKeyGuid = CD.RequestedEncryptionKeyGuid;
-										break;
+										if (string.Compare(Key.Guid, CD.RequestedEncryptionKeyGuid, true) == 0)
+										{
+											CD.EncryptionKeyGuid = CD.RequestedEncryptionKeyGuid;
+											break;
+										}
 									}
 								}
 							}
 						}
+						CD.Manifest = ReadPakChunkManifest(SC, ChunkManifestFilename);
+						Logger.LogInformation("Reading chunk manifest {ChunkManifestFilename} which contains {Arg1} entries", ChunkManifestFilename, CD.Manifest.Count);
+						ChunkDefinitions.Add(CD);
 					}
-					CD.Manifest = ReadPakChunkManifest(SC, ChunkManifestFilename);
-					Logger.LogInformation("Reading chunk manifest {ChunkManifestFilename} which contains {Arg1} entries", ChunkManifestFilename, CD.Manifest.Count);
-					ChunkDefinitions.Add(CD);
-				}
+				} // end legacy .txt path
 
 				ConcurrentDictionary<string, ChunkDefinition> AdditionalChunks = new ConcurrentDictionary<string, ChunkDefinition>(StringComparer.InvariantCultureIgnoreCase);
 				ChunkDefinition DefaultChunk = ChunkDefinitions[DefaultChunkIndex];
@@ -5806,7 +5909,7 @@ namespace AutomationScripts
 						}
 						else
 						{
-							//LogInformation("No chunk assigned found for {0}. Using default chunk.", StagingFile.Key);
+							// LogInformation("No chunk assigned found for {0}. Using default chunk.", StagingFile.Key);
 							DefaultChunk.ResponseFile.TryAdd(StagingFile.Key, StagingFile.Value);
 						}
 					}
@@ -5947,8 +6050,9 @@ namespace AutomationScripts
 				{
 					File.WriteAllBytes(OutputChunkLayerFilename, ChunkLayerContents);
 				}
-				else
+				else if (!File.Exists(GetChunkPakManifestJsonFilename(Params, SC)))
 				{
+					// throw when not using the json manifest.
 					throw new AutomationException("Missing or invalid chunk layer file ({0})", ChunkLayerFilename);
 				}
 			}
@@ -5997,10 +6101,18 @@ namespace AutomationScripts
 			{
 				return true;
 			}
+			if (FileExists_NoExceptions(GetChunkPakManifestJsonFilename(Params, SC)))
+			{
+				return true;
+			}
 
 			if ((SC.PackageStoreData != null) && (SC.PackageStoreData.ZenCookedFiles != null))
 			{
 				if (SC.PackageStoreData.ZenCookedFiles.Any(Item => Item.ChunkId != IoHash.Zero && Item.Filename == GetChunkPakManifestListFilename(Params, SC)))
+				{
+					return true;
+				}
+				if (SC.PackageStoreData.ZenCookedFiles.Any(Item => Item.ChunkId != IoHash.Zero && Item.Filename == GetChunkPakManifestJsonFilename(Params, SC)))
 				{
 					return true;
 				}
@@ -6012,6 +6124,11 @@ namespace AutomationScripts
 		private static string GetChunkPakManifestListFilename(ProjectParams Params, DeploymentContext SC)
 		{
 			return CombinePaths(GetChunkManifestPath(Params, SC), "pakchunklist.txt");
+		}
+
+		private static string GetChunkPakManifestJsonFilename(ProjectParams Params, DeploymentContext SC)
+		{
+			return CombinePaths(GetChunkManifestPath(Params, SC), "chunk_assignments.json");
 		}
 
 		private static string GetChunkPakLayerListName()

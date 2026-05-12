@@ -24,8 +24,12 @@
 #include "Misc/Paths.h"
 #include "LocalizationChunkDataGenerator.h"
 #include "PipelineCacheUtilities.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/BufferArchive.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Settings/ProjectPackagingSettings.h"
 
 
@@ -33,10 +37,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealChunkAssigner, Log, All);
 
-// Convert a workspace-relative cooked path to a long package name.
-// e.g. "MyGame\Saved\Cooked\Win64\MyGame\Content\Foo\Bar.uasset" -> "/Game/Foo/Bar"
-// e.g. "MyGame\Saved\Cooked\Win64\MyGame\Plugins\MyPlugin\Content\Bar.uasset" -> "/MyPlugin/Bar"
-// Returns NAME_None if the path cannot be parsed.
 static FName CookedPathToPackageName(const FString& Line)
 {
 	FString Path = Line.Replace(TEXT("\\"), TEXT("/"));
@@ -63,11 +63,14 @@ static FName CookedPathToPackageName(const FString& Line)
 	FString MountPoint;
 	if (PluginsIdx != INDEX_NONE)
 	{
-		FString AfterPlugins = BeforeContent.Mid(PluginsIdx + PluginsSeg.Len());
-		int32 SlashIdx;
-		MountPoint = AfterPlugins.FindChar('/', SlashIdx)
-			? AfterPlugins.Left(SlashIdx)
-			: AfterPlugins;
+		int32 LastSlashIdx;
+		MountPoint = BeforeContent.FindLastChar('/', LastSlashIdx)
+			? BeforeContent.Mid(LastSlashIdx + 1)
+			: BeforeContent;
+	}
+	else if (Path.Contains(TEXT("Engine/Content"), ESearchCase::IgnoreCase))
+	{
+		MountPoint = TEXT("Engine");
 	}
 	else
 	{
@@ -77,32 +80,70 @@ static FName CookedPathToPackageName(const FString& Line)
 	return FName(TEXT("/") + MountPoint + TEXT("/") + LocalPath);
 }
 
-// Read pakchunkN.txt manifest files from ChunkManifestDir.
+// Read chunk_assignments.json produced by OplogChunkAssigner.
 // Returns a map of chunk-string (e.g. "pakchunk0") to the package names it contains.
-static TMap<FString, TArray<FName>> ReadChunkAssignmentsFromManifestFiles(const FString& ChunkManifestDir)
+// Returns an empty map if the file does not exist or cannot be parsed.
+static TMap<FString, TArray<FName>> ReadChunkAssignmentsFromJson(const FString& ChunkManifestDir)
 {
 	TMap<FString, TArray<FName>> Result;
 
-	TArray<FString> ManifestFiles;
-	IFileManager::Get().FindFiles(ManifestFiles, *(ChunkManifestDir / TEXT("pakchunk*.txt")), true, false);
-
-	for (const FString& Filename : ManifestFiles)
+	const FString JsonPath = ChunkManifestDir / TEXT("chunk_assignments.json");
+	if (!FPaths::FileExists(JsonPath))
 	{
-		// Strip extension to get chunk string ("pakchunk0")
-		FString ChunkStr = FPaths::GetBaseFilename(Filename);
+		return Result;
+	}
 
-		TArray<FString> Lines;
-		FFileHelper::LoadFileToStringArray(Lines, *(ChunkManifestDir / Filename));
+	FString JsonContent;
+	if (!FFileHelper::LoadFileToString(JsonContent, *JsonPath))
+	{
+		UE_LOG(LogUnrealChunkAssigner, Warning, TEXT("Failed to read %s"), *JsonPath);
+		return Result;
+	}
 
-		TArray<FName>& Packages = Result.FindOrAdd(ChunkStr);
-		for (const FString& Line : Lines)
+	TArray<TSharedPtr<FJsonValue>> RootArray;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonContent);
+	if (!FJsonSerializer::Deserialize(Reader, RootArray))
+	{
+		UE_LOG(LogUnrealChunkAssigner, Warning, TEXT("Failed to parse JSON: %s"), *JsonPath);
+		return Result;
+	}
+
+	for (const TSharedPtr<FJsonValue>& ChunkVal : RootArray)
+	{
+		const TSharedPtr<FJsonObject>* ChunkObjPtr;
+		if (!ChunkVal->TryGetObject(ChunkObjPtr))
 		{
-			FString Trimmed = Line.TrimStartAndEnd();
-			if (Trimmed.IsEmpty())
+			continue;
+		}
+		const TSharedPtr<FJsonObject>& ChunkObj = *ChunkObjPtr;
+
+		FString ChunkName;
+		if (!ChunkObj->TryGetStringField(TEXT("pakchunk_name"), ChunkName) || ChunkName.IsEmpty())
+		{
+			continue;
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* FilesArray;
+		if (!ChunkObj->TryGetArrayField(TEXT("files"), FilesArray))
+		{
+			continue;
+		}
+
+		TArray<FName>& Packages = Result.FindOrAdd(ChunkName);
+		for (const TSharedPtr<FJsonValue>& FileVal : *FilesArray)
+		{
+			const TSharedPtr<FJsonObject>* FileObjPtr;
+			if (!FileVal->TryGetObject(FileObjPtr))
 			{
 				continue;
 			}
-			FName PackageName = CookedPathToPackageName(Trimmed);
+
+			FString UfsPath;
+			if (!(*FileObjPtr)->TryGetStringField(TEXT("ufs_path"), UfsPath) || UfsPath.IsEmpty())
+			{
+				continue;
+			}
+			FName PackageName = CookedPathToPackageName(UfsPath);
 			if (PackageName != NAME_None)
 			{
 				Packages.Add(PackageName);
@@ -110,6 +151,7 @@ static TMap<FString, TArray<FName>> ReadChunkAssignmentsFromManifestFiles(const 
 		}
 	}
 
+	UE_LOG(LogUnrealChunkAssigner, Display, TEXT("ReadChunkAssignmentsFromJson: read %d chunk(s) from %s"), Result.Num(), *JsonPath);
 	return Result;
 }
 
@@ -304,7 +346,9 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 	}
 
 	const FString ChunkManifestDir = FPaths::Combine(CookDir, FApp::GetProjectName(), TEXT("Metadata"), TEXT("ChunkManifest"));
-	TMap<FString, TArray<FName>> ChunkPackages = ReadChunkAssignmentsFromManifestFiles(ChunkManifestDir);
+
+	// Prefer the JSON produced by OplogChunkAssigner; fall back to legacy pakchunkN.txt manifests.
+	TMap<FString, TArray<FName>> ChunkPackages = ReadChunkAssignmentsFromJson(ChunkManifestDir);
 	if (ChunkPackages.IsEmpty())
 	{
 		UE_LOG(LogUnrealChunkAssigner, Error, TEXT("No chunk manifests found in %s"), *ChunkManifestDir);

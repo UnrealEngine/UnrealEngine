@@ -5,6 +5,7 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Data;
 using UnrealBuildTool;
 using static AutomationScripts.Oplog.OplogChunkAssigner;
 
@@ -28,18 +29,20 @@ namespace AutomationScripts.Oplog
 	public abstract class ChunkAssigner
 	{
 		/// <summary>
-		/// Assigns packages in the graph to chunk IDs.
-		/// OplogEntries can be transformed into a package graph. <see cref="PackageGraphBuilder.Build"/>.
+		/// Assigns packages in the graph to chunks and returns a <see cref="DataTable"/>
+		/// with one row per cooked file using the schema defined in <see cref="ChunkAssignmentTable"/>.
+		/// OplogEntries can be transformed into a package graph via <see cref="PackageGraphBuilder.Build"/>.
 		/// All package metadata is accessible via <see cref="PackageGraph.GetMetadata"/> and
 		/// <see cref="PackageGraph.QueryNodes"/>.
 		/// </summary>
-		/// <param name="OplogEntries"> The read in oplog from a cook. </param>
-		/// <param name="logger">Logger for diagnostic output.</param>
+		/// <param name="OplogEntries">The oplog entries read from the Zen cook store.</param>
+		/// <param name="TargetPlatform">The target platform being staged.</param>
+		/// <param name="Receipt">The build receipt for the staged target.</param>
 		/// <returns>
-		/// A read-only list of <see cref="ChunkAssignmentEntry"/> values, one per chunk.
-		/// Every package in the graph must appear in exactly one entry.
+		/// A <see cref="DataTable"/> with one row per cooked file.
+		/// Every package in the graph must contribute at least one row.
 		/// </returns>
-		public abstract IReadOnlyList<ChunkAssignmentEntry> AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt);
+		public abstract DataTable AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt);
 
 		/// <summary>
 		/// Called by <see cref="CreateFromConfig"/> after instantiation to supply the project file and
@@ -111,18 +114,6 @@ namespace AutomationScripts.Oplog
 
 		// ---- Registry (built once, lazily) ----
 		internal static Dictionary<string, Type>? s_registry;
-	}
-
-	/// <summary>
-	/// Represents a single chunk's assignment output: the chunk identifier,
-	/// the set of packages assigned to it, and any additional pak parameters.
-	/// </summary>
-	public struct ChunkAssignmentEntry
-	{
-		public string ChunkId;
-		public HashSet<string> CookedPackages;
-		public HashSet<string> UncookedFiles;
-		public string Parameters;
 	}
 
 	/// <summary>

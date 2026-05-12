@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Data;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -134,6 +135,7 @@ namespace AutomationScripts.Oplog
 			if (OutputFilesDir.Exists)
 			{
 				OutputFilesDir.GetFiles("*.txt", SearchOption.AllDirectories).ToList().ForEach(File => File.Delete());
+				OutputFilesDir.GetFiles("*.json", SearchOption.AllDirectories).ToList().ForEach(File => File.Delete());
 			}
 
 			// ---- Read target receipt ----
@@ -175,20 +177,17 @@ namespace AutomationScripts.Oplog
 			IReadOnlyList<OplogEntry> entries = reader.ReadEntries();
 
 			// ---- Assign packages to chunks ----
-			IReadOnlyList<ChunkAssignmentEntry> chunkAssignment = Assigner.AssignChunks(entries, TargetPlatform, Receipt);
+			DataTable chunkTable = Assigner.AssignChunks(entries, TargetPlatform, Receipt);
 
-			// ---- Write chunk manifests ----
-			// Strip the workspace root from the absolute cookDir to get the workspace-relative prefix
-			// that is prepended to each oplog filename (e.g. "MyGame\Saved\Cooked\WindowsClient").
-			// The workspace root is the parent of the project directory (e.g. D:\Workspace for D:\Workspace\MyGame).
 			string workspaceRoot = (ProjectFile.Directory.ParentDirectory ?? ProjectFile.Directory).FullName
 				.Replace('/', '\\').TrimEnd('\\');
 			string normalizedCookDir = cookDir.Replace('/', '\\').TrimEnd('\\');
 			string relativeCookDir = normalizedCookDir.StartsWith(workspaceRoot, System.StringComparison.OrdinalIgnoreCase)
 				? normalizedCookDir.Substring(workspaceRoot.Length).TrimStart('\\')
 				: normalizedCookDir;
-			var writer = new ChunkManifestWriter(outputDir, relativeCookDir);
-			writer.Write(chunkAssignment);
+			// ---- Write chunk_assignments.json (primary artifact) ----
+			var jsonWriter = new ChunkAssignmentJsonWriter();
+			jsonWriter.Write(chunkTable, outputDir, relativeCookDir);
 
 			// ---- Run Commandlet ----
 			// Commandlet is used to fixup the AssetRegistry.bin as well as write out the localization files.
