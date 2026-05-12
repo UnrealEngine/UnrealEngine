@@ -228,6 +228,8 @@ public:
 
     void ResetFaceState(State& State);
 
+    void ClearJointDeltas(State& State);
+
     const BodyJointEstimator& JointEstimator();
 
     void UpdateMeasurementPoints(State& State) const;

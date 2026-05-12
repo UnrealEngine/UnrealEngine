@@ -979,6 +979,20 @@ bool MetaHumanCreatorBodyAPI::ClearVertexDeltas(State& State) const
     }
 }
 
+bool MetaHumanCreatorBodyAPI::ClearJointDeltas(State& State) const
+{
+	try
+	{
+		TITAN_RESET_ERROR;
+		m->ptr.ClearJointDeltas(*State.m->ptr);
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		TITAN_HANDLE_EXCEPTION("failure to clear joint deltas: {}", e.what());
+	}
+}
+
 bool MetaHumanCreatorBodyAPI::AdaptNeckSeam(State& State, const AdaptNeckSeamParams& Params) const
 {
     try
