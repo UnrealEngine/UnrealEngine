@@ -89,7 +89,6 @@ URigVMHost* UControlRigRuntimeAsset::InstantiateObject(UObject* InOuter, FName I
 	}
 	Host->GeneratedBy = TScriptInterface<IRigVMRuntimeAssetInterface>(this);
 	InitializeInstance(Host);
-	ArchetypeInstances.Add(Host);
 	return Host;
 }
 
