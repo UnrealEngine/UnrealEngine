@@ -111,6 +111,8 @@ static FString GetMarkupPackageFilename(
 	PackageName.AppendString(NameStr);
 	
 	TStringBuilder<256> Path;
+#if UE_SUPPORT_FULL_PACKAGEPATH
+	// Todo: In runtime it would be something like PackagePath.GetPackageFName().AppendString(NameStr)
 	if (bUseLoadedPath)
 	{
 		PackagePath.AppendLocalBaseFilenameWithPath(Path);
@@ -119,6 +121,7 @@ static FString GetMarkupPackageFilename(
 		Path.Append(FPathViews::GetBaseFilename(NameStr));
 	}
 	else
+#endif
 	{
 		Path << FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"), NameStr);
 	}
