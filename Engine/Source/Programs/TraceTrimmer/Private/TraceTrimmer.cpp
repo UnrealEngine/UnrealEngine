@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TraceTrimmer.h"
+#include "TraceReferenceTests.h"
 
 #include "Containers/AnsiString.h"
 #include "HAL/PlatformFile.h"
@@ -99,6 +100,7 @@ static int32 TryRunTests(int32 ArgC, TCHAR const* const* ArgV)
 		UE::Trace::Tests::TraceWriterTest2b(*(TestsOutputPath / TEXT("t2b.utrace")));
 		UE::Trace::Tests::TraceWriterTest3(*(TestsOutputPath / TEXT("t3.utrace")));
 		UE::Trace::Tests::TraceWriterTestCpuProfiler(*(TestsOutputPath / TEXT("t4.utrace")));
+		UE::Trace::Tests::TraceTestReferences(*TestsOutputPath);
 
 		return 1;
 	}
