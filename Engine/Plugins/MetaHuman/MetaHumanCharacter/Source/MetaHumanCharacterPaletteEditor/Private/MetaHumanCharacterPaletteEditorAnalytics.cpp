@@ -4,7 +4,10 @@
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanInstance.h"
+#include "MetaHumanItemPipeline.h"
+#include "MetaHumanWardrobeItem.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "EngineAnalytics.h"
 #include "AnalyticsEventAttribute.h"
 #include "GeneralProjectSettings.h"
@@ -123,6 +126,43 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCollection*> InCollection)
 		}
 
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("TotalItems"), InCollection->GetItems().Num()));
+
+		EVENT_END_BODY();
+	}
+
+	void RecordDropItemsOnCollectionEvent(
+		TNotNull<const UMetaHumanCollection*> InCollection,
+		FName InTargetSlotName,
+		int32 InNumItemsAdded,
+		const FAssetData& InSampleAsset,
+		const UMetaHumanWardrobeItem* InSampleWardrobeItem)
+	{
+		EVENT_BEGIN_BODY(DropItemsOnCollection);
+
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("NumItemsAdded"), InNumItemsAdded));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("TotalItems"), InCollection->GetItems().Num()));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SlotName"), AnonymizeName(InTargetSlotName)));
+
+		// Sample asset (the first successfully added asset from the drop).
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SampleAssetID"), AnonymizeString(InSampleAsset.GetSoftObjectPath().ToString())));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SampleAssetClassID"), AnonymizeString(InSampleAsset.AssetClassPath.ToString())));
+
+		const bool bIsExternalWardrobeItem = InSampleWardrobeItem != nullptr;
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SampleAssetIsExternalWardrobeItem"), bIsExternalWardrobeItem));
+
+		if (bIsExternalWardrobeItem)
+		{
+			if (const UMetaHumanItemPipeline* WardrobeItemPipeline = InSampleWardrobeItem->GetPipeline())
+			{
+				const UClass* PipelineClass = WardrobeItemPipeline->GetClass();
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SampleWardrobeItemPipelineID"), AnonymizeString(PipelineClass->GetPathName())));
+
+				if (const UClass* PipelineParentClass = PipelineClass->GetSuperClass())
+				{
+					EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SampleWardrobeItemPipelineParentID"), AnonymizeString(PipelineParentClass->GetPathName())));
+				}
+			}
+		}
 
 		EVENT_END_BODY();
 	}

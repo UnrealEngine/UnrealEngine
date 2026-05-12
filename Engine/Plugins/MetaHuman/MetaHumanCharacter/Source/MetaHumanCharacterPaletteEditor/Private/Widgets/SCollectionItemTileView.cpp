@@ -11,6 +11,7 @@
 #include "MetaHumanPipelineSlotSelection.h"
 #include "MetaHumanPipelineSlotSelectionData.h"
 #include "MetaHumanWardrobeItem.h"
+#include "MetaHumanCharacterPaletteEditorAnalytics.h"
 
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
@@ -1031,9 +1032,13 @@ FReply SCollectionItemTileView::OnDrop(const FGeometry& MyGeometry, const FDragD
 	HideDropZoneOverlay();
 
 	bool bWereAnyAssetsModified = false;
+	int32 NumItemsAdded = 0;
+	FAssetData SampleAsset;
+	UMetaHumanWardrobeItem* SampleWardrobeItem = nullptr;
 	for (const FAssetData& Asset : AssetDragDrop->GetAssets())
 	{
 		FMetaHumanPaletteItemKey NewItemKey;
+		UMetaHumanWardrobeItem* LoadedExternalWardrobeItem = nullptr;
 		if (Asset.IsInstanceOf<UMetaHumanWardrobeItem>())
 		{
 			UMetaHumanWardrobeItem* LoadedWardrobeItem = Cast<UMetaHumanWardrobeItem>(Asset.GetAsset());
@@ -1042,6 +1047,7 @@ FReply SCollectionItemTileView::OnDrop(const FGeometry& MyGeometry, const FDragD
 			{
 				continue;
 			}
+			LoadedExternalWardrobeItem = LoadedWardrobeItem;
 		}
 		else if (!MetaHumanCollection->TryAddItemFromPrincipalAsset(TargetSlotName, Asset.ToSoftObjectPath(), NewItemKey))
 		{
@@ -1049,6 +1055,33 @@ FReply SCollectionItemTileView::OnDrop(const FGeometry& MyGeometry, const FDragD
 		}
 
 		check(!NewItemKey.IsNull());
+
+		if (NumItemsAdded == 0)
+		{
+			SampleAsset = Asset;
+			SampleWardrobeItem = LoadedExternalWardrobeItem;
+
+			// For external Wardrobe Items, the asset of interest is the principal asset that the
+			// item wraps, not the Wardrobe Item itself. Resolve via the asset registry to avoid
+			// loading the principal asset just to record analytics.
+			if (LoadedExternalWardrobeItem)
+			{
+				const FSoftObjectPath PrincipalAssetPath = LoadedExternalWardrobeItem->PrincipalAsset.ToSoftObjectPath();
+				if (!PrincipalAssetPath.IsNull())
+				{
+					IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+					if (AssetRegistry)
+					{
+						FAssetData PrincipalAssetData;
+						if (AssetRegistry->TryGetAssetByObjectPath(PrincipalAssetPath, PrincipalAssetData) == UE::AssetRegistry::EExists::Exists)
+						{
+							SampleAsset = PrincipalAssetData;
+						}
+					}
+				}
+			}
+		}
+		++NumItemsAdded;
 
 		// Queue the newly added item to be selected after the preview auto-build completes.
 		//
@@ -1073,6 +1106,13 @@ FReply SCollectionItemTileView::OnDrop(const FGeometry& MyGeometry, const FDragD
 	{
 		RebuildFilteredItems();
 		OnCollectionModifiedDelegate.ExecuteIfBound();
+
+		UE::MetaHuman::Analytics::RecordDropItemsOnCollectionEvent(
+			MetaHumanCollection.Get(),
+			TargetSlotName,
+			NumItemsAdded,
+			SampleAsset,
+			SampleWardrobeItem);
 	}
 
 	return FReply::Handled();
