@@ -69,11 +69,11 @@ namespace UE::PoseSearch
 			{
 				const FBlendSample& CurrSample = BlendSamples[i];
 				const FBlendSample& NextSample = BlendSamples[i + 1];
-					
+
 				if (CurrSample.Animation && NextSample.Animation)
 				{
 					bool bWarning = false;
-						
+
 					if (CurrSample.Animation->AuthoredSyncMarkers.Num() == NextSample.Animation->AuthoredSyncMarkers.Num())
 					{
 						for (int j = 0; j < CurrSample.Animation->AuthoredSyncMarkers.Num(); ++j)
@@ -89,11 +89,30 @@ namespace UE::PoseSearch
 					{
 						bWarning = true;
 					}
-						
+
 					if (bWarning)
 					{
 						return FText::Format(LOCTEXT("ErrorDifferentNumOfSyncMarkers", "{0}'s samples don't share the same layout of sync markers. This is required for properly pose matching blendspaces."), FText::FromString(InDatabaseAsset.GetName()));
 					}
+				}
+			}
+		}
+
+		if (const UObject* ThisAnimAsset = InDatabaseAsset.GetAnimationAsset())
+		{
+			const EPoseSearchMirrorOption ThisMirrorOption = InDatabaseAsset.GetMirrorOption();
+			const FFloatInterval ThisSamplingRange = InDatabaseAsset.GetSamplingRange();
+			const int32 NumAssets = InDatabase.GetNumAnimationAssets();
+			for (int32 OtherIdx = 0; OtherIdx < NumAssets; ++OtherIdx)
+			{
+				const FPoseSearchDatabaseAnimationAsset* Other = InDatabase.GetDatabaseAnimationAsset(OtherIdx);
+				if (Other 
+					&& static_cast<const FPoseSearchDatabaseAnimationAssetBase*>(Other) != &InDatabaseAsset
+					&& Other->GetAnimationAsset() == ThisAnimAsset
+					&& Other->GetMirrorOption() == ThisMirrorOption
+					&& Other->GetSamplingRange() == ThisSamplingRange)
+				{
+					return FText::Format(LOCTEXT("ErrorDuplicateAnimationAsset", "{0} duplicates another entry with the same animation asset, mirror option, and sampling range."), FText::FromString(InDatabaseAsset.GetName()));
 				}
 			}
 		}
