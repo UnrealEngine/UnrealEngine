@@ -2,7 +2,7 @@
 
 #include "MetaHumanMassSimpleAnimationProcessor.h"
 
-#include "MetaHumanMassRepresentationSubsystem.h"
+#include "Mass/MetaHumanMassRepresentationSubsystem.h"
 #include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "MassRepresentationFragments.h"
@@ -10,7 +10,7 @@
 #include "MassVisualizationComponent.h"
 #include "MassRepresentationTypes.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
-#include "MetaHumanMassFragments.h"
+#include "Mass/MetaHumanMassFragments.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMassSimpleAnimationProcessor)
 

@@ -2,7 +2,7 @@
 
 #include "MetaHumanMassActorAnimationProcessor.h"
 
-#include "MetaHumanMassRepresentationSubsystem.h"
+#include "Mass/MetaHumanMassRepresentationSubsystem.h"
 #include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "MassRepresentationFragments.h"
@@ -10,11 +10,11 @@
 #include "MassVisualizationComponent.h"
 #include "MassRepresentationTypes.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
-#include "MetaHumanMassFragments.h"
+#include "Mass/MetaHumanMassFragments.h"
 #include "Animation/AnimSequence.h"
-#include "IMetahumanMassCrowdActorBlueprintInterface.h"
-#include "MetaHumanMassAnimDesc.h"
-#include "MetaHumanMassCrowdTags.h"
+#include "Mass/IMetahumanMassCrowdActorBlueprintInterface.h"
+#include "Mass/MetaHumanMassAnimDesc.h"
+#include "Mass/MetaHumanMassCrowdTags.h"
 #include "MassActorSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMassActorAnimationProcessor)

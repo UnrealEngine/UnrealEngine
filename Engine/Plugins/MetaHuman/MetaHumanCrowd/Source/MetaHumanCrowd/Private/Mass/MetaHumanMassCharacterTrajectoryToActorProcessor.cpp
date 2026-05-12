@@ -6,8 +6,8 @@
 #include "MassExecutionContext.h"
 #include "MassRepresentationFragments.h"
 #include "MassVisualizationComponent.h"
-#include "IMetahumanMassCrowdActorBlueprintInterface.h"
-#include "MetaHumanMassCrowdTags.h"
+#include "Mass/IMetahumanMassCrowdActorBlueprintInterface.h"
+#include "Mass/MetaHumanMassCrowdTags.h"
 #include "MassCharacterTrajectoryFragments.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMassCharacterTrajectoryToActorProcessor)

@@ -1,15 +1,15 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanMassCrowdVisualizationTrait.h"
+#include "Mass/MetaHumanMassCrowdVisualizationTrait.h"
 
-#include "MetaHumanMassRepresentationSubsystem.h"
+#include "Mass/MetaHumanMassRepresentationSubsystem.h"
 #include "MetaHumanMassCrowdRepresentationActorManagement.h"
 
 #include "MassCrowdFragments.h"
-#include "MetaHumanMassCrowdTags.h"
-#include "IMetahumanMassCrowdActorBlueprintInterface.h"
+#include "Mass/MetaHumanMassCrowdTags.h"
+#include "Mass/IMetahumanMassCrowdActorBlueprintInterface.h"
 #include "MassEntityTemplateRegistry.h"
-#include "MetaHumanMassFragments.h"
+#include "Mass/MetaHumanMassFragments.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMassCrowdVisualizationTrait)
 

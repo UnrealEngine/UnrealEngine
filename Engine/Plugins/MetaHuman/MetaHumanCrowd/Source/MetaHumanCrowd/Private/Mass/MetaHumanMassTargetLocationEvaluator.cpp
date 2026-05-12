@@ -3,7 +3,7 @@
 #include "MetaHumanMassTargetLocationEvaluator.h"
 
 #include "MassStateTreeExecutionContext.h"
-#include "MetaHumanMassFragments.h"
+#include "Mass/MetaHumanMassFragments.h"
 
 void FMetaHumanMassTargetLocationEvaluator::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
