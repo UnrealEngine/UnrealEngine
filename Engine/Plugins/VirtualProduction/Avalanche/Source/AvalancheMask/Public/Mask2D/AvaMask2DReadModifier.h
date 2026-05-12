@@ -114,11 +114,11 @@ protected:
 	float BaseOpacity = 0.0f;
 
 	/** The state of the actors to their material containers to save / restore */
-	UPROPERTY()
+	UPROPERTY(NonPIEDuplicateTransient)
 	TMap<TObjectPtr<UObject>, TInstancedStruct<FAvaMaterialContainerState>> MaterialContainerStates;
 
 	/** State of the materials to save/restore */
-	UPROPERTY()
+	UPROPERTY(NonPIEDuplicateTransient)
 	TArray<FAvaMask2DMaterialMaskState> MaterialStates;
 
 private:
