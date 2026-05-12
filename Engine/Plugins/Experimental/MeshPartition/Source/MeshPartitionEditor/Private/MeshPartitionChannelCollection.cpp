@@ -103,6 +103,13 @@ static TAutoConsoleVariable<int32> CVarMeshPartition_BorderFillMethod(
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
+static TAutoConsoleVariable<float> CVarMeshPartition_GutterTexelCount(
+	TEXT("MeshPartition.Channels.GutterTexelCount"),
+	4.0f,
+	TEXT("Target texel-space gap between UV islands. Larger values reduce mip/filter bleed at the cost of UV area."),
+	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
+);
+
 // Returns the uv method cvar's explicit override if set to a valid enum value, otherwise unset
 static TOptional<EChannelCollectionUVLayoutMethod> GetUVLayoutMethodCVarOverride()
 {
@@ -121,6 +128,7 @@ FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetDefaults
 	{
 		.TexelSize = FChannelTextureRenderer::DefaultTexelSize,
 		.MaxTextureResolution = FChannelTextureRenderer::DefaultMaxImageResolution,
+		.GutterTexelCount = CVarMeshPartition_GutterTexelCount.GetValueOnAnyThread(),
 		.UVLayoutMethod = GetUVLayoutMethodCVarOverride().Get(EChannelCollectionUVLayoutMethod::ReferenceBoxProject),
 	};
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
