@@ -947,6 +947,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		OnRequestGraphRefresh();
+		RefreshFilteredEntriesListView();
 	}
 
 	TSharedPtr<FSignalFlowDashboardEntry> FSignalFlowDashboardViewFactory::GetFilteredAudioDeviceEntry() const
