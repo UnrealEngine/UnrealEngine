@@ -58,18 +58,25 @@ struct alignas(8) FMassEntityHandle
 		Index = SerialNumber = 0;
 	}
 
-	/** Allows the entity handle to be shared anonymously. */
-	// Relying on the fact that this struct only stores 2 integers and is aligned correctly.
+	/**
+	 * Allows the entity handle to be shared anonymously as a single uint64.
+	 *
+	 * Bit layout: low 32 bits = Index, high 32 bits = SerialNumber.
+	 * This contract is now expressed directly in code (no reinterpret_cast / endian
+	 * dependence) so any future change to the on-disk packing scheme is a localised
+	 * edit to this function and FromNumber().
+	 */
 	uint64 AsNumber() const
 	{
-		return *reinterpret_cast<const uint64*>(this);
+		return (static_cast<uint64>(static_cast<uint32>(SerialNumber)) << 32) | static_cast<uint32>(Index);
 	}
-	/** Reconstruct the entity handle from an anonymously shared integer. */
-	static FMassEntityHandle FromNumber(uint64 Value) 
-	{ 
-		FMassEntityHandle Result;
-		*reinterpret_cast<uint64*>(&Result) = Value;
-		return Result;
+	/** Reconstruct the entity handle from a uint64 produced by AsNumber(). See AsNumber() for the bit-layout contract. */
+	static FMassEntityHandle FromNumber(uint64 Value)
+	{
+		return FMassEntityHandle(
+			static_cast<int32>(static_cast<uint32>(Value & 0xFFFFFFFFu)),
+			static_cast<int32>(static_cast<uint32>(Value >> 32))
+		);
 	}
 
 	friend uint32 GetTypeHash(const FMassEntityHandle Entity)
