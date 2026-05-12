@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshSelectors/PCGSkinnedMeshDescriptor.h"
+
+#include "Helpers/PCGHelpers.h"
+
 #include "Components/InstancedSkinnedMeshComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshDescriptor)
@@ -28,6 +31,13 @@ void FPCGSoftSkinnedMeshComponentDescriptor::InitFrom(const UInstancedSkinnedMes
 void FPCGSoftSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshComponent* ABMComponent) const
 {
 	ABMComponent->ComponentTags = ComponentTags;
+
+	const TArray<FString> AdditionalTags = PCGHelpers::GetStringArrayFromCommaSeparatedList(AdditionalCommaSeparatedTags);
+	for (const FString& AdditionalTag : AdditionalTags)
+	{
+		ABMComponent->ComponentTags.Emplace(AdditionalTag);
+	}
+
 	Super::InitComponent(ABMComponent);
 }
 

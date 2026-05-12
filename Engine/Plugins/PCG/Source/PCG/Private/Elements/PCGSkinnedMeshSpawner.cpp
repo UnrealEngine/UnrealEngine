@@ -470,6 +470,17 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	Params.SettingsCrc = Settings->GetSettingsCrc();
 	ensure(Params.SettingsCrc.IsValid());
 
+	// Implementation note: in order to prevent components from merging together when they have tags, we need to incorporate the tags hash
+	// into the settings crc. This will make sure we don't select component that don't match up with what we're expecting.
+	// However, this validation is potentially too restrictive, as the order and composition of the tags ultimately don't really matter.
+	// TODO- improve this, however since this stems from a path where we build those, the ordering of tags could be sorted in other ways.
+	if (Params.Descriptor.HasTags())
+	{
+		const uint32 TagsArrayHash = Params.Descriptor.ComponentTags.IsEmpty() ? 1 : GetTypeHash(Params.Descriptor.ComponentTags);
+		const uint32 AdditionalTagsHash = Params.Descriptor.AdditionalCommaSeparatedTags.IsEmpty() ? 1 : GetTypeHash(Params.Descriptor.AdditionalCommaSeparatedTags);
+		Params.SettingsCrc.Combine(HashCombine(TagsArrayHash, AdditionalTagsHash));
+	}
+
 	UPCGManagedISKMComponent* MISKMC = UPCGActorHelpers::GetOrCreateManagedABMC(TargetActor, Context->ExecutionSource.Get(), Params, Context);
 
 	check(MISKMC);
