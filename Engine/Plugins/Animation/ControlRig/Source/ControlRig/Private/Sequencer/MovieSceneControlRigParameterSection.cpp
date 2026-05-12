@@ -4890,7 +4890,10 @@ void UMovieSceneControlRigParameterSection::DeleteTimeWarp()
 	if (HasTimeWarp())
 	{
 		Modify();
-		PlayRate.Set(nullptr);
+
+		// Reset to the default 1:1 play rate so this section no longer reports a custom time warp
+		PlayRate.Set(1.0);
+
 		ReconstructChannelProxy();
 	}
 }
