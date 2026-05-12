@@ -113,6 +113,20 @@ namespace UE::PoseSearch
 		RefreshTreeView(true);
 	}
 
+	bool SDatabaseAssetTree::SupportsKeyboardFocus() const
+	{
+		return true;
+	}
+
+	FReply SDatabaseAssetTree::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		// When the database is empty the STreeView has no rows, so STableRow::OnMouseButtonDown never fires
+		// and focus is never acquired. Claim focus here so that keyboard shortcuts (e.g. Ctrl+V) work even
+		// on an empty database. This override is only reached when no deeper widget handled the click, which
+		// is exactly the empty-tree case; non-empty clicks are consumed by STableRow before bubbling here.
+		return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+	}
+
 	FReply SDatabaseAssetTree::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
 		FReply Reply = FReply::Unhandled();
