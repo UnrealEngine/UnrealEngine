@@ -6,7 +6,9 @@
 
 DEFINE_LOG_CATEGORY(LogImgMediaAutomationTest);
 
+#if !UE_BUILD_SHIPPING
 extern CORE_API bool GIgnoreDebugger;
+#endif
 
 FImgMediaTestEnsureScope::FImgMediaTestEnsureScope()
 	: FEnsureScope(
@@ -18,10 +20,14 @@ FImgMediaTestEnsureScope::FImgMediaTestEnsureScope()
 	)
 	, bIgnoreDebugger(GIgnoreDebugger)
 {
+#if !UE_BUILD_SHIPPING
 	GIgnoreDebugger = true;
+#endif
 }
 
 FImgMediaTestEnsureScope::~FImgMediaTestEnsureScope()
 {
+#if !UE_BUILD_SHIPPING
 	GIgnoreDebugger = bIgnoreDebugger;
+#endif
 }
