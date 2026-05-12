@@ -246,6 +246,14 @@ namespace UE::Interchange::ActorHelper
 					}
 				}
 
+				// Fallback: the dependency value may be a content path to an existing material rather than a node UID. 
+				// Verify via ResolveObject as this may run off the game thread
+				FSoftObjectPath ContentPath(MaterialUid);
+				if (ContentPath.IsValid() && ContentPath.ResolveObject())
+				{
+					return ContentPath;
+				}
+
 				return FSoftObjectPath();
 			};
 
@@ -303,6 +311,14 @@ namespace UE::Interchange::ActorHelper
 						if (!PreviousMaterialPath.IsValid())
 						{
 							continue;
+						}
+					}
+					else
+					{
+						FSoftObjectPath ContentPath(PreviousMaterialUid);
+						if (ContentPath.IsValid())
+						{
+							PreviousMaterialPath = ContentPath;
 						}
 					}
 
