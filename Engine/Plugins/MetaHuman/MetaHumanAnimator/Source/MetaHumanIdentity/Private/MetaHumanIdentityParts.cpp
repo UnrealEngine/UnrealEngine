@@ -1580,9 +1580,18 @@ bool UMetaHumanIdentityFace::GetPredictiveSolversTaskConfig(FPredictiveSolversTa
 	OutConfig.TemplateDescriptionJson = TemplateDescriptionJson;
 	OutConfig.ConfigurationJson = ConfigurationJson;
 	OutConfig.DNAReader = DNAReader;
-	OutConfig.PredictiveSolverTrainingData = DefaultSolver->PredictiveSolver->GetPredictiveTrainingData();
-	OutConfig.PredictiveSolverGlobalTeethTrainingData = DefaultSolver->PredictiveSolver->GetPredictiveGlobalTeethTrainingData();
 	OutConfig.bTrainPreviewSolvers = CVarTrainPreviewSolvers.GetValueOnAnyThread();
+
+	if (DefaultSolver->PredictiveSolver)
+	{
+		OutConfig.PredictiveSolverTrainingData = DefaultSolver->PredictiveSolver->GetPredictiveTrainingData();
+		OutConfig.PredictiveSolverGlobalTeethTrainingData = DefaultSolver->PredictiveSolver->GetPredictiveGlobalTeethTrainingData();
+	}
+	else
+	{
+		UE_LOG(LogMetaHumanIdentity, Warning, TEXT("PredictiveSolver not available. Skipping predictive solver training data."));
+		return false;
+	}
 
 	return true;
 }
@@ -1697,8 +1706,14 @@ void UMetaHumanIdentityFace::LoadDefaultFaceFittingSolvers()
 		{
 			DefaultSolver->LoadPredictiveSolver();
 		}
-		
-		check(DefaultSolver->PredictiveSolver)
+
+		// PredictiveSolver is optional - it is only required for "Prepare for Performance" solver training,
+		// and may not be available in commandlet or headless contexts. Log a warning rather than check()
+		// so that DDC fill and other non-interactive workflows can proceed.
+		if (!DefaultSolver->PredictiveSolver)
+		{
+			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("PredictiveSolver not available. Predictive solver training will be unavailable."));
+		}
 	}
 
 	check(DefaultSolver->FaceAnimationSolver);
