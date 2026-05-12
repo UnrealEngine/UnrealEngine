@@ -40,6 +40,14 @@ static FAutoConsoleVariableRef CVarBackgroundHttpUseCancelByProducingResumeData(
 	ECVF_Default
 );
 
+static bool GBackgroundHttpReorderCDNsByReachability = true;
+static FAutoConsoleVariableRef CVarBackgroundHttpReorderCDNsByReachability(
+	TEXT("ios.BackgroundHttp.bReorderCDNsByReachability"),
+	GBackgroundHttpReorderCDNsByReachability,
+	TEXT("Reorder CDNs by reachability at runtime (true, by default). Otherwise, use Request URLList order."),
+	ECVF_Default
+);
+
 #endif
 
 #include <future>
@@ -970,7 +978,10 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 		[URLs addObject:URLValue];
 	}
 
-	URLs = [self ReorderCDNsByReachability:URLs];
+	if (GBackgroundHttpReorderCDNsByReachability)
+	{
+		URLs = [self ReorderCDNsByReachability:URLs];
+	}
 
 	// Serialize current settings
 	FBackgroundNSURLSessionDownloadTaskData* TaskData = [FBackgroundNSURLSessionDownloadTaskData TaskDataWithURLs:URLs WithRetryCount:_RetryResumeDataLimit WithExpectedResultSize:ExpectedResultSize WithRequestID:RequestID];
