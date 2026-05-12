@@ -10,6 +10,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Logging/StructuredLog.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/UAFNotifyDispatcherComponent.h"
@@ -101,6 +102,14 @@ FUAFMontageComponent::~FUAFMontageComponent()
 		{
 			if (UUAFComponent* UAFComponent = Cast<UUAFComponent>(ModuleInstance->GetObject()))
 			{
+				// Unregister movement component prerequisite
+				UCharacterMovementComponent* CharacterMovementComponent = UAFComponent->GetOwner() ? UAFComponent->GetOwner()->FindComponentByClass<UCharacterMovementComponent>() : nullptr;
+				if(CharacterMovementComponent)
+				{
+					MontageTickFunction.RemovePrerequisite(CharacterMovementComponent, CharacterMovementComponent->PrimaryComponentTick);
+				}
+				
+				// Unregister module prerequisite
 				for (UE::UAF::FModuleEventTickFunction& TickFunction : ModuleInstance->GetTickFunctions())
 				{
 					if (TickFunction.Event.GetEventName() == TickDependencyEventName)
@@ -283,6 +292,12 @@ void FUAFMontageComponent::OnBindToInstance()
 				MontageComponent->MontageTickFunction.RegisterTickFunction(Level);
 
 				ModuleEventTickFunction->AddPrerequisite(UAFComponent, MontageComponent->MontageTickFunction);
+				
+				// If the character has a character movement component, we have to ensure we tick after that otherwise you can end up with ticking the montages twice or in the wrong order
+				if (UCharacterMovementComponent* CharacterMovementComponent = UAFActor->FindComponentByClass<UCharacterMovementComponent>())
+				{
+					MontageComponent->MontageTickFunction.AddPrerequisite(CharacterMovementComponent, CharacterMovementComponent->PrimaryComponentTick);
+				}
 				MontageComponent->bHasTickDependencyRegistered = true;
 			}
 			else
