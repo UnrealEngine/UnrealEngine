@@ -1009,7 +1009,7 @@ void UMaterialInterface::AddReferencedObjects(UObject* InThis, FReferenceCollect
 		// (CacheTexturesSamplingInfo) don't have to wait on the per-texture collector callbacks.
 		TSharedPtr<FMaterialCachedTexturesSamplingInfo> CachedSnapshot;
 		{
-			FReadScopeLock ReadLock(This->CachedTexturesSamplingInfoLock);
+			UE::TReadScopeLock<FTransactionallySafeRWLock> ReadLock(This->CachedTexturesSamplingInfoLock);
 			CachedSnapshot = This->CachedTexturesSamplingInfo;
 		}
 		if (CachedSnapshot)
@@ -2794,7 +2794,7 @@ void UMaterialInterface::CacheTexturesSamplingInfo()
 	// Compute outside the lock; holding the write lock across GetUsedTextures would stall every reader.
 	TSharedPtr<FMaterialCachedTexturesSamplingInfo> NewCache = ComputeCachedTexturesSamplingInfo();
 
-	FWriteScopeLock WriteLock(CachedTexturesSamplingInfoLock);
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> WriteLock(CachedTexturesSamplingInfoLock);
 	CachedTexturesSamplingInfo = MoveTemp(NewCache);
 }
 
@@ -2809,7 +2809,7 @@ TSharedPtr<const FMaterialCachedTexturesSamplingInfo> UMaterialInterface::GetCac
 
 	// Fast path: cache already populated. Copy the shared pointer out under the read lock and return.
 	{
-		FReadScopeLock ReadLock(CachedTexturesSamplingInfoLock);
+		UE::TReadScopeLock<FTransactionallySafeRWLock> ReadLock(CachedTexturesSamplingInfoLock);
 		if (CachedTexturesSamplingInfo)
 		{
 			return CachedTexturesSamplingInfo;
@@ -2829,7 +2829,7 @@ TSharedPtr<const FMaterialCachedTexturesSamplingInfo> UMaterialInterface::GetCac
 
 	// Double-check-locked publish. A parallel-GT caller may have populated while we computed; in that
 	// case keep the existing cache and discard the one we just built.
-	FWriteScopeLock WriteLock(CachedTexturesSamplingInfoLock);
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> WriteLock(CachedTexturesSamplingInfoLock);
 	if (!CachedTexturesSamplingInfo)
 	{
 		CachedTexturesSamplingInfo = MoveTemp(NewCache);
