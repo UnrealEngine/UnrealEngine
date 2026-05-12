@@ -43,7 +43,7 @@
 namespace UE::MetaHuman::Private
 {
 	// Bump this GUID whenever the groom fitting logic changes in a way that invalidates cached results.
-	static const FGuid GroomFittingDDCVersion(0xA3D8F1B2, 0xC4E907A5, 0x812D6F4B, 0x5E093C7A);
+	static const FGuid GroomFittingDDCVersion(0x7F2B91D4, 0x5A6E3C08, 0x49E174BC, 0xD3088A2F);
 
 	static UE::DerivedData::FCacheKey MakeGroomFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,
@@ -1307,6 +1307,27 @@ namespace UE::MetaHuman::Private
 	}
 
 	/**
+	 * Stable LOD-indexed slot name ("LOD{N}_{Card|Helmet}", or "LOD{N}_{M}_{Kind}" for
+	 * multi-material LODs). Decouples runtime authoring from upstream static-mesh slot names,
+	 * which are author-driven and unstable.
+	 */
+	static FName MakeCrowdGroomLODSlotName(bool bIsHelmet, int32 InOutputLODIndex, int32 InMaterialIndexWithinLOD)
+	{
+		const TCHAR* KindSuffix = bIsHelmet
+			? TEXT("Helmet")
+			: TEXT("Card");
+
+		if (InMaterialIndexWithinLOD == 0)
+		{
+			return FName(*FString::Format(TEXT("LOD{0}_{1}"), { InOutputLODIndex, KindSuffix }));
+		}
+		else
+		{
+			return FName(*FString::Format(TEXT("LOD{0}_{1}_{2}"), { InOutputLODIndex, InMaterialIndexWithinLOD, KindSuffix }));
+		}
+	}
+
+	/**
 	 * Per-LOD material assembly: merges this LOD's groom static-mesh slots into a fresh
 	 * FSkeletalMaterial list, configures one MIC per slot parented to either the cards or
 	 * helmets material (per FGroomMeshInfo::bIsHelmet), then appends onto the bundle-wide
@@ -1327,6 +1348,9 @@ namespace UE::MetaHuman::Private
 	 * @param InMICBaseName Base name for the MICs this LOD creates. Forwarded to
 	 *        CreateGroomMaterialInstances which decides whether to use it as-is or append a
 	 *        slot-name suffix when the LOD has multiple slots.
+	 * @param InOutputLODIndex The position of this LOD within the consuming variant's LOD list
+	 *        (i.e. the output LOD index on the assembled SKM). Used to name the produced
+	 *        material slots with the stable LOD-indexed convention; see MakeCrowdGroomLODSlotName.
 	 * @param InOutMergedMaterials Bundle-wide materials array; appended to.
 	 * @param OutLODMaterialMap Identity-shifted-by-offset PG -> Material map for this LOD,
 	 *        sized to the LOD's local material count, written to InOutMergedMaterials offsets.
@@ -1340,6 +1364,7 @@ namespace UE::MetaHuman::Private
 		UMaterialInterface* InHelmetsParent,
 		UObject* InOuter,
 		const FString& InMICBaseName,
+		int32 InOutputLODIndex,
 		TArray<FSkeletalMaterial>& InOutMergedMaterials,
 		TArray<int32>& OutLODMaterialMap)
 	{
@@ -1370,12 +1395,6 @@ namespace UE::MetaHuman::Private
 		// Build LODLocalMaterials so PG ID i in the merged MD maps to LODLocalMaterials[i].
 		// Dedup by ImportedMaterialSlotName to mirror AppendMeshDescriptions' polygon-group
 		// merge rule, keying off MaterialSlotName instead would desync the counts.
-		//
-		// Helmet LODs get a "_helmet" suffix appended to MaterialSlotName so the bundle-wide
-		// dedup downstream (ConstructMeshFromBundle Step 5b-remap) keeps the helmet and cards
-		// MICs separate even when they share a source slot. ImportedMaterialSlotName is left
-		// untouched so the engine's LOD 0 import-data name-match still resolves correctly.
-		const FName HelmetSlotSuffix(TEXT("_helmet"));
 		TArray<FSkeletalMaterial> LODLocalMaterials;
 		{
 			TSet<FName> ExistingImportedSlotNames;
@@ -1392,9 +1411,7 @@ namespace UE::MetaHuman::Private
 						continue;
 					}
 
-					const FName DisplaySlotName = DrivingMeshInfo->bIsHelmet
-						? FName(*FString::Printf(TEXT("%s%s"), *StaticMaterial.MaterialSlotName.ToString(), *HelmetSlotSuffix.ToString()))
-						: StaticMaterial.MaterialSlotName;
+					const FName DisplaySlotName = MakeCrowdGroomLODSlotName(DrivingMeshInfo->bIsHelmet, InOutputLODIndex, LODLocalMaterials.Num());
 
 					FSkeletalMaterial& SkelMaterial = LODLocalMaterials.AddDefaulted_GetRef();
 					SkelMaterial.MaterialInterface = StaticMaterial.MaterialInterface;
@@ -1579,6 +1596,7 @@ namespace UE::MetaHuman::Private
 				InHelmetsParent,
 				InOuter,
 				MICBaseName,
+				OutputLODIndex,
 				OutMaterials,
 				OutLODMaterialMaps[GroomLODIndex]);
 		}
@@ -1591,8 +1609,6 @@ UMetaHumanCrowdGroomEditorPipeline::UMetaHumanCrowdGroomEditorPipeline()
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
 	Specification->BuildInputStruct = FMetaHumanCrowdGroomBuildInput::StaticStruct();
 
-	CardsMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/Materials/MI_Hair_Cards_Instanced.MI_Hair_Cards_Instanced")));
-	HelmetsMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/Materials/MI_Hair_Helmets_Instanced.MI_Hair_Helmets_Instanced")));
 	CardConversionParams.TargetBoneName = FName("head");
 	CardConversionParams.ExcludedMaterialSlotNames = { FName("eyelashes_shader_shader"), FName("eyelashes_HiLOD_shader_shader")};
 }

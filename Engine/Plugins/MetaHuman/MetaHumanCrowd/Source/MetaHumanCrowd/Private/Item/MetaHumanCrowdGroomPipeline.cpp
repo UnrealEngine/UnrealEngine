@@ -183,13 +183,16 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 		UE::MetaHuman::MaterialUtils::FilterToCrowdSupportedParameters(RuntimeMaterialParameters, /*bLogWarningOnFilter*/ true, ItemContext);
 
 	// Suffix InstanceParameterName with the pipeline slot (e.g. "Melanin" -> "MelaninHair")
-	// to disambiguate UI sliders across grooms. MaterialParameter.Name is unchanged.
+	// to disambiguate UI sliders across grooms. MaterialParameter.Name is unchanged. The
+	// pre-suffix name is preserved on SourceInstanceParameterName so asset-side lookups keyed
+	// by the authored name (e.g. InstanceParameterNameToCustomDataFormat) still resolve.
 	const FString PipelineSlotString = GroomBuildOutput.PipelineSlotName.ToString();
 	TArray<FMetaHumanMaterialParameter> SlotScopedParameters;
 	SlotScopedParameters.Reserve(FilteredRuntimeMaterialParameters.Num());
 	for (const FMetaHumanMaterialParameter& Src : FilteredRuntimeMaterialParameters)
 	{
 		FMetaHumanMaterialParameter& Dst = SlotScopedParameters.Add_GetRef(Src);
+		Dst.SourceInstanceParameterName = Src.InstanceParameterName;
 		Dst.InstanceParameterName = FName(*FString::Format(TEXT("{0}{1}"),
 			{ Src.InstanceParameterName.ToString(), PipelineSlotString }));
 	}
@@ -373,6 +376,7 @@ void UMetaHumanCrowdGroomPipeline::SetPostAssemblyParameters(const FSetPostAssem
 	for (const FMetaHumanMaterialParameter& Src : FilteredRuntimeMaterialParameters)
 	{
 		FMetaHumanMaterialParameter& Dst = SlotScopedParameters.Add_GetRef(Src);
+		Dst.SourceInstanceParameterName = Src.InstanceParameterName;
 		Dst.InstanceParameterName = FName(*FString::Format(TEXT("{0}{1}"),
 			{ Src.InstanceParameterName.ToString(), PipelineSlotString }));
 	}
