@@ -11,14 +11,10 @@
 
 #define UE_API PHYSICSCONTROL_API
 
-/**
- * Note that this file defines structures that mostly are, or could be, shared between the PhysicsControlComponent,
- * the RigidBodyWithControl node, and Control Rig physics.
- */
+// Note that this file defines structures that mostly are, or could be, shared between the PhysicsControlComponent,
+// the RigidBodyWithControl node, and Control Rig physics.
 
-/**
- * Used by Body Modifiers to specify how the physical bodies should move.  
- */
+// Used by Body Modifiers to specify how the physical bodies should move.
 UENUM(BlueprintType)
 enum class EPhysicsMovementType : uint8
 {
@@ -51,17 +47,15 @@ inline FName GetPhysicsMovementTypeName(const EPhysicsMovementType MovementType)
 	return "None";
 }
 
-/**
- * Specifies the type of control that is created when making controls from a skeleton or a set of limbs. 
- * Note that if controls are made individually then other options are available - i.e. in a character, 
- * any body part can be controlled relative to any other part, or indeed any other object.
- */
+// Specifies the type of control that is created when making controls from a skeleton or a set of limbs.
+// Note that if controls are made individually then other options are available - i.e. in a character,
+// any body part can be controlled relative to any other part, or indeed any other object.
 UENUM(BlueprintType)
 enum class EPhysicsControlType : uint8
 {
-	/** Control is done in world space, so each object/part is driven independently */
+	// Control is done in world space, so each object/part is driven independently
 	WorldSpace,
-	/** Control is done in the space of the parent of each object */
+	// Control is done in the space of the parent of each object
 	ParentSpace,
 };
 
@@ -77,9 +71,7 @@ inline FName GetPhysicsControlTypeName(const EPhysicsControlType ControlType)
 	return "None";
 }
 
-/**
- * Update an existing set, or add to it
- */
+// Update an existing set, or add to it
 USTRUCT(BlueprintType)
 struct FPhysicsControlSetUpdate
 {
@@ -90,14 +82,12 @@ struct FPhysicsControlSetUpdate
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FName SetName;
 
-	/** The names of either controls or body modifiers (depending on context), or sets of controls/body modifiers */
+	// The names of either controls or body modifiers (depending on context), or sets of controls/body modifiers
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TArray<FName> Names;
 };
 
-/**
- * Combines updates for control and modifier sets
- */
+// Combines updates for control and modifier sets
 USTRUCT(BlueprintType)
 struct FPhysicsControlSetUpdates
 {
@@ -140,10 +130,8 @@ enum class EPhysicsControlKinematicTargetSpace : uint8
 	IgnoreTarget
 };
 
-/**
- * Analogous to the ControlData, this indicates how an individual controlled body should move, with flags indicating
- * whether each element should get used.
- */
+// Analogous to the ControlData, this indicates how an individual controlled body should move, with flags indicating
+// whether each element should get used.
 USTRUCT(BlueprintType)
 struct FPhysicsControlModifierSparseData
 {
@@ -177,30 +165,22 @@ struct FPhysicsControlModifierSparseData
 
 	bool operator==(const FPhysicsControlModifierSparseData& other) const = default;
 
-	/**
-	 * How the body should move.
-	 */
+	// How the body should move.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnableMovementType"))
 	EPhysicsMovementType MovementType;
 
-	/**
-	 * The collision type. Note that PhysicsControlComponent uses the full filtering, but
-	 * RigidBodyWithControl just treats this as enable/disable collision
-	 */
+	// The collision type. Note that PhysicsControlComponent uses the full filtering, but
+	// RigidBodyWithControl just treats this as enable/disable collision
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnableCollisionType"))
 	TEnumAsByte<ECollisionEnabled::Type> CollisionType;
 
-	/**
-	 * How much gravity to use when simulating - typically between 0 and 1
-	 */
+	// How much gravity to use when simulating - typically between 0 and 1
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnableGravityMultiplier"))
 	float GravityMultiplier;
 
-	/**
-	 * When converting back from simulation to animation, how much to use the simulation output
-	 * versus the original animation input.
-	 * Note - this is not used in RBWC
-	 */
+	// When converting back from simulation to animation, how much to use the simulation output
+	// versus the original animation input.
+	// Note - this is not used in RBWC
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnablePhysicsBlendWeight"))
 	float PhysicsBlendWeight;
 
@@ -208,18 +188,14 @@ struct FPhysicsControlModifierSparseData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnableKinematicTargetSpace"))
 	EPhysicsControlKinematicTargetSpace KinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace;
 
-	/**
-	 * If true then the associated actor's transform will be updated from the simulation when it is
-	 * kinematic. This is most likely useful when using async physics in order to prevent different
-	 * parts of the skeleton from being torn apart. Note - this is not used in RBWC
-	 */
+	// If true then the associated actor's transform will be updated from the simulation when it is
+	// kinematic. This is most likely useful when using async physics in order to prevent different
+	// parts of the skeleton from being torn apart. Note - this is not used in RBWC
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnablebUpdateKinematicFromSimulation"))
 	uint8 bUpdateKinematicFromSimulation : 1;
 
-	/**
-	 * Enable/disable CCD. Note that this can be expensive, so disable it when not needed! 
-	 * Requires CCD to be allowed in the solver.
-	 */
+	// Enable/disable CCD. Note that this can be expensive, so disable it when not needed!
+	// Requires CCD to be allowed in the solver.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnablebEnableCCD"))
 	uint8 bEnableCCD : 1;
 
@@ -259,9 +235,7 @@ enum class EPhysicsControlSpace : uint8
 	Body
 };
 
-/**
- * Analogous to the ControlData, this indicates how an individual controlled body should move
- */
+// Analogous to the ControlData, this indicates how an individual controlled body should move
 USTRUCT(BlueprintType)
 struct FPhysicsControlModifierData
 {
@@ -295,10 +269,8 @@ struct FPhysicsControlModifierData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated;
 
-	/**
-	 * The collision type. Note that PhysicsControlComponent uses the full filtering, but 
-	 * RigidBodyWithControl just treats this as enable/disable collision
-	 */
+	// The collision type. Note that PhysicsControlComponent uses the full filtering, but
+	// RigidBodyWithControl just treats this as enable/disable collision
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TEnumAsByte<ECollisionEnabled::Type> CollisionType = ECollisionEnabled::QueryAndPhysics;
 
@@ -308,39 +280,29 @@ struct FPhysicsControlModifierData
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	EPhysicsControlKinematicTargetSpace KinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace;
 
-	/**
-	 * How much gravity to use when simulating - typically between 0 and 1
-	 */
+	// How much gravity to use when simulating - typically between 0 and 1
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	float GravityMultiplier = 1.0f;
 
-	/**
-	 * When converting back from simulation to animation, how much to use the simulation output
-	 * versus the original animation input.
-	 * Note - this is not used in RBWC
-	 */
+	// When converting back from simulation to animation, how much to use the simulation output
+	// versus the original animation input.
+	// Note - this is not used in RBWC
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	float PhysicsBlendWeight = 1.0f;
 
-	/**
-	 * If true then the associated actor's transform will be updated from the simulation when it is
-	 * kinematic. This is most likely useful when using async physics in order to prevent different
-	 * parts of the skeleton from being torn apart.
-	 */
+	// If true then the associated actor's transform will be updated from the simulation when it is
+	// kinematic. This is most likely useful when using async physics in order to prevent different
+	// parts of the skeleton from being torn apart.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bUpdateKinematicFromSimulation;
 
-	/**
-	 * Enable/disable CCD. Note that this can be expensive, so disable it when not needed!
-	 * Requires CCD to be allowed in the solver.
-	 */
+	// Enable/disable CCD. Note that this can be expensive, so disable it when not needed!
+	// Requires CCD to be allowed in the solver.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bEnableCCD;
 };
 
-/**
- * Represents a single/individual body modifier, with the modifier data
- */
+// Represents a single/individual body modifier, with the modifier data
 USTRUCT(BlueprintType)
 struct FPhysicsBodyModifier
 {
@@ -360,9 +322,7 @@ struct FPhysicsBodyModifier
 	FPhysicsControlModifierData ModifierData;
 };
 
-/**
- * Used on creation, to allow requesting the modifier to be in certain sets
- */
+// Used on creation, to allow requesting the modifier to be in certain sets
 USTRUCT(BlueprintType)
 struct FPhysicsBodyModifierCreationData
 {
@@ -377,10 +337,8 @@ struct FPhysicsBodyModifierCreationData
 	TArray<FName> Sets;
 };
 
-/**
- * Strength and damping etc parameters that will affect a control, with flags indicating
- * whether each element should get used.
- */
+// Strength and damping etc parameters that will affect a control, with flags indicating
+// whether each element should get used.
 USTRUCT(BlueprintType)
 struct FPhysicsControlSparseData
 {
@@ -425,98 +383,78 @@ struct FPhysicsControlSparseData
 
 	bool operator==(const FPhysicsControlSparseData& other) const = default;
 
-	/** The strength used to drive linear motion */
+	// The strength used to drive linear motion
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableLinearStrength"))
 	float LinearStrength;
 
-	/** 
-	 * The amount of damping associated with the linear strength. A value of 1 Results in critically 
-	 * damped motion where the control drives as quickly as possible to the target without overshooting. 
-	 * Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
-	 */
+	// The amount of damping associated with the linear strength. A value of 1 Results in critically
+	// damped motion where the control drives as quickly as possible to the target without overshooting.
+	// Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableLinearDampingRatio"))
 	float LinearDampingRatio;
 
-	/** 
-	 * The amount of additional linear damping. This is added to the damping that comes from LinearDampingRatio
-	 * and can be useful when you want damping even when LinearStrength is zero.
-	 */
+	// The amount of additional linear damping. This is added to the damping that comes from LinearDampingRatio
+	// and can be useful when you want damping even when LinearStrength is zero.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableLinearExtraDamping"))
 	float LinearExtraDamping;
 
-	/** 
-	 * The maximum force used to drive the linear motion. Zero indicates no limit. 
-	 */
+	// The maximum force used to drive the linear motion. Zero indicates no limit.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableMaxForce"))
 	float MaxForce;
 
-	/** The strength used to drive angular motion */
+	// The strength used to drive angular motion
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableAngularStrength"))
 	float AngularStrength;
 
-	/** 
-	 * The amount of damping associated with the angular strength. A value of 1 Results in critically 
-	 * damped motion where the control drives as quickly as possible to the target without overshooting. 
-	 * Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
-	 */
+	// The amount of damping associated with the angular strength. A value of 1 Results in critically
+	// damped motion where the control drives as quickly as possible to the target without overshooting.
+	// Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableAngularDampingRatio"))
 	float AngularDampingRatio;
 
-	/** 
-	 * The amount of additional angular damping. This is added to the damping that comes from AngularDampingRatio
-	 * and can be useful when you want damping even when AngularStrength is zero.
-	 */
+	// The amount of additional angular damping. This is added to the damping that comes from AngularDampingRatio
+	// and can be useful when you want damping even when AngularStrength is zero.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableAngularExtraDamping"))
 	float AngularExtraDamping;
 
-	/** 
-	 * The maximum torque used to drive the angular motion. Zero indicates no limit. 
-	 */
+	// The maximum torque used to drive the angular motion. Zero indicates no limit.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableMaxTorque"))
 	float MaxTorque;
 
-	/**
-	 * Multiplier on the linear velocity, which gets applied to the damping. A value of 1 means the animation target
-	 * velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space" 
-	 * - so damping acts like drag on the movement.
-	 */
+	// Multiplier on the linear velocity, which gets applied to the damping. A value of 1 means the animation target
+	// velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space"
+	// - so damping acts like drag on the movement.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableLinearTargetVelocityMultiplier"))
 	float LinearTargetVelocityMultiplier;
 
-	/**
-	 * Multiplier on the angular velocity, which gets applied to the damping. A value of 1 means the animation target
-	 * velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space" 
-	 * - so damping acts like drag on the movement.
-	 */
+	// Multiplier on the angular velocity, which gets applied to the damping. A value of 1 means the animation target
+	// velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space"
+	// - so damping acts like drag on the movement.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableAngularTargetVelocityMultiplier"))
 	float AngularTargetVelocityMultiplier;
 
-	/**
-	 * The position of the control point relative to the child mesh, when using a custom control point. 
-	 */
+	// The position of the control point relative to the child mesh, when using a custom control point.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnableCustomControlPoint"))
 	FVector CustomControlPoint;
 
-	/** Whether this control should be enabled */
+	// Whether this control should be enabled
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnablebEnabled"))
 	uint8 bEnabled : 1;
 
-	/** Whether or not to use the custom control point position */
+	// Whether or not to use the custom control point position
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnablebUseCustomControlPoint"))
 	uint8 bUseCustomControlPoint : 1;
 
-	/** If true then the target will be applied on top of the skeletal animation (if there is any) */
+	// If true then the target will be applied on top of the skeletal animation (if there is any)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnablebUseSkeletalAnimation"))
 	uint8 bUseSkeletalAnimation : 1;
 
-	/**
-	 * Whether or not this control should disable collision between the parent and child bodies (only
-	 * has an effect if there is a parent body)
-	 */
+	// Whether or not this control should disable collision between the parent and child bodies (only
+	// has an effect if there is a parent body)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnablebDisableCollision"))
 	uint8 bDisableCollision : 1;
 
-	/** If true then the control will only affect the child object, not the parent */
+	// If true then the control will only affect the child object, not the parent
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnablebOnlyControlChildObject"))
 	uint8 bOnlyControlChildObject : 1;
 
@@ -573,10 +511,8 @@ struct FPhysicsControlSparseData
 	uint8 bEnablebOnlyControlChildObject : 1;
 };
 
-/**
- * Contains data associated with how physical bodies should be controlled/directed towards their targets. 
- * The underlying control is done through damped springs, so the parameters here relate to that.
- */
+// Contains data associated with how physical bodies should be controlled/directed towards their targets.
+// The underlying control is done through damped springs, so the parameters here relate to that.
 USTRUCT(BlueprintType)
 struct FPhysicsControlData
 {
@@ -606,110 +542,94 @@ struct FPhysicsControlData
 
 	friend UE_API FArchive& operator<<(FArchive& Ar, FPhysicsControlData& Data);
 
-	/** Applies the values that have been flagged as enabled from the sparse data */
+	// Applies the values that have been flagged as enabled from the sparse data
 	UE_API void UpdateFromSparseData(const FPhysicsControlSparseData& SparseData);
 
-	/** Whether this control should be enabled */
+	// Whether this control should be enabled
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bEnabled;
 
-	/** The strength used to drive linear motion */
+	// The strength used to drive linear motion
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float LinearStrength;
 
-	/** 
-	 * The amount of damping associated with the linear strength. A value of 1 Results in critically 
-	 * damped motion where the control drives as quickly as possible to the target without overshooting. 
-	 * Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
-	 */
+	// The amount of damping associated with the linear strength. A value of 1 Results in critically
+	// damped motion where the control drives as quickly as possible to the target without overshooting.
+	// Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float LinearDampingRatio;
 
-	/** 
-	 * The amount of additional linear damping. This is added to the damping that comes from LinearDampingRatio
-	 * and can be useful when you want damping even when LinearStrength is zero.
-	 */
+	// The amount of additional linear damping. This is added to the damping that comes from LinearDampingRatio
+	// and can be useful when you want damping even when LinearStrength is zero.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float LinearExtraDamping;
 
-	/** The maximum force used to drive the linear motion. Zero indicates no limit. */
+	// The maximum force used to drive the linear motion. Zero indicates no limit.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float MaxForce;
 
-	/** The strength used to drive angular motion */
+	// The strength used to drive angular motion
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float AngularStrength;
 
-	/** 
-	 * The amount of damping associated with the angular strength. A value of 1 Results in critically 
-	 * damped motion where the control drives as quickly as possible to the target without overshooting. 
-	 * Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
-	 */
+	// The amount of damping associated with the angular strength. A value of 1 Results in critically
+	// damped motion where the control drives as quickly as possible to the target without overshooting.
+	// Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float AngularDampingRatio;
 
-	/** 
-	 * The amount of additional angular damping. This is added to the damping that comes from AngularDampingRatio
-	 * and can be useful when you want damping even when AngularStrength is zero.
-	 */
+	// The amount of additional angular damping. This is added to the damping that comes from AngularDampingRatio
+	// and can be useful when you want damping even when AngularStrength is zero.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float AngularExtraDamping;
 
-	/** The maximum torque used to drive the angular motion. Zero indicates no limit. */
+	// The maximum torque used to drive the angular motion. Zero indicates no limit.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float MaxTorque;
 
-	/**
-	 * Multiplier on the linear velocity, which gets applied to the damping. A value of 1 means the animation target
-	 * velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space" 
-	 * - so damping acts like drag on the movement.
-	 */
+	// Multiplier on the linear velocity, which gets applied to the damping. A value of 1 means the animation target
+	// velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space"
+	// - so damping acts like drag on the movement.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float LinearTargetVelocityMultiplier;
 
-	/**
-	 * Multiplier on the angular velocity, which gets applied to the damping. A value of 1 means the animation target
-	 * velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space" 
-	 * - so damping acts like drag on the movement.
-	 */
+	// Multiplier on the angular velocity, which gets applied to the damping. A value of 1 means the animation target
+	// velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space"
+	// - so damping acts like drag on the movement.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
 	float AngularTargetVelocityMultiplier;
 
-	/** The position of the control point relative to the child mesh, when using a custom control point. */
+	// The position of the control point relative to the child mesh, when using a custom control point.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FVector CustomControlPoint;
 
-	/** Whether or not to use the custom control point position */
+	// Whether or not to use the custom control point position
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bUseCustomControlPoint;
 
-	/** If true then the target will be applied on top of the skeletal animation (if there is any) */
+	// If true then the target will be applied on top of the skeletal animation (if there is any)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bUseSkeletalAnimation;
 
-	/**
-	 * Whether or not this control should disable collision between the parent and child bodies (only
-	 * has an effect if there is a parent body)
-	 */
+	// Whether or not this control should disable collision between the parent and child bodies (only
+	// has an effect if there is a parent body)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bDisableCollision;
 
-	/** If true then the control will only affect the child object, not the parent */
+	// If true then the control will only affect the child object, not the parent
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bOnlyControlChildObject;
 
-	/** Returns the control point, which may be custom or automatic (centre of mass) */
+	// Returns the control point, which may be custom or automatic (centre of mass)
 	UE_API FVector GetControlPoint(const ImmediatePhysics::FActorHandle* ChildActorHandle) const;
 };
 
-/**
- * These parameters allow modification of the parameters in FPhysicsControlData for two reasons:
- * 1. They allow per-axis settings for the linear components (e.g. so you can drive an object 
- *    horizontally but still let it fall under gravity)
- * 2. They make it easy to create the controls with "default" strength/damping (e.g. taken from the
- *    physics asset) in FPhysicsControlData, and then the strength/damping etc can be scaled every 
- *    tick (typically between 0 and 1, though that is up to the user).
- */
+// These parameters allow modification of the parameters in FPhysicsControlData for two reasons:
+// 1. They allow per-axis settings for the linear components (e.g. so you can drive an object
+//    horizontally but still let it fall under gravity)
+// 2. They make it easy to create the controls with "default" strength/damping (e.g. taken from the
+//    physics asset) in FPhysicsControlData, and then the strength/damping etc can be scaled every
+//    tick (typically between 0 and 1, though that is up to the user).
 USTRUCT(BlueprintType)
 struct FPhysicsControlSparseMultiplier
 {
@@ -799,14 +719,12 @@ struct FPhysicsControlSparseMultiplier
 	uint8 bEnableMaxTorqueMultiplier : 1;
 };
 
-/**
- * These parameters allow modification of the parameters in FPhysicsControlData for two reasons:
- * 1. They allow per-axis settings for the linear components (e.g. so you can drive an object 
- *    horizontally but still let it fall under gravity)
- * 2. They make it easy to create the controls with "default" strength/damping (e.g. taken from the
- *    physics asset) in FPhysicsControlData, and then the strength/damping etc can be scaled every 
- *    tick (typically between 0 and 1, though that is up to the user).
- */
+// These parameters allow modification of the parameters in FPhysicsControlData for two reasons:
+// 1. They allow per-axis settings for the linear components (e.g. so you can drive an object
+//    horizontally but still let it fall under gravity)
+// 2. They make it easy to create the controls with "default" strength/damping (e.g. taken from the
+//    physics asset) in FPhysicsControlData, and then the strength/damping etc can be scaled every
+//    tick (typically between 0 and 1, though that is up to the user).
 USTRUCT(BlueprintType)
 struct FPhysicsControlMultiplier
 {
@@ -839,7 +757,7 @@ struct FPhysicsControlMultiplier
 
 	bool operator==(const FPhysicsControlMultiplier& other) const = default;
 
-	/** Applies the values that have been flagged as enabled from the sparse data */
+	// Applies the values that have been flagged as enabled from the sparse data
 	UE_API void UpdateFromSparseData(const FPhysicsControlSparseMultiplier& SparseData);
 
 	// Per-direction multiplier on the linear strength.
@@ -875,13 +793,11 @@ struct FPhysicsControlMultiplier
 	float MaxTorqueMultiplier;
 };
 
-/**
- * Defines a target position and orientation, and also the target velocity and angular velocity.
- * In many cases the velocities will be calculated automatically (e.g. when setting the target position,
- * the component will optionally calculate an implied velocity. However, the user can also specify a 
- * target velocity directly. Note that the velocity influences the control through the damping parameters
- * in FPhysicsControlData
- */
+// Defines a target position and orientation, and also the target velocity and angular velocity.
+// In many cases the velocities will be calculated automatically (e.g. when setting the target position,
+// the component will optionally calculate an implied velocity. However, the user can also specify a
+// target velocity directly. Note that the velocity influences the control through the damping parameters
+// in FPhysicsControlData
 USTRUCT(BlueprintType)
 struct FPhysicsControlTarget
 {
@@ -906,37 +822,33 @@ struct FPhysicsControlTarget
 		return Ar;
 	}
 
-	/** The target position of the child body, relative to the parent body */
+	// The target position of the child body, relative to the parent body
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FVector TargetPosition;
 
-	/** The target velocity of the child body, relative to the parent body */
+	// The target velocity of the child body, relative to the parent body
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FVector TargetVelocity;
 
-	/** The target orientation of the child body, relative to the parent body */
+	// The target orientation of the child body, relative to the parent body
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FRotator TargetOrientation;
 
-	/** The target angular velocity (revolutions per second) of the child body, relative to the parent body */
+	// The target angular velocity (revolutions per second) of the child body, relative to the parent body
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FVector TargetAngularVelocity;
 
-	/** 
-	 * Whether to use the ControlPoint as an offset for the target transform, as well as the 
-	 * physical body. If true then the target TM is treated as a target transform for the actual 
-	 * object, though the control is still applied through the control point (which is at the 
-	 * center of mass by default). If false then it is treated as a target transform for the 
-	 * control point on the object.
-	 */
+	// Whether to use the ControlPoint as an offset for the target transform, as well as the
+	// physical body. If true then the target TM is treated as a target transform for the actual
+	// object, though the control is still applied through the control point (which is at the
+	// center of mass by default). If false then it is treated as a target transform for the
+	// control point on the object.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bApplyControlPointToTarget;
 };
 
-/**
- * Structure that determines a "control" - this contains all the information needed to drive (with spring-dampers)
- * a child body relative to a parent body. These bodies will be associated with either a static or skeletal mesh.
- */
+// Structure that determines a "control" - this contains all the information needed to drive (with spring-dampers)
+// a child body relative to a parent body. These bodies will be associated with either a static or skeletal mesh.
 USTRUCT(BlueprintType)
 struct FPhysicsControl
 {
@@ -959,34 +871,27 @@ struct FPhysicsControl
 	// Indicates if the control is enabled
 	bool IsEnabled() const { return ControlData.bEnabled; }
 
-	/** The name of the skeletal mesh bone or the name of the static mesh body that will be doing the driving. */
+	// The name of the skeletal mesh bone or the name of the static mesh body that will be doing the driving.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FName ParentBoneName;
 
-	/** 
-	 * The name of the skeletal mesh bone or the name of the static mesh body that the control 
-	 * will be driving. */
+	// The name of the skeletal mesh bone or the name of the static mesh body that the control
+	// will be driving.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FName ChildBoneName;
 
-	/** 
-	 * Strength and damping parameters. Can be modified at any time, but will sometimes have 
-	 * been set once during initialization 
-	 */
+	// Strength and damping parameters. Can be modified at any time, but will sometimes have
+	// been set once during initialization
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FPhysicsControlData ControlData;
 
-	/**
-	 * Multiplier for the ControlData. This will typically be modified dynamically, and also expose the ability
-	 * to set directional strengths
-	 */
+	// Multiplier for the ControlData. This will typically be modified dynamically, and also expose the ability
+	// to set directional strengths
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FPhysicsControlMultiplier ControlMultiplier;
 };
 
-/**
- * Used on creation, to allow requesting the control to be in certain sets
- */
+// Used on creation, to allow requesting the control to be in certain sets
 USTRUCT(BlueprintType)
 struct FPhysicsControlCreationData
 {
@@ -1001,9 +906,7 @@ struct FPhysicsControlCreationData
 	TArray<FName> Sets;
 };
 
-/**
- * Data that can be used to parameterize (modify/update) a control 
- */
+// Data that can be used to parameterize (modify/update) a control
 USTRUCT(BlueprintType)
 struct FPhysicsControlNamedControlParameters
 {
@@ -1024,9 +927,7 @@ struct FPhysicsControlNamedControlParameters
 	FPhysicsControlSparseData Data;
 };
 
-/**
- * Data that can be used to parameterize (modify/update) a control multiplier
- */
+// Data that can be used to parameterize (modify/update) a control multiplier
 USTRUCT(BlueprintType)
 struct FPhysicsControlNamedControlMultiplierParameters
 {
@@ -1048,9 +949,7 @@ struct FPhysicsControlNamedControlMultiplierParameters
 };
 
 
-/**
- * Data that can be used to parameterize(modify / update) a modifier
- */
+// Data that can be used to parameterize(modify / update) a modifier
 USTRUCT(BlueprintType)
 struct FPhysicsControlNamedModifierParameters
 {
@@ -1071,34 +970,26 @@ struct FPhysicsControlNamedModifierParameters
 	FPhysicsControlModifierSparseData Data;
 };
 
-/**
- * These apply temporary/ephemeral changes to the controls that only persist for one tick.
- */
+// These apply temporary/ephemeral changes to the controls that only persist for one tick.
 USTRUCT(BlueprintType)
 struct FPhysicsControlControlAndModifierParameters
 {
 	GENERATED_BODY();
 
-	/**
-	 * Parameters for existing controls. Each name can be the name of a control, or the name of a 
-	 * set of controls. They will only apply for one tick/update. They will be applied in order (so 
-	 * subsequent entries will override earlier ones if they apply to the same control).
-	 */ 
+	// Parameters for existing controls. Each name can be the name of a control, or the name of a
+	// set of controls. They will only apply for one tick/update. They will be applied in order (so
+	// subsequent entries will override earlier ones if they apply to the same control).
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	TArray<FPhysicsControlNamedControlParameters> ControlParameters;
 
-	/**
-	 * Multipliers for existing controls. Each name can be the name of a control, or the name of a 
-	 * set of controls. They will only apply for one tick/update. They will be applied in order (so 
-	 * subsequent entries will override earlier ones if they apply to the same control).
-	 */ 
+	// Multipliers for existing controls. Each name can be the name of a control, or the name of a
+	// set of controls. They will only apply for one tick/update. They will be applied in order (so
+	// subsequent entries will override earlier ones if they apply to the same control).
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	TArray<FPhysicsControlNamedControlMultiplierParameters> ControlMultiplierParameters;
 
-	/**
-	 *  Parameters for existing modifiers. Each name can be the name of a modifier, or the name of a 
-	 * set of modifiers. They will only apply for one tick/update.
-	 */
+	//  Parameters for existing modifiers. Each name can be the name of a modifier, or the name of a
+	// set of modifiers. They will only apply for one tick/update.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	TArray<FPhysicsControlNamedModifierParameters> ModifierParameters;
 
@@ -1107,10 +998,8 @@ struct FPhysicsControlControlAndModifierParameters
 	void Add(const FPhysicsControlNamedModifierParameters& InParameters) { ModifierParameters.Add(InParameters); }
 };
 
-/**
- * These apply permanent changes to the controls and modifiers, allowing all the settings to be changed
- * (apart from the actual bodies that are being controlled/affected)
- */
+// These apply permanent changes to the controls and modifiers, allowing all the settings to be changed
+// (apart from the actual bodies that are being controlled/affected)
 USTRUCT(BlueprintType)
 struct FPhysicsControlControlAndModifierUpdates
 {
@@ -1118,22 +1007,20 @@ struct FPhysicsControlControlAndModifierUpdates
 
 	bool operator==(const FPhysicsControlControlAndModifierUpdates& other) const = default;
 
-	/** Modifications to the underlying controls */
+	// Modifications to the underlying controls
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TArray<FPhysicsControlNamedControlParameters> ControlUpdates;
 
-	/** Modifications to the underlying control multipliers */
+	// Modifications to the underlying control multipliers
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TArray<FPhysicsControlNamedControlMultiplierParameters> ControlMultiplierUpdates;
 
-	/** Modifications to the underlying modifiers */
+	// Modifications to the underlying modifiers
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TArray<FPhysicsControlNamedModifierParameters> ModifierUpdates;
 };
 
-/**
- * Collection of controls and body modifiers, used for creation
- */
+// Collection of controls and body modifiers, used for creation
 USTRUCT(BlueprintType)
 struct FPhysicsControlAndBodyModifierCreationDatas
 {
