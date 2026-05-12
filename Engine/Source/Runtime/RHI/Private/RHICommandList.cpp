@@ -1403,7 +1403,9 @@ void FRHICommandListExecutor::FSubmitState::Submit_SubmitToGPU(FTranslateState* 
 #endif
 
 	// Submit everything we gathered to the GPU.
-	if (CommandLists.Num())
+	// Call this even with empty command lists as some RHIs use this to perform non-commandlist housekeeping.
+	// This can be called before the RHI is initialized.
+	if (GDynamicRHI)
 	{
 		GDynamicRHI->RHISubmitCommandLists({ MoveTemp(CommandLists) });
 	}
