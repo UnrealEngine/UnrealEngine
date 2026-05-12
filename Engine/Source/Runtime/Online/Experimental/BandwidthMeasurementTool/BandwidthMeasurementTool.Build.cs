@@ -16,7 +16,6 @@ public class BandwidthMeasurementTool : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]{
 			"CoreUObject",
 			"HTTP",
-			"BandwidthDebugDelegates",
 			});
 	}
 }

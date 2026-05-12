@@ -74,8 +74,7 @@ struct FManagedService
 	};
 
 	FManagedService(const FManagedService& Copyable)
-		: DebugName(Copyable.DebugName),
-		bActiveConnection(Copyable.bActiveConnection),
+		: bActiveConnection(Copyable.bActiveConnection), 
 		ConfigData(Copyable.ConfigData),
 		AllotedBandwidthKbps(Copyable.AllotedBandwidthKbps),
 		OnBandwidthUpdate(MoveTemp(Copyable.OnBandwidthUpdate)) {};
@@ -171,7 +170,7 @@ public:
 	UE_API void ResetTelemetryCounters();
 
 	// Allows for logging output of FDownlinkBandwidthManager, enabled via CVarDLBWEnableBandwidthLogging
-	void Log(bool bPrint);
+	void Log();
 
 private:
 	// Called once per frame/tick to apply an updated allotment based on active services
