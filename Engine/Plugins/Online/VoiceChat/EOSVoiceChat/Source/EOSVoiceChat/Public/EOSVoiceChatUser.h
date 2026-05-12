@@ -52,7 +52,11 @@ public:
 	EOSVOICECHAT_API virtual void LeaveChannel(const FString& Channel, const FOnVoiceChatChannelLeaveCompleteDelegate& Delegate) override;
 	virtual FOnVoiceChatChannelJoinedDelegate& OnVoiceChatChannelJoined() override { return OnVoiceChatChannelJoinedDelegate; }
 	virtual FOnVoiceChatChannelExitedDelegate& OnVoiceChatChannelExited() override { return OnVoiceChatChannelExitedDelegate; }
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual FOnVoiceChatCallStatsUpdatedDelegate& OnVoiceChatCallStatsUpdated() override { return OnVoiceChatCallStatsUpdatedDelegate; }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	virtual FOnVoiceChatCallStatsUpdatedDelegate2& OnVoiceChatCallStatsUpdated2() override { return OnVoiceChatCallStatsUpdatedDelegate2; }
+	virtual TOptional<FVoiceChatCallStats> GetChannelCallStats(const FString& ChannelName) const override { return {}; }
 	EOSVOICECHAT_API virtual void Set3DPosition(const FString& ChannelName, const FVector& Position) override;
 	EOSVOICECHAT_API virtual TArray<FString> GetChannels() const override;
 	EOSVOICECHAT_API virtual TArray<FString> GetPlayersInChannel(const FString& ChannelName) const override;
@@ -282,6 +286,7 @@ protected:
 	FOnVoiceChatPlayerVolumeUpdatedDelegate OnVoiceChatPlayerVolumeUpdatedDelegate;
 	FOnVoiceChatPlayerRemovedDelegate OnVoiceChatPlayerRemovedDelegate;
 	FOnVoiceChatCallStatsUpdatedDelegate OnVoiceChatCallStatsUpdatedDelegate;
+	FOnVoiceChatCallStatsUpdatedDelegate2 OnVoiceChatCallStatsUpdatedDelegate2;
 
 	// Begin IVoiceChatUser Recording Delegates
 	FCriticalSection AudioRecordLock;

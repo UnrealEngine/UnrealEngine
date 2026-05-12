@@ -663,9 +663,21 @@ FOnVoiceChatChannelExitedDelegate& FEOSVoiceChat::OnVoiceChatChannelExited()
 	return GetVoiceChatUser().OnVoiceChatChannelExited();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FOnVoiceChatCallStatsUpdatedDelegate& FEOSVoiceChat::OnVoiceChatCallStatsUpdated()
 {
 	return GetVoiceChatUser().OnVoiceChatCallStatsUpdated();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+FOnVoiceChatCallStatsUpdatedDelegate2& FEOSVoiceChat::OnVoiceChatCallStatsUpdated2()
+{
+	return GetVoiceChatUser().OnVoiceChatCallStatsUpdated2();
+}
+
+TOptional<FVoiceChatCallStats> FEOSVoiceChat::GetChannelCallStats(const FString& ChannelName) const
+{
+	return GetVoiceChatUser().GetChannelCallStats(ChannelName);
 }
 
 void FEOSVoiceChat::Set3DPosition(const FString& ChannelName, const FVector& Position)

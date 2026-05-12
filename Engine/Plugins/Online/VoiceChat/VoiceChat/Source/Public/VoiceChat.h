@@ -108,6 +108,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnVoiceChatDisconnectedDelegate, const FVoi
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVoiceChatLoggedInDelegate, const FString& /* PlayerName */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVoiceChatLoggedOutDelegate, const FString& /* PlayerName */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVoiceChatCallStatsUpdatedDelegate, const FVoiceChatCallStats& /* CallStats */);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVoiceChatCallStatsUpdatedDelegate2, const FString& /* ChannelName */, const FVoiceChatCallStats& /* CallStats */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVoiceChatChannelJoinedDelegate, const FString& /* ChannelName */);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVoiceChatChannelExitedDelegate, const FString& /* ChannelName */, const FVoiceChatResult& /* Reason */);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVoiceChatPlayerAddedDelegate, const FString& /* ChannelName */, const FString& /* PlayerName */);
@@ -462,7 +463,22 @@ public:
 	/**
 	 * Delegate triggered when a call is ended, providing the stats for the call.
 	 */
+	UE_DEPRECATED(5.8, "Please use OnVoiceChatCallStatsUpdated2 which adds the ChannelName param")
 	virtual FOnVoiceChatCallStatsUpdatedDelegate& OnVoiceChatCallStatsUpdated() = 0;
+
+	/**
+	 * Delegate triggered when a call ends on a specific channel, providing the cumulative stats for
+	 * the call. Replaces OnVoiceChatCallStatsUpdated to allow per-channel routing in implementations
+	 * that may have multiple concurrent voice rooms.
+	 */
+	virtual FOnVoiceChatCallStatsUpdatedDelegate2& OnVoiceChatCallStatsUpdated2() = 0;
+
+	/**
+	 * Returns the current cumulative call-quality stats for the named channel, if available, or an
+	 * empty optional if the channel is not currently joined or if the implementation does not produce
+	 * stats. The values are running totals since the channel was joined.
+	 */
+	virtual TOptional<FVoiceChatCallStats> GetChannelCallStats(const FString& ChannelName) const = 0;
 
 	/**
 	 * Set the 3d position of the player
