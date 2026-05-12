@@ -537,7 +537,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 						Key.SetExtraDependency(UPCGComponent::StaticClass());
 					}
 					
-					DynamicTracking.AddToTracking(std::move(Key), /*bIsCulled=*/false);
+					DynamicTracking.AddToTracking(std::move(Key), /*bIsCulled=*/Settings->bTrackActorsOnlyWithinBounds);
 				}
 
 				DynamicTracking.Finalize(Context);

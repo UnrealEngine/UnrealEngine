@@ -295,7 +295,7 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 				continue;
 			}
 
-			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path.Get<0>()), /*bIsCulled=*/false);
+			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path.Get<0>()), /*bIsCulled=*/Settings->bTrackActorsOnlyWithinBounds);
 		}
 
 		DynamicTracking.Finalize(Context);
@@ -402,7 +402,7 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 				DynamicTracking.EnableAndInitialize(Context, ObjectTraversed.Num());
 				for (const FSoftObjectPath& Path : ObjectTraversed)
 				{
-					DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path), /*bCulled=*/false);
+					DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path), /*bCulled=*/Settings->bTrackActorsOnlyWithinBounds);
 				}
 
 				DynamicTracking.Finalize(Context);
