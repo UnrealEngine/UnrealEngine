@@ -338,51 +338,78 @@ void SMetaHumanCharacterEditorCostumeToolView::OnObjectPropertyChanged(UObject* 
 		return;
 	}
 
-	// Override only the specific property that was changed, so that we're not 
-	// saving default property values as overrides.
+	const FStructProperty* InstanceBagProperty = CastField<FStructProperty>(PropertyChangedEvent.MemberProperty);
+	FInstancedPropertyBag* SourcePropertyBag = InstanceBagProperty ? InstanceBagProperty->ContainerPtrToValuePtr<FInstancedPropertyBag>(Item) : nullptr;
+	const UPropertyBag* BagStruct = SourcePropertyBag ? SourcePropertyBag->GetPropertyBagStruct() : nullptr;
+	if (!BagStruct)
+	{
+		return;
+	}
+
+	// Resolve the bag-level entry that contains the edited leaf property.
+	// For atomic edits the leaf matches a desc directly. For struct sub-edits
+	// (e.g. FLinearColor.R) the leaf is owned by the desc's struct.
+	const FProperty* LeafProperty = PropertyChangedEvent.Property;
+	const UStruct* LeafOwnerStruct = LeafProperty->GetOwnerStruct();
+
+	const FPropertyBagPropertyDesc* BagEntryDesc = BagStruct->GetPropertyDescs().FindByPredicate(
+		[LeafProperty, LeafOwnerStruct](const FPropertyBagPropertyDesc& Desc)
+		{
+			if (!Desc.CachedProperty)
+			{
+				return false;
+			}
+			if (Desc.CachedProperty == LeafProperty)
+			{
+				return true;
+			}
+			const FStructProperty* DescStructProp = CastField<FStructProperty>(Desc.CachedProperty);
+			return DescStructProp && LeafOwnerStruct == DescStructProp->Struct;
+		});
+
+	if (!BagEntryDesc || !BagEntryDesc->CachedProperty)
+	{
+		return;
+	}
 
 	FInstancedPropertyBag InstanceParameterBag;
-
-	const EPropertyBagAlterationResult AddResult = InstanceParameterBag.AddProperty(
-		PropertyChangedEvent.Property->GetFName(),
-		PropertyChangedEvent.Property);
-
-	if (ensure(AddResult == EPropertyBagAlterationResult::Success))
+	const EPropertyBagAlterationResult AddResult = InstanceParameterBag.AddProperty(BagEntryDesc->Name, BagEntryDesc->CachedProperty);
+	if (!ensure(AddResult == EPropertyBagAlterationResult::Success))
 	{
-		const FStructProperty* InstanceBagProperty = CastField<FStructProperty>(PropertyChangedEvent.MemberProperty);
-		FInstancedPropertyBag* SourcePropertyBag = InstanceBagProperty ? InstanceBagProperty->ContainerPtrToValuePtr<FInstancedPropertyBag>(Item) : nullptr;
-		const void* PropertyBagContainerAddress = SourcePropertyBag ? SourcePropertyBag->GetValue().GetMemory() : nullptr;
+		return;
+	}
 
-		const EPropertyBagResult SetResult = InstanceParameterBag.SetValue(
-			PropertyChangedEvent.Property->GetFName(),
-			PropertyChangedEvent.Property,
-			PropertyBagContainerAddress);
+	const EPropertyBagResult SetResult = InstanceParameterBag.SetValue(
+		BagEntryDesc->Name,
+		BagEntryDesc->CachedProperty,
+		SourcePropertyBag->GetValue().GetMemory());
 
-		if (ensure(SetResult == EPropertyBagResult::Success))
-		{
-			if (!PropertyChangeTransaction.IsValid())
-			{
-				PropertyChangeTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("ApplyOverrideInstanceParameter", "Apply Parameter"));
-			}
+	if (!ensure(SetResult == EPropertyBagResult::Success))
+	{
+		return;
+	}
 
-			TNotNull<UMetaHumanInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
-			Instance->Modify();
-			const EMetaHumanInstanceParameterOverrideResult OverrideResult = Instance->OverrideInstanceParameters(Item->ItemPath, InstanceParameterBag);
+	if (!PropertyChangeTransaction.IsValid())
+	{
+		PropertyChangeTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("ApplyOverrideInstanceParameter", "Apply Parameter"));
+	}
 
-			// Apply the edit to the Character within the transaction, so that it will be rolled back on undo
-			UMetaHumanCharacterEditorSubsystem::Get()->OnEditPreviewCollection(CostumeToolProperties->Character);
+	TNotNull<UMetaHumanInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
+	Instance->Modify();
+	const EMetaHumanInstanceParameterOverrideResult OverrideResult = Instance->OverrideInstanceParameters(Item->ItemPath, InstanceParameterBag);
 
-			const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
-			if (!bIsInteractive && PropertyChangeTransaction.IsValid() && PropertyChangeTransaction->IsOutstanding())
-			{
-				PropertyChangeTransaction.Reset();
-			}
+	// Apply the edit to the Character within the transaction, so that it will be rolled back on undo
+	UMetaHumanCharacterEditorSubsystem::Get()->OnEditPreviewCollection(CostumeToolProperties->Character);
 
-			if (EnumHasAnyFlags(OverrideResult, EMetaHumanInstanceParameterOverrideResult::ReassemblyRequiredToApplyNewParameters))
-			{
-				UMetaHumanCharacterEditorSubsystem::Get()->RunCharacterEditorPipelineForPreview(CostumeToolProperties->Character);
-			}
-		}
+	const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
+	if (!bIsInteractive && PropertyChangeTransaction.IsValid() && PropertyChangeTransaction->IsOutstanding())
+	{
+		PropertyChangeTransaction.Reset();
+	}
+
+	if (EnumHasAnyFlags(OverrideResult, EMetaHumanInstanceParameterOverrideResult::ReassemblyRequiredToApplyNewParameters))
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->RunCharacterEditorPipelineForPreview(CostumeToolProperties->Character);
 	}
 }
 
