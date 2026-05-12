@@ -7207,8 +7207,9 @@ namespace UE::Mutable::Private
 				if (BaseMesh && AddedMesh)
 				{
 					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(BaseMesh));
+					TManagedPtr<FSkeletalMesh> Added = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(AddedMesh));
 
-					SkeletalMeshMerge(*Result.Get(), *AddedMesh.Get());
+					SkeletalMeshMerge(*Result.Get(), *Added.Get());
 
 					StoreSkeletalMesh(Item, Result);
 				}

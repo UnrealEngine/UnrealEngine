@@ -26,7 +26,7 @@
 
 namespace UE::Mutable::Private
 {
-	void SkeletalMeshMerge(FSkeletalMesh& Result, const FSkeletalMesh& AddedMesh)
+	void SkeletalMeshMerge(FSkeletalMesh& Result, FSkeletalMesh& AddedMesh)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(SkeletalMeshMerge);
 
@@ -36,18 +36,34 @@ namespace UE::Mutable::Private
 		// 
 		// TODO: Append Skeletons and Pose
 		// TODO: Append PhysicsBodies
-		FOperation::ADDRESS AdTest = 0;
 
+		TMap<uint32, uint32> AddedMeshIdMap; // Key is old Id. Value is new Id.
+		
 		// Merge Materials
 		for (int32 Index = 0; Index < AddedMesh.MaterialSlotIds.Num(); ++Index)
 		{
-			if (Result.MaterialSlotIds.Find(AddedMesh.MaterialSlotIds[Index]) == INDEX_NONE)
+			const int32 OldId = AddedMesh.MaterialSlotIds[Index];
+
+			uint32 NewId;
+			if (Result.MaterialSlotIds.Contains(OldId))
 			{
-				Result.MaterialSlotExternalIds.Add(AddedMesh.MaterialSlotExternalIds[Index]);
-				Result.MaterialSlotIds.Add(AddedMesh.MaterialSlotIds[Index]);
-				Result.MaterialSlotMaterials.Add(AddedMesh.MaterialSlotMaterials[Index]);
-				Result.MaterialSlotNames.Add(AddedMesh.MaterialSlotNames[Index]);
+				do 
+				{
+					NewId = FMath::Rand32();
+				} 
+				while (Result.MaterialSlotIds.Contains(NewId) || AddedMesh.MaterialSlotIds.Contains(NewId));
+				
+				AddedMeshIdMap.Add(OldId, NewId);
 			}
+			else
+			{
+				NewId = OldId;
+			}
+			
+			Result.MaterialSlotIds.Add(NewId);
+			Result.MaterialSlotExternalIds.Add(AddedMesh.MaterialSlotExternalIds[Index]);
+			Result.MaterialSlotMaterials.Add(AddedMesh.MaterialSlotMaterials[Index]);
+			Result.MaterialSlotNames.Add(AddedMesh.MaterialSlotNames[Index]);
 		}
 
 		// Merge LODs
@@ -61,12 +77,41 @@ namespace UE::Mutable::Private
 				if (Result.LODs[LODIndex])
 				{
 					TManagedPtr<FLOD> MutableLOD = CloneOrTakeOver<FLOD>(MoveTemp(Result.LODs[LODIndex]));
-
-					for (const TManagedPtr<const FMesh>& Mesh : AddedMesh.LODs[LODIndex]->Meshes)
+					TManagedPtr<FLOD> AddedLOD = CloneOrTakeOver<FLOD>(MoveTemp(AddedMesh.LODs[LODIndex]));
+					
+					for (TManagedPtr<const FMesh>& Mesh : AddedLOD->Meshes)
 					{
 						if (Mesh && Mesh->GetVertexCount())
 						{
-							MutableLOD->Meshes.Add(Mesh);
+							bool bChangeSurfaceId = false;
+							for (int32 SurfaceIndex = 0; SurfaceIndex < Mesh->Surfaces.Num(); ++SurfaceIndex)
+							{
+								if (AddedMeshIdMap.Contains(Mesh->Surfaces[SurfaceIndex].Id))
+								{
+									bChangeSurfaceId = true;
+									break;
+								}
+							}
+						
+							if (bChangeSurfaceId)
+							{
+								TManagedPtr<FMesh> ClonedMesh = CloneOrTakeOver<FMesh>(MoveTemp(Mesh));
+
+								for (int32 SurfaceIndex = 0; SurfaceIndex < ClonedMesh->Surfaces.Num(); ++SurfaceIndex)
+								{
+									if (uint32* NewId = AddedMeshIdMap.Find(ClonedMesh->Surfaces[SurfaceIndex].Id))
+									{
+										ClonedMesh->Surfaces[SurfaceIndex].Id = *NewId;
+										break;
+									}
+								}
+								
+								MutableLOD->Meshes.Add(ClonedMesh);
+							}
+							else
+							{
+								MutableLOD->Meshes.Add(Mesh);
+							}
 						}
 					}
 

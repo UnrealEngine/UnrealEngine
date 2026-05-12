@@ -28,7 +28,7 @@ TSharedRef<IDetailCustomization> FCustomizableObjectNodeProjectorParameterDetail
 
 void FCustomizableObjectNodeProjectorParameterDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBuilder )
 {
-	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
+	FCustomizableObjectNodeParameterDetails::CustomizeDetails(DetailBuilder);
 
 	// Set the order in which the categories will be displayed. This is required because we are editing some of them and that makes them change order
 	DetailBuilder.SortCategories([](const TMap<FName, IDetailCategoryBuilder*>& CategoryMap)

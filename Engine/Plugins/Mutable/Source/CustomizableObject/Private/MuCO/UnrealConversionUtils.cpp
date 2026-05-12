@@ -1500,6 +1500,8 @@ namespace UnrealConversionUtils
 		const bool bIgnoreMorphs = EnumHasAnyFlags(ConversionFlags, EMutableMeshConversionFlags::IgnoreMorphs);
 		const bool bIgnoreTexCoords = EnumHasAnyFlags(ConversionFlags, EMutableMeshConversionFlags::IgnoreTexCoords);
 
+		OutResult->MeshIDPrefix = UINT32_MAX;
+		
 		if (!bIgnoreSkinning)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Skeleton)
