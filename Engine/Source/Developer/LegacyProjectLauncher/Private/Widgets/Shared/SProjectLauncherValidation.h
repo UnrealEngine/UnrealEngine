@@ -193,11 +193,6 @@ public:
 
 		VertBox->AddSlot().AutoHeight()
 			[
-				MakeValidationMessage(TEXT("Icons.Error"), ELauncherProfileValidationErrors::CopyToDeviceRequiresNoPackaging)
-			];
-
-		VertBox->AddSlot().AutoHeight()
-			[
 				MakeValidationMessage(TEXT("Icons.Error"), ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch)
 			];
 
@@ -206,7 +201,7 @@ public:
 				MakeValidationMessage(TEXT("Icons.Error"), ELauncherProfileValidationErrors::AutomatedTestRequiredBuildCookRun)
 			];
 
-		static_assert(ELauncherProfileValidationErrors::Count == 32, "SProjectLauncherValidation::Construct() needs to be updated to account for modified enum values.");
+		static_assert(ELauncherProfileValidationErrors::Count == 31, "SProjectLauncherValidation::Construct() needs to be updated to account for modified enum values.");
 		check(VertBox->NumSlots() == ELauncherProfileValidationErrors::Count);
 
 		ChildSlot[VertBox.ToSharedRef()];

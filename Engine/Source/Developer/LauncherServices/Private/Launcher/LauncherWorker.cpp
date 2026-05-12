@@ -1126,6 +1126,10 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 				{
 					UATCommand += " -iterativedeploy";
 				}
+				if (InBuildCookRun->GetPackagingMode() == ELauncherProfilePackagingModes::Locally)
+				{
+					UATCommand += TEXT(" -package");
+				}
 			}
 		case ELauncherProfileDeploymentModes::FileServer:
 			{
