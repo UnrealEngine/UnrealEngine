@@ -36,7 +36,10 @@ void SetFeedbackEnabled(FViewportClient* ViewportClient, ESourceControlStatus St
 // Helper method to get the opacity value.
 uint8 GetFeedbackOpacity(FViewportClient* ViewportClient);
 
-// Helper method to set the opacity value.
+// Helper method to set the opacity value. Refreshes the viewport but does not persist; call SaveFeedbackSettings when the user commits.
 void SetFeedbackOpacity(FViewportClient* ViewportClient, uint8 Opacity);
+
+// Persist current overlay settings to ini.
+void SaveFeedbackSettings();
 
 }

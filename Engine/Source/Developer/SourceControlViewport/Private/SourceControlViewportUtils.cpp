@@ -1,104 +1,82 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SourceControlViewportUtils.h"
-#include "Settings/EditorStyleSettings.h"
-#include "LevelEditorViewport.h"
+#include "RevisionControlOverlaySettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SourceControlViewportUtils)
 
 namespace SourceControlViewportUtils
 {
 
-bool GetOverlaySetting(FViewportClient* ViewportClient, ESourceControlStatus Status)
+namespace Private
 {
-	FString CVarName;
-	switch (Status)
+	bool* FindSettingForStatus(URevisionControlOverlaySettings* Settings, ESourceControlStatus Status)
 	{
-	case ESourceControlStatus::CheckedOutByOtherUser:
-		CVarName = TEXT("RevisionControl.Overlays.CheckedOutByOtherUser.Enable");
-		break;
-	case ESourceControlStatus::NotAtHeadRevision:
-		CVarName = TEXT("RevisionControl.Overlays.NotAtHeadRevision.Enable");
-		break;
-	case ESourceControlStatus::CheckedOut:
-		CVarName = TEXT("RevisionControl.Overlays.CheckedOut.Enable");
-		break;
-	case ESourceControlStatus::OpenForAdd:
-		CVarName = TEXT("RevisionControl.Overlays.OpenForAdd.Enable");
-		break;
-	default:
+		if (!Settings)
+		{
+			return nullptr;
+		}
+
+		switch (Status)
+		{
+		case ESourceControlStatus::CheckedOutByOtherUser:
+			return &Settings->bShowCheckedOutByOtherUser;
+		case ESourceControlStatus::NotAtHeadRevision:
+			return &Settings->bShowNotAtHeadRevision;
+		case ESourceControlStatus::CheckedOut:
+			return &Settings->bShowCheckedOut;
+		case ESourceControlStatus::OpenForAdd:
+			return &Settings->bShowOpenForAdd;
+		}
 		checkNoEntry();
-		break;
-	}
-
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName); ensure(CVar))
-	{
-		return CVar->GetBool();
-	}
-
-	return false;
-}
-
-void SetOverlaySetting(FViewportClient* ViewportClient, ESourceControlStatus Status, bool bEnabled)
-{
-	FString CVarName;
-	switch (Status)
-	{
-	case ESourceControlStatus::CheckedOutByOtherUser:
-		CVarName = TEXT("RevisionControl.Overlays.CheckedOutByOtherUser.Enable");
-		break;
-	case ESourceControlStatus::NotAtHeadRevision:
-		CVarName = TEXT("RevisionControl.Overlays.NotAtHeadRevision.Enable");
-		break;
-	case ESourceControlStatus::CheckedOut:
-		CVarName = TEXT("RevisionControl.Overlays.CheckedOut.Enable");
-		break;
-	case ESourceControlStatus::OpenForAdd:
-		CVarName = TEXT("RevisionControl.Overlays.OpenForAdd.Enable");
-		break;
-	default:
-		checkNoEntry();
-		break;
-	}
-
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName); ensure(CVar))
-	{
-		CVar->Set(bEnabled);
+		return nullptr;
 	}
 }
 
 bool GetFeedbackEnabled(FViewportClient* ViewportClient, ESourceControlStatus Status)
 {
-	return GetOverlaySetting(ViewportClient, Status);
+	const URevisionControlOverlaySettings* Settings = GetDefault<URevisionControlOverlaySettings>();
+	if (const bool* Value = Private::FindSettingForStatus(const_cast<URevisionControlOverlaySettings*>(Settings), Status))
+	{
+		return *Value;
+	}
+	return false;
 }
 
 void SetFeedbackEnabled(FViewportClient* ViewportClient, ESourceControlStatus Status, bool bEnabled)
 {
-	SetOverlaySetting(ViewportClient, Status, bEnabled);
-
-	GEditor->RedrawLevelEditingViewports();
+	URevisionControlOverlaySettings* Settings = GetMutableDefault<URevisionControlOverlaySettings>();
+	if (bool* Value = Private::FindSettingForStatus(Settings, Status))
+	{
+		if (*Value != bEnabled)
+		{
+			*Value = bEnabled;
+			Settings->SaveConfig();
+			URevisionControlOverlaySettings::NotifyOverlayStatesChanged();
+		}
+	}
 }
 
 uint8 GetFeedbackOpacity(FViewportClient* ViewportClient)
 {
-	uint8 Opacity = 0;
-
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("RevisionControl.Overlays.Alpha")); ensure(CVar))
-	{
-		Opacity = CVar->GetInt();
-	}
-
-	return Opacity;
+	const URevisionControlOverlaySettings* Settings = GetDefault<URevisionControlOverlaySettings>();
+	return static_cast<uint8>(FMath::Clamp(Settings->OverlayAlpha, 0, 100));
 }
 
 void SetFeedbackOpacity(FViewportClient* ViewportClient, uint8 Opacity)
 {
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("RevisionControl.Overlays.Alpha")); ensure(CVar))
+	URevisionControlOverlaySettings* Settings = GetMutableDefault<URevisionControlOverlaySettings>();
+	const int32 Clamped = FMath::Clamp(static_cast<int32>(Opacity), 0, 100);
+	if (Settings->OverlayAlpha != Clamped)
 	{
-		CVar->Set(Opacity);
+		Settings->OverlayAlpha = Clamped;
+		URevisionControlOverlaySettings::NotifyOverlayColorsChanged();
 	}
+}
 
-	GEditor->RedrawLevelEditingViewports();
+void SaveFeedbackSettings()
+{
+	GetMutableDefault<URevisionControlOverlaySettings>()->SaveConfig();
 }
 
 }

@@ -3,6 +3,7 @@
 #include "Processors/RevisionControlProcessors.h"
 
 #include "ISourceControlModule.h"
+#include "RevisionControlOverlaySettings.h"
 #include "SourceControlFileStatusMonitor.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
@@ -28,30 +29,6 @@ namespace UE::Editor::RevisionControl::Private
 		TEXT("Automatically query revision control provider and fill information into TEDS")
 	);
 
-	// Update the overlay color for all rows with InColumn
-	void UpdateSCCOverlayStates()
-	{
-		using namespace UE::Editor::DataStorage;
-		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-
-		if(const URevisionControlDataStorageFactory* Factory = DataStorage->FindFactory<URevisionControlDataStorageFactory>())
-		{
-			Factory->UpdateOverlaysForSCCState(DataStorage);
-		}
-	}
-
-	// Update all currently existing overlay colors
-	void UpdateOverlayColors()
-	{
-		using namespace UE::Editor::DataStorage;
-		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-
-		if(const URevisionControlDataStorageFactory* Factory = DataStorage->FindFactory<URevisionControlDataStorageFactory>())
-		{
-			Factory->UpdateOverlayColors(DataStorage);
-		}
-	}
-
 	static bool gEnableOverlays = false;
 	TAutoConsoleVariable<bool> CVarEnableOverlays(
 		TEXT("RevisionControl.Overlays.Enable"),
@@ -59,85 +36,6 @@ namespace UE::Editor::RevisionControl::Private
 		TEXT("Enables overlays."),
 		ECVF_Default);
 
-	static bool gEnableOverlayCheckedOutByOtherUser = true;
-	TAutoConsoleVariable<bool> CVarEnableOverlayCheckedOutByOtherUser(
-		TEXT("RevisionControl.Overlays.CheckedOutByOtherUser.Enable"),
-		gEnableOverlayCheckedOutByOtherUser,
-		TEXT("Enables overlays for files that are checked out by another user."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			// StaticStruct fails if the module containing the column isn't loaded yet.
-			// There's no SCC rows to update on startup so simply skipping the call is fine
-			if (FModuleManager::Get().IsModuleLoaded("TypedElementFramework"))
-			{
-				UpdateSCCOverlayStates();
-			}
-		}),
-		ECVF_Default);
-
-	static bool gEnableOverlayNotAtHeadRevision = true;
-	TAutoConsoleVariable<bool> CVarEnableOverlayNotAtHeadRevision(
-		TEXT("RevisionControl.Overlays.NotAtHeadRevision.Enable"),
-		gEnableOverlayNotAtHeadRevision,
-		TEXT("Enables overlays for files that are not at the latest revision."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			// StaticStruct fails if the module containing the column isn't loaded yet.
-			// There's no SCC rows to update on startup so simply skipping the call is fine
-			if (FModuleManager::Get().IsModuleLoaded("TypedElementFramework"))
-			{
-				UpdateSCCOverlayStates();
-			}
-		}),
-		ECVF_Default);
-
-	static bool gEnableOverlayCheckedOut = false;
-	TAutoConsoleVariable<bool> CVarEnableOverlayCheckedOut(
-		TEXT("RevisionControl.Overlays.CheckedOut.Enable"),
-		gEnableOverlayCheckedOut,
-		TEXT("Enables overlays for files that are checked out by user."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			// StaticStruct fails if the module containing the column isn't loaded yet.
-			// There's no SCC rows to update on startup so simply skipping the call is fine
-			if (FModuleManager::Get().IsModuleLoaded("TypedElementFramework"))
-			{
-				UpdateSCCOverlayStates();
-			}
-		}),
-		ECVF_Default);
-
-	static bool gEnableOverlayOpenForAdd = false;
-	TAutoConsoleVariable<bool> CVarEnableOverlayOpenForAdd(
-		TEXT("RevisionControl.Overlays.OpenForAdd.Enable"),
-		gEnableOverlayOpenForAdd,
-		TEXT("Enables overlays for files that are newly added."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			// StaticStruct fails if the module containing the column isn't loaded yet.
-			// There's no SCC rows to update on startup so simply skipping the call is fine
-			if (FModuleManager::Get().IsModuleLoaded("TypedElementFramework"))
-			{
-				UpdateSCCOverlayStates();
-			}
-		}),
-		ECVF_Default);
-
-	static int32 gOverlayAlpha = 20; // [0..100]
-	TAutoConsoleVariable<int32> CVarOverlayAlpha(
-		TEXT("RevisionControl.Overlays.Alpha"),
-		gOverlayAlpha,
-		TEXT("Configures overlay opacity."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			// StaticStruct fails if the module containing the column isn't loaded yet.
-			// There's no SCC rows to update on startup so simply skipping the call is fine
-			if (FModuleManager::Get().IsModuleLoaded("TypedElementFramework"))
-			{
-				UpdateOverlayColors();
-			}
-		}),
-		ECVF_Default);
 
 	#if UE_BUILD_SHIPPING
 	#define ENABLE_OVERLAY_DEBUG 0
@@ -159,10 +57,12 @@ namespace UE::Editor::RevisionControl::Private
 	{
 		check(IsInGameThread());
 
+		const URevisionControlOverlaySettings* Settings = GetDefault<URevisionControlOverlaySettings>();
+		const uint8 Alpha = FMath::Lerp<uint8>(static_cast<uint8>(0), static_cast<uint8>(255), static_cast<float>(Settings->OverlayAlpha) / 100.f);
+
 	#if ENABLE_OVERLAY_DEBUG
 		if (int32 Force = CVarDebugForceColorOnAll.GetValueOnGameThread())
 		{
-			uint8 Alpha = FMath::Lerp<uint8>(static_cast<uint8>(0), static_cast<uint8>(255), static_cast<float>(gOverlayAlpha) / 100.f);
 			switch(Force)
 			{
 			case 1:
@@ -182,15 +82,12 @@ namespace UE::Editor::RevisionControl::Private
 		bool bIgnored = !bExternal;
 		if (!bIgnored && !bSelected)
 		{
-			// Convert CVar value from [0..100] to [0..255] range.
-			uint8 Alpha = FMath::Lerp<uint8>(static_cast<uint8>(0), static_cast<uint8>(255), static_cast<float>(CVarOverlayAlpha.GetValueOnGameThread()) / 100.f);
-
 			const FSccStateColumn* SccState = SCCContext.GetColumn<FSccStateColumn>();
 
 			// Check if the package is outdated because there is a newer version available.
 			if (SccState && SccState->bIsNotCurrent)
 			{
-				if (CVarEnableOverlayNotAtHeadRevision.GetValueOnGameThread())
+				if (Settings->bShowNotAtHeadRevision)
 				{
 					// Yellow.
 					return FColor(225, 255, 61, Alpha);
@@ -200,7 +97,7 @@ namespace UE::Editor::RevisionControl::Private
 			// Check if the package is locked by someone else.
 			if (SccState && SccState->bIsExternallyLocked)
 			{
-				if (CVarEnableOverlayCheckedOutByOtherUser.GetValueOnGameThread())
+				if (Settings->bShowCheckedOutByOtherUser)
 				{
 					// Red.
 					return FColor(239, 53, 53, Alpha);
@@ -210,7 +107,7 @@ namespace UE::Editor::RevisionControl::Private
 			// Check if the package is added locally.
 			if (SccState && SccState->Modification == ESCCModification::Added)
 			{
-				if (CVarEnableOverlayOpenForAdd.GetValueOnGameThread())
+				if (Settings->bShowOpenForAdd)
 				{
 					// Blue.
 					return FColor(0, 112, 224, Alpha);
@@ -220,7 +117,7 @@ namespace UE::Editor::RevisionControl::Private
 			// Check if the package is locked by self.
 			if (SccState && SccState->bIsLocked)
 			{
-				if (CVarEnableOverlayCheckedOut.GetValueOnGameThread())
+				if (Settings->bShowCheckedOut)
 				{
 					// Green.
 					return FColor(31, 228, 75, Alpha);
