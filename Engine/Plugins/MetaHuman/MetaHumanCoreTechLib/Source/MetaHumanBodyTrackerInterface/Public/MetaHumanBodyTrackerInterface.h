@@ -7,6 +7,10 @@
 #include "GameFramework/Actor.h"
 #include "FrameRange.h"
 
+#if WITH_EDITOR
+#include "DetailLayoutBuilder.h"
+#endif
+
 #include "MetaHumanBodyTrackerInterface.generated.h"
 
 #define UE_API METAHUMANBODYTRACKERINTERFACE_API
@@ -97,6 +101,10 @@ public:
 	virtual AMetaHumanBodyDriverActorInterface* MakeBodyDriverActor(UObject* InOuter) const = 0;
 
 	virtual FString GetBodyControlRigAssetPath() const = 0;
+
+#if WITH_EDITOR
+	virtual void CustomizePerformanceDetails(IDetailLayoutBuilder& InDetailBuilder) const = 0;
+#endif
 };
 
 #undef UE_API

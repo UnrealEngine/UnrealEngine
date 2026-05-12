@@ -407,6 +407,10 @@ public:
 	UPROPERTY()
 	TObjectPtr<class UMetaHumanPerformanceViewportSettings> ViewportSettings;
 
+	/** Stores data to extend body tracker functionality */
+	UPROPERTY()
+	TArray<uint8> AdditionalBodyTrackerData;
+
 	// Export options
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
 	METAHUMANPERFORMANCE_API EStartPipelineErrorType StartPipeline(bool bInIsScriptedProcessing = true);
