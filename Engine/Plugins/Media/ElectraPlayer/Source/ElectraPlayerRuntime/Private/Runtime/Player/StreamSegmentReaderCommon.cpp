@@ -319,7 +319,9 @@ void FStreamSegmentRequestCommon::GetEndedStreams(TArray<TSharedPtrTS<IStreamSeg
 
 FTimeValue FStreamSegmentRequestCommon::GetFirstPTS() const
 {
-	return AST + AdditionalAdjustmentTime + PeriodStart + FTimeValue((Segment.bFrameAccuracyRequired ? Segment.MediaLocalFirstPTS : Segment.Time) - Segment.PTO, Segment.Timescale);
+	FTimeValue First = AST + AdditionalAdjustmentTime + PeriodStart + FTimeValue((Segment.bFrameAccuracyRequired ? Segment.MediaLocalFirstPTS : Segment.Time) - Segment.PTO, Segment.Timescale);
+	First.SetSequenceIndex(TimestampSequenceIndex);
+	return First;
 }
 
 FTimeRange FStreamSegmentRequestCommon::GetTimeRange() const

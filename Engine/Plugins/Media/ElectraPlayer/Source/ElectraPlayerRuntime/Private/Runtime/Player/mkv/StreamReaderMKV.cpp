@@ -100,7 +100,9 @@ void FStreamSegmentRequestMKV::GetEndedStreams(TArray<TSharedPtrTS<IStreamSegmen
 
 FTimeValue FStreamSegmentRequestMKV::GetFirstPTS() const
 {
-	return EarliestPTS > FirstPTS ? EarliestPTS : FirstPTS;
+	FTimeValue First(EarliestPTS > FirstPTS ? EarliestPTS : FirstPTS);
+	First.SetSequenceIndex(TimestampSequenceIndex);
+	return First;
 }
 
 FTimeRange FStreamSegmentRequestMKV::GetTimeRange() const

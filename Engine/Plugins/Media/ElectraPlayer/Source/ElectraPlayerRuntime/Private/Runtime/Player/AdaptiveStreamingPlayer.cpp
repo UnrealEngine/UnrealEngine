@@ -3613,12 +3613,16 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 		// Due them being sparse and small they would essentially all get fetched right away.
 		if (ReadyReq->GetType() == EStreamType::Subtitle)
 		{
-			// Fetch up to 20 seconds ahead of time.
-			const FTimeValue AdvanceFetchThreshold(FTimeValue::MillisecondsToHNS(1000 * 20));
+			// Fetch up to 20 seconds ahead of time, but only for matching sequence indices to avoid
+			// fetching segments when looping.
 			FTimeValue NextPTS = ReadyReq->GetFirstPTS();
-			if (CurrentPlaybackPos.IsValid() && NextPTS.IsValid() && CurrentPlaybackPos + AdvanceFetchThreshold < NextPTS)
+			if (CurrentPlaybackPos.IsValid() && NextPTS.IsValid())
 			{
-				bExecuteNow = false;
+				const FTimeValue AdvanceFetchThreshold(FTimeValue::MillisecondsToHNS(1000 * 20));
+				if (NextPTS.GetSequenceIndex() != CurrentPlaybackPos.GetSequenceIndex() || (CurrentPlaybackPos + AdvanceFetchThreshold) < NextPTS)
+				{
+					bExecuteNow = false;
+				}
 			}
 			// When subtitles are disabled we do not actually fetch the segment.
 			bSkipOver = SelectedStreamAttributesTxt.IsDeselected();
