@@ -121,6 +121,98 @@ namespace UE::MeshVertexAttributePaintToolBase::Private
 	protected:
 		TUniquePtr<UE::Geometry::FDynamicMeshChange> DynamicMeshChange;
 	};
+
+	/**
+	* Per-vertex stroke bookkeeping. Captured once at stroke start and used to gate
+	* per-stamp results so each vertex receives at most one stamp's effect per stroke.
+	*
+	* Storage is two flat arrays sized to MaxVertexID:
+	*   - PreStrokeWeights: the value of every vertex at the moment the stroke began.
+	*   - MaxFalloffPerVertex: the strongest falloff observed at each vertex so far.
+	*
+	* Pattern follows existing engine tools (FSkinToolWeights, UMeshVertexSculptTool's
+	* BaseMesh): take a full snapshot up front, run every stamp against it, gate the
+	* result by max falloff. Reset() between strokes preserves capacity (TArray::Reset
+	* clears length without freeing the allocation) so steady-state painting allocates
+	* once.
+	*/
+	class FStrokeAccumulator
+	{
+	public:
+		// Take a full snapshot of pre-stroke values from VertexData and zero the per-vertex
+		// max-falloff array. Reuses array capacity if it is large enough.
+		void BeginStroke(const FMeshVertexAttributePaintToolData& VertexData)
+		{
+			VertexData.SnapshotAllValues(PreStrokeWeights);
+			MaxFalloffPerVertex.SetNumZeroed(PreStrokeWeights.Num());
+		}
+
+		// Clear contents without releasing capacity, so the next BeginStroke can reuse
+		// the existing allocation.
+		void Reset()
+		{
+			PreStrokeWeights.Reset();
+			MaxFalloffPerVertex.Reset();
+			PreStampScratch.Reset();
+		}
+
+		// Before the brush op runs: stash the values currently in ROIBuffer (the live
+		// mesh values for these vertices = previous best per vertex) and overwrite each
+		// entry with the corresponding pre-stroke snapshot. The brush op then operates
+		// on the snapshot, so the same stamp at the same position always produces the
+		// same result and the brush cannot accumulate when it dwells or revisits an area.
+		void PrepareStampInput(const TArray<int32>& VertexROI, TArray<double>& ROIBuffer)
+		{
+			PreStampScratch = ROIBuffer;
+			const int32 NumVerts = VertexROI.Num();
+			for (int32 i = 0; i < NumVerts; ++i)
+			{
+				const int32 V = VertexROI[i];
+				ROIBuffer[i] = PreStrokeWeights.IsValidIndex(V) ? PreStrokeWeights[V] : 0.0f;
+			}
+		}
+
+		// After the brush op has written new values into ROIBuffer: for each vertex,
+		// accept the new value only if its falloff (queried via ComputeFalloff) is
+		// strictly greater than the previously observed max for that vertex this stroke.
+		// Otherwise restore from the stash captured by PrepareStampInput. Caps a stroke
+		// at one stamp's worth of effect per vertex regardless of edit operation.
+		void GateStampOutput(
+			const TArray<int32>& VertexROI,
+			TArray<double>& ROIBuffer,
+			TFunctionRef<float(int32 VertexIndex)> ComputeFalloff)
+		{
+			const int32 NumVerts = VertexROI.Num();
+			for (int32 i = 0; i < NumVerts; ++i)
+			{
+				const int32 V = VertexROI[i];
+				if (!MaxFalloffPerVertex.IsValidIndex(V))
+				{
+					ROIBuffer[i] = PreStampScratch[i];
+					continue;
+				}
+				const float StampFalloff = ComputeFalloff(V);
+				float& Max = MaxFalloffPerVertex[V];
+				if (StampFalloff > Max)
+				{
+					Max = StampFalloff;
+					// Keep ROIBuffer[i] as the brush op wrote it.
+				}
+				else
+				{
+					ROIBuffer[i] = PreStampScratch[i];
+				}
+			}
+		}
+
+	private:
+		TArray<float> PreStrokeWeights;
+		TArray<float> MaxFalloffPerVertex;
+		// Scratch for one stamp's "previous best" per ROI vertex; populated by
+		// PrepareStampInput and consumed by GateStampOutput. Persists across stamps
+		// and strokes so the allocation is reused.
+		TArray<double> PreStampScratch;
+	};
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -377,21 +469,49 @@ void FMeshVertexAttributePaintToolData::SetValue(int32 VertexIdx, float Value)
 {
 	if (!IsValid())
 	{
-		return; 
+		return;
 	}
-	
+
 	using namespace  UE::Geometry;
 	ToolDynamicMesh->EditMesh([this, VertexIdx, Value](FDynamicMesh3& InMesh)
 	{
-		FDynamicMeshWeightAttribute* ActiveWeightMap = InMesh.Attributes()->GetWeightLayer(AttributeIndex);	
+		FDynamicMeshWeightAttribute* ActiveWeightMap = InMesh.Attributes()->GetWeightLayer(AttributeIndex);
 		if (ActiveWeightEditChangeTracker)
 		{
 			ActiveWeightEditChangeTracker->SaveVertexOneRingTriangles(VertexIdx, true);
 		}
-			
+
 		if (VertexIdx != IndexConstants::InvalidID)
 		{
 			ActiveWeightMap->SetValue(VertexIdx, &Value);
+		}
+	});
+}
+
+void FMeshVertexAttributePaintToolData::SnapshotAllValues(TArray<float>& OutSnapshot) const
+{
+	OutSnapshot.Reset();
+	if (!IsValid())
+	{
+		return;
+	}
+
+	using namespace UE::Geometry;
+	ToolDynamicMesh->ProcessMesh([this, &OutSnapshot](const FDynamicMesh3& InMesh)
+	{
+		const FDynamicMeshWeightAttribute* ActiveWeightMap = InMesh.Attributes()->GetWeightLayer(AttributeIndex);
+		if (!ActiveWeightMap)
+		{
+			return;
+		}
+		const int32 MaxVID = InMesh.MaxVertexID();
+		OutSnapshot.SetNumZeroed(MaxVID);
+		for (int32 V = 0; V < MaxVID; ++V)
+		{
+			if (InMesh.IsVertex(V))
+			{
+				ActiveWeightMap->GetValue(V, &OutSnapshot[V]);
+			}
 		}
 	});
 }
@@ -401,6 +521,13 @@ void FMeshVertexAttributePaintToolData::SetValue(int32 VertexIdx, float Value)
 // Tool
 //
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+UMeshVertexAttributePaintToolBase::UMeshVertexAttributePaintToolBase()
+	: StrokeAccumulator(MakeShared<UE::MeshVertexAttributePaintToolBase::Private::FStrokeAccumulator>())
+{
+}
+
+UMeshVertexAttributePaintToolBase::~UMeshVertexAttributePaintToolBase() = default;
 
 UBaseDynamicMeshComponent* UMeshVertexAttributePaintToolBase::GetSculptMeshComponent()
 {
@@ -1419,6 +1546,7 @@ void UMeshVertexAttributePaintToolBase::OnBeginStroke(const FRay& WorldRay)
 	UseBrushOp->BeginStroke(GetSculptMesh(), LastStamp, VertexROI);
 
 	bFirstStampPending = true;
+	StrokeAccumulator->BeginStroke(VertexData);
 	// begin change here? or wait for first stamp?
 	BeginChange();
 }
@@ -1435,6 +1563,8 @@ void UMeshVertexAttributePaintToolBase::OnEndStroke()
 	GetActiveBrushOp()->EndStroke(GetSculptMesh(), LastStamp, VertexROI);
 
 	UpdatePreview(&TriangleROI, &VertexROI);
+
+	StrokeAccumulator->Reset();
 
 	// close change record
 	EndChange();
@@ -1456,6 +1586,7 @@ void UMeshVertexAttributePaintToolBase::OnCancelStroke()
 	{
 		UseBrushOp->CancelStroke();
 	}
+	StrokeAccumulator->Reset();
 	CancelChange();
 }
 
@@ -1650,17 +1781,41 @@ bool UMeshVertexAttributePaintToolBase::ApplyStamp(const FSculptBrushStamp& InSt
 
 	FDynamicMesh3* Mesh = GetSculptMesh();
 
+	// Disable expansion since it is still buggy and interfere with the Stroke Accumulator
+	// TODO : revisit this logic at later time
 	// expand ROI to include one-ring border vertices for smooth ops
-	if (WeightBrushOp->WantsBorderVerticesExpanded())
-	{
-		ExpandROIToBorderVertices();
-	}
+	//if (WeightBrushOp->WantsBorderVerticesExpanded())
+	//{
+	//	ExpandROIToBorderVertices();
+	//}
+
+	StrokeAccumulator->PrepareStampInput(VertexROI, ROIWeightValueBuffer);
 
 	WeightBrushOp->ApplyStampByVertices(Mesh, InStamp, VertexROI, ROIWeightValueBuffer);
 
-	bool bUpdated = SyncMeshWithWeightBuffer();
+	StrokeAccumulator->GateStampOutput(VertexROI, ROIWeightValueBuffer,
+		[this, &InStamp, Mesh](int32 V)
+		{
+			return ComputeStampFalloffAtVertex(InStamp, Mesh->GetVertex(V));
+		});
 
-	return bUpdated;
+	return SyncMeshWithWeightBuffer();
+}
+
+float UMeshVertexAttributePaintToolBase::ComputeStampFalloffAtVertex(const FSculptBrushStamp& Stamp, const FVector3d& VertexPos)
+{
+	// Delegate the entire "inside brush + falloff" computation to the brush op's own
+	// falloff function. Every falloff in StampFalloffs.h returns 0 at and beyond
+	// Stamp.Radius, so we get the radial cutoff for free and stay consistent with
+	// whatever the op uses to scale the stamp's effect. Doing our own radius pre-check
+	// would tie this code to a specific radius choice (Stamp.Radius vs the live
+	// GetCurrentBrushRadius() used by UpdateROI) and risk disagreeing with the op.
+	const TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
+	if (!UseBrushOp.IsValid() || !UseBrushOp->Falloff.IsValid())
+	{
+		return 1.0f;
+	}
+	return (float)UseBrushOp->Falloff->Evaluate(Stamp, VertexPos);
 }
 
 bool UMeshVertexAttributePaintToolBase::SyncMeshWithWeightBuffer()

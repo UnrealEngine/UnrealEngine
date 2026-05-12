@@ -44,6 +44,7 @@ class UMeshVertexAttributePaintToolBase;
 namespace UE::MeshVertexAttributePaintToolBase::Private
 {
 	class FMeshChange;
+	class FStrokeAccumulator;
 }
 
 namespace UE::MeshVertexAttributePaintToolBase
@@ -391,6 +392,11 @@ public:
 
 	void SetValue(int32 VertexIdx, float Value);
 
+	// Bulk-read every vertex's current value into OutSnapshot, sized to MaxVertexID.
+	// Holes (invalid vertex IDs) are written as 0. Performed in a single ProcessMesh
+	// call so the cost is one mesh lock plus one linear pass over the weight layer.
+	UE_API void SnapshotAllValues(TArray<float>& OutSnapshot) const;
+
 private:
 
 	TUniquePtr<UE::Geometry::FDynamicMeshChangeTracker> ActiveWeightEditChangeTracker;
@@ -409,6 +415,10 @@ UCLASS(MinimalAPI)
 class UMeshVertexAttributePaintToolBase : public UMeshSculptToolBase
 {
 	GENERATED_BODY()
+public:
+	UE_API UMeshVertexAttributePaintToolBase();
+	UE_API virtual ~UMeshVertexAttributePaintToolBase();
+
 protected:
 	UE_API virtual bool SetupToolMesh(FDynamicMesh3& InOutToolMesh, int32& OutInitialAttributeIndex);
 	UE_API virtual void CommitToolMesh(FDynamicMesh3& InToolMesh);
@@ -631,6 +641,13 @@ protected:
 
 	UE_API bool UpdateStampPosition(const FRay& WorldRay);
 	UE_API bool ApplyStamp(const FSculptBrushStamp& InStamp);
+
+	// Per-vertex stroke bookkeeping (pimpl). Holds pre-stroke values, per-vertex max
+	// falloff, and best-result-so-far so each vertex receives at most one stamp's
+	// effect per stroke regardless of brush mode.
+	TSharedRef<UE::MeshVertexAttributePaintToolBase::Private::FStrokeAccumulator> StrokeAccumulator;
+
+	UE_API float ComputeStampFalloffAtVertex(const FSculptBrushStamp& Stamp, const FVector3d& VertexPos);
 
 	UE::Geometry::FDynamicMeshOctree3 Octree;
 	UE_API void FullUpdateOctree();
