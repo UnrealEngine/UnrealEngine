@@ -214,10 +214,9 @@ void FSamplingProfiler::ForceSampleCurrentContext()
 
 void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame, VTask* Task)
 {
-	if (PC == &StopInterpreterSentry || Frame == VFrame::GlobalEmptyFrame.Get())
+	if (PC == &StopInterpreterSentry)
 	{
-		// Top-level task wrap-up: State.Frame is GlobalEmptyFrame and the only native frame is the EnterVM
-		// root with Callee=null, which would produce an empty callstack. Drop the sample.
+		// State.Frame is GlobalEmptyFrame here (top-level task wrap-up); produces an empty callstack.
 		return;
 	}
 
@@ -231,8 +230,7 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame, 
 			}
 		},
 		[&Callstack](const FNativeFrame* NativeFrame) {
-			if (const VNativeProcedure* Callee = NativeFrame->Callee;
-				Callee && Callee->Name && !Callee->Name->AsStringView().IsEmpty())
+			if (const VNativeProcedure* Callee = NativeFrame->Callee)
 			{
 				Callstack.Add(Callee->Name);
 			}
