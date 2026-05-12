@@ -1676,8 +1676,9 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		
 		Section.AddEntry(UE::Sequencer::MakeKeyGroupMenuEntry_ToolMenus(WeakSequencer));
 		Section.AddEntry(UE::Sequencer::MakeAutoKeyMenuEntry(Sequencer));
-		if (const TOptional<FToolMenuEntry> AllowEditsEntry = UE::Sequencer::MakeAllowEditsModeMenuEntry(Sequencer))
+		if (TOptional<FToolMenuEntry> AllowEditsEntry = UE::Sequencer::MakeAllowEditsModeMenuEntry(Sequencer))
 		{
+			AllowEditsEntry->Visibility = FullViewVisibility;
 			Section.AddEntry(*AllowEditsEntry);
 		}
 		
