@@ -10,6 +10,8 @@
 class UParticleSystem;
 class USkeletalMeshComponent;
 
+#define UE_API CASCADERUNTIME_API
+
 // Timed Particle Effect Notify
 // Allows a looping particle effect to be played in an animation that will activate
 // at the beginning of the notify and deactivate at the end.
@@ -54,16 +56,18 @@ class UAnimNotifyState_TimedParticleEffect : public UAnimNotifyState
 #endif
 
 #if WITH_EDITOR
-	ENGINE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 #endif
 	
-	ENGINE_API virtual void NotifyBegin(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
-	ENGINE_API virtual void NotifyTick(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
-	ENGINE_API virtual void NotifyEnd(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, const FAnimNotifyEventReference& EventReference) override;
+	UE_API virtual void NotifyBegin(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
+	UE_API virtual void NotifyTick(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
+	UE_API virtual void NotifyEnd(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, const FAnimNotifyEventReference& EventReference) override;
 
 	// Overridden from UAnimNotifyState to provide custom notify name.
-	ENGINE_API FString GetNotifyName_Implementation() const override;
+	UE_API FString GetNotifyName_Implementation() const override;
 
 protected:
-	ENGINE_API bool ValidateParameters(USkeletalMeshComponent* MeshComp);
+	UE_API bool ValidateParameters(USkeletalMeshComponent* MeshComp);
 };
+
+#undef UE_API

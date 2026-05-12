@@ -4,6 +4,7 @@
 #include "Particles/ParticleSystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ParticleHelper.h"
+#include "CascadeFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Animation/AnimSequenceBase.h"
 #include "UObject/UnrealType.h"
@@ -105,7 +106,7 @@ UParticleSystemComponent* UAnimNotify_PlayParticleEffect::SpawnParticleSystem(cl
 
 		if (Attached)
 		{
-			ReturnComp = UGameplayStatics::SpawnEmitterAttached(PSTemplate, MeshComp, SocketName, LocationOffset, RotationOffset, Scale);
+			ReturnComp = UCascadeFunctionLibrary::SpawnEmitterAttached(PSTemplate, MeshComp, SocketName, LocationOffset, RotationOffset, Scale);
 		}
 		else
 		{
@@ -114,7 +115,7 @@ UParticleSystemComponent* UAnimNotify_PlayParticleEffect::SpawnParticleSystem(cl
 			SpawnTransform.SetLocation(MeshTransform.TransformPosition(LocationOffset));
 			SpawnTransform.SetRotation(MeshTransform.GetRotation() * RotationOffsetQuat);
 			SpawnTransform.SetScale3D(Scale);
-			ReturnComp = UGameplayStatics::SpawnEmitterAtLocation(MeshComp->GetWorld(), PSTemplate, SpawnTransform);
+			ReturnComp = UCascadeFunctionLibrary::SpawnEmitterAtLocation(MeshComp->GetWorld(), PSTemplate, SpawnTransform);
 		}
 	}
 	else

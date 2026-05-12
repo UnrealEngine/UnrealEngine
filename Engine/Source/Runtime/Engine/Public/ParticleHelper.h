@@ -35,7 +35,7 @@ struct FStaticMeshLODResources;
 struct FGlobalDynamicIndexBufferAllocation;
 struct FGlobalDynamicVertexBufferAllocation;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogParticles, Log, All);
+ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogParticles, Log, All);
 
 /** Detail mode for scene component rendering. */
 UENUM()
@@ -816,7 +816,7 @@ struct FAnimTrailTypeDataPayload : public FTrailsBaseTypeDataPayload
 	FVector3f Direction;
 	//Tangent of the curve.
 	FVector3f Tangent;
-	//Half length between the sockets. First vertex = Location - Dir * Length; Second vertex = Location + Dir * Lenght
+	//Half length between the sockets. First vertex = Location - Dir * Length; Second vertex = Location + Dir * Length
 	float Length;
 	/** Parameter of this knot on the spline*/
 	float InterpolationParameter;

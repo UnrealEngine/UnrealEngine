@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #pragma once
 
 #include "CoreMinimal.h"
@@ -13,6 +12,8 @@ class UParticleSystem;
 class USkeletalMeshComponent;
 class UParticleSystemComponent;
 
+#define UE_API CASCADERUNTIME_API
+
 UCLASS(const, hidecategories=Object, collapsecategories, meta=(DisplayName="Play Particle Effect"), MinimalAPI)
 class UAnimNotify_PlayParticleEffect : public UAnimNotify
 {
@@ -20,21 +21,21 @@ class UAnimNotify_PlayParticleEffect : public UAnimNotify
 
 public:
 
-	ENGINE_API UAnimNotify_PlayParticleEffect();
+	UE_API UAnimNotify_PlayParticleEffect();
 
 	// Begin UObject interface
-	ENGINE_API virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	ENGINE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// End UObject interface
 
 	// Begin UAnimNotify interface
-	ENGINE_API virtual FString GetNotifyName_Implementation() const override;
+	UE_API virtual FString GetNotifyName_Implementation() const override;
 
-	ENGINE_API virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
+	UE_API virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 #if WITH_EDITOR
-	ENGINE_API virtual void ValidateAssociatedAssets() override;
+	UE_API virtual void ValidateAssociatedAssets() override;
 #endif
 	// End UAnimNotify interface
 
@@ -60,7 +61,7 @@ private:
 
 protected:
 	// Spawns the ParticleSystemComponent. Called from Notify.
-	ENGINE_API virtual UParticleSystemComponent* SpawnParticleSystem(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation);
+	UE_API virtual UParticleSystemComponent* SpawnParticleSystem(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation);
 
 public:
 
@@ -72,3 +73,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AnimNotify")
 	FName SocketName;
 };
+
+#undef UE_API

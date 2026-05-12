@@ -24,6 +24,9 @@ namespace UnrealBuildTool.Rules
 				}
 				);
 
+			// Cascade support for gameplay cue notifies.
+			PrivateDependencyModuleNames.Add("CascadeRuntime");
+
 			// Niagara support for gameplay cue notifies.
 			{
 				PrivateDependencyModuleNames.Add("Niagara");
