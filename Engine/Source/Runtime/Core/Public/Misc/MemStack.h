@@ -233,7 +233,7 @@ private:
 	int32 NumMarks = 0;
 
 	/** The page size to use when allocating. */
-	EPageSize PageSize = EPageSize::Small;
+	EPageSize PageSize;
 
 protected:
 	bool bShouldEnforceAllocMarks = false;
