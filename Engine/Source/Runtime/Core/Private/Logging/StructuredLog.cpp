@@ -15,6 +15,8 @@
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "CoreGlobals.h"
+#include "HAL/LowLevelMemTracker.h"
+#include "HAL/PlatformMallocCrash.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/PlatformTime.h"
 #include "Internationalization/Text.h"
@@ -27,15 +29,19 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryValue.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/VarInt.h"
+#include "Stats/Stats.h"
 #include "String/LexFromString.h"
 #include "String/Numeric.h"
 #include "String/Split.h"
 #include "Templates/Function.h"
 #include <cstdarg>
+
+CSV_DECLARE_CATEGORY_EXTERN(FMsgLogf);
 
 void StaticFailDebug (const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Message);
 void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs);
@@ -1413,6 +1419,8 @@ inline static FLogRecord CreateLogRecord(const FLogCategoryBase& Category, const
 
 inline static void DispatchLogRecord(const FLogRecord& Record)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FMsgLogf);
+
 	FOutputDevice* OutputDevice = nullptr;
 	switch (Record.GetVerbosity())
 	{
@@ -1426,6 +1434,14 @@ inline static void DispatchLogRecord(const FLogRecord& Record)
 		break;
 	}
 	(OutputDevice ? OutputDevice : GLog)->SerializeRecord(Record);
+
+#if CSV_PROFILER_STATS
+	// Only update the CSV stat if we're not crashing, otherwise things can get messy
+	if (LIKELY(!FPlatformMallocCrash::IsActive()))
+	{
+		CSV_CUSTOM_STAT(FMsgLogf, FMsgLogfCount, 1, ECsvCustomStatOp::Accumulate);
+	}
+#endif
 }
 
 #if !NO_LOGGING
