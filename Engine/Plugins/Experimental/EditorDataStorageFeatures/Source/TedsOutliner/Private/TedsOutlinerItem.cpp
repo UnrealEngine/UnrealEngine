@@ -33,7 +33,13 @@ FTedsOutlinerTreeItem::FTedsOutlinerTreeItem(const DataStorage::RowHandle& InRow
 {
 	if (const TSharedPtr<const FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
 	{
-		Flags.bIsExpanded = TedsOutlinerImplPin->GetExpansionStateBridge().GetExpansionState(RowHandle);
+		const FTedsOutlinerExpansionStateBridge& Bridge = TedsOutlinerImplPin->GetExpansionStateBridge();
+		
+		if (Bridge.GetExpansionState.IsSet())
+		{
+			Flags.bIsExpanded = Bridge.GetExpansionState(RowHandle);
+		}
+	
 	}
 }
 
@@ -150,7 +156,12 @@ void FTedsOutlinerTreeItem::OnExpansionChanged()
 {
 	if (TSharedPtr<const FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
 	{
-		TedsOutlinerImplPin->GetExpansionStateBridge().SetExpansionState(RowHandle, Flags.bIsExpanded);
+		const FTedsOutlinerExpansionStateBridge& Bridge = TedsOutlinerImplPin->GetExpansionStateBridge();
+		
+		if (Bridge.SetExpansionState.IsSet())
+		{
+			Bridge.SetExpansionState(RowHandle, Flags.bIsExpanded);
+		}
 	}
 }
 
