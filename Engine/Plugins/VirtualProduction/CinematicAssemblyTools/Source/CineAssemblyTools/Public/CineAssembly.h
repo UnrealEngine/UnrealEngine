@@ -16,41 +16,41 @@ class UMovieSceneSubSection;
 /** 
  * Defines an additional asset that should be created alongside an assembly. These definitions are configured by the Schema.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FAssemblyAssociatedAssetDesc
 {
 	GENERATED_BODY()
 
 	/** The class of asset to create */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
 	TSoftClassPtr<UObject> AssetClass;
 
 	/** The template name for the associated asset */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
 	FTemplateString AssetName;
 
 	/** The path relative to the assembly root where this asset should be created */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
 	FTemplateString RelativePath;
 
 	/** Template asset that will be duplicated when creating an asset for this descriptor. If null, a new asset of type AssetClass will be created. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
 	TSoftObjectPtr<UObject> TemplateAsset;
 
 	/** Reference to the asset created from this definition (populated after the asset is created) */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
 	TSoftObjectPtr<UObject> CreatedAsset;
 
 	/** Stable identifier for this definition */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
 	FGuid AssetID;
 
 	/** Semantic label for identifying this associated asset */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Cine Assembly Tools")
 	FName Label;
 
 	/** If true, the CineAssembly factory will create an asset for this descriptor. If false, it is skipped. */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Cine Assembly Tools")
 	bool bShouldCreate = true;
 };
 

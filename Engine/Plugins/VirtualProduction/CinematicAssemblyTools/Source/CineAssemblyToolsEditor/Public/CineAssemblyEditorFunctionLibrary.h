@@ -213,6 +213,87 @@ public:
 		UCineAssemblySchema* Schema,
 		ESubAssemblyTrackType TrackType = ESubAssemblyTrackType::SubsequenceTrack,
 		UMovieSceneSequence* Sequence = nullptr);
+
+	/**
+	 * Adds a new Associated Asset descriptor to a Schema's template sequence.
+	 * When an Assembly is created from this Schema, the CineAssembly factory will create an asset of the specified class at the specified relative path, and include it in the Assembly's asset tree.
+	 *
+	 * @param Schema          The schema whose template sequence will be modified
+	 * @param AssetClass      The class of asset to create alongside each assembly
+	 * @param AssetName       Optional template name for the asset. If empty, the factory's default asset name is used.
+	 * @param Label           Optional semantic label. If empty, a unique label is auto-assigned from the asset's display name.
+	 * @param RelativePath    Optional path, relative to the assembly root, where the asset should be created
+	 * @param TemplateAsset   Optional template asset to duplicate when the factory creates this descriptor's asset. If null, a new asset of AssetClass is created instead.
+	 *
+	 * @return The stable AssetID for the new descriptor. The AssetID will be invalid if the operation failed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (ScriptMethod))
+	static UE_API FGuid AddAssociatedAsset(
+		UCineAssemblySchema* Schema,
+		TSubclassOf<UObject> AssetClass,
+		const FString& AssetName = FString(),
+		FName Label = NAME_None,
+		const FString& RelativePath = FString(),
+		UObject* TemplateAsset = nullptr);
+
+	/** Removes an Associated Asset descriptor from a Schema's template sequence by AssetID. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (ScriptMethod))
+	static UE_API void RemoveAssociatedAsset(UCineAssemblySchema* Schema, FGuid AssetID);
+
+	/** Finds an Associated Asset descriptor on a Schema's template sequence by AssetID. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Asset", meta = (ScriptMethod = "GetAssociatedAsset"))
+	static UE_API FAssemblyAssociatedAssetDesc GetSchemaAssociatedAsset(UCineAssemblySchema* Schema, FGuid AssetID);
+
+	/** Finds an Associated Asset descriptor on an Assembly by AssetID */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Asset", meta = (ScriptMethod = "GetAssociatedAsset"))
+	static UE_API FAssemblyAssociatedAssetDesc GetAssemblyAssociatedAsset(UCineAssembly* Assembly, FGuid AssetID);
+
+	/** Sets the AssetClass of the Associated Asset descriptor matching the AssetID in the Schema's template sequence. Schema-only because AssetClass is a structural property shared across all assemblies. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (ScriptMethod))
+	static UE_API void SetAssociatedAssetClass(UCineAssemblySchema* Schema, FGuid AssetID, TSubclassOf<UObject> NewAssetClass);
+
+	/** Sets the RelativePath of the Associated Asset descriptor matching the AssetID in the Schema's template sequence. Schema-only because RelativePath is a structural property shared across all assemblies. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (ScriptMethod))
+	static UE_API void SetAssociatedAssetRelativePath(UCineAssemblySchema* Schema, FGuid AssetID, const FString& NewRelativePath);
+
+	/** 
+	 * Sets the TemplateAsset of the Associated Asset descriptor matching the AssetID in the Schema's template sequence. Schema-only because TemplateAsset is a structural property shared across all assemblies.
+	 * Note: Operation will fail if the input TemplateAsset does not match the existing AssetClass filter of the Associated Asset descriptor.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (ScriptMethod))
+	static UE_API void SetAssociatedAssetTemplate(UCineAssemblySchema* Schema, FGuid AssetID, UObject* NewTemplateAsset);
+
+	/** Sets the AssetName of the Associated Asset descriptor matching the AssetID in the Schema's template sequence. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Set Associated Asset Name", meta = (ScriptMethod = "SetAssociatedAssetName"))
+	static UE_API void SetSchemaAssociatedAssetName(UCineAssemblySchema* Schema, FGuid AssetID, const FString& NewAssetName);
+
+	/** Sets the Label of the Associated Asset descriptor matching the AssetID in the Schema's template sequence. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Set Associated Asset Label", meta = (ScriptMethod = "SetAssociatedAssetLabel"))
+	static UE_API void SetSchemaAssociatedAssetLabel(UCineAssemblySchema* Schema, FGuid AssetID, FName NewLabel);
+
+	/**
+	 * Sets the AssetName of the Associated Asset descriptor matching the AssetID in the Assembly.
+	 * Note: Operation will fail if descriptor's asset has already been created.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Set Associated Asset Name", meta = (ScriptMethod = "SetAssociatedAssetName"))
+	static UE_API void SetAssemblyAssociatedAssetName(UCineAssembly* Assembly, FGuid AssetID, const FString& NewAssetName);
+
+	/** Sets the Label of the Associated Asset descriptor matching the AssetID in the Assembly. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Set Associated Asset Label", meta = (ScriptMethod = "SetAssociatedAssetLabel"))
+	static UE_API void SetAssemblyAssociatedAssetLabel(UCineAssembly* Assembly, FGuid AssetID, FName NewLabel);
+
+	/**
+	 * Sets the bShouldCreate flag of the Associated Asset descriptor matching the AssetID in the Assembly.
+	 * Note: This operation has no effect if the descriptor's asset has already been created.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Set Associated Asset Should Create", meta = (ScriptMethod = "SetAssociatedAssetShouldCreate"))
+	static UE_API void SetAssemblyAssociatedAssetShouldCreate(UCineAssembly* Assembly, FGuid AssetID, bool bShouldCreate);
+
+	/** Get the default asset name for a new Associated Asset of the given class */
+	static UE_API FString GetDefaultAssetNameForClass(const UClass* AssetClass);
+
+	/** Get the default unique Label for a new Associated Asset of the given class on the given Schema */
+	static UE_API FName MakeDefaultAssociatedAssetLabel(const UCineAssemblySchema* Schema, const UClass* AssetClass);
 };
 
 #undef UE_API

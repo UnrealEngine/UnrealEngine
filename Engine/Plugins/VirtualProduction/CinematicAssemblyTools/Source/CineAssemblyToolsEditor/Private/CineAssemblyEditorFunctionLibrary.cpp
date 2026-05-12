@@ -2,12 +2,18 @@
 
 #include "CineAssemblyEditorFunctionLibrary.h"
 
+#include "Algo/Find.h"
+#include "AssetDefinitionRegistry.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetToolsModule.h"
 #include "CineAssembly.h"
 #include "CineAssemblyFactory.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblySchemaFactory.h"
 #include "Editor.h"
 #include "FileHelpers.h"
+#include "IAssetTools.h"
 #include "Misc/PackageName.h"
 #include "MovieScene.h"
 #include "MovieSceneSubAssemblySection.h"
@@ -55,7 +61,6 @@ namespace UE::CineAssemblyTools::Private
 			return nullptr;
 		}
 
-		Schema->MarkPackageDirty();
 		return NewSection;
 	}
 
@@ -69,10 +74,50 @@ namespace UE::CineAssemblyTools::Private
 		}
 		return FPackageName::IsValidPath(OutPath);
 	}
+
+	/** Returns Schema->TemplateSequence after null-checking both, logging an error if either is null. */
+	UCineAssembly* GetTemplateSequence(const UCineAssemblySchema* Schema)
+	{
+		if (!Schema)
+		{
+			UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Schema is null");
+			return nullptr;
+		}
+		if (!Schema->TemplateSequence)
+		{
+			UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Schema '%ls' has no valid TemplateSequence", *Schema->GetName());
+			return nullptr;
+		}
+		return Schema->TemplateSequence;
+	}
+
+	/** Finds the AssociatedAsset descriptor with the given AssetID on the given Assembly. Logs and returns null on failure. Caller is responsible for calling Modify() before mutating the returned descriptor. */
+	FAssemblyAssociatedAssetDesc* FindAssociatedAsset(UCineAssembly* Assembly, const FGuid& AssetID)
+	{
+		if (!Assembly)
+		{
+			UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Associated Asset lookup failed because the Assembly is null");
+			return nullptr;
+		}
+
+		FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, AssetID, &FAssemblyAssociatedAssetDesc::AssetID);
+		if (!AssetDesc)
+		{
+			UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "No Associated Asset with ID '%ls' was found on '%ls'", *AssetID.ToString(), *Assembly->GetName());
+			return nullptr;
+		}
+
+		return AssetDesc;
+	}
 }
 
 void UCineAssemblyEditorFunctionLibrary::OpenAssembly(UCineAssembly* CineAssembly, bool bOpenAssociatedLevel, FCineAssemblyLevelSaveOptions SaveOptions)
 {
+	if (!CineAssembly)
+	{
+		return;
+	}
+
 	if (bOpenAssociatedLevel)
 	{
 		OpenAssociatedLevel(CineAssembly, SaveOptions);
@@ -383,4 +428,251 @@ UMovieSceneSubAssemblySection* UCineAssemblyEditorFunctionLibrary::AddSubAssembl
 		NewSection->SetSequence(Sequence);
 	}
 	return NewSection;
+}
+
+FString UCineAssemblyEditorFunctionLibrary::GetDefaultAssetNameForClass(const UClass* AssetClass)
+{
+	if (!AssetClass)
+	{
+		return FString();
+	}
+
+	const IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	for (UFactory* Factory : AssetTools.GetNewAssetFactories())
+	{
+		if (Factory->GetSupportedClass() == AssetClass)
+		{
+			const FString FactoryDefault = Factory->GetDefaultNewAssetName();
+			if (!FactoryDefault.IsEmpty())
+			{
+				return FactoryDefault;
+			}
+			break;
+		}
+	}
+
+	return FString::Printf(TEXT("New%s"), *AssetClass->GetName());
+}
+
+FName UCineAssemblyEditorFunctionLibrary::MakeDefaultAssociatedAssetLabel(const UCineAssemblySchema* Schema, const UClass* AssetClass)
+{
+	if (!Schema || !AssetClass)
+	{
+		return NAME_None;
+	}
+
+	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass);
+	const FText DisplayName = AssetDefinition ? AssetDefinition->GetAssetDisplayName() : AssetClass->GetDisplayNameText();
+	return Schema->MakeUniqueAssetLabel(DisplayName.ToString());
+}
+
+FGuid UCineAssemblyEditorFunctionLibrary::AddAssociatedAsset(UCineAssemblySchema* Schema, TSubclassOf<UObject> AssetClass, const FString& AssetName, FName Label, const FString& RelativePath, UObject* TemplateAsset)
+{
+	UCineAssembly* TemplateSequence = UE::CineAssemblyTools::Private::GetTemplateSequence(Schema);
+	if (!TemplateSequence)
+	{
+		return {};
+	}
+	if (!AssetClass)
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not add Associated Asset because the AssetClass is null");
+		return {};
+	}
+	if (TemplateAsset && !TemplateAsset->IsA(AssetClass))
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not add Associated Asset because the TemplateAsset '%ls' is not a '%ls'", *TemplateAsset->GetPathName(), *AssetClass->GetName());
+		return {};
+	}
+
+	FAssemblyAssociatedAssetDesc NewAssetDesc;
+	NewAssetDesc.AssetClass = AssetClass.Get();
+	NewAssetDesc.AssetID = FGuid::NewGuid();
+	NewAssetDesc.RelativePath.Template = RelativePath;
+	NewAssetDesc.TemplateAsset = TemplateAsset;
+	NewAssetDesc.AssetName.Template = AssetName.IsEmpty() ? GetDefaultAssetNameForClass(AssetClass) : AssetName;
+	NewAssetDesc.Label = Label.IsNone() ? MakeDefaultAssociatedAssetLabel(Schema, AssetClass) : Label;
+
+	TemplateSequence->Modify();
+	TemplateSequence->AssociatedAssets.Add(NewAssetDesc);
+
+	return NewAssetDesc.AssetID;
+}
+
+void UCineAssemblyEditorFunctionLibrary::RemoveAssociatedAsset(UCineAssemblySchema* Schema, FGuid AssetID)
+{
+	UCineAssembly* TemplateSequence = UE::CineAssemblyTools::Private::GetTemplateSequence(Schema);
+	if (!TemplateSequence)
+	{
+		return;
+	}
+
+	const int32 RemoveIndex = TemplateSequence->AssociatedAssets.IndexOfByPredicate([&AssetID](const FAssemblyAssociatedAssetDesc& Desc) { return Desc.AssetID == AssetID; });
+	if (RemoveIndex != INDEX_NONE)
+	{
+		TemplateSequence->Modify();
+		TemplateSequence->AssociatedAssets.RemoveAt(RemoveIndex);
+		TemplateSequence->ValidateMetadataLinks();
+	}
+}
+
+FAssemblyAssociatedAssetDesc UCineAssemblyEditorFunctionLibrary::GetSchemaAssociatedAsset(UCineAssemblySchema* Schema, FGuid AssetID)
+{
+	return GetAssemblyAssociatedAsset(Schema ? Schema->TemplateSequence : nullptr, AssetID);
+}
+
+FAssemblyAssociatedAssetDesc UCineAssemblyEditorFunctionLibrary::GetAssemblyAssociatedAsset(UCineAssembly* Assembly, FGuid AssetID)
+{
+	const FAssemblyAssociatedAssetDesc* AssetDesc = UE::CineAssemblyTools::Private::FindAssociatedAsset(Assembly, AssetID);
+	return AssetDesc ? *AssetDesc : FAssemblyAssociatedAssetDesc{};
+}
+
+void UCineAssemblyEditorFunctionLibrary::SetAssociatedAssetClass(UCineAssemblySchema* Schema, FGuid AssetID, TSubclassOf<UObject> NewAssetClass)
+{
+	using namespace UE::CineAssemblyTools::Private;
+	UCineAssembly* TemplateSequence = GetTemplateSequence(Schema);
+	if (!TemplateSequence)
+	{
+		return;
+	}
+	if (!NewAssetClass)
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Set Associated Asset Class failed because the NewAssetClass is null");
+		return;
+	}
+
+	FAssemblyAssociatedAssetDesc* AssetDesc = FindAssociatedAsset(TemplateSequence, AssetID);
+	if (!AssetDesc)
+	{
+		return;
+	}
+
+	TemplateSequence->Modify();
+	AssetDesc->AssetClass = NewAssetClass.Get();
+
+	// Clear the template asset if it is no longer compatible with the new asset class.
+	if (!AssetDesc->TemplateAsset.IsNull())
+	{
+		const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+		const FAssetData TemplateAssetData = AssetRegistry.GetAssetByObjectPath(AssetDesc->TemplateAsset.ToSoftObjectPath());
+		if (UClass* TemplateClass = TemplateAssetData.GetClass())
+		{
+			if (!TemplateClass->IsChildOf(NewAssetClass))
+			{
+				UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Warning, "Set Associated Asset Class cleared the TemplateAsset '%ls' on descriptor '%ls' because it is not a '%ls'", *AssetDesc->TemplateAsset.ToString(), *AssetID.ToString(), *NewAssetClass->GetName());
+				AssetDesc->TemplateAsset.Reset();
+			}
+		}
+	}
+}
+
+void UCineAssemblyEditorFunctionLibrary::SetAssociatedAssetRelativePath(UCineAssemblySchema* Schema, FGuid AssetID, const FString& NewRelativePath)
+{
+	UCineAssembly* TemplateSequence = UE::CineAssemblyTools::Private::GetTemplateSequence(Schema);
+	if (!TemplateSequence)
+	{
+		return;
+	}
+
+	FAssemblyAssociatedAssetDesc* AssetDesc = UE::CineAssemblyTools::Private::FindAssociatedAsset(TemplateSequence, AssetID);
+	if (!AssetDesc)
+	{
+		return;
+	}
+
+	TemplateSequence->Modify();
+	AssetDesc->RelativePath.Template = NewRelativePath;
+	AssetDesc->RelativePath.Resolved = FText();
+}
+
+void UCineAssemblyEditorFunctionLibrary::SetAssociatedAssetTemplate(UCineAssemblySchema* Schema, FGuid AssetID, UObject* NewTemplateAsset)
+{
+	UCineAssembly* TemplateSequence = UE::CineAssemblyTools::Private::GetTemplateSequence(Schema);
+	if (!TemplateSequence)
+	{
+		return;
+	}
+
+	FAssemblyAssociatedAssetDesc* AssetDesc = UE::CineAssemblyTools::Private::FindAssociatedAsset(TemplateSequence, AssetID);
+	if (!AssetDesc)
+	{
+		return;
+	}
+
+	if (NewTemplateAsset)
+	{
+		UClass* RequiredClass = AssetDesc->AssetClass.LoadSynchronous();
+		if (RequiredClass && !NewTemplateAsset->IsA(RequiredClass))
+		{
+			UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Set Associated Asset Template failed because the TemplateAsset '%ls' is not a '%ls'", *NewTemplateAsset->GetPathName(), *RequiredClass->GetName());
+			return;
+		}
+	}
+
+	TemplateSequence->Modify();
+	AssetDesc->TemplateAsset = NewTemplateAsset;
+}
+
+void UCineAssemblyEditorFunctionLibrary::SetSchemaAssociatedAssetName(UCineAssemblySchema* Schema, FGuid AssetID, const FString& NewAssetName)
+{
+	if (UCineAssembly* TemplateSequence = UE::CineAssemblyTools::Private::GetTemplateSequence(Schema))
+	{
+		SetAssemblyAssociatedAssetName(TemplateSequence, AssetID, NewAssetName);
+	}
+}
+
+void UCineAssemblyEditorFunctionLibrary::SetSchemaAssociatedAssetLabel(UCineAssemblySchema* Schema, FGuid AssetID, FName NewLabel)
+{
+	if (UCineAssembly* TemplateSequence = UE::CineAssemblyTools::Private::GetTemplateSequence(Schema))
+	{
+		SetAssemblyAssociatedAssetLabel(TemplateSequence, AssetID, NewLabel);
+	}
+}
+
+void UCineAssemblyEditorFunctionLibrary::SetAssemblyAssociatedAssetName(UCineAssembly* Assembly, FGuid AssetID, const FString& NewAssetName)
+{
+	FAssemblyAssociatedAssetDesc* AssetDesc = UE::CineAssemblyTools::Private::FindAssociatedAsset(Assembly, AssetID);
+	if (!AssetDesc)
+	{
+		return;
+	}
+
+	if (!AssetDesc->CreatedAsset.IsNull())
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Set Associated Asset Name failed because the asset for descriptor '%ls' has already been created at '%ls'; changing the name template would diverge from the on-disk asset", *AssetID.ToString(), *AssetDesc->CreatedAsset.ToString());
+		return;
+	}
+
+	Assembly->Modify();
+	AssetDesc->AssetName.Template = NewAssetName;
+	AssetDesc->AssetName.Resolved = FText();
+}
+
+void UCineAssemblyEditorFunctionLibrary::SetAssemblyAssociatedAssetLabel(UCineAssembly* Assembly, FGuid AssetID, FName NewLabel)
+{
+	FAssemblyAssociatedAssetDesc* AssetDesc = UE::CineAssemblyTools::Private::FindAssociatedAsset(Assembly, AssetID);
+	if (!AssetDesc)
+	{
+		return;
+	}
+
+	Assembly->Modify();
+	AssetDesc->Label = NewLabel;
+}
+
+void UCineAssemblyEditorFunctionLibrary::SetAssemblyAssociatedAssetShouldCreate(UCineAssembly* Assembly, FGuid AssetID, bool bShouldCreate)
+{
+	FAssemblyAssociatedAssetDesc* AssetDesc = UE::CineAssemblyTools::Private::FindAssociatedAsset(Assembly, AssetID);
+	if (!AssetDesc)
+	{
+		return;
+	}
+
+	if (!AssetDesc->CreatedAsset.IsNull())
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Set Associated Asset Should Create failed because the asset for descriptor '%ls' has already been created at '%ls'; the flag is meaningless after creation", *AssetID.ToString(), *AssetDesc->CreatedAsset.ToString());
+		return;
+	}
+
+	Assembly->Modify();
+	AssetDesc->bShouldCreate = bShouldCreate;
 }
