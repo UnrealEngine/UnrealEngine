@@ -5,7 +5,7 @@
 #include "RHIDefinitions.h"
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
-#include "LumenRadianceCacheInterpolation.h"
+#include "LumenRadianceCache.h"
 #include "BlueNoise.h"
 #include "HZB.h"
 
@@ -14,6 +14,7 @@ DECLARE_UNIFORM_BUFFER_STRUCT(FSceneTextureUniformParameters, ENGINE_API);
 class FSceneTextureParameters;
 struct FLumenSceneFrameTemporaries;
 class FLumenCardTracingParameters;
+extern TAutoConsoleVariable<int32> CVarLumenTranslucencyVolume;
 
 class FLumenTranslucencyGIVolume
 {
@@ -81,6 +82,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenTranslucencyLightingVolumeTraceSetupParamete
 	SHADER_PARAMETER(float, MaxTraceDistance)
 	SHADER_PARAMETER(float, VoxelTraceStartDistanceScale)
 	SHADER_PARAMETER(float, MaxRayIntensity)
+	SHADER_PARAMETER(uint32, RadianceCacheClipmapBias)
 END_SHADER_PARAMETER_STRUCT()
 
 namespace Lumen
@@ -104,4 +106,16 @@ extern void HardwareRayTraceTranslucencyVolume(
 namespace LumenTranslucencyVolumeRadianceCache
 {
 	extern LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs(const FViewInfo& View);
+	extern int32 GetClipmapBias();
+	extern bool ShareWithOpaque();
 };
+
+extern void MarkRadianceProbesUsedByTranslucencyVolume(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FLumenTranslucencyLightingVolumeParameters VolumeParameters,
+	const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters,
+	uint32 ClipmapBias,
+	ERDGPassFlags ComputePassFlags);
+
+extern FLumenTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View);

@@ -35,6 +35,7 @@
  */
 
 #ifdef MarkRadianceProbesUsedByTranslucencyVolumeCS
+
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
 void MarkRadianceProbesUsedByTranslucencyVolumeCS(
 	uint3 GroupId : SV_GroupID,
@@ -45,11 +46,22 @@ void MarkRadianceProbesUsedByTranslucencyVolumeCS(
 
 	if (all(GridCoordinate < TranslucencyGIGridSize))
 	{
-		float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, FROXEL_POS_OFFSET ? FrameJitterOffset.xyz : 0.0f);
+		float3 JitterOffset = 0;
+
+		// Hack - disable jittering when using the r.Lumen.TranslucencyVolume.ShareRadianceCacheWithOpaque path,
+		// Because LumenIrradianceFieldGather NumFramesToKeepCachedProbes is too short to avoid constantly respawning probes and eating up all the update budget
+		// This could cause skylight to leak in during interpolation
+		if (RadianceCacheClipmapBias == 0 && FROXEL_POS_OFFSET)
+		{
+			JitterOffset = FrameJitterOffset.xyz;
+		}
+
+		float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, JitterOffset);
 		uint ClipmapIndex = GetRadianceProbeClipmapForMark(TranslatedWorldPosition);
 
 		if (IsValidRadianceCacheClipmapForMark(ClipmapIndex) && IsFroxelVisible(GridCoordinate))
 		{
+			ClipmapIndex = min(ClipmapIndex + RadianceCacheClipmapBias, NumRadianceProbeClipmapsForMark - 1);
 			MarkPositionUsedInIndirectionTexture(TranslatedWorldPosition, ClipmapIndex);
 		}
 	}
@@ -100,8 +112,8 @@ void TranslucencyVolumeTraceVoxelsCS(
 			Coverage.bValid = false;
 
 #if PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
-			Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition, WorldConeDirection, .5f);
-				
+			Coverage = GetRadianceCacheCoverageWithClipmapBias(TranslatedWorldPosition, WorldConeDirection, RadianceCacheClipmapBias, .5f);
+
 			if (Coverage.bValid)
 			{
 				TraceDistance = min(TraceDistance, Coverage.MinTraceDistanceBeforeInterpolation);
@@ -126,18 +138,7 @@ void TranslucencyVolumeTraceVoxelsCS(
 				TraceHitDistance = TraceResult.OpaqueHitDistance;
 			}
 
-#if PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_FROXEL
-			if (true) // Froxel probes are always valid for the translucency volume froxels.
-			{
-				const float3 FroxelProbeRadiance = GetFroxelProbeLighting(VolumeFroxelProbeRadianceHitDistance, GridCoordinate, ProbeUV).rgb;
-			
-				// Lerp according to tracing coverage=1-transparency
-				TraceResult.Lighting += FroxelProbeRadiance * TraceResult.Transparency;
-			
-				TraceResult.Transparency = 0.0;
-			}
-			else
-#elif PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
+#if PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
 			if (Coverage.bValid)
 			{
 				SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency, TraceHitDistance);

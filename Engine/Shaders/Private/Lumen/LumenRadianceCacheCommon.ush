@@ -49,3 +49,21 @@ FRadianceCacheCoverage GetRadianceCacheCoverageWithUncertainCoverage(float3 Tran
 
 	return Coverage;
 }
+
+FRadianceCacheCoverage GetRadianceCacheCoverageWithClipmapBias(float3 TranslatedRayOrigin, float3 RayDirection, uint ClipmapBias, float ClipmapDitherRandom)
+{
+	FRadianceCacheCoverage Coverage = InitRadianceCacheCoverage();
+
+	Coverage.ClipmapIndex = GetRadianceProbeClipmap(TranslatedRayOrigin, ClipmapDitherRandom);
+
+	if (Coverage.ClipmapIndex < NumRadianceProbeClipmaps)
+	{
+		Coverage.ClipmapIndex = min(Coverage.ClipmapIndex + ClipmapBias, NumRadianceProbeClipmaps - 1);
+		Coverage.bValid = true;
+
+		float CellOcclusionDistance = GetRadianceProbeClipmapCellSize(Coverage.ClipmapIndex) * sqrt(3.0f);
+		Coverage.MinTraceDistanceBeforeInterpolation = GetRadianceProbeTMin(Coverage.ClipmapIndex) + CellOcclusionDistance;
+	}
+
+	return Coverage;
+}

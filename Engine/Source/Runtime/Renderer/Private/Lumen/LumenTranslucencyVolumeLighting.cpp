@@ -244,6 +244,20 @@ static TAutoConsoleVariable<float> CVarTranslucencyVolumeOffsetThresholdToAccept
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<int32> CVarLumenTranslucencyVolumeShareRadianceCacheWithOpaque(
+	TEXT("r.Lumen.TranslucencyVolume.ShareRadianceCacheWithOpaque"),
+	0,
+	TEXT("Whether to reuse the same Radiance Cache as the opaque final gather, instead of creating a new one just for translucency GI. Costs less but gives less control over probe spacing."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<int32> CVarLumenTranslucencyVolumeShareRadianceCacheWithOpaqueClipmapBias(
+	TEXT("r.Lumen.TranslucencyVolume.ShareRadianceCacheWithOpaque.ClipmapBias"),
+	3,
+	TEXT("Bias applied to the Radiance Cache clipmap that would have been used for opaque surfaces. This is needed to avoid overflowing the opaque Radiance Cache, since the Translucency Volume GI will mark everywhere inside the camera frustum, not just near surfaces."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 namespace LumenTranslucencyVolume
 {
 	float GetEndDistanceFromCamera(const FViewInfo& View)
@@ -317,6 +331,21 @@ namespace LumenTranslucencyVolumeRadianceCache
 		Parameters.NumFramesToKeepCachedProbes = 8;
 		return Parameters;
 	}
+
+	int32 GetClipmapBias()
+	{
+		if (CVarLumenTranslucencyVolumeShareRadianceCacheWithOpaque.GetValueOnRenderThread() > 0)
+		{
+			return CVarLumenTranslucencyVolumeShareRadianceCacheWithOpaqueClipmapBias.GetValueOnRenderThread();
+		}
+
+		return 0;
+	}
+
+	bool ShareWithOpaque()
+	{
+		return CVarLumenTranslucencyVolumeShareRadianceCacheWithOpaque.GetValueOnRenderThread() != 0;
+	}
 };
 
 const static uint32 MaxTranslucencyVolumeConeDirections = 64;
@@ -385,7 +414,6 @@ FVector TranslucencyVolumeTemporalRandom(uint32 FrameNumber)
 	return RandomOffsetValue;
 }
 
-
 class FMarkRadianceProbesUsedByTranslucencyVolumeCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FMarkRadianceProbesUsedByTranslucencyVolumeCS)
@@ -395,6 +423,7 @@ class FMarkRadianceProbesUsedByTranslucencyVolumeCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheMarkParameters, RadianceCacheMarkParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenTranslucencyLightingVolumeParameters, VolumeParameters)
+		SHADER_PARAMETER(uint32, RadianceCacheClipmapBias)
 	END_SHADER_PARAMETER_STRUCT()
 
 	using FPermutationDomain = TShaderPermutationDomain<>;
@@ -558,7 +587,7 @@ class FTranslucencyVolumeIntegrateCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FTranslucencyVolumeIntegrateCS, "/Engine/Private/Lumen/LumenTranslucencyVolumeLighting.usf", "TranslucencyVolumeIntegrateCS", SF_Compute);
 
-static FLumenTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+FLumenTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
 	const int32 TranslucencyFroxelGridPixelSize = FMath::Max(1, CVarTranslucencyFroxelGridPixelSize.GetValueOnRenderThread());
 	const FIntPoint GridSizeXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), TranslucencyFroxelGridPixelSize);
@@ -598,18 +627,19 @@ static FLumenTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeP
 	return Parameters;
 }
 
-static void MarkRadianceProbesUsedByTranslucencyVolume(
+void MarkRadianceProbesUsedByTranslucencyVolume(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FLumenTranslucencyLightingVolumeParameters VolumeParameters,
 	const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters,
+	uint32 ClipmapBias,
 	ERDGPassFlags ComputePassFlags)
 {
 	FMarkRadianceProbesUsedByTranslucencyVolumeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMarkRadianceProbesUsedByTranslucencyVolumeCS::FParameters>();
 	PassParameters->View = View.ViewUniformBuffer;
 	PassParameters->RadianceCacheMarkParameters = RadianceCacheMarkParameters;
-
 	PassParameters->VolumeParameters = VolumeParameters;
+	PassParameters->RadianceCacheClipmapBias = ClipmapBias;
 
 	auto ComputeShader = View.ShaderMap->GetShader<FMarkRadianceProbesUsedByTranslucencyVolumeCS>();
 
@@ -662,7 +692,7 @@ void TraceVoxelsTranslucencyVolume(
 	const int32 TranslucencyVolumeTracingOctahedronResolution= CVarTranslucencyVolumeTracingOctahedronResolution.GetValueOnRenderThread();
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("TraceGlobalSDFAndApplyRadianceCache %ux%u", TranslucencyVolumeTracingOctahedronResolution, TranslucencyVolumeTracingOctahedronResolution),
+		RDG_EVENT_NAME("%s %ux%u", bTraceFromVolume ? TEXT("TraceGlobalSDFAndInterpolateRadianceCache") : TEXT("InterpolateRadianceCache"), TranslucencyVolumeTracingOctahedronResolution, TranslucencyVolumeTracingOctahedronResolution),
 		ComputePassFlags,
 		ComputeShader,
 		PassParameters,
@@ -695,6 +725,7 @@ LumenRadianceCache::FUpdateInputs FDeferredShadingSceneRenderer::GetLumenTranslu
 					View,
 					VolumeParameters,
 					RadianceCacheMarkParameters,
+					0,
 					ComputePassFlags);
 			});
 	}
@@ -770,6 +801,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 				TraceSetupParameters.MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 				TraceSetupParameters.VoxelTraceStartDistanceScale = CVarTranslucencyVolumeVoxelTraceStartDistanceScale.GetValueOnRenderThread();
 				TraceSetupParameters.MaxRayIntensity = CVarTranslucencyVolumeMaxRayIntensity.GetValueOnRenderThread();
+				TraceSetupParameters.RadianceCacheClipmapBias = LumenTranslucencyVolumeRadianceCache::GetClipmapBias();
 			}
 
 			const FIntVector OctahedralAtlasSize(

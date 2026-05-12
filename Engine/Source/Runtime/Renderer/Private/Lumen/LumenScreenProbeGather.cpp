@@ -2090,16 +2090,6 @@ void HairStrandsMarkUsedProbes(
 
 DECLARE_GPU_STAT(LumenScreenProbeGather);
 
-namespace Lumen
-{
-	bool IsUsingDownsampledDepthAndNormal(const FViewInfo& View)
-	{
-		return GetFinalGatherMethod(*View.Family, View.GetShaderPlatform()) == ELumenFinalGatherMethod::IrradianceFieldGather
-			? LumenIrradianceFieldGather::IsUsingDownsampledDepthAndNormal(View)
-			: LumenScreenProbeGather::IsUsingDownsampledDepthAndNormal(View);
-	}
-}
-
 FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
@@ -2474,6 +2464,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		// Using !View.IsInstancedSceneView() to skip actual secondary stereo views only, View.ShouldRenderView() returns false for empty views as well
 		if (!ShouldUseStereoLumenOptimizations() || !View.IsInstancedSceneView())
 		{
+			const bool bTranslucencyVolumeShareRadianceCacheWithOpaque = LumenTranslucencyVolumeRadianceCache::ShareWithOpaque();
+
 			FMarkUsedRadianceCacheProbes GraphicsMarkUsedRadianceCacheProbesCallbacks;
 			FMarkUsedRadianceCacheProbes ComputeMarkUsedRadianceCacheProbesCallbacks;
 
@@ -2505,6 +2497,25 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 						RadianceCacheMarkParameters,
 						ComputePassFlags);
 				});
+
+			if (CVarLumenTranslucencyVolume.GetValueOnRenderThread() && bTranslucencyVolumeShareRadianceCacheWithOpaque)
+			{
+				const FLumenTranslucencyLightingVolumeParameters VolumeParameters = GetTranslucencyLightingVolumeParameters(GraphBuilder, View);
+
+				ComputeMarkUsedRadianceCacheProbesCallbacks.AddLambda([&SceneTextures, VolumeParameters, ComputePassFlags](
+					FRDGBuilder& GraphBuilder,
+					const FViewInfo& View,
+					const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters)
+					{
+						MarkRadianceProbesUsedByTranslucencyVolume(
+							GraphBuilder,
+							View,
+							VolumeParameters,
+							RadianceCacheMarkParameters,
+							LumenTranslucencyVolumeRadianceCache::GetClipmapBias(),
+							ComputePassFlags);
+					});
+			}
 
 			// Mark radiance caches for hair strands
 			if (HairStrands::HasViewHairStrandsData(View))
@@ -2559,6 +2570,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 				RadianceCacheParameters));
 
 			// Add the Translucency Volume radiance cache to the update so its dispatches can overlap
+			if (!bTranslucencyVolumeShareRadianceCacheWithOpaque)
 			{
 				LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = GetLumenTranslucencyGIVolumeRadianceCacheInputs(
 					GraphBuilder,
@@ -2585,6 +2597,11 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 				SceneTextures,
 				LumenCardRenderer.bPropagateGlobalLightingChange,
 				ComputePassFlags);
+
+			if (bTranslucencyVolumeShareRadianceCacheWithOpaque)
+			{
+				TranslucencyVolumeRadianceCacheParameters = RadianceCacheParameters;
+			}
 
 			if (Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily))
 			{

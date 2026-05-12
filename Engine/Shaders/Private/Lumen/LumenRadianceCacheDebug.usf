@@ -70,7 +70,7 @@ void RadianceCacheUpdateStatsCS(
 
 		Newline(Context);
 		Print(Context, TEXT(" Min New Probe Trace Cost:     "));
-		Print(Context, MinNewProbeTraceCost[0]);
+		Print(Context, MinNewProbeTraceCost[0], Select(MinNewProbeTraceCost[0] > GetProbeTraceCostBudget() / 2, FontRed, FontWhite));
 
 		Newline(Context);
 		Print(Context, TEXT(" Traced Probes:  "));
@@ -90,7 +90,8 @@ void RadianceCacheUpdateStatsCS(
 
 		Newline(Context);
 		Print(Context, TEXT("ProbesInAtlas "));
-		Print(Context, ProbeAllocator[0] - ProbeFreeListAllocator[0]);
+		uint NumProbesInAtlas = ProbeAllocator[0] - ProbeFreeListAllocator[0];
+		Print(Context, NumProbesInAtlas, Select(NumProbesInAtlas >= MaxNumProbes - 1, FontRed, FontWhite));
 
 		Newline(Context);
 		Print(Context, TEXT("Allocator "));

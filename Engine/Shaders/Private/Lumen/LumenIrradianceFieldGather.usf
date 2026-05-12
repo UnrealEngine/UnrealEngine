@@ -19,6 +19,35 @@
 #define THREADGROUP_SIZE 1
 #endif
 
+#ifdef DownsampleDepthAndNormalCS
+
+RWTexture2D<float> RWDownsampledSceneDepth;
+RWTexture2D<UNORM float3> RWDownsampledNormal;
+uint DownsampleFactor;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void DownsampleDepthAndNormalCS(
+	uint2 GroupId : SV_GroupID,
+	uint2 GroupThreadId : SV_GroupThreadID,
+	uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	uint2 SvPosition = DispatchThreadId * DownsampleFactor + View.ViewRectMinAndSize.xy + GetDownsampledCoordJitter(DispatchThreadId, DownsampleFactor);
+	float2 ScreenUV = (SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
+	uint2 WriteCoord = DispatchThreadId + IntegrateViewMin;
+
+	if (and(all(WriteCoord.xy >= IntegrateViewMin), all(WriteCoord.xy < IntegrateViewMin + IntegrateViewSize)))
+	{
+		FLumenMaterialData Material = ReadMaterialData(SvPosition, ScreenUV);
+
+		RWDownsampledSceneDepth[WriteCoord] = Material.IsValid() ? Material.SceneDepth : -1.0f;
+		RWDownsampledNormal[WriteCoord] = EncodeNormal(Material.WorldNormalForPositionBias);
+	}
+}
+
+#endif
+
+#ifdef MarkProbesUsedByGBufferCS
+
 uint MarkProbesDownsampleFactor;
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
@@ -55,6 +84,10 @@ void MarkProbesUsedByGBufferCS(
 		}
 	}
 }
+
+#endif
+
+#ifdef InterpolateIrradianceProbesToPixelsCS
 
 RWTexture2DArray<float3> RWDiffuseIndirect;
 RWTexture2DArray<float3> RWRoughSpecularIndirect;
@@ -113,3 +146,5 @@ void InterpolateIrradianceProbesToPixelsCS(
 		}
 	}
 }
+
+#endif
