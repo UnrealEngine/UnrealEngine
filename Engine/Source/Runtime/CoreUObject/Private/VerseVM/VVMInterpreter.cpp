@@ -1365,6 +1365,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 			// Detach the task from the stack.
 			SuspendedTask->SetYieldPCTransactionally(&StopInterpreterSentry);
+			SuspendedTask->YieldFrame.SetTransactionally(Context, VFrame::GlobalEmptyFrame.Get());
 			SuspendedTask->YieldTask.ResetTransactionally();
 
 			if (SuspendedTask == OutermostTask)
@@ -5424,7 +5425,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 		VProcedure& Procedure = Callee.Procedure.Get().StaticCast<VProcedure>();
 		VFrame& Frame = MakeFrameForCallee(
-			Context, nullptr, nullptr, VValue{}, Procedure, Callee.Self.Follow(), Callee.ParentScope.Get(),
+			Context, /*CallerPC*/ nullptr, /*CallerFrame*/ nullptr, /*ReturnSlot*/ VValue{}, Procedure, Callee.Self.Follow(), Callee.ParentScope.Get(),
 			[&](uint32 Arg) { return GetOperand(Arguments[Arg]); });
 
 		Task = &VTask::New(Context, NextPC, State.Frame, Task, Parent, &Frame);
@@ -5527,12 +5528,20 @@ class AUTORTFM_DISABLE FInterpreter
 		Task->RemoveFromTaskGroup(Context);
 		Task->DetachTransactionally(Context);
 
-		// This task may be resumed to run unblocked suspensions, but nothing remains to run after them.
-		Task->SetResumePCTransactionally(&StopInterpreterSentry);
-		Task->ResumeFrame.SetTransactionally(Context, State.Frame);
+		VTask* CompletedTask = Task;
 
-		UPDATE_EXECUTION_STATE(Task->YieldPC, Task->YieldFrame.Get());
-		Task = Task->YieldTask.Get();
+		// This task may be resumed to run unblocked suspensions, but nothing remains to run after them.
+		CompletedTask->SetResumePCTransactionally(&StopInterpreterSentry);
+		CompletedTask->ResumeFrame.SetTransactionally(Context, State.Frame);
+
+		// Switch back to the task that started or resumed this one.
+		UPDATE_EXECUTION_STATE(CompletedTask->YieldPC, CompletedTask->YieldFrame.Get());
+		Task = CompletedTask->YieldTask.Get();
+
+		// Detach the task from the stack.
+		CompletedTask->SetYieldPCTransactionally(&StopInterpreterSentry);
+		CompletedTask->YieldFrame.SetTransactionally(Context, *VFrame::GlobalEmptyFrame);
+		CompletedTask->YieldTask.ResetTransactionally();
 
 		auto ResumeAwaiter = [&](VTask* Awaiter) {
 			Awaiter->SetYieldPCTransactionally(NextPC);
@@ -6344,6 +6353,8 @@ public:
 			UE_LOGF(LogVerseVM, Display, "Resuming:");
 		}
 
+		checkSlow(Task.YieldFrame == VFrame::GlobalEmptyFrame.Get());
+		checkSlow(Task.YieldTask == nullptr);
 		Task.Resume(Context);
 		if (AwaitPC)
 		{
