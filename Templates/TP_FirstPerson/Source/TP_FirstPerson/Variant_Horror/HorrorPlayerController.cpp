@@ -20,25 +20,6 @@ AHorrorPlayerController::AHorrorPlayerController()
 void AHorrorPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
-
-	// only spawn touch controls on local player controllers
-	if (IsLocalPlayerController() && ShouldUseTouchControls())
-	{
-		// spawn the mobile controls widget
-		MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
-
-		if (MobileControlsWidget)
-		{
-			// add the controls to the player screen
-			MobileControlsWidget->AddToPlayerScreen(0);
-
-		} else {
-
-			UE_LOG(LogTP_FirstPerson, Error, TEXT("Could not spawn mobile controls widget."));
-
-		}
-
-	}
 }
 
 void AHorrorPlayerController::OnPossess(APawn* aPawn)
@@ -55,7 +36,7 @@ void AHorrorPlayerController::OnPossess(APawn* aPawn)
 			if (!HorrorUI)
 			{
 				HorrorUI = CreateWidget<UHorrorUI>(this, HorrorUIClass);
-				HorrorUI->AddToViewport(0);
+				HorrorUI->AddToPlayerScreen(0);
 			}
 
 			HorrorUI->SetupCharacter(HorrorCharacter);
@@ -88,7 +69,25 @@ void AHorrorPlayerController::SetupInputComponent()
 				}
 			}
 		}
-	}	
+
+		if (ShouldUseTouchControls())
+		{
+			// spawn the mobile controls widget
+			MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
+
+			if (MobileControlsWidget)
+			{
+				// add the controls to the player screen
+				MobileControlsWidget->AddToPlayerScreen(0);
+
+			} else {
+
+				UE_LOG(LogTP_FirstPerson, Error, TEXT("Could not spawn mobile controls widget."));
+
+			}
+
+		}
+	}
 }
 
 bool AHorrorPlayerController::ShouldUseTouchControls() const
