@@ -10,6 +10,7 @@
 #include "PlainPropsInternalPrivateMemberPtr.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraph/EdGraphPinInternal.h"
 #if WITH_EDITOR
 #include "K2Node_EditablePinBase.h"
 #endif
@@ -123,7 +124,7 @@ void UEdGraphNodeBinding::LoadPinArray(UEdGraphNode& Dst, FStructRangeLoadView S
 		LoadStruct(Pin, SrcIt);
 		Dst.Pins.Add(Pin);
 #if PP_OVERRIDE_OBJECT_LOADING
-		UEdGraphPin::ResolveReferencesToPin(Pin, /*bStrictValidation*/ true);
+		::UE::Private::EdGraphPinHelpers::ResolveReferencesToPin(Pin);
 #endif
 	}
 }
@@ -208,8 +209,9 @@ void UEdGraphPinBinding::Save(FMemberBuilder& Dst, const UEdGraphPin& Src, const
 	Dst.Add(MemberIds[M::bDefaultValueIsIgnored], (bool)Src.bDefaultValueIsIgnored);
 	Dst.Add(MemberIds[M::bAdvancedView], (bool)Src.bAdvancedView);
 	Dst.Add(MemberIds[M::bOrphanedPin], (bool)Src.bOrphanedPin);
-	Dst.Add(MemberIds[M::bHasSnappedChild], Src.HasSnappedChild());
-	Dst.Add(MemberIds[M::bHasSnappedParent], Src.HasSnappedParent());
+	// Todo: Save the private bit field members bHasSnappedChild and bHasSnappedParent 
+	// Dst.Add(MemberIds[M::bHasSnappedChild], (bool)Src.bHasSnappedChild);
+	// Dst.Add(MemberIds[M::bHasSnappedParent], (bool)Src.bHasSnappedParent);
 #endif
 #endif
 }
@@ -242,8 +244,9 @@ void UEdGraphPinBinding::Load(UEdGraphPin& Dst, FStructLoadView Src, ECustomLoad
 	Dst.bDefaultValueIsIgnored = Members.GrabLeaf().AsBool();
 	Dst.bAdvancedView = Members.GrabLeaf().AsBool();
 	Dst.bOrphanedPin = Members.GrabLeaf().AsBool();
-	Dst.SetHasSnappedChild(Members.GrabLeaf().AsBool());
-	Dst.SetHasSnappedParent(Members.GrabLeaf().AsBool());
+	// Todo: Load the private bit field members bHasSnappedChild and bHasSnappedParent 
+	// Dst.SetHasSnappedChild(Members.GrabLeaf().AsBool());
+	// Dst.SetHasSnappedParent(Members.GrabLeaf().AsBool());
 #endif
 #endif
 }
@@ -286,7 +289,7 @@ void UEdGraphPinBinding::LoadPinReference(UEdGraphPin& RequestingPin, UEdGraphPi
 	{
 		checkf(!PinRef, TEXT("Interesting. The Pin already has a value when the loaded ref resolve is deferred."));
 #if PP_OVERRIDE_OBJECT_LOADING
-		UEdGraphPin::AddUnresolvedPin(RequestingPin, Temp.*_OwningNode, Temp.*_PinId, ResolveType, ArrayIdx);
+		::UE::Private::EdGraphPinHelpers::AddUnresolvedPin(RequestingPin, Temp.*_OwningNode, Temp.*_PinId, ResolveType, ArrayIdx);
 #endif
 	}
 }

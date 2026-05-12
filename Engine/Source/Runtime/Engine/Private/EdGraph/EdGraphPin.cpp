@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraph/EdGraphPinInternal.h"
 #include "UObject/BlueprintsObjectVersion.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
@@ -407,15 +408,6 @@ UEdGraphPin* FEdGraphPinReference::Get() const
 
 /////////////////////////////////////////////////////
 // Resolve enums and structs
-enum class EPinResolveType : uint8
-{
-	OwningNode,
-	LinkedTo,
-	SubPins,
-	ParentPin,
-	ReferencePassThroughConnection
-};
-
 enum class EPinResolveResult : uint8
 {
 	FailedParse, // failed to even parse the text buffer, meaning we have to bail out
@@ -500,7 +492,24 @@ namespace PinHelpers
 #endif
 	static EPinResolveResult ImportText_PinReference(const TCHAR*& Buffer, UEdGraphPin*& PinRef, int32 ArrayIdx, UEdGraphPin* RequestingPin, EPinResolveType ResolveType);
 	static void ResolveReferencesToPin(UEdGraphPin* Pin, TArray<FUnresolvedPinData>& UnresolvedPinData, bool bStrictValidation = true);
+	static void ResolveReferencesToPin(UEdGraphPin* Pin, bool bStrictValidation = true);
 }
+
+namespace UE::Private::EdGraphPinHelpers
+{
+
+void AddUnresolvedPin(UEdGraphPin& RequestingPin, TWeakObjectPtr<UEdGraphNode> OwningNode, const FGuid& PinGuid, EPinResolveType ResolveType, int32 ArrayIdx)
+{
+	TArray<FUnresolvedPinData>& UnresolvedPinData = PinHelpers::UnresolvedPins.FindOrAdd(FPinResolveId(PinGuid, OwningNode));
+	UnresolvedPinData.Add(FUnresolvedPinData(&RequestingPin, ResolveType, ArrayIdx));
+}
+
+void ResolveReferencesToPin(UEdGraphPin* Pin)
+{
+	return ::PinHelpers::ResolveReferencesToPin(Pin);
+}
+
+} // namespace UE::Private::EdGraphPinHelpers
 
 /////////////////////////////////////////////////////
 // UEdGraphPin
@@ -1549,7 +1558,7 @@ bool UEdGraphPin::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, class UO
 	}
 
 	// Someone might have been waiting for this pin to be created. Let them know that this pin now exists.
-	ResolveReferencesToPin(this);
+	PinHelpers::ResolveReferencesToPin(this);
 
 	return true;
 }
@@ -1957,7 +1966,7 @@ bool UEdGraphPin::Serialize(FArchive& Ar)
 #endif // WITH_EDITOR
 		)
 	{
-		ResolveReferencesToPin(this);
+		PinHelpers::ResolveReferencesToPin(this);
 	}
 
 	return true;
@@ -1996,10 +2005,10 @@ void UEdGraphPin::ConvertConnectedGhostNodesToRealNodes(UEdGraphNode* InNode, bo
 	}
 }
 
-void UEdGraphPin::ResolveReferencesToPin(UEdGraphPin* Pin, bool bStrictValidation)
+void PinHelpers::ResolveReferencesToPin(UEdGraphPin* Pin, bool bStrictValidation)
 {
 	check(!Pin->bWasTrashed);
-	FPinResolveId ResolveId(Pin->PinId, Pin->OwningNode);
+	FPinResolveId ResolveId(Pin->PinId, Pin->GetOwningNode());
 	TArray<FUnresolvedPinData>* UnresolvedPinData = PinHelpers::UnresolvedPins.Find(ResolveId);
 	if (UnresolvedPinData)
 	{

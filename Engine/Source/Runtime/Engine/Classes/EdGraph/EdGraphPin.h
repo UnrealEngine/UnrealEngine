@@ -288,8 +288,6 @@ struct FSnappedEdGraphPin
 };
 #endif
 
-enum class EPinResolveType : uint8;
-
 class UEdGraphPin
 {
 	friend struct FEdGraphPinReference;
@@ -621,7 +619,6 @@ private:
 
 	// Helper functions
 	static void ConvertConnectedGhostNodesToRealNodes(UEdGraphNode* InNode, bool bAlwaysMarkDirty = true);
-	static void ResolveReferencesToPin(UEdGraphPin* Pin, bool bStrictValidation = true);
 	static void SerializePinArray(FArchive& Ar, TArray<UEdGraphPin*>& ArrayRef, UEdGraphPin* RequestingPin, EPinResolveType ResolveType);
 	static bool SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayIdx, UEdGraphPin* RequestingPin, EPinResolveType ResolveType, TArray<UEdGraphPin*>& OldPins);
 	static FString ExportText_PinReference(const UEdGraphPin* Pin);
