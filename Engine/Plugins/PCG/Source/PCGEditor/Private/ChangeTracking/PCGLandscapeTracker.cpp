@@ -137,12 +137,15 @@ void FPCGLandscapeTracker::ApplyLandscapeChanges(ALandscapeProxy* InLandscape)
 	}
 
 #if WITH_EDITOR
-	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(Owner->GetWorld()))
+	if (PCGLandscapeCVars::CVarLandscapeForceRefreshRuntimeGen.GetValueOnAnyThread())
 	{
-		// @todo_pcg: Temporarily inject a runtime-only refresh path when applying changes from landscape actors.
-		// This is necessary for clearing and regenerating grass/detail on landscapes while painting.
-		// Should be removed when change tracking can propagate changes for runtime gen specifically.
-		Subsystem->RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
+		if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(Owner->GetWorld()))
+		{
+			// @todo_pcg: Temporarily inject a runtime-only refresh path when applying changes from landscape actors.
+			// This is necessary for clearing and regenerating grass/detail on landscapes while painting.
+			// Should be removed when change tracking can propagate changes for runtime gen specifically.
+			Subsystem->RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
+		}
 	}
 #endif
 

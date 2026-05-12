@@ -18,4 +18,9 @@ namespace PCGLandscapeCVars
 		TEXT("pcg.LandscapeDisableRefreshTrackingInLandscapeEditingMode"),
 		false,
 		TEXT("Disable landscape refresh when it changes in landscape editing mode."));
+
+	TAutoConsoleVariable<bool> CVarLandscapeForceRefreshRuntimeGen(
+		TEXT("pcg.LandscapeForceRefreshRuntimeGen"),
+		false,
+		TEXT("Force landscape change events to refresh runtime generated execution sources even when editor refresh tracking is disabled."));
 }
