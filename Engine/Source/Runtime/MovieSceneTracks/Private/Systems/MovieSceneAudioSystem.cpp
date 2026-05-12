@@ -202,7 +202,7 @@ struct FGatherAudioInputs
 	{
 		FAudioInputsBySectionKey& AudioInputsBySectionKey = AudioSystem->AudioInputsBySectionKey;
 
-		const double* DoubleResults[9];
+		const double* DoubleResults[FMovieSceneAudioInputData::NumFloatChannels];
 		{
 			DoubleResults[0] = AudioInputResults.Get<0>();
 			DoubleResults[1] = AudioInputResults.Get<1>();
@@ -227,7 +227,7 @@ struct FGatherAudioInputs
 			FAudioComponentInputEvaluationData& AudioInputValues = AudioInputsBySectionKey.FindOrAdd(SectionKey);
 			
 			// Gather float inputs.
-			for (int32 FloatIndex = 0; FloatIndex < 9; ++FloatIndex)
+			for (int32 FloatIndex = 0; FloatIndex < FMovieSceneAudioInputData::NumFloatChannels; ++FloatIndex)
 			{
 				if (!AudioInputNames.FloatInputs[FloatIndex].IsNone() && ensure(DoubleResults[FloatIndex]))
 				{

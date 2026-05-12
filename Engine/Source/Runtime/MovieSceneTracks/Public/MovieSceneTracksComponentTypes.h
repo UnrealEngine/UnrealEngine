@@ -191,8 +191,13 @@ struct FMovieSceneAudioInputData
 {
 	GENERATED_BODY()
 
+	// Number of FloatInputs slots per audio entity, each slot maps 1:1 onto a generic float channel component on the entity.
+	static_assert(sizeof(UE::MovieScene::FBuiltInComponentTypes::FloatChannel) >= sizeof(UE::MovieScene::TComponentTypeID<UE::MovieScene::FSourceFloatChannel>),
+		"FBuiltInComponentTypes::FloatChannel must contain at least one element for the size division to yield a meaningful channel count.");
+	static constexpr int32 NumFloatChannels = sizeof(UE::MovieScene::FBuiltInComponentTypes::FloatChannel) / sizeof(UE::MovieScene::TComponentTypeID<UE::MovieScene::FSourceFloatChannel>);
+
 	UPROPERTY()
-	FName FloatInputs[9];
+	FName FloatInputs[NumFloatChannels];
 
 	UPROPERTY()
 	FName StringInput;
