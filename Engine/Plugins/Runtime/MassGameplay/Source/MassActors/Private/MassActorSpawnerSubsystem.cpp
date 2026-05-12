@@ -346,6 +346,10 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnActor(const FSpawnArgs& Arg
 	}
 	else
 	{
+		// World->SpawnActor can hand back a non-null but pending-kill actor (e.g. construction script
+		// destroyed it, or world is tearing down). Callers - and the assert at MassRepresentationSubsystem
+		// case ESpawnRequestStatus::Failed - require the invariant: Failed implies SpawnedActor==nullptr.
+		Args.Request.SpawnedActor = nullptr;
 		return ESpawnRequestStatus::Failed;
 	}
 }
