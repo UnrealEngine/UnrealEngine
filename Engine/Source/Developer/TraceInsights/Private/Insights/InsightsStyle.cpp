@@ -312,8 +312,8 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.ClassMemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTag_Class_12", Icon12x12));
 
 	// Core UObject Classes
-	Set("Icons.UObject.TreeItem",       new CORE_IMAGE_BRUSH_SVG("Starship/Common/box-perspective", Icon12x12));
-	Set("Icons.UObject.Group.TreeItem", new CORE_IMAGE_BRUSH_SVG("Starship/Common/box-perspective", Icon12x12));
+	Set("Icons.UObject.TreeItem",       new IMAGE_BRUSH_SVG("Object", Icon12x12));
+	Set("Icons.UObject.Group.TreeItem", new IMAGE_BRUSH_SVG("Object", Icon12x12));
 	Set("Icons.UField.TreeItem",        new CORE_IMAGE_BRUSH_SVG("Starship/Common/box-perspective", Icon12x12)); // UField -> UObject
 	Set("Icons.UStruct.TreeItem",       new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Struct", Icon12x12)); // UStruct -> UField
 	Set("Icons.UClass.TreeItem",        new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Class", Icon12x12)); // UClass -> UStruct
