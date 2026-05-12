@@ -124,8 +124,8 @@ bool IDisplayClusterViewport::GetPlayerCameraView(UWorld* InWorld, const bool bU
 		return false;
 	}
 
-	APlayerCameraManager* const LocalPlayerCameraManager = LocalPlayerController->PlayerCameraManager;
-	if (!LocalPlayerCameraManager)
+	const TObjectPtr<APlayerCameraManager> LocalPlayerCameraManager = LocalPlayerController->PlayerCameraManager;
+	if (LocalPlayerCameraManager == nullptr)
 	{
 		return false;
 	}
