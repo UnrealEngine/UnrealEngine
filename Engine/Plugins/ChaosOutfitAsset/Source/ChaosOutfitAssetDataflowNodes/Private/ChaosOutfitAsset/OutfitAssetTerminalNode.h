@@ -9,9 +9,9 @@
 class UChaosOutfit;
 
 /**
- * Outfit terminal node to generate an outfit asset from several cloth assets.
+ * Outfit Terminal Node to generate an Outfit Asset.
  */
-USTRUCT(Meta = (Experimental, DataflowOutfit, DataflowTerminal))
+USTRUCT(Meta = (DataflowOutfit, DataflowTerminal))
 struct FChaosOutfitAssetTerminalNode final : public FDataflowTerminalNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -26,11 +26,11 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override {}
 	//~ End FDataflowNode interface
 
-	/** Input outfit collection. */
+	/** Input Outfit. */
 	UPROPERTY(Meta = (DataflowInput))
 	TObjectPtr<const UChaosOutfit> Outfit;
 
-	/** Convert this outfit to a SkeletalMesh asset. */
+	/** Convert this Outfit to a Skeletal Mesh asset. */
 	UPROPERTY(EditAnywhere, Category = "Outfit Asset Terminal", Meta = (ButtonImage = "Icons.Convert"))
 	FDataflowFunctionProperty ConvertToSkeletalMesh;
 };

@@ -9,8 +9,10 @@
 
 class UChaosOutfit;
 
-/** Add multiple cloth asset objects to an outfit collection. */
-USTRUCT(Meta = (Experimental, DataflowOutfit))
+/**
+ * Make multiple Cloth Assets into a sized Outfit.
+ */
+USTRUCT(Meta = ( DataflowOutfit))
 struct FChaosOutfitAssetMakeSizedOutfitNode final : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -41,15 +43,15 @@ private:
 	static constexpr int32 NumRequiredInputs = 0;
 	static constexpr int32 NumInitialSizedOutfitSources = 1;
 
-	/** The outfit output. */
+	/** The Outfit output. */
 	UPROPERTY(Meta = (DataflowOutput))
 	TObjectPtr<const UChaosOutfit> Outfit;
 
-	/** The outfit collection output, provided for convenience as a view into the outfit object metadata. */
+	/** The Outfit Collection output, provided for convenience as a view into the Outfit object metadata. */
 	UPROPERTY(Meta = (DataflowOutput))
 	FManagedArrayCollection OutfitCollection;
 
-	/** The cloth assets/outfits and body references to import into as a new sized outfit. */
+	/** The Cloth/Outfit assets and body references to import into as a new sized Outfit. */
 	UPROPERTY()
 	TArray<FChaosSizedOutfitSourceOrArrayAnyType> SizedOutfitSources;
 };

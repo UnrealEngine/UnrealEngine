@@ -26,7 +26,7 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface
 
-	/** The outfit to be edited. */
+	/** The Outfit to be edited. */
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Outfit"))
 	TObjectPtr<const UChaosOutfit> Outfit;
 

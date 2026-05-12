@@ -9,9 +9,9 @@
 class UChaosOutfitAsset;
 
 /**
- * Get an outfit asset object into the graph.
+ * Get an Outfit Asset object into the graph.
  */
-USTRUCT(Meta = (Experimental, DataflowOutfit))
+USTRUCT(Meta = (DataflowOutfit))
 struct FChaosGetOutfitAssetNode final : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()

@@ -7,10 +7,11 @@
 #include "GetOutfitRBFInterpolationDataNode.generated.h"
 
 class UChaosOutfit;
+
 /**
- * Extract the Body Part RBF Interpolation Data from an outfit.
+ * Extract the Body Part RBF Interpolation Data from an Outfit.
  */
-USTRUCT(Meta = (Experimental, DataflowOutfit))
+USTRUCT(Meta = (DataflowOutfit))
 struct FChaosGetOutfitRBFInterpolationDataNode final : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -24,7 +25,7 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface
 
-	/** The source outfit. */
+	/** The source Outfit. */
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Outfit"))
 	TObjectPtr<const UChaosOutfit> Outfit;
 

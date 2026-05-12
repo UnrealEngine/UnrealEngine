@@ -9,7 +9,7 @@
 class UChaosOutfit;
 
 /**
- * Extract the cloth collections contained into the specified source outfit.
+ * Extract the Cloth Collections contained into the specified source Outfit.
  */
 USTRUCT(Meta = (Experimental, DataflowOutfit))
 struct FChaosGetOutfitClothCollectionsNode final : public FDataflowNode
@@ -25,7 +25,7 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface
 
-	/** The source outfit. */
+	/** The source Outfit. */
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Outfit"))
 	TObjectPtr<const UChaosOutfit> Outfit;
 

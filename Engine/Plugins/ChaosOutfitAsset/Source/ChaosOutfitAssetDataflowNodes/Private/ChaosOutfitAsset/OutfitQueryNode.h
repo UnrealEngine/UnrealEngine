@@ -27,15 +27,15 @@ public:
 
 private:
 
-	/** Input/output collection (Output is always a passthrough)*/
+	/** Input/output collection (output is always a passthrough). */
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Outfit"))
 	TObjectPtr<const UChaosOutfit> Outfit;
 
-	/** Has this outfit any valid pieces? */
+	/** Whether this Outfit has any valid pieces. */
 	UPROPERTY(Meta = (DataflowOutput))
 	bool bHasAnyValidPieces = false;
 
-	/** Has this outfit any valid body sizes? */
+	/** Whether this Outfit has any valid body sizes. */
 	UPROPERTY(Meta = (DataflowOutput))
 	bool bHasAnyValidBodySizes = false;
 

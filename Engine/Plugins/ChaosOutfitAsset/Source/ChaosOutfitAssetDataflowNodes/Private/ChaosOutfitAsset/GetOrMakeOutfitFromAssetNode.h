@@ -10,11 +10,11 @@
 class UChaosOutfitAsset;
 class UChaosOutfit;
 
-/** Extract the Outfit from an Outfit Asset. 
- *  If the Outfit does not exist (e.g., this OutfitAsset has been cooked),
- *  recreate a new one.
+/**
+ * Extract the Outfit from an Outfit Asset.
+ * If the Outfit does not exist (e.g., this OutfitAsset has been cooked), recreate a new one.
  */
-USTRUCT(Meta = (Experimental, DataflowOutfit))
+USTRUCT(Meta = (DataflowOutfit))
 struct FChaosOutfitAssetGetOrMakeOutfitFromAssetNode final : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -28,11 +28,11 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface
 
-	/** The outfit asset input. */
+	/** The Outfit Asset input. */
 	UPROPERTY(meta = (DataflowInput))
 	TObjectPtr<const UChaosOutfitAsset> OutfitAsset;
 
-	/** The outfit output. */
+	/** The Outfit output. */
 	UPROPERTY(Meta = (DataflowOutput))
 	TObjectPtr<const UChaosOutfit> Outfit;
 };
