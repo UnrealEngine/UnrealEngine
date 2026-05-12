@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/BitArray.h"
-#include "ShaderAuditModule.h"
+#include "ShaderAuditCore.h"
 
 struct FShaderAuditSession;
 struct FShaderFolderNode;
@@ -21,7 +21,7 @@ namespace UE::ShaderAudit
  * @param OutNodeMap		Output: maps FullPath -> node for fast lookup
  * @return Root folder node
  */
-SHADERAUDIT_API TSharedRef<FShaderFolderNode> BuildFolderTree(
+SHADERAUDITCORE_API TSharedRef<FShaderFolderNode> BuildFolderTree(
 	const FShaderAuditSession& Session,
 	const TBitArray<>* VisibleShaders,
 	TMap<FString, TSharedPtr<FShaderFolderNode>>& OutNodeMap);
@@ -36,7 +36,7 @@ SHADERAUDIT_API TSharedRef<FShaderFolderNode> BuildFolderTree(
  * @param OutNodeMap		Output: maps FullPath -> node for fast lookup
  * @return Root node (virtual root containing hierarchy roots + Other)
  */
-SHADERAUDIT_API TSharedRef<FShaderFolderNode> BuildMaterialHierarchyTree(
+SHADERAUDITCORE_API TSharedRef<FShaderFolderNode> BuildMaterialHierarchyTree(
 	const FShaderAuditSession& Session,
 	const TBitArray<>* VisibleShaders,
 	TMap<FString, TSharedPtr<FShaderFolderNode>>& OutNodeMap);
@@ -45,7 +45,7 @@ SHADERAUDIT_API TSharedRef<FShaderFolderNode> BuildMaterialHierarchyTree(
  * Build a throwaway FTreeMapNodeData tree from a FShaderFolderNode subtree.
  * Reads Cost directly from FShaderFolderNode.
  */
-SHADERAUDIT_API TSharedRef<FTreeMapNodeData> BuildTreeMapView(
+SHADERAUDITCORE_API TSharedRef<FTreeMapNodeData> BuildTreeMapView(
 	const TSharedRef<FShaderFolderNode>& Root,
 	int32 MaxDepth,
 	bool bSizeWeighted = false);

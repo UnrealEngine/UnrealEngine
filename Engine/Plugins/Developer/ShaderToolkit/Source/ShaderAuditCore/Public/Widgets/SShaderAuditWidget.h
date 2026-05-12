@@ -21,7 +21,7 @@ DECLARE_MULTICAST_DELEGATE(FOnSessionsChanged);
  * Hosts a local FTabManager for document tabs (session views, diffs).
  * Works in both the editor plugin and the standalone ShaderAuditViewer.
  */
-class SShaderAuditWidget : public SCompoundWidget
+class SHADERAUDITCORE_API SShaderAuditWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SShaderAuditWidget) {}

@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/BitArray.h"
-#include "ShaderAuditModule.h"
+#include "ShaderAuditCore.h"
 
 struct FShaderAuditSession;
 
@@ -55,7 +55,42 @@ struct FShaderDetailRow
 
 /** Build detail rows for a material's shaders. Shared between Slate detail panel and MCP.
  *  Filters by VisibleShaders bitarray, sorts by size descending then refcount ascending. */
-SHADERAUDIT_API TArray<TSharedPtr<FShaderDetailRow>> BuildMaterialDetailRows(
+SHADERAUDITCORE_API TArray<TSharedPtr<FShaderDetailRow>> BuildMaterialDetailRows(
 	const FShaderAuditSession& Session,
 	int32 MaterialIndex,
 	const TBitArray<>* VisibleShaders);
+
+namespace UE::ShaderAudit::Utils
+{
+	/** Format a byte count as human-readable (B / KB / MB / GB). */
+	inline FString FormatBytes(uint64 Bytes)
+	{
+		if (Bytes < 1024)
+		{
+			return FString::Printf(TEXT("%llu B"), Bytes);
+		}
+		if (Bytes < 1024 * 1024)
+		{
+			return FString::Printf(TEXT("%.1f KB"), Bytes / 1024.0);
+		}
+		if (Bytes < 1024ull * 1024 * 1024)
+		{
+			return FString::Printf(TEXT("%.1f MB"), Bytes / (1024.0 * 1024.0));
+		}
+		return FString::Printf(TEXT("%.2f GB"), Bytes / (1024.0 * 1024.0 * 1024.0));
+	}
+
+	/**
+	 * Format a cost value for display. When a BytecodeDatabase is attached, costs
+	 * are size-weighted (bytes) and should be shown as KB/MB. Otherwise they are
+	 * simple refcount-weighted counts shown as plain numbers.
+	 */
+	inline FString FormatCost(float Cost, bool bSizeWeighted)
+	{
+		if (bSizeWeighted)
+		{
+			return FormatBytes(static_cast<uint64>(Cost));
+		}
+		return FString::Printf(TEXT("%.0f"), Cost);
+	}
+}
