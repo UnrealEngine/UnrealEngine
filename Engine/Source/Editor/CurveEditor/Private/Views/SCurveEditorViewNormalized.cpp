@@ -61,7 +61,7 @@ void SCurveEditorViewNormalized::Construct(const FArguments& InArgs, TWeakPtr<FC
 FTransform2d CalculateViewToCurveTransform(const double InCurveOutputMin, const double InCurveOutputMax)
 {
 	const double Scale = (InCurveOutputMax - InCurveOutputMin);
-	if (InCurveOutputMax > InCurveOutputMin)
+	if (Scale > KINDA_SMALL_NUMBER)
 	{
 		return FTransform2d(FScale2d(1.0, Scale), FVector2d(0.0, InCurveOutputMin));
 	}
