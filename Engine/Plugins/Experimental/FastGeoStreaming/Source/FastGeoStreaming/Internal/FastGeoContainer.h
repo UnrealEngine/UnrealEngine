@@ -523,9 +523,13 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> Assets;
 
-	// Pre-computed unique material lists, built at cook time in PreSave.
-	// Base materials (OverrideMaterials, mesh slots, decal, light function) are hard refs
-	UPROPERTY()
+	// Pre-computed unique material list, built at cook time in PreSave.
+	// Base materials (OverrideMaterials, mesh slots, decal, light function) are hard refs.
+	// Intentionally NOT a UPROPERTY: every material in this array is already GC-anchored
+	// transitively via Assets (component overrides serialized into Assets directly, mesh
+	// slot defaults reachable through UStaticMesh/USkinnedAsset entries in Assets). Skipping
+	// the UPROPERTY shaves a duplicate UObject* traversal pass per container during GC mark.
+	// Serialized manually in UFastGeoContainer::Serialize.
 	TArray<TObjectPtr<UMaterialInterface>> MaterialAssetHardRefs;
 
 	// Nanite override materials are soft refs - may be stripped on non-Nanite platforms

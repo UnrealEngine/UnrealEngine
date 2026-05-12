@@ -1903,6 +1903,10 @@ void UFastGeoContainer::Serialize(FArchive& Ar)
 	FastGeo::Private::FAssetRemapArchive AssetRemapAr(Ar, Assets);
 	SerializeComponentClusters(AssetRemapAr);
 	Ar << NonRenderOnlyAssetMask;
+	// Manual serialization: MaterialAssetHardRefs is intentionally non-UPROPERTY (see header)
+	// to skip its duplicate UObject* traversal during GC mark. The materials remain GC-anchored
+	// via Assets, but the field still needs to round-trip on save/load.
+	Ar << MaterialAssetHardRefs;
 
 #if !WITH_EDITOR
 	if (Ar.IsLoading())
