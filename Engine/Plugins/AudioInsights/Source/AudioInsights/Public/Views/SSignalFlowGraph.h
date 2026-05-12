@@ -155,9 +155,9 @@ namespace UE::Audio::Insights
 		float GetNodeGraphSlotWidth() const;
 		float GetNodeGraphSlotHeight() const;
 
-		void CreateGraphNodes(TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys, const FGraphLimits& GraphWidthLimits, TArray<struct TreeDepthPair>& OutTreeDepthStructure);
+		void CreateGraphNodes(TSet<FSignalFlowEntryKey>& OutRemainingNodeKeys, const FGraphLimits& GraphWidthLimits, TArray<struct TreeDepthPair>& OutTreeDepthStructure);
 		void CreateSendLabels();
-		void CleanUpOldWidgets(const TArray<FSignalFlowEntryKey>& NodeKeysToRemove);
+		void CleanUpOldWidgets(const TSet<FSignalFlowEntryKey>& NodeKeysToRemove);
 		
 		void MaintainOldViewportPosition(const FVector2D& OriginalSize, const FGraphLimits& NewGraphWidthLimits, const TArray<struct TreeDepthPair>& NewTreeDepthOrder);
 
@@ -168,7 +168,7 @@ namespace UE::Audio::Insights
 		void DetectAndHandleViewportResize();
 		FVector2D GetRawContentSize(const FGraphLimits& GraphWidthLimits, const TArray<struct TreeDepthPair>& TreeDepthOrder) const;
 
-		void CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys);
+		void CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TSet<FSignalFlowEntryKey>& OutRemainingNodeKeys);
 
 		enum class ENodeConnectionType : uint8
 		{
@@ -253,6 +253,10 @@ namespace UE::Audio::Insights
 		// react to splitter drags / window resizes and keep padding in sync with the viewport.
 		// Unset until the first tick where the scroll box reports a non-zero size.
 		TOptional<FVector2D> CachedViewportSize;
+
+		// Reusable scratch buffers for AnimateWire to avoid per-wire heap allocation each paint.
+		mutable TArray<FVector2D> AnimateWireTopPoints;
+		mutable TArray<FVector2D> AnimateWireBottomPoints;
 
 		bool bNeedsRefresh = false;
 		bool bAnimateZoom = false;

@@ -358,7 +358,7 @@ namespace UE::Audio::Insights
 		return CachedPositionInGraph;
 	}
 
-	void SSignalFlowGraphNode::SetSendLabelWidgets(const TArray<FSignalFlowEntryKey>& ReceiverEntryKeys)
+	void SSignalFlowGraphNode::SetSendLabelWidgets(const TSet<FSignalFlowEntryKey>& ReceiverEntryKeys)
 	{
 		for (const FSignalFlowEntryKey& ReceiverKey : ReceiverEntryKeys)
 		{

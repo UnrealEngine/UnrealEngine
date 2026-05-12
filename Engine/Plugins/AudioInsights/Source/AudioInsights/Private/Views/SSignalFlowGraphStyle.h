@@ -36,11 +36,12 @@ namespace UE::Audio::Insights
 
 		constexpr float SplineRadiusFlowingForwards = 80.0f;
 		constexpr float SplineRadiusFlowingBackwards = 600.0f;
-		constexpr float SplineThicknessScalarMin = 1.0f;
-		constexpr float SplineThicknessDefault = 1.5f;
-		constexpr float SplineAnimatedWireThickness = 3.0f;
+		constexpr float SplineThicknessScalarMin = 0.5f;
+		constexpr float SplineThicknessDefault = 4.0f;
+		constexpr float SplineAnimatedWireThickness = 4.0f;
 		constexpr float SplineThicknessMin = 1.0f;
-		constexpr float SplineAnimPointsPerUnit = 0.2f;
+		constexpr float SplineAnimPointsPerUnit = 0.175f;
+		constexpr float BackwardSplineAnimPointsPerUnit = 0.325f;
 
 		constexpr float SelectedNodeBorderThickness = 3.0f;
 		constexpr float NodeBorderThickness = 2.0f;

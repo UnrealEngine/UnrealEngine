@@ -1018,7 +1018,7 @@ namespace UE::Audio::Insights
 		if (bAnimateWires)
 		{
 			// Next, gather an amplitude range large enough to cover the wire animation
-			constexpr float AmplitudeLookbackTime = 2.0f;
+			constexpr float AmplitudeLookbackTime = 1.0f;
 			const float StartTime = TimeMarker - AmplitudeLookbackTime;
 
 			constexpr int32 NumMessagesToProcess = 3; // we have 3 different types of amplitude message we want to retrieve a range for from the cache
