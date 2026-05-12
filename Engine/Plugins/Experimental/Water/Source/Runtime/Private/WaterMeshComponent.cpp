@@ -339,7 +339,7 @@ void UWaterMeshComponent::RebuildWaterMesh(float InTileSize, const FIntPoint& In
 		const bool bIsRiver = WaterBodyComponent->GetWaterBodyType() == EWaterBodyType::River;
 
 		FWaterQuadTreeBuilder::FWaterBody WaterBody = {};
-		WaterBody.Material = GetMaterialInterface(WaterBodyComponent->GetWaterMaterialInstance(), true);
+		WaterBody.Material = GetMaterialInterface(WaterBodyComponent->GetWaterMaterialInstance(), false);
 		WaterBody.RiverToLakeMaterial = bIsRiver ? GetMaterialInterface(WaterBodyComponent->GetRiverToLakeTransitionMaterialInstance(), false) : nullptr;
 		WaterBody.RiverToOceanMaterial = bIsRiver ? GetMaterialInterface(WaterBodyComponent->GetRiverToOceanTransitionMaterialInstance(), false) : nullptr;
 		WaterBody.StaticMeshRenderData = StaticMeshRenderData;
