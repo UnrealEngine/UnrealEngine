@@ -18,7 +18,11 @@ FImgMediaTestEnsureScope::FImgMediaTestEnsureScope()
 				return true;
 			}
 	)
+#if !UE_BUILD_SHIPPING
 	, bIgnoreDebugger(GIgnoreDebugger)
+#else
+	, bIgnoreDebugger(false)
+#endif
 {
 #if !UE_BUILD_SHIPPING
 	GIgnoreDebugger = true;
