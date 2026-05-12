@@ -48,6 +48,7 @@ struct FAlphaBlendArgs
 #if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);
 	bool Serialize(FStructuredArchive::FSlot Slot);
+	void PostSerialize(const FArchive& Ar);
 #endif // WITH_EDITORONLY_DATA 
 
 	/** If you're using Custom BlendOption, you can specify curve */
@@ -55,7 +56,7 @@ struct FAlphaBlendArgs
 	TObjectPtr<UCurveFloat> CustomCurve;
 
 	/** Blend Time */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blend")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blend", meta = (UIMin = "0", ClampMin = "0"))
 	float BlendTime;
 
 	/** Type of blending used (Linear, Cubic, etc.) */
@@ -86,10 +87,13 @@ public:
 
 	/* Constructor */
 	ENGINE_API FAlphaBlend(const FAlphaBlend& Other, float NewBlendTime);
-
+	
+#if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);
 	bool Serialize(FStructuredArchive::FSlot Slot);
-
+	void PostSerialize(const FArchive& Ar);
+#endif // WITH_EDITORONLY_DATA 
+	
 	/* Constructor */
 	ENGINE_API explicit FAlphaBlend(const FAlphaBlendArgs& InArgs);
 
@@ -151,7 +155,7 @@ public:
 
 private:
 	/** Blend Time */
-	UPROPERTY(EditAnywhere, Category = "Blend")
+	UPROPERTY(EditAnywhere, Category = "Blend", meta = (UIMin = "0", ClampMin = "0"))
 	float	BlendTime;
 
 	/** Internal Lerped value for Alpha */
@@ -237,6 +241,7 @@ template<> struct TStructOpsTypeTraits<FAlphaBlendArgs> : public TStructOpsTypeT
 	{
 		WithSerializer = true,
 		WithStructuredSerializer = true,
+		WithPostSerialize = true,
 	};
 };
 
@@ -247,6 +252,7 @@ template<> struct TStructOpsTypeTraits<FAlphaBlend> : public TStructOpsTypeTrait
 	{
 		WithSerializer = true,
 		WithStructuredSerializer = true,
+		WithPostSerialize = true,
 	};
 };
 #endif //#if WITH_EDITORONLY_DATA

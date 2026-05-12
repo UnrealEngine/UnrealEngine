@@ -207,5 +207,8 @@ UE5_RELEASE_VERSION(CompositeDepthMeshDefaultRemovedFromCDO, 65)
 // Add RotationBlendSpace enum to FAnimNode_BlendProfileLayeredBlend, replacing bMeshSpaceRotationBlend
 UE5_RELEASE_VERSION(BlendProfileLayeredBlendRotationSpace, 66)
 
+// Add guarding against negative blend times in AlphaBlends
+UE5_RELEASE_VERSION(AlphaBlendNegativeBlendTimeGuard, 67)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION
