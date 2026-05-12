@@ -72,6 +72,13 @@ void UPerformanceCaptureSubsystem::OnEngineInitComplete()
 		LiveLinkClient.OnLiveLinkSubjectRemoved().AddUObject(this, &UPerformanceCaptureSubsystem::OnLiveLinkSubjectRemoved);
 		LiveLinkClient.OnLiveLinkSubjectEnabledChanged().AddUObject(this, &UPerformanceCaptureSubsystem::OnLiveLinkSubjectEnableChanged);
 	}
+	
+// Bind to changes in the Timecode and  Custom Timestep providers.
+	if(GEngine)
+	{
+		GEngine->OnCustomTimeStepChanged().AddUObject(this, &UPerformanceCaptureSubsystem::OnCustomTimestepProviderChanged);
+		GEngine->OnTimecodeProviderChanged().AddUObject(this, &UPerformanceCaptureSubsystem::OnTimecodeProviderChanged);
+	}
 }
 
 void UPerformanceCaptureSubsystem::InitiateDatabaseHelper()
@@ -166,5 +173,15 @@ void UPerformanceCaptureSubsystem::OnLiveLinkSubjectAdded(FLiveLinkSubjectKey Su
 void UPerformanceCaptureSubsystem::OnLiveLinkSubjectEnableChanged(FLiveLinkSubjectKey Subject, bool NewEnabled) const
 {
 	OnPCapLiveLinkSubjectEnableChanged.Broadcast(Subject, NewEnabled);
+}
+
+void UPerformanceCaptureSubsystem::OnTimecodeProviderChanged() const
+{
+	OnPCapTimecodeProviderChanged.Broadcast();
+}
+
+void UPerformanceCaptureSubsystem::OnCustomTimestepProviderChanged() const
+{
+	OnPCapCustomTimestepProviderChanged.Broadcast();
 }
 
