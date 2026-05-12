@@ -373,7 +373,12 @@ void UTakeRecorderMicrophoneAudioSource::TickRecording(const FQualifiedFrameTime
 
 		for (UMovieSceneSection* Section : CachedAudioTrack->GetAllSections())
 		{
-			Section->ExpandToFrame(CurrentFrame);
+			if (Section)
+			{
+				// Not using UMovieSceneSection::ExpandToFrame since audio tracks leave bAutoExpandToKeyframes off preventing the expansion, 
+				// and there are no relative keyframes to fix up while the section grows forward during recording.
+				Section->SetRange(TRange<FFrameNumber>::Hull(Section->GetRange(), TRange<FFrameNumber>::Inclusive(CurrentFrame, CurrentFrame)));
+			}
 		}
 	}
 }
