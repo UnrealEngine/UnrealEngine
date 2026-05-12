@@ -6411,7 +6411,7 @@ void FD3D12CommandContext::RHISetBindingsOnShaderBindingTable(
 	// Internally, parallel for tasks still subdivide the work into smaller chunks and perform fine-grained load-balancing.
 	const int32 ItemsPerTask = 1024;
 
-	ParallelForWithExistingTaskContext(TEXT("SetRayTracingBindings"), MakeArrayView(TaskContexts), NumBindings, ItemsPerTask, BindingTask);
+	ParallelForWithExistingTaskContext(TEXT("RHISetBindingsOnShaderBindingTable_ParallelFor"), MakeArrayView(TaskContexts), NumBindings, ItemsPerTask, BindingTask);
 
 	ShaderTableForDevice->bIsDirty = true;
 }
