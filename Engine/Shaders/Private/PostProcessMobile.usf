@@ -1602,23 +1602,6 @@ void Histogram_MainCS(
 #if HISTOGRAM_EYEADAPTATION_COMPUTE_SHADER
 Buffer<uint> HistogramBuffer;
 
-float GetHistogramBucket_Mobile(uint BucketIndex)
-{
-	return HistogramBuffer[BucketIndex];
-}
-
-float ComputeHistogramSum_Mobile()
-{
-	float Sum = 0;
-
-	for (uint i = 0; i < HISTOGRAM_SIZE; ++i)
-	{
-		Sum += GetHistogramBucket_Mobile(i);
-	}
-
-	return Sum;
-}
-
 // @param MinFractionSum e.g. ComputeHistogramSum() * 0.5f for 50% percentil
 // @param MaxFractionSum e.g. ComputeHistogramSum() * 0.9f for 90% percentil
 float ComputeAverageLuminanceWithoutOutlier_Mobile(float MinFractionSum, float MaxFractionSum)
@@ -1627,7 +1610,7 @@ float ComputeAverageLuminanceWithoutOutlier_Mobile(float MinFractionSum, float M
 
 	UNROLL for (uint i = 0; i < HISTOGRAM_SIZE; ++i)
 	{
-		float LocalValue = GetHistogramBucket_Mobile(i);
+		float LocalValue = GetHistogramBucket(HistogramBuffer, i);
 
 		// remove outlier at lower end
 		float Sub = min(LocalValue, MinFractionSum);
@@ -1652,7 +1635,7 @@ float ComputeAverageLuminanceWithoutOutlier_Mobile(float MinFractionSum, float M
 
 float ComputeEyeAdaptationExposure_Mobile()
 {
-	const float HistogramSum = ComputeHistogramSum_Mobile();
+	const float HistogramSum = ComputeHistogramSum(HistogramBuffer);
 	const float AverageSceneLuminance = ComputeAverageLuminanceWithoutOutlier_Mobile(HistogramSum * EyeAdaptation_ExposureLowPercent, HistogramSum * EyeAdaptation_ExposureHighPercent);
 	const float LumAve = AverageSceneLuminance;
 	

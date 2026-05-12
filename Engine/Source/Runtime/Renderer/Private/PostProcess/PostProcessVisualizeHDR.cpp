@@ -30,6 +30,7 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HDRSceneColorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HistogramTexture)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, HistogramBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, LuminanceTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 		SHADER_PARAMETER_SAMPLER(SamplerState, HDRSceneColorSampler)
@@ -48,11 +49,6 @@ public:
 		SHADER_PARAMETER(float, LuminanceScale)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -74,7 +70,8 @@ FScreenPassTexture AddVisualizeHDRPass(FRDGBuilder& GraphBuilder, const FViewInf
 {
 	check(Inputs.SceneColor.IsValid());
 	check(Inputs.SceneColorBeforeTonemap.IsValid());
-	check(Inputs.HistogramTexture);
+	checkf(Inputs.HistogramTexture || Inputs.HistogramBuffer, TEXT("VisualizeHDR requires either HistogramTexture (desktop) or HistogramBuffer (mobile)."));
+	checkf(!(Inputs.HistogramTexture && Inputs.HistogramBuffer), TEXT("VisualizeHDR cannot have both HistogramTexture and HistogramBuffer set."));
 	check(Inputs.EyeAdaptationBuffer);
 	check(Inputs.EyeAdaptationParameters);
 
@@ -105,7 +102,8 @@ FScreenPassTexture AddVisualizeHDRPass(FRDGBuilder& GraphBuilder, const FViewInf
 	PassParameters->HDRSceneColorSampler = BilinearClampSampler;
 	PassParameters->LuminanceTexture = Inputs.Luminance.IsValid() ? Inputs.Luminance.Texture : GSystemTextures.GetBlackDummy(GraphBuilder);
 	PassParameters->LuminanceSampler = PointSampler;
-	PassParameters->HistogramTexture = Inputs.HistogramTexture;
+	PassParameters->HistogramTexture = Inputs.HistogramTexture ? Inputs.HistogramTexture : GSystemTextures.GetBlackDummy(GraphBuilder);
+	PassParameters->HistogramBuffer = Inputs.HistogramBuffer ? Inputs.HistogramBuffer : GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, 4), PF_R32_UINT);
 	PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(Inputs.EyeAdaptationBuffer);
 	PassParameters->EyeAdaptation = *Inputs.EyeAdaptationParameters;
 	PassParameters->OutputDevice = GetTonemapperOutputDeviceParameters(*View.Family);

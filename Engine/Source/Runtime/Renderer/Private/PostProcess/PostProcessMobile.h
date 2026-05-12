@@ -163,11 +163,15 @@ struct FMobileEyeAdaptationSetupInputs
 	FScreenPassTexture BloomSetup_EyeAdaptation;
 	bool bUseBasicEyeAdaptation;
 	bool bUseHistogramEyeAdaptation;
+	// When AEM_Basic is active, run the histogram CS so VisualizeHDR has bucket data.
+	bool bGenerateHistogramForVisualize = false;
 };
 
 struct FMobileEyeAdaptationSetupOutputs
 {
 	FRDGBufferSRVRef EyeAdaptationSetupSRV;
+	// Histogram buffer for the VisualizeHDR overlay.
+	FRDGBufferSRVRef VisualizeHDRHistogramSRV = nullptr;
 };
 
 FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FEyeAdaptationParameters& EyeAdaptationParameters, const FMobileEyeAdaptationSetupInputs& Inputs);

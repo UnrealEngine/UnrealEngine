@@ -1995,6 +1995,42 @@ FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& Gr
 	const FVector2f InputTextureSizeInv(1.0f / Inputs.BloomSetup_EyeAdaptation.Texture->Desc.Extent.X, 1.0f / Inputs.BloomSetup_EyeAdaptation.Texture->Desc.Extent.Y);
 
 
+	auto DispatchHistogramCS = [&](FRDGBufferUAVRef HistogramUAV, const TCHAR* PassName)
+	{
+		FMobileHistogram::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileHistogram::FParameters>();
+		PassParameters->View = View.GetShaderParameters();
+		PassParameters->SourceSizeAndInvSize = FVector4f(ViewSize.X, ViewSize.Y, 1.0f / ViewSize.X, 1.0f / ViewSize.Y);
+		PassParameters->InputTexture = Inputs.BloomSetup_EyeAdaptation.Texture;
+		PassParameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->RWHistogramBuffer = HistogramUAV;
+		PassParameters->EyeAdaptation = EyeAdaptationParameters;
+		PassParameters->InputTextureSizeInv = InputTextureSizeInv;
+
+		const bool bLowSharedComputeMemory = (GetMaxComputeSharedMemory() < (1 << 15));
+		if (bLowSharedComputeMemory)
+		{
+			TShaderMapRef<TMobileHistogramCS<true>> ComputeShader(View.ShaderMap);
+			FComputeShaderUtils::AddPass(
+				GraphBuilder, 
+				RDG_EVENT_NAME("%s", PassName), 
+				ComputeShader, 
+				PassParameters,
+				FComputeShaderUtils::GetGroupCount(ViewSize, TMobileHistogramCS<true>::TexelsPerThreadGroup));
+		}
+		else
+		{
+			TShaderMapRef<TMobileHistogramCS<false>> ComputeShader(View.ShaderMap);
+			FComputeShaderUtils::AddPass(
+				GraphBuilder, 
+				RDG_EVENT_NAME("%s", PassName), 
+				ComputeShader, 
+				PassParameters,
+				FComputeShaderUtils::GetGroupCount(ViewSize, TMobileHistogramCS<false>::TexelsPerThreadGroup));
+		}
+	};
+
+	FRDGBufferSRVRef VisualizeHDRHistogramSRV = nullptr;
+
 	if (Inputs.bUseBasicEyeAdaptation)
 	{
 		FMobileAverageLuminanceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileAverageLuminanceCS::FParameters>();
@@ -2014,47 +2050,29 @@ FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& Gr
 			ComputeShader,
 			PassParameters,
 			FComputeShaderUtils::GetGroupCount(ViewSize, FMobileAverageLuminanceCS::TexelsPerThreadGroup));
+
+		if (Inputs.bGenerateHistogramForVisualize)
+		{
+			FRDGBufferRef VisualizeHistogramBuffer = GraphBuilder.CreateBuffer(
+				FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), FMobileHistogram::HistogramSize),
+				TEXT("VisualizeHDRHistogramBuffer"));
+			FRDGBufferUAVRef VisualizeHistogramUAV = GraphBuilder.CreateUAV(VisualizeHistogramBuffer, PF_R32_UINT);
+			AddClearUAVPass(GraphBuilder, VisualizeHistogramUAV, 0);
+
+			DispatchHistogramCS(VisualizeHistogramUAV, TEXT("EyeAdaptation_VisualizeHDRHistogram (CS)"));
+
+			VisualizeHDRHistogramSRV = GraphBuilder.CreateSRV(VisualizeHistogramBuffer, PF_R32_UINT);
+		}
 	}
 	else if (Inputs.bUseHistogramEyeAdaptation)
 	{
-		FMobileHistogram::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileHistogram::FParameters>();
-
-		PassParameters->View = View.GetShaderParameters();
-		PassParameters->SourceSizeAndInvSize = FVector4f(ViewSize.X, ViewSize.Y, 1.0f / ViewSize.X, 1.0f / ViewSize.Y);
-		PassParameters->InputTexture = Inputs.BloomSetup_EyeAdaptation.Texture;
-		PassParameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		PassParameters->RWHistogramBuffer = EyeAdaptationSetupBufferUAV;
-		PassParameters->EyeAdaptation = EyeAdaptationParameters;
-		PassParameters->InputTextureSizeInv = InputTextureSizeInv;
-
-		bool LowSharedComputeMemory = (GetMaxComputeSharedMemory() < (1 << 15));
-
-		if (LowSharedComputeMemory)
-		{
-			TShaderMapRef<TMobileHistogramCS<true>> ComputeShader(View.ShaderMap);
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("EyeAdaptation_Histogram (CS)"),
-				ComputeShader,
-				PassParameters,
-				FComputeShaderUtils::GetGroupCount(ViewSize, TMobileHistogramCS<true>::TexelsPerThreadGroup));
-		}
-		else
-		{
-			TShaderMapRef<TMobileHistogramCS<false>> ComputeShader(View.ShaderMap);
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("EyeAdaptation_Histogram (CS)"),
-				ComputeShader,
-				PassParameters,
-				FComputeShaderUtils::GetGroupCount(ViewSize, TMobileHistogramCS<false>::TexelsPerThreadGroup));
-		}
+		DispatchHistogramCS(EyeAdaptationSetupBufferUAV, TEXT("EyeAdaptation_Histogram (CS)"));
+		VisualizeHDRHistogramSRV = EyeAdaptationSetupBufferSRV;
 	}
 
 	FMobileEyeAdaptationSetupOutputs EyeAdaptationSetupOutputs;
 	EyeAdaptationSetupOutputs.EyeAdaptationSetupSRV = EyeAdaptationSetupBufferSRV;
+	EyeAdaptationSetupOutputs.VisualizeHDRHistogramSRV = VisualizeHDRHistogramSRV;
 
 	return EyeAdaptationSetupOutputs;
 }
