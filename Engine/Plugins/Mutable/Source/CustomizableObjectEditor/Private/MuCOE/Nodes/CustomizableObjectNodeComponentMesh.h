@@ -50,15 +50,6 @@ public:
 	virtual void SetOutputPin(const UEdGraphPin* Pin) override;
 	virtual const UCustomizableObjectNode* GetOwningNode() const override;
 	
-	// Methods bellow are designed to provide the data this node before hosted but that now lives inside the node connected to the SKM pin.
-
-	/**
-	 * Get a pointer to the connected UCONodeSkeletalMeshMake node.
-	 * @param MacroContext The current macro stack
-	 * @return A valid pointer if the node is connected, a null pointer otherwise.
-	 */
-	const UCONodeSkeletalMeshMake* GetConnectedSkeletalMeshMakeNode(TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const; // TODO SKMPIN Remove
-	
 	/** All the Skeletal Meshes generated for this component will use the Reference Skeletal Mesh properties
 	 * for everything Mutable doesn't create or modify. This includes data like LOD distances, Physics
 	 * properties, Bounding Volumes, Base Skeleton, and more.

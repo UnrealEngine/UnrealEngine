@@ -6,7 +6,7 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeSurface.h"
-#include "MuT/NodeModifier.h"
+#include "MuT/NodeSurfaceModifier.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -21,7 +21,7 @@ namespace UE::Mutable::Private
 	public:
 
 		TArray<Ptr<NodeSurface>> DefaultSurfaces;
-		TArray<Ptr<NodeModifier>> DefaultModifiers;
+		TArray<Ptr<NodeSurfaceModifier>> DefaultModifiers;
 
 		//!
 		enum class VariationType : uint8
@@ -39,7 +39,7 @@ namespace UE::Mutable::Private
 		struct FVariation
 		{
 			TArray<Ptr<NodeSurface>> Surfaces;
-			TArray<Ptr<NodeModifier>> Modifiers;
+			TArray<Ptr<NodeSurfaceModifier>> Modifiers;
 			FString Tag;
 		};
 

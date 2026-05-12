@@ -3,12 +3,13 @@
 
 #include "MuT/Node.h"
 
+#include "ASTOpImageTransform.h"
 #include "MuT/NodeObject.h"
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeObjectGroup.h"
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeComponentNew.h"
-#include "MuT/NodeComponentEdit.h"
+#include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeLOD.h"
@@ -78,14 +79,13 @@
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeMeshVariation.h"
 #include "MuT/NodeMeshTable.h"
-#include "MuT/NodeModifier.h"
-#include "MuT/NodeModifierMeshClipDeform.h"
-#include "MuT/NodeModifierMeshClipMorphPlane.h"
-#include "MuT/NodeModifierMeshClipWithMesh.h"
-#include "MuT/NodeModifierMeshClipWithUVMask.h"
-#include "MuT/NodeModifierMeshTransformInMesh.h"
-#include "MuT/NodeModifierMeshTransformWithBone.h"
-#include "MuT/NodeModifierSurfaceEdit.h"
+#include "MuT/NodeSurfaceModifier.h"
+#include "MuT/NodeSurfaceModifierMeshClipDeform.h"
+#include "MuT/NodeSurfaceModifierMeshClipMorphPlane.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithMesh.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithUVMask.h"
+#include "MuT/NodeSurfaceModifierMeshTransformInMesh.h"
+#include "MuT/NodeSurfaceModifierMeshTransformWithBone.h"
 #include "MuT/NodeMatrix.h"
 #include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMatrixParameter.h"
@@ -132,6 +132,7 @@
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
+#include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 
 
 namespace UE::Mutable::Private
@@ -148,7 +149,6 @@ namespace UE::Mutable::Private
 	FNodeType NodeComponentNew::StaticType = FNodeType(Node::EType::ComponentNew, NodeComponent::GetStaticType());
 	FNodeType NodeComponentSwitch::StaticType = FNodeType(Node::EType::ComponentSwitch, NodeComponent::GetStaticType());
 	FNodeType NodeComponentVariation::StaticType = FNodeType(Node::EType::ComponentVariation, NodeComponent::GetStaticType());
-	FNodeType NodeComponentEdit::StaticType = FNodeType(Node::EType::ComponentEdit, NodeComponent::GetStaticType());
 
 	FNodeType NodeBool::StaticType = FNodeType(Node::EType::Bool, Node::GetStaticType());
 	FNodeType NodeBoolConstant::StaticType = FNodeType(Node::EType::BoolConstant, NodeBool::GetStaticType());
@@ -263,14 +263,17 @@ namespace UE::Mutable::Private
 	FNodeType NodeMeshExternal::StaticType = FNodeType(Node::EType::MeshExternal, NodeMesh::GetStaticType());
 
 	FNodeType NodeModifier::StaticType = FNodeType(Node::EType::Modifier, Node::GetStaticType());
-	FNodeType NodeModifierMeshClipDeform::StaticType = FNodeType(Node::EType::ModifierMeshClipDeform, NodeModifier::GetStaticType());
-	FNodeType NodeModifierMeshClipMorphPlane::StaticType = FNodeType(Node::EType::ModifierMeshClipMorphPlane, NodeModifier::GetStaticType());
-	FNodeType NodeModifierMeshClipWithMesh::StaticType = FNodeType(Node::EType::ModifierMeshClipWithMesh, NodeModifier::GetStaticType());
-	FNodeType NodeModifierMeshClipWithUVMask::StaticType = FNodeType(Node::EType::ModifierMeshClipWithUVMask, NodeModifier::GetStaticType());
-	FNodeType NodeModifierMeshTransformInMesh::StaticType = FNodeType(Node::EType::ModifierTransformInMesh, NodeModifier::GetStaticType());
-	FNodeType NodeModifierMeshTransformWithBone::StaticType = FNodeType(Node::EType::ModifierTransformWithBone, NodeModifier::GetStaticType());
-	FNodeType NodeModifierSurfaceEdit::StaticType = FNodeType(Node::EType::ModifierSurfaceEdit, NodeSurface::GetStaticType());
-
+	FNodeType NodeModifierSkeletalMeshMerge::StaticType = FNodeType(Node::EType::ModifierSkeletalMeshMerge, NodeModifier::GetStaticType());
+	
+	FNodeType NodeSurfaceModifier::StaticType = FNodeType(Node::EType::SurfaceModifier, NodeModifier::GetStaticType());
+	FNodeType NodeSurfaceModifierMeshClipDeform::StaticType = FNodeType(Node::EType::SurfaceModifierMeshClipDeform, NodeSurfaceModifier::GetStaticType());
+	FNodeType NodeSurfaceModifierMeshClipMorphPlane::StaticType = FNodeType(Node::EType::SurfaceModifierMeshClipMorphPlane, NodeSurfaceModifier::GetStaticType());
+	FNodeType NodeSurfaceModifierMeshClipWithMesh::StaticType = FNodeType(Node::EType::SurfaceModifierMeshClipWithMesh, NodeSurfaceModifier::GetStaticType());
+	FNodeType NodeSurfaceModifierMeshClipWithUVMask::StaticType = FNodeType(Node::EType::SurfaceModifierMeshClipWithUVMask, NodeSurfaceModifier::GetStaticType());
+	FNodeType NodeSurfaceModifierMeshTransformInMesh::StaticType = FNodeType(Node::EType::SurfaceModifierTransformInMesh, NodeSurfaceModifier::GetStaticType());
+	FNodeType NodeSurfaceModifierMeshTransformWithBone::StaticType = FNodeType(Node::EType::SurfaceModifierTransformWithBone, NodeSurfaceModifier::GetStaticType());
+	FNodeType NodeSurfaceModifierSurfaceEdit::StaticType = FNodeType(Node::EType::SurfaceModifierSurfaceEdit, NodeSurfaceModifier::GetStaticType());
+	
 	FNodeType NodeMatrix::StaticType = FNodeType(Node::EType::Matrix, Node::GetStaticType());
 	FNodeType NodeMatrixConstant::StaticType = FNodeType(Node::EType::MatrixConstant, Node::GetStaticType());
 	FNodeType NodeMatrixParameter::StaticType = FNodeType(Node::EType::MatrixParameter, Node::GetStaticType());

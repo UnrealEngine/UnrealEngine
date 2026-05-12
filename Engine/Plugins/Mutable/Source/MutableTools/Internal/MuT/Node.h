@@ -157,7 +157,6 @@ namespace UE::Mutable::Private
 			
 			Component,
 			ComponentNew,
-			ComponentEdit,
 			ComponentSwitch,
 			ComponentVariation,
 
@@ -166,13 +165,16 @@ namespace UE::Mutable::Private
 			ObjectGroup,
 
 			Modifier,
-			ModifierMeshClipMorphPlane,
-			ModifierMeshClipWithMesh,
-			ModifierMeshClipDeform,
-			ModifierMeshClipWithUVMask,
-			ModifierSurfaceEdit,
-			ModifierTransformInMesh,
-			ModifierTransformWithBone,
+			ModifierSkeletalMeshMerge,
+			
+			SurfaceModifier,
+			SurfaceModifierMeshClipMorphPlane,
+			SurfaceModifierMeshClipWithMesh,
+			SurfaceModifierMeshClipDeform,
+			SurfaceModifierMeshClipWithUVMask,
+			SurfaceModifierSurfaceEdit,
+			SurfaceModifierTransformInMesh,
+			SurfaceModifierTransformWithBone,
 
 			External,
 			ExternalOperation,

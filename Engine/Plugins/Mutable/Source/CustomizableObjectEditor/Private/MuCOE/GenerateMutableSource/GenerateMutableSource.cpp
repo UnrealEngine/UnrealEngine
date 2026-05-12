@@ -3,6 +3,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 
 #include "GenerateMutableSourceComponent.h"
+#include "GenerateMutableSourceModifier.h"
 #include "Animation/AnimInstance.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/TextureLODSettings.h"
@@ -14,7 +15,6 @@
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceModifier.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/ICustomizableObjectExtensionNode.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
@@ -40,7 +40,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeVariation.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "MuT/NodeComponentEdit.h"
+#include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeObjectGroup.h"
 #include "MuT/NodeObjectNew.h"
@@ -945,52 +945,16 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			}
 		}
 
-		for (int StateIndex = 0; StateIndex < NumStates && bFilterStates; ++StateIndex)
+		for (int32 StateIndex = 0; StateIndex < NumStates && bFilterStates; ++StateIndex)
 		{
 			const FCustomizableObjectState& State = TypedNodeObj->States[StateIndex];
 			ObjectNode->SetStateName(StateIndex, State.Name);
-			for (int ParamIndex = 0; ParamIndex < State.RuntimeParameters.Num(); ++ParamIndex)
+			for (int32 ParamIndex = 0; ParamIndex < State.RuntimeParameters.Num(); ++ParamIndex)
 			{
 				ObjectNode->AddStateParam(StateIndex, State.RuntimeParameters[ParamIndex]);
 			}
-
-			// TODO SKMPIN, here we are not generating a SKM so we can not take info about the SKM. NumExtraLODsToBuildAfterFirstLOD should be calculated different
-			int32 MinQualityLevelLOD = INT32_MAX;
-			int32 MaxQualityLevelLOD = 0;
 			
-			for (const FSkeletalMeshComponentInfo& ComponentInfo : GenerationContext.CompilationContext->ComponentInfos) 
-			{
-				if (!Cast<UCustomizableObjectNodeComponentMesh>(ComponentInfo.Node))
-				{
-					continue;
-				}
-
-				TArray<const UCustomizableObjectNodeMacroInstance*> ComponentMacroContext = ComponentInfo.MacroContext;
-				const UCONodeSkeletalMeshMake* ConnectedSkeletalMeshMakeNode = ComponentInfo.Node->GetConnectedSkeletalMeshMakeNode(
-					ComponentMacroContext);
-				
-				// Failure would mean that FirstPass did generate a componentInfo object for an invalid case 
-				check(ConnectedSkeletalMeshMakeNode);
-				
-				const FMutableLODSettings& LODSettings = ConnectedSkeletalMeshMakeNode->LODSettings;
-				const ITargetPlatform* TargetPlatform = GenerationContext.CompilationContext->Options.TargetPlatform;
-				const FSupportedQualityLevelArray SupportedQualityLevels = LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
-				
-				for (const int32& QualitySetting : SupportedQualityLevels)
-				{
-					if (LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QualitySetting))
-					{
-						const int32 QualityLod = LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QualitySetting);
-						MinQualityLevelLOD = FMath::Min(MinQualityLevelLOD, QualityLod);
-						MaxQualityLevelLOD = FMath::Max(MaxQualityLevelLOD, QualityLod);
-					}
-				}
-			}
-
-			// Generate the difference between the maximum and minimum LODs found.
-			const int32 NumExtraLODsToBuildAfterFirstLOD = MinQualityLevelLOD != INT32_MAX ? MaxQualityLevelLOD - MinQualityLevelLOD : 0;
-
-			ObjectNode->SetStateProperties(StateIndex, State.TextureCompressionStrategy, State.bBuildOnlyFirstLOD, NumExtraLODsToBuildAfterFirstLOD);
+			ObjectNode->SetStateProperties(StateIndex, State.TextureCompressionStrategy, State.bBuildOnlyFirstLOD, 0);
 
 			// UI Data
 			FMutableStateData StateUIData;
@@ -1023,14 +987,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			TArray<UEdGraphPin*> ConnectedModifierPins = FollowInputPinArray(*ModifierPin);
 			for (UEdGraphPin* const ConnectedModifier : ConnectedModifierPins)
 			{
-				for (const FSkeletalMeshComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+				TArray<UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier>> ModifierNodes = UE::Mutable::Private::GenerateMutableSourceModifier(ConnectedModifier, GenerationContext);
+				for (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier>& ModifierNode : ModifierNodes)
 				{
-					GenerationContext.CurrentSkeletalMeshComponent = Pair.ComponentId;
-					
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> ModifierNode = GenerateMutableSourceModifier(ConnectedModifier, GenerationContext);
 					ObjectNode->Modifiers.Add(ModifierNode);
-
-					GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
 				}
 			}
 		}

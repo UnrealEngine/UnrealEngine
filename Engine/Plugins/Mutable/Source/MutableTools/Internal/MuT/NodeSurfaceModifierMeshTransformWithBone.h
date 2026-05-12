@@ -6,7 +6,7 @@
 #include "MuR/Types.h"
 #include "MuR/Skeleton.h"
 #include "MuT/Node.h"
-#include "MuT/NodeModifier.h"
+#include "MuT/NodeSurfaceModifier.h"
 #include "MuT/NodeMatrix.h"
 
 #define UE_API MUTABLETOOLS_API
@@ -15,13 +15,13 @@ namespace UE::Mutable::Private
 {
 
 /** */
-class NodeModifierMeshTransformWithBone : public NodeModifier
+class NodeSurfaceModifierMeshTransformWithBone : public NodeSurfaceModifier
 {
 public:
 
 	/* */
 	FName BoneName = NAME_None;
-	float ThresholdFactor;
+	float ThresholdFactor = 0.0f;
 
 	/** */
 	Ptr<NodeMatrix> MatrixNode;
@@ -36,7 +36,7 @@ public:
 protected:
 
 	/** Forbidden. Manage with the Ptr<> template. */
-	virtual ~NodeModifierMeshTransformWithBone() override = default;
+	virtual ~NodeSurfaceModifierMeshTransformWithBone() override = default;
 
 private:
 

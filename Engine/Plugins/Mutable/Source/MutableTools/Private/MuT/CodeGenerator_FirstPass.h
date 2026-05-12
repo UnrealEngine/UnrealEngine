@@ -7,13 +7,17 @@
 #include "MuT/AST.h"
 #include "MuT/Compiler.h"
 #include "MuT/Node.h"
-#include "MuT/NodeComponentEdit.h"
+#include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeLOD.h"
-#include "MuT/NodeModifier.h"
-#include "MuT/NodeModifierMeshClipDeform.h"
+#include "MuT/NodeSurfaceModifier.h"
+#include "MuT/NodeSurfaceModifierMeshClipDeform.h"
+#include "MuT/NodeSurfaceModifierMeshClipMorphPlane.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithMesh.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithUVMask.h"
+#include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "MuT/NodeObjectGroup.h"
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeSurfaceNew.h"
@@ -145,12 +149,12 @@ namespace UE::Mutable::Private
 	private:
 
 		void Generate_Generic(const Node*);
-		void Generate_Modifier(const NodeModifier*);
+		void Generate_SurfaceModifier(const NodeSurfaceModifier*);
 		void Generate_SurfaceNew(const NodeSurfaceNew*);
 		void Generate_SurfaceSwitch(const NodeSurfaceSwitch*);
 		void Generate_SurfaceVariation(const NodeSurfaceVariation*);
 		void Generate_ComponentNew(const NodeComponentNew*);
-		void Generate_ComponentEdit(const NodeComponentEdit*);
+		void Generate_ModifierSkeletalMeshMerge(const NodeModifierSkeletalMeshMerge*);
 		void Generate_ComponentSwitch(const NodeComponentSwitch*);
 		void Generate_ComponentVariation(const NodeComponentVariation*);
 		void Generate_SkeletalMeshNew(const NodeSkeletalMeshNew*);
@@ -187,7 +191,8 @@ namespace UE::Mutable::Private
 		struct FSkeletalMeshData
 		{
 			const NodeSkeletalMesh* SkeletalMeshNode = nullptr;
-			const NodeComponentNew* ParentComponent = nullptr;
+			
+			FName ParentSkeletalMeshName;
 
 			bool bIsEntryPoint = true;
 			
@@ -273,7 +278,7 @@ namespace UE::Mutable::Private
 		//! Store the conditions that enable every modifier.
 		struct FModifier
 		{
-            const NodeModifier* Node = nullptr;
+            const NodeSurfaceModifier* Node = nullptr;
 
             // List of tags that are required to apply this modifier
 			TArray<FString> PositiveTags;
@@ -352,6 +357,8 @@ namespace UE::Mutable::Private
 		/** When processing surfaces, this is the parent component the surfaces may be added to. */
         const NodeComponentNew* CurrentComponent = nullptr;
 
+		FName CurrentSkeletalMeshName;
+		
         //! Current relevant tags so far. Used during traversal.
 		TArray<FString> CurrentPositiveTags;
 		TArray<FString> CurrentNegativeTags;

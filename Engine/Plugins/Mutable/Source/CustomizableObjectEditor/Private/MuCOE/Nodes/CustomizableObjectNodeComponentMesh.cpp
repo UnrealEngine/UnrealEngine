@@ -250,23 +250,4 @@ const UCustomizableObjectNode* UCustomizableObjectNodeComponentMesh::GetOwningNo
 }
 
 
-const UCONodeSkeletalMeshMake* UCustomizableObjectNodeComponentMesh::GetConnectedSkeletalMeshMakeNode(TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const
-{
-	if (const UEdGraphPin* MeshPin = SkeletalMeshPin.Get())
-	{
-		if (const UEdGraphPin* LinkedPin = FollowInputPin(*MeshPin))
-		{
-			const UEdGraphPin* SkeletalMeshMakeOutputPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*LinkedPin, &MacroContext);
-
-			if (const UCONodeSkeletalMeshMake* MakeNode = SkeletalMeshMakeOutputPin ? Cast<UCONodeSkeletalMeshMake>(SkeletalMeshMakeOutputPin->GetOwningNode()) : nullptr)
-			{
-				return MakeNode;
-			}
-		}
-	}
-	
-	return nullptr;
-}
-
-
 #undef LOCTEXT_NAMESPACE

@@ -7,7 +7,7 @@
 #include "MuR/Types.h"
 #include "MuR/Skeleton.h"
 #include "MuT/Node.h"
-#include "MuT/NodeModifier.h"
+#include "MuT/NodeSurfaceModifier.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -44,7 +44,7 @@ namespace UE::Mutable::Private
 
 
 	/** */
-	class NodeModifierMeshClipMorphPlane : public NodeModifier
+	class NodeSurfaceModifierMeshClipMorphPlane : public NodeSurfaceModifier
 	{
 	public:
 
@@ -75,7 +75,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeModifierMeshClipMorphPlane() = default;
+		~NodeSurfaceModifierMeshClipMorphPlane() = default;
 
 	private:
 

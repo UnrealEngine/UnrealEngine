@@ -6,7 +6,7 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
-#include "MuT/NodeModifierMeshClipMorphPlane.h"
+#include "MuT/NodeSurfaceModifierMeshClipMorphPlane.h"
 
 #define UE_API MUTABLETOOLS_API
 

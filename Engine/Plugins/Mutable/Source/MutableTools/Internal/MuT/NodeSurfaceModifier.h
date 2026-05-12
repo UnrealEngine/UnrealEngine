@@ -2,14 +2,14 @@
 
 #pragma once
 
+#include "NodeModifier_TempName.h"
+
 #include "HAL/Platform.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
-#include "MuR/Serialisation.h"
-#include "MuT/Node.h"
 #include "Containers/UnrealString.h"
 
-#include "NodeModifier.generated.h"
+#include "NodeSurfaceModifier.generated.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -32,12 +32,12 @@ namespace UE::Mutable::Private
 {
 
 	// Forward definitions
-	class NodeModifier;
-	typedef Ptr<NodeModifier> NodeModifierPtr;
-	typedef Ptr<const NodeModifier> NodeModifierConst;
+	class NodeSurfaceModifier;
+	typedef Ptr<NodeSurfaceModifier> NodeModifierPtr;
+	typedef Ptr<const NodeSurfaceModifier> NodeModifierConst;
 
 	/** Parent of all node classes that apply modifiers to surfaces. */
-	class NodeModifier : public Node
+	class NodeSurfaceModifier : public NodeModifier
 	{
 	public:
 
@@ -67,15 +67,13 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		inline ~NodeModifier() = default;
+		inline ~NodeSurfaceModifier() = default;
 
 	private:
 
 		static UE_API FNodeType StaticType;
-
 	};
-
-
 }
+
 
 #undef UE_API

@@ -5,7 +5,7 @@
 #include "MuR/Ptr.h"
 #include "MuR/Types.h"
 #include "MuT/Node.h"
-#include "MuT/NodeModifier.h"
+#include "MuT/NodeSurfaceModifier.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeMatrix.h"
 

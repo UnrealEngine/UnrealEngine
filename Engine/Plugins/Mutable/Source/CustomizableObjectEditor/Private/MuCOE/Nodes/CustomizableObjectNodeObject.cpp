@@ -19,7 +19,7 @@
 #include "Logging/MessageLog.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
+#include "MuCOE/Nodes/CONodeModifierMutableSkeletalMeshMerge.h"
 #include "Settings/EditorStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeObject)
@@ -140,21 +140,36 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 	{
 		auto NodeComponentMeshBaseAllocateDefaultPins = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins*)
 		{
-			ICustomizableObjectNodeComponentMeshInterface* NodeComponentMesh = CastChecked<ICustomizableObjectNodeComponentMeshInterface>(Node);
-						
-			const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-			NodeComponentMesh->GetLODPins().Empty(NodeComponentMesh->GetNumLODs());
-			for (int32 NodeComponentLODIndex = 0; NodeComponentLODIndex < NodeComponentMesh->GetNumLODs(); ++NodeComponentLODIndex)
+			UCustomizableObjectNodeComponentMesh* NodeComponentMesh = CastChecked<UCustomizableObjectNodeComponentMesh>(Node);
+				
+			NodeComponentMesh->LODPins_DEPRECATED.Empty(NodeComponentMesh->NumLODs_DEPRECATED);
+			for (int32 NodeComponentLODIndex = 0; NodeComponentLODIndex < NodeComponentMesh->NumLODs_DEPRECATED; ++NodeComponentLODIndex)
 			{
 				FString LODName = FString::Printf(TEXT("LOD %d"), NodeComponentLODIndex);
 
-				UEdGraphPin* Pin = Node->CustomCreatePin(EGPD_Input, Schema->PC_MeshSection, FName(*LODName), FText::FromString(LODName));
+				UEdGraphPin* Pin = Node->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_MeshSection, FName(*LODName), FText::FromString(LODName));
 				Pin->PinType.ContainerType = EPinContainerType::Array;
-				NodeComponentMesh->GetLODPins().Add(Pin);
+				NodeComponentMesh->LODPins_DEPRECATED.Add(Pin);
 			}
 						
-			NodeComponentMesh->SetOutputPin(Node->CustomCreatePin(EGPD_Output, Schema->PC_Component, TEXT("Component"), LOCTEXT("Component", "Component")));
+			NodeComponentMesh->OutputPin = Node->CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, TEXT("Component"), LOCTEXT("Component", "Component"));
+		};
+		
+		auto NodeAddToComponentMeshBaseAllocateDefaultPins = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins*)
+		{
+			UCONodeModifierMutableSkeletalMeshMerge* NodeAddSkeletalMesh = CastChecked<UCONodeModifierMutableSkeletalMeshMerge>(Node);
+				
+			NodeAddSkeletalMesh->LODPins.Empty(NodeAddSkeletalMesh->NumLODs);
+			for (int32 NodeComponentLODIndex = 0; NodeComponentLODIndex < NodeAddSkeletalMesh->NumLODs; ++NodeComponentLODIndex)
+			{
+				FString LODName = FString::Printf(TEXT("LOD %d"), NodeComponentLODIndex);
+
+				UEdGraphPin* Pin = Node->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_MeshSection, FName(*LODName), FText::FromString(LODName));
+				Pin->PinType.ContainerType = EPinContainerType::Array;
+				NodeAddSkeletalMesh->LODPins.Add(Pin);
+			}
+					
+			NodeAddSkeletalMesh->OutputPin = Node->CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, TEXT("Component"), LOCTEXT("Component", "Component"));
 		};
 
 		auto NodeObjectAllocateDefaultPins = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins*)
@@ -279,7 +294,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 			}
 		}
 
-		TMap<FName, UCustomizableObjectNodeComponentMeshAddTo*> ExistingNodeComponentMeshAddTo;
+		TMap<FName, UCONodeModifierMutableSkeletalMeshMerge*> ExistingNodeComponentMeshAddTo;
 		
 		// Create all NodeComponentMeshAddTo.
 		for (int32 LODIndex = 0; LODIndex < NumLODs_DEPRECATED; ++LODIndex)
@@ -297,7 +312,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 
 				auto CreateNodeComponent = [&, this](const FName& MeshComponentName)
 				{
-					if (UCustomizableObjectNodeComponentMeshAddTo** Result = ExistingNodeComponentMeshAddTo.Find(MeshComponentName))
+					if (UCONodeModifierMutableSkeletalMeshMerge** Result = ExistingNodeComponentMeshAddTo.Find(MeshComponentName))
 					{
 						return *Result;
 					}
@@ -308,17 +323,17 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 						NodePosX += 400; // Move it a bit to make space for the new component nodes.
 					}
 					
-					UCustomizableObjectNodeComponentMeshAddTo* NewNode = NewObject<UCustomizableObjectNodeComponentMeshAddTo>(this);
+					UCONodeModifierMutableSkeletalMeshMerge* NewNode = NewObject<UCONodeModifierMutableSkeletalMeshMerge>(this);
 					UEdGraphNode* Node = CreateNewNode(GetGraph(), ComponentsPin(), FVector2D(NodePosX - 300.0,  NodePosY + 200.0 * NodesCreated), NewNode);
-					UCustomizableObjectNodeComponentMeshAddTo* NodeComponentMeshAddTo = CastChecked<UCustomizableObjectNodeComponentMeshAddTo>(Node);
+					UCONodeModifierMutableSkeletalMeshMerge* NodeComponentMeshAddTo = CastChecked<UCONodeModifierMutableSkeletalMeshMerge>(Node);
 
 					++NodesCreated;
 
-					NodeComponentMeshAddTo->SetParentComponentName(MeshComponentName);
+					NodeComponentMeshAddTo->SetParentSkeletalMeshName(MeshComponentName);
 					NodeComponentMeshAddTo->NumLODs = NumLODs_DEPRECATED;
 					
 					// Create LOD pins.
-					NodeComponentMeshAddTo->FixupReconstructPins(CreateRemapPinsByName(), NodeComponentMeshBaseAllocateDefaultPins);
+					NodeComponentMeshAddTo->FixupReconstructPins(CreateRemapPinsByName(), NodeAddToComponentMeshBaseAllocateDefaultPins);
 
 					ComponentsPin()->MakeLinkTo(NodeComponentMeshAddTo->OutputPin.Get());
 
@@ -328,7 +343,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 				};
 
 				
-				UCustomizableObjectNodeComponentMeshAddTo* NodeComponentMeshAddTo = nullptr;
+				UCONodeModifierMutableSkeletalMeshMerge* NodeComponentMeshAddTo = nullptr;
 				bool bFixNode = false;
 				
 				if (UCONodeSkeletalMeshSection* NodeMaterial = Cast<UCONodeSkeletalMeshSection>(LinkedNode))
@@ -479,14 +494,14 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 				}
 			}
 
-			TArray<UCustomizableObjectNodeComponentMeshAddTo*> NodesToRemove;
+			TArray<UCONodeModifierMutableSkeletalMeshMerge*> NodesToRemove;
 
 			// Find all Add To Mesh Component nodes.
 			for (UEdGraphPin* Pin : PinComponents->LinkedTo)
 			{
-				if (UCustomizableObjectNodeComponentMeshAddTo* NodeComponentMeshAddTo = Cast<UCustomizableObjectNodeComponentMeshAddTo>(Pin->GetOwningNode()))
+				if (UCONodeModifierMutableSkeletalMeshMerge* NodeComponentMeshAddTo = Cast<UCONodeModifierMutableSkeletalMeshMerge>(Pin->GetOwningNode()))
 				{
-					UCustomizableObjectNodeComponentMesh** Result = NodeComponentMeshes.Find(NodeComponentMeshAddTo->GetParentComponentName());
+					UCustomizableObjectNodeComponentMesh** Result = NodeComponentMeshes.Find(NodeComponentMeshAddTo->GetParentSkeletalMeshName());
 					if (!Result)
 					{
 						continue;
@@ -510,7 +525,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 				}
 			}
 
-			for (UCustomizableObjectNodeComponentMeshAddTo* Node : NodesToRemove)
+			for (UCONodeModifierMutableSkeletalMeshMerge* Node : NodesToRemove)
 			{
 				GetGraph()->RemoveNode(Node);
 			}

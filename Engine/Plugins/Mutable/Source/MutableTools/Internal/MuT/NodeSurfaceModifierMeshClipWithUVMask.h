@@ -5,7 +5,7 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeModifier.h"
+#include "MuT/NodeSurfaceModifier.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeLayout.h"
 
@@ -16,7 +16,7 @@ namespace UE::Mutable::Private
 {
 
 	/** This node can clip part of a mesh using UV space-data (an image or a list of layout blocks). */
-	class NodeModifierMeshClipWithUVMask : public NodeModifier
+	class NodeSurfaceModifierMeshClipWithUVMask : public NodeSurfaceModifier
 	{
 	public:
 
@@ -41,7 +41,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		inline ~NodeModifierMeshClipWithUVMask() = default;
+		inline ~NodeSurfaceModifierMeshClipWithUVMask() = default;
 
 	private:
 
