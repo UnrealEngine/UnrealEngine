@@ -205,7 +205,14 @@ void ACompiledSection::PostRegisterAllComponents()
 {
 	if (Parent.IsValid())
 	{
-		AttachToActor(Parent.Get(), FAttachmentTransformRules::KeepWorldTransform);
+		// Disable reattachment of the compiled section actors to the parent during the cook process.
+		// Without this, compiled section actor relative transform will get stomped due to the detachment failing inside of Serialize
+		// during the world partition cook process. The attachment parent is not loaded when serializing for cook so there is no way to retrieve
+		// the correct world transform, so we end up stuck with a serialized RelativeTransform which is 0.
+		if (!IsRunningCookCommandlet())
+		{
+			AttachToActor(Parent.Get(), FAttachmentTransformRules::KeepWorldTransform);
+		}
 #if WITH_EDITORONLY_DATA
 		bLockLocation = true;
 #endif // WITH_EDITORONLY_DATA
