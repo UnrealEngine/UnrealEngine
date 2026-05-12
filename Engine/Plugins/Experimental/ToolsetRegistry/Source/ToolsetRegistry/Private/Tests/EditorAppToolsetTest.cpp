@@ -394,6 +394,12 @@ void FEditorAppToolsetSpec::Define()
 
 	It(TEXT("GetSelectedAssets and SelectAssets round-trip"), [this]()
 	{
+		if (FApp::IsUnattended())
+		{
+			AddInfo(TEXT("Skipping: content browser selection requires an active editor UI."));
+			return;
+		}
+
 		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 		AssetRegistry.WaitForCompletion(); // ensure background scan is done before lookup
 		TArray<FAssetData> GameAssets;
@@ -428,6 +434,7 @@ void FEditorAppToolsetSpec::Define()
 	{
 		if (FApp::IsUnattended())
 		{
+			AddInfo(TEXT("Skipping: opening asset editors requires an active editor UI."));
 			return;
 		}
 
@@ -452,6 +459,7 @@ void FEditorAppToolsetSpec::Define()
 	{
 		if (FApp::IsUnattended())
 		{
+			AddInfo(TEXT("Skipping: opening asset editors requires an active editor UI."));
 			return;
 		}
 		UEditorAppToolset* Toolset = NewObject<UEditorAppToolset>();
