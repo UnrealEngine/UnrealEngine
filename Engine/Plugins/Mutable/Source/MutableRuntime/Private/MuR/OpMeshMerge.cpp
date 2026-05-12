@@ -580,8 +580,9 @@ namespace OpMeshMergeClothInternal
 			}
 		}
 	}
+
 	
-	void MeshMerge(FMesh* Result, const FMesh* pFirst, const FMesh* pSecond, bool bMergeSurfaces, FMeshMergeScratchMeshes& ScratchMeshes)
+	void MeshMerge(FMesh* Result, const FMesh* pFirst, const FMesh* pSecond, bool bMergeSurfaces)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshMerge);
 
@@ -1756,5 +1757,15 @@ namespace OpMeshMergeClothInternal
 				Result->ClothSections[pFirst->Surfaces.Num() + SectionIndexSecond] = pSecond->ClothSections[SectionIndexSecond];
 			}
 		}
-	}	
+	}
+
+
+	void MergeSkeletons(FSkeleton& Result, TArray<const FSkeleton*> Skeletons)
+	{
+	}
+
+	void MeshMerge(FMesh* Result, TArray<TManagedPtr<const FMesh>>& Meshes)
+	{
+	}
+
 }

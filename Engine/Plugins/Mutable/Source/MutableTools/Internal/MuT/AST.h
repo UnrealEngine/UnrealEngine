@@ -48,7 +48,6 @@ namespace UE::Mutable::Private
 	class ASTOpFixed;
 	class ASTOpImageCrop;
 	class ASTOpImagePixelFormat;
-	class ASTOpMeshOptimizeSkinning;
 	class ASTOpMeshFormat;
 	class ASTOpImageSwizzle;
 	class ASTOpImageMipmap;
@@ -388,23 +387,6 @@ namespace UE::Mutable::Private
 
 
 	/** */
-	class Sink_MeshOptimizeSkinningAST
-	{
-	public:
-
-		Ptr<ASTOp> Apply(const ASTOpMeshOptimizeSkinning* InRoot);
-
-	protected:
-
-		const ASTOpMeshOptimizeSkinning* Root = nullptr;
-		Ptr<ASTOp> InitialSource;
-		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
-
-		Ptr<ASTOp> Visit(const Ptr<ASTOp>& Op, const ASTOpMeshOptimizeSkinning* CurrentSinkOp);
-	};
-
-
-	/** */
 	class Sink_MeshExtractLayoutBlocksAST
 	{
 	public:
@@ -448,7 +430,6 @@ namespace UE::Mutable::Private
 		Sink_ImageMipmapAST ImageMipmapSinker;
 		Sink_MeshFormatAST MeshFormatSinker;
 		Sink_MeshExtractLayoutBlocksAST MeshExtractLayoutBlocksSinker;
-		Sink_MeshOptimizeSkinningAST MeshOptimizeSkinningSinker;
 	};
 
 

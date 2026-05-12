@@ -368,11 +368,11 @@ namespace UE::Mutable::Private
         /** Mesh morph with Skeleton Reshape based on the morphed mesh. */
         ME_MORPHRESHAPE,
 
-		/** Optimize skinning before adding a mesh to the component */
-		ME_OPTIMIZESKINNING,
-
 		/** Add a metadata to a mesh */
 		ME_ADDMETADATA,
+
+		/** Set the Material Slot Id to the mesh */
+		ME_SETMATERIALSLOTID,
 
     	/** Transform with a 4x4 matrix the geometry channels of a mesh that are bounded by another mesh */
     	ME_TRANSFORMWITHMESH,
@@ -428,15 +428,15 @@ namespace UE::Mutable::Private
 		/** Clip parts of a skeletal mesh inside the volume defined by another SkeletalMesh */
 		SK_CLIPMESHWITHMESH,
     	
-    	/** Transform with a 4x4 matrix the geometry channels of a Skeletal Mesh that are skinned to a bone or hierarchy */
-    	SK_TRANSFORMWITHBONE,
+		/** Apply a transform in a 4x4 matrix to the geometry channels of the Skeletal Mesh */
+		SK_TRANSFORM,
+
+		/** Transform with a 4x4 matrix the geometry channels of a Skeletal Mesh that are skinned to a bone or hierarchy */
+		SK_TRANSFORMWITHBONE,
 
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
 
-    	/** Apply a transform in a 4x4 matrix to the geometry channels of the Skeletal Mesh */
-    	SK_TRANSFORM,
-    	
         //-----------------------------------------------------------------------------------------
         // Instance operations
         //-----------------------------------------------------------------------------------------
@@ -1440,6 +1440,12 @@ namespace UE::Mutable::Private
 			SocketIdOrUInt32ListAddress Sockets;
         };
         static_assert(sizeof(MeshAddMetadataArgs) == 44, "MeshAddMetadataArgs has an unexpected size.");
+
+		struct MeshSetMaterialSlotIdArgs
+		{
+			ADDRESS Mesh;
+			uint32 MaterialSlotId;
+		};
 
     	struct FLODNewArgs
     	{

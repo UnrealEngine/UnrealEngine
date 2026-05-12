@@ -1669,6 +1669,15 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 				break;
 			}
 
+		case UE::Mutable::Private::EOpType::ME_SETMATERIALSLOTID:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::MeshSetMaterialSlotIdArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::MeshSetMaterialSlotIdArgs>(Address);
+			AddOpFunc(Address, Args.Mesh, FString::Printf(TEXT("Id % u : Mesh "), Args.MaterialSlotId), ChildIndex);
+			break;
+		}
+
 		case UE::Mutable::Private::EOpType::ME_APPLYLAYOUT:
 			{
 				uint32 ChildIndex = 0;

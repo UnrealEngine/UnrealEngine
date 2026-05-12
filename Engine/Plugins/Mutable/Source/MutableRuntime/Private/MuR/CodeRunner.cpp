@@ -51,7 +51,6 @@
 #include "MuR/OpMeshTransform.h"
 #include "MuR/OpMeshTransformWithMesh.h"
 #include "MuR/OpMeshTransformWithBone.h"
-#include "MuR/OpMeshOptimizeSkinning.h"
 #include "MuR/OpSkeletalMeshMerge.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
@@ -1159,16 +1158,10 @@ namespace UE::Mutable::Private
                 {
 					check(!pA->IsReference() && !pB->IsReference());
 
-					FMeshMergeScratchMeshes Scratch;
-					Scratch.FirstReformat = CreateMesh();
-					Scratch.SecondReformat = CreateMesh();
-
 					TManagedPtr<FMesh> Result = CreateMesh(pA->GetDataSize() + pB->GetDataSize());
 
-					MeshMerge(Result.Get(), pA.Get(), pB.Get(), !Args.NewSurfaceID, Scratch);
+					MeshMerge(Result.Get(), pA.Get(), pB.Get(), !Args.NewSurfaceID);
 
-					Scratch.FirstReformat =  nullptr;
-					Scratch.SecondReformat =  nullptr;
                     if (Args.NewSurfaceID)
                     {
 						check(pB->GetSurfaceCount() == 1);
@@ -2670,6 +2663,52 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::ME_SETMATERIALSLOTID:
+		{
+			const FOperation::MeshSetMaterialSlotIdArgs Args = Program.GetOpArgs<FOperation::MeshSetMaterialSlotIdArgs>(Item.At);
+
+			// Schedule next stages
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.Mesh)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Mesh, Item));
+				}
+				else
+				{
+					StoreMesh(Item, nullptr);
+				}
+				break;
+			}
+
+			case 1:
+			{
+				TManagedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh, Item));
+
+				if (Mesh && Mesh->GetVertexCount() > 0)
+				{
+					TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(Mesh));
+
+					Result->EnsureSurfaceData();
+					Result->Surfaces.Last().Id = Args.MaterialSlotId;
+
+					StoreMesh(Item, Result);
+				}
+				else
+				{
+					StoreMesh(Item, nullptr);
+				}
+
+				break;
+			}
+			default:
+				check(false);
+			}
+			break;
+		}
+
         case EOpType::ME_PROJECT:
         {
 			FOperation::MeshProjectArgs Args = Program.GetOpArgs<FOperation::MeshProjectArgs>(Item.At);
@@ -2741,61 +2780,6 @@ namespace UE::Mutable::Private
 
             break;
         }
-
-		case EOpType::ME_OPTIMIZESKINNING:
-		{
-			FOperation::MeshOptimizeSkinningArgs Args = Program.GetOpArgs<FOperation::MeshOptimizeSkinningArgs>(Item.At);
-			switch (Item.Stage)
-			{
-			case 0:
-			{
-				if (Args.source)
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.source, Item));
-				}
-				else
-				{
-					StoreMesh(Item, nullptr);
-				}
-
-				break;
-			}
-			case 1:
-			{
-				MUTABLE_CPUPROFILER_SCOPE(ME_OPTIMIZESKINNING_1)
-
-				TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
-
-				if (!Source || Source->IsReference())
-				{
-					StoreMesh(Item, Source);
-				}
-				else
-				{
-					TManagedPtr<FMesh> Result = CreateMesh();
-
-					bool bOutSuccess = false;
-					MeshOptimizeSkinning(Result.Get(), Source.Get(), bOutSuccess);
-
-					if (!bOutSuccess)
-					{
-						StoreMesh(Item, Source);
-					}
-					else
-					{
-						StoreMesh(Item, Result);
-					}
-				}
-
-				break;
-			}
-
-			default:
-				check(false);
-			}
-
-			break;
-		}
 
         case EOpType::ME_TRANSFORMWITHMESH:
 		{
@@ -7130,60 +7114,11 @@ namespace UE::Mutable::Private
 				TManagedPtr<const FSkeletalMesh> BaseMesh = LoadSkeletalMesh(FCacheAddress(Args.BaseMesh, Item));
 				TManagedPtr<const FSkeletalMesh> AddedMesh = LoadSkeletalMesh(FCacheAddress(Args.AddedMesh, Item));
 
-				check(!BaseMesh || !BaseMesh->PassthroughObject);
-				check(!AddedMesh || !AddedMesh->PassthroughObject);
-
 				if (BaseMesh && AddedMesh)
 				{
-					TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
+					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(BaseMesh));
 
-					SkeletalMeshMerge(*Result.Get(), *BaseMesh.Get(), *AddedMesh.Get());
-
-					const int32 NumLODs = FMath::Max(BaseMesh->LODs.Num(), AddedMesh->LODs.Num());
-					Result->LODs.SetNum(NumLODs);
-
-					FMeshMergeScratchMeshes Scratch;
-					Scratch.FirstReformat = CreateMesh();
-					Scratch.SecondReformat = CreateMesh();
-
-					for (int32 Index = 0; Index < NumLODs; ++Index)
-					{
-						TManagedPtr<const FLOD> BaseLOD = BaseMesh->LODs.IsValidIndex(Index) ? BaseMesh->LODs[Index] : nullptr;
-						TManagedPtr<const FLOD> AddedLOD = AddedMesh->LODs.IsValidIndex(Index) ? AddedMesh->LODs[Index] : nullptr;
-
-						// Currently LODs only can have one FMesh. Run old MeshMerge code until we can keep meshes as is without merging until the end
-						check(!BaseLOD || BaseLOD->Meshes.Num() <= 1);
-						check(!AddedLOD || AddedLOD->Meshes.Num() <= 1);
-
-						TManagedPtr<const FMesh> BaseLODMesh = BaseLOD && BaseLOD->Meshes.Num() ? BaseLOD->Meshes[0] : nullptr;
-						TManagedPtr<const FMesh> AddedLODMesh = AddedLOD && AddedLOD->Meshes.Num() ? AddedLOD->Meshes[0] : nullptr;
-
-						if (BaseLODMesh && AddedLODMesh && BaseLODMesh->GetVertexCount() && AddedLODMesh->GetVertexCount())
-						{
-							TManagedPtr<FMesh> ResultLODMesh = CreateMesh(BaseLODMesh->GetDataSize() + AddedLODMesh->GetDataSize());
-
-							MeshMerge(ResultLODMesh.Get(), BaseLODMesh.Get(), AddedLODMesh.Get(), false, Scratch);
-
-							TManagedPtr<FLOD> ResultLOD = MakeManaged<FLOD>();
-							Result->LODs[Index] = ResultLOD;
-							ResultLOD->Meshes.Add(ResultLODMesh);
-						}
-						else if (BaseLODMesh && BaseLODMesh->GetVertexCount())
-						{
-							TManagedPtr<FLOD> ResultLOD = MakeManaged<FLOD>();
-							Result->LODs[Index] = ResultLOD;
-							ResultLOD->Meshes.Add(BaseLODMesh);
-						}
-						else if (AddedLODMesh && AddedLODMesh->GetVertexCount())
-						{
-							TManagedPtr<FLOD> ResultLOD = MakeManaged<FLOD>();
-							Result->LODs[Index] = ResultLOD;
-							ResultLOD->Meshes.Add(AddedLODMesh);
-						}
-					}
-
-					Scratch.FirstReformat = nullptr;
-					Scratch.SecondReformat = nullptr;
+					SkeletalMeshMerge(*Result.Get(), *AddedMesh.Get());
 
 					StoreSkeletalMesh(Item, Result);
 				}
@@ -7492,6 +7427,52 @@ namespace UE::Mutable::Private
 								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
 								NewSkeletalMesh->bAllowCPUAccess = Program.ConstantBoolLists[Args.bAllowCPUAccess];
 								
+								
+								MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMerge);
+
+								for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
+								{
+									TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
+
+									int32 FinalMeshSize = 0;
+									for (const TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
+									{
+										if (Mesh)
+										{
+											FinalMeshSize += Mesh->GetDataSize();
+										}
+									}
+
+									EnsureBudgetBelow(FinalMeshSize);
+
+									TManagedPtr<const FMesh> LastMesh;
+									for (TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
+									{
+										if (Mesh && Mesh->GetVertexCount() > 0)
+										{
+											if (LastMesh)
+											{
+												TManagedPtr<FMesh> Result = CreateMesh(LastMesh->GetDataSize() + Mesh->GetDataSize());
+
+												MeshMerge(Result.Get(), LastMesh.Get(), Mesh.Get(), false);
+
+												LastMesh = Result;
+											}
+											else
+											{
+												LastMesh = Mesh;
+											}
+										}
+										
+										Mesh.Reset();
+									}
+
+									LOD->Meshes.SetNum(1);
+									LOD->Meshes[0] = LastMesh;
+
+									NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
+								}
+
 								StoreSkeletalMesh(Item, NewSkeletalMesh); // TODO SKMPIN This should be StoreSkeletalMeshObject and store a TPassthroughObject<USkeletalMesh>(new USkeletalMesh)
 							}
 							else
@@ -7502,7 +7483,59 @@ namespace UE::Mutable::Private
 					}
 					else
 					{
-						StoreSkeletalMesh(Item, SkeletalMesh);
+						TManagedPtr<FSkeletalMesh> NewSkeletalMesh = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+
+						MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMergeForStreaming);
+
+						for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
+						{
+							if(!NewSkeletalMesh->LODs[LocalLODIndex])
+							{
+								continue;
+							}
+
+							TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
+
+							int32 FinalMeshSize = 0;
+							for (const TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
+							{
+								if (Mesh)
+								{
+									FinalMeshSize += Mesh->GetDataSize();
+								}
+							}
+
+							EnsureBudgetBelow(FinalMeshSize);
+
+							TManagedPtr<const FMesh> LastMesh;
+							for (TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
+							{
+								if (Mesh && Mesh->GetVertexCount() > 0)
+								{
+									if (LastMesh)
+									{
+										TManagedPtr<FMesh> Result = CreateMesh(LastMesh->GetDataSize() + Mesh->GetDataSize());
+
+										MeshMerge(Result.Get(), LastMesh.Get(), Mesh.Get(), false);
+
+										LastMesh = Result;
+									}
+									else
+									{
+										LastMesh = Mesh;
+									}
+								}
+
+								Mesh.Reset();
+							}
+
+							LOD->Meshes.SetNum(1);
+							LOD->Meshes[0] = LastMesh;
+
+							NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
+						}
+
+						StoreSkeletalMesh(Item, NewSkeletalMesh);
 					}
 					
 					break;
