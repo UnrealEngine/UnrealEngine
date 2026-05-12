@@ -1513,22 +1513,18 @@ FReply FSplinePointDetails::OnSelectFirstLastSplinePoint(bool bFirst)
 	
 	if (SplineDetailsInterface)
 	{
-		bool bActivateComponentVis = false;
-
 		if (!SplineComp)
 		{
 			SplineComp = GetSplineComponentToVisualize();
-			bActivateComponentVis = true;
 		}
 
 		if (SplineComp)
 		{
 			if (SplineDetailsInterface->HandleSelectFirstLastSplinePoint(SplineComp, bFirst))
 			{
-				if (bActivateComponentVis)
-				{
-					SplineDetailsInterface->ActivateVisualization();
-				}
+				// SplineComp can be cached here while the component visualizer is not the active visualizer,
+				// so always activate -- the previous "only on fresh acquisition" gate was unsound.
+				SplineDetailsInterface->ActivateVisualization();
 			}
 		}
 	}
@@ -1552,22 +1548,16 @@ FReply FSplinePointDetails::OnSelectAllSplinePoints()
 
 	if (SplineDetailsInterface)
 	{
-		bool bActivateComponentVis = false;
-
 		if (!SplineComp)
 		{
 			SplineComp = GetSplineComponentToVisualize();
-			bActivateComponentVis = true;
 		}
 
 		if (SplineComp)
 		{
 			if (SplineDetailsInterface->HandleSelectAllSplinePoints(SplineComp))
 			{
-				if (bActivateComponentVis)
-				{
-					SplineDetailsInterface->ActivateVisualization();
-				}
+				SplineDetailsInterface->ActivateVisualization();
 			}
 		}
 	}
