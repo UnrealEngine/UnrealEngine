@@ -527,9 +527,17 @@ void FEditorAppToolsetSpec::Define()
 				// XY drift shouldn't happen; Z may drift within ~0.1s of gravity.
 				// Tolerance is deliberately generous to catch "transform ignored entirely"
 				// without being fragile to physics settling.
-				UWorld* PlayWorld = GEditor ? GEditor->PlayWorld : nullptr;
-				APlayerController* PC = PlayWorld ? PlayWorld->GetFirstPlayerController() : nullptr;
-				APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+				// Guard chain instead of chained ternaries to avoid PVS V623 (GEditor->PlayWorld
+				// is TObjectPtr<UWorld>; ?: would construct/destruct a TObjectPtr temporary).
+				APawn* Pawn = nullptr;
+				if (GEditor && GEditor->PlayWorld)
+				{
+					if (APlayerController* PC = GEditor->PlayWorld->GetFirstPlayerController())
+					{
+						Pawn = PC->GetPawn();
+					}
+				}
+					
 				if (Pawn == nullptr)
 				{
 					AddInfo(TEXT("No player pawn spawned in this level; skipping location check."));
@@ -542,9 +550,7 @@ void FEditorAppToolsetSpec::Define()
 				TestTrue(FString::Printf(TEXT("Pawn XY within 10cm of requested (actual=%s, expected=%s)"),
 						*Actual.ToString(), *ExpectedLocation.ToString()),
 					HorizontalDist < 10.f);
-				TestTrue(
-					TEXT("Pawn Z within 200cm of requested (gravity tolerance)"),
-					VerticalDist < 200.f);
+				TestTrue(TEXT("Pawn Z within 200cm of requested (gravity tolerance)"),VerticalDist < 200.f);
 			});
 	});
 }
