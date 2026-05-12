@@ -15,6 +15,8 @@
 
 #include "Mesh/InterchangeMeshPayload.h"
 
+#include "InterchangeImportLog.h"
+
 namespace UE::Interchange::Gltf::Private
 {
 	/*
@@ -67,6 +69,34 @@ namespace UE::Interchange::Gltf::Private
 					const FString MaterialName = GltfAsset.Materials[MaterialIndex].Name;
 					StaticMeshAttributes.GetPolygonGroupMaterialSlotNames()[MaterialSlotIndex] = *MaterialName;
 				}
+			}
+		}
+	}
+
+	void PrintGltfMessages(GLTF::FMeshFactory& MeshFactory)
+	{
+		// Add glTF errors and warnings to the Interchange results
+		for (const GLTF::FLogMessage& LogMessage : MeshFactory.GetLogMessages())
+		{
+			switch (LogMessage.Get<0>())
+			{
+			case GLTF::EMessageSeverity::Error:
+			{
+				UE_LOGF(LogInterchangeImport, Error, "glTF Mesh Import Error message: %ls", *LogMessage.Get<1>().ToString());
+			}
+			break;
+			case GLTF::EMessageSeverity::Warning:
+			{
+				UE_LOGF(LogInterchangeImport, Warning, "glTF Mesh Import Warning message: %ls", *LogMessage.Get<1>().ToString());
+			}
+			break;
+			case GLTF::EMessageSeverity::Display:
+			{
+				UE_LOGF(LogInterchangeImport, Display, "glTF Mesh Import Display message: %ls", *LogMessage.Get<1>().ToString());
+			}
+			break;
+			default:
+				break;
 			}
 		}
 	}
@@ -243,6 +273,8 @@ namespace UE::Interchange::Gltf::Private
 
 		MeshDescription = SkinnedMeshDescriptions[0];
 
+		PrintGltfMessages(MeshFactory);
+
 		return true;
 	}
 
@@ -287,6 +319,8 @@ namespace UE::Interchange::Gltf::Private
 		MeshFactory.FillMeshDescription(GltfMesh, MeshGlobalTransform, &MeshDescription, MorphTargetWeights);
 
 		PatchPolygonGroups(MeshDescription, GltfAsset);
+
+		PrintGltfMessages(MeshFactory);
 
 		return true;
 	}
