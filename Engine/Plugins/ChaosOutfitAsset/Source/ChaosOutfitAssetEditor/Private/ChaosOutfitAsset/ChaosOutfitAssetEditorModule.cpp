@@ -7,6 +7,7 @@
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosOutfitAsset/OutfitAssetEditorStyle.h"
 #include "ChaosOutfitAsset/OutfitEditorCommands.h"
+#include "ChaosOutfitAsset/OutfitRenderableTypes.h"
 #include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "Dataflow/DataflowTemplateRegistry.h"
 #include "Engine/SkeletalMesh.h"
@@ -82,14 +83,15 @@ namespace UE::Chaos::OutfitAsset
 
 			DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UChaosOutfitAsset::StaticClass());
 
-			// TODO Register visualizations (see FChaosClothAssetEditorModule::StartupModule() in ChaosClothAssetEditorModule.cpp)
+			// Register visualizations
+			RegisterOutfitRenderableTypes();
 		}
 
 		virtual void ShutdownModule() override
 		{
 			if (UObjectInitialized())
 			{
-				// TODO Deregister visualizations (see FChaosClothAssetEditorModule::StartupModule() in ChaosClothAssetEditorModule.cpp)
+				// Note: Renderable types are static instances, therefore no deregistration is needed
 
 				UE::DataflowAssetDefinitionHelpers::UnregisterDataflowAssetMenus(DataflowMenusHandle);
 
