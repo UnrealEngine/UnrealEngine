@@ -54,7 +54,7 @@ public:
      * discovered, using the full filename as the slate name.
      */
     UPROPERTY(EditAnywhere, Category="OBS Device", meta=(NamingTokens))
-    FString FilenameFormat = TEXT("{slate}-{take}");
+    FString FilenameFormat = TEXT("{session}/{slate}_tk{take}");
 };
 
 
