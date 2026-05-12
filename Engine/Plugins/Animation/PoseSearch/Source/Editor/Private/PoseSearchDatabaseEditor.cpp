@@ -316,6 +316,23 @@ namespace UE::PoseSearch
 
 	FDatabaseEditor::~FDatabaseEditor()
 	{
+		if (UObjectInitialized())
+		{
+			for (TWeakObjectPtr<UObject>& Reflection : SelectionWidget.SelectedReflections)
+			{
+				if (Reflection.IsValid())
+				{
+					Reflection->RemoveFromRoot();
+				}
+			}
+		}
+		
+		if (CachedStatistics && UObjectInitialized())
+		{
+			CachedStatistics->RemoveFromRoot();
+			CachedStatistics = nullptr;
+		}
+		
 		if (ViewModel)
 		{
 			if (UPoseSearchDatabase* DatabaseAsset = ViewModel->GetPoseSearchDatabase())
@@ -593,6 +610,13 @@ namespace UE::PoseSearch
 		ESelectInfo::Type SelectionType)
 	{
 		// Reset selected objects on the selection widget
+		for (TWeakObjectPtr<UObject>& Reflection : SelectionWidget.SelectedReflections)
+		{
+			if (Reflection.IsValid())
+			{
+				Reflection->RemoveFromRoot();
+			}
+		}
 		SelectionWidget.SelectedReflections.Reset();
 
 		const UPoseSearchDatabase* PoseSearchDatabase = GetPoseSearchDatabase();
@@ -669,10 +693,15 @@ namespace UE::PoseSearch
 
 	void FDatabaseEditor::RefreshStatisticsWidgetInformation()
 	{
-		UPoseSearchDatabaseStatistics* Statistics = NewObject<UPoseSearchDatabaseStatistics>();
-		Statistics->AddToRoot();
-		Statistics->Initialize(GetPoseSearchDatabase());
-		StatisticsOverviewWidget->SetObject(Statistics);
+		if (CachedStatistics)
+		{
+			CachedStatistics->RemoveFromRoot();
+		}
+		
+		CachedStatistics = NewObject<UPoseSearchDatabaseStatistics>();
+		CachedStatistics->AddToRoot();
+		CachedStatistics->Initialize(GetPoseSearchDatabase());
+		StatisticsOverviewWidget->SetObject(CachedStatistics);
 	}
 
 	void FDatabaseEditor::RefreshEditor()
