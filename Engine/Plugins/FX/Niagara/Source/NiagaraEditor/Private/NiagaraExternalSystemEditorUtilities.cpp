@@ -397,7 +397,8 @@ namespace
 		TSharedPtr<FNiagaraSystemViewModel> VM = MakeShared<FNiagaraSystemViewModel>();
 		FNiagaraSystemViewModelOptions Options;
 		Options.bCanModifyEmittersFromTimeline = false;
-		Options.bCompileForEdit                = true;
+		// We don't want to compile for edit mode. This also bypasses an ensure in which we hit OnSystemCompiled with a partially destructed VM. 
+		Options.bCompileForEdit                = false;
 		Options.bCanSimulate                   = false;
 		Options.bCanAutoCompile                = false;
 		Options.bIsForDataProcessingOnly       = bForDataProcessingOnly;
