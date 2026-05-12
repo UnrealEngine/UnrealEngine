@@ -2502,7 +2502,13 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible)
 			{
 				// Retarget body animation from source body proportions to target
-				UIKRetargeter* BodyRetargeter = LoadObject<UIKRetargeter>(nullptr, TEXT("/MetaHumanCharacter/Animation/Retargeting/RTG_MH_IKRig.RTG_MH_IKRig"));
+				UIKRetargeter* BodyRetargeter = nullptr;
+
+				if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+				{
+					IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+					BodyRetargeter = LoadObject<UIKRetargeter>(nullptr, BodyTracker.GetMetaHumanRetargterAssetPath());
+				}
 
 				USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
 
