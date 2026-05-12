@@ -32,9 +32,15 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	static APPLICATIONCORE_API void EarlyUnixInitialization(class FString& OutCommandLine);
 	static bool ShouldIncreaseProcessLimits() { return true; }
 
-	/** Queue an SDL window for deferred destruction. The window will be destroyed on the next PumpMessages tick,
-	 *  giving the RHI thread time to finish any in-flight present operations. */
+	/** Queue SDL_DestroyWindow for 3 PumpMessages ticks so the RHI thread can drain. */
 	static APPLICATIONCORE_API void DeferDestroyWindow(struct SDL_Window* Window);
+
+	/** Queue SDL_HideWindow for 3 PumpMessages ticks. Caller must set
+	 *  UE.window.present_enabled=false on the window first. */
+	static APPLICATIONCORE_API void DeferHideWindow(struct SDL_Window* Window);
+
+	/** Remove a window from the deferred-hide queue. No-op if not queued. */
+	static APPLICATIONCORE_API void CancelDeferredHideWindow(struct SDL_Window* Window);
 
 	// Linux specific
 	/** Informs ApplicationCore that it needs to create Vulkan-compatible windows (mutually exclusive with OpenGL) */

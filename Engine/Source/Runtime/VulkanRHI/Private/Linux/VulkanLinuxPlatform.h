@@ -51,6 +51,9 @@ public:
 	/** Returns false if the native window handle has been destroyed (e.g. Wayland surface invalidated). */
 	static bool IsWindowValid(void* WindowHandle);
 
+	/** Test-and-clear the swapchain-recreate request set by FLinuxWindow::Show() after a Hide/Show cycle. */
+	static bool TryConsumeSwapchainRecreateRequest(void* WindowHandle);
+
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR; }
 
 	static bool SupportsASTCTextureFormats() { return PLATFORM_LINUXARM64; }
