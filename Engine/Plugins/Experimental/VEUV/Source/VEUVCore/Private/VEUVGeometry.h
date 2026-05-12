@@ -316,8 +316,19 @@ namespace VEUV::Geometry
 
 					if (Dist * DistNext < 0.0f)
 					{
-						float T = Dist / (Dist - DistNext);
-						WorkingPolygon.Add(Current + (Next - Current) * T);
+						// Sort endpoints by their cut-axis coordinate before lerping,
+						// so result matches regardless of edge direction
+						const Eigen::Vector3f* From = &Current;
+						const Eigen::Vector3f* To = &Next;
+						float DFrom = Dist;
+						float DTo = DistNext;
+						if ((*To)[Axis] < (*From)[Axis])
+						{
+							Swap(From, To);
+							Swap(DFrom, DTo);
+						}
+						float T = DFrom / (DFrom - DTo);
+						WorkingPolygon.Add(*From + (*To - *From) * T);
 					}
 				}
 
