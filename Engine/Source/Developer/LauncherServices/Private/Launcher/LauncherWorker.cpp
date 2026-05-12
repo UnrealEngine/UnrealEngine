@@ -656,6 +656,8 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 		// allow external items to adjust the command line
 		FString ProfileAdditionalCommandLineParameters = InBuildCookRun->GetAdditionalCommandLineParameters();
 		LauncherProfileManager->OnPostProcessLaunchCommandLine().Broadcast(InProfile, EBuildTargetType::Unknown, ProfileAdditionalCommandLineParameters);
+		// Escape embedded double quotes so they survive the outer -addcmdline="..." wrapper applied below.
+		ProfileAdditionalCommandLineParameters.ReplaceInline(TEXT("\""), TEXT("\\\""));
 
 		FString AdditionalCommandLine;
 		TStringBuilder<64> InheritableGameOptions;
