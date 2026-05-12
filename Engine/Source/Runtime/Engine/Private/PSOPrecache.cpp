@@ -240,7 +240,7 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 		PSORequestParams.ResourceName = PrecacheData.ResourceName;
 		if (PrecacheData.PSOCollectorIndex != INDEX_NONE)
 		{
-			PSORequestParams.CollectorName = PSOPrecacheType == EPSOPrecacheType::Global ? FGlobalPSOCollectorManager::GetName(PrecacheData.PSOCollectorIndex) : FPSOCollectorCreateManager::GetName(EShadingPath::Deferred, PrecacheData.PSOCollectorIndex);
+			PSORequestParams.CollectorName = PSOPrecacheType == EPSOPrecacheType::Global ? FGlobalPSOCollectorManager::GetName(PrecacheData.PSOCollectorIndex) : FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), PrecacheData.PSOCollectorIndex);
 		}
 		else
 		{

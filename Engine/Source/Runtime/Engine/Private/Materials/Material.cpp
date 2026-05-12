@@ -120,6 +120,7 @@
 #include "String/ParseTokens.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Misc/ScopedSlowTask.h"
+#include "PSOPrecacheSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Material)
 
@@ -718,7 +719,7 @@ void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 
 void UMaterialInterface::PrecacheFallbackMaterialPSOs(UMaterialInterface* MaterialInterface)
 {
-	if (!GIsRHIInitialized || (MaterialInterface == nullptr))
+	if (!GIsRHIInitialized || (MaterialInterface == nullptr) || !UPSOPrecacheSettingsManager::GetSettings().bAllDefaultMaterialPSOs)
 	{
 		return;
 	}

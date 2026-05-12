@@ -49,6 +49,10 @@ struct FPSOPrecacheSettings
 	UPROPERTY()
 	bool bKeepGlobalComputePSOsInMemory = false;
 
+	/** Precache all PSO permutations for the default material during startup (default true) */
+	UPROPERTY()
+	bool bAllDefaultMaterialPSOs = true;
+
 	/** Precache slate materials (default true) */
 	UPROPERTY()
 	bool bSlateMaterials = true;
