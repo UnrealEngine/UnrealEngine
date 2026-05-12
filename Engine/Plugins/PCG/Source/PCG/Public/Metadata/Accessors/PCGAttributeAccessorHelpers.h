@@ -122,7 +122,7 @@ namespace PCGAttributeAccessorHelpers
 		const IPCGAttributeAccessor* InMatchingAccessor = nullptr;
 		const IPCGAttributeAccessorKeys* InMatchingKeysForDefaultValue = nullptr;
 		// Discarded if InMatchingAccessor is not null.
-		int16 InExpectedType = static_cast<uint16>(EPCGMetadataTypes::Unknown);
+		FPCGMetadataAttributeDesc InExpectedDesc;
 
 		EPCGAttributeAccessorFlags InTypeMatching = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible;
 		bool bQuiet = false;

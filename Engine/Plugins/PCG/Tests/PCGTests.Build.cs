@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using UnrealBuildTool;
+using System.IO;
 
 public class PCGTests : TestModuleRules
 {
@@ -22,5 +23,9 @@ public class PCGTests : TestModuleRules
 				"CoreUObject",
 				"PCG"
 			});
+
+		// Allow tests to include PCG private headers (e.g. internal element settings classes
+		// that are not part of PCG's public API).
+		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("PCG"), "Private"));
 	}
 }

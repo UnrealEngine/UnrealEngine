@@ -332,6 +332,9 @@ struct FPCGMetadataAttributeDesc
 
 	FText GetTypeText() const { return FText::FromString(GetTypeString()); }
 
+	/** Operation to transform a desc that contains objects into their SoftPath counterpart. */
+	PCG_API void ConvertObjectsToSoftPath();
+
 	/** Create a descriptor from a Property. */
 	static PCG_API FPCGMetadataAttributeDesc CreateFromProperty(const FProperty* InProperty);
 };
@@ -341,6 +344,13 @@ struct FPCGAttributeProperty
 public:
 	PCG_API FPCGAttributeProperty(const FPCGMetadataAttributeDesc& InAttributeDesc);
 	PCG_API ~FPCGAttributeProperty();
+
+	// Can't copy, can move.
+	FPCGAttributeProperty(const FPCGAttributeProperty& Other) = delete;
+	FPCGAttributeProperty(FPCGAttributeProperty&& Other) = default;
+
+	FPCGAttributeProperty& operator=(const FPCGAttributeProperty& Other) = delete;
+	FPCGAttributeProperty& operator=(FPCGAttributeProperty&& Other) = default;
 
 	PCG_API void Copy(void* DestPtr, const void* SrcPtr, int32 Count = 1) const;
 	PCG_API bool IsValid() const;
