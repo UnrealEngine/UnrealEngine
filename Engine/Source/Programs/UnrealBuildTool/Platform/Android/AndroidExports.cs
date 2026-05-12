@@ -37,11 +37,6 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		bool bFastIterate { get; }
-		
-		/// <summary>
-		/// 
-		/// </summary>
 		bool bNoObbs { get; }
 		
 		/// <summary>

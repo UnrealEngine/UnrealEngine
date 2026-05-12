@@ -103,7 +103,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-FastIterate", Value = "true")]
 		public bool bFastIterate = false;
-		bool IAndroidDeploy.bFastIterate => bFastIterate;
 		
 		/// <summary>
 		/// Only generates gradle 
@@ -1960,7 +1959,8 @@ LD_HWASAN=1 exec $cmd";
 		}
 
 		private string GetAllBuildSettings(AndroidToolChain ToolChain, UnrealPluginLanguage UPL, bool bForDistribution, bool bMakeSeparateApks, bool bPackageDataInsideApk,
-			bool bDisableVerifyOBBOnStartUp, bool bUseExternalFilesDir, bool bEnableBundle, bool bDontBundleLibrariesInAPK, bool bUsesZenStreaming, string TemplatesHashCode)
+			bool bDisableVerifyOBBOnStartUp, bool bUseExternalFilesDir, bool bEnableBundle, bool bDontBundleLibrariesInAPK, bool bUsesZenStreaming, string TemplatesHashCode,
+			bool bRequiresOBB)
 		{
 			// make the settings string - this will be char by char compared against last time
 			StringBuilder CurrentSettings = new StringBuilder();
@@ -1980,6 +1980,7 @@ LD_HWASAN=1 exec $cmd";
 			CurrentSettings.AppendLine(String.Format("bDontBundleLibrariesInAPK={0}", bDontBundleLibrariesInAPK));
 			CurrentSettings.AppendLine(String.Format("bUsesZenStreaming={0}", bUsesZenStreaming));
 			CurrentSettings.AppendLine(String.Format("bNoObbs={0}", bNoObbs));
+			CurrentSettings.AppendLine(String.Format("bRequiresOBB={0}", bRequiresOBB));
 
 			// all AndroidRuntimeSettings ini settings in here
 			ConfigHierarchy Ini = GetConfigCacheIni(ConfigHierarchyType.Engine);
@@ -4348,6 +4349,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			// Generate the OBB and Shim files here
 			string ObbFileLocation = ProjectDirectory + "/Saved/StagedBuilds/Android" + CookFlavor + ".obb";
 			string PatchFileLocation = ProjectDirectory + "/Saved/StagedBuilds/Android" + CookFlavor + ".patch.obb";
+			bool bRequiresOBB = RequiresOBB(bDisallowPackagingDataInApk, ObbFileLocation);
 			List<string> RequiredOBBFiles = bNoObbs ? [] : [ObbFileLocation];
 			if (!bNoObbs && File.Exists(PatchFileLocation))
 			{
@@ -4466,7 +4468,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 
 			// check to see if any "meta information" is newer than last time we build
 			string TemplatesHashCode = GenerateTemplatesHashCode(EngineDirectory);
-			string CurrentBuildSettings = GetAllBuildSettings(ToolChain, UPL!, bForDistribution, bMakeSeparateApks, bPackageDataInsideApk, bDisableVerifyOBBOnStartUp, bUseExternalFilesDir, bEnableBundle, bDontBundleLibrariesInAPK, bUsesZenStreaming, TemplatesHashCode);
+			string CurrentBuildSettings = GetAllBuildSettings(ToolChain, UPL!, bForDistribution, bMakeSeparateApks, bPackageDataInsideApk, bDisableVerifyOBBOnStartUp, bUseExternalFilesDir, bEnableBundle, bDontBundleLibrariesInAPK, bUsesZenStreaming, TemplatesHashCode, bRequiresOBB);
 
 			// do we match previous build settings?
 			bool bBuildSettingsMatch = true;
@@ -4575,7 +4577,6 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 
 			Tuple<UnrealArch, string>[] BuildList;
 
-			bool bRequiresOBB = RequiresOBB(bDisallowPackagingDataInApk, ObbFileLocation);
 			if (!bBuildSettingsMatch || bOnlyGradleGeneration)
 			{
 				// LINQ query is subsequently used multiple times, so must copy results
@@ -5843,10 +5844,10 @@ popd
 		{
 			//Logger.LogInformation("$$$$$$$$$$$$$$ PrepTargetForDeployment $$$$$$$$$$$$$$$$$");
 
-			DirectoryReference ProjectDirectory = DirectoryReference.FromFile(Receipt.ProjectFile) ?? Unreal.EngineDirectory;
-			string TargetName = (Receipt.ProjectFile == null ? Receipt.TargetName : Receipt.ProjectFile.GetFileNameWithoutAnyExtensions());
+			DirectoryReference ProjectDirectory = DirectoryReference.FromFile(ProjectFile) ?? Unreal.EngineDirectory;
+			string TargetName = (ProjectFile == null ? Receipt.TargetName : ProjectFile.GetFileNameWithoutAnyExtensions());
 
-			AndroidToolChain ToolChain = (AndroidToolChain)((AndroidPlatform)UEBuildPlatform.GetBuildPlatform(Receipt.Platform)).CreateTempToolChainForProject(Receipt.ProjectFile);
+			AndroidToolChain ToolChain = (AndroidToolChain)((AndroidPlatform)UEBuildPlatform.GetBuildPlatform(Receipt.Platform)).CreateTempToolChainForProject(ProjectFile);
 
 			// get the receipt
 			SetAndroidPluginData(Receipt.Architectures, CollectPluginDataPaths(Receipt));
