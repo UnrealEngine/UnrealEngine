@@ -1448,6 +1448,20 @@ USCS_Node* USimpleConstructionScript::CreateNodeImpl(UActorComponent* NewCompone
 	return NewNode;
 }
 
+// Evicts any orphaned _GEN_VARIABLE object that occupies VariableName's slot in TargetOuter (e.g. a
+// template left behind by an incomplete undo/redo), then renames ComponentTemplate into that slot.
+static void RenameComponentTemplateIntoClass(UActorComponent* ComponentTemplate, UObject* TargetOuter, FName VariableName)
+{
+	const FString FullTemplateName = VariableName.ToString() + USimpleConstructionScript::ComponentTemplateNameSuffix;
+	UObject* Collision = FindObject<UObject>(TargetOuter, *FullTemplateName);
+	while (Collision)
+	{
+		Collision->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+		Collision = FindObject<UObject>(TargetOuter, *FullTemplateName);
+	}
+	ComponentTemplate->Rename(*FullTemplateName, TargetOuter, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+}
+
 USCS_Node* USimpleConstructionScript::CreateNode(UClass* NewComponentClass, FName NewComponentVariableName)
 {
 	UBlueprint* Blueprint = GetBlueprint();
@@ -1460,27 +1474,15 @@ USCS_Node* USimpleConstructionScript::CreateNode(UClass* NewComponentClass, FNam
 	// At this point we should have a unique, explicit name to use for the template object.
 	check(NewComponentVariableName != NAME_None);
 
-	UPackage* TransientPackage = GetTransientPackage();
-
 	// A bit of a hack, but by doing this we ensure that the original object isn't outered to the BPGC. That way if we undo this action later, it'll rename the template away from the BPGC.
 	// This is necessary because of our template object naming scheme that's in place to ensure deterministic cooking. We have to keep the SCS node and template object names in sync as a result,
 	// and leaving the template outered to the BPGC can lead to template object name collisions when attempting to rename the remaining SCS nodes. See USCS_Node::NameWasModified() for more details.
-	UActorComponent* NewComponentTemplate = NewObject<UActorComponent>(TransientPackage, NewComponentClass, NAME_None, RF_ArchetypeObject | RF_Transactional | RF_Public);
+	UActorComponent* NewComponentTemplate = NewObject<UActorComponent>(GetTransientPackage(), NewComponentClass, NAME_None, RF_ArchetypeObject | RF_Transactional | RF_Public);
 
 	// Record initial object state in case we're in a transaction context.
 	NewComponentTemplate->Modify();
 
-	FString Name = NewComponentVariableName.ToString() + ComponentTemplateNameSuffix;
-	// First, make sure that e.g. undo/redo hasn't orphaned any objects in our 'position':
-	UObject* Collision = FindObject<UObject>(Blueprint->GeneratedClass, *Name);
-	while(Collision)
-	{
-		Collision->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
-		Collision = FindObject<UObject>(Blueprint->GeneratedClass, *Name);
-	}
-
-	// Now set the actual name and outer to the BPGC.
-	NewComponentTemplate->Rename(*Name, Blueprint->GeneratedClass, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+	RenameComponentTemplateIntoClass(NewComponentTemplate, Blueprint->GeneratedClass, NewComponentVariableName);
 
 	return CreateNodeImpl(NewComponentTemplate, NewComponentVariableName);
 }
@@ -1503,8 +1505,9 @@ USCS_Node* USimpleConstructionScript::CreateNodeAndRenameComponent(UActorCompone
 	// At this point we should have a unique, explicit name to use for the template object.
 	check(NewComponentVariableName != NAME_None);
 
-	// Relocate the instance from the transient package to the BPGC and assign it a unique object name
-	NewComponentTemplate->Rename(*(NewComponentVariableName.ToString() + ComponentTemplateNameSuffix), GetBlueprint()->GeneratedClass, REN_DontCreateRedirectors | REN_DoNotDirty);
+	// Relocate the instance from the transient package to the BPGC and assign it a unique object name,
+	// evicting any orphaned template that may occupy the slot.
+	RenameComponentTemplateIntoClass(NewComponentTemplate, GetBlueprint()->GeneratedClass, NewComponentVariableName);
 
 	return CreateNodeImpl(NewComponentTemplate, NewComponentVariableName);
 }
