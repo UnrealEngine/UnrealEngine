@@ -13,7 +13,6 @@
 #include "Serialization/JsonSerializer.h"
 #include "Session/LiveLinkHubAutosaveHandler.h"
 #include "StatusBarSubsystem.h"
-#include "TimedDataMonitorEditorModule.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "ToolMenus.h"
 #include "UI/Widgets/SApplicationModeSwitcher.h"
@@ -26,7 +25,6 @@
 #	endif
 #	include "ISlateReflectorModule.h"
 #	include "IMessageBusTesterEditorModule.h"
-#	include "TimedDataMonitorEditorModule.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubApplication"
@@ -624,17 +622,6 @@ void FLiveLinkHubApplication::CreateToolsMenu(FMenuBuilder& MenuBuilder, UToolMe
 			})
 	);
 
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ToolMenu_Development_TimedDataMonitor", "Timed Data Monitor"),
-		FText(),
-		FSlateIcon(),
-		FExecuteAction::CreateLambda([this]()
-		{
-			FTimedDataMonitorEditorModule& TimedDataMonitorModule = FModuleManager::LoadModuleChecked<FTimedDataMonitorEditorModule>("TimedDataMonitorEditor");
-			TimedDataMonitorModule.DisplayTimedDataMonitorPanel(TabManager);
-		})
-	);
-
 	MenuBuilder.EndSection();
 
 
@@ -654,9 +641,6 @@ UE::Editor::Toolbars::ECreateStatusBarOptions FLiveLinkHubApplication::GetStatus
 TSharedPtr<SWidget> FLiveLinkHubApplication::CreateMenuBar(const TSharedPtr<FTabManager>& InTabManager, const FName InMenuName, FToolMenuContext& InToolMenuContext)
 {
 	RegisterMainMenu();
-
-	FTimedDataMonitorEditorModule& TimedDataMonitorModule = FModuleManager::LoadModuleChecked<FTimedDataMonitorEditorModule>("TimedDataMonitorEditor");
-	TimedDataMonitorModule.RegisterNomadTabSpawner(TabManager);
 
 	InToolMenuContext.AppendCommandList(GetToolkitCommands());
 
