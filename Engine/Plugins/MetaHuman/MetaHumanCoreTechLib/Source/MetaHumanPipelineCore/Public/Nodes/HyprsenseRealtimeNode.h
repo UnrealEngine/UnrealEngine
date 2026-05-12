@@ -41,7 +41,8 @@ UENUM()
 enum class EHyprsenseRealtimeNodeModelConfiguration : uint8
 {
 	Default = 0,
-	StereoHMC
+	StereoHMC,
+	SmallFace
 };
 
 

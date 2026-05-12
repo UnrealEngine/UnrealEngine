@@ -281,14 +281,7 @@ void UMetaHumanPerformance::SetFootageCaptureData(UFootageCaptureData* InFootage
 		return;
 	}
 
-	if (FootageCaptureData && FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::StereoHMC)
-	{
-		MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::StereoHMC);
-	}
-	else
-	{
-		MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
-	}
+	SetFaceTrackingModels();
 
 	ApplySourceDataChange();
 
@@ -297,6 +290,23 @@ void UMetaHumanPerformance::SetFootageCaptureData(UFootageCaptureData* InFootage
 		FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
 	}
 }
+
+void UMetaHumanPerformance::SetFaceTrackingModels()
+{
+	if (bBodyTracking)
+	{
+		MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::SmallFace);
+	}
+	else if (FootageCaptureData && FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::StereoHMC)
+	{
+		MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::StereoHMC);
+	}
+	else
+	{
+		MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
+	}
+}
+
 
 void UMetaHumanPerformance::SetInputType(EDataInputType InInputType)
 {
@@ -747,6 +757,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else if (bBodyTrackingChanged)
 		{
 			EMetaHumanBodyTrackerMode Mode = bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
+			
+			SetFaceTrackingModels();
+			
 			OnBodyTrackerModeChangedDelegate.Broadcast(Mode);
 		}
 		else if (bDepthDistanceChanged)
