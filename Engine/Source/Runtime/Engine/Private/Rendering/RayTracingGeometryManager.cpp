@@ -1215,7 +1215,9 @@ void FRayTracingGeometryManager::ProcessReferenceBasedResidency(FRHICommandList&
 			{
 				FRegisteredGeometry& RegisteredGeometry = GetRegisteredGeometry(GeometryHandle);
 
-				check(RegisteredGeometry.Geometry->IsValid() && !RegisteredGeometry.Geometry->IsEvicted());
+				// Can't check RegisteredGeometry.Geometry->IsValid() here since geometry might have been streamed out
+				// between UpdateReferenceBasedResidencyState() which ran on the previous frame and now in a different code path.
+				check(!RegisteredGeometry.Geometry->IsEvicted());
 
 				EvictGeometry(RHICmdList, RegisteredGeometry);
 			}
