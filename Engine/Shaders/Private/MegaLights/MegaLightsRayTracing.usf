@@ -221,6 +221,7 @@ Texture2D<UNORM float3> DownsampledSceneWorldNormal;
 
 #ifdef ScreenSpaceRayTraceLightSamplesCS
 
+float RayTracingNormalBias;
 float HairScreenTraceBias;
 
 bool CastShadow(uint SceneLightingChannelsMask)
@@ -266,6 +267,10 @@ void ScreenSpaceRayTraceLightSamplesCS(
 		if (LightSampleRay.IsHair())
 		{
 			TranslatedWorldPosition += HairScreenTraceBias * LightSampleTrace.Direction;
+		}
+		else
+		{
+			ApplyPositionBias(TranslatedWorldPosition, LightSampleTrace.Direction, SceneWorldNormal, RayTracingNormalBias);
 		}
 
 		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
