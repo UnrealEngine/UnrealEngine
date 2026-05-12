@@ -1453,6 +1453,12 @@ void USkinnedMeshComponent::UpdateSkinWeightProfileReadbackIfNeeded(int32 LODInd
 			return;
 		}
 
+		USkinnedAsset* Asset = GetSkinnedAsset();
+		if (Asset != nullptr && Asset->HasPendingInitOrStreaming())
+		{
+			return;
+		}
+
 		FSkinWeightProfilesData& SkinWeightProfilesData = LODRenderData.SkinWeightProfilesData;
 		const FSkinWeightProfileStack ProfileStack{ CurrentSkinWeightProfileLayers };
 
