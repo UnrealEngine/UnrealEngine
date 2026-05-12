@@ -39,6 +39,7 @@ namespace UE::Audio::Insights
 		{
 			const FString ActorLabel;
 			const FName ActorIconName;
+			const FString AudioComponentName;
 			const ::Audio::FDeviceId AudioDeviceId = 0;
 		};
 

@@ -44,6 +44,7 @@ namespace UE::Audio::Insights
 		FString AssetPath;
 		FString ActorLabel;
 		FString ActorIconName;
+		FString AudioComponentName;
 		FString CategoryName;
 
 		EAudioEventLogSoundCategory CategoryType;
@@ -65,6 +66,7 @@ namespace UE::Audio::Insights
 		FString EventName;
 		FString ActorLabel;
 		FName ActorIconName;
+		FString AudioComponentName;
 		FString CategoryName;
 
 		EAudioEventLogSoundCategory Category = EAudioEventLogSoundCategory::None;

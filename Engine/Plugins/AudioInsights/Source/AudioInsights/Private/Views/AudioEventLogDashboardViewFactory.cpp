@@ -58,6 +58,7 @@ namespace UE::Audio::Insights
 		const FName EventColumnID = "Event";
 		const FName AssetNameColumnID = "Asset";
 		const FName ActorColumnID = "Actor";
+		const FName AudioComponentColumnID = "AudioComponent";
 		const FName CategoryColumnID = "Category";
 
 		const FText ClearLogText = LOCTEXT("AudioEventLog_ClearLog_Text", "Clear Log");
@@ -348,7 +349,7 @@ namespace UE::Audio::Insights
 				{
 					return true;
 				}
-				else if (EventLogEntry.GetDisplayName().ToString().Contains(FilterString) || EventLogEntry.ActorLabel.Contains(FilterString))
+				else if (EventLogEntry.GetDisplayName().ToString().Contains(FilterString) || EventLogEntry.ActorLabel.Contains(FilterString) || EventLogEntry.AudioComponentName.Contains(FilterString))
 				{
 					return true;
 				}
@@ -532,6 +533,16 @@ namespace UE::Audio::Insights
 						},
 						!VisibleColumns.GetIsVisible(ActorColumnID) /* bDefaultHidden */,
 						0.3f  /* FillWidth */
+					}
+				},
+				{
+					AudioComponentColumnID,
+					{
+						LOCTEXT("AudioEventLog_AudioComponentColumnDisplayName", "Audio Component"),
+						[](const IDashboardDataViewEntry& InData) { return FText::FromString(CastEntry(InData).AudioComponentName); },
+						nullptr /* GetIconName */,
+						!VisibleColumns.GetIsVisible(AudioComponentColumnID) /* bDefaultHidden */,
+						0.25f /* FillWidth */
 					}
 				},
 				{
