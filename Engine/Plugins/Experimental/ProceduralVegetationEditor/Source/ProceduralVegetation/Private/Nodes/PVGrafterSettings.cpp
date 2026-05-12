@@ -8,59 +8,11 @@
 #include "ProceduralVegetationPreset.h"
 #include "DataTypes/PVGrafterPaletteData.h"
 #include "Facades/PVPointFacade.h"
-#include "Helpers/PCGHelpers.h"
 #include "Implementations/PVGrafter.h"
 #include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVGrafterSettings"
 
-UPVGrafterSettings::UPVGrafterSettings()
-{
-	if (PCGHelpers::IsNewObjectAndNotDefault(this))
-	{
-		FRichCurve* RichCurve = HormoneBasedSettings.InstanceSpacingRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle0 = RichCurve->AddKey(0.0f, 0.0f);
-		const FKeyHandle Handle1 = RichCurve->AddKey(1.0f, 1.0f);
-		RichCurve->SetKeyInterpMode(Handle0, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle1, RCIM_Linear);
-
-		RichCurve = HormoneBasedSettings.ScaleRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle2 = RichCurve->AddKey(0.0f, 0.0f);
-		const FKeyHandle Handle3 = RichCurve->AddKey(1.0f, 1.0f);
-		RichCurve->SetKeyInterpMode(Handle2, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle3, RCIM_Linear);
-
-		RichCurve = HormoneBasedSettings.AxilAngleRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle4 = RichCurve->AddKey(0.0f, 1.0f);
-		const FKeyHandle Handle5 = RichCurve->AddKey(1.0f, 0.5f);
-		RichCurve->SetKeyInterpMode(Handle4, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle5, RCIM_Linear);
-
-		RichCurve = ParametricSettings.SpacingRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle6 = RichCurve->AddKey(0.0f, 0.0f);
-		const FKeyHandle Handle7 = RichCurve->AddKey(1.0f, 1.0f);
-		RichCurve->SetKeyInterpMode(Handle6, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle7, RCIM_Linear);
-
-		RichCurve = ParametricSettings.AxilAngleRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle8 = RichCurve->AddKey(0.0f, 0.0f);
-		const FKeyHandle Handle9 = RichCurve->AddKey(1.0f, 1.0f);
-		RichCurve->SetKeyInterpMode(Handle8, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle9, RCIM_Linear);
-
-		RichCurve = ParametricSettings.ScaleRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle10 = RichCurve->AddKey(0.0f, 1.0f);
-		const FKeyHandle Handle11 = RichCurve->AddKey(1.0f, 0.25f);
-		RichCurve->SetKeyInterpMode(Handle10, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle11, RCIM_Linear);
-	}
-}
 #if WITH_EDITOR
 
 FText UPVGrafterSettings::GetDefaultNodeTitle() const

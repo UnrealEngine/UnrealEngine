@@ -12,8 +12,6 @@ class UPVDistributionParametricSettings : public UPVBaseSettings
 	GENERATED_BODY()
 
 public:
-	UPVDistributionParametricSettings();
-
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("DistributionParametricSettings")); }
 	virtual FText GetDefaultNodeTitle() const override;

@@ -21,8 +21,6 @@ class UPVGrafterSettings : public UPVBaseSettings
 	friend class FPVGrafterElement;
 
 public:
-	UPVGrafterSettings();
-
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override
 	{

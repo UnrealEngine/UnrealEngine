@@ -9,12 +9,7 @@
 
 UPVRecomputePointScaleSettings::UPVRecomputePointScaleSettings()
 {
-	TaperProfile.EditorCurveData.Reset();
-	const FKeyHandle Handle0 = TaperProfile.EditorCurveData.AddKey(0.0f, 0.0f);
-	const FKeyHandle Handle1 = TaperProfile.EditorCurveData.AddKey(1.0f, 1.0f);
-
-	TaperProfile.EditorCurveData.SetKeyInterpMode(Handle0, RCIM_Linear);
-	TaperProfile.EditorCurveData.SetKeyInterpMode(Handle1, RCIM_Linear);
+	TaperProfile.InitializeLinearCurve();
 }
 
 #if WITH_EDITOR

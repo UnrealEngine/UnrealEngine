@@ -370,24 +370,10 @@ struct FPVTrunkGrowthParams
 
 	FPVTrunkGrowthParams()
 	{
-		InitializeLinearCurve(ApicalPriorityGradient);
-		InitializeLinearCurve(ApicalPriorityChildGradient);
-		InitializeLinearCurve(AxillaryPriorityGradient);
-		InitializeLinearCurve(AxillaryPriorityChildGradient);
-	}
-
-private:
-	static void InitializeLinearCurve(FPVFloatRamp& Curve)
-	{
-		if (FRichCurve* RichCurve = Curve.GetRichCurve())
-		{
-			RichCurve->Reset();
-			const FKeyHandle Handle0 = RichCurve->AddKey(0.0f, 0.0f);
-			const FKeyHandle Handle1 = RichCurve->AddKey(1.0f, 1.0f);
-
-			RichCurve->SetKeyInterpMode(Handle0, RCIM_Linear);
-			RichCurve->SetKeyInterpMode(Handle1, RCIM_Linear);
-		}
+		ApicalPriorityGradient.InitializeLinearCurve();
+		ApicalPriorityChildGradient.InitializeLinearCurve();
+		AxillaryPriorityGradient.InitializeLinearCurve();
+		AxillaryPriorityChildGradient.InitializeLinearCurve();
 	}
 };
 
