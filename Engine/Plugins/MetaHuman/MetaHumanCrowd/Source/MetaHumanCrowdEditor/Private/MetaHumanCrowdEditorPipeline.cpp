@@ -794,6 +794,10 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					DstParam.MaterialParameter.Name = FName(*FString::Format(TEXT("{0}{1}"),
 						{ PipelineSlotPrefix, SrcParam.MaterialParameter.Name.ToString() }));
 
+					// Preserve the original name BEFORE suffixing so asset-side lookups keyed by the
+					// authored name still resolve. See FMetaHumanMaterialParameter::SourceInstanceParameterName.
+					DstParam.SourceInstanceParameterName = SrcParam.InstanceParameterName;
+
 					// Suffix the user-facing slider name with the wardrobe slot so the property bag
 					// UI can disambiguate identical names across slots (e.g. "MelaninHair" vs
 					// "MelaninBeard")
@@ -1314,13 +1318,13 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			if (AnimEntry.MergedAnimSequence)
 			{
-				// If we have merged anim sequence, just made a duplicate of it and make sure it's on the proper skeleton
-				MergedAnimSequence = DuplicateObject<UAnimSequence>(AnimEntry.MergedAnimSequence, Params.OuterForGeneratedAssets, FName(MergedAnimationAssetName));
-
-				if (MergedAnimSequence)
-				{
-					MergedAnimSequence->SetSkeleton(TargetSkeleton);
-				}
+				// Merged animation has both curves and joint animation
+				MergedAnimSequence = UE::MetaHuman::CrowdEditorUtilities::CopyAnimationCurves(
+					AnimEntry.MergedAnimSequence,
+					AnimEntry.MergedAnimSequence,
+					TargetSkeleton,
+					MergedAnimationAssetName,
+					Params.OuterForGeneratedAssets);
 			}
 			else if (AnimEntry.FaceAnimSequence && AnimEntry.BodyAnimSequence)
 			{
