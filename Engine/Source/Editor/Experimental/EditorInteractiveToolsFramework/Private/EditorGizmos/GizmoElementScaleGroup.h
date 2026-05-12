@@ -112,6 +112,9 @@ public:
 
 		/** The active coordinate system (World, Local, etc.). */
 		EToolContextCoordinateSystem CoordinateSystem = EToolContextCoordinateSystem::World;
+		
+		/** The scale type being used for the interaction. */
+		EGizmoTransformScaleType ScaleType = EGizmoTransformScaleType::PercentageBased;
 
 		/** Normal of the interaction plane. */
 		FVector PlaneNormal = FVector::UpVector;

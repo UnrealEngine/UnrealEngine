@@ -56,24 +56,3 @@ FGizmoElementScaleUniformStyle::FGizmoElementScaleUniformStyle()
 	Colors.Default = FLinearColor(0.418984f, 0.745564f, 0.835069f);
 	PixelHitDistanceThreshold = 2.0f;
 }
-
-EGizmoTransformScaleType FGizmoElementScaleInteraction::GetScaleType() const
-{
-	EGizmoTransformScaleType ResolvedScaleType = GetDefaultScaleType();
-	if (ScaleType.IsSet())
-	{
-		ResolvedScaleType = ScaleType.GetValue();
-	}
-	else if (const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>())
-	{
-		ResolvedScaleType = Settings->GizmosParameters.ScaleType;
-	}
-	
-	if (ResolvedScaleType != EGizmoTransformScaleType::Legacy)
-	{
-		return ResolvedScaleType;
-	}
-	
-	// Legacy uses Editor globals
-	return (GEditor && GEditor->UsePercentageBasedScaling()) ? EGizmoTransformScaleType::PercentageBased : EGizmoTransformScaleType::Default;
-}

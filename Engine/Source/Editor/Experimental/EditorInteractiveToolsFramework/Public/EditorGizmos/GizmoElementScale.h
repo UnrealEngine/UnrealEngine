@@ -257,24 +257,13 @@ struct FGizmoElementScaleInteraction
 	UPROPERTY(EditAnywhere, Category = "Input", meta = (DisplayName = "Drag Direction", EditCondition = "DistanceType == EGizmoElementScaleDistanceType::Directional"))
 	FVector2D Direction = FVector2d(1.0f, 1.0f);
 
-	/** Optionally override the project-level default scale type (Default/Offset, or PercentageBased). */
-	UPROPERTY(EditAnywhere, Category = "Input")
-	TOptional<EGizmoTransformScaleType> ScaleType = EGizmoTransformScaleType::PercentageBased;
-
 	/** Overall multiplier applied to the computed scale delta. */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	float Multiplier = 1.0f;
 
-	/** Whether to allow a currently positive value to be dragged to negative, or vice versa. Only applicable/enforced with Percentage-based scaling. */
-	UPROPERTY()
-	bool bAllowSignFlip = true;
-
 	/** Minimum scale value clamp. Prevents the scale from reaching zero or extremely small values. */
 	UPROPERTY(EditAnywhere, Category = "Input", AdvancedDisplay)
 	TOptional<float> MinimumScale = 0.0001f;
-
-	/** Returns the overridden ScaleType if set, otherwise use the Editor Setting. */
-	UE_API EGizmoTransformScaleType GetScaleType() const;
 };
 
 #undef UE_API

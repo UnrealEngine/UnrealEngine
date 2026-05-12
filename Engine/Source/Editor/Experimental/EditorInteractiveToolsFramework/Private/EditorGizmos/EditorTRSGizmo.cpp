@@ -2623,6 +2623,15 @@ EToolContextCoordinateSystem UEditorTRSGizmo::GetCoordinateSystem() const
 	return GetGizmoManager()->GetContextQueriesAPI()->GetCurrentCoordinateSystem();
 }
 
+EGizmoTransformScaleType UEditorTRSGizmo::GetScaleType() const
+{
+	if (TransformGizmoSource)
+	{
+		return TransformGizmoSource->GetScaleType();
+	}
+	return FGizmoElementScaleInteraction::GetDefaultScaleType();
+}
+
 FGizmoPerStateValueMaterialVariant UEditorTRSGizmo::GetAxisMaterials(const EAxis::Type InAxis)
 {
 	FGizmoPerStateValueMaterialVariant GizmoMaterials;
@@ -4546,6 +4555,7 @@ void UEditorTRSGizmo::BeginScaleDelta() const
 	DeltaParameters.bIsIndirectInteraction = bIndirectManipulation;
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
+	DeltaParameters.ScaleType = GetScaleType();
 	DeltaParameters.PlaneIntersectionPoint = InteractionPlanarCurrPoint;
 
 	ScaleGroupElement->BeginDelta(DeltaParameters);
@@ -4571,6 +4581,7 @@ void UEditorTRSGizmo::UpdateScaleDelta(const FVector& InDeltaScale) const
 	DeltaParameters.bIsIndirectInteraction = bIndirectManipulation;
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
+	DeltaParameters.ScaleType = GetScaleType();
 	DeltaParameters.PlaneIntersectionPoint = InteractionPlanarCurrPoint;
 	DeltaParameters.bIsTrustworthy = !bDetectedNonStandardScaling;
 
@@ -6686,20 +6697,7 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 	const FVector PreviousAppliedDeltaScale = InteractionDelta;
 	InteractionDelta = ScaleDelta;
 
-	EGizmoTransformScaleType ScaleType = EGizmoTransformScaleType::Default;
-	{
-		// Check for explicit override
-		if (Interaction.ScaleInteraction.ScaleType.IsSet())
-		{
-			ScaleType = Interaction.ScaleInteraction.ScaleType.GetValue();
-		}
-		else if (TransformGizmoSource)
-		{
-			ScaleType = TransformGizmoSource->GetScaleType();
-		}
-	}
-
-	ModifyScaleDeltaForScaleType(ScaleType, PreviousAppliedDeltaScale, ScaleDelta);
+	ModifyScaleDeltaForScaleType(GetScaleType(), PreviousAppliedDeltaScale, ScaleDelta);
 
 	UE_CLOGF(bLogScale, LogEditorTRSGizmo, Verbose, "PreSnapDelta: %ls | Delta: %ls",
 		*PreSnapScaleDelta.ToString(),
@@ -6863,27 +6861,6 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 		AdjustedScaleMultiplier = 100.0f;
 	}
 
-	// Modifier because it may flip existing signs, rather than just setting to this value (ie. it doesn't pre-abs the value being affected)
-	FVector ScaleSignModifier = FVector::OneVector;
-
-	if (!bIsGlobalPercentageBasedScale)
-	{
-		// @todo: calculate once on begin transform
-		// Compensate for scale sign for directional scale, where scaling "up" effectively means "more negative" if the original scale is negative
-		constexpr bool bApplyDirectionalScale = true;
-		if constexpr (bApplyDirectionalScale)
-		{
-			const FVector OriginalScale = StartTransform.GetScale3D();
-			const FVector OriginalScaleSign = OriginalScale.GetSignVector();
-
-			int8 UniformSign = 1;
-			if (!UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::GetEffectiveSignForAxisList(GetInteractionAxisList(), OriginalScaleSign, UniformSign))
-			{
-				ScaleSignModifier = OriginalScaleSign;
-			}
-		}
-	}
-
 	if (bIsPercentageBasedScale && !bIsGlobalPercentageBasedScale)
 	{
 		const FVector& DeltaFromStart = InteractionDelta;
@@ -6939,21 +6916,14 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 			}
 		}
 
-		// The ratio formula (1+cum)/(1+prev) is sign-agnostic and naturally handles negative
-		// starting scales and zero crossing without needing the legacy sign-swap logic that was
-		// designed for absolute deltas. Multiplying the ratio by sign vectors or -1 corrupts it
-		// (e.g., a ratio of +1 becomes -1, producing Scale * (1 + (-1)) = 0).
-		ScaleSignModifier = FVector::OneVector;
-
 		UE_CLOGF(
 			UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::bLogScale,
-			LogEditorTRSGizmo, Verbose, "DeltaFromStart: %ls | StartObjScale: %ls | CurrentObjScale: %ls | TargetScale: %ls | ThisDelta: %ls | AdjustedSignedThisDelta: %ls",
+			LogEditorTRSGizmo, Verbose, "DeltaFromStart: %ls | StartObjScale: %ls | CurrentObjScale: %ls | TargetScale: %ls | ThisDelta: %ls",
 				*DeltaFromStart.ToCompactString(),
 				*StartObjectScale.ToCompactString(),
 				*CurrentObjectScale.ToCompactString(),
 				*TargetScale.ToCompactString(),
-				*InOutScaleDelta.ToCompactString(),
-				*(InOutScaleDelta * ScaleSignModifier).ToCompactString());
+				*InOutScaleDelta.ToCompactString());
 	}
 	// Percentage mode is based on a fraction of the already-applied scale
 	else if (bIsPercentageBasedScale)
@@ -6969,7 +6939,6 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 	}
 
 	InOutScaleDelta *= AdjustedScaleMultiplier;
-	InOutScaleDelta *= ScaleSignModifier;
 }
 
 void UEditorTRSGizmo::NudgeSelection(const FKey& InCurrentNudgeKey)

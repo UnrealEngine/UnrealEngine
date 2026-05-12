@@ -6,6 +6,7 @@
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
+#include "TransformGizmoEditorSettings.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
@@ -108,6 +109,17 @@ bool UEditorTransformGizmoSource::CanInteract(const EViewportContext InViewportC
 
 EGizmoTransformScaleType UEditorTransformGizmoSource::GetScaleType() const
 {
+	EGizmoTransformScaleType ResolvedScaleType = FGizmoElementScaleInteraction::GetDefaultScaleType();
+	if (const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>())
+	{
+		ResolvedScaleType = Settings->GizmosParameters.ScaleType;
+	}
+	
+	if (ResolvedScaleType != EGizmoTransformScaleType::Legacy)
+	{
+		return ResolvedScaleType;
+	}
+
 	if (GEditor->UsePercentageBasedScaling())
 	{
 		return EGizmoTransformScaleType::PercentageBased;
