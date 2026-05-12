@@ -794,10 +794,6 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					DstParam.MaterialParameter.Name = FName(*FString::Format(TEXT("{0}{1}"),
 						{ PipelineSlotPrefix, SrcParam.MaterialParameter.Name.ToString() }));
 
-					// Preserve the original name BEFORE suffixing so asset-side lookups keyed by the
-					// authored name still resolve. See FMetaHumanMaterialParameter::SourceInstanceParameterName.
-					DstParam.SourceInstanceParameterName = SrcParam.InstanceParameterName;
-
 					// Suffix the user-facing slider name with the wardrobe slot so the property bag
 					// UI can disambiguate identical names across slots (e.g. "MelaninHair" vs
 					// "MelaninBeard")
