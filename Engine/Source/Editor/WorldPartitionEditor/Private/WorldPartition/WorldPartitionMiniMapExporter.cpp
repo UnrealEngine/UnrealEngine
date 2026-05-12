@@ -54,11 +54,60 @@ static FAutoConsoleCommand ExportMinimapForInsightsCmd(
 			return;
 		}
 
-		FImage SourceImage;
-		if (!FImageUtils::GetTexture2DSourceImage(MiniMapTexture, SourceImage))
+		const int32 NumBlocks = MiniMapTexture->Source.GetNumBlocks();
+		if (NumBlocks <= 0)
 		{
-			UE_LOGF(LogWorldPartition, Error, "Failed to extract minimap texture source data.");
+			UE_LOGF(LogWorldPartition, Error, "Minimap texture source has no blocks.");
 			return;
+		}
+
+		const FIntPoint LogicalSize = MiniMapTexture->Source.GetLogicalSize();
+		const FIntPoint BlockGrid = MiniMapTexture->Source.GetSizeInBlocks();
+		if (LogicalSize.X <= 0 || LogicalSize.Y <= 0 || BlockGrid.X <= 0 || BlockGrid.Y <= 0)
+		{
+			UE_LOGF(LogWorldPartition, Error, "Minimap texture has invalid logical size (%dx%d) or block grid (%dx%d).", LogicalSize.X, LogicalSize.Y, BlockGrid.X, BlockGrid.Y);
+			return;
+		}
+
+		const int32 BlockSizeX = LogicalSize.X / BlockGrid.X;
+		const int32 BlockSizeY = LogicalSize.Y / BlockGrid.Y;
+
+		FImage SourceImage;
+		SourceImage.Init(LogicalSize.X, LogicalSize.Y, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+
+		const int64 DestinationStride = SourceImage.GetStrideBytes();
+
+		for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
+		{
+			FTextureSourceBlock Block;
+			MiniMapTexture->Source.GetBlock(BlockIndex, Block);
+
+			if (Block.SizeX != BlockSizeX || Block.SizeY != BlockSizeY)
+			{
+				UE_LOGF(LogWorldPartition, Error, "Minimap UDIM block %d has non-uniform size (%dx%d, expected %dx%d).", BlockIndex, Block.SizeX, Block.SizeY, BlockSizeX, BlockSizeY);
+				return;
+			}
+
+			FImage BlockImage;
+			if (!MiniMapTexture->Source.GetMipImage(BlockImage, BlockIndex, /*LayerIndex=*/0, /*MipIndex=*/0))
+			{
+				UE_LOGF(LogWorldPartition, Error, "Failed to read source block %d.", BlockIndex);
+				return;
+			}
+
+			FImage BlockImageBGRA8;
+			BlockImage.CopyTo(BlockImageBGRA8, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+
+			// Flip Y because UDIM block (0,0) is bottom-left while the destination image is top-left origin.
+			const int32 DestinationX = Block.BlockX * BlockSizeX;
+			const int32 DestinationY = (BlockGrid.Y - 1 - Block.BlockY) * BlockSizeY;
+			const int64 SourceStride = BlockImageBGRA8.GetStrideBytes();
+			const uint8* SourceBlockPixels = static_cast<const uint8*>(BlockImageBGRA8.GetPixelPointer(0, 0));
+			uint8* DestinationPixels = static_cast<uint8*>(SourceImage.GetPixelPointer(DestinationX, DestinationY));
+			for (int32 Row = 0; Row < BlockSizeY; ++Row)
+			{
+				FMemory::Memcpy(DestinationPixels + Row * DestinationStride, SourceBlockPixels + Row * SourceStride, SourceStride);
+			}
 		}
 
 		// SCS_BaseColor capture writes alpha=0 to Source; the AdjustMinAlpha=1 remap is GPU-only so Source readback would produce a transparent PNG.
