@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DownlinkBandwidthManager.h"
-#include "BandwidthMeasurementTool.h"
-#include "BandwidthDebugDelegates.h"
 #include "DownlinkBandwidthManagerConfig.h"
+#include "BandwidthMeasurementTool.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/NumericLimits.h"
 #include "Misc/ConfigCacheIni.h"
@@ -63,13 +62,6 @@ namespace DLBW
 		TEXT("A true/false value used to denote whether we are in the rollout phase for applying the distributor's calculated allocations to subscribed systems."),
 		ECVF_Default);
 
-	static bool GEnableLogPrinting = false;
-	static FAutoConsoleVariableRef CVarDLBWEnableLogPrinting(
-		TEXT("net.DLBW.PrintLog"),
-		GEnableLogPrinting,
-		TEXT("Enables Debug Information to print to the log."),
-		ECVF_Default);
-
 	// Command to print logging information
 	FAutoConsoleCommand FDLBWShowBandwidthTelemetry(
 		TEXT("net.DLBW.PrintTelemetry"),
@@ -77,7 +69,7 @@ namespace DLBW
 		FConsoleCommandDelegate::CreateLambda([]()
 			{
 				FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
-				DLBWManager.Log(true);
+				DLBWManager.Log();
 			}),
 		ECVF_Cheat);
 }
@@ -345,8 +337,6 @@ void FDownlinkBandwidthManager::Tick()
 {
 	// Called as a background poll to see if redistribution is needed
 	DistributeBandwidth();
-
-	Log(DLBW::GEnableLogPrinting);
 }
 
 void FDownlinkBandwidthManager::GeneratePriorityBucketMap()
@@ -519,106 +509,49 @@ UE::BandwidthManager::EBandwidthPriority FDownlinkBandwidthManager::GetPriorityV
 	return (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay) ? MonitoredService.ConfigData.IdleGameplayPriority : MonitoredService.ConfigData.InGameplayPriority;
 }
 
-void FDownlinkBandwidthManager::Log(bool bPrint)
+void FDownlinkBandwidthManager::Log()
 {
-	constexpr const FStringView CategoryName = TEXT("Downlink Bandwidth Manager");
-	constexpr const float CategoryScale = 2.0f;
-	constexpr const float EntryScale = 1.25;
-	const FColor CategoryColor = FColor::Emerald;
-	const FColor EntryColor = FColor::Cyan;
-	TArray<FString> LogText;
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Logging Breakdown:\n");
 
-	auto WriteLogEntry = [bPrint, &LogText, &CategoryName](const FString& Message, float Scale, FColor Color, bool bIsSubHeader = false)
-		{ 
-			IClientBandwidthGlobalDelegates::AddTextToDebugDisplay(CategoryName, TCHAR_TO_ANSI(*Message), Scale, Color, bIsSubHeader);
-			if (bPrint) 
-			{ 
-				LogText.Add(Message);
-			}
-		};
-
-	// Need to clear since we are logging on Tick
-	IClientBandwidthGlobalDelegates::ClearDebugInfoForTick(CategoryName);
-	
-	FString PrintMsg = TEXT("FDownlinkBandwidthManager Internal Data:");
-	WriteLogEntry(PrintMsg, CategoryScale, CategoryColor, true);
-
-	PrintMsg = FString::Printf(TEXT("Default Bandwidth Cap in Kbps: %i"), static_cast<int>(DLBW::GDefaultBandwidthToAllocate));
-	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-	PrintMsg = FString::Printf(TEXT("Minimum Bandwidth Cap during gameplay in Kbps: %i"), static_cast<int>(DLBW::GMinRequiredBandwidthDuringGameplay));
-	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-	PrintMsg = FString::Printf(TEXT("Current Bandwidth Cap in Kbps: %i"), static_cast<int>(CapKbps));
-	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-	PrintMsg = FString::Printf(TEXT("Current Gameplay Priority State: %ls"),
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Internal Data:");
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Default Bandwidth Cap in Kbps: %i", static_cast<int>(DLBW::GDefaultBandwidthToAllocate));
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Minimum Bandwidth Cap during gameplay in Kbps: %i", static_cast<int>(DLBW::GMinRequiredBandwidthDuringGameplay));
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Current Bandwidth Cap in Kbps: %i", static_cast<int>(CapKbps));
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Current Gameplay Priority State: %ls", 
 		(CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay) ? TEXT("Outside Normal Gameplay") : TEXT("In Active Gameplay"));
-	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Tick Polling in seconds: %0.3f", DLBW::CVarDLBWDistributionPolling.GetValueOnAnyThread());
 
-	PrintMsg = FString::Printf(TEXT("Tick Polling in seconds: %0.3f"), DLBW::CVarDLBWDistributionPolling.GetValueOnAnyThread());
-	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-	PrintMsg = TEXT("FDownlinkBandwidthManager Prioritization:");
-	WriteLogEntry(PrintMsg, CategoryScale, CategoryColor, true);
-
-	PrintMsg = FString::Printf(TEXT("Priority Weight Exponent: %i"), static_cast<int>(DLBW::CVarDLBWPriorityWeightExponent.GetValueOnAnyThread()));
-	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Prioritization:");
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Priority Weight Exponent: %i", static_cast<int>(DLBW::CVarDLBWPriorityWeightExponent.GetValueOnAnyThread()));
 
 	for (TPair<UE::BandwidthManager::EBandwidthPriority, UE::BandwidthManager::FPriorityBucket>& BucketData : PriorityBucketMapping)
 	{
-		PrintMsg = FString::Printf(TEXT("Bucket Priority Value: %ls"), *LexToString(BucketData.Key));
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-		PrintMsg = FString::Printf(TEXT("Bucket Service Count: %u"), static_cast<unsigned int>(BucketData.Value.NumberOfServicesAtPriority));
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-		PrintMsg = FString::Printf(TEXT("Bandwidth for this Bucket: %i"), static_cast<int>(BucketData.Value.BandwidthAllocationForPriority));
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Bucket Priority Value: %ls", *LexToString(BucketData.Key));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Bucket Service Count: %u", static_cast<unsigned int>(BucketData.Value.NumberOfServicesAtPriority));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Bandwidth for this Bucket: %i", static_cast<int>(BucketData.Value.BandwidthAllocationForPriority));
 	}
 
-	PrintMsg = TEXT("FDownlinkBandwidthManager Tracked Services:");
-	WriteLogEntry(PrintMsg, CategoryScale, CategoryColor, true);
-
-	for (const TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServiceData : TrackedServices)
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Tracked Services:");
+	for (TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServiceData : TrackedServices)
 	{
-		PrintMsg = FString::Printf(TEXT("Tracked Service ID: %i, Name: %ls"), static_cast<int>(ServiceData.Key), *ServiceData.Value.DebugName);
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-		PrintMsg = FString::Printf(TEXT("Service Gameplay Priority Value: %ls"), *LexToString(ServiceData.Value.ConfigData.InGameplayPriority));
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-		PrintMsg = FString::Printf(TEXT("Service Idle Priority Value: %ls"), *LexToString(ServiceData.Value.ConfigData.IdleGameplayPriority));
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-		PrintMsg = FString::Printf(TEXT("Is Service Currently Active: %ls"), (ServiceData.Value.bActiveConnection) ? TEXT("True") : TEXT("False"));
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-		PrintMsg = TEXT("Service Comparison Value: Null");
-		if (ServiceData.Value.ConfigData.ComparisonValue.IsValid())
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Tracked Service ID: %i, Name: %ls", static_cast<int>(ServiceData.Key), *ServiceData.Value.DebugName);
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Gameplay Priority Value: %ls", *LexToString(ServiceData.Value.ConfigData.InGameplayPriority));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Gameplay Priority Value: %ls", *LexToString(ServiceData.Value.ConfigData.IdleGameplayPriority));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Is Service Currently Active: %ls", (ServiceData.Value.bActiveConnection) ? TEXT("True") : TEXT("False"));
+		if (!ServiceData.Value.ConfigData.ComparisonValue.IsValid())
 		{
-			PrintMsg = FString::Printf(TEXT("Service Comparison Value: %i"), static_cast<int>(*ServiceData.Value.ConfigData.ComparisonValue.Get()));
+			UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Comparison Value: Null");
 		}
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-		PrintMsg = FString::Printf(TEXT("Service Allotted Bandwidth in Kbps: %i"), static_cast<int>(ServiceData.Value.AllotedBandwidthKbps));
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-		PrintMsg = FString::Printf(TEXT("Service Bound Callback: %ls"), (ServiceData.Value.OnBandwidthUpdate.IsSet()) ? TEXT("Set") : TEXT("Unset"));
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-	}
-
-	if (bPrint)
-	{
-		UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Logging Breakdown:");
-
-		for (const FString& Text : LogText)
+		else
 		{
-			UE_LOGF(LogDownlinkBandwidthManager, Log, "%ls", *Text);
+			UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Comparison Value: %i", static_cast<int>(*ServiceData.Value.ConfigData.ComparisonValue.Get()));
 		}
 
-		UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Logging Complete.");
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Allotted Bandwidth in Kbps: %i", static_cast<int>(ServiceData.Value.AllotedBandwidthKbps));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Bound Callback: %ls\n", (ServiceData.Value.OnBandwidthUpdate.IsSet()) ? TEXT("Set") : TEXT("Unset"));
 	}
+
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Logging Complete.");
 }
 
 int32 FDownlinkBandwidthManager::GetNumRegisteredServices() const

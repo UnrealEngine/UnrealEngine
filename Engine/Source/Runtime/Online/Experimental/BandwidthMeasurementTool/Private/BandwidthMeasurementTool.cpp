@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BandwidthMeasurementTool.h"
-#include "BandwidthDebugDelegates.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "HttpModule.h"
@@ -91,7 +90,24 @@ namespace BWMT
 		FConsoleCommandDelegate::CreateLambda([]()
 			{
 				FBandwidthMeasurementTool& MeasurementTool = FBandwidthMeasurementTool::Get();
-				MeasurementTool.Log(true);
+				const FBandwidthMeasurementTool::FBandwidthSnapshotData& Telemetry = MeasurementTool.GetTelemetryData();
+
+				UE_LOGF(LogBandwidthMeasurementTool, Log, "Bandwidth Measurement - Finished Requests: %llu\t\tCompleted Requests: %llu\t\tPost-Warmup Completed: %llu",
+					Telemetry.FinishRequestCount, Telemetry.CompleteRequestCount, Telemetry.PostWarmupCompleteRequestCount);
+
+				UE_LOGF(LogBandwidthMeasurementTool, Log, "Bandwidth Measurement - Final Received Bytes: %llu\t\tRaw Bps: %llu",
+					Telemetry.RecentReportedBytesReceived, Telemetry.RecentMeasurementInBps);
+
+				UE_LOGF(LogBandwidthMeasurementTool, Log, "Bandwidth Measurement - Measured Time: %f\t\tMeasurement Count: %llu",
+					Telemetry.RecentMeasurementTime, Telemetry.RecentMeasurementCount);
+
+				UE_LOGF(LogBandwidthMeasurementTool, Log, "Bandwidth Measurement - Recent Historical Measurements:");
+				for (const uint64& Measurement : Telemetry.RecentHistory)
+				{
+					UE_LOGF(LogBandwidthMeasurementTool, Log, "Previous Bps: %llu", Measurement);
+				}
+
+				UE_LOGF(LogBandwidthMeasurementTool, Log, "Bandwidth Measurement - Historical Avg Bps: %llu", Telemetry.RecentAverageInBps);
 			}),
 		ECVF_Cheat);
 }
@@ -128,24 +144,11 @@ void FBandwidthMeasurementTool::Initialize()
 	FString MeasurementUrl;
 	GConfig->GetString(TEXT("BandwidthMeasurementTool"), TEXT("MeasurementUrl"), MeasurementUrl, GEngineIni);
 	BWMT::CVarBWMTMeasurementURL->Set(*MeasurementUrl, ECVF_SetByCode);
-
-	if (!EnableChangedDelegate.IsValid())
-	{
-		EnableChangedDelegate = BWMT::CVarBWMTEnableMeasurementTool->OnChangedDelegate().AddLambda([this](IConsoleVariable* Var)
-			{
-				if (Var->GetBool())
-				{
-					BeginMeasurement();
-				}
-			});
-	}
 }
 
 void FBandwidthMeasurementTool::Shutdown()
 {
 	OnBandwidthMeasurementComplete.Clear();
-
-	BWMT::CVarBWMTEnableMeasurementTool->OnChangedDelegate().Remove(EnableChangedDelegate);
 }
 
 bool FBandwidthMeasurementTool::IsBandwidthBeingMeasured() const
@@ -315,7 +318,6 @@ void FBandwidthMeasurementTool::StopMeasuring()
 	CalculateAverageBandwidth();
 	// Broadcast the measurement to any subscribers
 	OnBandwidthMeasurementComplete.Broadcast(CurrentBandwidthMeasurementInBps);
-	Log(false);
 
 	// Reset Values for next cycle
 	ActiveRequests.Empty();
@@ -416,61 +418,4 @@ TOptional<FBandwidthMeasurementTool::FMeasurementQualityStats> FBandwidthMeasure
 	}
 
 	return Stats;
-}
-
-void FBandwidthMeasurementTool::Log(bool bPrint)
-{
-	constexpr const FStringView CategoryName = TEXT("Bandwidth Measurement Tool");
-	constexpr const float CategoryScale = 2.0f;
-	constexpr const float EntryScale = 1.25;
-	const FColor CategoryColor = FColor::Emerald;
-	const FColor EntryColor = FColor::Cyan;
-	TArray<FString> LogText;
-
-	auto WriteLogEntry = [bPrint, &LogText, &CategoryName](FString& Message, float Scale, FColor Color, bool bIsSubHeader = false)
-		{
-			IClientBandwidthGlobalDelegates::AddTextToDebugDisplay(CategoryName, TCHAR_TO_ANSI(*Message), Scale, Color, bIsSubHeader);
-			if (bPrint)
-			{
-				LogText.Add(Message);
-			}
-		};
-
-	// Safety since multiple calls can act like a tick
-	IClientBandwidthGlobalDelegates::ClearDebugInfoForTick(CategoryName);
-
-	FString PrintMsg = TEXT("FBandwidthMeasurementTool Telemetry Data:");
-	WriteLogEntry(PrintMsg, CategoryScale, CategoryColor, true);
-
-	PrintMsg = FString::Printf(TEXT("Finished Requests: %llu\t\t Completed Requests: %llu\t\t Post-Warmup Completed: %llu"), 
-		TelemetryData.FinishRequestCount, TelemetryData.CompleteRequestCount, TelemetryData.PostWarmupCompleteRequestCount);
-	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-	PrintMsg = FString::Printf(TEXT("Final Received Bytes: %llu\t\t Raw Bps: %llu"),
-		TelemetryData.RecentReportedBytesReceived, TelemetryData.RecentMeasurementInBps);
-	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-	PrintMsg = FString::Printf(TEXT("Measured Time: %f\t\t Measurement Count: %llu"),
-		TelemetryData.RecentMeasurementTime, TelemetryData.RecentMeasurementCount);
-	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-	PrintMsg = TEXT("FBandwidthMeasurementTool Historical Measurements:");
-	WriteLogEntry(PrintMsg, CategoryScale, CategoryColor, true);
-
-	for (const uint64& Measurement : TelemetryData.RecentHistory)
-	{
-		PrintMsg = FString::Printf(TEXT("Previous Bps: %llu"), Measurement);
-		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-	}
-
-	PrintMsg = FString::Printf(TEXT("Historical Avg Bps: %llu"), TelemetryData.RecentAverageInBps);
-	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-	if (bPrint)
-	{
-		for (FString& Text : LogText)
-		{
-			UE_LOGF(LogBandwidthMeasurementTool, Log, "%ls", *Text);
-		}
-	}
 }
