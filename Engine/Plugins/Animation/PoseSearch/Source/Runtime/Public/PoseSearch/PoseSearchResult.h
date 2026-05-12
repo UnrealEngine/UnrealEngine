@@ -254,7 +254,7 @@ struct FPoseSearchBlueprintResult
 	// Experimental, this feature might be removed without warning, not for production use
 	// AnimContexts involved in this interaction for all the roles in SelectedAnim (as UMultiAnimAsset). If the role is missing because optional the AnimContext will be null
 	// BE CAREFUL HOW YOU USE THEM! since accessing data from other actors without proper tick dependencies leads to threading problems!
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Experimental|Interaction", meta = (Experimental))
 	TArray<TObjectPtr<const UObject>> AnimContexts;
 
 	// Experimental, this feature might be removed without warning, not for production use

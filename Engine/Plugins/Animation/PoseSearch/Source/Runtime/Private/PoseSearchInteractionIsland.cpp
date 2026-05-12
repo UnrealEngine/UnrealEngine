@@ -511,52 +511,6 @@ bool FInteractionSearchContextBase::CheckForConsistency() const
 
 #endif // DO_CHECK
 
-// FConstraint
-///////////////////////////////////////////////////////////
-FConstraint::FConstraint(const UAnimNotifyState_PoseSearchConstraint* ConstraintNotifyState)
-{
-	FromSocketName = ConstraintNotifyState->FromSocketName;
-	FromSocketRole = ConstraintNotifyState->FromSocketRole;
-	ToSocketName = ConstraintNotifyState->ToSocketName;
-	ToSocketRole = ConstraintNotifyState->ToSocketRole;
-	TranslationWeight = ConstraintNotifyState->TranslationWeight;
-	RotationWeight = ConstraintNotifyState->RotationWeight;
-	RampUpTime = ConstraintNotifyState->RampUpTime;
-	CoolDownTime = ConstraintNotifyState->CoolDownTime;
-}
-
-const FTransform* FConstraint::GetSocketTransform(FRole Role, FName SocketName) const
-{
-	if (FromSocketRole == Role && FromSocketName == SocketName)
-	{
-		return &FromSocketTransform;
-	}
-
-	if (ToSocketRole == Role && ToSocketName == SocketName)
-	{
-		return &ToSocketTransform;
-	}
-
-	return nullptr;
-}
-
-bool FConstraint::operator==(const FConstraint& Other) const
-{
-	// same order of From and To properties
-	if (FromSocketRole == Other.FromSocketRole && FromSocketName == Other.FromSocketName && ToSocketRole == Other.ToSocketRole && ToSocketName == Other.ToSocketName)
-	{
-		return true;
-	}
-
-	// opposite order of From and To properties
-	if (FromSocketRole == Other.ToSocketRole && FromSocketName == Other.ToSocketName && ToSocketRole == Other.FromSocketRole && ToSocketName == Other.FromSocketName)
-	{
-		return true;
-	}
-
-	return false;
-}
-
 // FValidInteractionSearch
 ///////////////////////////////////////////////////////////
 FValidInteractionSearch& FValidInteractionSearch::Init(const FInteractionSearchContextBase& SearchContextBase)
@@ -1965,8 +1919,29 @@ void FInteractionIsland::UpdateConstraints(float DeltaTime)
 	for (FInteractionSearchResult& SearchResult : SearchResults)
 	{
 		const FInteractionSearchContext& SearchContext = SearchContexts[SearchResult.SearchIndex];
-		const FConstraints* SearchContextPreviousConstraints = InteractionSubsystem->GetConstraints(SearchContext);
-		SearchResult.Constraints.ProcessAll(DeltaTime, SearchResult, SearchContext, SearchContextPreviousConstraints);
+
+		// making sure nobody already called UpdateConstraints or we didn't reset the constraints...
+		ensure(SearchResult.Constraints.IsEmpty());
+	
+		const UPoseSearchDatabase* Database = SearchResult.Database.Get();
+		if (ensure(Database))
+		{
+			const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset();
+			if (ensure(SearchIndexAsset))
+			{
+				const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx());
+				if (ensure(DatabaseAnimationAssetBase))
+				{
+					if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(DatabaseAnimationAssetBase->GetAnimationAsset()))
+					{
+						// adding the cached previous constraints stored into the InteractionSubsystem::ValidInteractionSearches to SearchResult.Constraints for 
+						// UPoseSearchInteractionLibrary::UpdateConstraints to be able to reason about ramping up or down the FPoseSearchConstraint::DesiredReach
+						SearchResult.Constraints = InteractionSubsystem->GetConstraints(SearchContext);
+						UPoseSearchInteractionLibrary::UpdateConstraints(SearchResult.Constraints, MultiAnimAsset, DeltaTime, SearchResult.GetAssetTime(), SearchIndexAsset->IsMirrored(), SearchIndexAsset->GetBlendParameters(), SearchContext.GetAnimContexts(), SearchContext.GetRoles());
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -1975,7 +1950,15 @@ bool FInteractionIsland::GetConstraint(const UObject* AnimContext, FName SocketN
 	FRole AnimContextRole;
 	if (const FInteractionSearchResult* SearchResult = GetInteractionSearchResult_AnyThread(AnimContext, bCompareOwningActors, AnimContextRole))
 	{
-		return SearchResult->Constraints.GetConstraint(AnimContextRole, SocketName, OutDesiredReach, OutTransform);
+		for (const FPoseSearchConstraint& Constraint : SearchResult->Constraints)
+		{
+			if (const FTransform* SocketTransform = Constraint.GetSocketTransform(AnimContextRole, SocketName))
+			{
+				OutDesiredReach = Constraint.DesiredReach;
+				OutTransform = *SocketTransform;
+				return true;
+			}
+		}
 	}
 
 	OutDesiredReach = 0.f;

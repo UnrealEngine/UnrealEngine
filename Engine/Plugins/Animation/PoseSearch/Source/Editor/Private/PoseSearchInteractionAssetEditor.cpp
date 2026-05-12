@@ -11,6 +11,7 @@
 #include "Modules/ModuleManager.h"
 #include "PoseSearch/PoseSearchConstraints.h"
 #include "PoseSearch/PoseSearchInteractionAsset.h"
+#include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearchEditor.h"
 #include "PreviewProfileController.h"
 #include "PropertyEditorModule.h"
@@ -432,12 +433,12 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 				const FVector BlendParameters = FVector::ZeroVector;
 				const bool bIsMirrored = false;
 
-				FConstraints Constraints;
-				Constraints.ProcessAll(InteractionAsset, StepDeltaTime, PlayTime, bIsMirrored, BlendParameters, AnimContexts, Roles);
+				TArray<FPoseSearchConstraint> Constraints;
+				UPoseSearchInteractionLibrary::UpdateConstraints(Constraints, InteractionAsset, StepDeltaTime, PlayTime, bIsMirrored, BlendParameters, AnimContexts, Roles);
 
 				if (const UWorld* World = GetWorld())
 				{
-					for (const FConstraint& Constraint : Constraints.GetAll())
+					for (const FPoseSearchConstraint& Constraint : Constraints)
 					{
 						DrawDebugLine(World, Constraint.FromSocketTransform.GetTranslation(), Constraint.ToSocketTransform.GetTranslation(), FColor::Red, false, -1.f, SDPG_Foreground);
 					}

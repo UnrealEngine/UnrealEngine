@@ -79,9 +79,9 @@ public:
 	UFUNCTION(Experimental, BlueprintCallable, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static UE_API void CalculateNoAlignedTransform(const FPoseSearchBlueprintResult& CurrentResult, float TimeOffset, bool bWarpUsingRootBone, FTransform& OutNoAlignedTransform);
 
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "Experimental, this feature might be removed without warning, not for production use")
 	static UE_API void MotionMatchInteraction(FPoseSearchBlueprintResult& Result, const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities = true);
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "Experimental, this feature might be removed without warning, not for production use")
 	static UE_API void MotionMatchInteraction(FPoseSearchBlueprintResult& InOutResult, const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities, bool bKeepInteractionAlive, float BlendTime, float DeltaTime);
 
 	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
@@ -100,6 +100,15 @@ public:
 		const FName PoseHistoryName, 
 		const FPoseSearchContinuingProperties ContinuingProperties,
 		TArray<FPoseSearchBlueprintResult>& Results);
+
+	UE_EXPERIMENTAL(5.8, "Experimental, this feature might be removed without warning, not for production use")
+	static UE_API void UpdateConstraints(TArray<FPoseSearchConstraint>& InOutConstraints, const UMultiAnimAsset* MultiAnimAsset, float DeltaTime, float AssetTime, bool bIsMirrored, const FVector& BlendParameters, const TConstArrayView<TObjectPtr<const UObject>> AnimContexts, const TConstArrayView<UE::PoseSearch::FRole> Roles);
+
+	UFUNCTION(Experimental, BlueprintCallable, Category = "Animation|Pose Search")
+	static UE_API void UpdateConstraints(UPARAM(ref) TArray<FPoseSearchConstraint>& InOutConstraints, float DeltaTime, const UMultiAnimAsset* MultiAnimAsset, const TArray<UObject*> AnimContexts, float SelectedTime, bool bIsMirrored, FVector BlendParameters);
+
+	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
+	static UE_API void GetConstraint(const TArray<FPoseSearchConstraint>& Constraints, FName AnimContextRole, FName SocketName, float& OutDesiredReach, FTransform& OutTransform, bool& IsValid);
 };
 
 #undef UE_API
