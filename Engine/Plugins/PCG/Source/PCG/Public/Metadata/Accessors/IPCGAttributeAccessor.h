@@ -237,7 +237,23 @@ public:
 	* @param Flags - Optional flag to allow for specific operations. Cf EPCGAttributeAccessorFlags.
 	* @return true if the copy succeeded, false otherwise
 	*/
-	PCG_API bool CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPCGAttributeAccessor& DestAccessor, IPCGAttributeAccessorKeys& DestKeys, int32 Index, int32 Count, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const;
+	PCG_API bool CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPCGAttributeAccessor& DestAccessor, IPCGAttributeAccessorKeys& DestKeys, int32 Index, int32 Count, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const
+	{
+		return CopyTo(SrcKeys, DestAccessor, DestKeys, /*InputIndex=*/Index, /*OutputIndex=*/Index, Count, Flags);
+	}
+	
+	/**
+	* Partial copy an accessor into another.
+	* @param SrcKeys - Identification to know how to retrieve the value in this accessor
+	* @param DestAccessor - Accessor to write into
+	* @param DestKeys - Identification to know how to write the value in destination accessor
+	* @param InputIndex - The index to start looking for in the input keys
+	* @param OutputIndex - The index to start looking for in the output keys
+	* @param Count - Number of values to copy
+	* @param Flags - Optional flag to allow for specific operations. Cf EPCGAttributeAccessorFlags.
+	* @return true if the copy succeeded, false otherwise
+	*/
+	PCG_API bool CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPCGAttributeAccessor& DestAccessor, IPCGAttributeAccessorKeys& DestKeys, int32 InputIndex, int32 OutputIndex, int32 Count, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const;
 
 protected:
 	IPCGAttributeAccessor(bool bInReadOnly, int16 InUnderlyingType)

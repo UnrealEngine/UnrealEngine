@@ -63,7 +63,7 @@ namespace PCGAttributeAccessorPrivate
 	}
 }
 
-bool IPCGAttributeAccessor::CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPCGAttributeAccessor& DestAccessor, IPCGAttributeAccessorKeys& DestKeys, int32 Index, int32 Count, EPCGAttributeAccessorFlags Flags) const
+bool IPCGAttributeAccessor::CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPCGAttributeAccessor& DestAccessor, IPCGAttributeAccessorKeys& DestKeys, int32 InputIndex, int32 OutputIndex, int32 Count, EPCGAttributeAccessorFlags Flags) const
 {
 	// Can't copy to read only accessors
 	if (DestAccessor.IsReadOnly())
@@ -73,51 +73,63 @@ bool IPCGAttributeAccessor::CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPC
 	}
 	
 	// Or outside range
-	if (Index >= DestKeys.GetNum())
+	if (OutputIndex >= DestKeys.GetNum())
 	{
-		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("OutsideRange", "[PCGAttributeAccessor::CopyTo] Try to write outside of destination accessor range. (Index = {0}, MaxIndex = {1})."), Index, DestKeys.GetNum() - 1));
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("OutsideRange", "[PCGAttributeAccessor::CopyTo] Try to write outside of destination accessor range. (Index = {0}, MaxIndex = {1})."), OutputIndex, DestKeys.GetNum() - 1));
 		return false;
 	}
 	
 	// Can only copy matching containers
-	const FPCGMetadataAttributeDesc& ReadDesc = GetUnderlyingDesc();
+	const FPCGMetadataAttributeDesc& OriginalReadDesc = GetUnderlyingDesc();
+	FPCGMetadataAttributeDesc ReadDesc = OriginalReadDesc;
 	const FPCGMetadataAttributeDesc& WriteDesc = DestAccessor.GetUnderlyingDesc();
+	PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType(ReadDesc, WriteDesc, Flags);
+	bool bSingleValueToArray = false;
+	
+	// Check the special case where we can convert multi values into a single container
+	// @todo_pcg Support sets
+	if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid && !!(Flags & EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer) && OutputIndex == 0 && DestKeys.GetNum() == 1 && ReadDesc.IsSingleValue() && (WriteDesc.IsArray()))
+	{
+		ReadDesc.ContainerTypes = {EPCGMetadataAttributeContainerTypes::Array};
+		OpType = PCG::Private::GetOpType(ReadDesc, WriteDesc, Flags);
+		bSingleValueToArray = true;
+	}
+
 	if (ReadDesc.ContainerTypes != WriteDesc.ContainerTypes)
 	{
-		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("MismatchContainer", "[PCGAttributeAccessor::CopyTo] Mismatch between containers {0} vs {1}"), FText::FromString(ReadDesc.GetTypeString()), FText::FromString(WriteDesc.GetTypeString())));
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("MismatchContainer", "[PCGAttributeAccessor::CopyTo] Mismatch between containers {0} vs {1}"), FText::FromString(OriginalReadDesc.GetTypeString()), FText::FromString(WriteDesc.GetTypeString())));
 		return false;
 	}
 
-	const PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType(ReadDesc, WriteDesc, Flags);
-
 	const bool bIsSingleValue = ReadDesc.IsSingleValue();
-	if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid || (!bIsSingleValue && OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType))
+	const bool bIsArray = ReadDesc.IsArray();
+	if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid || (!bIsSingleValue && !bIsArray && OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType))
 	{
-		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ImpossibleConversion", "[PCGAttributeAccessor::CopyTo] Can't convert {0} to {1}"), FText::FromString(ReadDesc.GetTypeString()), FText::FromString(WriteDesc.GetTypeString())));
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ImpossibleConversion", "[PCGAttributeAccessor::CopyTo] Can't convert {0} to {1}"), FText::FromString(OriginalReadDesc.GetTypeString()), FText::FromString(WriteDesc.GetTypeString())));
 		return false;
 	}
 
 	if (bIsSingleValue)
 	{
-		auto ReadCallback = [this, Count, Index, &SrcKeys, &DestAccessor, &DestKeys, Flags, &ReadDesc, &WriteDesc, OpType](PCGAttributeAccessorPrivate::FRawBuffer& ReadBuffer, PCG::Private::FTransformFunc TransformFunc)
+		auto ReadCallback = [this, Count, InputIndex, OutputIndex, &SrcKeys, &DestAccessor, &DestKeys, Flags, &ReadDesc, &WriteDesc, OpType](PCGAttributeAccessorPrivate::FRawBuffer& ReadBuffer, PCG::Private::FTransformFunc TransformFunc)
 		{
-			if (GetRangeVirtual(PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, ReadBuffer.GetData()}, Count, Index, SrcKeys))
+			if (GetRangeVirtual(PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, ReadBuffer.GetData()}, Count, InputIndex, SrcKeys))
 			{
 				// If we have a transform func, we need 2 buffers
 				if (TransformFunc)
 				{
-					auto WriteCallback = [this, Count, Index, &DestAccessor, &DestKeys, Flags, &ReadBuffer](PCGAttributeAccessorPrivate::FRawBuffer& WriteBuffer, PCG::Private::FTransformFunc TransformFunc)
+					auto WriteCallback = [this, Count, OutputIndex, &DestAccessor, &DestKeys, Flags, &ReadBuffer](PCGAttributeAccessorPrivate::FRawBuffer& WriteBuffer, PCG::Private::FTransformFunc TransformFunc)
 					{
 						check(TransformFunc);
 						(*TransformFunc)(WriteBuffer.GetData(), ReadBuffer.GetData(), Count);
-						return DestAccessor.SetRangeVirtual(PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, WriteBuffer.GetData()}, Count, Index, DestKeys, Flags);
+						return DestAccessor.SetRangeVirtual(PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, WriteBuffer.GetData(), Count}, Count, OutputIndex, DestKeys, Flags);
 					};
 
 					return PCGAttributeAccessorPrivate::CallbackWithTempBuffer(WriteDesc, ReadDesc, WriteDesc, OpType, Count, WriteCallback);
 				}
 				else
 				{
-					return DestAccessor.SetRangeVirtual(PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, ReadBuffer.GetData()}, Count, Index, DestKeys, Flags);
+					return DestAccessor.SetRangeVirtual(PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, ReadBuffer.GetData(), Count}, Count, InputIndex, DestKeys, Flags);
 				}
 			}
 			else
@@ -128,15 +140,66 @@ bool IPCGAttributeAccessor::CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPC
 
 		return PCGAttributeAccessorPrivate::CallbackWithTempBuffer(ReadDesc, ReadDesc, WriteDesc, OpType, Count, ReadCallback);
 	}
-	else if (ReadDesc.IsArray())
+	else if (bIsArray)
 	{
-		check(OpType == PCG::Private::EPCGAttributeAccessorOperation::SameType);
-		TArray<TTuple<const void*, int32>, TInlineAllocator<256>> Temp;
-		Temp.SetNumUninitialized(Count);
+		check(WriteDesc.IsArray());
 
-		return GetRangeVirtual(PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, Temp}, Count, Index, SrcKeys)
-			&& DestAccessor.SetRangeVirtual(PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, Temp}, Count, Index, DestKeys, Flags);
+		TArray<TTuple<const void*, int32>, TInlineAllocator<256>> Temp;
+		Temp.SetNumUninitialized(bSingleValueToArray ? 1 : Count);
+		
+		PCG::FPCGArrayAccessorSetter SingleValuesBuffer{};
+		
+		bool bSuccess = false;
+		if (bSingleValueToArray)
+		{
+			SingleValuesBuffer.SetupAndAllocate(Count, static_cast<int16>(ReadDesc.ValueType));
+			bSuccess = GetRangeVirtual(PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, SingleValuesBuffer.GetOwnedMemoryPtr()}, Count, InputIndex, SrcKeys);
+			Temp[0] = MakeTuple(SingleValuesBuffer.GetOwnedMemoryPtr(), Count);
+		}
+		else
+		{
+			bSuccess = GetRangeVirtual(PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, Temp}, Count, InputIndex, SrcKeys);
+		}
+		
+		if (!bSuccess)
+		{
+			return false;
+		}
+
+		if (OpType == PCG::Private::EPCGAttributeAccessorOperation::SameType)
+		{
+			return DestAccessor.SetRangeVirtual(PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, Temp}, Temp.Num(), OutputIndex, DestKeys, Flags);
+		}
+		else
+		{
+			const int32 WriteCount = Temp.Num();
+
+			// We need buffers for conversion here
+			TArray<PCG::FPCGArrayAccessorSetter> Buffers;
+			Buffers.SetNum(WriteCount);
+
+			const uint16 ReadValueType = static_cast<uint16>(ReadDesc.ValueType);
+			const uint16 WriteValueType = static_cast<uint16>(WriteDesc.ValueType);
+
+			for (auto [Buffer, TempValue] : UE::Zip(Buffers, Temp))
+			{
+				auto& [DataPtr, ArrayNum] = TempValue;
+				
+				Buffer.SetupAndAllocate(ArrayNum, WriteValueType);
+				PCG::Private::FTransformFunc TransformFunc = OpType == PCG::Private::EPCGAttributeAccessorOperation::Broadcast
+					? PCG::Private::GetBroadcastTransformFunc(ReadValueType, WriteValueType)
+					: PCG::Private::GetConstructibleTransformFunc(WriteValueType, ReadValueType);
+				
+				check(TransformFunc);
+
+				TransformFunc(Buffer.GetOwnedMemoryPtr(), DataPtr, ArrayNum);
+				DataPtr = Buffer.GetOwnedMemoryPtr();
+			}
+
+			return DestAccessor.SetRangeVirtual(PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, Temp}, WriteCount, OutputIndex, DestKeys, Flags);
+		}
 	}
+
 	// @todo_pcg: Set and maps
 
 	return false;
