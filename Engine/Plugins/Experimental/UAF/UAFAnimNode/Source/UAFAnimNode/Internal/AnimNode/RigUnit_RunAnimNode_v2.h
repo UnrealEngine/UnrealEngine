@@ -5,7 +5,7 @@
 #include "AnimNextExecuteContext.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeClusterConfig.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeConfig.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/ValueRuntime/ValueBundle.h"

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/AnimNodeCore/UAFAnimNodeClusterConfig.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeConfig.h"
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 namespace UE::UAF

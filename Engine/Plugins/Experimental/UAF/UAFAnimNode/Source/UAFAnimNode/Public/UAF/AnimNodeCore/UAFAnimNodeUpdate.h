@@ -6,7 +6,7 @@
 #include "EngineDefines.h"
 #include "LODPose.h"
 #include "UAFAnimNodeTrace.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeClusterConfig.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeConfig.h"
 
 #define UE_API UAFANIMNODE_API
 
