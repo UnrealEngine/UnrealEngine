@@ -1253,13 +1253,39 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 
 void FDynamicMeshToMeshDescription::ConvertPolygroupLayers(const FDynamicMesh3* MeshIn, FMeshDescription& MeshOut, const TArray<FTriangleID>& IndexToTriangleIDMap)
 {
-	if (MeshIn->Attributes() == nullptr) return;
-
 	TAttributesSet<FTriangleID>& TriAttribsSet = MeshOut.TriangleAttributes();
+
+	TSet<FName> SourceLayerNames;
+	const int32 NumPolygroupLayers = MeshIn->Attributes() ? MeshIn->Attributes()->NumPolygroupLayers() : 0;
+	for (int32 li = 0; li < NumPolygroupLayers; ++li)
+	{
+		const FName LayerName = MeshIn->Attributes()->GetPolygroupLayer(li)->GetName();
+		if (LayerName != NAME_None)
+		{
+			SourceLayerNames.Add(LayerName);
+		}
+	}
+
+	// Drop stale non-reserved attributes
+	{
+		const TAttributesSet<FTriangleID>& ConstTriAttribsSet = TriAttribsSet;
+		TArray<FName> AttributesToUnregister;
+		ConstTriAttribsSet.ForEachByType<int32>([&AttributesToUnregister, &SourceLayerNames](const FName AttributeName, TTriangleAttributesConstRef<int32>)
+		{
+			if (!FSkeletalMeshAttributes::IsReservedAttributeName(AttributeName) && !SourceLayerNames.Contains(AttributeName))
+			{
+				AttributesToUnregister.Add(AttributeName);
+			}
+		});
+		for (const FName AttributeName : AttributesToUnregister)
+		{
+			TriAttribsSet.UnregisterAttribute(AttributeName);
+		}
+	}
 
 	TSet<FName> UniqueNames;
 	int32 UniqueIDGenerator = 0;
-	for (int32 li = 0; li < MeshIn->Attributes()->NumPolygroupLayers(); ++li)
+	for (int32 li = 0; li < NumPolygroupLayers; ++li)
 	{
 		const FDynamicMeshPolygroupAttribute* Polygroups = MeshIn->Attributes()->GetPolygroupLayer(li);
 		FName LayerName = Polygroups->GetName();
@@ -1300,13 +1326,39 @@ void FDynamicMeshToMeshDescription::ConvertPolygroupLayers(const FDynamicMesh3* 
 
 void FDynamicMeshToMeshDescription::ConvertWeightLayers(const FDynamicMesh3* MeshIn, FMeshDescription& MeshOut, const TArray<FVertexID>& IndexToVertexIDMap)
 {
-	if (MeshIn->Attributes() == nullptr) return;
-
 	TAttributesSet<FVertexID>& VertexAttribsSet = MeshOut.VertexAttributes();
+
+	TSet<FName> SourceLayerNames;
+	const int32 NumWeightLayers = MeshIn->Attributes() ? MeshIn->Attributes()->NumWeightLayers() : 0;
+	for (int32 LayerIndex = 0; LayerIndex < NumWeightLayers; ++LayerIndex)
+	{
+		const FName LayerName = MeshIn->Attributes()->GetWeightLayer(LayerIndex)->GetName();
+		if (LayerName != NAME_None)
+		{
+			SourceLayerNames.Add(LayerName);
+		}
+	}
+
+	// Drop stale non-reserved attributes
+	{
+		const TAttributesSet<FVertexID>& ConstVertexAttribsSet = VertexAttribsSet;
+		TArray<FName> AttributesToUnregister;
+		ConstVertexAttribsSet.ForEachByType<float>([&AttributesToUnregister, &SourceLayerNames](const FName AttributeName, TVertexAttributesConstRef<float>)
+		{
+			if (!FSkeletalMeshAttributes::IsReservedAttributeName(AttributeName) && !SourceLayerNames.Contains(AttributeName))
+			{
+				AttributesToUnregister.Add(AttributeName);
+			}
+		});
+		for (const FName AttributeName : AttributesToUnregister)
+		{
+			VertexAttribsSet.UnregisterAttribute(AttributeName);
+		}
+	}
 
 	TSet<FName> UniqueNames;
 	int32 UniqueIDGenerator = 0;
-	for (int32 LayerIndex = 0; LayerIndex < MeshIn->Attributes()->NumWeightLayers(); ++LayerIndex)
+	for (int32 LayerIndex = 0; LayerIndex < NumWeightLayers; ++LayerIndex)
 	{
 		const FDynamicMeshWeightAttribute* Weights = MeshIn->Attributes()->GetWeightLayer(LayerIndex);
 		FName LayerName = Weights->GetName();
@@ -1377,16 +1429,45 @@ namespace DynamicMeshToMeshDescriptionConversionHelper
 void FDynamicMeshToMeshDescription::ConvertTriangleAttributes(const FDynamicMesh3* MeshIn, FMeshDescription& MeshOut, const TArray<FTriangleID>& IndexToTriangleIDMap)
 {
 	using namespace DynamicMeshToMeshDescriptionConversionHelper;
-	
+
+	TAttributesSet<FTriangleID>& MeshDescAttributes = MeshOut.TriangleAttributes();
+
+	TSet<FName> SourceLayerNames;
 	const FDynamicMeshAttributeSet* DynaMeshAttributes = MeshIn->Attributes();
+	if (DynaMeshAttributes)
+	{
+		for (const auto& [AttrName, TriangleLabelAttr] : DynaMeshAttributes->GetTriangleLabelAttributes())
+		{
+			if (TriangleLabelAttr.IsValid())
+			{
+				SourceLayerNames.Add(AttrName);
+			}
+		}
+	}
+
+	// Drop stale non-reserved attributes
+	{
+		const TAttributesSet<FTriangleID>& ConstMeshDescAttributes = MeshDescAttributes;
+		TArray<FName> AttributesToUnregister;
+		ConstMeshDescAttributes.ForEachByType<FName>([&AttributesToUnregister, &SourceLayerNames](const FName AttributeName, TTriangleAttributesConstRef<FName>)
+		{
+			if (!FSkeletalMeshAttributes::IsReservedAttributeName(AttributeName) && !SourceLayerNames.Contains(AttributeName))
+			{
+				AttributesToUnregister.Add(AttributeName);
+			}
+		});
+		for (const FName AttributeName : AttributesToUnregister)
+		{
+			MeshDescAttributes.UnregisterAttribute(AttributeName);
+		}
+	}
+
 	if (!DynaMeshAttributes)
 	{
 		return;
 	}
 
-	TAttributesSet<FTriangleID>& MeshDescAttributes = MeshOut.TriangleAttributes();
-	
-	for (const auto&[AttrName, TriangleLabelAttr]: MeshIn->Attributes()->GetTriangleLabelAttributes())
+	for (const auto&[AttrName, TriangleLabelAttr]: DynaMeshAttributes->GetTriangleLabelAttributes())
 	{
 		if (TriangleLabelAttr.IsValid())
 		{
