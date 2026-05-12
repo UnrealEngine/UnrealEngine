@@ -10,6 +10,7 @@
 #include "PropertyEditorModule.h"
 #include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "Dataflow/DataflowTemplateRegistry.h"
+#include "GeometryCollectionRendering/DataflowMedialSkeletonRenderableType.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionConversion.h"
 #include "GeometryCollection/GeometryCollectionCommands.h"
@@ -248,6 +249,8 @@ void IGeometryCollectionEditorPlugin::StartupModule()
 		.SetHighlightColor(FLinearColor(1.0f, 1.0f, 1.0f))
 		.SetShadowOffset(FVector2D(1, 1))
 		.SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f)));
+
+	UE::Dataflow::Private::RegisterMedialSkeletonRenderableType();
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 
