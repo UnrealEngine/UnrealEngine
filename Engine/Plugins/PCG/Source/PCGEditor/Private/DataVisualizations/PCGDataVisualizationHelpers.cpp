@@ -40,7 +40,17 @@ namespace PCGDataVisualizationHelpers
 
 			if (Overrides.bAddTypeToTooltip)
 			{
-				const FText TypeNameText = PCG::Private::GetTypeNameText(Type);
+				FText TypeNameText;
+				if (Overrides.TypeOverride != EPCGMetadataTypes::Unknown)
+				{
+					FPCGMetadataAttributeDesc Desc{};
+					Desc.ValueType = Overrides.TypeOverride;
+					TypeNameText = Desc.GetTypeText();
+				}
+				else
+				{
+					TypeNameText = ColumnInfo.Accessor->GetUnderlyingDesc().GetTypeText();
+				}
 
 				if (!ColumnInfo.Tooltip.IsEmpty())
 				{
@@ -179,7 +189,9 @@ namespace PCGDataVisualizationHelpers
 				ColumnInfo.Id = AttributeNames[I] == NAME_None ? TEXT("AttrNone") : AttributeNames[I];
 				ColumnInfo.UnderlyingAttribute = Attribute;
 				Selector.SetAttributeName(AttributeNames[I]);
+				ColumnInfo.Accessor = TSharedPtr<const IPCGAttributeAccessor>(PCGAttributeAccessorHelpers::CreateConstAccessor(Data, Selector).Release());
 				ColumnInfo.AccessorKeys = TSharedPtr<const IPCGAttributeAccessorKeys>(PCGAttributeAccessorHelpers::CreateConstKeys(Data, Selector).Release());
+				ColumnInfo.Tooltip = ColumnInfo.Accessor ? ColumnInfo.Accessor->GetUnderlyingDesc().GetTypeText() : FText{};
 			}
 		}
 	}

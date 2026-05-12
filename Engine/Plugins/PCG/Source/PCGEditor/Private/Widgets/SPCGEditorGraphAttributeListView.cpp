@@ -35,6 +35,7 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Internationalization/FastDecimalFormat.h"
 #include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
@@ -72,6 +73,148 @@ namespace PCGEditorGraphAttributeListView
 		constexpr float ColumnPadding = 22.0f; // TODO: Grab padding from header style
 		const float ColumnWidth = TextWidth + ColumnPadding;
 		return bClampToMaxColumnWidth ? FMath::Min(ColumnWidth, MaxColumnWidth) : ColumnWidth;
+	}
+	
+	struct FPCGListViewItemRowTextInfo
+	{
+		FText RowText = LOCTEXT("ColumnError", "Unrecognized Column");
+
+		// We will only compute cell width for types are that not numbers.
+		bool bShouldComputeCellWidth = false;
+
+		// Make the text clickable for soft object paths
+		bool bIsClickable = false;
+
+		ETextOverflowPolicy OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.GeneralOverflowPolicy;
+		
+		bool bShowText = false;
+	};
+	
+	FPCGListViewItemRowTextInfo ExtractText(FPCGColumnData* PCGColumnData, int32 Index, const FName& ColumnId)
+	{
+		FPCGListViewItemRowTextInfo Result{};
+		
+		if (Index == -1 && !PCGColumnData->DataAccessor->IsAttribute())
+		{
+			Result.RowText = ColumnId == PCGDataVisualizationConstants::NAME_Index ? LOCTEXT("DefaultIndex", "Default") : FText{};
+			return Result;
+		}
+		
+		const FPCGMetadataAttributeDesc& Desc = PCGColumnData->DataAccessor->GetUnderlyingDesc();
+		
+		// If the descriptor is an array, print the first few values.
+		if (Desc.IsArray())
+		{
+			// Always show some text for the array to know that it is an array.
+			Result.bShowText = true;
+
+			auto CallbackArray = [&PCGColumnData, Index, &Result]<typename ValueType>(ValueType)
+			{
+				PCG::TPCGArrayAccessorWrapper<ValueType> Value{};
+
+				static const FPCGAttributeAccessorKeysEntries DefaultKeys(PCGInvalidEntryKey);
+				const IPCGAttributeAccessorKeys& DataKeys = (Index == -1 && PCGColumnData->DataAccessor->IsAttribute()) ? DefaultKeys : *PCGColumnData->DataKeys;
+
+				if (!PCGColumnData->DataAccessor->Get(Value, Index == -1 ? 0 : Index, DataKeys))
+				{
+					return false;
+				}
+
+				if (PCG::Private::IsOfTypes<ValueType, FString, FName, FSoftClassPath, FSoftObjectPath>())
+				{
+					Result.bShouldComputeCellWidth = true;
+				}
+				
+				Result.OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.StringOverflowPolicy;
+
+				constexpr int32 MaxElements = 3;
+				const int32 NumElements = Value.GetView().Num();
+				
+				auto Projection = [](const ValueType& Item)
+				{
+					// To be consistent with FText::AsNumber
+					if constexpr (FTextAsNumberIsValid<ValueType>::value && !std::is_same_v<ValueType, bool>)
+					{
+						static const FDecimalNumberFormattingRules DefaultFormattingRules{};
+						static const FNumberFormattingOptions DefaultFormattingOptions{};
+						return FastDecimalFormat::NumberToString(Item, DefaultFormattingRules, DefaultFormattingOptions);
+					}
+					else
+					{
+						return PCG::Private::MetadataTraits<ValueType>::ToString(Item);
+					}
+				};
+				
+				TStringBuilder<256> Builder;
+				Builder += TEXT("{ ");
+				Builder += FString::JoinBy(MakeConstArrayView(Value.GetView().GetData(), FMath::Min(MaxElements, NumElements)), TEXT(", "), Projection);
+				if (NumElements > MaxElements)
+				{
+					Builder += TEXT(", ...");
+				}
+				Builder += TEXT(" }");
+
+				Result.RowText = FText::FromStringView(Builder.ToView());
+				return true;
+			};
+			
+			if (!PCGMetadataAttribute::CallbackWithRightType(static_cast<uint16>(Desc.ValueType), CallbackArray))
+			{
+				Result.RowText = INVTEXT("{ (...) }");
+			}
+
+			return Result;
+		}
+		
+		auto Callback = [&PCGColumnData, Index, &Result]<typename ValueType>(ValueType)
+		{
+			ValueType Value = PCG::Private::MetadataTraits<ValueType>::ZeroValue();
+
+			static const FPCGAttributeAccessorKeysEntries DefaultKeys(PCGInvalidEntryKey);
+			const IPCGAttributeAccessorKeys& DataKeys = (Index == -1 && PCGColumnData->DataAccessor->IsAttribute()) ? DefaultKeys : *PCGColumnData->DataKeys;
+
+			if (PCGColumnData->DataAccessor->Get<ValueType>(Value, Index == -1 ? 0 : Index, DataKeys))
+			{
+				Result.bShowText = true;
+
+				if constexpr (PCG::Private::IsOfTypes<ValueType, bool>())
+				{
+					Result.RowText = FText::FromString(LexToString(Value));
+				}
+				else if constexpr (PCG::Private::IsOfTypes<ValueType, FString>())
+				{
+					Result.RowText = FText::FromString(Value);
+					Result.bShouldComputeCellWidth = true;
+					Result.OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.StringOverflowPolicy;
+				}
+				else if constexpr (PCG::Private::IsOfTypes<ValueType, FName>())
+				{
+					Result.RowText = FText::FromName(Value);
+					Result.bShouldComputeCellWidth = true;
+					Result.OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.NameOverflowPolicy;
+				}
+				else if constexpr (FTextAsNumberIsValid<ValueType>::value)
+				{
+					Result.RowText = FText::AsNumber(Value);
+				}
+				else if constexpr (PCG::Private::IsOfTypes<ValueType, FSoftObjectPath, FSoftClassPath>())
+				{
+					Result.RowText = FText::FromString(Value.ToString());
+					Result.bShouldComputeCellWidth = true;
+					Result.bIsClickable = true;
+					Result.OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.HyperLinkOverflowPolicy;
+				}
+				else
+				{
+					ensureMsgf(false, TEXT("Unsupported Data Type"));
+					Result.RowText = LOCTEXT("UnsupportedDataTypeError", "Unsupported Data Type");
+				}
+			}
+		};
+
+		PCGMetadataAttribute::CallbackWithRightType(PCGColumnData->DataAccessor->GetUnderlyingType(), Callback);
+		
+		return Result;
 	}
 }
 
@@ -133,20 +276,12 @@ void SPCGListViewItemRow::Construct(const FArguments& InArgs, const TSharedRef<S
 
 TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& ColumnId)
 {
-	FText RowText = LOCTEXT("ColumnError", "Unrecognized Column");
+	PCGEditorGraphAttributeListView::FPCGListViewItemRowTextInfo RowTextInfo{};
 
 	const TSharedPtr<SPCGEditorGraphAttributeListView> SharedAttributeListView = AttributeListView.Pin();
 	check(SharedAttributeListView.IsValid());
-
-	// We will only compute cell width for types are that not numbers.
-	bool bShouldComputeCellWidth = false;
-
-	// Make the text clickable for soft object paths
-	bool bIsClickable = false;
 	
 	TOptional<TTuple<const FPCGMetadataAttributeBase*, PCGMetadataEntryKey>> AttrAndKey{};
-
-	ETextOverflowPolicy OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.GeneralOverflowPolicy;
 	
 	const int32 Index = InternalItem->Index;
 
@@ -160,66 +295,18 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 				AttrAndKey = MakeTuple(PCGColumnData->UnderlyingAttribute, *Key);
 			}
 		}
+
 		// We have to make sure the data is still valid otherwise this will crash.
-		else if (ensure(SharedAttributeListView->DataPtr) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid() && !PCGColumnData->UnderlyingAttribute)
+		if (ensure(SharedAttributeListView->DataPtr) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid())
 		{
-			auto Callback = [&PCGColumnData, Index, &RowText, &bShouldComputeCellWidth, &bIsClickable, &OverflowPolicy, ColumnId] (auto Dummy)
-			{
-				using ValueType = decltype(Dummy);
-				ValueType Value = PCG::Private::MetadataTraits<ValueType>::ZeroValue();
-
-				static const FPCGAttributeAccessorKeysEntries DefaultKeys(PCGInvalidEntryKey);
-				const IPCGAttributeAccessorKeys& DataKeys = (Index == -1 && PCGColumnData->DataAccessor->IsAttribute()) ? DefaultKeys : *PCGColumnData->DataKeys;
-
-				if (Index == -1 && !PCGColumnData->DataAccessor->IsAttribute())
-				{
-					RowText = ColumnId == PCGDataVisualizationConstants::NAME_Index ? LOCTEXT("DefaultIndex", "Default") : FText{};
-				}
-				else if (PCGColumnData->DataAccessor->Get<ValueType>(Value, Index == -1 ? 0 : Index, DataKeys))
-				{
-					if constexpr (PCG::Private::IsOfTypes<ValueType, bool>())
-					{
-						RowText = FText::FromString(LexToString(Value));
-					}
-					else if constexpr (PCG::Private::IsOfTypes<ValueType, FString>())
-					{
-						RowText = FText::FromString(Value);
-						bShouldComputeCellWidth = true;
-						OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.StringOverflowPolicy;
-					}
-					else if constexpr (PCG::Private::IsOfTypes<ValueType, FName>())
-					{
-						RowText = FText::FromName(Value);
-						bShouldComputeCellWidth = true;
-						OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.NameOverflowPolicy;
-					}
-					else if constexpr (FTextAsNumberIsValid<ValueType>::value)
-					{
-						RowText = FText::AsNumber(Value);
-					}
-					else if constexpr (PCG::Private::IsOfTypes<ValueType, FSoftObjectPath, FSoftClassPath>())
-					{
-						RowText = FText::FromString(Value.ToString());
-						bShouldComputeCellWidth = true;
-						bIsClickable = true;
-						OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.HyperLinkOverflowPolicy;
-					}
-					else
-					{
-						ensureMsgf(false, TEXT("Unsupported Data Type"));
-						RowText = LOCTEXT("UnsupportedDataTypeError", "Unsupported Data Type");
-					}
-				}
-			};
-
-			PCGMetadataAttribute::CallbackWithRightType(PCGColumnData->DataAccessor->GetUnderlyingType(), Callback);
+			RowTextInfo = PCGEditorGraphAttributeListView::ExtractText(PCGColumnData, Index, ColumnId);
 		}
 	}
 
-	if (bShouldComputeCellWidth)
+	if (RowTextInfo.bShouldComputeCellWidth)
 	{
 		float& CurrentColumnWidth = SharedAttributeListView->ColumnsMaxWidthMapping[ColumnId];
-		const float TextWidth = PCGEditorGraphAttributeListView::CalculateColumnWidth(RowText, /*bClampToMaxColumnWidth=*/false);
+		const float TextWidth = PCGEditorGraphAttributeListView::CalculateColumnWidth(RowTextInfo.RowText, /*bClampToMaxColumnWidth=*/false);
 		if (TextWidth > CurrentColumnWidth)
 		{
 			CurrentColumnWidth = TextWidth;
@@ -236,52 +323,61 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 	// Set the default line (-1) in Italic, Normal for the rest.
 	const FTextBlockStyle* TextStyle = InternalItem->Index == -1 ? &ItalicTextStyle : &NormalTextStyle;
 
-	if (bIsClickable)
+	if (RowTextInfo.bIsClickable)
 	{
 		TSharedPtr<SHyperlink> Hyperlink;
 		SAssignNew(Hyperlink, SHyperlink)
-			.Text(RowText)
+			.Text(RowTextInfo.RowText)
 			.ToolTipText(LOCTEXT("Hyperlink", "Ctrl + Click to jump to the asset."))
 			.Style(FAppStyle::Get(), "HoverOnlyHyperlink")
 			.TextStyle(TextStyle)
 			.Padding(Margin)
-			.OverflowPolicy(OverflowPolicy)
-			.OnNavigate(FSimpleDelegate::CreateLambda([Text = std::move(RowText)](){ SPCGListViewItemRow::OnSoftObjectPathHyperlinkClicked(Text); }));
+			.OverflowPolicy(RowTextInfo.OverflowPolicy)
+			.OnNavigate(FSimpleDelegate::CreateLambda([Text = MoveTemp(RowTextInfo.RowText)](){ SPCGListViewItemRow::OnSoftObjectPathHyperlinkClicked(Text); }));
 
 		return Hyperlink.ToSharedRef();
 	}
 	else if (!AttrAndKey.IsSet())
 	{
 		return SNew(STextBlock)
-			.Text(RowText)
-			.OverflowPolicy(OverflowPolicy)
+			.Text(MoveTemp(RowTextInfo.RowText))
+			.OverflowPolicy(RowTextInfo.OverflowPolicy)
 			.Margin(Margin)
 			.TextStyle(TextStyle);
 	}
 	else if (AttrAndKey.IsSet() && AttrAndKey->Get<0>() && SharedAttributeListView->DataPtr)
 	{
-		return SNew(SButton)
-			.Text(INVTEXT("..."))
-			.OnClicked_Lambda([AttrAndKey, WeakData = TWeakObjectPtr<const UPCGData>(SharedAttributeListView->DataPtr)]()
-				{
-					TSharedRef<SWindow> ModalWindow = SNew(SWindow)
-						.Title(INVTEXT("Viewer"))
-						.ClientSize(FVector2D(700, 700));
+		auto CreateDetails = [AttrAndKey, WeakData = TWeakObjectPtr<const UPCGData>(SharedAttributeListView->DataPtr)]()
+		{
+			TSharedRef<SWindow> ModalWindow = SNew(SWindow)
+				.Title(INVTEXT("Viewer"))
+				.ClientSize(FVector2D(700, 700));
 
-					TSharedRef<SPCGMetadataAttributeGenericViewer> Viewer = SNew(SPCGMetadataAttributeGenericViewer);
-					Viewer->Setup(WeakData, AttrAndKey->Get<0>(), AttrAndKey->Get<1>());
+			TSharedRef<SPCGMetadataAttributeGenericViewer> Viewer = SNew(SPCGMetadataAttributeGenericViewer);
+			Viewer->Setup(WeakData, AttrAndKey->Get<0>(), AttrAndKey->Get<1>());
 
-					ModalWindow->SetContent(Viewer);
+			ModalWindow->SetContent(Viewer);
 
-					GEditor->EditorAddModalWindow(ModalWindow);
-					return FReply::Handled();
-				});
+			GEditor->EditorAddModalWindow(ModalWindow);
+		};
+
+		TSharedPtr<SHyperlink> Hyperlink;
+		SAssignNew(Hyperlink, SHyperlink)
+			.Text(RowTextInfo.bShowText ? RowTextInfo.RowText : INVTEXT("(...)"))
+			.ToolTipText(LOCTEXT("HyperlinkGeneric", "Click to open a details view for this complex value."))
+			.Style(FAppStyle::Get(), "HoverOnlyHyperlink")
+			.TextStyle(TextStyle)
+			.Padding(Margin)
+			.OverflowPolicy(RowTextInfo.OverflowPolicy)
+			.OnNavigate(FSimpleDelegate::CreateLambda(CreateDetails));
+
+		return Hyperlink.ToSharedRef();
 	}
 	else
 	{
 		return SNew(STextBlock)
 			.Text(INVTEXT(""))
-			.OverflowPolicy(OverflowPolicy)
+			.OverflowPolicy(RowTextInfo.OverflowPolicy)
 			.Margin(Margin)
 			.TextStyle(TextStyle);
 	}
