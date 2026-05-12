@@ -191,12 +191,13 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 	}
 
 	// The preview scene for the construction view will be
-	// cleared and rebuilt from scratch. This will generate a 
+	// cleared and rebuilt from scratch. This will generate a
 	// list of UPrimitiveComponents for rendering.
 
-	const FDataflowEditorToolkit* EditorToolkit = DataflowEditor ? static_cast<FDataflowEditorToolkit*>(DataflowEditor->GetInstanceInterface()) : nullptr;
-	const bool bEvaluateOutputs = EditorToolkit ? (EditorToolkit->GetEvaluationMode() != EDataflowEditorEvaluationMode::Manual) : true;
-	
+	// Views are always read-only: they consume cached values only and never trigger graph evaluation.
+	// Evaluation is the toolkit's responsibility (on node selection in Automatic mode, on invalidation via OnNodeInvalidated).
+	const bool bEvaluateOutputs = false;
+
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
 		const TObjectPtr<UDataflow>& DataflowAsset = EditorContent->GetDataflowAsset();
@@ -569,8 +570,9 @@ void FDataflowConstructionScene::UpdateComponentsFromNode(const UDataflowEdNode*
 
 	using namespace UE::Geometry;//FDynamicMesh3
 
-	const FDataflowEditorToolkit* EditorToolkit = DataflowEditor ? static_cast<FDataflowEditorToolkit*>(DataflowEditor->GetInstanceInterface()) : nullptr;
-	const bool bEvaluateOutputs = EditorToolkit ? (EditorToolkit->GetEvaluationMode() != EDataflowEditorEvaluationMode::Manual) : true;
+	// Views are always read-only: they consume cached values only and never trigger graph evaluation.
+	// Evaluation is the toolkit's responsibility (on node selection in Automatic mode, on invalidation via OnNodeInvalidated).
+	const bool bEvaluateOutputs = false;
 
 	const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
 	const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent ? EditorContent->GetDataflowContext() : TSharedPtr<UE::Dataflow::FEngineContext>();

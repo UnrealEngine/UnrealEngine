@@ -1983,7 +1983,7 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 
 		if (bSingleSelectionChanged)
 		{
-			// if alt is pressed, select make sure the first component is selected 
+			// if alt is pressed, select make sure the first component is selected
 			if (GetDataflowGraphEditor()->IsAltDown())
 			{
 				if (ConstructionScene)
@@ -1991,6 +1991,21 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 					ConstructionScene->SelectNodeComponents(NewSelectedNode);
 				}
 			}
+		}
+	}
+
+	// Views are read-only: they never trigger evaluation on their own. In Automatic mode, eagerly
+	// evaluate the just-selected node so that the view-mode picker (SetConstructionViewModeForNode
+	// below, which queries IRenderableType::CanRender) and downstream views (which ReadValue cache)
+	// see freshly populated data on the very same tick.
+	if (bSingleSelectionChanged
+		&& NewSelectedNode
+		&& EvaluationMode == EDataflowEditorEvaluationMode::Automatic)
+	{
+		if (const TSharedPtr<FDataflowNode> DataflowNode = NewSelectedNode->GetDataflowNode())
+		{
+			UE::Dataflow::FTimestamp Timestamp = UE::Dataflow::FTimestamp::Invalid;
+			EvaluateNode(DataflowNode.Get(), /*Output*/nullptr, Timestamp);
 		}
 	}
 
