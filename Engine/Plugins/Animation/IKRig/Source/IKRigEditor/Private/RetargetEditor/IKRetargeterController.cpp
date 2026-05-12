@@ -1507,6 +1507,17 @@ FName UIKRetargeterController::AddNewRetargetOverrideSet(FName InOverrideSetName
     FRetargetOverrideSet& NewSet = Asset->OverrideSets.Add(UniqueName);
     NewSet.Name = UniqueName;
 
+	// Place at the bottom of root-level sets by assigning the next available display order.
+	int32 MaxDisplayOrder = -1;
+	for (const TTuple<FName, FRetargetOverrideSet>& Entry : Asset->GetOverrideSets())
+	{
+		if (Entry.Value.ParentName == NAME_None && Entry.Value.DisplayOrder > MaxDisplayOrder)
+		{
+			MaxDisplayOrder = Entry.Value.DisplayOrder;
+		}
+	}
+	NewSet.DisplayOrder = MaxDisplayOrder + 1;
+
 	PostEditOverrideSets();
 	
     return UniqueName;
@@ -1535,6 +1546,17 @@ FName UIKRetargeterController::DuplicateRetargetOverrideSet(FName InOverrideSetN
 	NewSet.ParentName = SourceParentName;
 	NewSet.bActiveByDefault = bSourceActiveByDefault;
 	NewSet.OpOverrides = SourceOpOverrides;
+
+	// Place the duplicate at the bottom of its sibling group.
+	int32 MaxDisplayOrder = -1;
+	for (const TTuple<FName, FRetargetOverrideSet>& Entry : Asset->GetOverrideSets())
+	{
+		if (Entry.Value.ParentName == SourceParentName && Entry.Value.DisplayOrder > MaxDisplayOrder)
+		{
+			MaxDisplayOrder = Entry.Value.DisplayOrder;
+		}
+	}
+	NewSet.DisplayOrder = MaxDisplayOrder + 1;
 
 	PostEditOverrideSets();
 
@@ -2474,6 +2496,59 @@ void UIKRetargeterController::IterateAllOverrides(const TFunctionRef<void(FRetar
 
 void UIKRetargeterController::PostEditOverrideSets() const
 {
+	// Ensure all sets have unique DisplayOrders. Sets from assets created before this fix
+	// will all have DisplayOrder=0 (the default), which causes an unstable sort and
+	// effectively alphabetical ordering. Normalize them now, grouped by parent.
+	{
+		TMap<FName, TArray<FName>> SiblingGroups;
+		for (const TTuple<FName, FRetargetOverrideSet>& Entry : Asset->GetOverrideSets())
+		{
+			SiblingGroups.FindOrAdd(Entry.Value.ParentName).Add(Entry.Key);
+		}
+
+		for (TTuple<FName, TArray<FName>>& Group : SiblingGroups)
+		{
+			TSet<int32> SeenOrders;
+			bool bHasDuplicates = false;
+			for (const FName& SetName : Group.Value)
+			{
+				if (const FRetargetOverrideSet* Set = FindOverrideSet(SetName))
+				{
+					if (SeenOrders.Contains(Set->DisplayOrder))
+					{
+						bHasDuplicates = true;
+						break;
+					}
+					SeenOrders.Add(Set->DisplayOrder);
+				}
+			}
+
+			if (bHasDuplicates)
+			{
+				// Sort by DisplayOrder first, then name as a stable tiebreaker,
+				// then reassign sequential values.
+				Group.Value.Sort([this](const FName& A, const FName& B)
+				{
+					const FRetargetOverrideSet* SetA = FindOverrideSet(A);
+					const FRetargetOverrideSet* SetB = FindOverrideSet(B);
+					if (SetA && SetB && SetA->DisplayOrder != SetB->DisplayOrder)
+					{
+						return SetA->DisplayOrder < SetB->DisplayOrder;
+					}
+					return A.LexicalLess(B);
+				});
+
+				for (int32 Index = 0; Index < Group.Value.Num(); ++Index)
+				{
+					if (FRetargetOverrideSet* Set = const_cast<FRetargetOverrideSet*>(FindOverrideSet(Group.Value[Index])))
+					{
+						Set->DisplayOrder = Index;
+					}
+				}
+			}
+		}
+	}
+
 	// informs any attached runtime processors to rebuild their override cache
 	Asset->OverridesVersion++;
 	// informs editor to refresh the override UI
