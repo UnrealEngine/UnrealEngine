@@ -21,6 +21,13 @@ AMeshPartition::AMeshPartition()
 
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("SceneComponent"));
 	RootComponent->SetMobility(EComponentMobility::Static);
+
+#if WITH_EDITORONLY_DATA
+	TransientSectionAttachAnchor = CreateDefaultSubobject<USceneComponent>(TEXT("TransientSectionAttachAnchor"));
+	TransientSectionAttachAnchor->SetFlags(RF_Transient);
+	TransientSectionAttachAnchor->SetMobility(EComponentMobility::Static);
+	TransientSectionAttachAnchor->SetupAttachment(RootComponent);
+#endif
 }
 
 #if WITH_EDITOR

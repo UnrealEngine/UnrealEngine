@@ -69,9 +69,10 @@ void AInteractiveSection::SetParent(AMeshPartition* InMegaMesh)
 	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	Parent = InMegaMesh;
 	
-	if (Parent.IsValid())
+	// Note: If Parent is valid, it should always have a valid TransientSectionAttachAnchor (as assigned in Parent's constructor)
+	if (Parent.IsValid() && ensure(Parent->GetTransientSectionAttachAnchor()))
 	{
-		AttachToActor(Parent.Get(), FAttachmentTransformRules::SnapToTargetIncludingScale);
+		AttachToComponent(Parent->GetTransientSectionAttachAnchor(), FAttachmentTransformRules::SnapToTargetIncludingScale);
 	}
 }
 
