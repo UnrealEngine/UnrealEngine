@@ -1160,6 +1160,20 @@ FEdgeID FMeshDescription::GetVertexPairEdge(const FVertexID VertexID0, const FVe
 	TArrayView<const FEdgeID> ConnectedEdgeIDs = VertexToEdges.Find<FEdgeID>(VertexID0);
 	for (const FEdgeID VertexConnectedEdgeID : ConnectedEdgeIDs)
 	{
+		/**
+		 * VertexToEdges is rebuilt from on-disk EdgeVertices and can hand back a stale EdgeID on a
+		 * corrupt mesh, leading to an out-of-bounds read in EdgeVertices[...] below. Treat as "no edge found".
+		 */
+		if (!EdgeElements->Get().IsValid(VertexConnectedEdgeID))
+		{
+			static bool bLoggedOnce = false;
+			if (!bLoggedOnce)
+			{
+				bLoggedOnce = true;
+				UE_LOGF(LogLoad, Warning, "FMeshDescription::GetVertexPairEdge skipped stale EdgeID %d from VertexToEdges indexer. Further occurrences will be silent.", VertexConnectedEdgeID.GetValue());
+			}
+			continue;
+		}
 		const FVertexID EdgeVertexID0 = EdgeVertices[VertexConnectedEdgeID][0];
 		const FVertexID EdgeVertexID1 = EdgeVertices[VertexConnectedEdgeID][1];
 		if ((EdgeVertexID0 == VertexID0 && EdgeVertexID1 == VertexID1) || (EdgeVertexID0 == VertexID1 && EdgeVertexID1 == VertexID0))
@@ -1179,6 +1193,17 @@ FEdgeID FMeshDescription::GetVertexInstancePairEdge(const FVertexInstanceID Vert
 	TArrayView<const FEdgeID> ConnectedEdgeIDs = VertexToEdges.Find<FEdgeID>(VertexID0);
 	for (const FEdgeID VertexConnectedEdgeID : ConnectedEdgeIDs)
 	{
+		// See GetVertexPairEdge: same defensive guard against stale indexer entries.
+		if (!EdgeElements->Get().IsValid(VertexConnectedEdgeID))
+		{
+			static bool bLoggedOnce = false;
+			if (!bLoggedOnce)
+			{
+				bLoggedOnce = true;
+				UE_LOGF(LogLoad, Warning, "FMeshDescription::GetVertexInstancePairEdge skipped stale EdgeID %d from VertexToEdges indexer. Further occurrences will be silent.", VertexConnectedEdgeID.GetValue());
+			}
+			continue;
+		}
 		const FVertexID EdgeVertexID0 = EdgeVertices[VertexConnectedEdgeID][0];
 		const FVertexID EdgeVertexID1 = EdgeVertices[VertexConnectedEdgeID][1];
 		if ((EdgeVertexID0 == VertexID0 && EdgeVertexID1 == VertexID1) || (EdgeVertexID0 == VertexID1 && EdgeVertexID1 == VertexID0))
