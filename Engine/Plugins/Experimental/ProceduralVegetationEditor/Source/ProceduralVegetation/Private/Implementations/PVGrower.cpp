@@ -1914,7 +1914,8 @@ void FPVGrower::CodominantSprouting(const FPVGrowerParams& InGrowerParams, UPVGr
     		Primitive->BranchParentNumber = BranchNumber;
     		Primitive->BranchSourceBudNumber = Bud.BudNumber;
     		Primitive->PlantNumber = Sprout->Primitive->PlantNumber;
-    		Primitive->Parents = {BranchNumber};
+    		Primitive->Parents = Parents;
+    		Primitive->Parents.Add(BranchNumber);
     		Primitive->bNewBranch = true;
     		NewPoint->Primitive = Primitive;
 
