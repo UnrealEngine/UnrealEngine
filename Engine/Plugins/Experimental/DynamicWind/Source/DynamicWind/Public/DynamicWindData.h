@@ -9,7 +9,7 @@
 #include "DynamicWindSubsystem.h"
 #include "HAL/CriticalSection.h"
 #include "Math/Vector.h"
-#include "Shared/DynamicWindCommon.ush"
+#include "Shared/DynamicWindCommon.h"
 #include "Templates/UniquePtr.h"
 
 #include "DynamicWindData.generated.h"

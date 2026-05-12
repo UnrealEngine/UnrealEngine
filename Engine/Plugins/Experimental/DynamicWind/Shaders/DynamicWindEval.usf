@@ -6,7 +6,7 @@
 #include "/Engine/Private/ComputeShaderUtils.ush"
 #include "/Engine/Private/Skinning/SkinningDataDecode.ush"
 
-#include "Shared/DynamicWindCommon.ush"
+#include "Shared/DynamicWindCommon.h"
 
 // Enable to debug always outputting identity bones
 #define FORCE_IDENTITY_OUTPUT 0

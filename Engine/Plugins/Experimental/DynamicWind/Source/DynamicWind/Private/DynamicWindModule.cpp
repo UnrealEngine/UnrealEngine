@@ -22,6 +22,7 @@ public:
 
 		const FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("DynamicWind"))->GetBaseDir(), TEXT("Shaders"));
 		AddShaderSourceDirectoryMapping(TEXT("/Plugin/DynamicWind"), PluginShaderDir);
+		AddShaderSourceSharedVirtualDirectory(TEXT("/Plugin/DynamicWind/Shared/"));
 	}
 
 	virtual void ShutdownModule() override

@@ -6,7 +6,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "SkeletalMeshTypes.h"
 #include "HLSLTypeAliases.h"
-#include "Shared/DynamicWindCommon.ush"
+#include "Shared/DynamicWindCommon.h"
 #include "DynamicWindParameters.h"
 #include "Skinning/SkinningTransformProvider.h"
 #include "SkinningDefinitions.h"
