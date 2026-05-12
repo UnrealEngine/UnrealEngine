@@ -11,6 +11,7 @@
 #include "Editor/UnrealEd/Public/EditorLevelUtils.h" // MoveActorsToLevel
 #include "EngineUtils.h"
 #include "UObject/Linker.h"
+#include "VT/RuntimeVirtualTextureVolume.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 
@@ -63,8 +64,11 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 
 	TArray<FWorldPartitionRuntimeCellObjectMapping> ActorsCopy = Actors;
 
-	// Find dirty source HLOD actors and duplicate them instead of loading them from disk
-	TArray<AActor*> DirtySourceActors;
+	// Collect actors that need to be duplicated directly from the source world rather than loaded
+	// from disk: dirty source HLOD actors (so unsaved edits are visible in the build) and RVT
+	// volumes (so materials sampling RVT - e.g. landscape - render correctly during HLOD capture;
+	// RVT volumes live in the persistent level so they would otherwise never be in BuildHLODWorld).
+	TArray<AActor*> SourceActorsToDuplicate;
 	for (TActorIterator<AWorldPartitionHLOD> It(SourceWorld); It; ++It)
 	{
 		AActor* SourceActor = *It;
@@ -79,21 +83,26 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 
 				if (Index != INDEX_NONE)
 				{
-					DirtySourceActors.Add(SourceActor);
+					SourceActorsToDuplicate.Add(SourceActor);
 					ActorsCopy.RemoveAtSwap(Index);
 				}
 			}
 		}
 	}
 
-	if (DirtySourceActors.Num())
+	for (TActorIterator<ARuntimeVirtualTextureVolume> It(SourceWorld); It; ++It)
+	{
+		SourceActorsToDuplicate.Add(*It);
+	}
+
+	if (SourceActorsToDuplicate.Num())
 	{
 		UActorContainer* ActorContainer = NewObject<UActorContainer>(SourceWorld->PersistentLevel);
 
-		for (AActor* DirtySourceActor : DirtySourceActors)
+		for (AActor* SourceActor : SourceActorsToDuplicate)
 		{
-			DirtySourceActor->UObject::Rename(nullptr, ActorContainer, REN_DoNotDirty);
-			ActorContainer->Actors.Add(DirtySourceActor->GetFName(), DirtySourceActor);
+			SourceActor->UObject::Rename(nullptr, ActorContainer, REN_DoNotDirty);
+			ActorContainer->Actors.Add(SourceActor->GetFName(), SourceActor);
 		}
 
 		FObjectDuplicationParameters Parameters(ActorContainer, TargetWorld->PersistentLevel);
@@ -111,9 +120,9 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 			DuplicatedActor->Rename(nullptr, TargetWorld->PersistentLevel, REN_DoNotDirty);
 		}
 
-		for (AActor* DirtySourceActor : DirtySourceActors)
+		for (AActor* SourceActor : SourceActorsToDuplicate)
 		{
-			DirtySourceActor->UObject::Rename(nullptr, SourceWorld->PersistentLevel, REN_DoNotDirty);
+			SourceActor->UObject::Rename(nullptr, SourceWorld->PersistentLevel, REN_DoNotDirty);
 		}
 
 		ActorContainer->MarkAsGarbage();
