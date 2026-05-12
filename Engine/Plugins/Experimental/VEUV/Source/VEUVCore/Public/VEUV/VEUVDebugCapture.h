@@ -15,22 +15,35 @@ namespace VEUV
 		FDateTime Timestamp;
 		FConfig Config;
 
-		/** The full VEUV result. */
+		/** The full VEUV result */
 		FResult Result;
 
-		/** Debug sample point in world space. */
+		/** Debug sample point in world space */
 		struct FDebugSample
 		{
 			FVector Position;
 			FColor Color;
 		};
 
-		/** Sample points in world space (position already offset along normal). */
-		TArray<FDebugSample> Samples;
+		/** Per-chart EV-orientation debug data */
+		struct FChartEVDebug
+		{
+			FVector2f Mean;
+			FVector2f EV0;
+			FVector2f EV1;
+		};
+		
+		/** World voxel data */
+		struct FVoxelDebug
+		{
+			FVector Center;
+			FVector Extent;
+			bool bOccupied = false;
+		};
 
-		/** Voxel boxes in world space. */
-		TArray<FVector> VoxelBoxCenters;
-		TArray<FVector> VoxelBoxExtents;
+		TArray<FChartEVDebug> ChartEVs;
+		TArray<FDebugSample> Samples;
+		TArray<FVoxelDebug> Voxels;
 	};
 
 	class FDebugHistory

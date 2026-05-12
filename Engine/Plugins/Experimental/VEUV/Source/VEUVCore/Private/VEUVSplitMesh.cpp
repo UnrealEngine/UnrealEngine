@@ -37,7 +37,6 @@ static void SplitFacesInternal(
 			
 		// Append attributes
 		OutMesh.Vertices.Add(InMesh.Vertices[SourceIndex]);
-		OutMesh.Normals.Add(InMesh.Normals[SourceIndex]);
 			
 		// Append voxel association
 		if (OutVertexVoxelIndices)
@@ -129,14 +128,20 @@ static void SplitFacesInternal(
 			int32 BaseVertexCount = OutMesh.Vertices.Num();
 			
 			// Triangulate the clipped vertex
-			VEUV::Geometry::ClipTriangleToVoxelAndTriangulate(P0, P1, P2,
-				InMesh.Normals[Face.x()], InMesh.Normals[Face.y()], InMesh.Normals[Face.z()],
-				Voxel.LogicalMin, Voxel.LogicalMax, OutMesh.Vertices, OutMesh.Normals, OutMesh.Faces
+			VEUV::Geometry::ClipTriangleToVoxelAndTriangulate(
+				P0, P1, P2,
+				Voxel.LogicalMin, Voxel.LogicalMax, OutMesh.Vertices, OutMesh.Faces
 			);
 
-			// Grow voxel association and sources
-			OutVertexVoxelIndices->SetNum(OutMesh.Vertices.Num());
-			OutVertexSources->SetNum(OutMesh.Vertices.Num());
+			if (OutVertexVoxelIndices)
+			{
+				OutVertexVoxelIndices->SetNum(OutMesh.Vertices.Num());
+			}
+			
+			if (OutVertexSources)
+			{
+				OutVertexSources->SetNum(OutMesh.Vertices.Num());
+			}
 			
 			for (int32 VertexIndex = BaseVertexCount; VertexIndex < OutMesh.Vertices.Num(); VertexIndex++)
 			{

@@ -37,9 +37,6 @@ namespace VEUV
 		/** Number of voxels per axis */
 		FIntVector VoxelCount = FIntVector(4, 4, 4);
 
-		/** Draw debug visualization in the world. */
-		bool bVisualizeInWorld = false;
-
 		/** Optional, world transform for debug drawing. Applied to all debug points/boxes. */
 		FTransform DebugWorldTransform = FTransform::Identity;
 		
@@ -92,9 +89,6 @@ namespace VEUV
 			
 			/** Hessian regularization alpha */
 			float DiagonalNudgeAlpha = 1e-6f;
-
-			/** Pin strength for local solves */
-			float NullSpacePin = 1e-3f;
 
 			/** 
 			 * Number of R9 global solve iterations.
