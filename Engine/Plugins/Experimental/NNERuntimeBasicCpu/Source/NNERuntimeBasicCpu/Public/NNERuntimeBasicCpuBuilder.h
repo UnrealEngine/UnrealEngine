@@ -499,6 +499,21 @@ namespace UE::NNE::RuntimeBasic
 			const FModelBuilderElement& ValueLayer);
 
 		/**
+		 * Make a layer which aggregates a Set observation using cross-attention. An external QuerySubLayer provides
+		 * the shared query, while set elements provide keys and values.
+		 */
+		UE_API FModelBuilderElement MakeAggregateSetCrossAttention(
+			const uint32 MaxElementNum,
+			const uint32 OutputEncodingSize,
+			const uint32 AttentionEncodingSize,
+			const uint32 AttentionHeadNum,
+			const FModelBuilderElement& SubLayer,
+			const FModelBuilderElement& QueryLayer,
+			const FModelBuilderElement& KeyLayer,
+			const FModelBuilderElement& ValueLayer,
+			const FModelBuilderElement& QuerySubLayer);
+
+		/**
 		 * Make a layer which aggregates an Exclusive Or of other observations. This is used by LearningAgents.
 		 */
 		UE_API FModelBuilderElement MakeAggregateOrExclusive(
@@ -517,6 +532,20 @@ namespace UE::NNE::RuntimeBasic
 			const TConstArrayView<FModelBuilderElement> QueryLayers,
 			const TConstArrayView<FModelBuilderElement> KeyLayers,
 			const TConstArrayView<FModelBuilderElement> ValueLayers);
+
+		/**
+		 * Make a layer which aggregates an Inclusive Or of other observations using cross-attention.
+		 * An external QuerySubLayer provides the shared query via CrossQueryLayer, while elements provide keys and values.
+		 */
+		UE_API FModelBuilderElement MakeAggregateOrInclusiveCrossAttention(
+			const uint32 OutputEncodingSize,
+			const uint32 AttentionEncodingSize,
+			const uint32 AttentionHeadNum,
+			const TConstArrayView<FModelBuilderElement> SubLayers,
+			const TConstArrayView<FModelBuilderElement> KeyLayers,
+			const TConstArrayView<FModelBuilderElement> ValueLayers,
+			const FModelBuilderElement& QuerySubLayer,
+			const FModelBuilderElement& CrossQueryLayer);
 
 		/**
 		 * Make a new Top-Two Sparse Mixture of Experts Layer.

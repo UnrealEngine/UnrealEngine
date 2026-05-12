@@ -70,6 +70,12 @@ namespace UE::Learning::Observation
 
 		// Sparse continuous observation indexed by names
 		NamedSparse = 15,
+
+		// Cross-attention inclusive choice from a set of observations
+		OrInclusiveCrossAttention = 16,
+
+		// Cross-attention variable sized, unordered set of observations
+		SetCrossAttention = 17,
 	};
 
 	enum class ENormalization : uint8
@@ -98,7 +104,7 @@ namespace UE::Learning::Observation
 	 * A single element in the observation schema representing a part of an observation. Internally this consists of a index used by the schema to
 	 * look up the associated observation data and a generation id which can be used to check when this index is no longer valid.
 	 */
-	struct FSchemaElement { int32 Index = INDEX_NONE; uint32 Generation = INDEX_NONE; };
+	struct FSchemaElement { int32 Index = INDEX_NONE; uint32 Generation = (uint32)INDEX_NONE; };
 
 	struct FSchemaContinuousParameters
 	{
@@ -308,6 +314,48 @@ namespace UE::Learning::Observation
 		TArrayView<const FName> ElementNames;
 	};
 
+	struct FSchemaOrInclusiveCrossAttentionParameters
+	{
+		// Names of the sub-observations.
+		TArrayView<const FName> ElementNames;
+
+		// The associated sub-observations.
+		TArrayView<const FSchemaElement> Elements;
+
+		// The size of the attention embedding to use (per-attention-head) for sub-observations
+		int32 AttentionEncodingSize = 16;
+
+		// The number of attention heads to use for combining sub-observations
+		int32 AttentionHeadNum = 4;
+
+		// The size of the output encoding to use (per-attention-head) for sub-observations
+		int32 ValueEncodingSize = 32;
+
+		// Query element for cross-attention. Always required/valid for cross-attention.
+		FSchemaElement QueryElement;
+	};
+
+	struct FSchemaSetCrossAttentionParameters
+	{
+		// The set sub-element.
+		FSchemaElement Element;
+
+		// The maximum number of elements in the set.
+		int32 MaxNum = 0;
+
+		// The size of the attention embedding to use (per-attention-head) for sub-observations
+		int32 AttentionEncodingSize = 16;
+
+		// The number of attention heads to use for combining sub-observations
+		int32 AttentionHeadNum = 4;
+
+		// The size of the output encoding to use (per-attention-head) for sub-observations
+		int32 ValueEncodingSize = 32;
+
+		// Query element for cross-attention. Always required/valid for cross-attention.
+		FSchemaElement QueryElement;
+	};
+
 	/**
 	 * Observation Schema
 	 *
@@ -333,6 +381,8 @@ namespace UE::Learning::Observation
 		UE_API FSchemaElement CreateConv2d(const FSchemaConv2dParameters Parameters, const FName Tag = NAME_None);
 		UE_API FSchemaElement CreateSparse(const FSchemaSparseParameters Parameters, const FName Tag = NAME_None);
 		UE_API FSchemaElement CreateNamedSparse(const FSchemaNamedSparseParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateOrInclusiveCrossAttention(const FSchemaOrInclusiveCrossAttentionParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateSetCrossAttention(const FSchemaSetCrossAttentionParameters Parameters, const FName Tag = NAME_None);
 
 		UE_API FSchemaContinuousParameters GetContinuous(const FSchemaElement Element) const;
 		UE_API FSchemaDiscreteExclusiveParameters GetDiscreteExclusive(const FSchemaElement Element) const;
@@ -349,6 +399,8 @@ namespace UE::Learning::Observation
 		UE_API FSchemaConv2dParameters GetConv2d(const FSchemaElement Element) const;
 		UE_API FSchemaSparseParameters GetSparse(const FSchemaElement Element) const;
 		UE_API FSchemaNamedSparseParameters GetNamedSparse(const FSchemaElement Element) const;
+		UE_API FSchemaOrInclusiveCrossAttentionParameters GetOrInclusiveCrossAttention(const FSchemaElement Element) const;
+		UE_API FSchemaSetCrossAttentionParameters GetSetCrossAttention(const FSchemaElement Element) const;
 
 		// Checks if the given element is valid
 		UE_API bool IsValid(const FSchemaElement Element) const;
@@ -499,6 +551,26 @@ namespace UE::Learning::Observation
 			int32 ElementsOffset = INDEX_NONE;
 		};
 
+		struct FOrInclusiveCrossAttentionData
+		{
+			int32 Num = INDEX_NONE;
+			int32 ElementsOffset = INDEX_NONE;
+			int32 AttentionEncodingSize = INDEX_NONE;
+			int32 AttentionHeadNum = INDEX_NONE;
+			int32 ValueEncodingSize = INDEX_NONE;
+			int32 QueryElementIndex = INDEX_NONE;
+		};
+
+		struct FSetCrossAttentionData
+		{
+			int32 MaxNum = INDEX_NONE;
+			int32 ElementIndex = INDEX_NONE;
+			int32 AttentionEncodingSize = INDEX_NONE;
+			int32 AttentionHeadNum = INDEX_NONE;
+			int32 ValueEncodingSize = INDEX_NONE;
+			int32 QueryElementIndex = INDEX_NONE;
+		};
+
 		uint32 Generation = 0;
 
 		/** These have entries for each Schema Element */
@@ -525,6 +597,8 @@ namespace UE::Learning::Observation
 		TArray<FConv2dData> Conv2dData;
 		TArray<FSparseData> SparseData;
 		TArray<FNamedSparseData> NamedSparseData;
+		TArray<FOrInclusiveCrossAttentionData> OrInclusiveCrossAttentionData;
+		TArray<FSetCrossAttentionData> SetCrossAttentionData;
 
 		/** This is an array of all the SubElements and their names, referenced by other elements */
 		TArray<FName> SubElementNames;
@@ -541,7 +615,7 @@ namespace UE::Learning::Observation
 	 * A single element in the observation object representing part of an observation. Internally this consists of a index used by the object to look
 	 * up the associated observation data and a generation id which can be used to check when this index is no longer valid.
 	 */
-	struct FObjectElement { int32 Index = INDEX_NONE; uint32 Generation = INDEX_NONE; };
+	struct FObjectElement { int32 Index = INDEX_NONE; uint32 Generation = (uint32)INDEX_NONE; };
 
 	struct FObjectContinuousParameters
 	{
@@ -648,6 +722,27 @@ namespace UE::Learning::Observation
 		TArrayView<const float> Values;
 	};
 
+	struct FObjectOrInclusiveCrossAttentionParameters
+	{
+		// Names of the chosen sub-observations.
+		TArrayView<const FName> ElementNames;
+
+		// The associated chosen sub-elements.
+		TArrayView<const FObjectElement> Elements;
+
+		// Query element for cross-attention. Always required/valid.
+		FObjectElement QueryElement;
+	};
+
+	struct FObjectSetCrossAttentionParameters
+	{
+		// Set of sub-elements.
+		TArrayView<const FObjectElement> Elements;
+
+		// Query element for cross-attention. Always required/valid.
+		FObjectElement QueryElement;
+	};
+
 	/**
 	 * Observation Object
 	 *
@@ -673,6 +768,8 @@ namespace UE::Learning::Observation
 		UE_API FObjectElement CreateConv2d(const FObjectConv2dParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateSparse(const FObjectSparseParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateNamedSparse(const FObjectNamedSparseParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateOrInclusiveCrossAttention(const FObjectOrInclusiveCrossAttentionParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateSetCrossAttention(const FObjectSetCrossAttentionParameters Parameters, const FName Tag = NAME_None);
 
 		UE_API FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
 		UE_API FObjectDiscreteExclusiveParameters GetDiscreteExclusive(const FObjectElement Element) const;
@@ -689,6 +786,8 @@ namespace UE::Learning::Observation
 		UE_API FObjectConv2dParameters GetConv2d(const FObjectElement Element) const;
 		UE_API FObjectSparseParameters GetSparse(const FObjectElement Element) const;
 		UE_API FObjectNamedSparseParameters GetNamedSparse(const FObjectElement Element) const;
+		UE_API FObjectOrInclusiveCrossAttentionParameters GetOrInclusiveCrossAttention(const FObjectElement Element) const;
+		UE_API FObjectSetCrossAttentionParameters GetSetCrossAttention(const FObjectElement Element) const;
 
 		// Checks if the given element is valid
 		UE_API bool IsValid(const FObjectElement Element) const;

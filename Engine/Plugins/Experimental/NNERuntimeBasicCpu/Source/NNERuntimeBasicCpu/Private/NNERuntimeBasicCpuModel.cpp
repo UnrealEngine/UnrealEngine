@@ -1383,6 +1383,57 @@ namespace UE::NNE::RuntimeBasic
 #endif
 		}
 
+		static inline void OperatorAggregateCrossDotProductAttention(
+			float* RESTRICT Attention,
+			const float* RESTRICT Queries,
+			const float* RESTRICT Keys,
+			const uint32* RESTRICT ElementNums,
+			const uint32* RESTRICT ElementOffsets,
+			const uint32 BatchSize,
+			const uint32 AttentionEncodingSize,
+			const uint32 AttentionHeadNum)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::OperatorAggregateCrossDotProductAttention);
+
+			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZE(Attention, Queries, AttentionEncodingSize);
+			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZE(Attention, Keys, AttentionEncodingSize);
+
+#if NNE_RUNTIME_BASIC_ENABLE_ISPC
+			ispc::NNERuntimeBasicCPUOperatorAggregateCrossDotProductAttention(
+				Attention,
+				Queries,
+				Keys,
+				ElementNums,
+				ElementOffsets,
+				BatchSize,
+				AttentionEncodingSize,
+				AttentionHeadNum);
+#else
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const uint32 ElementNum = ElementNums[BatchIdx];
+				const uint32 ElementOffset = ElementOffsets[BatchIdx];
+
+				for (uint32 ElementIdx = ElementOffset; ElementIdx < ElementOffset + ElementNum; ElementIdx++)
+				{
+					for (uint32 HeadIdx = 0; HeadIdx < AttentionHeadNum; HeadIdx++)
+					{
+						Attention[ElementIdx * AttentionHeadNum + HeadIdx] = 0.0f;
+
+						for (uint32 Idx = 0; Idx < AttentionEncodingSize; Idx++)
+						{
+							Attention[ElementIdx * AttentionHeadNum + HeadIdx] += (
+								Keys[ElementIdx * AttentionHeadNum * AttentionEncodingSize + HeadIdx * AttentionEncodingSize + Idx] *
+								Queries[BatchIdx * AttentionHeadNum * AttentionEncodingSize + HeadIdx * AttentionEncodingSize + Idx]);
+						}
+
+						Attention[ElementIdx * AttentionHeadNum + HeadIdx] /= FMath::Sqrt((float)AttentionEncodingSize);
+					}
+				}
+			}
+#endif
+		}
+
 		static inline void OperatorEncodeElementNums(
 			float* RESTRICT OutputBuffer,
 			const uint32* RESTRICT ElementNums,
@@ -1882,6 +1933,8 @@ namespace UE::NNE::RuntimeBasic
 			Conv1d = 29,
 			Conv2d = 30,
 			Softmax = 31,
+			AggregateSetCrossAttention = 32,
+			AggregateOrInclusiveCrossAttention = 33,
 		};
 
 		//--------------------------------------------------------------------------
@@ -3584,6 +3637,285 @@ namespace UE::NNE::RuntimeBasic
 
 		//--------------------------------------------------------------------------
 
+		struct FAggregateSetCrossAttentionLayer;
+
+		struct FAggregateSetCrossAttentionLayerInstance : public ILayerInstance
+		{
+			FAggregateSetCrossAttentionLayerInstance(const FAggregateSetCrossAttentionLayer& InLayer);
+
+			virtual void SetMaxBatchSize(const uint32 MaxBatchSize) override final;
+			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSetCrossAttention; }
+
+			const FAggregateSetCrossAttentionLayer& Layer;
+			TSharedPtr<ILayerInstance> SubLayerInstance;
+			TSharedPtr<ILayerInstance> QueryInstance;
+			TSharedPtr<ILayerInstance> KeyInstance;
+			TSharedPtr<ILayerInstance> ValueInstance;
+			TSharedPtr<ILayerInstance> QuerySubLayerInstance;
+
+			uint32 TotalElementNum = 0;
+			TArray<uint32, TInlineAllocator<32>> ElementNums;
+			TArray<uint32, TInlineAllocator<32>> ElementOffsets;
+
+			TArray<float> InputElementBuffer;
+			TArray<float> OutputElementBuffer;
+			TArray<float> QueryBuffer;
+			TArray<float> KeyBuffer;
+			TArray<float> ValueBuffer;
+			TArray<float> AttentionMaxsBuffer;
+			TArray<float> AttentionDenomsBuffer;
+			TArray<float> AttentionBuffer;
+			TArray<float> QuerySubLayerOutputBuffer;
+		};
+
+		struct FAggregateSetCrossAttentionLayer : public ILayer
+		{
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateSetCrossAttentionLayerInstance>(*this); };
+			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSetCrossAttention; }
+			virtual uint32 GetInputSize() const override final { return MaxElementNum * ElementInputSize + MaxElementNum + QueryInputSize; }
+			virtual uint32 GetOutputSize() const override final { return AttentionHeadNum * OutputEncodingSize + 1 + QueryEncodedSize; }
+
+			virtual void SerializationSize(uint64& InOutOffset) const override final
+			{
+				Serialization::Size(InOutOffset, MaxElementNum);
+				Serialization::Size(InOutOffset, ElementInputSize);
+				Serialization::Size(InOutOffset, ElementOutputSize);
+				Serialization::Size(InOutOffset, OutputEncodingSize);
+				Serialization::Size(InOutOffset, AttentionEncodingSize);
+				Serialization::Size(InOutOffset, AttentionHeadNum);
+				Serialization::Size(InOutOffset, SubLayer);
+				Serialization::Size(InOutOffset, QueryLayer);
+				Serialization::Size(InOutOffset, KeyLayer);
+				Serialization::Size(InOutOffset, ValueLayer);
+				Serialization::Size(InOutOffset, QueryInputSize);
+				Serialization::Size(InOutOffset, QueryEncodedSize);
+				Serialization::Size(InOutOffset, QuerySubLayer);
+			}
+
+			virtual void SerializationLoad(uint64& InOutOffset, TConstArrayView<uint8> Data) override final
+			{
+				Serialization::Load(InOutOffset, MaxElementNum, Data);
+				Serialization::Load(InOutOffset, ElementInputSize, Data);
+				Serialization::Load(InOutOffset, ElementOutputSize, Data);
+				Serialization::Load(InOutOffset, OutputEncodingSize, Data);
+				Serialization::Load(InOutOffset, AttentionEncodingSize, Data);
+				Serialization::Load(InOutOffset, AttentionHeadNum, Data);
+				Serialization::Load(InOutOffset, SubLayer, Data);
+				Serialization::Load(InOutOffset, QueryLayer, Data);
+				Serialization::Load(InOutOffset, KeyLayer, Data);
+				Serialization::Load(InOutOffset, ValueLayer, Data);
+				Serialization::Load(InOutOffset, QueryInputSize, Data);
+				Serialization::Load(InOutOffset, QueryEncodedSize, Data);
+				Serialization::Load(InOutOffset, QuerySubLayer, Data);
+			}
+
+			virtual void SerializationSave(uint64& InOutOffset, TArrayView<uint8> Data) const override final
+			{
+				Serialization::Save(InOutOffset, MaxElementNum, Data);
+				Serialization::Save(InOutOffset, ElementInputSize, Data);
+				Serialization::Save(InOutOffset, ElementOutputSize, Data);
+				Serialization::Save(InOutOffset, OutputEncodingSize, Data);
+				Serialization::Save(InOutOffset, AttentionEncodingSize, Data);
+				Serialization::Save(InOutOffset, AttentionHeadNum, Data);
+				Serialization::Save(InOutOffset, SubLayer, Data);
+				Serialization::Save(InOutOffset, QueryLayer, Data);
+				Serialization::Save(InOutOffset, KeyLayer, Data);
+				Serialization::Save(InOutOffset, ValueLayer, Data);
+				Serialization::Save(InOutOffset, QueryInputSize, Data);
+				Serialization::Save(InOutOffset, QueryEncodedSize, Data);
+				Serialization::Save(InOutOffset, QuerySubLayer, Data);
+			}
+
+			virtual void Evaluate(
+				ILayerInstance* Instance,
+				float* OutputBuffer,
+				const float* InputBuffer,
+				const uint32 BatchSize,
+				const uint32 OutputBufferSize,
+				const uint32 InputBufferSize,
+				const uint32 OutputBufferStride,
+				const uint32 InputBufferStride) override final
+			{
+				NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FAggregateSetCrossAttentionLayer::Evaluate);
+				check(OutputBufferSize == GetOutputSize() && InputBufferSize == GetInputSize());
+				check(OutputBufferStride >= GetOutputSize() && InputBufferStride >= GetInputSize());
+				check(Instance && Instance->GetLayerType() == GetLayerType());
+
+				FAggregateSetCrossAttentionLayerInstance* Inst = StaticCast<FAggregateSetCrossAttentionLayerInstance*>(Instance);
+
+				OperatorNanCheck(InputBuffer, BatchSize, InputBufferSize, InputBufferStride);
+
+				OperatorAggregateCountElementNum(
+					Inst->TotalElementNum,
+					Inst->ElementNums.GetData(),
+					Inst->ElementOffsets.GetData(),
+					InputBuffer + MaxElementNum * ElementInputSize,
+					BatchSize,
+					MaxElementNum,
+					InputBufferStride);
+
+				OperatorAggregateGatherElements(
+					Inst->InputElementBuffer.GetData(),
+					InputBuffer,
+					Inst->ElementNums.GetData(),
+					Inst->ElementOffsets.GetData(),
+					BatchSize,
+					ElementInputSize,
+					InputBufferStride);
+
+				SubLayer->Evaluate(
+					Inst->SubLayerInstance.Get(),
+					Inst->OutputElementBuffer.GetData(),
+					Inst->InputElementBuffer.GetData(),
+					Inst->TotalElementNum,
+					ElementOutputSize,
+					ElementInputSize,
+					ElementOutputSize,
+					ElementInputSize);
+
+				const uint32 QueryInputOffset = MaxElementNum * ElementInputSize + MaxElementNum;
+
+				QuerySubLayer->Evaluate(
+					Inst->QuerySubLayerInstance.Get(),
+					Inst->QuerySubLayerOutputBuffer.GetData(),
+					InputBuffer + QueryInputOffset,
+					BatchSize,
+					QueryEncodedSize,
+					QueryInputSize,
+					QueryEncodedSize,
+					InputBufferStride);
+
+				QueryLayer->Evaluate(
+					Inst->QueryInstance.Get(),
+					Inst->QueryBuffer.GetData(),
+					Inst->QuerySubLayerOutputBuffer.GetData(),
+					BatchSize,
+					AttentionHeadNum * AttentionEncodingSize,
+					QueryEncodedSize,
+					AttentionHeadNum * AttentionEncodingSize,
+					QueryEncodedSize);
+
+				KeyLayer->Evaluate(
+					Inst->KeyInstance.Get(),
+					Inst->KeyBuffer.GetData(),
+					Inst->OutputElementBuffer.GetData(),
+					Inst->TotalElementNum,
+					AttentionHeadNum * AttentionEncodingSize,
+					ElementOutputSize,
+					AttentionHeadNum * AttentionEncodingSize,
+					ElementOutputSize);
+
+				ValueLayer->Evaluate(
+					Inst->ValueInstance.Get(),
+					Inst->ValueBuffer.GetData(),
+					Inst->OutputElementBuffer.GetData(),
+					Inst->TotalElementNum,
+					AttentionHeadNum * OutputEncodingSize,
+					ElementOutputSize,
+					AttentionHeadNum * OutputEncodingSize,
+					ElementOutputSize);
+
+				OperatorAggregateCrossDotProductAttention(
+					Inst->AttentionBuffer.GetData(),
+					Inst->QueryBuffer.GetData(),
+					Inst->KeyBuffer.GetData(),
+					Inst->ElementNums.GetData(),
+					Inst->ElementOffsets.GetData(),
+					BatchSize,
+					AttentionEncodingSize,
+					AttentionHeadNum);
+
+				OperatorAggregateSoftmaxPlusOneInplace(
+					Inst->AttentionMaxsBuffer.GetData(),
+					Inst->AttentionDenomsBuffer.GetData(),
+					Inst->AttentionBuffer.GetData(),
+					Inst->ElementNums.GetData(),
+					Inst->ElementOffsets.GetData(),
+					BatchSize,
+					AttentionHeadNum);
+
+				OperatorAggregateAttentionSum(
+					OutputBuffer,
+					Inst->AttentionBuffer.GetData(),
+					Inst->ValueBuffer.GetData(),
+					Inst->ElementNums.GetData(),
+					Inst->ElementOffsets.GetData(),
+					BatchSize,
+					OutputEncodingSize,
+					AttentionHeadNum,
+					OutputBufferStride);
+
+				OperatorEncodeElementNums(
+					OutputBuffer + AttentionHeadNum * OutputEncodingSize,
+					Inst->ElementNums.GetData(),
+					MaxElementNum,
+					BatchSize,
+					OutputBufferStride);
+
+				OperatorCopy(
+					OutputBuffer + AttentionHeadNum * OutputEncodingSize + 1,
+					Inst->QuerySubLayerOutputBuffer.GetData(),
+					BatchSize,
+					QueryEncodedSize,
+					OutputBufferStride,
+					QueryEncodedSize);
+
+				OperatorNanCheck(OutputBuffer, BatchSize, OutputBufferSize, OutputBufferStride);
+			}
+
+			uint32 MaxElementNum = 0;
+			uint32 OutputEncodingSize = 0;
+			uint32 AttentionEncodingSize = 0;
+			uint32 AttentionHeadNum = 0;
+
+			TSharedPtr<ILayer> SubLayer;
+			TSharedPtr<ILayer> QueryLayer;
+			TSharedPtr<ILayer> KeyLayer;
+			TSharedPtr<ILayer> ValueLayer;
+			TSharedPtr<ILayer> QuerySubLayer;
+
+			uint32 ElementInputSize = 0;
+			uint32 ElementOutputSize = 0;
+			uint32 QueryInputSize = 0;
+			uint32 QueryEncodedSize = 0;
+		};
+
+		FAggregateSetCrossAttentionLayerInstance::FAggregateSetCrossAttentionLayerInstance(const FAggregateSetCrossAttentionLayer& InLayer)
+			: Layer(InLayer)
+		{
+			SubLayerInstance = Layer.SubLayer->MakeInstance();
+			QueryInstance = Layer.QueryLayer->MakeInstance();
+			KeyInstance = Layer.KeyLayer->MakeInstance();
+			ValueInstance = Layer.ValueLayer->MakeInstance();
+			QuerySubLayerInstance = Layer.QuerySubLayer->MakeInstance();
+		}
+
+		void FAggregateSetCrossAttentionLayerInstance::SetMaxBatchSize(const uint32 MaxBatchSize)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FAggregateSetCrossAttentionLayerInstance::SetMaxBatchSize);
+
+			if (SubLayerInstance) { SubLayerInstance->SetMaxBatchSize(MaxBatchSize * Layer.MaxElementNum); }
+			if (KeyInstance) { KeyInstance->SetMaxBatchSize(MaxBatchSize * Layer.MaxElementNum); }
+			if (ValueInstance) { ValueInstance->SetMaxBatchSize(MaxBatchSize * Layer.MaxElementNum); }
+			if (QuerySubLayerInstance) { QuerySubLayerInstance->SetMaxBatchSize(MaxBatchSize); }
+			if (QueryInstance) { QueryInstance->SetMaxBatchSize(MaxBatchSize); }
+
+			ElementNums.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
+			ElementOffsets.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
+
+			InputElementBuffer.SetNumUninitialized(MaxBatchSize * Layer.MaxElementNum * Layer.ElementInputSize, EAllowShrinking::No);
+			OutputElementBuffer.SetNumUninitialized(MaxBatchSize * Layer.MaxElementNum * Layer.ElementOutputSize, EAllowShrinking::No);
+			QueryBuffer.SetNumUninitialized(MaxBatchSize * Layer.AttentionHeadNum * Layer.AttentionEncodingSize, EAllowShrinking::No);
+			KeyBuffer.SetNumUninitialized(MaxBatchSize * Layer.MaxElementNum * Layer.AttentionHeadNum * Layer.AttentionEncodingSize, EAllowShrinking::No);
+			ValueBuffer.SetNumUninitialized(MaxBatchSize * Layer.MaxElementNum * Layer.AttentionHeadNum * Layer.OutputEncodingSize, EAllowShrinking::No);
+			AttentionMaxsBuffer.SetNumUninitialized(MaxBatchSize * Layer.AttentionHeadNum, EAllowShrinking::No);
+			AttentionDenomsBuffer.SetNumUninitialized(MaxBatchSize * Layer.AttentionHeadNum, EAllowShrinking::No);
+			AttentionBuffer.SetNumUninitialized(MaxBatchSize * Layer.MaxElementNum * Layer.AttentionHeadNum, EAllowShrinking::No);
+			QuerySubLayerOutputBuffer.SetNumUninitialized(MaxBatchSize * Layer.QueryEncodedSize, EAllowShrinking::No);
+		}
+
+		//--------------------------------------------------------------------------
+
 		struct FAggregateOrExclusiveLayer;
 
 		struct FAggregateOrExclusiveLayerInstance : public ILayerInstance
@@ -4128,6 +4460,383 @@ namespace UE::NNE::RuntimeBasic
 			QueryBuffer.SetNumUninitialized(MaxBatchSize * SubLayerNum * AggregateOrInclusiveLayer.AttentionHeadNum * AggregateOrInclusiveLayer.AttentionEncodingSize);
 			KeyBuffer.SetNumUninitialized(MaxBatchSize * SubLayerNum * AggregateOrInclusiveLayer.AttentionHeadNum * AggregateOrInclusiveLayer.AttentionEncodingSize);
 			ValueBuffer.SetNumUninitialized(MaxBatchSize * SubLayerNum * AggregateOrInclusiveLayer.AttentionHeadNum * AggregateOrInclusiveLayer.OutputEncodingSize);
+		}
+
+		//--------------------------------------------------------------------------
+
+		struct FAggregateOrInclusiveCrossAttentionLayer;
+
+		struct FAggregateOrInclusiveCrossAttentionLayerInstance : public ILayerInstance
+		{
+			FAggregateOrInclusiveCrossAttentionLayerInstance(const FAggregateOrInclusiveCrossAttentionLayer& InLayer);
+
+			virtual void SetMaxBatchSize(const uint32 MaxBatchSize) override final;
+			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateOrInclusiveCrossAttention; }
+
+			const FAggregateOrInclusiveCrossAttentionLayer& Layer;
+			TArray<TSharedPtr<ILayerInstance>, TInlineAllocator<32>> SubLayerInstances;
+			TArray<TSharedPtr<ILayerInstance>, TInlineAllocator<32>> KeyInstances;
+			TArray<TSharedPtr<ILayerInstance>, TInlineAllocator<32>> ValueInstances;
+			TSharedPtr<ILayerInstance> QuerySubLayerInstance;
+			TSharedPtr<ILayerInstance> CrossQueryInstance;
+
+			TArray<TArray<uint32>, TInlineAllocator<32>> SubLayerBatchIndices;
+			TArray<TArray<float>, TInlineAllocator<32>> SubLayerInputBuffers;
+			TArray<TArray<float>, TInlineAllocator<32>> SubLayerOutputBuffers;
+			TArray<TArray<float>, TInlineAllocator<32>> SubLayerKeyBuffers;
+			TArray<TArray<float>, TInlineAllocator<32>> SubLayerValueBuffers;
+
+			uint32 TotalElementNum = 0;
+			TArray<uint32, TInlineAllocator<32>> ElementAccum;
+			TArray<uint32, TInlineAllocator<32>> ElementNums;
+			TArray<uint32, TInlineAllocator<32>> ElementOffsets;
+
+			TArray<float> AttentionMaxsBuffer;
+			TArray<float> AttentionDenomsBuffer;
+			TArray<float> AttentionBuffer;
+			TArray<float> QueryBuffer;
+			TArray<float> KeyBuffer;
+			TArray<float> ValueBuffer;
+			TArray<float> QuerySubLayerOutputBuffer;
+		};
+
+		struct FAggregateOrInclusiveCrossAttentionLayer : public ILayer
+		{
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateOrInclusiveCrossAttentionLayerInstance>(*this); };
+			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateOrInclusiveCrossAttention; }
+			virtual uint32 GetInputSize() const override final { return TotalSubLayerInputSize + SubLayers.Num() + QueryInputSize; }
+			virtual uint32 GetOutputSize() const override final { return AttentionHeadNum * OutputEncodingSize + SubLayers.Num() + QueryEncodedSize; }
+
+			virtual void SerializationSize(uint64& InOutOffset) const override final
+			{
+				Serialization::Size(InOutOffset, (uint32)SubLayers.Num());
+				Serialization::Size(InOutOffset, OutputEncodingSize);
+				Serialization::Size(InOutOffset, AttentionEncodingSize);
+				Serialization::Size(InOutOffset, AttentionHeadNum);
+				Serialization::Size(InOutOffset, SubLayerInputSizes);
+				Serialization::Size(InOutOffset, SubLayerOutputSizes);
+				Serialization::Size(InOutOffset, SubLayers);
+				Serialization::Size(InOutOffset, QueryLayers);
+				Serialization::Size(InOutOffset, KeyLayers);
+				Serialization::Size(InOutOffset, ValueLayers);
+				Serialization::Size(InOutOffset, QueryInputSize);
+				Serialization::Size(InOutOffset, QueryEncodedSize);
+				Serialization::Size(InOutOffset, QuerySubLayer);
+				Serialization::Size(InOutOffset, CrossQueryLayer);
+			}
+
+			virtual void SerializationLoad(uint64& InOutOffset, TConstArrayView<uint8> Data) override final
+			{
+				uint32 SubLayerNum = 0;
+				Serialization::Load(InOutOffset, SubLayerNum, Data);
+				Serialization::Load(InOutOffset, OutputEncodingSize, Data);
+				Serialization::Load(InOutOffset, AttentionEncodingSize, Data);
+				Serialization::Load(InOutOffset, AttentionHeadNum, Data);
+				Serialization::Load(InOutOffset, SubLayerInputSizes, Data, SubLayerNum);
+				Serialization::Load(InOutOffset, SubLayerOutputSizes, Data, SubLayerNum);
+				SubLayers.Init(nullptr, SubLayerNum);
+				Serialization::Load(InOutOffset, SubLayers, Data);
+				QueryLayers.Init(nullptr, SubLayerNum);
+				Serialization::Load(InOutOffset, QueryLayers, Data);
+				KeyLayers.Init(nullptr, SubLayerNum);
+				Serialization::Load(InOutOffset, KeyLayers, Data);
+				ValueLayers.Init(nullptr, SubLayerNum);
+				Serialization::Load(InOutOffset, ValueLayers, Data);
+				Serialization::Load(InOutOffset, QueryInputSize, Data);
+				Serialization::Load(InOutOffset, QueryEncodedSize, Data);
+				Serialization::Load(InOutOffset, QuerySubLayer, Data);
+				Serialization::Load(InOutOffset, CrossQueryLayer, Data);
+				PostLoad();
+			}
+
+			void PostLoad()
+			{
+				const uint32 SubLayerNum = SubLayers.Num();
+				TotalSubLayerInputSize = 0;
+				SubLayerInputOffsets.SetNumUninitialized(SubLayerNum);
+				for (uint32 SubLayerIdx = 0; SubLayerIdx < SubLayerNum; SubLayerIdx++)
+				{
+					SubLayerInputOffsets[SubLayerIdx] = TotalSubLayerInputSize;
+					TotalSubLayerInputSize += SubLayerInputSizes[SubLayerIdx];
+				}
+			}
+
+			virtual void SerializationSave(uint64& InOutOffset, TArrayView<uint8> Data) const override final
+			{
+				Serialization::Save(InOutOffset, (uint32)SubLayers.Num(), Data);
+				Serialization::Save(InOutOffset, OutputEncodingSize, Data);
+				Serialization::Save(InOutOffset, AttentionEncodingSize, Data);
+				Serialization::Save(InOutOffset, AttentionHeadNum, Data);
+				Serialization::Save(InOutOffset, SubLayerInputSizes, Data);
+				Serialization::Save(InOutOffset, SubLayerOutputSizes, Data);
+				Serialization::Save(InOutOffset, SubLayers, Data);
+				Serialization::Save(InOutOffset, QueryLayers, Data);
+				Serialization::Save(InOutOffset, KeyLayers, Data);
+				Serialization::Save(InOutOffset, ValueLayers, Data);
+				Serialization::Save(InOutOffset, QueryInputSize, Data);
+				Serialization::Save(InOutOffset, QueryEncodedSize, Data);
+				Serialization::Save(InOutOffset, QuerySubLayer, Data);
+				Serialization::Save(InOutOffset, CrossQueryLayer, Data);
+			}
+
+			virtual void Evaluate(
+				ILayerInstance* Instance,
+				float* OutputBuffer,
+				const float* InputBuffer,
+				const uint32 BatchSize,
+				const uint32 OutputBufferSize,
+				const uint32 InputBufferSize,
+				const uint32 OutputBufferStride,
+				const uint32 InputBufferStride) override final;
+
+			uint32 OutputEncodingSize = 0;
+			uint32 AttentionEncodingSize = 0;
+			uint32 AttentionHeadNum = 0;
+			TConstArrayView<uint32> SubLayerInputSizes;
+			TConstArrayView<uint32> SubLayerOutputSizes;
+			TArray<TSharedPtr<ILayer>, TInlineAllocator<32>> SubLayers;
+			TArray<TSharedPtr<ILayer>, TInlineAllocator<32>> QueryLayers;
+			TArray<TSharedPtr<ILayer>, TInlineAllocator<32>> KeyLayers;
+			TArray<TSharedPtr<ILayer>, TInlineAllocator<32>> ValueLayers;
+			TSharedPtr<ILayer> QuerySubLayer;
+			TSharedPtr<ILayer> CrossQueryLayer;
+
+			uint32 TotalSubLayerInputSize = 0;
+			TArray<uint32, TInlineAllocator<32>> SubLayerInputOffsets;
+			uint32 QueryInputSize = 0;
+			uint32 QueryEncodedSize = 0;
+		};
+
+		FAggregateOrInclusiveCrossAttentionLayerInstance::FAggregateOrInclusiveCrossAttentionLayerInstance(const FAggregateOrInclusiveCrossAttentionLayer& InLayer)
+			: Layer(InLayer)
+		{
+			const uint32 SubLayerNum = Layer.SubLayers.Num();
+
+			SubLayerInstances.Init(nullptr, SubLayerNum);
+			KeyInstances.Init(nullptr, SubLayerNum);
+			ValueInstances.Init(nullptr, SubLayerNum);
+
+			SubLayerBatchIndices.SetNum(SubLayerNum);
+			SubLayerInputBuffers.SetNum(SubLayerNum);
+			SubLayerOutputBuffers.SetNum(SubLayerNum);
+			SubLayerKeyBuffers.SetNum(SubLayerNum);
+			SubLayerValueBuffers.SetNum(SubLayerNum);
+
+			QuerySubLayerInstance = Layer.QuerySubLayer->MakeInstance();
+			CrossQueryInstance = Layer.CrossQueryLayer->MakeInstance();
+
+			for (uint32 SubLayerIdx = 0; SubLayerIdx < SubLayerNum; SubLayerIdx++)
+			{
+				SubLayerInstances[SubLayerIdx] = Layer.SubLayers[SubLayerIdx]->MakeInstance();
+				KeyInstances[SubLayerIdx] = Layer.KeyLayers[SubLayerIdx]->MakeInstance();
+				ValueInstances[SubLayerIdx] = Layer.ValueLayers[SubLayerIdx]->MakeInstance();
+			}
+		}
+
+		void FAggregateOrInclusiveCrossAttentionLayerInstance::SetMaxBatchSize(const uint32 MaxBatchSize)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FAggregateOrInclusiveCrossAttentionLayerInstance::SetMaxBatchSize);
+
+			const uint32 SubLayerNum = Layer.SubLayers.Num();
+
+			if (QuerySubLayerInstance) { QuerySubLayerInstance->SetMaxBatchSize(MaxBatchSize); }
+			if (CrossQueryInstance) { CrossQueryInstance->SetMaxBatchSize(MaxBatchSize); }
+
+			for (uint32 SubLayerIdx = 0; SubLayerIdx < SubLayerNum; SubLayerIdx++)
+			{
+				if (SubLayerInstances[SubLayerIdx]) { SubLayerInstances[SubLayerIdx]->SetMaxBatchSize(MaxBatchSize); }
+				if (KeyInstances[SubLayerIdx]) { KeyInstances[SubLayerIdx]->SetMaxBatchSize(MaxBatchSize); }
+				if (ValueInstances[SubLayerIdx]) { ValueInstances[SubLayerIdx]->SetMaxBatchSize(MaxBatchSize); }
+
+				SubLayerBatchIndices[SubLayerIdx].Empty(MaxBatchSize);
+				SubLayerInputBuffers[SubLayerIdx].SetNumUninitialized(MaxBatchSize * Layer.SubLayerInputSizes[SubLayerIdx], EAllowShrinking::No);
+				SubLayerOutputBuffers[SubLayerIdx].SetNumUninitialized(MaxBatchSize * Layer.SubLayerOutputSizes[SubLayerIdx], EAllowShrinking::No);
+				SubLayerKeyBuffers[SubLayerIdx].SetNumUninitialized(MaxBatchSize * Layer.AttentionHeadNum * Layer.AttentionEncodingSize, EAllowShrinking::No);
+				SubLayerValueBuffers[SubLayerIdx].SetNumUninitialized(MaxBatchSize * Layer.AttentionHeadNum * Layer.OutputEncodingSize, EAllowShrinking::No);
+			}
+
+			TotalElementNum = 0;
+			ElementAccum.SetNumUninitialized(MaxBatchSize);
+			ElementNums.SetNumUninitialized(MaxBatchSize);
+			ElementOffsets.SetNumUninitialized(MaxBatchSize);
+
+			AttentionMaxsBuffer.SetNumUninitialized(MaxBatchSize * Layer.AttentionHeadNum, EAllowShrinking::No);
+			AttentionDenomsBuffer.SetNumUninitialized(MaxBatchSize * Layer.AttentionHeadNum, EAllowShrinking::No);
+			AttentionBuffer.SetNumUninitialized(MaxBatchSize * SubLayerNum * Layer.AttentionHeadNum, EAllowShrinking::No);
+			KeyBuffer.SetNumUninitialized(MaxBatchSize * SubLayerNum * Layer.AttentionHeadNum * Layer.AttentionEncodingSize);
+			ValueBuffer.SetNumUninitialized(MaxBatchSize * SubLayerNum * Layer.AttentionHeadNum * Layer.OutputEncodingSize);
+			QueryBuffer.SetNumUninitialized(MaxBatchSize * SubLayerNum * Layer.AttentionHeadNum * Layer.AttentionEncodingSize, EAllowShrinking::No);
+			QuerySubLayerOutputBuffer.SetNumUninitialized(MaxBatchSize * Layer.QueryEncodedSize, EAllowShrinking::No);
+		}
+
+		void FAggregateOrInclusiveCrossAttentionLayer::Evaluate(
+			ILayerInstance* Instance,
+			float* OutputBuffer,
+			const float* InputBuffer,
+			const uint32 BatchSize,
+			const uint32 OutputBufferSize,
+			const uint32 InputBufferSize,
+			const uint32 OutputBufferStride,
+			const uint32 InputBufferStride)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FAggregateOrInclusiveCrossAttentionLayer::Evaluate);
+			check(OutputBufferSize == GetOutputSize() && InputBufferSize == GetInputSize());
+			check(OutputBufferStride >= GetOutputSize() && InputBufferStride >= GetInputSize());
+			check(Instance && Instance->GetLayerType() == GetLayerType());
+
+			FAggregateOrInclusiveCrossAttentionLayerInstance* Inst = StaticCast<FAggregateOrInclusiveCrossAttentionLayerInstance*>(Instance);
+
+			OperatorNanCheck(InputBuffer, BatchSize, InputBufferSize, InputBufferStride);
+
+			const uint32 SubLayerNum = SubLayers.Num();
+
+			OperatorAggregateCountElementNum(
+				Inst->TotalElementNum,
+				Inst->ElementNums.GetData(),
+				Inst->ElementOffsets.GetData(),
+				InputBuffer + TotalSubLayerInputSize,
+				BatchSize,
+				SubLayerNum,
+				InputBufferStride);
+
+			OperatorGatherSubLayerBatchIndicesInclusive(
+				Inst->SubLayerBatchIndices,
+				InputBuffer + TotalSubLayerInputSize,
+				BatchSize,
+				SubLayerNum,
+				InputBufferStride);
+
+			for (uint32 SubLayerIdx = 0; SubLayerIdx < SubLayerNum; SubLayerIdx++)
+			{
+				const uint32 SubLayerBatchSize = Inst->SubLayerBatchIndices[SubLayerIdx].Num();
+
+				if (SubLayerBatchSize == 0) { continue; }
+
+				OperatorGather(
+					Inst->SubLayerInputBuffers[SubLayerIdx].GetData(),
+					InputBuffer + SubLayerInputOffsets[SubLayerIdx],
+					Inst->SubLayerBatchIndices[SubLayerIdx].GetData(),
+					SubLayerBatchSize,
+					SubLayerInputSizes[SubLayerIdx],
+					SubLayerInputSizes[SubLayerIdx],
+					InputBufferStride);
+
+				SubLayers[SubLayerIdx]->Evaluate(
+					Inst->SubLayerInstances[SubLayerIdx].Get(),
+					Inst->SubLayerOutputBuffers[SubLayerIdx].GetData(),
+					Inst->SubLayerInputBuffers[SubLayerIdx].GetData(),
+					SubLayerBatchSize,
+					SubLayerOutputSizes[SubLayerIdx],
+					SubLayerInputSizes[SubLayerIdx],
+					SubLayerOutputSizes[SubLayerIdx],
+					SubLayerInputSizes[SubLayerIdx]);
+
+				KeyLayers[SubLayerIdx]->Evaluate(
+					Inst->KeyInstances[SubLayerIdx].Get(),
+					Inst->SubLayerKeyBuffers[SubLayerIdx].GetData(),
+					Inst->SubLayerOutputBuffers[SubLayerIdx].GetData(),
+					SubLayerBatchSize,
+					AttentionHeadNum * AttentionEncodingSize,
+					SubLayerOutputSizes[SubLayerIdx],
+					AttentionHeadNum * AttentionEncodingSize,
+					SubLayerOutputSizes[SubLayerIdx]);
+
+				ValueLayers[SubLayerIdx]->Evaluate(
+					Inst->ValueInstances[SubLayerIdx].Get(),
+					Inst->SubLayerValueBuffers[SubLayerIdx].GetData(),
+					Inst->SubLayerOutputBuffers[SubLayerIdx].GetData(),
+					SubLayerBatchSize,
+					AttentionHeadNum * OutputEncodingSize,
+					SubLayerOutputSizes[SubLayerIdx],
+					AttentionHeadNum * OutputEncodingSize,
+					SubLayerOutputSizes[SubLayerIdx]);
+			}
+
+			OperatorAggregateGatherFromSubLayers(
+				Inst->QueryBuffer.GetData(),
+				Inst->KeyBuffer.GetData(),
+				Inst->ValueBuffer.GetData(),
+				Inst->ElementAccum.GetData(),
+				Inst->ElementNums.GetData(),
+				Inst->ElementOffsets.GetData(),
+				Inst->SubLayerBatchIndices,
+				Inst->SubLayerKeyBuffers,
+				Inst->SubLayerKeyBuffers,
+				Inst->SubLayerValueBuffers,
+				BatchSize,
+				AttentionHeadNum * AttentionEncodingSize,
+				AttentionHeadNum * AttentionEncodingSize,
+				AttentionHeadNum * OutputEncodingSize);
+
+			const uint32 QueryInputOffset = TotalSubLayerInputSize + SubLayerNum;
+
+			QuerySubLayer->Evaluate(
+				Inst->QuerySubLayerInstance.Get(),
+				Inst->QuerySubLayerOutputBuffer.GetData(),
+				InputBuffer + QueryInputOffset,
+				BatchSize,
+				QueryEncodedSize,
+				QueryInputSize,
+				QueryEncodedSize,
+				InputBufferStride);
+
+			CrossQueryLayer->Evaluate(
+				Inst->CrossQueryInstance.Get(),
+				Inst->QueryBuffer.GetData(),
+				Inst->QuerySubLayerOutputBuffer.GetData(),
+				BatchSize,
+				AttentionHeadNum * AttentionEncodingSize,
+				QueryEncodedSize,
+				AttentionHeadNum * AttentionEncodingSize,
+				QueryEncodedSize);
+
+			OperatorAggregateCrossDotProductAttention(
+				Inst->AttentionBuffer.GetData(),
+				Inst->QueryBuffer.GetData(),
+				Inst->KeyBuffer.GetData(),
+				Inst->ElementNums.GetData(),
+				Inst->ElementOffsets.GetData(),
+				BatchSize,
+				AttentionEncodingSize,
+				AttentionHeadNum);
+
+			OperatorAggregateSoftmaxPlusOneInplace(
+				Inst->AttentionMaxsBuffer.GetData(),
+				Inst->AttentionDenomsBuffer.GetData(),
+				Inst->AttentionBuffer.GetData(),
+				Inst->ElementNums.GetData(),
+				Inst->ElementOffsets.GetData(),
+				BatchSize,
+				AttentionHeadNum);
+
+			OperatorAggregateAttentionSum(
+				OutputBuffer,
+				Inst->AttentionBuffer.GetData(),
+				Inst->ValueBuffer.GetData(),
+				Inst->ElementNums.GetData(),
+				Inst->ElementOffsets.GetData(),
+				BatchSize,
+				OutputEncodingSize,
+				AttentionHeadNum,
+				OutputBufferStride);
+
+			OperatorCopy(
+				OutputBuffer + AttentionHeadNum * OutputEncodingSize,
+				InputBuffer + TotalSubLayerInputSize,
+				BatchSize,
+				SubLayerNum,
+				OutputBufferStride,
+				InputBufferStride);
+
+			OperatorCopy(
+				OutputBuffer + AttentionHeadNum * OutputEncodingSize + SubLayerNum,
+				Inst->QuerySubLayerOutputBuffer.GetData(),
+				BatchSize,
+				QueryEncodedSize,
+				OutputBufferStride,
+				QueryEncodedSize);
+
+			OperatorNanCheck(OutputBuffer, BatchSize, OutputBufferSize, OutputBufferStride);
 		}
 
 
@@ -5599,6 +6308,8 @@ namespace UE::NNE::RuntimeBasic
 					case ELayerType::Conv1d: OutLayer = MakeShared<FConv1dLayer>(); break;
 					case ELayerType::Conv2d: OutLayer = MakeShared<FConv2dLayer>(); break;
 					case ELayerType::Softmax: OutLayer = MakeShared<FSoftmaxLayer>(); break;
+					case ELayerType::AggregateSetCrossAttention: OutLayer = MakeShared<FAggregateSetCrossAttentionLayer>(); break;
+					case ELayerType::AggregateOrInclusiveCrossAttention: OutLayer = MakeShared<FAggregateOrInclusiveCrossAttentionLayer>(); break;
 					default: checkf(false, TEXT("Unknown Layer Id %i"), LayerTypeId);
 					}
 				}
@@ -6625,6 +7336,42 @@ namespace UE::NNE::RuntimeBasic
 		return StaticCastSharedPtr<Private::ILayer>(SetLayer);
 	}
 
+	FModelBuilderElement FModelBuilder::MakeAggregateSetCrossAttention(
+		const uint32 MaxElementNum,
+		const uint32 OutputEncodingSize,
+		const uint32 AttentionEncodingSize,
+		const uint32 AttentionHeadNum,
+		const FModelBuilderElement& SubLayer,
+		const FModelBuilderElement& QueryLayer,
+		const FModelBuilderElement& KeyLayer,
+		const FModelBuilderElement& ValueLayer,
+		const FModelBuilderElement& QuerySubLayer)
+	{
+		check(QuerySubLayer.GetOutputSize() == QueryLayer.GetInputSize());
+		check(SubLayer.GetOutputSize() == KeyLayer.GetInputSize());
+		check(SubLayer.GetOutputSize() == ValueLayer.GetInputSize());
+		check(QueryLayer.GetOutputSize() == AttentionHeadNum * AttentionEncodingSize);
+		check(KeyLayer.GetOutputSize() == AttentionHeadNum * AttentionEncodingSize);
+		check(ValueLayer.GetOutputSize() == AttentionHeadNum * OutputEncodingSize);
+
+		const TSharedPtr<Private::FAggregateSetCrossAttentionLayer> SetLayer = MakeShared<Private::FAggregateSetCrossAttentionLayer>();
+		SetLayer->MaxElementNum = MaxElementNum;
+		SetLayer->ElementInputSize = SubLayer.GetInputSize();
+		SetLayer->ElementOutputSize = SubLayer.GetOutputSize();
+		SetLayer->OutputEncodingSize = OutputEncodingSize;
+		SetLayer->AttentionEncodingSize = AttentionEncodingSize;
+		SetLayer->AttentionHeadNum = AttentionHeadNum;
+		SetLayer->SubLayer = SubLayer.Layer;
+		SetLayer->QueryLayer = QueryLayer.Layer;
+		SetLayer->KeyLayer = KeyLayer.Layer;
+		SetLayer->ValueLayer = ValueLayer.Layer;
+		SetLayer->QuerySubLayer = QuerySubLayer.Layer;
+		SetLayer->QueryInputSize = QuerySubLayer.GetInputSize();
+		SetLayer->QueryEncodedSize = QuerySubLayer.GetOutputSize();
+
+		return StaticCastSharedPtr<Private::ILayer>(SetLayer);
+	}
+
 	FModelBuilderElement FModelBuilder::MakeAggregateOrExclusive(
 		const uint32 OutputEncodingSize,
 		const TConstArrayView<FModelBuilderElement> SubLayers,
@@ -6699,6 +7446,57 @@ namespace UE::NNE::RuntimeBasic
 			OrInclusiveLayer->KeyLayers.Add(KeyLayers[SubLayerIdx].Layer);
 			OrInclusiveLayer->ValueLayers.Add(ValueLayers[SubLayerIdx].Layer);
 		}
+
+		OrInclusiveLayer->PostLoad();
+
+		return StaticCastSharedPtr<Private::ILayer>(OrInclusiveLayer);
+	}
+
+	FModelBuilderElement FModelBuilder::MakeAggregateOrInclusiveCrossAttention(
+		const uint32 OutputEncodingSize,
+		const uint32 AttentionEncodingSize,
+		const uint32 AttentionHeadNum,
+		const TConstArrayView<FModelBuilderElement> SubLayers,
+		const TConstArrayView<FModelBuilderElement> KeyLayers,
+		const TConstArrayView<FModelBuilderElement> ValueLayers,
+		const FModelBuilderElement& QuerySubLayer,
+		const FModelBuilderElement& CrossQueryLayer)
+	{
+		check(SubLayers.Num() == KeyLayers.Num());
+		check(SubLayers.Num() == ValueLayers.Num());
+		check(QuerySubLayer.GetOutputSize() == CrossQueryLayer.GetInputSize());
+		check(CrossQueryLayer.GetOutputSize() == AttentionHeadNum * AttentionEncodingSize);
+
+		const int32 SubLayerNum = SubLayers.Num();
+		for (int32 SubLayerIdx = 0; SubLayerIdx < SubLayerNum; SubLayerIdx++)
+		{
+			check(SubLayers[SubLayerIdx].GetOutputSize() == KeyLayers[SubLayerIdx].GetInputSize());
+			check(SubLayers[SubLayerIdx].GetOutputSize() == ValueLayers[SubLayerIdx].GetInputSize());
+			check(KeyLayers[SubLayerIdx].GetOutputSize() == AttentionHeadNum * AttentionEncodingSize);
+			check(ValueLayers[SubLayerIdx].GetOutputSize() == AttentionHeadNum * OutputEncodingSize);
+		}
+
+		const TSharedPtr<Private::FAggregateOrInclusiveCrossAttentionLayer> OrInclusiveLayer = MakeShared<Private::FAggregateOrInclusiveCrossAttentionLayer>();
+		OrInclusiveLayer->OutputEncodingSize = OutputEncodingSize;
+		OrInclusiveLayer->AttentionEncodingSize = AttentionEncodingSize;
+		OrInclusiveLayer->AttentionHeadNum = AttentionHeadNum;
+		OrInclusiveLayer->SubLayerInputSizes = MakeSizesLayerInputs(SubLayers);
+		OrInclusiveLayer->SubLayerOutputSizes = MakeSizesLayerOutputs(SubLayers);
+		OrInclusiveLayer->SubLayers.Reserve(SubLayerNum);
+		OrInclusiveLayer->KeyLayers.Reserve(SubLayerNum);
+		OrInclusiveLayer->ValueLayers.Reserve(SubLayerNum);
+
+		for (int32 SubLayerIdx = 0; SubLayerIdx < SubLayerNum; SubLayerIdx++)
+		{
+			OrInclusiveLayer->SubLayers.Add(SubLayers[SubLayerIdx].Layer);
+			OrInclusiveLayer->KeyLayers.Add(KeyLayers[SubLayerIdx].Layer);
+			OrInclusiveLayer->ValueLayers.Add(ValueLayers[SubLayerIdx].Layer);
+		}
+
+		OrInclusiveLayer->QuerySubLayer = QuerySubLayer.Layer;
+		OrInclusiveLayer->CrossQueryLayer = CrossQueryLayer.Layer;
+		OrInclusiveLayer->QueryInputSize = QuerySubLayer.GetInputSize();
+		OrInclusiveLayer->QueryEncodedSize = QuerySubLayer.GetOutputSize();
 
 		OrInclusiveLayer->PostLoad();
 

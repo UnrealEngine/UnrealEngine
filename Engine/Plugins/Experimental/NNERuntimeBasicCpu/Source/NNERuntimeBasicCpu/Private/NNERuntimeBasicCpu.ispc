@@ -529,6 +529,40 @@ export void NNERuntimeBasicCPUOperatorAggregateDotProductAttention(
 	}
 }
 
+export void NNERuntimeBasicCPUOperatorAggregateCrossDotProductAttention(
+	uniform float Attention[],
+	uniform const float Queries[],
+	uniform const float Keys[],
+	uniform const uint32 ElementNums[],
+	uniform const uint32 ElementOffsets[],
+	uniform const int BatchSize,
+	uniform const int AttentionEncodingSize,
+	uniform const int AttentionHeadNum)
+{
+	for (uniform int BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+	{
+		uniform const uint32 ElementNum = ElementNums[BatchIdx];
+		uniform const uint32 ElementOffset = ElementOffsets[BatchIdx];
+
+		for (uniform uint32 ElementIdx = ElementOffset; ElementIdx < ElementOffset + ElementNum; ElementIdx++)
+		{
+			for (uniform int HeadIdx = 0; HeadIdx < AttentionHeadNum; HeadIdx++)
+			{
+				float AttentionAccum = 0.0f;
+
+				foreach (Idx = 0 ... AttentionEncodingSize)
+				{
+					AttentionAccum += (
+						Keys[ElementIdx * AttentionHeadNum * AttentionEncodingSize + HeadIdx * AttentionEncodingSize + Idx] *
+						Queries[BatchIdx * AttentionHeadNum * AttentionEncodingSize + HeadIdx * AttentionEncodingSize + Idx]);
+				}
+
+				Attention[ElementIdx * AttentionHeadNum + HeadIdx] = reduce_add(AttentionAccum) / sqrt((uniform float)AttentionEncodingSize);
+			}
+		}
+	}
+}
+
 export void NNERuntimeBasicCPUOperatorAggregateSoftmaxPlusOneInplace(
 	uniform float AttentionMaxs[],
 	uniform float AttentionDenoms[],
