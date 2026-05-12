@@ -171,6 +171,46 @@ void AMeshPartitionDataLayerContainer::ClearAllDataLayers()
 	PerDefinitionBuildVariantDataLayers.Empty();
 }
 
+int32 AMeshPartitionDataLayerContainer::PruneUnusedDefinitions(const TSet<const UMeshPartitionDefinition*>& InUsedDefinitions)
+{
+	UDataLayerEditorSubsystem* DataLayerEditorSubsystem = UDataLayerEditorSubsystem::Get();
+	int32 NumPruned = 0;
+	
+	if (DataLayerEditorSubsystem == nullptr)
+	{
+		return 0;
+	}
+
+	for (auto It = PerDefinitionBuildVariantDataLayers.CreateIterator(); It; ++It)
+	{
+		const UMeshPartitionDefinition* Definition = It.Key().Get();
+
+		if ((Definition != nullptr) && InUsedDefinitions.Contains(Definition))
+		{
+			continue;
+		}
+
+		if (NumPruned == 0)
+		{
+			Modify(true);
+		}
+
+		// Delete data layer instances belonging to this stale entry.
+		for (const TPair<FName, TObjectPtr<UDataLayerAsset>>& VariantDataLayer : It.Value().Layers)
+		{
+			if (UDataLayerInstance* Instance = DataLayerEditorSubsystem->GetDataLayerInstance(VariantDataLayer.Value))
+			{
+				DataLayerEditorSubsystem->DeleteDataLayer(Instance);
+			}
+		}
+
+		It.RemoveCurrent();
+		++NumPruned;
+	}
+
+	return NumPruned;
+}
+
 UDataLayerAsset* AMeshPartitionDataLayerContainer::NewVariantDataLayer(const FName& InPlatformName)
 {
 	UDataLayerAsset* DataLayer = NewObject<UDataLayerAsset>(this, FName(FString::Printf(TEXT("MPDL_%s"), *InPlatformName.ToString())));
