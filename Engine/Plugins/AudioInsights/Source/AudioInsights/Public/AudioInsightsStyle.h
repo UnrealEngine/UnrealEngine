@@ -65,6 +65,15 @@ namespace UE::Audio::Insights
 			return &FloatFormat;
 		};
 
+		const FNumberFormattingOptions* GetDistanceFloatFormat() const
+		{
+			static FNumberFormattingOptions FloatFormat;
+			FloatFormat.MinimumIntegralDigits = 1;
+			FloatFormat.MinimumFractionalDigits = 0;
+			FloatFormat.MaximumFractionalDigits = 0;
+			return &FloatFormat;
+		};
+
 		const FNumberFormattingOptions* GetFreqFloatFormat() const
 		{
 			static FNumberFormattingOptions FloatFormat;
