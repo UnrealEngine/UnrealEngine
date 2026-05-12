@@ -804,7 +804,7 @@ void SModularRigHierarchy::HandleNewItem()
 			const TSharedPtr<FModularRigHierarchyTreeElement> Element = TreeView->FindElement(NewModuleName.ToString());
 			if (Element.IsValid())
 			{
-				TreeView->SetSelection({ Element });
+				TreeView->SetSelection({ Element }, ESelectInfo::OnNavigation);
 
 				const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = TreeView->GetSelectedItems();
 				if (!SelectedItems.IsEmpty() &&
