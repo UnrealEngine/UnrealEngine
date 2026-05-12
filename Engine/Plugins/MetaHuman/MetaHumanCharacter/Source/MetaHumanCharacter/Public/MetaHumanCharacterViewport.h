@@ -96,7 +96,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FString CustomLightingEnvironmentKey;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
-	FLinearColor BackgroundColor = FLinearColor::White;
+	FLinearColor BackgroundColor = FLinearColor::Gray;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport", meta = (UIMin = "-270", UIMax = "270", ClampMin = "-270", ClampMax = "270"))
 	float LightRotation = 0.0f;
