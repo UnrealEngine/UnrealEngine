@@ -65,6 +65,8 @@ namespace Jupiter
 			bool shouldPoll = ShouldStartPolling();
 			_logger.LogInformation("Polling service {Service} initialized, will poll: {WillPoll}.", _serviceName, shouldPoll);
 
+			await OnStartingAsync(_state);
+
 			if (shouldPoll)
 			{
 				int startOffset = 0;
@@ -75,8 +77,6 @@ namespace Jupiter
 				}
 				_timer?.Change(TimeSpan.FromSeconds(startOffset), _pollFrequency);
 			}
-
-			await OnStartingAsync(_state);
 		}
 
 		private static void OnUpdate(object? state, ILogger logger)
