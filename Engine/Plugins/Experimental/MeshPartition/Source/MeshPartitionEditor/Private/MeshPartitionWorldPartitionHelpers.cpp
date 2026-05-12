@@ -45,21 +45,21 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 			return 0;
 		}
 
-		const UWorldPartitionRuntimeHashSet* HashSet = Cast<UWorldPartitionRuntimeHashSet>(WorldPartition->RuntimeHash);
-		
-		if (HashSet == nullptr)
+		const UWorldPartitionRuntimeHash* RuntimeHash = WorldPartition->RuntimeHash;
+
+		if (RuntimeHash == nullptr)
 		{
 			return 0;
 		}
 
-		const URuntimePartition* Partition = HashSet->ResolveRuntimePartition(InGridName, /*bMainPartitionLayer*/ true);
-		
-		if (const URuntimePartitionLHGrid* LHGrid = Cast<URuntimePartitionLHGrid>(Partition))
+		const TOptional<FFixedGridInfo> Info = RuntimeHash->GetFixedGridInfo(InGridName);
+
+		if (!Info.IsSet())
 		{
-			return LHGrid->GetCellSize();
+			return 0;
 		}
 
-		return 0;
+		return Info->CellSize;
 	}
 
 	uint32 ResolveGridCellSizeFromPipeline(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const UWorld* InWorld)

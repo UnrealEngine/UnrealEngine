@@ -324,6 +324,7 @@ public:
 	ENGINE_API virtual FName GetDefaultGrid() const override;
 	ENGINE_API virtual bool IsValidGrid(FName GridName, const UClass* ActorClass) const override;
 	virtual bool IsValidHLODLayer(FName GridName, const FSoftObjectPath& HLODLayerPath) const override { return true; }
+	ENGINE_API virtual TOptional<FFixedGridInfo> GetFixedGridInfo(FName InGridName) const override;
 	ENGINE_API virtual void DrawPreview() const override;
 
 	virtual TSubclassOf<URuntimeHashExternalStreamingObjectBase> GetExternalStreamingObjectClass() const override { return URuntimeSpatialHashExternalStreamingObject::StaticClass(); }

@@ -196,6 +196,15 @@ private:
 	friend class UWorldPartitionRuntimeCellData;
 };
 
+#if WITH_EDITOR
+struct FFixedGridInfo
+{
+	uint32 CellSize = 0;
+	FVector Origin = FVector::ZeroVector;
+	bool bIs2D = false;
+};
+#endif
+
 UCLASS(Abstract, Config=Engine, AutoExpandCategories=(WorldPartition), Within=WorldPartition, MinimalAPI)
 class UWorldPartitionRuntimeHash : public UObject
 {
@@ -214,6 +223,7 @@ class UWorldPartitionRuntimeHash : public UObject
 	virtual FName GetDefaultGrid() const { return NAME_None; }
 	virtual bool IsValidGrid(FName GridName, const UClass* ActorClass) const { return false; }
 	virtual bool IsValidHLODLayer(FName GridName, const FSoftObjectPath& HLODLayerPath) const { return false; }
+	virtual TOptional<FFixedGridInfo> GetFixedGridInfo(FName InGridName) const { return {}; }
 	virtual void ForEachHLODLayer(TFunctionRef<bool(FName, FName, int32)> Func) const {}; // RuntimePartitionName, HLODSetupName, HLODSetupIndex
 	virtual int32 ComputeHLODHierarchyDepth() const { return 0; }
 	virtual FName ResolveRuntimeGridNameForHLODLayer(FName RuntimeGrid, const FSoftObjectPath& HLODLayerPath) const { return NAME_None; }

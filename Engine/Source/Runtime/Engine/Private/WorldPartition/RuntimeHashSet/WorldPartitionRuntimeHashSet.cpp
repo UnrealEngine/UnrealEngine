@@ -380,6 +380,12 @@ bool UWorldPartitionRuntimeHashSet::IsValidHLODLayer(FName GridName, const FSoft
 	return ResolveRuntimePartitionForHLODLayer(GridName, HLODLayerPath) != nullptr;
 }
 
+TOptional<FFixedGridInfo> UWorldPartitionRuntimeHashSet::GetFixedGridInfo(FName InGridName) const
+{
+	const URuntimePartition* Partition = ResolveRuntimePartition(InGridName, /*bMainPartitionLayer*/ true);
+	return Partition ? Partition->GetFixedGridInfo() : TOptional<FFixedGridInfo>{};
+}
+
 const URuntimePartition* UWorldPartitionRuntimeHashSet::ResolveRuntimePartitionForHLODLayer(FName GridName, const FSoftObjectPath& HLODLayerPath) const
 {
 	const URuntimePartition* RuntimePartition = nullptr;
