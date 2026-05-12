@@ -165,18 +165,8 @@ bool FMetaHumanCharacterViewportClient::InputAxis(const FInputKeyEventArgs& Args
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 	check(Settings);
 
-	float Multiplier = Settings->MouseSensitivityModifier;
-	const bool bIsMouseAxis = Args.Key == EKeys::MouseX || Args.Key == EKeys::MouseY;
-	
-	// Panning with default mouse sensitivity is too fast. By default, we reduce it, and reduce it further with shift.
-	if (bIsMouseAxis && Viewport->KeyState(EKeys::MiddleMouseButton))
-	{
-		const bool bShift = Viewport->KeyState(EKeys::LeftShift) || Viewport->KeyState(EKeys::RightShift);
-		Multiplier *= bShift ? 0.25f : 0.5f;
-	}
-
 	FInputKeyEventArgs ModifiedArgs = Args;
-	ModifiedArgs.AmountDepressed = Args.AmountDepressed * Multiplier;
+	ModifiedArgs.AmountDepressed = Args.AmountDepressed * Settings->MouseSensitivityModifier;
 
 	return FEditorViewportClient::InputAxis(ModifiedArgs);
 }
@@ -322,6 +312,11 @@ bool FMetaHumanCharacterViewportClient::ShouldOrbitCamera() const
 	return true;
 }
 
+bool FMetaHumanCharacterViewportClient::ShouldScaleCameraSpeedByDistance() const
+{
+	return GetDefault<UMetaHumanCharacterEditorSettings>()->bScaleCameraSpeedByDistance;
+}
+
 void FMetaHumanCharacterViewportClient::OverridePostProcessSettings(FSceneView& View)
 {
 	View.OverridePostProcessSettings(PostProcessSettings, /* Blending Weight */ 1.0f);
@@ -454,7 +449,7 @@ void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacter
 			{
 				SetViewRotation(FRotator{ 0, 180, 0 });
 			}
-			constexpr float FocusBoxHalfExtent = 10.0f;
+			constexpr float FocusBoxHalfExtent = 5.0f;
 			const FBox PointBox = FBox(SelectedPointFocusTarget.GetValue() - FocusBoxHalfExtent, SelectedPointFocusTarget.GetValue() + FocusBoxHalfExtent);
 			FocusViewportOnBox(PointBox, /*bInInstant*/ false);
 		}
