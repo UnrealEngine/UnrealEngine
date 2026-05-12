@@ -2640,14 +2640,14 @@ void FAvaRundownServer::HandlePageActions(const FRequestInfo& InRequestInfo, con
 			}
 			break;
 		case EAvaRundownPageActions::Play:
-			bSuccess = !Rundown->PlayPages(InPageIds, bInIsPreview ? EAvaRundownPagePlayType::PreviewFromStart : EAvaRundownPagePlayType::PlayFromStart, PreviewChannelName).IsEmpty();
+			bSuccess = !Rundown->PlayPages(InPageIds, bInIsPreview ? EAvaRundownPagePlayType::PreviewFromStart : EAvaRundownPagePlayType::PlayFromStart, PreviewChannelName, EAvaRundownPagePlaySource::Server).IsEmpty();
 			break;
 		case EAvaRundownPageActions::PlayNext:
 			{
 				const int32 NextPageId = FAvaRundownPlaybackUtils::GetPageIdToPlayNext(Rundown, UAvaRundown::InstancePageList, bInIsPreview, PreviewChannelName);
 				if (FAvaRundownPlaybackUtils::IsPageIdValid(NextPageId))
 				{
-					bSuccess = Rundown->PlayPage(NextPageId, bInIsPreview ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PlayFromStart);
+					bSuccess = Rundown->PlayPage(NextPageId, bInIsPreview ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Server);
 				}
 				break;
 			}
@@ -2702,7 +2702,7 @@ void FAvaRundownServer::HandlePageActions(const FRequestInfo& InRequestInfo, con
 		case EAvaRundownPageActions::TakeToProgram:
 			{
 				const TArray<int32> PageIds = FAvaRundownPlaybackUtils::GetPagesToTakeToProgram(Rundown, InPageIds, PreviewChannelName);
-				Rundown->PlayPages(PageIds, EAvaRundownPagePlayType::PlayFromStart);
+				Rundown->PlayPages(PageIds, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Server);
 			}
 			break;
 		default:

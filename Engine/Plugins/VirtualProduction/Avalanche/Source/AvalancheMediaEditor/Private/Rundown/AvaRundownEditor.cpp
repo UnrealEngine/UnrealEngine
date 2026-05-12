@@ -1329,7 +1329,7 @@ void FAvaRundownEditor::PlayPageCommand(const TArray<FString>& InArgs, EAvaRundo
 
 	if (Rundown && !PageIds.IsEmpty())
 	{
-		Rundown->PlayPages(PageIds, InPlayType);
+		Rundown->PlayPages(PageIds, InPlayType, EAvaRundownPagePlaySource::Editor);
 	}
 }
 
@@ -1368,7 +1368,7 @@ void FAvaRundownEditor::PlayNextPageCommand(const TArray<FString>& InArgs, bool 
 
 	if (FAvaRundownPlaybackUtils::IsPageIdValid(NextPageId))
 	{
-		Rundown->PlayPage(NextPageId, bInPreview ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PlayFromStart);
+		Rundown->PlayPage(NextPageId, bInPreview ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 	}
 }
 
@@ -1478,7 +1478,7 @@ void FAvaRundownEditor::TakeToProgramCommand(const TArray<FString>& InArgs)
 
 	if (!PageIdsToPlay.IsEmpty())
 	{
-		Rundown->PlayPages(PageIdsToPlay, EAvaRundownPagePlayType::PlayFromStart);
+		Rundown->PlayPages(PageIdsToPlay, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 	}
 }
 
@@ -1725,7 +1725,7 @@ FAvaRundownEditor::FAutoPlayTicker::FAutoPlayTicker(TWeakPtr<FAvaRundownEditor> 
 
 			for (const TPair<FName, int32> PageId : PageIdsToPlay)
 			{
-				Rundown->PlayPage(PageId.Value, EAvaRundownPagePlayType::PlayFromStart);
+				Rundown->PlayPage(PageId.Value, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 			}
 		}
 	}
