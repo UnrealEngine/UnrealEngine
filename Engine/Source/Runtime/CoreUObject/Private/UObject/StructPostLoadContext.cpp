@@ -37,16 +37,16 @@ namespace UE
 		return false;
 	}
 
-	void FStructPostLoadContext::OnPostLoad(TNotNull<UObjectBase*> Object)
+	void FStructPostLoadContext::OnPostLoad(TNotNull<UObject*> Object)
 	{
 		const UE::FStructPostLoadContext::FAnnotation Annotation = Annotations.GetAndRemoveAnnotation(Object);
 		if (!Annotation.IsDefault())
 		{
-			auto CallPostLoad = [](const FStructProperty* Property, void* PropertyValue)
+			auto CallPostLoad = [Object](const FStructProperty* Property, void* PropertyValue)
 			{
 				UScriptStruct::ICppStructOps* TheCppStructOps = Property->Struct->GetCppStructOps();
 				check(TheCppStructOps);
-				TheCppStructOps->PostLoad(PropertyValue);
+				TheCppStructOps->PostLoad(Object, PropertyValue);
 			};
 
 			if (!Annotation.bHasInvalidPropertyPathName)

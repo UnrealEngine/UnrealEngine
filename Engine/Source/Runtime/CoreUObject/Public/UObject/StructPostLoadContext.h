@@ -40,14 +40,8 @@ namespace UE
 		/** A struct request a post load. */
 		COREUOBJECT_API bool RequestPostLoad(TNotNull<const FUObjectSerializeContext*> Context);
 
-		/** Gets the annotation for the given object. */
-		FAnnotation GetAndRemoveRequest(TNotNull<const UObjectBase*> Object)
-		{
-			return Annotations.GetAndRemoveAnnotation(Object);
-		}
-
 		/** Run the PostLoad on any request for the object. */
-		COREUOBJECT_API void OnPostLoad(TNotNull<UObjectBase*> Object);
+		COREUOBJECT_API void OnPostLoad(TNotNull<UObject*> Object);
 
 	private:
 		FUObjectAnnotationSparse<FAnnotation, true/*bAutoRemove*/> Annotations;

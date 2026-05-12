@@ -1541,9 +1541,9 @@ namespace UE::CoreUObject::Private
 	}
 	template <typename CppStruct>
 		requires (!!TStructOpsTypeTraits<CppStruct>::WithPostLoad)
-	UE_INTERNAL void PostLoad(void* Data)
+	UE_INTERNAL void PostLoad(TNotNull<UObject*> Object, void* Data)
 	{
-		((CppStruct*)Data)->PostLoad();
+		((CppStruct*)Data)->PostLoad(Object);
 	}
 	#define UE_FOREACH_FAKE_VTABLE_FUNC_EDITOR_ONLY(...) __VA_ARGS__
 #else
@@ -1601,7 +1601,7 @@ namespace UE::CoreUObject::Private
 		IndexNameFunctype(24,	ResolveVisitedPathInfo,					void*(void* Data, const FPropertyVisitorInfo& Info)) \
 		UE_FOREACH_FAKE_VTABLE_FUNC_EDITOR_ONLY( \
 		IndexNameFunctype(25,	CanEditChange,							bool(const FEditPropertyChain& PropertyChain, const void* Data)) \
-		IndexNameFunctype(26,	PostLoad,								void(void* Data)) \
+		IndexNameFunctype(26,	PostLoad,								void(TNotNull<UObject*> Object, void* Data)) \
 		)
 
 	// These represent one function per optional function in the fake vtable.
@@ -2190,12 +2190,12 @@ public:
 		}
 
 		/** PostLoad property PostLoad signature. */
-		UE_INTERNAL void PostLoad(void* Data) const
+		UE_INTERNAL void PostLoad(TNotNull<UObject*> Object, void* Data) const
 		{
 			PRAGMA_DISABLE_INTERNAL_WARNINGS
 			if (HasPostLoad())
 			{
-				FakeVPtr->GetHandlingFunc<UE::CoreUObject::Private::EStructOpsFakeVTableFlags::PostLoad>()(Data);
+				FakeVPtr->GetHandlingFunc<UE::CoreUObject::Private::EStructOpsFakeVTableFlags::PostLoad>()(Object, Data);
 			}
 			PRAGMA_ENABLE_INTERNAL_WARNINGS
 		}
