@@ -780,7 +780,8 @@ void UAnimationMixerTrackEditMode::KeyOffsetChannels(
 			FMovieSceneDoubleValue KeyValue(Value);
 			KeyValue.InterpMode = RCIM_Cubic;
 			KeyValue.TangentMode = RCTM_Auto;
-			Channel.AddKeys({KeyTime}, {KeyValue});
+			ChannelData.AddKey(KeyTime, KeyValue);
+			Channel.AutoSetTangents();
 		}
 	};
 
