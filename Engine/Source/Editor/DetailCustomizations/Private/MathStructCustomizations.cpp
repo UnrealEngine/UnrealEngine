@@ -657,11 +657,11 @@ void FMathStructCustomization::SetValue(NumericType NewValue, EPropertyValueSetF
 				TTypeFromString<NumericType>::FromString(OldValue, *OldValues[OutputIndex]);
 
 				// Account for the previous scale being zero.  Just set to the new value in that case?
-				NumericType Ratio = OldValue == 0 ? NewValue : NewValue / OldValue;
-				if (Ratio == 0)
-				{
-					Ratio = NewValue;
-				}
+				// Use double-precision division to compute the ratio, avoiding truncation for integer
+				// NumericType (e.g. int32: 2/3 = 0, but 2.0/3.0 = 0.667).
+				const double Ratio = (OldValue == NumericType(0))
+					? static_cast<double>(NewValue)
+					: static_cast<double>(NewValue) / static_cast<double>(OldValue);
 
 				// Loop through all the child handles (each component of the math struct, like X, Y, Z...etc)
 				for (int32 ChildIndex = 0; ChildIndex < SortedChildHandles.Num(); ++ChildIndex)
@@ -680,7 +680,16 @@ void FMathStructCustomization::SetValue(NumericType NewValue, EPropertyValueSetF
 								NumericType ChildOldValue;
 								TTypeFromString<NumericType>::FromString(ChildOldValue, *ObjectChildValues[ChildOutputIndex]);
 
-								NumericType ChildNewValue = ChildOldValue * Ratio;
+								// Apply ratio in double precision; round to nearest integer for integral types.
+								NumericType ChildNewValue;
+								if constexpr (TIsIntegral<NumericType>::Value)
+								{
+									ChildNewValue = static_cast<NumericType>(FMath::RoundToInt64(static_cast<double>(ChildOldValue) * Ratio));
+								}
+								else
+								{
+									ChildNewValue = static_cast<NumericType>(static_cast<double>(ChildOldValue) * Ratio);
+								}
 								ObjectChildValues[ChildOutputIndex] = TTypeToString<NumericType>::ToSanitizedString(ChildNewValue);
 							}
 
