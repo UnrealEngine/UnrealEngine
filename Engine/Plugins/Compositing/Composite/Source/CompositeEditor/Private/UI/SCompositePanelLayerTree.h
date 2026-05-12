@@ -20,6 +20,7 @@ class SCompositePanelLayerTree : public SCompoundWidget, public FEditorUndoClien
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, const TArray<UObject*>&);
+	DECLARE_DELEGATE(FOnLayerStateChanged);
 	
 private:
 	/** Item that stores a composite actor and layer index to display in the layer tree view */
@@ -52,6 +53,7 @@ private:
 public:
 	SLATE_BEGIN_ARGS(SCompositePanelLayerTree) { }
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
+		SLATE_EVENT(FOnLayerStateChanged, OnLayerStateChanged)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -216,6 +218,9 @@ private:
 
 	/** Raised when the selected tree items have changed */
 	FOnSelectionChanged OnSelectionChanged;
+
+	/** Raised when a layer's editable state has changed (e.g. Solo toggled) and the details panel should re-evaluate CanEditChange */
+	FOnLayerStateChanged OnLayerStateChanged;
 
 	/** Last active actor. */
 	TWeakObjectPtr<ACompositeActor> LastActiveActor;

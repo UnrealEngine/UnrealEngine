@@ -52,6 +52,9 @@ private:
 	/** Raised when the selected layers in the tree view have changed */
 	void OnLayerSelectionChanged(const TArray<UObject*>& SelectedLayers);
 
+	/** Raised when a layer's editable state changes (e.g. Solo toggled); forces details view to re-evaluate CanEditChange */
+	void OnLayerStateChanged();
+
 	/** Gets the minimum height to display the full layer tree */
 	float GetLayerTreeMinHeight() const;
 

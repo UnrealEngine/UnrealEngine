@@ -888,6 +888,7 @@ UCompositeLayerBase* SCompositePanelLayerTree::FCompositeActorTreeItem::GetCompo
 void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 {
 	OnSelectionChanged = InArgs._OnSelectionChanged;
+	OnLayerStateChanged = InArgs._OnLayerStateChanged;
 
 	if (GEditor)
 	{
@@ -2186,26 +2187,17 @@ FReply SCompositePanelLayerTree::OnLayerSoloToggled(const FCompositeActorTreeIte
 	
 	FScopedTransaction SoloLayerTransaction(LOCTEXT("SoloLayerTransaction", "Solo Layer"));
 	CompositeActor->Modify();
-	CompositeLayer->Modify();
 
+	// Route through the property system so notifications fire; sibling un-solo happens in PostEditChangeProperty.
+	FProperty* SoloProperty = FindFProperty<FProperty>(UCompositeLayerBase::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerBase, bIsSolo));
+	CompositeLayer->PreEditChange(SoloProperty);
 	CompositeLayer->bIsSolo = !CompositeLayer->bIsSolo;
+	FPropertyChangedEvent SoloChangedEvent(SoloProperty, EPropertyChangeType::ValueSet);
+	CompositeLayer->PostEditChangeProperty(SoloChangedEvent);
 
-	if (CompositeLayer->bIsSolo)
-	{
-		// Unsolo all other layers if the specified layer has been made solo
-		for (TObjectPtr<UCompositeLayerBase>& OtherLayer : CompositeActor->CompositeLayers)
-		{
-			if (OtherLayer != CompositeLayer)
-			{
-				if (IsValid(OtherLayer))
-				{
-					OtherLayer->Modify();
-					OtherLayer->bIsSolo = false;
-				}
-			}
-		}
-	}
-	
+	// IDetailsView caches CanEditChange at build time; force a refresh so Operation greys out without requiring re-selection.
+	OnLayerStateChanged.ExecuteIfBound();
+
 	return FReply::Handled();
 }
 
