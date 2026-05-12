@@ -55,6 +55,7 @@ namespace AudioWidgetsCore
 		public:
 			SLATE_BEGIN_ARGS(SVariableDisplayRangeMeterWidget)
 				: _MeterValueColor(FLinearColor::Green)
+				, _MaxValueColor(FLinearColor::Transparent)
 				, _TargetValueColor(FLinearColor::Transparent)
 				, _DisplayRange(60)
 				, _Offset(0)
@@ -62,6 +63,7 @@ namespace AudioWidgetsCore
 				}
 
 				SLATE_ATTRIBUTE(FSlateColor, MeterValueColor)
+				SLATE_ATTRIBUTE(FSlateColor, MaxValueColor)
 				SLATE_ATTRIBUTE(FSlateColor, TargetValueColor)
 				SLATE_ATTRIBUTE(TArray<FAudioMeterChannelInfo>, MeterChannelInfo)
 				SLATE_ATTRIBUTE(int32, DisplayRange)
@@ -73,7 +75,8 @@ namespace AudioWidgetsCore
 			{
 				AudioMeterWidgetStyle->SetMeterSize({ 700.0, 25.0 });			// MaxLength, Width.
 				AudioMeterWidgetStyle->SetScaleHashHeight(4.0f);				// This is the tick mark length.
-				AudioMeterWidgetStyle->SetPeakValueWidth(1.0f);					// The width used for displaying the loudness target value
+				AudioMeterWidgetStyle->SetPeakValueWidth(1.0f);					// The width used for displaying the max value indicator
+				AudioMeterWidgetStyle->SetClippingValueWidth(1.0f);				// The width used for displaying the loudness target / true peak threshold value
 				AudioMeterWidgetStyle->SetFont(FStyleDefaults::GetFontInfo(8));	// The font size for the meter dB value labels
 
 				DisplayRange = InArgs._DisplayRange;
@@ -84,8 +87,8 @@ namespace AudioWidgetsCore
 						.Orientation(EOrientation::Orient_Vertical)
 						.BackgroundColor(FLinearColor::Transparent)
 						.MeterBackgroundColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterBackgroundColor)
-						.MeterPeakColor(InArgs._TargetValueColor)
-						.MeterClippingColor(FLinearColor::Transparent)
+						.MeterPeakColor(InArgs._MaxValueColor)
+						.MeterClippingColor(InArgs._TargetValueColor)
 						.MeterScaleColor(FLinearColor::White.CopyWithNewOpacity(0.25f))
 						.MeterScaleLabelColor(FLinearColor::White.CopyWithNewOpacity(1.0f))
 						.MeterValueColor(InArgs._MeterValueColor)
@@ -379,6 +382,37 @@ namespace AudioWidgetsCore
 				[
 					SNew(SVariableDisplayRangeMeterWidget)
 						.MeterValueColor_Lambda([InItem]() { return InItem->Color.Get(); })
+						.MaxValueColor_Lambda([InItem, LoudnessScaleParams]()
+						{
+							if (!InItem->IsRanged())
+							{
+								const TOptional<float>& MaxValueOpt = InItem->MaxValue.Get();
+
+								if (MaxValueOpt.IsSet() && MaxValueOpt.GetValue() > MIN_VOLUME_DECIBELS)
+								{
+									const float MaxValue = MaxValueOpt.GetValue();
+									bool bIsValueAboveThreshold = false;
+
+									switch (InItem->MeterMetric.Get())
+									{
+										case EAudioMeterMetric::Decibels:
+											bIsValueAboveThreshold = MaxValue > LoudnessScaleParams.TruePeakLimit.Get();
+											break;
+
+										case EAudioMeterMetric::Loudness:
+											bIsValueAboveThreshold = MaxValue > LoudnessScaleParams.Target.Get();
+											break;
+
+										default:
+											break;
+									}
+
+									return bIsValueAboveThreshold ? FLinearColor::Red : InItem->Color.Get().CopyWithNewOpacity(1.0f);
+								}
+							}
+
+							return FLinearColor::Transparent;
+						})
 						.TargetValueColor_Lambda([InItem, LoudnessScaleParams]()
 						{
 							const int32 Range  = LoudnessScaleParams.Range.Get();
@@ -430,12 +464,15 @@ namespace AudioWidgetsCore
 
 								if (InItem->MeterMetric.Get() == EAudioMeterMetric::Decibels)
 								{
-									const TOptional<float>& ValueOpt = InItem->bHoldMaxForMeter.Get() ? InItem->MaxValue.Get() : InItem->Value.Get();
+									const TOptional<float>& MaxValueOpt = InItem->MaxValue.Get();
+									const TOptional<float>& ValueOpt    = InItem->bHoldMaxForMeter.Get() ? MaxValueOpt : InItem->Value.Get();
+
 									return
 									{
 										{
-											.MeterValue = ValueOpt.Get(DefaultInvalidValue),
-											.PeakValue  = TruePeakLimit.Get()
+											.MeterValue    = ValueOpt.Get(DefaultInvalidValue),
+											.PeakValue     = MaxValueOpt.IsSet() ? MaxValueOpt.GetValue() : DefaultInvalidValue,
+											.ClippingValue = TruePeakLimit.Get()
 										}
 									};
 								}
@@ -456,14 +493,18 @@ namespace AudioWidgetsCore
 								}
 
 								// Display standard loudness meter bar:
-								const TOptional<float> ValueOpt = InItem->bHoldMaxForMeter.Get() ? InItem->MaxValue.Get() : InItem->Value.Get();
-								const TOptional<float> ConvertedValueOpt = LoudnessValueConverter.ConvertValue(ValueOpt);
+								const TOptional<float> MaxValueOpt = InItem->MaxValue.Get();
+								const TOptional<float> ValueOpt    = InItem->bHoldMaxForMeter.Get() ? MaxValueOpt : InItem->Value.Get();
 								
+								const TOptional<float> ConvertedValueOpt = LoudnessValueConverter.ConvertValue(ValueOpt);
+								const TOptional<float> ConvertedMaxOpt   = LoudnessValueConverter.ConvertValue(MaxValueOpt);
+
 								return
 								{
 									{
-										.MeterValue = ConvertedValueOpt.Get(DefaultInvalidValue),
-										.PeakValue  = bRelativeScale.Get() ? 0.0f : static_cast<float>(Target.Get())
+										.MeterValue    = ConvertedValueOpt.Get(DefaultInvalidValue),
+										.PeakValue     = ConvertedMaxOpt.Get(DefaultInvalidValue),
+										.ClippingValue = bRelativeScale.Get() ? 0.0f : static_cast<float>(Target.Get())
 									}
 								};
 							})
