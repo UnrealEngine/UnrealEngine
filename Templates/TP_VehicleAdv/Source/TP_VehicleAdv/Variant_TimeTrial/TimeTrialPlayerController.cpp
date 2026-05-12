@@ -21,58 +21,6 @@
 void ATimeTrialPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
-
-	// only spawn UI on local player controllers
-	if (IsLocalPlayerController())
-	{
-		if (ShouldUseTouchControls())
-		{
-			// spawn the mobile controls widget
-			MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
-
-			if (MobileControlsWidget)
-			{
-				// add the controls to the player screen
-				MobileControlsWidget->AddToPlayerScreen(0);
-
-			} else {
-
-				UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn mobile controls widget."));
-
-			}
-		}
-
-		// create the UI widget
-		UIWidget = CreateWidget<UTimeTrialUI>(this, UIWidgetClass);
-
-		if (UIWidget)
-		{
-			UIWidget->AddToViewport(0);
-
-			// subscribe to the race start delegate
-			UIWidget->OnRaceStart.AddDynamic(this, &ATimeTrialPlayerController::StartRace);
-
-		} else {
-
-			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn Time Trial UI widget."));
-
-		}
-		
-
-		// spawn the UI widget and add it to the viewport
-		VehicleUI = CreateWidget<UTP_VehicleAdvUI>(this, VehicleUIClass);
-
-		if (VehicleUI)
-		{
-			VehicleUI->AddToViewport(0);
-
-		} else {
-
-			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn vehicle UI widget."));
-
-		}
-	}
-
 }
 
 void ATimeTrialPlayerController::SetupInputComponent()
@@ -103,6 +51,57 @@ void ATimeTrialPlayerController::SetupInputComponent()
 			{
 				Subsystem->AddMappingContext(SteeringWheelInputMappingContext, 0);
 			}
+		}
+	}
+
+	// only spawn UI on local player controllers
+	if (IsLocalPlayerController())
+	{
+		if (ShouldUseTouchControls())
+		{
+			// spawn the mobile controls widget
+			MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
+
+			if (MobileControlsWidget)
+			{
+				// add the controls to the player screen
+				MobileControlsWidget->AddToPlayerScreen(0);
+
+			} else {
+
+				UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn mobile controls widget."));
+
+			}
+		}
+
+		// create the UI widget
+		UIWidget = CreateWidget<UTimeTrialUI>(this, UIWidgetClass);
+
+		if (UIWidget)
+		{
+			UIWidget->AddToPlayerScreen(0);
+
+			// subscribe to the race start delegate
+			UIWidget->OnRaceStart.AddDynamic(this, &ATimeTrialPlayerController::StartRace);
+
+		} else {
+
+			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn Time Trial UI widget."));
+
+		}
+		
+
+		// spawn the UI widget and add it to the viewport
+		VehicleUI = CreateWidget<UTP_VehicleAdvUI>(this, VehicleUIClass);
+
+		if (VehicleUI)
+		{
+			VehicleUI->AddToPlayerScreen(0);
+
+		} else {
+
+			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn vehicle UI widget."));
+
 		}
 	}
 }
@@ -151,7 +150,10 @@ void ATimeTrialPlayerController::StartRace()
 	IncrementLapCount();
 
 	// enable input on the pawn
-	GetPawn()->EnableInput(this);
+	if (GetPawn())
+	{
+		GetPawn()->EnableInput(this);
+	}
 }
 
 void ATimeTrialPlayerController::IncrementLapCount()
