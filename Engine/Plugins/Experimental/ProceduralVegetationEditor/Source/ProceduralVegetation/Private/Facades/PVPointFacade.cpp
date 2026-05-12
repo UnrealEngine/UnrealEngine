@@ -72,7 +72,9 @@ namespace PV::Facades
 			&& BudHormoneLevels.IsValid()
 			&& BudNumber.IsValid()
 			&& BudLightDetected.IsValid()
-			&& BudDevelopment.IsValid();
+			&& BudDevelopment.IsValid()
+			&& SeedPScale.IsValid()
+			&& SeedPScaleRatio.IsValid();
 	}
 
 	int32 FPointFacade::GetElementCount() const
