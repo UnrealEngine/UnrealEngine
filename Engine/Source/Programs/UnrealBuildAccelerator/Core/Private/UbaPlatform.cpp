@@ -725,7 +725,7 @@ namespace uba
 		#if PLATFORM_LINUX
 		int tid = (int)syscall(SYS_gettid);
 		#else
-		int tid = gettid();
+		int tid = 0;//gettid();
 		#endif
 
 		static thread_local int s_inHandler = 0;

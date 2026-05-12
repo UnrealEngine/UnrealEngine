@@ -2909,7 +2909,7 @@ bool ExecuteHostRun(StringBufferBase& out, const char* const* argv, bool removeL
 	{
 		StringBuffer<4096> command;
 		FlattenArgs(command, argv);
-		DEBUG_LOG_DETOURED("HostRun", "%s", command.data)
+		DEBUG_LOG_DETOURED("HostRun", "%s", command.data);
 	}
 	RPC_MESSAGE(HostRun, getFullFileName);
 	u16& size = *(u16*)writer.AllocWrite(2);
@@ -2926,7 +2926,7 @@ bool ExecuteHostRun(StringBufferBase& out, const char* const* argv, bool removeL
 		out.Resize(out.count-1);
 
 	if (!success)
-		DEBUG_LOG("HOSTRUN FAILED: %s", out.data)
+		DEBUG_LOG("HOSTRUN FAILED: %s", out.data);
 	return success;
 }
 

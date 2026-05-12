@@ -110,6 +110,13 @@ namespace uba
 
 #if UBA_DEBUG_LOG_ENABLED
 	FileHandle g_debugFile = InvalidFileHandle;
+
+	#if !UBA_STUB_BUILD
+	thread_local u32 t_logScopeCount;
+	constexpr const char g_emptyString[] = "                                                     ";
+	constexpr const char* g_emptyStringEnd = ((const char*)g_emptyString) + sizeof_array(g_emptyString) - 1;
+	#endif
+
 	void WriteDebug(const void* data, u32 dataLen);
 
 	void GetPrefixExtra(StringBufferBase& out)
@@ -127,69 +134,119 @@ namespace uba
 		//out.Appendf(TC("[%7u]"), GetCurrentThreadId());
 	}
 
+	// Two-stage format (tchar→char with %S on Windows). Returns -1 on overflow rather than
+	// triggering Windows' invalid-parameter abort, so caller can fall back gracefully.
+	static int SafeTvsprintf(tchar* buf, u32 size, const tchar* format, va_list args)
+	{
+		#if PLATFORM_WINDOWS
+		return _vsnwprintf_s(buf, size, _TRUNCATE, format, args);
+		#else
+		return vsnprintf(buf, size, format, args);
+		#endif
+	}
+
+	// Lock-protected static large buffers for log lines. Static = signal-safe + stub-safe + no TLS;
+	// stack allocation overflows Go's 8 KB goroutine stack → AL2023 sysmon stack-split panics.
+	inline constexpr u32 LogBufSizeLarge = 64 * 1024;
+	static tchar g_largeLogBufT[LogBufSizeLarge];
+	static char  g_largeLogBufC[LogBufSizeLarge];
+
 	void WriteDebugLogWithPrefix(const char* prefix, LogScope& scope, const tchar* command, const tchar* format, ...)
 	{
+		int errnoSaved = errno;
+
+		SuppressDetourScope sds;
+
 		#if PLATFORM_MAC
 		static locale_t safeLocale = newlocale(LC_NUMERIC_MASK, "C", duplocale(LC_GLOBAL_LOCALE));
 		locale_t oldLocale = uselocale(safeLocale);
 		#endif
 
-		StringBuffer<LogBufSize> line;
-		line.Append(command).Append(' ');
+		StringBuffer<128> extra;
+		GetPrefixExtra(extra);
+
+		SCOPED_FUTEX(g_debugLogMutex, l);
+
+		g_largeLogBufT[0] = 0;
 		if (*format)
 		{
 			va_list arg;
 			va_start(arg, format);
-			line.Append(format, arg);
+			SafeTvsprintf(g_largeLogBufT, LogBufSizeLarge, format, arg);
 			va_end(arg);
 		}
-		line.Append(TCV("\n"));
 
-		StringBuffer<128> extra;
-		GetPrefixExtra(extra);
-
-		// Stack-local + single write — signal-safe, no global lock (avoids deadlock if a signal
-		// handler reentrantly calls a libUbaDetours wrapper that logs).
-		char buf[LogBufSize];
-		#if PLATFORM_WINDOWS
-		int res__ = sprintf_s(buf, LogBufSize, "%s %S   %S", prefix, extra.data, line.data);
+		#if !UBA_STUB_BUILD
+		const char* emptyString = g_emptyStringEnd - Min(t_logScopeCount * 2, u32(sizeof_array(g_emptyString) - 1));
 		#else
-		int res__ = snprintf(buf, LogBufSize, "%s %s   %s", prefix, extra.data, line.data);
+		const char* emptyString = TC("");
 		#endif
-		if (res__ > 0)
-			WriteDebug(buf, (u32)res__);
+
+		int large;
+		#if PLATFORM_WINDOWS
+		large = sprintf_s(g_largeLogBufC, LogBufSizeLarge, "%s %S   %s%S %S\n", prefix, extra.data, emptyString, command, g_largeLogBufT);
+		#else
+		large = snprintf(g_largeLogBufC, LogBufSizeLarge, "%s %s   %s%s %s\n", prefix, extra.data, emptyString, command, g_largeLogBufT);
+		#endif
+		if (large < 0)
+			large = 0;
+		else if (large >= int(LogBufSizeLarge))
+			large = int(LogBufSizeLarge) - 1;
+
+		WriteDebug(g_largeLogBufC, u32(large));
 
 		#if PLATFORM_MAC
 		uselocale(oldLocale);
 		#endif
+
+		errno = errnoSaved;
 	}
 
 	void WriteDebugLog(const tchar* format, ...)
 	{
-		StringBuffer<LogBufSize> line;
+		int errnoSaved = errno;
+
+		SuppressDetourScope sds;
+		SCOPED_FUTEX(g_debugLogMutex, l);
+		g_largeLogBufT[0] = 0;
 		if (*format)
 		{
 			va_list arg;
 			va_start(arg, format);
-			line.Append(format, arg);
+			SafeTvsprintf(g_largeLogBufT, LogBufSizeLarge, format, arg);
 			va_end(arg);
 		}
-		line.Append(TCV("\n"));
 
-		// Stack-local + single write — signal-safe. See WriteDebugLogWithPrefix.
+		int large;
 		#if PLATFORM_WINDOWS
-		char buf[LogBufSize];
-		int res__ = sprintf_s(buf, LogBufSize, "%S", line.data);
-		if (res__ > 0)
-			WriteDebug(buf, (u32)res__);
+		large = sprintf_s(g_largeLogBufC, LogBufSizeLarge, "%S\n", g_largeLogBufT);
 		#else
-		WriteDebug(line.data, line.count);
+		large = snprintf(g_largeLogBufC, LogBufSizeLarge, "%s\n", g_largeLogBufT);
 		#endif
+		if (large < 0)
+			large = 0;
+		else if (large >= int(LogBufSizeLarge))
+			large = int(LogBufSizeLarge) - 1;
+
+		WriteDebug(g_largeLogBufC, u32(large));
+
+		errno = errnoSaved;
 	}
 
 	// LogScope is now empty stubs — each WriteDebugLog* call writes its line immediately.
-	LogScope::LogScope() {}
-	LogScope::~LogScope() {}
+	LogScope::LogScope()
+	{
+		#if !UBA_STUB_BUILD
+		++t_logScopeCount;
+		#endif
+	}
+	
+	LogScope::~LogScope()
+	{
+		#if !UBA_STUB_BUILD
+		--t_logScopeCount;
+		#endif
+	}
 	void LogScope::Flush() {}
 #endif
 
@@ -216,11 +273,17 @@ namespace uba
 		#if PLATFORM_WINDOWS
 			return (u64)::GetCurrentThreadId();
 		#elif PLATFORM_LINUX
-			// Raw SYS_gettid — no glibc wrapper, no errno, no TLS.
 			long tid;
-			register long rax asm("rax") = 186; // SYS_gettid
-			asm volatile("syscall" : "+a"(rax) : : "rcx", "r11", "memory");
-			tid = rax;
+			#if PLATFORM_CPU_ARM_FAMILY // SYS_gettid=178 on AArch64
+				register long x8 asm("x8") = 178;
+				register long x0 asm("x0");
+				asm volatile("svc #0" : "=r"(x0) : "r"(x8) : "memory");
+				tid = x0;
+			#else                       // SYS_gettid=186 on x86_64
+				register long rax asm("rax") = 186;
+				asm volatile("syscall" : "+a"(rax) : : "rcx", "r11", "memory");
+				tid = rax;
+			#endif
 			return (u64)tid;
 		#elif PLATFORM_MAC
 			// pthread_self reads a register; pthread_mach_thread_np does not touch TLS.
@@ -319,6 +382,15 @@ namespace uba
 	{
 		if (!g_trackInputsMem)
 			return;
+
+		// TODO: This should be caught earlier, temporary solution
+		// Should add assert and investigate instead.
+		#if PLATFORM_LINUX
+		if (file.StartsWith(TCV("/dev/")) || file.StartsWith(TCV("/sys/")) || file.StartsWith(TCV("/proc/")) || file.StartsWith(TCV("/tmp/"))
+			|| file.StartsWith(g_systemTemp))
+			return;
+		#endif
+
 
 		SCOPED_FUTEX(g_trackInputsLock, l);
 
@@ -456,6 +528,9 @@ namespace uba
 		#if UBA_DEBUG_LOG_ENABLED
 		if (g_debugFile == InvalidFileHandle)
 			return;
+		StringBuffer<256> computerName;
+		GetComputerNameW(computerName);
+
 		WriteDebugLog(TC("ProcessId: %u"), g_processId);
 		WriteDebug("CmdLine: ", 9);
 
@@ -481,12 +556,9 @@ namespace uba
 		WriteDebugLog(TC("ExeDir (actual): %s"), g_exeDir.data);
 		WriteDebugLog(TC("SystemTemp: %s"), g_systemTemp.data);
 		WriteDebugLog(TC("Rules: %u (%u)"), g_rules->index, GetApplicationRules()[g_rules->index].hash);
-		if (g_runningRemote)
-		{
-			StringBuffer<256> computerName;
-			GetComputerNameW(computerName);
-			WriteDebugLog(TC("Remote: %s"), computerName.data);
-		}
+		WriteDebugLog(TC("Host: %s"), computerName.data);
+		WriteDebugLog(TC("HostType: %s"), g_runningRemote ? TC("Remote") : TC("Local"));
+
 		static u32 reuseCounter;
 		if (reuseCounter)
 			WriteDebugLog(TC("ProcessReuseIndex: %u"), reuseCounter);
@@ -548,6 +620,14 @@ namespace uba
 
 		if (!TakeLockForRpc())
 		{
+			// Comm lock held by our own thread (assert mid-RPC, or signal handler).
+			// Log RPC would hang — drop to stderr instead.
+			#if !PLATFORM_WINDOWS
+			const char prefix[] = "[UBA-LOG-NO-RPC] ";
+			(void)!write(2, prefix, sizeof(prefix) - 1);
+			(void)!write(2, text, (size_t)textCharLength);
+			(void)!write(2, "\n", 1);
+			#endif
 			return;
 		}
 		RPC_MESSAGE_NO_LOCK(Log, log)
@@ -573,6 +653,10 @@ namespace uba
 		if (!TakeLockForRpc())
 		{
 			out.Append(TCV("\n  Can't fetch callstack while in rpc"));
+			
+			// TODO: Add the offsets at least
+			//void* callstack[100];
+			//u32 callstackCount = GetCallstack(callstack, 100, skipCallstack, contextPtr);
 			return;
 		}
 

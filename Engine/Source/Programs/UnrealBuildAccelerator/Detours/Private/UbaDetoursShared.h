@@ -42,17 +42,15 @@ namespace uba
 	void LogVfsInfo();
 
 	#if UBA_DEBUG_LOG_ENABLED
-		// ::uba:: qualification needed because the stub build invokes DEBUG_LOG from extern "C" callbacks.
 		#define DEBUG_LOG_PREFIX(Prefix, Command, fmt, ...) \
 			::uba::LogScope STRING_JOIN(ls, __LINE__); \
-			UBA_FMT_CHECK(fmt, ##__VA_ARGS__); \
-			if (::uba::isLogging()) ::uba::WriteDebugLogWithPrefix(#Prefix, STRING_JOIN(ls, __LINE__), Command, fmt, ##__VA_ARGS__); \
+			do { UBA_FMT_CHECK(fmt, ##__VA_ARGS__); if (::uba::isLogging()) ::uba::WriteDebugLogWithPrefix(#Prefix, STRING_JOIN(ls, __LINE__), Command, fmt, ##__VA_ARGS__); } while(0)
 
 		#define DEBUG_LOG_TRUE(Command, ...) DEBUG_LOG_PREFIX(T, Command, __VA_ARGS__)
 		#define DEBUG_LOG_DETOURED(Command, ...) DEBUG_LOG_PREFIX(D, Command, __VA_ARGS__)
 		#define DEBUG_LOG_PROXY(Command, ...) DEBUG_LOG_PREFIX(P, Command, __VA_ARGS__)
 		#define DEBUG_LOG_PIPE(Command, ...) ts.Leave();
-		#define DEBUG_LOG(fmt, ...) { UBA_FMT_CHECK(fmt, ##__VA_ARGS__); if (::uba::isLogging()) ::uba::WriteDebugLog(fmt, ##__VA_ARGS__); }
+		#define DEBUG_LOG(fmt, ...) do { UBA_FMT_CHECK(fmt, ##__VA_ARGS__); if (::uba::isLogging()) ::uba::WriteDebugLog(fmt, ##__VA_ARGS__); } while(0)
 	#else
 		#define DEBUG_LOG(...) {}
 		#define DEBUG_LOG_DETOURED(Command, ...) {}
@@ -98,7 +96,6 @@ namespace uba
 	#define t_disallowDetour uba::DisallowDetourDepth()
 
 	#if UBA_DEBUG_LOG_ENABLED
-	inline constexpr u32 LogBufSize = 16 * 1024;
 	extern FileHandle g_debugFile;
 	extern StringBuffer<MaxPath>& g_debugLogPath;
 	inline bool isLogging() { return g_debugFile != InvalidFileHandle; }
