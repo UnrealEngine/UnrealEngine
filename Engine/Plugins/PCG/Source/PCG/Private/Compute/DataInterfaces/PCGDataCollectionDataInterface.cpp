@@ -19,6 +19,7 @@
 
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
+#include "RenderGraphUtils.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "SystemTextures.h"
@@ -475,6 +476,7 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGDataCollectionDataInterfaceParameters, )
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HeaderBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DataCollectionBuffer)
 	SHADER_PARAMETER(uint32, ElementCountMultiplier)
 	SHADER_PARAMETER(uint32, AllocatedNativePropertiesMask)
@@ -536,7 +538,6 @@ void UPCGDataCollectionDataInterface::GetDefines(FComputeKernelDefinitionSet& Ou
 	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_ATTRIBUTE_HEADER_SIZE_BYTES"),       FString::FromInt(PCGDataCollectionPackingConstants::ATTRIBUTE_HEADER_SIZE_BYTES)));
 
 	// Misc
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_KERNEL_EXECUTED_FLAG"), FString::FromInt(PCGDataCollectionPackingConstants::KernelExecutedFlag)));
 	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_INVALID_DENSITY"),      FString::Printf(TEXT("%f"), PCGDataCollectionPackingConstants::INVALID_DENSITY)));
 	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_NUM_RESERVED_ATTRS"),   FString::FromInt(PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)));
 
@@ -739,11 +740,13 @@ bool FPCGDataCollectionDataProviderProxy::IsValid(FValidationData const& InValid
 void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	check(BufferUAV);
+	check(HeaderBufferSRV);
 
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
+		Parameters.HeaderBuffer = HeaderBufferSRV;
 		Parameters.DataCollectionBuffer = BufferUAV;
 		Parameters.ElementCountMultiplier = ElementCountMultiplier;
 		Parameters.AllocatedNativePropertiesMask = AllocatedNativePropertiesMask;
@@ -761,7 +764,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 
 	if (!bProducedByCPU)
 	{
-		// Initialize buffer for output from a GPU kernel.
+		// Initialize buffers for output from a GPU kernel.
 
 		check(SizeBytes > 0);
 
@@ -769,53 +772,70 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 
 		BufferToGraphStringKeySRV = GetBufferToGraphStringKeySRV(GraphBuilder, NumRemappedStringKeys);
 
-		FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(SizeBytes);
-		if (ExportMode != EPCGExportMode::NoExport)
+		const uint32 HeaderSizeBytes = PCGDataCollectionPackingHelpers::ComputePackedHeaderSizeBytes(PinDesc);
+		const uint64 ElementDataSizeBytes = PCGDataCollectionPackingHelpers::ComputePackedDataSizeBytes(PinDesc);
+		// Element data buffer must be at least 4 bytes for a valid ByteAddressBuffer.
+		const uint64 ElementDataBufferSizeBytes = FMath::Max<uint64>(ElementDataSizeBytes, 4);
+
+		// Header buffer (read-only SRV).
 		{
-			// We don't know for sure whether buffer will be read back or not, so need to flag the possibility if the buffer will be passed downstream.
-			Desc.Usage |= BUF_SourceCopy;
-		}
+			TArray<uint32> PackedHeader;
+			PCGDataCollectionPackingHelpers::WriteHeader(PinDesc, PackedHeader);
 
-		Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollection"));
-		BufferUAV = GraphBuilder.CreateUAV(Buffer);
-
-		// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. This ensures
-		// there is something meaningful to readback.
-		TArray<uint32> PackedDataCollection;
-		PackedDataCollection.Reserve(bZeroInitialize ? (SizeBytes / PackedDataCollection.GetTypeSize()) : PCGDataCollectionPackingHelpers::ComputePackedHeaderSizeBytes(PinDesc));
-		PCGDataCollectionPackingHelpers::WriteHeader(PinDesc, PackedDataCollection);
-
-		if (bZeroInitialize)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources::ZeroInitialize);
-
-			// Fill remaining part of full buffer with 0s.
-			PackedDataCollection.SetNumZeroed(SizeBytes / PackedDataCollection.GetTypeSize());
-		}
-#if !UE_BUILD_SHIPPING
-		else if (PCGSystemSwitches::CVarFuzzGPUMemory.GetValueOnAnyThread())
-		{
-			// Allocate rest of buffer and initialize with random numbers below.
-			const int NumBefore = PackedDataCollection.Num();
-			PackedDataCollection.SetNumUninitialized(SizeBytes / PackedDataCollection.GetTypeSize());
-
-			FRandomStream Rand(GFrameCounter);
-			for (int Index = NumBefore; Index < PackedDataCollection.Num(); ++Index)
+			FRDGBufferDesc HeaderDesc = FRDGBufferDesc::CreateByteAddressDesc(HeaderSizeBytes);
+			if (ExportMode != EPCGExportMode::NoExport)
 			{
-				PackedDataCollection[Index] = Rand.GetUnsignedInt();
+				HeaderDesc.Usage |= BUF_SourceCopy;
 			}
-		}
-#endif // !UE_BUILD_SHIPPING
 
-		GraphBuilder.QueueBufferUpload(Buffer, PackedDataCollection.GetData(), PackedDataCollection.Num() * PackedDataCollection.GetTypeSize(), ERDGInitialDataFlags::None);
+			HeaderBuffer = GraphBuilder.CreateBuffer(HeaderDesc, TEXT("PCGDataCollectionHeader"));
+			HeaderBufferSRV = GraphBuilder.CreateSRV(HeaderBuffer);
+			GraphBuilder.QueueBufferUpload(HeaderBuffer, MakeConstArrayView(PackedHeader));
+		}
+
+		// Element data buffer (read-write UAV).
+		{
+			FRDGBufferDesc DataDesc = FRDGBufferDesc::CreateByteAddressDesc(ElementDataBufferSizeBytes);
+			if (ExportMode != EPCGExportMode::NoExport)
+			{
+				DataDesc.Usage |= BUF_SourceCopy;
+			}
+
+			Buffer = GraphBuilder.CreateBuffer(DataDesc, TEXT("PCGDataCollectionData"));
+			BufferUAV = GraphBuilder.CreateUAV(Buffer);
+
+			if (bZeroInitialize)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources::ZeroInitialize);
+
+				AddClearUAVPass(GraphBuilder, BufferUAV, 0u);
+			}
+#if !UE_BUILD_SHIPPING
+			else if (PCGSystemSwitches::CVarFuzzGPUMemory.GetValueOnAnyThread())
+			{
+				TArray<uint32> FuzzData;
+				FuzzData.SetNumUninitialized(ElementDataBufferSizeBytes / sizeof(uint32));
+
+				FRandomStream Rand(GFrameCounter);
+				for (uint32& Value : FuzzData)
+				{
+					Value = Rand.GetUnsignedInt();
+				}
+				GraphBuilder.QueueBufferUpload(Buffer, MakeConstArrayView(FuzzData));
+			}
+#endif // !UE_BUILD_SHIPPING
+		}
 
 		// If buffer needs to be exported, can do it now. Pass back a reference to the main thread where it can be picked up by the compute graph element.
 		if (ExportMode != EPCGExportMode::NoExport)
 		{
-			const TRefCountPtr<FRDGPooledBuffer> ExportedPooledBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
+			const TRefCountPtr<FRDGPooledBuffer> ExportedHeaderBuffer = GraphBuilder.ConvertToExternalBuffer(HeaderBuffer);
+			GraphBuilder.SetBufferAccessFinal(HeaderBuffer, ERHIAccess::CopySrc);
+
+			const TRefCountPtr<FRDGPooledBuffer> ExportedDataBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
 			GraphBuilder.SetBufferAccessFinal(Buffer, ERHIAccess::CopySrc);
 
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPooledBuffer, DataProviderWeakPtr = DataProviderWeakPtr, PinDesc = PinDesc, OutputPinLabel = OutputPinLabel, SizeBytes = SizeBytes, ExportMode = ExportMode, OutputPinLabelAlias = OutputPinLabelAlias, GenerationCount = OriginatingGenerationCount]()
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedHeaderBuffer, HeaderSizeBytes, ExportedDataBuffer, DataProviderWeakPtr = DataProviderWeakPtr, PinDesc = PinDesc, OutputPinLabel = OutputPinLabel, ElementDataSizeBytes, ExportMode = ExportMode, OutputPinLabelAlias = OutputPinLabelAlias, GenerationCount = OriginatingGenerationCount]()
 			{
 				LLM_SCOPE_BYTAG(PCG);
 
@@ -842,7 +862,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 
 				if (Binding && Subsystem)
 				{
-					TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedPooledBuffer, SizeBytes, PinDesc, Binding->GetStringTable());
+					TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedHeaderBuffer, HeaderSizeBytes, ExportedDataBuffer, ElementDataSizeBytes, PinDesc, Binding->GetStringTable());
 
 					for (int DataIndex = 0; DataIndex < PinDesc->GetDataDescriptions().Num(); ++DataIndex)
 					{
@@ -860,7 +880,10 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 	}
 	else
 	{
-		// For the CPU->GPU upload case, obtain the buffers from the data adaptor.
+		// For the CPU->GPU upload case, obtain both buffers from the data adaptor.
+		HeaderBuffer = DataAdaptor->GetHeaderBuffer_RenderThread(GraphBuilder);
+		HeaderBufferSRV = GraphBuilder.CreateSRV(HeaderBuffer);
+
 		Buffer = DataAdaptor->GetBuffer_RenderThread(GraphBuilder, ExportMode);
 		BufferUAV = GraphBuilder.CreateUAV(Buffer);
 

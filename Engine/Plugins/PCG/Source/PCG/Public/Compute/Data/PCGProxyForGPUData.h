@@ -89,24 +89,31 @@ private:
 struct FPCGProxyForGPUDataCollection : public TSharedFromThis<FPCGProxyForGPUDataCollection>
 {
 public:
-	FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, TSharedPtr<const FPCGDataCollectionDesc> InDescription, const TArray<FString>& InStringTable);
+	FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InHeaderBuffer, uint32 InHeaderBufferSizeBytes, TRefCountPtr<FRDGPooledBuffer> InDataBuffer, uint64 InDataBufferSizeBytes, TSharedPtr<const FPCGDataCollectionDesc> InDescription, const TArray<FString>& InStringTable);
 
 	/** Populates a CPU data object representing the GPU data for the given index, performing a readback from GPU->CPU if required. */
 	bool GetCPUData(FPCGContext* InContext, int32 InDataIndex, FPCGTaggedData& OutData);
 
-	const TRefCountPtr<FRDGPooledBuffer>& GetBuffer() const { return Buffer; }
+	/** Returns the data buffer. Used as identity key for attribute/string remapping. */
+	const TRefCountPtr<FRDGPooledBuffer>& GetBuffer() const { return DataBuffer; }
+	uint64 GetBufferSizeBytes() const { return DataBufferSizeBytes; }
 
-	uint32 GetBufferSizeBytes() const { return BufferSizeBytes; }
+	/** Returns buffer containing header. */
+	const TRefCountPtr<FRDGPooledBuffer>& GetHeaderBuffer() const { return HeaderBuffer; }
+	uint32 GetHeaderBufferSizeBytes() const { return HeaderBufferSizeBytes; }
 
 	TSharedPtr<const FPCGDataCollectionDesc> GetDescription() const { return Description; }
 
 	const TArray<FString>& GetStringTable() const { return StringTable; }
 
 private:
-	/** Persistent GPU buffer that can be read back. Buffer will be freed when this ref count is 0. */
-	TRefCountPtr<FRDGPooledBuffer> Buffer;
+	/** Persistent GPU header buffer (read-only). Buffer will be freed when this ref count is 0. */
+	TRefCountPtr<FRDGPooledBuffer> HeaderBuffer;
+	uint32 HeaderBufferSizeBytes = 0;
 
-	uint32 BufferSizeBytes = 0;
+	/** Persistent GPU data buffer. Buffer will be freed when this ref count is 0. */
+	TRefCountPtr<FRDGPooledBuffer> DataBuffer;
+	uint64 DataBufferSizeBytes = 0;
 
 	TSharedPtr<const FPCGDataCollectionDesc> Description = nullptr;
 
@@ -117,9 +124,11 @@ private:
 	TArray<const FPCGTaggedData> ReadbackData;
 	TArray<TStrongObjectPtr<const UPCGData>> ReadbackDataRefs;
 
-	TSharedPtr<FRHIGPUBufferReadback> ReadbackRequest;
+	TSharedPtr<FRHIGPUBufferReadback> HeaderReadbackRequest;
+	TSharedPtr<FRHIGPUBufferReadback> DataReadbackRequest;
 
-	TArray<uint8> RawReadbackData;
+	TArray<uint8> RawHeaderReadbackData;
+	TArray<uint8> RawDataReadbackData;
 
 	std::atomic<bool> bReadbackDataProcessed = false;
 
