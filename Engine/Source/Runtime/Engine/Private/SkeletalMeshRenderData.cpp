@@ -359,6 +359,28 @@ inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 					}
 				}
 			}
+
+			// Also iterate alternate skin weight profiles' SourceModelInfluences. These are imported
+			// via the older alternate-influence path (FLODUtilities::UpdateAlternateSkinWeights) and
+			// stored on LODModel.SkinWeightProfiles separately from MeshDescription attributes. The
+			// chunk builder reads these via AlternateBoneIDs and adds their bones to Section.BoneMap,
+			// so we must include them in the unified map too.
+			{
+				const FSkeletalMeshLODModel& AltLOD = SkelMeshModel->LODModels[LODIndex];
+				for (const TPair<FName, FImportedSkinWeightProfileData>& Pair : AltLOD.SkinWeightProfiles)
+				{
+					for (const SkeletalMeshImportData::FVertInfluence& Influence : Pair.Value.SourceModelInfluences)
+					{
+						if (Influence.Weight > 0.0f)
+						{
+							AddBoneAndReparentTarget(Influence.BoneIndex);
+						}
+					}
+				}
+			}
+
+			// Always add the root bone for cases where content falls back to it.
+			UnifiedBoneMap.Add(0);
 		}
 
 		UnifiedBoneMap.Sort();
