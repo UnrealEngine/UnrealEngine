@@ -1132,9 +1132,11 @@ namespace UE::Learning
 			check(Out.Num() == In.Num());
 			check(FilterWidthInFrames >= 0);
 
+			const int32 FilerHalfWidth = FMath::DivideAndRoundDown(FilterWidthInFrames, 2);
+
 #if UE_LEARNING_ISPC
 
-			ispc::LearningFilterMajorityVote(Out.GetData(), In.GetData(), In.Num(), FilterWidthInFrames);
+			ispc::LearningFilterMajorityVote(Out.GetData(), In.GetData(), In.Num(), FilerHalfWidth);
 
 #else
 			const int32 ValueNum = Out.Num();
@@ -1142,7 +1144,7 @@ namespace UE::Learning
 			{
 				int32 Total = 0;
 
-				for (int32 Offset = -FilterWidthInFrames; Offset <= +FilterWidthInFrames; Offset++)
+				for (int32 Offset = -FilerHalfWidth; Offset <= +FilerHalfWidth; Offset++)
 				{
 					if (ValueIdx + Offset >= 0 && ValueIdx + Offset < ValueNum)
 					{
