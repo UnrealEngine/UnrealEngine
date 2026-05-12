@@ -27,6 +27,7 @@ namespace ControlRigDynamicsDebugWidgetPrivate
 	{
 		TEXT("ControlRig.Dynamics.MaxTimeStepOverride"),
 		TEXT("ControlRig.Dynamics.MaxNumStepsOverride"),
+		TEXT("ControlRig.Dynamics.VisualizationOverride"),
 		TEXT("ControlRig.Dynamics.ShowParticlesOverride"),
 		TEXT("ControlRig.Dynamics.ShowCollidersOverride"),
 		TEXT("ControlRig.Dynamics.ShowConfinersOverride"),
@@ -77,8 +78,8 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		"When applied, overrides the solver's MaxTimeStep (seconds). Controls how large a single substep is allowed to be.");
 	const FText MaxNumStepsTooltip = LOCTEXT("MaxNumStepsOverrideTooltip",
 		"When applied, overrides the solver's MaxNumSteps (maximum substeps per frame).");
-	const FText AllowVisualizationTooltip = LOCTEXT("AllowVisualizationTooltip",
-		"Master allow-switch for dynamics debug visualization. When off, all debug drawing is suppressed regardless of the rig's settings (useful for profiling). When on, drawing is gated by the rig's individual show flags.");
+	const FText EnableVisualizationTooltip = LOCTEXT("VisualizationOverrideTooltip",
+		"Master override for debug visualization. On forces debug draws regardless of the asset's setting.");
 	const FText ShowParticlesTooltip = LOCTEXT("ShowParticlesTooltip",
 		"Overrides whether particle spheres are drawn.");
 	const FText ShowCollidersTooltip = LOCTEXT("ShowCollidersTooltip",
@@ -104,8 +105,8 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		TEXT("ControlRig.Dynamics.MaxTimeStepOverride"), MaxTimeStepTooltip, 1.0f / 60.0f, 0.0f);
 	MaxNumStepsBinding = MakeShared<FCVarOverrideNumericBinding<int32>>(
 		TEXT("ControlRig.Dynamics.MaxNumStepsOverride"), MaxNumStepsTooltip, 4, 0);
-	AllowVisualizationBinding = MakeShared<FCVarSimpleToggleBinding>(
-		TEXT("ControlRig.Dynamics.AllowVisualization"), AllowVisualizationTooltip);
+	VisualizationBinding = MakeShared<FCVarOverrideToggleBinding>(
+		TEXT("ControlRig.Dynamics.VisualizationOverride"), EnableVisualizationTooltip);
 	ShowParticlesBinding = MakeShared<FCVarOverrideToggleBinding>(
 		TEXT("ControlRig.Dynamics.ShowParticlesOverride"), ShowParticlesTooltip);
 	ShowCollidersBinding = MakeShared<FCVarOverrideToggleBinding>(
@@ -198,9 +199,9 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 	AddSectionHeader(LOCTEXT("VisualizationSection", "Visualization"));
 
 	AddBindingRow(
-		AllowVisualizationBinding->BuildOverrideCell(),
-		LOCTEXT("AllowVisualizationLabel", "Allow Visualization"), AllowVisualizationTooltip,
-		AllowVisualizationBinding->BuildValueCell());
+		VisualizationBinding->BuildOverrideCell(),
+		LOCTEXT("VisualizationOverrideLabel", "Enable Visualization"), EnableVisualizationTooltip,
+		VisualizationBinding->BuildValueCell());
 
 	AddBindingRow(
 		ShowParticlesBinding->BuildOverrideCell(),
@@ -284,8 +285,7 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 				SNew(SButton)
 				.Text(LOCTEXT("ResetAllButton", "Reset All to Defaults"))
 				.ToolTipText(LOCTEXT("ResetAllTooltip",
-					"Clears every override checkbox and restores Enable Step Solver to its default (on). "
-					"Note: the value each override would apply when re-enabled is preserved, not reset."))
+					"Clears every override and restores Enable Step Solver to its default (on)."))
 				.OnClicked(this, &SControlRigDynamicsDebugWidget::OnResetAllClicked)
 			]
 		]
@@ -298,7 +298,7 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 	EnableStepSolverBinding->Initialize(WeakSelf);
 	MaxTimeStepBinding->Initialize(WeakSelf);
 	MaxNumStepsBinding->Initialize(WeakSelf);
-	AllowVisualizationBinding->Initialize(WeakSelf);
+	VisualizationBinding->Initialize(WeakSelf);
 	ShowParticlesBinding->Initialize(WeakSelf);
 	ShowCollidersBinding->Initialize(WeakSelf);
 	ShowConfinersBinding->Initialize(WeakSelf);
@@ -328,11 +328,6 @@ FReply SControlRigDynamicsDebugWidget::OnResetAllClicked()
 	if (IConsoleVariable* EnableStepSolver = ConsoleManager.FindConsoleVariable(TEXT("ControlRig.Dynamics.EnableStepSolver")))
 	{
 		EnableStepSolver->Set(TEXT("1"), ECVF_SetByConsole);
-	}
-
-	if (IConsoleVariable* AllowVisualization = ConsoleManager.FindConsoleVariable(TEXT("ControlRig.Dynamics.AllowVisualization")))
-	{
-		AllowVisualization->Set(TEXT("1"), ECVF_SetByConsole);
 	}
 
 	// String-typed override uses "" as the "no override" sentinel rather than -1.

@@ -334,13 +334,16 @@ enum class ERigDynamicsParticleValueDisplay : uint8
 };
 
 //======================================================================================================================
-// Visualization toggles for the rig's dynamics simulation. Enabling any bShow* flag activates debug
-// drawing - which has significant runtime cost - so disable everything before profiling.
-// Visualization can also be globally suppressed at runtime via the CVar ControlRig.Dynamics.AllowVisualization.
 USTRUCT(BlueprintType)
 struct FRigDynamicsVisualizationSettings
 {
 	GENERATED_BODY()
+
+	// Enable visualization. There is a significant runtime cost to enabling visualization, so make
+	// sure you disable it when it's not needed, and when you are profiling. Note that this can be
+	// overridden using CVar ControlRig.Dynamics.VisualizationOverride
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
+	bool bEnableVisualization = false;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
 	float LineThickness = 1.0f;
@@ -349,13 +352,13 @@ struct FRigDynamicsVisualizationSettings
 	int32 ShapeDetail = 16;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
-	bool bShowParticles = false;
+	bool bShowParticles = true;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
-	bool bShowColliders = false;
+	bool bShowColliders = true;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
-	bool bShowConfiners = false;
+	bool bShowConfiners = true;
 
 	// Show the auto-generated skeletal distance constraints between each particle and its parent.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
@@ -388,6 +391,7 @@ struct FRigDynamicsVisualizationSettings
 };
 
 //======================================================================================================================
+UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsVisualizationSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationDragSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data);

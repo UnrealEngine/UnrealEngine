@@ -18,13 +18,6 @@ struct FRigVMDrawInterface;
 class URigHierarchy;
 
 //======================================================================================================================
-// True if any per-element draw would emit geometry OR the per-particle text overlay would draw, given
-// the rig's bShow flags + ParticleValueDisplay AND the per-element ControlRig.Dynamics.Show*Override
-// & ParticleValueDisplayOverride CVars
-//======================================================================================================================
-bool RigDynamicsShouldVisualize(const FRigDynamicsVisualizationSettings& VisualizationSettings);
-
-//======================================================================================================================
 // This is the main solver for Dynamics, handling the particles and constraints, as well as reading
 // from/writing back to the hierarchy.
 //======================================================================================================================

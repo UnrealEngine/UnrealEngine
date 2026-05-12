@@ -138,3 +138,36 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data)
 	}
 	return Ar;
 }
+
+//======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigDynamicsVisualizationSettings& Data)
+{
+	Ar << Data.bEnableVisualization;
+	Ar << Data.LineThickness;
+	Ar << Data.ShapeDetail;
+	Ar << Data.bShowParticles;
+	Ar << Data.bShowColliders;
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ParticleValueDisplay)
+	{
+		Ar << Data.ParticleValueDisplay;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ConstraintVisualization)
+	{
+		Ar << Data.bShowSkeletalConstraints;
+		Ar << Data.bShowHardConstraints;
+		Ar << Data.bShowSoftConstraints;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::AngleLimitVisualization)
+	{
+		Ar << Data.bShowAngleLimits;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::Confiners)
+	{
+		Ar << Data.bShowConfiners;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ConeLimitVisualization)
+	{
+		Ar << Data.bShowConeLimits;
+	}
+	return Ar;
+}

@@ -27,7 +27,7 @@ private:
 	TSharedPtr<FCVarSimpleToggleBinding> EnableStepSolverBinding;
 	TSharedPtr<FCVarOverrideNumericBinding<float>> MaxTimeStepBinding;
 	TSharedPtr<FCVarOverrideNumericBinding<int32>> MaxNumStepsBinding;
-	TSharedPtr<FCVarSimpleToggleBinding>   AllowVisualizationBinding;
+	TSharedPtr<FCVarOverrideToggleBinding> VisualizationBinding;
 	TSharedPtr<FCVarOverrideToggleBinding> ShowParticlesBinding;
 	TSharedPtr<FCVarOverrideToggleBinding> ShowCollidersBinding;
 	TSharedPtr<FCVarOverrideToggleBinding> ShowConfinersBinding;
