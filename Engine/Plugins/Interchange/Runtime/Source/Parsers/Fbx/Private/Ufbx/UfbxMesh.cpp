@@ -190,7 +190,7 @@ namespace UE::Interchange::Private
 		{
 			Convert::FMeshNameAndUid MeshNameAndUid(Parser, *Mesh);
 
-			if (!ensure(!Cast<UInterchangeMeshNode>(NodeContainer.GetNode(MeshNameAndUid.UniqueID))))
+			if (Cast<UInterchangeMeshNode>(NodeContainer.GetNode(MeshNameAndUid.UniqueID)))
 			{
 				continue;
 			}
@@ -272,7 +272,7 @@ namespace UE::Interchange::Private
 
 			FString PayLoadKey = MeshNameAndUid.UniqueID;
 
-			if (ensure(!Parser.PayloadContexts.Contains(PayLoadKey)))
+			if (!Parser.PayloadContexts.Contains(PayLoadKey))
 			{
 				Parser.PayloadContexts.Add(PayLoadKey, FPayloadContext(MeshNode->IsSkinnedMesh() ? FPayloadContext::SkinnedMesh : FPayloadContext::Element, Mesh->element_id));
 			}
@@ -334,13 +334,13 @@ namespace UE::Interchange::Private
 							//Create a Mesh node dependency, so the mesh node can retrieve is associate morph target
 							MeshNode->SetMorphTargetDependencyUid(MorphTargetNameId.UniqueID);
 							const FString MorphTargetPayLoadKey = MorphTargetNameId.UniqueID;
-							if (ensure(!Parser.PayloadContexts.Contains(MorphTargetPayLoadKey)))
+							if (!Parser.PayloadContexts.Contains(MorphTargetPayLoadKey))
 							{
 								Parser.PayloadContexts.Add(MorphTargetPayLoadKey, FMorph{Mesh->typed_id, Shape->typed_id});
 							}
 							MorphTargetNode->SetPayLoadKey(MorphTargetPayLoadKey, EInterchangeMeshPayLoadType::MORPHTARGET);
 						}
-						if (ensure(!SkeletonRootPerBlendShape.Contains(Shape)))
+						if (!SkeletonRootPerBlendShape.Contains(Shape))
 						{
 							SkeletonRootPerBlendShape.Add(Shape, Mesh);	
 						}
@@ -354,7 +354,7 @@ namespace UE::Interchange::Private
 	                                                const FString& NodeUniqueID)
 	{
 		UInterchangeMeshNode* MeshNode = NewObject<UInterchangeMeshNode>(&NodeContainer, NAME_None);
-		if (!ensure(MeshNode))
+		if (!MeshNode)
 		{
 			UInterchangeResultError_Generic* Message = Parser.AddMessage<UInterchangeResultError_Generic>();
 			Message->InterchangeKey = NodeUniqueID;
