@@ -499,6 +499,16 @@ protected:
 	/** Currently executing ControlRig or not - later maybe this will change to enum for whatever different mode*/
 	bool bExecutionControlRig;
 
+	/**
+	 * When true, the editor will try to frame the rig's visible controls in the preview viewport on the next
+	 * tick. Set during init when no preview mesh is assigned (e.g. Face_ControlBoard_CtrlRig) so the camera
+	 * doesn't sit somewhere with no rig content visible. Cleared once the framing has been requested or after
+	 * a small number of attempts (in case the rig hierarchy never populates).
+	 * See: MH issue "Control Rigs displaced out of their Blueprint Viewports".
+	 */
+	bool bPendingInitialViewportFocus = false;
+	int32 PendingInitialViewportFocusTickCount = 0;
+
 	void OnAnimInitialized();
 
 	bool IsConstructionModeEnabled() const;
