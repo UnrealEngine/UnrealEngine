@@ -200,6 +200,12 @@ FReply SIKRetargetAssetBrowser::OnExportButtonClicked()
 		}
 	}
 
+	// apply all active-by-default override sets from the retarget asset
+	if (IsValid(BatchContext.IKRetargetAsset))
+	{
+		BatchContext.OverrideSetNames = BatchContext.IKRetargetAsset->GetOverrideSetsToApply();
+	}
+
 	// run the batch retarget
 	const TStrongObjectPtr<UIKRetargetBatchOperation> BatchOperation(NewObject<UIKRetargetBatchOperation>());
 	BatchOperation->RunRetarget(BatchContext);
