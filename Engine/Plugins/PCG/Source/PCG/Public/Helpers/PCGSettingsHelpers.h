@@ -190,6 +190,9 @@ namespace PCGSettingsHelpers
 
 		// If you want to also extract arrays
 		bool bExtractArrays = false;
+		
+		// If we should discard any leaf struct property that was not supported before generic attributes.
+		bool bDiscardLeafStructProperty = true;
 
 		// When extracting arrays of arrays, discard any property that is within this number or more containers.
 		// For example, a value of 1 will discard any property that is in an array of array.

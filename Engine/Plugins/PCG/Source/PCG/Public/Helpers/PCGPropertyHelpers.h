@@ -12,12 +12,38 @@
 #include "StructUtils/PropertyBag.h"
 #include "UObject/UnrealType.h" // IWYU pragma: keep
 
+#include "PCGPropertyHelpers.generated.h"
+
 enum class EPCGMetadataTypes : uint8;
 
 struct FPCGContext;
 class UPCGData;
 class UPCGParamData;
 class UUserDefinedStruct;
+
+UENUM()
+enum class EPCGObjectExtractorBehavior
+{
+	NoExtract UMETA(ToolTip="Do not extract object members, single soft object/class path attribute"),
+	Extract UMETA(ToolTip="Extract object members at the first level (first struct property), nested objects will be a soft object/class path attribute"),
+};
+	
+UENUM()
+enum class EPCGStructExtractorBehavior
+{
+	ExtractRootOnly UMETA(ToolTip="Legacy behavior that was extracting the first level if the top was a struct. Nested structs were discarded."),
+	NoExtract UMETA(ToolTip="Do not extract struct members, single attribute of the struct type."),
+	Extract UMETA(ToolTip="Extract struct members at the first level (first struct property), nested structs will be an attribute of the struct type."),
+};
+	
+UENUM()
+enum class EPCGContainerExtractorBehavior
+{
+	FlattenLastAndDiscardNested UMETA(ToolTip="Do not extract containers that are nested in structs, but flatten all encountered containers in the property path, including the last array property."),
+	NoFlattenLast UMETA(ToolTip="If the property to extract is an array, do not flatten it, make it a single attribute value. All encountered containers in the path will be flatten though."),
+	FlattenLast UMETA(ToolTip="If the property to extract is an array, flatten it, make it a multi entry attribute value. All encountered containers in the path will be flatten though."),
+};
+
 
 namespace PCGPropertyHelpers
 {
@@ -63,7 +89,7 @@ namespace PCGPropertyHelpers
 	 * @returns The property bag property type.
 	 */
 	PCG_API FPropertyBagPropertyDesc CreatePropertyBagDescWithMetadataType(FName InPropertyName, const FPCGMetadataAttributeDesc& AttributeDesc);
-
+	
 	struct FExtractorParameters
 	{
 		// Disable deprecation warning on the rule of 5 because of the PropertySelector member.
@@ -91,11 +117,12 @@ namespace PCGPropertyHelpers
 		// Optional name of the attribute that will receive the extracted property. If @Source or @SourceName, will take the property name. 
 		// Also not used for Structs/Object extraction, as we will create multiple attributes, and they will be the name of all the extracted members.
 		FName OutputAttributeName = NAME_None;
-
+		
 		// If the property we want to extract is an object/struct, give the possibility to extract all their member in one go.
 		// Only work if their members are not structs or containers (like array).
+		UE_DEPRECATED(5.8, "Should set the enum EPCGStructExtractorBehavior/EPCGObjectExtractorBehavior")
 		bool bShouldExtract = false;
-
+		
 		// Extra flag if the property needs to be visible to be extractable.
 		bool bPropertyNeedsToBeVisible = false;
 
@@ -103,6 +130,15 @@ namespace PCGPropertyHelpers
 		// This is a stricter option and if the name is not following the object name rule (pretty much only alphanumerical and "_"), it will be sanitized.
 		// Necessary if we have cases with spaces, which doesn't play nicely with PCG attributes.
 		bool bStrictSanitizeOutputAttributeNames = false;
+		
+		// How we should extract the structs. (cf. enum tooltips)
+		EPCGStructExtractorBehavior StructExtractorBehavior = EPCGStructExtractorBehavior::ExtractRootOnly;
+		
+		// How we should extract the objects. (cf. enum tooltips)
+		EPCGObjectExtractorBehavior ObjectExtractorBehavior = EPCGObjectExtractorBehavior::NoExtract;
+		
+		// How we should extract the containers. (cf. enum tooltips)
+		EPCGContainerExtractorBehavior ContainerExtractorBehavior = EPCGContainerExtractorBehavior::FlattenLastAndDiscardNested;
 	};
 
 	/**
