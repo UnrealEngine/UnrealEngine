@@ -21,9 +21,12 @@
 #include "ISettingsModule.h"
 #include "Messages/BookmarkTraceMessages.h"
 #include "Templates/SharedPointer.h"
+#include "Trace/Trace.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/SOverlay.h"
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
@@ -76,7 +79,12 @@ namespace UE::Audio::Insights
 		static const FText WorldFilterTooltipText = LOCTEXT("AudioDashboardEditor_WorldFilter_TooltipText", "Select world(s) to monitor (worlds may share audio output).");
 
 		static const FText EditorPreferencesTooltipText = LOCTEXT("AudioDashboardEditor_EditorPreferences_TooltipText", "Opens Audio Insights Editor Preferences.");
-		
+
+		static const FText EnableTracesButtonText = LOCTEXT("AudioDashboardEditor_EnableTracesButton_Text", "Enable Audio Insights trace channels");
+		static const FText EnableTracesDescriptionText = LOCTEXT("AudioDashboardEditor_EnableTracesButton_TooltipText", "Enables the Audio, Audio Mixer and Bookmark trace channels. Audio Insights will not function without these channels enabled.");
+		static const FText NoTracesEnabledWarningText = LOCTEXT("AudioDashboardEditor_NoTracesEnabledWarning_Text", "Audio Insights requires the Audio, Audio Mixer and Bookmark trace channels to be enabled to function.");
+		static const FText EnableThemNowText = LOCTEXT("AudioDashboardEditor_EnableNow_Text", "Enable them now?");
+
 		void ShowNotification(const FText& InText, const FText& InSubText)
 		{
 			FNotificationInfo Info(InText);
@@ -410,7 +418,21 @@ namespace UE::Audio::Insights
 		TabContent->AddSlot().AutoHeight()[ SNew(SBox).HeightOverride(4.0f) ];
 		TabContent->AddSlot()[ DashboardTabManager->RestoreFrom(TabLayout, Args.GetOwnerWindow()).ToSharedRef() ];
 
-		DockTab->SetContent(TabContent);
+		DockTab->SetContent(
+			SNew(SOverlay)
+
+			+ SOverlay::Slot()
+			[
+				TabContent
+			]
+
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			[
+				MakeEnableTracesOverlay()
+			]
+		);
 
 		DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this](TSharedRef<SDockTab> TabClosed)
 		{
@@ -1107,6 +1129,135 @@ namespace UE::Audio::Insights
 					]
 				]
 			];
+	}
+
+	TSharedRef<SWidget> FEditorDashboardFactory::MakeEnableTracesOverlay()
+	{
+		using namespace EditorDashboardFactoryPrivate;
+
+		return SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f))
+			.Visibility_Lambda([]() -> EVisibility
+			{
+				const IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+
+				const bool bIsActive = TraceModule.IsTraceAnalysisActive() && TraceModule.GetTraceMode() != ETraceMode::None;
+				if (!bIsActive)
+				{
+					return EVisibility::Hidden;
+				}
+
+				struct FChannelStates
+				{
+					bool bAudioOn = false;
+					bool bAudioMixerOn = false;
+					bool bBookmarkOn = false;
+				};
+
+				FChannelStates States;
+
+				UE::Trace::EnumerateChannels([](const UE::Trace::FChannelInfo& ChannelInfo, void* User)
+				{
+					FChannelStates* const ChannelStates = static_cast<FChannelStates*>(User);
+
+					if (!ChannelInfo.bIsEnabled)
+					{
+						return true;
+					}
+
+					if (FCStringAnsi::Stricmp(ChannelInfo.Name, "AudioChannel") == 0)
+					{
+						ChannelStates->bAudioOn = true;
+					}
+					else if (FCStringAnsi::Stricmp(ChannelInfo.Name, "AudioMixerChannel") == 0)
+					{
+						ChannelStates->bAudioMixerOn = true;
+					}
+					else if (FCStringAnsi::Stricmp(ChannelInfo.Name, "BookmarkChannel") == 0)
+					{
+						ChannelStates->bBookmarkOn = true;
+					}
+
+					return true;
+				}, &States);
+
+				const bool bChannelsOk = States.bAudioOn && States.bAudioMixerOn && States.bBookmarkOn;
+				return bChannelsOk ? EVisibility::Hidden : EVisibility::Visible;
+			})
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.VAlign(VAlign_Top)
+				[
+					SNullWidget::NullWidget
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(NoTracesEnabledWarningText)
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(EnableThemNowText)
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 10.0f)
+				[
+					MakeEnableTracesButton()
+				]
+
+				+ SVerticalBox::Slot()
+				.VAlign(VAlign_Bottom)
+				[
+					SNullWidget::NullWidget
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FEditorDashboardFactory::MakeEnableTracesButton()
+	{
+		using namespace EditorDashboardFactoryPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
+			.OnClicked(this, &FEditorDashboardFactory::OnEnableTracesClicked)
+			.ToolTipText(EnableTracesDescriptionText)
+			.ContentPadding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+			.Content()
+			[
+				SNew(SBox)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("DialogButtonText"))
+					.Justification(ETextJustify::Center)
+					.Text(EnableTracesButtonText)
+				]
+			];
+	}
+
+	FReply FEditorDashboardFactory::OnEnableTracesClicked()
+	{
+		UE::Trace::ToggleChannel(TEXT("Audio"), true);
+		UE::Trace::ToggleChannel(TEXT("AudioMixer"), true);
+		UE::Trace::ToggleChannel(TEXT("Bookmark"), true);
+
+		return FReply::Handled();
 	}
 
 	TSharedRef<SWidget> FEditorDashboardFactory::CreateEditorPreferencesButtonWidget()

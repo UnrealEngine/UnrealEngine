@@ -55,6 +55,10 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SWidget> MakeTraceModeButton(const ETraceMode InTraceButtonMode);
 
+		TSharedRef<SWidget> MakeEnableTracesOverlay();
+		TSharedRef<SWidget> MakeEnableTracesButton();
+		FReply OnEnableTracesClicked();
+
 		TSharedRef<SWidget> CreateEditorPreferencesButtonWidget();
 
 		void SetActiveDeviceId(const ::Audio::FDeviceId InDeviceId);
