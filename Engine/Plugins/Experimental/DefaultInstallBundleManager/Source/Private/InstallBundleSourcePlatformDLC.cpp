@@ -718,7 +718,12 @@ TArray<FString> FInstallBundleSourcePlatformDLC::GetContentPathsForDLC( FName DL
 				// DLC root directory is often an unusual path outside of the game's root
 				FString NormalizedDLCRoot = DLCRoot;
 				FPaths::NormalizeDirectoryName(NormalizedDLCRoot);
-				NormalizedDLCRoot += TEXT("/"); // MakePathRelativeTo expects a trailing / on the path
+
+				// MakePathRelativeTo expects a trailing / on the path
+				if (!NormalizedDLCRoot.EndsWith(TEXT("/")))
+				{
+					NormalizedDLCRoot += TEXT('/');
+				}
 
 				// get all the relevant DLC files
 				TArray<FString> DLCFiles;
