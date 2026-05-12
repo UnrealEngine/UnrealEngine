@@ -75,11 +75,17 @@ public:
 	CINEASSEMBLYTOOLS_API virtual void Initialize() override;
 	//~ End ULevelSquence Interface
 
-	/** Set the Schema for this Assembly and initialize the MovieScene from the Schema's template sequence */
-	CINEASSEMBLYTOOLS_API void InitializeFromSchema(UCineAssemblySchema* InSchema);
+	/** 
+	 * Set the Schema for this Assembly and initialize the MovieScene from the Schema's template sequence.
+	 * bDuplicateMovieScene determines whether the MovieScene of this Assembly is replaced with a duplicate of the MovieScene from the Schema's TemplateSequence
+	 */
+	CINEASSEMBLYTOOLS_API void InitializeFromSchema(UCineAssemblySchema* InSchema, bool bDuplicateMovieScene = true);
 
-	/** Given a ULevelSequence as a template, initialize this assembly from it. */
-	CINEASSEMBLYTOOLS_API void InitializeFromTemplate(ULevelSequence* Template);
+	/** 
+	 * Given a ULevelSequence as a template, initialize this assembly from it.
+	 * bDuplicateMovieScene determines whether the MovieScene of this Assembly is replaced with a duplicate of the MovieScene on the input Template LevelSequence
+	 */
+	CINEASSEMBLYTOOLS_API void InitializeFromTemplate(ULevelSequence * Template, bool bDuplicateMovieScene = true);
 
 	//~ Begin UObject Interface
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
@@ -260,6 +266,12 @@ public:
 	/** Recursively duplicates all managed SubAssemblies, replacing each with a new transient copy */
 	CINEASSEMBLYTOOLS_API void DuplicateManagedSubAssemblies();
 
+	/**
+	 * Convert all SubAssembly Tracks found in this Assembly's MovieScene into SubTracks and CinematicShotTracks.
+	 * A new transient SubAssembly will be created for every template SubAssembly Section that is found.
+	 */
+	CINEASSEMBLYTOOLS_API void ConvertSubAssemblyTracks();
+
 private:
 	/** Sets the base schema for this assembly and re-initializes the metadata inherited from the schema */
 	CINEASSEMBLYTOOLS_API void ChangeSchema(UCineAssemblySchema* InSchema);
@@ -269,13 +281,17 @@ private:
 	 * If that template sequence had SubAssemblies with template schemas, this will be recursive.
 	 * Tracks the visited schemas it has seen so far as it goes to detect cycles (A->A, A->B->A) so it can avoid infinite recursion.
 	 */
-	void InitializeFromSchemaInternal(UCineAssemblySchema* InSchema, TSet<const UCineAssemblySchema*>& SchemaAncestors);
+	void InitializeFromSchemaInternal(UCineAssemblySchema* InSchema, TSet<const UCineAssemblySchema*>& SchemaAncestors, bool bDuplicateMovieScene = true);
 
 	/**
 	 * Convert all SubAssembly Tracks found in this Assembly's MovieScene into SubTracks and CinematicShotTracks.
 	 * A new transient SubAssembly will be created for every template SubAssembly Section that is found.
+	 * Tracks the visited schemas it has seen so far as it goes to detect cycles (A->A, A->B->A) so it can avoid infinite recursion.
 	 */
-	void ConvertSubAssemblyTracks(TSet<const UCineAssemblySchema*>& SchemaAncestors);
+	void ConvertSubAssemblyTracksInternal(TSet<const UCineAssemblySchema*>& SchemaAncestors);
+
+	/** Assigns meaningful, semantic names to the managed transient SubAssemblies using each SubAssembly's label */
+	void RenameSubAssemblies();
 
 	/** Creates a transient CineAssembly object using the input object as a template. Threads the visited schemas for cycle detection. */
 	UCineAssembly* CreateSubAssemblyFromTemplate(UObject* TemplateObject, TSet<const UCineAssemblySchema*>& SchemaAncestors);
