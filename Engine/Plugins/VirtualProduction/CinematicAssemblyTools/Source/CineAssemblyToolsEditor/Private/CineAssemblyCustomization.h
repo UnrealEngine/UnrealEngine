@@ -71,8 +71,11 @@ private:
 	/** Adds an asset row for a managed Associated Asset */
 	void AddAssociatedAssetRow(IDetailCategoryBuilder& Category, UCineAssembly* OwnerAssembly, const FGuid& AssetID, int32 Depth);
 
-	/** Callback when a SubAssembly asset row is clicked. Right-click shows a menu to edit the SubAssembly's metadata */
+	/** Callback when a SubAssembly asset row is clicked. Right-click shows a menu to edit the SubAssembly's label and metadata */
 	FReply OnSubAssemblyRowClicked(const FGeometry&, const FPointerEvent& MouseEvent, UCineAssembly* SubAssembly);
+
+	/** Callback when an Associated Asset row is clicked. Right-click shows a menu to edit the descriptor's Label */
+	FReply OnAssociatedAssetRowClicked(const FGeometry&, const FPointerEvent& MouseEvent, UCineAssembly* OwnerAssembly, FGuid AssetID);
 
 private:
 	/** The assembly being customized */
