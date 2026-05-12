@@ -33,7 +33,7 @@ class FCompositePassMaskingShader : public FGlobalShader
 		SHADER_PARAMETER_STRUCT(FInputPassTextureParameters, Input)
 		SHADER_PARAMETER_STRUCT(FInputPassTextureParameters, Mask)
 		SHADER_PARAMETER(uint32, MaskSourceChannel)
-		SHADER_PARAMETER(uint32, bUnpremult)
+		SHADER_PARAMETER(uint32, bInputIsPremultiplied)
 		SHADER_PARAMETER(uint32, bInvert)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToMaskTextureUV)
@@ -78,7 +78,7 @@ namespace UE::Composite::Private
 		Parameters->Input = GetPassTextureParameters(Inputs[0]);
 		Parameters->Mask = GetPassTextureParameters(Inputs[1]);
 		Parameters->MaskSourceChannel = MaskSourceChannel;
-		Parameters->bUnpremult = static_cast<uint32>(bUnpremult);
+		Parameters->bInputIsPremultiplied = static_cast<uint32>(bInputIsPremultiplied);
 		Parameters->bInvert = static_cast<uint32>(bInvert);
 		Parameters->SvPositionToInputTextureUV = (
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
@@ -109,7 +109,7 @@ UCompositePassMasking::UCompositePassMasking(const FObjectInitializer& ObjectIni
 	, MaskSource{ ECompositeColorChannel::Red }
 	, RenderTargetResolution{ FCompositeRenderTargetPool::DefaultSize }
 	, bVisibleInSceneCaptureOnly{ true }
-	, bUnpremult{ true }
+	, bInputIsPremultiplied{ true }
 	, bInvert{ false }
 {
 }
@@ -427,7 +427,7 @@ FCompositeCorePassProxy* UCompositePassMasking::GetProxy(const UE::CompositeCore
 	FMaskingPassProxy* Proxy = InFrameAllocator.Create<FMaskingPassProxy>(Inputs);
 	constexpr uint32 AlphaChannelIndex = static_cast<uint32>(ECompositeColorChannel::Alpha);
 	Proxy->MaskSourceChannel = (MaskingMode == ECompositeMaskingMode::Geometry) ? AlphaChannelIndex : static_cast<uint32>(MaskSource);
-	Proxy->bUnpremult = bUnpremult;
+	Proxy->bInputIsPremultiplied = bInputIsPremultiplied;
 	Proxy->bInvert = bInvert;
 
 	return Proxy;

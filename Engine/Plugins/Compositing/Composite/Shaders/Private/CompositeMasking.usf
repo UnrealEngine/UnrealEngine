@@ -20,7 +20,7 @@ FScreenTransform SvPositionToInputTextureUV;
 FScreenTransform SvPositionToMaskTextureUV;
 
 uint MaskSourceChannel;
-uint bUnpremult;
+uint bInputIsPremultiplied;
 uint bInvert;
 
 void MainPS(
@@ -42,7 +42,7 @@ void MainPS(
 	MaskColor.a = InvertAlpha(MaskColor.a, Mask_bInvertedAlpha);
 	
 	// Optionally unpremultiply
-	InputColor = select(bUnpremult > 0, Unpremultiply(InputColor), InputColor);
+	InputColor = select(bInputIsPremultiplied > 0, Unpremultiply(InputColor), InputColor);
 
 	/** ============ Start Masking ============ */
 	float AlphaMask = saturate(MaskColor[MaskSourceChannel]);
@@ -52,7 +52,7 @@ void MainPS(
 	/** ============  End Masking  ============ */
 	
 	// Optionally premultiply
-	InputColor = select(bUnpremult > 0, Premultiply(InputColor), InputColor);
+	InputColor = select(bInputIsPremultiplied > 0, Premultiply(InputColor), InputColor);
 
 	// Optionally re-invert alpha
 	InputColor.a = InvertAlpha(InputColor.a, Input_bInvertedAlpha);

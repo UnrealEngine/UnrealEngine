@@ -39,10 +39,10 @@ namespace Masking  // unique name prevents symbol collision in unity builds
 
 // Default metadata: bInvertedAlpha=false (InvertAlpha = identity), Encoding=Linear (Decode/Encode = identity).
 // Masking shader: AlphaMask = saturate(Mask[Channel]); optional invert; Output.A = Input.A * AlphaMask.
-// Optional unpremult (divide RGB by A) before masking and premult (multiply RGB by A) after.
-static FLinearColor MaskingCPU(FLinearColor Main, FLinearColor Mask, uint32 Channel, bool bUnpremult, bool bInvert)
+// When bInputIsPremultiplied is true, RGB is divided by A before masking and multiplied back by the new A after.
+static FLinearColor MaskingCPU(FLinearColor Main, FLinearColor Mask, uint32 Channel, bool bInputIsPremultiplied, bool bInvert)
 {
-	if (bUnpremult)
+	if (bInputIsPremultiplied)
 	{
 		const float InvA = (Main.A > 0.0f) ? 1.0f / Main.A : 0.0f;
 		Main.R *= InvA;
@@ -59,7 +59,7 @@ static FLinearColor MaskingCPU(FLinearColor Main, FLinearColor Mask, uint32 Chan
 
 	Main.A *= AlphaMask;
 
-	if (bUnpremult)
+	if (bInputIsPremultiplied)
 	{
 		Main.R *= Main.A;
 		Main.G *= Main.A;
@@ -77,7 +77,7 @@ struct FMaskingScenario
 	FLinearColor  MainInput;
 	FLinearColor  MaskInput;
 	uint32        Channel;    // 0=R, 1=G, 2=B, 3=A
-	bool          bUnpremult;
+	bool          bInputIsPremultiplied;
 	bool          bInvert;
 };
 
@@ -121,7 +121,7 @@ bool FCompositeMaskingPassTest::RunTest(const FString& Parameter)
 		InputDecls.AddDefaulted_GetRef().Set<FPassInternalResourceDesc>(FPassInternalResourceDesc{});
 		FMaskingPassProxy Proxy(MoveTemp(InputDecls));
 		Proxy.MaskSourceChannel = S.Channel;
-		Proxy.bUnpremult        = S.bUnpremult;
+		Proxy.bInputIsPremultiplied        = S.bInputIsPremultiplied;
 		Proxy.bInvert           = S.bInvert;
 		Proxies.Emplace(MoveTemp(Proxy));
 	}
@@ -243,7 +243,7 @@ bool FCompositeMaskingPassTest::RunTest(const FString& Parameter)
 	for (int32 i = 0; i < NumScenarios; ++i)
 	{
 		const FMaskingScenario& S = GScenarios[i];
-		const FLinearColor Expected = MaskingCPU(S.MainInput, S.MaskInput, S.Channel, S.bUnpremult, S.bInvert);
+		const FLinearColor Expected = MaskingCPU(S.MainInput, S.MaskInput, S.Channel, S.bInputIsPremultiplied, S.bInvert);
 		const FLinearColor& Actual  = ResultRDG[i];
 
 		UTEST_EQUAL_TOLERANCE(S.Label, Actual.R, Expected.R, Tolerance);

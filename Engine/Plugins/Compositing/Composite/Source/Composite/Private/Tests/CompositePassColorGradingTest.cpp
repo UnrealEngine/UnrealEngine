@@ -51,7 +51,7 @@ struct FColorGradingScenario
 {
 	const TCHAR* Label;
 	FLinearColor  Input;
-	bool          bUnpremult;
+	bool          bInputIsPremultiplied;
 	float         GlobalOffsetW; // Global.Offset.w — 0 means no offset
 };
 
@@ -104,7 +104,7 @@ bool FCompositeColorGradingPassTest::RunTest(const FString& Parameter)
 	{
 		const FColorGradingScenario& S = GScenarios[i];
 		FColorGradingCompositePassProxy Proxy(GetDefaultInputDeclArray());
-		Proxy.bUnpremult = S.bUnpremult;
+		Proxy.bInputIsPremultiplied = S.bInputIsPremultiplied;
 		if (S.GlobalOffsetW != 0.0f)
 		{
 			Proxy.ColorGradingSettings.Global.Offset = FVector4(0.0, 0.0, 0.0, static_cast<double>(S.GlobalOffsetW));
