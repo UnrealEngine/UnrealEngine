@@ -4,11 +4,7 @@
 
 // Must match C++ and bit extraction below
 #define VISIBLE_LIGHT_HASH_SIZE			4 // 4 uints
-#define VISIBLE_LIGHT_MASK_HASH_SIZE	2 // 2 uints
 #define HIDDEN_LIGHT_HASH_SIZE			2 // 2 uints
-
-// Entire 2x2 regions is visible
-#define DEFAULT_VISIBLE_LIGHT_MASK 0xF
 
 bool IsLightVisible(uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], uint LightIndex)
 {
@@ -72,29 +68,4 @@ void MarkHiddenLight(inout uint HiddenLightHash[HIDDEN_LIGHT_HASH_SIZE], uint Li
 
 	HiddenLightHash[DWORDIndex0] |= BitMask0;
 	HiddenLightHash[DWORDIndex1] |= BitMask1;
-}
-
-uint GetLightVisibilityMask(StructuredBuffer<uint> VisibleLightMaskHashBuffer, uint LinearTileCoord, uint LightIndex)
-{
-	const uint LightHash = XXHash32(LightIndex);
-
-	uint DWORDIndex = BitFieldExtractU32(LightHash, 1, 0);
-	uint BitQuadIndex = BitFieldExtractU32(LightHash, 3, 1);
-
-	uint VisibilityMask = VisibleLightMaskHashBuffer[LinearTileCoord * VISIBLE_LIGHT_MASK_HASH_SIZE + DWORDIndex];
-	VisibilityMask = VisibilityMask >> (4u * BitQuadIndex);
-	VisibilityMask = VisibilityMask & DEFAULT_VISIBLE_LIGHT_MASK;
-	return VisibilityMask;
-}
-
-void MarkVisibleLightMaskHash(inout uint VisibleLightMaskHash[VISIBLE_LIGHT_MASK_HASH_SIZE], FLightSampleRay LightSampleRay, uint LightHash)
-{
-	uint2 RandomCoord;
-	RandomCoord.x = LightSampleRay.UV.x > 0.5f ? 1 : 0;
-	RandomCoord.y = LightSampleRay.UV.y > 0.5f ? 1 : 0;
-
-	uint DWORDIndex = BitFieldExtractU32(LightHash, 1, 0);
-	uint BitQuadIndex = BitFieldExtractU32(LightHash, 3, 1);
-	uint BitMask = 1u << (4 * BitQuadIndex + RandomCoord.x + 2 * RandomCoord.y);
-	VisibleLightMaskHash[DWORDIndex] |= BitMask;
 }

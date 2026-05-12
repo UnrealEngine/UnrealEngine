@@ -83,19 +83,16 @@ static TAutoConsoleVariable<float> CVarMegaLightsLightAttenuationFalloff(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistory(
+static TAutoConsoleVariable<bool> CVarMegaLightsGuideByHistory(
 	TEXT("r.MegaLights.GuideByHistory"),
-	2,
-	TEXT("Whether to reduce sampling chance for lights which were hidden last frame. Reduces noise in areas where bright lights are shadowed.\n")
-	TEXT("0 - disabled\n")
-	TEXT("1 - more rays towards visible lights\n")
-	TEXT("2 - more rays towards visible parts of lights"),
+	true,
+	TEXT("Whether to reduce sampling chance for lights which were hidden last frame. Reduces noise in areas where bright lights are shadowed."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsWaveOps(
+static TAutoConsoleVariable<bool> CVarMegaLightsWaveOps(
 	TEXT("r.MegaLights.WaveOps"),
-	1,
+	true,
 	TEXT("Whether to use wave ops. Useful for debugging."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -524,7 +521,6 @@ namespace MegaLights
 
 	// Must match MegaLightsVisibility.ush 
 	constexpr int32 VisibleLightHashSize = 4;
-	constexpr int32 VisibleLightMaskHashSize = 2;
 	constexpr int32 HiddenLightHashSize = 2;
 
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
@@ -919,7 +915,7 @@ namespace MegaLights
 
 	bool UseWaveOps(EShaderPlatform ShaderPlatform)
 	{
-		return CVarMegaLightsWaveOps.GetValueOnRenderThread() != 0
+		return CVarMegaLightsWaveOps.GetValueOnRenderThread()
 			&& GRHISupportsWaveOperations
 			&& RHISupportsWaveOperations(ShaderPlatform);
 	}
@@ -1458,7 +1454,6 @@ void FMegaLightsViewContext::SetupStageOne(
 	VisibleLightHashViewSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Size(), MegaLights::VisibleLightHashTileSize);
 
 	VisibleLightHashBufferSize = VisibleLightHashSizeInTiles.X * VisibleLightHashSizeInTiles.Y * MegaLights::VisibleLightHashSize;
-	VisibleLightMaskHashBufferSize = VisibleLightHashSizeInTiles.X * VisibleLightHashSizeInTiles.Y * MegaLights::VisibleLightMaskHashSize;
 	HiddenLightHashBufferSize = VisibleLightHashSizeInTiles.X * VisibleLightHashSizeInTiles.Y * MegaLights::HiddenLightHashSize;
 
 	SetupMegaLightsVolumeData(View, bShouldRenderVolumetricFog, bShouldRenderTranslucencyVolume, VolumeParameters);
@@ -1528,8 +1523,7 @@ void FMegaLightsViewContext::SetupStageOne(
 		TranslucencyVolumeVisibleLightHashSizeInTiles.Z *
 		MegaLights::HiddenLightHashSize;
 
-	bGuideByHistory = CVarMegaLightsGuideByHistory.GetValueOnRenderThread() != 0;
-	bGuideAreaLightsByHistory = CVarMegaLightsGuideByHistory.GetValueOnRenderThread() == 2;
+	bGuideByHistory = CVarMegaLightsGuideByHistory.GetValueOnRenderThread();
 	bVolumeGuideByHistory = CVarMegaLightsVolumeGuideByHistory.GetValueOnRenderThread() != 0;
 	bTranslucencyVolumeGuideByHistory = CVarMegaLightsTranslucencyVolumeGuideByHistory.GetValueOnRenderThread() != 0;
 	bSubPixelShading = CVarMegaLightsHairStrandsSubPixelShading.GetValueOnRenderThread() > 0;
@@ -1586,11 +1580,9 @@ void FMegaLightsViewContext::SetupStageOne(
 
 			if (bGuideByHistory
 				&& MegaLightsViewState.VisibleLightHashHistory
-				&& MegaLightsViewState.VisibleLightMaskHashHistory
 				&& MegaLightsViewState.HiddenLightHashHistory)
 			{
 				VisibleLightHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.VisibleLightHashHistory);
-				VisibleLightMaskHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.VisibleLightMaskHashHistory);
 				HiddenLightHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.HiddenLightHashHistory);
 			}
 
@@ -2176,7 +2168,6 @@ void FMegaLightsViewState::FResources::SafeRelease()
 	LightingMomentsHistory.SafeRelease();
 	NumFramesAccumulatedHistory.SafeRelease();
 	VisibleLightHashHistory.SafeRelease();
-	VisibleLightMaskHashHistory.SafeRelease();
 	HiddenLightHashHistory.SafeRelease();
 	VolumeVisibleLightHashHistory.SafeRelease();
 	VolumeHiddenLightHashHistory.SafeRelease();

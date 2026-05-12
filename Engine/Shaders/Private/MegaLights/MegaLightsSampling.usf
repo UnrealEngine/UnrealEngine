@@ -92,14 +92,12 @@ StructuredBuffer<uint> DownsampledTileAllocator;
 StructuredBuffer<uint> DownsampledTileData;
 
 StructuredBuffer<uint> VisibleLightHashHistory;
-StructuredBuffer<uint> VisibleLightMaskHashHistory;
 StructuredBuffer<uint> HiddenLightHashHistory;
 uint2 HistoryVisibleLightHashViewMinInTiles;
 uint2 HistoryVisibleLightHashViewSizeInTiles;
 
 float LightHiddenPDFWeight;
 float LightHiddenPDFWeightForHistoryMiss;
-float AreaLightHiddenPDFWeight;
 
 uint DownsampledTileDataStride;
 float2 DownsampledBufferInvSize;
@@ -459,7 +457,7 @@ void GenerateLightSamplesCS(
 				
 					Newline(DebugContext);
 					Newline(DebugContext);
-					Print(DebugContext, TEXT("LightId | Weight | History | AsVis | Trace | UV          | Type"), FontSilver);
+					Print(DebugContext, TEXT("LightId | Weight | WasHidden | AsVis | Trace | UV          | Type"), FontSilver);
 				}
 				#endif
 
@@ -498,7 +496,6 @@ void GenerateLightSamplesCS(
 						}
 
 						bool bWasHiddenInLastFrame = true;
-						uint VisibleInLastFrameMask = DEFAULT_VISIBLE_LIGHT_MASK;
 						bool bPenumbra = true;
 
 						if (bGuideByHistory && bHasValidHistory && ForwardLightData.PrevLocalLightIndex >= 0)
@@ -513,69 +510,6 @@ void GenerateLightSamplesCS(
 							else
 							{
 								bPenumbra = false;
-							}
-						}
-
-						if (bHasValidHistory 
-							&& ForwardLightData.PrevLocalLightIndex >= 0 
-							&& bGuideByHistory
-							&& CandidateLightSample.bLightWasVisible
-							&& bPenumbra
-							&& AreaLightHiddenPDFWeight < 1
-							&& bAreaLight)
-						{
-							VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHashHistory, PrevScreenLinearTileCoord, ForwardLightData.PrevLocalLightIndex);
-
-							// If entire light is fully visible or invisible then no need to guide samples towards the visible parts
-							if (VisibleInLastFrameMask != 0 && VisibleInLastFrameMask != DEFAULT_VISIBLE_LIGHT_MASK)
-							{
-								// Probabilities of hitting of 2x2 light UV regions based on the visibility from the previous frame
-								float Weight00 = VisibleInLastFrameMask & 0x1 ? 1.0f : AreaLightHiddenPDFWeight;
-								float Weight10 = VisibleInLastFrameMask & 0x2 ? 1.0f : AreaLightHiddenPDFWeight;
-								float Weight01 = VisibleInLastFrameMask & 0x4 ? 1.0f : AreaLightHiddenPDFWeight;
-								float Weight11 = VisibleInLastFrameMask & 0x8 ? 1.0f : AreaLightHiddenPDFWeight;
-
-								// Warp samples across X to fit desired distribution
-								float SplitX = (Weight00 + Weight01) / (Weight00 + Weight10 + Weight01 + Weight11);
-
-								if (LightSampleRay.UV.x < SplitX)
-								{
-									LightSampleRay.UV.x = LightSampleRay.UV.x / SplitX;
-									LightSampleRay.UV.x *= 0.5f;
-								}
-								else
-								{
-									LightSampleRay.UV.x = (LightSampleRay.UV.x - SplitX) / (1.0f - SplitX);
-									LightSampleRay.UV.x = LightSampleRay.UV.x * 0.5f + 0.5f;
-								}
-
-								// Warp samples across Y to fit desired distribution
-								float SplitY = LightSampleRay.UV.x < 0.5f ? (Weight00 / (Weight00 + Weight01)) : (Weight10 / (Weight10 + Weight11));
-								if (LightSampleRay.UV.y < SplitY)
-								{
-									LightSampleRay.UV.y = LightSampleRay.UV.y / SplitY;
-									LightSampleRay.UV.y *= 0.5f;
-								}
-								else
-								{
-									LightSampleRay.UV.y = (LightSampleRay.UV.y - SplitY) / (1.0f - SplitY);
-									LightSampleRay.UV.y = LightSampleRay.UV.y * 0.5f + 0.5f;
-								}
-
-								float SelectedWeight;
-								if (LightSampleRay.UV.x < 0.5f)
-								{
-									SelectedWeight = LightSampleRay.UV.y < 0.5f ? Weight00 : Weight01;
-								}
-								else
-								{
-									SelectedWeight = LightSampleRay.UV.y < 0.5f ? Weight10 : Weight11;
-								}
-
-								// Fixup weights to match new sample distribution
-								float PerLightWeightSum = Weight00 + Weight10 + Weight01 + Weight11;
-								LightSample.bGuidedAsVisible = SelectedWeight >= PerLightWeightSum / 4.0f;
-								LightSample.Weight = LightSample.Weight * SelectedWeight * 4.0f / PerLightWeightSum;
 							}
 						}
 
@@ -629,14 +563,10 @@ void GenerateLightSamplesCS(
 						{
 							Newline(DebugContext);						
 							Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
-							Print(DebugContext, LightSample.Weight, FontValue, 11);
-							Print(DebugContext, bWasHiddenInLastFrame ? 1u : 0u, FontValue, 2);
-							Print(DebugContext, (VisibleInLastFrameMask & 0x1) ? 1u : 0u, Select(VisibleInLastFrameMask != DEFAULT_VISIBLE_LIGHT_MASK, FontValue, FontSilver), 1);
-							Print(DebugContext, (VisibleInLastFrameMask & 0x2) ? 1u : 0u, Select(VisibleInLastFrameMask != DEFAULT_VISIBLE_LIGHT_MASK, FontValue, FontSilver), 1);
-							Print(DebugContext, (VisibleInLastFrameMask & 0x4) ? 1u : 0u, Select(VisibleInLastFrameMask != DEFAULT_VISIBLE_LIGHT_MASK, FontValue, FontSilver), 1);
-							Print(DebugContext, (VisibleInLastFrameMask & 0x8) ? 1u : 0u, Select(VisibleInLastFrameMask != DEFAULT_VISIBLE_LIGHT_MASK, FontValue, FontSilver), 6);
+							Print(DebugContext, LightSample.Weight, FontValue, 12);
+							Print(DebugContext, bWasHiddenInLastFrame ? 1u : 0u, FontValue, 10);
 							Print(DebugContext, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue, 8);
-							Print(DebugContext, LightSampleRay.bCompleted ? 0u : 1u, FontValue, 6);
+							Print(DebugContext, LightSampleRay.bCompleted ? 0u : 1u, FontValue, 7);
 							Print(DebugContext, LightSampleRay.UV, Select(bAreaLight, FontValue, FontSilver), 8, 3);
 							Print(DebugContext, LightSampleRay.RayType, FontValue, 2);
 							if (DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_SAMPLES)

@@ -152,11 +152,6 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], ui
 					ValidSampleMask |= 1u << SampleIndex;
 					NumMergedSamples = 1;
 				}
-				else
-				{
-					// Don't count ray misses in the penumbra region towards shading confidence
-					WeightRatioSum -= 1.0 / LightSample.Weight;
-				}
 			}
 		}
 

@@ -352,7 +352,6 @@ uint64 FMegaLightsViewState::FResources::GetGPUSizeBytes(bool bLogSizes) const
 		+ GetRenderTargetGPUSizeBytes(LightingMomentsHistory, bLogSizes)
 		+ GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(VisibleLightHashHistory, bLogSizes)
-		+ GetBufferGPUSizeBytes(VisibleLightMaskHashHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(HiddenLightHashHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(VolumeVisibleLightHashHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(VolumeHiddenLightHashHistory, bLogSizes)
