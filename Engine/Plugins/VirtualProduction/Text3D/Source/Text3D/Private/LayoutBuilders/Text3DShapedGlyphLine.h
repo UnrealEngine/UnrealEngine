@@ -6,6 +6,10 @@
 #include "Fonts/FontCache.h"
 #include "Text3DTypes.h"
 
+#if WITH_FREETYPE
+#include "Fonts/FontCacheFreeType.h"
+#endif
+
 namespace UE::Text3D::Layout
 {
 	/** Contains text glyph information for a single character */
@@ -25,6 +29,16 @@ namespace UE::Text3D::Layout
 
 		/** Actual entry for the glyph */
 		FShapedGlyphEntry Entry;
+
+#if WITH_FREETYPE
+		/** 
+		 * Cached metrics when the glyph is shaped. 
+		 * In between Text3D incremental build phases (specifically between Layout Prepare Build and Layout Pre Renderer Update), 
+		 * size metrics might change for an external reason (e.g. a text block widget with the same font).
+		 */
+		FT_Pos FaceSizeMetricsAscender = 0;
+		FT_Pos FaceSizeMetricsDescender = 0;
+#endif
 	};
 
 	/** Contains text line metric with sufficient information to fetch and transform each character. */
