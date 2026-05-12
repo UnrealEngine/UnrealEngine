@@ -182,20 +182,20 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 	const TArray<FMetaHumanMaterialParameter> FilteredRuntimeMaterialParameters =
 		UE::MetaHuman::MaterialUtils::FilterToCrowdSupportedParameters(RuntimeMaterialParameters, /*bLogWarningOnFilter*/ true, ItemContext);
 
+	// Suffix InstanceParameterName with the pipeline slot (e.g. "Melanin" -> "MelaninHair")
+	// to disambiguate UI sliders across grooms. MaterialParameter.Name is unchanged.
+	const FString PipelineSlotString = GroomBuildOutput.PipelineSlotName.ToString();
+	TArray<FMetaHumanMaterialParameter> SlotScopedParameters;
+	SlotScopedParameters.Reserve(FilteredRuntimeMaterialParameters.Num());
+	for (const FMetaHumanMaterialParameter& Src : FilteredRuntimeMaterialParameters)
+	{
+		FMetaHumanMaterialParameter& Dst = SlotScopedParameters.Add_GetRef(Src);
+		Dst.InstanceParameterName = FName(*FString::Format(TEXT("{0}{1}"),
+			{ Src.InstanceParameterName.ToString(), PipelineSlotString }));
+	}
+
 	if (!FilteredRuntimeMaterialParameters.IsEmpty())
 	{
-		// Suffix InstanceParameterName with the pipeline slot (e.g. "Melanin" -> "MelaninHair")
-		// to disambiguate UI sliders across grooms. MaterialParameter.Name is unchanged.
-		const FString PipelineSlotString = GroomBuildOutput.PipelineSlotName.ToString();
-		TArray<FMetaHumanMaterialParameter> SlotScopedParameters;
-		SlotScopedParameters.Reserve(FilteredRuntimeMaterialParameters.Num());
-		for (const FMetaHumanMaterialParameter& Src : FilteredRuntimeMaterialParameters)
-		{
-			FMetaHumanMaterialParameter& Dst = SlotScopedParameters.Add_GetRef(Src);
-			Dst.InstanceParameterName = FName(*FString::Format(TEXT("{0}{1}"),
-				{ Src.InstanceParameterName.ToString(), PipelineSlotString }));
-		}
-
 		const TArray<FSkeletalMaterial>& Materials = GroomBundle->Materials;
 		FMetaHumanPostAssemblyParameterOutput PostAssemblyParamOutput;
 		const UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate FetchSlotName = UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(Materials);
@@ -260,10 +260,15 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 	// Populate initial values from assembly parameters into the ISKM-wide buffer
 	if (!GroomAssemblyOutput.InstancedMeshCustomDataFloats.IsEmpty())
 	{
+		UE::MetaHuman::MaterialUtils::SetInstanceParameterDefaultsOnCustomData(
+			SlotScopedParameters,
+			InstancedComponentOverrideMaterials,
+			GroomAssemblyOutput.InstancedMeshCustomDataFloats);
+
 		if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
 		{
 			UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
-				FilteredRuntimeMaterialParameters,
+				SlotScopedParameters,
 				InstancedComponentOverrideMaterials,
 				*AssemblyParameters,
 				GroomAssemblyOutput.InstancedMeshCustomDataFloats);

@@ -183,20 +183,25 @@ void UMetaHumanCrowdOutfitPipeline::AssembleItem(const FAssembleItemParams& Para
 	{
 		if (const UMetaHumanOutfitPipeline* SourcePipeline = Cast<UMetaHumanOutfitPipeline>(SourceOutfitItem->GetPipeline()))
 		{
+			// Silent filter -- SlotIndices-targeted parameters already warned above (or
+			// will warn once the branch above runs). Skipping them here is sufficient.
+			TArray<FMetaHumanMaterialParameter> FilteredRuntimeMaterialParameters;
+			FilteredRuntimeMaterialParameters.Reserve(SourcePipeline->RuntimeMaterialParameters.Num());
+			for (const FMetaHumanMaterialParameter& Parameter : SourcePipeline->RuntimeMaterialParameters)
+			{
+				if (Parameter.SlotTarget != EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices)
+				{
+					FilteredRuntimeMaterialParameters.Add(Parameter);
+				}
+			}
+
+			UE::MetaHuman::MaterialUtils::SetInstanceParameterDefaultsOnCustomData(
+				FilteredRuntimeMaterialParameters,
+				InstancedComponentOverrideMaterials,
+				OutfitAssemblyOutput.InstancedMeshCustomDataFloats);
+
 			if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
 			{
-				// Silent filter -- SlotIndices-targeted parameters already warned above (or
-				// will warn once the branch above runs). Skipping them here is sufficient.
-				TArray<FMetaHumanMaterialParameter> FilteredRuntimeMaterialParameters;
-				FilteredRuntimeMaterialParameters.Reserve(SourcePipeline->RuntimeMaterialParameters.Num());
-				for (const FMetaHumanMaterialParameter& Parameter : SourcePipeline->RuntimeMaterialParameters)
-				{
-					if (Parameter.SlotTarget != EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices)
-					{
-						FilteredRuntimeMaterialParameters.Add(Parameter);
-					}
-				}
-
 				UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
 					FilteredRuntimeMaterialParameters,
 					InstancedComponentOverrideMaterials,
