@@ -10,6 +10,7 @@
 #include "MetaHumanCharacterPaletteItemWrapper.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanCharacterPaletteEditorLog.h"
 
 #include "AdvancedPreviewScene.h"
 #include "AssetEditorModeManager.h"
@@ -23,12 +24,40 @@
 #include "Dialog/SCustomDialog.h"
 #include "Widgets/SCollectionItemTileView.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Logging/StructuredLog.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
 
 static const FName PartsViewTabID("PartsView");
 static const FName ItemDetailsTabID("ItemDetails");
 static const FName ItemInstanceParametersTabID("ItemInstanceParameters");
+
+
+namespace UE::MetaHuman::Private
+{
+	static void ShowFailureNotification(const FText& InMessage)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "{Message}", InMessage.ToString());
+
+		FNotificationInfo Info{ InMessage };
+		Info.FadeInDuration = 0.1f;
+		Info.FadeOutDuration = 3.0f;
+		Info.ExpireDuration = 5.0f;
+		Info.bFireAndForget = true;
+		Info.bUseThrobber = false;
+		Info.bUseSuccessFailIcons = true;
+		Info.bUseLargeFont = true;
+
+		TSharedPtr<SNotificationItem> NotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+		if (NotificationItem)
+		{
+			NotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+			NotificationItem->ExpireAndFadeout();
+		}
+	}
+}
 
 
 FMetaHumanCharacterPaletteEditorToolkit::FMetaHumanCharacterPaletteEditorToolkit(UMetaHumanCharacterPaletteAssetEditor* InOwningAssetEditor)
@@ -513,7 +542,9 @@ void FMetaHumanCharacterPaletteEditorToolkit::ApplyEditsToAsset()
 					}
 					else
 					{
-						// TODO: Pop up toast to say that build failed
+						UE::MetaHuman::Private::ShowFailureNotification(LOCTEXT(
+							"BuildProductionCollectionFailed",
+							"Failed to build MetaHuman Collection for production. See the log for details."));
 					}
 				}));
 		}
@@ -834,6 +865,10 @@ void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreview()
 						Toolkit->PreviewActor->Destroy();
 						Toolkit->PreviewActor = nullptr;
 					}
+
+					UE::MetaHuman::Private::ShowFailureNotification(LOCTEXT(
+						"BuildPreviewCollectionFailed",
+						"Failed to build MetaHuman Collection for preview. See the log for details."));
 				}
 			}),
 		PinnedSlotSelections);
@@ -861,6 +896,9 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 
 	if (Status != EMetaHumanCharacterAssemblyResult::Succeeded)
 	{
+		UE::MetaHuman::Private::ShowFailureNotification(LOCTEXT(
+			"AssembleInstanceFailed",
+			"Failed to assemble MetaHuman Instance. See the log for details."));
 		return;
 	}
 
