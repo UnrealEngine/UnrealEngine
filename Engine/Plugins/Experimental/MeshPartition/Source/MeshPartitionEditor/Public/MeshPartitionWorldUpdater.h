@@ -58,8 +58,8 @@ namespace UE::MeshPartition
 		// The set of base modifiers that are not currently represented within an up to date compiled section
 		TMap<FSoftObjectPath, MeshPartition::FModifierDesc> BaseModifiersNeedingCreation;
 
-		// Resolved grid cell size for this build variant (0 if not grid-aligned or resolution failed)
-		uint32 ResolvedGridCellSize = 0;
+		// Grid configuration for this build variant (CellSize=0 = not grid-aligned or resolution failed)
+		MeshPartition::FGridSettings GridSettings;
 
 	public:
 		// Returns the target group index for the group with the specified modifier set hash.  Returns -1 if no matching target group is found.
@@ -70,7 +70,7 @@ namespace UE::MeshPartition
 		const MeshPartition::FModifierGrouping& GetTargetGrouping() const { return TargetGrouping; }
 		const FCompiledSectionBuildInfo& GetBuildInfo() const { return BuildInfo; }
 		const FSoftObjectPath& GetMeshPartitionPath() const { return BuildInfo.MegaMeshPath; }
-		uint32 GetResolvedGridCellSize() const { return ResolvedGridCellSize; }
+		const MeshPartition::FGridSettings& GetGridSettings() const { return GridSettings; }
 
 		bool HasReusableCompiledSectionsForGroup(int32 InGroupIndex, const FMeshPartitionUpdater& InMeshPartitionUpdater) const;
 		const TMap<FIntVector, int32>& GetReusableCompiledSectionIndicesForGroup(int32 InGroupIndex) const { return ReusableCompiledSectionIndicesForGroup[InGroupIndex]; }

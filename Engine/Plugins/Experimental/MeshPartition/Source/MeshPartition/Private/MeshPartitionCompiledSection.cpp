@@ -10,6 +10,7 @@
 #include "Engine/StaticMesh.h"
 #include "MeshPartition.h"
 #include "MeshPartitionDefinition.h"
+#include "MeshPartitionDependencyInterface.h"
 #include "MeshPartitionModule.h"
 #include "MeshPartitionCompilerInterface.h"
 #include "MeshPartitionCollisionComponent.h"
@@ -558,7 +559,18 @@ void FCompiledSectionBuildInfo::Serialize(FArchive& Ar)
 		Ar << GridCellCoord.X;
 		Ar << GridCellCoord.Y;
 		Ar << GridCellCoord.Z;
-		Ar << ResolvedGridCellSize;
+
+		if (Version < MeshPartition::FCustomVersion::Added2DFlagToBuildInfo)
+		{
+			// Legacy CellSize-only path: pre-v9 archives have only CellSize at this position.
+			// bIs2D is reset explicitly so a reused FCompiledSectionBuildInfo can't leak a stale value.
+			Ar << GridSettings.CellSize;
+			GridSettings.bIs2D = false;
+		}
+		else
+		{
+			Ar << GridSettings;
+		}
 	}
 }
 

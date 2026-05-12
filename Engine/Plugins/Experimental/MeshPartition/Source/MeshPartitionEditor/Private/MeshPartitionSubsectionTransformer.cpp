@@ -3,6 +3,7 @@
 #include "MeshPartitionSubsectionTransformer.h"
 
 #include "MeshPartitionDependencyInterface.h"
+#include "MeshPartitionGridSettings.h"
 #include "MeshPartitionMeshBuilder.h"
 
 namespace UE::MeshPartition
@@ -18,8 +19,10 @@ namespace MeshPartitionSubsectionTransformerLocals
 		{
 			return;
 		}
-		
-		TArray<MeshPartition::FMeshData> SubSections = UE::MeshPartition::BuildHelpers::BuildSections(MeshData, InSubSectionSize);
+
+		constexpr bool bFilterEmptyMeshes = true;
+		const MeshPartition::FGridSettings GridSettings { .CellSize = InSubSectionSize, .bIs2D = false };
+		TArray<MeshPartition::FMeshData> SubSections = UE::MeshPartition::BuildHelpers::BuildSections(MeshData, GridSettings, bFilterEmptyMeshes);
 
 		OutResults.Reserve(OutResults.Num() + SubSections.Num());  
 

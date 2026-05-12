@@ -413,13 +413,13 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 		InMeshPartition->GatherDependencies(DependencyHash);
 		BuildInfo.GetMegaMeshDefinition()->GatherDependencies(DependencyHash, BuildVariant.Name);
 
-		// Resolve grid cell size from the pipeline's WP transformer and hash it into the build variant
-		uint32 ResolvedGridCellSize = 0;
-		
+		// Resolve grid configuration from the pipeline's WP transformer and hash it into the build variant
+		FGridSettings GridSettings;
+
 		if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid)
 		{
-			ResolvedGridCellSize = WorldPartitionHelpers::ResolveGridCellSizeFromPipeline(BuildVariant, World);
-			DependencyHash += ResolvedGridCellSize;
+			GridSettings = WorldPartitionHelpers::ResolveGridFromPipeline(BuildVariant, World);
+			GridSettings.GatherDependencies(DependencyHash);
 		}
 
 		BuildInfo.BuildVariantHash = DependencyHash.GetDependentDataHash();
@@ -454,7 +454,8 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 			Algo::Transform(ModifierGroup.BaseDescs(), BuildInfo.BaseModifierPaths, [](const MeshPartition::FModifierDesc& BaseDescriptor) { return BaseDescriptor.ModifierPath; });
 
 			FModifierGroupTask* ModifierGroupTask = new FModifierGroupTask(ModifierGroup, Settings, BuildInfo, BuildVariant, MeshPartitionEditorComponent, *this, OldCompiledSections);
-			ModifierGroupTask->ResolvedGridCellSize = ResolvedGridCellSize;
+
+			ModifierGroupTask->GridSettings = GridSettings;
 			ModifierGroupTasks.Add(ModifierGroupTask);
 			ModifierGroupTask->State = ETaskState::Ready;
 		}
@@ -778,8 +779,8 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 							}
 						}
 
-						// For grid-split groups, reject partial reuse — all cells must match or none do.
-						if (!Task.ReuseCompiledSectionActorDescGuids.IsEmpty() && (Task.ResolvedGridCellSize > 0))
+						// For grid-split groups, reject partial reuse -- all cells must match or none do.
+						if (!Task.ReuseCompiledSectionActorDescGuids.IsEmpty() && Task.GridSettings.IsGridSplit())
 						{
 							int32 TotalStructuralMatches = 0;
 							
@@ -867,7 +868,7 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 				case ETaskState::ModifiersProcessed:
 					{
 						MeshPartition::FMeshData& FullMesh = Task.ProcessModifierTask.GetResult();
-						FPrepareCompiledSectionsParams CompiledSectionsParams {.FullMesh = FullMesh, .GridCellSize = static_cast<double>(Task.ResolvedGridCellSize)};
+						FPrepareCompiledSectionsParams CompiledSectionsParams {.FullMesh = FullMesh, .GridSettings = Task.GridSettings};
 
 						Task.CompiledSections = Task.MeshPartitionEditorComponent->PrepareCompiledSections(Task.BuildInfo, Task.BuildVariant, CompiledSectionsParams);
 

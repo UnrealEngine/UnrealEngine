@@ -548,16 +548,16 @@ TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareC
 	};
 
 	TArray<MeshPartition::ACompiledSection*> Sections;
-	const bool bIsGridSplitValid = InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && (InOutParams.GridCellSize > 0.0);
+	const bool bIsGridSplitValid = InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && InOutParams.GridSettings.IsGridSplit();
 
 	if (InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && !bIsGridSplitValid && !InOutParams.ReuseSection)
 	{
-		UE_LOGF(LogMegaMeshEditor, Warning, "bSplitSectionsToMatchWorldPartitionRuntimeGrid is true but GridCellSize could not be resolved — falling back to single-section build.");
+		UE_LOGF(LogMegaMeshEditor, Warning, "bSplitSectionsToMatchWorldPartitionRuntimeGrid is true but GridSettings.CellSize could not be resolved -- falling back to single-section build.");
 	}
 
 	if (bIsGridSplitValid)
 	{
-		InOutParams.OutCellMeshes = MeshPartition::GridHelpers::BuildGridCellMeshes(InOutParams.FullMesh, InOutParams.GridCellSize);
+		InOutParams.OutCellMeshes = MeshPartition::GridHelpers::BuildGridCellMeshes(InOutParams.FullMesh, InOutParams.GridSettings);
 
 		Sections.Reserve(InOutParams.OutCellMeshes.Num());
 
@@ -565,7 +565,7 @@ TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareC
 		{
 			MeshPartition::FCompiledSectionBuildInfo CellBuildInfo = InBuildInfo;
 			CellBuildInfo.GridCellCoord = CellEntry.Key;
-			CellBuildInfo.ResolvedGridCellSize = static_cast<uint32>(InOutParams.GridCellSize);
+			CellBuildInfo.GridSettings = InOutParams.GridSettings;
 
 			if (MeshPartition::ACompiledSection* Section = PrepareSection(CellBuildInfo))
 			{

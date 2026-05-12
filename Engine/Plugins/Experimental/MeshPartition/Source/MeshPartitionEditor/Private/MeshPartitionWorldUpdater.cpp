@@ -332,11 +332,11 @@ namespace UE::MeshPartition
 				InMeshPartition->GatherDependencies(DependencyHash);
 				InMeshPartitionDefinition.GatherDependencies(DependencyHash, BuildInfo.BuildVariantName);
 
-				// Resolve and hash grid cell size to match the main builder
+				// Resolve and hash grid configuration to match the main builder
 				if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid)
 				{
-					ResolvedGridCellSize = WorldPartitionHelpers::ResolveGridCellSizeFromPipeline(BuildVariant, InWorld);
-					DependencyHash += ResolvedGridCellSize;
+					GridSettings = WorldPartitionHelpers::ResolveGridFromPipeline(BuildVariant, InWorld);
+					GridSettings.GatherDependencies(DependencyHash);
 				}
 
 				BuildInfo.BuildVariantHash = DependencyHash.GetDependentDataHash();
@@ -448,12 +448,12 @@ namespace UE::MeshPartition
 
 					// Determine placeholder grid: either N per-cell placeholders or one per group
 					TArray<WorldPartitionHelpers::FGridCellEstimate> PlaceholderCells;
-					const uint32 GridCellSize = BuildVariantUpdater.GetResolvedGridCellSize();
+					const FGridSettings& GridSettings = BuildVariantUpdater.GetGridSettings();
 
-					if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && (GridCellSize > 0))
+					if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && GridSettings.IsGridSplit())
 					{
 						// Grid-split: create one placeholder per estimated grid cell
-						PlaceholderCells = WorldPartitionHelpers::EstimateGridCells(GroupBounds, static_cast<double>(GridCellSize));
+						PlaceholderCells = WorldPartitionHelpers::EstimateGridCells(GroupBounds, GridSettings);
 					}
 					else
 					{
@@ -484,16 +484,16 @@ namespace UE::MeshPartition
 
 						FCompiledSectionBuildInfo PlaceholderBuildInfo = BaseBuildInfo;
 						PlaceholderBuildInfo.GridCellCoord = Cell.GridCellCoord;
-						PlaceholderBuildInfo.ResolvedGridCellSize = GridCellSize;
+						PlaceholderBuildInfo.GridSettings = GridSettings;
 
 						Placeholder->SetBuildInfo(PlaceholderBuildInfo);
 						Placeholder->SetIsPlaceholder(true);
 						Placeholder->SetActorLabel(BaseName);
 						Placeholder->SetPlaceholderStreamingBounds(Cell.CellBounds);
 
-						UE_LOGF(LogMegaMeshEditor, Display, "    ADDED Placeholder %.6ls (%p %ls) GridCell:(%d,%d,%d) ResolvedGridCellSize:%u (for %d bases)",
+						UE_LOGF(LogMegaMeshEditor, Display, "    ADDED Placeholder %.6ls (%p %ls) GridCell:(%d,%d,%d) CellSize:%u Is2D:%d (for %d bases)",
 							   *Placeholder->GetActorGuid().ToString(), Placeholder, *Placeholder->GetActorNameOrLabel(),
-							   Cell.GridCellCoord.X, Cell.GridCellCoord.Y, Cell.GridCellCoord.Z, GridCellSize, Placeholder->GetBuildInfo().BaseModifierPaths.Num());
+							   Cell.GridCellCoord.X, Cell.GridCellCoord.Y, Cell.GridCellCoord.Z, GridSettings.CellSize, GridSettings.bIs2D ? 1 : 0, Placeholder->GetBuildInfo().BaseModifierPaths.Num());
 
 						PlaceholdersCreated++;
 						MeshPartitionUpdater.AddedPlaceholderCompiledSections++;
