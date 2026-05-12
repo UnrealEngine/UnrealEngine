@@ -6,6 +6,7 @@
 #include "SingleSelectionTool.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterIdentity.h"
+#include "Containers/Ticker.h"
 
 #include "MetaHumanCharacterEditorSkinTool.generated.h"
 
@@ -14,6 +15,7 @@ enum class EMetaHumanCharacterAccentRegionParameter : uint8;
 enum class EMetaHumanCharacterFrecklesParameter : uint8;
 class FMetaHumanFaceTextureAttributeMap;
 class FMetaHumanFilteredFaceTextureIndices;
+class UAnimSequence;
 
 UCLASS()
 class UMetaHumanCharacterEditorSkinToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
@@ -79,7 +81,7 @@ public:
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "Skin", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (ShowOnlyInnerProperties, TransientToolProperty))
 	FMetaHumanCharacterSkinProperties Skin;
 
 	UPROPERTY(EditAnywhere, DisplayName = "Use Texture Index Filters", Category = "Skin");
@@ -91,20 +93,20 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName = "Face Filter Index", Category = "Skin");
 	int32 SkinFilterIndex;
 
-	UPROPERTY(EditAnywhere, Category = "FaceEvaluation", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "FaceEvaluation", meta = (ShowOnlyInnerProperties, TransientToolProperty))
 	FMetaHumanCharacterFaceEvaluationSettings FaceEvaluationSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (ShowOnlyInnerProperties, TransientToolProperty))
 	FMetaHumanCharacterFrecklesProperties Freckles;
 
-	UPROPERTY(EditAnywhere, Category = "Accents", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Accents", meta = (ShowOnlyInnerProperties, TransientToolProperty))
 	FMetaHumanCharacterAccentRegions Accents;
 
 	// The desired resolutions to use when requesting to download texture sources
-	UPROPERTY(EditAnywhere, Category = "Textures Sources", AdvancedDisplay)
+	UPROPERTY(EditAnywhere, Category = "Textures Sources", AdvancedDisplay, meta = (TransientToolProperty))
 	FMetaHumanCharacterTextureSourceResolutions DesiredTextureSourcesResolutions;
 
-	/** When enabled, poses the character's hands with an open palm pose so the hand textures and materials can be inspected. */
+	/** When enabled, poses the character's hands with an open palm pose so the hand textures and materials can be inspected. The character must be rigged for the pose to take effect. */
 	UPROPERTY(EditAnywhere, Category = "Skin")
 	bool bShowHands = false;
 };
@@ -133,8 +135,16 @@ public:
 	/** Returns true if the filter indices are valid. */
 	bool IsFilteredFaceTextureIndicesValid() const;
 
-	/** Enables or disables the show hands pose on the character. */
+	/** Enables or disables the show hands pose on the character. Does not move the camera. */
 	void SetShowHandsPose(bool bShowHandsPose);
+
+private:
+
+	/**
+	 * Handler for changes to UMetaHumanCharacterEditorSkinToolProperties::bShowHands. Toggles the
+	 * show-hands pose, manages the camera-focus ticker, and restores the pre-pose camera frame.
+	 */
+	void OnShowHandsChanged(bool bInShowHands);
 
 protected:
 
@@ -187,4 +197,31 @@ private:
 
 	/** Delegate handle for the character's rigging state changed event. */
 	FDelegateHandle RiggingStateChangedHandle;
+
+	/** Delegate handle for re-applying the hands pose after the character package is saved. */
+	FDelegateHandle PackageSavedHandle;
+
+	/**
+	 * Camera frame the character was focused on immediately before the show-hands pose was last enabled.
+	 * Seeded at Setup with the frame the character had on tool activation, so a Shutdown that follows a
+	 * show-hands activation can return the viewport to where the user started.
+	 */
+	EMetaHumanCharacterCameraFrame PreShowHandsCameraFrame = EMetaHumanCharacterCameraFrame::Auto;
+
+	/** True if SetShowHandsPose(true) ran during the session. Triggers frame restore on Shutdown. */
+	bool bShowHandsPoseActivated = false;
+
+	/** Handle to the ticker that waits for the show-hands pose animation to finish before focusing the camera. */
+	TOptional<FTSTicker::FDelegateHandle> ShowHandsPoseFocusTickerHandle;
+
+	/**
+	 * Face/body animations that were driving the character immediately before the show-hands pose
+	 * was applied. Cached so toggling the pose off restores the previous animation instead of
+	 * leaving the character with no animation.
+	 */
+	TWeakObjectPtr<UAnimSequence> PreShowHandsFaceAnim;
+	TWeakObjectPtr<UAnimSequence> PreShowHandsBodyAnim;
+
+	/** True while PreShowHandsFaceAnim/PreShowHandsBodyAnim hold a valid pre-pose snapshot. */
+	bool bHasPreShowHandsAnim = false;
 };
