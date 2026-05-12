@@ -13,6 +13,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Curves/CurveFloat.h"
+#include "Dataflow/DataflowMesh.h"
 
 #include "GeometryCollectionNodes.generated.h"
 
@@ -837,13 +838,11 @@ public:
 
 };
 
-
 /**
- *
  * Transforms a mesh
- *
+ * DEPRECATED 5.8 - use FTransformMeshDataflowNode_v2 instead
  */
-USTRUCT()
+USTRUCT(meta = (Deprecated = "5.8"))
 struct FTransformMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -907,7 +906,6 @@ public:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 };
-
 
 UENUM(BlueprintType)
 enum class ECompareOperationEnum : uint8
@@ -1356,7 +1354,7 @@ enum class EConnectionContactAreaMethodEnum : uint8
  * Update the proximity (contact) graph for the bones in a Collection
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Icon = "FractureEditor.Proximity"))
 struct FProximityDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -2165,6 +2163,64 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+// -----------------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Transforms a Dataflow mesh
+ */
+USTRUCT()
+struct FTransformMeshDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FTransformMeshDataflowNode_v2, "TransformMesh", "Math|Transform", "")
+
+private:
+	/** Output mesh */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Mesh", DataflowIntrinsic))
+	TObjectPtr<UDataflowMesh> Mesh;
+
+	/** Translation */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Translate));
+	FVector Translate = FVector(0.0);
+
+	/** Rotation Order */
+	UPROPERTY(EditAnywhere, Category = "Transform");
+	ERotationOrderEnum RotationOrder = ERotationOrderEnum::Dataflow_RotationOrder_XYZ;
+
+	/** Rotation */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Rotate, GizmoPosition = Translate));
+	FVector Rotate = FVector(0.0);
+
+	/** Scale */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f, DataflowInput, GizmoType = Scale, GizmoPosition = Translate));
+	FVector Scale = FVector(1.0);
+
+	/** Shear */
+//	UPROPERTY(EditAnywhere, Category = "Transform");
+//	FVector Shear = FVector(0.0);
+
+	/** Uniform scale */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f, DataflowInput));
+	float UniformScale = 1.f;
+
+	/** Pivot for the rotation */
+	UPROPERTY(EditAnywhere, Category = "Pivot", meta = (DataflowInput));
+	FVector RotatePivot = FVector(0.0);
+
+	/** Pivot for the scale */
+	UPROPERTY(EditAnywhere, Category = "Pivot", meta = (DataflowInput));
+	FVector ScalePivot = FVector(0.0);
+
+	/** Invert the transformation */
+	UPROPERTY(EditAnywhere, Category = "General", meta = (DataflowInput));
+	bool bInvertTransformation = false;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FTransformMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 namespace UE::Dataflow

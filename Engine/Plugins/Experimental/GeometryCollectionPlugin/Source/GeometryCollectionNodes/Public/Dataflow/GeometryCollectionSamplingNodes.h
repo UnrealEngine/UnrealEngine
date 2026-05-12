@@ -8,6 +8,8 @@
 
 #include "Skeletonization/MeshMedialAxisSampling.h"
 #include "Dataflow/DataflowMedialSkeleton.h"
+#include "Dataflow/DataflowMesh.h"
+#include "Dataflow/DataflowPoints.h"
 
 #include "GeometryCollectionSamplingNodes.generated.h"
 
@@ -31,11 +33,10 @@ enum class EFilterPointSetWithMeshDataflowMethodFlags : uint8
 ENUM_CLASS_FLAGS(EFilterPointSetWithMeshDataflowMethodFlags)
 
 /**
- *
  * Filter a point set to only the points inside or outside of a given mesh
- *
+ * DEPRECATED 5.8 - use FFilterPointSetWithMeshDataflowNode_v2 instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FFilterPointSetWithMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -84,11 +85,60 @@ private:
 };
 
 /**
- *
- * Uniform Sampling on a DynamicMesh
- *
+ * Filter a point set to only the points inside or outside of a given Dataflow mesh
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+ USTRUCT(meta = (DataflowGeometryCollection))
+ struct FFilterPointSetWithMeshDataflowNode_v2 : public FDataflowNode
+ {
+	 GENERATED_USTRUCT_BODY()
+	 DATAFLOW_NODE_DEFINE_INTERNAL(FFilterPointSetWithMeshDataflowNode_v2, "FilterPointsWithMesh", "PointSampling", "")
+
+ public:
+	 FFilterPointSetWithMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+ private:
+	 /** Dataflow mesh to use to filter point set */
+	 UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	 TObjectPtr<UDataflowMesh> TargetMesh;
+
+	 UPROPERTY(EditAnywhere, Category = Options, meta = (Bitmask, BitmaskEnum = "/Script/GeometryCollectionNodes.EFilterPointSetWithMeshDataflowMethodFlags"))
+	 uint8 FilterMethod = (uint8)EFilterPointSetWithMeshDataflowMethodFlags::Winding;
+
+	 /** Whether to keep the points inside or (if false) outside the mesh, when filtering by Winding Number. */
+	 UPROPERTY(EditAnywhere, Category = WindingNumber, meta = (DataflowInput, EditCondition = "FilterMethod & \"/Script/GeometryCollectionNodes.EFilterPointSetWithMeshDataflowMethodFlags::Winding\""))
+	 bool bKeepInside = true;
+
+	 /** The winding number threshold to use for determining whether a point is inside or outside of the mesh, if corresponding Filter Method is set  */
+	 UPROPERTY(EditAnywhere, Category = WindingNumber, meta = (DataflowInput))
+	 float WindingThreshold = .5f;
+
+	 /** The min distance to surface to keep, if corresponding Filter Method is set  */
+	 UPROPERTY(EditAnywhere, Category = Distance, meta = (DataflowInput, EditCondition = "FilterMethod & \"/Script/GeometryCollectionNodes.EFilterPointSetWithMeshDataflowMethodFlags::MinDistance\""))
+	 float MinDistance = 0.f;
+
+	 /** The max distance to surface to keep, if corresponding Filter Method is set */
+	 UPROPERTY(EditAnywhere, Category = Distance, meta = (DataflowInput, EditCondition = "FilterMethod & \"/Script/GeometryCollectionNodes.EFilterPointSetWithMeshDataflowMethodFlags::MaxDistance\""))
+	 float MaxDistance = 1000.f;
+
+	 /**
+	  * Whether to use signed distances for the Min and Max Distance thresholds. Otherwise, unsigned distance is used.
+	  * Note: Signs are computed via the Winding Number. The sign is negative if the point's Winding Number is below the Winding Threshold.
+	  */
+	 UPROPERTY(EditAnywhere, Category = Distance, meta = (DataflowInput))
+	 bool bUseSignedDistance = false;
+
+	 /** Points to filter */
+	 UPROPERTY(meta = (DataflowInput, DataflowOutput))
+	 FDataflowPoints SamplePoints;
+
+	 virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Uniform Sampling on a DynamicMesh
+ * DEPRECATED 5.8 - use FUniformPointSamplingDataflowNode_v2 instead
+ */
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FUniformPointSamplingDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -150,10 +200,63 @@ public:
 
 /**
  *
- * NonUniform Sampling on a DynamicMesh
+ * Uniform Sampling on a Dataflow Mesh
  *
  */
 USTRUCT(meta = (DataflowGeometryCollection))
+struct FUniformPointSamplingDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FUniformPointSamplingDataflowNode_v2, "UniformPointSampling", "PointSampling", "")
+
+private:
+	/** Mesh to sample points on */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDataflowMesh> TargetMesh;
+
+	/** Desired "radius" of sample points. Spacing between samples is at least 2x this value. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0.f))
+	float SamplingRadius = 10.f;
+
+	/** Maximum number of samples requested. If 0 or default value, mesh will be maximally sampled */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0))
+	int32 MaxNumSamples = 0;
+
+	/** Density of subsampling used in Poisson strategy. Larger numbers mean "more accurate" (but slower) results. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0.f))
+	float SubSampleDensity = 10.f;
+
+	/** Random Seed used to initialize sampling strategies */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	int32 RandomSeed = 0;
+
+	/** Sampled positions on the mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowPoints SamplePoints;
+
+	/** Sampled triangleID */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<int32> SampleTriangleIDs;
+
+	/** Barycentric Coordinates of each Sample Point in it's respective Triangle. */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FVector> SampleBarycentricCoords;
+
+	/** Number of Sampled positions on the mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	int32 NumSamplePoints = 0;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FUniformPointSamplingDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ * NonUniform Sampling on a DynamicMesh
+ * DEPRECATED 5.8 - use FNonUniformPointSamplingDataflowNode_v2 instead
+ */
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FNonUniformPointSamplingDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -234,10 +337,79 @@ public:
 
 /**
  *
- * VertexWeighted Sampling on a DynamicMesh
+ * NonUniform Sampling on a Dataflow Mesh
  *
  */
 USTRUCT(meta = (DataflowGeometryCollection))
+struct FNonUniformPointSamplingDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FNonUniformPointSamplingDataflowNode_v2, "NonUniformPointSampling", "PointSampling", "")
+
+private:
+	/** Mesh to sample points on */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDataflowMesh> TargetMesh;
+
+	/** Desired "radius" of sample points. Spacing between samples is at least 2x this value. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0.f))
+	float SamplingRadius = 10.f;
+
+	/** Maximum number of samples requested. If 0 or default value, mesh will be maximally sampled */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0))
+	int32 MaxNumSamples = 0;
+
+	/** Density of subsampling used in Poisson strategy. Larger numbers mean "more accurate" (but slower) results. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0.f))
+	float SubSampleDensity = 10.f;
+
+	/** Random Seed used to initialize sampling strategies */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	int32 RandomSeed = 0;
+
+	/** If MaxSampleRadius > SampleRadius, then output sample radius will be in range [SampleRadius, MaxSampleRadius] */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0.f))
+	float MaxSamplingRadius = 10.f;
+
+	/** SizeDistribution setting controls the distribution of sample radii */
+	UPROPERTY(EditAnywhere, Category = Distribution)
+	ENonUniformSamplingDistributionMode SizeDistribution = ENonUniformSamplingDistributionMode::ENonUniformSamplingDistributionMode_Uniform;
+
+	/** SizeDistributionPower is used to control how extreme the Size Distribution shift is. Valid range is [1,10] */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0.f))
+	float SizeDistributionPower = 2.f;
+
+	/** Sampled positions on the mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowPoints SamplePoints;
+
+	/** Sampled radii */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<float> SampleRadii;
+
+	/** Sampled triangleID */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<int32> SampleTriangleIDs;
+
+	/** Barycentric Coordinates of each Sample Point in it's respective Triangle. */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FVector> SampleBarycentricCoords;
+
+	/** Number of Sampled positions on the mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	int32 NumSamplePoints = 0;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FNonUniformPointSamplingDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ * VertexWeighted Sampling on a DynamicMesh
+ * DEPRECATED 5.8 - use FVertexWeightedPointSamplingDataflowNode_v2 instead
+ */
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FVertexWeightedPointSamplingDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -329,10 +501,89 @@ public:
 
 /**
  *
- * Sample the medial skeleton of a target mesh
- *
+ * VertexWeighted Sampling on a DynamicMesh
+ * If VertexWeights input is not connected it uses max weight for every vertex
  */
 USTRUCT(meta = (DataflowGeometryCollection))
+struct FVertexWeightedPointSamplingDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FVertexWeightedPointSamplingDataflowNode_v2, "VertexWeightedPointSampling", "PointSampling", "")
+
+private:
+	/** Dataflow mesh to sample points on */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDataflowMesh> TargetMesh;
+
+	/** Weight array, number of elements in the array has to match number of vertices of the TargetMesh  */
+	UPROPERTY(meta = (DataflowInput))
+	TArray<float> VertexWeights;
+
+	/** Desired "radius" of sample points. Spacing between samples is at least 2x this value. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0.f))
+	float SamplingRadius = 10.f;
+
+	/** Maximum number of samples requested. If 0 or default value, mesh will be maximally sampled */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0))
+	int32 MaxNumSamples = 0;
+
+	/** Density of subsampling used in Poisson strategy. Larger numbers mean "more accurate" (but slower) results. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0.f))
+	float SubSampleDensity = 10.f;
+
+	/** Random Seed used to initialize sampling strategies */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	int32 RandomSeed = 0;
+
+	/** If MaxSampleRadius > SampleRadius, then output sample radius will be in range [SampleRadius, MaxSampleRadius] */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0.f))
+	float MaxSamplingRadius = 10.f;
+
+	/** SizeDistribution setting controls the distribution of sample radii */
+	UPROPERTY(EditAnywhere, Category = Distribution)
+	ENonUniformSamplingDistributionMode SizeDistribution = ENonUniformSamplingDistributionMode::ENonUniformSamplingDistributionMode_Uniform;
+
+	/** SizeDistributionPower is used to control how extreme the Size Distribution shift is. Valid range is [1,10] */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = 0.f))
+	float SizeDistributionPower = 2.f;
+
+	UPROPERTY(EditAnywhere, Category = Distribution)
+	ENonUniformSamplingWeightMode WeightMode = ENonUniformSamplingWeightMode::ENonUniformSamplingWeightMode_WeightedRandom;
+
+	UPROPERTY(EditAnywhere, Category = Options)
+	bool bInvertWeights = false;
+
+	/** Sampled positions on the mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowPoints SamplePoints;
+
+	/** Sampled radii */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<float> SampleRadii;
+
+	/** Sampled triangleID */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<int32> SampleTriangleIDs;
+
+	/** Barycentric Coordinates of each Sample Point in it's respective Triangle. */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FVector> SampleBarycentricCoords;
+
+	/** Number of Sampled positions on the mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	int32 NumSamplePoints = 0;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FVertexWeightedPointSamplingDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ * Sample the medial skeleton of a target mesh
+ * DEPRECATED 5.8 - use FMeshMedialSkeletonSamplingDataflowNode_v2 instead
+ */
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FMeshMedialSkeletonSamplingDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -379,7 +630,57 @@ public:
 	FMeshMedialSkeletonSamplingDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
+/**
+ *
+ * Sample the medial skeleton of a target Dataflow mesh
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FMeshMedialSkeletonSamplingDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMeshMedialSkeletonSamplingDataflowNode_v2, "MeshMedialSkeletonSampling", "MedialSkeletonSampling", "")
 
+private:
+	/** Dataflow mesh to sample skeleton on */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDataflowMesh> TargetMesh;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowMedialSkeleton MedialSkeleton;
+
+	UPROPERTY(meta = (DataflowOutput, DataflowRenderGroups = "None"))
+	TArray<FSphere> MedialSpheres;
+
+	// Stop at this sphere count
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 1))
+	int32 MaxSpheres = 1000;
+
+	// Do not split a cluster if its max error is below this threshold
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = .1, ClampMin = 0.))
+	float MinClusterErrorToSplit = 10.f;
+
+	// Clusters with fewer vertices than this will be discarded
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 1, UIMax = 10))
+	int32 MinClusterSizeToKeep = 4;
+
+	// Whether to test medial skeleton edges for intersection w/ the input surface, and try to refine where these intersections are found
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bSplitClustersIfEdgesIntersectSurface = true;
+
+	// Factor to scale vertex error near skeleton-edge/input-surface intersections
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 1, UIMax = 100))
+	float ErrorScaleNearEdgeSurfaceIntersection = 10.f;
+
+	// Weight for the position error term. Relative to plane error term, so normal and position error weights sum to 1. Should be in the (0,1] range.
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DisplayName = "Position Error Weight", DataflowInput, UIMin = .1, ClampMin = .001, ClampMax = 1))
+	float PosErrorWt = .2f;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FMeshMedialSkeletonSamplingDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
 
 /**
  *
@@ -530,7 +831,6 @@ private:
 public:
 	FSubdivideMedialSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
-
 
 namespace UE::Dataflow
 {

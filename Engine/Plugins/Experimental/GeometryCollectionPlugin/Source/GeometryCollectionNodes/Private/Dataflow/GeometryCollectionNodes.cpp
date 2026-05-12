@@ -69,7 +69,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetCentroidsFromCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBakeTransformsInCollectionDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformMeshDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCompareIntDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCompareFloatDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBooleanOperationDataflowNode);
@@ -103,6 +103,7 @@ namespace UE::Dataflow
 		// Deprecated nodes
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetCollectionFromAssetDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStringAppendDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformMeshDataflowNode);
 	}
 }
 
@@ -825,6 +826,7 @@ void FBakeTransformsInCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& C
 	}
 }
 
+// -----------------------------------------------------------------------------------------------------------------------------------
 
 void FTransformMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -866,6 +868,72 @@ void FTransformMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 		}
 	}
 }
+
+// -----------------------------------------------------------------------------------------------------------------------------------
+
+FTransformMeshDataflowNode_v2::FTransformMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+	RegisterInputConnection(&Translate);
+	RegisterInputConnection(&Rotate);
+	RegisterInputConnection(&Scale);
+	RegisterInputConnection(&UniformScale);
+	RegisterInputConnection(&RotatePivot).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ScalePivot).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bInvertTransformation).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&Mesh, &Mesh);
+}
+
+void FTransformMeshDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Mesh))
+	{
+		if (TObjectPtr<UDataflowMesh> InMesh = GetValue(Context, &Mesh))
+		{
+			// Creating a new mesh object from InMesh
+			if (TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>())
+			{
+				NewMesh->SetMesh(*InMesh->GetDynamicMesh());
+
+				const FVector& InTranslate = GetValue(Context, &Translate);
+				const FVector& InRotate = GetValue(Context, &Rotate);
+				const FVector& InScale = GetValue(Context, &Scale);
+				const float InUniformScale = GetValue(Context, &UniformScale);
+				const FVector& InRotatePivot = GetValue(Context, &RotatePivot);
+				const FVector& InScalePivot = GetValue(Context, &ScalePivot);
+				const bool InbInvertTransformation = GetValue(Context, &bInvertTransformation);
+
+				FTransform NewTransform = GeometryCollection::Facades::FCollectionTransformFacade::BuildTransform(
+					InTranslate,
+					(uint8)RotationOrder,
+					InRotate,
+					InScale,
+					InUniformScale,
+					InRotatePivot,
+					InScalePivot,
+					InbInvertTransformation);
+
+				UE::Geometry::FDynamicMesh3& DynamicMesh = NewMesh->GetMeshRef();
+
+				MeshTransforms::ApplyTransform(DynamicMesh, UE::Geometry::FTransformSRT3d(NewTransform), true);
+
+				if (TObjectPtr<UDataflowMesh> NewDataflowMesh = NewObject<UDataflowMesh>())
+				{
+					NewDataflowMesh->SetDynamicMesh(MoveTemp(DynamicMesh));
+					NewDataflowMesh->SetMaterials(InMesh->GetMaterials());
+
+					SetValue(Context, NewDataflowMesh, &Mesh);
+					return;
+				}
+			}
+		}
+
+		SetValue(Context, TObjectPtr<UDataflowMesh>(NewObject<UDataflowMesh>()), &Mesh);
+	}
+}
+
+// -----------------------------------------------------------------------------------------------------------------------------------
 
 namespace
 {
