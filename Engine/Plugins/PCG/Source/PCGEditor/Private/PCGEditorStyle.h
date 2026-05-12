@@ -59,6 +59,8 @@ namespace PCGEditorStyleConstants
 	const FName NodeFilter = TEXT("PCG.Graph.NodeFilter");
 	const FName NodeConvert = TEXT("PCG.Graph.NodeConvert");
 
+	const FName Node_ToolStart = TEXT("PCG.Node.ToolStart");
+
 	const float Node_Overlay_GridSizeLabel_BorderRadius = 11.0f;
 	const float Node_Overlay_GridSizeLabel_BorderStroke = 1.5f;
 }

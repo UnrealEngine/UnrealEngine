@@ -2,11 +2,14 @@
 
 #include "SPCGEditorGraphNode.h"
 
+#include "PCGEditor.h"
+#include "PCGEditorGraph.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "PCGSettingsWithDynamicInputs.h"
+#include "AssetEditorMode/PCGAssetEdMode.h"
 #include "Metadata/PCGDefaultValueInterface.h"
 
 #include "Nodes/PCGEditorGraphNodeBase.h"
@@ -48,6 +51,11 @@ namespace PCGEditorGraphNode
 
 void SPCGEditorGraphNode::Construct(const FArguments& InArgs, UPCGEditorGraphNodeBase* InNode)
 {
+	// Change right Margin from 30.0f to 5.0f (For Tool Start button)
+	// The left-over padding is added to the Title Widget to maintain the same width of the node
+	// The final padding is 4.0f + 16.0f (Button size) + 10.0f (Title Padding) = 30.0f 
+	TitleBorderMargin.Right = 4.0f;
+	
 	GraphNode = InNode;
 	PCGEditorGraphNode = InNode;
 
@@ -155,6 +163,63 @@ void SPCGEditorGraphNode::OnRequestPinRename(UEdGraphPin* InPin)
 	}
 }
 
+TSharedRef<SWidget> SPCGEditorGraphNode::CreateNodeToolButtonWidget()
+{
+	const FSlateIcon InteractIcon = FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), PCGEditorStyleConstants::Node_ToolStart);
+	return SNew(SBox)
+		.Padding(0, 0, 0, 0)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SCheckBox)
+			.ToolTipText(LOCTEXT("ViewportInteractButtonTooltip", "Click for viewport interaction"))
+			.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+			.IsFocusable(false)
+			.Padding(0.0f)
+			.IsChecked_Lambda([this]()
+				{
+					if (const UPCGSettings* PCGSettings = PCGEditorGraphNode->GetSettings())
+					{
+						return PCGSettings->IsNodeToolActive() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					}
+					return ECheckBoxState::Unchecked;
+				})
+			.OnCheckStateChanged_Lambda(
+				[this](ECheckBoxState State)
+					{
+						UPCGEditorGraph* const PCGEditorGraph = Cast<UPCGEditorGraph>(PCGEditorGraphNode->GetGraph());
+						if (!PCGEditorGraph)
+						{
+							return;
+						}
+
+						UPCGGraph* const PCGGraph = PCGEditorGraph->GetPCGGraph();
+						if (!PCGGraph)
+						{
+							return;
+						}
+
+						if (const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph->GetEditor().Pin())
+						{
+							if (State == ECheckBoxState::Checked)
+							{
+								PCGEditor->OnNodeToolStarted(PCGEditorGraphNode);
+							}
+							else if (State == ECheckBoxState::Unchecked)
+							{
+								PCGEditor->OnNodeToolEnded(PCGEditorGraphNode);
+							}
+						}
+					})
+
+			[
+				SNew(SImage)
+				.Image(InteractIcon.GetIcon())
+				.DesiredSizeOverride(FVector2D(16, 16))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+		];
+}
+
 void SPCGEditorGraphNode::UpdateGraphNode()
 {
 	SGraphNode::UpdateGraphNode();
@@ -187,22 +252,31 @@ TSharedRef<SWidget> SPCGEditorGraphNode::CreateTitleWidget(TSharedPtr<SNodeTitle
 {
 	// Reimplementation of the SGraphNode::CreateTitleWidget so we can control the style
 	const bool bIsInstanceNode = (PCGEditorGraphNode && PCGEditorGraphNode->GetPCGNode() && PCGEditorGraphNode->GetPCGNode()->IsInstance());
-
-	SAssignNew(InlineEditableText, SInlineEditableTextBlock)
-	.Style(FPCGEditorStyle::Get(), bIsInstanceNode ? "PCG.Node.InstancedNodeTitleInlineEditableText" : "PCG.Node.NodeTitleInlineEditableText")
-	.Text(InNodeTitle.Get(), &SNodeTitle::GetHeadTitle)
-	.OnVerifyTextChanged(this, &SPCGEditorGraphNode::OnVerifyNameTextChanged)
-	.OnTextCommitted(this, &SPCGEditorGraphNode::OnNameTextCommited)
-	.IsReadOnly(this, &SPCGEditorGraphNode::IsNameReadOnly)
-	.IsSelected(this, &SPCGEditorGraphNode::IsSelectedExclusively)
-	.MultiLine(false)
-	.MaximumLength(UPCGEditorGraphNode::MaxNodeNameCharacterCount)
-	.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-	.DelayedLeftClickEntersEditMode(false);
+	
+	TSharedRef<SBox> ReturnWidget = SNew(SBox)
+		.Padding(0, 0, 10.0f, 0)
+		[
+			SAssignNew(InlineEditableText, SInlineEditableTextBlock)
+			.Style(FPCGEditorStyle::Get(), bIsInstanceNode ? "PCG.Node.InstancedNodeTitleInlineEditableText" : "PCG.Node.NodeTitleInlineEditableText")
+			.Text(InNodeTitle.Get(), &SNodeTitle::GetHeadTitle)
+			.OnVerifyTextChanged(this, &SPCGEditorGraphNode::OnVerifyNameTextChanged)
+			.OnTextCommitted(this, &SPCGEditorGraphNode::OnNameTextCommited)
+			.IsReadOnly(this, &SPCGEditorGraphNode::IsNameReadOnly)
+			.IsSelected(this, &SPCGEditorGraphNode::IsSelectedExclusively)
+			.MultiLine(false)
+			.MaximumLength(UPCGEditorGraphNode::MaxNodeNameCharacterCount)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			.DelayedLeftClickEntersEditMode(false)
+		];
 
 	InlineEditableText->SetColorAndOpacity(TAttribute<FLinearColor>::Create(TAttribute<FLinearColor>::FGetter::CreateSP(this, &SPCGEditorGraphNode::GetNodeTitleTextColor)));
 
-	return InlineEditableText.ToSharedRef();
+	return ReturnWidget;
+}
+
+TSharedRef<SWidget> SPCGEditorGraphNode::CreateTitleRightWidget()
+{
+	return PCGEditorGraphNode && PCGEditorGraphNode->IsInteractiveNode() ? CreateNodeToolButtonWidget() : SGraphNode::CreateTitleRightWidget();
 }
 
 TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) const

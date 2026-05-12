@@ -367,13 +367,13 @@ UPVSkeletonEditTool::UPVSkeletonEditTool()
 
 void UPVSkeletonEditTool::Setup()
 {
+	Super::Setup();
+	
 	if (!HasCollection())
 	{
 		GetToolManager()->PostActiveToolShutdownRequest(this, EToolShutdownType::Cancel);
 		return;
 	}
-
-	Super::Setup();
 
 	Selection = MakeUnique<FSkeletonPointsSelection>(&GetCollection());
 
@@ -674,14 +674,14 @@ void UPVSkeletonEditTool::Render(IToolsContextRenderAPI* RenderAPI)
 					DrawColor = FLinearColor::White;
 				}
 
-				PDI->DrawLine(
+				DrawDashedLine(
+					PDI,
 					PreviousPosition,
 					CurrentPosition,
 					DrawColor,
+					1.0f,
 					SDPG_World,
-					2.0f,
-					0.0f,
-					true
+					0.0f
 				);
 			}
 

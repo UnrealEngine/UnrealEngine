@@ -210,6 +210,9 @@ public:
 
 	/** Whether the Inspect feature is active on the node corresponding to this settings. */
 	bool bIsInspecting = false;
+	
+	/** Whether the respective viewport tool (if any) is actively running in the viewport. */
+	bool bNodeToolActive = false;
 #endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (EditCondition = "bDisplayDebuggingProperties && CanBeDisabled()", EditConditionHides, HideEditConditionToggle))
@@ -282,6 +285,11 @@ public:
 	// TODO: check if we need this to be virtual, we don't really need if we're always caching
 	UE_API /*virtual*/ FPCGElementPtr GetElement() const;
 	UE_API virtual UPCGNode* CreateNode() const;
+	
+#if WITH_EDITOR
+	UE_API bool IsNodeToolActive() const { return bNodeToolActive; }
+	UE_API void SetNodeToolActive(bool InActive) { bNodeToolActive = InActive; }
+#endif // WITH_EDITOR
 	
 	/** Return the concatenation of InputPinProperties, ExecutionDependencyPin, and FillOverridableParamsPins */
 	UE_API TArray<FPCGPinProperties> AllInputPinProperties() const;

@@ -115,6 +115,8 @@ public:
 
 	EPCGChangeType UpdateOverrideVisualization(const IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected);
 
+	bool IsInteractiveNode() const;
+
 	/** The settings support default value inline constants. */
 	bool IsSettingsDefaultValuesEnabled() const;
 

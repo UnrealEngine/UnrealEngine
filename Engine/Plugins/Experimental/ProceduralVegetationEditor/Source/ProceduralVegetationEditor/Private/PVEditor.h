@@ -10,7 +10,6 @@
 class SCollectionSpreadSheetWidget;
 class UPCGDefaultExecutionSource;
 class UPCGEditorGraphNodeBase;
-class UPVEditorMode;
 class UProceduralVegetation;
 struct FManagedArrayCollection;
 
@@ -30,8 +29,6 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	// ~Begin FAssetEditorToolkit interface
-	virtual void CreateEditorModeManager() override;
-
 	virtual FText GetToolkitName() const override;
 	virtual FName GetToolkitFName() const override;
 	virtual FText GetBaseToolkitName() const override;
@@ -61,23 +58,21 @@ protected:
 
 	virtual bool CanToggleInspected() const override;
 
-	virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget() override;
+	virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget(int32 Index) override;
+
+	virtual void OnNodeToolStarted(UPCGEditorGraphNodeBase* InteractiveNode) override;
+	virtual void OnNodeToolEnded(UPCGEditorGraphNodeBase* InteractiveNode) override;
 	// ~End FPCGEditor interface
 
 	static TSharedRef<SCollectionSpreadSheetWidget> CreateCollectionSpreadSheetWidget();
 
 private:
-	UPVEditorMode* GetEditorMode() const;
-	UPVEditorMode* GetEditorModeChecked() const;
-
 	FPCGStack GetStackFromPin(const UPCGPin* InPin) const;
 
 	const UPVData* GetDataFromPin(const UPCGPin* InPin);
 
 	void OnGraphExecuted(IPCGBaseSubsystem* InSubsystem, IPCGGraphExecutionSource* InExecutionSource,
 	EPCGGenerationStatus InGenerationStatus);
-
-	void OnNodeInspected(const FPCGStack& InPCGStack);
 
 	void ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode);
 	void OnLockNodeSelection();

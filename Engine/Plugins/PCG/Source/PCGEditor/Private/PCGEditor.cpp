@@ -2,12 +2,16 @@
 
 #include "PCGEditor.h"
 
+#include "AssetEditorMode/PCGAssetEdMode.h"
+#include "AssetEditorMode/PCGAssetEditorToolRegistry.h"
+#include "AssetEditorMode/Tools/PCGAssetEditorInteractiveTool.h"
 #include "PCGComponent.h"
 #include "PCGDefaultExecutionSource.h"
 #include "PCGDefaultWorldObjectExecutionSource.h"
 #include "PCGEdge.h"
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGGraphFactory.h"
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
@@ -52,10 +56,14 @@
 #include "Widgets/SPCGEditorGraphTitleBar.h"
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 
+#include "AdvancedPreviewScene.h"
 #include "AssetDefinition.h"
+#include "AssetEditorModeManager.h"
 #include "AssetToolsModule.h"
+#include "ContextObjectStore.h"
 #include "EdGraphUtilities.h"
 #include "EditorAssetLibrary.h"
+#include "EditorModeManager.h"
 #include "GraphEditorActions.h"
 #include "IAssetTools.h"
 #include "LevelEditor.h"
@@ -71,6 +79,8 @@
 #include "UnrealEdGlobals.h"
 #include "Algo/AnyOf.h"
 #include "Algo/TopologicalSort.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+
 #include "Editor/UnrealEdEngine.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -229,6 +239,11 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 		// In case the editor is opened while in PIE, we should try setting up callbacks for the PIE world.
 		RegisterDelegatesForWorld(GEditor->PlayWorld.Get());
 	}
+	
+	DocumentManager = MakeShared<FDocumentTracker>(PCGEditorTabs::GraphEditorID);
+
+	const FName PCGGraphEditorAppName = FName(TEXT("PCGEditorApp"));
+	InitAssetEditor(InMode, InToolkitHost, PCGGraphEditorAppName, FTabManager::FLayout::NullLayout, /*bCreateDefaultStandaloneMenu=*/ true, /*bCreateDefaultToolbar=*/ true, InObjectToEdit);
 
 	// Clear inspection flag on all nodes.
 	for (UEdGraphNode* EdGraphNode : GetMainEditorGraph()->Nodes)
@@ -238,12 +253,7 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 			PCGEditorGraphNode->SetInspected(false);
 		}
 	}
-
-	DocumentManager = MakeShared<FDocumentTracker>(PCGEditorTabs::GraphEditorID);
-
-	const FName PCGGraphEditorAppName = FName(TEXT("PCGEditorApp"));
-	InitAssetEditor(InMode, InToolkitHost, PCGGraphEditorAppName, FTabManager::FLayout::NullLayout, /*bCreateDefaultStandaloneMenu=*/ true, /*bCreateDefaultToolbar=*/ true, InObjectToEdit);
-
+	
 	TSharedPtr<FPCGEditor> ThisPtr = SharedThis<FPCGEditor>(this);
 	DocumentManager->Initialize(AsShared());
 	TSharedPtr<FDocumentTabFactory> DocumentTabFactoryPtr = MakeShareable(new FPCGGraphEditorDocumentTabFactory(ThisPtr,
@@ -285,6 +295,18 @@ UPCGEditorGraph* FPCGEditor::GetFocusedEditorGraph() const
 {
 	UPCGGraph* FocusedGraph = GetFocusedGraph();
 	return FocusedGraph ? FocusedGraph->PCGEditorGraph.Get() : GetMainEditorGraph();
+}
+
+UPCGAssetEditorMode* FPCGEditor::GetAssetEditorMode(int32 Index) const
+{
+	if (Index >= 0 && Index < PCGEditorTabs::NumViewportTabs && ViewportModeManagers[Index].IsValid())
+	{
+		return Cast<UPCGAssetEditorMode>(ViewportModeManagers[Index]->GetActiveScriptableMode(UPCGAssetEditorMode::EM_PCGAssetEditorModeId));
+	}
+	else
+	{
+		return nullptr;
+	}
 }
 
 void FPCGEditor::NavigateTab(FDocumentTracker::EOpenDocumentCause InCause)
@@ -2316,7 +2338,7 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 	TArray<UPCGEditorGraphNodeBase*, TInlineAllocator<4>> InspectedNodesBefore;
 	for (TSharedPtr<SPCGEditorGraphAttributeListView> AttributeListView : AttributesWidgets)
 	{
-		if (AttributeListView.IsValid())
+		if (AttributeListView.IsValid() && AttributeListView->GetNodeBeingInspected())
 		{
 			InspectedNodesBefore.Add(AttributeListView->GetNodeBeingInspected());
 		}
@@ -2324,14 +2346,18 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 
 	bool bIsInspecting = false;
 
+	const auto FindInspectedNodePredicate = [PCGNode](const UPCGEditorGraphNodeBase* InNode) { return InNode && InNode->GetPCGNode() == PCGNode; };
+
 	// If the selected node was previously inspected, stop inspecting it, and unselect it from the attribute list views
-	if (InspectedNodesBefore.Contains(InspectedNode))
+	if (InspectedNodesBefore.ContainsByPredicate(FindInspectedNodePredicate))
 	{
 		InspectedNode->SetInspected(false);
 
 		for (TSharedPtr<SPCGEditorGraphAttributeListView> AttributeListView : AttributesWidgets)
 		{
-			if (AttributeListView.IsValid() && AttributeListView->GetNodeBeingInspected() == InspectedNode)
+			if (AttributeListView.IsValid() &&
+				AttributeListView->GetNodeBeingInspected() &&
+				AttributeListView->GetNodeBeingInspected()->GetPCGNode() == PCGNode)
 			{
 				AttributeListView->SetNodeBeingInspected(nullptr);
 			}
@@ -2373,7 +2399,13 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 
 		for (UPCGEditorGraphNodeBase* BeforeNode : InspectedNodesBefore)
 		{
-			if (!InspectedNodesAfter.Contains(BeforeNode) && BeforeNode)
+			if (BeforeNode &&
+				!InspectedNodesAfter.ContainsByPredicate(
+					[&BeforeNode](const UPCGEditorGraphNodeBase* AfterNode)
+						{
+							return BeforeNode ? BeforeNode->GetPCGNode() == AfterNode->GetPCGNode() : false;
+						}
+				))
 			{
 				BeforeNode->SetInspected(false);
 			}
@@ -4037,9 +4069,44 @@ bool FPCGEditor::AutoLayoutFullGraph()
 	return bNodeMovementOccurred;
 }
 
-TSharedRef<SPCGEditorViewport> FPCGEditor::CreateViewportWidget()
+void FPCGEditor::CreateEditorModeManager()
 {
-	return SNew(SPCGEditorViewport);
+	// Create a shared FAssetEditorModeManager for viewport 0.
+	// ViewportModeManagers[0] and the toolkit's EditorModeManager share ownership of the same object.
+	TSharedPtr<FAssetEditorModeManager> NewManager = MakeShared<FAssetEditorModeManager>();
+	ViewportModeManagers[0] = NewManager;
+	EditorModeManager = NewManager;
+}
+
+TSharedRef<SPCGEditorViewport> FPCGEditor::CreateViewportWidget(int32 Index)
+{
+	// Viewport 0's manager is always pre-created by CreateEditorModeManager().
+	// Viewports 1-3 get their own managers created on demand here.
+	if (!ViewportModeManagers[Index].IsValid())
+	{
+		ViewportModeManagers[Index] = MakeShared<FAssetEditorModeManager>();
+		ViewportModeManagers[Index]->SetToolkitHost(ToolkitHost.Pin().ToSharedRef());
+	}
+
+	FAssetEditorModeManager* ModeManager = ViewportModeManagers[Index].Get();
+	TSharedRef<SPCGEditorViewport> Viewport = SNew(SPCGEditorViewport).ModeTools(ModeManager);
+	ModeManager->SetSupportsViewportITF(true);
+	ModeManager->SetPreviewScene(Viewport->GetAdvancedPreviewScene());
+	ModeManager->ActivateMode(UPCGAssetEditorMode::EM_PCGAssetEditorModeId);
+	
+	const TSharedPtr<FPCGEditor> ThisPtr = SharedThis<FPCGEditor>(this);
+	if (UPCGAssetEditorMode* const PCGAssetEditorMode = GetAssetEditorMode(Index))
+	{
+		PCGAssetEditorMode->SetPCGEditor(ThisPtr);
+	}
+
+	return Viewport;
+}
+
+FAssetEditorModeManager* FPCGEditor::GetViewportModeManager(int32 Index) const
+{
+	check(Index >= 0 && Index < PCGEditorTabs::NumViewportTabs);
+	return ViewportModeManagers[Index].Get();
 }
 
 TSharedRef<SPCGEditorViewport> FPCGEditor::GetOrCreateViewportWidget(int32 Index)
@@ -4048,7 +4115,7 @@ TSharedRef<SPCGEditorViewport> FPCGEditor::GetOrCreateViewportWidget(int32 Index
 
 	if (!ViewportWidgets[Index].IsValid())
 	{
-		ViewportWidgets[Index] = CreateViewportWidget();
+		ViewportWidgets[Index] = CreateViewportWidget(Index);
 	}
 
 	return ViewportWidgets[Index].ToSharedRef();
@@ -4150,6 +4217,114 @@ void FPCGEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelection)
 	UPCGEditorGraphNode* SelectedNode = (NewSelection.Num() == 1) ? Cast<UPCGEditorGraphNode>(*NewSelection.CreateConstIterator()) : nullptr;
 	UPCGNode* PCGNode = SelectedNode ? SelectedNode->GetPCGNode() : nullptr;
 	SetSourceEditorTargetObject(PCGNode ? PCGNode->GetSettings() : nullptr);
+}
+
+void FPCGEditor::OnNodeToolStarted(UPCGEditorGraphNodeBase* InteractiveNode)
+{
+	if (!InteractiveNode)
+	{
+		return;
+	}
+	
+	const UPCGNode* PCGNode = InteractiveNode->GetPCGNode();
+	if (!ensure(PCGNode))
+	{
+		return;
+	}
+	
+	UPCGSettings* NodeSettings = PCGNode->GetSettings();
+	if (!ensure(NodeSettings))
+	{
+		return;
+	}
+	
+	if (NodeSettings->IsNodeToolActive())
+	{
+		// Already active tool. Nothing to do
+		return;
+	}
+	
+	// Select the Interactive Node
+	const TSharedPtr<SGraphEditor> GraphWidget = GetFocusedGraphEditorWidget();
+	check(GraphWidget.IsValid());
+	GraphWidget->ClearSelectionSet();
+	GraphWidget->SetNodeSelection(InteractiveNode, /*bSelect=*/true);
+
+	// Start inspecting the Interactive Node
+	if (!InteractiveNode->GetInspected() && CanToggleInspected())
+	{
+		OnToggleInspected();
+	}
+
+	ActiveToolViewportIndex = 0;
+	for (int32 Index = 0; Index < PCGEditorTabs::NumAttributeTabs; ++Index)
+	{
+		// If not yet created do that now
+		if (!AttributesWidgets[Index].IsValid())
+		{
+			GetOrCreateAttributesWidget(Index);
+			check(AttributesWidgets[Index].IsValid());
+		}
+
+		if (!AttributesWidgets[Index]->IsLocked())
+		{
+			ActiveToolViewportIndex = Index;
+			break;
+		}
+	}
+
+	const UPCGAssetEditorMode* PCGAssetEditorMode = GetAssetEditorMode(ActiveToolViewportIndex);
+	if (!PCGAssetEditorMode)
+	{
+		return;
+	}
+
+	NodeSettings->SetNodeToolActive(true);
+	
+	if (const TSubclassOf<UPCGAssetEditorInteractiveTool>* ToolClass = FPCGAssetEditorToolRegistry::Get().FindToolForSettings(NodeSettings->GetClass()))
+	{
+		if (UEditorInteractiveToolsContext* ToolsContext = PCGAssetEditorMode->GetInteractiveToolsContext())
+		{
+			if (const auto SourceBeingInspected = GetPCGSourceBeingInspected())
+			{
+				UPCGNodeToolContext* ToolContext = NewObject<UPCGNodeToolContext>(ToolsContext->ContextObjectStore);
+
+				ToolContext->NodeSettings = NodeSettings;
+				ToolContext->ExecutionSourceObject = Cast<UObject>(SourceBeingInspected);
+				ToolContext->GraphInstance = SourceBeingInspected->GetExecutionState().GetGraphInstance();
+				ToolsContext->ContextObjectStore->AddContextObject(ToolContext);
+
+				ToolsContext->StartTool((*ToolClass)->GetName());
+			}
+		}
+	}
+}
+
+void FPCGEditor::OnNodeToolEnded(UPCGEditorGraphNodeBase* InteractiveNode)
+{
+	if (InteractiveNode)
+	{
+		if (UPCGSettings* NodeSettings = InteractiveNode->GetSettings())
+		{
+			NodeSettings->SetNodeToolActive(false);
+		}
+	}
+
+	if (ActiveToolViewportIndex != INDEX_NONE)
+	{
+		if (const UPCGAssetEditorMode* AssetEdMode = GetAssetEditorMode(ActiveToolViewportIndex))
+		{
+			if (UEditorInteractiveToolsContext* ToolsContext = AssetEdMode->GetInteractiveToolsContext())
+			{
+				if (ToolsContext->HasActiveTool())
+				{
+					ToolsContext->EndTool(EToolShutdownType::Accept);
+				}
+				ToolsContext->ContextObjectStore->RemoveContextObjectsOfType(UPCGNodeToolContext::StaticClass());
+			}
+		}
+		ActiveToolViewportIndex = INDEX_NONE;
+	}
 }
 
 void FPCGEditor::OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged)
