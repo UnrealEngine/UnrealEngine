@@ -4238,8 +4238,8 @@ namespace UE::AnimDatabase::Math
 		{
 			for (int64 DimIdx = 0; DimIdx < DimNum; DimIdx++)
 			{
-				InOutData[FrameIdx][DimIdx] = FMath::Clamp(
-					InOutData[FrameIdx][DimIdx],
+				InOutData[SampleIdx][DimIdx] = FMath::Clamp(
+					InOutData[SampleIdx][DimIdx],
 					(Min[DimIdx] - Mean[DimIdx]) / FMath::Max(Std, UE_SMALL_NUMBER),
 					(Max[DimIdx] - Mean[DimIdx]) / FMath::Max(Std, UE_SMALL_NUMBER));
 			}
