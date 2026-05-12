@@ -1209,15 +1209,17 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 						// All object nodes are created...
 						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 						{
-							if (NodePtr.IsValid())
+							if (!NodePtr.IsValid())
 							{
-								// ...Now we can resolve pointers to class and outer objects.
-								NodePtr->SetClass(GetObjectNode(NodePtr->GetClassId()));
-								NodePtr->SetOuter(GetObjectNode(NodePtr->GetOuterId()));
-
-								// Also add the valid pointers to the tree view's list of nodes.
-								TableRowNodes.Add(NodePtr);
+								continue;
 							}
+
+							// ...Now we can resolve pointers to class and outer objects.
+							NodePtr->SetClass(GetObjectNode(NodePtr->GetClassId()));
+							NodePtr->SetOuter(GetObjectNode(NodePtr->GetOuterId()));
+
+							// Also add the valid pointers to the tree view's list of nodes.
+							TableRowNodes.Add(NodePtr);
 						}
 					}
 
@@ -1227,11 +1229,13 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 						// The outer objects are set...
 						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 						{
-							if (NodePtr.IsValid())
+							if (!NodePtr.IsValid())
 							{
-								// ...Now we can init the object paths.
-								NodePtr->InitObjectPath();
+								continue;
 							}
+
+							// ...Now we can init the object paths.
+							NodePtr->InitObjectPath();
 						}
 					}
 
@@ -1245,23 +1249,43 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 							for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 							{
-								if (NodePtr.IsValid())
+								if (!NodePtr.IsValid())
 								{
-									NodePtr->ConvertObjectPath(AssetInfoProvider);
+									continue;
+								}
 
-									if (NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0)
+								NodePtr->ConvertObjectPath(AssetInfoProvider);
+
+								if (NodePtr->GetEstimatedMemorySize() == 0 &&
+									NodePtr->GetTotalEstimatedMemorySize() == 0)
+								{
+									continue;
+								}
+
+								if (bHasTotalEstimatedMemory)
+								{
+									TSharedPtr<FObjectNode> Outer = NodePtr->GetOuter();
+									const bool bIsPackage = !Outer.IsValid();
+									if (bIsPackage)
 									{
-										FAssetData Data;
-										{
-											TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_GetAssetData);
-											AssetInfoProvider->GetAssetData(*NodePtr, Data);
-										}
-										if (Data.IsValid() && !Data.PackageName.IsNone())
-										{
-											PackageNamesSet.Add(Data.PackageName);
-											NodePtr->SetMatchedAsset(MoveTemp(Data));
-										}
+										continue;
 									}
+									const bool bIsSubObject = Outer.IsValid() && Outer->GetOuter().IsValid();
+									if (bIsSubObject)
+									{
+										continue;
+									}
+								}
+
+								FAssetData Data;
+								{
+									TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_GetAssetData);
+									AssetInfoProvider->GetAssetData(*NodePtr, Data);
+								}
+								if (Data.IsValid() && !Data.PackageName.IsNone())
+								{
+									PackageNamesSet.Add(Data.PackageName);
+									NodePtr->SetMatchedAsset(MoveTemp(Data));
 								}
 							}
 						}
@@ -1280,11 +1304,36 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 							for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 							{
-								if (NodePtr.IsValid() &&
-								(NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0) &&
-									!NodePtr->GetMatchedAsset().PackageName.IsNone())
+								if (!NodePtr.IsValid())
 								{
-									TSharedRef<FActorSet>* ActorSet = NameToActorMap.Find(NodePtr->GetMatchedAsset().PackageName);
+									continue;
+								}
+
+								if (NodePtr->GetEstimatedMemorySize() == 0 &&
+									NodePtr->GetTotalEstimatedMemorySize() == 0)
+								{
+									continue;
+								}
+
+								if (bHasTotalEstimatedMemory)
+								{
+									TSharedPtr<FObjectNode> Outer = NodePtr->GetOuter();
+									const bool bIsPackage = !Outer.IsValid();
+									if (bIsPackage)
+									{
+										continue;
+									}
+									const bool bIsSubObject = Outer.IsValid() && Outer->GetOuter().IsValid();
+									if (bIsSubObject)
+									{
+										continue;
+									}
+								}
+
+								const FAssetData& MatchedAsset = NodePtr->GetMatchedAsset();
+								if (!MatchedAsset.PackageName.IsNone())
+								{
+									TSharedRef<FActorSet>* ActorSet = NameToActorMap.Find(MatchedAsset.PackageName);
 									if (ActorSet)
 									{
 										NodePtr->SetMatchedActors(*ActorSet);
@@ -1292,41 +1341,52 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 								}
 							}
 						}
-			
-						if (GMaskAssetNames && bIsSimplifiedMode)
+
+						if (bIsSimplifiedMode && GMaskAssetNames)
 						{
 							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_UpdateIdentity);
 
 							for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 							{
-								if (NodePtr.IsValid()
-									&& !NodePtr->IsField()
-									&& !NodePtr->IsStruct()
-									&& !NodePtr->IsClass()
-									&& !NodePtr->IsFunction())
+								if (!NodePtr.IsValid())
 								{
-									if (NodePtr->GetMatchedAsset().IsValid())
-									{
-										NodePtr->SetIdentityMasked(AssetInfoProvider->ShouldMaskAssetIdentity(NodePtr->GetMatchedAsset()));
-									}
-									else
-									{
-										NodePtr->SetIdentityMasked(true);
-									}
+									continue;
+								}
+
+								// Excludes Field objects. Implicitly excludes also Struct, Class and Function objects.
+								if (NodePtr->IsField())
+								{
+									continue;
+								}
+
+								const FAssetData& MatchedAsset = NodePtr->GetMatchedAsset();
+								if (MatchedAsset.IsValid())
+								{
+									NodePtr->SetIdentityMasked(AssetInfoProvider->ShouldMaskAssetIdentity(MatchedAsset));
+								}
+								else
+								{
+									NodePtr->SetIdentityMasked(true);
 								}
 							}
 						}
-					}
 
-					if (bIsSimplifiedMode && AssetInfoProvider.IsValid())
-					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_SetOwnedByCurrentProject);
-						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+						if (bIsSimplifiedMode)
 						{
-							if (NodePtr.IsValid()
-								&& NodePtr->GetMatchedAsset().IsValid())
+							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_SetOwnedByCurrentProject);
+
+							for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 							{
-								NodePtr->SetOwnedByCurrentProject(AssetInfoProvider->IsAssetOwnedByCurrentProject(NodePtr->GetMatchedAsset()));
+								if (!NodePtr.IsValid())
+								{
+									continue;
+								}
+
+								const FAssetData& MatchedAsset = NodePtr->GetMatchedAsset();
+								if (MatchedAsset.IsValid())
+								{
+									NodePtr->SetOwnedByCurrentProject(AssetInfoProvider->IsAssetOwnedByCurrentProject(MatchedAsset));
+								}
 							}
 						}
 					}
