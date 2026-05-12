@@ -29,6 +29,8 @@ public:
 	// Morph Target Editing commands
 	TSharedPtr<FUICommandInfo> NewMorphTarget;
 
+	TSharedPtr<FUICommandInfo> AddMissingMorphTargetsFromSkeletalMesh;
+
 	TSharedPtr<FUICommandInfo> MirrorSelectedMorphTarget;
 	
 	TSharedPtr<FUICommandInfo> MirrorEditingMorphTarget;

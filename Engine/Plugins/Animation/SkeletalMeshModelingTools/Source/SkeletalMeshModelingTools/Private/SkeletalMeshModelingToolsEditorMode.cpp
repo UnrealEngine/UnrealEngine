@@ -688,6 +688,12 @@ FName USkeletalMeshModelingToolsEditorMode::AddMorphTarget(FName InName)
 	return NewMorphTarget;
 }
 
+TArray<FName> USkeletalMeshModelingToolsEditorMode::AddMorphTargetsIfMissing(const TArray<FName>& Names)
+{
+	FToolReactivateScope ReactivateScope(this);
+	return GetCurrentEditingCache()->AddMorphTargetsIfMissing(Names);
+}
+
 FName USkeletalMeshModelingToolsEditorMode::RenameMorphTarget(FName OldName, FName NewName)
 {
 	FToolReactivateScope ReactivateScope(this);

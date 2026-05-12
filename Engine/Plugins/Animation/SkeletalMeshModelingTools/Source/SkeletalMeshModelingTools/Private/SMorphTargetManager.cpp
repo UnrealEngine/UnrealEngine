@@ -11,6 +11,9 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SLayeredImage.h"
+#include "Animation/MorphTarget.h"
+#include "Engine/SkeletalMesh.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -398,6 +401,7 @@ void SMorphTargetManager::BindCommands()
 
 	CommandList = MakeShared<FUICommandList>(); 
 	CommandList->MapAction(Commands.NewMorphTarget, FSimpleDelegate::CreateSP(this, &SMorphTargetManager::AddMorphTarget) );
+	CommandList->MapAction(Commands.AddMissingMorphTargetsFromSkeletalMesh, FExecuteAction::CreateSP(this, &SMorphTargetManager::OpenAddMissingMorphTargetsDialog));
 	CommandList->MapAction(
 		GenericCommands.Rename,
 		FExecuteAction::CreateSP(this, &SMorphTargetManager::RenameSelectedMorphTarget), 
@@ -549,6 +553,7 @@ TSharedRef<SWidget> SMorphTargetManager::CreateNewMenuWidget()
 	
 	MenuBuilder.BeginSection("NewMorphTarget", LOCTEXT("AddNewMorphTargetOperations", "Morph Targets"));
 	MenuBuilder.AddMenuEntry(Commands.NewMorphTarget);
+	MenuBuilder.AddMenuEntry(Commands.AddMissingMorphTargetsFromSkeletalMesh);
 	MenuBuilder.EndSection();
 		
 	return MenuBuilder.MakeWidget();
@@ -795,6 +800,128 @@ void SMorphTargetManager::AddMorphTarget()
 	Pending.ToSelect   = { NewMorphTarget };
 	Pending.ToScrollTo = NewMorphTarget;
 	Pending.ToRename   = NewMorphTarget;
+}
+
+void SMorphTargetManager::OpenAddMissingMorphTargetsDialog()
+{
+	TStrongObjectPtr<UMorphTargetManagerAddMissingMorphsSetting> Settings(NewObject<UMorphTargetManagerAddMissingMorphsSetting>());
+
+	TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(LOCTEXT("AddMissingMorphTargetsTitle", "Add Empty Morph Targets From Template"))
+		.ClientSize(FVector2D(440.f, 200.f))
+		.SupportsMaximize(false)
+		.SupportsMinimize(false);
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.bShowOptions = false;
+	DetailsViewArgs.bAllowSearch = false;
+	const TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	DetailsView->SetObject(Settings.Get());
+
+	bool bConfirmed = false;
+	TWeakPtr<SWindow> WeakWindow = Window;
+	Window->SetContent(
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		.Padding(4.f)
+		[
+			DetailsView
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Right)
+		.Padding(3.f)
+		[
+			SNew(SUniformGridPanel)
+			.SlotPadding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
+			.MinDesiredSlotWidth(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotWidth"))
+			.MinDesiredSlotHeight(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotHeight"))
+			+ SUniformGridPanel::Slot(0, 0)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
+				.Text(LOCTEXT("AddMissingOK", "OK"))
+				.OnClicked_Lambda([WeakWindow, &bConfirmed]()
+				{
+					bConfirmed = true;
+					if (TSharedPtr<SWindow> Pinned = WeakWindow.Pin())
+					{
+						Pinned->RequestDestroyWindow();
+					}
+					return FReply::Handled();
+				})
+			]
+			+ SUniformGridPanel::Slot(1, 0)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
+				.Text(LOCTEXT("AddMissingCancel", "Cancel"))
+				.OnClicked_Lambda([WeakWindow]()
+				{
+					if (TSharedPtr<SWindow> Pinned = WeakWindow.Pin())
+					{
+						Pinned->RequestDestroyWindow();
+					}
+					return FReply::Handled();
+				})
+			]
+		]);
+
+	FSlateApplication::Get().AddModalWindow(Window, AsShared());
+
+	if (!bConfirmed)
+	{
+		return;
+	}
+	USkeletalMesh* Source = Settings->SourceSkeletalMesh;
+	if (!Source)
+	{
+		return;
+	}
+
+	AddMissingMorphTargetsFromSkeletalMesh(Source);
+}
+
+void SMorphTargetManager::AddMissingMorphTargetsFromSkeletalMesh(USkeletalMesh* SourceMesh)
+{
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource || !SourceMesh)
+	{
+		return;
+	}
+
+	const TArray<TObjectPtr<UMorphTarget>>& SourceMorphs = SourceMesh->GetMorphTargets();
+	TArray<FName> SourceNames;
+	SourceNames.Reserve(SourceMorphs.Num());
+	for (const TObjectPtr<UMorphTarget>& Morph : SourceMorphs)
+	{
+		if (Morph)
+		{
+			SourceNames.Add(Morph->GetFName());
+		}
+	}
+	if (SourceNames.IsEmpty())
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("AddMissingMorphTargets", "Add Empty Morph Targets From Template"));
+	const TArray<FName> Created = DataSource->AddMorphTargetsIfMissing(SourceNames);
+	if (Created.IsEmpty())
+	{
+		return;
+	}
+
+	Pending.ToSelect = TSet<FName>(Created);
+	Pending.ToScrollTo = Created[0];
 }
 
 void SMorphTargetManager::OnDoubleClickMorphTarget(FMorphTargetInfoPtr Item)

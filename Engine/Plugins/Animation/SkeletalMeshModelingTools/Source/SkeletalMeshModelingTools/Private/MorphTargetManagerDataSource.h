@@ -29,6 +29,7 @@ public:
 	virtual void  SetEditingMorphTarget(FName MorphTarget) = 0;
 
 	virtual FName         AddMorphTarget(FName InName) = 0;
+	virtual TArray<FName> AddMorphTargetsIfMissing(const TArray<FName>& Names) = 0;
 	virtual FName         RenameMorphTarget(FName OldName, FName NewName) = 0;
 	virtual void          RemoveMorphTargets(const TArray<FName>& Names) = 0;
 	virtual TArray<FName> DuplicateMorphTargets(const TArray<FName>& Names) = 0;

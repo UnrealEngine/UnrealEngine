@@ -13,6 +13,8 @@ void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 	UI_COMMAND(ToggleEditingToolsMode, "Enable Editing Tools", "Toggles editing tools on or off.", EUserInterfaceActionType::ToggleButton, FInputChord());
 	
 	UI_COMMAND(NewMorphTarget, "New Morph Target", "Add a new Morph Target.", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(AddMissingMorphTargetsFromSkeletalMesh, "Add Empty Morph Targets From Template...", "Pick a template Skeletal Mesh and add empty Morph Targets here for every name that exists on the template but not on the current mesh. Only Morph Target names are read; no delta data is transferred.", EUserInterfaceActionType::Button, FInputChord());
 	
 	UI_COMMAND(MirrorSelectedMorphTarget, "Mirror Selected Morph Targets", "Mirror each selected Morph Target", EUserInterfaceActionType::Button, FInputChord());
 	
