@@ -147,7 +147,6 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 
 	FRigUnit_SpawnDynamicsChains()
 	{
-		RootBones.Add(FRigElementKey(TEXT(""), ERigElementType::Bone));
 		ParticleProperties.GravityMultiplier = 0.0f;
 	}
 

@@ -777,10 +777,10 @@ struct FRigUnit_HierarchyGetDynamicsParticleCollideWithColliders : public FRigUn
 };
 
 //======================================================================================================================
-// Queues a force on a Dynamics particle for the next simulation step. Multiple calls within the
-// same frame accumulate. Forces queued during a pass-through frame (the next StepDynamicsSolver
-// has Alpha <= 0) are discarded. Particles have no orientation, so there is no torque or
-// location-offset variant.
+// Specifies a force on a Dynamics particle to be applied on the next simulation step. Multiple
+// calls within the same frame accumulate. Forces queued during a pass-through frame (the next
+// StepDynamicsSolver has Alpha <= 0) are discarded. Particles have no orientation, so there is no
+// torque or location-offset variant.
 USTRUCT(meta = (DisplayName = "Add Dynamics Particle Force", Keywords = "Force,Impulse,Acceleration,Velocity", Varying))
 struct FRigUnit_HierarchyAddDynamicsParticleForce : public FRigUnit_DynamicsBaseMutable
 {
