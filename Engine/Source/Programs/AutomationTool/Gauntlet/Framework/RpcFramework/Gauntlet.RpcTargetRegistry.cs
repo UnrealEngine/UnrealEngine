@@ -29,6 +29,12 @@ namespace Gauntlet
 		/// If this is true, we know the target is capable of sending messages to us and has available RPCs and we no longer need to manually poll those processes for messages.
 		/// </summary>
 		public bool HasSentMessage = false;
+
+		/// <summary>
+		/// Returns true if a valid numeric IP address has been set or a valid IP has been received from the game via /updateip.
+		/// Returns false if the address is still a hostname or placeholder, which prevents RPC routing.
+		/// </summary>
+		public bool HasValidIpAddress => IPAddress.TryParse(IpAddress, out _);
 		public bool IsDeferStart = false;
 		protected bool bIsInvalidated = false;
 		public ConcurrentQueue<GauntletIncomingRpcMessage> IncomingMessageQueue = new ();
@@ -618,24 +624,24 @@ namespace Gauntlet
 			}
 
 			// see if ip was overridden on command line
-			string RequestedServerIP = Globals.Params.ParseValue("serverip", "");
-			string RequestedClientIP = Globals.Params.ParseValue("clientip", "");
-			string ServerIP = string.IsNullOrEmpty(RequestedServerIP) ? LocalAddress.ToString() : RequestedServerIP;
-			string ClientIP = string.IsNullOrEmpty(RequestedClientIP) ? LocalAddress.ToString() : RequestedClientIP;
+			string RequestedServerIp = Globals.Params.ParseValue("serverip", "");
+			string RequestedClientIp = Globals.Params.ParseValue("clientip", "");
+			string ServerIp = string.IsNullOrEmpty(RequestedServerIp) ? LocalAddress.ToString() : RequestedServerIp;
+			string ClientIp = string.IsNullOrEmpty(RequestedClientIp) ? LocalAddress.ToString() : RequestedClientIp;
 
 			// Do we need to bind to a specific IP?
-			if (TestRole.Type.IsServer() && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedServerIP)))
+			if (TestRole.Type.IsServer() && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedServerIp)))
 			{
-				ProcessUri = ServerIP;
+				ProcessUri = ServerIp;
 			}
 
 			// client too, but only desktop platforms
-			if (TestRole.Type.IsClient() && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedClientIP)))
+			if (TestRole.Type.IsClient() && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedClientIp)))
 			{
 				string Platform = BuildHostPlatform.Current.Platform.ToString();
 				if (Platform == "Win64" || Platform == "Mac")
 				{
-					ProcessUri = ClientIP;
+					ProcessUri = ClientIp;
 				}
 			}
 
