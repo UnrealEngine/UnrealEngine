@@ -260,6 +260,15 @@ bool UWorldFolders::AddFolder(const FFolder& InFolder)
 			
 			return bAdded;
 		}
+		// The FFolder key (RootObject + Path) is stable across a load/unload of the underlying UActorFolder UObject, e.g. when a Level Instance 
+		// is edited, the editable inner level is unloaded and reloaded, replacing each UActorFolder with a new UObject that has the
+		// same GUID and label. TEDS Compat drops the row when the old UObject is GC'd, but the FoldersProperties entry is keyed on FFolder and 
+		// survives, so the rebroadcast hits the FoldersProperties.Contains() guard and the new UObject never makes it into TEDS. 
+		// Detect that, and re-register only the TEDS row without touching the rest of the folder state.
+		else if (InFolder.GetActorFolder() && UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+		{
+			UE::Editor::DataStorage::ActorFolders::RegisterFolderInTeds(DataStorage, InFolder, GetWorld());
+		}
 	}
 
 	return false;
