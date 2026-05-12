@@ -23,13 +23,14 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VTask);
 TGlobalHeapPtr<VEmergentType> VTask::EmergentType;
 
-VTask::VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
+VTask::VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame)
 	: VValueObject(Context, TaskEmergentType)
 	, TIntrusiveTree(Context, Parent, EWriteMode::Transactional)
 	, ResumeSlot(Context, nullptr)
 	, YieldPC(YieldPC)
 	, YieldFrame(Context, YieldFrame)
 	, YieldTask(Context, YieldTask)
+	, RootFrame(Context, InRootFrame)
 {
 }
 
@@ -430,6 +431,7 @@ void VTask::VisitReferencesImpl(TVisitor& Visitor)
 
 	Visitor.Visit(ResumeFrame, TEXT("ResumeFrame"));
 	Visitor.Visit(ResumeSlot, TEXT("ResumeSlot"));
+	Visitor.Visit(RootFrame, TEXT("RootFrame"));
 
 	Visitor.Visit(YieldFrame, TEXT("YieldFrame"));
 	Visitor.Visit(YieldTask, TEXT("YieldTask"));

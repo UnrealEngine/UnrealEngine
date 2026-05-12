@@ -142,6 +142,7 @@ protected:
 	friend class FHeap; // FHeap should try to use FContext API whenever possible, but sometimes it isn't practical.
 	friend struct FIOContext;
 	friend struct FStoppedWorld;
+	friend struct FSamplingProfiler;
 
 	FContext(FContextImpl* Impl, EIsInHandshake IsInHandshake)
 	{
@@ -728,6 +729,7 @@ private:
 
 protected:
 	friend struct FContextImpl;
+	friend struct FSamplingProfiler;
 
 	FRunningContext(FContextImpl* Impl, EIsInHandshake IsInHandshake)
 		: FAccessContext(Impl, IsInHandshake)

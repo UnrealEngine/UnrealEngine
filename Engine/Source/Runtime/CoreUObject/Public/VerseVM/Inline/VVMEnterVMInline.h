@@ -13,7 +13,6 @@
 #include "VerseVM/VVMFloatStateSaveRestore.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMLog.h"
-#include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMTask.h"
 
 namespace Verse
@@ -63,11 +62,6 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	if (bTopLevel)
 	{
 		Impl->StartComputationWatchdog();
-		if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
-		{
-			Sampler->SetMutatorContext(this);
-			Sampler->Start();
-		}
 	}
 
 	auto SetupAndRun = [&]() {
@@ -138,11 +132,6 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	if (bTopLevel)
 	{
 		Impl->PauseComputationWatchdog();
-		if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
-		{
-			Sampler->Pause();
-			Sampler->SetMutatorContext(nullptr);
-		}
 	}
 }
 

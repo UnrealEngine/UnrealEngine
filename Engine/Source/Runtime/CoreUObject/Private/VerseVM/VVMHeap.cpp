@@ -327,15 +327,6 @@ void FHeap::RunPreMarking(FIOContext Context)
 	V_DIE_UNLESS(State == EState::Marking);
 
 	MarkRoots(Context);
-	if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
-	{
-		if (SamplingProfiler->ProcessingMutex.TryLock())
-		{
-			TArray<FSampledFrame> Samples = MoveTemp(SamplingProfiler->Samples);
-			SamplingProfiler->ProcessSamples(Samples);
-			SamplingProfiler->ProcessingMutex.Unlock();
-		}
-	}
 }
 
 void FHeap::RunPostMarking(FIOContext Context)
