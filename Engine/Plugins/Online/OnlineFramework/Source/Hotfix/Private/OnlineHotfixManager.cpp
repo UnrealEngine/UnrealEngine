@@ -1028,17 +1028,25 @@ void UOnlineHotfixManager::FinalizeHotfixProcess(EHotfixResult HotfixResult)
 
 	ConfigureHotfixOnLoad();
 
-	if (HotfixResult != EHotfixResult::Failed && HotfixResult != EHotfixResult::SuccessNoChange)
+	if (HotfixResult != EHotfixResult::Failed)
 	{
 		if (IsHotfixOnLoadEnabled())
 		{
+			// Always parse asset hotfixes, even if we received no actual hotfix data, so that baked and command line
+			// hotfixes for plugin-based assets get registered and applied via the on-load delegate when those assets load.
 			ParseAssetHotfixes();
 #if !UE_BUILD_SHIPPING
 			ValidateHotfixableAssetClasses(AssetHotfixRegistry.GetAllPendingPaths());
 #endif
-			ApplyHotfixesToLoadedAssets();
+			// Unconditonally apply hotfixes the first time we get a non-failure response
+			// Afterwards, only apply hotfixes if the data actually changed
+			if (!bHasAppliedHotfixesToLoadedAssets || HotfixResult != EHotfixResult::SuccessNoChange)
+			{
+				ApplyHotfixesToLoadedAssets();
+				bHasAppliedHotfixesToLoadedAssets = true;
+			}
 		}
-		else
+		else if (HotfixResult != EHotfixResult::SuccessNoChange)
 		{
 			PatchAssetsFromIniFiles();
 		}

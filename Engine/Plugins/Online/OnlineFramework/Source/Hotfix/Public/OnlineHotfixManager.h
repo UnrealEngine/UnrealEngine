@@ -539,6 +539,9 @@ private:
 	/** True when hotfix-on-load is active (delegates bound, asset classes registered). */
 	bool bHotfixOnLoadEnabled = false;
 
+	/** True after the first ApplyHotfixesToLoadedAssets() pass */
+	bool bHasAppliedHotfixesToLoadedAssets = false;
+
 #if !UE_BUILD_SHIPPING
 	/** Validates that hotfix asset paths resolve to registered hotfixable classes in the asset registry. */
 	void ValidateHotfixableAssetClasses(TConstArrayView<FName> AssetPaths);
