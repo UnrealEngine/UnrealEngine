@@ -178,42 +178,7 @@ public:
 		return Collection;
 	}
 
-	void CopyTo(FManagedArrayCollection* Collection, const TArray<FName>& GroupsToSkip = TArray<FName>(), TArray<TTuple<FName, FName>> AttributesToSkip = TArray<TTuple<FName, FName>>()) const
-	{
-		Collection->Version = Version;
-
-		if (!Map.IsEmpty())
-		{
-			for (const TTuple<FKeyType, FValueType>& Entry : Map)
-			{
-				const FName& AttributeName = Entry.Key.Get<0>();
-				const FName& GroupName = Entry.Key.Get<1>();
-				if (AttributesToSkip.Num() > 0)
-				{
-					const TTuple<FName, FName> GroupAndAttribute{ AttributeName, GroupName };
-					if (AttributesToSkip.Contains(GroupAndAttribute))
-					{
-						continue;
-					}
-				}
-				if (!GroupsToSkip.Contains(GroupName))
-				{
-					if (!Collection->HasGroup(GroupName))
-					{
-						Collection->AddGroup(GroupName);
-					}
-
-					if (NumElements(GroupName) != Collection->NumElements(GroupName))
-					{
-						ensure(!Collection->NumElements(GroupName));
-						Collection->AddElements(NumElements(GroupName), GroupName);
-					}
-
-					Collection->CopyAttribute(*this, AttributeName, GroupName);
-				}
-			}
-		}
-	}
+	CHAOS_API void CopyTo(FManagedArrayCollection* Collection, const TArray<FName>& GroupsToSkip = TArray<FName>(), TArray<TTuple<FName, FName>> AttributesToSkip = TArray<TTuple<FName, FName>>()) const;
 
 	/**
 	* Add an external attribute of Type(T) to the group for size management. Lifetime is managed by the caller, must make sure the array is alive when the collection is
