@@ -8,6 +8,7 @@
 
 namespace UE::FileSandboxCore
 {
+class IPackageReloadHandler;
 class ISandboxLock;
 
 /** Arguments for creating a sandbox. */
@@ -29,6 +30,9 @@ struct FSandboxInitArgs
 	 * The sandbox system will only keep a reference to this lock for as long as the sandbox is active.
 	 */
 	TSharedPtr<ISandboxLock> Lock;
+	
+	/** Optional. You can use this if you want to customize how packages are hot reloaded and purged. */
+	TSharedPtr<IPackageReloadHandler> ReloadHandler;
 
 	/** @return The platform file to use. */
 	IPlatformFile& GetPlatformFile() const { return OverridePlatformFile ? *OverridePlatformFile : FPlatformFileManager::Get().GetPlatformFile(); }

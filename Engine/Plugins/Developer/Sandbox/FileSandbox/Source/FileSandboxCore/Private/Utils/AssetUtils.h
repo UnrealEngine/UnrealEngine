@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "Types/Package/SandboxPackageReloadPhase.h"
 
 class FDirectoryWatcherModule;
 class FName;
@@ -11,8 +12,14 @@ class IDirectoryWatcher;
 
 namespace UE::FileSandboxCore
 {
+class IPackageReloadHandler;
+
 /** Utility for applying changes from manifest file to the current IPlatformFile. */
-void ReplayChanges(TConstArrayView<FString> DeletedFiles, TConstArrayView<FString> ModifiedFiles, TConstArrayView<FString> AddedFiles);
+void ReplayChanges(
+	IPackageReloadHandler& InReloaderHandler, 
+	TConstArrayView<FString> DeletedFiles, TConstArrayView<FString> ModifiedFiles, TConstArrayView<FString> AddedFiles,
+	ESandboxPackageReloadPhase InPhase = ESandboxPackageReloadPhase::Startup
+	);
 	
 /** Refreshes the assets registry after making underlying file changes. */
 void SynchronizeAssetRegistry();

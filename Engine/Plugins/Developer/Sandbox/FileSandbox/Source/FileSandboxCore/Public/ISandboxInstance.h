@@ -45,11 +45,11 @@ public:
 
 	
 	/** Reverts all files to the state they had before the sandbox. */
-	UE_API FRevertResult RevertAll();
+	virtual FRevertResult RevertAll() = 0;
 	
 	/** Reverts the files you specify to the state they had before the sandbox. */
 	UE_EXPERIMENTAL(5.8, "Reverting of single files does not yet work for all cases. See UE-368478.")
-	UE_API FRevertResult RevertSpecified(const TConstArrayView<FString>& InFiles);
+	virtual FRevertResult RevertSpecified(const TConstArrayView<FString>& InFiles) = 0;
 	
 	/**
 	 * More advanced version that gives you full control: specifically when packages are hot-reloaded and purged.
