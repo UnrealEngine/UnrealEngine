@@ -144,7 +144,7 @@ bool FLayeredMove_MultiJump::PerformJump(const FMoverDefaultSyncState* SyncState
 
 			// If we're leaving a movement base, include its current velocity in our initial airborne velocity
 			FVector MovementBaseVelocityWS;
-			UBasedMovementUtils::GetMovementBaseVelocity(SyncState->GetMovementBase(), OUT MovementBaseVelocityWS);
+			UBasedMovementUtils::GetMovementBaseVelocityAtPoint(SyncState->GetMovementBase(), MoverComp->GetUpdatedComponent()->GetComponentLocation(), OUT MovementBaseVelocityWS);
 
 			OutProposedMove.LinearVelocity = StartingNonUpwardsVelocity + ImpulseVelocity + MovementBaseVelocityWS;
 			break;

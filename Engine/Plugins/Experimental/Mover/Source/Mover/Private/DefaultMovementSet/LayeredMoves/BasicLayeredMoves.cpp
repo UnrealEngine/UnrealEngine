@@ -134,7 +134,7 @@ bool FLayeredMove_JumpImpulseOverDuration::GenerateMove(const FMoverTickStartDat
 
 		// If we're leaving a movement base, include its current velocity in our initial airborne velocity
 		FVector MovementBaseVelocityWS;
-		UBasedMovementUtils::GetMovementBaseVelocity(SyncState->GetMovementBase(), OUT MovementBaseVelocityWS);
+		UBasedMovementUtils::GetMovementBaseVelocityAtPoint(SyncState->GetMovementBase(), MoverComp->GetUpdatedComponent()->GetComponentLocation(), OUT MovementBaseVelocityWS);
 
 		OutProposedMove.LinearVelocity = StartingNonUpwardsVelocity + ImpulseVelocity + MovementBaseVelocityWS;
 	}
