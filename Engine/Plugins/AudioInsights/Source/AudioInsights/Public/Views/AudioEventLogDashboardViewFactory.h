@@ -117,10 +117,12 @@ namespace UE::Audio::Insights
 
 		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
+		void OnTimeControlMethodReset();
 
 		void UpdateCacheMessageProcessMethod();
 
 		void BindCommands();
+		void ClearInspectState();
 		void ResetInspectTimestamp();
 
 		void ClearActiveAudioDeviceEntries();

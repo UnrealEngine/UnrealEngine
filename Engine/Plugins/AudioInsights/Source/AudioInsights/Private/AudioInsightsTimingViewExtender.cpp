@@ -38,8 +38,15 @@ namespace UE::Audio::Insights
 
 	void FAudioInsightsTimingViewExtender::ResumeTimeMarker()
 	{
-		CacheAndProcessMessageStatus = ECacheAndProcess::Latest;
 		SystemControllingTime.Reset();
+
+		// Prevent re-triggering broadcast when we're already resumed
+		if (CacheAndProcessMessageStatus == ECacheAndProcess::Latest)
+		{
+			return;
+		}
+
+		CacheAndProcessMessageStatus = ECacheAndProcess::Latest;
 
 		OnTimeControlMethodReset.Broadcast();
 	}
