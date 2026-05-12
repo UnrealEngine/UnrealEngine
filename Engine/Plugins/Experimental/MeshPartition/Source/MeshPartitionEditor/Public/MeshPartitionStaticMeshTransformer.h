@@ -19,6 +19,72 @@ class UStaticMesh;
 namespace UE::MeshPartition
 {
 
+USTRUCT()
+struct FMeshPartitionTransformerSimplificationSettings
+{
+	GENERATED_BODY()
+
+	/**
+	 * If positive, acceptable geometric deviation from the input surface, otherwise unused.
+	 * Will not decimate further than specified MinTrianglesFraction, and will always decimate
+	 * at least to MaxTrianglesFraction (regardless of error tolerance). This is the recommended
+	 * way of controlling detail.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Simplification")
+	float ErrorTolerance = 0.f;
+	
+	/**
+	 * If positive, maximum edge length to simplify up to. This is less useful, since it is not
+	 * aware of actual geometric error.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Simplification")
+	float EdgeLength = 0.f;
+
+	/**
+	 * Keep at least this fraction of the input triangles. Only applies when using error tolerance criterion.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Simplification", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", EditCondition = "ErrorTolerance > 0"))
+	float MinTrianglesFraction = 0.1f;
+
+	/**
+	 * Maximum fraction of triangles to retain. The simplifier will always decimate at least to this
+	 * fraction of the input, even if the error tolerance would otherwise prevent further collapses.
+	 * Below this threshold, simplification continues only while collapses stay within the error tolerance.
+	 * Only applies when using error tolerance criterion. Default 1 = no maximum (error tolerance alone governs).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Simplification", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", EditCondition = "ErrorTolerance > 0"))
+	float MaxTrianglesFraction = 1.0f;
+
+	/**
+	 * Scaling term to re-balance the geometric and attribute layer influence of the simplifier. 
+	 * This value should reflect the relative scale of feature size of terrain vs standard assets.
+	 * Increasing this value boosts the preservation of attributes (normals, tangents, UVs), but
+	 * increasing it excessively will degrade geometric fidelity.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Simplification")
+	float ScaleCorrection = 100.0f;
+
+	/**
+	 * Regularization weight that can help to produce higher intrinsic quality in flat areas. 
+	 */
+	UPROPERTY(EditAnywhere, Category = "Simplification")
+	float MeshRegularization = 0.0005;
+
+};
+
+USTRUCT()
+struct FLODSettings
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "LOD")
+	bool bReduceMesh = false;
+
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (EditCondition = "bReduceMesh"))
+	FMeshPartitionTransformerSimplificationSettings SimplifierSettings;
+};
+
 /**
  * Mesh Partition Transformer producing and attaching a static mesh component for each transformer unit present in the execution context.
  */

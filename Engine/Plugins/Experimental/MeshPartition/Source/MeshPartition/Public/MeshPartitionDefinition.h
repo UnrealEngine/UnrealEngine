@@ -34,19 +34,6 @@ const extern MESHPARTITION_API FName ChannelTextureParameterName;
 const extern MESHPARTITION_API int32 PrimitiveDataIndex;
 
 USTRUCT()
-struct FLODSettings
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = "LOD")
-	bool bReduceMesh = false;
-
-	UPROPERTY(EditAnywhere, Category = "LOD", meta = (EditCondition = "bReduceMesh"))
-	FMeshReductionSettings ReductionSettings;
-};
-
-USTRUCT()
 struct FCommonBuildVariant
 {
 	GENERATED_BODY()

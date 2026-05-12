@@ -1122,7 +1122,7 @@ void TMeshSimplification<QuadricErrorType>::DoSimplify()
 		else if (SimplifyMode == ETargetModes::MaxError)
 		{
 			float qe = EdgeQueue.GetFirstNodePriority();
-			if (FMath::Abs(qe) > MaxErrorAllowed)
+			if (FMath::Abs(qe) > MaxErrorAllowed && !ShouldIgnoreStoppingCriteria())
 			{
 				break;
 			}
@@ -1860,7 +1860,7 @@ ESimplificationResult TMeshSimplification<QuadricErrorType>::CollapseEdge(int ed
 		double Scale = CustomEdgeLengthScaleF(*Mesh, a, b);
 		edge_len_sqr *= Scale * Scale;
 	}
-	if (edge_len_sqr > MinEdgeLength * MinEdgeLength)
+	if (edge_len_sqr > MinEdgeLength * MinEdgeLength && !ShouldIgnoreStoppingCriteria())
 	{
 		return ESimplificationResult::Ignored_EdgeTooLong;
 	}
@@ -1953,7 +1953,8 @@ ESimplificationResult TMeshSimplification<QuadricErrorType>::CollapseEdge(int ed
 		// If the check with the predicted vNewPos fails, try a second time with the linear-interpolated point.
 		// (could optionally do a line search here, and/or be smarter about avoiding duplicate work, although
 		//  it is small in the context of the larger algorithm)
-		if (GeometricErrorConstraint != EGeometricErrorCriteria::None )
+		// Constraint is bypassed while triangle count is still above MaxResultTriangleCount.
+		if (GeometricErrorConstraint != EGeometricErrorCriteria::None && !ShouldIgnoreStoppingCriteria())
 		{
 			if (CheckIfCollapseWithinGeometricTolerance(iKeep, iCollapse, vNewPos, t0, t1) == false)
 			{
@@ -1977,7 +1978,7 @@ ESimplificationResult TMeshSimplification<QuadricErrorType>::CollapseEdge(int ed
 		// If geometric error constraint is requested, ensure that the fixed vNewPos satisfies the constraint.
 		// This must be done, otherwise the free vertex being collapsed to a fixed vertex will be allowed
 		// to violate the geometric constraint
-		if (GeometricErrorConstraint != EGeometricErrorCriteria::None)
+		if (GeometricErrorConstraint != EGeometricErrorCriteria::None && !ShouldIgnoreStoppingCriteria())
 		{
 			if (CheckIfCollapseWithinGeometricTolerance(iKeep, iCollapse, vNewPos, t0, t1) == false)
 			{
