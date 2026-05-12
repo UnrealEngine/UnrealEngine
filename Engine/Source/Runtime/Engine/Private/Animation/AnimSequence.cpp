@@ -5358,25 +5358,28 @@ void UAnimSequence::RequestResidency(const ITargetPlatform* InPlatform, uint32 I
 	check(CanBeCompressed() && !HasAnyFlags(RF_NeedPostLoad));
 	const FIoHash KeyHash = GetDerivedDataKeyHash(InPlatform);
 
-	TArray<uint32> ReferencerHashes;
+	bool bFirstRequest = false;
 	{
-		FReadScopeLock ScopeLock(ResidencyLock);
+		FWriteScopeLock ScopeLock(ResidencyLock);
+
+		TArray<uint32> ReferencerHashes;
 		PlatformHashToReferencers.MultiFind(KeyHash, ReferencerHashes);
+
+		bFirstRequest = (ReferencerHashes.Num() == 0);
+
+		if (!ReferencerHashes.Contains(InReferencerHash))
+		{
+			// Store referencer hash alongside platform hash at point of request (as data changes during compression can impact platform hash)
+			ResidencyReferencerHashes.Add(InReferencerHash, KeyHash);
+			PlatformHashToReferencers.Add(KeyHash, InReferencerHash);
+		}
 	}
-	
-	// First request for residency
-	if (ReferencerHashes.Num() == 0)
+
+	// First request for residency, so ensure compressed data is requested
+	if (bFirstRequest)
 	{
 		UE_CLOGF(false, LogAnimationCompression, Display, "RequestResidency platform data [KeyHash]: %ls %ls %x %ls", *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
 		BeginCacheForCookedPlatformData(InPlatform);
-	}
-
-	if (!ReferencerHashes.Contains(InReferencerHash))
-	{
-		FWriteScopeLock ScopeLock(ResidencyLock);
-		// Store referencer hash alongside platform has at point of request (as data changes during compression can impact platform hash)
-		ResidencyReferencerHashes.Add(InReferencerHash, KeyHash);
-		PlatformHashToReferencers.Add(KeyHash, InReferencerHash);
 	}
 }
 
