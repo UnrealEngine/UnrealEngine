@@ -754,7 +754,7 @@ void UMaterialExpressionShaderStageSwitch::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionShadingPathSwitch::Build(MIR::FEmitter& Em)
 {
-	FValueRef Result = Em.TryInput(&Inputs[GetShadingPathToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel())]);
+	FValueRef Result = Em.TryInput(&Inputs[GetShadingPathToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel(), Em.GetQualityLevel())]);
 	if (!Result)
 	{
 		Result = Em.Input(&Default);

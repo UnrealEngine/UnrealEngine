@@ -9212,7 +9212,14 @@ ERHIFeatureLevel::Type UMaterialExpressionFeatureLevelSwitch::GetFeatureLevelToC
 
 int32 UMaterialExpressionFeatureLevelSwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	ERHIFeatureLevel::Type FeatureLevelToCompile = GetFeatureLevelToCompile(Compiler->GetShaderPlatform(), Compiler->GetFeatureLevel());
+	const FStaticShaderPlatform ShaderPlatform = Compiler->GetShaderPlatform();
+	ERHIFeatureLevel::Type FeatureLevelToCompile = GetFeatureLevelToCompile(ShaderPlatform, Compiler->GetFeatureLevel());
+	if (GetMaterialSimulateMobileForLowQuality(ShaderPlatform) &&
+		(Compiler->GetQualityLevel() == EMaterialQualityLevel::Low) &&
+		(FeatureLevelToCompile > ERHIFeatureLevel::ES3_1))
+	{
+		FeatureLevelToCompile = ERHIFeatureLevel::ES3_1;
+	}
 	FExpressionInput& FeatureInput = Inputs[FeatureLevelToCompile];
 
 	if (!Default.GetTracedInput().Expression)
@@ -9826,7 +9833,7 @@ bool UMaterialExpressionRequiredSamplersSwitch::IsResultMaterialAttributes(int32
 //	UMaterialExpressionShadingPathSwitch
 //
 #if WITH_EDITOR
-ERHIShadingPath::Type UMaterialExpressionShadingPathSwitch::GetShadingPathToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
+ERHIShadingPath::Type UMaterialExpressionShadingPathSwitch::GetShadingPathToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type MaterialQualityLevel)
 {
 	ERHIShadingPath::Type ShadingPathToCompile = ERHIShadingPath::Deferred;
 
@@ -9839,7 +9846,13 @@ ERHIShadingPath::Type UMaterialExpressionShadingPathSwitch::GetShadingPathToComp
 	}
 	else
 	{
-		if (IsForwardShadingEnabled(ShaderPlatform))
+		if (GetMaterialSimulateMobileForLowQuality(ShaderPlatform) &&
+			(MaterialQualityLevel == EMaterialQualityLevel::Low) &&
+			(FeatureLevel > ERHIFeatureLevel::ES3_1))
+		{
+			ShadingPathToCompile = ERHIShadingPath::Mobile;
+		}
+		else if (IsForwardShadingEnabled(ShaderPlatform))
 		{
 			ShadingPathToCompile = ERHIShadingPath::Forward;
 		}
@@ -9855,7 +9868,7 @@ ERHIShadingPath::Type UMaterialExpressionShadingPathSwitch::GetShadingPathToComp
 
 FExpressionInput* UMaterialExpressionShadingPathSwitch::GetEffectiveInput(class FMaterialCompiler* Compiler)
 {
-	ERHIShadingPath::Type ShadingPathToCompile = GetShadingPathToCompile(Compiler->GetShaderPlatform(), Compiler->GetFeatureLevel());
+	ERHIShadingPath::Type ShadingPathToCompile = GetShadingPathToCompile(Compiler->GetShaderPlatform(), Compiler->GetFeatureLevel(), Compiler->GetQualityLevel());
 	FExpressionInput ShadingPathInput = Inputs[ShadingPathToCompile].GetTracedInput();
 	if (ShadingPathInput.Expression)
 	{

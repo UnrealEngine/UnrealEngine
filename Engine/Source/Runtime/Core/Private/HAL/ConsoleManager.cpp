@@ -4200,6 +4200,13 @@ static TAutoConsoleVariable<int32> CVarMaterialShadingPathNodeOverride(
 	ECVF_ReadOnly | ECVF_Preview | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMaterialSimulateMobileForLowQuality(
+	TEXT("r.Material.SimulateMobileForLowQuality"),
+	false,
+	TEXT("If true, use the ES3_1 pin on Feature Level Switch nodes and Mobile pin on Shading Path nodes for higher feature levels using low material quality"),
+	ECVF_ReadOnly
+);
+
 static TAutoConsoleVariable<int32> CVarUseDXT5NormalMaps(
 	TEXT("Compat.UseDXT5NormalMaps"),
 	0,
