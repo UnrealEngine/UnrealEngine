@@ -200,6 +200,15 @@ TSharedRef<FEditorViewportClient> SPVEditorViewport::MakeEditorViewportClient()
 	Client = SPCGEditorViewport::MakeEditorViewportClient();
 	Client->ExposureSettings.bFixed = true;
 	Client->ExposureSettings.FixedEV100 = -0.2f;
+	
+	AdvancedPreviewScene->SetFloorVisibility(true);
+	AdvancedPreviewScene->SetFloorOffset(1.0f);
+		
+	if (AdvancedPreviewScene->IsEnvironmentEnabled())
+	{
+		AdvancedPreviewScene->HandleToggleEnvironment();
+	}
+	
 	return Client.ToSharedRef();
 }
 

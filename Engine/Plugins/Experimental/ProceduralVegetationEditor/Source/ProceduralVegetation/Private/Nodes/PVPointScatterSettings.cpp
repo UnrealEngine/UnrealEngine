@@ -5,7 +5,6 @@
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGHelpers.h"
 #include "UObject/SoftObjectPath.h"
-#include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "PVPointScatterSettings"
 
@@ -14,9 +13,14 @@ UPVPointScatterSettings::UPVPointScatterSettings(const FObjectInitializer& InObj
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
+#if WITH_EDITOR
+		DebugSettings.PointScale = 0.5f; 
+		DebugSettings.ScaleMethod = EPCGDebugVisScaleMethod::Relative; 
+#endif
+		
 		TWeakObjectPtr WeakThis(this);
 		TSoftObjectPtr<UPCGGraphInterface> DefaultGraphSoftPtr = TSoftObjectPtr<UPCGGraphInterface>(FSoftObjectPath(TEXT("/ProceduralVegetationEditor/DefaultAssets/PCG/SeedPointScatter.SeedPointScatter")));
-		DefaultGraphSoftPtr.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([WeakThis](const FSoftObjectPath&, UObject* InObject)
+		DefaultGraphSoftPtr.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([WeakThis, this](const FSoftObjectPath&, UObject* InObject)
 		{
 			if (!WeakThis.IsValid())
 			{
