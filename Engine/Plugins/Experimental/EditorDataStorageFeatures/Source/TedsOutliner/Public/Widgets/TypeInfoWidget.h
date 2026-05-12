@@ -13,20 +13,20 @@
 
 namespace UE::Editor::DataStorage
 {
-	class FTypeInfoWidgetSorter final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FTypedElementClassTypeInfoColumn>
+	class FTypeInfoWidgetSorter final : public FColumnSorterInterface
 	{
 	public:
 		virtual FText GetShortName() const override;
-	protected:
-		virtual int32 Compare(const FTypedElementClassTypeInfoColumn& Left, const FTypedElementClassTypeInfoColumn& Right) const override;
-		virtual FPrefixInfo CalculatePrefix(const FTypedElementClassTypeInfoColumn& Column, uint32 ByteIndex) const override;
+		virtual ESortType GetSortType() const override;
+		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
 	};
-	
-	class FTypeInfoWidgetSearcher final : public TColumnSearcherInterface<FTypedElementClassTypeInfoColumn>
-    {
-    protected:
-        virtual void GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, const FTypedElementClassTypeInfoColumn& Column) const override;
-    };
+
+	class FTypeInfoWidgetSearcher final : public FColumnSearcherInterface
+	{
+	public:
+		virtual void GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, RowHandle Row) const override;
+	};
 }
 
 UCLASS()

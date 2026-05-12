@@ -10,6 +10,7 @@
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/Level.h"
@@ -21,6 +22,7 @@ void UTedsActorFolderSyncFactory::RegisterQueries(UE::Editor::DataStorage::ICore
 	if (TedsFoldersCvar  && TedsFoldersCvar->GetBool())
 	{
 		RegisterLabelQueries(InDataStorage);
+		RegisterTypeInfoQueries(InDataStorage);
 		RegisterMiscQueries(InDataStorage);
 	}
 }
@@ -90,6 +92,29 @@ void UTedsActorFolderSyncFactory::RegisterLabelQueries(UE::Editor::DataStorage::
 		.Where(TColumn<FFolderTag>() && TColumn<FTypedElementSyncFromWorldTag>())
 		.Compile()
 		);
+}
+
+void UTedsActorFolderSyncFactory::RegisterTypeInfoQueries(UE::Editor::DataStorage::ICoreProvider& InDataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	const FText FolderTypeName = NSLOCTEXT("TedsActorFolderSyncFactory", "FolderTypeName", "Folder");
+	
+	InDataStorage.RegisterQuery(
+		Select(
+			TEXT("Sync folder type name to type info display override column"),
+			FProcessor(EQueryTickPhase::PrePhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[this, FolderTypeName](IQueryContext& Context, RowHandle RowHandle)
+			{
+				Context.AddColumn(RowHandle, FTypedElementTypeInfoDisplayOverrideColumn{ .TypeDisplayName = FolderTypeName });
+			}
+		)
+		.Where()
+			.All<FFolderCompatibilityColumn, FTypedElementSyncFromWorldTag>()
+			.None<FTypedElementTypeInfoDisplayOverrideColumn>()
+		.Compile()
+	);
 }
 
 void UTedsActorFolderSyncFactory::RegisterMiscQueries(UE::Editor::DataStorage::ICoreProvider& InDataStorage) const
