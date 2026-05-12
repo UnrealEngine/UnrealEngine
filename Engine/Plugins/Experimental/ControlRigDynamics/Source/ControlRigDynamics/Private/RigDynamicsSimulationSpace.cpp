@@ -79,18 +79,18 @@ static bool IsSimulationSpaceTeleport(
 	const FVector&                             NewLinearAcceleration,
 	const FVector&                             NewAngularAcceleration)
 {
-	if (Settings.PositionChangeThresholdForTeleport > 0.0f)
+	if (Settings.bTeleportFromPositionChange)
 	{
 		const double DeltaPosSq =
 			(NewSimulationSpaceTM.GetTranslation() - OldSimulationSpaceTM.GetTranslation()).SizeSquared();
-		const double Threshold = double(Settings.PositionChangeThresholdForTeleport);
+		const double Threshold = Settings.PositionChangeThresholdForTeleport;
 		if (DeltaPosSq > Threshold * Threshold)
 		{
 			return true;
 		}
 	}
 
-	if (Settings.OrientationChangeThresholdForTeleport > 0.0f)
+	if (Settings.bTeleportFromOrientationChange)
 	{
 		const float DeltaAngleDeg = FMath::RadiansToDegrees(
 			NewSimulationSpaceTM.GetRotation().AngularDistance(OldSimulationSpaceTM.GetRotation()));
@@ -100,20 +100,20 @@ static bool IsSimulationSpaceTeleport(
 		}
 	}
 
-	if (Settings.LinearAccelerationThresholdForTeleport > 0.0f)
+	if (Settings.bTeleportFromLinearAcceleration)
 	{
-		const double Threshold = double(Settings.LinearAccelerationThresholdForTeleport);
+		const double Threshold = Settings.LinearAccelerationThresholdForTeleport;
 		if (NewLinearAcceleration.SizeSquared() > Threshold * Threshold)
 		{
 			return true;
 		}
 	}
 
-	if (Settings.AngularAccelerationThresholdForTeleport > 0.0f)
+	if (Settings.bTeleportFromAngularAcceleration)
 	{
 		// Threshold is authored in deg/s/s; stored angular acceleration is rad/s/s
-		const float ThresholdRad = FMath::DegreesToRadians(Settings.AngularAccelerationThresholdForTeleport);
-		if (NewAngularAcceleration.SizeSquared() > double(ThresholdRad) * double(ThresholdRad))
+		const double ThresholdRad = FMath::DegreesToRadians(Settings.AngularAccelerationThresholdForTeleport);
+		if (NewAngularAcceleration.SizeSquared() > ThresholdRad * ThresholdRad)
 		{
 			return true;
 		}
@@ -208,7 +208,7 @@ void FRigDynamicsSimulationSpaceState::RecomputeCompositeTransforms()
 RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::CalculateMotion(
 	const FRigDynamicsSimulationSpaceSettings& Settings,
 	const FRigDynamicsSimulationDragSettings&  DragSettings,
-	const double AbsoluteTime) const
+	const double                               AbsoluteTime) const
 {
 	using RigParticleSimulation::FSimVector;
 

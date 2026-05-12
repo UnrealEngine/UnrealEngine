@@ -36,6 +36,8 @@ struct FRigDynamicsObjectVersion
 		Confiners,
 		RemoveSolverLevelColliders,
 		ConeLimitVisualization,
+		TeleportFlags,
+		ResetFlags,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

@@ -70,6 +70,21 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceSettings& Data)
 	Ar << Data.AngularAccelerationThresholdForTeleport;
 	Ar << Data.PositionChangeThresholdForTeleport;
 	Ar << Data.OrientationChangeThresholdForTeleport;
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::TeleportFlags)
+	{
+		Ar << Data.bTeleportFromLinearAcceleration;
+		Ar << Data.bTeleportFromAngularAcceleration;
+		Ar << Data.bTeleportFromPositionChange;
+		Ar << Data.bTeleportFromOrientationChange;
+	}
+	else if (Ar.IsLoading())
+	{
+		// Pre-TeleportFlags the gate was "threshold > 0" - infer the toggle from the loaded value.
+		Data.bTeleportFromLinearAcceleration  = Data.LinearAccelerationThresholdForTeleport  > 0.0f;
+		Data.bTeleportFromAngularAcceleration = Data.AngularAccelerationThresholdForTeleport > 0.0f;
+		Data.bTeleportFromPositionChange      = Data.PositionChangeThresholdForTeleport      > 0.0f;
+		Data.bTeleportFromOrientationChange   = Data.OrientationChangeThresholdForTeleport   > 0.0f;
+	}
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) < FRigDynamicsObjectVersion::DragSettings)
 	{
 		// Fields moved to FRigDynamicsSimulationDragSettings. Drain the old bytes so subsequent
@@ -135,6 +150,17 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data)
 	{
 		Ar << Data.PositionThresholdForReset;
 		Ar << Data.KinematicSpeedThresholdForReset;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ResetFlags)
+	{
+		Ar << Data.bResetFromPosition;
+		Ar << Data.bResetFromKinematicSpeed;
+	}
+	else if (Ar.IsLoading())
+	{
+		// Pre-ResetFlags the gate was "threshold > 0" - infer the toggle from the loaded value.
+		Data.bResetFromPosition       = Data.PositionThresholdForReset       > 0.0f;
+		Data.bResetFromKinematicSpeed = Data.KinematicSpeedThresholdForReset > 0.0f;
 	}
 	return Ar;
 }

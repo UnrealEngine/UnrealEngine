@@ -176,16 +176,21 @@ struct FRigDynamicsSolverSettings
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	bool bSetBonePositions = false;
 
-	// If any object in the simulation exceeds this distance (typically in cm) from the simulation
-	// origin, we will reset the pose and velocity of the entire simulation. This is to detect
-	// problems/explosions. Disabled when the value is zero.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", Units = "Centimeters"))
-	float PositionThresholdForReset = 0.0f;
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (InlineEditConditionToggle))
+	bool bResetFromPosition = false;
 
-	// If any kinematic object in the simulation exceeds this speed (typically in cm/s), we will
-	// reset the velocities of all objects in the simulation.This is to detect problems - for
-	// example if the target animation has teleports etc. Disabled when the value is zero.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", Units = "CentimetersPerSecond"))
+	// If any object in the simulation exceeds this distance from the simulation origin, we will
+	// reset the pose and velocity of the entire simulation. This is to detect problems/explosions.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromPosition", Units = "Centimeters"))
+	float PositionThresholdForReset = 10000.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (InlineEditConditionToggle))
+	bool bResetFromKinematicSpeed = false;
+
+	// If any kinematic object in the simulation exceeds this speed, we will reset the velocities of
+	// all objects in the simulation. This is to detect problems - for example if the target
+	// animation has teleports etc.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromKinematicSpeed", Units = "CentimetersPerSecond"))
 	float KinematicSpeedThresholdForReset = 10000.0f;
 };
 
@@ -211,12 +216,11 @@ struct FRigDynamicsSimulationSpaceSettings
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bClampLinearVelocity = false;
 
-	// A clamp on the effective world-space velocity that is passed to the simulation. The default
-	// value effectively means "unlimited". It is not usually required to change this but you would
-	// reduce this to limit the effects of drag on the bodies in the simulation (if you have bodies
-	// that have LinearDrag set to non-zero in the physics asset). Expected values in this case
-	// would be somewhat less than the usual velocities of your object which is commonly a few
-	// hundred for a character.
+	// A clamp on the effective world-space velocity that is passed to the simulation. It is not
+	// usually required to change this but you would reduce this to limit the effects of drag on the
+	// bodies in the simulation (if you have bodies that have LinearDrag set to non-zero in the
+	// physics asset). Expected values in this case would be somewhat less than the usual velocities
+	// of your object which is commonly a few hundred for a character.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampLinearVelocity", Units = "CentimetersPerSecond"))
 	float MaxLinearVelocity = 10000.0f;
 
@@ -224,22 +228,21 @@ struct FRigDynamicsSimulationSpaceSettings
 	bool bClampAngularVelocity = false;
 
 	// A clamp on the effective world-space angular velocity that is passed to the simulation. Units
-	// are deg/s, so a value of 360 is one full rotation per second. The default value effectively
-	// means "unlimited". You would reduce this (and MaxAngularAcceleration) to limit how much
-	// bodies "fly out" when the actor spins on the spot. This is especially useful if you have
-	// characters than can rotate very quickly and you would probably want values around or less
-	// than 720 in this case.
+	// are deg/s, so a value of 360 is one full rotation per second. You would reduce this (and
+	// MaxAngularAcceleration) to limit how much bodies "fly out" when the actor spins on the spot.
+	// This is especially useful if you have characters than can rotate very quickly and you would
+	// probably want values around or less than 720 in this case.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularVelocity", Units = "DegreesPerSecond"))
-	float MaxAngularVelocity = 500000.0f;
+	float MaxAngularVelocity = 720.0f;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bClampLinearAcceleration = false;
 
-	// A clamp on the effective world-space acceleration that is passed to the simulation. The
-	// default value effectively means "unlimited". This property is used to stop the bodies of the
-	// simulation flying out when suddenly changing linear speed. It is useful when you have
-	// characters than can changes from stationary to running very quickly such as in an FPS. A
-	// common value for a character might be in the few hundreds.
+	// A clamp on the effective world-space acceleration that is passed to the simulation. This
+	// property is used to stop the bodies of the simulation flying out when suddenly changing
+	// linear speed. It is useful when you have characters than can changes from stationary to
+	// running very quickly such as in an FPS. A common value for a character might be a few
+	// thousands (e.g. 10x gravity).
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampLinearAcceleration"))
 	float MaxLinearAcceleration = 10000.0f;
 
@@ -251,30 +254,42 @@ struct FRigDynamicsSimulationSpaceSettings
 	// effect to MaxAngularVelocity, except that it is related to the flying out of bodies when
 	// the rotation speed suddenly changes. A typical value for a character might be around 7200.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularAcceleration"))
-	float MaxAngularAcceleration = 500000.0f;
+	float MaxAngularAcceleration = 7200.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bTeleportFromLinearAcceleration = true;
 
 	// If the linear acceleration is above this threshold, the movement is treated as a teleport.
 	// The calculated accelerations and velocities will be set to zero, without resetting the
-	// simulation state. A value of zero will disable this detection.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
+	// simulation state.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bTeleportFromLinearAcceleration"))
 	float LinearAccelerationThresholdForTeleport = 100000.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bTeleportFromAngularAcceleration = true;
 
 	// If the angular acceleration (deg/s/s) is above this threshold, the movement is treated as a
 	// teleport. The calculated accelerations and velocities will be set to zero, without
-	// resetting the simulation state. A value of zero will disable this detection.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
+	// resetting the simulation state.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bTeleportFromAngularAcceleration"))
 	float AngularAccelerationThresholdForTeleport = 100000.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bTeleportFromPositionChange = true;
 
 	// If the linear position change is above this threshold, the movement is treated as a teleport.
 	// The calculated accelerations and velocities will be set to zero, without resetting the
-	// simulation state. A value of zero will disable this detection.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", Units = "Centimeters"))
+	// simulation state.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bTeleportFromPositionChange", Units = "Centimeters"))
 	float PositionChangeThresholdForTeleport = 100.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bTeleportFromOrientationChange = true;
 
 	// If the angular change (degrees) is above this threshold, the movement is treated as a
 	// teleport. The calculated accelerations and velocities will be set to zero, without resetting
-	// the simulation state. A value of zero will disable this detection.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", Units = "Degrees"))
+	// the simulation state.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bTeleportFromOrientationChange", Units = "Degrees"))
 	float OrientationChangeThresholdForTeleport = 30.0f;
 };
 
