@@ -742,17 +742,27 @@ void UCreateMeshTool::UpdatePreview()
 			}
 		}
 	}
+	UpdateDisplayMessage();
 
 }
 
 void UCreateMeshTool::UpdateDisplayMessage() const
 {
+	UInteractiveToolManager* Manager = GetToolManager();
+
+	// If the tool can't run in this level, that message takes priority
 	if (!World || !World->GetWorldPartition())
 	{
-		GetToolManager()->DisplayMessage(
+		Manager->DisplayMessage(
 			LOCTEXT("MeshPartition_WorldPartitionRequired", "Mesh Partition requires World Partition to be enabled."),
 			EToolMessageLevel::UserError);
+		return;
 	}
+
+	FText Message;
+	BuildDisplayMessage(Message);
+	// Always call DisplayMessage, even with empty text, so stale messages are cleared.
+	Manager->DisplayMessage(Message, EToolMessageLevel::UserWarning);
 }
 
 void UCreateMeshTool::UpdateTargetSurface()
@@ -1034,6 +1044,35 @@ void UCreateRectangleMeshTool::GenerateAsset()
 	}
 }
 
+bool UCreateRectangleMeshTool::IsConfigurationValid(FText* OutErrorMessage) const
+{
+	// For Explicit section generation, validate settings are within MaxTrianglesPerSection
+	if (CreateRectangleProperties->SectionsGeneration == MeshPartition::ECreateRectangleSectionsGenerationMode::Explicit)
+	{
+		const FInt32Point& SectionsResolution = CreateRectangleProperties->SectionsResolution;
+		const int64 PerSectionTris = 2LL * static_cast<int64>(SectionsResolution.X) * static_cast<int64>(SectionsResolution.Y);
+		const int64 MaxAllowed = static_cast<int64>(CreateRectangleProperties->MaxTrianglesPerSection);
+
+		if (PerSectionTris > MaxAllowed)
+		{
+			if (OutErrorMessage)
+			{
+				*OutErrorMessage = FText::Format(LOCTEXT("PerSectionTooLarge",
+					"Per-section triangle count ({0}) exceeds Max Triangles ({1}). Reduce Resolution or raise Max Triangles."),
+					FText::AsNumber(PerSectionTris), FText::AsNumber(MaxAllowed));
+			}
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool UCreateRectangleMeshTool::CanAccept() const
+{
+	return Super::CanAccept() && IsConfigurationValid();
+}
+
 void UCreateRectangleMeshTool::Shutdown(EToolShutdownType InShutdownType)
 {
 	// clean up the gizmos
@@ -1042,39 +1081,34 @@ void UCreateRectangleMeshTool::Shutdown(EToolShutdownType InShutdownType)
 
 
 
-void UCreateRectangleMeshTool::UpdateDisplayMessage() const
+void UCreateRectangleMeshTool::BuildDisplayMessage(FText& OutMessage) const
 {
-	Super::UpdateDisplayMessage();
+	// Configuration error blocks accept, so takes priority over other messages
+	if (!IsConfigurationValid(&OutMessage))
+	{
+		return;
+	}
 
-	constexpr int32 Threshold = 4096 * 4096 * 2; // Warn above 4k resolution.
-	constexpr int32 ThresholdSaveAndUnload = Threshold * 4 * 4; // Warn above 16k resolution when using "Save and Unload".
+	constexpr int64 Threshold = 4096LL * 4096 * 2; // Warn above 4k resolution.
+	constexpr int64 ThresholdSaveAndUnload = Threshold * 4 * 4; // Warn above 16k resolution when using "Save and Unload".
 
 	const bool bSaveAndUnloadEnabled = CreateRectangleProperties->bSaveAndUnload;
-	const int32 NumTriangles = CreateRectangleProperties->MeshResolution.X * CreateRectangleProperties->MeshResolution.Y * 2;
-
-	FText Message;
-	EToolMessageLevel MessageLevel = EToolMessageLevel::Internal;
+	const FInt32Point QuadResolution = CreateRectangleProperties->ComputeMeshResolutionInQuads();
+	const int64 NumTriangles = 2LL * static_cast<int64>(QuadResolution.X) * static_cast<int64>(QuadResolution.Y);
 
 	if (!bSaveAndUnloadEnabled && NumTriangles > Threshold)
 	{
-		Message = FText::Format(
+		OutMessage = FText::Format(
 			LOCTEXT("LargeResolution", "Imported mesh will consist of {0} triangles.{1}"),
 			FText::AsNumber(NumTriangles),
 			LOCTEXT("EnableSaveAndUnload", " Consider enabling \"Save and Unload\" to limit memory consumption."));
-		MessageLevel = EToolMessageLevel::UserNotification;
 	}
 
 	if (bSaveAndUnloadEnabled && NumTriangles > ThresholdSaveAndUnload)
 	{
-		Message = FText::Format(
+		OutMessage = FText::Format(
 			LOCTEXT("LargeResolutionSaveAndUnload", "Imported mesh will consist of {0} triangles."),
 			FText::AsNumber(NumTriangles));
-		MessageLevel = EToolMessageLevel::UserNotification;
-	}
-	
-	if (!Message.IsEmpty())
-	{
-		GetToolManager()->DisplayMessage(Message, MessageLevel);
 	}
 }
 
