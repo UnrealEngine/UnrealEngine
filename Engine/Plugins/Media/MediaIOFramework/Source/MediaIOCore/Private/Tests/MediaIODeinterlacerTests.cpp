@@ -35,155 +35,100 @@ namespace UE::MediaIOTests
 		return Buffer;
 	}
 	
-	void TestBobDeinterlace(FAutomationTestBase& Test)
+	constexpr uint32 TestWidth = 1920;
+	constexpr uint32 TestHeight = 1080;
+	constexpr uint32 TestStride = TestWidth * 4;
+
+	UE::MediaIOCore::FVideoFrame MakeFrameInfo(const TArray<uint8>& Buffer)
 	{
-		// Setup test data
-		TArray<uint8> Buffer = CreateBuffer();
-
-		EMediaTextureSampleFormat VideoSampleFormat = EMediaTextureSampleFormat::CharBGRA;
-
-		constexpr uint32 Width = 1920;
-		constexpr uint32 Height = 1080;
-		constexpr uint32 Stride = Width * 4;
-
-		UE::MediaIOCore::FVideoFrame FrameInfo
+		return UE::MediaIOCore::FVideoFrame
 		{
 			Buffer.GetData(),
 			(uint32)Buffer.Num(),
-			Stride,
-			Width,
-			Height,
+			TestStride,
+			TestWidth,
+			TestHeight,
 			EMediaTextureSampleFormat::CharBGRA,
 			FTimespan::FromSeconds(0),
-			FFrameRate(),
+			FFrameRate(30, 1),
 			FTimecode(),
 			nullptr
 		};
+	}
 
-		// Execute test
+	void TestBobDeinterlace(FAutomationTestBase& Test)
+	{
+		TArray<uint8> Buffer = CreateBuffer();
+		UE::MediaIOCore::FVideoFrame FrameInfo = MakeFrameInfo(Buffer);
+
 		UE::MediaIOCore::FBobDeinterlacer Deinterlacer(UE::MediaIOCore::FDeinterlacer::FOnAcquireSample_AnyThread::CreateLambda([](){ return MakeShared<FMediaIOCoreTextureSampleBase>(); }), EMediaIOInterlaceFieldOrder::TopFieldFirst);
 		TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = Deinterlacer.Deinterlace(FrameInfo);
 
-		// Validate result
 		Test.TestEqual(TEXT("Samples were created"), DeinterlacedSamples.Num(), 2);
+		Test.TestEqual(TEXT("First sample is full height"), DeinterlacedSamples[0]->GetDim().Y, (int32)TestHeight);
+		Test.TestEqual(TEXT("Second sample is full height"), DeinterlacedSamples[1]->GetDim().Y, (int32)TestHeight);
+
 		uint8* Buffer1 = (uint8*)DeinterlacedSamples[0]->GetBuffer();
 		uint8* Buffer2 = (uint8*)DeinterlacedSamples[1]->GetBuffer();
 
 		Test.TestEqual(TEXT("First sample first line is correct"), *Buffer1, FIRST_LINE_VALUE);
-		Test.TestEqual(TEXT("First sample Second line is correct"), *(Buffer1 + Stride), FIRST_LINE_VALUE);
+		Test.TestEqual(TEXT("First sample Second line is correct"), *(Buffer1 + TestStride), FIRST_LINE_VALUE);
 
 		Test.TestEqual(TEXT("Second sample first line is correct"), *Buffer2, SECOND_LINE_VALUE);
-		Test.TestEqual(TEXT("Second sample Second line is correct"), *(Buffer2 + Stride), SECOND_LINE_VALUE);
+		Test.TestEqual(TEXT("Second sample Second line is correct"), *(Buffer2 + TestStride), SECOND_LINE_VALUE);
+
+		// Bob must offset Odd sample's Time by one field period so the renderer sees non-overlapping intervals.
+		Test.TestTrue(TEXT("Odd sample Time is offset from Even"), DeinterlacedSamples[1]->GetTime().Time > DeinterlacedSamples[0]->GetTime().Time);
 	}
 
 	void TestBlendDeinterlace(FAutomationTestBase& Test)
 	{
-		// Setup test data
 		TArray<uint8> Buffer = CreateBuffer();
+		UE::MediaIOCore::FVideoFrame FrameInfo = MakeFrameInfo(Buffer);
 
-		EMediaTextureSampleFormat VideoSampleFormat = EMediaTextureSampleFormat::CharBGRA;
-
-		constexpr uint32 Width = 1920;
-		constexpr uint32 Height = 1080;
-		constexpr uint32 Stride = Width * 4;
-
-		UE::MediaIOCore::FVideoFrame FrameInfo
-		{
-			Buffer.GetData(),
-			(uint32)Buffer.Num(),
-			Stride,
-			Width,
-			Height,
-			EMediaTextureSampleFormat::CharBGRA,
-			FTimespan::FromSeconds(0),
-			FFrameRate(),
-			FTimecode(),
-			nullptr
-		};
-
-		// Execute test
 		UE::MediaIOCore::FBlendDeinterlacer Deinterlacer(UE::MediaIOCore::FDeinterlacer::FOnAcquireSample_AnyThread::CreateLambda([]() { return MakeShared<FMediaIOCoreTextureSampleBase>(); }), EMediaIOInterlaceFieldOrder::TopFieldFirst);
 		TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = Deinterlacer.Deinterlace(FrameInfo);
 
-		// Validate result
 		Test.TestEqual(TEXT("One Sample was created"), DeinterlacedSamples.Num(), 1);
-		uint8* Buffer1 = (uint8*)DeinterlacedSamples[0]->GetBuffer();
+		Test.TestEqual(TEXT("Sample is full height"), DeinterlacedSamples[0]->GetDim().Y, (int32)TestHeight);
 
-		Test.TestEqual(TEXT("Sample line is averaged"), *Buffer1, FMath::DivideAndRoundNearest(FIRST_LINE_VALUE + SECOND_LINE_VALUE, 2));
+		uint8* OutBuffer = (uint8*)DeinterlacedSamples[0]->GetBuffer();
+		const uint8 Averaged = (uint8)FMath::DivideAndRoundUp(FIRST_LINE_VALUE + SECOND_LINE_VALUE, 2);
+
+		Test.TestEqual(TEXT("Y=0 is averaged across fields"), *OutBuffer, Averaged);
+		Test.TestEqual(TEXT("Y=1 mirrors Y=0 (line-doubled blend)"), *(OutBuffer + TestStride), Averaged);
 	}
 
 	void TestDiscardDeinterlace(FAutomationTestBase& Test)
 	{
-		// Setup test data
 		TArray<uint8> Buffer = CreateBuffer();
+		UE::MediaIOCore::FVideoFrame FrameInfo = MakeFrameInfo(Buffer);
 
-		EMediaTextureSampleFormat VideoSampleFormat = EMediaTextureSampleFormat::CharBGRA;
-
-		constexpr uint32 Width = 1920;
-		constexpr uint32 Height = 1080;
-		constexpr uint32 Stride = Width * 4;
-
-		UE::MediaIOCore::FVideoFrame FrameInfo
-		{
-			Buffer.GetData(),
-			(uint32)Buffer.Num(),
-			Stride,
-			Width,
-			Height,
-			EMediaTextureSampleFormat::CharBGRA,
-			FTimespan::FromSeconds(0),
-			FFrameRate(),
-			FTimecode(),
-			nullptr
-		};
-
-		// Execute test
 		UE::MediaIOCore::FDiscardDeinterlacer Deinterlacer(UE::MediaIOCore::FDeinterlacer::FOnAcquireSample_AnyThread::CreateLambda([]() { return MakeShared<FMediaIOCoreTextureSampleBase>(); }), EMediaIOInterlaceFieldOrder::TopFieldFirst);
 		TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = Deinterlacer.Deinterlace(FrameInfo);
 
-		// Validate result
 		Test.TestEqual(TEXT("One sample was created"), DeinterlacedSamples.Num(), 1);
-		uint8* Buffer1 = (uint8*)DeinterlacedSamples[0]->GetBuffer();
+		Test.TestEqual(TEXT("Sample is full height"), DeinterlacedSamples[0]->GetDim().Y, (int32)TestHeight);
 
+		uint8* Buffer1 = (uint8*)DeinterlacedSamples[0]->GetBuffer();
 		Test.TestEqual(TEXT("First sample first line is correct"), *Buffer1, FIRST_LINE_VALUE);
-		Test.TestEqual(TEXT("First sample Second line is correct"), *(Buffer1 + Stride), FIRST_LINE_VALUE);
+		Test.TestEqual(TEXT("First sample Second line is correct"), *(Buffer1 + TestStride), FIRST_LINE_VALUE);
 	}
 
 	void TestDiscardDeinterlaceBottomFieldOrder(FAutomationTestBase& Test)
 	{
-		// Setup test data
 		TArray<uint8> Buffer = CreateBuffer();
+		UE::MediaIOCore::FVideoFrame FrameInfo = MakeFrameInfo(Buffer);
 
-		EMediaTextureSampleFormat VideoSampleFormat = EMediaTextureSampleFormat::CharBGRA;
-
-		constexpr uint32 Width = 1920;
-		constexpr uint32 Height = 1080;
-		constexpr uint32 Stride = Width * 4;
-
-		UE::MediaIOCore::FVideoFrame FrameInfo
-		{
-			Buffer.GetData(),
-			(uint32)Buffer.Num(),
-			Stride,
-			Width,
-			Height,
-			EMediaTextureSampleFormat::CharBGRA,
-			FTimespan::FromSeconds(0),
-			FFrameRate(),
-			FTimecode(),
-			nullptr
-		};
-
-		// Execute test
 		UE::MediaIOCore::FDiscardDeinterlacer Deinterlacer(UE::MediaIOCore::FDeinterlacer::FOnAcquireSample_AnyThread::CreateLambda([]() { return MakeShared<FMediaIOCoreTextureSampleBase>(); }), EMediaIOInterlaceFieldOrder::BottomFieldFirst);
 		TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = Deinterlacer.Deinterlace(FrameInfo);
 
-		// Validate result
 		Test.TestEqual(TEXT("One sample was created"), DeinterlacedSamples.Num(), 1);
-		uint8* Buffer1 = (uint8*)DeinterlacedSamples[0]->GetBuffer();
+		Test.TestEqual(TEXT("Sample is full height"), DeinterlacedSamples[0]->GetDim().Y, (int32)TestHeight);
 
+		uint8* Buffer1 = (uint8*)DeinterlacedSamples[0]->GetBuffer();
 		Test.TestEqual(TEXT("First sample first line is correct"), *Buffer1, SECOND_LINE_VALUE);
-		Test.TestEqual(TEXT("First sample Second line is correct"), *(Buffer1 + Stride), SECOND_LINE_VALUE);
+		Test.TestEqual(TEXT("First sample Second line is correct"), *(Buffer1 + TestStride), SECOND_LINE_VALUE);
 	}
 }
 
