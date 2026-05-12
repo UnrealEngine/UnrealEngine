@@ -322,6 +322,8 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.UObject.TreeItem",       new IMAGE_BRUSH_SVG("Object", Icon12x12));
 	Set("Icons.UObject.Group.TreeItem", new IMAGE_BRUSH_SVG("Object", Icon12x12));
 	Set("Icons.UField.TreeItem",        new CORE_IMAGE_BRUSH_SVG("Starship/Common/box-perspective", Icon12x12)); // UField -> UObject
+	Set("Icons.UEnum.TreeItem",         new CORE_IMAGE_BRUSH_SVG("Starship/Common/file-tree", Icon12x12)); // UEnum -> UField
+	Set("Icons.UProperty.TreeItem",     new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/tool-properties", Icon12x12)); //  UProperty -> UField
 	Set("Icons.UStruct.TreeItem",       new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Struct", Icon12x12)); // UStruct -> UField
 	Set("Icons.UClass.TreeItem",        new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Class", Icon12x12)); // UClass -> UStruct
 	Set("Icons.UFunction.TreeItem",     new EDITOR_IMAGE_BRUSH_SVG("Starship/GraphEditors/FunctionInputParameter", Icon12x12)); // UFunction -> UStruct

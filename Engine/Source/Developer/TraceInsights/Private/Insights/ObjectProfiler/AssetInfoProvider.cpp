@@ -3,55 +3,11 @@
 #include "AssetInfoProvider.h"
 
 #include "Insights/InsightsStyle.h"
+#include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 
 #if UE_INSIGHTS_WITH_CUSTOM_ASSET_INFO
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler::AssetInfoProvider"
-
-#define UE_INSIGHTS_ENUM_ASSET_CATEGORIES(macro) \
-	macro(Actor,        Actor,                           FColor::Green,          "Actor") \
-	macro(AI,           AI,                              FColor::White,          "Artificial Intelligence") \
-	macro(Animation,    Animation,                       FColor(80, 123, 72),    "Animation") \
-	macro(Animation,    AnimBoneCompressionSettings,     FColor(255, 255, 0),    "Animation Bone Compression Settings") \
-	macro(Animation,    AnimCurveCompressionSettings,    FColor(255, 255, 0),    "Animation Curve Compression Settings") \
-	macro(Animation,    VariableFrameStrippingSettings,  FColor(255, 255, 0),    "Variable Frame Stripping Settings") \
-	macro(Audio,        Audio,                           FColor(128, 255, 128),  "Audio") \
-	macro(Audio,        MetaSoundSource,                 FColor(64, 255, 64),    "MetaSound Source") \
-	macro(Audio,        SoundWave,                       FColor(255, 255, 0),    "Sound Wave") \
-	macro(Audio,        SoundAttenuation,                FColor(75, 114, 228),   "Sound Attenuation") \
-	macro(Basic,        Basic,                           FColor::White,          "Basic") \
-	macro(Blueprint,    Blueprint,                       FColor(63, 127, 255),   "Blueprint") \
-	macro(Blueprint,    BlueprintGeneratedClass,         FColor(133, 173, 255),  "Blueprint Generated Class") \
-	macro(Blueprint,    CompiledBlueprintClass,          FColor(133, 173, 255),  "Compiled Blueprint Class") \
-	macro(BodySetup,    BodySetup,                       FColor::White,          "Body Setup") \
-	macro(Cinematics,   Cinematics,                      FColor::White,          "Cinematics") \
-	macro(Foliage,      Foliage,                         FColor::White,          "Foliage") \
-	macro(FontFace,     FontFace,                        FColor::White,          "FontFace") \
-	macro(FX,           FX,                              FColor::White,          "FX") \
-	macro(FX,           Niagara,                         FColor::White,          "Niagara System") \
-	macro(Gameplay,     Gameplay,                        FColor::White,          "Gameplay") \
-	macro(Input,        Input,                           FColor::White,          "Input") \
-	macro(Material,     Material,                        FColor(0, 172, 172),    "Material") \
-	macro(Material,     MaterialFunction,                FColor(0, 172, 172),    "Material Function") \
-	macro(Material,     MaterialInstance,                FColor(0, 172, 127),    "Material Instance") \
-	macro(Media,        Media,                           FColor::White,          "Media") \
-	macro(Misc,         Misc,                            FColor::Red,            "Miscellaneous") \
-	macro(Misc,         DeletedObjectPlaceholder,        FColor::Red,            "Deleted Object Placeholder") \
-	macro(Misc,         DataAsset,                       FColor(195, 28, 82),    "Data Asset") \
-	macro(Misc,         EntityPrefab,                    FColor(102, 48, 172),   "Entity Prefab") \
-	macro(SkeletalMesh, SkeletalMesh,                    FColor::White,          "Skeletal Mesh") \
-	macro(StaticMesh,   StaticMesh,                      FColor::White,          "Static Mesh") \
-	macro(Physics,      Physics,                         FColor(200, 162, 108),  "Physics") \
-	macro(Physics,      PhysicalMaterialMask,            FColor(200, 162, 108),  "Physical Material Mask") \
-	macro(Texture,      Texture,                         FColor(192, 0, 0),      "Texture") \
-	macro(Texture,      Texture2D,                       FColor(192, 0, 0),      "Texture 2D") \
-	macro(Texture,      TextureCube,                     FColor(192, 0, 0),      "Texture Cube") \
-	macro(UI,           UI,                              FColor::Cyan,           "User Interface") \
-	macro(Verse,        Verse,                           FColor::Yellow,         "Verse") \
-	macro(Verse,        VerseDebugData,                  FColor::White,          "VerseDebugData") \
-	macro(Verse,        VerseDigest,                     FColor::White,          "VerseDigest") \
-	macro(World,        World,                           FColor::White,          "World") \
-	macro(World,        Level,                           FColor(246, 150, 0),    "Level") \
 
 namespace UE::Insights::ObjectProfiler
 {
@@ -69,6 +25,122 @@ FAssetInfoProvider::FAssetInfoProvider()
 
 FAssetInfoProvider::~FAssetInfoProvider()
 {
+	ReleaseCategories();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAssetInfoProvider::FAssetInfoCategory* FAssetInfoProvider::AddCategory(
+	const FAssetInfoCategory* InParentCategory,
+	const FName& InClassName,
+	const FText& InDisplayName,
+	const FLinearColor& InColor,
+	const FSlateBrush* InIcon)
+{
+	FAssetInfoCategory* Category = new FAssetInfoCategory();
+
+	Category->ClassName = InClassName;
+	Category->DisplayName = InDisplayName;
+
+	Category->Color = InColor;
+	if (InColor.A == 0.0f)
+	{
+		uint32 Seed = InParentCategory ? GetTypeHash(InParentCategory->GetClassName()) : 0;
+		Category->Color = FLinearColor(static_cast<float>(Seed % 3600) / 10.0f, 0.7f, 1.0f, 1.0f).HSVToLinearRGB();
+	}
+
+	Category->Icon = InIcon ? InIcon : InParentCategory ? InParentCategory->GetIcon() : nullptr;
+	Category->ParentCategory = InParentCategory;
+
+	Categories.Add(Category);
+	Classes.Add(InClassName, Category);
+
+	return Category;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAssetInfoProvider::FAssetInfoCategory* FAssetInfoProvider::AddCategory(
+	const UTF8CHAR* InParentCategoryClassName,
+	const UTF8CHAR* InCategoryClassName,
+	const UTF8CHAR* InCategoryDisplayName,
+	FColor InCategoryColor,
+	const UTF8CHAR* InCategoryIcon)
+{
+	const FAssetInfoCategory* ParentCategory = nullptr;
+	if (InParentCategoryClassName)
+	{
+		ParentCategory = Classes.FindRef(FName(InParentCategoryClassName));
+		if (!ParentCategory)
+		{
+			UE_LOGF(LogObjectProfiler, Warning, "[Obj] Unknown parent category (%s) -- when adding class (%s) and category (%s)!",
+				InParentCategoryClassName, InCategoryClassName, InCategoryDisplayName);
+		}
+	}
+	const FSlateBrush* IconBrush = InCategoryIcon ? FInsightsStyle::GetBrush(FName(InCategoryIcon)) : nullptr;
+	return AddCategory(ParentCategory, FName(InCategoryClassName), FText::FromString(InCategoryDisplayName), InCategoryColor, IconBrush);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAssetInfoProvider::FAssetInfoCategory* FAssetInfoProvider::AddCategory(
+	const ANSICHAR* InParentCategoryClassName,
+	const ANSICHAR* InCategoryClassName,
+	const ANSICHAR* InCategoryDisplayName,
+	FColor InCategoryColor,
+	const ANSICHAR* InCategoryIcon)
+{
+	const FAssetInfoCategory* ParentCategory = nullptr;
+	if (InParentCategoryClassName)
+	{
+		ParentCategory = Classes.FindRef(FName(InParentCategoryClassName));
+		if (!ParentCategory)
+		{
+			UE_LOGF(LogObjectProfiler, Warning, "[Obj] Unknown parent category (%s) -- when adding class (%s) and category (%s)!",
+				InParentCategoryClassName, InCategoryClassName, InCategoryDisplayName);
+		}
+	}
+	const FSlateBrush* IconBrush = InCategoryIcon ? FInsightsStyle::GetBrush(FName(InCategoryIcon)) : nullptr;
+	return AddCategory(ParentCategory, FName(InCategoryClassName), FText::FromString(InCategoryDisplayName), InCategoryColor, IconBrush);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAssetInfoProvider::AddClass(const FAssetInfoProvider::FAssetInfoCategory* InCategory, const FName& InClassName)
+{
+	Classes.Add(InClassName, InCategory);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAssetInfoProvider::AddClass(const UTF8CHAR* InCategoryClassName, const UTF8CHAR* InClassName)
+{
+	const FAssetInfoCategory* Category = Classes.FindRef(FName(InCategoryClassName));
+	if (Category)
+	{
+		Classes.Add(FName(InClassName), Category);
+	}
+	else
+	{
+		UE_LOGF(LogObjectProfiler, Warning, "[Obj] Unknown category (%s) -- when adding class (%s)!",
+			InCategoryClassName, InClassName);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAssetInfoProvider::AddClass(const ANSICHAR* InCategoryClassName, const ANSICHAR* InClassName)
+{
+	const FAssetInfoCategory* Category = Classes.FindRef(FName(InCategoryClassName));
+	if (Category)
+	{
+		Classes.Add(FName(InClassName), Category);
+	}
+	else
+	{
+		UE_LOGF(LogObjectProfiler, Warning, "[Obj] Unknown category (%s) -- when adding class (%s)!",
+			InCategoryClassName, InClassName);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -77,86 +149,210 @@ void FAssetInfoProvider::InitCategories()
 {
 	DefaultCategory.Color = FLinearColor(0.9f, 0.6f, 0.2f, 1.0f);
 
-#define UE_INSIGHTS_ENUM(_ParentCategory, _Category, _Color, _DisplayName) \
-	{ \
-		FAssetInfoCategory& CategoryInfo = Categories.AddDefaulted_GetRef(); \
-		CategoryInfo.Name = FName(#_Category); \
-		CategoryInfo.ParentCategoryName = FName(#_ParentCategory); \
-		if (CategoryInfo.ParentCategoryName == CategoryInfo.Name) \
-		{ \
-			CategoryInfo.ParentCategoryName = NAME_None; \
-		} \
-		CategoryInfo.DisplayName = LOCTEXT("AssetCategory_" #_Category, _DisplayName); \
-		CategoryInfo.Color = FLinearColor(_Color); \
-		CategoryInfo.Icon = nullptr; /*_Icon;*/ \
-		Classes.Add(CategoryInfo.Name, Categories.Num() - 1); \
-	}
-	UE_INSIGHTS_ENUM_ASSET_CATEGORIES(UE_INSIGHTS_ENUM)
-#undef UE_INSIGHTS_ENUM
+	AddCategory(nullptr, "Actor", "Actor", FColor::Green, "Icons.AActor.TreeItem");
+	AddCategory(nullptr, "ActorComponent", "Actor Component", FColor::Green, "Icons.AActor.TreeItem");
 
-	FName TextureClassName("Texture");
-	FName MaterialClassName("Material");
-	FName StaticMeshClassName("StaticMesh");
-	FName SkeletalMeshClassName("SkeletalMesh");
-	FName LevelClassName("Level");
-	FName WorldClassName("World");
-	FName ActorClassName("Actor");
+	AddCategory(nullptr, "AI", "Artificial Intelligence", FColor::White, nullptr);
+	AddClass("AI", "LearningAgentsNeuralNetwork");
 
-	// Resolve pointers to parent categories.
-	for (FAssetInfoCategory& Category : Categories)
+	AddCategory(nullptr, "Animation", "Animation", FColor(80, 123, 72), nullptr);
+	AddClass("Animation", "AnimBoneCompressionSettings");
+	AddClass("Animation", "AnimCurveCompressionSettings");
+	AddClass("Animation", "VariableFrameStrippingSettings");
+	AddClass("Animation", "AnimInstance");
+
+	AddCategory(nullptr, "Audio", "Audio", FColor(128, 255, 128), nullptr);
+	AddClass("Audio", "SoundBase");
+	AddCategory("Audio", "MetaSoundSource", "MetaSound Source", FColor(64, 255, 64), nullptr);
+	AddCategory("Audio", "SoundWave", "Sound Wave", FColor(128, 255, 64), nullptr);
+	AddCategory("Audio", "SoundAttenuation", "Sound Attenuation", FColor(64, 255, 128), nullptr);
+
+	AddCategory(nullptr, "Basic", "Basic", FColor::White, nullptr);
+
+	AddCategory(nullptr, "Blueprint", "Blueprint", FColor(63, 127, 255), nullptr);
+	AddCategory("Blueprint", "BlueprintGeneratedClass", "Blueprint Generated Class", FColor(133, 173, 255), nullptr);
+	AddCategory("Blueprint", "CompiledBlueprintClass", "Compiled Blueprint Class", FColor(133, 173, 255), nullptr);
+
+	AddCategory(nullptr, "BodySetup", "Body Setup", FColor::White, nullptr);
+	AddCategory(nullptr, "Cinematics", "Cinematics", FColor::White, nullptr);
+	AddCategory(nullptr, "Engine", "Engine", FColor::White, nullptr);
+	AddCategory(nullptr, "Foliage", "Foliage", FColor::White, nullptr);
+
+	AddCategory(nullptr, "Font", "Font", FColor::White, nullptr);
+	AddCategory("Font", "FontFace", "FontFace", FColor::White, nullptr);
+
+	AddCategory(nullptr, "MassProcessor", "Mass", FColor::White, nullptr);
+
+	AddCategory(nullptr, "FX", "FX", FColor::White, nullptr);
+	AddCategory("FX", "ParticleSystem", "Particle System", FColor::White, nullptr);
+	AddCategory("FX", "Niagara", "Niagara", FColor::White, nullptr);
+	AddClass("Niagara", "NiagaraScript");
+	AddClass("Niagara", "NiagaraSystem");
+	AddClass("Niagara", "NiagaraEmitter");
+
+	AddCategory(nullptr, "Gameplay", "Gameplay", FColor::White, nullptr);
+	AddClass("Gameplay", "EditableGameplayTagQuery");
+	AddClass("Gameplay", "EditableGameplayTagQueryExpression");
+	AddClass("Gameplay", "GameplayTagsManager");
+	AddClass("Gameplay", "GameplayTagsList");
+	AddClass("Gameplay", "GameplayTagsSettings");
+	AddClass("Gameplay", "RestrictedGameplayTagsList");
+
+	AddCategory(nullptr, "Input", "Input", FColor::White, nullptr);
+
+	AddCategory(nullptr, "Material", "Material", FColor(0, 172, 172), "Icons.UMaterial.TreeItem");
+	AddCategory("Material", "MaterialFunction", "Material Function", FColor(0, 172, 172), nullptr);
+	AddCategory("Material", "MaterialInstance", "Material Instance", FColor(0, 172, 172), nullptr);
+	AddClass("MaterialInstance", "MaterialInstanceConstant");
+	AddClass("MaterialInstance", "MaterialInstanceDynamic");
+	AddClass("MaterialInstance", "LandscapeMaterialInstanceConstant");
+
+	AddCategory(nullptr, "Media", "Media", FColor::White, nullptr);
+
+	//////////////////////////////////////////////////
+	// Misc
+
+	AddCategory(nullptr, "Misc", "Miscellaneous", FColor::Red, nullptr);
+
+	AddCategory("Misc", "Field", "Field", FColor::White, "Icons.UField.TreeItem");
+	AddCategory("Misc", "Enum", "Enum", FColor::White, "Icons.UEnum.TreeItem");
+	AddCategory("Misc", "Property", "Property", FColor::White, "Icons.UProperty.TreeItem");
+	AddCategory("Misc", "Struct", "Struct", FColor::White, "Icons.UStruct.TreeItem");
+	AddCategory("Misc", "Class", "Class", FColor::White, "Icons.UClass.TreeItem");
+
+	AddCategory("Misc", "Curve", "Curve", FColor(100, 172, 172), nullptr);
+	AddClass("Curve", "CurveBase");
+	AddClass("Curve", "LinearColorRamp");
+	AddClass("Curve", "CurveTable");
+	AddClass("Curve", "CompositeCurveTable");
+	AddClass("Curve", "CurveLinearColor");
+	AddClass("Curve", "CurveFloat");
+	AddClass("Curve", "CurveVector");
+
+	AddCategory("Misc", "DeletedObjectPlaceholder", "Deleted Object Placeholder", FColor::Red, nullptr);
+	AddCategory("Misc", "DataAsset", "Data Asset", FColor(195, 28, 82), nullptr);
+	AddCategory("Misc", "DataTable", "Data Table", FColor(102, 64, 192), nullptr);
+	AddCategory("Misc", "DeviceProfile", "Device Profile", FColor::Cyan, nullptr);
+	AddCategory("Misc", "EntityPrefab", "Entity Prefab", FColor(102, 64, 192), nullptr);
+
+	AddCategory("Misc", "Function", "Function", FColor(64, 192, 64), "Icons.UFunction.TreeItem");
+	AddCategory("Function", "DelegateFunction", "Delegate Function", FColor(64, 192, 64), nullptr);
+
+	AddCategory("Misc", "ScriptStruct", "Script Struct", FColor::Cyan, nullptr);
+	AddClass("ScriptStruct", "PropertyBag");
+
+	//////////////////////////////////////////////////
+
+	AddCategory(nullptr, "SkeletalMesh", "Skeletal Mesh", FColor::White, "Icons.USkeletalMesh.TreeItem");
+	AddCategory(nullptr, "StaticMesh", "Static Mesh", FColor::White, "Icons.UStaticMesh.TreeItem");
+
+	AddCategory(nullptr, "Physics", "Physics", FColor(200, 162, 108), nullptr);
+	AddCategory("Physics", "PhysicalMaterialMask", "Physical Material Mask", FColor(200, 162, 108), nullptr);
+
+	AddCategory(nullptr, "PCG", "PCG", FColor(0, 204, 172), nullptr);
+	AddClass("PCG", "PCGGraphInterface");
+	AddClass("PCG", "PCGData");
+
+	AddCategory(nullptr, "RigVM", "RigVM", FColor(192, 192, 255), nullptr);
+	AddClass("RigVM", "RigVMActionStack");
+	AddClass("RigVM", "RigVMBuildData");
+	AddClass("RigVM", "RigVMCompiler");
+	AddClass("RigVM", "RigVMController");
+	AddClass("RigVM", "RigVMControllerSettings");
+	AddClass("RigVM", "RigVMEditorAsset");
+	AddClass("RigVM", "RigVMGraph");
+	AddClass("RigVM", "RigVMInjectionInfo");
+	AddClass("RigVM", "RigVMLink");
+	AddClass("RigVM", "RigVMNode");
+	AddClass("RigVM", "RigVMPin");
+	AddClass("RigVM", "RigVMSchema");
+	AddClass("RigVM", "RigVMUserWorkflowRegistry");
+
+	//////////////////////////////////////////////////
+	// Texture
+
+	AddCategory(nullptr, "Texture", "Texture", FColor(255, 64, 64), "Icons.UTexture.TreeItem");
+
+	AddCategory("Texture", "Texture2D", "Texture 2D", FColor(255, 64, 64), nullptr);
+	AddClass("Texture2D", "CurveLinearColorAtlas");
+	AddClass("Texture2D", "LightMapTexture2D");
+	AddClass("Texture2D", "ShadowMapTexture2D");
+	AddClass("Texture2D", "TextureLightProfile");
+	AddClass("Texture2D", "LightMapVirtualTexture2D");
+	AddClass("Texture2D", "MeshPaintVirtualTexture");
+	AddClass("Texture2D", "RuntimeVirtualTextureStreamingProxy");
+	AddClass("Texture2D", "VirtualTexture2D");
+
+	AddCategory("Texture", "TextureRenderTarget", "Texture Render Target", FColor(255, 128, 64), nullptr);
+	AddClass("TextureRenderTarget", "CanvasRenderTarget2D");
+	AddClass("TextureRenderTarget", "TextureRenderTarget2D");
+	AddClass("TextureRenderTarget", "TextureRenderTarget2DArray");
+	AddClass("TextureRenderTarget", "TextureRenderTargetCube");
+	AddClass("TextureRenderTarget", "TextureRenderTargetVolume");
+
+	AddCategory("Texture", "Texture2DArray", "Texture 2D Array", FColor(255, 64, 64), nullptr);
+	AddCategory("Texture", "Texture2DDynamic", "Texture 2D Dynamic", FColor(255, 64, 64), nullptr);
+	AddCategory("Texture", "TextureCube", "Texture Cube", FColor(255, 64, 128), nullptr);
+	AddCategory("Texture", "TextureCubeArray", "Texture Cube Array", FColor(255, 64, 128), nullptr);
+	AddCategory("Texture", "VolumeTexture", "Texture Volume", FColor(255, 64, 128), nullptr);
+	AddCategory("Texture", "TextureLODSettings", "Texture LOD Settings", FColor(255, 64, 64), nullptr);
+
+	AddClass("Texture", "VirtualTextureAdapter");
+	AddClass("Texture", "MaterialCacheVirtualTexture");
+
+	//////////////////////////////////////////////////
+	// UI
+
+	AddCategory(nullptr, "UI", "User Interface", FColor::Cyan, nullptr);
+
+	AddCategory("UI", "Visual", "Visual", FColor::Cyan, nullptr);
+	AddClass("Visual", "Widget");
+	AddClass("Visual", "PanelSlot");
+
+	AddClass("UI", "ToolMenus");
+	AddClass("UI", "WidgetBlueprint");
+	AddClass("UI", "WidgetBlueprintGeneratedClass");
+	AddClass("UI", "EditorUtilityWidgetBlueprint");
+
+	//////////////////////////////////////////////////
+
+	AddCategory(nullptr, "VectorField", "Vector Field", FColor(255, 128, 128), nullptr);
+	AddClass("VectorField", "VectorFieldAnimated");
+	AddClass("VectorField", "VectorFieldStatic");
+
+	AddCategory(nullptr, "Verse", "Verse", FColor(255, 255, 64), nullptr);
+	AddClass("Verse", "VerseDebugData");
+	AddClass("Verse", "VerseDigest");
+	AddClass("Verse", "VerseClass");
+	AddClass("Verse", "VerseStruct");
+	AddClass("Verse", "VersePersistentVarWeakMapKey");
+	AddClass("Verse", "VerseMovableObjectBase");
+	AddClass("Verse", "VerseAsset");
+
+	AddCategory(nullptr, "World", "World", FColor(192, 208, 255), "Icons.UWorld.TreeItem");
+	AddCategory(nullptr, "Level", "Level", FColor(246, 150, 0), "Icons.ULevel.TreeItem");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAssetInfoProvider::ReleaseCategories()
+{
+	for (FAssetInfoCategory* Category : Categories)
 	{
-		if (!Category.ParentCategoryName.IsNone())
-		{
-			const uint32* FoundIndex = Classes.Find(Category.ParentCategoryName);
-			check(FoundIndex != nullptr);
-			Category.ParentCategory = &Categories[*FoundIndex];
-		}
-
-		if (Category.Name == TextureClassName || Category.ParentCategoryName == TextureClassName)
-		{
-			Category.Icon = FInsightsStyle::GetBrush("Icons.UTexture.TreeItem");
-		}
-		else if (Category.Name == MaterialClassName || Category.ParentCategoryName == MaterialClassName)
-		{
-			Category.Icon = FInsightsStyle::GetBrush("Icons.UMaterial.TreeItem");
-		}
-		else if (Category.Name == StaticMeshClassName || Category.ParentCategoryName == StaticMeshClassName)
-		{
-			Category.Icon = FInsightsStyle::GetBrush("Icons.UStaticMesh.TreeItem");
-		}
-		else if (Category.Name == SkeletalMeshClassName || Category.ParentCategoryName == SkeletalMeshClassName)
-		{
-			Category.Icon = FInsightsStyle::GetBrush("Icons.USkeletalMesh.TreeItem");
-		}
-		else if (Category.Name == LevelClassName || Category.ParentCategoryName == LevelClassName)
-		{
-			Category.Icon = FInsightsStyle::GetBrush("Icons.ULevel.TreeItem");
-		}
-		else if (Category.Name == WorldClassName || Category.ParentCategoryName == WorldClassName)
-		{
-			Category.Icon = FInsightsStyle::GetBrush("Icons.UWorld.TreeItem");
-		}
-		else if (Category.Name == ActorClassName || Category.ParentCategoryName == ActorClassName)
-		{
-			Category.Icon = FInsightsStyle::GetBrush("Icons.AActor.TreeItem");
-		}
-
-		if (Category.Color.A == 0.0f)
-		{
-			uint32 Seed = GetTypeHash(Category.ParentCategoryName);
-			Category.Color = FLinearColor(static_cast<float>(Seed % 3600) / 10.0f, 0.7f, 1.0f, 1.0f).HSVToLinearRGB();
-		}
+		delete Category;
 	}
+	Categories.Reset();
+	Classes.Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 const IAssetInfoCategory& FAssetInfoProvider::GetClassCategory(const FName InClassName) const
 {
-	const uint32* FoundIndex = Classes.Find(InClassName);
-	if (FoundIndex)
+	const FAssetInfoCategory* FoundCategory = Classes.FindRef(InClassName);
+	if (FoundCategory)
 	{
-		return Categories[*FoundIndex];
+		return *FoundCategory;
 	}
 	return DefaultCategory;
 }
@@ -201,7 +397,5 @@ const FSlateBrush* FAssetInfoProvider::GetThumbnail(const FAssetData& InAssetDat
 } // namespace UE::Insights::ObjectProfiler
 
 #undef LOCTEXT_NAMESPACE
-#undef UE_INSIGHTS_ENUM_ASSET_CATEGORIES
-#undef UE_INSIGHTS_ENUM_ASSET_TYPES
 
 #endif // UE_INSIGHTS_WITH_CUSTOM_ASSET_INFO
