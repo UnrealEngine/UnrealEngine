@@ -358,8 +358,35 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 	}
 
 	using FSequenceRangeInfo = TTuple<UMovieSceneSection*, FMovieSceneSequenceID, int16>;
-	struct FSequenceRangeVisitor : UE::MovieScene::ISequenceVisitor
+	struct FSequenceRangeVisitor : ISequenceVisitor
 	{
+		// Add one root-space section range to the evaluation tree. All callers funnel through
+		// this helper so normal inverse-transform results and fallback ranges preserve the
+		// same section, sequence-id, and hierarchical-bias semantics.
+		void AddRangeToTree(UMovieSceneSection* InSection, const TRange<FFrameNumber>& InRootRange, const FSubSequenceSpace& LocalSpace, TMovieSceneEvaluationTree<FSequenceRangeInfo>* InTree)
+		{
+			// Empty intersections are valid outcomes when a parent sequence clips a child section
+			// completely out of the root evaluation range; those sections should not create shots.
+			if (InRootRange.IsEmpty())
+			{
+				return;
+			}
+
+			if (const UMovieSceneCinematicShotSection* ShotSection = Cast<UMovieSceneCinematicShotSection>(InSection))
+			{
+				// Shot sections represent their child sequence, while camera cuts belong to the
+				// currently visited sequence. Store the child sequence ID so the later hierarchy
+				// walk can resolve the correct shot/subsequence instead of the parent container.
+				InTree->Add(InRootRange, MakeTuple(InSection, ShotSection->GetSequenceID(), LocalSpace.HierarchicalBias));
+			}
+			else
+			{
+				// Non-shot sections, currently camera cuts for this visitor, are already authored
+				// in the visited sequence's space, so LocalSpace.SequenceID is the owning sequence.
+				InTree->Add(InRootRange, MakeTuple(InSection, LocalSpace.SequenceID, LocalSpace.HierarchicalBias));
+			}
+		}
+
 		void GatherFromSection(UMovieSceneTrack* InTrack, const UE::MovieScene::FSubSequenceSpace& LocalSpace, TMovieSceneEvaluationTree<FSequenceRangeInfo>* InTree)
 		{
 			TArray<FSequenceRangeInfo> OutRanges;
@@ -382,29 +409,30 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 				// fall entirely out of the actually evaluated range, and discard them. To do this, we transform from our parent (RootToSequenceTransform)
 				// to local space, and then compare the local camera range to that and discard it. When there is no parent, the RootToSequence transform
 				// is identity, and thus it just clips it against the normal Playback Range.
-				UMovieScene* OwningScene = Section->GetTypedOuter<UMovieScene>();
 				TRange<FFrameNumber> LocalCameraRange = Section->GetRange();
 
-				auto Visit = [&LocalSpace, Section, InTree](TRange<FFrameTime> InRange)
+				bool bVisitedRange = false;
+				auto Visit = [this, &LocalSpace, Section, InTree, &bVisitedRange](TRange<FFrameTime> InRange)
 				{
+					bVisitedRange = true;
+
 					// Intersect it with the root range so that if the parent has trimmed down the sub-section we don't render outside that.
 					TRange<FFrameNumber> RootCameraRange = TRange<FFrameNumber>::Intersection(LocalSpace.RootClampRange, ConvertToDiscreteRange(InRange));
 					if (!RootCameraRange.IsEmpty())
 					{
-						if (UMovieSceneCinematicShotSection* ShotSection = Cast<UMovieSceneCinematicShotSection>(Section))
-						{
-							// We add the child sequence here so that the hierarchy tree gets built correctly.
-							InTree->Add(RootCameraRange, MakeTuple(Section, ShotSection->GetSequenceID(), LocalSpace.HierarchicalBias));
-						}
-						else
-						{
-							InTree->Add(RootCameraRange, MakeTuple(Section, LocalSpace.SequenceID, LocalSpace.HierarchicalBias));
-						}
+						AddRangeToTree(Section, RootCameraRange, LocalSpace, InTree);
 					}
 					return true;
 				};
 
 				LocalToRoot.TransformFiniteRangeWithinRange(ConvertToFrameTimeRange(LocalCameraRange), Visit, LocalSpace.StartBreadcrumbs, LocalSpace.EndBreadcrumbs);
+
+				// Time-warp curves can make inverse range solving fail even though the section is still editorially active.
+				// Fall back to the visited root clamp range so the shot remains visible in MRQ/MRG.
+				if (!bVisitedRange)
+				{
+					AddRangeToTree(Section, LocalSpace.RootClampRange, LocalSpace, InTree);
+				}
 			}
 		}
 
@@ -697,12 +725,21 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 				Entity.RootToInnerTransform.TransformTime(UE::MovieScene::DiscreteInclusiveLower(EntityRangeInRoot), UE::MovieScene::FTransformTimeParams().HarvestBreadcrumbs(RangeStartBreadcrumbs));
 				Entity.RootToInnerTransform.TransformTime(UE::MovieScene::DiscreteExclusiveUpper(EntityRangeInRoot), UE::MovieScene::FTransformTimeParams().HarvestBreadcrumbs(RangeEndBreadcrumbs));
 
-				auto Visit = [&CameraCutRangeInRoot](TRange<FFrameTime> InRange)
+				bool bConvertedCameraCutRange = false;
+				auto Visit = [&CameraCutRangeInRoot, &bConvertedCameraCutRange](TRange<FFrameTime> InRange)
 				{
 					CameraCutRangeInRoot = ConvertToDiscreteRange(InRange);
+					bConvertedCameraCutRange = true;
 					return false; // only call this once
 				};
 				InnerToRoot.TransformFiniteRangeWithinRange(ConvertToFrameTimeRange(CameraCutRangeInRoot), Visit, RangeStartBreadcrumbs, RangeEndBreadcrumbs);
+
+				// If a time-warped camera cut cannot be mapped back to root space, use the
+				// already-root-space entity range so warmup math does not mix coordinate spaces.
+				if (!bConvertedCameraCutRange)
+				{
+					CameraCutRangeInRoot = EntityRangeInRoot;
+				}
 			}
 
 			TRange<FFrameNumber> CameraCutWarmUpRange = TRange<FFrameNumber>::Empty();
