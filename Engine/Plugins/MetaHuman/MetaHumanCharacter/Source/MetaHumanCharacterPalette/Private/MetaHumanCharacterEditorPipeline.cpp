@@ -2,8 +2,8 @@
 
 #include "MetaHumanCharacterEditorPipeline.h"
 
+#include "MetaHumanCharacterEditorPipelineSpecification.h"
 #include "MetaHumanCharacterPaletteLog.h"
-#include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 
@@ -16,14 +16,14 @@
 
 bool UMetaHumanCharacterEditorPipeline::IsPrincipalAssetClassCompatibleWithSlot(FName SlotName, TNotNull<const UClass*> AssetClass) const
 {
-	const FMetaHumanCharacterPipelineSlot* SlotSpec = GetRuntimeCharacterPipeline()->GetSpecification()->Slots.Find(SlotName);
-	if (!SlotSpec)
+	const FMetaHumanCharacterPipelineSlotEditorData* SlotEditorEntry = GetSpecification()->SlotEditorData.Find(SlotName);
+	if (!SlotEditorEntry)
 	{
-		// Slot not found
+		// Slot not found, or has no editor-only data declaring supported asset types
 		return false;
 	}
 
-	return SlotSpec->SupportsAssetType(AssetClass);
+	return SlotEditorEntry->SupportsAssetType(AssetClass);
 }
 
 EMetaHumanWardrobeItemCompatibility UMetaHumanCharacterEditorPipeline::TestWardrobeItemCompatibilityWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const

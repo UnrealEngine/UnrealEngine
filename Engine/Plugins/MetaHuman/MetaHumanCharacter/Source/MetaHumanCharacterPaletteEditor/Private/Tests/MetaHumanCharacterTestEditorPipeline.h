@@ -17,6 +17,8 @@ class UMetaHumanCharacterTestEditorPipeline : public UMetaHumanCollectionEditorP
 	GENERATED_BODY()
 
 public:
+	void SetSpecification(UMetaHumanCharacterEditorPipelineSpecification* InSpecification);
+
 	// Begin UMetaHumanCharacterEditorPipeline interface
 	virtual void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const override;
 
@@ -32,4 +34,8 @@ public:
 
 	virtual TSubclassOf<AActor> GetEditorActorClass() const override;
 	// End UMetaHumanCharacterEditorPipeline interface
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 };

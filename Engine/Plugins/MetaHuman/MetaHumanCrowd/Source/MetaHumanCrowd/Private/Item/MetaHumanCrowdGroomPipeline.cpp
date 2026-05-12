@@ -10,7 +10,6 @@
 #include "Logging/StructuredLog.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MetaHumanCrowdMaterialUtils.h"
-#include "GroomBindingAsset.h"
 #include "UObject/ObjectSaveContext.h"
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanItemEditorPipeline.h"

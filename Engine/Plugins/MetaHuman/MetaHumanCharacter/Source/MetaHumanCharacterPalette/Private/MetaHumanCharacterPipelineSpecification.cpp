@@ -2,8 +2,6 @@
 
 #include "MetaHumanCharacterPipelineSpecification.h"
 
-#include "AssetRegistry/AssetData.h"
-
 const FName UE::MetaHuman::CharacterPipelineSlots::Character = "Character";
 const FName UE::MetaHuman::CharacterPipelineSlots::Hair = "Hair";
 const FName UE::MetaHuman::CharacterPipelineSlots::Eyebrows = "Eyebrows";
@@ -12,38 +10,9 @@ const FName UE::MetaHuman::CharacterPipelineSlots::Mustache = "Mustache";
 const FName UE::MetaHuman::CharacterPipelineSlots::Eyelashes = "Eyelashes";
 const FName UE::MetaHuman::CharacterPipelineSlots::Peachfuzz = "Peachfuzz";
 
-namespace
-{
-bool SlotSupportsAssetType(const FMetaHumanCharacterPipelineSlot& Slot, TNotNull<const UClass*> AssetType)
-{
-	for (const TSoftClassPtr<UObject>& SoftSupportedType : Slot.SupportedPrincipalAssetTypes)
-	{
-		const UClass* SupportedType = SoftSupportedType.LoadSynchronous();
-		if (SupportedType
-			&& AssetType->IsChildOf(SupportedType))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-}
-
 bool FMetaHumanCharacterPipelineSlot::IsVirtual() const
 {
 	return TargetSlot != NAME_None;
-}
-
-bool FMetaHumanCharacterPipelineSlot::SupportsAsset(const FAssetData& Asset) const
-{
-	const TSoftClassPtr<UObject> SoftAssetClass(FSoftObjectPath(Asset.AssetClassPath));
-	return SlotSupportsAssetType(*this, SoftAssetClass.LoadSynchronous());
-}
-
-bool FMetaHumanCharacterPipelineSlot::SupportsAssetType(TNotNull<const UClass*> AssetType) const
-{
-	return SlotSupportsAssetType(*this, AssetType);
 }
 
 bool UMetaHumanCharacterPipelineSpecification::IsValid() const
@@ -104,15 +73,6 @@ bool UMetaHumanCharacterPipelineSpecification::IsValid() const
 			{
 				// This slot allows multiple selection, but the target slot doesn't
 				return false;
-			}
-
-			for (const TSoftClassPtr<UObject>& SupportedType : Slot.Value.SupportedPrincipalAssetTypes)
-			{
-				if (!SlotSupportsAssetType(*FoundTargetSlot, SupportedType.LoadSynchronous()))
-				{
-					// This virtual slot claims to support an asset type that the target slot doesn't support
-					return false;
-				}
 			}
 
 			// Check for cycles in the virtual slot graph

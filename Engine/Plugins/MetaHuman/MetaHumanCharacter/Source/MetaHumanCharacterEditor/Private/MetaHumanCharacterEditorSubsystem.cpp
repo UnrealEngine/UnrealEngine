@@ -2258,10 +2258,10 @@ bool UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(TNotNull<cons
 	{
 		// Find the slot names for any slots supporting outfits
 		TArray<FName> OutfitSlots;
-		if (CharacterCollection->GetPipeline())
+		if (const UMetaHumanCollectionEditorPipeline* EditorPipeline = CharacterCollection->GetEditorPipeline())
 		{
-			TNotNull<const UMetaHumanCharacterPipelineSpecification*> Specification = CharacterCollection->GetPipeline()->GetSpecification();
-			for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& Pair : Specification->Slots)
+			TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> Specification = EditorPipeline->GetSpecification();
+			for (const TPair<FName, FMetaHumanCharacterPipelineSlotEditorData>& Pair : Specification->SlotEditorData)
 			{
 				if (Pair.Value.SupportsAssetType(UChaosOutfitAsset::StaticClass()))
 				{

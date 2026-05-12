@@ -15,8 +15,6 @@ public class MetaHumanCrowd : ModuleRules
 			"Core", 
 			"CoreUObject", 
 			"Engine",
-			"ChaosOutfitAssetEngine",
-			"HairStrandsCore",
 			"MassAIBehavior",
 			"MassActors",
 			"MassCommon",

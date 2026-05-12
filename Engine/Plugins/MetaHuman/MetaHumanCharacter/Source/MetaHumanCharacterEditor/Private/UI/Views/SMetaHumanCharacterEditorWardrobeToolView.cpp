@@ -206,7 +206,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeToo
 		MetaHumanEditorSettings->OnWardrobePathsChanged.AddSP(this, &SMetaHumanCharacterEditorWardrobeToolView::OnWardrobePathsChanged);
 	}
 
-	const UMetaHumanCharacterPipelineSpecification* Specification = WardrobeToolProperties->Collection->GetPipeline()->GetSpecification();
+	const UMetaHumanCollectionEditorPipeline* EditorPipeline = WardrobeToolProperties->Collection->GetEditorPipeline();
+	const UMetaHumanCharacterEditorPipelineSpecification* Specification = EditorPipeline ? &*EditorPipeline->GetSpecification() : nullptr;
 	const TArray<FMetaHumanCharacterAssetsSection> Sections = GetWardrobeAssetViewsSections(Character, Specification);
 	const TSharedRef<SWidget> AssetsViewSectionWidget =
 		SNew(SVerticalBox)
@@ -318,8 +319,9 @@ void SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeItemsForCompatible
 		return;
 	}
 
-	const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(Section.SlotName);
-	if (!PipelineSlot)
+	const UMetaHumanCollectionEditorPipeline* EditorPipeline = Collection->GetEditorPipeline();
+	const FMetaHumanCharacterPipelineSlotEditorData* SlotEditorEntry = EditorPipeline ? EditorPipeline->GetSpecification()->SlotEditorData.Find(Section.SlotName) : nullptr;
+	if (!SlotEditorEntry)
 	{
 		return;
 	}
@@ -331,7 +333,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeItemsForCompatible
 		FoundWardrobeItemAssets);
 
 	UMetaHumanWardrobeItemFactory* WardrobeItemFactory = NewObject<UMetaHumanWardrobeItemFactory>();
-	for (const TSoftClassPtr<UObject>& SupportedType : PipelineSlot->SupportedPrincipalAssetTypes)
+	for (const TSoftClassPtr<UObject>& SupportedType : SlotEditorEntry->SupportedPrincipalAssetTypes)
 	{
 		if (!SupportedType.IsValid())
 		{
@@ -488,8 +490,13 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 	return Items;
 }
 
-TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolView::GetWardrobeAssetViewsSections(const UMetaHumanCharacter* InCharacter, const UMetaHumanCharacterPipelineSpecification* InSpec) const
+TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolView::GetWardrobeAssetViewsSections(const UMetaHumanCharacter* InCharacter, const UMetaHumanCharacterEditorPipelineSpecification* InSpec) const
 {
+	if (!InSpec)
+	{
+		return TArray<FMetaHumanCharacterAssetsSection>();
+	}
+
 	// TODO: Sort this by targeted filter, if possible.
 	TArray<FMetaHumanCharacterAssetsSection> Sections;
 
@@ -519,7 +526,7 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 
 	// Filter valid section settings
 	TArray<FName> SpecificationSlotNames;
-	InSpec->Slots.GetKeys(SpecificationSlotNames);
+	InSpec->SlotEditorData.GetKeys(SpecificationSlotNames);
 	return Sections.FilterByPredicate([InSpec, SpecificationSlotNames](const FMetaHumanCharacterAssetsSection& Section)
 		{
 			if (Section.ClassesToFilter.IsEmpty())
@@ -542,8 +549,8 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 				return true;
 			}
 
-			const FMetaHumanCharacterPipelineSlot* SlotSpec = InSpec->Slots.Find(Section.SlotName);
-			if (!SlotSpec)
+			const FMetaHumanCharacterPipelineSlotEditorData* SlotEditorEntry = InSpec->SlotEditorData.Find(Section.SlotName);
+			if (!SlotEditorEntry)
 			{
 				return false;
 			}
@@ -556,7 +563,7 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 			// Check if filter classes are supported
 			for (const TSubclassOf<UObject>& FilterClass : Section.ClassesToFilter)
 			{
-				if (!FilterClass || !SlotSpec->SupportsAssetType(FilterClass))
+				if (!FilterClass || !SlotEditorEntry->SupportsAssetType(FilterClass))
 				{
 					return false;
 				}
@@ -587,12 +594,15 @@ bool SMetaHumanCharacterEditorWardrobeToolView::IsItemCompatible(TSharedPtr<FMet
 		return false;
 	}
 
-	if (const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(Item->SlotName))
+	if (const UMetaHumanCollectionEditorPipeline* EditorPipeline = Collection->GetEditorPipeline())
 	{
-		const FAssetData PrincipalAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(WardrobeItem->PrincipalAsset.ToSoftObjectPath());
-		if (PrincipalAssetData.IsValid())
+		if (const FMetaHumanCharacterPipelineSlotEditorData* SlotEditorEntry = EditorPipeline->GetSpecification()->SlotEditorData.Find(Item->SlotName))
 		{
-			return PipelineSlot->SupportsAsset(PrincipalAssetData);
+			const FAssetData PrincipalAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(WardrobeItem->PrincipalAsset.ToSoftObjectPath());
+			if (PrincipalAssetData.IsValid())
+			{
+				return SlotEditorEntry->SupportsAsset(PrincipalAssetData);
+			}
 		}
 	}
 	
@@ -747,10 +757,15 @@ UObject* SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedItem(const F
 
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
 	const UMetaHumanCollectionPipeline* CollectionPipeline = WardrobeToolProperties->Collection->GetPipeline();
-
-	for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotIt : CollectionPipeline->GetSpecification()->Slots)
+	const UMetaHumanCollectionEditorPipeline* EditorPipeline = WardrobeToolProperties->Collection->GetEditorPipeline();
+	if (!EditorPipeline)
 	{
-		const FMetaHumanCharacterPipelineSlot& Slot = SlotIt.Value;
+		return nullptr;
+	}
+
+	for (const TPair<FName, FMetaHumanCharacterPipelineSlotEditorData>& SlotIt : EditorPipeline->GetSpecification()->SlotEditorData)
+	{
+		const FMetaHumanCharacterPipelineSlotEditorData& Slot = SlotIt.Value;
 
 		if (Slot.SupportsAssetType(AssetObject->GetClass()))
 		{
@@ -791,13 +806,14 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedFolders(const TA
 		return;
 	}
 
-	const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(InSection.SlotName);
-	if (!PipelineSlot)
+	const UMetaHumanCollectionEditorPipeline* EditorPipeline = Collection->GetEditorPipeline();
+	const FMetaHumanCharacterPipelineSlotEditorData* SlotEditorEntry = EditorPipeline ? EditorPipeline->GetSpecification()->SlotEditorData.Find(InSection.SlotName) : nullptr;
+	if (!SlotEditorEntry)
 	{
 		return;
 	}
 	
-	const TArray<TSoftClassPtr<UObject>> SupportedTypes = PipelineSlot->SupportedPrincipalAssetTypes;
+	const TArray<TSoftClassPtr<UObject>> SupportedTypes = SlotEditorEntry->SupportedPrincipalAssetTypes;
 	TArray<TSubclassOf<UObject>> SupportedClasses;
 	Algo::TransformIf(SupportedTypes, SupportedClasses,
 		[](const TSoftClassPtr<UObject>& SoftClassPtr)
@@ -1046,13 +1062,14 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobePathsFolderDeleted(con
 		return;
 	}
 
-	const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(InSection.SlotName);
-	if (!PipelineSlot)
+	const UMetaHumanCollectionEditorPipeline* EditorPipeline = Collection->GetEditorPipeline();
+	const FMetaHumanCharacterPipelineSlotEditorData* SlotEditorEntry = EditorPipeline ? EditorPipeline->GetSpecification()->SlotEditorData.Find(InSection.SlotName) : nullptr;
+	if (!SlotEditorEntry)
 	{
 		return;
 	}
 
-	const TArray<TSoftClassPtr<UObject>> SupportedTypes = PipelineSlot->SupportedPrincipalAssetTypes;
+	const TArray<TSoftClassPtr<UObject>> SupportedTypes = SlotEditorEntry->SupportedPrincipalAssetTypes;
 	TArray<TSubclassOf<UObject>> SupportedClasses;
 	Algo::TransformIf(SupportedTypes, SupportedClasses,
 		[](const TSoftClassPtr<UObject>& SoftClassPtr)
@@ -1090,13 +1107,14 @@ bool SMetaHumanCharacterEditorWardrobeToolView::CanDeleteWardrobePathsFolder(TSh
 		return false;
 	}
 
-	const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(InSection.SlotName);
-	if (!PipelineSlot)
+	const UMetaHumanCollectionEditorPipeline* EditorPipeline = Collection->GetEditorPipeline();
+	const FMetaHumanCharacterPipelineSlotEditorData* SlotEditorEntry = EditorPipeline ? EditorPipeline->GetSpecification()->SlotEditorData.Find(InSection.SlotName) : nullptr;
+	if (!SlotEditorEntry)
 	{
 		return false;
 	}
 
-	const TArray<TSoftClassPtr<UObject>> SupportedTypes = PipelineSlot->SupportedPrincipalAssetTypes;
+	const TArray<TSoftClassPtr<UObject>> SupportedTypes = SlotEditorEntry->SupportedPrincipalAssetTypes;
 	TArray<TSubclassOf<UObject>> SupportedClasses;
 	Algo::TransformIf(SupportedTypes, SupportedClasses,
 		[](const TSoftClassPtr<UObject>& SoftClassPtr)
