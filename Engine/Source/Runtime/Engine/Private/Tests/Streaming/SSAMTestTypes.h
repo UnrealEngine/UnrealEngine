@@ -50,18 +50,6 @@ public:
 		StreamingIndex = InIndex;
 	}
 
-	// SimpleStreamableAssetManagerIndex is protected on UStreamableRenderAsset.
-	// Expose read access for test verification.
-	const TSharedPtr<int32, ESPMode::ThreadSafe>& GetSSAMIndex() const
-	{
-		return SimpleStreamableAssetManagerIndex;
-	}
-
-	int32 GetSSAMIndexValue() const
-	{
-		return SimpleStreamableAssetManagerIndex.IsValid() ? *SimpleStreamableAssetManagerIndex : INDEX_NONE;
-	}
-
 	// Override BeginDestroy to route asset cleanup through SSAM's UnregisterAsset
 	// directly, bypassing UnlinkStreaming which calls into the real
 	// FRenderAssetStreamingManager (our test assets were never registered there).
@@ -109,6 +97,7 @@ public:
 	{
 		UStreamableRenderAsset* Asset = nullptr;
 		float TexelFactor = 1.0f;
+		bool bAffectedByComponentScale = true;
 	};
 
 	TArray<FAssetEntry> TestAssets;
@@ -116,9 +105,9 @@ public:
 	bool bUseFallbackProxy = false;
 	bool bSupportScaleFactor = false;
 
-	void AddTestAsset(USSAMTestStreamableAsset* Asset, float TexelFactor = 1.0f)
+	void AddTestAsset(USSAMTestStreamableAsset* Asset, float TexelFactor = 1.0f, bool bAffectedByComponentScale = true)
 	{
-		TestAssets.Add(FAssetEntry{ Asset, TexelFactor });
+		TestAssets.Add(FAssetEntry{ Asset, TexelFactor, bAffectedByComponentScale });
 	}
 
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
@@ -126,6 +115,14 @@ public:
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override
 	{
 		return TestBounds.TransformBy(LocalToWorld);
+	}
+
+	// Mirrors the proxy-side CanApplyStreamableRenderAssetScaleFactor opt-in: when
+	// bSupportScaleFactor is true, the fallback FRegister picks up the transform's
+	// max axis scale through this knob, matching the primary path's behavior.
+	virtual float GetStreamingScale() const override
+	{
+		return bSupportScaleFactor ? GetComponentTransform().GetMaximumAxisScale() : 1.f;
 	}
 
 	// Override the streaming asset gathering used by the FALLBACK path.
@@ -194,7 +191,7 @@ private:
 //
 // Scene proxy that does NOT implement GetStreamableRenderAssetInfo.
 // bImplementsStreamableAssetGathering stays false (default), forcing
-// RegisterHelper to take the FALLBACK path through
+// Register to take the FALLBACK path through
 // ProcessFallbackRegistrations_GameThread.
 // ---------------------------------------------------------------------------
 class FSSAMTestFallbackSceneProxy : public FPrimitiveSceneProxy
@@ -243,19 +240,20 @@ public:
 
 	// Convenience: spawn actor, attach a configured test component, register it.
 	// Component registration triggers the full engine flow:
-	// RegisterComponent -> CreateSceneProxy -> AddPrimitive -> BatchAddPrimitivesInternal -> RegisterHelper
+	// RegisterComponent -> CreateSceneProxy -> AddPrimitive -> BatchAddPrimitivesInternal -> Register
 	USSAMTestComponent* SpawnTestComponent(const TArray<FSSAMTestAssetEntry>& Assets, const FBoxSphereBounds& Bounds = FBoxSphereBounds(FVector::ZeroVector, FVector(100.f), 100.f), const FVector& Location = FVector::ZeroVector);
 
 	// Spawn a component that uses the FALLBACK proxy (bImplementsStreamableAssetGathering = false).
-	// Registration goes through RegisterHelper's fallback path -> FallbackComponentRegistration queue.
+	// Registration goes through Register's fallback path -> FallbackComponentRegistration queue.
 	// ProcessFallbackRegistrations_GameThread() must be called to complete registration.
 	USSAMTestComponent* SpawnTestFallbackComponent(const TArray<FSSAMTestAssetEntry>& Assets, const FBoxSphereBounds& Bounds = FBoxSphereBounds(FVector::ZeroVector, FVector(100.f), 100.f), const FVector& Location = FVector::ZeroVector);
 
 	void CleanupAssets();
 
-	// Fallback path was removed from SSAM — this is now a no-op.
+	// Drain the GT-only fallback queue (proxies without GetStreamableRenderAssetInfo).
 	void ProcessFallbackRegistrations()
 	{
+		FSimpleStreamableAssetManager::ProcessFallbackRegistrations_GameThread();
 	}
 
 	// Release assets so GC can collect them through the normal BeginDestroy →
@@ -274,7 +272,7 @@ public:
 
 	void UpdateBoundSizes(const FVector& ViewOrigin, float ScreenSize = 1920.f, float BoostFactor = 1.f, float LastUpdateTime = 0.f);
 	void UpdateBoundSizes(TArrayView<const FVector> ViewOrigins, float ScreenSize = 1920.f, float BoostFactor = 1.f, float LastUpdateTime = 0.f);
-	FScreenSizeResult QueryScreenSize(int32 AssetIndex);
+	FScreenSizeResult QueryScreenSize(FSSAMAssetHandle Handle, EStreamableRenderAssetType AssetType = EStreamableRenderAssetType::Texture);
 
 private:
 	FTestWorldWrapper WorldWrapper;

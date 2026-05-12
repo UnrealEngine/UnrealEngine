@@ -3744,9 +3744,7 @@ void UMaterialInstance::PostLoad()
 	}
 	//DumpDebugInfo(*GLog);
 
-#if !WITH_EDITOR
 	CacheTexturesSamplingInfo();
-#endif
 }
 
 #if WITH_EDITOR
@@ -3943,7 +3941,7 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 		if (ParentAsMaterialInstance != nullptr && ParentAsMaterialInstance->IsChildOf(this))
 		{
 			UE_LOGF(LogMaterial, Warning, "%ls is not a valid parent for %ls as it is already a child of this material instance.",
-				   *NewParent->GetFullName(),
+				   *ParentAsMaterialInstance->GetFullName(),
 				   *GetFullName());
 		}
 		else if (NewParent &&
@@ -4331,10 +4329,14 @@ void UMaterialInstance::SetTextureParameterValueInternal(const FMaterialParamete
 			// Update the material instance data in the rendering thread.
 			GameThread_UpdateMIParameter(this, *ParameterValue);
 
+			// The set of textures (and their sampling scales) used by this instance has changed,
+			// so the streaming-texture sampling cache must be rebuilt.
+			CacheTexturesSamplingInfo();
+
 #if WITH_EDITOR
 			FObjectCacheEventSink::NotifyMaterialChanged_Concurrent(this);
 #endif
-		}		
+		}
 	}
 }
 
@@ -4717,6 +4719,12 @@ void UMaterialInstance::GetReferencedTexturesAndOverrides(TSet<const UTexture*>&
 void UMaterialInstance::UpdateCachedData()
 {
 	// Overridden for MIC/MID
+#if WITH_EDITOR
+	// Editor-only path. All callers (PostLoad, PostEditChange, ForceRecompileForRendering, static-parameter
+	// updates) run on the game thread; CacheTexturesSamplingInfo asserts IsInGameThread() || IsInParallelGameThread()
+	// so this call inherits that invariant.
+	CacheTexturesSamplingInfo();
+#endif
 }
 
 void UMaterialInstance::UpdateReferencedDefaultTextures()
@@ -5554,17 +5562,15 @@ void UMaterialInstance::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FC
 #endif
 
 
-#if !WITH_EDITOR
-FTextureSamplingInfo UMaterialInstance::CalculateTexturesSamplingInfo(UTexture* Texture)
+bool UMaterialInstance::CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const
 {
-	FTextureSamplingInfo SamplingInfo = Super::CalculateTexturesSamplingInfo(Texture);
-	if (!SamplingInfo.bIsValid && Parent)
+	const bool bResultIsValid = Super::CalculateTexturesSamplingInfo(Texture, OutTextureSamplingInfo);
+	if (!bResultIsValid && Parent)
 	{
-		return Parent->CalculateTexturesSamplingInfo(Texture);
+		return Parent->CalculateTexturesSamplingInfo(Texture, OutTextureSamplingInfo);
 	}
-	return SamplingInfo;
+	return bResultIsValid;
 }
-#endif
 
 float UMaterialInstance::GetTextureDensity(FName TextureName, const struct FMeshUVChannelInfo& UVChannelData) const
 {

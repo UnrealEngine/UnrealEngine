@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Materials/MaterialInterface.h"
+#include "Misc/ScopeRWLock.h"
 
 #include "MeshUVChannelInfo.h"
 #include "RenderingThread.h"
@@ -30,6 +31,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Components/PrimitiveComponent.h"
 #include "ContentStreaming.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 #include "MeshBatch.h"
 #include "Engine/Scene.h"
 #include "RenderUtils.h"
@@ -1000,7 +1002,68 @@ void UMaterialInterface::AddReferencedObjects(UObject* InThis, FReferenceCollect
 	{
 		This->CachedExpressionData->AddReferencedObjects(Collector);
 	}
+
+	{
+		// Snapshot the TSharedPtr under the read lock and release the lock before invoking the
+		// collector. The TSharedPtr keeps the cache alive past lock release, and writers
+		// (CacheTexturesSamplingInfo) don't have to wait on the per-texture collector callbacks.
+		TSharedPtr<FMaterialCachedTexturesSamplingInfo> CachedSnapshot;
+		{
+			FReadScopeLock ReadLock(This->CachedTexturesSamplingInfoLock);
+			CachedSnapshot = This->CachedTexturesSamplingInfo;
+		}
+		if (CachedSnapshot)
+		{
+			CachedSnapshot->AddReferencedObjects(Collector);
+		}
+	}
+
 	Super::AddReferencedObjects(This, Collector);
+}
+
+void FMaterialCachedTexturesSamplingInfo::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (FTextureSamplingInfo& Info : TextureSamplingInfos)
+	{
+		Collector.AddReferencedObject(Info.Texture);
+	}
+}
+
+void FMaterialCachedTexturesSamplingInfo::GetStreamingRenderAssetPrimitiveInfo(
+	const FBoxSphereBounds& ComponentBounds, const float ComponentScaling, const FMeshUVChannelInfo& InUVChannelData,
+	const EMaterialQualityLevel::Type& MaterialQualityLevel, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures) const
+{
+	const TArray<uint16>& Mapping = ShaderPlatformMapping.QualityMapping[MaterialQualityLevel];
+
+	for (const uint16& SamplingInfoIndex : Mapping)
+	{
+		check(TextureSamplingInfos.IsValidIndex(SamplingInfoIndex));
+		const FTextureSamplingInfo& TextureSamplingInfo = TextureSamplingInfos[SamplingInfoIndex];
+		check(TextureSamplingInfo.Texture);
+
+		const float TextureDensity = [&]
+		{
+			const float MaterialDensity = TextureSamplingInfo.GetTextureDensity(InUVChannelData);
+			// fallback based on FStreamingTextureLevelContext::ProcessMaterial
+			if (!MaterialDensity)
+			{
+				return InUVChannelData.LocalUVDensities[0];
+			}
+			return MaterialDensity;
+		}();
+
+		FStreamingRenderAssetPrimitiveInfo& Info = OutStreamingTextures.AddDefaulted_GetRef();
+		Info.RenderAsset = TextureSamplingInfo.Texture;
+		Info.TexelFactor = TextureDensity * ComponentScaling;
+		Info.PackedRelativeBox = PackedRelativeBox_Identity;
+		UnpackRelativeBox(ComponentBounds, Info.PackedRelativeBox, Info.Bounds);
+
+		// checkSlow rather than ensure: this runs per-texture-per-primitive on every SSAM registration.
+		// The invariant is that TextureDensity (from the cache or UV fallback) and ComponentScaling are finite;
+		// non-finite values imply an upstream bug worth catching in Debug builds, not worth the per-call cost
+		// in Development/Test/Shipping.
+		checkSlow(FMath::IsFinite(Info.TexelFactor));
+	}
 }
 
 void UMaterialInterface::PostInitProperties()
@@ -2402,24 +2465,16 @@ void UMaterialInterface::SetTextureStreamingData(const TArray<FMaterialTextureIn
 	SortTextureStreamingData(true, false);
 }
 
-#if !WITH_EDITOR
-float UMaterialInterface::GetTextureDensityWithCache(const FTextureSamplingInfo& TextureSamplingInfo, const FMeshUVChannelInfo& UVChannelData) const
+float FTextureSamplingInfo::GetTextureDensity(const FMeshUVChannelInfo& UVChannelData) const
 {
-	if (TextureSamplingInfo.bIsValid)
+	float TextureDensity = 0.0f;
+	for (int32 Index = 0; Index < MAX_TEXCOORDS; ++Index)
 	{
-		check(CachedTexturesSamplingInfo && Algo::FindByPredicate(CachedTexturesSamplingInfo->TextureSamplingInfos, [&TextureSamplingInfo](const FTextureSamplingInfo& Info) { return &Info == &TextureSamplingInfo; }));
-		float TextureDensity = 0;
-		for (int32 Index = 0; Index < MAX_TEXCOORDS; ++Index)
-		{
-			const float SamplingScale = TextureSamplingInfo.ChannelMinSamplingScale[Index];
-			TextureDensity = FMath::Max<float>(UVChannelData.LocalUVDensities[Index] / SamplingScale, TextureDensity);
-		}
-		// Here we behave like GetTextureDensity and make sure to return exactly 0 when nearly zero as the calling code can do a bool conversion with the result
-		return FMath::IsNearlyZero(TextureDensity) ? 0 : TextureDensity;
+		const float SamplingScale = ChannelMinSamplingScale[Index];
+		TextureDensity = FMath::Max<float>(UVChannelData.LocalUVDensities[Index] / SamplingScale, TextureDensity);
 	}
-	return 0;
+	return FMath::IsNearlyZero(TextureDensity) ? 0.0f : TextureDensity;
 }
-#endif
 
 float UMaterialInterface::GetTextureDensity(FName TextureName, const FMeshUVChannelInfo& UVChannelData) const
 {
@@ -2655,55 +2710,165 @@ namespace UE::Private
 	static FAutoConsoleVariableRef CVarEnableTexturesSamplingStreamingCache(
 		TEXT("r.Streaming.EnableTexturesSamplingStreamingCache"),
 		GEnableTexturesSamplingStreamingCache,
-		TEXT("Enables caching of material texture sampling (only used by texture streaming in a cooked build)."),
+		TEXT("Enables caching of material texture sampling. Used by FSimpleStreamableAssetManager's primary gather path (FStaticMeshSceneProxy / Nanite::FSceneProxy GetStreamableRenderAssetInfo) and by texture streaming in a cooked build. The cache is automatically enabled when FSimpleStreamableAssetManager is enabled."),
 		ECVF_Default);
 }
 
-#if !WITH_EDITOR
-
 bool UMaterialInterface::CanCacheTexturesSamplingInfo() const
 {
-	return UE::Private::GEnableTexturesSamplingStreamingCache;
+	/* During cooking we do not need a cache, and we cannot relay on GetMaxShaderPlatformChecked
+	 * It should be possible to cache the data during the cooking, but we have to do it for TargetPlatform */
+	if (IsRunningCookCommandlet())
+	{
+		return false;
+	}
+	return UE::Private::GEnableTexturesSamplingStreamingCache || FSimpleStreamableAssetManager::IsEnabled();
+}
+
+TSharedPtr<FMaterialCachedTexturesSamplingInfo> UMaterialInterface::ComputeCachedTexturesSamplingInfo() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInterface::ComputeCachedTexturesSamplingInfo);
+
+	check(IsInGameThread() || IsInParallelGameThread());
+
+	TSharedPtr<FMaterialCachedTexturesSamplingInfo> Cache = MakeShared<FMaterialCachedTexturesSamplingInfo>();
+
+	const EShaderPlatform ShaderPlatform = GetMaxShaderPlatformChecked();
+	FMaterialCachedTexturesSamplingInfo::FShaderPlatformMapping& ShaderPlatformMapping = Cache->ShaderPlatformMapping;
+
+	// TextureToInfoIndex dedups FTextureSamplingInfo entries across quality levels. CalculateTexturesSamplingInfo
+	// is quality-level-independent so the same UTexture* always yields the same Info; keying dedup on the
+	// texture pointer avoids the O(n^2) TArray::AddUnique walk for materials with many textures.
+	TMap<const UTexture*, int32> TextureToInfoIndex;
+
+	for (EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Low; QualityLevel < EMaterialQualityLevel::Num; QualityLevel = static_cast<EMaterialQualityLevel::Type>(QualityLevel + 1))
+	{
+		TArray<uint16>& Mapping = ShaderPlatformMapping.QualityMapping[QualityLevel];
+		TArray<UTexture*> Textures;
+		GetUsedTextures(Textures, QualityLevel, ShaderPlatform);
+
+		for (UTexture* Texture : Textures)
+		{
+			/* We will only cache the sampling information for Textures that support streaming
+			 * to avoid timing issue instead of relying on dynamic IsStreamable that uses registration status of asset
+			 * we will rely on RenderResourceSupportsStreaming that is based on asset properties
+			 */
+			if (!Texture->RenderResourceSupportsStreaming())
+			{
+				continue;
+			}
+
+			int32 Index = INDEX_NONE;
+			if (const int32* ExistingIndex = TextureToInfoIndex.Find(Texture))
+			{
+				Index = *ExistingIndex;
+			}
+			else
+			{
+				// If the texture is referenced but not sampled it will not have an entry
+				FTextureSamplingInfo Info{Texture};
+				if (!CalculateTexturesSamplingInfo(Texture, Info))
+				{
+					continue;
+				}
+				Index = Cache->TextureSamplingInfos.Add(MoveTemp(Info));
+				check(Index < TNumericLimits<uint16>::Max());
+				TextureToInfoIndex.Add(Texture, Index);
+			}
+
+			Mapping.AddUnique(Index);
+		}
+	}
+	return Cache;
 }
 
 void UMaterialInterface::CacheTexturesSamplingInfo()
 {
-	if (CanCacheTexturesSamplingInfo())
+	check(IsInGameThread() || IsInParallelGameThread());
+
+	if (!CanCacheTexturesSamplingInfo())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInterface::CacheTexturesSamplingInfo);
-
-		TArray<UTexture*> Textures;
-		GetUsedTextures(Textures, GetCachedScalabilityCVars().MaterialQualityLevel, GetMaxShaderPlatformChecked());
-
-		FMaterialCachedTexturesSamplingInfo Cache;
-		for (UTexture* Texture : Textures)
-		{
-			Cache.TextureSamplingInfos.Add(CalculateTexturesSamplingInfo(Texture));
-		}
-
-		check(!CachedTexturesSamplingInfo.IsSet());
-		CachedTexturesSamplingInfo = MoveTemp(Cache);
+		return;
 	}
+
+	// Compute outside the lock; holding the write lock across GetUsedTextures would stall every reader.
+	TSharedPtr<FMaterialCachedTexturesSamplingInfo> NewCache = ComputeCachedTexturesSamplingInfo();
+
+	FWriteScopeLock WriteLock(CachedTexturesSamplingInfoLock);
+	CachedTexturesSamplingInfo = MoveTemp(NewCache);
 }
 
-FTextureSamplingInfo UMaterialInterface::CalculateTexturesSamplingInfo(UTexture* Texture)
+TSharedPtr<const FMaterialCachedTexturesSamplingInfo> UMaterialInterface::GetCachedTexturesSamplingInfo() const
 {
-	FTextureSamplingInfo SamplingInfo(Texture);
+	// Cache disabled via cvar or in a cook commandlet. Callers tolerate null -- typically by omitting the
+	// material from their OutStreamableRenderAssets report, gated with a once-only ensure at the callsite.
+	if (!CanCacheTexturesSamplingInfo())
+	{
+		return nullptr;
+	}
+
+	// Fast path: cache already populated. Copy the shared pointer out under the read lock and return.
+	{
+		FReadScopeLock ReadLock(CachedTexturesSamplingInfoLock);
+		if (CachedTexturesSamplingInfo)
+		{
+			return CachedTexturesSamplingInfo;
+		}
+	}
+
+	// Slow path: populate on demand. Populating walks GetUsedTextures + CalculateTexturesSamplingInfo,
+	// which are safe on GT/parallel-GT but not on a generic worker. A worker that arrives here before
+	// PostLoad / UpdateCachedData has proactively populated the cache falls through to nullptr and
+	// the caller omits this material from its streaming report.
+	if (!(IsInGameThread() || IsInParallelGameThread()))
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<FMaterialCachedTexturesSamplingInfo> NewCache = ComputeCachedTexturesSamplingInfo();
+
+	// Double-check-locked publish. A parallel-GT caller may have populated while we computed; in that
+	// case keep the existing cache and discard the one we just built.
+	FWriteScopeLock WriteLock(CachedTexturesSamplingInfoLock);
+	if (!CachedTexturesSamplingInfo)
+	{
+		CachedTexturesSamplingInfo = MoveTemp(NewCache);
+	}
+	return CachedTexturesSamplingInfo;
+}
+
+bool UMaterialInterface::CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const
+{
+	OutTextureSamplingInfo = FTextureSamplingInfo(Texture);
 	int32 LowerIndex = INDEX_NONE;
 	int32 UpperIndex = INDEX_NONE;
+
+	bool bIsSampled = false;
+
 	if (FindTextureStreamingDataIndexRange(Texture->GetFName(), LowerIndex, UpperIndex))
 	{
 		for (int32 Index = LowerIndex; Index <= UpperIndex; ++Index)
 		{
 			const FMaterialTextureInfo& Info = TextureStreamingData[Index];
-			SamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex] = FMath::Min<float>(Info.SamplingScale, SamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex]);
-			SamplingInfo.bIsValid |= true;
+
+			// Reject non-finite or non-positive sampling scales at source. NaN propagating into
+			// ChannelMinSamplingScale would make FTextureSamplingInfo::operator==(default) report
+			// distinct for every copy (NaN != NaN bitwise). A zero or near-zero scale would survive
+			// IsFinite but produce divide-by-zero (LocalUVDensities[i] / 0.0f -> +Inf) inside
+			// FTextureSamplingInfo::GetTextureDensity, tainting Info.TexelFactor with Inf and
+			// failing the checkSlow in FMaterialCachedTexturesSamplingInfo::GetStreamingRenderAssetPrimitiveInfo.
+			// Predicate matches FMaterialTextureInfo::IsValid()'s SamplingScale > UE_SMALL_NUMBER.
+			if (!FMath::IsFinite(Info.SamplingScale) || Info.SamplingScale <= UE_SMALL_NUMBER)
+			{
+				continue;
+			}
+
+			OutTextureSamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex] = FMath::Min<float>(Info.SamplingScale, OutTextureSamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex]);
+			bIsSampled = true;
 		}
 	}
-	return SamplingInfo;
+	return bIsSampled;
 }
-
-#endif
 
 UMaterialInterfaceEditorOnlyData::UMaterialInterfaceEditorOnlyData()
 {

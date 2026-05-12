@@ -1496,11 +1496,8 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 
 		// Verify the primitive is valid
 		VerifyProperPIEScene(ToUObject(Primitive), World);
-		
-		if (FSimpleStreamableAssetManager::IsEnabled())
-		{
-			FSimpleStreamableAssetManager::Register(FSimpleStreamableAssetManager::FRegister(PrimitiveSceneProxy, Primitive));
-		}
+
+		FSimpleStreamableAssetManager::Register(Primitive->GetPrimitiveComponentInterface(), PrimitiveSceneProxy, RenderMatrix, WorldBounds);
 
 		// Increment the attachment counter, the primitive is about to be attached to the scene.
 		SceneData.AttachmentCounter.Increment();
@@ -1710,23 +1707,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								UpdateParams.AttachmentRootPosition,
 								UpdateParams.PreviousTransform
 							);
-							if (FSimpleStreamableAssetManager::IsEnabled())
-							{
-								const FPrimitiveSceneProxy* SceneProxy = UpdateParams.PrimitiveSceneProxy;
-								FSimpleStreamableAssetManager::Update(
-									FSimpleStreamableAssetManager::FUpdate
-									{
-										SceneProxy,
-										SceneProxy->SimpleStreamableAssetManagerIndex,
-										UpdateParams.WorldBounds,
-										FSimpleStreamableAssetManager::GetStreamingScaleFactor(SceneProxy, UpdateParams.LocalToWorld),
-										SceneProxy->GetMinDrawDistance(),
-										SceneProxy->GetMaxDrawDistance(),
-										SceneProxy->PrimitiveSceneInfo->GetSceneData()->GetLastRenderTimeOnScreen(),
-										SceneProxy->IsForceMipStreaming()
-									}
-								);
-							}
+
+							FSimpleStreamableAssetManager::UpdateStreamingState(UpdateParams.PrimitiveSceneProxy, UpdateParams.LocalToWorld, UpdateParams.WorldBounds);
 						}
 					);
 				}
@@ -1771,23 +1753,8 @@ void FScene::UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* InUpdater)
 					UpdateParams.AttachmentRootPosition,
 					UpdateParams.PreviousTransform
 				);
-				if (FSimpleStreamableAssetManager::IsEnabled())
-				{
-					const FPrimitiveSceneProxy* SceneProxy = UpdateParams.PrimitiveSceneProxy;
-					FSimpleStreamableAssetManager::Update(
-						FSimpleStreamableAssetManager::FUpdate
-						{
-							SceneProxy,
-							SceneProxy->SimpleStreamableAssetManagerIndex,
-							UpdateParams.WorldBounds,
-							FSimpleStreamableAssetManager::GetStreamingScaleFactor(SceneProxy, UpdateParams.LocalToWorld),
-							SceneProxy->GetMinDrawDistance(),
-							SceneProxy->GetMaxDrawDistance(),
-							SceneProxy->PrimitiveSceneInfo->GetSceneData()->GetLastRenderTimeOnScreen(),
-							SceneProxy->IsForceMipStreaming()
-						}
-					);
-				}
+
+				FSimpleStreamableAssetManager::UpdateStreamingState(UpdateParams.PrimitiveSceneProxy, UpdateParams.LocalToWorld, UpdateParams.WorldBounds);
 			}
 
 			delete Updater;
@@ -2073,11 +2040,8 @@ void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
 		FPrimitiveSceneProxy* PrimitiveSceneProxy = Primitive->GetSceneProxy();
 		if (PrimitiveSceneProxy)
 		{
-			if (FSimpleStreamableAssetManager::IsEnabled())
-			{
-				FSimpleStreamableAssetManager::Unregister(FSimpleStreamableAssetManager::FUnregister{ PrimitiveSceneProxy });
-			}
-			
+			FSimpleStreamableAssetManager::Unregister(Primitive->GetPrimitiveComponentInterface(), PrimitiveSceneProxy);
+
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 
 			// Disassociate the primitive's scene proxy.
@@ -2124,10 +2088,10 @@ void FScene::BatchRemovePrimitives(TArray<FPrimitiveSceneProxy*>&& InPrimitives)
 		{
 			for (FPrimitiveSceneProxy* PrimitiveSceneProxy : InPrimitives)
 			{
-				if (FSimpleStreamableAssetManager::IsEnabled())
-				{
-					FSimpleStreamableAssetManager::Unregister(FSimpleStreamableAssetManager::FUnregister{ PrimitiveSceneProxy });
-				}
+				// Proxy-only removal: no component to touch, so Unregister's component-field write
+				// is skipped via the nullptr arg (which also lets the GT check short-circuit
+				// -- we're on RT here inside the render command).
+				FSimpleStreamableAssetManager::Unregister(nullptr, PrimitiveSceneProxy);
 
 				RemovePrimitiveSceneInfo_RenderThread(PrimitiveSceneProxy->GetPrimitiveSceneInfo());
 				PrimitiveSceneProxy->DestroyRenderThreadResources();

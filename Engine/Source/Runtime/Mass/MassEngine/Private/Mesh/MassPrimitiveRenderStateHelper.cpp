@@ -596,10 +596,6 @@ UStreamableRenderAsset* FMassPrimitiveRenderStateHelper::GetStreamableNaniteAsse
 	return nullptr;
 }
 
-void FMassPrimitiveRenderStateHelper::GetStreamableRenderAssetInfo(TArray<struct FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const
-{
-}
-
 void FMassPrimitiveRenderStateHelper::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 }

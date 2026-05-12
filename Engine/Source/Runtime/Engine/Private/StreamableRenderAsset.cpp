@@ -6,6 +6,8 @@
 #include "RenderAssetUpdate.h"
 #include "Rendering/NaniteCoarseMeshStreamingManager.h"
 #include "RenderingThread.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
+#include "AutoRTFM.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
@@ -34,6 +36,13 @@ UStreamableRenderAsset::UStreamableRenderAsset(const FObjectInitializer& ObjectI
 	: Super(ObjectInitializer)
 {
 	check(sizeof(FStreamableRenderResourceState) == sizeof(uint64));
+
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		// Pre-publish: no other thread has a reference to this asset yet, so ordering is trivial.
+		// The wrapper's operator= performs a release-store (default), which is more than enough.
+		SSAMAssetHandle = FSimpleStreamableAssetManager::AllocateAssetHandle();
+	}
 
 	SetNoRefStreamingLODBias(-1);
 	NoRefStreamingLODBias.SetQualityLevelCVarForCooking(GNoRefBiasQualityLevelCVarName, GNoRefBiasQualityLevelScalabilitySection);
@@ -448,6 +457,32 @@ void UStreamableRenderAsset::BeginDestroy()
 
 	// Remove from the list of tracked assets if necessary
 	TrackRenderAssetEvent(nullptr, this, false, nullptr);
+
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		// Atomically capture-and-clear the SSAM handle and release the slot. With SSAM enabled the
+		// handle is always valid here: the ctor allocates one, and UnregisterAsset preserves the
+		// "alive asset has a valid handle" invariant by swapping in a fresh replacement before
+		// queueing the old one for release -- so BeginDestroy still has a handle to reclaim even
+		// if UnregisterAsset already ran.
+		//
+		// The atomic Exchange must run from the open (AutoRTFM compiler cannot emit a closed
+		// clone over std::atomic ops); OnCommit must be registered from the closed (OnCommit
+		// from an open nest runs immediately, defeating the deferral). The reconstruction path
+		// snapshots the full UObject memory via RecordOpenWrite before BeginDestroy, so the
+		// Exchange is implicitly rolled back on abort. ReleaseAssetHandle mutates the global
+		// asset handle table outside that snapshot, so it must be deferred via OnCommit --
+		// which is a no-op outside transactions and skipped on abort.
+		const FSSAMAssetHandle Captured = AutoRTFM::Open([&]
+		{
+			return SSAMAssetHandle.Exchange(FSSAMAssetHandle{});
+		});
+
+		AutoRTFM::OnCommit([Captured]
+		{
+			FSimpleStreamableAssetManager::ReleaseAssetHandle(Captured);
+		});
+	}
 }
 
 bool UStreamableRenderAsset::IsReadyForFinishDestroy()

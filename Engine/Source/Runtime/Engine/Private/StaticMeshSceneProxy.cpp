@@ -560,9 +560,8 @@ bool FStaticMeshSceneProxy::GetInstanceWorldPositionOffsetDisableDistance(float&
 
 void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
 {
-	FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked());
-	LevelContext.SetForceNoUseBuiltData(true);
-
+	constexpr float ComponentScaling = 1.0f;
+	const EMaterialQualityLevel::Type QualityLevel = GetCurrentMaterialQualityLevelChecked();
 	for (const FLODInfo& LOD : LODs)
 	{
 		for (const FLODInfo::FSectionInfo Section : LOD.Sections)
@@ -573,12 +572,18 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 				// If no material assigned to mesh it will return null - lets use fallback in those cases
 				const FMeshUVChannelInfo* UVChannelData = StaticMesh->GetUVChannelData(Section.MaterialIndex);
 
-				FPrimitiveMaterialInfo MaterialData;
-				MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
-				MaterialData.UVChannelData = UVChannelData ? UVChannelData : &Fallback;
-				MaterialData.Material = ShadingMaterial;
+				const FMeshUVChannelInfo* UsedUvChannelData = UVChannelData ? UVChannelData : &Fallback;
 
-				LevelContext.ProcessMaterial(InPrimitiveBounds, MaterialData, 1.0f, OutStreamableRenderAssets);
+				if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = ShadingMaterial->GetCachedTexturesSamplingInfo())
+				{
+					CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(InPrimitiveBounds, ComponentScaling, *UsedUvChannelData, QualityLevel, OutStreamableRenderAssets);
+				}
+				else
+				{
+					// Unexpected - Cache unavailable
+					// Skip this material, the streamer won't see this material's textures.
+					ensureMsgf(IsRunningCookCommandlet(), TEXT("No cached texture sampling info for material %s; skipping its textures in the streaming report."), *ShadingMaterial->GetName());
+				}
 			}
 		}
 

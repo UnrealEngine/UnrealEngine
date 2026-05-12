@@ -105,6 +105,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		,	SceneExtensionProxy(MeshObject->CreateSceneExtensionProxy(InMeshDesc.GetSkinnedAsset(), true))
 		,	RenderData(InRenderData)
 		,	MinLODLevel(InMeshDesc.MinLODLevel)
+		,	ForceStreamedLOD(InMeshDesc.ForceStreamedLOD)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		,	PhysicsAssetForDebug(InMeshDesc.GetPhysicsAsset())
 #endif
@@ -356,6 +357,9 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		ShadowCapsuleBoneIndices.Sort();
 	}
 
+	// True by constructors of proxy types which support gathering of UStreamableAssets
+	bImplementsStreamableAssetGathering = true;
+
 	EnableGPUSceneSupportFlags();
 	bMobileGPUScene = UseGPUScene(GetScene().GetShaderPlatform()) && PlatformGPUSceneUsesUniformBufferView(GetScene().GetShaderPlatform());
 	bVFRequiresPrimitiveUniformBuffer |= bMobileGPUScene;
@@ -379,6 +383,55 @@ FSkeletalMeshSceneProxy::~FSkeletalMeshSceneProxy()
 	{
 		delete CardRepresentationData;
 		CardRepresentationData = nullptr;
+	}
+}
+
+void FSkeletalMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
+{
+	constexpr float ComponentScaling = 1.0f;
+	const EMaterialQualityLevel::Type QualityLevel = GetCurrentMaterialQualityLevelChecked();
+	for (const FLODSectionElements& LOD : LODSections)
+	{
+		for (const FSectionElementInfo& Section : LOD.SectionElements)
+		{
+			if (const UMaterialInterface* ShadingMaterial = Section.Material)
+			{
+				const static FMeshUVChannelInfo Fallback(1.0f);
+				const FMeshUVChannelInfo* UVChannelData = SkinnedAsset->GetUVChannelData(Section.UseMaterialIndex);
+				const FMeshUVChannelInfo* UsedUVChannelData = UVChannelData ? UVChannelData : &Fallback;
+
+				if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = ShadingMaterial->GetCachedTexturesSamplingInfo())
+				{
+					CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(InPrimitiveBounds, ComponentScaling, *UsedUVChannelData, QualityLevel, OutStreamableRenderAssets);
+				}
+				else
+				{
+					// Unexpected - Cache unavailable
+					// Skip this material, the streamer won't see this material's textures.
+					ensureMsgf(IsRunningCookCommandlet(), TEXT("No cached texture sampling info for material %s; skipping its textures in the streaming report."), *ShadingMaterial->GetName());
+				}
+			}
+		}
+	}
+
+	if (SkinnedAsset->IsStreamable())
+	{
+		// Positive texel factor = component sphere bound diameter (mesh texel factors aren't UV densities, so bAffectedByComponentScale must be false).
+		// Negative texel factor encodes a forced streamed LOD index for the streaming manager: ForceStreamedLOD must be < LODNum
+		// so the subtraction yields a strictly negative value. USkinnedMeshComponent::SetForceStreamedLOD clamps to [0, NumLODs-1],
+		// but FSkinnedMeshSceneProxyDesc::ForceStreamedLOD is a plain int32 field with no clamp, and direct desc writers
+		// (e.g. FastGeo serialization) bypass that path. Clamp defensively here.
+		const int32 LODNum = SkinnedAsset->GetLODNum();
+		if (LODNum > 0)
+		{
+		    ensureMsgf(ForceStreamedLOD < LODNum, TEXT("ForceStreamedLOD (%d) >= LODNum (%d) on %s; clamping to LODNum-1 to keep TexelFactor strictly negative."), ForceStreamedLOD, LODNum, *SkinnedAsset->GetName());
+		    const float TexelFactor = ForceStreamedLOD >= 0
+			    ? static_cast<float>(FMath::Min(ForceStreamedLOD, LODNum - 1) - LODNum)
+			    : InPrimitiveBounds.SphereRadius * 2.0f;
+		    const bool bAllowInvalidTexelFactorWhenUnregistered = false;
+		    const bool bAffectedByComponentScale = false;
+		    OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo(SkinnedAsset, InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity, bAllowInvalidTexelFactorWhenUnregistered, bAffectedByComponentScale));
+		}
 	}
 }
 
