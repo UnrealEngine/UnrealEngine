@@ -12,13 +12,13 @@
 
 FText UCustomizableObjectNodeModifierTransformInMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Transform_Mesh_In_Mesh", "Mesh Transform In Mesh");
+	return LOCTEXT("Modifier_Transform_Mesh_In_Mesh", "Mesh Transform In Mesh");
 }
 
 
 FText UCustomizableObjectNodeModifierTransformInMesh::GetTooltipText() const
 {
-	return LOCTEXT("Transform_Mesh_In_Mesh_Tooltip", "Applies a transform to the vertices of a mesh that are contained within the given bounding mesh");
+	return LOCTEXT("Modifier_Transform_Mesh_In_Mesh_Tooltip", "Applies a transform to the vertices of a mesh that are contained within the given bounding mesh");
 }
 
 
