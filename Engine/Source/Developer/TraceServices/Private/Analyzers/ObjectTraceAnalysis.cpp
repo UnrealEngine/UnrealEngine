@@ -119,12 +119,18 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 		}
 		SnapshotLastTime = Time;
 
+		uint32 ObjectArrayNum = EventData.GetValue<uint32>("ObjectArrayNum");
+		uint32 ObjectArrayNumMinusAvailable = EventData.GetValue<uint32>("ObjectArrayNumMinusAvailable");
+		uint32 ObjectArrayNumPermanent = EventData.GetValue<uint32>("ObjectArrayNumPermanent");
 		{
 			FProviderEditScopeLock _(EditableProvider);
-			IObjectSnapshot* Snapshot = EditableProvider.BeginSnapshot(Time);
+			IObjectEditableSnapshot* Snapshot = EditableProvider.BeginSnapshot(Time);
 			if (ensure(Snapshot))
 			{
 				CurrentSnapshotId = Snapshot->GetId();
+				Snapshot->SetTracedObjectArrayNum(ObjectArrayNum);
+				Snapshot->SetTracedObjectArrayNumMinusAvailable(ObjectArrayNumMinusAvailable);
+				Snapshot->SetTracedObjectArrayNumPermanent(ObjectArrayNumPermanent);
 			}
 		}
 
@@ -173,7 +179,7 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 			IObjectEditableSnapshot* Snapshot = EditableProvider.EndSnapshot(Time);
 			if (Snapshot)
 			{
-				UE_LOGF(LogTraceServices, Log, "[Obj] Completed snapshot %u (%u objects, %u refs).", Snapshot->GetId(), Snapshot->GetNumObjects(), Snapshot->GetNumReferences());
+				UE_LOGF(LogTraceServices, Log, "[Obj] Completed snapshot %u (%u / %u objects, %u refs).", Snapshot->GetId(), Snapshot->GetObjectCount(), Snapshot->GetObjectArrayNum(), Snapshot->GetNumReferences());
 				check(Snapshot->GetId() == CurrentSnapshotId);
 
 				// debug

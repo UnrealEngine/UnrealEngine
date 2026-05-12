@@ -465,7 +465,7 @@ void SObjectTableTreeView::UpdateAvailableSnapshots()
 					{
 						SnapshotInfo->StartTime = Snapshot->GetStartTime();
 						SnapshotInfo->EndTime = Snapshot->GetEndTime();
-						SnapshotInfo->ObjectCount = Snapshot->GetNumObjects();
+						SnapshotInfo->ObjectCount = Snapshot->GetObjectArrayNum();
 						SnapshotInfo->bHasTotalEstimatedMemory = Snapshot->HasTotalMemorySizes();
 					}
 					AvailableSnapshots.Add(MoveTemp(SnapshotInfo));
@@ -1137,7 +1137,7 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 				{
 					bHasTotalEstimatedMemory = Snapshot->HasTotalMemorySizes();
 
-					const uint32 ObjectCount = Snapshot->GetNumObjects();
+					const uint32 ObjectCount = Snapshot->GetObjectArrayNum();
 					ObjectNodes.AddDefaulted(ObjectCount); // index == object id
 
 					uint32 ValidObjectCount = 0;

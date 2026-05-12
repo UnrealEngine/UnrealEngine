@@ -38,6 +38,9 @@ UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, BeginSnapshot, NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SizeOfUClass)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SizeOfUFunction)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SizeOfUPackage)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, ObjectArrayNum)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, ObjectArrayNumMinusAvailable)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, ObjectArrayNumPermanent)
 UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, EndSnapshot, NoSync)
@@ -188,6 +191,10 @@ void FUObjectTrace::StartCapturingSnapshot(EUObjectTraceFlags Options)
 
 void FUObjectTrace::OutputBeginSnapshot(EUObjectTraceFlags Options)
 {
+	int32 ObjectArrayNum = GUObjectArray.GetObjectArrayNum();
+	int32 ObjectArrayNumMinusAvailable = GUObjectArray.GetObjectArrayNumMinusAvailable();
+	int32 ObjectArrayNumPermanent = GUObjectArray.GetObjectArrayNumPermanent();
+
 	UE_TRACE_MINIMAL_LOG(CoreUObject, BeginSnapshot, CoreUObjectChannel)
 		<< BeginSnapshot.Cycle(FPlatformTime::Cycles64())
 		<< BeginSnapshot.SizeOfUObject(static_cast<uint32>(sizeof(UObject)))
@@ -196,6 +203,9 @@ void FUObjectTrace::OutputBeginSnapshot(EUObjectTraceFlags Options)
 		<< BeginSnapshot.SizeOfUClass(static_cast<uint32>(sizeof(UClass)))
 		<< BeginSnapshot.SizeOfUFunction(static_cast<uint32>(sizeof(UFunction)))
 		<< BeginSnapshot.SizeOfUPackage(static_cast<uint32>(sizeof(UPackage)))
+		<< BeginSnapshot.ObjectArrayNum(ObjectArrayNum)
+		<< BeginSnapshot.ObjectArrayNumMinusAvailable(ObjectArrayNumMinusAvailable)
+		<< BeginSnapshot.ObjectArrayNumPermanent(ObjectArrayNumPermanent)
 	;
 }
 

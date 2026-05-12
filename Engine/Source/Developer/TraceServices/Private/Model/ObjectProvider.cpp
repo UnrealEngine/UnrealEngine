@@ -50,8 +50,8 @@ FObjectInfo& FObjectSnapshot::GetOrAddObject(uint32 ObjectId)
 
 void FObjectSnapshot::EnumerateObjects(TFunctionRef<bool(const FObjectInfo&)> Callback) const
 {
-	const uint32 ObjectCount = uint32(Objects.Num());
-	for (uint32 ObjectId = 0; ObjectId < ObjectCount; ++ObjectId)
+	const uint32 TotalObjectCount = GetObjectArrayNum();
+	for (uint32 ObjectId = 0; ObjectId < TotalObjectCount; ++ObjectId)
 	{
 		const FObjectInfo& Object = Objects[ObjectId];
 		if (Object.Id == ObjectId)
@@ -68,8 +68,8 @@ void FObjectSnapshot::EnumerateObjects(TFunctionRef<bool(const FObjectInfo&)> Ca
 
 const FObjectInfo* FObjectSnapshot::FindObject(FStringView Name) const
 {
-	const uint32 ObjectCount = uint32(Objects.Num());
-	for (uint32 ObjectId = 0; ObjectId < ObjectCount; ++ObjectId)
+	const uint32 TotalObjectCount = GetObjectArrayNum();
+	for (uint32 ObjectId = 0; ObjectId < TotalObjectCount; ++ObjectId)
 	{
 		const FObjectInfo& Object = Objects[ObjectId];
 		if (Object.Id == ObjectId &&
@@ -558,6 +558,7 @@ FObjectInfo* FObjectProvider::AddObject(uint32 Id, uint32 ClassId, uint32 OuterI
 	Object.Name = PersistentName;
 	Object.Flags = Flags;
 
+	CurrentSnapshot->ObjectCount++;
 	return &Object;
 }
 
