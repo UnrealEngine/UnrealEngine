@@ -147,6 +147,11 @@ public:
 	{
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 
+		if (!RHISupportsManualVertexFetch(Parameters.Platform))
+		{
+			return false;
+		}
+
 		if (!IsRayTracingEnabledForProject(Parameters.Platform))
 		{
 			return false;
