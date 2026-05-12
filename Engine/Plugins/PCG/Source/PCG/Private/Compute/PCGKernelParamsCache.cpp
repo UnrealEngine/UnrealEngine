@@ -223,21 +223,22 @@ bool FPCGKernelParams::GetValueBool(FName InParamName) const
 
 int FPCGKernelParams::GetValueInt(FName InParamName) const
 {
-	const FIntProperty* Property = nullptr;
+	// Use FNumericProperty so int8/16/32/64 (and unsigned variants) all work.
+	const FNumericProperty* Property = nullptr;
 	const void* ValuePtr = nullptr;
 
 	if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
 	{
-		Property = CastField<FIntProperty>(PropertyAndAddress->Key);
+		Property = CastField<FNumericProperty>(PropertyAndAddress->Key);
 		ValuePtr = PropertyAndAddress->Value;
 	}
 	else if (const UPCGSettings* Settings = WeakSettings.Get())
 	{
-		Property = CastField<FIntProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
+		Property = CastField<FNumericProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
 		ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
 	}
 
-	return ensure(Property && ValuePtr) ? Property->GetPropertyValue(ValuePtr) : 0;
+	return ensure(Property && ValuePtr && Property->IsInteger()) ? static_cast<int>(Property->GetSignedIntPropertyValue(ValuePtr)) : 0;
 }
 
 FName FPCGKernelParams::GetValueName(FName InParamName) const
@@ -261,40 +262,27 @@ FName FPCGKernelParams::GetValueName(FName InParamName) const
 
 float FPCGKernelParams::GetValueFloat(FName InParamName) const
 {
-	const FFloatProperty* Property = nullptr;
-	const void* ValuePtr = nullptr;
-
-	if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
-	{
-		Property = CastField<FFloatProperty>(PropertyAndAddress->Key);
-		ValuePtr = PropertyAndAddress->Value;
-	}
-	else if (const UPCGSettings* Settings = WeakSettings.Get())
-	{
-		Property = CastField<FFloatProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
-		ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
-	}
-
-	return ensure(Property && ValuePtr) ? Property->GetPropertyValue(ValuePtr) : 0.0f;
+	return static_cast<float>(GetValueDouble(InParamName));
 }
 
 double FPCGKernelParams::GetValueDouble(FName InParamName) const
 {
-	const FDoubleProperty* Property = nullptr;
+	// Use FNumericProperty so both FFloatProperty and FDoubleProperty work.
+	const FNumericProperty* Property = nullptr;
 	const void* ValuePtr = nullptr;
 
 	if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
 	{
-		Property = CastField<FDoubleProperty>(PropertyAndAddress->Key);
+		Property = CastField<FNumericProperty>(PropertyAndAddress->Key);
 		ValuePtr = PropertyAndAddress->Value;
 	}
 	else if (const UPCGSettings* Settings = WeakSettings.Get())
 	{
-		Property = CastField<FDoubleProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
+		Property = CastField<FNumericProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
 		ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
 	}
 
-	return ensure(Property && ValuePtr) ? Property->GetPropertyValue(ValuePtr) : 0.0;
+	return ensure(Property && ValuePtr && Property->IsFloatingPoint()) ? Property->GetFloatingPointPropertyValue(ValuePtr) : 0.0;
 }
 
 FVector2D FPCGKernelParams::GetValueVector2D(FName InParamName) const
