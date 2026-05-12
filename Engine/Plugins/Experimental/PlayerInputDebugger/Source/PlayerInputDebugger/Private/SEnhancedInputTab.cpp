@@ -51,17 +51,32 @@ void SEnhancedInputTab::SetPlayerController(APlayerController* PC)
 	WeakPC = PC;
 }
 
+// ETriggerEvent is a flags enum: None=0, Triggered=1, Started=2, Ongoing=4, Canceled=8, Completed=16.
+// FEnhancedInputDisplayItem::TriggerEventOrdinal stores the raw flag value, not a 0..5 index.
 static FSlateColor GetTriggerEventColor(uint8 Ordinal)
 {
-	// None=0, Triggered=1, Started=2, Ongoing=3, Canceled=4, Completed=5
-	switch (Ordinal)
+	switch (static_cast<ETriggerEvent>(Ordinal))
 	{
-		case 1: return FLinearColor(0.2f, 0.9f, 0.2f);  // Triggered - green
-		case 2: return FLinearColor(0.2f, 0.8f, 0.9f);  // Started   - cyan
-		case 3: return FLinearColor(0.9f, 0.9f, 0.2f);  // Ongoing   - yellow
-		case 4: return FLinearColor(0.9f, 0.2f, 0.2f);  // Canceled  - red
-		case 5: return FLinearColor(0.5f, 0.5f, 0.5f);  // Completed - gray
-		default: return FLinearColor(0.8f, 0.8f, 0.8f); // None      - dim white
+		case ETriggerEvent::Triggered: return FLinearColor(0.2f, 0.9f, 0.2f);  // green
+		case ETriggerEvent::Started:   return FLinearColor(0.2f, 0.8f, 0.9f);  // cyan
+		case ETriggerEvent::Ongoing:   return FLinearColor(0.9f, 0.9f, 0.2f);  // yellow
+		case ETriggerEvent::Canceled:  return FLinearColor(0.9f, 0.2f, 0.2f);  // red
+		case ETriggerEvent::Completed: return FLinearColor(0.5f, 0.5f, 0.5f);  // gray
+		default: return FLinearColor(0.8f, 0.8f, 0.8f);                        // None - dim white
+	}
+}
+
+static FText GetTriggerEventName(uint8 Ordinal)
+{
+	switch (static_cast<ETriggerEvent>(Ordinal))
+	{
+		case ETriggerEvent::Triggered: return LOCTEXT("TETriggered", "Triggered");
+		case ETriggerEvent::Started:   return LOCTEXT("TEStarted",   "Started");
+		case ETriggerEvent::Ongoing:   return LOCTEXT("TEOngoing",   "Ongoing");
+		case ETriggerEvent::Canceled:  return LOCTEXT("TECanceled",  "Canceled");
+		case ETriggerEvent::Completed: return LOCTEXT("TECompleted", "Completed");
+		case ETriggerEvent::None:      return LOCTEXT("TENone",      "None");
+		default: return FText::AsNumber(Ordinal);
 	}
 }
 
@@ -172,16 +187,6 @@ public:
 	{
 		check(Item.IsValid());
 
-		static const TArray<FText> TriggerEventNames =
-		{
-			LOCTEXT("TENone",      "None"),
-			LOCTEXT("TETriggered", "Triggered"),
-			LOCTEXT("TEStarted",   "Started"),
-			LOCTEXT("TEOngoing",   "Ongoing"),
-			LOCTEXT("TECanceled",  "Canceled"),
-			LOCTEXT("TECompleted", "Completed"),
-		};
-
 		// Priority and Context columns are blank for action rows
 		if (ColumnName == TEXT("Priority") || ColumnName == TEXT("Context"))
 		{
@@ -222,9 +227,7 @@ public:
 				{
 					if (TSharedPtr<FEnhancedInputDisplayItem> Pinned = WeakItem.Pin())
 					{
-						return TriggerEventNames.IsValidIndex(Pinned->TriggerEventOrdinal)
-							? TriggerEventNames[Pinned->TriggerEventOrdinal]
-							: FText::AsNumber(Pinned->TriggerEventOrdinal);
+						return GetTriggerEventName(Pinned->TriggerEventOrdinal);
 					}
 					return FText::GetEmpty();
 				})
@@ -1390,22 +1393,9 @@ void SEnhancedInputTab::RebuildDetails()
 			FText::FromString(SelectedItem->BoundKey.ToString()),
 			FLinearColor(0.7f, 0.7f, 0.7f));
 
-		static const TArray<FText> TriggerEventNames =
-		{
-			LOCTEXT("TENone",      "None"),
-			LOCTEXT("TETriggered", "Triggered"),
-			LOCTEXT("TEStarted",   "Started"),
-			LOCTEXT("TEOngoing",   "Ongoing"),
-			LOCTEXT("TECanceled",  "Canceled"),
-			LOCTEXT("TECompleted", "Completed"),
-		};
-		const FText StateName = TriggerEventNames.IsValidIndex(SelectedItem->TriggerEventOrdinal)
-			? TriggerEventNames[SelectedItem->TriggerEventOrdinal]
-			: FText::AsNumber(SelectedItem->TriggerEventOrdinal);
-
 		AddRow(LOCTEXT("DetailTriggerState", "Trigger State:"),
 			SNew(STextBlock)
-			.Text(StateName)
+			.Text(GetTriggerEventName(SelectedItem->TriggerEventOrdinal))
 			.ColorAndOpacity(GetTriggerEventColor(SelectedItem->TriggerEventOrdinal)));
 
 		AddTextRow(LOCTEXT("DetailCurrentValue", "Current Value:"), SelectedItem->ValueText);
