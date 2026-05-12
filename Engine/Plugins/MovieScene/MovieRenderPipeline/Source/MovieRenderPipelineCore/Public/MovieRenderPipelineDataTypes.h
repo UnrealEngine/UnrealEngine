@@ -532,6 +532,7 @@ public:
 		, bHasEvaluatedMotionBlurFrame(false)
 		, NumEngineWarmUpFramesRemaining(0)
 		, NumEngineCoolDownFramesRemaining(0)
+		, bNeedsAudioResetOnRenderStart(false)
 		, VersionNumber(0)
 	{
 	}
@@ -606,6 +607,10 @@ public:
 
 	/** How many cool down frames for this shot. May be zero.*/
 	int32 NumEngineCoolDownFramesRemaining;
+
+	/** If true, the first rendering frame will issue a sequencer jump to reset procedural audio
+	    generators (e.g. MetaSound) that advanced their internal state during non-emulated warm-up. */
+	bool bNeedsAudioResetOnRenderStart;
 
 
 	/** What version number should this shot use when resolving format arguments. This is the highest version number found across all branches. */
