@@ -1184,31 +1184,38 @@ void FJsonStringifyImpl::WriteLinkerTables()
 
 	// Every external object this package depends on, encoded as "uobject:" path
 	// strings using the same convention as live object references in the rest of
-	// the JSON.  In placeholder mode the live graph holds stubs; reading the raw
-	// table lets consumers see the full dependency set without parsing stubs.
+	// the JSON. In placeholder mode the object graph is incomplete, so we encode
+	// all imports in the import table here.
 	//
 	// Path resolution: top-level imports (OuterIndex == null) store the full
 	// package path as ObjectName (e.g. "/Script/Engine").  Sub-imports walk the
-	// outer chain through the import map and append each ObjectName with '.',
-	// matching the UObject path convention (e.g. "/Script/Engine.StaticMesh").
+	// outer chain and join with '.' between a package and its direct children,
+	// then ':' (SUBOBJECT_DELIMITER_CHAR) between a direct child and its immediate
+	// subobjects, then '.' for all deeper levels — matching the convention of
+	// UObjectBaseUtility::GetPathName
+	// (e.g. "/Script/Engine.StaticMesh:SubObject.DeepSubObject").
 	const TArray<FObjectImport>& ImportMap = Linker->ImportMap;
 	if(ImportMap.Num() > 0)
 	{
-		// Recursive lambda: returns the plain path (no prefix) for import at Idx.
-		const auto BuildPath = [&ImportMap](int32 Idx, auto& Self) -> FString
+		// Returns the plain path (no prefix) for the import at Idx.
+		// Mirrors UObjectBaseUtility::GetPathName: recurse into the outer first,
+		// then append the separator and this object's name.
+		const auto BuildPath = [&ImportMap](int32 Idx, auto& Self, FUtf8StringBuilderBase& Result) -> void
 		{
 			const FObjectImport& Import = ImportMap[Idx];
-			if(Import.OuterIndex.IsNull())
+			if (!Import.OuterIndex.IsImport())
 			{
-				// Top-level import — ObjectName IS the full package path.
-				return Import.ObjectName.ToString();
+				Import.ObjectName.AppendString(Result);
+				return;
 			}
-			if(Import.OuterIndex.IsImport())
-			{
-				return Self(Import.OuterIndex.ToImport(), Self) + TEXT('.') + Import.ObjectName.ToString();
-			}
-			// Outer pointing to an export is unusual for imports; degrade gracefully.
-			return Import.ObjectName.ToString();
+			const int32 OuterIdx = Import.OuterIndex.ToImport();
+			const FObjectImport& Outer = ImportMap[OuterIdx];
+			Self(OuterIdx, Self, Result);
+			// Use ':' when the outer is not a package but the outer's outer is,
+			// matching the SUBOBJECT_DELIMITER_CHAR convention in GetPathName.
+			const UTF8CHAR Sep = (Outer.OuterIndex.IsImport() && ImportMap[Outer.OuterIndex.ToImport()].OuterIndex.IsNull()) ? UTF8CHAR(':') : UTF8CHAR('.');
+			Result << Sep;
+			Import.ObjectName.AppendString(Result);
 		};
 
 		Writer->WriteIdentifierPrefix(UE_JSON_LINKER_IMPORT_TABLE_KEY_TCHAR);
@@ -1217,7 +1224,8 @@ void FJsonStringifyImpl::WriteLinkerTables()
 		for(int32 Idx = 0; Idx < ImportMap.Num(); ++Idx)
 		{
 			TUtf8StringBuilder<256> Ref;
-			Ref << UE_JSON_OBJECT_REF_PREFIX << BuildPath(Idx, BuildPath);
+			Ref << UE_JSON_OBJECT_REF_PREFIX;
+			BuildPath(Idx, BuildPath, Ref);
 			Writer->WriteValueInline(Ref.ToView());
 		}
 		Writer->WriteArrayEnd();
