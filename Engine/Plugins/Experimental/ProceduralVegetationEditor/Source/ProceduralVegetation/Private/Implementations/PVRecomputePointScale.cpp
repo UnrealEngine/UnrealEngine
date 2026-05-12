@@ -32,8 +32,16 @@ void PV::ComputePointScales_SmoothTaper(const FComputePointScales_SmoothTaperAtt
 
 			int32 StartIndex = bIsRootBranch ? 0 : 1;
 
-			float CurrentPointScale = InAttributes.PointScale[BranchPoints[StartIndex]];
-			float CurrentLengthFromRoot = InAttributes.PointLengthFromRoot[BranchPoints[StartIndex]];
+			// For non-root branches, the junction (index 0) is shared with the parent and already updated by it.
+			// Use it as the taper left anchor only when its scale is lower than the child's first own point,
+			// which would otherwise create an upward scale jump at the junction.
+			const float JunctionScale = InAttributes.PointScale[BranchPoints[0]];
+			const float ChildFirstPointScale = InAttributes.PointScale[BranchPoints[StartIndex]];
+			const bool bUseJunctionAsAnchor = !bIsRootBranch && JunctionScale > 0 && JunctionScale < ChildFirstPointScale;
+			const int32 AnchorIndex = bUseJunctionAsAnchor ? 0 : StartIndex;
+
+			float CurrentPointScale = InAttributes.PointScale[BranchPoints[AnchorIndex]];
+			float CurrentLengthFromRoot = InAttributes.PointLengthFromRoot[BranchPoints[AnchorIndex]];
 			if (CurrentPointScale <= 0)
 			{
 				for (int32 i = StartIndex; i < BranchPoints.Num(); ++i)
@@ -56,7 +64,7 @@ void PV::ComputePointScales_SmoothTaper(const FComputePointScales_SmoothTaperAtt
 			const float TipTargetScale = 0.01f;
 			const float TipLengthFromRoot = InAttributes.PointLengthFromRoot[BranchPoints.Last()];
 
-			int32 BranchPointIndex = StartIndex;
+			int32 BranchPointIndex = bUseJunctionAsAnchor ? 0 : StartIndex;
 			while (BranchPointIndex < BranchPoints.Num() - 1)
 			{
 				float NextValidScale = -1;
