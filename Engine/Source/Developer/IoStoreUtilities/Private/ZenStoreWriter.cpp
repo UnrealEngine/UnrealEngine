@@ -50,7 +50,15 @@ static FString GZenStoreWriterProjectIdOverride;
 static FAutoConsoleVariableRef CVar_ZenStoreWriterProjectIdOverride(
 	TEXT("ZenStoreWriter.ProjectIdOverride"),
 	GZenStoreWriterProjectIdOverride,
-	TEXT("Overrides the project ID otherwise taken from FApp/-DLCNAME. Format; '[<ParentId>/]ProjectId'")
+	TEXT("Overrides the project ID otherwise taken from FApp/-DLCNAME. Format: '[<ParentId>/]ProjectId'")
+);
+
+// Using a suffix instead of an override as we may be cooking for multiple target platforms in one session
+static FString GZenStoreWriterOplogIdSuffix;
+static FAutoConsoleVariableRef CVar_ZenStoreWriterOplogIdSuffix(
+	TEXT("ZenStoreWriter.OplogIdSuffix"),
+	GZenStoreWriterOplogIdSuffix,
+	TEXT("Adds to the end of the oplog ID otherwise it is the solely target platform. Format: 'TargetPlatform[Suffix]'")
 );
 
 static bool GZenStoreWriterExperimentalOutputPayloadInfo = false;
@@ -94,6 +102,19 @@ static void GetZenStoreProjectId(FString& ProjectId, FString& ParentId)
 	Override = Override.Mid(SlashIndex + 1);
 	check(!Override.IsEmpty());
 	ParentId = Override;
+}
+
+static void GetZenStoreOplogId(FString& OplogId, const ITargetPlatform* InTargetPlatform)
+{
+	if (!FParse::Value(FCommandLine::Get(), TEXT("-ZenStorePlatform="), OplogId))
+	{
+		OplogId = InTargetPlatform->PlatformName();
+	}
+
+	if (!GZenStoreWriterOplogIdSuffix.IsEmpty())
+	{
+		OplogId += GZenStoreWriterOplogIdSuffix;
+	}
 }
 
 // Note that this is destructive - we yank out the buffer memory from the 
@@ -177,10 +198,7 @@ FZenStoreWriter::FZenStoreWriter(
 
 	GetZenStoreProjectId(ProjectId, ParentProjectId);
 
-	if (FParse::Value(FCommandLine::Get(), TEXT("-ZenStorePlatform="), OplogId) == false)
-	{
-		OplogId = InTargetPlatform->PlatformName();
-	}
+	GetZenStoreOplogId(OplogId, InTargetPlatform);
 
 	HttpClient = MakeUnique<UE::FZenStoreHttpClient>();
 
