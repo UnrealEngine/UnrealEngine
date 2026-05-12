@@ -50,7 +50,7 @@ public:
 	// Generate a new random guid before submitting any code changes to the op
 	static FGuid GetCodeVersionKey()
 	{
-		static FGuid VersionKey(TEXT("7e5d1ed5-5c4b-4bdd-98c5-14228875328a"));
+		static FGuid VersionKey(TEXT("b4c4e20d-244b-44a4-8936-90582af0e65c"));
 		return VersionKey;
 	}
 
@@ -157,7 +157,7 @@ void FNoiseBackgroundOp::ApplyModifications(MeshPartition::FMeshView& InMeshView
 			PatchUV;
 
 		// transform
-		NoiseST = Rotate * NoiseST * NoiseFrequency;
+		NoiseST = NoiseTranslate + Rotate * NoiseST * NoiseFrequency;
 
 		if (DisplacementType == MeshPartition::ENoiseModifierType::SineWave)
 		{
