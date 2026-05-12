@@ -14,6 +14,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakePreset)
 
+FSimpleMulticastDelegate UTakePreset::OnTakePresetAllocatedDelegate;
+
 UTakePreset::UTakePreset(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
 {}
@@ -25,6 +27,11 @@ ULevelSequence* UTakePreset::GetOrCreateLevelSequence()
 		CreateLevelSequence();
 	}
 	return LevelSequence;
+}
+
+FSimpleMulticastDelegate& UTakePreset::OnTakePresetAllocated()
+{
+	return OnTakePresetAllocatedDelegate;
 }
 
 UTakePreset* UTakePreset::AllocateTransientPreset(UTakePreset* TemplatePreset)
@@ -56,6 +63,8 @@ UTakePreset* UTakePreset::AllocateTransientPreset(UTakePreset* TemplatePreset)
 	}
 
 	NewPreset->GetOrCreateLevelSequence();
+
+	OnTakePresetAllocatedDelegate.Broadcast();
 
 	return NewPreset;
 }

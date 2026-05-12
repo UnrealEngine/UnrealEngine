@@ -22,6 +22,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTakeRecorderStopped);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTakeRecorderFinished, ULevelSequence*, SequenceAsset);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTakeRecorderCancelled);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTakeRecorderMarkedFrameAdded, const FMovieSceneMarkedFrame&, MarkedFrame);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FPendingTakeCleared);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTakeRecorderSlateChanged, const FString&, Slate, UTakeMetaData*, TakeMetaData);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTakeRecorderTakeNumberChanged, int32, TakeNumber, UTakeMetaData*, TakeMetaData);
@@ -351,7 +352,12 @@ public:
 	 * Retrieve a multi-cast delegate that is triggered when a source is modified.
 	 */
 	UE_API UTakeRecorderSources::FOnSourceModified& GetOnRecordingSourceModifiedEvent();
-	
+
+	/**
+	 * Retrieve a multi-cast delegate that is triggered when the pending take is cleared.
+	 */
+	UE_API FOnPendingTakeCleared& GetOnPendingTakeClearedEvent();
+
 private:
 	// Friend class declared as a precaution in case the implementation needs to access private members.
 	friend class UTakeRecorderSubsystemImplementation;
@@ -384,6 +390,8 @@ private:
 	UTakeRecorderSources::FOnSourceRemoved OnRecordingSourceRemovedEvent;
 	/** Multicast delegate when any source has been modified. For native binding. */
 	UTakeRecorderSources::FOnSourceModified OnRecordingSourceModifiedEvent;
+	/** Multi-cast delegate when the pending take is cleared. For native binding. */
+	FOnPendingTakeCleared OnPendingTakeClearedEvent;
 
 public:
 	/** Called before initialization occurs (ie. when the recording button is pressed and before the countdown starts) */
@@ -433,6 +441,10 @@ public:
 	/** Multicast delegate when any source has been modified. */
 	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
 	FOnTakeRecorderSourceModifiedDynamic TakeRecorderSourceModified;
+
+	/** Multicast delegate when the pending take is cleared. */
+	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
+	FPendingTakeCleared PendingTakeCleared;
 };
 
 #undef UE_API

@@ -340,4 +340,9 @@ UTakeRecorderSources::FOnSourceModified& UTakeRecorderSubsystem::GetOnRecordingS
 	return OnRecordingSourceModifiedEvent;
 }
 
+FOnPendingTakeCleared& UTakeRecorderSubsystem::GetOnPendingTakeClearedEvent()
+{
+	return OnPendingTakeClearedEvent;
+}
+
 #undef LOCTEXT_NAMESPACE
