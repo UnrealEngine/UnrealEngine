@@ -3,14 +3,24 @@
 #include "InterchangeGenericGroomPipeline.h"
 
 #include "GroomAsset.h"
+#include "GroomBindingAsset.h"
 #include "GroomCache.h"
+#include "InterchangeGroomBindingNode.h"
 #include "InterchangeGroomNode.h"
+#include "InterchangeGroomBindingFactoryNode.h"
 #include "InterchangeGroomCacheFactoryNode.h"
+#include "InterchangeGroomComponentNode.h"
 #include "InterchangeGroomFactoryNode.h"
+#include "InterchangeJointNode.h"
+#include "InterchangeMeshNode.h"
 #include "InterchangePipelineHelper.h"
+#include "InterchangeSceneNode.h"
+#include "InterchangeSkeletalMeshFactoryNode.h"
+#include "InterchangeSkeletalMeshLodDataNode.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
 #include "Nodes/InterchangeSourceNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
+#include "Usd/InterchangeUsdDefinitions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGenericGroomPipeline)
 
@@ -193,6 +203,137 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 			}
 		}
 	}
+
+	if (bImportGroomBindings)
+	{
+		TArray<UInterchangeGroomBindingNode*> GroomBindingNodes;
+		InBaseNodeContainer->GetNodesOfType<UInterchangeGroomBindingNode>(GroomBindingNodes);
+
+		// Create groom binding factory nodes
+		for (const UInterchangeGroomBindingNode* GroomBindingNode : GroomBindingNodes)
+		{
+			FString GroomFactoryNodeUid;
+			if (FString GroomNodeUid; GroomBindingNode->GetGroomDependencyUid(GroomNodeUid))
+			{
+				GroomFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(GroomNodeUid);
+				if (!InBaseNodeContainer->GetFactoryNode(GroomFactoryNodeUid))
+				{
+					continue;
+				}
+			}
+			else
+			{
+				continue;
+			}
+
+			FString MeshNodeUid;
+			GroomBindingNode->GetTargetMeshDependencyUid(MeshNodeUid);
+
+			FString AssetUid;
+			const UInterchangeBaseNode* AssetNode = nullptr;
+			const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(InBaseNodeContainer->GetNode(MeshNodeUid));
+			if (SceneNode)
+			{
+				if (SceneNode->GetCustomAssetInstanceUid(AssetUid))
+				{
+					AssetNode = InBaseNodeContainer->GetNode(AssetUid);
+				}
+			}
+
+			FString MeshFactoryNodeUid;
+			if (Cast<UInterchangeGeometryCacheNode>(AssetNode))
+			{
+				MeshFactoryNodeUid = TEXT("Factory_GeometryCache_") + AssetUid;
+			}
+			else
+			{
+				TArray<UInterchangeSkeletalMeshFactoryNode*> FactoryNodes;
+				InBaseNodeContainer->GetNodesOfType<UInterchangeSkeletalMeshFactoryNode>(FactoryNodes);
+				for (UInterchangeSkeletalMeshFactoryNode* FactoryNode : FactoryNodes)
+				{
+					TArray<FString> LodUids;
+					FactoryNode->GetLodDataUniqueIds(LodUids);
+					for (const FString& LodUid : LodUids)
+					{
+						const UInterchangeSkeletalMeshLodDataNode* SkeletalMeshLodDataNode = Cast<const UInterchangeSkeletalMeshLodDataNode>(InBaseNodeContainer->GetFactoryNode(LodUid));
+						if (SkeletalMeshLodDataNode)
+						{
+							TArray<FInterchangeLODMeshData> Lods;
+							SkeletalMeshLodDataNode->GetLODMeshDataArray(Lods);
+							for (const FInterchangeLODMeshData& Lod : Lods)
+							{
+								if (Lod.MeshUid == AssetUid)
+								{
+									MeshFactoryNodeUid = FactoryNode->GetUniqueID();
+									break;
+								}
+							}
+						}
+					}
+				}
+			}
+
+			if (MeshFactoryNodeUid.IsEmpty())
+			{
+				continue;
+			}
+
+
+			FString NodeID = GroomBindingNode->GetUniqueID();
+			const FString FactoryNodeUid = TEXT("Factory_GroomBinding_") + NodeID;
+			UInterchangeGroomBindingFactoryNode*  FactoryNode = NewObject<UInterchangeGroomBindingFactoryNode>(InBaseNodeContainer);
+
+			InBaseNodeContainer->SetupNode(FactoryNode, FactoryNodeUid, GroomBindingNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
+
+			UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(InBaseNodeContainer);
+			UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(FactoryNode, SourceNode);
+
+			const bool bAddSourceNodeName = false;
+			UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(GroomBindingNode, FactoryNode, bAddSourceNodeName);
+
+			FactoryNode->AddTargetNodeUid(GroomBindingNode->GetUniqueID());
+			GroomBindingNode->AddTargetNodeUid(FactoryNode->GetUniqueID());
+			FactoryNode->AddFactoryDependencyUid(GroomFactoryNodeUid);
+			FactoryNode->AddFactoryDependencyUid(MeshFactoryNodeUid);
+			FactoryNode->SetNumInterpolationPoints(NumInterpolationPoints);
+			
+			using namespace UE::Interchange::USD;
+			
+			if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(AssetNode))
+			{
+				TArray<FString> SkeletonDependencies;
+				MeshNode->GetSkeletonDependencies(SkeletonDependencies);
+				UInterchangeSceneNode* TargetSceneNode = nullptr;
+				if (SkeletonDependencies.Num() > 0)
+				{
+					UInterchangeJointNode* RootJoint = Cast<UInterchangeJointNode>(const_cast<UInterchangeBaseNode*>(InBaseNodeContainer->GetNode(SkeletonDependencies[0])));
+					if (RootJoint)
+					{
+						TargetSceneNode = RootJoint;
+					}
+				}
+				else
+				{
+					TargetSceneNode = const_cast<UInterchangeSceneNode*>(SceneNode);
+				}
+
+				if (TargetSceneNode)
+				{
+					const FString ParentUid = TargetSceneNode->GetUniqueID();
+					const FString UniqueId = ComponentPrefix + ParentUid;
+
+					UInterchangeGroomComponentNode* GroomComponentNode = NewObject<UInterchangeGroomComponentNode>(InBaseNodeContainer);
+					const FString DisplayLabel = TEXT("GroomComponent");
+
+					InBaseNodeContainer->SetupNode(GroomComponentNode, UniqueId, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene, ParentUid);
+					TargetSceneNode->AddComponentUid(GroomComponentNode->GetUniqueID());
+
+					GroomComponentNode->SetGroomDependencyUid(GroomFactoryNodeUid);
+					GroomComponentNode->SetGroomBindingDependencyUid(FactoryNodeUid);
+				}
+			}
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -201,6 +342,7 @@ void UInterchangeGenericGroomPipeline::GetSupportAssetClasses(TArray<UClass*>& P
 {
 	PipelineSupportAssetClasses.Add(UGroomAsset::StaticClass());
 	PipelineSupportAssetClasses.Add(UGroomCache::StaticClass());
+	PipelineSupportAssetClasses.Add(UGroomBindingAsset::StaticClass());
 }
 
 void UInterchangeGenericGroomPipeline::FilterPropertiesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer)
@@ -237,6 +379,7 @@ bool UInterchangeGenericGroomPipeline::IsPropertyChangeNeedRefresh(const FProper
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericGroomPipeline, bEnableGroomTypesImport),
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericGroomPipeline, bImportGroomCaches),
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericGroomPipeline, bImportGrooms),
+		GET_MEMBER_NAME_CHECKED(UInterchangeGenericGroomPipeline, bImportGroomBindings),
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericGroomPipeline, GroomAsset),
 	};
 

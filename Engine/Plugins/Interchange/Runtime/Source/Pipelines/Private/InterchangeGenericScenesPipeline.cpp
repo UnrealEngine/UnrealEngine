@@ -11,6 +11,8 @@
 #include "InterchangeDecalActorFactoryNode.h"
 #include "InterchangeDecalNode.h"
 #include "InterchangeEditorUtilitiesBase.h"
+#include "InterchangeGroomComponentFactoryNode.h"
+#include "InterchangeGroomComponentNode.h"
 #include "InterchangeHeterogeneousVolumeActorFactoryNode.h"
 #include "InterchangeImportReset.h"
 #include "InterchangeLevelFactoryNode.h"
@@ -55,6 +57,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
+#include "GeometryCacheActor.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "Misc/PackageName.h"
 #include "PackedLevelActor/PackedLevelActor.h"
@@ -423,6 +426,18 @@ void UInterchangeGenericLevelPipeline::SetUpComponentDependencies(UInterchangeAc
 					ActorFactoryNode->AddFactoryDependencyUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MeshNodeUid));
 				}
 			}
+			else if (const UInterchangeGroomComponentNode* GroomComponentNode = Cast<const UInterchangeGroomComponentNode>(SceneComponentNode))
+			{
+				FString AssetUid;
+				if (GroomComponentNode->GetGroomDependencyUid(AssetUid))
+				{
+					ActorFactoryNode->AddFactoryDependencyUid(AssetUid);
+				}
+				if (GroomComponentNode->GetGroomBindingDependencyUid(AssetUid))
+				{
+					ActorFactoryNode->AddFactoryDependencyUid(AssetUid);
+				}
+			}
 			TArray<FString> SubSceneComponentUids;
 			SceneComponentNode->GetComponentUids(SubSceneComponentUids);
 			SetUpComponentDependencies(ActorFactoryNode, SubSceneComponentUids);
@@ -514,7 +529,7 @@ void UInterchangeGenericLevelPipeline::CreateActorFactoryNode(const FTransform& 
 			{
 				return;
 			}
-			else
+			else if (!Cast<UInterchangeGeometryCacheNode>(TranslatedAssetNode))
 			{
 				// Don't generate actor factory nodes for static mesh scene nodes that haven't produced any static mesh factory nodes, unless it is a rigid mesh,
 				// as we're not going to have any static mesh to assign to the component anyway!
@@ -547,8 +562,10 @@ void UInterchangeGenericLevelPipeline::CreateActorFactoryNode(const FTransform& 
 				|| TranslatedAssetNode->IsA<const UInterchangeMeshLODContainerNode>()))
 		{
 			//Note: these scenarios impose a possible issue where children of these skipped Actors we would still want to create.
+			const bool bIsGeometryCache = TranslatedAssetNode->IsA<const UInterchangeGeometryCacheNode>();
 
-			FString AssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID());
+			FString AssetFactoryNodeUid = bIsGeometryCache ? TEXT("Factory_GeometryCache_") + TranslatedAssetNode->GetUniqueID() :
+				UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID());
 			UInterchangeFactoryBaseNode* AssetFactoryNode = BaseNodeContainer->GetFactoryNode(AssetFactoryNodeUid);
 			if (!AssetFactoryNode)
 			{
@@ -784,6 +801,24 @@ void UInterchangeGenericLevelPipeline::CreateComponentFactoryNode(const UInterch
 
 		SceneComponentFactoryNode = ISMComponentFactoryNode;
 	}
+	else if (const UInterchangeGroomComponentNode* GroomComponentNode = Cast<const UInterchangeGroomComponentNode>(SceneComponentNode))
+	{
+		UInterchangeGroomComponentFactoryNode* GroomComponentFactoryNode = NewObject<UInterchangeGroomComponentFactoryNode>(BaseNodeContainer, NAME_None);
+		BaseNodeContainer->SetupNode(GroomComponentFactoryNode, ComponentFactoryNodeUid, SceneComponentNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData, GetParentFactoryNodeUid());
+		UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(GroomComponentNode, GroomComponentFactoryNode, false);
+
+		FString AssetUid;
+		if (GroomComponentNode->GetGroomDependencyUid(AssetUid))
+		{
+			GroomComponentFactoryNode->SetGroomDependencyUid(AssetUid);
+		}
+		if (GroomComponentNode->GetGroomBindingDependencyUid(AssetUid))
+		{
+			GroomComponentFactoryNode->SetGroomBindingDependencyUid(AssetUid);
+		}
+
+		SceneComponentFactoryNode = GroomComponentFactoryNode;
+	}
 	else
 	{
 		SceneComponentFactoryNode = NewObject<UInterchangeSceneComponentFactoryNode>(BaseNodeContainer, NAME_None);
@@ -832,7 +867,15 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 		}
 		else
 		{
-			ActorFactoryNode->SetCustomActorClassName(AStaticMeshActor::StaticClass()->GetPathName());
+			if (TranslatedAssetNode->IsA<UInterchangeGeometryCacheNode>())
+			{
+				ActorFactoryNode->SetCustomActorClassName(AGeometryCacheActor::StaticClass()->GetPathName());
+				ActorFactoryNode->SetCustomMobility(EComponentMobility::Movable);
+			}
+			else
+			{
+				ActorFactoryNode->SetCustomActorClassName(AStaticMeshActor::StaticClass()->GetPathName());
+			}
 		}
 
 		if (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(ActorFactoryNode))

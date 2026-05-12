@@ -3,17 +3,20 @@
 
 #include "InterchangeActorFactoryNode.h"
 #include "InterchangeCameraFactoryNode.h"
+#include "InterchangeGroomBindingFactoryNode.h"
+#include "InterchangeGroomComponentFactoryNode.h"
+#include "InterchangeGroomFactoryNode.h"
 #include "InterchangeSceneComponentFactoryNodes.h"
+#include "InterchangeStaticMeshFactoryNode.h"
+#include "Scene/InterchangeActorHelper.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
-#include "Scene/InterchangeActorHelper.h"
 
-#include "GameFramework/Actor.h"
-#include "Components/SceneComponent.h"
 #include "Components/ActorComponent.h"
-
 #include "Components/InstancedStaticMeshComponent.h"
-#include "InterchangeStaticMeshFactoryNode.h"
+#include "Components/SceneComponent.h"
+#include "GameFramework/Actor.h"
+#include "GroomComponent.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Engine/World.h"
@@ -154,6 +157,33 @@ namespace UE::Interchange::Private
 								if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(ReferenceObject.TryLoad()))
 								{
 									ISMComponent->SetStaticMesh(StaticMesh);
+								}
+							}
+						}
+					}
+					else if (const UInterchangeGroomComponentFactoryNode* GroomComponentFactoryNode = Cast<const UInterchangeGroomComponentFactoryNode>(SceneComponentFactoryNode))
+					{
+						if (UGroomComponent* GroomComponent = Cast<UGroomComponent>(CreatedSceneComponent))
+						{
+							FString AssetUid;
+							GroomComponentFactoryNode->GetGroomDependencyUid(AssetUid);
+							if (const UInterchangeGroomFactoryNode* GroomFactoryNode = Cast<const UInterchangeGroomFactoryNode>(NodeContainer->GetNode(AssetUid)))
+							{
+								FSoftObjectPath ReferenceObject;
+								GroomFactoryNode->GetCustomReferenceObject(ReferenceObject);
+								if (UGroomAsset* GroomAsset = Cast<UGroomAsset>(ReferenceObject.TryLoad()))
+								{
+									GroomComponent->SetGroomAsset(GroomAsset);
+								}
+							}
+							GroomComponentFactoryNode->GetGroomBindingDependencyUid(AssetUid);
+							if (const UInterchangeGroomBindingFactoryNode* GroomBindingFactoryNode = Cast<const UInterchangeGroomBindingFactoryNode>(NodeContainer->GetNode(AssetUid)))
+							{
+								FSoftObjectPath ReferenceObject;
+								GroomBindingFactoryNode->GetCustomReferenceObject(ReferenceObject);
+								if (UGroomBindingAsset* GroomBindingAsset = Cast<UGroomBindingAsset>(ReferenceObject.TryLoad()))
+								{
+									GroomComponent->SetBindingAsset(GroomBindingAsset);
 								}
 							}
 						}

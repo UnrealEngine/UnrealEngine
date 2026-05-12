@@ -33,6 +33,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms", meta = (EditCondition = bEnableGroomTypesImport))
 	bool bImportGrooms = true;
 
+	/** If enabled, import all groom bindings found in the source. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms", meta = (EditCondition = bEnableGroomTypesImport))
+	bool bImportGroomBindings = true;
+
 	/** Settings that will be applied to all hair groups in the groom asset */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms")
 	FHairGroupsInterpolation GroupInterpolationSettings;
@@ -57,6 +61,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms", meta = (SubCategory = "Caches", EditCondition = bOverrideTimeRange))
 	int32 FrameEnd = 1;
+
+	/** Number of points used for the rbf interpolation */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms", meta = (SubCategory = "Bindings", ClampMin = "0", ClampMax = "100"))
+	int32 NumInterpolationPoints = 100;
 
 protected:
 

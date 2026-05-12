@@ -7,6 +7,7 @@
 #include "SchemaHandlers/CollapsingSchemaHandler.h"
 #include "SchemaHandlers/GeometryCacheSchemaHandler.h"
 #include "SchemaHandlers/GprimSchemaHandler.h"
+#include "SchemaHandlers/GroomBindingSchemaHandler.h"
 #include "SchemaHandlers/GroomSchemaHandler.h"
 #include "SchemaHandlers/ImageableSchemaHandler.h"
 #include "SchemaHandlers/LightSchemaHandler.h"
@@ -50,6 +51,7 @@ void FInterchangeOpenUSDImportModule::StartupModule()
 		FSchemaHandlerRegistry::Register<FNaniteAssemblySchemaHandler>(),
 		FSchemaHandlerRegistry::Register<FSkeletonSchemaHandler>(),
 		FSchemaHandlerRegistry::Register<FGroomSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FGroomBindingSchemaHandler>(),
 		FSchemaHandlerRegistry::Register<FPointInstancerSchemaHandler>(),
 		FSchemaHandlerRegistry::Register<FCameraSchemaHandler>(),
 		FSchemaHandlerRegistry::Register<FLightSchemaHandler>(),
