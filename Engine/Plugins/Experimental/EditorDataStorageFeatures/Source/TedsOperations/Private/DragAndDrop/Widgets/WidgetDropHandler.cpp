@@ -345,7 +345,7 @@ int32 FWidgetDropHandler::ExecuteDrop(DataStorage::ICoreProvider& Storage, UDrop
 	}
 	
 	int32 Result = 0;
-	FScopedTransaction Transaction(LOCTEXT("Drop_Transaction", "Drop on widget."));
+	FScopedTransaction Transaction(LOCTEXT("Drop_Transaction", "Drop object"));
 	for (RowHandle InputRow : Input)
 	{
 		// Executing in a batch would be better, but right now we cannot do this due to legacy reasons:
