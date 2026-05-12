@@ -1027,6 +1027,7 @@ namespace UE::Audio::Insights
 
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FSoundDashboardViewFactory::OnTimingViewTimeMarkerChanged);
+		AudioInsightsModule.GetTimingViewExtender().OnTimeControlMethodReset.AddSP(this, &FSoundDashboardViewFactory::HandleOnTimeControlMethodReset);
 
 		const TSharedRef<SWidget> SoundDashboardWidget = SNew(SVerticalBox)
 #if WITH_EDITOR
@@ -2925,6 +2926,11 @@ namespace UE::Audio::Insights
 		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
 	}
 
+	void FSoundDashboardViewFactory::HandleOnTimeControlMethodReset()
+	{
+		bPinnedSectionNeedsRebuild = true;
+	}
+
 	void FSoundDashboardViewFactory::PlotFilteredEntries()
 	{
 		if (!bIsPlotFilteredMode)
@@ -3810,6 +3816,36 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::UpdatePinnedSection()
 	{
+		if (bPinnedSectionNeedsRebuild)
+		{
+			if (!PinnedItemEntries.IsValid())
+			{
+				InitPinnedItemEntries();
+			}
+
+			RebuildPinnedSection();
+
+			const int32 RebuiltChildren = PinnedItemEntries.IsValid() ? PinnedItemEntries->PinnedWrapperChildren.Num() : 0;
+
+			// After OnTimeControlMethodReset, the provider re-creates entries asynchronously from the realtime trace stream.
+			// The first UpdatePinnedSection ticks may run with DataViewEntries containing only the parent category (no children yet), so RebuildPinnedSection finds nothing to pin.
+			// Keep the latch set across ticks until the rebuild actually produces PinnedWrapperChildren > 0, i.e. the restored entry has finally arrived in DataViewEntries.
+			// Also clear the latch if the provider has nothing cached to restore (e.g. after un-pin), so we don't loop on empty rebuilds.
+			if (RebuiltChildren > 0)
+			{
+				bPinnedSectionNeedsRebuild = false;
+			}
+			else if (const TSharedPtr<const FSoundTraceProvider> Provider = FindProvider<const FSoundTraceProvider>(false /*bEnsureIfMissing*/))
+			{
+				if (!Provider->HasCachedPinnedEntries())
+				{
+					bPinnedSectionNeedsRebuild = false;
+				}
+			}
+
+			return;
+		}
+
 		if (!PinnedItemEntries.IsValid())
 		{
 			return;
@@ -3825,6 +3861,16 @@ namespace UE::Audio::Insights
 		if (FPinnedSoundEntryWrapperPrivate::CanBeDeleted(PinnedItemEntries))
 		{
 			PinnedItemEntries.Reset();
+
+			// Scrub may have temporarily destroyed pinned entries that will reappear when the time marker moves back.
+			// Re-trigger the latch only if the provider still has cached pins to restore; otherwise (e.g. the user just un-pinned everything) leave it cleared.
+			if (const TSharedPtr<const FSoundTraceProvider> Provider = FindProvider<const FSoundTraceProvider>(false /*bEnsureIfMissing*/))
+			{
+				if (Provider->HasCachedPinnedEntries())
+				{
+					bPinnedSectionNeedsRebuild = true;
+				}
+			}
 		}
 		else
 		{

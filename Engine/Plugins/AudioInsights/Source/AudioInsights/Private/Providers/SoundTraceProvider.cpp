@@ -325,6 +325,8 @@ namespace UE::Audio::Insights
 		EntriesTimingOut.Empty();
 		SoundsStoppedBeforeStart.Empty();
 		PlottingSoundEntries.Empty();
+		PlottingEntryColors.Empty();
+		PinnedSoundEntries.Empty();
 
 		return new FSoundTraceAnalyzer(AsShared(), InSession);
 	}
@@ -398,6 +400,8 @@ namespace UE::Audio::Insights
 				ActiveSoundEntryRef.bIsPlotActive = true;
 			}
 
+			RestoreCachedStateForEntry(ActiveSoundEntryRef);
+
 			ActiveSoundEntryRef.ActorLabel = FText::FromString(*Msg.ActorLabel);
 		};
 
@@ -435,6 +439,8 @@ namespace UE::Audio::Insights
 			{
 				SoundWaveEntry->bIsPlotActive = true;
 			}
+
+			RestoreCachedStateForEntry(*SoundWaveEntry);
 
 			(*OutActiveSoundEntry)->Children.Add(SoundWaveEntry);
 		};
@@ -957,6 +963,8 @@ namespace UE::Audio::Insights
 			{
 				OutActiveSoundEntry.bIsPlotActive = PlottingSoundEntries.Contains(OutActiveSoundEntry.GetEntryID());
 			}
+
+			RestoreCachedStateForEntry(OutActiveSoundEntry);
 		};
 
 		auto CreateChildEntry = [this](const FSoundWaveStartMessage& Msg, const TSharedPtr<FSoundDashboardEntry>& OutParentSoundEntry)
@@ -976,6 +984,8 @@ namespace UE::Audio::Insights
 				ChildEntry->bIsPlotActive = PlottingSoundEntries.Contains(ChildEntry->GetEntryID());
 			}
 
+			RestoreCachedStateForEntry(*ChildEntry);
+
 			OutParentSoundEntry->Children.Add(ChildEntry);
 		};
 
@@ -984,6 +994,7 @@ namespace UE::Audio::Insights
 			for (const auto& [EntryType, SoundDashboardEntry] : DeviceData)
 			{
 				CacheIsPlottingFlagRecursive(SoundDashboardEntry);
+				CachePinnedFlagRecursive(SoundDashboardEntry);
 			}
 		}
 
@@ -1213,6 +1224,7 @@ namespace UE::Audio::Insights
 			for (const auto& [EntryType, SoundDashboardEntry] : DeviceData)
 			{
 				CacheIsPlottingFlagRecursive(SoundDashboardEntry);
+				CachePinnedFlagRecursive(SoundDashboardEntry);
 			}
 		}
 
@@ -1480,19 +1492,48 @@ namespace UE::Audio::Insights
 
 		FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
 
-		// Cache the bIsPlotActive flag in case this sound returns in future
+		// Cache the bIsPlotActive flag and the entry color in case this sound returns in future
 		if (SoundEntry.bIsPlotActive)
 		{
 			PlottingSoundEntries.FindOrAdd(SoundEntry.GetEntryID());
+			PlottingEntryColors.Emplace(SoundEntry.GetEntryID(), SoundEntry.GetEntryColor());
 		}
 		else if (PlottingSoundEntries.Contains(SoundEntry.GetEntryID()))
 		{
 			PlottingSoundEntries.Remove(SoundEntry.GetEntryID());
+			PlottingEntryColors.Remove(SoundEntry.GetEntryID());
 		}
 
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : SoundEntry.Children)
 		{
 			CacheIsPlottingFlagRecursive(Child);
+		}
+	}
+
+	void FSoundTraceProvider::CachePinnedFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
+	{
+		using namespace FSoundTraceProviderPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+		// Cache the PinnedEntryType=HiddenOriginalEntry flag in case this sound returns in future
+		if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+		{
+			PinnedSoundEntries.FindOrAdd(SoundEntry.GetEntryID());
+		}
+		else if (PinnedSoundEntries.Contains(SoundEntry.GetEntryID()))
+		{
+			PinnedSoundEntries.Remove(SoundEntry.GetEntryID());
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : SoundEntry.Children)
+		{
+			CachePinnedFlagRecursive(Child);
 		}
 	}
 
@@ -1516,5 +1557,19 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FSoundTraceProvider::RestoreCachedStateForEntry(FSoundDashboardEntry& OutEntry)
+	{
+		const uint64 EntryID = OutEntry.GetEntryID();
+
+		if (const FLinearColor* const CachedColor = PlottingEntryColors.Find(EntryID))
+		{
+			OutEntry.SetEntryColor(*CachedColor);
+		}
+
+		if (OutEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::None && PinnedSoundEntries.Contains(EntryID))
+		{
+			OutEntry.PinnedEntryType = FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry;
+		}
+	}
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE
