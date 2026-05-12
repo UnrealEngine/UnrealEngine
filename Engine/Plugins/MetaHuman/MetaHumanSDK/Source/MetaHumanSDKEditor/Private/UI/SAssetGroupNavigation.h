@@ -111,8 +111,18 @@ public:
 	void Construct(const FArguments& InArgs);
 	void Collapse();
 
+	/** Programmatically expand this section. The parent SAssetGroupNavigation collapses other sections automatically. */
+	void Expand();
+
 	/** Rebuild the list so checkbox widgets re-query their state. */
 	void RefreshList();
+
+	/**
+	 * If this section currently displays an item with the supplied asset data, select it on
+	 * the SListView and fire the navigate callback. Returns true if a matching item was
+	 * found and selected, false otherwise.
+	 */
+	bool SelectAsset(const FAssetData& Asset);
 
 private:
 	TSharedRef<ITableRow> OnGenerateWidgetForItem(TSharedRef<FMetaHumanAssetDescription> Item,
@@ -185,6 +195,13 @@ public:
 	void Construct(const FArguments& InArgs);
 	void OnExpansionChanged(TSharedPtr<FSectionItem> Section, bool bIsExpanded);
 	void Refresh();
+
+	/**
+	 * Locate the section containing the supplied asset, expand it, and select the matching
+	 * item. Does nothing if no section currently lists the asset (e.g. it is not a packageable
+	 * MetaHuman type, or the navigation has not been refreshed since the asset was created).
+	 */
+	void SelectAsset(const FAssetData& Asset);
 
 private:
 	int32 UpdateSection(int32 DesiredIndex, EMetaHumanAssetType Type);
