@@ -1778,7 +1778,14 @@ VEUV::FUVNormalization VEUV::FSolver::GetNormalization(const FVoxelGrid& Grid, F
 void VEUV::FSolver::Normalize(const FVoxelGrid& Grid, FSolveRegion& Region)
 {
 	FUVNormalization Norm = GetNormalization(Grid, Region);
-	
+
+	// GetNormalization returns a default-constructed value (empty CornerMasks) when
+	// the UV solution is degenerate; skip normalization rather than index into it.
+	if (Norm.CornerMasks.Num() == 0)
+	{
+		return;
+	}
+
 	// Normalize all relevant states
 	for (int32 i = 0; i < Region.SolvedUV.size() / 2; i++)
 	{

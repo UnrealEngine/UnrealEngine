@@ -147,8 +147,16 @@ static void SplitFacesInternal(
 		TArray<int32, TInlineAllocator<32>> OverlappingVoxels;
 		Grid.FindOverlappingVoxels(P0, P1, P2, OverlappingVoxels);
 
+		// Guard against degenerate case of triangle that somehow overlapped no voxels
+		if (OverlappingVoxels.IsEmpty())
+		{
+			Class.Result = EFaceClassification::Split;
+			Class.Value  = INDEX_NONE;
+			return;
+		}
+
 		// If a single one, just append it
-		if (OverlappingVoxels.Num() <= 1)
+		if (OverlappingVoxels.Num() == 1)
 		{
 			Class.Result = EFaceClassification::Singular;
 			Class.Value  = OverlappingVoxels[0];
