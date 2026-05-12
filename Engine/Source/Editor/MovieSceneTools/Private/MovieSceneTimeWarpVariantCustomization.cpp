@@ -3,6 +3,7 @@
 #include "MovieSceneTimeWarpVariantCustomization.h"
 #include "Variants/MovieSceneTimeWarpVariant.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
+#include "MovieSceneSequence.h"
 #include "SequencerUtilities.h"
 
 #include "ScopedTransaction.h"
@@ -212,8 +213,16 @@ void FMovieSceneTimeWarpVariantCustomization::ChangeClassType(UClass* InClass)
 
 			bNeedsRefresh = true;
 
-			UMovieSceneTimeWarpGetter* New = NewObject<UMovieSceneTimeWarpGetter>(Object, InClass, NAME_None, RF_Transactional);
-			New->InitializeDefaults();
+			UMovieSceneSection* Section = Cast<UMovieSceneSection>(Object); 
+			if (!Section)
+			{
+				Section = Object->GetTypedOuter<UMovieSceneSection>();
+			}
+			ensure(Section);
+
+			UObject* GetterOuter = Object->GetTypedOuter<UMovieSceneSequence>();
+			UMovieSceneTimeWarpGetter* New = NewObject<UMovieSceneTimeWarpGetter>(GetterOuter ? GetterOuter : Object, InClass, NAME_None, RF_Transactional);
+			New->InitializeDefaults(Section);
 			Variant->Set(New);
 		}
 		return true;

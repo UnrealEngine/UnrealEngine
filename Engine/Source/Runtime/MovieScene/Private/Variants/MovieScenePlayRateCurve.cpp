@@ -7,6 +7,7 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneInterpolation.h"
 #include "MovieScene.h"
+#include "MovieSceneSequence.h"
 #include "MovieSceneTimeHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScenePlayRateCurve)
@@ -14,7 +15,6 @@
 
 UMovieScenePlayRateCurve::UMovieScenePlayRateCurve()
 {
-	PlayRate.Owner = nullptr;
 	PlayRate.Domain = UE::MovieScene::ETimeWarpChannelDomain::PlayRate;
 
 	OnSignatureChanged().AddUObject(this, &UMovieScenePlayRateCurve::InvalidateTimeWarp);
@@ -28,12 +28,25 @@ bool UMovieScenePlayRateCurve::Modify(bool bAlwaysMarkDirty)
 }
 #endif
 
-void UMovieScenePlayRateCurve::InitializeDefaults()
+void UMovieScenePlayRateCurve::InitializeDefaults(UMovieSceneSection* Section)
 {
 	using namespace UE::MovieScene;
 
-	PlayRate.Owner = GetTypedOuter<UMovieScene>();
 	PlayRate.SetDefault(1.0);
+}
+
+void UMovieScenePlayRateCurve::PostLoad()
+{
+	Super::PostLoad();
+
+	// Migrate the legacy bManualPlaybackStart bool to AnchorMode. Order-independent: this does not depend
+	// on the curve's outer chain, so it doesn't matter whether UMovieSceneTimeWarpSection::PostLoad has
+	// already reparented the getter onto the sequence by the time we run.
+	if (bManualPlaybackStart && AnchorMode == EMovieScenePlayRateCurveAnchorMode::SectionRelative)
+	{
+		AnchorMode = EMovieScenePlayRateCurveAnchorMode::Manual;
+		bManualPlaybackStart = false;
+	}
 }
 
 
@@ -46,13 +59,13 @@ const UE::MovieScene::FPiecewiseCurve& UMovieScenePlayRateCurve::GetTimeWarpCurv
 {
 	if (!bUpToDate)
 	{
-		UMovieSceneSection* Section    = GetTypedOuter<UMovieSceneSection>();
-		UMovieScene*        MovieScene = GetTypedOuter<UMovieScene>();
+		UMovieSceneSequence* Sequence  = GetTypedOuter<UMovieSceneSequence>();
+		UMovieScene*        MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
 
 		IntegratedTimeWarp = PlayRate.AsPiecewiseCurve().Integral();
 
 		FFrameTime IntegralStartTime = PlaybackStartFrame;
-		if (!bManualPlaybackStart && MovieScene && !Section)
+		if (AnchorMode == EMovieScenePlayRateCurveAnchorMode::SequencePlaybackStart && MovieScene)
 		{
 			IntegralStartTime = MovieScene->GetPlaybackRange().GetLowerBoundValue();
 		}
@@ -75,8 +88,6 @@ const UE::MovieScene::FPiecewiseCurve& UMovieScenePlayRateCurve::GetTimeWarpCurv
 EMovieSceneChannelProxyType UMovieScenePlayRateCurve::PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData, EAllowTopLevelChannels AllowTopLevel)
 {
 #if WITH_EDITOR
-	UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
-
 	FMovieSceneChannelMetaData ChannelMetaData;
 	ChannelMetaData.Name = "PlayRate";
 	ChannelMetaData.bCanCollapseToTrack = (AllowTopLevel == EAllowTopLevelChannels::Yes);

@@ -318,8 +318,9 @@ void FSequencerUtilities::PopulateTimeWarpChannelSubMenu(FMenuBuilder& MenuBuild
 			{
 				Section->Modify();
 
-				UMovieSceneTimeWarpGetter* Getter = NewObject<UMovieSceneTimeWarpGetter>(Section, Class.Get(), NAME_None, RF_Transactional);
-				Getter->InitializeDefaults();
+				UObject* GetterOuter = Section->GetTypedOuter<UMovieSceneSequence>();
+				UMovieSceneTimeWarpGetter* Getter = NewObject<UMovieSceneTimeWarpGetter>(GetterOuter ? GetterOuter : Section, Class.Get(), NAME_None, RF_Transactional);
+				Getter->InitializeDefaults(Section);
 
 				Variant->Set(Getter);
 

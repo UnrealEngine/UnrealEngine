@@ -7,41 +7,41 @@
 #include "MovieSceneTransformTypes.h"
 #include "MovieSceneTimeHelpers.h"
 #include "MovieScene.h"
+#include "MovieSceneSequence.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTimeWarpCurve)
 
 
 UMovieSceneTimeWarpCurve::UMovieSceneTimeWarpCurve()
 {
-	Channel.Owner = nullptr;
 	Channel.Domain = UE::MovieScene::ETimeWarpChannelDomain::Time;
 }
 
-void UMovieSceneTimeWarpCurve::InitializeDefaults()
+void UMovieSceneTimeWarpCurve::InitializeDefaults(UMovieSceneSection* Section)
 {
 	using namespace UE::MovieScene;
 
-	Channel.Owner = GetTypedOuter<UMovieScene>();
+	UMovieSceneSequence* Sequence = GetTypedOuter<UMovieSceneSequence>();
+	UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
 
-	if (Channel.Owner)
+	if (MovieScene)
 	{
-		FFrameNumber StartFrame = DiscreteInclusiveLower(Channel.Owner->GetPlaybackRange());
-		FFrameNumber EndFrame   = DiscreteExclusiveUpper(Channel.Owner->GetPlaybackRange());
+		FFrameNumber StartFrame = DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
+		FFrameNumber EndFrame   = DiscreteExclusiveUpper(MovieScene->GetPlaybackRange());
 
-		UMovieSceneSection* OwningSection = GetTypedOuter<UMovieSceneSection>();
-		if (OwningSection)
+		if (Section)
 		{
-			if (OwningSection->HasStartFrame())
+			if (Section->HasStartFrame())
 			{
 				StartFrame = 0;
-				if (OwningSection->HasEndFrame())
+				if (Section->HasEndFrame())
 				{
-					EndFrame = OwningSection->GetExclusiveEndFrame() - OwningSection->GetInclusiveStartFrame();
+					EndFrame = Section->GetExclusiveEndFrame() - Section->GetInclusiveStartFrame();
 				}
 			}
-			else if (OwningSection->HasEndFrame())
+			else if (Section->HasEndFrame())
 			{
-				EndFrame = OwningSection->GetExclusiveEndFrame();
+				EndFrame = Section->GetExclusiveEndFrame();
 			}
 		}
 
@@ -64,8 +64,6 @@ void UMovieSceneTimeWarpCurve::InitializeDefaults()
 EMovieSceneChannelProxyType UMovieSceneTimeWarpCurve::PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData, EAllowTopLevelChannels AllowTopLevel)
 {
 #if WITH_EDITOR
-	UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
-
 	FMovieSceneChannelMetaData ChannelMetaData;
 	ChannelMetaData.Name = "TimeWarp";
 	ChannelMetaData.bCanCollapseToTrack = (AllowTopLevel == EAllowTopLevelChannels::Yes);

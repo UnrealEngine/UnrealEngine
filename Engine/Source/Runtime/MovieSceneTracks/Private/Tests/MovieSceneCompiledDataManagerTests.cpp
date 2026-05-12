@@ -70,7 +70,7 @@ bool FMovieSceneCompiledDataManagerGCReferenceTest::RunTest(const FString& Param
 
 	// Add root time warp
 	{
-		UMovieScenePlayRateCurve* PlayRate = NewObject<UMovieScenePlayRateCurve>(TimeWarpSection);
+		UMovieScenePlayRateCurve* PlayRate = NewObject<UMovieScenePlayRateCurve>(SubSequenceBuilder.Sequence);
 
 		WeakRootTimeWarp = PlayRate;
 
@@ -86,7 +86,7 @@ bool FMovieSceneCompiledDataManagerGCReferenceTest::RunTest(const FString& Param
 	{
 		SubSection->SetSequence(SubSequenceBuilder.Sequence);
 
-		UMovieScenePlayRateCurve* SubPlayRate = NewObject<UMovieScenePlayRateCurve>(SubSection);
+		UMovieScenePlayRateCurve* SubPlayRate = NewObject<UMovieScenePlayRateCurve>(SubSequenceBuilder.Sequence);
 
 		WeakSubTimeWarp = SubPlayRate;
 

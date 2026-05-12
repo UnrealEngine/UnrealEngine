@@ -13,6 +13,7 @@
 #include "MovieSceneTimeWarpGetter.generated.h"
 
 class FName;
+class UMovieSceneSection;
 
 struct FMovieSceneTimeWarpVariant;
 struct FMovieSceneChannelProxyData;
@@ -136,10 +137,10 @@ public:
 public:
 
 	/**
-	 * Called to initialize the defaults for this time-warp based on its outer
+	 * Called to initialize the defaults for this time-warp based on the section
 	 * Unimplemented by default
 	 */
-	virtual void InitializeDefaults()
+	virtual void InitializeDefaults(UMovieSceneSection* Section)
 	{
 	}
 

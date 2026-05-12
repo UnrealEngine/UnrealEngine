@@ -5,6 +5,7 @@
 #include "Variants/MovieScenePlayRateCurve.h"
 #include "CurveEditor.h"
 #include "MovieScene.h"
+#include "MovieSceneSequence.h"
 
 FTimeWarpChannelCurveModel::FTimeWarpChannelCurveModel(TMovieSceneChannelHandle<FMovieSceneTimeWarpChannel> InChannel, UMovieSceneSection* InOwningSection, UObject* InOwningObject, TWeakPtr<ISequencer> InWeakSequencer)
 	: FDoubleChannelCurveModel(InChannel, InOwningSection, InOwningObject, InWeakSequencer)
@@ -115,8 +116,11 @@ void FTimeWarpChannelCurveModel::MakeChildCurves(TArray<TUniquePtr<FCurveModel>>
 
 	TUniquePtr<FTimeDomainPiecewiseCurveModel> Model = MakeUnique<FTimeDomainPiecewiseCurveModel>();
 
+	UMovieSceneSequence* Sequence = Owner->GetTypedOuter<UMovieSceneSequence>();
+	UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+
 	Model->CurveAttribute = MakeAttributeLambda([Owner]{ return &Owner->GetTimeWarpCurve(); });
-	Model->FrameRateAttribute = Owner->GetTypedOuter<UMovieScene>()->GetTickResolution();
+	Model->FrameRateAttribute = MovieScene ? MovieScene->GetTickResolution() : FFrameRate();
 	if (MetaData->bRelativeToSection)
 	{
 		Model->CurveTransformAttribute = MakeAttributeLambda([this]{ return this->GetCurveTransform(); });
