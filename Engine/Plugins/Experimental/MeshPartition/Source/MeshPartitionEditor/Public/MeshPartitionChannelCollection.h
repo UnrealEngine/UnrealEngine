@@ -33,6 +33,17 @@ enum class EChannelUVUnwrapQuality : uint8
 	Preview
 };
 
+// Options specific to the Volume-Encoded UV algorithm
+struct FVEUVLayoutOptions
+{
+	// Target sample count per square meter of section surface area. Drives FVEUVConfig::Sampling.TotalSamples.
+	float SamplesPerSquareMeter = 0.025f;
+	// Voxel grid dimensions used by the optimizer. Drives FVEUVConfig::VoxelCount.
+	FIntVector VoxelCount = FIntVector(4, 4, 1);
+	// Ignore VEUV result validation failures and always accept the output; useful for debugging failure cases.
+	bool bAcceptOutputOnFailure = false;
+};
+
 struct FChannelCollectionUVLayoutOptions
 {
 	MESHPARTITIONEDITOR_API static FChannelCollectionUVLayoutOptions GetDefaults();
@@ -42,10 +53,8 @@ struct FChannelCollectionUVLayoutOptions
 	int32 MaxTextureResolution;
 	EChannelCollectionUVLayoutMethod UVLayoutMethod;
 	EChannelUVUnwrapQuality UVQuality = EChannelUVUnwrapQuality::Full;
-	UE_EXPERIMENTAL(5.8, "VEUVSamplesPerSquareMeter is an internal setting exposed here for cvar-tweaking+DDC-hashing; it may be renamed or removed without deprecation.")
-	float VEUVSamplesPerSquareMeter = 0.025f;
-	UE_EXPERIMENTAL(5.8, "bVEUVAcceptOutputOnFailure is an internal debug setting exposed here for cvar-tweaking+DDC-hashing; it may be renamed or removed without deprecation.")
-	bool bVEUVAcceptOutputOnFailure = false;
+	UE_EXPERIMENTAL(5.8, "VEUV layout options are experimental; the parameter set may change without deprecation as the algorithm evolves.")
+	FVEUVLayoutOptions VEUV;
 };
 
 struct FSectionDomainMapping
