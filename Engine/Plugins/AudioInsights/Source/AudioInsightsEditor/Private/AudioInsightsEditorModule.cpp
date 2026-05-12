@@ -37,80 +37,73 @@ namespace UE::Audio::Insights
 {
 	void FAudioInsightsEditorModule::StartupModule()
 	{
-		// Don't run providers in any commandlet to avoid additional, unnecessary overhead as audio insights is dormant.
-		if (!IsRunningCommandlet())
+		RegisterMenus();
+
+		DashboardFactory = MakeShared<FEditorDashboardFactory>();
+		
+		TSharedRef<FSoundDashboardViewFactory> SoundsDashboard = MakeShared<FSoundDashboardViewFactory>();
+		TSharedRef<FSoundPlotsDashboardViewFactory> PlotsDashboard = MakeShared<FSoundPlotsDashboardViewFactory>();
+		TSharedRef<FSubmixDashboardViewFactory> SubmixDashboard = MakeShared<FSubmixDashboardViewFactory>();
+
+		// @TODO UE-274216: Decide what to do with the Viewport dashboard
+		//DashboardFactory->RegisterViewFactory(MakeShared<FViewportDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<FLogDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<FDetailsDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<FAudioEventLogDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(SoundsDashboard);
+		DashboardFactory->RegisterViewFactory(MakeShared<FVirtualLoopDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(SubmixDashboard);
+		DashboardFactory->RegisterViewFactory(MakeShared<FAudioBusDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<FAudioMetersPanelDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<FSignalFlowDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(PlotsDashboard);
+		DashboardFactory->RegisterViewFactory(MakeShared<FOutputMeterDashboardViewFactory>(SubmixDashboard));
+		DashboardFactory->RegisterViewFactory(MakeShared<FAudioAnalyzerRackDashboardViewFactory>());
+
+		PlotsDashboard->InitPlots(SoundsDashboard);
+
+		// Create a template for adding new dashboards to Audio Insights
+		IPluginManager& PluginManager = IPluginManager::Get();
+		const TSharedPtr<const IPlugin> Plugin = PluginManager.FindPlugin(UE_PLUGIN_NAME);
+		if (Plugin.IsValid())
 		{
-			RegisterMenus();
+			const FText TemplateName = LOCTEXT("TemplateLabel", "Audio Insights Template");
+			const FText TemplateDescription = LOCTEXT("TemplateDesc", "Create a plugin that has all the C++ boilerplate needed to create your own Audio Insights dashboard.");
+			const FString PluginBaseDir = Plugin->GetBaseDir();
 
-			DashboardFactory = MakeShared<FEditorDashboardFactory>();
-			
-			TSharedRef<FSoundDashboardViewFactory> SoundsDashboard = MakeShared<FSoundDashboardViewFactory>();
-			TSharedRef<FSoundPlotsDashboardViewFactory> PlotsDashboard = MakeShared<FSoundPlotsDashboardViewFactory>();
-			TSharedRef<FSubmixDashboardViewFactory> SubmixDashboard = MakeShared<FSubmixDashboardViewFactory>();
+			AudioInsightsPluginTemplateDescription = MakeShared<FAudioInsightsPluginTemplateDescription>(TemplateName, TemplateDescription, PluginBaseDir / TEXT("Templates") / TEXT("Basic"));
 
-			// @TODO UE-274216: Decide what to do with the Viewport dashboard
-			//DashboardFactory->RegisterViewFactory(MakeShared<FViewportDashboardViewFactory>());
-			DashboardFactory->RegisterViewFactory(MakeShared<FLogDashboardViewFactory>());
-			DashboardFactory->RegisterViewFactory(MakeShared<FDetailsDashboardViewFactory>());
-			DashboardFactory->RegisterViewFactory(MakeShared<FAudioEventLogDashboardViewFactory>());
-			DashboardFactory->RegisterViewFactory(SoundsDashboard);
-			DashboardFactory->RegisterViewFactory(MakeShared<FVirtualLoopDashboardViewFactory>());
-			DashboardFactory->RegisterViewFactory(SubmixDashboard);
-			DashboardFactory->RegisterViewFactory(MakeShared<FAudioBusDashboardViewFactory>());
-			DashboardFactory->RegisterViewFactory(MakeShared<FAudioMetersPanelDashboardViewFactory>());
-			DashboardFactory->RegisterViewFactory(MakeShared<FSignalFlowDashboardViewFactory>());
-			DashboardFactory->RegisterViewFactory(PlotsDashboard);
-			DashboardFactory->RegisterViewFactory(MakeShared<FOutputMeterDashboardViewFactory>(SubmixDashboard));
-			DashboardFactory->RegisterViewFactory(MakeShared<FAudioAnalyzerRackDashboardViewFactory>());
+			// Register Audio Insights Plugin Template
+			IModularFeatures& ModularFeatures = IModularFeatures::Get();
 
-			PlotsDashboard->InitPlots(SoundsDashboard);
+			ModularFeatures.OnModularFeatureRegistered().AddRaw(this, &FAudioInsightsEditorModule::OnModularFeatureRegistered);
+			ModularFeatures.OnModularFeatureUnregistered().AddRaw(this, &FAudioInsightsEditorModule::OnModularFeatureUnregistered);
 
-			// Create a template for adding new dashboards to Audio Insights
-			IPluginManager& PluginManager = IPluginManager::Get();
-			const TSharedPtr<const IPlugin> Plugin = PluginManager.FindPlugin(UE_PLUGIN_NAME);
-			if (Plugin.IsValid())
+			if (ModularFeatures.IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
 			{
-				const FText TemplateName = LOCTEXT("TemplateLabel", "Audio Insights Template");
-				const FText TemplateDescription = LOCTEXT("TemplateDesc", "Create a plugin that has all the C++ boilerplate needed to create your own Audio Insights dashboard.");
-				const FString PluginBaseDir = Plugin->GetBaseDir();
-
-				AudioInsightsPluginTemplateDescription = MakeShared<FAudioInsightsPluginTemplateDescription>(TemplateName, TemplateDescription, PluginBaseDir / TEXT("Templates") / TEXT("Basic"));
-
-				// Register Audio Insights Plugin Template
-				IModularFeatures& ModularFeatures = IModularFeatures::Get();
-
-				ModularFeatures.OnModularFeatureRegistered().AddRaw(this, &FAudioInsightsEditorModule::OnModularFeatureRegistered);
-				ModularFeatures.OnModularFeatureUnregistered().AddRaw(this, &FAudioInsightsEditorModule::OnModularFeatureUnregistered);
-
-				if (ModularFeatures.IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
-				{
-					OnModularFeatureRegistered(EditorFeatures::PluginsEditor, &ModularFeatures.GetModularFeature<IPluginsEditorFeature>(EditorFeatures::PluginsEditor));
-				}
+				OnModularFeatureRegistered(EditorFeatures::PluginsEditor, &ModularFeatures.GetModularFeature<IPluginsEditorFeature>(EditorFeatures::PluginsEditor));
 			}
-			else
-			{
-				UE_LOG(LogAudioInsightsEditor, Warning, TEXT("AudioInsights plugin not found, plugin template for new dashboards will not be registered."));
-			}
+		}
+		else
+		{
+			UE_LOG(LogAudioInsightsEditor, Warning, TEXT("AudioInsights plugin not found, plugin template for new dashboards will not be registered."));
 		}
 	}
 
 	void FAudioInsightsEditorModule::ShutdownModule()
 	{
-		if (!IsRunningCommandlet())
+		IModularFeatures& ModularFeatures = IModularFeatures::Get();
+
+		ModularFeatures.OnModularFeatureRegistered().RemoveAll(this);
+		ModularFeatures.OnModularFeatureUnregistered().RemoveAll(this);
+
+		if (ModularFeatures.IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
 		{
-			IModularFeatures& ModularFeatures = IModularFeatures::Get();
-
-			ModularFeatures.OnModularFeatureRegistered().RemoveAll(this);
-			ModularFeatures.OnModularFeatureUnregistered().RemoveAll(this);
-
-			if (ModularFeatures.IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
-			{
-				OnModularFeatureUnregistered(EditorFeatures::PluginsEditor, &ModularFeatures.GetModularFeature<IPluginsEditorFeature>(EditorFeatures::PluginsEditor));
-			}
-
-			AudioInsightsPluginTemplateDescription.Reset();
-			DashboardFactory.Reset();
+			OnModularFeatureUnregistered(EditorFeatures::PluginsEditor, &ModularFeatures.GetModularFeature<IPluginsEditorFeature>(EditorFeatures::PluginsEditor));
 		}
+
+		AudioInsightsPluginTemplateDescription.Reset();
+		DashboardFactory.Reset();
 	}
 
 	void FAudioInsightsEditorModule::RegisterDashboardViewFactory(TSharedRef<IDashboardViewFactory> InDashboardFactory)
