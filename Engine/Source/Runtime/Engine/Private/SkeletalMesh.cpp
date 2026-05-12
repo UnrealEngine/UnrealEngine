@@ -49,6 +49,7 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/ICookInfo.h"
+#include "Animation/Skeleton.h"
 #include "GPUSkinCache.h"
 #include "UObject/DevObjectVersion.h"
 #include "UnrealEngine.h"
@@ -68,6 +69,7 @@
 #include "Animation/MeshDeformerCollection.h"
 #include "Animation/MeshDeformer.h"
 #include "Streaming/UVChannelDensity.h"
+#include "ObjectCacheContext.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/IAssetRegistry.h"
@@ -1650,6 +1652,12 @@ void USkeletalMesh::PreEditUndo()
 	// compilation ongoing plus any dependency (i.e. UGroomBindings).
 	FAssetCompilingManager::Get().FinishCompilationForObjects({ this });
 
+	// Remove any cached linkup in case the reference skeleton changes
+	if (USkeleton* Skel = GetSkeleton())
+	{
+		Skel->RemoveLinkup(this);
+	}
+
 	bTransacting = true;
 
 	Super::PreEditUndo();
@@ -3133,7 +3141,7 @@ bool USkeletalMesh::CommitMeshDescription(
 		const FMeshDescriptionBulkData& BulkData = SourceModel.MeshDescriptionBulkData->GetBulkData();
 		FSkeletalMeshLODModel& LODModel = GetImportedModel()->LODModels[InLODIndex];
 		
-		LODModel.RawSkeletalMeshBulkDataID = BulkData.GetUnversionedIdString();
+		LODModel.RawSkeletalMeshBulkDataID = BulkData.GetIdString();
 		LODModel.bIsBuildDataAvailable = !BulkData.IsEmpty();
 		LODModel.bIsRawSkeletalMeshBulkDataEmpty = BulkData.IsEmpty();
 	}
@@ -6703,7 +6711,23 @@ bool USkeletalMesh::RemoveSkinWeightProfiles(TConstArrayView<FName> InProfileNam
 
 void USkeletalMesh::ReleaseSkinWeightProfileResources()
 {
-	// This assumes that skin weights buffers are not used anywhere
+	// Mark every component using this mesh dirty so its render state is
+	// recreated, dropping cached pointers into the profile buffers
+	// (FSkeletalMeshObjectLOD::MeshObjectWeightBuffer, FVertexFactory::Streams,
+	// cached FMeshDrawCommands) before we release them.
+	{
+		FObjectCacheContextScope ObjectCacheScope;
+		for (ISkinnedMeshComponent* Component :
+			 ObjectCacheScope.GetContext().GetSkinnedMeshComponents(this))
+		{
+			IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
+			if (PrimitiveComponent->IsRenderStateCreated())
+			{
+				PrimitiveComponent->MarkRenderStateDirty();
+			}
+		}
+	}
+
 	if (FSkeletalMeshRenderData* RenderData = GetResourceForRendering())
 	{
 		for (FSkeletalMeshLODRenderData& LODData : RenderData->LODRenderData)
@@ -7068,6 +7092,20 @@ void USkeletalMesh::WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties 
 FString USkeletalMesh::GetAsyncPropertyName(uint64 Property) const
 {
 	return StaticEnum<ESkeletalMeshAsyncProperties>()->GetValueOrBitfieldAsString(Property);
+}
+
+void USkeletalMesh::SetRefSkeleton(const FReferenceSkeleton& InRefSkeleton)
+{
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::RefSkeleton);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RefSkeleton = InRefSkeleton;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Remove any cached linkup we might have as it might no longer be valid
+	if (USkeleton* Skel = GetSkeleton())
+	{
+		Skel->RemoveLinkup(this);
+	}
 }
 
 int32 USkeletalMesh::GetPostProcessAnimGraphLODThreshold() const
