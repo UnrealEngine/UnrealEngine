@@ -2505,6 +2505,9 @@ int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Com
 		ToonProfileIdCodeChunk = Compiler->Constant(0.0f);
 	}
 
+	// Unplugged PatternUVs result in UV0 being used, scaled by 10 to make offset/hatching textures visible by default.
+	int32 PatternUVsCodeChunk = PatternUVs.GetTracedInput().Expression ? PatternUVs.Compile(Compiler) : Compiler->Mul(Compiler->TextureCoordinate(0, false, false), Compiler->Constant(10.0f));
+
 	int32 OutputCodeChunk = Compiler->SubstrateToonBSDF(
 		ToonProfileIdCodeChunk,
 		CompileWithDefaultFloat3(Compiler, BaseColor, 0.18f, 0.18f, 0.18f),
@@ -2513,7 +2516,7 @@ int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Com
 		CompileWithDefaultFloat1(Compiler, Roughness, 0.5f),
 		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
 		NormalCodeChunk,
-		CompileWithDefaultFloat2(Compiler, PatternUVs, 0.0f, 0.0f),
+		PatternUVsCodeChunk,
 		CompileWithDefaultFloat1(Compiler, Anisotropy, 0.0f),
 		CompileWithDefaultTangentWS(Compiler, Tangent),
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),

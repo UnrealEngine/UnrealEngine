@@ -6872,7 +6872,9 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	FValueRef SpecularArg = CompileWithDefaultFloat1(Em, Specular, 0.5f);
 	FValueRef RoughnessArg = CompileWithDefaultFloat1(Em, Roughness, 0.5f);
 	FValueRef EmissiveColorArg = CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f);
-	FValueRef PatternUVsArg = CompileWithDefaultFloat2(Em, PatternUVs, 0.0f, 0.0f);
+
+	// Unplugged PatternUVs result in UV0 being used, scaled by 10 to make offset/hatching textures visible by default.
+	FValueRef PatternUVsArg = PatternUVs.GetTracedInput().Expression ? CompileWithDefaultFloat2(Em, PatternUVs, 0.0f, 0.0f) : Em.Multiply(MaterialToMIR::EmitTexCoord(Em, 0), Em.ConstantFloat(10.0f));
 
 	const bool bIsAtTheBottomOfTopology = SubstrateOperator.bIsBottom > 0;
 	MIR::FSubstrateToonDesc SubstrateToonDesc = {
