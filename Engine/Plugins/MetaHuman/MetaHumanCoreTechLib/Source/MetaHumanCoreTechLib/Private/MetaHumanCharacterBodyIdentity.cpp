@@ -1243,6 +1243,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	options.isAPose = bTargetIsInAPose;
 	NewBodyState->SetApplyFloorOffset(false);
+	Impl->MHCBodyAPI->ClearVertexDeltas(*NewBodyState);
 
 	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount, TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ESolveStepType InSolveStepType) -> bool
 	{
