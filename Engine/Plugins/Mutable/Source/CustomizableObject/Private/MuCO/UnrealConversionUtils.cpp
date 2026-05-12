@@ -1948,12 +1948,15 @@ namespace UnrealConversionUtils
 						NumClothLOD = 1;
 						UE_LOGF(LogMutable, Error, "\"Mappings to Same LOD\" only supported in Ray Tracing \"Cloth LODBias Mode\" option for [%ls] Skeletal Mesh", *SkeletalMesh->GetName());
 					}
-					
-					uint32 NumVertices = SectionClothIndexMapping.LODBiasStride * NumClothLOD;
 
-					OutResult->ClothSections[0].Data.SetNumUninitialized(NumVertices);
-					FMemory::Memcpy(OutResult->ClothSections[0].Data.GetData(), &ClothVertexBuffer.MappingData(SectionClothIndexMapping.BaseVertexIndex), NumVertices * sizeof(FMeshToMeshVertData));
-				}	
+					if (Context->DataLOD)
+					{
+						uint32 NumVertices = SectionClothIndexMapping.LODBiasStride * NumClothLOD;
+
+						OutResult->ClothSections[0].Data.SetNumUninitialized(NumVertices);
+						FMemory::Memcpy(OutResult->ClothSections[0].Data.GetData(), &Context->DataLOD->ClothVertexBuffer.MappingData(SectionClothIndexMapping.BaseVertexIndex), NumVertices * sizeof(FMeshToMeshVertData));
+					}
+				}
 			}
 		}
 
@@ -2000,6 +2003,21 @@ namespace UnrealConversionUtils
 				UE::Tasks::FTaskEvent LoadedEvent(TEXT("MutableMeshParamLoadCompleted"));
 				UE::Tasks::AddNested(LoadedEvent);
 
+				const int32 NumRenderSections = Context->OriginalLOD->RenderSections.Num();
+				Context->StreamedLOD.RenderSections.SetNum(NumRenderSections);
+
+				for (int32 SectionIndex = 0; SectionIndex < NumRenderSections; ++SectionIndex)
+				{
+					const FSkelMeshRenderSection& OriginalSection = Context->OriginalLOD->RenderSections[SectionIndex];
+					FSkelMeshRenderSection& StreamedSection = Context->StreamedLOD.RenderSections[SectionIndex];
+
+					if (OriginalSection.HasClothingData())
+					{
+						StreamedSection.ClothMappingDataLODs.SetNum(1);
+						StreamedSection.ClothMappingDataLODs[0].SetNum(1);
+					}
+				}
+
 				FBulkDataIORequestCallBack RequestCallback =
 				[
 					LoadedEvent, 
@@ -2032,7 +2050,14 @@ namespace UnrealConversionUtils
 							const bool bNeedsCPUAccess = false;
 							Context->StreamedLOD.SerializeStreamedData(Ar, SkeletalMesh, LODIndex, DummyStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
 
-							Context->DataLOD = &Context->StreamedLOD;
+							if (!Ar.IsError() && !Ar.IsCriticalError())
+							{
+								Context->DataLOD = &Context->StreamedLOD;
+							}
+							else
+							{
+								UE_LOGF(LogMutable, Error, "Error in SerializeStreamedData LOD %d Data from Skeletal Mesh %ls.", LODIndex, *SkeletalMesh->GetName());
+							}
 						}
 						else
 						{
