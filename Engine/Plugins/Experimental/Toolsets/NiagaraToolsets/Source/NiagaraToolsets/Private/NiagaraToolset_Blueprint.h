@@ -32,15 +32,6 @@ class UNiagaraToolset_Blueprint : public UNiagaraToolset
 public:
 
 	/**
-	 * Gets the toolset prompt for this AI assistant toolset.
-	 * Returns a string describing the capabilities and use cases for this toolset.
-	 *
-	 * @return The toolset prompt string
-	 */
-	UFUNCTION(meta = (AIIgnore), Category = "Prompt")
-	FString GetToolsetPrompt() const;
-
-	/**
 	 * Creates a Blueprint actor wrapper around a Niagara System.
 	 * This generates a new Blueprint actor with a Niagara component configured to use the specified system.
 	 *

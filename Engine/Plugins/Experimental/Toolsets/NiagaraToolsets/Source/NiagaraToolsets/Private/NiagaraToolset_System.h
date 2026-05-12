@@ -89,15 +89,6 @@ class UNiagaraToolset_System : public UNiagaraToolset
 public:
 
 	/**
-	 * Gets the toolset prompt for this AI assistant toolset.
-	 * Returns a string describing the capabilities and use cases for this toolset.
-	 *
-	 * @return The toolset prompt string
-	 */
-	UFUNCTION(meta = (AIIgnore), Category = "Prompt")
-	FString GetToolsetPrompt() const;
-
-	/**
 	 * Returns all available Dynamic Input Module assets compatible with the given type.
 	 * Dynamic inputs provide procedural value generation for module parameters.
 	 *

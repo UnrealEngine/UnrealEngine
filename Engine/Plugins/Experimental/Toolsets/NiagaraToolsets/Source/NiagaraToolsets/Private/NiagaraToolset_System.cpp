@@ -31,60 +31,6 @@ static FAutoConsoleVariableRef CVarNiagaraToolsetCompileWaitTimeoutSeconds(
 	ECVF_Default);
 
 
-static FString SystemToolPrompt = TEXT(R"(
-Tool Structure:
-	Tool Access to Niagara Systems is split into 3 layers.
-	1. Schema 
-		Schema/metadata information for various objects inside Niagara Systems that can be viewed and/or edited. Changes very infrequently and need not be called often.
-	2. Topology
-		Topology data showing how emitters, scripts and modules inside a Niagara System are arranged. Changes moderately frequently when a structural change such as adding a module occurs.
-	3. Data
-		The actual data values held inside visible class properties and Niagara Stack Inputs.
-
-	When dealing with Niagara Systems you should first gather full Topology, Schema and Data using GetSystemInfo().
-	From there most operations will need only the Data layer but if required new/updated schema and topology data can be accessed individually.
-	Typically most operations will be SetStackInputData and GetStackInputData to inspect and set the values of an input in the module stack.
-
-	General Info For Modifying Systems
-	* Default for all unset values is 0.
-	* Hlsl expressions are available but prefer using Dynamic Inputs to transform/manipulate data. These are more readable and usable for humans.
-	* Some Values are hidden or not editable based on other edit condition bools or mode enums.
-	* Check module script descriptions to see their utility for the current task before using.
-	* Don't assume something is auto configured if it is empty unless explicitly told that it is.
-	* 3D Locations in space should always use Niagara Position types (/Script/Niagara/NiagaraPosition) to interact properly with LWC.
-	* Most emitters have a Solve Forces and Velocity module. This should go after any modules that affect force or velocity etc.
-
-	Modules:
-	* When looking at module assets, check their properties too.
-	* Do not use modules that have Hidden Library Visibility unless told to.
-
-	Renderers Info:
-	* When asked for a specific look, always consider if setting a new material might work better.
-	* Most renderers support binding Materials to User Parameters. If there is a User Parameter binding, it is used over any directly set material.
-	* Many materials use flipbook textures. Be sure to setup SubUV modules and properties correctly if using such a material.
-
-	HLSL:
-	A powerful feature is adding hlsl expressions into Niagara function inputs.
-	These must be single rvalue hlsl expressions of the correct type for that input.
-	A single rvalue hlsl expression cannot define variables or return etc.
-	The Niagara CPU VM isn't fully hlsl compliant so do not use functions like smoothstep etc. Only simple math ops. Sin/Cos/Rcp etc are ok.
-	HLSL expressions can reference variables in the current context and above.
-	e.g. a particle script can access Particles.NormalizedAge and Emitter.Age where as Emitter scripts cannot access Particle.NormalizedAge
-
-	Notes:
-	* Do not use Stateless / Lightweight emitters as they are currently not supported.
-
-	Diagnostics:
-		* GetSystemCompileState(System) — aggregate and per-script compile state. Check bHasErrors/bHasWarnings; per-script CompileEvents carry the detailed messages.
-		* GetStackIssues(System) — all stack validator issues. Dismissed issues are included (bIsDismissed=true). Only Fix-style fixes can be applied programmatically.
-		* ApplyStackIssueFix(System, IssueId, FixId) — apply a Fix-style fix. Returns the post-fix stack state, so no follow-up GetStackIssues is needed. Undoable. If the IssueId/FixId pair is ambiguous, refresh via GetStackIssues and retry.
-)");
-
-FString UNiagaraToolset_System::GetToolsetPrompt()const
-{
-	return SystemToolPrompt;
-}
-
 TArray<UNiagaraScript*> UNiagaraToolset_System::GetAvailableDynamicInputs(const FNiagaraTypeDefinition& Type)
 {
 	TArray<UNiagaraScript*> Ret;

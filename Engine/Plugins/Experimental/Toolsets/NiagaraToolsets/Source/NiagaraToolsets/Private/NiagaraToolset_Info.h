@@ -6,8 +6,6 @@
 #include "StructUtils/InstancedStruct.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
 
-#include "ToolsetRegistry/AgentSkill.h"
-
 #include "NiagaraToolset_Info.generated.h"
 
 //////////////////////////////////////////////////////////////////////////
@@ -64,20 +62,4 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Asset Discovery")
 	static TArray<FNiagaraToolsetAssetDiscoveryGroup> GetAssetDiscoveryInfo();
-};
-
-
-
-/** Agent skill for assisting with Niagara tasks. */
-UCLASS(Blueprintable)
-class UAgentSkill_NiagaraBase : public UAgentSkill
-{
-	GENERATED_BODY()
-
-protected:
-	virtual FString GeneratePrompt_Implementation(const FString& InitialInstructions) const override;
-
-	/// Asset discovery groups to include in the skill prompt for asset guidance
-	UPROPERTY(EditAnywhere, Category="Assets")
-	TArray<FNiagaraToolsetAssetDiscoveryGroup> AssetDiscoveryGroups;
 };
