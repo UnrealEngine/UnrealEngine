@@ -4,7 +4,6 @@
 #include "Materials/MIR/MIRCommon.h"
 #include "Containers/Map.h"
 #include "Misc/MemStack.h"
-#include "Misc/Optional.h"
 #include "Templates/UnrealTemplate.h"
 
 #if WITH_EDITOR
@@ -15,17 +14,23 @@ namespace MIR {
 
 // A typed container for arbitrary user data, backed by an external FMemStackBase.
 //
-// Entries are keyed by a (FName, TypeId) pair. The no-name overloads use FName{} as the
-// implicit name, so by-type and by-name entries occupy disjoint slots and a Get<T>()
-// against an entry written with Emplace<U>() returns empty when T != U (type mismatch
-// is treated as "not present", protecting against silent miscasts).
+// Registered entries are keyed by a (FName, TypeId) pair. The no-name overloads use FName{} as
+// the implicit name, so by-type and by-name entries occupy disjoint slots. Get<T>() against a
+// slot registered with a different type returns null, so a type mismatch reads as "not present"
+// rather than silently miscasting.
 //
-// All stored values are owned by this container: memory is taken from the allocator and
-// the destructor (if non-trivial) runs when this FUserData is destroyed. Use Emplace for
-// in-place construction with forwarded args, or Put to store an existing value by copy/move.
+// All values constructed through this container are owned by it: memory is taken from the
+// allocator and the destructor (if non-trivial) runs when this FUserData is destroyed. APIs split
+// along two axes, ownership-only vs. registered, and store-value vs. construct-in-place:
 //
-// The latest Put/Emplace wins for the matching Get. Earlier overrides remain owned and
-// are still destroyed when this FUserData dies.
+//   New<T>(Args...)              Construct, owned, NOT registered. Returns the new pointer.
+//   Set<T>(Name, Value)          Register Value under (Name, T).
+//   SetNew<T>(Name, Args...)     Construct in-place AND register under (Name, T). Returns the new pointer.
+//   GetOrSet<T>(Name, Value)     Return the existing entry, or Set Value. Returns a reference.
+//   GetOrSetNew<T>(Name, Args)   Return the existing entry, or SetNew. Returns a reference.
+//
+// The latest Set/SetNew wins for the matching Get. Earlier overrides remain owned and are still
+// destroyed when this FUserData dies.
 struct FUserData
 {
 	explicit FUserData(FMemStackBase& InAllocator);
@@ -33,34 +38,60 @@ struct FUserData
 
 	UE_NONCOPYABLE(FUserData);
 
-	// Constructs T in memory owned by this container under given Name, forwarding Args to T's constructor.
+	// Constructs T(Args...) in container-owned memory and returns the pointer. The instance is
+	// owned (deferred-destructed at FUserData teardown) but NOT registered, so Get<T>() will not
+	// locate it. Use this when you need an arena-allocated object whose lookup is handled elsewhere.
 	template <typename T, typename... TArgs>
-	T* Emplace(FName Name, TArgs&&... Args);
+	T* New(TArgs&&... Args);
 
-	// Equivalent to Emplace<T>(FName{}, Args...).
+	// Registers Value under (Name, T). Latest call wins for that key.
+	template <typename T>
+	void Set(FName Name, T&& Value);
+
+	// No-name overload: the slot is keyed by TDecay<T> alone, so the type itself acts as the key
+	// and at most one value per distinct type can live in this unnamed slot.
+	// Equivalent to Set<T>(FName{}, Forward<T>(Value)).
+	template <typename T>
+	void Set(T&& Value);
+
+	// Constructs T(Args...) in container-owned memory and registers it under (Name, T). Returns
+	// the new instance. Latest call wins for that key.
 	template <typename T, typename... TArgs>
-	T* Emplace(TArgs&&... Args);
+	T* SetNew(FName Name, TArgs&&... Args);
 
-	// Stores Value under given Name. Equivalent to Emplace<decay_t<T>>(Name, Forward<T>(Value)).
-	template <typename T>
-	void Put(FName Name, T&& Value);
+	// No-name overload: the slot is keyed by T alone, so the type itself acts as the key.
+	// Equivalent to SetNew<T>(FName{}, Forward<TArgs>(Args)...).
+	template <typename T, typename... TArgs>
+	T* SetNew(TArgs&&... Args);
 
-	// Equivalent to Put<T>(FName{}, Forward<T>(Value)).
+	// Returns a reference to the existing entry at (Name, T), or Sets Value and returns
+	// the new entry. The reference is always valid for the lifetime of this FUserData.
 	template <typename T>
-	void Put(T&& Value);
+	typename TDecay<T>::Type& GetOrSet(FName Name, T&& Value);
 
-	// Returns a pointer to the previously registered entry under (Name, T), or null if absent
-	// or if the slot at Name was registered with a different type.
+	// No-name overload: the slot is keyed by TDecay<T> alone, so the type itself acts as the key.
+	// Equivalent to GetOrSet<T>(FName{}, Forward<T>(Value)).
 	template <typename T>
-	T* Get(FName Name);
+	typename TDecay<T>::Type& GetOrSet(T&& Value);
 
-	// Equivalent to Get<T>(FName{}).
+	// Returns a reference to the existing entry at (Name, T), or calls SetNew<T>(Name, Args...)
+	// and returns the new entry. The reference is always valid for the lifetime of this FUserData.
+	template <typename T, typename... TArgs>
+	T& GetOrSetNew(FName Name, TArgs&&... Args);
+
+	// No-name overload: the slot is keyed by T alone, so the type itself acts as the key.
+	// Equivalent to GetOrSetNew<T>(FName{}, Forward<TArgs>(Args)...).
+	template <typename T, typename... TArgs>
+	T& GetOrSetNew(TArgs&&... Args);
+
+	// Returns a pointer to the entry registered under (Name, T), or null if absent or registered
+	// with a different type.
 	template <typename T>
-	T* Get();
+	T* Get(FName Name = {});
 
 	// Returns the stored value at (Name, T), or DefaultValue if absent or registered with a different type.
-	// DefaultValue is taken by value so lvalues and rvalues both work; it's MoveTemp'd into the return slot
-	// when no entry exists. For primitives and small types this lowers to plain copies.
+	// DefaultValue is taken by value so lvalues and rvalues both work; it is MoveTemp'd into the
+	// return slot when no entry exists. For primitives and small types this lowers to plain copies.
 	template <typename T>
 	T GetOrDefault(FName Name, T DefaultValue);
 
@@ -76,10 +107,6 @@ struct FUserData
 
 	// Registers Destructor to be invoked on Data when this container is destroyed.
 	UE_API void DeferDestruct(void* Data, void (*Destructor)(void*));
-	
-	// Stable per-type integer used as half of the lookup key.
-	template <typename T>
-	static uintptr_t GetTypeId() { return MIR::GetTypeToken<T>(); }
 
 	// Backing allocator from which all owned values and bookkeeping nodes are taken.
 	FMemStackBase& Allocator;
@@ -94,10 +121,9 @@ struct FUserData
 
 
 template <typename T, typename... TArgs>
-T* FUserData::Emplace(FName Name, TArgs&&... Args)
+T* FUserData::New(TArgs&&... Args)
 {
 	T* Ptr = new (Allocator.Alloc(sizeof(T), alignof(T))) T { Forward<TArgs>(Args)... };
-	Data.FindOrAdd(TPair<FName, uintptr_t>{ Name, GetTypeId<T>() }) = Ptr;
 	if constexpr (!std::is_trivially_destructible_v<T>)
 	{
 		DeferDestruct(Ptr, +[] (void* P) { static_cast<T*>(P)->~T(); });
@@ -106,38 +132,73 @@ T* FUserData::Emplace(FName Name, TArgs&&... Args)
 }
 
 template <typename T, typename... TArgs>
-T* FUserData::Emplace(TArgs&&... Args)
+T* FUserData::SetNew(FName Name, TArgs&&... Args)
 {
-	return Emplace<T>(FName{}, Forward<TArgs>(Args)...);
+	T* Ptr = New<T>(Forward<TArgs>(Args)...);
+	Data.FindOrAdd(TPair<FName, uintptr_t>{ Name, MIR::GetTypeToken<T>() }) = Ptr;
+	return Ptr;
+}
+
+template <typename T, typename... TArgs>
+T* FUserData::SetNew(TArgs&&... Args)
+{
+	return SetNew<T>(FName{}, Forward<TArgs>(Args)...);
 }
 
 template <typename T>
-void FUserData::Put(FName Name, T&& Value)
+void FUserData::Set(FName Name, T&& Value)
 {
-	Emplace<typename TDecay<T>::Type>(Name, Forward<T>(Value));
+	SetNew<typename TDecay<T>::Type>(Name, Forward<T>(Value));
 }
 
 template <typename T>
-void FUserData::Put(T&& Value)
+void FUserData::Set(T&& Value)
 {
-	Emplace<typename TDecay<T>::Type>(FName{}, Forward<T>(Value));
+	Set<T>(FName{}, Forward<T>(Value));
+}
+
+template <typename T>
+typename TDecay<T>::Type& FUserData::GetOrSet(FName Name, T&& Value)
+{
+	using DecayedT = typename TDecay<T>::Type;
+	if (DecayedT* Existing = Get<DecayedT>(Name))
+	{
+		return *Existing;
+	}
+	return *SetNew<DecayedT>(Name, Forward<T>(Value));
+}
+
+template <typename T>
+typename TDecay<T>::Type& FUserData::GetOrSet(T&& Value)
+{
+	return GetOrSet<T>(FName{}, Forward<T>(Value));
+}
+
+template <typename T, typename... TArgs>
+T& FUserData::GetOrSetNew(FName Name, TArgs&&... Args)
+{
+	if (T* Existing = Get<T>(Name))
+	{
+		return *Existing;
+	}
+	return *SetNew<T>(Name, Forward<TArgs>(Args)...);
+}
+
+template <typename T, typename... TArgs>
+T& FUserData::GetOrSetNew(TArgs&&... Args)
+{
+	return GetOrSetNew<T>(FName{}, Forward<TArgs>(Args)...);
 }
 
 template <typename T>
 T* FUserData::Get(FName Name)
 {
 	void* Found;
-	if (MIR::Find(Data, TPair<FName, uintptr_t>{ Name, GetTypeId<T>() }, Found))
+	if (MIR::Find(Data, TPair<FName, uintptr_t>{ Name, MIR::GetTypeToken<T>() }, Found))
 	{
 		return static_cast<T*>(Found);
 	}
 	return nullptr;
-}
-
-template <typename T>
-T* FUserData::Get()
-{
-	return Get<T>(FName{});
 }
 
 template <typename T>

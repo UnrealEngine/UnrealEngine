@@ -374,7 +374,7 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		return;
 	}
 
-	FMaterialLayersTranslationState* State = Em.BuildUserData().Emplace<FMaterialLayersTranslationState>();
+	FMaterialLayersTranslationState* State = Em.BuildUserData().SetNew<FMaterialLayersTranslationState>();
 
 	// Resolve effective layer stack: instance override from the static parameter set, else the expression's defaults.
 	// When an override is present, also stash a copy keyed by FMaterialLayersFunctions for later feedback to FMaterialResource.
@@ -384,7 +384,7 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		FMaterialLayersFunctions OverrideLayers;
 		if (StaticParameters && StaticParameters->GetMaterialLayers(OverrideLayers))
 		{
-			EffectiveLayers = Em.BuildUserData().Emplace<FMaterialLayersFunctions>(MoveTemp(OverrideLayers));
+			EffectiveLayers = Em.BuildUserData().New<FMaterialLayersFunctions>(MoveTemp(OverrideLayers));
 		}
 	}
 	const TArray<bool>& LayerStates = EffectiveLayers->EditorOnly.LayerStates;
