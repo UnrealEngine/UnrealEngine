@@ -5,7 +5,6 @@
 #include "CoreTypes.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
-#include "ICUUtilities.h"
 
 #if UE_ENABLE_ICU
 
@@ -34,11 +33,7 @@ public:
 	virtual UClassID getDynamicClassID() const override;
 
 	// Implement icu::CharacterIterator
-#if WITH_ICU_V78
-	virtual FICUTextCharacterIterator_NativeUTF16* clone() const override;
-#else
 	virtual icu::CharacterIterator* clone() const override;
-#endif
 
 private:
 	FICUTextCharacterIterator_NativeUTF16(const FICUTextCharacterIterator_NativeUTF16& Other);
@@ -94,11 +89,7 @@ public:
 	virtual UClassID getDynamicClassID() const override;
 
 	// Implement icu::CharacterIterator
-#if WITH_ICU_V78
-	virtual FICUTextCharacterIterator_ConvertToUnicodeString* clone() const override;
-#else
 	virtual icu::CharacterIterator* clone() const override;
-#endif
 
 private:
 	FICUTextCharacterIterator_ConvertToUnicodeString(const FICUTextCharacterIterator_ConvertToUnicodeString& Other);
