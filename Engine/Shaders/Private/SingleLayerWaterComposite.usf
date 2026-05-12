@@ -74,7 +74,7 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 	float3 TransmittanceToScene = 1.0f;
 	float3 SeparatedMainDirLightContribution = 0.0f;
 
-	const float4 SceneNoWaterMinMaxUV = GetSingleLayerWaterRefractionUVMinMax(SceneNoWaterInvTextureSize);
+	const float4 SceneNoWaterMinMaxUV = GetSingleLayerWaterRefractionUVMinMax(SceneNoWaterTextureSize, SceneNoWaterInvTextureSize);
 
 #if SUBSTRATE_GBUFFER_FORMAT==1
 

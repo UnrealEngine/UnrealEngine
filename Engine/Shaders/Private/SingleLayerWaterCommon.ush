@@ -40,15 +40,19 @@
 #endif // MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 
 // Returns the safe UV bounds for sampling the SceneColor/SceneDepthWithoutWater refraction textures.
-// The bounds are derived from ResolvedView's per-eye rect, so under ISR each eye stays inside its own region.
-float4 GetSingleLayerWaterRefractionUVMinMax(float2 RefractionTextureInvSize)
+// Derived from ResolvedView's per-eye rect, so each eye stays inside its own region under ISR.
+// floor() matches FIntPoint::DivideAndRoundDown used to size the refraction copy viewport, keeping
+// bounds inside the actually-written region when ViewRect doesn't divide evenly by the refraction
+// downsample factor (e.g. dynamic resolution).
+float4 GetSingleLayerWaterRefractionUVMinMax(float2 RefractionTextureSize, float2 RefractionTextureInvSize)
 {
 	const float2 EyeViewMin = ResolvedView.ViewRectMin.xy;
-	const float2 EyeViewSize = ResolvedView.ViewSizeAndInvSize.xy;
-	const float2 GuardBand = 0.55f * RefractionTextureInvSize; // Gather4-safe guard band (matches PixelSafeGuardBand in SingleLayerWaterRendering.cpp).
-	const float2 MinUV = EyeViewMin * View.BufferSizeAndInvSize.zw + GuardBand;
-	const float2 MaxUV = (EyeViewMin + EyeViewSize) * View.BufferSizeAndInvSize.zw - GuardBand;
-	return float4(MinUV, MaxUV);
+	const float2 EyeViewMax = EyeViewMin + ResolvedView.ViewSizeAndInvSize.xy;
+	const float2 BufferToRefraction = View.BufferSizeAndInvSize.zw * RefractionTextureSize;
+	const float PixelSafeGuardBand = 0.55f; // Gather4-safe guard band (matches PixelSafeGuardBand in SingleLayerWaterRendering.cpp).
+	const float2 MinRefraction = floor(EyeViewMin * BufferToRefraction) + PixelSafeGuardBand;
+	const float2 MaxRefraction = floor(EyeViewMax * BufferToRefraction) - PixelSafeGuardBand;
+	return float4(MinRefraction, MaxRefraction) * RefractionTextureInvSize.xyxy;
 }
 
 // We use our own refract because the HLSL one was not working on all platforms (ES3.1 preview for instance)
