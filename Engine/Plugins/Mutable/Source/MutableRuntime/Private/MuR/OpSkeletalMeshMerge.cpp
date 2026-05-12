@@ -78,9 +78,5 @@ namespace UE::Mutable::Private
 				}
 			}
 		}
-
-		// Merge Streaming Settings // TODO SKMPIN. Remove.
-		Result.FirstLODAvailable = FMath::Min(Result.FirstLODAvailable, AddedMesh.FirstLODAvailable);
-		Result.FirstLODResident = FMath::Min(Result.FirstLODResident, AddedMesh.FirstLODResident);
 	}	
 }

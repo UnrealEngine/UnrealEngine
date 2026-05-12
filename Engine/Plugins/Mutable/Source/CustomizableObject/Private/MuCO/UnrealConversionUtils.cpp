@@ -2110,10 +2110,7 @@ namespace UnrealConversionUtils
 		{
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
-
-		Result->FirstLODAvailable = LODBegin;
-		Result->FirstLODResident = GeometryLODBegin;
-
+		
 		UE::Tasks::FTask SkeletalMeshConvertTask = UE::Tasks::Launch(TEXT("SkeletalMeshConvertTask"),
 		[
 			SkeletalMesh = TStrongObjectPtr(SkeletalMesh), 
