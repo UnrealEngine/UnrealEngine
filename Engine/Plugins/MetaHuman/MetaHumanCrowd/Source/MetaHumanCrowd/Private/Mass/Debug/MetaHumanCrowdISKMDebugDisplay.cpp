@@ -405,7 +405,7 @@ namespace UE::MetaHuman::Crowd::Debug
 			return;
 		}
 
-		UGameViewportClient* ViewportClient = GEngine ? GEngine->GameViewport : nullptr;
+		UGameViewportClient* ViewportClient = GEngine ? GEngine->GameViewport.Get() : nullptr;
 		if (!ViewportClient)
 		{
 			return;
