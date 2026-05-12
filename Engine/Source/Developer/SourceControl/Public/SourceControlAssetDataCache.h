@@ -73,9 +73,18 @@ private:
 	 * @return A pointer to the newly created entry.
 	 */
 	FSourceControlAssetDataEntry* AddAssetInformationEntry(FSourceControlStateRef InFileState);
-	
+
+	/** Executes the FDownloadFile fast path for files in FilesToDownload. Game thread only. */
+	void DispatchDownloadFile();
+
+	/**
+	 * Called when the asynchronous FDownloadFile operation launched by DispatchDownloadFile completes.
+	 * Runs on the game thread.
+	 */
+	void OnDownloadFileComplete(const TArray<FString>& InDispatchedFiles, const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult);
+
 	/** Executes Source Control Operation to retrieve History for files in FileHistoryToUpdate */
-	void GetFileHistory();
+	void DispatchUpdateHistory();
 
 	/**
 	 * Called when the asynchronous Source Control Operation launched by GetFileHistory completes.
@@ -86,12 +95,12 @@ private:
 	void OnUpdateHistoryComplete(const TArray<FString>& InUpdatedFiles, const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult);
 	
 	/** Launches AssetData retrieval tasks for files contained in AssetDataToFetch */
-	void LaunchFetchAssetDataTasks();
+	void DispatchFetchAssetData();
 
 	/** The payload executed by AssetData retrieval tasks */
 	void FetchAssetData(FSourceControlStateRef InFileState);
 
-	/** Called after an AssetData retrieval task has been executed */
+	/** Called after a FetchAssetData retrieval task has been executed */
 	void OnFetchAssetDataComplete();
 	
 	/**  Updates the AssetData information cache with the information retrieved from Source Control */
@@ -104,17 +113,19 @@ private:
 	void ClearPendingTasks();
 
 	/** Clears the asset data associated with it */
-	void ClearAssetData(const FString& Filename);
+	void ClearAssetData(const FString& InFilename);
 
 private:
 	FAssetDataCache										AssetDataCache;
 	TArray<FString>										FileHistoryToUpdate;
+	TArray<FString>										FilesToDownload;
 	TQueue<FSourceControlStatePtr, EQueueMode::Spsc>	AssetDataToFetch;
 	TQueue<FAssetDataToLoad, EQueueMode::Mpsc>			AssetDataToLoad;
 	FDelegateHandle										ProviderChangedDelegateHandle;
 	FDelegateHandle										ActorLabelChangedDelegateHandle;
 	FDelegateHandle										AssetUpdatedDelegateHandle;
 	std::atomic<uint32>									CurrentAsyncTask = 0;
-	bool												bIsSourceControlDialogShown;
-	bool												bIsUpdateHistoryInFlight;
+	bool												bIsSourceControlDialogShown = false;
+	bool												bIsUpdateHistoryInFlight = false;
+	bool												bIsDownloadFileInFlight = false;
 };

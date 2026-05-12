@@ -5,13 +5,17 @@
 #include "Async/Async.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "HAL/PlatformFileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlState.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
+#include "SourceControlProviders.h"
 
 #if WITH_EDITOR
 #include "GameFramework/Actor.h"
@@ -60,6 +64,7 @@ void FSourceControlAssetDataCache::Startup()
 
 	bIsSourceControlDialogShown = false;
 	bIsUpdateHistoryInFlight = false;
+	bIsDownloadFileInFlight = false;
 }
 
 void FSourceControlAssetDataCache::Shutdown()
@@ -128,7 +133,12 @@ FSourceControlAssetDataEntry* FSourceControlAssetDataCache::AddAssetInformationE
 	{
 		check(!AssetDataEntry->bInitialized);
 
-		if (InFileState->GetHistorySize() > 0)
+		const bool bPrefersDownloadFile = ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
+		if (bPrefersDownloadFile)
+		{
+			FilesToDownload.Add(Filename);
+		}
+		else if (InFileState->GetHistorySize() > 0)
 		{
 			AssetDataToFetch.Enqueue(InFileState);
 		}
@@ -148,9 +158,9 @@ FSourceControlAssetDataEntry* FSourceControlAssetDataCache::AddAssetInformationE
 
 void FSourceControlAssetDataCache::Tick()
 {
-	GetFileHistory();
-
-	LaunchFetchAssetDataTasks();
+	DispatchDownloadFile();
+	DispatchUpdateHistory();
+	DispatchFetchAssetData();
 
 	UpdatePendingAssetData();
 }
@@ -166,7 +176,101 @@ void FSourceControlAssetDataCache::OnSourceControlDialogClosed()
 	bIsSourceControlDialogShown = false;
 }
 
-void FSourceControlAssetDataCache::GetFileHistory()
+void FSourceControlAssetDataCache::DispatchDownloadFile()
+{
+	if (bIsDownloadFileInFlight || !AssetDataToLoad.IsEmpty())
+	{
+		return;
+	}
+
+	if (FilesToDownload.Num() == 0)
+	{
+		return;
+	}
+
+	const int32 MaxFilesPerRequest = 100;
+	const int32 NumItemsAvailable = FilesToDownload.Num();
+	const int32 NumItemsToDispatch = FMath::Min(MaxFilesPerRequest, NumItemsAvailable);
+
+	TSet<FString> Filenames;
+	TArray<FString> FilesToDispatch;
+	Filenames.Reserve(NumItemsToDispatch);
+	FilesToDispatch.Reserve(NumItemsToDispatch);
+
+	for (int32 Index = 0; Index < FilesToDownload.Num() && FilesToDispatch.Num() < NumItemsToDispatch; /* */)
+	{
+		const FString Filename = FPaths::GetCleanFilename(FilesToDownload[Index]);
+		if (Filenames.Contains(Filename))
+		{
+			// In case of /path/to/1/file.uasset and /path/to/2/file.uasset, the filenames will collide in the target directory.
+			// So only pass unique filenames to the FDownloadFile operation.
+			++Index;
+		}
+		else
+		{
+			Filenames.Add(Filename);
+			FilesToDispatch.Add(FilesToDownload[Index]);
+			FilesToDownload.RemoveAtSwap(Index);
+		}
+	}
+
+	const FString TargetDirectory = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SCCAssetData"), FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower));
+	FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*TargetDirectory);
+
+	bIsDownloadFileInFlight = true;
+
+	TSharedRef<FDownloadFile, ESPMode::ThreadSafe> DownloadOperation = ISourceControlOperation::Create<FDownloadFile>(TargetDirectory);
+	DownloadOperation->SetEnableErrorLogging(false);
+
+	ISourceControlModule::Get().GetProvider().Execute(DownloadOperation, FilesToDispatch, EConcurrency::Asynchronous,
+		FSourceControlOperationComplete::CreateLambda(
+			[FilesToDispatch](const FSourceControlOperationRef& Operation, ECommandResult::Type InResult)
+			{
+				ISourceControlModule::Get().GetAssetDataCache().OnDownloadFileComplete(FilesToDispatch, Operation, InResult);
+			}
+		)
+	);
+}
+
+void FSourceControlAssetDataCache::OnDownloadFileComplete(const TArray<FString>& InDispatchedFiles, const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
+{
+	bIsDownloadFileInFlight = false;
+
+	TSharedRef<FDownloadFile, ESPMode::ThreadSafe> DownloadOperation = StaticCastSharedRef<FDownloadFile>(InOperation);
+
+	const FString DiffDirectory = FPaths::DiffDir();
+	const FString TargetDirectory = DownloadOperation->GetTargetDirectory();
+
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	for (const FString& Filename : InDispatchedFiles)
+	{
+		FSourceControlAssetDataEntry* AssetDataEntry = AssetDataCache.Find(Filename);
+		if (AssetDataEntry == nullptr || AssetDataEntry->bInitialized)
+		{
+			continue;
+		}
+
+		const FString TempFileName = FPaths::Combine(TargetDirectory, FPaths::GetCleanFilename(Filename));
+		if (!PlatformFile.FileExists(*TempFileName) || PlatformFile.FileSize(*TempFileName) == 0)
+		{
+			// We can't go further with this asset.
+			AssetDataEntry->bInitialized = true;
+			continue;
+		}
+
+		// Move the file to the DiffDir from where its asset data can be loaded - this doesn't work from just any dir.
+		const FString DestFileName = FPaths::Combine(DiffDirectory, FString::Printf(TEXT("temp-adc-%s"), *FPaths::GetCleanFilename(Filename)));
+		PlatformFile.DeleteFile(*DestFileName);
+		PlatformFile.MoveFile(*DestFileName, *TempFileName);
+
+		FAssetDataToLoad ToLoad = { DestFileName, Filename };
+		AssetDataToLoad.Enqueue(MoveTemp(ToLoad));
+	}
+
+	FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*TargetDirectory);
+}
+
+void FSourceControlAssetDataCache::DispatchUpdateHistory()
 {
 	if (bIsUpdateHistoryInFlight)
 	{
@@ -212,7 +316,7 @@ void FSourceControlAssetDataCache::OnUpdateHistoryComplete(const TArray<FString>
 
 	if (InResult == ECommandResult::Failed)
 	{
-		UE_LOGF(LogSourceControl, Warning, "UpdateHistory Failed.");
+		UE_LOGF(LogSourceControl, Warning, "AssetDataCache: UpdateHistory Failed.");
 		return;
 	}
 
@@ -239,18 +343,18 @@ void FSourceControlAssetDataCache::OnUpdateHistoryComplete(const TArray<FString>
 	}
 }
 
-void FSourceControlAssetDataCache::ClearAssetData(const FString& Filename)
+void FSourceControlAssetDataCache::ClearAssetData(const FString& InFilename)
 {
-	if (FSourceControlAssetDataEntry* AssetDataEntry = AssetDataCache.Find(Filename))
+	if (FSourceControlAssetDataEntry* AssetDataEntry = AssetDataCache.Find(InFilename))
 	{
 		if (AssetDataEntry->bInitialized)
 		{
-			AssetDataCache.Remove(Filename);
+			AssetDataCache.Remove(InFilename);
 		}
 	}
 }
 
-void FSourceControlAssetDataCache::LaunchFetchAssetDataTasks()
+void FSourceControlAssetDataCache::DispatchFetchAssetData()
 {
 	FSourceControlStatePtr FileState;
 	const uint32 MaxAsyncTask = static_cast<uint32>(CVarSourceControlAssetDataCacheMaxAsyncTask.GetValueOnGameThread());
@@ -352,6 +456,7 @@ void FSourceControlAssetDataCache::ClearPendingTasks()
 
 	// Clear queues
 	FileHistoryToUpdate.Reset();
+	FilesToDownload.Reset();
 	AssetDataToFetch.Empty();
 	AssetDataToLoad.Empty();
 }
