@@ -71,15 +71,35 @@ public:
 
 	TSSAMAtomicHandle() = default;
 
-	// Copy/move via relaxed load+store. Provided for object-lifetime management (UE CDO /
-	// duplication) where a single thread owns both endpoints; not for concurrent producers.
-	TSSAMAtomicHandle(const TSSAMAtomicHandle& Other) noexcept
+	// A handle holder owns a single SSAM slot. Two object instances must never share it: a
+	// Release on either copy would silently invalidate the other. To enforce that:
+	//  - Copy default-initializes the destination. The source is unchanged. Cloning a live
+	//    handle is impossible; the duplicate behaves as a fresh, unregistered holder. This
+	//    keeps containing classes (FPrimitiveSceneProxy, derived FDebugRenderSceneProxy and
+	//    its 35+ subclasses) backward-compatible -- they can keep their `=default` copy ctors
+	//    and the wrapper just no-ops the slot field on copy.
+	//  - Move transfers the slot. Source becomes empty, destination receives the handle.
+	//    Single-owner invariant preserved across the FPrimitiveSceneProxy move chain.
+	// UObject duplication (StaticDuplicateObject) uses serialization, not C++ copy, so the
+	// non-UPROPERTY handle field is naturally default-initialized on the duplicate either way.
+	TSSAMAtomicHandle(const TSSAMAtomicHandle& /*Other*/) noexcept
 	{
-		Storage.store(Other.Storage.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		Storage.store(DefaultStorage, std::memory_order_relaxed);
 	}
-	TSSAMAtomicHandle& operator=(const TSSAMAtomicHandle& Other) noexcept
+	TSSAMAtomicHandle& operator=(const TSSAMAtomicHandle& /*Other*/) noexcept
 	{
-		Storage.store(Other.Storage.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		Storage.store(DefaultStorage, std::memory_order_relaxed);
+		return *this;
+	}
+	TSSAMAtomicHandle(TSSAMAtomicHandle&& Other) noexcept
+	{
+		const uint64 Bits = Other.Storage.exchange(DefaultStorage, std::memory_order_relaxed);
+		Storage.store(Bits, std::memory_order_relaxed);
+	}
+	TSSAMAtomicHandle& operator=(TSSAMAtomicHandle&& Other) noexcept
+	{
+		const uint64 Bits = Other.Storage.exchange(DefaultStorage, std::memory_order_relaxed);
+		Storage.store(Bits, std::memory_order_relaxed);
 		return *this;
 	}
 
@@ -114,8 +134,8 @@ public:
 private:
 	// Packed: low 32 bits = SlotIndex, high 32 bits = Generation. Default-constructed value
 	// matches a default-constructed TSSAMHandle (INVALID_SLOT, generation 0).
-	static constexpr uint64 kDefaultStorage = static_cast<uint64>(HandleT::INVALID_SLOT);
-	std::atomic<uint64> Storage{ kDefaultStorage };
+	static constexpr uint64 DefaultStorage = static_cast<uint64>(HandleT::INVALID_SLOT);
+	std::atomic<uint64> Storage{ DefaultStorage };
 };
 
 using FSSAMAtomicAssetHandle     = TSSAMAtomicHandle<FSSAMAssetHandleTag>;
