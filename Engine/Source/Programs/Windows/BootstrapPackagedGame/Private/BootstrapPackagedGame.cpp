@@ -2,6 +2,7 @@
 
 #include "BootstrapPackagedGame.h"
 
+#include "HAL/Platform.h"
 #include "Windows/WindowsRedistributableValidation.h"
 
 #define IDI_EXEC_FILE 201
@@ -115,7 +116,9 @@ bool HasAppxPackagedVCRuntime()
 	// try to find the GetCurrentPackageInfo function
 	HMODULE hModule = GetModuleHandleW(TEXT("kernel32.dll"));
 	typedef LONG(WINAPI *GetCurrentPackageInfoProc)(const UINT32, UINT32*, BYTE*, UINT32*);
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	GetCurrentPackageInfoProc fnGetCurrentPackageInfo = hModule ? (GetCurrentPackageInfoProc)GetProcAddress(hModule, "GetCurrentPackageInfo") : nullptr;
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 	// attempt to enumerate the package dependencies & check if there is a dependency on the VCLibs package
 	bool bHasVCLibs = false;
@@ -154,7 +157,9 @@ bool IsARM64HostPlatform()
 	// try to find the IsWow64Process2 function
 	HMODULE hModule = GetModuleHandleW(TEXT("kernel32.dll"));
 	typedef BOOL( WINAPI *IsWow64Process2Proc)(HANDLE, USHORT*, USHORT*);
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	IsWow64Process2Proc fnIsWow64Process2 = hModule ? (IsWow64Process2Proc)GetProcAddress(hModule, "IsWow64Process2") : nullptr;
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 	// query the native machine
 	if (fnIsWow64Process2 != nullptr)
