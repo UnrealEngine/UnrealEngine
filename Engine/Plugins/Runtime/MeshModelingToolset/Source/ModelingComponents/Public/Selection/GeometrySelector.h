@@ -420,15 +420,13 @@ public:
 	) = 0;
 
 
-	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
-	enum class ESoftSelectionDistanceMode : uint8
+	enum class UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.") ESoftSelectionDistanceMode : uint8
 	{
 		Surface = 0,
 		Volume = 1,
 	};
 
-	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
-	struct FUpdateSoftSelectionConfig
+	struct UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.") FUpdateSoftSelectionConfig
 	{
 		// When true, the selector should force a recompute of any cached per-vertex distance data.
 		bool bRecomputeDistances = true;
