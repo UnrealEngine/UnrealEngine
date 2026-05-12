@@ -392,15 +392,20 @@ namespace UE::Audio::Insights
 		{
 			bIsAudioInsightsTrace = true;
 
+			bool bTraceStarted = false;
+
 			// Clear all buffered data and prevent data from previous recordings from leaking into the new recording
 			FTraceAuxiliary::FOptions Options;
 			Options.bExcludeTail = true;
 
 			if (CurrentTraceMode == ETraceMode::Recording)
 			{
-				FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), TEXT(""), &Options);
+				bTraceStarted = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), TEXT(""), &Options);
 
-				UnrealInsightsModule.StartAnalysisForLastLiveSession();
+				if (bTraceStarted)
+				{
+					UnrealInsightsModule.StartAnalysisForLastLiveSession();
+				}
 			}
 			else if (CurrentTraceMode == ETraceMode::Monitoring)
 			{
@@ -408,7 +413,13 @@ namespace UE::Audio::Insights
 
 				const FString DirectTraceHost = FString::Printf(TEXT("127.0.0.1:%u"), DirectTracePort);
 
-				FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceHost, TEXT(""), &Options);
+				bTraceStarted = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceHost, TEXT(""), &Options);
+			}
+
+			if (!bTraceStarted)
+			{
+				OnTraceStopped(FTraceAuxiliary::EConnectionType::Network, FString());
+				return;
 			}
 		}
 #else
