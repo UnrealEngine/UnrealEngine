@@ -10,12 +10,12 @@
 UENUM()
 enum class EPCGPolygonOperation : uint8
 {
-	Union,
-	Difference,
-	Intersection,
-	PairwiseIntersection,
-	InnerIntersection,
-	ExclusiveOr,
+	Union UMETA(Tooltip="Computes the union of all the input polygons"),
+	Difference UMETA(Tooltip="Computes the difference between each input polygon and the union of the clip polygons."),
+	Intersection UMETA(Tooltip="Computes the intersection of each input polygon with the union of the clip polygons."),
+	PairwiseIntersection UMETA(Tooltip="Computes the intersection of each input polygon and each clip polygon."),
+	InnerIntersection UMETA(Tooltip="Computes the intersection between all the input polygons."),
+	ExclusiveOr UMETA(Tooltip="Computes the exclusive OR of each input polygon and the union of the clip polygons."),
 	CutWithPaths UMETA(Tooltip="Cuts polygons with paths by completing them using the polygon bounds. If both ends of the path are not outside the input polygons, the results might be incorrect.")
 };
 
@@ -50,11 +50,13 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
-	// @todo_pcg : presets per operation
+	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
+	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
 	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 	virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins) override;
 #endif
 	virtual FString GetAdditionalTitleInformation() const override;
+	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) override;
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
