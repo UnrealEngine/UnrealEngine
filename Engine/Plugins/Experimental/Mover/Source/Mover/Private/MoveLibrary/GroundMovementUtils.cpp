@@ -55,7 +55,7 @@ static const FName StepFwdSubstepName = "StepFwd";
 static const FName StepDownSubstepName = "StepDown";
 static const FName SlideSubstepName = "SlideFromStep";
 
-float UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, float FloorSweepDistance, const FVector& MoveDelta, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FMovementRecord& MoveRecord)
+float UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, const FFloorCheckSettings& FloorCheckSettings, const FVector& MoveDelta, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FMovementRecord& MoveRecord)
 {
 	float PercentMovementUsed = 0;
 	if (!CanStepUpOnHitSurface(MoveHitResult) || MaxStepHeight <= 0.f)
@@ -220,7 +220,7 @@ float UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingCom
 
 		// locking relevancy so velocity isn't added until it is needed to (adding it to the QueuedSubsteps so it can get added later)
 		MoveRecord.LockRelevancy(false);
-		const float ForwardSlideAmount = TryWalkToSlideAlongSurface(MovingComps, MoveDelta, 1.f - StepFwdHit.Time, PawnRotation, StepFwdHit.Normal, StepFwdHit, true, MoveRecord, MaxWalkSlopeCosine, MaxStepHeight);
+		const float ForwardSlideAmount = TryWalkToSlideAlongSurface(MovingComps, MoveDelta, 1.f - StepFwdHit.Time, PawnRotation, StepFwdHit.Normal, StepFwdHit, true, MoveRecord, FloorCheckSettings.MaxWalkSlopeCosine, MaxStepHeight);
 		QueuedSubsteps.Add( FMovementSubstep(SlideSubstepName, RootComponent->GetComponentLocation() - LastComponentLocation, true) );
 		LastComponentLocation = RootComponent->GetComponentLocation();
 		MoveRecord.UnlockRelevancy();
@@ -274,7 +274,7 @@ float UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingCom
 		}
 
 		// Reject unwalkable surface normals here.
-		if (!UFloorQueryUtils::IsHitSurfaceWalkable(StepDownHit, UpDirection, MaxWalkSlopeCosine))
+		if (!UFloorQueryUtils::IsHitSurfaceWalkable(StepDownHit, UpDirection, FloorCheckSettings.MaxWalkSlopeCosine))
 		{
 			// Reject if normal opposes movement direction
 			const bool bNormalTowardsMe = (MoveDelta | StepDownHit.ImpactNormal) < 0.f;
@@ -315,7 +315,7 @@ float UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingCom
 		if (OutFloorTestResult != NULL)
 		{
 
-			UFloorQueryUtils::FindFloor(MovingComps, FloorSweepDistance, MaxWalkSlopeCosine, bUseFlatBaseForFloorChecks, RootComponent->GetComponentLocation(), StepDownResult.FloorTestResult);
+			UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, RootComponent->GetComponentLocation(), StepDownResult.FloorTestResult);
 
 			// Reject unwalkable normals if we end up higher than our initial height.
 			// It's fine to walk down onto an unwalkable surface, don't reject those moves.
@@ -358,6 +358,18 @@ float UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingCom
 	return PercentMovementUsed;
 
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+float UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, float FloorSweepDistance, const FVector& MoveDelta, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FMovementRecord& MoveRecord, float PerchRadiusThreshold)
+{
+	FFloorCheckSettings Settings;
+	Settings.FloorSweepDistance = FloorSweepDistance;
+	Settings.MaxWalkSlopeCosine = MaxWalkSlopeCosine;
+	Settings.bUseFlatBaseForFloorChecks = bUseFlatBaseForFloorChecks;
+	Settings.PerchRadiusThreshold = PerchRadiusThreshold;
+	return TryMoveToStepUp(MovingComps, GravDir, MaxStepHeight, Settings, MoveDelta, MoveHitResult, CurrentFloor, bIsFalling, OutFloorTestResult, MoveRecord);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 static bool TryMoveToAdjustHeightAboveFloorInternal(const FMovingComponentSet& MovingComps, FFloorCheckResult& CurrentFloor, float MaxWalkSlopeCosine, bool bPushAwayOnly, FMovementRecord& MoveRecord)
 {
@@ -766,7 +778,7 @@ FVector UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(const FMovingCom
 
 
 /* static */
-float UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, float FloorSweepDistance, const FVector& MoveDelta, const FQuat& Rotation, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FVector& OutFinalLocation, FMovementRecord& InOutMoveRecord)
+float UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, const FFloorCheckSettings& FloorCheckSettings, const FVector& MoveDelta, const FQuat& Rotation, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FVector& OutFinalLocation, FMovementRecord& InOutMoveRecord)
 {
 	if (!UGroundMovementUtils::CanStepUpOnHitSurface(MoveHitResult) || MaxStepHeight <= 0.f)
 	{
@@ -932,7 +944,7 @@ float UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& Moving
 		// locking relevancy so velocity isn't added until it is needed to (adding it to the QueuedSubsteps so it can get added later)
 		InOutMoveRecord.LockRelevancy(false);
 
-		const float ForwardSlideAmount = TestGroundedMoveAlongHitSurface(MovingComps, MoveDelta, LocationInProgress, Rotation, /*bHandleImpact=*/true, MaxStepHeight, MaxWalkSlopeCosine, StepFwdHit, IN OUT InOutMoveRecord);
+		const float ForwardSlideAmount = TestGroundedMoveAlongHitSurface(MovingComps, MoveDelta, LocationInProgress, Rotation, /*bHandleImpact=*/true, MaxStepHeight, FloorCheckSettings.MaxWalkSlopeCosine, StepFwdHit, IN OUT InOutMoveRecord);
 
 		const FVector FwdSlideDelta = (StepFwdHit.TraceStart + ((StepFwdHit.TraceEnd - StepFwdHit.TraceStart) * StepFwdHit.Time)) - LocationInProgress;
 
@@ -994,7 +1006,7 @@ float UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& Moving
 		}
 
 		// Reject unwalkable surface normals here.
-		if (!UFloorQueryUtils::IsHitSurfaceWalkable(StepFwdHit, UpDirection, MaxWalkSlopeCosine))
+		if (!UFloorQueryUtils::IsHitSurfaceWalkable(StepFwdHit, UpDirection, FloorCheckSettings.MaxWalkSlopeCosine))
 		{
 			// Reject if normal opposes movement direction
 			const bool bNormalTowardsMe = (MoveDelta | StepFwdHit.ImpactNormal) < 0.f;
@@ -1031,7 +1043,7 @@ float UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& Moving
 		if (OutFloorTestResult != NULL)
 		{
 
-			UFloorQueryUtils::FindFloor(MovingComps, FloorSweepDistance, MaxWalkSlopeCosine, bUseFlatBaseForFloorChecks, LocationInProgress, StepDownResult.FloorTestResult);
+			UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, LocationInProgress, StepDownResult.FloorTestResult);
 
 			// Reject unwalkable normals if we end up higher than our initial height.
 			// It's fine to walk down onto an unwalkable surface, don't reject those moves.
@@ -1073,3 +1085,15 @@ float UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& Moving
 	OutFinalLocation = LocationInProgress;
 	return PercentMovementUsed;
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+float UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, float FloorSweepDistance, const FVector& MoveDelta, const FQuat& Rotation, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FVector& OutFinalLocation, FMovementRecord& InOutMoveRecord, float PerchRadiusThreshold)
+{
+	FFloorCheckSettings Settings;
+	Settings.FloorSweepDistance = FloorSweepDistance;
+	Settings.MaxWalkSlopeCosine = MaxWalkSlopeCosine;
+	Settings.bUseFlatBaseForFloorChecks = bUseFlatBaseForFloorChecks;
+	Settings.PerchRadiusThreshold = PerchRadiusThreshold;
+	return TestMoveToStepOver(MovingComps, GravDir, MaxStepHeight, Settings, MoveDelta, Rotation, MoveHitResult, CurrentFloor, bIsFalling, OutFloorTestResult, OutFinalLocation, InOutMoveRecord);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
