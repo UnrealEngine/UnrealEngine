@@ -10,6 +10,8 @@
 #include "MovieScene.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Tools/EvaluateSequencerTools.h"
+
 
 namespace UE::ControlRigEditor
 {
@@ -22,6 +24,7 @@ bool FControlRigObjectSelection::Setup(const TWeakPtr<ISequencer>& InSequencer, 
 	
 bool FControlRigObjectSelection::Setup(const TArray<UControlRig*>& SelectedControlRigs, const TWeakPtr<ISequencer>& InSequencer)
 {
+	using namespace UE::AIE;
 	ChannelsArray.Reset();
 	if (InSequencer.IsValid() == false)
 	{
@@ -34,7 +37,8 @@ bool FControlRigObjectSelection::Setup(const TArray<UControlRig*>& SelectedContr
 
 	//get selected controls and objects
 	TArray<FGuid> SelectedGuids;
-	Sequencer->GetSelectedObjects(SelectedGuids);
+	SelectedGuids = FSequencerSelected::GetSelectedOutlinerGuids(Sequencer);
+
 
 	TArray<UMovieSceneControlRigParameterSection*> HandledSections;
 	auto SetupControlRigTrackChannels = [this, &CurrentTime, &HandledSections](const UMovieSceneControlRigParameterTrack* Track)
