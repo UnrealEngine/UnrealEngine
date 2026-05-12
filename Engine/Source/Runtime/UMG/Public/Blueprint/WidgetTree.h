@@ -140,6 +140,10 @@ public:
 	UMG_API virtual void PostLoad() override;
 	// End of UObject interface
 
+#if WITH_EDITORONLY_DATA
+	void FixupOrphanedWidgetNames();
+#endif //WITH_EDITORONLY_DATA
+
 public:
 	/** The root widget of the tree */
 	UPROPERTY(Instanced)
