@@ -6138,6 +6138,7 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, boo
 	}
 	else
 	{
+		ApplyFaceState(InCharacter, CharacterData->FaceState);
 		ApplyBodyState(InCharacter, CharacterData->BodyState, EBodyMeshUpdateMode::Minimal);
 	}
 	
@@ -7574,6 +7575,36 @@ bool UMetaHumanCharacterEditorSubsystem::AlignToTargetMeshesAsync(TNotNull<UMeta
 	}
 	
 	return true;
+}
+
+void UMetaHumanCharacterEditorSubsystem::CommitPosedStateAsAPose(UMetaHumanCharacter* InMetaHumanCharacter)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error finalizing posed state: Invalid MetaHuman character");
+		return;
+	}
+	
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitPosedStateAsAPose called with {Character} that is not added for editing", InMetaHumanCharacter->GetName());
+		return;
+	}
+	
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
+	BodyState->SetEvaluatePose(false);
+	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InMetaHumanCharacter);
+	
+	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = BodyState->GetVerticesAndVertexNormals();	
+	FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), VerticesAndVertexNormals.Vertices);
+	FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, BodyState->GetNumVerticesPerLOD());
+				
+	FFitToTargetOptions Options;
+	Options.AlignmentOptions = EAlignmentOptions::None;
+	FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
+	
+	CommitBodyState(InMetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+	CommitFaceState(InMetaHumanCharacter, FaceState);
 }
 
 bool UMetaHumanCharacterEditorSubsystem::IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const

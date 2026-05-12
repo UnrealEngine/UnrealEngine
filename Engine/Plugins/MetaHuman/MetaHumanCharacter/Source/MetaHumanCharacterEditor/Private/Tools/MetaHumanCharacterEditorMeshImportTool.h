@@ -249,6 +249,7 @@ private:
 	friend class FMeshImportToolInputProcessor;
 
 	void OnTargetMeshChange();
+	void SetShowAPose(bool bSetToAPose);
 	void OnTargetMeshLoaded();
 	void UpdateTargetMeshMaterial();
 
