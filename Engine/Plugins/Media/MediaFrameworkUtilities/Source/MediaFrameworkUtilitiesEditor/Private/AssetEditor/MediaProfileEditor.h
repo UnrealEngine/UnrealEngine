@@ -53,10 +53,15 @@ public:
 	virtual FText GetToolkitToolTipText() const override;
 	virtual FString GetWorldCentricTabPrefix() const override;
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	virtual bool CanSaveAsset() const override;
+	virtual UE::Editor::Toolbars::ECreateStatusBarOptions GetStatusBarCreationOptions() const override;
 	// End of FAssetEditorToolkit
 
 	/** Gets the media profile being edited */
 	UMediaProfile* GetMediaProfile() const { return MediaProfileBeingEdited; }
+
+	/** Returns true if the profile being edited is a transient (in-memory) profile, e.g. in Live Link Hub. */
+	bool IsEditingTransientProfile() const;
 
 	/** Closes all open media sources in the media profile */
 	void CloseAllMediaSources();

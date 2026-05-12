@@ -283,4 +283,7 @@ private:
 	/** Playback manager with maintains any necessary objects to support playback of the profile's media sources and outputs */
 	UPROPERTY(Transient, Instanced)
 	TObjectPtr<UMediaProfilePlaybackManager> PlaybackManager;
+
+	/** Allows the LLH handler to directly read/write protected fields for session serialization. */
+	friend class FLiveLinkHubMediaProfileHandler;
 };

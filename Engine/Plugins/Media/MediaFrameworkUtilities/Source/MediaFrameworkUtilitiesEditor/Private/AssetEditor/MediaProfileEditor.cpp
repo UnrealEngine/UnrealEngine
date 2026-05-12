@@ -22,6 +22,7 @@
 #include "Modules/ModuleManager.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
+#include "StatusBarSubsystem.h"
 #include "Profile/MediaProfilePlaybackManager.h"
 #include "Profile/MediaProfileSettings.h"
 #include "Serialization/JsonSerializer.h"
@@ -412,6 +413,14 @@ FText FMediaProfileEditor::GetBaseToolkitName() const
 
 FText FMediaProfileEditor::GetToolkitName() const
 {
+	// Transient profiles have auto-generated names like "MediaProfile_0". Show a friendly generic
+	// name instead. This is intentionally not unique — Live Link Hub only has a single media
+	// profile at a time, so there is no ambiguity.
+	if (IsEditingTransientProfile())
+	{
+		return LOCTEXT("TransientMediaProfileName", "Media Profile");
+	}
+
 	return FText::FromString(MediaProfileBeingEdited->GetName());
 }
 
@@ -428,6 +437,52 @@ FString FMediaProfileEditor::GetWorldCentricTabPrefix() const
 FLinearColor FMediaProfileEditor::GetWorldCentricTabColorScale() const
 {
 	return FLinearColor::White;
+}
+
+bool FMediaProfileEditor::IsEditingTransientProfile() const
+{
+	if (!MediaProfileBeingEdited)
+	{
+		return false;
+	}
+
+	// Check the object itself.
+	if (MediaProfileBeingEdited->HasAnyFlags(RF_Transient))
+	{
+		return true;
+	}
+
+	// Check the package — mirrors the conditions in UObject::IsAsset().
+	UPackage* Package = MediaProfileBeingEdited->GetPackage();
+	return Package == GetTransientPackage()
+		|| Package->HasAnyFlags(RF_Transient)
+		|| Package->HasAnyPackageFlags(PKG_PlayInEditor);
+}
+
+bool FMediaProfileEditor::CanSaveAsset() const
+{
+	// Transient media profiles (e.g. in Live Link Hub) should not be saved as .uasset files.
+	// Their state is persisted through the session config system instead.
+	if (IsEditingTransientProfile())
+	{
+		return false;
+	}
+
+	return FAssetEditorToolkit::CanSaveAsset();
+}
+
+UE::Editor::Toolbars::ECreateStatusBarOptions FMediaProfileEditor::GetStatusBarCreationOptions() const
+{
+	using namespace UE::Editor::Toolbars;
+
+	// When editing a transient media profile, hide the Content Browser drawer since there are no
+	// assets to browse. Also hide source control since the profile isn't persisted to disk.
+	if (IsEditingTransientProfile())
+	{
+		return ECreateStatusBarOptions::HideContentBrowser | ECreateStatusBarOptions::HideSourceControl;
+	}
+
+	return FAssetEditorToolkit::GetStatusBarCreationOptions();
 }
 
 void FMediaProfileEditor::CloseAllMediaSources()
@@ -1428,7 +1483,7 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 	{
 		if (GetDefault<UMediaProfileSettings>()->bAutosaveAfterChange)
 		{
-			if (MediaProfileBeingEdited && MediaProfileBeingEdited->GetPackage() != GetTransientPackage())
+			if (!IsEditingTransientProfile())
 			{
 				SaveAsset_Execute();
 			}
