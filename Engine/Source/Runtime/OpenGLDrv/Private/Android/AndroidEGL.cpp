@@ -597,6 +597,7 @@ void AndroidEGL::ResizeRenderContextSurface(FPlatformOpenGLSurfaceContext* Surfa
 		{
 			bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
 			InitRenderSurface(false, bCreateSurface, Surface);
+			SetCurrentRenderingContext(Surface);
 		}
 	}
 }
@@ -613,7 +614,7 @@ AndroidEGL* AndroidEGL::GetInstance()
 
 void AndroidEGL::DestroyBackBuffer(FPlatformOpenGLSurfaceContext* Surface)
 {
-	if (ensure(Surface->ViewportFramebuffer))
+	if (Surface->ViewportFramebuffer)
 	{
 		VERIFY_GL_SCOPE();
 		glDeleteFramebuffers(1, &Surface->ViewportFramebuffer);
