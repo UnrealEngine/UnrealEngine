@@ -9,6 +9,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VVMVerseFunction)
 
+const FTopLevelAssetPath UVerseFunction::VerseFunctionTopLevelAssetPath(FName("/Script/CoreUObject"), FName("VerseFunction"));
+
 UVerseFunction::UVerseFunction(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

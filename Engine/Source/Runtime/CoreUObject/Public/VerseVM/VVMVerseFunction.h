@@ -32,6 +32,9 @@ class UVerseFunction : public UFunction
 	GENERATED_BODY()
 
 public:
+	// This is the asset path that all `UVerseFunction`s get when generated.
+	COREUOBJECT_API static const FTopLevelAssetPath VerseFunctionTopLevelAssetPath;
+
 	COREUOBJECT_API explicit UVerseFunction(const FObjectInitializer& ObjectInitializer);
 	COREUOBJECT_API explicit UVerseFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags = FUNC_None, SIZE_T ParamsSize = 0);
 

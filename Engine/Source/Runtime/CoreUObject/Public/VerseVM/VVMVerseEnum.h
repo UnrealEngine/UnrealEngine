@@ -36,6 +36,9 @@ class UVerseEnum : public UEnum
 {
 	GENERATED_BODY()
 public:
+	// This is the asset path that all `UVerseEnum`s get when generated.
+	COREUOBJECT_API static const FTopLevelAssetPath VerseEnumTopLevelAssetPath;
+
 	COREUOBJECT_API UVerseEnum(const FObjectInitializer& ObjectInitialzer);
 
 #if UE_WITH_CONSTINIT_UOBJECT

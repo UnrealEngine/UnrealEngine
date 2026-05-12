@@ -12,6 +12,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VVMVerseEnum)
 
+const FTopLevelAssetPath UVerseEnum::VerseEnumTopLevelAssetPath(FName("/Script/CoreUObject"), FName("VerseEnum"));
+
 UVerseEnum::UVerseEnum(const FObjectInitializer& ObjectInitialzer)
 	: UEnum(ObjectInitialzer)
 {
