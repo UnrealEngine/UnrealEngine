@@ -123,6 +123,7 @@ void UAttributePaintTool::Setup()
 	
 	// Update default brush size mode to Radius
 	BrushProperties->bSpecifyRadius = true;
+	BrushProperties->BrushRadius = 500;
 	BrushProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
 	
 	// Update default material mode to ExistingMaterial.
