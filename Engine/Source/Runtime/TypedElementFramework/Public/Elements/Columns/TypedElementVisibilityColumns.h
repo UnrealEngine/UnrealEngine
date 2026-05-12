@@ -20,7 +20,7 @@ struct FVisibleInEditorColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
+	UPROPERTY(meta = (Sortable))
 	bool bIsVisibleInEditor = true;
 };
 
