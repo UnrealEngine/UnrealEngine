@@ -335,6 +335,8 @@ public:
 	*/
 	UE_API UMaterialInterface* GetDefinitionMaterial() const;
 
+	UE_API UMaterialInterface* GetEditorOverrideMaterial() const { return EditorMaterialOverride ? EditorMaterialOverride.Get() : GetDefinitionMaterial(); }
+
 	/**
 	* Called when a MeshPartition::UModifierComponent has been loaded via WorldPartition.
 	* @param InModifier The loaded Modifier.
@@ -502,6 +504,11 @@ private:
 
 	UPROPERTY(Transient)
 	bool bForceSynchronousPreviewSectionBuild = false;
+
+	/** Optional material override to use in the editor when displaying the tool previews or pre-transformed preview meshes.
+	 * If set to none, Definition material will be used. */
+	UPROPERTY(EditAnywhere, Category = "Rendering")
+	TObjectPtr<UMaterialInterface> EditorMaterialOverride;
 
 	FModifierFilterFunc BuildModifierFilterFunc;
 
