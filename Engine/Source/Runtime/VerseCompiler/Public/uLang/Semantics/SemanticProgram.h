@@ -736,10 +736,10 @@ private:
     TURefArray<CFlowType> _FlowTypes;
 
     // Ints constrained with the 'where' clause (the top int also happens to be retained here for easy hash-consing).
-    TURefArray<CIntType> _ConstrainedIntTypes;
+    TURefSet<CIntType, CIntType::Key> _ConstrainedIntTypes;
 
     // Floats constrained with the 'where' clause (the top float also happens to be retained here for easy hash-consing).
-    TURefArray<CFloatType> _ConstrainedFloatTypes;
+    TURefSet<CFloatType, CFloatType::Key> _ConstrainedFloatTypes;
 
     // Instantiated classes
     TURefArray<CInstantiatedClass> _InstantiatedClasses;

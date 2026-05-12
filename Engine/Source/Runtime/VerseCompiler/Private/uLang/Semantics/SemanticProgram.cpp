@@ -570,10 +570,7 @@ const CFunctionType& CSemanticProgram::GetOrCreateFunctionType(
 
 const CIntType& CSemanticProgram::GetOrCreateConstrainedIntType(FIntOrNegativeInfinity Min, FIntOrPositiveInfinity Max)
 {
-    const CIntType* PreexistingConstrainedInt = _ConstrainedIntTypes.FindByPredicate([&](const CIntType* ConstrainedInt)
-    {
-        return Min == ConstrainedInt->GetMin() && Max == ConstrainedInt->GetMax();
-    });
+    const CIntType* PreexistingConstrainedInt = _ConstrainedIntTypes.Find(CIntType::Key{ Min, Max });
 
     if (PreexistingConstrainedInt) { return *PreexistingConstrainedInt; }
 
@@ -583,12 +580,9 @@ const CIntType& CSemanticProgram::GetOrCreateConstrainedIntType(FIntOrNegativeIn
 
 const CFloatType& CSemanticProgram::GetOrCreateConstrainedFloatType(double Min, double Max)
 {
-    int64_t MinRanking = CMath::FloatRanking(Min);
-    int64_t MaxRanking = CMath::FloatRanking(Max);
-    const CFloatType* PreexistingType = _ConstrainedFloatTypes.FindByPredicate([&](const CFloatType* ConstrainedFloat)
-        {
-            return MinRanking == ConstrainedFloat->MinRanking() && MaxRanking == ConstrainedFloat->MaxRanking();
-        });
+    const int64_t MinRanking = CMath::FloatRanking(Min);
+    const int64_t MaxRanking = CMath::FloatRanking(Max);
+    const CFloatType* PreexistingType = _ConstrainedFloatTypes.Find(CFloatType::Key{ MinRanking, MaxRanking });
 
     if (PreexistingType) { return *PreexistingType; }
 
