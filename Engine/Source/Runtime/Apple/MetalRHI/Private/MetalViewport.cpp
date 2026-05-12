@@ -841,7 +841,11 @@ MTL::Texture* FMetalViewport::GetDrawableTexture(EMetalViewportAccessFlag Access
 #endif
     
 	MTL::Texture* ReturnValue = CurrentDrawable->texture();
-	
+	if (ReturnValue == nullptr)
+	{
+		UE_LOGF(LogMetal, Warning, "Drawable has no backing texture in Metal Viewport %p", this);
+	}
+
 	DrawableTextures[Index] = ReturnValue;
 
 	return ReturnValue;

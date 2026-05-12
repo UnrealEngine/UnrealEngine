@@ -551,17 +551,15 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 				}
 					
 				BoundTargets |= 1 << RenderTargetIndex;
-            
-#if !PLATFORM_MAC
-                if (Surface.Texture.get() == nullptr)
-                {
-                    SampleCount = OldCount;
-                    return true;
-                }
+
+				if (Surface.Texture.get() == nullptr)
+				{
+#if PLATFORM_MAC
+					UE_LOG(LogMetal, Warning, TEXT("Failed to acquire backbuffer drawable texture for color render target %u; skipping render-pass setup for this frame."), RenderTargetIndex);
 #endif
-				
-				// The surface cannot be nullptr - we have to have a valid render-target array after this call.
-				check (Surface.Texture);
+					SampleCount = OldCount;
+					return true;
+				}
 	
 				// user code generally passes -1 as a default, but we need 0
 				uint32 ArraySliceIndex = RenderTargetView.ArraySlice == 0xFFFFFFFF ? 0 : RenderTargetView.ArraySlice;
@@ -1250,9 +1248,6 @@ void FMetalStateCache::ConditionalUpdateBackBuffer(FMetalSurface& Surface)
 			// set the texture into the backbuffer
 			Surface.GetDrawableTexture();
 		}
-#if PLATFORM_MAC
-		check (Surface.Texture);
-#endif
 	}
 }
 
