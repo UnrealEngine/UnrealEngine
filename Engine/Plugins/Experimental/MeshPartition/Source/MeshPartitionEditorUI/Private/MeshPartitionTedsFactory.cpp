@@ -543,6 +543,10 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 				if (AMeshPartition* MegaMeshInstance = Cast<AMeshPartition>(Object.Object); MegaMeshInstance != nullptr)
 				{
 					UMeshPartitionEditorComponent* EditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMeshInstance->GetMeshPartitionComponent());
+					if (EditorComponent == nullptr)
+					{
+						return;
+					}
 
 					if (Context.IsRowAvailable(BuildToStatus.ModiferToBuildTo))
 					{
@@ -1132,7 +1136,11 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 								continue;
 							}
 
-							LayerStackIndex = Cast<UMeshPartitionEditorComponent>(MegaMeshInstance->GetMeshPartitionComponent())->GetModifierLayerIndex(UnresolvedLayer->Layer);
+							// If there is no EditorComponent, fall back to ungrouped. If one is set later, the per-tick update processor will detect the change and
+							// re-sort the modifier into the correct layer.
+							const UMeshPartitionEditorComponent* const EditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMeshInstance->GetMeshPartitionComponent());
+							LayerStackIndex = EditorComponent ? EditorComponent->GetModifierLayerIndex(UnresolvedLayer->Layer) : UngroupedLayerIndex;
+
 							if (LayerStackIndex == UngroupedLayerIndex)
 							{
 								LayerName = TEXT("Unassigned Modifiers");
