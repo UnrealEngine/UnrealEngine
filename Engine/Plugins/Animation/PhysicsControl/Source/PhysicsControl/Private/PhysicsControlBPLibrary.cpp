@@ -350,3 +350,115 @@ bool UPhysicsControlBPLibrary::EnableCollisionBetweenBodies(
 	return true;
 }
 
+//======================================================================================================================
+bool UPhysicsControlBPLibrary::DisableCollisionBetweenBodyArrays(
+	UPrimitiveComponent* FirstComponent,  const TArray<FName>& FirstBoneNames,
+	UPrimitiveComponent* SecondComponent, const TArray<FName>& SecondBoneNames)
+{
+	// An empty bone array means "use the component's single body" - e.g. for a static-mesh
+	// component, which has no per-bone bodies. Substitute a single NAME_None so the
+	// loop can still work.
+	const FName UnnamedFallback = NAME_None;
+	const TArrayView<const FName> FirstNames  = 
+		FirstBoneNames.IsEmpty()  ? MakeArrayView(&UnnamedFallback, 1) : MakeArrayView(FirstBoneNames);
+	const TArrayView<const FName> SecondNames = 
+		SecondBoneNames.IsEmpty() ? MakeArrayView(&UnnamedFallback, 1) : MakeArrayView(SecondBoneNames);
+
+	bool bAllOk = true;
+	TMap<FPhysicsActorHandle, TArray<FPhysicsActorHandle>> Map;
+	for (const FName& FirstBoneName : FirstNames)
+	{
+		for (const FName& SecondBoneName : SecondNames)
+		{
+			FPhysicsActorHandle HandleA, HandleB;
+			if (!ResolveCollisionPair(FirstComponent, FirstBoneName, SecondComponent, SecondBoneName, HandleA, HandleB))
+			{
+				bAllOk = false;
+				continue;
+			}
+			// Same body resolves on both sides - ignoring a body against itself is meaningless.
+			if (HandleA == HandleB)
+			{
+				continue;
+			}
+			Map.FindOrAdd(HandleA).Add(HandleB);
+		}
+	}
+	if (Map.IsEmpty())
+	{
+		return bAllOk;
+	}
+
+	// One ExecuteWrite for the whole batch. All pairs in Map share a solver (ResolveCollisionPair
+	// verified per-pair solver match, and a single component lives in a single solver), so locking
+	// any one key's scene covers every entry.
+	const FPhysicsActorHandle AnyKey = Map.CreateConstIterator().Key();
+	FPhysicsCommand::ExecuteWrite(AnyKey, [&Map](const FPhysicsActorHandle&)
+	{
+		FChaosEngineInterface::AddDisabledCollisionsFor_AssumesLocked(Map);
+	});
+	return bAllOk;
+}
+
+//======================================================================================================================
+bool UPhysicsControlBPLibrary::EnableCollisionBetweenBodyArrays(
+	UPrimitiveComponent* FirstComponent,  const TArray<FName>& FirstBoneNames,
+	UPrimitiveComponent* SecondComponent, const TArray<FName>& SecondBoneNames)
+{
+	// An empty bone array means "use the component's single body" - e.g. for a static-mesh
+	// component, which has no per-bone bodies. Substitute a single NAME_None so the loop can 
+	// still work.
+	const FName UnnamedFallback = NAME_None;
+	const TArrayView<const FName> FirstNames  = 
+		FirstBoneNames.IsEmpty()  ? MakeArrayView(&UnnamedFallback, 1) : MakeArrayView(FirstBoneNames);
+	const TArrayView<const FName> SecondNames = 
+		SecondBoneNames.IsEmpty() ? MakeArrayView(&UnnamedFallback, 1) : MakeArrayView(SecondBoneNames);
+
+	bool bAllOk = true;
+	TArray<TPair<FPhysicsActorHandle, FPhysicsActorHandle>> Pairs;
+	Pairs.Reserve(FirstNames.Num() * SecondNames.Num());
+	for (const FName& FirstBoneName : FirstNames)
+	{
+		for (const FName& SecondBoneName : SecondNames)
+		{
+			FPhysicsActorHandle HandleA, HandleB;
+			if (!ResolveCollisionPair(FirstComponent, FirstBoneName, SecondComponent, SecondBoneName, HandleA, HandleB))
+			{
+				bAllOk = false;
+				continue;
+			}
+			if (HandleA == HandleB)
+			{
+				continue;
+			}
+			Pairs.Emplace(HandleA, HandleB);
+		}
+	}
+	if (Pairs.IsEmpty())
+	{
+		return bAllOk;
+	}
+
+	// One EnqueueCommandImmediate for the whole batch instead of multiple physics-thread hops.
+	Chaos::FPhysicsSolver* const Solver = Pairs[0].Key->GetSolver<Chaos::FPhysicsSolver>();
+	// ResolveCollisionPair confirmed a valid, matching solver for every pair we kept.
+	Solver->EnqueueCommandImmediate([Pairs = MoveTemp(Pairs)]()
+	{
+		for (const TPair<FPhysicsActorHandle, FPhysicsActorHandle>& Pair : Pairs)
+		{
+			Chaos::FGeometryParticleHandle* const HA = Pair.Key->GetHandle_LowLevel();
+			Chaos::FGeometryParticleHandle* const HB = Pair.Value->GetHandle_LowLevel();
+			if (!HA || !HB)
+			{
+				continue;
+			}
+			if (Chaos::FPhysicsSolver* const PhysicsThreadSolver = Pair.Key->GetSolver<Chaos::FPhysicsSolver>())
+			{
+				PhysicsThreadSolver->GetEvolution()->GetBroadPhase().GetIgnoreCollisionManager().
+					RemoveIgnoreCollisions(HA, HB);
+			}
+		}
+	});
+	return bAllOk;
+}
+
