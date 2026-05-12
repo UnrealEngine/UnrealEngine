@@ -112,9 +112,13 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 			Property, Object, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
 		PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), false);
 		void* SettingsPropPtr = Property->ContainerPtrToValuePtr<void>(Object);
-		UE::ToolsetRegistry::Internal::ToolsetJson::JsonDataToProperty(
+		const bool bWriteSucceeded = UE::ToolsetRegistry::Internal::ToolsetJson::JsonDataToProperty(
 			PropertyData->TryGetField(Key), Property, SettingsPropPtr);
 		PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), false);
+		if (!bWriteSucceeded)
+		{
+			InaccessibleProperties.Add(*Key);
+		}
 	}
 	if (!InaccessibleProperties.IsEmpty())
 	{

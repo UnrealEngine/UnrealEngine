@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Math/Vector.h"
 
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 
@@ -16,6 +17,9 @@ class UToolsetJsonTestObject : public UObject
 public:
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	bool VisibleProperty;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FVector StructProperty;
 
 	// No CPF_Edit/BlueprintVisible/BlueprintAssignable → AccessProtected for both get and set.
 	UPROPERTY()
