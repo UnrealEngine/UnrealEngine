@@ -6,7 +6,6 @@
 #include "AssetToolsModule.h"
 #include "ClassViewerFilter.h"
 #include "Editor.h"
-#include "Factories/MediaProfileFactoryNew.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "IAssetTools.h"
@@ -24,10 +23,6 @@
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
 #include "AssetEditor/MediaProfileEditorUserSettings.h"
-#include "Profile/MediaProfilePlaybackManager.h"
-#include "Styling/SlateIconFinder.h"
-
-#include "Subsystems/AssetEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "MediaProfileEditor"
 
@@ -38,7 +33,7 @@ struct FMediaProfileMenuEntryImpl
 		TSharedPtr<FUICommandList> Actions = MakeShared<FUICommandList>();
 
 		// Action to edit the current selected media profile
-		Actions->MapAction(FMediaProfileCommands::Get().Edit, FExecuteAction::CreateStatic(&UE::MediaFrameworkUtilities::Menus::OpenExistingOrCreateNewMediaProfile));
+		Actions->MapAction(FMediaProfileCommands::Get().Edit, FExecuteAction::CreateStatic(&UE::MediaProfile::Menus::OpenExistingOrCreateNewMediaProfile));
 
 
 		FString ButtonAlignmentString;
@@ -90,7 +85,7 @@ struct FMediaProfileMenuEntryImpl
 		FToolMenuEntry MediaProfileMenuEntry = FToolMenuEntry::InitComboButton(
 		"MediaProfileMenu",
 		FUIAction(),
-		FOnGetContent::CreateStatic(&UE::MediaFrameworkUtilities::Menus::GenerateMediaProfileDropdownMenu),
+		FOnGetContent::CreateStatic(&UE::MediaProfile::Menus::GenerateMediaProfileDropdownMenu),
 		LOCTEXT("LevelEditorToolbarMediaProfileButtonLabel", "MediaProfile"),
 		LOCTEXT("LevelEditorToolbarMediaProfileButtonTooltip", "Configure current MediaProfile"),
 		FSlateIcon(),

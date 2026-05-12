@@ -3,6 +3,7 @@
 
 #include "MediaFrameworkUtilitiesEditorModule.h"
 
+#include "IMediaProfileEditorModule.h"
 #include "LevelEditor.h"
 #include "PropertyEditorModule.h"
 
@@ -14,6 +15,7 @@
 #include "MediaBundleActorBase.h"
 #include "MediaBundleFactoryNew.h"
 #include "MediaFrameworkUtilitiesPlacement.h"
+#include "MediaProfileCaptureMenuExtension.h"
 #include "Profile/MediaProfileCustomization.h"
 #include "Profile/MediaProfile.h"
 #include "Profile/MediaProfileBlueprintLibrary.h"
@@ -110,6 +112,8 @@ public:
 					LevelEditorModule->AddTitleBarItem(NotificationBarIdentifier, Item);
 				}
 			}
+
+			UE::MediaFrameworkUtilities::Menus::ExtendMediaProfileDropdownMenu();
 		}
 	}
 
