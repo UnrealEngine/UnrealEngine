@@ -11,6 +11,8 @@ class UTransformableHandle;
 class UTickableTransformConstraint;
 class UWorld;
 
+#define UE_API CONSTRAINTS_API
+
 /** 
  * FDependencyBuilder
  **/
@@ -44,8 +46,8 @@ private:
 
 struct FConstraintDependencyScope
 {
-	FConstraintDependencyScope(UTickableTransformConstraint* InConstraint, UWorld* InWorld = nullptr);
-	~FConstraintDependencyScope();
+	UE_API FConstraintDependencyScope(UTickableTransformConstraint* InConstraint, UWorld* InWorld = nullptr);
+	UE_API ~FConstraintDependencyScope();
 private:
 	TWeakObjectPtr<UTickableTransformConstraint> WeakConstraint = nullptr;
 	TWeakObjectPtr<UWorld> WeakWorld = nullptr;
@@ -91,3 +93,5 @@ private:
 	using ConstraintPtr = TWeakObjectPtr<UTickableConstraint>;
 	using ConstraintArray = TArray<ConstraintPtr>;
 };
+
+#undef UE_API

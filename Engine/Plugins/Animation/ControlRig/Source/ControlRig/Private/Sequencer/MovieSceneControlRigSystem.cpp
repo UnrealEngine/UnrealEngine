@@ -35,6 +35,7 @@
 #include "Rigs/FKControlRig.h"
 #include "UObject/UObjectAnnotation.h"
 #include "Rigs/RigHierarchy.h"
+#include "Transform/DependencyBuilder.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformableHandle.h"
 #include "Transform/TransformableHandleUtils.h"
@@ -1276,6 +1277,7 @@ struct FEvaluateBaseControlRigs
 					// switch from section's rig to the game instance
 					if (ParentControlHandle->ControlRig == SectionRig)
 					{
+						FConstraintDependencyScope Scope(TransformConstraint);
 						ParentControlHandle->ResolveBoundObjects(InSequenceID, InSharedPlaybackState, InControlRigInstance);
 						TransformConstraint->EnsurePrimaryDependency(BoundObjectWorld);
 					}
@@ -1285,6 +1287,7 @@ struct FEvaluateBaseControlRigs
 					// resolve to the incoming rig instance if it's the default rig for the section or if the previous one was a game instance
 					if (WasAGameInstance(ParentControlHandle->ControlRig.Get()) || bIsRigInstanceSectionRig)
 					{
+						FConstraintDependencyScope Scope(TransformConstraint);
 						ParentControlHandle->ResolveBoundObjects(InSequenceID, InSharedPlaybackState, InControlRigInstance);
 						TransformConstraint->EnsurePrimaryDependency(BoundObjectWorld);
 					}
