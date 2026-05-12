@@ -26,11 +26,19 @@ namespace Private
  * Applies file actions resulting from reverting files to the manifest file.
  * E.g. EFileChangeAction::Added implies that a sandboxed remove operation was reverted (so add it to the manifest).
  */
-static void AddDiscardedFileChangeInManifest(FFileSandboxCore_ManifestData& OutManifestData, const FFileChange& InChange)
+static void AddDiscardedFileChangeInManifest(
+	FFileSandboxCore_ManifestData& OutManifestData, const FFileChange& InChange, 
+	const FFileSandboxCore_TimedAbsoluteFilePathArray& InDeletedFiles
+	)
 {
 	switch (InChange.Action)
 	{
-	case EFileChangeAction::Added: OutManifestData.DeletedFiles.Add(InChange.Filename); break;
+	case EFileChangeAction::Added:
+	{
+		const TOptional<FDateTime> Time = InDeletedFiles.GetTimestamp(InChange.Filename);
+		OutManifestData.DeletedFiles.Add(InChange.Filename, Time.Get(FDateTime::UtcNow()));
+		break;
+	}
 	case EFileChangeAction::Modified: OutManifestData.ModifiedFiles.Add(InChange.Filename); break;
 	case EFileChangeAction::Removed: OutManifestData.AddedFiles.Add(InChange.Filename); break;
 	default: break;
@@ -124,12 +132,13 @@ FSandboxInstance::FSandboxInstance(
 FSandboxInstance::~FSandboxInstance()
 {
 	FCoreDelegates::OnEndFrame.RemoveAll(this);
-	
+
+	FFileSandboxCore_TimedAbsoluteFilePathArray DeletedFiles = MoveTemp(ManifestContent.DeletedFiles);
 	ManifestContent.Empty();
 	TArray<FName> PackagesPendingHotReload, PackagesPendingPurge;
-	PlatformFile->DiscardAll(PackagesPendingHotReload, PackagesPendingPurge, [this](const FFileChange& Change)
+	PlatformFile->DiscardAll(PackagesPendingHotReload, PackagesPendingPurge, [this, &DeletedFiles](const FFileChange& Change)
 	{
-		Private::AddDiscardedFileChangeInManifest(ManifestContent, Change); 
+		Private::AddDiscardedFileChangeInManifest(ManifestContent, Change, DeletedFiles); 
 	});
 	PlatformFile.Reset();
 
