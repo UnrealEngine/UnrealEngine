@@ -718,7 +718,7 @@ bool FTestWorlds::IsServerObjectReplicated(const UObject* ServerObject) const
 //------------------------------------------------------------------------
 
 FScopedCVarOverrideInt::FScopedCVarOverrideInt(const TCHAR* VariableName, int32 Value)
-	: Variable(IConsoleManager::Get().FindConsoleVariable(VariableName))
+	: Variable(IConsoleManager::Get().FindConsoleVariable(VariableName, false /* false to avoid frequent find warnings */ ))
 {
 	if (Variable)
 	{
@@ -738,7 +738,7 @@ FScopedCVarOverrideInt::~FScopedCVarOverrideInt()
 //------------------------------------------------------------------------
 
 FScopedCVarOverrideFloat::FScopedCVarOverrideFloat(const TCHAR* VariableName, float Value)
-: Variable(IConsoleManager::Get().FindConsoleVariable(VariableName))
+: Variable(IConsoleManager::Get().FindConsoleVariable(VariableName, false /* false to avoid frequent find warnings */))
 {
 	if (Variable)
 	{
