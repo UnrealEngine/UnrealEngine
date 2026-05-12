@@ -253,6 +253,31 @@ void FEditorAppToolsetSpec::Define()
 		TestEqual("MIME type", Result.MimeType, FString(TEXT("image/png")));
 	});
 
+	It(TEXT("CaptureAnnotatedViewport returns a PNG with echoed metadata"), [this]()
+	{
+		// Reads from the current level viewport client. Skip on build machines / headless
+		// runs where GCurrentLevelEditingViewportClient is not set up.
+		if (GIsBuildMachine || !FApp::CanEverRender() || !GCurrentLevelEditingViewportClient)
+		{
+			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
+			return;
+		}
+
+		FAnnotatedViewportCapture Result = UEditorAppToolset::CaptureAnnotatedViewport(
+			/*GridSpacing=*/500.f,
+			/*GridExtent=*/5000.f,
+			/*GridHeight=*/0.f,
+			/*MaxLabelDistance=*/5000.f,
+			/*ClassFilter=*/nullptr);
+
+		TestFalse("Has image data", Result.Image.Data.IsEmpty());
+		TestEqual("MIME type", Result.Image.MimeType, FString(TEXT("image/png")));
+		// Grid parameters are echoed back unchanged.
+		TestEqual("Grid spacing echoed", Result.Grid.SpacingCm, 500.f);
+		TestEqual("Grid extent echoed", Result.Grid.ExtentCm, 5000.f);
+		TestEqual("Grid Height echoed", Result.Grid.Height, 0.f);
+	});
+
 	// Actor selection tests
 
 	It(TEXT("GetSelectedActors and SelectActors round-trip"), [this]()

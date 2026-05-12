@@ -12,12 +12,19 @@
 #include "Editor.h"
 #include "EditorAssetLibrary.h"
 #include "IContentBrowserSingleton.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/AssetManager.h"
+#include "Editor/GroupActor.h"
+#include "Engine/LevelBounds.h"
+#include "Engine/LevelScriptActor.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SphereReflectionCapture.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
+#include "GameFramework/DefaultPhysicsVolume.h"
+#include "GameFramework/Info.h"
 #include "EngineUtils.h"
 #include "HAL/ConsoleManager.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -48,6 +55,8 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "UnrealClient.h"
+
+#include "BitmapAnnotation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorAppToolset)
 
@@ -1115,3 +1124,308 @@ bool UEditorAppToolset::IsPIERunning()
 	return GEditor && GEditor->PlayWorld != nullptr;
 }
 
+namespace
+{
+	using namespace UE::ToolsetRegistry::BitmapAnnotation;
+
+	/**
+	 * Build the view-projection matrix for the given viewport client using the
+	 * engine-accurate FSceneView::ViewMatrices.GetWorldToClip() so projected points
+	 * match exactly what the user sees on screen.
+	 *
+	 * Returns an empty optional if no scene is available (typically headless / no
+	 * rendering): a captured framebuffer with overlay labels projected against a
+	 * fabricated matrix would be misleading to a vision agent, so callers should
+	 * surface that as a tool error rather than draw garbage.
+	 */
+	TOptional<FMatrix> GetAnnotationViewProjectionMatrix(FEditorViewportClient* ViewportClient)
+	{
+		if (!ViewportClient || !ViewportClient->Viewport || !ViewportClient->GetScene())
+		{
+			return {};
+		}
+
+		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
+			ViewportClient->Viewport, ViewportClient->GetScene(), ViewportClient->EngineShowFlags));
+		FSceneView* SceneView = ViewportClient->CalcSceneView(&ViewFamily);
+		if (!SceneView)
+		{
+			return {};
+		}
+		// Copy out while SceneView and ViewFamily are still alive.
+		return SceneView->ViewMatrices.GetWorldToClip();
+	}
+
+	/**
+	 * Returns true for actors that exist in most levels but aren't meaningful to label
+	 * for a vision agent: world settings, nav data, game mode, game session, light /
+	 * physics / volume markers, etc.
+	 *
+	 * The strategy is layered so renames of individual engine classes don't silently
+	 * fall through:
+	 *   1. AInfo subclasses are conceptually "info" / management actors (WorldSettings,
+	 *      GameMode, GameState, PlayerState, GameSession, GameNetworkManager,
+	 *      NavigationSystemBase, etc.) — Epic groups these explicitly.
+	 *   2. Actors with no UPrimitiveComponent have nothing to look at — pure logic /
+	 *      data actors (LevelScriptActor, AtmosphericFog, etc.).
+	 *   3. A small explicit allow-list catches stragglers that have primitives but
+	 *      are still uninteresting to the agent (level bounds, default physics volume,
+	 *      reflection captures, group actors).
+	 */
+	bool IsManagementActor(AActor* Actor)
+	{
+		if (!Actor)
+		{
+			return true;
+		}
+
+		if (Actor->IsA<AInfo>())
+		{
+			return true;
+		}
+
+		TArray<UPrimitiveComponent*> Primitives;
+		Actor->GetComponents<UPrimitiveComponent>(Primitives);
+		if (Primitives.IsEmpty())
+		{
+			return true;
+		}
+
+		static const UClass* const ManagementClasses[] = {
+			ALevelBounds::StaticClass(),
+			ADefaultPhysicsVolume::StaticClass(),
+			ASphereReflectionCapture::StaticClass(),
+			AGroupActor::StaticClass(),
+			ALevelScriptActor::StaticClass(), // Designer could attach a primitive; never user-meaningful regardless.
+		};
+		for (const UClass* ManagementClass : ManagementClasses)
+		{
+			if (Actor->IsA(ManagementClass))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+}
+
+FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
+	float GridSpacing, float GridExtent, float GridHeight, float MaxLabelDistance,
+	TSubclassOf<AActor> ClassFilter, int32 MaxLabels)
+{
+	using namespace UE::ToolsetRegistry::BitmapAnnotation;
+
+	FAnnotatedViewportCapture Out;
+	Out.Grid.SpacingCm = GridSpacing;
+	Out.Grid.ExtentCm = GridExtent;
+	Out.Grid.Height = GridHeight;
+
+	// --- 1. Find the active level viewport and capture its framebuffer ----------------------
+	// Use GCurrentLevelEditingViewportClient to match the idiom used elsewhere in this
+	// toolset (GetCameraTransform / GetVisibleActors) — it's the currently-focused level
+	// editing viewport client, which is what the user actually sees.
+	FEditorViewportClient* ViewportClient = GCurrentLevelEditingViewportClient;
+	if (!ViewportClient || !ViewportClient->Viewport)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("There is no current level camera."));
+		return Out;
+	}
+
+	FViewport* Viewport = ViewportClient->Viewport;
+	const FIntPoint Size = Viewport->GetSizeXY();
+	if (Size.X <= 0 || Size.Y <= 0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Viewport has zero size."));
+		return Out;
+	}
+
+	TArray<FColor> Bitmap;
+	if (!GetViewportScreenShot(Viewport, Bitmap))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to capture viewport framebuffer."));
+		return Out;
+	}
+
+	// GetViewportScreenShot returns pixels with varying alpha; force opaque so the PNG output
+	// is a normal RGB image rather than something with transparent holes.
+	for (FColor& Pixel : Bitmap)
+	{
+		Pixel.A = 255;
+	}
+
+	// Wrap the framebuffer in a canvas so drawing primitives don't need to re-thread
+	// Bitmap + Size through every call.
+	FBitmapCanvas Canvas(Bitmap, Size);
+
+	// --- 2. Build the view-projection matrix used for all overlay projections ---------------
+	// Bail out cleanly if there's no usable scene (typically headless): rendering overlay
+	// labels against a fabricated VP matrix would produce a confusing "almost-right" image.
+	const TOptional<FMatrix> ViewProjOpt = GetAnnotationViewProjectionMatrix(ViewportClient);
+	if (!ViewProjOpt.IsSet())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Annotated viewport capture requires a renderable scene; none is available."));
+		return Out;
+	}
+	const FMatrix& ViewProj = ViewProjOpt.GetValue();
+	const FVector CamLoc = ViewportClient->GetViewLocation();
+	const FVector CamFwd = ViewportClient->GetViewRotation().Vector();
+
+	// --- 3. Draw the multi-LOD 3D grid ------------------------------------------------------
+	// GridSpacing <= 0 disables the grid entirely.
+	if (GridSpacing > 0.f)
+	{
+		DrawWorldGrid(Canvas, ViewProj, CamLoc, CamFwd,
+			GridSpacing, GridExtent, GridHeight, MaxLabelDistance);
+	}
+
+	// --- 4. Collect labeled actors and lay out their text ----------------------------------
+	// MaxLabelDistance <= 0 disables actor labels entirely.
+	if (MaxLabelDistance > 0.f)
+	{
+		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		if (World)
+		{
+			// Collect candidates from the actor iterator. FActorEntry is intentionally a
+			// superset of BitmapAnnotation::FActorLabelCandidate: the renderer only needs
+			// what's drawn (text + screen pos + scale), while we also need Name/Class/
+			// WorldPos/Distance to populate the public FAnnotatedViewportLabel output. Keeping
+			// the rendering struct minimal lets it stay decoupled from FAnnotatedViewportLabel.
+			struct FActorEntry
+			{
+				FString Name;
+				FString DisplayLabel;
+				UClass* Class = nullptr;
+				FVector WorldPos = FVector::ZeroVector;
+				int32 ScreenX = 0;
+				int32 ScreenY = 0;
+				float Distance = 0.f;
+				int32 TextScale = 1;
+			};
+			TArray<FActorEntry> Entries;
+
+			for (TActorIterator<AActor> It(World); It; ++It)
+			{
+				AActor* Actor = *It;
+				if (!Actor || Actor->IsPendingKillPending() || Actor->IsHiddenEd())
+				{
+					continue;
+				}
+				if (Actor->HasAnyFlags(RF_Transient))
+				{
+					continue;
+				}
+
+				UClass* ActorClass = Actor->GetClass();
+
+				if (ClassFilter && !ActorClass->IsChildOf(ClassFilter))
+				{
+					continue;
+				}
+				if (IsManagementActor(Actor))
+				{
+					continue;
+				}
+
+				const FVector ActorLocation = Actor->GetActorLocation();
+				const float Distance = FVector::Dist(CamLoc, ActorLocation);
+				if (Distance > MaxLabelDistance)
+				{
+					continue;
+				}
+
+				int32 ScreenX, ScreenY;
+				if (!ProjectWorldToScreen(ActorLocation, ViewProj, Size, ScreenX, ScreenY))
+				{
+					continue;
+				}
+				// Allow a small off-screen margin so partially-off labels can still anchor.
+				if (ScreenX < -100 || ScreenX >= Size.X + 100 || ScreenY < -50 || ScreenY >= Size.Y + 50)
+				{
+					continue;
+				}
+
+				// Preserve the canonical (level-unique) name as identity; the drawn label
+				// uses the friendlier GetActorLabel if available, but that isn't unique so
+				// we don't rely on it for reference.
+				const FString ActorName = Actor->GetName();
+				FString DisplayLabel = Actor->GetActorLabel();
+				if (DisplayLabel.IsEmpty())
+				{
+					DisplayLabel = ActorName;
+				}
+				if (DisplayLabel.Len() > 30)
+				{
+					DisplayLabel = DisplayLabel.Left(27) + TEXT("...");
+				}
+
+				const FString PosStr = FString::Printf(TEXT(" @(%d,%d,%d)"),
+					FMath::RoundToInt32(ActorLocation.X / 100.0),
+					FMath::RoundToInt32(ActorLocation.Y / 100.0),
+					FMath::RoundToInt32(ActorLocation.Z / 100.0));
+
+				FActorEntry Entry;
+				Entry.Name         = ActorName;
+				Entry.DisplayLabel = DisplayLabel + PosStr;
+				Entry.Class        = ActorClass;
+				Entry.WorldPos     = ActorLocation;
+				Entry.ScreenX      = ScreenX;
+				Entry.ScreenY      = ScreenY;
+				Entry.Distance     = Distance;
+				Entry.TextScale    = (Distance < 2000.f) ? 2 : 1;
+				Entries.Add(MoveTemp(Entry));
+			}
+
+			// Nearest actors get first dibs on label placement.
+			Entries.Sort([](const FActorEntry& A, const FActorEntry& B)
+			{
+				return A.Distance < B.Distance;
+			});
+
+			// Cap labels to keep the image readable and bound the layout work.
+			// Caller can override via the MaxLabels parameter; <= 0 disables the cap.
+			if (MaxLabels > 0 && Entries.Num() > MaxLabels)
+			{
+				Entries.SetNum(MaxLabels);
+			}
+
+			// Build candidate list for the rendering pass and emit public output entries.
+			TArray<FActorLabelCandidate> Candidates;
+			Candidates.Reserve(Entries.Num());
+			Out.LabeledActors.Reserve(Out.LabeledActors.Num() + Entries.Num());
+
+			for (const FActorEntry& Entry : Entries)
+			{
+				FActorLabelCandidate Cand;
+				Cand.DisplayLabel = Entry.DisplayLabel;
+				Cand.ScreenX      = Entry.ScreenX;
+				Cand.ScreenY      = Entry.ScreenY;
+				Cand.TextScale    = Entry.TextScale;
+				Candidates.Add(MoveTemp(Cand));
+
+				FAnnotatedViewportLabel OutLabel;
+				OutLabel.Name           = Entry.Name;
+				OutLabel.Label          = Entry.DisplayLabel;
+				OutLabel.Class          = Entry.Class;
+				OutLabel.ScreenPosition = FIntPoint(Entry.ScreenX, Entry.ScreenY);
+				OutLabel.WorldLocation  = Entry.WorldPos;
+				OutLabel.DistanceCm     = Entry.Distance;
+				Out.LabeledActors.Add(MoveTemp(OutLabel));
+			}
+
+			DrawActorLabels(Canvas, Candidates);
+		}
+	}
+
+	// --- 5. Encode result -------------------------------------------------------------------
+	if (!Out.Image.SetFromBitmap(Bitmap, Size))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode annotated viewport screenshot."));
+		return Out;
+	}
+	Out.CameraLocation = ViewportClient->GetViewLocation();
+	Out.CameraRotation = ViewportClient->GetViewRotation();
+	Out.CameraFOV      = ViewportClient->ViewFOV;
+
+	return Out;
+}
