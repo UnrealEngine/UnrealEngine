@@ -6,9 +6,9 @@
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 template <class T>
-void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<T>> out,
+void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>> out,
                          const Eigen::Ref<const Eigen::Matrix<T, -1, -1, Eigen::RowMajor>, 0, Eigen::OuterStride<-1>>& A,
-                         const Eigen::Ref<const Eigen::VectorX<T>>& x,
+                         const Eigen::Ref<const Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>>& x,
                          TaskThreadPool* taskThreadPool)
 {
     CARBON_PRECONDITION(A.rows() == out.size(), "Number of rows of A ({}) does not match size of output ({})", A.rows(), out.size());
@@ -47,12 +47,12 @@ void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<T>> out,
  * perform multi-threading for matrix multiplication.
  */
 template <class T>
-void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<T>> out,
-                         const Eigen::Ref<const Eigen::VectorX<T>>& b,
+void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>> out,
+                         const Eigen::Ref<const Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>>& b,
                          const Eigen::Ref<const Eigen::Matrix<T, -1, -1,
                                                               Eigen::RowMajor>,
                                           0, Eigen::OuterStride<-1>>& A,
-                         const Eigen::Ref<const Eigen::VectorX<T>>& x,
+                         const Eigen::Ref<const Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>>& x,
                          TaskThreadPool* taskThreadPool)
 {
     CARBON_PRECONDITION(out.size() == b.size(), "Size of output ({}) does not match size of b ({})", out.size(), b.size());
@@ -90,9 +90,9 @@ void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<T>> out,
 
 // Method to calculate out = A * x for a sparse matrix with explicit multi-threading.
 template <class T>
-void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<T>> out,
+void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>> out,
                          const Eigen::SparseMatrix<T, Eigen::RowMajor>& A,
-                         const Eigen::Ref<const Eigen::VectorX<T>>& x,
+                         const Eigen::Ref<const Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>>& x,
                          TaskThreadPool* taskThreadPool)
 {
     CARBON_PRECONDITION(A.rows() == out.size(), "Number of rows of A ({}) does not match size of output ({})", A.rows(), out.size());
@@ -282,22 +282,22 @@ void ParallelAtALower(Eigen::Ref<Eigen::Matrix<T, -1, -1>> AtA,
     #endif
 }
 
-template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<float>> out, const Eigen::Ref<const Eigen::Matrix<float, -1, -1, Eigen::RowMajor>, 0,
+template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<float, -1, 1>, 0, Eigen::InnerStride<1>> out, const Eigen::Ref<const Eigen::Matrix<float, -1, -1, Eigen::RowMajor>, 0,
                                                                                           Eigen::OuterStride<-1>>& A,
-                                  const Eigen::Ref<const Eigen::VectorX<float>>& x, TaskThreadPool* taskThreadPool);
-template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<double>> out, const Eigen::Ref<const Eigen::Matrix<double, -1, -1, Eigen::RowMajor>, 0,
+                                  const Eigen::Ref<const Eigen::Matrix<float, -1, 1>, 0, Eigen::InnerStride<1>>& x, TaskThreadPool* taskThreadPool);
+template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<double, -1, 1>, 0, Eigen::InnerStride<1>> out, const Eigen::Ref<const Eigen::Matrix<double, -1, -1, Eigen::RowMajor>, 0,
                                                                                            Eigen::OuterStride<-1>>& A,
-                                  const Eigen::Ref<const Eigen::VectorX<double>>& x, TaskThreadPool* taskThreadPool);
-template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<float>> out, const Eigen::SparseMatrix<float, Eigen::RowMajor>& A,
-                                  const Eigen::Ref<const Eigen::VectorX<float>>& x, TaskThreadPool* taskThreadPool);
-template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<double>> out, const Eigen::SparseMatrix<double, Eigen::RowMajor>& A,
-                                  const Eigen::Ref<const Eigen::VectorX<double>>& x, TaskThreadPool* taskThreadPool);
-template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<float>> out, const Eigen::Ref<const Eigen::VectorX<float>>& b,
+                                  const Eigen::Ref<const Eigen::Matrix<double, -1, 1>, 0, Eigen::InnerStride<1>>& x, TaskThreadPool* taskThreadPool);
+template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<float, -1, 1>, 0, Eigen::InnerStride<1>> out, const Eigen::SparseMatrix<float, Eigen::RowMajor>& A,
+                                  const Eigen::Ref<const Eigen::Matrix<float, -1, 1>, 0, Eigen::InnerStride<1>>& x, TaskThreadPool* taskThreadPool);
+template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<double, -1, 1>, 0, Eigen::InnerStride<1>> out, const Eigen::SparseMatrix<double, Eigen::RowMajor>& A,
+                                  const Eigen::Ref<const Eigen::Matrix<double, -1, 1>, 0, Eigen::InnerStride<1>>& x, TaskThreadPool* taskThreadPool);
+template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<float, -1, 1>, 0, Eigen::InnerStride<1>> out, const Eigen::Ref<const Eigen::Matrix<float, -1, 1>, 0, Eigen::InnerStride<1>>& b,
                                   const Eigen::Ref<const Eigen::Matrix<float, -1, -1, Eigen::RowMajor>, 0, Eigen::OuterStride<-1>>& A,
-                                  const Eigen::Ref<const Eigen::VectorX<float>>& x, TaskThreadPool* taskThreadPool);
-template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<double>> out, const Eigen::Ref<const Eigen::VectorX<double>>& b,
+                                  const Eigen::Ref<const Eigen::Matrix<float, -1, 1>, 0, Eigen::InnerStride<1>>& x, TaskThreadPool* taskThreadPool);
+template void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<double, -1, 1>, 0, Eigen::InnerStride<1>> out, const Eigen::Ref<const Eigen::Matrix<double, -1, 1>, 0, Eigen::InnerStride<1>>& b,
                                   const Eigen::Ref<const Eigen::Matrix<double, -1, -1, Eigen::RowMajor>, 0, Eigen::OuterStride<-1>>& A,
-                                  const Eigen::Ref<const Eigen::VectorX<double>>& x, TaskThreadPool* taskThreadPool);
+                                  const Eigen::Ref<const Eigen::Matrix<double, -1, 1>, 0, Eigen::InnerStride<1>>& x, TaskThreadPool* taskThreadPool);
 template void ParallelAtALowerAdd(Eigen::Ref<Eigen::Matrix<float, -1, -1>> AtA, const Eigen::Ref<const Eigen::Matrix<float, -1, -1, Eigen::RowMajor>, 0,
                                                                                                  Eigen::OuterStride<-1>>& A, TaskThreadPool* taskThreadPool);
 template void ParallelAtALowerAdd(Eigen::Ref<Eigen::Matrix<double, -1, -1>> AtA, const Eigen::Ref<const Eigen::Matrix<double, -1, -1, Eigen::RowMajor>, 0,

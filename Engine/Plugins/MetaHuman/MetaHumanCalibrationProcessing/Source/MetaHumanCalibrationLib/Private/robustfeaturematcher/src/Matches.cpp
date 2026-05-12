@@ -38,7 +38,8 @@ void computeMatches(const std::vector<Eigen::MatrixX<real_t>>& kptsMatrices,
                 cameras[pairId],
                 ratioThreshold,
                 currMaxId,
-                offset);
+                offset,
+                appData.getFeatureDetectorType());
             matches.insert(matches.end(), maybeMatches.begin(), maybeMatches.end());
             std::cout << cameraLabels[refId] << " " << cameraLabels[pairId] << " potential matches: " << maybeMatches.size() << std::endl;
         }

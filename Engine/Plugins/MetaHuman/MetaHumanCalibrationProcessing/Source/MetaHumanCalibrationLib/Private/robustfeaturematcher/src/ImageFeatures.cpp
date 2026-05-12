@@ -59,16 +59,26 @@ bool compareKeypoints(cv::KeyPoint lhs, cv::KeyPoint rhs) {
     return lhs.response > rhs.response;
 }
 
-void featureDetection(const Eigen::MatrixX<real_t>& img, Eigen::MatrixX<real_t>& kptsMatrix, Eigen::MatrixX<real_t>& desc, size_t ptsNumThreshold) {
+void featureDetection(const Eigen::MatrixX<real_t>& img,
+                      Eigen::MatrixX<real_t>& kptsMatrix,
+                      Eigen::MatrixX<real_t>& desc,
+                      size_t ptsNumThreshold,
+                      int featureDetectorType) {
     cv::Mat cvImage, cvdesc;
     cv::eigen2cv(img, cvImage);
     cvImage.convertTo(cvImage, CV_8U);
 
-    cv::Ptr<cv::Feature2D> detector;
     std::vector<cv::Point2f> kptsPoints;
     std::vector<cv::KeyPoint> kpts;
-    cv::Ptr<cv::Feature2D> sift = cv::SIFT::create(static_cast<int>(ptsNumThreshold));
-    sift->detect(cvImage, kpts);
+    cv::Ptr<cv::Feature2D> detector;
+
+    if (featureDetectorType == 1) {
+        detector = cv::AKAZE::create();
+    } else {
+        detector = cv::SIFT::create(static_cast<int>(ptsNumThreshold));
+    }
+
+    detector->detect(cvImage, kpts);
     nonMaxSupression(kpts, 8, cvImage.cols, cvImage.rows);
     if (kpts.size() > ptsNumThreshold) {
         std::sort(kpts.begin(), kpts.end(), compareKeypoints);
@@ -76,7 +86,7 @@ void featureDetection(const Eigen::MatrixX<real_t>& img, Eigen::MatrixX<real_t>&
         kpts.erase(kpts.end() - delta, kpts.end());
     }
 
-    sift->compute(cvImage, kpts, cvdesc);
+    detector->compute(cvImage, kpts, cvdesc);
     cv::KeyPoint::convert(kpts, kptsPoints, std::vector<int>());
 
     Eigen::MatrixX<real_t> pointmatrix(kptsPoints.size(), 2);
@@ -84,8 +94,8 @@ void featureDetection(const Eigen::MatrixX<real_t>& img, Eigen::MatrixX<real_t>&
         pointmatrix(i, 0) = (kptsPoints[i].x);
         pointmatrix(i, 1) = (kptsPoints[i].y);
     }
-    cvdesc.convertTo(cvdesc, CV_64F);
     kptsMatrix = pointmatrix;
+    cvdesc.convertTo(cvdesc, CV_64F);
     cv::cv2eigen(cvdesc, desc);
 }
 
@@ -97,21 +107,29 @@ std::vector<Match> featureMatching(const Eigen::MatrixX<real_t>& descriptor1,
                                    const MetaShapeCamera<real_t>& pairCamera,
                                    real_t ratioThreshold,
                                    int& currMaxId,
-                                   int offset) {
+                                   int offset,
+                                   int featureDetectorType) {
 
     CARBON_ASSERT((keypoints1.size() != 0) && (keypoints2.size() != 0), "Input image container is empty." );
     cv::Mat descriptor1cv, descriptor2cv;
     cv::eigen2cv(descriptor1, descriptor1cv);
     cv::eigen2cv(descriptor2, descriptor2cv);
-    descriptor1cv.convertTo(descriptor1cv, CV_8U);
-    descriptor2cv.convertTo(descriptor2cv, CV_8U);
+
+    cv::Ptr<cv::DescriptorMatcher> matcher;
+    if (featureDetectorType == 1) {
+        descriptor1cv.convertTo(descriptor1cv, CV_8U);
+        descriptor2cv.convertTo(descriptor2cv, CV_8U);
+        matcher = cv::DescriptorMatcher::create(cv::DescriptorMatcher::MatcherType::BRUTEFORCE_HAMMING);
+    } else {
+        descriptor1cv.convertTo(descriptor1cv, CV_32F);
+        descriptor2cv.convertTo(descriptor2cv, CV_32F);
+        matcher = cv::DescriptorMatcher::create(cv::DescriptorMatcher::MatcherType::BRUTEFORCE);
+    }
 
     std::vector<std::vector<cv::DMatch> > knnMatches12, knnMatches21;
     std::vector<cv::DMatch> newKnn12, newKnn21;
     std::vector<cv::Point2f> matches;
     std::vector<Match> matchesF;
-
-    cv::Ptr<cv::DescriptorMatcher> matcher = cv::DescriptorMatcher::create(cv::DescriptorMatcher::MatcherType::BRUTEFORCE);
 
     matcher->knnMatch(descriptor1cv, descriptor2cv, knnMatches12, 2);
     matcher->knnMatch(descriptor2cv, descriptor1cv, knnMatches21, 2);

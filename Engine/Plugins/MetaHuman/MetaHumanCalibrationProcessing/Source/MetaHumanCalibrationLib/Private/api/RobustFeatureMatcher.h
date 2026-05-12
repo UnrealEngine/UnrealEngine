@@ -13,6 +13,17 @@
 namespace TITAN_API_NAMESPACE
 {
 
+/**
+ * Feature detector and matcher type.
+ * SlowPrecise: SIFT with BRUTEFORCE (L2 distance) - more accurate, slower.
+ * FastLessPrecise: AKAZE with BRUTEFORCE_HAMMING - faster, less accurate.
+ */
+enum class FeatureDetectorType
+{
+    SlowPrecise,
+    FastLessPrecise
+};
+
 class TITAN_API RobustFeatureMatcher
 {
 public:
@@ -30,18 +41,26 @@ public:
      * @param[in] InCalibrationFilePath Absolute path to the calibration json file
      * @param[in] InReprojectionThreshold Reprojection threshold
      * @param[in] InRatioThreshold Ratio threshold
+     * @param[in] InFeatureDetectorType SlowPrecise (SIFT) or FastLessPrecise (AKAZE)
      * @returns True if initialization is successful, False otherwise.
      */
-    bool Init(const std::string& InCalibrationFilePath, double InReprojectionThreshold, double InRatioThreshold);
+    bool Init(const std::string& InCalibrationFilePath,
+              double InReprojectionThreshold,
+              double InRatioThreshold,
+              FeatureDetectorType InFeatureDetectorType = FeatureDetectorType::SlowPrecise);
 
     /**
      * Initializes Robust Feature Matcher using calibration information from each camera
      * @param[in] InCalibrationInformation A map of calibration information for each camera
      * @param[in] InReprojectionThreshold Reprojection threshold
      * @param[in] InRatioThreshold Ratio threshold
+     * @param[in] InFeatureDetectorType SlowPrecise (SIFT) or FastLessPrecise (AKAZE)
      * @returns True if initialization is successful, False otherwise.
      */
-    bool Init(const std::map<std::string, OpenCVCameraD>& InCalibrationInformation, double InReprojectionThreshold, double InRatioThreshold);
+    bool Init(const std::map<std::string, OpenCVCameraD>& InCalibrationInformation,
+             double InReprojectionThreshold,
+             double InRatioThreshold,
+             FeatureDetectorType InFeatureDetectorType = FeatureDetectorType::SlowPrecise);
 
     /**
      * Adds camera information

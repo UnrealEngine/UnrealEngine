@@ -9,16 +9,16 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 //! Method to calculate out = A * x with explicit multi-threading.
 template <class T>
-void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<T>> out,
+void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>> out,
                          const Eigen::Ref<const Eigen::Matrix<T, -1, -1, Eigen::RowMajor>, 0, Eigen::OuterStride<-1>>& A,
-                         const Eigen::Ref<const Eigen::VectorX<T>>& x,
+                         const Eigen::Ref<const Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>>& x,
                          TaskThreadPool* taskThreadPool);
 
 //! Method to calculate out = A * x for a sparse matrix with explicit multi-threading.
 template <class T>
-void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<T>> out,
+void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>> out,
                          const Eigen::SparseMatrix<T, Eigen::RowMajor>& A,
-                         const Eigen::Ref<const Eigen::VectorX<T>>& x,
+                         const Eigen::Ref<const Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>>& x,
                          TaskThreadPool* taskThreadPool);
 
 /**
@@ -26,10 +26,10 @@ void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<T>> out,
  * perform multi-threading for matrix multiplication.
  */
 template <class T>
-void ParallelNoAliasGEMV(Eigen::Ref<Eigen::VectorX<T>> out,
-                         const Eigen::Ref<const Eigen::VectorX<T>>& b,
+void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>> out,
+                         const Eigen::Ref<const Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>>& b,
                          const Eigen::Ref<const Eigen::Matrix<T, -1, -1, Eigen::RowMajor>, 0, Eigen::OuterStride<-1>>& A,
-                         const Eigen::Ref<const Eigen::VectorX<T>>& x,
+                         const Eigen::Ref<const Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStride<1>>& x,
                          TaskThreadPool* taskThreadPool);
 
 /**

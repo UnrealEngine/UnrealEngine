@@ -25,16 +25,29 @@ bool FMetaHumanFileResourceLoader::Exists(const char* InPathUtf8) const
 
 bool FMetaHumanFileResourceLoader::ReadAllText(const char* InPathUtf8, char*& OutData, std::size_t& OutSize) const
 {
-    const std::string TextString = TITAN_NAMESPACE::ReadFile(InPathUtf8);
+	// Initialize outputs
+	OutData = nullptr;
+	OutSize = 0;
+
+	const std::string TextString = TITAN_NAMESPACE::ReadFile(InPathUtf8);
+
+	// Treat empty file as success with empty output (common for text files)
+	if (TextString.empty())
+	{
+		return true;  // Success: empty file is valid
+	}
 
 	void* Buf = std::malloc(TextString.size());
-	if (!Buf) return false;
+	if (!Buf)
+	{
+		return false;  // Allocation failure
+	}
 
 	std::memcpy(Buf, TextString.data(), TextString.size());
 	OutData = static_cast<char*>(Buf);
 	OutSize = TextString.size();
 
-    return !TextString.empty();
+	return true;
 }
 
 bool FMetaHumanFileResourceLoader::ReadAllBytes(const char* InPathUtf8, void*& OutData, std::size_t& OutSize) const
