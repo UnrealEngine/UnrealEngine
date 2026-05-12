@@ -1197,7 +1197,15 @@ FReply SNiagaraOverviewStackNode::OnToggleIsolateButtonClicked()
 	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
 	if (EmitterHandleViewModel.IsValid())
 	{
-		EmitterHandleViewModel->GetOwningSystemViewModel()->ToggleIsolateEmitterAndSelectedEmitters(EmitterHandleViewModel->GetId());
+		if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
+		{
+			// Shift+click: toggle isolation only on this emitter, leaving other emitters' isolation state untouched.
+			EmitterHandleViewModel->ToggleIsIsolated();
+		}
+		else
+		{
+			EmitterHandleViewModel->GetOwningSystemViewModel()->ToggleIsolateEmitterAndSelectedEmitters(EmitterHandleViewModel->GetId());
+		}
 	}
 
 	return FReply::Handled();
@@ -1207,8 +1215,8 @@ FText SNiagaraOverviewStackNode::GetToggleIsolateToolTip() const
 {
 	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
 	return EmitterHandleViewModel.IsValid() && EmitterHandleViewModel->GetIsIsolated()
-		? LOCTEXT("TurnOffEmitterIsolation", "Disable emitter isolation.")
-		: LOCTEXT("IsolateThisEmitter", "Enable isolation for this emitter.");
+		? LOCTEXT("TurnOffEmitterIsolation", "Disable emitter isolation.\nShift+click: toggle only this emitter without affecting other emitters' isolation state.")
+		: LOCTEXT("IsolateThisEmitter", "Enable isolation for this emitter.\nShift+click: toggle only this emitter without affecting other emitters' isolation state.");
 }
 
 EVisibility SNiagaraOverviewStackNode::GetToggleIsolateVisibility() const
