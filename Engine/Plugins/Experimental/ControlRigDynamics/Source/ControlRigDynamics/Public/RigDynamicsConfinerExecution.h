@@ -59,6 +59,48 @@ struct FRigUnit_SpawnDynamicsConfiner : public FRigUnit_DynamicsBaseMutable
 };
 
 //======================================================================================================================
+// Replaces the entire shape collection on a Dynamics confiner. Construction-event only because the
+// solver's parallel arrays are sized at Instantiate time and cannot grow or shrink at runtime; for
+// editing existing shapes during simulation use the per-shape Set nodes (by Name) instead.
+USTRUCT(meta = (DisplayName = "Set Dynamics Confiner Shapes", Varying))
+struct FRigUnit_HierarchySetDynamicsConfinerShapes : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The new shape collection (replaces the existing one wholesale)
+	UPROPERTY(meta = (Input))
+	FRigDynamicsShapeCollection Shapes;
+};
+
+//======================================================================================================================
+// Reads the entire shape collection from a Dynamics confiner.
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Shapes", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerShapes : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The confiner's shape collection. If the component is missing the output is left empty.
+	UPROPERTY(meta = (Output))
+	FRigDynamicsShapeCollection Shapes;
+};
+
+//======================================================================================================================
 // Sets the properties of a named box shape on a Dynamics confiner. Name is used to find the shape.
 USTRUCT(meta = (DisplayName = "Set Dynamics Confiner Box", Varying))
 struct FRigUnit_HierarchySetDynamicsConfinerBox : public FRigUnit_DynamicsBaseMutable
@@ -75,6 +117,30 @@ struct FRigUnit_HierarchySetDynamicsConfinerBox : public FRigUnit_DynamicsBaseMu
 
 	// The box shape data (Name is used to find the shape to update)
 	UPROPERTY(meta = (Input))
+	FRigDynamicsShapeBox Box;
+};
+
+//======================================================================================================================
+// Gets the properties of a named box shape on a Dynamics confiner. The shape is looked up by Name.
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Box", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerBox : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the box shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// The box shape data. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
 	FRigDynamicsShapeBox Box;
 };
 
@@ -99,6 +165,30 @@ struct FRigUnit_HierarchySetDynamicsConfinerCapsule : public FRigUnit_DynamicsBa
 };
 
 //======================================================================================================================
+// Gets the properties of a named capsule shape on a Dynamics confiner. The shape is looked up by Name.
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Capsule", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerCapsule : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the capsule shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// The capsule shape data. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
+	FRigDynamicsShapeCapsule Capsule;
+};
+
+//======================================================================================================================
 // Sets the properties of a named plane shape on a Dynamics confiner. Name is used to find the shape.
 USTRUCT(meta = (DisplayName = "Set Dynamics Confiner Plane", Varying))
 struct FRigUnit_HierarchySetDynamicsConfinerPlane : public FRigUnit_DynamicsBaseMutable
@@ -115,6 +205,30 @@ struct FRigUnit_HierarchySetDynamicsConfinerPlane : public FRigUnit_DynamicsBase
 
 	// The plane shape data (Name is used to find the shape to update)
 	UPROPERTY(meta = (Input))
+	FRigDynamicsShapePlane Plane;
+};
+
+//======================================================================================================================
+// Gets the properties of a named plane shape on a Dynamics confiner. The shape is looked up by Name.
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Plane", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerPlane : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the plane shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// The plane shape data. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
 	FRigDynamicsShapePlane Plane;
 };
 
@@ -143,6 +257,31 @@ struct FRigUnit_HierarchySetDynamicsConfinerBoxTM : public FRigUnit_DynamicsBase
 };
 
 //======================================================================================================================
+// Gets the transform of a named box shape on a Dynamics confiner
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Box TM", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerBoxTM : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the box shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Position and orientation (scale is ignored). If no matching shape is found, the output is
+	// left at its default.
+	UPROPERTY(meta = (Output))
+	FTransform TM;
+};
+
+//======================================================================================================================
 // Sets the extents of a named box shape on a Dynamics confiner
 USTRUCT(meta = (DisplayName = "Set Dynamics Confiner Box Extents", Varying))
 struct FRigUnit_HierarchySetDynamicsConfinerBoxExtents : public FRigUnit_DynamicsBaseMutable
@@ -163,6 +302,31 @@ struct FRigUnit_HierarchySetDynamicsConfinerBoxExtents : public FRigUnit_Dynamic
 
 	// Full extents of the box in each axis
 	UPROPERTY(meta = (Input))
+	FVector Extents = FVector::OneVector * RigDynamicsDefaultShapeSize;
+};
+
+//======================================================================================================================
+// Gets the extents of a named box shape on a Dynamics confiner
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Box Extents", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerBoxExtents : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the box shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Full extents of the box in each axis. If no matching shape is found, the output is left at
+	// its default.
+	UPROPERTY(meta = (Output))
 	FVector Extents = FVector::OneVector * RigDynamicsDefaultShapeSize;
 };
 
@@ -191,6 +355,31 @@ struct FRigUnit_HierarchySetDynamicsConfinerCapsuleTM : public FRigUnit_Dynamics
 };
 
 //======================================================================================================================
+// Gets the transform of a named capsule shape on a Dynamics confiner
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Capsule TM", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerCapsuleTM : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the capsule shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Position and orientation (scale is ignored), main axis along +Z. If no matching shape is
+	// found, the output is left at its default.
+	UPROPERTY(meta = (Output))
+	FTransform TM;
+};
+
+//======================================================================================================================
 // Sets the radius of a named capsule shape on a Dynamics confiner
 USTRUCT(meta = (DisplayName = "Set Dynamics Confiner Capsule Radius", Varying))
 struct FRigUnit_HierarchySetDynamicsConfinerCapsuleRadius : public FRigUnit_DynamicsBaseMutable
@@ -215,6 +404,30 @@ struct FRigUnit_HierarchySetDynamicsConfinerCapsuleRadius : public FRigUnit_Dyna
 };
 
 //======================================================================================================================
+// Gets the radius of a named capsule shape on a Dynamics confiner
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Capsule Radius", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerCapsuleRadius : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the capsule shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Capsule radius. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output, Units = "Centimeters"))
+	float Radius = RigDynamicsDefaultShapeSize;
+};
+
+//======================================================================================================================
 // Sets the length of a named capsule shape on a Dynamics confiner
 USTRUCT(meta = (DisplayName = "Set Dynamics Confiner Capsule Length", Varying))
 struct FRigUnit_HierarchySetDynamicsConfinerCapsuleLength : public FRigUnit_DynamicsBaseMutable
@@ -235,6 +448,31 @@ struct FRigUnit_HierarchySetDynamicsConfinerCapsuleLength : public FRigUnit_Dyna
 
 	// Core length of the capsule (total length is Length + 2 * Radius)
 	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Centimeters"))
+	float Length = RigDynamicsDefaultShapeSize;
+};
+
+//======================================================================================================================
+// Gets the length of a named capsule shape on a Dynamics confiner
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Capsule Length", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerCapsuleLength : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the capsule shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Core length of the capsule (total length is Length + 2 * Radius). If no matching shape is
+	// found, the output is left at its default.
+	UPROPERTY(meta = (Output, Units = "Centimeters"))
 	float Length = RigDynamicsDefaultShapeSize;
 };
 
@@ -264,6 +502,31 @@ struct FRigUnit_HierarchySetDynamicsConfinerPlaneTM : public FRigUnit_DynamicsBa
 };
 
 //======================================================================================================================
+// Gets the transform of a named plane shape on a Dynamics confiner
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Plane TM", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerPlaneTM : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the plane shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Position defines a point on the plane, plane faces +Z. If no matching shape is found, the
+	// output is left at its default.
+	UPROPERTY(meta = (Output))
+	FTransform TM;
+};
+
+//======================================================================================================================
 // Sets the extents of a named plane shape on a Dynamics confiner (visualization only)
 USTRUCT(meta = (DisplayName = "Set Dynamics Confiner Plane Extents", Varying))
 struct FRigUnit_HierarchySetDynamicsConfinerPlaneExtents : public FRigUnit_DynamicsBaseMutable
@@ -284,6 +547,31 @@ struct FRigUnit_HierarchySetDynamicsConfinerPlaneExtents : public FRigUnit_Dynam
 
 	// Plane extents (used for visualization only; the confiner treats the plane as infinite)
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	FVector2D Extents = FVector2D(RigDynamicsDefaultShapeSize * 10.0f);
+};
+
+//======================================================================================================================
+// Gets the extents of a named plane shape on a Dynamics confiner (visualization only)
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Plane Extents", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerPlaneExtents : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the plane shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Plane extents (used for visualization only; the confiner treats the plane as infinite). If
+	// no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
 	FVector2D Extents = FVector2D(RigDynamicsDefaultShapeSize * 10.0f);
 };
 

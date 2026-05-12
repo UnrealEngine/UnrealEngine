@@ -48,6 +48,40 @@ FRigUnit_SpawnDynamicsCollider_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetDynamicsColliderShapes_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(
+			TEXT("SetDynamicsColliderShapes can only be used during Setup; "
+				 "use the per-shape Set nodes (by Name) at runtime."));
+		return;
+	}
+	if (FRigDynamicsColliderComponent* Component = GetCollider(*ExecuteContext.Hierarchy, DynamicsColliderComponentKey))
+	{
+		Component->Shapes = Shapes;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyGetDynamicsColliderShapes_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (const FRigDynamicsColliderComponent* Component =
+		GetCollider(*ExecuteContext.Hierarchy, DynamicsColliderComponentKey))
+	{
+		Shapes = Component->Shapes;
+	}
+}
+
+//======================================================================================================================
 // Macros to reduce boilerplate for the Set collider shape property nodes. Note that these can't
 // be used in the header because UHT scans raw source before C++ preprocessing, so it would
 // never see the USTRUCT/UPROPERTY/RIGVM_METHOD markers inside a macro expansion.
@@ -83,17 +117,59 @@ FRigUnit_HierarchySetDynamicsCollider##ShapeType##PropName##_Execute()          
 	}                                                                               \
 }
 
+// Gets a whole shape by matching on Name. The output pin (named after ShapeType, e.g. Box) is
+// left at its struct default if no matching shape is found.
+#define IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE(ShapeType, ShapeArray)                \
+FRigUnit_HierarchyGetDynamicsCollider##ShapeType##_Execute()                        \
+{                                                                                   \
+	if (!ExecuteContext.Hierarchy) { return; }                                      \
+	if (const FRigDynamicsColliderComponent* Component =                            \
+		GetCollider(*ExecuteContext.Hierarchy, DynamicsColliderComponentKey))       \
+	{                                                                               \
+		for (const auto& Shape : Component->Shapes.ShapeArray)                      \
+		{                                                                           \
+			if (Shape.Name == Name) { ShapeType = Shape; break; }                   \
+		}                                                                           \
+	}                                                                               \
+}
+
+// Gets an individual property from a shape found by Name. The output pin (named after PropName)
+// is left at its struct default if no matching shape is found.
+#define IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE_PROP(ShapeType, ShapeArray, PropName) \
+FRigUnit_HierarchyGetDynamicsCollider##ShapeType##PropName##_Execute()              \
+{                                                                                   \
+	if (!ExecuteContext.Hierarchy) { return; }                                      \
+	if (const FRigDynamicsColliderComponent* Component =                            \
+		GetCollider(*ExecuteContext.Hierarchy, DynamicsColliderComponentKey))       \
+	{                                                                               \
+		for (const auto& Shape : Component->Shapes.ShapeArray)                      \
+		{                                                                           \
+			if (Shape.Name == Name) { PropName = Shape.PropName; break; }           \
+		}                                                                           \
+	}                                                                               \
+}
+
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE(Box, Boxes)
 IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE(Capsule, Capsules)
 IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE(Plane, Planes)
+IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE(Box, Boxes)
+IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE(Capsule, Capsules)
+IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE(Plane, Planes)
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE_PROP(Box, Boxes, TM)
 IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE_PROP(Box, Boxes, Extents)
+IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE_PROP(Box, Boxes, TM)
+IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE_PROP(Box, Boxes, Extents)
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE_PROP(Capsule, Capsules, TM)
 IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE_PROP(Capsule, Capsules, Radius)
 IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE_PROP(Capsule, Capsules, Length)
+IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE_PROP(Capsule, Capsules, TM)
+IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE_PROP(Capsule, Capsules, Radius)
+IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE_PROP(Capsule, Capsules, Length)
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE_PROP(Plane, Planes, TM)
 IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE_PROP(Plane, Planes, Extents)
+IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE_PROP(Plane, Planes, TM)
+IMPLEMENT_GET_DYNAMICS_COLLIDER_SHAPE_PROP(Plane, Planes, Extents)
