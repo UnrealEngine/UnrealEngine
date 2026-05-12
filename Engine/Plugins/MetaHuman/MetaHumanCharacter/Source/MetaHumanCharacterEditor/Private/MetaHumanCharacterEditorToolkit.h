@@ -107,6 +107,9 @@ private:
 	/**Changes lighting environment by streaming lighting scenario in the world*/
 	void OnEnvironmentChanged();
 
+	/** Applies a rotation to the current light rig's parent actor, if one exists. */
+	void SetLightRigParentRotation(const FRotator& InRotation);
+
 	/** Called when the light rotation changes so the world can be updated */
 	void OnLightRotationChanged(float InRotation);
 
@@ -161,6 +164,9 @@ private:
 
 	/** Base and Tonemapper post process levels*/
 	TArray<class ULevelStreaming*> PostProcessLevels;
+
+	/** Rotation of the light rig's parent actor, captured before an environment swap so it can be restored on the new level's rig. */
+	TOptional<FRotator> CurrentLightRigParentRotation;
 
 	// The preview settings widget where different options for preview can be adjusted and the tab where it's docked
 	TSharedPtr<SWidget> PreviewSettingsWidget;

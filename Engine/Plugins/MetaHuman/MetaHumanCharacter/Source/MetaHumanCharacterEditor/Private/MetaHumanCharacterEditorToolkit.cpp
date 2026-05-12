@@ -796,21 +796,17 @@ void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const 
 {
 	check(PreviewScene->GetWorld());
 
-	FRotator CurrentLightRigParentRotation = FRotator::ZeroRotator;
-	bool bHasCurrentLightRigRotation = false;
-
-	// Get the parent light rig rotation before changing the
-	// environment so we can restore it in the new level being loaded
+	// Capture the parent light rig rotation before changing the environment so we
+	// can restore it after the new level has streamed in.
+	CurrentLightRigParentRotation.Reset();
 	for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
 	{
 		AActor* Actor = *It;
-
-		if (Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
+		if (Actor && Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
 		{
-			if (AActor* ParentActor = Actor->GetAttachParentActor())
+			if (const AActor* ParentActor = Actor->GetAttachParentActor())
 			{
 				CurrentLightRigParentRotation = ParentActor->GetActorRotation();
-				bHasCurrentLightRigRotation = true;
 				break;
 			}
 		}
@@ -841,31 +837,58 @@ void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const 
 
 	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
 
-	if (bHasCurrentLightRigRotation)
+	// Restore the parent light rig rotation on the new level's rig.
+	if (CurrentLightRigParentRotation.IsSet())
 	{
-		// Restore the parent light rig rotation from the previous level
-		for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
-		{
-			AActor* Actor = *It;
-
-			if (Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
-			{
-				if (AActor* ParentActor = Actor->GetAttachParentActor())
-				{
-					ParentActor->SetActorRotation(CurrentLightRigParentRotation);
-					break;
-				}
-			}
-		}
+		SetLightRigParentRotation(CurrentLightRigParentRotation.GetValue());
 	}
 
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	OnLightRotationChanged(MetaHumanCharacter->ViewportSettings.LightRotation);
 }
 
+void FMetaHumanCharacterEditorToolkit::SetLightRigParentRotation(const FRotator& InRotation)
+{
+	UWorld* World = PreviewScene ? PreviewScene->GetWorld() : nullptr;
+	if (!World)
+	{
+		return;
+	}
+
+	for (FActorIterator It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (Actor && Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
+		{
+			if (AActor* ParentActor = Actor->GetAttachParentActor())
+			{
+				ParentActor->SetActorRotation(InRotation);
+				return;
+			}
+		}
+	}
+}
+
 void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 {
 	check(PreviewScene->GetWorld());
+
+	// Capture the parent light rig rotation before streaming the new environment
+	// so we can restore it on the new level's rig and avoid a visible snap.
+	CurrentLightRigParentRotation.Reset();
+	for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (Actor && Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
+		{
+			if (const AActor* ParentActor = Actor->GetAttachParentActor())
+			{
+				CurrentLightRigParentRotation = ParentActor->GetActorRotation();
+				break;
+			}
+		}
+	}
+
 	FMetaHumanCharacterViewportSettings CharacterViewportSettings = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit()->ViewportSettings;
 
 	FString NewStudioEnvironmentName;
@@ -912,6 +935,14 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 	}
 
 	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
+
+	// Restore the parent light rig rotation on the new level's rig.
+	if (CurrentLightRigParentRotation.IsSet())
+	{
+		SetLightRigParentRotation(CurrentLightRigParentRotation.GetValue());
+	}
+
+	OnLightRotationChanged(CharacterViewportSettings.LightRotation);
 }
 
 void FMetaHumanCharacterEditorToolkit::OnLightRotationChanged(float InRotation)

@@ -31,6 +31,12 @@
 
 namespace UE::MetaHuman::Private
 {
+	static TAutoConsoleVariable<bool> CVarEnableLightRigCameraTracking(
+		TEXT("mh.Character.Viewport.LightRigCameraTracking"),
+		true,
+		TEXT("If true (default), the MetaHuman character editor viewport rotates the light rig's parent actor to follow the camera yaw (camera-relative lighting). Set to 0 to leave the parent at its level-authored rotation."),
+		ECVF_Default);
+
 	static const TArray<TPair<FText, FText>> DefaultShortcuts =
 	{
 		{ LOCTEXT("FocusPoint_ShortcutKey", "Focus Point"), LOCTEXT("FocusCamera_ShortcutValue", "CTRL + ALT + LMB Click")},
@@ -81,13 +87,21 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	bDrawAxes = true;
 	bDrawAxesGame = true;
 
+	// Enable the orbit camera by default. Toggle before setting view state so the
+	// rotation we set is not rebased by ComputeOrbitMatrix's 90-degree offset.
+	ToggleOrbitCamera(true);
+
+	// Initial camera placement: frame the character head from the front. Doing this
+	// in the constructor (rather than from the owning toolkit) keeps the camera state
+	// set up before the first Tick and independent of toolkit construction order.
+	SetViewLocation(FVector{ 80, 0, 143 });
+	SetViewRotation(FRotator{ 0, 180, 0 });
+	SetLookAtLocation(FVector{ 0, 0, 143 });
+
 	if (Settings->IsValidRenderingQualityProfileIndex(InCharacter.Get()->ViewportSettings.RenderingQualityProfileIndex))
 	{
 		UpdateRenderingQuality(InCharacter.Get()->ViewportSettings.RenderingQualityProfileIndex);
 	}
-
-	// Use the Min float value as a flag to indicate the last camera yaw is not valid
-	LastCameraYaw = TNumericLimits<float>::Min();
 
 	// Bone drawing info initizalization
 	const USkeletalMeshComponent* MetaHumanSkeletalMeshFaceComponent = WeakCharacterActor.Get()->GetFaceComponent();
@@ -110,7 +124,12 @@ void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
 		GetPreviewScene()->GetWorld()->Tick(LEVELTICK_ViewportsOnly, InDeltaSeconds);
 	}
 
-	if (!bIsViewportFramed && Viewport->GetSizeXY().X > 0 && Viewport->GetSizeXY().Y > 0)
+	// Note whether framing just happened on this tick -- FocusOnSelectedFrame calls
+	// ToggleOrbitCamera multiple times which rebases the stored camera rotation
+	// through ComputeOrbitMatrix's 90-degree offset. Reading the yaw on the same tick
+	// as framing catches it in a transient state; wait one tick for it to settle.
+	const bool bJustFramedThisTick = !bIsViewportFramed && Viewport->GetSizeXY().X > 0 && Viewport->GetSizeXY().Y > 0;
+	if (bJustFramedThisTick)
 	{
 		if (UMetaHumanCharacter* Character = WeakCharacter.Get())
 		{
@@ -120,44 +139,122 @@ void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
 		bIsViewportFramed = true;
 	}
 
-	// Rotate the light rig with the camera if in orbit mode
-	if (bUsingOrbitCamera)
+	UpdateLightRigParentRotation(bJustFramedThisTick);
+}
+
+void FMetaHumanCharacterViewportClient::UpdateLightRigParentRotation(bool bJustFramedThisTick)
+{
+	// Runtime toggle via `mh.Character.Viewport.LightRigCameraTracking` (default on).
+	// When off, the parent is left at whatever rotation the level / toolkit have set.
+	// Also skip while the viewport is still initializing: FocusOnSelectedFrame's
+	// ToggleOrbitCamera calls rebase the camera rotation through ComputeOrbitMatrix's
+	// internal 90-degree offset. Reading the yaw before that settles produces a
+	// ~90-degree spurious first delta.
+	if (!UE::MetaHuman::Private::CVarEnableLightRigCameraTracking.GetValueOnGameThread()
+		|| !bIsViewportFramed
+		|| bJustFramedThisTick)
 	{
-		if (LastCameraYaw == TNumericLimits<float>::Min())
-		{
-			// Get the value of the camera yaw the first time the camera changes to orbit mode
-			LastCameraYaw = GetViewTransform().GetRotation().Yaw;
-		}
+		// Drop tracking state so we re-baseline cleanly once the viewport is settled
+		// or the CVar is toggled back on.
+		WeakLightRigParent = nullptr;
+		bHasPrevCameraYaw = false;
+		return;
+	}
 
-		if (UWorld* World = GetPreviewScene()->GetWorld())
-		{
-			const float CurrentCameraYaw = GetViewTransform().GetRotation().Yaw;
-			const float DeltaCameraYaw = LastCameraYaw - CurrentCameraYaw;
+	// Rotate the light rig's parent actor to follow the camera's yaw, keeping
+	// lighting camera-relative as the user orbits. Apply per-tick yaw deltas derived
+	// from a mode-aware world-space camera yaw (the stored ViewRotation has different
+	// meaning in orbit vs. perspective mode -- this mirrors FEditorViewportClient::DrawAxes).
+	// External writes to the parent (e.g. the toolkit's restore across environment swaps)
+	// are respected automatically: the first observation of a new parent adopts the
+	// current rotation as a baseline without writing, and subsequent ticks only apply deltas.
+	//
+	// The child rig's own rotation driven by IMetaHumanCharacterEnvironmentLightRig::
+	// SetRotation (user slider) is independent and must not be touched here.
+	const FPreviewScene* PreviewScenePtr = GetPreviewScene();
+	UWorld* World = PreviewScenePtr ? PreviewScenePtr->GetWorld() : nullptr;
+	if (!World)
+	{
+		return;
+	}
 
-			if (DeltaCameraYaw != 0.0f)
+	// Find the parent of the first actor implementing the light rig interface.
+	// Re-scan every tick: the "new parent" case (environment swap) is handled below
+	// by baselining without applying a delta.
+	AActor* LightRigParent = nullptr;
+	for (FActorIterator It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (Actor && Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
+		{
+			LightRigParent = Actor->GetAttachParentActor();
+			if (LightRigParent)
 			{
-				for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
-				{
-					AActor* Actor = *It;
-
-					if (Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
-					{
-						if (AActor* ParentActor = Actor->GetAttachParentActor())
-						{
-							// Rotate the parent of the light rig which makes it follow the camera rotation
-							// The light rig rotates it self when the user changes the slider in the Environment dropdown menu
-							FRotator ParentRotation = ParentActor->GetActorRotation();
-							ParentRotation.Yaw += DeltaCameraYaw;
-							ParentActor->SetActorRotation(ParentRotation);
-							break;
-						}
-					}
-				}
+				break;
 			}
-
-			LastCameraYaw = CurrentCameraYaw;
 		}
 	}
+
+	if (!LightRigParent)
+	{
+		// No rig available (no environment, or level still streaming). Drop
+		// tracking so we re-baseline cleanly when one appears.
+		WeakLightRigParent = nullptr;
+		bHasPrevCameraYaw = false;
+		return;
+	}
+
+	// World-space camera rotation. GetViewRotation() has different meaning in orbit
+	// vs. perspective mode; the engine's own DrawAxes (EditorViewportClient.cpp
+	// ~line 4137) uses this same ternary to recover the rendered world-space rotation.
+	const FViewportCameraTransform& ViewTransform = GetViewTransform();
+	const FRotator CameraRotation = bUsingOrbitCamera
+		? ViewTransform.ComputeOrbitMatrix().InverseFast().Rotator()
+		: ViewTransform.GetRotation();
+
+	// Yaw is degenerate near the vertical poles (gimbal lock): yaw/roll swap freely
+	// without changing the camera's world direction, so the extracted yaw can jump
+	// 180 in a single tick as the camera passes through a top-down view. Drop tracking
+	// while near the pole and re-baseline when the camera comes back down.
+	constexpr double NearVerticalPitchDegrees = 89.0;
+	if (FMath::Abs(CameraRotation.Pitch) > NearVerticalPitchDegrees)
+	{
+		bHasPrevCameraYaw = false;
+		return;
+	}
+
+	const double CameraYaw = CameraRotation.Yaw;
+
+	// First observation of this parent (initial viewport open OR post-environment-swap):
+	// adopt its current rotation as the baseline and store the current camera yaw.
+	// This is what preserves the level-authored default and the toolkit's environment-
+	// swap restore -- we never write the parent on a baseline tick.
+	const bool bNewParent = (WeakLightRigParent.Get() != LightRigParent);
+	if (bNewParent || !bHasPrevCameraYaw)
+	{
+		WeakLightRigParent = LightRigParent;
+		LastCameraYaw = CameraYaw;
+		bHasPrevCameraYaw = true;
+		return;
+	}
+
+	// Shortest-arc signed delta in world yaw. Absorbs the rebasing jumps that
+	// ToggleOrbitCamera produces between ticks (those collapse to ~0 because the
+	// ternary above yields a consistent world yaw either side of the toggle).
+	const double DeltaYaw = FMath::UnwindDegrees(CameraYaw - LastCameraYaw);
+	LastCameraYaw = CameraYaw;
+
+	if (FMath::IsNearlyZero(DeltaYaw, UE_KINDA_SMALL_NUMBER))
+	{
+		return;
+	}
+
+	// Apply the camera delta to the parent's yaw. Sign is += because the light must
+	// rotate WITH the camera (camera-relative lighting): if the camera yaws by +dY,
+	// the rig yaws by +dY so it stays on the same side of the screen.
+	FRotator ParentRotation = LightRigParent->GetActorRotation();
+	ParentRotation.Yaw = FMath::UnwindDegrees(ParentRotation.Yaw + DeltaYaw);
+	LightRigParent->SetActorRotation(ParentRotation);
 }
 
 bool FMetaHumanCharacterViewportClient::InputAxis(const FInputKeyEventArgs& Args)

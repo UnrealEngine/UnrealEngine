@@ -115,12 +115,33 @@ private:
 	/** This function is used to force ViewportClient to tick becease when enabling Normals/Tangents/Binormals we need more than 1 tick for these to show on MH */
 	void ForceTicks(uint32 NumberOfTicks);
 
+	/**
+	 * Updates the light rig parent actor's yaw so the rig stays camera-relative,
+	 * while respecting any externally applied rotation (level default, environment
+	 * swap restore). Called from Tick.
+	 *
+	 * @param bJustFramedThisTick True if the viewport-framing first-focus ran on this
+	 *   same tick. In that case we skip tracking for this tick because FocusOnSelectedFrame's
+	 *   ToggleOrbitCamera calls rebase the camera rotation through ComputeOrbitMatrix's
+	 *   internal 90-degree offset, producing a transient yaw reading.
+	 */
+	void UpdateLightRigParentRotation(bool bJustFramedThisTick);
+
 private:
 	/** Flag whether an initial viewport camera framing has been performed. */
 	bool bIsViewportFramed;
 
-	/** Stores the last camera yaw value, used to rotate the light rig with the camera */
-	float LastCameraYaw = 0.0f;
+	/**
+	 * State for applying per-tick world-space camera-yaw deltas to the light rig's parent
+	 * actor, keeping the light direction camera-relative as the user orbits. Each tick we
+	 * read the mode-aware world-space camera yaw and add the shortest-arc delta to the
+	 * parent's yaw. External writes to the parent (toolkit environment-swap restore, level
+	 * defaults) are respected: the first observation of a new parent adopts its current
+	 * yaw as baseline without writing.
+	 */
+	TWeakObjectPtr<AActor> WeakLightRigParent;
+	double LastCameraYaw = 0.0;
+	bool bHasPrevCameraYaw = false;
 
 	/** Flag for showing Face bones in Draw function*/
 	bool bDrawFaceBones = false;
