@@ -135,7 +135,19 @@ private:
 	CORE_API static FNameEntryId FromValidENamePostInit(EName Ename);
 
 public:
-	friend CORE_API uint32 GetTypeHash(FNameEntryId Id);
+	friend uint32 GetTypeHash(FNameEntryId Id)
+	{
+		const uint32 AsUnstableInt = Id.ToUnstableInt();
+		return HashCombineFast(AsUnstableInt, AsUnstableInt);
+	}
+
+#if !UE_FNAME_OUTLINE_NUMBER
+	friend uint32 GetTypeHashWithNumber(FNameEntryId Id, uint32 Number)
+	{
+		const uint32 AsUnstableInt = Id.ToUnstableInt();
+		return HashCombineFast(AsUnstableInt + Number, AsUnstableInt);
+	}
+#endif
 
 	/** Serialize as process specific unstable int */
 	CORE_API friend FArchive& operator<<(FArchive& Ar, FNameEntryId& InId);
@@ -478,7 +490,7 @@ public:
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FMinimalName Name)
 	{
-		return GetTypeHash(Name.Index) + Name.Number;
+		return GetTypeHashWithNumber(Name.Index, Name.Number);
 	}
 #endif
 };
@@ -539,7 +551,7 @@ public:
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FScriptName Name)
 	{
-		return GetTypeHash(Name.ComparisonIndex) + Name.Number;
+		return GetTypeHashWithNumber(Name.ComparisonIndex, Name.Number);
 	}
 #endif
 };
@@ -606,7 +618,7 @@ public:
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FMemoryImageName Name)
 	{
-		return GetTypeHash(Name.ComparisonIndex) + Name.Number;
+		return GetTypeHashWithNumber(Name.ComparisonIndex, Name.Number);
 	}
 #endif
 };
@@ -1389,7 +1401,7 @@ private:
 	}
 	[[nodiscard]] friend FORCEINLINE uint32 GetTypeHash(FName Name)
 	{
-		return GetTypeHash(Name.GetComparisonIndex()) + Name.GetNumber();
+		return GetTypeHashWithNumber(Name.GetComparisonIndex(), Name.GetNumber());
 	}
 #endif
 
