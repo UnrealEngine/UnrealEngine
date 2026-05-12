@@ -166,7 +166,6 @@ namespace UnrealBuildTool
 		/// * ModuleRules.CppCompileWarningSettings.ReturnTypeWarningLevel = WarningLevel.Error
 		/// * ModuleRules.CppCompileWarningSettings.DanglingWarningLevel = WarningLevel.Error
 		/// * ModuleRules.CppCompileWarningSettings.UnreachableCodeWarningLevel = WarningLevel.Error
-		/// * ModuleRules.CppCompileWarningSettings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Error
 		/// </summary>
 		V7,
 
