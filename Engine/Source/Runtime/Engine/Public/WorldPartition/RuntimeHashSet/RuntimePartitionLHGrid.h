@@ -43,6 +43,11 @@ public:
 	UE_API virtual FArchive& AppendCellGuid(FArchive& InAr) override;
 	//~ End URuntimePartition interface
 
+	uint32 GetCellSize() const
+	{
+		return CellSize;
+	}
+
 	UE_API virtual TOptional<FFixedGridInfo> GetFixedGridInfo() const override;
 #endif
 
