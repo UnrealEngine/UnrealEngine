@@ -1,58 +1,76 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TrackEditors/AudioTrackEditor.h"
-#include "Decorations/MovieSceneLanguagePreviewDecoration.h"
-#include "Internationalization/Internationalization.h"
-#include "Internationalization/TextLocalizationManager.h"
-#include "Internationalization/PackageLocalizationManager.h"
-#include "Internationalization/Culture.h"
-#include "Textures/SlateTextureData.h"
-#include "Rendering/RenderingCommon.h"
-#include "Rendering/DrawElements.h"
-#include "Widgets/SBoxPanel.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "RenderUtils.h"
-#include "RenderingThread.h"
-#include "Modules/ModuleManager.h"
+
 #include "AnimatedRange.h"
-#include "Audio.h"
-#include "Sound/SoundBase.h"
-#include "Sound/SoundWave.h"
-#include "Sound/DialogueWave.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/Input/SComboButton.h"
-#include "SequencerSectionPainter.h"
-#include "MVVM/ViewModels/SequencerEditorViewModel.h"
-#include "MVVM/ViewModels/TrackModel.h"
-#include "Styling/AppStyle.h"
-#include "Editor/UnrealEdEngine.h"
-#include "Sound/SoundCue.h"
-#include "UnrealEdGlobals.h"
-#include "Tracks/MovieSceneAudioTrack.h"
-#include "Sections/MovieSceneAudioSection.h"
-#include "AudioDevice.h"
-#include "Sound/SoundNodeWavePlayer.h"
-#include "Sound/SoundNodeDialoguePlayer.h"
-#include "Slate/SlateTextures.h"
-#include "AudioDecompress.h"
-#include "IContentBrowserSingleton.h"
-#include "ContentBrowserModule.h"
-#include "MVVM/Views/ViewUtilities.h"
-#include "MVVM/Extensions/ITrackExtension.h"
-#include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Audio.h"
+#include "AudioDecompress.h"
+#include "AudioDevice.h"
+#include "ContentBrowserModule.h"
+#include "Decorations/MovieSceneLanguagePreviewDecoration.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "Dialogs/Dialogs.h"
+#include "DragAndDrop/AssetDragDropOp.h"
+#include "Editor/UnrealEdEngine.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IContentBrowserSingleton.h"
+#include "IDetailCustomization.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/PackageLocalizationManager.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "ISectionLayoutBuilder.h"
 #include "ISequencer.h"
-#include "MovieSceneToolHelpers.h"
-#include "Dialogs/Dialogs.h"
-#include "SequencerSettings.h"
-
-#include "DragAndDrop/AssetDragDropOp.h"
 #include "Misc/QualifiedFrameTime.h"
+#include "Modules/ModuleManager.h"
+#include "MovieSceneObjectBindingIDPicker.h"
+#include "MovieSceneToolHelpers.h"
+#include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/TrackModel.h"
+#include "MVVM/Views/ViewUtilities.h"
+#include "Rendering/DrawElements.h"
+#include "Rendering/RenderingCommon.h"
+#include "RenderingThread.h"
+#include "RenderUtils.h"
+#include "ScopedTransaction.h"
+#include "Sections/MovieSceneAudioSection.h"
+#include "SequencerSectionPainter.h"
+#include "SequencerSettings.h"
+#include "Slate/SlateTextures.h"
+#include "Sound/DialogueWave.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundNodeDialoguePlayer.h"
+#include "Sound/SoundNodeWavePlayer.h"
+#include "Sound/SoundWave.h"
+#include "Styling/AppStyle.h"
+#include "Textures/SlateTextureData.h"
 #include "TimeToPixel.h"
+#include "Tracks/MovieSceneAudioTrack.h"
+#include "UnrealEdGlobals.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 
 #define LOCTEXT_NAMESPACE "FAudioTrackEditor"
+
+static bool bOutlineAudioActorAttachments = false;
+
+static FAutoConsoleVariableRef CVarOutlineAudioActorAttachments(
+	TEXT("au.OutlineAudioActorAttachments"),
+	bOutlineAudioActorAttachments,
+	TEXT("Enables red outlines of audio sections in sequencer when the actor binding is broken. Off by default\n")
+	TEXT("0: Disable red outlines on audio sections\n")
+	TEXT("1: Enable red outlines on audio sections\n"),
+	ECVF_Default
+);
 
 // Tolerance for Section vs. Sound duration to be considered nearly equal.
 constexpr float SectionToSoundDurationToleranceInSeconds = 0.1f;
@@ -192,6 +210,162 @@ namespace UE::Sequencer::AudioTrack
 	};
 }
 
+// Binding picker to handle batch editing the actor bindings
+class FAudioAttachBindingPicker : public FMovieSceneObjectBindingIDPicker
+{
+public:
+	friend class FAudioSectionDetailsCustomization;
+
+	FAudioAttachBindingPicker(TWeakPtr<ISequencer> InSequencer,
+		TArray<TWeakObjectPtr<UMovieSceneAudioSection>> InSections)
+		: FMovieSceneObjectBindingIDPicker(GetFocusedSequenceID(InSequencer), InSequencer)
+		, WeakSections(MoveTemp(InSections))
+	{
+		Initialize();
+	}
+
+	virtual UMovieSceneSequence* GetSequence() const override
+	{
+		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+		return Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
+	}
+
+	virtual void SetCurrentValue(const FMovieSceneObjectBindingID& NewBinding) override
+	{
+		FScopedTransaction Transaction(LOCTEXT("SetAttachActor", "Set Attach Actor"));
+		for (const TWeakObjectPtr<UMovieSceneAudioSection>& WeakSection : WeakSections)
+		{
+			if (TStrongObjectPtr<UMovieSceneAudioSection> Section = WeakSection.Pin())
+			{
+				Section->SetDefaultActorKey(NewBinding);
+			}
+		}
+		if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		}
+	}
+
+	virtual bool HasMultipleValues() const override
+	{
+		if (WeakSections.Num() <= 1)
+		{
+			return false;
+		}
+		
+		// Iterate over all sections to see if they have the same actor binding value set
+		// this allows us to determine if we show "multiple values" in the dropdown or the single actor they all are bound to
+		FMovieSceneObjectBindingID FirstBinding;
+		bool bFirst = true;
+		for (const TWeakObjectPtr<UMovieSceneAudioSection>& WeakSection : WeakSections)
+		{
+			if (const TStrongObjectPtr<UMovieSceneAudioSection> Section = WeakSection.Pin())
+			{
+				const FMovieSceneObjectBindingID Binding = Section->GetAttachActorData().GetDefault().Object;
+				if (bFirst)
+				{
+					FirstBinding = Binding;
+					bFirst = false;
+				}
+				else if (Binding != FirstBinding)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	virtual FMovieSceneObjectBindingID GetCurrentValue() const override
+	{
+		// If there are multiple values selected, return an empty object otherwise return the object that is selected
+		if (HasMultipleValues())
+		{
+			return FMovieSceneObjectBindingID();
+		}
+
+		if (!WeakSections.IsEmpty())
+		{
+			if (const TStrongObjectPtr<UMovieSceneAudioSection> Section = WeakSections[0].Pin())
+			{
+				return Section->GetAttachActorData().GetDefault().Object;
+			}
+		}
+		return FMovieSceneObjectBindingID();
+	}
+
+private:
+	static FMovieSceneSequenceID GetFocusedSequenceID(TWeakPtr<ISequencer> InSequencer)
+	{
+		TSharedPtr<ISequencer> Sequencer = InSequencer.Pin();
+		return Sequencer.IsValid() ? Sequencer->GetFocusedTemplateID() : MovieSceneSequenceID::Root;
+	}
+
+	TArray<TWeakObjectPtr<UMovieSceneAudioSection>> WeakSections;
+};
+
+// Adds a custom detail to appear in the property window so batch property editing sees the actor attach data
+class FAudioSectionDetailsCustomization : public IDetailCustomization
+{
+public:
+	FAudioSectionDetailsCustomization(
+		const FSequencerSectionPropertyDetailsViewCustomizationParams& InParams)
+		: Params(InParams)
+	{
+	}
+
+	static TSharedRef<IDetailCustomization> MakeInstance(
+		FSequencerSectionPropertyDetailsViewCustomizationParams InParams)
+	{
+		return MakeShared<FAudioSectionDetailsCustomization>(InParams);
+	}
+
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
+	{
+		// Collect all selected audio sections from the outer objects
+		TArray<TWeakObjectPtr<UObject>> Objects;
+		DetailBuilder.GetObjectsBeingCustomized(Objects);
+
+		TArray<TWeakObjectPtr<UMovieSceneAudioSection>> AudioSections;
+		for (const TWeakObjectPtr<UObject>& Obj : Objects)
+		{
+			if (UMovieSceneAudioSection* AudioSection = Cast<UMovieSceneAudioSection>(Obj.Get()))
+			{
+				AudioSections.Add(AudioSection);
+			}
+		}
+
+		if (AudioSections.IsEmpty())
+		{
+			return;
+		}
+
+		// Set up the dropdown combo button with the audio sections selected
+		IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("Attach"), LOCTEXT("AttachCategory", "Attach"));
+		TSharedRef<FAudioAttachBindingPicker> Picker = MakeShared<FAudioAttachBindingPicker>(Params.SequencerWeak, AudioSections);
+
+		Category.AddCustomRow(LOCTEXT("AttachActorLabel", "Attach Actor"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("AttachActorLabel", "Attach Actor"))
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				SNew(SComboButton)
+					.OnGetMenuContent_Lambda([Picker]() { return Picker->GetPickerMenu(); })
+					.ContentPadding(FMargin(4.f, 2.f))
+					.ButtonContent()
+					[
+						Picker->GetCurrentItemWidget(SNew(STextBlock).Font(IDetailLayoutBuilder::GetDetailFont()))
+					]
+			];
+	}
+
+private:
+	FSequencerSectionPropertyDetailsViewCustomizationParams Params;
+};
 
 /** These utility functions should go away once we start handling sound cues properly */
 USoundWave* DeriveSoundWave(UMovieSceneAudioSection* AudioSection)
@@ -965,7 +1139,63 @@ float FAudioSection::GetSectionHeight(const UE::Sequencer::FViewDensityInfo& Vie
 
 int32 FAudioSection::OnPaintSection( FSequencerSectionPainter& Painter ) const
 {
+	UMovieSceneAudioSection* AudioSection = Cast<UMovieSceneAudioSection>(&Section);
+	UMovieScene* MovieScene = Section.GetTypedOuter<UMovieScene>();
+
 	int32 LayerId = Painter.PaintSectionBackground();
+
+	// If outline highlights are enabled, detect if the attach actor bindings are valid and put a red outline if they are broken
+	if (bOutlineAudioActorAttachments && AudioSection != nullptr)
+	{
+		const FMovieSceneActorReferenceChannel& AttachActorData = AudioSection->GetAttachActorData();
+
+		// Fetch the binding guid
+		FMovieSceneActorReferenceKey SectionAttachKey;
+		AttachActorData.Evaluate(0, SectionAttachKey);
+		FMovieSceneObjectBindingID SectionAttachBindingID = SectionAttachKey.Object;
+		FGuid BindingGuid = SectionAttachKey.Object.GetGuid();
+
+		bool bActorBindingHasValidActor = false;
+
+		// Attempt to evaluate through the current sequence for bindings as this also evaluates subsequences
+		// This path resolves the binding ids properly in the hierarchy allowing for resolving to the movie scene the binding object belongs to which may not be the same scene as the audio section
+		if (TSharedPtr<ISequencer> SequencerPin = Sequencer.Pin())
+		{
+			const FMovieSceneSequenceID ResolvedSequenceID = SectionAttachBindingID.ResolveSequenceID(SequencerPin->GetFocusedTemplateID(), *SequencerPin);
+
+			if (const UMovieSceneSequence* ResolvedSequence = SequencerPin->GetSharedPlaybackState()->GetSequence(ResolvedSequenceID))
+			{
+				if (UMovieScene* ResolvedMovieScene = ResolvedSequence->GetMovieScene())
+				{
+					bActorBindingHasValidActor = ResolvedMovieScene->FindPossessable(BindingGuid) != nullptr
+						|| ResolvedMovieScene->FindSpawnable(BindingGuid) != nullptr;
+				}
+			}
+		}
+		else if (MovieScene != nullptr)// Fallback in case the sequencer is invalid to just check the current scene asset only
+		{
+			bActorBindingHasValidActor = MovieScene->FindPossessable(BindingGuid) != nullptr
+				|| MovieScene->FindSpawnable(BindingGuid) != nullptr;
+		}
+
+		// If the section binding is set, but the binding does not point to a valid object then we consider it a broken binding and highlight it to the user
+		if (SectionAttachBindingID.IsValid() && !bActorBindingHasValidActor)
+		{
+			static const FSlateBrush* ErroredSectionOverlay = FAppStyle::Get().GetBrush("Sequencer.Section.ErroredSectionOverlay");
+			const ESlateDrawEffect DrawEffects = ESlateDrawEffect::None;
+
+			FLinearColor ErrorColor = FLinearColor::Red;
+			FSlateDrawElement::MakeBox(
+				Painter.DrawElements,
+				Painter.LayerId,
+				Painter.SectionGeometry.ToPaintGeometry(Painter.SectionGeometry.GetLocalSize() - FVector2D(1.f, 1.f), FSlateLayoutTransform(FVector2D(1.f, 1.f))),
+				ErroredSectionOverlay,
+				DrawEffects,
+				ErrorColor.CopyWithNewOpacity(0.8f)
+			);
+			Painter.LayerId++;
+		}
+	}
 
 	if (WaveformThumbnail.IsValid() && WaveformThumbnail->ShouldRender())
 	{
@@ -991,7 +1221,6 @@ int32 FAudioSection::OnPaintSection( FSequencerSectionPainter& Painter ) const
 
 	TimeToPixel = Painter.GetTimeConverter();
 
-	UMovieSceneAudioSection* AudioSection = Cast<UMovieSceneAudioSection>(&Section);
 	if (!AudioSection || !AudioSection->GetPlaybackSound())
 	{
 		return LayerId;
@@ -1193,6 +1422,14 @@ TOptional<FFrameTime> FAudioSection::GetSectionTime(FSequencerSectionPainter& In
 	return HintFrameTime.Time;
 }
 
+void FAudioSection::CustomizePropertiesDetailsView(TSharedRef<IDetailsView> DetailsView, const FSequencerSectionPropertyDetailsViewCustomizationParams& InParams) const
+{
+	DetailsView->RegisterInstancedCustomPropertyLayout(
+		UMovieSceneAudioSection::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateStatic(
+			&FAudioSectionDetailsCustomization::MakeInstance, InParams));
+}
+
 void FAudioSection::RegenerateWaveforms(TRange<float> DrawRange, int32 XOffset, int32 XSize, const FColor& ColorTint, float DisplayScale)
 {
 	UMovieSceneAudioSection* AudioSection = Cast<UMovieSceneAudioSection>(&Section);
@@ -1219,7 +1456,6 @@ void FAudioSection::RegenerateWaveforms(TRange<float> DrawRange, int32 XOffset, 
 		WaveformThumbnail = MakeShareable(new FAudioThumbnail(Section, DrawRange, XSize, ColorTint, DisplayScale));
 	}
 }
-
 
 FAudioTrackEditor::FAudioTrackEditor( TSharedRef<ISequencer> InSequencer )
 	: FMovieSceneTrackEditor( InSequencer ) 

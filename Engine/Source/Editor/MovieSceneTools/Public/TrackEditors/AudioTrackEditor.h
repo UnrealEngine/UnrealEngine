@@ -2,18 +2,19 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Misc/Guid.h"
-#include "Templates/SubclassOf.h"
-#include "Widgets/SWidget.h"
-#include "ISequencerSection.h"
-#include "MovieSceneTrack.h"
-#include "ISequencer.h"
-#include "ISequencerTrackEditor.h"
-#include "MovieSceneTrackEditor.h"
-#include "IContentBrowserSingleton.h"
 #include "Containers/Map.h"
+#include "CoreMinimal.h"
+#include "IContentBrowserSingleton.h"
+#include "ISequencer.h"
+#include "ISequencerSection.h"
+#include "ISequencerTrackEditor.h"
+#include "Misc/Guid.h"
+#include "MovieSceneToolHelpers.h"
+#include "MovieSceneTrack.h"
+#include "MovieSceneTrackEditor.h"
+#include "Templates/SubclassOf.h"
 #include "TimeToPixel.h"
+#include "Widgets/SWidget.h"
 
 #define UE_API MOVIESCENETOOLS_API
 
@@ -156,6 +157,7 @@ public:
 	UE_API virtual void BeginSlipSection() override;
 	UE_API virtual void SlipSection(FFrameNumber SlipTime) override;
 	UE_API virtual TOptional<FFrameTime> GetSectionTime(FSequencerSectionPainter& InPainter) const override;
+	UE_API virtual void CustomizePropertiesDetailsView(TSharedRef<IDetailsView> DetailsView, const FSequencerSectionPropertyDetailsViewCustomizationParams& InParams) const override;
 	
 private:
 

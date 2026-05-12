@@ -609,6 +609,15 @@ void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, const bool b
 	UpdateCompletionMode();
 }
 
+void UMovieSceneAudioSection::SetDefaultActorKey(const FMovieSceneObjectBindingID& NewBinding)
+{
+	Modify();
+	FMovieSceneActorReferenceKey Key = AttachActorData.GetDefault();
+	Key.Object = NewBinding;
+
+	AttachActorData.SetDefault(Key);
+}
+
 USceneComponent* UMovieSceneAudioSection::GetAttachComponent(const AActor* InParentActor, const FMovieSceneActorReferenceKey& Key) const
 {
 	FName AttachComponentName = Key.ComponentName;
