@@ -14,6 +14,30 @@
 
 #define LOCTEXT_NAMESPACE "OutlinerUnsavedWidget"
 
+namespace UE::Editor::DataStorage
+{
+	FText FUnsavedWidgetSorter::GetShortName() const
+	{
+		return LOCTEXT("UnsavedWidgetSorter", "Unsaved Sorter");
+	}
+
+	FColumnSorterInterface::ESortType FUnsavedWidgetSorter::GetSortType() const
+	{
+		return ESortType::FixedSize64;
+	}
+
+	int32 FUnsavedWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		return 0;
+	}
+
+	FPrefixInfo FUnsavedWidgetSorter::CalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		return CreateSortPrefix(ByteIndex, Storage.HasColumns<FTedsPackageDirtyTag>(Row));
+	}
+}
+
 void UOutlinerUnsavedWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
@@ -89,6 +113,18 @@ TSharedPtr<SWidget> FOutlinerUnsavedWidgetConstructor::CreateWidget(
 							}
 						}))
 			];
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FOutlinerUnsavedWidgetConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSorterInterface>>(
+		{
+			MakeShared<FUnsavedWidgetSorter>()
+		});
 }
 
 FText FOutlinerUnsavedWidgetConstructor::CreateWidgetDisplayNameText(UE::Editor::DataStorage::ICoreProvider* DataStorage,
