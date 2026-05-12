@@ -6,6 +6,7 @@
 #include "PCGElement.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/PCGMetadata.h"
+#include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGPropertyHelpers.h"
 
 #include "Algo/AnyOf.h"
@@ -1747,6 +1748,97 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::FindOrCreateAttributeInternal(con
 
 	// A new attribute will be created.
 	return CreateAttributeInternal(AttributeDesc, bAllowsInterpolation, bOverrideParent, SetupDefaultValue, /*bAlreadyLocked=*/true);
+}
+
+const FPCGMetadataDomain* FPCGMetadataDomainHandle::GetConstDomain() const
+{
+	return DomainHandle.Pin().Get();
+}
+
+FPCGMetadataDomain* FPCGMetadataDomainHandle::GetMutableDomain()
+{
+	return !bConst ? DomainHandle.Pin().Get() : nullptr;
+}
+
+DEFINE_FUNCTION(UPCGMetadataDomainLibrary::execCreateAttributeFromValue)
+{
+	P_GET_STRUCT_REF(FPCGMetadataDomainHandle, DomainHandle)
+	P_GET_PROPERTY(FNameProperty, Name)
+	
+	// Read wildcard value input.
+	Stack.MostRecentPropertyContainer = nullptr;
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FProperty>(nullptr);
+	
+	const FProperty* TargetProperty = Stack.MostRecentProperty;
+	void* TargetPtr = Stack.MostRecentPropertyContainer;
+	
+	P_GET_PROPERTY(FBoolProperty, bAllowsInterpolation)
+
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+	
+	*static_cast<bool*>(RESULT_PARAM) = false;
+	
+	FPCGMetadataDomain* Domain = DomainHandle.GetMutableDomain();
+	if (!Domain)
+	{
+		UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidDomain", "Invalid domain or const."));
+		return;
+	}
+	
+	check(Domain->GetTopMetadata());
+	UPCGData* OutData = Cast<UPCGData>(Domain->GetTopMetadata()->GetOuter());
+	if (!OutData)
+	{
+		UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidData", "Outer of the metadata is not a valid data."));
+		return;
+	}
+	
+	if (Domain->HasAttribute(Name))
+	{
+		UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("ExistingAttribute", "Attribute already exists."));
+		return;
+	}
+	
+	// Try with old accessors first then new accessors
+	TUniquePtr<const IPCGAttributeAccessor> PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(TargetProperty, /*bUseGenericAccessors=*/false);
+	if (!PropertyAccessor)
+	{
+		PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(TargetProperty, /*bUseGenericAccessors=*/true);
+	}
+
+	if (!PropertyAccessor)
+	{
+		UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("InvalidValue", "Provided value is not supported by PCG Metadata."));
+		return;
+	}
+	
+	const void* PropertyPtrs[1] = {TargetPtr};
+	FPCGAttributeAccessorKeysGenericPtrs PropertyKeys(PropertyPtrs);
+	
+	FPCGAttributePropertyInputSelector AttributeSelector = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(Name);
+	OutData->SetDomainFromDomainID(Domain->GetDomainID(), AttributeSelector);
+
+	PCGAttributeAccessorHelpers::FPCGCreateAccessorWithAttributeCreationParams Params =
+	{
+		.InData = OutData,
+		.InSelector = &AttributeSelector,
+		.InMatchingAccessor = PropertyAccessor.Get(),
+		.InMatchingKeysForDefaultValue = &PropertyKeys
+	};
+	
+	if (!PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(Params))
+	{
+		UPCGBlueprintHelpers::ThrowBlueprintException(FText::Format(LOCTEXT("FailToCreateAttribute", "Failed to create attribute {0} of type {1}"), FText::FromName(Name), FText::FromString(PropertyAccessor->GetUnderlyingDesc().GetTypeString())));
+	}
+	else
+	{
+		*static_cast<bool*>(RESULT_PARAM) = true;
+	}
+
+	P_NATIVE_END;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1295,3 +1295,27 @@ void UPCGMetadata::SetupDomainsFromOtherMetadataIfNeeded(const UPCGMetadata* Oth
 		SetupDomain(It.Key, It.Key == OtherMetadata->DefaultDomain);
 	}
 }
+
+FPCGMetadataDomainHandle UPCGMetadata::BP_GetMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID)
+{
+	FPCGMetadataDomainHandle Result{};
+	if (FindOrCreateMetadataDomain(InMetadataDomainID) != nullptr)
+	{
+		Result.bConst = false;
+		Result.DomainHandle = MetadataDomains[InMetadataDomainID].ToWeakPtr();
+	}
+	
+	return Result;
+}
+
+FPCGMetadataDomainHandle UPCGMetadata::BP_GetConstMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID) const
+{
+	FPCGMetadataDomainHandle Result{};
+	if (const TSharedPtr<FPCGMetadataDomain>* Domain = MetadataDomains.Find(InMetadataDomainID))
+	{
+		Result.bConst = true;
+		Result.DomainHandle = Domain->ToWeakPtr();
+	}
+	
+	return Result;
+}
