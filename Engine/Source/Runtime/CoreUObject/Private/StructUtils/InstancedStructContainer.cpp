@@ -628,13 +628,17 @@ bool FInstancedStructContainer::Serialize(FArchive& Ar, UStruct* DefaultsStruct,
 				}
 			}
 		}
-		else if (Ar.IsSaving())
+		else
 		{
+			// Saving + inspector archives (e.g. FArchiveCrc32 used by UE::StructUtils::GetStructInstanceCrc32,
+			// or the CityHash64-based archive used by GetStructHash64). The serial-size backpatch is gated
+			// on the archive being seekable - non-seekable archives (FArchive::Tell defaults to INDEX_NONE)
+			// don't need it. Without this branch the contained items would not contribute to the hash.
+
 			// Save item types
 			for (int32 Index = 0; Index < NumItems; Index++)
 			{
 				const FItem& Item = GetItem(Index);
-				
 				Ar << ConstCast(Item.ScriptStruct);
 			}
 
@@ -646,21 +650,28 @@ bool FInstancedStructContainer::Serialize(FArchive& Ar, UStruct* DefaultsStruct,
 				// Size of the serialized memory (reserve location)
 				const int64 SizeOffset = Ar.Tell(); // Position to write the actual size after struct serialization
 				int32 SerialSize = 0;
-				Ar << SerialSize;
-				
+				if (SizeOffset != INDEX_NONE)
+				{
+					Ar << SerialSize;
+				}
+
 				// Serialized memory
 				const int64 InitialOffset = Ar.Tell(); // Position before struct serialization to compute its serial size
 				if (Item.ScriptStruct != nullptr)
 				{
 					SerializeWithDefaults(Item, Index);
 				}
-				const int64 FinalOffset = Ar.Tell(); // Keep current offset to reset the archive pos after write the serial size
 
-				// Size of the serialized memory
-				Ar.Seek(SizeOffset);	// Go back in the archive to write the actual size
-				SerialSize = static_cast<int32>(FinalOffset - InitialOffset);
-				Ar << SerialSize;
-				Ar.Seek(FinalOffset);	// Reset archive to its position
+				if (SizeOffset != INDEX_NONE)
+				{
+					const int64 FinalOffset = Ar.Tell(); // Keep current offset to reset the archive pos after write the serial size
+
+					// Size of the serialized memory
+					Ar.Seek(SizeOffset);	// Go back in the archive to write the actual size
+					SerialSize = static_cast<int32>(FinalOffset - InitialOffset);
+					Ar << SerialSize;
+					Ar.Seek(FinalOffset);	// Reset archive to its position
+				}
 			}
 		}
 	}

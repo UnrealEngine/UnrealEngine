@@ -3398,6 +3398,29 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 			}
 #endif
 		}
+		else
+		{
+			// Inspector archives that are neither Saving nor Loading nor any of the modes handled
+			// by the previous branch (e.g. FArchiveCrc32 used by UE::StructUtils::GetStructInstanceCrc32,
+			// CityHash64-based archive used by GetStructHash64). Without this branch the property bag
+			// payload would not contribute to the hash.
+			//
+			// The generated UPropertyBag is interned by name `[Prefix_]PropertyBag_<BagHash>`, where
+			// BagHash is derived from the (sanitized) descs (see UPropertyBag::GetOrCreateFromDescs).
+			// Within a process, the FName uniquely identifies the interned bag, so serializing it gives
+			// passive archives the schema disambiguation they need (UseBinarySerialization is true here,
+			// which routes BagStruct->SerializeItem to SerializeBin - properties walked by offset, no
+			// names in the stream) without paying for the full descs array.
+			check(BagStruct);
+
+			FName BagStructName = BagStruct->GetFName();
+			Ar << BagStructName;
+
+			if (Value.GetMutableMemory() != nullptr)
+			{
+				BagStruct->SerializeItem(Ar, Value.GetMutableMemory(), /*Defaults*/nullptr);
+			}
+		}
 	}
 	else
 	{
