@@ -1171,10 +1171,11 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 		{
 			UBlueprint* NewBlueprint = Cast<UBlueprint>(ObjectToReplaceWith);
 			UClass* OldClass = OldBlueprint->GeneratedClass;
-			UClass* ClassToReplaceWith = (NewBlueprint != nullptr) ? NewBlueprint->GeneratedClass : nullptr;
 
-			if (OldClass != nullptr && ClassToReplaceWith != nullptr)
+			if (OldClass != nullptr && NewBlueprint != nullptr && NewBlueprint->GeneratedClass != nullptr)
 			{
+				UClass* ClassToReplaceWith = NewBlueprint->GeneratedClass;
+			
 				TArray<UObject*>& OldClassArray = Storage.AddDefaulted_GetRef();
 				OldClassArray.Add(OldClass);
 
