@@ -354,7 +354,8 @@ FText SObjectDetailsView::GetSelectedObjectDetailedToolTip() const
 	if (SelectedObjectNode.IsValid())
 	{
 		TUtf8StringBuilder<1024> Str;
-		Str.Append(SelectedObjectNode->GetObjectName());
+		const FString DisplayName = SelectedObjectNode->GetDisplayName().ToString();
+		Str.Append(*DisplayName);
 		Str.Append("\nId: ");
 		Str.Appendf("%u", SelectedObjectNode->GetObjectId());
 		if (TSharedPtr<FObjectNode> ClassNode = SelectedObjectNode->GetClass())
@@ -365,7 +366,8 @@ FText SObjectDetailsView::GetSelectedObjectDetailedToolTip() const
 		if (TSharedPtr<FObjectNode> OuterNode = SelectedObjectNode->GetOuter())
 		{
 			Str.Append("\nOuter: ");
-			Str.Append(OuterNode->GetObjectName());
+			const FString OuterDisplayName = OuterNode->GetDisplayName().ToString();
+			Str.Append(*OuterDisplayName);
 		}
 		if (SelectedObjectNode->GetSystemMemorySize() > 0)
 		{
@@ -403,7 +405,7 @@ FText SObjectDetailsView::GetTitleText() const
 {
 	if (SelectedObjectNode.IsValid())
 	{
-		return FText::FromString(SelectedObjectNode->GetObjectName());
+		return SelectedObjectNode->GetDisplayName();
 	}
 
 	if (SelectedNodes.Num() > 0)
@@ -422,6 +424,10 @@ FText SObjectDetailsView::GetTitleToolTipText() const
 {
 	if (SelectedObjectNode.IsValid())
 	{
+		if (SelectedObjectNode->IsIdentityMasked())
+		{
+			return LOCTEXT("MaskedObjectTooltip", "This object is internal to Fortnite.");
+		}
 		return FText::FromString(SelectedObjectNode->GetObjectPath());
 	}
 

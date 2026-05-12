@@ -52,6 +52,7 @@ struct FObjectInfo
 
 	uint64 PackageId = 0;
 	const TCHAR* PackagePath = nullptr;
+	const TCHAR* SourcePackageName = nullptr; // Editor source package name; set when it differs from the runtime Name (e.g. streamed/instanced level packages)
 };
 
 struct FObjectReferenceInfo

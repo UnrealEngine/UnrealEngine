@@ -99,7 +99,7 @@ void FObjectGroupingByObjectName::GroupNodes(
 
 		if (ObjEndIndex - ObjIndex > 1)
 		{
-			const FText DisplayName = FText::FromString(ObjNode->GetObjectName());
+			const FText DisplayName = ObjNode->GetDisplayName();
 			auto ObjectGroupNode = MakeShared<FCustomTableTreeNode>(ObjNode->GetParentTable(), DisplayName);
 			ObjectGroupNode->SetColor(FBaseTreeNode::GetDefaultIconColor(false));
 			ObjectGroupNode->SetIconColor(FBaseTreeNode::GetDefaultIconColor(true));

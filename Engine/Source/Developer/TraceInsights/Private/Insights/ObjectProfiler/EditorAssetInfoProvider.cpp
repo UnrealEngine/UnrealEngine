@@ -31,6 +31,7 @@ extern UNREALED_API class UEditorEngine* GEditor;
 // TraceInsights
 
 #include "Insights/ObjectProfiler/Common/ObjectToActorResolver.h"
+#include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 
@@ -215,7 +216,6 @@ bool FEditorAssetInfoProvider::GetAssetData(const FObjectNode& InObjectNode, FAs
 		return false;
 	}
 	FString PathStr = InObjectNode.GetObjectPath();
-	RemapPath(PathStr);
 	FSoftObjectPath SoftObjectPath(PathStr);
 	OutAsset = AssetRegistryModule.Get().GetAssetByObjectPath(SoftObjectPath, false, false);
 	TSharedPtr<FObjectNode> ClassNode = InObjectNode.GetClass();
@@ -314,6 +314,34 @@ TMap<FName, TSet<FActorInfo>> FEditorAssetInfoProvider::MatchNamesToActors(const
 	TMap<FName, TSet<FActorInfo>> ActorMap;
 	FBuildPackageDependencyMapBuilder Builder(GEditor->GetEditorWorldContext().World(), PackageNames);
 	return Builder.Execute();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FEditorAssetInfoProvider::ConvertRuntimePathToEditorPath(FString& ObjectPath) const
+{
+	//
+	// Logic taken from ULiveEditObjectSubsystemState::ConvertRuntimePathToEditorPath
+	// Try to convert from /.../WorldName/_Generated_/MainGrid_L0_X0_Y0_DL0.WorldName:PersistentLevel.ActorName
+	//                  to /.../WorldName.WorldName:PersistentLevel.ActorName
+	//
+	// This can only be done optimistically by analyzing the path to see if it's a generated package and perform some string
+	// magic to extract the world name and reconstruct the editor path, assuming that the world's package always has the same
+	// name as the world object (which is enforced in UWorld::PostLoad())
+	//
+	const FStringView PathView = ObjectPath;
+	if (int32 GeneratedPos = PathView.Find(TEXTVIEW("/_Generated_/"), 0); GeneratedPos != INDEX_NONE)
+	{
+		if (int32 NextDotPos = PathView.Find(TEXTVIEW("."), GeneratedPos); NextDotPos != INDEX_NONE)
+		{
+			if (int32 NextColonPos = PathView.Find(TEXTVIEW(":"), NextDotPos); NextColonPos != INDEX_NONE)
+			{
+				ObjectPath.RemoveAt(GeneratedPos, NextDotPos - GeneratedPos);
+			}
+		}
+	}
+
+	RemapObjectPluginPath(ObjectPath);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

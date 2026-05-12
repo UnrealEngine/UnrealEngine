@@ -143,7 +143,7 @@ TSharedPtr<FObjectNode> FObjectGroupingByOuter::AddObject(FObjectNode& ObjNode) 
 
 TSharedPtr<FCustomTableTreeNode> FObjectGroupingByOuter::CreateObjectGroupNode(FObjectNode& ObjNode) const
 {
-	const FText DisplayName = FText::FromString(ObjNode.GetObjectName());
+	const FText DisplayName = ObjNode.GetDisplayName();
 	auto ObjectGroupNode = MakeShared<FCustomTableTreeNode>(ObjNode.GetParentTable(), DisplayName);
 	ObjectGroupNode->SetColor(FLinearColor(0.9f, 0.9f, 1.0f, 1.0f));
 	return ObjectGroupNode;

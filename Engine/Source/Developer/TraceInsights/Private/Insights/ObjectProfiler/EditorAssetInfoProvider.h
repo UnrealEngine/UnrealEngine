@@ -72,10 +72,12 @@ public:
 
 protected:
 	/**
-	 * Optional hook for subclasses to translate cooked-runtime paths captured in trace data
-	 * into editor-resolvable paths before AssetRegistry lookup. Default implementation is a no-op.
+	 * Attempts to remap a path using the editor plugin mappings. Default implementation is a no-op.
+	 * Returns true if the path was modified.
 	 */
-	virtual void RemapPath(FString& InOutPath) const {}
+	virtual bool RemapObjectPluginPath(FString& InOutPath) const { return false; }
+
+	UE_API virtual void ConvertRuntimePathToEditorPath(FString& ObjectPath) const override;
 
 private:
 	FAssetRegistryModule& AssetRegistryModule;

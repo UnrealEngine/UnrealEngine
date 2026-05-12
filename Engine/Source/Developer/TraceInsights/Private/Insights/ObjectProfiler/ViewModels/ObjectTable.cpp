@@ -31,6 +31,7 @@ const FName FObjectTableColumns::PackageIdColumnId("PackageId");
 
 const FName FObjectTableColumns::PackageUniqueIdColumnId("PackageUniqueId");
 const FName FObjectTableColumns::PackagePathColumnId("PackagePath");
+const FName FObjectTableColumns::SourcePackageNameColumnId("SourcePackageName");
 
 const FName FObjectTableColumns::ObjectFlagsColumnId("ObjectFlags");
 
@@ -713,6 +714,60 @@ void FObjectTable::AddDefaultColumns()
 					if (PackageNode.GetPath())
 					{
 						return FTableCellValue(PackageNode.GetPath());
+					}
+				}
+				return TOptional<FTableCellValue>();
+			}
+		};
+		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FValueGetter>();
+		Column.SetValueGetter(Getter);
+
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FCStringValueFormatterAsText>();
+		Column.SetValueFormatter(Formatter);
+
+		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByCStringValue>(ColumnRef);
+		Column.SetValueSorter(Sorter);
+
+		Column.SetAggregation(ETableColumnAggregation::SameValue);
+
+		AddColumn(ColumnRef);
+	}
+	//////////////////////////////////////////////////
+	// Source Package Name Column
+	if (!bIsSimplifiedMode)
+	{
+		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::SourcePackageNameColumnId);
+		FTableColumn& Column = *ColumnRef;
+
+		Column.SetIndex(ColumnIndex++);
+
+		Column.SetShortName(LOCTEXT("SourcePackageNameColumnName", "Source Pkg"));
+		Column.SetTitleName(LOCTEXT("SourcePackageNameColumnTitle", "Source Package Name"));
+		Column.SetDescription(LOCTEXT("SourcePackageNameColumnDesc", "The editor source package name; differs from the object path for streamed/instanced level packages"));
+
+		Column.SetFlags(ETableColumnFlags::CanBeHidden |
+						ETableColumnFlags::CanBeFiltered);
+
+		Column.SetHorizontalAlignment(HAlign_Left);
+		Column.SetInitialWidth(200.0f);
+
+		Column.SetDataType(ETableCellDataType::CString);
+
+		class FValueGetter : public FAggregatedValueGetter
+		{
+		public:
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
+			{
+				if (Node.Is<FPackageObjectNode>())
+				{
+					const FPackageObjectNode& PackageNode = Node.As<FPackageObjectNode>();
+					if (PackageNode.IsIdentityMasked())
+					{
+						return FTableCellValue(TEXT(""));
+					}
+					if (PackageNode.GetSourcePackageName())
+					{
+						return FTableCellValue(PackageNode.GetSourcePackageName());
 					}
 				}
 				return TOptional<FTableCellValue>();

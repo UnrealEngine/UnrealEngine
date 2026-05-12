@@ -83,6 +83,10 @@ public:
 
 	virtual bool BrowseToAsset(const FAssetInfoNode& InAssetInfo) const { return false; }
 	virtual bool BrowseToActor(const FAssetInfoNode& InAssetInfo) const { return false; }
+
+	virtual void ConvertRuntimePathToEditorPath(FString& ObjectPath) const {}
+
+	virtual bool ShouldMaskAssetIdentity(const FAssetData& MatchedAsset) const { return false; }
 };
 
 } // namespace UE::Insights::ObjectProfiler
