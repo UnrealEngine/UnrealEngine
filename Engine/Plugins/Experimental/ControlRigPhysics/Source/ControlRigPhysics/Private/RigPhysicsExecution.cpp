@@ -224,7 +224,7 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 				// case, we can make a kinematic body for it (flagged as a helper body) so that
 				// we're able to form joints and controls between it and bodies that are in BonesToUse.
 
-				// Danny TODO this nested O(N) search is not ideal
+				// TODO this nested O(N) search is not ideal
 				for (const TObjectPtr<UPhysicsConstraintTemplate>& ConstraintTemplate : PhysicsAsset->ConstraintSetup)
 				{
 					if (!ConstraintTemplate)
@@ -425,7 +425,7 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 
 	// Now bodies are created we can handle no-collision
 	//
-	// Danny TODO Note that this is a loop over the whole collision table in the physics asset -
+	// TODO Note that this is a loop over the whole collision table in the physics asset -
 	// even if we are just pulling out a small number of bones from it. It could potentially be
 	// quite expensive, especially as once we have a pair of bones, we need to iterate further to
 	// decide whether to keep the pair (especially as we don't want to make duplicates).
@@ -455,7 +455,7 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 						// won't exist yet. We don't try to register the no-collision no - we wait
 						// until the second (etc) limbs are created.
 						//
-						// Danny TODO We could skip a lot of these checks/loops if we're creating
+						// TODO We could skip a lot of these checks/loops if we're creating
 						// from the whole physics asset - i.e. it might be worth having an
 						// alternative path for that.
 						FRigComponentKey BodyComponentKey1 = FindPhysicsBodyComponentWithSolver(

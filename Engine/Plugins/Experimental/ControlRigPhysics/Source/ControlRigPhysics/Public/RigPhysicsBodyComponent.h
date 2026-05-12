@@ -72,7 +72,7 @@ public:
 
 	static FName GetDefaultName() { return TEXT("PhysicsBody"); }
 
-	// Danny TODO Should any/all of these (a) be UPROPERTYs, and thus visible (b) result in a call
+	// TODO Should any/all of these (a) be UPROPERTYs, and thus visible (b) result in a call
 	// to Hierarchy.Notify(...) when modified?
 
 	// Forces (etc) that should be applied and then cleared at the next solver step.

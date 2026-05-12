@@ -42,7 +42,7 @@ void FRigPhysicsSolver::InitSimulationSpace(
 }
 
 //======================================================================================================================
-// Danny TODO We need support for double precision Perlin inputs - for now duplicate.
+// TODO We need support for double precision Perlin inputs - for now duplicate.
 namespace FPerlinHelpers
 {
 	// random permutation of 256 numbers, repeated 2x
@@ -137,7 +137,7 @@ FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpace
 
 	if (SolverSettings.SimulationSpace == ERigPhysicsSimulationSpace::World)
 	{
-		// Danny TODO This is probably redundant unless we support runtime switching of the space
+		// TODO This is probably redundant unless we support runtime switching of the space
 		InitSimulationSpace(SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
 		SimulationSpaceData.LinearVelocity = SpaceMotion.Drag.ExternalLinearVelocity;
 		SimulationSpaceData.AngularVelocity = FMath::DegreesToRadians(SpaceMotion.Drag.ExternalAngularVelocity);
@@ -294,9 +294,9 @@ FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpace
 		}
 	}
 
-	// Transform world-space motion into simulation space Danny TODO note that this matches the code
+	// Transform world-space motion into simulation space TODO note that this matches the code
 	// in RBAN, and is doing what the interface requires (i.e. movement of the space in the space of
-	// the space!). Danny TODO note that we don't currently support scaling
+	// the space!). TODO note that we don't currently support scaling
 	SimulationSpaceData.LinearVelocity =
 		SimulationSpaceState.SimulationSpaceTM.InverseTransformVectorNoScale(SimulationSpaceData.LinearVelocity);
 	SimulationSpaceData.AngularVelocity =
