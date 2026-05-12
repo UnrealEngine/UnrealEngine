@@ -218,6 +218,16 @@ public:
 	virtual FString GetArtifactName() const = 0;
 
 	/**
+	 * Multiprocess cooks consist of a CookDirector that owns the cook output directory and CookWorkers that cook
+	 * individual packages at the CookDirector's instruction. CookArtifacts that only interact with files in the cook
+	 * output directory only need to exist on the CookDirector. Therefore, by default, creation of CookArtifacts on
+	 * CookWorkers is suppressed. But CookWorkers that override AppendPackageMetadata need to exist on CooKWorkers to
+	 * have their AppendPackageMetadata function called for packages cooked on CookWorkers. CookWorkers that override
+	 * AppendPackageMetadata should override RegisterOnCookWorker to return true.
+	 */
+	virtual bool RegisterOnCookWorker() const { return false; }
+
+	/**
 	 * Construct a container of config settings from the current executable, config, and global assets.
 	 * If non-empty, it will be passed to CompareSettings each time the cook can cook incrementally,
 	 * and will be saved to disk in the Metadata folder. If the FConfigFile is empty, it will not be saved,
@@ -267,8 +277,9 @@ public:
 	}
 
 	/**
-	 * Called once per cooked package. Contribute per-package metadata by calling
-	 * Context.SetAttachment 
+	 * Called once per cooked package. Contribute per-package metadata by calling Context.SetAttachment. If your
+	 * artifact overrides this functions, to support Multiprocess cooks, also override RegisterOnCookWorker to return
+	 * true.
 	 */
 	virtual void AppendPackageMetadata(Artifact::FAppendPackageMetaDataContext& Context)
 	{

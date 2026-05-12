@@ -2,9 +2,12 @@
 
 #include "Cooker/GlobalCookArtifact.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Engine/DataAsset.h"
 #include "Containers/Set.h"
 #include "Cooker/CookArtifactReader.h"
 #include "Cooker/CookPlatformManager.h"
@@ -21,6 +24,7 @@
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/ICookInfo.h"
 #include "UObject/NameTypes.h"
 
 namespace UE::Cook
@@ -310,6 +314,41 @@ void FGlobalCookArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplog
 	Writer.EndArray();
 	Writer.EndObject();
 	Context.AppendOp(TEXT("Cook.StartupPackages"), Writer.Save().AsObject());
+}
+
+void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
+{
+	if (!Context.Package)
+	{
+		return;
+	}
+
+	static const FName MetadataKey = TEXT("meta.cook.package");
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.GetRegistry();
+
+	TArray<FAssetData> Assets;
+	AssetRegistry.GetAssetsByPackageName(Context.Package->GetFName(), Assets);
+	if (Assets.Num() > 0)
+	{
+		FCbWriter Writer;
+		Writer.BeginObject();
+
+		const FString ClassPath = Assets[0].AssetClassPath.ToString();
+		if (!ClassPath.IsEmpty())
+		{
+			Writer << "class" << ClassPath;
+		}
+		UClass* Class = FindObject<UClass>(nullptr, *ClassPath);
+		if (Class && Class->GetDefaultObject()->IsA(UPrimaryDataAsset::StaticClass()))
+		{
+			Writer << "isprimaryasset" << true;
+		}
+
+		Writer.EndObject();
+		Context.SetAttachment(MetadataKey, Writer.Save().AsObject(), UE::Cook::Artifact::Inline);
+	}
 }
 
 } // namespace UE::Cook
