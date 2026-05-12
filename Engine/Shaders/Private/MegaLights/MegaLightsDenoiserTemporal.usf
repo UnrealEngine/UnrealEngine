@@ -129,7 +129,7 @@ void GetNeighborhood(
 {
 	half2 WeightSum = half2(1.0, 1.0);
 	LIGHTING_TYPE SampleSum = CenterSample;
-	LIGHTING_TYPE SampleSqSum = CenterSample * CenterSample;
+	LIGHTING_TYPE DeltaSqSum = (LIGHTING_TYPE)0;
 
 	const int KernelSize = 2;
 	for (int NeighborOffsetY = -KernelSize; NeighborOffsetY <= KernelSize; ++NeighborOffsetY)
@@ -147,16 +147,17 @@ void GetNeighborhood(
 				PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[SharedCoord.y][SharedCoord.x];
 				LIGHTING_TYPE NeighborSample = UnpackDiffuseAndSpecular(PackedLighting);
 
+				LIGHTING_TYPE Delta = NeighborSample - CenterSample;
 				SampleSum += NeighborSample;
-				SampleSqSum += NeighborSample * NeighborSample;
+				DeltaSqSum += Delta * Delta;
 				WeightSum += UnpackDiffuseAndSpecularWeight(PackedLighting);
 			}
 		}
 	}
 
 	LIGHTING_TYPE M1 = dpv_scale(SampleSum, rcp(WeightSum));
-	LIGHTING_TYPE M2 = dpv_scale(SampleSqSum, rcp(WeightSum));
-	LIGHTING_TYPE Variance = M2 - M1 * M1;
+	LIGHTING_TYPE DeltaMean = M1 - CenterSample;
+	LIGHTING_TYPE Variance = dpv_scale(DeltaSqSum, rcp(WeightSum)) - DeltaMean * DeltaMean;
 	Variance = dpv_interleave_registers(max(dpv_lo(Variance), half(0.0)), max(dpv_hi(Variance), half(0.0)));
 	LIGHTING_TYPE StdDev = sqrt(Variance);
 
@@ -213,8 +214,12 @@ void DenoiserTemporalCS(
 				half4 DiffuseW = select(IsLightingValid(DiffuseSample), half4(LumenRGBToYCoCg(DiffuseSample / LIGHTING_EXTRA_EXPOSURE), 1.0), 0.0);
 				half4 SpecularW = select(IsLightingValid(SpecularSample), half4(LumenRGBToYCoCg(SpecularSample / LIGHTING_EXTRA_EXPOSURE), 1.0), 0.0);
 
-				// Remove outliers
-				SpecularW = select(SpecularW.x < sqrt(half(MaxHalfFloat)), SpecularW, 0.0);
+				// Clamp outlier specular to prevent half overflow.
+				half SafeSpecularY = sqrt(half(MaxHalfFloat));
+				if (SpecularW.x >= SafeSpecularY)
+				{
+					SpecularW.xyz *= SafeSpecularY / SpecularW.x;
+				}
 
 				ResolvedYCoCg = dpv_interleave_registers(DiffuseW.xyz, SpecularW.xyz);
 				Weight = half2(DiffuseW.w, SpecularW.w);
