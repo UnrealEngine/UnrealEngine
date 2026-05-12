@@ -457,11 +457,15 @@ void FLiveLinkHubApplication::RegisterFileMenu(UToolMenu* Menu)
 			FText::GetEmpty()
 		);
 	
+	// Explicitly bind LLHub's command list so these entries resolve correctly even when a sub-editor
+	// (e.g. Media Profile) is focused and its own command list is in the active menu context.
+	const TSharedPtr<const FUICommandList> HubCommands = FLiveLinkHub::Get()->GetCommandList();
+
 	FToolMenuSection& FileAssetSection = FileMenu->AddSection("FileOpen", LOCTEXT("FileOpenHeading", "Open"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
 
 	{
-		FileAssetSection.AddMenuEntry(FLiveLinkHubCommands::Get().NewConfig);
-		FileAssetSection.AddMenuEntry(FLiveLinkHubCommands::Get().OpenConfig);
+		FileAssetSection.AddMenuEntryWithCommandList(FLiveLinkHubCommands::Get().NewConfig, HubCommands);
+		FileAssetSection.AddMenuEntryWithCommandList(FLiveLinkHubCommands::Get().OpenConfig, HubCommands);
 		FileAssetSection.AddSubMenu("RecentConfigs", LOCTEXT("RecentConfigsSubmenu", "Open Recent Configs"), LOCTEXT("RestoreConfigToolTip", "Restore a config that was auto-saved."),
 			FNewToolMenuChoice
 			(
@@ -520,8 +524,8 @@ void FLiveLinkHubApplication::RegisterFileMenu(UToolMenu* Menu)
 
 	FToolMenuSection& OpenAssetSection = FileMenu->AddSection("FileSave", LOCTEXT("FileSaveHeading", "Save"), FToolMenuInsert("FileOpen", EToolMenuInsertType::After));
 	{
-		OpenAssetSection.AddMenuEntry(FLiveLinkHubCommands::Get().SaveConfig);
-		OpenAssetSection.AddMenuEntry(FLiveLinkHubCommands::Get().SaveConfigAs);
+		OpenAssetSection.AddMenuEntryWithCommandList(FLiveLinkHubCommands::Get().SaveConfig, HubCommands);
+		OpenAssetSection.AddMenuEntryWithCommandList(FLiveLinkHubCommands::Get().SaveConfigAs, HubCommands);
 	}
 }
 
