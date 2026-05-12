@@ -3298,8 +3298,8 @@ private:
 	TOptional<int32> SimProxyCachedLastInputFrame;
 
 	// Properties for dynamic scaling of buffered inputs
-	float InputBufferAverageMs = 90.0;
-	float InputBufferTargetSizeMs = 90.0;
+	float InputBufferAverageMs = 33.3f;
+	float InputBufferTargetSizeMs = 33.3f;
 	float InputBufferDynamicMinSizeMs = 0.0f;
 
 	// Simulation Decay properties
