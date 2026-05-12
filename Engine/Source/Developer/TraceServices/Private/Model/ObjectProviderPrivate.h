@@ -40,11 +40,21 @@ public:
 	virtual double GetStartTime() const override { return StartTime; }
 	virtual double GetEndTime() const override { return EndTime; }
 
-	virtual uint32 GetNumObjects() const override { return uint32(Objects.Num()); }
+	virtual uint32 GetObjectArrayNum() const override { return uint32(Objects.Num()); }
+	virtual uint32 GetObjectCount() const override { return ObjectCount; }
 	virtual uint32 GetNumReferences() const override { return uint32(References.Num()); }
 
 	virtual bool HasTotalMemorySizes() const override { return bHasTotalMemorySizes; }
 	virtual void EnableTotalMemorySizes() override { bHasTotalMemorySizes = true; }
+
+	virtual uint32 GetTracedObjectArrayNum() const override { return TracedObjectArrayNum; }
+	virtual void SetTracedObjectArrayNum(uint32 Count) override { TracedObjectArrayNum = Count; }
+
+	virtual uint32 GetTracedObjectArrayNumMinusAvailable() const override { return TracedObjectArrayNumMinusAvailable; }
+	virtual void SetTracedObjectArrayNumMinusAvailable(uint32 Count) override { TracedObjectArrayNumMinusAvailable = Count; }
+
+	virtual uint32 GetTracedObjectArrayNumPermanent() const override { return TracedObjectArrayNumPermanent; }
+	virtual void SetTracedObjectArrayNumPermanent(uint32 Count) override { TracedObjectArrayNumPermanent = Count; }
 
 	virtual const FObjectInfo* GetObject(uint32 ObjectId) const override
 	{
@@ -80,6 +90,10 @@ private:
 	double StartTime = 0.0;
 	double EndTime = 0.0;
 	bool bHasTotalMemorySizes = false;
+	uint32 TracedObjectArrayNum = 0;
+	uint32 TracedObjectArrayNumMinusAvailable = 0;
+	uint32 TracedObjectArrayNumPermanent = 0;
+	uint32 ObjectCount = 0;
 	TArray<FObjectInfo> Objects;
 	TArray<FObjectReferenceInfo> References;
 };

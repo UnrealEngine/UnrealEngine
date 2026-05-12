@@ -69,8 +69,12 @@ public:
 	virtual double GetStartTime() const = 0;
 	virtual double GetEndTime() const = 0;
 	virtual const FObjectInfo* GetObject(uint32 Id) const = 0;
-	virtual uint32 GetNumObjects() const = 0;
+	virtual uint32 GetObjectArrayNum() const = 0;
+	virtual uint32 GetObjectCount() const = 0;
 	virtual uint32 GetNumReferences() const = 0;
+	virtual uint32 GetTracedObjectArrayNum() const = 0;
+	virtual uint32 GetTracedObjectArrayNumMinusAvailable() const = 0;
+	virtual uint32 GetTracedObjectArrayNumPermanent() const = 0;
 	virtual bool HasTotalMemorySizes() const = 0;
 	virtual TConstArrayView<FObjectInfo> GetObjectsArray() const = 0;
 	virtual TConstArrayView<FObjectReferenceInfo> GetReferencesArray() const = 0;
@@ -84,6 +88,9 @@ public:
 
 	virtual FObjectInfo* GetEditableObject(uint32 ObjectId) = 0;
 	virtual void EnableTotalMemorySizes() = 0;
+	virtual void SetTracedObjectArrayNum(uint32 Count) = 0;
+	virtual void SetTracedObjectArrayNumMinusAvailable(uint32 Count) = 0;
+	virtual void SetTracedObjectArrayNumPermanent(uint32 Count) = 0;
 };
 
 class IObjectProvider : public IProvider
