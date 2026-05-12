@@ -944,8 +944,8 @@ void AddAmbientOcclusionPass(
 		const FVector2f ViewportMin(DownsampledAO.ViewRect.Min.X, DownsampledAO.ViewRect.Min.Y);
 		const FVector2f ViewportMax(DownsampledAO.ViewRect.Max.X, DownsampledAO.ViewRect.Max.Y);
 
-		SharedParameters.SSAO_DownsampledAOUVViewportMin = ViewportMin * SharedParameters.SSAO_DownsampledAOInverseSize;
-		SharedParameters.SSAO_DownsampledAOUVViewportMax = ViewportMax * SharedParameters.SSAO_DownsampledAOInverseSize;
+		SharedParameters.SSAO_DownsampledAOUVViewportMin = (ViewportMin + 0.5f) * SharedParameters.SSAO_DownsampledAOInverseSize;
+		SharedParameters.SSAO_DownsampledAOUVViewportMax = (ViewportMax - 0.5f) * SharedParameters.SSAO_DownsampledAOInverseSize;
 	}
 	else
 	{
