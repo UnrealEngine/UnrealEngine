@@ -70,7 +70,7 @@ FPCGContext* FPCGWriteElement::CreateContext()
 bool FPCGWriteElement::PrepareDataInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mega Mesh writing is not supported at runtime.");
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mesh Partition writing is not supported at runtime.");
 	return true;
 #else // WITH_EDITOR
 
@@ -105,7 +105,7 @@ bool FPCGWriteElement::PrepareDataInternal(FPCGContext* InContext) const
 
 	if (!MegaMeshToUse)
 	{
-		PCGLog::LogErrorOnGraph(LOCTEXT("NoAffectedMegaMesh", "Could not find a MegaMesh to target."), Context);
+		PCGLog::LogErrorOnGraph(LOCTEXT("NoAffectedMegaMesh", "Could not find a MeshPartition to target."), Context);
 		return true;
 	}
 
@@ -134,7 +134,7 @@ bool FPCGWriteElement::PrepareDataInternal(FPCGContext* InContext) const
 bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mega Mesh writing is not supported at runtime.");
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mesh Partition writing is not supported at runtime.");
 	return true;
 #else // WITH_EDITOR
 

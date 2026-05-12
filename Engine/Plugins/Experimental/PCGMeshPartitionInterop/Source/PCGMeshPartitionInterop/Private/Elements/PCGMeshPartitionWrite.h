@@ -27,9 +27,9 @@ public:
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("MegaMeshWrite")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMegaMeshWrite", "NodeTitle", "MegaMesh Write"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGMegaMeshWrite", "NodeTooltip", 
-		"Edits vertices in the megamesh by spawning a modifier that takes vertices at specified positions and moves them. The source "
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMegaMeshWrite", "NodeTitle", "MeshPartition Write"); }
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGMegaMeshWrite", "NodeTooltip",
+		"Edits vertices in the mesh partition by spawning a modifier that takes vertices at specified positions and moves them. The source "
 		"positions and destination positions are specified either by attributes or positions of the passed-in points. Can also "
 		"optionally write weight channel values to vertices, where the channel name should match a float attribute."); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Generic; }

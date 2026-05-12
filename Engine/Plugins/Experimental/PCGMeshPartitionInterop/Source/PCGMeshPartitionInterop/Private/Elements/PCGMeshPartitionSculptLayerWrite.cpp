@@ -237,7 +237,7 @@ TArray<FPCGPinProperties> UPCGSculptLayerWriteSettings::InputPinProperties() con
 
 	FPCGPinProperties& MegaMeshSpatialPin = PinProperties.Emplace_GetRef(PCGMegaMeshSculptLayerWriteLocals::MegaMeshSpatialLabel, 
 		EPCGDataType::Spatial, /*bInAllowMultipleConnections=*/ false, /*bAllowMultipleData=*/ false,
-		LOCTEXT("MegaMeshSpatialTooltip", "Spatial data for the megamesh being modified."));
+		LOCTEXT("MegaMeshSpatialTooltip", "Spatial data for the mesh partition being modified."));
 	MegaMeshSpatialPin.SetRequiredPin();
 
 	FPCGPinProperties& BoundsPin = PinProperties.Emplace_GetRef(BoundingShapeLabel, EPCGDataType::Spatial,
@@ -271,7 +271,7 @@ FPCGContext* FPCGSculptLayerWriteElement::CreateContext()
 bool FPCGSculptLayerWriteElement::PrepareDataInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mega Mesh writing is not supported at runtime.");
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mesh Partition writing is not supported at runtime.");
 	return true;
 #else // WITH_EDITOR
 
@@ -304,7 +304,7 @@ bool FPCGSculptLayerWriteElement::PrepareDataInternal(FPCGContext* InContext) co
 		Cast<MeshPartition::UPCGMeshPartitionData>(MegaMeshSpatialInputs[0].Data) : nullptr;
 	if (!MegaMeshSpatialData)
 	{
-		PCGLog::LogErrorOnGraph(LOCTEXT("NoMegaMeshData", "FPCGSculptLayerWriteElement requires spatial data from a MegaMesh "
+		PCGLog::LogErrorOnGraph(LOCTEXT("NoMegaMeshData", "FPCGSculptLayerWriteElement requires spatial data from a MeshPartition "
 			"query node to build its internal mesh."), Context);
 		return true;
 	}
@@ -321,8 +321,8 @@ bool FPCGSculptLayerWriteElement::PrepareDataInternal(FPCGContext* InContext) co
 		AMeshPartition* SectionMegaMesh = SectionData.MegaMeshActor.Get();
 		if (MegaMeshToUse && MegaMeshToUse != SectionMegaMesh)
 		{
-			PCGLog::LogWarningOnGraph(LOCTEXT("MultipleMegaMeshes", "Spatial data contains data from more than one MegaMesh actor, but "
-				"only one MegaMesh will be targeted."), Context);
+			PCGLog::LogWarningOnGraph(LOCTEXT("MultipleMegaMeshes", "Spatial data contains data from more than one MeshPartition actor, but "
+				"only one MeshPartition will be targeted."), Context);
 			break;
 		}
 		MegaMeshToUse = SectionMegaMesh;
@@ -359,7 +359,7 @@ bool FPCGSculptLayerWriteElement::PrepareDataInternal(FPCGContext* InContext) co
 bool FPCGSculptLayerWriteElement::ExecuteInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mega Mesh writing is not supported at runtime.");
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mesh Partition writing is not supported at runtime.");
 	return true;
 #else // WITH_EDITOR
 
