@@ -17,8 +17,12 @@
 #include "MuT/NodeSkeletalMeshSwitch.h"
 #include "MuT/NodeSkeletalMeshVariation.h"
 #include <MuCOE/Nodes/CONodeSkeletalMeshVariation.h>
+
+#include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
+#include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
@@ -197,7 +201,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	Ptr<NodeSkeletalMeshSwitch> GenerateMutableSkeletalMeshSwitch(UCONodeSwitch& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	Ptr<NodeSkeletalMeshSwitch> GenerateMutableSourceSkeletalMeshSwitch(UCONodeSwitch& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshSwitch> Result = new NodeSkeletalMeshSwitch();
 
@@ -262,7 +266,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	Ptr<NodeSkeletalMeshVariation> GenerateMutableSkeletalMeshVariation(const UCONodeSkeletalMeshVariation& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	Ptr<NodeSkeletalMeshVariation> GenerateMutableSourceSkeletalMeshVariation(const UCONodeSkeletalMeshVariation& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshVariation> Result = new UE::Mutable::Private::NodeSkeletalMeshVariation();
 
@@ -305,6 +309,16 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
+	
+	Ptr<NodeSkeletalMeshConvert> GenerateMutableSourceSkeletalMeshParameter(const UCustomizableObjectNodeSkeletalMeshParameter& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshConvert> SkeletalMeshConvertNode = new NodeSkeletalMeshConvert();
+
+		SkeletalMeshConvertNode->SkeletalMesh = GenerateMutableSourceSkeletalMeshObjectParameter(Node, GenerationContext);
+		
+		return SkeletalMeshConvertNode;
+	}
+	
 
 	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
@@ -350,11 +364,15 @@ namespace UE::Mutable::Private
 		}
 		else if (UCONodeSwitch* SkeletalMeshSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh))
 		{
-			Result = GenerateMutableSkeletalMeshSwitch(*SkeletalMeshSwitchNode, GenerationContext, Options);
+			Result = GenerateMutableSourceSkeletalMeshSwitch(*SkeletalMeshSwitchNode, GenerationContext, Options);
 		}
 		else if (UCONodeSkeletalMeshVariation* SkeletalMeshVariationNode = Cast<UCONodeSkeletalMeshVariation>(Node))
 		{
-			Result = GenerateMutableSkeletalMeshVariation(*SkeletalMeshVariationNode, GenerationContext, Options);
+			Result = GenerateMutableSourceSkeletalMeshVariation(*SkeletalMeshVariationNode, GenerationContext, Options);
+		}
+		else if (UCustomizableObjectNodeSkeletalMeshParameter* SkeletalMeshParameterNode = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshParameter(*SkeletalMeshParameterNode, GenerationContext, Options);
 		}
 		else
 		{
