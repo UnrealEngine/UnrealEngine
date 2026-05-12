@@ -30,12 +30,15 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-static int32 AVFMediaForceDecodeBGRA = 0;
+static int32 AVFMediaForceDecodeBGRA = 1;
 FAutoConsoleVariableRef CVarAVFMediaForceDecodeBGRA(
 	TEXT("m.avf.ForceDecodeBGRA"),
 	AVFMediaForceDecodeBGRA,
-	TEXT("Change between YUV decode and convert to BGRA in UE Shader (Keeps everything on the GPU) or always force Apple framework to perform the decode to BRGA (potential performance penalty).\n")
-	TEXT("0: Auto Detect YUV (Default) and decode to BGRA in UE Shader, 1: Force AV Framework to decode to BGRA"),
+	TEXT("Selects how H.264 file playback is decoded on Apple platforms. Other codecs and live capture\n")
+	TEXT("always decode to BGRA regardless of this setting.\n")
+	TEXT("1: Decode directly to BGRA via AVFoundation (Default). Produces a CPU-readable buffer.\n")
+	TEXT("0: Decode to NV12 and convert to BGRA in a UE shader. Saves a small amount of memory bandwidth\n")
+	TEXT("   at the cost of an extra GPU pass."),
 	ECVF_ReadOnly);
 
 /* FAVPlayerItemLegibleOutputPushDelegate

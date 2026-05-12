@@ -293,7 +293,7 @@ void FAvfMediaVideoSampler::ProcessFrame(CVPixelBufferRef Frame, FTimespan Sampl
 	
 	if(ShaderResource.IsValid())
 	{
-		if (VideoSample->Initialize(ShaderResource, Dim, OutputDim, SampleTime, SampleDuration))
+		if (VideoSample->Initialize(ShaderResource, Dim, OutputDim, SampleTime, SampleDuration, Frame))
 		{
 			ProcessOutputSample(VideoSample);
 		}
