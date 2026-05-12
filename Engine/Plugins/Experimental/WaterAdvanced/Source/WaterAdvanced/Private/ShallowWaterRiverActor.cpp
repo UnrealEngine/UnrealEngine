@@ -61,8 +61,11 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 	ResolutionMaxAxis = 512;
 	SourceSize = 1000;
 	
-	// initialize landscape array with all landscapes
-	if (GetWorld())
+	// Initialize landscape array with all landscapes.
+	// Guard with IsInGameThread() because TActorIterator asserts game-thread access,
+	// and this constructor can run on the async loading thread. During async loading
+	// the serialized BottomContourLandscapeActors will be restored from disk anyway.
+	if (IsInGameThread() && GetWorld())
 	{
 		for (TActorIterator<ALandscape> It(GetWorld(), ALandscape::StaticClass()); It; ++It)
 		{
