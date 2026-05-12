@@ -415,7 +415,7 @@ CUTF8String CIntType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TAr
 
 CUTF8String CFloatType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
-    if (GetMin() == -INFINITY && std::isnan(GetMax()))
+    if (GetMin() == -std::numeric_limits<double>::infinity() && std::isnan(GetMax()))
     {
         return "float";
     }
@@ -423,11 +423,11 @@ CUTF8String CFloatType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, T
     CUTF8StringBuilder DestCode;
     auto AppendFloat = [&DestCode](double Value)
     {
-        if (Value == INFINITY)
+        if (Value == std::numeric_limits<double>::infinity())
         {
             DestCode.Append("Inf");
         }
-        else if (Value == -INFINITY)
+        else if (Value == -std::numeric_limits<double>::infinity())
         {
             DestCode.Append("-Inf");
         }

@@ -13,6 +13,7 @@
 #include "uLang/SourceProject/VerseVersion.h"
 
 #include <initializer_list>
+#include <limits>
 
 namespace uLang
 {
@@ -743,7 +744,7 @@ void CSemanticProgram::PopulateCoreAPI()
     _typeType = &GetOrCreateTypeType(&_falseType, &_anyType);
 
     _intType = &GetOrCreateConstrainedIntType(FIntOrNegativeInfinity::Infinity(), FIntOrPositiveInfinity::Infinity());
-    _floatType = &GetOrCreateConstrainedFloatType(-INFINITY, NAN);
+    _floatType = &GetOrCreateConstrainedFloatType(-std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN());
 
     // Create type aliases for the global types that are accessible by users.
     auto CreateGlobalTypeAlias = [&](const CTypeBase* Type, const char* NameOverride = nullptr) -> CTypeAlias*
@@ -1841,7 +1842,7 @@ void CSemanticProgram::PopulateCoreAPI()
     //
 
     {
-        const CFloatType& InfType = GetOrCreateConstrainedFloatType(INFINITY, INFINITY);
+        const CFloatType& InfType = GetOrCreateConstrainedFloatType(std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity());
         _InfDefinition = VerseModuleBuiltInPart.CreateDataDefinition(_IntrinsicSymbols._Inf, &InfType);
         _InfDefinition->_NegativeType = &InfType;
         _InfDefinition->SetAccessLevel({SAccessLevel::EKind::Public});
@@ -1849,7 +1850,7 @@ void CSemanticProgram::PopulateCoreAPI()
     }
 
     {
-        const CFloatType& NaNType = GetOrCreateConstrainedFloatType(NAN, NAN);
+        const CFloatType& NaNType = GetOrCreateConstrainedFloatType(std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN());
         _NaNDefinition = VerseModuleBuiltInPart.CreateDataDefinition(_IntrinsicSymbols._NaN, &NaNType);
         _NaNDefinition->_NegativeType = &NaNType;
         _NaNDefinition->SetAccessLevel({SAccessLevel::EKind::Public});

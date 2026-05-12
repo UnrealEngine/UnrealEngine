@@ -527,7 +527,7 @@ namespace UE::PoseSearch
 void FMotionMatchingState::Reset()
 {
 	SearchResult = FPoseSearchBlueprintResult();
-	// Set the elapsed time to INFINITY to trigger a search right away
+	// Set the elapsed time to infinity to trigger a search right away
 	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();
 }
 

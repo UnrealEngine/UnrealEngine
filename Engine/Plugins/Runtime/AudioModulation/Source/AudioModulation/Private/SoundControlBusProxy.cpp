@@ -7,6 +7,7 @@
 #include "AudioModulationSystem.h"
 #include "Engine/World.h"
 #include "SoundModulationGenerator.h"
+#include <limits>
 
 static int32 ForceClampNormalizedValuesCVar = 0;
 FAutoConsoleVariableRef CVarForceClampNormalizedValues(
@@ -85,7 +86,7 @@ namespace AudioModulation
 		check(ModSystem);
 
 		GeneratorValue = 1.0f;
-		MixValue = NAN;
+		MixValue = std::numeric_limits<float>::quiet_NaN();
 		MixFunction = MoveTemp(InSettings.MixFunction);
 
 #if !UE_BUILD_SHIPPING
@@ -162,6 +163,6 @@ namespace AudioModulation
 	void FControlBusProxy::Reset()
 	{
 		GeneratorValue = 1.0f;
-		MixValue = NAN;
+		MixValue = std::numeric_limits<float>::quiet_NaN();
 	}
 } // namespace AudioModulation

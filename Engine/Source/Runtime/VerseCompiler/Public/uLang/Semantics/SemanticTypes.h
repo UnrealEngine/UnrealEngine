@@ -19,6 +19,7 @@
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/VisitSet.h"
 #include <cmath> // isnan
+#include <limits>
 
 #define UE_API VERSECOMPILER_API
 
@@ -1498,7 +1499,7 @@ public:
     int64_t MaxRanking() const { return _MaxRanking; }
 
     bool IsInhabitable() const { return _MinRanking <= _MaxRanking; }
-    bool IsIntrinsicFloatType() const { return std::isnan(GetMax()) && GetMin() == -INFINITY; }
+    bool IsIntrinsicFloatType() const { return std::isnan(GetMax()) && GetMin() == -std::numeric_limits<double>::infinity(); }
 
     // The only reason we preserve the "original" doubles is for AsCode.
     UE_API virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override;

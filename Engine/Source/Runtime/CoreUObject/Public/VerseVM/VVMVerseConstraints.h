@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <limits>
+
 #include "VVMVerseConstraints.generated.h"
 
 USTRUCT()
@@ -23,8 +25,8 @@ struct FVerseDoubleConstraints
 
 	// See CFloatType::IsIntrinsicFloatType
 	UPROPERTY()
-	double ClampMin = -INFINITY;
+	double ClampMin = -std::numeric_limits<double>::infinity();
 
 	UPROPERTY()
-	double ClampMax = NAN;
+	double ClampMax = std::numeric_limits<double>::quiet_NaN();
 };

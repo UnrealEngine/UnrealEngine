@@ -203,7 +203,7 @@ class UParticleSystem : public UFXSystemAsset
 	 *
 	 *		In this case, when the system is [   0.0 ..   2499.9] from the camera, LOD level 0 will be used.
 	 *										 [2500.0 ..   4999.9] from the camera, LOD level 1 will be used.
-	 *										 [5000.0 .. INFINITY] from the camera, LOD level 2 will be used.
+	 *										 [5000.0 .. infinity] from the camera, LOD level 2 will be used.
 	 *
 	 */
 	UPROPERTY(EditAnywhere, editfixedsize, Category=LOD)

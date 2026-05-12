@@ -10860,8 +10860,8 @@ private:
         else if (LhsType->GetNormalType().IsA<CFloatType>())
         {
             // These are ok as bounds because we don't accept nan as a bound right now.
-            double Min = -INFINITY;
-            double Max = INFINITY;
+            double Min = -std::numeric_limits<double>::infinity();
+            double Max = std::numeric_limits<double>::infinity();
 
             auto UpdateBounds = [&](Vst::BinaryOpCompare::op Comparator, double Bound) -> TSPtr<CExpressionBase>
             {
@@ -10870,12 +10870,12 @@ private:
                 case Vst::BinaryOpCompare::op::lt:
                 {
                     // Avoid underflow, since constraints are inclusive of the range.
-                    if (Bound == -INFINITY)
+                    if (Bound == -std::numeric_limits<double>::infinity())
                     {
                         AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, "It's not possible for a float to be strictly less than negative infinity");
                         return ReplaceMapping(Where, TSRef<CExprError>::New());
                     }
-                    if (Bound == INFINITY)
+                    if (Bound == std::numeric_limits<double>::infinity())
                     {
                         Bound = std::numeric_limits<double>::max();
                     }
@@ -10883,7 +10883,7 @@ private:
                     {
                         // If Bound is DLB_MIN then this technically sets error codes but we'll get the right answer.
                         // Also we have to use -0.0 since Verse doesn't distinguish between zeros.
-                        Bound = std::nexttoward(Bound != 0.0 ? Bound : -0.0, -INFINITY);
+                        Bound = std::nexttoward(Bound != 0.0 ? Bound : -0.0, -std::numeric_limits<double>::infinity());
                     }
                     ULANG_FALLTHROUGH;
                 }
@@ -10895,12 +10895,12 @@ private:
                 case Vst::BinaryOpCompare::op::gt:
                 {
                     // Avoid overflow, since constraints are inclusive of the range.
-                    if (Bound == INFINITY)
+                    if (Bound == std::numeric_limits<double>::infinity())
                     {
                         AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, "It's not possible for a float to be strictly greater than infinity");
                         return ReplaceMapping(Where, TSRef<CExprError>::New());
                     }
-                    if (Bound == -INFINITY)
+                    if (Bound == -std::numeric_limits<double>::infinity())
                     {
                         Bound = -std::numeric_limits<double>::max();
                     }
@@ -10908,7 +10908,7 @@ private:
                     {
                         // If Bound is DLB_MIN then this technically sets error codes but we'll get the right answer.
                         // Also we have to use 0.0 since Verse doesn't distinguish between zeros.
-                        Bound = std::nexttoward(Bound != 0.0 ? Bound : 0.0, INFINITY);
+                        Bound = std::nexttoward(Bound != 0.0 ? Bound : 0.0, std::numeric_limits<double>::infinity());
                     }
                     ULANG_FALLTHROUGH;
                 }

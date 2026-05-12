@@ -63,10 +63,10 @@ protected:
 template<typename RotatorType>
 const typename FTestRotatorNetSerializerBase<RotatorType>::FFloatTriplet FTestRotatorNetSerializerBase<RotatorType>::BadValues[] =
 {
-	{-INFINITY, NAN, -NAN},
-	{-INFINITY, INFINITY, -INFINITY},
-	{NAN, NAN, NAN},
-	{-NAN, -NAN, -NAN},
+	{-std::numeric_limits<ScalarType>::infinity(), std::numeric_limits<ScalarType>::infinity(), -std::numeric_limits<ScalarType>::quiet_NaN()},
+	{-std::numeric_limits<ScalarType>::infinity(), std::numeric_limits<ScalarType>::infinity(), -std::numeric_limits<ScalarType>::infinity()},
+	{std::numeric_limits<ScalarType>::quiet_NaN(), std::numeric_limits<ScalarType>::quiet_NaN(), std::numeric_limits<ScalarType>::quiet_NaN()},
+	{-std::numeric_limits<ScalarType>::quiet_NaN(), -std::numeric_limits<ScalarType>::quiet_NaN(), -std::numeric_limits<ScalarType>::quiet_NaN()},
 };
 
 template<typename RotatorType>

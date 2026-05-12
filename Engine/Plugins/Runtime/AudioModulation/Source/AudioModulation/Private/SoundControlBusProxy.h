@@ -7,6 +7,7 @@
 #include "SoundModulationParameter.h"
 #include "SoundModulationProxy.h"
 #include "SoundModulationGeneratorProxy.h"
+#include <limits>
 
 
 namespace AudioModulation
@@ -89,7 +90,7 @@ namespace AudioModulation
 		
 		// Cached values
 		float GeneratorValue = 1.0f;
-		float MixValue = NAN;
+		float MixValue = std::numeric_limits<float>::quiet_NaN();
 
 		bool bBypass = false;
 

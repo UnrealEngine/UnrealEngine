@@ -15,6 +15,7 @@
 #include "CommonRenderResources.h"
 #include "RenderResource.h"
 #include "SceneTypes.h"
+#include <limits>
 
 static const EPixelFormat PFMTextureFormat = PF_A32B32G32R32F;
 static const uint32       PFMPixelSize = 4 * 4;
@@ -88,7 +89,7 @@ bool FPFMExporterMesh::FinishExport_RenderThread(FRHICommandListImmediate& RHICm
 				float Alpha = Src[3];
 				if (Alpha==0)
 				{					
-					PFMPoints.Add(FVector(NAN, NAN, NAN));// Undefined geometry, return NAN
+					PFMPoints.Add(FVector(std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()));// Undefined geometry, return NAN
 				}
 				else
 				{
