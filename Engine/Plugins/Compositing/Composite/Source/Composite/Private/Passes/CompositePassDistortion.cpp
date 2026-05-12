@@ -5,7 +5,9 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "CameraCalibrationSubsystem.h"
+#include "CameraCalibrationTypes.h"
 #include "CompositeActor.h"
+#include "CompositeModule.h"
 #include "LensDistortionSceneViewExtension.h"
 #include "ScreenPass.h"
 #include "SystemTextures.h"
@@ -85,6 +87,15 @@ public:
 			}
 			else if (LensDistortionSVE)
 			{
+				const TOptional<EDistortionRenderingMode> RenderingMode = LensDistortionSVE->GetRenderingMode_AnyThread(InView.ViewActor.ActorUniqueId);
+				if (RenderingMode.IsSet() && RenderingMode.GetValue() != EDistortionRenderingMode::TemporalSuperResolution)
+				{
+					UE_CALL_ONCE([]
+					{
+						UE_LOG(LogComposite, Warning, TEXT("Composite distortion pass requires the Lens Component's Distortion Rendering Mode to be TemporalSuperResolution."));
+					});
+				}
+
 				bValidLensDistortion = LensDistortionSVE->RenderViewDistortionLUT(GraphBuilder, InView.ViewActor.ActorUniqueId, ViewDistortionLUT);
 			}
 		}
