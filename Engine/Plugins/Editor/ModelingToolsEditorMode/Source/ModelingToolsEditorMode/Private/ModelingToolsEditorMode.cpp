@@ -1242,6 +1242,14 @@ void UModelingToolsEditorMode::Enter()
 		{
 			SelectionInteraction->Shutdown();
 		}
+			
+		// Ensures selections are cleaned up to avoid crashing with editing level instances
+		if (SelectionManager)
+		{
+			SelectionManager->DisconnectPreviewGeometry();
+			SelectionManager->ClearSelection();
+			SelectionManager->ClearActiveTargets();
+		}
 
 		// Since we're doing this hand-cleanup above, we could actually register to OnCurrentLevelChanged and
 		// reinstate the temporary actors to stay in the mode. That seems a bit brittle, though, and there
