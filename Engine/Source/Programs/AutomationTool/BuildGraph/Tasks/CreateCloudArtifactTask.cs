@@ -567,22 +567,38 @@ namespace AutomationTool.Tasks
 						if (!String.IsNullOrEmpty(_parameters.MetadataFiles))
 						{
 							Logger.LogInformation("Writing Metadata part");
-							writer.WriteObjectStart("metadata");
+							List<FileReference> files = ResolveFilespec(baseDir, _parameters.MetadataFiles, tagNameToFileSet).ToList();
+							if(files.Count!=0)
 							{
-								writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
-								WriteFilesArray(_parameters.MetadataFiles!);
+								writer.WriteObjectStart("metadata");
+								{
+									writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+									WriteFilesArray(_parameters.MetadataFiles!);
+								}
+								writer.WriteObjectEnd();
 							}
-							writer.WriteObjectEnd();
+							else
+							{
+								Logger.LogWarning("No Metadata Files to write");
+							}
 						}
 						if (!String.IsNullOrEmpty(_parameters.SensitiveMetadataFiles))
 						{
 							Logger.LogInformation("Writing Sensitive Metadata part");
-							writer.WriteObjectStart("sensitiveMetadata");
+							List<FileReference> files = ResolveFilespec(baseDir, _parameters.SensitiveMetadataFiles, tagNameToFileSet).ToList();
+							if(files.Count!=0)
 							{
-								writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
-								WriteFilesArray(_parameters.SensitiveMetadataFiles!);
+								writer.WriteObjectStart("sensitiveMetadata");
+								{
+									writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+									WriteFilesArray(_parameters.SensitiveMetadataFiles!);
+								}
+								writer.WriteObjectEnd();
 							}
-							writer.WriteObjectEnd();
+							else
+							{
+								Logger.LogWarning("No Sensitive Metadata Files to write");
+							}
 						}
 						if(!String.IsNullOrEmpty(_parameters.AdditionalBuildParts))
 						{
