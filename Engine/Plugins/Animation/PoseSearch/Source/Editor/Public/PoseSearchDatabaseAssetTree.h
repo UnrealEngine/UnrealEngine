@@ -38,6 +38,7 @@ namespace UE::PoseSearch
 		void FinalizeTreeChanges(bool bRecoverSelection = false, bool bRefreshView = true);
 
 		void SetSelectedItem(int32 SourceAssetIdx, bool bClearSelection);
+		TArray<TSharedPtr<FDatabaseAssetTreeNode>> GetSelectedNodes() const { return TreeView->GetSelectedItems(); }
 		
 	protected:
 		TWeakPtr<FDatabaseViewModel> EditorViewModel;
