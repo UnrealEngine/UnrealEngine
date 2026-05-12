@@ -356,6 +356,9 @@ struct FPVTrunkGrowthParams
 	UPROPERTY(EditAnywhere, Category= "Axillary Resources", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
 	FPVFloatRamp AxillaryPriorityGradient;
 
+	UPROPERTY(EditAnywhere , Category = "Axillary Resources" , DisplayName = "Child Ramp Basis", meta=(EditCondition = "bAxillaryUseChildGradient == true", EditConditionHides))
+	EPVRampBasis AxillaryChildRampBasis = EPVRampBasis::PlantTargetLength;
+
 	UPROPERTY(EditAnywhere, Category= "Axillary Resources", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, EditCondition = "bAxillaryUseChildGradient == true", EditConditionHides))
 	FPVFloatRamp AxillaryPriorityChildGradient;
 
@@ -374,6 +377,9 @@ struct FPVTrunkGrowthParams
 	UPROPERTY(EditAnywhere , Category = "Apical Resources")
 	bool bApicalUseChildGradient = false;
 
+	UPROPERTY(EditAnywhere , Category = "Apical Resources" , DisplayName = "Child Ramp Basis", meta=(EditCondition = "bApicalUseChildGradient == true", EditConditionHides))
+	EPVRampBasis ApicalChildRampBasis = EPVRampBasis::BranchTargetLength;
+
 	UPROPERTY(EditAnywhere, Category= "Apical Resources", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, EditCondition = "bApicalUseChildGradient == true", EditConditionHides))
 	FPVFloatRamp ApicalPriorityChildGradient;
 
@@ -388,8 +394,8 @@ struct FPVTrunkGrowthParams
 
 	FPVTrunkGrowthParams()
 	{
-		ApicalPriorityGradient.InitializeLinearCurve();
-		ApicalPriorityChildGradient.InitializeLinearCurve();
+		ApicalPriorityGradient.InitializeLinearCurve(FVector2f(0.f, 1.f), FVector2f(1.f, 0.f));
+		ApicalPriorityChildGradient.InitializeLinearCurve(FVector2f(0.f, 1.f), FVector2f(1.f, 0.f));
 		AxillaryPriorityGradient.InitializeLinearCurve();
 		AxillaryPriorityChildGradient.InitializeLinearCurve();
 	}
