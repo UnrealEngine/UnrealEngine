@@ -60,6 +60,41 @@ public:
 	FMeshToSkeletalMeshTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
+class UDataflowMesh;
+/*
+* Terminal to save to skeletal mesh from a mesh 
+* Note : the mesh must have associated skeletal mesh attributes and vbones must be compatible with the existing skeleton
+*/
+USTRUCT(meta = (DataflowTerminal, Experimental))
+struct FSkeletalMeshTerminalNode : public FDataflowTerminalNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSkeletalMeshTerminalNode, "SkeletalMeshTerminal", "Terminal", "Asset")
+
+private:
+	/** Surface mesh to convert */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<const UDataflowMesh> Mesh;
+
+	/** Path to the skeletal mesh asset to create or update */
+	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowInput))
+	FString AssetPath;
+
+	/** Created Skeletal Mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
+
+//#if WITH_EDITOR
+//	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+//	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+//#endif 
+
+public:
+	FSkeletalMeshTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
 
 namespace UE::Dataflow
 {
