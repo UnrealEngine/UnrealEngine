@@ -653,16 +653,12 @@ void UWorldPartitionRuntimeHashSet::ForEachStreamingCellsSources(const TArray<FW
 	const FWorldPartitionStreamingContext& Context = InContext.IsValid() ? InContext : StackContext;
 	check(Context.IsValid());
 
-	float DynamicLoadingRangeScale2D = 1.f;
-	float DynamicLoadingRangeScale3D = 1.f;
-#if WITH_EDITOR
-	if (UWorldPartitionSubsystem* WorldPartitionSubsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(GetWorld()))
+	FDynamicLoadingRangeScales LoadingRangeScales
 	{
-		const FDynamicLoadingRangeScales& Scales = WorldPartitionSubsystem->GetDynamicLoadingRangeScales();
-		DynamicLoadingRangeScale2D = Scales.Scale2D;
-		DynamicLoadingRangeScale3D = Scales.Scale3D;
-	}
+#if WITH_EDITOR
+		Context.GetDynamicLoadingRangeScales()
 #endif // WITH_EDITOR
+	};
 
 	// Non-spatially loaded cells
 	for (const FRuntimePartitionStreamingData* StreamingData : RuntimeNonSpatiallyLoadedDataGridList)
@@ -720,7 +716,7 @@ void UWorldPartitionRuntimeHashSet::ForEachStreamingCellsSources(const TArray<FW
 
 				for (const FRuntimePartitionStreamingData* StreamingData : *StreamingDataList)
 				{
-					Source.ForEachShape(StreamingData->GetLoadingRange(), false, [this, &Source, StreamingData, &Context, &Func, DynamicLoadingRangeScale2D, DynamicLoadingRangeScale3D](const FSphericalSector& Shape)
+					Source.ForEachShape(StreamingData->GetLoadingRange(), false, [this, &Source, StreamingData, &Context, &Func, &LoadingRangeScales](const FSphericalSector& Shape)
 					{
 						auto ForEachIntersectingElementFunc = [this, &Source, &Shape, &Context, &Func](UWorldPartitionRuntimeCell* Cell)
 						{
@@ -740,26 +736,26 @@ void UWorldPartitionRuntimeHashSet::ForEachStreamingCellsSources(const TArray<FW
 							}
 						};
 
-						auto ForEachIntersectingElement = [&StreamingData, &Source, &ForEachIntersectingElementFunc, DynamicLoadingRangeScale2D, DynamicLoadingRangeScale3D]<typename ShapeType>(ShapeType& Shape)
+						auto ForEachIntersectingElement = [&StreamingData, &Source, &ForEachIntersectingElementFunc, &LoadingRangeScales]<typename ShapeType>(ShapeType& Shape)
 						{
 							float ShapeRadius = Shape.Radius;
 							if (StreamingData->SpatialIndex.IsValid())
 							{
 								if (Source.bForce2D)
 								{
-									Shape.Radius = ShapeRadius * DynamicLoadingRangeScale2D;
+									Shape.Radius = ShapeRadius * LoadingRangeScales.Scale2D;
 									StreamingData->SpatialIndexForce2D->ForEachIntersectingElement(Shape, ForEachIntersectingElementFunc);
 								}
 								else
 								{
-									Shape.Radius = ShapeRadius * DynamicLoadingRangeScale3D;
+									Shape.Radius = ShapeRadius * LoadingRangeScales.Scale3D;
 									StreamingData->SpatialIndex->ForEachIntersectingElement(Shape, ForEachIntersectingElementFunc);
 								}
 							}
 
 							if (StreamingData->SpatialIndex2D.IsValid())
 							{
-								Shape.Radius = ShapeRadius * DynamicLoadingRangeScale2D;
+								Shape.Radius = ShapeRadius * LoadingRangeScales.Scale2D;
 								StreamingData->SpatialIndex2D->ForEachIntersectingElement(Shape, ForEachIntersectingElementFunc);
 							}
 						};
