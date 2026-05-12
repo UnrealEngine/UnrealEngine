@@ -4681,11 +4681,9 @@ void USkeletalMeshComponent::ValidateAnimation()
 		{
 			AnimClass = nullptr;
 		}
-		else
-		{
-			// if custom mode, you still can't use the animation instance
-			AnimScriptInstance = nullptr;
-		}
+		
+		// In all cases we've detected an invalid state and should reset any active instances
+		ClearAnimScriptInstance();
 		return;
 	}
 
@@ -4697,6 +4695,7 @@ void USkeletalMeshComponent::ValidateAnimation()
 			{
 				UE_LOGF(LogAnimation, Warning, "Animation %ls is incompatible because it has no skeleton, removing animation from actor.", *AnimationData.AnimToPlay->GetName());
 				AnimationData.AnimToPlay = nullptr;
+				ClearAnimScriptInstance();
 			}
 		}
 	}
@@ -4709,6 +4708,7 @@ void USkeletalMeshComponent::ValidateAnimation()
 			{
 				UE_LOGF(LogAnimation, Warning, "AnimBP %ls is incompatible because mesh %ls has no skeleton, removing AnimBP from actor.", *AnimClass->GetName(), *SkelMesh->GetName());
 				AnimClass = nullptr;
+				ClearAnimScriptInstance();
 			}
 		}
 	}
