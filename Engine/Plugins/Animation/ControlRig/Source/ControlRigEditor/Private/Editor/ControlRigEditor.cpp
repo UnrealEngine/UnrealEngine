@@ -331,6 +331,14 @@ void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, c
 	CreatePersonaToolKitIfRequired();
 	IControlRigEditorAssetInterface::sCurrentlyOpenedRigBlueprints.AddUnique(ControlRigBlueprint);
 
+	// When the asset has no preview mesh, the default viewport camera doesn't auto-focus on anything visible
+	// (the rig's control shapes can be far from world origin -- Face_ControlBoard_CtrlRig is the canonical
+	// example). Mark a one-shot request to frame the visible controls once the rig has populated. The actual
+	// framing is performed in TickImpl, which gives the hierarchy a chance to compile and the viewport client
+	// to be available.
+	bPendingInitialViewportFocus = (ControlRigBlueprint->GetPreviewMesh() == nullptr);
+	PendingInitialViewportFocusTickCount = 0;
+
 	if (FControlRigEditorEditMode* EditMode = GetEditMode())
 	{
 		EditMode->OnGetRigElementTransform() = FOnGetRigElementTransform::CreateSP(SharedRef(), &FControlRigBaseEditor::GetRigElementTransform);
@@ -2362,6 +2370,64 @@ void FControlRigBaseEditor::TickImpl(float DeltaTime)
 		if (bDrawHierarchyBones)
 		{
 			EditMode->bDrawHierarchyBones = bDrawHierarchyBones;
+		}
+	}
+
+	// Initial viewport focus for assets opened with no preview mesh. We want to make sure the rig's visible
+	// controls are on screen by default; without this the camera can sit in empty space and the user has no
+	// idea where the rig content is (Face_ControlBoard_CtrlRig is the canonical example).
+	// We do this in the tick (rather than HandleViewportCreated) because controls only exist after the
+	// blueprint has compiled. EditMode::FrameItems() handles the deferral if the viewport client isn't ready
+	// yet by storing the keys and processing them on the next EditMode::Tick.
+	if (bPendingInitialViewportFocus)
+	{
+		// Safety bail: if the hierarchy never populates (e.g. compile error, modular rig with no resolved
+		// connectors) we don't want to keep retrying every tick forever. Give it a small budget.
+		static constexpr int32 MaxPendingFocusTicks = 60;
+		++PendingInitialViewportFocusTickCount;
+
+		// Skip the first tick: this gives the rig at least one frame to run its construction event and
+		// evaluate, so control transforms reflect their resolved positions and not stale defaults. From
+		// the second tick onward we attempt the framing each tick until it succeeds or we hit the budget.
+		if (PendingInitialViewportFocusTickCount > 1)
+		{
+			if (FControlRigEditorEditMode* EditMode = GetEditMode())
+			{
+				if (URigHierarchy* Hierarchy = GetHierarchyBeingDebugged())
+				{
+					TArray<FRigElementKey> VisibleControlKeys;
+					Hierarchy->ForEach<FRigControlElement>([&VisibleControlKeys](const FRigControlElement* ControlElement) -> bool
+					{
+						if (!ControlElement || !ControlElement->Settings.IsVisible())
+						{
+							return true;
+						}
+
+						// Proxy controls with BasedOnSelection visibility are currently hidden until the user
+						// selects something they're proxying for; including them would pull the camera off the
+						// actually-visible part of the rig.
+						if (ControlElement->Settings.AnimationType == ERigControlAnimationType::ProxyControl &&
+							ControlElement->Settings.ShapeVisibility == ERigControlVisibility::BasedOnSelection)
+						{
+							return true;
+						}
+
+						VisibleControlKeys.Add(ControlElement->GetKey());
+						return true;
+					});
+
+					if (VisibleControlKeys.Num() > 0)
+					{
+						EditMode->FrameItems(VisibleControlKeys);
+						bPendingInitialViewportFocus = false;
+					}
+				}
+			}
+		}
+
+		if (PendingInitialViewportFocusTickCount >= MaxPendingFocusTicks)
+		{
+			bPendingInitialViewportFocus = false;
 		}
 	}
 
