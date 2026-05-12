@@ -231,7 +231,8 @@ bool UCompositeLayerSingleLightShadow::GetIsActive() const
 	return Super::GetIsActive()
 		&& IsValid(GetTypedOuter<ACompositeActor>())
 		&& IsValid(Light)
-		&& ShadowStrength > 0.0f;
+		&& ShadowStrength > 0.0f
+		&& !ShadowCastingActors.IsEmpty();
 }
 
 FCompositeCorePassProxy* UCompositeLayerSingleLightShadow::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const

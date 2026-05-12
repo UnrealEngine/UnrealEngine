@@ -158,7 +158,8 @@ void UCompositeLayerShadowReflection::OnEndOfFrameUpdate(UWorld* InWorld)
 bool UCompositeLayerShadowReflection::GetIsActive() const
 {
 	return Super::GetIsActive()
-		&& IsValid(GetTypedOuter<ACompositeActor>());
+		&& IsValid(GetTypedOuter<ACompositeActor>())
+		&& !Actors.IsEmpty();
 }
 
 FCompositeCorePassProxy* UCompositeLayerShadowReflection::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const

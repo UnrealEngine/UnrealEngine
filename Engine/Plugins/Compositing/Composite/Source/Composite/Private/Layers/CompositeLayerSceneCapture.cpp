@@ -142,7 +142,8 @@ bool UCompositeLayerSceneCapture::GetIsActive() const
 {
 	return Super::GetIsActive()
 		&& IsValid(GetTypedOuter<ACompositeActor>())
-		&& IsValid(GetSceneCaptureComponent());
+		&& IsValid(GetSceneCaptureComponent())
+		&& !Actors.IsEmpty();
 }
 
 FCompositeCorePassProxy* UCompositeLayerSceneCapture::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
