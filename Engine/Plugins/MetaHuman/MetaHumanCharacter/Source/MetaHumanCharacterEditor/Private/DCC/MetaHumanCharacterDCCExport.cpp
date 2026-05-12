@@ -904,9 +904,9 @@ namespace UE::MetaHuman
 		const FString MasksFolder = TEXT("Masks");
 		const FString CharacterName = InMetaHumanCharacter->GetName();
 		const FString CharacterPath = InMetaHumanCharacter->GetPathName();
-
-		// Project path for temporary assets used during he DCC export
-		const FString TempAssetFolderPath = FPackageName::GetLongPackagePath(CharacterPath) / CharacterName / TEXT("DCCExportAssets");
+		// Project path for temporary assets used during the DCC export.
+		// /Temp/ mount maps to ProjectSavedDir(), hidden from normal Content Browser views and never persisted to /Game/.
+		const FString TempAssetFolderPath = FString(TEXT("/Temp/" UE_PLUGIN_NAME "/DCCExport/")) / CharacterName;
 
 		const FString OutputFolder = InExportParams.OutputFolderPath / CharacterName;
 		TSharedPtr<FZipArchiveWriter> ArchiveWriter = nullptr;
