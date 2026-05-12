@@ -142,6 +142,8 @@ namespace UnrealBuildTool
 				}
 			}
 
+			ValidateProjectFileFormats(Logger);
+
 			// Register all the platform project generators
 			PlatformProjectGeneratorCollection PlatformProjectGenerators = new PlatformProjectGeneratorCollection();
 			foreach (Type CheckType in Assembly.GetExecutingAssembly().GetTypes())
@@ -289,6 +291,16 @@ namespace UnrealBuildTool
 				Generators.First().Value.GenerateQueryTargetsDataForEditor(Arguments.GetRawArray(), Logger);
 			}
 			return bGenerateSuccess ? Task.FromResult((int)CompilationResult.Succeeded) : Task.FromResult((int)CompilationResult.OtherCompilationError);
+		}
+
+		private void ValidateProjectFileFormats(ILogger Logger)
+		{
+			if (ProjectFileFormats.Contains(ProjectFileFormat.VisualStudio2022) && ProjectFileFormats.Contains(ProjectFileFormat.VisualStudio2026))
+			{
+				Logger.LogWarning("Cannot generate projects for both Visual Studio 2022 and Visual Studio S2026 - please check your settings " +
+					"(BuildConfiguration.xml and Editor Preferences). Generating for Visual Studio 2026.");
+				ProjectFileFormats.Remove(ProjectFileFormat.VisualStudio2022);
+			}
 		}
 	}
 }
