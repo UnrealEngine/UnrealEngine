@@ -1036,6 +1036,7 @@ void SObjectTableTreeView::Reset()
 {
 	CurrentSnapshotId = uint32(-1);
 	NextTimestamp = 0;
+	AvailableSnapshots.Empty();
 	STableTreeView::Reset();
 }
 

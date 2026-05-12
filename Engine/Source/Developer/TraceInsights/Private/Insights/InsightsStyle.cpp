@@ -245,7 +245,7 @@ void FInsightsStyle::FStyle::Initialize()
 	//////////////////////////////////////////////////
 	// Object Insights
 
-	Set("Icons.ObjectProfiler", new IMAGE_BRUSH_SVG("UObject", Icon16x16));
+	Set("Icons.ObjectProfiler", new IMAGE_BRUSH_SVG("MemoryAnalysis_16", Icon16x16));
 
 	Set("Icons.ObjectTableTreeView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon16x16));
 	Set("Icons.ObjectTableTreeView.ToolBar", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon20x20));

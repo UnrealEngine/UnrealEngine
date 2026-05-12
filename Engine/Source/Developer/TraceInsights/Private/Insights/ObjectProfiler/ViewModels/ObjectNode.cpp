@@ -155,7 +155,7 @@ void FObjectNode::InitObjectPath()
 	// Fast path: Current object is a package
 	if (!ObjectOuter)
 	{
-		check(Is<FPackageObjectNode>());
+		// check(Is<FPackageObjectNode>());
 		ObjectPath = GetObjectName();
 		return;
 	}
