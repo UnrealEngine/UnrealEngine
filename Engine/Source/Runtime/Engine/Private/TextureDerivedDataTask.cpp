@@ -96,9 +96,10 @@ public:
 };
 
 
-static FText ComposeTextureBuildText(const FString& TexturePathName, int32 SizeX, int32 SizeY, int32 NumSlices, int32 NumBlocks, int32 NumLayers, const FTextureBuildSettings& BuildSettings, ETextureEncodeSpeed InEncodeSpeed, int64 RequiredMemoryEstimate, bool bIsVT)
+static FText ComposeTextureBuildText(ETextureClass TextureClass,const FString& TexturePathName, int32 SizeX, int32 SizeY, int32 NumSlices, int32 NumBlocks, int32 NumLayers, const FTextureBuildSettings& BuildSettings, ETextureEncodeSpeed InEncodeSpeed, int64 RequiredMemoryEstimate, bool bIsVT)
 {
 	FFormatNamedArguments Args;
+	Args.Add(TEXT("TextureClass"), FText::FromString(StaticEnum<ETextureClass>()->GetNameStringByValue((int64)TextureClass)));
 	Args.Add(TEXT("TextureName"), FText::FromString(TexturePathName));
 	Args.Add(TEXT("TextureFormatName"), FText::FromString(BuildSettings.TextureFormatName.GetPlainNameString()));
 	Args.Add(TEXT("IsVT"), FText::FromString( FString( bIsVT ? TEXT(" VT") : TEXT("") ) ) );
@@ -120,20 +121,20 @@ static FText ComposeTextureBuildText(const FString& TexturePathName, int32 SizeX
 	Args.Add(TEXT("Speed"), FText::FromString(FString(SpeedText)));
 
 	return FText::Format(
-		NSLOCTEXT("Engine", "BuildTextureStatus", "Building textures: {TextureName} ({TextureFormatName}{IsVT}, {TextureResolutionX}x{TextureResolutionY} x{NumSlices}x{NumLayers}x{NumBlocks}) (Required Memory Estimate: {EstimatedMemory} MB), EncodeSpeed: {Speed}"), 
+		NSLOCTEXT("Engine", "BuildTextureStatus", "Building texture {TextureClass}: {TextureName} ({TextureFormatName}{IsVT}, {TextureResolutionX}x{TextureResolutionY} x{NumSlices}x{NumLayers}x{NumBlocks}) (Required Memory Estimate: {EstimatedMemory} MB), EncodeSpeed: {Speed}"), 
 		Args
 	);
 }
 
-static FText ComposeTextureBuildText(const FString& TexturePathName, const FTextureSourceData& TextureData, const FTextureBuildSettings& BuildSettings, ETextureEncodeSpeed InEncodeSpeed, int64 RequiredMemoryEstimate, bool bIsVT)
+static FText ComposeTextureBuildText(ETextureClass TextureClass, const FString& TexturePathName, const FTextureSourceData& TextureData, const FTextureBuildSettings& BuildSettings, ETextureEncodeSpeed InEncodeSpeed, int64 RequiredMemoryEstimate, bool bIsVT)
 {
 	const FImage & MipImage = TextureData.Blocks[0].MipsPerLayer[0][0];
-	return ComposeTextureBuildText(TexturePathName, MipImage.SizeX, MipImage.SizeY, MipImage.NumSlices, TextureData.Blocks.Num(), TextureData.Layers.Num(), BuildSettings, InEncodeSpeed, RequiredMemoryEstimate, bIsVT);
+	return ComposeTextureBuildText(TextureClass, TexturePathName, MipImage.SizeX, MipImage.SizeY, MipImage.NumSlices, TextureData.Blocks.Num(), TextureData.Layers.Num(), BuildSettings, InEncodeSpeed, RequiredMemoryEstimate, bIsVT);
 }
 
 static FText ComposeTextureBuildText(const UTexture& Texture, const FTextureBuildSettings& BuildSettings, ETextureEncodeSpeed InEncodeSpeed, int64 RequiredMemoryEstimate, bool bIsVT)
 {
-	return ComposeTextureBuildText(Texture.GetPathName(), Texture.Source.GetSizeX(), Texture.Source.GetSizeY(), Texture.Source.GetNumSlices(), Texture.Source.GetNumBlocks(), Texture.Source.GetNumLayers(), BuildSettings, InEncodeSpeed, RequiredMemoryEstimate, bIsVT);
+	return ComposeTextureBuildText(Texture.GetTextureClass(), Texture.GetPathName(), Texture.Source.GetSizeX(), Texture.Source.GetSizeY(), Texture.Source.GetNumSlices(), Texture.Source.GetNumBlocks(), Texture.Source.GetNumLayers(), BuildSettings, InEncodeSpeed, RequiredMemoryEstimate, bIsVT);
 }
 
 static bool ValidateTexture2DPlatformData(const FTexturePlatformData& TextureData, const UTexture2D& Texture, bool bFromDDC)
@@ -950,7 +951,7 @@ static bool DDC1_DecodeImageIfNeeded(FName BaseTextureFormatName, bool bSRGB, in
 static void DDC1_BuildTexture(
 	ITextureCompressorModule* Compressor,
 	IImageWrapperModule* ImageWrapper,
-	const UTexture& Texture, // should be able to get rid of this and just check CompositeTextureData.IsValid()
+	const UTexture& InTexture,
 	const FString& TexturePathName,
 	ETextureCacheFlags CacheFlags,
 	FTextureSourceData& TextureData,
@@ -985,9 +986,11 @@ static void DDC1_BuildTexture(
 		return;
 	}
 
+	ETextureClass TextureClass = InTexture.GetTextureClass();
+
 	// this logs the "Building textures: " message :
 	FTextureStatusMessageContext StatusMessage(
-		ComposeTextureBuildText(TexturePathName, TextureData, InBuildSettingsPerLayer[0], (ETextureEncodeSpeed)InBuildSettingsPerLayer[0].RepresentsEncodeSpeedNoSend, RequiredMemoryEstimate, bForVirtualTextureStreamingBuild)
+		ComposeTextureBuildText(TextureClass, TexturePathName, TextureData, InBuildSettingsPerLayer[0], (ETextureEncodeSpeed)InBuildSettingsPerLayer[0].RepresentsEncodeSpeedNoSend, RequiredMemoryEstimate, bForVirtualTextureStreamingBuild)
 		);
 
 	DerivedData->Reset();
@@ -1100,7 +1103,7 @@ static void DDC1_BuildTexture(
 		uint32 ExtData;
 		
 		TArray<FImage> EmptyImageArray;
-		TArray<FImage> & CompositeImageArray = ((bool)Texture.GetCompositeTexture() && CompositeTextureData.Blocks.Num() && CompositeTextureData.Blocks[0].MipsPerLayer.Num()) ? CompositeTextureData.Blocks[0].MipsPerLayer[0] : EmptyImageArray;
+		TArray<FImage> & CompositeImageArray = (InTexture.GetCompositeTexture() != nullptr && CompositeTextureData.Blocks.Num() && CompositeTextureData.Blocks[0].MipsPerLayer.Num()) ? CompositeTextureData.Blocks[0].MipsPerLayer[0] : EmptyImageArray;
 
 		// Compress the texture by calling texture compressor directly.
 		TArray<FCompressedImage2D> CompressedMips;

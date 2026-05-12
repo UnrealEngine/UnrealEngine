@@ -1807,6 +1807,14 @@ void FTexturePlatformData::Cache(
 	// Flush any existing async task and ignore results.
 	CancelCache();
 
+	if ( InTexture.Source.GetNumLayers() == 0 )
+	{
+		UE_LOGF(LogTexture, Error, "Attempt to cache texture with zero layers [%ls]", *InTexture.GetName());
+		return;
+	}
+
+	check( InSettingsPerLayerFetchOrBuild != nullptr );
+
 	ETextureCacheFlags Flags = ETextureCacheFlags(InFlags);
 
 	if (IsUsingNewDerivedData() && InTexture.Source.GetNumLayers() == 1 && !InSettingsPerLayerFetchOrBuild->bVirtualStreamable)
@@ -3487,6 +3495,7 @@ void FTexturePlatformData::SerializeCooked(FArchive& Ar, UTexture* Owner, bool b
 bool UTexture2DArray::GetMipData(int32 InFirstMipToLoad, TArray<FUniqueBuffer, TInlineAllocator<MAX_TEXTURE_MIP_COUNT>>& OutMipData)
 {
 	FTexturePlatformData* LocalPlatformData = GetPlatformData();
+	check( LocalPlatformData != nullptr );
 	const int32 ReadableMipCount = LocalPlatformData->Mips.Num() - (LocalPlatformData->GetNumMipsInTail() > 0 ? LocalPlatformData->GetNumMipsInTail() - 1 : 0);
 
 	int32 OutputMipCount = ReadableMipCount - InFirstMipToLoad;
@@ -3498,12 +3507,13 @@ bool UTexture2DArray::GetMipData(int32 InFirstMipToLoad, TArray<FUniqueBuffer, T
 	if (LocalPlatformData->TryLoadMipsWithSizes(InFirstMipToLoad, MipData, MipSizes, GetPathName()) == false)
 	{
 		// Unable to load mips from the cache. Rebuild the texture and try again.
-		UE_LOGF(LogTexture, Warning, "GetMipData failed for %ls (%ls)",
+		UE_LOGF(LogTexture, Warning, "UTexture2DArray GetMipData failed for %ls (%ls)",
 			*GetPathName(), GPixelFormats[GetPixelFormat()].Name);
 #if WITH_EDITOR
 		if (!GetOutermost()->bIsCookedForEditor)
 		{
 			ForceRebuildPlatformData();
+			LocalPlatformData = GetPlatformData();
 			if (LocalPlatformData->TryLoadMipsWithSizes(InFirstMipToLoad, MipData, MipSizes, GetPathName()) == false)
 			{
 				UE_LOGF(LogTexture, Error, "TryLoadMipsWithSizes still failed after ForceRebuildPlatformData %ls.", *GetPathName());
@@ -3540,13 +3550,14 @@ bool UTexture2D::GetInitialMipData(int32 FirstMipToLoad, TArrayView<void*> OutMi
 	}
 	else
 	{
+		check( GetPlatformData() != nullptr );
 		bLoaded = GetPlatformData()->TryLoadMipsWithSizes(FirstMipToLoad, OutMipData.GetData(), OutMipSize.GetData(), GetPathName());
 	}
 
 	if (!bLoaded)
 	{
 		// Unable to load mips from the cache. Rebuild the texture and try again.
-		UE_LOGF(LogTexture,Warning,"GetMipData failed for %ls (%ls)",
+		UE_LOGF(LogTexture,Warning,"UTexture2D::GetInitialMipData failed for %ls (%ls)",
 			*GetPathName(), GPixelFormats[GetPixelFormat()].Name);
 #if WITH_EDITOR
 		if (!GetOutermost()->bIsCookedForEditor)
@@ -3564,10 +3575,12 @@ bool UTexture2D::GetInitialMipData(int32 FirstMipToLoad, TArrayView<void*> OutMi
 
 void UTextureCube::GetMipData(int32 FirstMipToLoad, void** OutMipData)
 {
+	check( GetPlatformData() != nullptr );
+
 	if (GetPlatformData()->TryLoadMips(FirstMipToLoad, OutMipData, GetPathName()) == false)
 	{
 		// Unable to load mips from the cache. Rebuild the texture and try again.
-		UE_LOGF(LogTexture,Warning,"GetMipData failed for %ls (%ls)",
+		UE_LOGF(LogTexture,Warning,"UTextureCube::GetMipData failed for %ls (%ls)",
 			*GetPathName(), GPixelFormats[GetPixelFormat()].Name);
 #if WITH_EDITOR
 		if (!GetOutermost()->bIsCookedForEditor)
