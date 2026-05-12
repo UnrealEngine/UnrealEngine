@@ -379,6 +379,36 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	// Every child is added with a Visibility binding so switching sections only
 	// requires Slate to re-evaluate the attribute — no panel rebuild needed.
 
+	// Main-category groups (e.g. "Phyllotaxy", "Gravity") created lazily so that
+	// all properties sharing the same top-level category land under one header.
+	TMap<FString, IDetailGroup*> MainGroups;
+
+	auto GetOrCreateMainGroup = [&](const FString& TopLevel) -> IDetailGroup&
+	{
+		if (IDetailGroup** Existing = MainGroups.Find(TopLevel))
+			return **Existing;
+		const FString GroupFName = TopLevel
+			.Replace(TEXT(" | "), TEXT("_"))
+			.Replace(TEXT("|"), TEXT("_"))
+			.Replace(TEXT(" "), TEXT("_"));
+		IDetailGroup& NewGroup = SettingsCategory.AddGroup(
+			FName(*GroupFName), FText::FromString(TopLevel), false, true);
+		NewGroup.HeaderRow()
+			.Visibility(MakeAttributeLambda([TopLevel]() -> EVisibility
+			{
+				return (GetTopLevelCategory(ActiveSection) == TopLevel || ActiveSection == SectionAll)
+					? EVisibility::Visible : EVisibility::Collapsed;
+			}))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TopLevel))
+				.Font(IDetailLayoutBuilder::GetDetailFontBold())
+			];
+		MainGroups.Add(TopLevel, &NewGroup);
+		return NewGroup;
+	};
+
 	for (const TSharedPtr<IPropertyHandle>& ChildHandle : RootChildren)
 	{
 		if (!ChildHandle.IsValid())
@@ -479,9 +509,10 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 				// FName must not contain '|' — UE parses it as a category hierarchy separator,
 				// producing empty outer headers. Use a sanitized identifier; display text keeps '|'.
 				const FString GroupFName = GroupName.Replace(TEXT(" | "), TEXT("_")).Replace(TEXT("|"), TEXT("_")).Replace(TEXT(" "), TEXT("_"));
-				IDetailGroup& Group = SettingsCategory.AddGroup(
+				IDetailGroup& MainGroup = GetOrCreateMainGroup(TopLevel);
+				IDetailGroup& Group = MainGroup.AddGroup(
 					FName(*GroupFName), FText::FromString(GroupName),
-					/*bForAdvanced=*/false, /*bStartExpanded=*/true);
+					/*bStartExpanded=*/true);
 
 				// InnerCategoryToggle: each inner category has its own toggle button,
 				// so visibility is keyed on InnerCat rather than TopLevel.
@@ -538,7 +569,8 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		}
 		else
 		{
-			SettingsCategory.AddProperty(ChildHandle.ToSharedRef())
+			IDetailGroup& MainGroup = GetOrCreateMainGroup(TopLevel);
+			MainGroup.AddPropertyRow(ChildHandle.ToSharedRef())
 				.ShouldAutoExpand(true)
 				.Visibility(VisAttr);
 		}
