@@ -2,59 +2,37 @@
 
 #include "LatticeEdgeTangentMirrorOp.h"
 
-#include "Tools/Lattice/LatticeDeformer2D.h"
-#include "Tools/Lattice/Misc/LatticeUtils.h"
 #include "MirrorUtils.h"
-#include "Algo/AllOf.h"
 #include "Misc/Mirror/TangentMirrorSolver.h"
 #include "Misc/Optional.h"
+#include "Tools/Lattice/LatticeDeformer2D.h"
 #include "Tools/Lattice/LatticePointMetaData.h"
+#include "Tools/Lattice/Misc/LatticeUtils.h"
 
 namespace UE::CurveEditorTools
 {
 namespace MirrorEdgeDetail
 {
-static bool CanMirror(int32 InEdgeIndex, const FLatticeDeformer2D& InDeformer)
+static bool CanMirror(const FLatticeDeformer2D& InDeformer)
 {
-	const bool bCorrectEdge = InEdgeIndex == GetEdgeIndexInSingleCellGrid(ELatticeEdgeType::Top)
-		|| InEdgeIndex == GetEdgeIndexInSingleCellGrid(ELatticeEdgeType::Bottom);
-	return bCorrectEdge && InDeformer.NumCells() == 1;
-}
-	
-static TOptional<EMirroredEdgeType> GetMirroredEdgeType(int32 InEdgeIndex)
-{
-	constexpr int32 TopIndex = GetEdgeIndexInSingleCellGrid(ELatticeEdgeType::Top);
-	constexpr int32 BottomIndex = GetEdgeIndexInSingleCellGrid(ELatticeEdgeType::Bottom);
-	if (TopIndex == InEdgeIndex)
-	{
-		return EMirroredEdgeType::Top;
-	}
-	if (BottomIndex == InEdgeIndex)
-	{
-		return EMirroredEdgeType::Bottom;
-	}
-	return {};
+	return InDeformer.NumCells() == 1;
 }
 	
 static bool GetDragStartAndMidpointHeights(
 	int32 InEdgeIndex, const FLatticeDeformer2D& InDeformer, double& OutDragStartHeight, double& OutMidPointHeight
 )
 {
-	constexpr int32 TopIndex = GetEdgeIndexInSingleCellGrid(ELatticeEdgeType::Top);
-	const bool bIsTopEdge = TopIndex == InEdgeIndex;
-	const int32 OppositeEdgeIndex = bIsTopEdge ? GetEdgeIndexInSingleCellGrid(ELatticeEdgeType::Bottom) : TopIndex;
+	const ELatticeEdgeType OutEdgeType = GetEdgeTypeFromIndexInSingleCellGrid(InEdgeIndex);
+	const ELatticeEdgeType OppositeEdgeType = GetOppositeEdge(OutEdgeType);
+	const int32 OppositeEdgeIndex = GetEdgeIndexInSingleCellGrid(OppositeEdgeType);
 
 	const auto[StartVertIndex, EndVertIndex] = InDeformer.GetEdgeIndices(InEdgeIndex);
 	const auto[OppositeStartVertIndex, OppositeEndVertIndex] = InDeformer.GetEdgeIndices(OppositeEdgeIndex);
 
 	const TConstArrayView<FVector2D> ControlPoints = InDeformer.GetControlPoints();
-	if (const TOptional<EMirroredEdgeType> OutEdgeType = GetMirroredEdgeType(InEdgeIndex))
-	{
-		OutDragStartHeight = ChooseConsistentEdgeVert(*OutEdgeType, ControlPoints[StartVertIndex], ControlPoints[EndVertIndex]);
-		OutMidPointHeight = ChooseConsistentEdgeVert(*OutEdgeType, ControlPoints[OppositeStartVertIndex], ControlPoints[OppositeEndVertIndex]);
-		return true;
-	}
-	return false;
+	OutDragStartHeight = ChooseConsistentEdgeVert(OutEdgeType, ControlPoints[StartVertIndex], ControlPoints[EndVertIndex]);
+	OutMidPointHeight = ChooseConsistentEdgeVert(OutEdgeType, ControlPoints[OppositeStartVertIndex], ControlPoints[OppositeEndVertIndex]);
+	return true;
 }
 }
 
@@ -62,7 +40,7 @@ TOptional<FLatticeEdgeTangentsMirrorOp> FLatticeEdgeTangentsMirrorOp::MakeMirror
 	int32 InEdgeIndex, const FCurveModelID& InCurveId, const FPerCurveDeformer2D& InDeformer, const FCurveEditor& InCurveEditor
 	)
 {
-	if (!MirrorEdgeDetail::CanMirror(InEdgeIndex, InDeformer))
+	if (!MirrorEdgeDetail::CanMirror(InDeformer))
 	{
 		return {};
 	}
@@ -78,8 +56,7 @@ TOptional<FLatticeEdgeTangentsMirrorOp> FLatticeEdgeTangentsMirrorOp::MakeMirror
 
 void FLatticeEdgeTangentsMirrorOp::OnMoveEdge(TConstArrayView<FVector2D> InNewEdge, const FCurveEditor& InCurveEditor)
 {
-	const TOptional<EMirroredEdgeType> EdgeType = MirrorEdgeDetail::GetMirroredEdgeType(EdgeIndex);
-	if (!ensure(EdgeType.IsSet()) || !ensureMsgf(InNewEdge.Num() == 2, TEXT("We expected an edge")))
+	if (!ensureMsgf(InNewEdge.Num() == 2, TEXT("We expected an edge")))
 	{
 		return;
 	}
@@ -90,7 +67,8 @@ void FLatticeEdgeTangentsMirrorOp::OnMoveEdge(TConstArrayView<FVector2D> InNewEd
 		return;
 	}
 		
-	CurveMirrorData.Solver.OnMoveEdge(InCurveEditor, ChooseConsistentEdgeVert(*EdgeType, InNewEdge[0], InNewEdge[1]));
+	const ELatticeEdgeType EdgeType = GetEdgeTypeFromIndexInSingleCellGrid(EdgeIndex);
+	CurveMirrorData.Solver.OnMoveEdge(InCurveEditor, ChooseConsistentEdgeVert(EdgeType, InNewEdge[0], InNewEdge[1]));
 }
 
 TOptional<FLatticeEdgeTangentsMirrorOp::FCurveMirrorData> FLatticeEdgeTangentsMirrorOp::ComputeTangentMirrorData(
