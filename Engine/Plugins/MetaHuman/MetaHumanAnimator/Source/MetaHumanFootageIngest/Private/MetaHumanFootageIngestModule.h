@@ -13,9 +13,6 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	/** This function will bring up the footage retrieval window */
-	void CaptureManagerMenuSelected();
-
 private:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	class FCaptureManager* CaptureManager = nullptr;

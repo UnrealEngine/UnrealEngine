@@ -23,6 +23,9 @@ void FMetaHumanFootageIngestModule::StartupModule()
 	FMetaHumanFootageRetrievalWindowStyle::Register();
 	FMetaHumanFootageRetrievalWindowStyle::ReloadTextures();
 
+	// The legacy capture manager is only functional on Windows
+	// Other platforms must use Live Link Hub to perform ingest in 5.8
+#if PLATFORM_WINDOWS
 	FCaptureManager::Initialize();
 	CaptureManager = FCaptureManager::Get();
 
@@ -31,6 +34,7 @@ void FMetaHumanFootageIngestModule::StartupModule()
 	FCoreDelegates::OnPreExit.AddLambda([this]() {
 			FCaptureManager::Terminate();
 		});
+#endif
 }
 
 void FMetaHumanFootageIngestModule::ShutdownModule()
@@ -39,11 +43,6 @@ void FMetaHumanFootageIngestModule::ShutdownModule()
 	
 	// Unregister the styles used by the plugin
 	FMetaHumanFootageRetrievalWindowStyle::Unregister();
-}
-
-void FMetaHumanFootageIngestModule::CaptureManagerMenuSelected()
-{
-	CaptureManager->Show();
 }
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
