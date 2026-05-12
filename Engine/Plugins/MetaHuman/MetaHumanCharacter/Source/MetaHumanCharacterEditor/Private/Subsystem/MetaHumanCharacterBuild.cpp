@@ -64,8 +64,12 @@
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "LevelSequence.h"
 #include "MovieSceneSequencePlayer.h"
+#include "MaterialShared.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionTextureBase.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
 
@@ -1094,6 +1098,26 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 			if (UMaterialInterface* ParentMI = Cast<UMaterialInterface>(FoundObject))
 			{
 				MaterialParentsForChildCleanup.AddUnique(ParentMI);
+
+				// UE-23902: null stale UTexture refs on the material's expressions, then let FMaterialUpdateContext
+				// flush the render thread and recache uniform expressions with the cleaned refs on scope exit.
+				if (UMaterial* ParentMat = Cast<UMaterial>(ParentMI))
+				{
+					FMaterialUpdateContext UpdateContext;
+					UpdateContext.AddMaterialInterface(ParentMat);
+
+					for (const TObjectPtr<UMaterialExpression>& Expr : ParentMat->GetExpressions())
+					{
+						if (UMaterialExpressionTextureBase* TexExpr = Cast<UMaterialExpressionTextureBase>(Expr))
+						{
+							if (TexExpr->Texture && !TexExpr->Texture->IsValidLowLevel())
+							{
+								TexExpr->Texture = nullptr;
+							}
+						}
+					}
+					ParentMat->UpdateCachedExpressionData();
+				}
 			}
 		}
 
