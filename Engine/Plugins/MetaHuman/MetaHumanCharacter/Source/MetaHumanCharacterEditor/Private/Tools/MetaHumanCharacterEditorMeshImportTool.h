@@ -295,6 +295,7 @@ private:
 
 	TOptional<EMetaHumanCharacterSkinPreviewMaterial> LastUsedPreviewMaterial;
 	
+	bool bHasBeenShutdown = false;
 	bool bNeedsFullUpdate = false;
 	bool bTargetMeshChangePending = false;
 	bool bIsLoadingTargetMesh = false;
