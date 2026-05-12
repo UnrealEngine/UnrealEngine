@@ -46,6 +46,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 	using namespace UE::ControlRigEditor;
 
 	PerModuleInfos.Reset();
+	PerModuleWrappers.Reset();
 
 	TArray<TWeakObjectPtr<UObject>> DetailObjects;
 	DetailBuilder.GetObjectsBeingCustomized(DetailObjects);
@@ -614,7 +615,15 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 
 			TArray<TSharedRef<IPropertyHandle>> DefaultProperties;
 			Category.GetDefaultProperties(DefaultProperties, true, true);
-			
+
+			// Property handles backed by per-module UControlRigWrapperObjects (BP-independent rigs).
+			// Edits on these are dispatched through each wrapper's WrappedPropertyChangedChainEvent
+			// (bound to OnWrapperConfigValueChanged), so the per-property
+			// SetOnPropertyValueChangedWithData(OnConfigValueChanged) hook is skipped for them to
+			// avoid double-firing. GetDefaultProperties is expected to return only top-level
+			// handles, so a Contains() check against this set is sufficient (no parent walk).
+			TSet<TSharedRef<IPropertyHandle>> WrapperBackedProperties;
+
 			if (const FRigModuleReference* ModuleReference = PerModuleInfos[0].GetReference())
 			{
 				FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
@@ -622,25 +631,75 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				{
 					if (URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(AssetReference.Get()))
 					{
-						UStruct* VariablesStruct = AssetReference.GetVariablesStruct();
-						uint8* VariablesMemory = PerModuleInfos[0].GetModule()->GetRig()->GetVariablesMemory();
+						// Build one UControlRigWrapperObject per module. Each wrapper:
+						//   * mirrors the rig's variables struct via a dynamically-generated UClass
+						//   * carries the owning UControlRig as its Subject (so customizations
+						//     looking up the rig via GetOuterObjects() can discover it)
+						//   * broadcasts WrappedPropertyChangedChainEvent on edits, which we route
+						//     through OnWrapperConfigValueChanged -> OnConfigValueChanged.
+						TArray<UObject*> WrapperObjects;
+						WrapperObjects.Reserve(PerModuleInfos.Num());
 
-						if (VariablesStruct && VariablesMemory)
+						for (FPerModuleInfo& Info : PerModuleInfos)
 						{
-							// Create a struct on scope wrapper
-							TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(VariablesStruct, VariablesMemory);
+							FRigModuleInstance* ModuleInstance = Info.GetModule();
+							UControlRig* ModuleRig = ModuleInstance ? ModuleInstance->GetRig() : nullptr;
+							UScriptStruct* ModuleVariablesStruct = ModuleRig ? Cast<UScriptStruct>(ModuleRig->GetVariablesStruct()) : nullptr;
+							uint8* ModuleVariablesMemory = ModuleRig ? ModuleRig->GetVariablesMemory() : nullptr;
+							if (!ModuleVariablesStruct || !ModuleVariablesMemory)
+							{
+								UE_LOG(LogControlRig, Verbose, TEXT("FRigModuleInstanceDetails: skipping module '%s' — no variables struct/memory (likely a BP-based rig falling through the BPI branch)."),
+									*Info.ModuleName.ToString());
+								continue;
+							}
 
-							// Add struct properties to detail builder
-							TArray<TSharedPtr<IPropertyHandle>> StructProperties;
-							
+							UControlRigWrapperObject* Wrapper = Cast<UControlRigWrapperObject>(
+								URigVMDetailsViewWrapperObject::MakeInstance(
+									UControlRigWrapperObject::StaticClass(),
+									GetTransientPackage(),
+									ModuleVariablesStruct,
+									ModuleVariablesMemory,
+									/*InSubject=*/ ModuleRig));
+							if (!Wrapper)
+							{
+								continue;
+							}
+
+							// Seed wrapper UPROPERTY storage from live rig memory.
+							Wrapper->SetContent(ModuleVariablesMemory, ModuleVariablesStruct);
+
+							Wrapper->GetWrappedPropertyChangedChainEvent().AddSP(
+								SharedThis(this),
+								&FRigModuleInstanceDetails::OnWrapperConfigValueChanged);
+
+							PerModuleWrappers.Add(TStrongObjectPtr<UControlRigWrapperObject>(Wrapper));
+							WrapperObjects.Add(Wrapper);
+						}
+
+						if (!WrapperObjects.IsEmpty())
+						{
 							TArray<FRigVMExternalVariable> Variables = AssetReference.GetExternalVariables();
+							// Cheap insurance against rehashes during the loop.
+							WrapperBackedProperties.Reserve(WrapperBackedProperties.Num() + Variables.Num());
+							DefaultProperties.Reserve(DefaultProperties.Num() + Variables.Num());
+
 							for (FRigVMExternalVariable& Variable : Variables)
 							{
 								const FName Name = FRigVMPropertyBag::SanitizePropertyName(Variable.GetName());
-								TSharedPtr<IPropertyHandle> StructProperty = DetailBuilder.AddStructurePropertyData(StructOnScope, Name);
-								if (StructProperty.IsValid())
+								TSharedPtr<IPropertyHandle> WrapperProperty = DetailBuilder.AddObjectPropertyData(WrapperObjects, Name);
+								if (WrapperProperty.IsValid())
 								{
-									DefaultProperties.Add(StructProperty.ToSharedRef());
+									TSharedRef<IPropertyHandle> WrapperPropertyRef = WrapperProperty.ToSharedRef();
+									DefaultProperties.Add(WrapperPropertyRef);
+									WrapperBackedProperties.Add(WrapperPropertyRef);
+								}
+								else
+								{
+									// Asset variable list and the modules' actual VariablesStruct have diverged
+									// (e.g., hot-reload, asset re-cook, stale instance). Edit-row missing rather
+									// than a crash — log so it's traceable from the panel.
+									UE_LOG(LogControlRig, Verbose, TEXT("FRigModuleInstanceDetails: variable '%s' from asset external-variable list not present on every module's wrapper class — row omitted."),
+										*Name.ToString());
 								}
 							}
 						}
@@ -674,9 +733,15 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 					continue;
 				}
 
-				TDelegate<void(const FPropertyChangedEvent&)> OnValueChangedDelegate = TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FRigModuleInstanceDetails::OnConfigValueChanged);
-				DefaultProperty->SetOnPropertyValueChangedWithData(OnValueChangedDelegate);
-				DefaultProperty->SetOnChildPropertyValueChangedWithData(OnValueChangedDelegate);
+				// Wrapper-backed handles drive override writes through the wrapper's chain event
+				// (see PerModuleWrappers / OnWrapperConfigValueChanged); skip the per-handle hook
+				// here so OnConfigValueChanged doesn't fire twice for the same edit.
+				if (!WrapperBackedProperties.Contains(DefaultProperty))
+				{
+					TDelegate<void(const FPropertyChangedEvent&)> OnValueChangedDelegate = TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FRigModuleInstanceDetails::OnConfigValueChanged);
+					DefaultProperty->SetOnPropertyValueChangedWithData(OnValueChangedDelegate);
+					DefaultProperty->SetOnChildPropertyValueChangedWithData(OnValueChangedDelegate);
+				}
 
 				FPropertyBindingWidgetArgs BindingArgs;
 				BindingArgs.Property = (FProperty*)Property;
@@ -879,6 +944,13 @@ FRigElementKeyRedirector FRigModuleInstanceDetails::GetConnections() const
 
 void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
+	// Re-entrant entry via OnWrapperConfigValueChanged or undo-during-interactive can race the
+	// panel being torn down; guard PerModuleInfos[0] dereference accordingly.
+	if (PerModuleInfos.IsEmpty())
+	{
+		return;
+	}
+
 	FControlRigAssetInterfacePtr Blueprint = PerModuleInfos[0].GetAsset();
 	if(Blueprint == nullptr)
 	{
@@ -920,14 +992,43 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 			{
 				if(PathBuilder.Len() == 0)
 				{
-					if (InPropertyChangedEvent.GetNumObjectsBeingEdited() > 0)
+					// Prefer the module rig's variables struct as the lookup root for the ROOT-most
+					// segment of the chain. The override system addresses values against the
+					// variables struct (UPropertyBag for BP-independent rigs,
+					// UControlRigBlueprintGeneratedClass for BP rigs), so the path-string must be
+					// reconstructed against that same struct.
+					//
+					// Note we cannot just use InPropertyChangedEvent.Property->GetOwnerStruct()
+					// for this: Property is the LEAF (e.g. an FName "Name" inside
+					// FRigUnit_HierarchyAddControl_ShapeSettings), so its OwnerStruct is the
+					// leaf-containing struct, not the root variable's owning struct. The legacy
+					// fall-throughs (object class / leaf-owner-struct) only happened to work for
+					// the BP path where the leaf was a top-level UControlRig variable.
+					//
+					// PerModuleInfos[0] is fine for homogeneous multi-select (all modules share a
+					// variables struct). Heterogeneous BPI multi-select is not a supported
+					// scenario — AddObjectPropertyData would not even merge handles cleanly
+					// across modules with disjoint wrapper classes.
+					const UStruct* LookupStruct = nullptr;
+					if (const FRigModuleInstance* ModuleInstance = PerModuleInfos[0].GetModule())
 					{
-						Property = FControlRigOverrideValue::FindProperty(InPropertyChangedEvent.GetObjectBeingEdited(0)->GetClass(), PropertyNames[Index]);
+						if (const UControlRig* ModuleRig = ModuleInstance->GetRig())
+						{
+							LookupStruct = ModuleRig->GetVariablesStruct();
+						}
 					}
-					else
+					if (LookupStruct == nullptr)
 					{
-						Property = FControlRigOverrideValue::FindProperty(InPropertyChangedEvent.Property->GetOwnerStruct(), PropertyNames[Index]);
+						if (InPropertyChangedEvent.GetNumObjectsBeingEdited() > 0)
+						{
+							LookupStruct = InPropertyChangedEvent.GetObjectBeingEdited(0)->GetClass();
+						}
+						else
+						{
+							LookupStruct = InPropertyChangedEvent.Property->GetOwnerStruct();
+						}
 					}
+					Property = FControlRigOverrideValue::FindProperty(LookupStruct, PropertyNames[Index]);
 					if(!ensure(Property != nullptr))
 					{
 						return;
@@ -1014,6 +1115,40 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 		UModularRigController* Controller = Blueprint->GetModularRigController();
 		Controller->SetConfigValueInModule(Value.Key, Value.Value);
 	}
+}
+
+void FRigModuleInstanceDetails::OnWrapperConfigValueChanged(URigVMDetailsViewWrapperObject* InWrapper, const FString& InPropertyPath, FPropertyChangedChainEvent& InEvent)
+{
+	if (InWrapper == nullptr)
+	{
+		return;
+	}
+
+	// Re-entrancy guard: AddObjectPropertyData fans the merged handle's PostEditChange across
+	// all N wrappers, so this delegate fires N times for a single user edit. The first call
+	// already writes the value to every module via OnConfigValueChanged's PerModuleInfos loop,
+	// so collapse the rest.
+	if (bDispatchingWrapperEvent)
+	{
+		return;
+	}
+	TGuardValue<bool> DispatchGuard(bDispatchingWrapperEvent, true);
+
+	// Load-bearing: copy wrapper UPROPERTY state into the rig's variables memory BEFORE calling
+	// OnConfigValueChanged. OnConfigValueChanged constructs FControlRigOverrideValue from
+	// (path, variables-struct, variables-memory) — without this copy it would read the stale
+	// pre-edit value from rig memory and SetConfigValueInModule would record a no-op override.
+	// (The downstream SetConfigValueInModule -> ConfigOverrides.CopyToSubject sync that runs
+	// later happens to land on the same value, but it is not what propagates the edit here.)
+	if (UControlRig* ModuleRig = Cast<UControlRig>(InWrapper->GetSubject()))
+	{
+		if (UStruct* VariablesStruct = ModuleRig->GetVariablesStruct())
+		{
+			InWrapper->GetContent(ModuleRig->GetVariablesMemory(), VariablesStruct);
+		}
+	}
+
+	OnConfigValueChanged(InEvent);
 }
 
 bool FRigModuleInstanceDetails::OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, FRigModuleConnector InConnector)

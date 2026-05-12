@@ -124,6 +124,16 @@ UControlRig* FControlRigShapeSettingsDetails::GetControlRig(UControlRigWrapperOb
 {
 	if (InControlRigWrapperObject)
 	{
+		// Modular Rig module-instance details path: the wrapper's subject is the live UControlRig
+		// directly. Used for BP-independent rigs where variables are stored in a UPropertyBag and
+		// wrapped by FRigModuleInstanceDetails::PerModuleWrappers.
+		if (UControlRig* ModuleSubjectRig = Cast<UControlRig>(InControlRigWrapperObject->GetSubject()))
+		{
+			return ModuleSubjectRig;
+		}
+
+		// RigVM node-editor path: subject is a URigVMUnitNode, resolve to the debugged rig
+		// through the asset interface.
 		if (URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(InControlRigWrapperObject->GetSubject()))
 		{
 			FControlRigAssetInterfacePtr AssetInterface = IControlRigEditorAssetInterface::GetInterfaceOuter(UnitNode);

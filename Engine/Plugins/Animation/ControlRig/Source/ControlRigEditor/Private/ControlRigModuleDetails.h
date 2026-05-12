@@ -50,6 +50,15 @@ public:
 	FRigElementKeyRedirector GetConnections() const;
 
 	void OnConfigValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
+
+	// Routed from each module's UControlRigWrapperObject. Mirrors the wrapper's UPROPERTY
+	// state back into the rig's variables memory, then defers to OnConfigValueChanged for
+	// override-path reconstruction + SetConfigValueInModule. The wrapper-driven path is used
+	// for BP-independent rigs where variables live in a UPropertyBag, so that downstream
+	// customizations (e.g. shape-name combo) discover the UControlRig via GetOuterObjects()
+	// instead of seeing a bare FStructOnScope.
+	void OnWrapperConfigValueChanged(URigVMDetailsViewWrapperObject* InWrapper, const FString& InPropertyPath, FPropertyChangedChainEvent& InEvent);
+
 	bool OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, FRigModuleConnector InConnector);
 
 	FText GetConstructionStartSpawnIndex() const;
@@ -125,6 +134,18 @@ protected:
 	FReply OnClearTargetsForArrayConnector(const FString InConnectorName, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 
 	TArray<FPerModuleInfo> PerModuleInfos;
+
+	/** Strong refs that keep the per-module variable wrappers alive while the details panel is open.
+	 *  Each wrapper carries the owning UControlRig via SetSubject(), so property handles backed by it
+	 *  expose the rig via GetOuterObjects() (needed by FControlRigShapeSettingsDetails and similar). */
+	TArray<TStrongObjectPtr<UControlRigWrapperObject>> PerModuleWrappers;
+
+	/** Re-entrancy guard for OnWrapperConfigValueChanged. In multi-module selection
+	 *  AddObjectPropertyData merges N wrappers behind one IPropertyHandle; an edit on
+	 *  the merged handle dispatches PostEditChangeChainProperty to each wrapper, so the
+	 *  chain event fires N times. The first dispatch already iterates all modules in
+	 *  OnConfigValueChanged, so subsequent dispatches for the same edit are redundant. */
+	bool bDispatchingWrapperEvent = false;
 
 	/** Helper buttons. */
 	TMap<FString, TSharedPtr<SButton>> UseSelectedButton;
