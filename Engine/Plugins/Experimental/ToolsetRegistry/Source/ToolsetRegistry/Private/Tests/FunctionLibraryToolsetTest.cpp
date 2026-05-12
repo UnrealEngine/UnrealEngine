@@ -17,8 +17,10 @@
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Tests/ToolsetRegistryTestSchemaBuilder.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
@@ -245,6 +247,20 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithMapParamsExpectedSchema()
 	AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
 
 	return SchemaBuilder.AsJsonObject();
+}
+
+// Execute a tool in the context of a test case.
+void UToolsetRegistryExecuteTool(
+	FAutomationTestBase& Test, const FString& ToolsetName, const FString& ToolName,
+	const FString& JsonInput, TFunction<void(UE::ToolsetRegistry::FJsonValueOrError&&)>&& OnResult)
+{
+	Test.AddCommand(
+		UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<
+			UE::ToolsetRegistry::FJsonValueOrError>(
+				UToolCallAsyncResultFutureHandler::Create(
+					UToolsetRegistry::ExecuteTool(
+						ToolsetName, ToolName, JsonInput))->GetValueAsJson(),
+				MoveTemp(OnResult)));
 }
 
 // Test that registering with null toolset class input fails properly.
@@ -492,12 +508,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FFunctionLibraryToolsetTestExecuteToolInvalidToolsetName::RunTest(
 	const FString& UnusedParameters)
 {
-	FString Result;
-	FString Error;
 	AddExpectedError(TEXT("not found"), EAutomationExpectedErrorFlags::Contains);
-	UToolsetRegistry::ExecuteTool(
-		FString("ToolsetRegistry.FakeToolsetInvalid"), FakeToolName, FakeToolsetInput, Result, Error);
-	TestFalse("Tool execution with invalid toolset name returns error", Error.IsEmpty());
+	UToolsetRegistryExecuteTool(
+		*this, TEXT("ToolsetRegistry.FakeToolsetInvalid"), FakeToolName, FakeToolsetInput,
+		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		{
+			TestTrue(
+				TEXT("Tool execution with invalid toolset name returns error"),
+				Result.HasError());
+		});
 	return true;
 }
 
@@ -514,11 +533,14 @@ bool FFunctionLibraryToolsetTestExecuteToolInvalidToolname::RunTest(
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
 	TestTrue("Valid toolset handler returned", Toolset.IsValid());
 
-	FString Result;
-	FString Error;
-	UToolsetRegistry::ExecuteTool(
-		FakeToolsetName, FString("SimpleToolInvalid"), FakeToolsetInput, Result, Error);
-	TestFalse("Tool execution with invalid tool name returns error", Error.IsEmpty());
+	UToolsetRegistryExecuteTool(
+		*this, FakeToolsetName, TEXT("SimpleToolInvalid"), FakeToolsetInput,
+		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		{
+			TestTrue(
+				TEXT("Tool execution with invalid tool name returns error"),
+				Result.HasError());
+		});
 	return true;
 }
 
@@ -531,16 +553,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FFunctionLibraryToolsetTestExecuteToolUnregisteredToolset::RunTest(
 	const FString& UnusedParameters)
 {
-	FString Result;
-	FString Error;
-
 	// Ensure it is unregistered
 	UToolsetRegistry::UnregisterToolsetClass(UFakeToolset::StaticClass());
 
 	AddExpectedError(TEXT("not found"), EAutomationExpectedErrorFlags::Contains);
-	UToolsetRegistry::ExecuteTool(
-		FakeToolsetName, FakeToolName, FakeToolsetInput, Result, Error);
-	TestFalse("Tool execution with unregistered toolset returns error", Error.IsEmpty());
+	UToolsetRegistryExecuteTool(
+		*this, FakeToolsetName, FakeToolName, FakeToolsetInput,
+		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		{
+			TestTrue(
+				TEXT("Tool execution with unregistered toolset returns error"),
+				Result.HasError());
+		});
 	return true;
 }
 
@@ -557,15 +581,21 @@ bool FFunctionLibraryToolsetTestExecuteToolWithNoReturn::RunTest(
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
 	TestTrue("Valid toolset handler returned", Toolset.IsValid());
 
-	FString Result;
-	FString Error;
-	UToolsetRegistry::ExecuteTool(
-		FakeToolsetName, FString("SimpleNoReturnTool"), FakeToolsetInput, Result, Error);
-	TestTrue("Tool execution with no return value runs without error", Error.IsEmpty());
-
-	FString ExpectedOutput = FString(TEXT(R"({"returnValue":null})"));
-	TestEqual("Tool execution returns expected output", Result, ExpectedOutput);
-
+	UToolsetRegistryExecuteTool(
+		*this, FakeToolsetName, TEXT("SimpleNoReturnTool"), FakeToolsetInput,
+		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		{
+			if (!TestFalse(
+				TEXT("Tool execution with no return value runs without error"),
+				Result.HasError()))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("Tool execution returns expected output"),
+				Result.GetValue()->AsString(),
+				TEXT(R"({"returnValue":null})"));
+		});
 	return true;
 }
 
@@ -582,16 +612,24 @@ bool FFunctionLibraryToolsetTestExecuteToolWithDefaultParam::RunTest(
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
 	TestTrue("Valid toolset handler returned", Toolset.IsValid());
 
-	FString Result;
-	FString Error;
-	UToolsetRegistry::ExecuteTool(
-		FString("ToolsetRegistry.FakeToolsetWithDefaultParams"), FString("ToolWithDefaults"),
-		FakeToolsetInput, Result, Error);
-	TestTrue("Tool execution with default param returns without error", Error.IsEmpty());
-
-	FString ExpectedOutput = FString(TEXT(R"({"returnValue":"hello: 42"})"));
-	TestEqual("Tool execution returns expected output", Result, ExpectedOutput);
-
+	UToolsetRegistryExecuteTool(
+		*this,
+		TEXT("ToolsetRegistry.FakeToolsetWithDefaultParams"),
+		TEXT("ToolWithDefaults"),
+		FakeToolsetInput,
+		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		{
+			if (!TestFalse(
+					TEXT("Tool execution with default param returns without error"),
+					Result.HasError()))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("Tool execution returns expected output"),
+				Result.GetValue()->AsString(),
+				TEXT(R"({"returnValue":"hello: 42"})"));
+		});
 	return true;
 }
 
@@ -606,14 +644,19 @@ bool FFunctionLibraryToolsetTestExecuteToolWithBadInput::RunTest(
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	TestTrue("Valid toolset handler returned", Toolset.IsValid());
+	TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid());
 
 	FString Input = TEXT(R"({"not_expected":"bad_value"})");
-	FString Result;
-	FString Error;
-	UToolsetRegistry::ExecuteTool(
-		FakeToolsetName, FakeToolName, Input, Result, Error);
-	TestFalse("Tool execution with invalid param returns with error", Error.IsEmpty());
+
+	UToolsetRegistryExecuteTool(
+		*this,
+		FakeToolsetName, FakeToolName, Input,
+		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		{
+			TestTrue(
+				TEXT("Tool execution with invalid param returns with error"),
+				Result.HasError());
+		});
 	return true;
 }
 
@@ -659,18 +702,23 @@ bool FFunctionLibraryToolsetTestExecuteCppToolWithError::RunTest(
 {
 	ToolsetRegistryContainer Container(UFakeErrorProneToolset::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid()))
-	{
-		return false;
-	}
+	TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid());
 
-	FString Result;
-	FString Error;
-	UToolsetRegistry::ExecuteTool(Toolset->GetToolsetName(), TEXT("BuggyTool"), TEXT(""), Result, Error);
-	TestFalse("Tool execution with buggy tool returns with error", Error.IsEmpty());
-	TestEqual("Tool execution with buggy tool returns correct raised exception",
-			  Error, UFakeErrorProneToolset::ErrorMessage);
-
+	UToolsetRegistryExecuteTool(
+		*this,
+		Toolset->GetToolsetName(), TEXT("BuggyTool"), TEXT(""),
+		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		{
+			if (!TestTrue(
+					TEXT("Tool execution with invalid param returns with error"),
+					Result.HasError()))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("Tool execution with buggy tool returns correct raised exception"),
+				Result.GetError(), UFakeErrorProneToolset::ErrorMessage);
+		});
 	return true;
 }
 
@@ -690,14 +738,23 @@ bool FFunctionLibraryToolsetTestExecuteCppToolWithBadParam::RunTest(
 		return false;
 	}
 
-	FString Result;
-	FString Error;
-	UToolsetRegistry::ExecuteTool(
-		Toolset->GetToolsetName(), TEXT("TestObjectParam"),
-		TEXT(R"({"testObject": {"refPath": "/Invalid/Path/DoesNotExist"}})"), Result, Error);
-	TestFalse("Tool call with invalid object param error message", Error.IsEmpty());
-	TestTrue("Tool call with invalid object param returns correct raised exception",
-			 Error.Contains(TEXT("is not valid")));
+	UToolsetRegistryExecuteTool(
+		*this,
+		Toolset->GetToolsetName(),
+		TEXT("TestObjectParam"),
+		TEXT(R"({"testObject": {"refPath": "/Invalid/Path/DoesNotExist"}})"),
+		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		{
+			if (!TestTrue(
+					TEXT("Tool call with invalid object param has error"),
+					Result.HasError()))
+			{
+				return;
+			}
+			TestTrue(
+				TEXT("Tool call with invalid object param error"),
+				Result.GetError().Contains(TEXT("is not valid")));
+		});
 	return true;
 }
 
@@ -720,26 +777,33 @@ bool FFunctionLibraryToolsetTestExecutePythonToolWithError::RunTest(
 	PythonCommand.Command = TEXT(
 		"from toolset_registry.tests.demo_toolset import ErrorProneToolset; "
 		"import unreal; unreal.ToolsetRegistry.register_toolset_class(ErrorProneToolset)");
-	if (!TestTrue("Register ErrorProneToolset", IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand)))
+	if (!TestTrue(TEXT("Register ErrorProneToolset"),
+			IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand)))
 	{
 		return false;
 	}
 
-	FString Input = TEXT(R"({"msg":"Hi"})");
-	FString Result;
-	FString Error;
-	FString ExpectedError = TEXT("Bad tool bad");
-	UToolsetRegistry::ExecuteTool(
-		"toolset_registry.tests.demo_toolset.ErrorProneToolset", "bad_tool", Input, Result, Error);
-
-	TestFalse("Tool error was returned", Error.IsEmpty());
-	TestEqual("Error is expected exception message", Error, ExpectedError);
-
-	PythonCommand.Command = TEXT(
-		"from toolset_registry.tests.demo_toolset import ErrorProneToolset; "
-		"import unreal; unreal.ToolsetRegistry.unregister_toolset_class(ErrorProneToolset)");
-	TestTrue("Unregister ErrorProneToolset", IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand));
-
+	UToolsetRegistryExecuteTool(
+		*this,
+		TEXT("toolset_registry.tests.demo_toolset.ErrorProneToolset"), TEXT("bad_tool"),
+		TEXT(R"({"msg":"Hi"})"),
+		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		{
+			if (TestTrue(TEXT("Tool error was returned"), Result.HasError()))
+			{
+				TestEqual(
+					TEXT("Error is expected exception message"), Result.GetError(),
+					TEXT("Bad tool bad"));
+			}
+			FPythonCommandEx PythonCommand = FPythonCommandEx();
+			PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteStatement;
+			PythonCommand.Command = TEXT(
+				"from toolset_registry.tests.demo_toolset import ErrorProneToolset; "
+				"import unreal; unreal.ToolsetRegistry.unregister_toolset_class(ErrorProneToolset)");
+			TestTrue(
+				"Unregister ErrorProneToolset",
+				IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand));
+		});
 	return true;
 }
 

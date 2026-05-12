@@ -5,6 +5,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Templates/SubclassOf.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
 #include "UToolsetRegistry.generated.h"
 
@@ -38,11 +39,12 @@ public:
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
 	static UE_API bool IsToolsetRegistered(const FString& InToolsetName);
 
-	// Execute a registered tool given a toolset and tool name as if it was being executed by an AI assistant.
-	// Meant for use while testing.
+	// Execute a registered tool given a toolset and tool name as if it was being executed by an 
+	// AI assistant. If successful, the result's value is a JSON string containing the tool's
+	// return value. If a failure occurs, the result will contain an error.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
-	static UE_API void ExecuteTool(
-		const FString& ToolsetName, const FString& ToolName, const FString& JsonInput, FString& OutResult, FString& OutError);
+	static UE_API UToolCallAsyncResultString* ExecuteTool(
+		const FString& ToolsetName, const FString& ToolName, const FString& JsonInput);
 
 	// Get toolset JSON schema for a toolset class.
 	// Meant for use while testing.
