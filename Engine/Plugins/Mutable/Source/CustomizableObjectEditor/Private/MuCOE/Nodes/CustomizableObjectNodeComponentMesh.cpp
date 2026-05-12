@@ -2,7 +2,9 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
 
+#include "CONodeComponentSkeletalMesh.h"
 #include "CONodeMaterialConstant.h"
+#include "CONodeMutableSkeletalMeshMake.h"
 #include "CONodeSkeletalMeshMake.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectSchemaActions.h"
@@ -185,68 +187,89 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 		Graph->NotifyNodeChanged(MakeMeshNode);
 		Graph->NotifyNodeChanged(this);
 	}
-}
-
-
-void UCustomizableObjectNodeComponentMesh::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
-{
-	Super::AllocateDefaultPins(RemapPins);
-
-	// Mesh Component Pins
-	OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Overlay Material_Input_Pin"), LOCTEXT("OverlayMaterial", "Overlay Material"));
-	OverlayMaterialPin.Get()->PinToolTip = "Pin for an Overlay Material from a Table Node"; 
 	
-	SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
-}
-
-
-FText UCustomizableObjectNodeComponentMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
-{
-	return LOCTEXT("Component_Mesh", "Component Skeletal Mesh");
-}
-
-
-FEdGraphPinReference UCustomizableObjectNodeComponentMesh::GetOverlayMaterialAssetPin() const
-{
-	return OverlayMaterialPin.Get();
-}
-
-
-bool UCustomizableObjectNodeComponentMesh::IsSingleOutputNode() const
-{
-	// todo UE-225446 : By limiting the number of connections this node can have we avoid a check failure. However, this method should be
-	// removed in the future and the inherent issue with 1:n output connections should be fixed in its place
-	return true;
-}
-
-
-int32 UCustomizableObjectNodeComponentMesh::GetNumLODs()
-{
-	return NumLODs_DEPRECATED;
-}
-
-
-const TArray<FEdGraphPinReference>& UCustomizableObjectNodeComponentMesh::GetLODPins() const
-{
-	return LODPins_DEPRECATED;
-}
-
-
-UEdGraphPin* UCustomizableObjectNodeComponentMesh::GetOutputPin() const
-{
-	return OutputPin.Get();
-}
-
-
-void UCustomizableObjectNodeComponentMesh::SetOutputPin(const UEdGraphPin* Pin)
-{
-	OutputPin = Pin;
-}
-
-
-const UCustomizableObjectNode* UCustomizableObjectNodeComponentMesh::GetOwningNode() const
-{
-	 return this;
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AddMissingOverlayPin)
+	{
+		auto PinAllocationLambdaExpr = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* RemapPins) -> void
+		{
+			UCustomizableObjectNodeComponentMesh* CastedNode = CastChecked<UCustomizableObjectNodeComponentMesh>(Node);
+				
+			// From parent
+			CastedNode->OutputPin = CastedNode->CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, TEXT("Component"), LOCTEXT("Component", "Component"));
+			CastedNode->ComponentNamePin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
+			
+			// From this
+			CastedNode->OverlayMaterialPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Overlay Material_Input_Pin"), LOCTEXT("OverlayMaterial", "Overlay Material"));
+			CastedNode->OverlayMaterialPin.Get()->PinToolTip = "Pin for an Overlay Material from a Table Node"; 
+				
+			CastedNode->SkeletalMeshPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+		};
+		
+		FixupReconstructPins(CreateRemapPinsByName(), PinAllocationLambdaExpr);
+	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MergedSkeletalMeshComponentNodes)
+	{
+		// Create the node that will replace this current one 
+		
+		// Create the new node 
+		const TObjectPtr<UCONodeComponentSkeletalMesh> NewComponentNode = 
+			Cast<UCONodeComponentSkeletalMesh>(
+				FCustomizableObjectSchemaAction_NewNode::CreateNode(
+					GetGraph(), nullptr, FVector2D(GetNodePosX(), GetNodePosY()), Cast<UEdGraphNode>(NewObject<UCONodeComponentSkeletalMesh>())));
+	
+		// Fill it with our data
+		NewComponentNode->ReferenceSkeletalMesh = ReferenceSkeletalMesh;
+		NewComponentNode->SetComponentName(GetComponentName());
+		
+		// Create the new node with our data so we are sure it is in a valid state for it to get our connections populated
+		{
+			auto PinAllocationLambdaExpr = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* RemapPins) -> void
+        	{
+        		UCONodeComponentSkeletalMesh* CastedNode = CastChecked<UCONodeComponentSkeletalMesh>(Node);
+        	
+        		CastedNode->OutputPin = CastedNode->CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, TEXT("Component"),
+        			LOCTEXT("Component", "Component"));
+        		CastedNode->ComponentNamePin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"),
+        			LOCTEXT("Name", "Name"));
+        	
+        		CastedNode->SkeletalMeshPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+        		CastedNode->OverlayMaterialPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material,
+        			TEXT("Overlay Material"), LOCTEXT("OverlayMaterial", "Overlay Material"));
+        	};
+        	
+        	NewComponentNode->FixupReconstructPins(CreateRemapPinsByName(), PinAllocationLambdaExpr);
+		}
+	
+		auto RemapLinks = [](UEdGraphPin* FromPin, UEdGraphPin* ToPin)->void
+		{
+			check(FromPin);
+			check(ToPin);
+		
+			if (FromPin->LinkedTo.IsValidIndex(0))
+			{
+				check(FromPin->LinkedTo.Num() == 1);
+				ToPin->MakeLinkTo(FromPin->LinkedTo[0], false);
+			
+				FromPin->BreakAllPinLinks(true, false);
+			}
+		};
+		
+		// Output Pin
+		RemapLinks( OutputPin.Get(), NewComponentNode->OutputPin.Get());
+		
+		// Name pin
+		RemapLinks( ComponentNamePin.Get(), NewComponentNode->ComponentNamePin.Get());
+		
+		// Skeletal Mesh
+		RemapLinks( SkeletalMeshPin.Get(), NewComponentNode->SkeletalMeshPin.Get());
+		
+		// Overlay Material
+		RemapLinks( OverlayMaterialPin.Get(), NewComponentNode->OverlayMaterialPin.Get());
+		
+		// Now remove this node as is no longer of use
+		GetGraph()->RemoveNode(this, true, false);
+	}
 }
 
 

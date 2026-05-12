@@ -259,8 +259,14 @@ struct FCustomizableObjectCustomVersion
 		ComponentAddNodeModifierOutputPin,				// Changed the output type of the Component Mesh Add To node from Component to Modifier.
 		
 		MorphStackCategoryName,
-
+		
 		MergerTextureNodes,
+
+		AddMissingOverlayPin,
+		
+		FixOverrideAndOverlayMaterialPinNames,					// Those being different for Overlay/Override was confusing the pin remapper.
+		
+		MergedSkeletalMeshComponentNodes,
 
 		SkeletalMeshBreakMaterialPinType,
 		

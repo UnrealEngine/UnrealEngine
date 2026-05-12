@@ -3,12 +3,15 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
 
 #include "CONodeMaterialBreak.h"
-// #include "PropertyEditorModule.h"
+#include "CONodeComponentSkeletalMesh.h"
+#include "CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/LoadUtils.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "ScopedTransaction.h"
+#include "MuCOE/CustomizableObjectSchemaActions.h"
+#include "MuCOE/GraphTraversal.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 
@@ -72,218 +75,215 @@ void UCustomizableObjectNodeComponentPassthroughMesh::BackwardsCompatibleFixup(i
 		
 		OverlayMaterialPin = NewMaterialOverlayPin;
 	}
-}
-
-
-void UCustomizableObjectNodeComponentPassthroughMesh::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
-{
-	Super::AllocateDefaultPins(RemapPins);
-
-	SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 	
-	OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, "Overlay Material" , FText::FromString("Overlay Material"), nullptr);
-	
-	// Get old pins
-	const TArray<UEdGraphPin*> AllPins = GetAllNonOrphanPins();
-	
-	// Regenerate the new pins from the old pins
-	MaterialSlotPins.Reset();
-	for (const UEdGraphPin* OldPin : AllPins)
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixOverrideAndOverlayMaterialPinNames)
 	{
-		check(OldPin)
+		// Some nodes may show repeated Overlay Material pins. Remove the one not being referenced if found
+		{
+			const UEdGraphPin* OverlayMaterialPinPointer = OverlayMaterialPin.Get();
+			check(OverlayMaterialPinPointer);
 		
-		if (OldPin->Direction != EEdGraphPinDirection::EGPD_Input)
-		{
-			continue;
-		}
-		
-		if (UCONodeComponentPassthroughMeshMaterialPinData* OldPinData = Cast<UCONodeComponentPassthroughMeshMaterialPinData>(GetPinData(*OldPin)))
-		{
-			UCONodeComponentPassthroughMeshMaterialPinData* PinData = NewObject<UCONodeComponentPassthroughMeshMaterialPinData>(this);
-			PinData->TargetMaterialSlotName = OldPinData->TargetMaterialSlotName;
-			
-			// The SubCategory could have changed after a node refresh
-			const FName OldPinSubCategory = OldPin->PinType.PinSubCategory;
-			
-			// Use the same pin data as the old pin since the new one is a copy
-			const UEdGraphPin* NewPin = CreateMaterialSlotPin(OldPinSubCategory, PinData);
-			MaterialSlotPins.Add(NewPin);
-		}
-	}
-}
-
-
-bool UCustomizableObjectNodeComponentPassthroughMesh::IsExperimental() const
-{
-	return true;
-}
-
-
-bool UCustomizableObjectNodeComponentPassthroughMesh::HasPinViewer() const
-{
-	return true;
-}
-
-
-EAddPinNodeButtonLocation UCustomizableObjectNodeComponentPassthroughMesh::GetAddPinButtonNodeSide() const
-{
-	return EAddPinNodeButtonLocation::INPUT;
-}
-
-
-void UCustomizableObjectNodeComponentPassthroughMesh::AddPinFromUI()
-{
-	Super::AddPinFromUI();
-
-	FScopedTransaction Transaction(LOCTEXT("UCustomizableObjectNodeComponentPassthroughMesh_AddPinFromNodeUITransaction", "Add Pin from Node UI"));
-	Modify();
-
-	UCONodeComponentPassthroughMeshMaterialPinData* PinData = NewObject<UCONodeComponentPassthroughMeshMaterialPinData>(this);
-	
-	// By default create Override subtype pins
-	if (const UEdGraphPin* NewPin = CreateMaterialSlotPin(UEdGraphSchema_CustomizableObject::PSC_Material_Override, PinData))
-	{		
-		MaterialSlotPins.Add(NewPin);
-		GetGraph()->NotifyNodeChanged(this);
-	}
-}
-
-
-bool UCustomizableObjectNodeComponentPassthroughMesh::CanPinBeRemoved(const UEdGraphPin& Pin) const
-{
-	const bool bCanPinBeRemoved = !Pin.LinkedTo.Num() && !Pin.bOrphanedPin;
-	if (!bCanPinBeRemoved)
-	{
-		return false;
-	}
-
-	return IsMaterialSlotPin(Pin);
-}
-
-
-
-bool UCustomizableObjectNodeComponentPassthroughMesh::CanRenamePin(const UEdGraphPin& Pin) const
-{
-	return IsMaterialSlotPin(Pin) || Super::CanRenamePin(Pin);
-}
-
-
-EEditablePinNameBoxVisibilityPolicy UCustomizableObjectNodeComponentPassthroughMesh::GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const
-{
-	if (IsMaterialSlotPin(Pin))
-	{
-		return EEditablePinNameBoxVisibilityPolicy::ALWAYS_VISIBLE;
-	}
-
-	return Super::GetEditablePinNameVisibilityPolicy(Pin);
-}
-
-
-bool UCustomizableObjectNodeComponentPassthroughMesh::ShouldPinViewerShowPinEditableName(const UEdGraphPin& Pin) const
-{
-	if (IsMaterialSlotPin(Pin))
-	{
-		return true;
-	}
-
-	return Super::ShouldPinViewerShowPinEditableName(Pin);
-}
-
-
-void UCustomizableObjectNodeComponentPassthroughMesh::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
-{
-	if (IsMaterialSlotPin(Pin))
-	{
-		if (UCONodeComponentPassthroughMeshMaterialPinData* PinData = CastChecked<UCONodeComponentPassthroughMeshMaterialPinData>(GetPinData(Pin)))
-		{
-			const FName NewName = FName{Value.ToString()};
-			if (NewName != PinData->TargetMaterialSlotName)		
+			// In some cases we may have more than one Material Overlay pin, in that case remove the one that is not being referenced by us
+			const TArray<UEdGraphPin*> AllPins = GetAllNonOrphanPins();
+			for (UEdGraphPin* ScannedPin : AllPins)
 			{
-				FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeComponentPassthroughMesh_SetMaterialPinEditableNameTransaction", "Change Material PinName"));
-				PinData->Modify();
-				
-				PinData->TargetMaterialSlotName = NewName;
-
-				// Tell the listeners that this pin editable name has changed
-				PinEditableNameChangedDelegate.Broadcast(Pin, Value);
+				if (ScannedPin->Direction != OverlayMaterialPinPointer->Direction)
+				{
+					continue;
+				}
+			
+				if (ScannedPin->PinType.PinCategory != OverlayMaterialPinPointer->PinType.PinCategory)
+				{
+					continue;
+				}
+			
+				// Ignore the Material slot pins
+				if (MaterialSlotPins.Contains(ScannedPin))
+				{
+					continue;
+				}
+			
+				// Only remove it if it is not the one currently being referenced
+				if (OverlayMaterialPin.Get() != ScannedPin)
+				{
+					CustomRemovePin(*ScannedPin);
+				}
 			}
 		}
-	}
-	else
-	{
-		Super::SetPinEditableName(Pin, Value);
-	}
-}
-
-
-FText UCustomizableObjectNodeComponentPassthroughMesh::GetPinEditableName(const UEdGraphPin& Pin) const
-{
-	if (IsMaterialSlotPin(Pin))
-	{
-		if (const UCONodeComponentPassthroughMeshMaterialPinData* PinData = Cast<UCONodeComponentPassthroughMeshMaterialPinData>(GetPinData(Pin)))
+		
+		// At this point, if more than one "Overlay Pin" was part of the node only the one being in use (referenced) will be keept
+		
+		auto PinAllocationLambdaExpr = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* RemapPins) -> void
 		{
-			return FText::FromName(PinData->TargetMaterialSlotName);
-		}
-	}
+			UCustomizableObjectNodeComponentPassthroughMesh* CastedNode = CastChecked<UCustomizableObjectNodeComponentPassthroughMesh>(Node);
+			
+			CastedNode->OutputPin = CastedNode->CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, TEXT("Component"), LOCTEXT("Component", "Component"));
+			CastedNode->ComponentNamePin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
+			CastedNode->SkeletalMeshPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+			CastedNode->OverlayMaterialPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, "Overlay Material" , FText::FromString("Overlay Material"), nullptr);
+
+			// Get old pins
+			const TArray<UEdGraphPin*> AllPins = CastedNode->GetAllNonOrphanPins();
+
+			// Regenerate the new pins from the old pins
+			CastedNode->MaterialSlotPins.Reset();
+			for (const UEdGraphPin* OldPin : AllPins)
+			{
+				check(OldPin)
 	
-	return Super::GetPinEditableName(Pin);	
-}
+				if (OldPin->Direction != EEdGraphPinDirection::EGPD_Input)
+				{
+					continue;
+				}
+	
+				if (UCONodeComponentSkeletalMeshMaterialPinData* OldPinData = Cast<UCONodeComponentSkeletalMeshMaterialPinData>(CastedNode->GetPinData(*OldPin)))
+				{
+					UCONodeComponentSkeletalMeshMaterialPinData* PinData = NewObject<UCONodeComponentSkeletalMeshMaterialPinData>(CastedNode);
+					PinData->TargetMaterialSlotName = OldPinData->TargetMaterialSlotName;
+		
+					// The SubCategory could have changed after a node refresh
+					const FName OldPinSubCategory = OldPin->PinType.PinSubCategory;
+		
+					// Use the same pin data as the old pin since the new one is a copy
+					const FName NewPinName =  TEXT("Overlay-or-Override");
+					const FText NewPinFriendlyName =  FText::FromString( UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(OldPinSubCategory).ToString() + " Material");
 
+					UEdGraphPin* NewMaterialPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, NewPinName, NewPinFriendlyName, OldPinData);
+					NewMaterialPin->PinType.PinSubCategory = OldPinSubCategory;
 
-bool UCustomizableObjectNodeComponentPassthroughMesh::IsMaterialSlotPin(const UEdGraphPin& Pin) const
-{
-	return MaterialSlotPins.Contains(&Pin);
-}
-
-
-UCustomizableObjectNodeRemapPins* UCustomizableObjectNodeComponentPassthroughMesh::CreateRemapPinsDefault() const
-{
-	return NewObject<UCustomizableObjectNodeRemapPinsByPosition>();
-}
-
-
-bool UCustomizableObjectNodeComponentPassthroughMesh::CustomRemovePin(UEdGraphPin& Pin)
-{
-	MaterialSlotPins.Remove(&Pin);
-	return Super::CustomRemovePin(Pin);
-}
-
-
-TArray<FName> UCustomizableObjectNodeComponentPassthroughMesh::GetPinAllowedSubTypes(const UEdGraphPin& Pin) const
-{
-	if (IsMaterialSlotPin(Pin))
-	{
-		const TArray<FName> PinAllowedSubTypes =  {
-			UEdGraphSchema_CustomizableObject::PSC_Material_Overlay, 
-			UEdGraphSchema_CustomizableObject::PSC_Material_Override
+					CastedNode->MaterialSlotPins.Add(NewMaterialPin);
+				}
+			}
 		};
-		return PinAllowedSubTypes;
+		
+		FixupReconstructPins(NewObject<UCustomizableObjectNodeRemapPinsByPosition>(), PinAllocationLambdaExpr);
 	}
 	
-	return Super::GetPinAllowedSubTypes(Pin);
-}
-
-
-UEdGraphPin* UCustomizableObjectNodeComponentPassthroughMesh::CreateMaterialSlotPin(const FName& PinSubCategory, UCONodeComponentPassthroughMeshMaterialPinData* InPinData)
-{
-	const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinSubCategoryName(PinSubCategory);
-	const FText NewPinFriendlyName =  FText::FromString( UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(PinSubCategory).ToString() + " Material");
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MergedSkeletalMeshComponentNodes)
+	{
+		// Create the new node 
+		const TObjectPtr<UCONodeComponentSkeletalMesh> NewComponentNode = 
+			Cast<UCONodeComponentSkeletalMesh>(
+				FCustomizableObjectSchemaAction_NewNode::CreateNode(
+					GetGraph(), nullptr, FVector2D(GetNodePosX(), GetNodePosY()), Cast<UEdGraphNode>(NewObject<UCONodeComponentSkeletalMesh>())));
 	
-	UEdGraphPin* NewMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, NewPinName, NewPinFriendlyName, InPinData);
-	NewMaterialPin->PinType.PinSubCategory = PinSubCategory;
-	return NewMaterialPin;
-}
+		// Fill it with our data
+		NewComponentNode->SetComponentName(GetComponentName());
 
+		// Create the new node with our data so we are sure it is in a valid state for it to get our connections populated
+		{
+			auto PinAllocationLambdaExpr = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* RemapPins) -> void
+			{
+				UCONodeComponentSkeletalMesh* CastedNode = CastChecked<UCONodeComponentSkeletalMesh>(Node);
+        
+				CastedNode->OutputPin = CastedNode->CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, TEXT("Component"),
+					LOCTEXT("Component", "Component"));
+				CastedNode->ComponentNamePin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"),
+					LOCTEXT("Name", "Name"));
+        
+				CastedNode->SkeletalMeshPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+				CastedNode->OverlayMaterialPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material,
+					TEXT("Overlay Material"), LOCTEXT("OverlayMaterial", "Overlay Material"));
+			};
+        	
+			NewComponentNode->FixupReconstructPins(CreateRemapPinsByName(), PinAllocationLambdaExpr);
+		}
+		
+		// Reference Skeletal Mesh
+		{
+			// If no reference skeletal mesh is set try to resolve it by accessing the reference skeletal mesh of the connected Skeletal Mesh Parameter node
+			const UEdGraphPin* SkeletalMeshPinPointer = SkeletalMeshPin.Get();
+			check(SkeletalMeshPinPointer);
+	
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SkeletalMeshPinPointer))
+			{
+				const UEdGraphNode* OtherNode = ConnectedPin->GetOwningNode();
+				if (const UCustomizableObjectNodeSkeletalMeshParameter* ConnectedParameterNode = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(OtherNode))
+				{
+					NewComponentNode->ReferenceSkeletalMesh = ConnectedParameterNode->ReferenceValue.LoadSynchronous();
+				}
+			}
+		}
+		
+		// Once the basic structure of the new node is set now add the material slot pins with their data 
+		auto RemapLinks = [](UEdGraphPin* FromPin, UEdGraphPin* ToPin)->void
+		{
+			check(FromPin);
+			check(ToPin);
+	
+			if (FromPin->LinkedTo.IsValidIndex(0))
+			{
+				check(FromPin->LinkedTo.Num() == 1);
+				ToPin->MakeLinkTo(FromPin->LinkedTo[0], false);
+		
+				FromPin->BreakAllPinLinks(true, false);
+			}
+		};
+		
+		
+		// Create new material slot pin nodes for the other node based on the nodes we have
+		{
+			for (FEdGraphPinReference& OurMaterialSlotPin : MaterialSlotPins)
+			{
+				const UEdGraphPin* OurMaterialSlotPinPointer = OurMaterialSlotPin.Get();
+				check(OurMaterialSlotPinPointer);
 
-FText UCustomizableObjectNodeComponentPassthroughMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
-{
-	return LOCTEXT("ComponentPassthroughMesh", "Passthrough Skeletal Mesh Component");
-}
+				// Add this Material slot pin data to the new node alongside a new material pin
+				{
+					const FName PinSubCategory = OurMaterialSlotPinPointer->PinType.PinSubCategory;
+					const FName NewPinName = TEXT("Overlay-or-Override");
+					const FText NewPinFriendlyName = FText::FromString(
+						UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(PinSubCategory).ToString() + " Material");
 
+					UCONodeComponentSkeletalMeshMaterialPinData* OurMaterialSlotPinData = CastChecked<UCONodeComponentSkeletalMeshMaterialPinData>(GetPinData(*OurMaterialSlotPinPointer));
+					UEdGraphPin* NewMaterialPin = NewComponentNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, NewPinName, NewPinFriendlyName,
+						OurMaterialSlotPinData);
+					NewMaterialPin->PinType.PinSubCategory = PinSubCategory;
+					
+					NewComponentNode->MaterialSlotPins.Add(NewMaterialPin);
+				}
+			}
+			
+			// Now proceed to remap the connections
+			const uint32 MaterialSLotPinsCount = MaterialSlotPins.Num();
+			for (uint32 MaterialSlotIndex = 0; MaterialSlotIndex < MaterialSLotPinsCount; ++MaterialSlotIndex)
+			{
+				UEdGraphPin* OurMaterialSlotPin = MaterialSlotPins[MaterialSlotIndex].Get();
+				UEdGraphPin* NewNodeMaterialSlotPin = NewComponentNode->MaterialSlotPins[MaterialSlotIndex].Get();
 
-FText UCustomizableObjectNodeComponentPassthroughMesh::GetTooltipText() const
-{
-	return LOCTEXT("ComponentPassthroughMesh_Tooltip", "Define a new object component based on a Skeletal Mesh.");
+				RemapLinks(OurMaterialSlotPin, NewNodeMaterialSlotPin);
+			}
+		}
+		
+		// Output Pin
+		{
+			UEdGraphPin* OutputPinPointer = OutputPin.Get();
+			UEdGraphPin* NewNodeOutputPinPointer = NewComponentNode->OutputPin.Get();
+			
+			check(OutputPinPointer);
+			check(NewNodeOutputPinPointer);
+
+			const int32 LinkedPinCount = OutputPinPointer->LinkedTo.Num();
+			for	(int32 LinkedPinIndex = 0; LinkedPinIndex < LinkedPinCount; LinkedPinIndex++)
+			{
+				UEdGraphPin* LinkedToPin =  OutputPinPointer->LinkedTo[LinkedPinIndex];
+				NewNodeOutputPinPointer->MakeLinkTo(LinkedToPin, false);
+				OutputPinPointer->BreakLinkTo(LinkedToPin, false);
+			}
+		}
+		
+		// Name pin
+		RemapLinks( ComponentNamePin.Get(), NewComponentNode->ComponentNamePin.Get());
+		
+		// Skeletal Mesh
+		RemapLinks( SkeletalMeshPin.Get(), NewComponentNode->SkeletalMeshPin.Get());
+		
+		// Overlay Material
+		RemapLinks( OverlayMaterialPin.Get(), NewComponentNode->OverlayMaterialPin.Get());
+		
+		// Now remove this node as is no longer of use
+		GetGraph()->RemoveNode(this, true, false);
+	}
 }
 
 

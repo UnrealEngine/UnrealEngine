@@ -21,6 +21,7 @@
 
 #include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "MuCOE/Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
+#include "MuCOE/Nodes/CONodeMutableSkeletalMeshMake.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
 #include "MuT/NodeSkeletalMeshConvert.h"

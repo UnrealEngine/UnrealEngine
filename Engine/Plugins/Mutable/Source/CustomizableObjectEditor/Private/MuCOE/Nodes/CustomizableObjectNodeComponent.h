@@ -45,7 +45,6 @@ public:
 	UPROPERTY()
 	FEdGraphPinReference OutputPin;
 
-private:
 	UPROPERTY()
 	FEdGraphPinReference ComponentNamePin;
 };
