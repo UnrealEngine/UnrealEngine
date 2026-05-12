@@ -48,6 +48,20 @@ void UPVSubgraphSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
+EPCGChangeType UPVSubgraphSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
+
+	// Mark SubgraphInstance changes Structural so the base class rebinds OnGraphChangedDelegate when
+	// the user retargets, undoes, or redoes the source PV graph reference.
+	if ((InPropertyName == NAME_None) || (InPropertyName == GET_MEMBER_NAME_CHECKED(UPVSubgraphSettings, SubgraphInstance)))
+	{
+		ChangeType |= EPCGChangeType::Structural;
+	}
+
+	return ChangeType;
+}
+
 UObject* UPVSubgraphSettings::GetJumpTargetForDoubleClick() const
 {
 	return SubgraphInstance ? SubgraphInstance->GetProceduralVegetationAsset() : nullptr;
