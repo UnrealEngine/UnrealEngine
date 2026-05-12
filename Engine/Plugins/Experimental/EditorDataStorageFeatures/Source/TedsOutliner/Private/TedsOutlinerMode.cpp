@@ -8,6 +8,9 @@
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "FolderTreeItem.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "FolderTreeItem.h"
+#include "DragAndDrop/TedsDragDropOp.h"
 #include "DragAndDrop/TedsDragDropOp.h"
 #include "DragAndDrop/TedsDragDropOpUtility.h"
 #include "DragAndDrop/DropOperationInput.h"
@@ -16,6 +19,7 @@
 #include "TedsOutlinerHierarchy.h"
 #include "TedsOutlinerItem.h"
 #include "ToolMenus.h"
+#include "Columns/TedsOutlinerColumns.h"
 #include "DragAndDrop/Widgets/WidgetDropHandler.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Framework/TypedElementRegistry.h"
@@ -46,8 +50,43 @@ namespace UE::Editor::Outliner
 			});
 			return true;
 		}
-	} // namespace Private
+		
+		static bool ResolveDropTargetRow(const ISceneOutlinerTreeItem& DropTarget, const FTedsOutlinerImpl* TedsOutlinerImpl, const FFolder::FRootObject& OutlinerRootObject, RowHandle& OutTargetRow)
+		{
+			if (const FTedsOutlinerTreeItem* TedsItem = DropTarget.CastTo<FTedsOutlinerTreeItem>())
+			{
+				OutTargetRow = TedsItem->GetRowHandle();
+				return true;
+			}
 
+			// SSceneOutlinerTreeView generates an empty FFolderTreeItem when the user drops on empty tree geometry. 
+			// Make the TargetRow the World RowHandle for Drag and Drop operations to interpret as a World Root drop.
+			OutTargetRow = InvalidRowHandle;
+			if (const FFolderTreeItem* FolderItem = DropTarget.CastTo<FFolderTreeItem>())
+			{
+				const FFolder& Folder = FolderItem->GetFolder();
+				if (Folder.IsNone() && Folder.GetRootObject() == OutlinerRootObject)
+				{
+					if (ICoreProvider* Storage = TedsOutlinerImpl->GetStorage())
+					{
+						if (const ICompatibilityProvider* StorageCompatibility = TedsOutlinerImpl->GetStorageCompatibility())
+						{
+							if (const FTypedElementWorldColumn* WorldColumn = Storage->GetColumn<FTypedElementWorldColumn>(TedsOutlinerImpl->GetOutlinerRowHandle()))
+							{
+								if (UWorld* World = WorldColumn->World.Get())
+								{
+									OutTargetRow = StorageCompatibility->FindRowWithCompatibleObject(World);
+								}
+							}
+						}
+					}
+					
+					return true;
+				}
+			}
+			return false;
+		}
+	} // namespace Private
 FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	: ISceneOutlinerMode(InParams.SceneOutliner)
 {
@@ -293,12 +332,12 @@ FSceneOutlinerDragValidationInfo FTedsOutlinerMode::ValidateDrop(const ISceneOut
 			FRowHandleArray DraggedRowHandles;
 			if (Private::GetDropRowsFromPayload(DraggedRowHandles, Payload) && !DraggedRowHandles.IsEmpty())
 			{
-				// TODO: The Outliner considers a drop onto empty area as a drop onto an empty FFolderTreeItem, we need to handle that case by providing
-				// that info to the operations somehow
-				if (const FTedsOutlinerTreeItem* TedsDropTarget = DropTarget.CastTo<FTedsOutlinerTreeItem>())
+				RowHandle TargetRow = InvalidRowHandle;
+				if (Private::ResolveDropTargetRow(DropTarget, TedsOutlinerImpl.Get(), GetRootObject(), TargetRow))
+ 
 				{
 					FRowHandleArray InputRows;
-					if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TedsDropTarget->GetRowHandle(), true))
+					if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TargetRow, true))
 					{
 						bool bResult = DropSystem->Test(InputRows.GetRows()) == InputRows.Num();
 
@@ -344,10 +383,11 @@ void FTedsOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneO
 			FRowHandleArray DraggedRowHandles;
 			if (Private::GetDropRowsFromPayload(DraggedRowHandles, Payload) && !DraggedRowHandles.IsEmpty())
 			{
-				if (const FTedsOutlinerTreeItem* TedsItem = DropTarget.CastTo<FTedsOutlinerTreeItem>())
+				RowHandle TargetRow = InvalidRowHandle;
+				if (Private::ResolveDropTargetRow(DropTarget, TedsOutlinerImpl.Get(), GetRootObject(), TargetRow))
 				{
 					FRowHandleArray InputRows;
-					if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TedsItem->GetRowHandle(), true))
+					if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TargetRow, true))
 					{
 						ON_SCOPE_EXIT{ DropSystem->RemoveInputRows(InputRows.GetRows()); };
 						{
