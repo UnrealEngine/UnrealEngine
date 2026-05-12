@@ -4,6 +4,8 @@
 
 #include "Bindings/MVVMBindingHelper.h"
 #include "Bindings/MVVMFieldPathHelper.h"
+#include "Logging/StructuredLog.h"
+#include "MVVMMessageLog.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Components/Widget.h"
 #include "Containers/Deque.h"
@@ -547,7 +549,9 @@ namespace NamedNodes
 						}
 						else
 						{
-							ensureMsgf(false, TEXT("A function in path couldn't be resolved. Blueprint: %s Function: %s"), *Blueprint->GetName(), *MetaData);
+							UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: a function in path couldn't be resolved. Blueprint '{Blueprint}' Function '{Function}'.",
+								("Blueprint", Blueprint->GetName()),
+								("Function", MetaData));
 							return MakeError();
 						}
 					}
@@ -590,7 +594,9 @@ namespace NamedNodes
 				}
 				else
 				{
-					ensure(false);
+					UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: cannot create getter node — no previous class context for property '{Property}' in blueprint '{Blueprint}'.",
+						("Property", Property ? Property->GetFName() : NAME_None),
+						("Blueprint", GetNameSafe(Blueprint)));
 					return MakeError();
 				}
 			}
@@ -598,7 +604,9 @@ namespace NamedNodes
 			{
 				if (CastField<FStructProperty>(PreviousProperty))
 				{
-					ensure(false);
+					UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: cannot call a function on struct property '{Property}' in blueprint '{Blueprint}'.",
+						("Property", PreviousProperty ? PreviousProperty->GetFName() : NAME_None),
+						("Blueprint", GetNameSafe(Blueprint)));
 					return MakeError();
 				}
 
@@ -621,14 +629,17 @@ namespace NamedNodes
 					if (FieldPaths.IsValidIndex(Index))
 					{
 						FunctionName = FieldPaths[Index].GetRawFieldName();
-					} 
-					ensureMsgf(false, TEXT("A function in path couldn't be resolved. Blueprint: %s Function: %s"), *Blueprint->GetName(), *FunctionName.ToString());
+					}
+					UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: a function in path couldn't be resolved. Blueprint '{Blueprint}' Function '{Function}'.",
+						("Blueprint", Blueprint->GetName()),
+						("Function", FunctionName));
 					return MakeError();
 				}
 			}
 			else
 			{
-				ensureMsgf(false, TEXT("Invalid path, empty field in path."));
+				UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: invalid path, empty field in path for blueprint '{Blueprint}'.",
+					("Blueprint", GetNameSafe(Blueprint)));
 				return MakeError();
 			}
 
@@ -639,7 +650,8 @@ namespace NamedNodes
 
 			if (!NewPreviousDataPin)
 			{
-				ensureMsgf(false, TEXT("A node in path doesn't have a return value. Node:%s"), *GetPathNameSafe(NewNode));
+				UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: a node in path doesn't have a return value. Node '{Node}'.",
+					("Node", GetPathNameSafe(NewNode)));
 				return MakeError();
 			}
 

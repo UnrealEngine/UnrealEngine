@@ -56,7 +56,7 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
-DEFINE_LOG_CATEGORY_STATIC(LogUMGEditor, Log, All);
+DEFINE_LOG_CATEGORY(LogUMGEditor);
 
 const FName UMGEditorAppIdentifier = FName(TEXT("UMGEditorApp"));
 static TAutoConsoleVariable<bool> CVarThumbnailRenderEnable(

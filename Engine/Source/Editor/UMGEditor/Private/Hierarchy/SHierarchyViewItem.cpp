@@ -35,8 +35,7 @@
 #include "WidgetBlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
-#include "Templates/WidgetTemplateBlueprintClass.h"
-#include "Templates/WidgetTemplateImageClass.h"
+#include "WidgetBlueprintOperationUtils.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -223,99 +222,51 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 			return TOptional<EItemDropZone>();
 		}
 
-		// Are we adding to a locked widget?
-		if ( TargetItem.IsValid() && TargetItem.GetPreview()->IsLockedInDesigner() )
+		if (bIsDrop)
 		{
-			if (DecoratedDragDropOp.IsValid())
+			if (UWidget* Widget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp))
 			{
-				DecoratedDragDropOp->CurrentHoverText = LOCTEXT("LockedWidget", "Widget is locked.");
-			}
-		}
-		// Are we adding to the root?
-		else if ( !TargetItem.IsValid() && Blueprint->WidgetTree->RootWidget == nullptr )
-		{
-			// TODO UMG Allow showing a preview of this.
-			if ( bIsDrop )
-			{
-				FScopedTransaction Transaction(LOCTEXT("AddWidgetFromTemplate", "Add Widget"));
-
-				Blueprint->WidgetTree->SetFlags(RF_Transactional);
-				Blueprint->WidgetTree->Modify();
-				if (UWidget* Widget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp))
+				FText OutErrorMessage;
+				if (FWidgetBlueprintOperationUtils::AddWidget(Blueprint, Widget, TargetTemplate, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
 				{
-					Blueprint->WidgetTree->RootWidget = Widget;
-					Blueprint->OnVariableAdded(Widget->GetFName());
-				}
-				FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-			}
-
-			if (DecoratedDragDropOp.IsValid())
-			{
-				DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
-			}
-			return EItemDropZone::OntoItem;
-		}
-		// Are we adding to a panel?
-		else if ( UPanelWidget* Parent = Cast<UPanelWidget>(TargetItem.GetTemplate()) )
-		{
-			if (!Parent->CanAddMoreChildren())
-			{
-				if (DecoratedDragDropOp.IsValid())
-				{
-					DecoratedDragDropOp->CurrentHoverText = LOCTEXT("NoAdditionalChildren", "Widget can't accept additional children.");
-				}
-			}
-			else
-			{
-				// TODO UMG Allow showing a preview of this.
-				if (bIsDrop)
-				{
-					FScopedTransaction Transaction(LOCTEXT("AddWidgetFromTemplate", "Add Widget"));
-
-					Blueprint->WidgetTree->SetFlags(RF_Transactional);
-					Blueprint->WidgetTree->Modify();
-					
-					Parent->SetFlags(RF_Transactional);
-					Parent->Modify();
-					if (UWidget* Widget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp))
+					if (DecoratedDragDropOp.IsValid())
 					{
-						UPanelSlot* NewSlot = nullptr;
-						if (Index.IsSet())
-						{
-							NewSlot = Parent->InsertChildAt(Index.GetValue(), Widget);
-						}
-						else
-						{
-							NewSlot = Parent->AddChild(Widget);
-						}
-						check(NewSlot);
-
-						Blueprint->OnVariableAdded(Widget->GetFName());
-
-						FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+						DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
 					}
+					return EItemDropZone::OntoItem;
 				}
-
+				else
+				{
+					if (DecoratedDragDropOp.IsValid())
+					{
+						DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+						DecoratedDragDropOp->CurrentHoverText = OutErrorMessage;
+					}
+					FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(Blueprint, Widget);
+				}
+			}
+		}
+		else
+		{
+			FText OutErrorMessage;
+			if (FWidgetBlueprintOperationUtils::CanAddToParent(Blueprint, TargetTemplate, OutErrorMessage))
+			{
 				if (DecoratedDragDropOp.IsValid())
 				{
 					DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
 				}
 				return EItemDropZone::OntoItem;
-			}
-		}
-		else
-		{
-			if (DecoratedDragDropOp.IsValid())
-			{
-				DecoratedDragDropOp->CurrentHoverText = LOCTEXT("CantHaveChildren", "Widget can't have children.");
-			}
-		}
 
-		if (DecoratedDragDropOp.IsValid())
-		{
-			DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+			}
+			else
+			{
+				if (DecoratedDragDropOp.IsValid())
+				{
+					DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+					DecoratedDragDropOp->CurrentHoverText = OutErrorMessage;
+				}
+			}
 		}
-		return TOptional<EItemDropZone>();
 	}
 
 	TSharedPtr<FHierarchyWidgetDragDropOpImpl> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyWidgetDragDropOpImpl>();
@@ -338,29 +289,18 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 				return TOptional<EItemDropZone>();
 			}
 
-			if (TargetItem.GetPreview()->IsLockedInDesigner())
+			FText OutErrorMessage;
+
+			if (!FWidgetBlueprintOperationUtils::CanAddToParent(Blueprint, TargetTemplate, OutErrorMessage))
 			{
 				HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
-				HierarchyDragDropOp->CurrentHoverText = LOCTEXT("LockedWidget", "Widget is locked.");
+				HierarchyDragDropOp->CurrentHoverText = OutErrorMessage;
 				return TOptional<EItemDropZone>();
+
 			}
 
 			UPanelWidget* NewParent = Cast<UPanelWidget>(TargetItem.GetTemplate());
-			if (!NewParent)
-			{
-				HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
-				HierarchyDragDropOp->CurrentHoverText = LOCTEXT("CantHaveChildren", "Widget can't have children.");
-				return TOptional<EItemDropZone>();
-			}
-
-			if (!NewParent->CanAddMoreChildren())
-			{
-				HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
-				HierarchyDragDropOp->CurrentHoverText = LOCTEXT("NoAdditionalChildren", "Widget can't accept additional children.");
-				return TOptional<EItemDropZone>();
-			}
-
-			if (!NewParent->CanHaveMultipleChildren() && HierarchyDragDropOp->DraggedWidgets.Num() > 1)
+			if (NewParent && !NewParent->CanHaveMultipleChildren() && HierarchyDragDropOp->DraggedWidgets.Num() > 1)
 			{
 				HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 				HierarchyDragDropOp->CurrentHoverText = LOCTEXT("CantHaveMultipleChildren", "Widget can't have multiple children.");
@@ -377,13 +317,11 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 			{
 				UWidget* TemplateWidget = DraggedWidget.Widget.GetTemplate();
 
-				// Verify that the new location we're placing the widget is not inside of its existing children.
-				Blueprint->WidgetTree->ForWidgetAndChildren(TemplateWidget, [&](UWidget* Widget) {
-					if (NewParent == Widget)
-					{
-						bFoundNewParentInChildSet = true;
-					}
-				});
+				if (!FWidgetBlueprintOperationUtils::IsParentChildCycleFree(Blueprint, TemplateWidget, NewParent))
+				{
+					bFoundNewParentInChildSet = true;
+					break;
+				}
 			}
 
 			if (bFoundNewParentInChildSet)
@@ -395,116 +333,24 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 
 			if ( bIsDrop )
 			{
-				NewParent->SetFlags(RF_Transactional);
-				NewParent->Modify();
-
 				TSet<FWidgetReference> SelectedTemplates;
 
 				for (const auto& DraggedWidget : HierarchyDragDropOp->DraggedWidgets)
 				{
 					UWidget* TemplateWidget = DraggedWidget.Widget.GetTemplate();
-					TemplateWidget->SetFlags(RF_Transactional);
-					TemplateWidget->Modify();
-					if (Index.IsSet())
-					{
-						// If we're inserting at an index, and the widget we're moving is already
-						// in the hierarchy before the point we're moving it to, we need to reduce the index
-						// count by one, because the whole set is about to be shifted when it's removed.
-						const bool bInsertInSameParent = TemplateWidget->GetParent() == NewParent;
-						const bool bNeedToDropIndex = NewParent->GetChildIndex(TemplateWidget) < Index.GetValue();
+					OutErrorMessage = FText::GetEmpty();
 
-						if (bInsertInSameParent && bNeedToDropIndex)
+					if (FWidgetBlueprintOperationUtils::MoveWidget(Blueprint, TemplateWidget, NewParent, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
+					{
+						if (Index.IsSet() && NewParent)
 						{
-							Index = Index.GetValue() - 1;
+							Index = NewParent->GetChildIndex(TemplateWidget) + 1;
 						}
 					}
-
-					// We don't know if this widget is being removed from a named slot and RemoveFromParent is not enough to take care of this
-					UWidget* NamedSlotHostWidget = FWidgetBlueprintEditorUtils::FindNamedSlotHostWidgetForContent(TemplateWidget, Blueprint->WidgetTree);
-					if (NamedSlotHostWidget != nullptr)
-					{
-						if (TScriptInterface<INamedSlotInterface> NamedSlotHost = TScriptInterface<INamedSlotInterface>(NamedSlotHostWidget))
-						{
-							NamedSlotHostWidget->SetFlags(RF_Transactional);
-							NamedSlotHostWidget->Modify();
-							FWidgetBlueprintEditorUtils::RemoveNamedSlotHostContent(TemplateWidget, NamedSlotHost);
-						}
-					}
-
-					// If this widget inherits from another one, we can't access the inherited named slots by traversing the widget tree from its root.
-					// So we have to look at the NamedSlotBindings to find a named slot for the moved content.
-					else if (Blueprint->ParentClass && Blueprint->ParentClass != UUserWidget::StaticClass())
-					{
-						TArray<FName> SlotNames;
-						Blueprint->WidgetTree->GetSlotNames(SlotNames);
-						for (FName SlotName : SlotNames)
-						{
-							if (UWidget* SlotContent = Blueprint->WidgetTree->GetContentForSlot(SlotName))
-							{
-								if (SlotContent == TemplateWidget)
-								{
-									Blueprint->WidgetTree->SetContentForSlot(SlotName, nullptr);
-								}
-							}
-						}
-					}
-
-					const FName OriginalWidgetName = TemplateWidget->GetFName();
-					UPanelWidget* OriginalParent = TemplateWidget->GetParent();
-					UWidgetBlueprint* OriginalBP = nullptr;
-
-					// The widget's parent is changing
-					if (OriginalParent != NewParent)
-					{
-						NewParent->SetFlags(RF_Transactional);
-						NewParent->Modify();
-
-						Blueprint->WidgetTree->SetFlags(RF_Transactional);
-						Blueprint->WidgetTree->Modify();
-
-						UWidgetTree* OriginalWidgetTree = Cast<UWidgetTree>(TemplateWidget->GetOuter());
-
-						if (OriginalWidgetTree != nullptr && UWidgetTree::TryMoveWidgetToNewTree(TemplateWidget, Blueprint->WidgetTree))
-						{
-							OriginalWidgetTree->SetFlags(RF_Transactional);
-							OriginalWidgetTree->Modify();
-
-							OriginalBP = OriginalWidgetTree->GetTypedOuter<UWidgetBlueprint>();
-						}
-					}
-
-					TemplateWidget->RemoveFromParent();
-					
-					if (OriginalBP != nullptr && OriginalBP != Blueprint)
-					{
-						OriginalBP->OnVariableRemoved(OriginalWidgetName);
-						FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(OriginalBP);
-					}
-
-					UPanelSlot* NewSlot = nullptr;
-					if (Index.IsSet())
-					{
-						NewSlot = NewParent->InsertChildAt(Index.GetValue(), TemplateWidget);
-						Index = Index.GetValue() + 1;
-					}
-					else
-					{
-						NewSlot = NewParent->AddChild(TemplateWidget);
-					}
-					check(NewSlot);
-					
-					if (OriginalBP != nullptr && OriginalBP != Blueprint)
-					{
-						Blueprint->OnVariableAdded(TemplateWidget->GetFName());
-					}
-
-					// Import the old slot properties
-					FWidgetBlueprintEditorUtils::ImportPropertiesFromText(NewSlot, DraggedWidget.ExportedSlotProperties);
 
 					SelectedTemplates.Add(BlueprintEditor->GetReferenceFromTemplate(TemplateWidget));
 				}
 
-				FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 				BlueprintEditor->SelectWidgets(SelectedTemplates, false);
 			}
 
@@ -676,14 +522,7 @@ void FHierarchyModel::DetermineDragDropPreviewWidgets(TArray<UWidget*>& OutWidge
 
 void FHierarchyModel::RemovePreviewWidget(UWidgetBlueprint* Blueprint, UWidget* Widget)
 {
-	Blueprint->WidgetTree->SetFlags(RF_Transactional);
-	Blueprint->WidgetTree->Modify();
-	Blueprint->WidgetTree->RemoveWidget(Widget);
-	if (Widget->GetOutermost() != GetTransientPackage())
-	{
-		Widget->SetFlags(RF_NoFlags);
-		Widget->Rename(nullptr, GetTransientPackage());
-	}
+	FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(Blueprint, Widget);
 }
 
 void FHierarchyModel::InitializeChildren()

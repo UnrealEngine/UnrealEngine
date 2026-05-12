@@ -3,6 +3,8 @@
 #include "UIComponentUtils.h"
 
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetTree.h"
+#include "UMGEditorModule.h"
 #include "ClassViewerModule.h"
 #include "CoreGlobals.h"
 #include "UIComponentWidgetBlueprintExtension.h"
@@ -31,8 +33,7 @@ FClassViewerInitializationOptions FUIComponentUtils::CreateClassViewerInitializa
 	return Options;
 }
 
-
-void FUIComponentUtils::OnWidgetRenamed(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const FName& OldVarName, const FName& NewVarName)
+void FUIComponentUtils::OnWidgetRenamed(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const FName& OldVarName, const FName& NewVarName)
 {
 	// On a Widget rename in the Editor we update the Widget names in UI Components extensions	
 	if (UUIComponentWidgetBlueprintExtension* Extension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
@@ -40,13 +41,16 @@ void FUIComponentUtils::OnWidgetRenamed(const TSharedRef<FWidgetBlueprintEditor>
 		Extension->RenameWidget(OldVarName, NewVarName);
 	}
 
-	if (const UUserWidget* PreviewWidget = BlueprintEditor->GetPreview())
+	if (BlueprintEditor)
 	{
-		if(UUIComponentUserWidgetExtension* UserWidgetExtension = PreviewWidget->GetExtension<UUIComponentUserWidgetExtension>())
+		if (const UUserWidget* PreviewWidget = BlueprintEditor->GetPreview())
 		{
-			UserWidgetExtension->RenameWidget(OldVarName, NewVarName);
+			if (UUIComponentUserWidgetExtension* UserWidgetExtension = PreviewWidget->GetExtension<UUIComponentUserWidgetExtension>())
+			{
+				UserWidgetExtension->RenameWidget(OldVarName, NewVarName);
+			}
 		}
-	}	
+	}
 }
 
 void FUIComponentUtils::ReplaceComponentVariableReferences(UWidgetBlueprint* WidgetBlueprint, const FName& OldWidgetName, const FName& NewWidgetName)
@@ -57,38 +61,70 @@ void FUIComponentUtils::ReplaceComponentVariableReferences(UWidgetBlueprint* Wid
 	}
 }
 
-void FUIComponentUtils::AddComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName)
-{	
-	UWidgetBlueprint* WidgetBlueprint = BlueprintEditor->GetWidgetBlueprintObj();
-
-	const FScopedTransaction Transaction( FText::Format( LOCTEXT("AddComponentTransaction", "Add Component {0} to {1}"), FText::FromString(ComponentClass->GetName()), FText::FromName(WidgetName)));
-	if (UUIComponentWidgetBlueprintExtension* WidgetBlueprintExtension = UUIComponentWidgetBlueprintExtension::RequestExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
+UWidget* FUIComponentUtils::AddComponent(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const UClass* ComponentClass, const FName WidgetName, FText& OutErrorMessage)
+{
+	if (ComponentClass == nullptr)
 	{
-		UUIComponent* ComponentArchetype = WidgetBlueprintExtension->AddComponent(ComponentClass, WidgetName);		
-		UUserWidget* PreviewWidget = BlueprintEditor->GetPreview();
-		
-		if (ComponentArchetype && PreviewWidget)
-		{
-			// If the extension do not exist, we create it which will create a copy of the component we just added.
-			if (UUIComponentUserWidgetExtension* UserWidgetExtension = WidgetBlueprintExtension->GetOrCreateExtension(PreviewWidget))			
-			{
-				UserWidgetExtension->CreateAndAddComponent(ComponentArchetype, WidgetName);
-			}	
-		}
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+		OutErrorMessage = LOCTEXT("AddComponentMissingComponentClass", "Failed to create UI component: missing ComponentClass.");
+		return nullptr;
 	}
+	const FScopedTransaction Transaction( FText::Format( LOCTEXT("AddComponentTransaction", "Add Component {0} to {1}"), FText::FromString(ComponentClass->GetName()), FText::FromName(WidgetName)));
+	UUIComponentWidgetBlueprintExtension* WidgetBlueprintExtension = UUIComponentWidgetBlueprintExtension::RequestExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint);
+	if (!WidgetBlueprintExtension)
+	{
+		OutErrorMessage = LOCTEXT("AddComponentExtensionFailed", "Failed to create UI component: request extension failed.");
+		return nullptr;
+	}
+
+	UUIComponent* ComponentArchetype = WidgetBlueprintExtension->AddComponent(ComponentClass, WidgetName, OutErrorMessage);
+	if (!ComponentArchetype)
+	{
+		return nullptr;
+	}
+
+	UUserWidget* PreviewWidget = BlueprintEditor ? BlueprintEditor->GetPreview() : nullptr;
+	if (PreviewWidget)
+	{
+		// If the extension do not exist, we create it which will create a copy of the component we just added.
+		if (UUIComponentUserWidgetExtension* UserWidgetExtension = WidgetBlueprintExtension->GetOrCreateExtension(PreviewWidget))
+		{
+			UserWidgetExtension->CreateAndAddComponent(ComponentArchetype, WidgetName);
+		}
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	return WidgetBlueprint->WidgetTree->FindWidget(WidgetName);
 }
 
-void FUIComponentUtils::RemoveComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName)
+bool FUIComponentUtils::RemoveComponent(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const UClass* ComponentClass, const FName WidgetName, FText& OutErrorMessage)
 {
-	UWidgetBlueprint* WidgetBlueprint = BlueprintEditor->GetWidgetBlueprintObj();
-	const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveComponentTransaction", "Remove Component {0} from {1}"), FText::FromString(ComponentClass->GetName()), FText::FromName(WidgetName)));
-	if (UUIComponentWidgetBlueprintExtension* WidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
+	if (ComponentClass == nullptr)
 	{
-		WidgetBlueprintExtension->RemoveComponent(ComponentClass, WidgetName);
+		OutErrorMessage = LOCTEXT("RemoveComponentMissingComponentClass", "Failed to Remove UI component: missing ComponentClass.");
+		return false;
+	}
+	
+	UUIComponentWidgetBlueprintExtension* WidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint);
+	if (!WidgetBlueprintExtension)
+	{
+		OutErrorMessage = LOCTEXT("RemoveComponentNoExtension", "No UI components found on this widget blueprint.");
+		return false;
+	}
 
-		// Also Remove it from the Preview
+	if (!WidgetBlueprintExtension->GetComponent(ComponentClass, WidgetName))
+	{
+		OutErrorMessage = FText::Format(
+			LOCTEXT("RemoveComponentNotFound", "UI component '{0}' not found on widget '{1}'."),
+			FText::FromString(ComponentClass->GetName()), FText::FromName(WidgetName));
+		return false;
+	}
+
+	const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveComponentTransaction", "Remove Component {0} from {1}"), FText::FromString(ComponentClass->GetName()), FText::FromName(WidgetName)));
+	WidgetBlueprintExtension->RemoveComponent(ComponentClass, WidgetName);
+
+	// Also Remove it from the Preview
+	if (BlueprintEditor)
+	{
 		if (const UUserWidget* PreviewWidget = BlueprintEditor->GetPreview())
 		{
 			if (UUIComponentUserWidgetExtension* UserWidgetExtension = PreviewWidget->GetExtension<UUIComponentUserWidgetExtension>())
@@ -96,19 +132,42 @@ void FUIComponentUtils::RemoveComponent(const TSharedRef<FWidgetBlueprintEditor>
 				UserWidgetExtension->RemoveComponent(ComponentClass, WidgetName);
 			}
 		}
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
-	}	
+	}
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	return true;
 }
 
-void FUIComponentUtils::MoveComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClassToMove, const UClass* RelativeToComponentClass, const FName WidgetName, bool bMoveAfter)
-{
-	UWidgetBlueprint* WidgetBlueprint = BlueprintEditor->GetWidgetBlueprintObj();
-	const FScopedTransaction Transaction(FText::Format(LOCTEXT("MoveComponentTransaction", "Move Component {0} in {1}"), FText::FromString(ComponentClassToMove->GetName()), FText::FromName(WidgetName)));
-	if (UUIComponentWidgetBlueprintExtension* WidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
+bool FUIComponentUtils::MoveComponent(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const UClass* ComponentClassToMove, const UClass* RelativeToComponentClass, const FName WidgetName, bool bMoveAfter, FText& OutErrorMessage)
+{	
+	UUIComponentWidgetBlueprintExtension* WidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint);
+	if (!WidgetBlueprintExtension)
 	{
-		WidgetBlueprintExtension->MoveComponent(WidgetName, ComponentClassToMove, RelativeToComponentClass, bMoveAfter);
+		OutErrorMessage = LOCTEXT("MoveComponentNoExtension", "No UI components found on this widget blueprint.");
+		return false;
+	}
 
-		// Also Move it in the Preview
+	if (!WidgetBlueprintExtension->GetComponent(ComponentClassToMove, WidgetName))
+	{
+		OutErrorMessage = FText::Format(
+			LOCTEXT("MoveComponentToMoveNotFound", "UI component '{0}' not found on widget '{1}'."),
+			FText::FromString(ComponentClassToMove->GetName()), FText::FromName(WidgetName));
+		return false;
+	}
+
+	if (!WidgetBlueprintExtension->GetComponent(RelativeToComponentClass, WidgetName))
+	{
+		OutErrorMessage = FText::Format(
+			LOCTEXT("MoveComponentRelativeNotFound", "Relative UI component '{0}' not found on widget '{1}'."),
+			FText::FromString(RelativeToComponentClass->GetName()), FText::FromName(WidgetName));
+		return false;
+	}
+
+	const FScopedTransaction Transaction(FText::Format(LOCTEXT("MoveComponentTransaction", "Move Component {0} in {1}"), FText::FromString(ComponentClassToMove->GetName()), FText::FromName(WidgetName)));
+	WidgetBlueprintExtension->MoveComponent(WidgetName, ComponentClassToMove, RelativeToComponentClass, bMoveAfter);
+
+	// Also Move it in the Preview
+	if (BlueprintEditor)
+	{
 		if (const UUserWidget* PreviewWidget = BlueprintEditor->GetPreview())
 		{
 			if (UUIComponentUserWidgetExtension* UserWidgetExtension = PreviewWidget->GetExtension<UUIComponentUserWidgetExtension>())
@@ -116,8 +175,9 @@ void FUIComponentUtils::MoveComponent(const TSharedRef<FWidgetBlueprintEditor>& 
 				UserWidgetExtension->MoveComponent(WidgetName, ComponentClassToMove, RelativeToComponentClass, bMoveAfter);
 			}
 		}
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
-	}	
+	}
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	return true;
 }
 
 bool FUIComponentUtils::FUIComponentClassFilter::IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs)
@@ -148,5 +208,34 @@ bool FUIComponentUtils::FUIComponentClassFilter::IsUnloadedClassAllowed(const FC
 	return !InUnloadedClassData->HasAnyClassFlags(DisallowedClassFlags)
 		&& InFilterFuncs->IfInChildOfClassesSet(AllowedChildrenOfClasses, InUnloadedClassData) != EFilterReturn::Failed;
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FUIComponentUtils::AddComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName)
+{
+	FText OutErrorMessage;
+	if (!AddComponent(&BlueprintEditor.Get(), BlueprintEditor->GetWidgetBlueprintObj(), ComponentClass, WidgetName, OutErrorMessage))
+	{
+		UE_LOGF(LogUMGEditor, Warning,  "%ls", *OutErrorMessage.ToString());
+	}
+}
+
+void FUIComponentUtils::RemoveComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName)
+{
+	FText OutErrorMessage;
+	if (!RemoveComponent(&BlueprintEditor.Get(), BlueprintEditor->GetWidgetBlueprintObj(), ComponentClass, WidgetName, OutErrorMessage))
+	{
+		UE_LOGF(LogUMGEditor, Warning,  "%ls", *OutErrorMessage.ToString());
+	}
+}
+
+void FUIComponentUtils::MoveComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClassToMove, const UClass* RelativeToComponentClass, const FName WidgetName, bool bMoveAfter)
+{
+	FText OutErrorMessage;
+	if (!MoveComponent(&BlueprintEditor.Get(), BlueprintEditor->GetWidgetBlueprintObj(), ComponentClassToMove, RelativeToComponentClass, WidgetName, bMoveAfter, OutErrorMessage))
+	{
+		UE_LOGF(LogUMGEditor, Warning,  "%ls", *OutErrorMessage.ToString());
+	}
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

@@ -39,6 +39,9 @@ public:
 	/** Gets the tooltip widget for this palette item. */
 	UE_API virtual TSharedRef<IToolTip> GetToolTip() const override;
 
+	/** Gets the tooltip text for this palette item (the text that GetToolTip wraps into an IToolTip widget). */
+	UE_API virtual FText GetToolTipText() const;
+
 	/** @param OutStrings - Returns an array of strings used for filtering/searching this widget template. */
 	UE_API virtual void GetFilterStrings(TArray<FString>& OutStrings) const override;
 

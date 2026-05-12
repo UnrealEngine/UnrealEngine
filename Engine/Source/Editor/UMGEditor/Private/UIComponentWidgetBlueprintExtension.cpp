@@ -16,7 +16,6 @@
 
 #define LOCTEXT_NAMESPACE "UIComponentWidgetBlueprintExtension"
 
-DEFINE_LOG_CATEGORY_STATIC(LogUIComponent, Log, All);
 
 const FName UUIComponentWidgetBlueprintExtension::MD_ComponentVariable = "GeneratedForComponent";
 
@@ -190,7 +189,7 @@ UUIComponentUserWidgetExtension* UUIComponentWidgetBlueprintExtension::GetOrCrea
 	return UserWidgetExtension;
 }
 
-UUIComponent* UUIComponentWidgetBlueprintExtension::AddComponent( const UClass* ComponentClass, FName OwnerName)
+UUIComponent* UUIComponentWidgetBlueprintExtension::AddComponent(const UClass* ComponentClass, FName OwnerName, FText& OutErrorMessage)
 {
 	// Add the Component to the WidgetBlueprint
 	check(ComponentContainer);
@@ -207,16 +206,15 @@ UUIComponent* UUIComponentWidgetBlueprintExtension::AddComponent( const UClass* 
 			{
 				if (ExistingClass == ComponentClass)
 				{
-					UE_LOGF(LogUIComponent, Warning,
-						"Cannot add UI component '%ls' to widget '%ls': an instance of this component is already present. ",
-						*ComponentClass->GetName(), *OwnerName.ToString());
+					OutErrorMessage = FText::Format(
+						LOCTEXT("ComponentAlreadyPresent", "Cannot add UI component '{0}' to widget '{1}': an instance of this component is already present."),
+						FText::FromString(ComponentClass->GetName()), FText::FromName(OwnerName));
 				}
 				else
 				{
-					UE_LOGF(LogUIComponent, Warning,
-						"Cannot add UI component '%ls' to widget '%ls': a component in the same class hierarchy ('%ls') is already present. "
-						"Adding both a base and derived UIComponent to the same widget is not supported.",
-						*ComponentClass->GetName(), *OwnerName.ToString(), *ExistingClass->GetName());
+					OutErrorMessage = FText::Format(
+						LOCTEXT("ComponentWithSameClassHierarchyAlreadyExist", "Cannot add UI component '{0}' to widget '{1}': a component in the same class hierarchy ('{2}') is already present. Adding both a base and derived UIComponent to the same widget is not supported."),
+						FText::FromString(ComponentClass->GetName()), FText::FromName(OwnerName), FText::FromString(ExistingClass->GetName()));
 				}
 
 				bHierarchyConflict = true;
@@ -235,6 +233,9 @@ UUIComponent* UUIComponentWidgetBlueprintExtension::AddComponent( const UClass* 
 		ComponentContainer->AddComponent(OwnerName, NewComponent);
 		return NewComponent;
 	}
+	OutErrorMessage = FText::Format(
+						LOCTEXT("NewComponentFailed", "Cannot add UI component '{0}' to widget '{1}': failed to create the UI component."),
+						FText::FromString(ComponentClass->GetName()), FText::FromName(OwnerName));
 	return nullptr;
 }
 
@@ -243,7 +244,7 @@ UUIComponent* UUIComponentWidgetBlueprintExtension::AddOrReplaceComponent(UUICom
 	// Add the Component to the WidgetBlueprint
 	check(ComponentContainer);
 	Modify();
-	// If we already have a component of that tyype we replace it
+	// If we already have a component of that type we replace it
 	ComponentContainer->RemoveAllComponentsOfType(Component->GetClass(), OwnerName);
 	ComponentContainer->AddComponent(OwnerName, Component);
 	Component->Rename(nullptr, ComponentContainer, RF_ArchetypeObject);

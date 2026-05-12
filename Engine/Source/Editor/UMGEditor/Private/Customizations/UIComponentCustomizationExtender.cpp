@@ -13,6 +13,7 @@
 #include "PropertyHandle.h"
 #include "UIComponentUtils.h"
 #include "WidgetBlueprint.h"
+#include "UMGEditorModule.h"
 #include "WidgetBlueprintEditor.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -35,8 +36,6 @@ void FUIComponentCustomizationExtender::CustomizeDetails(IDetailLayoutBuilder& I
 	Widget = InWidgets[0];
 	WidgetBlueprintEditor = InWidgetBlueprintEditor;
 
-	UWidgetBlueprint* WidgetBlueprint = InWidgetBlueprintEditor->GetWidgetBlueprintObj();
-	
 	// We use the UserWidgetExtension on the preview and it will be migrated to the WBP extension in MigrateFromChain
 	if (const UUIComponentUserWidgetExtension* Extension = PreviewUserWidget->GetExtension<UUIComponentUserWidgetExtension>())
 	{
@@ -64,7 +63,12 @@ void FUIComponentCustomizationExtender::CustomizeDetails(IDetailLayoutBuilder& I
 					{
 						if (TSharedPtr<FWidgetBlueprintEditor> Editor = WidgetBlueprintEditor.Pin())
 						{
-							FUIComponentUtils::RemoveComponent(Editor.ToSharedRef(),ComponentClass, WidgetName);
+							UWidgetBlueprint* WidgetBlueprint = Editor->GetWidgetBlueprintObj();
+							FText RemoveErrorMessage;
+							if (!FUIComponentUtils::RemoveComponent(Editor.Get(), WidgetBlueprint, ComponentClass, WidgetName, RemoveErrorMessage))
+							{
+								UE_LOGF(LogUMGEditor, Error,  "%ls", *RemoveErrorMessage.ToString());
+							}
 						}
 					})
 					, LOCTEXT("RemoveUIComponent", "Remove Component from Widget.")

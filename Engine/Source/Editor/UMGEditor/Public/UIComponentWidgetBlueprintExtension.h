@@ -29,7 +29,7 @@ class UUIComponentWidgetBlueprintExtension : public UWidgetBlueprintExtension
 public:
 	static UE_API const FName MD_ComponentVariable;
 
-	UE_API UUIComponent* AddComponent(const UClass* ComponentClass, FName OwnerName);
+	UE_API UUIComponent* AddComponent(const UClass* ComponentClass, FName OwnerName, FText& OutErrorMessage);
 	UE_API UUIComponent* AddOrReplaceComponent(UUIComponent* Component, FName OwnerName);
 	UE_API void RemoveComponent(const UClass* ComponentClass, FName OwnerName);
 	UE_API void MoveComponent(FName OwnerName, const UClass* ComponentClass, const UClass* RelativeToComponentClass, bool bMoveAfter);

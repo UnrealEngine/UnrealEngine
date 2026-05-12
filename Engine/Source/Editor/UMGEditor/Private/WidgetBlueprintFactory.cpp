@@ -4,13 +4,11 @@
 #include "UObject/Interface.h"
 #include "Misc/MessageDialog.h"
 #include "Blueprint/UserWidget.h"
-#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "WidgetBlueprint.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Modules/ModuleManager.h"
-#include "UMGEditorModule.h"
+#include "WidgetBlueprintOperationUtils.h"
 
-#include "Blueprint/WidgetTree.h"
 #include "UMGEditorProjectSettings.h"
 #include "ClassViewerModule.h"
 #include "Kismet2/SClassPickerDialog.h"
@@ -157,7 +155,7 @@ bool UWidgetBlueprintFactory::ShouldShowInNewMenu() const
 
 UObject* UWidgetBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext)
 {
-	// Make sure we are trying to factory a Anim Blueprint, then create and init one
+	// Make sure we are trying to factory a Widget Blueprint, then create and init one
 	check(Class->IsChildOf(UWidgetBlueprint::StaticClass()));
 
 	UClass* CurrentParentClass = ParentClass;
@@ -179,39 +177,13 @@ UObject* UWidgetBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* InPar
 		FMessageDialog::Open( EAppMsgType::Ok, FText::Format( LOCTEXT("CannotCreateWidgetBlueprint", "Cannot create a Widget Blueprint based on the class '{ClassName}'."), Args ) );
 		return nullptr;
 	}
-	else
+
+	if (!GetDefault<UUMGEditorProjectSettings>()->bUseWidgetTemplateSelector)
 	{
-		if (!GetDefault<UUMGEditorProjectSettings>()->bUseWidgetTemplateSelector)
-		{
-			RootWidgetClass = GetDefault<UUMGEditorProjectSettings>()->DefaultRootWidget;
-		}
-
-		UWidgetBlueprint* NewBP = CastChecked<UWidgetBlueprint>(FKismetEditorUtilities::CreateBlueprint(CurrentParentClass, InParent, Name, BlueprintType, UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass(), CallingContext));
-
-		// Create the desired root widget specified by the project
-		if ( NewBP->WidgetTree->RootWidget == nullptr )
-		{
-			if (TSubclassOf<UPanelWidget> RootWidgetPanel = RootWidgetClass)
-			{
-				UWidget* Root = NewBP->WidgetTree->ConstructWidget<UWidget>(RootWidgetPanel);
-				NewBP->WidgetTree->RootWidget = Root;
-				NewBP->OnVariableAdded(Root->GetFName());
-			}
-		}
-
-		NewBP->bCanCallInitializedWithoutPlayerContext = GetDefault<UUMGEditorProjectSettings>()->bCanCallInitializedWithoutPlayerContext;
-
-		{
-			IUMGEditorModule::FWidgetBlueprintCreatedArgs Args;
-			Args.ParentClass = CurrentParentClass;
-			Args.Blueprint = NewBP;
-
-			IUMGEditorModule& UMGEditor = FModuleManager::LoadModuleChecked<IUMGEditorModule>("UMGEditor");
-			UMGEditor.OnWidgetBlueprintCreated().Broadcast(Args);
-		}
-
-		return NewBP;
+		RootWidgetClass = GetDefault<UUMGEditorProjectSettings>()->DefaultRootWidget;
 	}
+
+	return FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(InParent, Name, BlueprintType, CurrentParentClass, RootWidgetClass, CallingContext, /*bRegisterAndCompile=*/false);
 }
 
 UObject* UWidgetBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)

@@ -13,8 +13,8 @@
 #endif // WITH_EDITOR
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
-#include "K2Node_ComponentBoundEvent.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "WidgetBlueprintOperationUtils.h"
 
 #include "Algo/Transform.h"
 #include "BlueprintModes/WidgetBlueprintApplicationModes.h"
@@ -865,26 +865,10 @@ void FBlueprintWidgetCustomization::ResetToDefault_RemoveBinding(TSharedPtr<IPro
 
 FReply FBlueprintWidgetCustomization::HandleAddOrViewEventForVariable(const FName EventName, FName PropertyName, TWeakObjectPtr<UClass> PropertyClass)
 {
-	if (UBlueprint* BlueprintObj = Blueprint.Get())
+	if (UWidgetBlueprint* BlueprintObj = Blueprint.Get())
 	{
-		// Find the corresponding variable property in the Blueprint
-		FObjectProperty* VariableProperty = FindFProperty<FObjectProperty>(BlueprintObj->SkeletonGeneratedClass, PropertyName);
-
-		if (VariableProperty)
-		{
-			if (!FKismetEditorUtilities::FindBoundEventForComponent(BlueprintObj, EventName, VariableProperty->GetFName()))
-			{
-				FKismetEditorUtilities::CreateNewBoundEventForClass(PropertyClass.Get(), EventName, BlueprintObj, VariableProperty);
-			}
-			else
-			{
-				const UK2Node_ComponentBoundEvent* ExistingNode = FKismetEditorUtilities::FindBoundEventForComponent(BlueprintObj, EventName, VariableProperty->GetFName());
-				if (ExistingNode)
-				{
-					FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(ExistingNode);
-				}
-			}
-		}
+		FText ErrorMessage;
+		FWidgetBlueprintOperationUtils::BindToEventProperty(BlueprintObj, EventName, PropertyName, PropertyClass.Get(), true, ErrorMessage);
 	}
 
 	return FReply::Handled();

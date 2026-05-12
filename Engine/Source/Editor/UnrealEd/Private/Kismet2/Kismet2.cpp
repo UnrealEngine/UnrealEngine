@@ -2547,7 +2547,7 @@ void FKismetEditorUtilities::UpgradeCosmeticallyStaleBlueprint(UBlueprint* Bluep
 	}
 }
 
-void FKismetEditorUtilities::CreateNewBoundEventForActor(AActor* Actor, FName EventName)
+void FKismetEditorUtilities::CreateNewBoundEventForActor(AActor* Actor, FName EventName, bool bShouldJumpToNode)
 {
 	if ((Actor != nullptr) && (EventName != NAME_None))
 	{
@@ -2573,7 +2573,7 @@ void FKismetEditorUtilities::CreateNewBoundEventForActor(AActor* Actor, FName Ev
 						}
 					);
 					// Finally, bring up kismet and jump to the new node
-					if (EventNode)
+					if (EventNode && bShouldJumpToNode)
 					{
 						BringKismetToFocusAttentionOnObject(EventNode);
 					}
@@ -2583,15 +2583,15 @@ void FKismetEditorUtilities::CreateNewBoundEventForActor(AActor* Actor, FName Ev
 	}
 }
 
-void FKismetEditorUtilities::CreateNewBoundEventForComponent(UObject* Component, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty)
+void FKismetEditorUtilities::CreateNewBoundEventForComponent(UObject* Component, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty, bool bShouldJumpToNode)
 {
 	if ( Component != nullptr )
 	{
-		CreateNewBoundEventForClass(Component->GetClass(), EventName, Blueprint, ComponentProperty);
+		CreateNewBoundEventForClass(Component->GetClass(), EventName, Blueprint, ComponentProperty, bShouldJumpToNode);
 	}
 }
 
-void FKismetEditorUtilities::CreateNewBoundEventForClass(UClass* Class, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty)
+void FKismetEditorUtilities::CreateNewBoundEventForClass(UClass* Class, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty, bool bShouldJumpToNode)
 {
 	if ( ( Class != nullptr ) && ( EventName != NAME_None ) && ( Blueprint != nullptr ) && ( ComponentProperty != nullptr ) )
 	{
@@ -2618,7 +2618,7 @@ void FKismetEditorUtilities::CreateNewBoundEventForClass(UClass* Class, FName Ev
 				);
 
 				// Finally, bring up kismet and jump to the new node
-				if ( EventNode != nullptr )
+				if ( EventNode != nullptr && bShouldJumpToNode)
 				{
 					BringKismetToFocusAttentionOnObject(EventNode);
 				}

@@ -11,6 +11,8 @@
 #include "IHasWidgetContextMenuExtensibility.h"
 #include "UObject/TopLevelAssetPath.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogUMGEditor, Log, All);
+
 extern const FName UMGEditorAppIdentifier;
 
 class FWidgetBlueprintApplicationMode;
