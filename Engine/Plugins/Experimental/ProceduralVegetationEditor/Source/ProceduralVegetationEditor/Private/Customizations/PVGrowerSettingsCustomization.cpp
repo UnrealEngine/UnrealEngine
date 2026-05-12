@@ -383,6 +383,11 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	// all properties sharing the same top-level category land under one header.
 	TMap<FString, IDetailGroup*> MainGroups;
 
+	TSharedRef<IPropertyHandle> GrowerParamsHandle =
+			DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UPVGrowerSettings, GrowerParams));
+
+	bool bCollapseHeader = GrowerParamsHandle->IsValidHandle();
+
 	auto GetOrCreateMainGroup = [&](const FString& TopLevel) -> IDetailGroup&
 	{
 		if (IDetailGroup** Existing = MainGroups.Find(TopLevel))
@@ -394,9 +399,9 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		IDetailGroup& NewGroup = SettingsCategory.AddGroup(
 			FName(*GroupFName), FText::FromString(TopLevel), false, true);
 		NewGroup.HeaderRow()
-			.Visibility(MakeAttributeLambda([TopLevel]() -> EVisibility
+			.Visibility(MakeAttributeLambda([TopLevel, bCollapseHeader]() -> EVisibility
 			{
-				return (GetTopLevelCategory(ActiveSection) == TopLevel || ActiveSection == SectionAll)
+				return (GetTopLevelCategory(ActiveSection) == TopLevel || !bCollapseHeader || ActiveSection == SectionAll)
 					? EVisibility::Visible : EVisibility::Collapsed;
 			}))
 			.NameContent()
@@ -513,7 +518,7 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 				IDetailGroup& Group = MainGroup.AddGroup(
 					FName(*GroupFName), FText::FromString(GroupName),
 					/*bStartExpanded=*/true);
-
+				
 				// InnerCategoryToggle: each inner category has its own toggle button,
 				// so visibility is keyed on InnerCat rather than TopLevel.
 				const bool bInnerCategoryToggle = Prop && Prop->HasMetaData(TEXT("InnerCategoryToggle"));
