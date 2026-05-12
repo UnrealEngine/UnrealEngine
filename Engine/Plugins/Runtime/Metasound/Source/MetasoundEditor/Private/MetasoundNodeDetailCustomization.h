@@ -353,6 +353,7 @@ namespace Metasound
 
 			virtual void CustomizeDefaultCategory(IDetailLayoutBuilder& InDetailLayout);
 			virtual void CustomizeGeneralCategory(IDetailLayoutBuilder& InDetailLayout);
+			virtual void ConfigureLiteralCustomization(FMetasoundDefaultLiteralCustomizationBase&) { }
 
 			virtual EVisibility GetDefaultVisibility() const { return EVisibility::Visible; }
 			virtual TAttribute<bool> GetEnabled() const { return { }; }
@@ -422,6 +423,7 @@ namespace Metasound
 			virtual ~FMetasoundInputDetailCustomization() = default;
 			
 			virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout) override;
+			virtual void ConfigureLiteralCustomization(FMetasoundDefaultLiteralCustomizationBase& InLiteralCustomization) override;
 			virtual TAttribute<bool> GetEnabled() const override;
 
 		private:

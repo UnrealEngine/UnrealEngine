@@ -14,6 +14,7 @@
 #include "MetasoundDataReference.h"
 #include "MetasoundDataReferenceMacro.h"
 #include "MetasoundEditorGraphBuilder.h"
+#include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundLog.h"
 #include "MetasoundEditorGraphInputNode.h"
 #include "MetasoundEditorGraphSchema.h"
@@ -1236,6 +1237,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					LiteralCustomization->SetDefaultVisibility(Visibility);
 					LiteralCustomization->SetEnabled(GetEnabled());
+					ConfigureLiteralCustomization(*LiteralCustomization);
 					LiteralCustomization->CustomizeDefaults(*MemberDefaultLiteral, InDetailLayout);
 				}
 				else
@@ -1752,7 +1754,84 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 #endif // WITH_EDITORONLY_DATA
+		void FMetasoundInputDetailCustomization::ConfigureLiteralCustomization(FMetasoundDefaultLiteralCustomizationBase& InLiteralCustomization)
+		{
+			UMetasoundEditorGraphInput* InputMember = Cast<UMetasoundEditorGraphInput>(GraphMember.Get());
+			if (!InputMember)
+			{
+				return;
+			}
 
+			TWeakObjectPtr<UMetasoundEditorGraphInput> EditorGraphInput(InputMember);
+			InLiteralCustomization.SetResetOverride(FResetToDefaultOverride::Create(
+				FResetToDefaultHandler::CreateLambda([EditorGraphInput](TSharedPtr<IPropertyHandle> PropertyHandle)
+				{
+					using namespace Frontend;
+
+					if (!EditorGraphInput.IsValid())
+					{
+						return;
+					}
+
+					// Navigate from value property to parent element to get Page ID
+					FGuid PageID = DefaultPageID;
+					if (PropertyHandle)
+					{
+						if (TSharedPtr<IPropertyHandle> ParentHandle = PropertyHandle->GetParentHandle())
+						{
+							if (TSharedPtr<IPropertyHandle> PageIDHandle = ParentHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundEditorMemberPageDefault, PageID)))
+							{
+								PageID = LiteralCustomization::GetGuidPropertyValue(PageIDHandle);
+							}
+						}
+					}
+
+					UMetasoundEditorGraphMemberDefaultLiteral* Literal = EditorGraphInput->GetLiteral();
+					if (ensure(Literal))
+					{
+						FMetaSoundFrontendDocumentBuilder& Builder = EditorGraphInput->GetFrontendBuilderChecked();
+						UObject& MetaSound = Builder.CastDocumentObjectChecked<UObject>();
+						const FName InputName = EditorGraphInput->GetMemberName();
+
+						// If preset, reset to the inherited parent default (but keep it as an override rather than removing the paged value) 
+						// rather than resetting to the type's default (ex. 0 for floats)
+						const FMetasoundFrontendLiteral* InheritedLiteral = nullptr;
+						if (const FMetaSoundFrontendPresetTemplate* PresetTemplate = Builder.GetConstTemplateAs<FMetaSoundFrontendPresetTemplate>())
+						{
+							if (PresetTemplate->Parent.GetObject())
+							{
+								const FMetaSoundFrontendDocumentBuilder& ParentBuilder =
+									IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(PresetTemplate->Parent);
+								if (const FMetasoundFrontendClassInput* ParentInput = ParentBuilder.FindGraphInput(InputName))
+								{
+									InheritedLiteral = ParentInput->FindConstDefault(PageID);
+									if (!InheritedLiteral)
+									{
+										InheritedLiteral = ParentInput->FindConstDefault(DefaultPageID);
+									}
+								}
+							}
+						}
+
+						MetaSound.Modify();
+						Literal->Modify();
+
+						if (InheritedLiteral)
+						{
+							Literal->SetFromLiteral(*InheritedLiteral, PageID);
+						}
+						else
+						{
+							Literal->InitDefault(PageID);
+						}
+
+						constexpr bool bPostTransaction = false;
+						EditorGraphInput->UpdateFrontendDefaultLiteral(bPostTransaction, &PageID);
+						FGraphBuilder::RegisterGraphWithFrontend(MetaSound);
+					}
+				})
+			));
+		}
 		void FMetasoundInputDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailLayout)
 		{
 			using namespace Frontend;

@@ -19,7 +19,7 @@
 
 namespace Metasound::Editor
 {
-	namespace LiteralCustomizationPrivate
+	namespace LiteralCustomization
 	{
 		FGuid GetGuidPropertyValue(TSharedPtr<IPropertyHandle> GuidProperty)
 		{
@@ -49,7 +49,7 @@ namespace Metasound::Editor
 				GetGuidUInt(GET_MEMBER_NAME_CHECKED(FGuid, D))
 			);
 		}
-	} // namespace LiteralCustomizationPrivate
+	} // namespace LiteralCustomization
 
 	FMetasoundDefaultLiteralCustomizationBase::FMetasoundDefaultLiteralCustomizationBase(IDetailCategoryBuilder& InDefaultCategoryBuilder)
 		: DefaultCategoryBuilder(&InDefaultCategoryBuilder)
@@ -257,7 +257,7 @@ namespace Metasound::Editor
 		}
 
 		// Can't delete the default page, so only show remove page field if non-default/project defined page.
-		const FGuid PageID = LiteralCustomizationPrivate::GetGuidPropertyValue(ElementProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundEditorMemberPageDefault, PageID)));
+		const FGuid PageID = LiteralCustomization::GetGuidPropertyValue(ElementProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundEditorMemberPageDefault, PageID)));
 		if (PageID != Frontend::DefaultPageID)
 		{
 			TWeakObjectPtr<UMetasoundEditorGraphMemberDefaultLiteral> LiteralPtr(&Literal);
@@ -427,6 +427,10 @@ namespace Metasound::Editor
 					// Value widget
 					BuildDefaultValueWidget(ValueRow, ValueProperty);
 					ValueRow.IsEnabled(GetEnabled());
+					if (ResetOverride.IsSet())
+					{
+						ValueRow.OverrideResetToDefault(ResetOverride.GetValue());
+					}
 				}
 			}
 		}
