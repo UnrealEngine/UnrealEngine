@@ -9,8 +9,8 @@ set(ICU_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../ICU/icu4c-78_1")
 
 project(harfbuzz)
 
-# C++17 to match ICU 78 headers and the rest of the third-party stack.
-set(CMAKE_CXX_STANDARD 17)
+# C++20 to match ICU 78 headers and the rest of the third-party stack.
+set(CMAKE_CXX_STANDARD 20)
 
 # Some platforms need to define these in order to build
 option(USE_INTEL_ATOMIC_PRIMITIVES "Platform needs to define HAVE_INTEL_ATOMIC_PRIMITIVES" FALSE)
