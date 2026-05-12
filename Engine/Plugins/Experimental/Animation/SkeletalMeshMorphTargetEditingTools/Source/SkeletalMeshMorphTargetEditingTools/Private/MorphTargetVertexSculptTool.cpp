@@ -30,6 +30,9 @@
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Sculpting/MeshMoveBrushOps.h"
+#include "Sculpting/MeshPinchBrushOps.h"
+#include "Sculpting/MeshPlaneBrushOps.h"
+#include "Sculpting/MeshSculptBrushOps.h"
 #include "Sculpting/MeshSmoothingBrushOps.h"
 #include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 #include "ToolSetupUtil.h"
@@ -243,8 +246,36 @@ void UMorphTargetVertexSculptTool::SetupBrushEditBehaviorSetup(ULocalTwoAxisProp
 
 void UMorphTargetVertexSculptTool::RegisterBrushes()
 {
-	Super::RegisterBrushes();
-	
+	// Curated brush list for face morph target sculpting. Skip Super::RegisterBrushes() entirely
+	// and register only the brushes we want, so the Kelvinlet, Inflate, Sculpt*, SmoothFill, and
+	// Plane variants from the base do not appear in the dropdown. If upstream adds new brushes to
+	// UMeshVertexSculptTool::RegisterBrushes(), they need to be opted-in here explicitly.
+
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::Smooth, LOCTEXT("SmoothBrush", "Smooth"),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<FSmoothBrushOp>>(),
+		NewObject<USmoothBrushOpProps>(this));
+
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::Move, LOCTEXT("Move", "Move"),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<FMoveBrushOp>>(),
+		NewObject<UMoveBrushOpProps>(this));
+
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::Offset, LOCTEXT("Offset", "SculptN"),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<UE::Geometry::FSingleNormalSculptBrushOp>>(),
+		NewObject<UStandardSculptBrushOpProps>(this));
+
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::Pinch, LOCTEXT("Pinch", "Pinch"),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<FPinchBrushOp>>(),
+		NewObject<UPinchBrushOpProps>(this));
+
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::Flatten, LOCTEXT("Flatten", "Flatten"),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<FFlattenBrushOp>>(),
+		NewObject<UFlattenBrushOpProps>(this));
+
+	// Secondary brush (shift-modifier smoothing). Activated as ID 0; matches base behaviour.
+	RegisterSecondaryBrushType(0, LOCTEXT("Smooth", "Smooth"),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<FSmoothBrushOp>>(),
+		NewObject<USecondarySmoothBrushOpProps>(this));
+
 	GetMeshWithoutCurrentMorphFunc = [this]()
 	{
 		if (bPosedMeshWithoutEditingMorphDirty)
