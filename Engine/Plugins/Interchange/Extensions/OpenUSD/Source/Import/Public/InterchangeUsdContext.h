@@ -15,7 +15,6 @@
 
 #include "InterchangeUsdContext.generated.h"
 
-class FScopedUsdMessageLog;
 class FUsdInfoCache;
 class UInterchangeAnimationTrackSetNode;
 class UInterchangeBaseNodeContainer;
@@ -23,7 +22,6 @@ class UInterchangeResultsContainer;
 class UInterchangeTranslatorBase;
 class UInterchangeUSDTranslator;
 class UInterchangeUsdTranslatorSettings;
-class FTokenizedMessage;
 namespace UE::Interchange::USD
 {
 	class FSchemaHandler;
@@ -103,9 +101,6 @@ public:
 
 private:
 	void SetupMeshConversionOptions();
-	void SetupScopedMessageLog();
-
-	void DisplayUsdLogMessages(const TArray<TSharedRef<FTokenizedMessage>>& Messages) const;
 
 public:
 #if USE_USD_SDK
@@ -162,7 +157,5 @@ private:
 	bool bShouldCleanUpFromStageCache = false;
 
 	TUniquePtr<FInterchangeUsdInfoCache> InfoCache;
-
-	TUniquePtr<FScopedUsdMessageLog> ScopedUsdMessageLog;
 #endif	  // USE_USD_SDK
 };

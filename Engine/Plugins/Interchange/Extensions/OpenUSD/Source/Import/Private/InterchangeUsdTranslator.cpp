@@ -48,6 +48,8 @@
 
 #include "AnalyticsEventAttribute.h"
 #include "HAL/IConsoleManager.h"
+#include "InterchangeResult.h"
+#include "Logging/TokenizedMessage.h"
 #include "Modules/ModuleManager.h"
 #include "MovieSceneSection.h"
 #include "UDIMUtilities.h"
@@ -195,6 +197,64 @@ namespace UE::InterchangeUsdTranslator::Private
 			AnalyticsHandler->Append(CustomSchemaEventIdentifier, CustomSchemaAttributes);
 		}
 #endif	  // USE_USD_SDK
+	}
+
+	// Forwards USD log messages produced inside an FScopedUsdMessageLog into the Interchange
+	// results container, tagging each one with the source layer's identifier when available.
+	//
+	// Lives here as a free function rather than as a member of UInterchangeUsdContext because
+	// the FScopedUsdMessageLog that drives it must be stack-local within Translate() to keep
+	// its underlying pxr::TfErrorMark constructed and destructed on the same thread (see the
+	// matching FScopedUsdMessageLog declaration in Translate). pxr::TfErrorMark uses a
+	// thread-local counter (tbb::enumerable_thread_specific in TfDiagnosticMgr); a cross-thread
+	// destruction underflows the destroying thread's counter from 0 to SIZE_MAX, after which
+	// USD's diagnostic state is permanently broken on that thread for the rest of the process.
+	void DisplayUsdLogMessages(
+		UInterchangeResultsContainer* ResultsContainer,
+		const UE::FUsdStage& Stage,
+		const TArray<TSharedRef<FTokenizedMessage>>& Messages
+	)
+	{
+		if (!ResultsContainer)
+		{
+			return;
+		}
+
+		FString SourceAssetName;
+		if (Stage)
+		{
+			SourceAssetName = Stage.GetRootLayer().GetIdentifier();
+		}
+
+		for (const TSharedRef<FTokenizedMessage>& Message : Messages)
+		{
+			switch (Message->GetSeverity())
+			{
+				case EMessageSeverity::Error:
+				{
+					UInterchangeResultError_Generic* Result = ResultsContainer->Add<UInterchangeResultError_Generic>();
+					Result->Text = Message->ToText();
+					Result->SourceAssetName = SourceAssetName;
+					break;
+				}
+				case EMessageSeverity::Warning:
+				case EMessageSeverity::PerformanceWarning:
+				{
+					UInterchangeResultWarning_Generic* Result = ResultsContainer->Add<UInterchangeResultWarning_Generic>();
+					Result->Text = Message->ToText();
+					Result->SourceAssetName = SourceAssetName;
+					break;
+				}
+				case EMessageSeverity::Info:
+				default:
+				{
+					UInterchangeResultDisplay_Generic* Result = ResultsContainer->Add<UInterchangeResultDisplay_Generic>();
+					Result->Text = Message->ToText();
+					Result->SourceAssetName = SourceAssetName;
+					break;
+				}
+			}
+		}
 	}
 }	 // namespace UE::InterchangeUsdTranslator::Private
 
@@ -430,7 +490,34 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	{
 		return false;
 	}
-	Context->Initialize(const_cast<UInterchangeUSDTranslator*>(this), &NodeContainer);
+
+	// We used to have the message log live inside the UsdContext, but that can be problematic
+	// because the context may be initialized from here, and reset from the game thread in e.g.
+	// ReleaseResources(). The message log internally uses pxr::TfErrorMark, which is a
+	// *per-thread* counter however, which would cause lots of trouble. So now we use a scoped
+	// message log for this function only, so that we can guarantee it's created and destroyed
+	// on the same thread
+	UInterchangeResultsContainer* ResultsContainer = Results;
+	FScopedUsdMessageLog ScopedMessageLog(
+		[ResultsContainer, Context](const TArray<TSharedRef<FTokenizedMessage>>& Messages)
+		{
+			DisplayUsdLogMessages(ResultsContainer, Context->GetUsdStage(), Messages);
+		}
+	);
+
+	// Careful: Initialize will reset our cached USD stage as it internally calls Reset().
+	// If we have been provided a stage from an external context (a context we create
+	// ourselves up here won't have one) then we want to retain that stage even after we
+	// "initialize"
+	UE::FUsdStage ExistingStage = Context->GetUsdStage();
+	{
+		Context->Initialize(const_cast<UInterchangeUSDTranslator*>(this), &NodeContainer);
+	}
+	if (ExistingStage)
+	{
+		Context->SetUsdStage(ExistingStage);
+	}
+	
 	UsdContext = Context;
 
 	// Setup stage
