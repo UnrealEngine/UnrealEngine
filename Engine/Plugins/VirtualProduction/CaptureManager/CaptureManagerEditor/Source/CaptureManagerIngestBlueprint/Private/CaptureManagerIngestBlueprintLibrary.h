@@ -115,7 +115,7 @@ public:
 	 * @param Params				Conversion settings (pixel format, rotation, output formats).
 	 * @param OutErrorMessage		Set on failure; describes what went wrong.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Take Archive (Blocking)", ReturnDisplayName = "FootageCaptureData", Keywords = "import"))
+	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Take Archive", ReturnDisplayName = "FootageCaptureData", Keywords = "import"))
 	static UFootageCaptureData* IngestTakeArchiveSync(
 		const FString& TakeArchivePath,
 		const FCaptureManagerConversionParams& Params,
@@ -149,7 +149,7 @@ public:
 	 * @param Params				Conversion settings (pixel format, rotation, output formats).
 	 * @param OutErrorMessage		Set on failure; describes what went wrong.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Mono Video (Blocking)", ReturnDisplayName = "FootageCaptureData", InTakeNumber = "1", Keywords = "import"))
+	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Mono Video", ReturnDisplayName = "FootageCaptureData", InTakeNumber = "1", Keywords = "import"))
 	static UFootageCaptureData* IngestMonoVideoSync(
 		const FString& VideoFilePath,
 		const FString& AudioFilePath,
@@ -193,7 +193,7 @@ public:
 	 * @param Params					Conversion settings (pixel format, rotation, output formats).
 	 * @param OutErrorMessage			Set on failure; describes what went wrong.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Stereo Video (Blocking)", ReturnDisplayName = "FootageCaptureData", InTakeNumber = "1", Keywords = "import"))
+	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Stereo Video", ReturnDisplayName = "FootageCaptureData", InTakeNumber = "1", Keywords = "import"))
 	static UFootageCaptureData* IngestStereoVideoSync(
 		const FString& VideoPathA,
 		const FString& VideoPathB,
@@ -238,7 +238,7 @@ public:
 	 * @param Params				Conversion settings (pixel format, rotation, output formats).
 	 * @param OutErrorMessage		Set on failure; describes what went wrong.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Live Link Face (Blocking)", ReturnDisplayName = "FootageCaptureData", Keywords = "import livelink iphone"))
+	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Live Link Face", ReturnDisplayName = "FootageCaptureData", Keywords = "import livelink iphone"))
 	static UFootageCaptureData* IngestLiveLinkFaceSync(
 		const FString& TakeDirectoryPath,
 		const FCaptureManagerConversionParams& Params,
@@ -270,7 +270,7 @@ public:
 	 * @param CalibrationName			Name for the calibration asset. Must be unique per import - determines the output asset path. If multiple calibration files share the same filename (e.g. calib.json), consider using the parent folder name to distinguish them.
 	 * @param OutErrorMessage			Set on failure; describes what went wrong.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Calibration (Blocking)", ReturnDisplayName = "FootageCaptureData", Keywords = "import"))
+	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Calibration", ReturnDisplayName = "FootageCaptureData", Keywords = "import"))
 	static UFootageCaptureData* IngestCalibrationSync(
 		const FString& CalibrationFilePath,
 		const FString& CalibrationName,
