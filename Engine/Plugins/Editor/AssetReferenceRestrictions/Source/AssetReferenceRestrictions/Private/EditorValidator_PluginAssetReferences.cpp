@@ -102,8 +102,12 @@ EDataValidationResult UEditorValidator_PluginAssetReferences::ValidateLoadedAsse
         {
             for (const FAssetReferenceError& Error : Result.GetError())
             {
-                TSharedRef<FTokenizedMessage> Msg = AssetMessage(Asset, EMessageSeverity::Error, Error.Message)
-                    ->AddToken(FAssetDataToken::Create(Error.ReferencedAsset));
+				TSharedRef<FTokenizedMessage> Msg = AssetMessage(Asset, Error.bTreatErrorAsWarning ? EMessageSeverity::Warning : EMessageSeverity::Error, Error.Message)
+					->AddToken(FAssetDataToken::Create(Error.ReferencedAsset));
+				if (!Error.Suffix.IsEmpty())
+				{
+					Msg->AddToken(FTextToken::Create(Error.Suffix));
+				}
                 if (Asset.IsRedirector())
                 {
                     TArray<FAssetData> RedirectorReferencers;

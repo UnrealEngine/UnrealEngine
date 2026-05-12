@@ -28,6 +28,7 @@ struct FAssetReferenceError
 	EAssetReferenceErrorType Type;
 	FAssetData ReferencedAsset;
 	FText Message;
+	FText Suffix;
 };
 
 /** Subsystem to register the domain-based asset referencing policy restrictions with the editor */
