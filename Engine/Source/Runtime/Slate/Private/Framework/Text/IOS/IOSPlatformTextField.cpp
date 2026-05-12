@@ -13,7 +13,7 @@ static int32 GIOSTextFieldImplementation = 0;
 FAutoConsoleVariableRef CVarIOSTextFieldImplementation(
 		TEXT("ios.TextFieldImplementation"),
 		GIOSTextFieldImplementation,
-		TEXT("iOS text field implementation. 0 = UIAlertController popup (default), 1 = floating text field above keyboard."),
+		TEXT("iOS text field implementation. 0 = UIAlertController popup (default), 1 = floating text field above keyboard, 2 = force integrated keyboard."),
 		ECVF_Default);
 
 extern std::atomic<float> GIOSVirtualKeyboardInputFieldHeight;
@@ -117,7 +117,7 @@ void FIOSPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 		View->bIsUsingIntegratedKeyboard = TextEntryWidget.IsValid() ? TextEntryWidget->IsIntegratedKeyboardEnabled() : false;
 	}
 	 
-	if (View->bIsUsingIntegratedKeyboard)
+	if (View->bIsUsingIntegratedKeyboard || (GIOSTextFieldImplementation == 2))
 	{
 		if (bShow)
 		{
