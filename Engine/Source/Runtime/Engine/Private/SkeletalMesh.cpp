@@ -1652,6 +1652,12 @@ void USkeletalMesh::PreEditUndo()
 	// compilation ongoing plus any dependency (i.e. UGroomBindings).
 	FAssetCompilingManager::Get().FinishCompilationForObjects({ this });
 
+	// Remove any cached linkup in case the reference skeleton changes
+	if (USkeleton* Skel = GetSkeleton())
+	{
+		Skel->RemoveLinkup(this);
+	}
+
 	bTransacting = true;
 
 	Super::PreEditUndo();
@@ -7086,6 +7092,20 @@ void USkeletalMesh::WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties 
 FString USkeletalMesh::GetAsyncPropertyName(uint64 Property) const
 {
 	return StaticEnum<ESkeletalMeshAsyncProperties>()->GetValueOrBitfieldAsString(Property);
+}
+
+void USkeletalMesh::SetRefSkeleton(const FReferenceSkeleton& InRefSkeleton)
+{
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::RefSkeleton);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RefSkeleton = InRefSkeleton;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Remove any cached linkup we might have as it might no longer be valid
+	if (USkeleton* Skel = GetSkeleton())
+	{
+		Skel->RemoveLinkup(this);
+	}
 }
 
 int32 USkeletalMesh::GetPostProcessAnimGraphLODThreshold() const
