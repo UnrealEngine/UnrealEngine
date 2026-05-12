@@ -4,6 +4,8 @@
 
 #include "Rigs/RigHierarchyComponents.h"
 
+#include "PhysicsControlData.h"
+
 #include "RigParticleSimulation.h"
 
 #include "RigDynamicsParticleComponent.generated.h"
@@ -95,6 +97,38 @@ struct FRigDynamicsParticleProperties
 };
 
 //======================================================================================================================
+// A single per-frame force record queued by the AddDynamicsParticleForce node and consumed by the
+// solver in UpdatePreDynamics. Particles have no orientation or extents, so there is no torque or
+// location offset; just a direction/magnitude, the space the direction is given in, and the
+// interpretation (force / acceleration / impulse / velocity change).
+//======================================================================================================================
+USTRUCT(BlueprintType)
+struct FRigDynamicsParticleForce
+{
+	GENERATED_BODY()
+
+	FRigDynamicsParticleForce() = default;
+
+	FRigDynamicsParticleForce(
+		const FVector& InForce, EPhysicsControlSpace InSpace, EPhysicsControlForceType InType)
+		: Force(InForce), Space(InSpace), Type(InType) {}
+
+	// Direction and magnitude. Interpretation (units etc) depends on Type.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Force)
+	FVector Force = FVector::ZeroVector;
+
+	// Frame the Force is expressed in. Body means the space of the particle's owning bone in the
+	// input pose (animation pose at the time of the step, before simulation writeback).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Force)
+	EPhysicsControlSpace Space = EPhysicsControlSpace::World;
+
+	// How Force is interpreted: Force (kg cm/s^2), Acceleration (cm/s^2, mass-independent),
+	// Impulse (kg cm/s, one-shot momentum change), VelocityChange (cm/s, one-shot, mass-independent).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Force)
+	EPhysicsControlForceType Type = EPhysicsControlForceType::Force;
+};
+
+//======================================================================================================================
 // A component that can be added to a joint/element that defines how a dynamics particle can be
 // attached to it.
 //======================================================================================================================
@@ -107,6 +141,12 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ShowOnlyInnerProperties))
 	FRigDynamicsParticleProperties ParticleProperties;
+
+	// Per-frame queue of forces appended by AddDynamicsParticleForce nodes during the rig's
+	// forwards-execution event. Consumed by FRigDynamicsSolver::UpdatePreDynamics each step (or
+	// cleared when a step is skipped via Alpha <= 0). 
+	UPROPERTY(Transient)
+	TArray<FRigDynamicsParticleForce> PendingForces;
 
 	UE_API virtual void Save(FArchive& Ar) override;
 	UE_API virtual void Load(FArchive& Ar) override;

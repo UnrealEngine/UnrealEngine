@@ -32,6 +32,16 @@ inline const FRigDynamicsParticleComponent* GetParticle(
 }
 
 //======================================================================================================================
+// Mutable variant of the cached lookup. FCachedRigComponent::GetComponent returns a const pointer
+// regardless of hierarchy constness; the const_cast is safe here because the caller holds a
+// non-const URigHierarchy& and the underlying component lives in that hierarchy.
+inline FRigDynamicsParticleComponent* GetParticle(URigHierarchy& Hierarchy, FCachedRigComponent& CachedComponent)
+{
+	return const_cast<FRigDynamicsParticleComponent*>(
+		Cast<FRigDynamicsParticleComponent>(CachedComponent.GetComponent(&Hierarchy)));
+}
+
+//======================================================================================================================
 inline FRigDynamicsSolverComponent* GetSolver(URigHierarchy& Hierarchy, const FRigComponentKey& Key)
 {
 	return Cast<FRigDynamicsSolverComponent>(Hierarchy.FindComponent(Key));

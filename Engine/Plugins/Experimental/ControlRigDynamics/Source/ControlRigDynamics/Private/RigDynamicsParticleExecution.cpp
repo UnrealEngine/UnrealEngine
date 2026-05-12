@@ -331,3 +331,16 @@ FRigUnit_HierarchyGetDynamicsParticleCollideWithColliders_Execute()
 		bCollideWithColliders = Component->ParticleProperties.bCollideWithColliders;
 	}
 }
+
+//======================================================================================================================
+FRigUnit_HierarchyAddDynamicsParticleForce_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigDynamicsParticleComponent* Component = GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		Component->PendingForces.Emplace(Force, Space, Type);
+	}
+}

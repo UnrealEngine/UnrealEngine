@@ -83,10 +83,16 @@ private:
 	// Returns the index into ComponentInfos/Particles for the parent of the given particle, or INDEX_NONE
 	int32 GetParentParticleIndexSlow(int32 ParticleIndex, const URigHierarchy& Hierarchy);
 
-	// This will prepare things - e.g. read from the hierarchy target positions etc. Requires
-	// DeltaTime > 0.
+	// This will runs an update prior to the simulation update - e.g. read from the hierarchy target
+	// positions etc. Requires DeltaTime > 0. Hierarchy is non-const because the pending forces need
+	// to be cleared from the particle components' arrays.
 	void UpdatePreDynamics(
-		const URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float DeltaTime);
+		URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float DeltaTime);
+
+	// Discards every particle's pending force queue without applying any of it. Called from
+	// StepSimulation on paths where UpdatePreDynamics will not run (pass-through frames, or frames
+	// with DeltaTime <= 0) so that queued forces do not accumulate into the next simulating frame.
+	void ClearParticlePendingForces(URigHierarchy& Hierarchy);
 
 	// This will read back from the simulation into the hierarchy
 	void UpdatePostDynamics(URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float Alpha);

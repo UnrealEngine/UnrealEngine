@@ -558,7 +558,7 @@ void FRigDynamicsSolver::SortConeLimits()
 
 //======================================================================================================================
 void FRigDynamicsSolver::UpdatePreDynamics(
-	const URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float DeltaTime)
+	URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigDynamics_UpdatePreDynamics);
 
@@ -574,7 +574,7 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 		check(ParticleOwnerComponents.Num() == NumParticles);
 		for (int32 Index = 0; Index != NumParticles; ++Index)
 		{
-			if (const FRigDynamicsParticleComponent* PC = GetParticle(Hierarchy, ParticleOwnerComponents[Index]))
+			if (FRigDynamicsParticleComponent* PC = GetParticle(Hierarchy, ParticleOwnerComponents[Index]))
 			{
 				RigParticleSimulation::UpdateParticle(
 					SimulationState, Index, PC->ParticleProperties.Mass,
@@ -591,6 +591,59 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 					PC->ParticleProperties.ExtraDamping, PC->ParticleProperties.TargetVelocityInfluence,
 					PC->ParticleProperties.TargetMode, PC->ParticleProperties.AngleLimit,
 					PC->ParticleProperties.AngleLimitStrength);
+
+				// Consume and clear any forces queued by AddDynamicsParticleForce this frame. The
+				// bone TM is the input pose (TargetTM above is the same global transform we want
+				// for "Body" space). 
+				if (!PC->PendingForces.IsEmpty())
+				{
+					if (SimulationState.Particles[Index].InvMass != 0.0f)
+					{
+						const float Mass = FMath::Max(PC->ParticleProperties.Mass, KINDA_SMALL_NUMBER);
+						FSimVector Accumulator = FSimVector::ZeroVector;
+						for (const FRigDynamicsParticleForce& Pending : PC->PendingForces)
+						{
+							FSimVector ForceSim = FSimVector::ZeroVector;
+							switch (Pending.Space)
+							{
+							case EPhysicsControlSpace::World:
+								ForceSim = SimulationSpaceState.ConvertWorldVectorToSimSpace(Pending.Force);
+								break;
+							case EPhysicsControlSpace::Component:
+								ForceSim = SimulationSpaceState.ConvertComponentSpaceVectorToSimSpace(Pending.Force);
+								break;
+							case EPhysicsControlSpace::Body:
+								ForceSim = SimulationSpaceState.ConvertComponentSpaceVectorToSimSpace(
+									TargetTM.TransformVectorNoScale(Pending.Force));
+								break;
+							}
+
+							// Convert to a "continuous-force equivalent". StepParticleDynamic
+							// integrates Info.ExternalForce * Particle.InvMass over substeps; for a
+							// frame-long continuous force F that sums to dV = (F/m) * frame_dt, so
+							// Impulse J encoded as F = J/dt yields the correct dV = J/m. Position
+							// drift differs from a true instantaneous impulse by O(substep_dt) but
+							// velocity is exact.
+							switch (Pending.Type)
+							{
+							case EPhysicsControlForceType::Force:
+								Accumulator += ForceSim;
+								break;
+							case EPhysicsControlForceType::Acceleration:
+								Accumulator += ForceSim * Mass;
+								break;
+							case EPhysicsControlForceType::Impulse:
+								Accumulator += ForceSim * InvDeltaTime;
+								break;
+							case EPhysicsControlForceType::VelocityChange:
+								Accumulator += ForceSim * (Mass * InvDeltaTime);
+								break;
+							}
+						}
+						SimulationState.ParticleInfos[Index].ExternalForce += Accumulator;
+					}
+					PC->PendingForces.Reset();
+				}
 			}
 		}
 	}
@@ -919,6 +972,18 @@ bool FRigDynamicsSolver::AnyParticleExceedsDistanceFromOrigin(const float Thresh
 }
 
 //======================================================================================================================
+void FRigDynamicsSolver::ClearParticlePendingForces(URigHierarchy& Hierarchy)
+{
+	for (FCachedRigComponent& Cached : ParticleOwnerComponents)
+	{
+		if (FRigDynamicsParticleComponent* PC = GetParticle(Hierarchy, Cached))
+		{
+			PC->PendingForces.Reset();
+		}
+	}
+}
+
+//======================================================================================================================
 void FRigDynamicsSolver::TrackParticlePositions(const URigHierarchy& Hierarchy, const float DeltaTime)
 {
 	// We're an internal function and will only be called if DeltaTime > 0
@@ -1057,6 +1122,12 @@ void FRigDynamicsSolver::StepSimulation(
 			// animation pose with zero velocity when alpha increases. Avoids the cost of a full re-instantiation.
 			bNeedToResetPose = true;
 		}
+
+		// Forces queued for "this frame" are dropped: we are not simulating, so there is no
+		// frame to apply them to. Run after the conditional Instantiate above so that
+		// ParticleOwnerComponents is populated even on the very first frame, preventing queued
+		// forces from leaking into a later non-pass-through step.
+		ClearParticlePendingForces(Hierarchy);
 		return;
 	}
 
@@ -1119,6 +1190,13 @@ void FRigDynamicsSolver::StepSimulation(
 			ResetPoseFromAnimation(Hierarchy);
 			bPositionResetInLastStep = true;
 		}
+	}
+	else
+	{
+		// Non-pass-through but no time advances this frame: UpdatePreDynamics (which clears the
+		// queue normally) does not run, so discard pending forces here to keep the "queued forces
+		// are for this frame" contract.
+		ClearParticlePendingForces(Hierarchy);
 	}
 
 	// Always do a read back, even if DeltaTime is zero
