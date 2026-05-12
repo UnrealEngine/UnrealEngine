@@ -37,6 +37,7 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 			.Resizable(InArgs._Resizable)
 			.ResizeHandleThickness(InArgs._ResizeHandleThickness)
 			.OnUserResized(InArgs._OnUserResized)
+			.Clipping(EWidgetClipping::ClipToBounds)
 			[
 				InArgs._Content.Widget
 			]
