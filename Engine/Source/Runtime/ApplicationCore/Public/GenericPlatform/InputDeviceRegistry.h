@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeRWLock.h"
@@ -41,7 +42,29 @@ struct FInputDeviceDescriptor final
 
 	/** Returns a human-readable string representation of this descriptor, suitable for logging. */
 	UE_API FString ToString() const;
+
+	bool operator==(const FInputDeviceDescriptor& Other) const
+	{
+		return HardwareDeviceHandle == Other.HardwareDeviceHandle
+			&& InputDeviceName == Other.InputDeviceName
+			&& HardwareDeviceIdentifier == Other.HardwareDeviceIdentifier;
+	}
+
+	bool operator!=(const FInputDeviceDescriptor& Other) const
+	{
+		return !(*this == Other);
+	}
 };
+
+/**
+ * Broadcast when RegisterDevice() stores a descriptor that DIFFERS from the previously-registered
+ * descriptor for the same FInputDeviceId.
+ *
+ * Threading: broadcast runs on whichever thread called RegisterDevice and AFTER the registry's
+ * write lock is released, so handlers may safely call back into FInputDeviceRegistry. Game-thread
+ * work must be marshalled by the subscriber.
+ */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnInputDeviceDescriptorChanged, const FInputDeviceDescriptor& /*NewDescriptor*/);
 
 /**
  * Thread-safe singleton registry mapping FInputDeviceId to FInputDeviceDescriptor.
@@ -116,9 +139,24 @@ public:
 	static UE_API void ClearAllSimulatedDescriptors();
 #endif // !UE_BUILD_SHIPPING
 
+	/**
+	 * Log the current contents of the registry to LogInputDeviceRegistry.
+	 * In non-shipping builds this also includes any simulated descriptors.
+	 * Safe to call from any thread.
+	 */
+	static UE_API void LogRegistryContents();
+
+	/**
+	 * Returns the singleton's "descriptor changed" multicast delegate. See FOnInputDeviceDescriptorChanged
+	 * above for broadcast semantics — fires only when a registration ACTUALLY changes the stored
+	 * descriptor (first registration counts as a change).
+	 */
+	static UE_API FOnInputDeviceDescriptorChanged& OnInputDeviceDescriptorChanged();
+
 private:
 	mutable FRWLock Lock;
 	TMap<FInputDeviceId, FInputDeviceDescriptor> Descriptors;
+	FOnInputDeviceDescriptorChanged DescriptorChangedDelegate;
 
 #if !UE_BUILD_SHIPPING
 	/** Descriptors set via SetSimulatedDescriptor. Checked first by FindDescriptor. */
