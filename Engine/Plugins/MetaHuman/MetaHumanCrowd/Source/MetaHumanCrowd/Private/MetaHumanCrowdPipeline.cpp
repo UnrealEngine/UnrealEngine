@@ -473,30 +473,14 @@ bool UMetaHumanCrowdPipeline::AreSlotSelectionsAllowed(
 	// If a head and body are selected, find out if the body is specified in the head's CompatibleBody property
 	FMetaHumanPaletteItemKey HeadItemKey;
 	FMetaHumanPaletteItemKey BodyItemKey;
-	const UMetaHumanItemPipeline* ItemPipeline = nullptr;
 	if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, HeadSlotName, HeadItemKey)
-		&& UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, BodySlotName, BodyItemKey)
-		&& Collection->TryResolveItemPipeline(FMetaHumanPaletteItemPath(HeadItemKey), ItemPipeline)
-		&& ItemPipeline->IsA<UMetaHumanCrowdHeadPipeline>())
+		&& UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, BodySlotName, BodyItemKey))
 	{
-		const UMetaHumanCrowdHeadPipeline* HeadPipeline = Cast<UMetaHumanCrowdHeadPipeline>(ItemPipeline);
-
-		// If no compatible body is specified, all bodies are assumed compatible
-		if (!HeadPipeline->CompatibleBody.IsNull())
+		if (const FMetaHumanPipelineBuiltData* BuildOutputForSlot = Collection->GetBuiltData().PaletteBuiltData.ItemBuiltData.View().Find(FMetaHumanPaletteItemPath(HeadItemKey)))
 		{
-			TSoftObjectPtr<UObject> BodyPrincipalAsset;
-			FMetaHumanCharacterPaletteItem BodyItem;
-			if (Collection->TryFindItem(BodyItemKey, BodyItem)
-				&& BodyItem.WardrobeItem)
+			if (const FMetaHumanCrowdCollectionHeadBuildOutput* HeadBuildOutput = BuildOutputForSlot->BuildOutput.GetPtr<FMetaHumanCrowdCollectionHeadBuildOutput>())
 			{
-				BodyPrincipalAsset = BodyItem.WardrobeItem->PrincipalAsset;
-			}
-
-			if (!BodyPrincipalAsset.IsNull())
-			{
-				TSoftObjectPtr<UMetaHumanCharacter> BodyCharacter = TSoftObjectPtr<UMetaHumanCharacter>(BodyPrincipalAsset.ToSoftObjectPath());
-
-				if (HeadPipeline->CompatibleBody != BodyCharacter)
+				if (!HeadBuildOutput->CompatibleBody.IsNull() && HeadBuildOutput->CompatibleBody != BodyItemKey)
 				{
 					// The selected head is not compatible with the selected body
 					return false;

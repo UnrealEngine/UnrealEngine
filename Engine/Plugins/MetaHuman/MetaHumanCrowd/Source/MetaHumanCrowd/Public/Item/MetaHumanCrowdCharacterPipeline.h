@@ -27,6 +27,9 @@ public:
 
 	UPROPERTY()
 	TMap<FString, float> BodyMeasurements;
+
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacter> CompatibleBody;
 };
 
 USTRUCT(BlueprintType)
