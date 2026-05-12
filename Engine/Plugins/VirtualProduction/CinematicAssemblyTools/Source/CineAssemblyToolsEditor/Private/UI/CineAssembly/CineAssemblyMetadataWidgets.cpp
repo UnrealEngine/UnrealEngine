@@ -89,7 +89,7 @@ namespace UE::CineAssemblyTools::Private
 			.FilterArgs(FilterArgs)
 			.EvaluationFrequency(1.0f)
 			.ShouldEvaluateTokens(true)
-			.ShowUnresolvedTokenWarning(true)
+			.ShowUnsetTokenWarning(true)
 			.Text_Lambda([Assembly, Key, NamingTokenContext]() -> FText
 				{
 					FTemplateString Value;

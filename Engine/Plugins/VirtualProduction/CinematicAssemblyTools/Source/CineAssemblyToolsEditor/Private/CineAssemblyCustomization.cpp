@@ -639,7 +639,7 @@ void FCineAssemblyCustomization::AddSubAssemblyRow(IDetailCategoryBuilder& Categ
 					.Contexts({ RowContext.Get() })
 					.FilterArgs(FilterArgs)
 					.EvaluationFrequency(1.0f)
-					.ShowUnresolvedTokenWarning(true)
+					.ShowUnsetTokenWarning(true)
 					.Text_Lambda([SubAssembly]() { return FText::FromString(SubAssembly->AssemblyName.Template); })
 					.OnTextCommitted_Lambda([SubAssembly](const FText& InText, ETextCommit::Type) { SubAssembly->AssemblyName.Template = InText.ToString(); })
 					.OnTokenizedTextEvaluated_Lambda([SubAssembly](const FText& InText) { SubAssembly->AssemblyName.Resolved = InText; })
@@ -738,7 +738,7 @@ void FCineAssemblyCustomization::AddAssociatedAssetRow(IDetailCategoryBuilder& C
 					.Contexts({ RowContext.Get() })
 					.FilterArgs(FilterArgs)
 					.EvaluationFrequency(1.0f)
-					.ShowUnresolvedTokenWarning(true)
+					.ShowUnsetTokenWarning(true)
 					.Text_Lambda([FindAssetDesc]()
 						{
 							const FAssemblyAssociatedAssetDesc* Desc = FindAssetDesc();

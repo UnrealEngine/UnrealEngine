@@ -43,7 +43,8 @@ public:
 		, _EnableSuggestionDropdown(true)
 		, _FullyQualifyGlobalTokenSuggestions(false)
 		, _FullyQualifyFilteredNamespaces(false)
-		, _ShowUnresolvedTokenWarning(false)
+		, _ShowUnknownTokenWarning(true)
+		, _ShowUnsetTokenWarning(false)
 	{}
 		/** The styling of the textbox. */
 		SLATE_STYLE_ARGUMENT(FEditableTextBoxStyle, Style)
@@ -132,8 +133,11 @@ public:
 		/** Set the namespace priority to use when sorting dropdown suggestions. */
 		SLATE_ARGUMENT(TArray<FString>, NamespaceSuggestionPriority)
 
-		/** If the widget should display a warning when token(s) in the tokenized text are unresolved */
-		SLATE_ARGUMENT(bool, ShowUnresolvedTokenWarning)
+		/** If the widget should display a warning when token(s) in the tokenized text are not recognized (unknown tokens). */
+		SLATE_ARGUMENT(bool, ShowUnknownTokenWarning)
+
+		/** If the widget should display a warning when token(s) in the tokenized text evaluate to an empty value (unset tokens). */
+		SLATE_ARGUMENT(bool, ShowUnsetTokenWarning)
 
 	SLATE_END_ARGS()
 
@@ -175,9 +179,15 @@ public:
 
 	/** Set the namespace priority to use when sorting dropdown suggestions. */
 	NAMINGTOKENSUI_API void SetNamespaceSuggestionPriority(const TArray<FString>& InNamespaces);
-	
+
 	/** Provide contexts to naming token evaluation. */
 	NAMINGTOKENSUI_API void SetContexts(const TArray<UObject*>& InContexts);
+
+	/** Set whether the widget should warn when token(s) in the tokenized text are not recognized. */
+	NAMINGTOKENSUI_API void SetShowUnknownTokenWarning(bool bNewValue);
+
+	/** Set whether the widget should warn when token(s) in the tokenized text evaluate to an empty value. */
+	NAMINGTOKENSUI_API void SetShowUnsetTokenWarning(bool bNewValue);
 
 	/** Evaluate the token text and update the resolved text. */
 	NAMINGTOKENSUI_API void EvaluateNamingTokens();
@@ -367,8 +377,11 @@ private:
 	/** Suggesting box in the process of opening or closing. */
 	mutable bool bModifyingSuggestionDropdown = false;
 
-	/** If the widget should display a warning when token(s) in the tokenized text are unresolved */
-	bool bShowUnresolvedTokenWarning = false;
+	/** If the widget should warn when token(s) in the tokenized text are not recognized (unknown tokens). */
+	bool bShowUnknownTokenWarning = true;
+
+	/** If the widget should warn when token(s) in the tokenized text evaluate to an empty value (unset tokens). */
+	bool bShowUnsetTokenWarning = false;
 
 	/** Token keys that were unknown during the last evaluation. Drives the warning icon visibility and tooltip. */
 	TArray<FString> UnknownTokenKeys;

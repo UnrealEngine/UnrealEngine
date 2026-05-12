@@ -74,7 +74,23 @@ public:
 	/** Get if we can display resolved text. */
 	UFUNCTION(BlueprintGetter)
 	NAMINGTOKENSUI_API bool GetCanDisplayResolvedText() const;
-	
+
+	/** Set whether the widget should warn when token(s) in the tokenized text are not recognized. */
+	UFUNCTION(BlueprintSetter)
+	NAMINGTOKENSUI_API void SetShowUnknownTokenWarning(bool bValue);
+
+	/** Get whether the widget warns when token(s) in the tokenized text are not recognized. */
+	UFUNCTION(BlueprintGetter)
+	NAMINGTOKENSUI_API bool GetShowUnknownTokenWarning() const;
+
+	/** Set whether the widget should warn when token(s) in the tokenized text evaluate to an empty value. */
+	UFUNCTION(BlueprintSetter)
+	NAMINGTOKENSUI_API void SetShowUnsetTokenWarning(bool bValue);
+
+	/** Get whether the widget warns when token(s) in the tokenized text evaluate to an empty value. */
+	UFUNCTION(BlueprintGetter)
+	NAMINGTOKENSUI_API bool GetShowUnsetTokenWarning() const;
+
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
@@ -140,6 +156,14 @@ protected:
 	/** If the resolved text can be displayed. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetCanDisplayResolvedText, BlueprintGetter=GetCanDisplayResolvedText, Category=Appearance)
 	bool bCanDisplayResolvedText = true;
+
+	/** Display a warning when token(s) in the tokenized text are not recognized (unknown tokens). */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetShowUnknownTokenWarning, BlueprintGetter=GetShowUnknownTokenWarning, Category=Appearance)
+	bool bShowUnknownTokenWarning = true;
+
+	/** Display a warning when token(s) in the tokenized text evaluate to an empty value (unset tokens). */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetShowUnsetTokenWarning, BlueprintGetter=GetShowUnsetTokenWarning, Category=Appearance)
+	bool bShowUnsetTokenWarning = false;
 	
 #if WITH_EDITORONLY_DATA
 	/** If the resolved text should display while designing in the UMG window. If false, only the tokenized text will be displayed in the UMG designer. */

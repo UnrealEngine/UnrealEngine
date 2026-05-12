@@ -95,7 +95,7 @@ void SCineAssemblyConfigPanel::Construct(const FArguments& InArgs, UCineAssembly
 										.Contexts({ NamingTokenContext.Get() })
 										.FilterArgs(FilterArgs)
 										.EvaluationFrequency(1.0f)
-										.ShowUnresolvedTokenWarning(true)
+										.ShowUnsetTokenWarning(true)
 										.OnValidateTokenizedText(this, &SCineAssemblyConfigPanel::ValidateAssemblyName)
 										.OnValidateResolvedText(this, &SCineAssemblyConfigPanel::ValidateAssemblyName)
 										.Text_Lambda([&Assembly = CineAssemblyToConfigure]() -> FText
