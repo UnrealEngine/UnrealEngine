@@ -127,6 +127,12 @@ public:
 	bool QuickFind_CanExecute() const;
 	void QuickFind_Execute();
 
+	bool GoToFrame_CanExecute() const;
+	void GoToFrame_Execute();
+
+	bool GoToTime_CanExecute() const;
+	void GoToTime_Execute();
+
 	bool TrimAndSaveAs_CanExecute() const;
 	void TrimAndSaveAs_Execute();
 

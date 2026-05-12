@@ -166,6 +166,12 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_TimingView(const FSpawnTabA
 			SAssignNew(TimingView, STimingView, FInsightsManagerTabs::TimingProfilerTabId)
 		];
 
+	// Listen to TimingView keyboard shortcuts from anywhere in this window. The command list is kept internally as 
+	// a weak reference, so when the TimingView is closed and destroyed, its command list will be ignored and cleaned
+	// up on next mutation of this window's command list. Initial motivation to add this was for keyboard shortcuts 
+	// for Go to Frame and Go to Time, which only make sense when TimingView is shown, but are nice to capture from any panel.
+	GetCommandList()->Append(TimingView->GetCommandList().ToSharedRef());
+
 	TimingView->Reset(true);
 	TimingView->OnSelectionChanged().AddSP(this, &STimingProfilerWindow::OnTimeSelectionChanged);
 	const double SelectionStartTime = FTimingProfilerManager::Get()->GetSelectionStartTime();

@@ -75,6 +75,12 @@ public:
 	/** Opens the Quick Find widget. */
 	TSharedPtr<FUICommandInfo> QuickFind;
 
+	/** Opens the Go to Frame dialog to navigate to a specific game or render frame. */
+	TSharedPtr<FUICommandInfo> GoToFrame;
+
+	/** Opens the Go to Time dialog to navigate to a specific timestamp. */
+	TSharedPtr<FUICommandInfo> GoToTime;
+
 	/** Trim the current trace using the selected time range and save it as new trace file. */
 	TSharedPtr<FUICommandInfo> TrimAndSaveAs;
 };

@@ -135,6 +135,18 @@ void FTimingViewCommands::RegisterCommands()
 		EUserInterfaceActionType::Button,
 		FInputChord(EModifierKey::Control, EKeys::F));
 
+	UI_COMMAND(GoToFrame,
+		"Go to Frame...",
+		"Navigate the timing view to a specific game or render frame by number.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Control, EKeys::G));
+
+	UI_COMMAND(GoToTime,
+		"Go to Time...",
+		"Navigate the timing view to a specific timestamp.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Control, EKeys::T));
+
 	UI_COMMAND(TrimAndSaveAs,
 		"Trim and Save As...",
 		"Trim the current trace using the selected time range and save it as new trace file.",
