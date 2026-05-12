@@ -4,6 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "AnimDetails/AnimDetailsProxyManager.h"
+#include "AnimDetails/AnimDetailsSettings.h"
 #include "AnimDetails/Customizations/AnimDetailsSetInstancedPropertyMetadata.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyLocation.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyRotation.h"
@@ -104,7 +105,30 @@ namespace UE::ControlRigEditor
 		DetailBuilder = &CategoryBuilder.GetParentLayout();
 
 		StructPropertyHandle = InStructPropertyHandle;
-		
+
+		const bool bHasMultipleChildHandles = SortedChildHandles.Num() > 1;
+
+		// Details view deferred actions execute before RestoreAllExpandedItems(), so use a one-shot
+		// next-frame callback to collapse after the saved expansion state has been restored.
+		if (bHasMultipleChildHandles
+			&& !GetDefault<UAnimDetailsSettings>()->bExpandTransformProperties
+			&& ShouldUseTransformPropertyExpansion(InStructPropertyHandle))
+		{
+			const TWeakPtr<IPropertyHandle> WeakStructPropertyHandle = InStructPropertyHandle;
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[WeakStructPropertyHandle](const float InDeltaTime)
+				{
+					const TSharedPtr<IPropertyHandle> StructPropertyHandle = WeakStructPropertyHandle.Pin();
+					if (StructPropertyHandle.IsValid()
+						&& StructPropertyHandle->IsValidHandle()
+						&& StructPropertyHandle->IsExpanded())
+					{
+						StructPropertyHandle->SetExpanded(false);
+					}
+					return false;
+				}));
+		}
+
 		// Show custom children if expanded, allowing to select individual controls in the property name row
 		TArray<TWeakPtr<SWidget>> ChildContentWidgets;
 		for (int32 ChildIndex = 0; ChildIndex < SortedChildHandles.Num(); ++ChildIndex)
@@ -127,11 +151,10 @@ namespace UE::ControlRigEditor
 
 			AnimDetailsMetaDataUtil::SetInstancedPropertyMetaData(*FirstProxy, ChildHandle);
 
-			const FText PropertyDisplayText = [FirstProxy, &ChildHandle, this]()
+			const FText PropertyDisplayText = [bHasMultipleChildHandles, FirstProxy, &ChildHandle, this]()
 				{
 					// Draw the proxy display name if the property has only one child.
-					const bool bShowHeaderRow = SortedChildHandles.Num() > 1;
-					if (!bShowHeaderRow)
+					if (!bHasMultipleChildHandles)
 					{
 						if (FirstProxy)
 						{
@@ -158,7 +181,7 @@ namespace UE::ControlRigEditor
 			// Handle visibilty for child content widgets. This is required so that  
 			// FAnimDetailsNavigableWidgetRegistry can find the right widget to navigate to.
 			const TSharedRef<SWidget> ValueWidget = MakeChildWidget(InStructPropertyHandle, ChildHandle);
-			if (const bool bCanBeExpanded = SortedChildHandles.Num() > 1)
+			if (bHasMultipleChildHandles)
 			{
 				ChildContentWidgets.Add(ValueWidget);
 			}
@@ -256,6 +279,15 @@ namespace UE::ControlRigEditor
 		}
 
 		StructPropertyHandle = InStructPropertyHandle;
+
+		const bool bHasMultipleChildHandles = SortedChildHandles.Num() > 1;
+
+		if (bHasMultipleChildHandles
+			&& GetDefault<UAnimDetailsSettings>()->bExpandTransformProperties
+			&& ShouldUseTransformPropertyExpansion(InStructPropertyHandle))
+		{
+			InRow.ShouldAutoExpand(true);
+		}
 
 		// Make enough space for each child handle
 		const float DesiredWidth = 125.f * SortedChildHandles.Num();
@@ -524,6 +556,19 @@ namespace UE::ControlRigEditor
 			}
 		}
 	}
+
+	bool FAnimDetailsValueCustomization::ShouldUseTransformPropertyExpansion(const TSharedRef<IPropertyHandle>& InStructPropertyHandle)
+	{
+		const FStructProperty* const StructProperty = CastField<FStructProperty>(InStructPropertyHandle->GetProperty());
+		if (StructProperty && StructProperty->Struct)
+		{
+			return StructProperty->Struct == FAnimDetailsLocation::StaticStruct()
+				|| StructProperty->Struct == FAnimDetailsRotation::StaticStruct()
+				|| StructProperty->Struct == FAnimDetailsScale::StaticStruct();
+		}
+		return false;
+	}
+
 }
 
 #undef LOCTEXT_NAMESPACE
