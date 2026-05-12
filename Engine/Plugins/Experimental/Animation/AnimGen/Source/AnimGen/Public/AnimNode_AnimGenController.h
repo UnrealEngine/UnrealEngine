@@ -160,6 +160,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bResetOnBecomingRelevant = true;
 
+	/** The period at which to evaluate the controller in frames. Increasing this can improve performance at the cost of some responsiveness. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PinHiddenByDefault, ClampMin = "0.0", UIMin = "0.0", ClampMax = "8.0", UIMax = "8.0"))
+	float EvaluationPeriodInFrames = 0.0f;
+
+	/** If to force an evaluation of the controller this frame */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PinHiddenByDefault))
+	bool bForceEvaluation = false;
+
 public:
 
 	/** Minimum Smoothing time to use - mixes the predicted pose with an integration of the predicted velocity. */
@@ -251,6 +259,7 @@ private:
 	// Pose Variables
 
 	float PoseDeltaTime = 0.0f;
+	float BlockTime = 0.0f;
 	bool bPoseStateRequiresReset = true;
 	int32 EncodedPoseVectorSize = 0;
 	int32 PoseVectorSize = 0;
