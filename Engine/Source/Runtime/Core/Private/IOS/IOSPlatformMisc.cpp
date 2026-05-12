@@ -1411,7 +1411,7 @@ void FIOSPlatformMisc::RegisterForRemoteNotifications()
 		return;
 	}
 
-#if !PLATFORM_TVOS && NOTIFICATIONS_ENABLED
+#if !PLATFORM_TVOS
     dispatch_async(dispatch_get_main_queue(), ^{
 		UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
 		[Center requestAuthorizationWithOptions:(UNAuthorizationOptionBadge | UNAuthorizationOptionSound | UNAuthorizationOptionAlert)
