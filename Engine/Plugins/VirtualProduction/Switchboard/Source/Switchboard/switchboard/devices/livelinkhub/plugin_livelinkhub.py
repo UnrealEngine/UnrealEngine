@@ -10,7 +10,8 @@ from uuid import UUID
 from PySide6 import QtCore, QtWidgets
 
 from switchboard import message_protocol
-from switchboard.config import CONFIG, Setting, BoolSetting, FilePathSetting, FloatSetting, StringSetting
+from switchboard.config import (
+    CONFIG, Setting, BoolSetting, FilePathListSetting, FilePathSetting, FloatSetting, StringSetting)
 from switchboard.devices.device_base import Device, DeviceStatus, PluginHeaderWidgets
 from switchboard.devices.unreal.plugin_unreal import DeviceUnreal, DeviceWidgetUnreal, ProgramStartQueueItem
 from switchboard.switchboard_logging import LOGGER
@@ -71,6 +72,18 @@ class DeviceLiveLinkHub(DeviceUnreal):
             tool_tip='Stops Live Link Hub from prompting to recover after an unclean shutdown.',
             category='General Settings',
         ),
+        'vendor_plugin_paths': FilePathListSetting(
+            attr_name='vendor_plugin_paths',
+            nice_name='Vendor Plugin Paths',
+            value=[],
+            tool_tip=(
+                'List of vendor / third-party .uplugin files to compile into LiveLinkHub '
+                'and enable at runtime. Paths may be absolute or relative to the engine '
+                'workspace root. See InstalledLiveLinkHubBuild.xml for examples.'
+            ),
+            category='General Settings',
+            file_path_filter='Unreal Plugin (*.uplugin);;All Files (*)',
+        ),
         'port': DeviceUnreal.csettings['port'],
     }
 
@@ -91,6 +104,26 @@ class DeviceLiveLinkHub(DeviceUnreal):
         engine_dir = pathlib.Path(CONFIG.ENGINE_DIR.get_value(self.name))
         return engine_dir / 'Source' / 'Programs' / 'LiveLinkHub'
 
+    def _resolved_vendor_plugin_paths(self) -> list[str]:
+        '''
+        Returns the configured vendor plugin paths with empty entries removed.
+        Relative paths are resolved against the workspace root (parent of ENGINE_DIR),
+        matching the convention used by InstalledLiveLinkHubBuild.xml.
+        '''
+        raw_paths = DeviceLiveLinkHub.csettings['vendor_plugin_paths'].get_value(self.name) or []
+        workspace_root = pathlib.Path(CONFIG.ENGINE_DIR.get_value(self.name)).parent
+
+        resolved: list[str] = []
+        for entry in raw_paths:
+            entry = (entry or '').strip()
+            if not entry:
+                continue
+            path = pathlib.Path(entry)
+            if not path.is_absolute():
+                path = workspace_root / path
+            resolved.append(str(path))
+        return resolved
+
     #@override
     @classmethod
     def plugin_settings(cls):
@@ -109,6 +142,7 @@ class DeviceLiveLinkHub(DeviceUnreal):
             DeviceUnreal.csettings['udpmessaging_extra_static_endpoints'],
             DeviceLiveLinkHub.csettings['command_line_arguments'],
             DeviceLiveLinkHub.csettings['session_path'],
+            DeviceLiveLinkHub.csettings['vendor_plugin_paths'],
             CONFIG.ENGINE_DIR,
             CONFIG.SOURCE_CONTROL_WORKSPACE,
         ]
@@ -181,6 +215,14 @@ class DeviceLiveLinkHub(DeviceUnreal):
 
         if self.session_path:
             command_line_args.append(f' -SessionPath="{self.session_path}"')
+
+        # Enable any user-specified vendor plugins at runtime. LiveLinkHub disables
+        # engine plugins by default, so plugins compiled in via -Plugin=<path> at
+        # build time still need to be explicitly enabled when launching.
+        vendor_plugin_paths = self._resolved_vendor_plugin_paths()
+        if vendor_plugin_paths:
+            plugin_names = ','.join(pathlib.Path(p).stem for p in vendor_plugin_paths)
+            command_line_args.append(f'-EnablePlugins={plugin_names}')
 
         if DeviceLiveLinkHub.csettings['disable_crash_recovery'].get_value():
             command_line_args.append(
@@ -272,7 +314,15 @@ class DeviceLiveLinkHub(DeviceUnreal):
         requesting_device: DeviceUnreal,
         puuid_dependency: UUID | None = None,
     ) -> UUID | None:
-        ubt_args = (f'LiveLinkHub {requesting_device.target_platform} Development -Progress')
+        ubt_args = f'LiveLinkHub {requesting_device.target_platform} Development -Progress'
+        # Enable additional plugins by name (matches the -EnablePlugin=<Name> pattern
+        # used in InstalledLiveLinkHubBuild.xml). Note: do NOT use UBT's -Plugin=<path>
+        # form here — that puts UBT into single foreign-plugin build mode and replaces
+        # the target's EnablePlugins list, which would drop all the LiveLink* and
+        # MetaHumanLiveLink* modules baked into LiveLinkHub.Target.cs.
+        for plugin_path in self._resolved_vendor_plugin_paths():
+            plugin_name = pathlib.Path(plugin_path).stem
+            ubt_args += f' -EnablePlugin={plugin_name}'
         return requesting_device._queue_build('livelinkhub', ubt_args, puuid_dependency)
 
 

@@ -1768,6 +1768,88 @@ class StringListSetting(ListSetting):
             self._on_widget_value_changed(new_list, override_device_name)
 
 
+class FilePathListSetting(ListSetting):
+    '''
+    An array setting where each element is a file path. Each row provides a
+    line edit and a Browse button that opens a file dialog filtered by
+    file_path_filter. This is the list-style counterpart to FilePathSetting.
+    '''
+
+    def __init__(
+        self,
+        *args,
+        file_path_filter: str = '',
+        **kwargs
+    ):
+        super().__init__(*args, **kwargs)
+        self.file_path_filter = file_path_filter
+
+    @override
+    def create_element(self, override_device_name: str, index: int) -> Tuple[QtWidgets.QWidget, object]:
+        row = QtWidgets.QWidget()
+        row_layout = QtWidgets.QHBoxLayout(row)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.setSpacing(2)
+
+        line_edit = QtWidgets.QLineEdit()
+        row_layout.addWidget(line_edit)
+
+        browse_btn = QtWidgets.QPushButton('Browse')
+        browse_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        row_layout.addWidget(browse_btn)
+
+        # Stash references so update_element_value can reach the line edit.
+        row.line_edit = line_edit
+        row.browse_btn = browse_btn
+
+        line_edit.editingFinished.connect(
+            lambda line_edit=line_edit, override_device_name=override_device_name, index=index:
+                self._on_editor_widget_changed(line_edit, override_device_name, index)
+        )
+
+        browse_btn.clicked.connect(
+            lambda _checked=False, line_edit=line_edit, override_device_name=override_device_name, index=index:
+                self._on_browse_clicked(line_edit, override_device_name, index)
+        )
+
+        return row, ""
+
+    @override
+    def update_element_value(self, editor_widget: QtWidgets.QWidget, list_value: list, index: int):
+        editor_widget.line_edit.setText(list_value[index])
+
+    def _on_editor_widget_changed(self, line_edit: QtWidgets.QLineEdit, override_device_name: str, index: int):
+        current_list = self.get_value(override_device_name)
+        if index >= len(current_list):
+            return
+        copied_value = current_list.copy()
+        copied_value[index] = line_edit.text()
+        self._on_widget_value_changed(copied_value, override_device_name)
+
+    def _get_start_path(self, current_value: str) -> str:
+        if current_value and os.path.exists(current_value):
+            return current_value
+        if SETTINGS.LAST_BROWSED_PATH and os.path.exists(SETTINGS.LAST_BROWSED_PATH):
+            return SETTINGS.LAST_BROWSED_PATH
+        return str(pathlib.Path.home())
+
+    def _on_browse_clicked(self, line_edit: QtWidgets.QLineEdit, override_device_name: str, index: int):
+        start_path = self._get_start_path(line_edit.text())
+        fs_path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            parent=line_edit, dir=start_path, filter=self.file_path_filter)
+
+        if not fs_path:
+            return
+
+        fs_path = os.path.normpath(fs_path)
+        line_edit.setText(fs_path)
+
+        SETTINGS.LAST_BROWSED_PATH = os.path.dirname(fs_path)
+        SETTINGS.save()
+
+        self._on_editor_widget_changed(line_edit, override_device_name, index)
+
+
 class LoggingModel(QtGui.QStandardItemModel):
     '''
     A data model for storing a logging configuration that maps logging
