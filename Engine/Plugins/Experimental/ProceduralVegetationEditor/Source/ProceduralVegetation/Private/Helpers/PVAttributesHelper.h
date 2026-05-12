@@ -562,8 +562,66 @@ namespace PV::AttributesHelper
 	// Re-computes the bud lateral meristem for all points.
 	void ComputeBudLateralMeristem(const FComputeBudLateralMeristemAttributes& InAttributes);
 
-	// Re-computes the bud light detected for all points.
-	void ComputeBudLightDetected(PV::FBudLightDetectedAttributeView BudLightDetectedAttribute);
+	struct FEstimateBudLightDetectedAttributes
+	{
+		PV::FPointHullGradientAttributeConstView PointHullGradient;
+		PV::FPointGroundGradientAttributeConstView PointGroundGradient;
+		PV::FBudStatusAttributeConstView BudStatus;
+		PV::FBudLightDetectedAttributeView BudLightDetected;
+		PV::FBranchPointsAttributeConstView BranchPoints;
+		PV::FBranchChildrenAttributeConstView BranchChildren;
+		PV::FBranchParentNumberAttributeConstView BranchParentNumber;
+		PV::FBranchNumberAttributeConstView BranchNumber;
+
+		FEstimateBudLightDetectedAttributes(
+			PV::FPointHullGradientAttributeConstView InPointHullGradient,
+			PV::FPointGroundGradientAttributeConstView InPointGroundGradient,
+			PV::FBudStatusAttributeConstView InBudStatus,
+			PV::FBudLightDetectedAttributeView InBudLightDetected,
+			PV::FBranchPointsAttributeConstView InBranchPoints,
+			PV::FBranchChildrenAttributeConstView InBranchChildren,
+			PV::FBranchParentNumberAttributeConstView InBranchParentNumber,
+			PV::FBranchNumberAttributeConstView InBranchNumber)
+			: PointHullGradient(InPointHullGradient)
+			, PointGroundGradient(InPointGroundGradient)
+			, BudStatus(InBudStatus)
+			, BudLightDetected(InBudLightDetected)
+			, BranchPoints(InBranchPoints)
+			, BranchChildren(InBranchChildren)
+			, BranchParentNumber(InBranchParentNumber)
+			, BranchNumber(InBranchNumber)
+		{
+		}
+
+		FEstimateBudLightDetectedAttributes(FManagedArrayCollection& InCollection)
+			: PointHullGradient(PV::FPointHullGradientAttribute::FindAttribute(InCollection))
+			, PointGroundGradient(PV::FPointGroundGradientAttribute::FindAttribute(InCollection))
+			, BudStatus(PV::FBudStatusAttribute::FindAttribute(InCollection))
+			, BudLightDetected(PV::FBudLightDetectedAttribute::FindAttribute(InCollection))
+			, BranchPoints(PV::FBranchPointsAttribute::FindAttribute(InCollection))
+			, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(InCollection))
+			, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(InCollection))
+			, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(InCollection))
+		{
+		}
+
+		bool IsValid() const
+		{
+			return ValidateAttributeCollection(
+				PointHullGradient,
+				PointGroundGradient,
+				BudStatus,
+				BudLightDetected,
+				BranchPoints,
+				BranchChildren,
+				BranchParentNumber,
+				BranchNumber
+			);
+		}
+	};
+
+	// Estimate the bud light detected for all points.
+	void EstimateBudLightDetected(const FEstimateBudLightDetectedAttributes& InAttributes);
 
 	struct FComputeBranchHierarchyNumberAttributes
 	{

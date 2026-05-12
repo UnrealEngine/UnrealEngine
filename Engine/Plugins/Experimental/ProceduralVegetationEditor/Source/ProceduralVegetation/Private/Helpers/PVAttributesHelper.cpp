@@ -930,14 +930,78 @@ void PV::AttributesHelper::ComputeBudLateralMeristem(const FComputeBudLateralMer
 	);
 }
 
-void PV::AttributesHelper::ComputeBudLightDetected(PV::FBudLightDetectedAttributeView BudLightDetectedAttribute)
+void PV::AttributesHelper::EstimateBudLightDetected(const FEstimateBudLightDetectedAttributes& InAttributes)
 {
-	for (int32 i = 0; i < BudLightDetectedAttribute.Num(); ++i)
+	using namespace PV::PlantTraversalHelper;
+
+	if (!InAttributes.IsValid())
 	{
-		BudLightDetectedAttribute[i].Availible = 1.0;
-		BudLightDetectedAttribute[i].Resource = 1.0;
-		BudLightDetectedAttribute[i].Branch = 1.0;
-		BudLightDetectedAttribute[i].Collision = 0.0;
+		return;
+	}
+
+	const int32 NumBranches = InAttributes.BranchPoints.Num();
+
+	for (int32 PointIndex = 0; PointIndex < InAttributes.BudLightDetected.Num(); ++PointIndex)
+	{
+		const float LightDetectedEstimate = InAttributes.PointHullGradient[PointIndex] * (1.f - InAttributes.PointGroundGradient[PointIndex]);
+		InAttributes.BudLightDetected[PointIndex].Availible = LightDetectedEstimate;
+		InAttributes.BudLightDetected[PointIndex].Collision = 0; // Assume no collision with external geometry
+	}
+
+	TArray<float> BranchAvailibleLight;
+	BranchAvailibleLight.SetNumZeroed(NumBranches);
+
+	for (int32 BranchIndex = 0; BranchIndex < InAttributes.BranchPoints.Num(); ++BranchIndex)
+	{
+		const TArray<int32>& BranchPoints = InAttributes.BranchPoints[BranchIndex];
+
+		int32 NumUntriggeredPoints = 0;
+		for (int32 PointIndex : BranchPoints)
+		{
+			if (InAttributes.BudStatus[PointIndex].Triggered == 0)
+			{
+				BranchAvailibleLight[BranchIndex] += InAttributes.BudLightDetected[PointIndex].Availible;
+				NumUntriggeredPoints += 1;
+			}
+		}
+
+		BranchAvailibleLight[BranchIndex] = NumUntriggeredPoints > 0
+			? BranchAvailibleLight[BranchIndex] / NumUntriggeredPoints
+			: 0.f;
+	}
+
+	const FBranchNumberToIndexTable BranchNumberToIndex(InAttributes.BranchNumber);
+	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+	{
+		float BranchLight = BranchAvailibleLight[BranchIndex];
+
+		const TArray<int32>& BranchChildren = InAttributes.BranchChildren[BranchIndex];
+		if (BranchChildren.Num() > 0)
+		{
+			float MinBranchLight = BranchLight;
+
+			for (int32 ChildBranchNumber : BranchChildren)
+			{
+				const int32 ChildBranchIndex = BranchNumberToIndex.Find(ChildBranchNumber);
+				if (ensure(ChildBranchIndex != INDEX_NONE))
+				{
+					BranchLight += BranchAvailibleLight[ChildBranchIndex];
+					MinBranchLight = FMath::Min(MinBranchLight, BranchAvailibleLight[ChildBranchIndex]);
+				}
+			}
+
+			BranchLight -= MinBranchLight;
+			BranchLight = BranchLight / BranchChildren.Num();
+		}
+
+		const TArray<int32>& BranchPoints = InAttributes.BranchPoints[BranchIndex];
+		const bool bIsTrunk = IsTrunk(InAttributes.BranchParentNumber, BranchIndex);
+		const int32 StartIndex = bIsTrunk ? 0 : 1;
+		for (int32 i = StartIndex; i < BranchPoints.Num(); ++i)
+		{
+			const int32 PointIndex = BranchPoints[i];
+			InAttributes.BudLightDetected[PointIndex].Branch = BranchLight;
+		}
 	}
 }
 
@@ -995,8 +1059,6 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 		InAttributes.BranchPoints
 	});
 
-	ComputeBudLightDetected(InAttributes.BudLightDetected);
-
 	ComputePointScales_SmoothTaper({
 		InAttributes.PointScale,
 		InAttributes.PointLengthFromRoot,
@@ -1026,7 +1088,6 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 		InAttributes.BranchChildren
 	});
 
-
 	if (InAttributes.PointGroundGradient.IsValid() 
 		&& InAttributes.PointGroundGradient.Num() == InAttributes.PointPosition.Num())
 	{
@@ -1045,13 +1106,36 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 		});
 	}
 		
-	if (InAttributes.PointHullGradient.IsValid())
+	if (InAttributes.PointHullGradient.IsValid()
+		&& InAttributes.PointHullGradient.Num() == InAttributes.PointPosition.Num())
 	{
 		ComputePointHullGradient({
 			InAttributes.PointHullGradient,
 			InAttributes.PointPosition,
 			InAttributes.BranchPoints,
 			InAttributes.BranchParentNumber
+		});
+	}
+
+	if (ValidateAttributeCollection(
+		InAttributes.PointHullGradient,
+		InAttributes.PointGroundGradient,
+		InAttributes.BudStatus,
+		InAttributes.BudLightDetected,
+		InAttributes.BranchPoints,
+		InAttributes.BranchChildren,
+		InAttributes.BranchParentNumber
+	))
+	{
+		EstimateBudLightDetected({
+			InAttributes.PointHullGradient,
+			InAttributes.PointGroundGradient,
+			InAttributes.BudStatus,
+			InAttributes.BudLightDetected,
+			InAttributes.BranchPoints,
+			InAttributes.BranchChildren,
+			InAttributes.BranchParentNumber,
+			InAttributes.BranchNumber
 		});
 	}
 

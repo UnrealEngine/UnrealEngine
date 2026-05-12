@@ -53,8 +53,9 @@ struct FPVGrafter
 		const FHormoneSettings::FScaleSettings& ScaleSettings,
 		const FHormoneSettings::FAxilSettings& AxilSettings,
 		const FPVDistributionVectorParams& VectorSettings,
-		int32 RandomSeed,
-		const FPVDistributionConditionParams& DistributionConditions);
+		const FPVDistributionConditionParams& DistributionConditions,
+		const int32 RandomSeed,
+		const bool bRecomputeLightDetected);
 
 	static void DistributeGraftWithParametricSettings(
 		FManagedArrayCollection& OutCollection,
@@ -64,6 +65,7 @@ struct FPVGrafter
 		const FParametricSettings::FAngleSettings& AngleSettings,
 		const FParametricSettings::FScaleSettings& ScaleSettings,
 		const FPVDistributionVectorParams& VectorSettings,
-		int32 RandomSeed,
-		const FPVDistributionConditionParams& DistributionConditions);
+		const FPVDistributionConditionParams& DistributionConditions,
+		const int32 RandomSeed,
+		const bool bRecomputeLightDetected);
 };

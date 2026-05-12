@@ -21,6 +21,219 @@ using namespace PV::DistributionConditionUtils;
 using namespace PV::ParametricDistributionHelper;
 using PV::DistributionConditionUtils::FConditionAttributes;
 
+namespace PVGrafter
+{
+	FNormalizedPointCaches BuildNormalizedPointCaches(
+		FManagedArrayCollection& OutCollection,
+		const FPVDistributionConditionParams& DistributionConditions
+	)
+	{
+		FNormalizedPointCaches NormalizedPointCaches;
+		FNormalizationInputs Inputs;
+		Inputs.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
+		Inputs.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
+		Inputs.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
+
+		BuildNormalizedPointCaches(
+			OutCollection,
+			Inputs,
+			NormalizedPointCaches);
+
+		return NormalizedPointCaches;
+	}
+
+	void RecomputeLightDetection(FManagedArrayCollection& OutCollection)
+	{
+		auto PointHullGradientAttribute = PV::FPointHullGradientAttribute::AddAttribute(OutCollection);
+		auto PointGroundGradientAttribute = PV::FPointGroundGradientAttribute::AddAttribute(OutCollection);
+		auto BudLightDetectedAttribute = PV::FBudLightDetectedAttribute::FindAttribute(OutCollection);
+		auto BudStatusAttribute = PV::FBudStatusAttribute::FindAttribute(OutCollection);
+		auto PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(OutCollection);
+		auto BranchPointsAttribute = PV::FBranchPointsAttribute::FindAttribute(OutCollection);
+		auto BranchChildrenAttribute = PV::FBranchChildrenAttribute::FindAttribute(OutCollection);
+		auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(OutCollection);
+		auto BranchNumberAttribute = PV::FBranchNumberAttribute::FindAttribute(OutCollection);
+
+		if (!ensure(PV::ValidateAttributeCollection(
+			PointHullGradientAttribute,
+			PointGroundGradientAttribute,
+			BudLightDetectedAttribute,
+			BudStatusAttribute,
+			PointPositionAttribute,
+			BranchPointsAttribute,
+			BranchChildrenAttribute,
+			BranchParentNumberAttribute,
+			BranchNumberAttribute
+		)))
+		{
+			return;
+		}
+
+		PV::AttributesHelper::ComputePointGroundGradient({
+			PointGroundGradientAttribute,
+			PointPositionAttribute
+		});
+
+		PV::AttributesHelper::ComputePointHullGradient({
+			PointHullGradientAttribute,
+			PointPositionAttribute,
+			BranchPointsAttribute,
+			BranchParentNumberAttribute
+		});
+
+		PV::AttributesHelper::EstimateBudLightDetected({
+			PointHullGradientAttribute,
+			PointGroundGradientAttribute,
+			BudStatusAttribute,
+			BudLightDetectedAttribute,
+			BranchPointsAttribute,
+			BranchChildrenAttribute,
+			BranchParentNumberAttribute,
+			BranchNumberAttribute
+		});
+	}
+
+	void DistributeGrafts(
+		FManagedArrayCollection& OutCollection,
+		TArray<FManagedArrayCollection>& SourceGraftCollections,
+		const TArray<PV::DistributionHelper::FAttachmentPoint>& AttachmentPoints,
+		const FPVDistributionConditionParams& DistributionConditions,
+		FRandomStream& RandomStream,
+		bool bRecomputeLightDetected
+	)
+	{
+		auto BudNumberAttribute = PV::FPointBudNumberAttribute::GetAttribute(OutCollection);
+		auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
+		auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
+		if (!ensure(PV::ValidateAttributeCollection(
+			BudNumberAttribute,
+			BranchPointsAttribute,
+			PointLengthFromRootAttribute
+		)))
+		{
+			return;
+		}
+
+		if (!ensure(BudNumberAttribute.Num() > 0))
+		{
+			return;
+		}
+
+		// We extract all individual plants from the graft source as separate collections for simplicity
+		TArray<FManagedArrayCollection> GraftSourcesExtracted;
+		for (auto& Source : SourceGraftCollections)
+		{
+			GraftSourcesExtracted.Append(FPVGrafter::ExtractIndividualPlants(Source));
+		}
+
+		check(GraftSourcesExtracted.Num() > 0);
+
+		TArray<PV::Facades::FGraftData> CandidateGraftData;
+		CandidateGraftData.SetNum(GraftSourcesExtracted.Num());
+		for (int32 i = 0; i < GraftSourcesExtracted.Num(); ++i)
+		{
+			const PV::Facades::FMetaInfoFacade MetaInfoFacade(GraftSourcesExtracted[i]);
+			CandidateGraftData[i] = MetaInfoFacade.GetGraftAttributes();
+		}
+
+		const auto IsValidCandidate = [&CandidateGraftData](int32 CandidateIndex) -> bool
+		{
+			return CandidateGraftData.IsValidIndex(CandidateIndex);
+		};
+
+		const auto GetCandidateValue = [&CandidateGraftData](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
+		{
+			const auto& [Light, UpAlignment, Health, bTip] = CandidateGraftData[CandidateIndex];
+
+			switch (Condition)
+			{
+			case EPVDistributionCondition::Light:
+				return Light;
+			case EPVDistributionCondition::UpAlignment:
+				return UpAlignment;
+			case EPVDistributionCondition::Health:
+				return Health;
+			case EPVDistributionCondition::Tip:
+				return bTip
+					? 1.0f
+					: 0.0f;
+			case EPVDistributionCondition::Scale:
+				return 0.0f;
+
+			default:
+				return 0.0f;
+			}
+		};
+
+		for (const auto& AttachmentPoint : AttachmentPoints)
+		{
+			const int32 MaxBudNumber = *Algo::MaxElement(BudNumberAttribute);
+			int32 CurrentBudNumber = MaxBudNumber + 1;
+			const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
+				GraftSourcesExtracted.Num(),
+				DistributionConditions,
+				AttachmentPoint.ConditionSample,
+				RandomStream,
+				GetCandidateValue,
+				IsValidCandidate
+			);
+
+			if (PickedCandidateIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			int32 AttachmentPointIndex = INDEX_NONE;
+
+			if (AttachmentPoint.bIsTipInstance)
+			{
+				AttachmentPointIndex = AttachmentPoint.TipPointIndex;
+			}
+			else
+			{
+				AttachmentPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
+					OutCollection,
+					AttachmentPoint.BranchIndex,
+					AttachmentPoint.PointIndexA,
+					AttachmentPoint.PointIndexB,
+					AttachmentPoint.PointAlpha,
+					CurrentBudNumber);
+
+				CurrentBudNumber++;
+
+				auto& Points = BranchPointsAttribute[AttachmentPoint.BranchIndex];
+				Points.Add(AttachmentPointIndex);
+				Points.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)
+				{
+					return PointLengthFromRootAttribute[A] < PointLengthFromRootAttribute[B];
+				});
+			}
+
+			FPVGrafter::FPVGraftAttributes Attributes
+			{
+				.BranchIndex = AttachmentPoint.BranchIndex,
+				.PointIndex = AttachmentPointIndex,
+				.CurrentBudNumber = CurrentBudNumber,
+				.AttachmentPoint = AttachmentPoint.Position,
+				.UpVector = AttachmentPoint.UpDirection,
+				.NormalVector = AttachmentPoint.NormalDirection,
+				.Scale = AttachmentPoint.Scale,
+				.LengthFromRoot = AttachmentPoint.LengthFromRoot,
+				.bIsTipInstance = AttachmentPoint.bIsTipInstance
+			};
+
+			check(GraftSourcesExtracted.Num() > 0);
+			const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
+			FPVGrafter::SetGraft(OutCollection, PickedSourceGraft, Attributes);
+		}
+
+		if (bRecomputeLightDetected)
+		{
+			PVGrafter::RecomputeLightDetection(OutCollection);
+		}
+	}
+}
+
 template <typename Fn>
 void FPVGrafter::ForEachGraftPointExcludingRoot(const int32 NumPoints, const int32 RootIndex, Fn&& Func)
 {
@@ -726,8 +939,9 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 	const FHormoneSettings::FScaleSettings& ScaleSettings,
 	const FHormoneSettings::FAxilSettings& AxilSettings,
 	const FPVDistributionVectorParams& VectorSettings,
+	const FPVDistributionConditionParams& DistributionConditions,
 	const int32 RandomSeed,
-	const FPVDistributionConditionParams& DistributionConditions)
+	const bool bRecomputeLightDetected)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
 
@@ -739,48 +953,13 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 	FRandomStream RandomStream;
 	RandomStream.Initialize(RandomSeed);
 
-	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
-	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
-
-	if (!ValidateAttributeCollection(BranchPointsAttribute, PointLengthFromRootAttribute))
-	{
-		return;
-	}
-
 	// Only need to do this temporarily since legacy skeleton has inconsistent data in children
 	// TODO: Remove this once support for legacy skeletons is dropped
 	PV::Facades::FBranchFacade BranchFacadeOut(OutCollection);
 	BranchFacadeOut.RecomputeBranchChildren();
 	BranchFacadeOut.RecomputeBranchParents();
 
-	FNormalizedPointCaches NormalizedPointCaches;
-	FNormalizationInputs Inputs;
-	Inputs.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
-	Inputs.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
-	Inputs.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
-
-	BuildNormalizedPointCaches(
-		OutCollection,
-		Inputs,
-		NormalizedPointCaches);
-
-	// We extract all individual plants from the graft source as separate collections for simplicity
-	TArray<FManagedArrayCollection> GraftSourcesExtracted;
-	for (auto& Source : SourceGraftCollections)
-	{
-		GraftSourcesExtracted.Append(ExtractIndividualPlants(Source));
-	}
-
-	check(GraftSourcesExtracted.Num() > 0);
-
-	TArray<PV::Facades::FGraftData> CandidateGraftData;
-	CandidateGraftData.SetNum(GraftSourcesExtracted.Num());
-
-	for (int32 i = 0; i < GraftSourcesExtracted.Num(); ++i)
-	{
-		const PV::Facades::FMetaInfoFacade MetaInfoFacade(GraftSourcesExtracted[i]);
-		CandidateGraftData[i] = MetaInfoFacade.GetGraftAttributes();
-	}
+	const FNormalizedPointCaches NormalizedPointCaches = PVGrafter::BuildNormalizedPointCaches(OutCollection, DistributionConditions);
 
 	TArray<PV::DistributionHelper::FAttachmentPoint> AttachmentPoints;
 	ComputeHormoneBasedAttachmentPoints(
@@ -793,89 +972,15 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 		VectorSettings,
 		RandomStream,
 		AttachmentPoints);
-
-	auto BudNumberAttribute = PV::FPointBudNumberAttribute::GetAttribute(OutCollection);
-	check(BudNumberAttribute.Num() > 0);
-
-	auto IsValidCandidate = [&](int32 CandidateIndex) -> bool
-		{
-			return CandidateGraftData.IsValidIndex(CandidateIndex);
-		};
-
-	auto GetCandidateValue = [CandidateGraftData](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
-		{
-			const auto& [Light, UpAlignment, Health, bTip] = CandidateGraftData[CandidateIndex];
-
-			switch (Condition)
-			{
-			case EPVDistributionCondition::Light:
-				return Light;
-			case EPVDistributionCondition::UpAlignment:
-				return UpAlignment;
-			case EPVDistributionCondition::Health:
-				return Health;
-			case EPVDistributionCondition::Tip:
-				return bTip
-					? 1.0f
-					: 0.0f;
-			case EPVDistributionCondition::Scale:
-				return 0.0f;
-
-			default:
-				return 0.0f;
-			}
-		};
-
-	for (const auto& AttachmentPoint : AttachmentPoints)
-	{
-		const int32 MaxBudNumber = *Algo::MaxElement(BudNumberAttribute);
-		int32 CurrentBudNumber = MaxBudNumber + 1;
-		const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
-			GraftSourcesExtracted.Num(), DistributionConditions, AttachmentPoint.ConditionSample, RandomStream, GetCandidateValue, IsValidCandidate);
-
-		if (PickedCandidateIndex == INDEX_NONE) continue;
-
-		int32 AttachmentPointIndex = INDEX_NONE;
-
-		if (AttachmentPoint.bIsTipInstance)
-		{
-			AttachmentPointIndex = AttachmentPoint.TipPointIndex;
-		}
-		else
-		{
-			AttachmentPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
-				OutCollection,
-				AttachmentPoint.BranchIndex,
-				AttachmentPoint.PointIndexA,
-				AttachmentPoint.PointIndexB,
-				AttachmentPoint.PointAlpha,
-				CurrentBudNumber);
-
-			CurrentBudNumber++;
-
-			auto& Points = BranchPointsAttribute[AttachmentPoint.BranchIndex];
-			Points.Add(AttachmentPointIndex);
-			Points.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)
-					{
-						return PointLengthFromRootAttribute[A] < PointLengthFromRootAttribute[B];
-					});
-		}
-
-		FPVGraftAttributes Attributes{
-			.BranchIndex = AttachmentPoint.BranchIndex,
-			.PointIndex = AttachmentPointIndex,
-			.CurrentBudNumber = CurrentBudNumber,
-			.AttachmentPoint = AttachmentPoint.Position,
-			.UpVector = AttachmentPoint.UpDirection,
-			.NormalVector = AttachmentPoint.NormalDirection,
-			.Scale = AttachmentPoint.Scale,
-			.LengthFromRoot = AttachmentPoint.LengthFromRoot,
-			.bIsTipInstance = AttachmentPoint.bIsTipInstance
-		};
-
-		const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
-		SetGraft(OutCollection, PickedSourceGraft, Attributes);
-	}
+	
+	PVGrafter::DistributeGrafts(
+		OutCollection,
+		SourceGraftCollections,
+		AttachmentPoints,
+		DistributionConditions,
+		RandomStream,
+		bRecomputeLightDetected
+	);
 }
 
 void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& OutCollection,
@@ -885,42 +990,16 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
                                                        const FParametricSettings::FAngleSettings& AngleSettings,
                                                        const FParametricSettings::FScaleSettings& ScaleSettings,
                                                        const FPVDistributionVectorParams& VectorSettings,
+                                                       const FPVDistributionConditionParams& DistributionConditions,
                                                        const int32 RandomSeed,
-                                                       const FPVDistributionConditionParams& DistributionConditions)
+                                                       const bool bRecomputeLightDetected)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
+	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithParametricSettings);
 
 	FRandomStream RandomStream;
 	RandomStream.Initialize(RandomSeed);
 
-	FNormalizedPointCaches NormalizedPointCaches;
-	FNormalizationInputs Inputs;
-	Inputs.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
-	Inputs.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
-	Inputs.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
-
-	BuildNormalizedPointCaches(
-		OutCollection,
-		Inputs,
-		NormalizedPointCaches);
-
-	// We extract all individual plants from the graft source as separate collections for simplicity
-	TArray<FManagedArrayCollection> GraftSourcesExtracted;
-	for (auto& Source : SourceGraftCollections)
-	{
-		GraftSourcesExtracted.Append(ExtractIndividualPlants(Source));
-	}
-
-	check(GraftSourcesExtracted.Num() > 0);
-
-	TArray<PV::Facades::FGraftData> CandidateGraftData;
-	CandidateGraftData.SetNum(GraftSourcesExtracted.Num());
-
-	for (int32 i = 0; i < GraftSourcesExtracted.Num(); ++i)
-	{
-		const PV::Facades::FMetaInfoFacade MetaInfoFacade(GraftSourcesExtracted[i]);
-		CandidateGraftData[i] = MetaInfoFacade.GetGraftAttributes();
-	}
+	const FNormalizedPointCaches NormalizedPointCaches = PVGrafter::BuildNormalizedPointCaches(OutCollection, DistributionConditions);
 
 	TArray<PV::DistributionHelper::FAttachmentPoint> AttachmentPoints;
 	ComputeAttachmentPoints(
@@ -932,101 +1011,15 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 		ScaleSettings,
 		VectorSettings,
 		RandomSeed,
-		AttachmentPoints);
+		AttachmentPoints
+	);
 
-	auto BudNumberAttribute = PV::FPointBudNumberAttribute::GetAttribute(OutCollection);
-	check(BudNumberAttribute.Num() > 0);
-
-	auto IsValidCandidate = [&](int32 CandidateIndex) -> bool
-		{
-			return CandidateGraftData.IsValidIndex(CandidateIndex);
-		};
-
-	auto GetCandidateValue = [CandidateGraftData](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
-		{
-			const auto& [Light, UpAlignment, Health, bTip] = CandidateGraftData[CandidateIndex];
-
-			switch (Condition)
-			{
-			case EPVDistributionCondition::Light:
-				return Light;
-			case EPVDistributionCondition::UpAlignment:
-				return UpAlignment;
-			case EPVDistributionCondition::Health:
-				return Health;
-			case EPVDistributionCondition::Tip:
-				return bTip
-					? 1.0f
-					: 0.0f;
-			case EPVDistributionCondition::Scale:
-				return 0.0f;
-
-			default:
-				return 0.0f;
-			}
-		};
-
-	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
-	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
-	for (const auto& AttachmentPoint : AttachmentPoints)
-	{
-		const int32 MaxBudNumber = *Algo::MaxElement(BudNumberAttribute);
-		int32 CurrentBudNumber = MaxBudNumber + 1;
-		const int32 PickedCandidateIndex = ConditionPicker::PickCandidateIndex(
-			GraftSourcesExtracted.Num(),
-			DistributionConditions,
-			AttachmentPoint.ConditionSample,
-			RandomStream,
-			GetCandidateValue,
-			IsValidCandidate);
-
-		if (PickedCandidateIndex == INDEX_NONE)
-		{
-			continue;
-		}
-
-		int32 AttachmentPointIndex = INDEX_NONE;
-
-		if (AttachmentPoint.bIsTipInstance)
-		{
-			AttachmentPointIndex = AttachmentPoint.TipPointIndex;
-		}
-		else
-		{
-			AttachmentPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
-				OutCollection,
-				AttachmentPoint.BranchIndex,
-				AttachmentPoint.PointIndexA,
-				AttachmentPoint.PointIndexB,
-				AttachmentPoint.PointAlpha,
-				CurrentBudNumber);
-
-			CurrentBudNumber++;
-
-			auto& Points = BranchPointsAttribute[AttachmentPoint.BranchIndex];
-			Points.Add(AttachmentPointIndex);
-			Points.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)
-					{
-						return PointLengthFromRootAttribute[A] < PointLengthFromRootAttribute[B];
-					});
-		}
-
-		FPVGraftAttributes Attributes
-		{
-			.BranchIndex = AttachmentPoint.BranchIndex,
-			.PointIndex = AttachmentPointIndex,
-			.CurrentBudNumber = CurrentBudNumber,
-			.AttachmentPoint = AttachmentPoint.Position,
-			.UpVector = AttachmentPoint.UpDirection,
-			.NormalVector = AttachmentPoint.NormalDirection,
-			.Scale = AttachmentPoint.Scale,
-			.LengthFromRoot = AttachmentPoint.LengthFromRoot,
-			.bIsTipInstance = AttachmentPoint.bIsTipInstance
-		};
-
-		check(GraftSourcesExtracted.Num() > 0);
-		const FManagedArrayCollection& PickedSourceGraft = GraftSourcesExtracted[PickedCandidateIndex];
-
-		SetGraft(OutCollection, PickedSourceGraft, Attributes);
-	}
+	PVGrafter::DistributeGrafts(
+		OutCollection,
+		SourceGraftCollections,
+		AttachmentPoints,
+		DistributionConditions,
+		RandomStream,
+		bRecomputeLightDetected
+	);
 }
