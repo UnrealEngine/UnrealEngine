@@ -10,6 +10,10 @@
 
 #include "Components/SplineComponent.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGApplySplineToComponent)
 
 #define LOCTEXT_NAMESPACE "PCGApplySplineToComponent"
@@ -105,6 +109,10 @@ bool FPCGApplySplineToComponentElement::ExecuteInternal(FPCGContext* Context) co
 		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("CardinalityMismatch", "Mismatch between component reference count ({0}) and spline data count ({1})."), AllComponentPaths.Num(), AllSplineData.Num()), Context);
 		return true;
 	}
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("ApplyToSplineComponentTransaction", "Applying PCG Data to Spline Components"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 	int32 UnresolvedCount = 0;
 	for (int32 Index = 0; Index < AllComponentPaths.Num(); ++Index)

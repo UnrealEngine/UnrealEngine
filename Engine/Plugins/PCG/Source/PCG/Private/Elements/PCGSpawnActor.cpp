@@ -27,6 +27,7 @@
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
+#include "ScopedTransaction.h"
 #include "Misc/Crc.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #endif
@@ -539,6 +540,10 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 #endif
 
 	const bool bHasAuthority = ExecutionSource->GetExecutionState().HasAuthority();
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("SpawnActors", "Spawning actors from PCG"), ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	for (const FPCGTaggedData& Input : Inputs)

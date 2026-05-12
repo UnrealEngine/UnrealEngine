@@ -15,6 +15,10 @@
 #include "Async/ParallelFor.h"
 #include "Engine/Texture2D.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSaveTextureToAsset)
 
 #define LOCTEXT_NAMESPACE "PCGSaveTextureToAsset"
@@ -200,6 +204,10 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 
 	if (!Context->ExportedTexture)
 	{
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("ExportingTexture", "Exporting texture asset from PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
 		// Create the texture asset.
 		UTexture2D* ExportedTexture = nullptr;
 

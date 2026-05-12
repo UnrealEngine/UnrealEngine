@@ -22,6 +22,10 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshSpawner)
 
 #define LOCTEXT_NAMESPACE "PCGSkinnedMeshSpawnerElement"
@@ -315,6 +319,10 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 	FPCGSkinnedMeshSpawnerContext* Context = static_cast<FPCGSkinnedMeshSpawnerContext*>(InContext);
 	const UPCGSkinnedMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGSkinnedMeshSpawnerSettings>();
 	check(Settings && !Settings->ShouldExecuteOnGPU());
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("AddISKM", "Adding ISKM/instances to an ISKM from PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 	while(!Context->MeshInstancesData.IsEmpty())
 	{

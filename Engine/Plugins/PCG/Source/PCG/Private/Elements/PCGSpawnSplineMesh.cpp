@@ -16,6 +16,10 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSpawnSplineMesh)
 
 #define LOCTEXT_NAMESPACE "PCGCreateSplineMeshElement"
@@ -307,6 +311,10 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 
 			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
 			check(ExecutionSource); // not likely to happen since it was tested at the beginning of the execute.
+
+#if WITH_EDITOR
+			FScopedTransaction Transaction(LOCTEXT("AddSplineMeshComponent", "Adding spline mesh component to actor from PCG"), ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 			if (USplineMeshComponent* SplineMeshComponent = UPCGActorHelpers::GetOrCreateSplineMeshComponent(ExecState.TargetActor, ExecutionSource, IterState.SMCBuilderParams, Context))
 			{

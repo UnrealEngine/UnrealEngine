@@ -12,6 +12,10 @@
 
 #include "GameFramework/Actor.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGRemoveActorsFromWorld)
 
 #define LOCTEXT_NAMESPACE "PCGRemoveActorsFromWorldElement"
@@ -137,6 +141,9 @@ bool FPCGRemoveActorsFromWorldElement::ExecuteInternal(FPCGContext* Context) con
 
 	if (!ActorsToRemove.IsEmpty())
 	{
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("RemoveActorsFromPCG", "Removing actors from PCG"), Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 		UPCGActorHelpers::DeleteActors(World, ActorsToRemove);
 	}
 

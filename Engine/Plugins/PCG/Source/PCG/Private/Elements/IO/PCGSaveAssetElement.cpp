@@ -7,6 +7,10 @@
 
 #include "AssetRegistry/AssetData.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSaveAssetElement)
 
 bool UPCGDataCollectionExporter::ExportAsset(const FString& PackageName, UPCGDataAsset* Asset)
@@ -88,6 +92,9 @@ bool FPCGSaveDataAssetElement::ExecuteInternal(FPCGContext* Context) const
 	Exporter->AssetColor = Settings->AssetColor;
 #endif
 
+#if WITH_EDITOR
+	FScopedTransaction Transaction(NSLOCTEXT("PCGSaveDataAssetSettings", "ExportingAsset", "Exporting data asset from PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 	UPCGAssetExporterUtils::CreateAsset(Exporter, Settings->Params, Context);
 
 	return true;

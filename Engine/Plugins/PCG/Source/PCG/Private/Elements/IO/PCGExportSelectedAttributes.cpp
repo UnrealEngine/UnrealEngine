@@ -22,6 +22,7 @@
 
 #if WITH_EDITOR
 #include "IContentBrowserSingleton.h"
+#include "ScopedTransaction.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGExportSelectedAttributes)
@@ -181,6 +182,10 @@ bool FPCGExportSelectedAttributesElement::ExecuteInternal(FPCGContext* Context) 
 		PCGLog::LogErrorOnGraph(LOCTEXT("EmptyFileName", "A valid file name is required."), Context);
 		return true;
 	}
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("ExportingSelectedAttributes", "Exporting Selected Attributes from PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 	// Create the serialization object pointers to be utilized and cleaned up later.
 	FArchive* Archive = nullptr;
