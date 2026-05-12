@@ -295,7 +295,7 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 				continue;
 			}
 
-			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path.Get<0>()), Settings->ActorSelector.bMustOverlapSelf);
+			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path.Get<0>()), /*bIsCulled=*/false);
 		}
 
 		DynamicTracking.Finalize(Context);

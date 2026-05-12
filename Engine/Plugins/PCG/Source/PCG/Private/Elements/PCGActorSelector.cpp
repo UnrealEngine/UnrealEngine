@@ -533,6 +533,43 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 		}
 	}
 
+	// If both keys (this & InSelectionKey) have optional bounds, then check that there is an overlap between any pair.
+	if (!OptionalBounds.IsEmpty() && !InSelectionKey.OptionalBounds.IsEmpty())
+	{
+		bool bHasOverlap = false;
+		for (const FBox& Bounds : OptionalBounds)
+		{
+			if (!Bounds.IsValid)
+			{
+				continue;
+			}
+
+			for (const FBox& OtherBounds : InSelectionKey.OptionalBounds)
+			{
+				if (!OtherBounds.IsValid)
+				{
+					continue;
+				}
+
+				if (Bounds.Intersect(OtherBounds))
+				{
+					bHasOverlap = true;
+					break;
+				}
+			}
+
+			if (bHasOverlap)
+			{
+				break;
+			}
+		}
+
+		if (!bHasOverlap)
+		{
+			return false;
+		}
+	}
+
 	// If we filter something else than all world actors, matching depends on the component.
 	// Since we can have a lot of components in InComponents, we go the other way around (Actor to component)
 	if (ActorFilter != EPCGActorFilter::AllWorldActors)
@@ -607,6 +644,11 @@ bool FPCGSelectionKey::operator==(const FPCGSelectionKey& InOther) const
 		{
 			return false;
 		}
+	}
+
+	if (OptionalBounds != InOther.OptionalBounds)
+	{
+		return false;
 	}
 
 	switch (Selection)
@@ -684,6 +726,8 @@ uint32 GetTypeHash(const FPCGSelectionKey& In)
 	{
 		HashResult = HashCombine(HashResult, GetTypeHash(In.CustomKey.Get()));
 	}
+
+	HashResult = HashCombine(HashResult, GetTypeHash(In.OptionalBounds));
 
 	return HashResult;
 }
