@@ -108,6 +108,10 @@ public:
 
 	virtual FString GetMetaHumanRetargeterAssetPath() const = 0;
 
+	virtual USkeletalMesh* MakeMHSkeletalMesh(UObject* InOuter, const TArray<float>& InShape) const = 0;
+
+	virtual USkeletalMesh* MakeSMPLSkeletalMesh(UObject* InOuter, const TArray<float>& InShape) const = 0;
+
 #if WITH_EDITOR
 	virtual void CustomizePerformanceDetails(IDetailLayoutBuilder& InDetailBuilder) const = 0;
 #endif
