@@ -249,20 +249,6 @@ void FMetaHumanCharacterIdentity::FSettings::SetGlobalVertexDeltaScale(float InG
 	Impl->MHCSettings = NewMHCSettings;
 }
 
-bool FMetaHumanCharacterIdentity::FSettings::UseBodyDeltaInEvaluation() const
-{
-	check(Impl->MHCSettings);
-	return !Impl->MHCSettings->UseBodyDeltaInEvaluation();
-}
-
-void FMetaHumanCharacterIdentity::FSettings::SetBodyDeltaInEvaluation(bool bInIsBodyDeltaInEvaluation)
-{
-	check(Impl->MHCSettings);
-	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
-	NewMHCSettings->SetUseBodyDeltaInEvaluation(bInIsBodyDeltaInEvaluation);
-	Impl->MHCSettings = NewMHCSettings;
-}
-
 bool FMetaHumanCharacterIdentity::FSettings::UseCompatibilityEvaluation() const
 {
 	check(Impl->MHCSettings);
@@ -360,6 +346,8 @@ bool FMetaHumanCharacterIdentity::FState::FitToFaceDna(TSharedRef<class IDNARead
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
 	NewMHCState->SetFaceScale(1.0f);
+	NewMHCState->SetEvaluateBodyState(InFitToTargetOptions.bAdaptNeck);
+
 	if (NewMHCState->FitToTarget(InFaceDna->Unwrap(), FitToTargetOptions, &Result))
 	{
 		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = NewMHCState->GetSettings()->Clone();
@@ -369,7 +357,6 @@ bool FMetaHumanCharacterIdentity::FState::FitToFaceDna(TSharedRef<class IDNARead
 			NewSettings->SetGlobalHFScale(0.0f);
 		}
 		NewMHCState->SetSettings(NewSettings);
-		NewMHCState->SetEvaluateBodyState(InFitToTargetOptions.bAdaptNeck);
 		Impl->MHCState = NewMHCState;
 		Impl->CachedEvaluatedState.Reset();
 		return true;
@@ -416,6 +403,8 @@ bool FMetaHumanCharacterIdentity::FState::FitToTarget(const TMap<int32, TArray<F
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
 	NewMHCState->SetFaceScale(1.0f);
+	NewMHCState->SetEvaluateBodyState(InFitToTargetOptions.bAdaptNeck);
+	
 	if (NewMHCState->FitToTarget(Vertices, FitToTargetOptions, &Result, /* useStabModel*/ false)) // TODO turning off stabilization model for now as it does not seem to be working correctly
 	{
 		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = NewMHCState->GetSettings()->Clone();
@@ -425,7 +414,6 @@ bool FMetaHumanCharacterIdentity::FState::FitToTarget(const TMap<int32, TArray<F
 			NewSettings->SetGlobalHFScale(0.0f);
 		}
 		NewMHCState->SetSettings(NewSettings);
-		NewMHCState->SetEvaluateBodyState(InFitToTargetOptions.bAdaptNeck);
 		Impl->MHCState = NewMHCState;
 		Impl->CachedEvaluatedState.Reset();
 		return true;
@@ -445,6 +433,8 @@ bool FMetaHumanCharacterIdentity::FState::FitFromBodyVertices(const TArray<FVect
 		
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
 	NewMHCState->SetFaceScale(1.0f);
+	NewMHCState->SetEvaluateBodyState(InFitToTargetOptions.bAdaptNeck);
+	
 	if (NewMHCState->FitToTarget(VerticesEigen, FitToTargetOptions))
 	{
 		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = NewMHCState->GetSettings()->Clone();
@@ -454,7 +444,6 @@ bool FMetaHumanCharacterIdentity::FState::FitFromBodyVertices(const TArray<FVect
 			NewSettings->SetGlobalHFScale(0.0f);
 		}
 		NewMHCState->SetSettings(NewSettings);
-		NewMHCState->SetEvaluateBodyState(InFitToTargetOptions.bAdaptNeck);
 		Impl->MHCState = NewMHCState;
 		Impl->CachedEvaluatedState.Reset();
 		return true;

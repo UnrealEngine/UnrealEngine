@@ -177,10 +177,8 @@ namespace
         //! whether to update body surface joints (should not be done for legacy bodies)
         bool updateBodySurfaceJoints = false;
 
-        bool combineFaceAndBody = true;
         bool updateBodyJoints = true;
         bool useCompatibilityEvaluation = false;
-        bool useBodyDelta = true;
         bool useCanonicalBodyInEvaluation = false;
         bool updateFaceSurfaceJoints = true;
         bool updateFaceVolumetricJoints = true;
@@ -1451,8 +1449,9 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
             Vertices *= State.m->combinedScale;
         }
 
-        // update joints and meshes based on the body joints delta
-        if (State.m->settings->m->evaluationSettings.updateBodyJoints && State.m->bodyJointPositions)
+        // update joints and meshes based on the body joints delta — gated on the runtime
+        // evaluateBodyState toggle so face-only render doesn't get warped toward body joints.
+        if (State.m->evaluateBodyState && State.m->settings->m->evaluationSettings.updateBodyJoints && State.m->bodyJointPositions)
         {
             Eigen::Matrix<float, 3, -1> commonBodyJoints = m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*State.m->bodyJointPositions);
             Eigen::Matrix<float, 3, -1> commonFaceJoints = m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(Vertices);
@@ -1487,19 +1486,17 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
             }
         }
 
-        // add body delta
-        if (State.m->settings->CombineFaceAndBodyInEvaluation())
+        // add body delta — gated solely on evaluateBodyState. Either body is in play
+        // (full body integration: merge + joint warp + seam closure) or it isn't.
+        if (State.m->evaluateBodyState)
         {
             const int offset = m->patchBlendModelDataManipulator->NumJoints();
             auto it = m->masks.find(BodyBlendMaskName);
-            if (it != m->masks.end())
+            if (it != m->masks.end() && State.m->bodyDeltas)
             {
-                if(State.m->bodyDeltas && State.m->settings->UseBodyDeltaInEvaluation())
+                for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
                 {
-                    for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
-                    {
-                        Vertices.col(offset + vID) += alpha * (*State.m->bodyDeltas).col(vID);
-                    }
+                    Vertices.col(offset + vID) += alpha * (*State.m->bodyDeltas).col(vID);
                 }
             }
         }
@@ -2406,8 +2403,10 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
 
         if (options.alignmentOptions == AlignmentOptions::None)
         {
-            // assumes input mesh is in metric scale at the right position relative to the current body
-            if (m->bodyJointPositions && m->mhcApi->m->faceToBodySkinning)
+            // assumes input mesh is in metric scale at the right position relative to the current body.
+            // Gated on evaluateBodyState so face-only flows skip the body-driven pre-transform — the
+            // input target is then taken as-is in canonical space.
+            if (m->evaluateBodyState && m->bodyJointPositions && m->mhcApi->m->faceToBodySkinning)
             {
                 // get delta of common face/body joints (head, neck_01, neck_02) between input body joints and the face archetype joints
                 auto archetypeFaceJoints = m->mhcApi->m->patchBlendModel->BaseVertices().leftCols(numFaceJoints);
@@ -4382,8 +4381,6 @@ bool MetaHumanCreatorAPI::Settings::LockBodyFaceState() const { return m->evalua
 void MetaHumanCreatorAPI::Settings::SetLockBodyFaceState(bool lockBodyFaceState) { m->evaluationSettings.lockBodyFaceState = lockBodyFaceState; }
 bool MetaHumanCreatorAPI::Settings::LockFaceScale() const { return m->evaluationSettings.lockFaceScale; }
 void MetaHumanCreatorAPI::Settings::SetLockFaceScale(bool lockFaceScale) { m->evaluationSettings.lockFaceScale = lockFaceScale; }
-bool MetaHumanCreatorAPI::Settings::CombineFaceAndBodyInEvaluation() const { return m->evaluationSettings.combineFaceAndBody; }
-void MetaHumanCreatorAPI::Settings::SetCombineFaceAndBodyInEvaluation(bool combineFaceAndBody) { m->evaluationSettings.combineFaceAndBody = combineFaceAndBody; }
 bool MetaHumanCreatorAPI::Settings::UpdateBodyJointsInEvaluation() const { return m->evaluationSettings.updateBodyJoints; }
 void MetaHumanCreatorAPI::Settings::SetUpdateBodyJointsInEvaluation(bool updateBodyJoints) { m->evaluationSettings.updateBodyJoints = updateBodyJoints; }
 bool MetaHumanCreatorAPI::Settings::UpdateFaceSurfaceJointsInEvaluation() const { return m->evaluationSettings.updateFaceSurfaceJoints; }
@@ -4394,8 +4391,6 @@ bool MetaHumanCreatorAPI::Settings::UpdateBodySurfaceJointsInEvaluation() const 
 void MetaHumanCreatorAPI::Settings::SetUpdateBodySurfaceJointsInEvaluation(bool updateBodySurfaceJoints) { m->evaluationSettings.updateBodySurfaceJoints = updateBodySurfaceJoints; }
 bool MetaHumanCreatorAPI::Settings::UseCompatibilityEvaluation() const { return m->evaluationSettings.useCompatibilityEvaluation; }
 void MetaHumanCreatorAPI::Settings::SetUseCompatibilityEvaluation(bool useCompatibilityEvaluation) { m->evaluationSettings.useCompatibilityEvaluation = useCompatibilityEvaluation; }
-bool MetaHumanCreatorAPI::Settings::UseBodyDeltaInEvaluation() const { return m->evaluationSettings.useBodyDelta; }
-void MetaHumanCreatorAPI::Settings::SetUseBodyDeltaInEvaluation(bool useBodyDelta) { m->evaluationSettings.useBodyDelta = useBodyDelta; }
 bool MetaHumanCreatorAPI::Settings::UseScaleInBodyFit() const { return m->bodyFitSettings.withScale; }
 void MetaHumanCreatorAPI::Settings::SetUseScaleInBodyFit(bool useScaleInBodyFit) { m->bodyFitSettings.withScale = useScaleInBodyFit; }
 float MetaHumanCreatorAPI::Settings::BodyFitRegularization() const { return m->bodyFitSettings.regularization; }

@@ -1229,9 +1229,7 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 		return false;
 	}
 
-	// Set body delta evaluation to true
 	FMetaHumanCharacterIdentity::FSettings FaceStateSettings = OutFaceState->GetSettings();
-	FaceStateSettings.SetBodyDeltaInEvaluation(true);
 	FaceStateSettings.SetGlobalVertexDeltaScale(InCharacter->FaceEvaluationSettings.GlobalDelta);
 	FaceStateSettings.SetGlobalHighFrequencyScale(InCharacter->FaceEvaluationSettings.HighFrequencyDelta);
 	OutFaceState->SetSettings(FaceStateSettings);

@@ -449,9 +449,6 @@ public:
     bool LockBodyFaceState() const;
     void SetLockBodyFaceState(bool lockBodyState);
 
-    bool CombineFaceAndBodyInEvaluation() const;
-    void SetCombineFaceAndBodyInEvaluation(bool combineFaceAndBody);
-
     bool UpdateBodyJointsInEvaluation() const;
     void SetUpdateBodyJointsInEvaluation(bool updateBodyJoints);
 
@@ -469,8 +466,6 @@ public:
     //Used for restoring old states as they were dependent on body state
     void SetUseCompatibilityEvaluation(bool useCompatibilityEvaluation);
 
-    bool UseBodyDeltaInEvaluation() const;
-    void SetUseBodyDeltaInEvaluation(bool useBodyDelta);
 
     bool UseScaleInBodyFit() const;
     void SetUseScaleInBodyFit(bool useScaleInBodyFit);

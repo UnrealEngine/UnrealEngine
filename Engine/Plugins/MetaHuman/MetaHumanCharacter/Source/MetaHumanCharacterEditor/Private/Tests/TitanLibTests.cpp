@@ -453,7 +453,6 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 
 							// simple test of Get and SetSettings
 							FMetaHumanCharacterIdentity::FSettings Settings = State->GetSettings();
-							Settings.SetBodyDeltaInEvaluation(true);
 							Settings.SetGlobalVertexDeltaScale(0.9f);
 							Settings.SetGlobalHighFrequencyScale(0.8f);
 							Settings.SetHighFrequencyIteration(5); // NB no way to get this atm
@@ -461,8 +460,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							FMetaHumanCharacterIdentity::FSettings Settings2 = State->GetSettings();
 							const float Tolerance = 0.0000001f;
 							if (FMath::Abs(Settings.GlobalVertexDeltaScale() - Settings2.GlobalVertexDeltaScale()) > Tolerance ||
-								FMath::Abs(Settings.GlobalHighFrequencyScale() - Settings2.GlobalHighFrequencyScale()) > Tolerance ||
-								Settings.UseBodyDeltaInEvaluation() != Settings2.UseBodyDeltaInEvaluation())
+								FMath::Abs(Settings.GlobalHighFrequencyScale() - Settings2.GlobalHighFrequencyScale()) > Tolerance)
 							{
 								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Get/SetSettings gives unexpected result");
 								bResult = false;
