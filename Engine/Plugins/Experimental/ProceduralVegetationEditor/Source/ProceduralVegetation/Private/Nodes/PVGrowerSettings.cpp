@@ -310,6 +310,12 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 			{
 				const FManagedArrayCollection& SkeletonCollection = InputData->GetCollection();
 
+				if (!PV::Utilities::IsValidGrowthData(SkeletonCollection))
+				{
+					PCGLog::LogWarningOnGraph(LOCTEXT("InvalidSkeletonInput", "Invalid Input"), InContext);
+					return true;
+				}
+
 				FManagedArrayCollection OutCollection;
 		
 				FPVGrower::Grow(SkeletonCollection, GrowerParams, OutCollection, Settings->bUseSplitPoints);

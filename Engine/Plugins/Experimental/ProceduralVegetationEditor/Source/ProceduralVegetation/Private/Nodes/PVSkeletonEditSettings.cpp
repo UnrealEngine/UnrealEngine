@@ -11,6 +11,8 @@
 
 #include "Implementations/PVCarve.h"
 
+#define LOCTEXT_NAMESPACE "PVSkeletonEditSettings"
+
 #if WITH_EDITOR
 
 FName UPVSkeletonEditSettings::GetDefaultNodeName() const
@@ -63,8 +65,13 @@ bool FPVSkeletonEditElement::ExecuteInternal(FPCGContext* InContext) const
 
 			PV::Facades::FPointFacade PointFacade(OutCollection);
 			PV::Facades::FBranchFacade BranchFacade(OutCollection);
-			PV::Facades::FFoliageFacade FoliageFacade(OutCollection);
 			PV::Facades::FBudVectorsFacade BudVectorsFacade(OutCollection);
+
+			if (!PointFacade.IsValid() || !BranchFacade.IsValid() || !BudVectorsFacade.IsValid())
+			{
+				PCGLog::LogWarningOnGraph(LOCTEXT("InvalidSkeletonInput", "Invalid Input"), InContext);
+				return true;
+			}
 
 			const auto GetParentPoint = [&](const int32 BranchIndex) -> int32
 				{
@@ -223,3 +230,5 @@ bool FPVSkeletonEditElement::ExecuteInternal(FPCGContext* InContext) const
 
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE
