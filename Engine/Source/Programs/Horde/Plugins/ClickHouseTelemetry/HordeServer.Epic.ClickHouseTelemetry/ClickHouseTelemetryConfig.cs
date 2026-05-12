@@ -1,13 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using HordeServer.Analytics;
 using HordeServer.Plugins;
 
 namespace HordeServer
 {
 	/// <summary>
-	/// Configuration for the ClickHouseTelemetry plugin
+	/// Configuration for the ClickHouseTelemetry plugin. Implements
+	/// <see cref="IOAuthClientCredentialsConfig"/> so the sink can optionally
+	/// participate in the shared OAuth2 token-exchange machinery for backends
+	/// that front ClickHouse with bearer-token auth (e.g. ClickHouse Cloud
+	/// behind an API gateway, or a future managed offering with OIDC).
+	/// Empty <c>OAuthTokenEndpoint</c> = inert; the connection string is
+	/// used verbatim with whatever auth (UID/PWD or none) it carries.
 	/// </summary>
-	public class ClickHouseTelemetryConfig : IPluginConfig
+	public class ClickHouseTelemetryConfig : IPluginConfig, IOAuthClientCredentialsConfig
 	{
 		/// <summary>
 		/// Connection string for the ClickHouse database.
@@ -49,6 +56,33 @@ namespace HordeServer
 		/// When false, such events are dropped.
 		/// </summary>
 		public bool EnableUnstructuredPath { get; set; } = true;
+
+		/// <summary>
+		/// HTTPS endpoint for the OAuth2 client-credentials token exchange. When
+		/// empty (default), no bearer token is fetched and the ClickHouse
+		/// connection string passes through verbatim — same wire behaviour as
+		/// before this field existed.
+		/// </summary>
+		public string OAuthTokenEndpoint { get; set; } = String.Empty;
+
+		/// <summary>
+		/// OAuth2 scope sent in the token request. Defaults to <c>all-apis</c>
+		/// matching the StructuredAnalytics convention. Set to empty to omit.
+		/// </summary>
+		public string OAuthScope { get; set; } = "all-apis";
+
+		/// <summary>
+		/// Connection-string key the access token would be folded into for ODBC
+		/// backends. Unused for the ClickHouse native HTTP path (which uses
+		/// Authorization: Bearer headers instead) but kept on the config for
+		/// interface symmetry with the rest of the analytics OAuth surface.
+		/// </summary>
+		public string OAuthAccessTokenFragmentKey { get; set; } = "Auth_AccessToken";
+
+		/// <summary>
+		/// Secret-store ID for the OAuth client_id / client_secret pair.
+		/// </summary>
+		public string OAuthCredentialsSecretId { get; set; } = String.Empty;
 
 		/// <inheritdoc/>
 		public void PostLoad(PluginConfigOptions configOptions)

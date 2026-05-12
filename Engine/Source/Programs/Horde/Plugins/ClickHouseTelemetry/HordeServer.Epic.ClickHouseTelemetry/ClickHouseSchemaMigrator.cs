@@ -28,6 +28,7 @@ namespace HordeServer.ClickHouseTelemetry
 	{
 		readonly IOptionsMonitor<ClickHouseTelemetryConfig> _globalConfig;
 		readonly ITelemetrySchemaCollection _schemaCollection;
+		readonly IAuthenticationProvider<ClickHouseTelemetryConfig> _authProvider;
 		readonly ITableNameFormatter _tableNameFormatter;
 		readonly ILogger<ClickHouseSchemaMigrator> _logger;
 
@@ -37,11 +38,13 @@ namespace HordeServer.ClickHouseTelemetry
 		public ClickHouseSchemaMigrator(
 			IOptionsMonitor<ClickHouseTelemetryConfig> globalConfig,
 			ITelemetrySchemaCollection schemaCollection,
+			IAuthenticationProvider<ClickHouseTelemetryConfig> authProvider,
 			ITableNameFormatter tableNameFormatter,
 			ILogger<ClickHouseSchemaMigrator> logger)
 		{
 			_globalConfig = globalConfig;
 			_schemaCollection = schemaCollection;
+			_authProvider = authProvider;
 			_tableNameFormatter = tableNameFormatter;
 			_logger = logger;
 		}
@@ -83,6 +86,7 @@ namespace HordeServer.ClickHouseTelemetry
 					Kind = MigrationStepKind.NewTableLocation,
 					Detail = $"{oldQualified} -> {newQualified}"
 				});
+
 				plan.Warnings.Add(
 					$"Table location changed ({oldQualified} -> {newQualified}). " +
 					$"Existing data at {oldQualified} will be left in place; the new table at " +
@@ -183,19 +187,21 @@ namespace HordeServer.ClickHouseTelemetry
 				throw new InvalidOperationException("ClickHouse connection string is not configured; cannot apply schema migration.");
 			}
 
-			// Resolve the qualified table name. Admin-authored schemas that leave
-			// SchemaName null land in the configured default database, matching the
-			// sink's runtime behaviour.
 			string effectiveSchemaName = plan.SchemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
 			string quotedTableName = _tableNameFormatter.FormatTableName(effectiveSchemaName, plan.TableName);
 
-			await using ClickHouseConnection connection = new ClickHouseConnection(connectionString);
+			// We can disable both for the following reasons:
+			// - The dispose is handled via the HttpClient when provided a nested handler: https://source.dot.net/#System.Net.Http/System/Net/Http/HttpClient.cs,146
+			// - The bearerTokenInjectingHandler sets CheckCertificateRevocationList
+
+#pragma warning disable CA2000 // Dispose objects before losing scope
+#pragma warning disable CA5399 // HttpClient is created without enabling CheckCertificateRevocationList
+			using HttpClient httpClient = new HttpClient(new BearerTokenInjectingHandler(_authProvider));
+#pragma warning restore CA5399
+#pragma warning restore CA2000
+			await using ClickHouseConnection connection = new ClickHouseConnection(connectionString, httpClient);
 			await connection.OpenAsync(cancellationToken);
 
-			// ClickHouse doesn't support table-level "ALTER TABLE IF EXISTS" — only the
-			// per-column IF [NOT] EXISTS clauses on the inner operations. So we pre-check
-			// the table's existence here and skip the whole migration when it's absent;
-			// the sink will lazy-create the table fresh from the new schema on first event.
 			if (!await TableExistsAsync(connection, quotedTableName, cancellationToken))
 			{
 				_logger.LogInformation(
