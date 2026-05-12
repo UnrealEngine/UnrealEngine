@@ -67,7 +67,20 @@ struct FLayeredMoveInstancedData
 	
 	/** @return True if this move data is identical to OtherData. OtherData is guaranteed to be safe to cast to the implementing type. */
 	UE_API virtual bool Equals(const FLayeredMoveInstancedData& OtherData) const;
-	
+
+	// Returns true if this data is considered nearly equal to Other for comparison purposes.
+	// Other is guaranteed to be the same struct type. Override in subclasses to allow
+	// tolerance-based equality instead of exact field matching (e.g. for server-side
+	// proposal validation in ChaosMover's Proposed auth style).
+	// Default: uses UScriptStruct's strict Identical test. If the struct's TStructOpsTypeTraits
+	// declares WithIdenticalViaEquality, CompareScriptStruct calls operator== on the struct;
+	// otherwise it compares each UPROPERTY field individually via reflection. Check the struct's
+	// TStructOpsTypeTraits specialization to know which path applies to a given subtype.
+	virtual bool IsNearlyEqualTo(const FLayeredMoveInstancedData& Other) const
+	{
+		return GetScriptStruct()->CompareScriptStruct(this, &Other, /* PortFlags = */ 0);
+	}
+
 	/** Called when a queued layered move is activated. Provides an opportunity to initialize Layered MoveData */
 	UE_API virtual void ActivateFromContext(const FLayeredMoveActivationParams* ActivationParams);
 	
