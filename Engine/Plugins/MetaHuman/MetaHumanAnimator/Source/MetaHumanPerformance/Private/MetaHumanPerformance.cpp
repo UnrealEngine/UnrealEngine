@@ -2863,6 +2863,8 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 		SolverHierarchicalDefinitionsData.Reset();
 		SolverHierarchicalDefinitionsPlusChinCompressData.Reset();
 		TongueSolver.Reset();
+		BodyTrackerData.Reset();
+		BodyTrackerFinalPipelineStage = 0;
 
 		CurrentlyProcessedPerformance.Reset();
 		OnProcessingFinishedDelegate.Broadcast(InPipelineData);
