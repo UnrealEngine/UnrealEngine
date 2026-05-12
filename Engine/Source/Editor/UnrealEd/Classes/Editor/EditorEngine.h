@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DataStorage/Handles.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "SlateFwd.h"
 #include "UObject/ObjectMacros.h"
@@ -630,33 +629,11 @@ public:
 	UPROPERTY(transient)
 	TArray<TObjectPtr<class UBrushBuilder>> BrushBuilders;	
 
-	UE_DEPRECATED(5.8, "This is replaced by the (protected) bCheckForMovementLockedItems.")
+	/** Whether or not to recheck the current actor selection for lock actors the next time HasLockActors is called */
 	bool bCheckForLockActors;
 
-	UE_DEPRECATED(5.8, "This is replaced by the (private) bHasSelectedMovementLockedItems.")
+	/** Cached state of whether or not we have locked actors in the selection*/
 	bool bHasLockedActors;
-
-protected:
-	/** Whether or not to recheck the current selection for movement locked items the next time HasSelectedMovementLockedItems is called */
-	bool bCheckForMovementLockedItems = true;
-private:
-	/** Cached state of whether or not we have locked items in the selection*/
-	bool bHasSelectedMovementLockedItems = false;
-
-	// Don't use these handles directly. Prefer the getters in case the queries are moved
-	//  out to a shared location.
-	mutable UE::Editor::DataStorage::QueryHandle SelectedMovementLockedItemsQuery = UE::Editor::DataStorage::InvalidQueryHandle;
-	mutable UE::Editor::DataStorage::QueryHandle SelectedItemsQuery = UE::Editor::DataStorage::InvalidQueryHandle;
-	
-	/** Reads FTypedElementWorldColumn for items that have FTypedElementSelectionColumn and FTypedElementLockTransformTag */
-	UE::Editor::DataStorage::QueryHandle GetSelectedMovementLockedItemsQuery() const;
-	
-	/** Reads FTypedElementWorldColumn column for items that have FTypedElementSelectionColumn */
-	UE::Editor::DataStorage::QueryHandle GetSelectedItemsQuery() const;
-
-	void UnregisterTEDSQueries();
-
-public:
 
 	/** Whether or not to recheck the current actor selection for world settings actors the next time IsWorldSettingsSelected is called */
 	bool bCheckForWorldSettingsActors;
@@ -2235,26 +2212,12 @@ public:
 	/**
 	 * Toggles the movement lock on selected actors so they may or may not be moved with the transform widgets
 	 */
-	UE_DEPRECATED(5.8, "Use ToggleSelectedItemMovementLock instead.")
 	UNREALED_API void ToggleSelectedActorMovementLock();
 
 	/**
 	 * @return true if there are selected locked actors
 	 */
-	UE_DEPRECATED(5.8, "Use HasSelectedMovementLockedItems instead.")
 	UNREALED_API bool HasLockedActors();
-
-	/**
-	 * Toggles the movement lock on selected items via TEDS.
-	 */
-	UE_EXPERIMENTAL(5.8, "This API is subject to change.")
-	UNREALED_API void ToggleSelectedItemMovementLock();
-
-	/**
-	 * @return true if any selected item is marked as movement-locked in TEDS.
-	 */
-	UE_EXPERIMENTAL(5.8, "This API is subject to change.")
-	UNREALED_API bool HasSelectedMovementLockedItems();
 
 	/**
 	 * Opens the objects specialized editor (Same as double clicking on the item in the content browser)

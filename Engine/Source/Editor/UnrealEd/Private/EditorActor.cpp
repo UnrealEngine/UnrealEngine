@@ -1667,7 +1667,7 @@ AActor* UUnrealEdEngine::ReplaceActor( AActor* CurrentActor, UClass* NewActorCla
 		}
 
 		//whenever selection changes, recompute whether the selection contains a locked actor
-		bCheckForMovementLockedItems = true;
+		bCheckForLockActors = true;
 
 		//whenever selection changes, recompute whether the selection contains a world info actor
 		bCheckForWorldSettingsActors = true;
