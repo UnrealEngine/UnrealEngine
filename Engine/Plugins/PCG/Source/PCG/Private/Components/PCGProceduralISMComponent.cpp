@@ -349,6 +349,9 @@ void UPCGProceduralISMComponent::SetSpatialHashes(TArray<FInstanceSceneDataBuffe
 	if (SpatialHashes != InSpatialHashes)
 	{
 		SpatialHashes = MoveTemp(InSpatialHashes);
+#if WITH_EDITOR
+		TGuardValue<bool> SelfDirtyScope(bIsSelfDirtying, true);
+#endif
 		MarkRenderStateDirty();
 	}
 }
@@ -411,6 +414,12 @@ void UPCGProceduralISMComponent::OnRenderStateDirty(UActorComponent& InComponent
 	// Currently, there is no explicit persistence of instance data in the GPU scene. When this component is dirtied, the instance data is cleared.
 
 	if (&InComponent != this)
+	{
+		return;
+	}
+
+	// Skip when we triggered this dirty ourselves, otherwise refreshing the graph would loop forever.
+	if (bIsSelfDirtying)
 	{
 		return;
 	}
@@ -481,6 +490,9 @@ void UPCGProceduralISMComponent::SetNumInstances(int32 InNumInstances)
 	if (NumInstances != InNumInstances)
 	{
 		NumInstances = InNumInstances;
+#if WITH_EDITOR
+		TGuardValue<bool> SelfDirtyScope(bIsSelfDirtying, true);
+#endif
 		MarkRenderStateDirty();
 	}
 }
@@ -490,6 +502,9 @@ void UPCGProceduralISMComponent::SetNumCustomDataFloats(int32 InNumCustomDataFlo
 	if (FMath::Max(InNumCustomDataFloats, 0) != NumCustomDataFloats)
 	{
 		NumCustomDataFloats = FMath::Max(InNumCustomDataFloats, 0);
+#if WITH_EDITOR
+		TGuardValue<bool> SelfDirtyScope(bIsSelfDirtying, true);
+#endif
 		MarkRenderStateDirty();
 	}
 }
@@ -509,6 +524,9 @@ void UPCGProceduralISMComponent::SetBounds(const FBox& InWorldBounds)
 	if (InWorldBounds != WorldBounds)
 	{
 		WorldBounds = InWorldBounds;
+#if WITH_EDITOR
+		TGuardValue<bool> SelfDirtyScope(bIsSelfDirtying, true);
+#endif
 		MarkRenderStateDirty();
 	}
 }

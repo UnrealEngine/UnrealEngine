@@ -143,6 +143,8 @@ protected:
 private:
 	/** Executed when the render state of any actor component is dirtied. */
 	void OnRenderStateDirty(UActorComponent& InComponent);
+
+	bool bIsSelfDirtying = false;
 #endif
 
 protected:
