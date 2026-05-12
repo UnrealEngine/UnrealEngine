@@ -5,6 +5,13 @@
 #include "IModelContextProtocolTool.h"
 #include "Templates/ValueOrError.h"
 
+namespace UE::ModelContextProtocol::DeferredToolLoader
+{
+	inline constexpr TCHAR ListToolsetsName[] = TEXT("list_toolsets");
+	inline constexpr TCHAR DescribeToolsetName[] = TEXT("describe_toolset");
+	inline constexpr TCHAR LoadToolsetName[] = TEXT("load_toolset");
+}
+
 /** Callback: returns a text listing of all available toolsets (name + description). */
 using FListToolsetsDelegate = TFunction<FString()>;
 
@@ -22,7 +29,7 @@ struct FListToolsetsTool : IModelContextProtocolTool
 {
 	explicit FListToolsetsTool(FListToolsetsDelegate InDelegate);
 
-	virtual FString GetName() const override { return TEXT("list_toolsets"); }
+	virtual FString GetName() const override { return UE::ModelContextProtocol::DeferredToolLoader::ListToolsetsName; }
 	virtual FString GetDescription() const override { return TEXT("List all available toolsets with names and descriptions."); }
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override;
 	virtual FModelContextProtocolToolResult Run(const TSharedPtr<FJsonObject>& Params) override;
@@ -39,7 +46,7 @@ struct FDescribeToolsetTool : IModelContextProtocolTool
 {
 	explicit FDescribeToolsetTool(FDescribeToolsetDelegate InDelegate);
 
-	virtual FString GetName() const override { return TEXT("describe_toolset"); }
+	virtual FString GetName() const override { return UE::ModelContextProtocol::DeferredToolLoader::DescribeToolsetName; }
 	virtual FString GetDescription() const override
 	{
 		return TEXT("Get detailed information about a toolset including all "
@@ -62,7 +69,7 @@ struct FLoadToolsetTool : IModelContextProtocolTool
 {
 	explicit FLoadToolsetTool(FLoadToolsetDelegate InDelegate);
 
-	virtual FString GetName() const override { return TEXT("load_toolset"); }
+	virtual FString GetName() const override { return UE::ModelContextProtocol::DeferredToolLoader::LoadToolsetName; }
 	virtual FString GetDescription() const override
 	{
 		return TEXT("Load a toolset to register its tools as native MCP tools. "

@@ -12,6 +12,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "ModelContextProtocolDeferredToolLoader.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -24,9 +25,9 @@
 static const FString MockToolsetName = TEXT("ModelContextProtocolEditorTests.MockToolsetDefinition");
 static const FString GreetToolName = MockToolsetName + TEXT(".Greet");
 static const FString AddToolName = MockToolsetName + TEXT(".Add");
-static const FString ListToolsetsToolName = TEXT("list_toolsets");
-static const FString DescribeToolsetToolName = TEXT("describe_toolset");
-static const FString LoadToolsetToolName = TEXT("load_toolset");
+static const FString ListToolsetsToolName = UE::ModelContextProtocol::DeferredToolLoader::ListToolsetsName;
+static const FString DescribeToolsetToolName = UE::ModelContextProtocol::DeferredToolLoader::DescribeToolsetName;
+static const FString LoadToolsetToolName = UE::ModelContextProtocol::DeferredToolLoader::LoadToolsetName;
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AI.ModelContextProtocol.ToolsetRegistry", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;

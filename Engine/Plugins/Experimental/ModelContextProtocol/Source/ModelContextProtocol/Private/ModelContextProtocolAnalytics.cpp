@@ -51,9 +51,7 @@ namespace UE::ModelContextProtocol::Analytics
 		return !bIsError;
 	}
 
-	// Extracts the toolset portion of an MCP tool name. Matches the split-at-last-dot semantics of
-	// UE::ToolsetRegistry::FToolDescriptor::FromString. Returns an empty string if no dot is present.
-	static FString ParseToolsetName(const FString& FullToolName)
+	FString ParseToolsetName(const FString& FullToolName)
 	{
 		FString ToolsetName;
 		FString ToolName;
