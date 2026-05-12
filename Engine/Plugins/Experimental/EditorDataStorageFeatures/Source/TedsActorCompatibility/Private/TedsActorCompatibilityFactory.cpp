@@ -42,7 +42,7 @@ void UTedsActorCompatibilityFactory::RegisterTable(UE::Editor::DataStorage::ICor
 		"which is a required template for the actor table."))
 
 	StandardActorTable = DataStorage.RegisterTable<
-		FTypedElementLabelColumn, FTypedElementLabelHashColumn, FTedsActorMobilityColumn, FLevelColumn>(
+		FTypedElementLabelColumn, FTypedElementLabelHashColumn, FTedsActorMobilityColumn, FLevelColumn, FGuidColumn>(
 		StandardActorTableName, FTableRegistrationOptions{ .SourceTable = UObjectTable });
 
 	DataStorageCompatibility->RegisterTypeTableAssociation(AActor::StaticClass(), StandardActorTable);
