@@ -1050,22 +1050,14 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 
 bool FMassProcessorDependencySolver::IsResultUpToDate(const FMassProcessorDependencySolver::FResult& InResult, TSharedPtr<FMassEntityManager> EntityManager)
 {
-	if (InResult.PrunedProcessors.Num() == 0 
-		|| !EntityManager 
-		|| InResult.ArchetypeDataVersion == EntityManager->GetArchetypeDataVersion())
-	{
-		return true;
-	}
-
-	// Would be more efficient if we had a common place where all processors live, both active and inactive, so that we can utilize those. 
-	for (UMassProcessor* PrunedProcessor : InResult.PrunedProcessors)
-	{
-		if (PrunedProcessor && PrunedProcessor->DoesAnyArchetypeMatchOwnedQueries(*EntityManager.Get()))
-		{
-			return false;
-		}
-	}
-	return true;
+	// Any archetype version change invalidates the cached result. New archetypes can introduce
+	// fragment-access overlap between processors whose ValidArchetypes lists were disjoint at
+	// solve time (see FResourceUsage::HandleElementType - Read<->Write dependency edges are
+	// gated on DoArchetypeContainersOverlap). A previously edge-free pair becomes a data race
+	// if a single new archetype matches both processors' queries, so a pure version check is
+	// the correct invalidation signal - this also subsumes pruned-processor revival, since any
+	// revival requires a new matching archetype, which always bumps the version.
+	return EntityManager && (InResult.ArchetypeDataVersion == EntityManager->GetArchetypeDataVersion());
 }
 
 void FMassProcessorDependencySolver::GatherSubsystemInformation(const UE::Mass::FTypeManager& TypeManager)
