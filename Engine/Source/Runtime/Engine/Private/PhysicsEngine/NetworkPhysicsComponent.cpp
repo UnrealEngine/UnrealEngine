@@ -241,22 +241,22 @@ namespace PhysicsReplicationCVars
 		int32 bActionsEquivalenceFrameWindow = 1;
 		static FAutoConsoleVariableRef CVarNetworkedActionsEquivalenceFrameWindow(TEXT("np2.Resim.NetworkedActions.EquivalenceFrameWindow"), bActionsEquivalenceFrameWindow, TEXT("Number of frames to look forward and behind when looking for equivalent actions in proposals when server produces an action or client re-produces an acton during resim, as well as in predicted actions when receiving a confirmed action from the server. A value of N means look at (CurrentFrame - N), CurrentFrame and (CurrentFrame + N)."));
 
-		bool bSimulationDecayEnable = false;
-		static FAutoConsoleVariableRef CVarEnableSimulationDecay(TEXT("np2.Resim.SimulationDecay.Enable"), bSimulationDecayEnable, TEXT("When enabled, apply simulation decay on simulated proxies by essentially multiplying their physics step by a time scale value. Effectively forward predicting sim-proxies less, which can make desync less during forward prediction."));
-		bool bSimulationDecayApplyAtRuntime = true;
-		static FAutoConsoleVariableRef CVarApplySimulationDecayAtRuntime(TEXT("np2.Resim.SimulationDecay.ApplyAtRuntime"), bSimulationDecayApplyAtRuntime, TEXT("Apply simulation decay during non-resimulation frames."));
-		bool bSimulationDecayDynamicTimeScale = true;
-		static FAutoConsoleVariableRef CVarSimulationDecayDynamicTimeScale(TEXT("np2.Resim.SimulationDecay.DynamicTimeScale"), bSimulationDecayDynamicTimeScale, TEXT("Calculate the simulation decay timescale during resimulation to based on the average time between forward predicted timeline and the timeline the sim-proxy receive inputs in."));
-		float SimulationDecayTimeScaleDefault = 0.9f;
-		static FAutoConsoleVariableRef CVarSimulationDecayTimeScaleDefault(TEXT("np2.Resim.SimulationDecay.TimeScaleDefault"), SimulationDecayTimeScaleDefault, TEXT("Time scale multiplier applied at runtime and during resimulation if dynamic time scale is disabled."));
-		float SimulationDecayTimeScaleBase = 0.1f;
-		static FAutoConsoleVariableRef CVarSimulationDecayTimeScaleBase(TEXT("np2.Resim.SimulationDecay.TimeScaleBase"), SimulationDecayTimeScaleBase, TEXT("Base time scale value added onto dynamic calculated timescale."));
-		float SimulationDecayTimeScaleMin = 0.25f;
-		static FAutoConsoleVariableRef CVarSimulationDecayTimeScaleMin(TEXT("np2.Resim.SimulationDecay.TimeScaleMin"), SimulationDecayTimeScaleMin, TEXT("Minimum time scale allowed during dynamic scaling, clamped 0-1."));
-		float SimulationDecayTimeScaleMax = 1.0f;
-		static FAutoConsoleVariableRef CVarSimulationDecayTimeScaleMax(TEXT("np2.Resim.SimulationDecay.TimeScaleMax"), SimulationDecayTimeScaleMax, TEXT("Maximum time scale allowed during dynamic scaling, clamped 0-1."));
-		float SimulationDecayAverageOverTime = 2.0f;
-		static FAutoConsoleVariableRef CVarSimulationDecayAverageOverTime(TEXT("np2.Resim.SimulationDecay.AverageOverTime"), SimulationDecayAverageOverTime, TEXT("How long time in seconds to keep an average of the input prediction frames for, which is the base of dynamic time scaling. Value is the number of frames behind the forward predicted timeline that we receive inputs at."));
+		bool bSimDecayNetPhysicsCompEnable = false;
+		static FAutoConsoleVariableRef CVarSimDecayNetPhysicsCompEnable(TEXT("np2.Resim.SimulationDecay.NetPhysicsComp.Enable"), bSimDecayNetPhysicsCompEnable, TEXT("Enable SimulationDecay for for sim-proxies running the NetworkPhysicsComponent."));
+		bool bSimDecayNetPhysicsCompApplyAtRuntime = false;
+		static FAutoConsoleVariableRef CVarSimDecayNetPhysicsCompApplyAtRuntime(TEXT("np2.Resim.SimulationDecay.NetPhysicsComp.ApplyAtRuntime"), bSimDecayNetPhysicsCompApplyAtRuntime, TEXT("Apply SimulationDecay during regular (non-resim) frames in addition to resim frames, for sim-proxies running this component. Only active when the particle is in EPhysicsReplicationMode::Resimulation."));
+		bool bSimDecayNetPhysicsCompUseDynamic = true;
+		static FAutoConsoleVariableRef CVarSimDecayNetPhysicsCompUseDynamic(TEXT("np2.Resim.SimulationDecay.NetPhysicsComp.UseDynamic"), bSimDecayNetPhysicsCompUseDynamic, TEXT("When true, compute the clamp from the NetworkPhysicsComponent's running-average input-prediction depth. When false, use StaticTimeScale."));
+		float SimDecayNetPhysicsCompStaticTimeScale = 0.9f;
+		static FAutoConsoleVariableRef CVarSimDecayNetPhysicsCompStaticTimeScale(TEXT("np2.Resim.SimulationDecay.NetPhysicsComp.StaticTimeScale"), SimDecayNetPhysicsCompStaticTimeScale, TEXT("Static clamp value used when UseDynamic is false."));
+		float SimDecayNetPhysicsCompDynamicBase = 0.1f;
+		static FAutoConsoleVariableRef CVarSimDecayNetPhysicsCompDynamicBase(TEXT("np2.Resim.SimulationDecay.NetPhysicsComp.DynamicBase"), SimDecayNetPhysicsCompDynamicBase, TEXT("Base value added to the dynamic clamp formula."));
+		float SimDecayNetPhysicsCompDynamicMin = 0.25f;
+		static FAutoConsoleVariableRef CVarSimDecayNetPhysicsCompDynamicMin(TEXT("np2.Resim.SimulationDecay.NetPhysicsComp.DynamicMin"), SimDecayNetPhysicsCompDynamicMin, TEXT("Minimum clamp value allowed when the dynamic formula is in use, clamped 0-1."));
+		float SimDecayNetPhysicsCompDynamicMax = 1.0f;
+		static FAutoConsoleVariableRef CVarSimDecayNetPhysicsCompDynamicMax(TEXT("np2.Resim.SimulationDecay.NetPhysicsComp.DynamicMax"), SimDecayNetPhysicsCompDynamicMax, TEXT("Maximum clamp value (per-NetworkPhysicsComponent ceiling), clamped 0-1."));
+		float SimDecayNetPhysicsCompAverageOverTime = 2.0f;
+		static FAutoConsoleVariableRef CVarSimDecayNetPhysicsCompAverageOverTime(TEXT("np2.Resim.SimulationDecay.NetPhysicsComp.AverageOverTime"), SimDecayNetPhysicsCompAverageOverTime, TEXT("Time in seconds the NetworkPhysicsComponent running-average of input-prediction depth smooths over - the signal that drives the dynamic clamp formula."));
 
 		bool bEnableStatefulDeltaSerialization = true;
 		static FAutoConsoleVariableRef CVarResimEnableStatefulDeltaSerialization(TEXT("np2.Resim.StatefulDeltaSerialization.Enable"), bEnableStatefulDeltaSerialization, TEXT("Enables stateful delta serialization for FNetworkPhysicsData derived inputs and states. During FNetworkPhysicsData::NetSerialize there will be a valid pointer to a previous FNetworkPhysicsData which can be used for delta serialization, FNetworkPhysicsData::DeltaSourceData. NOTE: Switching this during gameplay might cause disconnections."));
@@ -2409,6 +2409,15 @@ void FAsyncNetworkPhysicsComponent::OnUninitialize_Internal()
 			RewindData->RewindDataResize.Remove(DelegateOnRewindDataResize_Internal);
 			DelegateOnRewindDataResize_Internal.Reset();
 		}
+
+		if (SimDecaySettings.IsValid())
+		{
+			if (IPhysicsReplicationAsync* PhysRep = BaseSolver->GetPhysicsReplication_Internal())
+			{
+				PhysRep->RemoveParticleSimDecaySettings(SimDecayRegisteredHandle);
+			}
+			SimDecayRegisteredHandle = nullptr;
+		}
 	}
 
 	UnregisterDataHistoryFromRewindData();
@@ -2662,7 +2671,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 					const float Dt = RigidsSolver->GetAsyncDeltaTime();
 					const int32 InputPredictedFrames = FMath::Max(RigidsSolver->GetCurrentFrame() - InputHistory->GetLatestFrame(), 0);
 
-					const float AverageOverSeconds = PhysicsReplicationCVars::ResimulationCVars::SimulationDecayAverageOverTime;
+					const float AverageOverSeconds = PhysicsReplicationCVars::ResimulationCVars::SimDecayNetPhysicsCompAverageOverTime;
 					const float AverageAlpha = FMath::Clamp(Dt / (Dt + AverageOverSeconds), 0.0f, 1.0f);
 					InputPredictionFramesAverage += (static_cast<float>(InputPredictedFrames) - InputPredictionFramesAverage) * AverageAlpha;
 				}
@@ -3531,81 +3540,58 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 	}
 }
 
-void FAsyncNetworkPhysicsComponent::OnPostIntegrate_Internal()
+void FAsyncNetworkPhysicsComponent::OnPreSimulate_Internal()
 {
-	Chaos::FPBDRigidsSolver* RigidsSolver = GetRigidSolver();
-	if (!RigidsSolver || !RigidsSolver->GetEvolution())
+	using namespace PhysicsReplicationCVars::ResimulationCVars;
+
+	if (bSimDecayNetPhysicsCompEnable)
 	{
-		return;
+		if (IsServer() || IsLocallyControlled() || !PhysicsObject)
+		{
+			return;
+		}
+
+		Chaos::FPBDRigidsSolver* RigidsSolver = GetRigidSolver();
+		if (!RigidsSolver || !RigidsSolver->GetEvolution() || RigidsSolver->GetEvolution()->IsResimming())
+		{
+			return;
+		}
+
+		if (!SimDecaySettings.IsValid())
+		{
+			// Cache local weak pointer to the simulation decay settings for this particle
+			if (IPhysicsReplicationAsync* PhysRep = RigidsSolver->GetPhysicsReplication_Internal())
+			{
+				SimDecaySettings = PhysRep->FindOrAddParticleSimDecaySettings(PhysicsObject);
+			}
+
+			if (!SimDecaySettings.IsValid())
+			{
+				return;
+			}
+
+			SimDecayRegisteredHandle = PhysicsObject;
+		}
+
+		// Update the simulation decay settings in PhysicsReplication
+		TSharedPtr<FParticleSimDecaySettings> SimDecaySettingsPinned = SimDecaySettings.Pin();
+		SimDecaySettingsPinned->bApplyDecayAtRuntime = bSimDecayNetPhysicsCompApplyAtRuntime;
+		SimDecaySettingsPinned->InputPredictionFramesAverage = InputPredictionFramesAverage;
+		SimDecaySettingsPinned->StaticTimeScale = SimDecayNetPhysicsCompStaticTimeScale;
+		SimDecaySettingsPinned->SetDynamicSettings(bSimDecayNetPhysicsCompUseDynamic, SimDecayNetPhysicsCompDynamicBase, SimDecayNetPhysicsCompDynamicMin, SimDecayNetPhysicsCompDynamicMax);
 	}
-
-	/** Simulation Decay */
+	else if (SimDecaySettings.IsValid())
 	{
-		if (!PhysicsReplicationCVars::ResimulationCVars::bSimulationDecayEnable || !PhysicsObject)
+		if (Chaos::FPBDRigidsSolver* RigidsSolver = GetRigidSolver())
 		{
-			return;
-		}
-
-		if (IsServer() || IsLocallyControlled())
-		{
-			// Don't run on the server or autonomous proxy
-			return;
-		}
-
-		float TimeScale = PhysicsReplicationCVars::ResimulationCVars::SimulationDecayTimeScaleDefault;
-		Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
-		if (RewindData && RewindData->IsResim())
-		{
-			if (PhysicsReplicationCVars::ResimulationCVars::bSimulationDecayDynamicTimeScale)
+			if (IPhysicsReplicationAsync * PhysRep = RigidsSolver->GetPhysicsReplication_Internal())
 			{
-				// Calculate the time scale to use during resimulation, based on how far behind the forward predicted timeline we receive inputs
-				const float ResimFrames = static_cast<float>(RewindData->GetLatestFrame() - RewindData->GetResimFrame());
-				const float TargetPredictionFrame = static_cast<float>(RigidsSolver->GetCurrentFrame()) - InputPredictionFramesAverage;
-				if (ResimFrames > 0)
-				{
-					const float BaseTimeScale = FMath::Clamp(PhysicsReplicationCVars::ResimulationCVars::SimulationDecayTimeScaleBase, 0.0f, 1.0f);
-					const float MinTimeScale = FMath::Clamp(PhysicsReplicationCVars::ResimulationCVars::SimulationDecayTimeScaleMin, 0.0f, 1.0f);
-					const float MaxTimeScale = FMath::Clamp(PhysicsReplicationCVars::ResimulationCVars::SimulationDecayTimeScaleMax, 0.0f, 1.0f);
-					TimeScale = FMath::Clamp(BaseTimeScale + ((ResimFrames - InputPredictionFramesAverage) / ResimFrames), MinTimeScale, MaxTimeScale);
-				}
+				PhysRep->RemoveParticleSimDecaySettings(SimDecayRegisteredHandle);
 			}
 		}
-		else if (!PhysicsReplicationCVars::ResimulationCVars::bSimulationDecayApplyAtRuntime)
-		{
-			// Early out if we should not apply simulation decay on non-resim frames
-			return;
-		}
 
-
-		Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-		if (Chaos::FPBDRigidParticleHandle* Particle = Interface.GetRigidParticle(PhysicsObject))
-		{
-			// Only apply on dynamic particles
-			if (Particle->IsDynamic())
-			{
-				// Pre Integration State
-				const Chaos::FVec3 PrePos = Particle->GetTransformXRCom().GetLocation();
-				const Chaos::FRotation3 PreRot = Particle->GetTransformXRCom().GetRotation();
-				const Chaos::FVec3 PreVel = Particle->GetPreV();
-				const Chaos::FVec3 PreAngVel = Particle->GetPreW();
-
-				// Post Integration State
-				const Chaos::FVec3 PostPos = Particle->GetTransformPQCom().GetLocation();
-				const Chaos::FRotation3 PostRot = Particle->GetTransformPQCom().GetRotation();
-				const Chaos::FVec3 PostVel = Particle->GetV();
-				const Chaos::FVec3 PostAngVel = Particle->GetW();
-
-				// Adjust integration result by time scaling the change between Pre and Post
-				const Chaos::FVec3 NewPos = PrePos + TimeScale * (PostPos - PrePos);
-				const Chaos::FRotation3 NewRot = Chaos::FRotation3::Slerp(PreRot, PostRot, TimeScale).GetNormalized();
-				const Chaos::FVec3 NewVel = PreVel + TimeScale * (PostVel - PreVel);
-				const Chaos::FVec3 NewAngVel = PreAngVel + TimeScale * (PostAngVel - PreAngVel);
-
-				Particle->SetTransformPQCom(NewPos, NewRot);
-				Particle->SetV(NewVel);
-				Particle->SetW(NewAngVel);
-			}
-		}
+		SimDecaySettings.Reset();
+		SimDecayRegisteredHandle = nullptr;
 	}
 }
 

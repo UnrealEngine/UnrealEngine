@@ -437,7 +437,7 @@ namespace PhysicsReplicationCVars
 {
 	namespace ResimulationCVars
 	{
-		bool bApplyTargetsWhileResimulating = false;
+		bool bApplyTargetsWhileResimulating = true;
 		static FAutoConsoleVariableRef CVarResimApplyTargetsWhileResimulating(TEXT("np2.Resim.ApplyTargetsWhileResimulating"), bApplyTargetsWhileResimulating, TEXT("If false, target states from the server are only applied on rewind. If true, target states from the server are applied during resimulation if there are any available."));
 
 		bool bEnableAdaptiveCoalescing = false;

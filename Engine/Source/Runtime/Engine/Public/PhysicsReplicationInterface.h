@@ -10,6 +10,33 @@ class UPrimitiveComponent;
 struct FRigidBodyState;
 struct FNetworkPhysicsSettingsData;
 
+/** Per-particle settings for SimulationDecay */
+struct FParticleSimDecaySettings
+{
+	/** Running-average of how many frames ahead of the latest received input this sim-proxy is predicting. */
+	float InputPredictionFramesAverage = 0.0f;
+	/** Static clamp value used when bUseDynamicTimeScale is false. Also reused as the runtime-decay TimeScale when bApplyDecayAtRuntime is true. Expected range 0.0 -> 1.0. */
+	float StaticTimeScale = 0.9f;
+	/** Base value added to the dynamic clamp formula, expected range 0.0 -> 1.0. Recommended to set via SetDynamicSettings(). */
+	float DynamicBase = 0.1f;
+	/** Minimum clamp value allowed by the dynamic clamp formula, expected range 0.0 -> 1.0. Recommended to set via SetDynamicSettings(). */
+	float DynamicMin = 0.25f;
+	/** Maximum clamp value allowed by the dynamic clamp formula, expected range 0.0 -> 1.0. Recommended to set via SetDynamicSettings(). */
+	float DynamicMax = 1.0f;
+	/** When true, compute the clamp from InputPredictionFramesAverage. */
+	bool bUseDynamicTimeScale = false;
+	/** When true, apply SimulationDecay during regular (non-resim) frames as well, in addition to resim frames. Only effective when LOD leaves the particle in EPhysicsReplicationMode::Resimulation. */
+	bool bApplyDecayAtRuntime = false;
+
+	void SetDynamicSettings(const bool bInUseDynamicTimeScale, const float InDynamicBase, const float InDynamicMin, const float InDynamicMax)
+	{
+		bUseDynamicTimeScale = bInUseDynamicTimeScale;
+		DynamicBase = FMath::Clamp(InDynamicBase, 0.0f, 1.0f);
+		DynamicMin = FMath::Clamp(InDynamicMin, 0.0f, 1.0f);
+		DynamicMax = FMath::Clamp(InDynamicMax, 0.0f, 1.0f);
+	}
+};
+
 class IPhysicsReplication // Game Thread API
 {
 public:
@@ -40,4 +67,10 @@ public:
 
 	/** Get the network physics tick offset on the physics thread */
 	virtual int32 GetNetworkPhysicsTickOffset_Internal() const { return 0; }
+
+	/** Return a writable entry in the per-particle SimulationDecay settings map. */
+	virtual TWeakPtr<FParticleSimDecaySettings> FindOrAddParticleSimDecaySettings(Chaos::FConstPhysicsObjectHandle PhysicsObject) { return nullptr; }
+	
+	/** Remove entry in the per-particle SimulationDecay settings map. */
+	virtual void RemoveParticleSimDecaySettings(Chaos::FConstPhysicsObjectHandle PhysicsObject) { }
 };
