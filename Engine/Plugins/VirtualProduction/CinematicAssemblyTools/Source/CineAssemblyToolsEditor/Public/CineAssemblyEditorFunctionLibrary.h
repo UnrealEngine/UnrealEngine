@@ -218,14 +218,19 @@ public:
 	 * Adds a new Associated Asset descriptor to a Schema's template sequence.
 	 * When an Assembly is created from this Schema, the CineAssembly factory will create an asset of the specified class at the specified relative path, and include it in the Assembly's asset tree.
 	 *
+	 * EXPERIMENTAL: The CinematicAssemblyTools plugin officially supports UWorld for associated assets through the CineAssemblySchema UI. Associating assets of other class types may work, but some are untested.
+	 * 
+	 * Note: Only asset classes are supported. Non-asset classes, such as AActor or UActorComponent, will be rejected at runtime.
+	 * Note: If AssetClass is UCineAssembly, the call is routed to AddSubAssemblyTemplate and the returned AssetID will be invalid. Consider calling AddSubAssemblyTemplate instead.
+	 *
 	 * @param Schema          The schema whose template sequence will be modified
-	 * @param AssetClass      The class of asset to create alongside each assembly
+	 * @param AssetClass      The class of asset to create alongside each assembly. Only asset classes are supported. Non-asset classes, such as AActor or UActorComponent, will be rejected at runtime.
 	 * @param AssetName       Optional template name for the asset. If empty, the factory's default asset name is used.
 	 * @param Label           Optional semantic label. If empty, a unique label is auto-assigned from the asset's display name.
 	 * @param RelativePath    Optional path, relative to the assembly root, where the asset should be created
-	 * @param TemplateAsset   Optional template asset to duplicate when the factory creates this descriptor's asset. If null, a new asset of AssetClass is created instead.
+	 * @param TemplateAsset   Optional template asset to duplicate when the factory creates this descriptor's asset. Must match AssetClass. If null, a new asset of AssetClass is created instead.
 	 *
-	 * @return The stable AssetID for the new descriptor. The AssetID will be invalid if the operation failed.
+	 * @return The stable AssetID for the new descriptor. The AssetID will be invalid if the operation failed, or if the call was routed to AddSubAssemblyTemplate (see note above).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (ScriptMethod))
 	static UE_API FGuid AddAssociatedAsset(
@@ -240,13 +245,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (ScriptMethod))
 	static UE_API void RemoveAssociatedAsset(UCineAssemblySchema* Schema, FGuid AssetID);
 
-	/** Finds an Associated Asset descriptor on a Schema's template sequence by AssetID. */
+	/** Returns a copy of the Associated Asset descriptor with the given AssetID on the Schema's template sequence. To mutate, call one of the appropriate setter functions with the descriptor's AssetID. */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Asset", meta = (ScriptMethod = "GetAssociatedAsset"))
 	static UE_API FAssemblyAssociatedAssetDesc GetSchemaAssociatedAsset(UCineAssemblySchema* Schema, FGuid AssetID);
 
-	/** Finds an Associated Asset descriptor on an Assembly by AssetID */
+	/** Returns a copy of the Associated Asset descriptor with the given AssetID on the Assembly. To mutate, call one of the appropriate setter functions with the descriptor's AssetID. */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Asset", meta = (ScriptMethod = "GetAssociatedAsset"))
 	static UE_API FAssemblyAssociatedAssetDesc GetAssemblyAssociatedAsset(UCineAssembly* Assembly, FGuid AssetID);
+
+	/** Returns copies of all Associated Asset descriptors on the Schema's template sequence. To mutate one, call one of the appropriate setter functions with the descriptor's AssetID. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Assets", meta = (ScriptMethod = "GetAssociatedAssets"))
+	static UE_API TArray<FAssemblyAssociatedAssetDesc> GetSchemaAssociatedAssets(UCineAssemblySchema* Schema);
+
+	/** Returns copies of all Associated Asset descriptors on the Assembly. To mutate one, call one of the appropriate setter functions with the descriptor's AssetID. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", DisplayName = "Get Associated Assets", meta = (ScriptMethod = "GetAssociatedAssets"))
+	static UE_API TArray<FAssemblyAssociatedAssetDesc> GetAssemblyAssociatedAssets(UCineAssembly* Assembly);
 
 	/** Sets the AssetClass of the Associated Asset descriptor matching the AssetID in the Schema's template sequence. Schema-only because AssetClass is a structural property shared across all assemblies. */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (ScriptMethod))

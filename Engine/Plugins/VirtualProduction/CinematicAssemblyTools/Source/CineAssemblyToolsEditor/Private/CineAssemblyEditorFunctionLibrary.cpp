@@ -480,7 +480,28 @@ FGuid UCineAssemblyEditorFunctionLibrary::AddAssociatedAsset(UCineAssemblySchema
 	}
 	if (TemplateAsset && !TemplateAsset->IsA(AssetClass))
 	{
-		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not add Associated Asset because the TemplateAsset '%ls' is not a '%ls'", *TemplateAsset->GetPathName(), *AssetClass->GetName());
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Warning, "TemplateAsset '%ls' is not a '%ls' and will be ignored for the new associated asset.", *TemplateAsset->GetPathName(), *AssetClass->GetName());
+		TemplateAsset = nullptr;
+	}
+
+	// CineAssemblies belong in SubAssembly tracks rather than the AssociatedAssets list. Route the call to AddSubAssemblyTemplate.
+	if (AssetClass->IsChildOf(UCineAssembly::StaticClass()))
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Log, "Attempted associated asset of type CineAssembly was routed to AddSubAssemblyTemplate instead. Consider calling AddSubAssemblyTemplate directly to suppress this message.");
+		AddSubAssemblyTemplate(Schema, ESubAssemblyTrackType::SubsequenceTrack, AssetName, Label, RelativePath, TemplateAsset);
+		return {};
+	}
+
+	// Check the value of AssetClass to ensure that it is a valid asset class with a valid factory that can create it.
+	const IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	const bool bHasFactory = AssetTools.GetNewAssetFactories().ContainsByPredicate([&AssetClass](const UFactory* Factory) 
+		{ 
+			return Factory && AssetClass->IsChildOf(Factory->GetSupportedClass()); 
+		});
+
+	if (!bHasFactory)
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not add Associated Asset because '%ls' is not a valid asset class (it has no registered asset factory).", *AssetClass->GetName());
 		return {};
 	}
 
@@ -524,6 +545,16 @@ FAssemblyAssociatedAssetDesc UCineAssemblyEditorFunctionLibrary::GetAssemblyAsso
 {
 	const FAssemblyAssociatedAssetDesc* AssetDesc = UE::CineAssemblyTools::Private::FindAssociatedAsset(Assembly, AssetID);
 	return AssetDesc ? *AssetDesc : FAssemblyAssociatedAssetDesc{};
+}
+
+TArray<FAssemblyAssociatedAssetDesc> UCineAssemblyEditorFunctionLibrary::GetSchemaAssociatedAssets(UCineAssemblySchema* Schema)
+{
+	return GetAssemblyAssociatedAssets(Schema ? Schema->TemplateSequence : nullptr);
+}
+
+TArray<FAssemblyAssociatedAssetDesc> UCineAssemblyEditorFunctionLibrary::GetAssemblyAssociatedAssets(UCineAssembly* Assembly)
+{
+	return Assembly ? Assembly->AssociatedAssets : TArray<FAssemblyAssociatedAssetDesc>{};
 }
 
 void UCineAssemblyEditorFunctionLibrary::SetAssociatedAssetClass(UCineAssemblySchema* Schema, FGuid AssetID, TSubclassOf<UObject> NewAssetClass)
