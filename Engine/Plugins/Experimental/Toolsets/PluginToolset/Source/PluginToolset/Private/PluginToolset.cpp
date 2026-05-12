@@ -320,6 +320,11 @@ bool UPluginToolset::SetPluginEnabled(const FString& PluginName, bool bEnabled)
 	{
 		return false;
 	}
+	if (!IPluginManager::Get().FindPlugin(PluginName).IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return false;
+	}
 	FText FailReason;
 	if (!IProjectManager::Get().SetPluginEnabled(PluginName, bEnabled, FailReason))
 	{

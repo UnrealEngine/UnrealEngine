@@ -187,7 +187,7 @@ public:
 
 	/**
 	 * Enables or disables a plugin in the project config. The change takes effect on the next editor restart.
-	 * Raises an error if plugin modification is disabled or the operation fails.
+	 * Raises an error if plugin modification is disabled, the plugin does not exist, or the operation fails.
 	 * @param PluginName The name of the plugin.
 	 * @param bEnabled True to enable, false to disable.
 	 * @return True on success, raises error on failure.
