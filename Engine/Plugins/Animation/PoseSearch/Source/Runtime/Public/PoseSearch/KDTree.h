@@ -2,9 +2,14 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
-#include "Containers/ArrayView.h"
 #include "Algo/IsSorted.h"
+#include "Animation/AnimTypes.h"
+#include "Containers/ArrayView.h"
+#include "HAL/Platform.h"
+
+#ifndef UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+#define UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION ENABLE_ANIM_DEBUG
+#endif
 
 class FArchive;
 
@@ -20,9 +25,9 @@ struct FKDTree
 	struct FDataSource
 	{
 		FDataSource(AccessorType pointCount, AccessorType pointDim, const float* data)
-		: PointCount((pointDim > 0 && data) ? pointCount : 0)
-		, PointDim(pointDim)
-		, Data(data)
+			: PointCount((pointDim > 0 && data) ? pointCount : 0)
+			, PointDim(pointDim)
+			, Data(data)
 		{
 		}
 
@@ -58,7 +63,7 @@ struct FKDTree
 					return false;
 				}
 			}
-			
+
 			return true;
 		}
 
@@ -78,6 +83,10 @@ struct FKDTree
 		AccessorType PointCount = 0;
 		AccessorType PointDim = 0;
 		const float* Data = nullptr;
+
+#if UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+		bool bUseRecursiveDivideTree = false;
+#endif // UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
 	};
 
 	struct FKNNResultSet
@@ -296,7 +305,11 @@ struct FKDTree
 	};
 	
 
-	FKDTree(AccessorType Count, AccessorType Dim, const float* Data, AccessorType MaxLeafSize = 16);
+	FKDTree(AccessorType Count, AccessorType Dim, const float* Data, AccessorType MaxLeafSize = 16
+#if UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+		, bool bUseRecursiveDivideTree = false
+#endif // UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+	);
 	FKDTree();
 	FKDTree(const FKDTree& Other);
 	FKDTree(FKDTree&& Other);
