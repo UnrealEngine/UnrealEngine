@@ -4975,12 +4975,17 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 			// For the other stages, we use a raw FPoison so that, in the event the assumption above is violated and the value
 			// is reached, the debug-break-on-poison cvar isn't tripped (since this is non-error unreachable poison).
 			FStageSwitch* AsStageSwitch = Value->As<FStageSwitch>();
+			const FValueRef ComputeDerivative = AnalyticalPartialDerivativeImpl(E, AsStageSwitch->Args[Stage_Compute], Axis, bReportErrors);
+			if (!ComputeDerivative.IsValid())
+			{
+				return ComputeDerivative;
+			}
+
 			TStaticArray<FValueRef, NumStages> StageDerivatives;
 			for (int32 StageIndex = 0; StageIndex < NumStages; StageIndex++)
 			{
-				StageDerivatives[StageIndex] = FPoison::Get();
+				StageDerivatives[StageIndex] = StageIndex == Stage_Compute ? ComputeDerivative : FPoison::Get();
 			}
-			StageDerivatives[Stage_Compute] = AnalyticalPartialDerivativeImpl(E, AsStageSwitch->Args[Stage_Compute], Axis, bReportErrors);;
 			return E.StageSwitch(Value->Type, StageDerivatives);
 		}
 
