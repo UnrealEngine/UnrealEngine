@@ -3,6 +3,57 @@
 #include "VEUVSplitMesh.h"
 #include "VEUVGeometry.h"
 #include "VEUVCharting.h"
+#include "Async/ParallelFor.h"
+
+struct FRegionRemap
+{
+	TArray<int32> VertexRemap;
+};
+
+struct FRemapContext
+{
+	void Initialize(int32 ChartCount, int32 VertexCount)
+	{
+		Remaps.SetNum(ChartCount);
+		
+		DefaultRemap.VertexRemap.Init(INDEX_NONE, VertexCount);
+		
+		for (FRegionRemap& Remap : Remaps)
+		{
+			Remap.VertexRemap.Init(INDEX_NONE, VertexCount);
+		}
+	}
+	
+	FRegionRemap& GetDefaultRemap()
+	{
+		return DefaultRemap;
+	}
+	
+	FRegionRemap& Get(int32 Index)
+	{
+		return Remaps[Index];
+	}
+	
+private:
+	TArray<FRegionRemap> Remaps;
+	
+	FRegionRemap DefaultRemap;
+};
+
+enum class EFaceClassification
+{
+	/** Face belongs to a single boundary */
+	Singular,
+	
+	/** Face requires splitting */
+	Split
+};
+
+struct FFaceClassification
+{
+	EFaceClassification Result;
+	int32 Value;
+};
 
 static void SplitFacesInternal(
 	VEUV::FVoxelGrid& Grid,
@@ -13,27 +64,50 @@ static void SplitFacesInternal(
 	TArray<int32>* OutVertexVoxelIndices,
 	TArray<VEUV::FVertexSource>* OutVertexSources)
 {
-	TArray<int32> VertexRemap;
-	VertexRemap.SetNumUninitialized(InMesh.Vertices.Num());
+	FRemapContext RemapContext;
 	
-	// Init remapping
-	for (int32& Idx : VertexRemap)
+	// Initialize remap for reuse and welding
+	if (bIsVoxelSplit)
 	{
-		Idx = INDEX_NONE;
+		RemapContext.Initialize(Grid.Voxels.Num(), InMesh.Vertices.Num());
 	}
+	else
+	{
+		RemapContext.Initialize(SolveContext->Charts.Num(), InMesh.Vertices.Num());
+	}
+	
+	// Helper, get the remap for a voxel index
+	auto GetRemap = [&](int32 VoxelIndex) -> FRegionRemap&
+	{
+		if (bIsVoxelSplit)
+		{
+			return RemapContext.Get(VoxelIndex);
+		}
+		else
+		{
+			// If charted, reuse the remap for the whole chart (i.e., weld within it)
+			int32 ChartIndex = SolveContext->VoxelChartIndices[VoxelIndex];
+			if (ChartIndex == INDEX_NONE)
+			{
+				return RemapContext.GetDefaultRemap();
+			}
+			
+			return RemapContext.Get(ChartIndex);
+		}
+	};
 
 	// Helper, pulls a vertex and its relevant attributes
-	auto PullVertex = [&](int32 SourceIndex, int32 VoxelIndex) -> int32
+	auto PullVertex = [&](FRegionRemap& Remap, int32 SourceIndex, int32 VoxelIndex) -> int32
 	{
 		// If remapped, just reuse
-		if (VertexRemap[SourceIndex] != INDEX_NONE)
+		if (Remap.VertexRemap[SourceIndex] != INDEX_NONE)
 		{
-			return VertexRemap[SourceIndex];
+			return Remap.VertexRemap[SourceIndex];
 		}
 
 		// Set remap
 		int32 Index = OutMesh.Vertices.Num();
-		VertexRemap[SourceIndex] = Index;
+		Remap.VertexRemap[SourceIndex] = Index;
 			
 		// Append attributes
 		OutMesh.Vertices.Add(InMesh.Vertices[SourceIndex]);
@@ -55,42 +129,30 @@ static void SplitFacesInternal(
 		
 		return Index;
 	};
-
-	TArray<int32> OverlappingVoxels;
-
-	// Visit all faces
-	for (int32 FaceIndex = 0; FaceIndex < InMesh.Faces.Num(); FaceIndex++)
+	
+	TArray<FFaceClassification> Classifications;
+	Classifications.SetNumUninitialized(InMesh.Faces.Num());
+	
+	// Classify in parallel
+	ParallelFor(InMesh.Faces.Num(), [&](int32 FaceIndex)
 	{
+		FFaceClassification& Class = Classifications[FaceIndex];
+			
 		const Eigen::Vector3i& Face = InMesh.Faces[FaceIndex];
 		const Eigen::Vector3f& P0 = InMesh.Vertices[Face.x()];
 		const Eigen::Vector3f& P1 = InMesh.Vertices[Face.y()];
 		const Eigen::Vector3f& P2 = InMesh.Vertices[Face.z()];
-
+			
 		// Find all overlapping voxels
-		OverlappingVoxels.Reset();
+		TArray<int32, TInlineAllocator<32>> OverlappingVoxels;
 		Grid.FindOverlappingVoxels(P0, P1, P2, OverlappingVoxels);
 
 		// If a single one, just append it
 		if (OverlappingVoxels.Num() <= 1)
 		{
-			// Just for safety, lack of association shouldn't erase it
-			int32 VoxelIndex = OverlappingVoxels.Num() == 1 ? OverlappingVoxels[0] : INDEX_NONE;
-			
-			// Create association
-			if (bIsVoxelSplit && VoxelIndex != INDEX_NONE)
-			{
-				VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
-				Voxel.Faces.Add(OutMesh.Faces.Num());
-			}
-			
-			// Pull in relevant attributes by its face
-			OutMesh.Faces.Add(Eigen::Vector3i(
-				PullVertex(Face.x(), VoxelIndex),
-				PullVertex(Face.y(), VoxelIndex),
-				PullVertex(Face.z(), VoxelIndex)
-			));
-			
-			continue;
+			Class.Result = EFaceClassification::Singular;
+			Class.Value  = OverlappingVoxels[0];
+			return;
 		}
 
 		// Just because we have multiple voxels doesn't mean they aren't a single chart
@@ -115,71 +177,171 @@ static void SplitFacesInternal(
 			// If the same, accept as is
 			if (bSameChart)
 			{
-				int32 VoxelIndex = OverlappingVoxels[0];
-			
-				// Pull in relevant attributes by its face
-				OutMesh.Faces.Add(Eigen::Vector3i(
-					PullVertex(Face.x(), VoxelIndex),
-					PullVertex(Face.y(), VoxelIndex),
-					PullVertex(Face.z(), VoxelIndex)
-				));
-				
-				continue;
+				Class.Result = EFaceClassification::Singular;
+				Class.Value  = OverlappingVoxels[0];
+				return;
 			}
 		}
+			
+		// Otherwise, split it
+		Class.Result = EFaceClassification::Split;
+		Class.Value  = INDEX_NONE;
+	});
+	
+	TArray<int32, TInlineAllocator<32>> OverlappingVoxels;
+	TArray<Eigen::Vector3f> ClippedVertices;
+
+	// Visit all faces
+	for (int32 FaceIndex = 0; FaceIndex < InMesh.Faces.Num(); FaceIndex++)
+	{
+		FFaceClassification& Class = Classifications[FaceIndex];
+		
+		const Eigen::Vector3i& Face = InMesh.Faces[FaceIndex];
+		const Eigen::Vector3f& P0 = InMesh.Vertices[Face.x()];
+		const Eigen::Vector3f& P1 = InMesh.Vertices[Face.y()];
+		const Eigen::Vector3f& P2 = InMesh.Vertices[Face.z()];
+		
+		// If singular, just accept as is
+		if (Class.Result == EFaceClassification::Singular)
+		{
+			FRegionRemap& Remap = GetRemap(Class.Value);
+			
+			// Create association
+			if (bIsVoxelSplit && Class.Value != INDEX_NONE)
+			{
+				VEUV::FVoxelData& Voxel = Grid.Voxels[Class.Value];
+				Voxel.Faces.Add(OutMesh.Faces.Num());
+			}
+			
+			// Pull in relevant attributes by its face
+			OutMesh.Faces.Add(Eigen::Vector3i(
+				PullVertex(Remap, Face.x(), Class.Value),
+				PullVertex(Remap, Face.y(), Class.Value),
+				PullVertex(Remap, Face.z(), Class.Value)
+			));
+			
+			continue;
+		}
+
+		// Find all overlapping voxels (again)
+		OverlappingVoxels.Reset();
+		Grid.FindOverlappingVoxels(P0, P1, P2, OverlappingVoxels);
 
 		// TODO: We need to split on the seam voxel, not blindly on all voxels...
 		for (int32 VoxelIndex : OverlappingVoxels)
 		{
 			VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
-
-			int32 BaseFaceCount = OutMesh.Faces.Num();
-			int32 BaseVertexCount = OutMesh.Vertices.Num();
+			ClippedVertices.Empty();
 			
-			// Triangulate the clipped vertex
-			VEUV::Geometry::ClipTriangleToVoxelAndTriangulate(
+			FRegionRemap& Remap = GetRemap(VoxelIndex);
+			
+			// Clip the triangle to the voxel bounds
+			VEUV::Geometry::ClipTriangleToVoxel(
 				P0, P1, P2,
-				Voxel.LogicalMin, Voxel.LogicalMax, OutMesh.Vertices, OutMesh.Faces
+				Voxel.LogicalMin, Voxel.LogicalMax,
+				ClippedVertices
 			);
 
-			if (OutVertexVoxelIndices)
+			if (ClippedVertices.Num() < 3)
 			{
-				OutVertexVoxelIndices->SetNum(OutMesh.Vertices.Num());
+				continue;
 			}
-			
-			if (OutVertexSources)
+
+			TArray<int32, TInlineAllocator<16>> ClippedIndices;
+			ClippedIndices.SetNumUninitialized(ClippedVertices.Num());
+
+			// Vertex welding
+			for (int32 PointIdx = 0; PointIdx < ClippedVertices.Num(); PointIdx++)
 			{
-				OutVertexSources->SetNum(OutMesh.Vertices.Num());
-			}
-			
-			if (bIsVoxelSplit)
-			{
-				for (int32 AppendFaceIndex = BaseFaceCount; AppendFaceIndex < OutMesh.Faces.Num(); AppendFaceIndex++)
+				const Eigen::Vector3f& Point = ClippedVertices[PointIdx];
+				
+				// Evaluate barycentric of the clipped point
+				Eigen::Vector3f Bary = VEUV::Geometry::GetBarycentrics(Point, P0, P1, P2);
+
+				// Check if the vertex is at identity
+				int32 WeldedIndex = INDEX_NONE;
+				for (int32 BaryIndex = 0; BaryIndex < 3; BaryIndex++)
 				{
-					Voxel.Faces.Add(AppendFaceIndex);
-				}
-			}
-			
-			for (int32 AppendVertexIndex = BaseVertexCount; AppendVertexIndex < OutMesh.Vertices.Num(); AppendVertexIndex++)
-			{
-				// Append associations for new triangles
-				if (OutVertexVoxelIndices)
-				{
-					(*OutVertexVoxelIndices)[AppendVertexIndex] = VoxelIndex;
+					if (Bary[BaryIndex] <= 1.0f - 1e-4f)
+					{
+						continue;
+					}
+					
+					int32 SourceIdx = Face[BaryIndex];
+					
+					// If there's already a remap, reuse it
+					if (Remap.VertexRemap[SourceIdx] != INDEX_NONE)
+					{
+						WeldedIndex = Remap.VertexRemap[SourceIdx];
+					}
+					else
+					{
+						// New vertex, add it
+						WeldedIndex = OutMesh.Vertices.Num();
+						Remap.VertexRemap[SourceIdx] = WeldedIndex;
+						OutMesh.Vertices.Add(InMesh.Vertices[SourceIdx]);
+
+						// Associate indices
+						if (OutVertexVoxelIndices)
+						{
+							OutVertexVoxelIndices->Add(VoxelIndex);
+						}
+
+						// Add identity source
+						if (OutVertexSources)
+						{
+							VEUV::FVertexSource Source;
+							Source.Vertices[0] = SourceIdx;
+							Source.Weights[0] = 1.0f;
+							OutVertexSources->Add(Source);
+						}
+					}
+					
+					break;
 				}
 
-				// Append sources for new triangles
-				if (OutVertexSources)
+				// If the point was welded, just keep the index
+				if (WeldedIndex != INDEX_NONE)
 				{
-					Eigen::Vector3f Bary = VEUV::Geometry::GetBarycentrics(OutMesh.Vertices[AppendVertexIndex], P0, P1, P2);
-					VEUV::FVertexSource& Src = (*OutVertexSources)[AppendVertexIndex];
-					Src.Vertices[0] = Face.x();
-					Src.Vertices[1] = Face.y();
-					Src.Vertices[2] = Face.z();
-					Src.Weights[0] = Bary.x();
-					Src.Weights[1] = Bary.y();
-					Src.Weights[2] = Bary.z();
+					ClippedIndices[PointIdx] = WeldedIndex;
 				}
+				else
+				{
+					// Add vertex
+					int32 NewIndex = OutMesh.Vertices.Num();
+					ClippedIndices[PointIdx] = NewIndex;
+					OutMesh.Vertices.Add(Point);
+
+					// Associate indices
+					if (OutVertexVoxelIndices)
+					{
+						OutVertexVoxelIndices->Add(VoxelIndex);
+					}
+
+					// Add weighted source
+					if (OutVertexSources)
+					{
+						VEUV::FVertexSource& Source = OutVertexSources->AddDefaulted_GetRef();
+						Source.Vertices[0] = Face.x();
+						Source.Vertices[1] = Face.y();
+						Source.Vertices[2] = Face.z();
+						Source.Weights[0] = Bary.x();
+						Source.Weights[1] = Bary.y();
+						Source.Weights[2] = Bary.z();
+					}
+				}
+			}
+
+			// Triangulate on indices
+			for (int32 i = 1; i < ClippedIndices.Num() - 1; i++)
+			{
+				// Register faces with voxel (for voxel split mode)
+				if (bIsVoxelSplit)
+				{
+					Voxel.Faces.Add(OutMesh.Faces.Num());
+				}
+				
+				OutMesh.Faces.Add(Eigen::Vector3i(ClippedIndices[0], ClippedIndices[i], ClippedIndices[i + 1]));
 			}
 		}
 	}
