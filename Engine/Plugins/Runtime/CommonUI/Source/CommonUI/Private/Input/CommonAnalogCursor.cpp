@@ -28,7 +28,7 @@ const float ScrollDeadZone = 0.2f;
 
 static TAutoConsoleVariable<bool> CVarCommonUIVirtualPointer(
 	TEXT("CommonUI.EnableVirtualPointer"),
-	false,
+	true,
 	TEXT("Enable / Disable the common ui virtual pointer (software cursor) rendered inside the game viewport."),
 	ECVF_Default
 );
@@ -969,7 +969,7 @@ void FCommonAnalogCursor::OnDefaultVirtualPointerClassLoaded()
 
 void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
 {
-	UUserWidget* Widget = VirtualPointerWidget ? VirtualPointerWidget : GetOrLoadDefaultVirtualPointer();
+	UUserWidget* Widget = VirtualPointerWidget;
 	if (!Widget || !Widget->Implements<UVirtualPointerVisualStateInterface>())
 	{
 		return;
