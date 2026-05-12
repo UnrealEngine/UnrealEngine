@@ -198,6 +198,9 @@ public:
 	/** Loads all selected assets if unloaded */
 	void LoadSelectedObjectsIfNeeded();
 
+	/** Returns true if the legacy (asset view) content source is the active content source */
+	bool IsLegacyContentSourceActive() const;
+
 	/** Returns all the assets that are selected in the asset view */
 	void GetSelectedAssets(TArray<FAssetData>& SelectedAssets);
 

@@ -610,9 +610,19 @@ void FContentBrowserSingleton::GetAllSelectedAssets(TArray<FAssetData>& Selected
 {
 	for (const TWeakPtr<SContentBrowser>& Browser : AllContentBrowsers)
 	{
-		if (TSharedPtr<SContentBrowser> BrowserPin = Browser.Pin())
+		TSharedPtr<SContentBrowser> BrowserPin = Browser.Pin();
+		// Skip browsers not currently showing the legacy (asset view) source. Querying them would
+		// force-switch them away from their active source (e.g. Fab) and they have no legacy selection anyway.
+		if (!BrowserPin.IsValid() || !BrowserPin->IsLegacyContentSourceActive())
 		{
-			BrowserPin->GetSelectedAssets(SelectedAssets);
+			continue;
+		}
+
+		TArray<FAssetData> BrowserSelection;
+		BrowserPin->GetSelectedAssets(BrowserSelection);
+		for (FAssetData& Asset : BrowserSelection)
+		{
+			SelectedAssets.AddUnique(MoveTemp(Asset));
 		}
 	}
 }
