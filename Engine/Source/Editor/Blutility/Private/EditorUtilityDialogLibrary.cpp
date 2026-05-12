@@ -24,13 +24,15 @@ FEditorUtilityDialogResult UEditorUtilityDialogLibrary::ShowModalEditorUtilityDi
 		return Result;
 	}
 
-	Result.WidgetInstance = Widget;
-
 	Widget->OnDialogOpened();
 
 	// Show modal - blocks until closed. SEditorUtilityDialog::ShowModal handles
 	// unattended mode internally (fires widget close events and returns Cancel).
 	Result.ReturnType = Dialog->ShowModal();
+
+	// Read the hosted widget AFTER ShowModal returns - a Blueprint recompile during
+	// the dialog would have swapped the instance, and callers need the rebuilt one.
+	Result.WidgetInstance = Dialog->GetHostedWidget();
 
 	return Result;
 }
@@ -51,14 +53,7 @@ UEditorUtilityDialogWidget* UEditorUtilityDialogLibrary::ShowEditorUtilityDialog
 	}
 
 	Widget->OnDialogOpened();
-
-	// Show non-modal - returns immediately.
-	// The close delegate fires from SEditorUtilityDialog::HandleWindowClosed for all close paths.
-	Dialog->Show(FOnEditorUtilityDialogSlateClosedNative::CreateLambda(
-		[OnClosed, Widget](EAppReturnType::Type Result)
-		{
-			OnClosed.ExecuteIfBound(Result, Widget);
-		}));
+	BindNonModalCloseCallback(*Dialog, Widget, OnClosed);
 
 	return Widget;
 }
@@ -66,30 +61,11 @@ UEditorUtilityDialogWidget* UEditorUtilityDialogLibrary::ShowEditorUtilityDialog
 UEditorUtilityDialogWidget* UEditorUtilityDialogLibrary::CreateEditorUtilityDialogWidget(
 	TSubclassOf<UEditorUtilityDialogWidget> WidgetClass)
 {
-	if (!WidgetClass)
-	{
-		UE_LOGF(LogEditorUtilityBlueprint, Error, "CreateEditorUtilityDialogWidget: WidgetClass is null.");
-		return nullptr;
-	}
-
-	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-	if (!World)
-	{
-		UE_LOGF(LogEditorUtilityBlueprint, Error, "CreateEditorUtilityDialogWidget: No editor world available.");
-		return nullptr;
-	}
-
-	// CreateWidget calls Initialize() which builds the widget tree,
-	// so child widget references (text blocks, etc.) are valid after this.
-	UEditorUtilityDialogWidget* Widget = CreateWidget<UEditorUtilityDialogWidget>(World, WidgetClass);
-	if (!Widget)
-	{
-		UE_LOGF(LogEditorUtilityBlueprint, Error, "CreateEditorUtilityDialogWidget: Failed to create widget of class %ls.", *WidgetClass->GetName());
-		return nullptr;
-	}
-
-	Widget->SetFlags(RF_Transient);
-	return Widget;
+	// Delegates to SEditorUtilityDialog::CreateHostedWidget — single source of truth for
+	// world resolution, CreateWidget, RF_Transient flagging, and error logging.
+	// CreateWidget calls Initialize() which builds the widget tree, so child widget
+	// references (text blocks, etc.) are valid after this.
+	return SEditorUtilityDialog::CreateHostedWidget(WidgetClass);
 }
 
 FEditorUtilityDialogResult UEditorUtilityDialogLibrary::ShowModalEditorUtilityDialogInstance(
@@ -112,11 +88,12 @@ FEditorUtilityDialogResult UEditorUtilityDialogLibrary::ShowModalEditorUtilityDi
 		return Result;
 	}
 
-	Result.WidgetInstance = WidgetInstance;
-
 	WidgetInstance->OnDialogOpened();
 
 	Result.ReturnType = Dialog->ShowModal();
+
+	// Read the hosted widget AFTER ShowModal returns in case a recompile swapped it.
+	Result.WidgetInstance = Dialog->GetHostedWidget();
 
 	return Result;
 }
@@ -141,12 +118,7 @@ void UEditorUtilityDialogLibrary::ShowEditorUtilityDialogInstance(
 	}
 
 	WidgetInstance->OnDialogOpened();
-
-	Dialog->Show(FOnEditorUtilityDialogSlateClosedNative::CreateLambda(
-		[OnClosed, WidgetInstance](EAppReturnType::Type Result)
-		{
-			OnClosed.ExecuteIfBound(Result, WidgetInstance);
-		}));
+	BindNonModalCloseCallback(*Dialog, WidgetInstance, OnClosed);
 }
 
 TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>> UEditorUtilityDialogLibrary::CreateDialogInternal(
@@ -155,27 +127,11 @@ TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>> UEditorUtil
 	EAppMsgType::Type ButtonLayout,
 	const FVector2D& Size)
 {
-	if (!WidgetClass)
-	{
-		UE_LOGF(LogEditorUtilityBlueprint, Error, "ShowEditorUtilityDialog: WidgetClass is null.");
-		return TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>>(nullptr, nullptr);
-	}
-
-	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-	if (!World)
-	{
-		UE_LOGF(LogEditorUtilityBlueprint, Error, "ShowEditorUtilityDialog: No editor world available.");
-		return TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>>(nullptr, nullptr);
-	}
-
-	UEditorUtilityDialogWidget* Widget = CreateWidget<UEditorUtilityDialogWidget>(World, WidgetClass);
+	UEditorUtilityDialogWidget* Widget = SEditorUtilityDialog::CreateHostedWidget(WidgetClass);
 	if (!Widget)
 	{
-		UE_LOGF(LogEditorUtilityBlueprint, Error, "ShowEditorUtilityDialog: Failed to create widget of class %ls.", *WidgetClass->GetName());
 		return TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>>(nullptr, nullptr);
 	}
-
-	Widget->SetFlags(RF_Transient);
 
 	TSharedPtr<SEditorUtilityDialog> Dialog = WrapWidgetInDialog(Widget, Title, ButtonLayout, Size);
 	return TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>>(Widget, Dialog);
@@ -204,8 +160,32 @@ TSharedPtr<SEditorUtilityDialog> UEditorUtilityDialogLibrary::WrapWidgetInDialog
 		.ButtonLayout(ButtonLayout)
 		.ClientSize(EffectiveSize);
 
+	// SetContent wires ownership (SetOwningDialog) internally.
 	Dialog->SetContent(Widget);
-	Widget->SetOwningDialog(Dialog);
 
 	return Dialog;
+}
+
+void UEditorUtilityDialogLibrary::BindNonModalCloseCallback(
+	SEditorUtilityDialog& Dialog,
+	UEditorUtilityDialogWidget* InitialWidget,
+	const FOnEditorUtilityDialogClosed& OnClosed)
+{
+	// The widget the caller gets on close must reflect any Blueprint recompile that happened
+	// while the dialog was visible. Share a weak holder between the close-lambda and the
+	// rebuild-delegate: the rebuild delegate updates the holder, the close lambda reads it.
+	TSharedRef<TWeakObjectPtr<UEditorUtilityDialogWidget>> WidgetHolder =
+		MakeShared<TWeakObjectPtr<UEditorUtilityDialogWidget>>(InitialWidget);
+
+	Dialog.GetOnWidgetRebuilt().BindLambda(
+		[WidgetHolder](UEditorUtilityDialogWidget* NewInstance)
+		{
+			*WidgetHolder = NewInstance;
+		});
+
+	Dialog.Show(FOnEditorUtilityDialogSlateClosedNative::CreateLambda(
+		[OnClosed, WidgetHolder](EAppReturnType::Type Result)
+		{
+			OnClosed.ExecuteIfBound(Result, WidgetHolder->Get());
+		}));
 }
