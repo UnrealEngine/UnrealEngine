@@ -6,6 +6,11 @@
 
 FBox FDataflowNegateFloatSampler::GetRenderBounds() const
 {
+	if (Sampler.IsValid())
+	{
+		return Sampler->GetRenderBounds();
+	}
+
 	return FBox(FVector(-50.0), FVector(50.0));
 }
 
@@ -34,6 +39,11 @@ void FDataflowNegateFloatSampler::Sample(TArrayView<const FVector3f> Positions, 
 
 FBox FDataflowNegateVectorSampler::GetRenderBounds() const
 {
+	if (Sampler.IsValid())
+	{
+		return Sampler->GetRenderBounds();
+	}
+
 	return FBox(FVector(-50.0), FVector(50.0));
 }
 
