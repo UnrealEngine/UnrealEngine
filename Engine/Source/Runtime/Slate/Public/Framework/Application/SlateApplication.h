@@ -692,6 +692,33 @@ public:
 	SLATE_API void ClearAllUserFocus(EFocusCause ReasonFocusIsChanging = EFocusCause::SetDirectly);
 
 	/**
+	 * Sets a typed context payload for the current navigation event, keyed by user index.
+	 * Intended to be written during OnNavigation and read during OnFocusReceived on the
+	 * destination widget. Automatically cleared at the end of each navigation event.
+	 */
+	SLATE_API void SetPendingNavigationContext(uint32 UserIndex, TSharedPtr<ISlateMetaData> InContext);
+
+	/**
+	 * Returns the pending navigation context for the given user cast to the requested type.
+	 * Returns nullptr if no context was set or the stored type does not match.
+	 */
+	template <typename T>
+	TSharedPtr<T> GetPendingNavigationContext(uint32 UserIndex) const
+	{
+		if (const TSharedPtr<ISlateMetaData>* Found = PendingNavigationContexts.Find(UserIndex))
+		{
+			if ((*Found)->IsOfType<T>())
+			{
+				return StaticCastSharedPtr<T>(*Found);
+			}
+		}
+		return nullptr;
+	}
+
+	/** Clears the pending navigation context for the given user. */
+	SLATE_API void ClearPendingNavigationContext(uint32 UserIndex);
+
+	/**
 	 * Sets the Keyboard focus to the specified SWidget
 	 */
 	SLATE_API bool SetKeyboardFocus(const TSharedPtr<SWidget>& OptionalWidgetToFocus, EFocusCause ReasonFocusIsChanging = EFocusCause::SetDirectly);
@@ -1993,6 +2020,11 @@ private:
 
 	/** Weak pointers to the allocated virtual users. */
 	TArray<TWeakPtr<FSlateVirtualUserHandle>> VirtualUsers;
+
+	/** Per-user navigation context payloads. Written during OnNavigation, read during OnFocusReceived.
+	 * Cleared automatically at the end of each navigation event by FScopedNavigationTransition.
+	 */
+	TMap<uint32, TSharedPtr<ISlateMetaData>> PendingNavigationContexts;
 
 	/** Last widget that was set for 'all users' focus and the cause. */
 	TWeakPtr<SWidget> LastAllUsersFocusWidget;

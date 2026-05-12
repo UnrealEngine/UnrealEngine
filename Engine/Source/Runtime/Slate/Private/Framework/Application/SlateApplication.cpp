@@ -546,6 +546,12 @@ struct FScopedNavigationTransition
 
 		ExecuteNavigationTransition(OldFocusedWidget, ENavigationTransitionDirection::Outgoing);
 		ExecuteNavigationTransition(NewFocusedWidget, ENavigationTransitionDirection::Incoming);
+
+		// Clear any pending navigation context - valid only for this navigation event.
+		if (User.IsValid())
+		{
+			FSlateApplication::Get().ClearPendingNavigationContext(User->GetUserIndex());
+		}
 	}
 
 	TWeakPtr<SWidget> GetFocusedWidget()
@@ -2777,6 +2783,16 @@ void FSlateApplication::ClearAllUserFocus(EFocusCause ReasonFocusIsChanging /*= 
 	SetAllUserFocus(FWidgetPath(), ReasonFocusIsChanging);
 }
 
+void FSlateApplication::SetPendingNavigationContext(uint32 UserIndex, TSharedPtr<ISlateMetaData> InContext)
+{
+	PendingNavigationContexts.Add(UserIndex, MoveTemp(InContext));
+}
+
+void FSlateApplication::ClearPendingNavigationContext(uint32 UserIndex)
+{
+	PendingNavigationContexts.Remove(UserIndex);
+}
+
 bool FSlateApplication::SetKeyboardFocus(const TSharedPtr< SWidget >& OptionalWidgetToFocus, EFocusCause ReasonFocusIsChanging /* = EFocusCause::SetDirectly*/)
 {
 	return SetUserFocus(GetUserIndexForKeyboard(), OptionalWidgetToFocus, ReasonFocusIsChanging);
@@ -4600,6 +4616,7 @@ void FSlateApplication::UnregisterUser(int32 UserIndex)
 		UE_LOGF(LogSlate, Log, "Slate User Unregistered.  User Index %d", UserIndex);
 
 		ClearUserFocus(UserIndex, EFocusCause::SetDirectly);
+		ClearPendingNavigationContext(UserIndex);
 		Users[UserIndex].Reset();
 
 		NavigationConfig->OnUserRemoved(UserIndex);

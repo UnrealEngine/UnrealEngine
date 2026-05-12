@@ -183,7 +183,7 @@ protected:
 	UMG_API virtual void HandleListEntryDragLeave(const FDragDropEvent& DropEvent, UUserWidget& EntryWidget) override;
 	UMG_API virtual void HandleListEntryDragCancelled(const FDragDropEvent& DropEvent) override;
 	//End Drag Drop
-	
+
 #if WITH_EDITOR
 	UMG_API virtual void OnRefreshDesignerItems() override;
 #endif
@@ -214,6 +214,7 @@ protected:
 		Args.bClearSelectionOnClick = bClearSelectionOnClick;
 		Args.ConsumeMouseWheel = ConsumeMouseWheel;
 		Args.bReturnFocusToSelection = bReturnFocusToSelection;
+		Args.bEnableProximateEntryNavigation = bEnableProximateEntryNavigation;
 		Args.bClearScrollVelocityOnSelection = bClearScrollVelocityOnSelection;
 		Args.Orientation = Orientation;
 		Args.ListViewStyle = &WidgetStyle;
@@ -267,6 +268,13 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bReturnFocusToSelection = false;
+
+	/**
+	 * EXPERIMENTAL - Enables the ability to naturally navigate items within this listview, always
+	 * preferring the closest focusable target. This also works with nested focus targets.
+	 */
+	UPROPERTY(Experimental, EditAnywhere, BlueprintReadOnly, Category = ListView)
+	bool bEnableProximateEntryNavigation = false;
 
 	/** Sets where to scroll a widget to when using explicit navigation */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Scrolling)

@@ -1558,6 +1558,8 @@ public:
 	/** @return The widget's type as an FName ID */
 	SLATECORE_API FName GetType() const;
 
+	virtual bool IsTableView() const { return false; }
+
 	/** @return A String of the widget's code location in readable format "BaseFileName(LineNumber)" */
 	SLATECORE_API virtual FString GetReadableLocation() const;
 

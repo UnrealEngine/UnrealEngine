@@ -25,6 +25,7 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/IItemsSource.h"
 #include "Application/SlateApplicationBase.h"
+#include "Framework/Application/SlateApplication.h"
 #if WITH_ACCESSIBILITY
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 #include "Widgets/Accessibility/SlateCoreAccessibleWidgets.h"
@@ -53,6 +54,37 @@ struct TWidgetTypeTraits<class UE::Slate::Private::SListViewPinnedRowWidget<Item
 	static constexpr bool SupportsInvalidation() { return true; }
 };
 
+
+namespace UE::Slate::Private
+{
+	/**
+	 * Shared navigation context written by SListView::OnNavigation and read by both
+	 * SListView::OnNavigation (entry with no selection) and SCommonListView::OnFocusReceived.
+	 *
+	 * Feature 1 (cross-list): written when a list escapes its boundary with
+	 * bEnableProximateEntryNavigation = true, consumed by the receiving list to select the spatially
+	 * nearest boundary item instead of always defaulting to item 0.
+	 *
+	 * Feature 2 (intra-entry): the SourceWidget field is also used by SCommonListView::OnNavigation
+	 * to seed FindNextFocusableWidget when routing focus into a non-CommonButtonBase entry.
+	 */
+
+	/**
+	 * Navigation context payload written by SListView::OnNavigation when escaping a boundary.
+	 * Set via FSlateApplication::SetPendingNavigationContext; read during OnFocusReceived on
+	 * the destination list. Cleared automatically at the end of each navigation event.
+	 */
+	struct FListViewNavigationContext : ISlateMetaData
+	{
+		SLATE_METADATA_TYPE(FListViewNavigationContext, ISlateMetaData)
+
+		/** The widget that held focus on the departing list when it escaped its boundary. */
+		TWeakPtr<SWidget> SourceWidget;
+
+		/** Navigation direction that triggered the escape. */
+		EUINavigation NavigationType = EUINavigation::Invalid;
+	};
+} // namespace UE::Slate::Private
 
 namespace UE::Slate::Private
 {
@@ -382,8 +414,15 @@ public:
 
 		SLATE_ATTRIBUTE(bool, IsFocusable)
 
-		SLATE_ARGUMENT(bool, ReturnFocusToSelection)	
-		
+		SLATE_ARGUMENT(bool, ReturnFocusToSelection)
+
+		/**
+		 * When true, enables spatially proximate focus routing for cross-list navigation
+		 * (awarding focus to the nearest entry) and intra-entry navigation (routing focus to
+		 * the nearest sub-widget within multi-focus entries). Defaults to false.
+		 */
+		SLATE_ARGUMENT(bool, EnableProximateEntryNavigation)
+
 		SLATE_ARGUMENT(bool, ClearScrollVelocityOnSelection)
 
 		/** Assign this to get more diagnostics from the list view. */
@@ -438,6 +477,7 @@ public:
 		this->IsFocusable = InArgs._IsFocusable;
 
 		this->bReturnFocusToSelection = InArgs._ReturnFocusToSelection;
+		this->bEnableProximateEntryNavigation = InArgs._EnableProximateEntryNavigation;
 			
 		this->bClearScrollVelocityOnSelection = InArgs._ClearScrollVelocityOnSelection;
 
@@ -694,27 +734,34 @@ public:
 		if (this->HasValidItemsSource() && this->bHandleDirectionalNavigation && (this->bHandleGamepadEvents || InNavigationEvent.GetNavigationGenesis() != ENavigationGenesis::Controller))
 		{
 			const TArrayView<const ItemType> ItemsSourceRef = this->GetItems();
+			const int32 NumItems = ItemsSourceRef.Num();
 
 			const int32 NumItemsPerLine = GetNumItemsPerLine();
 			const int32 CurSelectionIndex = (!TListTypeTraits<ItemType>::IsPtrValid(SelectorItem)) ? -1 : ItemsSourceRef.Find(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(SelectorItem));
 			int32 AttemptSelectIndex = -1;
 
 			const EUINavigation NavType = InNavigationEvent.GetNavigationType();
-			if ((Orientation == Orient_Vertical && NavType == EUINavigation::Up) ||
-				(Orientation == Orient_Horizontal && NavType == EUINavigation::Left))
+			const bool bNavBackward = (Orientation == Orient_Vertical   && NavType == EUINavigation::Up)   ||
+			                         (Orientation == Orient_Horizontal  && NavType == EUINavigation::Left);
+			const bool bNavForward  = (Orientation == Orient_Vertical   && NavType == EUINavigation::Down)  ||
+			                         (Orientation == Orient_Horizontal  && NavType == EUINavigation::Right);
+			// Any of the four directional nav types - includes cross-axis directions (e.g. Down on a
+			// horizontal list) that leave bNavForward and bNavBackward both false.
+			const bool bIsAnyDirectionalNav = NavType == EUINavigation::Up   || NavType == EUINavigation::Down ||
+			                                  NavType == EUINavigation::Left  || NavType == EUINavigation::Right;
+
+			if (bNavBackward)
 			{
 				// Nav backward by a line
 				AttemptSelectIndex = CurSelectionIndex - NumItemsPerLine;
 			}
-			else if ((Orientation == Orient_Vertical && NavType == EUINavigation::Down) ||
-					 (Orientation == Orient_Horizontal && NavType == EUINavigation::Right))
+			else if (bNavForward)
 			{
 				AttemptSelectIndex = CurSelectionIndex + NumItemsPerLine;
 
 				// The list might be jagged so attempt to determine if there's a partially filled row we can move to
 				if (!ItemsSourceRef.IsValidIndex(AttemptSelectIndex))
 				{
-					const int32 NumItems = ItemsSourceRef.Num();
 					if (NumItems > 0)
 					{
 						// NumItemsWide should never be 0, ensuring for sanity
@@ -733,6 +780,26 @@ public:
 				}
 			}
 
+			// Cross-list entry with no current selection: select the proximate boundary item.
+			if (bEnableProximateEntryNavigation && CurSelectionIndex == -1 && bIsAnyDirectionalNav && NumItems > 0)
+			{
+				ensure(NumItemsPerLine > 0);
+				const TSharedPtr<UE::Slate::Private::FListViewNavigationContext> NavContext = FSlateApplication::Get().GetPendingNavigationContext<UE::Slate::Private::FListViewNavigationContext>(InNavigationEvent.GetUserIndex());
+				if (NavContext.IsValid())
+				{
+					const bool bNavForwardForBoundary = NavType == EUINavigation::Down || NavType == EUINavigation::Right;
+					AttemptSelectIndex = FindProximateBoundaryItem(NavContext->SourceWidget.Pin(), NavContext->NavigationType, ItemsSourceRef, NumItems, NumItemsPerLine, bNavForwardForBoundary);
+					FSlateApplication::Get().ClearPendingNavigationContext(InNavigationEvent.GetUserIndex());
+				}
+				else if (NavType == EUINavigation::Up || NavType == EUINavigation::Left)
+				{
+					// Backward entry with no context: land on the first item of the last row.
+					AttemptSelectIndex = ((NumItems - 1) / NumItemsPerLine) * NumItemsPerLine;
+				}
+				// Forward without context: falls through to CurSelectionIndex + NumItemsPerLine
+				// (computed above), which equals NumItemsPerLine - 1 when CurSelectionIndex is -1.
+			}
+
 			// If it's valid we'll scroll it into view and return an explicit widget in the FNavigationReply
 			if (ItemsSourceRef.IsValidIndex(AttemptSelectIndex) && this->bIsGamepadScrollingEnabled)
 			{
@@ -742,6 +809,24 @@ public:
 					NavigationSelect(ItemToSelect.GetValue(), InNavigationEvent);
 					return FNavigationReply::Explicit(nullptr);
 				}
+			}
+
+			// Escaping this list's boundary: write the navigation context for the receiving list.
+			if (bEnableProximateEntryNavigation && bIsAnyDirectionalNav)
+			{
+				TSharedRef<UE::Slate::Private::FListViewNavigationContext> NavContext = MakeShared<UE::Slate::Private::FListViewNavigationContext>();
+				NavContext->NavigationType = NavType;
+
+				// Capture the source widget for cross-axis proximity calculations.
+				if (TListTypeTraits<ItemType>::IsPtrValid(SelectorItem))
+				{
+					const ItemType CurrentItem = TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(SelectorItem);
+					if (const TSharedPtr<ITableRow> SelectedRow = this->WidgetFromItem(CurrentItem))
+					{
+						NavContext->SourceWidget = SelectedRow->AsWidget();
+					}
+				}
+				FSlateApplication::Get().SetPendingNavigationContext(InNavigationEvent.GetUserIndex(), NavContext);
 			}
 		}
 
@@ -2189,7 +2274,42 @@ protected:
 	 */
 	virtual EScrollIntoViewResult ScrollIntoView( const FGeometry& ListViewGeometry ) override
 	{
-		if (HasValidItemsSource() && TListTypeTraits<ItemType>::IsPtrValid(ItemToScrollIntoView))
+		bool bHandledByPixelScroll = false;
+		if (PendingProximateNavType == EUINavigation::Invalid)
+		{
+			if (TSharedPtr<SWidget> ClippedWidget = PendingScrollContextWidget.Pin())
+			{
+				PendingScrollContextWidget.Reset();
+
+				const FGeometry& WidgetGeo = ClippedWidget->GetCachedGeometry();
+				FTableViewDimensions WidgetStart(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+				FTableViewDimensions WidgetEnd(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+				FTableViewDimensions ListStart(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+				FTableViewDimensions ListEnd(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+
+				float ScrollDelta = 0.f;
+				if (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis)
+				{
+					ScrollDelta = WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
+				}
+				else if (WidgetStart.ScrollAxis < ListStart.ScrollAxis)
+				{
+					ScrollDelta = WidgetStart.ScrollAxis - ListStart.ScrollAxis;
+				}
+
+				if (ScrollDelta != 0.f)
+				{
+					this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No);
+					bHandledByPixelScroll = true;
+				}
+			}
+		}
+
+		if (bHandledByPixelScroll && TListTypeTraits<ItemType>::IsPtrValid(ItemToScrollIntoView))
+		{
+			TListTypeTraits<ItemType>::ResetPtr(ItemToScrollIntoView);
+		}
+		else if (HasValidItemsSource() && TListTypeTraits<ItemType>::IsPtrValid(ItemToScrollIntoView))
 		{
 			const TArrayView<const ItemType> Items = GetItems();
 			const int32 IndexOfItem = Items.Find( TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType( ItemToScrollIntoView ) );
@@ -2210,102 +2330,153 @@ protected:
 				}
 
 				EndInertialScrolling();
-				
-				const int32 NumFullEntriesInView = (int32)(FMath::FloorToDouble(CurrentScrollOffset + NumLiveWidgets) - FMath::CeilToDouble(CurrentScrollOffset));
+
+				// Pixel-based scroll path for proximate entry navigation. Uses actual widget
+				// geometry instead of item-index math, which is unreliable for polymorphic views
+				// with varying entry heights. Respects ScrollIntoViewAlignment preference.
+				bool bHandledByPixelAlignment = false;
+				if (bEnableProximateEntryNavigation)
+				{
+					if (TSharedPtr<ITableRow> TableRow = WidgetFromItem(Items[IndexOfItem]))
+					{
+						const FGeometry& WidgetGeo = TableRow->AsWidget()->GetCachedGeometry();
+						FTableViewDimensions WidgetStart(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+						FTableViewDimensions WidgetEnd(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+						FTableViewDimensions ListStart(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+						FTableViewDimensions ListEnd(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+
+						float ScrollDelta = 0.f;
+						switch (ScrollIntoViewAlignment)
+						{
+						case EScrollIntoViewAlignment::IntoView:
+							if (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis)
+								ScrollDelta = WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
+							else if (WidgetStart.ScrollAxis < ListStart.ScrollAxis)
+								ScrollDelta = WidgetStart.ScrollAxis - ListStart.ScrollAxis;
+							if (ScrollDelta > 0.f)
+								ScrollDelta = FMath::Min(ScrollDelta, FMath::Max(0.f, WidgetStart.ScrollAxis - ListStart.ScrollAxis));
+							else if (ScrollDelta < 0.f)
+								ScrollDelta = FMath::Max(ScrollDelta, FMath::Min(0.f, WidgetEnd.ScrollAxis - ListEnd.ScrollAxis));
+							break;
+						case EScrollIntoViewAlignment::CenterAligned:
+							ScrollDelta = ((WidgetStart.ScrollAxis + WidgetEnd.ScrollAxis) * 0.5f)
+								- ((ListStart.ScrollAxis + ListEnd.ScrollAxis) * 0.5f);
+							break;
+						case EScrollIntoViewAlignment::TopOrLeft:
+							ScrollDelta = WidgetStart.ScrollAxis - ListStart.ScrollAxis;
+							break;
+						case EScrollIntoViewAlignment::BottomOrRight:
+							ScrollDelta = WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
+							break;
+						}
+
+						if (ScrollDelta != 0.f)
+						{
+							this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No);
+						}
+						bHandledByPixelAlignment = true;
+					}
+				}
+
+				// Standard item-index scroll path. Used when proximate entry navigation is off,
+				// or when the widget is not yet generated (fall back to item-index positioning
+				// so the list scrolls to the item's range and generates it).
+				if (!bHandledByPixelAlignment)
+				{
+					const int32 NumFullEntriesInView = (int32)(FMath::FloorToDouble(CurrentScrollOffset + NumLiveWidgets) - FMath::CeilToDouble(CurrentScrollOffset));
 
 				// Only scroll the item into view if it's not already in the visible range
 				// When navigating, we don't want to scroll partially visible existing rows all the way to the center, so we count partially displayed indices in the displayed range
 				const double MinDisplayedIndex = bNavigateOnScrollIntoView ? FMath::FloorToDouble(CurrentScrollOffset) : FMath::CeilToDouble(CurrentScrollOffset);
 				const double MaxDisplayedIndex = bNavigateOnScrollIntoView ? FMath::CeilToDouble(CurrentScrollOffset + NumFullEntriesInView) : FMath::FloorToDouble(CurrentScrollOffset + NumFullEntriesInView);
-				if (IndexOfItem < MinDisplayedIndex || IndexOfItem > MaxDisplayedIndex || 
-					ScrollIntoViewAlignment == EScrollIntoViewAlignment::TopOrLeft || 
-					ScrollIntoViewAlignment == EScrollIntoViewAlignment::BottomOrRight)
-				{
-					// Scroll the top of the listview to the item in question
-					double NewScrollOffset = IndexOfItem;
-
-					switch (ScrollIntoViewAlignment)
+				const bool bForceAlignmentScroll = (ScrollIntoViewAlignment == EScrollIntoViewAlignment::TopOrLeft || ScrollIntoViewAlignment == EScrollIntoViewAlignment::BottomOrRight);
+				if (IndexOfItem < MinDisplayedIndex || IndexOfItem > MaxDisplayedIndex || bForceAlignmentScroll)
 					{
-					case EScrollIntoViewAlignment::CenterAligned:
-						// Center the list view on the item in question.
-						NewScrollOffset -= (NumLiveWidgets / 2.0);
-						break;
+						// Scroll the top of the listview to the item in question
+						double NewScrollOffset = IndexOfItem;
 
-					case EScrollIntoViewAlignment::IntoView:
-						if (IndexOfItem > MaxDisplayedIndex)
+						switch (ScrollIntoViewAlignment)
 						{
-							// Bring the new item in question to the bottom
-							NewScrollOffset -= (NumLiveWidgets - 1.0);
-						}
+						case EScrollIntoViewAlignment::CenterAligned:
+							// Center the list view on the item in question.
+							NewScrollOffset -= (NumLiveWidgets / 2.0);
+							break;
 
-						// The alternative is that IndexOfItem < MinDisplayedIndex, and NewScrollOffset is already correct for that case
-						break;
-
-					case EScrollIntoViewAlignment::TopOrLeft:
-						// Set NewScrollOffset to exactly IndexOfItem to ensure it's at the top/left
-						NewScrollOffset = IndexOfItem;
-						break;
-
-					case EScrollIntoViewAlignment::BottomOrRight:
-						// Set NewScrollOffset to position the item at the bottom/right
-						NewScrollOffset = IndexOfItem - (NumLiveWidgets - 1.0);
-						break;
-					}
-
-					// Limit offset to top and bottom of the list.
-					const double MaxScrollOffset = FMath::Max(0.0, static_cast<double>(Items.Num()) - NumLiveWidgets);
-					NewScrollOffset = FMath::Clamp<double>(NewScrollOffset, 0.0, MaxScrollOffset);
-
-					SetScrollOffset((float)NewScrollOffset);
-				}
-				else if (bNavigateOnScrollIntoView)
-				{
-					if (TSharedPtr<ITableRow> TableRow = WidgetFromItem(Items[IndexOfItem]))
-					{
-						const FGeometry& WidgetGeometry = TableRow->AsWidget()->GetCachedGeometry();
-						const FTableViewDimensions WidgetTopLeft(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-						const FTableViewDimensions ListViewTopLeft(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-
-						double NewScrollOffset = DesiredScrollOffset;
-						// Make sure the existing entry for this item is fully in view
-						if (WidgetTopLeft.ScrollAxis < ListViewTopLeft.ScrollAxis)
-						{
-							// This entry is clipped at the top/left, so simply set it as the new scroll offset target to bump it down into view
-							NewScrollOffset = static_cast<double>(IndexOfItem) - NavigationScrollOffset;
-						}
-						else
-						{
-							const FVector2D BottomRight(1.f, 1.f);
-							const FTableViewDimensions WidgetBottomRight(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(BottomRight));
-							const FTableViewDimensions ListViewBottomRight(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(BottomRight));
-							
-							if (WidgetBottomRight.ScrollAxis > ListViewBottomRight.ScrollAxis)
+						case EScrollIntoViewAlignment::IntoView:
+							if (IndexOfItem > MaxDisplayedIndex)
 							{
-								// This entry is clipped at the end, so we need to determine the exact item offset required to get it fully into view
-								// To do so, we need to push the current offset down by the clipped amount translated into number of items
-								float DistanceRemaining = WidgetBottomRight.ScrollAxis - ListViewBottomRight.ScrollAxis;
-								float AdditionalOffset = 0.f;
-								for (const ItemType& ItemWithWidget : WidgetGenerator.ItemsWithGeneratedWidgets)
-								{
-									FTableViewDimensions WidgetAbsoluteDimensions(this->Orientation, WidgetGenerator.GetWidgetForItem(ItemWithWidget)->AsWidget()->GetCachedGeometry().GetAbsoluteSize());
-									if (WidgetAbsoluteDimensions.ScrollAxis < DistanceRemaining)
-									{
-										DistanceRemaining -= WidgetAbsoluteDimensions.ScrollAxis;
-										AdditionalOffset += 1.f;
-									}
-									else
-									{
-										AdditionalOffset += DistanceRemaining / WidgetAbsoluteDimensions.ScrollAxis;
-										DistanceRemaining = 0.f;
-										break;
-									}
-								}
-
-								NewScrollOffset = DesiredScrollOffset + AdditionalOffset + (FixedLineScrollOffset.IsSet() ? 0.f : NavigationScrollOffset);
+								// Bring the new item in question to the bottom
+								NewScrollOffset -= (NumLiveWidgets - 1.0);
 							}
+
+							// The alternative is that IndexOfItem < MinDisplayedIndex, and NewScrollOffset is already correct for that case
+							break;
+
+						case EScrollIntoViewAlignment::TopOrLeft:
+							// Set NewScrollOffset to exactly IndexOfItem to ensure it's at the top/left
+							NewScrollOffset = IndexOfItem;
+							break;
+
+						case EScrollIntoViewAlignment::BottomOrRight:
+							// Set NewScrollOffset to position the item at the bottom/right
+							NewScrollOffset = IndexOfItem - (NumLiveWidgets - 1.0);
+							break;
 						}
+
+						// Limit offset to top and bottom of the list.
+						const double MaxScrollOffset = FMath::Max(0.0, static_cast<double>(Items.Num()) - NumLiveWidgets);
+						NewScrollOffset = FMath::Clamp<double>(NewScrollOffset, 0.0, MaxScrollOffset);
 
 						SetScrollOffset((float)NewScrollOffset);
+					}
+					else if (bNavigateOnScrollIntoView)
+					{
+						if (TSharedPtr<ITableRow> TableRow = WidgetFromItem(Items[IndexOfItem]))
+						{
+							const FGeometry& WidgetGeometry = TableRow->AsWidget()->GetCachedGeometry();
+							const FTableViewDimensions WidgetTopLeft(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+							const FTableViewDimensions ListViewTopLeft(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+
+							double NewScrollOffset = DesiredScrollOffset;
+							if (WidgetTopLeft.ScrollAxis < ListViewTopLeft.ScrollAxis)
+							{
+								NewScrollOffset = static_cast<double>(IndexOfItem) - NavigationScrollOffset;
+							}
+							else
+							{
+								const FVector2D BottomRight(1.f, 1.f);
+								const FTableViewDimensions WidgetBottomRight(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(BottomRight));
+								const FTableViewDimensions ListViewBottomRight(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(BottomRight));
+								
+								if (WidgetBottomRight.ScrollAxis > ListViewBottomRight.ScrollAxis)
+								{
+									float DistanceRemaining = WidgetBottomRight.ScrollAxis - ListViewBottomRight.ScrollAxis;
+									float AdditionalOffset = 0.f;
+									for (const ItemType& ItemWithWidget : WidgetGenerator.ItemsWithGeneratedWidgets)
+									{
+										FTableViewDimensions WidgetAbsoluteDimensions(this->Orientation, WidgetGenerator.GetWidgetForItem(ItemWithWidget)->AsWidget()->GetCachedGeometry().GetAbsoluteSize());
+										if (WidgetAbsoluteDimensions.ScrollAxis < DistanceRemaining)
+										{
+											DistanceRemaining -= WidgetAbsoluteDimensions.ScrollAxis;
+											AdditionalOffset += 1.f;
+										}
+										else
+										{
+											AdditionalOffset += DistanceRemaining / WidgetAbsoluteDimensions.ScrollAxis;
+											DistanceRemaining = 0.f;
+											break;
+										}
+									}
+
+									NewScrollOffset = DesiredScrollOffset + AdditionalOffset;
+								}
+							}
+
+							if (NewScrollOffset != DesiredScrollOffset)
+							{
+								SetScrollOffset((float)NewScrollOffset);
+							}
+						}
 					}
 				}
 
@@ -2356,6 +2527,13 @@ protected:
 			bNavigateOnScrollIntoView = false;
 
 			TListTypeTraits<ItemType>::ResetPtr(ItemToNotifyWhenInView);
+		}
+		else if (!TListTypeTraits<ItemType>::IsPtrValid(ItemToScrollIntoView))
+		{
+			// No item to notify and no pending scroll request - bNavigateOnScrollIntoView
+			// is orphaned (e.g. culling guard skipped the scroll block). Clear it to prevent
+			// NotifyItemScrolledIntoView from firing indefinitely.
+			bNavigateOnScrollIntoView = false;
 		}
 	}
 
@@ -2690,7 +2868,253 @@ protected:
 
 	const FTableViewStyle* GetStyle() const { return Style;}
 
+	/**
+	 * Selects the boundary item that is spatially nearest to the source widget stored in the
+	 * navigation context on the cross axis.
+	 *
+	 * Pass 1 - rendered boundary row: iterates the boundary line items, measures each rendered
+	 * widget's cross-axis center and returns the closest one.
+	 * Pass 2 - off-screen fallback: divides the list's cross-axis extent by NumItemsPerLine and
+	 * maps the source center to a column index.  Skipped for single-column lists.
+	 *
+	 * @param SourceWidget      Widget that held focus before navigation (used for cross-axis proximity measurement).
+	 * @param InNavigationType  The navigation direction (Down, Up, Left, Right) used to determine the comparison axis.
+	 * @param ItemsSourceRef   View of the full item array.
+	 * @param NumItems         Cached count of items.
+	 * @param NumItemsPerLine  Number of items per row/column.
+	 * @param bNavForward      True when navigating Down/Right (boundary = first row), false for Up/Left (boundary = last row).
+	 * @return Best boundary index, or BoundaryLineStart on failure.
+	 */
+	int32 FindProximateBoundaryItem(TSharedPtr<SWidget> SourceWidget, EUINavigation InNavigationType, const TArrayView<const ItemType>& ItemsSourceRef, int32 NumItems, int32 NumItemsPerLine, bool bNavForward) const
+	{
+		int32 EffectiveNumItems = NumItems;
+		if (!bNavForward)
+		{
+			for (int32 i = NumItems - 1; i >= 0; --i)
+			{
+				if (this->WidgetFromItem(ItemsSourceRef[i]).IsValid())
+				{
+					EffectiveNumItems = i + 1;
+					break;
+				}
+			}
+		}
+
+		if (!SourceWidget.IsValid())
+		{
+			return bNavForward ? 0 : ((EffectiveNumItems - 1) / NumItemsPerLine) * NumItemsPerLine;
+		}
+
+		// The navigation direction determines which axis we compare for proximity - perpendicular
+		// to the direction of travel. Down/Up → preserve X (horizontal position).
+		// Left/Right → preserve Y (vertical position).
+		const EUINavigation NavType = InNavigationType;
+		const bool bCompareOnXAxis  = (NavType == EUINavigation::Down || NavType == EUINavigation::Up);
+
+		// For cross-axis navigation (e.g. Down into a horizontal list), all items share the same
+		// position on the nav axis, so all items are candidates. For primary-axis navigation, only
+		// the boundary row/column is searched.
+		const bool bNavIsCrossAxis =
+			(Orientation == Orient_Vertical   && (NavType == EUINavigation::Left || NavType == EUINavigation::Right)) ||
+			(Orientation == Orient_Horizontal && (NavType == EUINavigation::Up   || NavType == EUINavigation::Down));
+
+		const int32 BoundaryLineStart = bNavIsCrossAxis ? 0
+		                              : bNavForward     ? 0
+		                              :                   ((EffectiveNumItems - 1) / NumItemsPerLine) * NumItemsPerLine;
+		const int32 BoundaryLineEnd   = bNavIsCrossAxis ? EffectiveNumItems - 1
+		                              : bNavForward     ? FMath::Min(NumItemsPerLine, EffectiveNumItems) - 1
+		                              :                   EffectiveNumItems - 1;
+
+		const FSlateRect SourceBounds     = SourceWidget->GetCachedGeometry().GetRenderBoundingRect();
+		const float      SourceCrossCenter = bCompareOnXAxis
+			? (SourceBounds.Left + SourceBounds.Right) * 0.5f
+			: (SourceBounds.Top  + SourceBounds.Bottom) * 0.5f;
+
+		// Pass 1: search rendered boundary items
+		int32 BestIndex = BoundaryLineStart;
+		float BestDist  = TNumericLimits<float>::Max();
+
+		for (int32 Idx = BoundaryLineStart; Idx <= BoundaryLineEnd; ++Idx)
+		{
+			const TSharedPtr<ITableRow> Row = this->WidgetFromItem(ItemsSourceRef[Idx]);
+			if (!Row.IsValid())
+			{
+				continue;
+			}
+			const FSlateRect RowBounds      = Row->AsWidget()->GetCachedGeometry().GetRenderBoundingRect();
+			const float      ItemCrossCenter = bCompareOnXAxis
+				? (RowBounds.Left + RowBounds.Right) * 0.5f
+				: (RowBounds.Top  + RowBounds.Bottom) * 0.5f;
+			const float Dist = FMath::Abs(ItemCrossCenter - SourceCrossCenter);
+			if (Dist < BestDist)
+			{
+				BestDist  = Dist;
+				BestIndex = Idx;
+			}
+		}
+
+		if (BestDist < TNumericLimits<float>::Max())
+		{
+			return BestIndex;
+		}
+
+		// Pass 2: off-screen fallback - map source position to a slot index
+		if (NumItemsPerLine > 1)
+		{
+			const FSlateRect ListBounds    = this->GetCachedGeometry().GetRenderBoundingRect();
+			const float      ListExtent    = bCompareOnXAxis
+				? FMath::Max(ListBounds.Right  - ListBounds.Left, 1.0f)
+				: FMath::Max(ListBounds.Bottom - ListBounds.Top,  1.0f);
+			const float      ListOrigin    = bCompareOnXAxis ? ListBounds.Left : ListBounds.Top;
+			const float      NormalizedPos = FMath::Clamp((SourceCrossCenter - ListOrigin) / ListExtent, 0.0f, 1.0f);
+			const int32      ColumnIdx     = FMath::Clamp(FMath::FloorToInt(NormalizedPos * static_cast<float>(NumItemsPerLine)), 0, NumItemsPerLine - 1);
+			const int32      CandidateIdx  = BoundaryLineStart + ColumnIdx;
+			if (ItemsSourceRef.IsValidIndex(CandidateIdx))
+			{
+				return CandidateIdx;
+			}
+		}
+
+		return BoundaryLineStart;
+	}
+
+	/**
+	 * Resolves ItemNavigatedTo from the pending navigation context when bEnableProximateEntryNavigation is set.
+	 * If ItemNavigatedTo is already valid (e.g. a higher-priority rule already set it), the nav context
+	 * is skipped. Falls back to the previously selected item, then to item 0, when no proximate
+	 * candidate is found.
+	 * @param ItemNavigatedTo  In/out - may be pre-set by the caller; only written if still null.
+	 * @param UserIndex        Slate user index used to look up and clear the pending context.
+	 */
+	void TryResolveProximateFocusEntry(NullableItemType& ItemNavigatedTo, const FFocusEvent& InFocusEvent) const
+	{
+		if (!bEnableProximateEntryNavigation)
+		{
+			return;
+		}
+
+		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo))
+		{
+			if (const TSharedPtr<UE::Slate::Private::FListViewNavigationContext> NavContext =
+				FSlateApplication::Get().GetPendingNavigationContext<UE::Slate::Private::FListViewNavigationContext>(InFocusEvent.GetUser()))
+			{
+				const TArrayView<const ItemType> Items     = this->GetItems();
+				const int32                      NumItems   = Items.Num();
+				const int32                      NumPerLine = this->GetNumItemsPerLine();
+				if (NumItems > 0 && NumPerLine > 0)
+				{
+					const bool  bNavForward  = (NavContext->NavigationType == EUINavigation::Down || NavContext->NavigationType == EUINavigation::Right);
+					const int32 ProximateIdx = FindProximateBoundaryItem(NavContext->SourceWidget.Pin(), NavContext->NavigationType, Items, NumItems, NumPerLine, bNavForward);
+					if (Items.IsValidIndex(ProximateIdx))
+					{
+						ItemNavigatedTo = Items[ProximateIdx];
+					}
+				}
+				FSlateApplication::Get().ClearPendingNavigationContext(InFocusEvent.GetUser());
+			}
+		}
+
+		// Proximate did not resolve: fall back to the last selected item, then to item 0.
+		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && TListTypeTraits<ItemType>::IsPtrValid(SelectorItem) && InFocusEvent.GetCause() == EFocusCause::SetDirectly)
+		{
+			ItemNavigatedTo = SelectorItem;
+		}
+
+		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && this->GetItems().Num() > 0)
+		{
+			ItemNavigatedTo = this->GetItems()[0];
+		}
+	}
+
+/**
+ * Keeps SelectorItem in sync with the currently focused entry by walking
+ * the widget path below this list. Always updates SelectorItem to match
+ * the focused entry. Only requests a scroll when SelectorItem was
+ * previously unset and the matched row is clipped by this list's viewport.
+ */
+void SyncSelectorItemFromFocusPath(const FWidgetPath& InWidgetPath, uint32 UserIndex)
+{
+	bool bWasUnset = !TListTypeTraits<ItemType>::IsPtrValid(SelectorItem);
+
+	bool bFoundSelf = false;
+	for (int32 i = 0; i < InWidgetPath.Widgets.Num(); ++i)
+	{
+		if (!bFoundSelf)
+		{
+			if (&InWidgetPath.Widgets[i].Widget.Get() == this)
+			{
+				bFoundSelf = true;
+			}
+			continue;
+		}
+
+		const TSharedRef<SWidget>& Candidate = InWidgetPath.Widgets[i].Widget;
+		for (const ItemType& Item : this->GetItems())
+		{
+			if (const TSharedPtr<ITableRow> Row = this->WidgetFromItem(Item))
+			{
+				if (Row->AsWidget() == Candidate)
+				{
+					SelectorItem = Item;
+					if (bWasUnset)
+					{
+						const FGeometry& RowGeo = Row->AsWidget()->GetCachedGeometry();
+						const FGeometry& ListGeo = this->GetCachedGeometry();
+						FTableViewDimensions RowStart(this->Orientation, RowGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+						FTableViewDimensions RowEnd(this->Orientation, RowGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+						FTableViewDimensions ListStart(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+						FTableViewDimensions ListEnd(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+						bool bRowClipped = (RowStart.ScrollAxis < ListStart.ScrollAxis) || (RowEnd.ScrollAxis > ListEnd.ScrollAxis);
+						if (bRowClipped)
+						{
+							RequestScrollIntoView(Item, UserIndex);
+						}
+					}
+					return;
+				}
+			}
+		}
+	}
+}
+
+/**
+ * Requests a deferred pixel-based scroll to fully reveal a nested descendant
+ * widget that is clipped by this list's viewport. Intended for ancestor/root
+ * lists only - lists actively handling their own navigation scroll
+ * (bNavigateOnScrollIntoView == true) skip this to avoid double-scrolling.
+ */
+void ScrollNestedClippedWidgetIntoView(const SWidget& InWidget)
+{
+	if (bNavigateOnScrollIntoView) return;
+
+	const FGeometry& ListGeo = this->GetCachedGeometry();
+	const FGeometry& WidgetGeo = InWidget.GetCachedGeometry();
+	FTableViewDimensions WidgetStart(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+	FTableViewDimensions WidgetEnd(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+	FTableViewDimensions ListStart(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+	FTableViewDimensions ListEnd(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+
+	bool bClipped = (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis) ||
+		(WidgetStart.ScrollAxis < ListStart.ScrollAxis);
+
+	if (bClipped)
+	{
+		// Consumed by ScrollIntoView when PendingProximateNavType == Invalid
+		PendingScrollContextWidget = ConstCastSharedRef<SWidget>(InWidget.AsShared());
+		RequestLayoutRefresh();
+	}
+}
+
 protected:
+	/** Widget cached for deferred scroll/navigation processing. Used for two mutually exclusive cases:
+	 * (1) Cross-entry proximate focus: the navigation source widget, consumed by NotifyItemScrolledIntoView
+	 *     in SCommonListView/SCommonTileView when PendingProximateNavType != Invalid.
+	 * (2) Clipped-widget scroll: the focused descendant clipped by this list's viewport, consumed by
+	 *     ScrollIntoView when PendingProximateNavType == Invalid.
+	 */
+	TWeakPtr<SWidget> PendingScrollContextWidget;
+	EUINavigation     PendingProximateNavType = EUINavigation::Invalid;
+
 	/** A widget generator component */
 	FWidgetGenerator WidgetGenerator;
 
@@ -2797,6 +3221,12 @@ protected:
 	/** If true, the focus will be returned to the last selected object in a list when navigated to. */
 	bool bReturnFocusToSelection;
 
+	/**
+	 * When true, enables spatially proximate focus routing for cross-list navigation
+	 * and intra-entry navigation within multi-focus entries. Defaults to false.
+	 */
+	bool bEnableProximateEntryNavigation = false;
+
 	/** True to force the scroll velocity to reset to 0 when an item of the list is selected */
 	bool bClearScrollVelocityOnSelection = true;
 
@@ -2805,6 +3235,7 @@ protected:
 
 	/** Cached navigation direction to forward to navigate widget call */
 	EUINavigation NavigationTypeOnScrollIntoView = EUINavigation::Invalid;
+
 
 #if WITH_EDITORONLY_DATA
 	/** The maximum number of pinned items allowed */
