@@ -939,7 +939,111 @@ struct MIR::Internal::FModuleBuilderImpl
 			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue->Type);
 		}
 
+		if (MaterialAttributesValue)
+		{
+			EmitMaterialAttributesCustomOutputs(MaterialAttributesValue);
+		}
+
 		return Module->IsValid();
+	}
+
+	// Emit SetCustomOutputs for custom attributes set on the root MaterialAttributes value.
+	// Groups already registered by dedicated UMaterialExpression*CustomOutput nodes take precedence.
+	// Sibling slots in a touched group are guaranteed non-null by UMaterialExpressionSetMaterialAttributes::Build,
+	// which backfills registered defaults for any siblings the user did not explicitly assign.
+	void EmitMaterialAttributesCustomOutputs(MIR::FValue* MaterialAttributesValue)
+	{
+		// No custom output was assigned anywhere in this build — nothing to emit.
+		if (Emitter.CustomAttributesBitmask == 0)
+		{
+			return;
+		}
+
+		TArray<FMaterialCustomOutputAttributeDefintion> CustomAttribs;
+		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttribs);
+
+		// Custom-output slots are the tail of the aggregate, in CustomAttribs order.
+		const int32 FirstCustomSlot = MaterialAttributesAggregate::Get()->Attributes.Num() - CustomAttribs.Num();
+
+		// On a composite we can inspect components directly, otherwise fall back to the emitter bitmask.
+		MIR::FComposite* Composite = MIR::As<MIR::FComposite>(MaterialAttributesValue);
+		auto IsSlotConnected = [&](int32 SlotIndex) -> bool
+		{
+			return Composite
+				? Composite->GetComponents()[SlotIndex] != nullptr
+				: (Emitter.CustomAttributesBitmask & (1ull << SlotIndex)) != 0;
+		};
+
+		// Each unique ExpressionClass is one custom-output group. Visit each class at most once.
+		TArray<UClass*, TInlineAllocator<8>> SeenClasses;
+		for (int32 First = 0; First < CustomAttribs.Num(); ++First)
+		{
+			UClass* GroupClass = CustomAttribs[First].CustomOutputExpressionStaticClass;
+			if (!GroupClass || SeenClasses.Contains(GroupClass))
+			{
+				continue;
+			}
+			SeenClasses.Add(GroupClass);
+
+			// Pull out the attribs belonging to this group, the max OutputIndex, and whether any slot is connected.
+			TArray<int32, TInlineAllocator<4>> GroupIndices;
+			int32 MaxOutputIndex = -1;
+			bool bAnyConnected = false;
+			for (int32 i = First; i < CustomAttribs.Num(); ++i)
+			{
+				if (CustomAttribs[i].CustomOutputExpressionStaticClass != GroupClass)
+				{
+					continue;
+				}
+				GroupIndices.Add(i);
+				MaxOutputIndex = FMath::Max(MaxOutputIndex, CustomAttribs[i].OutputIndex);
+				bAnyConnected |= IsSlotConnected(FirstCustomSlot + i);
+			}
+			if (!bAnyConnected)
+			{
+				continue;
+			}
+
+			// FunctionName registration is inconsistent ("GetBentNormal" vs "ClearCoatBottomNormal"), HLSL re-adds "Get".
+			FStringView GroupName(CustomAttribs[First].FunctionName);
+			if (GroupName.StartsWith(TEXT("Get"), ESearchCase::CaseSensitive))
+			{
+				GroupName.RightChopInline(3);
+			}
+
+			// Defer to dedicated UMaterialExpression*CustomOutput nodes if they already emitted this group.
+			bool bAlreadyEmitted = false;
+			for (MIR::FModule::FCustomOutputGroup const& Existing : Module->GetCustomOutputGroups())
+			{
+				if (Existing.Name == GroupName)
+				{
+					bAlreadyEmitted = true;
+					break;
+				}
+			}
+			if (bAlreadyEmitted)
+			{
+				continue;
+			}
+
+			// TTemporaryArray hands back uninitialized memory.
+			MIR::TTemporaryArray<MIR::FValueRef> Args{ MaxOutputIndex + 1 };
+			Args.Zero();
+			EShaderFrequency Frequency = SF_Pixel;
+			for (int32 i : GroupIndices)
+			{
+				FMaterialCustomOutputAttributeDefintion const& Attr = CustomAttribs[i];
+				Args[Attr.OutputIndex] = Emitter.Cast(
+					Emitter.Subscript(MaterialAttributesValue, FirstCustomSlot + i),
+					MIR::FType::FromMaterialValueType(Attr.ValueType));
+				Frequency = Attr.ShaderFrequency;
+			}
+
+			Emitter.SetCustomOutputs(GroupName, Args,
+				Frequency == SF_Vertex
+					? MIR::EMaterialOutputFrequency::PerVertex
+					: MIR::EMaterialOutputFrequency::PerPixel);
+		}
 	}
 
 	// Synthesizes a Substrate slab for non-Substrate materials by converting legacy root properties.

@@ -14,6 +14,8 @@
 
 #define UE_MIR_CHECKPOINT(Emitter) if (Emitter.IsInvalid()) return
 
+struct FMaterialAggregateAttribute;
+
 namespace MIR {
 
 enum class EVectorComponent : uint8_t
@@ -580,6 +582,9 @@ public:
 	// Emits a constant double 4D column vector and returns it.
 	UE_API FValueRef ConstantDouble4(UE::Math::TVector4<TDouble> InValue);
 
+	// Returns a constant value matching the registered default of an aggregate attribute.
+	UE_API FValueRef ConstantAttributeDefault(const FMaterialAggregateAttribute& Attribute);
+
 	/*--------------------- Other non-instruction values emission ---------------------*/
 
 	// Emits the poison value.
@@ -1082,6 +1087,9 @@ private:
 
 	// Whether the current expression opts into on-demand input resolution via MIR_OnDemandInputRequest metadata.
 	bool bExpressionRequestsInputsOnDemand = false;
+
+	// Bit set per MaterialAttributes aggregate slot that received a non-null custom-output assignment in any Aggregate() call.
+	uint64 CustomAttributesBitmask = 0;
 
 	friend MIR::Internal::FModuleBuilderImpl;
 };

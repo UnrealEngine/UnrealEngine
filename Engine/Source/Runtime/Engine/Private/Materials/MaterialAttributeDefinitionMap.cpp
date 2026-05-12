@@ -6,6 +6,7 @@
 #include "MaterialCompiler.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
@@ -721,6 +722,14 @@ void FMaterialAttributeDefinitionMap::AddCustomAttributeInner(
 {
 	// Make sure that we init CustomAttributes before DDCString is initialized (before first shader load)
 	check(AttributeDDCString.Len() == 0);
+
+#if WITH_EDITOR
+	// Custom-output slots in the MaterialAttributes aggregate are baked at first access. Late registration would be dropped.
+	checkf(!MaterialAttributesAggregate::IsBuilt(),
+		TEXT("AddCustomAttribute('%s') was called after MaterialAttributesAggregate was built. ")
+		TEXT("Custom outputs must be registered during engine startup, before any material translation."),
+		*AttributeName);
+#endif
 
 	FMaterialCustomOutputAttributeDefintion UserAttribute(AttributeID, ExpressionClass, AttributeName, FunctionName, OutputIndex, bNeedsPreviousFrameEvaluation, MP_CustomOutput, ValueType, DefaultValue, ShaderFrequency, BlendFunction);
 #if DO_CHECK

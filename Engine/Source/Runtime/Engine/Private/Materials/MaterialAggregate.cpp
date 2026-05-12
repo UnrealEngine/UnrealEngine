@@ -290,16 +290,44 @@ const TConstArrayView<EMaterialProperty> GetMaterialProperties()
 	return { Properties.IndexToProperty, Properties.NumAttributes };
 }
 
+static bool GMaterialAttributesAggregateBuilt = false;
+
+bool IsBuilt()
+{
+	return GMaterialAttributesAggregateBuilt;
+}
+
+// First aggregate slot index occupied by a custom-output attribute.
+static int32 GetCustomOutputAttributeStartIndex()
+{
+	return FAttributePropertyIndexMap::Get().NumAttributes;
+}
+
 const UMaterialAggregate* Get()
 {
 	static const TObjectPtr<UMaterialAggregate> Instance = [] () {
 		TObjectPtr<UMaterialAggregate> MA = NewObject<UMaterialAggregate>(GetTransientPackage());
 		MA->Rename(TEXT("MaterialAttributes"));
 		MA->AddToRoot();
+
 		for (EMaterialProperty Property : GetMaterialProperties())
 		{
 			MA->Attributes.Add(MakeAttributeFromProperty(Property));
 		}
+
+		// Custom-output attributes occupy stable slots after the standard MP_* range.
+		TArray<FMaterialCustomOutputAttributeDefintion> CustomAttribs;
+		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttribs);
+		for (FMaterialCustomOutputAttributeDefintion const& Custom : CustomAttribs)
+		{
+			FMaterialAggregateAttribute Attribute;
+			Attribute.Name = FName(*Custom.AttributeName);
+			Attribute.Type = MaterialValueTypeToMaterialAggregateAttributeType(Custom.ValueType);
+			Attribute.DefaultValue = FVector4f(Custom.DefaultValue);
+			MA->Attributes.Add(Attribute);
+		}
+
+		GMaterialAttributesAggregateBuilt = true;
 		return MA;
 	}();
 	return Instance.Get();
@@ -323,6 +351,11 @@ int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property)
 
 EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex)
 {
+	// Custom-output slots all share the synthetic property MP_CustomOutput.
+	if (MaterialAttributeIndex >= GetCustomOutputAttributeStartIndex())
+	{
+		return MP_CustomOutput;
+	}
 	ensure(FAttributePropertyIndexMap::Get().IsValidIndex(MaterialAttributeIndex));
 	return FAttributePropertyIndexMap::Get().IndexToProperty[MaterialAttributeIndex];
 }

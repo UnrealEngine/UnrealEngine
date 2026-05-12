@@ -120,6 +120,9 @@ inline bool IsPropertyEnabled(EMaterialProperty Property)
 	return MaterialPropertyToAttributeIndex(Property) != INDEX_NONE;
 }
 
+// Returns true once the singleton aggregate has been constructed. After that point its slot table is frozen.
+UE_API bool IsBuilt();
+
 } // MaterialAttributesAggregate
 #endif // #if WITH_EDITOR
 

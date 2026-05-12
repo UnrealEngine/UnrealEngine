@@ -1875,30 +1875,30 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate)
 	return Aggregate(InAggregate, {}, TConstArrayView<FValueRef>{});
 }
 
-static FValueRef EmitAttributeDefaultValue(FEmitter& Em, const FMaterialAggregateAttribute& Attribute)
+FValueRef FEmitter::ConstantAttributeDefault(const FMaterialAggregateAttribute& Attribute)
 {
 	switch (Attribute.Type)
 	{
-		case EMaterialAggregateAttributeType::Bool1: return Em.ConstantBool((bool)Attribute.DefaultValue.X);
-		case EMaterialAggregateAttributeType::Bool2: return Em.ConstantBool2((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y);
-		case EMaterialAggregateAttributeType::Bool3: return Em.ConstantBool3((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y, (bool)Attribute.DefaultValue.Z);
-		case EMaterialAggregateAttributeType::Bool4: return Em.ConstantBool4((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y, (bool)Attribute.DefaultValue.Z, (bool)Attribute.DefaultValue.W);
-		case EMaterialAggregateAttributeType::UInt1: return Em.ConstantInt((TInteger)Attribute.DefaultValue.X);
-		case EMaterialAggregateAttributeType::UInt2: return Em.ConstantInt2({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y });
-		case EMaterialAggregateAttributeType::UInt3: return Em.ConstantInt3({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y, (TInteger)Attribute.DefaultValue.Z });
-		case EMaterialAggregateAttributeType::UInt4: return Em.ConstantInt4({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y, (TInteger)Attribute.DefaultValue.Z, (TInteger)Attribute.DefaultValue.W });
-		case EMaterialAggregateAttributeType::Float1: return Em.ConstantFloat((TFloat)Attribute.DefaultValue.X);
-		case EMaterialAggregateAttributeType::Float2: return Em.ConstantFloat2({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y });
-		case EMaterialAggregateAttributeType::Float3: return Em.ConstantFloat3({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y, (TFloat)Attribute.DefaultValue.Z });
-		case EMaterialAggregateAttributeType::Float4: return Em.ConstantFloat4(UE::Math::TVector4<TFloat>{ Attribute.DefaultValue.X, Attribute.DefaultValue.Y, Attribute.DefaultValue.Z, Attribute.DefaultValue.W });
-		case EMaterialAggregateAttributeType::MaterialAttributes: return Em.Aggregate(MaterialAttributesAggregate::Get());
-		case EMaterialAggregateAttributeType::SubstrateData: return Em.SubstrateDefaultSlab();
-		case EMaterialAggregateAttributeType::Aggregate: return Em.Aggregate(Attribute.Aggregate);
+		case EMaterialAggregateAttributeType::Bool1: return ConstantBool((bool)Attribute.DefaultValue.X);
+		case EMaterialAggregateAttributeType::Bool2: return ConstantBool2((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y);
+		case EMaterialAggregateAttributeType::Bool3: return ConstantBool3((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y, (bool)Attribute.DefaultValue.Z);
+		case EMaterialAggregateAttributeType::Bool4: return ConstantBool4((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y, (bool)Attribute.DefaultValue.Z, (bool)Attribute.DefaultValue.W);
+		case EMaterialAggregateAttributeType::UInt1: return ConstantInt((TInteger)Attribute.DefaultValue.X);
+		case EMaterialAggregateAttributeType::UInt2: return ConstantInt2({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y });
+		case EMaterialAggregateAttributeType::UInt3: return ConstantInt3({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y, (TInteger)Attribute.DefaultValue.Z });
+		case EMaterialAggregateAttributeType::UInt4: return ConstantInt4({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y, (TInteger)Attribute.DefaultValue.Z, (TInteger)Attribute.DefaultValue.W });
+		case EMaterialAggregateAttributeType::Float1: return ConstantFloat((TFloat)Attribute.DefaultValue.X);
+		case EMaterialAggregateAttributeType::Float2: return ConstantFloat2({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y });
+		case EMaterialAggregateAttributeType::Float3: return ConstantFloat3({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y, (TFloat)Attribute.DefaultValue.Z });
+		case EMaterialAggregateAttributeType::Float4: return ConstantFloat4(UE::Math::TVector4<TFloat>{ Attribute.DefaultValue.X, Attribute.DefaultValue.Y, Attribute.DefaultValue.Z, Attribute.DefaultValue.W });
+		case EMaterialAggregateAttributeType::MaterialAttributes: return Aggregate(MaterialAttributesAggregate::Get());
+		case EMaterialAggregateAttributeType::SubstrateData: return SubstrateDefaultSlab();
+		case EMaterialAggregateAttributeType::Aggregate: return Aggregate(Attribute.Aggregate);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
 
-// Same as EmitAttributeDefaultValue but for the MaterialAttributes aggregate, where a few
+// Same as FEmitter::ConstantAttributeDefault but for the MaterialAttributes aggregate, where a few
 // properties have legacy defaults that don't fall out of the attribute's type. Anything not
 // special-cased here falls through to the generic per-type default.
 static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterialAggregateAttribute& Attribute, EMaterialProperty Property)
@@ -1910,7 +1910,7 @@ static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterial
 			return Em.GetBaseMaterial()->bTangentSpaceNormal
 				? Em.ConstantFloat3({ 0.0f, 0.f, 1.f })
 				: Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
-				
+
 		case MP_ShadingModel:
 			return Em.ConstantInt((TInteger)Em.GetMaterialInterface()->GetShadingModels().GetFirstShadingModel());
 
@@ -1924,7 +1924,7 @@ static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterial
 	}
 
 	// Default to generic default values by type.
-	return EmitAttributeDefaultValue(Em, Attribute);
+	return Em.ConstantAttributeDefault(Attribute);
 }
 
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
@@ -1952,6 +1952,10 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 	for (int32 i = 0; i < Components.Num(); ++i)
 	{
 		FValueRef Value = AttributeValues.IsValidIndex(i) ? AttributeValues[i] : FValueRef{};
+		
+		// Whether this attribute is a custom output.
+		const bool bIsCustomOutputSlot = bIsMaterialAttributes && MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
+
 		if (Value)
 		{
 			Components[i] = Cast(Value, GetMaterialAggregateAttributeType(InAggregate, i));
@@ -1960,13 +1964,23 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 		{
 			Components[i] = Subscript(InPrototype, i);
 		}
+		else if (bIsCustomOutputSlot)
+		{
+			// Leave unassigned custom-output slots null. Do not synthesize defaults.
+			Components[i] = nullptr;
+		}
 		else if (bIsMaterialAttributes)
 		{
 			Components[i] = EmitMaterialAttributeDefaultValue(*this, InAggregate->Attributes[i], MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i));
 		}
 		else
 		{
-			Components[i] = EmitAttributeDefaultValue(*this, InAggregate->Attributes[i]);
+			Components[i] = ConstantAttributeDefault(InAggregate->Attributes[i]);
+		}
+
+		if (bIsCustomOutputSlot && Components[i])
+		{
+			CustomAttributesBitmask |= (1ull << i);
 		}
 	}
 

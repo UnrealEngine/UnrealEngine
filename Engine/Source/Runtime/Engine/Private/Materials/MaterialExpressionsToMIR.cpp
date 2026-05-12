@@ -4132,6 +4132,8 @@ void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 // Verifies that the attribute ids in the MaterialAttributes expression are valid (e.g. no duplicates, proper mapping).
 static void CheckMaterialAttributesExpression(MIR::FEmitter& Em, TConstArrayView<FGuid> AttributeIds)
 {
+	const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
+
 	for (int32 i = 0; i < AttributeIds.Num(); ++i)
 	{
 		for (int j = i + 1; j < AttributeIds.Num(); ++j)
@@ -4143,9 +4145,10 @@ static void CheckMaterialAttributesExpression(MIR::FEmitter& Em, TConstArrayView
 			}
 		}
 
-		if (FMaterialAttributeDefinitionMap::GetProperty(AttributeIds[i]) == MP_MAX)
+		const FString& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeIds[i]);
+		if (Aggregate->FindAttributeIndexByName(*AttributeName) == INDEX_NONE)
 		{
-			Em.Error(TEXT("Property type doesn't exist, needs re-mapping?"));
+			Em.Errorf(TEXT("Unknown material attribute '%s' on Get/SetMaterialAttributes pin %d."), *AttributeName, i);
 			return;
 		}
 	}
@@ -4156,18 +4159,23 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 	CheckMaterialAttributesExpression(Em, AttributeGetTypes);
 
 	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&MaterialAttributes), MaterialAttributesAggregate::Get());
-	
+
 	UE_MIR_CHECKPOINT(Em);
-	
+
 	Em.Output(0, Prototype);
 
-	const UMaterialAggregate* MaterialAttributesAggregate = MaterialAttributesAggregate::Get();
+	// Lookup by AttributeID-derived name covers both standard and custom-output slots uniformly.
+	const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
 	for (int32 i = 0; i < AttributeGetTypes.Num(); ++i)
 	{
-		EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeGetTypes[i]);
-		check(Property != MP_MAX);
-
-		int32 AttributeIndex = MaterialAttributesAggregate->FindAttributeIndexByName(*FMaterialAttributeDefinitionMap::GetAttributeName(Property));
+		FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeGetTypes[i]);
+		int32 const AttributeIndex = Aggregate->FindAttributeIndexByName(*AttributeName);
+		if (AttributeIndex == INDEX_NONE)
+		{
+			// CheckMaterialAttributesExpression should have rejected this; guard against reaching Subscript with -1.
+			Em.Output(i + 1, Em.Poison());
+			continue;
+		}
 
 		Em.Output(i + 1, Em.Subscript(Prototype, AttributeIndex));
 	}
@@ -4176,23 +4184,64 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	CheckMaterialAttributesExpression(Em, AttributeSetTypes);
-	
+
 	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&Inputs[0]), MaterialAttributesAggregate::Get());
-	
+
 	UE_MIR_CHECKPOINT(Em);
 
-	const UMaterialAggregate* MaterialAttributesAggregate = MaterialAttributesAggregate::Get();
-	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ AttributeSetTypes.Num() };
+	// Som custom output attributes are grouped as siblings under the same custom output expression class.
+	// For example TransmittanceColor and ThinTranslucentSurfaceCoverage are both managed by UMaterialExpressionThinTranslucentMaterialOutput.
+	// If we only partially set the group attributes, then we want to at default all the unset siblings here.
+	TArray<FMaterialCustomOutputAttributeDefintion> AllCustomAttribs;
+	FMaterialAttributeDefinitionMap::GetCustomAttributeList(AllCustomAttribs);
+
+	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ AttributeSetTypes.Num() + AllCustomAttribs.Num() };
 	int32 NumAssignments = 0;
+
+	TSet<UClass*> TouchedClasses;
+	TSet<FGuid> UserSetGuids;
 
 	for (int32 i = 0; i < AttributeSetTypes.Num(); ++i)
 	{
-		EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeSetTypes[i]);
-		check(Property != MP_MAX);
-
 		if (FValueRef Value = Em.TryInput(&Inputs[i + 1]))
 		{
-			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(Property), Value };
+			FGuid const& AttributeID = AttributeSetTypes[i];
+			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID), Value };
+			UserSetGuids.Add(AttributeID);
+
+			if (FMaterialCustomOutputAttributeDefintion const* Custom = FMaterialAttributeDefinitionMap::GetCustomAttribute(AttributeID))
+			{
+				if (Custom->CustomOutputExpressionStaticClass)
+				{
+					TouchedClasses.Add(Custom->CustomOutputExpressionStaticClass);
+				}
+			}
+		}
+	}
+
+	if (!TouchedClasses.IsEmpty())
+	{
+		const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
+		const int32 FirstCustomSlot = Aggregate->Attributes.Num() - AllCustomAttribs.Num();
+
+		for (int32 i = 0; i < AllCustomAttribs.Num(); ++i)
+		{
+			FMaterialCustomOutputAttributeDefintion const& Sibling = AllCustomAttribs[i];
+			if (!TouchedClasses.Contains(Sibling.CustomOutputExpressionStaticClass))
+			{
+				continue;
+			}
+			if (UserSetGuids.Contains(Sibling.AttributeID))
+			{
+				continue;
+			}
+			// If the prototype already carries this sibling, let it pass through unchanged.
+			const int32 SiblingSlotIndex = FirstCustomSlot + i;
+			if (Prototype && Em.Subscript(Prototype, SiblingSlotIndex))
+			{
+				continue;
+			}
+			Assignments[NumAssignments++] = { *Sibling.AttributeName, Em.ConstantAttributeDefault(Aggregate->Attributes[SiblingSlotIndex]) };
 		}
 	}
 
@@ -4225,12 +4274,7 @@ static EMaterialExpressionBlendMode ConvertMaterialAttributeBlend(EMaterialAttri
 static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributeBlendMode, EMaterialExpressionBlendMode VertexAttributeBlendMode, FValueRef A, FValueRef B, FValueRef Alpha);
 
 // Blends two argument aggregate values based on [0-1] alpha value. See Blend() below for more info.
-static FValueRef BlendAggregate(MIR::FEmitter& Em,
-						   EMaterialExpressionBlendMode PixelAttributesBlendMode,
-						   EMaterialExpressionBlendMode VertexAttributesBlendMode,
-						   FValueRef A,
-						   FValueRef B,
-						   FValueRef Alpha)
+static FValueRef BlendAggregate(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributesBlendMode, EMaterialExpressionBlendMode VertexAttributesBlendMode, FValueRef A, FValueRef B, FValueRef Alpha)
 {
 	const UMaterialAggregate* MaterialAggregate = A->Type.AsAggregate();
 	MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
@@ -4254,16 +4298,34 @@ static FValueRef BlendAggregate(MIR::FEmitter& Em,
 		}
 		else if (BlendMode == EMaterialExpressionBlendMode::Blend)
 		{
-			AttributeValues[i] = Blend(Em, PixelAttributesBlendMode, VertexAttributesBlendMode, Em.Subscript(A, i), Em.Subscript(B, i), Alpha);
+			FValueRef AVal = Em.Subscript(A, i);
+			FValueRef BVal = Em.Subscript(B, i);
+			if (!AVal && !BVal)
+			{
+				// Neither side assigned this slot. Custom output slots should be left null by when unassigned.
+				AttributeValues[i] = FValueRef{};
+			}
+			else
+			{
+				// For custom output slots, exactly one side may be null. Set a default for the unassigned side so that Blend produces a true lerp against the default.
+				if (!AVal)
+				{
+					AVal = Em.ConstantAttributeDefault(MaterialAggregate->Attributes[i]);
+				}
+				if (!BVal)
+				{
+					BVal = Em.ConstantAttributeDefault(MaterialAggregate->Attributes[i]);
+				}
+				AttributeValues[i] = Blend(Em, PixelAttributesBlendMode, VertexAttributesBlendMode, AVal, BVal, Alpha);
+			}
 		}
 	}
 
 	return Em.Aggregate(MaterialAggregate, {}, AttributeValues);
 }
 
-// Blends two argument values based on [0-1] alpha value. If argument values are or contain MaterialAttributes aggregates,
-// PixelAttributeBlendMode and VertexAttributeBlendMode instruct on how to blend the attributes depending on whether
-// they're evaluated in pixel or vertex shaders.
+// Blends two argument values based on [0-1] alpha value. 
+// If argument values are or contain MaterialAttributes aggregates, PixelAttributeBlendMode and VertexAttributeBlendMode instruct on how to blend the attributes depending on whether they're evaluated in pixel or vertex shaders.
 // Note: VertexAttributeBlendMode are only used when blending MaterialAttributes. Otherwise, PixelAttributeBlendMode is used.
 static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributeBlendMode, EMaterialExpressionBlendMode VertexAttributeBlendMode, FValueRef A, FValueRef B, FValueRef Alpha)
 {
