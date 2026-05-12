@@ -44,6 +44,7 @@ void SRigHierarchyTreeView::Construct(const FArguments& InArgs, const FName& InV
 
 	Delegates = InArgs._RigTreeDelegates;
 	bAutoScrollEnabled = InArgs._AutoScrollEnabled;
+	bForModalWindow = InArgs._ForModalWindow;
 
 	STreeView<TSharedPtr<FRigHierarchyTreeElement>>::FArguments SuperArgs;
 	SuperArgs.TreeItemsSource(&RootElements);
@@ -587,7 +588,9 @@ void SRigHierarchyTreeView::RefreshTreeView(const bool bRebuildContent, const FO
 
 	const TSharedPtr<IControlRigBaseEditor> ControlRigEditor = WeakControlRigEditor.IsValid() ? WeakControlRigEditor.Pin() : nullptr;
 
-	if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
+	const bool bCanUsePersistentStateStore = !bForModalWindow;
+	if (bCanUsePersistentStateStore &&
+		FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
 	{
 		// New with persistent state store
 		const URigHierarchy* Hierarchy = Delegates.GetHierarchy();

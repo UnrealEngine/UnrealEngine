@@ -20,6 +20,10 @@ public:
 		}
 		SLATE_ARGUMENT(FRigHierarchyTreeDelegates, RigTreeDelegates)
 		SLATE_ARGUMENT(FText, InitialFilterText)
+
+		/** Disables features that don't work in modal windows due to the absence of the game ticker and frame numbers */
+		SLATE_ARGUMENT(bool, ForModalWindow)
+
 	SLATE_END_ARGS()
 
 	/**

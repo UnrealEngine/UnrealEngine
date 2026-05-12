@@ -98,7 +98,8 @@ namespace UE::ControlRigEditor
 		constexpr const TCHAR* SpacePickerRigHierarchyViewName = TEXT("SpacePickerAddButtonRigHierarchyView");
 		const TSharedRef<SRigHierarchySearchableTreeView> SearchableTreeView =
 			SNew(SRigHierarchySearchableTreeView, SpacePickerRigHierarchyViewName)
-			.RigTreeDelegates(TreeDelegates);
+			.RigTreeDelegates(TreeDelegates)
+			.ForModalWindow(true);
 
 		SearchableTreeView->GetTreeView()->RefreshTreeView(true);
 		ComboButton->SetMenuContentWidgetToFocus(SearchableTreeView->GetSearchBox());

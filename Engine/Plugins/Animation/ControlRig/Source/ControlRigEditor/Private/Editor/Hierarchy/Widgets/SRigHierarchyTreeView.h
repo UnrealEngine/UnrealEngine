@@ -24,10 +24,14 @@ public:
 	SLATE_BEGIN_ARGS(SRigHierarchyTreeView)
 		: _AutoScrollEnabled(false)
 		, _PopulateOnConstruct(false)
+		, _ForModalWindow(false)
 	{}
 		SLATE_ARGUMENT(FRigHierarchyTreeDelegates, RigTreeDelegates)
 		SLATE_ARGUMENT(bool, AutoScrollEnabled)
 		SLATE_ARGUMENT(bool, PopulateOnConstruct)
+
+		/** Disables features that don't work in modal windows due to the absence of the game ticker and frame numbers */
+		SLATE_ARGUMENT(bool, ForModalWindow)
 
 	SLATE_END_ARGS()
 
@@ -151,6 +155,9 @@ private:
 
 	/** The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor */
 	FName ViewName;
+
+	/** When true the tree is displayed in a modal window and cannot use FTSTicker anywhere */
+	bool bForModalWindow = false;
 
 	friend class SRigHierarchy;
 };
