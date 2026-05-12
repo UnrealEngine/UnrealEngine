@@ -39,12 +39,8 @@ namespace
 			return nullptr;
 		}
 
-		for (TActorIterator<ACompositeActor> It(InWorld); It; ++It)
-		{
-			return *It;
-		}
-
-		return nullptr;
+		TActorIterator<ACompositeActor> It(InWorld);
+		return It ? *It : nullptr;
 	}
 
 	UWorld* CreateTestWorld(UPackage* InPackage, FName InName)
