@@ -31,9 +31,24 @@ FNetRootObjectAdapter::FNetRootObjectAdapter(const FRootObjectSettings& Settings
 
 void FNetRootObjectAdapter::InitAdapter(UObject* ReplicatedObject)
 {
+	check(ReplicatedObject);
+
+	if (!ReplicatedObject->IsSupportedForNetworking())
+	{
+		ensureMsgf(false, TEXT("Can't replicate %s unless IsSupportedForNetworking is true"), *GetNameSafe(ReplicatedObject));
+		return;
+	}
+
+	if (ReplicatedObject->IsNameStableForNetworking() && !ReplicatedObject->IsFullNameStableForNetworking())
+	{
+		UE_LOGF(LogIris, Error, "RootObject %ls is stable, but not all of it's Outer are stable. This is not supported and the object needs to be forced dynamic to be able to replicate autonomously.", *GetNameSafe(ReplicatedObject));
+
+		ensureMsgf(false, TEXT("Cannot replicate %s because it's stable but not all of it's Outers are stable."), *GetNameSafe(ReplicatedObject));
+		return;
+	}
+
 	WeakReplicatedObject = ReplicatedObject;
 	check(WeakReplicatedObject.IsValid());
-	ensure(ReplicatedObject->IsSupportedForNetworking());
 
 	bIsInitialized = true;
 }
@@ -65,9 +80,9 @@ void FNetRootObjectAdapter::Configure(const FRootObjectSettings& Settings)
 	ExplicitNetFactoryName = Settings.FactoryName;
 }
 
-void FNetRootObjectAdapter::SetAttachedLevel(ULevel* Level)
+void FNetRootObjectAdapter::SetAttachedLevel(ULevel* InLevel, ELevelValidation LevelValidation)
 {
-	TWeakObjectPtr<ULevel> NewWeakLevel(Level);
+	TWeakObjectPtr<ULevel> NewWeakLevel(InLevel);
 
 	// Nothing to do if the level didn't change.
 	if (NewWeakLevel.IsValid() && NewWeakLevel == WeakLevel)
@@ -81,8 +96,21 @@ void FNetRootObjectAdapter::SetAttachedLevel(ULevel* Level)
 		return;
 	}
 
-	WeakLevel = Level;
-	ensureMsgf(Level == nullptr || WeakLevel.IsValid(), TEXT("Cannot attach to an invalid level"));
+#if DO_ENSURE
+	if (LevelValidation == ELevelValidation::All)
+	{
+		if (WeakReplicatedObject.IsValid())
+		{
+			ULevel* RepObjectLevel = FindLevelForObject(WeakReplicatedObject.Get());
+
+			ensureMsgf(RepObjectLevel == nullptr || RepObjectLevel == InLevel, TEXT("RootObjectAdapter for %s is using level: %s but the object has level: %s as an outer. If that is intentional pass 'IgnoreObjectOuter' to disable this warning."),
+				*GetNameSafe(WeakReplicatedObject.Get()), *GetNameSafe(InLevel->OwningWorld), *GetNameSafe(RepObjectLevel->OwningWorld));
+		}
+	}
+#endif 
+
+	WeakLevel = InLevel;
+	ensureMsgf(InLevel == nullptr || WeakLevel.IsValid(), TEXT("Cannot attach to an invalid level"));
 }
 
 FName FNetRootObjectAdapter::GetNetFactoryName() const
@@ -99,7 +127,81 @@ void FNetRootObjectAdapter::SetNetFactoryName(FName InFactoryName)
 	}
 }
 
-void FNetRootObjectAdapter::StartReplication(ULevel* Level)
+bool FNetRootObjectAdapter::ValidateRootObject()
+{
+	if (!bIsInitialized)
+	{
+		ensureMsgf(false, TEXT("FNetRootObjectAdapter must be initialized before starting replication"));
+		return false;
+	}
+
+	UObject* ReplicatedObject = WeakReplicatedObject.Get();
+	if (!ReplicatedObject)
+	{
+		ensureMsgf(false, TEXT("FNetRootObjectAdapter cannot start replication without a valid object"));
+		return false;
+	}
+
+	// Validate the attached level
+	{
+		ULevel* AttachedLevel = WeakLevel.Get();
+
+		// No levels set yet, find one by asking the object
+		if (AttachedLevel == nullptr)
+		{
+			ULevel* RepObjectLevel = FindLevelForObject(ReplicatedObject);
+
+			if (!RepObjectLevel)
+			{
+				ensureMsgf(false, TEXT("FNetRootObjectAdapter needs a ULevel to replicate object: %s"), *GetNameSafe(ReplicatedObject));
+				return false;
+			}
+
+			SetAttachedLevel(RepObjectLevel, ELevelValidation::IgnoreObjectOuter);
+		}
+	}
+
+	ULevel* Level = WeakLevel.Get();
+	if (!Level)
+	{
+		return false;
+	}
+
+	UWorld* World = Level->GetWorld();
+	if (!World)
+	{
+		ensureMsgf(World, TEXT("Level: %s does not have an owning world"), *GetNameSafe(Level));
+		return false;
+	}
+	
+	if (World->bIsTearingDown)
+	{
+		UE_LOGF(LogIris, Warning, "%s The world of %ls is being torn down.", __FUNCTION__, *GetNameSafe(ReplicatedObject));
+		return false;
+	}
+
+	return true;
+}
+
+ULevel* FNetRootObjectAdapter::FindLevelForObject(UObject* InObject) const
+{
+	if (!InObject)
+	{
+		return nullptr;
+	}
+
+	// Start by asking the object its world
+	UWorld* World = InObject->GetWorld();
+	if (World && World->PersistentLevel)
+	{
+		return World->PersistentLevel;
+	}
+	
+	// Fallback to directly polling its Outer's
+	return InObject->GetTypedOuter<ULevel>();
+}
+
+void FNetRootObjectAdapter::StartReplication(ULevel* InLevel)
 {
 	if (bIsReplicating)
 	{
@@ -107,43 +209,25 @@ void FNetRootObjectAdapter::StartReplication(ULevel* Level)
 		return;
 	}
 
-	if (!bIsInitialized)
+	if (InLevel)
 	{
-		ensureMsgf(bIsInitialized, TEXT("FNetRootObjectAdapter must be initialized before starting replication"));
+		SetAttachedLevel(InLevel);
+	}
+
+	// Make sure the object can be replicated
+	const bool bValidForReplication = ValidateRootObject();
+	
+	if (!bValidForReplication)
+	{
 		return;
 	}
 
 	UObject* ReplicatedObject = WeakReplicatedObject.Get();
-	if (!ReplicatedObject)
-	{
-		ensureMsgf(WeakReplicatedObject.IsValid(), TEXT("FNetRootObjectAdapter cannot start replication without a valid object"));
-		return;
-	}
-
-	// If no level was passed in, see if one was already attached to the object
-	if (Level == nullptr)
-	{
-		Level = WeakLevel.Get();
-	}
-
-	if (!IsValid(Level))
-	{
-		ensureMsgf(Level, TEXT("Adapter for %s needs a level to StartReplication. Pass a valid level or associate one early via SetAttachedLevel"), *GetNameSafe(ReplicatedObject));
-		return;
-	}
-
+	check(ReplicatedObject);
+	ULevel* Level = WeakLevel.Get();
+	check(Level);
 	UWorld* World = Level->GetWorld();
-	if (!World)
-	{
-		ensureMsgf(World, TEXT("Level: %s does not have an owning world"), *GetNameSafe(Level));
-		return;
-	}
-	
-	if (World->bIsTearingDown)
-	{
-		UE_LOGF(LogIris, Warning, "%s Cannot start replication for: %ls. The world is being torn down.", __FUNCTION__, *GetNameSafe(ReplicatedObject));
-		return;
-	}
+	check(World);
 
 	UE_LOGF(LogIris, Verbose, "%s for: %ls (level: %ls)", __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(Level));
 
@@ -152,16 +236,6 @@ void FNetRootObjectAdapter::StartReplication(ULevel* Level)
 	{
 		ensureMsgf(false, TEXT("NetRootObjectAdapter is only compatible with the Iris replication system."));
 		return;
-	}
-
-	// Attach the level to the root object if that wasn't done already
-	if (WeakLevel.IsExplicitlyNull())
-	{
-		SetAttachedLevel(Level);
-	}
-	else
-	{
-		ensureMsgf(WeakLevel == Level, TEXT("StartReplication for %s called with level: %s. But he was already associated to level: %s"), *GetNameSafe(WeakReplicatedObject.Get()), *GetNameSafe(Level), *GetNameSafe(WeakLevel.Get()));
 	}
 
 	const FName NetFactoryName = GetNetFactoryName();
@@ -262,13 +336,6 @@ void FNetRootObjectAdapter::RelevantWith(const UObject* OtherReplicatedObject)
 		return;
 	}
 
-	ULevel* Level = WeakLevel.Get();
-	if (!Level)
-	{
-		ensureMsgf(Level, TEXT("RootObjectAdapter cannot replicate without a valid level associated to it: %s."), *GetNameSafe(WeakReplicatedObject.Get()));
-		return;
-	}
-
 	UObject* MyReplicatedObject = WeakReplicatedObject.Get();
 	if (!MyReplicatedObject)
 	{
@@ -282,10 +349,21 @@ void FNetRootObjectAdapter::RelevantWith(const UObject* OtherReplicatedObject)
 		return;
 	}
 
-	UE_LOGF(LogIris, Verbose, "%s for: %ls | Attached to %ls | (level: %ls)", __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject), *GetNameSafe(Level));
+	const bool bValidForReplication = ValidateRootObject();
+	
+	if (!bValidForReplication)
+	{
+		return;
+	}
 
+	ULevel* Level = WeakLevel.Get();
+	check(Level);
 	UWorld* World = Level->GetWorld();
 	check(World);
+	
+	UE_LOGF(LogIris, Verbose, "%s for: %ls | Attached to %ls | (level: %ls)", __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject), *GetNameSafe(Level));
+
+
 
 	FReplicationSystemUtil::ForEachServerBridge(World, [&](UEngineReplicationBridge* Bridge)
 	{
