@@ -2178,7 +2178,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (isModule)
 				{
-					builder.Append($"{classObj.SourceName}::");
+					builder.Append($"{classObj.Namespace.FullSourceName}");
 				}
 				else
 				{
@@ -3404,7 +3404,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Export the call to the C++ version
 			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic))
 			{
-				builder.Append($"{classObj.SourceName}::{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
+				if (classObj.ClassType == UhtClassType.VModule)
+				{
+					builder.Append($"{classObj.Namespace.FullSourceName}{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
+				}
+				else
+				{
+					builder.Append($"{classObj.SourceName}::{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
+				}
 			}
 			else if (function.Outer is UhtPartial partial)
 			{

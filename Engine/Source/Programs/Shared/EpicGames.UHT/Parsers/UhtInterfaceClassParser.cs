@@ -91,15 +91,8 @@ namespace EpicGames.UHT.Parsers
 					UhtEngineNameParts nameParts = UhtUtilities.GetEngineNameParts(classObj.SourceName);
 					classObj.EngineName = nameParts.EngineName.ToString();
 
-					if (apiMacroToken)
-					{
-						classObj.ClassFlags |= EClassFlags.RequiredAPI;
-					}
-
-					specifiers.ParseDeferred();
-
-					// Interfaces that aren't verse interfaces must start with a valid prefix
-					if (!classObj.IsVerseField && nameParts.Prefix != "U")
+					// Interfaces must start with a valid prefix
+					if (nameParts.Prefix != "U")
 					{
 						topScope.TokenReader.LogError($"Interface name '{classObj.SourceName}' is invalid, the first class should be identified as 'U{nameParts.EngineName}'");
 					}
@@ -109,6 +102,13 @@ namespace EpicGames.UHT.Parsers
 					{
 						topScope.TokenReader.LogError($"When compiling class definition for '{classObj.SourceName}', attempting to strip prefix results in an empty name. Did you leave off a prefix?");
 					}
+
+					if (apiMacroToken)
+					{
+						classObj.ClassFlags |= EClassFlags.RequiredAPI;
+					}
+
+					specifiers.ParseDeferred();
 
 					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
 					classObj.DefineScope |= compilerDirective.GetDefaultDefineScopes();

@@ -3,7 +3,6 @@
 
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
-#include "Misc/Optional.h"
 
 namespace Verse
 {
@@ -22,13 +21,10 @@ enum class EAttributeValueType
 class CAttributeValue
 {
 public:
-	COREUOBJECT_API CAttributeValue(EAttributeValueType InType);
-
-	virtual ~CAttributeValue() = default;
-
-	virtual FString GetName() const;
-
-	virtual TOptional<FString> ToString() const = 0;
+	CAttributeValue(EAttributeValueType InType)
+		: Type(InType)
+	{
+	}
 
 	EAttributeValueType Type;
 };
@@ -36,9 +32,11 @@ public:
 class CAttributeLogicValue : public CAttributeValue
 {
 public:
-	COREUOBJECT_API CAttributeLogicValue(bool InValue);
-
-	virtual TOptional<FString> ToString() const override;
+	CAttributeLogicValue(bool InValue)
+		: CAttributeValue(EAttributeValueType::Logic)
+		, Value(InValue)
+	{
+	}
 
 	bool Value;
 };
@@ -46,9 +44,11 @@ public:
 class CAttributeIntValue : public CAttributeValue
 {
 public:
-	COREUOBJECT_API CAttributeIntValue(int64 InValue);
-
-	virtual TOptional<FString> ToString() const override;
+	CAttributeIntValue(int64 InValue)
+		: CAttributeValue(EAttributeValueType::Int)
+		, Value(InValue)
+	{
+	}
 
 	int64 Value;
 };
@@ -56,9 +56,11 @@ public:
 class CAttributeFloatValue : public CAttributeValue
 {
 public:
-	COREUOBJECT_API CAttributeFloatValue(double InValue);
-
-	virtual TOptional<FString> ToString() const override;
+	CAttributeFloatValue(double InValue)
+		: CAttributeValue(EAttributeValueType::Float)
+		, Value(InValue)
+	{
+	}
 
 	double Value;
 };
@@ -66,11 +68,10 @@ public:
 class CAttributeTypeValue : public CAttributeValue
 {
 public:
-	COREUOBJECT_API CAttributeTypeValue();
-
-	virtual FString GetName() const override;
-
-	virtual TOptional<FString> ToString() const override;
+	CAttributeTypeValue()
+		: CAttributeValue(EAttributeValueType::Type)
+	{
+	}
 
 	FString TypeName;
 	FString FullTypeName;
@@ -82,11 +83,10 @@ using CAttributeValueMap = TMap<FName, TSharedPtr<CAttributeValue>>;
 class CAttributeClassValue : public CAttributeValue
 {
 public:
-	COREUOBJECT_API CAttributeClassValue();
-
-	virtual FString GetName() const override;
-
-	virtual TOptional<FString> ToString() const override;
+	CAttributeClassValue()
+		: CAttributeValue(EAttributeValueType::Class)
+	{
+	}
 
 	TSharedPtr<CAttributeTypeValue> ClassType;
 	CAttributeValueMap Value;
@@ -95,9 +95,10 @@ public:
 class CAttributeArrayValue : public CAttributeValue
 {
 public:
-	COREUOBJECT_API CAttributeArrayValue();
-
-	virtual TOptional<FString> ToString() const override;
+	CAttributeArrayValue()
+		: CAttributeValue(EAttributeValueType::Array)
+	{
+	}
 
 	TArray<TSharedPtr<CAttributeValue>> Value;
 };
@@ -105,9 +106,11 @@ public:
 class CAttributeStringValue : public CAttributeValue
 {
 public:
-	COREUOBJECT_API CAttributeStringValue(FString InValue);
-
-	virtual TOptional<FString> ToString() const override;
+	CAttributeStringValue(FString InValue)
+		: CAttributeValue(EAttributeValueType::String)
+		, Value(InValue)
+	{
+	}
 
 	FString Value;
 };
