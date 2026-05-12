@@ -12,7 +12,11 @@
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanSDKSettings.h"
+#include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "SceneManagement.h"
@@ -24,6 +28,118 @@
 #include "Dialogs/Dialogs.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+
+namespace UE::MetaHuman::Private
+{
+	/**
+	 * Returns the names of override materials whose parent (walking the parent chain) is not one of
+	 * the default MetaHuman base materials returned by FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance
+	 * or GetBodyPreviewMaterialInstance.
+	 */
+	static TArray<FString> GetNonMetaHumanOverrideMaterialNames(const UMetaHumanCharacter& InCharacter)
+	{
+		TArray<FString> NonMHMaterialNames;
+
+		const FMetaHumanCharacterTextureMaterialOverrides& Overrides = InCharacter.SkinSettings.TextureMaterialOverrides;
+		if (!Overrides.bEnableMaterialOverrides)
+		{
+			return NonMHMaterialNames;
+		}
+
+		constexpr bool bWithVTSupport = false;
+
+		TSet<const UMaterialInterface*> ValidParents;
+
+		auto AddParentOf = [&ValidParents](const UMaterialInstance* InMI)
+		{
+			if (InMI && InMI->Parent)
+			{
+				ValidParents.Add(InMI->Parent);
+			}
+		};
+
+		auto CollectFromHead = [&AddParentOf](EMetaHumanCharacterSkinPreviewMaterial InType)
+		{
+			const FMetaHumanCharacterFaceMaterialSet HeadSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(InType, bWithVTSupport);
+			HeadSet.ForEachSkinMaterial<UMaterialInstance>(
+				[&AddParentOf](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstance* InMaterial)
+				{
+					AddParentOf(InMaterial);
+				});
+			AddParentOf(HeadSet.EyeLeft);
+			AddParentOf(HeadSet.EyeRight);
+			AddParentOf(HeadSet.EyeShell);
+			AddParentOf(HeadSet.LacrimalFluid);
+			AddParentOf(HeadSet.Teeth);
+			AddParentOf(HeadSet.Eyelashes);
+			AddParentOf(HeadSet.EyelashesHiLods);
+		};
+
+		const EMetaHumanCharacterSkinPreviewMaterial PreviewTypes[] =
+		{
+			EMetaHumanCharacterSkinPreviewMaterial::Default,
+			EMetaHumanCharacterSkinPreviewMaterial::Editable,
+			EMetaHumanCharacterSkinPreviewMaterial::Clay,
+			EMetaHumanCharacterSkinPreviewMaterial::Gray,
+		};
+
+		for (EMetaHumanCharacterSkinPreviewMaterial PreviewType : PreviewTypes)
+		{
+			CollectFromHead(PreviewType);
+			AddParentOf(FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(PreviewType, bWithVTSupport));
+		}
+
+		auto IsParentedToMHMaterial = [&ValidParents](const UMaterialInstance* InMIC) -> bool
+		{
+			const UMaterialInterface* Cur = InMIC ? InMIC->Parent : nullptr;
+			while (Cur)
+			{
+				if (ValidParents.Contains(Cur))
+				{
+					return true;
+				}
+				if (const UMaterialInstance* AsMI = Cast<UMaterialInstance>(Cur))
+				{
+					Cur = AsMI->Parent;
+				}
+				else
+				{
+					break;
+				}
+			}
+			return false;
+		};
+
+		auto CheckOverride = [&IsParentedToMHMaterial, &NonMHMaterialNames](const TSoftObjectPtr<UMaterialInstanceConstant>& InSoftRef)
+		{
+			if (InSoftRef.IsNull())
+			{
+				return;
+			}
+			UMaterialInstanceConstant* MIC = InSoftRef.LoadSynchronous();
+			if (!MIC)
+			{
+				return;
+			}
+			if (!IsParentedToMHMaterial(MIC))
+			{
+				NonMHMaterialNames.Add(MIC->GetName());
+			}
+		};
+
+		for (const TPair<EMetaHumanCharacterSkinMaterialSlot, TSoftObjectPtr<UMaterialInstanceConstant>>& Pair : Overrides.MaterialOverrides.Skin)
+		{
+			CheckOverride(Pair.Value);
+		}
+		for (const TPair<EMetaHumanCharacterTeethAndEyesSlot, TSoftObjectPtr<UMaterialInstanceConstant>>& Pair : Overrides.MaterialOverrides.TeethAndEyes)
+		{
+			CheckOverride(Pair.Value);
+		}
+		CheckOverride(Overrides.MaterialOverrides.Body);
+
+		return NonMHMaterialNames;
+	}
+}
 
 class FPipelineToolCommandChange : public FToolCommandChange
 {
@@ -341,6 +457,25 @@ void UMetaHumanCharacterEditorPipelineTool::UpdateToolMessage()
 				if (Settings && Settings->ShouldUseVirtualTextures())
 				{
 					Message = LOCTEXT("PipelineToolVirtualTexturesInfo", "The assembled MetaHuman will use materials with Virtual Textures. This can be disabled in the project settings.");
+				}
+
+				// When override materials are enabled, warn if any of them are not parented (directly or
+				// transitively) to one of the official MetaHuman base materials. Baking will still proceed.
+				if (const UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
+				{
+					const TArray<FString> NonMHMaterialNames = UE::MetaHuman::Private::GetNonMetaHumanOverrideMaterialNames(*Character);
+					if (!NonMHMaterialNames.IsEmpty())
+					{
+						const FText OverrideWarning = FText::Format(
+							LOCTEXT("PipelineToolNonMetaHumanOverrideMaterials",
+									"The following override materials are not based on the default MetaHuman materials: {0}.\n"
+									"Baking will still happen, but it may incur in unexpected results."),
+							FText::FromString(FString::Join(NonMHMaterialNames, TEXT(", "))));
+
+						Message = Message.IsEmpty()
+							? OverrideWarning
+							: FText::Format(LOCTEXT("PipelineToolMessageWithOverrideWarning", "{0}\n\n{1}"), Message, OverrideWarning);
+					}
 				}
 			}
 			else
