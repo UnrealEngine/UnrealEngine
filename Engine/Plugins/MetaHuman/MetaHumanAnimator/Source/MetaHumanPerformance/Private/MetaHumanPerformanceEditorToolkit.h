@@ -31,6 +31,7 @@ public:
 	virtual ~FMetaHumanPerformanceEditorToolkit();
 
 	//~Begin FMetaHumanToolkitBase interface
+	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
 	virtual FName GetToolkitFName() const override;
 	virtual FText GetBaseToolkitName() const override;
 	virtual FText GetToolkitToolTipText() const override;
