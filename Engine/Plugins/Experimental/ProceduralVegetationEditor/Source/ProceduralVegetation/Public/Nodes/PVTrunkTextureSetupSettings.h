@@ -2,22 +2,22 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Params/PVTextureSetupParams.h"
+#include "Params/PVTrunkTextureSetupParams.h"
 #include "Nodes/PVBaseSettings.h"
-#include "PVTextureSetupSettings.generated.h"
+#include "PVTrunkTextureSetupSettings.generated.h"
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVTextureSetupSettings : public UPVBaseSettings
+class UPVTrunkTextureSetupSettings : public UPVBaseSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPVTextureSetupSettings();
+	UPVTrunkTextureSetupSettings();
 
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("TextureSetup")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVTextureSetupSettings", "NodeTitle", "Texture Setup"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVTextureSetupSettings", "NodeTooltip", "Create Trim Sheet textures and also output the trim sheet UV details"); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("TrunkTextureSetup")); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PVTrunkTextureSetupSettings", "NodeTitle", "Trunk Texture Setup"); }
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVTrunkTextureSetupSettings", "NodeTooltip", "Create Trim Sheet textures and also output the trim sheet UV details"); }
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetCategoryOverride() const override;
 
@@ -38,11 +38,11 @@ public:
 	UFUNCTION(Category=NoCategory)
 	PROCEDURALVEGETATION_API void BakeTextures();
 	
-	UPROPERTY(EditAnywhere, Category=TextureSetup, meta=(RelativeToGameDir, ShowOnlyInnerProperties))
-	FPVTextureSetupParams TextureSetupParams;
+	UPROPERTY(EditAnywhere, Category=TrunkTextureSetup, meta=(RelativeToGameDir, ShowOnlyInnerProperties))
+	FPVTrunkTextureSetupParams TrunkTextureSetupParams;
 
 	UPROPERTY()
-	FPVTextureSetupInfo TextureSetupInfo;
+	FPVTrunkTextureSetupInfo TrunkTextureSetupInfo;
 
 	UPROPERTY()
 	FString BakingErrors;
@@ -52,7 +52,7 @@ private:
 	bool bTexturesBaked = false;
 };
 
-class FPVTextureSetupElement : public FPVBaseElement
+class FPVTrunkTextureSetupElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;

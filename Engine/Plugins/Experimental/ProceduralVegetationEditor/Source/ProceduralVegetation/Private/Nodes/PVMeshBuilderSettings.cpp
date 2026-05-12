@@ -7,7 +7,7 @@
 #include "DataTypes/PVGrowthData.h"
 #include "DataTypes/PVMeshData.h"
 #include "Data/PCGBasePointData.h"
-#include "DataTypes/PVTextureSetupData.h"
+#include "DataTypes/PVTrunkTextureSetupData.h"
 #include "DataTypes/PVPlantProfileData.h"
 #include "DataTypes/PVMeshBuilderSettingsData.h"
 #include "PCGNode.h"
@@ -17,7 +17,7 @@
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVAnalyticsHelper.h"
 #include "Implementations/PVMeshBuilder.h"
-#include "Implementations/PVTextureSetup.h"
+#include "Implementations/PVTrunkTextureSetup.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
@@ -205,10 +205,10 @@ TArray<FPCGPinProperties> UPVMeshBuilderSettings::InputPinProperties() const
 	ProfilePin.SetAdvancedPin();
 	ProfilePin.bAllowMultipleData = false;
 
-	FPCGPinProperties& PinTextureSetup = Properties.Emplace_GetRef(TEXT("Texture Setup"), FPCGDataTypeIdentifier{ FPVDataTypeInfoTextureSetup::AsId()});
-	PinTextureSetup.SetAllowMultipleConnections(false);
-	PinTextureSetup.SetOverrideOrUserParamPin();
-	PinTextureSetup.bAllowMultipleData = false;
+	FPCGPinProperties& PinTrunkTextureSetup = Properties.Emplace_GetRef(TEXT("Trunk Texture Setup"), FPCGDataTypeIdentifier{ FPVDataTypeInfoTrunkTextureSetup::AsId()});
+	PinTrunkTextureSetup.SetAllowMultipleConnections(false);
+	PinTrunkTextureSetup.SetOverrideOrUserParamPin();
+	PinTrunkTextureSetup.bAllowMultipleData = false;
 
 	FPCGPinProperties& SkeletonShapingSettingsPin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderSkeletonShapingInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoMeshBuilderSkeletonShaping::AsId() });
 	SkeletonShapingSettingsPin.SetAllowMultipleConnections(false);
@@ -263,7 +263,7 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 	const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
-	const TArray<FPCGTaggedData>& InputTextureSetups = InContext->InputData.GetInputsByPin(TEXT("Texture Setup"));
+	const TArray<FPCGTaggedData>& InputTrunkTextureSetups = InContext->InputData.GetInputsByPin(TEXT("Trunk Texture Setup"));
 
 	if (!Inputs.IsEmpty())
 	{
@@ -272,7 +272,7 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			const FManagedArrayCollection& SkeletonCollection = InputData->GetCollection();
 
 			// Build a local copy of the mesh params so we can patch per-entry
-			// bDeriveFromTextureSetup overrides without mutating the settings asset.
+			// bDeriveFromTrunkTextureSetup overrides without mutating the settings asset.
 			FPVMeshBuilderParams ResolvedParams = Settings->MesherSettings;
 
 			for (const FPCGTaggedData& TD : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderMeshDetailsInputLabel))
@@ -327,36 +327,36 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 			}
 
-			const UPVTextureSetupData* TextureSetup = nullptr;
-			if (InputTextureSetups.IsValidIndex(0))
+			const UPVTrunkTextureSetupData* TrunkTextureSetup = nullptr;
+			if (InputTrunkTextureSetups.IsValidIndex(0))
 			{
-				TextureSetup = Cast<UPVTextureSetupData>(InputTextureSetups[0].Data);
+				TrunkTextureSetup = Cast<UPVTrunkTextureSetupData>(InputTrunkTextureSetups[0].Data);
 			}
 
-			// For each MaterialSetup entry marked bDeriveFromTextureSetup, resolve Material
-			// and URange from the Texture Setup pin matched by generation index.
+			// For each MaterialSetup entry marked bDeriveFromTrunkTextureSetup, resolve Material
+			// and URange from the Trunk Texture Setup pin matched by generation index.
 			// If no matching entry exists (pin not connected or index out of range), the
 			// Material is set to null and URange resets to the full default (0, 1).
 			const TArray<FPVGenerationUVRange>* GenUVs =
-				TextureSetup ? &TextureSetup->TextureSetupInfo.GenerationUVs : nullptr;
+				TrunkTextureSetup ? &TrunkTextureSetup->TrunkTextureSetupInfo.GenerationUVs : nullptr;
 			for (int32 i = 0; i < ResolvedParams.MaterialDetails.MaterialSetups.Num(); ++i)
 			{
 				FTrunkGenerationMaterialSetup& Entry = ResolvedParams.MaterialDetails.MaterialSetups[i];
-				if (!Entry.bDeriveFromTextureSetup)
+				if (!Entry.bDeriveFromTrunkTextureSetup)
 					continue;
 
 				if (GenUVs && GenUVs->IsValidIndex(i))
 				{
-					// Only override Material if the TextureSetup provides a valid one.
-					if (TextureSetup->TextureSetupInfo.Material)
+					// Only override Material if the TrunkTextureSetup provides a valid one.
+					if (TrunkTextureSetup->TrunkTextureSetupInfo.Material)
 					{
-						Entry.Material = TextureSetup->TextureSetupInfo.Material;
+						Entry.Material = TrunkTextureSetup->TrunkTextureSetupInfo.Material;
 					}
 					Entry.URange = FFloatRange((*GenUVs)[i].OffsetXStart, (*GenUVs)[i].OffsetXEnd);
 				}
 				else
 				{
-					// No matching TextureSetup generation: set Material null,
+					// No matching TrunkTextureSetup generation: set Material null,
 					// reset X Range to the full default so nothing unexpected is applied.
 					Entry.URange = FFloatRange(0.f, 1.f);
 					Entry.Material = nullptr;

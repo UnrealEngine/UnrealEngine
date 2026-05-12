@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DataTypes/PVTextureSetupData.h"
+#include "DataTypes/PVTrunkTextureSetupData.h"
 #include "Serialization/ArchiveCrc32.h"
 
-bool FPVTextureSetupInfo::IsOverflowing() const
+bool FPVTrunkTextureSetupInfo::IsOverflowing() const
 {
 	for (auto Generation : GenerationUVs)
 	{
@@ -16,9 +16,9 @@ bool FPVTextureSetupInfo::IsOverflowing() const
 	return false;
 }
 
-PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoTextureSetup, UPVTextureSetupData);
+PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoTrunkTextureSetup, UPVTrunkTextureSetupData);
 
-void UPVTextureSetupData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
+void UPVTrunkTextureSetupData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 {
 	Super::AddToCrc(Ar, bFullDataCrc);
 		
@@ -26,7 +26,7 @@ void UPVTextureSetupData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	{
 		FString ClassName = StaticClass()->GetPathName();
 		Ar << ClassName;
-		Ar << TextureSetupInfo;
+		Ar << TrunkTextureSetupInfo;
 	}
 	else
 	{

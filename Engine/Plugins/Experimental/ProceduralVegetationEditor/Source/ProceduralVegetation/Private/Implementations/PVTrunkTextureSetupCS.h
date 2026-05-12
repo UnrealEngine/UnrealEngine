@@ -6,10 +6,10 @@
 #include "GlobalShader.h"
 #include "ShaderParameterStruct.h"
 
-class FPVTextureSetupDilationCS : public FGlobalShader
+class FPVTrunkTextureSetupDilationCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FPVTextureSetupDilationCS);
-	SHADER_USE_PARAMETER_STRUCT(FPVTextureSetupDilationCS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FPVTrunkTextureSetupDilationCS);
+	SHADER_USE_PARAMETER_STRUCT(FPVTrunkTextureSetupDilationCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 	SHADER_PARAMETER(float, OffsetX)
@@ -23,10 +23,10 @@ class FPVTextureSetupDilationCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-class FPVTextureSetupScaleCS : public FGlobalShader
+class FPVTrunkTextureSetupScaleCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FPVTextureSetupScaleCS);
-	SHADER_USE_PARAMETER_STRUCT(FPVTextureSetupScaleCS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FPVTrunkTextureSetupScaleCS);
+	SHADER_USE_PARAMETER_STRUCT(FPVTrunkTextureSetupScaleCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 	SHADER_PARAMETER(float, OffsetX)

@@ -5,9 +5,9 @@
 #include "DetailLayoutBuilder.h"
 #include "IDetailCustomization.h"
 #include "IDetailPropertyRow.h"
-#include "Nodes/PVTextureSetupSettings.h"
+#include "Nodes/PVTrunkTextureSetupSettings.h"
 
-class FPVTextureSetupSettingsCustomization : public IDetailCustomization
+class FPVTrunkTextureSetupSettingsCustomization : public IDetailCustomization
 {
 public:
 	static TSharedRef<IDetailCustomization> MakeInstance();
@@ -19,5 +19,5 @@ private:
 	FReply OnBakeTexturesClicked();
 
 private:
-	TArray<TWeakObjectPtr<UPVTextureSetupSettings>> SelectedSettings;
+	TArray<TWeakObjectPtr<UPVTrunkTextureSetupSettings>> SelectedSettings;
 };

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Params/PVTextureSetupParams.h"
+#include "Params/PVTrunkTextureSetupParams.h"
 
 #include "ImageUtils.h"
 #include "HAL/PlatformFileManager.h"
@@ -123,7 +123,7 @@ bool FPVTextureGenerationParams::IsWidthRatioSame() const
 	return true;
 }
 
-void FPVTextureSetupParams::LoadGenerationChannelTexture(int GenerationIndex, int ChannelIndex)
+void FPVTrunkTextureSetupParams::LoadGenerationChannelTexture(int GenerationIndex, int ChannelIndex)
 {
 	if (Generations.IsValidIndex(GenerationIndex))
 	{
@@ -132,12 +132,12 @@ void FPVTextureSetupParams::LoadGenerationChannelTexture(int GenerationIndex, in
 	}
 }
 
-float FPVTextureSetupParams::GetWidthRatio(FPVTextureGenerationParams Generation) const
+float FPVTrunkTextureSetupParams::GetWidthRatio(FPVTextureGenerationParams Generation) const
 {
 	return Generation.GetWidthRatio();
 }
 
-bool FPVTextureSetupParams::IsWidthRatioSame(FPVTextureGenerationParams Generation) const
+bool FPVTrunkTextureSetupParams::IsWidthRatioSame(FPVTextureGenerationParams Generation) const
 {
 	return Generation.IsWidthRatioSame();
 }

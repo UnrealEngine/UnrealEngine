@@ -1,28 +1,28 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
  
-#include "Nodes/PVTextureSetupSettings.h"
+#include "Nodes/PVTrunkTextureSetupSettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Texture.h"
-#include "Implementations/PVTextureSetup.h"
+#include "Implementations/PVTrunkTextureSetup.h"
 #include "Misc/Paths.h"
 #include "PVCommon.h"
 
 class UTexture2D;
 
-UPVTextureSetupSettings::UPVTextureSetupSettings()
+UPVTrunkTextureSetupSettings::UPVTrunkTextureSetupSettings()
 {
-	TextureSetupParams.BakeTextureFolder.Path = "/Game/ProceduralVegetation";
+	TrunkTextureSetupParams.BakeTextureFolder.Path = "/Game/ProceduralVegetation";
 }
 
 #if WITH_EDITOR
-FLinearColor UPVTextureSetupSettings::GetNodeTitleColor() const
+FLinearColor UPVTrunkTextureSetupSettings::GetNodeTitleColor() const
 {
 	return PV::NodeColors::InputOutput;
 }
 
-FText UPVTextureSetupSettings::GetCategoryOverride() const
+FText UPVTrunkTextureSetupSettings::GetCategoryOverride() const
 {
 	return PV::Categories::InputOutput;
 }
@@ -35,8 +35,8 @@ FText UPVTextureSetupSettings::GetCategoryOverride() const
 // calls SetupMaterial — which would leave the material referencing those transient objects
 // after a load or undo.  When baked, we snapshot the serialised UTexture2D refs first,
 // let CreateTrimSheetTexture run, then restore the baked assets and call SetupMaterial again.
-static void RebuildTrimSheetPreservingBakedTextures(FPVTextureSetupParams& Params,
-                                                    FPVTextureSetupInfo& Info,
+static void RebuildTrimSheetPreservingBakedTextures(FPVTrunkTextureSetupParams& Params,
+                                                    FPVTrunkTextureSetupInfo& Info,
                                                     const bool bBaked)
 {
 	TMap<FString, TObjectPtr<UTexture>> BakedChannels;
@@ -45,7 +45,7 @@ static void RebuildTrimSheetPreservingBakedTextures(FPVTextureSetupParams& Param
 		BakedChannels = Info.Channels;
 	}
 
-	FPVTextureSetupImplementation::CreateTrimSheetTexture(Params, Info);
+	FPVTrunkTextureSetupImplementation::CreateTrimSheetTexture(Params, Info);
 
 	if (bBaked && !BakedChannels.IsEmpty())
 	{
@@ -56,11 +56,11 @@ static void RebuildTrimSheetPreservingBakedTextures(FPVTextureSetupParams& Param
 				Info.Channels.Add(Pair.Key, Pair.Value);
 			}
 		}
-		FPVTextureSetupImplementation::SetupMaterial(Params.Material, Info);
+		FPVTrunkTextureSetupImplementation::SetupMaterial(Params.Material, Info);
 	}
 }
 
-void UPVTextureSetupSettings::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
+void UPVTrunkTextureSetupSettings::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 	
@@ -73,10 +73,10 @@ void UPVTextureSetupSettings::PostEditChangeChainProperty(struct FPropertyChange
 	
 	if (Node && Node->GetValue()->GetName() == GET_MEMBER_NAME_CHECKED(FPVTextureChannelParams, TextureFilePath))
 	{
-		int GenerationIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FPVTextureSetupParams, Generations).ToString());
+		int GenerationIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FPVTrunkTextureSetupParams, Generations).ToString());
 		int ChannelIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FPVTextureGenerationParams, Channels).ToString());
 
-		TextureSetupParams.LoadGenerationChannelTexture(GenerationIndex, ChannelIndex);
+		TrunkTextureSetupParams.LoadGenerationChannelTexture(GenerationIndex, ChannelIndex);
 	}
 
 	const EPropertyChangeType::Type ChangeType = PropertyChangedEvent.ChangeType;
@@ -93,18 +93,18 @@ void UPVTextureSetupSettings::PostEditChangeChainProperty(struct FPropertyChange
 		const FName PrevNodeName = (PrevNode && PrevNode->GetValue()) ? FName(PrevNode->GetValue()->GetName()) : NAME_None;
 
 		const bool bBakeStatePreserved =
-			ChangedPropName == GET_MEMBER_NAME_CHECKED(FPVTextureSetupParams, Mode)            ||
-			ChangedPropName == GET_MEMBER_NAME_CHECKED(FPVTextureSetupParams, Material)        ||
-			ChangedPropName == GET_MEMBER_NAME_CHECKED(FPVTextureSetupParams, AssetNamePrefix) ||
-			PrevNodeName    == GET_MEMBER_NAME_CHECKED(FPVTextureSetupParams, BakeTextureFolder);
+			ChangedPropName == GET_MEMBER_NAME_CHECKED(FPVTrunkTextureSetupParams, Mode)            ||
+			ChangedPropName == GET_MEMBER_NAME_CHECKED(FPVTrunkTextureSetupParams, Material)        ||
+			ChangedPropName == GET_MEMBER_NAME_CHECKED(FPVTrunkTextureSetupParams, AssetNamePrefix) ||
+			PrevNodeName    == GET_MEMBER_NAME_CHECKED(FPVTrunkTextureSetupParams, BakeTextureFolder);
 
 		if (!bBakeStatePreserved)
 		{
-			FPVTextureSetupImplementation::CreateTrimSheetTexture(TextureSetupParams, TextureSetupInfo);
+			FPVTrunkTextureSetupImplementation::CreateTrimSheetTexture(TrunkTextureSetupParams, TrunkTextureSetupInfo);
 			bTexturesBaked = false;
 			BakingErrors.Empty();
 		}
-		else if (ChangedPropName == GET_MEMBER_NAME_CHECKED(FPVTextureSetupParams, Material))
+		else if (ChangedPropName == GET_MEMBER_NAME_CHECKED(FPVTrunkTextureSetupParams, Material))
 		{
 			// A new material was assigned — apply the current channels to it.
 			// When baked, use RebuildTrimSheetPreservingBakedTextures (same as PostLoad/PostEditUndo)
@@ -113,11 +113,11 @@ void UPVTextureSetupSettings::PostEditChangeChainProperty(struct FPropertyChange
 			// When not yet baked, just wire the current render-target channels into the material.
 			if (bTexturesBaked)
 			{
-				RebuildTrimSheetPreservingBakedTextures(TextureSetupParams, TextureSetupInfo, true);
+				RebuildTrimSheetPreservingBakedTextures(TrunkTextureSetupParams, TrunkTextureSetupInfo, true);
 			}
-			else if (TextureSetupParams.Material)
+			else if (TrunkTextureSetupParams.Material)
 			{
-				FPVTextureSetupImplementation::SetupMaterial(TextureSetupParams.Material, TextureSetupInfo);
+				FPVTrunkTextureSetupImplementation::SetupMaterial(TrunkTextureSetupParams.Material, TrunkTextureSetupInfo);
 			}
 		}
 	}
@@ -128,63 +128,63 @@ void UPVTextureSetupSettings::PostEditChangeChainProperty(struct FPropertyChange
 	{
 		// Structural array changes (adding/removing/clearing generations or channels)
 		// always require a full trim-sheet rebuild and invalidate any prior bake.
-		FPVTextureSetupImplementation::CreateTrimSheetTexture(TextureSetupParams, TextureSetupInfo);
+		FPVTrunkTextureSetupImplementation::CreateTrimSheetTexture(TrunkTextureSetupParams, TrunkTextureSetupInfo);
 		bTexturesBaked = false;
 		BakingErrors.Empty();
 	}
 }
 
-void UPVTextureSetupSettings::PostLoad()
+void UPVTrunkTextureSetupSettings::PostLoad()
 {
 	Super::PostLoad();
 
 	int GenerationIndex = 0;
-	for (auto Generation : TextureSetupParams.Generations)
+	for (auto Generation : TrunkTextureSetupParams.Generations)
 	{
 		int ChannelIndex = 0;
 		for (auto Channel : Generation.Channels)
 		{
-			TextureSetupParams.LoadGenerationChannelTexture(GenerationIndex, ChannelIndex);
+			TrunkTextureSetupParams.LoadGenerationChannelTexture(GenerationIndex, ChannelIndex);
 			ChannelIndex++;
 		}
 		GenerationIndex++;
 	}
 
-	RebuildTrimSheetPreservingBakedTextures(TextureSetupParams, TextureSetupInfo, bTexturesBaked);
+	RebuildTrimSheetPreservingBakedTextures(TrunkTextureSetupParams, TrunkTextureSetupInfo, bTexturesBaked);
 }
 
-void UPVTextureSetupSettings::PostEditUndo()
+void UPVTrunkTextureSetupSettings::PostEditUndo()
 {
 	Super::PostEditUndo();
-	RebuildTrimSheetPreservingBakedTextures(TextureSetupParams, TextureSetupInfo, bTexturesBaked);
+	RebuildTrimSheetPreservingBakedTextures(TrunkTextureSetupParams, TrunkTextureSetupInfo, bTexturesBaked);
 }
 
 #endif
 
-TArray<FPCGPinProperties> UPVTextureSetupSettings::InputPinProperties() const
+TArray<FPCGPinProperties> UPVTrunkTextureSetupSettings::InputPinProperties() const
 {
 	return TArray<FPCGPinProperties>();
 }
  
-FPCGElementPtr UPVTextureSetupSettings::CreateElement() const
+FPCGElementPtr UPVTrunkTextureSetupSettings::CreateElement() const
 {
-	return MakeShared<FPVTextureSetupElement>();
+	return MakeShared<FPVTrunkTextureSetupElement>();
 }
  
-FPCGDataTypeIdentifier UPVTextureSetupSettings::GetOutputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVTrunkTextureSetupSettings::GetOutputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{ FPVDataTypeInfoTextureSetup::AsId() };
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoTrunkTextureSetup::AsId() };
 }
 
-void UPVTextureSetupSettings::BakeTextures()
+void UPVTrunkTextureSetupSettings::BakeTextures()
 {
 #if WITH_EDITOR
 	BakingErrors.Empty();
-	for (auto& Channel : TextureSetupInfo.Channels)
+	for (auto& Channel : TrunkTextureSetupInfo.Channels)
 	{
 		FString Error;
-		if (UTexture* ConvertedTexture = Cast<UTexture>(FPVTextureSetupImplementation::ConvertRenderTargetToTexture2D(Cast<UTextureRenderTarget2D>(Channel.Value),
-				TextureSetupParams.BakeTextureFolder.Path, Error)))
+		if (UTexture* ConvertedTexture = Cast<UTexture>(FPVTrunkTextureSetupImplementation::ConvertRenderTargetToTexture2D(Cast<UTextureRenderTarget2D>(Channel.Value),
+				TrunkTextureSetupParams.BakeTextureFolder.Path, Error)))
 		{
 			Channel.Value = ConvertedTexture;
 		}
@@ -198,7 +198,7 @@ void UPVTextureSetupSettings::BakeTextures()
 	
 	if (BakingErrors.IsEmpty())
 	{
-		FPVTextureSetupImplementation::SetupMaterial(TextureSetupParams.Material, TextureSetupInfo);
+		FPVTrunkTextureSetupImplementation::SetupMaterial(TrunkTextureSetupParams.Material, TrunkTextureSetupInfo);
 		bTexturesBaked = true;
 		FPropertyChangedEvent SettingsChangedEvent(nullptr);
 		PostEditChangeProperty(SettingsChangedEvent);
@@ -208,29 +208,29 @@ void UPVTextureSetupSettings::BakeTextures()
 #endif
 }
 
-bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVTrunkTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVImporterElement::Execute);
  
 	check(InContext);
  
-	const UPVTextureSetupSettings* Settings = InContext->GetInputSettings<UPVTextureSetupSettings>();
+	const UPVTrunkTextureSetupSettings* Settings = InContext->GetInputSettings<UPVTrunkTextureSetupSettings>();
 	check(Settings);
 	
-	UPVTextureSetupData* OutTextureSetupData = FPCGContext::NewObject_AnyThread<UPVTextureSetupData>(InContext);
+	UPVTrunkTextureSetupData* OutTrunkTextureSetupData = FPCGContext::NewObject_AnyThread<UPVTrunkTextureSetupData>(InContext);
 	
-	OutTextureSetupData->TextureSetupInfo = Settings->TextureSetupInfo;
-	InContext->OutputData.TaggedData.Emplace(OutTextureSetupData);
+	OutTrunkTextureSetupData->TrunkTextureSetupInfo = Settings->TrunkTextureSetupInfo;
+	InContext->OutputData.TaggedData.Emplace(OutTrunkTextureSetupData);
 
-	const EPVTextureSetupMode Mode = Settings->TextureSetupParams.Mode;
+	const EPVTrunkTextureSetupMode Mode = Settings->TrunkTextureSetupParams.Mode;
 
-	if (Mode == EPVTextureSetupMode::TextureCreate)
+	if (Mode == EPVTrunkTextureSetupMode::TextureCreate)
 	{
 		const bool bIsBaked = Settings->GetTextureBaked();
-		const bool bNoGenerations = Settings->TextureSetupParams.Generations.IsEmpty();
+		const bool bNoGenerations = Settings->TrunkTextureSetupParams.Generations.IsEmpty();
 
 		bool bAnyGenerationHasNoChannels = false;
-		for (const FPVTextureGenerationParams& Gen : Settings->TextureSetupParams.Generations)
+		for (const FPVTextureGenerationParams& Gen : Settings->TrunkTextureSetupParams.Generations)
 		{
 			if (Gen.Channels.IsEmpty())
 			{
@@ -253,7 +253,7 @@ bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			// Width ratio and overflow are only meaningful once generations and channels exist.
 			int GenerationIndex = 0;
-			for (const FPVTextureGenerationParams& Generation : Settings->TextureSetupParams.Generations)
+			for (const FPVTextureGenerationParams& Generation : Settings->TrunkTextureSetupParams.Generations)
 			{
 				if (!Generation.IsWidthRatioSame())
 				{
@@ -263,7 +263,7 @@ bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 				++GenerationIndex;
 			}
 
-			if (Settings->TextureSetupInfo.IsOverflowing())
+			if (Settings->TrunkTextureSetupInfo.IsOverflowing())
 			{
 				PCGLog::LogWarningOnGraph(FText::FromString(TEXT("Generations are not fitting in the texture, consider scaling down the XScale values in generation settings.")), InContext);
 			}
@@ -285,7 +285,7 @@ bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 
 		// Warning 4: No material assigned (independent of bake/generation state).
-		if (!Settings->TextureSetupParams.Material)
+		if (!Settings->TrunkTextureSetupParams.Material)
 		{
 			PCGLog::LogWarningOnGraph(FText::FromString(TEXT("No material assigned. Assign a material so baked textures can be applied to it.")), InContext);
 		}
@@ -294,18 +294,18 @@ bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 		// name via GetTextureChannelFromString to find the channel it covers. Custom-mapped
 		// params fall back to a literal name match. This handles spaces, underscores, dashes
 		// and case differences between param names and channel keys.
-		else if (!Settings->TextureSetupInfo.Channels.IsEmpty())
+		else if (!Settings->TrunkTextureSetupInfo.Channels.IsEmpty())
 		{
 			TArray<FMaterialParameterInfo> TextureParamInfos;
 			TArray<FGuid> TextureParamGuids;
-			Settings->TextureSetupParams.Material->GetAllTextureParameterInfo(TextureParamInfos, TextureParamGuids);
+			Settings->TrunkTextureSetupParams.Material->GetAllTextureParameterInfo(TextureParamInfos, TextureParamGuids);
 
 			// Build the set of channel names that at least one material param covers.
 			TSet<FString> CoveredChannelNames;
 			for (const FMaterialParameterInfo& Info : TextureParamInfos)
 			{
 				const FString ParamName = Info.Name.ToString();
-				const EPVTextureChannel MappedChannel = FPVTextureSetupImplementation::GetTextureChannelFromString(ParamName);
+				const EPVTextureChannel MappedChannel = FPVTrunkTextureSetupImplementation::GetTextureChannelFromString(ParamName);
 				if (MappedChannel != EPVTextureChannel::Custom)
 				{
 					CoveredChannelNames.Add(StaticEnum<EPVTextureChannel>()->GetNameStringByValue((int64)MappedChannel));
@@ -318,7 +318,7 @@ bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 
 			TArray<FString> MissingChannels;
-			for (const auto& Channel : Settings->TextureSetupInfo.Channels)
+			for (const auto& Channel : Settings->TrunkTextureSetupInfo.Channels)
 			{
 				if (!CoveredChannelNames.Contains(Channel.Key))
 				{
@@ -330,7 +330,7 @@ bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 			{
 				PCGLog::LogWarningOnGraph(FText::FromString(FString::Printf(
 					TEXT("Material '%s' has no texture parameters defined for the following channels: %s."),
-					*Settings->TextureSetupParams.Material->GetName(),
+					*Settings->TrunkTextureSetupParams.Material->GetName(),
 					*FString::Join(MissingChannels, TEXT(", ")))), InContext);
 			}
 		}
@@ -338,9 +338,9 @@ bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 		// Validate texture file paths for all channels.
 		// Paths containing commas break file-system lookups and fail silently; report them
 		// explicitly. Also report any non-empty path whose texture still failed to load.
-		for (int32 GenIdx = 0; GenIdx < Settings->TextureSetupParams.Generations.Num(); ++GenIdx)
+		for (int32 GenIdx = 0; GenIdx < Settings->TrunkTextureSetupParams.Generations.Num(); ++GenIdx)
 		{
-			const FPVTextureGenerationParams& Gen = Settings->TextureSetupParams.Generations[GenIdx];
+			const FPVTextureGenerationParams& Gen = Settings->TrunkTextureSetupParams.Generations[GenIdx];
 			for (int32 ChIdx = 0; ChIdx < Gen.Channels.Num(); ++ChIdx)
 			{
 				const FPVTextureChannelParams& Channel = Gen.Channels[ChIdx];
@@ -386,12 +386,12 @@ bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 		}
 	}
-	else if (Mode == EPVTextureSetupMode::TextureLoad)
+	else if (Mode == EPVTrunkTextureSetupMode::TextureLoad)
 	{
 		if (!Settings->GetTextureBaked())
 		{
 			PCGLog::LogErrorOnGraph(FText::FromString(FString::Printf(TEXT("No baked textures found at '%s'. Switch to Texture Create mode and bake the textures first."),
-				*Settings->TextureSetupParams.BakeTextureFolder.Path)), InContext);
+				*Settings->TrunkTextureSetupParams.BakeTextureFolder.Path)), InContext);
 		}
 	}
 
