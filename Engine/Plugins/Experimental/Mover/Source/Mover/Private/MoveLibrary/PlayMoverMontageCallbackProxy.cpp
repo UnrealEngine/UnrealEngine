@@ -52,15 +52,11 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 	bool bShouldStopAllMontages,
 	float BlendOutOverride)
 {
-	if (!MontageToPlay)
-	{
-		UE_LOG(LogMover, Error, TEXT("PlayMoverMontage: MontageToPlay is null"));
-		return false;
-	}
+	UE_CLOGF(!MontageToPlay, LogMover, Warning, "PlayMoverMontage: MontageToPlay is null");
 
 	bool bDidPlay = PlayMontage(InSkeletalMeshComponent, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages);
 
-	if (bDidPlay && PlayRate != 0.f && MontageToPlay->HasRootMotion())
+	if (bDidPlay && PlayRate != 0.f && MontageToPlay && MontageToPlay->HasRootMotion() && !FMath::IsNearlyZero(MontageToPlay->RateScale))
 	{
 		// Only one montage layered move can be active at a time, so cancel any others.  This will NOT cancel the skeletal mesh counterparts.
 		InMoverComponent->CancelFeaturesWithTag(Mover_AnimRootMotion_Montage, /* bExactMatch? */false);
@@ -110,7 +106,7 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 					RemainingUnscaledMontageSeconds = StartingMontagePosition;	
 				}
 
-				AnimRootMotionMove->DurationMs = (RemainingUnscaledMontageSeconds / FMath::Abs(PlayRate)) * 1000.f;
+				AnimRootMotionMove->DurationMs = (RemainingUnscaledMontageSeconds / FMath::Abs(PlayRate)) * (1.0 / MontageToPlay->RateScale) * 1000.f;
 
 				InMoverComponent->QueueLayeredMove(AnimRootMotionMove);
 			}
