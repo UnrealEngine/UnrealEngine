@@ -2293,8 +2293,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 						// This is to prevent reading the same segment data from a different stream again after a stream switch.
 						if (InRequest->TimestampVars.Next.bCheck)
 						{
-							check(InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx].IsValid());
-							if (InRequest->TimestampVars.Local.First[stIdx] <= InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx])
+							if (InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx].IsValid() && InRequest->TimestampVars.Local.First[stIdx] <= InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx])
 							{
 								FAccessUnit::Release(AccessUnit);
 								AccessUnit = nullptr;
@@ -2794,8 +2793,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 							// This is to prevent reading the same segment data from a different stream again after a stream switch.
 							if (InRequest->TimestampVars.Next.bCheck)
 							{
-								check(InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx].IsValid());
-								if (InRequest->TimestampVars.Local.First[stIdx] <= InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx])
+								if (InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx].IsValid() && InRequest->TimestampVars.Local.First[stIdx] <= InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx])
 								{
 									FAccessUnit::Release(AccessUnit);
 									AccessUnit = nullptr;
@@ -3665,8 +3663,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 							// This is to prevent reading the same segment data from a different stream again after a stream switch.
 							if (InRequest->TimestampVars.Next.bCheck)
 							{
-								check(InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx].IsValid());
-								if (InRequest->TimestampVars.Local.First[stIdx] <= InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx])
+								if (InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx].IsValid() && InRequest->TimestampVars.Local.First[stIdx] <= InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx])
 								{
 									bDone = true;
 									InRequest->TimestampVars.Next.bFailed = true;
@@ -4168,8 +4165,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					// This is to prevent reading the same segment data from a different stream again after a stream switch.
 					if (InRequest->TimestampVars.Next.bCheck)
 					{
-						check(InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx].IsValid());
-						if (InRequest->TimestampVars.Local.First[stIdx] <= InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx])
+						if (InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx].IsValid() && InRequest->TimestampVars.Local.First[stIdx] <= InRequest->TimestampVars.Next.ExpectedLargerThan[stIdx])
 						{
 							bDone = true;
 							InRequest->TimestampVars.Next.bFailed = true;
