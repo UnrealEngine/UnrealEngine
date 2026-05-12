@@ -9,6 +9,7 @@
 #include "MassGameplayDebugTypes.h"
 
 #if WITH_MASSGAMEPLAY_DEBUG
+#include "Mass/EntityFragments.h"
 #include "MassDebugVisualizationComponent.h"
 #include "MassDebuggerSubsystem.h"
 #include "MassExecutionContext.h"
@@ -38,6 +39,7 @@ UAssignDebugVisProcessor::UAssignDebugVisProcessor()
 void UAssignDebugVisProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FSimDebugVisFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddSubsystemRequirement<UMassDebuggerSubsystem>(EMassFragmentAccess::ReadWrite);
 
 	ProcessorRequirements.AddSubsystemRequirement<UMassDebuggerSubsystem>(EMassFragmentAccess::ReadWrite);
@@ -72,12 +74,14 @@ void UAssignDebugVisProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		check(Visualizer);
 
 		const TArrayView<FSimDebugVisFragment> DebugVisList = Context.GetMutableFragmentView<FSimDebugVisFragment>();
-		for (FSimDebugVisFragment& VisualComp : DebugVisList)
+		const TConstArrayView<FTransformFragment> LocationsList = Context.GetFragmentView<FTransformFragment>();
+
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			// VisualComp.VisualType needs to be assigned by now. Should be performed as part of spawning, copied from the AgentTemplate
-			if (ensure(VisualComp.VisualType != INDEX_NONE))
+			if (ensure(DebugVisList[EntityIt].VisualType != INDEX_NONE))
 			{
-				VisualComp.InstanceIndex = Visualizer->AddDebugVisInstance(VisualComp.VisualType);
+				DebugVisList[EntityIt].InstanceIndex = Visualizer->AddDebugVisInstance(DebugVisList[EntityIt].VisualType, LocationsList[EntityIt]);
 			}
 		}
 	});
