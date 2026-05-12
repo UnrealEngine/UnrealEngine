@@ -339,13 +339,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Remote Control Preset")
 	bool bIgnoreWarnings = false;
 
+	/** Enable remote function execution, enabling this could open you up to vulnerabilities if an outside actor has access to your server. */
+	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security")
+	bool bAllowRemoteFunctionCalls = false;
+
 	/** Whether to restrict access to a list of hostname/IPs in the AllowedOrigins setting. */
 	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security")
 	bool bRestrictServerAccess = false;
-
-	/** Enable remote function execution, enabling this could open you up to vulnerabilities if an outside actor has access to your server. */
-	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security", meta = (editCondition = bRestrictServerAccess))
-	bool bAllowRemoteFunctionCalls = false;
 
 	/** Enable remote python execution, enabling this could open you up to vulnerabilities if an outside actor has access to your server. */
 	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security", meta = (editCondition = bRestrictServerAccess))
