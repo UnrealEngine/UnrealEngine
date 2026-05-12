@@ -18,12 +18,19 @@ void PV::SimplifyPlantSkeleton(FManagedArrayCollection& InOutCollection, float S
 	const PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::FindAttribute(InOutCollection);
 
 	if (!ValidateAttributeCollection(
-		PointPositionAttribute, 
+		PointPositionAttribute,
 		BranchChildrenAttribute,
-		BranchParentNumberAttribute, 
+		BranchParentNumberAttribute,
 		BranchNumberAttribute,
 		BranchPointsAttribute,
 		PointLengthFromRootAttribute))
+	{
+		return;
+	}
+
+	SimplificationAmount = FMath::Clamp(SimplificationAmount, 0.f, 1.f);
+
+	if (SimplificationAmount <= 0.0f)
 	{
 		return;
 	}
@@ -41,6 +48,60 @@ void PV::SimplifyPlantSkeleton(FManagedArrayCollection& InOutCollection, float S
 		).Num();
 	};
 
+	struct FBranchSegment
+	{
+		int32 BranchIndex;
+		int32 StartIndex;
+		int32 EndIndex;
+	};
+	TArray<FBranchSegment> Segments;
+	Segments.Reserve(PointPositionAttribute.Num());
+
+	for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
+	{
+		const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+		int32 SegmentStartIdx = 0;
+		for (int32 BranchPointIndex = 0; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
+		{
+			if (GetNumAxillaryBranches(BranchIndex, BranchPointIndex) > 0)
+			{
+				Segments.Add({BranchIndex, SegmentStartIdx, BranchPointIndex});
+				SegmentStartIdx = BranchPointIndex;
+			}
+		}
+		if (BranchPoints.Num() > 0)
+		{
+			Segments.Add({BranchIndex, SegmentStartIdx, BranchPoints.Num() - 1});
+		}
+	}
+
+	// Pre-pass: find the maximum perpendicular deviation of any interior point from the
+	// line connecting its segment's endpoints, across all segments. This is the exact
+	// tolerance at which Douglas-Peucker would remove all interior points from every
+	// segment, making it the correct normalisation basis for SimplificationAmount = 1.
+	float GlobalMaxDeviationSq = 0.0f;
+	for (const FBranchSegment& Segment : Segments)
+	{
+		if (Segment.EndIndex - Segment.StartIndex < 2)
+		{
+			continue;
+		}
+		const TArray<int32>& BranchPoints = BranchPointsAttribute[Segment.BranchIndex];
+		const FSegment3f SegLine(
+			PointPositionAttribute[BranchPoints[Segment.StartIndex]],
+			PointPositionAttribute[BranchPoints[Segment.EndIndex]]);
+		for (int32 i = Segment.StartIndex + 1; i < Segment.EndIndex; ++i)
+		{
+			GlobalMaxDeviationSq = FMath::Max(
+				GlobalMaxDeviationSq,
+				SegLine.DistanceSquared(PointPositionAttribute[BranchPoints[i]]));
+		}
+	}
+
+	const float LineDeviationTolerance = FMath::IsNearlyZero(GlobalMaxDeviationSq)
+		? UE_KINDA_SMALL_NUMBER
+		: SimplificationAmount * FMath::Sqrt(GlobalMaxDeviationSq);
+
 	TArray<bool> PointsToRemove;
 	PointsToRemove.Init(false, PointPositionAttribute.Num());
 
@@ -48,48 +109,26 @@ void PV::SimplifyPlantSkeleton(FManagedArrayCollection& InOutCollection, float S
 	BranchesToRemove.Init(false, BranchNumberAttribute.Num());
 
 	TArray<int32> NewVertexIndices;
-	const auto SimplifySegment = [&](
-		const TArray<int32>& BranchPoints,
-		UE::Geometry::FPolyline3f& Polyline,
-		int32 SegmentStartIdx,
-		int32 BranchIndex)
+	UE::Geometry::FPolyline3f Polyline;
+	for (const FBranchSegment& Segment : Segments)
 	{
-		const float LineDeviationTolerance = SimplificationAmount;
+		const TArray<int32>& BranchPoints = BranchPointsAttribute[Segment.BranchIndex];
+		Polyline.Clear(Segment.EndIndex - Segment.StartIndex + 1);
+		for (int32 i = Segment.StartIndex; i <= Segment.EndIndex; ++i)
+		{
+			Polyline.AppendVertex(PointPositionAttribute[BranchPoints[i]]);
+		}
 		const float ClusterTolerance = 0.001;
 		Polyline.Simplify(ClusterTolerance, LineDeviationTolerance, NewVertexIndices);
-
 		for (int32 i = 1; i < NewVertexIndices.Num(); ++i)
 		{
-			const int32 PrevBranchPointIndex = SegmentStartIdx + NewVertexIndices[i - 1];
-			const int32 ThisBranchPointIndex = SegmentStartIdx + NewVertexIndices[i];
-
+			const int32 PrevBranchPointIndex = Segment.StartIndex + NewVertexIndices[i - 1];
+			const int32 ThisBranchPointIndex = Segment.StartIndex + NewVertexIndices[i];
 			for (int32 BranchPointIndex = PrevBranchPointIndex + 1; BranchPointIndex < ThisBranchPointIndex; ++BranchPointIndex)
 			{
 				PointsToRemove[BranchPoints[BranchPointIndex]] = true;
 			}
 		}
-	};
-
-	UE::Geometry::FPolyline3f Polyline;
-	for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
-	{
-		const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
-		Polyline.Clear(BranchPoints.Num());
-
-		int32 SegmentStartIdx = 0;
-		for (int32 BranchPointIndex = 0; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
-		{
-			const int32 PointIndex = BranchPoints[BranchPointIndex];
-			Polyline.AppendVertex(PointPositionAttribute[PointIndex]);
-			if (GetNumAxillaryBranches(BranchIndex, BranchPointIndex) > 0)
-			{
-				SimplifySegment(BranchPoints, Polyline, SegmentStartIdx, BranchIndex);
-				Polyline.Clear();
-				Polyline.AppendVertex(PointPositionAttribute[PointIndex]);
-				SegmentStartIdx = BranchPointIndex;
-			}
-		}
-		SimplifySegment(BranchPoints, Polyline, SegmentStartIdx, BranchIndex);
 	}
 
 	const FManagedArrayCollection SourceCollection = InOutCollection;
