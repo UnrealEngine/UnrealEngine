@@ -17,7 +17,7 @@
 #include "Math/Vector2D.h"
 #include "Misc/Attribute.h"
 #include "Misc/Optional.h"
-#include "SBlendSpacePreview.h"
+#include "AnimationNodes/SBlendSpacePreview.h"
 #include "SLevelOfDetailBranchNode.h"
 #include "SlotBase.h"
 #include "Templates/Casts.h"
