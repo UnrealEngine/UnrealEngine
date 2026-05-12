@@ -66,7 +66,22 @@ FInstallBundleSourceInitInfo FInstallBundleSourcePlatformDLC::Init(TSharedRef<In
 	CSV_SCOPED_TIMING_STAT(InstallBundleManager, FInstallBundleSourcePlatformDLC_Init);
 	FInstallBundleSourceInitInfo InitInfo;
 
-	InitInfo = FInstallBundleSourcePlatformBase::Init(InRequestStats, InAnalyticsProvider, InPersistentStatsContainer);
+	// Allow the PlatformDLC bundle source to opt-out and use a fallback bundle source. This is to support platforms
+	// that may only support DLC in certain install scenarios (e.g., running from an installed package).
+	if (!PlatformDLC->IsAvailable())
+	{
+		LOG_SOURCE_DLC(Display, TEXT("PlatformDLC is unavailable. Attempting to fallback to next bundle source."));
+
+		InitInfo.Result = EInstallBundleManagerInitResult::ConfigurationError;
+		InitInfo.bShouldUseFallbackSource = true;
+
+		return InitInfo;
+	}
+	else
+	{
+		InitInfo = FInstallBundleSourcePlatformBase::Init(InRequestStats, InAnalyticsProvider, InPersistentStatsContainer);
+	}
+
 	return InitInfo;
 }
 
