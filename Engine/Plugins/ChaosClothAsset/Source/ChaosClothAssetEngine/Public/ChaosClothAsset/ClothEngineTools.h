@@ -8,6 +8,9 @@
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
+class FSkeletalMeshRenderData;
+class UChaosClothAssetBase;
+class UMaterialInterface;
 struct FManagedArrayCollection;
 class FName;
 class FSkeletalMeshLODModel;
@@ -71,6 +74,19 @@ namespace UE::Chaos::ClothAsset
 		 * Remap Bone indices for a cloth collection using remap array calculated by CalculateRemappedBoneIndicesIfCompatible. 
 		 * Only vertices beginning with the provided Offsets will be remapped (can be set to non-zero to remap after merging collections) */
 		static UE_API void RemapBoneIndices(FCollectionClothFacade& Cloth, const TArray<int32>& BoneIndicesRemap, const int32 SimVertex3DOffset = 0, const int32 RenderVertexOffset = 0);
+
+#if WITH_EDITOR
+		/**
+		 * Build a FSkeletalMeshRenderData from the asset's simulation model vertex data.
+		 * Used for preview rendering (thumbnails) when the asset has no render data.
+		 * @param Asset The cloth asset base to build preview render data from.
+		 * @return The built render data, or nullptr if the asset has no valid simulation models.
+		 */
+		static UE_API TUniquePtr<FSkeletalMeshRenderData> BuildSimPreviewRenderData(const UChaosClothAssetBase& Asset);
+
+		/** Load the default material for sim-model preview rendering (CameraLitDoubleSided). */
+		static UE_API UMaterialInterface* GetSimPreviewMaterial();
+#endif
 
 		/** Create a new SimAccessoryMesh by copying the SimMesh data from one collection into another.
 		 *  Optionally use SimImportVertexID to match data rather than a straight copy of SimVertices3D.

@@ -13,6 +13,7 @@ class FSkeletalMeshRenderData;
 class FSkinnedAssetCompilationContext;
 class UDataflow;
 class UActorComponent;
+class UMaterialInterface;
 struct FChaosClothSimulationModel;
 struct FManagedArrayCollection;
 
@@ -63,6 +64,30 @@ public:
 #if WITH_EDITOR
 	/** Load the platform render data from the DDC if cached, otherwise generate the data and cache it. */
 	virtual void CacheDerivedData(FSkinnedAssetCompilationContext* /*Context*/) {}
+
+	/**
+	 * Create a simplified copy of this asset suitable for preview rendering (thumbnails, etc.).
+	 * @param Outer The outer object for the preview copy.
+	 * @param Flags Object flags for the preview copy.
+	 * @return A transient asset copy, or nullptr if this asset can be used directly for previewing.
+	 */
+	virtual UChaosClothAssetBase* CreatePreviewAssetCopy(UObject* Outer, EObjectFlags Flags) const { return nullptr; }
+
+	/**
+	 * Create a transient asset with render data built from the source asset's simulation models.
+	 * Used for preview rendering when an asset has no render data, or for rendering the
+	 * sim model specifically (e.g. Cloth3DSimView).
+	 * @param SourceAsset Asset to read simulation models from.
+	 * @param Outer The outer object for the preview asset.
+	 * @param Flags Object flags for the preview asset.
+	 * @param Material Material to apply. Use FClothEngineTools::GetSimPreviewMaterial() for the default.
+	 * @return A transient asset, or nullptr if the source has no valid simulation models.
+	 */
+	static UE_API UChaosClothAssetBase* CreateSimModelPreviewAsset(
+		const UChaosClothAssetBase& SourceAsset,
+		UObject* Outer,
+		EObjectFlags Flags,
+		UMaterialInterface* Material);
 #endif
 
 	/** Set the specified reference skeleton or a default reference skeleton with a simple root if ReferenceSkeleton is nullptr. */
@@ -339,6 +364,9 @@ protected:
 
 	/** Pre-calculate refpose-to-local transforms. */
 	UE_API void CalculateInvRefMatrices();
+
+	/** Calculate bounds from the render data's position vertex buffer. */
+	UE_API void CalculateBounds();
 
 	UE_DEPRECATED(5.6, "This property isn't deprecated, but the proper getter and setter should be used instead in order to preserve correct behavior.")
 	UPROPERTY(EditAnywhere, Category = "Dataflow")

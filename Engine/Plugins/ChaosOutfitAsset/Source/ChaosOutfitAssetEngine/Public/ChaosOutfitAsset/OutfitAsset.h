@@ -55,6 +55,29 @@ private:
 	UE_API virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const override;
 	UE_API virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const override;
 	UE_API virtual FGuid GetAssetGuid(int32 ModelIndex) const override;
+#if WITH_EDITOR
+	virtual UChaosClothAssetBase* CreatePreviewAssetCopy(UObject* Outer, EObjectFlags Flags) const override
+	{
+		constexpr bool bFilterToSingleSize = true;
+		constexpr bool bBuildSimModelRenderData = true;
+		return CreatePreviewAssetCopy(Outer, Flags, bFilterToSingleSize, bBuildSimModelRenderData);
+	}
+
+	/**
+	 * Create a preview copy with outfit-specific options.
+	 * @param Outer The outer object for the preview copy.
+	 * @param Flags Object flags for the preview copy.
+	 * @param bFilterToSingleSize If true, multi-size outfits are filtered to the first body size.
+	 * @param bBuildSimModelRenderData If true and the asset has no render data, creates render data
+	 *   from the simulation model vertex positions, normals, and bone weights for preview visualization.
+	 * @return A transient asset copy, or nullptr if this asset can be used directly.
+	 */
+	UE_API UChaosClothAssetBase* CreatePreviewAssetCopy(
+		UObject* Outer,
+		EObjectFlags Flags,
+		bool bFilterToSingleSize,
+		bool bBuildSimModelRenderData) const;
+#endif
 	//~ End UChaosClothAssetBase interface
 
 	//~ Begin USkinnedAsset interface
@@ -87,8 +110,6 @@ private:
 	virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
 	virtual void FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
 	//~ End USkinnedAsset interface
-
-	UE_API void CalculateBounds();
 
 	UPROPERTY()
 	TArray<FChaosOutfitPiece> Pieces;

@@ -7,6 +7,7 @@
 #include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothComponent.h"
+#include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/SkeletalMeshConverterClassProvider.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -716,6 +717,49 @@ bool UChaosClothAssetBase::ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) con
 	}
 	return false;
 }
+
+UChaosClothAssetBase* UChaosClothAssetBase::CreateSimModelPreviewAsset(
+	const UChaosClothAssetBase& SourceAsset,
+	UObject* Outer,
+	EObjectFlags Flags,
+	UMaterialInterface* Material)
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	// Build render data from the source asset's simulation models
+	TUniquePtr<FSkeletalMeshRenderData> SimRenderData = FClothEngineTools::BuildSimPreviewRenderData(SourceAsset);
+	if (!SimRenderData)
+	{
+		return nullptr;
+	}
+
+	// Create a transient asset of the same concrete type as the source
+	UChaosClothAssetBase* const Preview = NewObject<UChaosClothAssetBase>(Outer, SourceAsset.GetClass(), NAME_None, Flags);
+
+	// Apply the preview material
+	Preview->Materials.Reset(1);
+	if (Material)
+	{
+		constexpr bool bEnableShadowCasting = true;
+		constexpr bool bRecomputeTangent = false;
+		Preview->Materials.Emplace(Material, bEnableShadowCasting, bRecomputeTangent, Material->GetFName());
+	}
+
+	// Copy the reference skeleton and set up a single LOD
+	Preview->SetReferenceSkeleton(&SourceAsset.GetRefSkeleton());
+	Preview->LODInfo.Reset(1);
+	Preview->LODInfo.AddDefaulted();
+
+	// Assign the render data and finalize GPU resources
+	Preview->SetResourceForRendering(MoveTemp(SimRenderData));
+	Preview->CalculateBounds();
+	if (FApp::CanEverRender())
+	{
+		Preview->InitResources();
+	}
+	Preview->CalculateInvRefMatrices();
+	return Preview;
+}
 #endif  // #if WITH_EDITOR
 
 void UChaosClothAssetBase::OnPropertyChanged(const bool bReregisterComponents) const
@@ -831,4 +875,21 @@ TArray<UActorComponent*> UChaosClothAssetBase::GetDependentComponents() const
 		}
 	}
 	return DependentComponents;
+}
+
+void UChaosClothAssetBase::CalculateBounds()
+{
+	FBox BoundingBox(ForceInit);
+	if (FSkeletalMeshRenderData* const RenderData = GetResourceForRendering())
+	{
+		for (const FSkeletalMeshLODRenderData& LOD : RenderData->LODRenderData)
+		{
+			const FPositionVertexBuffer& PositionVertexBuffer = LOD.StaticVertexBuffers.PositionVertexBuffer;
+			for (uint32 VertexIndex = 0; VertexIndex < PositionVertexBuffer.GetNumVertices(); ++VertexIndex)
+			{
+				BoundingBox += FVector(PositionVertexBuffer.VertexPosition(VertexIndex));
+			}
+		}
+	}
+	Bounds = FBoxSphereBounds(BoundingBox);
 }
