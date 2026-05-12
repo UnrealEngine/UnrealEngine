@@ -92,7 +92,7 @@ struct FVEUVSolverConfig
 
 	/** Number of R9 global solve iterations **/
 	UPROPERTY(EditAnywhere, Category="Solver", meta=(ClampMin=1, ClampMax=10000))
-	int32 GlobalIterations = 100;
+	int32 GlobalIterations = 1000;
 
 	/** Learning rate for the global R9 solve */
 	UPROPERTY(EditAnywhere, Category="Solver", meta=(ClampMin=0.0, ClampMax=1.0))
@@ -108,6 +108,16 @@ struct FVEUVSolverConfig
 	float GlobalSolveR9abRegAlpha = 1.0f;
 
 	/**
+	 * Regularization alpha between R78 and R10.
+	 *    R78 + R10 * K * Alpha
+	 *
+	 * Higher values allocates more importance to map injectivity, but sacrifices orthogonality and conformity,
+	 * and area preservation (indirectly).
+	 */
+	UPROPERTY(EditAnywhere, Category="Solver", meta=(ClampMin=0.0))
+	float GlobalSolveR10RegAlpha = 1.0f;
+
+	/**
 	 * If true, uses implicit gradients with back-propagation instead of solving through the Hessian form.
 	 * Much faster, but loses second order information (* not used yet).
 	 **/
@@ -115,11 +125,34 @@ struct FVEUVSolverConfig
 	bool bGlobalSolveGDFirstOrder = true;
 
 	/**
+	 * If true, enables a general injectivity conforming pre-pass that better pre-conditions the R9ab solve pass.
+	 **/
+	UPROPERTY(EditAnywhere, Category="Solver")
+	bool bEnableInjectiveTerm = true;
+
+	/**
+	 * If true, enables a linear (Cholesky) solve of the non-linear system as if it was linear to act as a pre-conditioning,
+	 * reduces the amount of iterations required.
+	 **/
+	UPROPERTY(EditAnywhere, Category="Solver")
+	bool bGlobalSolveEnableLinearPrecond = true;
+
+	/**
 	 * Enable per-chart R9 refinement after charting.
 	 * Individual charts will have a much easier time optimizing in isolation.
 	 **/
 	UPROPERTY(EditAnywhere, Category="Solver")
 	bool bEnableChartRefinement = true;
+
+	/**
+	 * If true, forces injectivity of each separate chart through a R10 hard constraint
+	 **/
+	UPROPERTY(EditAnywhere, Category="Solver")
+	bool bChartRefinementForceInjectivity = true;
+
+	/** Fraction of GlobalIterations used for per-chart refinement. */
+	UPROPERTY(EditAnywhere, Category="Solver", meta=(ClampMin=0.0, ClampMax=1.0))
+	float ChartRefinementIterationFraction = 0.2f;
 };
 
 USTRUCT()
@@ -244,9 +277,13 @@ namespace VEUV
 		double SampleVoxelsMs = 0;
 		double ContinuousField78Ms = 0;
 		double GlobalField9Ms = 0;
+		int32 GlobalField9Iterations = 0;
+		double GlobalField10Ms = 0;
+		int32 GlobalField10Iterations = 0;
 		double NormalizeMs = 0;
 		double ChartingMs = 0;
 		double ChartRefinementMs = 0;
+		int32 ChartRefinementIterations = 0;
 		double ReorientMs = 0;
 		double PackMs = 0;
 		double SplitFacesChartMs = 0;
@@ -287,10 +324,11 @@ namespace VEUV
 			S += FString::Printf(TEXT("    Sample Voxels  %7.2f ms\n"), SampleVoxelsMs);
 			S += FString::Printf(TEXT("    Solve R78      %7.2f ms\n"), ContinuousField78Ms);
 			S += FString::Printf(TEXT("    Adaptive       %7.2f ms\n"), AdaptiveResampleMs);
-			S += FString::Printf(TEXT("    Solve R9       %7.2f ms\n"), GlobalField9Ms);
+			S += FString::Printf(TEXT("    Solve R10      %7.2f ms (%d iters)\n"), GlobalField10Ms, GlobalField10Iterations);
+			S += FString::Printf(TEXT("    Solve R9       %7.2f ms (%d iters)\n"), GlobalField9Ms, GlobalField9Iterations);
 			S += FString::Printf(TEXT("    Normalize      %7.2f ms\n"), NormalizeMs);
 			S += FString::Printf(TEXT("    Charting       %7.2f ms\n"), ChartingMs);
-			S += FString::Printf(TEXT("    Chart Refine   %7.2f ms\n"), ChartRefinementMs);
+			S += FString::Printf(TEXT("    Chart Refine   %7.2f ms (%d iters)\n"), ChartRefinementMs, ChartRefinementIterations);
 			S += FString::Printf(TEXT("    Reorient       %7.2f ms\n"), ReorientMs);
 			S += FString::Printf(TEXT("    Pack           %7.2f ms\n"), PackMs);
 			S += FString::Printf(TEXT("    Split Seams    %7.2f ms\n"), SplitFacesChartMs);

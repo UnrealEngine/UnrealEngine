@@ -64,14 +64,15 @@ static bool RegionIntersection(const FUVRegion& A, const FUVRegion& B, float Eps
 static FUVRegion GetRegion(
 	const VEUV::FVoxelGrid& Grid,
 	const VEUV::FSolveRegion& Solve,
-	const VEUV::FVoxelData& Voxel)
+	const VEUV::FVoxelData& Voxel,
+	const VEUV::FUVNormalization& Norm)
 {
 	FUVRegion Region;
 	
 	// TODO: Refactor
 	for (const VEUV::FSampleData& Sample : Voxel.Samples)
 	{
-		Eigen::Vector2f UV = Grid.SampleUV(Solve.SolvedUV, &Voxel - Grid.Voxels.GetData(), Sample.Position);
+		Eigen::Vector2f UV = Norm.Transform(Grid.SampleUV(Solve.SolvedUV, &Voxel - Grid.Voxels.GetData(), Sample.Position));
 		Region.UVMin = Region.UVMin.cwiseMin(UV);
 		Region.UVMax = Region.UVMax.cwiseMax(UV);
 	}
@@ -323,10 +324,34 @@ VEUV::FTraversalInfo VEUV::FCharting::TraverseLowestCut(const FVoxelGrid& Grid, 
 	return Candidates[0].Info;
 }
 
+int32 VEUV::FCharting::FirstUnvisited(const FVoxelGrid& Grid, FChartTraversalContext& Charting)
+{
+	for (int32 i = 0; i < Grid.Voxels.Num(); i++)
+	{
+		// Ignore empty voxels
+		if (Grid.Voxels[i].Samples.IsEmpty())
+		{
+			continue;
+		}
+		
+		// Skip if already handled
+		if (Charting.Visited.Contains(i) || Charting.Skipped.Contains(i))
+		{
+			continue;
+		}
+		
+		
+		return i;
+	}
+	
+	return INDEX_NONE;
+}
+
 static void FloodFillSingleChart(
 	VEUV::FVoxelGrid& Grid,
 	FRasterizedChartTraversalContext& Charting,
 	VEUV::FGlobalSolveContext& Solve,
+	const VEUV::FUVNormalization& Norm,
 	bool bShouldRasterize)
 {
 	// Create a RUV for the entire chart
@@ -358,7 +383,7 @@ static void FloodFillSingleChart(
 
 	// Summarized UV regions
 	TArray<FUVRegion> Regions;
-	Regions.Add(GetRegion(Grid, Solve, Grid.Voxels[SeedIndex]));
+	Regions.Add(GetRegion(Grid, Solve, Grid.Voxels[SeedIndex], Norm));
 	
 	// Combine the seed RUV with this chart
 	if (bShouldRasterize)
@@ -382,7 +407,7 @@ static void FloodFillSingleChart(
 		VEUV::FVoxelData& Voxel = Grid.Voxels[Info.To];
 		
 		// Get its UV region
-		FUVRegion Region = GetRegion(Grid, Solve, Voxel);
+		FUVRegion Region = GetRegion(Grid, Solve, Voxel, Norm);
 
 		bool bAnyOverlap = false;
 		
@@ -482,6 +507,9 @@ void VEUV::FCharting::FillCharts(
 {
 	const bool bShouldRasterize = Grid.Config.Charting.bEnableOverlapChecks && Grid.Config.Charting.bEnableRasterization;
 
+	// We need to rasterize in normalized space, so get the ranges
+	FUVNormalization Norm = FSolver::GetNormalization(Grid, SolveContext);
+	
 	FRasterizedChartTraversalContext Context;
 	Context.VoxelRUVs.SetNum(Grid.Voxels.Num());
 	
@@ -491,7 +519,7 @@ void VEUV::FCharting::FillCharts(
 	{
 		if (int32 VoxelIdx = VertexVoxelIndices[VertexIndex]; VoxelIdx != INDEX_NONE)
 		{
-			Context.CachedVertexUVs[VertexIndex] = Grid.SampleUV(SolveContext.SolvedUV, VoxelIdx, Vertices[VertexIndex]);
+			Context.CachedVertexUVs[VertexIndex] = Norm.Transform(Grid.SampleUV(SolveContext.SolvedUV, VoxelIdx, Vertices[VertexIndex]));
 		}
 		else
 		{
@@ -547,6 +575,6 @@ void VEUV::FCharting::FillCharts(
 	// Keep charting until we're out of voxels
 	while (Context.Visited.Num() + Context.Skipped.Num() < Grid.Voxels.Num())
 	{
-		FloodFillSingleChart(Grid, Context, SolveContext, bShouldRasterize);
+		FloodFillSingleChart(Grid, Context, SolveContext, Norm, bShouldRasterize);
 	}
 }

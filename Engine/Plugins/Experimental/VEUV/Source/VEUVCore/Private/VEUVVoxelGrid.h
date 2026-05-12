@@ -151,6 +151,10 @@ namespace VEUV
 		 * Get a potentially allocated corner index
 		 * @return INDEX_NONE if not allocated
 		 */
-		int32 GetCornerIndex(int32 X, int32 Y, int32 Z) const;
+		int32 GetCornerIndex(int32 X, int32 Y, int32 Z) const
+		{
+			int32 Idx = Z * (VoxelCount.Y + 1) * (VoxelCount.X + 1) + Y * (VoxelCount.X + 1) + X;
+			return CornerIndices[Idx];
+		}
 	};
 }

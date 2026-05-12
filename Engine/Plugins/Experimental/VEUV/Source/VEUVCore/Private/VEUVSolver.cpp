@@ -5,13 +5,28 @@
 #include "VEUVGeometry.h"
 #include "VEUVSampling.h"
 #include "VEUVSchedulers.h"
+#include "VEUVValidation.h"
 #include "Async/ParallelFor.h"
+
+#if VEUV_VALIDATE
+UE_DISABLE_OPTIMIZATION
+#endif // VEUV_VALIDATE
 
 struct FResidualMatrix
 {
 	Eigen::MatrixXf Hessian;
 	Eigen::VectorXf G;
 };
+
+struct FSampleResidualData
+{
+	Eigen::Vector3f NormPosition;
+	uint32 VoxelIndex;
+	Eigen::Vector3f Normal;
+	EVEUVSampleType Type;
+};
+
+static_assert(sizeof(FSampleResidualData) == 32);
 
 static VEUV::FSparseResidualRowControl& AllocateControl(VEUV::FSparseResidualArray& Array, int32 InfluenceCount, int32 RowCount)
 {
@@ -169,7 +184,7 @@ void MultiplyLocalResidualsWithGlobalScatter(const VEUV::FSparseResidualArray& A
 	}
 }
 
-static void RegularizeInPlace(
+static void RegularizeHessianInPlace(
 	const VEUV::FVoxelGrid& Grid,
 	const VEUV::FSolveRegion& Region,
 	const VEUV::FLocalSolveContext& LocalSolve,
@@ -250,11 +265,65 @@ static void RegularizeInPlace(
 		}
 	}
 
-	// Apply a gentle damping coefficient
+	// Apply a gentle damping coefficient (Levenberg Marquardt)
 	if (Grid.Config.Solver.bEnableDiagonalLMDamping)
 	{
 		float DiagNudge = Grid.Config.Solver.DiagonalNudgeAlpha * Set.Hessian.diagonal().mean();
 		Set.Hessian.diagonal().array() += DiagNudge;
+	}
+}
+
+static void RegularizeGradientInPlace(
+	const VEUV::FVoxelGrid& Grid,
+	const VEUV::FSolveRegion& Region,
+	Eigen::VectorXf& Gradient)
+{
+	if (Grid.Config.Solver.bEnableDiscreteLaplace)
+	{
+		float Alpha = 1e-3f;
+		Eigen::Vector3f Extent = Grid.Voxels[0].LogicalMax - Grid.Voxels[0].LogicalMin;
+		
+		// TODO: This isn't correct, it can be non-uniform
+		float FieldNudge = Alpha * std::sqrt(Extent.x());
+
+		for (int32 VoxelIdx : Region.VoxelIndices)
+		{
+			const VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIdx];
+			
+			// No samples imply no allocated corners, in which case there's nothing to do
+			if (Voxel.Samples.IsEmpty())
+			{
+				continue;
+			}
+
+			for (const VEUV::FVoxelEdge& Edge : VEUV::GVoxelLocalPositiveEdges)
+			{
+				int32 A = Grid.GetCornerIndex(Voxel.ID.x() + Edge.A.x(), Voxel.ID.y() + Edge.A.y(), Voxel.ID.z() + Edge.A.z());
+				int32 B = Grid.GetCornerIndex(Voxel.ID.x() + Edge.B.x(), Voxel.ID.y() + Edge.B.y(), Voxel.ID.z() + Edge.B.z());
+
+				// Compared to second order, we need the solution for both edges
+				if (A == INDEX_NONE || B == INDEX_NONE)
+				{
+					continue;
+				}
+				
+				// U
+				float DD_U = Region.SolvedUV[A * 2 + 0] - Region.SolvedUV[B * 2 + 0];
+				Gradient[A * 2 + 0] += FieldNudge * DD_U;
+				Gradient[B * 2 + 0] -= FieldNudge * DD_U;
+
+				// V
+				float DD_V = Region.SolvedUV[A * 2 + 1] - Region.SolvedUV[B * 2 + 1];
+				Gradient[A * 2 + 1] += FieldNudge * DD_V;
+				Gradient[B * 2 + 1] -= FieldNudge * DD_V;
+			}
+		}
+	}
+
+	// Analogous operation to Levenberg Marquardt, helps with bad conditioning and against norm explosion
+	if (Grid.Config.Solver.bEnableDiagonalLMDamping)
+	{
+		Gradient += Grid.Config.Solver.DiagonalNudgeAlpha * Region.SolvedUV;
 	}
 }
 
@@ -265,7 +334,7 @@ static Eigen::VectorXf SolveFromResidualsInPlace(
 	FResidualMatrix& Set,
 	int32 UnknownCount)
 {
-	RegularizeInPlace(Grid, Region, LocalSolve, Set, UnknownCount);
+	RegularizeHessianInPlace(Grid, Region, LocalSolve, Set, UnknownCount);
 	
 	// Standard Cholesky
 	Eigen::LLT<Eigen::MatrixXf> Cholesky;
@@ -298,6 +367,9 @@ static float ComputeSampleResidual78(
 		const VEUV::FSampleData& Sample = Voxel.Samples[SampleIndex];
 		
 		Eigen::Vector3f NormPos = (Sample.Position - Voxel.LogicalMin).cwiseQuotient(VoxelExtent);
+
+		VEUV::CheckFinite(NormPos);
+		VEUV::CheckFinite(Sample.Normal);
 
 		struct FUnknown
 		{
@@ -344,6 +416,10 @@ static float ComputeSampleResidual78(
 					Eigen::Vector3f NxJc = Sample.Normal.cross(J_c);
 					Eigen::Vector3f JxNc = J_c.cross(Sample.Normal);
 
+					VEUV::CheckFinite(J_c);
+					VEUV::CheckFinite(NxJc);
+					VEUV::CheckFinite(JxNc);
+
 					// If the lattice is solved, we instead apply it on the target
 					if (!Lattice.bSolved)
 					{
@@ -357,6 +433,9 @@ static float ComputeSampleResidual78(
 					{
 						float SolvedU = Region.SolvedUV(CornerIdx * 2 + 0);
 						float SolvedV = Region.SolvedUV(CornerIdx * 2 + 1);
+
+						VEUV::CheckFinite(SolvedU);
+						VEUV::CheckFinite(SolvedV);
 
 						R7xB -= NxJc.x() * SolvedU + (-J_c.x()) * SolvedV;
 						R7yB -= NxJc.y() * SolvedU + (-J_c.y()) * SolvedV;
@@ -395,6 +474,13 @@ static float ComputeSampleResidual78(
 		R8x.Target = R8xB; 
 		R8y.Target = R8yB;
 		R8z.Target = R8zB;
+
+		VEUV::CheckFinite(R7xB);
+		VEUV::CheckFinite(R7yB);
+		VEUV::CheckFinite(R7zB);
+		VEUV::CheckFinite(R8xB);
+		VEUV::CheckFinite(R8yB);
+		VEUV::CheckFinite(R8zB);
 
 		// Accumulate all unknowns
 		for (int32 Idx = 0; Idx < UnknownCount; Idx++)
@@ -443,9 +529,18 @@ static float ComputeSampleResidual78(
 	
 	return 0;
 }
-	
+
 struct FImplicitGradients
 {
+	FImplicitGradients() = default;
+	
+	explicit FImplicitGradients(int32 Count)
+	{
+		G_R78 = Eigen::VectorXf::Zero(Count);
+		G_R9ab = Eigen::VectorXf::Zero(Count);
+		G_R10 = Eigen::VectorXf::Zero(Count);
+	}
+	
 	FImplicitGradients& operator+=(const FImplicitGradients& Other)
 	{
 		G_R78 += Other.G_R78;
@@ -457,77 +552,159 @@ struct FImplicitGradients
 			T_R9ab += Other.T_R9ab;
 		}
 		
+		if (Other.G_R10.size())
+		{
+			G_R10 += Other.G_R10;
+			T_R10 += Other.T_R10;
+		}
+		
 		SurfaceError += Other.SurfaceError;
 		return *this;
 	}
 	
+	void Reset()
+	{
+		G_R78.setZero();
+		G_R9ab.setZero();
+		G_R10.setZero();
+		T_R78 = 0;
+		T_R9ab = 0;
+		T_R10 = 0;
+		SurfaceError = 0;
+	}
+	
 	Eigen::VectorXf G_R78;
 	Eigen::VectorXf G_R9ab;
+	Eigen::VectorXf G_R10;
 	float T_R78 = 0;
 	float T_R9ab = 0;
+	float T_R10 = 0;
 	float SurfaceError = 0;
 };
 
-static FImplicitGradients ImplicitGradientResidualR78_9ab(
+static void CollectResidualSamples(
 	const VEUV::FVoxelGrid& Grid,
 	const VEUV::FSolveRegion& Region,
-	const VEUV::FVoxelData& Voxel,
-	bool bCaptureError)
+	TArray<FSampleResidualData>& Out)
 {
-	Eigen::Vector3f VoxelExtent = Voxel.LogicalMax - Voxel.LogicalMin;
+	uint32 Count = 0;
 
-	// Worker task contexts
-	TArray<FImplicitGradients> Tasks;
-
-	// Computed per sample
-	ParallelForWithTaskContext(Tasks, Voxel.Samples.Num(), [&](FImplicitGradients& Data, int32 SampleIndex)
+	// Number of samples to allocate
+	for (int32 Idx : Region.VoxelIndices)
 	{
-		const VEUV::FSampleData& Sample = Voxel.Samples[SampleIndex];
-
-		// Normalize sample
-		Eigen::Vector3f NormPos = (Sample.Position - Voxel.LogicalMin).cwiseQuotient(VoxelExtent);
-			
-		// Setup sample data
-		if (!Data.G_R78.size())
-		{
-			Data.G_R78 = Eigen::VectorXf::Zero(Region.SolvedUV.size());
-			Data.G_R9ab = Eigen::VectorXf::Zero(Region.SolvedUV.size());
-		}
+		Count += Grid.Voxels[Idx].Samples.Num();
+	}
+	
+	Out.SetNumUninitialized(Count);
+	
+	uint32 Offset = 0;
+	
+	// Flatten all samples
+	for (int32 Idx : Region.VoxelIndices)
+	{
+		const VEUV::FVoxelData& Voxel = Grid.Voxels[Idx];
 		
-		Eigen::Vector3f UVPD[8];
-		VEUV::Geometry::GetTrilinearPartialXYZDerivatives(NormPos.x(), NormPos.y(), NormPos.z(), UVPD);
-			
-		// Both R78 and R9ab can reuse G_U/V
-		Eigen::Vector3f G_U = Eigen::Vector3f::Zero();
-		Eigen::Vector3f G_V = Eigen::Vector3f::Zero();
+		Eigen::Vector3f VoxelExtent = Voxel.LogicalMax - Voxel.LogicalMin;	
+		
+		for (const VEUV::FSampleData& Sample : Voxel.Samples)
+		{
+			FSampleResidualData& Data = Out[Offset++];
+			Data.NormPosition = (Sample.Position - Voxel.LogicalMin).cwiseQuotient(VoxelExtent);
+			Data.VoxelIndex = Idx;
+			Data.Normal = Sample.Normal;
+			Data.Type = Sample.Type;
+		}
+	}
+}
 
-		// Evaluate against all corners
+struct FImplicitGradientConfig
+{
+	bool bWithR9ab = false;
+	bool bWithR10 = false;
+	bool bR10HardConstraint = false;
+	bool bCaptureError = false;
+};
+
+static FImplicitGradients ImplicitGradientResidualR78_R9ab_R10(
+	const VEUV::FVoxelGrid& Grid,
+	const VEUV::FSolveRegion& Region,
+	const TArray<FSampleResidualData>& Samples,
+	TArray<FImplicitGradients>& TaskContexts,
+	FImplicitGradientConfig Config)
+{
+	// Reset existing contexts
+	for (FImplicitGradients& TaskContext : TaskContexts)
+	{
+		TaskContext.Reset();
+	}
+	
+	// Computed per sample
+	ParallelForWithExistingTaskContext(MakeArrayView(TaskContexts), Samples.Num(), 1024, [&](FImplicitGradients& Data, int32 SampleIndex)
+	{
+		const FSampleResidualData& Sample = Samples[SampleIndex];
+		const VEUV::FVoxelData& Voxel = Grid.Voxels[Sample.VoxelIndex];
+			
+		// TODO: Precompute per voxel, should mostly fit in cache
+		int32 CornerIndices[8];
 		for (int32 i = 0; i < 2; i++)
 		{
 			for (int32 j = 0; j < 2; j++)
 			{
 				for (int32 k = 0; k < 2; k++)
 				{
-					int32 CornerIdx = Grid.GetCornerIndex(Voxel.ID.x() + i, Voxel.ID.y() + j, Voxel.ID.z() + k);
-
-					Eigen::Vector3f J_c = UVPD[i * 4 + j * 2 + k].cwiseQuotient(VoxelExtent);
-
-					Eigen::Vector2f UV(Region.SolvedUV[CornerIdx * 2 + 0], Region.SolvedUV[CornerIdx * 2 + 1]);
-					G_U += UV.x() * J_c;
-					G_V += UV.y() * J_c;
+					int32 LocalIndex = i * 4 + j * 2 + k;
+					CornerIndices[LocalIndex] = Grid.GetCornerIndex(Voxel.ID.x() + i, Voxel.ID.y() + j, Voxel.ID.z() + k);
 				}
 			}
 		}
+		
+		Eigen::Vector3f VoxelExtent = Voxel.LogicalMax - Voxel.LogicalMin;	
 	
-		// Optional error data
-		if (bCaptureError)
+		// Get partial derivatives
+		Eigen::Vector3f UVPD[8];
+		VEUV::Geometry::GetTrilinearPartialXYZDerivatives(Sample.NormPosition.x(), Sample.NormPosition.y(), Sample.NormPosition.z(), UVPD);
+
+		// Get all jacobians, re-used numerous times
+		Eigen::Vector3f J_C8[8];
+		for (int32 i = 0; i < 8; i++)
 		{
-			Data.SurfaceError += (G_U.cross(G_V) - Sample.Normal).squaredNorm();
+			J_C8[i] = UVPD[i].cwiseQuotient(VoxelExtent);
+		}
+		
+		// Both R78 and R9ab can reuse Nabla_U/V
+		Eigen::Vector3f Nabla_U = Eigen::Vector3f::Zero();
+		Eigen::Vector3f Nabla_V = Eigen::Vector3f::Zero();
+
+		// Accumulate against all corners
+		for (int32 i = 0; i < 8; i++)
+		{
+			int32 CornerIndex = CornerIndices[i];
+			
+			const Eigen::Vector3f& J_C = J_C8[i];
+			
+			Eigen::Vector2f UV(Region.SolvedUV[CornerIndex * 2 + 0], Region.SolvedUV[CornerIndex * 2 + 1]);
+			Nabla_U += UV.x() * J_C;
+			Nabla_V += UV.y() * J_C;
 		}
 			
+		// Certain samples may not have a valid frame, skip them for area weighting
+		// This is a hard condition to "solve" for other than accepting that as the solution
+		// space changes, certain samples may fall out of the valid manifold. Just keep solving
+		// and we'll land in a good spot.
+		const bool bValidFrame = Nabla_U.norm() > 1e-6f && Nabla_V.norm() > 1e-6f;
+	
+		// Optional error data, before orthonormalization
+		if (Config.bCaptureError)
+		{
+			Data.SurfaceError += (Nabla_U.cross(Nabla_V) - Sample.Normal).squaredNorm();
+		}
+		
+		VEUV::CheckFinite(Nabla_U);
+		VEUV::CheckFinite(Nabla_V);
+
 		// Forward, evaluate R78 energy terms
-		Eigen::Vector3f R7 = Sample.Normal.cross(G_U) - G_V;
-		Eigen::Vector3f R8 = -G_U + G_V.cross(Sample.Normal);
+		Eigen::Vector3f R7 = Sample.Normal.cross(Nabla_U) - Nabla_V;
+		Eigen::Vector3f R8 = -Nabla_U + Nabla_V.cross(Sample.Normal);
 		
 		// Forward, accumulated R9ab
 		Eigen::Vector3f R9a;
@@ -537,104 +714,194 @@ static FImplicitGradients ImplicitGradientResidualR78_9ab(
 		Eigen::Vector3f U;
 		Eigen::Vector3f V;
 			
-		// R9ab samples only run per area sample, any other form of sample biasing requires voronoi area normalization or equiv.
-		bool bR9ab = Sample.Type == EVEUVSampleType::Area;
-		if (bR9ab)
+		// R10 barrier term
+		float R10 = 0.0f;
+			
+		// R9ab & R10 samples only run per area sample, any other form of sample biasing requires voronoi area normalization or equiv.
+		bool bAreaWeighted = bValidFrame && Sample.Type == EVEUVSampleType::Area;
+		if (bAreaWeighted)
 		{
-			R9a = Eigen::Vector3f::Zero();
-			R9b = Eigen::Vector3f::Zero();
-			
-			// Project onto tangent plane
-			G_U -= Sample.Normal * G_U.dot(Sample.Normal);
-			G_V -= Sample.Normal * G_V.dot(Sample.Normal);
-
-			// Orthonormalize
-			Eigen::Vector3f OrthT1 = G_U.normalized();
-			Eigen::Vector3f OrthT2 = (G_V - OrthT1 * G_V.dot(OrthT1)).normalized();
-
-			// TODO: Why the ratio, there was a reason
-			float Ratio = 1.0f;
-			U = std::sqrt(Ratio) * OrthT1;
-			V = std::sqrt(Ratio) * OrthT2;
-
-			// Flip if needed
-			if (U.cross(V).dot(Sample.Normal) < 0.0f)
+			// Injectivity term
+			if (Config.bWithR10)
 			{
-				V = -V;
-			}
-			
-			// Accumulate all unknowns
-			for (int32 i = 0; i < 2; i++)
-			{
-				for (int32 j = 0; j < 2; j++)
+				// TODO: Should vary!
+				float Eps = 1e-3f;
+				float FoldWeight = 1.0f;
+				
+				// Injective regularization term
+				// https://arxiv.org/pdf/2102.03069
+				// X(D, e) = (D + sqrt(e^2 + D^2)) / 2
+				
+				// Log barrier term
+				// https://web.stanford.edu/class/ee364a/lectures/barrier.pdf
+				// R10(D, e) = -log(X(D, e))
+				
+				// Constraint term
+				// R10(D, e) = 1/X
+				
+				// With that (S lazy hand)
+				//  X'(D, E) = 
+				//		S[ (D + sqrt(e^2 + D^2)) / 2 ]
+				//		1/2 + S[ (e^2+D^2)^0.5 / 2 ]
+				//		1/2 + 1/2 1/2 (e^2+D^2)^-0.5 S(e^2+D^2)
+				//		1/2 + 1/2 1/2 (e^2+D^2)^-0.5 2 D
+				//		1/2 + 1/2 (e^2+D^2)^-0.5 D
+				//		1/2 (1 + D/sqrt(e^2+D^2))
+				//
+				// Naturally follows that
+				//  R10'(D, e) = 
+				//		S[ -log(X(D, e)) ]
+				//      - 1/Y X'(D, e)
+				//      - 1/Y ( 1/2 (1 + D/sqrt(e^2+D^2)) )
+				//      - 1/Y ( 1/2 (D + sqrt(e^2+D^2)) / sqrt(e^2+D^2) )
+				//      - 1/Y ( 1/2 ( 2Y / sqrt(e^2+D^2) ) )
+				//      - 1/Y ( Y / sqrt(e^2+D^2) )
+				//      - 1 / sqrt(e^2+D^2)
+				//
+				// And for the constraint term
+				//  R10'(D, e) = 
+				//      S[ 1/X(D, e) ]
+				//      -Y^-2 S[X(D, e)]
+				//      ...
+				//      -Y^-2 ( Y / sqrt(e^2+D^2) )
+				//      -1 / Y^2 Y/sqrt(e^2+D^2)
+				//      -1 / Y^2 Y/sqrt(e^2+D^2)
+				//      -1 / (Y sqrt(e^2+D^2))
+				
+				// TODO: max(small, ...), we have no need to reward/bias injective portions,
+				//       we only need to penalize non-injective parts.
+				
+				float Determinant = Nabla_U.cross(Nabla_V).dot(Sample.Normal);
+				
+				// Constraint or log barrier?
+				if (Config.bR10HardConstraint)
 				{
-					for (int32 k = 0; k < 2; k++)
-					{
-						int32 CornerIdx = Grid.GetCornerIndex(Voxel.ID.x() + i, Voxel.ID.y() + j, Voxel.ID.z() + k);
-
-						Eigen::Vector3f J_c  = UVPD[i * 4 + j * 2 + k].cwiseQuotient(VoxelExtent);
-						Eigen::Vector3f JxVc = J_c.cross(V);
-						Eigen::Vector3f UxJc = U.cross(J_c);
-						
-						float SolvedU = Region.SolvedUV(CornerIdx * 2 + 0);
-						float SolvedV = Region.SolvedUV(CornerIdx * 2 + 1);
-						
-						R9a += SolvedU * JxVc;
-						R9b += SolvedV * UxJc;
-					}
+					float SqD2E2 = std::sqrt(Determinant * Determinant + Eps * Eps);
+					float Y = 0.5f * (Determinant + SqD2E2);
+					float DenomDD = FMath::Max(1e-6f, Y * SqD2E2);
+					R10 = - FoldWeight / DenomDD;
 				}
+				else
+				{
+					float Denom = FMath::Max(1e-6f, std::sqrt(Determinant * Determinant + Eps * Eps));
+					R10 = - FoldWeight / Denom;
+				}
+				
+				VEUV::CheckFinite(R10);
 			}
 			
-			R9a -= Ratio * Sample.Normal;
-			R9b -= Ratio * Sample.Normal;
+			// Area term
+			if (Config.bWithR9ab)
+			{
+				R9a = Eigen::Vector3f::Zero();
+				R9b = Eigen::Vector3f::Zero();
+				
+				// Project onto tangent plane
+				Eigen::Vector3f GProj_U = Nabla_U - Sample.Normal * Nabla_U.dot(Sample.Normal);
+				Eigen::Vector3f GProj_V = Nabla_V - Sample.Normal * Nabla_V.dot(Sample.Normal);
+
+				// Orthonormalize
+				Eigen::Vector3f OrthT1 = GProj_U.normalized();
+				Eigen::Vector3f OrthT2 = VEUV::Geometry::SafeOrthogonalize(OrthT1, GProj_V, Sample.Normal);
+
+				VEUV::CheckNormalized(OrthT1);
+				VEUV::CheckNormalized(OrthT2);
+
+				// Effectively the strength of the term
+				//   < 1, compresses the area to optimize others
+				//   > 1, allocates more area to it
+				float AreaPreservationRatio = 1.0f;
+				U = std::sqrt(AreaPreservationRatio) * OrthT1;
+				V = std::sqrt(AreaPreservationRatio) * OrthT2;
+
+				// Flip if needed
+				if (U.cross(V).dot(Sample.Normal) < 0.0f)
+				{
+					V = -V;
+				}
+				
+				// Accumulate all unknowns
+				for (int32 i = 0; i < 8; i++)
+				{
+					int32 CornerIndex = CornerIndices[i];
+					
+					const Eigen::Vector3f& J_c = J_C8[i];
+			
+					Eigen::Vector3f JxVc = J_c.cross(V);
+					Eigen::Vector3f UxJc = U.cross(J_c);
+					
+					float SolvedU = Region.SolvedUV(CornerIndex * 2 + 0);
+					float SolvedV = Region.SolvedUV(CornerIndex * 2 + 1);
+					
+					R9a += SolvedU * JxVc;
+					R9b += SolvedV * UxJc;
+				}
+				
+				R9a -= AreaPreservationRatio * Sample.Normal;
+				R9b -= AreaPreservationRatio * Sample.Normal;
+
+				VEUV::CheckFinite(R9a);
+				VEUV::CheckFinite(R9b);
+			}
 		}
 		
 		// Backwards propagation
-		for (int32 i = 0; i < 2; i++)
+		for (int32 i = 0; i < 8; i++)
 		{
-			for (int32 j = 0; j < 2; j++)
+			int32 CornerIndex = CornerIndices[i];
+		
+			const Eigen::Vector3f& J_C = J_C8[i];
+			
+			// J frame by normal
+			Eigen::Vector3f NxJc = Sample.Normal.cross(J_C);
+			Eigen::Vector3f JxNc = J_C.cross(Sample.Normal);
+			
+			// Accumulate R78 grad
+			Data.G_R78[CornerIndex * 2 + 0] += NxJc.dot(R7) - J_C.dot(R8);
+			Data.G_R78[CornerIndex * 2 + 1] += JxNc.dot(R8) - J_C.dot(R7);
+			
+			// Accumulate R78 trace
+			Data.T_R78 += NxJc.squaredNorm() + J_C.squaredNorm();
+			Data.T_R78 += J_C.squaredNorm() + JxNc.squaredNorm();
+			
+			if (bAreaWeighted)
 			{
-				for (int32 k = 0; k < 2; k++)
+				if (Config.bWithR9ab)
 				{
-					int32 CornerIdx = Grid.GetCornerIndex(Voxel.ID.x() + i, Voxel.ID.y() + j, Voxel.ID.z() + k);
-
-					Eigen::Vector3f J_c  = UVPD[i * 4 + j * 2 + k].cwiseQuotient(VoxelExtent);
-					Eigen::Vector3f NxJc = Sample.Normal.cross(J_c);
-					Eigen::Vector3f JxNc = J_c.cross(Sample.Normal);
-					
-					Data.G_R78[CornerIdx * 2 + 0] += NxJc.dot(R7) - J_c.dot(R8);
-					Data.G_R78[CornerIdx * 2 + 1] += JxNc.dot(R8) - J_c.dot(R7);
-					
-					Data.T_R78 += NxJc.squaredNorm() + J_c.squaredNorm();
-					Data.T_R78 += J_c.squaredNorm() + JxNc.squaredNorm();
-					
-					if (bR9ab)
-					{
-						Eigen::Vector3f JxVc = J_c.cross(V);
-						Eigen::Vector3f UxJc = U.cross(J_c);
+					Eigen::Vector3f JxVc = J_C.cross(V);
+					Eigen::Vector3f UxJc = U.cross(J_C);
+							
+					// Accumulate R9ab grad
+					Data.G_R9ab[CornerIndex * 2 + 0] += JxVc.dot(R9a);
+					Data.G_R9ab[CornerIndex * 2 + 1] += UxJc.dot(R9b);
 						
-						Data.G_R9ab[CornerIdx * 2 + 0] += JxVc.dot(R9a);
-						Data.G_R9ab[CornerIdx * 2 + 1] += UxJc.dot(R9b);
+					// Accumulate R9ab trace
+					Data.T_R9ab += JxVc.squaredNorm();
+					Data.T_R9ab += UxJc.squaredNorm();
+				}
+				
+				if (Config.bWithR10)
+				{
+					float DD_DU = J_C.cross(Nabla_V).dot(Sample.Normal);
+					float DD_DV = Nabla_U.cross(J_C).dot(Sample.Normal);
 					
-						Data.T_R9ab += JxVc.squaredNorm();
-						Data.T_R9ab += UxJc.squaredNorm();
-					}
+					// Accumulate R10 grad
+					Data.G_R10[CornerIndex * 2 + 0] += R10 * DD_DU;
+					Data.G_R10[CornerIndex * 2 + 1] += R10 * DD_DV;
+				
+					// Accumulate R10 trace
+					Data.T_R10 += DD_DU * DD_DU + DD_DV * DD_DV;
 				}
 			}
 		}
 	});
 	
-	FImplicitGradients ImplicitGradients;
-	ImplicitGradients.G_R78 = Eigen::VectorXf::Zero(Region.SolvedUV.size());
-	ImplicitGradients.G_R9ab = Eigen::VectorXf::Zero(Region.SolvedUV.size());
+	FImplicitGradients ImplicitGradients(Region.SolvedUV.size());
 
 	// Reduce task contexts
-	for (const FImplicitGradients& Gradients : Tasks)
+	for (const FImplicitGradients& Gradients : TaskContexts)
 	{
-		if (Gradients.G_R78.size())
-		{
-			ImplicitGradients += Gradients;
-		}
+		ImplicitGradients += Gradients;
 	}
 	
 	return ImplicitGradients;
@@ -686,12 +953,12 @@ static float ComputeSampleResidual9(
 			
 		Eigen::Vector3f NormPos = (Sample.Position - Voxel.LogicalMin).cwiseQuotient(VoxelExtent);
 
-		Eigen::Vector3f G_U = Eigen::Vector3f::Zero();
-		Eigen::Vector3f G_V = Eigen::Vector3f::Zero();
+		Eigen::Vector3f Nabla_U = Eigen::Vector3f::Zero();
+		Eigen::Vector3f Nabla_V = Eigen::Vector3f::Zero();
 
 		Eigen::Vector3f UVPD[8];
 		VEUV::Geometry::GetTrilinearPartialXYZDerivatives(NormPos.x(), NormPos.y(), NormPos.z(), UVPD);
-
+			
 		// Evaluate against all corners
 		for (int32 i = 0; i < 2; i++)
 		{
@@ -704,8 +971,8 @@ static float ComputeSampleResidual9(
 					Eigen::Vector3f J_c = UVPD[i * 4 + j * 2 + k].cwiseQuotient(VoxelExtent);
 
 					Eigen::Vector2f UV(Region.SolvedUV[CornerIdx * 2 + 0], Region.SolvedUV[CornerIdx * 2 + 1]);
-					G_U += UV.x() * J_c;
-					G_V += UV.y() * J_c;
+					Nabla_U += UV.x() * J_c;
+					Nabla_V += UV.y() * J_c;
 				}
 			}
 		}
@@ -713,16 +980,16 @@ static float ComputeSampleResidual9(
 		// Optional error data
 		if (bCaptureError)
 		{
-			Errors[SampleIndex] = (G_U.cross(G_V) - Sample.Normal).squaredNorm();
+			Errors[SampleIndex] = (Nabla_U.cross(Nabla_V) - Sample.Normal).squaredNorm();
 		}
 
 		// Project onto tangent plane
-		G_U -= Sample.Normal * G_U.dot(Sample.Normal);
-		G_V -= Sample.Normal * G_V.dot(Sample.Normal);
+		Nabla_U -= Sample.Normal * Nabla_U.dot(Sample.Normal);
+		Nabla_V -= Sample.Normal * Nabla_V.dot(Sample.Normal);
 
 		// Orthonormalize
-		Eigen::Vector3f OrthT1 = G_U.normalized();
-		Eigen::Vector3f OrthT2 = (G_V - OrthT1 * G_V.dot(OrthT1)).normalized();
+		Eigen::Vector3f OrthT1 = Nabla_U.normalized();
+		Eigen::Vector3f OrthT2 = VEUV::Geometry::SafeOrthogonalize(OrthT1, Nabla_V, Sample.Normal);
 
 		// TODO: Why the ratio, there was a reason
 		float Ratio = 1.0f;
@@ -1060,7 +1327,12 @@ void VEUV::FSolver::SolveContinuousField78(FVoxelGrid& Grid, FSolveRegion& Regio
 		FTraversalInfo Info = FCharting::TraverseLowestCut(Grid, Flood);
 		if (Info.From == INDEX_NONE)
 		{
-			break;
+			// No immediate cut, just select a first available one
+			Info.To = FCharting::FirstUnvisited(Grid, Flood);
+			if (Info.To == INDEX_NONE)
+			{
+				break;
+			}
 		}
 
 		// Solve progressive state
@@ -1073,7 +1345,7 @@ void VEUV::FSolver::SolveContinuousField78(FVoxelGrid& Grid, FSolveRegion& Regio
 	}
 }
 
-static void SolveGlobalFieldHessianR9AB(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegion& Region, const TSharedPtr<VEUV::FDebugCapture>& Capture)
+static void SolveGlobalFieldHessianR9AB(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegion& Region, int32 Iterations, const TSharedPtr<VEUV::FDebugCapture>& Capture)
 {
 	VEUV::FLocalSolveContext LocalSolve;
 	LocalSolve.LocalCornerCount = Grid.CornerAllocator;
@@ -1109,7 +1381,7 @@ static void SolveGlobalFieldHessianR9AB(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegi
 	VEUV::Schedulers::FAdam Scheduler;
 	Scheduler.Init(LocalSolve.LocalCornerCount * 2);
 	
-	for (int32 Iteration = 0; Iteration < Grid.Config.Solver.GlobalIterations; Iteration++)
+	for (int32 Iteration = 0; Iteration < Iterations; Iteration++)
 	{
 		LocalSolve.SparseResiduals.Restore(Snapshot);
 
@@ -1146,7 +1418,7 @@ static void SolveGlobalFieldHessianR9AB(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegi
 		M_Combined.G       = M_R78.G       + M_R9ab.G       * TraceLambda;
 	
 		// TODO: Regularize in outer once?
-		RegularizeInPlace(Grid, Region, LocalSolve, M_Combined, LocalSolve.LocalCornerCount);
+		RegularizeHessianInPlace(Grid, Region, LocalSolve, M_Combined, LocalSolve.LocalCornerCount);
 	
 		// Evaluate gradient
 		Eigen::VectorXf Gradient = M_Combined.Hessian * Region.SolvedUV - M_Combined.G;
@@ -1163,28 +1435,137 @@ static void SolveGlobalFieldHessianR9AB(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegi
 	}
 }
 
-static void SolveGlobalFieldImplicitR9AB(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegion& Region, const TSharedPtr<VEUV::FDebugCapture>& Capture)
+static int32 SolveGlobalFieldImplicitR10(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegion& Region, int32 MaxIterations, const TSharedPtr<VEUV::FDebugCapture>& Capture)
 {
+	TArray<FSampleResidualData> Samples;
+	CollectResidualSamples(Grid, Region, Samples);
+	
+	// Worker task contexts
+	TArray<FImplicitGradients> Tasks;
+	Tasks.SetNum(FPlatformMisc::NumberOfCores());
+	
+	// Only care about 78 & 10
+	for (FImplicitGradients& Task : Tasks) 
+	{
+		Task.G_R78 = Eigen::VectorXf::Zero(Region.SolvedUV.size());
+		Task.G_R10 = Eigen::VectorXf::Zero(Region.SolvedUV.size());
+	}
+	
+	VEUV::Schedulers::FAdam Scheduler;
+	Scheduler.Init(Grid.CornerAllocator * 2);
+
+	// Stop when gradient norm rate drops to 1% of peak rate
+	VEUV::Schedulers::FNormSlopeCondition StopCondition;
+	StopCondition.Threshold = 0.01f;
+	
+	// Only R10
+	FImplicitGradientConfig Config;
+	Config.bWithR10 = true;
+	
+	// Initial loss landscape is borderline pure noise
+	int32 WarmupIterations = MaxIterations / 5;
+	
+	for (int32 Iteration = 0; Iteration < MaxIterations; Iteration++)
+	{
+		FImplicitGradients ImplicitGradients = ImplicitGradientResidualR78_R9ab_R10(
+			Grid, Region, Samples,
+			Tasks, Config
+		);
+
+		// Safe traces
+		ImplicitGradients.T_R10  = ImplicitGradients.T_R10 < FLT_EPSILON ? 1.0f : ImplicitGradients.T_R10;
+		
+		// R78 and R10 have no canonical normalization, so, instead regularize the energies
+		float TraceR10Lambda = (ImplicitGradients.T_R78 / ImplicitGradients.T_R10 ) * Grid.Config.Solver.GlobalSolveR10RegAlpha;
+		
+		// Combine both gradients with regularization
+		Eigen::VectorXf Gradient = ImplicitGradients.G_R78 + ImplicitGradients.G_R10 * TraceR10Lambda;
+
+		// Bias/regularize the gradients to that of a continuous field
+		RegularizeGradientInPlace(Grid, Region, Gradient);
+
+		// Diagnostic
+		if (Capture)
+		{
+			Capture->R10GradNormHistory.Add(Gradient.norm());
+		}
+	
+		// Apply scheduled step
+		Eigen::VectorXf Delta = Scheduler.Step(Gradient, Grid.Config.Solver.GlobalSolveLR);
+		Region.SolvedUV -= Delta;
+
+		// Early out if gradient norm plateaued (after warmup)
+		if (Iteration > WarmupIterations && StopCondition.Step(Gradient.norm()))
+		{
+			return Iteration + 1;
+		}
+	}
+
+	return MaxIterations;
+}
+
+static int32 SolveGlobalFieldImplicitR9AB(
+	VEUV::FVoxelGrid& Grid, 
+	VEUV::FSolveRegion& Region,
+	VEUV::Schedulers::FAdam::FCoeffInvariantSnapshot& Snapshot,
+	int32 MaxIterations,
+	bool bIsInitialSolve,
+	bool bForceInjectivity,
+	const TSharedPtr<VEUV::FDebugCapture>& Capture)
+{
+	// Pre-condition the solution to the nearest *linear* minima, after which
+	// GD handles the non-linear dynamics.
+	if (bIsInitialSolve && Grid.Config.Solver.bGlobalSolveEnableLinearPrecond)
+	{
+		SolveGlobalFieldHessianR9AB(Grid, Region, 1, Capture);
+	}
+	
+	// Worker task contexts
+	TArray<FImplicitGradients> Tasks;
+	Tasks.SetNum(FPlatformMisc::NumberOfCores());
+	
+	// Init all terms
+	for (FImplicitGradients& Task : Tasks) 
+	{
+		Task.G_R78 = Eigen::VectorXf::Zero(Region.SolvedUV.size());
+		Task.G_R9ab = Eigen::VectorXf::Zero(Region.SolvedUV.size());
+		Task.G_R10 = Eigen::VectorXf::Zero(Region.SolvedUV.size());
+	}
+
+	TArray<FSampleResidualData> Samples;
+	CollectResidualSamples(Grid, Region, Samples);
+	
 	// Standard scheduler
 	VEUV::Schedulers::FAdam Scheduler;
 	Scheduler.Init(Grid.CornerAllocator * 2);
 	
-	for (int32 Iteration = 0; Iteration < Grid.Config.Solver.GlobalIterations; Iteration++)
+	// Refinement solves must keep the momentum
+	if (!bIsInitialSolve)
 	{
-		FImplicitGradients ImplicitGradients;
-		ImplicitGradients.G_R78 = Eigen::VectorXf::Zero(Region.SolvedUV.size());
-		ImplicitGradients.G_R9ab = Eigen::VectorXf::Zero(Region.SolvedUV.size());
-		
-		// Compute gradients of all voxels
-		for (int32 Idx : Region.VoxelIndices)
-		{
-			ImplicitGradients += ImplicitGradientResidualR78_9ab(
-				Grid,
-				Region,
-				Grid.Voxels[Idx],
-				Capture.IsValid()
-			);
-		}
+		Scheduler.SetFromSnapshot(Snapshot);
+	}
+	
+	// Stop when surface error rate drops to 1% of peak rate
+	VEUV::Schedulers::FNormSlopeCondition StopCondition;
+	StopCondition.Threshold = 0.01f;
+	
+	// Initial loss landscape is borderline pure noise
+	int32 WarmupIterations = bIsInitialSolve ? MaxIterations / 5 : 0;
+	
+	// Solve for both R9ab and R10
+	FImplicitGradientConfig Config;
+	Config.bWithR9ab = true;
+	Config.bWithR10 = Grid.Config.Solver.bEnableInjectiveTerm;
+	Config.bR10HardConstraint = bForceInjectivity;
+	Config.bCaptureError = Capture.IsValid();
+	
+	int32 Iteration = 0;
+	for (; Iteration < MaxIterations; Iteration++)
+	{
+		FImplicitGradients ImplicitGradients = ImplicitGradientResidualR78_R9ab_R10(
+			Grid, Region, Samples,
+			Tasks, Config
+		);
 		
 		// Debug diagnostics
 		if (Capture)
@@ -1192,18 +1573,23 @@ static void SolveGlobalFieldImplicitR9AB(VEUV::FVoxelGrid& Grid, VEUV::FSolveReg
 			Capture->R9ErrorHistory.Add(ImplicitGradients.SurfaceError);
 		}
 
-		// Safe R9ab trace
-		if (ImplicitGradients.T_R9ab < FLT_EPSILON)
-		{
-			ImplicitGradients.T_R9ab = 1;
-		}
+		// Safe traces
+		ImplicitGradients.T_R9ab = ImplicitGradients.T_R9ab < FLT_EPSILON ? 1.0f : ImplicitGradients.T_R9ab;
+		ImplicitGradients.T_R10  = ImplicitGradients.T_R10 < FLT_EPSILON ? 1.0f : ImplicitGradients.T_R10;
 		
 		// R78 and R9ab have no canonical normalization, so, instead regularize the energies
-		float TraceLambda = (ImplicitGradients.T_R78 / ImplicitGradients.T_R9ab) * Grid.Config.Solver.GlobalSolveR9abRegAlpha;
+		float TraceR9Lambda  = (ImplicitGradients.T_R78 / ImplicitGradients.T_R9ab) * Grid.Config.Solver.GlobalSolveR9abRegAlpha;
+		float TraceR10Lambda = (ImplicitGradients.T_R78 / ImplicitGradients.T_R10 ) * Grid.Config.Solver.GlobalSolveR10RegAlpha;
 		
 		// Combine both gradients with regularization
-		Eigen::VectorXf Gradient = ImplicitGradients.G_R78 + ImplicitGradients.G_R9ab * TraceLambda;
-	
+		Eigen::VectorXf Gradient = 
+			ImplicitGradients.G_R78 +
+			ImplicitGradients.G_R9ab * TraceR9Lambda +
+			ImplicitGradients.G_R10 * TraceR10Lambda;
+
+		// Bias/regularize the gradients to that of a continuous field
+		RegularizeGradientInPlace(Grid, Region, Gradient);
+
 		// Diagnostic
 		if (Capture)
 		{
@@ -1213,10 +1599,41 @@ static void SolveGlobalFieldImplicitR9AB(VEUV::FVoxelGrid& Grid, VEUV::FSolveReg
 		// Apply scheduled step
 		Eigen::VectorXf Delta = Scheduler.Step(Gradient, Grid.Config.Solver.GlobalSolveLR);
 		Region.SolvedUV -= Delta;
+
+		// Early out if surface error plateaued (after warmup)
+		if (Iteration > WarmupIterations && StopCondition.Step(ImplicitGradients.SurfaceError))
+		{
+			break;
+		}
 	}
+	
+	// If initial solve, extract the momentum
+	if (bIsInitialSolve)
+	{
+		Snapshot = Scheduler.GetSnapshot();
+	}
+
+	return Iteration;
 }
 
-void VEUV::FSolver::SolveGlobalField9AB(FVoxelGrid& Grid, FSolveRegion& Region, const TSharedPtr<VEUV::FDebugCapture>& Capture)
+int32 VEUV::FSolver::SolveGlobalFieldR10(FVoxelGrid& Grid, FSolveRegion& Region, int32 MaxIterations, const TSharedPtr<FDebugCapture>& Capture)
+{
+	if (Grid.Config.Solver.bEnableInjectiveTerm)
+	{
+		return SolveGlobalFieldImplicitR10(Grid, Region, MaxIterations, Capture);
+	}
+	
+	return 0;
+}
+
+int32 VEUV::FSolver::SolveGlobalFieldR9AB(
+	FVoxelGrid& Grid, 
+	FSolveRegion& Region,
+	Schedulers::FAdam::FCoeffInvariantSnapshot& Snapshot,
+	int32 MaxIterations, 
+	bool bIsInitialSolve,
+	bool bForceInjectivity,
+	const TSharedPtr<FDebugCapture>& Capture)
 {
 	// Solving for R78 is usually fine, it's global state doesn't change too much.
 	// However, while we can "solve" for the R9ab global minimum, simply sweeping to
@@ -1225,21 +1642,23 @@ void VEUV::FSolver::SolveGlobalField9AB(FVoxelGrid& Grid, FSolveRegion& Region, 
 	
 	if (Grid.Config.Solver.bGlobalSolveGDFirstOrder)
 	{
-		SolveGlobalFieldImplicitR9AB(Grid, Region, Capture);
+		return SolveGlobalFieldImplicitR9AB(Grid, Region, Snapshot, MaxIterations, bIsInitialSolve, bForceInjectivity, Capture);
 	}
 	else
 	{
-		SolveGlobalFieldHessianR9AB(Grid, Region, Capture);
+		SolveGlobalFieldHessianR9AB(Grid, Region, MaxIterations, Capture);
+		return MaxIterations;
 	}
 }
 
-void VEUV::FSolver::Normalize(const FVoxelGrid& Grid, FSolveRegion& Region)
-{
+VEUV::FUVNormalization VEUV::FSolver::GetNormalization(const FVoxelGrid& Grid, FSolveRegion& Region)
+{	
+	FUVNormalization Out;
+	
 	int32 CornerCount = Region.SolvedUV.size() / 2;
 	
 	// Active state mask
-	TArray<bool> Mask;
-	Mask.SetNumZeroed(CornerCount);
+	Out.CornerMasks.SetNum(CornerCount, false);
 	
 	for (int32 VoxelIdx : Region.VoxelIndices)
 	{
@@ -1259,7 +1678,7 @@ void VEUV::FSolver::Normalize(const FVoxelGrid& Grid, FSolveRegion& Region)
 					int32 CornerIdx = Grid.GetCornerIndex(Voxel.ID.x() + i, Voxel.ID.y() + j, Voxel.ID.z() + k);
 					if (CornerIdx != INDEX_NONE && CornerIdx < CornerCount)
 					{
-						Mask[CornerIdx] = true;
+						Out.CornerMasks[CornerIdx] = true;
 					}
 				}
 			}
@@ -1272,7 +1691,7 @@ void VEUV::FSolver::Normalize(const FVoxelGrid& Grid, FSolveRegion& Region)
 	// Min max the solution
 	for (int32 i = 0; i < CornerCount; i++)
 	{
-		if (Mask[i])
+		if (Out.CornerMasks[i])
 		{
 			MinU = std::min(MinU, Region.SolvedUV[i * 2 + 0]);
 			MaxU = std::max(MaxU, Region.SolvedUV[i * 2 + 0]);
@@ -1287,19 +1706,29 @@ void VEUV::FSolver::Normalize(const FVoxelGrid& Grid, FSolveRegion& Region)
 	// Ignore degenerate solutions
 	if (RangeU < FLT_EPSILON || RangeV < FLT_EPSILON)
 	{
-		return;
+		return {};
 	}
 
 	// Keep normalization uniform,  important
 	float MaxRange = FMath::Max(RangeU, RangeV);
 	
+	Out.MinU = MinU;
+	Out.MinV = MinV;
+	Out.UniformScale = MaxRange;
+	return Out;
+}
+
+void VEUV::FSolver::Normalize(const FVoxelGrid& Grid, FSolveRegion& Region)
+{
+	FUVNormalization Norm = GetNormalization(Grid, Region);
+	
 	// Normalize all relevant states
-	for (int32 i = 0; i < CornerCount; i++)
+	for (int32 i = 0; i < Region.SolvedUV.size() / 2; i++)
 	{
-		if (Mask[i])
+		if (Norm.CornerMasks[i])
 		{
-			Region.SolvedUV[i * 2 + 0] = (Region.SolvedUV[i * 2 + 0] - MinU) / MaxRange;
-			Region.SolvedUV[i * 2 + 1] = (Region.SolvedUV[i * 2 + 1] - MinV) / MaxRange;
+			Region.SolvedUV[i * 2 + 0] = (Region.SolvedUV[i * 2 + 0] - Norm.MinU) / Norm.UniformScale;
+			Region.SolvedUV[i * 2 + 1] = (Region.SolvedUV[i * 2 + 1] - Norm.MinV) / Norm.UniformScale;
 		}
 		else
 		{
@@ -1309,4 +1738,6 @@ void VEUV::FSolver::Normalize(const FVoxelGrid& Grid, FSolveRegion& Region)
 	}
 }
 
-
+#if VEUV_VALIDATE
+UE_ENABLE_OPTIMIZATION
+#endif // VEUV_VALIDATE

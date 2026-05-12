@@ -6,11 +6,13 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Layout/SBox.h"
 #include "VEUV/VEUVDebugCapture.h"
 #include "IStructureDetailsView.h"
+#include <cmath>
 
 enum class EVEUVVisualizationMode : uint8
 {
@@ -35,7 +37,7 @@ public:
 	/** Fit the view to content bounds */
 	void FitToContent();
 
-	/** Deferred fit — executes on next Tick when geometry is valid */
+	/** Deferred fit */
 	void RequestFitToContent() { bPendingFitToContent = true; }
 
 	/** View state accessors */
@@ -187,6 +189,9 @@ public:
 	/** SWidget overrides */
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
+	/** Log scale Y axis */
+	bool bLogScale = true;
+
 protected:
 	virtual FBox2f GetContentBounds() const override;
 	virtual int32 PaintContent(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, FVector2f Scale, FVector2f Origin) const override;
@@ -194,6 +199,13 @@ protected:
 	virtual bool HasContent() const override { return !PlotSeries.IsEmpty(); }
 
 private:
+	/** Transform Y */
+	float TransformY(float Y) const
+	{
+		constexpr float Knee = 1000.0f;
+		return bLogScale ? Knee * std::log1p(Y / Knee) : Y;
+	}
+
 	TArray<FPlotSeries> PlotSeries;
 	TSet<FString> HiddenSeries;
 	mutable TArray<FBox2f> LegendEntryBounds;
@@ -251,6 +263,7 @@ private:
 
 	TSharedPtr<SVEUVMeshViewport> MeshViewport;
 	TSharedPtr<SVEUVPlotViewport> PlotViewport;
+	TSharedPtr<SCheckBox> LogScaleCheckbox;
 	TSharedPtr<SBox> ViewportContainer;
 	TSharedPtr<STextBlock> StatsText;
 	TArray<TSharedPtr<int32>> ComboBoxSource;

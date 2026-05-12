@@ -198,12 +198,6 @@ int32 VEUV::FVoxelGrid::AllocateCornerIndex(int32 X, int32 Y, int32 Z)
 	return Index;
 }
 
-int32 VEUV::FVoxelGrid::GetCornerIndex(int32 X, int32 Y, int32 Z) const
-{
-	int32 Idx = Z * (VoxelCount.Y + 1) * (VoxelCount.X + 1) + Y * (VoxelCount.X + 1) + X;
-	return CornerIndices[Idx];
-}
-
 Eigen::Vector2f VEUV::FVoxelGrid::SampleUVVoxelLogical(const Eigen::VectorXf& SolvedUV, int32 VoxelIndex, const Eigen::Vector3f& LogicalPosition) const
 {
 	const FVoxelData& Voxel = Voxels[VoxelIndex];

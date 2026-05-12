@@ -8,6 +8,7 @@
 #include "VEUVPacking.h"
 #include "VEUVSplitMesh.h"
 #include "VEUVSampling.h"
+#include "VEUVSchedulers.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Async/ParallelFor.h"
@@ -390,15 +391,26 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 	
 	// If global solving is enabled, we re-solve against the entire constraint set without any pinned corners with R9ab constraints
 	// This is the area preservation part, R78 "may" result in something not too dissimilar, but R9ab actually makes it part of the solve
+	VEUV::Schedulers::FAdam::FCoeffInvariantSnapshot AdamSnapshot;
 	if (Config.Solver.bEnableGlobalSolve)
 	{
-		VEUV::FSolver::SolveGlobalField9AB(Grid, SolveContext, Capture);
+		// Pre-condition the solution for injectivity, much easier to optimize for in isolation
+		Result.Stats.GlobalField10Iterations = VEUV::FSolver::SolveGlobalFieldR10(
+			Grid, SolveContext, 
+			Config.Solver.GlobalIterations,
+			Capture
+		);
+		Timer.Mark(Result.Stats.GlobalField10Ms);
+		
+		// Now that we have a good base, do R9ab, we don't need to force injectivity yet
+		Result.Stats.GlobalField9Iterations = VEUV::FSolver::SolveGlobalFieldR9AB(
+			Grid, SolveContext, 
+			AdamSnapshot, Config.Solver.GlobalIterations,
+			true, false, 
+			Capture
+		);
 		Timer.Mark(Result.Stats.GlobalField9Ms);
 	}
-
-	// Normalize the produced UV field, the solve field couldn't care less about its range
-	VEUV::FSolver::Normalize(Grid, SolveContext);
-	Timer.Mark(Result.Stats.NormalizeMs);
 
 	// Now that we have a UV field, we need to traverse the voxels and find folds/overlapping
 	// On folds, we chart separately
@@ -409,13 +421,25 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 	// This refinement has a much easier time conforming
 	if (Config.Solver.bEnableGlobalSolve && Config.Solver.bEnableChartRefinement)
 	{
+		int32 RefinementIterations = FMath::Max<int32>(1, Config.Solver.GlobalIterations * Config.Solver.ChartRefinementIterationFraction);
+
+		// Refine each chart, given that this is final we now force injectivity
 		for (VEUV::FChartContext& Chart : SolveContext.Charts)
 		{
-			VEUV::FSolver::SolveGlobalField9AB(Grid, Chart, Capture);
+			Result.Stats.ChartRefinementIterations += VEUV::FSolver::SolveGlobalFieldR9AB(
+				Grid, Chart, 
+				AdamSnapshot, RefinementIterations,
+				false, Config.Solver.bChartRefinementForceInjectivity,
+				Capture
+			);
 		}
-		
+
 		Timer.Mark(Result.Stats.ChartRefinementMs);
 	}
+
+	// Normalize the produced UV field, the solve field couldn't care less about its range
+	VEUV::FSolver::Normalize(Grid, SolveContext);
+	Timer.Mark(Result.Stats.NormalizeMs);
 
 	// If reorienting, find the EVs of the charts and rotate it to something that's easier to pack down
 	if (Config.Packing.bEnableChartReorientation)
