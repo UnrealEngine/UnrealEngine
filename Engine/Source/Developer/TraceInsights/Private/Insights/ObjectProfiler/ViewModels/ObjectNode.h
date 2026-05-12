@@ -137,6 +137,9 @@ public:
 	bool IsIdentityMasked() const { return bIdentityMasked; }
 	void SetIdentityMasked(bool bInIdentityMasked) { bIdentityMasked = bInIdentityMasked; }
 
+	bool IsOwnedByCurrentProject() const { return bIsOwnedByCurrentProject; }
+	void SetOwnedByCurrentProject(bool bInOwnedByCurrentProject) { bIsOwnedByCurrentProject = bInOwnedByCurrentProject; }
+
 	virtual const TCHAR* GetSourcePackageName() const { return nullptr; }
 
 	static TSharedRef<FObjectNode> Clone(FObjectNode& InNode);
@@ -194,6 +197,7 @@ private:
 	TSharedPtr<FActorSet> MatchedActors;
 
 	bool bIdentityMasked = false;
+	bool bIsOwnedByCurrentProject = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

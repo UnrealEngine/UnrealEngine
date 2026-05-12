@@ -586,6 +586,29 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 
 	MenuBuilder.BeginSection("Filters", LOCTEXT("ContextMenu_Section_Filters", "Filters"));
 
+	if (bIsSimplifiedMode)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HideObjectsExternalToProject", "Hide Objects External to the Project"),
+			LOCTEXT("HideObjectsExternalToProject_TT", "Hides objects that are not part of the current project."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bHideObjectsExternalToProject = !bHideObjectsExternalToProject;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bHideObjectsExternalToProject;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+	}
+
 	if (bCanShowReferencingActors)
 	{
 		MenuBuilder.AddMenuEntry(
@@ -1297,6 +1320,19 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 							}
 						}
 					}
+
+					if (bIsSimplifiedMode && AssetInfoProvider.IsValid())
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_SetOwnedByCurrentProject);
+						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+						{
+							if (NodePtr.IsValid()
+								&& NodePtr->GetMatchedAsset().IsValid())
+							{
+								NodePtr->SetOwnedByCurrentProject(AssetInfoProvider->IsAssetOwnedByCurrentProject(NodePtr->GetMatchedAsset()));
+							}
+						}
+					}
 				}
 			}
 		}
@@ -1394,7 +1430,8 @@ bool SObjectTableTreeView::HasCustomNodeFilter() const
 		|| bHideObjectsWithLowTotalEstimatedMemory
 		|| bHideObjectsWithLowTotalImpact
 		|| bHidePackages
-		|| bHideSubObjects;
+		|| bHideSubObjects
+		|| bHideObjectsExternalToProject;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1404,6 +1441,11 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 	if (InNode.Is<FObjectNode>())
 	{
 		const FObjectNode& ObjectNode = InNode.As<FObjectNode>();
+
+		if (bHideObjectsExternalToProject && !ObjectNode.IsOwnedByCurrentProject())
+		{
+			return false;
+		}
 
 		if (bFilterByClassType)
 		{

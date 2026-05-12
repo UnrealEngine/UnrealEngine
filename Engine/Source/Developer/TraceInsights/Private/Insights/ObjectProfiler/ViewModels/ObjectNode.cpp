@@ -61,6 +61,7 @@ FObjectNode::FObjectNode(const FObjectNode& Clone)
 	, MatchedAsset(Clone.MatchedAsset)
 	, MatchedActors(Clone.MatchedActors)
 	, bIdentityMasked(Clone.bIdentityMasked)
+	, bIsOwnedByCurrentProject(Clone.bIsOwnedByCurrentProject)
 {
 }
 
