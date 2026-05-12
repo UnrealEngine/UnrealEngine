@@ -2,7 +2,10 @@
 
 #include "Settings/LiveLinkHubTimingUtils.h"
 
+#include "Engine/Engine.h"
+#include "Engine/EngineCustomTimeStep.h"
 #include "LiveLinkHub.h"
+#include "LiveLinkHubLog.h"
 #include "LiveLinkHubTimeAndSyncSettings.h"
 #include "Clients/LiveLinkHubProvider.h"
 #include "Profile/IMediaProfileManager.h"
@@ -43,6 +46,33 @@ FLiveLinkHubCustomTimeStepSettings UE::LiveLinkHubTimingUtils::Private::GetCusto
 }
 
 
+void UE::LiveLinkHubTimingUtils::Private::ClearMediaProfileCustomTimeStepFromEngine()
+{
+	// Hub broadcasts the MediaProfile's custom time step to clients but should never use a custom timestep itself. 
+	// UMediaProfile::Apply() unconditionally pushes its custom time step to GEngine, so we undo that push here. 
+	// We only clear the engine's current custom time step if it matches the active MediaProfile's. A custom time step 
+	// coming from any other path should still succeed.
+	if (!GEngine)
+	{
+		return;
+	}
+
+	UMediaProfile* ActiveProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+	if (!ActiveProfile)
+	{
+		return;
+	}
+
+	UEngineCustomTimeStep* ProfileCustomTimeStep = ActiveProfile->GetCustomTimeStep();
+	if (ProfileCustomTimeStep && GEngine->GetCustomTimeStep() == ProfileCustomTimeStep)
+	{
+		UE_LOGF(LogLiveLinkHub, Display,
+			"Live Link Hub does not run as a genlock target — clearing MediaProfile custom time step '%ls' from GEngine.",
+			*ProfileCustomTimeStep->GetName());
+		GEngine->SetCustomTimeStep(nullptr);
+	}
+}
+
 void UE::LiveLinkHubTimingUtils::Private::BroadcastCurrentSettings()
 {
 	if (FLiveLinkHub::Get())
@@ -62,4 +92,6 @@ void UE::LiveLinkHubTimingUtils::Private::BroadcastCurrentSettings()
 			}
 		}
 	}
+
+	ClearMediaProfileCustomTimeStepFromEngine();
 }

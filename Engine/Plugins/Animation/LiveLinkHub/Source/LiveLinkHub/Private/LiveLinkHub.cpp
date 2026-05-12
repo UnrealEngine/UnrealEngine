@@ -210,6 +210,19 @@ void FLiveLinkHub::InitializePostEngineInit()
 	// Also observe property edits within the active MediaProfile (e.g. changing the timecode provider's subject name).
 	ObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FLiveLinkHub::OnObjectPropertyChanged);
 
+	// Live Link Hub application broadcasts the MediaProfile's custom time step to its clients but should never run a custom timestep itself. 
+	// Hook into GEngine's OnCustomTimeStepChanged so we can synchronously undo any application of the MediaProfile's custom time step inside the 
+	// same call stack as UMediaProfile::Apply() — covering OnMediaProfileChanged, OnMediaProxiesChanged-style re-applies, and any other path 
+	// that goes through GEngine->SetCustomTimeStep().
+	if (GEngine)
+	{
+		CustomTimeStepChangedHandle = GEngine->OnCustomTimeStepChanged().AddSP(this, &FLiveLinkHub::OnEngineCustomTimeStepChanged);
+
+		// Defend against: if a startup MediaProfile was already applied before this delegate was hooked,
+		// clear it now. Subsequent applications of custom timestep will be caught by the delegate.
+		UE::LiveLinkHubTimingUtils::Private::ClearMediaProfileCustomTimeStepFromEngine();
+	}
+
 	ILiveLinkModule& LiveLinkModule = FModuleManager::Get().GetModuleChecked<ILiveLinkModule>("LiveLink");
 	LiveLinkModule.OnSubjectOutboundNameModified().AddSP(this, &FLiveLinkHub::OnSubjectOutboundNameModified);
 
@@ -270,6 +283,11 @@ FLiveLinkHub::~FLiveLinkHub()
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(ObjectPropertyChangedHandle);
 	}
 
+	if (CustomTimeStepChangedHandle.IsValid() && GEngine)
+	{
+		GEngine->OnCustomTimeStepChanged().Remove(CustomTimeStepChangedHandle);
+	}
+
 	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CommandExecutor.Get());
 	CommandExecutor.Reset();
 
@@ -291,6 +309,13 @@ void FLiveLinkHub::OnMediaProfileChanged(UMediaProfile* PreviousProfile, UMediaP
 {
 	// When the active MediaProfile changes, re-broadcast timecode/genlock settings to all connected clients.
 	UE::LiveLinkHubTimingUtils::Private::BroadcastCurrentSettings();
+}
+
+void FLiveLinkHub::OnEngineCustomTimeStepChanged()
+{
+	// Synchronously undo the MediaProfile's application of its custom time step on GEngine.
+	// This fires inside GEngine->SetCustomTimeStep() before any tick can observe the new value.
+	UE::LiveLinkHubTimingUtils::Private::ClearMediaProfileCustomTimeStepFromEngine();
 }
 
 void FLiveLinkHub::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
