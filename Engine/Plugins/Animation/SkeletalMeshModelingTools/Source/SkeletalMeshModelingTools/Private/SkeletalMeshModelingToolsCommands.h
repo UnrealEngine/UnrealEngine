@@ -41,6 +41,10 @@ public:
 
 	TSharedPtr<FUICommandInfo> ApplyCurrentWeightToMorphTarget;
 
+	TSharedPtr<FUICommandInfo> ConfigureMorphTargetNamingConvention;
+
+	TSharedPtr<FUICommandInfo> GenerateFlippedMorphTargets;
+
 	// Geometry Isolation commands
 	TSharedPtr<FUICommandInfo> IsolateSelection;
 	TSharedPtr<FUICommandInfo> HideSelection;

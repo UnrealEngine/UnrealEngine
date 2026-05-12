@@ -77,6 +77,9 @@ protected:
 	bool CanMerge();
 	void ApplyCurrentWeightToSelectedMorphTarget();
 	bool CanApplyCurrentWeight();
+	void OpenConfigureNamingConventionDialog();
+	void GenerateFlippedMorphTargetsForSelection();
+	bool CanGenerateFlippedMorphTargets();
 
 	TSharedPtr<SSearchBox> NameFilterBox;
 	TSharedPtr<SMorphTargetManagerListType> ListView;

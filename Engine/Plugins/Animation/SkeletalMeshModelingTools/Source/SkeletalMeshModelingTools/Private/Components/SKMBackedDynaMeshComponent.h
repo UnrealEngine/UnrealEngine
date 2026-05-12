@@ -102,6 +102,7 @@ public:
 	void FlipMorphTargets(const TArray<FName>& InNames);
 	FName MergeMorphTargets(const TArray<FName>& InNames);
 	void  ApplyWeightToMorphTarget(FName InName, float InWeight);
+	void GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs);
 
 	void MarkMorphTargetEdited(FName InName);
 	
@@ -138,9 +139,21 @@ protected:
 	FName GetAvailableMorphTargetName(FName InNewName, FName InOldName = NAME_None) const;
 	EMeshLODIdentifier GetValidEditingLOD(EMeshLODIdentifier InLOD) const;
 
+	// Direct mesh-mutation primitives. Caller is responsible for opening FChangeScope, running EditMesh
+	// once for the whole batch, and calling MarkDirtyDirect afterwards. Trackers are updated here so
+	// subsequent Direct calls in the same batch see the new state.
+	FName AddMorphTargetDirect(FDynamicMesh3& Mesh, FName InName);
+	FName RenameMorphTargetDirect(FDynamicMesh3& Mesh, FName InOldName, FName InNewName);
+	void RemoveMorphTargetsDirect(FDynamicMesh3& Mesh, const TArray<FName>& InNames);
+	TArray<FName> DuplicateMorphTargetsDirect(FDynamicMesh3& Mesh, const TArray<FName>& InNames);
+	void MirrorMorphTargetsDirect(FDynamicMesh3& Mesh, const TArray<FName>& InNames);
+	void FlipMorphTargetsDirect(FDynamicMesh3& Mesh, const TArray<FName>& InNames);
+	FName MergeMorphTargetsDirect(FDynamicMesh3& Mesh, const TArray<FName>& InNames);
+	void ApplyWeightToMorphTargetDirect(FDynamicMesh3& Mesh, FName InName, float InWeight);
+
 	TSharedPtr<FDynamicMesh3> GetMeshCopy();
-	void MarkDirtyInternal();
-	void MarkBaseGeometryDirtyInternal();
+	void MarkDirtyDirect();
+	void MarkBaseGeometryDirtyDirect();
 
 	struct FTrackers
 	{

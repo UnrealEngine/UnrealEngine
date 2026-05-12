@@ -183,6 +183,7 @@ public:
 	virtual void          FlipMorphTarget(FName Name) override;
 	virtual FName         MergeMorphTargets(const TArray<FName>& Names) override;
 	virtual void          ApplyCurrentWeightToMorphTarget(FName Name) override;
+	virtual void          GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs) override;
 	virtual FSimpleMulticastDelegate& OnMorphTargetDataChanged() override { return OnMorphTargetDataChangedDelegate; }
 
 	TSharedPtr<FTabManager> GetAssociatedTabManager();

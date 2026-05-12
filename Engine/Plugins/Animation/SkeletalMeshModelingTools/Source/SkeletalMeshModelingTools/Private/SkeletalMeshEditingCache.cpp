@@ -802,6 +802,11 @@ void USkeletalMeshEditingCache::ApplyCurrentWeightToMorphTarget(FName InName)
 	OverrideMorphTargetWeight(InName, 1.0f);
 }
 
+void USkeletalMeshEditingCache::GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs)
+{
+	EditingMeshComponent->GenerateFlippedMorphTargets(InPairs);
+}
+
 void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName)
 {
 	using namespace SkeletalMeshToolsHelper;

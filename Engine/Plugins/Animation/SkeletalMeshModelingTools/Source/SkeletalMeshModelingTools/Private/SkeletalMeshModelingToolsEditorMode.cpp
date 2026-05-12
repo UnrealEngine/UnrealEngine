@@ -741,6 +741,12 @@ void USkeletalMeshModelingToolsEditorMode::ApplyCurrentWeightToMorphTarget(FName
 	GetCurrentEditingCache()->ApplyCurrentWeightToMorphTarget(Name);
 }
 
+void USkeletalMeshModelingToolsEditorMode::GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs)
+{
+	FToolReactivateScope ReactivateScope(this);
+	GetCurrentEditingCache()->GenerateFlippedMorphTargets(InPairs);
+}
+
 void USkeletalMeshModelingToolsEditorMode::SetMorphTargetWeight(FName MorphTarget, float Weight)
 {
 	return GetCurrentEditingCache()->HandleSetMorphTargetWeight(MorphTarget, Weight);

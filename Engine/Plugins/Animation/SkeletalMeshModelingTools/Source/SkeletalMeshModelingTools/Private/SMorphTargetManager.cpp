@@ -1,18 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SMorphTargetManager.h"
 
+#include "SkeletalMeshEditingCache.h"
 #include "SkeletalMeshModelingToolsCommands.h"
 #include "SPositiveActionButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Editor/EditorEngine.h"
 #include "Internationalization/Regex.h"
 #include "ScopedTransaction.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
+#include "IDetailsView.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -381,6 +388,15 @@ void SMorphTargetManager::BindCommands()
 		Commands.ApplyCurrentWeightToMorphTarget,
 		FExecuteAction::CreateSP(this, &SMorphTargetManager::ApplyCurrentWeightToSelectedMorphTarget),
 		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanApplyCurrentWeight));
+
+	CommandList->MapAction(
+		Commands.ConfigureMorphTargetNamingConvention,
+		FExecuteAction::CreateSP(this, &SMorphTargetManager::OpenConfigureNamingConventionDialog));
+
+	CommandList->MapAction(
+		Commands.GenerateFlippedMorphTargets,
+		FExecuteAction::CreateSP(this, &SMorphTargetManager::GenerateFlippedMorphTargetsForSelection),
+		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanGenerateFlippedMorphTargets));
 }
 
 void SMorphTargetManager::RefreshList()
@@ -535,6 +551,13 @@ TSharedPtr<SWidget> SMorphTargetManager::OnGetContextMenuContent()
 	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().ApplyCurrentWeightToMorphTarget);
 
 	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection("MorphTargetAdvanced", LOCTEXT("MorphsAdvanced", "Advanced"));
+
+	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().ConfigureMorphTargetNamingConvention);
+	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().GenerateFlippedMorphTargets);
+
+	MenuBuilder.EndSection();
 	return MenuBuilder.MakeWidget();
 }
 
@@ -652,7 +675,10 @@ FName SMorphTargetManager::RenameMorphTarget(FName InOldName, FName InNewName)
 		return InOldName;
 	}
 	FScopedTransaction Transaction(LOCTEXT("RenameMorphTarget", "Rename Morph Target"));
-	return DataSource->RenameMorphTarget(InOldName, InNewName);
+	FName NewName = DataSource->RenameMorphTarget(InOldName, InNewName);
+	Pending.ToSelect   = { NewName };
+	
+	return NewName;
 }
 
 void SMorphTargetManager::RenameSelectedMorphTarget()
@@ -713,6 +739,10 @@ void SMorphTargetManager::DuplicateSelectedMorphTargets()
 	FScopedTransaction Transaction(Title);
 	const TArray<FName> Duplicated = DataSource->DuplicateMorphTargets(Names);
 	Pending.ToSelect = TSet<FName>(Duplicated);
+	if (!Duplicated.IsEmpty())
+	{
+		Pending.ToScrollTo = Duplicated[0];
+	}
 }
 
 bool SMorphTargetManager::CanDuplicate()
@@ -827,6 +857,172 @@ void SMorphTargetManager::ApplyCurrentWeightToSelectedMorphTarget()
 bool SMorphTargetManager::CanApplyCurrentWeight()
 {
 	return ListView->GetSelectedItems().Num() == 1;
+}
+
+namespace MorphTargetManagerLocal
+{
+	// Splits a wildcard pattern at the single '*'. Returns false if the pattern does not contain
+	// exactly one '*'. e.g. "*_l" -> Prefix="", Suffix="_l"; "L_*" -> Prefix="L_", Suffix="".
+	static bool SplitPattern(const FString& Pattern, FString& OutPrefix, FString& OutSuffix)
+	{
+		int32 First = INDEX_NONE;
+		int32 Last = INDEX_NONE;
+		Pattern.FindChar(TEXT('*'), First);
+		Pattern.FindLastChar(TEXT('*'), Last);
+		if (First == INDEX_NONE || First != Last)
+		{
+			return false;
+		}
+		OutPrefix = Pattern.Left(First);
+		OutSuffix = Pattern.Mid(First + 1);
+		return true;
+	}
+
+	// Returns true and writes the wildcard-matched stem into OutStem if Name matches "Prefix*Suffix".
+	// NOTE: FString::StartsWith/EndsWith return false for empty prefix/suffix, so we have to short-circuit
+	// those checks ourselves — the empty string is trivially a prefix/suffix of any name. Without this guard
+	// the default "*_l"/"*_r" patterns (empty prefix) would never match anything.
+	static bool ExtractStem(const FString& Name, const FString& Prefix, const FString& Suffix, FString& OutStem)
+	{
+		if (Name.Len() < Prefix.Len() + Suffix.Len())
+		{
+			return false;
+		}
+		if (!Prefix.IsEmpty() && !Name.StartsWith(Prefix, ESearchCase::CaseSensitive))
+		{
+			return false;
+		}
+		if (!Suffix.IsEmpty() && !Name.EndsWith(Suffix, ESearchCase::CaseSensitive))
+		{
+			return false;
+		}
+		OutStem = Name.Mid(Prefix.Len(), Name.Len() - Prefix.Len() - Suffix.Len());
+		return true;
+	}
+}
+
+void SMorphTargetManager::OpenConfigureNamingConventionDialog()
+{
+	TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(LOCTEXT("ConfigureNamingConventionTitle", "Configure Naming Convention"))
+		.ClientSize(FVector2D(420.f, 180.f))
+		.SupportsMaximize(false)
+		.SupportsMinimize(false);
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.bShowOptions = false;
+	DetailsViewArgs.bAllowSearch = false;
+	const TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	DetailsView->SetObject(GetMutableDefault<UMorphTargetNamingConventionSettings>());
+
+	TWeakPtr<SWindow> WeakWindow = Window;
+	Window->SetContent(
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		.Padding(4.f)
+		[
+			DetailsView
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Right)
+		.Padding(8.f)
+		[
+			SNew(SButton)
+			.Text(LOCTEXT("CloseConfigureNamingConvention", "Close"))
+			.OnClicked_Lambda([WeakWindow]()
+			{
+				if (TSharedPtr<SWindow> Pinned = WeakWindow.Pin())
+				{
+					Pinned->RequestDestroyWindow();
+				}
+				return FReply::Handled();
+			})
+		]);
+
+	FSlateApplication::Get().AddModalWindow(Window, AsShared());
+}
+
+void SMorphTargetManager::GenerateFlippedMorphTargetsForSelection()
+{
+	using namespace MorphTargetManagerLocal;
+
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
+
+	const UMorphTargetNamingConventionSettings* Settings = GetDefault<UMorphTargetNamingConventionSettings>();
+	FString LeftPrefix, LeftSuffix, RightPrefix, RightSuffix;
+	if (!SplitPattern(Settings->LeftPattern, LeftPrefix, LeftSuffix))
+	{
+		return;
+	}
+	if (!SplitPattern(Settings->RightPattern, RightPrefix, RightSuffix))
+	{
+		return;
+	}
+
+	TArray<TPair<FName, FName>> Pairs;
+	for (const FMorphTargetInfoPtr& Item : ListView->GetSelectedItems())
+	{
+		FString Stem;
+		if (!ExtractStem(Item->Name.ToString(), LeftPrefix, LeftSuffix, Stem))
+		{
+			continue;
+		}
+		const FName RightName(*(RightPrefix + Stem + RightSuffix));
+		Pairs.Add({Item->Name, RightName});
+	}
+
+	if (Pairs.IsEmpty())
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("GenerateFlippedMorphTargets", "Generate Flipped Morph Targets"));
+	DataSource->GenerateFlippedMorphTargets(Pairs);
+
+	TSet<FName> RightNames;
+	RightNames.Reserve(Pairs.Num());
+	for (const TPair<FName, FName>& Pair : Pairs)
+	{
+		RightNames.Add(Pair.Value);
+	}
+	Pending.ToSelect = MoveTemp(RightNames);
+	Pending.ToScrollTo = Pairs[0].Value;
+}
+
+bool SMorphTargetManager::CanGenerateFlippedMorphTargets()
+{
+	using namespace MorphTargetManagerLocal;
+
+	const UMorphTargetNamingConventionSettings* Settings = GetDefault<UMorphTargetNamingConventionSettings>();
+	FString LeftPrefix, LeftSuffix;
+	if (!SplitPattern(Settings->LeftPattern, LeftPrefix, LeftSuffix))
+	{
+		return false;
+	}
+
+	FString IgnoredRightPrefix, IgnoredRightSuffix;
+	if (!SplitPattern(Settings->RightPattern, IgnoredRightPrefix, IgnoredRightSuffix))
+	{
+		return false;
+	}
+
+	for (const FMorphTargetInfoPtr& Item : ListView->GetSelectedItems())
+	{
+		FString Stem;
+		if (ExtractStem(Item->Name.ToString(), LeftPrefix, LeftSuffix, Stem))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 

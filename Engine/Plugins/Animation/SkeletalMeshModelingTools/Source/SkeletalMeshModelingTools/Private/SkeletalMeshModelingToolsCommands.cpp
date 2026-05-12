@@ -26,6 +26,10 @@ void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 
 	UI_COMMAND(ApplyCurrentWeightToMorphTarget, "Apply Current Weight To Morph Target", "Bake the current weight into the Morph Target deltas and reset the override weight to 1", EUserInterfaceActionType::Button, FInputChord());
 
+	UI_COMMAND(ConfigureMorphTargetNamingConvention, "Configure Naming Convention...", "Configure the wildcard patterns that identify left- and right-side Morph Targets for batch operations", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(GenerateFlippedMorphTargets, "Generate Flipped Morph Targets", "For each selected Morph Target whose name matches the configured left-side pattern, write a flipped copy of its deltas into the right-side counterpart (creating it if missing)", EUserInterfaceActionType::Button, FInputChord());
+
 	UI_COMMAND(IsolateSelection, "Isolate Selection", "Show only the selected geometry, hiding everything else", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::H));
 	UI_COMMAND(HideSelection, "Hide Selected", "Hide the selected geometry from the viewport", EUserInterfaceActionType::Button, FInputChord(EKeys::H));
 	UI_COMMAND(ShowFullMesh, "Show Full Mesh", "Restore visibility of all geometry", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::H));
