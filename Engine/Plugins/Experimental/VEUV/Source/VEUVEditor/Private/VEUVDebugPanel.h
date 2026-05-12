@@ -8,13 +8,107 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Layout/SBox.h"
 #include "VEUV/VEUVDebugCapture.h"
+#include "IStructureDetailsView.h"
 
 enum class EVEUVVisualizationMode : uint8
 {
 	UVLayout,
+	Faces,
 	Charts,
+	ErrorPlot,
 	Stats
+};
+
+class SVEUVCanvas : public SLeafWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SVEUVCanvas) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	/** Reset view and content */
+	void Clear();
+
+	/** Fit the view to content bounds */
+	void FitToContent();
+
+	/** Deferred fit — executes on next Tick when geometry is valid */
+	void RequestFitToContent() { bPendingFitToContent = true; }
+
+	/** View state accessors */
+	FVector2f GetViewOffset() const { return ViewOffset; }
+	FVector2f GetViewZoom() const { return ViewZoom; }
+
+	DECLARE_DELEGATE(FOnViewChanged);
+	FOnViewChanged OnViewChanged;
+
+	/** SWidget overrides */
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+protected:
+	/** Override to provide content bounds in data space */
+	virtual FBox2f GetContentBounds() const { return FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
+
+	/** Override to render content on top of the grid */
+	virtual int32 PaintContent(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, FVector2f Scale, FVector2f Origin) const { return LayerId; }
+
+	/** Override to clear derived content */
+	virtual void ClearContent() {}
+
+	/** Returns true if there is content to display */
+	virtual bool HasContent() const { return false; }
+
+	/** Transform data coordinate to screen position */
+	FVector2f UVToScreen(FVector2f UV, FVector2f Scale, FVector2f Origin) const
+	{
+		float Y = bFlipY ? -UV.Y : UV.Y;
+		return FVector2f(
+			(UV.X * ViewZoom.X + ViewOffset.X) * Scale.X + Origin.X,
+			(Y * ViewZoom.Y + ViewOffset.Y) * Scale.Y + Origin.Y);
+	}
+
+	/** Get the pixel-to-normalized scale factor */
+	FVector2f GetScale(const FGeometry& Geometry) const;
+
+	/** Convert screen position to normalized viewport coordinates */
+	FVector2f ScreenToNormalized(const FGeometry& Geometry, FVector2f ScreenPos) const;
+
+	/** Convert screen position to data-space UV coordinates */
+	FVector2f ScreenToDataUV(const FGeometry& Geometry, FVector2f ScreenPos) const;
+
+	/** View state */
+	FVector2f ViewOffset = FVector2f(0.0f, 0.0f);
+	FVector2f ViewZoom = FVector2f(1.0f, 1.0f);
+
+	/** Pan state */
+	FVector2f PanStart = FVector2f::ZeroVector;
+	FVector2f PanOffsetStart = FVector2f::ZeroVector;
+	bool bIsPanning = false;
+
+	/** View configuration (set by derived classes during Build) */
+	bool bUniformZoom = true;
+	bool bFlipY = false;
+
+	/** Deferred fit-to-content (executed on next Tick when geometry is valid) */
+	bool bPendingFitToContent = false;
+
+private:
+	/** SLeafWidget overrides */
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+
+	/** Draw the background grid, axes, and tick labels */
+	int32 DrawGrid(FSlateWindowElementList& OutDrawElements, int32 LayerId, FVector2f Scale, FVector2f Origin, FVector2f AbsOrigin, FVector2f ViewportSize) const;
+
+	/** Whether to draw the UV 0-1 unit box (overridden by mesh viewport) */
+	virtual bool ShouldDrawUnitBox() const { return false; }
 };
 
 struct FVEUVHitResult
@@ -24,7 +118,7 @@ struct FVEUVHitResult
 	FVector2f UV;
 };
 
-class SVEUVViewport : public SLeafWidget
+class SVEUVMeshViewport : public SVEUVCanvas
 {
 public:
 	struct FMeshVertex
@@ -32,74 +126,77 @@ public:
 		FVector2f UV;
 		FColor Color;
 	};
-	
-	SLATE_BEGIN_ARGS(SVEUVViewport) {}
+
+	SLATE_BEGIN_ARGS(SVEUVMeshViewport) {}
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 
-	/** Build mesh from a debug capture and visualization mode */
+	/** Build mesh from a debug capture */
 	void BuildMesh(TSharedPtr<VEUV::FDebugCapture> InCapture, EVEUVVisualizationMode Mode);
 
-	/** Clear mesh data */
-	void ClearMeshData();
+	/** Find the face and chart at a screen position */
+	bool HitTest(const FGeometry& Geometry, FVector2f ScreenPos, FVEUVHitResult& OutHit) const;
 
-	/** Fit viewport to assigned mesh data */
-	void FitToContent();
-	
-	/** SWidget */
+	/** SWidget overrides */
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
-	/** Find the face and chart index at a screen position */
-	bool HitTest(const FGeometry& Geometry, FVector2f ScreenPos, FVEUVHitResult& OutHit) const;
-
-	/** Called when selection changes */
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, const FVEUVHitResult&);
 	FOnSelectionChanged OnSelectionChanged;
 
 	DECLARE_DELEGATE_OneParam(FOnDoubleClick, const FVEUVHitResult&);
 	FOnDoubleClick OnDoubleClick;
 
-	/** Last hit test result */
 	FVEUVHitResult LastHit;
-	
-private: 
-	/** SLeafWidget */
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,	int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 
-	/** Draw the grid, unit square, and axes */
-	int32 DrawGrid(FSlateWindowElementList& OutDrawElements, int32 LayerId, float Scale, FVector2f Origin, FVector2f AbsOrigin, FVector2f ViewportSize) const;
+protected:
+	virtual FBox2f GetContentBounds() const override;
+	virtual int32 PaintContent(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, FVector2f Scale, FVector2f Origin) const override;
+	virtual void ClearContent() override;
+	virtual bool HasContent() const override { return !Vertices.IsEmpty(); }
+	virtual bool ShouldDrawUnitBox() const override { return true; }
 
-	/** Transform UV coordinate to screen position given the current view state */
-	FVector2f UVToScreen(FVector2f UV, float Scale, FVector2f Origin) const
-	{
-		return FVector2f(
-			(UV.X * ViewZoom + ViewOffset.X) * Scale + Origin.X,
-			(UV.Y * ViewZoom + ViewOffset.Y) * Scale + Origin.Y);
-	}
-	
 private:
-	/** Current offset */
-	FVector2f ViewOffset = FVector2f(0.0f, 0.0f);
-	
-	/** Current zoom level */
-	float ViewZoom = 1.0f;
-	
-	/** Pan state */
-	FVector2f PanStart = FVector2f::ZeroVector;
-	FVector2f PanOffsetStart = FVector2f::ZeroVector;
-	bool bIsPanning = false;
-	bool bIsDraggingSelection = false;
-	
-	/** Assigned mesh data */
 	TArray<FMeshVertex> Vertices;
 	TArray<uint32> Indices;
 	TSharedPtr<VEUV::FDebugCapture> Capture;
+	bool bIsDraggingSelection = false;
+};
+
+class SVEUVPlotViewport : public SVEUVCanvas
+{
+public:
+	struct FPlotSeries
+	{
+		TArray<FVector2f> Points;
+		FLinearColor Color;
+		FString Label;
+	};
+
+	SLATE_BEGIN_ARGS(SVEUVPlotViewport) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	/** Build plot from series data */
+	void BuildPlot(TArray<FPlotSeries>&& InSeries);
+
+	/** SWidget overrides */
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+protected:
+	virtual FBox2f GetContentBounds() const override;
+	virtual int32 PaintContent(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, FVector2f Scale, FVector2f Origin) const override;
+	virtual void ClearContent() override;
+	virtual bool HasContent() const override { return !PlotSeries.IsEmpty(); }
+
+private:
+	TArray<FPlotSeries> PlotSeries;
+	TSet<FString> HiddenSeries;
+	mutable TArray<FBox2f> LegendEntryBounds;
 };
 
 class SVEUVDebugPanel : public SCompoundWidget
@@ -120,30 +217,31 @@ private:
 	void RebuildMeshData();
 	void DrawWorldDebug();
 
+	/** Get whichever canvas is currently active */
+	SVEUVCanvas* GetActiveCanvas() const;
+
 	TSharedRef<SWidget> GenerateComboBoxRow(TSharedPtr<int32> InItem);
 	void OnComboBoxSelectionChanged(TSharedPtr<int32> InItem, ESelectInfo::Type SelectInfo);
 	FText GetSelectedComboBoxText() const;
 
-private:
-	/** Local snapshot of captures */
 	TArray<TSharedPtr<VEUV::FDebugCapture>> Captures;
-
-	/** Capture subscription handle */
 	FDelegateHandle CaptureAddedHandle;
 	
-	/** Selection state */
 	int32 SelectedCaptureIndex = INDEX_NONE;
 	int32 LastSelectedChart = INDEX_NONE;
-	
-	/** Current visualization mode */
 	EVEUVVisualizationMode CurrentMode = EVEUVVisualizationMode::UVLayout;
 
-	/** World debug visibility toggles */
 	bool bShowSamples = true;
 	bool bShowVoxels = true;
+	bool bShowSettings = false;
 
-	/** Widget refs */
-	TSharedPtr<SVEUVViewport> Viewport;
+	TSharedPtr<IStructureDetailsView> SettingsDetailsView;
+	TSharedPtr<FStructOnScope> SettingsStructData;
+	TSharedPtr<SBox> SettingsPanel;
+
+	TSharedPtr<SVEUVMeshViewport> MeshViewport;
+	TSharedPtr<SVEUVPlotViewport> PlotViewport;
+	TSharedPtr<SBox> ViewportContainer;
 	TSharedPtr<STextBlock> StatsText;
 	TArray<TSharedPtr<int32>> ComboBoxSource;
 	TSharedPtr<SComboBox<TSharedPtr<int32>>> BuildComboBox;

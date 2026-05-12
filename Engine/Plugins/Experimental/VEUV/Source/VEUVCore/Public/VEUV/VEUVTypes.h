@@ -4,136 +4,208 @@
 
 #include "CoreMinimal.h"
 #include "VEUV/VEUVMesh.h"
+#include "VEUVTypes.generated.h"
+
+UENUM()
+enum class EVEUVVisualizationDebugMode : uint8
+{
+	/** Write the actual UVs */
+	None,
+
+	/** Debug, write the normalized probabilities */
+	P_Area,
+	P_Complexity,
+	P_Combined
+};
+
+USTRUCT()
+struct FVEUVSamplingConfig
+{
+	GENERATED_BODY()
+
+	/** Total sample budget, distributed across budgets */
+	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin=1))
+	int32 TotalSamples = 4096;
+
+	/** Complexity amplification, 0 -> pure area sampling */
+	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin=0.0))
+	float ComplexityAlpha = 5.0f;
+
+	/** Fraction of samples allocated to complex areas compared to area sampling */
+	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin=0.0, ClampMax=1.0))
+	float ComplexityBlend = 0.5f;
+
+	/** Number of normal bins for complexity samples */
+	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin=1, ClampMax=128))
+	int32 ComplexityNormalBins = 12;
+
+	/** Absolute size of each complexity field cell */
+	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin=1.0))
+	float ComplexityFieldCellSize = 256.0f;
+
+	/** Hard limit to number of complexity fields per axis */
+	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin=2, ClampMax=256))
+	int32 ComplexityFieldMaxResolution = 64;
+
+	/** Number of dilution iterations for the complexity field */
+	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin=0, ClampMax=32))
+	int32 ComplexityDilutionIterations = 2;
+
+	/** Number of sub-cells for adaptive sampling */
+	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin=0, ClampMax=16))
+	int32 AdaptiveSubdivisions = 4;
+
+	/** Fraction of total samples to allocate for adaptive samples */
+	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin=0.0, ClampMax=1.0))
+	float AdaptiveFraction = 0.5f;
+};
+
+USTRUCT()
+struct FVEUVSolverConfig
+{
+	GENERATED_BODY()
+
+	/** Enable standard Hessian discrete Laplacian regularization */
+	UPROPERTY(EditAnywhere, Category="Solver")
+	bool bEnableDiscreteLaplace = true;
+
+	/** Enable Hessian nudge regularization */
+	UPROPERTY(EditAnywhere, Category="Solver")
+	bool bEnableDiagonalLMDamping = true;
+
+	/** Enable the R9 global area-preservation solve. */
+	UPROPERTY(EditAnywhere, Category="Solver")
+	bool bEnableGlobalSolve = true;
+
+	/** Hessian regularization alpha */
+	UPROPERTY(EditAnywhere, Category="Solver", meta=(ClampMin=0.0, ClampMax=1.0))
+	float DiagonalNudgeAlpha = 1e-6f;
+
+	/** Number of R9 global solve iterations **/
+	UPROPERTY(EditAnywhere, Category="Solver", meta=(ClampMin=1, ClampMax=10000))
+	int32 GlobalIterations = 100;
+
+	/** Learning rate for the global R9 solve */
+	UPROPERTY(EditAnywhere, Category="Solver", meta=(ClampMin=0.0, ClampMax=1.0))
+	float GlobalSolveLR = 1e-2f;
+
+	/**
+	 * Regularization alpha between R78 and R9ab.
+	 *    R78 + R9ab * K * Alpha
+	 *
+	 * Higher values allocates more importance to area preservation, but sacrifices orthogonality and conformity.
+	 */
+	UPROPERTY(EditAnywhere, Category="Solver", meta=(ClampMin=0.0))
+	float GlobalSolveR9abRegAlpha = 1.0f;
+
+	/**
+	 * Enable per-chart R9 refinement after charting.
+	 * Individual charts will have a much easier time optimizing in isolation.
+	 **/
+	UPROPERTY(EditAnywhere, Category="Solver")
+	bool bEnableChartRefinement = true;
+};
+
+USTRUCT()
+struct FVEUVChartingConfig
+{
+	GENERATED_BODY()
+
+	/** Enable rasterization-based overlap detection */
+	UPROPERTY(EditAnywhere, Category="Charting")
+	bool bEnableRasterization = true;
+
+	/** Rasterization width for overlap detection */
+	UPROPERTY(EditAnywhere, Category="Charting", meta=(ClampMin=16, ClampMax=4096))
+	int32 RasterizationWidth = 256;
+
+	/** Enable overlap detection, if false, single charting */
+	UPROPERTY(EditAnywhere, Category="Charting")
+	bool bEnableOverlapChecks = true;
+
+	/** Epsilon for chart UV-rect checks */
+	UPROPERTY(EditAnywhere, Category="Charting", meta=(ClampMin=0.0))
+	float UVRectOverlapEpsilon = 0.0f;
+};
+
+USTRUCT()
+struct FVEUVPackingConfig
+{
+	GENERATED_BODY()
+
+	/** Enable PCA-based chart reorientation for tighter packing */
+	UPROPERTY(EditAnywhere, Category="Packing")
+	bool bEnableChartReorientation = true;
+
+	/** Enable atlas packing, if false, charts have no spatial relation */
+	UPROPERTY(EditAnywhere, Category="Packing")
+	bool bEnableAtlasPacking = true;
+
+	/** Enable per-chart normalization, only relevant when packing is disabled */
+	UPROPERTY(EditAnywhere, Category="Packing")
+	bool bEnableUVNormalization = false;
+
+	/** Atlas packing width in texels */
+	UPROPERTY(EditAnywhere, Category="Packing", meta=(ClampMin=16, ClampMax=8192))
+	int32 AtlasPackWidth = 512;
+};
+
+USTRUCT()
+struct FVEUVConfig
+{
+	GENERATED_BODY()
+
+	static VEUVCORE_API FVEUVConfig Default;
+
+	/** Helper for a low-quality/fast-iteration build */
+	static FVEUVConfig LowQuality()
+	{
+		FVEUVConfig Out = Default;
+		Out.Label = TEXT("LowQuality");
+		Out.Solver.GlobalIterations = 1;
+		Out.Solver.bEnableChartRefinement = false;
+		Out.Sampling.AdaptiveFraction = 0;
+		return Out;
+	}
+
+	/** Debugging label for this build */
+	const TCHAR* Label = TEXT("Standard");
+
+	/** Number of voxels per axis */
+	UPROPERTY(EditAnywhere, Category="Grid", meta=(ClampMin=1, ClampMax=64))
+	FIntVector VoxelCount = FIntVector(4, 4, 4);
+
+	/** Optional, world transform for debug drawing. Applied to all debug points/boxes. */
+	UPROPERTY(EditAnywhere, Category="Debug")
+	FTransform DebugWorldTransform = FTransform::Identity;
+
+	/** Optional, visualizes certain attributes in the UV channels */
+	UPROPERTY(EditAnywhere, Category="Debug")
+	EVEUVVisualizationDebugMode UVVisualizeMode = EVEUVVisualizationDebugMode::None;
+
+	/** Normalize vertices to [-1, 1], for most geometry this is required for well-formed optimization */
+	UPROPERTY(EditAnywhere, Category="Grid")
+	bool bEnableVertexNormalization = true;
+
+	/** Sampling settings */
+	UPROPERTY(EditAnywhere, Category="Config")
+	FVEUVSamplingConfig Sampling;
+
+	/** Solution solver settings */
+	UPROPERTY(EditAnywhere, Category="Config")
+	FVEUVSolverConfig Solver;
+
+	/** Charting settings */
+	UPROPERTY(EditAnywhere, Category="Config")
+	FVEUVChartingConfig Charting;
+
+	/** Atlas packing settings */
+	UPROPERTY(EditAnywhere, Category="Config")
+	FVEUVPackingConfig Packing;
+};
 
 namespace VEUV
 {
-	enum class EUVDebugMode
-	{
-		/** Write the actual UVs */
-		None,
-		
-		/** Debug, write the normalized probabilities */
-		P_Area,
-		P_Complexity,
-		P_Combined
-	};
-	
-	struct FConfig
-	{
-		/** Helper for a low-quality/fast-iteration build */
-		static FConfig LowQuality()
-		{
-			FConfig Out{};
-			Out.Label = TEXT("LowQuality");
-			Out.Solver.GlobalIterations = 1;
-			Out.Solver.bEnableChartRefinement = false;
-			Out.Sampling.AdaptiveFraction = 0;
-			return Out;
-		}
-		
-		/** Debugging label for this build */
-		const TCHAR* Label = TEXT("Standard");
-		
-		/** Number of voxels per axis */
-		FIntVector VoxelCount = FIntVector(4, 4, 4);
-
-		/** Optional, world transform for debug drawing. Applied to all debug points/boxes. */
-		FTransform DebugWorldTransform = FTransform::Identity;
-		
-		/** Optional, visualizes certain attributes in the UV channels */
-		EUVDebugMode UVVisualizeMode = EUVDebugMode::None;
-
-		/** Normalize vertices to [-1, 1], for most geometry this is required for well formed optimization */
-		bool bEnableVertexNormalization = true;
-
-		struct
-		{
-			/** Total sample budget, distributed across budgets */
-			int32 TotalSamples = 4096;
-
-			/** Complexity amplification, 0 -> pure area sampling */
-			float ComplexityAlpha = 5.0f;
-
-			/** Fraction of samples allocated to complex areas compared to area sampling */
-			float ComplexityBlend = 0.75f;
-
-			/** Number of normal bins for complexity samples */
-			int32 ComplexityNormalBins = 12;
-
-			/** Absolute size of each complexity field cell */
-			float ComplexityFieldCellSize = 256.0f;
-
-			/** Hard limit to number of complexity fields per axis */
-			int32 ComplexityFieldMaxResolution = 64;
-
-			/** Number of dilution iterations for the complexity field */
-			int32 ComplexityDilutionIterations = 2;
-
-			/** Number of sub-cells for adaptive sampling */
-			int32 AdaptiveSubdivisions = 4;
-
-			/** Fraction of total samples to allocate for adaptive samples */
-			float AdaptiveFraction = 0.5f;
-		} Sampling;
-
-		struct
-		{
-			/** Enable standard Hessian discrete Laplacian regularization */
-			bool bEnableDiscreteLaplace = true;
-
-			/** Enable Hessian nudge regularization */
-			bool bEnableDiagonalLMDamping = true;
-
-			/** Enable the R9 global area-preservation solve. */
-			bool bEnableGlobalSolve = true;
-			
-			/** Hessian regularization alpha */
-			float DiagonalNudgeAlpha = 1e-6f;
-
-			/** 
-			 * Number of R9 global solve iterations.
-			 * Typically, 5 iterations is sufficient, but 2-3 is enough to nearly converge.
-			 **/
-			int32 GlobalIterations = 5;
-
-			/** 
-			 * Enable per-chart R9 refinement after charting.
-			 * Individual charts will have a much easier time optimizing in isolation.
-			 **/
-			bool bEnableChartRefinement = true;
-		} Solver;
-
-		struct
-		{
-			/** Enable rasterization-based overlap detection */
-			bool bEnableRasterization = true;
-
-			/** Rasterization width for overlap detection */
-			int32 RasterizationWidth = 256;
-
-			/** Enable overlap detection, if false, single charting */
-			bool bEnableOverlapChecks = true;
-
-			/** Epsilon for chart UV-rect checks */
-			float UVRectOverlapEpsilon = 0.0f;
-		} Charting;
-
-		struct
-		{
-			/** Enable PCA-based chart reorientation for tighter packing */
-			bool bEnableChartReorientation = true;
-
-			/** Enable atlas packing, if false, charts have no spatial relation */
-			bool bEnableAtlasPacking = true;
-
-			/** Enable per-chart normalization, only relevant when packing is disabled */
-			bool bEnableUVNormalization = false;
-
-			/** Atlas packing width in texels */
-			int32 AtlasPackWidth = 512;
-		} Packing;
-	};
-
 	struct FChart
 	{
 		/** All voxels belonging to this chart */

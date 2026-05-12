@@ -19,7 +19,7 @@ namespace VEUV
 		 * @param Config Optimization config
 		 * @return Resulting mesh
 		 */
-		static UE_API FResult Compute(const FMesh& InputMesh, const FConfig& Config);
+		static UE_API FResult Compute(const FMesh& InputMesh, const FVEUVConfig& Config);
 	};
 }
 

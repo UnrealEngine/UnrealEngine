@@ -90,7 +90,7 @@ static FComplexityField BuildComplexityField(
 	const VEUV::FVoxelGrid& Grid,
 	const TArray<Eigen::Vector3f>& Vertices,
 	const TArray<Eigen::Vector3i>& Faces,
-	const VEUV::FConfig& Config,
+	const FVEUVConfig& Config,
 	const VEUV::FNormalization& Norm)
 {
 	FComplexityField Field;
@@ -311,7 +311,7 @@ static bool SampleFace(
 	const Eigen::Vector3i& Face,
 	const Eigen::Vector3f& Min,
 	const Eigen::Vector3f& Max,
-	const FColor& Color)
+	VEUV::ESampleType Type)
 {
 	float U = Dist(Generator);
 	float V = Dist(Generator);
@@ -334,7 +334,7 @@ static bool SampleFace(
 	VEUV::FSampleData& Sample = Voxel.Samples.AddDefaulted_GetRef();
 	Sample.Position = P;
 	Sample.Normal = (P1 - P0).cross(P2 - P0).normalized();
-	Sample.Color = Color;
+	Sample.Type = Type;
 	
 	Voxel.SampleAverageNormal += Sample.Normal;
 	return true;
@@ -342,7 +342,7 @@ static bool SampleFace(
 
 static void SampleSingleVoxel(
 	VEUV::FVoxelData& Voxel,
-	const VEUV::FConfig& Config,
+	const FVEUVConfig& Config,
 	const TArray<Eigen::Vector3f>& Vertices,
 	const TArray<Eigen::Vector3i>& Faces,
 	int32 NumSamples)
@@ -390,9 +390,10 @@ static void SampleSingleVoxel(
 		{
 			Attempts++;
 			
-			const Eigen::Vector3i& Face = Faces[Voxel.Faces[AreaDist(Generator)]];
+			uint32 FaceIndex = Voxel.Faces[AreaDist(Generator)];
+			const Eigen::Vector3i& Face = Faces[FaceIndex];
 
-			if (SampleFace(Generator, BarycentricDistribution, Vertices, Voxel, Face, Voxel.LogicalMin, Voxel.LogicalMax, FColor::White))
+			if (SampleFace(Generator, BarycentricDistribution, Vertices, Voxel, Face, Voxel.LogicalMin, Voxel.LogicalMax, VEUV::ESampleType::Area))
 			{
 				Count++;
 			}
@@ -465,9 +466,10 @@ static void SampleSingleVoxel(
 				{
 					Attempts++;
 					
-					const Eigen::Vector3i& Face = Faces[Bin.Faces[BinDist(Generator)]];
+					uint32 FaceIndex = Bin.Faces[BinDist(Generator)];
+					const Eigen::Vector3i& Face = Faces[FaceIndex];
 
-					if (SampleFace(Generator, BarycentricDistribution, Vertices, Voxel, Face, Voxel.LogicalMin, Voxel.LogicalMax, FColor::Orange))
+					if (SampleFace(Generator, BarycentricDistribution, Vertices, Voxel, Face, Voxel.LogicalMin, Voxel.LogicalMax, VEUV::ESampleType::Complexity))
 					{
 						Count++;
 					}
@@ -483,17 +485,17 @@ static void SampleSingleVoxel(
 	}
 }
 
-static float EvaluateSampleError(
-	const VEUV::FVoxelGrid& Grid,
-	const VEUV::FSolveRegion& Region,
-	const VEUV::FVoxelData& Voxel,
-	const VEUV::FSampleData& Sample)
+float VEUV::FSampling::EvaluateSampleErrorR78(
+	const FVoxelGrid& Grid,
+	const FSolveRegion& Region,
+	const FVoxelData& Voxel,
+	const FSampleData& Sample)
 {
 	Eigen::Vector3f VoxelExtent = Voxel.LogicalMax - Voxel.LogicalMin;
 	Eigen::Vector3f NormPos     = (Sample.Position - Voxel.LogicalMin).cwiseQuotient(VoxelExtent);
 
 	Eigen::Vector3f UVPD[8];
-	VEUV::Geometry::GetTrilinearPartialXYZDerivatives(NormPos.x(), NormPos.y(), NormPos.z(), UVPD);
+	Geometry::GetTrilinearPartialXYZDerivatives(NormPos.x(), NormPos.y(), NormPos.z(), UVPD);
 
 	Eigen::Vector3f GradU = Eigen::Vector3f::Zero();
 	Eigen::Vector3f GradV = Eigen::Vector3f::Zero();
@@ -569,9 +571,10 @@ static int32 AdaptiveSampleSubCell(
 	{
 		Attempts++;
 		
-		const Eigen::Vector3i& Face = Faces[Voxel.Faces[FaceDist(Gen)]];
+		uint32 FaceIndex = Voxel.Faces[FaceDist(Gen)];
+		const Eigen::Vector3i& Face = Faces[FaceIndex];
 
-		if (SampleFace(Gen, BarycentricDistribution, Vertices, Voxel, Face, SubCellMin, SubCellMax, FColor::Blue))
+		if (SampleFace(Gen, BarycentricDistribution, Vertices, Voxel, Face, SubCellMin, SubCellMax, VEUV::ESampleType::Adaptive))
 		{
 			Count++;
 		}
@@ -582,7 +585,7 @@ static int32 AdaptiveSampleSubCell(
 
 int32 VEUV::FSampling::AdaptiveResample(
 	FVoxelGrid& Grid,
-	const FConfig& Config,
+	const FVEUVConfig& Config,
 	const FNormalization& Norm,
 	const FSolveRegion& Region,
 	const TArray<Eigen::Vector3f>& Vertices,
@@ -647,7 +650,7 @@ int32 VEUV::FSampling::AdaptiveResample(
 			// TODO: Again, have some generic field helper
 			int32 CellIdx = Cell.z() * Config.Sampling.AdaptiveSubdivisions * Config.Sampling.AdaptiveSubdivisions + Cell.y() * Config.Sampling.AdaptiveSubdivisions + Cell.x();
 
-			SubCellError[CellIdx] += EvaluateSampleError(Grid, Region, Voxel, Sample);
+			SubCellError[CellIdx] += EvaluateSampleErrorR78(Grid, Region, Voxel, Sample);
 			SubCellSampleCount[CellIdx]++;
 		}
 
@@ -713,7 +716,7 @@ int32 VEUV::FSampling::AdaptiveResample(
 
 void VEUV::FSampling::SampleVoxels(
 	FVoxelGrid& Grid,
-	const FConfig& Config,
+	const FVEUVConfig& Config,
 	const FNormalization& Norm,
 	const TArray<Eigen::Vector3f>& Vertices,
 	const TArray<Eigen::Vector3i>& Faces)

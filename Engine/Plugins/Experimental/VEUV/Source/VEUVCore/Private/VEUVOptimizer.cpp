@@ -26,6 +26,8 @@ static TAutoConsoleVariable<int32> CVarVEUVProfileIterations(
 	ECVF_Default
 );
 
+FVEUVConfig FVEUVConfig::Default = {};
+
 struct FVEUVTimer
 {
 	FVEUVTimer() : Start(FPlatformTime::Seconds()), Last(Start)
@@ -113,7 +115,7 @@ static TArray<FIntVector> FromEigen(const TArray<Eigen::Vector3i>& In)
 }
 
 static void AssignVertexUVs(
-	const VEUV::FConfig& Config,
+	const FVEUVConfig& Config,
 	const VEUV::FVoxelGrid& Grid,
 	const VEUV::FGlobalSolveContext& SolveContext,
 	const VEUV::FEigenMesh& SplitMesh,
@@ -124,7 +126,7 @@ static void AssignVertexUVs(
 	VertexUVs.SetNumZeroed(SeamSplitMesh.Vertices.Num());
 	
 	// Standard assignment mode
-	if (Config.UVVisualizeMode == VEUV::EUVDebugMode::None)
+	if (Config.UVVisualizeMode == EVEUVVisualizationDebugMode::None)
 	{
 		ParallelFor(SeamSplitMesh.Vertices.Num(), [&](int32 i)
 		{
@@ -189,17 +191,17 @@ static void AssignVertexUVs(
 			checkNoEntry();
 			break;
 		}
-		case VEUV::EUVDebugMode::P_Area:
+		case EVEUVVisualizationDebugMode::P_Area:
 		{
 			DebugWeightAssignment([](const VEUV::FVoxelData& V, int32 I) { return V.FaceAreaWeights[I]; });
 			break;
 		}
-		case VEUV::EUVDebugMode::P_Complexity:
+		case EVEUVVisualizationDebugMode::P_Complexity:
 		{
 			DebugWeightAssignment([](const VEUV::FVoxelData& V, int32 I) { return V.FaceComplexityWeights[I]; });
 			break;
 		}
-		case VEUV::EUVDebugMode::P_Combined:
+		case EVEUVVisualizationDebugMode::P_Combined:
 		{
 			DebugWeightAssignment([](const VEUV::FVoxelData& V, int32 I) { return V.FaceAreaWeights[I] + V.FaceComplexityWeights[I]; });
 			break;
@@ -209,7 +211,7 @@ static void AssignVertexUVs(
 
 static void CreateStatistics(
 	VEUV::FStatistics& Stats,
-	const VEUV::FConfig& Config,
+	const FVEUVConfig& Config,
 	const VEUV::FVoxelGrid& Grid,
 	const VEUV::FEigenMesh& InputMesh,
 	const VEUV::FEigenMesh& OutputMesh,
@@ -249,15 +251,15 @@ static void CreateStatistics(
 	}
 }
 
-static void CreateDebugCapture(
-	const VEUV::FConfig& Config,
+static void FinalizeDebugCapture(
+	const FVEUVConfig& Config,
 	const VEUV::FResult& Result,
 	const VEUV::FVoxelGrid& Grid,
 	const VEUV::FGlobalSolveContext& SolveContext,
-	const VEUV::FNormalization& Norm)
+	const VEUV::FNormalization& Norm,
+	const TSharedPtr<VEUV::FDebugCapture>& Capture)
 {
-	// Create capture
-	TSharedPtr<VEUV::FDebugCapture> Capture = MakeShared<VEUV::FDebugCapture>();
+	// Fill capture
 	Capture->Timestamp = FDateTime::Now();
 	Capture->Config = Config;
 	Capture->Result = Result;
@@ -292,7 +294,23 @@ static void CreateDebugCapture(
 			
 			VEUV::FDebugCapture::FDebugSample S;
 			S.Position = WorldPosition + WorldNormal * 1.0f;
-			S.Color = Sample.Color;
+			
+			switch (Sample.Type)
+			{
+			case VEUV::ESampleType::None:
+				S.Color = FColor::Black;
+				break;
+			case VEUV::ESampleType::Area:
+				S.Color = FColor::White;
+				break;
+			case VEUV::ESampleType::Complexity:
+				S.Color = FColor::Orange;
+				break;
+			case VEUV::ESampleType::Adaptive:
+				S.Color = FColor::Blue;
+				break;
+			}
+			
 			Capture->Samples.Add(S);
 		}
 	}
@@ -311,13 +329,19 @@ static void CreateDebugCapture(
 	VEUV::FDebugHistory::Get().Add(Capture);
 }
 
-VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig& Config)
+VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& Config)
 {
 	VEUV::FResult Result;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(VEUV::Parameterize);
 	FVEUVTimer Timer;
 
+	TSharedPtr<VEUV::FDebugCapture> Capture;
+	if (CVarVEUVDebugCaptureEnabled->GetBool())
+	{
+		Capture = MakeShared<VEUV::FDebugCapture>();
+	}
+	
 	// Convert the mesh to Eigen typing
 	VEUV::FEigenMesh Mesh;
 	Mesh.Vertices = ToEigen(InputMesh.Vertices);
@@ -350,7 +374,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 	// Solve for the continuous field with R78 constraints
 	// This aims to create conformality and orthogonality
 	VEUV::FGlobalSolveContext SolveContext;
-	VEUV::FSolver::SolveContinuousField78(Grid, SolveContext);
+	VEUV::FSolver::SolveContinuousField78(Grid, SolveContext, Capture);
 	Timer.Mark(Result.Stats.ContinuousField78Ms);
 
 	// If adaptive is enabled, we re-sample on domains with high error
@@ -364,7 +388,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 	// This is the area preservation part, R78 "may" result in something not too dissimilar, but R9ab actually makes it part of the solve
 	if (Config.Solver.bEnableGlobalSolve)
 	{
-		VEUV::FSolver::SolveGlobalField9AB(Grid, SolveContext);
+		VEUV::FSolver::SolveGlobalField9AB(Grid, SolveContext, Capture);
 		Timer.Mark(Result.Stats.GlobalField9Ms);
 	}
 
@@ -379,11 +403,11 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 
 	// With the produced charts, re-solve against R9ab
 	// This refinement has a much easier time conforming
-	if (Config.Solver.bEnableChartRefinement)
+	if (Config.Solver.bEnableGlobalSolve && Config.Solver.bEnableChartRefinement)
 	{
 		for (VEUV::FChartContext& Chart : SolveContext.Charts)
 		{
-			VEUV::FSolver::SolveGlobalField9AB(Grid, Chart);
+			VEUV::FSolver::SolveGlobalField9AB(Grid, Chart, Capture);
 		}
 		
 		Timer.Mark(Result.Stats.ChartRefinementMs);
@@ -420,7 +444,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 
 	// Now create the actual mesh, split it by the effective voxel seams
 	// Interpolation between seams is not well-formed
-	if (Config.UVVisualizeMode == VEUV::EUVDebugMode::None)
+	if (Config.UVVisualizeMode == EVEUVVisualizationDebugMode::None)
 	{
 		SplitVertexVoxelIndices.Reset();
 		SplitVertexSources.Reset();
@@ -476,15 +500,15 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 	}
 
 	// If requested, create debug capture for visualization
-	if (CVarVEUVDebugCaptureEnabled.GetValueOnAnyThread() != 0)
+	if (Capture)
 	{
-		CreateDebugCapture(Config, Result, Grid, SolveContext, Norm);
+		FinalizeDebugCapture(Config, Result, Grid, SolveContext, Norm, Capture);
 	}
 
 	return MoveTemp(Result);
 }
 
-VEUV::FResult VEUV::FOptimizer::Compute(const FMesh& InputMesh, const FConfig& Config)
+VEUV::FResult VEUV::FOptimizer::Compute(const FMesh& InputMesh, const FVEUVConfig& Config)
 {
 	const int32 ProfileIterations = FMath::Max(1, CVarVEUVProfileIterations.GetValueOnAnyThread());
 

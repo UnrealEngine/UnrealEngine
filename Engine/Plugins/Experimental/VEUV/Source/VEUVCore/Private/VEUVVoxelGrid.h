@@ -29,12 +29,20 @@ namespace VEUV
 		{ { 0, 1, 1 }, { 1, 1, 1 } },
 		{ { 1, 0, 1 }, { 1, 1, 1 } },
 	};
+	
+	enum class ESampleType : uint8
+	{
+		None,
+		Area,
+		Complexity,
+		Adaptive
+	};
 
 	struct FSampleData
 	{
 		Eigen::Vector3f Position;
 		Eigen::Vector3f Normal;
-		FColor Color;
+		ESampleType Type = ESampleType::None;
 	};
 
 	struct FVoxelData
@@ -88,7 +96,7 @@ namespace VEUV
 	{
 	public:
 		/** Build config */
-		FConfig Config;
+		FVEUVConfig Config;
 
 		/** Active voxel count per axis. Equal to Config.VoxelCount except along near-flat axes */
 		FIntVector VoxelCount = FIntVector::ZeroValue;
@@ -115,7 +123,7 @@ namespace VEUV
 		 * @param Vertices Vertices to fit voxel bounds against
 		 * @param Config Build config
 		 */
-		void Distribute(const TArray<Eigen::Vector3f>& Vertices, const FConfig& Config);
+		void Distribute(const TArray<Eigen::Vector3f>& Vertices, const FVEUVConfig& Config);
 
 		/**
 		 * Find all voxels that overlap a triangle

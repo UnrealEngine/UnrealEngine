@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "VEUVVoxelGrid.h"
 #include "VEUVEigen.h"
+#include "VEUVGeometry.h"
+#include "VEUV/VEUVDebugCapture.h"
 
 namespace VEUV
 {
@@ -124,7 +126,11 @@ namespace VEUV
 		 * @param Grid Parent grid
 		 * @param Region Region to solve for
 		 */
-		static void SolveContinuousField78(FVoxelGrid& Grid, FSolveRegion& Region);
+		static void SolveContinuousField78(
+			FVoxelGrid& Grid,
+			FSolveRegion& Region, 
+			const TSharedPtr<VEUV::FDebugCapture>& Capture
+		);
 		
 		/**
 		 * Solve the global parameterization with the R9 residuals
@@ -132,13 +138,20 @@ namespace VEUV
 		 * @param Grid Parent grid
 		 * @param Region Region to solve for
 		 */
-		static void SolveGlobalField9AB(FVoxelGrid& Grid, FSolveRegion& Region);
+		static void SolveGlobalField9AB(
+			FVoxelGrid& Grid,
+			FSolveRegion& Region,
+			const TSharedPtr<VEUV::FDebugCapture>& Capture
+		);
 
 		/**
 		* Normalize the produced UV solution
 		 * @param Grid Parent grid
 		 * @param Region Region to normalize for
 		 */
-		static void Normalize(const FVoxelGrid& Grid, FSolveRegion& Region);
+		static void Normalize(
+			const FVoxelGrid& Grid,
+			FSolveRegion& Region
+		);
 	};
 }

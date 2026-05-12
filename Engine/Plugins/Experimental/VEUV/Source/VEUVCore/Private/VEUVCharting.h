@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "VEUVEigen.h"
 #include "VEUVSolver.h"
 
 namespace VEUV
