@@ -874,12 +874,8 @@ static void FilterSlotsPass(
 	const uint32 FilteringQuality = FMath::Clamp(CVarRectLighFilterQuality.GetValueOnRenderThread(), 0, 1);
 	const bool bUseQuadPassing = SupportWaveQuadPassing(ShaderMap->GetPlatform()) && FilteringQuality == 0;
 
-	FRDGTextureUAVRef DummyTextureUAV = nullptr; 
-	if (bUseQuadPassing)
-	{
-		FRDGTextureRef DummyTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), InAtlas->Desc.Format, FClearValueBinding::Black, TexCreate_UAV), TEXT("RectLight.DummyAtlasMIP"));
-		DummyTextureUAV = GraphBuilder.CreateUAV(DummyTexture);
-	}
+	FRDGTextureRef DummyTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), InAtlas->Desc.Format, FClearValueBinding::Black, TexCreate_UAV), TEXT("RectLight.DummyAtlasMIP"));
+	FRDGTextureUAVRef DummyTextureUAV = GraphBuilder.CreateUAV(DummyTexture);
 
 	const uint32 MipCount = InAtlas->Desc.NumMips; // FMath::Log2(FMath::Min(InAtlas->Desc.Extent.X, InAtlas->Desc.Extent.Y));
 	for (uint32 DstMip = (bUseQuadPassing ? 2u : 1u); DstMip < MipCount; DstMip += (bUseQuadPassing ? 2u : 1u))
@@ -930,10 +926,7 @@ static void FilterSlotsPass(
 			Parameters->VS.ScaleOffsetBuffer= DummyScaleOffsetBuffer;
 			Parameters->VS.bHasScaleOffset  = false;
 			Parameters->bWriteMIP1			= (bUseQuadPassing && DstMip+1 < InAtlas->Desc.NumMips) ? 1u : 0u;
-			if (bUseQuadPassing)
-			{
-				Parameters->OutAtlasTextureMip1 = Parameters->bWriteMIP1 ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(InAtlas, DstMip+1)) : DummyTextureUAV;
-			}
+			Parameters->OutAtlasTextureMip1 = bUseQuadPassing && Parameters->bWriteMIP1 ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(InAtlas, DstMip+1)) : DummyTextureUAV;
 			Parameters->RenderTargets[0] = FRenderTargetBinding(InAtlas, ERenderTargetLoadAction::ELoad, DstMip);
 
 			TShaderMapRef<FRectLightAtlasVS> VertexShader(ShaderMap);
