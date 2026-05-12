@@ -3,7 +3,6 @@
 #include "PVGrowerAuxinSettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
-#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVGrower.h"
@@ -30,21 +29,6 @@ FPCGDataTypeIdentifier UPVGrowerAuxinSettings::GetOutputPinTypeIdentifier() cons
 FPCGElementPtr UPVGrowerAuxinSettings::CreateElement() const
 {
 	return MakeShared<FPVGrowerAuxinElement>();
-}
-
-void UPVGrowerAuxinSettings::OnPresetChanged()
-{
-	if (Preset)
-	{
-		if (PickFrom == EPVPresetTarget::Trunk)
-		{
-			Preset->GrowthParams.GetAuxin(ParamsWithTargets.Params, 1);
-		}
-		else if (PickFrom == EPVPresetTarget::Branch)
-		{
-			Preset->GrowthParams.GetAuxin(ParamsWithTargets.Params, 2);
-		}
-	}
 }
 
 bool FPVGrowerAuxinElement::ExecuteInternal(FPCGContext* InContext) const

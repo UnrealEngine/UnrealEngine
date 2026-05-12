@@ -4,7 +4,6 @@
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
-#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
@@ -40,15 +39,6 @@ FPCGElementPtr UPVGrowerFoliageSettings::CreateElement() const
 {
 	return MakeShared<FPVGrowerFoliageElement>();
 }
-
-void UPVGrowerFoliageSettings::OnPresetChanged()
-{
-	if (Preset)
-	{
-		Params = Preset->GrowthParams.Foliage;
-	}
-}
-
 
 
 bool FPVGrowerFoliageElement::ExecuteInternal(FPCGContext* InContext) const

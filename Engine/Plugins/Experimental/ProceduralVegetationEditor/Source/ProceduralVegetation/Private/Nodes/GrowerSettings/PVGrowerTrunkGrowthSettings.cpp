@@ -2,7 +2,6 @@
 
 #include "PVGrowerTrunkGrowthSettings.h"
 #include "Data/PCGBasePointData.h"
-#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVGrower.h"
@@ -15,14 +14,6 @@ FText UPVGrowerTrunkGrowthSettings::GetDefaultNodeTitle() const
 	return LOCTEXT("NodeTitle", "Grower Growth Settings"); 
 }
 #endif
-
-void UPVGrowerTrunkGrowthSettings::OnPresetChanged()
-{
-	if (Preset)
-	{
-		Params = Preset->GrowthParams.TrunkGrowth;
-	}
-}
 
 FPCGDataTypeIdentifier UPVGrowerTrunkGrowthSettings::GetOutputPinTypeIdentifier() const
 {
