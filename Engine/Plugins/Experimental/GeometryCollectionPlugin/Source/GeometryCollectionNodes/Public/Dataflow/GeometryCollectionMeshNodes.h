@@ -401,9 +401,9 @@ public:
 /**
  *
  * Converts a Collection to a DynamicMesh
- *
+ * DEPRECATED 5.8 - use FCollectionToMeshDataflowNode_v2 instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FCollectionToMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -448,6 +448,49 @@ private:
 
 };
 
+/**
+ * Converts a Collection to a DataflowMesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCollectionToMeshDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionToMeshDataflowNode_v2, "CollectionToMesh", "Mesh|Utilities", "")
+
+private:
+	/** Collection to convert*/
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Material array from the static mesh */
+	UPROPERTY(meta = (DataflowInput))
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+	/** Whether to translate the mesh geometry to be centered around its bounding box. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	bool bCenterPivot = false;
+
+	/** Geometry on or under selected bones will be appended to the output mesh. If not connected, all geometry will be processed. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowTransformSelection TransformSelection;
+
+	/** Whether the processed mesh will have edges at normal/UV/color seams welded so they are treated as one edge during processing. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	bool bWeldVertices = true;
+
+	/** Whether to preserve isolated vertices which aren't used by any triangles. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	bool bPreserveIsolatedVertices = true;
+
+	/** Output dataflow mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UDataflowMesh> Mesh;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FCollectionToMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
 
 /**
  *
@@ -495,8 +538,9 @@ public:
 
 /**
  * Get the local geometric bounding box a dynamic mesh
+ * DEPRECATED 5.8 - use FGetMeshBoundingBoxDataflowNode_v2 instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FGetMeshBoundingBoxDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -523,6 +567,39 @@ private:
 
 public:
 	FGetMeshBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+};
+
+/**
+ * Get the local geometric bounding box of a dataflow mesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FGetMeshBoundingBoxDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetMeshBoundingBoxDataflowNode_v2, "GetMeshBoundingBox", "Mesh", "Bounds Size Dimensions Extents Center")
+
+private:
+	/** dynamic mesh to compute the bouning box from */
+	UPROPERTY(meta = (DataflowInput))
+	TObjectPtr<const UDataflowMesh> Mesh = nullptr;
+
+	/** Geometric bounding box of the input dynamic mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	FBox BoundingBox = FBox(ForceInit);
+
+	/** Center of the resulting bounding box */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Center = FVector::ZeroVector;
+
+	/** Dimensions of the resulting bounding box in centimers */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Dimensions = FVector::ZeroVector;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FGetMeshBoundingBoxDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 };
 
@@ -854,6 +931,39 @@ private:
 
 public:
 	FStaticMeshToMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ * Get the local geometric bounding sphere of a dataflow mesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FGetMeshBoundingSphereDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetMeshBoundingSphereDataflowNode, "GetMeshBoundingSphere", "Mesh", "Bounds Size Dimensions Extents Center")
+
+private:
+	/** Dataflow mesh to compute the bounding sphere from */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<const UDataflowMesh> Mesh = nullptr;
+
+	/** Geometric bounding sphere of the input dataflow mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	FSphere BoundingSphere = FSphere(ForceInit);
+
+	/** Center of the resulting bounding sphere */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Center = FVector::ZeroVector;
+
+	/** Radius of the resulting bounding sphere in centimers */
+	UPROPERTY(meta = (DataflowOutput))
+	float Radius = 0.f;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FGetMeshBoundingSphereDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
 };
 
 namespace UE::Dataflow
