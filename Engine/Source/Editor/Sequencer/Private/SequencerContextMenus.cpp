@@ -35,6 +35,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "ISequencerChannelInterface.h"
+#include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "SKeyEditInterface.h"
 #include "MovieSceneTimeHelpers.h"
@@ -59,7 +60,7 @@
 
 #define LOCTEXT_NAMESPACE "SequencerContextMenus"
 
-static void CreateKeyStructForSelection(TWeakPtr<ISequencer> InWeakSequencer, TSharedPtr<FStructOnScope>& OutKeyStruct, TWeakObjectPtr<UMovieSceneSection>& OutKeyStructSection)
+static void CreateKeyStructForSelection(TWeakPtr<ISequencer> InWeakSequencer, TSharedPtr<FStructOnScope>& OutKeyStruct, TWeakObjectPtr<UMovieSceneSection>& OutKeyStructSection, TWeakObjectPtr<UObject>& OutKeyStructOwningObject)
 {
 	using namespace UE::Sequencer;
 
@@ -80,6 +81,10 @@ static void CreateKeyStructForSelection(TWeakPtr<ISequencer> InWeakSequencer, TS
 			{
 				OutKeyStruct = Channel->GetKeyArea()->GetKeyStruct(Key);
 				OutKeyStructSection = Channel->GetSection();
+				if (const FMovieSceneChannelMetaData* MetaData = Channel->GetKeyArea()->GetChannel().GetMetaData())
+				{
+					OutKeyStructOwningObject = MetaData->WeakOwningObject;
+				}
 				return;
 			}
 		}
@@ -163,7 +168,8 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 
 	TSharedRef<FKeyContextMenu> Shared = AsShared();
 
-	CreateKeyStructForSelection(WeakSequencer, KeyStruct, KeyStructSection);
+	TWeakObjectPtr<UObject> UnusedKeyStructOwningObject;
+	CreateKeyStructForSelection(WeakSequencer, KeyStruct, KeyStructSection, UnusedKeyStructOwningObject);
 
 	{
 		ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
@@ -324,7 +330,7 @@ void FKeyContextMenu::AddPropertiesMenu(FMenuBuilder& MenuBuilder)
 	auto UpdateAndRetrieveEditData = [this]
 	{
 		FKeyEditData EditData;
-		CreateKeyStructForSelection(WeakSequencer, EditData.KeyStruct, EditData.OwningSection);
+		CreateKeyStructForSelection(WeakSequencer, EditData.KeyStruct, EditData.OwningSection, EditData.OwningObject);
 		return EditData;
 	};
 

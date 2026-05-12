@@ -8,8 +8,6 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationRotationUtils.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
-#include "MovieSceneRootMotionSection.h"
-#include "MovieSceneRootMotionTargetDecoration.h"
 #include "MovieSceneSection.h"
 
 namespace UE::MovieScene::AnimMixerBoneMatching
@@ -167,7 +165,11 @@ static FFrameTime ResolveMatchTime(
 	return FFrameTime(0);
 }
 
-FTransform ExtractBoneComponentSpaceTransform(
+// Extract a bone's component-space transform from a baked LOD pose.
+// Walks up the parent chain from the target bone to root, accumulating
+// local transforms into component space. Returns identity if the bone
+// is not found or the pose is invalid.
+static FTransform ExtractBoneComponentSpaceTransform(
 	const UE::UAF::FLODPose& Pose,
 	FName BoneName)
 {
@@ -212,72 +214,30 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 
 	FFrameTime MatchTime = ResolveMatchTime(TargetSection, Settings, Context);
 
-	// Both evaluations skip root motion conversion so that RootMotionTransform
-	// stays in animation space. The bone match offset is applied in animation
-	// space (before world conversion) in the root motion conversion task.
-
-	// Underlying pose: evaluate everything except the target section,
-	// capped at the target's priority (row index).
+	// Underlying pose: evaluate everything below the target with full conversion so each
+	// contributing section's anim-space offsets are applied. AnimationSpaceRootMotion
+	// captures the pre-world-conversion result.
 	AnimMixerBakeEvaluation::FBakeFilter UnderlyingFilter;
 	UnderlyingFilter.ExcludeSections.Add(FObjectKey(TargetSection));
 	UnderlyingFilter.MaxPriority = TargetSection->GetRowIndex();
-	UnderlyingFilter.bSkipRootMotionConversion = true;
+	UnderlyingFilter.bSkipRootMotionConversion = false;
 
 	AnimMixerBakeEvaluation::FBakeResult UnderlyingResult =
 		AnimMixerBakeEvaluation::EvaluateAtTime(
 			Context.Linker, Context.InstanceHandle, Context.MixerTrack,
 			MatchTime, UnderlyingFilter);
 
-	// Root motion extraction zeroes the root bone in the pose and stores it
-	// as RootMotionTransform. ExtractBoneComponentSpaceTransform walks from
-	// the bone to root (which is Identity), giving the bone's transform
-	// relative to root. Composing with RootMotionTransform gives full Component Space.
+	// Root motion extraction zeroes the root bone, so compose the bone's bone-relative
+	// transform with the anim-space root to get full component space.
 	FTransform UnderlyingBoneRelToRoot = ExtractBoneComponentSpaceTransform(UnderlyingResult.Pose, Settings.BoneName);
 	UnderlyingBoneRelToRoot.NormalizeRotation();
-	FTransform UnderlyingRootCS = UnderlyingResult.RootMotionTransform;
+	FTransform UnderlyingRootCS = UnderlyingResult.AnimationSpaceRootMotion;
 	UnderlyingRootCS.NormalizeRotation();
-
-	// If the reference section has its own bone match, compose its
-	// MatchTransform onto the underlying root so this section's match
-	// sees the reference's actual matched position. If the reference
-	// uses AccumulatedOffset, rebase the underlying root onto the
-	// animation-space accumulated position instead.
-	if (UMovieSceneSection* RefSection = Settings.ReferenceSection.Get())
-	{
-		if (UMovieSceneRootMotionSettingsDecoration* RefSettings = RefSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
-		{
-			if (RefSettings->HasBoneMatch())
-			{
-				FMovieSceneBoneMatchData RefMatch = RefSettings->GetBoneMatchData();
-				if (RefMatch.bIsValid)
-				{
-					UnderlyingRootCS = UnderlyingRootCS * RefMatch.MatchTransform;
-					UnderlyingRootCS.NormalizeRotation();
-				}
-			}
-			else if (RefSettings->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::AccumulatedOffset
-				&& RefSettings->bInitialRootTransformValid
-				&& RefSection->HasStartFrame())
-			{
-				UMovieSceneRootMotionTargetDecoration* TargetDecoration = Context.MixerTrack->FindDecoration<UMovieSceneRootMotionTargetDecoration>();
-				if (TargetDecoration)
-				{
-					UMovieSceneRootMotionSection* RootMotionSection = TargetDecoration->GetRootMotionSection();
-					if (RootMotionSection)
-					{
-						FTransform AnimSpaceOffset = RootMotionSection->GetAnimSpaceAccumulatedOffsetAt(FFrameTime(RefSection->GetInclusiveStartFrame()));
-						FTransform Delta = RefSettings->InitialRootTransform.Inverse() * UnderlyingRootCS;
-						UnderlyingRootCS = Delta * AnimSpaceOffset;
-						UnderlyingRootCS.NormalizeRotation();
-					}
-				}
-			}
-		}
-	}
 
 	FTransform UnderlyingBoneCS = UnderlyingBoneRelToRoot * UnderlyingRootCS;
 
-	// Target section pose: evaluate only the target section in isolation.
+	// Target section pose in isolation, no conversion: the match transform we produce
+	// is applied before the target's own offsets at runtime, so we want the raw root.
 	AnimMixerBakeEvaluation::FBakeFilter SectionFilter;
 	SectionFilter.IncludeOnlySections.Add(FObjectKey(TargetSection));
 	SectionFilter.bSkipRootMotionConversion = true;
@@ -355,6 +315,7 @@ void PropagateRematch(
 		TRange<FFrameNumber> Overlap = TRange<FFrameNumber>::Intersection(Other->GetRange(), UpdatedSection->GetRange());
 		if (Overlap.IsEmpty() || !Overlap.Contains(KeyTime))
 		{
+			Decoration->Modify();
 			KeyValue.bIsValid = false;
 			KeyValue.bIsDirty = true;
 			continue;
@@ -364,6 +325,9 @@ void PropagateRematch(
 		ChainContext.CurrentTime = FFrameTime(KeyTime);
 
 		FMovieSceneBoneMatchData Result = ComputeBoneMatch(Other, KeyValue, ChainContext);
+
+		// Modify before mutating so the propagated change is undoable and signature consumers see it.
+		Decoration->Modify();
 		KeyValue = Result;
 
 		if (Result.bIsValid)

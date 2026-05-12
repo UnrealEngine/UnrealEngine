@@ -39,6 +39,7 @@ void SKeyEditInterface::Initialize()
 	// Reset the section and widget content
 	FKeyEditData NewEditData = EditDataAttribute.Get();
 	WeakSection = NewEditData.OwningSection;
+	WeakOwningObject = NewEditData.OwningObject;
 
 	ChildSlot
 	[
@@ -129,12 +130,24 @@ void SKeyEditInterface::OnFinishedChangingProperties(const FPropertyChangedEvent
 	}
 }
 
-void SKeyEditInterface::NotifyPreChange( FProperty* PropertyAboutToChange )
+void SKeyEditInterface::ModifySectionAndOwner()
 {
 	if (UMovieSceneSection* Section = WeakSection.Get())
 	{
 		Section->Modify();
 	}
+	// When the channel lives on a nested object (e.g. a decoration), Modify it too so its
+	// signature regenerates and the transaction captures its state.
+	UObject* OwningObject = WeakOwningObject.Get();
+	if (OwningObject && OwningObject != static_cast<UObject*>(WeakSection.Get()))
+	{
+		OwningObject->Modify();
+	}
+}
+
+void SKeyEditInterface::NotifyPreChange( FProperty* PropertyAboutToChange )
+{
+	ModifySectionAndOwner();
 }
 
 void SKeyEditInterface::NotifyPostChange(const FPropertyChangedEvent& ChangeEvent, class FEditPropertyChain* PropertyThatChanged)
@@ -154,10 +167,7 @@ void SKeyEditInterface::NotifyPostChange(const FPropertyChangedEvent& ChangeEven
 		{
 			if (KeyStruct->GetStruct()->IsChildOf(FMovieSceneKeyStruct::StaticStruct()))
 			{
-				if (UMovieSceneSection* Section = WeakSection.Get())
-				{
-					Section->Modify();
-				}
+				ModifySectionAndOwner();
 
 				((FMovieSceneKeyStruct*)KeyStruct->GetStructMemory())->PropagateChanges(ChangeEvent);
 			}
@@ -171,10 +181,7 @@ void SKeyEditInterface::NotifyPostChange(const FPropertyChangedEvent& ChangeEven
 	{
 		if (KeyStruct.IsValid() && KeyStruct->IsValid())
 		{
-			if (UMovieSceneSection* Section = WeakSection.Get())
-			{
-				Section->Modify();
-			}
+			ModifySectionAndOwner();
 
 			FGeneratedMovieSceneKeyStruct* GeneratedStruct = reinterpret_cast<FGeneratedMovieSceneKeyStruct*>(KeyStruct->GetStructMemory());
 			if (GeneratedStruct->OnPropertyChangedEvent)

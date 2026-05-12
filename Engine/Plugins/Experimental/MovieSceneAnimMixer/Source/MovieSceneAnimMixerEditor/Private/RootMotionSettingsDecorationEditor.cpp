@@ -81,7 +81,15 @@ void FRootMotionSettingsDecorationEditor::OnSectionInterfaceCreated(
 	Settings->BoneMatchChannel.OnKeyMovedEvent().AddRaw(this, &FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyMoved);
 	Settings->BoneMatchChannel.OnKeyDeletedEvent().AddRaw(this, &FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyDeleted);
 
-	TrackedDecorations.Add(Settings, { &Section });
+	TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration> WeakDecoration(Settings);
+
+	FTrackedSectionInfo Info;
+	Info.Section = &Section;
+	Info.DecorationSigHandle = Settings->OnSignatureChanged().AddRaw(this,
+		&FRootMotionSettingsDecorationEditor::HandleDecorationSignatureChanged, WeakDecoration);
+	Info.LastSignature = Settings->GetSignature();
+
+	TrackedDecorations.Add(Settings, MoveTemp(Info));
 }
 
 FRootMotionSettingsDecorationEditor::FTrackedSectionInfo* FRootMotionSettingsDecorationEditor::FindTrackedInfoForChannel(
@@ -108,6 +116,10 @@ FRootMotionSettingsDecorationEditor::~FRootMotionSettingsDecorationEditor()
 		{
 			Decoration->BoneMatchChannel.OnKeyMovedEvent().RemoveAll(this);
 			Decoration->BoneMatchChannel.OnKeyDeletedEvent().RemoveAll(this);
+			if (Pair.Value.DecorationSigHandle.IsValid())
+			{
+				Decoration->OnSignatureChanged().Remove(Pair.Value.DecorationSigHandle);
+			}
 		}
 	}
 }
@@ -220,7 +232,8 @@ void FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyMoved(FMovieSceneCha
 		AnimMixerBoneMatching::PropagateRematch(Section, Context, Visited);
 	}
 
-	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	// RefreshImmediately so the viewport returns to the playhead pose after the bake.
+	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
 }
 
 void FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyDeleted(FMovieSceneChannel* Channel, const TArray<FKeyAddOrDeleteEventItem>& Items)
@@ -239,9 +252,147 @@ void FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyDeleted(FMovieSceneC
 		return;
 	}
 
-	// Hide the channel row now that there are no keys
 	Section->InvalidateChannelProxy();
 	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+}
+
+void FRootMotionSettingsDecorationEditor::HandleDecorationSignatureChanged(
+	TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration> WeakDecoration)
+{
+	if (bHandlingSignatureChange || !WeakDecoration.IsValid())
+	{
+		return;
+	}
+
+	// Defer to Tick: Modify() broadcasts OnSignatureChanged BEFORE the channel mutation,
+	// so post-mutation state isn't readable until the next frame.
+	PendingRematches.Add(WeakDecoration);
+}
+
+void FRootMotionSettingsDecorationEditor::Tick(float /*DeltaTime*/)
+{
+	using namespace UE::MovieScene;
+
+	for (auto It = TrackedDecorations.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().Get() || !It.Value().Section.Get())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	if (PendingRematches.IsEmpty())
+	{
+		return;
+	}
+
+	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	if (!SequencerPtr)
+	{
+		PendingRematches.Reset();
+		return;
+	}
+
+	TSet<TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration>> ToProcess = MoveTemp(PendingRematches);
+	PendingRematches.Reset();
+
+	// Collect work under the reentrance guard so signature events fired during
+	// collection don't re-enter Tick. Open the transaction only if we have work.
+	struct FRematchWork
+	{
+		UMovieSceneSection* Section;
+		UMovieSceneAnimationMixerTrack* MixerTrack;
+	};
+	TArray<FRematchWork, TInlineAllocator<4>> Work;
+
+	{
+		TGuardValue<bool> ReentranceGuard(bHandlingSignatureChange, true);
+
+		for (const TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration>& WeakDecoration : ToProcess)
+		{
+			UMovieSceneRootMotionSettingsDecoration* Decoration = WeakDecoration.Get();
+			if (!Decoration)
+			{
+				continue;
+			}
+
+			FTrackedSectionInfo* Info = TrackedDecorations.Find(WeakDecoration);
+			if (!Info)
+			{
+				continue;
+			}
+
+			UMovieSceneSection* Section = Info->Section.Get();
+			if (!Section)
+			{
+				continue;
+			}
+
+			// Skip if signature hasn't actually changed since last rematch (the decoration
+			// can be re-broadcast by outer-chain regen without any real edit).
+			const FGuid CurrentSignature = Decoration->GetSignature();
+			if (CurrentSignature == Info->LastSignature)
+			{
+				continue;
+			}
+			Info->LastSignature = CurrentSignature;
+
+			UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(Section->GetTypedOuter<UMovieSceneTrack>());
+			if (!MixerTrack)
+			{
+				continue;
+			}
+
+			bool bHasReferencingSection = false;
+			for (UMovieSceneSection* Other : MixerTrack->GetAllSections())
+			{
+				if (!Other || Other == Section || Other->IsA<UMovieSceneAnimTransitionSectionBase>())
+				{
+					continue;
+				}
+				UMovieSceneRootMotionSettingsDecoration* OtherDecoration = Other->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+				if (OtherDecoration && OtherDecoration->HasBoneMatch()
+					&& OtherDecoration->GetBoneMatchData().ReferenceSection.Get() == Section)
+				{
+					bHasReferencingSection = true;
+					break;
+				}
+			}
+
+			if (bHasReferencingSection)
+			{
+				Work.Add({ Section, MixerTrack });
+			}
+		}
+	}
+
+	if (Work.IsEmpty())
+	{
+		return;
+	}
+
+	UMovieSceneEntitySystemLinker* Linker = SequencerPtr->GetEvaluationTemplate().GetEntitySystemLinker();
+	if (!Linker)
+	{
+		return;
+	}
+
+	TGuardValue<bool> ReentranceGuard(bHandlingSignatureChange, true);
+
+	for (const FRematchWork& Item : Work)
+	{
+		AnimMixerBoneMatching::FBoneMatchingContext Context;
+		Context.Linker = Linker;
+		Context.InstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+		Context.MixerTrack = Item.MixerTrack;
+		Context.CurrentTime = SequencerPtr->GetLocalTime().Time;
+
+		TSet<UMovieSceneSection*> Visited;
+		Visited.Add(Item.Section);
+		AnimMixerBoneMatching::PropagateRematch(Item.Section, Context, Visited);
+	}
+
+	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
 }
 
 void FRootMotionSettingsDecorationEditor::BuildSectionContextMenu(
@@ -602,7 +753,12 @@ void FRootMotionSettingsDecorationEditor::OnBoneMatchAccepted(
 	Context.MixerTrack = MixerTrack;
 	Context.CurrentTime = SequencerPtr->GetLocalTime().Time;
 
+	const EMovieSceneRootMotionTransformMode PreviousMode = Settings->GetRootTransformMode();
+
 	FScopedTransaction Transaction(LOCTEXT("BoneMatch", "Bone Match"));
+
+	// Invalidate before Modify() so the outliner rebuilds children for the new mode's channel set.
+	Settings->InvalidateDecorationChannelProxy();
 	Settings->Modify();
 
 	FMovieSceneBoneMatchData Result = AnimMixerBoneMatching::ComputeBoneMatch(
@@ -622,7 +778,13 @@ void FRootMotionSettingsDecorationEditor::OnBoneMatchAccepted(
 	}
 	Section->InvalidateChannelProxy();
 
-	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	// On mode change, the outliner needs StructureItemsChanged to rebuild children.
+	// Otherwise RefreshImmediately so the viewport returns to the playhead pose after the bake.
+	const bool bModeChanged = Result.bIsValid
+		&& PreviousMode != EMovieSceneRootMotionTransformMode::BoneMatch;
+	SequencerPtr->NotifyMovieSceneDataChanged(bModeChanged
+		? EMovieSceneDataChangeType::MovieSceneStructureItemsChanged
+		: EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
 }
 
 void FRootMotionSettingsDecorationEditor::RematchBone(

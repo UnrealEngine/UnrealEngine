@@ -284,8 +284,14 @@ FAnimNextConvertRootMotionToWorldSpaceTask FAnimNextConvertRootMotionToWorldSpac
 
 void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::UAF; 
+	using namespace UE::UAF;
 	using namespace UE::MovieScene;
+
+	// Default so early-return paths leave a deterministic value.
+	if (CaptureAnimSpaceRoot)
+	{
+		*CaptureAnimSpaceRoot = FTransform::Identity;
+	}
 
 	if (VM.GetActiveNamedSet())
 	{
@@ -316,11 +322,6 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 		? RootTransform
 		: RootMotionAttribute->Value;
 
-	if (CaptureAnimSpaceRoot)
-	{
-		*CaptureAnimSpaceRoot = RelativeTransform;
-	}
-
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin();
 
 	// AccumulatedOffset: compute the animation-space delta from the section's
@@ -339,6 +340,12 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 			Delta *= FTransform(-Pivot);
 			Delta = Delta * RootTransform;
 			Delta *= FTransform(Pivot);
+		}
+
+		// AccumulatedTransform is world-space, so the parallel anim-space chain is needed here.
+		if (CaptureAnimSpaceRoot)
+		{
+			*CaptureAnimSpaceRoot = Delta * AnimSpaceAccumulatedTransform;
 		}
 
 		RelativeTransform = Delta * AccumulatedTransform;
@@ -374,6 +381,12 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 			RelativeTransform *= FTransform(-Pivot);
 			RelativeTransform = RelativeTransform * RootTransform;
 			RelativeTransform *= FTransform(Pivot);
+		}
+
+		// Capture the anim-space root before world conversion.
+		if (CaptureAnimSpaceRoot)
+		{
+			*CaptureAnimSpaceRoot = RelativeTransform;
 		}
 
 		if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::AnimationToWorld))
