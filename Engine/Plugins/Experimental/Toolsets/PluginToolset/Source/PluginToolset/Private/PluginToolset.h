@@ -54,14 +54,6 @@ struct FPluginTemplateDescriptionToolsetInfo
 	/** Path to the directory containing template files. */
 	UPROPERTY(BlueprintReadOnly, Category = "PluginToolset")
 	FString OnDiskPath;
-
-	/** Default plugin name. Typically a prefix. */
-	UPROPERTY(BlueprintReadOnly, Category = "PluginToolset")
-	FText DefaultTemplateName;
-
-	/** Whether or not this template can be used for Engine plugins */
-	UPROPERTY(BlueprintReadOnly, Category = "PluginToolset")
-	bool bCanBePlacedInEngine = false;
 };
 
 /// Tools for creating and querying Unreal plugins
@@ -136,42 +128,30 @@ public:
 	static bool IsPluginCreationAllowed();
 
 	/**
-	 * Validates that PluginName and RelativePluginLocation are acceptable for a new plugin.
+	 * Validates that PluginName and PluginLocation are acceptable for a new plugin.
 	 * Raises an error and returns false if validation fails.
 	 * @param PluginName The proposed plugin name.
-	 * @param RelativePluginLocation Parent directory for the new plugin relative to template's default location. 
-	 *     This should be empty unless you wish to specify a subdirectory.
-	 * @param bPlaceInEngine Use Engine Plugins directory rather than Game Plugins directory location.
-	 *     Only some Templates allow placing in Engine. See the TemplateInfo's bCanBePlacedInEngine.
-	 *     This should be false unless explicitly requested by the user.
-	 * @param TemplateInfo The plugin template to potentially create from.
+	 * @param PluginLocation Parent directory for the new plugin (absolute path).
 	 * @return True if the name and location are valid.
 	 */
 	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
 	static bool ValidateNewPluginNameAndLocation(
 		const FString& PluginName,
-		const FString& RelativePluginLocation,
-		const bool bPlaceInEngine,
-		const FPluginTemplateDescriptionToolsetInfo& TemplateInfo);
+		const FString& PluginLocation);
 
 	/**
 	 * Creates a new plugin from a template and loads it into the editor.
 	 * Use GetPluginTemplateDescriptions to obtain a valid TemplateInfo.
 	 * @param PluginName Name for the new plugin.
-	 * @param RelativePluginLocation Parent directory for the new plugin relative to template's default location.
-	 *     This should be empty unless you wish to specify a subdirectory.
-	 * @param bPlaceInEngine Use Engine Plugins directory rather than Game Plugins directory location.
-	 *     Only some Templates allow placing in Engine. See the TemplateInfo's bCanBePlacedInEngine.
-	 *     This should be false unless explicitly requested by the user.
+	 * @param PluginLocation Parent directory for the new plugin (absolute path).
 	 * @param TemplateInfo The plugin template to create from.
 	 * @param Description A description for the new plugin.
-	 * @return Created plugin's descriptor filename. Empty and  raises error on failure.
+	 * @return True on success, raises error on failure.
 	 */
 	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
-	static FString CreatePlugin(
+	static bool CreatePlugin(
 		const FString& PluginName,
-		const FString& RelativePluginLocation,
-		const bool bPlaceInEngine,
+		const FString& PluginLocation,
 		const FPluginTemplateDescriptionToolsetInfo& TemplateInfo,
 		const FString& Description);
 
@@ -205,9 +185,4 @@ private:
 	 */
 	static TSharedPtr<FPluginTemplateDescription> FindPluginTemplateDescriptionForToolsetInfo(
 		const FPluginTemplateDescriptionToolsetInfo& PluginTemplateInfo);
-
-	static FString GeneratePluginFolderPath(FPluginTemplateDescription& PluginTemplate, bool bPlaceInEngine);
-
-	static bool ValidateNewPluginNameAndLocationInternal(const FString& PluginName, const FString& RelativePluginLocation,
-		const bool bPlaceInEngine, FPluginTemplateDescription& PluginTemplate, FString& OutAbsolutePluginLocation);
 };
