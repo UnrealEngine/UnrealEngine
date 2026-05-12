@@ -7,6 +7,8 @@
 #include "Async/Async.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundCue.h"
+#include "Sound/SoundNodeWavePlayer.h"
+#include "Sound/SoundWave.h"
 #include "UObject/SequencerObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Channels/MovieSceneChannelProxy.h"
@@ -17,6 +19,7 @@
 #include "Misc/GeneratedTypeName.h"
 #include "Misc/PackageName.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
+#include "Evaluation/MovieSceneEvaluationField.h"
 #include "MovieSceneTracksComponentTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAudioSection)
@@ -38,6 +41,13 @@ FAutoConsoleVariableRef CVarUseRepeatingForAudioSections(
 	bUseRepeatingForAudioSectionsCVar,
 	TEXT("When enabled, audio sections use 'Repeating' instead of legacy 'Looping'."),
 	FConsoleVariableDelegate::CreateStatic(&UMovieSceneAudioSection::OnUseRepeatingCVarChanged),
+	ECVF_Default);
+
+static float DefaultStreamingPreRollSecondsCVar = 1.0f;
+FAutoConsoleVariableRef CVarDefaultStreamingPreRollSeconds(
+	TEXT("Sequencer.Audio.DefaultStreamingPreRollSeconds"),
+	DefaultStreamingPreRollSecondsCVar,
+	TEXT("Seconds of automatic preroll added to audio sections containing streaming sounds when PreRollFrames is not manually configured. Set to 0 to disable.\n"),
 	ECVF_Default);
 
 #if WITH_EDITOR
@@ -648,11 +658,47 @@ bool UMovieSceneAudioSection::PopulateEvaluationFieldImpl(const TRange<FFrameNum
 {
 	using namespace UE::MovieScene;
 
-	int32 MetaDataIndex = OutFieldBuilder->AddMetaData(InMetaData);
+	// For sections containing streaming sounds, opt into sub-sequence preroll so the
+	// entity ledger won't cull this section when an outer sequence prerolls into it.
+	FMovieSceneEvaluationFieldEntityMetaData MetaData = InMetaData;
+	if (!MetaData.bEvaluateInSequencePreRoll)
+	{
+		MetaData.bEvaluateInSequencePreRoll = true;
+	}
+
+	int32 MetaDataIndex = OutFieldBuilder->AddMetaData(MetaData);
 
 	// Add the default entity first.
 	int32 MainEntityIndex = OutFieldBuilder->FindOrAddEntity(this, EncodeEntityID(0, EAudioSectionEntityType::MainEntity));
 	OutFieldBuilder->AddPersistentEntity(EffectiveRange, MainEntityIndex, MetaDataIndex);
+
+	// Preroll for streaming sounds: register the main entity for a window before the section start, 
+	// so the audio system primes the first streaming chunk before Play() is called.
+	// Only add this when PreRollFrames hasn't been set manually by the designer.
+	if (DefaultStreamingPreRollSecondsCVar > 0.f
+		&& !EnumHasAnyFlags(InMetaData.Flags, ESectionEvaluationFlags::PreRoll)
+		&& GetPreRollFrames() == 0
+		&& HasStartFrame())
+	{
+		if (const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>())
+		{
+			const FFrameRate TickResolution = MovieScene->GetTickResolution();
+			const FFrameNumber PreRollDuration = (DefaultStreamingPreRollSecondsCVar * TickResolution).FloorToFrame();
+			if (PreRollDuration.Value > 0)
+			{
+				const FFrameNumber SectionStart = GetInclusiveStartFrame();
+				const TRange<FFrameNumber> AutoPreRollRange(
+					TRangeBound<FFrameNumber>::Inclusive(SectionStart - PreRollDuration),
+					TRangeBound<FFrameNumber>::Exclusive(SectionStart));
+
+				FMovieSceneEvaluationFieldEntityMetaData PreRollMetaData = MetaData;
+				PreRollMetaData.Flags |= ESectionEvaluationFlags::PreRoll;
+
+				const int32 PreRollMetaDataIndex = OutFieldBuilder->AddMetaData(PreRollMetaData);
+				OutFieldBuilder->AddPersistentEntity(AutoPreRollRange, MainEntityIndex, PreRollMetaDataIndex);
+			}
+		}
+	}
 
 	// See how many additional entities we need to store the audio input data.
 	// We can pack 9 float channels per entity, but we can only have one string/bool/int/audio-trigger
@@ -712,6 +758,9 @@ void UMovieSceneAudioSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* En
 
 	if (EntityType == EAudioSectionEntityType::MainEntity)
 	{
+		const bool bHasSectionPreRoll = Params.EntityMetaData && EnumHasAnyFlags(Params.EntityMetaData->Flags, ESectionEvaluationFlags::PreRoll);
+		const bool bInPreRoll = bHasSectionPreRoll;
+
 		// Default entity... we add the main audio component data, plus the volume and pitch channels.
 		OutImportedEntity->AddBuilder(
 			FEntityBuilder()
@@ -720,6 +769,7 @@ void UMovieSceneAudioSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* En
 			.Add(TrackComponents->Audio, FMovieSceneAudioComponentData{ this })
 			.Add(BuiltInComponents->FloatChannel[static_cast<int32>(EBuiltinFloatChannel::VolumeChannel)], &SoundVolume)
 			.Add(BuiltInComponents->FloatChannel[static_cast<int32>(EBuiltinFloatChannel::PitchChannel)], &PitchMultiplier)
+			.AddTagConditional(BuiltInComponents->Tags.PreRoll, bInPreRoll)
 		);
 	}
 	else if (EntityType == EAudioSectionEntityType::InputsEntity)

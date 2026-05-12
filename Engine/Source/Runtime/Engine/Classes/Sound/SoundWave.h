@@ -1389,7 +1389,7 @@ public:
 	virtual class UCurveTable* GetCurveData() const override { return Curves; }
 
 	// This function returns true if there are streamable chunks in this asset.
-	ENGINE_API bool HasStreamingChunks();
+	ENGINE_API bool HasStreamingChunks() const;
 
 #if WITH_EDITOR
 	/** These functions are required for support for some custom details/editor functionality.*/
