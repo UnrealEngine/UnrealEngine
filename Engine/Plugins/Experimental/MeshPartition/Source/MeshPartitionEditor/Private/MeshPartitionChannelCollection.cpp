@@ -137,14 +137,16 @@ Tasks::TTask<TOptional<UTexture*>> FChannelTextureRenderer::LaunchAllocateTextur
 			if (NumActiveSlices)
 			{
 				UObject* Outer = InOwner ? InOwner : GetTransientPackage();
-				SectionRenderTexture = AllocateSectionTextureResource(
-					Section.RasterResolution.X,
-					Section.RasterResolution.Y,
-					NumActiveSlices,
-					PF_G8,
-					Outer,
-					MakeUniqueObjectName(Outer, UTexture::StaticClass(), TEXT("MeshPartitionChannelTexture"))
-				);
+				if (UTexture* AllocatedTexture = AllocateSectionTextureResource(
+						Section.RasterResolution.X,
+						Section.RasterResolution.Y,
+						NumActiveSlices,
+						PF_G8,
+						Outer,
+						MakeUniqueObjectName(Outer, UTexture::StaticClass(), TEXT("MeshPartitionChannelTexture"))))
+				{
+					SectionRenderTexture = AllocatedTexture;
+				}
 			}
 
 			return MoveTemp(SectionRenderTexture);
@@ -542,7 +544,13 @@ UTexture* FChannelTextureRenderer::AllocateSectionTextureResource(int32 InSizeX,
 	}
 	else
 	{
-		UE_LOGF(LogTexture, Warning, "Invalid parameters specified for UTexture2DArray_Create()");
+		UE_LOGF(LogTexture, Warning,
+			"Invalid parameters specified for UTexture2DArray_Create() "
+			"(SizeX=%d, SizeY=%d, ArraySize=%d, Format=%ls, BlockSizeX=%d, BlockSizeY=%d)",
+			InSizeX, InSizeY, InArraySize,
+			GPixelFormats[InFormat].Name,
+			GPixelFormats[InFormat].BlockSizeX,
+			GPixelFormats[InFormat].BlockSizeY);
 	}
 	return SectionTexture;
 }
