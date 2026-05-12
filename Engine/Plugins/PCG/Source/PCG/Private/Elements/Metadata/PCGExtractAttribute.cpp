@@ -50,36 +50,35 @@ void PCGExtractAttribute::ExtractAttribute(const PCGExtractAttribute::FExtractAt
 			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("IndexOutOfBounds", "Index for input {0} is out of bounds. Index: {1}; Number of Elements: {2}"), InputIndex, Index, Keys->GetNum()), Params.Context);
 			continue;
 		}
-
-		const FName OutputAttributeName = OutputTarget.GetName();
-
+		
 		UPCGParamData* OutputParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Params.Context);
-
-		auto ExtractAttribute = [&Params, OutputAttributeName, &OutputParamData, &Accessor, &Index, &Keys]<typename AttributeType>(AttributeType) -> bool
+		FPCGMetadataDomain* Domain = OutputParamData->MutableMetadata()->GetMetadataDomainFromSelector(OutputTarget);
+		
+		if (!Domain)
 		{
-			AttributeType Value{};
+			PCGLog::Metadata::LogInvalidMetadataDomain(OutputTarget);
+			continue;
+		}
+		
+		Domain->AddEntry();
 
-			// Should never fail, as OutputType == Accessor->UnderlyingType
-			if (!ensure(Accessor->Get<AttributeType>(Value, Index, *Keys)))
-			{
-				return false;
-			}
-
-			FPCGMetadataAttribute<AttributeType>* NewAttribute = static_cast<FPCGMetadataAttribute<AttributeType>*>(
-				OutputParamData->Metadata->CreateAttribute<AttributeType>(OutputAttributeName, Value, /*bAllowInterpolation=*/true, /*bOverrideParent=*/false));
-
-			if (!NewAttribute)
-			{
-				PCGLog::Metadata::LogFailToCreateAttributeError<AttributeType>(OutputAttributeName, Params.Context);
-				return false;
-			}
-
-			OutputParamData->Metadata->AddEntry();
-
-			return true;
+		PCGAttributeAccessorHelpers::FPCGCreateAccessorWithAttributeCreationParams CreationParams =
+		{
+			.InData = OutputParamData,
+			.InSelector = &OutputTarget,
+			.InExpectedDesc = Accessor->GetUnderlyingDesc()
 		};
 
-		if (PCGMetadataAttribute::CallbackWithRightType(Accessor->GetUnderlyingType(), ExtractAttribute))
+		TUniquePtr<IPCGAttributeAccessor> AttributeAccessor = PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(CreationParams);
+		FPCGAttributeAccessorKeysEntries AccessorKeys(PCGInvalidEntryKey);
+
+		if (!AttributeAccessor)
+		{
+			PCGLog::Metadata::LogFailToCreateAccessorError(OutputTarget);
+			continue;
+		}
+
+		if (Accessor->CopyTo(*Keys, *AttributeAccessor, AccessorKeys, /*InputIndex=*/Index, /*OutputIndex=*/0, /*Count=*/1, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible | EPCGAttributeAccessorFlags::AllowSetDefaultValue))
 		{
 			FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
 			Output.Data = OutputParamData;
@@ -96,12 +95,12 @@ void PCGExtractAttribute::ExtractAttribute(const PCGExtractAttribute::FExtractAt
 #if WITH_EDITOR
 FName UPCGExtractAttributeSettings::GetDefaultNodeName() const
 {
-	return FName(TEXT("ExtractAttribute"));
+	return FName(TEXT("ExtractAttributeAtIndex"));
 }
 
 FText UPCGExtractAttributeSettings::GetDefaultNodeTitle() const
 {
-	return LOCTEXT("NodeTitle", "Extract Attribute");
+	return LOCTEXT("NodeTitle", "Extract Attribute at Index");
 }
 
 FText UPCGExtractAttributeSettings::GetNodeTooltipText() const
