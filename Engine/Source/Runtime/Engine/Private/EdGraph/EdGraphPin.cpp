@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EdGraph/EdGraphPin.h"
-#include "EdGraph/EdGraphPinInternal.h"
 #include "UObject/BlueprintsObjectVersion.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
@@ -408,6 +407,15 @@ UEdGraphPin* FEdGraphPinReference::Get() const
 
 /////////////////////////////////////////////////////
 // Resolve enums and structs
+enum class EPinResolveType : uint8
+{
+	OwningNode,
+	LinkedTo,
+	SubPins,
+	ParentPin,
+	ReferencePassThroughConnection
+};
+
 enum class EPinResolveResult : uint8
 {
 	FailedParse, // failed to even parse the text buffer, meaning we have to bail out
@@ -497,14 +505,18 @@ namespace PinHelpers
 
 namespace UE::Private::EdGraphPinHelpers
 {
+/**
+ * INTERNAL USE ONLY -- Do not use AddUnresolvedPin and ResolveReferencesToPin in external code.
+ * The internal use case is to enable blueprints in the new serialization stack.
+ */
 
-void AddUnresolvedPin(UEdGraphPin& RequestingPin, TWeakObjectPtr<UEdGraphNode> OwningNode, const FGuid& PinGuid, EPinResolveType ResolveType, int32 ArrayIdx)
+UE_INTERNAL ENGINE_API void AddUnresolvedPin(UEdGraphPin& RequestingPin, TWeakObjectPtr<UEdGraphNode> OwningNode, const FGuid& PinGuid, EPinResolveType ResolveType, int32 ArrayIdx)
 {
 	TArray<FUnresolvedPinData>& UnresolvedPinData = PinHelpers::UnresolvedPins.FindOrAdd(FPinResolveId(PinGuid, OwningNode));
 	UnresolvedPinData.Add(FUnresolvedPinData(&RequestingPin, ResolveType, ArrayIdx));
 }
 
-void ResolveReferencesToPin(UEdGraphPin* Pin)
+UE_INTERNAL ENGINE_API void ResolveReferencesToPin(UEdGraphPin* Pin)
 {
 	return ::PinHelpers::ResolveReferencesToPin(Pin);
 }
