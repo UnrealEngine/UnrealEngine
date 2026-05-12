@@ -367,6 +367,12 @@ bool FAdaptiveStreamingPlayer::SelectManifest()
 		PlayerConfig.InitialBufferMinTimeAvailBeforePlayback = Utils::Min(minBufTimeMPD, PlayerConfig.InitialBufferMinTimeAvailBeforePlayback);
 		PlayerConfig.SeekBufferMinTimeAvailBeforePlayback = Utils::Min(minBufTimeMPD, PlayerConfig.SeekBufferMinTimeAvailBeforePlayback);
 		PlayerConfig.RebufferMinTimeAvailBeforePlayback = Utils::Min(minBufTimeMPD, PlayerConfig.RebufferMinTimeAvailBeforePlayback);
+		// If this is an audio-only stream we set the audio buffer configuration from that of audio-only.
+		if (VideoTrackMetadata.IsEmpty() && !AudioTrackMetadata.IsEmpty())
+		{
+			PlayerConfig.StreamBufferConfigAudio = PlayerConfig.StreamBufferConfigAudioOnly;
+		}
+
 
 		// Let the ABR know the format as well.
 		StreamSelector->SetFormatType(ManifestReader->GetMediaFormatType());
