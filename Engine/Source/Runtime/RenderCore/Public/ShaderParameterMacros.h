@@ -1358,12 +1358,29 @@ struct TShaderParameterStructTypeInfo<StructType[InNumElements]>
 		} \
 		typedef zzFirstMemberId
 
+namespace UE::ShaderParameters::Private
+{
+	constexpr bool ShaderParamStrEq(const TCHAR* A, const TCHAR* B)
+	{
+		while (*A && *A == *B) { ++A; ++B; }
+		return *A == *B;
+	}
+
+	constexpr bool IsValidRDGUniformBlockElementType(const TCHAR* TypeName)
+	{
+		return ShaderParamStrEq(TypeName, TEXT("float4"))
+			|| ShaderParamStrEq(TypeName, TEXT("uint4"))
+			|| ShaderParamStrEq(TypeName, TEXT("int4"));
+	}
+}
+
 /** Declares a member of a uniform buffer struct. */
 #define INTERNAL_SHADER_PARAMETER_EXPLICIT(BaseType,TypeInfo,MemberType,MemberName,ArrayDecl,DefaultValue,Precision,OptionalShaderType,IsMemberStruct) \
 		zzMemberId##MemberName; \
 	public: \
 		alignas(TypeInfo::Alignment) TypeInfo::TAlignedType MemberName DefaultValue; \
 		static_assert(BaseType != UBMT_INVALID, "Invalid type " #MemberType " of member " #MemberName "."); \
+		static_assert(BaseType != UBMT_RDG_UNIFORM_BLOCK || UE::ShaderParameters::Private::IsValidRDGUniformBlockElementType((const TCHAR*)OptionalShaderType), "SHADER_PARAMETER_RDG_UNIFORM_BLOCK ElementType for member " #MemberName " must be float4, uint4, or int4."); \
 	private: \
 		struct zzNextMemberId##MemberName { enum { HasDeclaredResource = zzMemberId##MemberName::HasDeclaredResource || !TypeInfo::bIsStoredInConstantBuffer }; }; \
 		static zzFuncPtr zzAppendMemberGetPrev(zzNextMemberId##MemberName, TArray<FShaderParametersMetadata::FMember>* Members) \
@@ -1853,6 +1870,15 @@ private:
  */
 #define SHADER_PARAMETER_STRUCT_REF(StructType,MemberName) \
 	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_REFERENCED_STRUCT, TShaderParameterTypeInfo<TUniformBufferBinding<StructType>>, TUniformBufferBinding<StructType>,MemberName,,,EShaderPrecisionModifier::Float,TEXT(#StructType),false)
+
+/** Adds an RDG-tracked uniform buffer view binding backed by a UBO on platforms that support it.
+ *  On UBO platforms, generates a standalone cbuffer with ElementType[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4].
+ *  On non-UBO platforms, falls back to a Buffer<ElementType> SRV with the same global name
+ *
+ *  ElementType must be a 16-byte-aligned vector type: float4, uint4, or int4.
+ */
+#define SHADER_PARAMETER_RDG_UNIFORM_BLOCK(ElementType, MemberName) \
+	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_RDG_UNIFORM_BLOCK, TShaderResourceParameterTypeInfo<FRDGBufferSRV*>, FRDGBufferSRV*,MemberName,, = nullptr,EShaderPrecisionModifier::Float,TEXT(#ElementType),false)
 
 /** Informs the RDG pass to transition the buffer into the requested state.
  *

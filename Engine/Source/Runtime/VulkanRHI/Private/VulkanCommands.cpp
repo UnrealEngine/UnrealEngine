@@ -235,6 +235,13 @@ struct FVulkanResourceBinder
 		SetSRV(VulkanResourceCollection->GetShaderResourceView(), Index);
 	}
 #endif
+
+	void SetUniformBlock(FRHIShaderResourceView* SRV, uint8 BindIndex)
+	{
+		const uint32 ResolvedOffset = State.GetPendingUniformBlockOffset(SRV);
+		State.SetUniformBlock(Stage, BindIndex, ResourceCast(SRV), ResolvedOffset);
+		State.RecordBoundUniformBlock((uint8)Stage, BindIndex, SRV);
+	}
 };
 
 template <class ShaderType> 
@@ -289,11 +296,6 @@ static void BindUniformBuffer(
 	const FVulkanShaderHeader& CodeHeader = Shader->GetCodeHeader();
 	checkfSlow(!CodeHeader.UniformBufferInfos[BufferIndex].LayoutHash || (CodeHeader.UniformBufferInfos[BufferIndex].LayoutHash == UniformBuffer->GetLayout().GetHash()),
 		TEXT("Mismatched UB layout! Got hash 0x%x, expected 0x%x!"), UniformBuffer->GetLayout().GetHash(), CodeHeader.UniformBufferInfos[BufferIndex].LayoutHash);
-
-	if (UniformBuffer->IsUniformView())
-	{
-		UniformBuffer->SetupUniformBufferView();
-	}
 
 	bool bHasResources = false;
 	if (BufferIndex < CodeHeader.NumBoundUniformBuffers)
@@ -662,42 +664,30 @@ void FVulkanCommandListContext::RHISetComputePipelineState(FRHIComputePipelineSt
 	);
 }
 
-void FVulkanCommandListContext::RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot InSlot, uint32 InOffset)
+static void ApplyUniformBlockOffsetToState(FVulkanCommonPipelineDescriptorState* State, FRHIShaderResourceView* InSRV, uint32 InDynamicOffset)
 {
-	check(IsAligned(InOffset, Device.GetLimits().minUniformBufferOffsetAlignment));
-
-	FVulkanUniformBuffer* UniformBuffer = ResourceCast(StaticUniformBuffers[InSlot]);
-
-	static const ShaderStage::EStage Stages[2] = 
+	State->SetPendingUniformBlockOffset(InSRV, InDynamicOffset);
+	for (const FVulkanCommonPipelineDescriptorState::FBoundUniformBlock& Entry : State->BoundUniformBlocks)
 	{
-		ShaderStage::Vertex,
-		ShaderStage::Pixel
-	};
+		if (Entry.SRV == InSRV)
+		{
+			State->SetUniformBufferDynamicOffset(Entry.Stage, Entry.BindingIndex, InDynamicOffset);
+		}
+	}
+}
 
-	for (int32 i = 0; i < UE_ARRAY_COUNT(Stages); i++)
+void FVulkanCommandListContext::RHISetUniformBlockOffset(FRHIShaderResourceView* InSRV, uint32 InDynamicOffset)
+{
+	check(InSRV);
+	check(IsAligned(InDynamicOffset, Device.GetLimits().minUniformBufferOffsetAlignment));
+
+	if (PendingGfxState && PendingGfxState->CurrentState)
 	{
-		ShaderStage::EStage Stage = Stages[i];
-		FVulkanShader* Shader = PendingGfxState->CurrentPipeline->VulkanShaders[Stage];
-		if (Shader == nullptr)
-		{
-			continue;
-		}
-
-		const auto& StaticSlots = Shader->StaticSlots;
-
-		for (int32 BufferIndex = 0; BufferIndex < StaticSlots.Num(); ++BufferIndex)
-		{
-			const FUniformBufferStaticSlot Slot = StaticSlots[BufferIndex];
-			if (Slot == InSlot)
-			{
-				// Uniform views always bind max supported range, so make sure Offset+Range is within buffer allocation
-				check((InOffset + PLATFORM_MAX_UNIFORM_BUFFER_RANGE) <= UniformBuffer->GetAllocation().Size);
-				uint32 DynamicOffset = InOffset + UniformBuffer->GetOffset();
-				PendingGfxState->CurrentState->SetUniformBufferDynamicOffset(Stage, BufferIndex, DynamicOffset);
-
-				break;
-			}
-		}
+		ApplyUniformBlockOffsetToState(PendingGfxState->CurrentState, InSRV, InDynamicOffset);
+	}
+	if (PendingComputeState && PendingComputeState->CurrentState)
+	{
+		ApplyUniformBlockOffsetToState(PendingComputeState->CurrentState, InSRV, InDynamicOffset);
 	}
 }
 

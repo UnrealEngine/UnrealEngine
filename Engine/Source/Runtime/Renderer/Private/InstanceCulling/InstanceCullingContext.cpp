@@ -54,8 +54,55 @@ static FAutoConsoleVariableRef CVarInstanceCullingAllowOrderPreservation(
 IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(InstanceCullingUbSlot);
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FInstanceCullingGlobalUniforms, "InstanceCulling", InstanceCullingUbSlot);
 
-IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(BatchedPrimitive);
-IMPLEMENT_STATIC_AND_SHADER_UNIFORM_BUFFER_STRUCT_EX(FBatchedPrimitiveParameters, "BatchedPrimitive", BatchedPrimitive, FShaderParametersMetadata::EUsageFlags::UniformView);
+// FInstanceCullingGlobalUniformsContents is the byte-level mirror used to fill the dynamic layout below
+static_assert(sizeof(FInstanceCullingGlobalUniformsContents) == sizeof(FInstanceCullingGlobalUniforms), "FInstanceCullingGlobalUniformsContents must mirror FInstanceCullingGlobalUniforms byte-for-byte.");
+static_assert(alignof(FInstanceCullingGlobalUniformsContents) == alignof(FInstanceCullingGlobalUniforms), "FInstanceCullingGlobalUniformsContents alignment mismatch.");
+static_assert(offsetof(FInstanceCullingGlobalUniformsContents, InstanceIdsBuffer) == offsetof(FInstanceCullingGlobalUniforms, InstanceIdsBuffer), "InstanceIdsBuffer offset mismatch.");
+static_assert(offsetof(FInstanceCullingGlobalUniformsContents, PageInfoBuffer) == offsetof(FInstanceCullingGlobalUniforms, PageInfoBuffer), "PageInfoBuffer offset mismatch.");
+static_assert(offsetof(FInstanceCullingGlobalUniformsContents, BatchedPrimitiveData) == offsetof(FInstanceCullingGlobalUniforms, BatchedPrimitiveData), "BatchedPrimitiveData offset mismatch.");
+static_assert(offsetof(FInstanceCullingGlobalUniformsContents, BufferCapacity) == offsetof(FInstanceCullingGlobalUniforms, BufferCapacity), "BufferCapacity offset mismatch.");
+
+// Layout that hash-matches FInstanceCullingGlobalUniforms but accepts plain FRHIShaderResourceView* pointers in its resource slots.
+// Used by DrawDynamicMeshPassPrivate to build per-pass instance-culling UBs at execute time outside of RDG.
+class FDynamicInstanceCullingLayout : public FRenderResource
+{
+public:
+	virtual void InitRHI(FRHICommandListBase&) override
+	{
+		const FShaderParametersMetadata* Metadata = FInstanceCullingGlobalUniforms::FTypeInfo::GetStructMetadata();
+		const FRHIUniformBufferLayout& RegisteredLayout = Metadata->GetLayout();
+
+		// Mirror the registered layout exactly so ComputeHash() matches
+		FRHIUniformBufferLayoutInitializer Init(*RegisteredLayout.GetDebugName(), RegisteredLayout.ConstantBufferSize);
+		Init.Flags = RegisteredLayout.Flags;
+		Init.BindingFlags = RegisteredLayout.BindingFlags;
+		Init.StaticSlot = RegisteredLayout.StaticSlot;
+		for (const FRHIUniformBufferResource& R : RegisteredLayout.Resources)
+		{
+			Init.Resources.Add(FRHIUniformBufferResourceInitializer{ R.MemberOffset, R.MemberType });
+		}
+		Init.ComputeHash();
+
+		// After hashing, swap RDG resource types for plain SRV so RHICreateUniformBuffer accepts FRHIShaderResourceView* pointers in the contents
+		for (FRHIUniformBufferResourceInitializer& R : Init.Resources)
+		{
+			if (R.MemberType == UBMT_RDG_BUFFER_SRV || R.MemberType == UBMT_RDG_UNIFORM_BLOCK)
+			{
+				R.MemberType = UBMT_SRV;
+			}
+		}
+		LayoutRHI = RHICreateUniformBufferLayout(Init);
+	}
+	virtual void ReleaseRHI() override { LayoutRHI = nullptr; }
+
+	FUniformBufferLayoutRHIRef LayoutRHI;
+};
+static TGlobalResource<FDynamicInstanceCullingLayout> GDynamicInstanceCullingLayout;
+
+const FRHIUniformBufferLayout* GetDynamicInstanceCullingLayout()
+{
+	return GDynamicInstanceCullingLayout.LayoutRHI.GetReference();
+}
 
 static const TCHAR* BatchProcessingModeStr[] =
 {
@@ -97,16 +144,13 @@ FMeshDrawCommandOverrideArgs GetMeshDrawCommandOverrideArgs(const FInstanceCulli
 	Result.IndirectArgsBuffer = InstanceCullingDrawParams.DrawIndirectArgsBuffer.GetBuffer() != nullptr ? InstanceCullingDrawParams.DrawIndirectArgsBuffer.GetBuffer()->GetRHI() : nullptr;
 	Result.InstanceDataByteOffset = InstanceCullingDrawParams.InstanceDataByteOffset;
 	Result.IndirectArgsByteOffset = InstanceCullingDrawParams.IndirectArgsByteOffset;
-	
-	if (InstanceCullingDrawParams.BatchedPrimitive.GetUniformBuffer() != nullptr)
+
+	Result.InstanceBuffer = InstanceCullingDrawParams.InstanceIdOffsetBuffer.GetBuffer() != nullptr ? InstanceCullingDrawParams.InstanceIdOffsetBuffer.GetBuffer()->GetRHI() : nullptr;
+	Result.InstanceCullingStaticUB = InstanceCullingDrawParams.InstanceCulling.GetUniformBuffer() != nullptr ? InstanceCullingDrawParams.InstanceCulling.GetUniformBuffer()->GetRHI() : nullptr;
+	if (Result.InstanceCullingStaticUB)
 	{
-		Result.InstanceBuffer = nullptr;
-		Result.InstanceCullingStaticUB = InstanceCullingDrawParams.BatchedPrimitive.GetUniformBuffer()->GetRHI();
-	}
-	else
-	{
-		Result.InstanceBuffer = InstanceCullingDrawParams.InstanceIdOffsetBuffer.GetBuffer() != nullptr ? InstanceCullingDrawParams.InstanceIdOffsetBuffer.GetBuffer()->GetRHI() : nullptr;
-		Result.InstanceCullingStaticUB = InstanceCullingDrawParams.InstanceCulling.GetUniformBuffer() != nullptr ? InstanceCullingDrawParams.InstanceCulling.GetUniformBuffer()->GetRHI() : nullptr;
+		const uint8 BatchedPrimitiveDataIdx = 2u; //TODO: should be computed/extracted from FInstanceCullingGlobalUniforms layout
+		Result.BatchedPrimitiveDataSRV = static_cast<FRHIShaderResourceView*>(Result.InstanceCullingStaticUB->GetResourceTable()[BatchedPrimitiveDataIdx].GetReference());
 	}
 
 	return Result;
@@ -115,8 +159,7 @@ FMeshDrawCommandOverrideArgs GetMeshDrawCommandOverrideArgs(const FInstanceCulli
 FUniformBufferStaticSlot FInstanceCullingContext::GetStaticUniformBufferSlot(EShaderPlatform ShaderPlatform)
 {
 	const static FName InstanceCullingSlotName = "InstanceCullingUbSlot";
-	const static FName BatchedPrimitiveSlotName = "BatchedPrimitive";
-	return FUniformBufferStaticSlotRegistry::Get().FindSlotByName(PlatformGPUSceneUsesUniformBufferView(ShaderPlatform) ? BatchedPrimitiveSlotName : InstanceCullingSlotName);
+	return FUniformBufferStaticSlotRegistry::Get().FindSlotByName(InstanceCullingSlotName);
 }
 
 static uint32 GetInstanceDataStrideElements(EShaderPlatform ShaderPlatform, EBatchProcessingMode Mode)
@@ -192,8 +235,8 @@ FInstanceCullingContext::FInstanceCullingContext(
 	InstanceCullingMode(InInstanceCullingMode),
 	Flags(InFlags),
 	SingleInstanceProcessingMode(InSingleInstanceProcessingMode),
-	InstanceCullingStaticSlot(IsMobilePlatform(InShaderPlatform) ? GetStaticUniformBufferSlot(InShaderPlatform) : MAX_UNIFORM_BUFFER_STATIC_SLOTS),
 	bUsesUniformBufferView(PlatformGPUSceneUsesUniformBufferView(InShaderPlatform)),
+	InstanceCullingUBOSlot(MAX_UNIFORM_BUFFER_STATIC_SLOTS),
 	CullingQuery(InCullingQuery)
 {
 #if MESH_DRAW_COMMAND_STATS
@@ -205,6 +248,11 @@ FInstanceCullingContext::FInstanceCullingContext(
 		}
 	}
 #endif
+
+	if (bUsesUniformBufferView)
+	{
+		InstanceCullingUBOSlot = GetStaticUniformBufferSlot(InShaderPlatform);
+	}
 }
 
 bool FInstanceCullingContext::IsGPUCullingEnabled()
@@ -603,6 +651,13 @@ const TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FInstanceCullingConte
 	InstanceCullingGlobalUniforms->InstanceIdsBuffer = GraphBuilder.CreateSRV(DummyBuffer);
 	InstanceCullingGlobalUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(DummyBuffer);
 	InstanceCullingGlobalUniforms->BufferCapacity = 0;
+	{
+		FRDGBufferDesc UBODesc = FRDGBufferDesc::CreateStructuredDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
+		UBODesc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
+		FRDGBufferRef DummyUBOBuffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("DummyPrimitiveUBO"));
+		InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(DummyUBOBuffer, PF_A32B32G32R32F);
+	}
+
 	return GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
 }
 
@@ -620,7 +675,6 @@ public:
 	FRDGBufferRef DrawIndirectArgsBuffer = nullptr;
 	FRDGBufferRef InstanceDataBuffer = nullptr;
 	TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> UniformBuffer = nullptr;
-	TRDGUniformBufferRef<FBatchedPrimitiveParameters> BatchedPrimitive = nullptr;
 
 	bool bProcessed = false;
 
@@ -650,9 +704,9 @@ static FRDGBufferDesc CreateInstanceIdBufferDesc(EShaderPlatform ShaderPlatform,
 {
 	if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
 	{
-		// float4
+		// 16-byte types only
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(16u, NumInstanceElements);
-		Desc.Usage |= EBufferUsageFlags::UniformBuffer;
+		Desc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
 		return Desc;
 	}
 	else
@@ -718,7 +772,6 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 			InstanceCullingDrawParams->DrawIndirectArgsBuffer = DeferredContext->DrawIndirectArgsBuffer;
 			InstanceCullingDrawParams->InstanceIdOffsetBuffer = DeferredContext->InstanceDataBuffer;
 			InstanceCullingDrawParams->InstanceCulling = DeferredContext->UniformBuffer;
-			InstanceCullingDrawParams->BatchedPrimitive = DeferredContext->BatchedPrimitive;
 			DeferredContext->AddBatch(GraphBuilder, this, InstanceCullingDrawParams);
 		}
 		return;
@@ -955,21 +1008,14 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 
 	InstanceCullingDrawParams->DrawIndirectArgsBuffer = DrawIndirectArgsRDG;
 	InstanceCullingDrawParams->InstanceIdOffsetBuffer = InstanceIdOffsetBufferRDG;
-	
-	if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
-	{
-		FBatchedPrimitiveParameters* BatchedPrimitiveParameters = GraphBuilder.AllocParameters<FBatchedPrimitiveParameters>();
-		BatchedPrimitiveParameters->Data = GraphBuilder.CreateSRV(InstanceIdsBuffer);
-		InstanceCullingDrawParams->BatchedPrimitive = GraphBuilder.CreateUniformBuffer(BatchedPrimitiveParameters);
-	}
-	else
-	{
-		FInstanceCullingGlobalUniforms* UniformParameters = GraphBuilder.AllocParameters<FInstanceCullingGlobalUniforms>();
-		UniformParameters->InstanceIdsBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
-		UniformParameters->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
-		UniformParameters->BufferCapacity = InstanceIdBufferSize;
-		InstanceCullingDrawParams->InstanceCulling = GraphBuilder.CreateUniformBuffer(UniformParameters);
-	}
+
+	FInstanceCullingGlobalUniforms* UniformParameters = GraphBuilder.AllocParameters<FInstanceCullingGlobalUniforms>();
+	UniformParameters->InstanceIdsBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
+	UniformParameters->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
+	UniformParameters->BufferCapacity = InstanceIdBufferSize;
+	UniformParameters->BatchedPrimitiveData = GraphBuilder.CreateSRV(InstanceIdsBuffer, PF_A32B32G32R32F);
+
+	InstanceCullingDrawParams->InstanceCulling = GraphBuilder.CreateUniformBuffer(UniformParameters);
 
 #if MESH_DRAW_COMMAND_STATS
 	if (MeshDrawCommandPassStats)
@@ -1313,20 +1359,13 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 		}
 	}
 
-	if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
-	{
-		FBatchedPrimitiveParameters* BatchedPrimitiveParameters = GraphBuilder.AllocParameters<FBatchedPrimitiveParameters>();
-		BatchedPrimitiveParameters->Data = GraphBuilder.CreateSRV(InstanceIdsBuffer);
-		DeferredContext->BatchedPrimitive = GraphBuilder.CreateUniformBuffer(BatchedPrimitiveParameters);
-	}
-	else
-	{
-		FInstanceCullingGlobalUniforms* UniformParameters = GraphBuilder.AllocParameters<FInstanceCullingGlobalUniforms>();
-		UniformParameters->InstanceIdsBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
-		UniformParameters->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
-		UniformParameters->BufferCapacity = 0U; // TODO: this is not used at the moment, but is intended for range checks so would have been good.
-		DeferredContext->UniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);
-	}
+	FInstanceCullingGlobalUniforms* UniformParameters = GraphBuilder.AllocParameters<FInstanceCullingGlobalUniforms>();
+	UniformParameters->InstanceIdsBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
+	UniformParameters->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
+	UniformParameters->BufferCapacity = 0U; // TODO: this is not used at the moment, but is intended for range checks so would have been good.
+	UniformParameters->BatchedPrimitiveData = GraphBuilder.CreateSRV(InstanceIdsBuffer, PF_A32B32G32R32F);
+
+	DeferredContext->UniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);
 
 #undef INST_CULL_CREATE_STRUCT_BUFF_ARGS
 #undef INST_CULL_CALLBACK
@@ -1351,7 +1390,6 @@ void FInstanceCullingContext::SetDeferredContextCullingParams(const FInstanceCul
 	Parameters.DrawIndirectArgsBuffer = DeferredContext.DrawIndirectArgsBuffer;
 	Parameters.InstanceIdOffsetBuffer = DeferredContext.InstanceDataBuffer;
 	Parameters.InstanceCulling = DeferredContext.UniformBuffer;
-	Parameters.BatchedPrimitive = DeferredContext.BatchedPrimitive;
 }
 
 class FClearIndirectArgInstanceCountCs : public FGlobalShader
@@ -1738,16 +1776,9 @@ void FInstanceCullingContext::SubmitDrawCommands(
 	FMeshDrawCommandSceneArgs SceneArgs;
 	SceneArgs.PrimitiveIdsBuffer = OverrideArgs.InstanceBuffer;
 	SceneArgs.RootConstants = OverrideArgs.RootConstants;
-		
-	if (IsUniformBufferStaticSlotValid(InstanceCullingStaticSlot))
+	if (bUsesUniformBufferView)
 	{
-		if (bUsesUniformBufferView)
-		{
-			SceneArgs.BatchedPrimitiveSlot = InstanceCullingStaticSlot;
-		}
-		// Only does anything when batching is disabled and each mesh pass has an unique InstanceCulling/BatchedPrimitive UB
-		// otherwise static UBs set once when we start render-pass
-		RHICmdList.SetStaticUniformBuffer(InstanceCullingStaticSlot, OverrideArgs.InstanceCullingStaticUB);
+		SceneArgs.BatchedPrimitiveDataSRV = OverrideArgs.BatchedPrimitiveDataSRV;
 	}
 							
 	FMeshDrawCommandStateCache StateCache;

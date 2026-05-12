@@ -14,6 +14,7 @@
 #include "VulkanPipeline.h"
 #include "VulkanRHIPrivate.h"
 #include "Containers/ArrayView.h"
+#include "Algo/Find.h"
 
 class FVulkanComputePipeline;
 extern TAutoConsoleVariable<int32> GDynamicGlobalUBs;
@@ -81,6 +82,8 @@ public:
 		}
 	}
 
+	void SetUniformBlock(uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV, uint32 DynamicOffset);
+
 	inline void SetSamplerState(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanSamplerState* Sampler)
 	{
 		check(!bUseBindless);
@@ -94,10 +97,15 @@ public:
 		MarkDirty(DSWriter[DescriptorSet].WriteInputAttachment(BindingIndex, TextureView, Layout));
 	}
 
+	inline void SetDynamicUniformBuffer(uint8 DescriptorSet, uint32 BindingIndex, VkBuffer BufferHandle, uint32 HandleId, VkDeviceSize Offset, VkDeviceSize Range, uint32 DynamicOffset)
+	{
+		MarkDirty(DSWriter[DescriptorSet].WriteDynamicUniformBuffer(BindingIndex, BufferHandle, HandleId, Offset, Range, DynamicOffset));
+	}
+
 	inline void SetUniformBuffer(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanUniformBuffer* UniformBuffer, bool bDynamic)
 	{
 		const VulkanRHI::FVulkanAllocation& Allocation = UniformBuffer->GetAllocation();
-		const VkDeviceSize Range = UniformBuffer->IsUniformView() ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE : UniformBuffer->GetSize();
+		const VkDeviceSize Range = UniformBuffer->GetSize();
 
 		if (bUseBindless)
 		{
@@ -106,7 +114,9 @@ public:
 		}
 		else if (bDynamic)
 		{
-			MarkDirty(DSWriter[DescriptorSet].WriteDynamicUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, 0, Range, UniformBuffer->GetOffset()));
+			VkDeviceSize Offset = 0;
+			uint32 DynamicOffset = UniformBuffer->GetOffset();
+			SetDynamicUniformBuffer(DescriptorSet, BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, Offset, Range, DynamicOffset);
 		}
 		else
 		{
@@ -128,6 +138,56 @@ public:
 
 	virtual TArray<uint32> GetExcludedResources(uint32 SetIndex) const = 0;
 
+	// Per-draw dynamic offsets staged by RHISetUniformBlockOffset
+	// Cleared on PSO swap
+	struct FPendingUniformBlockOffset
+	{
+		FRHIShaderResourceView* SRV;
+		uint32                  Offset;
+	};
+	TArray<FPendingUniformBlockOffset, TInlineAllocator<4>> PendingUniformBlockOffsets;
+
+	inline void SetPendingUniformBlockOffset(FRHIShaderResourceView* InSRV, uint32 DynamicOffset)
+	{
+		if (FPendingUniformBlockOffset* Existing = Algo::FindBy(PendingUniformBlockOffsets, InSRV, &FPendingUniformBlockOffset::SRV))
+		{
+			Existing->Offset = DynamicOffset;
+		}
+		else if (DynamicOffset > 0) // 0 offset is implicit for each UBO
+		{
+			PendingUniformBlockOffsets.Add({ InSRV, DynamicOffset });
+		}
+	}
+
+	inline uint32 GetPendingUniformBlockOffset(FRHIShaderResourceView* InSRV) const
+	{
+		const FPendingUniformBlockOffset* Found = Algo::FindBy(PendingUniformBlockOffsets, InSRV, &FPendingUniformBlockOffset::SRV);
+		return Found ? Found->Offset : 0u;
+	}
+
+	// Reverse lookup populated by SetUniformBlock so RHISetUniformBlockOffset can find the (Stage, BindingIndex) that the SRT walker bound this UBO to
+	// Cleared on PSO swap
+	struct FBoundUniformBlock
+	{
+		FRHIShaderResourceView* SRV;
+		uint8                   Stage;
+		uint8                   BindingIndex;
+	};
+	TArray<FBoundUniformBlock, TInlineAllocator<4>> BoundUniformBlocks;
+
+	inline void RecordBoundUniformBlock(uint8 Stage, uint8 BindingIndex, FRHIShaderResourceView* SRV)
+	{
+		FBoundUniformBlock* Existing = Algo::FindByPredicate(BoundUniformBlocks, [Stage, BindingIndex](const FBoundUniformBlock& Entry) { return Entry.Stage == Stage && Entry.BindingIndex == BindingIndex; });
+		if (Existing)
+		{
+			Existing->SRV = SRV;
+		}
+		else
+		{
+			BoundUniformBlocks.Add({ SRV, Stage, BindingIndex });
+		}
+	}
+
 protected:
 	void Reset()
 	{
@@ -135,6 +195,8 @@ protected:
 		{
 			Writer.Reset();
 		}
+		PendingUniformBlockOffsets.Reset();
+		BoundUniformBlocks.Reset();
 	}
 	inline void Bind(VkCommandBuffer CmdBuffer, VkPipelineLayout PipelineLayout, VkPipelineBindPoint BindPoint)
 	{

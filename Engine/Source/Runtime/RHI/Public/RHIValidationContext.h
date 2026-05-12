@@ -914,9 +914,9 @@ public:
 		RHIContext->RHISetStaticUniformBuffer(Slot, UniformBuffer);
 	}
 
-	virtual void RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 Offset) override final
+	virtual void RHISetUniformBlockOffset(FRHIShaderResourceView* SRV, uint32 Offset) override final
 	{
-		RHIContext->RHISetUniformBufferDynamicOffset(Slot, Offset);
+		RHIContext->RHISetUniformBlockOffset(SRV, Offset);
 	}
 
 	virtual void RHISetStencilRef(uint32 StencilRef) override final

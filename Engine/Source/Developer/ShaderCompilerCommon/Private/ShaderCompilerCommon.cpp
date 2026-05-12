@@ -96,6 +96,7 @@ void UE::ShaderCompilerCommon::BuildShaderResourceTable(const FShaderCompilerRes
 	BuildResourceTableTokenStream(GenericSRT.SamplerMap,             GenericSRT.MaxBoundResourceTable, OutSRT.SamplerMap,             bGenerateEmptyTokenStreamIfNoResources);
 	BuildResourceTableTokenStream(GenericSRT.UnorderedAccessViewMap, GenericSRT.MaxBoundResourceTable, OutSRT.UnorderedAccessViewMap, bGenerateEmptyTokenStreamIfNoResources);
 	BuildResourceTableTokenStream(GenericSRT.ResourceCollectionMap,  GenericSRT.MaxBoundResourceTable, OutSRT.ResourceCollectionMap,  bGenerateEmptyTokenStreamIfNoResources);
+	BuildResourceTableTokenStream(GenericSRT.UniformBlockMap,        GenericSRT.MaxBoundResourceTable, OutSRT.UniformBlockMap,        bGenerateEmptyTokenStreamIfNoResources);
 }
 
 static bool DoesUniformBufferNeedReflectedMembers(const TMap<FString, FUniformBufferEntry>& UniformBufferMap, FStringView UniformBufferName)
@@ -116,6 +117,18 @@ bool BuildResourceTableMapping(
 	TBitArray<>& UsedUniformBufferSlots,
 	FShaderParameterMap& ParameterMap,
 	FShaderCompilerResourceTable& OutSRT)
+{
+	bool bSupportsUniformBufferObjects = false;
+	return BuildResourceTableMapping(ResourceTableMap, UniformBufferMap, UsedUniformBufferSlots, ParameterMap, OutSRT, bSupportsUniformBufferObjects);
+}
+
+bool BuildResourceTableMapping(
+	const FShaderResourceTableMap& ResourceTableMap,
+	const TMap<FString, FUniformBufferEntry>& UniformBufferMap,
+	TBitArray<>& UsedUniformBufferSlots,
+	FShaderParameterMap& ParameterMap,
+	FShaderCompilerResourceTable& OutSRT,
+	bool bSupportsUniformBufferObjects)
 {
 	check(OutSRT.ResourceTableBits == 0);
 	check(OutSRT.ResourceTableLayoutHashes.Num() == 0);
@@ -194,6 +207,17 @@ bool BuildResourceTableMapping(
 			case UBMT_RDG_TEXTURE_UAV:
 			case UBMT_RDG_BUFFER_UAV:
 				OutSRT.UnorderedAccessViewMap.Add(ResourceMap);
+				break;     
+			case UBMT_RDG_UNIFORM_BLOCK:
+				if (bSupportsUniformBufferObjects)
+				{
+					// For UBOs the bind target is the standalone cbuffer's BufferIndex (its bind slot), not BaseIndex (which is always 0 for UB-type parameters).
+					OutSRT.UniformBlockMap.Add(FRHIResourceTableEntry::Create(UniformBufferIndex, Entry.ResourceIndex, Allocation->BufferIndex));
+				}
+				else
+				{
+					OutSRT.ShaderResourceViewMap.Add(ResourceMap);
+				}
 				break;
 			default:
 				return false;

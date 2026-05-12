@@ -523,7 +523,7 @@
 #ifndef PLATFORM_MAX_UNIFORM_BUFFER_RANGE
 	#define PLATFORM_MAX_UNIFORM_BUFFER_RANGE (16u*1024u)
 #endif
-#define PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4 (PLATFORM_MAX_UNIFORM_BUFFER_RANGE/16u)
+#define PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4 (PLATFORM_MAX_UNIFORM_BUFFER_RANGE/16u)
 
 // These macros are used by CreateHLSLUniformBufferDeclaration and the functions it calls to generate shader code for Uniform Buffers.
 // Depending on certain scenarios, the UB_CB_ prefixed macros can be swapped out for the UB_CBO_ versions to allow some platforms to define Uniform Buffers differently
@@ -541,7 +541,14 @@
 #define UB_CB_REMAP_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##_##GlobalName
 #define UB_CB_REMAP_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
 
-#define UB_CB_UNIFORM_BLOCK(UBName, MemberName) UB_FLOAT(4) UB_CB_MEMBER_NAME(UBName,MemberName)[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4]
+// Standalone uniform-block declaration emitted by SHADER_PARAMETER_RDG_UNIFORM_BLOCK
+#if PLATFORM_SUPPORTS_UNIFORM_BUFFER_OBJECTS
+	#define UB_RDG_UNIFORM_BLOCK(ElementType, GlobalName) \
+		cbuffer GlobalName { ElementType GlobalName[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4]; }
+#else
+	#define UB_RDG_UNIFORM_BLOCK(ElementType, GlobalName) \
+		Buffer<ElementType> GlobalName
+#endif
 
 #if PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT
 	#define UB_CBO_TYPE(UBName) F##UBName##Constants
@@ -559,8 +566,6 @@
 	#define UB_CBO_REMAP_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##.##GlobalName
 	#define UB_CBO_REMAP_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
 
-	#define UB_CBO_UNIFORM_BLOCK(UBName, MemberName) UB_FLOAT(4) UB_CBO_MEMBER_NAME(UBName,MemberName)[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4]
-
 #else
 	#define UB_CBO_DEFINITION_START(      UBName                    ) UB_CB_DEFINITION_START(UBName)
 	#define UB_CBO_DEFINITION_START_REG(  UBName, Register, Space   ) UB_CB_DEFINITION_START_REG(UBName,Register,Space)
@@ -574,8 +579,6 @@
 
 	#define UB_CBO_REMAP_PARAMETER(UBName, StructName, GlobalName) UB_CB_REMAP_PARAMETER(UBName,StructName,GlobalName)
 	#define UB_CBO_REMAP_RESOURCE( UBName, StructName, GlobalName) UB_CB_REMAP_RESOURCE(UBName,StructName,GlobalName)
-
-	#define UB_CBO_UNIFORM_BLOCK(UBName, MemberName) UB_CB_UNIFORM_BLOCK(UBName, MemberName)
 #endif
 
 // Use interpolator for platforms that do not support ClipDistance

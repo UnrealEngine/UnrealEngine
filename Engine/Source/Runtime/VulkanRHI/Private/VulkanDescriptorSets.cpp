@@ -550,7 +550,6 @@ bool FVulkanDescriptorSetWriter::WriteBindlessUniformBuffer(FVulkanDevice& Devic
 	else
 	{
 		const VulkanRHI::FVulkanAllocation& Allocation = UniformBuffer->GetAllocation();
-		const VkDeviceSize Range = UniformBuffer->IsUniformView() ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE : UniformBuffer->GetSize();
-		return WriteUniformBuffer(DescriptorIndex, Allocation.GetBufferHandle(), Allocation.HandleId, UniformBuffer->GetOffset(), Range);
+		return WriteUniformBuffer(DescriptorIndex, Allocation.GetBufferHandle(), Allocation.HandleId, UniformBuffer->GetOffset(), UniformBuffer->GetSize());
 	}
 }

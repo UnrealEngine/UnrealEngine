@@ -2233,14 +2233,14 @@ FRHICOMMAND_MACRO(FRHICommandSetStaticUniformBuffer)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase & CmdList);
 };
 
-FRHICOMMAND_MACRO(FRHICommandSetUniformBufferDynamicOffset)
+FRHICOMMAND_MACRO(FRHICommandSetUniformBlockOffset)
 {
+	FRHIShaderResourceView* SRV;
 	uint32 Offset;
-	FUniformBufferStaticSlot Slot;
 
-	inline FRHICommandSetUniformBufferDynamicOffset(FUniformBufferStaticSlot InSlot, uint32 InOffset)
-		: Offset(InOffset)
-		, Slot(InSlot)
+	inline FRHICommandSetUniformBlockOffset(FRHIShaderResourceView* InSRV, uint32 InOffset)
+		: SRV(InSRV)
+		, Offset(InOffset)
 	{
 	}
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
@@ -2572,14 +2572,14 @@ public:
 		ALLOC_COMMAND(FRHICommandSetStaticUniformBuffer)(Slot, Buffer);
 	}
 
-	inline void SetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 Offset)
+	inline void SetUniformBlockOffset(FRHIShaderResourceView* SRV, uint32 Offset)
 	{
 		if (Bypass())
 		{
-			GetContext().RHISetUniformBufferDynamicOffset(Slot, Offset);
+			GetContext().RHISetUniformBlockOffset(SRV, Offset);
 			return;
 		}
-		ALLOC_COMMAND(FRHICommandSetUniformBufferDynamicOffset)(Slot, Offset);
+		ALLOC_COMMAND(FRHICommandSetUniformBlockOffset)(SRV, Offset);
 	}
 
 	inline void SetShaderParameters(

@@ -13,7 +13,7 @@ float4 LoadPrimitiveDataElementUBO(uint DrawInstanceId, uint DataIdx)
 {
 #if PLATFORM_USES_PRIMITIVE_UBO
 	uint DataOffset = DrawInstanceId * BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4 + DataIdx;
-	return BatchedPrimitive.Data[DataOffset];
+	return InstanceCulling.BatchedPrimitiveData[DataOffset];
 #else
 	return (float4)0;
 #endif
@@ -183,7 +183,7 @@ float4 LoadInstanceDataElementUBO(uint DrawInstanceId, uint DataIdx)
 {
 #if PLATFORM_USES_PRIMITIVE_UBO
 	uint DataOffset = DrawInstanceId * BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 + DataIdx;
-	return BatchedPrimitive.Data[DataOffset];
+	return InstanceCulling.BatchedPrimitiveData[DataOffset];
 #else
 	return (float4)0;
 #endif

@@ -1141,17 +1141,12 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 			FMeshDrawCommandStateCache StateCache;
 
 			FMeshDrawCommandOverrideArgs OverrideArgs = GetMeshDrawCommandOverrideArgs(MeshPassParameters->InstanceCullingDrawParams);
-
 			FMeshDrawCommandSceneArgs SceneArgs;
-			
-			if (IsUniformBufferStaticSlotValid(InstanceCullingContext->InstanceCullingStaticSlot))
-			{
-				if (InstanceCullingContext->bUsesUniformBufferView)
-				{
-					SceneArgs.BatchedPrimitiveSlot = InstanceCullingContext->InstanceCullingStaticSlot;
-				}
 
-				RHICmdList.SetStaticUniformBuffer(InstanceCullingContext->InstanceCullingStaticSlot, OverrideArgs.InstanceCullingStaticUB);
+			if (InstanceCullingContext->bUsesUniformBufferView)
+			{
+				SceneArgs.BatchedPrimitiveDataSRV = OverrideArgs.BatchedPrimitiveDataSRV;
+				RHICmdList.SetStaticUniformBuffer(InstanceCullingContext->InstanceCullingUBOSlot, OverrideArgs.InstanceCullingStaticUB);
 			}
 			
 			if (bUseArrayTargetablePages)

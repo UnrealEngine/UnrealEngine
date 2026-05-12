@@ -54,19 +54,6 @@ void FVulkanUniformBuffer::AllocateMemory(const void* InitialData)
 	}
 }
 
-void FVulkanUniformBuffer::SetupUniformBufferView()
-{
-	if (UniformViewSRV && GetBufferHandle() == VK_NULL_HANDLE)
-	{
-		const FRHIViewDesc::FBufferSRV& SRVInfo = UniformViewSRV->GetDesc().Buffer.SRV;
-		FVulkanBuffer* Buffer = ResourceCast(UniformViewSRV->GetBuffer());
-		Allocation.Reference(Buffer->GetCurrentAllocation());
-		check(Allocation.Size >= PLATFORM_MAX_UNIFORM_BUFFER_RANGE);
-		//Adjust Allocation.Size ???
-		Allocation.Offset += SRVInfo.OffsetInBytes;
-	}
-}
-
 FVulkanUniformBuffer::FVulkanUniformBuffer(FVulkanDevice& InDevice, const FRHIUniformBufferLayout* InLayout, const void* Contents, EUniformBufferUsage InUsage, EUniformBufferValidation Validation)
 	: FRHIUniformBuffer(InLayout)
 	, Usage(InUsage)
@@ -96,19 +83,6 @@ FVulkanUniformBuffer::FVulkanUniformBuffer(FVulkanDevice& InDevice, const FRHIUn
 				ResourceTable[Index] = GetShaderParameterResourceRHI(Contents, InLayout->Resources[Index].MemberOffset, InLayout->Resources[Index].MemberType);
 			}
 		}
-	}
-
-	if (EnumHasAnyFlags(InLayout->Flags, ERHIUniformBufferFlags::UniformView))
-	{
-		// For uniform view we expect an buffer SRV as a first resource
-		check(InLayout->Resources.Num() > 0);
-		EUniformBufferBaseType ResourceBaseType = InLayout->Resources[0].MemberType;
-		if (ResourceBaseType == UBMT_SRV || ResourceBaseType == UBMT_RDG_BUFFER_SRV)
-		{
-			UniformViewSRV = (FRHIShaderResourceView*)GetShaderParameterResourceRHI(Contents, InLayout->Resources[0].MemberOffset, ResourceBaseType);
-		}
-		check(UniformViewSRV)
-		return;
 	}
 
 	if (InLayout->ConstantBufferSize > 0)

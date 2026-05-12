@@ -168,7 +168,7 @@ public:
 
 	FRDGBufferSRVRef GetAsBufferSRV() const
 	{
-		check(MemberType == UBMT_RDG_BUFFER_SRV);
+		check(MemberType == UBMT_RDG_BUFFER_SRV || MemberType == UBMT_RDG_UNIFORM_BLOCK);
 		return *GetAs<FRDGBufferSRVRef>();
 	}
 

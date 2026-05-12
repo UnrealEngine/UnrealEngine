@@ -22,6 +22,7 @@
 #include "SceneUniformBuffer.h"
 #include "MeshDrawCommandStats.h"
 #include "VariableRateShadingImageManager.h"
+#include "InstanceCulling/InstanceCullingContext.h"
 
 FRWLock FGraphicsMinimalPipelineStateId::PersistentIdTableLock;
 FGraphicsMinimalPipelineStateId::PersistentTableType FGraphicsMinimalPipelineStateId::PersistentIdTable;
@@ -1274,7 +1275,7 @@ bool FMeshDrawCommand::SubmitDrawBegin(
 	}
 
 	// Platforms that use global UB binding don't need to set PrimitiveIdStream
-	const int8 PrimitiveIdStreamIndex = (IsUniformBufferStaticSlotValid(SceneArgs.BatchedPrimitiveSlot) ? -1 : MeshDrawCommand.PrimitiveIdStreamIndex);
+	const int8 PrimitiveIdStreamIndex = (SceneArgs.BatchedPrimitiveDataSRV != nullptr ? -1 : MeshDrawCommand.PrimitiveIdStreamIndex);
 
 	for (int32 VertexBindingIndex = 0; VertexBindingIndex < MeshDrawCommand.VertexStreams.Num(); VertexBindingIndex++)
 	{
@@ -1301,9 +1302,9 @@ void FMeshDrawCommand::SubmitDrawEnd(const FMeshDrawCommand& MeshDrawCommand, co
 {
 	const bool bDoOverrideArgs = SceneArgs.IndirectArgsBuffer != nullptr && MeshDrawCommand.PrimitiveIdStreamIndex >= 0;
 
-	if (IsUniformBufferStaticSlotValid(SceneArgs.BatchedPrimitiveSlot))
+	if (SceneArgs.BatchedPrimitiveDataSRV)
 	{
-		RHICmdList.SetUniformBufferDynamicOffset(SceneArgs.BatchedPrimitiveSlot, SceneArgs.PrimitiveIdOffset);
+		RHICmdList.SetUniformBlockOffset(SceneArgs.BatchedPrimitiveDataSRV, SceneArgs.PrimitiveIdOffset);
 	}
 
 	if (SceneArgs.RootConstants.IsSet())
@@ -1393,10 +1394,10 @@ void FMeshDrawCommand::SubmitDrawIndirectEnd(
 		IndirectArgsBuffer = SceneArgs.IndirectArgsBuffer;
 		IndirectArgsOffset = SceneArgs.IndirectArgsByteOffset;
 	}
-	
-	if (IsUniformBufferStaticSlotValid(SceneArgs.BatchedPrimitiveSlot))
+
+	if (SceneArgs.BatchedPrimitiveDataSRV)
 	{
-		RHICmdList.SetUniformBufferDynamicOffset(SceneArgs.BatchedPrimitiveSlot, SceneArgs.PrimitiveIdOffset);
+		RHICmdList.SetUniformBlockOffset(SceneArgs.BatchedPrimitiveDataSRV, SceneArgs.PrimitiveIdOffset);
 	}
 
 	if (IndirectArgsBuffer != nullptr)
@@ -1689,37 +1690,6 @@ void ApplyViewOverridesToMeshDrawCommands(const FSceneView& View, FMeshCommandOn
 	}
 }
 
-class FDynamicBatchedPrimitiveLayout : public FRenderResource
-{
-public:
-	void InitRHI(FRHICommandListBase& RHICmdList) override 
-	{
-		// This Layout fully replicates BatchedPrimitive UB
-		// we replace RDG_SRV with a regular SRV to be able to update UB inside RDG passes
-		const static FName BatchedPrimitiveSlotName = "BatchedPrimitive";
-		FRHIUniformBufferLayoutInitializer Initializer(TEXT("FBatchedPrimitiveParameters"), 16u);
-		EnumAddFlags(Initializer.Flags, ERHIUniformBufferFlags::UniformView);
-		EnumAddFlags(Initializer.Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer); // implicit for UniformView
-		Initializer.Resources.Add({0, UBMT_RDG_BUFFER_SRV});
-		Initializer.StaticSlot = FUniformBufferStaticSlotRegistry::Get().FindSlotByName(BatchedPrimitiveSlotName);
-		Initializer.BindingFlags = EUniformBufferBindingFlags::StaticAndShader;
-		Initializer.ComputeHash();
-		// set view source to a regular SRV after hash computation, to make sure hash matches BatchedPrimitive layout
-		Initializer.Resources[0].MemberType = UBMT_SRV;
-
-		LayoutRHI = RHICreateUniformBufferLayout(Initializer);
-	}
-
-	void ReleaseRHI() override 
-	{
-		LayoutRHI = nullptr;
-	}
-
-	FUniformBufferLayoutRHIRef LayoutRHI;
-};
-
-TGlobalResource<FDynamicBatchedPrimitiveLayout> GDynamicBatchedPrimitiveLayout;
-
 void DrawDynamicMeshPassPrivate(
 	const FSceneView& View,
 	FRHICommandList& RHICmdList,
@@ -1747,12 +1717,23 @@ void DrawDynamicMeshPassPrivate(
 
 		if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
 		{
-			FShaderResourceViewRHIRef BatchedPrimitiveSRV = RHICmdList.CreateShaderResourceView(SceneArgs.PrimitiveIdsBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(SceneArgs.PrimitiveIdsBuffer));
+			FShaderResourceViewRHIRef BatchedPrimitiveSRV = RHICmdList.CreateShaderResourceView(
+				SceneArgs.PrimitiveIdsBuffer,
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_A32B32G32R32F));
+
+			// Build a per-pass instance-culling UB pointing BatchedPrimitiveData at the real SRV.
+			// RDG bound the dummy UB at the static slot during pass-execute setup, we override it here.
+			FInstanceCullingGlobalUniformsContents UBContents{};
+			UBContents.BatchedPrimitiveData = BatchedPrimitiveSRV.GetReference();
+
+			FUniformBufferRHIRef PerPassUB = RHICreateUniformBuffer(&UBContents, GetDynamicInstanceCullingLayout(),	UniformBuffer_SingleFrame, EUniformBufferValidation::None);
+			RHICmdList.SetStaticUniformBuffer(FInstanceCullingContext::GetStaticUniformBufferSlot(ShaderPlatform), PerPassUB);
+
+			// Suppress vertex-stream binding
 			SceneArgs.PrimitiveIdsBuffer = nullptr;
-			FRHIShaderResourceView* SRV = BatchedPrimitiveSRV.GetReference();
-			FUniformBufferRHIRef UBRef = RHICreateUniformBuffer(&SRV, GDynamicBatchedPrimitiveLayout.LayoutRHI, UniformBuffer_SingleFrame, EUniformBufferValidation::None);
-			SceneArgs.BatchedPrimitiveSlot = FInstanceCullingContext::GetStaticUniformBufferSlot(ShaderPlatform);
-			RHICmdList.SetStaticUniformBuffer(SceneArgs.BatchedPrimitiveSlot, UBRef);
+			SceneArgs.BatchedPrimitiveDataSRV = BatchedPrimitiveSRV.GetReference();
 		}
 		
 		const uint32 PrimitiveIdBufferStride = FInstanceCullingContext::GetInstanceIdBufferStride(ShaderPlatform);

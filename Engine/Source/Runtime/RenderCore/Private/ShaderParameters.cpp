@@ -304,23 +304,6 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 		Decl.Remappings << TEXT(",") << GlobalName << TEXT(");\n");
 	};
 
-	if (EnumHasAnyFlags(UniformBufferStruct.GetUsageFlags(), FShaderParametersMetadata::EUsageFlags::UniformView))
-	{
-		// UniformView struct is expected to have a single SRV member which serves as a uniform view
-		check(StructMembers.Num() == 1);
-		const FShaderParametersMetadata::FMember& Member = StructMembers[0];
-		check(Member.GetBaseType() == UBMT_SRV || Member.GetBaseType() == UBMT_RDG_BUFFER_SRV);
-
-		FTempParameterStringBuilder GlobalParameterName;
-		GenerateGlobalMemberName(GlobalParameterName, Member);
-
-		Decl.ConstantBufferMembers.Appendf(TEXT("UB_CB_UNIFORM_BLOCK(%s, %s);\n"), *UniformBufferName, *GlobalParameterName);
-
-		AddRemapping(Member, GlobalParameterName, EShaderParameterType::LooseData);
-
-		return;
-	}
-
 	const TCHAR* PreviousBaseTypeName = TEXT("UB_FLOAT");
 	for (int32 MemberIndex = 0; MemberIndex < StructMembers.Num(); ++MemberIndex)
 	{
@@ -344,6 +327,13 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 		else if (Member.GetBaseType() == UBMT_INCLUDED_STRUCT)
 		{
 			CreateHLSLUniformBufferStructMembersDeclaration(*Member.GetStructMetadata(), UniformBufferName, StructPrefix, GlobalPrefix, StructOffset + Member.GetOffset(), Decl, HLSLBaseOffset);
+		}
+		else if (Member.GetBaseType() == UBMT_RDG_UNIFORM_BLOCK)
+		{
+			FTempParameterStringBuilder GlobalParameterName;
+			GenerateGlobalMemberName(GlobalParameterName, Member);
+			Decl.ResourceDecls.Appendf(TEXT("UB_RDG_UNIFORM_BLOCK(%s, %s_%s);\n"), Member.GetShaderType(), *UniformBufferName, *GlobalParameterName);
+			AddRemapping(Member, GlobalParameterName, EShaderParameterType::LooseData);
 		}
 		else if (IsShaderParameterTypeForUniformBufferLayout(Member.GetBaseType()))
 		{
@@ -425,6 +415,10 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 	for (int32 MemberIndex = 0; MemberIndex < StructMembers.Num(); ++MemberIndex)
 	{
 		const FShaderParametersMetadata::FMember& Member = StructMembers[MemberIndex];
+		if (Member.GetBaseType() == UBMT_RDG_UNIFORM_BLOCK)
+		{
+			continue;
+		}
 
 		if (IsShaderParameterTypeForUniformBufferLayout(Member.GetBaseType()))
 		{

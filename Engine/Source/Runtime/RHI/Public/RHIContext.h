@@ -361,7 +361,7 @@ public:
 
 	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* UniformBuffer) = 0;
 
-	virtual void RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 Offset)
+	virtual void RHISetUniformBlockOffset(FRHIShaderResourceView* SRV, uint32 Offset)
 	{
 		/* empty default implementation */
 	}

@@ -737,6 +737,9 @@ struct FShaderResourceTable
 	/** Mapping of bound Resource Collections to their location in resource tables. */
 	TArray<uint32> ResourceCollectionMap;
 
+	/** Mapping of bound uniform blocks to their location in resource tables. The bind target stored here is the cbuffer's BufferIndex. */
+	TArray<uint32> UniformBlockMap;
+
 	friend bool operator == (const FShaderResourceTable& A, const FShaderResourceTable& B)
 	{
 		bool bEqual = true;
@@ -747,6 +750,7 @@ struct FShaderResourceTable
 		bEqual &= (A.ResourceTableLayoutHashes.Num() == B.ResourceTableLayoutHashes.Num());
 		bEqual &= (A.TextureMap               .Num() == B.TextureMap               .Num());
 		bEqual &= (A.ResourceCollectionMap    .Num() == B.ResourceCollectionMap    .Num());
+		bEqual &= (A.UniformBlockMap          .Num() == B.UniformBlockMap          .Num());
 
 		if (!bEqual)
 		{
@@ -759,6 +763,7 @@ struct FShaderResourceTable
 		bEqual &= (FMemory::Memcmp(A.ResourceTableLayoutHashes.GetData(), B.ResourceTableLayoutHashes.GetData(), A.ResourceTableLayoutHashes.GetTypeSize() * A.ResourceTableLayoutHashes.Num()) == 0);
 		bEqual &= (FMemory::Memcmp(A.TextureMap               .GetData(), B.TextureMap               .GetData(), A.TextureMap               .GetTypeSize() * A.TextureMap               .Num()) == 0);
 		bEqual &= (FMemory::Memcmp(A.ResourceCollectionMap    .GetData(), B.ResourceCollectionMap    .GetData(), A.ResourceCollectionMap    .GetTypeSize() * A.ResourceCollectionMap    .Num()) == 0);
+		bEqual &= (FMemory::Memcmp(A.UniformBlockMap          .GetData(), B.UniformBlockMap          .GetData(), A.UniformBlockMap          .GetTypeSize() * A.UniformBlockMap          .Num()) == 0);
 		return bEqual;
 	}
 
@@ -771,7 +776,8 @@ struct FShaderResourceTable
 		Ar << SRT.ResourceTableLayoutHashes;
 		Ar << SRT.TextureMap;
 		Ar << SRT.ResourceCollectionMap;
-	
+		Ar << SRT.UniformBlockMap;
+
 		return Ar;
 	}
 };

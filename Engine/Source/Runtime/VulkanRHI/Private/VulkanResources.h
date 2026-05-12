@@ -979,20 +979,13 @@ public:
 		return Allocation;
 	}
 
-	bool IsUniformView() const
-	{
-		return UniformViewSRV != nullptr;
-	}
-
 	FRHIDescriptorHandle GetBindlessHandle() const override
 	{
 		return BindlessHandle;
 	}
-	
+
 	void UpdateBindlessHandle(const FVulkanContextArray& Contexts, bool bImmediate);
 	VkDeviceAddress GetDeviceAddress() const;
-
-	void SetupUniformBufferView();
 
 	void AllocateMemory(const void* InitialData);
 
@@ -1004,7 +997,6 @@ protected:
 	FVulkanDevice& Device;
 	VulkanRHI::FVulkanAllocation Allocation;
 	FRHIDescriptorHandle BindlessHandle;
-	FRHIShaderResourceView* UniformViewSRV = nullptr;
 };
 
 class FVulkanUnorderedAccessView final : public FRHIUnorderedAccessView, public FVulkanLinkedView

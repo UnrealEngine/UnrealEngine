@@ -23,24 +23,32 @@ DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FInstanceCullingGlobalUniforms, RENDERER_API)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InstanceIdsBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PageInfoBuffer)
+	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(float4, BatchedPrimitiveData)
 	SHADER_PARAMETER(uint32, BufferCapacity)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
-BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FBatchedPrimitiveParameters,RENDERER_API)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, Data)
-END_GLOBAL_SHADER_PARAMETER_STRUCT()
+// In-memory mirror of FInstanceCullingGlobalUniforms with FRHIShaderResourceView* in the resource slots, 
+// for use with the layout returned by GetDynamicInstanceCullingLayout()
+struct alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FInstanceCullingGlobalUniformsContents
+{
+	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* InstanceIdsBuffer = nullptr;
+	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* PageInfoBuffer = nullptr;
+	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* BatchedPrimitiveData = nullptr;
+	uint32 BufferCapacity = 0;
+};
 
 BEGIN_SHADER_PARAMETER_STRUCT(FInstanceCullingDrawParams, )
 	RDG_BUFFER_ACCESS(DrawIndirectArgsBuffer, ERHIAccess::IndirectArgs)
 	RDG_BUFFER_ACCESS(InstanceIdOffsetBuffer, ERHIAccess::VertexOrIndexBuffer)
 	SHADER_PARAMETER(uint32, InstanceDataByteOffset) // offset into per-instance buffer
 	SHADER_PARAMETER(uint32, IndirectArgsByteOffset) // offset into indirect args buffer
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FInstanceCullingGlobalUniforms, InstanceCulling)	
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FInstanceCullingGlobalUniforms, InstanceCulling)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FBatchedPrimitiveParameters, BatchedPrimitive)
 END_SHADER_PARAMETER_STRUCT()
 
 FMeshDrawCommandOverrideArgs GetMeshDrawCommandOverrideArgs(const FInstanceCullingDrawParams& InstanceCullingDrawParams);
+
+RENDERER_API const FRHIUniformBufferLayout* GetDynamicInstanceCullingLayout();
 
 enum class EInstanceCullingMode
 {
@@ -342,10 +350,10 @@ public:
 	// Processing mode to use for single-instance primitives, default to skip culling, as this is already done on CPU. 
 	EBatchProcessingMode SingleInstanceProcessingMode = EBatchProcessingMode::UnCulled;
 
-	// Static uniform buffer slot for InstanceCulling/BatchedPrimitive UB. Only valid for a mobile renderer, which needs to handle cases with a manualy merged render-passes
-	FUniformBufferStaticSlot InstanceCullingStaticSlot;
-	// Whether current platform uses 'Uniform Buffer View' path
+	// Whether current platform uses 'UBO' path
 	bool bUsesUniformBufferView;
+	// Static uniform buffer slot for InstanceCulling UB. Only valid for UBO instancing path
+	FUniformBufferStaticSlot InstanceCullingUBOSlot;
 private:
 	FSceneCullingRendererHierarchicalCullingQuery* CullingQuery = nullptr;
 

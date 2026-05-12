@@ -52,6 +52,32 @@ inline void EnumerateUniformBufferResources(const FRHIUniformBuffer* RESTRICT Bu
 	}
 }
 
+template<typename TCallback>
+inline void EnumerateUniformBlocks(const FRHIUniformBuffer* RESTRICT Buffer, int32 BufferIndex, const uint32* RESTRICT ResourceMap, TCallback && Callback)
+{
+	const TRefCountPtr<FRHIResource>* RESTRICT Resources = Buffer->GetResourceTable().GetData();
+
+	uint32 BufferOffset = ResourceMap[BufferIndex];
+	if (BufferOffset > 0)
+	{
+		const uint32* RESTRICT ResourceInfos = &ResourceMap[BufferOffset];
+		uint32 ResourceInfo = *ResourceInfos++;
+		do
+		{
+			checkSlow(FRHIResourceTableEntry::GetUniformBufferIndex(ResourceInfo) == BufferIndex);
+
+			const uint16 ResourceIndex = FRHIResourceTableEntry::GetResourceIndex(ResourceInfo);
+			const uint8  BindIndex = FRHIResourceTableEntry::GetBindIndex(ResourceInfo);
+
+			FRHIShaderResourceView* SRV = static_cast<FRHIShaderResourceView*>(Resources[ResourceIndex].GetReference());
+
+			Callback(SRV, BindIndex);
+
+			ResourceInfo = *ResourceInfos++;
+		} while (FRHIResourceTableEntry::GetUniformBufferIndex(ResourceInfo) == BufferIndex);
+	}
+}
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 // Helper to call the respective setters for each FRHIResource contained inside the provided uniform buffer.
 template<typename TBinder>
@@ -251,6 +277,16 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
 				}
 				#endif
 				Binder.SetUAV(UAV, Index);
+			});
+
+		// Uniform Block bindings (UBO)
+		EnumerateUniformBlocks(Buffer, BufferIndex, SRT.UniformBlockMap.GetData(),
+			[&](FRHIShaderResourceView* SRV, uint8 BindIndex)
+			{
+				if constexpr (requires { Binder.SetUniformBlock(SRV, BindIndex); })
+				{
+					Binder.SetUniformBlock(SRV, BindIndex);
+				}
 			});
 	}
 

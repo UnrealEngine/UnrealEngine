@@ -429,8 +429,11 @@ static void BuildShaderOutput(
 		checkf(Header.UniformBufferInfos.Num() == (UsedUniformBufferSlots.FindLast(true) + 1), 
 			TEXT("Some of the Uniform Buffers containing constants weren't flag as in-use.  This might lead to duplicate indices being assigned."));
 
+		bool bSupportsUniformBufferObjects = false;
+		ShaderInput.Environment.GetCompileArgument(TEXT("PLATFORM_SUPPORTS_UNIFORM_BUFFER_OBJECTS"), bSupportsUniformBufferObjects);
+
 		FShaderCompilerResourceTable CompilerSRT;
-		if (!BuildResourceTableMapping(ShaderInput.Environment.ResourceTableMap, ShaderInput.Environment.UniformBufferMap, UsedUniformBufferSlots, ShaderOutput.ParameterMap, CompilerSRT))
+		if (!BuildResourceTableMapping(ShaderInput.Environment.ResourceTableMap, ShaderInput.Environment.UniformBufferMap, UsedUniformBufferSlots, ShaderOutput.ParameterMap, CompilerSRT, bSupportsUniformBufferObjects))
 		{
 			ShaderOutput.AddErrorf(TEXT("Internal error on BuildResourceTableMapping."));
 			return;

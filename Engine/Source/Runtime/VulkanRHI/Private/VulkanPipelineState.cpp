@@ -855,3 +855,16 @@ void FVulkanCommonPipelineDescriptorState::SetUAV(bool bCompute, uint8 Descripto
 		break;
 	}
 }
+
+void FVulkanCommonPipelineDescriptorState::SetUniformBlock(uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV, uint32 InDynamicOffset)
+{
+	FRHIBuffer* Buffer = SRV->GetBuffer();
+	check(IsAligned(InDynamicOffset, Device.GetLimits().minUniformBufferOffsetAlignment));
+
+	FVulkanBuffer* VulkanBuffer = ResourceCast(Buffer);
+	VkBuffer BufferHandle = VulkanBuffer->GetCurrentAllocation().GetBufferHandle();
+	uint32 HandleId = VulkanBuffer->GetCurrentAllocation().HandleId;
+	VkDeviceSize Offset = VulkanBuffer->GetOffset() + SRV->GetDesc().Buffer.SRV.OffsetInBytes;
+
+	SetDynamicUniformBuffer(DescriptorSet, BindingIndex, BufferHandle, HandleId, Offset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, InDynamicOffset);
+}

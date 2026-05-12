@@ -275,6 +275,12 @@ void EnumerateBufferAccess(FRDGParameterStruct PassParameters, ERDGPassFlags Pas
 				AccessFunction(UAV, UAV->GetParent(), UAVAccess);
 			}
 		break;
+		case UBMT_RDG_UNIFORM_BLOCK:
+			if (FRDGBufferSRVRef SRV = Parameter.GetAsBufferSRV())
+			{
+				AccessFunction(SRV, SRV->GetParent(), SRVAccess);
+			}
+		break;
 		}
 	});
 }
@@ -848,6 +854,14 @@ FRHIUniformBuffer* FRDGBuilder::ConvertToExternalUniformBuffer(FRDGUniformBuffer
 				if (Buffer)
 				{
 					ConvertToExternalUniformBuffer(Buffer);
+				}
+			}
+			break;
+			case UBMT_RDG_UNIFORM_BLOCK:
+			{
+				if (FRDGBufferSRVRef SRV = Param.GetAsBufferSRV())
+				{
+					ConvertBuffer(this, SRV->GetParent());
 				}
 			}
 			break;

@@ -470,6 +470,11 @@ struct FOpenGLRHIState final : public FOpenGLCommonState
 	FRHIUniformBuffer* BoundUniformBuffers[SF_NumStandardFrequencies][MAX_UNIFORM_BUFFERS_PER_SHADER_STAGE];
 	uint32 BoundUniformBuffersDynamicOffset[SF_NumStandardFrequencies][MAX_UNIFORM_BUFFERS_PER_SHADER_STAGE];
 
+	/** Track the currently bound UniformBlock bindings (UBMT_RDG_UNIFORM_BLOCK) */
+	FRHIShaderResourceView* BoundUniformBlocks[SF_NumStandardFrequencies][MAX_UNIFORM_BUFFERS_PER_SHADER_STAGE];
+	/** Bit i is set if BoundUniformBlocks[freq][i] holds a live UniformBlock binding. */
+	uint32 ActiveUniformBlocksMask[SF_NumStandardFrequencies];
+
 	/** Array to track if any real (not emulated) uniform buffers have been bound since the last draw call */
 	bool bAnyDirtyRealUniformBuffers[SF_NumStandardFrequencies];
 	/** Bit array to track which uniform buffers have changed since the last draw call. */
@@ -521,6 +526,8 @@ struct FOpenGLRHIState final : public FOpenGLCommonState
 		FMemory::Memset( RenderTargetArrayIndex, 0, sizeof(RenderTargetArrayIndex) );	// setting all to 0 at start
 		FMemory::Memset(BoundUniformBuffers, 0, sizeof(BoundUniformBuffers));
 		FMemory::Memset(BoundUniformBuffersDynamicOffset, 0u, sizeof(BoundUniformBuffersDynamicOffset));
+		FMemory::Memset(BoundUniformBlocks, 0, sizeof(BoundUniformBlocks));
+		FMemory::Memset(ActiveUniformBlocksMask, 0, sizeof(ActiveUniformBlocksMask));
 	}
 
 	~FOpenGLRHIState()

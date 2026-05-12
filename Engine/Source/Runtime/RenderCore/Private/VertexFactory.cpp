@@ -352,7 +352,7 @@ bool FVertexFactory::AddPrimitiveIdStreamElement(EVertexInputStreamType InputStr
 	if (GetType()->SupportsGPUScene(GMaxRHIFeatureLevel))
 	{
 		// UniformView path does not use PrimitiveId stream, we still need to set it to a non-negative index
-		int32 AddedStreamIndex = 0;
+		int32 AddedStreamIndex = TNumericLimits<int8>::Max();
 		if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 		{
 			// When the VF is used for rendering in normal mesh passes, this vertex buffer and offset will be overridden

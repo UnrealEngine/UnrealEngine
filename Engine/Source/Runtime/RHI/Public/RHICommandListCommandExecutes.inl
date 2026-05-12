@@ -453,10 +453,10 @@ void FRHICommandSetStaticUniformBuffer::Execute(FRHICommandListBase& CmdList)
 	INTERNAL_DECORATOR_COMPUTE(RHISetStaticUniformBuffer)(Slot, Buffer);
 }
 
-void FRHICommandSetUniformBufferDynamicOffset::Execute(FRHICommandListBase& CmdList)
+void FRHICommandSetUniformBlockOffset::Execute(FRHICommandListBase& CmdList)
 {
-	RHISTAT(SetUniformBufferDynamicOffset);
-	INTERNAL_DECORATOR(RHISetUniformBufferDynamicOffset)(Slot, Offset);
+	RHISTAT(SetUniformBlockOffset);
+	INTERNAL_DECORATOR(RHISetUniformBlockOffset)(SRV, Offset);
 }
 
 void FRHICommandBeginRenderQuery::Execute(FRHICommandListBase& CmdList)

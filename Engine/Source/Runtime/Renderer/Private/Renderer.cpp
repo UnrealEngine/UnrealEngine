@@ -396,50 +396,47 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 	return &SceneUniforms;
 }
 
-TRDGUniformBufferRef<FBatchedPrimitiveParameters> FRendererModule::CreateSinglePrimitiveUniformView(FRDGBuilder& GraphBuilder, const FViewInfo& SceneView, FMeshBatch& Mesh)
+TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FRendererModule::CreateSinglePrimitiveInstanceCullingUniformBuffer(FRDGBuilder& GraphBuilder, FStaticShaderPlatform ShaderPlatform, FMeshBatch& Mesh)
 {
-	return CreateSinglePrimitiveUniformView(GraphBuilder, SceneView.FeatureLevel, SceneView.GetShaderPlatform(), Mesh);
-}
-
-TRDGUniformBufferRef<FBatchedPrimitiveParameters> FRendererModule::CreateSinglePrimitiveUniformView(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, EShaderPlatform ShaderPlatform, FMeshBatch& Mesh)
-{
-	check(PlatformGPUSceneUsesUniformBufferView(ShaderPlatform));
-
-	FBatchedPrimitiveParameters* BatchedPrimitiveParameters = GraphBuilder.AllocParameters<FBatchedPrimitiveParameters>();
-
-	FRDGBufferDesc PrimitiveDataBufferDesc = FRDGBufferDesc::CreateStructuredUploadDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
-	PrimitiveDataBufferDesc.Usage |= EBufferUsageFlags::UniformBuffer;
-	FRDGBufferRef PrimitiveDataBuffer = nullptr;
-	
-	if (Mesh.VertexFactory->SupportsGPUScene(FeatureLevel))
+	if (!PlatformGPUSceneUsesUniformBufferView(ShaderPlatform) ||
+		!Mesh.VertexFactory->SupportsGPUScene(GetMaxSupportedFeatureLevel(ShaderPlatform)))
 	{
-		FMeshBatchElement& MeshElement = Mesh.Elements[0];
-		checkf(Mesh.Elements.Num() == 1, TEXT("Only 1 batch element currently supported by CreateSinglePrimitiveUniformView"));
-		checkf(MeshElement.PrimitiveUniformBuffer == nullptr, TEXT("CreateSinglePrimitiveUniformView does not currently support an explicit primitive uniform buffer on vertex factories which manually fetch primitive data.  Use PrimitiveUniformBufferResource instead."));
-
-		if (MeshElement.PrimitiveUniformBufferResource)
-		{
-			checkf(MeshElement.NumInstances == 1, TEXT("CreateSinglePrimitiveUniformView does not currently support instancing"));
-			// Force PrimitiveId to be 0 in the shader
-			MeshElement.PrimitiveIdMode = PrimID_ForceZero;
-			FPrimitiveUniformShaderParameters PrimitiveParams = *(const FPrimitiveUniformShaderParameters*)MeshElement.PrimitiveUniformBufferResource->GetContents();
-			// Now we just need to fill out the first entry of a batched primitive data in a buffer
-			FBatchedPrimitiveShaderData ShaderData(PrimitiveParams);
-			PrimitiveDataBuffer = GraphBuilder.CreateBuffer(PrimitiveDataBufferDesc, TEXT("SinglePrimitiveUniformView"));
-			GraphBuilder.QueueBufferUpload(PrimitiveDataBuffer, ShaderData.Data.GetData(), ShaderData.Data.Num() * sizeof(FVector4f));
-		}
+		return FInstanceCullingContext::CreateDummyInstanceCullingUniformBuffer(GraphBuilder);
 	}
 
-	if (PrimitiveDataBuffer == nullptr)
+	FMeshBatchElement& MeshElement = Mesh.Elements[0];
+	checkf(Mesh.Elements.Num() == 1, TEXT("Only 1 batch element currently supported by CreateSinglePrimitiveInstanceCullingUniformBuffer"));
+	checkf(MeshElement.PrimitiveUniformBuffer == nullptr, TEXT("CreateSinglePrimitiveInstanceCullingUniformBuffer does not currently support an explicit primitive uniform buffer on vertex factories which manually fetch primitive data.  Use PrimitiveUniformBufferResource instead."));
+
+	FInstanceCullingGlobalUniforms* InstanceCullingGlobalUniforms = GraphBuilder.AllocParameters<FInstanceCullingGlobalUniforms>();
+	FRDGBufferRef DummyBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4);
+	InstanceCullingGlobalUniforms->InstanceIdsBuffer = GraphBuilder.CreateSRV(DummyBuffer);
+	InstanceCullingGlobalUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(DummyBuffer);
+	InstanceCullingGlobalUniforms->BufferCapacity = 0;
+
+	FRDGBufferDesc UBODesc = FRDGBufferDesc::CreateStructuredDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
+	UBODesc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
+	FRDGBufferRef SinglePrimitiveUBOBuffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("SinglePrimitiveUBO"));;
+	
+	if (MeshElement.PrimitiveUniformBufferResource)
+	{
+		checkf(MeshElement.NumInstances == 1, TEXT("CreateSinglePrimitiveInstanceCullingUniformBuffer does not currently support instancing"));
+		// Force PrimitiveId to be 0 in the shader
+		MeshElement.PrimitiveIdMode = PrimID_ForceZero;
+		FPrimitiveUniformShaderParameters PrimitiveParams = *(const FPrimitiveUniformShaderParameters*)MeshElement.PrimitiveUniformBufferResource->GetContents();
+		// Now we just need to fill out the first entry of a batched primitive data in a buffer
+		FBatchedPrimitiveShaderData ShaderData(PrimitiveParams);
+		GraphBuilder.QueueBufferUpload(SinglePrimitiveUBOBuffer, ShaderData.Data.GetData(), ShaderData.Data.Num() * sizeof(FVector4f));
+	}
+	else
 	{
 		// Upload Identity parameters
 		FBatchedPrimitiveShaderData ShaderData{};
-		PrimitiveDataBuffer = GraphBuilder.CreateBuffer(PrimitiveDataBufferDesc, TEXT("SinglePrimitiveUniformView"));
-		GraphBuilder.QueueBufferUpload(PrimitiveDataBuffer, ShaderData.Data.GetData(), ShaderData.Data.Num() * sizeof(FVector4f));
+		GraphBuilder.QueueBufferUpload(SinglePrimitiveUBOBuffer, ShaderData.Data.GetData(), ShaderData.Data.Num() * sizeof(FVector4f));
 	}
-
-	BatchedPrimitiveParameters->Data = GraphBuilder.CreateSRV(PrimitiveDataBuffer);
-	return GraphBuilder.CreateUniformBuffer(BatchedPrimitiveParameters);
+	
+	InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(SinglePrimitiveUBOBuffer, PF_A32B32G32R32F);
+	return GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
 }
 
 static float GetEmissiveMaxValueForPixelFormat(EPixelFormat PixelFormat)

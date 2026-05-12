@@ -201,7 +201,7 @@ public:
 	UE_API virtual void RHISetBoundShaderState(FRHIBoundShaderState* BoundShaderState) final override;
 	UE_API virtual void RHISetStaticUniformBuffers(const FUniformBufferStaticBindings& InUniformBuffers) final override;
 	UE_API virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* Buffer) final override;
-	UE_API virtual void RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 Offset) final override;
+	UE_API virtual void RHISetUniformBlockOffset(FRHIShaderResourceView* SRV, uint32 Offset) final override;
 	UE_API virtual void RHISetShaderParameters(FRHIGraphicsShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters) final override;
 	UE_API virtual void RHISetShaderParameters(FRHIComputeShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters) final override;
 	UE_API virtual void RHISetShaderUnbinds(FRHIComputeShader* Shader, TConstArrayView<FRHIShaderParameterUnbind> InUnbinds) final override;
@@ -341,6 +341,17 @@ public:
 			break;
 		}
 	}
+			
+	// Per-draw dynamic offsets staged by RHISetUniformBlockOffset
+	struct FPendingUniformBlockOffset
+	{
+		FRHIShaderResourceView* SRV;
+		uint32                  Offset;
+	};
+	TArray<FPendingUniformBlockOffset, TInlineAllocator<4>> PendingUniformBlockOffsets;
+
+	uint32 GetPendingUniformBlockOffset(FRHIShaderResourceView* SRV) const;
+	void BindUniformBlock(EShaderFrequency ShaderFrequency, uint32 BufferIndex, FRHIShaderResourceView* SRV, uint32 InDynamicOffset);
 
 	FOpenGLSamplerState* GetPointSamplerState() const { return (FOpenGLSamplerState*)PointSamplerState.GetReference(); }
 
@@ -578,7 +589,7 @@ private:
 
 	UE_API void ReadSurfaceDataRaw(FRHITexture* TextureRHI, FIntRect Rect, TArray<uint8>& OutData, FReadSurfaceDataFlags InFlags);
 
-	UE_API void BindUniformBufferBase(int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, uint32* DynamicOffsets, uint32 FirstUniformBuffer, bool ForceUpdate);
+	UE_API void BindUniformBufferBase(int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, FRHIShaderResourceView** BoundUniformBlockSRVs, uint32* DynamicOffsets, uint32 FirstUniformBuffer, bool ForceUpdate);
 
 	UE_API void ClearCurrentFramebufferWithCurrentScissor(int8 ClearType, int32 NumClearColors, const bool* bClearColorArray, const FLinearColor* ClearColorArray, float Depth, uint32 Stencil);
 

@@ -667,6 +667,9 @@ enum EUniformBufferBaseType : uint8
 	UBMT_RESOURCE_COLLECTION,
 	UBMT_DESCRIPTOR_RANGE,
 
+	// RDG-tracked view into a buffer bound as a uniform buffer object (UBO) on platforms that support it.
+	UBMT_RDG_UNIFORM_BLOCK,
+
 	EUniformBufferBaseType_Num,
 	EUniformBufferBaseType_NumBits = 5,
 };
@@ -703,9 +706,6 @@ enum class ERHIUniformBufferFlags : uint8
 
 	/** Whether this layout may contain non-render-graph outputs (e.g. RHI UAVs). */
 	HasNonGraphOutputs      = 1 << 2,
-
-	/** This struct is a view into uniform buffer object, on platforms that support UBO */
-	UniformView             = 1 << 3,
 
 	/** When bindless is enabled, make sure this uniform buffer can be accessed bindlessly. */
 	BindlessAccessible      = 1 << 4,
@@ -1577,7 +1577,8 @@ inline bool IsRDGBufferReferenceShaderParameterType(EUniformBufferBaseType BaseT
 		BaseType == UBMT_RDG_BUFFER_SRV ||
 		BaseType == UBMT_RDG_BUFFER_UAV ||
 		BaseType == UBMT_RDG_BUFFER_ACCESS ||
-		BaseType == UBMT_RDG_BUFFER_ACCESS_ARRAY;
+		BaseType == UBMT_RDG_BUFFER_ACCESS_ARRAY ||
+		BaseType == UBMT_RDG_UNIFORM_BLOCK;
 }
 
 /** Returns whether the shader parameter type is for RDG access and not actually for shaders. */
@@ -1625,7 +1626,10 @@ inline bool IsShaderParameterTypeForUniformBufferLayout(EUniformBufferBaseType B
 
 		// Render graph uses FRHIUniformBufferLayout to walk pass' parameters.
 		BaseType == UBMT_REFERENCED_STRUCT ||
-		BaseType == UBMT_RENDER_TARGET_BINDING_SLOTS;
+		BaseType == UBMT_RENDER_TARGET_BINDING_SLOTS ||
+
+		// Uniform block occupies a UB binding slot.
+		BaseType == UBMT_RDG_UNIFORM_BLOCK;
 }
 
 /** Returns whether the shader parameter type in FRHIUniformBufferLayout is actually ignored by the RHI. */
