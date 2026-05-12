@@ -4,11 +4,14 @@
 
 #include "PCGCommon.h"
 #include "PCGDataOverride.h"
+#include "Graph/PCGSourceDataContainer.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 
 struct FXxHash64;
 struct FPCGTaggedData;
+class IPCGGraphExecutionSource;
 class UPCGNode;
+class UPCGPin;
 
 namespace PCG::DataOverride
 {
@@ -25,6 +28,23 @@ namespace PCG::DataOverride
 		PCG_API FXxHash64 ComputePinOverrideKey(const FPCGStack& InExecutionStack, const UPCGNode* InNode, FName PinLabel);
 		/** Compute a pin-level override key by appending a pin label to a precomputed node key. */
 		PCG_API FXxHash64 ComputePinOverrideKey(FXxHash64 NodeKey, FName PinLabel);
+
+		/** Returns the pins that carry override data for the given node (input or output, depending on the element's override phase). */
+		PCG_API TArray<TObjectPtr<UPCGPin>> GetOverridePins(const UPCGNode* InNode);
+
+#if WITH_EDITOR
+		/** Returns every storage key (pin-level and node-level) that could host overrides for the node across executed stacks. */
+		PCG_API TArray<FPCGSourceDataStorageKey> CollectNodeStorageKeys(const UPCGNode* InNode, IPCGGraphExecutionSource* InExecutionSource);
+#endif
+
+		/** Returns the const data container for the execution source, or nullptr if either is missing. */
+		PCG_API const FPCGSourceDataContainer* GetSourceDataContainer(const IPCGGraphExecutionSource* InExecutionSource);
+
+		/** Returns the mutable data container for the execution source, or nullptr if either is missing. */
+		PCG_API FPCGSourceDataContainer* GetMutableSourceDataContainer(IPCGGraphExecutionSource* InExecutionSource);
+
+		/** Refresh a single execution source. Routes runtime-gen sources through the runtime gen scheduler; otherwise re-runs Generate so only that source regenerates. */
+		PCG_API void RefreshExecutionSource(IPCGGraphExecutionSource* InExecutionSource);
 	} // namespace Helpers
 
 	namespace Keys

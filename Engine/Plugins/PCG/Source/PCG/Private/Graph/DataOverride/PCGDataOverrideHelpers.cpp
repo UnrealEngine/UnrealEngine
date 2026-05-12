@@ -3,9 +3,18 @@
 #include "Graph/DataOverride/PCGDataOverrideHelpers.h"
 
 #include "PCGContext.h"
+#include "PCGElement.h"
+#include "PCGGraphExecutionInspection.h"
+#include "PCGGraphExecutionStateInterface.h"
+#include "PCGNode.h"
+#include "PCGPin.h"
+#include "PCGSettings.h"
 #include "Data/PCGPointArrayData.h"
 #include "Graph/PCGSourceDataContainer.h"
 #include "Graph/PCGStackContext.h"
+#include "Subsystems/PCGSubsystem.h"
+
+#include "Engine/World.h"
 
 namespace PCG::DataOverride
 {
@@ -66,6 +75,93 @@ namespace PCG::DataOverride
 			HashBuilder.Update(*PinString, PinString.Len() * sizeof(TCHAR));
 
 			return HashBuilder.Finalize();
+		}
+
+		TArray<TObjectPtr<UPCGPin>> GetOverridePins(const UPCGNode* InNode)
+		{
+			check(InNode);
+			const UPCGSettings* Settings = InNode->GetSettings();
+			const FPCGElementPtr Element = Settings ? Settings->GetElement() : nullptr;
+			if (!Element)
+			{
+				return {};
+			}
+
+			const bool bUsesInputPins = Element->GetDataOverridePhase() == EPCGDataOverridePhase::PrepareData;
+			return bUsesInputPins ? InNode->GetInputPins() : InNode->GetOutputPins();
+		}
+
+#if WITH_EDITOR
+		TArray<FPCGSourceDataStorageKey> CollectNodeStorageKeys(const UPCGNode* InNode, IPCGGraphExecutionSource* InExecutionSource)
+		{
+			TArray<FPCGSourceDataStorageKey> Keys;
+			if (!InNode || !InExecutionSource)
+			{
+				return Keys;
+			}
+
+			const FPCGGraphExecutionInspection& Inspection = InExecutionSource->GetExecutionState().GetInspection();
+			const TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeStacks = Inspection.GetExecutedNodeStacks();
+
+			const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* StackSet = NodeStacks.Find(InNode);
+			if (!StackSet || StackSet->IsEmpty())
+			{
+				return Keys;
+			}
+
+			const TArray<TObjectPtr<UPCGPin>>& OverridePins = GetOverridePins(InNode);
+
+			for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& StackData : *StackSet)
+			{
+				const FXxHash64 NodeKey = ComputeNodeOverrideKey(StackData.Stack, InNode);
+
+				for (const UPCGPin* Pin : OverridePins)
+				{
+					if (!Pin)
+					{
+						continue;
+					}
+					Keys.Emplace(Constants::DefaultOverrideLabel, ComputePinOverrideKey(NodeKey, Pin->Properties.Label).Hash);
+				}
+
+				Keys.Emplace(Constants::DefaultOverrideLabel, NodeKey.Hash);
+			}
+
+			return Keys;
+		}
+#endif
+
+		const FPCGSourceDataContainer* GetSourceDataContainer(const IPCGGraphExecutionSource* InExecutionSource)
+		{
+			return InExecutionSource ? InExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
+		}
+
+		FPCGSourceDataContainer* GetMutableSourceDataContainer(IPCGGraphExecutionSource* InExecutionSource)
+		{
+			return InExecutionSource ? InExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
+		}
+
+		void RefreshExecutionSource(IPCGGraphExecutionSource* InExecutionSource)
+		{
+			if (!InExecutionSource)
+			{
+				return;
+			}
+
+			IPCGGraphExecutionState& State = InExecutionSource->GetExecutionState();
+			if (State.IsManagedByRuntimeGenSystem())
+			{
+				if (UPCGSubsystem* Subsystem = State.GetWorld() ? State.GetWorld()->GetSubsystem<UPCGSubsystem>() : nullptr)
+				{
+					Subsystem->RefreshRuntimeGenExecutionSource(InExecutionSource);
+				}
+			}
+			else
+			{
+				IPCGGraphExecutionState::FGenerateParams Params;
+				Params.bEvenIfAlreadyGenerated = true;
+				State.Generate(Params);
+			}
 		}
 	} // namespace Helpers
 

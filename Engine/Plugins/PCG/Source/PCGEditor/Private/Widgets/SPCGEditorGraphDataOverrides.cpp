@@ -5,7 +5,6 @@
 #include "PCGEditor.h"
 #include "PCGEditorModule.h"
 #include "PCGElement.h"
-#include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGNode.h"
 #include "DeltaVisualizations/PCGDeltaVisualizationRegistry.h"
@@ -24,18 +23,6 @@
 
 namespace PCGDataOverride
 {
-	namespace Helpers
-	{
-		/** Returns the pins that carry override data for the given node. */
-		static const TArray<TObjectPtr<UPCGPin>>& GetOverridePins(const UPCGNode* PCGNode)
-		{
-			const UPCGSettings* Settings = PCGNode->GetSettings();
-			const FPCGElementPtr Element = Settings ? Settings->GetElement() : nullptr;
-			const bool bUsesInputPins = Element && Element->GetDataOverridePhase() == EPCGDataOverridePhase::PrepareData;
-			return bUsesInputPins ? PCGNode->GetInputPins() : PCGNode->GetOutputPins();
-		}
-	}
-
 	namespace Constants
 	{
 		static constexpr float CellPadding = 8.f;
@@ -368,7 +355,7 @@ void SPCGEditorGraphDataOverridesView::RefreshDataOverrides()
 		});
 	};
 
-	const TArray<TObjectPtr<UPCGPin>>& OverridePins = PCGDataOverride::Helpers::GetOverridePins(PCGNode);
+	const TArray<TObjectPtr<UPCGPin>>& OverridePins = Helpers::GetOverridePins(PCGNode);
 
 	// Iterate each execution stack for this node (there may be multiple in loop/subgraph scenarios).
 	for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& StackData : *StackSet)
@@ -426,31 +413,18 @@ void SPCGEditorGraphDataOverridesView::RefreshDataOverrides()
 // Removes all delta collections (pin and node level) for the inspected node, then triggers re-execution.
 FReply SPCGEditorGraphDataOverridesView::OnClearNodeOverrides()
 {
+	using namespace PCG::DataOverride;
+
 	const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin();
 	if (!PCGEditor.IsValid() || !PCGEditorGraphNode.IsValid())
 	{
 		return FReply::Handled();
 	}
 
-	const FPCGEditorInspectionDataManager& InspectionDataManager = PCGEditor->GetInspectionDataManager();
-	IPCGGraphExecutionSource* ExecutionSource = InspectionDataManager.GetPCGSourceBeingInspected();
-	if (!ExecutionSource)
-	{
-		return FReply::Handled();
-	}
-
-	FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer();
+	IPCGGraphExecutionSource* ExecutionSource = PCGEditor->GetInspectionDataManager().GetPCGSourceBeingInspected();
+	FPCGSourceDataContainer* DataContainer = Helpers::GetMutableSourceDataContainer(ExecutionSource);
 	const UPCGNode* PCGNode = PCGEditorGraphNode->GetPCGNode();
 	if (!DataContainer || !PCGNode)
-	{
-		return FReply::Handled();
-	}
-
-	const FPCGGraphExecutionInspection& Inspection = ExecutionSource->GetExecutionState().GetInspection();
-	TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeStacks = Inspection.GetExecutedNodeStacks();
-
-	const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* StackSet = NodeStacks.Find(PCGNode);
-	if (!StackSet || StackSet->IsEmpty())
 	{
 		return FReply::Handled();
 	}
@@ -463,31 +437,9 @@ FReply SPCGEditorGraphDataOverridesView::OnClearNodeOverrides()
 		SourceObject->Modify();
 	}
 
-	using namespace PCG::DataOverride;
-
-	const TArray<TObjectPtr<UPCGPin>>& OverridePins = PCGDataOverride::Helpers::GetOverridePins(PCGNode);
-
-	for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& StackData : *StackSet)
+	for (const FPCGSourceDataStorageKey& Key : Helpers::CollectNodeStorageKeys(PCGNode, ExecutionSource))
 	{
-		const FPCGStack& ExecutionStack = StackData.Stack;
-		const FXxHash64 NodeKey = Helpers::ComputeNodeOverrideKey(ExecutionStack, PCGNode);
-
-		// Remove pin-level keys for each override pin.
-		for (const UPCGPin* Pin : OverridePins)
-		{
-			if (!Pin)
-			{
-				continue;
-			}
-
-			const FName PinLabel = Pin->Properties.Label;
-			const FPCGSourceDataStorageKey PinDataKey(Constants::DefaultOverrideLabel, Helpers::ComputePinOverrideKey(NodeKey, PinLabel).Hash);
-			DataContainer->Remove(PinDataKey);
-		}
-
-		// Remove the node-level key as well.
-		const FPCGSourceDataStorageKey NodeDataKey(Constants::DefaultOverrideLabel, NodeKey.Hash);
-		DataContainer->Remove(NodeDataKey);
+		DataContainer->Remove(Key);
 	}
 
 	DataContainer->MarkDirty();
@@ -497,11 +449,7 @@ FReply SPCGEditorGraphDataOverridesView::OnClearNodeOverrides()
 		GEditor->EndTransaction();
 	}
 
-	// Notify the graph so it re-executes with the overrides removed.
-	if (UPCGGraph* Graph = PCGEditor->GetMainGraph())
-	{
-		Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
-	}
+	Helpers::RefreshExecutionSource(ExecutionSource);
 
 	RequestRefresh();
 
