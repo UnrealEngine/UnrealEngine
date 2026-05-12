@@ -553,7 +553,6 @@ namespace Audio
 		FAlignedFloatBuffer MainSubmixTruePeakOutputEnvelope;
 
 		TUniquePtr<FLKFSAnalyzer> MainSubmixLKFSAnalyzer;
-		FLKFSAnalyzerResults MainSubmixLKFSAnalyzerResults;
 
 		double SubmixesAlivePingTimeSec = 0.0;
 		static constexpr double SubmixesAlivePingWaitTimeSec = 1.0;

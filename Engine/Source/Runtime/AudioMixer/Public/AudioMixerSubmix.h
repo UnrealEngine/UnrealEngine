@@ -146,7 +146,7 @@ namespace Audio
 		void UpdateDebugVolume();
 
 		// Returns the cached debug volume for this submix (0.0 if muted/soloed out, 1.0 otherwise)
-		float GetDebugVolume() const { return DebugVolume; }
+		float GetDebugVolume() const { return DebugVolume.load(std::memory_order_relaxed); }
 
 		// Sets the output level of the submix in linear gain
 		AUDIOMIXER_API void SetOutputVolume(float InOutputLevel);
@@ -600,7 +600,7 @@ namespace Audio
 		float WetLevelModifier = 1.f;
 
 		// Debug mute/solo volume
-		float DebugVolume = 1.f;
+		std::atomic<float> DebugVolume { 1.f };
 
 		// Envelope following data
 		float EnvelopeValues[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];

@@ -624,6 +624,7 @@ namespace Audio
 			return;
 		}
 
+		FLKFSAnalyzerResults MainSubmixLKFSAnalyzerResults;
 		MainSubmixLKFSAnalyzer->Analyze(InMainSubmixAudioBuffer, MainSubmixLKFSAnalyzerResults);
 
 		const TArray<FLKFSResult>& OverallLKFSArray = MainSubmixLKFSAnalyzerResults.GetLoudnessResults();
