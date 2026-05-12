@@ -1358,13 +1358,23 @@ void FProjectedShadowInfo::ModifyViewForShadow(FViewInfo* FoundView) const
 	}
 }
 
-FViewInfo* FProjectedShadowInfo::FindViewForShadow(FSceneRenderer* SceneRenderer) const
+const FViewInfo* FProjectedShadowInfo::FindViewForShadow(TConstArrayView<FViewInfo> SceneRendererViews) const
 {
-	// Choose an arbitrary view where this shadow's subject is relevant.
-	FViewInfo* FoundView = NULL;
-	for (int32 ViewIndex = 0; ViewIndex < SceneRenderer->Views.Num(); ViewIndex++)
+	// If the shadow view was pre-selected during setup, return that.
+	if (SelectedViewIndex != INDEX_NONE)
 	{
-		FViewInfo* CheckView = &SceneRenderer->Views[ViewIndex];
+		check(!bDirectionalLight);
+		check(!bPerObjectOpaqueShadow);
+		check(bWholeSceneShadow);
+
+		return &SceneRendererViews[SelectedViewIndex];
+	}
+
+	// Choose an arbitrary view where this shadow's subject is relevant.
+	const FViewInfo* FoundView = nullptr;
+	for (int32 ViewIndex = 0; ViewIndex < SceneRendererViews.Num(); ViewIndex++)
+	{
+		const FViewInfo* CheckView = &SceneRendererViews[ViewIndex];
 		const FVisibleLightViewInfo& VisibleLightViewInfo = CheckView->VisibleLightInfos[LightSceneInfo->Id];
 		FPrimitiveViewRelevance ViewRel = VisibleLightViewInfo.ProjectedShadowViewRelevanceMap[ShadowId];
 		if (ViewRel.bShadowRelevance)
@@ -1379,7 +1389,7 @@ FViewInfo* FProjectedShadowInfo::FindViewForShadow(FSceneRenderer* SceneRenderer
 
 void FProjectedShadowInfo::SetupShadowDepthView(FSceneRenderer* SceneRenderer)
 {
-	FViewInfo* FoundView = FindViewForShadow(SceneRenderer);
+	const FViewInfo* FoundView = FindViewForShadow(SceneRenderer->Views);
 	check(FoundView && IsInParallelRenderingThread());
 	FViewInfo* DepthPassView = FoundView->CreateSnapshot(EViewSnapshotType::Shadow);
 	// We are starting a new collection of dynamic primitives for the shadow views.

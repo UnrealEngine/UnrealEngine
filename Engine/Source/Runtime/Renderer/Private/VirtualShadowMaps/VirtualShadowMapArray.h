@@ -562,7 +562,7 @@ private:
 
 	void AddRenderViewsLocal(
 		const FProjectedShadowInfo* ProjectedShadowInfo,
-		TConstArrayView<FViewInfo> CullingViews,
+		const FViewInfo& CullingView,
 		float NaniteLODScaleFactor,
 		bool bSetHzbParams,
 		bool bUpdateHZBMetaData,

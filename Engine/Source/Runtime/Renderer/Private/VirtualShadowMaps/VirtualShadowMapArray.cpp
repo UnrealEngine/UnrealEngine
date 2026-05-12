@@ -5018,7 +5018,7 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 
 void FVirtualShadowMapArray::AddRenderViewsLocal(
 	const FProjectedShadowInfo* ProjectedShadowInfo,
-	TConstArrayView<FViewInfo> CullingViews,
+	const FViewInfo& CullingView,
 	float NaniteLODScaleFactor,
 	bool bSetHZBParams,
 	bool bUpdateHZBMetaData,
@@ -5040,9 +5040,6 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 		BaseParams.LightingChannelMask = ProjectedShadowInfo->GetLightSceneInfo().Proxy->GetLightingChannelMask();
 	}
 
-	// Local lights, select the view closest to the local light to get some kind of reasonable behavior for split screen.
-	const FViewInfo* ClosestCullingView = ProjectedShadowInfo->GetClosestViewForCulling(CullingViews);
-
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> CacheEntry = ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry;
 	check(CacheEntry.IsValid());
 	CacheEntry->MarkRendered(Scene.GetFrameNumber());
@@ -5061,7 +5058,7 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 	BaseParams.Flags |= CacheEntry->IsUncached() ? NANITE_VIEW_FLAG_UNCACHED : 0U;
 	BaseParams.Flags |= CacheEntry->ShouldUseReceiverMask() ? NANITE_VIEW_FLAG_USE_RECEIVER_MASK : 0U;
 
-	Nanite::SetCullingViewOverrides(ClosestCullingView, BaseParams);
+	Nanite::SetCullingViewOverrides(&CullingView, BaseParams);
 	for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
 	{
 		FVirtualShadowMapCacheEntry& LevelEntry = CacheEntry->ShadowMapEntries[Index];
@@ -5098,19 +5095,19 @@ void FVirtualShadowMapArray::AddRenderViews(
 	check(ProjectedShadowInfo->bWholeSceneShadow);
 	check(NaniteLODScaleFactor > 0.0f);
 
+	// Use the shadow depth view to inherit the same overrides as the CPU culling logic for non-nanite rendering
+	// However, for Nanite we remove the dependency on the ShadowDepthView as that allows skipping the expensive FViewInfo copy for Nanite-only rendering
 	if (ProjectedShadowInfo->VirtualShadowMapClipmap)
 	{
-		// Use the shadow depth view to inherit the same overrides as the CPU culling logic for non-nanite rendering
-		// However, for Nanite we remove the dependency on the ShadowDepthView as that allows skipping the expensive FViewInfo copy for Nanite-only rendering
 		const FViewInfo* CullingView = RenderPassType == ERenderPassType::Nanite ? ProjectedShadowInfo->DependentView : ProjectedShadowInfo->ShadowDepthView;
 		check(CullingView);
 		return AddRenderViewsClipmap(ProjectedShadowInfo->VirtualShadowMapClipmap, *CullingView, NaniteLODScaleFactor, bSetHZBParams, bUpdateHZBMetaData, OutVirtualShadowViews);
 	}
 	else
 	{
-		// As above, AddRenderViewsLocal selects the closest view for Nanite shadow rendering.
-		TConstArrayView<FViewInfo> CullingViews = RenderPassType == ERenderPassType::Nanite ? SceneRendererViews : TConstArrayView<FViewInfo>(ProjectedShadowInfo->ShadowDepthView, 1);
-		return AddRenderViewsLocal(ProjectedShadowInfo, CullingViews, NaniteLODScaleFactor, bSetHZBParams, bUpdateHZBMetaData, OutVirtualShadowViews);
+		const FViewInfo* CullingView = RenderPassType == ERenderPassType::Nanite ? ProjectedShadowInfo->FindViewForShadow(SceneRendererViews) : ProjectedShadowInfo->ShadowDepthView;
+		check(CullingView);
+		return AddRenderViewsLocal(ProjectedShadowInfo, *CullingView, NaniteLODScaleFactor, bSetHZBParams, bUpdateHZBMetaData, OutVirtualShadowViews);
 	}
 }
 

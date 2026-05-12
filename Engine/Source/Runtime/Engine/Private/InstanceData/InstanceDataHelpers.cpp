@@ -78,11 +78,16 @@ FInstanceDataHelpers::FSpatialHashResult FInstanceDataHelpers::BuildSpatialHashD
 		bIsIdentityIndexMap = bIsIdentityIndexMap && (Index == ComponentInstanceIndex);
 		Result.ReorderTable[Index] = ComponentInstanceIndex;
 
+		// Append cell-relative bounds
+		FSphere CellRelInstanceSphere = GetWorldSpaceInstanceSphere(ComponentInstanceIndex);
+		CellRelInstanceSphere.Center -= RenderingSpatialHash::CalcWorldCellCenter(SortBuilder.SortedInstances[Index].InstanceLoc);
+
 		// Compress consecutive same-location instances into ranges
 		bool bSameLoc = CurrentItem.NumInstances > 0 && CurrentItem.Location == SortBuilder.SortedInstances[Index].InstanceLoc;
 		if (bSameLoc)
 		{
 			CurrentItem.NumInstances += 1;
+			CurrentItem.ExplicitBounds += FRenderBounds(CellRelInstanceSphere);
 		}
 		else
 		{
@@ -92,6 +97,7 @@ FInstanceDataHelpers::FSpatialHashResult FInstanceDataHelpers::BuildSpatialHashD
 			}
 			CurrentItem.Location = SortBuilder.SortedInstances[Index].InstanceLoc;
 			CurrentItem.NumInstances = 1;
+			CurrentItem.ExplicitBounds = FRenderBounds(CellRelInstanceSphere);
 		}
 	}
 	if (CurrentItem.NumInstances > 0)

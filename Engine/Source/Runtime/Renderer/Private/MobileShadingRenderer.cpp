@@ -97,6 +97,7 @@
 #include "RHIResources.h"
 #include "RHIStaticStates.h"
 #include "SceneCaptureRendering.h"
+#include "SceneCulling/SceneCullingRenderer.h"
 #include "SceneExtensions.h"
 #include "SceneInterface.h"
 #include "SceneManagement.h"
@@ -528,10 +529,12 @@ void FMobileSceneRenderer::SetupMobileBasePassAfterShadowInit(FExclusiveDepthSte
 			Pass.SetDumpInstancingStats(GetMeshPassName(EMeshPass::BasePass));
 		}
 
+		FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>();
+		FSceneCullingRendererHierarchicalCullingQuery* HierarchicalCullingQuery = SceneCullingRenderer ? SceneCullingRenderer->GetPrimaryViewHierarchicalCullingQuery(View.SceneRendererPrimaryViewId) : nullptr;
 		Pass.DispatchPassSetup(
 			Scene,
 			View,
-			FInstanceCullingContext(GetMeshPassName(EMeshPass::BasePass), ShaderPlatform, &InstanceCullingManager, ViewIds, View.PrevViewInfo.HZB, InstanceCullingMode),
+			FInstanceCullingContext(GetMeshPassName(EMeshPass::BasePass), ShaderPlatform, &InstanceCullingManager, ViewIds, View.PrevViewInfo.HZB, InstanceCullingMode, EInstanceCullingFlags::None, EBatchProcessingMode::UnCulled, HierarchicalCullingQuery),
 			EMeshPass::BasePass,
 			BasePassDepthStencilAccess,
 			MeshPassProcessor,
@@ -3207,9 +3210,9 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 
 	auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::DebugViewMode];
 	if (!Pass)
-	{
+		{
 		return;
-	}
+		}
 
 	FRDGTextureRef SceneColorTexture = BasePassParameters.RenderTargets[0].GetTexture();
 	if (!SceneColorTexture)
@@ -3236,7 +3239,7 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 	// (DepthAux / ViewFamilyTexture / GBuffer).
 	// Memoryless: write-only, never sampled or read back — keeps the dummy in tile memory.
 	if (BasePassParameters.RenderTargets[1].GetTexture())
-	{
+{
 		FRDGTextureDesc DummyDesc = SceneColorTexture->Desc;
 		DummyDesc.Format = PF_R8_UINT;
 		DummyDesc.Flags = TexCreate_RenderTargetable | TexCreate_Memoryless;
@@ -3244,7 +3247,7 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 		FRDGTextureRef DummyDebugAux = GraphBuilder.CreateTexture(DummyDesc, TEXT("DummyDebugAux"));
 		PassParameters->RenderTargets[1] = FRenderTargetBinding(DummyDebugAux, ERenderTargetLoadAction::ENoAction);
 	}
-	
+
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 		SceneTextures.Depth.Target,
 		ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad,
@@ -3264,14 +3267,14 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 		ERDGPassFlags::Raster,
 		[&View, Pass, PassParameters](FRHICommandList& RHICmdList)
 		{
-			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
+		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
 			Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 		});
 #endif
 }
 
 void FMobileSceneRenderer::PostRenderBasePass(FRHICommandList& RHICmdList, FViewInfo& View)
-{
+		{
 	if (ViewFamily.ViewExtensions.Num() > 1)
 	{
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ViewExtensionPostRenderBasePass);
