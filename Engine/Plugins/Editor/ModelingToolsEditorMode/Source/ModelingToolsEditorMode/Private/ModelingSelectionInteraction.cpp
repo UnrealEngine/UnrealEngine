@@ -397,8 +397,15 @@ void UModelingSelectionInteraction::OnEndGizmoTransform(UTransformProxy* Proxy)
 			ApplyPendingTransformInteractions();
 		}
 
-		SelectionManager->EndTransformation();
+		// Clear the active-transform flag before calling EndTransformation. EndTransformation can synchronously
+		// re-enter this handler if the underlying commit (e.g. UStaticMesh::PostEditChange) pumps messages and
+		// the resulting focus loss is routed through UInputRouter::ForceTerminateAll back through the gizmo.
+		// Clearing the flag first ensures the reentrant call does not double-broadcast OnTransformEnd.
+		//
+		// Note: this must come after ApplyPendingTransformInteractions, which guards its own work on bInActiveTransform being true.
 		bInActiveTransform = false;
+
+		SelectionManager->EndTransformation();
 
 		// reset the transient scaling being stored by the gizmo, otherwise it will be re-applied in the next transformation
 		TransformGizmo->SetNewChildScale(FVector::One());
