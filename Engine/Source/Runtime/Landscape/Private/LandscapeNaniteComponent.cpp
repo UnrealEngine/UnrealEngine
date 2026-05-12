@@ -285,12 +285,16 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 				// Mesh Export Version, expressed as a GUID string.  Change this if any of the mesh building code here changes.
 				// NOTE: this does not invalidate the outer cache where we check if nanite meshes need to be rebuilt on load/cook.
 				// it only invalidates the MeshExport DDC cache here.
-				static const char* MeshExportVersion = "9078e1b4-26a7-9ee6-4f84-9d23fe80937f";
+				static const char* MeshExportVersion = "b395d787-a7f0-1be9-244a-0c8689c8b7a6";
 
 				FSHA1 Hasher;
 				check(PLATFORM_LITTLE_ENDIAN); // not sure if NewProxyContentId byte order is platform agnostic or not
 				Hasher.Update(reinterpret_cast<const uint8*>(&ProxyContentId), sizeof(FGuid));
 				Hasher.Update(reinterpret_cast<const uint8*>(MeshExportVersion), strlen(MeshExportVersion));
+				
+				// Ensure the key also changes when the FMeshDescription serialization format changes.
+				FTCHARToUTF8 MeshSerializationVersionId(*FMeshDescriptionBulkData::GetSerializationVersionIdString());
+				Hasher.Update(reinterpret_cast<const uint8*>(MeshSerializationVersionId.Get()), MeshSerializationVersionId.Length() * sizeof(UTF8CHAR));
 
 				// since we can break proxies into multiple nanite meshes, the hash needs to include which piece(s) we are building here
 				for (ULandscapeComponent* Component : AsyncBuildData->InputComponents)
