@@ -18,6 +18,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SInvalidationPanel.h"
 #include "Styling/CoreStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
@@ -112,6 +113,22 @@ public:
 		}
 
 		return STreeMap::OnMouseButtonUp(MyGeometry, MouseEvent);
+	}
+
+	// STreeMap mutates MouseOverVisual on mouse-move/leave but never calls Invalidate(),
+	// so an enclosing SInvalidationPanel keeps showing stale hover state. Force a paint
+	// invalidation so the cached frame is rebuilt when the hover target changes.
+	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+	{
+		FReply Reply = STreeMap::OnMouseMove(MyGeometry, MouseEvent);
+		Invalidate(EInvalidateWidgetReason::Paint);
+		return Reply;
+	}
+
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override
+	{
+		STreeMap::OnMouseLeave(MouseEvent);
+		Invalidate(EInvalidateWidgetReason::Paint);
 	}
 
 private:
@@ -331,19 +348,22 @@ TSharedRef<SWidget> SShaderCostTreeMap::MakeContentArea()
 			.BorderImage(FCoreStyle::Get().GetBrush("ToolPanel.GroupBorder"))
 			.Padding(2.f)
 			[
-				SAssignNew(FolderTreeWidget, STreeView<TSharedPtr<FShaderFolderNode>>)
-				.TreeItemsSource(&SidebarRootNodes)
-				.OnGenerateRow(this, &SShaderCostTreeMap::OnGenerateFolderRow)
-				.OnGetChildren(this, &SShaderCostTreeMap::OnGetFolderChildren)
-				.OnSelectionChanged(this, &SShaderCostTreeMap::OnFolderSelectionChanged)
-				.OnContextMenuOpening_Lambda([this]() -> TSharedPtr<SWidget>
-				{
-					if (!FolderTreeWidget.IsValid()) { return TSharedPtr<SWidget>(); }
-					TArray<TSharedPtr<FShaderFolderNode>> Selected = FolderTreeWidget->GetSelectedItems();
-					if (Selected.Num() == 0 || !Selected[0].IsValid()) { return TSharedPtr<SWidget>(); }
-					return BuildAssetContextMenu(Selected[0]);
-				})
-				.SelectionMode(ESelectionMode::Single)
+				SNew(SInvalidationPanel)
+				[
+					SAssignNew(FolderTreeWidget, STreeView<TSharedPtr<FShaderFolderNode>>)
+					.TreeItemsSource(&SidebarRootNodes)
+					.OnGenerateRow(this, &SShaderCostTreeMap::OnGenerateFolderRow)
+					.OnGetChildren(this, &SShaderCostTreeMap::OnGetFolderChildren)
+					.OnSelectionChanged(this, &SShaderCostTreeMap::OnFolderSelectionChanged)
+					.OnContextMenuOpening_Lambda([this]() -> TSharedPtr<SWidget>
+					{
+						if (!FolderTreeWidget.IsValid()) { return TSharedPtr<SWidget>(); }
+						TArray<TSharedPtr<FShaderFolderNode>> Selected = FolderTreeWidget->GetSelectedItems();
+						if (Selected.Num() == 0 || !Selected[0].IsValid()) { return TSharedPtr<SWidget>(); }
+						return BuildAssetContextMenu(Selected[0]);
+					})
+					.SelectionMode(ESelectionMode::Single)
+				]
 			]
 		]
 
@@ -377,23 +397,29 @@ TSharedRef<SWidget> SShaderCostTreeMap::MakeContentArea()
 						SAssignNew(DetailSwitcher, SWidgetSwitcher)
 						.WidgetIndex(0)
 
-						// Slot 0: Folder detail (plain STextBlock rows)
+							// Slot 0: Folder detail (plain STextBlock rows)
 						+ SWidgetSwitcher::Slot()
 						[
-							SAssignNew(FolderDetailListWidget, SListView<TSharedPtr<FShaderDetailRow>>)
-							.ListItemsSource(&DetailRows)
-							.OnGenerateRow(this, &SShaderCostTreeMap::OnGenerateFolderDetailRow)
-							.OnMouseButtonDoubleClick(this, &SShaderCostTreeMap::OnDetailRowDoubleClicked)
-							.HeaderRow(FolderDetailHeaderRow.ToSharedRef())
+							SNew(SInvalidationPanel)
+							[
+								SAssignNew(FolderDetailListWidget, SListView<TSharedPtr<FShaderDetailRow>>)
+								.ListItemsSource(&DetailRows)
+								.OnGenerateRow(this, &SShaderCostTreeMap::OnGenerateFolderDetailRow)
+								.OnMouseButtonDoubleClick(this, &SShaderCostTreeMap::OnDetailRowDoubleClicked)
+								.HeaderRow(FolderDetailHeaderRow.ToSharedRef())
+							]
 						]
 
-						// Slot 1: Shader detail (selectable SEditableText rows)
+							// Slot 1: Shader detail (selectable SEditableText rows)
 						+ SWidgetSwitcher::Slot()
 						[
-							SAssignNew(ShaderDetailListWidget, SListView<TSharedPtr<FShaderDetailRow>>)
-							.ListItemsSource(&DetailRows)
-							.OnGenerateRow(this, &SShaderCostTreeMap::OnGenerateShaderDetailRow)
-							.HeaderRow(ShaderDetailHeaderRow.ToSharedRef())
+							SNew(SInvalidationPanel)
+							[
+								SAssignNew(ShaderDetailListWidget, SListView<TSharedPtr<FShaderDetailRow>>)
+								.ListItemsSource(&DetailRows)
+								.OnGenerateRow(this, &SShaderCostTreeMap::OnGenerateShaderDetailRow)
+								.HeaderRow(ShaderDetailHeaderRow.ToSharedRef())
+							]
 						]
 					]
 				]
@@ -402,10 +428,13 @@ TSharedRef<SWidget> SShaderCostTreeMap::MakeContentArea()
 			+ SSplitter::Slot()
 			.Value(0.65f)
 			[
-				SAssignNew(TreeMapWidget, SShaderCostSTreeMap, RootTreeMapNode.ToSharedRef(), nullptr)
-				.OnTreeMapNodeDoubleClicked(this, &SShaderCostTreeMap::OnTreeMapNodeDoubleClicked)
-				.OnTreeMapNodeRightClicked(this, &SShaderCostTreeMap::OnTreeMapNodeRightClicked)
-				.OnWheelNavigate(this, &SShaderCostTreeMap::OnTreeMapWheelNavigate)
+				SNew(SInvalidationPanel)
+				[
+					SAssignNew(TreeMapWidget, SShaderCostSTreeMap, RootTreeMapNode.ToSharedRef(), nullptr)
+					.OnTreeMapNodeDoubleClicked(this, &SShaderCostTreeMap::OnTreeMapNodeDoubleClicked)
+					.OnTreeMapNodeRightClicked(this, &SShaderCostTreeMap::OnTreeMapNodeRightClicked)
+					.OnWheelNavigate(this, &SShaderCostTreeMap::OnTreeMapWheelNavigate)
+				]
 			]
 		];
 }
