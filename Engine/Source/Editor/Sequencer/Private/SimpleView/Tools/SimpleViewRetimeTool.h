@@ -66,6 +66,8 @@ public:
 
 	virtual bool ShouldShowDragRangeIndicator() const override;
 
+	virtual bool ShouldDeactivateOnOutlinerSelectionChanged() const override { return true; }
+
 	virtual TRange<FFrameTime> GetDragIndicatorTickRange(const FMouseInputData& InMouseInput) const override;
 
 	//~ End IToolableTimelineEditTool

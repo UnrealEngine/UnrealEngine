@@ -107,20 +107,13 @@ bool IsSimpleViewToolMenuVisible(const TWeakPtr<FSimpleViewTimeline> InWeakTimel
 		return false;
 	}
 
-	const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer();
-	return Sequencer.IsValid() && Sequencer->GetSelection().KeySelection.Num() > 0;
+	return Timeline->GetKeySelection().HasAnySelectedKeys();
 }
 
 EVisibility GetSimpleViewToolMenuVisibility(const TWeakPtr<FSimpleViewTimeline> InWeakTimeline)
 {
 	return IsSimpleViewToolMenuVisible(InWeakTimeline) ? EVisibility::Visible : EVisibility::Collapsed;
 }
-
-bool ShouldUseControlModifierToMoveKeys()
-{
-	const USequencerSimpleViewSettings* const SimpleViewSettings = GetDefault<USequencerSimpleViewSettings>();
-	return !SimpleViewSettings || SimpleViewSettings->bUseControlModifierToMoveKeys;
-};
 
 } // namespace UE::Sequencer::SimpleView::Utils
 

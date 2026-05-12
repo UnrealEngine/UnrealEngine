@@ -315,6 +315,12 @@ bool AreKeyHandleSetsEqual(const TSet<FKeyHandle>& InA, const TSet<FKeyHandle>& 
 	return true;
 }
 
+bool ShouldUseControlModifierToMoveKeys()
+{
+	const UToolableTimelineSettings* const Settings = GetDefault<UToolableTimelineSettings>();
+	return !Settings || Settings->Settings.bUseControlModifierToMoveKeys;
+}
+
 } // namespace UE::Sequencer::ToolableTimeline
 
 #undef LOCTEXT_NAMESPACE

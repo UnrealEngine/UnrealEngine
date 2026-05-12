@@ -120,6 +120,9 @@ public:
 	/** @return True if the drag range indicator should be shown when the tool is dragging. */
 	virtual bool ShouldShowDragRangeIndicator() const { return false; }
 
+	/** @return True if this tool should be deactivated when outliner selection changes. */
+	virtual bool ShouldDeactivateOnOutlinerSelectionChanged() const { return false; }
+
 private:
 	FSimpleMulticastDelegate OnCloseDelegate;
 };

@@ -95,4 +95,6 @@ bool RemoveFrameStringLeadingZeros(const ISequencer& InSequencer, FString& InOut
 TRange<FFrameNumber> MakeTickRangeFromDisplayFrame(const FFrameNumber InDisplayFrame
 	, const FFrameRate& InDisplayRate, const FFrameRate& InTickResolution);
 
+bool ShouldUseControlModifierToMoveKeys();
+
 } // namespace UE::Sequencer::ToolableTimeline

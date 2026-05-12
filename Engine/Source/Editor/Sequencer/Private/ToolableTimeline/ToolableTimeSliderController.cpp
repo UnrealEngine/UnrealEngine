@@ -22,7 +22,6 @@
 #include "SequencerContextMenus.h"
 #include "SequencerSettings.h"
 #include "SequencerToolMenuContext.h"
-#include "SimpleView/SimpleViewUtils.h"
 #include "SSequencer.h"
 #include "SSequencerSection.h"
 #include "Styling/AppStyle.h"
@@ -904,7 +903,7 @@ TSharedPtr<SWidget> FToolableTimeSliderController::OpenContextMenu(const FGeomet
 
 		const bool bShouldSelectRightClickedKeys = SequencerSettings
 			&& SequencerSettings->IsSimpleView()
-			&& !SimpleView::Utils::ShouldUseControlModifierToMoveKeys()
+			&& !Utils::ShouldUseControlModifierToMoveKeys()
 			&& !KeysUnderMouse.IsEmpty();
 
 		if (bShouldSelectRightClickedKeys)

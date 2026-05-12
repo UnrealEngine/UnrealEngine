@@ -56,7 +56,7 @@ private:
 
 	void ToggleToolbarVisible();
 
-	bool HasSequencerKeySelection() const;
+	bool HasKeySelection() const;
 
 	void TranslateKeyLeft();
 	void TranslateKeyRight();

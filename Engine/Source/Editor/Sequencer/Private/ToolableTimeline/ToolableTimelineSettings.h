@@ -56,6 +56,14 @@ struct FToolableTimelineInstanceSettings
 	UPROPERTY(Config, EditAnywhere, Category = "General", meta = (ClampMin = "0", UIMin = "0"))
 	double FrameKeysSecondsPadding = .25;
 
+	/** Require holding Control to click and drag keys in the timeline. Disable to allow direct key dragging. */
+	UPROPERTY(Config, EditAnywhere, Category = "Behavior")
+	bool bUseControlModifierToMoveKeys = true;
+
+	/** Deactivate the active tool when the Sequencer outliner selection changes */
+	UPROPERTY(Config, EditAnywhere, Category = "Behavior")
+	bool bDeactivateToolOnOutlinerSelectionChange = true;
+
 	/** Uses virtual mouse deltas to continue scrubbing outside the view area when the mouse cursor
 	 * is no longer visually moving on the screen. If false, locks the scrub position to always stay
 	 * within the visible view range. */
