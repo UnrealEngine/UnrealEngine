@@ -167,23 +167,20 @@ namespace PVFoliage
 	}
 
 	FNormalizedPointCaches BuildNormalizedPointCaches(
-		FManagedArrayCollection& OutCollection, 
-		const FPVDistributionConditionParams& DistributionConditions
-	)
+		FManagedArrayCollection& OutCollection,
+		const FPVDistributionConditionParams& DistributionConditions,
+		TArray<float> PScalesOverride = {})
 	{
 		FNormalizedPointCaches NormalizedPointCaches;
-		FBuildOptions BuildOptions;
-		BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
-		BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
-		BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
-		BuildOptions.bComputeHeight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Height);
-		BuildOptions.bComputeGeneration = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Generation);
+		FNormalizationInputs Inputs;
+		Inputs.bComputePScales    = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
+		Inputs.bComputeLight      = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
+		Inputs.bComputeHealth     = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
+		Inputs.bComputeHeight     = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Height);
+		Inputs.bComputeGeneration = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Generation);
+		Inputs.PScalesOverride    = MoveTemp(PScalesOverride);
 
-		BuildNormalizedPointCaches(
-			OutCollection,
-			BuildOptions,
-			NormalizedPointCaches);
-
+		BuildNormalizedPointCaches(OutCollection, Inputs, NormalizedPointCaches);
 		return NormalizedPointCaches;
 	}
 };
@@ -215,7 +212,19 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 		return;
 	}
 
-	const FNormalizedPointCaches NormalizedPointCaches = PVFoliage::BuildNormalizedPointCaches(OutCollection, DistributionConditions);
+	TArray<float> PScalesOverride;
+	if (DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale))
+	{
+		auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutCollection);
+		auto BudHormoneLevels    = PV::FBudHormoneLevelsAttribute::GetAttribute(OutCollection);
+		PScalesOverride = PV::HormoneDistributionHelper::RemapPScalesToEthyleneThreshold(
+			PointScaleAttribute,
+			BudHormoneLevels,
+			DistributionSettings.EthyleneThreshold);
+	}
+
+	const FNormalizedPointCaches NormalizedPointCaches = PVFoliage::BuildNormalizedPointCaches(
+		OutCollection, DistributionConditions, MoveTemp(PScalesOverride));
 
 	FRandomStream RandomStream;
 	RandomStream.Initialize(RandomSeed);
@@ -270,7 +279,22 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 		return;
 	}
 
-	const FNormalizedPointCaches NormalizedPointCaches = PVFoliage::BuildNormalizedPointCaches(OutCollection, DistributionConditions);
+	TArray<float> PScalesOverride;
+	if (DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale))
+	{
+		auto BranchPointsAttribute       = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
+		auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
+		auto PointScaleAttribute          = PV::FPointScaleAttribute::GetAttribute(OutCollection);
+		PScalesOverride = PV::ParametricDistributionHelper::RemapPScalesToGradientRange(
+			BranchPointsAttribute,
+			PointLengthFromRootAttribute,
+			PointScaleAttribute,
+			SpacingSettings.RelativeStart,
+			SpacingSettings.RelativeEnd);
+	}
+
+	const FNormalizedPointCaches NormalizedPointCaches = PVFoliage::BuildNormalizedPointCaches(
+		OutCollection, DistributionConditions, MoveTemp(PScalesOverride));
 
 	FRandomStream RandomStream;
 	RandomStream.Initialize(RandomSeed);

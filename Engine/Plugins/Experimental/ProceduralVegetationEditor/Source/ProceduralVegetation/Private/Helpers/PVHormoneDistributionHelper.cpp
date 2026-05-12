@@ -48,6 +48,47 @@ TArray<float> PV::HormoneDistributionHelper::RemapPlantGradientToEthyleneThresho
 	return NormalizedPlantGradients;
 }
 
+TArray<float> PV::HormoneDistributionHelper::RemapPScalesToEthyleneThreshold(
+	PV::FPointScaleAttributeConstView PointScaleAttribute,
+	PV::FBudHormoneLevelsAttributeConstView BudHormoneLevels,
+	float EthyleneThreshold)
+{
+	float MinScale = TNumericLimits<float>::Max();
+	float MaxScale = TNumericLimits<float>::Lowest();
+
+	const int32 NumPoints = PointScaleAttribute.Num();
+
+	for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+	{
+		if (BudHormoneLevels[PointIndex].Ethylene <= EthyleneThreshold)
+		{
+			const float Scale = PointScaleAttribute[PointIndex];
+			MinScale = FMath::Min(MinScale, Scale);
+			MaxScale = FMath::Max(MaxScale, Scale);
+		}
+	}
+
+	TArray<float> NormalizedScales;
+	NormalizedScales.Reserve(NumPoints);
+
+	for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+	{
+		float NormalizedScale = 0.0f;
+
+		if (MaxScale > MinScale)
+		{
+			NormalizedScale = FMath::GetMappedRangeValueClamped(
+				FVector2f(MinScale, MaxScale),
+				FVector2f(0.0f, 1.0f),
+				FMath::Clamp(PointScaleAttribute[PointIndex], MinScale, MaxScale));
+		}
+
+		NormalizedScales.Add(NormalizedScale);
+	}
+
+	return NormalizedScales;
+}
+
 TArray<TArray<float>> PV::HormoneDistributionHelper::RemapBranchGradientToEthyleneThreshold(
 	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 	PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,

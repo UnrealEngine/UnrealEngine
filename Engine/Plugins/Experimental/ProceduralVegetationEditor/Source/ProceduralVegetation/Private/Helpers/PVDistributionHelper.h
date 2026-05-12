@@ -64,13 +64,14 @@ namespace PV::DistributionConditionUtils
 		void Reset(const int32 NumPoints);
 	};
 
-	struct FBuildOptions
+	struct FNormalizationInputs
 	{
-		bool bComputePScales = true;
-		bool bComputeLight  = true;
-		bool bComputeHealth = true;
-		bool bComputeHeight = true;
+		bool bComputePScales    = true;
+		bool bComputeLight      = true;
+		bool bComputeHealth     = true;
+		bool bComputeHeight     = true;
 		bool bComputeGeneration = true;
+		TArray<float> PScalesOverride;
 	};
 
 	FORCEINLINE float UpAlignmentNormalized(const FVector3f& ApicalDirection)
@@ -90,7 +91,7 @@ namespace PV::DistributionConditionUtils
 
 	void BuildNormalizedPointCaches(
 		const FManagedArrayCollection& Collection,
-		const FBuildOptions& Options,
+		const FNormalizationInputs& Options,
 		FNormalizedPointCaches& OutCaches);
 	
 	namespace ConditionPicker

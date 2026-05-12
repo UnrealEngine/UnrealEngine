@@ -28,6 +28,70 @@ int32 PV::ParametricDistributionHelper::IndexedRandomIntInclusive(const int32 Se
 	return LocalRandom.RandRange(MinValue, MaxValue);
 }
 
+TArray<float> PV::ParametricDistributionHelper::RemapPScalesToGradientRange(
+	FBranchPointsAttributeConstView BranchPointsAttribute,
+	FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+	FPointScaleAttributeConstView PointScaleAttribute,
+	float RelativeStart,
+	float RelativeEnd)
+{
+	float MinScale = TNumericLimits<float>::Max();
+	float MaxScale = TNumericLimits<float>::Lowest();
+
+	for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
+	{
+		const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+
+		if (BranchPoints.Num() < 2)
+		{
+			continue;
+		}
+
+		const float LFRofRoot = PointLengthFromRootAttribute[BranchPoints[0]];
+		const float LFRofTip  = PointLengthFromRootAttribute[BranchPoints.Last()];
+
+		if (LFRofTip <= LFRofRoot + KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+
+		for (int32 PointIndex : BranchPoints)
+		{
+			const float BranchGradient = FMath::GetMappedRangeValueClamped(
+				FVector2f(LFRofRoot, LFRofTip),
+				FVector2f(0.0f, 1.0f),
+				PointLengthFromRootAttribute[PointIndex]);
+
+			if (BranchGradient >= RelativeStart && BranchGradient <= RelativeEnd)
+			{
+				const float Scale = PointScaleAttribute[PointIndex];
+				MinScale = FMath::Min(MinScale, Scale);
+				MaxScale = FMath::Max(MaxScale, Scale);
+			}
+		}
+	}
+
+	TArray<float> NormalizedScales;
+	NormalizedScales.Reserve(PointScaleAttribute.Num());
+
+	for (int32 PointIndex = 0; PointIndex < PointScaleAttribute.Num(); ++PointIndex)
+	{
+		float NormalizedScale = 0.0f;
+
+		if (MaxScale > MinScale)
+		{
+			NormalizedScale = FMath::GetMappedRangeValueClamped(
+				FVector2f(MinScale, MaxScale),
+				FVector2f(0.0f, 1.0f),
+				FMath::Clamp(PointScaleAttribute[PointIndex], MinScale, MaxScale));
+		}
+
+		NormalizedScales.Add(NormalizedScale);
+	}
+
+	return NormalizedScales;
+}
+
 float PV::ParametricDistributionHelper::ComputeAttachmentScale(
 	const int32 BudIndex,
 	const int32 RandomSeed,
