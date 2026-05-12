@@ -458,6 +458,17 @@ struct IRenderAssetStreamingManager : public IStreamingManager
 	/** Check whether all runtime-allowed LODs have been loaded. */
 	virtual bool IsFullyStreamedIn(UStreamableRenderAsset* RenderAsset) = 0;
 
+	/**
+	 * Try to register an asset as protected from stream-out. Succeeds only if the asset
+	 * currently has no pending streaming operation. While registered, the streaming
+	 * manager will not initiate a StreamOut on this asset. StreamIn is NOT gated.
+	 *
+	 * Caller must call UnregisterStreamOutProtectedAsset(), the streaming manager also
+	 * drops any registration when the asset is removed from streaming (BeginDestroy path).
+	 */
+	virtual bool TryRegisterStreamOutProtectedAsset(UStreamableRenderAsset* Asset) = 0;
+	virtual void UnregisterStreamOutProtectedAsset(UStreamableRenderAsset* Asset) = 0;
+
 	virtual int64 GetMemoryOverBudget() const = 0;
 
 	/** Pool size for streaming. */

@@ -146,6 +146,14 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	/** Only call on the game thread. */
 	virtual bool IsFullyStreamedIn(UStreamableRenderAsset* RenderAsset) override;
 
+	virtual bool TryRegisterStreamOutProtectedAsset(UStreamableRenderAsset* Asset) override;
+	virtual void UnregisterStreamOutProtectedAsset(UStreamableRenderAsset* Asset) override;
+
+	/** Calls Asset->StreamOut() unless the asset is registered as protected.
+	 *  The read lock is held across the StreamOut call.
+	 *  Returns Asset->StreamOut()'s result, or false if the asset is protected. */
+	bool StreamOutProtected(UStreamableRenderAsset* Asset, int32 NewMipCount);
+
 	/** Adds a ULevel to the streaming manager. */
 	virtual void AddLevel( class ULevel* Level ) override;
 
@@ -456,6 +464,11 @@ private:
 	// An event used to prevent FUpdateStreamingRenderAssetsTask from overlapping with related work
 	FGraphEventRef StreamingRenderAssetsSyncEvent;
 	TArray<FStreamingRenderAsset>& GetStreamingRenderAssetsAsyncSafe();
+
+
+	 // Assets temporarily protected from StreamOut 
+	TArray<UStreamableRenderAsset*> StreamOutProtectedAssets;
+	mutable FRWLock StreamOutProtectedAssetsLock;
 
 	FAbandonedRenderAssetUpdateManager AbandonedRenderAssetUpdateManager;
 

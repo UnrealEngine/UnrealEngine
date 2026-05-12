@@ -306,9 +306,17 @@ struct FSkinWeightProfilesData
 	ENGINE_API void PumpGPUReadback();
 
 	/**
+	* @returns	True if a call to EnqueueGPUReadback would actually issue an RT command that
+	*			produces a GPU readback (i.e. base buffer / weight data is available, and CPU
+	*			data is not already a usable substitute). Use this to decide whether it is
+	*			worth registering stream-out protection or otherwise paying the readback cost.
+	*/
+	ENGINE_API bool ShouldEnqueueGPUReadback() const;
+
+	/**
 	* @returns	Returns true if GPU Readback data is ready and buffer has been initialized. Otherwise,
-	*			returns false and ticks the GPU Readback pump. If true, it is safe to update the skin 
-	*			weight override buffer for given Skeletal Mesh LOD this Skin Weight Data is associated 
+	*			returns false and ticks the GPU Readback pump. If true, it is safe to update the skin
+	*			weight override buffer for given Skeletal Mesh LOD this Skin Weight Data is associated
 	*			with.
 	*/
 	ENGINE_API bool DoReadbackIfNeeded(const FSkinWeightProfileStack& InProfileStack);
@@ -340,9 +348,14 @@ private:
 
 	TMap<FSkinWeightProfileStack, FSkinWeightVertexBuffer*> ProfileStackToBuffer;
 
-	// Lightweight lock to safeguard reads/writes to profile stack to buffer map.
-	// Useful since read and write locks are atomic operations and does not yield
-	// the thread. 
+	// Guards both the ProfileStackToBuffer map structure AND the contents of the
+	// FSkinWeightVertexBuffer values stored in it (WeightData, Data, NumBoneWeights,
+	// VertexBufferRHI). Any code path that mutates buffer contents — Apply, Init,
+	// CreateRHIBuffer, InitRHI/ReleaseRHIForStreaming — must hold the WRITE lock.
+	// The READ lock is only valid for "look up a pointer and stop" — once any
+	// member of the buffer is touched (mutate or read of mutable state), promote
+	// to write. This is required because Apply performs delete + new on WeightData
+	// and concurrent readers must not observe a torn buffer.
 	mutable UE::FRWSpinLock ProfileBufferMapLock;
 	
 	TMap<FName, FRuntimeSkinWeightProfileData> OverrideData;

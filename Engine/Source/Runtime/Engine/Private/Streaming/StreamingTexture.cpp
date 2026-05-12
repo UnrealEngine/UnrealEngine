@@ -595,7 +595,14 @@ void FStreamingRenderAsset::StreamWantedMips_Internal(FRenderAssetStreamingManag
 		{
 			if (LocalWantedMips < ResidentMips)
 			{
-				RenderAsset->StreamOut(LocalWantedMips);
+				// Protection-aware StreamOut: if an external consumer holds the asset,
+				// this returns false without invoking StreamOut. The async task will
+				// keep producing stream-out requests so the next tick after release
+				// picks this up.
+				if (!Manager.StreamOutProtected(RenderAsset, LocalWantedMips))
+				{
+					return;
+				}
 			}
 			else // WantedMips > ResidentMips
 			{

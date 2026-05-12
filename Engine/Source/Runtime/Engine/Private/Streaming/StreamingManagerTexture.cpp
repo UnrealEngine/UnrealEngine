@@ -86,6 +86,13 @@ static TAutoConsoleVariable<int32> CVarFlushDeferredMipLevelChangeCallbacksBefor
 	TEXT("Whether to flush deferred mip level change callbacks before GC."),
 	ECVF_Default);
 
+static int32 GRenderAssetStreamingEnableStreamOutProtection = 1;
+static FAutoConsoleVariableRef CVarStreamingEnableStreamOutProtection(
+	TEXT("r.Streaming.EnableStreamOutProtection"),
+	GRenderAssetStreamingEnableStreamOutProtection,
+	TEXT("Whether streamable render assets can be added to the streaming manager's stream-out protection list."),
+	ECVF_Default);
+
 static int32 GRenderAssetStreamingEnableStrippingDuplicatePrimitiveComponent = 1;
 static FAutoConsoleVariableRef CVarStreamingEnableStrippingDuplicatePrimitiveComponent(
 	TEXT("r.Streaming.EnableStrippingDuplicatePrimitiveComponent"),
@@ -419,7 +426,9 @@ bool FRenderAssetStreamingManager::StreamOutRenderAssetData( int64 RequiredMemor
 		const int32 MinimalSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.MinAllowedMips);
 		const int32 CurrentSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.ResidentMips);
 
-		if (StreamingRenderAsset.RenderAsset->StreamOut(StreamingRenderAsset.MinAllowedMips))
+		// Protection-aware StreamOut: held by external consumer (e.g. SkinWeightProfile readback)
+		// returns false. Next eviction pass picks the asset up after release.
+		if (StreamOutProtected(StreamingRenderAsset.RenderAsset, StreamingRenderAsset.MinAllowedMips))
 		{
 			MemoryDropped += CurrentSize - MinimalSize; 
 			TempMemoryUsed += MinimalSize;
@@ -1053,7 +1062,60 @@ void FRenderAssetStreamingManager::RemoveStreamingRenderAsset( UStreamableRender
 	// Remove reference to this texture/mesh.
 	ReferencedRenderAssets.Remove(RenderAsset);
 
+
+	{
+		// Ensure the protected array can never hold a stale pointer.
+		FRWScopeLock Lock(StreamOutProtectedAssetsLock, SLT_Write);
+		StreamOutProtectedAssets.RemoveSingleSwap(RenderAsset, EAllowShrinking::No);
+	}
+
 	STAT(GatheredStats.CallbacksCycles += FPlatformTime::Cycles();)
+}
+
+bool FRenderAssetStreamingManager::TryRegisterStreamOutProtectedAsset(UStreamableRenderAsset* Asset)
+{
+	if (!Asset)
+	{
+		return false;
+	}
+
+	FRWScopeLock Lock(StreamOutProtectedAssetsLock, SLT_Write);
+
+	// HasPendingInitOrStreaming() is tested under the same lock that StreamOut paths
+	// take (read), so concurrent StreamOut paths are either:
+	//  - blocked waiting for this write lock and will see Asset in the array, or
+	//  - already finished — in which case HasPendingInitOrStreaming() reports true
+	//    and we bail.
+	if (Asset->HasPendingInitOrStreaming())
+	{
+		return false;
+	}
+
+	if (GRenderAssetStreamingEnableStreamOutProtection)
+	{
+		StreamOutProtectedAssets.AddUnique(Asset);
+	}
+	return true;
+}
+
+void FRenderAssetStreamingManager::UnregisterStreamOutProtectedAsset(UStreamableRenderAsset* Asset)
+{
+	if (!Asset)
+	{
+		return;
+	}
+	FRWScopeLock Lock(StreamOutProtectedAssetsLock, SLT_Write);
+	StreamOutProtectedAssets.RemoveSingleSwap(Asset, EAllowShrinking::No);
+}
+
+bool FRenderAssetStreamingManager::StreamOutProtected(UStreamableRenderAsset* Asset, int32 NewMipCount)
+{
+	FRWScopeLock Lock(StreamOutProtectedAssetsLock, SLT_ReadOnly);
+	if (StreamOutProtectedAssets.Contains(Asset))
+	{
+		return false;
+	}
+	return Asset->StreamOut(NewMipCount);
 }
 
 bool FRenderAssetStreamingManager::IsFullyStreamedIn(UStreamableRenderAsset* RenderAsset)

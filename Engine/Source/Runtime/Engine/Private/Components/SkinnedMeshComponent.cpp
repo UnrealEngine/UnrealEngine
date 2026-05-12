@@ -1440,7 +1440,6 @@ void USkinnedMeshComponent::UpdateSkinWeightProfileReadbackIfNeeded(int32 LODInd
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_USkinnedMeshComponent_UpdateSkinWeightProfileReadbackIfNeeded);
 
-	using EReadbackStatus = FSkinWeightProfilesData::EReadbackStatus;
 	if (bSkinWeightProfilePending && IsSkinnedMeshSkinWeightProfilesOnRenderThread())
 	{
 		FSkeletalMeshRenderData* SkelMeshRenderData = GetSkeletalMeshRenderData();
@@ -1452,8 +1451,8 @@ void USkinnedMeshComponent::UpdateSkinWeightProfileReadbackIfNeeded(int32 LODInd
 		FSkeletalMeshLODRenderData& LODRenderData = SkelMeshRenderData->LODRenderData[LODIndex];
 		if (!LODRenderData.IsDataReady())
 		{
-			// Data is actively being serialized in a different thread, 
-			// skip this time. 
+			// Data is actively being serialized in a different thread,
+			// skip this time.
 			return;
 		}
 
@@ -1465,6 +1464,26 @@ void USkinnedMeshComponent::UpdateSkinWeightProfileReadbackIfNeeded(int32 LODInd
 
 		FSkinWeightProfilesData& SkinWeightProfilesData = LODRenderData.SkinWeightProfilesData;
 		const FSkinWeightProfileStack ProfileStack{ CurrentSkinWeightProfileLayers };
+
+		// If a real GPU readback is going to fire, register stream-out protection so the
+		// underlying VB resource isn't replaced out from under the captured BaseBuffer*
+		// before the RT lambda runs EnqueueCopy.
+		if (SkinWeightProfilesData.ShouldEnqueueGPUReadback())
+		{
+			IRenderAssetStreamingManager& RAMgr = IStreamingManager::Get().GetRenderAssetStreamingManager();
+			if (!RAMgr.TryRegisterStreamOutProtectedAsset(Asset))
+			{
+				// Pending streaming op in flight; defer to next call.
+				// bSkinWeightProfilePending stays true so we retry next frame.
+				return;
+			}
+
+			// Hand release responsibility to FSkinWeightProfileManager's polling.
+			if (FSkinWeightProfileManager* SWPMgr = FSkinWeightProfileManager::Get(GetWorld()))
+			{
+				SWPMgr->RegisterStreamOutProtection_AsyncSafe(Asset);
+			}
+		}
 
 		if(SkinWeightProfilesData.DoReadbackIfNeeded(ProfileStack))
 		{
