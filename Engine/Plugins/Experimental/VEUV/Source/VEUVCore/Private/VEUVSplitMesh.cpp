@@ -73,7 +73,7 @@ static void SplitFacesInternal(
 	}
 	else
 	{
-		RemapContext.Initialize(SolveContext->Charts.Num(), InMesh.Vertices.Num());
+		RemapContext.Initialize(SolveContext->Charts.Num(), InMesh.Vertices.Num()); //-V522
 	}
 	
 	// Helper, get the remap for a voxel index
