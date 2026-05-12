@@ -806,7 +806,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	}
 
 	bool bPrevUseTiledInstanceDataLayout = bUseTiledInstanceDataLayout;
-	bUseTiledInstanceDataLayout = CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread() >= 0;
+	bUseTiledInstanceDataLayout = CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread() >= 0 && GRHIGlobals.ReservedResources.Supported;
 	int32 NewTileSizeLog2 = FMath::Max(0, CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread());
 	// if it toggled tiled<->SOA OR the tile size changed, reupload everything 
 	if (bPrevUseTiledInstanceDataLayout != bUseTiledInstanceDataLayout)
@@ -826,9 +826,8 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		bUpdateAllPrimitives = true;
 	}
 
-	const bool bUseReservedResources = bUseTiledInstanceDataLayout && GRHIGlobals.ReservedResources.Supported;
 	// For the reserved case, we reserve a "max-sized" buffer up front, otherwise leave it to the resize.
-	if (bUseReservedResources && !InstanceSceneDataBuffer.IsValid())
+	if (bUseTiledInstanceDataLayout && !InstanceSceneDataBuffer.IsValid())
 	{
 		// allocate ~2GB of address space
 		const uint64 MaxSizeInBytes = uint64(2048) << 20;
