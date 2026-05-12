@@ -18,6 +18,8 @@ class IAnalysisSession;
 
 namespace UE::Audio::Insights
 {
+	class FTraceModule;
+
 	// How the cache manage handles new incoming messages
 	// Cache - will save the incoming message inside the cache to be retrievable later
 	// Process - sends the message to the Audio Insights providers to be processed and displayed in the UI
@@ -64,6 +66,9 @@ namespace UE::Audio::Insights
 		void StopCachingAndProcessingNewMessages();
 		TRange<double> GetPlottingRange() const;
 
+		void BindToTraceModule(FTraceModule& InTraceModule);
+		void UnbindFromTraceModule(FTraceModule& InTraceModule);
+
 	private:
 		// Insights::ITimingViewExtender interface
 		virtual void OnBeginSession(UE::Insights::Timing::ITimingViewSession& InSession) override;
@@ -71,6 +76,7 @@ namespace UE::Audio::Insights
 		virtual void Tick(UE::Insights::Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession) override;
 
 		void OnTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker);
+		void OnAnalysisStarting(const double Timestamp);
 
 		const TraceServices::IAnalysisSession* AnalysisSession = nullptr;
 		UE::Insights::Timing::ITimingViewSession* TimingView = nullptr;
@@ -80,6 +86,8 @@ namespace UE::Audio::Insights
 		TRange<double> PlottingRange { 0.0, MaxPlottingHistorySeconds };
 		double TraceDurationSeconds = 0.0;
 		bool bUserInputDetected = false;
+
+		FDelegateHandle OnAnalysisStartingHandle;
 	};
 } // namespace UE::Audio::Insights
 

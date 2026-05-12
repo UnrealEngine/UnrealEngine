@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "AudioInsightsTimingViewExtender.h"
 
+#include "AudioInsightsTraceModule.h"
 #include "Insights/ITimingViewSession.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
@@ -86,6 +87,25 @@ namespace UE::Audio::Insights
 		{
 			OnTimingViewTimeMarkerChanged.Broadcast(InTimestamp);
 		}
+	}
+
+	void FAudioInsightsTimingViewExtender::BindToTraceModule(FTraceModule& InTraceModule)
+	{
+		OnAnalysisStartingHandle = InTraceModule.OnAnalysisStarting.AddRaw(this, &FAudioInsightsTimingViewExtender::OnAnalysisStarting);
+	}
+
+	void FAudioInsightsTimingViewExtender::UnbindFromTraceModule(FTraceModule& InTraceModule)
+	{
+		if (OnAnalysisStartingHandle.IsValid())
+		{
+			InTraceModule.OnAnalysisStarting.Remove(OnAnalysisStartingHandle);
+			OnAnalysisStartingHandle.Reset();
+		}
+	}
+
+	void FAudioInsightsTimingViewExtender::OnAnalysisStarting(const double Timestamp)
+	{
+		ResumeTimeMarker();
 	}
 
 	void FAudioInsightsTimingViewExtender::OnTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker)
