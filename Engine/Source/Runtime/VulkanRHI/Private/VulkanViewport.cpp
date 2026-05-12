@@ -73,9 +73,6 @@ void FVulkanBackBuffer::AcquireBackBufferImage(FVulkanCommandListContext& Contex
 			Image = ImageView->GetTextureView().Image;
 			DefaultView = ImageView;
 			PartialView = ImageView;
-
-			// Wait for semaphore signal before writing to backbuffer image
-			Context.AddWaitSemaphore(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, Viewport->AcquiredSemaphore);
 		}
 		else
 		{
@@ -241,10 +238,13 @@ bool FVulkanViewport::TryAcquireImageIndex(FVulkanCommandListContext& Context)
 {
 	if (SwapChain && FVulkanPlatform::IsWindowValid(WindowHandle))
 	{
-		int32 Result = SwapChain->AcquireImageIndex(&AcquiredSemaphore);
+		const int32 Result = SwapChain->AcquireImageIndex(&AcquiredSemaphore);
 		if (Result >= 0)
 		{
 			AcquiredImageIndex = Result;
+
+			// Wait for semaphore signal before writing to backbuffer image
+			Context.AddWaitSemaphore(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, AcquiredSemaphore);
 
 			if (BackBufferData[AcquiredImageIndex].bFirstUse)
 			{
@@ -743,11 +743,8 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 			// swapchain can go out of date, do not crash at this point
 			if (LIKELY(TryAcquireImageIndex(Context)))
 			{
-				// Wait for semaphore signal before writing to backbuffer image
-				Context.AddWaitSemaphore(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT, AcquiredSemaphore);
-				
-				uint32 WindowSizeX = FMath::Min(SizeX, SwapChain->InternalWidth);
-				uint32 WindowSizeY = FMath::Min(SizeY, SwapChain->InternalHeight);
+				const uint32 WindowSizeX = FMath::Min(SizeX, SwapChain->InternalWidth);
+				const uint32 WindowSizeY = FMath::Min(SizeY, SwapChain->InternalHeight);
 
 				FBackbufferImageData& Data = BackBufferData[AcquiredImageIndex];
 				CopyImageToBackBuffer(Context, *RenderingBackBuffer.GetReference(), *Data.Texture.GetReference(), SizeX, SizeY, WindowSizeX, WindowSizeY, SwapChain->GetCachedSurfaceTransform());
