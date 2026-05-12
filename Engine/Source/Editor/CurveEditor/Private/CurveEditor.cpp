@@ -1966,6 +1966,37 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 				CurvesToMatchTo.Remove(Curve);
 			}
 		}
+
+		// If the primary pass used long-name matching and some target curves were never
+		// matched (e.g. an unrelated control selected alongside the exact-match one),
+		// do a second pass using IntentionName only so those curves still receive the paste. 
+		// (e.g foot_R can be pasted onto both foot_R and foot_L of another control)
+		if (bUseLongNameForMatches && CurvesToMatchTo.Num() > 0)
+		{
+			for (UCurveEditorCopyableCurveKeys* SourceCurveKeys : SourceBuffer->Curves)
+			{
+				TArray<FCurveModelID> CurvesToRemove;
+				for (const FCurveModelID& TargetCurveID : CurvesToMatchTo)
+				{
+					FCurveModel* TargetCurve = FindCurve(TargetCurveID);
+					if (TargetCurve && SourceCurveKeys->IntentionName == TargetCurve->GetIntentionName())
+					{
+						CopyPairs.Add(TPair<UCurveEditorCopyableCurveKeys*, FCurveModelID>(SourceCurveKeys, TargetCurveID));
+						CurvesToRemove.Add(TargetCurveID);
+
+						if (!bOnlyOneSetOfSourceIntentions)
+						{
+							break;
+						}
+					}
+				}
+
+				for (const FCurveModelID& Curve : CurvesToRemove)
+				{
+					CurvesToMatchTo.Remove(Curve);
+				}
+			}
+		}
 	}
 
 	// Now that we've calculated the source curve for each destination curve, copy them over.
