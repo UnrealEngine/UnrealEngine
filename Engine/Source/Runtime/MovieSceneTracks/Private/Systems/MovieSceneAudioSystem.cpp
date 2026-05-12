@@ -288,12 +288,10 @@ struct FEvaluateAudio
 			return EAudioEvaluationType::Skip;
 		}
 
-		if (
-			(Context.GetStatus() != EMovieScenePlayerStatus::Playing && 
-			 Context.GetStatus() != EMovieScenePlayerStatus::Scrubbing && 
-			 Context.GetStatus() != EMovieScenePlayerStatus::Stepping)
-			||
-			Context.GetDirection() == EPlayDirection::Backwards)
+		const EMovieScenePlayerStatus::Type Status = Context.GetStatus();
+		const bool bIsPlayingForward = Status == EMovieScenePlayerStatus::Playing && Context.GetDirection() == EPlayDirection::Forwards;
+		
+		if (!bIsPlayingForward && !IsSeekingStatus(Status))
 		{
 			// stopped, recording, etc
 			return EAudioEvaluationType::Stop;
