@@ -807,6 +807,37 @@ static FString GetShaderChunkNameFromPakChunk(const FStringView& PakChunkName, c
 	return FString::Printf(TEXT("ShaderArchive-%s_Chunk%d%s-%s"), ProjectName, ChunkId, *ChunkIdSuffix, InFormatAndPlatformName);
 }
 
+// Returns true if a parsed pakchunk suffix denotes an Install-On-Demand container.
+// Pakchunk suffixes can combine multiple tokens (e.g. "ondemandoptional"), so we substring-match
+// against the IAD-class tokens. The substring "iad" matches both "iad" and "fatiad".
+static bool IsIADChunkSuffix(FStringView ChunkIdSuffix)
+{
+	return ChunkIdSuffix.Contains(TEXTVIEW("iad")) || ChunkIdSuffix.Contains(TEXTVIEW("ondemand"));
+}
+
+// Returns true if a parsed pakchunk suffix denotes a container that is not guaranteed to be installed
+// when the game runs. This includes IAD containers and "optional" containers.
+// Used to exclude such containers from acting as parent sources during shadermap dedup, since shadermaps
+// in a not-guaranteed-installed parent can't be relied upon.
+static bool IsExternalChunkSuffix(FStringView ChunkIdSuffix)
+{
+	return IsIADChunkSuffix(ChunkIdSuffix) || ChunkIdSuffix.Contains(TEXTVIEW("optional"));
+}
+
+// Matches a configured container reference (e.g. "pakchunk1") against a real container name (e.g. "pakchunk1-WindowsClient")
+// with platform-suffix tolerance but no prefix ambiguity. Specifically:
+//   "pakchunk1"  matches "pakchunk1" and "pakchunk1-WindowsClient" but NOT "pakchunk10" / "pakchunk100" / "pakchunk1optional".
+// The configured name must equal the container name OR be followed by a '-' platform separator. Prevents the silent
+// misconfiguration where a substring match would route shaders to "pakchunk10" when the user wrote "pakchunk1".
+static bool DoesContainerNameMatchSpec(FStringView ContainerName, FStringView Spec)
+{
+	if (!ContainerName.StartsWith(Spec))
+	{
+		return false;
+	}
+	return ContainerName.Len() == Spec.Len() || ContainerName[Spec.Len()] == TEXT('-');
+}
+
 // Adds a new container target file that acts as a proxy for shader libraries that are re-assigned to a new container target.
 static FContainerTargetFile* AddShaderLibraryHeaderToContainerTarget(FContainerTargetSpec* ContainerTarget, const FStringView& PakChunkName, const TCHAR* ProjectName, const TCHAR* InFormatAndPlatformName)
 {
@@ -893,6 +924,11 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 #if WITH_EDITORONLY_DATA
 		UE_LOGF(LogIoStore, Display, "Shader library chunk override is enabled");
 
+		// Resolve [ShaderCodeLibrary.PakChunkOverride] +FormatTargetContainer entries before proxy generation, so the
+		// subsequent proxy/drop/assign passes can consult FormatToOverrideContainer. Pass the cook's format list so
+		// the resolver can drop rules whose format isn't produced (catches typos and cross-platform misconfiguration).
+		ResolveFormatTargetContainerOverrides(ContainerTargets, FormatAndPlatformNames);
+
 		//@lh-todo:
 		//  We need to generate all target files for ShaderCodeLibrary chunks. The shader library headers for both IAD and non-IAD
 		//  must be put into non-IAD containers, so they are always mounted and immediately installed.
@@ -907,15 +943,33 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 			{
 				// Add proxy target files for all containers that don't contain a shader library yet.
 				// This provides the shader library targets for pakchunks that were overridden but didn't have an assigned shader library previously.
-				for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+				//
+				// When a format is listed in [ShaderCodeLibrary.PakChunkOverride] +FormatTargetContainer, only its override
+				// container gets a proxy. All other containers are skipped for that format because their shaders will be
+				// redirected into the override container during AssignShaderArchives, and any pre-existing source target
+				// files for that format in other containers will be dropped post-preload.
+				for (const FString& FormatAndPlatformName : FormatAndPlatformNames)
 				{
-					for (const FString& FormatAndPlatformName : FormatAndPlatformNames)
+					if (FContainerTargetSpec* const* OverrideTarget = FormatToOverrideContainer.Find(FormatAndPlatformName))
 					{
-						if (!HasContainerShaderLibraryFormat(*ContainerTarget, FormatAndPlatformName))
+						FContainerTargetSpec* OverrideContainer = *OverrideTarget;
+						if (!HasContainerShaderLibraryFormat(*OverrideContainer, FormatAndPlatformName))
 						{
-							// Add new proxy target file for shader library, since it doesn't have one in the current container target for this format.
-							FContainerTargetFile* ProxyTargetFile = AddShaderLibraryHeaderToContainerTarget(ContainerTarget, ContainerTarget->Name.ToString(), *ProjectName, *FormatAndPlatformName);
-							UE_LOGF(LogIoStore, Display, "Add shader library proxy target file '%ls' to container '%ls'", *ProxyTargetFile->NormalizedSourcePath, *ContainerTarget->Name.ToString());
+							FContainerTargetFile* ProxyTargetFile = AddShaderLibraryHeaderToContainerTarget(OverrideContainer, OverrideContainer->Name.ToString(), *ProjectName, *FormatAndPlatformName);
+							UE_LOGF(LogIoStore, Display, "Add shader library proxy target file '%ls' to override container '%ls' (format '%ls')",
+								*ProxyTargetFile->NormalizedSourcePath, *OverrideContainer->Name.ToString(), *FormatAndPlatformName);
+						}
+					}
+					else
+					{
+						for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+						{
+							if (!HasContainerShaderLibraryFormat(*ContainerTarget, FormatAndPlatformName))
+							{
+								// Add new proxy target file for shader library, since it doesn't have one in the current container target for this format.
+								FContainerTargetFile* ProxyTargetFile = AddShaderLibraryHeaderToContainerTarget(ContainerTarget, ContainerTarget->Name.ToString(), *ProjectName, *FormatAndPlatformName);
+								UE_LOGF(LogIoStore, Display, "Add shader library proxy target file '%ls' to container '%ls'", *ProxyTargetFile->NormalizedSourcePath, *ContainerTarget->Name.ToString());
+							}
 						}
 					}
 				}
@@ -948,6 +1002,98 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 					UE_LOGF(LogIoStore, Warning, "Failed preloading shader library '%ls'", *TargetFile.NormalizedSourcePath);
 				}
 			});
+		}
+
+		// Normalize monolithic shader library source target files to the per-pakchunk "_Chunk<N>" naming form.
+		// When the cooker emits a single shared shader library per format (e.g. "ShaderArchive-<Project>-PCD3D_SM6-PCD3D_SM6")
+		// instead of pre-chunked libraries, the source target file's name lacks the "_Chunk<N>" suffix that the runtime uses
+		// to look up a shader library on pakchunk mount (see FNamedShaderLibrary::OnPakFileMounted). Rewrite the source path
+		// here, after preload has finished reading from it, so that AssignShaderArchives and ConvertToIoStoreShaderLibrary
+		// produce ChunkIds that match the runtime's expected name pattern for the container the library lives in.
+		{
+			IOSTORE_CPU_SCOPE(NormalizeMonolithicShaderLibraryNames);
+			static constexpr FStringView ChunkNameToken = TEXTVIEW("_Chunk");
+			TargetFileIterator.ForEachTargetFile([&ProjectName](FContainerTargetFile& TargetFile) -> void {
+				if (IsTargetFileExcludedFromChunkReassignment(TargetFile))
+				{
+					return;
+				}
+				FShaderLibraryNameInfo LibraryNameInfo;
+				if (!LibraryNameInfo.ParseFromFilename(*TargetFile.NormalizedSourcePath))
+				{
+					return;
+				}
+				// Detect the "_Chunk<N>" suffix produced by AddShaderLibraryHeaderToContainerTarget. If absent, the file is
+				// a monolithic source library that needs to be remapped onto its container's pakchunk identity.
+				const int32 ChunkSuffixPos = LibraryNameInfo.ChunkName.Find(ChunkNameToken, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+				const int32 DigitPosAfterChunkToken = ChunkSuffixPos + ChunkNameToken.Len();
+				const bool bAlreadyChunked = ChunkSuffixPos != INDEX_NONE
+					&& DigitPosAfterChunkToken < LibraryNameInfo.ChunkName.Len()
+					&& FChar::IsDigit(LibraryNameInfo.ChunkName[DigitPosAfterChunkToken]);
+				if (bAlreadyChunked)
+				{
+					return;
+				}
+				check(TargetFile.ContainerTarget);
+				const FString OldName = TargetFile.NormalizedSourcePath;
+				TargetFile.NormalizedSourcePath = GetShaderChunkNameFromPakChunk(
+					TargetFile.ContainerTarget->Name.ToString(),
+					*ProjectName,
+					*LibraryNameInfo.GetFormatAndPlatformName());
+				TargetFile.ChunkId = FIoChunkId::InvalidChunkId;
+				UE_LOGF(LogIoStore, Display,
+					"Normalized monolithic shader library source '%ls' to '%ls' for container '%ls'",
+					*OldName, *TargetFile.NormalizedSourcePath, *TargetFile.ContainerTarget->Name.ToString());
+			});
+		}
+
+		// Drop shader library source target files for overridden formats from any container that is NOT the override target.
+		// Their shaders were already pooled into AllMonolithicShaderArchives during preload, and the override container
+		// will receive every shader for that format in AssignShaderArchives. Leaving these files in place would produce
+		// stale empty target files in the wrong containers, and the iterator would still try to convert them.
+		if (FormatToOverrideContainer.Num() > 0)
+		{
+			IOSTORE_CPU_SCOPE(DropOverriddenFormatSourceFiles);
+			bool bDroppedAny = false;
+			for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+			{
+				for (auto Iter = ContainerTarget->TargetFiles.CreateIterator(); Iter; ++Iter)
+				{
+					if (Iter->ChunkType != EContainerChunkType::ShaderCodeLibrary)
+					{
+						continue;
+					}
+					if (IsTargetFileExcludedFromChunkReassignment(*Iter))
+					{
+						continue;
+					}
+					FShaderLibraryNameInfo LibraryNameInfo;
+					if (!LibraryNameInfo.ParseFromFilename(*Iter->NormalizedSourcePath))
+					{
+						continue;
+					}
+					const FString FormatAndPlatformName = LibraryNameInfo.GetFormatAndPlatformName();
+					if (FContainerTargetSpec* const* OverrideTarget = FormatToOverrideContainer.Find(FormatAndPlatformName))
+					{
+						if (*OverrideTarget != ContainerTarget)
+						{
+							UE_LOGF(LogIoStore, Display,
+								"Dropping shader library target '%ls' from container '%ls'; format '%ls' is overridden to container '%ls'",
+								*Iter->NormalizedSourcePath, *ContainerTarget->Name.ToString(), *FormatAndPlatformName, *(*OverrideTarget)->Name.ToString());
+							Iter.RemoveCurrent();
+							bDroppedAny = true;
+						}
+					}
+				}
+			}
+
+			// TArray::RemoveCurrent invalidates the iterator's cached FContainerTargetFile pointers.
+			// Rebuild the iterator before the assign pass uses it again.
+			if (bDroppedAny)
+			{
+				TargetFileIterator.ResetCache(ContainerTargets, EContainerChunkType::ShaderCodeLibrary);
+				TargetFileIterator.SortByChunkDependency(ContainerTargetToChunkDependencies);
+			}
 		}
 
 		// Now assign shader archives to their final target files
@@ -1014,7 +1160,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 				int32 ChunkId = INDEX_NONE;
 				FString ChunkIdSuffix;
 				(void)FShaderLibraryNameInfo::ParsePakChunkId(InContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix);
-				const bool bIsOnDemandChunk = !ChunkIdSuffix.IsEmpty();
+				const bool bIsOnDemandChunk = IsIADChunkSuffix(ChunkIdSuffix);
 				return bIsOnDemandChunk == bOnDemandOnly ? ChunkId : INDEX_NONE;
 			};
 
@@ -1024,9 +1170,11 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 				const FString PrimaryContainerName = GetPrimaryContainerForOnDemandShaderLibTOC();
 				if (!PrimaryContainerName.IsEmpty())
 				{
+					// Boundary-aware match (see DoesContainerNameMatchSpec): plain Contains() would mis-resolve when one
+					// pakchunk name is a prefix of another (e.g. "pakchunk1" matching "pakchunk10").
 					for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
 					{
-						if (ContainerTarget->Name.ToString().Contains(PrimaryContainerName))
+						if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), PrimaryContainerName))
 						{
 							return ContainerTarget;
 						}
@@ -1201,6 +1349,117 @@ static FString PrintChunkDependenciesToString(const TSet<int32>& InChunkDependen
 	return FString(OutString);
 }
 
+// Reads +FormatTargetContainer entries from [ShaderCodeLibrary.PakChunkOverride] in GEngineIni and resolves each one
+// against the active container target list. Populates FormatToOverrideContainer for use by subsequent passes.
+//
+// Accepted ini schema:
+//   [ShaderCodeLibrary.PakChunkOverride]
+//   +FormatTargetContainer=(Format="PCD3D_SM5-PCD3D_SM5",Container="pakchunk0")
+//   ...
+//
+// Format must match the full <ShaderFormat>-<ShaderPlatform> string parsed from a *.ushaderbytecode filename.
+// Container is matched by boundary-aware comparison against FContainerTargetSpec::Name (see DoesContainerNameMatchSpec):
+// the configured value must equal the container name exactly OR be the same name minus its '-<Platform>' suffix.
+// So "pakchunk0" resolves to "pakchunk0-WindowsClient" or "pakchunk0-Windows", but NOT to "pakchunk00" or
+// "pakchunk0optional". To target a suffix-bearing container, write its name in full (e.g. "pakchunk0optional").
+void FIoStoreShaderLibraryProcessor::ResolveFormatTargetContainerOverrides(TArrayView<FContainerTargetSpec*> ContainerTargets, TArrayView<const FString> InFormatAndPlatformNames)
+{
+	FormatToOverrideContainer.Empty();
+	AllPackagesAcrossContainers.Empty();
+
+	TArray<FString> ConfigEntries;
+	GConfig->GetArray(TEXT("ShaderCodeLibrary.PakChunkOverride"), TEXT("FormatTargetContainer"), ConfigEntries, GEngineIni);
+
+	for (const FString& Entry : ConfigEntries)
+	{
+		FString Format;
+		FString Container;
+		const TCHAR* Stream = *Entry;
+		if (!FParse::Value(Stream, TEXT("Format="), Format) || !FParse::Value(Stream, TEXT("Container="), Container))
+		{
+			UE_LOGF(LogIoStore, Warning,
+				"Malformed [ShaderCodeLibrary.PakChunkOverride] +FormatTargetContainer entry '%ls' ignored. Expected '(Format=\"...\",Container=\"...\")'.",
+				*Entry);
+			continue;
+		}
+
+		// Validate the configured format actually appears in this cook. Catches typos and stray cross-platform config
+		// (e.g. a PCD3D_SM5 rule running on a Console cook). Skipped if the cook produced no formats at all -- that case
+		// is already reported elsewhere as "Skipped shader library proxy targets due to missing shader format information".
+		if (InFormatAndPlatformNames.Num() > 0 && !InFormatAndPlatformNames.Contains(Format))
+		{
+			UE_LOGF(LogIoStore, Warning,
+				"FormatTargetContainer override for format '%ls' has no matching shader library in this cook; ignoring rule. "
+				"Check spelling, or scope this config to platforms that produce the format.",
+				*Format);
+			continue;
+		}
+
+		// Resolve container by boundary-aware match against ContainerTarget->Name. The configured value must equal the
+		// container name exactly, or be the same name minus its '-<Platform>' suffix. So "pakchunk32" matches
+		// "pakchunk32-WindowsClient" but NOT "pakchunk320" or "pakchunk32optional". Plain substring matching would
+		// silently mis-route shaders to a similarly-prefixed container.
+		FContainerTargetSpec* ResolvedContainer = nullptr;
+		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		{
+			if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), Container))
+			{
+				ResolvedContainer = ContainerTarget;
+				break;
+			}
+		}
+		if (!ResolvedContainer)
+		{
+			UE_LOGF(LogIoStore, Warning,
+				"FormatTargetContainer override for format '%ls' references container '%ls' which does not exist; ignoring rule.",
+				*Format, *Container);
+			continue;
+		}
+
+		// If the resolved target is an IAD container, the existing TOC-move pass will still relocate the shader library
+		// header out of it. Inform the user so the configuration's effect is unsurprising.
+		{
+			int32 ChunkId = INDEX_NONE;
+			FString ChunkIdSuffix;
+			(void)FShaderLibraryNameInfo::ParsePakChunkId(ResolvedContainer->Name.ToString(), ChunkId, ChunkIdSuffix);
+			if (IsIADChunkSuffix(ChunkIdSuffix))
+			{
+				UE_LOGF(LogIoStore, Display,
+					"FormatTargetContainer override for format '%ls' targets IAD container '%ls'; "
+					"shader code will land in this container, but the shader library TOC will still relocate per OnDemand rules.",
+					*Format, *ResolvedContainer->Name.ToString());
+			}
+		}
+
+		if (FContainerTargetSpec** ExistingEntry = FormatToOverrideContainer.Find(Format))
+		{
+			UE_LOGF(LogIoStore, Error,
+				"FormatTargetContainer override for format '%ls' is specified more than once; keeping the first mapping ('%ls') and ignoring the duplicate ('%ls').",
+				*Format, *(*ExistingEntry)->Name.ToString(), *ResolvedContainer->Name.ToString());
+			continue;
+		}
+
+		UE_LOGF(LogIoStore, Display,
+			"FormatTargetContainer override active: format '%ls' -> container '%ls'",
+			*Format, *ResolvedContainer->Name.ToString());
+		FormatToOverrideContainer.Add(Format, ResolvedContainer);
+	}
+
+	// Populate AllPackagesAcrossContainers iff at least one override resolved. The override-target assignment path uses
+	// this set as a permissive package filter for FEditorShaderCodeArchive::CreateNamedChunk -- effectively "include
+	// every shadermap referenced by any package," which is the intended semantics for a format-redirect override.
+	if (FormatToOverrideContainer.Num() > 0)
+	{
+		for (const FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		{
+			for (const FCookedPackage* CookedPackage : ContainerTarget->Packages)
+			{
+				AllPackagesAcrossContainers.Add(CookedPackage->PackageName);
+			}
+		}
+	}
+}
+
 void FIoStoreShaderLibraryProcessor::BuildContainerTargetChunkDependencies(const FContainerTargetSpec* ContainerTarget)
 {
 	if (UChunkDependencyInfo* DependencyInfo = GetMutableDefault<UChunkDependencyInfo>())
@@ -1214,7 +1473,9 @@ void FIoStoreShaderLibraryProcessor::BuildContainerTargetChunkDependencies(const
 			DependencyInfo->GetOrBuildChunkDependencyGraph(ContainerChunkDependency.ChunkId);
 			DependencyInfo->GetChunkDependencies(ContainerChunkDependency.ChunkId, ContainerChunkDependency.ChunkDependencies);
 			ContainerChunkDependency.ChunkDependencies.Remove(ContainerChunkDependency.ChunkId);
-			ContainerChunkDependency.bIsExternalContainer = !ContainerTargetChunkIdSuffix.IsEmpty();
+			// External containers (IAD or Optional) are not guaranteed to be installed alongside their dependent chunks,
+			// so they must not act as parent dedup sources for shadermaps in child chunks.
+			ContainerChunkDependency.bIsExternalContainer = IsExternalChunkSuffix(ContainerTargetChunkIdSuffix);
 
 			// Log information about chunk dependencies for shader library
 			UE_LOGF(LogIoStore, Display, "Processing chunk dependency for container '%ls': ChunkId=%d, bIsExternalContainer=%ls, ChunkDependencies=(%ls)",
@@ -1460,18 +1721,42 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 
 	// Build intermediate shader archive and assign relevant shaders from preloaded serialized shaders
 	const FString FormatAndPlatformName = LibraryNameInfo.GetFormatAndPlatformName();
+
+	// Detect whether this target file is the configured FormatTargetContainer override for its format.
+	// Override targets pull every shader for the format, regardless of asset associations or chunk dependency tree,
+	// and must not act as a dedup parent (since their content doesn't reflect "what packages in this chunk reference").
+	bool bIsFormatOverrideTarget = false;
+	if (FContainerTargetSpec* const* OverrideTarget = FormatToOverrideContainer.Find(FormatAndPlatformName))
+	{
+		bIsFormatOverrideTarget = (*OverrideTarget == ContainerTarget);
+	}
+
 	if (TUniquePtr<FEditorShaderCodeArchive>* FoundMonolithicShaderArchive = AllMonolithicShaderArchives.Find(FormatAndPlatformName))
 	{
 		FEditorShaderCodeArchive* MonolithicShaderArchive = FoundMonolithicShaderArchive->Get();
 		check(MonolithicShaderArchive);
 
-		// Create new chunk for packages.
-		// All containers were added to ContainerTargetToChunkDependencies by the ProcessShaderLibraries's call to BuildContainerTargetChunkDependencies before calling AssignShaderArchives.
-		FShaderMapAssetAssociations::FShaderMapFilterFunction ShaderMapFilterFunction =
-			ensureMsgf(ContainerChunkDependency != nullptr, TEXT("Failed to find container chunk dependency information for container target '%s'"), *ContainerTarget->Name.ToString())
-				? ExcludeShaderMap
-				: FShaderMapAssetAssociations::FShaderMapFilterFunction(nullptr);
-		TUniquePtr<FEditorShaderCodeArchive> NewChunkShaderArchive = MonolithicShaderArchive->CreateNamedChunk(LibraryNameInfo.ChunkName, PackagesInChunk, ShaderMapFilterFunction);
+		TUniquePtr<FEditorShaderCodeArchive> NewChunkShaderArchive;
+		if (bIsFormatOverrideTarget)
+		{
+			// Override path: take every asset and every shadermap for this format. The override container becomes
+			// the sole destination for the format's shaders, so neither the per-package filter nor the parent-chunk
+			// dedup applies. CreateArchiveFromFilteredAssets is private on FEditorShaderCodeArchive, so we go through
+			// the public CreateNamedChunk and feed it the union of every package across every container -- which makes
+			// the asset-name filter inside CreateNamedChunk pass for every shadermap referenced by any package.
+			NewChunkShaderArchive = MonolithicShaderArchive->CreateNamedChunk(
+				LibraryNameInfo.ChunkName, AllPackagesAcrossContainers);
+		}
+		else
+		{
+			// Normal path: create new chunk for packages.
+			// All containers were added to ContainerTargetToChunkDependencies by the ProcessShaderLibraries's call to BuildContainerTargetChunkDependencies before calling AssignShaderArchives.
+			FShaderMapAssetAssociations::FShaderMapFilterFunction ShaderMapFilterFunction =
+				ensureMsgf(ContainerChunkDependency != nullptr, TEXT("Failed to find container chunk dependency information for container target '%s'"), *ContainerTarget->Name.ToString())
+					? ExcludeShaderMap
+					: FShaderMapAssetAssociations::FShaderMapFilterFunction(nullptr);
+			NewChunkShaderArchive = MonolithicShaderArchive->CreateNamedChunk(LibraryNameInfo.ChunkName, PackagesInChunk, ShaderMapFilterFunction);
+		}
 		check(NewChunkShaderArchive);
 
 		// Convert constructed intermediate shader archive to final serialized archive with flat buffer
@@ -1491,7 +1776,9 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 			// Link shader archive to current container chunk dependency if this is not an external container, i.e. no OnDemand or Optional ID suffix.
 			// This information can be retrieved by subsequent shader archives in `ExcludeShaderMap` using their chunk dependency IDs
 			// to check what shadermaps are already contained in their parent chunks to deduplicate them.
-			if (ContainerChunkDependency && ContainerChunkDependency->ChunkId != INDEX_NONE && !ContainerChunkDependency->bIsExternalContainer)
+			// Override targets are excluded: they hold every shader for their format, not the natural per-package
+			// subset, so they would mis-represent "what shadermaps a parent chunk normally contains".
+			if (!bIsFormatOverrideTarget && ContainerChunkDependency && ContainerChunkDependency->ChunkId != INDEX_NONE && !ContainerChunkDependency->bIsExternalContainer)
 			{
 				FContainerShaderArchives& ContainerInfo = ChunkIdToContainerInfo.FindOrAdd(ContainerChunkDependency->ChunkId);
 				ContainerInfo.AssignedSerializedShaders.Add(AssignedShaderArchive.Get());

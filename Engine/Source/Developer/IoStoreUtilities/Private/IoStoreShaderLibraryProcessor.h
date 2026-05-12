@@ -141,6 +141,15 @@ class FIoStoreShaderLibraryProcessor
 	TMap<const FContainerTargetFile*, TUniquePtr<FSerializedShaderArchiveBuffer>> AllAssignedSerializedShaders;
 	TMap<int32, FContainerShaderArchives> ChunkIdToContainerInfo; // Maps ChunkId to the container information with all their assigned shader archives
 
+	// Resolved [ShaderCodeLibrary.PakChunkOverride] +FormatTargetContainer entries. Maps a shader Format-Platform string
+	// (e.g. "PCD3D_SM5-PCD3D_SM5") to the container its shaders should be redirected into. Populated by
+	// ResolveFormatTargetContainerOverrides at the start of ProcessShaderLibraries when the chunk override is enabled.
+	TMap<FString, FContainerTargetSpec*> FormatToOverrideContainer;
+
+	// Union of every package across every container, used as the "include all" asset filter when assigning shaders into
+	// a FormatTargetContainer override target. Populated alongside FormatToOverrideContainer; empty when no overrides exist.
+	TSet<FName> AllPackagesAcrossContainers;
+
 	// Debug information (used with CVar `r.ShaderCodeLibrary.PakChunkOverride.DumpDebugInfo`)
 	enum EChunkAssignmentType
 	{
@@ -169,6 +178,12 @@ private:
 	bool ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output, const FString& ProjectDir);
 
 #if WITH_EDITORONLY_DATA
+	// Reads [ShaderCodeLibrary.PakChunkOverride] +FormatTargetContainer entries from GEngineIni, resolves each
+	// referenced container against ContainerTarget->Name, validates that the configured format
+	// is one this cook actually produces, and populates FormatToOverrideContainer. Rules whose format isn't present
+	// in InFormatAndPlatformNames are dropped with a Warning -- catches typos and stray cross-platform config.
+	void ResolveFormatTargetContainerOverrides(TArrayView<FContainerTargetSpec*> ContainerTargets, TArrayView<const FString> InFormatAndPlatformNames);
+
 	// Builds the chunk dependency information for the specified container target. See ContainerTargetToChunkDependencies.
 	void BuildContainerTargetChunkDependencies(const FContainerTargetSpec* ContainerTarget);
 
