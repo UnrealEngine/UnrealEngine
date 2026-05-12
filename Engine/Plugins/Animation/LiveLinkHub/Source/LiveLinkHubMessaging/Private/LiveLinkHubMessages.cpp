@@ -121,7 +121,7 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 	if (Source == ELiveLinkHubTimecodeSource::SystemTimeEditor)
 	{
 		// If we are using system time, construct a new system time code provider with the target framerate.
-		FName ObjectName = MakeUniqueObjectName(GEngine, USystemTimeTimecodeProvider::StaticClass(), "DefaultTimecodeProvider");
+		FName ObjectName = MakeUniqueObjectName(GEngine, USystemTimeTimecodeProvider::StaticClass(), "LiveLinkHubSystemTimecodeProvider");
 		USystemTimeTimecodeProvider* NewTimecodeProvider = NewObject<USystemTimeTimecodeProvider>(GEngine, ObjectName);
 		NewTimecodeProvider->FrameRate = DesiredFrameRate;
 		NewTimecodeProvider->FrameDelay = FrameDelay;
@@ -144,7 +144,7 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 		{
 			// Create a mock subject key in order to match a subject when it comes online.
 			LiveLinkProvider->SetTargetSubjectKey(FLiveLinkSubjectKey{ FGuid{}, SubjectName });
-			UE_LOGF(LogLiveLinkHubMessages, Warning, "Assigned tiemcode provider with invalid subject %ls.", *SubjectName.ToString());
+			UE_LOGF(LogLiveLinkHubMessages, Warning, "Assigned Timecode provider with invalid subject %ls.", *SubjectName.ToString());
 		}
 
 		LiveLinkProvider->OverrideFrameRate = DesiredFrameRate;
