@@ -9,7 +9,6 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/DataInterfaces/Elements/PCGCopyPointsAnalysisDataInterface.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/PCGCopyPoints.h"
 #include "Elements/PCGCopyPointsKernelShared.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
@@ -21,21 +20,21 @@
 
 #define LOCTEXT_NAMESPACE "PCGCopyPointsAnalysisKernel"
 
-bool UPCGCopyPointsAnalysisKernel::IsKernelDataValid(FPCGContext* InContext) const
+bool UPCGCopyPointsAnalysisKernel::IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsAnalysisKernel::IsKernelDataValid);
 
-	if (!Super::IsKernelDataValid(InContext))
+	if (!Super::IsKernelDataValid(InDataBinding, InContext))
 	{
 		return false;
 	}
 
-	if (!InContext || !InContext->IsComputeContext())
+	if (!InDataBinding)
 	{
 		return true;
 	}
 
-	return PCGCopyPointsKernel::IsKernelDataValid(this, static_cast<FPCGComputeGraphContext*>(InContext));
+	return PCGCopyPointsKernel::IsKernelDataValid(this, InDataBinding, InContext);
 }
 
 TSharedPtr<const FPCGDataCollectionDesc> UPCGCopyPointsAnalysisKernel::ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const

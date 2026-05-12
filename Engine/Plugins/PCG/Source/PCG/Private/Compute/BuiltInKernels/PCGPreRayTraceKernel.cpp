@@ -4,10 +4,10 @@
 
 #include "PCGContext.h"
 #include "PCGRayTrace.h"
+#include "Compute/PCGDataBinding.h"
 #include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/DataInterfaces/PCGExportToRayTracingDataInterface.h"
 #include "Compute/DataInterfaces/Elements/PCGWorldRaycastDataInterface.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/PCGWorldRaycast.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 
@@ -17,11 +17,11 @@
 
 #define LOCTEXT_NAMESPACE "PCGPreRayTraceKernel"
 
-bool UPCGPreRayTraceKernel::IsKernelDataValid(FPCGContext* InContext) const
+bool UPCGPreRayTraceKernel::IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPreRayTraceKernel::IsKernelDataValid);
 
-	if (!Super::IsKernelDataValid(InContext))
+	if (!Super::IsKernelDataValid(InDataBinding, InContext))
 	{
 		return false;
 	}
@@ -40,16 +40,9 @@ bool UPCGPreRayTraceKernel::IsKernelDataValid(FPCGContext* InContext) const
 		return false;
 	}
 
-	if (!InContext || !InContext->IsComputeContext())
+	if (InDataBinding)
 	{
-		return true;
-	}
-
-	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
-	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
-	if (DataBinding)
-	{
-		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = DataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInputPin=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InDataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInputPin=*/true);
 
 		if (!ensure(InputDataDesc))
 		{
@@ -109,7 +102,7 @@ bool UPCGPreRayTraceKernel::IsKernelDataValid(FPCGContext* InContext) const
 
 		if (Settings->RaycastMode == EPCGWorldRaycastMode::Segments)
 		{
-			const TSharedPtr<const FPCGDataCollectionDesc> EndPointsDataDesc = DataBinding->GetCachedKernelPinDataDesc(this, PCGWorldRaycastElement::Constants::Labels::EndPointsInput, /*bIsInputPin=*/true);
+			const TSharedPtr<const FPCGDataCollectionDesc> EndPointsDataDesc = InDataBinding->GetCachedKernelPinDataDesc(this, PCGWorldRaycastElement::Constants::Labels::EndPointsInput, /*bIsInputPin=*/true);
 
 			if (!ensure(EndPointsDataDesc))
 			{

@@ -185,7 +185,7 @@ bool UPCGComputeGraph::AreGraphSettingsValid(FPCGContext* InContext) const
 	return bAllKernelsValid;
 }
 
-bool UPCGComputeGraph::IsGraphDataValid(FPCGContext* InContext) const
+bool UPCGComputeGraph::IsGraphDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComputeGraph::IsGraphDataValid);
 
@@ -194,7 +194,7 @@ bool UPCGComputeGraph::IsGraphDataValid(FPCGContext* InContext) const
 	// Run validation on all kernels.
 	for (const UComputeKernel* Kernel : KernelInvocations)
 	{
-		bAllKernelsValid &= CastChecked<UPCGComputeKernel>(Kernel)->IsKernelDataValid(InContext);
+		bAllKernelsValid &= CastChecked<UPCGComputeKernel>(Kernel)->IsKernelDataValid(InDataBinding, InContext);
 	}
 
 	return bAllKernelsValid;

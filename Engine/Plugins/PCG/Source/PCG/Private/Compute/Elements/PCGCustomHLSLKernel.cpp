@@ -537,16 +537,16 @@ void UPCGCustomHLSLKernel::InitializeInternal()
 }
 #endif // WITH_EDITOR
 
-bool UPCGCustomHLSLKernel::IsKernelDataValid(FPCGContext* InContext) const
+bool UPCGCustomHLSLKernel::IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::IsKernelDataValid);
 
-	if (!Super::IsKernelDataValid(InContext))
+	if (!Super::IsKernelDataValid(InDataBinding, InContext))
 	{
 		return false;
 	}
 
-	if (InContext)
+	if (InDataBinding)
 	{
 		FText* ErrorTextPtr = nullptr;
 #if PCG_KERNEL_LOGGING_ENABLED
@@ -554,7 +554,7 @@ bool UPCGCustomHLSLKernel::IsKernelDataValid(FPCGContext* InContext) const
 		ErrorTextPtr = &ErrorText;
 #endif
 
-		if (!AreAttributesValid(InContext, ErrorTextPtr))
+		if (!AreAttributesValid(InDataBinding, InContext, ErrorTextPtr))
 		{
 			if (ErrorTextPtr)
 			{
@@ -2373,22 +2373,13 @@ bool UPCGCustomHLSLKernel::IsThreadCountMultiplierInUse() const
 	return CustomHLSLSettings->KernelType == EPCGKernelType::Custom && CustomHLSLSettings->DispatchThreadCount != EPCGDispatchThreadCount::Fixed;
 }
 
-bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* OutErrorText) const
+bool UPCGCustomHLSLKernel::AreAttributesValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext, FText* OutErrorText) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::AreAttributesValid);
 
-	// The context can either be a compute graph element context (if the compute graph was successfully created), otherwise
-	// it will be the original CPU node context. We need the former to run the following validation.
-	if (!InContext || !InContext->IsComputeContext())
-	{
-		return true;
-	}
-
 	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
-	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
-	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
 
-	if (DataBinding)
+	if (InDataBinding)
 	{
 		TMap<FName, const TSharedPtr<const FPCGDataCollectionDesc>> InputPinDescs;
 		TMap<FName, const TSharedPtr<const FPCGDataCollectionDesc>> OutputPinDescs;
@@ -2398,7 +2389,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 
 			for (const FPCGPinProperties& Pin : CustomHLSLSettings->InputPins)
 			{
-				if (const TSharedPtr<const FPCGDataCollectionDesc> DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/true))
+				if (const TSharedPtr<const FPCGDataCollectionDesc> DataDesc = InDataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/true))
 				{
 					InputPinDescs.Add(Pin.Label, DataDesc);
 				}
@@ -2406,7 +2397,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 
 			for (const FPCGPinProperties& Pin : CustomHLSLSettings->OutputPins)
 			{
-				if (const TSharedPtr<const FPCGDataCollectionDesc> DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/false))
+				if (const TSharedPtr<const FPCGDataCollectionDesc> DataDesc = InDataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/false))
 				{
 					OutputPinDescs.Add(Pin.Label, DataDesc);
 				}

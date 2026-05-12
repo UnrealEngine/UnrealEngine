@@ -3,11 +3,11 @@
 #include "Compute/BuiltInKernels/PCGPostRayTraceKernel.h"
 
 #include "PCGContext.h"
+#include "Compute/PCGDataBinding.h"
 #include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/DataInterfaces/PCGPostRayTraceDataInterface.h"
 #include "Compute/DataInterfaces/PCGRawBufferDataInterface.h"
 #include "Compute/DataInterfaces/Elements/PCGWorldRaycastDataInterface.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Elements/PCGWorldRaycast.h"
 #include "Helpers/PCGWorldQueryHelpers.h"

@@ -155,23 +155,19 @@ bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 	return !HasStaticValidationErrors();
 }
 
-bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
+bool UPCGComputeKernel::IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComputeKernel::IsKernelDataValid);
 
-	// The context can either be a compute graph element context (if the compute graph was successfully created), otherwise
-	// it will be the original CPU node context. We need the former to run the following validation.
-	if (!InContext || !InContext->IsComputeContext())
+	if (!InDataBinding)
 	{
 		return true;
 	}
 
 	const UPCGSettings* Settings = CastChecked<UPCGSettings>(GetSettings());
 	const UPCGNode* Node = GetNode();
-	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
-	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
 
-	if (DataBinding && Node)
+	if (InDataBinding && Node)
 	{
 		TArray<FPCGPinPropertiesGPU> OutputPins;
 		GetOutputPins(OutputPins);
@@ -192,7 +188,7 @@ bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
 					// when looking up the pin data description, so only consider InitPins which actually exist.
 					if (Node->GetInputPin(InitPin))
 					{
-						if (const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = DataBinding->GetCachedKernelPinDataDesc(this, InitPin, /*bIsInputPin=*/true))
+						if (const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InDataBinding->GetCachedKernelPinDataDesc(this, InitPin, /*bIsInputPin=*/true))
 						{
 							const uint32 InputNumData = InputDesc->GetDataDescriptions().Num();
 
@@ -227,6 +223,18 @@ bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
 	}
 
 	return true;
+}
+
+// Deprecated (5.8)
+bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
+{
+	const UPCGDataBinding* DataBinding = nullptr;
+	if (InContext && InContext->IsComputeContext())
+	{
+		DataBinding = static_cast<FPCGComputeGraphContext*>(InContext)->DataBinding.Get();
+	}
+
+	return IsKernelDataValid(DataBinding, InContext);
 }
 
 #if WITH_EDITOR

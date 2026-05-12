@@ -3,7 +3,7 @@
 #include "Compute/Elements/PCGCullPointsOutsideActorBoundsKernel.h"
 
 #include "PCGContext.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Compute/PCGDataBinding.h"
 #include "Compute/DataInterfaces/Elements/PCGCullPointsOutsideActorBoundsDataInterface.h"
 #include "Elements/PCGCullPointsOutsideActorBounds.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"

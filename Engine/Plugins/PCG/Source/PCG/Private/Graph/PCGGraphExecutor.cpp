@@ -13,7 +13,6 @@
 #include "PCGProfilingLog.h"
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Data/PCGUserParametersData.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"

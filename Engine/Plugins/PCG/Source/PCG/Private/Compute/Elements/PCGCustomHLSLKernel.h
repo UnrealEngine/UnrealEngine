@@ -125,7 +125,7 @@ class UPCGCustomHLSLKernel : public UPCGComputeKernel
 
 	// ~Begin UPCGComputeKernel interface
 public:
-	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
+	virtual bool IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const override;
 	virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const override;
 #if WITH_EDITOR
 	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
@@ -164,7 +164,7 @@ protected:
 
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */
 	bool IsThreadCountMultiplierInUse() const;
-	bool AreAttributesValid(FPCGContext* InContext, FText* OutErrorText) const;
+	bool AreAttributesValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext, FText* OutErrorText) const;
 
 	const FPCGPinProperties* GetFirstInputPin() const;
 	const FPCGPinPropertiesGPU* GetFirstOutputPin() const;
