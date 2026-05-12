@@ -25,14 +25,14 @@ struct FPCGPreconfiguredInfo
 
 	explicit FPCGPreconfiguredInfo(int32 InIndex, FText InLabel = FText{})
 		: PreconfiguredIndex(InIndex)
-		, Label(std::move(InLabel))
+		, Label(MoveTemp(InLabel))
 	{}
 
 #if WITH_EDITOR
 	explicit FPCGPreconfiguredInfo(int32 InIndex, FText InLabel, FText InTooltip)
 		: PreconfiguredIndex(InIndex)
-		, Label(std::move(InLabel))
-		, Tooltip(std::move(InTooltip))
+		, Label(MoveTemp(InLabel))
+		, Tooltip(MoveTemp(InTooltip))
 	{}
 #endif // WITH_EDITOR
 
@@ -46,12 +46,13 @@ struct FPCGPreconfiguredInfo
 	* @returns An array of preconfigured info for schema actions or conversion, etc.
 	*/
 	template <typename EnumType, typename SubclassType = FPCGPreconfiguredInfo>
-	static TArray<SubclassType> PopulateFromEnum(const TSet<EnumType>& InValuesToSkip = {}, const FTextFormat& InOptionalFormat = FTextFormat(), const TFunction<bool(SubclassType& InOutInfo, const UEnum* EnumPtr, int32 ValueIndex)>& ProcessFunc = nullptr)
+	static TArray<SubclassType> PopulateFromEnum(const TSet<EnumType>& InValuesToSkip = {}, const FTextFormat& InOptionalFormat = FTextFormat(), const FTextFormat& InOptionalTooltipFormat = FTextFormat(), const TFunction<bool(SubclassType& InOutInfo, const UEnum* EnumPtr, int32 ValueIndex)>& ProcessFunc = nullptr)
 	{
 		static_assert(std::is_base_of_v<FPCGPreconfiguredInfo, SubclassType>, "SubclassType must be a subclass of FPCGPreconfiguredInfo");
 
 		static const FTextFormat EmptyFormat = INVTEXT("{0}");
 		const FTextFormat Format = InOptionalFormat.GetSourceText().IsEmpty() ? EmptyFormat : InOptionalFormat;
+		const bool bHasTooltipFormat = !InOptionalTooltipFormat.GetSourceText().IsEmpty();
 		TArray<SubclassType> PreconfiguredInfo;
 
 		if (const UEnum* EnumPtr = StaticEnum<EnumType>())
@@ -73,10 +74,18 @@ struct FPCGPreconfiguredInfo
 					FText DisplayName = EnumPtr->GetDisplayNameTextByValue(Value);
 					if (!DisplayName.IsEmpty())
 					{
-						SubclassType Info(Value, FText::Format(Format, std::move(DisplayName)));
+						SubclassType Info(Value, FText::Format(Format, MoveTemp(DisplayName)));
+
+#if WITH_EDITOR
+						if (bHasTooltipFormat)
+						{
+							Info.Tooltip = FText::Format(InOptionalTooltipFormat, EnumPtr->GetToolTipTextByIndex(i));
+						}
+#endif // WITH_EDITOR
+
 						if (!ProcessFunc || ProcessFunc(Info, EnumPtr, i))
 						{
-							PreconfiguredInfo.Emplace(std::move(Info));
+							PreconfiguredInfo.Emplace(MoveTemp(Info));
 						}
 					}
 				}
@@ -84,6 +93,12 @@ struct FPCGPreconfiguredInfo
 		}
 
 		return PreconfiguredInfo;
+	}
+
+	template <typename EnumType, typename SubclassType = FPCGPreconfiguredInfo>
+	static TArray<SubclassType> PopulateFromEnum(const TSet<EnumType>& InValuesToSkip = {}, const FTextFormat& InOptionalFormat = FTextFormat(), const TFunction<bool(SubclassType& InOutInfo, const UEnum* EnumPtr, int32 ValueIndex)>& ProcessFunc = nullptr)
+	{
+		return PopulateFromEnum(InValuesToSkip, InOptionalFormat, {}, ProcessFunc);
 	}
 
 	/* Index used by the settings to know which preconfigured settings it needs to set. */
@@ -183,16 +198,16 @@ struct FPCGPreConfiguredSettingsInfo : public FPCGPreconfiguredInfo
 	FPCGPreConfiguredSettingsInfo(const int32 InIndex, const FText& InLabel, const FText& InTooltip, const FText& InSearchHints = {}, TSharedPtr<IPCGActionIconDescriptorBase> InActionIconDescriptor = nullptr)
 		: FPCGPreconfiguredInfo(InIndex, InLabel, InTooltip)
 		, SearchHints(InSearchHints)
-		, ActionIconDescriptor(std::move(InActionIconDescriptor)) {}
+		, ActionIconDescriptor(MoveTemp(InActionIconDescriptor)) {}
 #endif // WITH_EDITOR
 
 	template <typename EnumType>
-	static TArray<FPCGPreConfiguredSettingsInfo> PopulateFromEnum(const TSet<EnumType>& InValuesToSkip = {}, const FTextFormat& InOptionalFormat = FTextFormat())
+	static TArray<FPCGPreConfiguredSettingsInfo> PopulateFromEnum(const TSet<EnumType>& InValuesToSkip = {}, const FTextFormat& InOptionalFormat = FTextFormat(), const FTextFormat& InOptionalTooltipFormat = FTextFormat())
 	{
 		static_assert(std::is_enum_v<EnumType>, "Must use an enum to populate.");
 
 #if WITH_EDITOR
-		return FPCGPreconfiguredInfo::PopulateFromEnum<EnumType, FPCGPreConfiguredSettingsInfo>(std::move(InValuesToSkip), std::move(InOptionalFormat), [](FPCGPreConfiguredSettingsInfo& InOutInfo, const UEnum* EnumPtr, const int32 ValueIndex) -> bool
+		return FPCGPreconfiguredInfo::PopulateFromEnum<EnumType, FPCGPreConfiguredSettingsInfo>(InValuesToSkip, InOptionalFormat, InOptionalTooltipFormat, [](FPCGPreConfiguredSettingsInfo& InOutInfo, const UEnum* EnumPtr, const int32 ValueIndex) -> bool
 		{
 			if (EnumPtr)
 			{
@@ -220,14 +235,14 @@ struct FPCGPreConfiguredSettingsInfo : public FPCGPreconfiguredInfo
 					// if (EnumPtr->HasMetaData(ActionIconTintMetadataKey, ValueIndex)) {}
 					IconDescriptor.Tint = FLinearColor::White;
 
-					InOutInfo.ActionIconDescriptor = MakeShared<FPCGActionIconByLabelDescriptor>(std::move(IconDescriptor));
+					InOutInfo.ActionIconDescriptor = MakeShared<FPCGActionIconByLabelDescriptor>(MoveTemp(IconDescriptor));
 				}
 			}
 
 			return true;
 		});
 #else
-		return FPCGPreconfiguredInfo::PopulateFromEnum<EnumType, FPCGPreConfiguredSettingsInfo>(std::move(InValuesToSkip), std::move(InOptionalFormat));
+		return FPCGPreconfiguredInfo::PopulateFromEnum<EnumType, FPCGPreConfiguredSettingsInfo>(InValuesToSkip, InOptionalFormat, InOptionalTooltipFormat);
 #endif // WITH_EDITOR
 	}
 
