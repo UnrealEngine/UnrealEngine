@@ -1312,8 +1312,10 @@ namespace uba
 			// Redirect only the CAS read to the patched on-disk copy. The
 			// module path we send to the client stays as m.path — the
 			// client has no idea it's running a detoured binary.
+			#if PLATFORM_LINUX
 			if (isFirstModule && !patchedModule0Path.count)
 				path = patchedModule0Path;
+			#endif
 			isFirstModule = false;
 
 			if (!StoreCasFile(casKey, StringKeyZero, path.data))
