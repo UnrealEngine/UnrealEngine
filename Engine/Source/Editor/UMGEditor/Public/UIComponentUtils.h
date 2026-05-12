@@ -21,7 +21,10 @@ public:
 	public:
 		/** All children of these classes will be included unless filtered out by another setting. */
 		TSet <const UClass*> AllowedChildrenOfClasses;
-		TSet <const UClass*> ExcludedChildrenOfClasses;
+		TSet<const UClass*> ExcludedChildrenOfClasses;
+
+		/** Classes in the same hierarchy as any of these will be excluded (both ancestors and descendants). */
+		TSet<const UClass*> ExcludedHierarchyClasses;
 
 		/** Disallowed class flags. */
 		EClassFlags DisallowedClassFlags;
@@ -31,7 +34,7 @@ public:
 		virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const IUnloadedBlueprintData > InUnloadedClassData, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override;
 	};
 
-	static UE_API FClassViewerInitializationOptions CreateClassViewerInitializationOptions();
+	static UE_API FClassViewerInitializationOptions CreateClassViewerInitializationOptions(const TSet<const UClass*>& ExistingComponentClasses = TSet<const UClass*>());
 
 	static UE_API void OnWidgetRenamed(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const FName& OldVarName, const FName& NewVarName);
 	static UE_API void ReplaceComponentVariableReferences(UWidgetBlueprint* WidgetBlueprint, const FName& OldWidgetName, const FName& NewWidgetName);

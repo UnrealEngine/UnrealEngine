@@ -16,6 +16,8 @@
 
 #define LOCTEXT_NAMESPACE "UIComponentWidgetBlueprintExtension"
 
+DEFINE_LOG_CATEGORY_STATIC(LogUIComponent, Log, All);
+
 const FName UUIComponentWidgetBlueprintExtension::MD_ComponentVariable = "GeneratedForComponent";
 
 UUIComponentWidgetBlueprintExtension::UUIComponentWidgetBlueprintExtension(const FObjectInitializer& ObjectInitializer)
@@ -174,8 +176,36 @@ UUIComponent* UUIComponentWidgetBlueprintExtension::AddComponent( const UClass* 
 	// Add the Component to the WidgetBlueprint
 	check(ComponentContainer);
 
-	// If we already have a component of that tyype on the Widget early out
-	if (ComponentContainer->GetComponent(ComponentClass, OwnerName))
+	// Reject if a component in the same class hierarchy already exists on this widget.
+	bool bHierarchyConflict = false;
+	ComponentContainer->ForEachComponentTarget([&](const FUIComponentTarget& Target)
+	{
+		if (Target.GetTargetName() == OwnerName && Target.GetComponent())
+		{
+			const UClass* ExistingClass = Target.GetComponent()->GetClass();
+			if (ExistingClass->IsChildOf(ComponentClass) ||
+				ComponentClass->IsChildOf(ExistingClass))
+			{
+				if (ExistingClass == ComponentClass)
+				{
+					UE_LOGF(LogUIComponent, Warning,
+						"Cannot add UI component '%ls' to widget '%ls': an instance of this component is already present. ",
+						*ComponentClass->GetName(), *OwnerName.ToString());
+				}
+				else
+				{
+					UE_LOGF(LogUIComponent, Warning,
+						"Cannot add UI component '%ls' to widget '%ls': a component in the same class hierarchy ('%ls') is already present. "
+						"Adding both a base and derived UIComponent to the same widget is not supported.",
+						*ComponentClass->GetName(), *OwnerName.ToString(), *ExistingClass->GetName());
+				}
+
+				bHierarchyConflict = true;
+			}
+		}
+	});
+
+	if (bHierarchyConflict)
 	{
 		return nullptr;
 	}

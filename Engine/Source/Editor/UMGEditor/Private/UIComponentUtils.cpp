@@ -14,7 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
-FClassViewerInitializationOptions FUIComponentUtils::CreateClassViewerInitializationOptions()
+FClassViewerInitializationOptions FUIComponentUtils::CreateClassViewerInitializationOptions(const TSet<const UClass*>& ExistingComponentClasses)
 {
 	FClassViewerInitializationOptions Options;
 	Options.Mode = EClassViewerMode::ClassPicker;
@@ -23,6 +23,10 @@ FClassViewerInitializationOptions FUIComponentUtils::CreateClassViewerInitializa
 
 	Filter->DisallowedClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_HideDropDown | CLASS_Abstract;
 	Filter->AllowedChildrenOfClasses.Add(UUIComponent::StaticClass());
+
+	// Exclude classes that are in the same inheritance hierarchy as any already-present component.
+	// This prevents adding both a base and derived UIComponent to the same widget.
+	Filter->ExcludedHierarchyClasses = ExistingComponentClasses;
 
 	return Options;
 }
@@ -118,12 +122,29 @@ void FUIComponentUtils::MoveComponent(const TSharedRef<FWidgetBlueprintEditor>& 
 
 bool FUIComponentUtils::FUIComponentClassFilter::IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs)
 {
-	return !InClass->HasAnyClassFlags(DisallowedClassFlags)
-		&& InFilterFuncs->IfInChildOfClassesSet(AllowedChildrenOfClasses, InClass) != EFilterReturn::Failed;
+	if (InClass->HasAnyClassFlags(DisallowedClassFlags))
+	{
+		return false;
+	}
+	if (InFilterFuncs->IfInChildOfClassesSet(AllowedChildrenOfClasses, InClass) == EFilterReturn::Failed)
+	{
+		return false;
+	}
+	// Reject classes that are ancestors or descendants of any already-present component class.
+	for (const UClass* ExistingClass : ExcludedHierarchyClasses)
+	{
+		if (InClass->IsChildOf(ExistingClass) || ExistingClass->IsChildOf(InClass))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 bool FUIComponentUtils::FUIComponentClassFilter::IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const IUnloadedBlueprintData > InUnloadedClassData, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs)
 {
+	// Note: unloaded classes cannot be checked against ExcludedHierarchyClasses since UClass is unavailable.
+	// The AddComponent guard in UUIComponentWidgetBlueprintExtension will catch any hierarchy conflicts at add time.
 	return !InUnloadedClassData->HasAnyClassFlags(DisallowedClassFlags)
 		&& InFilterFuncs->IfInChildOfClassesSet(AllowedChildrenOfClasses, InUnloadedClassData) != EFilterReturn::Failed;
 }
