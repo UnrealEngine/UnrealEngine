@@ -4,6 +4,7 @@
 
 #include "CompositeActor.h"
 #include "CompositeCoreSettings.h"
+#include "CompositeCustomizationHelpers.h"
 #include "CompositeDepthMeshActor.h"
 #include "CompositeEditorStyle.h"
 #include "CompositeSkySphereActor.h"
@@ -229,13 +230,9 @@ void FCompositeLayerPlateCustomization::CustomizeTexturePropertyRow(const TShare
 		.TexturePropertyHandle(InPropertyHandle)
 		.ThumbnailPool(CachedDetailBuilder.IsValid() ? CachedDetailBuilder.Pin()->GetThumbnailPool() : nullptr)
 		.AllowedClass(UTexture::StaticClass())
-		.OnShouldFilterAsset_Lambda([](FAssetData const& AssetData)
+		.OnShouldFilterAsset_Lambda([Handle = InPropertyHandle.ToSharedRef()](const FAssetData& AssetData)
 		{
-			if (UClass* AssetClass = AssetData.GetClass())
-			{
-				return !(AssetClass->IsChildOf(UTexture2D::StaticClass()) || AssetClass->IsChildOf(UMediaTexture::StaticClass()));
-			}
-			return true;
+			return CompositeCustomizationHelpers::ShouldFilterAssetByAllowedClasses(AssetData, Handle);
 		})
 		.AdditionalContent()
 		[

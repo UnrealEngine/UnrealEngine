@@ -4,6 +4,7 @@
 
 #include "AssetToolsModule.h"
 #include "CompositeActor.h"
+#include "CompositeCustomizationHelpers.h"
 #include "CompositeEditorModule.h"
 #include "CompositeEditorStyle.h"
 #include "ContentBrowserModule.h"
@@ -30,6 +31,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Passes/CompositePassColorKeyer.h"
+#include "SMediaProfileSourceTexturePicker.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SVectorInputBox.h"
@@ -437,7 +439,25 @@ void FCompositePassColorKeyerCustomization::CustomizeDetails(IDetailLayoutBuilde
 	IDetailGroup& KeyerSettingsGroup = DefaultCategory.AddGroup(TEXT("KeyerSettings"), LOCTEXT("KeyerSettingsGroupName", "Keyer Settings"), false, true);
 	KeyerSettingsGroup.AddPropertyRow(KeyerSourceHandle.ToSharedRef());
 	KeyerSettingsGroup.AddPropertyRow(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, KeyColor)));
-	KeyerSettingsGroup.AddPropertyRow(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, CleanPlate)));
+
+	TSharedRef<IPropertyHandle> CleanPlateHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, CleanPlate));
+	IDetailPropertyRow& CleanPlateRow = KeyerSettingsGroup.AddPropertyRow(CleanPlateHandle);
+	CleanPlateRow.CustomWidget()
+	.NameContent()
+	[
+		CleanPlateHandle->CreatePropertyNameWidget()
+	]
+	.ValueContent()
+	[
+		SNew(SMediaProfileSourceTexturePicker)
+		.TexturePropertyHandle(CleanPlateHandle)
+		.ThumbnailPool(CachedDetailBuilder.IsValid() ? CachedDetailBuilder.Pin()->GetThumbnailPool() : nullptr)
+		.AllowedClass(UTexture::StaticClass())
+		.OnShouldFilterAsset_Lambda([Handle = CleanPlateHandle](const FAssetData& AssetData)
+		{
+			return CompositeCustomizationHelpers::ShouldFilterAssetByAllowedClasses(AssetData, Handle);
+		})
+	];
 
 	PreviewSizeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, PlateTexturePreviewSize));
 	KeyerSettingsGroup.AddPropertyRow(PreviewSizeHandle.ToSharedRef());

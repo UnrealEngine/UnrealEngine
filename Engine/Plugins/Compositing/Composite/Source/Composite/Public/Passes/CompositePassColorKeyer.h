@@ -91,7 +91,7 @@ public:
 	 * Clean plate background for calculating color differences per pixel, instead of the static key color.
 	 * Resolution must match the composite actor render resolution.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (PropertyGroup = "Keyer Settings", OnlyUpdateOnInteractionEnd, EditCondition = "KeyerSource == ECompositeKeyerSource::CleanPlate", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (PropertyGroup = "Keyer Settings", OnlyUpdateOnInteractionEnd, AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture", EditCondition = "KeyerSource == ECompositeKeyerSource::CleanPlate", EditConditionHides))
 	TObjectPtr<UTexture> CleanPlate;
 
 #if WITH_EDITORONLY_DATA

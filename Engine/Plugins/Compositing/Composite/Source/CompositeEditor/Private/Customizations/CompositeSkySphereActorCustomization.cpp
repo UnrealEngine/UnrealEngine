@@ -2,13 +2,11 @@
 
 #include "CompositeSkySphereActorCustomization.h"
 
+#include "CompositeCustomizationHelpers.h"
 #include "CompositeSkySphereActor.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
-#include "Engine/Texture2D.h"
-#include "Engine/Texture2DDynamic.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "MediaTexture.h"
+#include "Engine/Texture.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SMediaProfileSourceTexturePicker.h"
@@ -48,16 +46,9 @@ void FCompositeSkySphereActorCustomization::CustomizeDetails(IDetailLayoutBuilde
 		.TexturePropertyHandle(TextureHandle)
 		.ThumbnailPool(CachedDetailBuilder.IsValid() ? CachedDetailBuilder.Pin()->GetThumbnailPool() : nullptr)
 		.AllowedClass(UTexture::StaticClass())
-		.OnShouldFilterAsset_Lambda([](const FAssetData& AssetData)
+		.OnShouldFilterAsset_Lambda([Handle = TextureHandle](const FAssetData& AssetData)
 		{
-			if (UClass* AssetClass = AssetData.GetClass())
-			{
-				return !(AssetClass->IsChildOf(UTexture2D::StaticClass()) ||
-				         AssetClass->IsChildOf(UTexture2DDynamic::StaticClass()) ||
-				         AssetClass->IsChildOf(UTextureRenderTarget2D::StaticClass()) ||
-				         AssetClass->IsChildOf(UMediaTexture::StaticClass()));
-			}
-			return true;
+			return CompositeCustomizationHelpers::ShouldFilterAssetByAllowedClasses(AssetData, Handle);
 		})
 	];
 

@@ -2,10 +2,13 @@
 
 #include "CompositeCustomizationHelpers.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "Camera/CameraComponent.h"
 #include "CompositeActor.h"
 #include "DetailLayoutBuilder.h"
 #include "PropertyCustomizationHelpers.h"
+#include "PropertyEditorUtils.h"
+#include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
@@ -14,6 +17,56 @@
 
 namespace CompositeCustomizationHelpers
 {
+
+bool ShouldFilterAssetByAllowedClasses(const FAssetData& AssetData, const TSharedRef<IPropertyHandle>& PropertyHandle)
+{
+	FProperty* Property = PropertyHandle->GetProperty();
+	if (!Property)
+	{
+		return false;
+	}
+
+	TArray<UObject*> OuterObjects;
+	PropertyHandle->GetOuterObjects(OuterObjects);
+
+	TArray<const UClass*> AllowedClassFilters;
+	TArray<const UClass*> DisallowedClassFilters;
+	PropertyEditorUtils::GetAllowedAndDisallowedClasses(OuterObjects, *Property, AllowedClassFilters, DisallowedClassFilters, /*bExactClass=*/ false);
+
+	if (AllowedClassFilters.IsEmpty() && DisallowedClassFilters.IsEmpty())
+	{
+		return false;
+	}
+
+	UClass* AssetClass = AssetData.GetClass();
+	if (!AssetClass)
+	{
+		return true;
+	}
+
+	for (const UClass* DisallowedClass : DisallowedClassFilters)
+	{
+		if (DisallowedClass && AssetClass->IsChildOf(DisallowedClass))
+		{
+			return true;
+		}
+	}
+
+	if (AllowedClassFilters.IsEmpty())
+	{
+		return false;
+	}
+
+	for (const UClass* AllowedClass : AllowedClassFilters)
+	{
+		if (AllowedClass && AssetClass->IsChildOf(AllowedClass))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
 
 void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr<IPropertyHandle> CameraActorHandle)
 {
