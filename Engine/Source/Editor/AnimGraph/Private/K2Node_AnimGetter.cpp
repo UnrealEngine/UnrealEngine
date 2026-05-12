@@ -67,7 +67,7 @@ void UK2Node_AnimGetter::RegisterDelegates()
 	{
 		if (UAnimBlueprint* ABP = CastChecked<UAnimBlueprint>(GetBlueprint()))
 		{
-			GraphRenameHandle = ABP->OnGraphRenamedEvent().AddLambda([this](UEdGraph*, FName, FName)
+			GraphRenameHandle = ABP->OnGraphRenamedEvent().AddWeakLambda(this, [this](UEdGraph*, FName, FName)
 			{
 				UpdateCachedTitle();
 			});
