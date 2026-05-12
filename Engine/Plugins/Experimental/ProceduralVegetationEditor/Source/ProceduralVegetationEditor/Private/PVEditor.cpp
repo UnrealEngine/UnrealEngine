@@ -427,14 +427,15 @@ TSharedRef<SCollectionSpreadSheetWidget> FPVEditor::CreateCollectionSpreadSheetW
 
 FPCGStack FPVEditor::GetStackFromPin(const UPCGPin* InPin) const
 {
-	check(InPin);
-
 	FPCGStack Stack;
 	if (const FPCGStack* PCGStack = GetStackBeingInspected())
 	{
 		Stack = CopyTemp(*PCGStack);
-		Stack.PushFrame(InPin->Node);
-		Stack.PushFrame(InPin);
+		if (InPin)
+		{
+			Stack.PushFrame(InPin->Node);
+			Stack.PushFrame(InPin);
+		}
 	}
 
 	return Stack;
@@ -486,7 +487,7 @@ void FPVEditor::OnNodeToolStarted(UPCGEditorGraphNodeBase* InteractiveNode)
 	// Only the first viewport is open in PVE Context. So fetch the index=0 Asset Editor Mode
 	if (const UPCGAssetEditorMode* Mode = GetAssetEditorMode(0))
 	{
-		if (UEditorInteractiveToolsContext* ToolsContext = Mode->GetInteractiveToolsContext())
+		if (const UEditorInteractiveToolsContext* ToolsContext = Mode->GetInteractiveToolsContext())
 		{
 			UPVToolContextObject* PVToolContext = NewObject<UPVToolContextObject>(ToolsContext->ContextObjectStore);
 			PVToolContext->InspectionStack = GetStackFromPin(GetInPinFromNode(PCGNode));
