@@ -167,13 +167,6 @@ struct MIR::Internal::FModuleBuilderImpl
 	// Substrate material system translator data.
 	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
 
-	// Stable storage for the instance-overridden material layer functions. The pointer passed to
-	// OverrideLayerGraph() must remain valid for the entire duration of the build.
-	TOptional<FMaterialLayersFunctions> CachedLayerOverride;
-
-	// The layers expression whose graph was overridden by CachedLayerOverride; restored after build.
-	UMaterialExpressionMaterialAttributeLayers* CachedLayersExpression{};
-
 	// Wires UserData to the builder's allocator; other members default-initialize.
 	FModuleBuilderImpl(FMemStackBase& Allocator)
 	: UserData { Allocator }
@@ -266,66 +259,9 @@ struct MIR::Internal::FModuleBuilderImpl
 		SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, MaterialGraphNodePreviewExpression, bDoClearFunctionStack);
 	}
 
-	// If the static parameter set contains material layer overrides (i.e. a material instance has
-	// replaced the layer stack), apply them to the MaterialAttributeLayers expression so that
-	// Build() on those expressions sees the instanced layer functions, not the base defaults.
-	void Step_OverrideMaterialLayers()
-	{
-		if (!Emitter.StaticParameterSet)
-		{
-			return;
-		}
-
-		FMaterialLayersFunctions Layers;
-		if (!Emitter.StaticParameterSet->GetMaterialLayers(Layers))
-		{
-			return;
-		}
-
-		CachedLayerOverride.Emplace(MoveTemp(Layers));
-
-		for (UMaterialExpression* Expr : Emitter.BaseMaterial->GetExpressions())
-		{
-			if (UMaterialExpressionMaterialAttributeLayers* LayersExpr = Cast<UMaterialExpressionMaterialAttributeLayers>(Expr))
-			{
-				if (CachedLayersExpression)
-				{
-					// Only one MaterialAttributeLayers node is supported per material.
-					Emitter.Error(TEXT("Material has more than one MaterialAttributeLayers expression. Only one is allowed."));
-					return;
-				}
-				LayersExpr->OverrideLayerGraph(&CachedLayerOverride.GetValue());
-				CachedLayersExpression = LayersExpr;
-			}
-		}
-	}
-
-	// Restores the MaterialAttributeLayers expression to its default graph after the build and
-	// provides feedback to the material resource for editor display.
-	void Step_RestoreMaterialLayers()
-	{
-		if (CachedLayersExpression)
-		{
-			CachedLayersExpression->OverrideLayerGraph(nullptr);
-			CachedLayersExpression = nullptr;
-		}
-		if (CachedLayerOverride.IsSet())
-		{
-			if (FMaterialResource* Resource = Params.MaterialInterface->GetMaterialResource(Module->ShaderPlatform))
-			{
-				Resource->FeedbackMaterialLayersInstancedGraphFromCompilation(&CachedLayerOverride.GetValue());
-			}
-			CachedLayerOverride.Reset();
-		}
-	}
-
 	// Main build loop, converts the material expression graph into IR values.
 	bool Step_BuildMaterialExpressionsToIRGraph()
 	{
-		// Apply instance layer overrides before traversal so that the layers expression
-		// sees the correct layer/blend functions for this material instance.
-		Step_OverrideMaterialLayers();
-
 		// Identify the material property output pins and push their value-producing
 		// expressions onto the expression stack to start crawling from them.
 		PushRootExpressionDependencies();
@@ -344,9 +280,6 @@ struct MIR::Internal::FModuleBuilderImpl
 			PushRootExpressionDependencies();
 		}
 		while (Module->IsValid() && !ExpressionStack.IsEmpty());
-
-		// Restore the layer graph to its default state and provide editor feedback regardless of success.
-		Step_RestoreMaterialLayers();
 
 		return Module->IsValid();
 	}
@@ -1456,6 +1389,16 @@ struct MIR::Internal::FModuleBuilderImpl
 
 		// Validate environment defines
 		ValidateEnvironmentDefines();
+
+		// If the layers expression resolved an instance override during Build, feed it back to the material
+		// resource so the editor topology widget can display the instanced layer stack.
+		if (FMaterialLayersFunctions* InstancedLayers = UserData.Get<FMaterialLayersFunctions>())
+		{
+			if (FMaterialResource* Resource = Params.MaterialInterface->GetMaterialResource(Module->ShaderPlatform))
+			{
+				Resource->FeedbackMaterialLayersInstancedGraphFromCompilation(InstancedLayers);
+			}
+		}
 
 		// Complete the setup of the MaterialCompilationOutput instance
 		FinishSetupMaterialCompilationOutput();

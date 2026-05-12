@@ -7374,15 +7374,20 @@ void UMaterialExpressionMaterialAttributeLayers::LogError(FMaterialCompiler* Com
 
 bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors)
 {
+	return ValidateLayerConfiguration(ParamLayers ? *ParamLayers : DefaultLayers, Compiler, bReportErrors);
+}
+
+bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const
+{
 #define COMPILER_OR_LOG_ERROR(Format, ...)				\
 	if (bReportErrors)									\
 	{													\
 		LogError(Compiler, Format, ##__VA_ARGS__);		\
 	}
 
-	const TArray<UMaterialFunctionInterface*>& Layers = GetLayers();
-	const TArray<UMaterialFunctionInterface*>& Blends = GetBlends();
-	const TArray<bool>& LayerStates = GetLayerStates();
+	const TArray<UMaterialFunctionInterface*>& Layers = InLayers.Layers;
+	const TArray<UMaterialFunctionInterface*>& Blends = InLayers.Blends;
+	const TArray<bool>& LayerStates = InLayers.EditorOnly.LayerStates;
 
 	bool bIsValid = true;
 	const int32 NumLayers = Layers.Num();

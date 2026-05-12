@@ -257,6 +257,9 @@
 #include "Materials/MaterialExpressionFloatToUInt.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "StaticParameterSet.h"
+#include "UObject/StrongObjectPtr.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionAggregate.h"
@@ -354,50 +357,175 @@ void UMaterialExpressionMaterialFunctionCall::Build(MIR::FEmitter& Em)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void UMaterialExpressionMaterialAttributeLayers::Build(MIR::FEmitter& Em)
+// Owns the transient material function call instances that realize the layer/blend chain.
+// TStrongObjectPtr keeps them GC-alive; the array is freed when BuildUserData is destroyed at end of build.
+struct FMaterialLayersTranslationState
 {
-#if WITH_EDITOR
-	if (!bIsLayerGraphBuilt)
+	TArray<TStrongObjectPtr<UMaterialExpressionMaterialFunctionCall>> LayerCallers;
+	TArray<TStrongObjectPtr<UMaterialExpressionMaterialFunctionCall>> BlendCallers;
+};
+
+static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLayers& Self, MIR::FEmitter& Em)
+{
+	// Only one MaterialAttributeLayers expression is supported per material.
+	if (Em.BuildUserData().Get<FMaterialLayersTranslationState>())
 	{
-		Em.Error(TEXT("MaterialAttributeLayers: layer graph has not been built."));
+		Em.Error(TEXT("Material has more than one MaterialAttributeLayers expression. Only one is allowed."));
 		return;
 	}
 
-	// Walk backwards through blend callers to find the last one with an actual blend function.
-	// Null blend callers represent opaque layers (the caller is wired but the function is empty).
-	UMaterialExpressionMaterialFunctionCall* TerminalCaller = nullptr;
-	for (int32 i = NumActiveBlendCallers - 1; i >= 0; --i)
+	FMaterialLayersTranslationState* State = Em.BuildUserData().Emplace<FMaterialLayersTranslationState>();
+
+	// Resolve effective layer stack: instance override from the static parameter set, else the expression's defaults.
+	// When an override is present, also stash a copy keyed by FMaterialLayersFunctions for later feedback to FMaterialResource.
+	const FStaticParameterSet* StaticParameters = Em.GetStaticParameterSet();
+	const FMaterialLayersFunctions* EffectiveLayers = &Self.DefaultLayers;
 	{
-		if (BlendCallers[i]->MaterialFunction)
+		FMaterialLayersFunctions OverrideLayers;
+		if (StaticParameters && StaticParameters->GetMaterialLayers(OverrideLayers))
 		{
-			TerminalCaller = BlendCallers[i];
-			break;
+			EffectiveLayers = Em.BuildUserData().Emplace<FMaterialLayersFunctions>(MoveTemp(OverrideLayers));
+		}
+	}
+	const TArray<bool>& LayerStates = EffectiveLayers->EditorOnly.LayerStates;
+
+	if (!Self.ValidateLayerConfiguration(*EffectiveLayers, /*Compiler*/ nullptr, /*bReportErrors*/ true))
+	{
+		Em.Error(TEXT("MaterialAttributeLayers: invalid layer configuration."));
+		return;
+	}
+
+	// Build transient layer callers in build-scoped storage.
+	int32 NumLocalActiveLayerCallers = 0;
+	for (int32 LayerIndex = 0; LayerIndex < EffectiveLayers->Layers.Num(); ++LayerIndex)
+	{
+		if (!EffectiveLayers->Layers[LayerIndex] || !LayerStates[LayerIndex])
+		{
+			continue;
+		}
+
+		UMaterialExpressionMaterialFunctionCall* Caller = NewObject<UMaterialExpressionMaterialFunctionCall>();
+		Caller->MaterialFunction = EffectiveLayers->Layers[LayerIndex];
+		Caller->FunctionParameterInfo.Association = EMaterialParameterAssociation::LayerParameter;
+		Caller->FunctionParameterInfo.Index = LayerIndex;
+		EffectiveLayers->Layers[LayerIndex]->GetInputsAndOutputs(Caller->FunctionInputs, Caller->FunctionOutputs);
+		for (FFunctionExpressionOutput& FunctionOutput : Caller->FunctionOutputs)
+		{
+			Caller->Outputs.Add(FunctionOutput.Output);
+		}
+		// Wire the layers expression Input pin into the first layer caller's first input (base material attributes).
+		if (Caller->FunctionInputs.Num() > 0 && Self.Input.GetTracedInput().Expression)
+		{
+			Caller->FunctionInputs[0].Input = Self.Input;
+		}
+		Caller->UpdateFromFunctionResource();
+
+		State->LayerCallers.Emplace(Caller);
+		++NumLocalActiveLayerCallers;
+	}
+
+	// Build transient blend callers. Null blend functions are kept as empty entries (opaque layers).
+	int32 NumLocalActiveBlendCallers = 0;
+	for (int32 BlendIndex = 0; BlendIndex < EffectiveLayers->Blends.Num(); ++BlendIndex)
+	{
+		const int32 LayerIndex = BlendIndex + 1;
+		if (LayerIndex >= EffectiveLayers->Layers.Num() || !EffectiveLayers->Layers[LayerIndex] || !LayerStates[LayerIndex])
+		{
+			continue;
+		}
+
+		UMaterialExpressionMaterialFunctionCall* Caller = NewObject<UMaterialExpressionMaterialFunctionCall>();
+		if (EffectiveLayers->Blends[BlendIndex])
+		{
+			Caller->MaterialFunction = EffectiveLayers->Blends[BlendIndex];
+			Caller->FunctionParameterInfo.Association = EMaterialParameterAssociation::BlendParameter;
+			Caller->FunctionParameterInfo.Index = BlendIndex;
+			EffectiveLayers->Blends[BlendIndex]->GetInputsAndOutputs(Caller->FunctionInputs, Caller->FunctionOutputs);
+			for (FFunctionExpressionOutput& FunctionOutput : Caller->FunctionOutputs)
+			{
+				Caller->Outputs.Add(FunctionOutput.Output);
+			}
+			Caller->UpdateFromFunctionResource();
+		}
+
+		State->BlendCallers.Emplace(Caller);
+		++NumLocalActiveBlendCallers;
+	}
+
+	// Connect blend inputs so each blend mixes (previous result, current layer).
+	if (NumLocalActiveLayerCallers >= 2 && NumLocalActiveBlendCallers >= 1)
+	{
+		UMaterialExpressionMaterialFunctionCall* Blend0 = State->BlendCallers[0].Get();
+		if (Blend0->MaterialFunction)
+		{
+			Blend0->FunctionInputs[0].Input.Connect(0, State->LayerCallers[0].Get());
+			Blend0->FunctionInputs[1].Input.Connect(0, State->LayerCallers[1].Get());
+		}
+
+		for (int32 LayerIndex = 2; LayerIndex < NumLocalActiveLayerCallers; ++LayerIndex)
+		{
+			UMaterialExpressionMaterialFunctionCall* CurrentBlend = State->BlendCallers[LayerIndex - 1].Get();
+			if (!CurrentBlend->MaterialFunction)
+			{
+				continue;
+			}
+
+			// Active blend input is previous blend, or the direct layer if previous was opaque.
+			UMaterialExpressionMaterialFunctionCall* PrevBlend = State->BlendCallers[LayerIndex - 2].Get();
+			UMaterialExpressionMaterialFunctionCall* BlendInput = PrevBlend->MaterialFunction ? PrevBlend : State->LayerCallers[LayerIndex - 1].Get();
+
+			CurrentBlend->FunctionInputs[0].Input.Connect(0, BlendInput);
+			CurrentBlend->FunctionInputs[1].Input.Connect(0, State->LayerCallers[LayerIndex].Get());
 		}
 	}
 
-	// If no blend has a function, the last active layer is the output.
-	if (!TerminalCaller && NumActiveLayerCallers > 0)
+	// Pick the terminal expression that produces the final material attributes:
+	// the last blend caller with a non-null function, or the last active layer if none.
+	UMaterialExpressionMaterialFunctionCall* TerminalCaller = nullptr;
+	for (int32 i = NumLocalActiveBlendCallers - 1; i >= 0; --i)
 	{
-		TerminalCaller = LayerCallers[NumActiveLayerCallers - 1];
+		if (State->BlendCallers[i]->MaterialFunction)
+		{
+			TerminalCaller = State->BlendCallers[i].Get();
+			break;
+		}
+	}
+	if (!TerminalCaller && NumLocalActiveLayerCallers > 0)
+	{
+		TerminalCaller = State->LayerCallers[NumLocalActiveLayerCallers - 1].Get();
 	}
 
 	if (!TerminalCaller)
 	{
-		// When there are no active layers, pass through the Input pin.
-		FValueRef InputValue = Em.TryInput(&Input);
+		// No active layers: pass through the Input pin.
+		FValueRef InputValue = Em.TryInput(&Self.Input);
 		UE_MIR_CHECKPOINT(Em);
 		Em.Output(0, InputValue ? InputValue : Em.Aggregate(MaterialAttributesAggregate::Get()));
 		return;
 	}
 
-	// Declare this as a subgraph whose single output maps to the terminal caller's first output.
-	// The terminal caller is connected to the rest of the layer/blend chain via RebuildLayerGraph.
-	// NumInputs = 0 because the Input pin is already wired into LayerCallers[0] by RebuildLayerGraph.
-	MIR::TTemporaryArray<MIR::FSubgraphOutputMapping> OutputMappings{ 1 };
-	OutputMappings[0].Expression  = TerminalCaller;
-	OutputMappings[0].OutputIndex = 0;
-	Em.Subgraph(0, OutputMappings);
-#endif // WITH_EDITOR
+	// Declare this expression as a subgraph whose single output maps to the terminal caller's first output.
+	// NumInputs = 0 because the Input pin is already wired into the first layer caller above.
+	MIR::FSubgraphOutputMapping OutputMapping = {
+		.Expression = TerminalCaller,
+	};
+	Em.Subgraph(0, { &OutputMapping, 1 });
+}
+
+void UMaterialExpressionMaterialAttributeLayers::Build(MIR::FEmitter& Em)
+{
+	// NewObject + TStrongObjectPtr in the body below are not safe off the game thread.
+	if (IsInGameThread())
+	{
+		BuildMaterialAttributeLayers(*this, Em);
+	}
+	else
+	{
+		FGraphEventRef Task = FFunctionGraphTask::CreateAndDispatchWhenReady(
+			[this, &Em]() { BuildMaterialAttributeLayers(*this, Em); },
+			TStatId(), nullptr, ENamedThreads::GameThread);
+		FTaskGraphInterface::Get().WaitUntilTaskCompletes(Task);
+	}
 }
 
 void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
