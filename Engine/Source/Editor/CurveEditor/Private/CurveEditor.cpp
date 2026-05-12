@@ -738,6 +738,12 @@ void FCurveEditor::ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveMode
 		}
 	};
 
+	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
+
+	const TRange<FFrameNumber> TimeBounds       = TimeSliderController.IsValid() ? TimeSliderController->GetTimeBounds() : TRange<FFrameNumber>::Empty();
+	const FFrameRate           TickResolution   = TimeSliderController.IsValid() ? TimeSliderController->GetTickResolution() : FFrameRate();
+	const bool                 bHasTimeBounds   = TimeBounds.HasLowerBound() && TimeBounds.HasUpperBound();
+
 	double AllInputMin = TNumericLimits<double>::Max(), AllInputMax = TNumericLimits<double>::Lowest();
 
 	TSharedPtr<SCurveEditorPanel> Panel = WeakPanel.Pin();
@@ -760,10 +766,16 @@ void FCurveEditor::ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveMode
 		{
 			double LocalMin = 0.0, LocalMax = 1.0;
 
-			// Zoom to the entire curve range if no specific keys are specified
-			if (Curve->GetNumKeys())
+			// If there are no keys selected, frame on the time slider's bounds (selection range when active,
+			// otherwise playback range). Fall back to the curve's own time range only when no time slider is
+			// wired up - keeps an undefined infinite-curve case from collapsing to (0, 0).
+			if (bHasTimeBounds)
 			{
-				// Only zoom time range if there are keys on the curve (otherwise where do we zoom *to* on an infinite timeline?)
+				InputMin = TickResolution.AsSeconds(TimeBounds.GetLowerBoundValue());
+				InputMax = TickResolution.AsSeconds(TimeBounds.GetUpperBoundValue());
+			}
+			else if (Curve->GetNumKeys())
+			{
 				Curve->GetTimeRange(LocalMin, LocalMax);
 				InputMin = FMath::Min(InputMin, LocalMin);
 				InputMax = FMath::Max(InputMax, LocalMax);
@@ -805,6 +817,13 @@ void FCurveEditor::ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveMode
 			TrackHorizontalBoundsForView(View.ToSharedRef(), CurveID, InputMin, InputMax);
 			TrackVerticalBoundsForView(View.ToSharedRef(), CurveID, OutputMin, OutputMax);
 		}
+	}
+
+	// CurveKeySet was empty (e.g. ZoomToFitSelection with nothing selected): fall back to the time slider's bounds.
+	if (AllInputMin == TNumericLimits<double>::Max() && AllInputMax == TNumericLimits<double>::Lowest() && bHasTimeBounds)
+	{
+		AllInputMin = TickResolution.AsSeconds(TimeBounds.GetLowerBoundValue());
+		AllInputMax = TickResolution.AsSeconds(TimeBounds.GetUpperBoundValue());
 	}
 
 	auto AdjustHorizontalBounds = [this, Panel, View](TSharedPtr<SCurveEditorView> InView, double CurrentInputMin, double CurrentInputMax, double& NewInputMin, double& NewInputMax)
