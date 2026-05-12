@@ -207,7 +207,7 @@ public:
 	* @param Index - The index to start looking for in the keys
 	* @param Keys - Identification to know how to retrieve the value
 	* @param Flags - Optional flag to allow for specific operations. Cf EPCGAttributeAccessorFlags.
-	* @return true if the get succeeded, false otherwise
+	* @return true if the set succeeded, false otherwise
 	*/
 	template <typename T>
 	bool SetRange(TArrayView<const T> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType)
@@ -255,6 +255,31 @@ public:
 	* @return true if the copy succeeded, false otherwise
 	*/
 	PCG_API bool CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPCGAttributeAccessor& DestAccessor, IPCGAttributeAccessorKeys& DestKeys, int32 InputIndex, int32 OutputIndex, int32 Count, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const;
+
+	/**
+	 * Type erased version of GetRange. To be used with caution, it is the caller responsibility to allocate the right buffer.
+	 * If conversion is possible but the buffers are not allocated in OutValues, it will error out.
+	 * @param OutValues Type erased variant to write the values to.
+	 * @param WriteDesc Type of the underlying descriptor to write to. Must match the OutValues data.
+	 * @param Count     Number of values to copy
+	 * @param Index     The index to look for in the keys
+	 * @param Keys      Identification to know how to retrieve the value
+	 * @param Flags		Optional flag to allow for specific operations. Cf EPCGAttributeAccessorFlags.
+	 * @return true if the get succeeded, false otherwise
+	 */
+	PCG_API bool GetRange(PCG::Private::FOutValues OutValues, const FPCGMetadataAttributeDesc& WriteDesc, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const;
+	
+	/**
+	 * Type erased version of SetRange. To be used with caution, it is the caller responsibility to allocate the right buffer. 
+	 * @param InValues Type erased variant to read the values from.
+	 * @param ReadDesc Type of the underlying descriptor to read from. Must match the InValues data.
+	 * @param Count    Number of values to copy
+	 * @param Index    The index to look for in the keys
+	 * @param Keys     Identification to know how to retrieve the value
+	 * @param Flags	   Optional flag to allow for specific operations. Cf EPCGAttributeAccessorFlags.
+	 * @return true if the set succeeded, false otherwise
+	 */
+	PCG_API bool SetRange(PCG::Private::FInValues InValues, const FPCGMetadataAttributeDesc& ReadDesc, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags);
 	
 	// To not be used directly, used by other accessors to chain calls.
 	virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const = 0;
@@ -455,60 +480,14 @@ protected:
 	bool SetRange_Internal(TArrayView<const T> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType)
 	{
 		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<T>();
-		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType(ReadDesc, UnderlyingDesc, Flags);
-		
-		if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid)
-		{
-			// Check the special case where we can convert multi values into a single container
-			if (!!(Flags & EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer) && Index == 0 && Keys.GetNum() == 1 && ReadDesc.IsSingleValue() && (UnderlyingDesc.IsArray() || UnderlyingDesc.IsSet()))
-			{
-				FPCGMetadataAttributeDesc ReadDescAsContainer = ReadDesc;
-				ReadDescAsContainer.ContainerTypes = UnderlyingDesc.ContainerTypes;
-				OpType = PCG::Private::GetOpType(ReadDescAsContainer, UnderlyingDesc, Flags);
 
-				// Supports conversion for arrays
-				if (OpType != PCG::Private::EPCGAttributeAccessorOperation::Invalid && UnderlyingDesc.IsArray())
-				{
-					TTuple<const void*, int32> InValuesAsArray = {InValues.GetData(), InValues.Num()};
-					return SetRange_Internal(
-						PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, MakeArrayView(&InValuesAsArray, 1), &ReadDescAsContainer},
-						ReadDescAsContainer,
-						1,
-						Index,
-						Keys,
-						Flags,
-						OpType
-					);
-				}
-				// @todo_pcg: Add support for conversion for sets
-				else if (OpType == PCG::Private::EPCGAttributeAccessorOperation::SameType && UnderlyingDesc.IsSet())
-				{
-					TArray<const void*> SetValues;
-					SetValues.Reserve(InValues.Num());
-					Algo::Transform(InValues, SetValues, [](const T& Value) -> const T* { return &Value;});
-					return SetRange_Internal(
-						PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, MakeArrayView(&SetValues, 1), &ReadDescAsContainer},
-						ReadDescAsContainer,
-						1,
-						Index,
-						Keys,
-						Flags,
-						OpType
-					);
-				}
-			}
-
-			return false;
-		}
-
-		return SetRange_Internal(
+		return SetRange(
 			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num(), &ReadDesc},
 			ReadDesc,
 			InValues.Num(),
 			Index,
 			Keys,
-			Flags,
-			OpType
+			Flags
 		);
 	}
 	

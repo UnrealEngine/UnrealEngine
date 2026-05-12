@@ -210,6 +210,178 @@ bool IPCGAttributeAccessor::CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPC
 	return false;
 }
 
+bool IPCGAttributeAccessor::GetRange(PCG::Private::FOutValues OutValues, const FPCGMetadataAttributeDesc& WriteDesc, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const
+{
+	using namespace PCG::Private;
+	
+	EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType(UnderlyingDesc, WriteDesc, Flags);
+		
+	if (OpType == EPCGAttributeAccessorOperation::Invalid)
+	{
+		return false;
+	}
+	
+	if (OpType == EPCGAttributeAccessorOperation::SameType)
+	{
+		return GetRangeVirtual(MoveTemp(OutValues), Count, Index, Keys);
+	}
+
+	// Handle the conversion for each type of input.
+	return Visit([this, Count, Index, &Keys, &WriteDesc, OpType](auto&& OutValue) -> bool
+	{
+		using T = std::decay_t<decltype(OutValue)>;
+		if constexpr (std::is_same_v<T, FOutValuesByValue>)
+		{
+			if (!WriteDesc.IsSingleValue())
+			{
+				return false;
+			}
+
+			check(IsPCGType(static_cast<uint16>(UnderlyingDesc.ValueType)));
+
+			auto Callback = [this, &OutValue, Count, Index, &Keys](PCGAttributeAccessorPrivate::FRawBuffer& Buffer, FTransformFunc TransformFunc)
+			{
+				if (GetRangeVirtual(FOutValues{TInPlaceType<FOutValuesByValue>{}, Buffer.GetData(), Count}, Count, Index, Keys))
+				{
+					check(TransformFunc);
+					(*TransformFunc)(OutValue.OutValues, Buffer.GetData(), Count);
+					return true;
+				}
+				else
+				{
+					return false;
+				}
+			};
+
+			return PCGAttributeAccessorPrivate::CallbackWithTempBuffer(UnderlyingDesc, UnderlyingDesc, WriteDesc, OpType, Count, Callback);
+		}
+		else if constexpr (std::is_same_v<T, FOutValuesAsArray>)
+		{
+			// Buffers MUST be present.
+			if (!WriteDesc.IsArray() || OutValue.Buffers.Num() != OutValue.OutValues.Num())
+			{
+				return false;
+			}
+			
+			if (!GetRangeVirtual(FOutValues{TInPlaceType<FOutValuesAsArray>{}, OutValue.OutValues}, Count, Index, Keys))
+			{
+				return false;
+			}
+			
+			const FPCGMetadataAttributeDesc SingleWriteDesc = WriteDesc.ConvertToSingleValue();
+			
+			const int16 ReadType = static_cast<int16>(UnderlyingDesc.ValueType);
+			const int16 WriteType = static_cast<int16>(WriteDesc.ValueType);
+			
+			FTransformFunc TransformFunc = OpType == EPCGAttributeAccessorOperation::Broadcast
+				? PCG::Private::GetBroadcastTransformFunc(ReadType, WriteType)
+				: PCG::Private::GetConstructibleTransformFunc(WriteType, ReadType);
+			
+			check(TransformFunc);
+			
+			for (auto [PullValues, Buffer] : UE::Zip(OutValue.OutValues, OutValue.Buffers))
+			{
+				auto& [DataPtr, ArrayNum] = PullValues;
+				Buffer.SetupAndAllocate(ArrayNum, SingleWriteDesc);
+				check(Buffer.IsOwningMemory() && Buffer.Num() == ArrayNum);
+				
+				(*TransformFunc)(Buffer.GetOwnedMemoryPtr(), DataPtr, ArrayNum);
+				DataPtr = Buffer.GetOwnedMemoryPtr();
+			}
+			
+			return true;
+		}
+		else if constexpr (std::is_same_v<T, FOutValuesAsSet> || std::is_same_v<T, FOutValuesAsMap> || std::is_same_v<T, FOutValuesByPtr>)
+		{
+			// Not supported
+			return false;
+		}
+		else
+		{
+			static_assert(!std::is_same_v<T, T>, "Missing case in Visit");
+			return false;
+		}
+	}, MoveTemp(OutValues));
+}
+
+bool IPCGAttributeAccessor::SetRange(PCG::Private::FInValues InValues, const FPCGMetadataAttributeDesc& ReadDesc, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
+{
+	using namespace PCG::Private;
+
+	const bool bSupportsConversion = InValues.IsType<FInValuesByValue>() || InValues.IsType<FInValuesAsArray>();
+	EPCGAttributeAccessorOperation OpType = GetOpType(ReadDesc, UnderlyingDesc, Flags);
+
+	if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid)
+	{
+		// Check the special case where we can convert multi values into a single container
+		if (!!(Flags & EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer) && Index == 0 && Keys.GetNum() == 1 && ReadDesc.IsSingleValue() && (UnderlyingDesc.IsArray() || UnderlyingDesc.IsSet()) && InValues.IsType<FInValuesByValue>())
+		{
+			const FInValuesByValue& InValuesByValue = InValues.Get<FInValuesByValue>();
+			FPCGMetadataAttributeDesc ReadDescAsContainer = ReadDesc;
+			ReadDescAsContainer.ContainerTypes = UnderlyingDesc.ContainerTypes;
+			OpType = PCG::Private::GetOpType(ReadDescAsContainer, UnderlyingDesc, Flags);
+
+			// Supports conversion for arrays
+			if (OpType != PCG::Private::EPCGAttributeAccessorOperation::Invalid && UnderlyingDesc.IsArray())
+			{
+				TTuple<const void*, int32> InValuesAsArray = {InValuesByValue.InValues, InValuesByValue.Count};
+				return SetRange_Internal(
+					PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, MakeArrayView(&InValuesAsArray, 1), &ReadDescAsContainer},
+					ReadDescAsContainer,
+					1,
+					Index,
+					Keys,
+					Flags,
+					OpType
+				);
+			}
+			// @todo_pcg: Add support for conversion for sets
+			else if (OpType == PCG::Private::EPCGAttributeAccessorOperation::SameType && UnderlyingDesc.IsSet())
+			{
+				TArray<const void*> SetValues;
+				SetValues.Reserve(InValuesByValue.Count);
+				
+				// Use the known element size if we know it, otherwise get it as a property
+				int32 ElementSize = GetElementSize(static_cast<uint16>(ReadDesc.ValueType));
+				if (ElementSize <= 0)
+				{
+					FPCGAttributeProperty AttributeProperty(ReadDesc);
+					ElementSize = AttributeProperty.IsValid() ? AttributeProperty.GetProperty()->Inner->GetElementSize() : -1;
+				}
+				
+				if (ElementSize <= 0)
+				{
+					return false;
+				}
+
+				for (int32 i = 0; i < InValuesByValue.Count; i++)
+				{
+					SetValues.Add(static_cast<const uint8*>(InValuesByValue.InValues) + i * ElementSize);
+				}
+
+				return SetRange_Internal(
+					PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, MakeArrayView(&SetValues, 1), &ReadDescAsContainer},
+					ReadDescAsContainer,
+					1,
+					Index,
+					Keys,
+					Flags,
+					OpType
+				);
+			}
+
+			return false;
+		}
+	}
+
+	if (OpType == EPCGAttributeAccessorOperation::Invalid || (!bSupportsConversion && OpType != EPCGAttributeAccessorOperation::SameType))
+	{
+		return false;
+	}
+
+	return SetRange_Internal(MoveTemp(InValues), ReadDesc, Count, Index, Keys, Flags, OpType);
+}
+
 bool IPCGAttributeAccessor::GetRange_Internal(PCG::Private::FOutValues OutValues, const FPCGMetadataAttributeDesc& WriteDesc, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags, PCG::Private::EPCGAttributeAccessorOperation OpType) const
 {
 	using namespace PCG::Private;

@@ -569,6 +569,32 @@ FString FPCGMetadataAttributeDesc::GetTypeString() const
 	return Builder.ToString();
 }
 
+FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::ConvertToArray() const
+{
+	FPCGMetadataAttributeDesc Result = *this;
+	if (!IsArray())
+	{
+		Result.ContainerTypes = {EPCGMetadataAttributeContainerTypes::Array};
+		Result.KeyType = EPCGMetadataTypes::Unknown;
+		Result.KeyTypeObject = nullptr;
+	}
+
+	return Result;
+}
+
+FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::ConvertToSingleValue() const
+{
+	FPCGMetadataAttributeDesc Result = *this;
+	if (!IsSingleValue())
+	{
+		Result.ContainerTypes.Empty();
+		Result.KeyType = EPCGMetadataTypes::Unknown;
+		Result.KeyTypeObject = nullptr;
+	}
+
+	return Result;
+}
+
 FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::CreateFromProperty(const FProperty* InProperty)
 {
 	if (!InProperty)
