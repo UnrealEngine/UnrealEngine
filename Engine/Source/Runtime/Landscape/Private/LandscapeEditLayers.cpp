@@ -5001,7 +5001,7 @@ void ALandscape::UpdateForChangedHeightmaps(const TArrayView<FLandscapeEditLayer
 			ComponentReadbackResult.LandscapeComponent->SetPendingCollisionDataUpdate(true);
 		}
 
-		const uint32 HeightUpdateMode = ComponentReadbackResult.UpdateModes & (ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Heightmap_Editing | ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision);
+		const uint32 HeightUpdateMode = ComponentReadbackResult.UpdateModes & (ELandscapeLayerUpdateMode::Update_Heightmap_All | ELandscapeLayerUpdateMode::Update_Heightmap_Editing | ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision);
 
 		// Only update collision if there was an actual change performed on the source data : 
 		if (ComponentReadbackResult.LandscapeComponent->GetPendingCollisionDataUpdate())
@@ -6454,7 +6454,7 @@ void ALandscape::UpdateForChangedWeightmaps(const TArrayView<FLandscapeEditLayer
 			}
 		}
 
-		const int32 WeightUpdateMode = ComponentReadbackResult.UpdateModes & (ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Weightmap_Editing | ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision);
+		const int32 WeightUpdateMode = ComponentReadbackResult.UpdateModes & (ELandscapeLayerUpdateMode::Update_Weightmap_All | ELandscapeLayerUpdateMode::Update_Weightmap_Editing | ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision);
 		if (IsUpdateFlagEnabledForModes(ELandscapeComponentUpdateFlag::Component_Update_Weightmap_Collision, WeightUpdateMode) 
 			|| ComponentReadbackResult.bCleared)
 		{
@@ -6759,16 +6759,16 @@ void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode In
 		return;
 	}
 
-	const bool bUpdateWeightmap = (InModeMask & (ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Weightmap_Editing | ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision)) != 0;
-	const bool bUpdateHeightmap = (InModeMask & (ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Heightmap_Editing | ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision)) != 0;
-	const bool bUpdateWeightCollision = (InModeMask & (ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Weightmap_Editing)) != 0;
-	const bool bUpdateHeightCollision = (InModeMask & (ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Heightmap_Editing)) != 0;
-	const bool bUpdateAllHeightmapModes = (InModeMask & ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes) != 0;
-	const bool bUpdateAllWeightmapModes = (InModeMask & ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes) != 0;
-	const bool bUpdateClientUpdateEditing = (InModeMask & ELandscapeLayerUpdateMode::Update_Client_Editing) != 0;
+	const bool bUpdateWeightmap = (InModeMask & (ELandscapeLayerUpdateMode::Update_Weightmap_All | ELandscapeLayerUpdateMode::Update_Weightmap_Editing | ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision)) != 0;
+	const bool bUpdateHeightmap = (InModeMask & (ELandscapeLayerUpdateMode::Update_Heightmap_All | ELandscapeLayerUpdateMode::Update_Heightmap_Editing | ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision)) != 0;
+	const bool bUpdateWeightCollision = (InModeMask & (ELandscapeLayerUpdateMode::Update_Weightmap_All | ELandscapeLayerUpdateMode::Update_Weightmap_Editing)) != 0;
+	const bool bUpdateHeightCollision = (InModeMask & (ELandscapeLayerUpdateMode::Update_Heightmap_All | ELandscapeLayerUpdateMode::Update_Heightmap_Editing)) != 0;
+	const bool bUpdateAllHeightmap = (InModeMask & ELandscapeLayerUpdateMode::Update_Heightmap_All) != 0;
+	const bool bUpdateAllWeightmap = (InModeMask & ELandscapeLayerUpdateMode::Update_Weightmap_All) != 0;
+	const bool bUpdateClientUdpateEditing = (InModeMask & ELandscapeLayerUpdateMode::Update_Client_Editing) != 0;
 	if (ULandscapeInfo* LandscapeInfo = GetLandscapeInfo())
 	{
-		LandscapeInfo->ForEachLandscapeProxy([bUpdateHeightmap, bUpdateWeightmap, bUpdateAllHeightmapModes, bUpdateAllWeightmapModes, bUpdateHeightCollision, bUpdateWeightCollision, bUpdateClientUpdateEditing, bInUserTriggered](ALandscapeProxy* Proxy)
+		LandscapeInfo->ForEachLandscapeProxy([bUpdateHeightmap, bUpdateWeightmap, bUpdateAllHeightmap, bUpdateAllWeightmap, bUpdateHeightCollision, bUpdateWeightCollision, bUpdateClientUdpateEditing, bInUserTriggered](ALandscapeProxy* Proxy)
 		{
 			if (Proxy)
 			{
@@ -6776,15 +6776,15 @@ void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode In
 				{
 					if (bUpdateHeightmap)
 					{
-						Component->RequestHeightmapUpdate(bUpdateAllHeightmapModes, bUpdateHeightCollision, bInUserTriggered);
+						Component->RequestHeightmapUpdate(bUpdateAllHeightmap, bUpdateHeightCollision, bInUserTriggered);
 					}
 
 					if (bUpdateWeightmap)
 					{
-						Component->RequestWeightmapUpdate(bUpdateAllWeightmapModes, bUpdateWeightCollision, bInUserTriggered);
+						Component->RequestWeightmapUpdate(bUpdateAllWeightmap, bUpdateWeightCollision, bInUserTriggered);
 					}
 
-					if (bUpdateClientUpdateEditing)
+					if (bUpdateClientUdpateEditing)
 					{
 						Component->RequestEditingClientUpdate(bInUserTriggered);
 					}
@@ -6799,7 +6799,7 @@ void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode In
 
 bool ALandscape::IsUpdateFlagEnabledForModes(ELandscapeComponentUpdateFlag InFlag, uint32 InUpdateModes)
 {
-	if (InUpdateModes & ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes)
+	if (InUpdateModes & ELandscapeLayerUpdateMode::Update_Heightmap_All)
 	{
 		const uint32 HeightmapAllFlags = ELandscapeComponentUpdateFlag::Component_Update_Heightmap_Collision | ELandscapeComponentUpdateFlag::Component_Update_Recreate_Collision | ELandscapeComponentUpdateFlag::Component_Update_Client;
 		if (HeightmapAllFlags & InFlag)
@@ -6817,7 +6817,7 @@ bool ALandscape::IsUpdateFlagEnabledForModes(ELandscapeComponentUpdateFlag InFla
 		}
 	}
 
-	if (InUpdateModes & ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes)
+	if (InUpdateModes & ELandscapeLayerUpdateMode::Update_Weightmap_All)
 	{
 		const uint32 WeightmapAllFlags = ELandscapeComponentUpdateFlag::Component_Update_Weightmap_Collision | ELandscapeComponentUpdateFlag::Component_Update_Recreate_Collision | ELandscapeComponentUpdateFlag::Component_Update_Client;
 		if (WeightmapAllFlags & InFlag)
@@ -6893,7 +6893,7 @@ void ULandscapeComponent::RequestHeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 	if (bUpdateAll || bUpdateCollision)
 	{
 		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Heightmap_Editing;
-		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes;
+		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Heightmap_All;
 	}
 	else
 	{
@@ -6902,12 +6902,14 @@ void ULandscapeComponent::RequestHeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 
 	LayerUpdateFlagPerMode |= NewLayerUpdateFlags;
 
-	// The typical codepath for sculpt or paint will have bUpdateCollision=true and bUpdateAll=false.  Only pass through
-	// the _All_Modes flag in the case of bUpdateAll, not just from bUpdateCollision.
+	// The typical codepath for sculpt or paint will have bUpdateCollision=true and bUpdateAll=false.  It's unclear why this also causes
+	// Update_Heightmap_All on the component flags, but that's how it's been for a while.  We want either of the "_Editing" flags also
+	// passed through to the landscape actor.  Only pass through the _All flag in the case of bUpdateAll, not just from bUpdateCollision.
+	// Note that Update_Heightmap_All on the actor will cause the entire landscape to re-evaluate, not just this component.
 	uint32 ActorFlags = NewLayerUpdateFlags;
 	if (!bUpdateAll)
 	{
-		ActorFlags &= ~ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes;  // Remove _All_Modes flag
+		ActorFlags &= ~ELandscapeLayerUpdateMode::Update_Heightmap_All;  // Remove _All flag
 	}
 
 	if (ALandscape* LandscapeActor = GetLandscapeActor())
@@ -6929,7 +6931,7 @@ void ULandscapeComponent::RequestWeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 	if (bUpdateAll || bUpdateCollision)
 	{
 		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Weightmap_Editing;
-		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes;
+		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Weightmap_All;
 	}
 	else
 	{
@@ -6938,12 +6940,14 @@ void ULandscapeComponent::RequestWeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 
 	LayerUpdateFlagPerMode |= NewLayerUpdateFlags;
 
-	// The typical codepath for sculpt or paint will have bUpdateCollision=true and bUpdateAll=false.  Only pass through
-	// the _All_Modes flag in the case of bUpdateAll, not just from bUpdateCollision.
+	// The typical codepath for sculpt or paint will have bUpdateCollision=true and bUpdateAll=false.  It's unclear why this also causes
+	// Update_Weightmap_All on the component flags, but that's how it's been for a while.  We want either of the "_Editing" flags also
+	// passed through to the landscape actor.  Only pass through the _All flag in the case of bUpdateAll, not just from bUpdateCollision.
+	// Note that Update_Weightmap_All on the actor will cause the entire landscape to re-evaluate, not just this component.
 	uint32 ActorFlags = NewLayerUpdateFlags;
 	if (!bUpdateAll)
 	{
-		ActorFlags &= ~ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes;  // Remove _All_Modes flag
+		ActorFlags &= ~ELandscapeLayerUpdateMode::Update_Weightmap_All;  // Remove _All flag
 	}
 
 	if (ALandscape* LandscapeActor = GetLandscapeActor())
@@ -7397,8 +7401,8 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 		return;
 	}
 
-	bool bUpdateAllComponents = LayerContentUpdateModes & Update_All_Components;
-	bool bPartialUpdate = !bUpdateAllComponents && CVarLandscapeLayerOptim.GetValueOnAnyThread() == 1;
+	bool bUpdateAll = LayerContentUpdateModes & Update_All;
+	bool bPartialUpdate = !bUpdateAll && CVarLandscapeLayerOptim.GetValueOnAnyThread() == 1;
 
 	FUpdateLayersContentContext UpdateLayersContentContext(MapHelper, bPartialUpdate);
 
@@ -7408,7 +7412,6 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	ProcessedModes |= RegenerateLayersWeightmaps(UpdateLayersContentContext);
 	ProcessedModes |= (LayerContentUpdateModes & ELandscapeLayerUpdateMode::Update_Client_Deferred);
 	ProcessedModes |= (LayerContentUpdateModes & ELandscapeLayerUpdateMode::Update_Client_Editing);
-	ProcessedModes |= (LayerContentUpdateModes & ELandscapeLayerUpdateMode::Update_All_Components);
 
 	// If we are flushing then read back resolved textures immediately
 	if (bFlushRender || CVarLandscapeForceFlush.GetValueOnGameThread() != 0)
@@ -8658,7 +8661,7 @@ uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 	const TArray<UTexture2D*>& Weightmaps = GetWeightmapTextures(InReturnEditingHash);
 	TArray<FWeightmapLayerAllocationInfo> AllocationInfos = GetWeightmapLayerAllocations(InReturnEditingHash);
 
-	// Sort allocations infos by LayerInfo Path so the Weightmaps hahses get ordered properly
+	// Sort allocations infos by LayerInfo Path so the Weightmaps hashes get ordered properly
 	AllocationInfos.Sort([](const FWeightmapLayerAllocationInfo& A, const FWeightmapLayerAllocationInfo& B)
 	{
 		FString PathA(A.LayerInfo ? A.LayerInfo->GetPathName() : FString());
