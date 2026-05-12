@@ -2,6 +2,7 @@
 
 #include "Engine/SplineMeshComponentDescriptor.h"
 
+#include "AI/Navigation/NavAreaBase.h"
 #include "Algo/Transform.h"
 #include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -126,6 +127,8 @@ void FSplineMeshComponentDescriptorBase::InitFrom(const UStaticMeshComponent* Te
 	bGenerateOverlapEvents = Template->GetGenerateOverlapEvents();
 	bOverrideNavigationExport = Template->bOverrideNavigationExport;
 	bForceNavigationObstacle = Template->bForceNavigationObstacle;
+	bOverrideNavAreaClass = Template->bOverrideNavAreaClass;
+	NavAreaClass = Template->NavAreaClass;
 	bFillCollisionUnderneathForNavmesh = Template->bFillCollisionUnderneathForNavmesh;
 	bNeverNeedsCookedCollisionData = SplineTemplate ? SplineTemplate->GetbNeverNeedsCookedCollisionData() : false;
 
@@ -225,6 +228,8 @@ bool FSplineMeshComponentDescriptorBase::operator==(const FSplineMeshComponentDe
 	bGenerateOverlapEvents == Other.bGenerateOverlapEvents &&
 	bOverrideNavigationExport == Other.bOverrideNavigationExport &&
 	bForceNavigationObstacle == Other.bForceNavigationObstacle &&
+	bOverrideNavAreaClass == Other.bOverrideNavAreaClass &&
+	NavAreaClass == Other.NavAreaClass &&
 	bFillCollisionUnderneathForNavmesh == Other.bFillCollisionUnderneathForNavmesh &&
 	WorldPositionOffsetDisableDistance == Other.WorldPositionOffsetDisableDistance &&
 	ShadowCacheInvalidationBehavior == Other.ShadowCacheInvalidationBehavior &&
@@ -351,6 +356,8 @@ void FSplineMeshComponentDescriptorBase::InitComponent(USplineMeshComponent* Spl
 	SplineMeshComponent->SetGenerateOverlapEvents(bGenerateOverlapEvents);
 	SplineMeshComponent->bOverrideNavigationExport = bOverrideNavigationExport;
 	SplineMeshComponent->bForceNavigationObstacle = bForceNavigationObstacle;
+	SplineMeshComponent->bOverrideNavAreaClass = bOverrideNavAreaClass;
+	SplineMeshComponent->NavAreaClass = NavAreaClass;
 	SplineMeshComponent->bFillCollisionUnderneathForNavmesh = bFillCollisionUnderneathForNavmesh;
 	SplineMeshComponent->WorldPositionOffsetDisableDistance = WorldPositionOffsetDisableDistance;
 	SplineMeshComponent->ShadowCacheInvalidationBehavior = ShadowCacheInvalidationBehavior;
