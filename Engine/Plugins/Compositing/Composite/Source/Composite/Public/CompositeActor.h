@@ -246,7 +246,7 @@ private:
 	void PropagateStateChange(ECompositeStateChangeType ChangeType);
 
 	/** Pass-managed scene capture components (populated at runtime by FindOrCreateSceneCapture). */
-	UPROPERTY(Transient)
+	UPROPERTY()
 	TMap<TWeakObjectPtr<const UCompositePassBase>, FSceneCaptureComponentArray> SceneCapturesPerPass;
 
 #if WITH_EDITORONLY_DATA
