@@ -1286,7 +1286,7 @@ private:
             return compare(collator.compareUTF8(lhs, rhs, status), result);
         }
 
-#if defined(__cpp_char8_t)
+#if defined(__cpp_lib_char8_t)
         bool operator()(std::u8string_view lhs, std::u8string_view rhs) const {
             UErrorCode status = U_ZERO_ERROR;
             return compare(collator.compareUTF8(lhs, rhs, status), result);
