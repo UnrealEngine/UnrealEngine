@@ -30,6 +30,8 @@
 #include "Async/Mutex.h"
 
 #include "MuR/ManagedPointer.h"
+#include "MuT/NodeSkeletalMeshSwitch.h"
+#include "MuT/NodeSkeletalMeshVariation.h"
 
 namespace UE::Mutable::Private
 {
@@ -149,6 +151,8 @@ namespace UE::Mutable::Private
 		void Generate_ComponentVariation(const NodeComponentVariation*);
 		void Generate_SkeletalMeshNew(const NodeSkeletalMeshNew*);
 		void Generate_SkeletalMeshMerge(const NodeSkeletalMeshMerge*);
+		void Generate_SkeletalMeshSwitch(const NodeSkeletalMeshSwitch*);
+		void Generate_SkeletalMeshVariation(const NodeSkeletalMeshVariation*);
 		void Generate_LOD(const NodeLOD*);
 		void Generate_ObjectNew(const NodeObjectNew*);
 		void Generate_ObjectGroup(const NodeObjectGroup*);

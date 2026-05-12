@@ -35,13 +35,17 @@ public:
 	// UCustomizableObjectNode interface
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	virtual void PostBackwardsCompatibleFixup() override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	/** Get the output pin category. Override. */
 	virtual FName GetCategory() const;
 
-	/** Get the ouput pin name. Override. */
+	/** Get the output pin name. Override. */
 	virtual FString GetOutputPinName() const;
+
+protected:
+	
+	// UCustomizableObjectNode interface
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	
 private:
 	
@@ -61,5 +65,6 @@ public:
 
 
 const UCONodeSwitch* CastSwitch(const UEdGraphNode* Node, FName Type);
+UCONodeSwitch* CastSwitch(UEdGraphNode* Node, FName Type);
 
 #undef UE_API

@@ -2,82 +2,91 @@
 
 #include "CodeGenerator.h"
 
+#include "ASTOpConditional.h"
 #include "ASTOpSkeletalMeshNew.h"
-#include "ASTOpSkeletalMeshMorph.h"
 #include "ASTOpSkeletalMeshMaterialModify.h"
+#include "ASTOpSkeletalMeshMorph.h"
 #include "ASTOpSkeletalMeshMerge.h"
 #include "ASTOpConditional.h"
 
-#include "MuR/SkeletalMesh.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
-// TODO SKM
-// #include "MuT/NodeSkeletalMeshMorph.h"
-//#include "MuT/NodeSkeletalMeshModify.h"
+#include "MuT/NodeSkeletalMeshMorph.h"
+#include "MuT/NodeSkeletalMeshModify.h"
+#include "MuT/NodeSkeletalMeshSwitch.h"
+#include "MuT/NodeSkeletalMeshVariation.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 
 
 namespace UE::Mutable::Private
 {
-	void CodeGenerator::GenerateSkeletalMesh(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const Ptr<const NodeSkeletalMesh>& Node)
+    void CodeGenerator::GenerateSkeletalMesh(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const Ptr<const NodeSkeletalMesh>& Node)
 	{
-		if (!Node)
-		{
-			Result = FSkeletalMeshGenerationResult();
-			return;
-		}
+    	if (!Node)
+    	{
+    		Result = FSkeletalMeshGenerationResult();
+    		return;
+    	}
 
-		// See if it was already generated
-		FGeneratedCacheKey Key;
-		Key.Node = Node;
-		Key.Options = Options.GenericOptions;
-		{
-			UE::TUniqueLock Lock(GeneratedSkeletalMeshes.Mutex);
-			FGeneratedSkeletalMeshesMap::ValueType* Found = GeneratedSkeletalMeshes.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
-		}
+    	// See if it was already generated
+    	FGeneratedCacheKey Key;
+    	Key.Node = Node;
+    	Key.Options = Options.GenericOptions;
+	    {
+    		UE::TUniqueLock Lock(GeneratedSkeletalMeshes.Mutex);
+    		FGeneratedSkeletalMeshesMap::ValueType* Found = GeneratedSkeletalMeshes.Map.Find(Key);
+    		if (Found)
+    		{
+    			Result = *Found;
+    			return;
+    		}
+	    }
 
-		// Generate for each different type of node
+	    // Generate for each different type of node
 		switch (Node->GetType()->Type)
 		{
-		case Node::EType::SkeletalMeshNew:
+	    case Node::EType::SkeletalMeshNew:
 			GenerateSkeletalMesh_New(Result, Options, static_cast<const NodeSkeletalMeshNew*>(Node.get()));
 			break;
 
 		case Node::EType::SkeletalMeshConvert:
 			GenerateSkeletalMesh_Convert(Result, Options, static_cast<const NodeSkeletalMeshConvert*>(Node.get()));
 			break;
-			// TODO SKM	
-			//		case Node::EType::SkeletalMeshMorph:
-			//			GenerateSkeletalMesh_Morph(Result, Options, static_cast<const NodeSkeletalMeshMorph*>(Node.get()));
+			
+		case Node::EType::SkeletalMeshMorph:
+			GenerateSkeletalMesh_Morph(Result, Options, static_cast<const NodeSkeletalMeshMorph*>(Node.get()));
+			break;
 
-			// TODO SKM
-			//		case Node::EType::SkeletalMeshModify:
-			//			GenerateSkeletalMesh_Modify(Result, Options, static_cast<const NodeSkeletalMeshModify*>(Node.get()));
-			//			break;
+		case Node::EType::SkeletalMeshModify:
+			GenerateSkeletalMesh_Modify(Result, Options, static_cast<const NodeSkeletalMeshModify*>(Node.get()));
+			break;
 
+	    case Node::EType::SkeletalMeshSwitch:
+			GenerateSkeletalMesh_Switch(Result, Options, static_cast<const NodeSkeletalMeshSwitch*>(Node.get()));
+			break;
+
+	    case Node::EType::SkeletalMeshVariation:
+			GenerateSkeletalMesh_Variation(Result, Options, static_cast<const NodeSkeletalMeshVariation*>(Node.get()));
+			break;
 
 		case Node::EType::SkeletalMeshMerge:
 			GenerateSkeletalMesh_Merge(Result, Options, static_cast<const NodeSkeletalMeshMerge*>(Node.get()));
 			break;
+			
 		default:
 			unimplemented();
 		}
-
-		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedSkeletalMeshes.Mutex);
-			GeneratedSkeletalMeshes.Map.Add(Key, Result);
-		}
+    	
+    	// Cache the result
+	    {
+    		UE::TUniqueLock Lock(GeneratedSkeletalMeshes.Mutex);
+    		GeneratedSkeletalMeshes.Map.Add(Key, Result);
+	    }
 	}
 
 
-	void CodeGenerator::GenerateSkeletalMesh_New(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshNew* Node)
-	{
+    void CodeGenerator::GenerateSkeletalMesh_New(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshNew* Node)
+    {
 		FirstPassGenerator::FSkeletalMeshData* SkeletalMeshData = nullptr;
 		for (FirstPassGenerator::FSkeletalMeshData& SkeletalMesh : FirstPass.SkeletalMeshes)
 		{
@@ -93,44 +102,44 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		TArray<FLODTask> LODTasks;
-		LODTasks.SetNum(Node->LODs.Num());
-
-		// Launch tasks for each lod, making sure each LOD depends on the previous one.
-		FLODTask LastLODTask;
-		for (int32 LODIndex = 0; LODIndex < Node->LODs.Num(); ++LODIndex)
-		{
+    	TArray<FLODTask> LODTasks;
+    	LODTasks.SetNum(Node->LODs.Num());
+    	
+    	// Launch tasks for each lod, making sure each LOD depends on the previous one.
+    	FLODTask LastLODTask;
+    	for (int32 LODIndex = 0; LODIndex < Node->LODs.Num(); ++LODIndex)
+    	{
 			const NodeLOD* LODNode = Node->LODs[LODIndex].get();
 			if (LODNode && SkeletalMeshData->SurfacesPerLOD.IsValidIndex(LODIndex))
-			{
+    		{
 				FLODGenerationOptions LODOptions(Options.GenericOptions, LODIndex, Options.Component, SkeletalMeshData->SurfacesPerLOD[LODIndex]);
-
-				bool bWasEmpty = false;
-				LastLODTask = GenerateLOD(LODOptions, LODNode, LastLODTask);
-				LODTasks[LODIndex] = LastLODTask;
-			}
-			else
-			{
-				LODTasks[LODIndex] = Tasks::MakeCompletedTask<FLODGenerationResult>();
-			}
-		}
+				
+    			bool bWasEmpty = false;
+    			LastLODTask = GenerateLOD(LODOptions, LODNode, LastLODTask);
+    			LODTasks[LODIndex] = LastLODTask;
+    		}
+    		else
+    		{
+    			LODTasks[LODIndex] = Tasks::MakeCompletedTask<FLODGenerationResult>();
+    		}
+    	}
 
 		Ptr<ASTOp> LastSkeletalMeshOp;
 
-		// Create the expression for each component in this object
+    	// Create the expression for each component in this object
 		Ptr<ASTOpSkeletalMeshNew> SkeletalMeshNewOp = new ASTOpSkeletalMeshNew();
-		for (FLODTask& LODTask : LODTasks)
-		{
-			WaitTask(LODTask);
-
-			FLODGenerationResult LODResult = LODTask.GetResult();
+    	for (FLODTask& LODTask : LODTasks)
+    	{
+    		WaitTask(LODTask);
+			
+    		FLODGenerationResult LODResult = LODTask.GetResult();
 			SkeletalMeshNewOp->LODs.Emplace(SkeletalMeshNewOp, LODResult.LODOp);
 
-			for (const FLODGenerationResult::FMaterialSlot& MaterialSlot : LODResult.MaterialSlots)
-			{
+    		for (const FLODGenerationResult::FMaterialSlot& MaterialSlot : LODResult.MaterialSlots)
+    		{
 				const int32 MaterialSlotIndex = SkeletalMeshNewOp->MaterialSlotIds.Find(MaterialSlot.Id);
 				if (MaterialSlotIndex == INDEX_NONE)
-				{
+    			{
 					SkeletalMeshNewOp->MaterialSlotIds.Add(MaterialSlot.Id);
 					SkeletalMeshNewOp->MaterialSlotMaterials.Add(ASTChild(SkeletalMeshNewOp, MaterialSlot.Material));
 					SkeletalMeshNewOp->MaterialSlotNames.Add(MaterialSlot.SlotName);
@@ -151,9 +160,9 @@ namespace UE::Mutable::Private
 
 						SkeletalMeshNewOp->MaterialSlotMaterials[MaterialSlotIndex] = NewConditional;
 					}
-				}
-			}
-		}
+    			}
+    		}
+    	}
 
 		LastSkeletalMeshOp = SkeletalMeshNewOp;
 
@@ -178,7 +187,7 @@ namespace UE::Mutable::Private
 		}
 
 		Result.SkeletalMeshOp = LastSkeletalMeshOp;
-	}
+    }
 
 
     void CodeGenerator::GenerateSkeletalMesh_Convert(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshConvert*)
@@ -186,49 +195,185 @@ namespace UE::Mutable::Private
     	// TODO SKMPIN
     }
 
-// TODO SKM
-//	void CodeGenerator::GenerateSkeletalMesh_Morph(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshMorph* Node)
-//	{
-//		Ptr<ASTOpSkeletalMeshMorph> SkeletalMeshMorphOp = new ASTOpSkeletalMeshMorph();
-//		
-//		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
-//		GenerateSkeletalMesh(SkeletalMeshGenerationResult, Options, Node->BaseSkeletalMesh);
-//		SkeletalMeshMorphOp->Base = SkeletalMeshGenerationResult.SkeletalMeshOp;
-//		
-//		FScalarGenerationResult ScalarGenerationResult;
-//		GenerateScalar(ScalarGenerationResult, Options, Node->Factor);
-//		SkeletalMeshMorphOp->Factor = ScalarGenerationResult.op;
-//
-//		SkeletalMeshMorphOp->MorphName = Node->MorphName;
-//
-//		Result.SkeletalMeshOp = SkeletalMeshMorphOp;
-//	}
+	
+	void CodeGenerator::GenerateSkeletalMesh_Morph(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshMorph* Node)
+	{
+		Ptr<ASTOpSkeletalMeshMorph> SkeletalMeshMorphOp = new ASTOpSkeletalMeshMorph();
+		
+		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+		GenerateSkeletalMesh(SkeletalMeshGenerationResult, Options, Node->Base);
+		SkeletalMeshMorphOp->Base = SkeletalMeshGenerationResult.SkeletalMeshOp;
+		
+		FScalarGenerationResult ScalarGenerationResult;
+		GenerateScalar(ScalarGenerationResult, Options.GenericOptions, Node->Factor);
+		SkeletalMeshMorphOp->Factor = ScalarGenerationResult.op;
+	
+		SkeletalMeshMorphOp->MorphName = Node->Name;
+	
+		Result.SkeletalMeshOp = SkeletalMeshMorphOp;
+	}
 
 
-// TODO SKM
-//	void CodeGenerator::GenerateSkeletalMesh_Modify(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshModify* Node)
-//	{
-//		GenerateSkeletalMesh(Result, Options, Node->SkeletalMesh);
-//		
-//		for (const TPair<FName, Ptr<NodeMaterial>>& MaterialModify : Node->SlotMaterials)
-//		{
-//			ASTOpSkeletalMeshMaterialModify* SkeletalMeshMaterialModifyOp = new ASTOpSkeletalMeshMaterialModify;
-//			
-//			SkeletalMeshMaterialModifyOp->MaterialSlotNameToModify = MaterialModify.Key;
-//			SkeletalMeshMaterialModifyOp->SkeletalMesh = Result.SkeletalMeshOp;
-//
-//			FMaterialGenerationResult MaterialResult;
-//			FMaterialGenerationOptions MaterialGenerationOptions
-//			{
-//				.GenericOptions = Options.GenericOptions
-//			};
-//
-//			GenerateMaterial(MaterialGenerationOptions, MaterialResult, MaterialModify.Value);
-//			SkeletalMeshMaterialModifyOp->NewMaterial = MaterialResult.op;
-//		
-//			Result.SkeletalMeshOp = SkeletalMeshMaterialModifyOp;
-//		}
-//	}
+	void CodeGenerator::GenerateSkeletalMesh_Modify(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshModify* Node)
+	{
+		GenerateSkeletalMesh(Result, Options, Node->SkeletalMesh);
+		
+		for (const TPair<FName, Ptr<NodeMaterial>>& MaterialModify : Node->SlotMaterials)
+		{
+			Ptr<ASTOpSkeletalMeshMaterialModify> SkeletalMeshMaterialModifyOp = new ASTOpSkeletalMeshMaterialModify;
+			
+			SkeletalMeshMaterialModifyOp->MaterialSlotNameToModify = MaterialModify.Key;
+			SkeletalMeshMaterialModifyOp->SkeletalMesh = Result.SkeletalMeshOp;	
+			FMaterialGenerationResult MaterialResult;
+			FMaterialGenerationOptions MaterialGenerationOptions
+			{
+				.GenericOptions = Options.GenericOptions
+			};	
+			GenerateMaterial(MaterialGenerationOptions, MaterialResult, MaterialModify.Value);
+			SkeletalMeshMaterialModifyOp->NewMaterial = MaterialResult.op;
+		
+			Result.SkeletalMeshOp = SkeletalMeshMaterialModifyOp;
+		}
+	}
+
+	
+    void CodeGenerator::GenerateSkeletalMesh_Switch(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options,
+	    const NodeSkeletalMeshSwitch* Node)
+    {
+    	MUTABLE_CPUPROFILER_SCOPE(NodeSkeletalmeshSwitch);
+    	
+    	if (Node->Options.Num() == 0)
+    	{
+    		OutResult.SkeletalMeshOp = nullptr;
+    		return;
+    	}
+
+    	Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
+    	SwitchOp->Type = EOpType::SK_SWITCH;
+
+    	// Variable value
+    	if (Node->Parameter)
+    	{
+    		FScalarGenerationResult ParamResult;
+    		GenerateScalar(ParamResult, Options.GenericOptions, Node->Parameter.get());
+    		SwitchOp->Variable = ParamResult.op;
+    	}
+    	else
+    	{
+    		// This argument is required
+    		SwitchOp->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Node->GetMessageContext() );
+    	}
+
+    	// Options
+    	for ( int32 OptionIndex = 0; OptionIndex < Node->Options.Num(); ++OptionIndex)
+    	{
+    		Ptr<ASTOp> Branch = nullptr;
+
+    		if (Node->Options[OptionIndex])
+    		{
+    			FSkeletalMeshGenerationResult BaseResult;
+    			GenerateSkeletalMesh(BaseResult, Options, Node->Options[OptionIndex]);
+    			Branch = BaseResult.SkeletalMeshOp;
+    		}
+
+    		SwitchOp->Cases.Emplace(OptionIndex, SwitchOp, Branch);
+    	}
+
+    	OutResult.SkeletalMeshOp = SwitchOp;
+    }
+
+
+ void CodeGenerator::GenerateSkeletalMesh_Variation(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options,
+	    const NodeSkeletalMeshVariation* Node)
+    {
+    	MUTABLE_CPUPROFILER_SCOPE(NodeSkeletalmeshVariation);
+    	
+    	bool bFirstValidConnectionFound = false;
+
+        // Default case
+    	FSkeletalMeshGenerationResult DefaultSkeletalMeshResult;
+        if (Node->DefaultSkeletalMesh)
+        {
+        	GenerateSkeletalMesh(DefaultSkeletalMeshResult, Options, Node->DefaultSkeletalMesh);
+			bFirstValidConnectionFound = true;
+        }
+
+        // Process variations in reverse order, since conditionals are built bottom-up.
+		TArray<FSkeletalMeshGenerationResult> ReverseVariations;
+		TArray<int32> ReverseVariationsIndices;
+		ReverseVariations.Reserve(Node->Variations.Num());
+		ReverseVariationsIndices.Reserve(Node->Variations.Num());
+
+        for ( int32 VariationIndex = Node->Variations.Num()-1; VariationIndex >= 0; --VariationIndex)
+        {
+            int32 TagIndex = -1;
+            const FString& Tag = Node->Variations[VariationIndex].Tag;
+            for ( int32 i = 0; i < FirstPass.Tags.Num(); ++i )
+            {
+                if ( FirstPass.Tags[i].Tag==Tag)
+                {
+                    TagIndex = i;
+                }
+            }
+
+            if ( TagIndex < 0 )
+            {
+                ErrorLog->Add( 
+					FString::Printf(TEXT("Unknown tag found in skeletal mesh variation [%s]."), *Tag),
+					ELMT_WARNING,
+					Node->GetMessageContext(),
+					ELMSB_UNKNOWN_TAG
+				);
+                continue;
+            }
+
+            Ptr<ASTOp> VariationMeshOp;
+        	FSkeletalMeshGenerationResult VariationSkeletalMeshResult;
+            if (const Ptr<NodeSkeletalMesh> VariationSkeletalMesh = Node->Variations[VariationIndex].SkeletalMesh)
+            {         
+            	GenerateSkeletalMesh(VariationSkeletalMeshResult, Options, VariationSkeletalMesh );
+            	
+                if (!bFirstValidConnectionFound)
+                {
+					bFirstValidConnectionFound = true;
+				}
+            }
+		
+        	ReverseVariations.Add(VariationSkeletalMeshResult);
+			ReverseVariationsIndices.Add(TagIndex);
+		}
+    	
+
+	    {
+    		Ptr<ASTOp> CurrentMeshOp;
+    		
+    		// Default case
+    		if (Node->DefaultSkeletalMesh)
+    		{
+    			OutResult = DefaultSkeletalMeshResult;
+    			CurrentMeshOp = OutResult.SkeletalMeshOp;
+    		}
+
+    		// Variations
+    		for (int32 ReverseVariationIndex = 0; ReverseVariationIndex<ReverseVariations.Num(); ++ReverseVariationIndex)
+    		{
+    			const int32 TagIndex = ReverseVariationsIndices[ReverseVariationIndex];
+
+			    const FSkeletalMeshGenerationResult& VariationResult = ReverseVariations[ReverseVariationIndex];
+
+    			Ptr<ASTOpConditional> Conditional = new ASTOpConditional;
+    			Conditional->type = EOpType::SK_CONDITIONAL;
+    			Conditional->no = CurrentMeshOp;
+    			Conditional->yes = VariationResult.SkeletalMeshOp;
+    			Conditional->condition = FirstPass.Tags[TagIndex].GenericCondition;
+
+    			CurrentMeshOp = Conditional;
+    		}
+
+    		OutResult.SkeletalMeshOp = CurrentMeshOp;
+	    }
+    	
+    }
 
     
 

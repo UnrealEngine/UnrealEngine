@@ -4,7 +4,6 @@
 
 #include "ASTOpExternal.h"
 #include "Containers/Map.h"
-#include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
@@ -23,7 +22,6 @@
 #include "MuT/NodeBool.h"
 #include "MuT/NodeColourExternal.h"
 #include "MuT/NodeColourSampleImage.h"
-#include "MuT/NodeComponentEdit.h"
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeExternal.h"
@@ -55,9 +53,10 @@ namespace UE::Mutable::Private
 	class NodeImageConvert;
 	class NodeExternalParameter;
 	class NodeExternalOperation;
-// TODO SKM
-//	class NodeSkeletalMeshMorph;
-//	class NodeSkeletalMeshModify;
+	class NodeSkeletalMeshMorph;
+	class NodeSkeletalMeshModify;
+	class NodeSkeletalMeshVariation;
+	class NodeSkeletalMeshSwitch;
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
 	class NodeMaterialSkeletalMeshBreak;
@@ -140,7 +139,6 @@ namespace UE::Mutable::Private
 	class NodeMatrix;
 	class NodeMatrixConstant;
 	class NodeMatrixParameter;
-	class NodeMaterialParameter;
 	class NodeMeshTransformWithBone;
 	class NodeMeshTransformInMesh;
 	struct FObjectState;
@@ -923,6 +921,10 @@ namespace UE::Mutable::Private
     	void GenerateSkeletalMesh_New(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshNew*);
     	void GenerateSkeletalMesh_Convert(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshConvert*);
 		void GenerateSkeletalMesh_Merge(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshMerge*);
+    	void GenerateSkeletalMesh_Switch(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshSwitch*);
+    	void GenerateSkeletalMesh_Variation(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshVariation*);
+		void GenerateSkeletalMesh_Morph(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshMorph*);
+		void GenerateSkeletalMesh_Modify(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshModify*);
 
     	//-----------------------------------------------------------------------------------------
     	// Skeletal Mesh Object
@@ -943,11 +945,7 @@ namespace UE::Mutable::Private
     	void GenerateSkeletalMeshObject(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMeshObject>&);
     	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
     	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
-// TODO SKM
-//		void GenerateSkeletalMesh_Morph(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshMorph*);
 
-// TODO SKM
-//		void GenerateSkeletalMesh_Modify(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshModify*);
 
     	//-----------------------------------------------------------------------------------------
     	
