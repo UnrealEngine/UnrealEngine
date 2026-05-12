@@ -703,15 +703,42 @@ void UDualStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InT
 {
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
-	if (bBlendBothTypes || IsBodyManipulator(ActiveManipulatorIndex))
+	const bool bBodyChanged = bBlendBothTypes || IsBodyManipulator(ActiveManipulatorIndex);
+	const bool bFaceChanged = bBlendBothTypes || !IsBodyManipulator(ActiveManipulatorIndex);
+
+	if (bBodyChanged && bFaceChanged)
 	{
-		// Body undo change
+		// Both body and face changed — emit a single combined undo transaction
+		TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CombinedChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
+			InToolManager,
+			BodyBeginDragState.ToSharedRef(),
+			FaceBeginDragState.ToSharedRef(),
+			Subsystem->CopyBodyState(InMetaHumanCharacter),
+			Subsystem->CopyFaceState(InMetaHumanCharacter),
+			InCommandChangeDescription.ToString());
+		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(CombinedChange), InCommandChangeDescription);
+	}
+	else if (bBodyChanged)
+	{
+		// Body-only undo change
 		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> BodyChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(
 			BodyBeginDragState.ToSharedRef(),
 			Subsystem->CopyBodyState(InMetaHumanCharacter),
 			InToolManager);
 		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(BodyChange), InCommandChangeDescription);
+	}
+	else if (bFaceChanged)
+	{
+		// Face-only undo change
+		TUniquePtr<FMetaHumanCharacterEditorFaceToolCommandChange> FaceChange = MakeUnique<FMetaHumanCharacterEditorFaceToolCommandChange>(
+			FaceBeginDragState.ToSharedRef(),
+			InMetaHumanCharacter,
+			InToolManager);
+		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(FaceChange), InCommandChangeDescription);
+	}
 
+	if (bBodyChanged)
+	{
 		// Handle cloth visibility and outfit refit for body changes
 		if (Subsystem->IsCharacterOutfitSelected(InMetaHumanCharacter))
 		{
@@ -732,16 +759,6 @@ void UDualStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InT
 				SavedPreviewMaterial.Reset();
 			}
 		}
-	}
-
-	if (bBlendBothTypes || !IsBodyManipulator(ActiveManipulatorIndex))
-	{
-		// Face undo change
-		TUniquePtr<FMetaHumanCharacterEditorFaceToolCommandChange> FaceChange = MakeUnique<FMetaHumanCharacterEditorFaceToolCommandChange>(
-			FaceBeginDragState.ToSharedRef(),
-			InMetaHumanCharacter,
-			InToolManager);
-		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(FaceChange), InCommandChangeDescription);
 	}
 }
 

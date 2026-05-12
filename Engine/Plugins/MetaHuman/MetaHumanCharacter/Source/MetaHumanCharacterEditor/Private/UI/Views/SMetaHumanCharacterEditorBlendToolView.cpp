@@ -443,6 +443,33 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolView::CreateBodyParameters
 		];
 }
 
+void SMetaHumanCharacterEditorBlendToolView::OnPostEditChangeProperty(FProperty* Property, bool bIsInteractive)
+{
+	// The base class routes PostEditChangeProperty through GetToolProperties(), which returns the blend tool's
+	// primary property set. For properties belonging to HeadAndBodyParameterProperties (e.g. HeadScale,
+	// FaceDelta) the notification must instead be dispatched to that object directly.
+	if (const UMetaHumanCharacterEditorFaceTool* FaceTool = Cast<UMetaHumanCharacterEditorFaceTool>(Tool))
+	{
+		if (UMetaHumanCharacterEditorHeadAndBodyParameterProperties* HeadAndBodyParams = FaceTool->GetHeadAndBodyParameterProperties())
+		{
+			if (Property && Property->GetOwnerClass() == UMetaHumanCharacterEditorHeadAndBodyParameterProperties::StaticClass())
+			{
+				const EPropertyChangeType::Type ChangeType = bIsInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet;
+				FPropertyChangedEvent PropertyChangedEvent(Property, ChangeType);
+				HeadAndBodyParams->PostEditChangeProperty(PropertyChangedEvent);
+
+				if (!bIsInteractive && PropertyChangeTransaction.IsValid())
+				{
+					PropertyChangeTransaction.Reset();
+				}
+				return;
+			}
+		}
+	}
+
+	Super::OnPostEditChangeProperty(Property, bIsInteractive);
+}
+
 bool SMetaHumanCharacterEditorBlendToolView::OnFilterAddAssetDataToAssetView(const FAssetData& AssetData) const
 {
 	// Do not add fixed body types to body blend asset view

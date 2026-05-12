@@ -240,7 +240,7 @@ protected:
 	void OnPreEditChangeProperty(FProperty* Property, const FString Label = TEXT(""));
 
 	/** Called after the value of a Property has been changed. */
-	void OnPostEditChangeProperty(FProperty* Property, bool bIsInteractive);
+	virtual void OnPostEditChangeProperty(FProperty* Property, bool bIsInteractive);
 
 	/** Called when the value of a Numeric Property is changed, if valid. */
 	void OnIntPropertyValueChanged(int32 Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr);
