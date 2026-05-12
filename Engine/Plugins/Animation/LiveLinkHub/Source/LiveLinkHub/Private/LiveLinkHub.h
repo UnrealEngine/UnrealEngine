@@ -13,6 +13,7 @@
 #include "Toolkits/FConsoleCommandExecutor.h"
 
 class FLiveLinkHubAutosaveHandler;
+class FLiveLinkHubMediaProfileHandler;
 class FLiveLinkHubClient;
 class FLiveLinkHubClientsController;
 class FLiveLinkHubPlaybackController;
@@ -207,6 +208,9 @@ private:
 	FDelegateHandle ObjectPropertyChangedHandle;
 	/** Handle for engine custom time step changed delegate (used to keep the Hub off the MediaProfile's genlock). */
 	FDelegateHandle CustomTimeStepChangedHandle;
+
+	/** Manages the transient MediaProfile and its session serialization. */
+	TPimplPtr<FLiveLinkHubMediaProfileHandler> MediaProfileHandler;
 
 	/** Called when the active MediaProfile changes. Re-broadcasts timecode/genlock settings to connected clients. */
 	void OnMediaProfileChanged(UMediaProfile* PreviousProfile, UMediaProfile* NewProfile);

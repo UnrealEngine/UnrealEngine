@@ -20,6 +20,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UI/MediaProfileEditorStyle.h"
 #include "Widgets/Images/SImage.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -127,8 +128,36 @@ namespace UE::MediaProfile::Private
 		TSharedPtr<SComboButton> Dropdown;
 	};
 	
+	/** Storage for the transient profile creation delegate. */
+	FOnCreateTransientMediaProfile CreateTransientMediaProfileDelegate;
+
+	/** Returns true if the config specifies that MediaProfile should use transient (in-memory) profiles.
+	 *  Cached on first call since this value never changes at runtime. */
+	bool ShouldUseTransientProfile()
+	{
+		static TOptional<bool> CachedValue;
+		if (!CachedValue.IsSet())
+		{
+			bool bUseTransientProfile = false;
+			GConfig->GetBool(TEXT("MediaProfile"), TEXT("bUseTransientProfile"), bUseTransientProfile, GEngineIni);
+			CachedValue = bUseTransientProfile;
+		}
+		return CachedValue.GetValue();
+	}
+
 	void CreateNewMediaProfile()
 	{
+		// When configured for transient profiles (e.g. in Live Link Hub), delegate creation to the
+		// subscriber so that a single owner manages the transient profile's lifetime.
+		if (ShouldUseTransientProfile() && CreateTransientMediaProfileDelegate.IsBound())
+		{
+			if (UMediaProfile* TransientProfile = CreateTransientMediaProfileDelegate.Execute())
+			{
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(TransientProfile);
+			}
+			return;
+		}
+
 		UMediaProfileFactoryNew* FactoryInstance = DuplicateObject<UMediaProfileFactoryNew>(GetDefault<UMediaProfileFactoryNew>(), GetTransientPackage());
 		UMediaProfile* NewAsset = Cast<UMediaProfile>(FAssetToolsModule::GetModule().Get().CreateAssetWithDialog(UMediaProfile::StaticClass(), FactoryInstance));
 		if (NewAsset != nullptr)
@@ -290,6 +319,11 @@ TSharedRef<SWidget> UE::MediaProfile::Menus::CreateMediaProfileToolBarButton(con
 {
 	return SNew(Private::SMediaProfileToolBarButton)
 		.ToolTipText(InToolTipText);
+}
+
+FOnCreateTransientMediaProfile& UE::MediaProfile::Menus::OnCreateTransientMediaProfile()
+{
+	return Private::CreateTransientMediaProfileDelegate;
 }
 
 #undef LOCTEXT_NAMESPACE

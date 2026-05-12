@@ -31,6 +31,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
+#include "Settings/LiveLinkHubMediaProfileHandler.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkHubRecordingController.h"
 #include "Recording/LiveLinkHubRecordingListController.h"
@@ -203,6 +204,9 @@ void FLiveLinkHub::InitializePostEngineInit()
 
 	PlaybackController->Start();
 
+	// Create the handler that manages the transient MediaProfile and its session serialization.
+	MediaProfileHandler = MakePimpl<FLiveLinkHubMediaProfileHandler>();
+
 	// Timecode and genlock are now applied via the active MediaProfile.
 	// Observe MediaProfile changes to re-broadcast settings to connected clients.
 	MediaProfileChangedHandle = IMediaProfileManager::Get().OnMediaProfileChanged().AddSP(this, &FLiveLinkHub::OnMediaProfileChanged);
@@ -287,6 +291,9 @@ FLiveLinkHub::~FLiveLinkHub()
 	{
 		GEngine->OnCustomTimeStepChanged().Remove(CustomTimeStepChangedHandle);
 	}
+
+	// Destroy the media profile handler before other systems are torn down.
+	MediaProfileHandler.Reset();
 
 	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CommandExecutor.Get());
 	CommandExecutor.Reset();
