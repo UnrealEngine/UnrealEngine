@@ -24,6 +24,7 @@ namespace AudioWidgetsCore
 	{
 	public:
 		UE_API static FLinearColor GetDefaultMeterColor();
+		UE_API static FLinearColor GetDefaultMeterColor(const FName& InLoudnessMeterName);
 		UE_API static FLinearColor GetDefaultTargetColor();
 
 		struct FLoudnessMetric

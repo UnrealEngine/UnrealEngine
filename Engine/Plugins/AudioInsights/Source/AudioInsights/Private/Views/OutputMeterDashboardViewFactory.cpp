@@ -101,6 +101,19 @@ namespace UE::Audio::Insights
 			Settings->UpdateSinglePropertyInConfigFile(Property, UAudioInsightsSettings::GetAudioInsightsConfigFilename());
 		};
 
+		// Migrate loudness meter default colors (v0 -> v1)
+		{
+			FLoudnessMeterSettings& MeterSettings = GetLoudnessMeterSettings();
+
+			if (MeterSettings.ConfigVersion < 1)
+			{
+				MeterSettings.LoudnessRange.Color = FLoudnessMeterSettings::DefaultLoudnessRangeColor;
+				MeterSettings.TruePeak.Color = FLoudnessMeterSettings::DefaultTruePeakColor;
+				MeterSettings.ConfigVersion = 1;
+				SaveSettings();
+			}
+		}
+
 		// TimerPanelParams
 		FLoudnessMeterWidgetView::FTimerPanelParams TimerPanelParams
 		{
@@ -367,10 +380,10 @@ namespace UE::Audio::Insights
 					SaveSettings();
 				});
 
-				LoudnessMetric.OnResetColorRequested.BindLambda([this, DisplayOptionsProperty, SaveSettings]()
+				LoudnessMetric.OnResetColorRequested.BindLambda([this, DisplayOptionsProperty, SaveSettings, MetricName = LoudnessMetric.Name]()
 				{
 					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&GetLoudnessMeterSettings());
-					DisplayOptions->Color = FLoudnessMeterWidgetView::GetDefaultMeterColor();
+					DisplayOptions->Color = FLoudnessMeterWidgetView::GetDefaultMeterColor(MetricName);
 
 					SaveSettings();
 				});
