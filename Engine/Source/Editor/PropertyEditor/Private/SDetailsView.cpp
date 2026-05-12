@@ -413,6 +413,7 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 			SAssignNew(SectionSelectorBox, SWrapBox)
 			.UseAllottedSize(true)
 			.InnerSlotPadding(FVector2D(4.0f,4.0f))
+			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SectionView")))
 		];
 
 	RebuildSectionSelector();
