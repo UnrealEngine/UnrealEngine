@@ -4225,67 +4225,9 @@ namespace uba
 
 		bool isLinkCrawler = crawlerType == DependencyCrawlerType_ClangLinker || crawlerType == DependencyCrawlerType_MsvcLinker;
 
-		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules, isLinkCrawler](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func, bool& stopCrawling)
+		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules, isLinkCrawler](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func, bool& stopCrawling) mutable
 			{
-				auto& process = *static_cast<ProcessImpl*>(ph.m_process);
-				if (process.m_gotExitMessage || process.IsCancelled() || process.HasExited())
-				{
-					stopCrawling = true;
-					return false;
-				}
-
-				if (fileName.IsEmpty())
-					return false;
-
-				StringKey fileNameKey = ToStringKey(fileName);
-
-				if (isLinkCrawler)
-				{
-					SCOPED_FUTEX_READ(process.m_usedFileMappingsLock, lock)
-					if (process.m_usedFileMappings.find(fileNameKey) != process.m_usedFileMappings.end())
-						return false;
-				}
-
-				CreateFileResponse out;
-				{
-					tracker.AddHint(fileName);
-
-					if (!CreateFileForRead(out, tracker, fileName, fileNameKey, process, *rules))
-					{
-						stopCrawling = process.m_gotExitMessage || process.IsCancelled() || process.HasExited();
-						return false;
-					}
-				}
-
-				if (!func)
-					return true;
-
-				if (IsMemoryHandle(out.fileName.data))
-				{
-					MappedView view = m_fileMappingBuffer.MapView(out.fileName, out.size, fileName.data);
-					if (view.memory)
-					{
-						bool res = func(view.memory, out.size);
-						m_fileMappingBuffer.UnmapView(view, fileName.data);
-						return res;
-					}
-					return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
-				}
-
-				if (out.fileName.Equals(TCV("$d")))
-				{
-					// This can happen on apple targets.. crawler finds some includes that are not proper includes
-					return m_logger.Warning(TC("Trying to open directory %s as file"), fileName.data);
-				}
-
-				if (out.fileName.Equals(TCV("#")))
-					out.fileName.Clear().Append(fileName);
-
-				FileAccessor fa(m_logger, out.fileName.data);
-				if (fa.OpenMemoryRead(0, false))
-					return func(fa.GetData(), fa.GetSize());
-				else
-					return m_logger.Warning(TC("Failed to open %s (%s)"), out.fileName.data, LastErrorToText().data);
+				return OpenFileForDependencyCrawler(tracker, fileName, func, stopCrawling, ph, isLinkCrawler, *rules);
 			};
 
 		auto DevirtualizePathFunc = [this, rootsHandle = startInfo.rootsHandle](StringBufferBase& inOut) { return DevirtualizePath(inOut, rootsHandle, false); };
@@ -4294,6 +4236,69 @@ namespace uba
 			m_dependencyCrawler.AddRsp(at + 1, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, crawlerType, startInfo.rules->index);
 		else if (!isLinkCrawler)
 			m_dependencyCrawler.AddCommandLine(startInfo.arguments, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, crawlerType, startInfo.rules->index);
+	}
+
+	bool Session::OpenFileForDependencyCrawler(TrackWorkScope& tracker, StringView fileName, const DependencyCrawler::AccessFileFunc& func, bool& stopCrawling, ProcessHandle& ph, bool isLinkCrawler, const ApplicationRules& rules)
+	{
+		auto& process = *static_cast<ProcessImpl*>(ph.m_process);
+		if (process.m_gotExitMessage || process.IsCancelled() || process.HasExited())
+		{
+			stopCrawling = true;
+			return false;
+		}
+
+		if (fileName.IsEmpty())
+			return false;
+
+		StringKey fileNameKey = ToStringKey(fileName);
+
+		if (isLinkCrawler)
+		{
+			SCOPED_FUTEX_READ(process.m_usedFileMappingsLock, lock)
+				if (process.m_usedFileMappings.find(fileNameKey) != process.m_usedFileMappings.end())
+					return false;
+		}
+
+		CreateFileResponse out;
+		{
+			tracker.AddHint(fileName);
+
+			if (!CreateFileForRead(out, tracker, fileName, fileNameKey, process, rules))
+			{
+				stopCrawling = process.m_gotExitMessage || process.IsCancelled() || process.HasExited();
+				return false;
+			}
+		}
+
+		if (!func)
+			return true;
+
+		if (IsMemoryHandle(out.fileName.data))
+		{
+			MappedView view = m_fileMappingBuffer.MapView(out.fileName, out.size, fileName.data);
+			if (view.memory)
+			{
+				bool res = func(view.memory, out.size);
+				m_fileMappingBuffer.UnmapView(view, fileName.data);
+				return res;
+			}
+			return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
+		}
+
+		if (out.fileName.Equals(TCV("$d")))
+		{
+			// This can happen on apple targets.. crawler finds some includes that are not proper includes
+			return m_logger.Warning(TC("Trying to open directory %s as file"), fileName.data);
+		}
+
+		if (out.fileName.Equals(TCV("#")))
+			out.fileName.Clear().Append(fileName);
+
+		FileAccessor fa(m_logger, out.fileName.data);
+		if (!fa.OpenMemoryRead(0, false))
+			return m_logger.Warning(TC("Failed to open %s (%s)"), out.fileName.data, LastErrorToText().data);
+
+		return func(fa.GetData(), fa.GetSize());
 	}
 
 #if UBA_USE_NATIVE_MAC_SEMAPHORES

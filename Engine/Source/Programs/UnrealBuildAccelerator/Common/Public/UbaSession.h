@@ -235,6 +235,7 @@ namespace uba
 		void TraceWrittenFile(u32 processId, const StringView& file, u64 size = 0);
 
 		void RunDependencyCrawler(ProcessImpl& process);
+		bool OpenFileForDependencyCrawler(TrackWorkScope& tracker, StringView fileName, const DependencyCrawler::AccessFileFunc& func, bool& stopCrawling, ProcessHandle& ph, bool isLinkCrawler, const ApplicationRules& rules);
 
 		Storage& m_storage;
 		SharedMemoryAllocator& m_sharedMemory;
