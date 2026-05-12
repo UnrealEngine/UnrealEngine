@@ -281,24 +281,27 @@ void UAvaMaskEditorMode::OnSelectionChanged(const UTypedElementSelectionSet* InS
 				SelectedMaskModifier = UAvaMask2DBaseModifier::FindMaskModifierOnActor(FirstActor);
 				if (SelectedMaskModifier.IsValid())
 				{
-					SelectedMaskCanvas = GetCanvasReferencedByActor(FirstActor);
-					for (const TWeakObjectPtr<AActor>& WeakWriterActor : WeakMaskWriterActors)
+					UGeometryMaskCanvas* const MaskCanvas = GetCanvasReferencedByActor(FirstActor);
+					SelectedMaskCanvas = MaskCanvas;
+					if (MaskCanvas)
 					{
-						if (const AActor* WriterActor = WeakWriterActor.Get())
+						for (const TWeakObjectPtr<AActor>& WeakWriterActor : WeakMaskWriterActors)
 						{
-							if (const IGeometryMaskWriteInterface* WriterObject = WriterActor->FindComponentByInterface<IGeometryMaskWriteInterface>())
+							if (const AActor* WriterActor = WeakWriterActor.Get())
 							{
-								if (UAvaGizmoComponent* GizmoComponent = WriterActor->GetComponentByClass<UAvaGizmoComponent>())
+								if (const IGeometryMaskWriteInterface* WriterObject = WriterActor->FindComponentByInterface<IGeometryMaskWriteInterface>())
 								{
-									FName WriterCanvasName = WriterObject->GetParameters().CanvasName;
-									GizmoComponent->SetsStencil(WriterCanvasName == SelectedMaskCanvas->GetCanvasName());
-									GizmoComponent->SetStencilId(WriterCanvasName != SelectedMaskCanvas->GetCanvasName() ? 0 : 150);
+									if (UAvaGizmoComponent* GizmoComponent = WriterActor->GetComponentByClass<UAvaGizmoComponent>())
+									{
+										FName WriterCanvasName = WriterObject->GetParameters().CanvasName;
+										GizmoComponent->SetsStencil(WriterCanvasName == MaskCanvas->GetCanvasName());
+										GizmoComponent->SetStencilId(WriterCanvasName != MaskCanvas->GetCanvasName() ? 0 : 150);
+									}
 								}
 							}
 						}
+						PreviewCanvasId = MaskCanvas->GetCanvasId();
 					}
-
-					PreviewCanvasId = SelectedMaskCanvas->GetCanvasId();
 				}
 			}
 			else
