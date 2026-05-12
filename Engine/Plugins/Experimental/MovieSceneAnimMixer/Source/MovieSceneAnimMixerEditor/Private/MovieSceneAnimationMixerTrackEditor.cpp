@@ -328,6 +328,24 @@ void FAnimMixerAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuild
 					FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.Transition")
 				);
 			}
+
+			// Mirror the modifier/decoration entries available in the outliner '+' menu.
+			UMovieSceneAnimationMixerLayer* Layer = MixerTrack->GetLayerForSection(Section);
+			if (Layer)
+			{
+				SequencerHelpers::BuildDecorationMenu(MenuBuilder, Layer, ObjectBinding, Sequencer,
+					LOCTEXT("LayerModifiers", "Layer Modifiers"));
+
+				if (Layer->HasChildTrack())
+				{
+					SequencerHelpers::BuildDecorationMenu(MenuBuilder, Layer->GetChildTrack(), ObjectBinding, Sequencer,
+						LOCTEXT("TrackModifiers", "Track Modifiers"));
+				}
+				else
+				{
+					SequencerHelpers::BuildDecorationMenu(MenuBuilder, Section, ObjectBinding, Sequencer);
+				}
+			}
 		}
 	}
 }
