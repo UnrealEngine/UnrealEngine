@@ -246,6 +246,15 @@ private:
 	/** Internally used to know when CalcBounds is called by UpdateBounds. */
 	uint8 bIsUpdatingBounds : 1;
 
+#if WITH_EDITORONLY_DATA
+	/** Set in OnAsyncCreatePhysicsStateBegin_GameThread to signal that BodyInstance.WalkableSlopeOverride
+	 *  was pre-cached from BodySetup on GT, so the worker-side FInstancedMeshComponentBodies::CreateAll
+	 *  must skip its own (potentially racy) read of BodySetup->WalkableSlopeOverride during PIE.
+	 *  Cleared in OnAsyncCreatePhysicsStateEnd_GameThread. In cooked, BodySetup is immutable
+	 *  post-PostLoad and the worker read is uncontested, so this flag is unneeded. */
+	uint8 bWalkableSlopeOverrideCachedGT : 1;
+#endif
+
 public:
 	/** Mapping from PerInstanceSMData order to instance render buffer order. If empty, the PerInstanceSMData order is used. */
 	UPROPERTY()
@@ -530,6 +539,9 @@ public:
 protected:
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
+#if WITH_EDITOR
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
+#endif
 	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
 	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;

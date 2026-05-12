@@ -2363,6 +2363,9 @@ UInstancedStaticMeshComponent::UInstancedStaticMeshComponent(const FObjectInitia
 	bUseGpuLodSelection = true;
 	bInheritPerInstanceData = false;
 	bIsUpdatingBounds = false;
+#if WITH_EDITORONLY_DATA
+	bWalkableSlopeOverrideCachedGT = false;
+#endif
 
 #if STATS
 	{
@@ -2885,7 +2888,12 @@ void UInstancedStaticMeshComponent::CreateAllInstanceBodies()
 		WorldTransforms[i] = FTransform(PerInstanceSMData[i].Transform) * GetComponentTransform();
 	}
 
-	InstancePhysicsBodies->CreateAll(WorldTransforms);
+#if WITH_EDITOR
+	const bool bSkipWalkableSlopeOverride = bWalkableSlopeOverrideCachedGT;
+#else
+	constexpr bool bSkipWalkableSlopeOverride = false;
+#endif
+	InstancePhysicsBodies->CreateAll(WorldTransforms, bSkipWalkableSlopeOverride);
 }
 
 void UInstancedStaticMeshComponent::ClearAllInstanceBodies()
@@ -2952,9 +2960,33 @@ void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(T
 	bNavigationRelevant = IsNavigationRelevant();
 }
 
+#if WITH_EDITOR
+void UInstancedStaticMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
+{
+	// GT-side capture of WalkableSlopeOverride from the (potentially designer-mutable) BodySetup.
+	// The worker step (UActorComponent::OnAsyncCreatePhysicsState fallthrough -> OnCreatePhysicsState
+	// -> CreateAllInstanceBodies -> InstancePhysicsBodies->CreateAll) checks bWalkableSlopeOverrideCachedGT
+	// and skips its own read.
+	if (UBodySetup* BodySetup = GetBodySetup())
+	{
+		if (!BodyInstance.GetOverrideWalkableSlopeOnInstance())
+		{
+			BodyInstance.SetWalkableSlopeOverride(BodySetup->WalkableSlopeOverride, false);
+		}
+	}
+	bWalkableSlopeOverrideCachedGT = true;
+
+	Super::OnAsyncCreatePhysicsStateBegin_GameThread(OutRootedObjects);
+}
+#endif
+
 void UInstancedStaticMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 {
 	Super::OnAsyncCreatePhysicsStateEnd_GameThread();
+
+#if WITH_EDITOR
+	bWalkableSlopeOverrideCachedGT = false;
+#endif
 
 	for (FBodyInstance* Body : *InstancePhysicsBodies)
 	{
