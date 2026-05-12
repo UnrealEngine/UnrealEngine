@@ -565,6 +565,7 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 						
 						LevelAnimLinkItem.IncludeAnimationNames = ExportOptions->IncludeAnimationNames;
 						LevelAnimLinkItem.ExcludeAnimationNames = ExportOptions->ExcludeAnimationNames;
+						LevelAnimLinkItem.bRemoveExcludedCurves = ExportOptions->bRemoveExcludedCurves;
 						LevelAnimLinkItem.WarmUpFrames = ExportOptions->WarmUpFrames;
 						LevelAnimLinkItem.DelayBeforeStart = ExportOptions->DelayBeforeStart;
 						LevelAnimLinkItem.bUseCustomTimeRange = ExportOptions->bUseCustomTimeRange;
@@ -601,6 +602,7 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 
 				LevelAnimLinkItem.IncludeAnimationNames = ExportOptions->IncludeAnimationNames;
 				LevelAnimLinkItem.ExcludeAnimationNames = ExportOptions->ExcludeAnimationNames;
+				LevelAnimLinkItem.bRemoveExcludedCurves = ExportOptions->bRemoveExcludedCurves;
 				LevelAnimLinkItem.WarmUpFrames = ExportOptions->WarmUpFrames;
 				LevelAnimLinkItem.DelayBeforeStart = ExportOptions->DelayBeforeStart;
 				LevelAnimLinkItem.bUseCustomTimeRange = ExportOptions->bUseCustomTimeRange;

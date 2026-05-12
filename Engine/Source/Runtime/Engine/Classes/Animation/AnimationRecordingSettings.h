@@ -40,7 +40,8 @@ struct FAnimationRecordingSettings
 		, bRecordAttributeCurves(true)
 		, bRecordMaterialCurves(true)
 		, bSkipCurvesWithZeroValue(true)
-		, bTransactRecording(true) 
+		, bRemoveExcludedCurves(false)
+		, bTransactRecording(true)
 	{}
 	
 	/** Whether to record animation in world space, defaults to true */
@@ -102,6 +103,10 @@ struct FAnimationRecordingSettings
 	/** If enabled, we will skip any curves that have only zero values */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bSkipCurvesWithZeroValue;
+
+	/** If enabled, curves in ExcludeAnimationNames that already exist in the target sequence will be removed at the start of recording */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bRemoveExcludedCurves;
 
 	/** Whether or not to transact recording changes */
 	UPROPERTY(EditAnywhere, Category = "Settings")

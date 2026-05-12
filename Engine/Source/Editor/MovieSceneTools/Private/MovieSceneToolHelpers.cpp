@@ -4469,6 +4469,7 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			RecordingSettings.bRecordInWorldSpace = ExportOptions->bRecordInWorldSpace;
 			RecordingSettings.IncludeAnimationNames = ExportOptions->IncludeAnimationNames;
 			RecordingSettings.ExcludeAnimationNames = ExportOptions->ExcludeAnimationNames;
+			RecordingSettings.bRemoveExcludedCurves = ExportOptions->bRemoveExcludedCurves;
 			RecordingSettings.bTransactRecording = false; //don't do this it breaks undo's
 			AnimationRecorder.Init(SkelMeshComp, AnimSequence, nullptr, RecordingSettings);
 		});
