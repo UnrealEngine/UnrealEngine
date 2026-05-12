@@ -124,6 +124,11 @@ FAutoConsoleVariableRef CVarMutableMeshesLODBias(
 	TEXT("mutable.MeshLODBias"), MutableMeshesLODBias,
 	TEXT("LOD Bias applied to Mutable-generated meshes when Mesh LOD streaming is turned off."),
 	ECVF_Default);
+
+TAutoConsoleVariable<bool> CVarUseMergeLODMeshesForConversion(
+	TEXT("mutable.UseOptimizedMergeForConversion"),
+	true,
+	TEXT("If set to true, Merge all LOD meshes and strips data that not required for the final conversion to UObject."));
 }
 
 
@@ -7424,7 +7429,59 @@ namespace UE::Mutable::Private
 				case 1:
 				{
 					TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
-						
+					
+
+					auto MergeLODMeshes = [this, bInitialGeneration](FLOD& LOD)
+						{
+							if (CVarUseMergeLODMeshesForConversion.GetValueOnAnyThread())
+							{
+
+								int32 FinalMeshSize = 0;
+								for (const TManagedPtr<const FMesh>& Mesh : LOD.Meshes)
+								{
+									if (Mesh)
+									{
+										FinalMeshSize += Mesh->GetDataSize();
+									}
+								}
+
+								TManagedPtr<FMesh> Result = CreateMesh(FinalMeshSize);
+
+								MergeLODMeshesForConversion(Result.Get(), LOD.Meshes, bInitialGeneration);
+
+								LOD.Meshes.SetNum(1);
+								LOD.Meshes[0] = Result;
+							}
+							else
+							{
+								TManagedPtr<const FMesh> LastMesh;
+								for (TManagedPtr<const FMesh>& Mesh : LOD.Meshes)
+								{
+									if (Mesh && Mesh->GetVertexCount() > 0)
+									{
+										if (LastMesh)
+										{
+											TManagedPtr<FMesh> Result = CreateMesh(LastMesh->GetDataSize() + Mesh->GetDataSize());
+
+											MeshMerge(Result.Get(), LastMesh.Get(), Mesh.Get(), false);
+
+											LastMesh = Result;
+										}
+										else
+										{
+											LastMesh = Mesh;
+										}
+									}
+
+									Mesh.Reset();
+								}
+
+								LOD.Meshes.SetNum(1);
+								LOD.Meshes[0] = LastMesh;
+							}
+						};
+
+
 					if (bInitialGeneration)
 					{
 						[&]()
@@ -7520,43 +7577,14 @@ namespace UE::Mutable::Private
 
 								for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
 								{
+									if (!NewSkeletalMesh->LODs[LocalLODIndex] || NewSkeletalMesh->LODs[LocalLODIndex]->Meshes.Num() <= 1)
+									{
+										continue;
+									}
+
 									TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
 
-									int32 FinalMeshSize = 0;
-									for (const TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
-									{
-										if (Mesh)
-										{
-											FinalMeshSize += Mesh->GetDataSize();
-										}
-									}
-
-									EnsureBudgetBelow(FinalMeshSize);
-
-									TManagedPtr<const FMesh> LastMesh;
-									for (TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
-									{
-										if (Mesh && Mesh->GetVertexCount() > 0)
-										{
-											if (LastMesh)
-											{
-												TManagedPtr<FMesh> Result = CreateMesh(LastMesh->GetDataSize() + Mesh->GetDataSize());
-
-												MeshMerge(Result.Get(), LastMesh.Get(), Mesh.Get(), false);
-
-												LastMesh = Result;
-											}
-											else
-											{
-												LastMesh = Mesh;
-											}
-										}
-										
-										Mesh.Reset();
-									}
-
-									LOD->Meshes.SetNum(1);
-									LOD->Meshes[0] = LastMesh;
+									MergeLODMeshes(*LOD.Get());
 
 									NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
 								}
@@ -7576,46 +7604,18 @@ namespace UE::Mutable::Private
 							TManagedPtr<FSkeletalMesh> NewSkeletalMesh = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
 
 							MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMergeForStreaming);
+							for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
 							{
-								TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LODIndex]));
-
-								int32 FinalMeshSize = 0;
-								for (const TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
+								if (!NewSkeletalMesh->LODs[LocalLODIndex] || NewSkeletalMesh->LODs[LocalLODIndex]->Meshes.Num() <= 1)
 								{
-									if (Mesh)
-									{
-										FinalMeshSize += Mesh->GetDataSize();
-									}
+									continue;
 								}
 
-								EnsureBudgetBelow(FinalMeshSize);
+								TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
+								
+								MergeLODMeshes(*LOD.Get());
 
-								TManagedPtr<const FMesh> LastMesh;
-								for (TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
-								{
-									if (Mesh && Mesh->GetVertexCount() > 0)
-									{
-										if (LastMesh)
-										{
-											TManagedPtr<FMesh> Result = CreateMesh(LastMesh->GetDataSize() + Mesh->GetDataSize());
-
-											MeshMerge(Result.Get(), LastMesh.Get(), Mesh.Get(), false);
-
-											LastMesh = Result;
-										}
-										else
-										{
-											LastMesh = Mesh;
-										}
-									}
-
-									Mesh.Reset();
-								}
-
-								LOD->Meshes.SetNum(1);
-								LOD->Meshes[0] = LastMesh;
-
-								NewSkeletalMesh->LODs[LODIndex] = LOD;
+								NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
 							}
 
 							StoreSkeletalMesh(Item, NewSkeletalMesh);

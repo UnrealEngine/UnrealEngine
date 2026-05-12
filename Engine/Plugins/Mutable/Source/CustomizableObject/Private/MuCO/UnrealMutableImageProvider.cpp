@@ -8,7 +8,6 @@
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/LoadUtils.h"
-#include "MuCO/MutableMeshBufferUtils.h"
 #include "MuR/Parameters.h"
 #include "MuR/ManagedPointer.h"
 #include "MuR/ImageTypes.h"

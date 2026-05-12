@@ -5,7 +5,6 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
-#include "MuCO/MutableMeshBufferUtils.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
@@ -13,6 +12,7 @@
 #include "MuR/LOD.h"
 #include "MuR/Material.h"
 #include "MuR/MeshBufferSet.h"
+#include "MuR/MeshBufferUtils.h"
 #include "MuR/MutableTrace.h"
 #include "Animation/Skeleton.h"
 #include "Containers/StaticArray.h"
@@ -1485,6 +1485,8 @@ namespace UnrealConversionUtils
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshConversion);
 
+		using namespace UE::Mutable::Private;
+
 		const int32 LODIndex = Context->LODIndex;
 		USkeletalMesh *const SkeletalMesh = Context->SkeletalMesh.Get();
 
@@ -1512,11 +1514,11 @@ namespace UnrealConversionUtils
 				return;
 			}
 
-			OutResult->SkeletonObjects.Add(UE::Mutable::Private::TPassthroughObjectPtr(Skeleton));
+			OutResult->SkeletonObjects.Add(TPassthroughObjectPtr(Skeleton));
 
 			// Create the skeleton, poses, and BoneMap for this mesh
-			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeleton> MutableSkeleton = 
-					UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FSkeleton>();
+			TManagedPtr<FSkeleton> MutableSkeleton = 
+					MakeManaged<FSkeleton>();
 			OutResult->SetSkeleton(MutableSkeleton);
 
 			const TArray<uint16>& RequiredBones = Context->OriginalLOD->RequiredBones;
@@ -1529,7 +1531,7 @@ namespace UnrealConversionUtils
 			const TArray<uint16>& BoneMap = Section.BoneMap;
 			const int32 NumBonesInBoneMap = BoneMap.Num();
 
-			TArray<UE::Mutable::Private::FBoneIdOrIndex> MutableBoneMap;
+			TArray<FBoneIdOrIndex> MutableBoneMap;
 			MutableBoneMap.SetNum(NumBonesInBoneMap);
 
 			TArray<FMatrix> ComposedRefPoseMatrices;
@@ -1543,7 +1545,7 @@ namespace UnrealConversionUtils
 				const FMeshBoneInfo& BoneInfo = RefBoneInfo[RefSkeletonBoneIndex];
 				const int32 ParentBoneIndex = RequiredBones.Find(BoneInfo.ParentIndex);
 
-				UE::Mutable::Private::FBoneIdOrIndex MutableBoneIndex;
+				FBoneIdOrIndex MutableBoneIndex;
 				MutableBoneIndex.Index = MutableSkeleton->AddBone(BoneInfo.Name, ParentBoneIndex);
 
 				// BoneMap: Convert RefSkeletonBoneIndex to BoneId
@@ -1566,9 +1568,9 @@ namespace UnrealConversionUtils
 				FTransform3f BoneTransform;
 				BoneTransform.SetFromMatrix(FMatrix44f(ComposedRefPoseMatrices[BoneIndex]));
 
-				UE::Mutable::Private::EBoneUsageFlags BoneUsageFlags = UE::Mutable::Private::EBoneUsageFlags::None;
-				EnumAddFlags(BoneUsageFlags, BoneMapIndex != INDEX_NONE ? UE::Mutable::Private::EBoneUsageFlags::Skinning : UE::Mutable::Private::EBoneUsageFlags::None);
-				EnumAddFlags(BoneUsageFlags, ParentBoneIndex == INDEX_NONE ? UE::Mutable::Private::EBoneUsageFlags::Root : UE::Mutable::Private::EBoneUsageFlags::None);
+				EBoneUsageFlags BoneUsageFlags = EBoneUsageFlags::None;
+				EnumAddFlags(BoneUsageFlags, BoneMapIndex != INDEX_NONE ? EBoneUsageFlags::Skinning : EBoneUsageFlags::None);
+				EnumAddFlags(BoneUsageFlags, ParentBoneIndex == INDEX_NONE ? EBoneUsageFlags::Root : EBoneUsageFlags::None);
 
 				OutResult->SetBonePose(BoneIndex, MutableBoneIndex, BoneTransform, BoneUsageFlags);
 			}
@@ -1583,7 +1585,7 @@ namespace UnrealConversionUtils
 				const USkeletalMeshSocket* Socket = SkeletalMesh->GetSocketByIndex(SocketIndex);
 				check(Socket);
 
-				UE::Mutable::Private::FMeshSocket MutableSocket;
+				FMeshSocket MutableSocket;
 				MutableSocket.SocketName = Socket->SocketName;
 				MutableSocket.BoneName = Socket->BoneName;
 				MutableSocket.RelativeLocation = Socket->RelativeLocation;
@@ -1599,12 +1601,12 @@ namespace UnrealConversionUtils
 		TObjectPtr<UPhysicsAsset> PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
 		if (!bIgnorePhysics && PhysicsAsset && OutResult->GetSkeleton())
 		{
-			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> PhysicsBody = UnrealConversionUtils::CreatePhysicsBodyForMesh(*PhysicsAsset, *OutResult);
+			TManagedPtr<FPhysicsBody> PhysicsBody = UnrealConversionUtils::CreatePhysicsBodyForMesh(*PhysicsAsset, *OutResult);
 
 			if (PhysicsBody)
 			{
 				OutResult->SetPhysicsBody(PhysicsBody);
-				OutResult->PhysicsAssets.Emplace(UE::Mutable::Private::TPassthroughObjectPtr(PhysicsAsset.Get()));
+				OutResult->PhysicsAssets.Emplace(TPassthroughObjectPtr(PhysicsAsset.Get()));
 
 				// Set Physics usage flag
 				const int32 NumBodySetups = PhysicsBody->GetBodyCount();
@@ -1612,7 +1614,7 @@ namespace UnrealConversionUtils
 				{
 					const int32 PoseIndex = OutResult->Skeleton->BoneNames.Find(PhysicsBody->BodiesBoneNames[BodyIndex]); // Bone Poses are 1 : 1 with the skeleton bones
 					check(PoseIndex != INDEX_NONE);
-					EnumAddFlags(OutResult->BonePoses[PoseIndex].BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Physics);
+					EnumAddFlags(OutResult->BonePoses[PoseIndex].BoneUsageFlags, EBoneUsageFlags::Physics);
 				}
 			}
 		}
@@ -1622,13 +1624,13 @@ namespace UnrealConversionUtils
 			int32 FirstVertexIndex = Section.BaseVertexIndex;
 			int32 VertexCount = Section.GetNumVertices();
 
-			UE::Mutable::Private::FMeshBufferSet& Vertices = OutResult->GetVertexBuffers();
+			FMeshBufferSet& Vertices = OutResult->GetVertexBuffers();
 			if (!Context->DataLOD)
 			{
-				EnumAddFlags(Vertices.Flags, UE::Mutable::Private::EMeshBufferSetFlags::IsDescriptor);
+				EnumAddFlags(Vertices.Flags, EMeshBufferSetFlags::IsDescriptor);
 			}
 
-			Vertices.SetElementCount(VertexCount, UE::Mutable::Private::EMemoryInitPolicy::Zeroed);
+			Vertices.SetElementCount(VertexCount, EMemoryInitPolicy::Zeroed);
 			Vertices.SetBufferCount(5);
 
 			int32 CurrentVertexBuffer = 0;
@@ -1636,7 +1638,7 @@ namespace UnrealConversionUtils
 			// Position buffer
 			{	
 				MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Positions)
-				MutableMeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer, Vertices);
+				MeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer, Vertices);
 
 				if (Context->DataLOD)
 				{
@@ -1657,10 +1659,10 @@ namespace UnrealConversionUtils
 
 				bool bIsHighPrecision = Context->OriginalLOD->StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
 
-				const UE::Mutable::Private::EMeshBufferSemantic Semantics[2] = { UE::Mutable::Private::EMeshBufferSemantic::Tangent, UE::Mutable::Private::EMeshBufferSemantic::Normal };
+				const EMeshBufferSemantic Semantics[2] = { EMeshBufferSemantic::Tangent, EMeshBufferSemantic::Normal };
 				const int32 SemanticIndices[2] = { 0, 0 };
 				const int32 Components[2] = { 4, 4 };
-				UE::Mutable::Private::EMeshBufferFormat Formats[2] = { UE::Mutable::Private::EMeshBufferFormat::PackedDirS8, UE::Mutable::Private::EMeshBufferFormat::PackedDirS8_W_TangentSign };
+				EMeshBufferFormat Formats[2] = { EMeshBufferFormat::PackedDirS8, EMeshBufferFormat::PackedDirS8_W_TangentSign };
 				int32 Offsets[2] = { 0, 4 };
 				int32 ElementSize = 8;
 
@@ -1668,8 +1670,8 @@ namespace UnrealConversionUtils
 				{
 					// Not really supported
 					ensure(false);
-					Formats[0] = UE::Mutable::Private::EMeshBufferFormat::Int16;
-					Formats[1] = UE::Mutable::Private::EMeshBufferFormat::Int16;
+					Formats[0] = EMeshBufferFormat::Int16;
+					Formats[1] = EMeshBufferFormat::Int16;
 					Offsets[1] = 8;
 					ElementSize = 16;
 				}
@@ -1694,9 +1696,9 @@ namespace UnrealConversionUtils
 				int32 NumTexCoords = Context->OriginalLOD->GetNumTexCoords();
 
 				constexpr int32 MaxChannelCount = 4;
-				UE::Mutable::Private::EMeshBufferSemantic Semantics[MaxChannelCount];
+				EMeshBufferSemantic Semantics[MaxChannelCount];
 				int32 SemanticIndices[MaxChannelCount];
-				UE::Mutable::Private::EMeshBufferFormat Formats[MaxChannelCount];
+				EMeshBufferFormat Formats[MaxChannelCount];
 				int32 Components[MaxChannelCount];
 				int32 Offsets[MaxChannelCount];
 
@@ -1705,9 +1707,9 @@ namespace UnrealConversionUtils
 
 				for (int32 UV = 0; UV < NumTexCoords; ++UV)
 				{
-					Semantics[UV] = UE::Mutable::Private::EMeshBufferSemantic::TexCoords;
+					Semantics[UV] = EMeshBufferSemantic::TexCoords;
 					SemanticIndices[UV] = UV;
-					Formats[UV] = (UVSize == 8) ? UE::Mutable::Private::EMeshBufferFormat::Float32 : UE::Mutable::Private::EMeshBufferFormat::Float16;
+					Formats[UV] = (UVSize == 8) ? EMeshBufferFormat::Float32 : EMeshBufferFormat::Float16;
 					Components[UV] = 2;
 					Offsets[UV] = UVSize * UV;
 				}
@@ -1736,7 +1738,7 @@ namespace UnrealConversionUtils
 					const int32 MaxBoneIndexTypeSizeBytes = OriginalSkinBuffer->GetBoneIndexByteSize();
 					const int32 MaxBoneWeightTypeSizeBytes = OriginalSkinBuffer->GetBoneWeightByteSize();
 					const int32 MaxBonesPerVertex = OriginalSkinBuffer->GetMaxBoneInfluences();
-					MutableMeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MaxBonesPerVertex, Vertices);
+					MeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MaxBonesPerVertex, Vertices);
 
 					if (Context->DataLOD)
 					{
@@ -1799,7 +1801,7 @@ namespace UnrealConversionUtils
 			{
 				MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Color)
 
-				MutableMeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, Vertices);
+				MeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, Vertices);
 
 				if (Context->DataLOD)
 				{
@@ -1826,19 +1828,19 @@ namespace UnrealConversionUtils
 				int32 IndexCount = Section.NumTriangles * 3;
 				int32 ElementSize = Context->OriginalLOD->MultiSizeIndexContainer.GetDataTypeSize();
 
-				UE::Mutable::Private::FMeshBufferSet& Indices = OutResult->GetIndexBuffers();
+				FMeshBufferSet& Indices = OutResult->GetIndexBuffers();
 				
 				if (!Context->DataLOD)
 				{
-					EnumAddFlags(Indices.Flags, UE::Mutable::Private::EMeshBufferSetFlags::IsDescriptor);
+					EnumAddFlags(Indices.Flags, EMeshBufferSetFlags::IsDescriptor);
 				}
 
 				Indices.SetBufferCount(1);
 				Indices.SetElementCount(IndexCount);
 				constexpr int32 ChannelCount = 1;
-				const UE::Mutable::Private::EMeshBufferSemantic Semantics[ChannelCount] = { UE::Mutable::Private::EMeshBufferSemantic::VertexIndex };
+				const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::VertexIndex };
 				const int32 SemanticIndices[ChannelCount] = { 0 };
-				UE::Mutable::Private::EMeshBufferFormat Formats[ChannelCount] = { ElementSize == 4 ? UE::Mutable::Private::EMeshBufferFormat::UInt32 : UE::Mutable::Private::EMeshBufferFormat::UInt16 };
+				EMeshBufferFormat Formats[ChannelCount] = { ElementSize == 4 ? EMeshBufferFormat::UInt32 : EMeshBufferFormat::UInt16 };
 				const int32 Components[ChannelCount] = { 1 };
 				const int32 Offsets[ChannelCount] = { 0 };
 				Indices.SetBuffer(0, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
@@ -1900,9 +1902,9 @@ namespace UnrealConversionUtils
 
 				if (EnumHasAnyFlags(ConversionFlags, EMutableMeshConversionFlags::AddMorphsAsRealTime))
 				{
-					for (UE::Mutable::Private::EMorphUsageFlags& UsageFlags : OutResult->Morph.UsageFlagsPerMorph)
+					for (EMorphUsageFlags& UsageFlags : OutResult->Morph.UsageFlagsPerMorph)
 					{
-						EnumAddFlags(UsageFlags, UE::Mutable::Private::EMorphUsageFlags::RealTime);
+						EnumAddFlags(UsageFlags, EMorphUsageFlags::RealTime);
 					}
 				}
 			}
@@ -1926,7 +1928,7 @@ namespace UnrealConversionUtils
 				UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid));
 				if (bHasClothData && ClothingAsset)
 				{
-					OutResult->ClothSections[0].ClothingAsset = UE::Mutable::Private::TPassthroughObjectPtr(ClothingAsset);
+					OutResult->ClothSections[0].ClothingAsset = TPassthroughObjectPtr(ClothingAsset);
 
 					const FClothBufferIndexMapping& SectionClothIndexMapping = ClothVertexBuffer.GetClothIndexMapping()[SectionIndex];
 					
