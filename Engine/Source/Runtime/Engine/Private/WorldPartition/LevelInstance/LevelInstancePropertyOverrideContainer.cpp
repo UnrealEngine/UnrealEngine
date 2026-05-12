@@ -5,6 +5,7 @@
 #include "WorldPartition/LevelInstance/LevelInstancePropertyOverrideDesc.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/ActorDescContainerSubsystem.h"
+#include "WorldPartition/WorldPartitionLog.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelInstancePropertyOverrideContainer)
@@ -64,7 +65,7 @@ void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams
 	{
 		const FActorContainerPath& ContainerPath = ActorDescsPerContainerElement.Key;
 		UActorDescContainer* BaseContainer = const_cast<UActorDescContainer *>(PropertyOverrideDesc->GetBaseContainer(GetBaseContainer(), ContainerPath));
-		if (ensure(BaseContainer))
+		if (BaseContainer)
 		{
 			check(BaseContainer->IsInitialized());
 			BaseContainers.Emplace(ContainerPath, BaseContainer);
@@ -80,8 +81,8 @@ void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams
 					// Check if override actordesc actor transform is different
 					if (!OverrideActorDesc->GetActorTransformRelative().Equals(BaseActorDesc->GetActorTransformRelative()))
 					{
-						// Create transient override actordescs for all children of this override actordesc (if they are not already part of the override actordesc). 
-						// This will allow mutate their world editor and runtime bounds using UpdateActorToWorld. 
+						// Create transient override actordescs for all children of this override actordesc (if they are not already part of the override actordesc).
+						// This will allow mutate their world editor and runtime bounds using UpdateActorToWorld.
 						// Note that GetOverrideActorDesc now also searches in the transient overrides.
 						BaseContainer->ForEachChildActorDesc(OverrideActorDesc->GetGuid(), [this, &CloneActorDesc, &ContainerPath, BaseContainer](const FGuid& ChildActorGuid)
 						{
@@ -93,6 +94,13 @@ void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams
 					}
 				}
 			}
+		}
+		else
+		{
+			// Saved container path no longer resolves against the live Level Instance hierarchy. This is a legitimate
+			// runtime occurrence (the referenced nested Level Instance was deleted, replaced, was switched away from Partitioned, etc.
+			// Skip the entry: bounds for actors under this stale path will not be updated, but the override remains queryable until it is re-saved.
+			UE_LOG(LogWorldPartition, Verbose, TEXT("[%s] Skipping property override entries with unresolved container path (%d nested level instance guid(s))."), *PropertyOverrideDesc->GetContainerName(), ContainerPath.ContainerGuids.Num());
 		}
 	}
 
