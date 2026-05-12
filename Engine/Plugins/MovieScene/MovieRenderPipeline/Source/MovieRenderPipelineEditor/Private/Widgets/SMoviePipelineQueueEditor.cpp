@@ -907,7 +907,8 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 	if (ColumnName == NAME_Enabled)
 	{
 		return SNew(SBox)
-			.WidthOverride(16)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
 		  	[
 				SNew(SCheckBox)
 				.IsFocusable(false)
@@ -984,7 +985,7 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 		.FillWidth(1.f)
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
-		.Padding(2, 0)
+		.Padding(4, 0)
 		[
 			SNew(SWidgetSwitcher)
 			.WidgetIndex(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetConfigLabelWidgetIndex)
@@ -1035,6 +1036,7 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 			.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Left)
+			.Padding(FMargin(5, 0))
 			[
 				SNew(SHyperlink)
 					.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetOutputLabel)
@@ -1045,26 +1047,30 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 	}
 	else if(ColumnName == NAME_Status)
 	{
-		return SNew(SWidgetSwitcher)
-			.WidgetIndex(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetStatusIndex)
-			.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
-
-			// Status Message Label
-			+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Center)
+		return SNew(SBox)
+			.Padding(FMargin(5, 0))
 			[
-				SNew(STextBlock)
-				.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetStatusMessage)
-			]
+				SNew(SWidgetSwitcher)
+				.WidgetIndex(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetStatusIndex)
+				.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
 
-			// Progress Bar
-		+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Fill)
-			[
-				SNew(SProgressBar)
-				.Percent(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetProgressPercent)
+				// Status Message Label
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetStatusMessage)
+				]
+
+				// Progress Bar
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(SProgressBar)
+					.Percent(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetProgressPercent)
+				]
 			];
 
 	}
@@ -1605,7 +1611,8 @@ TSharedRef<SWidget> SQueueShotListRow::GenerateWidgetForColumn(const FName& Colu
 	if (ColumnName == SQueueJobListRow::NAME_Enabled)
 	{
 		return SNew(SBox)
-			.WidthOverride(16)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
 			[
 				SNew(SCheckBox)
 				.IsFocusable(false)
@@ -1659,7 +1666,7 @@ TSharedRef<SWidget> SQueueShotListRow::GenerateWidgetForColumn(const FName& Colu
 		.FillWidth(1.f)
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
-		.Padding(2, 0)
+		.Padding(4, 0)
 		[
 			SNew(SWidgetSwitcher)
 			.WidgetIndex(Item.Get(), &FMoviePipelineShotItem::GetShotConfigLabelWidgetIndex)
@@ -1710,35 +1717,39 @@ TSharedRef<SWidget> SQueueShotListRow::GenerateWidgetForColumn(const FName& Colu
 	}
 	else if (ColumnName == SQueueJobListRow::NAME_Status)
 	{
-		return SNew(SWidgetSwitcher)
-			.WidgetIndex(Item.Get(), &FMoviePipelineShotItem::GetStatusIndex)
-			.IsEnabled(Item.Get(), &FMoviePipelineShotItem::IsEnabled)
-
-			// Ready Label
-			+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Fill)
+		return SNew(SBox)
+			.Padding(FMargin(5, 0))
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("PendingJobStatusReady_Label", "Ready"))
-			]
+				SNew(SWidgetSwitcher)
+				.WidgetIndex(Item.Get(), &FMoviePipelineShotItem::GetStatusIndex)
+				.IsEnabled(Item.Get(), &FMoviePipelineShotItem::IsEnabled)
 
-			// Progress Bar
-			+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Fill)
-			[
-				SNew(SProgressBar)
-				.Percent(Item.Get(), &FMoviePipelineShotItem::GetProgressPercent)
-			]
+				// Ready Label
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("PendingJobStatusReady_Label", "Ready"))
+				]
 
-			// Completed
-			+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Fill)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("PendingJobStatusCompleted_Label", "Completed!"))
+				// Progress Bar
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(SProgressBar)
+					.Percent(Item.Get(), &FMoviePipelineShotItem::GetProgressPercent)
+				]
+
+				// Completed
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("PendingJobStatusCompleted_Label", "Completed!"))
+				]
 			];
 	}
 
@@ -1773,7 +1784,7 @@ void SMoviePipelineQueueEditor::Construct(const FArguments& InArgs)
 			SNew(SHeaderRow)
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_Enabled)
-			.FillWidth(0.05f)
+			.FixedWidth(24.f)
 			.DefaultLabel(FText::FromString(TEXT(" ")))
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_JobName)

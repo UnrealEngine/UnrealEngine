@@ -25,10 +25,12 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 
 // Slate / Widgets
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -415,9 +417,27 @@ void FJobDetailsCustomization_NewQueue::AddConfigurationModeRow(IDetailCategoryB
 		}
 	};
 
+	static const FSegmentedControlStyle PrimaryConfigModeStyle = []()
+	{
+		FCheckBoxStyle ButtonStyle = FAppStyle::Get().GetWidgetStyle<FSegmentedControlStyle>("SegmentedControl").ControlStyle;
+		ButtonStyle
+			.SetCheckedImage(FSlateRoundedBoxBrush(FStyleColors::Primary, 4.0f))
+			.SetCheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f))
+			.SetCheckedPressedImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, 4.0f))
+			.SetCheckedForegroundColor(FStyleColors::ForegroundHover)
+			.SetCheckedHoveredForegroundColor(FStyleColors::ForegroundHover)
+			.SetCheckedPressedForegroundColor(FStyleColors::ForegroundHover);
+
+		return FSegmentedControlStyle(FAppStyle::Get().GetWidgetStyle<FSegmentedControlStyle>("SegmentedControl"))
+			.SetControlStyle(ButtonStyle)
+			.SetFirstControlStyle(ButtonStyle)
+			.SetLastControlStyle(ButtonStyle);
+	}();
+
 	// Configuration mode segmented control.
 	const TSharedRef<SWidget> ConfigButtonBox =
 		SNew(SSegmentedControl<EMoviePipelineConfigMode>)
+		.Style(&PrimaryConfigModeStyle)
 		.Value_Lambda([WeakJob]()
 		{
 			if (const UMoviePipelineExecutorJob* Job = WeakJob.Get())
