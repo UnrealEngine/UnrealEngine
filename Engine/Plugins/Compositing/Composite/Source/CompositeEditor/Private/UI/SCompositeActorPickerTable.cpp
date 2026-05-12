@@ -838,17 +838,34 @@ void SCompositeActorPickerTable::OnActorSelectionChanged(FActorListItemRef Actor
 		if (Settings->bSyncActorSelection)
 		{
 			TArray<FActorListItemRef> SelectedActors = ListView->GetSelectedItems();
-			
+
+			TArray<AActor*> ValidActorsToSelect;
+			ValidActorsToSelect.Reserve(SelectedActors.Num());
+			for (const FActorListItemRef& Actor : SelectedActors)
+			{
+				if (Actor.IsValid() && Actor->Actor.IsValid())
+				{
+					ValidActorsToSelect.Add(Actor->Actor.Get());
+				}
+			}
+
+			// If only invalid (e.g. dangling "None") entries are selected, leave the editor selection alone.
+			// Otherwise the round-trip through OnLevelSelectionChanged would immediately clear our row selection.
+			if (ValidActorsToSelect.IsEmpty())
+			{
+				return;
+			}
+
 			GEditor->GetSelectedActors()->Modify();
 
 			GEditor->GetSelectedActors()->BeginBatchSelectOperation();
 			GEditor->GetSelectedActors()->DeselectAll();
 
-			for (const FActorListItemRef& Actor : SelectedActors)
+			for (AActor* Actor : ValidActorsToSelect)
 			{
 				constexpr bool bIsSelected = true;
 				constexpr bool bNotifyAfterSelect = false;
-				GEditor->SelectActor(Actor->Actor.Get(), bIsSelected, bNotifyAfterSelect);
+				GEditor->SelectActor(Actor, bIsSelected, bNotifyAfterSelect);
 			}
 
 			constexpr bool bNotify = false;
