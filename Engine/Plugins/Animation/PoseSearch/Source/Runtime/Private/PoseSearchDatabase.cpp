@@ -1370,19 +1370,6 @@ void UPoseSearchDatabase::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContex
 	Super::PreSaveRoot(ObjectSaveContext);
 }
 
-void UPoseSearchDatabase::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
-{
-#if WITH_EDITOR
-	using namespace UE::PoseSearch;
-	if (!IsTemplate() && !ObjectSaveContext.IsProceduralSave())
-	{
-		FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(this, ERequestAsyncBuildFlag::NewRequest | ERequestAsyncBuildFlag::WaitForCompletion);
-	}
-#endif
-
-	Super::PostSaveRoot(ObjectSaveContext);
-}
-
 void UPoseSearchDatabase::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FPoseSearchCustomVersion::GUID);
