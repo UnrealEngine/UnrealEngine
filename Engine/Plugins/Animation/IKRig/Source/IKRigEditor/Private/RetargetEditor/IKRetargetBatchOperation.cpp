@@ -40,6 +40,10 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 
 	for (TWeakObjectPtr<UObject> AssetPtr : Context.AssetsToRetarget)
 	{
+		if (!AssetPtr.IsValid())
+		{
+			continue;
+		}
 		UObject* Asset = AssetPtr.Get();
 		if (UAnimationAsset* AnimAsset = Cast<UAnimationAsset>(Asset))
 		{
@@ -71,13 +75,13 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 		else if (UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(Asset))
 		{
 			// Add parents blueprint. 
-			UAnimBlueprint* ParentBP = AnimBlueprint->ParentClass
+			UAnimBlueprint* ParentBP = (AnimBlueprint->ParentClass && AnimBlueprint->ParentClass->ClassGeneratedBy)
 				? Cast<UAnimBlueprint>(AnimBlueprint->ParentClass->ClassGeneratedBy)
 				: nullptr;
 			while (ParentBP)
 			{
 				AnimBlueprintsToRetarget.AddUnique(ParentBP);
-				ParentBP = ParentBP->ParentClass
+				ParentBP = (ParentBP->ParentClass && ParentBP->ParentClass->ClassGeneratedBy)
 					? Cast<UAnimBlueprint>(ParentBP->ParentClass->ClassGeneratedBy)
 					: nullptr;
 			}
@@ -92,14 +96,20 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 		// Do this first as it can add complex assets to the retarget array which will need to be processed next.
 		for (UAnimBlueprint* AnimBlueprint : AnimBlueprintsToRetarget)
 		{
-			GetAllAnimationSequencesReferredInBlueprint(AnimBlueprint, AnimationAssetsToRetarget);
+			if (IsValid(AnimBlueprint) && AnimBlueprint->GetAnimBlueprintGeneratedClass() != nullptr)
+			{
+				GetAllAnimationSequencesReferredInBlueprint(AnimBlueprint, AnimationAssetsToRetarget);
+			}
 		}
 
 		int32 AssetIndex = 0;
 		while (AssetIndex < AnimationAssetsToRetarget.Num())
 		{
 			UAnimationAsset* AnimAsset = AnimationAssetsToRetarget[AssetIndex++];
-			AnimAsset->HandleAnimReferenceCollection(AnimationAssetsToRetarget, true);
+			if (IsValid(AnimAsset))
+			{
+				AnimAsset->HandleAnimReferenceCollection(AnimationAssetsToRetarget, true);
+			}
 		}
 	}
 
