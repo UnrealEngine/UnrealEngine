@@ -34,9 +34,23 @@ half3 LinearToSrgbBranching(half3 lin)
 		LinearToSrgbBranchingChannel(lin.b));
 }
 
+#ifndef PLATFORM_PREFER_SRGB_BRANCH
+#if FEATURE_LEVEL > FEATURE_LEVEL_ES3_1
+#define PLATFORM_PREFER_SRGB_BRANCH 1
+#else
+#define PLATFORM_PREFER_SRGB_BRANCH 0
+#endif
+#endif
+
 half3 LinearToSrgb(half3 lin) 
 {
+#if PLATFORM_PREFER_SRGB_BRANCH
+	// Branching is faster than branchless on AMD on PC.
 	return LinearToSrgbBranching(lin);
+#else
+	// Adreno devices(Nexus5) with Android 4.4.2 do not handle branching version well, so always use branchless on Mobile
+	return LinearToSrgbBranchless(lin);
+#endif
 }
 
 half3 sRGBToLinear( half3 Color ) 

@@ -194,6 +194,7 @@ public:
 		if (!bSM6Profile && !bSM5Profile)
 		{
 			Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_ATTRIBUTES"), true);
+			Input.Environment.SetDefine(TEXT("PLATFORM_PREFER_SRGB_BRANCH"), true);
 		}
 
 		// Add SM6.6+ specific defines. None of these are intended to be enabled in lower SM's
