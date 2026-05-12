@@ -45,29 +45,41 @@ void FDataflowCollectionAddScalarVertexPropertyNode::Evaluate(UE::Dataflow::FCon
 		// Evaluate in collection
 		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 
-		if (!Key.Attribute.IsEmpty())
+		if (!InCollection.HasGroup(FName(*Key.Group)))
 		{
-			const FName InName(Key.Attribute);
-			const FName InGroup(Key.Group);
-			TManagedArray<float>& ScalarWeights = InCollection.AddAttribute<float>(InName, InGroup);
-
-			TArray<float> StoredWeights;
-			StoredWeights.SetNumZeroed(ScalarWeights.Num());
-			GetWeightsFromActiveSnapshot(InCollection, InGroup, StoredWeights);
-
-			if (StoredWeights.Num() > 0 && StoredWeights.Num() != ScalarWeights.Num())
+			const FText ErrorMessage = FText::Format(LOCTEXT("MissingVertexGroup", "Vertex Group [%s] could not be found in the collection, check the collection or select a different vertex group"), FText::FromString(Key.Group));
+			Context.Error(ErrorMessage, this, Out);
+		}
+		else
+		{
+			if (!Key.Attribute.IsEmpty())
 			{
-				FDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("VertexCountMismatchHeadline", "Vertex count mismatch."),
-					FText::Format(LOCTEXT("VertexCountMismatchDetails", "Vertex weights in the node: {0}\n Vertices in group \"{1}\" in the Collection: {2}"),
-						StoredWeights.Num(),
-						FText::FromName(InGroup),
-						ScalarWeights.Num()));
-			}
+				const FName InName(Key.Attribute);
+				const FName InGroup(Key.Group);
+				TManagedArray<float>& ScalarWeights = InCollection.AddAttribute<float>(InName, InGroup);
 
-			TConstArrayView<float> InputWeights = MakeArrayView(ScalarWeights.GetConstArray());
-			ComputeFinalWeights(InputWeights, StoredWeights, MakeArrayView(ScalarWeights.GetData(), ScalarWeights.Num()));
-			
+				TArray<float> StoredWeights;
+				StoredWeights.SetNumZeroed(ScalarWeights.Num());
+				GetWeightsFromActiveSnapshot(InCollection, InGroup, StoredWeights);
+
+				if (StoredWeights.Num() > 0 && StoredWeights.Num() != ScalarWeights.Num())
+				{
+					FDataflowTools::LogAndToastWarning(*this,
+						LOCTEXT("VertexCountMismatchHeadline", "Vertex count mismatch."),
+						FText::Format(LOCTEXT("VertexCountMismatchDetails", "Vertex weights in the node: {0}\n Vertices in group \"{1}\" in the Collection: {2}"),
+							StoredWeights.Num(),
+							FText::FromName(InGroup),
+							ScalarWeights.Num()));
+				}
+
+				TConstArrayView<float> InputWeights = MakeArrayView(ScalarWeights.GetConstArray());
+				ComputeFinalWeights(InputWeights, StoredWeights, MakeArrayView(ScalarWeights.GetData(), ScalarWeights.Num()));
+			}
+			else
+			{
+				const FText ErrorMessage = FText(LOCTEXT("EmptyAttributeName", "Attribute name is empty, collection will remain unchanged"));
+				Context.Error(ErrorMessage, this, Out);
+			}
 		}
 
 		SetValue(Context, MoveTemp(InCollection), &Collection);
