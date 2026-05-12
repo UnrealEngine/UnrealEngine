@@ -31,6 +31,8 @@ public:
 
 	void OnDiagnosticsUpdated(const FPCGCompilerDiagnostics& InDiagnostics) const;
 
+	static TSharedRef<SWidget> MakeMenuButton();
+
 private:
 	void Refresh();
 

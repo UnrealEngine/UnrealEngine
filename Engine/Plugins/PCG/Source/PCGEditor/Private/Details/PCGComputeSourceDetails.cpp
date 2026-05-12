@@ -67,28 +67,40 @@ void FPCGComputeSourceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 				.BorderBackgroundColor(FLinearColor::Transparent)
 				.Padding(0.0f)
 				[
-					SNew(SButton)
-					.ButtonStyle(FCoreStyle::Get(), "NoBorder")
-					.ContentPadding(ExpandableAreaArgs._HeaderPadding)
-					.ForegroundColor(FSlateColor::UseForeground())
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.FillWidth(1.0f)
 					[
-						SNew(SHorizontalBox)
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(ExpandableAreaArgs._AreaTitlePadding)
-						.VAlign(VAlign_Center)
+						SNew(SButton)
+						.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+						.ContentPadding(ExpandableAreaArgs._HeaderPadding)
+						.ForegroundColor(FSlateColor::UseForeground())
 						[
-							SNew(SSpacer)
-							.Size(ExpandableAreaArgs._Style->CollapsedImage.GetImageSize())
+							SNew(SHorizontalBox)
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.Padding(ExpandableAreaArgs._AreaTitlePadding)
+							.VAlign(VAlign_Center)
+							[
+								SNew(SSpacer)
+								.Size(ExpandableAreaArgs._Style->CollapsedImage.GetImageSize())
+							]
+							+SHorizontalBox::Slot()
+							.FillWidth(1.0f)
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Text(ExpandableAreaArgs._AreaTitle)
+								.Font(ExpandableAreaArgs._AreaTitleFont)
+							]
 						]
-						+SHorizontalBox::Slot()
-						.FillWidth(1.0f)
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Text(ExpandableAreaArgs._AreaTitle)
-							.Font(ExpandableAreaArgs._AreaTitleFont)
-						]
+					]
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(2.0f, 0.0f)
+					[
+						SPCGCodeEditor::MakeMenuButton()
 					]
 				]
 		]
