@@ -1100,7 +1100,8 @@ namespace Metasound::Editor
 				}))
 				.SetDisplayName(LOCTEXT("MetaSoundInputBrowserDisplayName", "MetaSound Input Browser"))
 				.SetTooltipText(LOCTEXT("MetaSoundInputBrowserTooltip", "Bulk view and edit MetaSound input values across multiple assets"))
-				.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"));
+				.SetMenuType(ETabSpawnerMenuType::Hidden)
+				.SetIcon(FSlateIcon("MetaSoundStyle", "MetasoundEditor.Metasound.Icon"));
 
 			PropertyModule.NotifyCustomizationModuleChanged();
 		}
