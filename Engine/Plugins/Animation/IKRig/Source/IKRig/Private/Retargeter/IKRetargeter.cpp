@@ -717,6 +717,7 @@ void UIKRetargeter::PostLoadSplitIKChainsOp()
 			FIKRetargetBlendToSourceOp& NewOp = NewOpStruct.GetMutable<FIKRetargetBlendToSourceOp>();
 			NewOp.RegenerateChainSettings(ParentOp);
 			CopySettingsToBlendToSourceOp(*Op, NewOp);
+			NewOp.SetEnabled(Op->IsEnabled());
 			NextOpInStack = &NewOp;
 		}
 
@@ -728,6 +729,7 @@ void UIKRetargeter::PostLoadSplitIKChainsOp()
 			FIKRetargetOffsetGoalsOp& NewOp = NewOpStruct.GetMutable<FIKRetargetOffsetGoalsOp>();
 			NewOp.RegenerateChainSettings(ParentOp);
 			CopySettingsToOffsetOp(*Op, NewOp);
+			NewOp.SetEnabled(Op->IsEnabled());
 			NextOpInStack = &NewOp;
 		}
 
@@ -739,6 +741,7 @@ void UIKRetargeter::PostLoadSplitIKChainsOp()
 			FIKRetargetScaleGoalsOp& NewOp = NewOpStruct.GetMutable<FIKRetargetScaleGoalsOp>();
 			NewOp.RegenerateChainSettings(ParentOp);
 			CopySettingsToScaleGoalsOp(*Op, NewOp);
+			NewOp.SetEnabled(Op->IsEnabled());
 			NextOpInStack = &NewOp;
 		}
 	}
@@ -1051,8 +1054,12 @@ void UIKRetargeter::PostLoadOpStack()
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
 		Op.PostLoad(CustomVersion);
 
-		// in 5.8 we moved the enabled state from the op itself into the op settings
-		if (CustomVersion < FIKRigObjectVersion::EnabledStateMovedFromOpToOpSettings)
+		// in 5.8 we moved the enabled state from the op itself into the op settings.
+		// only apply for 5.6/5.7-era assets (after ModularRetargeterOps but before EnabledStateMovedFromOpToOpSettings).
+		// pre-5.6 assets have bIsEnabled_DEPRECATED at its default value (true) since it was never serialized —
+		// their enabled state is already correctly set by PostLoadConvertEverythingToOps/PostLoadOldOpsToNewStructOps.
+		if (CustomVersion >= FIKRigObjectVersion::ModularRetargeterOps &&
+			CustomVersion < FIKRigObjectVersion::EnabledStateMovedFromOpToOpSettings)
 		{
 			Op.GetSettings()->bEnabled = Op.GetDeprecatedEnabledState();
 		}
