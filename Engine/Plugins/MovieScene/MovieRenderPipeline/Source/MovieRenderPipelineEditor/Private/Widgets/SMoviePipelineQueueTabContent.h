@@ -5,7 +5,6 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-class SMoviePipelineNewQueuePanel;
 class SMoviePipelineQueuePanel;
 
 class SMoviePipelineQueueTabContent : public SCompoundWidget
@@ -19,5 +18,4 @@ public:
 
 private:
 	TWeakPtr<SMoviePipelineQueuePanel> WeakPanel;
-	TWeakPtr<SMoviePipelineNewQueuePanel> WeakNewPanel;
 };

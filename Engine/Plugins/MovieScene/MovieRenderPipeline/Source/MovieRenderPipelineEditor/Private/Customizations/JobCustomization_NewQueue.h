@@ -16,16 +16,16 @@ class UPackage;
 enum class EMoviePipelineConfigMode : uint8;
 
 /**
- * Detail customization for jobs and shots in the new queue panel.
+ * Detail customization for jobs and shots in the queue panel.
  *
  * Surfaces the Basic configuration mode UI (segmented control, output/rendering categories,
  * shot override toggles) in addition to the existing Graph/Preset variable assignments.
  */
-class FJobDetailsCustomization_NewQueue : public IDetailCustomization
+class FJobDetailsCustomization : public IDetailCustomization
 {
 public:
 	static TSharedRef<IDetailCustomization> MakeInstance();
-	virtual ~FJobDetailsCustomization_NewQueue() override = default;
+	virtual ~FJobDetailsCustomization() override = default;
 
 	virtual void PendingDelete() override;
 

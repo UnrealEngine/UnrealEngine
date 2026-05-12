@@ -15,19 +15,14 @@ class IDetailsView;
 struct FAssetData;
 
 /**
- * New iteration of the Movie Render Pipeline queue panel widget.
- *
  * Provides the UI for managing render jobs: adding/removing sequences, editing
- * graph or legacy configs, saving/loading queue presets, and dispatching local
- * or remote renders. Shared business logic lives in MoviePipelineQueuePanelUtils.h.
- *
- * Activated by setting the cvar MovieRenderPipeline.ShowNewQueuePanel to 1
- * and reopening the Movie Render Queue tab.
+ * graph/basic/legacy configs, saving/loading queue presets, and dispatching
+ * local or remote renders.
  */
-class SMoviePipelineNewQueuePanel : public SCompoundWidget
+class SMoviePipelineQueuePanel : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMoviePipelineNewQueuePanel) {}
+	SLATE_BEGIN_ARGS(SMoviePipelineQueuePanel) {}
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
