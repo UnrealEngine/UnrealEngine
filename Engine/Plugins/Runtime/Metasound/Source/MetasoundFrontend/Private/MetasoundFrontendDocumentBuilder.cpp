@@ -4919,6 +4919,12 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefault(FName InputName,
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
+	if (InPageID == DefaultPageID)
+	{
+		UE_LOGF(LogMetaSound, Error, "Document Builder failed to remove graph input default '%ls': Cannot remove default page input default", *InputName.ToString());
+		return false;
+	}
+	
 	auto NameMatchesInput = [&InputName](const FMetasoundFrontendClassInput& Input) { return Input.Name == InputName; };
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
 	TArray<FMetasoundFrontendClassInput>& Inputs = Document.RootGraph.GetDefaultInterface().Inputs;
