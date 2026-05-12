@@ -3569,7 +3569,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		// Early translucency velocity pass.
 		FTranslucencyVelocityContext TranslucencyVelocityContext;
-		int32 EarlyVelocityLocation = CVarTranslucencyEarlyVelocityPass.GetValueOnRenderThread();
+		int32 EarlyVelocityLocation = FMath::Clamp(CVarTranslucencyEarlyVelocityPass.GetValueOnRenderThread(), 0, 3);
 		bool bEarlyTranslucencyVelocity = [&]()
 		{
 			if (!bShouldRenderTranslucency
@@ -3601,6 +3601,19 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			return false;
 		}();
 		
+		// SLW base pass can write velocity after locations 1/2, so defer early translucency velocity to location 3 to ensure TSR has complete motion vectors.
+		const bool bShouldRenderSingleLayerWater = !bHasRayTracedOverlay && ShouldRenderSingleLayerWater(Views);
+		const bool bSingleLayerWaterBasePassShouldWriteVelocity = bShouldRenderSingleLayerWater
+			&& ((SingleLayerWaterPrePassResult && !SingleLayerWaterPrePassResult->bVelocityPassComplete)
+				|| !bShouldRenderSingleLayerWaterDepthPrepass);
+
+		if (bEarlyTranslucencyVelocity
+			&& bSingleLayerWaterBasePassShouldWriteVelocity
+			&& EarlyVelocityLocation < 3)
+		{
+			EarlyVelocityLocation = 3;
+		}
+
 		auto RenderEarlyTranslucencyVelocity = [&]()
 		{
 			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderTranslucency);
@@ -3705,7 +3718,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		const bool bIsCameraUnderWater = EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::UnderWater);
 		FRDGTextureRef LightShaftOcclusionTexture = nullptr;
-		const bool bShouldRenderSingleLayerWater = !bHasRayTracedOverlay && ShouldRenderSingleLayerWater(Views);
 		FSceneWithoutWaterTextures SceneWithoutWaterTextures;
 		auto RenderLightShaftSkyFogAndCloud = [&]()
 		{
