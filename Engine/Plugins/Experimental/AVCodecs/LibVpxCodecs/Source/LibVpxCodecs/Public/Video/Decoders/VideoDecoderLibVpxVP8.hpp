@@ -216,7 +216,10 @@ FAVResult TVideoDecoderLibVpxVP8<TResource>::ReceiveFrame(TResolvableVideoResour
 		FFrame Frame;
 		if (Frames.Peek(Frame))
 		{
-			if (!InOutResource.Resolve(this->GetDevice(), FVideoDescriptor(EVideoFormat::YUV420, Frame.Width, Frame.Height)))
+			// VP8 bitstreams carry no colour-space metadata, so per the VP8 spec the YUV is
+			// always BT.601. Surface that on the descriptor so the decode-side YUV->RGB
+			// conversion picks the matching matrix.
+			if (!InOutResource.Resolve(this->GetDevice(), FVideoDescriptor(EVideoFormat::YUV420, Frame.Width, Frame.Height, EVideoColorMatrix::BT601)))
 			{
 				return FAVResult(EAVResult::ErrorResolving, TEXT("Failed to resolve frame resource"), TEXT("LibVpx"));
 			}

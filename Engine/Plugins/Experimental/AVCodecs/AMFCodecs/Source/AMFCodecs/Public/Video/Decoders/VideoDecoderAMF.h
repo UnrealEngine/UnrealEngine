@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Video/VideoDecoder.h"
+#include "Video/VideoResource.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigAMF.h"
 
 #include "Containers/Queue.h"

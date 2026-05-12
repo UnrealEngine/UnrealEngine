@@ -33,6 +33,31 @@
 REGISTER_TYPEID(FVideoContextRHI);
 REGISTER_TYPEID(FVideoResourceRHI);
 
+namespace
+{
+	// Pick the YUV->RGB matrix that matches the source's encoded colour space. When the decoder
+	// did not surface a signal (Unknown), fall back to the conventional encoder heuristic: BT.601
+	// for SD content (< 720 lines), BT.709 otherwise.
+	const FMatrix& SelectYuvToRgbMatrix(EVideoColorMatrix ColorMatrix, FIntPoint Dimensions)
+	{
+		switch (ColorMatrix)
+		{
+			case EVideoColorMatrix::BT601:
+				return MediaShaders::YuvToRgbRec601Scaled;
+			case EVideoColorMatrix::BT709:
+				return MediaShaders::YuvToRgbRec709Scaled;
+			case EVideoColorMatrix::BT2020:
+				return MediaShaders::YuvToRgbRec2020Scaled;
+			case EVideoColorMatrix::Unknown:
+			default:
+				constexpr int32 NumPixelsSD = 1280 * 720;
+				return (Dimensions.X * Dimensions.Y >= NumPixelsSD)
+					? MediaShaders::YuvToRgbRec709Scaled
+					: MediaShaders::YuvToRgbRec601Scaled;
+		}
+	}
+}
+
 #define CFSafeRelease(x)                \
     if (x != nullptr)                   \
     {                                   \
@@ -345,7 +370,7 @@ TSharedPtr<FVideoResourceRHI> FVideoResourceRHI::TransformResource(FVideoDescrip
 			if (GetFormat() == EVideoFormat::NV12 && OutResource->GetFormat() == EVideoFormat::BGRA)
 			{
 				ENQUEUE_RENDER_COMMAND(TransformNV12toRGBA)
-				([Source = GetRaw().Texture, Dest = OutResource->GetRaw().Texture](FRHICommandListImmediate& RHICmdList) {
+				([Source = GetRaw().Texture, Dest = OutResource->GetRaw().Texture, SrcColorMatrix = GetDescriptor().ColorMatrix](FRHICommandListImmediate& RHICmdList) {
 
 					SCOPED_DRAW_EVENT(RHICmdList, FVideoResourceRHI_NV12toBGRA);
 
@@ -379,7 +404,7 @@ TSharedPtr<FVideoResourceRHI> FVideoResourceRHI::TransformResource(FVideoDescrip
 						PreMtx.M[0][3] = -MediaShaders::YUVOffset8bits.X;
 						PreMtx.M[1][3] = -MediaShaders::YUVOffset8bits.Y;
 						PreMtx.M[2][3] = -MediaShaders::YUVOffset8bits.Z;
-						auto YUVToRGBMatrix = FMatrix44f(MediaShaders::YuvToRgbRec709Scaled * PreMtx);
+						auto YUVToRGBMatrix = FMatrix44f(SelectYuvToRgbMatrix(SrcColorMatrix, OutputDim) * PreMtx);
 
 						TShaderMapRef<FNV12ConvertAsBytesPS> ConvertShader(ShaderMap);
 						GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
@@ -448,7 +473,7 @@ void FVideoResourceRHI::TransformResourceTo(FRHICommandListImmediate& RHICmdList
 					PreMtx.M[0][3] = -MediaShaders::YUVOffset8bits.X;
 					PreMtx.M[1][3] = -MediaShaders::YUVOffset8bits.Y;
 					PreMtx.M[2][3] = -MediaShaders::YUVOffset8bits.Z;
-					auto YUVToRGBMatrix = FMatrix44f(MediaShaders::YuvToRgbRec709Scaled * PreMtx);
+					auto YUVToRGBMatrix = FMatrix44f(SelectYuvToRgbMatrix(GetDescriptor().ColorMatrix, OutputDim) * PreMtx);
 
 					TShaderMapRef<FNV12ConvertAsBytesPS> ConvertShader(ShaderMap);
 					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();

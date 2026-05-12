@@ -318,16 +318,16 @@ FAVResult FVideoDecoderNVDEC::ReceiveFrame(TResolvableVideoResource<FVideoResour
 			switch (Frame.SurfaceFormat)
 			{
 				case cudaVideoSurfaceFormat_NV12:
-					ResourceDescriptor = FVideoDescriptor(EVideoFormat::NV12, Frame.Width, Frame.Height);
+					ResourceDescriptor = FVideoDescriptor(EVideoFormat::NV12, Frame.Width, Frame.Height, StreamColorMatrix);
 					break;
 				case cudaVideoSurfaceFormat_P016:
-					ResourceDescriptor = FVideoDescriptor(EVideoFormat::P010, Frame.Width, Frame.Height);
+					ResourceDescriptor = FVideoDescriptor(EVideoFormat::P010, Frame.Width, Frame.Height, StreamColorMatrix);
 					break;
 				case cudaVideoSurfaceFormat_YUV444:
-					ResourceDescriptor = FVideoDescriptor(EVideoFormat::YUV444, Frame.Width, Frame.Height);
+					ResourceDescriptor = FVideoDescriptor(EVideoFormat::YUV444, Frame.Width, Frame.Height, StreamColorMatrix);
 					break;
 				case cudaVideoSurfaceFormat_YUV444_16Bit:
-					ResourceDescriptor = FVideoDescriptor(EVideoFormat::YUV444_16, Frame.Width, Frame.Height);
+					ResourceDescriptor = FVideoDescriptor(EVideoFormat::YUV444_16, Frame.Width, Frame.Height, StreamColorMatrix);
 					break;
 				default:
 					return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Currently do not support the recieved OutputFormat (%d)"), Frame.SurfaceFormat));
@@ -387,6 +387,30 @@ int FVideoDecoderNVDEC::HandleVideoSequence(CUVIDEOFORMAT *VideoFormat)
 	{
 		FAVResult::Log(EAVResult::ErrorUnsupported, FString::Printf(TEXT("MBCount: %d\nMax Supported mbcnt: %d\n MBCount not supported on this GPU"), (VideoFormat->coded_width >> 4) * (VideoFormat->coded_height >> 4), DecodeCaps.nMaxMBCount), TEXT("NVDEC"));
 		return NumDecodeSurfaces;
+	}
+
+	// Map the VUI matrix_coefficients value (H.264/H.265 §E.2.1, AV1 §6.4.2) to our generic tag.
+	// "Unspecified" (2) and the reserved values fall through to Unknown so the consumer's heuristic
+	// can take over. This is normative for any codec where NVDEC parses the VUI.
+	switch (VideoFormat->video_signal_description.matrix_coefficients)
+	{
+		case 0:
+			StreamColorMatrix = EVideoColorMatrix::BT601;
+			break;
+		case 1:	 // BT.709
+			StreamColorMatrix = EVideoColorMatrix::BT709;
+			break;
+		case 5: // BT.470BG (BT.601 PAL)
+		case 6: // SMPTE 170M (BT.601 NTSC)
+			StreamColorMatrix = EVideoColorMatrix::BT601;
+			break;
+		case 9:	 // BT.2020 non-constant luminance
+		case 10: // BT.2020 constant luminance
+			StreamColorMatrix = EVideoColorMatrix::BT2020;
+			break;
+		default:
+			StreamColorMatrix = EVideoColorMatrix::Unknown;
+			break;
 	}
 
 	FVideoDecoderConfigNVDEC& PendingConfig = EditPendingConfig();

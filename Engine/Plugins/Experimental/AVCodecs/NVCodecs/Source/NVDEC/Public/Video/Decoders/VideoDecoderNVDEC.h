@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Video/VideoDecoder.h"
+#include "Video/VideoResource.h"
 
 #include "Containers/Queue.h"
 
@@ -33,6 +34,10 @@ private:
 
 	int32 FramesCount = 0;
 	TQueue<FFrame> Frames;
+
+	// Latched from the sequence header (CUVIDEOFORMAT.video_signal_description.matrix_coefficients)
+	// and applied to every decoded frame's descriptor in ReceiveFrame.
+	EVideoColorMatrix StreamColorMatrix = EVideoColorMatrix::Unknown;
 	
 public:
 	FVideoDecoderNVDEC() = default;

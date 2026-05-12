@@ -6,6 +6,7 @@
 #include "Video/Decoders/Configs/VideoDecoderConfigLibVpx.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigVP9.h"
 #include "Video/Resources/VideoResourceCPU.h"
+#include "Video/VideoResource.h"
 
 #include "Containers/Queue.h"
 #include "HAL/Platform.h"
@@ -33,6 +34,7 @@ private:
 		int Width = 0;
 		int Height = 0;
 		uint64 FrameNumber = 0;
+		EVideoColorMatrix ColorMatrix = EVideoColorMatrix::Unknown;
 	};
 
 	TQueue<FFrame> Frames;
