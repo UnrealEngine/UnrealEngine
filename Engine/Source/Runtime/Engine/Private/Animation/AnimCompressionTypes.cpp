@@ -1759,7 +1759,7 @@ bool FCompressedAnimSequence::IsValid(const UAnimSequence* AnimSequence, bool bL
 {
 #if WITH_EDITOR
 	// Flag ensures data was fetched or locally compressed, catches default constructed FCompressedAnimSequence false-positive
-	return (bHasValidCompressedData || AnimSequence->GetOutermost()->HasAnyPackageFlags(PKG_Cooked)) && IsBoneDataValid(AnimSequence, bLogInformation) && IsCurveDataValid(AnimSequence, bLogInformation);
+	return bHasValidCompressedData && IsBoneDataValid(AnimSequence, bLogInformation) && IsCurveDataValid(AnimSequence, bLogInformation);
 #else
 	return true;
 #endif
