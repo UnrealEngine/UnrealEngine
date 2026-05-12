@@ -15,6 +15,15 @@ namespace PhysicsReplicationLODCVars
 	int32 OverrideEnabled = 0;
 	static FAutoConsoleVariableRef CVarOverrideEnabled(TEXT("p.ReplicationLOD.OverrideEnabled"), OverrideEnabled, TEXT("0 = Use Project Settings or API calls. 1 = Override to enabled. -1 = Override to disabled."));
 
+	int32 TransitionExtrapFrameMin = 3;
+	static FAutoConsoleVariableRef CVarTransitionExtrapFrameMin(TEXT("p.ReplicationLOD.TransitionExtrapFrameMin"), TransitionExtrapFrameMin, TEXT("Minimum number of frames closest to the latest received server state that always use Extrapolation (PI + extrapolated target) inside the transition zone."));
+
+	float TransitionExtrapFraction = 0.3f;
+	static FAutoConsoleVariableRef CVarTransitionExtrapFraction(TEXT("p.ReplicationLOD.TransitionExtrapFraction"), TransitionExtrapFraction, TEXT("Fraction (0.0 to 1.0) of per-particle forward-prediction frames handled by Extrapolation (PI + extrapolated target) inside the transition zone. Beyond this fraction, particles use ResimDecay (Resimulation + SimulationDecay). Set to 1.0 for pure Extrapolation or 0.0 with TransitionExtrapFrameMin=0 for pure ResimDecay."));
+
+	bool bTransitionModeDebugLog = false;
+	static FAutoConsoleVariableRef CVarTransitionModeDebugLog(TEXT("p.ReplicationLOD.TransitionMode.DebugLog"), bTransitionModeDebugLog, TEXT("When enabled, log per-particle LOD-transition decisions each regular frame and SimulationDecay during resim."));
+
 	float MinimumBaseDistance = -1.0f;
 	static FAutoConsoleVariableRef CVarMinimumBaseDistance(TEXT("p.ReplicationLOD.MinimumBaseDistance"), MinimumBaseDistance, TEXT("Override the minimum distance in the physics replication LODs Base Distance. Negative value disables the override and project settings will apply."));
 
@@ -151,32 +160,51 @@ bool FPhysicsReplicationLODAsync::IsEnabled() const
 
 void FPhysicsReplicationLODAsync::OnPostInitialize_Internal()
 {
-	Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
-	
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (RigidsSolver == nullptr)
+	{
+		return;
+	}
+
 	// Register this physics replication LOD in the solver
-	RigidsSolver.SetPhysicsReplicationLOD_Internal(this);
+	RigidsSolver->SetPhysicsReplicationLOD_Internal(this);
 }
 
 // ProcessInputs_Internal gets called before OnPreSimulate_Internal
 void FPhysicsReplicationLODAsync::ProcessInputs_Internal(int32 PhysicsStep)
 {
-	// Process incoming marshaled data from game thread
-	ConsumeAsyncInput();
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (RigidsSolver == nullptr)
+	{
+		return;
+	}
 
-	// Called here instead of in OnPreSimulate_Internal for execution order, since Physics Replication might query the LOD system inside its OnPreSimulate_Internal 
-	CacheParticlesInFocalIslands();
+	// Process incoming marshaled data from game thread; deduped against an early GetLODData_Internal call that already consumed for this step.
+	const int32 CurrentStep = RigidsSolver->GetCurrentFrame();
+	if (LastInputProcessStep != CurrentStep)
+	{
+		ConsumeAsyncInput();
+		LastInputProcessStep = CurrentStep;
+	}
+}
 
+void FPhysicsReplicationLODAsync::OnPostSolve_Internal()
+{
 	// Clear the cached LOD data for interacting particles without reallocating
 	CachedIslandLodData.Reset();
 }
 
 void FPhysicsReplicationLODAsync::CacheParticlesInFocalIslands()
 {
-	Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (RigidsSolver == nullptr)
+	{
+		return;
+	}
 
 	ParticlesInFocalIslands.Reset();
 
-	Chaos::Private::FPBDIslandManager& IslandManager = RigidsSolver.GetEvolution()->GetIslandManager();
+	Chaos::Private::FPBDIslandManager& IslandManager = RigidsSolver->GetEvolution()->GetIslandManager();
 	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
 
 	const int32 FocalParticlesIndexMax = FocalParticles.Num() - 1;
@@ -274,29 +302,31 @@ void FPhysicsReplicationLODAsync::RegisterFocalPoint_Internal(Chaos::FConstPhysi
 		return;
 	}
 
-	bool bIsRegistered = false;
-	for (int32 i = 0; i < FocalParticles.Num(); i++)
-	{
-		if (FocalParticles[i] == PhysicsObject)
-		{
-			bIsRegistered = true;
-			break;
-		}
-	}
-
-	if (!bIsRegistered)
-	{
-		FocalParticles.Add(PhysicsObject);
-	}
+	FocalParticles.AddUnique(PhysicsObject);
 }
 
 void FPhysicsReplicationLODAsync::UnregisterFocalPoint_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject)
 {
-	int32 NumRemoved = FocalParticles.Remove(PhysicsObject);
+	FocalParticles.Remove(PhysicsObject);
 }
 
 FPhysicsRepLodData* FPhysicsReplicationLODAsync::GetLODData_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject, const uint32 LODFlags)
 {
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (RigidsSolver == nullptr)
+	{
+		return nullptr;
+	}
+
+	const int32 CurrentStep = RigidsSolver->GetCurrentFrame();
+
+	// Pull marshaled input on demand if a consumer queries LOD before ProcessInputs_Internal runs this step
+	if (LastInputProcessStep != CurrentStep)
+	{
+		ConsumeAsyncInput();
+		LastInputProcessStep = CurrentStep;
+	}
+
 	if (!IsEnabled())
 	{
 		return nullptr;
@@ -304,8 +334,8 @@ FPhysicsRepLodData* FPhysicsReplicationLODAsync::GetLODData_Internal(Chaos::FCon
 
 	if (FocalParticles.Num() == 0)
 	{
-		// No focal particles, all objects use PredictiveInterpolation
-		LodData.Reset(); // Reset sets ReplicationMode = PredictiveInterpolation by default and AlignedFrame gets initialized to 0 which stops any forward prediction to be performed
+		// No focal particles registered, return DataAssigned + AlignedFrame=0 (default) which is only a valid return when there are no focal particles
+		LodData.Reset();
 		LodData.DataAssigned = true;
 		return &LodData;
 	}
@@ -317,13 +347,17 @@ FPhysicsRepLodData* FPhysicsReplicationLODAsync::GetLODData_Internal(Chaos::FCon
 		return nullptr;
 	}
 
-	// If PhysicsObject is a focal particle, early out
-	for (Chaos::FConstPhysicsObjectHandle FocalParticle : FocalParticles)
+	// If PhysicsObject is a focal particle itself, early out
+	if (FocalParticles.Contains(PhysicsObject))
 	{
-		if (PhysicsObject == FocalParticle)
-		{
-			return nullptr;
-		}
+		return nullptr;
+	}
+
+	// Rebuild the focal-island cache lazily on the first LOD query of the step (island indices are invalidated each step)
+	if (LastFocalCacheStep != CurrentStep)
+	{
+		CacheParticlesInFocalIslands();
+		LastFocalCacheStep = CurrentStep;
 	}
 
 	LodData.Reset();
@@ -332,12 +366,12 @@ FPhysicsRepLodData* FPhysicsReplicationLODAsync::GetLODData_Internal(Chaos::FCon
 	{
 		return &LodData;
 	}
-	
+
 	if (PerformDistanceLOD(*ParticleHandle, LODFlags))
 	{
 		return &LodData;
 	}
-	
+
 	return nullptr;
 }
 
@@ -351,11 +385,10 @@ bool FPhysicsReplicationLODAsync::PerformIslandLOD(const Chaos::FGeometryParticl
 	// Check if particle is in the same island as a focal particle
 	if (ParticlesInFocalIslands.Contains(ParticleHandle.GetHandleIdx()))
 	{
-		Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
+		Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
 
 		LodData.DataAssigned = true;
-		LodData.ReplicationMode = EPhysicsReplicationMode::Resimulation;
-		LodData.AlignedFrame = RigidsSolver.GetCurrentFrame();
+		LodData.AlignedFrame = RigidsSolver ? RigidsSolver->GetCurrentFrame() : 0;
 		LodData.AlignedTime = 0.0f;
 	}
 	return LodData.DataAssigned;
@@ -368,8 +401,12 @@ bool FPhysicsReplicationLODAsync::PerformDistanceLOD(const Chaos::FGeometryParti
 		return false;
 	}
 
-	Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
-	Chaos::Private::FPBDIslandManager& IslandManager = RigidsSolver.GetEvolution()->GetIslandManager();
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (RigidsSolver == nullptr)
+	{
+		return false;
+	}
+	Chaos::Private::FPBDIslandManager& IslandManager = RigidsSolver->GetEvolution()->GetIslandManager();
 
 	// Check if island already has cached LOD data, if so, early out and return that.
 	ParticleIslands.Reset();
@@ -457,12 +494,12 @@ bool FPhysicsReplicationLODAsync::PerformDistanceLOD(const Chaos::FGeometryParti
 		// Calculate recommended time and tick alignment from the current timeline
 		float TimeAlignment = FMath::Max((Distance - DistanceForFullPrediction), 0.0f) * TimeOverDistance;
 		TimeAlignment = (TimeAlignment * 0.001f); // Convert from ms to s
-		const float TickAlignment = TimeAlignment / RigidsSolver.GetAsyncDeltaTime();
+		const float TickAlignment = TimeAlignment / RigidsSolver->GetAsyncDeltaTime();
 		const int32 TickAlignmentDiscrete = FMath::Floor(TickAlignment);
 
 		// Update LodData and keep the highest LOD data
 		LodData.AlignedTime = FMath::Max(LodData.AlignedTime, TimeAlignment);
-		LodData.AlignedFrame = FMath::Max(LodData.AlignedFrame, RigidsSolver.GetCurrentFrame() - TickAlignmentDiscrete);
+		LodData.AlignedFrame = FMath::Max(LodData.AlignedFrame, RigidsSolver->GetCurrentFrame() - TickAlignmentDiscrete);
 		LodData.DataAssigned = true;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -481,7 +518,6 @@ bool FPhysicsReplicationLODAsync::PerformDistanceLOD(const Chaos::FGeometryParti
 
 		if (Distance <= DistanceForResimulationMode)
 		{
-			LodData.ReplicationMode = EPhysicsReplicationMode::Resimulation;
 			break; // Highest LOD reached, don't check further focal particles
 		}
 	}

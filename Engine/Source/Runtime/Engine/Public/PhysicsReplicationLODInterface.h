@@ -31,14 +31,12 @@ struct FPhysicsRepLodData
 	: DataAssigned(false)
 	, AlignedTime(0.0f)
 	, AlignedFrame(0)
-	, ReplicationMode(EPhysicsReplicationMode::PredictiveInterpolation)
 	, bKinematic(false)
 	{};
 
 	bool DataAssigned;
 	float AlignedTime;
 	int32 AlignedFrame;
-	EPhysicsReplicationMode ReplicationMode;
 	bool bKinematic;
 
 	void Reset()
@@ -46,7 +44,6 @@ struct FPhysicsRepLodData
 		DataAssigned = false;
 		AlignedTime = 0.0f;
 		AlignedFrame = 0;
-		ReplicationMode = EPhysicsReplicationMode::PredictiveInterpolation;
 		bKinematic = false;
 	}
 };

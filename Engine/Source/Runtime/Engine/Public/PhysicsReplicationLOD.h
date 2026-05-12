@@ -84,7 +84,7 @@ class FPhysicsReplicationLODAsync : public IPhysicsReplicationLODAsync
 	, public Chaos::TSimCallbackObject<
 	FPhysicsReplicationLODAsyncInput,
 	Chaos::FSimCallbackNoOutput,
-	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::Rewind | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
+	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::Rewind | Chaos::ESimCallbackOptions::PhysicsObjectUnregister | Chaos::ESimCallbackOptions::PostSolve>
 {
 friend FPhysicsReplicationLOD;
 
@@ -110,6 +110,7 @@ private: // TSimCallbackObject Functions
 	virtual void OnPostInitialize_Internal() override;
 	virtual void ProcessInputs_Internal(int32 PhysicsStep) override; // Called before OnPreSimulate_Internal()
 	virtual void OnPreSimulate_Internal() override;
+	virtual void OnPostSolve_Internal() override;
 	virtual void OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
 
 
@@ -144,6 +145,12 @@ private:
 
 	// LOD Data cached per island, valid for one physics frame
 	TMap<int32, FPhysicsRepLodData> CachedIslandLodData;
+
+	// Solver frame on which ConsumeAsyncInput was last performed, ensures we only process it once per frame.
+	int32 LastInputProcessStep = INDEX_NONE;
+
+	// Solver frame on which CacheParticlesInFocalIslands was last performed, ensures we only process it once per frame.
+	int32 LastFocalCacheStep = INDEX_NONE;
 
 	// Transient array to hold islands affected by LOD
 	TArray<const Chaos::Private::FPBDIsland*> ParticleIslands;

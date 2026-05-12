@@ -3024,7 +3024,7 @@ struct FAsyncNetworkPhysicsComponentOutput : public Chaos::FSimCallbackOutput
 class FAsyncNetworkPhysicsComponent : public Chaos::TSimCallbackObject<
 	FAsyncNetworkPhysicsComponentInput,
 	FAsyncNetworkPhysicsComponentOutput,
-	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::PostIntegrate | Chaos::ESimCallbackOptions::PostSolve | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
+	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::PostSolve | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
 	friend UNetworkPhysicsComponent;
 
@@ -3142,9 +3142,7 @@ private:
 	// Uninitialize, unbind delegates etc.
 	void OnUninitialize_Internal();
 
-	virtual void OnPreSimulate_Internal() override { }
-
-	virtual void OnPostIntegrate_Internal() override;
+	virtual void OnPreSimulate_Internal() override;
 
 	virtual void OnPostSolve_Internal() override;
 
@@ -3227,6 +3225,12 @@ private:
 	// Component settings
 	TWeakPtr<const FNetworkPhysicsSettingsData> SettingsComponent;
 	static const FNetworkPhysicsSettingsNetworkPhysicsComponent SettingsNetworkPhysicsComponent_Default;
+
+	// Simulation Decay Settings
+	TWeakPtr<FParticleSimDecaySettings> SimDecaySettings = nullptr;
+
+	// PhysicsObject handle used when SimDecaySettings was registered with FPhysicsReplicationAsync. Kept separate from the live PhysicsObject so cleanup always targets the originally-registered entry, even if the live handle has since changed.
+	Chaos::FConstPhysicsObjectHandle SimDecayRegisteredHandle = nullptr;
 
 	// Actor component that will be used to fill the histories
 	TWeakObjectPtr<UActorComponent> ActorComponent;
