@@ -1459,7 +1459,20 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures
 {
-	return UIRectEdgeAll;
+	// Default to all edges
+	// From IOSRuntimeSettings.h: (EIOSScreenEdge::Top | EIOSScreenEdge::Left | EIOSScreenEdge::Bottom | EIOSScreenEdge::Right)
+	int32 EdgeMask = 0xF;
+	if (!GConfig->GetInt(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("ScreenEdgesDeferredGestures"), EdgeMask, GEngineIni))
+	{
+		UE_LOGF(LogIOS, Log, "MISSING SCREENEDGE VALUE");
+	}
+
+	UIRectEdge Result = UIRectEdgeNone;
+	if (EdgeMask & (1 << 0)) Result |= UIRectEdgeTop;
+	if (EdgeMask & (1 << 1)) Result |= UIRectEdgeLeft;
+	if (EdgeMask & (1 << 2)) Result |= UIRectEdgeBottom;
+	if (EdgeMask & (1 << 3)) Result |= UIRectEdgeRight;
+	return Result;
 }
 
 - (void)viewWillTransitionToSize : (CGSize)size withTransitionCoordinator : (id<UIViewControllerTransitionCoordinator>)coordinator
