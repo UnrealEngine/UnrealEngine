@@ -21,7 +21,21 @@ namespace UE::PoseSearch
 {
 
 // usually used as set of asset to consider during a search of a database 
-typedef TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<8, TMemStackSetAllocator<>>> FStackAssetSet;
+struct FStackAssetSet : public TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<8, TMemStackSetAllocator<>>>
+{
+	bool ContainsAnyOf(TConstArrayView<const UObject*> Objects) const
+	{
+		for (const UObject* Object : Objects)
+		{
+			if (Contains(Object))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+};
+
 // Experimental, this feature might be removed without warning, not for production use
 // usually used as set of asset indexes to consider (per database)
 // Experimental, this feature might be removed without warning, not for production use

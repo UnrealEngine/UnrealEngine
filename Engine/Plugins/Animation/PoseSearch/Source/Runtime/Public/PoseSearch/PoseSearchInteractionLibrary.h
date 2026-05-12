@@ -8,6 +8,36 @@
 
 #define UE_API POSESEARCH_API
 
+// roles an AnimContext (currently only AnimInstance(s) are supported) can take during a MotionMatchMulti search
+USTRUCT(Experimental, BlueprintType, Category = "Animation|Pose Search")
+struct FPoseSearchAnimContextRoles
+{
+	GENERATED_BODY()
+
+	// @todo: add UAF support, since we currently allow AnimContext of type UAnimInstance
+	// @todo: add a UPROPERTY filter to select only UAnimInstance or UUAFComponent
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	TObjectPtr<UObject> AnimContext = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	TArray<FName> Roles;
+};
+
+// single query for a MotionMatchMulti search.
+// Database should contain UMultiAnimAsset(s) (for example UPoseSearchInteractionAsset(s))
+// AnimContextsRoles lists all the AnimContext that could partecipate in interactions and the roles they're willing to take (possible roles are defined in Database->Schema->Skeletons[i].Role)
+USTRUCT(Experimental, BlueprintType, Category = "Animation|Pose Search")
+struct FPoseSearchMotionMatchMultiQuery
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	TObjectPtr<const UPoseSearchDatabase> Database = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	TArray<FPoseSearchAnimContextRoles> AnimContextsRoles;
+};
+
 // Experimental, this feature might be removed without warning, not for production use
 UCLASS(MinimalAPI, Experimental)
 class UPoseSearchInteractionLibrary : public UBlueprintFunctionLibrary
@@ -59,6 +89,17 @@ public:
 
 	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static UE_API void GetMotionMatchInteractionConstraint(const UObject* AnimContext, FName SocketName, float& OutDesiredReach, FTransform& OutTransform, bool& IsValid, bool bCompareOwningActors = true);
+
+	// function performing all the possible MotionMatching searches between the AnimContexts (eg AnimInstance(s)) defined in MotionMatchMultiQueries and 
+	// compiled from the valid combination of the AnimContexts allowed Roles.
+	// Results will output the best mathing options for all those AnimContexts willing to partecipate in interactions.
+	// Users can iterate over Results, and assign the Results[i].SelectedAnim playback to the corresponding GetActor(Results[i])
+	UFUNCTION(Experimental, BlueprintCallable, Category = "Animation|Pose Search", meta = (AdvancedDisplay = "ContinuingProperties, Future, EventToSearch"))
+	static UE_API void MotionMatchMulti(
+		TArray<FPoseSearchMotionMatchMultiQuery> MotionMatchMultiQueries,
+		const FName PoseHistoryName, 
+		const FPoseSearchContinuingProperties ContinuingProperties,
+		TArray<FPoseSearchBlueprintResult>& Results);
 };
 
 #undef UE_API

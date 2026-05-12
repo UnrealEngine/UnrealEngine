@@ -209,7 +209,7 @@ public:
 	* @param SelectedAnimation				Output selected animation from the Database asset
 	* @param Result							Output FPoseSearchBlueprintResult with the search result
 	*/
-	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe, Keywords = "PoseMatch"))
+	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe, AdvancedDisplay = "ContinuingProperties, Future", Keywords = "PoseMatch"))
 	static UE_API void MotionMatch(
 		UAnimInstance* AnimInstance,
 		TArray<UObject*> AssetsToSearch,
@@ -228,7 +228,7 @@ public:
 		const FPoseSearchFutureProperties& Future,
 		const FPoseSearchEvent& EventToSearch);
 
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use")
 	static UE_API void MotionMatch(
 		const TArrayView<const UObject*> AnimContexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
@@ -239,7 +239,7 @@ public:
 		const FPoseSearchEvent& EventToSearch,
 		UE::PoseSearch::FSearchResults& SearchResults);
 
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use")
 	static UE_API void MotionMatch(
 		const TArrayView<FChooserEvaluationContext> Contexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
@@ -250,7 +250,7 @@ public:
 		const FPoseSearchEvent& EventToSearch,
 		UE::PoseSearch::FSearchResults& SearchResults);
 			
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use")
 	static UE_API void MotionMatch(
 		const TArrayView<FChooserEvaluationContext> Contexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
@@ -261,7 +261,7 @@ public:
 		const FPoseSearchEvent& EventToSearch,
 		UE::PoseSearch::FSearchResults& SearchResults);
 
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use")
 	static UE_API void MotionMatch(
 		const TArrayView<const UObject*> AnimContexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
@@ -272,7 +272,7 @@ public:
 		const FPoseSearchEvent& EventToSearch,
 		UE::PoseSearch::FSearchResults& SearchResults);
 
-	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use")
 	static UE_API void MotionMatch(
 		UE::PoseSearch::FSearchContext& SearchContext,
 		const TArrayView<const UObject*> AssetsToSearch,
@@ -283,18 +283,23 @@ public:
 		const FName PoseHistoryName,
 		const UAnimInstance* AnimInstance);
 
-	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use.")
-	UFUNCTION(BlueprintCallable, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
+	UFUNCTION(Experimental, BlueprintCallable, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static UE_API void OverridePoseHistoryFromOwningMesh(UAnimInstance* AnimInstance, const FName PoseHistoryName);
 
-	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
+	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static UE_API void IsAnimationAssetLooping(const UObject* Asset, bool& bIsAssetLooping);
 
-	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
+	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static UE_API void GetDatabaseTags(const UPoseSearchDatabase* Database, TArray<FName>& Tags);
 
-	UFUNCTION(BlueprintCallable, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
+	UFUNCTION(Experimental, BlueprintCallable, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static UE_API void ClearPoseSearchDatabasesManagement();
+
+	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
+	static UE_API const AActor* GetActor(const FPoseSearchBlueprintResult& Result);
+	
+	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
+	static UE_API const AActor* GetActorForRole(const FPoseSearchBlueprintResult& Result, const FName& Role);
 };
 
 #undef UE_API
