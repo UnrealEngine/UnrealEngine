@@ -245,11 +245,10 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 		}
 	}
 
-	const UPVBaseSettings* InspectionSettings = GetNodeSettings(GetNodeBeingInspected());
 	const IPVRenderSettings* IRenderSettings = GetRenderSettings(GetNodeBeingInspected());
 
-	bool bInspectionLocked = InspectionSettings && InspectionSettings->bLockInspection;
-	
+	const bool bInspectionLocked = IRenderSettings && IRenderSettings->IsInspectionLocked();
+
 	if (!IRenderSettings || !bInspectionLocked)
 	{
 		ChangeNodeInspection(GetFirstSelectedEdNode());
@@ -544,18 +543,18 @@ void FPVEditor::ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)
 
 void FPVEditor::OnLockNodeSelection()
 {
-	if (UPVBaseSettings* NodeBeingInspectedSettings = GetNodeSettings(GetNodeBeingInspected()))
+	if (IPVRenderSettings* NodeBeingInspectedRenderSettings = GetRenderSettings(GetNodeBeingInspected()))
 	{
-		NodeBeingInspectedSettings->bLockInspection = !NodeBeingInspectedSettings->bLockInspection;
+		NodeBeingInspectedRenderSettings->SetInspectionLocked(!NodeBeingInspectedRenderSettings->IsInspectionLocked());
 	}
 
 	if (UPCGEditorGraphNodeBase* const SelectedNode = GetFirstSelectedEdNode())
 	{
-		if (UPVBaseSettings* SelectedNodeSettings = GetNodeSettings(SelectedNode->GetPCGNode()))
+		if (IPVRenderSettings* SelectedNodeRenderSettings = GetRenderSettings(SelectedNode->GetPCGNode()))
 		{
 			if (NodeBeingInspected != SelectedNode)
 			{
-				SelectedNodeSettings->bLockInspection = true;
+				SelectedNodeRenderSettings->SetInspectionLocked(true);
 				ChangeNodeInspection(SelectedNode);
 			}
 		}
@@ -722,10 +721,10 @@ void FPVEditor::UpdateStats()
 	EditorViewport->PopulateStatsOverlayText(OverlayStats);
 
 	const TObjectPtr<UPCGNode> InspectedNode = GetNodeBeingInspected();
-	if (const UPVBaseSettings* NodeBeingInspectedSettings = GetNodeSettings(InspectedNode))
+	if (const IPVRenderSettings* NodeBeingInspectedRenderSettings = GetRenderSettings(InspectedNode))
 	{
 		EditorViewport->SetOverlayText(
-			NodeBeingInspectedSettings->bLockInspection
+			NodeBeingInspectedRenderSettings->IsInspectionLocked()
 			? InspectedNode->GetNodeTitle(EPCGNodeTitleType::FullTitle)
 			: FText::GetEmpty()
 		);

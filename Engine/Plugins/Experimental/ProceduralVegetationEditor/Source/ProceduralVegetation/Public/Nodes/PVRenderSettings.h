@@ -35,5 +35,8 @@ public:
 	virtual bool IsDebug() const = 0;
 	virtual bool IsCollectionRenderingEnabled() const = 0;
 	virtual bool IsVisualizationCollectionsRenderingEnabled() const = 0;
+
+	virtual bool IsInspectionLocked() const { return false; }
+	virtual void SetInspectionLocked(bool bInLocked) {}
 #endif
 };
