@@ -629,4 +629,25 @@ void UCineAssemblyFactory::DuplicateAssociatedAssets(UCineAssembly* DuplicatedAs
 	}
 }
 
+void UCineAssemblyFactory::PopulateLinkedMetadataRecursive(UCineAssembly* Assembly)
+{
+	if (!Assembly)
+	{
+		return;
+	}
+
+	UE::CineAssemblyTools::Private::PopulateLinkedMetadata(Assembly);
+
+	for (UMovieSceneSubSection* SubSection : Assembly->SubAssemblies)
+	{
+		UCineAssembly* SubAssembly = SubSection ? Cast<UCineAssembly>(SubSection->GetSequence()) : nullptr;
+
+		// Only recurse into SubAssemblies that this Assembly actually owns
+		if (SubAssembly && SubAssembly->ParentAssembly.ResolveObject() == Assembly)
+		{
+			PopulateLinkedMetadataRecursive(SubAssembly);
+		}
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
