@@ -822,6 +822,15 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 				}
 			}
 			
+			// Add to pending completion
+			for(FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
+			{
+				CmdBuffersPendingCompletion.Add(CommandBuffer);
+			}
+
+			// Resolve breadcrumb timestamps into the event stream before signalling sync points.
+			ProcessPendingCommandBuffers();
+
 			// Signal the CPU events of all sync points associated with this batch.
 			for (FMetalSyncPointRef& SyncPoint : Payload->SyncPointsToSignal)
 			{
@@ -830,14 +839,6 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 					SyncPoint->GraphEvent->DispatchSubsequents();
 				}
 			}
-
-			// We're done with this payload now.
-			for(FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
-			{	
-				CmdBuffersPendingCompletion.Add(CommandBuffer);
-			}
-			
-			ProcessPendingCommandBuffers();
 			
 			// At this point, the current command list has completed on the GPU.
 			CurrentQueue.PendingInterrupt.Pop();
