@@ -20,6 +20,8 @@
 
 #include "LiveLinkFaceDevice.generated.h"
 
+class URtspMediaSource;
+
 
 UCLASS(BlueprintType)
 class CPSLIVELINKDEVICE_API ULiveLinkFaceDeviceSettings : public ULiveLinkDeviceSettings
@@ -88,6 +90,9 @@ protected:
 	virtual bool Connect_Implementation() override;
 	virtual bool Disconnect_Implementation() override;
 	//~ End ILiveLinkDeviceCapability_Connection interface
+
+	/** Override to configure device-specific properties on the RTSP media source (e.g. Path). Called during source creation. */
+	virtual void ConfigureMediaSource(URtspMediaSource* InMediaSource) {}
 
 private:
 	//~ Begin ILiveLinkDeviceCapability_Recording interface
