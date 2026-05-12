@@ -276,10 +276,14 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 			const uint32 NumNativeInstancesAligned = FMath::DivideAndRoundUp(FMath::Max(NumNativeInstances, 1U), AllocationGranularity) * AllocationGranularity;
 
+			// Allocate RHI object if current one is too small or significantly larger than what we need.
+			if(LayerView.RayTracingSceneRHI == nullptr
+				|| NumNativeInstancesAligned > LayerView.RayTracingSceneRHI->GetInitializer().MaxNumInstances
+				|| NumNativeInstancesAligned < LayerView.RayTracingSceneRHI->GetInitializer().MaxNumInstances / 2)
 			{
 				FRayTracingSceneInitializer Initializer;
 				Initializer.DebugName = Layer.Name; // TODO: also include ViewIndex in the name
-				Initializer.MaxNumInstances = NumNativeInstances;
+				Initializer.MaxNumInstances = NumNativeInstancesAligned;
 				Initializer.BuildFlags = BuildFlags;
 				LayerView.RayTracingSceneRHI = RHICreateRayTracingScene(MoveTemp(Initializer));
 			}
@@ -1209,7 +1213,6 @@ void FRayTracingScene::Reset()
 
 			LayerView.InstanceBufferBuilder = {};
 
-			LayerView.RayTracingSceneRHI = nullptr;
 			LayerView.RayTracingSceneBufferRDG = nullptr;
 			LayerView.RayTracingSceneBufferSRV = nullptr;
 
@@ -1252,6 +1255,7 @@ void FRayTracingScene::EndFrame()
 			for (int32 ViewIndex = 0; ViewIndex < Layer.Views.Num(); ++ViewIndex)
 			{
 				FLayerView& LayerView = Layer.Views[ViewIndex];
+				LayerView.RayTracingSceneRHI = nullptr;
 				LayerView.RayTracingScenePooledBuffer = nullptr;
 			}
 		}
