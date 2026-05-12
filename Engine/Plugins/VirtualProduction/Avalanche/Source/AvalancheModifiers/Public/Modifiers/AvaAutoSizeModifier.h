@@ -89,6 +89,8 @@ protected:
 	virtual bool IsModifierDirtyable() const override;
 	virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
 	virtual void OnModifiedActorTransformed() override;
+	virtual void SavePreState() override;
+	virtual void RestorePreState() override;
 	virtual void OnModifierAdded(EActorModifierCoreEnableReason InReason) override;
 	virtual void OnModifierEnabled(EActorModifierCoreEnableReason InReason) override;
 	virtual void OnModifierDisabled(EActorModifierCoreDisableReason InReason) override;

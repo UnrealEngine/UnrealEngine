@@ -427,11 +427,11 @@ void UAvaShapeDynamicMeshBase::PostUpdateMesh()
 			MeshComponent->SetMaterial(MeshIndex, MeshMaterial);
 		}
 
+		// No need to call MeshComponent->NotifyMeshModified(), as this is called by the delegate too (see UDynamicMeshComponent::UDynamicMeshComponent)
 		if (UDynamicMesh* Mesh = MeshComponent->GetDynamicMesh())
 		{
 			Mesh->OnMeshChanged().Broadcast(Mesh, FDynamicMeshChangeInfo());
 		}
-		MeshComponent->NotifyMeshModified();
 
 		MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
 		OnMeshUpdateFinished();
