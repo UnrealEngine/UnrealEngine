@@ -2827,11 +2827,17 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				// Only needed if not using the os window border as this is determined automatically
 				if( !CurrentNativeEventWindow->GetDefinition().HasOSWindowBorder )
 				{
-					RECT rcWindow;
-					GetWindowRect(hwnd, &rcWindow);
+					// Use the client area origin rather than the window rect origin so that
+					// LocalMouseX/Y aligns with the coordinate system Slate uses for ScreenPosition
+					// (set from WM_MOVE, which reports the client area top-left).
+					// For non-maximized borderless windows the two are identical, but when maximized
+					// WM_NCCALCSIZE inserts the client rect inward by the resize-border bleed amount,
+					// so GetWindowRect().top != client origin, causing an 8-px hit-test offset.
+					POINT ClientOrigin = { 0, 0 };
+					::ClientToScreen(hwnd, &ClientOrigin);
 
-					const int32 LocalMouseX = (int)(short)(LOWORD(lParam)) - rcWindow.left;
-					const int32 LocalMouseY = (int)(short)(HIWORD(lParam)) - rcWindow.top;
+					const int32 LocalMouseX = (int)(short)(LOWORD(lParam)) - ClientOrigin.x;
+					const int32 LocalMouseY = (int)(short)(HIWORD(lParam)) - ClientOrigin.y;
 					if ( CurrentNativeEventWindow->IsRegularWindow() )
 					{
 						EWindowZone::Type Zone;
