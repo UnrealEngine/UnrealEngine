@@ -253,8 +253,8 @@ void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool 
 	}
 	else
 	{
-		// Update measurements
-		UpdateMeasurements();
+		// Skip Min/Max range refresh on live update
+		UpdateMeasurements(/*bUpdateRanges=*/false);
 	}
 }
 
@@ -362,16 +362,23 @@ void UMetaHumanCharacterParametricBodyProperties::OnBodyStateChanged()
 	}
 }
 
-void UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements()
+void UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements(bool bUpdateRanges)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements");
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter);
 
-	TArray<FMetaHumanCharacterBodyConstraint> BodyConstraints = BodyState->GetBodyConstraints(bScaleRangesByHeight);
-	int32 NumConstraints = BodyConstraints.Num();
+	TArray<FMetaHumanCharacterBodyConstraint> BodyConstraints;
+	int32 NumConstraints = BodyConstraintItems.Num();
+	if (bUpdateRanges)
+	{
+		BodyConstraints = BodyState->GetBodyConstraints(bScaleRangesByHeight);
+		NumConstraints = BodyConstraints.Num();
+	}
 	ActiveContours.Init({}, NumConstraints);
+
 	for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ConstraintIndex++)
 	{
 		// Update measurements
@@ -383,21 +390,23 @@ void UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements()
 			ActiveContours.Add(BodyState->GetContourVertices(ConstraintIndex));
 		}
 
-		//update min max
-		float MinMeasurement = BodyConstraints[ConstraintIndex].MinMeasurement;
-		float MaxMeasurement = BodyConstraints[ConstraintIndex].MaxMeasurement;
-		if (bUnlockBodyRanges)
+		if (bUpdateRanges)
 		{
-			const float Center = (MinMeasurement + MaxMeasurement) * .5f;
-			const float HalfRange = (MaxMeasurement - MinMeasurement) * .5f;
-			const float NewHalfRange = HalfRange * ParametersRangeMultiplier;
+			float MinMeasurement = BodyConstraints[ConstraintIndex].MinMeasurement;
+			float MaxMeasurement = BodyConstraints[ConstraintIndex].MaxMeasurement;
+			if (bUnlockBodyRanges)
+			{
+				const float Center = (MinMeasurement + MaxMeasurement) * .5f;
+				const float HalfRange = (MaxMeasurement - MinMeasurement) * .5f;
+				const float NewHalfRange = HalfRange * ParametersRangeMultiplier;
 
-			MinMeasurement = Center - NewHalfRange;
-			MaxMeasurement = Center + NewHalfRange;
+				MinMeasurement = Center - NewHalfRange;
+				MaxMeasurement = Center + NewHalfRange;
+			}
+
+			BodyConstraintItems[ConstraintIndex]->MinMeasurement = MinMeasurement;
+			BodyConstraintItems[ConstraintIndex]->MaxMeasurement = MaxMeasurement;
 		}
-
-		BodyConstraintItems[ConstraintIndex]->MinMeasurement = MinMeasurement;
-		BodyConstraintItems[ConstraintIndex]->MaxMeasurement = MaxMeasurement;
 	}
 }
 
