@@ -48,7 +48,7 @@ FString FHairGroupsCardsSourceDescription::GetMeshKey() const
 		FStaticMeshSourceModel& SourceModel = Mesh->GetSourceModel(0);
 		if (SourceModel.GetMeshDescriptionBulkData())
 		{
-			return SourceModel.GetMeshDescriptionBulkData()->GetIdString();
+			return SourceModel.GetMeshDescriptionBulkData()->GetUnversionedIdString();
 		}
 	}
 #endif
