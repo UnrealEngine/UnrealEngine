@@ -71,6 +71,11 @@ namespace UE::Editor::DataStorage::ActorFolders
 	// Select InFolder in the level editor's actor selection set (if the TEDS row is available).
 	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
 	UE_API void SelectFolder(ICoreProvider* Storage, const FFolder& InFolder);
+	
+	// Helper to get the mapping domain and key for the first viable parent for an actor in the editor
+	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
+	UE_API bool GetEditorParentForActor(const AActor* InActor, FName& OutParentMappingDomain, FMapKey& OutParentMappingKey);
+
 }
 
 #undef UE_API
