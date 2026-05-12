@@ -24,6 +24,7 @@ class SScrollBar;
 namespace UE::Insights::TimingProfiler
 {
 
+class FUserAnnotationStore;
 class STimingView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -283,6 +284,21 @@ protected:
 	FDelegateHandle OnTrackVisibilityChangedHandle;
 	FDelegateHandle OnTrackAddedHandle;
 	FDelegateHandle OnTrackRemovedHandle;
+
+	//////////////////////////////////////////////////
+	// User Annotations
+
+	/** Weak reference to the user annotation store, for drawing indicators. */
+	TWeakPtr<FUserAnnotationStore> AnnotationStoreWeak;
+
+	/** Handle for the annotations-extender "store available" subscription. Unsubscribed in the
+	 *  destructor so we don't fire into a dead widget if the module outlives the tab. */
+	FDelegateHandle OnAnnotationStoreChangedHandle;
+
+	/** Refreshes AnnotationStoreWeak from the current session's store. Invoked on subscribe
+	 *  (catches the already-active session) and on the extender's broadcast (catches later
+	 *  session begin or store-sharing swaps). */
+	void RefreshAnnotationStore();
 
 	// Debug stats
 	int32 NumUpdatedFrames = 0;

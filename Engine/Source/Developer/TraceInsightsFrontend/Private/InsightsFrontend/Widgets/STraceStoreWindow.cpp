@@ -1368,6 +1368,16 @@ bool STraceStoreWindow::DeleteTrace(const TSharedPtr<FTraceViewModel>& TraceToDe
 		}
 	}
 
+	// Also delete the metadata ini file (<trace>.utrace.ini) if present.
+	const FString SidecarFile = TraceFile + TEXT(".ini");
+	if (FPaths::FileExists(SidecarFile))
+	{
+		if (IFileManager::Get().Delete(*SidecarFile))
+		{
+			UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Deleted sidecar ini file (\"%ls\").", *SidecarFile);
+		}
+	}
+
 	return true;
 }
 

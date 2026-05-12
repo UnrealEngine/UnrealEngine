@@ -347,6 +347,25 @@ void STraceListRow::Rename(FTraceViewModel& Trace, const FText& InText)
 		}
 	}
 
+	// Also rename the metadata ini file (<trace>.utrace.ini) if present.
+	// Use Replace=false so a pre-existing sidecar at the destination (from an aborted
+	// earlier rename or stale orphan) is not silently overwritten — warn instead.
+	const FString SidecarFile = TraceFile + TEXT(".ini");
+	if (FPaths::FileExists(SidecarFile))
+	{
+		const FString NewSidecarFile = NewTraceFile + TEXT(".ini");
+		if (FPaths::FileExists(NewSidecarFile))
+		{
+			UE_LOGF(LogInsightsFrontend, Warning,
+				"[TraceStore] Sidecar ini file already exists at destination, keeping both: \"%ls\" (old) and \"%ls\" (existing).",
+				*SidecarFile, *NewSidecarFile);
+		}
+		else if (IFileManager::Get().Move(*NewSidecarFile, *SidecarFile, /*Replace*/ false))
+		{
+			UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Renamed sidecar ini file (\"%ls\").", *NewSidecarFile);
+		}
+	}
+
 	FText Message = FText::Format(LOCTEXT("RenameSuccessFmt", "Renamed \"{0}\" to \"{1}\"."), FText::FromString(TraceName), FText::FromString(NewTraceName));
 	TraceStoreWindow->ShowSuccessMessage(Message);
 

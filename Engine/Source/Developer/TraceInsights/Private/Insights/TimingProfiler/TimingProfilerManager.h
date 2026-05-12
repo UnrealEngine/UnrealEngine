@@ -37,6 +37,7 @@ namespace UE::Insights::TimingProfiler
 
 class FTimerNode;
 class FTimerButterflyAggregator;
+class FUserAnnotationsTimingViewExtender;
 class STimingProfilerWindow;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -150,6 +151,11 @@ public:
 	void SetModulesViewVisible(const bool bIsVisible) { bIsModulesViewVisible = bIsVisible; }
 	void ShowHideModulesView(const bool bIsVisible);
 
+	/** @return true, if the User Annotations view is visible */
+	const bool IsUserAnnotationsViewVisible() const { return bIsUserAnnotationsViewVisible; }
+	void SetUserAnnotationsViewVisible(const bool bIsVisible) { bIsUserAnnotationsViewVisible = bIsVisible; }
+	void ShowHideUserAnnotationsView(const bool bIsVisible);
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void ActivateMajorTab();
@@ -187,6 +193,10 @@ public:
 	uint32 GetEventDepthLimitMax() const { return EventDepthLimitMax; }
 	uint32 GetEventDepthLimit() const { return EventDepthLimitMax; } // for backward compatibility
 	void SetEventDepthLimitMax(uint32 InEventDepthLimit);
+
+	/** Cached accessor for the annotations extender. Lookup happens once; pointer is stable
+	 *  for process lifetime (same assumption as STimingView::CachedAnnotationExtender). */
+	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender* GetUserAnnotationsExtender();
 
 private:
 	/** Binds our UI commands to delegates. */
@@ -266,6 +276,11 @@ private:
 	/** If the Modules View is visible or hidden. */
 	bool bIsModulesViewVisible = false;
 
+	/** If the User Annotations View is visible or hidden. */
+	bool bIsUserAnnotationsViewVisible = false;
+
+	//////////////////////////////////////////////////
+
 	double SelectionStartTime = 0.0;
 	double SelectionEndTime = 0.0;
 
@@ -283,6 +298,9 @@ private:
 	ETimingEventsColoringMode ColoringMode = ETimingEventsColoringMode::ByTimerName;
 	uint32 EventDepthLimitMin = 0;
 	uint32 EventDepthLimitMax = UnlimitedEventDepth;
+
+	/** Cached process-lifetime extender pointer. See GetUserAnnotationsExtender(). */
+	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender* CachedUserAnnotationsExtender = nullptr;
 
 	/** A shared pointer to the global instance of the Timing Profiler manager. */
 	static TSharedPtr<FTimingProfilerManager> Instance;

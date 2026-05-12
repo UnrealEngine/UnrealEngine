@@ -60,6 +60,7 @@ struct FTimingProfilerTabs
 	static UE_API const FName StatsCountersID;
 	static UE_API const FName LogViewID;
 	static UE_API const FName ModulesViewID;
+	static UE_API const FName UserAnnotationsID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -72,6 +73,7 @@ struct FMemoryProfilerTabs
 	static UE_API const FName MemTagTreeViewID;
 	static UE_API const FName MemAllocTableTreeViewID; // base id
 	static UE_API const FName ModulesViewID;
+	static UE_API const FName UserAnnotationsID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -85,6 +87,7 @@ struct FLoadingProfilerTabs
 	static UE_API const FName PackageDetailsTreeViewID;
 	static UE_API const FName ExportDetailsTreeViewID;
 	static UE_API const FName RequestsTreeViewID;
+	static UE_API const FName UserAnnotationsID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

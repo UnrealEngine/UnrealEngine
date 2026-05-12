@@ -24,6 +24,7 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/CpuTimingTrack.h"
+#include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
 #include "Insights/ViewModels/ThreadTrackEvent.h"
 #include "Insights/ViewModels/TimingEvent.h"
@@ -1153,6 +1154,15 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 				if (Session.IsValid())
 				{
 					PostInitTooltip(InOutTooltip, TooltipEvent, *Session.Get(), TimerName);
+				}
+
+				// Append user-annotation info if the hovered event has a matching event-anchored annotation.
+				if (FUserAnnotationsTimingViewExtender* AnnotationExt =
+						FTimingProfilerManager::Get()->GetUserAnnotationsExtender())
+				{
+					const FString AnnotationTimerName = (Timer && Timer->Name) ? FString(Timer->Name) : FString();
+					AnnotationExt->AppendEventAnnotationsToTooltip(InOutTooltip, GetName(), AnnotationTimerName,
+						TooltipEvent.GetStartTime(), TooltipEvent.GetEndTime());
 				}
 			}
 		); // ReadTimers

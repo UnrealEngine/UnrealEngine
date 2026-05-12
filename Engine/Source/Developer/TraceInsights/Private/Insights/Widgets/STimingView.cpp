@@ -18,6 +18,7 @@
 #include "Layout/WidgetPath.h"
 #include "Logging/MessageLog.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "Rendering/DrawElements.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
@@ -75,6 +76,8 @@
 #include "Insights/TimingProfiler/Tracks/RegionsTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/TimeRulerTrack.h"
+#include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
+#include "Insights/TraceInsightsModule.h"
 #include "Insights/TimingProfiler/ViewModels/FileActivitySharedState.h"
 #include "Insights/TimingProfiler/ViewModels/FrameTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
@@ -86,6 +89,8 @@
 #include "Insights/TimingProfiler/Widgets/SStatsView.h"
 #include "Insights/TimingProfiler/Widgets/STimersView.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
+#include "Insights/TimingProfiler/Models/UserAnnotation.h"
+#include "Insights/TimingProfiler/Models/UserAnnotationStore.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/ViewModels/BaseTimingTrack.h"
 #include "Insights/ViewModels/DrawHelpers.h"
@@ -2705,6 +2710,16 @@ FReply STimingView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 					Time = MarkersTrack->Snap(Time, SnapTolerance);
 				}
 
+				// Snap to user annotations.
+				{
+					FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+					if (AnnotationExt)
+					{
+						const double SnapTolerance = 5.0 / Viewport.GetScaleX();
+						Time = AnnotationExt->Snap(*this, Time, SnapTolerance);
+					}
+				}
+
 				TSharedRef<FTimeMarker> ScrubbingTimeMarker = TimeRulerTrack->GetScrubbingTimeMarker();
 				ScrubbingTimeMarker->SetTime(Time);
 				RaiseTimeMarkerChanging(ScrubbingTimeMarker);
@@ -3517,6 +3532,44 @@ void STimingView::BindCommands()
 		Commands.TrimAndSaveAs,
 		FExecuteAction::CreateSP(this, &STimingView::TrimAndSaveAs_Execute),
 		FCanExecuteAction::CreateSP(this, &STimingView::TrimAndSaveAs_CanExecute));
+
+	// User Annotation shortcuts
+	CommandList->MapAction(
+		Commands.AddPointAnnotation,
+		FExecuteAction::CreateSP(this, &STimingView::AddPointAnnotation_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::AddPointAnnotation_CanExecute));
+
+	CommandList->MapAction(
+		Commands.AddRangeAnnotation,
+		FExecuteAction::CreateSP(this, &STimingView::AddRangeAnnotation_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::AddRangeAnnotation_CanExecute));
+
+	CommandList->MapAction(
+		Commands.AddEventAnnotation,
+		FExecuteAction::CreateSP(this, &STimingView::AddEventAnnotation_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::AddEventAnnotation_CanExecute));
+
+	CommandList->MapAction(
+		Commands.ToggleAllAnnotationVisibility,
+		FExecuteAction::CreateSP(this, &STimingView::ToggleAllAnnotationVisibility_Execute),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &STimingView::ToggleAllAnnotationVisibility_IsChecked));
+
+	CommandList->MapAction(
+		Commands.NextAnnotation,
+		FExecuteAction::CreateSP(this, &STimingView::NextAnnotation_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::HasAnyAnnotations));
+
+	CommandList->MapAction(
+		Commands.PrevAnnotation,
+		FExecuteAction::CreateSP(this, &STimingView::PrevAnnotation_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::HasAnyAnnotations));
+
+	CommandList->MapAction(
+		Commands.ToggleFloatingAnnotations,
+		FExecuteAction::CreateSP(this, &STimingView::ToggleFloatingAnnotations_Execute),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &STimingView::ToggleFloatingAnnotations_IsChecked));
 
 	FrameSharedState->BindCommands();
 	ThreadTimingSharedState->BindCommands();
@@ -6642,6 +6695,219 @@ TSharedPtr<SLogView> STimingView::GetLogView() const
 		}
 	}
 	return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// User Annotation shortcut handlers
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FUserAnnotationsTimingViewExtender* STimingView::FindAnnotationExtender() const
+{
+	// Cache the result — module is process-lifetime and the extender lives as a member of the
+	// module, so the pointer is stable. Hot path (CanExecute predicates fire many times per frame).
+	if (CachedAnnotationExtender)
+	{
+		return CachedAnnotationExtender;
+	}
+	FTraceInsightsModule* Module = static_cast<FTraceInsightsModule*>(
+		FModuleManager::GetModulePtr<IUnrealInsightsModule>("TraceInsights"));
+	if (Module)
+	{
+		CachedAnnotationExtender = &Module->GetUserAnnotationsExtender();
+	}
+	return CachedAnnotationExtender;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::AddPointAnnotation_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (!AnnotationExt)
+	{
+		return;
+	}
+
+	TSharedPtr<FUserAnnotationStore> Store = AnnotationExt->GetAnnotationStoreForCurrentSession();
+	if (!Store.IsValid())
+	{
+		return;
+	}
+
+	const double Time = Viewport.SlateUnitsToTime(static_cast<float>(MousePosition.X));
+	FUserAnnotationsTimingViewExtender::FAnnotationContext Ctx =
+		FUserAnnotationsTimingViewExtender::BuildPointContext(*this, Time);
+	AnnotationExt->ShowAnnotationDialog(Store, Ctx);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::AddPointAnnotation_CanExecute() const
+{
+	if (SelectionEndTime > SelectionStartTime) // Only when no range selection active
+	{
+		return false;
+	}
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	return AnnotationExt
+		&& AnnotationExt->IsAnnotationsTrackVisible(*this)
+		&& AnnotationExt->CanPersistAnnotations(*this);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::AddRangeAnnotation_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (!AnnotationExt)
+	{
+		return;
+	}
+
+	TSharedPtr<FUserAnnotationStore> Store = AnnotationExt->GetAnnotationStoreForCurrentSession();
+	if (!Store.IsValid())
+	{
+		return;
+	}
+
+	FUserAnnotationsTimingViewExtender::FAnnotationContext Ctx =
+		FUserAnnotationsTimingViewExtender::BuildRangeContext(*this, SelectionStartTime, SelectionEndTime);
+	AnnotationExt->ShowAnnotationDialog(Store, Ctx);
+}
+
+bool STimingView::AddRangeAnnotation_CanExecute() const
+{
+	if (SelectionEndTime <= SelectionStartTime)
+	{
+		return false;
+	}
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	return AnnotationExt
+		&& AnnotationExt->IsAnnotationsTrackVisible(*this)
+		&& AnnotationExt->CanPersistAnnotations(*this);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::AddEventAnnotation_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (!AnnotationExt)
+	{
+		return;
+	}
+
+	TSharedPtr<FUserAnnotationStore> Store = AnnotationExt->GetAnnotationStoreForCurrentSession();
+	if (!Store.IsValid())
+	{
+		return;
+	}
+
+	if (!HoveredEvent.IsValid() || !HoveredEvent->Is<FThreadTrackEvent>())
+	{
+		return;
+	}
+
+	FUserAnnotationsTimingViewExtender::FAnnotationContext Ctx =
+		FUserAnnotationsTimingViewExtender::BuildEventContext(*this, *HoveredEvent);
+	AnnotationExt->ShowAnnotationDialog(Store, Ctx);
+}
+
+bool STimingView::AddEventAnnotation_CanExecute() const
+{
+	if (!HoveredEvent.IsValid() || !HoveredEvent->Is<FThreadTrackEvent>())
+	{
+		return false;
+	}
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	return AnnotationExt
+		&& AnnotationExt->IsAnnotationsTrackVisible(*this)
+		&& AnnotationExt->CanPersistAnnotations(*this);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::ToggleAllAnnotationVisibility_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (AnnotationExt)
+	{
+		AnnotationExt->ToggleAllAnnotationVisibility();
+	}
+}
+
+bool STimingView::ToggleAllAnnotationVisibility_IsChecked() const
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (!AnnotationExt)
+	{
+		return false;
+	}
+
+	TSharedPtr<FUserAnnotationStore> Store = AnnotationExt->GetAnnotationStoreForCurrentSession();
+	if (!Store.IsValid())
+	{
+		return false;
+	}
+
+	// Returns true if any annotations are currently visible
+	for (const FUserAnnotation& Annotation : Store->GetAllAnnotations())
+	{
+		if (Annotation.bVisible)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::NextAnnotation_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (AnnotationExt)
+	{
+		AnnotationExt->NavigateToNextAnnotation(*this, /*bForward=*/true);
+	}
+}
+
+void STimingView::PrevAnnotation_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (AnnotationExt)
+	{
+		AnnotationExt->NavigateToNextAnnotation(*this, /*bForward=*/false);
+	}
+}
+
+bool STimingView::HasAnyAnnotations() const
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (!AnnotationExt)
+	{
+		return false;
+	}
+
+	TSharedPtr<FUserAnnotationStore> Store = AnnotationExt->GetAnnotationStoreForCurrentSession();
+	return Store.IsValid() && Store->GetAllAnnotations().Num() > 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::ToggleFloatingAnnotations_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (AnnotationExt)
+	{
+		AnnotationExt->ToggleFloatingAnnotations();
+	}
+}
+
+bool STimingView::ToggleFloatingAnnotations_IsChecked() const
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	return AnnotationExt ? AnnotationExt->GetShowFloatingAnnotations() : true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -14,6 +14,8 @@ namespace UE::Insights
 	class SModulesView;
 }
 
+namespace UE::Insights::TimingProfiler { class SUserAnnotationsPanel; }
+
 namespace UE::Insights::TimingProfiler
 {
 
@@ -89,6 +91,9 @@ private:
 	TSharedRef<SDockTab> SpawnTab_ModulesView(const FSpawnTabArgs& Args);
 	void OnModulesViewClosed(TSharedRef<SDockTab> TabBeingClosed);
 
+	TSharedRef<SDockTab> SpawnTab_UserAnnotations(const FSpawnTabArgs& Args);
+	void OnUserAnnotationsTabClosed(TSharedRef<SDockTab> TabBeingClosed);
+
 	void OnTimeSelectionChanged(Timing::ETimeChangedFlags InFlags, double InStartTime, double InEndTime);
 
 private:
@@ -115,6 +120,9 @@ private:
 
 	/** The Modules view widget. */
 	TSharedPtr<SModulesView> ModulesView;
+
+	/** The User Annotations panel widget. */
+	TSharedPtr<SUserAnnotationsPanel> UserAnnotationsPanel;
 
 	/** Color-TimerId Mapping for easy pairing */
 	TMap<uint32, FLinearColor> TimerColors;

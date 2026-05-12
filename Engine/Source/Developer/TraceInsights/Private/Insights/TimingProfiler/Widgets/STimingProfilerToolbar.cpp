@@ -75,6 +75,10 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 			{
 				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleModulesViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView.ToolBar"));
 			}
+			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::UserAnnotationsID))
+			{
+				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleUserAnnotationsViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Annotation.ToolBar"));
+			}
 		}
 
 		static void FillViewToolbar(UToolMenu* MainToolBar, const FArguments& InArgs, const FInsightsMajorTabConfig& Config)
