@@ -45,6 +45,11 @@ namespace UE::Dataflow::Private
 					{
 						Component->SetMaterial(Index, Materials[Index]);
 					}
+					// make sure we have material
+					if (Materials.IsEmpty())
+					{
+						Component->SetMaterial(0, nullptr);
+					}
 				}
 			}
 		}
