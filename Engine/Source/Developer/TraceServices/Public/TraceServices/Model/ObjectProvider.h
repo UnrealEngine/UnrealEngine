@@ -121,6 +121,16 @@ public:
 	virtual const FObjectInfo* FindObject(uint32 SnapshotId, FStringView Name) const = 0;
 
 	/**
+	 * Gets the current number of analyzed objects in the snapshot being currently modified.
+	 */
+	virtual uint32 GetCurrentSnapshotObjectCount() const = 0;
+
+	/**
+	 * Gets the total number of objects traced in the snapshot being currently modified.
+	 */
+	virtual uint32 GetCurrentSnapshotTotalObjectCount() const = 0;
+
+	/**
 	 * Gets the number of available snapshots.
 	 */
 	virtual uint32 GetNumSnapshots() const = 0;
@@ -136,6 +146,11 @@ public:
 	 * The resulting pointer is valid only under the current read lock.
 	 */
 	virtual const IObjectSnapshot* GetSnapshot(uint32 SnapshotId) const = 0;
+
+	/**
+	 * Checks the validity of the snapshot being currently modified.
+	 */
+	virtual bool IsCurrentSnapshotValid() const = 0;
 
 	/**
 	 * Finds the last snapshot with StartTime <= provided Time.
