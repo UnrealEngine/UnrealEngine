@@ -39,8 +39,29 @@ void UTakeRecorderMicrophoneAudioManager::PostEditChangeProperty(FPropertyChange
 	GetOnNotifySourcesOfDeviceChange().Broadcast(GetDeviceChannelCount());
 	// Notify the UI of the change so it can update if needed
 	GetOnAudioInputDeviceChanged().Broadcast();
+	OnAudioInputDevicePropertyChanged.Broadcast(AudioInputDevice);
 }
 #endif // WITH_EDITOR
+
+FAudioInputDeviceProperty UTakeRecorderMicrophoneAudioManager::GetAudioInputDevice() const
+{
+	return AudioInputDevice;
+}
+
+void UTakeRecorderMicrophoneAudioManager::SetAudioInputDevice(const FAudioInputDeviceProperty& InAudioInputDevice)
+{
+	AudioInputDevice = InAudioInputDevice;
+
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		SaveConfig();
+	}
+
+	// Mirror PostEditChangeProperty so BP-driven writes keep mic sources and UI customizations in sync.
+	GetOnNotifySourcesOfDeviceChange().Broadcast(GetDeviceChannelCount());
+	GetOnAudioInputDeviceChanged().Broadcast();
+	OnAudioInputDevicePropertyChanged.Broadcast(AudioInputDevice);
+}
 
 void UTakeRecorderMicrophoneAudioManager::EnumerateAudioDevices(bool InForceRefresh)
 {

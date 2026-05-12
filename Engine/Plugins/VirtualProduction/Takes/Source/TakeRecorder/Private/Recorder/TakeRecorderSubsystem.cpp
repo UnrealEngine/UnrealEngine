@@ -2,6 +2,7 @@
 
 #include "Recorder/TakeRecorderSubsystem.h"
 
+#include "TakeRecorderSettings.h"
 #include "Recorder/TakeRecorder.h"
 #include "Recorder/TakeRecorderParameters.h"
 #include "TakeRecorderSource.h"
@@ -293,6 +294,22 @@ UClass* UTakeRecorderSubsystem::GetPresetTargetRecordClass() const
 void UTakeRecorderSubsystem::SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass)
 {
 	Implementation->SetPresetTargetRecordClass(InClass);
+}
+
+UObject* UTakeRecorderSubsystem::GetAdditionalSettings(TSubclassOf<UObject> SettingsType)
+{
+	if (SettingsType)
+	{
+		const TArray<TWeakObjectPtr<UObject>> AdditionalSettingsObjects  = GetMutableDefault<UTakeRecorderProjectSettings>()->AdditionalSettings;
+		for (const TWeakObjectPtr<UObject>& AdditionalSettingsObject : AdditionalSettingsObjects)
+		{
+			if (AdditionalSettingsObject.IsValid() && AdditionalSettingsObject->GetClass() == SettingsType)
+			{
+				return AdditionalSettingsObject.Get();
+			}
+		}
+	}
+	return nullptr;
 }
 
 FOnTakeRecordingInitialized& UTakeRecorderSubsystem::GetOnRecordingPreInitializedEvent()
