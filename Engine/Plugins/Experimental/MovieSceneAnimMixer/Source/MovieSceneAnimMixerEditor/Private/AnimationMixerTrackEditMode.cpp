@@ -47,9 +47,9 @@ void FOffsetDragState::SnapshotFromDecoration(UMovieSceneRootMotionSettingsDecor
 	if (Decoration->Location[0].Evaluate(Time, Val)) { DragStartLocationOffset.X = Val; }
 	if (Decoration->Location[1].Evaluate(Time, Val)) { DragStartLocationOffset.Y = Val; }
 	if (Decoration->Location[2].Evaluate(Time, Val)) { DragStartLocationOffset.Z = Val; }
-	if (Decoration->Rotation[0].Evaluate(Time, Val)) { DragStartRotationOffset.Pitch = Val; }
-	if (Decoration->Rotation[1].Evaluate(Time, Val)) { DragStartRotationOffset.Yaw = Val; }
-	if (Decoration->Rotation[2].Evaluate(Time, Val)) { DragStartRotationOffset.Roll = Val; }
+	if (Decoration->Rotation[0].Evaluate(Time, Val)) { DragStartRotationOffset.Roll = Val; }
+	if (Decoration->Rotation[1].Evaluate(Time, Val)) { DragStartRotationOffset.Pitch = Val; }
+	if (Decoration->Rotation[2].Evaluate(Time, Val)) { DragStartRotationOffset.Yaw = Val; }
 }
 
 } // namespace UE::Sequencer
@@ -787,9 +787,9 @@ void UAnimationMixerTrackEditMode::KeyOffsetChannels(
 	SetKey(Decoration->Location[0], LocationOffset.X);
 	SetKey(Decoration->Location[1], LocationOffset.Y);
 	SetKey(Decoration->Location[2], LocationOffset.Z);
-	SetKey(Decoration->Rotation[0], RotationOffset.Pitch);
-	SetKey(Decoration->Rotation[1], RotationOffset.Yaw);
-	SetKey(Decoration->Rotation[2], RotationOffset.Roll);
+	SetKey(Decoration->Rotation[0], RotationOffset.Roll);
+	SetKey(Decoration->Rotation[1], RotationOffset.Pitch);
+	SetKey(Decoration->Rotation[2], RotationOffset.Yaw);
 
 	// If the current mode is Asset (no offsets), switch to Offset so the keyed values take effect.
 	// All other modes (Offset, Override, AccumulatedOffset, BoneMatch) already apply offsets additively.
