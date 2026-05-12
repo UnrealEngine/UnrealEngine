@@ -63,6 +63,9 @@ protected:
 	virtual void RegisterToolbar() override;
 	virtual void PostInitAssetEditor() override;
 	virtual void SetEditingObject(UObject* InObject) override;
+	virtual void SaveAsset_Execute() override;
+	virtual void SaveAssetAs_Execute() override;
+	virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
 	// End FBaseAssetToolkit interface
 
 private:
@@ -82,6 +85,12 @@ private:
 	void ApplyEditsToAsset();
 	void BuildForProduction();
 	bool IsApplyButtonEnabled() const;
+
+	// Shows a dialog when there are unapplied edits, asking if the user wants to apply before 
+	// saving.
+	//
+	// Returns true if the save should continue.
+	bool PromptToApplyEditsBeforeSave();
 
 	void ToggleAutoApplyInstanceEdits();
 	bool ShouldAutoApplyInstanceEdits() const;
