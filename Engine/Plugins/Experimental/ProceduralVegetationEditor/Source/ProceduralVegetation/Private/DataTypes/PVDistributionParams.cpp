@@ -33,6 +33,12 @@ bool FPVDistributionConditionParams::IsActiveCondition(const EPVDistributionCond
 	case EPVDistributionCondition::Health:
 		return bActivateHealth && Health.Weight > 0.0f;
 
+	case EPVDistributionCondition::Height:
+		return bActivateHeight && Height.Weight > 0.0f;
+
+	case EPVDistributionCondition::Generation:
+		return bActivateGeneration && Generation.Weight > 0.0f;
+
 	default:
 		return false;
 	}
@@ -62,6 +68,14 @@ void FPVDistributionConditionParams::SetConditionState(const EPVDistributionCond
 		bActivateHealth = InNewState;
 		break;
 
+	case EPVDistributionCondition::Height:
+		bActivateHeight = InNewState;
+		break;
+
+	case EPVDistributionCondition::Generation:
+		bActivateGeneration = InNewState;
+		break;
+
 	default:
 		check(false);
 		break;
@@ -86,6 +100,12 @@ FPVDistributionConditionInfluence* FPVDistributionConditionParams::GetInfluence(
 
 	case EPVDistributionCondition::Health:
 		return &Health;
+
+	case EPVDistributionCondition::Height:
+		return &Height;
+
+	case EPVDistributionCondition::Generation:
+		return &Generation;
 
 	default:
 		return nullptr;
@@ -120,6 +140,16 @@ bool FPVDistributionConditionParams::GetInfluence(const EPVDistributionCondition
 	case EPVDistributionCondition::Health:
 		{
 			OutSettings = Health;
+			return true;
+		}
+	case EPVDistributionCondition::Height:
+		{
+			OutSettings = Height;
+			return true;
+		}
+	case EPVDistributionCondition::Generation:
+		{
+			OutSettings = Generation;
 			return true;
 		}
 	default:

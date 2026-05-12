@@ -21,6 +21,8 @@ namespace PV::Facades
 		, FoliageInfoTipAttribute(InCollection, FoliageAttributeNames::FoliageAttributeTip, GroupNames::FoliageNamesGroup)
 		, FoliageInfoUpAlignmentAttribute(InCollection, FoliageAttributeNames::FoliageAttributeUpAlignment, GroupNames::FoliageNamesGroup)
 		, FoliageInfoHealthAttribute(InCollection, FoliageAttributeNames::FoliageAttributeHealth, GroupNames::FoliageNamesGroup)
+		, FoliageInfoHeightAttribute(InCollection, FoliageAttributeNames::FoliageAttributeHeight, GroupNames::FoliageNamesGroup)
+		, FoliageInfoGenerationAttribute(InCollection, FoliageAttributeNames::FoliageAttributeGeneration, GroupNames::FoliageNamesGroup)
 		, NameIdsAttribute(InCollection, FoliageAttributeNames::FoliageNameID, GroupNames::FoliageGroup)
 		, BranchIdsAttribute(InCollection, FoliageAttributeNames::FoliageBranchID, GroupNames::FoliageGroup)
 		, PivotPointsAttribute(InCollection, FoliageAttributeNames::FoliagePivotPoint, GroupNames::FoliageGroup)
@@ -33,6 +35,8 @@ namespace PV::Facades
 		, ConditionTipAttribute(InCollection, FoliageAttributeNames::FoliageConditionTip, GroupNames::FoliageGroup)
 		, ConditionUpAlignmentAttribute(InCollection, FoliageAttributeNames::FoliageConditionUpAlignment, GroupNames::FoliageGroup)
 		, ConditionHealthAttribute(InCollection, FoliageAttributeNames::FoliageConditionHealth, GroupNames::FoliageGroup)
+		, ConditionHeightAttribute(InCollection, FoliageAttributeNames::FoliageConditionHeight, GroupNames::FoliageGroup)
+		, ConditionGenerationAttribute(InCollection, FoliageAttributeNames::FoliageConditionGeneration, GroupNames::FoliageGroup)
 		, ParentBoneIdsAttribute(InCollection, FoliageAttributeNames::FoliageParentBoneID, GroupNames::FoliageGroup)
 		, FoliageIdsAttribute(InCollection, AttributeNames::BranchFoliageIDs, GroupNames::BranchGroup)
 		, FoliagePathAttribute(InCollection, AttributeNames::FoliagePath, GroupNames::DetailsGroup)
@@ -49,6 +53,8 @@ namespace PV::Facades
 		, FoliageInfoTipAttribute(InCollection, FoliageAttributeNames::FoliageAttributeTip, GroupNames::FoliageNamesGroup)
 		, FoliageInfoUpAlignmentAttribute(InCollection, FoliageAttributeNames::FoliageAttributeUpAlignment, GroupNames::FoliageNamesGroup)
 		, FoliageInfoHealthAttribute(InCollection, FoliageAttributeNames::FoliageAttributeHealth, GroupNames::FoliageNamesGroup)
+		, FoliageInfoHeightAttribute(InCollection, FoliageAttributeNames::FoliageAttributeHeight, GroupNames::FoliageNamesGroup)
+		, FoliageInfoGenerationAttribute(InCollection, FoliageAttributeNames::FoliageAttributeGeneration, GroupNames::FoliageNamesGroup)
 		, NameIdsAttribute(InCollection, FoliageAttributeNames::FoliageNameID, GroupNames::FoliageGroup)
 		, BranchIdsAttribute(InCollection, FoliageAttributeNames::FoliageBranchID, GroupNames::FoliageGroup)
 		, PivotPointsAttribute(InCollection, FoliageAttributeNames::FoliagePivotPoint, GroupNames::FoliageGroup)
@@ -61,6 +67,8 @@ namespace PV::Facades
 		, ConditionTipAttribute(InCollection, FoliageAttributeNames::FoliageConditionTip, GroupNames::FoliageGroup)
 		, ConditionUpAlignmentAttribute(InCollection, FoliageAttributeNames::FoliageConditionUpAlignment, GroupNames::FoliageGroup)
 		, ConditionHealthAttribute(InCollection, FoliageAttributeNames::FoliageConditionHealth, GroupNames::FoliageGroup)
+		, ConditionHeightAttribute(InCollection, FoliageAttributeNames::FoliageConditionHeight, GroupNames::FoliageGroup)
+		, ConditionGenerationAttribute(InCollection, FoliageAttributeNames::FoliageConditionGeneration, GroupNames::FoliageGroup)
 		, ParentBoneIdsAttribute(InCollection, FoliageAttributeNames::FoliageParentBoneID, GroupNames::FoliageGroup)
 		, FoliageIdsAttribute(InCollection, AttributeNames::BranchFoliageIDs, GroupNames::BranchGroup)
 		, FoliagePathAttribute(InCollection, AttributeNames::FoliagePath, GroupNames::DetailsGroup)
@@ -96,6 +104,8 @@ namespace PV::Facades
 		FoliageInfoTipAttribute.Add();
 		FoliageInfoUpAlignmentAttribute.Add();
 		FoliageInfoHealthAttribute.Add();
+		FoliageInfoHeightAttribute.Add();
+		FoliageInfoGenerationAttribute.Add();
 		NameIdsAttribute.Add();
 		BranchIdsAttribute.Add();
 		PivotPointsAttribute.Add();
@@ -108,6 +118,8 @@ namespace PV::Facades
 		ConditionUpAlignmentAttribute.Add();
 		ConditionHealthAttribute.Add();
 		ConditionScaleAttribute.Add();
+		ConditionHeightAttribute.Add();
+		ConditionGenerationAttribute.Add();
 		ParentBoneIdsAttribute.Add();
 		FoliageIdsAttribute.Add();
 		FoliagePathAttribute.Add();
@@ -115,10 +127,14 @@ namespace PV::Facades
  
 	bool FFoliageFacade::IsValid() const
 	{
-		return FoliageInfoNamesAttribute.IsValid() && FoliageInfoTipAttribute.IsValid() && FoliageInfoUpAlignmentAttribute.IsValid() && FoliageInfoHealthAttribute.IsValid() && FoliageInfoLightAttribute.IsValid() && FoliageInfoScaleAttribute.IsValid() && 
+		return FoliageInfoNamesAttribute.IsValid() && FoliageInfoTipAttribute.IsValid() && FoliageInfoUpAlignmentAttribute.IsValid() && 
+			FoliageInfoHealthAttribute.IsValid() && FoliageInfoLightAttribute.IsValid() && FoliageInfoScaleAttribute.IsValid() && 
+			FoliageInfoHeightAttribute.IsValid() && FoliageInfoGenerationAttribute.IsValid() &&
 			NameIdsAttribute.IsValid() && BranchIdsAttribute.IsValid() && PivotPointsAttribute.IsValid() &&
 			UpVectorsAttribute.IsValid() && NormalVectorsAttribute.IsValid() && ScalesAttribute.IsValid() && LengthFromRootAttribute.IsValid() &&
-			FoliageIdsAttribute.IsValid() && ParentBoneIdsAttribute.IsValid();
+			FoliageIdsAttribute.IsValid() && ParentBoneIdsAttribute.IsValid() && ConditionTipAttribute.IsValid() && ConditionLightAttribute.IsValid() && 
+			ConditionUpAlignmentAttribute.IsValid() && ConditionHealthAttribute.IsValid() && ConditionScaleAttribute.IsValid() && 
+			ConditionHeightAttribute.IsValid() && ConditionGenerationAttribute.IsValid();
 	}
  
 	FFoliageEntryData FFoliageFacade::GetFoliageEntry(int32 Index) const
@@ -179,7 +195,17 @@ namespace PV::Facades
 			{
 				ReturnData.ConditionHealth = ConditionHealthAttribute.Get()[Index];
 			}
-			
+
+			if (ConditionHeightAttribute.IsValidIndex(Index))
+			{
+				ReturnData.ConditionHeight = ConditionHeightAttribute.Get()[Index];
+			}
+
+			if (ConditionGenerationAttribute.IsValidIndex(Index))
+			{
+				ReturnData.ConditionGeneration = ConditionGenerationAttribute.Get()[Index];
+			}
+
 			if (ParentBoneIdsAttribute.IsValidIndex(Index))
 			{
 				ReturnData.ParentBoneID = ParentBoneIdsAttribute.Get()[Index];
@@ -256,7 +282,9 @@ namespace PV::Facades
 			ConditionUpAlignmentAttribute.Modify()[NewIndex] = InputData.ConditionUpAlignment;
 			ConditionHealthAttribute.Modify()[NewIndex] = InputData.ConditionHealth;
 			ConditionTipAttribute.Modify()[NewIndex] = InputData.ConditionTip;
-			
+			ConditionHeightAttribute.Modify()[NewIndex] = InputData.ConditionHeight;
+			ConditionGenerationAttribute.Modify()[NewIndex] = InputData.ConditionGeneration;
+
 			ParentBoneIdsAttribute.Modify()[NewIndex] = InputData.ParentBoneID;
  
 			return NewIndex;
@@ -281,6 +309,8 @@ namespace PV::Facades
 			ConditionLightAttribute.ModifyAt(Index, InputData.ConditionLight);
 			ConditionUpAlignmentAttribute.ModifyAt(Index, InputData.ConditionUpAlignment);
 			ConditionHealthAttribute.ModifyAt(Index, InputData.ConditionHealth);
+			ConditionHeightAttribute.ModifyAt(Index, InputData.ConditionHeight);
+			ConditionGenerationAttribute.ModifyAt(Index, InputData.ConditionGeneration);
 			ParentBoneIdsAttribute.ModifyAt(Index, InputData.ParentBoneID);
 		}
 	}
@@ -346,6 +376,16 @@ namespace PV::Facades
 			if (FoliageInfoUpAlignmentAttribute.IsValidIndex(Index))
 			{
 				ReturnData.Attributes.UpAlignment = FoliageInfoUpAlignmentAttribute.Get()[Index];
+			}
+
+			if (FoliageInfoHeightAttribute.IsValidIndex(Index))
+			{
+				ReturnData.Attributes.Height = FoliageInfoHeightAttribute.Get()[Index];
+			}
+
+			if (FoliageInfoGenerationAttribute.IsValidIndex(Index))
+			{
+				ReturnData.Attributes.Generation = FoliageInfoGenerationAttribute.Get()[Index];
 			}
 		}
 		return ReturnData;
@@ -506,9 +546,11 @@ namespace PV::Facades
 			FoliageInfoTipAttribute.Modify()[Index] = Info.Attributes.Tip;
 			FoliageInfoUpAlignmentAttribute.Modify()[Index] = Info.Attributes.UpAlignment;
 			FoliageInfoHealthAttribute.Modify()[Index] = Info.Attributes.Health;
+			FoliageInfoHeightAttribute.Modify()[Index] = Info.Attributes.Height;
+			FoliageInfoGenerationAttribute.Modify()[Index] = Info.Attributes.Generation;
 		}
 	}
-	
+
 	int32 FFoliageFacade::AppendFoliageInfos(const TArray<FPVFoliageInfo>& Infos)
 	{
 		check(!IsConst());
@@ -525,6 +567,8 @@ namespace PV::Facades
 			FoliageInfoTipAttribute.Modify()[Index] = Info.Attributes.Tip;
 			FoliageInfoUpAlignmentAttribute.Modify()[Index] = Info.Attributes.UpAlignment;
 			FoliageInfoHealthAttribute.Modify()[Index] = Info.Attributes.Health;
+			FoliageInfoHeightAttribute.Modify()[Index] = Info.Attributes.Height;
+			FoliageInfoGenerationAttribute.Modify()[Index] = Info.Attributes.Generation;
 		}
 
 		return PrevSize;
@@ -575,6 +619,8 @@ namespace PV::Facades
 			ConditionScaleAttribute.ModifyAt(ToIndex, ConditionScaleAttribute[FromIndex]);
 			ConditionUpAlignmentAttribute.ModifyAt(ToIndex, ConditionUpAlignmentAttribute[FromIndex]);
 			ConditionHealthAttribute.ModifyAt(ToIndex, ConditionHealthAttribute[FromIndex]);
+			ConditionHeightAttribute.ModifyAt(ToIndex, ConditionHeightAttribute[FromIndex]);
+			ConditionGenerationAttribute.ModifyAt(ToIndex, ConditionGenerationAttribute[FromIndex]);
 			ParentBoneIdsAttribute.ModifyAt(ToIndex, ParentBoneIdsAttribute[FromIndex]);
 		}
 	}

@@ -430,15 +430,19 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 
 				if (PointIndexA != INDEX_NONE && PointIndexB != INDEX_NONE)
 				{
-					Sample.Light = FMath::Lerp(NormalizedPointCaches.Light[PointIndexA], NormalizedPointCaches.Light[PointIndexB], PointAlpha);
-					Sample.Health = FMath::Lerp(NormalizedPointCaches.Health[PointIndexA], NormalizedPointCaches.Health[PointIndexB], PointAlpha);
-					Sample.Scale = FMath::Lerp(NormalizedPointCaches.PScales[PointIndexA], NormalizedPointCaches.PScales[PointIndexB], PointAlpha);
+					Sample.Light      = FMath::Lerp(NormalizedPointCaches.Light[PointIndexA],       NormalizedPointCaches.Light[PointIndexB],       PointAlpha);
+					Sample.Health     = FMath::Lerp(NormalizedPointCaches.Health[PointIndexA],      NormalizedPointCaches.Health[PointIndexB],      PointAlpha);
+					Sample.Scale      = FMath::Lerp(NormalizedPointCaches.PScales[PointIndexA],     NormalizedPointCaches.PScales[PointIndexB],     PointAlpha);
+					Sample.Height     = FMath::Lerp(NormalizedPointCaches.Height[PointIndexA],      NormalizedPointCaches.Height[PointIndexB],      PointAlpha);
+					Sample.Generation = FMath::Lerp(NormalizedPointCaches.Generation[PointIndexA],  NormalizedPointCaches.Generation[PointIndexB],  PointAlpha);
 				}
 				else
 				{
-					Sample.Light = 0.0f;
-					Sample.Health = 0.0f;
-					Sample.Scale = 0.0f;
+					Sample.Light      = 0.0f;
+					Sample.Health     = 0.0f;
+					Sample.Scale      = 0.0f;
+					Sample.Height     = 0.0f;
+					Sample.Generation = 0.0f;
 				}
 				
 				// Update Vector Settings

@@ -157,7 +157,9 @@ namespace PVFoliage
 				.ConditionTip = AttachmentPoint.ConditionSample.Tip,
 				.ConditionLight = AttachmentPoint.ConditionSample.Light,
 				.ConditionScale = AttachmentPoint.ConditionSample.Scale,
-				.ConditionHealth = AttachmentPoint.ConditionSample.Health
+				.ConditionHealth = AttachmentPoint.ConditionSample.Health,
+				.ConditionHeight = AttachmentPoint.ConditionSample.Height,
+				.ConditionGeneration = AttachmentPoint.ConditionSample.Generation
 			});
 		}
 
@@ -174,6 +176,8 @@ namespace PVFoliage
 		BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
 		BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
 		BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
+		BuildOptions.bComputeHeight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Height);
+		BuildOptions.bComputeGeneration = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Generation);
 
 		BuildNormalizedPointCaches(
 			OutCollection,

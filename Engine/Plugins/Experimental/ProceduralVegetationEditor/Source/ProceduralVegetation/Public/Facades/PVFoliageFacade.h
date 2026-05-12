@@ -23,6 +23,8 @@ namespace PV::Facades
 		float ConditionLight;
 		float ConditionScale;
 		float ConditionHealth;
+		float ConditionHeight;
+		float ConditionGeneration;
 		int32 ParentBoneID = INDEX_NONE;
 	};
  
@@ -158,6 +160,8 @@ namespace PV::Facades
 		TManagedArrayAccessor<float> FoliageInfoTipAttribute;
 		TManagedArrayAccessor<float> FoliageInfoUpAlignmentAttribute;
 		TManagedArrayAccessor<float> FoliageInfoHealthAttribute;
+		TManagedArrayAccessor<float> FoliageInfoHeightAttribute;
+		TManagedArrayAccessor<float> FoliageInfoGenerationAttribute;
 		
 		TManagedArrayAccessor<int32> NameIdsAttribute;
 		TManagedArrayAccessor<int32> BranchIdsAttribute;
@@ -171,6 +175,8 @@ namespace PV::Facades
 		TManagedArrayAccessor<float> ConditionTipAttribute;
 		TManagedArrayAccessor<float> ConditionUpAlignmentAttribute;
 		TManagedArrayAccessor<float> ConditionHealthAttribute;
+		TManagedArrayAccessor<float> ConditionHeightAttribute;
+		TManagedArrayAccessor<float> ConditionGenerationAttribute;
 		TManagedArrayAccessor<int32> ParentBoneIdsAttribute;
 		TManagedArrayAccessor<TArray<int32>> FoliageIdsAttribute;
 		TManagedArrayAccessor<FString> FoliagePathAttribute;

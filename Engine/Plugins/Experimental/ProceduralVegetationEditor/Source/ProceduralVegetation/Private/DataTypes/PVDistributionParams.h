@@ -17,6 +17,8 @@ enum class EPVDistributionCondition : uint8
 	UpAlignment,
 	Tip,
 	Health,
+	Height,
+	Generation,
 	Count UMETA(Hidden),
 	None UMETA(Hidden),
 };
@@ -80,6 +82,18 @@ struct FPVDistributionConditionParams
 
 	UPROPERTY(EditAnywhere, Category = "ConditionSettings", meta = (EditCondition = "bActivateHealth", Tooltip = ""))
 	FPVDistributionConditionInfluence Health;
+
+	UPROPERTY(EditAnywhere, Category = "ConditionSettings", meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	bool bActivateHeight = false;
+
+	UPROPERTY(EditAnywhere, Category = "ConditionSettings", meta = (EditCondition = "bActivateHeight", Tooltip = ""))
+	FPVDistributionConditionInfluence Height;
+
+	UPROPERTY(EditAnywhere, Category = "ConditionSettings", meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	bool bActivateGeneration = false;
+
+	UPROPERTY(EditAnywhere, Category = "ConditionSettings", meta = (EditCondition = "bActivateGeneration", Tooltip = ""))
+	FPVDistributionConditionInfluence Generation;
 
 	bool HasActiveCondition() const;
 
