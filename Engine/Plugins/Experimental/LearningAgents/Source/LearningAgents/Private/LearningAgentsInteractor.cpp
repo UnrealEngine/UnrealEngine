@@ -670,7 +670,7 @@ void ULearningAgentsInteractor::SetActionVector(const TArray<float>& ActionVecto
 		return;
 	}
 
-	if (ActionVector.Num() != GetObservationVectorSize())
+	if (ActionVector.Num() != GetActionVectorSize())
 	{
 		UE_LOGF(LogLearning, Error, "%ls: Action Vector size incompatible. Got %i, expected %i.", *GetName(), ActionVector.Num(), GetActionVectorSize());
 		return;
