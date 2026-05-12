@@ -19,6 +19,7 @@ public:
 	virtual bool Recv(uint8* Data, const uint64 DataSize, uint64& BytesRead, ESocketReceiveFlags::Type ReceiveFlags) override;
 	virtual bool HasPendingData(uint64& PendingDataSize) const override;
 	virtual void Close() override;
+	virtual bool IsAlive() const override;
 
 private:
 	FSocket* Socket;

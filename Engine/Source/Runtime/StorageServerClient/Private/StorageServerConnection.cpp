@@ -25,6 +25,7 @@
 #include "BuiltInHttpClient/BuiltInHttpClientUDSSocket.h"
 #endif
 #include "HAL/PlatformMath.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/Event.h"
 
@@ -945,11 +946,24 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 
 bool FStorageServerConnection::HandshakeRequest()
 {
-	// Handshakes are done with a limited connection timeout so that we can find out if the destination is unreachable in a timely manner.
+	// Handshakes are done with a limited per-attempt connection timeout so that we can
+	// find out if the destination is unreachable in a timely manner. Multiple attempts
+	// (with bounded backoff) tolerate a server that's briefly busy with a full accept
+	// backlog at startup time.
 	const float ConnectionTimeoutSeconds = 2.0f;
+	constexpr uint32 MaxAttempts = 10;
 
-	for (uint32_t Attempt = 0; Attempt < 3; Attempt++)
+	for (uint32 Attempt = 0; Attempt < MaxAttempts; Attempt++)
 	{
+		if (Attempt > 0)
+		{
+			// 50ms, 100ms, 200ms, 400ms, 500ms, 500ms, ... cap at 500ms. Total worst-case
+			// backoff across 10 attempts is ~3.25s.
+			const int32 Shift = FMath::Min<int32>((int32)Attempt - 1, 4);
+			const float BackoffSeconds = FMath::Min(0.5f, 0.05f * (float)(1 << Shift));
+			FPlatformProcess::Sleep(BackoffSeconds);
+		}
+
 		IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(
 			BaseURI,
 			EStorageServerContentType::Unknown,

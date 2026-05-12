@@ -2,6 +2,8 @@
 
 #include "BuiltInHttpClient.h"
 #include "StorageServerConnection.h"
+#include "HAL/PlatformProcess.h"
+#include "Math/UnrealMathUtility.h"
 
 #if !UE_BUILD_SHIPPING
 
@@ -95,9 +97,18 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 
 	bool bSendOk = false;
 
-	const int32 AttemptCount = TimeoutSeconds <= 0.0f ? 10 : 1; 
+	const int32 AttemptCount = TimeoutSeconds <= 0.0f ? 10 : 1;
 	for (int32 Attempt = 0; Attempt < AttemptCount; Attempt++)
 	{
+		if (Attempt > 0)
+		{
+			// Bounded exponential backoff (10ms, 20ms, 40ms, ... capped at 500ms) so we
+			// don't hammer a server that briefly refused us due to a full accept backlog.
+			const int32 Shift = FMath::Min(Attempt - 1, 6);
+			const float BackoffSeconds = FMath::Min(0.5f, 0.01f * (float)(1 << Shift));
+			FPlatformProcess::Sleep(BackoffSeconds);
+		}
+
 		if ((Socket = SocketPool->AcquireSocket(TimeoutSeconds)) == nullptr)
 		{
 			continue;
