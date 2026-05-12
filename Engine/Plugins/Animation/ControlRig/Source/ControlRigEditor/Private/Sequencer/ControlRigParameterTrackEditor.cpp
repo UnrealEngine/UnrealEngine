@@ -592,6 +592,10 @@ void FControlRigParameterTrackEditor::BindControlRig(UControlRig* ControlRig, FG
 			ControlRig->ControlSelected().AddRaw(this, &FControlRigParameterTrackEditor::HandleControlSelected);
 			ControlRig->ControlUndoBracket().AddRaw(this, &FControlRigParameterTrackEditor::HandleControlUndoBracket);
 			ControlRig->ControlRigBound().AddRaw(this, &FControlRigParameterTrackEditor::HandleOnControlRigBound);
+			if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+			{
+				Hierarchy->OnModified().AddRaw(this, &FControlRigParameterTrackEditor::HandleHierarchyModified_AnyThread);
+			}
 		
 			BoundControlRigs.Add(ControlRig, InGuid);
 		}
@@ -643,6 +647,10 @@ void FControlRigParameterTrackEditor::UnbindControlRig(UControlRig* ControlRig)
 		}
 		ControlRig->ControlModified().RemoveAll(this);
 		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
+		if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+		{
+			Hierarchy->OnModified().RemoveAll(this);
+		}
 		ControlRig->ControlSelected().RemoveAll(this);
 		if (const TSharedPtr<IControlRigObjectBinding> Binding = ControlRig->GetObjectBinding())
 		{
@@ -4783,6 +4791,28 @@ void FControlRigParameterTrackEditor::HandleOnPostConstructed(UControlRig* Subje
 			//refresh tree for ANY control rig may be FK or procedural
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::RefreshTree);
 		}
+	}
+}
+
+void FControlRigParameterTrackEditor::HandleHierarchyModified_AnyThread(ERigHierarchyNotification InNotifType, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
+{
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	const bool bRelevant =
+		InNotifType == ERigHierarchyNotification::ElementAdded ||
+		InNotifType == ERigHierarchyNotification::ElementRemoved ||
+		InNotifType == ERigHierarchyNotification::ElementRenamed;
+	if (!bRelevant)
+	{
+		return;
+	}
+
+	if (TSharedPtr<ISequencer> Sequencer = GetSequencer())
+	{
+		Sequencer->RequestEvaluate();
 	}
 }
 
