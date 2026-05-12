@@ -10,6 +10,12 @@
 
 void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 {
+	UI_COMMAND(BeginSkeletalMeshRunMeshProcessorBlueprintTool, "Run Mesh Processor Blueprint", "Run a UEditorDynamicMeshProcessorBlueprint against the current mesh and preview the result in pose. Defaults to preview-only; toggle off Preview Only to commit the result back to the asset on Accept.", EUserInterfaceActionType::ToggleButton, FInputChord());
+
+	// Match label / tooltip with FModelingToolsManagerCommands::LoadLodsTools so the Misc palette
+	// reads the same as the corresponding palette in regular Modeling Mode.
+	UI_COMMAND(LoadMiscTools, "Misc", "Additional Utility Tools", EUserInterfaceActionType::RadioButton, FInputChord());
+
 	UI_COMMAND(ToggleEditingToolsMode, "Enable Editing Tools", "Toggles editing tools on or off.", EUserInterfaceActionType::ToggleButton, FInputChord());
 	
 	UI_COMMAND(NewMorphTarget, "New Morph Target", "Add a new Morph Target.", EUserInterfaceActionType::Button, FInputChord());

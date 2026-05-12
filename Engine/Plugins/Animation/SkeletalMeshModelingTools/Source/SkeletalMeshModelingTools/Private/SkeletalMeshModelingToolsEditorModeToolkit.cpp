@@ -357,6 +357,13 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilder->UpdateWidget();
 
 	RegisterExtensionsPalettes();
+
+	// Misc palette is registered last so it sits after all built-in groups and any extension palettes.
+	const TArray<TSharedPtr<FUICommandInfo>> MiscCommands({
+		FSkeletalMeshModelingToolsCommands::Get().BeginSkeletalMeshRunMeshProcessorBlueprintTool
+	});
+	ToolkitBuilder->AddPalette(
+		MakeShareable( new FToolPalette( FSkeletalMeshModelingToolsCommands::Get().LoadMiscTools.ToSharedRef(), MiscCommands ) ) );
 	
 	// if selected palette changes, make sure we are showing the palette command buttons, which may be hidden by active Tool
 	ActivePaletteChangedHandle = ToolkitBuilder->OnActivePaletteChanged.AddLambda([this]()

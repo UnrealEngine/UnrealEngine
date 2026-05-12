@@ -2,6 +2,9 @@
 
 #include "SkeletalMeshModelingToolsStyle.h"
 
+#include "Brushes/SlateImageBrush.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
@@ -12,6 +15,26 @@
 FSkeletalMeshModelingToolsStyle::FSkeletalMeshModelingToolsStyle()
 	: FSlateStyleSet("SkeletalMeshModelingToolsStyle")
 {
+	// Core content root used by RootToCoreContentDir for engine-wide icon lookups.
+	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
+
+	const FVector2D Icon20x20(20.0f, 20.0f);
+	Set("SkeletalMeshModelingTools.BeginSkeletalMeshRunMeshProcessorBlueprintTool",
+		new FSlateVectorImageBrush(RootToCoreContentDir(TEXT("../Editor/Slate/Starship/AssetIcons/Blueprint_64.svg")), Icon20x20));
+	Set("SkeletalMeshModelingTools.BeginSkeletalMeshRunMeshProcessorBlueprintTool.Small",
+		new FSlateVectorImageBrush(RootToCoreContentDir(TEXT("../Editor/Slate/Starship/AssetIcons/Blueprint_64.svg")), Icon20x20));
+
+	// Misc palette icon — borrow the SVG from ModelingToolsEditorMode's LoadLodsTools so our
+	// Misc tab reads consistently with the equivalent palette in regular Modeling Mode.
+	if (TSharedPtr<IPlugin> ModelingToolsEditorModePlugin = IPluginManager::Get().FindPlugin(TEXT("ModelingToolsEditorMode")))
+	{
+		const FString MiscIconPath = ModelingToolsEditorModePlugin->GetContentDir() / TEXT("Icons/LoadLodsTools.svg");
+		Set("SkeletalMeshModelingTools.LoadMiscTools",
+			new FSlateVectorImageBrush(MiscIconPath, Icon20x20));
+		Set("SkeletalMeshModelingTools.LoadMiscTools.Small",
+			new FSlateVectorImageBrush(MiscIconPath, Icon20x20));
+	}
+
 	FCheckBoxStyle BaseCheckBoxStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox");
 	Set("SkeletalMeshModelingTools.ToggleButtonCheckbox",
 		BaseCheckBoxStyle
