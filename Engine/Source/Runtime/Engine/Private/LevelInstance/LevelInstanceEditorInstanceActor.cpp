@@ -75,11 +75,72 @@ void ALevelInstanceEditorInstanceActor::UpdateWorldTransform(const FTransform& W
 
 	AWorldSettings* WorldSettings = Level->GetWorldSettings();
 	check(WorldSettings);
+
+	// On the first move of the LI, build a cache to store the local-to-level transforms of attached actors with abs-flags
+	// Since ALevelInstanceEditorInstanceActor is re-created after having an edit to the instanced level, this cache also gets dropped and re-created
+	// Caching here avoids accessing the LI archetype and mapping archetype actors to streaming actors just for this purpose
+	if (!bCacheBuilt)
+	{
+		bCacheBuilt = true;
+		const FTransform LTInverse = LevelStreaming->LevelTransform.Inverse();
+		for (AActor* Actor : Level->Actors)
+		{
+			if (!Actor || Actor == this)
+			{
+				continue;
+			}
+			USceneComponent* ActorRoot = Actor->GetRootComponent();
+			if (!ActorRoot || !ActorRoot->GetAttachParent())
+			{
+				continue;
+			}
+			TInlineComponentArray<USceneComponent*> Components;
+			Actor->GetComponents(Components);
+			for (USceneComponent* Comp : Components)
+			{
+				if (!(Comp->IsUsingAbsoluteLocation() || Comp->IsUsingAbsoluteRotation() || Comp->IsUsingAbsoluteScale()))
+				{
+					continue;
+				}
+				// Cache the component's absolute-flagged transform in "level space", which is global space in the level archetype
+				const FTransform LevelSpace(
+					Comp->IsUsingAbsoluteRotation() ? LTInverse.TransformRotation(Comp->GetRelativeRotation().Quaternion()) : FQuat::Identity,
+					Comp->IsUsingAbsoluteLocation() ? LTInverse.TransformPosition(Comp->GetRelativeLocation()) : FVector::ZeroVector,
+					Comp->IsUsingAbsoluteScale()    ? LTInverse.GetScale3D() * Comp->GetRelativeScale3D() : FVector::OneVector
+				);
+				LevelSpaceTransformCache.Add(Comp, LevelSpace);
+			}
+		}
+	}
+
 	LevelStreaming->LevelTransform = FTransform(WorldSettings->LevelInstancePivotOffset) * WorldTransform;
 
 	if (UWorldPartition* WorldPartition = WorldSettings->GetWorldPartition())
 	{
 		WorldPartition->SetInstanceTransform(LevelStreaming->LevelTransform);
+	}
+
+	// Actors with abs-flagged root components store position as a world-space value in
+	// RelativeLocation rather than as a parent-relative offset, so moving the parent via
+	// SetWorldTransform above leaves their world position unchanged. Recompute and write
+	// the new world-space value from the cached level-space coordinates.
+	const FTransform& LT = LevelStreaming->LevelTransform;
+	for (const TPair<TObjectPtr<USceneComponent>, FTransform>& Pair : LevelSpaceTransformCache)
+	{
+		const TObjectPtr<USceneComponent>& Comp = Pair.Key;
+		const FTransform& LevelSpace = Pair.Value;
+		const FVector NewLoc = Comp->IsUsingAbsoluteLocation()
+			? LT.TransformPosition(LevelSpace.GetLocation())
+			: Comp->GetRelativeLocation();
+		const FQuat NewRot = Comp->IsUsingAbsoluteRotation()
+			? LT.TransformRotation(LevelSpace.GetRotation())
+			: Comp->GetRelativeRotation().Quaternion();
+		Comp->SetRelativeLocationAndRotation(NewLoc, NewRot);
+		if (Comp->IsUsingAbsoluteScale())
+		{
+			Comp->SetRelativeScale3D(LT.GetScale3D() * LevelSpace.GetScale3D());
+		}
+		Comp->GetOwner()->MarkNeedsRecomputeBoundsOnceForGame();
 	}
 }
 

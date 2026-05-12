@@ -10,6 +10,7 @@
 
 class ILevelInstanceInterface;
 class ULevel;
+class USceneComponent;
 
 /**
  * Editor Only Actor that is spawned inside every LevelInstance Instance Level so that we can update its Actor Transforms through the ILevelInstanceInterface's (ULevelInstanceComponent)
@@ -37,5 +38,16 @@ private:
 	ENGINE_API void UpdateWorldTransform(const FTransform& WorldTransform);
 
 	FLevelInstanceID LevelInstanceID;
+#endif
+
+#if WITH_EDITORONLY_DATA
+private:
+	// Level-space transforms for child actors whose root component has absolute flags.
+	// Populated on the first UpdateWorldTransform call (before LevelTransform is modified)
+	// so all actors are present and abs flags are set. Used on subsequent calls to avoid
+	// floating-point error drift across repeated moves of the level instance.
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<USceneComponent>, FTransform> LevelSpaceTransformCache;
+	bool bCacheBuilt = false;
 #endif
 };
