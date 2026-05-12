@@ -72,6 +72,7 @@
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshNew.h"
+#include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
 #include "Widgets/MutableExpanderArrow.h"
 
@@ -573,7 +574,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	else if (ParentNodeType == UE::Mutable::Private::NodeComponentNew::GetStaticType())
 	{
 		UE::Mutable::Private::NodeComponentNew* ComponentVar = StaticCast<UE::Mutable::Private::NodeComponentNew*>(ParentNode);
-		AddChildFunc(ComponentVar->SkeletalMesh.get(), TEXT("SKELETAL MESH"));
+		AddChildFunc(ComponentVar->SkeletalMeshObject.get(), TEXT("SKELETAL MESH OBJECT"));
 		AddChildFunc(ComponentVar->OverlayMaterial.get(), TEXT("OVERLAY MATERIAL"));
 	}
 
@@ -635,6 +636,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		UE::Mutable::Private::NodeSkeletalMeshMorph* NodeSkeletalMeshMorph = StaticCast<UE::Mutable::Private::NodeSkeletalMeshMorph*>(ParentNode);
 		AddChildFunc(NodeSkeletalMeshMorph->Base.get(), FString::Printf(TEXT("BASE ")));
 		AddChildFunc(NodeSkeletalMeshMorph->Factor.get(), FString::Printf(TEXT("FACTOR ")));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshObjectConvert::GetStaticType())
+	{
+		UE::Mutable::Private::NodeSkeletalMeshObjectConvert* NodeSkeletalMeshObjectConvert = StaticCast<UE::Mutable::Private::NodeSkeletalMeshObjectConvert*>(ParentNode);
+		AddChildFunc(NodeSkeletalMeshObjectConvert->SkeletalMesh.get(), FString::Printf(TEXT("SKELETAL MESH ")));
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshConstant::GetStaticType())

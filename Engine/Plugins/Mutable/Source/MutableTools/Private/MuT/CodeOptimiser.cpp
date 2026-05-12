@@ -885,7 +885,22 @@ namespace UE::Mutable::Private
 		ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](UE::Mutable::Private::Ptr<ASTOp>& at )
 		{
 			// Only recurse instance construction ops.
-			bool processChildren = GetOpDataType(at->GetOpType())== EDataType::Instance;
+			bool processChildren;
+
+			const EDataType DataType = GetOpDataType(at->GetOpType());
+			switch (DataType)
+			{
+			case EDataType::None:
+			case EDataType::Instance:
+			case EDataType::InstancedStruct:
+			case EDataType::SkeletalMesh:
+			case EDataType::LOD:
+				processChildren = true;
+				break;
+    		
+			default: 
+				processChildren = false;
+			}
 
 			if ( at->GetOpType() == EOpType::LD_NEW )
 			{

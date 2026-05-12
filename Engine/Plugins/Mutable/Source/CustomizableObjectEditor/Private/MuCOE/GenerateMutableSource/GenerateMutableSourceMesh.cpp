@@ -2629,13 +2629,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, BaseLODIndex, BaseSectionIndex, GenerationContext, TypedNodeSkel, bOnlyConnectedLOD);
 			MeshNode->Value = MutableMesh;
 			
-			// Layouts
-			// 
-			// Generate Layouts when processing the first section using this layout (the other LODs will use the base layouts).
-			const bool bGenerateLayouts = GenerationContext.CurrentLOD == GenerationContext.FromLOD ||
-				GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent];
-
-			if (bGenerateLayouts)
+			// Layouts. Always use the base one (connected pin).
 			{
 				const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
 
@@ -3485,13 +3479,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 						{
 							const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
 
-							// Layouts
-							// 
-							//  Generate Layouts when processing the first section using this layout(the other LODs will use the base layouts).
-							const bool bGenerateLayouts = GenerationContext.CurrentLOD == GenerationContext.FromLOD || 
-								GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent];
-
-							if (bGenerateLayouts)
+							// Layouts. Always use the base one (connected pin).
 							{
 								TArray<UCustomizableObjectLayout*> Layouts = TypedNodeTable->GetLayouts(Pin);
 								const int32 NumLayouts = Layouts.Num();
@@ -3549,7 +3537,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 	else if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObjectParameter> ParameterNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext);
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObjectParameter> ParameterNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext, {});
 		
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak> BreakNode = new UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak();
 		BreakNode->SkeletalMeshObject = ParameterNode;

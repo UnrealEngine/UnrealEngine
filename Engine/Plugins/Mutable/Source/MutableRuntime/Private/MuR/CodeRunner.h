@@ -37,8 +37,7 @@ namespace  UE::Mutable::Private
 				FSystem& InSystem, 
 				EExecutionStrategy,
 				FOperation::ADDRESS At,
-				uint8 ExecutionOptions,
-				bool bForceLazy,
+				uint16 ExecutionOptions,
 				FScheduledOp::EType Type);
 
     	// Private constructor to prevent stack allocation. In general we can not call AsShared() if the lifetime is
@@ -50,8 +49,7 @@ namespace  UE::Mutable::Private
 			FSystem& InSystem, 
 			EExecutionStrategy,
 			FOperation::ADDRESS At,
-			uint8 ExecutionOptions,
-			bool bForceLazy,
+			uint16 ExecutionOptions,
 			FScheduledOp::EType Type);
 
     protected:
@@ -304,7 +302,7 @@ namespace  UE::Mutable::Private
 			}
 			else
 			{
-				FScheduledOp DepsStorage[NumDeps] = {InDeps...};
+				FScheduledOp DepsStorage[NumDeps] = { Forward<DepsTypes>(InDeps)... };
 
 				ClosedTasks.Add(FTask(Op, TConstArrayView<FScheduledOp>(DepsStorage, NumDeps)));
 				AddChildren(DepsStorage);

@@ -241,6 +241,8 @@ struct FCustomizableObjectCustomVersion
 		TextureLayerNodeExplicitLayerTypePins,
 		
 		CopySKMComponentNameToMakeSKMNode,
+
+		NodeComponentMeshAddToNumLODs,
 		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

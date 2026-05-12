@@ -237,6 +237,7 @@ struct FSourceExternalOptions
 struct FGeneratedSourceExternalKey
 {
 	const UEdGraphPin* Pin = nullptr;
+	
 	FSourceExternalOptions Options;
 
 	bool operator==(const FGeneratedSourceExternalKey& Other) const = default;
@@ -246,9 +247,35 @@ struct FGeneratedSourceExternalKey
 uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key);
 
 
+struct FSourceSkeletalMeshObjectOptions
+{
+	USkeletalMesh* ReferenceSkeletalMesh = nullptr;
+	
+	bool operator==(const FSourceSkeletalMeshObjectOptions& Other) const = default;
+};
+
+
+uint32 GetTypeHash(const FSourceSkeletalMeshObjectOptions& Key);
+
+
+struct FSourceSkeletalMeshOptions
+{
+	int32 NumLODs = 0;
+	
+	int32 FirstLODAvailable = 0;
+	
+	bool operator==(const FSourceSkeletalMeshOptions& Other) const = default;
+};
+
+
+uint32 GetTypeHash(const FSourceSkeletalMeshOptions& Key);
+
+
 struct FGeneratedSourceSkeletalMeshKey
 {
 	const UEdGraphPin* Pin = nullptr;
+	
+	FSourceSkeletalMeshOptions Options;
 	
 	bool operator==(const FGeneratedSourceSkeletalMeshKey& Other) const = default;
 };
@@ -260,6 +287,8 @@ uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshKey& Key);
 struct FGeneratedSourceSkeletalMeshObjectKey
 {
 	const UEdGraphPin* Pin = nullptr;
+	
+	FSourceSkeletalMeshObjectOptions Options;
 	
 	bool operator==(const FGeneratedSourceSkeletalMeshObjectKey& Other) const = default;
 };
@@ -421,8 +450,6 @@ struct FSkeletalMeshComponentInfo
 	FName ComponentName;
 	
 	UE::Mutable::Private::FComponentId ComponentId = INDEX_NONE;
-	
-	FMutableLODSettings LODSettings;
 	
 	// Each component must have a reference SkeletalMesh with a valid Skeleton
 	TStrongObjectPtr<USkeletalMesh> RefSkeletalMesh;
@@ -853,12 +880,8 @@ struct FMutableGraphGenerationContext
 	/** If this is set, we are generating materials for a "passthrough" component, with a fixed mesh. */
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> ComponentMeshOverride;
 
-	TMap<UE::Mutable::Private::FComponentId, uint8> NumLODs;
-
-	TMap<UE::Mutable::Private::FComponentId, uint8> FirstLODAvailable;
+	const uint8 MaxNumLODs = 16; // Ceiling. Core will discard unnecessary ones. 
 	
-	TMap<UE::Mutable::Private::FComponentId, uint8> NumMaxLODsToStream;
-
 	bool bPartialCompilation = false;
 
 	// Stores external graph root nodes to be added to the specified group nodes
