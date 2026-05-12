@@ -1035,7 +1035,7 @@ namespace uba
 		}
 	}
 
-	bool BinaryWriter::WriteBytesCompressed(const void* data, u64 size)
+	bool BinaryWriter::WriteBytesCompressed(const void* data, u64 size, bool assertOnFail)
 	{
 		UBA_ASSERT(data);
 		UBA_ASSERT(size);
@@ -1043,7 +1043,9 @@ namespace uba
 		Vector<u8> mem;
 		mem.resize(needed);
 		u64 compressedSize = OodleLZ_Compress(OodleLZ_Compressor_Kraken, data, (OO_SINTa)size, mem.data(), OodleLZ_CompressionLevel_Normal);
-		UBA_ASSERTF(compressedSize != OODLELZ_FAILED, TC("Failed to compress data of size %llu"), size);
+		UBA_ASSERTF(!assertOnFail || compressedSize != OODLELZ_FAILED, TC("Failed to compress data of size %llu"), size);
+		if (compressedSize == OODLELZ_FAILED)
+			return false;
 		Write7BitEncoded(compressedSize);
 		WriteBytes(mem.data(), compressedSize);
 		return true;

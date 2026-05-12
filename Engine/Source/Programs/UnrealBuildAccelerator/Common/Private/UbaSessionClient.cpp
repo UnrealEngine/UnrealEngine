@@ -1702,15 +1702,33 @@ namespace uba
 	bool SessionClient::SendProcessInputs(ProcessImpl& process)
 	{
 		auto& inputs = process.GetTrackedInputs();
-		if (inputs.empty())
-			return true;
-		StackBinaryWriter<SendMaxSize> writer;
-		NetworkMessage msg(m_client, ServiceId, SessionMessageType_ProcessInputs, writer);
-		writer.Write7BitEncoded(process.m_id);
-		writer.Write7BitEncoded(inputs.size());
-		writer.WriteBytesCompressed(inputs.data(), inputs.size());
-		StackBinaryReader<32> reader;
-		return msg.Send(reader);
+		const u8* data = inputs.data();
+		u64 left = inputs.size();
+		u64 sendChunkSize = SendMaxSize * 5;
+		while (left)
+		{
+			u64 toSend = Min(left, sendChunkSize);
+
+			StackBinaryWriter<SendMaxSize> writer;
+			NetworkMessage msg(m_client, ServiceId, SessionMessageType_ProcessInputs, writer);
+			writer.Write7BitEncoded(process.m_id);
+			writer.Write7BitEncoded(toSend);
+
+			if (!writer.WriteBytesCompressed(data, toSend, false))
+			{
+				m_logger.Info(TC("Failed to compress %llu bytes of inputs to fit a network message, lower sendChunkSize"));
+				sendChunkSize /= 2;
+				continue;
+			}
+
+			StackBinaryReader<32> reader;
+			if (!msg.Send(reader))
+				return false;
+
+			data += toSend;
+			left -= toSend;
+		}
+		return true;
 	}
 
 	bool SessionClient::SendProcessFinished(ProcessImpl& process, u32 exitCode)

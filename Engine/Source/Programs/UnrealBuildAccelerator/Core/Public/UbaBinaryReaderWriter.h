@@ -56,7 +56,7 @@ namespace uba
 		};
 		void WriteLongString(const PreparedLongString& prepared);
 
-		bool WriteBytesCompressed(const void* data, u64 size);
+		bool WriteBytesCompressed(const void* data, u64 size, bool assertOnFail = true);
 
 		inline void WriteFileTime(u64 fileTime) { WriteU64(fileTime); }
 		inline void WriteFileAttributes(u32 attributes) { Write7BitEncoded(attributes); }

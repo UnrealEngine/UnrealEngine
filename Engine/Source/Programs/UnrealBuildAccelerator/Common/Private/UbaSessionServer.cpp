@@ -1991,8 +1991,9 @@ namespace uba
 		auto& process = *(RemoteProcess*)h.m_process;
 		auto& inputs = process.m_trackedInputs;
 		u64 inputsSize = reader.Read7BitEncoded();
-		inputs.resize(inputsSize);
-		reader.ReadBytesCompressed(inputs.data(), inputsSize);
+		u64 prevSize = inputs.size();
+		inputs.resize(prevSize + inputsSize);
+		reader.ReadBytesCompressed(inputs.data() + prevSize, inputsSize);
 		return true;
 	}
 
