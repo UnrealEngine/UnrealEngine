@@ -53,6 +53,7 @@ public class Composite : ModuleRules
 					"SlateCore",
 					"GeometryCore",
 					"ModelingComponentsEditorOnly",
+					"CQTest",
 				}
 			);
 		}
