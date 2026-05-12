@@ -1232,7 +1232,7 @@ TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, 
 TSharedPtr<SWidget> FTabManager::RestorePanelDrawer(const TSharedRef<SWidget>& InContent, const TSharedRef<SWindow>& ParentWindow)
 {
 	TSharedPtr<SDockingArea> HostArea = GetDockingAreaForPanelDrawer(ParentWindow);
-	
+
 	if (!ensureAlwaysMsgf(HostArea, TEXT("Cannot create a drawer in a window that is not managed by the docking system")))
 	{
 		return {};
@@ -2813,7 +2813,7 @@ bool FTabManager::CanInvokeInPanelDrawer(const FTabId& TabId, const TSharedPtr<S
 	{
 		return true;
 	}
-	
+
 	return false;
 }
 
@@ -3802,9 +3802,14 @@ void FGlobalTabmanager::RelocatePanelDrawerNomadTab(FTabAndManagerForDrawer Fore
 	
 	SDockTab* BackgroundedTab = BackgroundedTabAndSubManager.Key.Get();
 	FTabManager* BackgroundedTabManager = BackgroundedTabAndSubManager.Value.Get();
-	if (BackgroundedTabManager && BackgroundedTab)
+
+	// The panel drawer only support Major tab a the moment so don't bother with any other type of tab.
+	if (BackgroundedTabManager && BackgroundedTab && BackgroundedTab->GetTabRole() == ETabRole::MajorTab)
 	{
-		BackgroundedTab->GetDockArea()->SetPanelDrawerArea({});
+		if (TSharedPtr<SDockingArea> BackgroundTabbDockingArea = BackgroundedTab->GetDockArea())
+		{
+			BackgroundTabbDockingArea->SetPanelDrawerArea({});
+		}
 	}
 
 	SDockTab* ForegroundTab = ForegroundTabAndSubManager.Key.Get();
@@ -3813,7 +3818,14 @@ void FGlobalTabmanager::RelocatePanelDrawerNomadTab(FTabAndManagerForDrawer Fore
 	{
 		if (TSharedPtr<SDockingArea> Primary = ForegroundTabManager->GetDockingAreaForPanelDrawer(ForegroundTab->GetParentWindow()))
 		{
-			ForegroundTab->GetDockArea()->SetPanelDrawerArea(Primary->GetPanelDrawerArea());
+			// Don't try to forward a panel drawer from the tab nmanager to a tab if it doesn't have a panel drawer.
+			if (Primary->HasPanelDrawer())
+			{
+				if (TSharedPtr<SDockingArea> ForegroundTabDockingArea = ForegroundTab->GetDockArea())
+				{
+					ForegroundTabDockingArea->SetPanelDrawerArea(Primary->GetPanelDrawerArea());
+				}
+			}
 		}
 	}
 }
