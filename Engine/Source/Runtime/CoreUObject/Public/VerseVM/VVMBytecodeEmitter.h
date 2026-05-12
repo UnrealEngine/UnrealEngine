@@ -47,6 +47,11 @@ struct FOpEmitter
 		return *FilePath;
 	}
 
+	VUniqueString& GetProcedureName()
+	{
+		return *ProcedureName;
+	}
+
 	bool IsEmpty() const { return OpBytes.IsEmpty(); }
 
 	FConstantIndex AllocateConstant(VValue Constant)
