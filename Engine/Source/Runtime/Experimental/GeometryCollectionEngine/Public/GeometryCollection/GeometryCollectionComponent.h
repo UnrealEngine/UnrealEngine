@@ -1255,6 +1255,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Physics")
 	GEOMETRYCOLLECTIONENGINE_API void SetNotifyGlobalCrumblings(bool bNewNotifyGlobalCrumblings, bool bGlobalNewCrumblingEventIncludesChildren);
 	
+	/** Changes whether or not this component will get future global trailing notifications. */
+	UFUNCTION(BlueprintCallable, Category = "Physics")
+	GEOMETRYCOLLECTIONENGINE_API void SetNotifyGlobalTrailings(bool bNewNotifyGlobalTrailings);
+
 	/** Overrideable native notification */
 	virtual void NotifyBreak(const FChaosBreakEvent& Event) {};
 
@@ -1465,15 +1469,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global")
 	bool bNotifyGlobalBreaks;
 
-	/** If true, this component will generate collision events  that will be listened by the global event relay. */
+	/** If true, this component will generate collision events that will be listened by the global event relay. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global")
 	bool bNotifyGlobalCollisions;
 
-	/** If true, this component will generate removal events  that will be listened by the global event relay. */
+	/** If true, this component will generate removal events that will be listened by the global event relay. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global")
 	bool bNotifyGlobalRemovals;
 
-	/** If true, this component will generate crumbling events  that will be listened by the global event relay. */
+	/** If true, this component will generate crumbling events that will be listened by the global event relay. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global")
 	bool bNotifyGlobalCrumblings;
 
@@ -1481,6 +1485,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global", meta = (EditCondition = "bNotifyGlobalCrumblings"))
 	bool bGlobalCrumblingEventIncludesChildren;
 
+	/** If true, this component will generate trailing events that will be listened by the global event relay. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|Events|Global")
+	bool bNotifyGlobalTrailings;
 
 	/** If true, this component will save linear and angular velocities on its DynamicCollection. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ChaosPhysics|General")

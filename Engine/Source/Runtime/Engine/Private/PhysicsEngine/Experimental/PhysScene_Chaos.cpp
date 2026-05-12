@@ -557,6 +557,7 @@ FPhysScene_Chaos::FPhysScene_Chaos(AActor* InSolverActor
 	, LastBreakEventDispatchTime(Chaos::FReal(-1))
 	, LastRemovalEventDispatchTime(Chaos::FReal(-1))
 	, LastCrumblingEventDispatchTime(Chaos::FReal(-1))
+	, LastTrailingEventDispatchTime(Chaos::FReal(-1))
 #if WITH_EDITOR
 	, SingleStepCounter(0)
 #endif
@@ -581,7 +582,7 @@ FPhysScene_Chaos::FPhysScene_Chaos(AActor* InSolverActor
 	EventManager->RegisterHandler<Chaos::FBreakingEventData>(Chaos::EEventType::Breaking, this, &FPhysScene_Chaos::HandleBreakingEvents);
 	EventManager->RegisterHandler<Chaos::FRemovalEventData>(Chaos::EEventType::Removal, this, &FPhysScene_Chaos::HandleRemovalEvents);
 	EventManager->RegisterHandler<Chaos::FCrumblingEventData>(Chaos::EEventType::Crumbling, this, &FPhysScene_Chaos::HandleCrumblingEvents);
-
+	EventManager->RegisterHandler<Chaos::FTrailingEventData>(Chaos::EEventType::Trailing, this, &FPhysScene_Chaos::HandleTrailingEvents);
 
 	//Initialize unique ptrs that are just here to allow forward declare. This should be reworked todo(ocohen)
 #if TODO_FIX_REFERENCES_TO_ADDARRAY
@@ -1371,6 +1372,37 @@ void FPhysScene_Chaos::HandleCrumblingEvents(const Chaos::FCrumblingEventData& E
 		if (PendingCrumblingEvent.Num() > 0)
 		{
 			ChaosEventRelay->DispatchPhysicsCrumblingEvents(PendingCrumblingEvent);
+		}
+	}
+}
+
+void FPhysScene_Chaos::HandleTrailingEvents(const Chaos::FTrailingEventData& Event)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_HandleGlobalTrailingEvents);
+
+	const float TrailingDataTimestamp = Event.TrailingData.TimeCreated;
+	if (Event.TrailingData.bHasGlobalEvent && TrailingDataTimestamp > LastTrailingEventDispatchTime)
+	{
+		LastTrailingEventDispatchTime = TrailingDataTimestamp;
+		TArray<FChaosTrailingEvent> PendingTrailingEvent;
+		for (const Chaos::FTrailingData& TrailingDataItem : Event.TrailingData.AllTrailingsArray)
+		{
+			if ((TrailingDataItem.EmitterFlag & Chaos::EventEmitterFlag::GlobalDispatcher) && TrailingDataItem.Proxy)
+			{
+				FChaosTrailingEvent& TrailingEvent = PendingTrailingEvent.AddZeroed_GetRef();
+				TrailingEvent.Component = GetOwningComponent<UPrimitiveComponent>(TrailingDataItem.Proxy);
+				TrailingEvent.Location = TrailingDataItem.Location;
+				TrailingEvent.Orientation = TrailingDataItem.Orientation;
+				TrailingEvent.LinearVelocity = TrailingDataItem.Velocity;
+				TrailingEvent.AngularVelocity = TrailingDataItem.AngularVelocity;
+				TrailingEvent.Mass = static_cast<float>(TrailingDataItem.Mass);
+				TrailingEvent.LocalBounds = FBox(TrailingDataItem.BoundingBox.Min(), TrailingDataItem.BoundingBox.Max());
+				TrailingEvent.Index = TrailingDataItem.TransformGroupIndex;
+			}
+		}
+		if (PendingTrailingEvent.Num() > 0)
+		{
+			ChaosEventRelay->DispatchPhysicsTrailingEvents(PendingTrailingEvent);
 		}
 	}
 }

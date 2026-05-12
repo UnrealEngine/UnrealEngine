@@ -114,14 +114,16 @@ namespace Chaos
 	 */
 	struct FAllTrailingData : FTimeResource
 	{
-		FAllTrailingData() : AllTrailingsArray(FTrailingDataArray()) {}
+		FAllTrailingData() : AllTrailingsArray(FTrailingDataArray()), bHasGlobalEvent(false) {}
 
 		void Reset()
 		{
 			AllTrailingsArray.Reset();
+			bHasGlobalEvent = false;
 		}
 
 		FTrailingDataArray AllTrailingsArray;
+		bool bHasGlobalEvent;
 	};
 
 

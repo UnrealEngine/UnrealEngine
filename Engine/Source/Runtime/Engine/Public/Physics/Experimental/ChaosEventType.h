@@ -195,5 +195,55 @@ public:
 	TArray<int32> Children;
 };
 
+USTRUCT(BlueprintType)
+struct FChaosTrailingEvent
+{
+	GENERATED_BODY()
+
+public:
+
+	FChaosTrailingEvent()
+		: Component(nullptr)
+		, Location(FVector::ZeroVector)
+		, Orientation(FQuat::Identity)
+		, LinearVelocity(FVector::ZeroVector)
+		, AngularVelocity(FVector::ZeroVector)
+		, Mass(0)
+		, LocalBounds(ForceInitToZero)
+		, Index(INDEX_NONE)
+	{}
+
+	/** Primitive component involved in the trailing event */
+	UPROPERTY(BlueprintReadOnly, Category = "Trailing Event")
+	TObjectPtr<UPrimitiveComponent> Component = nullptr;
+
+	/** World location of the trailing piece  */
+	UPROPERTY(BlueprintReadOnly, Category = "Trailing Event")
+	FVector Location;
+
+	/** World orientation of the trailing piece */
+	UPROPERTY(BlueprintReadOnly, Category = "Trailing Event")
+	FQuat Orientation;
+
+	/** Linear Velocity of the trailing piece  */
+	UPROPERTY(BlueprintReadOnly, Category = "Trailing Event")
+	FVector LinearVelocity;
+
+	/** Angular Velocity of the trailing piece */
+	UPROPERTY(BlueprintReadOnly, Category = "Trailing Event")
+	FVector AngularVelocity;
+
+	/** Mass of the trailing piece in Kilograms */
+	UPROPERTY(BlueprintReadOnly, Category = "Trailing Event")
+	float Mass;
+
+	/** Local bounding box of the trailing piece   */
+	UPROPERTY(BlueprintReadOnly, Category = "Trailing Event")
+	FBox LocalBounds;
+
+	/** Index of the geometry collection bone if positive */
+	UPROPERTY(BlueprintReadOnly, Category = "Trailing Event")
+	int32 Index;
+};
 
 
