@@ -1830,6 +1830,7 @@ namespace Gauntlet
 
 		public AdbScreenRecorder Recorder;
 
+		private System.Threading.Timer DiagnosticPingTimer;
 
 
 		public AndroidAppInstance(TargetDeviceAndroid InDevice, AndroidAppInstall InInstall, IProcessResult InProcess)
@@ -1842,6 +1843,12 @@ namespace Gauntlet
 			if (Globals.Params.ParseParam("screenrecord"))
 			{
 				StartRecording();
+			}
+
+			// Start ping timer - runs every 5 seconds to monitor network connectivity
+			if (Globals.Params.ParseParam("androiddiagnostics"))
+			{
+				DiagnosticPingTimer = new Timer(PingGoogle, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
 			}
 		}
 
@@ -1864,6 +1871,12 @@ namespace Gauntlet
 				Install.AndroidDevice.KillRunningProcess(Install.AndroidPackageName);
 				LogProcess.StopProcess();
 				StopRecording();
+
+				if (DiagnosticPingTimer != null)
+				{
+					DiagnosticPingTimer.Dispose();
+					DiagnosticPingTimer = null;
+				}
 			}
 		}
 		public void StartRecording()
@@ -1896,6 +1909,12 @@ namespace Gauntlet
 		protected void SaveArtifacts()
 		{
 			StopRecording();
+
+			if (DiagnosticPingTimer != null)
+			{
+				DiagnosticPingTimer.Dispose();
+				DiagnosticPingTimer = null;
+			}
 
 			// Pull all the artifacts
 			string ArtifactPullCommand = string.Format("pull {0} \"{1}\"", Install.AndroidDevice.DeviceArtifactPath, Install.AndroidDevice.LocalCachePath);
@@ -1968,6 +1987,36 @@ namespace Gauntlet
 			}
 
 			return !bHasExited;
+		}
+		private void PingGoogle(object State)
+		{
+			try
+			{
+				IProcessResult PingResult = AndroidDevice.RunAdbDeviceCommand("shell ping -c 1 -W 3 www.google.com", bShouldLogCommand: false);
+				if (PingResult.ExitCode == 0 && !string.IsNullOrWhiteSpace(PingResult.Output))
+				{
+					int TimeIndex = PingResult.Output.IndexOf("time=", StringComparison.Ordinal);
+					if (TimeIndex >= 0)
+					{
+						string AfterTime = PingResult.Output.Substring(TimeIndex + 5);
+						int EndIndex = AfterTime.IndexOf(' ');
+						string Rtt = EndIndex >= 0 ? AfterTime.Substring(0, EndIndex) : AfterTime.Trim();
+						Log.Info("Android Diagnostics: Ping google.com: {0}ms", Rtt);
+					}
+					else
+					{
+						Log.Info("Android Diagnostics: Ping google.com: no response");
+					}
+				}
+				else
+				{
+					Log.Info("Android Diagnostics: Ping google.com: FAILED (exit={0})", PingResult.ExitCode);
+				}
+			}
+			catch (Exception Ex)
+			{
+				Log.Verbose("Android Diagnostics: Exception in ping: {0}", Ex.Message);
+			}
 		}
 	}
 
