@@ -196,7 +196,7 @@ enum class ECoordinateSystemTransformPolicy : uint8 {
 
 /** Controls whether SetDNAReader rebuilds the RigLogic runtime context.
  *  Use Defer when SetDNAReader is immediately followed by another mutation
- *  (e.g. ConvertDNAReaderToInitialSource) that will rebuild the context anyway,
+ *  (e.g. RestoreLegacyUEMHCCompatibility) that will rebuild the context anyway,
  *  to avoid the wasted FRigLogic construction.
  */
 UENUM(BlueprintType)

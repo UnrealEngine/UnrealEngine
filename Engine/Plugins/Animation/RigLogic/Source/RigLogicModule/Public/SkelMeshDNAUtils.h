@@ -71,7 +71,7 @@ public:
 	/** Sets DNA Reader either from old version of UDNAAsset or new UDNA, because the reader is widely used so having that in function can be useful.
 	 *
 	 *  Pass ERigLogicInitPolicy::Defer when this call is immediately followed by another
-	 *  operation that rebuilds the runtime context (e.g. ConvertDNAReaderToInitialSource).
+	 *  operation that rebuilds the runtime context (e.g. RestoreLegacyUEMHCCompatibility).
 	 */
 	static UE_API void SetDNAReader(USkeletalMesh* InSkelMesh, TSharedPtr<IDNAReader> InDNAReader,
 									EDNACopyPolicy CopyPolicy = EDNACopyPolicy::Copy,

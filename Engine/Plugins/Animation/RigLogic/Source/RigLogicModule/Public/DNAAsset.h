@@ -93,7 +93,7 @@ public:
 	* and when updating SkeletalMesh runtime with GeneSplicer.
 	*
 	* Pass ERigLogicInitPolicy::Defer when this call is immediately followed by another
-	* operation that rebuilds the runtime context (e.g. ConvertDNAReaderToInitialSource)
+	* operation that rebuilds the runtime context (e.g. RestoreLegacyUEMHCCompatibility)
 	* to avoid constructing an FRigLogic that will be thrown away.
 	**/
 	UE_API void SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader,
@@ -128,7 +128,7 @@ public:
 	 * Converts DNA reader data back to its original source space (Maya coordinate space)
 	 * and provides RigLogic with the same transformed data as in the legacy pipeline.
 	**/
-	UE_API void ConvertDNAReaderToInitialSource();
+	UE_API void RestoreLegacyUEMHCCompatibility();
 
 private:
 	friend struct FAnimNode_RigLogic;

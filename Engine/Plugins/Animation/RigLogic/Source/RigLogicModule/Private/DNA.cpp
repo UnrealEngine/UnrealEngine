@@ -168,7 +168,7 @@ void UDNA::SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader, EDNACopyPolicy C
 	// Skipping invalidation under Defer is safe because GetDNAIndexMapping sources its reader
 	// from RigRuntimeContext->DNAReader (not UDNA::DNAReader), so a stale-but-still-valid context
 	// stays paired with mappings built from the same underlying reader. The follow-up call
-	// (e.g. ConvertDNAReaderToInitialSource) will Invalidate+Initialize together.
+	// (e.g. RestoreLegacyUEMHCCompatibility) will Invalidate+Initialize together.
 	if (InitPolicy == ERigLogicInitPolicy::Initialize)
 	{
 		InvalidateRigRuntimeContext();
@@ -313,7 +313,7 @@ TSharedPtr<FDNAIndexMapping> UDNA::GetDNAIndexMapping(const USkeleton* Skeleton,
 	return DNAIndexMapping;
 }
 
-void UDNA::ConvertDNAReaderToInitialSource()
+void UDNA::RestoreLegacyUEMHCCompatibility()
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 

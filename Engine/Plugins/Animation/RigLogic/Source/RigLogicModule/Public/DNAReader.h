@@ -39,7 +39,7 @@ public:
 	/** Returns true if this reader is wrapped in the legacy adapter (FLegacyDNAReader),
 	 *  which applies the legacy Maya->UE coordinate swizzle on geometry queries regardless
 	 *  of FDNAConfig. Used by callers that must preserve UEMHC backwards-compatible behavior
-	 *  (e.g. ConvertDNAReaderToInitialSource) to detect when re-wrapping is required.
+	 *  (e.g. RestoreLegacyUEMHCCompatibility) to detect when re-wrapping is required.
 	 */
 	virtual bool IsLegacyWrapped() const { return false; }
 

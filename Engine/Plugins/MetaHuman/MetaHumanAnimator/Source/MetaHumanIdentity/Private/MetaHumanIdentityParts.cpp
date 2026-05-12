@@ -2060,12 +2060,12 @@ EIdentityErrorCode UMetaHumanIdentityFace::InitializeRig()
 
 		if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(RigSkeletalMesh))
 		{
-			DNAAsset->ConvertDNAReaderToInitialSource();
+			DNAAsset->RestoreLegacyUEMHCCompatibility();
 		}
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		else if (UDNAAsset* OldDNAAsset = USkelMeshDNAUtils::GetMeshDNA(RigSkeletalMesh))
 		{
-			OldDNAAsset->ConvertDNAReaderToInitialSource();
+			OldDNAAsset->RestoreLegacyUEMHCCompatibility();
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		RigComponent->SetSkeletalMesh(RigSkeletalMesh);

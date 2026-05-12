@@ -86,7 +86,7 @@ const coretechlib::titan::api::MetaHumanCreatorAPI* FMetaHumanCharacterIdentity:
 bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
 {
 
-	InDNAAsset->ConvertDNAReaderToInitialSource();
+	InDNAAsset->RestoreLegacyUEMHCCompatibility();
 	dna::Reader* BinaryDnaReader = InDNAAsset->GetDNAReader()->Unwrap();
 	
 	return Init(InMHCDataPath, InBodyMHCDataPath, BinaryDnaReader, InDNAAssetOrient);

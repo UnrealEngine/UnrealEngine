@@ -1797,14 +1797,14 @@ void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> 
 			UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(InSkeletalMesh);
 			if (DNAAsset)
 			{
-				DNAAsset->ConvertDNAReaderToInitialSource();
+				DNAAsset->RestoreLegacyUEMHCCompatibility();
 			}
 			else
 			{
 				UDNAAsset* LegacyDNAAsset = USkelMeshDNAUtils::GetMeshDNA(InSkeletalMesh);
 				if (LegacyDNAAsset)
 				{
-					LegacyDNAAsset->ConvertDNAReaderToInitialSource();
+					LegacyDNAAsset->RestoreLegacyUEMHCCompatibility();
 				}
 			}
 		}
