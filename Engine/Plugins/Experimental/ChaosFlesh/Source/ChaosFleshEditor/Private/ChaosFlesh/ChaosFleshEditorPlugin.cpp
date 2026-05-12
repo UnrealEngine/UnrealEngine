@@ -19,6 +19,7 @@
 
 #include "ChaosFleshRendering/FleshTetrahedronRenderableType.h"
 #include "ChaosFleshRendering/FleshVectorFieldRenderableType.h"
+#include "ChaosFleshRendering/FleshFiberFieldRenderableType.h"
 
 #define LOCTEXT_NAMESPACE "FleshEditor"
 
@@ -91,6 +92,7 @@ void IChaosFleshEditorPlugin::StartupModule()
 	// Register render types
 	UE::Flesh::Private::RegisterFleshTetrahedronRenderableTypes();
 	UE::Flesh::Private::RegisterFleshVectorFieldRenderableTypes();
+	UE::Flesh::Private::RegisterFleshFiberFieldRenderableTypes();
 
 	FDataflowTemplateRegistry::Get().RegisterTemplateFolder(UFleshAsset::StaticClass(),
 		{ TEXT("/ChaosFlesh/Templates"), FSlateIcon("ChaosFleshEditorStyle", "ClassThumbnail.FleshAsset") });

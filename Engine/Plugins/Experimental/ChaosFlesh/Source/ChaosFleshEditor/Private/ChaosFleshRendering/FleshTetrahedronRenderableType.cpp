@@ -15,13 +15,17 @@
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "Dataflow/DataflowEngineUtil.h"
 
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
 
 #include "UObject/ObjectPtr.h"
+#include "Components/StaticMeshComponent.h"
 
 #include "ChaosFlesh/TetrahedralCollection.h"
+
+#define LOCTEXT_NAMESPACE "DataflowTetrahedronRenderableType"
 
 namespace UE::Flesh::Private
 {
@@ -37,10 +41,7 @@ namespace UE::Flesh::Private
 	public:
 		FFleshTetrahedronRenderableType()
 		{
-			constexpr bool bDepthTested = false;
-			Material = (bDepthTested) 
-				? LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/PointSetComponentMaterial"))
-				: LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial"));
+			Material = UE::Dataflow::RenderMaterial::GetDataflowLinesMaterial();
 		}
 
 	private:
@@ -63,6 +64,15 @@ namespace UE::Flesh::Private
 
 			if (Settings)
 			{
+				using namespace UE::Dataflow;
+
+				static FName BaseParentName = TEXT("Tetrahedrons");
+				UPrimitiveComponent* ParentComponent = OutComponents.AddNewComponent<UStaticMeshComponent>(BaseParentName);
+				if (!ParentComponent)
+				{
+					return;
+				}
+
 				const FManagedArrayCollection& Collection = GetCollection(Instance);
 
 				if (Collection.HasGroup(FTetrahedralCollection::TetrahedralGroup) &&
@@ -140,7 +150,7 @@ namespace UE::Flesh::Private
 							LineStarts.Init(FVector(0.f), NumTetras * 6);
 							LineEnds.Init(FVector(0.f), NumTetras * 6);
 
-							if (ULineSetComponent* LineComponent = OutComponents.AddNewComponent<ULineSetComponent>(LineComponentName))
+							if (ULineSetComponent* LineComponent = OutComponents.AddNewComponent<ULineSetComponent>(LineComponentName, ParentComponent))
 							{
 								for (int32 Idx = 0; Idx < NumTetras; ++Idx)
 								{
@@ -178,5 +188,16 @@ namespace UE::Flesh::Private
 	void RegisterFleshTetrahedronRenderableTypes()
 	{
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FFleshTetrahedronRenderableType);
+
+		static const FName TetrahedronsCategoryName(TEXT("Tetrahedrons"));
+
+		UDataflowRenderableTypeSettings::RegisterSection(
+			UDataflowFleshTetrahedronRenderSettings::StaticClass(),
+			"Tetrahedrons",
+			LOCTEXT("Tetrahedrons", "Tetrahedrons"),
+			{ TetrahedronsCategoryName }
+		);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE 

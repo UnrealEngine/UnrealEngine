@@ -12,10 +12,16 @@ class UDataflowFleshVectorFieldRenderSettings : public UDataflowRenderableTypeSe
 {
 	GENERATED_BODY()
 public:
+	/** Controls the visibility of the vector field */
 	UPROPERTY(EditAnywhere, Category = "VectorField")
-	float LineThickness = 2.0f;
+	bool bVisible = false;
 
-	UPROPERTY(EditAnywhere, Category = "VectorField")
+	/** Thickness of lines displaying the vector field */
+	UPROPERTY(EditAnywhere, Category = "VectorField", meta = (EditCondition = "bVisible"))
+	float LineThickness = 1.0f;
+
+	/** Scalar to modify the length of the vectors in the vector field */
+	UPROPERTY(EditAnywhere, Category = "VectorField", meta = (EditCondition = "bVisible"))
 	float LengthScalar = 1.0f;
 };
 
