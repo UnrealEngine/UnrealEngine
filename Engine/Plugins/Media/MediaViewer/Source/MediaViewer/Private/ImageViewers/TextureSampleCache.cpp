@@ -2,32 +2,273 @@
 
 #include "ImageViewers/TextureSampleCache.h"
 
+#include "ColorManagement/TransferFunctions.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GlobalShader.h"
+#include "HAL/CriticalSection.h"
+#include "HAL/IConsoleManager.h"
+#include "Math/Float16Color.h"
 #include "MediaViewerUtils.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "PixelFormat.h"
+#include "RHIGPUReadback.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
+#include "Templates/UniquePtr.h"
 #include "TextureResource.h"
-#include "UObject/Package.h"
-#include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
+
+#include <atomic>
+
+static TAutoConsoleVariable<bool> CVarMediaViewerEnableColorPicker(
+	TEXT("MediaViewer.EnableColorPicker"),
+	true,
+	TEXT("If true (default), enables async per-pixel readback for the Media Viewer color picker."),
+	ECVF_Default
+);
 
 namespace UE::MediaViewer::Private
 {
+/** Intermediate Render Target Size */
+constexpr int32 SampleRTSize = 1;
 
-FTextureSampleCache::FTextureSampleCache()
+/** Intermediate Render Target Format */
+constexpr ETextureRenderTargetFormat SampleRTFormat = RTF_RGBA16f;
+
+class FMediaViewerTextureSampleResource
 {
-}
+public:
+	struct FPixelColorSample
+	{
+		FIntPoint Coordinates;
+		TOptional<FTimespan> Time;
+		FLinearColor Color;
+	};
+
+	// === Game-thread API ===
+
+	bool ShouldSample(const FIntPoint& InCoordinates, const TOptional<FTimespan>& InTime) const
+	{
+		FScopeLock Lock(&SampleCS);
+		return bDirty || !CachedSample.IsSet() || InCoordinates != CachedSample->Coordinates
+			|| (InTime.IsSet() && (CachedSample->Time != InTime.GetValue()));
+	}
+
+	const FLinearColor* TryGetCachedColor() const
+	{
+		FScopeLock Lock(&SampleCS);
+		return CachedSample.IsSet() ? &CachedSample->Color : nullptr;
+	}
+
+	void MarkDirty()
+	{
+		FScopeLock Lock(&SampleCS);
+		bDirty = true;
+	}
+
+	void Invalidate()
+	{
+		FScopeLock Lock(&SampleCS);
+		CachedSample.Reset();
+		// Force ShouldSample() to return true once the caller resamples, even if
+		// a now-cancelled in-flight readback would have published the same coords.
+		bDirty = true;
+	}
+
+	// Reserve the single outstanding-pump slot. Returns true if no pump is currently
+	// queued and the caller may proceed to ENQUEUE_RENDER_COMMAND. Returns false if a
+	// pump is already in flight - the caller should drop this paint's request rather
+	// than spam redundant render commands while a readback is pending. The slot is
+	// released by ReleasePumpReservation_RenderThread at the lambda's exit.
+	bool TryReservePump()
+	{
+		return !bPumpQueued.exchange(true, std::memory_order_acq_rel);
+	}
+
+	// === Render-thread API ===
+
+	void Init_RenderThread()
+	{
+		check(IsInRenderingThread());
+		Readback = MakeUnique<FRHIGPUTextureReadback>(TEXT("MediaViewerColorPickerReadback"));
+	}
+
+	void ReleasePumpReservation_RenderThread()
+	{
+		check(IsInRenderingThread());
+		bPumpQueued.store(false, std::memory_order_release);
+	}
+
+	void Pump_RenderThread(FRHICommandListImmediate& InRHICmdList, UTexture* InSource, UTextureRenderTarget2D* InIntermediate, const FIntPoint& InCoordinates, const TOptional<FTimespan>& InTime)
+	{
+		check(IsInRenderingThread());
+
+		// Using this to detect media texture.
+		const bool bIsMediaTexture = InSource->HasRuntimeVariableSRGB();
+		
+		// Drain any in-flight readback that the GPU has finished. The readback
+		// object's 1x1 staging texture and fence are kept alive across samples -
+		// EnqueueCopy reuses them on the next kick.
+		if (bReadbackInFlight && Readback->IsReady())
+		{
+			int32 RowPitchInPixels = 0;
+			if (void* Data = Readback->Lock(RowPitchInPixels))
+			{
+				const FFloat16Color* Pixel = static_cast<const FFloat16Color*>(Data);
+				const FLinearColor RawColor(*Pixel);
+
+				// Media Texture seems to have been converted to linear one time too many.
+				const FLinearColor Color = bIsMediaTexture ? UE::Color::Encode(UE::Color::EEncoding::sRGB, RawColor) : RawColor;
+
+				{
+					FScopeLock Lock(&SampleCS);
+					CachedSample = { PendingCoordinates, PendingTime, Color };
+					bDirty = false;
+				}
+
+				Readback->Unlock();
+			}
+
+			bReadbackInFlight = false;
+		}
+
+		// If a readback is still in flight, do not start another one. The next pump will retry.
+		if (bReadbackInFlight)
+		{
+			return;
+		}
+
+		FTextureResource* SourceResource = InSource->GetResource();
+
+		if (!SourceResource || !SourceResource->TextureRHI.IsValid())
+		{
+			return;
+		}
+
+		constexpr uint32 MinDimension = 3;
+
+		if (SourceResource->GetSizeX() < MinDimension || SourceResource->GetSizeY() < MinDimension)
+		{
+			return;
+		}
+
+		FTextureResource* IntermediateResource = InIntermediate->GetResource();
+
+		if (!IntermediateResource || !IntermediateResource->TextureRHI.IsValid())
+		{
+			return;
+		}
+
+		const FIntPoint ClampedCoords(
+			FMath::Clamp(InCoordinates.X, 0, static_cast<int32>(SourceResource->GetSizeX()) - 1),
+			FMath::Clamp(InCoordinates.Y, 0, static_cast<int32>(SourceResource->GetSizeY()) - 1)
+		);
+
+		// 1x1 sub-region blit: source[ClampedCoords] -> intermediate[0,0].
+		{
+			FRDGBuilder GraphBuilder(InRHICmdList);
+
+			FRDGTexture* InputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceResource->TextureRHI, TEXT("MediaViewerSampleSource")));
+			FRDGTexture* OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(IntermediateResource->TextureRHI, TEXT("MediaViewerSampleIntermediate")));
+
+			FRDGDrawTextureInfo DrawInfo;
+			DrawInfo.Size = FIntPoint(1, 1);
+			DrawInfo.SourcePosition = ClampedCoords;
+			DrawInfo.DestPosition = FIntPoint(0, 0);
+
+			const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			AddDrawTexturePass(GraphBuilder, GlobalShaderMap, InputTexture, OutputTexture, DrawInfo);
+
+			GraphBuilder.Execute();
+		}
+
+		Readback->EnqueueCopy(
+			InRHICmdList,
+			IntermediateResource->TextureRHI,
+			FIntVector(0, 0, 0),
+			/* SourceSlice */ 0,
+			FIntVector(1, 1, 1)
+		);
+
+		bReadbackInFlight = true;
+		PendingCoordinates = ClampedCoords;
+		PendingTime = InTime;
+	}
+
+	void CancelInFlight_RenderThread()
+	{
+		check(IsInRenderingThread());
+		// Drop the tracking flag. Any GPU work already submitted will complete and
+		// write into the staging texture, but the next EnqueueCopy clears the fence
+		// and reuses the staging texture, so the orphaned write is harmless.
+		bReadbackInFlight = false;
+		PendingCoordinates = FIntPoint::ZeroValue;
+		PendingTime.Reset();
+
+		// A pump enqueued ahead of the cancel may have already drained an obsolete
+		// readback and republished a "ghost" sample after the caller's Invalidate.
+		// Wipe the cache so the post-cancel state matches the caller's intent.
+		FScopeLock Lock(&SampleCS);
+		CachedSample.Reset();
+		bDirty = true;
+	}
+
+private:
+	// Render-thread-only readback state.
+	TUniquePtr<FRHIGPUTextureReadback> Readback;
+	bool bReadbackInFlight = false;
+	FIntPoint PendingCoordinates = FIntPoint::ZeroValue;
+	TOptional<FTimespan> PendingTime;
+
+	// Cross-thread enqueue gate. Set by GT in TryReservePump before each
+	// ENQUEUE_RENDER_COMMAND, cleared by RT at lambda exit. Prevents a Slate
+	// repaint storm from spamming the RT command queue while a previous pump
+	// is still pending.
+	std::atomic<bool> bPumpQueued{false};
+
+	// Cross-thread cached sample, written by Pump_RenderThread, read by the game thread.
+	mutable FCriticalSection SampleCS;
+	bool bDirty = true;
+	TOptional<FPixelColorSample> CachedSample;
+};
 
 FTextureSampleCache::FTextureSampleCache(TNotNull<UTexture*> InTexture, EPixelFormat InPixelFormat)
 	: TextureWeak(InTexture)
-	, SampleCS(FCriticalSection())
 	, RenderTarget(nullptr)
+	, SampleResource(MakeShared<FMediaViewerTextureSampleResource>())
 {
+	check(IsInGameThread());
+
+	// Construction of FRHIGPUTextureReadback creates an RHI fence and must run on the
+	// render thread. FIFO ordering guarantees this Init runs before any subsequent
+	// Pump enqueued by GetPixelColor.
+	ENQUEUE_RENDER_COMMAND(MediaViewerInitSampleResource)(
+		[Resource = SampleResource](FRHICommandListImmediate&)
+		{
+			Resource->Init_RenderThread();
+		}
+	);
+}
+
+FTextureSampleCache::~FTextureSampleCache()
+{
+	check(IsInGameThread());
+
+	if (SampleResource)
+	{
+		// Hand off destruction of the resource (and its readback fence/staging texture)
+		// to the render thread. FIFO ordering ensures any in-flight pump command runs
+		// to completion before the resource is destroyed.
+		ENQUEUE_RENDER_COMMAND(MediaViewerDeleteSampleResource)(
+			[Resource = MoveTemp(SampleResource)](FRHICommandListImmediate&) mutable
+			{
+				Resource.Reset();
+			}
+		);
+	}
 }
 
 bool FTextureSampleCache::IsValid() const
@@ -35,87 +276,105 @@ bool FTextureSampleCache::IsValid() const
 	return TextureWeak.IsValid();
 }
 
-bool FTextureSampleCache::NeedsUpdate(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime) const
-{
-	UTexture* Texture = TextureWeak.Get();
-
-	if (!Texture)
-	{
-		return false;
-	}
-
-	constexpr int32 MinimumSurfaceSize = 3;
-
-	if (Texture->GetSurfaceWidth() < MinimumSurfaceSize || Texture->GetSurfaceHeight() < MinimumSurfaceSize)
-	{
-		return false;
-	}
-
-	FScopeLock Lock(&SampleCS);
-	return bDirty || !PixelColorSample.IsSet() || InPixelCoordinates != PixelColorSample->Coordinates
-		|| (InTime.IsSet() && (PixelColorSample->Time != InTime.GetValue()));
-}
-
 const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime)
 {
-	UTexture* Texture = TextureWeak.Get();
-
-	if (!Texture)
+	if (!CVarMediaViewerEnableColorPicker.GetValueOnAnyThread())
 	{
 		return nullptr;
 	}
 
-	const bool bNeedsUpdate = NeedsUpdate(InPixelCoordinates, InTime);
+	UTexture* Texture = TextureWeak.Get();
 
-	if (bNeedsUpdate)
+	if (!Texture || !SampleResource)
 	{
-		// If we're already using a render target, we're good to directly sample it.
-		if (Texture && Texture->IsA<UTextureRenderTarget2D>())
+		return nullptr;
+	}
+
+	// Note: small-source check (MinDimension) lives on the render thread side -
+	// UTexture::GetSurfaceWidth/Height returns 0 for not-yet-initialized media textures
+	// while the render-side FTextureResource is already valid, so a GT-side check would
+	// drop legitimate first-frame samples.
+	if (SampleResource->ShouldSample(InPixelCoordinates, InTime))
+	{
+		// Lazy-create the 1x1 intermediate render target. UObject construction must happen on the game thread.
+		if (!RenderTarget)
 		{
-			SetPixelColor_RHI(InPixelCoordinates, InTime, Texture);
+			RenderTarget = FMediaViewerUtils::CreateRenderTarget(
+				FIntPoint(SampleRTSize, SampleRTSize),
+				/* Transparent */ true,
+				SampleRTFormat
+			);
 		}
-		else
+
+		// Gate the enqueue on a single outstanding pump: a fast-moving cursor
+		// produces a Slate repaint per frame, but each empty pump (with a readback
+		// already in flight) is wasted RT work. Skipping the enqueue when one is
+		// already pending defeats the spam without sacrificing latency - the next
+		// paint after the lambda releases the slot will pick up the latest coords.
+		if (RenderTarget && SampleResource->TryReservePump())
 		{
-			SetPixelColor_RenderTarget(InPixelCoordinates, InTime);
+			ENQUEUE_RENDER_COMMAND(MediaViewerSamplePixel)
+			(
+				[ResourceWeak = SampleResource.ToWeakPtr(),
+				 SourceWeak = TWeakObjectPtr<UTexture>(Texture),
+				 IntermediateWeak = TWeakObjectPtr<UTextureRenderTarget2D>(RenderTarget),
+				 InPixelCoordinates, InTime]
+				(FRHICommandListImmediate& RHICmdList)
+				{
+					TSharedPtr<FMediaViewerTextureSampleResource> Resource = ResourceWeak.Pin();
+
+					if (!Resource.IsValid())
+					{
+						return;
+					}
+
+					ON_SCOPE_EXIT { Resource->ReleasePumpReservation_RenderThread(); };
+
+					UTexture* Source = SourceWeak.Get();
+					UTextureRenderTarget2D* Intermediate = IntermediateWeak.Get();
+
+					if (!Source || !Intermediate)
+					{
+						return;
+					}
+
+					Resource->Pump_RenderThread(RHICmdList, Source, Intermediate, InPixelCoordinates, InTime);
+				}
+			);
 		}
 	}
 
-	{
-		FScopeLock Lock(&SampleCS);
-
-		if (PixelColorSample.IsSet())
-		{
-			return &PixelColorSample->Color;
-		}
-	}
-
-	return nullptr;
+	return SampleResource->TryGetCachedColor();
 }
 
 void FTextureSampleCache::MarkDirty()
 {
-	FScopeLock Lock(&SampleCS);
-	bDirty = true;
+	if (SampleResource)
+	{
+		SampleResource->MarkDirty();
+	}
 }
 
 void FTextureSampleCache::Invalidate()
 {
+	if (!SampleResource)
 	{
-		FScopeLock Lock(&SampleCS);
-		PixelColorSample.Reset();
+		return;
 	}
-}
 
-FTextureSampleCache& FTextureSampleCache::operator=(const FTextureSampleCache& InOther)
-{
-	FScopeLock MyLock(&SampleCS);
-	FScopeLock OtherLock(&InOther.SampleCS);
+	SampleResource->Invalidate();
 
-	TextureWeak = InOther.TextureWeak;
-	bDirty = InOther.bDirty;
-	PixelColorSample = InOther.PixelColorSample;
-	
-	return *this;
+	// Cancel any in-flight readback so its result doesn't repopulate the cached
+	// sample after the caller deliberately cleared it.
+	ENQUEUE_RENDER_COMMAND(MediaViewerCancelReadback)(
+		[ResourceWeak = SampleResource.ToWeakPtr()](FRHICommandListImmediate&)
+		{
+			if (const TSharedPtr<FMediaViewerTextureSampleResource> Resource = ResourceWeak.Pin())
+			{
+				Resource->CancelInFlight_RenderThread();
+			}
+		}
+	);
 }
 
 FString FTextureSampleCache::GetReferencerName() const
@@ -130,180 +389,6 @@ void FTextureSampleCache::AddReferencedObjects(FReferenceCollector& InCollector)
 	{
 		InCollector.AddReferencedObject(RenderTarget);
 	}
-}
-
-void FTextureSampleCache::SetPixelColor_RHI(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime, UTexture* InTexture)
-{
-	ENQUEUE_RENDER_COMMAND(GetPixelColors)
-	(
-		[ThisWeak = SharedThis(this).ToWeakPtr(), TextureWeak = TWeakObjectPtr<UTexture>(InTexture), InPixelCoordinates, InTime](FRHICommandListImmediate& RHICmdList)
-		{
-			TSharedPtr<FTextureSampleCache> This = ThisWeak.Pin();
-
-			if (!This.IsValid())
-			{
-				return;
-			}
-
-			TStrongObjectPtr<UTexture> TextureToSample = TextureWeak.Pin();
-
-			if (!TextureToSample.IsValid())
-			{
-				return;
-			}
-
-			if (FTextureResource* TextureResource = TextureToSample->GetResource())
-			{
-				const FIntVector Size = TextureResource->TextureRHI->GetSizeXYZ();
-				TArray<FLinearColor> Data;
-				FIntRect Rect(InPixelCoordinates.X, InPixelCoordinates.Y, InPixelCoordinates.X + 1, InPixelCoordinates.Y + 1);
-				RHICmdList.ReadSurfaceData(TextureResource->TextureRHI, Rect, Data, FReadSurfaceDataFlags());
-
-				if (!Data.IsEmpty())
-				{
-					{
-						FScopeLock Lock(&This->SampleCS);
-
-						This->PixelColorSample = {
-							InPixelCoordinates,
-							InTime,
-							Data[0]
-						};
-
-						This->bDirty = false;
-					}
-					return;
-				}
-			}
-
-			{
-				FScopeLock Lock(&This->SampleCS);
-				This->PixelColorSample.Reset();
-			}
-		}
-	);
-}
-
-void FTextureSampleCache::SetPixelColor_RenderTarget(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime)
-{
-	UTexture* Texture = TextureWeak.Get();
-
-	if (!Texture)
-	{
-		return;
-	}
-
-	if (!RenderTarget)
-	{
-		// We need to know if the texture is float or int.
-		bool bIsFloat = false;
-	
-		// todo: find a way to get the texture's pixel format. Now using rhi directly.
-		if (const FTextureResource* Resource = Texture->GetResource())
-		{
-			if (Resource->TextureRHI)
-			{
-				bIsFloat = IsFloatFormat(Resource->TextureRHI->GetDesc().Format);
-			}
-		}
-
-		ETextureRenderTargetFormat RenderTargetFormat;
-
-		if (bIsFloat)
-		{
-			RenderTargetFormat = RTF_RGBA16f;
-		}
-		else
-		{
-			const EGammaSpace Encoding = Texture->GetGammaSpace();
-			RenderTargetFormat = (Encoding == EGammaSpace::Linear) ? RTF_RGBA8 : RTF_RGBA8_SRGB;
-		}
-
-		RenderTarget = FMediaViewerUtils::CreateRenderTarget(
-			FIntPoint(
-				FMath::RoundToInt(Texture->GetSurfaceWidth()),
-				FMath::RoundToInt(Texture->GetSurfaceHeight())
-			),
-			/* Transparent */ true,
-			RenderTargetFormat
-		);
-
-		if (!RenderTarget)
-		{
-			return;
-		}
-	}
-
-	bool bNeedsUpdate = false;
-
-	{
-		FScopeLock Lock(&SampleCS);
-		bNeedsUpdate = !PixelColorSample.IsSet() || InTime != PixelColorSample->Time;
-	}
-
-	if (!bNeedsUpdate)
-	{
-		SetPixelColor_RHI(InPixelCoordinates, InTime, RenderTarget);
-		return;
-	}
-
-	FRenderComplete OnComplete = FRenderComplete::CreateSPLambda(
-		this,
-		[this, InPixelCoordinates, InTime](bool bSuccess)
-		{
-			if (bSuccess)
-			{
-				SetPixelColor_RHI(InPixelCoordinates, InTime, RenderTarget);
-			}
-		}
-	);
-
-	ENQUEUE_RENDER_COMMAND(CopyViewportRenderTarget)(
-		[Source = Texture, Target = RenderTarget, OnComplete](FRHICommandListImmediate& InRHICmdList)
-		{
-			FTextureResource* SourceResource = Source->GetResource();
-
-			if (!SourceResource || !SourceResource->TextureRHI.IsValid())
-			{
-				OnComplete.ExecuteIfBound(false);
-				return;
-			}
-
-			constexpr uint32 MinDimension = 3;
-
-			if (SourceResource->GetSizeX() < MinDimension || SourceResource->GetSizeY() < MinDimension)
-			{
-				OnComplete.ExecuteIfBound(false);
-				return;
-			}
-
-			FTextureResource* TargetResource = Target->GetResource();
-
-			if (!TargetResource || !TargetResource->TextureRHI.IsValid())
-			{
-				OnComplete.ExecuteIfBound(false);
-				return;
-			}
-
-			if (TargetResource->GetSizeX() < MinDimension || TargetResource->GetSizeY() < MinDimension)
-			{
-				OnComplete.ExecuteIfBound(false);
-				return;
-			}
-
-			FRDGBuilder GraphBuilder(InRHICmdList);
-			
-			FRDGTexture* InputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceResource->TextureRHI, TEXT("SourceTexture")));
-			FRDGTexture* OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TargetResource->TextureRHI, TEXT("TargetTexture")));
-			const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-
-			AddDrawTexturePass(GraphBuilder, GlobalShaderMap, InputTexture, OutputTexture, FRDGDrawTextureInfo());
-
-			GraphBuilder.Execute();
-
-			OnComplete.ExecuteIfBound(true);
-		}
-	);
 }
 
 } // UE::MediaViewer::Private
