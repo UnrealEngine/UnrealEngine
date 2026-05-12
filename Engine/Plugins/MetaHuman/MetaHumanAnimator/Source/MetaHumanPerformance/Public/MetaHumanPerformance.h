@@ -284,28 +284,32 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bEasyToEditControlCurves = false;
 
-	/* Flag indicating if performance predictive solver preview should be skipped */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage || (InputType == EDataInputType::MonoFootage && BodyTrackerMode == EMetaHumanBodyTrackerMode::Offline)", EditConditionHides))
+	/* Flag indicating if performance predictive solver preview should be ran */
+	UPROPERTY(EditAnywhere, DisplayName = "Run Preview Pass", Category = "Processing Parameters", 
+			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage || (InputType == EDataInputType::MonoFootage && bBodyTracking)", EditConditionHides))
 	bool bSkipPreview = false;
 
-	/* Flag indicating if filtering should be skipped */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	/* Flag indicating if process should run animation filtering */
+	UPROPERTY(EditAnywhere, DisplayName = "Filter Animation", Category = "Processing Parameters", 
+			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bSkipFiltering = false;
 
-	/* Flag indicating if facial solving should be skipped */
+	/* Flag indicating if facial solving should be performed */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters")
-	bool bSkipFace = false;
+	bool bFaceTracking = true;
 
-	/* Flag indicating if tongue solving should be skipped */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage || (InputType == EDataInputType::MonoFootage && !bSkipFace)", EditConditionHides))
+	/* Flag indicating if the process should run tongue solving */
+	UPROPERTY(EditAnywhere, DisplayName = "Solve Tongue", Category = "Processing Parameters", 
+			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bSkipTongueSolve = false;
 
 	/* Flag indicating if body tracking should be performed */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters")
-	EMetaHumanBodyTrackerMode BodyTrackerMode = EMetaHumanBodyTrackerMode::None;
+	bool bBodyTracking = false;
 
-	/* Flag indicating if per-vertex solve (which is slow to process but gives slightly better animation results) should be skipped */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	/* Flag indicating if the process should run per-vertex solve (which is slow to process but gives slightly better animation results) */
+	UPROPERTY(EditAnywhere, DisplayName = "Run Per Vertex Solve", Category = "Processing Parameters", 
+			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bSkipPerVertexSolve = true;
 
 	/* Flag indicating if we should use realtime audio solve */
@@ -332,7 +336,7 @@ public:
 	FAudioDrivenAnimationModels AudioDrivenAnimationModels;
 
 	/* The models to be used by the monocular pipeline */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Processing Parameters", meta = (DisplayName = "Models", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Processing Parameters", meta = (DisplayName = "Facial Models", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	FMonocularAnimationPipelineModels MonocularAnimationPipelineModels;
 	
 	/* The estimated focal length of the footage */
@@ -376,7 +380,8 @@ public:
 	int32 RealtimeAudioLookahead = 80.0;
 
 	/* Flag indicating whether processing diagnostics should be calculated during processing */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Processing Diagnostics", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Compute Diagnostics", Category = "Processing Diagnostics", 
+			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bSkipDiagnostics = false;
 
 	/* The minimum percentage of the face region which should have valid depth-map pixels. Below this value a diagnostic warning will be flagged. */

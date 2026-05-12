@@ -378,7 +378,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(UObject* InVi
 	}
 	else if (InVisualizeObject->IsA(UBlueprint::StaticClass()))
 	{
-		if (Performance->BodyTrackerMode != EMetaHumanBodyTrackerMode::None && BodyDriverActor && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+		if (Performance->bBodyTracking && BodyDriverActor && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 		{
 			UChildActorComponent* BlueprintComponent = NewObject<UChildActorComponent>(PreviewActor, TEXT("Blueprint"));
 			VisualizationObjectComponent = BlueprintComponent;
@@ -685,7 +685,9 @@ void FMetaHumanPerformanceEditorToolkit::PostInitAssetEditor()
 
 	HandleSourceDataChanged(Performance->FootageCaptureData, Performance->GetAudioForProcessing(), true);
 	HandleFrameRangeChanged(Performance->StartFrameToProcess, Performance->EndFrameToProcess);
-	HandleBodyTrackerModeChanged(Performance->BodyTrackerMode);
+
+	EMetaHumanBodyTrackerMode BodyTrackerMode = Performance->bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
+	HandleBodyTrackerModeChanged(BodyTrackerMode);
 	HandleVisualizeObjectChanged(Performance->VisualizationObject);
 	HandleSequencerGlobalTimeChanged();
 
@@ -1179,7 +1181,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(UObject* I
 			// Set the actor label to be the name of the identity as sequencer uses this label to name the actor track
 			PreviewActor->SetActorLabel(Performance->Identity->GetName());
 		}
-		else if (Performance->BodyTrackerMode != EMetaHumanBodyTrackerMode::None)
+		else if (Performance->bBodyTracking)
 		{
 			FTransform NoseBoneTransform;
 			USkeleton* MetaHumanSkeleton = LoadObject<USkeleton>(nullptr, TEXT("/MetaHuman/IdentityTemplate/Face_Archetype_Skeleton.Face_Archetype_Skeleton"));
@@ -1304,7 +1306,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged(c
 
 	PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerFaceBindingId, InControlRigAssetReference, RecordControlRigFace, EFrameAnimationDataType::Face));
 
-	if (Performance->BodyTrackerMode != EMetaHumanBodyTrackerMode::None && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+	if (Performance->bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 	{
 		IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
 		PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerBodyBindingId, FControlRigAssetStrongReference(LoadClass<UControlRig>(nullptr, *BodyTracker.GetBodyControlRigAssetPath())), RecordControlRigBody, EFrameAnimationDataType::Body)); // JGC Should this be selectable
@@ -1416,7 +1418,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged(EPerforma
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	check(MovieScene);
 
-	if (Performance->BodyTrackerMode == EMetaHumanBodyTrackerMode::None)
+	if (!Performance->bBodyTracking)
 	{
 		const FTransform ReferenceFrameTransform = Performance->CalculateReferenceFramePose();
 
