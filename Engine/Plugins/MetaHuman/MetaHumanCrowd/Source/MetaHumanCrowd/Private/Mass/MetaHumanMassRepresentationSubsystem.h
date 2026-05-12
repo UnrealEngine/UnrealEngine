@@ -7,7 +7,6 @@
 #include "MetaHumanMassRepresentationSubsystem.generated.h"
 
 class UMetaHumanCharacterInstance;
-class UAnimSequenceTransformProviderData;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMetaHumanMassRepresentation, Log, All);
 
@@ -38,18 +37,6 @@ struct FMetaHumanMassInstanceRegistryData
 };
 
 /**
- * ASTPD-per-skeleton registry for animation transform providers.
- */
-USTRUCT()
-struct FMetaHumanMassSequenceRegistryData
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TMap<uint32, TObjectPtr<UAnimSequenceTransformProviderData>> AnimSequenceMap;
-};
-
-/**
  * Subsystem responsible for all visual of metahuman mass agents.
  * Extends the engine MassRepresentationSubsystem (which now has native ISKM support)
  * with MetaHuman-specific functionality: MHI registry, appearance management, etc.
@@ -61,26 +48,20 @@ class UMetaHumanMassRepresentationSubsystem : public UMassRepresentationSubsyste
 
 public:
 	/**
-	 *  Get the matching ISKM representation for a particular appearance indexed into the array of appearances the Subsystem is configured with
+	 *  Get the matching ISKM visualization handle for a given appearance ID.
 	 */
 	FSkinnedMeshInstanceVisualizationDescHandle GetSkinnedMeshInstanceByAppearanceId(uint32 AppearanceId) const;
 
 	/**
-	 *  Get the matching MHI representation for a particular appearance indexed into the array of appearances the Subsystem is configured with
+	 *  Get the matching MHI for a given appearance ID.
 	 */
 	UMetaHumanCharacterInstance* GetMetaHumanInstanceByAppearanceId(uint32 AppearanceId) const;
 
-	TArray<uint32> InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanCharacterInstance*>& InstanceData, UAnimSequenceTransformProviderData* ParentAnimSequence, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides);
+	TArray<uint32> InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanCharacterInstance*>& InstanceData, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides);
 
 protected:
 	UPROPERTY(Transient)
 	FMetaHumanMassInstanceRegistryData InstanceRegistryData;
-
-	UPROPERTY(Transient)
-	FMetaHumanMassSequenceRegistryData SequenceRegistryData;
-
-private:
-	UAnimSequenceTransformProviderData* GetSequence(USkeletalMesh* SkelMesh, UAnimSequenceTransformProviderData* BaseAnimations);
 };
 
 #undef UE_API

@@ -22,10 +22,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides;
 
-	/** Anim Sequence Transform Provider to use */
-	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
-	TObjectPtr<UAnimSequenceTransformProviderData> ParentAnimSequence = nullptr;
-
 	/** Number of steady-state (phase-offset) tracks per animation sequence.
 	 *  More tracks = more phase variety in looping crowds, but more GPU memory.
 	 *  Min 1 = full lockstep. */

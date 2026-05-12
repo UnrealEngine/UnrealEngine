@@ -32,6 +32,52 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceTransformProviderData.h"
 
+namespace UE::MetaHuman::CrowdEditorPipelinePrivate
+{
+
+/**
+ * Creates a per-mesh ASTPD by copying Sequences and Layers from a root provider
+ * and binding SkinnedAsset to the given skeletal mesh.
+ *
+ * This is the build-time equivalent of the runtime clone logic that previously
+ * lived in MetaHumanMassRepresentationSubsystem::GetSequence(). Creating these at
+ * build time allows the ASTPD's derived data cache (per-sequence bounding boxes)
+ * to go through the cook pipeline.
+ */
+static UAnimSequenceTransformProviderData* CreatePerMeshTransformProvider(
+	UAnimSequenceTransformProviderData* RootProvider,
+	USkeletalMesh* TargetMesh,
+	const FString& AssetName,
+	UObject* Outer)
+{
+	if (!RootProvider || !TargetMesh)
+	{
+		return nullptr;
+	}
+
+	UAnimSequenceTransformProviderData* PerMeshProvider = NewObject<UAnimSequenceTransformProviderData>(Outer, *AssetName, RF_Public);
+
+	// Set SkinnedAsset to the target mesh
+	FObjectPropertyBase* SkinnedAssetProperty = CastField<FObjectPropertyBase>(
+		UAnimSequenceTransformProviderData::StaticClass()->FindPropertyByName(TEXT("SkinnedAsset")));
+	check(SkinnedAssetProperty);
+	SkinnedAssetProperty->SetObjectPropertyValue_InContainer(PerMeshProvider, TargetMesh);
+
+	// Copy Sequences from root
+	FProperty* SequencesProperty = UAnimSequenceTransformProviderData::StaticClass()->FindPropertyByName(TEXT("Sequences"));
+	check(SequencesProperty);
+	SequencesProperty->CopyCompleteValue_InContainer(PerMeshProvider, RootProvider);
+
+	// Copy Layers from root
+	FProperty* LayersProperty = UAnimSequenceTransformProviderData::StaticClass()->FindPropertyByName(TEXT("Layers"));
+	check(LayersProperty);
+	LayersProperty->CopyCompleteValue_InContainer(PerMeshProvider, RootProvider);
+
+	return PerMeshProvider;
+}
+
+} // namespace UE::MetaHuman::CrowdEditorPipelinePrivate
+
 UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 {
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
@@ -790,6 +836,12 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	// Metadata produced during baking, accumulated per head item key and applied at Phase 6 integration.
 	TMap<FMetaHumanPaletteItemKey, TArray<FMetaHumanGeneratedAssetMetadata>> HeadBakedMetadata;
 
+	// The first root provider produced during baking, captured for use by non-face per-mesh ASTPDs
+	// (body, outfit, groom). Each head has its own root provider with head-specific baked face
+	// tracks, but non-face meshes don't evaluate those tracks (their bone maps don't include face
+	// bones), so any head's root provider can be used as the Sequences/Layers source for them.
+	UAnimSequenceTransformProviderData* AnyRootProvider = nullptr;
+
 	if (AnimationConfig)
 	{
 		for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget>& HeadGroomFitTarget : Locals.HeadGroomFitTargets)
@@ -914,6 +966,159 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 				HeadBuildOutput->BakedAnimRootProvider = RootProvider;
 				HeadBakedMetadata.FindOrAdd(HeadItemKey).Emplace(RootProvider, TEXT("Animations"), HeadCharacterName);
+
+				// Capture the first root provider for use by non-face meshes (body/outfit/groom).
+				if (!AnyRootProvider)
+				{
+					AnyRootProvider = RootProvider;
+				}
+			}
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Phase 5.5: Create per-mesh ASTPDs for all instanced meshes
+	//
+	// Each instanced mesh gets its own ASTPD with SkinnedAsset bound to that specific mesh,
+	// sharing the root provider's Sequences/Layers. Creating these at build time (rather than
+	// runtime as transient objects) allows the ASTPD DDC — specifically per-sequence bounding
+	// boxes in FAnimSequenceTransformProviderCachedData — to go through the cook pipeline.
+	//
+	// Actor-variant meshes do not get ASTPDs (they use traditional anim BPs, not ISKM tracks).
+	// -------------------------------------------------------------------------
+
+	{
+		using UE::MetaHuman::CrowdEditorPipelinePrivate::CreatePerMeshTransformProvider;
+
+		// 5.5a. Head (face) meshes — each head uses its own root provider
+		for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionHeadBuildOutput>& HeadPair : HeadCollectionBuildOutputs)
+		{
+			FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput = HeadPair.Value;
+			if (!HeadBuildOutput.InstancedFaceMesh || !HeadBuildOutput.BakedAnimRootProvider)
+			{
+				continue;
+			}
+
+			const FString FaceAssetName = FString::Printf(TEXT("%s_ASTPD_Face"), *HeadBuildOutput.InstancedFaceMesh->GetName());
+			HeadBuildOutput.InstancedFaceMeshTransformProvider = CreatePerMeshTransformProvider(
+				HeadBuildOutput.BakedAnimRootProvider,
+				HeadBuildOutput.InstancedFaceMesh,
+				FaceAssetName,
+				Params.OuterForGeneratedAssets);
+
+			if (HeadBuildOutput.InstancedFaceMeshTransformProvider)
+			{
+				HeadBakedMetadata.FindOrAdd(HeadPair.Key).Emplace(HeadBuildOutput.InstancedFaceMeshTransformProvider, TEXT("Animations"), FaceAssetName);
+			}
+		}
+
+		// 5.5b. Body meshes — use AnyRootProvider (body mesh bone maps don't include face bones,
+		// so head-specific baked face tracks in the root provider are harmlessly ignored).
+		if (AnyRootProvider)
+		{
+			for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionBodyBuildOutput>& BodyPair : BodyCollectionBuildOutputs)
+			{
+				FMetaHumanCrowdCollectionBodyBuildOutput& BodyBuildOutput = BodyPair.Value;
+				if (!BodyBuildOutput.InstancedBodyMesh)
+				{
+					continue;
+				}
+
+				const FString BodyAssetName = FString::Printf(TEXT("%s_ASTPD_Body"), *BodyBuildOutput.InstancedBodyMesh->GetName());
+				BodyBuildOutput.InstancedBodyMeshTransformProvider = CreatePerMeshTransformProvider(
+					AnyRootProvider,
+					BodyBuildOutput.InstancedBodyMesh,
+					BodyAssetName,
+					Params.OuterForGeneratedAssets);
+			}
+		}
+
+		// 5.5c. Outfit meshes — walk the integrated outfit build outputs and populate the parallel
+		// transform-provider maps alongside the existing instanced mesh maps.
+		if (AnyRootProvider)
+		{
+			for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
+			{
+				if (!Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdCollectionOutfitBuildOutput>())
+				{
+					continue;
+				}
+
+				FMetaHumanPipelineBuiltData* MutableBuiltData = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(Pair.Key);
+				if (!MutableBuiltData)
+				{
+					continue;
+				}
+				FMetaHumanCrowdCollectionOutfitBuildOutput* OutfitOutput = MutableBuiltData->BuildOutput.GetMutablePtr<FMetaHumanCrowdCollectionOutfitBuildOutput>();
+				if (!OutfitOutput)
+				{
+					continue;
+				}
+
+				for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>>& MeshPair : OutfitOutput->BodyToInstancedOutfitMeshMap)
+				{
+					if (!MeshPair.Value)
+					{
+						continue;
+					}
+
+					const FString OutfitAssetName = FString::Printf(TEXT("%s_ASTPD_Outfit"), *MeshPair.Value->GetName());
+					UAnimSequenceTransformProviderData* OutfitProvider = CreatePerMeshTransformProvider(
+						AnyRootProvider,
+						MeshPair.Value,
+						OutfitAssetName,
+						Params.OuterForGeneratedAssets);
+
+					if (OutfitProvider)
+					{
+						OutfitOutput->BodyToInstancedOutfitTransformProviderMap.Add(MeshPair.Key, OutfitProvider);
+						MutableBuiltData->Metadata.Emplace(OutfitProvider, TEXT("Animations"), OutfitAssetName);
+					}
+				}
+			}
+		}
+
+		// 5.5d. Groom meshes — same pattern as outfits.
+		if (AnyRootProvider)
+		{
+			for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
+			{
+				if (!Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdCollectionGroomBuildOutput>())
+				{
+					continue;
+				}
+
+				FMetaHumanPipelineBuiltData* MutableBuiltData = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(Pair.Key);
+				if (!MutableBuiltData)
+				{
+					continue;
+				}
+				FMetaHumanCrowdCollectionGroomBuildOutput* GroomOutput = MutableBuiltData->BuildOutput.GetMutablePtr<FMetaHumanCrowdCollectionGroomBuildOutput>();
+				if (!GroomOutput)
+				{
+					continue;
+				}
+
+				for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>>& MeshPair : GroomOutput->ItemToInstancedGroomMeshMap)
+				{
+					if (!MeshPair.Value)
+					{
+						continue;
+					}
+
+					const FString GroomAssetName = FString::Printf(TEXT("%s_ASTPD_Groom"), *MeshPair.Value->GetName());
+					UAnimSequenceTransformProviderData* GroomProvider = CreatePerMeshTransformProvider(
+						AnyRootProvider,
+						MeshPair.Value,
+						GroomAssetName,
+						Params.OuterForGeneratedAssets);
+
+					if (GroomProvider)
+					{
+						GroomOutput->ItemToInstancedGroomTransformProviderMap.Add(MeshPair.Key, GroomProvider);
+						MutableBuiltData->Metadata.Emplace(GroomProvider, TEXT("Animations"), GroomAssetName);
+					}
+				}
 			}
 		}
 	}

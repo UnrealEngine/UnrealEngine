@@ -26,6 +26,10 @@ public:
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> InstancedFaceMesh;
 
+	/** Pre-built ASTPD for the instanced face mesh (SkinnedAsset = InstancedFaceMesh, Sequences/Layers from BakedAnimRootProvider). */
+	UPROPERTY()
+	TObjectPtr<UAnimSequenceTransformProviderData> InstancedFaceMeshTransformProvider;
+
 	UPROPERTY()
 	TObjectPtr<UAnimSequenceTransformProviderData> BakedAnimRootProvider;
 };
@@ -55,6 +59,10 @@ public:
 	/** nullptr when body geometry has been merged onto clothing meshes. */
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> InstancedBodyMesh;
+
+	/** Pre-built ASTPD for the instanced body mesh. nullptr when InstancedBodyMesh is nullptr. */
+	UPROPERTY()
+	TObjectPtr<UAnimSequenceTransformProviderData> InstancedBodyMeshTransformProvider;
 };
 
 /** Collection-level build output for an outfit item. */
@@ -69,6 +77,10 @@ public:
 
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> BodyToInstancedOutfitMeshMap;
+
+	/** Pre-built ASTPDs for the instanced outfit meshes, keyed by the same body item key as BodyToInstancedOutfitMeshMap. */
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, TObjectPtr<UAnimSequenceTransformProviderData>> BodyToInstancedOutfitTransformProviderMap;
 };
 
 /** Collection-level build output for a groom item. */
@@ -83,6 +95,10 @@ public:
 
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> ItemToInstancedGroomMeshMap;
+
+	/** Pre-built ASTPDs for the instanced groom meshes, keyed by the same head item key as ItemToInstancedGroomMeshMap. */
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, TObjectPtr<UAnimSequenceTransformProviderData>> ItemToInstancedGroomTransformProviderMap;
 };
 
 USTRUCT(BlueprintType)
@@ -107,6 +123,10 @@ struct FMetaHumanCrowdInstancedClothingAssemblyOutput
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TObjectPtr<class USkeletalMesh> OutfitMesh;
+
+	/** Pre-built ASTPD for this outfit mesh. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class UAnimSequenceTransformProviderData> TransformProvider;
 
 	/** Per-slot ISKM material and custom data. Keyed by material slot name. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
@@ -135,6 +155,10 @@ struct FMetaHumanCrowdInstancedGroomAssemblyOutput
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TObjectPtr<USkeletalMesh> CardsMesh;
+
+	/** Pre-built ASTPD for this groom cards mesh. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class UAnimSequenceTransformProviderData> TransformProvider;
 
 	/** Per-slot ISKM material and custom data. Keyed by material slot name. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
@@ -166,8 +190,16 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Instanced")
 	TObjectPtr<class USkeletalMesh> InstancedFaceMesh;
 
+	/** Pre-built ASTPD for the instanced face mesh. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Instanced")
+	TObjectPtr<class UAnimSequenceTransformProviderData> InstancedFaceMeshTransformProvider;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Instanced")
 	TObjectPtr<class USkeletalMesh> InstancedBodyMesh;
+
+	/** Pre-built ASTPD for the instanced body mesh. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Instanced")
+	TObjectPtr<class UAnimSequenceTransformProviderData> InstancedBodyMeshTransformProvider;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Instanced")
 	TArray<FMetaHumanCrowdInstancedClothingAssemblyOutput> InstancedClothing;
