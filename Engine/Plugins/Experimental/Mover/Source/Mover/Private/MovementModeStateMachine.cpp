@@ -10,8 +10,6 @@
 #include "MoverSimulation.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "Templates/SubclassOf.h"
-#include "Engine/World.h"
-#include "GameFramework/GameStateBase.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovementModeStateMachine)
@@ -873,10 +871,8 @@ void UMovementModeStateMachine::FlushQueuedMovesToGroup(const FMoverTimeStep& Ti
 		}
 		else
 		{
-			UWorld* World = GetWorld();
-			AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
-			double ServerTimeMs = GameState ? (GameState->GetServerWorldTimeSeconds() * 1000.0) : 0.0;
-			bShouldFlushMove = QueuedMove.SchedulingInfo.ShouldExecuteAtTimeMs(ServerTimeMs);
+			double MaxServerTimeMsThisFrame = TimeStep.BaseSimTimeMs + TimeStep.StepMs;
+			bShouldFlushMove = QueuedMove.SchedulingInfo.ShouldExecuteAtTimeMs(MaxServerTimeMsThisFrame);
 		}
 		if (bShouldFlushMove)
 		{
@@ -1023,10 +1019,8 @@ bool UMovementModeStateMachine::ApplyInstantEffects(FApplyMovementEffectParams& 
 		}
 		else
 		{
-			UWorld* World = GetWorld();
-			AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
-			double ServerTimeMs = GameState ? (GameState->GetServerWorldTimeSeconds() * 1000.0) : 0.0;
-			bShouldApplyEffect = QueuedEffect.SchedulingInfo.ShouldExecuteAtTimeMs(ServerTimeMs);
+			double MaxServerTimeMsThisFrame = ApplyEffectParams.TimeStep->BaseSimTimeMs + ApplyEffectParams.TimeStep->StepMs;
+			bShouldApplyEffect = QueuedEffect.SchedulingInfo.ShouldExecuteAtTimeMs(MaxServerTimeMsThisFrame);
 		}
 		if (bShouldApplyEffect)
 		{
