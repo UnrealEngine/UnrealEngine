@@ -364,14 +364,14 @@ struct FForEachFunctionInputOptions
 void ForEachFunctionInput(UNiagaraStackEntry* Entry, TFunction<bool(UNiagaraStackFunctionInput*)> Func, const FForEachFunctionInputOptions& Options = {})
 {
 	for (UNiagaraStackEntry* ChildItem :
-	TNiagaraStackEntryEnumerable<UNiagaraStackEntry>(*Entry)
+		TNiagaraStackEntryEnumerable<UNiagaraStackEntry>(*Entry)
 		.Children().OfType<UNiagaraStackEntry>())
-			{
-				if (UNiagaraStackFunctionInput* StackFunctionInput = Cast<UNiagaraStackFunctionInput>(ChildItem))
-				{
+	{
+		if (UNiagaraStackFunctionInput* StackFunctionInput = Cast<UNiagaraStackFunctionInput>(ChildItem))
+		{
 			bool bContinue = Func(StackFunctionInput);
 			if (Options.bRecurseIntoInputs)
-					{
+			{
 				ForEachFunctionInput(ChildItem, Func, Options);
 			}
 			if (!bContinue)
@@ -382,8 +382,8 @@ void ForEachFunctionInput(UNiagaraStackEntry* Entry, TFunction<bool(UNiagaraStac
 		else if (Options.bRecurseIntoCategories)
 		{
 			ForEachFunctionInput(ChildItem, Func, Options);
-					}
-				}
+		}
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////

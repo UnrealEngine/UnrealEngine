@@ -2382,35 +2382,41 @@ void UNiagaraStackFunctionInput::SetLocalValue(TSharedRef<FStructOnScope> InLoca
 
 void UNiagaraStackFunctionInput::SetDataInterfaceValueExternal(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType, TFunction<void(UNiagaraDataInterface*)> ExternalSet)
 {
-	if(ensureMsgf(InDataInterfaceType && InDataInterfaceType->IsChildOf(InputType.GetClass()), TEXT("Can not set an input to an unrelated type.")))
+	if (!ensureMsgf(InDataInterfaceType && InDataInterfaceType->IsChildOf(InputType.GetClass()), TEXT("Can not set an input to an unrelated type.")))
 	{
-		TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
-		FScopedTransaction ScopedTransaction(LOCTEXT("UpdateInputLocalDataValue", "Update input local data interface value"));
-		bool bGraphWillNeedRelayout = false;
-		UEdGraphPin* OverridePin = GetOverridePin();
+		return;
+	}
 
-		if (OverridePin != nullptr && OverridePin->LinkedTo.Num() > 0)
+	TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
+	FScopedTransaction ScopedTransaction(LOCTEXT("UpdateInputLocalDataValue", "Update input local data interface value"));
+
+	// Edit the placeholder, not the override; the manager's OnChanged handler syncs to the override.
+	// PostEditChangeProperty does not broadcast OnChanged, so we do it explicitly. Modify() captures
+	// the placeholder under the transaction so undo/redo stays in step with the override.
+	UNiagaraNodeFunctionCall& FunctionCallNode = *OwningFunctionCallNode.Get();
+	const TSharedRef<FNiagaraSystemViewModel> OwningSystemVM = GetSystemViewModel();
+
+	FGuid EmitterHandleId;
+	if (GetEmitterViewModel().IsValid())
+	{
+		UNiagaraSystem& OwningSystem = OwningSystemVM->GetSystem();
+		if (const FNiagaraEmitterHandle* Handle = FNiagaraEditorUtilities::GetEmitterHandleForEmitter(OwningSystem, GetEmitterViewModel()->GetEmitter()))
 		{
-			// If there is an override pin and it's linked we'll need to remove all of the linked nodes to set a local value.
-			RemoveNodesForOverridePin(*OverridePin);
-			bGraphWillNeedRelayout = true;
+			EmitterHandleId = Handle->GetId();
 		}
+	}
 
-		if (OverridePin == nullptr)
-		{
-			OverridePin = &GetOrCreateOverridePin();
-		}
+	TSharedRef<FNiagaraPlaceholderDataInterfaceHandle> PlaceholderHandle =
+		OwningSystemVM->GetPlaceholderDataInterfaceManager()->GetOrCreatePlaceholderDataInterface(
+			EmitterHandleId, FunctionCallNode, InputParameterHandle, InDataInterfaceType);
+	UNiagaraDataInterface* PlaceholderDataInterface = PlaceholderHandle->GetDataInterface();
 
-		UNiagaraDataInterface* NewDataInterface = nullptr;
-		FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(*OverridePin, InDataInterfaceType, AliasedInputParameterHandle.GetParameterHandleString().ToString(), NewDataInterface);
-
+	if (PlaceholderDataInterface && ExternalSet)
+	{
+		PlaceholderDataInterface->Modify();
+		ExternalSet(PlaceholderDataInterface);
+		PlaceholderDataInterface->OnChanged().Broadcast();
 		RefreshValues();
-
-		if (NewDataInterface && ExternalSet)
-		{
-			ExternalSet(NewDataInterface);
-			RefreshValues();
-		}
 	}
 }
 
