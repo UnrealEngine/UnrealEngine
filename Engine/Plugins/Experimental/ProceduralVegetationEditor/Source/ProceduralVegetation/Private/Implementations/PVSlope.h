@@ -26,7 +26,7 @@ struct FPVSlopeParams
 
 	/** The angle of the ground. Measured in degrees. */
 	UPROPERTY(EditAnywhere, Category = "Slope", meta = (Units = Degrees, ClampMin = -90.0f, ClampMax = 90.0f, UIMin = -90.0f, UIMax = 90.0f))
-	float SlopeAngle = 22.5;
+	float SlopeAngle = 0;
 
 	/** The direction of the slope. Measured in degrees. */
 	UPROPERTY(EditAnywhere, Category = "Slope", meta = (Units = Degrees, ClampMin = -180.0f, ClampMax = 180.0f, UIMin = -180.0f, UIMax = 180.0f))
