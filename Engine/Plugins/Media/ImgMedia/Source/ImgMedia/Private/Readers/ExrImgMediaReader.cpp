@@ -51,7 +51,20 @@ FExrImgMediaReader::~FExrImgMediaReader()
 
 bool FExrImgMediaReader::GetFrameInfo(const FString& ImagePath, FImgMediaFrameInfo& OutInfo)
 {
-	return GetInfo(ImagePath, OutInfo);
+	if (!GetInfo(ImagePath, OutInfo))
+	{
+		return false;
+	}
+
+	// Only read mip 0; in-file multi-resolution levels not supported
+	// todo: Implement Imf::TiledRgbaInputFile::readTile to relax this.
+	if (OutInfo.NumMipLevels > 1)
+	{
+		OutInfo.NumMipLevels = 1;
+		OutInfo.UncompressedSize = GetMipBufferTotalSize(OutInfo.Dim, /*bInHasMips*/ false);
+	}
+
+	return true;
 }
 
 FExrImgMediaReader::EReadResult FExrImgMediaReader::ReadTiles
@@ -193,11 +206,6 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSe
 		}
 	}
 
-	// Get tile info.
-	int32 NumTilesX = Loader->GetNumTilesX();
-	int32 NumTilesY = Loader->GetNumTilesY();
-	bool bHasTiles = (NumTilesX * NumTilesY) > 1;
-
 	int32 BytesPerPixelPerChannel = sizeof(uint16);
 	int32 NumChannels = 4;
 	int32 BytesPerPixel = BytesPerPixelPerChannel * NumChannels;
@@ -280,11 +288,7 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSe
 				FString Image = Loader->GetImagePath(FrameId, CurrentMipLevel);
 				FString BaseImage;
 
-				if (bHasTiles)
-				{
-					UE_LOGF(LogImgMedia, Error, "Non-GPU reader doesn't currently support natively-tiled EXR file %ls", *Image);
-				}
-				else if (LayerName.IsEmpty())
+				if (LayerName.IsEmpty())
 				{
 					FRgbaInputFile InputFile(Image, 2);
 					if (InputFile.HasInputFile())

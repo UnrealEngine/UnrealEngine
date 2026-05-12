@@ -114,6 +114,12 @@ FExrImgMediaReaderGpu::~FExrImgMediaReaderGpu()
 	});
 }
 
+bool FExrImgMediaReaderGpu::GetFrameInfo(const FString& ImagePath, FImgMediaFrameInfo& OutInfo)
+{
+	// Skip the CPU reader's single-mip clamp; the GPU path reads in-file mip levels natively.
+	return GetInfo(ImagePath, OutInfo);
+}
+
 FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 	( const int32 CurrentMipLevel
 	, const FMediaTileSelection& CurrentTileSelection
