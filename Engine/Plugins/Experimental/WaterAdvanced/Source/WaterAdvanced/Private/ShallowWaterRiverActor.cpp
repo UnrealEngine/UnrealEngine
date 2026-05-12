@@ -230,6 +230,19 @@ void UShallowWaterRiverComponent::PostLoad()
 
 void UShallowWaterRiverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	// nothing to do on a server
+	if (!FApp::CanEverRender() || IsRunningDedicatedServer())
+	{
+		return;
+	}
+	else if (UWorld* World = GetWorld()) // PIE server
+	{
+		if (World->IsNetMode(NM_DedicatedServer))
+		{
+			return;
+		}
+	}
+
 #if WITH_EDITOR
 	// lots of tick ordering issues, so we try to initialize on the first tick too
 	if (!bTickInitialize && (RiverSimSystem == nullptr || (RenderState == EShallowWaterRenderState::LiveSim && !bIsInitialized)))
