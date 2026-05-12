@@ -967,7 +967,7 @@ namespace UE::Subsonic::Editor
 				// it can be rolled back. The lambda is intentionally fire-and-forget with
 				// no captures from the surrounding stack, so no lifetime concerns arise.
 				// bCanRedo is false because the reverted parameter change left stale bindings
-				// that were declined — re-applying it would reintroduce the same stale state.
+				// that were declined -- re-applying it would reintroduce the same stale state.
 				if (OutResponse == EStaleBindingResponse::Revert)
 				{
 					FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::UndoParameterTransaction"), 0.0f, [](float)

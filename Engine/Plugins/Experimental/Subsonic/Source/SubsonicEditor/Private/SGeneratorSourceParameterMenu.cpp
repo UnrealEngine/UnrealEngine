@@ -128,6 +128,7 @@ void SGeneratorSourceParameterMenu::OnCollectAllActions(FGraphActionListBuilderB
 {
 	using namespace GeneratorSourceParameterMenuPrivate;
 
+	const FString NoneString = FName().ToString();
 	for (const TPair<FName, TArray<FAvailableSourceParameter>>& GroupPair : GroupedCandidates)
 	{
 		// Higher Grouping numbers render above lower ones, so the desired display order
@@ -147,6 +148,7 @@ void SGeneratorSourceParameterMenu::OnCollectAllActions(FGraphActionListBuilderB
 		// interfaces with shared roots (e.g. .MIDI and .WavePlayer) fused at the top.
 		TArray<FString> InterfaceParts;
 		GroupPair.Key.ToString().ParseIntoArray(InterfaceParts, TEXT("."));
+		InterfaceParts.RemoveAll([&NoneString](const FString& Part) { return Part == NoneString; });
 
 		for (const FAvailableSourceParameter& Entry : GroupPair.Value)
 		{
@@ -196,7 +198,7 @@ void SGeneratorSourceParameterMenu::OnCollectAllActions(FGraphActionListBuilderB
 			}
 
 			// The interface name is already the parent expander chain in the menu, so
-			// each row's label should be just the leaf segment of the parameter name —
+			// each row's label should be just the leaf segment of the parameter name,
 			// not the qualified ParamName and not Info.DisplayName, which interfaces
 			// frequently populate with the same fully-qualified path. SplitName splits
 			// on the last namespace delimiter; for bare names (Default group, loose-leaf

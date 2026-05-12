@@ -25,7 +25,7 @@ namespace UE::Subsonic
 		// Extends FBindingContextStruct to accept a const UPropertyBag* and track
 		// whether the binding originates from an event-level parameter bag.
 		// The const_cast in the constructor is required because FBindingContextStruct::Struct
-		// is a non-const UStruct* — the underlying property-access API is not const-correct.
+		// is a non-const UStruct* -- the underlying property-access API is not const-correct.
 		struct FSubsonicBindingContextStruct : public FBindingContextStruct
 		{
 			bool bIsEventBinding = false;

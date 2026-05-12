@@ -42,7 +42,7 @@ namespace UE::Subsonic::Editor
 		// type. Bag descriptors are stored under SanitizePropertyName(ParamName) (interface
 		// inputs like "MIDI.NoteNumber" become "MIDI_NoteNumber"), so the setters must look
 		// up by the sanitized name; the descriptor's ValueType (rather than DefaultValue's
-		// ParamType) is the source of truth — see FindDescBySanitizedName for rationale.
+		// ParamType) is the source of truth -- see FindDescBySanitizedName for rationale.
 		void ApplyDefaultToBag(FInstancedPropertyBag& OutBag, const FAudioParameter& DefaultValue)
 		{
 			const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(DefaultValue.ParamName);
@@ -77,7 +77,7 @@ namespace UE::Subsonic::Editor
 
 		// Returns true when Bag's current value for ParamName differs from the supplied default.
 		// Drives the reset-to-default arrow visibility. Switches on the bag descriptor's
-		// ValueType — see FindDescBySanitizedName for why ParamType is not used.
+		// ValueType -- see FindDescBySanitizedName for why ParamType is not used.
 		bool IsBagValueDifferentFromDefault(const FInstancedPropertyBag& Bag, FName ParamName, const FAudioParameter& DefaultValue)
 		{
 			const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(ParamName);
@@ -123,10 +123,10 @@ namespace UE::Subsonic::Editor
 
 		// Node builder for the FGeneratorSourceParameterStore::Parameters bag. Doubles as the
 		// "Set Parameter" collapsible header: GenerateHeaderRowContent emits the label + combo
-		// button, and AddChildRows lays out the per-parameter rows under it (flat for Default and
-		// Graph Inputs, nested expandable groups for interfaces). The bag's FInstancedPropertyBag
-		// child handles are materialized by FPropertyBagInstanceDataDetails and routed through
-		// AddChildRows so we can override display name / tooltip / trash / reset-to-default.
+		// button, and AddChildRows lays out the per-parameter rows under it (flat for parameters
+		// with no namespace, nested expandable groups for namespaced parameters). The bag's
+		// FInstancedPropertyBag child handles are materialized by FPropertyBagInstanceDataDetails
+		// and routed through AddChildRows so display name/tool icons can override (ex. delete, reset-to-default)
 		class FSourceParameterBagDetails : public FPropertyBagInstanceDataDetails
 		{
 		public:
