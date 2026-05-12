@@ -398,6 +398,7 @@ void SPCGEditorGraphEmbeddedSubgraphsView::Construct(const FArguments& InArgs, c
 			.ListItemsSource(&Items)
 			.OnMouseButtonDoubleClick(this, &SPCGEditorGraphEmbeddedSubgraphsView::OnEmbeddedSubgraphItemDoubleClick)
 			.OnKeyDownHandler(this, &SPCGEditorGraphEmbeddedSubgraphsView::OnEmbeddedSubgraphItemKeyDownHandler)
+			.OnContextMenuOpening(this, &SPCGEditorGraphEmbeddedSubgraphsView::OpenContextMenu)
 		];
 	}
 }
@@ -499,6 +500,43 @@ FReply SPCGEditorGraphEmbeddedSubgraphsView::OnEmbeddedSubgraphItemKeyDownHandle
 	}
 
 	return FReply::Unhandled();
+}
+
+TSharedPtr<SWidget> SPCGEditorGraphEmbeddedSubgraphsView::OpenContextMenu()
+{
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, /*InCommandList=*/nullptr);
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("RenameEmbeddedSubgraph", "Rename Embedded Subgraph"),
+		LOCTEXT("RenameEmbeddedSubgraph_Tooltip", "Allows renaming the selected embedded subgraph."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSPLambda(this, [this]()
+			{ 
+					if (ListView->GetNumItemsSelected() == 1) 
+					{ 
+						ListView->GetSelectedItems()[0]->RenameRequest(); 
+					}
+			}),
+			FCanExecuteAction::CreateSPLambda(this, [this]() { return ListView->GetNumItemsSelected() == 1; }))
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("DeleteEmbeddedSubgraphs", "Delete Embedded Subgraph"),
+		LOCTEXT("DeleteEmbeddedSubgraphs_Tooltip", "Removes the selected embedded subgraphs from the current graph."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSPLambda(this, [this]()
+			{
+				TArray<TSharedPtr<PCGEditorGraphEmbeddedSubgraphsView::FEmbeddedSubgraphItem>> SelectedItems = ListView->GetSelectedItems();
+				for (auto& SelectedItem : SelectedItems)
+				{
+					SelectedItem->Delete();
+				}
+			}),
+			FCanExecuteAction::CreateSPLambda(this, [this]() { return !ListView->GetSelectedItems().IsEmpty(); }))
+	);
+
+	return MenuBuilder.MakeWidget();
 }
 
 #undef LOCTEXT_NAMESPACE

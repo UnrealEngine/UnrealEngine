@@ -39,6 +39,7 @@ private:
 	FReply OnEmbeddedSubgraphItemKeyDownHandler(const FGeometry&, const FKeyEvent& InKeyEvent) const;
 	UPCGGraph* GetEditorGraph() const;
 	void RefreshEmbeddedSubgraphsList();
+	TSharedPtr<SWidget> OpenContextMenu();
 
 	TArray<TSharedPtr<PCGEditorGraphEmbeddedSubgraphsView::FEmbeddedSubgraphItem>> Items;
 	TSharedPtr<SListView<TSharedPtr<PCGEditorGraphEmbeddedSubgraphsView::FEmbeddedSubgraphItem>>> ListView;
