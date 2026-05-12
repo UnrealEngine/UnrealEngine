@@ -120,6 +120,7 @@ public:
 		Builder.Handling<FLiveLinkHubDiscoveryMessage>(GameThreadDispatch)
 			.Handling<FLiveLinkHubCustomTimeStepSettings>(GameThreadDispatch)
 			.Handling<FLiveLinkHubTimecodeSettings>(GameThreadDispatch)
+			.Handling<FLiveLinkHubSourceEvaluationModeMessage>(GameThreadDispatch)
 			.Handling<FLiveLinkHubDisconnectMessage>(GameThreadDispatch)
 			.WithCatchall(
 				[this, GameThreadDispatch]
@@ -317,6 +318,52 @@ private:
 	void Handle(const FLiveLinkHubTimecodeSettings& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 	{
 		Message.AssignTimecodeSettingsAsProviderToEngine();
+	}
+
+	/** Handle a source evaluation mode message — apply the hub's preferred mode to the relevant hub source(s) on this client. */
+	template <>
+	void Handle(const FLiveLinkHubSourceEvaluationModeMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+	{
+		if (!IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+		{
+			return;
+		}
+		ILiveLinkClient& Client = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+
+		auto ApplyTo = [&Client, &Message](const FGuid& SourceId)
+		{
+			if (ULiveLinkSourceSettings* Settings = Client.GetSourceSettings(SourceId))
+			{
+				Settings->Mode = Message.Mode;
+			}
+		};
+
+		if (Message.SourceGuid.IsValid())
+		{
+			ApplyTo(Message.SourceGuid);
+			return;
+		}
+
+		// No explicit target. In Source-mode channel we own a single hub source; otherwise apply to every
+		// hub-typed source known to the client. "Hub wins" policy — we overwrite any local Mode.
+		if (ChannelMode == EChannelMode::Source)
+		{
+			if (CachedSourceId.IsValid())
+			{
+				ApplyTo(CachedSourceId);
+			}
+			return;
+		}
+
+		const FString LiveLinkHubProviderTypeString = UE::LiveLinkHub::Private::LiveLinkHubProviderType.ToString();
+		for (const FGuid& SourceId : Client.GetSources())
+		{
+			const FString SourceTypeString = Client.GetSourceType(SourceId).ToString();
+			if (SourceTypeString.Contains(TEXT("Live Link Hub")) || SourceTypeString.Contains(LiveLinkHubProviderTypeString))
+			{
+				ApplyTo(SourceId);
+			}
+		}
 	}
 
 	/** Handle a FLiveLinkHubDiscoveryMessage settings message and update the engine's timecode settings accordingly. */

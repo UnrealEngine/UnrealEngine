@@ -36,7 +36,12 @@
 		{
 			"Name": "TimedDataMonitor",
 			"Enabled": true
+		},
+		{
+			"Name": "MediaProfile",
+			"Enabled": true
 		}
+		
 	],
 	"Modules": [
 		{

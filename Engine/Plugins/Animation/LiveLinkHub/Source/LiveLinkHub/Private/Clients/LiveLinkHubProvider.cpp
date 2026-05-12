@@ -23,6 +23,7 @@
 #include "Session/LiveLinkHubSession.h"
 #include "Session/LiveLinkHubSessionManager.h"
 #include "Settings/LiveLinkHubSettings.h"
+#include "Settings/LiveLinkHubTimingUtils.h"
 #include "TimerManager.h"
 
 
@@ -150,6 +151,11 @@ void FLiveLinkHubProvider::ResetTimecodeSettings(const FLiveLinkHubClientId& Cli
 void FLiveLinkHubProvider::UpdateCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& InSettings, const FLiveLinkHubClientId& ClientId)
 {
 	SendCustomTimeStepSettings(InSettings, ClientId);
+}
+
+void FLiveLinkHubProvider::UpdateSourceEvaluationMode(ELiveLinkSourceMode Mode, const FLiveLinkHubClientId& ClientId)
+{
+	SendSourceEvaluationMode(Mode, ClientId);
 }
 
 void FLiveLinkHubProvider::ResetCustomTimeStepSettings(const FLiveLinkHubClientId& ClientId)
@@ -308,6 +314,46 @@ void FLiveLinkHubProvider::SendCustomTimeStepSettings(const FLiveLinkHubCustomTi
 	{
 		// Invalid ID means we're broadcasting to all clients.
 		SendControlMessageToEnabledClients(FMessageEndpoint::MakeMessage<FLiveLinkHubCustomTimeStepSettings>(InSettings), EMessageFlags::Reliable);
+	}
+}
+
+void FLiveLinkHubProvider::SendSourceEvaluationMode(ELiveLinkSourceMode Mode, const FLiveLinkHubClientId& ClientId)
+{
+	if (ClientId.IsValid())
+	{
+		FMessageAddress RelevantControlEndpoint;
+		FGuid RelevantSourceGuid;
+
+		{
+			UE::TReadScopeLock Lock(AddressBookLock);
+			if (const FLiveLinkHubAddressBookEntry* Entry = Algo::FindBy(AddressBook, ClientId, &FLiveLinkHubAddressBookEntry::ClientId))
+			{
+				if (Entry->bConnected)
+				{
+					RelevantControlEndpoint = Entry->ControlEndpoint;
+					RelevantSourceGuid = Entry->SourceGuid;
+				}
+			}
+		}
+
+		if (RelevantControlEndpoint.IsValid())
+		{
+			FLiveLinkHubSourceEvaluationModeMessage* Payload = FMessageEndpoint::MakeMessage<FLiveLinkHubSourceEvaluationModeMessage>();
+			Payload->Mode = Mode;
+			Payload->SourceGuid = RelevantSourceGuid;
+			SendMessage(Payload, RelevantControlEndpoint, EMessageFlags::Reliable);
+		}
+		else
+		{
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not find address for client %ls.", *ClientId.ToString());
+		}
+	}
+	else
+	{
+		// Broadcast — leave SourceGuid invalid so the client applies the mode to all hub sources it owns.
+		FLiveLinkHubSourceEvaluationModeMessage* Payload = FMessageEndpoint::MakeMessage<FLiveLinkHubSourceEvaluationModeMessage>();
+		Payload->Mode = Mode;
+		SendControlMessageToEnabledClients(Payload, EMessageFlags::Reliable);
 	}
 }
 
@@ -543,15 +589,18 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 	// Update the timecode provider when a client establishes connection.
 	if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsTimecodeSource)
 	{
-		SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, *UpdatedClient);
+		SendTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), *UpdatedClient);
 	}
 
 	if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsCustomTimeStepSource)
 	{
-		SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, *UpdatedClient);
+		SendCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), *UpdatedClient);
 	}
+
+	// Push the hub's preferred evaluation mode so newly-connected clients adopt it immediately.
+	SendSourceEvaluationMode(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->PreferredClientEvaluationMode, *UpdatedClient);
 }
-	
+
 void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
 	UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Received ClientInfo message from %ls", *Context->GetSender().ToString());
@@ -580,13 +629,15 @@ void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMess
 	{
 		if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsTimecodeSource)
 		{
-			SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, ClientId);
+			SendTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), ClientId);
 		}
 
 		if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsCustomTimeStepSource)
 		{
-			SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, ClientId);
+			SendCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), ClientId);
 		}
+
+		SendSourceEvaluationMode(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->PreferredClientEvaluationMode, ClientId);
 
 		OnClientEventDelegate.Broadcast(ClientId, EClientEventType::Modified);
 	}
@@ -1001,7 +1052,7 @@ void FLiveLinkHubProvider::SetClientEnabled(FLiveLinkHubClientId Client, bool bI
 			if (bInEnable)
 			{
 				// Enabling client, send it up to date timecode and custom time step settings.
-				SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, Client);
+				SendTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), Client);
 			}
 			else
 			{
@@ -1014,12 +1065,17 @@ void FLiveLinkHubProvider::SetClientEnabled(FLiveLinkHubClientId Client, bool bI
 		{
 			if (bInEnable)
 			{
-				SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, Client);
+				SendCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), Client);
 			}
 			else
 			{
 				ResetCustomTimeStepSettings(Client);
 			}
+		}
+
+		if (bInEnable)
+		{
+			SendSourceEvaluationMode(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->PreferredClientEvaluationMode, Client);
 		}
 	}
 }

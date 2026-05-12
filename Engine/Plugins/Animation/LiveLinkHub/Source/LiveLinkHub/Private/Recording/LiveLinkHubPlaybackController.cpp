@@ -43,13 +43,13 @@ namespace UE::LiveLinkHub
 
 	static void OverrideTimecodeEvaluationType()
 	{
-		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings.OverrideEvaluationType = ELiveLinkTimecodeProviderEvaluationType::Latest;
+		UE::LiveLinkHubTimingUtils::Private::PlaybackEvaluationOverride = ELiveLinkTimecodeProviderEvaluationType::Latest;
 		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->OnToggleTimecodeSettings();
 	}
 
 	static void ResetTimecodeEvaluationType()
 	{
-		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings.OverrideEvaluationType.Reset();
+		UE::LiveLinkHubTimingUtils::Private::PlaybackEvaluationOverride.Reset();
 		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->OnToggleTimecodeSettings();
 	}
 }

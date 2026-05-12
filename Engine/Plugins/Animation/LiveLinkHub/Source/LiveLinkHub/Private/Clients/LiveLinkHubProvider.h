@@ -109,11 +109,17 @@ public:
 	/** Frame Lock settings that should be shared to connected editors. */
 	void UpdateCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& InSettings, const FLiveLinkHubClientId& ClientId = FLiveLinkHubClientId{});
 
-	/** 
-	 * Reset Frame Lock settings on connected editors. 
+	/**
+	 * Reset Frame Lock settings on connected editors.
 	 * @Note If ClientId is not provided or invalid, the message will be broadcast to all connected clients.
 	 */
 	void ResetCustomTimeStepSettings(const FLiveLinkHubClientId& ClientId = FLiveLinkHubClientId{});
+
+	/**
+	 * Push the hub's preferred evaluation mode to connected Editor clients, overwriting their hub source's local Mode.
+	 * @Note If ClientId is not provided or invalid, the message will be broadcast to all connected clients.
+	 */
+	void UpdateSourceEvaluationMode(ELiveLinkSourceMode Mode, const FLiveLinkHubClientId& ClientId = FLiveLinkHubClientId{});
 
 	/** Connect to all instances in the address book that are compatible with the host's topology mode. */
 	void ConnectToAllDiscoveredClients();
@@ -143,6 +149,9 @@ private:
 
 	/** Send CustomTimeStep settings to connected UE Clients. */
 	void SendCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& InSettings, const FLiveLinkHubClientId& ClientId);
+
+	/** Send a source evaluation mode override to connected UE Clients. */
+	void SendSourceEvaluationMode(ELiveLinkSourceMode Mode, const FLiveLinkHubClientId& ClientId);
 
 	/** Send a message to clients that are connected and enabled through the hub clients list. */
 	template<typename MessageType>
