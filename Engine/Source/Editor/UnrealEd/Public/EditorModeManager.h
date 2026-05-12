@@ -240,6 +240,9 @@ public:
 	/** Ticks all active modes */
 	UNREALED_API void Tick( FEditorViewportClient* ViewportClient, float DeltaTime );
 
+	// Convert any pending tools-context invalidations into ViewportClient->Invalidate() calls
+	UNREALED_API void PropagateInvalidations( FEditorViewportClient* ViewportClient );
+
 	/** Notifies all active modes of any change in mouse movement */
 	UNREALED_API bool InputDelta( FEditorViewportClient* InViewportClient,FViewport* InViewport,FVector& InDrag,FRotator& InRot,FVector& InScale );
 

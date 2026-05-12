@@ -2247,6 +2247,13 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	{
 		FEditorViewportClient* ViewportClient = AllViewportClients[ ViewportIndex ];
 
+		// Propagate pending tools-context invalidations before the below "Allowing Expensive Tasks || bNeedsRedraw" gate,
+		// since those invalidations are what can set bNeedsRedraw to true.
+		if (FEditorModeTools* ModeTools = ViewportClient->GetModeTools())
+		{
+			ModeTools->PropagateInvalidations(ViewportClient);
+		}
+
 		// When throttling tick only viewports which need to be redrawn (they have been manually invalidated)
 		if( ( FSlateThrottleManager::Get().IsAllowingExpensiveTasks() || ViewportClient->bNeedsRedraw ) && ViewportClient->IsVisible() )
 		{

@@ -106,6 +106,9 @@ public:
 	UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI);
 	UE_API virtual void DrawHUD(FViewportClient* ViewportClient,FViewport* Viewport,const FSceneView* View, FCanvas* Canvas);
 
+	// Convert any pending PostInvalidation timestamp bumps into ViewportClient->Invalidate() calls
+	UE_API virtual void PropagateInvalidations(FEditorViewportClient* ViewportClient);
+
 	// These delegates can be used to hook into the Render() / DrawHUD() / Tick() calls above. In particular, non-legacy UEdMode's
 	// don't normally receive Render() and DrawHUD() calls from the mode manager, but can attach to these.
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRender, IToolsContextRenderAPI* RenderAPI);
@@ -298,6 +301,7 @@ public:
 	UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 	UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 	UE_API virtual void DrawHUD(FViewportClient* ViewportClient,FViewport* Viewport,const FSceneView* View, FCanvas* Canvas) override;
+	UE_API virtual void PropagateInvalidations(FEditorViewportClient* ViewportClient) override;
 
 	UE_API virtual bool ProcessEditDelete() override;
 
