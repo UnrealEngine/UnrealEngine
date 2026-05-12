@@ -33,6 +33,8 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Misc/ConfigCacheIni.h"
+#include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "MediaProfileEditor"
 
@@ -307,6 +309,18 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 	BindCommands();
 	ExtendToolbar();
 	RegenerateMenusAndToolbars();
+	ExtendWindowMenu();
+
+	// When hosted in a custom application (e.g. Live Link Hub), the host provides its own Help menu.
+	// Remove the auto-generated one to avoid command binding conflicts with the host's Help entries.
+	{
+		FString HostToolbarMenu;
+		GConfig->GetString(TEXT("MediaProfile"), TEXT("ButtonMenu"), HostToolbarMenu, GEngineIni);
+		if (!HostToolbarMenu.IsEmpty() && HostToolbarMenu != TEXT("LevelEditor.LevelEditorToolBar.User"))
+		{
+			UToolMenus::Get()->RemoveMenu(*(GetToolMenuName().ToString() + TEXT(".Help")));
+		}
+	}
 	
 	// TODO: Not sure this is the best place for this, but for now, when we open a media profile, automatically make it the active media profile
 	// First, update the media profile settings config to match the media profile's source and output count.
@@ -338,6 +352,15 @@ FMediaProfileEditor::~FMediaProfileEditor()
 
 	CloseAllMediaSources();
 	CleanUpAndSaveUserSettings();
+
+	// Remove Window menu entries if we added them
+	if (bRegisteredWindowMenuEntries)
+	{
+		if (UToolMenus* ToolMenus = UToolMenus::Get())
+		{
+			ToolMenus->RemoveSection("MainFrame.MainMenu.Window", "MediaProfileEditor");
+		}
+	}
 }
 
 void FMediaProfileEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -348,11 +371,13 @@ void FMediaProfileEditor::RegisterTabSpawners(const TSharedRef<class FTabManager
 
 	InTabManager->RegisterTabSpawner(MediaOutputTabId, FOnSpawnTab::CreateSP(this, &FMediaProfileEditor::SpawnTab_MediaOutput))
 		.SetDisplayName(LOCTEXT("MediaOutputTabDisplayName", "Media Output"))
-		.SetGroup(WorkspaceMenuCategory.ToSharedRef());
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
 
 	InTabManager->RegisterTabSpawner(MediaTreeTabId, FOnSpawnTab::CreateSP(this, &FMediaProfileEditor::SpawnTab_MediaTree))
 		.SetDisplayName(LOCTEXT("MediaTreeTabDisplayName", "Media"))
-		.SetGroup(WorkspaceMenuCategory.ToSharedRef());
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.MediaPlayer"));
 
 	InTabManager->RegisterTabSpawner(DetailsTabId, FOnSpawnTab::CreateSP(this, &FMediaProfileEditor::SpawnTab_Details))
 		.SetDisplayName(LOCTEXT("DetailsTabDisplayName", "Details"))
@@ -723,6 +748,29 @@ void FMediaProfileEditor::ExtendToolbar()
 	);
 
 	AddToolbarExtender(ToolbarExtender);
+}
+
+void FMediaProfileEditor::ExtendWindowMenu()
+{
+	// When hosted in a custom application (e.g. LiveLinkHub), the editor's own Window menu
+	// is not accessible. Register our tab spawners in the host's Window menu so users can
+	// reopen closed panels from the menu bar.
+	FString ToolbarMenu;
+	GConfig->GetString(TEXT("MediaProfile"), TEXT("ButtonMenu"), ToolbarMenu, GEngineIni);
+
+	if (ToolbarMenu.IsEmpty() || ToolbarMenu == TEXT("LevelEditor.LevelEditorToolBar.User"))
+	{
+		return;
+	}
+
+	UToolMenu* WindowMenu = UToolMenus::Get()->ExtendMenu("MainFrame.MainMenu.Window");
+	WindowMenu->AddDynamicSection("MediaProfileEditor", FNewSectionConstructChoice(FNewToolMenuDelegateLegacy::CreateSP(this, &FMediaProfileEditor::PopulateWindowMenu)));
+	bRegisteredWindowMenuEntries = true;
+}
+
+void FMediaProfileEditor::PopulateWindowMenu(FMenuBuilder& MenuBuilder, UToolMenu*)
+{
+	GetTabManager()->PopulateLocalTabSpawnerMenu(MenuBuilder);
 }
 
 void FMediaProfileEditor::RefreshSelectedMediaItems(const TArray<int32>& InMediaSources,const TArray<int32>& InMediaOutputs)

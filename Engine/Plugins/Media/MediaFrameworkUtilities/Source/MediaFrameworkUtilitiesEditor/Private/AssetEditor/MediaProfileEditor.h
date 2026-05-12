@@ -93,6 +93,12 @@ private:
 	
 	void ExtendToolbar();
 
+	/** Registers the editor's tab spawners in the host application's Window menu (e.g. LiveLinkHub) */
+	void ExtendWindowMenu();
+
+	/** Populates the host Window menu with this editor's tab spawners */
+	void PopulateWindowMenu(class FMenuBuilder& MenuBuilder, class UToolMenu*);
+
 	/** Refreshes the selected media items, reopening media sources and outputs */
 	void RefreshSelectedMediaItems(const TArray<int32>& InMediaSources,const TArray<int32>& InMediaOutputs);
 
@@ -185,4 +191,7 @@ private:
 	
 	/** Handle for callback to restart any modified captures on the next engine tick */
 	FTimerHandle RestartCapturesTimerHandle;
+
+	/** Whether this editor registered entries in the host application's Window menu */
+	bool bRegisteredWindowMenuEntries = false;
 };
