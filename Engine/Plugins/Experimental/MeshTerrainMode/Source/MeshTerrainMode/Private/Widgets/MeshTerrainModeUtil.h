@@ -7,6 +7,7 @@
 
 class UInteractiveTool;
 class UScriptStruct;
+enum class EBrushToolSizeType : uint8;
 
 namespace UE::MeshTerrain
 {
@@ -144,11 +145,7 @@ namespace UE::MeshTerrain
 		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
 
 	// Resolves the effective slider range for the BrushRadius property when it is owned by a
-	// specific tool. Both UI paths that render BrushRadius (the standard Details panel via
-	// FBrushBasePropertiesDetails, and the MeshTerrainMode quick-settings slider via
-	// CreateBrushRadiusWidget) consult this helper so the override values live in one place.
-	// Returns true and fills any of the four output strings whose default should be replaced;
-	// returns false and leaves the outputs untouched when no tool-specific override applies.
+	// specific tool. Returns true if any of the output strings have been replaced, false otherwise.
 	// An output left empty by the helper means "fall back to the FProperty's declared metadata".
 	bool GetBrushRadiusRangeOverride(
 		const UInteractiveTool* Tool,
@@ -156,6 +153,15 @@ namespace UE::MeshTerrain
 		FString& OutUIMax,
 		FString& OutClampMin,
 		FString& OutClampMax);
+
+	// Resolves the effective slider range for FBrushToolRadius given the active tool and which
+	// mode (Adaptive vs World) is currently selected. Returns the defaults from the metadata when no
+	// tool-specific override applies; otherwise returns a widened range tailored to the tool.
+	void GetSculptBrushSizeRange(
+		const UInteractiveTool* Tool,
+		EBrushToolSizeType SizeType,
+		TInterval<float>& OutUIRange,
+		TInterval<float>& OutValueRange);
 
 	// appends a toggle Widget for the bAllowEditorGizmo property to the provided Array
 	bool CreateEditorGizmoToggleWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
