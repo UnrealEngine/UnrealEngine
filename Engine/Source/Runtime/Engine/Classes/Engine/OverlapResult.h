@@ -25,6 +25,9 @@ struct FOverlapResult
 		For SkeletalMeshComponents this is the Body index or INDEX_NONE for single body */
 	int32 ItemIndex;
 
+	/** Index of the body on the *querying* component that produced this overlap (INDEX_NONE for single-body components). */
+	int32 MyItemIndex;
+
 	UE_INTERNAL int32 GetItemIndexInternal() const;
 	ENGINE_API int32 GetItemIndex() const;
 	ENGINE_API void SetItemIndex(const int32 InItemIndex);
@@ -48,6 +51,7 @@ struct FOverlapResult
 	FOverlapResult()
 	{
 		FMemory::Memzero(this, sizeof(FOverlapResult));
+		MyItemIndex = INDEX_NONE;
 	}
 };
 

@@ -4452,6 +4452,13 @@ bool FBodyInstance::OverlapMulti(TArray<struct FOverlapResult>& InOutOverlaps, c
 				{
 					bHaveBlockingHit = true;
 				}
+
+				// We need to make sure the results get the InstanceBodyIndex
+				for (FOverlapResult& Result : TempOverlaps)
+				{
+					Result.MyItemIndex = InstanceBodyIndex;
+				}
+
 				InOutOverlaps.Append(TempOverlaps);
 			}
 			}
