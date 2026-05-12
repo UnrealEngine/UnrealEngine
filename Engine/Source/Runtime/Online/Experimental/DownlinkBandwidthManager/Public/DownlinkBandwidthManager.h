@@ -179,7 +179,7 @@ public:
 	UE_API FDelegateHandle BindToCVarSubscription(TFunction<void()> CallBack);
 
 	// Removes Delegate Callback for CVarSubscriptionDelegate
-	void UnbindToCVarSubscription(FDelegateHandle& Handle);
+	UE_API void UnbindToCVarSubscription(FDelegateHandle& Handle);
 private:
 	// Called once per frame/tick to apply an updated allotment based on active services
 	void Tick();
