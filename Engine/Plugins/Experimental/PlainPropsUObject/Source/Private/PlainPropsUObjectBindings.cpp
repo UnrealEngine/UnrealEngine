@@ -1012,7 +1012,8 @@ void FInstancedStructContainerBinding::ReadItems(FSaveRangeContext& Ctx) const
 	const FInstancedStructContainer& Container = Ctx.Request.GetRange<FInstancedStructContainer>();
 	const int32 CurrentIndex = static_cast<int32>(Ctx.Request.NumRead);
 
-	constexpr uint64 MaxSliceSize = sizeof(FSaveRangeContext::Scratch) / sizeof(FInstancedStruct);
+	constexpr uint64 ScratchSize = sizeof(FSaveRangeContext::Scratch);
+	constexpr uint64 MaxSliceSize = ScratchSize / sizeof(FInstancedStruct);
 	static_assert(MaxSliceSize > 0);
 	static_assert(alignof(FInstancedStruct) <= alignof(decltype(FSaveRangeContext::Scratch)));
 	
@@ -1036,7 +1037,8 @@ void FInstancedStructContainerBinding::MakeItems(FLoadRangeContext& Ctx) const
 {
 	FInstancedStructContainer& Container = Ctx.Request.GetRange<FInstancedStructContainer>();
 
-	constexpr uint64 MaxSliceSize = sizeof(FLoadRangeContext::Scratch) / sizeof(FInstancedStruct);
+	constexpr uint64 ScratchSize = sizeof(FLoadRangeContext::Scratch);
+	constexpr uint64 MaxSliceSize = ScratchSize / sizeof(FInstancedStruct);
 	static_assert(MaxSliceSize > 0);
 	static_assert(alignof(FInstancedStruct) <= alignof(decltype(FLoadRangeContext::Scratch)));
 	
