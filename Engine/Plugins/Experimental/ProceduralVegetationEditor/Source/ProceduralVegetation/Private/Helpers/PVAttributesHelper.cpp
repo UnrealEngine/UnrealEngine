@@ -321,6 +321,51 @@ void PV::AttributesHelper::ComputeLengthFromRoot(const FComputeLengthFromRootAtt
 	});
 }
 
+void PV::AttributesHelper::ComputeLengthFromTrunk(const FComputeLengthFromTrunkAttributes& InAttributes, TArrayView<float> OutLengthFromTunk)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeLengthFromTrunk);
+
+	using namespace PV::PlantTraversalHelper;
+
+	if (!InAttributes.IsValid() || OutLengthFromTunk.Num() != InAttributes.PointLengthFromRoot.Num())
+	{
+		return;
+	}
+
+	const FBranchNumberToIndexTable BranchNumberToIndex(InAttributes.BranchNumber);
+	RecursiveWalkBranches(InAttributes.BranchParentNumber, InAttributes.BranchChildren, BranchNumberToIndex, [&](int32 BranchIndex) -> EForEachResult
+	{
+		const TArray<int32>& CurrentBranchPoints = InAttributes.BranchPoints[BranchIndex];
+		if (!ensure(CurrentBranchPoints.Num() > 0))
+		{
+			return EForEachResult::Continue;
+		}
+
+		const bool bIsTrunk = InAttributes.BudDevelopment[CurrentBranchPoints.Last()].Generation == 1;
+		if (IsTrunk(InAttributes.BranchParentNumber, BranchIndex))
+		{
+			for (const int32 PointIndex : CurrentBranchPoints)
+			{
+				OutLengthFromTunk[PointIndex] = 0.f;
+			}
+		}
+		else
+		{
+			// CurrentBranchPoints[0] is the fused point shared with the parent branch;
+			// its LengthFromTrunk is already set from the parent traversal.
+			for (int32 i = 1; i < CurrentBranchPoints.Num(); ++i)
+			{
+				const int32 PointIndex = CurrentBranchPoints[i];
+				const int32 PrevPointIndex = CurrentBranchPoints[i - 1];
+
+				OutLengthFromTunk[PointIndex] = OutLengthFromTunk[PrevPointIndex] + (InAttributes.PointLengthFromRoot[PointIndex] - InAttributes.PointLengthFromRoot[PrevPointIndex]);
+			}
+		}
+
+		return EForEachResult::Continue;
+	});
+}
+
 void PV::AttributesHelper::ComputeBudDevelopment(const FComputeBudDevelopmentAttributes& InAttributes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeBudDevelopment);

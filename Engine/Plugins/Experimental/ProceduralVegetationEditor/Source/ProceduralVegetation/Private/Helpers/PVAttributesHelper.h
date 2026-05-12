@@ -157,6 +157,53 @@ namespace PV::AttributesHelper
 	// Re-computes the length from root and length from seed for all points.
 	void ComputeLengthFromRoot(const FComputeLengthFromRootAttributes& InAttributes);
 
+	struct FComputeLengthFromTrunkAttributes
+	{
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRoot;
+		PV::FBudDevelopmentAttributeConstView BudDevelopment;
+		PV::FBranchPointsAttributeConstView BranchPoints;
+		PV::FBranchParentNumberAttributeConstView BranchParentNumber;
+		PV::FBranchNumberAttributeConstView BranchNumber;
+		PV::FBranchChildrenAttributeConstView BranchChildren;
+
+		FComputeLengthFromTrunkAttributes(
+			PV::FPointLengthFromRootAttributeConstView InPointLengthFromRoot,
+			PV::FBudDevelopmentAttributeConstView InBudDevelopment,
+			PV::FBranchPointsAttributeConstView InBranchPoints,
+			PV::FBranchParentNumberAttributeConstView InBranchParentNumber,
+			PV::FBranchNumberAttributeConstView InBranchNumber,
+			PV::FBranchChildrenAttributeConstView InBranchChildren)
+			: PointLengthFromRoot(InPointLengthFromRoot)
+			, BudDevelopment(InBudDevelopment)
+			, BranchPoints(InBranchPoints)
+			, BranchParentNumber(InBranchParentNumber)
+			, BranchNumber(InBranchNumber)
+			, BranchChildren(InBranchChildren)
+		{}
+
+		FComputeLengthFromTrunkAttributes(const FManagedArrayCollection& Collection)
+			: PointLengthFromRoot(PV::FPointLengthFromRootAttribute::FindAttribute(Collection))
+			, BudDevelopment(PV::FBudDevelopmentAttribute::FindAttribute(Collection))
+			, BranchPoints(PV::FBranchPointsAttribute::FindAttribute(Collection))
+			, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(Collection))
+			, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(Collection))
+			, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(Collection))
+		{}
+
+		bool IsValid() const
+		{
+			return ValidateAttributeCollection(
+				PointLengthFromRoot, 
+				BudDevelopment,
+				BranchPoints, 
+				BranchParentNumber, 
+				BranchNumber, 
+				BranchChildren
+			);
+		}
+	};
+	void ComputeLengthFromTrunk(const FComputeLengthFromTrunkAttributes& InAttributes, TArrayView<float> OutLengthFromTunk);
+
 	struct FComputeBudDevelopmentAttributes
 	{
 		PV::FBudDevelopmentAttributeView BudDevelopment;
