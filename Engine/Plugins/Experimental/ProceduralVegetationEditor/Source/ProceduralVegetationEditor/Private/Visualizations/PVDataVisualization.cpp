@@ -23,6 +23,8 @@
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVTextureSetupData.h"
 #include "DataTypes/PVGrafterPaletteData.h"
+#include "DataTypes/PVPlantProfileData.h"
+
 
 #include "DebugVisualization/PVDebugVisualizer.h"
  
@@ -32,6 +34,7 @@
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVBranchFacade.h"
+#include "Facades/PVProfileFacade.h"
 
 #include "GeometryCollection/GeometryCollectionObject.h"
  
@@ -42,8 +45,11 @@
 
 #include "Nodes/PVBaseSettings.h"
 #include "Nodes/PVObjectInteractionSettings.h"
-#include "ProceduralVegetation/Private/Helpers/PVDistributionHelper.h"
+//#include "ProceduralVegetation/Private/Helpers/PVDistributionHelper.h"
 #include "ProceduralVegetation/Private/Utils/PVAttributes.h"
+#include "ProceduralVegetation/Private/Nodes/PVPlantProfileLoaderSettings.h"
+#include "ProceduralVegetation/Private/DataAssets/ProceduralVegetationPlantProfileDataAsset.h"
+
 
 #include "Rendering/SkeletalMeshRenderData.h"
  
@@ -74,6 +80,7 @@ void FPVDataVisualization::RegisterVisualizations()
 	
 	RenderMap.Add(EPVRenderType::Textures, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::TexturesRenderer));
 	RenderMap.Add(EPVRenderType::GrafterGrid, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::GrafterPaletteGridRenderer));
+	RenderMap.Add(EPVRenderType::PlantProfile, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::PlantProfileRenderer));
 }
  
 void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
@@ -84,7 +91,7 @@ void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGS
 
 FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPVData>(Cast<UPVData>(Data)), WeakSettings = TWeakObjectPtr<const UObject>(Cast<UObject>(SettingsInterface))](
+	return [this, WeakData=TWeakObjectPtr<const UPVData>(Cast<UPVData>(Data)), WeakSettings = TWeakObjectPtr<const UPCGSettingsInterface>(SettingsInterface)](
 		FPCGSceneSetupParams& InOutParams)
 	{
 		const IPVRenderSettings* RenderSettings = nullptr;
@@ -93,7 +100,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 		{
 			RenderSettings = Cast<IPVRenderSettings>(WeakSettings);
 		}
-			
+	
 		check(InOutParams.Scene)
 			
 		if (!WeakData.IsValid() || RenderSettings == nullptr)
@@ -141,14 +148,14 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 
 				if (bIsCollectionRenderingEnabled)
 				{
-					RenderCallback->Execute(WeakData.Get(), WeakData->GetCollection(), InOutParams, Bounds);
+					RenderCallback->Execute(WeakData.Get(), WeakData->GetCollection(), InOutParams, Bounds, WeakSettings.Get());
 				}
 
 				if (bIsVisualizationCollectionsRenderingEnabled)
 				{
 					for (const FPVVisualizationCollection& VisualizationCollection : WeakData->GetVisualizationCollections())
 					{
-						RenderCallback->Execute(WeakData.Get(), VisualizationCollection.Collection, InOutParams, Bounds);
+						RenderCallback->Execute(WeakData.Get(), VisualizationCollection.Collection, InOutParams, Bounds, WeakSettings.Get());
 					}
 				}
 			}
@@ -183,7 +190,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 }
  
 void FPVDataVisualization::MeshRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
-                                                  FBoxSphereBounds& OutBounds)
+                                                  FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::MeshRenderer);
  
@@ -220,7 +227,7 @@ void FPVDataVisualization::MeshRenderer(const UPVData* Data, const FManagedArray
 }
 
 void FPVDataVisualization::SkeletonRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
-                                                      FBoxSphereBounds& OutBounds)
+                                                      FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::SkeletonRenderer);
 
@@ -253,7 +260,7 @@ void FPVDataVisualization::SkeletonRenderer(const UPVData* Data, const FManagedA
 }
  
 void FPVDataVisualization::FoliageRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
-                                                     FBoxSphereBounds& OutBounds)
+                                                     FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::FoliageRenderer);
  
@@ -281,7 +288,7 @@ void FPVDataVisualization::FoliageRenderer(const UPVData* Data, const FManagedAr
 }
  
 void FPVDataVisualization::BonesRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
-	FBoxSphereBounds& OutBounds)
+	FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::BonesRenderer);
  
@@ -335,7 +342,7 @@ TPair<int32, int32> GetMeshTrisAndVerts(const UObject* FoliageObject)
 }
  
 void FPVDataVisualization::FoliageGridRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
-	FBoxSphereBounds& OutBounds)
+	FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	const PV::Facades::FFoliageFacade FoliageFacade(InCollection);
  
@@ -454,7 +461,7 @@ void FPVDataVisualization::FoliageGridRenderer(const UPVData* Data, const FManag
 }
  
 void FPVDataVisualization::FoliageAttachmentPointsRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
-	FBoxSphereBounds& OutBounds)
+	FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	const PV::Facades::FFoliageFacade FoliageFacade(InCollection);
  
@@ -515,7 +522,7 @@ void FPVDataVisualization::FoliageAttachmentPointsRenderer(const UPVData* Data, 
 }
 
 void FPVDataVisualization::SeedRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
-	FBoxSphereBounds& OutBounds)
+	FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	const PV::Facades::FPointFacade PointFacade(InCollection);
 
@@ -569,7 +576,7 @@ void FPVDataVisualization::SeedRenderer(const UPVData* Data, const FManagedArray
 }
 
 void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
-	FBoxSphereBounds& OutBounds)
+	FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	const UPVTextureSetupData* TextureData = Cast<UPVTextureSetupData>(Data);
 	if (!ensure(TextureData))
@@ -662,7 +669,7 @@ void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedA
 	OutBounds = OutBounds + Bounds;
 }
 
-void FPVDataVisualization::GrowerLeavesRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams, FBoxSphereBounds& OutBounds) 
+void FPVDataVisualization::GrowerLeavesRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams, FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::GrowerLeavesRenderer);
 
@@ -709,7 +716,7 @@ void FPVDataVisualization::GrowerLeavesRenderer(const UPVData* Data, const FMana
 	OutBounds = OutBounds + FBoxSphereBounds(Bounds);
 }
 
-void FPVDataVisualization::GrafterPaletteGridRenderer(const UPVData* InData, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams, FBoxSphereBounds& OutBounds) 
+void FPVDataVisualization::GrafterPaletteGridRenderer(const UPVData* InData, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams, FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	const UPVGrafterPaletteData* Data = Cast<UPVGrafterPaletteData>(InData);
 	if (!Data || Data->GetGrowthDataElements().IsEmpty())
@@ -885,5 +892,104 @@ void FPVDataVisualization::GrafterPaletteGridRenderer(const UPVData* InData, con
 	// Applying the component transform would produce incorrect bounds.
 	OutBounds = OutBounds + LineBatch->CalcLocalBounds();
 
+}
+
+void FPVDataVisualization::PlantProfileRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+	FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
+{
+	if (!Cast<UPVPlantProfileData>(Data))
+	{
+		return;
+	}
+
+	const UPVPlantProfileLoaderSettings* ProfileSettings = Cast<UPVPlantProfileLoaderSettings>(Settings);
+	if (!ProfileSettings || !ProfileSettings->PlantProfileData)
+	{
+		return;
+	}
+
+	constexpr float DisplayRadius = 50.0f;
+	constexpr float HorizontalPadding = 20.0f;
+	constexpr float CellWidth = DisplayRadius * 2.0f + HorizontalPadding;
+
+	const int32 NumProfiles = ProfileSettings->PlantProfileData->Profiles.Num();
+
+	UMaterialInterface* TextMat = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/ProceduralVegetationEditor/Materials/ScaleTextMaterial.ScaleTextMaterial"));
+	UStaticMesh* TextBGMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane"));
+	UMaterial* TextBGMat = LoadObject<UMaterial>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/TextBackgroundMat.TextBackgroundMat"));
+
+	const auto AddComponentToScene = [&](USceneComponent* Component, const FTransform& Transform, bool bUpdateBounds = true)
+		{
+			InOutParams.ManagedResources.Add(Component);
+			InOutParams.Scene->AddComponent(Component, Transform);
+			if (bUpdateBounds)
+			{
+				Component->UpdateBounds();
+				OutBounds = OutBounds + Component->CalcBounds(Transform);
+			}
+		};
+
+	UPVLineBatchComponent* LineBatch = NewObject<UPVLineBatchComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	const FLinearColor ProfileColor(0.2f, 0.8f, 1.0f);
+	FVector GridPos(CellWidth * NumProfiles / -2.0f + CellWidth / 2.0f, 0.0f, DisplayRadius);
+
+	for (int32 ProfileIndex = 0; ProfileIndex < NumProfiles; ++ProfileIndex)
+	{
+		const TArray<float>& Points = ProfileSettings->PlantProfileData->Profiles[ProfileIndex].Points;
+		const int32 NumPoints = Points.Num();
+		if (NumPoints < 2)
+		{
+			GridPos.X += CellWidth;
+			continue;
+		}
+
+		for (int32 i = 0; i < NumPoints; ++i)
+		{
+			const int32 NextI = (i + 1) % NumPoints;
+
+			const float Angle0 = (static_cast<float>(i) / static_cast<float>(NumPoints)) * TWO_PI;
+			const float Angle1 = (static_cast<float>(NextI) / static_cast<float>(NumPoints)) * TWO_PI;
+
+			const float R0 = Points[i] * DisplayRadius;
+			const float R1 = Points[NextI] * DisplayRadius;
+
+			const FVector P0 = GridPos + FVector(R0 * FMath::Cos(Angle0), 0.f, R0 * FMath::Sin(Angle0));
+			const FVector P1 = GridPos + FVector(R1 * FMath::Cos(Angle1), 0.f, R1 * FMath::Sin(Angle1));
+
+			LineBatch->AddLine(P0, P1, ProfileColor, SDPG_World, EPointDrawSettings::End);
+		}
+
+		UTextRenderComponent* Label = NewObject<UTextRenderComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+		Label->SetMaterial(0, TextMat);
+		Label->SetText(FText::FromString(FString::Printf(TEXT("Profile %d"), ProfileIndex + 1)));
+		Label->SetTextRenderColor(FColor::Black);
+		constexpr float TextWorldSize = 10.0f;
+		Label->SetWorldSize(TextWorldSize);
+		Label->SetVerticalAlignment(EVRTA_TextTop);
+		Label->SetGenerateOverlapEvents(false);
+
+		FBoxSphereBounds LabelBounds = Label->CalcLocalBounds();
+		const FVector LabelPos = GridPos + LabelBounds.BoxExtent.Y * FVector::BackwardVector + (DisplayRadius + TextWorldSize * 2.0f) * FVector::UpVector;
+		AddComponentToScene(Label, FTransform(FRotator(0, 90, 0), LabelPos), false);
+
+		LabelBounds = LabelBounds.TransformBy(Label->GetComponentTransform());
+		if (TextBGMesh && TextBGMat)
+		{
+			UStaticMeshComponent* LabelBG = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			LabelBG->SetStaticMesh(TextBGMesh);
+			LabelBG->SetMaterial(0, TextBGMat);
+			AddComponentToScene(LabelBG, FTransform(
+				FRotator(0, 0, 90),
+				LabelBounds.Origin + FVector::LeftVector * 0.01f,
+				FVector(LabelBounds.BoxExtent.X / 40.0, LabelBounds.BoxExtent.Z / 40.0, 1)
+			), false);
+		}
+
+		GridPos.X += CellWidth;
+	}
+
+	AddComponentToScene(LineBatch, FTransform::Identity);
 }
 #undef LOCTEXT_NAMESPACE
