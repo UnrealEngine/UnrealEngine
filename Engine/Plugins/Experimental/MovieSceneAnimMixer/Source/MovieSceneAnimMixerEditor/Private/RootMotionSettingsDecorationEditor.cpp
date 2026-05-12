@@ -87,7 +87,11 @@ void FRootMotionSettingsDecorationEditor::OnSectionInterfaceCreated(
 	Info.Section = &Section;
 	Info.DecorationSigHandle = Settings->OnSignatureChanged().AddRaw(this,
 		&FRootMotionSettingsDecorationEditor::HandleDecorationSignatureChanged, WeakDecoration);
-	Info.LastSignature = Settings->GetSignature();
+	// Section moves/resizes don't always touch the decoration's signature.
+	Info.SectionSigHandle = Section.OnSignatureChanged().AddRaw(this,
+		&FRootMotionSettingsDecorationEditor::HandleDecorationSignatureChanged, WeakDecoration);
+	Info.LastDecorationSignature = Settings->GetSignature();
+	Info.LastSectionSignature = Section.GetSignature();
 
 	TrackedDecorations.Add(Settings, MoveTemp(Info));
 }
@@ -119,6 +123,13 @@ FRootMotionSettingsDecorationEditor::~FRootMotionSettingsDecorationEditor()
 			if (Pair.Value.DecorationSigHandle.IsValid())
 			{
 				Decoration->OnSignatureChanged().Remove(Pair.Value.DecorationSigHandle);
+			}
+		}
+		if (UMovieSceneSection* Section = Pair.Value.Section.Get())
+		{
+			if (Pair.Value.SectionSigHandle.IsValid())
+			{
+				Section->OnSignatureChanged().Remove(Pair.Value.SectionSigHandle);
 			}
 		}
 	}
@@ -328,14 +339,17 @@ void FRootMotionSettingsDecorationEditor::Tick(float /*DeltaTime*/)
 				continue;
 			}
 
-			// Skip if signature hasn't actually changed since last rematch (the decoration
-			// can be re-broadcast by outer-chain regen without any real edit).
-			const FGuid CurrentSignature = Decoration->GetSignature();
-			if (CurrentSignature == Info->LastSignature)
+			// Skip if neither signature actually changed since last rematch
+			// (re-broadcasts from outer-chain regen don't represent a real edit).
+			const FGuid CurrentDecorationSignature = Decoration->GetSignature();
+			const FGuid CurrentSectionSignature = Section->GetSignature();
+			if (CurrentDecorationSignature == Info->LastDecorationSignature
+				&& CurrentSectionSignature == Info->LastSectionSignature)
 			{
 				continue;
 			}
-			Info->LastSignature = CurrentSignature;
+			Info->LastDecorationSignature = CurrentDecorationSignature;
+			Info->LastSectionSignature = CurrentSectionSignature;
 
 			UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(Section->GetTypedOuter<UMovieSceneTrack>());
 			if (!MixerTrack)
@@ -379,11 +393,26 @@ void FRootMotionSettingsDecorationEditor::Tick(float /*DeltaTime*/)
 
 	TGuardValue<bool> ReentranceGuard(bHandlingSignatureChange, true);
 
+	const FInstanceHandle RootInstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+
+	// Rebuild the accumulated-offset cache up front. The bone-match bakes
+	// below run inside an FBakeEvaluationScope, and PreFlush skips cache
+	// rebuilds while bake is active.
+	TSet<UMovieSceneAnimationMixerTrack*> SeenTracks;
+	for (const FRematchWork& Item : Work)
+	{
+		if (Item.MixerTrack && !SeenTracks.Contains(Item.MixerTrack))
+		{
+			SeenTracks.Add(Item.MixerTrack);
+			Item.MixerTrack->RebuildDirtyAccumulatedOffsetCache(Linker, RootInstanceHandle);
+		}
+	}
+
 	for (const FRematchWork& Item : Work)
 	{
 		AnimMixerBoneMatching::FBoneMatchingContext Context;
 		Context.Linker = Linker;
-		Context.InstanceHandle = SequencerPtr->GetEvaluationTemplate().GetRootInstanceHandle();
+		Context.InstanceHandle = RootInstanceHandle;
 		Context.MixerTrack = Item.MixerTrack;
 		Context.CurrentTime = SequencerPtr->GetLocalTime().Time;
 

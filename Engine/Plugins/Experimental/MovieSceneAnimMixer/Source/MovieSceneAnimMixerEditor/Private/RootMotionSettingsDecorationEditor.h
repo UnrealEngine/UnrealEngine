@@ -101,7 +101,9 @@ private:
 	{
 		TWeakObjectPtr<UMovieSceneSection> Section;
 		FDelegateHandle DecorationSigHandle;
-		FGuid LastSignature;
+		FDelegateHandle SectionSigHandle;
+		FGuid LastDecorationSignature;
+		FGuid LastSectionSignature;
 	};
 
 	FTrackedSectionInfo* FindTrackedInfoForChannel(FMovieSceneChannel* Channel, UMovieSceneRootMotionSettingsDecoration*& OutDecoration);
