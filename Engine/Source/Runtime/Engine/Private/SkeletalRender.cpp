@@ -36,8 +36,8 @@ static FAutoConsoleVariableRef CVarMorphTargetMinBlendWeight(
 
 static TAutoConsoleVariable<bool> CVarSkinnedMeshSkinWeightProfilesOnRenderThread(
 	TEXT("r.SkinnedMesh.SkinWeightProfilesOnRenderThread"),
-	true,
-	TEXT("Do all skin weight profile management on the render thread."),
+	false,
+	TEXT("Do all skin weight profile management on the render thread (experimental / disabled by default - causing busted vertices)"),
 	ECVF_Default);
 
 

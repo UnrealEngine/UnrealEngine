@@ -970,6 +970,19 @@ bool FSkinWeightProfilesData::DoReadbackIfNeeded(const FSkinWeightProfileStack& 
 	const EReadbackStatus Status = GetReadbackStatus();
 	if (Status != EReadbackStatus::BufferInitialized)
 	{
+		const bool bIsCPUData =
+			(FSkinWeightProfileManager::AllowCPU() && FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer && BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid()) ||
+			(!FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer && BaseBuffer->GetNeedsCPUAccess());
+
+		if (bIsCPUData)
+		{
+			InitialiseProfileBuffer(InProfileStack);
+
+			if (GetReadbackStatus() == EReadbackStatus::BufferInitialized)
+			{
+				return true;
+			}
+		}
 		// This path is only taken if weight data was not available on
 		// the CPU side when the skin weight profile request was made.
 		// Pump the GPU Readback work until buffer has been initialized. 
