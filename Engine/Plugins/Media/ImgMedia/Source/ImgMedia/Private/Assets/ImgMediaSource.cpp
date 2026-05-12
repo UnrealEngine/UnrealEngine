@@ -7,6 +7,7 @@
 #include "IImgMediaModule.h"
 #include "ImgMediaGlobalCache.h"
 #include "ImgMediaPrivate.h"
+#include "MediaSourcePathValidation.h"
 #include "MediaPlayer.h"
 #include "Misc/Paths.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -16,7 +17,7 @@
 namespace UE::ImgMediaSource::Private
 {
 	/**
-	 * Returns list of possible sequence base paths in order of priority. 
+	 * Returns list of possible sequence base paths in order of priority.
 	 */
 	const TArray<FString>& GetPossibleBasePaths()
 	{
@@ -102,9 +103,9 @@ FString UImgMediaSource::SanitizeTokenizedSequencePath(const FString& InPath)
 
 	// Replace supported tokens
 	FString ExpandedPath = ExpandSequencePathTokens(SanitizedPath);
-	
+
 	FString SelectedRootPath;
-	
+
 	// Expand relative path with the possible base paths.
 	if (FPaths::IsRelative(ExpandedPath))
 	{
@@ -136,6 +137,13 @@ FString UImgMediaSource::SanitizeTokenizedSequencePath(const FString& InPath)
 	{
 		// For an absolute path, we still need to find which base it is under.
 		SelectedRootPath = UE::ImgMediaSource::Private::FindFullBasePath(ExpandedPath);
+	}
+
+	// Re-check after expansion: tokens or normalization can produce a UNC from a clean input.
+	if (!UE::MediaAssets::IsSourcePathAllowed(ExpandedPath))
+	{
+		UE_LOGF(LogImgMedia, Warning, "Rejecting non-local sequence path: %ls", *InPath);
+		return FString();
 	}
 
 	// Chop trailing file path, in case the user picked a file instead of a folder
@@ -332,24 +340,38 @@ FString UImgMediaSource::GetFullPath() const
 {
 	const FString ExpandedSequencePath = GetSequencePath();
 
+	FString FullPath;
 	if (FPaths::IsRelative(ExpandedSequencePath))
 	{
 		for (const FString& BasePath : UE::ImgMediaSource::Private::GetPossibleBasePaths())
 		{
-			const FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(BasePath, ExpandedSequencePath));
-			if (FPaths::DirectoryExists(FullPath))
+			const FString Candidate = FPaths::ConvertRelativePathToFull(FPaths::Combine(BasePath, ExpandedSequencePath));
+			if (FPaths::DirectoryExists(Candidate))
 			{
-				return FullPath;
+				FullPath = Candidate;
+				break;
 			}
 		}
 
 		// If we can't confirm because path doesn't exist, we will default to project dir for backward compatibility.
-		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), ExpandedSequencePath));
+		if (FullPath.IsEmpty())
+		{
+			FullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), ExpandedSequencePath));
+		}
 	}
 	else
 	{
-		return ExpandedSequencePath;
+		FullPath = ExpandedSequencePath;
 	}
+
+	// Re-check after resolution: token expansion can produce a UNC from a clean stored path.
+	if (!UE::MediaAssets::IsSourcePathAllowed(FullPath))
+	{
+		UE_LOGF(LogImgMedia, Warning, "Rejecting non-local sequence path: %ls", *FullPath);
+		return FString();
+	}
+
+	return FullPath;
 }
 
 void UImgMediaSource::Serialize(FArchive& Ar)
