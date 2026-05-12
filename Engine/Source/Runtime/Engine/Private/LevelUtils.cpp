@@ -460,33 +460,92 @@ void FLevelUtils::ApplyLevelTransform(const FLevelUtils::FApplyLevelTransformPar
 #if WITH_EDITOR
 		TGuardValue<bool> ApplyingLevelTransformGuard(bApplyingLevelTransform, true);
 #endif
+		
+		const auto ApplyLevelTransformToCompDirect = [&TransformParams](AActor* Actor, USceneComponent* Comp)
+		{
+			if (Comp->GetAttachParent() == nullptr)
+			{
+				Comp->SetRelativeLocation_Direct(TransformParams.LevelTransform.TransformPosition(Comp->GetRelativeLocation()));
+				Comp->SetRelativeRotation_Direct(TransformParams.LevelTransform.TransformRotation(Comp->GetRelativeRotation().Quaternion()).Rotator());
+				Comp->SetRelativeScale3D_Direct(TransformParams.LevelTransform.GetScale3D() * Comp->GetRelativeScale3D());
+			}
+			else if (Comp->IsUsingAbsoluteLocation() || Comp->IsUsingAbsoluteRotation() || Comp->IsUsingAbsoluteScale())
+			{
+				if (Comp->IsUsingAbsoluteLocation())
+				{
+					Comp->SetRelativeLocation_Direct(TransformParams.LevelTransform.TransformPosition(Comp->GetRelativeLocation()));
+				}
+				if (Comp->IsUsingAbsoluteRotation())
+				{
+					Comp->SetRelativeRotation_Direct(TransformParams.LevelTransform.TransformRotation(Comp->GetRelativeRotation().Quaternion()).Rotator());
+				}
+				if (Comp->IsUsingAbsoluteScale())
+				{
+					Comp->SetRelativeScale3D_Direct(TransformParams.LevelTransform.GetScale3D() * Comp->GetRelativeScale3D());
+				}
+			}
+			else
+			{
+				return;
+			}
+			Actor->MarkNeedsRecomputeBoundsOnceForGame();
+		};
+		const auto ApplyLevelTransformToCompRelative = [&TransformParams](AActor* Actor, USceneComponent* Comp)
+		{
+			if (Comp->GetAttachParent() == nullptr)
+			{
+				Comp->SetRelativeLocationAndRotation(TransformParams.LevelTransform.TransformPosition(Comp->GetRelativeLocation()), TransformParams.LevelTransform.TransformRotation(Comp->GetRelativeRotation().Quaternion()));
+				Comp->SetRelativeScale3D(TransformParams.LevelTransform.GetScale3D() * Comp->GetRelativeScale3D());
+			}
+			else if (Comp->IsUsingAbsoluteLocation() || Comp->IsUsingAbsoluteRotation() || Comp->IsUsingAbsoluteScale())
+			{
+				if (Comp->IsUsingAbsoluteLocation() || Comp->IsUsingAbsoluteRotation())
+				{
+					const FVector NewLoc = Comp->IsUsingAbsoluteLocation()
+						? TransformParams.LevelTransform.TransformPosition(Comp->GetRelativeLocation())
+						: Comp->GetRelativeLocation();
+					const FQuat NewRot = Comp->IsUsingAbsoluteRotation()
+						? TransformParams.LevelTransform.TransformRotation(Comp->GetRelativeRotation().Quaternion())
+						: Comp->GetRelativeRotation().Quaternion();
+					Comp->SetRelativeLocationAndRotation(NewLoc, NewRot);
+				}
+				if (Comp->IsUsingAbsoluteScale())
+				{
+					Comp->SetRelativeScale3D(TransformParams.LevelTransform.GetScale3D() * Comp->GetRelativeScale3D());
+				}
+			}
+			else
+			{
+				return;
+			}
+			Actor->MarkNeedsRecomputeBoundsOnceForGame();
+		};
+		
 		// Apply the transform only to the specified actor
 		if (TransformParams.Actor)
 		{
 			if (TransformParams.bSetRelativeTransformDirectly)
 			{
-				USceneComponent* RootComponent = TransformParams.Actor->GetRootComponent();
-				// Don't want to transform children they should stay relative to their parents.
-				if (RootComponent && RootComponent->GetAttachParent() == nullptr)
+				if (TransformParams.Actor->GetRootComponent())
 				{
-					RootComponent->SetRelativeLocation_Direct(TransformParams.LevelTransform.TransformPosition(RootComponent->GetRelativeLocation()));
-					RootComponent->SetRelativeRotation_Direct(TransformParams.LevelTransform.TransformRotation(RootComponent->GetRelativeRotation().Quaternion()).Rotator());
-					RootComponent->SetRelativeScale3D_Direct(TransformParams.LevelTransform.GetScale3D() * RootComponent->GetRelativeScale3D());
-
-					TransformParams.Actor->MarkNeedsRecomputeBoundsOnceForGame();
+					TInlineComponentArray<USceneComponent*> Components;
+					TransformParams.Actor->GetComponents(Components);
+					for (USceneComponent* Comp : Components)
+					{
+						ApplyLevelTransformToCompDirect(TransformParams.Actor, Comp);
+					}
 				}
 			}
 			else
 			{
-				USceneComponent* RootComponent = TransformParams.Actor->GetRootComponent();
-				// Don't want to transform children they should stay relative to their parents.
-				if (RootComponent && RootComponent->GetAttachParent() == nullptr)
+				if (TransformParams.Actor->GetRootComponent())
 				{
-					RootComponent->SetRelativeLocationAndRotation(TransformParams.LevelTransform.TransformPosition(RootComponent->GetRelativeLocation()), TransformParams.LevelTransform.TransformRotation(RootComponent->GetRelativeRotation().Quaternion()));
-					RootComponent->SetRelativeScale3D(TransformParams.LevelTransform.GetScale3D() * RootComponent->GetRelativeScale3D());
-
-					// Any components which have cached their bounds will not be accurate after a level transform is applied. Force them to recompute the bounds once more.
-					TransformParams.Actor->MarkNeedsRecomputeBoundsOnceForGame();
+					TInlineComponentArray<USceneComponent*> Components;
+					TransformParams.Actor->GetComponents(Components);
+					for (USceneComponent* Comp : Components)
+					{
+						ApplyLevelTransformToCompRelative(TransformParams.Actor, Comp);
+					}
 				}
 			}
 #if WITH_EDITOR
@@ -525,17 +584,14 @@ void FLevelUtils::ApplyLevelTransform(const FLevelUtils::FApplyLevelTransformPar
 			{
 				if (Actor)
 				{
-					USceneComponent* RootComponent = Actor->GetRootComponent();
-
-					// Don't want to transform children they should stay relative to their parents.
-					if (RootComponent && RootComponent->GetAttachParent() == nullptr)
+					if (Actor->GetRootComponent())
 					{
-						RootComponent->SetRelativeLocation_Direct(TransformParams.LevelTransform.TransformPosition(RootComponent->GetRelativeLocation()));
-						RootComponent->SetRelativeRotation_Direct(TransformParams.LevelTransform.TransformRotation(RootComponent->GetRelativeRotation().Quaternion()).Rotator());
-						RootComponent->SetRelativeScale3D_Direct(TransformParams.LevelTransform.GetScale3D() * RootComponent->GetRelativeScale3D());
-
-						// Any components which have cached their bounds will not be accurate after a level transform is applied. Force them to recompute the bounds once more.
-						Actor->MarkNeedsRecomputeBoundsOnceForGame();
+						TInlineComponentArray<USceneComponent*> Components;
+						Actor->GetComponents(Components);
+						for (USceneComponent* Comp : Components)
+						{
+							ApplyLevelTransformToCompDirect(Actor, Comp);
+						}
 					}
 				}
 			}
@@ -557,16 +613,14 @@ void FLevelUtils::ApplyLevelTransform(const FLevelUtils::FApplyLevelTransformPar
 			{
 				if (Actor)
 				{
-					USceneComponent* RootComponent = Actor->GetRootComponent();
-
-					// Don't want to transform children they should stay relative to their parents.
-					if (RootComponent && RootComponent->GetAttachParent() == nullptr)
+					if (Actor->GetRootComponent())
 					{
-						RootComponent->SetRelativeLocationAndRotation(TransformParams.LevelTransform.TransformPosition(RootComponent->GetRelativeLocation()), TransformParams.LevelTransform.TransformRotation(RootComponent->GetRelativeRotation().Quaternion()));
-						RootComponent->SetRelativeScale3D(TransformParams.LevelTransform.GetScale3D() * RootComponent->GetRelativeScale3D());
-
-						// Any components which have cached bounds will not be accurate after a level transform is applied. Force them to recompute the bounds once more.
-						Actor->MarkNeedsRecomputeBoundsOnceForGame();
+						TInlineComponentArray<USceneComponent*> Components;
+						Actor->GetComponents(Components);
+						for (USceneComponent* Comp : Components)
+						{
+							ApplyLevelTransformToCompRelative(Actor, Comp);
+						}
 					}
 				}
 			}
