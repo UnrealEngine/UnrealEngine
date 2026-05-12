@@ -47,6 +47,7 @@ protected:
 	const TCHAR* kLegacyChannelSelectionEndPoint = TEXT("/ChannelSelection");
 
 	const TCHAR* kHelloEndPoint = TEXT("/RS.Hello");
+	const TCHAR* kHelloV2EndPoint = TEXT("/RS.V2Hello");
 	const TCHAR* kGoodbyeEndPoint = TEXT("/RS.Goodbye");
 	const TCHAR* kChannelListEndPoint = TEXT("/RS.ChannelList");
 	const TCHAR* kChangeChannelEndPoint = TEXT("/RS.ChangeChannel");
@@ -89,6 +90,14 @@ public:
 
 	virtual bool IsLegacyConnection() const override;
 
+	virtual FString GetRemoteVersion() const override { return RemoteVersion; }
+
+	virtual bool IsUsingPixelStreaming() const override { return bIsUsingPixelStreaming; }
+
+	virtual FString GetRemotePixelStreamingVersion() const override { return RemotePixelStreamingVersion; }
+
+	virtual FString GetRemoteBuildInfo() const override { return RemoteBuildInfo; }
+
 	virtual float GetPeerResponseInSeconds() const { return SecondsForPeerResponse; }
 
 protected:
@@ -109,6 +118,9 @@ protected:
 
 	void			SendHello();
 	void 			OnReceiveHello(IBackChannelPacket& Message);
+
+	void			SendHelloV2();
+	void 			OnReceiveHelloV2(IBackChannelPacket& Message);
 
 	void			SendGoodbye(const FString& InMessage);
 	void 			OnReceiveGoodbye(IBackChannelPacket& Message);
@@ -168,6 +180,8 @@ protected:
 
 	FString					RemotePixelStreamingVersion;
 
+	FString					RemoteBuildInfo;
+
 private:
 	void			RemoveRouteDelegates();
 
@@ -185,6 +199,7 @@ private:
 	struct FRouteDelegates
 	{
 		FDelegateHandle Hello;
+		FDelegateHandle HelloV2;
 		FDelegateHandle Goodbye;
 		FDelegateHandle Ping;
 		FDelegateHandle Pong;

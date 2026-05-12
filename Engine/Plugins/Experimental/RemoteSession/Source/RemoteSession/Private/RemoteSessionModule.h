@@ -10,6 +10,8 @@ enum class EStatFlags : uint8;
 struct FStatGroup_STATGROUP_Tickables;
 struct TStatIdData;
 
+enum class ERemoteSessionConnectionChange : int32;
+
 class FRemoteSessionHost;
 class FRemoteSessionClient;
 class IRemoteSessionChannelFactoryWorker;
@@ -31,6 +33,10 @@ private:
 	FDelegateHandle PostPieDelegate;
 	FDelegateHandle EndPieDelegate;
 	FDelegateHandle GameStartDelegate;
+	FDelegateHandle ConnectionChangeDelegateHandle;
+
+	static constexpr const TCHAR* DefaultHostAnalyticsContext = TEXT("default");
+	FString HostAnalyticsContext = DefaultHostAnalyticsContext;
 
 public:
 
@@ -50,6 +56,7 @@ public:
 	virtual void StopHost(const FString& InReason) override;
 	virtual TSharedPtr<IRemoteSessionRole> GetHost() const override;
 	virtual TSharedPtr<IRemoteSessionUnmanagedRole> CreateHost(TArray<FRemoteSessionChannelInfo> SupportedChannels, int32 Port) const override;
+	virtual void SetHostAnalyticsContext(const FString& Context) override { HostAnalyticsContext = Context; }
 	//~ End IRemoteSessionModule interface
 
 	//~ Begin FTickableGameObject interface
@@ -69,4 +76,6 @@ private:
 
 	void OnPIEStarted(bool bSimulating);
 	void OnPIEEnded(bool bSimulating);
+
+	void OnHostConnectionChanged(IRemoteSessionRole* Role, ERemoteSessionConnectionChange Change);
 };
