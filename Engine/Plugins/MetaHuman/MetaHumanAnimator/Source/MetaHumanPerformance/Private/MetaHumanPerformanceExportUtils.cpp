@@ -2553,8 +2553,6 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 
 			for (const TPair<FString, TArray<FTransform>>& BoneTransformPair : BoneTransform)
 			{
-				RecordAnimationTask.EnterProgressFrame();
-
 				TArray<FVector3f> Position;
 				TArray<FQuat4f> Rotation;
 				TArray<FVector3f> Scale;
