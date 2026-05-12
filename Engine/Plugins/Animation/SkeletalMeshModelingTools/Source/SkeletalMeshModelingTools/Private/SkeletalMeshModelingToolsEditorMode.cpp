@@ -86,9 +86,12 @@
 #include "Components/SKMBackedDynaMeshComponent.h"
 #include "SkeletalMesh/RefSkeletonPoser.h"
 
+
 #include "SkeletalMesh/ISkeletalMeshGeometryIsolationAwareTool.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "SkeletalMesh/SkeletonEditingTool.h"
+#include "Tools/SKMRunMeshProcessorBlueprintTool.h"
+#include "BakeMeshAttributeVertexTool.h"
 #include "SkeletalMesh/SkinWeightsBindingTool.h"
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
 #include "SkeletalMesh/SkeletalMeshVertexAttributePaintTool.h"
@@ -397,6 +400,11 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 
 	// Skeleton Editing
 	RegisterTool(ToolManagerCommands.BeginSkeletonEditingTool, TEXT("BeginSkeletonEditingTool"), NewObject<USkeletonEditingToolBuilder>());
+
+
+	RegisterTool(FSkeletalMeshModelingToolsCommands::Get().BeginSkeletalMeshRunMeshProcessorBlueprintTool, TEXT("BeginSkeletalMeshRunMeshProcessorBlueprintTool"), NewObject<USkeletalMeshRunMeshProcessorBlueprintToolBuilder>());
+
+	RegisterTool(ToolManagerCommands.BeginBakeMeshAttributeVertexTool, TEXT("BeginBakeMeshAttributeVertexTool"), NewObject<UBakeMeshAttributeVertexToolBuilder>());
 
 	// register extensions
 	RegisterExtensions();
