@@ -81,14 +81,24 @@ void FFastGeoStaticMeshComponentBase::InitializeDynamicProperties()
 	if (GetWorld()->IsGameWorld())
 #endif
 	{
-		if (UMeshPaintVirtualTexture* MeshPaintTexture = Cast<UMeshPaintVirtualTexture>(GetStaticMeshSceneProxyDesc().MeshPaintTexture))
+		FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
+		if (UMeshPaintVirtualTexture* MeshPaintTexture = Cast<UMeshPaintVirtualTexture>(SceneProxyDesc.MeshPaintTexture))
 		{
+			// Cache the resource GT-side so the async render-state worker skips UTexture::GetResource.
+			// May be null if texture PostLoad has not run yet; OnResourceUpdated below refreshes it.
+			SceneProxyDesc.CachedMeshPaintTextureResource = MeshPaintTexture->GetResource();
+
 			FWeakFastGeoComponent WeakComponent(this);
 			MeshPaintTexture->GetOnResourceUpdated().Remove(OnResourceUpdated);
 			OnResourceUpdated = MeshPaintTexture->GetOnResourceUpdated().AddLambda([WeakComponent]()
 			{
 				if (FFastGeoStaticMeshComponentBase* Component = WeakComponent.Get<FFastGeoStaticMeshComponentBase>())
 				{
+					FStaticMeshSceneProxyDesc& Desc = Component->GetStaticMeshSceneProxyDesc();
+					if (UMeshPaintVirtualTexture* Texture = Cast<UMeshPaintVirtualTexture>(Desc.MeshPaintTexture))
+					{
+						Desc.CachedMeshPaintTextureResource = Texture->GetResource();
+					}
 					Component->MarkRenderStateDirty();
 				}
 			});
