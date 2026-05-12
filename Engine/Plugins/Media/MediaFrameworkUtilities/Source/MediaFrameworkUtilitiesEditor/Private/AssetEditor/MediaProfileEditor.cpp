@@ -309,9 +309,11 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 	RegenerateMenusAndToolbars();
 	
 	// TODO: Not sure this is the best place for this, but for now, when we open a media profile, automatically make it the active media profile
-	// First, update the media profile settings config to match the media profile's source and output count
-	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(InMediaProfile->NumMediaSources(), false);
-	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(InMediaProfile->NumMediaOutputs(), false);
+	// First, update the media profile settings config to match the media profile's source and output count.
+	// Need to clear out current media profile first so that the change in proxy count does not propagate to whatever current media profile is configured
+	IMediaProfileManager::Get().SetCurrentMediaProfile(nullptr);
+	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(InMediaProfile->NumMediaSources());
+	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(InMediaProfile->NumMediaOutputs());
 	IMediaProfileManager::Get().SetCurrentMediaProfile(InMediaProfile);
 	
 	if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
