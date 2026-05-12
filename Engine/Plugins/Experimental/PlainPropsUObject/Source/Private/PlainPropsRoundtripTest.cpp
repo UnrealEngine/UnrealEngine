@@ -48,6 +48,12 @@
 #	define PP_WITH_ENGINE_HOOKS 0
 #endif
 
+namespace UE::Private::Serialization
+{
+COREUOBJECT_API UObject* ResolveResource(FLinkerLoad& LinkerLoad, FPackageIndex ResourceIndex);
+COREUOBJECT_API bool IsUnsaveable(const FLinkerSave& LinkerSave, UObject* Object);
+} // namespace UE::Private::Serialization
+
 namespace PlainProps::UE
 {
 
@@ -1330,7 +1336,7 @@ struct FLinkerPropertyBatch
 		int32 Idx = *reinterpret_cast<int32*>(&Index);
 		if (Object && Index.IsNull())
 		{
-			if (!LinkerSave->IsUnsaveable(Object))
+			if (!::UE::Private::Serialization::IsUnsaveable(*LinkerSave, Object))
 			{
 				UE_LOGFMT(LogPlainPropsUObject, Warning, "UObject '{Object}' reference has not been harvested during save.", Object->GetFullName());
 				Idx = 9999999; // temp: make these objects easy to identify when looking at text output
@@ -1348,13 +1354,13 @@ struct FLinkerPropertyBatch
 		if (PackageIdx.IsImport())
 		{
 			UObject* Object = LinkerLoad->ImportMap[PackageIdx.ToImport()].XObject;
-			Object = Object ? Object : LinkerLoad->ResolveResource(PackageIdx);
+			Object = Object ? Object : ::UE::Private::Serialization::ResolveResource(*LinkerLoad, PackageIdx);
 			Out = ::UE::CoreUObject::Private::MakeObjectHandle(Object);
 		}
 		else if (PackageIdx.IsExport())
 		{
 			UObject* Object = LinkerLoad->ExportMap[PackageIdx.ToExport()].Object;
-			Object = Object ? Object : LinkerLoad->ResolveResource(PackageIdx);
+			Object = Object ? Object : ::UE::Private::Serialization::ResolveResource(*LinkerLoad, PackageIdx);
 			Out = ::UE::CoreUObject::Private::MakeObjectHandle(Object);
 		}
 		else

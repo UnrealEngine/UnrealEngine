@@ -60,6 +60,12 @@ PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+namespace UE::Private::Serialization
+{
+COREUOBJECT_API void HashObject(UObjectBase* Object);
+COREUOBJECT_API void UnhashObject(UObjectBase* Object);
+} // namespace UE::Private::Serialization
+
 namespace PlainProps::UE
 {
 
@@ -603,9 +609,9 @@ void UClassBinding::Load(UClass& Dst, FStructLoadView Src, ECustomLoadMethod Met
 	FMemberLoader Members(Src);
 
 #if PP_OVERRIDE_OBJECT_LOADING
-	UnhashObject(&Dst);
+	::UE::Private::Serialization::UnhashObject(&Dst);
 	TryLoadSuper(&Dst, Members);
-	HashObject(&Dst);
+	::UE::Private::Serialization::HashObject(&Dst);
 #endif
 
 	// UClass::Serialize calls Super::Serialize here to serialize all FProperties without yet calling Link
