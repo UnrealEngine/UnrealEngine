@@ -1972,7 +1972,7 @@ void UMeshVertexSculptTool::UpdateBrushType(EMeshVertexSculptBrushType BrushType
 
 void UMeshVertexSculptTool::UpdateBrushType(int32 BrushID)
 {	
-	static const FText BaseMessage = LOCTEXT("OnStartSculptTool", "Hold Shift to Smooth, Ctrl to Invert (where applicable). [/] and S/D change Size (+Shift to small-step), W/E changes Strength.");
+	static const FText BaseMessage = LOCTEXT("OnStartSculptTool", "Hold Shift to Smooth, Ctrl to Invert (where applicable). [/] change Size (+Shift to small-step).");
 	FTextBuilder Builder;
 	Builder.AppendLine(BaseMessage);
 
