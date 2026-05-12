@@ -69,7 +69,8 @@ FIoStatus LoadContainers(
 		});
 
 		{
-			const bool bDecrypt = false;
+			const bool bDecrypt = EnumHasAnyFlags(Reader.GetContainerFlags(), EIoContainerFlags::Encrypted);
+
 			const FIoChunkId ChunkId = CreateContainerHeaderChunkId(Reader.GetContainerId());
 			TIoStatusOr<FIoStoreCompressedReadResult> ReadResult = Reader.ReadCompressed(ChunkId, FIoReadOptions(), bDecrypt);
 			if (ReadResult.IsOk())
