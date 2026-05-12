@@ -52,60 +52,6 @@ public:
 };
 
 USTRUCT()
-struct FPVDataTypeInfoGrowerAxial : public FPCGDataTypeInfo
-{
-	GENERATED_BODY()
-
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
-
-#if WITH_EDITOR
-	// If the type should be hidden to the user.
-	virtual bool Hidden() const override { return true; };
-#endif // WITH_EDITOR
-};
-
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerAxialData : public UPCGData
-{
-	GENERATED_BODY()
-
-public:
-	FPVAxialParams Params;
-	
-	//~ Begin UPCGData interface
-	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerAxial)
-	PV_GROWER_SETTINGS_OVERRIDE_CRC(Params);
-	//~ End UPCGData interface
-};
-
-USTRUCT()
-struct FPVDataTypeInfoGrowerLateral : public FPCGDataTypeInfo
-{
-	GENERATED_BODY()
-
-	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
-
-#if WITH_EDITOR
-	// If the type should be hidden to the user.
-	virtual bool Hidden() const override { return true; };
-#endif // WITH_EDITOR
-};
-
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerLateralData : public UPCGData
-{
-	GENERATED_BODY()
-
-public:
-	FPVLateralParams Params;
-	
-	//~ Begin UPCGData interface
-	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerLateral)
-	PV_GROWER_SETTINGS_OVERRIDE_CRC(Params);
-	//~ End UPCGData interface
-};
-
-USTRUCT()
 struct FPVDataTypeInfoGrowerAgeSenescence : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
@@ -133,7 +79,7 @@ public:
 };
 
 USTRUCT()
-struct FPVDataTypeInfoGrowerRandomAngle : public FPCGDataTypeInfo
+struct FPVDataTypeInfoGrowerLightSenescence : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
@@ -146,21 +92,48 @@ struct FPVDataTypeInfoGrowerRandomAngle : public FPCGDataTypeInfo
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerRandomAngleData : public UPCGData
+class UPVGrowerLightSenescenceData : public UPCGData
 {
 	GENERATED_BODY()
 
 public:
-	FPVGrowerRandomAngleWithTargets ParamsWithTargets;
+	FPVLightSenescenceParams Params;
 	
 	//~ Begin UPCGData interface
-	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerRandomAngle)
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerLightSenescence)
+	PV_GROWER_SETTINGS_OVERRIDE_CRC(Params);
+	//~ End UPCGData interface
+};
+
+USTRUCT()
+struct FPVDataTypeInfoGrowerDirectional : public FPCGDataTypeInfo
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+
+#if WITH_EDITOR
+	// If the type should be hidden to the user.
+	virtual bool Hidden() const override { return true; };
+#endif // WITH_EDITOR
+};
+
+UCLASS(BlueprintType, ClassGroup = (Procedural))
+class UPVGrowerDirectionalData : public UPCGData
+{
+	GENERATED_BODY()
+
+public:
+	FPVGrowerDirectionalWithTargets ParamsWithTargets;
+	
+	//~ Begin UPCGData interface
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerDirectional)
 	PV_GROWER_SETTINGS_OVERRIDE_CRC(ParamsWithTargets);
 	//~ End UPCGData interface
 };
 
 USTRUCT()
-struct FPVDataTypeInfoGrowerBranching : public FPCGDataTypeInfo
+struct FPVDataTypeInfoGrowerAuxin : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
@@ -173,15 +146,15 @@ struct FPVDataTypeInfoGrowerBranching : public FPCGDataTypeInfo
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerBranchingData : public UPCGData
+class UPVGrowerAuxinData : public UPCGData
 {
 	GENERATED_BODY()
 
 public:
-	FPVGrowerBranchingWithTargets ParamsWithTargets;
+	FPVGrowerAuxinWithTargets ParamsWithTargets;
 	
 	//~ Begin UPCGData interface
-	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerBranching)
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerAuxin)
 	PV_GROWER_SETTINGS_OVERRIDE_CRC(ParamsWithTargets);
 	//~ End UPCGData interface
 };
@@ -214,7 +187,7 @@ public:
 };
 
 USTRUCT()
-struct FPVDataTypeInfoGrowerLeafGrowth : public FPCGDataTypeInfo
+struct FPVDataTypeInfoGrowerBifurcation : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
@@ -227,15 +200,42 @@ struct FPVDataTypeInfoGrowerLeafGrowth : public FPCGDataTypeInfo
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerLeafGrowthData : public UPCGData
+class UPVGrowerBifurcationData : public UPCGData
 {
 	GENERATED_BODY()
 
 public:
-	FPVLeafGrowthParams Params;
+	FPVGrowerBifurcationWithTargets ParamsWithTargets;
 	
 	//~ Begin UPCGData interface
-	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerLeafGrowth)
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerBifurcation)
+	PV_GROWER_SETTINGS_OVERRIDE_CRC(ParamsWithTargets);
+	//~ End UPCGData interface
+};
+
+USTRUCT()
+struct FPVDataTypeInfoGrowerFoliage : public FPCGDataTypeInfo
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
+
+#if WITH_EDITOR
+	// If the type should be hidden to the user.
+	virtual bool Hidden() const override { return true; };
+#endif // WITH_EDITOR
+};
+
+UCLASS(BlueprintType, ClassGroup = (Procedural))
+class UPVGrowerFoliageData : public UPCGData
+{
+	GENERATED_BODY()
+
+public:
+	FPVFoliageParams Params;
+	
+	//~ Begin UPCGData interface
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerFoliage)
 	PV_GROWER_SETTINGS_OVERRIDE_CRC(Params);
 	//~ End UPCGData interface
 };

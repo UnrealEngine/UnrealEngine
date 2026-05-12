@@ -10,75 +10,21 @@ struct FPVColliderParams;
 class UStaticMesh;
 
 USTRUCT()
-struct FPVBranchingParams
+struct FPVAuxinParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Branching")
+	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls")
 	float AuxinFalloff = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Branching")
+	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls")
 	float ApicalDominance = 0.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Branching")
-	float CytokininBuildup = 0.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Branching")
-	float CytokininDominance = 0.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Branching")
-	float CytokininRandomness = 1.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Branching")
-	float LightRequirement = 0.0f;
 	
-	UPROPERTY(EditAnywhere , Category = "Branching")
+	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls")
 	float RadicalAuxin = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Branching")
+	UPROPERTY(EditAnywhere , Category = "Advanced Auxin Controls")
 	float MinGravitationalDot = 0.0f;
-};
-
-USTRUCT()
-struct FPVAxialParams
-{
-	GENERATED_BODY()
-
-		UPROPERTY(EditAnywhere , Category = "AxialElongation" , meta=(UIMin=0.0f, UIMax=1.0f))
-	float Elongation = 0.25;
-
-	UPROPERTY(EditAnywhere , Category = "AxialElongation" , meta=(UIMin=0.1f, UIMax=2.0f))
-	float ChildScale = 1.0f;
-
-	UPROPERTY(EditAnywhere , Category = "AxialElongation" , meta=(UIMin=0.0f, UIMax=1.0f))
-	float SeedScaleEffect = 1.0f;
-
-	UPROPERTY()
-	float GibberellicAcid = 0.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Gibberellic Acid Controls" , meta=(UIMin=0.0f, UIMax=1.0f))
-	float Random = 0.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Gibberellic Acid Controls", meta=(UIMin=-1.0f, UIMax=1.0f))
-	float LightEffect = 0.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Gibberellic Acid Controls", meta=(UIMin=0.0f, UIMax=1.0f))
-	float AuxinEffect = 0.0f;
-};
-
-USTRUCT()
-struct FPVLateralParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere , Category = "LateralElongation", meta=(UIMin=0.0f, UIMax=0.01f))
-	float Elongation = 0.0033f;
-
-	UPROPERTY(EditAnywhere , Category = "LateralElongation", meta=(UIMin=0.0f, UIMax=1.0f))
-	float SeedScaleEffect = 1.0f;
-	
-	UPROPERTY(EditAnywhere , Category = "LateralElongation", meta=(UIMin=0.0f, UIMax=1.0f))
-	float WhorledImpact = 0.5f;
 };
 
 UENUM()
@@ -94,72 +40,65 @@ struct FPVGrowerGravityParams
 {
 	GENERATED_BODY()
 
+	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=10.0f))
+	float GravitationalForce = 9.8f;
+
+	UPROPERTY(EditAnywhere , Category = "Basic" , meta=(UIMin=0.0f, UIMax=10.0f))
+	float CellWeight = 0.5f;
+
+	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=1.0f))
+	float FoliageWeight = 0.1f;
+
+	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=1.0f))
+	float BranchWeightBreakThreshold = 0.33f;
+
+	UPROPERTY(EditAnywhere , Category = "Basic", meta=(UIMin=0.0f, UIMax=10.0f))
+	EPVHitGroundBehaviour HitGroundBehaviour = EPVHitGroundBehaviour::Kill;
+
+	UPROPERTY(EditAnywhere , Category = "Reinforcement", meta=(UIMin=0.0f, UIMax=1.0f))
+	float TrunkReinforcement = 0.33f;
+
+	UPROPERTY(EditAnywhere , Category = "Reinforcement", meta=(UIMin=0.0f, UIMax=1.0f))
+	float InputReinforcement = 0.33f;
+	
 	UPROPERTY()
 	bool bCustom =	true;
 
-	UPROPERTY(EditAnywhere , Category = "Gravity")
+	UPROPERTY(EditAnywhere , Category = "Cell Density")
 	FFloatRange CellDensity = FFloatRange(7000, 10000);
 
-	UPROPERTY(EditAnywhere , Category = "Gravity", meta=(UIMin=0.0f, UIMax=100.0f))
+	UPROPERTY(EditAnywhere , Category = "Cell Density", meta=(UIMin=0.0f, UIMax=100.0f))
 	float CellDevelopmentTime = 5.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Gravity", DisplayName = "Core Reinforcement", meta=(UIMin=0.0f, UIMax=1.0f))
-	float CellDensityCore = 0.5f;
-
-	UPROPERTY(EditAnywhere , Category = "Gravity", DisplayName = "Input Reinforcement", meta=(UIMin=0.0f, UIMax=1.0f))
-	float CellDensityInput = 0.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Gravity" , meta=(UIMin=0.0f, UIMax=10.0f))
-	float CellWeight = 0.5f;
-
-	UPROPERTY(EditAnywhere , Category = "Gravity", meta=(UIMin=0.0f, UIMax=1.0f))
-	float LeafWeight = 0.1f;
-
-	UPROPERTY(EditAnywhere , Category = "Gravity", meta=(UIMin=0.0f, UIMax=10.0f))
-	float GravitationalForce = 9.8f;
-
-	UPROPERTY(EditAnywhere , Category = "Gravity", meta=(UIMin=0.0f, UIMax=1.0f))
-	float BranchWeightBreakThreshold = 0.33f;
-
-	UPROPERTY(EditAnywhere , Category = "Gravity", meta=(UIMin=0.0f, UIMax=10.0f))
-	EPVHitGroundBehaviour HitGroundBehaviour = EPVHitGroundBehaviour::Kill;
 };
 
 USTRUCT()
-struct FPVLeafGrowthParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Leaf Growth")
-	float Ethylene = 0.15f;
-
-	UPROPERTY(EditAnywhere, Category = "Leaf Growth" , meta=(UIMin=0.1f, UIMax=5.0f))
-	float StartScale = 0.1f;
-
-	UPROPERTY(EditAnywhere, Category = "Leaf Growth" , meta=(UIMin=0.1f, UIMax=5.0f))
-	float EndScale = 1.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Leaf Growth" , meta=(UIMin=0, UIMax=10))
-	int Density = 3;
-
-	UPROPERTY(EditAnywhere, Category = "Leaf Growth" , meta=(UIMin=0.0f, UIMax=1.0f))
-	float AbscisicAcid = 0;
-
-	UPROPERTY(EditAnywhere, Category = "Leaf Growth" , meta=(UIMin=0.0f, UIMax=1.0f))
-	float EthyleneThreshold = 0.5f;
-
-	UPROPERTY(EditAnywhere, Category = "Leaf Growth" , meta=(UIMin=0.0f, UIMax=1.0f))
-	float LeafAuxinRetention = 0.0;
-
-	UPROPERTY(EditAnywhere, Category = "Leaf Growth", meta=(UIMin=0.0f, UIMax=1.0f, ToolTip="Fraction of growth cycles until the tree reaches full leaf scale. 0 = instant full scale, 1 = full scale after 100 cycles."))
-	float SaplingTime = 0.1f;
-};
-
-USTRUCT()
-struct FPVAbscissionScenesenseParams
+struct FPVFoliageParams
 {
 	GENERATED_BODY()
 	
+	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0.1f, UIMax=5.0f))
+	float StartScale = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0.1f, UIMax=5.0f))
+	float EndScale = 0.8f;
+
+	UPROPERTY(EditAnywhere, Category = "Basic Settings", meta=(UIMin=0.0f, UIMax=1.0f, ToolTip="Fraction of growth cycles until the tree reaches full leaf scale. 0 = instant full scale, 1 = full scale after 100 cycles."))
+	float DevelopmentTime = 0.1f;
+
+	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0, UIMax=10))
+	int Density = 3;
+
+	UPROPERTY(EditAnywhere, Category = "Hormone Control")
+	float EthyleneBuildup = 0.15f;
+
+	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f))
+	float EthyleneThreshold = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f))
+	float AbscisicAcid = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f))
+	float AuxinRetention = 0.0;
 };
 
 static int PhyllotaxyTypeAngles[] = {180,0,90,90,0};
@@ -243,6 +182,9 @@ struct FPVGrowerPhyllotaxyParams
 {
 	GENERATED_BODY()
 
+	UPROPERTY(EditAnywhere , Category = "Axial Angle")
+	float AxilAngle = 35.0f;
+
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy")
 	EPVGrowthPhyllotaxyType Type = EPVGrowthPhyllotaxyType::Spiral;
 
@@ -261,32 +203,44 @@ struct FPVGrowerPhyllotaxyParams
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy")
 	float Offset = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Behavior", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f))
 	float Flatten = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy")
-	float AxilAngle = 35.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy")
-	bool bAllowCodominantBranching = false;
-
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta = (EditCondition = "bAllowCodominantBranching == true", EditConditionHides))
-	float CodominantAxilAngle = 60.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta = (EditCondition = "bAllowCodominantBranching == true", EditConditionHides))
-	float CodominantAxilBias = 0.0f;
-
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta = (EditCondition = "bAllowCodominantBranching == true", EditConditionHides))
-	uint32 CodominantBudMin = 2;
-
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta = (EditCondition = "bAllowCodominantBranching == true", EditConditionHides))
-	uint32 CodominantBudMax = 2;
-
+	UPROPERTY(EditAnywhere , Category = "Behavior", meta=(UIMin=0.0f, UIMax=1.0f))
+	float Stagger = 0.0f;
+	
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy")
 	bool bReset = false;
+};
 
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta=(UIMin=0.0f, UIMax=1.0f))
-	float Stagger = 0.0f;
+USTRUCT()
+struct FPVGrowerBifurcationParams
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere , Category = "Basic")
+	bool bEnableBifurcation = false;
+
+	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true"))
+	float SplitAngle = 60.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true"))
+	float SplitBias = 0.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true"))
+	uint32 SplitMin = 2;
+
+	UPROPERTY(EditAnywhere , Category = "Basic", meta = (EditCondition = "bEnableBifurcation == true"))
+	uint32 SplitMax = 2;
+
+	UPROPERTY(EditAnywhere , Category = "Hormone Controls", meta = (EditCondition = "bEnableBifurcation == true"))
+	float SplitThreshold = 1.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Hormone Controls", meta = (EditCondition = "bEnableBifurcation == true"))
+	float CytokininBuildup = 1.0f;
+	
+	UPROPERTY(EditAnywhere , Category = "Hormone Controls", meta = (EditCondition = "bEnableBifurcation == true"))
+	float CytokininRandomness = 1.0f;
 };
 
 USTRUCT()
@@ -294,89 +248,125 @@ struct FPVPhototropismParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Phototropism", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f))
 	float Apical = 0.25;
 
-	UPROPERTY(EditAnywhere , Category = "Phototropism", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f))
 	float ApicalBias = 0.1f;
 
-	UPROPERTY(EditAnywhere , Category = "Phototropism", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f))
 	float Axillary = 0.1f;
 
-	UPROPERTY(EditAnywhere , Category = "Phototropism", meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f))
 	float AxillaryBias = 0.75f;
+
+	UPROPERTY(EditAnywhere , Category = "Photosynthetic Impact")
+	float LightRequirement = 0.0f;
 };
 
 USTRUCT()
-struct FPVRandomAngleParams
+struct FPVDirectionalParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta=(UIMin=0.0f, UIMax=45.0f))
-	float Apical = 0.0f;
+	UPROPERTY(EditAnywhere , Category = "Random", meta=(UIMin=0.0f, UIMax=45.0f))
+	float ApicalRandomAngle = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta=(UIMin=0.0f, UIMax=45.0f))
-	float Axillary = 0.0f;
+	UPROPERTY(EditAnywhere , Category = "Random", meta=(UIMin=0.0f, UIMax=45.0f))
+	float AxillaryRandomAngle = 0.0f;
 
-	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta=(UIMin=0.0f, UIMax=45.0f))
-	float Codominent = 0.0f;
+	UPROPERTY(EditAnywhere , Category = "Random", meta=(UIMin=0.0f, UIMax=45.0f))
+	float CodominentRandomAngle = 0.0f;
 };
+
+UENUM()
+enum class EPVRampBasis : uint8 { PlantTargetLength, BranchTargetLength };
 
 USTRUCT()
 struct FPVTrunkGrowthParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	float PlantLength = 5.0f;
-
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	float ApicalParentGrowth = 1.0f;
-
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	float ApicalChildGrowth = 1.0f;
-
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	float AxillaryParentGrowth = 1.0f;
-
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	float AxillaryChildGrowth = 1.0f;
-
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	bool bAxillaryRetry = true;
-
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
+	UPROPERTY(EditAnywhere , Category = "Basic Global")
 	uint8 MaxGeneration = 25;
 
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	float BranchLength = 0.0f;
+	UPROPERTY(EditAnywhere , Category = "Basic Global", meta=(UIMin=0.0f, UIMax=0.01f))
+	float IncrementalRadius = 0.0033f;
 
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	float Corymb = 0.0f;
+	UPROPERTY(EditAnywhere , Category = "Basic Global")
+	float PlantTargetLength = 5.0f;
 
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
+	UPROPERTY(EditAnywhere , Category = "Basic Global")
+	float BranchTargetLength = 0.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Internode Length" , meta=(UIMin=0.0f, UIMax=1.0f))
+	float SegmentLength = 0.25;
+	
+	UPROPERTY(EditAnywhere , Category = "Internode Length" , meta=(UIMin=0.1f, UIMax=2.0f))
+    float BranchScale = 1.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Internode Length", meta=(UIMin=-1.0f, UIMax=1.0f))
+	float LengthLightImpact = 0.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Internode Length", meta=(UIMin=0.0f, UIMax=1.0f))
+	float LightRandomness = 0.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Internode Length", meta=(UIMin=0.0f, UIMax=1.0f))
+	float LengthBias = 0.0f;
+
+	UPROPERTY(/*meta=(UIMin=0.0f, UIMax=1.0f)*/)
+	float AuxinImpact = 0.0f;
+
+	UPROPERTY()
+	float LengthSeedScaleImpact = 1.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Axillary Resources")
+	float AxillaryParentGrowth = 1.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Axillary Resources")
+	float AxillaryChildGrowth = 1.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Axillary Resources")
+	bool bAxillaryRetry = true;
+
+	UPROPERTY(EditAnywhere , Category = "Axillary Resources")
 	bool bAxillaryUseChildGradient = false;
 
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	bool bAxillaryUseLFT = false;
+	UPROPERTY(EditAnywhere , Category = "Axillary Resources" , DisplayName = "Ramp Basis")
+	EPVRampBasis AxillaryRampBasis = EPVRampBasis::PlantTargetLength;
 
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	bool bApicalUseChildGradient = false;
-
-	UPROPERTY(EditAnywhere , Category = "TrunkGrowth")
-	bool bApicalUseLFT = false;
-
-	UPROPERTY(EditAnywhere, Category="TrunkGrowth", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
-	FPVFloatRamp ApicalPriorityGradient;
-
-	UPROPERTY(EditAnywhere, Category="TrunkGrowth", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, EditCondition = "bApicalUseChildGradient == true", EditConditionHides))
-	FPVFloatRamp ApicalPriorityChildGradient;
-
-	UPROPERTY(EditAnywhere, Category="TrunkGrowth", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	UPROPERTY(EditAnywhere, Category= "Axillary Resources", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
 	FPVFloatRamp AxillaryPriorityGradient;
 
-	UPROPERTY(EditAnywhere, Category="TrunkGrowth", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, EditCondition = "bAxillaryUseChildGradient == true", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category= "Axillary Resources", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, EditCondition = "bAxillaryUseChildGradient == true", EditConditionHides))
 	FPVFloatRamp AxillaryPriorityChildGradient;
+
+	UPROPERTY(EditAnywhere , Category = "Apical Resources")
+	float ApicalParentGrowth = 1.0f;
+
+	UPROPERTY(EditAnywhere , Category = "Apical Resources")
+	float ApicalChildGrowth = 1.0f;
+	
+	UPROPERTY(EditAnywhere , Category = "Apical Resources" , DisplayName = "Ramp Basis")
+	EPVRampBasis ApicalRampBasis = EPVRampBasis::BranchTargetLength;
+
+	UPROPERTY(EditAnywhere, Category= "Apical Resources", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp ApicalPriorityGradient;
+
+	UPROPERTY(EditAnywhere , Category = "Apical Resources")
+	bool bApicalUseChildGradient = false;
+
+	UPROPERTY(EditAnywhere, Category= "Apical Resources", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, EditCondition = "bApicalUseChildGradient == true", EditConditionHides))
+	FPVFloatRamp ApicalPriorityChildGradient;
+
+	UPROPERTY(EditAnywhere , Category = "Advanced Globals", meta=(UIMin=0.0f, UIMax=1.0f))
+	float SeedScaleEffect = 1.0f;
+	
+	UPROPERTY(EditAnywhere , Category = "Advanced Globals", meta=(UIMin=0.0f, UIMax=1.0f))
+	float WhorledRadiusImpact = 0.5f;
+	
+	UPROPERTY(EditAnywhere , Category = "Advanced Globals")
+	float Corymb = 0.0f;
 
 	FPVTrunkGrowthParams()
 	{
@@ -431,26 +421,29 @@ struct FPVAgeSenescenceParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" , meta=(UIMin=1, UIMax=50))
-	int Threshold = 20;
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" ,  meta=(ToolTip = "Reset the age for resume growth, When reset is false the age of incoming skeleton is resumed."))
+	bool bResetOnResumeGrowth = true;
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence")
-	EPVAbscissionMode Mode = EPVAbscissionMode::Kill;
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" ,  meta=(ToolTip = "Determine weather Age Senescence is applied the data generated from previous growth node, When reset is false only new branches are affected by Senescence."))
+	bool bEffectExistingInput = false;
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
-	int AbscissionMin = 1;
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision")
+	EPVAbscissionMode Mode = EPVAbscissionMode::Degrade;
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
-	int AbscissionMax = 5;
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=1, UIMax=50))
+	int SenescenceAge = 20;
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" , meta=(UIMin=0.0f, UIMax=1.0f, EditCondition = "Mode == EPVAbscissionMode::Degrade"))
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=0.0f, UIMax=1.0f, EditCondition = "Mode == EPVAbscissionMode::Degrade"))
 	float DegradationAmount = 0;
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
-	float ScaleRetention = 0;
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
+	int SenescenceMin = 1;
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" ,  meta=(ToolTip = "Reset the age for resume growth, When reset is false the age of incoming skeleton is resumed."))
-	bool bAgeReset = true;
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
+	int SenescenceMax = 5;
+
+	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" , meta=(UIMin=0.0f, UIMax=1.0f))
+	float RetentionRadius = 0;
 };
 
 USTRUCT()
@@ -458,21 +451,21 @@ struct FPVLightSenescenceParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Light Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
-	float Threshold = 0.33f;
+	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission")
+	float SenescenceThreshold = 0.33f;
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Light Senescence" , meta=(UIMin=1, UIMax=50))
-	int AbscissionMin = 1;
+	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission" , meta=(UIMin=1, UIMax=50))
+	int SenescenceMin = 1;
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Light Senescence" , meta=(UIMin=1, UIMax=50))
-	int AbscissionMax = 5;
+	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission" , meta=(UIMin=1, UIMax=50))
+	int SenescenceMax = 5;
 	
-	UPROPERTY(EditAnywhere , Category = "Senesence | Light Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
-	float ScaleRetention = 0;
+	UPROPERTY(EditAnywhere , Category = "Light Senescence/Abscission" , meta=(UIMin=0.0f, UIMax=1.0f))
+	float RetentionRadius = 0;
 };
 
 USTRUCT()
-struct FPVGrowerBranchingWithTargets
+struct FPVGrowerAuxinWithTargets
 {
 	GENERATED_BODY()
 	
@@ -480,7 +473,7 @@ struct FPVGrowerBranchingWithTargets
 	FPVGrowerSettingsTargetInfo Targets;
 
 	UPROPERTY(EditAnywhere , Category = "Branching", meta = (ShowOnlyInnerProperties))
-	FPVBranchingParams Params;
+	FPVAuxinParams Params;
 };
 
 USTRUCT()
@@ -496,7 +489,7 @@ struct FPVGrowerPhototropismWithTargets
 };
 
 USTRUCT()
-struct FPVGrowerRandomAngleWithTargets
+struct FPVGrowerDirectionalWithTargets
 {
 	GENERATED_BODY()
 	
@@ -504,7 +497,7 @@ struct FPVGrowerRandomAngleWithTargets
 	FPVGrowerSettingsTargetInfo Targets;
 
 	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta = (ShowOnlyInnerProperties))
-	FPVRandomAngleParams Params;
+	FPVDirectionalParams Params;
 };
 
 USTRUCT()
@@ -517,6 +510,18 @@ struct FPVGrowerPhyllotaxyWithTargets
 
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta = (ShowOnlyInnerProperties))
 	FPVGrowerPhyllotaxyParams Params;
+};
+
+USTRUCT()
+struct FPVGrowerBifurcationWithTargets
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere , Category = "Targets", meta = (ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVGrowerSettingsTargetInfo Targets;
+
+	UPROPERTY(EditAnywhere , Category = "Bifurcation", meta = (ShowOnlyInnerProperties))
+	FPVGrowerBifurcationParams Params;
 };
 
 UENUM()
@@ -557,99 +562,101 @@ struct FPVGrowerParams
 public:
 	UPROPERTY(EditAnywhere , Category = "Basic" , meta=(UIMin=1.0f, UIMax=45.0f, PCG_Overridable))
 	uint32 GrowthCycles = 1;
+
+	UPROPERTY(EditAnywhere , Category = "Basic", meta =(PCG_NotOverridable))
+	uint32 RandomSeed = 0;
 	
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy | Trunk", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVGrowerPhyllotaxyParams Phyllotaxy;
 
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(PCG_NotOverridable))
 	bool bBranchPhyllotaxySameAsTrunk = true;
 
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy" , meta = (EditCondition = "bBranchPhyllotaxySameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy | Branch" , meta = (EditCondition = "bBranchPhyllotaxySameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
 	FPVGrowerPhyllotaxyParams BranchPhyllotaxy;
 	
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(PCG_NotOverridable))
 	bool bLeafPhyllotaxySameAsBranch = true;
 
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy" , meta = (EditCondition = "bLeafPhyllotaxySameAsBranch == false" , EditConditionHides, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy | Leaf" , meta = (EditCondition = "bLeafPhyllotaxySameAsBranch == false" , EditConditionHides, PCG_NotOverridable))
 	FPVGrowerPhyllotaxyParams LeafPhyllotaxy;
 
-	UPROPERTY(EditAnywhere , Category = "Axial", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
-	FPVAxialParams AxialParams;
-
-	UPROPERTY(EditAnywhere , Category = "Lateral", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
-	FPVLateralParams LateralParams;
-	
-	UPROPERTY(EditAnywhere , Category = "Trunk Growth", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Growth", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVTrunkGrowthParams TrunkGrowth;
 
-	UPROPERTY(EditAnywhere , Category = "Branching", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
-	FPVBranchingParams Branching;
-
-	UPROPERTY(EditAnywhere , Category = "Branching", meta =(PCG_NotOverridable))
-	bool bBranchBranchingConditionSameAsTrunk = true;
-
-	UPROPERTY(EditAnywhere , Category = "Branching" , meta = (EditCondition = "bBranchBranchingConditionSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
-	FPVBranchingParams BranchBranching;
-
-	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Phototropism | Trunk", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVPhototropismParams Phototropism;
 
 	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(PCG_NotOverridable))
 	bool bBranchPhototropismSameAsTrunk = true;
 
-	UPROPERTY(EditAnywhere , Category = "Phototropism" , meta = (EditCondition = "bBranchPhototropismSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Phototropism | Branch" , meta = (EditCondition = "bBranchPhototropismSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
 	FPVPhototropismParams BranchPhototropism;
+
+	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(ShowOnlyInnerProperties, PCG_NotOverridable, EditCondition = bSenescence))
+	FPVLightSenescenceParams LightSenescence;
 
 	UPROPERTY(EditAnywhere , Category = "Gravity", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVGrowerGravityParams GravityParams;
 
-	UPROPERTY(EditAnywhere, Category = "Leaf Growth", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
-	FPVLeafGrowthParams LeafGrowth;
-
-	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
-	FPVRandomAngleParams RandomAngle;
-
-	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta =(PCG_NotOverridable))
-	bool bBranchRandomAngleSameAsTrunk = true;
-
-	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta = (EditCondition = "bBranchRandomAngleSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
-	FPVRandomAngleParams BranchRandomAngle;
-
-	UPROPERTY(EditAnywhere, Category = "Senesence", meta =(PCG_NotOverridable))
+	UPROPERTY(EditAnywhere, Category = "Gravity", meta =(PCG_NotOverridable))
 	bool bSenescence = true;
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable, EditCondition = bSenescence))
+	UPROPERTY(EditAnywhere , Category = "Gravity", meta =(ShowOnlyInnerProperties, PCG_NotOverridable, EditCondition = bSenescence))
 	FPVAgeSenescenceParams AgeSenescence;
 
-	UPROPERTY(EditAnywhere , Category = "Senesence | Light Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable, EditCondition = bSenescence))
-	FPVLightSenescenceParams LightSenescence;
+	UPROPERTY(EditAnywhere , Category = "Bifurcation | Trunk", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVGrowerBifurcationParams Bifurcation;
+
+	UPROPERTY(EditAnywhere , Category = "Bifurcation | Branch" , meta = (PCG_NotOverridable))
+	FPVGrowerBifurcationParams BranchBifurcation;
+
+	UPROPERTY(EditAnywhere , Category = "Directional | Trunk", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVDirectionalParams Directional;
+
+	UPROPERTY(EditAnywhere , Category = "Directional", meta =(PCG_NotOverridable))
+	bool bBranchDirectionalSameAsTrunk = true;
+
+	UPROPERTY(EditAnywhere , Category = "Directional | Branch", meta = (EditCondition = "bBranchDirectionalSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	FPVDirectionalParams BranchDirectional;
+
+	UPROPERTY(EditAnywhere , Category = "Auxin | Trunk", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVAuxinParams Auxin;
+
+	UPROPERTY(EditAnywhere , Category = "Auxin", meta =(PCG_NotOverridable))
+	bool bBranchAuxinConditionSameAsTrunk = true;
+
+	UPROPERTY(EditAnywhere , Category = "Auxin | Branch" , meta = (EditCondition = "bBranchAuxinConditionSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	FPVAuxinParams BranchAuxin;
+
+	UPROPERTY(EditAnywhere, Category = "Foliage", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVFoliageParams Foliage;
 
 	UPROPERTY()
 	FPVGuideParams GuideSettings;
 
-	UPROPERTY(EditAnywhere , Category = "Collider", meta =(PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Object Interaction", meta =(PCG_NotOverridable))
 	TArray<FPVColliderParams> ColliderSettings;
 
 	/** Leaf mesh used as a light occluder during each growth cycle.
 	 *  Geometry is pre-calculated when this is set; only per-leaf instance
 	 *  transforms are computed at runtime. */
-	UPROPERTY(EditAnywhere, Category = "Leaf Growth", meta=(PCG_NotOverridable))
-	TSoftObjectPtr<UStaticMesh> LeafMesh;
+	UPROPERTY(EditAnywhere, Category = "Foliage", meta=(PCG_NotOverridable))
+	TSoftObjectPtr<UStaticMesh> FoliageMesh;
 
 	/** Pre-calculated vertex/index data for LeafMesh.
 	 *  Populated by PostEditChangeProperty or lazily on first growth cycle. */
 	mutable FPVLeafMeshGeometry CachedLeafMeshGeometry;
 
-	UPROPERTY(EditAnywhere , Category = "Basic", meta =(PCG_NotOverridable))
-	uint32 RandomSeed = 0;
-
 	void GetPhyllotaxy(FPVGrowerPhyllotaxyParams& OutPhyllotaxy, int Generation) const;
 
 	float GetPhyllotaxyAngle(const FPVGrowerPhyllotaxyParams& InPhyllotaxy) const;
 
-	void GetBranching(FPVBranchingParams& OutBranching, int Generation) const;
+	void GetAuxin(FPVAuxinParams& OutAuxin, int Generation) const;
 
 	void GetPhototropism(FPVPhototropismParams& OutPhototropism, int Generation) const;
 
-	void GetRandomAngle(FPVRandomAngleParams& OutRandomAngle, int Generation) const;
+	void GetDirectionalParams(FPVDirectionalParams& OutDirectional, int Generation) const;
+	
+	void GetBifurcation(FPVGrowerBifurcationParams& OutBifurcation, int Generation) const;
 };

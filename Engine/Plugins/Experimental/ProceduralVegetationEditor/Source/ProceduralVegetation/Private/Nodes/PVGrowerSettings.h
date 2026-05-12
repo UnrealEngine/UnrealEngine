@@ -52,7 +52,7 @@ public:
 	UFUNCTION(CallInEditor, Category = Preset, meta = (DisplayName = "Apply to selected preset"))
 	void ApplyToSelectedPreset() const;
 	
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY()
 	bool bUseSplitPoints = false;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta=( ShowOnlyInnerProperties, PCG_Overridable))

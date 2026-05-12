@@ -28,7 +28,7 @@ protected:
 #endif
 
 public:
-	UPROPERTY(EditAnywhere, Category="PhyllotaxySettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
+	UPROPERTY(EditAnywhere, Category="PhyllotaxySettings", meta=(ShowOnlyInnerProperties, PCG_Overridable, InnerCategoryToggle))
 	FPVGrowerPhyllotaxyWithTargets ParamsWithTargets;
 };
 

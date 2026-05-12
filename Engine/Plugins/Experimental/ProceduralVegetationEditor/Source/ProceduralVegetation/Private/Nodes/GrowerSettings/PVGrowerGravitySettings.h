@@ -24,7 +24,7 @@ protected:
 	virtual void OnPresetChanged() override;
 public:
 
-	UPROPERTY(EditAnywhere, Category="GravitySetttings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
+	UPROPERTY(EditAnywhere, Category="GravitySetttings", meta=(ShowOnlyInnerProperties, PCG_Overridable, InnerCategoryToggle))
 	FPVGrowerGravityParams Params;
 };
 

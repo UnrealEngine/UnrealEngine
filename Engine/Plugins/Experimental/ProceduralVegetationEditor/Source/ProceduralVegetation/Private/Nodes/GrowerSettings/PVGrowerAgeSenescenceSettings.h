@@ -25,7 +25,7 @@ protected:
 	virtual void OnPresetChanged() override;
 
 public:
-	UPROPERTY(EditAnywhere, Category="AgeSenescence", meta=(ShowOnlyInnerProperties, PCG_Overridable))
+	UPROPERTY(EditAnywhere, Category="AgeSenescence", meta=(ShowOnlyInnerProperties, PCG_Overridable, InnerCategoryToggle))
 	FPVAgeSenescenceParams Params;
 };
 

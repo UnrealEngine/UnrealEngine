@@ -29,7 +29,7 @@ protected:
 	
 public:
 
-	UPROPERTY(EditAnywhere, Category="PhototropismSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
+	UPROPERTY(EditAnywhere, Category="PhototropismSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable, InnerCategoryToggle))
 	FPVGrowerPhototropismWithTargets ParamsWithTargets;
 };
 
