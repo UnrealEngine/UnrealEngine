@@ -6,6 +6,8 @@
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
+#include "RigVMFunctions/Execution/RigVMFunction_BreakLoop.h"
+#include "RigVMFunctions/Execution/RigVMFunction_ContinueLoop.h"
 #include "UObject/Package.h"
 #include "UObject/ObjectSaveContext.h"
 #include "RigVMTypeUtils.h"
@@ -840,7 +842,8 @@ bool URigVMGraph::CanLink(URigVMPin* InSourcePin, URigVMPin* InTargetPin, FStrin
 	const URigVMNode* SourceNode = InSourcePin->GetNode();
 	const URigVMNode* TargetNode = InTargetPin->GetNode();
 
-	// check for cycling nodes dependencies before going into the AST 
+
+	// check for cycling nodes dependencies before going into the AST
 	if (AreNodesGoingToCycle(SourceNode, TargetNode))
 	{
 		if (OutFailureReason)
@@ -848,6 +851,49 @@ bool URigVMGraph::CanLink(URigVMPin* InSourcePin, URigVMPin* InTargetPin, FStrin
 			*OutFailureReason = TEXT("Cycles are not allowed.");
 		}
 		return false;
+	}
+
+	// Break/Continue Loop nodes are only meaningful inside a loop body. Reject any
+	// link into such a node unless the source pin would place the target inside a
+	// loop. Lives on the graph-level check (rather than URigVMPin::CanLink) so that
+	// paste/restore — which reattaches links one at a time and bypasses graph-level
+	// validation via bIsRestoringLinks/bSuspendASTLinkChecks in URigVMController::AddLink
+	// — is not affected by transient ordering. The compiler's FindEnclosingSlicedLoopExpr
+	// is the authoritative backstop on the fully-resolved AST.
+	if (const URigVMUnitNode* TargetUnitNode = Cast<URigVMUnitNode>(TargetNode))
+	{
+		const UScriptStruct* TargetStruct = TargetUnitNode->GetScriptStruct();
+		const bool bTargetRequiresLoopScope = TargetStruct &&
+			(TargetStruct->IsChildOf(FRigVMFunction_BreakFromLoop::StaticStruct()) ||
+			 TargetStruct->IsChildOf(FRigVMFunction_ContinueLoop::StaticStruct()));
+
+		if (bTargetRequiresLoopScope)
+		{
+			const bool bSourceIsCompletedExec =
+				InSourcePin->IsExecuteContext() &&
+				InSourcePin->GetFName() == FRigVMStruct::ForLoopCompletedPinName;
+
+			const bool bSourceIsLoopNonCompletedPin =
+				SourceNode->IsLoopNode() && !bSourceIsCompletedExec;
+
+			const bool bSourceIsInsideLoop =
+				bSourceIsLoopNonCompletedPin || SourceNode->IsWithinLoop();
+
+			if (!bSourceIsInsideLoop)
+			{
+				if (OutFailureReason)
+				{
+					const TCHAR* TargetTypeName =
+						TargetStruct->IsChildOf(FRigVMFunction_BreakFromLoop::StaticStruct())
+							? TEXT("Break From Loop")
+							: TEXT("Continue Loop");
+					*OutFailureReason = FString::Printf(
+						TEXT("%s can only be connected from inside a loop body."),
+						TargetTypeName);
+				}
+				return false;
+			}
+		}
 	}
 
 	// full check needed

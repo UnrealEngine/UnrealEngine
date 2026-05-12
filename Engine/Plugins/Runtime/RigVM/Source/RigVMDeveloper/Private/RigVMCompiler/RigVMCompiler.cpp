@@ -3090,14 +3090,18 @@ bool URigVMCompiler::TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompi
 
 /**
  * Walks the AST parent chain from InExpr to find the nearest enclosing loop
- * that has at least one sliced control-flow block. Stops (returns nullptr) if
- * an InlineFunction boundary is encountered before a matching loop is found.
+ * whose BODY contains InExpr (and whose body block is sliced). Loops reached
+ * through their Completed branch are skipped, because by the time InExpr
+ * fires those loops have already finished iterating and their per-iteration
+ * BlockToRun register is no longer being read.
+ * Stops (returns nullptr) if an InlineFunction boundary is encountered
+ * before a matching loop is found.
  *
  * This is shared by Break (SetupMemory + BuildInstructions phases) and Continue
  * (SetupMemory + BuildInstructions phases) to avoid duplicating the walk logic.
  *
  * @param InExpr  The expression whose parents are walked (typically a Break/Continue CallExternExprAST).
- * @return        The nearest enclosing sliced-loop CallExternExprAST, or nullptr if not found.
+ * @return        The nearest enclosing loop that contains InExpr in its body and has a sliced block; nullptr otherwise.
  */
 static const FRigVMCallExternExprAST* FindEnclosingSlicedLoopExpr(const FRigVMExprAST* InExpr)
 {
@@ -3121,16 +3125,36 @@ static const FRigVMCallExternExprAST* FindEnclosingSlicedLoopExpr(const FRigVMEx
 		const FRigVMCallExternExprAST* ParentCallExtern = ParentExpr->To<FRigVMCallExternExprAST>();
 		URigVMNode* ParentNode = ParentCallExtern->GetNode();
 
-		if (ParentNode->IsLoopNode())
+		if (!ParentNode->IsLoopNode())
 		{
-			// IsLoopNode() does not imply slicing — verify that at least one block is sliced.
-			// A non-sliced loop (if one existed) would have no per-iteration BlockToRun memory.
-			for (const FName& BlockName : ParentNode->GetControlFlowBlocks())
+			continue;
+		}
+
+		// Bind only when InExpr is inside this loop's BODY subtree. Asking the question
+		// positively (rather than "is InExpr under Completed?") fails safe in the user's
+		// favor when the AST is a DAG — a Break that has multiple ancestry paths and is
+		// reachable through the body block is still bound to this loop, even if some
+		// other path also passes through the Completed branch.
+		// Example: ForLoop.Completed → Branch → Break is meant to break an outer loop —
+		// the body-parented test fails for the inner ForLoop, the walk continues outward
+		// and finds the outer loop.
+		// URigVMNode::IsLoopNode() guarantees GetControlFlowBlocks()[0] is the body pin
+		// name (ExecuteContextName or ExecutePinName).
+		const TArray<FName>& Blocks = ParentNode->GetControlFlowBlocks();
+		const FName BodyPinName = Blocks[0];
+		const FRigVMExprAST* BodyPinExpr = ParentCallExtern->FindExprWithPinName(BodyPinName);
+		if (BodyPinExpr == nullptr || !InExpr->IsParentedTo(BodyPinExpr))
+		{
+			continue;
+		}
+
+		// IsLoopNode() does not imply slicing — verify that at least one block is sliced.
+		// A non-sliced loop (if one existed) would have no per-iteration BlockToRun memory.
+		for (const FName& BlockName : Blocks)
+		{
+			if (ParentNode->IsControlFlowBlockSliced(BlockName))
 			{
-				if (ParentNode->IsControlFlowBlockSliced(BlockName))
-				{
-					return ParentCallExtern;
-				}
+				return ParentCallExtern;
 			}
 		}
 	}
