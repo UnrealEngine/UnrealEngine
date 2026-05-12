@@ -401,18 +401,20 @@ namespace Chaos
 			NumConstraints += NumActiveConstraints;
 		}
 
-		bool FPBDCollisionContainerSolverSimd::SortConstraintsByPartitionIndex()
+		bool FPBDCollisionContainerSolverSimd::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
 		{
-			////@todo(Chaos): Implement constraint color sorting for the SIMD solver
-			//// This requires sorting constraints before the SIMD lanes are allocated 
-			//// so that only constraints with the same partition index are sharing SIMD data.
-			//CollisionConstraints.StableSort(
-			//	[](const FConstraintHandle& L, const FConstraintHandle& R)
-			//	{
-			//		return L.GetSolverPartitionIndex() < R.GetSolverPartitionIndex();
-			//	});
-
+			//@todo(Chaos): Implement constraint color sorting for the SIMD solver
+			// This requires sorting constraints before the SIMD lanes are allocated 
+			// so that only constraints with the same partition index are sharing SIMD data.
 			return false;
+		}
+
+		void FPBDCollisionContainerSolverSimd::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
+		{
+			//@todo(Chaos): Implement constraint color sorting for the SIMD solver
+			// This requires sorting constraints before the SIMD lanes are allocated 
+			// so that only constraints with the same partition index are sharing SIMD data.
+			ParticleHandles.Reset();
 		}
 
 		void FPBDCollisionContainerSolverSimd::CreateSolvers()

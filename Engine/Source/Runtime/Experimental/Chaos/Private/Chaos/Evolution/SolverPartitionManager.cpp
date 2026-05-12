@@ -41,8 +41,9 @@ namespace Chaos
 
 		int32 FGreedyConstraintColoring::PreparePartitions()
 		{
-			TArray<int32> ColorStartIndices = ColorConstraints();
-			AssignParallelBatchIndices(ColorStartIndices);
+			Reset();
+			ColorConstraints();
+			AssignParallelBatchIndices();
 			return ColorStartIndices.Num();
 		}
 
@@ -51,213 +52,204 @@ namespace Chaos
 		{
 		}
 
-		TArray<int32> FGreedyConstraintColoring::ColorConstraints()
+		void FGreedyConstraintColoring::ColorConstraints()
 		{
 			const int32 NumConstraints = Container.GetNumConstraints();
-			static const TArray<int32> EmptyArray;
-			if (NumConstraints < CVars::Chaos_SolverPartitionManager_MinConstraintsForColoring)
+			const bool bIsPartitioningSupported = Container.SupportsPartitioning();
+
+			// Do not color if partitioning not supported for this container type or if there are too few constraints in the container.
+			if (!bIsPartitioningSupported || NumConstraints < CVars::Chaos_SolverPartitionManager_MinConstraintsForColoring)
 			{
-				return EmptyArray;
+				return;
 			}
 
-			TArray<int32> CountColors;
-			CountColors.Reserve(NumConstraints);
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_GreedyConstraintColoring_ColorConstraints);
 
-			// Color the constraints
-			// NOTE: We run several loops over all constraints or particles connected to the constraints.
-			// This has been proven to be slightly faster than running only one loop doing everything
+			// Collects all particles constrained to the constraints in the container
+			// 2 particles per constraints if implemented for this container type
 			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_ColoringConstraints);
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_GreedyConstraintColoring_GetParticlesFromConstraintContainer);
 
-				// TSet<int32> holds the color indices of all constraints connected to a solver body
-				TMap<FUniqueIdx, TSet<int32>> ParticleToColorsMap;
-				ParticleToColorsMap.Reserve(NumConstraints * 2);
+				Container.GetAllConstrainedParticles(ConstrainedParticles);
+				check(ConstrainedParticles.Num() % 2 == 0);
+			}
 
-				TArray<FConstraintHandle*> AllConstraints;
-				AllConstraints.Reserve(NumConstraints);
+			// Dereference each particle once, store ParticleIdx directly.
+			// Particle->ParticleIdx is SOA-local (not globally unique across SOAs), so particles from different SOAs can alias. 
+			// Coloring is never incorrect but can lead to less parallelism if particles from different SOAs with the same ParticleIdx are connect by a constraint.
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_GreedyConstraintColoring_GetBodyIndices);
 
-				TArray<const FGeometryParticleHandle*> AllParticles;
-				AllParticles.Reserve(NumConstraints * 2);
-
-				TArray<TSet<int32>*> AllBodyColors;
-				AllBodyColors.Reserve(NumConstraints * 2);
-
-				TArray<int32> ConstraintColorIndex;
-				ConstraintColorIndex.Reserve(NumConstraints);
-
-				// Store pointers to all constraints and their connected particles in TArrays.
+				BodyIndices.Reserve(ConstrainedParticles.Num());
+				int32 MaxDynamicParticleIdx = INDEX_NONE;
+				for (const FGeometryParticleHandle* Particle : ConstrainedParticles)
 				{
-					QUICK_SCOPE_CYCLE_COUNTER(STAT_ColoringConstraints_GetParticlesFromConstraint);
-
-					for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ++ConstraintIndex)
+					if (Particle)
 					{
-						FConstraintHandle* Constraint = Container.GetConstraintHandle(ConstraintIndex);
-						check(Constraint != nullptr);
-						AllConstraints.Add(Constraint);
-
-						const TVec2<const FGeometryParticleHandle*> Particles = Constraint->GetConstrainedParticles();
-						AllParticles.Add(Particles[0]);
-						AllParticles.Add(Particles[1]);
-					}
-				}
-
-				// Link the set of color indices for each particles to a contiguous TArray.
-				// This calls FindOrAdd on TMap.
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(STAT_ColoringConstraints_FindOrAdd_BodyColors);
-
-					for (const FGeometryParticleHandle* Particle : AllParticles)
-					{
-						const FPBDRigidParticleHandle* Rigid = Particle ? Particle->CastToRigidParticle() : nullptr;
-						// Only link the set of color indices for dynamic, not sleeping rigid bodies.
-						// Sleeping, kinematic, static bodies will not be corrected by the constraint.
-						AllBodyColors.Add(Rigid ? (Rigid->IsDynamic() && !Rigid->IsSleeping()) ? &ParticleToColorsMap.FindOrAdd(Particle->UniqueIdx()) : nullptr : nullptr);
-					}
-				}
-
-				// Determine color for each constraint by looking for the smallest available color indices not carried by the connect bodies.
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(STAT_ColoringConstraints_DetermineColor);
-
-					check(AllBodyColors.Num() == AllParticles.Num());
-					check(AllBodyColors.Num() % 2 == 0);
-					for (int32 BodyIdx = 0; BodyIdx < AllBodyColors.Num(); BodyIdx += 2)
-					{
-						// Greedy coloring: always choose the smallest color index possible
-						TSet<int32>* BodyColors0 = AllBodyColors[BodyIdx];
-						TSet<int32>* BodyColors1 = AllBodyColors[BodyIdx + 1];
-						int32 ColorIndex = 0;
-						while ((BodyColors0 && BodyColors0->Contains(ColorIndex)) ||
-							(BodyColors1 && BodyColors1->Contains(ColorIndex)))
+						const FPBDRigidParticleHandle* Rigid = Particle->CastToRigidParticle();
+						// Only dynamic, non-sleeping particles will be updated by a constraint and need to considered for coloring.
+						if (Rigid && Rigid->IsDynamic() && !Rigid->IsSleeping())
 						{
-							++ColorIndex;
+							const int32 SOAIdx = Particle->ParticleIdx;
+							MaxDynamicParticleIdx = FMath::Max(MaxDynamicParticleIdx, SOAIdx);
+							BodyIndices.Add(SOAIdx);
+							continue;
 						}
+					}
+					BodyIndices.Add(INDEX_NONE);
+				}
+				check(BodyIndices.Num() % 2 == 0);
 
-						// Add color index to a contiguous TArray.
-						ConstraintColorIndex.Add(ColorIndex);
+				BodyColors.SetNumUninitialized(MaxDynamicParticleIdx + 1);
+				FMemory::Memzero(BodyColors.GetData(), sizeof(uint64) * BodyColors.Num());
+			}
 
-						// Add color index to the connected bodies.
-						constexpr int32 NumColorsPerBody = 20;
+			// Determine color for each constraint by looking for the smallest available color indices not carried by the connected bodies.
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_GreedyConstraintColoring_DetermineColor);
+
+				ConstraintColorIndices.Reserve(NumConstraints);
+				CountColors.Reserve(MaxColors + 1);
+
+				for (int32 SlotIdx = 0; SlotIdx < BodyIndices.Num(); SlotIdx += 2)
+				{
+					const int32 BodyIdx0 = BodyIndices[SlotIdx];
+					const int32 BodyIdx1 = BodyIndices[SlotIdx + 1];
+
+					// BodyIdx == INDEX_NONE means the body is not-dynamic or sleeping.
+					// It will not be updated by the constraint and does not need to be colored.
+					uint64* BodyColors0 = (BodyIdx0 > INDEX_NONE) ? &BodyColors[BodyIdx0] : nullptr;
+					uint64* BodyColors1 = (BodyIdx1 > INDEX_NONE) ? &BodyColors[BodyIdx1] : nullptr;
+
+					// Greedy coloring: combine both particles' used-color bit masks and find the lowest free bit.
+					// 4-bit example: 
+					//  - Body0 already connected to constraint of color 2 => 0100
+					//  - Body1 already connected to constraints of color 0 and 3 => 1001
+					//  - Combined UsedColorsMask => 0100 | 1001 => 1101
+					//  - Combined FreeColorsMask => ~1101       => 0010
+					//  - CountTrailingZeros returns 1 => color 1 is still available for both bodies
+					const uint64 UsedColorsMask = (BodyColors0 ? *BodyColors0 : 0) | (BodyColors1 ? *BodyColors1 : 0);
+					const uint64 FreeColorsMask = ~UsedColorsMask;
+
+					// If >MaxColors constraints share this particle, we have run out of space in the bitmask.
+					// UsedColorsMask == 0xFFFFFFFFFFFFFFFF and FreeColorsMask == 0x0000000000000000.
+					// The constraint will be added to MaxColors (now 64) which will be processed in series by the solver.
+					const int32 ColorIndex = FreeColorsMask != 0 ? (int32)FPlatformMath::CountTrailingZeros64(FreeColorsMask) : MaxColors;
+
+					// Add color index to a contiguous TArray.
+					ConstraintColorIndices.Add(ColorIndex);
+
+					// Mark the chosen color as taken for both connected bodies.
+					if (ColorIndex < MaxColors)
+					{
+						// Set the i-th right-most bit to 1 for ColorIndex = i.
+						const uint64 ColorBit = uint64(1) << ColorIndex;
 						if (BodyColors0)
 						{
-							const int32 EmptyBuckets = BodyColors0->Num() % NumColorsPerBody;
-							if (EmptyBuckets == 0)
-							{
-								const int32 NewSize = (BodyColors0->Num() / NumColorsPerBody * 2 + 1) * NumColorsPerBody;
-								BodyColors0->Reserve(NewSize);
-							}
-							BodyColors0->Add(ColorIndex);
+							*BodyColors0 |= ColorBit;
 						}
 						if (BodyColors1)
 						{
-							const int32 EmptyBuckets = BodyColors1->Num() % NumColorsPerBody;
-							if (EmptyBuckets == 0)
-							{
-								const int32 NewSize = (BodyColors1->Num() / NumColorsPerBody * 2 + 1) * NumColorsPerBody;
-								BodyColors1->Reserve(NewSize);
-							}
-							BodyColors1->Add(ColorIndex);
+							*BodyColors1 |= ColorBit;
 						}
 					}
-				}
 
-				// Assign the color index to the constraint handle as its partition index
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(STAT_ColoringConstraints_AssignColorIndexToConstraint);
-
-					check(ConstraintColorIndex.Num() == NumConstraints);
-					for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ++ConstraintIndex)
+					// Keep track of the highest color index and how often every color appears.
+					if (ColorIndex >= CountColors.Num())
 					{
-						FConstraintHandle* Constraint = AllConstraints[ConstraintIndex];
-						const int32 ColorIndex = ConstraintColorIndex[ConstraintIndex];
-						Constraint->SetSolverPartitionIndex(ColorIndex);
+						// Add a counter for a new color
+						CountColors.Add(1);
 					}
-				}
-
-				// Determine how many constraints carry a certain color index.
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(STAT_ColoringConstraints_CountColors);
-
-					for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ++ConstraintIndex)
+					else
 					{
-						const int32 ColorIndex = ConstraintColorIndex[ConstraintIndex];
-
-						// Keep track of the highest color index and how often every color appears.
-						if (ColorIndex >= CountColors.Num())
-						{
-							// Add a counter for a new color
-							CountColors.Add(1);
-						}
-						else
-						{
-							// Count up for an existing color
-							++CountColors[ColorIndex];
-						}
+						// Count up for an existing color
+						++CountColors[ColorIndex];
 					}
-				}
-			}
-
-			// Sort the constraints according to color while maintaining relative order.
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_SortConstraints);
-				if (!Container.SortConstraintsByPartitionIndex())
-				{
-					// If the sort function is not implemented for this container type, do not color nor parallelize.
-					return EmptyArray;
 				}
 			}
 
 			// Find the start index of each color in the array of sorted constraints.
 			const int32 NumColors = CountColors.Num();
+			ColorStartIndices.SetNumUninitialized(NumColors);
 			if (NumColors > 0)
 			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_DetermineStartIndices);
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_GreedyConstraintColoring_DetermineStartIndices);
 
-				TArray<int32> ColorStartIndices;
-				ColorStartIndices.SetNumUninitialized(NumColors);
 				int32 ColorStartIndex = 0;
 				ColorStartIndices[0] = ColorStartIndex;
-				for (int32 I = 1; I < ColorStartIndices.Num(); ++I)
+				for (int32 ColorIndex = 1; ColorIndex < ColorStartIndices.Num(); ++ColorIndex)
 				{
-					ColorStartIndex += CountColors[I - 1];
-					ColorStartIndices[I] = ColorStartIndex;
+					ColorStartIndex += CountColors[ColorIndex - 1];
+					ColorStartIndices[ColorIndex] = ColorStartIndex;
 				}
-				return MoveTemp(ColorStartIndices);
 			}
 
-			return EmptyArray;
+			// Sort the constraints according to their colors indices while maintaining relative order.
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_GreedyConstraintColoring_SortConstraints);
+				check(!ConstraintColorIndices.IsEmpty());
+				check(!ColorStartIndices.IsEmpty());
+				if (!Container.SortConstraintsByPartitionIndex(ConstraintColorIndices, ColorStartIndices))
+				{
+					// If the sort function is not implemented for this container type, do not parallelize and flush out ColorStartIndices.
+					ColorStartIndices.Reset();
+				}
+			}
 		}
 
-
-		void FGreedyConstraintColoring::AssignParallelBatchIndices(const TArray<int32>& ColorStartIndices)
+		void FGreedyConstraintColoring::AssignParallelBatchIndices()
 		{
-			ConstraintsBatchIndices.SetNum(ColorStartIndices.Num());
-
-			const int32 NumConstraints = Container.GetNumConstraints();
-			const int32 MinConstraintsPerTask = CVars::Chaos_SolverPartitionManager_BatchSize;
-			const int32 NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 1;
-
-			for (int32 SerialIndex = 0; SerialIndex < ColorStartIndices.Num(); ++SerialIndex)
+			if (!ColorStartIndices.IsEmpty())
 			{
-				check(NumConstraints >= SerialIndex);
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_GreedyConstraintColoring_AssignParallelBatchIndices);
 
-				const int32 SerialStartIndex = ColorStartIndices[SerialIndex];
-				const int32 SerialEndIndex = SerialIndex < (ColorStartIndices.Num() - 1) ? (ColorStartIndices[SerialIndex + 1]) : (NumConstraints);
-				const int32 NumConstraintsPerParallelBatch = SerialEndIndex - SerialStartIndex;
-				const int32 ConstraintsByTask = FMath::Max(FMath::DivideAndRoundUp(NumConstraintsPerParallelBatch, NumWorkerThreads), MinConstraintsPerTask);
-				const int32 NumConstraintBatches = FMath::DivideAndRoundUp(NumConstraintsPerParallelBatch, ConstraintsByTask);
+				ConstraintsBatchIndices.SetNum(ColorStartIndices.Num());
 
-				ConstraintsBatchIndices[SerialIndex].Reset(NumConstraintBatches);
+				const int32 NumConstraints = Container.GetNumConstraints();
+				const int32 MinConstraintsPerTask = CVars::Chaos_SolverPartitionManager_BatchSize;
+				const int32 NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 1;
 
-				for (int32 ParallelIndex = 0; ParallelIndex < NumConstraintBatches; ++ParallelIndex)
+				for (int32 SerialIndex = 0; SerialIndex < ColorStartIndices.Num(); ++SerialIndex)
 				{
-					const int32 BatchStartIndex = SerialStartIndex + ParallelIndex * ConstraintsByTask;
-					check(NumConstraints >= BatchStartIndex);
+					check(NumConstraints >= SerialIndex);
+					if (SerialIndex >= MaxColors)
+					{
+						// Make sure this the max SerialIndex if we exceed MaxColors.
+						check(SerialIndex == ColorStartIndices.Num() - 1);
+						ConstraintsBatchIndices[SerialIndex].Reset(1);
+						ConstraintsBatchIndices[SerialIndex].Add(ColorStartIndices[SerialIndex]);
+						return;
+					}
 
-					// Assign start indices of all parallel batches of this serial batch
-					ConstraintsBatchIndices[SerialIndex].Add(BatchStartIndex);
+					const int32 SerialStartIndex = ColorStartIndices[SerialIndex];
+					const int32 SerialEndIndex = SerialIndex < (ColorStartIndices.Num() - 1) ? (ColorStartIndices[SerialIndex + 1]) : (NumConstraints);
+					const int32 NumConstraintsPerParallelBatch = SerialEndIndex - SerialStartIndex;
+					const int32 ConstraintsByTask = FMath::Max(FMath::DivideAndRoundUp(NumConstraintsPerParallelBatch, NumWorkerThreads), MinConstraintsPerTask);
+					const int32 NumConstraintBatches = FMath::DivideAndRoundUp(NumConstraintsPerParallelBatch, ConstraintsByTask);
+
+					ConstraintsBatchIndices[SerialIndex].Reset(NumConstraintBatches);
+
+					for (int32 ParallelIndex = 0; ParallelIndex < NumConstraintBatches; ++ParallelIndex)
+					{
+						const int32 BatchStartIndex = SerialStartIndex + ParallelIndex * ConstraintsByTask;
+						check(NumConstraints >= BatchStartIndex);
+
+						// Assign start indices of all parallel batches of this serial batch
+						ConstraintsBatchIndices[SerialIndex].Add(BatchStartIndex);
+					}
 				}
 			}
+		}
+
+		void FGreedyConstraintColoring::Reset()
+		{
+			ConstrainedParticles.Reset();
+			BodyIndices.Reset();
+			BodyColors.Reset();
+			ConstraintColorIndices.Reset();
+			CountColors.Reset();
+			ColorStartIndices.Reset();
+			ConstraintsBatchIndices.Reset();
 		}
 	}
 }

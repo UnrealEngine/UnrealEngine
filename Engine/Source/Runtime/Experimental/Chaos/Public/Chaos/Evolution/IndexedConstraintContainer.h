@@ -268,23 +268,25 @@ namespace Chaos
 
 		virtual bool SupportsPartitioning() const override final { return true; }
 
-		virtual bool SortConstraintsByPartitionIndex() override final
+		virtual bool SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum) override final
 		{
-			ConstraintIndices.StableSort(
-				[this](const int32& L, const int32& R)
-				{
-					const FConstraintHandle* HandleL = ConstraintContainer.GetConstraintHandles()[L];
-					const FConstraintHandle* HandleR = ConstraintContainer.GetConstraintHandles()[R];
-					PRAGMA_DISABLE_INTERNAL_WARNINGS
-					return HandleL->GetSolverPartitionIndex() < HandleR->GetSolverPartitionIndex();
-					PRAGMA_ENABLE_INTERNAL_WARNINGS
-				});
-
+			Private::SortArrayByPartitionIndex(ConstraintIndices, PartitionIndices, PrefixSum);
 			return true;
 		}
 
-		virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { return ConstraintContainer.GetConstraintHandles()[ConstraintIndices[Index]]; }
-		virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { return ConstraintContainer.GetConstraintHandles()[ConstraintIndices[Index]]; }
+		virtual void GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const override final
+		{
+			ParticleHandles.Reset();
+			ParticleHandles.Reserve(ConstraintIndices.Num() * 2);
+
+			for (int32 Index : ConstraintIndices)
+			{
+				const FConstraintHandle* Constraint = ConstraintContainer.GetConstraintHandles()[Index];
+				const FParticlePair& Pair = Constraint->GetConstrainedParticles();
+				ParticleHandles.Add(Pair[0]);
+				ParticleHandles.Add(Pair[1]);
+			}
+		}
 
 		FConstraintContainerType& ConstraintContainer;
 		TArray<int32> ConstraintIndices;

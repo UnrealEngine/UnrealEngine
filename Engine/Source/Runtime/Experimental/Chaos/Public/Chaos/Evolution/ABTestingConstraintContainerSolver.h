@@ -227,14 +227,17 @@ namespace Chaos
 
 			virtual bool SupportsPartitioning() const override final { return false; }
 
-			virtual bool SortConstraintsByPartitionIndex() override final
+			virtual bool SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum) override final
 			{
 				// @todo(Chaos): Do we want to implement a parallelized solver option here?
 				return false;
 			}
 
-			virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { check(false); return nullptr; }
-			virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { check(false); return nullptr; }
+			virtual void GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const override final
+			{ 
+				// @todo(Chaos): Do we want to implement a parallelized solver option here?
+				ParticleHandles.Reset();
+			}
 		};
 
 #endif // CHAOS_ABTEST_CONSTRAINTSOLVER_ENABLED

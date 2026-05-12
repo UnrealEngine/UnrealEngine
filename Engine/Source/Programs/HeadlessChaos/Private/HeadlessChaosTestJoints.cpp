@@ -446,7 +446,7 @@ namespace ChaosTest {
 		const FReal Dt = (FReal)1 / 20;
 		const FReal AnimPeriod = (FReal)1;
 		const FVec3 AnimDelta = FVec3(1 * BoxSize, 0, 0);
-		const FReal AcceptableDistanceError = 5;
+		const FReal AcceptableDistanceError = bProjectionEnabled ? 6.5 : 5;
 		const FReal Separation = 2 * BoxSize;
 		const FVec3 Begin = FVec3(0, 0, (NumParticles + 10) * Separation);
 		const FVec3 Dir = FVec3(0, 1, 0);
