@@ -360,7 +360,7 @@ void FSequenceUpdater_Flat::Update(TSharedRef<const FSharedPlaybackState> Shared
 	FFrameNumber ImportTime = Context.GetEvaluationFieldTime();
 		
 	const bool bOutsideCachedRange = !CachedEntityRange.Contains(ImportTime);
-	if (bOutsideCachedRange)
+	if (bOutsideCachedRange || SequenceInstance.Ledger.NeedsNextGather())
 	{
 		CachedPerTickConditionalEntities.Reset();
 
@@ -762,7 +762,7 @@ void FSequenceUpdater_Hierarchical::Update(TSharedRef<const FSharedPlaybackState
 			}
 
 			// Update entities if necessary
-			if (bGatherEntities)
+			if (bGatherEntities || RootInstance.Ledger.NeedsNextGather())
 			{
 				CachedPerTickConditionalEntities.Reset();
 
@@ -962,7 +962,7 @@ void FSequenceUpdater_Hierarchical::Update(TSharedRef<const FSharedPlaybackState
 				Params.bPostRoll = bIsPostRoll;
 				Params.bDynamicWeighting = bDynamicWeighting.Get(false); // Always inherit dynamic weighting flags
 
-				if (bGatherEntities || SubSequenceInstance.Ledger.IsInvalidated())
+				if (bGatherEntities || SubSequenceInstance.Ledger.IsInvalidated() || SubSequenceInstance.Ledger.NeedsNextGather())
 				{
 					EntitiesScratch.Reset();
 

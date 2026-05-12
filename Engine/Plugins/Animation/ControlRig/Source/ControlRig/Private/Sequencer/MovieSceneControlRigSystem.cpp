@@ -699,9 +699,6 @@ struct FInitialControlRigParameterValueMutation : IMovieSceneEntityMutation
 			}
 		}
 	}
-	void InitializeUnmodifiedAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const override
-	{
-	}
 };
 
 
@@ -1869,19 +1866,22 @@ void UMovieSceneControlRigParameterEvaluatorSystem::RegisterHierarchyModifiedFor
 		return;
 	}
 
+	TSharedRef<FRigRefreshState> State = MakeShared<FRigRefreshState>();
+
 	Hierarchy->OnModified().AddUObject(
 		this,
 		&UMovieSceneControlRigParameterEvaluatorSystem::HandleRigHierarchyModified_AnyThread,
-		TWeakObjectPtr<UControlRig>(Rig));
+		TWeakObjectPtr<UControlRig>(Rig),
+		State);
 
-	HierarchyModifiedRigs.Add(Rig);
+	OnModifiedSubscribedRigs.Add(Rig, State);
 }
 
 void UMovieSceneControlRigParameterEvaluatorSystem::UnregisterAllHierarchyModifiedDelegates()
 {
-	for (const TWeakObjectPtr<UControlRig>& WeakRig : HierarchyModifiedRigs)
+	for (const TPair<TWeakObjectPtr<UControlRig>, TSharedRef<FRigRefreshState>>& Pair : OnModifiedSubscribedRigs)
 	{
-		if (UControlRig* Rig = WeakRig.Get())
+		if (UControlRig* Rig = Pair.Key.Get())
 		{
 			if (URigHierarchy* Hierarchy = Rig->GetHierarchy())
 			{
@@ -1889,14 +1889,16 @@ void UMovieSceneControlRigParameterEvaluatorSystem::UnregisterAllHierarchyModifi
 			}
 		}
 	}
-	HierarchyModifiedRigs.Reset();
+	OnModifiedSubscribedRigs.Reset();
+	bHierarchyRefreshTaskPending = false;
 }
 
 void UMovieSceneControlRigParameterEvaluatorSystem::HandleRigHierarchyModified_AnyThread(
 	ERigHierarchyNotification InNotifType,
 	URigHierarchy* InHierarchy,
 	const FRigNotificationSubject& InSubject,
-	TWeakObjectPtr<UControlRig> WeakRig)
+	TWeakObjectPtr<UControlRig> WeakRig,
+	TSharedRef<FRigRefreshState> State)
 {
 	// Only events that can change the set or identity of controls should trigger a re-import.
 	// Element renames are handled because the parameter name is stored on the entity and must
@@ -1912,34 +1914,66 @@ void UMovieSceneControlRigParameterEvaluatorSystem::HandleRigHierarchyModified_A
 		return;
 	}
 
-	// Defer to the game thread so the ledger mutation happens between ticks, outside any ECS
-	// phase (OnModified can fire on the gather thread via FEvaluateBaseControlRigs). Bursts of
-	// events produce multiple tasks; all but the first are no-ops because InvalidateImportedEntities
-	// skips entries whose EntityID has already been cleared.
-	TWeakObjectPtr<UMovieSceneControlRigParameterEvaluatorSystem> WeakThis(this);
-	AsyncTask(ENamedThreads::GameThread, [WeakThis, WeakRig]()
-	{
-		using namespace UE::MovieScene;
+	State->bNeedsRefresh = true;
 
-		UMovieSceneControlRigParameterEvaluatorSystem* Self = WeakThis.Get();
-		UControlRig* Rig = WeakRig.Get();
-		if (!Self || !Rig || !Self->Linker)
+	// If a drain is already scheduled it will pick up this rig's flag when it runs.
+	bool bExpected = false;
+	if (!bHierarchyRefreshTaskPending.CompareExchange(bExpected, true))
+	{
+		return;
+	}
+
+	// Run the drain between ticks, outside any ECS phase.
+	TWeakObjectPtr<UMovieSceneControlRigParameterEvaluatorSystem> WeakThis(this);
+	AsyncTask(ENamedThreads::GameThread, [WeakThis]()
+	{
+		if (UMovieSceneControlRigParameterEvaluatorSystem* Self = WeakThis.Get())
 		{
-			return;
+			Self->ProcessPendingHierarchyRefreshes();
+		}
+	});
+}
+
+void UMovieSceneControlRigParameterEvaluatorSystem::ProcessPendingHierarchyRefreshes()
+{
+	using namespace UE::MovieScene;
+
+	// Clear early so events arriving while we're draining schedule a follow-up task.
+	bHierarchyRefreshTaskPending = false;
+
+	if (!Linker || OnModifiedSubscribedRigs.Num() == 0)
+	{
+		return;
+	}
+
+	FInstanceRegistry* InstanceRegistry = Linker->GetInstanceRegistry();
+	if (!InstanceRegistry)
+	{
+		return;
+	}
+
+	for (const TPair<TWeakObjectPtr<UControlRig>, TSharedRef<FRigRefreshState>>& Pair : OnModifiedSubscribedRigs)
+	{
+		// Claim and clear the per-rig dirty flag.
+		if (!Pair.Value->bNeedsRefresh.Exchange(false))
+		{
+			continue;
 		}
 
-		UMovieSceneControlRigParameterTrack* Track = Self->AccumulatedValues.FindControlRigTrack(Rig);
+		UControlRig* Rig = Pair.Key.Get();
+		if (!Rig)
+		{
+			continue;
+		}
+
+		UMovieSceneControlRigParameterTrack* Track = AccumulatedValues.FindControlRigTrack(Rig);
 		if (!Track)
 		{
-			return;
+			continue;
 		}
 
-		FInstanceRegistry* InstanceRegistry = Self->Linker->GetInstanceRegistry();
-		if (!InstanceRegistry)
-		{
-			return;
-		}
-
+		// Tag every entity owned by each section with NeedsUnlink so the next eval re-imports them
+		// against the rig's now-current control list.
 		const TArray<UMovieSceneSection*>& Sections = Track->GetAllSections();
 		const TSparseArray<FSequenceInstance>& Instances = InstanceRegistry->GetSparseInstances();
 		for (int32 Index = 0; Index < Instances.GetMaxIndex(); ++Index)
@@ -1958,11 +1992,11 @@ void UMovieSceneControlRigParameterEvaluatorSystem::HandleRigHierarchyModified_A
 			{
 				if (Section)
 				{
-					Instance.Ledger.InvalidateImportedEntities(Self->Linker, Section);
+					Instance.Ledger.InvalidateImportedEntities(Linker, Section);
 				}
 			}
 		}
-	});
+	}
 }
 
 
@@ -2343,6 +2377,16 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 			}
 		}
 	}
+	else if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(BoundObject)))
+	{
+		if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+		{
+			// Suspend notifications across the construction-triggering refresh so we don't react to events we caused ourselves.
+			TGuardValue<bool> SuspendGuard(Hierarchy->GetSuspendNotificationsFlag(), true);
+			ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(SkeletalMeshComponent, true);
+			ControlRig->Evaluate_AnyThread();
+		}
+	};
 
 	// make sure to pick the correct CR instance for the  Components to bind.
 	// In case of PIE + Spawnable Actor + CR component, sequencer should grab

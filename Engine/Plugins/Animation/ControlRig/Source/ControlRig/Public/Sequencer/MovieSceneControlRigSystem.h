@@ -11,6 +11,7 @@
 #include "Sequencer/MovieSceneControlRigComponentTypes.h"
 #include "Sequencer/MovieSceneControlRigParameterBuffer.h"
 #include "SkeletalMeshRestoreState.h"
+#include "Templates/Atomic.h"
 #include "UObject/ObjectKey.h"
 
 #include "MovieSceneControlRigSystem.generated.h"
@@ -234,8 +235,17 @@ private:
 	/** Unregister every OnModified delegate we own. Called from OnUnlink. */
 	void UnregisterAllHierarchyModifiedDelegates();
 
-	/** Any-thread handler: defers ledger invalidation for the given rig to the game thread. */
-	void HandleRigHierarchyModified_AnyThread(ERigHierarchyNotification InNotifType, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject, TWeakObjectPtr<UControlRig> WeakRig);
+	/** Per-rig dirty flag, bound into the OnModified delegate so the handler can set it without a lookup. */
+	struct FRigRefreshState
+	{
+		TAtomic<bool> bNeedsRefresh{ false };
+	};
+
+	/** OnModified handler. Sets the rig's dirty flag and schedules a drain on the game thread. */
+	void HandleRigHierarchyModified_AnyThread(ERigHierarchyNotification InNotifType, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject, TWeakObjectPtr<UControlRig> WeakRig, TSharedRef<FRigRefreshState> State);
+
+	/** Drains the dirty rigs: invalidates ledger entries for each section so the next eval re-imports them. */
+	void ProcessPendingHierarchyRefreshes();
 
 private:
 
@@ -251,8 +261,11 @@ private:
 	 * */
 	UE::MovieScene::FAccumulatedControlRigValues AccumulatedValues;
 
-	/** Rigs we have subscribed to URigHierarchy::OnModified on. Used only to unhook on OnUnlink. */
-	TSet<TWeakObjectPtr<UControlRig>> HierarchyModifiedRigs;
+	/** Rigs we have subscribed to OnModified on, mapped to their dirty flag. Mutated only on the game thread. */
+	TMap<TWeakObjectPtr<UControlRig>, TSharedRef<FRigRefreshState>> OnModifiedSubscribedRigs;
+
+	/** Coalesces a burst of OnModified events into one drain task. */
+	TAtomic<bool> bHierarchyRefreshTaskPending{ false };
 
 public:
 

@@ -81,21 +81,12 @@ struct FEntityLedger
 	 */
 	MOVIESCENE_API void Invalidate();
 
+	/** True if InvalidateImportedEntities has cleared entries that still need a gather pass to be re-imported. */
+	bool NeedsNextGather() const { return bNeedsNextGather; }
+
 	/**
-	 * Invalidate all imported entities owned by a specific source object (e.g. a UMovieSceneSection).
-	 * Adds the NeedsUnlink tag to the existing entities and clears their ledger entries so the next
-	 * UpdateEntities call re-imports them through the per-query branch. Because the NeedsUnlink tag
-	 * is added outside any Instantiation phase, it cooperates correctly with systems that consume
-	 * the Instantiation-phase lifecycle (e.g. UMovieSceneEntityGroupingSystem).
-	 *
-	 * Note: unlike the other invalidation paths in this class (UpdateEntities' "no longer relevant"
-	 * sweep, UpdateConditionalEntities on condition failure, ImportEntity pre/post-roll cleanup,
-	 * UnlinkEverything) this adds only NeedsUnlink rather than FinishedMask. Those other paths are
-	 * finishing an entity's evaluation lifecycle; this one is replacing it. FinishedMask is also
-	 * consumed by UMovieSceneEvaluationHookSystem to fire "hook ended" events, which would be
-	 * incorrect for a replacement case.
-	 *
-	 * Must be called on the game thread, outside any ECS phase.
+	 * Tag every entity owned by EntityOwner with NeedsUnlink and clear its ledger entry, so the next
+	 * UpdateEntities re-imports it. Must be called on the game thread, outside any ECS phase.
 	 */
 	MOVIESCENE_API void InvalidateImportedEntities(UMovieSceneEntitySystemLinker* Linker, TWeakObjectPtr<UObject> EntityOwner);
 
@@ -204,6 +195,9 @@ private:
 
 	/** Whether we have been invalidated, and need to re-instantiate everything */
 	bool bInvalidated;
+
+	/** Forces the next eval to run a gather even if the cached entity range is unchanged. Set by InvalidateImportedEntities, cleared by UpdateEntities. */
+	bool bNeedsNextGather = false;
 };
 
 
