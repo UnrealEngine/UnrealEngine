@@ -77,7 +77,7 @@ bool UPropertyAnimatorSoundWave::EvaluateProperty(const FPropertyAnimatorCoreDat
 
 		if ((SampleTime >= 0 && SampleTime <= AudioAnalyzer->DurationInSeconds) || bLoop)
 		{
-			SampleTime = FMath::Fmod(SampleTime, AudioAnalyzer->DurationInSeconds);
+			SampleTime = FMath::Wrap<double>(SampleTime, 0.0, AudioAnalyzer->DurationInSeconds);
 
 			if (SampleTime < 0)
 			{
