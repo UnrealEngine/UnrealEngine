@@ -2545,11 +2545,17 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersi
 	ULandscapeInfo* Info = InMergeContext->GetLandscapeInfo();
 	RenderItems.Reserve(Info->XYtoComponentMap.Num() + 1);
 
+	// Each component has an input local area of (-1, -1) -> (0, 0) in order to make sure that components on the left, top-left and top get included in the batch and rendered.
+	//  This is to resolve potential non-determinism in case source data differs on the common edge between neighboring components : in such a case, components on the left and top 
+	//  have authority (other edges are ignored), so we sort and render components in this order in order to enforce that behavior. 
+	//  See FMergeRenderContext::RenderComponentIds for details
+	const FIntRect InputArea(FIntPoint(-1, -1), FIntPoint::ZeroValue);
+
 	// Heightmaps : We only need a single render item for heightmaps, because heightmaps are always present :
 	if (InMergeContext->IsHeightmapMerge())
 	{
-		// The layer doesn't need more than the component itself to render properly:
-		FInputWorldArea InputWorldArea(FInputWorldArea::CreateLocalComponent());
+		// The layer needs the component itself. Plus its 3 neighbors (see comment about InputArea definition), to render in a deterministic way
+		FInputWorldArea InputWorldArea(FInputWorldArea::CreateLocalComponent(/*InLocalArea = */InputArea));
 		// The layer only writes into the component itself (i.e. it renders to the area that it's currently being asked to render to):
 		FOutputWorldArea OutputWorldArea(FOutputWorldArea::CreateLocalComponent());
 		RenderItems.Emplace(FEditLayerTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::Heightmap), InputWorldArea, OutputWorldArea, /*bModifyExistingWeightmapsOnly = */false);
@@ -2588,8 +2594,8 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersi
 
 				if (OutputTargetTypeState.GetTargetTypeMask() != ELandscapeToolTargetTypeFlags::None)
 				{
-					// The layer doesn't need more than the component itself to render properly:
-					FInputWorldArea InputWorldArea(FInputWorldArea::CreateSpecificComponent(ComponentKey));
+					// The layer needs the component itself. Plus its 3 neighbors (see comment about InputArea definition), to render in a deterministic way
+					FInputWorldArea InputWorldArea(FInputWorldArea::CreateSpecificComponent(ComponentKey, /*InLocalArea = */InputArea));
 					// The layer only writes into the component itself (i.e. it renders to the area that it's currently being asked to render to):
 					FOutputWorldArea OutputWorldArea(FOutputWorldArea::CreateSpecificComponent(ComponentKey));
 					RenderItems.Emplace(OutputTargetTypeState, InputWorldArea, OutputWorldArea, /*bModifyExistingWeightmapsOnly = */false);
@@ -3680,6 +3686,11 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 	const FBox LandscapeLoadedBounds = Info->GetLoadedBounds();
 
 	FMergeRenderContext MergeRenderContext(InMergeContext);
+
+	// Prepare a dummy copy for early-outs :
+	const FMergeRenderContext DummyMergeRenderContext(MergeRenderContext);
+	check(!DummyMergeRenderContext.IsValid());
+
 	const ELandscapeToolTargetTypeFlags MergeTypeMask = MergeRenderContext.IsHeightmapMerge() ? ELandscapeToolTargetTypeFlags::Heightmap : (ELandscapeToolTargetTypeFlags::Weightmap | ELandscapeToolTargetTypeFlags::Visibility);
 	const int32 NumAllTargetLayerNames = MergeRenderContext.AllTargetLayerNames.Num();
 	check(MergeRenderContext.ValidTargetLayerBitIndices.Num() == NumAllTargetLayerNames);
@@ -3786,7 +3797,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 		// Early-out when there's nothing to do :
 		if (RequestedTargetLayerBitIndices.Find(true) == INDEX_NONE)
 		{
-			return MergeRenderContext;
+			return DummyMergeRenderContext;
 		}
 
 		FinalTargetLayerGroups.Reserve(MergeRenderContext.ValidTargetLayerBitIndices.CountSetBits());
@@ -3861,7 +3872,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 	// Early-out when there's nothing to do :
 	if (FinalNumRenderers == 0)
 	{
-		return MergeRenderContext;
+		return DummyMergeRenderContext;
 	}
 
 	FLandscapeComponent2DIndexer Component2DIndexer = CreateLandscapeComponent2DIndexer(Info);
@@ -4207,8 +4218,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 	// Early out if we will fail to render : 
 	if (AllBatchInfos.IsEmpty())
 	{
-		check(!MergeRenderContext.IsValid());
-		return MergeRenderContext;
+		return DummyMergeRenderContext;
 	}
 
 	{
@@ -4457,6 +4467,20 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 
 				MergeRenderContext.MaxNeededNumSlices = FMath::Max(MergeRenderContext.MaxNeededNumSlices, TargetLayerGroup.CountSetBits());
 			}
+		}
+
+		// Last chance to bail out from the merge if we are beyond the capabilities for rendering batches
+		if ((static_cast<int64>(MergeRenderContext.MaxNumComponents.X) * static_cast<int64>(MergeRenderContext.MaxNumComponents.Y)) >= static_cast<int64>(FMergeRenderContext::MaxComponentsPerBatch))
+		{
+			if (!bWarnedNumComponentsPerBatchExceeded)
+			{
+				UE_LOGF(LogLandscape, Error, "Cannot render landscape edit layers because one of the batches requires more than %u components, (component count : %ix%i). "
+					"Please reduce the loaded landscape size, or make sure that all edit layer renderers participating to this landscape don't require an input area with "
+					"this many components.",
+					FMergeRenderContext::MaxComponentsPerBatch, MergeRenderContext.MaxNumComponents.X, MergeRenderContext.MaxNumComponents.Y);
+				bWarnedNumComponentsPerBatchExceeded = true;
+			}
+			return DummyMergeRenderContext;
 		}
 
 		// Sort the batches in a deterministic order :
@@ -9566,7 +9590,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 
 void LandscapeForceLayersFullUpdate(const TArray<FString>& Args)
 {
-	const TArray<FString>& StringFilters = Args;
+	TArray<FString> StringFilters(Args);
 
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	if (!World)
@@ -9574,19 +9598,64 @@ void LandscapeForceLayersFullUpdate(const TArray<FString>& Args)
 		return;
 	}
 
-	bool bAtLeastOneLandscapeUpdated = false;
-	for (ALandscape* Landscape : TActorRange<ALandscape>(World))
-	{
-		const FString ActorName = Landscape->GetActorNameOrLabel();
-		if (StringFilters.IsEmpty() || StringFilters.FindByPredicate([ActorName](const FString& InStringFilter){ return ActorName.Find(InStringFilter) != INDEX_NONE; }))
+	TSet<ALandscape*> UpdatedLandscapes;
+	auto UpdateLandscapeLayers = [&UpdatedLandscapes](ALandscape* InLandscape, const FString& InSuffix)
 		{
-			UE_LOGF(LogLandscape, Display, "LandscapeForceLayersFullUpdate : %ls", *ActorName);
-			Landscape->ForceLayersFullUpdate();
-			bAtLeastOneLandscapeUpdated = true;
+			if (!UpdatedLandscapes.Contains(InLandscape))
+			{
+				UE_LOGF(LogLandscape, Display, "LandscapeForceLayersFullUpdate : %ls updated%ls", *InLandscape->GetActorNameOrLabel(), *InSuffix);
+				InLandscape->ForceLayersFullUpdate();
+				UpdatedLandscapes.Add(InLandscape);
+			}
+		};
+
+	TArray<FString> RemovedFilters;
+	if (StringFilters.IsEmpty())
+	{
+		for (ALandscape* Landscape : TActorRange<ALandscape>(World))
+		{
+			UpdateLandscapeLayers(Landscape, TEXT(""));
+		}
+	}
+	else
+	{
+		// Look for perfect matches first :
+		for (ALandscape* Landscape : TActorRange<ALandscape>(World))
+		{
+			const FString ActorName = Landscape->GetActorNameOrLabel();
+			// If we've found a landscape whose name perfectly matches, update layers and remove the name from the filters so that we don't run the command
+			//  on other landscapes with a partial name match
+			if (int32 PerfectMatchFilterIndex = StringFilters.IndexOfByKey(ActorName); PerfectMatchFilterIndex != INDEX_NONE)
+			{
+				UpdateLandscapeLayers(Landscape, FString::Format(TEXT(" (perfect name match with: \"{0}\")"), { StringFilters[PerfectMatchFilterIndex] }));
+				// Note : don't use RemoveAt here in order to remove all potential duplicate filters
+				StringFilters.Remove(ActorName);
+				RemovedFilters.Add(ActorName);
+			}
+		}
+	
+		// Run again for the landscapes whose name may only partially match one of the filters
+		for (ALandscape* Landscape : TActorRange<ALandscape>(World))
+		{
+			if (!UpdatedLandscapes.Contains(Landscape))
+			{
+				const FString ActorName = Landscape->GetActorNameOrLabel();
+				if (int32 PartialMatchFilterIndex = StringFilters.IndexOfByPredicate([ActorName](const FString& InStringFilter) { return ActorName.Find(InStringFilter) != INDEX_NONE; }); 
+					PartialMatchFilterIndex != INDEX_NONE)
+				{
+					UpdateLandscapeLayers(Landscape, FString::Format(TEXT(" (partial name match with: \"{0}\")"), { StringFilters[PartialMatchFilterIndex] }));
+				}
+				else if (int32 PartialMatchWithRemovedFilterIndex = RemovedFilters.IndexOfByPredicate([ActorName](const FString& InStringFilter) { return ActorName.Find(InStringFilter) != INDEX_NONE; });
+					PartialMatchWithRemovedFilterIndex != INDEX_NONE)
+				{
+					UE_LOGF(LogLandscape, Display, "LandscapeForceLayersFullUpdate : %ls skipped  (partial name match with: \"%ls\" but another landscape with that exact name was found)", 
+						*ActorName, *RemovedFilters[PartialMatchWithRemovedFilterIndex]);
+				}
+			}
 		}
 	}
 
-	if (!bAtLeastOneLandscapeUpdated)
+	if (UpdatedLandscapes.IsEmpty())
 	{
 		UE_LOGF(LogLandscape, Display, "LandscapeForceLayersFullUpdate : no landscape updated");
 	}

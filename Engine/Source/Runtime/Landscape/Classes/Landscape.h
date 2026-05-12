@@ -693,9 +693,6 @@ public:
 	UPROPERTY(Transient)
 	bool bEnableEditorLayersTick = true;
 
-	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, NonPIEDuplicateTransient)
-	bool bWarnedGlobalMergeDimensionsExceeded = false;
-
 	UE_DEPRECATED(all, "This property has moved to private. Use the public accessors instead")
 	UPROPERTY()
 	TArray<FLandscapeLayer> LandscapeLayers_DEPRECATED;
@@ -761,6 +758,8 @@ private:
 	UPROPERTY(Transient)
 	bool bSplineLayerUpdateRequested;
 
+	bool bWarnedGlobalMergeDimensionsExceeded = false;
+	bool bWarnedNumComponentsPerBatchExceeded = false;
 	bool bWarnedLayerMergeResolution = false;
 
 	struct FWaitingForResourcesNotificationHelper
