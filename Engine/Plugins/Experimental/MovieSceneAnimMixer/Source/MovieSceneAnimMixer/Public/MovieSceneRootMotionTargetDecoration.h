@@ -34,6 +34,7 @@ public:
 
 	// IMovieSceneSectionProviderDecoration interface
 	virtual TArrayView<TObjectPtr<UMovieSceneSection>> GetSections() override;
+	MOVIESCENEANIMMIXER_API virtual TSubclassOf<UMovieSceneSection> GetHostedSectionClass() const override;
 
 	/** Get the internal root motion section */
 	UMovieSceneRootMotionSection* GetRootMotionSection() const { return Cast<UMovieSceneRootMotionSection>(RootMotionSection); }

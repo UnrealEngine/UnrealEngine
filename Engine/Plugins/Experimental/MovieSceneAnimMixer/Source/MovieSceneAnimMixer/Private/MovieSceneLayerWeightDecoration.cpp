@@ -31,6 +31,11 @@ UMovieSceneSection* UMovieSceneLayerWeightDecoration::CreateNewSection()
 	return NewObject<UMovieSceneAnimMixerLayerWeightSection>(this, UMovieSceneAnimMixerLayerWeightSection::StaticClass(), NAME_None, RF_Transactional);
 }
 
+TSubclassOf<UMovieSceneSection> UMovieSceneLayerWeightDecoration::GetHostedSectionClass() const
+{
+	return UMovieSceneAnimMixerLayerWeightSection::StaticClass();
+}
+
 void UMovieSceneLayerWeightDecoration::AddSection(UMovieSceneSection* InSection)
 {
 	UMovieSceneAnimMixerLayerWeightSection* NewWeightSection = Cast<UMovieSceneAnimMixerLayerWeightSection>(InSection);

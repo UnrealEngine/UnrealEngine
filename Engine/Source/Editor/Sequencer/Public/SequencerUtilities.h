@@ -16,6 +16,7 @@ class ACineCameraActor;
 template <typename> class TAttribute;
 template <typename> class TSubclassOf;
 class UActorFactory;
+class UMovieSceneDecorationContainerObject;
 class UMovieSceneFolder;
 class UMovieSceneTrack;
 class UMovieSceneSection;
@@ -106,6 +107,20 @@ struct FMovieScenePasteFoldersParams
 	TObjectPtr<UMovieSceneFolder> ParentFolder;
 };
 
+/** Decoration paste destination supplied alongside FMovieScenePasteSectionsParams::Tracks. */
+USTRUCT(BlueprintType)
+struct FMovieScenePasteDecorationTarget
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movie Scene")
+	TObjectPtr<UMovieSceneDecorationContainerObject> Container;
+
+	/** Decoration the user selected directly. Hosted sections matching this decoration's GetHostedSectionClass() are routed here. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movie Scene")
+	TObjectPtr<UObject> PreferredDecoration;
+};
+
 /* Paste sections params */
 USTRUCT(BlueprintType)
 struct FMovieScenePasteSectionsParams
@@ -124,8 +139,34 @@ struct FMovieScenePasteSectionsParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movie Scene")
 	TArray<int32> TrackRowIndices;
 
+	/** Decoration paste destinations. Each entry has at least Container or PreferredDecoration set. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movie Scene")
+	TArray<FMovieScenePasteDecorationTarget> DecorationTargets;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movie Scene")
 	FFrameTime Time;
+
+	/** Append a paste target. Decoration info is recorded in DecorationTargets only when at least one of Container / PreferredDecoration is supplied. */
+	SEQUENCER_API void AddTarget(
+		UMovieSceneTrack* Track,
+		int32 RowIndex = INDEX_NONE,
+		UMovieSceneDecorationContainerObject* DecorationContainer = nullptr,
+		UObject* PreferredDecoration = nullptr);
+};
+
+/* Paste decorations params */
+USTRUCT(BlueprintType)
+struct FMovieScenePasteDecorationsParams
+{
+	GENERATED_BODY()
+
+	FMovieScenePasteDecorationsParams() {}
+	FMovieScenePasteDecorationsParams(const TArray<UMovieSceneDecorationContainerObject*>& InContainers)
+		: Containers(InContainers) {}
+
+	/** Targets to receive a clipboard decoration. Each target must be registered-compatible (via IMovieSceneModule::RegisterCompatibleDecoration) and must not already host a decoration of the same class. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movie Scene")
+	TArray<TObjectPtr<UMovieSceneDecorationContainerObject>> Containers;
 };
 
 /* Paste tracks params */
@@ -306,6 +347,11 @@ struct FSequencerUtilities
 	static UE_API void CopySections(const TArray<UMovieSceneSection*>& Sections, FString& ExportedText);
 	static UE_API bool PasteSections(const FString& TextToImport, FMovieScenePasteSectionsParams PasteSectionsParams, TArray<UMovieSceneSection*>& OutSections, TArray<FNotificationInfo>& OutErrors);
 	static UE_API bool CanPasteSections(const FString& TextToImport);
+
+	/** Copy/paste decorations */
+	static UE_API void CopyDecorations(const TArray<UObject*>& Decorations, FString& ExportedText);
+	static UE_API bool PasteDecorations(const FString& TextToImport, FMovieScenePasteDecorationsParams PasteDecorationsParams, TArray<UObject*>& OutDecorations, TArray<FNotificationInfo>& OutErrors);
+	static UE_API bool CanPasteDecorations(const FString& TextToImport);
 
 	/** Copy/paste object bindings */
 	static UE_API void CopyBindings(TSharedRef<ISequencer> Sequencer, const TArray<FMovieSceneBindingProxy>& Bindings, const TArray<UMovieSceneFolder*>& InFolders, FString& ExportedText);

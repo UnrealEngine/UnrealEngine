@@ -624,6 +624,7 @@ public:
 	bool DoPaste(bool bClearSelection = false);
 	EPasteResult PasteTracks(const FString& TextToImport, UMovieSceneFolder* ParentFolder, const TArray<UMovieSceneFolder*>& InFolders, TArray<FNotificationInfo>& PasteErrors, bool bClearSelection = false);
 	EPasteResult PasteSections(const FString& TextToImport, TArray<FNotificationInfo>& PasteErrors);
+	EPasteResult PasteDecorations(const FString& TextToImport, TArray<FNotificationInfo>& PasteErrors);
 	EPasteResult PasteObjectBindings(const FString& TextToImport, UMovieSceneFolder* ParentFolder, const TArray<UMovieSceneFolder*>& InFolders, TArray<FNotificationInfo>& PasteErrors, bool bClearSelection = false);
 
 	/** Called when a user executes the locked node menu item */

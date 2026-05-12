@@ -454,12 +454,27 @@ UMovieSceneAnimationMixerTrack::UMovieSceneAnimationMixerTrack(const FObjectInit
 
 bool UMovieSceneAnimationMixerTrack::SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const
 {
-	if (SectionClass.Get()->IsChildOf(UMovieSceneAnimTransitionSectionBase::StaticClass()))
+	if (Super::SupportsType(SectionClass))
+	{
+		return true;
+	}
+
+	UClass* Class = SectionClass.Get();
+	if (!Class || !Class->ImplementsInterface(UMovieSceneAnimationMixerItemInterface::StaticClass()))
 	{
 		return false;
 	}
-	return Super::SupportsType(SectionClass)
-		|| SectionClass.Get()->ImplementsInterface(UMovieSceneAnimationMixerItemInterface::StaticClass());
+
+	// Use the same allowlist as the "+ Add Section" menu so drag/drop, paste,
+	// and the add menu stay in sync. Transition and decoration host sections
+	// override IsVisibleInAddSectionMenu() to false.
+	const IMovieSceneAnimationMixerItemInterface* MixerItem = Cast<IMovieSceneAnimationMixerItemInterface>(Class->GetDefaultObject());
+	return MixerItem && MixerItem->IsVisibleInAddSectionMenu();
+}
+
+UMovieSceneDecorationContainerObject* UMovieSceneAnimationMixerTrack::GetDecorationContainerForRow(int32 RowIndex) const
+{
+	return GetLayer(RowIndex);
 }
 
 bool UMovieSceneAnimationMixerTrack::PopulateEvaluationTree(TMovieSceneEvaluationTree<FMovieSceneTrackEvaluationData>& OutData) const

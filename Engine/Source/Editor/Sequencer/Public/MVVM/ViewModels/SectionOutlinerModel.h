@@ -11,6 +11,7 @@
 #include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/Extensions/ITopLevelChannelHolderExtension.h"
 #include "EventHandlers/ISectionEventHandler.h"
+#include "EventHandlers/ISignedObjectEventHandler.h"
 #include "EventHandlers/MovieSceneDataEventContainer.h"
 
 #include "UObject/WeakObjectPtr.h"
@@ -47,6 +48,7 @@ class FSectionOutlinerModel
 	, public ISectionOwnerExtension
 	, public ITopLevelChannelHolderExtension
 	, public UE::MovieScene::ISectionEventHandler
+	, public UE::MovieScene::TIntrusiveEventHandler<UE::MovieScene::ISignedObjectEventHandler>
 {
 public:
 
@@ -135,6 +137,11 @@ public:
 	/*~ ISectionEventHandler */
 	UE_API void OnDecorationAdded(UObject* AddedDecoration) override;
 	UE_API void OnDecorationRemoved(UObject* RemovedDecoration) override;
+
+#if WITH_EDITOR
+	/*~ ISignedObjectEventHandler */
+	UE_API void OnPostUndo() override;
+#endif
 
 	// Refreshes decoration models under this section outliner.
 	UE_API void RefreshDecorations();

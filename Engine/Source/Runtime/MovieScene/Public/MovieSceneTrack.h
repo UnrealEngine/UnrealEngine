@@ -487,6 +487,9 @@ public:
 	 */
 	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const PURE_VIRTUAL(UMovieSceneTrack::SupportsType, return false;);
 
+	/** The decoration container associated with the given row, or null if this track has no per-row containers. */
+	virtual UMovieSceneDecorationContainerObject* GetDecorationContainerForRow(int32 RowIndex) const { return nullptr; }
+
 	// Parameter structs that only exist to differentiate overloads from IMovieSceneTrackVirtualAPI
 	struct FSectionParameter
 	{

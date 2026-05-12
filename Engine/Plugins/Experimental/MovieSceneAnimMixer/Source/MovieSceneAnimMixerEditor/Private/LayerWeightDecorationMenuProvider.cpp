@@ -55,9 +55,6 @@ void FLayerWeightDecorationMenuProvider::OnAddLayerWeight(UMovieSceneDecorationC
 		return;
 	}
 
-	const TRange<FFrameNumber> PlaybackRange = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
-	NewSection->SetRange(PlaybackRange);
-
 	Decoration->AddSection(NewSection);
 
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);

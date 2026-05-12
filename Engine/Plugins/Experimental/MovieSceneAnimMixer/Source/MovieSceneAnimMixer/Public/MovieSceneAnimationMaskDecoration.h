@@ -47,6 +47,8 @@ public:
 
 	MOVIESCENEANIMMIXER_API virtual bool SupportsMultipleSections() override { return true; }
 
+	MOVIESCENEANIMMIXER_API virtual TSubclassOf<UMovieSceneSection> GetHostedSectionClass() const override;
+
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneSection>> MaskSections;
 

@@ -17,6 +17,11 @@ UMovieSceneSection* UMovieSceneAnimationMaskDecoration::CreateNewSection()
 	return NewObject<UMovieSceneAnimMixerMaskSection>(this, UMovieSceneAnimMixerMaskSection::StaticClass(), NAME_None, RF_Transactional);
 }
 
+TSubclassOf<UMovieSceneSection> UMovieSceneAnimationMaskDecoration::GetHostedSectionClass() const
+{
+	return UMovieSceneAnimMixerMaskSection::StaticClass();
+}
+
 void UMovieSceneAnimationMaskDecoration::AddSection(UMovieSceneSection* InSection)
 {
 	UMovieSceneAnimMixerMaskSection* NewMaskSection = Cast<UMovieSceneAnimMixerMaskSection>(InSection);

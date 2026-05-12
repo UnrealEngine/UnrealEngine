@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Templates/SubclassOf.h"
 #include "UObject/Interface.h"
 #include "IMovieSceneSectionProviderDecoration.generated.h"
 
@@ -28,6 +29,9 @@ public:
 	virtual TArrayView<TObjectPtr<UMovieSceneSection>> GetSections() = 0;
 
 	virtual bool SupportsMultipleSections() { return false; }
+
+	/** The section class hosted by this decoration, or null if this decoration is not a paste-routable host. */
+	virtual TSubclassOf<UMovieSceneSection> GetHostedSectionClass() const { return nullptr; }
 
 	virtual UMovieSceneSection* CreateNewSection() { return nullptr; }
 
