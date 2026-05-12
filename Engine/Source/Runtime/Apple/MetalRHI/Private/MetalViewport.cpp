@@ -314,10 +314,12 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 		return;
 	}
 	
-	float ContentScaleFactor = FSlateApplication::Get().GetApplicationScale() * MacApplication->FindWindowByNSWindow(WindowHandle)->GetDPIScaleFactor();
-	
-	SizeX = ContentScaleFactor * WindowHandle.openGLFrame.size.width;
-	SizeY = ContentScaleFactor * WindowHandle.openGLFrame.size.height;
+	if (WindowHandle)
+	{
+		float ContentScaleFactor = FSlateApplication::Get().GetApplicationScale() * MacApplication->FindWindowByNSWindow(WindowHandle)->GetDPIScaleFactor();
+		SizeX = ContentScaleFactor * WindowHandle.openGLFrame.size.width;
+		SizeY = ContentScaleFactor * WindowHandle.openGLFrame.size.height;
+	}	
 	
 	bool bWaitForRenderingThread = true;
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
@@ -555,7 +557,13 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 	}
     
 #if PLATFORM_MAC
-	float ContentScaleFactor = FSlateApplication::Get().GetApplicationScale() * MacApplication->FindWindowByNSWindow(WindowHandle)->GetDPIScaleFactor();
+	float WindowScaleDPIFactor = 1.0f; 
+	if (WindowHandle)
+	{
+		WindowScaleDPIFactor = MacApplication->FindWindowByNSWindow(WindowHandle)->GetDPIScaleFactor();
+	}
+	
+	float ContentScaleFactor = FSlateApplication::Get().GetApplicationScale() * WindowScaleDPIFactor;
 	
 	SizeX = ContentScaleFactor * InSizeX;
 	SizeY = ContentScaleFactor * InSizeY;
