@@ -73,7 +73,7 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 			Actor->ForEachComponent<UActorComponent>(true, [this, &ISMComponentBatchers, &ActorTransformableComponents, &bContainsNonTransformable, &Actor](UActorComponent* Component)
 			{
 				UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component);
-				if (StaticMeshComponent && !StaticMeshComponent->IsEditorOnly() && StaticMeshComponent->IsVisible() && (StaticMeshComponent->Mobility == EComponentMobility::Static))
+				if (StaticMeshComponent && !StaticMeshComponent->IsEditorOnly() && StaticMeshComponent->IsVisible() && (StaticMeshComponent->Mobility == EComponentMobility::Static) && IsComponentTransformable(StaticMeshComponent))
 				{
 					ActorTransformableComponents.Add(StaticMeshComponent);
 				}
@@ -232,6 +232,11 @@ bool UWorldPartitionRuntimeCellTransformerISM::CanAutoInstanceActor(AActor* InAc
 	}
 
 	if (IsBlueprintActorWithLogic(InActor))
+	{
+		return false;
+	}
+
+	if (!IsActorTransformable(InActor))
 	{
 		return false;
 	}
