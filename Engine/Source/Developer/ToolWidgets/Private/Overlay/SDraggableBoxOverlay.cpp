@@ -305,4 +305,24 @@ void SDraggableBoxOverlay::SetHeightOverride(const TOptional<float>& NewHeight)
 		}
 	}
 }
+	
+TOptional<float> SDraggableBoxOverlay::GetMinimumBoxWidth() const
+{
+	return MinimumBoxWidth.Get();
+}
+
+TOptional<float> SDraggableBoxOverlay::GetMaximumBoxWidth() const
+{
+	return MaximumBoxWidth.Get();
+}
+	
+TOptional<float> SDraggableBoxOverlay::GetMinimumBoxHeight() const
+{
+	return MinimumBoxHeight.Get();
+}
+
+TOptional<float> SDraggableBoxOverlay::GetMaximumBoxHeight() const
+{
+	return MaximumBoxHeight.Get();
+}
 }
