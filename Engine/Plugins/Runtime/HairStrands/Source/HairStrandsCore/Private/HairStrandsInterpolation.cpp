@@ -596,10 +596,15 @@ public:
 		}
 		return IsHairStrandsSupported(EHairStrandsShaderType::All, Parameters.Platform); 
 	}
+
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		
+		if (PermutationVector.Get<FWaveOps>() && !DoesSupportWaveOps(Parameters.Platform, PermutationVector.Get<FPointPerCurve>()))
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
 		// single guide can't be disabled when GetHairStrandsForceSingleGuideInterpolation() is set
 		if (!PermutationVector.Get<FSingleGuide>() && GetHairStrandsForceSingleGuideInterpolation())
 		{
