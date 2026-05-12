@@ -431,6 +431,9 @@ public:
 	uint8 bCastCinematicShadow : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bCastHiddenShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
 	uint8 bCastShadowAsTwoSided : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
@@ -446,10 +449,25 @@ public:
 	bool bAffectDistanceFieldLighting = true;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bVisible : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bRenderStatic : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bEvaluateWorldPositionOffset : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	FBodyInstance BodyInstance;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	int32 WorldPositionOffsetDisableDistance;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	int32 NanitePixelProgrammableDistance;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	TEnumAsByte<enum EDetailMode> DetailMode;
 
 	UPROPERTY()
 	FBox PrimitiveBoundsOverride;
