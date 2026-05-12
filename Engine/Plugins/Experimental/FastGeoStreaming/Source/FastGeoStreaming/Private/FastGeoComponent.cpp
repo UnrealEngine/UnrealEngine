@@ -39,7 +39,23 @@ FFastGeoComponent::FFastGeoComponent(const FFastGeoComponent& Other)
 void FFastGeoComponent::InitializeFromComponent(UActorComponent* InComponent)
 {
 	USceneComponent* SceneComponent = CastChecked<USceneComponent>(InComponent);
-	SceneComponent->UpdateComponentToWorld();
+
+	// Refresh ComponentToWorld root-first along the attach chain before reading the leaf. Calling UpdateComponentToWorld on the leaf
+	// alone is unsafe: a Blueprint scene component ancestor can be born with bComponentToWorldUpdated already true while its
+	// ComponentToWorld is still identity, because the flag is UPROPERTY(Transient) and copies from the archetype on instance
+	// construction whereas ComponentToWorld is a plain field that defaults to identity. UpdateComponentToWorld then skips the
+	// parent recursion and reads the stale parent transform. Refreshing ancestors first lets each link recompute through
+	// CalcNewComponentToWorld, preserving socket attachments and absolute-location/rotation/scale flags.
+	TArray<USceneComponent*, TInlineAllocator<8>> AttachChain;
+	for (USceneComponent* ChainComponent = SceneComponent; ChainComponent != nullptr; ChainComponent = ChainComponent->GetAttachParent())
+	{
+		AttachChain.Add(ChainComponent);
+	}
+	for (int32 ChainIndex = AttachChain.Num() - 1; ChainIndex >= 0; --ChainIndex)
+	{
+		AttachChain[ChainIndex]->UpdateComponentToWorld();
+	}
+
 	LocalTransform = SceneComponent->GetComponentToWorld();
 	WorldTransform = LocalTransform;
 	DetailMode = SceneComponent->DetailMode;
