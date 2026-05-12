@@ -536,7 +536,10 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		{
 			FReadScopeLock ReadLock{UsdContext.NodeUidToCachedTraversalInfoLock};
 
-			const FTraversalInfo* Info = UsdContext.NodeUidToCachedTraversalInfo.Find(MakeNodeUid(SkeletonPrimPath));
+			UE::FUsdPrim SkeletonPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath(*SkeletonPrimPath));
+			const FTraversalInfo* Info = SkeletonPrim
+				? UsdContext.NodeUidToCachedTraversalInfo.Find(UsdContext.MakeSceneNodeUid(SkeletonPrim))
+				: nullptr;
 			if (!Info)
 			{
 				return false;
@@ -676,7 +679,10 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			{
 				FReadScopeLock ReadLock{UsdContext.NodeUidToCachedTraversalInfoLock};
 
-				const FTraversalInfo* Info = UsdContext.NodeUidToCachedTraversalInfo.Find(MakeNodeUid(SkeletonPrimPath));
+				UE::FUsdPrim SkeletonPrim = UsdStage.GetPrimAtPath(UE::FSdfPath(*SkeletonPrimPath));
+				const FTraversalInfo* Info = SkeletonPrim
+					? UsdContext.NodeUidToCachedTraversalInfo.Find(UsdContext.MakeSceneNodeUid(SkeletonPrim))
+					: nullptr;
 				if (!Info)
 				{
 					return false;

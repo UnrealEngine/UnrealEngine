@@ -66,8 +66,7 @@ namespace UE::Interchange::USD
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSpatialAudioSchemaHandler::OnTranslate)
 
-		const FString PrimPath = UsdUtils::GetPrototypePrimPath(Prim).GetString();
-		const FString NodeUid = MakeNodeUid(SpatialAudioPrefix + PrimPath);
+		const FString NodeUid = UsdContext.MakeAssetNodeUid(Prim, SpatialAudioPrefix);
 		const FString NodeName(Prim.GetName().ToString());
 
 		if (!GInterchangeEnableUSDAudioImport)
@@ -89,6 +88,7 @@ namespace UE::Interchange::USD
 		{
 			return false;
 		}
+		UE::Interchange::USD::SetPrimPath(*AssetNode, Prim.GetPrimPath().GetString());
 
 		static const FString FilePathToken = UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->filePath);
 		UE::FUsdAttribute FilePathAttribute = Prim.GetAttribute(*FilePathToken);

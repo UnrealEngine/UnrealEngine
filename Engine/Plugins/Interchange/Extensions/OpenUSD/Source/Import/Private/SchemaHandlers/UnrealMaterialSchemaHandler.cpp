@@ -80,6 +80,7 @@ namespace UE::Interchange::USD
 		{
 			return false;
 		}
+		UE::Interchange::USD::SetPrimPath(*AssetNode, Prim.GetPrimPath().GetString());
 
 		// If this material has an unreal surface output and we're in the unreal render context, just emit a material reference,
 		// as we never want this to become a UMaterial / UMaterialInstance anyway.

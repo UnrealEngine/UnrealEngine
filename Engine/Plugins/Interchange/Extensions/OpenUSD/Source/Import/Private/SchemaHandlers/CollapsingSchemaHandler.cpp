@@ -316,14 +316,11 @@ namespace UE::Interchange::USD
 			UsdContext.HandledPrimInfo.FindOrAdd(ChildPrim.GetPrimPath());
 		}
 
-		UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
-		const FString PrimPath = PrototypePrim.GetPrimPath().GetString();
-
 		// Don't use the prototype prim for the name though, as we don't want our asset named __Prototype_N
 		// This is only relevant for collapsed meshes and not other asset types because this is the only case where the
 		// asset gets named after the topmost prim (i.e. the instance/prototype prim itself)
 		FString NewNodeName{Prim.GetName().ToString()};
-		FString NewNodeUid = MakeNodeUid(MeshPrefix + PrimPath);
+		FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, MeshPrefix);
 
 		UInterchangeMeshBundleNode* Bundle = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeMeshBundleNode>(
 			*UsdContext.GetNodeContainer(),
@@ -333,6 +330,7 @@ namespace UE::Interchange::USD
 
 		if (Bundle)
 		{
+			UE::Interchange::USD::SetPrimPath(*Bundle, Prim.GetPrimPath().GetString());
 			Bundle->SetAllMeshNodesAndTransforms(CurrentMeshToTransforms);
 
 			// Check if this bundle contains skinned meshes. If so, mark the bundle with the skeleton dependency so

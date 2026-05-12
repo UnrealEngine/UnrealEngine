@@ -31,6 +31,7 @@ namespace UE::UniversalMaterialSchemaHandler::Private
 	using namespace UE::Interchange::USD;
 
 	FString CreateTextureNode(
+		const UE::FUsdPrim& MaterialPrim,
 		const UsdToUnreal::FTextureParameterValue& Value,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
 		UInterchangeBaseNodeContainer& NodeContainer
@@ -56,6 +57,12 @@ namespace UE::UniversalMaterialSchemaHandler::Private
 		{
 			Node = NewObject<UInterchangeTexture2DNode>(&NodeContainer);
 			NodeContainer.SetupNode(Node, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+
+			// Associate the texture node with the material's prim path so the pregen pipeline can
+			// find the owning target via the ancestor walk. If a texture is shared across multiple
+			// materials, the first material to create it wins -- fine for pregen since shared
+			// textures are typically within the same target asset.
+			UE::Interchange::USD::SetPrimPath(*Node, MaterialPrim.GetPrimPath().GetString());
 		}
 
 		Node->SetPayLoadKey(EncodeTexturePayloadKey(Value));
@@ -137,7 +144,7 @@ namespace UE::UniversalMaterialSchemaHandler::Private
 
 		void operator()(const UsdToUnreal::FTextureParameterValue& Value) const
 		{
-			const FString TextureUid = CreateTextureNode(Value, AccumulatedInfo, NodeContainer);
+			const FString TextureUid = CreateTextureNode(Prim, Value, AccumulatedInfo, NodeContainer);
 			if (TextureUid.IsEmpty())
 			{
 				return;
@@ -424,6 +431,7 @@ namespace UE::Interchange::USD
 		{
 			return false;
 		}
+		UE::Interchange::USD::SetPrimPath(*AssetNode, Prim.GetPrimPath().GetString());
 
 		const TArray<FString>& RenderContexts = GetCustomRenderContexts();
 		ConvertMaterialPrim(Prim, AssetNode, RenderContexts, AccumulatedInfo, UsdContext);

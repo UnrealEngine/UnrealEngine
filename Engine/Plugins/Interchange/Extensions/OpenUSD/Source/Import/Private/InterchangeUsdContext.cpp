@@ -30,6 +30,24 @@ UInterchangeUsdContext::UInterchangeUsdContext()
 {
 }
 
+FString UInterchangeUsdContext::MakeAssetNodeUid(const UE::FUsdPrim& Prim, const FString& Prefix, const FString& Suffix) const
+{
+#if USE_USD_SDK
+	return UE::Interchange::USD::MakeNodeUid(Prefix + UsdUtils::GetPrototypePrimPath(Prim).GetString() + Suffix);
+#else
+	return FString();
+#endif
+}
+
+FString UInterchangeUsdContext::MakeSceneNodeUid(const UE::FUsdPrim& Prim, const FString& Prefix, const FString& Suffix) const
+{
+#if USE_USD_SDK
+	return UE::Interchange::USD::MakeNodeUid(Prefix + Prim.GetPrimPath().GetString() + Suffix);
+#else
+	return FString();
+#endif
+}
+
 void UInterchangeUsdContext::Reset()
 {
 #if USE_USD_SDK

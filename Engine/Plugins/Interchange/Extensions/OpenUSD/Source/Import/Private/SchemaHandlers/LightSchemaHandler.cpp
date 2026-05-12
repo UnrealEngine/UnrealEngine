@@ -465,7 +465,7 @@ namespace UE::Interchange::USD
 			return false;
 		}
 
-		FString NewNodeUid = MakeNodeUid(LightPrefix + Prim.GetPrimPath().GetString());
+		FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, LightPrefix);
 		FString NewNodeName{Prim.GetName().ToString()};
 
 		UInterchangeBaseNode* AssetNode = AccumulatedInfo.GetOrCreateAssetNode(
@@ -478,6 +478,7 @@ namespace UE::Interchange::USD
 		{
 			return false;
 		}
+		UE::Interchange::USD::SetPrimPath(*AssetNode, Prim.GetPrimPath().GetString());
 
 		UInterchangeBaseLightNode* LightAssetNode = Cast<UInterchangeBaseLightNode>(AssetNode);
 		if (!ensure(LightAssetNode))

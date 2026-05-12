@@ -93,7 +93,7 @@ namespace UE::Interchange::USD
 	inline const FString LODContainerInstanceSuffix = TEXT("LODContainerInstance");
 	inline const FString TwoSidedSuffix = TEXT("_TwoSided");
 
-	inline const FString PrimPathAttributeKeyString = TEXT("_USDPrimPathAttributeKey_");
+	inline const FString PrimPathAttributeKeyString = TEXT("_USDPrimPath_");
 
 	// Attribute used to store the different properties of a material (Translucent, TwoSided, VT)
 	inline const FString UsdReferenceMaterialProperties = TEXT("UsdReferenceMaterialProperties");

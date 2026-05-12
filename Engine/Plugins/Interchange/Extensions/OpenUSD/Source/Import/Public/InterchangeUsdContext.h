@@ -40,6 +40,24 @@ public:
 
 	void Initialize(UInterchangeUSDTranslator* Translator, UInterchangeBaseNodeContainer* NodeContainer);
 
+	/**
+	 * Generates a UID for an asset node (mesh, material, texture, light, etc.) associated with a prim.
+	 * Schema handlers should call this instead of directly building UIDs via MakeNodeUid().
+	 *
+	 * By default produces MakeNodeUid(Prefix + GetPrototypePrimPath(Prim) + Suffix).
+	 * Subclasses can override to produce remapped UIDs (e.g. for pregen target-based deduplication).
+	 */
+	virtual FString MakeAssetNodeUid(const UE::FUsdPrim& Prim, const FString& Prefix = FString(), const FString& Suffix = FString()) const;
+
+	/**
+	 * Generates a UID for a scene node (actor/component) associated with a prim.
+	 * Schema handlers should call this instead of directly building UIDs via MakeNodeUid().
+	 *
+	 * By default produces MakeNodeUid(Prim.GetPrimPath() + Suffix).
+	 * Scene nodes are per-instance (not deduplicated), so this uses the prim's own path.
+	 */
+	virtual FString MakeSceneNodeUid(const UE::FUsdPrim& Prim, const FString& Prefix = FString(), const FString& Suffix = FString()) const;
+
 	// Returns the ID the provided stage has within the USDUtils' singleton StageCache.
 	UFUNCTION(BlueprintCallable, Category = "Interchange | USD")
 	int64 GetStageId() const;
