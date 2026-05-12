@@ -2686,9 +2686,9 @@ namespace ElectraDecodersUtil
 						// VPS nut?
 						if (a.NALUnitType == 32)
 						{
-							TArray<uint8>& vps(VideoParameterSets.Emplace_GetRef());
 							for(int32 k=0; k<a.NALUs.Num(); ++k)
 							{
+								TArray<uint8>& vps(VideoParameterSets.Emplace_GetRef());
 								vps.Append(a.NALUs[k]);
 								if (!ParseVideoParameterSet(ParsedVideoParameterSets.Emplace_GetRef(), a.NALUs[k].GetData(), a.NALUs[k].Num()))
 								{
@@ -2699,9 +2699,9 @@ namespace ElectraDecodersUtil
 						// SPS nut?
 						else if (a.NALUnitType == 33)
 						{
-							TArray<uint8>& sps(SequenceParameterSets.Emplace_GetRef());
 							for(int32 k=0; k<a.NALUs.Num(); ++k)
 							{
+								TArray<uint8>& sps(SequenceParameterSets.Emplace_GetRef());
 								sps.Append(a.NALUs[k]);
 								if (!ParseSequenceParameterSet(ParsedSequenceParameterSets.Emplace_GetRef(), a.NALUs[k].GetData(), a.NALUs[k].Num()))
 								{
@@ -2712,18 +2712,18 @@ namespace ElectraDecodersUtil
 						// Prefix nut?
 						else if (a.NALUnitType == 39)
 						{
-							TArray<uint8>& Prefix(PrefixNUTs.Emplace_GetRef());
 							for(int32 k=0; k<a.NALUs.Num(); ++k)
 							{
+								TArray<uint8>& Prefix(PrefixNUTs.Emplace_GetRef());
 								Prefix.Append(a.NALUs[k]);
 							}
 						}
 						// Suffix nut?
 						else if (a.NALUnitType == 40)
 						{
-							TArray<uint8>& Suffix(SuffixNUTs.Emplace_GetRef());
 							for(int32 k=0; k<a.NALUs.Num(); ++k)
 							{
+								TArray<uint8>& Suffix(SuffixNUTs.Emplace_GetRef());
 								Suffix.Append(a.NALUs[k]);
 							}
 						}
