@@ -4423,6 +4423,11 @@ void FPCGEditor::OnNodeDoubleClicked(UEdGraphNode* Node)
 					CurrentPCGEditor->SetStackBeingInspectedFromAnotherEditor(StackToInspect);
 				}
 			}
+			else if (Object)
+			{
+				// Fallback: open the asset editor for any other UObject target (e.g. UBlueprint from a Blueprint element node).
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
+			}
 		}
 	}
 }
