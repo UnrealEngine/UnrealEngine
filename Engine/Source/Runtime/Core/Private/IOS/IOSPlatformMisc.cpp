@@ -1560,37 +1560,37 @@ struct FEntitlementsData
 static FEntitlementsData TryFindEntitlementsData()
 {
 	// iterate through the headers to find the executable, since only the executable has the entitlements
-	const struct mach_header_64* executableHeader = nullptr;
+	const struct mach_header_64* ExecutableHeader = nullptr;
 	char* ImageName = nullptr;
-	for (uint32_t i = 0; i < _dyld_image_count() && executableHeader == nullptr; i++)
+	for (uint32_t i = 0; i < _dyld_image_count() && ExecutableHeader == nullptr; i++)
 	{
-		const struct mach_header_64 *header = (struct mach_header_64 *)_dyld_get_image_header(i);
-		if (header->filetype == MH_EXECUTE)
+		const struct mach_header_64 *Header = (struct mach_header_64 *)_dyld_get_image_header(i);
+		if (Header->filetype == MH_EXECUTE)
 		{
 			ImageName = (char *)_dyld_get_image_name(i);
-			executableHeader = header;
+			ExecutableHeader = Header;
 		}
 	}
 
-	if (executableHeader == nullptr)
+	if (ExecutableHeader == nullptr)
 	{
 		return {};
 	}
 
 	// verify that it's a 64bit app
-	if (executableHeader->magic != MH_MAGIC_64)
+	if (ExecutableHeader->magic != MH_MAGIC_64)
 	{
 		FPlatformMisc::LowLevelOutputDebugString(TEXT("Executable is NOT 64bit. Entitlement retrieval not supported.\n"));
 		return {};
 	}
-	uintptr_t cursor = (uintptr_t)executableHeader + sizeof(struct mach_header_64);
-	const struct linkedit_data_command *segmentCommand = NULL;
+	uintptr_t Cursor = (uintptr_t)ExecutableHeader + sizeof(struct mach_header_64);
+	const struct linkedit_data_command *SegmentCommand = NULL;
 
-	for (uint32_t i = 0; i < executableHeader->ncmds; i++, cursor += segmentCommand->cmdsize)
+	for (uint32_t i = 0; i < ExecutableHeader->ncmds; i++, Cursor += SegmentCommand->cmdsize)
 	{
-		segmentCommand = (struct linkedit_data_command *)cursor;
-	
-		switch (segmentCommand->cmd)
+		SegmentCommand = (struct linkedit_data_command *)Cursor;
+
+		switch (SegmentCommand->cmd)
 		{
 			case LC_CODE_SIGNATURE:
 				FPlatformMisc::LowLevelOutputDebugString(TEXT("LC_CODE_SIGNATURE found\n"));
@@ -1599,129 +1599,146 @@ static FEntitlementsData TryFindEntitlementsData()
 				continue;
 		}
 
-		const struct linkedit_data_command *dataCommand = (const struct linkedit_data_command *)segmentCommand;
+		const struct linkedit_data_command *DataCommand = (const struct linkedit_data_command *)SegmentCommand;
 
-		FILE* file = fopen(ImageName, "rb");
-		if (file == nullptr)
+		FILE* File = fopen(ImageName, "rb");
+		if (File == nullptr)
 		{
 			FPlatformMisc::LowLevelOutputDebugString(TEXT("Could not open binary file\n"));
 			return {};
 		}
-		CS_MultiBlob multiBlob;
-		int isSuccess = fseek(file, UInt64(dataCommand->dataoff), SEEK_SET);
-		size_t Count = fread(&multiBlob, sizeof(CS_MultiBlob), 1, file);
-		uint32 multiBlobCount = ntohl(multiBlob.count);
-		CS_BlobIndex multiBlobIndex[multiBlobCount];
-		fread(&multiBlobIndex[0], sizeof(CS_BlobIndex) * multiBlobCount, 1, file);
-		
-		if (__builtin_bswap32(multiBlob.magic) != 0xfade0cc0)
+		CS_MultiBlob MultiBlob;
+		if (fseek(File, UInt64(DataCommand->dataoff), SEEK_SET) != 0)
 		{
-			fclose(file);
+			UE_LOGF(LogIOS, Warning, "fseek to code signature data offset failed");
+			fclose(File);
 			return {};
 		}
-		
-		uint32 multiBlobSize = sizeof(multiBlob);
-		uint32 blobSize = sizeof(CS_GenericBlob);
+		fread(&MultiBlob, sizeof(CS_MultiBlob), 1, File);
+		uint32 MultiBlobCount = ntohl(MultiBlob.count);
+		CS_BlobIndex MultiBlobIndex[MultiBlobCount];
+		fread(&MultiBlobIndex[0], sizeof(CS_BlobIndex) * MultiBlobCount, 1, File);
 
-		for (int j = 0; j < multiBlobCount; j++)
+		if (__builtin_bswap32(MultiBlob.magic) != 0xfade0cc0)
 		{
-			uint32_t currentOffset = dataCommand->dataoff;
-			uint32_t blobOffset = ntohl(multiBlobIndex[j].offset);
-			CS_GenericBlob blob;
-			isSuccess = fseek(file, currentOffset + blobOffset, SEEK_SET);
-			Count = fread(&blob, sizeof(CS_GenericBlob), 1, file);
+			fclose(File);
+			return {};
+		}
 
-			if (__builtin_bswap32(blob.magic) == 0xfade7171)
+		for (int j = 0; j < MultiBlobCount; j++)
+		{
+			uint32_t CurrentOffset = DataCommand->dataoff;
+			uint32_t BlobOffset = ntohl(MultiBlobIndex[j].offset);
+			CS_GenericBlob Blob;
+			if (fseek(File, CurrentOffset + BlobOffset, SEEK_SET) != 0)
+			{
+				UE_LOGF(LogIOS, Warning, "fseek to blob offset failed");
+				fclose(File);
+				return {};
+			}
+			fread(&Blob, sizeof(CS_GenericBlob), 1, File);
+
+			if (__builtin_bswap32(Blob.magic) == 0xfade7171)
 			{
 				// Blob's length is magic+length+data
-				uint32 dataLength = ntohl(blob.length) - sizeof(uint32_t) * 2;
-				char* data = (char*)malloc(dataLength);
-				fread(&data[0], sizeof(char) * dataLength, 1, file);
-				fclose(file);
-				return FEntitlementsData(data, dataLength);
+				uint32 DataLength = ntohl(Blob.length) - sizeof(uint32_t) * 2;
+				char* Data = (char*)malloc(DataLength);
+				fread(&Data[0], sizeof(char) * DataLength, 1, File);
+				fclose(File);
+				return FEntitlementsData(Data, DataLength);
 			}
 			else
 			{
 				continue;
 			}
 		}
-		fclose(file);
+		fclose(File);
 	}
 	return {};
 }
 
 static bool IsPresentInEmbeddedProvision(const char *EntitlementsToFind)
 {
-	NSString* mobileprovisionPath = [[[NSBundle mainBundle] bundlePath] stringByAppendingPathComponent:@"embedded.mobileprovision"];
-  
-	FILE* file = fopen([mobileprovisionPath cStringUsingEncoding:1],"rb");
+	NSString* MobileProvisionPath = [[[NSBundle mainBundle] bundlePath] stringByAppendingPathComponent:@"embedded.mobileprovision"];
 
-	size_t entitlements_len = strlen(EntitlementsToFind);
-	
-	if (file == NULL)
+	FILE* File = fopen([MobileProvisionPath cStringUsingEncoding:1],"rb");
+
+	size_t EntitlementsLen = strlen(EntitlementsToFind);
+
+	if (File == NULL)
 	{
-		NSLog(@"Mobile Provision not found");
+		UE_LOGF(LogIOS, Warning, "Mobile Provision not found");
 		return false;
 	}
 
-	size_t readcount;
-	char buffer[1025]; //room for null
+	size_t ReadCount;
+	char Buffer[1025]; //room for null
 	while(true)
 	{
-		readcount = fread(buffer, 1, 1024, file);
-		if (readcount <= 0)
+		ReadCount = fread(Buffer, 1, 1024, File);
+		if (ReadCount <= 0)
 		{
 			break;
 		}
-		for(size_t i = 0; i < readcount; i++)
+		for(size_t i = 0; i < ReadCount; i++)
 		{
-			if(buffer[i] == 0)
+			if(Buffer[i] == 0)
 			{
-				buffer[i] = ' ';  // replace any null terminators that might be in the binary data
+				Buffer[i] = ' ';  // replace any null terminators that might be in the binary data
 			}
 		}
-		
-		buffer[readcount] = 0; // null terminate buffer!
-		char* entitlementskeyptr = strstr(buffer, EntitlementsToFind);
-		
-		if(entitlementskeyptr)
+
+		Buffer[ReadCount] = 0; // null terminate buffer!
+		char* EntitlementsKeyPtr = strstr(Buffer, EntitlementsToFind);
+
+		if(EntitlementsKeyPtr)
 		{
-			fseek(file, -readcount + entitlementskeyptr - buffer, SEEK_CUR); // seek to immediately after the entitlements key
-			readcount = fread(buffer, 1, 1024, file); // read 1024 bytes immediately after the entitlements key so we definitely get the value untruncated
+			if (fseek(File, -ReadCount + EntitlementsKeyPtr - Buffer, SEEK_CUR) != 0) // seek to immediately after the entitlements key
+			{
+				UE_LOGF(LogIOS, Warning, "fseek to entitlements key position failed");
+				fclose(File);
+				return false;
+			}
+			ReadCount = fread(Buffer, 1, 1024, File); // read 1024 bytes immediately after the entitlements key so we definitely get the value untruncated
 			// we don't expect any \0 characters between the key and the value, so we don't do the replace thing.
-			buffer[readcount] = 0; // null terminate buffer!
-			
+			Buffer[ReadCount] = 0; // null terminate buffer!
+
 			// there could be keys following our one with their own true or false values that we could accidentally match if we just look for 'true' and return immediately.
-			char* trueptr = strstr(buffer, "true");
-			char* falseptr = strstr(buffer, "false");
-			
-			if(trueptr == NULL && falseptr == NULL)
+			char* TruePtr = strstr(Buffer, "true");
+			char* FalsePtr = strstr(Buffer, "false");
+
+			if(TruePtr == NULL && FalsePtr == NULL)
 			{
 				FPlatformMisc::LowLevelOutputDebugString(TEXT("Unexpected Behaviour. The entitlement key is found but its value is not set.\n"));
 				return false;
 			}
-			if(trueptr && falseptr == NULL)  // only true
+			if(TruePtr && FalsePtr == NULL)  // only true
 			{
 				FPlatformMisc::LowLevelOutputDebugString(TEXT("Entitlements found in embedded mobile provision file.\n"));
 				return true;
 			}
-			if(trueptr == NULL && falseptr) // only false
+			if(TruePtr == NULL && FalsePtr) // only false
 			{
 				FPlatformMisc::LowLevelOutputDebugString(TEXT("Entitlements found but set to false.\n"));
 				return false;
 			}
-			return (trueptr < falseptr); // return true if true comes before false
+			return (TruePtr < FalsePtr); // return true if true comes before false
 		}
-		
-		if(readcount < 1024)
+
+		if(ReadCount < 1024)
 		{
 			break; // end of file
 		}
-		
+
 		// seek back in case the entitlements was truncated.
-		fseek(file, -entitlements_len, SEEK_CUR);
+		if (fseek(File, -EntitlementsLen, SEEK_CUR) != 0)
+		{
+			UE_LOGF(LogIOS, Warning, "fseek for entitlements rewind failed");
+			fclose(File);
+			return false;
+		}
 	}
-	fclose(file);
+	fclose(File);
 	return false;
 }
 
@@ -1771,6 +1788,10 @@ static bool IsPresentInCodeSignature(const char* EntitlementToCheck)
 			Entitlements.RemovePrefix(Index + Needle.Len());
 			bFound = Entitlements.StartsWith("</key><true/>");
 		}
+	}
+	else
+	{
+		UE_LOGF(LogIOS, Log, "No Entitlements found");
 	}
 	
 	return bFound;
