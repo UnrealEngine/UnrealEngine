@@ -120,6 +120,7 @@ namespace HordeServer
 			services.AddSingleton<IBlockCache>(sp => CreateBlockCache());
 			services.AddSingleton<TestDataService>();
 			services.AddSingleton<IAuditLog<TestId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestId>>().Create("TestHealthAudits.Log", "TestId"));
+			services.AddSingleton<IAuditLog<TestIssueId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestIssueId>>().Create("TestHealthAudits.Issue", "TestIssueId"));
 
 			services.AddSingleton<IssueService>();
 			services.AddSingleton<RcaQueueService>();
