@@ -59,6 +59,15 @@ public:
     const std::vector<ViewportConstraints2D>& Viewports() const;
     std::shared_ptr<LandmarkConstraints2D<float>> Landmarks2D() const;
 
+    // Per-vertex weight mask (0 / 1) flagging non-degenerate target vertices.
+    // Computed and cached automatically when SetMesh is called: a vertex's
+    // mask is 0 iff every incident triangle has area < minArea (default 1e-8
+    // in mesh units), 1 otherwise. Solvers can feed this straight into
+    // ICPConstraints::SetTargetWeights or LandmarkConstraints to skip pinch
+    // points / collapsed verts that survived a noisy reconstruction.
+    // Returns an empty vector when the slot has no mesh.
+    const Eigen::VectorXf& NonDegenerateMaskFor(MeshSlot slot) const;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> m;

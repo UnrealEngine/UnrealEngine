@@ -36,6 +36,12 @@ Configuration CreateBodySolveConfig()
         {"keypoint",         ConfigurationParameter(0.1f, 0.0f, 200.0f)},
         {"keypointEnd",      ConfigurationParameter(0.1f, 0.0f, 200.0f)},
         {"keypointCurve",    ConfigurationParameter(0, 0, 3)},
+        // Pose-driver chain consistency: penalises adjacent drivers in a
+        // joint chain (e.g. neck_01 → neck_02 → head) rotating in opposite
+        // directions on the same axis. Cost = Σ ||c_i − c_{i+1}||² per axis.
+        // 0 = off; small (0.1–1.0) is enough since each pair contributes its
+        // squared difference.
+        {"poseChain",        ConfigurationParameter(0.0f, 0.0f, 100.0f)},
         // Landmark2D weight schedule
         {"landmark2D",       ConfigurationParameter(0.754f, 0.0f, 1.0f)},
         {"landmark2DEnd",    ConfigurationParameter(0.754f, 0.0f, 1.0f)},

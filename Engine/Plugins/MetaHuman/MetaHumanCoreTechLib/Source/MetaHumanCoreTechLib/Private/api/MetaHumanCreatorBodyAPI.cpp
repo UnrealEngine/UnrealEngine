@@ -1057,40 +1057,6 @@ std::shared_ptr<LandmarkConstraints2D<float>> MetaHumanCreatorBodyAPI::CreateLan
     return nullptr;
 }
 
-bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-       const ArbitraryFitSolveOptions& options,
-       const std::string& overrideVertexMaskName) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-
-        BodySolveConfiguration solveConfig = options.bodySolveConfiguration;
-        if (!options.bSolveForPose)
-        {
-            const auto& cn = m->ptr.GetGuiControlNames();
-            std::vector<int> pi;
-            for (int i = 0; i < static_cast<int>(cn.size()); ++i)
-                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
-            auto ex = state.m->ptr->GetLockedControlIndices();
-            ex.insert(ex.end(), pi.begin(), pi.end());
-            state.m->ptr->SetLockedControlIndices(ex);
-        }
-
-        if (auto maskItr = m->maskPresets.find(overrideVertexMaskName); maskItr != m->maskPresets.end())
-        {
-            solveConfig.vertexMask = maskItr->second.Weights();
-        }
-
-        return m->ptr.SetTargetScaleAndRigidSolve(*state.m->ptr, InVertices, solveConfig);
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set target scale and rigid solve: {}", e.what());
-    }
-}
-
 bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
        const BodyShapeEditorTarget& solveTarget,
@@ -1122,9 +1088,12 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
             std::vector<int> pi;
             for (int i = 0; i < static_cast<int>(cn.size()); ++i)
                 if (cn[i].find("pose_driver") == 0) pi.push_back(i);
-            auto ex = state.m->ptr->GetLockedControlIndices();
+            // Locks must go on newState (the solver's working copy) — writing them
+            // to state.m->ptr is a no-op against the solve because the solver never
+            // reads the caller's state. bSolveForPose=false was silently broken here.
+            auto ex = newState->GetLockedControlIndices();
             ex.insert(ex.end(), pi.begin(), pi.end());
-            state.m->ptr->SetLockedControlIndices(ex);
+            newState->SetLockedControlIndices(ex);
         }
 
     	if (options.bReloadSolveConfigurations)
@@ -1218,9 +1187,12 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
             std::vector<int> pi;
             for (int i = 0; i < static_cast<int>(cn.size()); ++i)
                 if (cn[i].find("pose_driver") == 0) pi.push_back(i);
-            auto ex = state.m->ptr->GetLockedControlIndices();
+            // Locks must go on newState (the solver's working copy) — writing them
+            // to state.m->ptr is a no-op against the solve because the solver never
+            // reads the caller's state. bSolveForPose=false was silently broken here.
+            auto ex = newState->GetLockedControlIndices();
             ex.insert(ex.end(), pi.begin(), pi.end());
-            state.m->ptr->SetLockedControlIndices(ex);
+            newState->SetLockedControlIndices(ex);
         }
 
     	if (options.bReloadSolveConfigurations)
@@ -1340,9 +1312,12 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
             std::vector<int> pi;
             for (int i = 0; i < static_cast<int>(cn.size()); ++i)
                 if (cn[i].find("pose_driver") == 0) pi.push_back(i);
-            auto ex = state.m->ptr->GetLockedControlIndices();
+            // Locks must go on newState (the solver's working copy) — writing them
+            // to state.m->ptr is a no-op against the solve because the solver never
+            // reads the caller's state. bSolveForPose=false was silently broken here.
+            auto ex = newState->GetLockedControlIndices();
             ex.insert(ex.end(), pi.begin(), pi.end());
-            state.m->ptr->SetLockedControlIndices(ex);
+            newState->SetLockedControlIndices(ex);
         }
 
     	if (options.bReloadSolveConfigurations)

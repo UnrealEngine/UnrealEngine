@@ -275,10 +275,9 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::PostEditChangeProperty(F
 void UMetaHumanCharacterEditorMeshImportToolProperties::StartBodyStepMeshConform()
 {
 	constexpr bool bIsAutoSolve = false;
-	constexpr bool bAlignMesh = true;
 	constexpr bool bDisableBodySolve = false;
 	constexpr bool bDisableFaceSolve = true;
-	StartMeshConform(bIsAutoSolve, bAlignMesh, bDisableBodySolve, bDisableFaceSolve);
+	StartMeshConform(bIsAutoSolve, bDisableBodySolve, bDisableFaceSolve);
 }
 
 void UMetaHumanCharacterEditorMeshImportToolProperties::StartAlignHeadMeshConform()
@@ -319,19 +318,17 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartAlignHeadMeshConfor
 void UMetaHumanCharacterEditorMeshImportToolProperties::StartFaceStepMeshConform()
 {
 	constexpr bool bIsAutoSolve = false;
-	constexpr bool bAlignMesh = false;
 	constexpr bool bDisableBodySolve = true;
 	constexpr bool bDisableFaceSolve = false;
-	StartMeshConform(bIsAutoSolve, bAlignMesh, bDisableBodySolve, bDisableFaceSolve);
+	StartMeshConform(bIsAutoSolve, bDisableBodySolve, bDisableFaceSolve);
 }
 
 void UMetaHumanCharacterEditorMeshImportToolProperties::StartAutoMeshConform()
 {
 	constexpr bool bIsAutoSolve = true;
-	constexpr bool bAlignMesh = true;
 	constexpr bool bDisableBodySolve = false;
 	constexpr bool bDisableFaceSolve = false;
-	StartMeshConform(bIsAutoSolve, bAlignMesh, bDisableBodySolve, bDisableFaceSolve);
+	StartMeshConform(bIsAutoSolve, bDisableBodySolve, bDisableFaceSolve);
 }
 
 bool UMetaHumanCharacterEditorMeshImportToolProperties::CanProcess() const
@@ -536,10 +533,12 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::RefineVertices()
 	check(MetaHumanCharacter);
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	
+	TMap<int32, FVector3f> KeyPointCorrespondences = GetKeyPointCorrespondencesFromCharacter();
 	FMetaHumanCharacterTargetTrackingResults TrackingResults = GetFaceTrackingFromCharacter();
 	
 	FRefinementTargetParams RefinementParams;
 	RefinementParams.ConformTargetMesh = GetConformTargetMesh();
+	RefinementParams.KeyPointTargets = KeyPointCorrespondences;
 	RefinementParams.CurveTrackingPoints = UE::MetaHuman::GetSolverTrackingPoints(TrackingResults.CurveTrackingPoints);
 	RefinementParams.CameraViewInfo = TrackingResults.CameraViewInfo;
 	RefinementParams.ImageSize = TrackingResults.ImageSize;
@@ -744,11 +743,11 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBody()
 
 	Subsystem->CommitBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 	TUniquePtr<FMeshImportConformCommandChange> CommandChange = MakeUnique<FMeshImportConformCommandChange>(
-			OwnerTool->GetToolManager(),
-			OldBodyState,
-			FaceState,
-			BodyState,
-			FaceState);
+		OwnerTool->GetToolManager(),
+		OldBodyState,
+		FaceState,
+		BodyState,
+		FaceState);
 
 	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(
 		MetaHumanCharacter, MoveTemp(CommandChange),
@@ -773,11 +772,11 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState);
 
 	TUniquePtr<FMeshImportConformCommandChange> CommandChange = MakeUnique<FMeshImportConformCommandChange>(
-			OwnerTool->GetToolManager(),
-			OldBodyState,
-			OldFaceState,
-			BodyState,
-			FaceState);
+		OwnerTool->GetToolManager(),
+		OldBodyState,
+		OldFaceState,
+		BodyState,
+		FaceState);
 
 	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(
 		MetaHumanCharacter, MoveTemp(CommandChange),
@@ -826,7 +825,7 @@ void UMetaHumanCharacterEditorMeshImportTool::DisplayError(const FText& InErrorM
 	FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, false);
 }
 
-void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bIsAutoSolve, bool bAlignMesh, bool bDisableBodySolve, bool bDisableFaceSolve)
+void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bIsAutoSolve, bool bDisableBodySolve, bool bDisableFaceSolve)
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());

@@ -193,7 +193,7 @@ public:
 
 private:
 	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
-	void StartMeshConform(bool bIsAutoSolve, bool bAlignMesh, bool bDisableBodySolve, bool bDisableFaceSolve);
+	void StartMeshConform(bool bIsAutoSolve, bool bDisableBodySolve, bool bDisableFaceSolve);
 	FConformTargetMesh GetConformTargetMesh() const;
 };
 
