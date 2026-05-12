@@ -195,7 +195,7 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 				SwapChain1->QueryInterface(IID_PPV_ARGS(SwapChain.GetInitReference()));
 
 #if UE_INPUT_LATENCY_TRACKING
-				FlipStatThread = new FRHIFrameFlipStatTrackingRunnable(SwapChain1);
+				FRHIFrameFlipStatTrackingRunnable::Create(SwapChain1);
 #endif
 
 				RECT WindowRect = {};

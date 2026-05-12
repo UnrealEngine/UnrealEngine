@@ -159,6 +159,11 @@ void FD3D12Viewport::Init()
 #if DXGI_MAX_SWAPCHAIN_INTERFACE >= 4
 			SwapChain1->QueryInterface(IID_PPV_ARGS(SwapChain4.GetInitReference()));
 #endif
+
+#if UE_INPUT_LATENCY_TRACKING
+			FRHIFrameFlipStatTrackingRunnable::Create(SwapChain1);
+#endif
+
 		}
 	}
 
@@ -173,9 +178,6 @@ void FD3D12Viewport::Init()
 	// Resize to setup mGPU correctly.
 	Resize(SizeX, SizeY, bIsFullscreen, PixelFormat);
 
-#if UE_INPUT_LATENCY_TRACKING
-	FlipStatThread = new FRHIFrameFlipStatTrackingRunnable(SwapChain1);
-#endif
 	// Tell the window to redraw when they can.
 	// @todo: For Slate viewports, it doesn't make sense to post WM_PAINT messages (we swallow those.)
 	::PostMessageW(WindowHandle, WM_PAINT, 0, 0);
@@ -183,10 +185,12 @@ void FD3D12Viewport::Init()
 
 void FD3D12Viewport::FinalDestroyInternal()
 {
-	if (FlipStatThread)
+#if UE_INPUT_LATENCY_TRACKING
+	if (SwapChain1.IsValid())
 	{
-		delete FlipStatThread;
+		FRHIFrameFlipStatTrackingRunnable::Release();
 	}
+#endif
 }
 
 void FD3D12Viewport::ClearPresentQueue()

@@ -13,8 +13,6 @@
 #include "Windows/D3D11ThirdParty.h"
 #include "DXGIUtilities.h"
 
-class FRHIFrameFlipStatTrackingRunnable;
-
 class FD3D11Viewport : public FRHIViewport
 {
 public:
@@ -141,7 +139,6 @@ protected:
 
 	D3D11RHI_API DXGI_MODE_DESC SetupDXGI_MODE_DESC() const;
 
-	FRHIFrameFlipStatTrackingRunnable* FlipStatThread = nullptr;
 };
 
 template<>
