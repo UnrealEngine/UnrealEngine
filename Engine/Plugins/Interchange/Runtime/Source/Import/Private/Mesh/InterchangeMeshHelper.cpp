@@ -770,6 +770,9 @@ namespace UE::Interchange::Private::MeshHelper
 			}
 		}
 
+		const UInterchangeSceneNode* MeshSceneNode = nullptr;
+		FTransform MeshGlobalTransform = FTransform::Identity;
+
 		for (const FString& SocketUid : SocketUids)
 		{
 			if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(SocketUid)))
@@ -786,6 +789,46 @@ namespace UE::Interchange::Private::MeshHelper
 				if (bBakeMeshes)
 				{
 					SceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, Transform);
+				}
+				else
+				{
+					// In case we are not baking, we need to find the relative transform of the socket from the mesh non-baked origin.
+					if (!MeshSceneNode)
+					{
+						// For this we need the current global transform for the mesh holding those sockets.
+						// Since all sockets share the same mesh, we can do a search once and use the computed MeshGlobalTransform for every other sockets.
+						TArray<FString> MeshNodeUids;
+						FactoryNode->GetTargetNodeUids(MeshNodeUids);
+
+						if (ensure(MeshNodeUids.Num() > 0))
+						{
+							const FString MeshNodeUid = MeshNodeUids[0];
+
+							MeshSceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(SceneNode->GetParentUid()));
+							while (MeshSceneNode)
+							{
+								FString MeshUid;
+								if (MeshSceneNode->GetCustomAssetInstanceUid(MeshUid) && MeshUid == MeshNodeUid)
+								{
+									break;
+								}
+
+								MeshSceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(MeshSceneNode->GetParentUid()));
+							}
+
+							if (ensure(MeshSceneNode))
+							{
+								MeshSceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, FTransform::Identity, MeshGlobalTransform);
+							}
+						}
+					}
+
+					if (MeshSceneNode)
+					{
+						FTransform SocketGlobalTransform;
+						SceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, FTransform::Identity, SocketGlobalTransform);
+						Transform = SocketGlobalTransform.GetRelativeTransform(MeshGlobalTransform);
+					}
 				}
 
 				UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(
