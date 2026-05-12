@@ -1017,9 +1017,9 @@ void SObjectTableTreeView::InitAvailableViewPresets()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SObjectTableTreeView::PostApplyAssetsViewPreset(bool bUpdateTree)
+void SObjectTableTreeView::PostApplyAssetsViewPreset()
 {
-	// Do not trigger any potentially async operations directly from this function unless bUpdateTree is true
+	check(IsInGameThread());
 
 	if (bHasTotalEstimatedMemory)
 	{
@@ -1066,10 +1066,7 @@ void SObjectTableTreeView::PostApplyAssetsViewPreset(bool bUpdateTree)
 		UpdateCurrentSortingByColumn();
 	}
 
-	if (bUpdateTree)
-	{
-		UpdateTree();
-	}
+	UpdateTree();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1342,18 +1339,20 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 	if (bListHasChanged)
 	{
-		TSharedPtr<ITableTreeViewPreset> Preset = GetSelectedViewPreset();
-		if (Preset.IsValid() &&
-			(Preset->GetName().ToString().Compare(FString("Assets")) == 0))
-		{
-			PostApplyAssetsViewPreset(false);
-		}
-
 		// Save selection.
 		TArray<FTableTreeNodePtr> SelectedItems;
 		TreeView->GetSelectedItems(SelectedItems);
 
-		UpdateTree();
+		TSharedPtr<ITableTreeViewPreset> Preset = GetSelectedViewPreset();
+		if (Preset.IsValid() &&
+			(Preset->GetName().ToString().Compare(FString("Assets")) == 0))
+		{
+			PostApplyAssetsViewPreset();
+		}
+		else
+		{
+			UpdateTree();
+		}
 
 		TreeView->RebuildList();
 

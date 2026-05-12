@@ -96,7 +96,7 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateAssetViewPreset(
 		virtual void OnAppliedToView(STableTreeView& TableTreeView) const override
 		{
 			SObjectTableTreeView& ObjectTreeView = (SObjectTableTreeView&)TableTreeView;
-			ObjectTreeView.PostApplyAssetsViewPreset(true);
+			ObjectTreeView.PostApplyAssetsViewPreset();
 		}
 	};
 	return MakeShared<FAssetViewPreset>();
