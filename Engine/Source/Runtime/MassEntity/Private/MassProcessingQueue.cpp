@@ -273,6 +273,18 @@ namespace UE::Mass
 		return nullptr;
 	}
 
+	void FActiveChunkTracker::OnSlotExhausted()
+	{
+		static std::atomic<bool> bHasWarned{false};
+		if (!bHasWarned.exchange(true, std::memory_order_relaxed))
+		{
+			UE_LOG(LogMass, Warning,
+				TEXT("FActiveChunkTracker capacity (%d active chunks) reached. Caller will retry. ")
+				TEXT("If hit regularly, raise via *.Build.cs file."),
+				MaxActiveChunks);
+		}
+	}
+
 	bool FProcessingQueue::TryActivateChunk(FQueuedChunk& InChunk, int32 DirectChunkContentionIndex)
 	{
 		// Calculated from "ProcessChunksBefore" or "ProcessChunksAfter"
