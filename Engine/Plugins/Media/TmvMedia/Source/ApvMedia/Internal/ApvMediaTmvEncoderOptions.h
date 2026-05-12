@@ -34,6 +34,24 @@ struct FApvMediaTmvEncoderOptions : public FTmvMediaEncoderOptions
 	UE_API virtual FName GetEncoderName() const override;
 	virtual FString GetFileSequenceExtension() const override { return TEXT("apv1"); }
 	UE_API virtual uint32 GetCodecFourCC() const override;
+
+	virtual void GetSupportedDestinationColorSpaces(TArray<ETextureColorSpace>& OutSupportedColorSpaces) const override
+	{
+		// The APV encoder maps UE color spaces to OpenApv color primaries in GetApvColorSpace (ApvMipBufferUtils.h);
+		// only sRGB/Rec709 and Rec2020 have a match.
+		OutSupportedColorSpaces = { ETextureColorSpace::TCS_sRGB, ETextureColorSpace::TCS_Rec2020 };
+	}
+
+	virtual void GetSupportedDestinationEncodings(TArray<ETmvMediaEncoderEncoding>& OutSupportedEncodings) const override
+	{
+		OutSupportedEncodings = {
+			ETmvMediaEncoderEncoding::Linear,
+			ETmvMediaEncoderEncoding::sRGB,
+			ETmvMediaEncoderEncoding::ST2084,
+			ETmvMediaEncoderEncoding::SLog3,
+			ETmvMediaEncoderEncoding::HLG,
+		};
+	}
 	//~ End FTmvMediaEncoderOptions
 
 	/** Get currently configured color/chromat format. */
