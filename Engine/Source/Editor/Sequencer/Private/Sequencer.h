@@ -339,6 +339,12 @@ public:
 		const FMovieSceneChannelHandle& ChannelHandle,
 		UMovieSceneSection* Section) const override;
 
+private:
+	/** Returns a shared no-op decoration editor used as the keying fallback for decorations without a registered editor. Lazily created on first use. */
+	ISequencerDecorationEditor* GetOrCreateDefaultDecorationEditor() const;
+
+public:
+
 	/**
 	* @return Outliner Columns registered to the sequencer by column name
 	*/
@@ -1397,6 +1403,9 @@ private:
 
 	/** Decoration editors owned by this sequencer */
 	TArray<TSharedPtr<ISequencerDecorationEditor>> DecorationEditors;
+
+	/** Lazily created keying fallback used for decoration channels whose owning class has no registered editor. */
+	mutable TSharedPtr<ISequencerDecorationEditor> DefaultDecorationEditor;
 
 	/** List of Outliner column creators that are supported by the Sequencer. */
 	TMap<FName, TSharedPtr<UE::Sequencer::IOutlinerColumn>> OutlinerColumns;
