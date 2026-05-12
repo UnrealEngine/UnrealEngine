@@ -10,6 +10,7 @@
 #include "MassRepresentationFragments.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/NotNull.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMassRepresentationSubsystem)
 
@@ -56,19 +57,21 @@ namespace UE::MetaHuman::Private
 	};
 
 	// Flattens an InstancedMaterialData TMap (keyed by material slot name) into the positional
-	// MaterialOverrides array consumed by the MassRepresentation visualization pipeline
+	// MaterialOverrides array consumed by the MassRepresentation visualization pipeline.
+	//
+	// If InBaselineOverrides is non-empty it is used as the starting layer (positional, indexed
+	// by slot). The TMap entries are then written on top, so per-instance overrides take
+	// precedence on the slots they cover while the baseline survives on slots the instance map
+	// doesn't touch.
 	void BuildMaterialOverridesArray(
-		const USkinnedAsset* Asset,
+		TNotNull<const USkinnedAsset*> Asset,
 		const TMap<FName, TObjectPtr<UMaterialInterface>>& InInstancedMaterialData,
-		TArray<TObjectPtr<UMaterialInterface>>& OutMaterialOverrides)
+		TArray<TObjectPtr<UMaterialInterface>>& OutMaterialOverrides,
+		TConstArrayView<TObjectPtr<UMaterialInterface>> InBaselineOverrides = {})
 	{
-		if (!Asset)
-		{
-			return;
-		}
-
 		const TArray<FSkeletalMaterial>& AssetMaterials = Asset->GetMaterials();
 		OutMaterialOverrides.Reset();
+		OutMaterialOverrides.Append(InBaselineOverrides);
 		OutMaterialOverrides.SetNum(AssetMaterials.Num());
 
 		for (const TPair<FName, TObjectPtr<UMaterialInterface>>& MatDataPair : InInstancedMaterialData)
@@ -185,7 +188,12 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 					FaceMeshDescription.AnimationMinScreenSize = AlwaysAnimate;
 					FaceMeshDescription.Asset = AssemblyOutput->InstancedFaceMesh;
 					FaceMeshDescription.TransformProvider = AssemblyOutput->InstancedFaceMeshTransformProvider;
-					FaceMeshDescription.MaterialOverrides = HeadMaterialOverrides;
+					UE::MetaHuman::Private::BuildMaterialOverridesArray(
+						AssemblyOutput->InstancedFaceMesh,
+						AssemblyOutput->InstancedFaceMaterialOverrides,
+						FaceMeshDescription.MaterialOverrides,
+						HeadMaterialOverrides);
+
 					MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(FaceMeshDescription);
 					CustomData.Add(FaceMeshDescription, {});
 #if !UE_BUILD_SHIPPING

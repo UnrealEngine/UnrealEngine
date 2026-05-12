@@ -9,6 +9,7 @@
 #include "MetaHumanCrowdTypes.h"
 #include "MetaHumanHashUtilities.h"
 #include "MetaHumanWardrobeItem.h"
+#include "Item/MetaHumanDefaultGroomPipeline.h"
 
 #include "Logging/StructuredLog.h"
 #include "GroomBindingAsset.h"
@@ -42,7 +43,7 @@
 namespace UE::MetaHuman::Private
 {
 	// Bump this GUID whenever the groom fitting logic changes in a way that invalidates cached results.
-	static const FGuid GroomFittingDDCVersion(0x7E4F23B1, 0x8C9D406A, 0x52A0E1F8, 0x9B3D7C42);
+	static const FGuid GroomFittingDDCVersion(0x9F2C6E4D, 0xA1B345F7, 0x6D8E2BC0, 0x4A75183F);
 
 	static UE::DerivedData::FCacheKey MakeGroomFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,
@@ -1421,6 +1422,86 @@ namespace UE::MetaHuman::Private
 	}
 
 	/**
+	 * Builds a copy of InRuntimeMaterialParameters where each entry's InstanceParameterName is
+	 * scoped to the pipeline slot (e.g. "Melanin" -> "MelaninHair"). Lets the property bag
+	 * disambiguate identical names across slots. Material parameter names are left untouched
+	 * here; the collection pipeline rewrites those separately.
+	 */
+	TArray<FMetaHumanMaterialParameter> MakeSlotScopedParameters(
+		TConstArrayView<FMetaHumanMaterialParameter> InRuntimeMaterialParameters,
+		FName InPipelineSlotName)
+	{
+		TArray<FMetaHumanMaterialParameter> Result;
+		Result.Reserve(InRuntimeMaterialParameters.Num());
+		const FString PipelineSlotString = InPipelineSlotName.ToString();
+
+		for (const FMetaHumanMaterialParameter& SrcParam : InRuntimeMaterialParameters)
+		{
+			FMetaHumanMaterialParameter& DstParam = Result.Add_GetRef(SrcParam);
+			DstParam.InstanceParameterName = FName(*FString::Format(TEXT("{0}{1}"),
+				{ SrcParam.InstanceParameterName.ToString(), PipelineSlotString }));
+		}
+		return Result;
+	}
+
+	/**
+	 * Populates OutEntry with a baked-groom texture binding for a (groom, head) pair when the
+	 * groom pipeline has BakedGroomTexture configured. The baked texture binds at every face LOD
+	 * >= InGroomTextureMinLOD that the build will consume.
+	 *
+	 * Returns false (and leaves OutEntry untouched) if BakedGroomTexture is unset or no face
+	 * LODs satisfy the threshold.
+	 */
+	bool BuildBakedGroomTextureEntry(
+		UTexture* InBakedGroomTexture,
+		FName InPipelineSlotName,
+		int32 InGroomTextureMinLOD,
+		TConstArrayView<int32> InActorFaceLODs,
+		TConstArrayView<int32> InInstancedFaceLODs,
+		FMetaHumanCrowdGroomBakedTextureEntry& OutEntry)
+	{
+		if (!InBakedGroomTexture)
+		{
+			return false;
+		}
+
+		// Collect every face LOD the build will consume, dedup, and filter to LODs >= threshold.
+		TSet<int32> ConsumedFaceLODs;
+		ConsumedFaceLODs.Reserve(InActorFaceLODs.Num() + InInstancedFaceLODs.Num());
+		for (const int32 LOD : InActorFaceLODs)
+		{
+			ConsumedFaceLODs.Add(LOD);
+		}
+		for (const int32 LOD : InInstancedFaceLODs)
+		{
+			ConsumedFaceLODs.Add(LOD);
+		}
+
+		TArray<int32> AppliesAtFaceLODs;
+		for (const int32 FaceLOD : ConsumedFaceLODs)
+		{
+			if (FaceLOD >= InGroomTextureMinLOD)
+			{
+				AppliesAtFaceLODs.Add(FaceLOD);
+			}
+		}
+
+		if (AppliesAtFaceLODs.IsEmpty())
+		{
+			return false;
+		}
+
+		// Stable order eases downstream debugging.
+		AppliesAtFaceLODs.Sort();
+
+		OutEntry.Texture = InBakedGroomTexture;
+		OutEntry.PipelineSlotName = InPipelineSlotName;
+		OutEntry.AppliesAtFaceLODs = MoveTemp(AppliesAtFaceLODs);
+		OutEntry.GroomTextureMinLOD = InGroomTextureMinLOD;
+		return true;
+	}
+
+	/**
 	 * Builds one variant's (actor or instanced) MIC list and per-LOD section->material remap
 	 * for a single (groom, head) pair. Walks the variant's face-LOD list in order; for each
 	 * source groom-LOD that has FGroomMeshInfo content, calls BuildLODMaterials to append a
@@ -1561,6 +1642,45 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 
 	FMetaHumanCrowdGroomBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdGroomBuildOutput>();
 	GroomBuildOutput.GroomAssetName = LoadedAsset->GetName();
+	GroomBuildOutput.PipelineSlotName = GroomBuildInput.PipelineSlotName;
+
+	// Resolve the effective baked-groom configuration. Authoring on the crowd editor pipeline wins.
+	// When BakedGroomTexture is unset or GroomTextureMinLOD is -1, fall back to the matching field
+	// on the source groom's default pipeline (RuntimePipeline->SourceGroomItem).
+	TSoftObjectPtr<UTexture> EffectiveBakedGroomTexture = BakedGroomTexture;
+	int32 EffectiveGroomTextureMinLOD = GroomTextureMinLOD;
+
+	if (RuntimePipeline->SourceGroomItem)
+	{
+		if (const UMetaHumanDefaultGroomPipeline* DefaultGroomPipeline =
+				Cast<UMetaHumanDefaultGroomPipeline>(RuntimePipeline->SourceGroomItem->GetPipeline()))
+		{
+			if (EffectiveBakedGroomTexture.IsNull())
+			{
+				EffectiveBakedGroomTexture = DefaultGroomPipeline->BakedGroomTexture;
+			}
+			if (EffectiveGroomTextureMinLOD < 0)
+			{
+				EffectiveGroomTextureMinLOD = DefaultGroomPipeline->GroomTextureMinLOD;
+			}
+		}
+	}
+	EffectiveGroomTextureMinLOD = FMath::Max(0, EffectiveGroomTextureMinLOD);
+
+	UTexture* LoadedBakedGroomTexture = EffectiveBakedGroomTexture.LoadSynchronous();
+
+	const bool bSourceGroomHasGeometry =
+		!SourceGroom->GetHairGroupsCards().IsEmpty() ||
+		!SourceGroom->GetHairGroupsMeshes().IsEmpty();
+
+	// Bail out if the source groom has nothing to fit
+	if (!bSourceGroomHasGeometry && !LoadedBakedGroomTexture)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Display,
+			"Crowd Groom pipeline: source groom {Groom} has no card or helmet meshes, nor baked textures; skipping all fit targets.",
+			SourceGroom->GetPathName());
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
+	}
 
 	const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
 
@@ -1577,24 +1697,53 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 
 	TArray<FGroomFitJob> GroomFitJobs;
 
-	// Bail out if the source groom has nothing to fit
-	const bool bSourceGroomHasMeshes =
-		!SourceGroom->GetHairGroupsCards().IsEmpty() ||
-		!SourceGroom->GetHairGroupsMeshes().IsEmpty();
-	if (!bSourceGroomHasMeshes)
-	{
-		UE_LOGFMT(LogMetaHumanCrowdEditor, Display,
-			"Crowd Groom pipeline: source groom {Groom} has no card or helmet meshes; skipping all fit targets.",
-			SourceGroom ? SourceGroom->GetPathName() : FString(TEXT("<null>")));
-		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
-	}
-
 	for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget>& FitPair : GroomBuildInput.FitTargets)
 	{
 		if (!FitPair.Value.OptionalCharacter.IsNull() 
 			&& CompatibleHeads.Num() > 0 
 			&& !CompatibleHeads.Contains(FitPair.Value.OptionalCharacter))
 		{
+			continue;
+		}
+
+		// Skip RBF/DDC work as there is no source geometry - only the baked-texture fallback applies.
+		if (!bSourceGroomHasGeometry)
+		{
+			FMetaHumanCrowdGroomBakedTextureEntry BakedEntry;
+			if (BuildBakedGroomTextureEntry(
+					LoadedBakedGroomTexture,
+					GroomBuildInput.PipelineSlotName,
+					EffectiveGroomTextureMinLOD,
+					GroomBuildInput.ActorFaceLODs,
+					GroomBuildInput.InstancedFaceLODs,
+					BakedEntry))
+			{
+				GroomBuildOutput.ItemToBakedGroomTexture.Add(FitPair.Key, MoveTemp(BakedEntry));
+			}
+
+			// Strands-only grooms have no card/helmet geometry, so the normal
+			// GenerateAssemblyParameters call (which queries the groom's own card materials)
+			// is unreachable. Feed it the cards material as a synthetic slot so the
+			// UI-facing property bag gets populated and the user sees colour sliders.
+			if (LoadedCardsMaterial)
+			{
+				const auto FetchSlotName = UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate::CreateLambda(
+					[](int32) { return FName(); });
+				const auto FetchSlotMaterial = UE::MetaHuman::MaterialUtils::FFetchSlotMaterialDelegate::CreateLambda(
+					[LoadedCardsMaterial](int32) -> const UMaterialInterface* { return LoadedCardsMaterial; });
+
+				const TArray<FMetaHumanMaterialParameter> SlotScopedParams = MakeSlotScopedParameters(
+					RuntimePipeline->RuntimeMaterialParameters, GroomBuildInput.PipelineSlotName);
+
+				UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
+					{},
+					SlotScopedParams,
+					/*NumMaterialSlots=*/ 1,
+					FetchSlotName,
+					FetchSlotMaterial,
+					GroomBuiltData.AssemblyParameters);
+			}
+
 			continue;
 		}
 
@@ -1657,9 +1806,24 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 				const TArray<FSkeletalMaterial>& BundleMaterials = GroomBuildOutput.ItemToGroomGeometryMap.Add(FitPair.Key, MoveTemp(GroomBundle)).Materials;
 				GroomBuildOutput.InstancedMaterialOverrides.Add(FitPair.Key, MoveTemp(InstancedOverride));
 
+				FMetaHumanCrowdGroomBakedTextureEntry BakedEntry;
+				if (BuildBakedGroomTextureEntry(
+						LoadedBakedGroomTexture,
+						GroomBuildInput.PipelineSlotName,
+						EffectiveGroomTextureMinLOD,
+						GroomBuildInput.ActorFaceLODs,
+						GroomBuildInput.InstancedFaceLODs,
+						BakedEntry))
+				{
+					GroomBuildOutput.ItemToBakedGroomTexture.Add(FitPair.Key, MoveTemp(BakedEntry));
+				}
+
+				const TArray<FMetaHumanMaterialParameter> SlotScopedParams = MakeSlotScopedParameters(
+					RuntimePipeline->RuntimeMaterialParameters, GroomBuildInput.PipelineSlotName);
+
 				UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
 					{},
-					RuntimePipeline->RuntimeMaterialParameters,
+					SlotScopedParams,
 					BundleMaterials.Num(),
 					UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(BundleMaterials),
 					UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(BundleMaterials),
@@ -1919,9 +2083,24 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 		InstancedOverride.Materials = MoveTemp(InstancedMaterials);
 		InstancedOverride.LODMaterialMaps = MoveTemp(InstancedLODMaterialMaps);
 
+		FMetaHumanCrowdGroomBakedTextureEntry BakedEntry;
+		if (BuildBakedGroomTextureEntry(
+				LoadedBakedGroomTexture,
+				GroomBuildInput.PipelineSlotName,
+				EffectiveGroomTextureMinLOD,
+				GroomBuildInput.ActorFaceLODs,
+				GroomBuildInput.InstancedFaceLODs,
+				BakedEntry))
+		{
+			GroomBuildOutput.ItemToBakedGroomTexture.Add(Job.TargetItemKey, MoveTemp(BakedEntry));
+		}
+
+		const TArray<FMetaHumanMaterialParameter> SlotScopedParams = MakeSlotScopedParameters(
+			RuntimePipeline->RuntimeMaterialParameters, GroomBuildInput.PipelineSlotName);
+
 		UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
 			{},
-			RuntimePipeline->RuntimeMaterialParameters,
+			SlotScopedParams,
 			BundleMaterials.Num(),
 			UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(BundleMaterials),
 			UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(BundleMaterials),

@@ -13,7 +13,35 @@
 class UGroomBindingAsset;
 class UMaterialInterface;
 class USkeletalMesh;
+class UTexture;
 class FObjectPreSaveContext;
+
+/**
+ * Pre-authored baked groom texture for a single (groom, head) pair, plus the wardrobe slot the
+ * groom lives in. The collection pipeline binds this onto the head's face material(s) at the
+ * face LODs listed in AppliesAtFaceLODs.
+ */
+USTRUCT()
+struct FMetaHumanCrowdGroomBakedTextureEntry
+{
+	GENERATED_BODY()
+
+	/** Pre-authored baked groom texture, bound onto the face material's "{WardrobeSlot}AttributeMap" parameter. */
+	UPROPERTY()
+	TObjectPtr<UTexture> Texture;
+
+	/** Pipeline slot the groom lives in (e.g. "Hair", "Beard"); used as a parameter-name prefix. */
+	UPROPERTY()
+	FName PipelineSlotName;
+
+	/** Face-LOD indices at which the baked texture is bound. */
+	UPROPERTY()
+	TArray<int32> AppliesAtFaceLODs;
+
+	/** The effective GroomTextureMinLOD threshold. */
+	UPROPERTY()
+	int32 GroomTextureMinLOD = INT32_MAX;
+};
 
 /**
  * Per-variant material override carried alongside the shared geometry bundle.
@@ -57,9 +85,21 @@ public:
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomMaterialOverride> InstancedMaterialOverrides;
 
+	/**
+	 * Per-(groom, head) baked groom texture entries, populated when the editor groom pipeline
+	 * has BakedGroomTexture set and at least one face LOD has no card/helmet geometry. Consumed
+	 * by the collection pipeline when constructing face MICs.
+	 */
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomBakedTextureEntry> ItemToBakedGroomTexture;
+
 	/** Source groom asset name, used for friendly mesh naming. */
 	UPROPERTY()
 	FString GroomAssetName;
+
+	/** Pipeline slot the groom lives in (e.g. "Hair", "Beard"). */
+	UPROPERTY()
+	FName PipelineSlotName;
 };
 
 USTRUCT()
@@ -102,13 +142,13 @@ class UMetaHumanCrowdGroomPipelineMaterialParameters : public UObject
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(meta = (MaterialParamName = "hairMelanin", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	UPROPERTY(meta = (MaterialParamName = "Melanin", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
 	float Melanin = 0.16f;
 
-	UPROPERTY(meta = (MaterialParamName = "hairRedness", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	UPROPERTY(meta = (MaterialParamName = "Redness", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
 	float Redness = 0.0f;
 
-	UPROPERTY(meta = (MaterialParamName = "HairRoughness", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	UPROPERTY(meta = (MaterialParamName = "Roughness", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
 	float Roughness = 0.25f;
 
 	UPROPERTY(meta = (MaterialParamName = "WhiteAmount", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
@@ -117,7 +157,7 @@ public:
 	UPROPERTY(meta = (MaterialParamName = "LightAmount", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
 	float Lightness = 0.0f;
 
-	UPROPERTY(meta = (MaterialParamName = "HairDye"))
+	UPROPERTY(meta = (MaterialParamName = "DyeColor"))
 	FLinearColor DyeColor = FLinearColor::White;
 };
 

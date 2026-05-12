@@ -10,6 +10,7 @@ class UMetaHumanCharacter;
 class USkeletalMesh;
 class USkeleton;
 class UMaterialInterface;
+class UTexture;
 
 USTRUCT()
 struct FMetaHumanCrowdGroomFitTarget
@@ -37,6 +38,14 @@ public:
 
 	UPROPERTY()
 	TArray<int32> InstancedFaceLODs;
+
+	/**
+	 * Pipeline slot the groom item lives in (e.g. "Hair", "Eyebrows", "Beard", "Mustache").
+	 * Used as a parameter-name prefix when binding the groom's BakedGroomTexture and runtime
+	 * colour parameters to the face material (e.g. "HairAttributeMap", "BeardMelanin").
+	 */
+	UPROPERTY()
+	FName PipelineSlotName;
 };
 
 /**
@@ -135,6 +144,36 @@ public:
 	/** Parameters controlling how groom hair cards are converted to skinned skeletal meshes. */
 	UPROPERTY(EditAnywhere, Category = "Groom")
 	FGroomCardConversionParams CardConversionParams;
+
+	/**
+	 * Pre-authored "baked groom" texture used as a face-material overlay on LODs that have no
+	 * card or helmet geometry. Bound to the face MIC's "{PipelineSlotName}AttributeMap"
+	 * parameter (e.g. "HairAttributeMap" for grooms in the Hair slot). Lets strands-only
+	 * grooms (buzzcut, eyebrows, etc.) still render on the face when the crowd pipeline
+	 * doesn't carry strand renderers.
+	 *
+	 * If unset, falls back to the value from the source groom's UMetaHumanDefaultGroomPipeline
+	 * (the runtime pipeline's SourceGroomItem) when one is configured, so existing groom WIs
+	 * work without per-asset duplication.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Groom")
+	TSoftObjectPtr<UTexture> BakedGroomTexture;
+
+	/**
+	 * First face LOD at which the baked-groom texture is bound to the face material. Cards/helmets
+	 * cover lower LODs (< GroomTextureMinLOD); the baked texture takes over from GroomTextureMinLOD
+	 * upward. Cards/helmets at masked-out LODs render with a transparent material so they don't
+	 * compete with the baked texture.
+	 *
+	 * `-1` (default) falls back to the value from the source groom's UMetaHumanDefaultGroomPipeline
+	 * (the runtime pipeline's SourceGroomItem) when one is configured; otherwise the threshold
+	 * becomes `0` (baked covers every face LOD).
+	 *
+	 * `N` (any non-negative value) reserves face LODs `0..N-1` for cards/helmet rendering and
+	 * switches to the baked texture for face LODs `>= N`.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Groom", meta = (ClampMin = -1))
+	int32 GroomTextureMinLOD = -1;
 
 private:
 	UPROPERTY()
