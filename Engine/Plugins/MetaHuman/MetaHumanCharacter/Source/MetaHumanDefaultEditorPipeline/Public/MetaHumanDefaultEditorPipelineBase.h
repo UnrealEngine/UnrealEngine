@@ -506,7 +506,7 @@ public:
 		TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
 		const FString& TargetFolder) const override;
 
-	virtual bool IsWardrobeItemCompatibleWithSlot(FName InSlotName, TNotNull<const UMetaHumanWardrobeItem*> InWardrobeItem) const override;
+	virtual EMetaHumanWardrobeItemCompatibility TestWardrobeItemCompatibilityWithSlot(FName InSlotName, TNotNull<const UMetaHumanWardrobeItem*> InWardrobeItem) const override;
 
 	virtual void SetValidationContext(TScriptInterface<class IMetaHumanValidationContext> InValidationContext) override;
 

@@ -103,7 +103,7 @@ public:
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
-	TObjectPtr<UMetaHumanWardrobeItem> SourceGroomItem;
+	TObjectPtr<const UMetaHumanWardrobeItem> SourceGroomItem;
 
 	// Key is material slot name
 	UPROPERTY(EditAnywhere, Category = "Pipeline")

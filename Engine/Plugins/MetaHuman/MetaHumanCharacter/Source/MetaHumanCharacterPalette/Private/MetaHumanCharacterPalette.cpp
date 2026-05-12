@@ -126,15 +126,27 @@ bool UMetaHumanCharacterPalette::TryAddItemFromWardrobeItem(FName SlotName, UMet
 		return false;
 	}
 
-	if (!GetPaletteEditorPipeline()
-		|| !GetPaletteEditorPipeline()->IsWardrobeItemCompatibleWithSlot(SlotName, WardrobeItem))
+	if (!GetPaletteEditorPipeline())
 	{
-		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Slot '{SlotName}' doesn't support asset type of Wardrobe Item '{WardrobeItem}'", SlotName.ToString(), WardrobeItem->GetName());
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Can't add items to {Palette}, as no pipeline is set", GetPathName());
 		return false;
 	}
 
-	AddItemFromKnownCompatibleWardrobeItem(SlotName, WardrobeItem, OutNewItemKey);
-	return true;
+	const EMetaHumanWardrobeItemCompatibility Compatibility = GetPaletteEditorPipeline()->TestWardrobeItemCompatibilityWithSlot(SlotName, WardrobeItem);
+
+	switch (Compatibility)
+	{
+	case EMetaHumanWardrobeItemCompatibility::Add:
+		AddItemFromKnownCompatibleWardrobeItem(SlotName, WardrobeItem, OutNewItemKey);
+		return true;
+
+	case EMetaHumanWardrobeItemCompatibility::Import:
+		return TryImportWardrobeItem(SlotName, WardrobeItem, OutNewItemKey);
+
+	default:
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Slot '{SlotName}' doesn't support asset type of Wardrobe Item '{WardrobeItem}'", SlotName.ToString(), WardrobeItem->GetName());
+		return false;
+	}
 }
 
 bool UMetaHumanCharacterPalette::TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey)
@@ -422,5 +434,10 @@ void UMetaHumanCharacterPalette::AddItemFromKnownCompatibleWardrobeItem(FName Sl
 	verify(TryAddItem(NewItem.Get()));
 
 	OutNewItemKey = NewItem->GetItemKey();
+}
+
+bool UMetaHumanCharacterPalette::TryImportWardrobeItem(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
+{
+	return false;
 }
 #endif // WITH_EDITOR

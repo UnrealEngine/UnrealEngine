@@ -280,6 +280,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 protected:
 #if WITH_EDITOR
 	virtual void OnItemsModified() override;
+	virtual bool TryImportWardrobeItem(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey) override;
 #endif // WITH_EDITOR
 
 private:

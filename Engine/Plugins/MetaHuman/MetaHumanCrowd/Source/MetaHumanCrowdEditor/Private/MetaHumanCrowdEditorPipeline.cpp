@@ -22,6 +22,9 @@
 #include "MetaHumanGeometryRemoval.h"
 #include "MetaHumanStructHost.h"
 #include "MetaHumanCrowdAnimationConfig.h"
+#include "MetaHumanCharacterPipelineSpecification.h"
+#include "Item/MetaHumanGroomPipeline.h"
+#include "Item/MetaHumanOutfitPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
@@ -75,6 +78,32 @@ static UAnimSequenceTransformProviderData* CreatePerMeshTransformProvider(
 	LayersProperty->CopyCompleteValue_InContainer(PerMeshProvider, RootProvider);
 
 	return PerMeshProvider;
+}
+
+static bool IsGroomSlot(const UMetaHumanCharacterPipelineSpecification* Spec, FName SlotName)
+{
+	const TOptional<FName> RealSlotName = Spec->ResolveRealSlotName(SlotName);
+	if (!RealSlotName.IsSet())
+	{
+		return false;
+	}
+
+	return RealSlotName == CharacterPipelineSlots::Hair
+		|| RealSlotName == CharacterPipelineSlots::Eyebrows
+		|| RealSlotName == CharacterPipelineSlots::Eyelashes
+		|| RealSlotName == CharacterPipelineSlots::Mustache
+		|| RealSlotName == CharacterPipelineSlots::Beard;
+}
+
+static bool IsOutfitSlot(const UMetaHumanCharacterPipelineSpecification* Spec, FName SlotName)
+{
+	const TOptional<FName> RealSlotName = Spec->ResolveRealSlotName(SlotName);
+	if (!RealSlotName.IsSet())
+	{
+		return false;
+	}
+
+	return RealSlotName == UMetaHumanCrowdPipeline::OutfitsSlotName;
 }
 
 } // namespace UE::MetaHuman::CrowdEditorPipelinePrivate
@@ -1289,6 +1318,75 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	TSharedRef<FMetaHumanCollectionBuiltData> BuildDataShared = MakeShared<FMetaHumanCollectionBuiltData>();
 	*BuildDataShared = MoveTemp(*BuiltData);
 	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, BuildDataShared);
+}
+
+EMetaHumanWardrobeItemCompatibility UMetaHumanCrowdEditorPipeline::TestWardrobeItemCompatibilityWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const
+{
+	// Support the standard groom and outfit pipelines via the import path
+
+	const UMetaHumanItemPipeline* ItemPipeline = WardrobeItem->GetPipeline();
+	if (ItemPipeline)
+	{
+		const UMetaHumanCharacterPipelineSpecification* Spec = GetRuntimeCharacterPipeline()->GetSpecification();
+
+		if (ItemPipeline->IsA<UMetaHumanGroomPipeline>()
+			&& UE::MetaHuman::CrowdEditorPipelinePrivate::IsGroomSlot(Spec, SlotName))
+		{
+			return EMetaHumanWardrobeItemCompatibility::Import;
+		}
+
+		if (ItemPipeline->IsA<UMetaHumanOutfitPipeline>()
+			&& UE::MetaHuman::CrowdEditorPipelinePrivate::IsOutfitSlot(Spec, SlotName))
+		{
+			return EMetaHumanWardrobeItemCompatibility::Import;
+		}
+	}
+
+	return Super::TestWardrobeItemCompatibilityWithSlot(SlotName, WardrobeItem);
+}
+
+bool UMetaHumanCrowdEditorPipeline::TryCreateItemForImport(
+	TNotNull<UMetaHumanCollection*> Collection,
+	FName SlotName,
+	TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem,
+	FMetaHumanCharacterPaletteItem& OutItem)
+{
+	const UMetaHumanItemPipeline* SourcePipeline = SourceWardrobeItem->GetPipeline();
+	if (!SourcePipeline)
+	{
+		return false;
+	}
+
+	const UMetaHumanCharacterPipelineSpecification* Spec = GetRuntimeCharacterPipeline()->GetSpecification();
+
+	UMetaHumanWardrobeItem* NewWardrobeItem = NewObject<UMetaHumanWardrobeItem>(Collection);
+	NewWardrobeItem->PrincipalAsset = SourceWardrobeItem->PrincipalAsset;
+
+	if (SourcePipeline->IsA<UMetaHumanGroomPipeline>()
+		&& UE::MetaHuman::CrowdEditorPipelinePrivate::IsGroomSlot(Spec, SlotName))
+	{
+		UMetaHumanCrowdGroomPipeline* NewPipeline = NewObject<UMetaHumanCrowdGroomPipeline>(NewWardrobeItem);
+		NewPipeline->SetDefaultEditorPipeline();
+		NewPipeline->SourceGroomItem = SourceWardrobeItem;
+		NewWardrobeItem->SetPipeline(NewPipeline);
+	}
+	else if (SourcePipeline->IsA<UMetaHumanOutfitPipeline>()
+		&& UE::MetaHuman::CrowdEditorPipelinePrivate::IsOutfitSlot(Spec, SlotName))
+	{
+		UMetaHumanCrowdOutfitPipeline* NewPipeline = NewObject<UMetaHumanCrowdOutfitPipeline>(NewWardrobeItem);
+		NewPipeline->SetDefaultEditorPipeline();
+		NewPipeline->SourceOutfitItem = SourceWardrobeItem;
+		NewWardrobeItem->SetPipeline(NewPipeline);
+	}
+	else
+	{
+		return false;
+	}
+
+	OutItem.WardrobeItem = NewWardrobeItem;
+	OutItem.SlotName = SlotName;
+
+	return true;
 }
 
 bool UMetaHumanCrowdEditorPipeline::CanBuild() const

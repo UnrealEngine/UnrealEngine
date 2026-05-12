@@ -285,6 +285,15 @@ void UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets(
 	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded);
 }
 
+bool UMetaHumanCollectionEditorPipeline::TryCreateItemForImport(
+	TNotNull<UMetaHumanCollection*> Collection,
+	FName SlotName,
+	TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem,
+	FMetaHumanCharacterPaletteItem& OutItem)
+{
+	return false;
+}
+
 bool UMetaHumanCollectionEditorPipeline::BeginCharacterEditorAssemble(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
 {
 	return true;

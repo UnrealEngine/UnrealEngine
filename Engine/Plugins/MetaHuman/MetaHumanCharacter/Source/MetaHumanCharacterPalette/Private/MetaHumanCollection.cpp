@@ -359,6 +359,45 @@ bool UMetaHumanCollection::TryRemoveItem(const FMetaHumanPaletteItemKey& Existin
 	return true;
 }
 
+bool UMetaHumanCollection::TryImportWardrobeItem(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
+{
+	UMetaHumanCollectionEditorPipeline* EditorPipeline = Pipeline ? Pipeline->GetMutableEditorPipeline() : nullptr;
+	if (!EditorPipeline)
+	{
+		return false;
+	}
+
+	FMetaHumanCharacterPaletteItem NewItem;
+	if (!EditorPipeline->TryCreateItemForImport(this, SlotName, SourceWardrobeItem, NewItem))
+	{
+		return false;
+	}
+
+	if (!NewItem.WardrobeItem)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "TryImportWardrobeItem: TryCreateItemForImport returned an item with no WardrobeItem");
+		return false;
+	}
+
+	if (NewItem.WardrobeItem->IsExternal())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
+			"TryImportWardrobeItem: TryCreateItemForImport returned an external WardrobeItem. Imported items must be internal, i.e. have the Collection as their Outer.");
+		return false;
+	}
+
+	NewItem.Variation = GenerateUniqueVariationName(NewItem.GetItemKey());
+
+	if (!TryAddItem(NewItem))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "TryImportWardrobeItem: Failed to add imported item to Collection");
+		return false;
+	}
+
+	OutNewItemKey = NewItem.GetItemKey();
+	return true;
+}
+
 void UMetaHumanCollection::CopyContentsFrom(TNotNull<const UMetaHumanCollection*> Other)
 {
 	ClearBuiltData();

@@ -32,6 +32,14 @@ public:
 
 	TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
+	EMetaHumanWardrobeItemCompatibility TestWardrobeItemCompatibilityWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const override;
+
+	bool TryCreateItemForImport(
+		TNotNull<UMetaHumanCollection*> Collection,
+		FName SlotName,
+		TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem,
+		FMetaHumanCharacterPaletteItem& OutItem) override;
+
 	/** Face LOD indices for actor meshes. Also used for actor groom binding meshes. */
 	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
 	TArray<int32> ActorFaceLODs = { 2, 3 };
