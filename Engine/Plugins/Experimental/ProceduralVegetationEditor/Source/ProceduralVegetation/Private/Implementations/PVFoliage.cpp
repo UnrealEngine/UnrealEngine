@@ -11,7 +11,7 @@
 #include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
-#include "Helpers/PVFoliageHelper.h"
+#include "Helpers/PVDistributionHelper.h"
 #include "Helpers/PVPhyllotaxyHelper.h"
 
 using namespace PV::DistributionConditionUtils;
@@ -24,9 +24,9 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 	const FHormoneSettings::FScaleSettings& ScaleSettings,
 	const FHormoneSettings::FAxilSettings& AxilSettings,
 	const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
-	const FPVFoliageDistributionVectorSettings& VectorSettings,
+	const FPVDistributionVectorParams& VectorSettings,
 	const int32 RandomSeed,
-	const FPVFoliageDistributionConditions& DistributionConditions)
+	const FPVDistributionConditionParams& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVFoliage::DistributeFoliageWithHormoneBasedSettings);
 
@@ -51,9 +51,9 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 
 	FNormalizedPointCaches NormalizedPointCaches;
 	FBuildOptions BuildOptions;
-	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Scale);
-	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Light);
-	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Health);
+	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
+	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
+	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
 
 	BuildNormalizedPointCaches(
 		OutCollection,
@@ -100,9 +100,9 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 			return FoliageInfos.IsValidIndex(CandidateIndex) && FoliageInfos[CandidateIndex].IsValid();
 		};
 
-	auto GetCandidateValue = [&](int32 CandidateIndex, EFoliageDistributionCondition Condition) -> float
+	auto GetCandidateValue = [&](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
 		{
-			return FoliageInfos[CandidateIndex].Attributes.GetAttributeValue(Condition);
+			return ConditionPicker::GetAttributeValue(FoliageInfos[CandidateIndex].Attributes, Condition);
 		};
 
 
@@ -157,9 +157,9 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 	const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 	const FParametricSettings::FAngleSettings& AngleSettings,
 	const FParametricSettings::FScaleSettings& ScaleSettings,
-	const FPVFoliageDistributionVectorSettings& VectorSettings,
+	const FPVDistributionVectorParams& VectorSettings,
 	const int32 RandomSeed,
-	const FPVFoliageDistributionConditions& DistributionConditions)
+	const FPVDistributionConditionParams& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVFoliage::DistributeFoliageWithParametricSettings);
 
@@ -184,9 +184,9 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 
 	FNormalizedPointCaches NormalizedPointCaches;
 	FBuildOptions BuildOptions;
-	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Scale);
-	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Light);
-	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Health);
+	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
+	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
+	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
 
 	BuildNormalizedPointCaches(
 		OutCollection,
@@ -215,9 +215,9 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 			return FoliageInfos.IsValidIndex(CandidateIndex) && FoliageInfos[CandidateIndex].IsValid();
 		};
 
-	auto GetCandidateValue = [&](int32 CandidateIndex, EFoliageDistributionCondition Condition) -> float
+	auto GetCandidateValue = [&](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
 		{
-			return FoliageInfos[CandidateIndex].Attributes.GetAttributeValue(Condition);
+			return ConditionPicker::GetAttributeValue(FoliageInfos[CandidateIndex].Attributes, Condition);
 		};
 
 	TManagedArrayAccessor<FVector3f> PivotPointsAttribute(OutCollection, PV::AttributeNames::FoliagePivotPoint,

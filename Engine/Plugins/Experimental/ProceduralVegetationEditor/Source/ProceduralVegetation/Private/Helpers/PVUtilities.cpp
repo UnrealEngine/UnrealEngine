@@ -4,7 +4,7 @@
 #include "Helpers/PVAttributesHelper.h"
 #include "ProceduralVegetationModule.h"
 #include "ProceduralVegetationPreset.h"
-#include "Helpers/PVFoliageHelper.h"
+#include "Helpers/PVDistributionHelper.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/StaticMesh.h"

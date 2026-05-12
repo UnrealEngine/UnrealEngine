@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "IShrinkableFacade.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
-#include "ProceduralVegetation/Private/Helpers/PVFoliageHelper.h"
+#include "DataTypes/PVFoliageInfo.h"
  
 namespace PV::Facades
 {

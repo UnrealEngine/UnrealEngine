@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "PVFoliageHelper.h"
+#include "PVDistributionHelper.h"
 #include "PVPhyllotaxyHelper.h"
 #include "Utils/PVAttributes.h"
 #include "Utils/PVFloatRamp.h"
@@ -71,7 +71,7 @@ namespace PV::HormoneDistributionHelper
 		const FHormoneSettings::FScaleSettings& ScaleSettings,
 		const FHormoneSettings::FAxilSettings& AxilSettings,
 		const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
-		const FPVFoliageDistributionVectorSettings& VectorSettings,
+		const FPVDistributionVectorParams& VectorSettings,
 		FRandomStream& RandomStream,
 		TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints);
 }

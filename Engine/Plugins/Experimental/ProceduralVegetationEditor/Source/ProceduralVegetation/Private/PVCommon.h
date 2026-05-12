@@ -18,5 +18,11 @@ namespace PV::Pins
 	const FName GrowerDirectionalInputLabel = TEXT("Directional");
 	
 	const FName FoliageDistributorFoliageInputLabel = TEXT("Foliage");
+
+	const FName DistributionParametricSettingsInputLabel   = TEXT("ParametricSettings");
+	const FName DistributionHormoneBasedSettingsInputLabel = TEXT("HormoneBasedSettings");
+	const FName DistributionVectorSettingsInputLabel       = TEXT("VectorSettings");
+	const FName DistributionConditionSettingsInputLabel    = TEXT("ConditionSettings");
+
 	const FName MeshBuilderPlantProfileInputLabel = TEXT("PlantProfile");
 }
