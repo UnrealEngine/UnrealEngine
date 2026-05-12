@@ -95,6 +95,9 @@ private:
 	/** Handles the shutdown of a tool. */
 	void HandleToolShutdown();
 
+	/** Checks if a tool can be activated after checking the body state. */
+	bool CanActivateToolAfterBodyStateCheck();
+
 	/** Called when the active palette has been changed. */
 	void OnActivePaletteChanged();
 

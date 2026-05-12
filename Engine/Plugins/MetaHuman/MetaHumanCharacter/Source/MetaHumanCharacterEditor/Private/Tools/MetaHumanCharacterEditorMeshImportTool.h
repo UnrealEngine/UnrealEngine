@@ -246,7 +246,6 @@ public:
 	void RemoveAllKeyPoints();
 	void DeleteFaceCurves();
 	bool HasFaceCurves() const;
-	bool IsBodyStateMatchingTargetPosedState(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const;
 	void DeselectAllKeyPoints();
 	void SetViewportClient(const TSharedPtr<FMetaHumanCharacterViewportClient>& InViewportClient);
 	

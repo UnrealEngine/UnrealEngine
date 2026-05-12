@@ -8,11 +8,14 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Features/IModularFeatures.h"
 #include "IDetailsView.h"
+#include "MetaHumanCharacterAnalytics.h"
+#include "MetaHumanCharacterEditorMode.h"
 #include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorToolkitBuilder.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SMetaHumanOverlayWidget.h"
@@ -55,8 +58,6 @@
 #include "UI/Views/SMetaHumanCharacterEditorTextureMaterialOverrideToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorWardrobeToolView.h"
-#include "MetaHumanCharacterAnalytics.h"
-#include "MetaHumanCharacterEditorMode.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -870,6 +871,12 @@ void FMetaHumanCharacterEditorModeToolkit::HandleAutoActivatingTools()
 		return;
 	}
 
+	// If the last active tool in the palette requires a body state check, ensure that we can activate it before trying to execute the command.
+	if (!CanActivateToolAfterBodyStateCheck())
+	{
+		return;
+	}
+
 	const FName PaletteName = ToolkitBuilder->GetActivePaletteName();
 	const TArray<TSharedRef<FButtonArgs>> PaletteActions = ToolkitBuilder->ActivePalette->PaletteActions;
 	if (PaletteActions.IsEmpty())
@@ -961,6 +968,47 @@ void FMetaHumanCharacterEditorModeToolkit::HandleToolShutdown()
 			ToolViewNameToStatusArrayMap.Add(PresetsToolView->GetToolViewNameID(), PresetsToolView->GetAssetViewsStatusArray());
 		}
 	}
+}
+
+bool FMetaHumanCharacterEditorModeToolkit::CanActivateToolAfterBodyStateCheck()
+{
+	if (!ToolkitBuilder.IsValid() || !ToolkitBuilder->ActivePalette.IsValid())
+	{
+		return false;
+	}
+
+	const FName PaletteName = ToolkitBuilder->GetActivePaletteName();
+	const FName LastActiveToolName = ModeNameToLastActiveToolNameMap.Contains(PaletteName) ? ModeNameToLastActiveToolNameMap.FindChecked(PaletteName) : NAME_None;
+
+	// If the user is activating the Custom Mesh tool, check if we need to show a warning about losing unsaved mesh edits, as those won't be transferred to the new tool.
+	if (LastActiveToolName == FMetaHumanCharacterEditorToolCommands::Get().BeginImportFromCustomMeshTool->GetCommandName())
+	{
+		const UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		const UMetaHumanCharacterEditorMode* MHCEdMode = CastChecked<UMetaHumanCharacterEditorMode>(OwningEditorMode);
+		const TObjectPtr<UMetaHumanCharacter> Character = MHCEdMode ? MHCEdMode->GetCharacter() : nullptr;
+		if (!Character || !MetaHumanCharacterSubsystem)
+		{
+			return false;
+		}
+
+		if (!MetaHumanCharacterSubsystem->IsBodyStateMatchingTargetPosedState(Character, Character->LastTargetMeshKey))
+		{
+			EAppReturnType::Type Result =
+				FMessageDialog::Open
+				(
+					EAppMsgType::OkCancel,
+					FText::FromString(TEXT("Warning! We detect that you have done mesh edits outside of From Custom Mesh. If you proceed further, you will loose those mesh edits. Please make sure to save your preset or it will be lost. Proceed?"))
+				);
+
+			if (Result == EAppReturnType::Cancel)
+			{
+				ModeNameToLastActiveToolNameMap.Add(PaletteName, NAME_None);
+				return false;
+			}
+		}
+	}
+
+	return true;
 }
 
 void FMetaHumanCharacterEditorModeToolkit::OnActivePaletteChanged()
