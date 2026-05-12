@@ -8,7 +8,7 @@
 /**
  * Allows the Outfit Asset to be created from the Editor's menus.
  */
-UCLASS(Experimental)
+UCLASS()
 class UChaosOutfitAssetFactory final : public UFactory
 {
 	GENERATED_BODY()

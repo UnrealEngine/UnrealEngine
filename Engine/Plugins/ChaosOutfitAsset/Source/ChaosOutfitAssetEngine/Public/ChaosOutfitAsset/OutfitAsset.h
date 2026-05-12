@@ -15,7 +15,7 @@ namespace UE::Dataflow { struct IContextAssetStoreInterface; }
 /**
  * Outfit asset for character clothing and simulation.
  */
-UCLASS(Experimental, MinimalAPI, HideCategories = Object, BlueprintType, PrioritizeCategories = ("Dataflow"))
+UCLASS(MinimalAPI, HideCategories = Object, BlueprintType, PrioritizeCategories = ("Dataflow"))
 class UChaosOutfitAsset final : public UChaosClothAssetBase
 {
 	GENERATED_BODY()

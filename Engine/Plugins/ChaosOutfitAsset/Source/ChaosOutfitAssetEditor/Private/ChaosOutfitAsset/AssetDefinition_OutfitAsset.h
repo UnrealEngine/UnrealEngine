@@ -5,7 +5,7 @@
 #include "AssetDefinitionDefault.h"
 #include "AssetDefinition_OutfitAsset.generated.h"
 
-UCLASS(Experimental)
+UCLASS()
 class UAssetDefinition_OutfitAsset final : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
