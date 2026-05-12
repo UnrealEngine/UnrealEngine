@@ -753,7 +753,7 @@ bool CompileLocalizationTarget(const FString& LocalizationTargetDirectory, const
 		const int32 NumCultures = AllCultures.Num();
 		ParallelFor (NumCultures, [&bAnySaveFailed, &AllCultures, &LocTextHelper, &LocalizationTargetDirectory, &LocResName](const int32 Index)
 			{
-				if (bAnySaveFailed.load(std::memory_order::relaxed))
+				if (bAnySaveFailed.load(std::memory_order_relaxed))
 				{
 					return;
 				}
@@ -769,19 +769,19 @@ bool CompileLocalizationTarget(const FString& LocalizationTargetDirectory, const
 					if (!LocRes.SaveToFile(LocalizationTargetDirectory / CultureToGenerate / LocResName))
 					{
 						UE_LOGF(LogUGCLocalization, Error, "Failed to save LocRes file for '%ls' (culture '%ls')", *LocTextHelper.GetTargetName(), *CultureToGenerate);
-						bAnySaveFailed.store(true, std::memory_order::relaxed);
+						bAnySaveFailed.store(true, std::memory_order_relaxed);
 						return;
 					}
 				}
 				else
 				{
 					UE_LOGF(LogUGCLocalization, Error, "Failed to generate LocRes file for '%ls' (culture '%ls')", *LocTextHelper.GetTargetName(), *CultureToGenerate);
-					bAnySaveFailed.store(true, std::memory_order::relaxed);
+					bAnySaveFailed.store(true, std::memory_order_relaxed);
 					return;
 				}
 			});
 		
-		if (bAnySaveFailed.load(std::memory_order::relaxed))
+		if (bAnySaveFailed.load(std::memory_order_relaxed))
 		{
 			return false;
 		}
@@ -965,7 +965,7 @@ ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, 
 		ParallelFor(AllCultures.Num(), [&bAnyImportFailed, &AllCultures, &NativeCulture, &OutLocTargetName, &OutLocTextHelper, &LocalizationTargetDirectory, &UGCLocDescriptor](const int32 Index)
 			{	
 				// this is a simple early-out flag so 'relaxed' is sufficient
-				if (bAnyImportFailed.load(std::memory_order::relaxed))
+				if (bAnyImportFailed.load(std::memory_order_relaxed))
 				{
 					return;
 				}
@@ -987,11 +987,11 @@ ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, 
 				if (!ImportPortableObject(LocalizationTargetDirectory, Culture, UGCLocDescriptor.PoFormat, *OutLocTextHelper))
 				{
 					UE_LOGF(LogUGCLocalization, Error, "Failed to load PO file for '%ls' (culture '%ls')", *OutLocTargetName, *Culture);
-					bAnyImportFailed.store(true, std::memory_order::relaxed);
+					bAnyImportFailed.store(true, std::memory_order_relaxed);
 				}
 			});
 		
-		if (bAnyImportFailed.load(std::memory_order::relaxed))
+		if (bAnyImportFailed.load(std::memory_order_relaxed))
 		{
 			return ELoadLocalizationResult::Failed;
 		}
