@@ -5,6 +5,7 @@ using System.Data.Common;
 using System.Data.Odbc;
 using EpicGames.Analytics.Generated;
 using EpicGames.Analytics.PerformanceTrends;
+using HordeServer.Analytics;
 using Microsoft.Extensions.Logging;
 
 namespace HordeServer.PerformanceTrends

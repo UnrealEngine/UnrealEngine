@@ -639,10 +639,9 @@ namespace HordeServer.PerformanceTrends
 		/// </summary>
 		/// <param name="stream">The stream identifier to check authorization for.</param>
 		/// <returns>True if authorized (or stream is null/empty/non-Horde), false if not authorized.</returns>
-		/// <remarks>This is possibly overriden by <see cref="PerformanceTrendsConfig.DisableStreamBasedAuth"/>.</remarks>
+		/// <remarks>This is possibly overridden by StructuredAnalyticsConfig.DisableStreamBasedAuth.</remarks>
 		private bool IsAuthorizedForStream(string? stream)
 		{
-			// Check killswitch config.
 			if (_performanceTrendsConfig.Value.DisableStreamBasedAuth)
 			{
 				return true;
