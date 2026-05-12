@@ -7051,7 +7051,13 @@ FSceneInterface* FRendererModule::AllocateScene(UWorld* World, bool bInRequiresH
 void FRendererModule::RemoveScene(FSceneInterface* Scene)
 {
 	check(IsInGameThread());
+	SceneRemovedEvent.Broadcast(Scene);
 	AllocatedScenes.Remove(Scene);
+}
+
+FSceneRemovedEvent::RegistrationType& FRendererModule::GetSceneRemovedEvent()
+{
+	return SceneRemovedEvent;
 }
 
 void FRendererModule::UpdateStaticDrawLists()

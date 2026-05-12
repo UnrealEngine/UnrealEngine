@@ -638,11 +638,22 @@ bool FSlateRHIRenderer::Initialize()
 
 	CurrentSceneIndex = -1;
 	ActiveScenes.Empty();
+
+	if (!SceneRemovedHandle.IsValid())
+	{
+		SceneRemovedHandle = GetRendererModule().GetSceneRemovedEvent().AddRaw(this, &FSlateRHIRenderer::OnSceneRemoved);
+	}
 	return true;
 }
 
 void FSlateRHIRenderer::Destroy()
 {
+	if (SceneRemovedHandle.IsValid())
+	{
+		GetRendererModule().GetSceneRemovedEvent().Remove(SceneRemovedHandle);
+		SceneRemovedHandle.Reset();
+	}
+
 	ResourceManager->ReleaseResources();
 	SlateFontServices->ReleaseResources();
 
@@ -1940,7 +1951,7 @@ ISlateAtlasProvider* FSlateRHIRenderer::GetTextureAtlasProvider()
 	return nullptr;
 }
 
-int32 FSlateRHIRenderer::RegisterCurrentScene(FSceneInterface* Scene)
+void FSlateRHIRenderer::RegisterCurrentScene_Impl(FSceneInterface* Scene)
 {
 	check(IsInGameThread());
 	if (Scene && Scene->GetWorld())
@@ -1949,7 +1960,7 @@ int32 FSlateRHIRenderer::RegisterCurrentScene(FSceneInterface* Scene)
 
 		if (CurrentSceneIndex == INDEX_NONE)
 		{
-			CurrentSceneIndex = ActiveScenes.Add(Scene);
+				CurrentSceneIndex = ActiveScenes.Add(Scene);
 
 			if (CurrentSceneIndex >= 0)
 			{
@@ -1964,8 +1975,23 @@ int32 FSlateRHIRenderer::RegisterCurrentScene(FSceneInterface* Scene)
 	{
 		CurrentSceneIndex = -1;
 	}
+}
 
-	return CurrentSceneIndex;
+void FSlateRHIRenderer::OnSceneRemoved(FSceneInterface* Scene)
+{
+	check(IsInGameThread());
+	const int32 SceneIdx = ActiveScenes.Find(Scene);
+	if (SceneIdx != INDEX_NONE)
+	{
+		// Instead of removing this individual scene, forget all of them and force widgets to re-register by invalidating everything.  This way we
+		// don't need to rely on the scene destroyer to know (and remember to invalidate) all SViewports that have captured this scene's index, and
+		// don't need to implement hole-filling behavior on scene registration to maintain indices.
+		FSlateApplication::Get().InvalidateAllWidgets(false);
+		ClearScenes();
+		// This is sufficient and safe, as long as we can continue to assume that this function is called by the main engine loop outside of any call
+		// to FSlateApplication::PrivateDrawWindows (i.e. nobody decides to destroy a game instance from SWidget::Paint).  The danger otherwise is
+		// that a persistent widget state or on-the-stack widget rendering routine would use a scene index that we have just destroyed.
+	}
 }
 
 int32 FSlateRHIRenderer::GetCurrentSceneIndex() const
@@ -1975,6 +2001,12 @@ int32 FSlateRHIRenderer::GetCurrentSceneIndex() const
 
 void FSlateRHIRenderer::SetCurrentSceneIndex(int32 InIndex)
 {
+#if DO_CHECK
+	if (!ensureMsgf(InIndex < 0 || ActiveScenes.Num() > InIndex, TEXT("FSlateRHIRenderer::SetCurrentSceneIndex: Invalid index %d (only %d scenes exist)."), InIndex, ActiveScenes.Num()))
+	{
+		return;
+	}
+#endif
 	CurrentSceneIndex = InIndex;
 }
 
@@ -2065,11 +2097,12 @@ FCriticalSection* FSlateRHIRenderer::GetResourceCriticalSection()
 
 void FSlateRHIRenderer::ReleaseAccessedResources(bool bImmediatelyFlush)
 {
-	// We keep track of the Scene objects from SceneViewports on the SlateRenderer. Make sure that this gets refreshed every frame.
-	ClearScenes();
-
 	if (bImmediatelyFlush)
 	{
+		// As explained above, it's only safe to clear the scenes after invalidating all widgets.  We don't need to call invalidate here, though,
+		// because it's also only safe to call ReleaseAccessedResources(true) after invalidating all widgets.
+		ClearScenes();
+
 		// Increment resource version to allow buffers to shrink or cached structures to clean up.
 		ResourceVersion++;
 	}

@@ -212,6 +212,7 @@ struct FScenePrimitiveRenderingContextScopeHelper
 	IScenePrimitiveRenderingContext* ScenePrimitiveRenderingContext;
 };
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FSceneRemovedEvent, FSceneInterface* /*Scene*/);
 
 /**
  * The public interface of the renderer module.
@@ -234,6 +235,12 @@ public:
 	virtual FSceneInterface* AllocateScene(UWorld* World, bool bInRequiresHitProxies, bool bCreateFXSystem, ERHIFeatureLevel::Type InFeatureLevel) = 0;
 	
 	virtual void RemoveScene(FSceneInterface* Scene) = 0;
+
+	/**
+	 * Invoked when the scene is scheduled to be destroyed.  Last chance to safely dereference it from the game thread.  Any code that caches raw
+	 * pointers to FSceneInterface should subscribe to this and null out their references to the removed scenes.
+	 */
+	virtual FSceneRemovedEvent::RegistrationType& GetSceneRemovedEvent() = 0;
 
 #if WITH_STATE_STREAM
 	virtual IStateStreamManager* GetStateStreamManager() = 0;

@@ -41,6 +41,7 @@ public:
 	virtual void CreateAndInitSingleView(FRHICommandListImmediate& RHICmdList, class FSceneViewFamily* ViewFamily, const struct FSceneViewInitOptions* ViewInitOptions) override;
 	virtual FSceneInterface* AllocateScene(UWorld* World, bool bInRequiresHitProxies, bool bCreateFXSystem, ERHIFeatureLevel::Type InFeatureLevel) override;
 	virtual void RemoveScene(FSceneInterface* Scene) override;
+	virtual FSceneRemovedEvent::RegistrationType& GetSceneRemovedEvent() override;
 	virtual void UpdateStaticDrawLists() override;
 	virtual void UpdateStaticDrawListsForMaterials(const TArray<const FMaterial*>& Materials) override;
 	virtual FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel) override;
@@ -171,6 +172,7 @@ private:
 	FOnPostOpaqueRender PostOpaqueRenderDelegate;
 	FOnPostOpaqueRender OverlayRenderDelegate;
 	FOnResolvedSceneColor PostResolvedSceneColorCallbacks;
+	FSceneRemovedEvent SceneRemovedEvent;
 	FDelegateHandle StopRenderingThreadDelegate;
 
 #if WITH_STATE_STREAM

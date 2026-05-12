@@ -470,18 +470,14 @@ SRetainerWidget::EPaintRetainedContentResult SRetainerWidget::PaintRetainedConte
 
 	if (bRenderRequested)
 	{
-		// In order to get material parameter collections to function properly, we need the current world's Scene
-		// properly propagated through to any widgets that depend on that functionality. The SceneViewport and RetainerWidget the 
-		// only location where this information exists in Slate, so we push the current scene onto the current
-		// Slate application so that we can leverage it in later calls.
+		// SRetainerWidget defines a relationship between a UWorld and a Slate hierarchy (VirtualWindow and its children).  Therefore it is
+		// responsible for pushing its world's scene onto the stack, so that any child widgets that use Material Parameter Collection will resolve to
+		// the MPC instance associated with that scene.
+		UE::Slate::FSceneRegistrationScope SceneScope;
 		UWorld* TickWorld = OuterWorld.Get();
 		if (TickWorld && TickWorld->Scene && IsInGameThread())
 		{
-			FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(TickWorld->Scene);
-		}
-		else if (IsInGameThread())
-		{
-			FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(nullptr);
+			SceneScope = FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(TickWorld->Scene);
 		}
 
 		// Update the number of retainers we've drawn this frame.

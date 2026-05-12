@@ -1552,6 +1552,10 @@ int32 SWidget::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, 
 	ensure(IncomingUserIndex <= std::numeric_limits<int8>::max()); // shorten to save memory
 	PersistentState.IncomingUserIndex = (int8)IncomingUserIndex;
 
+	const int32 IncomingSceneIndex = FSlateApplicationBase::Get().GetRenderer()->GetCurrentSceneIndex();
+	ensure(IncomingSceneIndex <= TNumericLimits<int8>::Max());
+	PersistentState.IncomingSceneIndex = static_cast<int8>(IncomingSceneIndex);
+
 	PersistentState.IncomingFlowDirection = GSlateFlowDirection;
 	PersistentState.SetIsProjectContent(IsProjectContent());
 

@@ -2,7 +2,9 @@
 
 #include "FastUpdate/WidgetProxy.h"
 #include "Widgets/SWidget.h"
+#include "Application/SlateApplicationBase.h"
 #include "Rendering/DrawElements.h"
+#include "Rendering/SlateRenderer.h"
 #include "Widgets/SWindow.h"
 #include "FastUpdate/SlateInvalidationWidgetHeap.h"
 #include "FastUpdate/SlateInvalidationWidgetList.h"
@@ -255,6 +257,11 @@ FWidgetProxy::FUpdateResult FWidgetProxy::Repaint(const FPaintArgs& PaintArgs, F
 	const int32 PrevUserIndex = PaintArgs.GetHittestGrid().GetUserIndex();
 
 	PaintArgs.GetHittestGrid().SetUserIndex(MyState.IncomingUserIndex);
+
+	FSlateRenderer* Renderer = FSlateApplicationBase::Get().GetRenderer();
+	const int32 PrevSceneIndex = Renderer->GetCurrentSceneIndex();
+	Renderer->SetCurrentSceneIndex(MyState.IncomingSceneIndex);
+
 	TGuardValue<EFlowDirection> FlowGuard(GSlateFlowDirection, MyState.IncomingFlowDirection);
 	
 	FPaintArgs UpdatedArgs = PaintArgs.WithNewParent(MyState.PaintParent.Pin().Get());
@@ -284,6 +291,7 @@ FWidgetProxy::FUpdateResult FWidgetProxy::Repaint(const FPaintArgs& PaintArgs, F
 	const int32 NewLayerId = WidgetPtr->Paint(UpdatedArgs, MyState.AllottedGeometry, MyState.CullingBounds, OutDrawElements, MyState.LayerId, MyState.WidgetStyle, MyState.bParentEnabled);
 
 	PaintArgs.GetHittestGrid().SetUserIndex(PrevUserIndex);
+	Renderer->SetCurrentSceneIndex(PrevSceneIndex);
 
 	if (bNeedsNewClipState)
 	{

@@ -465,28 +465,27 @@ namespace UE::Private
 {
 	namespace
 	{
-		class FSceneViewportPaintScope final : public Slate::FPaintScope
+		using namespace UE::Slate;
+
+		class FSceneViewportPaintScope final : public FPaintScope
 		{
 		public:
-			explicit FSceneViewportPaintScope(FViewportClient* Client)
-				: PreviousSceneIndex(FSlateApplication::Get().GetRenderer()->GetCurrentSceneIndex())
+			explicit FSceneViewportPaintScope(const FViewportClient* const Client)
+				// FSceneViewport defines a relationship between an FSceneInterface and a portion of the Slate hierarchy (children of the
+				// corresponding SViewport), therefore it is responsible for pushing its scene onto the stack so that any child widgets that use
+				// Material Parameter Collection will resolve to the MPC instance associated with that scene.
+				: SceneScope(MakeSceneRegistration(Client))
 			{
-				// To get material parameter collections to function properly, we need the current world's Scene properly propagated
-				// through to any widgets that depend on that functionality.  The SceneViewport and RetainerWidget are the only
-				// locations where this information exists in Slate, so we push the current scene onto the current Slate application
-				// so that we can leverage it in later calls.  We capture the previous scene index here and restore it in the
-				// returned scope's destructor, so nested viewports don't clobber the outer viewport's index.
-				const UWorld* const World = Client ? Client->GetWorld() : nullptr;
-				FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(World ? World->Scene : nullptr);
-			}
-
-			virtual ~FSceneViewportPaintScope() override
-			{
-				FSlateApplication::Get().GetRenderer()->SetCurrentSceneIndex(PreviousSceneIndex);
 			}
 
 		private:
-			int32 PreviousSceneIndex;
+			static FSceneRegistrationScope MakeSceneRegistration(const FViewportClient* const Client)
+			{
+				const UWorld* const World = Client ? Client->GetWorld() : nullptr;
+				return FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(World ? World->Scene : nullptr);
+			}
+
+			FSceneRegistrationScope SceneScope;
 		};
 	}
 }
