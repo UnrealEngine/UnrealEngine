@@ -2,6 +2,8 @@
 
 #include "SequencerAddKeyOperation.h"
 
+#include "Channels/MovieSceneChannel.h"
+#include "Channels/MovieSceneChannelHandle.h"
 #include "Containers/Array.h"
 #include "HAL/PlatformCrt.h"
 #include "IKeyArea.h"
@@ -207,12 +209,17 @@ bool FAddKeyOperation::ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TVie
 
 bool FAddKeyOperation::ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TSharedPtr<IKeyArea> InKeyArea)
 {
-	// Decoration-owned channels are keyed through the decoration editor.
-	auto [DecorationEditor, Decoration] = ISequencerDecorationEditor::FindDecorationOwner(InKeyArea->GetChannel(), InKeyArea->GetOwningSection());
-	if (DecorationEditor)
+	// Decoration-owned channels are keyed through the decoration editor at Commit time
+	// (the per-Sequencer editor lookup needs the ISequencer that's only available there).
+	if (const FMovieSceneChannelMetaData* MetaData = InKeyArea->GetChannel().GetMetaData())
 	{
-		DecorationKeyOperations.Add({DecorationEditor, Decoration, InKeyArea->GetOwningSection(), InKeyArea->GetChannel()});
-		return true;
+		UObject* OwningObject = MetaData->WeakOwningObject.Get();
+		UMovieSceneSection* OwningSection = InKeyArea->GetOwningSection();
+		if (OwningObject && OwningObject != static_cast<UObject*>(OwningSection))
+		{
+			DecorationKeyOperations.Add({OwningSection, InKeyArea->GetChannel()});
+			return true;
+		}
 	}
 
 	TSharedPtr<ISequencerSection> Section       = InKeyArea->GetSectionInterface();
@@ -236,10 +243,18 @@ void FAddKeyOperation::Commit(FFrameNumber KeyTime, ISequencer& InSequencer, TAr
 		Pair.Key->ProcessKeyOperation(KeyTime, Pair.Value, InSequencer, OutResults);
 	}
 
-	// Process decoration key operations collected during ProcessKeyArea
+	// Process decoration key operations collected during ProcessKeyArea.
 	for (const FDecorationKeyOp& Op : DecorationKeyOperations)
 	{
-		Op.Editor->AddOrUpdateKey(*Op.Decoration, *Op.Section, Op.ChannelHandle, KeyTime, FGuid(), InSequencer);
+		if (!Op.Section)
+		{
+			continue;
+		}
+		auto [DecorationEditor, Decoration] = InSequencer.FindDecorationOwner(Op.ChannelHandle, Op.Section);
+		if (DecorationEditor && Decoration)
+		{
+			DecorationEditor->AddOrUpdateKey(*Decoration, *Op.Section, Op.ChannelHandle, KeyTime, FGuid(), InSequencer);
+		}
 	}
 
 	InSequencer.UpdatePlaybackRange();

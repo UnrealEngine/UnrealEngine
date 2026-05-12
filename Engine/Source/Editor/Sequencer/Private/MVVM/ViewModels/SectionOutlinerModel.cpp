@@ -806,7 +806,8 @@ void FSectionOutlinerModel::RefreshDecorations()
 	}
 
 	FViewModelChildren OutlinerChildren = GetChildList(EViewModelListType::Outliner);
-	DecorationModelStorage->SyncDecorationModels(Section, Track, OutlinerChildren);
+	TSharedPtr<ISequencer> SequencerPtr = SequenceModel->GetSequencer();
+	DecorationModelStorage->SyncDecorationModels(Section, Track, OutlinerChildren, SequencerPtr.Get());
 }
 
 } // namespace Sequencer

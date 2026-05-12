@@ -195,6 +195,7 @@
 #include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 #include "MVVM/ViewModels/OutlinerFilterAreaManager.h"
 #include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
+#include "ISequencerDecorationEditor.h"
 #include "TrackEditors/TimeWarpTrackEditor.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -357,6 +358,7 @@ bool FSequencer::bSelectionLimited = false;
 void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	, const TSharedRef<ISequencerObjectChangeListener>& InObjectChangeListener
 	, const TArray<FOnCreateTrackEditor>& TrackEditorDelegates
+	, const TArray<FOnCreateDecorationEditor>& DecorationEditorDelegates
 	, const TArray<FOnCreateEditorObjectBinding>& EditorObjectBindingDelegates
 	, const TArray<FOnCreateOutlinerColumn>& OutlinerColumnDelegates
 	, const TArray<FOnCreateOutlinerIndicator>& OutlinerIndicatorDelegates)
@@ -616,13 +618,20 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	for( int32 DelegateIndex = 0; DelegateIndex < TrackEditorDelegates.Num(); ++DelegateIndex )
 	{
 		check( TrackEditorDelegates[DelegateIndex].IsBound() );
-		// Tools may exist in other modules, call a delegate that will create one for us 
+		// Tools may exist in other modules, call a delegate that will create one for us
 		TSharedRef<ISequencerTrackEditor> TrackEditor = TrackEditorDelegates[DelegateIndex].Execute( SharedThis( this ) );
 
 		if (TrackEditor->SupportsSequence(InitParams.RootSequence))
 		{
 			TrackEditors.Add( TrackEditor );
 		}
+	}
+
+	// Create per-sequencer decoration editors via the registered factories.
+	for (const FOnCreateDecorationEditor& Factory : DecorationEditorDelegates)
+	{
+		check(Factory.IsBound());
+		DecorationEditors.Add(Factory.Execute(SharedThis(this)));
 	}
 
 	// OutlinerColumns are registered to be provided to SOutlinerView by SSequencer
@@ -1018,6 +1027,39 @@ TSharedPtr<ISequencerTrackEditor> FSequencer::GetTrackEditor(UMovieSceneTrack* I
 	return TrackEditor;
 }
 
+ISequencerDecorationEditor* FSequencer::FindDecorationEditor(UClass* DecorationClass) const
+{
+	if (!DecorationClass)
+	{
+		return nullptr;
+	}
+	for (const TSharedPtr<ISequencerDecorationEditor>& Editor : DecorationEditors)
+	{
+		if (Editor && Editor->GetDecorationClass() == DecorationClass)
+		{
+			return Editor.Get();
+		}
+	}
+	return nullptr;
+}
+
+TTuple<ISequencerDecorationEditor*, UObject*> FSequencer::FindDecorationOwner(
+	const FMovieSceneChannelHandle& ChannelHandle, UMovieSceneSection* Section) const
+{
+	if (const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData())
+	{
+		UObject* OwningObject = MetaData->WeakOwningObject.Get();
+		if (OwningObject && OwningObject != static_cast<UObject*>(Section))
+		{
+			if (ISequencerDecorationEditor* Editor = FindDecorationEditor(OwningObject->GetClass()))
+			{
+				return MakeTuple(Editor, OwningObject);
+			}
+		}
+	}
+	return MakeTuple(nullptr, static_cast<UObject*>(nullptr));
+}
+
 void FSequencer::Tick(float InDeltaTime)
 {
 	using namespace UE::MovieScene;
@@ -1230,6 +1272,15 @@ void FSequencer::Tick(float InDeltaTime)
 	for (int32 EditorIndex = 0; EditorIndex < TrackEditors.Num(); ++EditorIndex)
 	{
 		TrackEditors[EditorIndex]->Tick(InDeltaTime);
+	}
+
+	// Tick the per-sequencer decoration editors.
+	for (const TSharedPtr<ISequencerDecorationEditor>& DecorationEditor : DecorationEditors)
+	{
+		if (DecorationEditor)
+		{
+			DecorationEditor->Tick(InDeltaTime);
+		}
 	}
 
 	if (!IsInSilentMode())

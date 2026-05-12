@@ -101,15 +101,20 @@ void FSectionModelStorageExtension::NotifyDecorationEditors(UMovieSceneSection* 
 		return;
 	}
 
-	TWeakPtr<ISequencer> Sequencer = SequenceModel->GetSequencer();
+	TWeakPtr<ISequencer> WeakSequencer = SequenceModel->GetSequencer();
+	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	if (!SequencerPtr)
+	{
+		return;
+	}
 
 	for (TObjectPtr<UObject> Decoration : InSection->GetDecorations())
 	{
 		if (Decoration)
 		{
-			if (ISequencerDecorationEditor* Editor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass()))
+			if (ISequencerDecorationEditor* Editor = SequencerPtr->FindDecorationEditor(Decoration->GetClass()))
 			{
-				Editor->OnSectionInterfaceCreated(*InSection, *Decoration, Sequencer);
+				Editor->OnSectionInterfaceCreated(*InSection, *Decoration, WeakSequencer);
 			}
 		}
 	}

@@ -9,24 +9,6 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneSignedObject.h"
 
-TTuple<ISequencerDecorationEditor*, UObject*> ISequencerDecorationEditor::FindDecorationOwner(
-	const FMovieSceneChannelHandle& ChannelHandle,
-	UMovieSceneSection* Section)
-{
-	if (const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData())
-	{
-		UObject* OwningObject = MetaData->WeakOwningObject.Get();
-		if (OwningObject && OwningObject != static_cast<UObject*>(Section))
-		{
-			if (ISequencerDecorationEditor* Editor = FindDecorationEditor(OwningObject->GetClass()))
-			{
-				return MakeTuple(Editor, OwningObject);
-			}
-		}
-	}
-	return MakeTuple(nullptr, nullptr);
-}
-
 FKeyHandle ISequencerDecorationEditor::AddOrUpdateKey(
 	UObject& Decoration,
 	UMovieSceneSection& Section,

@@ -18,6 +18,7 @@ class FStructOnScope;
 class FExtensibilityManager;
 class FMenuBuilder;
 class FSequencerCustomizationManager;
+class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class ISequencerEditorObjectBinding;
 class IToolkitHost;
@@ -54,6 +55,9 @@ enum class ESequencerScrubberStyle : uint8
 
 /** A delegate which will create an auto-key handler. */
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<ISequencerTrackEditor>, FOnCreateTrackEditor, TSharedRef<ISequencer>);
+
+/** A delegate which will create a decoration editor for a particular sequencer instance. */
+DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<ISequencerDecorationEditor>, FOnCreateDecorationEditor, TSharedRef<ISequencer>);
 
 /** A delegate which will create an object binding handler. */
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<ISequencerEditorObjectBinding>, FOnCreateEditorObjectBinding, TSharedRef<ISequencer>);
@@ -245,12 +249,27 @@ public:
 	 */
 	virtual FDelegateHandle RegisterTrackEditor(FOnCreateTrackEditor InOnCreateTrackEditor, TArrayView<FAnimatedPropertyKey> AnimatedPropertyTypes = TArrayView<FAnimatedPropertyKey>()) = 0;
 
-	/** 
+	/**
 	 * Unregisters a previously registered delegate for creating a track editor
 	 *
 	 * @param InHandle	Handle to the delegate to unregister
 	 */
 	virtual void UnRegisterTrackEditor(FDelegateHandle InHandle) = 0;
+
+	/**
+	 * Registers a delegate that will create a decoration editor per-Sequencer.
+	 *
+	 * @param InOnCreateDecorationEditor Delegate to register.
+	 * @return A handle to the newly-added delegate.
+	 */
+	virtual FDelegateHandle RegisterDecorationEditor(FOnCreateDecorationEditor InOnCreateDecorationEditor) = 0;
+
+	/**
+	 * Unregisters a previously registered delegate for creating a decoration editor.
+	 *
+	 * @param InHandle Handle to the delegate to unregister.
+	 */
+	virtual void UnRegisterDecorationEditor(FDelegateHandle InHandle) = 0;
 
 	/**
 	 * Registers a delegate that will create a track view model for a given track

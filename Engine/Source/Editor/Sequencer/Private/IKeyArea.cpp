@@ -100,7 +100,7 @@ FKeyHandle IKeyArea::AddOrUpdateKey(FFrameNumber Time, const FGuid& ObjectBindin
 	check(Section != nullptr);
 
 	// Decoration-owned channels route through the decoration editor for keying.
-	auto [DecorationEditor, Decoration] = ISequencerDecorationEditor::FindDecorationOwner(ChannelHandle, Section);
+	auto [DecorationEditor, Decoration] = InSequencer.FindDecorationOwner(ChannelHandle, Section);
 	if (DecorationEditor)
 	{
 		return DecorationEditor->AddOrUpdateKey(*Decoration, *Section, ChannelHandle, Time, ObjectBindingID, InSequencer);
@@ -311,11 +311,14 @@ TSharedRef<SWidget> IKeyArea::CreateKeyEditor(TWeakPtr<ISequencer> Sequencer, co
 		UObject* OwningObject = MetaData->WeakOwningObject.Get();
 		if (OwningObject && OwningObject != OwningSection)
 		{
-			if (ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(OwningObject->GetClass()))
+			if (TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin())
 			{
-				if (TSharedPtr<SWidget> CustomEditor = DecorationEditor->CreateKeyEditor(*OwningObject, *OwningSection, ChannelHandle, Sequencer, ObjectBindingID))
+				if (ISequencerDecorationEditor* DecorationEditor = SequencerPtr->FindDecorationEditor(OwningObject->GetClass()))
 				{
-					return CustomEditor.ToSharedRef();
+					if (TSharedPtr<SWidget> CustomEditor = DecorationEditor->CreateKeyEditor(*OwningObject, *OwningSection, ChannelHandle, Sequencer, ObjectBindingID))
+					{
+						return CustomEditor.ToSharedRef();
+					}
 				}
 			}
 		}

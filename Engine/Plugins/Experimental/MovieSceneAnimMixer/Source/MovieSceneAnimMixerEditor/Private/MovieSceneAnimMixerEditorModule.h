@@ -18,12 +18,6 @@ class FAnimBusSectionMenuProvider;
 class FMaskDecorationMenuProvider;
 class FLayerWeightDecorationMenuProvider;
 
-namespace UE::Sequencer
-{
-	class FRootMotionTargetDecorationEditor;
-	class FRootMotionSettingsDecorationEditor;
-	class FLayerWeightDecorationEditor;
-}
 
 namespace UE::MovieScene
 {
@@ -70,12 +64,12 @@ namespace UE::MovieScene
 		// Bus section menu provider
 		TUniquePtr<FAnimBusSectionMenuProvider> BusSectionMenuProvider;
 
-		// Decoration editors
-		TUniquePtr<UE::Sequencer::FRootMotionTargetDecorationEditor> RootMotionTargetDecorationEditor;
-		TUniquePtr<UE::Sequencer::FRootMotionSettingsDecorationEditor> RootMotionSettingsDecorationEditor;
-		TUniquePtr<Sequencer::FMovieSceneAnimationMaskDecorationEditor> AnimMaskingDecorationEditor;
-		TUniquePtr<UE::Sequencer::FLayerWeightDecorationEditor> LayerWeightDecorationEditor;
-		TUniquePtr<ISequencerDecorationEditor> MirroringDecorationEditor;
+		// Decoration editor factory handles
+		FDelegateHandle RootMotionTargetDecorationEditorHandle;
+		FDelegateHandle RootMotionSettingsDecorationEditorHandle;
+		FDelegateHandle AnimMaskingDecorationEditorHandle;
+		FDelegateHandle LayerWeightDecorationEditorHandle;
+		FDelegateHandle MirroringDecorationEditorHandle;
 
 		// Decoration menu providers
 		TUniquePtr<FMaskDecorationMenuProvider> MaskDecorationMenuProvider;

@@ -44,6 +44,12 @@ static void BuildDecorationContextMenu(
 		return;
 	}
 
+	TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
+	if (!SequencerPtr)
+	{
+		return;
+	}
+
 	for (TObjectPtr<UObject> DecorationObject : Section->GetDecorations())
 	{
 		if (!DecorationObject)
@@ -51,7 +57,7 @@ static void BuildDecorationContextMenu(
 			continue;
 		}
 
-		if (ISequencerDecorationEditor* Editor = ISequencerDecorationEditor::FindDecorationEditor(DecorationObject->GetClass()))
+		if (ISequencerDecorationEditor* Editor = SequencerPtr->FindDecorationEditor(DecorationObject->GetClass()))
 		{
 			Editor->BuildSectionContextMenu(MenuBuilder, *Section, *DecorationObject, ObjectBinding, Sequencer);
 		}

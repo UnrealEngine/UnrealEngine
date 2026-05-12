@@ -19,6 +19,12 @@ namespace UE::Sequencer
 class FRootMotionSettingsDecorationEditor : public ISequencerDecorationEditor
 {
 public:
+	explicit FRootMotionSettingsDecorationEditor(TSharedRef<ISequencer> InSequencer)
+		: WeakSequencer(InSequencer)
+	{}
+
+	virtual ~FRootMotionSettingsDecorationEditor() override;
+
 	virtual UClass* GetDecorationClass() const override;
 	virtual const FSlateBrush* GetIconBrush() const override;
 	virtual FSlateIcon GetMenuIcon() const override;
@@ -48,9 +54,6 @@ public:
 		TWeakPtr<ISequencer> Sequencer,
 		const FGuid& ObjectBindingID,
 		TSharedPtr<UE::Sequencer::FViewModel> ChannelGroupModel) override;
-
-	// Unsubscribe from all tracked bone match channel events. Call during module shutdown.
-	void UnsubscribeAll();
 
 private:
 	void PopulateRootTransformMenu(
@@ -94,7 +97,6 @@ private:
 	struct FTrackedSectionInfo
 	{
 		TWeakObjectPtr<UMovieSceneSection> Section;
-		TWeakPtr<ISequencer> Sequencer;
 	};
 
 	// Find the tracked entry whose decoration's BoneMatchChannel matches the
@@ -102,6 +104,8 @@ private:
 	FTrackedSectionInfo* FindTrackedInfoForChannel(FMovieSceneChannel* Channel, UMovieSceneRootMotionSettingsDecoration*& OutDecoration);
 
 	TMap<TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration>, FTrackedSectionInfo> TrackedDecorations;
+
+	TWeakPtr<ISequencer> WeakSequencer;
 };
 
 } // namespace UE::Sequencer

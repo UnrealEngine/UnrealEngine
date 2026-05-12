@@ -46,8 +46,10 @@ class FUICommandList;
 class IDetailsView;
 class IKeyArea;
 class ISidebarDrawerContent;
+class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class SWidget;
+struct FMovieSceneChannelHandle;
 class UActorFactory;
 class UCameraComponent;
 class UMovieSceneCinematicShotSection;
@@ -749,6 +751,14 @@ public:
 
 	/** Gets a multicast delegate which is executed whenever the global time changes. */
 	virtual FOnGlobalTimeChanged& OnGlobalTimeChanged() = 0;
+
+	/** Find the decoration editor that handles a given decoration class on this sequencer. */
+	virtual ISequencerDecorationEditor* FindDecorationEditor(UClass* DecorationClass) const { return nullptr; }
+
+	/** For a channel handle that may be owned by a decoration on its section, return the decoration editor and the owning decoration. */
+	virtual TTuple<ISequencerDecorationEditor*, UObject*> FindDecorationOwner(
+		const FMovieSceneChannelHandle& ChannelHandle,
+		UMovieSceneSection* Section) const { return MakeTuple(nullptr, static_cast<UObject*>(nullptr)); }
 
 	/** Gets a multicast delegate which is executed whenever the user begins playing the sequence. */
 	virtual FOnPlayEvent& OnPlayEvent() = 0;

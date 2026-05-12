@@ -1079,19 +1079,22 @@ TSharedPtr<SWidget> FChannelGroupOutlinerModel::CreateOutlinerViewForColumn(cons
 
 					if (OwningObject && Section && OwningObject != Section)
 					{
-						if (ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(OwningObject->GetClass()))
+						if (TSharedPtr<ISequencer> SequencerPtr = Editor->GetSequencer())
 						{
-							FGuid ObjectBindingID;
-							if (TViewModelPtr<IObjectBindingExtension> ObjectBinding = FindAncestorOfType<IObjectBindingExtension>())
+							if (ISequencerDecorationEditor* DecorationEditor = SequencerPtr->FindDecorationEditor(OwningObject->GetClass()))
 							{
-								ObjectBindingID = ObjectBinding->GetObjectGuid();
-							}
+								FGuid ObjectBindingID;
+								if (TViewModelPtr<IObjectBindingExtension> ObjectBinding = FindAncestorOfType<IObjectBindingExtension>())
+								{
+									ObjectBindingID = ObjectBinding->GetObjectGuid();
+								}
 
-							if (TSharedPtr<SWidget> CustomWidget = DecorationEditor->CreateKeyFrameWidget(
-								*OwningObject, *Section, KeyArea->GetChannel(), Editor->GetSequencer(), ObjectBindingID,
-								SharedThis(this)))
-							{
-								return CustomWidget;
+								if (TSharedPtr<SWidget> CustomWidget = DecorationEditor->CreateKeyFrameWidget(
+									*OwningObject, *Section, KeyArea->GetChannel(), Editor->GetSequencer(), ObjectBindingID,
+									SharedThis(this)))
+								{
+									return CustomWidget;
+								}
 							}
 						}
 
