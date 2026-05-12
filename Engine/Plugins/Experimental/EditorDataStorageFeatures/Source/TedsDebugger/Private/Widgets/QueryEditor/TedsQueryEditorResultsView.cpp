@@ -32,7 +32,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	SResultsView::~SResultsView()
 	{
 		Model->GetModelChangedDelegate().Remove(ModelChangedDelegateHandle);
-		Model->OnHierarchyChanged().Remove(HierarchyChangedDelegateHandle);
+		Model->OnTableViewerRefreshRequired().Remove(TableViewerRefreshRequiredDelegateHandle);
 
 		if (CountQueryHandle != InvalidQueryHandle)
 		{
@@ -50,7 +50,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		
 		Model = &InModel;
 		ModelChangedDelegateHandle = Model->GetModelChangedDelegate().AddRaw(this, &SResultsView::OnModelChanged);
-		HierarchyChangedDelegateHandle = Model->OnHierarchyChanged().AddRaw(this, &SResultsView::OnHierarchyChanged);
+		TableViewerRefreshRequiredDelegateHandle = Model->OnTableViewerRefreshRequired().AddRaw(this, &SResultsView::OnTableViewerRefreshRequired);
 		
 		UiProvider = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 		checkf(UiProvider, TEXT("Cannot create SResultsView without TEDS UI"));
@@ -195,17 +195,13 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		Invalidate(EInvalidateWidgetReason::Layout);
 	}
 
-	void SResultsView::OnHierarchyChanged()
+	void SResultsView::OnTableViewerRefreshRequired()
 	{
 		if (!Model->HasRelationType())
 		{
 			HierarchyHandle = Model->GetHierarchy();
 		}
-
-		if (ResultsViewMode == ETableViewMode::Tree)
-		{
-			TableViewerSlot->SetContent(CreateTableViewer()); // Regenerate the table viewer widget
-		}
+		TableViewerSlot->SetContent(CreateTableViewer());
 	}
 
 	void SResultsView::CreateRowHandleColumn()
@@ -232,6 +228,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			TableViewer = SNew(STedsTableViewer)
 					.QueryStack(RowQueryStack)
 					.GenericMetaData(DebuggerMetaData)
+					.ShowHiddenRows(Model->GetShowHiddenRows())
 					.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
 						[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)
@@ -265,6 +262,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				SNew(SHierarchyViewer, HierarchyData)
 					.AllNodeProvider(RowQueryStack)
 					.GenericMetaData(DebuggerMetaData)
+					.ShowHiddenRows(Model->GetShowHiddenRows())
 					.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
 						[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)

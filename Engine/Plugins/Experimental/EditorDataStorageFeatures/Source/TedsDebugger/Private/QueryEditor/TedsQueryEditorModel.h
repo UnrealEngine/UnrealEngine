@@ -93,8 +93,11 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		
 		FTedsQueryEditorModel_ModelChanged& GetModelChangedDelegate() { return ModelChangedDelegate; }
 
-		// Separate event for hierarchy changes since those should not refresh the selected operators
-		FTedsQueryEditorModel_ModelChanged& OnHierarchyChanged() { return HierarchyChangedDelegate; }
+		// Fired when the table viewer widget needs to be rebuilt (hierarchy or row visibility settings changed)
+		FTedsQueryEditorModel_ModelChanged& OnTableViewerRefreshRequired() { return TableViewerRefreshRequiredDelegate; }
+
+		void SetShowHiddenRows(bool bInShowHiddenRows);
+		bool GetShowHiddenRows() const;
 		
 		void RegenerateColumnsList();
 
@@ -136,6 +139,8 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		// CurrentHierarchy and CurrentRelationType are mutually exclusive — only one is active at a time.
 		FName CurrentHierarchy;
 		TOptional<RelationTypeHandle> CurrentRelationType;
-		FTedsQueryEditorModel_ModelChanged HierarchyChangedDelegate;
+		FTedsQueryEditorModel_ModelChanged TableViewerRefreshRequiredDelegate;
+
+		bool bShowHiddenRows = false;
 	};
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor
