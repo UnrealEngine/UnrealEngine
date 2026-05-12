@@ -162,6 +162,9 @@ struct FDataDrivenPlatformInfo
 	// the compression format that this platform wants; overrides game unless bForceUseProjectCompressionFormat
 	FString HardwareCompressionFormat;
 
+	/** The ICU data directory name this platform ships (e.g. "icudt64l", "icudt78l"). Empty if unset. */
+	FString ICUDataVersion;
+
 	/** Platform name to be used for cooking (note: DOES NOT include the configuration name, eg "Server", "Client", only the platform name) */
 	FName OverrideCookPlatformName;
 

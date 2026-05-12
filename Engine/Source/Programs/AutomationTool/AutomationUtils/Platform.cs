@@ -775,14 +775,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Returns the ICU data version we use for this platform
-		/// </summary>
-		public virtual string ICUDataVersion
-		{
-			get { return "icudt64l"; }
-		}
-
-		/// <summary>
 		/// Returns true if the platform wants patches to generate a small .pak file containing the difference
 		/// of current data against a shipped pak file.
 		/// </summary>

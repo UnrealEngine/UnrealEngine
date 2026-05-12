@@ -84,14 +84,6 @@ public class Win64Platform : Platform
 
 	public override bool IsSupported { get { return true; } }
 
-	public override string ICUDataVersion
-	{
-		get
-		{
-			return "icudt64l";
-		}
-	}
-
 	public virtual UnrealTargetPlatform? BootstrapExePlatform
 	{
 		get { return null; }

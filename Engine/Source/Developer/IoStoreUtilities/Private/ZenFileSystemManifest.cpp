@@ -316,7 +316,11 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 	if (Generator.IsIncludeEngine())
 	{
 		FString InternationalizationPresetPath = Generator.GetInternationalizationPresetPath();
-		const TCHAR* ICUDataVersion = TEXT("icudt64l"); // TODO: Could this go into datadriven platform info? But it's basically always this.
+		// Source the ICU data folder name from the cook target's DataDrivenPlatformInfo.ini 
+		const FDataDrivenPlatformInfo& TargetDDPI = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(TargetPlatform.IniPlatformName());
+		const FString ICUDataVersion = !TargetDDPI.ICUDataVersion.IsEmpty()
+			? TargetDDPI.ICUDataVersion
+			: FString(TEXT("icudt64l")); // Fallback during the migration period for platforms that have not yet declared ICUDataVersion.
 		Generator.AddFilesFromDirectory(
 			FPaths::Combine(TEXT("/{engine}"),
 				TEXT("Content"), TEXT("Internationalization"), ICUDataVersion),

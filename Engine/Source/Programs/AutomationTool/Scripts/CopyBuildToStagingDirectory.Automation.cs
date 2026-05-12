@@ -1692,8 +1692,10 @@ namespace AutomationScripts
 					// has to be outside of the .pak files since we use to to set the ProjectDir, which is needed to load .pak files!
 					SC.StageFile(StagedFileType.NonUFS, StagedBuildConfigFile, new StagedFileReference($"Engine/Config/{StagedBuildConfigFile.GetFileName()}"));
 
-					// Stage ICU internationalization data from Engine.
-					var ICUDataVersion = SC.StageTargetPlatform.ICUDataVersion;
+					// Stage ICU internationalization data from Engine. The folder name is sourced from the
+					// target platform's DataDrivenPlatformInfo.ini 
+					var DDPI = UnrealBuildTool.DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(SC.StageTargetPlatform.IniPlatformType);
+					var ICUDataVersion = DDPI?.ICUDataVersion ?? "icudt64l";
 					SC.StageFiles(StagedFileType.UFS, DirectoryReference.Combine(SC.LocalRoot, "Engine", "Content", "Internationalization", InternationalizationPreset, ICUDataVersion), StageFilesSearch.AllDirectories, new StagedDirectoryReference(String.Format("Engine/Content/Internationalization/{0}", ICUDataVersion)));
 
 					// Engine ufs (content)
