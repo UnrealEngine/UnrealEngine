@@ -2,6 +2,9 @@
 
 #include "SequencerViewOptionsMenu.h"
 
+#include "CurveEditor.h"
+#include "CurveEditorCommands.h"
+#include "CurveEditor/SequencerCurveEditorApp.h"
 #include "CurveEditor/Views/CurveEditorWidgetOwner.h"
 #include "Filters/Menus/SequencerMenuContext.h"
 #include "Filters/SequencerTrackFilterCommands.h"
@@ -198,9 +201,35 @@ void FSequencerViewOptionsMenu::PopulateFilterOptionsSection(UToolMenu& InMenu)
 void FSequencerViewOptionsMenu::PopulateCurveEditorOrganizeSection(UToolMenu& InMenu)
 {
 	FToolMenuSection& Section = InMenu.FindOrAddSection(TEXT("CurveEditor.OrganizeAndSort"), LOCTEXT("CurveEditor.OrganizeAndSortHeader", "Organize and Sort"));
-	
+
 	Section.AddMenuEntry(FSequencerCommands::Get().ToggleAutoExpandCurveEditorOnSelection);
-	// TODO UE-365214: add sorting and expansion capabilities
+
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const FSequencerCurveEditorApp* const CurveEditorApp = FSequencerCurveEditorApp::Get(*Sequencer);
+	if (!CurveEditorApp)
+	{
+		return;
+	}
+
+	const TSharedPtr<FCurveEditor> CurveEditor = CurveEditorApp->GetCurveEditor();
+	if (!CurveEditor.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FUICommandList> CurveEditorCommandList = CurveEditor->GetCommands();
+	const FCurveEditorCommands& CurveEditorCommands = FCurveEditorCommands::Get();
+
+	Section.AddMenuEntryWithCommandList(CurveEditorCommands.ToggleExpandCollapseNodes, CurveEditorCommandList);
+	Section.AddMenuEntryWithCommandList(CurveEditorCommands.ToggleExpandCollapseNodesAndDescendants, CurveEditorCommandList);
+	Section.AddMenuEntryWithCommandList(CurveEditorCommands.ExpandAllNodes, CurveEditorCommandList);
+	Section.AddMenuEntryWithCommandList(CurveEditorCommands.CollapseAllNodes, CurveEditorCommandList);
+	Section.AddMenuEntryWithCommandList(CurveEditorCommands.SortAllNodes, CurveEditorCommandList);
 }
 
 bool FSequencerViewOptionsMenu::IsIncludePinnedInFilter() const

@@ -357,6 +357,8 @@ private:
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnCurveEditorToggleExpansionState, bool);
+DECLARE_MULTICAST_DELEGATE(FOnCurveEditorExpandAllNodes);
+DECLARE_MULTICAST_DELEGATE(FOnCurveEditorCollapseAllNodes);
 
 /** 
  * Complete implementation of a curve editor tree. Only really defines the hierarchy and selection states for tree items.
@@ -523,9 +525,25 @@ public:
 	 */
 	UE_API void ToggleExpansionState(bool bRecursive);
 
+	/** Expand all nodes in the tree */
+	UE_API void ExpandAllNodes();
+
+	/** Collapse all nodes in the tree */
+	UE_API void CollapseAllNodes();
+
 	FOnCurveEditorToggleExpansionState& GetToggleExpansionState()
-	{ 
+	{
 		return ToggleExpansionStateDelegate;
+	}
+
+	FOnCurveEditorExpandAllNodes& GetOnExpandAllNodes()
+	{
+		return ExpandAllNodesDelegate;
+	}
+
+	FOnCurveEditorCollapseAllNodes& GetOnCollapseAllNodes()
+	{
+		return CollapseAllNodesDelegate;
 	}
 
 	/*
@@ -595,6 +613,10 @@ private:
 
 	/** Delegate for when toggle expansion state is invoked */
 	FOnCurveEditorToggleExpansionState ToggleExpansionStateDelegate;
+
+	/** Delegates for expand/collapse all */
+	FOnCurveEditorExpandAllNodes ExpandAllNodesDelegate;
+	FOnCurveEditorCollapseAllNodes CollapseAllNodesDelegate;
 
 	/** Set of cached expanded items, based on GetTypedHash(FString)*/
 	TSet<int32> CachedExpandedItems;

@@ -258,6 +258,16 @@ void FCurveEditorTree::ToggleExpansionState(bool bRecursive)
 	ToggleExpansionStateDelegate.Broadcast(bRecursive);
 }
 
+void FCurveEditorTree::ExpandAllNodes()
+{
+	ExpandAllNodesDelegate.Broadcast();
+}
+
+void FCurveEditorTree::CollapseAllNodes()
+{
+	CollapseAllNodesDelegate.Broadcast();
+}
+
 ECurveEditorTreeFilterState FCurveEditorTree::PerformFilterPass(TArrayView<const FCurveEditorTreeFilter* const> FilterPtrs, TArrayView<const FCurveEditorTreeItemID> ItemsToFilter, ECurveEditorTreeFilterState InheritedState)
 {
 	ECurveEditorTreeFilterState ReturnedParentState = ECurveEditorTreeFilterState::NoMatch;
