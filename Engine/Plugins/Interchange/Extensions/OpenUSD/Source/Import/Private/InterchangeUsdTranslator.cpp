@@ -118,9 +118,9 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		return true;
-
-#endif	  // USE_USD_SDK
+#else
 		return false;
+#endif	  // USE_USD_SDK
 	}
 
 	void ProcessExtraInformation(UInterchangeBaseNodeContainer& NodeContainer, UE::FUsdStage Stage)
