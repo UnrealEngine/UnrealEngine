@@ -126,8 +126,46 @@ class UPhysicsControlBPLibrary : public UBlueprintFunctionLibrary
 	// Control node.
 	UFUNCTION(BlueprintPure, Category = "Animation|PhysicsControl", meta = (BlueprintThreadSafe))
 	static TArray<FName> GetBodyModifierNamesInSet(
-		UPARAM(DisplayName = "Node") const FRigidBodyWithControlReference& RigidBodyWithControl, 
+		UPARAM(DisplayName = "Node") const FRigidBodyWithControlReference& RigidBodyWithControl,
 		const FName                                                        SetName);
+
+	// Disables collision between two physics bodies at runtime. Works for two bones on the same
+	// skeletal mesh, a skeletal-mesh bone vs. a separate primitive, or two unrelated primitives.
+	//
+	// Notes:
+	// - Both bodies must be in the same physics scene / solver.
+	// - Both bodies must be dynamic or kinematic; static particles are not supported by the
+	//   underlying Chaos ignore-collision manager.
+	// - The effect is transient: it does not survive body re-creation (LOD swap, SetSkeletalMesh,
+	//   SetPhysicsAsset, physics-state teardown). To restore the disable after such an event, call
+	//   the function again.
+	//
+	// Returns true on success; false on validation failure (null component, missing bone,
+	// mismatched solvers, static body, etc.) - a warning is logged in that case.
+	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
+	static bool DisableCollisionBetweenBodies(
+		UPrimitiveComponent* FirstComponent,  const FName FirstBoneName,
+		UPrimitiveComponent* SecondComponent, const FName SecondBoneName);
+
+	// Re-enables collision between two physics bodies that was previously suppressed by
+	// DisableCollisionBetweenBodies. Works for two bones on the same skeletal mesh, a
+	// skeletal-mesh bone vs. a separate primitive, or two unrelated primitives. Calling this for
+	// a pair that is not currently disabled is a no-op.
+	//
+	// Notes:
+	// - Both bodies must be in the same physics scene / solver.
+	// - Both bodies must be dynamic or kinematic; static particles are not supported by the
+	//   underlying Chaos ignore-collision manager.
+	// - Body re-creation (LOD swap, SetSkeletalMesh, SetPhysicsAsset, physics-state teardown)
+	//   already restores default collision, so this call is only needed to undo a still-live
+	//   DisableCollisionBetweenBodies.
+	//
+	// Returns true on success; false on validation failure (null component, missing bone,
+	// mismatched solvers, static body, etc.) - a warning is logged in that case.
+	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
+	static bool EnableCollisionBetweenBodies(
+		UPrimitiveComponent* FirstComponent,  const FName FirstBoneName,
+		UPrimitiveComponent* SecondComponent, const FName SecondBoneName);
 };
 
 #endif
