@@ -1333,9 +1333,13 @@ public:
 	void RequestAutoRigging(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterAutoRiggingRequestParams& InParams = FMetaHumanCharacterAutoRiggingRequestParams());
 
 	/**
-	 * Remove the face rig from InCharacter
+	 * Remove the face rig from InCharacter, reverting the face mesh back to the
+	 * archetype DNA and unregistering any morph targets.
+	 *
+	 * @param InCharacter Character to remove the face rig from. No-op if null.
 	 */
-	void RemoveFaceRig(TNotNull<UMetaHumanCharacter*> InCharacter);
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Auto-Rigging")
+	void RemoveFaceRig(UMetaHumanCharacter* InCharacter);
 
 	/**
 	 * Remove the body rig from InCharacter

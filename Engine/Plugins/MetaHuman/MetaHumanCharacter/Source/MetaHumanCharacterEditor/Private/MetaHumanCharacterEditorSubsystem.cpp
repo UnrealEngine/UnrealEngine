@@ -3011,8 +3011,20 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendFaceRegion(TNotNull<c
 	return CharacterData->FaceState->EvaluateGizmos(CharacterData->FaceState->Evaluate().Vertices);
 }
 
-void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(UMetaHumanCharacter* InCharacter)
 {
+	if (!InCharacter)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RemoveFaceRig called with invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to remove face rig. '{Character}' was not previously opened for edit", InCharacter->GetName());
+		return;
+	}
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	// stop any animation if we have any
