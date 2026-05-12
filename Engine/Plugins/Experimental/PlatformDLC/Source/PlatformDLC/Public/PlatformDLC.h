@@ -25,6 +25,16 @@ public:
 	};
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnDLCNotification, FName, ENotification, bool/*success*/ )
 
+	enum class EState : uint8
+	{
+		NotInstalled,
+		Downloading,
+		Downloaded,
+		Mounting,
+		Mounted,
+		Unmounting,
+		Uninstalling,
+	};
 
 	// initialize the platform DLC
 	virtual void Initialize() = 0;
@@ -39,12 +49,8 @@ public:
 	// query if we have entitlement to download & mount the given DLC
 	virtual bool HasEntitlement( FName DLCName ) const = 0;
 
-	// determines whether the given DLC is mounted
-	virtual bool IsMounted( FName DLCName ) const = 0;
-
-	// determines whether the given DLC is downloaded
-	virtual bool IsDownloaded( FName DLCName ) const = 0;
-
+	// returns the current state of the given DLC
+	virtual EState GetState( FName DLCName ) const = 0;
 
 	// called when there is a notification about DLC, such as mounting completion
 	virtual FOnDLCNotification& OnNotification() = 0;
@@ -121,14 +127,9 @@ public:
 		return false;
 	}
 
-	virtual bool IsMounted( FName DLCName ) const override
+	virtual EState GetState( FName DLCName ) const override
 	{
-		return false;
-	}
-
-	virtual bool IsDownloaded( FName DLCName ) const override
-	{
-		return false;
+		return EState::NotInstalled;
 	}
 
 	virtual FOnDLCNotification& OnNotification() override
@@ -191,6 +192,7 @@ private:
 
 
 UE_API FString LexToString(IPlatformDLC::ENotification Notification);
+UE_API FString LexToString(IPlatformDLC::EState State);
 
 
 

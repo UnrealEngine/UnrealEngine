@@ -1062,18 +1062,27 @@ bool FGDKPlatformDLC::HasEntitlement( FName DLCName ) const
 	return Package.IsValid() && (Package->LicenseState == ELicenseState::Licensed);
 }
 
-bool FGDKPlatformDLC::IsMounted( FName DLCName ) const
+IPlatformDLC::EState FGDKPlatformDLC::GetState( FName DLCName ) const
 {
 	TSharedPtr<const FPackageData> Package = FindDLC(DLCName);
-	return Package.IsValid() && (Package->MountState == EMountState::Mounted);
-}
+	if (Package.IsValid())
+	{
+		if (Package->MountState == EMountState::Mounted)
+		{
+			return EState::Mounted;
+		}
+		else if (Package->DownloadState == EDownloadState::Downloaded)
+		{
+			return EState::Downloaded;
+		}
+		else if (Package->DownloadState == EDownloadState::Downloading)
+		{
+			return EState::Downloading;
+		}
+	}
 
-bool FGDKPlatformDLC::IsDownloaded( FName DLCName ) const
-{
-	TSharedPtr<const FPackageData> Package = FindDLC(DLCName);
-	return Package.IsValid() && Package->DownloadState == EDownloadState::Downloaded;
+	return EState::NotInstalled;
 }
-
 
 bool FGDKPlatformDLC::Mount( FName DLCName )
 {
@@ -1142,7 +1151,7 @@ TArray<FName> FGDKPlatformDLC::GetMountedDLCNames() const
 	TArray<FName> DLCNames;
 	for (const FName& DLCName : GetAllDLCNames())
 	{
-		if (IsMounted(DLCName))
+		if (GetState(DLCName) == EState::Mounted)
 		{
 			DLCNames.Add(DLCName);
 		}

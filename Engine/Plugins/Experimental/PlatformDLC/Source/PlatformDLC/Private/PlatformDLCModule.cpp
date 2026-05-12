@@ -201,7 +201,7 @@ static FAutoConsoleCommand CVarPlatformDLCDir(
 		if( PlatformDLC.IsValid() && Args.Num() > 0)
 		{
 			FName DLCName = FName(Args[0]);
-			if (PlatformDLC->IsMounted(DLCName))
+			if (PlatformDLC->GetState(DLCName) == IPlatformDLC::EState::Mounted)
 			{
 				FString MountPath = PlatformDLC->GetRootDirectory(DLCName);
 				if (!MountPath.IsEmpty())
@@ -246,7 +246,7 @@ static FAutoConsoleCommand CVarPlatformDLCList(
 			UE_LOGF(LogPlatformDLC, Log, "%d DLCs", DLCNames.Num() );
 			for (const FName& DLCName : DLCNames)
 			{
-				UE_LOGF(LogPlatformDLC, Log, "    %-32ls Downloaded: %-5ls Mounted:%-5ls Entitled:%-5ls StoreId:%ls", *DLCName.ToString(), *LexToString(PlatformDLC->IsDownloaded(DLCName)), *LexToString(PlatformDLC->IsMounted(DLCName)), *LexToString(PlatformDLC->HasEntitlement(DLCName)), *PlatformDLC->GetStoreId(DLCName) );
+				UE_LOGF(LogPlatformDLC, Log, "    %-32ls State:%-12ls Entitled:%-5ls StoreId:%ls", *DLCName.ToString(), *LexToString(PlatformDLC->GetState(DLCName)), *LexToString(PlatformDLC->HasEntitlement(DLCName)), *PlatformDLC->GetStoreId(DLCName) );
 			}
 		}
 	})
@@ -254,6 +254,21 @@ static FAutoConsoleCommand CVarPlatformDLCList(
 
 
 
+
+FString LexToString(IPlatformDLC::EState State)
+{
+	switch (State)
+	{
+		case IPlatformDLC::EState::NotInstalled:  return TEXT("NotInstalled");
+		case IPlatformDLC::EState::Downloading:   return TEXT("Downloading");
+		case IPlatformDLC::EState::Downloaded:    return TEXT("Downloaded");
+		case IPlatformDLC::EState::Mounting:      return TEXT("Mounting");
+		case IPlatformDLC::EState::Mounted:       return TEXT("Mounted");
+		case IPlatformDLC::EState::Unmounting:    return TEXT("Unmounting");
+		case IPlatformDLC::EState::Uninstalling:  return TEXT("Uninstalling");
+		default:                                  return TEXT("Invalid");
+	}
+}
 
 FString LexToString(IPlatformDLC::ENotification Notification)
 {

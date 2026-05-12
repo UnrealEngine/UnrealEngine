@@ -32,8 +32,7 @@ public:
 	virtual bool IsInitialized() const override;
 
 	virtual bool HasEntitlement( FName DLCName ) const override;
-	virtual bool IsMounted( FName DLCName ) const override;
-	virtual bool IsDownloaded( FName DLCName ) const override;
+	virtual EState GetState( FName DLCName ) const override;
 
 	virtual bool Mount( FName DLCName ) override;
 	virtual bool Unmount( FName DLCName ) override;

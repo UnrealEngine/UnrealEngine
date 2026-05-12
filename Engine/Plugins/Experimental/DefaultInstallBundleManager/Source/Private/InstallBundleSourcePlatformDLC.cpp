@@ -293,7 +293,8 @@ bool FInstallBundleSourcePlatformDLC::QueryPersistentBundleInfo(FInstallBundleSo
 		SourceBundleInfo.FullInstallSize = TotalDownloadSize;
 	}
 
-	SourceBundleInfo.BundleContentState = PlatformDLC->IsMounted(BundleInfo->DLCName) ? EInstallBundleInstallState::UpToDate : EInstallBundleInstallState::NotInstalled;
+	const bool bIsMounted = PlatformDLC->GetState(BundleInfo->DLCName) == IPlatformDLC::EState::Mounted;
+	SourceBundleInfo.BundleContentState = bIsMounted ? EInstallBundleInstallState::UpToDate : EInstallBundleInstallState::NotInstalled;
 
 	return true;
 }
@@ -314,7 +315,8 @@ void FInstallBundleSourcePlatformDLC::GetContentState(TArrayView<const FName> Bu
 		if (BundleInfo != nullptr)
 		{
 			FInstallBundleContentState& IndividualBundleState = State.IndividualBundleStates.Add(BundleName);
-			if (PlatformDLC->IsMounted(BundleInfo->DLCName))
+			const bool bIsMounted = PlatformDLC->GetState(BundleInfo->DLCName) == IPlatformDLC::EState::Mounted;
+			if (bIsMounted)
 			{
 				IndividualBundleState.State = EInstallBundleInstallState::UpToDate;
 				IndividualBundleState.Version.Add(GetSourceType(), InstallBundleUtil::GetAppVersion());
@@ -388,7 +390,7 @@ void FInstallBundleSourcePlatformDLC::RequestUpdateContent(FRequestUpdateContent
 		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s install already in progress (DLC: %s)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 		bFailed = true;
 	}
-	else if (PlatformDLC->IsMounted(BundleInfo->DLCName))
+	else if (PlatformDLC->GetState(BundleInfo->DLCName) == IPlatformDLC::EState::Mounted)
 	{
 		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Bundle request %s finished. (DLC %s already installed)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString() );
 
@@ -461,12 +463,12 @@ void FInstallBundleSourcePlatformDLC::RequestReleaseContent(FRequestReleaseConte
 		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s removal already in progress (DLC: %s)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 		bFailed = true;
 	}
-	else if ( !bUninstallRequested && !PlatformDLC->IsMounted(BundleInfo->DLCName))
+	else if ( !bUninstallRequested && PlatformDLC->GetState(BundleInfo->DLCName) != IPlatformDLC::EState::Mounted)
 	{
 		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s is already released (DLC: %s is not mounted)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 		bFailed = true;
 	}
-	else if (bUninstallRequested && !PlatformDLC->IsDownloaded(BundleInfo->DLCName))
+	else if (bUninstallRequested && PlatformDLC->GetState(BundleInfo->DLCName) == IPlatformDLC::EState::NotInstalled)
 	{
 		LOG_SOURCE_DLC_OVERRIDE(Context.LogVerbosityOverride, Error, TEXT("Bundle %s is already released (DLC: %s is not installed)"), *Context.BundleName.ToString(), *BundleInfo->DLCName.ToString());
 
@@ -476,7 +478,7 @@ void FInstallBundleSourcePlatformDLC::RequestReleaseContent(FRequestReleaseConte
 		ResultInfo.bContentWasRemoved = true;
 		Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 	}
-	else if (PlatformDLC->IsMounted(BundleInfo->DLCName))
+	else if (PlatformDLC->GetState(BundleInfo->DLCName) == IPlatformDLC::EState::Mounted)
 	{
 		bool bIsUnmounting = PlatformDLC->Unmount(BundleInfo->DLCName);
 		if (bIsUnmounting)
@@ -684,7 +686,7 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 				FInstallBundleSourceReleaseContentResultInfo ResultInfo;
 				ResultInfo.BundleName = Request->BundleName;
 				ResultInfo.Result = EInstallBundleReleaseResult::OK; // the request itself succeeded. bContentWasRemoved contains the actual state
-				ResultInfo.bContentWasRemoved = PlatformDLC->IsDownloaded(DLCName);
+				ResultInfo.bContentWasRemoved = (PlatformDLC->GetState(DLCName) != IPlatformDLC::EState::NotInstalled);
 				
 				Request->CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 				Request->bInProgress = false;
@@ -706,7 +708,7 @@ TArray<FString> FInstallBundleSourcePlatformDLC::GetContentPathsForDLC( FName DL
 		}
 
 		// once the DLC is mounted we can find out the content paths
-		if (PlatformDLC->IsMounted(DLCName))
+		if (PlatformDLC->GetState(DLCName) == IPlatformDLC::EState::Mounted)
 		{
 			FString DLCRoot = PlatformDLC->GetRootDirectory(DLCName);
 			if (!DLCRoot.IsEmpty())
