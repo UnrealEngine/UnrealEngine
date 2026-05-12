@@ -259,6 +259,16 @@ void SMetaHumanCharacterEditorViewport::BindCommands()
 	FVirtualShadowMapVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
 }
 
+void SMetaHumanCharacterEditorViewport::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(SceneCaptureComponent);
+}
+
+FString SMetaHumanCharacterEditorViewport::GetReferencerName() const
+{
+	return TEXT("SMetaHumanCharacterEditorViewport");
+}
+
 void SMetaHumanCharacterEditorViewport::InitializeSceneCaptureComponent()
 {
 	if (SceneCaptureComponent)
