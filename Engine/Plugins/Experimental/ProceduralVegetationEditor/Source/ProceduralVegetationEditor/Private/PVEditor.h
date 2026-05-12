@@ -95,6 +95,7 @@ private:
 
 private:
 	static const FName CollectionSpreadSheetTabId;
+	static const FName PreviewSceneSettingsTabId;
 
 	TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource;
 

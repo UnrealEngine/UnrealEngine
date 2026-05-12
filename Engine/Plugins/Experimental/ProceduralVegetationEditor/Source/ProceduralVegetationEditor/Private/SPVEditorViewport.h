@@ -90,6 +90,11 @@ public:
 	void AddInstancedFoliageComponent(TObjectPtr<UMeshComponent> Component);
 	void SetSkeletonVisualizerComponent(TObjectPtr<UPVSkeletonVisualizerComponent> InSkeletonVisualizerComponent);
 
+	TSharedRef<FAdvancedPreviewScene> GetAdvancedPreviewSceneRef() const
+	{
+		return AdvancedPreviewScene.ToSharedRef();
+	}
+
 protected:
 	//~ Begin SEditorViewport Interface
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
