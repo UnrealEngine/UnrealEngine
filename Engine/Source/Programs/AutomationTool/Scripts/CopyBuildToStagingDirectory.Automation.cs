@@ -4707,6 +4707,12 @@ namespace AutomationScripts
 					}
 				}
 
+				bool bDeduplicateChunks = false;
+				if (PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bDeduplicateChunks", out bDeduplicateChunks) && bDeduplicateChunks)
+				{
+					AdditionalArgs += " -DeduplicateChunks";
+				}
+
 				bool bUsePatchInPlaceLayout = false;
 				if (PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bUsePatchInPlaceLayout", out bUsePatchInPlaceLayout) && bUsePatchInPlaceLayout)
 				{

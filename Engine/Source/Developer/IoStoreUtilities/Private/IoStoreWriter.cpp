@@ -108,6 +108,15 @@ struct FIoStoreWriteQueueEntry
 	bool bLoadingFromReferenceDb = false;
 };
 
+struct FIoStoreDeferredDuplicate
+{
+	FIoChunkId ChunkId;
+	FIoChunkId DuplicateOfChunkId;
+	FString FileName;
+	bool bIsMemoryMapped = false;
+	bool bForceUncompressed = false;
+};
+
 class FIoStoreWriteQueue
 {
 public:
@@ -690,18 +699,16 @@ public:
 
 	int32 AddChunkEntry(const FIoChunkId& ChunkId, const FIoOffsetAndLength& OffsetLength, const FIoStoreTocEntryMeta& Meta)
 	{
-		int32& Index = ChunkIdToIndex.FindOrAdd(ChunkId);
-
-		if (!Index)
+		if (ChunkIdToIndex.Find(ChunkId))
 		{
-			Index = Toc.ChunkIds.Add(ChunkId);
-			Toc.ChunkOffsetLengths.Add(OffsetLength);
-			Toc.ChunkMetas.Add(Meta);
-
-			return Index;
+			return INDEX_NONE;
 		}
 
-		return INDEX_NONE;
+		const int32 NewIndex = Toc.ChunkIds.Add(ChunkId);
+		Toc.ChunkOffsetLengths.Add(OffsetLength);
+		Toc.ChunkMetas.Add(Meta);
+		ChunkIdToIndex.Add(ChunkId, NewIndex);
+		return NewIndex;
 	}
 
 	FIoStoreTocCompressedBlockEntry& AddCompressionBlockEntry()
@@ -752,6 +759,16 @@ public:
 	const int32* GetTocEntryIndex(const FIoChunkId& ChunkId) const
 	{
 		return ChunkIdToIndex.Find(ChunkId);
+	}
+
+	void RebuildChunkIdToIndex()
+	{
+		ChunkIdToIndex.Reset();
+		ChunkIdToIndex.Reserve(Toc.ChunkIds.Num());
+		for (int32 Index = 0; Index < Toc.ChunkIds.Num(); ++Index)
+		{
+			ChunkIdToIndex.Add(Toc.ChunkIds[Index], Index);
+		}
 	}
 
 	void GetFileNamesToIndex(TArray<FStringView>& OutFileNames) const
@@ -2259,6 +2276,29 @@ public:
 		check(!bHasFlushed);
 		checkf(ChunkId.IsValid(), TEXT("ChunkId is not valid!"));
 
+		// Skip the entire compress/encrypt/write pipeline for known duplicates.
+		// ResolveDeferredDuplicates will emit TOC entries that point to existing compression blocks.
+		if (WriteOptions.DuplicateOf.IsValid())
+		{
+			ensureMsgf(WriterContext->GetSettings().bDeduplicateChunks,
+				TEXT("Append received DuplicateOf=%ls for chunk %ls but bDeduplicateChunks is disabled on this writer"),
+				*LexToString(WriteOptions.DuplicateOf), *LexToString(ChunkId));
+
+			WriterContext->TotalChunksCount.IncrementExchange();
+			WriterContext->HashedChunksCount.IncrementExchange();
+			FIoStoreDeferredDuplicate& Dup = DeferredDuplicates.AddDefaulted_GetRef();
+			Dup.ChunkId = ChunkId;
+			Dup.DuplicateOfChunkId = WriteOptions.DuplicateOf;
+			Dup.FileName = WriteOptions.FileName;
+			Dup.bIsMemoryMapped = WriteOptions.bIsMemoryMapped;
+			Dup.bForceUncompressed = WriteOptions.bForceUncompressed;
+			if (Request)
+			{
+				delete Request;
+			}
+			return;
+		}
+
 		const FIoStoreWriterSettings& WriterSettings = WriterContext->GetSettings();
 
 		WriterContext->TotalChunksCount.IncrementExchange();
@@ -2692,6 +2732,8 @@ public:
 
 		SourceToc = MoveTemp(TargetToc);
 
+		TocBuilder.RebuildChunkIdToIndex();
+
 		// recreate file handles
 		for (int32 i = 0; i < TargetPartitionNum; ++i)
 		{
@@ -2728,6 +2770,94 @@ public:
 		CurrentPartitionIndex = TargetPartitionNum - 1;
 	}
 
+	void ResolveDeferredDuplicates()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ResolveDeferredDuplicates);
+
+		const FIoStoreTocResource& TocResource = TocBuilder.GetTocResource();
+		const FIoStoreWriterSettings& WriterSettings = WriterContext->GetSettings();
+
+		for (FIoStoreDeferredDuplicate& Dup : DeferredDuplicates)
+		{
+			const int32* CanonicalIndex = TocBuilder.GetTocEntryIndex(Dup.DuplicateOfChunkId);
+			if (!CanonicalIndex || *CanonicalIndex == INDEX_NONE)
+			{
+				// fail the build if this happens, the container is invalid as current chunkid doesn't have data anymore
+				UE_LOGF(LogIoStore, Error, "Deduplication: canonical chunk %ls not found in container %ls for duplicate %ls, leaving duplicate out of the TOC",
+					*LexToString(Dup.DuplicateOfChunkId),
+					*FPaths::GetBaseFilename(TocFilePath),
+					*LexToString(Dup.ChunkId));
+				continue;
+			}
+
+			checkf(TocResource.ChunkIds[*CanonicalIndex] == Dup.DuplicateOfChunkId,
+				TEXT("Deduplication: stale TocBuilder index - Toc.ChunkIds[%d]=%ls but expected %ls"),
+				*CanonicalIndex, *LexToString(TocResource.ChunkIds[*CanonicalIndex]), *LexToString(Dup.DuplicateOfChunkId));
+
+			const FIoOffsetAndLength CanonicalOffsetLength = TocResource.ChunkOffsetLengths[*CanonicalIndex];
+			const FIoStoreTocEntryMeta CanonicalMeta = TocResource.ChunkMetas[*CanonicalIndex];
+
+			// calculate savings
+			if (WriterSettings.CompressionBlockSize > 0)
+			{
+				const uint64 CanonicalOffset = CanonicalOffsetLength.GetOffset();
+				const uint64 CanonicalSize = CanonicalOffsetLength.GetLength();
+				const uint64 CompressionBlockSize = WriterSettings.CompressionBlockSize;
+				const int32 FirstBlockIndex = int32(CanonicalOffset / CompressionBlockSize);
+				const int32 LastBlockIndex = int32((Align(CanonicalOffset + CanonicalSize, CompressionBlockSize) - 1) / CompressionBlockSize);
+				uint64 CanonicalDiskSize = 0;
+				for (int32 BlockIdx = FirstBlockIndex; BlockIdx <= LastBlockIndex; ++BlockIdx)
+				{
+					CanonicalDiskSize += TocResource.CompressionBlocks[BlockIdx].GetCompressedSize();
+				}
+				Result.DeduplicatedSavedBytes += CanonicalDiskSize;
+			}
+
+			// a mmap'ed duplicate must always point to a mmap'ed canonical
+			if (Dup.bIsMemoryMapped && WriterSettings.MemoryMappingAlignment > 0)
+			{
+				checkf((CanonicalOffsetLength.GetOffset() % WriterSettings.MemoryMappingAlignment) == 0,
+					TEXT("Deduplication: mmap duplicate %ls points at non-mmap-aligned canonical %ls (offset %llu not aligned to %llu)"),
+					*LexToString(Dup.ChunkId), *LexToString(Dup.DuplicateOfChunkId),
+					CanonicalOffsetLength.GetOffset(), WriterSettings.MemoryMappingAlignment);
+			}
+
+			// a uncompressed duplicate must always point to a uncompressed canonical
+			if (Dup.bForceUncompressed && WriterSettings.CompressionBlockSize > 0)
+			{
+				const uint64 CanonicalOffset = CanonicalOffsetLength.GetOffset();
+				const uint64 CanonicalSize = CanonicalOffsetLength.GetLength();
+				const uint64 CompressionBlockSize = WriterSettings.CompressionBlockSize;
+				const int32 FirstBlockIndex = int32(CanonicalOffset / CompressionBlockSize);
+				const int32 LastBlockIndex = int32((Align(CanonicalOffset + CanonicalSize, CompressionBlockSize) - 1) / CompressionBlockSize);
+				for (int32 BlockIdx = FirstBlockIndex; BlockIdx <= LastBlockIndex; ++BlockIdx)
+				{
+					const FIoStoreTocCompressedBlockEntry& Block = TocResource.CompressionBlocks[BlockIdx];
+					checkf(Block.GetCompressionMethodIndex() == 0,
+						TEXT("Deduplication: bForceUncompressed duplicate %ls points at compressed canonical %ls (block %d compression method index %u)"),
+						*LexToString(Dup.ChunkId), *LexToString(Dup.DuplicateOfChunkId),
+						BlockIdx, Block.GetCompressionMethodIndex());
+				}
+			}
+
+			const int32 NewIndex = TocBuilder.AddChunkEntry(Dup.ChunkId, CanonicalOffsetLength, CanonicalMeta);
+			if (NewIndex == INDEX_NONE)
+			{
+				UE_LOGF(LogIoStore, Warning, "Deduplication: duplicated chunk %ls already exist in container %ls, leaving duplicate out of the TOC",
+					*LexToString(Dup.ChunkId),
+					*FPaths::GetBaseFilename(TocFilePath));
+				continue;
+			}
+
+			if (ContainerSettings.IsIndexed() && Dup.FileName.Len() > 0)
+			{
+				TocBuilder.AddToFileIndex(Dup.ChunkId, MoveTemp(Dup.FileName));
+			}
+		}
+
+		DeferredDuplicates.Empty();
+	}
+
 	void Finalize()
 	{
 		check(bHasFlushed);
@@ -2737,6 +2867,11 @@ public:
 		if (WriterSettings.bUsePatchInPlaceLayout)
 		{
 			DoPatchInPlaceLayout();
+		}
+
+		if (WriterSettings.bDeduplicateChunks)
+		{
+			ResolveDeferredDuplicates();
 		}
 
 		UncompressedContainerSize = TotalEntryUncompressedSize + TotalPaddingSize;
@@ -3641,6 +3776,7 @@ private:
 	TArray<uint8>				PaddingBuffer;
 	TArray<FPartition>			Partitions;
 	TArray<FIoStoreWriteQueueEntry*> Entries;
+	TArray<FIoStoreDeferredDuplicate> DeferredDuplicates;
 	TArray<FLayoutEntry*>		LayoutEntries;
 	FLayoutEntry*				LayoutEntriesHead = nullptr;
 	FLayoutEntry*				LayoutEntriesTail = nullptr;
@@ -3758,10 +3894,10 @@ void FIoStoreWriterContextImpl::FinalizeWrites()
 		}
 	}
 
-	UE_LOGF(LogIoStore, Display, "Finalize took %.1f seconds for %d writers to write %ls bytes, %ls bytes per second", 
-		FinalizeEnd - FinalizeStart, 
-		IoStoreWriters.Num(), 
-		*FText::AsNumber(TotalTocSize).ToString(), 
+	UE_LOGF(LogIoStore, Display, "Finalize took %.1f seconds for %d writers to write %ls bytes, %ls bytes per second",
+		FinalizeEnd - FinalizeStart,
+		IoStoreWriters.Num(),
+		*FText::AsNumber(TotalTocSize).ToString(),
 		*FText::AsNumber((int64)((double)TotalTocSize / FMath::Max(.0001f, FinalizeEnd - FinalizeStart))).ToString()
 		);
 }

@@ -37,6 +37,7 @@ struct FIoStoreWriterSettings
 	bool bCompressionEnableDDC = false;
 	bool bValidateChunkHashes = false;
 	bool bUsePatchInPlaceLayout = false;
+	bool bDeduplicateChunks = false;
 };
 
 struct FIoStoreWriterResult
@@ -59,6 +60,7 @@ struct FIoStoreWriterResult
 	uint64 AddedChunksSize = 0;
 	uint64 ModifiedChunksCount = 0;
 	uint64 ModifiedChunksSize = 0;
+	uint64 DeduplicatedSavedBytes = 0;
 	FName CompressionMethod = NAME_None;
 	EIoContainerFlags ContainerFlags = EIoContainerFlags::None;
 };
@@ -67,6 +69,8 @@ struct FIoWriteOptions
 {
 	FString FileName;
 	const TCHAR* DebugName = nullptr;
+	// If valid, this chunk is byte-identical to specified chunk.
+	FIoChunkId DuplicateOf = {};
 	bool bForceUncompressed = false;
 	bool bIsMemoryMapped = false;
 };
