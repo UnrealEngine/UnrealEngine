@@ -410,23 +410,25 @@ void FToolableTimelineMenu::AddMarksSection(UToolMenu* const InMenu)
 		));
 
 	Section.AddMenuEntry(TEXT("DeleteMark"),
-		LOCTEXT("DeleteMark", "Delete Mark"),
+		LOCTEXT("DeleteSelectedMarks", "Delete Selected Marks"),
 		FText(),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateLambda([WeakTimeline, MarkedIndex]
+			FExecuteAction::CreateLambda([WeakTimeline]
 			{
 				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
 				{
-					Timeline->GetTimeSliderController()->DeleteMarkAtIndex(MarkedIndex);
+					Timeline->GetTimeSliderController()->DeleteSelectedMarks();
 				}
 			}),
-			FCanExecuteAction::CreateLambda([WeakTimeline, MarkedIndex]
+			FCanExecuteAction::CreateLambda([WeakTimeline]
 			{
 				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
 				{
-					return !Timeline->GetTimeSliderController()->GetTimeSliderArgs().AreMarkedFramesLocked.Get()
-						&& MarkedIndex != INDEX_NONE;
+					const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(Timeline->GetSequencer());
+					return Sequencer.IsValid()
+						&& !Timeline->GetTimeSliderController()->GetTimeSliderArgs().AreMarkedFramesLocked.Get()
+						&& Sequencer->GetSelection().MarkedFrames.Num() > 0;
 				}
 				return false;
 			})

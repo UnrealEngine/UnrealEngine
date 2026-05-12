@@ -399,11 +399,6 @@ protected:
 	 */
 	void AddMarkedFrame(FFrameNumber FrameNumber);
 
-	/**
-	 * @param InMarkIndex The marked frame index to delete
-     */
-	void DeleteMarkedFrame(int32 InMarkIndex);
-
 	void DeleteAllMarkedFrames();
 
 public:

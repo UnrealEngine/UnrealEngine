@@ -712,7 +712,6 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 		.GlobalMarkedFrames(this, &FSequencer::GetGlobalMarkedFrames)
 		.OnSetMarkedFrame(this, &FSequencer::SetMarkedFrame)
 		.OnAddMarkedFrame(this, &FSequencer::AddMarkedFrame)
-		.OnDeleteMarkedFrame(this, &FSequencer::DeleteMarkedFrame)
 		.OnDeleteAllMarkedFrames(this, &FSequencer::DeleteAllMarkedFrames)
 		.AreMarkedFramesLocked(this, &FSequencer::AreMarkedFramesLocked)
 		.OnToggleMarkedFramesLocked(this, &FSequencer::ToggleMarkedFramesLocked)
@@ -10872,39 +10871,6 @@ void FSequencer::AddMarkedFrame(FFrameNumber FrameNumber)
 	FocusedMovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(FrameNumber));
 
 	NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
-}
-
-void FSequencer::DeleteMarkedFrame(int32 InMarkIndex)
-{
-	UMovieSceneSequence* FocusedMovieSequence = GetFocusedMovieSceneSequence();
-	if (!FocusedMovieSequence)
-	{
-		return;
-	}
-	
-	UMovieScene* FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
-	if (!FocusedMovieScene)
-	{
-		return;
-	}
-
-	if (FocusedMovieScene->IsReadOnly())
-	{
-		FSequencerUtilities::ShowReadOnlyError();
-		return;
-	}
-
-	if (InMarkIndex != INDEX_NONE)
-	{
-		FScopedTransaction DeleteMarkedFrameTransaction(LOCTEXT("DeleteMarkedFrame_Transaction", "Delete Marked Frame"));
-
-		FocusedMovieScene->Modify();
-		FocusedMovieScene->DeleteMarkedFrame(InMarkIndex);
-
-		ViewModel->GetSelection()->MarkedFrames.Empty();
-
-		NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
-	}
 }
 
 void FSequencer::DeleteAllMarkedFrames()

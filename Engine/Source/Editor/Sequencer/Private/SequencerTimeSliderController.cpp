@@ -33,7 +33,9 @@
 #include "Misc/QualifiedFrameTime.h"
 #include "MovieSceneTimeHelpers.h"
 #include "CommonFrameRates.h"
+#include "ScopedTransaction.h"
 #include "Sequencer.h"
+#include "SequencerUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "Decorations/MovieSceneScalingAnchors.h"
 #include "MovieSceneSequence.h"
@@ -2391,6 +2393,7 @@ TSharedPtr<SWidget> FSequencerTimeSliderController::OpenContextMenu(const FGeome
 				TimeSliderController->HitTestMark(MyGeometry, RangeToScreen, MousePixel, bTestLabelBox, &MarkedIndex);
 
 				FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
+				TWeakPtr<FSequencer> WeakSequencer = Sequencer.ToWeakPtr();
 
 				if (MarkedIndex != INDEX_NONE)
 				{
@@ -2400,8 +2403,6 @@ TSharedPtr<SWidget> FSequencerTimeSliderController::OpenContextMenu(const FGeome
 						SequencerSelection.MarkedFrames.Empty();
 						SequencerSelection.MarkedFrames.Select(MarkedIndex);
 					}
-
-					TWeakPtr<FSequencer> WeakSequencer = Sequencer.ToWeakPtr();
 
 					Section.AddSubMenu(TEXT("MarkProperties"), LOCTEXT("MarkPropertiesLabel", "Properties"), FText::GetEmpty(),
 						FNewToolMenuDelegate::CreateLambda([TimeSliderController, MovieScene, MarkedIndex, WeakSequencer](UToolMenu* InSubMenu)
@@ -2432,17 +2433,20 @@ TSharedPtr<SWidget> FSequencerTimeSliderController::OpenContextMenu(const FGeome
 
 				Section.AddMenuEntry(
 					"DeleteMark",
-					LOCTEXT("DeleteMark", "Delete Mark"),
+					LOCTEXT("DeleteSelectedMarks", "Delete Selected Marks"),
 					FText(),
 					FSlateIcon(),
 					FUIAction(
-						FExecuteAction::CreateLambda([TimeSliderController, MarkedIndex]
+						FExecuteAction::CreateLambda([TimeSliderController]
 						{
-							TimeSliderController->DeleteMarkAtIndex(MarkedIndex);
+							TimeSliderController->DeleteSelectedMarks();
 						}),
-						FCanExecuteAction::CreateLambda([TimeSliderController, MarkedIndex]
+						FCanExecuteAction::CreateLambda([TimeSliderController, WeakSequencer]
 						{
-							return !TimeSliderController->TimeSliderArgs.AreMarkedFramesLocked.Get() && MarkedIndex != INDEX_NONE;
+							TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+
+							return !TimeSliderController->TimeSliderArgs.AreMarkedFramesLocked.Get()
+								&& Sequencer && Sequencer->GetSelection().MarkedFrames.Num() > 0;
 						}))
 				);
 
@@ -2931,9 +2935,55 @@ void FSequencerTimeSliderController::SetMarkAtFrame(const int32 InMarkIndex, con
 	TimeSliderArgs.OnSetMarkedFrame.ExecuteIfBound(InMarkIndex, InFrameNumber);
 }
 
-void FSequencerTimeSliderController::DeleteMarkAtIndex(const int32 InMarkIndex)
+void FSequencerTimeSliderController::DeleteSelectedMarks()
 {
-	TimeSliderArgs.OnDeleteMarkedFrame.ExecuteIfBound(InMarkIndex);
+	using namespace UE::Sequencer;
+
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	UMovieSceneSequence* FocusedMovieSequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!FocusedMovieSequence)
+	{
+		return;
+	}
+
+	UMovieScene* FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
+	if (!FocusedMovieScene)
+	{
+		return;
+	}
+
+	if (FocusedMovieScene->IsReadOnly())
+	{
+		FSequencerUtilities::ShowReadOnlyError();
+		return;
+	}
+
+	FMarkedFrameSelection& MarkedFrameSelection = Sequencer->GetSelection().MarkedFrames;
+	if (MarkedFrameSelection.Num() == 0)
+	{
+		return;
+	}
+
+	// Sort descending so deleting at higher indices doesn't shift the lower ones.
+	TArray<int32> SortedIndices = MarkedFrameSelection.GetSelected().Array();
+	SortedIndices.Sort([](int32 A, int32 B) { return A > B; });
+
+	FScopedTransaction DeleteSelectedMarkedFramesTransaction(NSLOCTEXT("FSequencerTimeSliderController", "DeleteSelectedMarkedFrames_Transaction", "Delete Selected Marked Frames"));
+
+	FocusedMovieScene->Modify();
+	for (int32 Index : SortedIndices)
+	{
+		FocusedMovieScene->DeleteMarkedFrame(Index);
+	}
+
+	MarkedFrameSelection.Empty();
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 }
 
 void FSequencerTimeSliderController::DeleteAllMarks()

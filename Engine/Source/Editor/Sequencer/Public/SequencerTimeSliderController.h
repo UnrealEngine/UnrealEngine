@@ -403,7 +403,7 @@ public:
 	TOptional<FFrameNumber> GetMarkFrameNumber(const int32 InMarkIndex) const;
 	void AddMarkAtFrame(const FFrameNumber InFrameNumber);
 	void SetMarkAtFrame(const int32 InMarkIndex, const FFrameNumber InFrameNumber);
-	void DeleteMarkAtIndex(const int32 InMarkIndex);
+	void DeleteSelectedMarks();
 	void DeleteAllMarks();
 
 protected:
