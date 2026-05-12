@@ -27,6 +27,73 @@
 
 #define LOCTEXT_NAMESPACE "MovieGraphConfig"
 
+namespace
+{
+	void RecurseUpGlobalsBranchToFindOutputDirectory_Internal(const UMovieGraphConfig* InGraph, const UMovieGraphNode* InNode, FString& OutOutputDirectory, TArray<const UMovieGraphConfig*>& VisitedGraphStack, TSet<const UMovieGraphNode*>& VisitedNodes)
+	{
+		// If there's no Node, or we've already visited this node, there is no way to continue so we early out.
+		if (!InGraph || !InNode || VisitedNodes.Contains(InNode))
+		{
+			return;
+		}
+
+		VisitedNodes.Add(InNode);
+
+		if (const UMovieGraphGlobalOutputSettingNode* SettingsNode = Cast<UMovieGraphGlobalOutputSettingNode>(InNode))
+		{
+			if (!SettingsNode->IsDisabled() && SettingsNode->bOverride_OutputDirectory)
+			{
+				OutOutputDirectory = SettingsNode->OutputDirectory.Path;
+				return;
+			}
+		}
+
+		// Only globals can connect to globals linearly, so we only need to look at the first connected input.
+		// The only exception being subgraph nodes which will need to be separately evaluated.
+		const UMovieGraphPin* DownstreamGlobalsPin = InNode->GetFirstConnectedInputPin();
+		if (!DownstreamGlobalsPin)
+		{
+			return;
+		}
+
+		const UMovieGraphPin* UpstreamGlobalsPin = DownstreamGlobalsPin->GetFirstConnectedPin();
+		if (!UpstreamGlobalsPin)
+		{
+			return;
+		}
+
+		const UMovieGraphNode* ConnectedNode = UpstreamGlobalsPin->Node;
+
+		// Overrides can be set within Subgraphs.
+		if (const UMovieGraphSubgraphNode* SubgraphNode = Cast<UMovieGraphSubgraphNode>(ConnectedNode); SubgraphNode && !SubgraphNode->IsDisabled())
+		{
+			const UMovieGraphConfig* SubgraphConfig = SubgraphNode->GetSubgraphAsset();
+
+			// Stop recursing if circular references are found.
+			if (SubgraphConfig && !VisitedGraphStack.Contains(SubgraphConfig) && OutOutputDirectory.IsEmpty())
+			{
+				VisitedGraphStack.Push(SubgraphConfig);
+
+				const UMovieGraphPin* SubgraphGlobalsPin =
+					SubgraphConfig->GetOutputNode()->GetInputPin(UMovieGraphNode::GlobalsPinName);
+
+				if (SubgraphGlobalsPin && SubgraphGlobalsPin->IsConnected())
+				{
+					RecurseUpGlobalsBranchToFindOutputDirectory_Internal(SubgraphConfig, SubgraphGlobalsPin->Node, OutOutputDirectory, VisitedGraphStack, VisitedNodes);
+				}
+
+				VisitedGraphStack.Pop(EAllowShrinking::No);
+			}
+		}
+
+		// Keep looking upstream if we haven't found any overrides.
+		if (OutOutputDirectory.IsEmpty())
+		{
+			RecurseUpGlobalsBranchToFindOutputDirectory_Internal(InGraph, UpstreamGlobalsPin->Node, OutOutputDirectory, VisitedGraphStack, VisitedNodes);
+		}
+	}
+}
+
 UMovieGraphConfig* UMovieGraphMember::GetOwningGraph() const
 {
 	return GetTypedOuter<UMovieGraphConfig>();
@@ -1436,58 +1503,18 @@ void UMovieGraphConfig::GetAllContainedSubgraphs(TSet<UMovieGraphConfig*>& OutSu
 
 void UMovieGraphConfig::RecurseUpGlobalsBranchToFindOutputDirectory(const UMovieGraphNode* InNode, FString& OutOutputDirectory, TArray<const UMovieGraphConfig*>& VisitedGraphStack) const
 {
-	// If there's no Node, no upstream pin or no downstream pin for whatever reason,
-	// there is no way to continue so we early out
-	if (!InNode) { return; }
-
-	// Only globals can connect to globals linearly, so we only need to look at the first connected input
-	// The only exception being subgraph nodes which will need to be separately evaluated
-	const UMovieGraphPin* DownstreamGlobalsPin = InNode->GetFirstConnectedInputPin();
-	if (!DownstreamGlobalsPin) { return; }
-
-	const UMovieGraphPin* UpstreamGlobalsPin = DownstreamGlobalsPin->GetFirstConnectedPin();
-	if (!UpstreamGlobalsPin) { return; }
-
-	UMovieGraphNode* ConnectedNode = UpstreamGlobalsPin->Node;
-
-	VisitedGraphStack.Push(this);
-
-	// Overrides can be set within Subgraphs
-	if (const UMovieGraphSubgraphNode* SubgraphNode = Cast<UMovieGraphSubgraphNode>(ConnectedNode))
+	TSet<const UMovieGraphNode*> VisitedNodes;
+	const bool bPushedThisGraph = !VisitedGraphStack.Contains(this);
+	if (bPushedThisGraph)
 	{
-		const UMovieGraphConfig* SubgraphConfig = SubgraphNode->GetSubgraphAsset();
-
-		// Stop recursing if circular references are found
-		if (VisitedGraphStack.Contains(SubgraphConfig))
-		{
-			return;
-		}
-		
-		if (SubgraphConfig && OutOutputDirectory.IsEmpty())
-		{
-			const UMovieGraphPin* SubgraphGlobalsPin =
-				SubgraphConfig->GetOutputNode()->GetInputPin(UMovieGraphNode::GlobalsPinName);
-
-			if (SubgraphGlobalsPin && SubgraphGlobalsPin->IsConnected())
-			{
-				SubgraphConfig->RecurseUpGlobalsBranchToFindOutputDirectory(SubgraphGlobalsPin->Node, OutOutputDirectory, VisitedGraphStack);
-			}
-		}
-
-		VisitedGraphStack.Pop();
-	}
-	else if (const UMovieGraphGlobalOutputSettingNode* SettingsNode = Cast<UMovieGraphGlobalOutputSettingNode>(InNode))
-	{
-		if (OutOutputDirectory.IsEmpty() && SettingsNode->bOverride_OutputDirectory)
-		{
-			OutOutputDirectory = SettingsNode->OutputDirectory.Path;
-		}
+		VisitedGraphStack.Push(this);
 	}
 
-	// Keep looking upstream if we haven't found any overrides
-	if (OutOutputDirectory.IsEmpty())
+	RecurseUpGlobalsBranchToFindOutputDirectory_Internal(this, InNode, OutOutputDirectory, VisitedGraphStack, VisitedNodes);
+
+	if (bPushedThisGraph)
 	{
-		RecurseUpGlobalsBranchToFindOutputDirectory(UpstreamGlobalsPin->Node, OutOutputDirectory, VisitedGraphStack);
+		VisitedGraphStack.Pop(EAllowShrinking::No);
 	}
 };
 
