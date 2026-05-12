@@ -71,6 +71,10 @@ FReply STrackerImageViewer::OnMouseButtonDown(const FGeometry& InGeometry, const
 	{
 		Reply.CaptureMouse(SharedThis(this));
 	}
+	else if (InMouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
+	{
+		Reply = FReply::Handled();
+	}
 
 	return Reply;
 }
