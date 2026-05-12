@@ -22,15 +22,22 @@ void DrawUVDomainVS(
 	out float4  OutWeight : TEXCOORD1,
 	out float4 OutPosition : SV_POSITION)
 {
-	uint UVElementID = InMeshIndices[VertexIndex + InDrawCall.z];
-	uint VertexID = InUVElementToVertexID[UVElementID];
+	uint UVElementID;
 
-	if (InDrawCall.w == 1) // OR outline sourcing path
+	if (InDrawCall.w == 1)
 	{
+		// Outline (line-list) pass. Each outline entry is (UVElementA, UVElementB, TID),
+		// stride 3, so look up the endpoint's UV element directly from the outline buffer.
 		uint EdgeIndex = VertexIndex >> 1;
 		uint EdgeVertexIndex = VertexIndex & 0x00000001;
-		VertexID = InMeshOutlines[EdgeIndex * 3 + EdgeVertexIndex];	
+		UVElementID = InMeshOutlines[EdgeIndex * 3 + EdgeVertexIndex];
 	}
+	else
+	{
+		UVElementID = InMeshIndices[VertexIndex + InDrawCall.z];
+	}
+
+	uint VertexID = InUVElementToVertexID[UVElementID];
 
 	SourceUV = InMeshUVs[UVElementID];
 	OutWeight = InMeshChannels[InChannelOffset + VertexID];
