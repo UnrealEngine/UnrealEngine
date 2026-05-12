@@ -161,9 +161,10 @@ namespace UE::GameFeatures
 		false,
 		TEXT("Suspend streaming manager in transition context to prevent potential GC races."));
 
-	static FAutoConsoleVariable CVarUnloadPrimaryAssetsOnUnregister(
+	bool bUnloadPrimaryAssetsOnUnregister = false;
+	static FAutoConsoleVariableRef CVarUnloadPrimaryAssetsOnUnregister(
 		TEXT("GameFeaturePlugin.UnloadPrimaryAssetsOnUnregister"),
-		false,
+		bUnloadPrimaryAssetsOnUnregister,
 		TEXT("Unload primary assets from AssetManager when the game feature plugin unregisters. ")
 		TEXT("Use this option only when you are certain that unmounting the plugin will not leak primary assets ")
 		TEXT("or their referenced secondary assets. ")
@@ -324,80 +325,6 @@ namespace UE::GameFeatures
 #else
 	class FPackageLoadTracker {};
 #endif
-
-	int32 SuspendPrimaryAssetCleanupCounter = 0;
-	TMultiMap<FString, FString> ScheduledAssetScanPathsByPluginName;
-	TMultiMap<FString, FTopLevelAssetPath> ScheduledAssetClassesByPluginName;
-	void CleanupPrimaryAssetByScanPaths(TConstArrayView<FString> ScanPaths, TConstArrayView<FTopLevelAssetPath> AssetClasses)
-	{
-		if (!ScanPaths.IsEmpty())
-		{
-			IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
-			UAssetManager* AssetManager = UAssetManager::GetIfInitialized();
-			if (AssetRegistry && AssetManager)
-			{
-				// Separate queries for specific assets and directories. In situations where only specific assets are provided this is a significant optimization.
-				// This matches logic from UAssetManager::SearchAssetRegistryPaths but as a combined query across multiple asset types
-				TArray<FName> PackageNames;
-				TArray<FName> PackagePaths;
-				for (const FString& Path : ScanPaths)
-				{
-					int32 DotIndex = INDEX_NONE;
-					if (Path.FindChar('.', DotIndex))
-					{
-						FString PackageName = Path.Mid(0, DotIndex); //avoid re-searching for index inside FPackageName::ObjectPathToPackageName
-
-						PackageNames.Add(FName(PackageName));
-					}
-					else if (Path.Len() > 0)
-					{
-						PackagePaths.Add(FName(UAssetManager::GetNormalizedPackagePath(Path, false)));
-					}
-				}
-
-				FARFilter AssetFilter;
-				AssetFilter.bRecursiveClasses = true;
-				AssetFilter.ClassPaths = AssetClasses;
-
-				TArray<FAssetData> AssetDatas;
-				if (PackageNames.Num() > 0)
-				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(GFP_RemoveGameFeatureFromAssetManager_QueryPackageNames);
-
-					AssetFilter.PackageNames = MoveTemp(PackageNames);
-
-					AssetRegistry->GetInMemoryAssets(AssetFilter, AssetDatas);
-				}
-
-				if (PackagePaths.Num() > 0)
-				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(GFP_RemoveGameFeatureFromAssetManager_QueryPackagePaths);
-
-					//Clear PackageNames if it was set by the previous query
-					AssetFilter.PackageNames.Reset();
-
-					AssetFilter.bRecursivePaths = true;
-					AssetFilter.PackagePaths = MoveTemp(PackagePaths);
-
-					AssetRegistry->GetInMemoryAssets(AssetFilter, AssetDatas);
-				}
-
-				if (AssetDatas.Num() > 0)
-				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(GFP_RemoveGameFeatureFromAssetManager_UnloadAssets);
-					TArray<FPrimaryAssetId> PotentialAssets;
-					PotentialAssets.Reserve(AssetDatas.Num());
-
-					for (const FAssetData& Asset : AssetDatas)
-					{
-						PotentialAssets.Add(Asset.GetPrimaryAssetId());
-					}
-
-					AssetManager->UnloadPrimaryAssets(PotentialAssets);
-				}
-			}
-		}
-	}
 }
 
 TSet<FString> UGameFeaturesSubsystem::DlcPlugins;
@@ -996,13 +923,6 @@ void UGameFeaturesSubsystem::AddGameFeatureToAssetManager(const UGameFeatureData
 	}
 	LocalAssetManager.PopBulkScanning();
 
-	if (UE::GameFeatures::CVarUnloadPrimaryAssetsOnUnregister->GetBool() && 
-		UE::GameFeatures::SuspendPrimaryAssetCleanupCounter > 0)
-	{
-		UE::GameFeatures::ScheduledAssetScanPathsByPluginName.Remove(PluginName);
-		UE::GameFeatures::ScheduledAssetClassesByPluginName.Remove(PluginName);
-	}
-
 	const UAssetManagerSettings& Settings = LocalAssetManager.GetSettings();
 	for (const FPrimaryAssetRulesCustomOverride& Override : Settings.CustomPrimaryAssetRules)
 	{
@@ -1015,13 +935,12 @@ void UGameFeaturesSubsystem::AddGameFeatureToAssetManager(const UGameFeatureData
 
 void UGameFeaturesSubsystem::RemoveGameFeatureFromAssetManager(const UGameFeatureData* GameFeatureToRemove, const FString& PluginName, const TArray<FName>& AddedPrimaryAssetTypes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(GFP_RemoveFromAssetManager);
 	check(GameFeatureToRemove);
 	FString PluginRootPath = TEXT("/") + PluginName + TEXT("/");
 	UAssetManager& LocalAssetManager = UAssetManager::Get();
 
 	// Remove scan paths from asset manager
-	TArray<FString> ScanPaths;
-	TArray<FTopLevelAssetPath> AssetClasses;
 	for (FPrimaryAssetTypeInfo TypeInfo : GameFeatureToRemove->GetPrimaryAssetTypesToScan())
 	{
 		for (FDirectoryPath& Path : TypeInfo.GetDirectories())
@@ -1035,13 +954,6 @@ void UGameFeaturesSubsystem::RemoveGameFeatureFromAssetManager(const UGameFeatur
 			continue;
 		}
 
-		// We need to collect all possible scan paths before we remove them from asset manager
-		if (UE::GameFeatures::CVarUnloadPrimaryAssetsOnUnregister->GetBool())
-		{
-			ScanPaths.Append(TypeInfo.AssetScanPaths);
-			AssetClasses.Add(TypeInfo.AssetBaseClassLoaded->GetClassPathName());
-		}
-
 		if (AddedPrimaryAssetTypes.Contains(TypeInfo.PrimaryAssetType))
 		{
 			LocalAssetManager.RemovePrimaryAssetType(TypeInfo.PrimaryAssetType);
@@ -1049,27 +961,9 @@ void UGameFeaturesSubsystem::RemoveGameFeatureFromAssetManager(const UGameFeatur
 		}
 
 		LocalAssetManager.RemoveScanPathsForPrimaryAssets(TypeInfo.PrimaryAssetType, TypeInfo.AssetScanPaths, TypeInfo.AssetBaseClassLoaded, TypeInfo.bHasBlueprintClasses, TypeInfo.bIsEditorOnly);
-	}
-
-	if (UE::GameFeatures::CVarUnloadPrimaryAssetsOnUnregister->GetBool())
-	{
-		if (UE::GameFeatures::SuspendPrimaryAssetCleanupCounter > 0)
+		if (UE::GameFeatures::bUnloadPrimaryAssetsOnUnregister)
 		{
-			UE::GameFeatures::ScheduledAssetScanPathsByPluginName.Reserve(UE::GameFeatures::ScheduledAssetScanPathsByPluginName.Num() + ScanPaths.Num());
-			for (const FString& Path : ScanPaths)
-			{
-				UE::GameFeatures::ScheduledAssetScanPathsByPluginName.Add(PluginName, Path);
-			}
-
-			UE::GameFeatures::ScheduledAssetClassesByPluginName.Reserve(UE::GameFeatures::ScheduledAssetClassesByPluginName.Num() + AssetClasses.Num());
-			for (const FTopLevelAssetPath& ClassPath : AssetClasses)
-			{
-				UE::GameFeatures::ScheduledAssetClassesByPluginName.Add(PluginName, ClassPath);
-			}
-		}
-		else
-		{
-			UE::GameFeatures::CleanupPrimaryAssetByScanPaths(ScanPaths, AssetClasses);
+			LocalAssetManager.RemovePrimaryAssetsForTypeInMountPoint(TypeInfo.PrimaryAssetType, PluginRootPath);
 		}
 	}
 }
@@ -2327,39 +2221,6 @@ namespace GameFeaturesSubsystem
 		bool bWasSuspended = false;
 	};
 
-	struct FSuspendPrimaryAssetCleanup
-	{
-		FSuspendPrimaryAssetCleanup()
-		{
-			++UE::GameFeatures::SuspendPrimaryAssetCleanupCounter;
-		}
-
-		~FSuspendPrimaryAssetCleanup()
-		{
-			ensure(UE::GameFeatures::SuspendPrimaryAssetCleanupCounter > 0);
-			if (--UE::GameFeatures::SuspendPrimaryAssetCleanupCounter == 0)
-			{
-				TArray<FString> ScanPaths;
-				ScanPaths.Reserve(UE::GameFeatures::ScheduledAssetScanPathsByPluginName.Num());
-				for (const TTuple<FString, FString>& Pair : UE::GameFeatures::ScheduledAssetScanPathsByPluginName)
-				{
-					ScanPaths.Add(Pair.Value);
-				}
-				UE::GameFeatures::ScheduledAssetScanPathsByPluginName.Empty();
-
-				TArray<FTopLevelAssetPath> AssetClasses;
-				AssetClasses.Reserve(UE::GameFeatures::ScheduledAssetClassesByPluginName.Num());
-				for (const TTuple<FString, FTopLevelAssetPath>& Pair : UE::GameFeatures::ScheduledAssetClassesByPluginName)
-				{
-					AssetClasses.Add(Pair.Value);
-				}
-				UE::GameFeatures::ScheduledAssetClassesByPluginName.Empty();
-
-				UE::GameFeatures::CleanupPrimaryAssetByScanPaths(ScanPaths, AssetClasses);
-			}
-		}
-	};
-
 	enum class ETransitionOptions
 	{
 		None							= 0,
@@ -2368,8 +2229,7 @@ namespace GameFeaturesSubsystem
 		SuspendAssetRegistry			= 1 << 2,
 		NotifyObservers					= 1 << 3,
 		SuspendRenderAssetStreamer		= 1 << 4,
-		SuspendPrimaryAssetsCleanup		= 1 << 5,
-		All = SuspendPluginManager | SuspendGameplayTagTreeBroadcast | SuspendAssetRegistry | NotifyObservers | SuspendRenderAssetStreamer | SuspendPrimaryAssetsCleanup,
+		All = SuspendPluginManager | SuspendGameplayTagTreeBroadcast | SuspendAssetRegistry | NotifyObservers | SuspendRenderAssetStreamer,
 	};
 	ENUM_CLASS_FLAGS(ETransitionOptions)
 
@@ -2383,7 +2243,6 @@ namespace GameFeaturesSubsystem
 		TOptional<FSuspendPluginManager> SuspendPluginManager;
 		TOptional<FSuspendGameplayTagTreeChangedBroadcast> SuspendGameplayTagTreeBroadcast;
 		TOptional<IAssetRegistry::FSuspendPathsDismounting> SuspendAssetRegistry;
-		TOptional<FSuspendPrimaryAssetCleanup> SuspendPrimaryAssetsCleanup;
 		TOptional<FNotifyObservers> NotifyObservers;
 
 		UE_NODISCARD_CTOR FTransitionContenxt(ETransitionOptions TransitionOptions = ETransitionOptions::All)
@@ -2414,11 +2273,6 @@ namespace GameFeaturesSubsystem
 				SuspendAssetRegistry.Emplace();
 			}
 
-			if (EnumHasAnyFlags(TransitionOptions, ETransitionOptions::SuspendPrimaryAssetsCleanup))
-			{
-				SuspendPrimaryAssetsCleanup.Emplace();
-			}
-
 			if (EnumHasAnyFlags(TransitionOptions, ETransitionOptions::NotifyObservers))
 			{
 				NotifyObservers.Emplace();
@@ -2434,7 +2288,6 @@ namespace GameFeaturesSubsystem
 			// And by that point all other resources need to be properly cleared,
 			// i.e. other batches need to finish.
 			NotifyObservers.Reset(); // Some observers are responsible for clearing references; must happen before SuspendPluginManager.Reset()
-			SuspendPrimaryAssetsCleanup.Reset(); // assets cleanup requires data in asset registry still present
 			SuspendAssetRegistry.Reset();
 			SuspendGameplayTagTreeBroadcast.Reset();
 			SuspendPluginManager.Reset();
@@ -2520,8 +2373,6 @@ void UGameFeaturesSubsystem::UnloadGameFeaturePlugin(TConstArrayView<FString> Pl
 	{
 		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendRenderAssetStreamer);
 	}
-
-	EnumAddFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendPrimaryAssetsCleanup);
 
 	TSharedRef<GameFeaturesSubsystem::FTransitionContenxt> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContenxt>(TransitionOptions);
 	TransitionContext->CompleteDelegate = CompleteDelegate;
