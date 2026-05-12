@@ -955,15 +955,43 @@ void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier, bool bRightC
     // If it's a preset keypoint, only allow selection (no dragging/removal)
     if (bIsPresetMHKeyPoint)
     {
-		if (!bCtrlModifier)
-        {
-            SelectManipulator(HoveredManipulator);
-        }
-        bWasPresetKeyPointClick = true;
-        // Don't set dragging manipulator or store begin drag state
-        return;
+		if (bCtrlModifier)
+		{
+			// Ctrl+LMB on preset sphere: Deselect preset, don't add keypoint (hovering over sphere, not mesh)
+			SelectedManipulator = INDEX_NONE;
+			bWasPresetKeyPointClick = false;
+			return;
+		}
+		else
+		{
+			// Plain LMB on preset: Select for visual reference
+			SelectManipulator(HoveredManipulator);
+			bWasPresetKeyPointClick = true;
+			return;
+		}
     }
     bWasPresetKeyPointClick = false;
+
+	// Check if preset is SELECTED but clicking elsewhere on mesh (not hovering over preset sphere)
+	// This handles: Preset selected + Ctrl+LMB on CHARACTER mesh. Deselect preset and allow adding new custom keypoint
+	// but preserve selection for Ctrl+RMB on TARGET mesh (correspondence/auto-pairing needs the selection)
+	if (SelectedManipulator != INDEX_NONE && HoveredManipulator == INDEX_NONE && bCtrlModifier && !bRightClickModifier)
+	{
+		const FName& SelectedKeyPointName = KeyPointData.ManipulatorIDToKeyPointName[SelectedManipulator];
+		const EKeyPointType* SelectedTypePtr = KeyPointData.KeyPointTypes.Find(SelectedKeyPointName);
+		EHitMeshType SelectedHitType = KeyPointData.ManipulatorIDHitType[SelectedManipulator];
+		bool bSelectedIsCharacterSide = (SelectedHitType == EHitMeshType::CharacterBody || SelectedHitType == EHitMeshType::CharacterHead);
+		bool bSelectedIsPreset = (SelectedTypePtr && *SelectedTypePtr == EKeyPointType::PresetMH && bSelectedIsCharacterSide);
+
+		if (bSelectedIsPreset)
+		{
+			// Preset is selected but user is Ctrl+LEFT-clicking on character mesh (not the preset sphere)
+			// User wants to add a new custom keypoint, so unselect the preset and continue to normal add flow
+			// Ctrl+RIGHT-click (target mesh) keeps selection for correspondence/auto-pairing
+			SelectedManipulator = INDEX_NONE;
+			// Don't return, allow normal flow to add new custom keypoint
+		}
+	}
 
     if (HoveredManipulator != INDEX_NONE)
     {
