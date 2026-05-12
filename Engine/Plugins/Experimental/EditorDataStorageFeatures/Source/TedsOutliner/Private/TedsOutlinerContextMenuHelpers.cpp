@@ -4,6 +4,8 @@
 
 #include "EditorActorFolders.h"
 #include "SceneOutlinerFwd.h"
+#include "SSceneOutliner.h"
+#include "Selection.h"
 #include "TedsOutlinerFolderHelpers.h"
 #include "TedsOutlinerItem.h"
 #include "TedsOutlinerMode.h"
@@ -291,7 +293,10 @@ namespace UE::Editor::Outliner::Helpers
 					SelectedActorItems.Add(Item);
 				});
 
-				FToolMenuSection& MainSection = InMenu->FindOrAddSection("MainSection", LOCTEXT("OutlinerSectionName", "Outliner"));
+				FToolMenuSection& MainSection = InMenu->FindOrAddSection(
+					"MainSection",
+					LOCTEXT("OutlinerSectionName", "Outliner"),
+					FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
 				MainSection.AddSubMenu(
 					"MoveActorsTo",
 					LOCTEXT("MoveActorsTo", "Move To"),
@@ -433,9 +438,9 @@ namespace UE::Editor::Outliner::Helpers
 									.Compile());
 								TSharedRef<FRowQueryResultsNode> WorldResultsNode = MakeShared<FRowQueryResultsNode>(*Storage, WorldQueryNode);
 								TSharedPtr<FRowFilterNode> WorldFilterNode = MakeShared<FRowFilterNode>(Storage, WorldResultsNode.ToSharedPtr(),
-									[World](TConstQueryContext<SingleRowInfo>, const FTypedElementUObjectColumn& ObjColumn)
+									[World](TConstQueryContext<SingleRowInfo>, const FTypedElementUObjectColumn& ObjectColumn)
 									{
-										return ObjColumn.Object.Get() == World.Get();
+										return ObjectColumn.Object.Get() == World.Get();
 									});
 
 								// Merge the World Filter before, so it's pinned on top
@@ -447,6 +452,7 @@ namespace UE::Editor::Outliner::Helpers
 								SNew(SEverythingPicker)
 								.MinDesiredWidth(200.f)
 								.MaxDesiredHeight(400.f)
+								.ShowTabLabelWhenSingle(false)
 								+ SEverythingPicker::Context()
 								.Label(LOCTEXT("MoveToFoldersTab", "Folders"))
 								[
@@ -454,6 +460,7 @@ namespace UE::Editor::Outliner::Helpers
 										.QueryStack(MergedNode)
 										.HierarchyHandle(Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName))
 										.SearchingEnabled(true)
+										.Columns({ FTypedElementLabelColumn::StaticStruct() })
 										.OnSelectionChanged(FOnSelectionChanged::CreateLambda(
 											[WeakOutliner](RowHandle Row, ESelectInfo::Type)
 											{
