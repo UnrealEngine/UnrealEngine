@@ -10,6 +10,7 @@
 #include "VEUVSampling.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Async/ParallelFor.h"
 
 static TAutoConsoleVariable<int32> CVarVEUVDebugCaptureEnabled(
 	TEXT("VEUV.Debug.CaptureEnabled"),
@@ -125,26 +126,26 @@ static void AssignVertexUVs(
 	// Standard assignment mode
 	if (Config.UVVisualizeMode == VEUV::EUVDebugMode::None)
 	{
-		for (int32 i = 0; i < SeamSplitMesh.Vertices.Num(); i++)
+		ParallelFor(SeamSplitMesh.Vertices.Num(), [&](int32 i)
 		{
 			// TODO: This is incorrect, maybe just have a chart association?
 			int32 VoxelIdx = SplitVertexVoxelIndices.IsValidIndex(i) ? SplitVertexVoxelIndices[i] : INDEX_NONE;
 			if (VoxelIdx == INDEX_NONE)
 			{
-				continue;
+				return;
 			}
 
 			// Get chart from voxel
 			int32 ChartIdx = SolveContext.VoxelChartIndices.IsValidIndex(VoxelIdx) ? SolveContext.VoxelChartIndices[VoxelIdx] : INDEX_NONE;
 			if (ChartIdx == INDEX_NONE)
 			{
-				continue;
+				return;
 			}
 
 			// Sample the UV
 			Eigen::Vector2f UV = Grid.SampleUV(SolveContext.Charts[ChartIdx].SolvedUV, VoxelIdx, SeamSplitMesh.Vertices[i]);
 			VertexUVs[i] = FVector2f(UV.x(), UV.y());
-		}
+		});
 		
 		return;
 	}
@@ -343,7 +344,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 	Timer.Mark(Result.Stats.SplitFacesMs);
 
 	// Create the initial sample set to parameterize against 
-	VEUV::FSampling::SampleVoxels(Grid, Config, Norm, SplitMesh.Vertices, SplitMesh.Faces, SplitVertexVoxelIndices);
+	VEUV::FSampling::SampleVoxels(Grid, Config, Norm, SplitMesh.Vertices, SplitMesh.Faces);
 	Timer.Mark(Result.Stats.SampleVoxelsMs);
 	
 	// Solve for the continuous field with R78 constraints
@@ -449,6 +450,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 	// the same UVs as those evaluated on each sample. This is expected.
 	// TODO: What we need going forward is an additional threshold on which to cut, if the projection error is too great, sub-divide.
 	AssignVertexUVs(Config, Grid, SolveContext, SplitMesh, SeamSplitMesh, SplitVertexVoxelIndices, VertexUVs);
+	Timer.Mark(Result.Stats.EvalUVsMs);
 
 	// Complete the stats
 	Timer.Total(Result.Stats.TotalMs);
@@ -468,8 +470,8 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 		const VEUV::FChartContext& Src = SolveContext.Charts[I];
 		VEUV::FChart& Dst = Result.Charts[I];
 		Dst.VoxelIndices = Src.VoxelIndices;
-		Dst.Bounds       = FBox2f(FVector2f(Src.AAMin.x(), Src.AAMin.y()), FVector2f(Src.AAMax.x(), Src.AAMax.y()));
-		Dst.PackedBounds = FBox2f(FVector2f(Src.PackedMin.x(), Src.PackedMin.y()), FVector2f(Src.PackedMax.x(), Src.PackedMax.y()));
+		Dst.Bounds       = FBox2f(FVector2f(Src.AABounds.Min.x(), Src.AABounds.Min.y()), FVector2f(Src.AABounds.Max.x(), Src.AABounds.Max.y()));
+		Dst.PackedBounds = FBox2f(FVector2f(Src.PackedAABounds.Min.x(), Src.PackedAABounds.Min.y()), FVector2f(Src.PackedAABounds.Max.x(), Src.PackedAABounds.Max.y()));
 		Dst.Area         = Src.Area;
 	}
 

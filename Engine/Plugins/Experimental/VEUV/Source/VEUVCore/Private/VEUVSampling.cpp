@@ -2,6 +2,7 @@
 
 #include "VEUVSampling.h"
 #include "VEUVGeometry.h"
+#include "Async/ParallelFor.h"
 #include <random>
 
 /**
@@ -218,11 +219,10 @@ static FComplexityField BuildComplexityField(
 	return Field;
 }
 
-static void AssignVoxelFacesAndWeights(
+static void ComputeFaceWeights(
 	VEUV::FVoxelGrid& Grid,
 	const TArray<Eigen::Vector3f>& Vertices,
 	const TArray<Eigen::Vector3i>& Faces,
-	const TArray<int32>& VertexVoxelIndices,
 	const FComplexityField& Field)
 {
 	// Max area for normalization
@@ -242,33 +242,30 @@ static void AssignVoxelFacesAndWeights(
 		MaxArea = 1.0f;
 	}
 
-	// Assign weights
-	for (int32 FaceIdx = 0; FaceIdx < Faces.Num(); FaceIdx++)
+	// Visit voxels in parallel
+	ParallelFor(Grid.Voxels.Num(), [&](int32 VoxelIndex)
 	{
-		const Eigen::Vector3i& Face = Faces[FaceIdx];
-		const Eigen::Vector3f& P0 = Vertices[Face.x()];
-		const Eigen::Vector3f& P1 = Vertices[Face.y()];
-		const Eigen::Vector3f& P2 = Vertices[Face.z()];
-		
-		// Guaranteed to have a single voxel association
-		int32 VoxelIdx = VertexVoxelIndices[Face.x()];
-		if (VoxelIdx == INDEX_NONE)
+		VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
+		Voxel.FaceAreaWeights.SetNumUninitialized(Voxel.Faces.Num());
+		Voxel.FaceComplexityWeights.SetNumUninitialized(Voxel.Faces.Num());
+			
+		// Compute weights for all faces
+		ParallelFor(Voxel.Faces.Num(), [&](int32 FaceIndex)
 		{
-			continue;
-		}
+			const Eigen::Vector3i& Face = Faces[Voxel.Faces[FaceIndex]];
+			const Eigen::Vector3f& P0 = Vertices[Face.x()];
+			const Eigen::Vector3f& P1 = Vertices[Face.y()];
+			const Eigen::Vector3f& P2 = Vertices[Face.z()];
 		
-		// Add face
-		VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIdx];
-		Voxel.Faces.Add(FaceIdx);
-
-		// Add area weight
-		float NormArea = ((P1 - P0).cross(P2 - P0).norm() * 0.5f) / MaxArea;
-		Voxel.FaceAreaWeights.Add(NormArea);
-		
-		// Add normal complexity weight
-		float Complexity = Field.Sample((P0 + P1 + P2) / 3.0f);
-		Voxel.FaceComplexityWeights.Add(Complexity);
-	}
+			// Add area weight
+			float NormArea = ((P1 - P0).cross(P2 - P0).norm() * 0.5f) / MaxArea;
+			Voxel.FaceAreaWeights[FaceIndex] = NormArea;
+	
+			// Add normal complexity weight
+			float Complexity = Field.Sample((P0 + P1 + P2) / 3.0f);
+			Voxel.FaceComplexityWeights[FaceIndex] = Complexity;
+		});
+	});
 }
 
 static void CreateFibonacciGABins(int32 Count, TArray<Eigen::Vector3f>& OutDirections)
@@ -619,13 +616,13 @@ int32 VEUV::FSampling::AdaptiveResample(
 	// Total sub-cell count
 	int32 NumSubCells = Config.Sampling.AdaptiveSubdivisions * Config.Sampling.AdaptiveSubdivisions * Config.Sampling.AdaptiveSubdivisions;
 	
-	// Adaptive re-sample all voxels of the solve region
-	for (int32 VoxelIdx : Region.VoxelIndices)
+	// Adaptive re-sample all voxels of the solve region in parallel
+	ParallelFor(Region.VoxelIndices.Num(), [&](int32 RegionVoxelIndex)
 	{
-		FVoxelData& Voxel = Grid.Voxels[VoxelIdx];
+		FVoxelData& Voxel = Grid.Voxels[Region.VoxelIndices[RegionVoxelIndex]];
 		if (Voxel.Samples.IsEmpty())
 		{
-			continue;
+			return;
 		}
 	
 		// Number of adaptive samples we're allowed
@@ -668,7 +665,7 @@ int32 VEUV::FSampling::AdaptiveResample(
 
 		if (TotalWeight < FLT_EPSILON)
 		{
-			continue;
+			return;
 		}
 
 		// Adaptive re-sample each cell
@@ -690,12 +687,14 @@ int32 VEUV::FSampling::AdaptiveResample(
 						Eigen::Vector3f SubCellMin = Voxel.LogicalMin + Eigen::Vector3f(x, y, z).cwiseProduct(SubCellExtent);
 						Eigen::Vector3f SubCellMax = SubCellMin + SubCellExtent;
 						
-						SamplesAdded += AdaptiveSampleSubCell(
+						int32 LocalSamplesAdded = AdaptiveSampleSubCell(
 							Voxel,
 							SubCellMin, SubCellMax,
 							Vertices, Faces,
 							CellSampleCount
 						);
+						
+						FPlatformAtomics::InterlockedAdd(&SamplesAdded, LocalSamplesAdded);
 					}
 				}
 			}
@@ -707,7 +706,7 @@ int32 VEUV::FSampling::AdaptiveResample(
 		{
 			Voxel.SampleAverageNormal.normalize();
 		}
-	}
+	});
 
 	return SamplesAdded;
 }
@@ -717,14 +716,13 @@ void VEUV::FSampling::SampleVoxels(
 	const FConfig& Config,
 	const FNormalization& Norm,
 	const TArray<Eigen::Vector3f>& Vertices,
-	const TArray<Eigen::Vector3i>& Faces,
-	const TArray<int32>& VertexVoxelIndices)
+	const TArray<Eigen::Vector3i>& Faces)
 {
 	// Build the normal based complexity field
 	FComplexityField Field = BuildComplexityField(Grid, Vertices, Faces, Config, Norm);
 
-	// Assign from area and field
-	AssignVoxelFacesAndWeights(Grid, Vertices, Faces, VertexVoxelIndices, Field);
+	// Assign weights from area and field
+	ComputeFaceWeights(Grid, Vertices, Faces, Field);
 
 	// Per voxel weights
 	TArray<float> VoxelWeights;
@@ -747,21 +745,23 @@ void VEUV::FSampling::SampleVoxels(
 		TotalWeight += Weight;
 	}
 
-	// Sample all relevant voxels
-	for (int32 I = 0; I < Grid.Voxels.Num(); I++)
+	// Sample in parallel
+	ParallelFor(Grid.Voxels.Num(), [&](int32 VoxelIndex)
 	{
-		FVoxelData& Voxel = Grid.Voxels[I];
-		if (Voxel.Faces.IsEmpty())
+		FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
+		if (!Voxel.Faces.IsEmpty())
 		{
-			continue;
+			// Budget the samples based on the relative weight
+			int32 VoxelSamples = FMath::Max(1, FMath::RoundToInt32(Config.Sampling.TotalSamples * VoxelWeights[VoxelIndex] / TotalWeight));
+
+			// Actually sample the voxel
+			SampleSingleVoxel(Voxel, Config, Vertices, Faces, VoxelSamples);
 		}
-		
-		// Budget the samples based on the relative weight
-		int32 VoxelSamples = FMath::Max(1, FMath::RoundToInt32(Config.Sampling.TotalSamples * VoxelWeights[I] / TotalWeight));
-
-		// Actually sample the voxel
-		SampleSingleVoxel(Voxel, Config, Vertices, Faces, VoxelSamples);
-
+	});
+	
+	// Allocate corners
+	for (FVoxelData& Voxel : Grid.Voxels) 
+	{
 		// No faces, no corner allocations
 		// Greatly simplifies the solving space
 		if (Voxel.Faces.IsEmpty())

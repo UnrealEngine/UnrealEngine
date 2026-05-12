@@ -2,6 +2,7 @@
 
 #include "VEUVCharting.h"
 #include "VEUVGeometry.h"
+#include "Async/ParallelFor.h"
 
 /**
  * TODO: The actual charting (not rasterization) is mostly a placeholder.
@@ -486,17 +487,17 @@ void VEUV::FCharting::FillCharts(
 	
 	// Build UV cache
 	Context.CachedVertexUVs.SetNumUninitialized(Vertices.Num());
-	for (int32 I = 0; I < Vertices.Num(); I++)
+	ParallelFor(Vertices.Num(), [&](int32 VertexIndex)
 	{
-		if (int32 VoxelIdx = VertexVoxelIndices[I]; VoxelIdx != INDEX_NONE)
+		if (int32 VoxelIdx = VertexVoxelIndices[VertexIndex]; VoxelIdx != INDEX_NONE)
 		{
-			Context.CachedVertexUVs[I] = Grid.SampleUV(SolveContext.SolvedUV, VoxelIdx, Vertices[I]);
+			Context.CachedVertexUVs[VertexIndex] = Grid.SampleUV(SolveContext.SolvedUV, VoxelIdx, Vertices[VertexIndex]);
 		}
 		else
 		{
-			Context.CachedVertexUVs[I] = Eigen::Vector2f::Zero();
+			Context.CachedVertexUVs[VertexIndex] = Eigen::Vector2f::Zero();
 		}
-	}
+	});
 
 	// Reset visitation state
 	for (FVoxelData& Voxel : Grid.Voxels)
@@ -518,21 +519,29 @@ void VEUV::FCharting::FillCharts(
 	}
 
 	// Initial voxel states
-	for (int32 I = 0; I < Grid.Voxels.Num(); I++)
+	for (int32 i = 0; i < Grid.Voxels.Num(); i++)
 	{
-		const FVoxelData& Voxel = Grid.Voxels[I];
+		const FVoxelData& Voxel = Grid.Voxels[i];
 
-		// If o samples, just skip it entirely
+		// If no samples, just skip it entirely
 		if (Voxel.Samples.IsEmpty())
 		{
-			Context.Skipped.Add(I);
+			Context.Skipped.Add(i);
 		}
-		else if (bShouldRasterize)
+	}
+	
+	// Rasterize all voxels
+	if (bShouldRasterize)
+	{
+		ParallelFor(Grid.Voxels.Num(), [&](int32 VoxelIndex)
 		{
-			// Rasterize the voxel UVs
-			Context.VoxelRUVs[I] = CreateRUV(Grid.Config.Charting.RasterizationWidth);
-			RasterizeSamples(Context, Voxel, Faces, Context.VoxelRUVs[I]);
-		}
+			const FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
+			if (!Voxel.Samples.IsEmpty())
+			{
+				Context.VoxelRUVs[VoxelIndex] = CreateRUV(Grid.Config.Charting.RasterizationWidth);
+				RasterizeSamples(Context, Voxel, Faces, Context.VoxelRUVs[VoxelIndex]);
+			}
+		});
 	}
 
 	// Keep charting until we're out of voxels

@@ -27,8 +27,7 @@ namespace VEUV
 			const FConfig& Config,
 			const FNormalization& Norm,
 			const TArray<Eigen::Vector3f>& Vertices,
-			const TArray<Eigen::Vector3i>& Faces,
-			const TArray<int32>& VertexVoxelIndices
+			const TArray<Eigen::Vector3i>& Faces
 		);
 
 		/**
