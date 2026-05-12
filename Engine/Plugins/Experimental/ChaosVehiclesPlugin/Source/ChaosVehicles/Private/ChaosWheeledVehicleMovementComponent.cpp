@@ -1051,7 +1051,7 @@ void UChaosWheeledVehicleSimulation::FillOutputState(FChaosVehicleAsyncOutput& O
 	// #Note: remember to copy/interpolate values from the physics thread output in UChaosVehicleMovementComponent::ParallelUpdate
 	const auto& VehicleWheels = PVehicle->Wheels;
 	auto& VehicleSuspension = PVehicle->Suspension;
-	if (PVehicle->HasTransmission())
+	if (PVehicle->HasTransmission() && PVehicle->HasEngine())
 	{
 		auto& Transmission = PVehicle->GetTransmission();
 		Output.VehicleSimOutput.CurrentGear = Transmission.GetCurrentGear();
@@ -2479,7 +2479,7 @@ void UChaosWheeledVehicleMovementComponent::SetMaxEngineTorque(float Torque)
 	{
 		FPhysicsCommand::ExecuteWrite(TargetInstance->GetPhysicsActor(), [&](const FPhysicsActorHandle& Chassis)
 		{
-			if (VehicleSimulationPT && VehicleSimulationPT->PVehicle)
+			if (VehicleSimulationPT && VehicleSimulationPT->PVehicle && VehicleSimulationPT->PVehicle->HasEngine())
 			{
 				VehicleSimulationPT->PVehicle->GetEngine().SetMaxTorque(Torque);
 			}
