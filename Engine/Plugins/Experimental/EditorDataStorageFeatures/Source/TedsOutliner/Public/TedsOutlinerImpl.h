@@ -46,6 +46,7 @@ namespace UE::Editor::Outliner
 
 struct FTypedElementWidgetConstructor;
 class SWidget;
+class SHorizontalBox;
 
 namespace UE::Editor::Outliner
 {
@@ -53,6 +54,7 @@ namespace UE::Editor::Outliner
 	DECLARE_DELEGATE_RetVal_ThreeParams(FReply, FOnOutlinerItemDoubleClick, ICoreProvider*, DataStorage::RowHandle /* Outliner */, DataStorage::RowHandle /* Item */);
 	DECLARE_DELEGATE_OneParam(FOnExtendOptionsMenu, FMenuBuilder&);
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnCanPopulate, ICoreProvider*, DataStorage::RowHandle /* Outliner */);
+	DECLARE_DELEGATE_TwoParams(FOnCustomAddToToolbar, TSharedPtr<SHorizontalBox> /* Toolbar */, DataStorage::RowHandle /* Outliner */);
 
 struct FTedsOutlinerColumnParams
 {
@@ -187,6 +189,9 @@ struct FTedsOutlinerParams
 
 	// Delegate used by the SSceneOutliner to decide whether to populate
 	FOnCanPopulate OnCanPopulate;
+
+	// Delegate fired by the mode's CustomAddToToolbar - extender adds widgets to the outliner toolbar.
+	FOnCustomAddToToolbar OnCustomAddToToolbar;
 
 	// If true, this Outliner will include a column for row handle
 	bool bShowRowHandleColumn;

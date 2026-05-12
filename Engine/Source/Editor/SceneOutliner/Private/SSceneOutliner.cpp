@@ -693,6 +693,11 @@ void SSceneOutliner::Refresh()
 	bNeedsRefresh = true;
 }
 
+void SSceneOutliner::CustomAddToToolbar(TSharedPtr<SHorizontalBox> Toolbar)
+{
+	Mode->CustomAddToToolbar(Toolbar);
+}
+
 void SSceneOutliner::FullRefresh()
 {
 	UE_LOGF(LogSceneOutliner, Verbose, "Full Refresh");
