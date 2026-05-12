@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/Timecode.h"
 
 
 struct FFrameRate;
@@ -24,6 +25,9 @@ namespace UE::RivermaxCore
 	 * Returns current frame number for the incoming PTP time for the given frame rate.
 	 */
 	RIVERMAXCORE_API uint64 GetFrameNumber(const uint64 InPTPTimeNanosec, const FFrameRate& InRate);
+
+	/** Decodes 16 ATC LTC UDWs (produced by TimecodeToAtcUDW10) back to FTimecode. */
+	RIVERMAXCORE_API FTimecode AtcUDW10ToTimecode(const TArray<uint16>& UDWs);
 }
 
 

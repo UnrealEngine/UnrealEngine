@@ -1,26 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RivermaxInputStream.h"
+#include "RivermaxInputVideoStream.h"
 
 #include "Async/Async.h"
-#include "HAL/CriticalSection.h"
+#if PLATFORM_WINDOWS
+#include "CudaModule.h"
+#include "ID3D12DynamicRHI.h"
+#endif
 #include "IRivermaxCoreModule.h"
 #include "IRivermaxManager.h"
-#include "Misc/ByteSwap.h"
 #include "RenderGraphUtils.h"
 #include "RivermaxLog.h"
 #include "RivermaxPTPUtils.h"
 #include "RivermaxTracingUtils.h"
 #include "RivermaxUtils.h"
 #include "RTPHeader.h"
-
-#if PLATFORM_WINDOWS
-#include "CudaModule.h"
-#include "ID3D12DynamicRHI.h"
-#include <WS2tcpip.h>
-#elif PLATFORM_LINUX
-#include <arpa/inet.h>
-#endif
 
 namespace UE::RivermaxCore::Private
 {
@@ -62,16 +56,10 @@ namespace UE::RivermaxCore::Private
 		}
 
 	private:
-		// The CUDA context to push/pop.
 		CUcontext Ctx = nullptr;
-
-		// since cuCtxPopCurrent is a no-op if cuCtxPushCurrent failed, track whether we pushed successfully.
 		bool bPushed = false;
 	};
 #endif // PLATFORM_WINDOWS
-
-	/** Initialization calls to Rivermax SDK isn't threadsafe and to prevent stalling game thread, a critical section is shared across streams */
-	static FCriticalSection InitCriticalSection;
 
 	static TAutoConsoleVariable<float> CVarWaitForCompletionTimeout(
 		TEXT("Rivermax.Input.WaitCompletionTimeout"),
@@ -133,11 +121,10 @@ namespace UE::RivermaxCore::Private
 			{
 				DetectedResolution.X = NewHeader.GetLastRowOffset() + (LastPayloadSize / ExpectedFormatInfo.PixelGroupSize * ExpectedFormatInfo.PixelGroupCoverage);
 				DetectedResolution.Y = NewHeader.GetLastRowNumber() + 1;
-				
-				// Renable logging when a valid incoming frame was detected
+
 				bHasLoggedSamplingWarning = false;
 			}
-			else if(!bHasLoggedSamplingWarning)
+			else if (!bHasLoggedSamplingWarning)
 			{
 				bHasLoggedSamplingWarning = true;
 				UE_LOGF(LogRivermax, Warning, "Detected incoming signal with unexpected sampling type.");
@@ -173,127 +160,48 @@ namespace UE::RivermaxCore::Private
 		return DetectedResolution.X > 0 && DetectedResolution.Y > 0;
 	}
 
-	FRivermaxInputStream::FRivermaxInputStream()
+	FRivermaxInputVideoStream::FRivermaxInputVideoStream()
 	{
-
+		RivermaxStreamType = ERivermaxStreamType::ST2110_20;
 	}
 
-	FRivermaxInputStream::~FRivermaxInputStream()
+	FRivermaxInputVideoStream::~FRivermaxInputVideoStream()
 	{
 		Uninitialize();
 	}
 
-	bool FRivermaxInputStream::Initialize(const FRivermaxInputStreamOptions& InOptions, IRivermaxInputStreamListener& InListener)
+	void FRivermaxInputVideoStream::OnPreInitialize(IRivermaxCoreModule& RivermaxModule)
 	{
-		IRivermaxCoreModule& RivermaxModule = FModuleManager::LoadModuleChecked<IRivermaxCoreModule>(TEXT("RivermaxCore"));
-		if (RivermaxModule.GetRivermaxManager()->ValidateLibraryIsLoaded() == false)
-		{
-			UE_LOGF(LogRivermax, Warning, "Can't create Rivermax Input Stream. Library isn't initialized.");
-			return false;
-		}
-
-		Options = InOptions;
-		Listener = &InListener;
 		FormatInfo = FStandardVideoFormat::GetVideoFormatInfo(Options.PixelFormat);
 		ExpectedPayloadSize = CVarExpectedPayloadSize.GetValueOnGameThread();
 		bIsDynamicHeaderEnabled = RivermaxModule.GetRivermaxManager()->EnableDynamicHeaderSupport(Options.InterfaceAddress);
-		CachedAPI = RivermaxModule.GetRivermaxManager()->GetApi();
-		checkSlow(CachedAPI);
 
 		if (Options.bEnforceVideoFormat)
 		{
 			StreamResolution = Options.EnforcedResolution;
 		}
-		
-		// For now, we don't try to detect pixel format so use what the user selected
+
 		FrameDescriptionTracking.ExpectedSamplingType = Options.PixelFormat;
-
-		InitTaskFuture = Async(EAsyncExecution::TaskGraph, [this]()
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxInputStream::InitStream);
-			FScopeLock Lock(&InitCriticalSection);
-
-			// If the stream is trying to shutdown before the init task has even started, don't bother
-			if (bIsShuttingDown.load(std::memory_order_acquire))
-			{
-				return;
-			}
-
-			// Initialize stream builder
-			CachedAPI->rmx_input_init_stream(&StreamParameters, RMX_INPUT_RAW_PACKET);
-
-			FString ErrorMessage;
-			FNetworkSettings NetworkSettings;
-			bool bWasSuccessful = InitializeNetworkSettings(NetworkSettings, ErrorMessage);
-			if(bWasSuccessful)
-			{
-				bWasSuccessful = InitializeStreamParameters(ErrorMessage);
-
-				if (bWasSuccessful)
-				{
-					bWasSuccessful = FinalizeStreamCreation(NetworkSettings, ErrorMessage);
-				}
-			}
-
-			if (bWasSuccessful)
-			{
-				// Stream creation succeeded, launch reception thread
-				bIsActive = true;
-				RivermaxThread = FRunnableThread::Create(this, TEXT("Rivermax InputStream Thread"), 128 * 1024, TPri_AboveNormal, FPlatformAffinity::GetPoolThreadMask());
-
-				UE_LOGF(LogRivermax, Display, "Input stream started listening to stream %ls:%d on interface %ls%ls"
-					, *Options.StreamAddress
-					, Options.Port
-					, *Options.InterfaceAddress
-					, bIsUsingGPUDirect ? TEXT(" using GPUDirect") : TEXT(""));
-			}
-			else
-			{
-				UE_LOGF(LogRivermax, Warning, "%ls", *ErrorMessage);
-			}
-			
-			FRivermaxInputInitializationResult Result;
-			Result.bHasSucceed = bWasSuccessful;
-			Result.bIsGPUDirectSupported = bIsUsingGPUDirect;
-			Listener->OnInitializationCompleted(Result);
-		});
-		
-		return true;
 	}
 
-	void FRivermaxInputStream::Uninitialize()
+	void FRivermaxInputVideoStream::OnPreThreadStop()
 	{
-		bIsShuttingDown = true;
-
-		//If init task is ongoing, wait till it's done
-		if (InitTaskFuture.IsReady() == false)
-		{
-			InitTaskFuture.Wait();
-		}
-
-		// Since cuda callback was fed raw payload pointer, GPU Stream needs to be synchronized to make sure the callback is called and there are no memory leaks.
 #if PLATFORM_WINDOWS
 		if (bIsUsingGPUDirect && GPUStream)
 		{
 			FCUDAModule& CudaModule = FModuleManager::GetModuleChecked<FCUDAModule>("CUDA");
 			FRivermaxScopedCudaContext CudaScopedContext(CudaModule.GetCudaContextForDevice(GPUDeviceIndex));
-			CUresult Status = CudaModule.DriverAPI()->cuStreamSynchronize(reinterpret_cast<CUstream>(GPUStream));
+			const CUresult Status = CudaModule.DriverAPI()->cuStreamSynchronize(reinterpret_cast<CUstream>(GPUStream));
 			if (Status != CUDA_SUCCESS)
 			{
 				UE_LOGF(LogRivermax, Warning, "CUDA Failed to synchronize stream. Status: %d", Status);
 			}
 		}
 #endif // PLATFORM_WINDOWS
+	}
 
-		if (RivermaxThread != nullptr)
-		{
-			Stop();
-			RivermaxThread->Kill(true);
-			delete RivermaxThread;
-			RivermaxThread = nullptr;
-			UE_LOGF(LogRivermax, Log, "Rivermax Input stream has shutdown");
-		}
-
+	void FRivermaxInputVideoStream::OnPostThreadStop()
+	{
 		if (bIsDynamicHeaderEnabled)
 		{
 			if (IRivermaxCoreModule* RivermaxModule = FModuleManager::GetModulePtr<IRivermaxCoreModule>(TEXT("RivermaxCore")))
@@ -302,84 +210,69 @@ namespace UE::RivermaxCore::Private
 			}
 			bIsDynamicHeaderEnabled = false;
 		}
-
-		DeallocateBuffers();
 	}
 
-	void FRivermaxInputStream::Process_AnyThread()
+	FString FRivermaxInputVideoStream::GetThreadName() const
 	{
-		const size_t MinChunkSize = 0;
-		const size_t MaxChunkSize = 5000;
-		const int Timeout = 0;
-		const int Flags = 0;
-		const rmx_input_completion* Completion = nullptr;
-		
-		checkSlow(CachedAPI);
-		rmx_status Status = CachedAPI->rmx_input_get_next_chunk(&BufferConfiguration.ChunkHandle);
-		if (Status == RMX_OK)
-		{
-			Completion = CachedAPI->rmx_input_get_chunk_completion(&BufferConfiguration.ChunkHandle);
-			if (Completion)
-			{
-				ParseChunks(Completion);
-			}
-		}
-		else
-		{
-			UE_LOGF(LogRivermax, Warning, "Rivermax Input stream failed to get next chunk. Status: %d", Status);
-		}
-
-		FPlatformProcess::SleepNoStats(UE::RivermaxCore::Private::Utils::SleepTimeSeconds);
+		return TEXT("Rivermax InputStream Thread");
 	}
 
-	bool FRivermaxInputStream::Init()
+	bool FRivermaxInputVideoStream::GetGPUDirectSupported() const
 	{
-		return true;
+		return bIsUsingGPUDirect;
 	}
 
-	uint32 FRivermaxInputStream::Run()
+	void FRivermaxInputVideoStream::OnStreamCreated()
 	{
-		while (bIsActive)
-		{
-			Process_AnyThread();
-			LogStats();
-		}
-
-		if (StreamId)
-		{
-			checkSlow(CachedAPI);
-			rmx_status Status = CachedAPI->rmx_input_detach_flow(StreamId, &FlowAttribute);
-			if (Status != RMX_OK)
-			{
-				UE_LOGF(LogRivermax, Warning, "Failed to detach rivermax flow %d from input stream %d. Status: %d", FlowTag, StreamId, Status);
-			}
-
-			Status = CachedAPI->rmx_input_destroy_stream(StreamId);
-
-			if (Status != RMX_OK)
-			{
-				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d correctly. Status: %d", StreamId, Status);
-			}
-		}
-
-		return 0;
+		BufferConfiguration.DataStride = CachedAPI->rmx_input_get_stride_size(&StreamParameters, BufferConfiguration.DataBlockID);
+		BufferConfiguration.HeaderStride = CachedAPI->rmx_input_get_stride_size(&StreamParameters, BufferConfiguration.HeaderBlockID);
 	}
 
-	void FRivermaxInputStream::Stop()
+	size_t FRivermaxInputVideoStream::GetMaxCompletionChunkSize() const
 	{
-		bIsActive = false;
+		return 5000;
 	}
 
-	void FRivermaxInputStream::Exit()
+	void FRivermaxInputVideoStream::LogStreamDescriptionOnCreation() const
 	{
-
+		UE_LOGF(LogRivermax, Display, "Input stream started listening to stream %ls:%d on interface %ls%ls"
+			, *Options.StreamAddress
+			, Options.Port
+			, *Options.InterfaceAddress
+			, bIsUsingGPUDirect ? TEXT(" using GPUDirect") : TEXT(""));
 	}
 
-	void FRivermaxInputStream::ParseChunks(const rmx_input_completion* Completion)
+	void FRivermaxInputVideoStream::PrintStats()
+	{
+		UE_LOGF(LogRivermax, Verbose, "Stream %d (%ls:%u) stats: FrameCount: %llu, EndOfFrame: %llu, Chunks: %llu, Bytes: %llu, PacketLossInFrame: %llu, TotalPacketLoss: %llu, BiggerFrames: %llu, InvalidFrames: %llu, InvalidHeader: %llu, EmptyCompletion: %llu"
+			, StreamId
+			, *Options.StreamAddress
+			, Options.Port
+			, StreamStats.FramesReceived
+			, StreamStats.EndOfFrameReceived
+			, StreamStats.ChunksReceived
+			, StreamStats.BytesReceived
+			, StreamStats.FramePacketLossCount
+			, StreamStats.TotalPacketLossCount
+			, StreamStats.BiggerFramesCount
+			, StreamStats.InvalidFramesCount
+			, StreamStats.InvalidHeadercount
+			, StreamStats.EmptyCompletionCount
+		);
+
+		UE_LOGF(LogRivermax, Verbose, "Stream %d (%ls:%u) first packet interval: - Min: %llu. Max: %llu. Avg: %llu."
+			, StreamId
+			, *Options.StreamAddress
+			, Options.Port
+			, StreamStats.MinFirstPacketIntervalNS
+			, StreamStats.MaxFirstPacketIntervalNS
+			, StreamStats.FirstPacketIntervalAccumulatorNS);
+	}
+
+	void FRivermaxInputVideoStream::ParseChunks(const rmx_input_completion* Completion)
 	{
 		const size_t PacketCount = rmx_input_get_completion_chunk_size(Completion);
 
-		// We need to get all samples once per group of packets and store against its frame number.
 		for (uint64 StrideIndex = 0; StrideIndex < PacketCount; ++StrideIndex)
 		{
 			++StreamStats.ChunksReceived;
@@ -390,7 +283,7 @@ namespace UE::RivermaxCore::Private
 			RawHeaderPtr += StrideIndex * BufferConfiguration.HeaderStride;
 			DataPtr += StrideIndex * BufferConfiguration.DataStride;
 
-			const rmx_input_packet_info* PacketInfo = CachedAPI->rmx_input_get_packet_info(&BufferConfiguration.ChunkHandle, StrideIndex);
+			const rmx_input_packet_info* PacketInfo = CachedAPI->rmx_input_get_packet_info(&ChunkHandle, StrideIndex);
 			const size_t PacketSize = rmx_input_get_packet_size(PacketInfo, BufferConfiguration.DataBlockID);
 			const size_t HeaderSize = rmx_input_get_packet_size(PacketInfo, BufferConfiguration.HeaderBlockID);
 			if (PacketSize > 0 && HeaderSize > 0)
@@ -407,16 +300,11 @@ namespace UE::RivermaxCore::Private
 					}
 				}
 
-				const uint64 PacketTimstamp = rmx_input_get_packet_timestamp(PacketInfo);
-				
-
-				// Get RTPHeader address from the raw net header.
-				// This could potentially end up in out-of-bounds read, but not in current case. TODO: Handle this in the future when more stream types are added.
 				const FVideoRTPHeader& RawRTPHeaderPtr = reinterpret_cast<const FVideoRTPHeader&>(*GetRTPHeaderPointerVideo(RawHeaderPtr));
 				if (RawRTPHeaderPtr.RTPHeader.Version == 2)
 				{
 					FRTPHeader RTPHeader(RawRTPHeaderPtr);
-					// Add trace for the first packet of a frame to help visualize reception of a full frame in time
+
 					if (bIsFirstPacketReceived == false)
 					{
 						const uint32 FrameNumber = Utils::TimestampToFrameNumber(RTPHeader.Timestamp, Options.FrameRate);
@@ -433,7 +321,7 @@ namespace UE::RivermaxCore::Private
 							const uint64 FirstPacketInterval = CurrentTime - FrameBoundary;
 							StreamStats.MinFirstPacketIntervalNS = FMath::Min(StreamStats.MinFirstPacketIntervalNS, FirstPacketInterval);
 							StreamStats.MaxFirstPacketIntervalNS = FMath::Max(StreamStats.MaxFirstPacketIntervalNS, FirstPacketInterval);
-							
+
 							constexpr double Alpha = 0.8;
 							StreamStats.FirstPacketIntervalAccumulatorNS = Alpha * FirstPacketInterval + ((1.0 - Alpha) * StreamStats.FirstPacketIntervalAccumulatorNS);
 
@@ -450,22 +338,20 @@ namespace UE::RivermaxCore::Private
 								const uint32 IntervalMicroSec = FirstPacketInterval / 1000;
 								if (IntervalMicroSec > (uint32)GLargeFirstPacketIntervalThresholdMicroSec)
 								{
-
 									UE_LOGF(LogRivermax, Warning, "Large First packet interval: %llu. Min: %llu. Max: %llu. Avg: %llu."
-									, FirstPacketInterval
-									, StreamStats.MinFirstPacketIntervalNS
-									, StreamStats.MaxFirstPacketIntervalNS
-									, StreamStats.FirstPacketIntervalAccumulatorNS);
+										, FirstPacketInterval
+										, StreamStats.MinFirstPacketIntervalNS
+										, StreamStats.MaxFirstPacketIntervalNS
+										, StreamStats.FirstPacketIntervalAccumulatorNS);
 								}
 							}
 						}
 					}
 
 					StreamStats.BytesReceived += PacketSize + HeaderSize;
-					
+
 					UpdateFrameTracking(RTPHeader);
 
-					// Get video sample to write into (once per frame)
 					if (!StreamData.CurrentSamples.Contains(IRivermaxSample::ESampleType::Video) && State != EReceptionState::FrameError)
 					{
 						TSharedPtr<IRivermaxVideoSample> Sample = GetVideoSampleForReception(RTPHeader);
@@ -507,7 +393,7 @@ namespace UE::RivermaxCore::Private
 		}
 	}
 
-	TSharedPtr<IRivermaxVideoSample> FRivermaxInputStream::GetVideoSampleForReception(const FRTPHeader& RTPHeader)
+	TSharedPtr<IRivermaxVideoSample> FRivermaxInputVideoStream::GetVideoSampleForReception(const FRTPHeader& RTPHeader)
 	{
 		using namespace UE::RivermaxCore::Private::Utils;
 
@@ -520,16 +406,12 @@ namespace UE::RivermaxCore::Private
 		const uint32 PixelCount = StreamResolution.X * StreamResolution.Y;
 		const uint32 FrameSize = PixelCount / FormatInfo.PixelGroupCoverage * FormatInfo.PixelGroupSize;
 		Descriptor.VideoBufferSize = FrameSize;
-		FRivermaxInputVideoFrameRequest Request;
+
 		TSharedPtr<IRivermaxVideoSample> OutSample = Listener->OnVideoFrameRequested(Descriptor);
 
-		// Reset current frame to know when we have a valid one
 		StreamData.CurrentFrameVideoBuffer = nullptr;
 		if (OutSample.IsValid())
 		{
-			
-
-#if PLATFORM_WINDOWS
 			if (bIsUsingGPUDirect)
 			{
 				FBufferRHIRef RHIBuffer = OutSample->GetGPUBuffer()->GetRHI();
@@ -539,16 +421,13 @@ namespace UE::RivermaxCore::Private
 				}
 			}
 			else
-#endif // PLATFORM_WINDOWS
 			{
 				StreamData.CurrentFrameVideoBuffer = OutSample->GetVideoBufferRawPtr(Descriptor.VideoBufferSize);
 			}
 		}
 
-		// Verify if we were able to request a valid frame. If engine is blocked, it could happen that there is none available 
 		if (StreamData.CurrentFrameVideoBuffer == nullptr)
 		{
-			// If we failed getting one, reset the valid first frame received and wait for the next one
 			UE_LOGF(LogRivermax, Verbose, "Could not get a new frame for incoming frame with timestamp %u and frame number %u", RTPHeader.Timestamp, Descriptor.FrameNumber);
 			Listener->OnVideoFrameReceptionError(OutSample);
 			State = EReceptionState::FrameError;
@@ -569,57 +448,20 @@ namespace UE::RivermaxCore::Private
 		return OutSample;
 	}
 
-	void FRivermaxInputStream::LogStats()
+	void FRivermaxInputVideoStream::AllocateBuffers()
 	{
-		static constexpr double LoggingInterval = 1.0;
-
-		const double CurrentTime = FPlatformTime::Seconds();
-		if (CurrentTime - LastLoggingTimestamp >= LoggingInterval)
-		{
-			LastLoggingTimestamp = CurrentTime;
-			UE_LOGF(LogRivermax, Verbose, "Stream %d (%ls:%u) stats: FrameCount: %llu, EndOfFrame: %llu, Chunks: %llu, Bytes: %llu, PacketLossInFrame: %llu, TotalPacketLoss: %llu, BiggerFrames: %llu, InvalidFrames: %llu, InvalidHeader: %llu, EmptyCompletion: %llu"
-			, StreamId
-			, *Options.StreamAddress
-			, Options.Port
-			, StreamStats.FramesReceived
-			, StreamStats.EndOfFrameReceived
-			, StreamStats.ChunksReceived
-			, StreamStats.BytesReceived
-			, StreamStats.FramePacketLossCount
-			, StreamStats.TotalPacketLossCount
-			, StreamStats.BiggerFramesCount
-			, StreamStats.InvalidFramesCount
-			, StreamStats.InvalidHeadercount
-			, StreamStats.EmptyCompletionCount
-			);
-
-			UE_LOGF(LogRivermax, Verbose, "Stream %d (%ls:%u) first packet interval: - Min: %llu. Max: %llu. Avg: %llu."
-				, StreamId
-				, *Options.StreamAddress
-				, Options.Port
-				, StreamStats.MinFirstPacketIntervalNS
-				, StreamStats.MaxFirstPacketIntervalNS
-				, StreamStats.FirstPacketIntervalAccumulatorNS);
-
-		}
-	}
-
-	void FRivermaxInputStream::AllocateBuffers()
-	{
-#if PLATFORM_WINDOWS
 		IRivermaxCoreModule& RivermaxModule = FModuleManager::LoadModuleChecked<IRivermaxCoreModule>(TEXT("RivermaxCore"));
 		if (RivermaxModule.GetRivermaxManager()->IsGPUDirectInputSupported() && Options.bUseGPUDirect)
 		{
 			bIsUsingGPUDirect = AllocateGPUBuffers();
 		}
-#endif // PLATFORM_WINDOWS
 
 		constexpr uint32 CacheLineSize = PLATFORM_CACHE_LINE_SIZE;
 		if (bIsUsingGPUDirect == false)
 		{
 			BufferConfiguration.DataMemory->addr = FMemory::Malloc(BufferConfiguration.PayloadSize, CacheLineSize);
 		}
-		
+
 		BufferConfiguration.HeaderMemory->addr = FMemory::Malloc(BufferConfiguration.HeaderSize, CacheLineSize);
 
 		constexpr rmx_mkey_id InvalidKey = ((rmx_mkey_id)(-1L));
@@ -627,14 +469,10 @@ namespace UE::RivermaxCore::Private
 		BufferConfiguration.HeaderMemory->mkey = InvalidKey;
 	}
 
-	bool FRivermaxInputStream::AllocateGPUBuffers()
+	bool FRivermaxInputVideoStream::AllocateGPUBuffers()
 	{
-#if !PLATFORM_WINDOWS
-		return false;
-#else
-		// Allocate memory space where rivermax input will write received buffer to
-
-		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxInputStream::AllocateGPUBuffers);
+#if PLATFORM_WINDOWS
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxInputVideoStream::AllocateGPUBuffers);
 
 		const ERHIInterfaceType RHIType = RHIGetInterfaceType();
 		if (RHIType != ERHIInterfaceType::D3D12)
@@ -646,7 +484,7 @@ namespace UE::RivermaxCore::Private
 		FCUDAModule& CudaModule = FModuleManager::GetModuleChecked<FCUDAModule>("CUDA");
 		GPUDeviceIndex = CudaModule.GetCudaDeviceIndex();
 		FRivermaxScopedCudaContext CudaScopedContext(CudaModule.GetCudaContextForDevice(GPUDeviceIndex));
-		// Todo: Add support for mgpu. 
+
 		CUdevice CudaDevice;
 		CUresult Status = CudaModule.DriverAPI()->cuDeviceGet(&CudaDevice, GPUDeviceIndex);
 		if (Status != CUDA_SUCCESS)
@@ -657,12 +495,11 @@ namespace UE::RivermaxCore::Private
 
 		CUmemAllocationProp AllocationProperties = {};
 		AllocationProperties.type = CU_MEM_ALLOCATION_TYPE_PINNED;
-		AllocationProperties.allocFlags.gpuDirectRDMACapable = 1; //is that required?
+		AllocationProperties.allocFlags.gpuDirectRDMACapable = 1;
 		AllocationProperties.allocFlags.usage = 0;
 		AllocationProperties.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
 		AllocationProperties.location.id = CudaDevice;
 
-		// Get memory granularity required for cuda device. We need to align allocation with this.
 		size_t Granularity;
 		Status = CudaModule.DriverAPI()->cuMemGetAllocationGranularity(&Granularity, &AllocationProperties, CU_MEM_ALLOC_GRANULARITY_RECOMMENDED);
 		if (Status != CUDA_SUCCESS)
@@ -671,55 +508,60 @@ namespace UE::RivermaxCore::Private
 			return false;
 		}
 
-		// Cuda requires allocated memory to be aligned with a certain granularity
 		const size_t CudaAlignedAllocation = (BufferConfiguration.PayloadSize % Granularity) ? BufferConfiguration.PayloadSize + (Granularity - (BufferConfiguration.PayloadSize % Granularity)) : BufferConfiguration.PayloadSize;
-		
+
 		CUdeviceptr CudaBaseAddress;
 		constexpr CUdeviceptr InitialAddress = 0;
 		constexpr int32 Flags = 0;
 		Status = CudaModule.DriverAPI()->cuMemAddressReserve(&CudaBaseAddress, CudaAlignedAllocation, Granularity, InitialAddress, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to reserve memory for %zu bytes. Status: %d", CudaAlignedAllocation, Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to reserve memory for %llu bytes. Status: %d", (unsigned long long)CudaAlignedAllocation, Status);
 			return false;
 		}
 
-		// Make the allocation on device memory
 		CUmemGenericAllocationHandle Handle;
 		Status = CudaModule.DriverAPI()->cuMemCreate(&Handle, CudaAlignedAllocation, &AllocationProperties, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
 			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to create memory on device. Status: %d", Status);
+			CudaModule.DriverAPI()->cuMemAddressFree(CudaBaseAddress, CudaAlignedAllocation);
 			return false;
 		}
-		UE_LOGF(LogRivermax, Verbose, "Allocated %zu cuda memory", CudaAlignedAllocation);
+		UE_LOGF(LogRivermax, Verbose, "Allocated %llu cuda memory", (unsigned long long)CudaAlignedAllocation);
 
-		bool bExit = false;
+		bool bMapped = false;
 		constexpr int32 Offset = 0;
 		Status = CudaModule.DriverAPI()->cuMemMap(CudaBaseAddress, CudaAlignedAllocation, Offset, Handle, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
 			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to map memory. Status: %d", Status);
-			// Need to release handle no matter what
-			bExit = true;
 		}
-
-		GPUAllocatedMemorySize = CudaAlignedAllocation;
-		GPUAllocatedMemoryBaseAddress = reinterpret_cast<void*>(CudaBaseAddress);
+		else
+		{
+			bMapped = true;
+		}
 
 		Status = CudaModule.DriverAPI()->cuMemRelease(Handle);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to release handle. Status: %d", Status);
+			// cuMemRelease failure is a CUDA driver-level error. The physical allocation backing Handle
+			// cannot be recovered — it will leak. Best-effort: release the VA space and mapping.
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to release handle (physical GPU memory leaked). Status: %d", Status);
+			if (bMapped)
+			{
+				CudaModule.DriverAPI()->cuMemUnmap(CudaBaseAddress, CudaAlignedAllocation);
+			}
+			CudaModule.DriverAPI()->cuMemAddressFree(CudaBaseAddress, CudaAlignedAllocation);
 			return false;
 		}
 
-		if (bExit)
+		if (!bMapped)
 		{
+			CudaModule.DriverAPI()->cuMemAddressFree(CudaBaseAddress, CudaAlignedAllocation);
 			return false;
 		}
 
-		// Setup access description.
 		CUmemAccessDesc MemoryAccessDescription = {};
 		MemoryAccessDescription.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
 		MemoryAccessDescription.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
@@ -729,6 +571,8 @@ namespace UE::RivermaxCore::Private
 		if (Status != CUDA_SUCCESS)
 		{
 			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to configure memory access. Status: %d", Status);
+			CudaModule.DriverAPI()->cuMemUnmap(CudaBaseAddress, CudaAlignedAllocation);
+			CudaModule.DriverAPI()->cuMemAddressFree(CudaBaseAddress, CudaAlignedAllocation);
 			return false;
 		}
 
@@ -737,28 +581,35 @@ namespace UE::RivermaxCore::Private
 		if (Status != CUDA_SUCCESS)
 		{
 			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to create its stream. Status: %d", Status);
+			CudaModule.DriverAPI()->cuMemUnmap(CudaBaseAddress, CudaAlignedAllocation);
+			CudaModule.DriverAPI()->cuMemAddressFree(CudaBaseAddress, CudaAlignedAllocation);
 			return false;
 		}
-
-		GPUStream = CudaStream;
 
 		Status = CudaModule.DriverAPI()->cuCtxSynchronize();
 		if (Status != CUDA_SUCCESS)
 		{
 			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to synchronize context. Status: %d", Status);
+			CudaModule.DriverAPI()->cuStreamDestroy(CudaStream);
+			CudaModule.DriverAPI()->cuMemUnmap(CudaBaseAddress, CudaAlignedAllocation);
+			CudaModule.DriverAPI()->cuMemAddressFree(CudaBaseAddress, CudaAlignedAllocation);
 			return false;
 		}
 
-		// Give rivermax input buffer config the pointer to gpu allocated memory
+		// All CUDA initialization succeeded — commit state.
+		GPUAllocatedMemorySize = CudaAlignedAllocation;
+		GPUAllocatedMemoryBaseAddress = reinterpret_cast<void*>(CudaBaseAddress);
+		GPUStream = CudaStream;
 		BufferConfiguration.DataMemory->addr = GPUAllocatedMemoryBaseAddress;
-
 		CallbackPayload = MakeShared<FCallbackPayload>();
 
 		return true;
+#else
+		return false;
 #endif // PLATFORM_WINDOWS
 	}
 
-	void FRivermaxInputStream::DeallocateBuffers()
+	void FRivermaxInputVideoStream::DeallocateBuffers()
 	{
 #if PLATFORM_WINDOWS
 		if (GPUAllocatedMemorySize > 0)
@@ -778,15 +629,13 @@ namespace UE::RivermaxCore::Private
 			{
 				UE_LOGF(LogRivermax, Warning, "Failed to free cuda memory used for input stream. Status: %d", Status);
 			}
-			UE_LOGF(LogRivermax, Verbose, "Deallocated %d cuda memory at address %lld", GPUAllocatedMemorySize, GPUAllocatedMemoryBaseAddress);
+			UE_LOGF(LogRivermax, Verbose, "Deallocated %llu cuda memory at address %p", (unsigned long long)GPUAllocatedMemorySize, GPUAllocatedMemoryBaseAddress);
 
 			GPUAllocatedMemorySize = 0;
 			GPUAllocatedMemoryBaseAddress = 0;
 
-
 			for (const TPair<FRHIBuffer*, FCudaExternalBufferMapping>& Entry : BufferGPUMemoryMap)
 			{
-
 				if (Entry.Value.ExternalMemory)
 				{
 					Status = CudaModule.DriverAPI()->cuDestroyExternalMemory(reinterpret_cast<CUexternalMemory>(Entry.Value.ExternalMemory));
@@ -806,18 +655,26 @@ namespace UE::RivermaxCore::Private
 			GPUStream = nullptr;
 		}
 #endif // PLATFORM_WINDOWS
+
+		if (BufferConfiguration.HeaderMemory && BufferConfiguration.HeaderMemory->addr)
+		{
+			FMemory::Free(BufferConfiguration.HeaderMemory->addr);
+			BufferConfiguration.HeaderMemory->addr = nullptr;
+		}
+
+		if (bIsUsingGPUDirect == false && BufferConfiguration.DataMemory && BufferConfiguration.DataMemory->addr)
+		{
+			FMemory::Free(BufferConfiguration.DataMemory->addr);
+			BufferConfiguration.DataMemory->addr = nullptr;
+		}
 	}
 
-	void* FRivermaxInputStream::GetMappedBuffer(const FBufferRHIRef& InBuffer)
+	void* FRivermaxInputVideoStream::GetMappedBuffer(const FBufferRHIRef& InBuffer)
 	{
-#if !PLATFORM_WINDOWS
-		return nullptr;
-#else
-		// If we are here, d3d12 had to have been validated
+#if PLATFORM_WINDOWS
 		const ERHIInterfaceType RHIType = RHIGetInterfaceType();
 		check(RHIType == ERHIInterfaceType::D3D12);
 
-		//Do we already have a mapped address for this buffer
 		if (BufferGPUMemoryMap.Find((InBuffer)) == nullptr)
 		{
 			int64 BufferMemorySize = 0;
@@ -825,7 +682,6 @@ namespace UE::RivermaxCore::Private
 			HANDLE D3D12BufferHandle = 0;
 			CUDA_EXTERNAL_MEMORY_HANDLE_DESC CudaExtMemHandleDesc = {};
 
-			// Create shared handle for our buffer
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RmaxInput_D3D12CreateSharedHandle);
 
@@ -895,15 +751,15 @@ namespace UE::RivermaxCore::Private
 
 				BufferGPUMemoryMap.Add(InBuffer, MappingInfo);
 			}
-
 		}
 
-		// At this point, we have the mapped buffer in cuda space and we can use it to schedule a memcpy on cuda engine.
 		return BufferGPUMemoryMap[InBuffer].MappedPtr;
+#else
+		return nullptr;
 #endif // PLATFORM_WINDOWS
 	}
 
-	void FRivermaxInputStream::ProcessSRD(const FRTPHeader& RTPHeader, const uint8* DataPtr)
+	void FRivermaxInputVideoStream::ProcessSRD(const FRTPHeader& RTPHeader, const uint8* DataPtr)
 	{
 		if (RTPHeader.SRD1.Length <= 0)
 		{
@@ -919,7 +775,6 @@ namespace UE::RivermaxCore::Private
 
 		if (bIsUsingGPUDirect)
 		{
-			// Initial case (start address)
 			if (StreamData.DeviceWritePointerOne == nullptr)
 			{
 				StreamData.DeviceWritePointerOne = DataPtr;
@@ -927,19 +782,17 @@ namespace UE::RivermaxCore::Private
 			}
 			else
 			{
-				// Detection of wrap around -> Move tracking to second buffer
 				if (StreamData.DeviceWritePointerTwo == nullptr && DataPtr < StreamData.DeviceWritePointerOne)
 				{
 					StreamData.DeviceWritePointerTwo = DataPtr;
 					StreamData.SizeToWriteTwo = 0;
 				}
 
-				// Case where we track memory in first buffer
 				if (StreamData.DeviceWritePointerTwo == nullptr)
 				{
 					StreamData.SizeToWriteOne += PayloadSize;
 				}
-				else // Tracking memory in second buffer
+				else
 				{
 					StreamData.SizeToWriteTwo += PayloadSize;
 				}
@@ -962,7 +815,7 @@ namespace UE::RivermaxCore::Private
 		StreamData.ReceivedSize += PayloadSize;
 	}
 
-	void FRivermaxInputStream::ProcessLastSRD(const FRTPHeader& RTPHeader, const uint8* DataPtr, TSharedPtr<IRivermaxSample> InSample)
+	void FRivermaxInputVideoStream::ProcessLastSRD(const FRTPHeader& RTPHeader, const uint8* DataPtr, TSharedPtr<IRivermaxSample> InSample)
 	{
 		if (StreamData.ReceivedSize == StreamData.ExpectedSize)
 		{
@@ -970,10 +823,9 @@ namespace UE::RivermaxCore::Private
 			uint32 FrameNumber = Utils::TimestampToFrameNumber(RTPHeader.Timestamp, Options.FrameRate);
 			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxInReceivedFrameTraceEvents[FrameNumber % 10]);
 
-#if PLATFORM_WINDOWS
 			if (bIsUsingGPUDirect)
 			{
-				// For gpudirect, we need all payload sizes to be equal with the exception of the last one.
+#if PLATFORM_WINDOWS
 				if (FrameDescriptionTracking.CommonPayloadSize <= 0)
 				{
 					UE_LOGF(LogRivermax, Warning, "Unsupported variable SRD length detected while GPUDirect is used. Disable GPUDirect and reopen the stream.");
@@ -986,7 +838,6 @@ namespace UE::RivermaxCore::Private
 					return;
 				}
 
-				//Frame received entirely, time to copy it from rivermax gpu scratchpad to our own gpu memory
 				FCUDAModule& CudaModule = FModuleManager::GetModuleChecked<FCUDAModule>("CUDA");
 				FRivermaxScopedCudaContext CudaScopedContext(CudaModule.GetCudaContextForDevice(GPUDeviceIndex));
 
@@ -996,24 +847,18 @@ namespace UE::RivermaxCore::Private
 				const uint32 NumSRDPartOne = StreamData.SizeToWriteOne / FrameDescriptionTracking.CommonPayloadSize;
 				const uint32 NumSRDPartTwo = StreamData.SizeToWriteTwo / FrameDescriptionTracking.CommonPayloadSize;
 
-				// Use cuda's 2d memcopy to do a source and destination stride difference memcopy
-				// We initialize rivermax stream with a payload size blindly since we don't know what the sender will use
-				// So, we use a big value by default and expect SRD to be smaller
-				// This memcopy will consume the SRD size value but jump the init payload size value on the source address
-				// Limitation is that this will only work for fixed SRD across a frame
 				CUDA_MEMCPY2D StrideDescription;
 				FMemory::Memset(StrideDescription, 0);
 				StrideDescription.srcDevice = SourceGPUMemoryOne;
 				StrideDescription.dstDevice = DestinationGPUMemory;
 				StrideDescription.dstMemoryType = CUmemorytype::CU_MEMORYTYPE_DEVICE;
 				StrideDescription.srcMemoryType = CUmemorytype::CU_MEMORYTYPE_DEVICE;
-				StrideDescription.srcPitch = ExpectedPayloadSize; //Source pitch is the expected payload used at init
-				StrideDescription.dstPitch = FrameDescriptionTracking.CommonPayloadSize; //Destination pitch is the fixed SRD size we received
-				StrideDescription.WidthInBytes = FrameDescriptionTracking.CommonPayloadSize; //Width in bytes is the amount to copy, the SRD size
+				StrideDescription.srcPitch = ExpectedPayloadSize;
+				StrideDescription.dstPitch = FrameDescriptionTracking.CommonPayloadSize;
+				StrideDescription.WidthInBytes = FrameDescriptionTracking.CommonPayloadSize;
 				StrideDescription.Height = NumSRDPartOne;
 				CUresult Result = CudaModule.DriverAPI()->cuMemcpy2DAsync(&StrideDescription, reinterpret_cast<CUstream>(GPUStream));
 
-				// Keep track where we are at in the source buffer
 				CUdeviceptr SourcePtr = SourceGPUMemoryOne + (ExpectedPayloadSize * NumSRDPartOne);
 
 				if (StreamData.DeviceWritePointerTwo != nullptr && StreamData.SizeToWriteTwo > 0)
@@ -1023,11 +868,9 @@ namespace UE::RivermaxCore::Private
 					StrideDescription.Height = NumSRDPartTwo;
 					Result = CudaModule.DriverAPI()->cuMemcpy2DAsync(&StrideDescription, reinterpret_cast<CUstream>(GPUStream));
 
-					// Update source pointer since we used the second pointer tracker
 					SourcePtr = StrideDescription.srcDevice + (ExpectedPayloadSize * NumSRDPartTwo);
 				}
 
-				// Verify if we copied whole frame using the stride 2d copy or we're missing the last SRD of fractional size
 				const uint32 TotalMemoryCopied = (FrameDescriptionTracking.CommonPayloadSize * (NumSRDPartOne + NumSRDPartTwo));
 				if (TotalMemoryCopied < StreamData.ExpectedSize)
 				{
@@ -1063,10 +906,9 @@ namespace UE::RivermaxCore::Private
 
 				auto CudaCallback = [](void* UserData)
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxInputStream::MemcopyCallback);
+					TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxInputVideoStream::MemcopyCallback);
 					if (UserData)
 					{
-						// It might happen that our stream has been closed once the callback is triggered
 						TUniquePtr<TWeakPtr<FCallbackPayload>> WeakPtrHolder(static_cast<TWeakPtr<FCallbackPayload>*>(UserData));
 						if (TSharedPtr<FCallbackPayload> Payload = WeakPtrHolder->Pin())
 						{
@@ -1075,7 +917,6 @@ namespace UE::RivermaxCore::Private
 					}
 				};
 
-				// Schedule a callback to know when to make the frame available
 				CallbackPayload->bIsWaitingForPendingCopy.store(true, std::memory_order_release);
 				TWeakPtr<FCallbackPayload>* WeakPayloadPtr = new TWeakPtr<FCallbackPayload>(CallbackPayload);
 				Result = CudaModule.DriverAPI()->cuLaunchHostFunc(reinterpret_cast<CUstream>(GPUStream), CudaCallback, WeakPayloadPtr);
@@ -1091,10 +932,9 @@ namespace UE::RivermaxCore::Private
 					CallbackPayload->bIsWaitingForPendingCopy.store(false, std::memory_order_release);
 					return;
 				}
-				// For now, we wait for the cuda callback before we move on receiving next frame. 
-				// Will need to update this and make the frame available from the cuda callback to avoid losing packets 
+
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxInputStream:WaitingPendingOperation)
+					TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxInputVideoStream::WaitingPendingOperation)
 					const double CallbackTimestamp = FPlatformTime::Seconds();
 					while (CallbackPayload->bIsWaitingForPendingCopy.load(std::memory_order_acquire) && bIsShuttingDown.load(std::memory_order_acquire) == false)
 					{
@@ -1108,37 +948,32 @@ namespace UE::RivermaxCore::Private
 						}
 					}
 				}
-			}
 #endif // PLATFORM_WINDOWS
+			}
 
-			// Finished processing incoming frame, reset tracking data associated with it
 			FrameDescriptionTracking.ResetSingleFrameTracking();
 
-			// No need to provide the new frame and prepare the next one if we are shutting down
 			if (bIsShuttingDown.load(std::memory_order_acquire) == false)
 			{
-				FRivermaxInputVideoFrameReception NewFrame;
-				NewFrame.VideoBuffer = reinterpret_cast<uint8*>(StreamData.CurrentFrameVideoBuffer);
 				Listener->OnVideoFrameReceived(StaticCastSharedPtr<IRivermaxVideoSample>(InSample));
 				StreamData.CurrentFrameVideoBuffer = nullptr;
 				StreamData.CurrentSamples.Empty();
-				// Finished receiving a frame, move back to reception
 				State = EReceptionState::Receiving;
 			}
 		}
 		else
 		{
 			UE_LOGF(LogRivermax, Warning, "End of frame received but not enough data was received (missing %d). Expected %d but received (%d)", StreamData.ExpectedSize - StreamData.ReceivedSize, StreamData.ExpectedSize, StreamData.ReceivedSize);
-			
+
 			Listener->OnVideoFrameReceptionError(StaticCastSharedPtr<IRivermaxVideoSample>(InSample));
 			State = EReceptionState::FrameError;
 			FrameErrorState(RTPHeader);
-			
+
 			++StreamStats.InvalidFramesCount;
 		}
 	}
 
-	void FRivermaxInputStream::FrameReceptionState(const FRTPHeader& RTPHeader, const uint8* DataPtr, TSharedPtr<IRivermaxSample> InSample)
+	void FRivermaxInputVideoStream::FrameReceptionState(const FRTPHeader& RTPHeader, const uint8* DataPtr, TSharedPtr<IRivermaxSample> InSample)
 	{
 		const uint64 LastSequenceNumberIncremented = StreamData.LastSequenceNumber + 1;
 
@@ -1146,13 +981,12 @@ namespace UE::RivermaxCore::Private
 		if (LostPackets > 0)
 		{
 			UE_LOGF(LogRivermax, Warning, "Lost %llu packets during reception of chunk", LostPackets);
-			
+
 			StreamData.WritingOffset = 0;
 			StreamData.ReceivedSize = 0;
 			++StreamStats.TotalPacketLossCount;
 			++StreamStats.FramePacketLossCount;
 
-			// For now, if packets were lost, skip the incoming frame. We could improve that and have corrupted frames instead of skipping them but can be added later
 			Listener->OnVideoFrameReceptionError(StaticCastSharedPtr<IRivermaxVideoSample>(InSample));
 			State = EReceptionState::FrameError;
 			FrameErrorState(RTPHeader);
@@ -1185,7 +1019,7 @@ namespace UE::RivermaxCore::Private
 		}
 	}
 
-	void FRivermaxInputStream::WaitForMarkerState(const FRTPHeader& RTPHeader)
+	void FRivermaxInputVideoStream::WaitForMarkerState(const FRTPHeader& RTPHeader)
 	{
 		if (RTPHeader.bIsMarkerBit)
 		{
@@ -1204,16 +1038,15 @@ namespace UE::RivermaxCore::Private
 		}
 	}
 
-	void FRivermaxInputStream::FrameErrorState(const FRTPHeader& RTPHeader)
+	void FRivermaxInputVideoStream::FrameErrorState(const FRTPHeader& RTPHeader)
 	{
-		// In error, we just wait for the end of frame (marker bit) to restart reception
 		WaitForMarkerState(RTPHeader);
 	}
 
-	void FRivermaxInputStream::UpdateFrameTracking(const FRTPHeader& NewRTPHeader)
+	void FRivermaxInputVideoStream::UpdateFrameTracking(const FRTPHeader& NewRTPHeader)
 	{
 		FrameDescriptionTracking.EvaluateNewRTP(NewRTPHeader);
-		
+
 		if (!Options.bEnforceVideoFormat)
 		{
 			if (FrameDescriptionTracking.DetectedResolution.X > 0 && FrameDescriptionTracking.DetectedResolution.Y > 0)
@@ -1232,49 +1065,11 @@ namespace UE::RivermaxCore::Private
 		}
 	}
 
-	bool FRivermaxInputStream::InitializeNetworkSettings(FNetworkSettings& OutSettings, FString& OutErrorMessage)
-	{
-		//Retrieves all network data from string version of device interface and stream address
-
-		memset(&OutSettings.DeviceInterface, 0, sizeof(OutSettings.DeviceInterface));
-		if (inet_pton(AF_INET, StringCast<ANSICHAR>(*Options.InterfaceAddress).Get(), &OutSettings.DeviceInterface.sin_addr) != 1)
-		{
-			OutErrorMessage = FString::Printf(TEXT("Failed to convert Device interface '%s' to network address"), *Options.InterfaceAddress);
-			return false;
-		}
-
-		memset(&OutSettings.DestinationAddress, 0, sizeof(OutSettings.DestinationAddress));
-		FMemory::Memset(&OutSettings.DestinationAddress, 0, sizeof(OutSettings.DestinationAddress));
-		if (inet_pton(AF_INET, StringCast<ANSICHAR>(*Options.StreamAddress).Get(), &OutSettings.DestinationAddress.sin_addr) != 1)
-		{
-			OutErrorMessage = FString::Printf(TEXT("Failed to convert Stream address '%s' to network address"), *Options.StreamAddress);
-			return false;
-		}
-
-		OutSettings.DeviceInterface.sin_family = AF_INET;
-		OutSettings.DestinationAddress.sin_family = AF_INET;
-		OutSettings.DestinationAddress.sin_port = ByteSwap((uint16)Options.Port);
-
-		OutSettings.DeviceAddress.family = AF_INET;
-		OutSettings.DeviceAddress.addr.ipv4 = OutSettings.DeviceInterface.sin_addr;
-		rmx_status Status = CachedAPI->rmx_retrieve_device_iface(&OutSettings.RMXDeviceInterface, &OutSettings.DeviceAddress);
-		if(Status != RMX_OK)
-		{
-			OutErrorMessage = FString::Printf(TEXT("Could not retrieve Rivermax interface for IP '%s'"), *Options.InterfaceAddress);
-			return false;
-		}
-		
-		CachedAPI->rmx_input_set_stream_nic_address(&StreamParameters, reinterpret_cast<sockaddr*>(&OutSettings.DeviceInterface));
-
-		return true;
-	}
-
-	bool FRivermaxInputStream::InitializeStreamParameters(FString& OutErrorMessage)
+	bool FRivermaxInputVideoStream::InitializeStreamParameters(FString& OutErrorMessage)
 	{
 		size_t BufferElement = 1 << 18;
 		CachedAPI->rmx_input_set_mem_capacity_in_packets(&StreamParameters, BufferElement);
 
-		// We always split header and data so we always have two sub blocks (Header + Payload)
 		constexpr size_t SubBlockCount = 2;
 		CachedAPI->rmx_input_set_mem_sub_block_count(&StreamParameters, SubBlockCount);
 		CachedAPI->rmx_input_set_entry_size_range(&StreamParameters, BufferConfiguration.HeaderBlockID, BufferConfiguration.HeaderExpectedSize, BufferConfiguration.HeaderExpectedSize);
@@ -1306,7 +1101,7 @@ namespace UE::RivermaxCore::Private
 			OutErrorMessage = FString::Printf(TEXT("Header data split not supported for device with IP %s. Can't initialize stream."), *Options.InterfaceAddress);
 			return false;
 		}
-		
+
 		BufferConfiguration.PayloadSize = BufferConfiguration.DataMemory->length;
 		BufferConfiguration.HeaderSize = BufferConfiguration.HeaderMemory->length;
 
@@ -1314,61 +1109,4 @@ namespace UE::RivermaxCore::Private
 
 		return true;
 	}
-
-	bool FRivermaxInputStream::FinalizeStreamCreation(const FNetworkSettings& NetworkSettings, FString& OutErrorMessage)
-	{
-		rmx_status Status = CachedAPI->rmx_input_create_stream(&StreamParameters, &StreamId);
-		if (Status != RMX_OK)
-		{
-			OutErrorMessage = FString::Printf(TEXT("Could not create stream. Status: %d."), Status);
-			return false;
-		}
-
-		// Once stream creation is done, retrieve strides it is using
-		BufferConfiguration.DataStride = CachedAPI->rmx_input_get_stride_size(&StreamParameters, BufferConfiguration.DataBlockID);
-		BufferConfiguration.HeaderStride = CachedAPI->rmx_input_get_stride_size(&StreamParameters, BufferConfiguration.HeaderBlockID);
-
-		// Configure how we wnat to consume chunks
-		constexpr size_t MinChunkSize = 0;
-		constexpr size_t MaxChunkSize = 5000;
-		constexpr int Timeout = 0;
-		Status = CachedAPI->rmx_input_set_completion_moderation(StreamId, MinChunkSize, MaxChunkSize, Timeout);
-		if (Status != RMX_OK)
-		{
-			OutErrorMessage = FString::Printf(TEXT("Could not setup expected packet count for stream. Status: %d."), Status);
-			return false;
-		}
-
-		// Finalize stream creation
-		CachedAPI->rmx_input_init_chunk_handle(&BufferConfiguration.ChunkHandle, StreamId);
-		CachedAPI->rmx_input_init_flow(&FlowAttribute);
-		CachedAPI->rmx_input_set_flow_local_addr(&FlowAttribute, reinterpret_cast<const sockaddr*>(&NetworkSettings.DestinationAddress));
-
-		sockaddr_in SourceAddr;
-		memset(&SourceAddr, 0, sizeof(SourceAddr));
-		SourceAddr.sin_family = AF_INET;
-		CachedAPI->rmx_input_set_flow_remote_addr(&FlowAttribute, reinterpret_cast<const sockaddr*>(&SourceAddr));
-		CachedAPI->rmx_input_set_flow_tag(&FlowAttribute, FlowTag);
-
-		Status = CachedAPI->rmx_input_attach_flow(StreamId, &FlowAttribute);
-		if(Status != RMX_OK)
-		{
-			OutErrorMessage = FString::Printf(TEXT("Could not attach flow to stream. Status: %d."), Status);
-
-			// Cleanup stream.
-			Status = CachedAPI->rmx_input_destroy_stream(StreamId);
-
-			if (Status != RMX_OK)
-			{
-				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d correctly. Status: %d", StreamId, Status);
-			}
-
-			return false;
-		}
-		
-		return true;
-	}
 }
-
-	
-

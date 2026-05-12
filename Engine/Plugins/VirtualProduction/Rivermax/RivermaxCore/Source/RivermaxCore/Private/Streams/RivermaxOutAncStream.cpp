@@ -48,41 +48,6 @@ namespace UE::RivermaxCore::Private
 	}
 
 	/**
-	* Computes checksum based on RFC8331 requirement:
-	* The Checksum_Word can be used to determine the validity of the ANC data packet from the DID word through the UDW.  It
-    * consists of 10 bits, where bits b8 (MSB) through b0 (LSB) define the checksum value and bit b9 is the inverse (logical
-	* NOT) of bit b8.  The checksum value is equal to the nine least significant bits of the sum of the nine least
-	* significant bits of the DID word, the SDID word, the Data_Count word, and all User_Data_Words in the ANC data
-	* packet.  The checksum is initialized to zero before calculation, and any "end carry" resulting from the checksum
-	* calculation is ignored.
-	*/
-	uint16 ComputeAncChecksum(
-		uint16 DID,
-		uint16 SDID,
-		uint16 DataCount,
-		const TArray<uint16>& Words)
-	{
-		static constexpr uint16 Mask9Bits = 0x01FF;
-		uint32 Sum = 0;
-
-		Sum += (DID & Mask9Bits);
-		Sum += (SDID & Mask9Bits);
-		Sum += (DataCount & Mask9Bits);
-
-		for (uint16 Word : Words)
-		{
-			Sum += (Word & Mask9Bits);
-		}
-
-		const uint16 Checksum9 = static_cast<uint16>((Sum) & Mask9Bits);
-
-		const uint16 Bit8 = (Checksum9 >> 8) & 0x1;
-		const uint16 Bit9 = (~Bit8) & 0x1;
-		return static_cast<uint16>(Checksum9 | (Bit9 << 9));
-	}
-
-
-	/** 
 	* Fills the Rivermax memory with ANC header and data.
 	* From https://datatracker.ietf.org/doc/html/rfc8331
 	*        0                   1                   2                   3
@@ -207,7 +172,7 @@ namespace UE::RivermaxCore::Private
 				HeaderPacker.AddField(UDWs[UDWIndex], 10 RIVERMAX_DEBUG_FIELD_NAME(*Label));
 			}
 
-			const uint16 Checksum = ComputeAncChecksum(
+			const uint16 Checksum = UE::RivermaxCore::Private::Utils::ComputeAncChecksum(
 				InStreamOptions->GetDID(),
 				InStreamOptions->GetSDID(),
 				DataCount,
@@ -304,6 +269,11 @@ namespace UE::RivermaxCore::Private
 
 	bool FRivermaxOutputStreamAnc::CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxOutputStreamAnc::CopyFrameData);
+
+		const uint32 MediaFrameNumber = Utils::TimestampToFrameNumber(CurrentFrame->MediaTimestamp, GetFrameRate());
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutAncSendingFrameTraceEvents[MediaFrameNumber % 10]);
+
 		TSharedPtr<FRivermaxAncOutputOptions> StreamOptions = StaticCastSharedPtr<FRivermaxAncOutputOptions>(Options.StreamOptions[(uint8)StreamType]);
 
 		// Alternative to rmx_output_media_set_packet_layout. Required for dynamically sized packets.
@@ -352,7 +322,6 @@ namespace UE::RivermaxCore::Private
 			while (!NextFrameToSend.IsValid() && bIsActive)
 			{
 				FrameReadyToSendSignal->Wait();
-				//NextFrameToSend = FrameManager->DequeueFrameToSend();
 			}
 		}
 		return NextFrameToSend;

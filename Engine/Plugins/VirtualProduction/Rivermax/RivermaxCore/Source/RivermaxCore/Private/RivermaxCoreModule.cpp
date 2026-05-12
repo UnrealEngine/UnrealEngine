@@ -3,10 +3,12 @@
 #include "RivermaxCoreModule.h"
 
 #include "HAL/IConsoleManager.h"
+#include "RivermaxLog.h"
 #include "Modules/ModuleManager.h"
 #include "RivermaxBoundaryMonitor.h"
 #include "RivermaxFrameManager.h"
-#include "Streams/RivermaxInputStream.h"
+#include "Streams/RivermaxInputVideoStream.h"
+#include "Streams/RivermaxInAncStream.h"
 #include "RivermaxManager.h"
 #include "Streams/RivermaxOutVideoStream.h"
 #include "Streams/RivermaxOutAncStream.h"
@@ -29,10 +31,21 @@ void FRivermaxCoreModule::ShutdownModule()
 	BoundaryMonitor->EnableMonitoring(false);
 }
 
-TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> FRivermaxCoreModule::CreateInputStream(UE::RivermaxCore::ERivermaxStreamType, const TArray<char>& InSDPDescription)
+TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> FRivermaxCoreModule::CreateInputStream(UE::RivermaxCore::ERivermaxStreamType StreamType, const TArray<char>& InSDPDescription)
 {
-	using UE::RivermaxCore::Private::FRivermaxInputStream;
-	return MakeUnique<FRivermaxInputStream>();
+	using namespace UE::RivermaxCore::Private;
+	switch (StreamType)
+	{
+	case UE::RivermaxCore::ERivermaxStreamType::ST2110_20:
+		return MakeUnique<FRivermaxInputVideoStream>();
+	case UE::RivermaxCore::ERivermaxStreamType::ST2110_40:
+	case UE::RivermaxCore::ERivermaxStreamType::ST2110_40_TC:
+		return MakeUnique<FRivermaxInputAncStream>();
+	case UE::RivermaxCore::ERivermaxStreamType::ST2110_30:
+	default:
+		UE_LOG(LogRivermax, Warning, TEXT("CreateInputStream: Stream type %d is not supported."), (int32)StreamType);
+		return nullptr;
+	}
 }
 
 TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> FRivermaxCoreModule::CreateOutputStream(UE::RivermaxCore::ERivermaxStreamType StreamType, const TArray<char>& InSDPDescription)

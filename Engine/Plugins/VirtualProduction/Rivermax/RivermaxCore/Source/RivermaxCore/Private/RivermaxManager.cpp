@@ -43,6 +43,7 @@ namespace UE::RivermaxCore
 	TMap<uint8, FString> FRivermaxTracingUtils::RmaxInStartingFrameTraceEvents;
 	TMap<uint8, FString> FRivermaxTracingUtils::RmaxInReceivedFrameTraceEvents;
 	TMap<uint8, FString> FRivermaxTracingUtils::RmaxInSelectedFrameTraceEvents;
+	TMap<uint8, FString> FRivermaxTracingUtils::RmaxOutAncSendingFrameTraceEvents;
 
 	// Environment variable used to specify where Rivermax library is located. This enables having an installed version different than the one used by Unreal
 	// There is a known issue in 1.71.1 Rivermax version on linux, which is the reason for the split.
@@ -811,6 +812,7 @@ namespace UE::RivermaxCore::Private
 			FRivermaxTracingUtils::RmaxInStartingFrameTraceEvents.Add(Index, FString::Printf(TEXT("RmaxIn Starting: %u"), Index));
 			FRivermaxTracingUtils::RmaxInReceivedFrameTraceEvents.Add(Index, FString::Printf(TEXT("RmaxIn Received: %u"), Index));
 			FRivermaxTracingUtils::RmaxInSelectedFrameTraceEvents.Add(Index, FString::Printf(TEXT("RmaxIn Selected: %u"), Index));
+			FRivermaxTracingUtils::RmaxOutAncSendingFrameTraceEvents.Add(Index, FString::Printf(TEXT("RmaxOut ANC Sending: %u"), Index));
 		}
 	}
 

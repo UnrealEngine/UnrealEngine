@@ -898,52 +898,39 @@ namespace UE::RivermaxCore::Private
 				PacketsInFrameField *= 2;
 			}
 
-			// TODO: Need to add proper TRoffset calculation for other stream types.
-			if (StreamType == ERivermaxStreamType::ST2110_20)
+			auto ComputeVideoTROMultiplier = [](bool bProgressive, int32 AlignedHeight) -> double
 			{
-				double RActive;
-				double TRODefaultMultiplier;
-				TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(StreamType);
-
 				// See https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=8165971 for reference
-				// Gapped PRS doesn't support non standard resolution. Linear PRS would but Rivermax doesn't support it.
-				if (bIsProgressive)
+				// Gapped PRS doesn't support non standard resolution.
+				if (bProgressive)
 				{
-					RActive = (1080.0 / 1125.0);
-					if (VideoOptions->AlignedResolution.Y >= FullHDHeight)
-					{
-						// As defined by SMPTE 2110-21 6.3.2
-						TRODefaultMultiplier = (43.0 / 1125.0);
-					}
-					else
-					{
-						TRODefaultMultiplier = (28.0 / 750.0);
-					}
+					// As defined by SMPTE 2110-21 6.3.2
+					return AlignedHeight >= FullHDHeight ? (43.0 / 1125.0) : (28.0 / 750.0);
 				}
 				else
 				{
-					if (VideoOptions->AlignedResolution.Y >= FullHDHeight)
-					{
-						// As defined by SMPTE 2110-21 6.3.3
-						RActive = (1080.0 / 1125.0);
-						TRODefaultMultiplier = (22.0 / 1125.0);
-					}
-					else if (VideoOptions->AlignedResolution.Y >= 576)
-					{
-						RActive = (576.0 / 625.0);
-						TRODefaultMultiplier = (26.0 / 625.0);
-					}
-					else
-					{
-						RActive = (487.0 / 525.0);
-						TRODefaultMultiplier = (20.0 / 525.0);
-					}
+					// As defined by SMPTE 2110-21 6.3.3
+					if (AlignedHeight >= FullHDHeight) { return (22.0 / 1125.0); }
+					if (AlignedHeight >= 576)          { return (26.0 / 625.0);  }
+					return (20.0 / 525.0);
 				}
+			};
 
-				// Need to reinvestigate the implication of this and possibly add cvar to control it runtime
-				const double TRSNano = (FrameIntervalNs * RActive) / PacketsInFrameField;
-				TransmitOffsetNanosec = (uint64)((TRODefaultMultiplier * FrameIntervalNs));
+			if (StreamType == ERivermaxStreamType::ST2110_20)
+			{
+				TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(StreamType);
+				TransmitOffsetNanosec = (uint64)(ComputeVideoTROMultiplier(bIsProgressive, VideoOptions->AlignedResolution.Y) * FrameIntervalNs);
 			}
+			else if (StreamType == ERivermaxStreamType::ST2110_40 || StreamType == ERivermaxStreamType::ST2110_40_TC)
+			{
+				// ST2110-40 ANC TRoffset matches the companion video stream (SMPTE ST 2110-40 Sec. 7).
+				TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(ERivermaxStreamType::ST2110_20);
+				if (VideoOptions.IsValid())
+				{
+					TransmitOffsetNanosec = (uint64)(ComputeVideoTROMultiplier(bIsProgressive, VideoOptions->AlignedResolution.Y) * FrameIntervalNs);
+				}
+			}
+			// TODO: Add TRoffset for ST2110_30 audio.
 		}
 
 		StreamData.DeltaTimePerChunkNs = (static_cast<uint64>(StreamData.FrameFieldTimeIntervalNs) - TransmitOffsetNanosec) / StreamMemory.ChunksPerFrameField;

@@ -55,11 +55,11 @@ namespace RivermaxMediaCaptureAnalytics
 
 namespace UE::RivermaxMediaCaptureUtil
 {
-	void GetOutputEncodingInfo(ERivermaxMediaOutputPixelFormat InPixelFormat, const FIntPoint& InSize, uint32& OutBytesPerElement, uint32& OutElementsPerFrame)
+	void GetOutputEncodingInfo(ERivermaxPixelFormat InPixelFormat, const FIntPoint& InSize, uint32& OutBytesPerElement, uint32& OutElementsPerFrame)
 	{
 		using namespace UE::RivermaxCore;
 
-		const ESamplingType SamplingType = UE::RivermaxMediaUtils::Private::MediaOutputPixelFormatToRivermaxSamplingType(InPixelFormat);
+		const ESamplingType SamplingType = UE::RivermaxMediaUtils::Private::PixelFormatToRivermaxSamplingType(InPixelFormat);
 		const FVideoFormatInfo Info = FStandardVideoFormat::GetVideoFormatInfo(SamplingType);
 
 		// Compute horizontal byte count (stride) of aligned resolution
@@ -71,32 +71,32 @@ namespace UE::RivermaxMediaCaptureUtil
 
 		switch (InPixelFormat)
 		{
-		case ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422:
+		case ERivermaxPixelFormat::YUV422_8bit:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToYUV8Bit422CS::FYUV8Bit422Buffer);
 			break;
 		}
-		case ERivermaxMediaOutputPixelFormat::PF_10BIT_YUV422:
+		case ERivermaxPixelFormat::YUV422_10bit:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToYUV10Bit422LittleEndianCS::FYUV10Bit422LEBuffer);
 			break;
 		}
-		case ERivermaxMediaOutputPixelFormat::PF_8BIT_RGB:
+		case ERivermaxPixelFormat::RGB_8bit:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToRGB8BitCS::FRGB8BitBuffer);
 			break;
 		}
-		case ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB:
+		case ERivermaxPixelFormat::RGB_10bit:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToRGB10BitCS::FRGB10BitBuffer);
 			break;
 		}
-		case ERivermaxMediaOutputPixelFormat::PF_12BIT_RGB:
+		case ERivermaxPixelFormat::RGB_12bit:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToRGB12BitCS::FRGB12BitBuffer);
 			break;
 		}
-		case ERivermaxMediaOutputPixelFormat::PF_FLOAT16_RGB:
+		case ERivermaxPixelFormat::RGB_16bit_Float:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToRGB16fCS::FRGB16fBuffer);
 			break;
@@ -462,12 +462,12 @@ EMediaCaptureResourceType URivermaxMediaCapture::GetCustomOutputResourceType() c
 
 	switch (RivermaxOutput->VideoStream.PixelFormat)
 	{
-	case ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422:
-	case ERivermaxMediaOutputPixelFormat::PF_10BIT_YUV422:
-	case ERivermaxMediaOutputPixelFormat::PF_8BIT_RGB:
-	case ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB:
-	case ERivermaxMediaOutputPixelFormat::PF_12BIT_RGB:
-	case ERivermaxMediaOutputPixelFormat::PF_FLOAT16_RGB:
+	case ERivermaxPixelFormat::YUV422_8bit:
+	case ERivermaxPixelFormat::YUV422_10bit:
+	case ERivermaxPixelFormat::RGB_8bit:
+	case ERivermaxPixelFormat::RGB_10bit:
+	case ERivermaxPixelFormat::RGB_12bit:
+	case ERivermaxPixelFormat::RGB_16bit_Float:
 	{
 		return EMediaCaptureResourceType::Buffer; //we use compute shader for all since output format doesn't match texture formats
 	}
@@ -517,7 +517,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 
 	switch (RivermaxOutput->VideoStream.PixelFormat)
 	{
-	case ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422:
+	case ERivermaxPixelFormat::YUV422_8bit:
 	{
 		TShaderMapRef<FRGBToYUV8Bit422CS> ComputeShader(GlobalShaderMap);
 		FRGBToYUV8Bit422CS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, MediaShaders::RgbToYuvRec709Scaled, MediaShaders::YUVOffset8bits, bDoLinearToSRGB, OutputBuffer);
@@ -531,7 +531,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 
 		break;
 	}
-	case ERivermaxMediaOutputPixelFormat::PF_10BIT_YUV422:
+	case ERivermaxPixelFormat::YUV422_10bit:
 	{
 		TShaderMapRef<FRGBToYUV10Bit422LittleEndianCS> ComputeShader(GlobalShaderMap);
 		FRGBToYUV10Bit422LittleEndianCS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, MediaShaders::RgbToYuvRec709Scaled, MediaShaders::YUVOffset10bits, bDoLinearToSRGB, OutputBuffer);
@@ -545,7 +545,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 	
 		break;
 	}
-	case ERivermaxMediaOutputPixelFormat::PF_8BIT_RGB:
+	case ERivermaxPixelFormat::RGB_8bit:
 	{
 		TShaderMapRef<FRGBToRGB8BitCS> ComputeShader(GlobalShaderMap);
 		FRGBToRGB8BitCS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, OutputBuffer);
@@ -559,7 +559,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 		
 		break;
 	}
-	case ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB:
+	case ERivermaxPixelFormat::RGB_10bit:
 	{
 		TShaderMapRef<FRGBToRGB10BitCS> ComputeShader(GlobalShaderMap);
 		FRGBToRGB10BitCS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, OutputBuffer);
@@ -573,7 +573,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 
 		break;
 	}
-	case ERivermaxMediaOutputPixelFormat::PF_12BIT_RGB:
+	case ERivermaxPixelFormat::RGB_12bit:
 	{
 		TShaderMapRef<FRGBToRGB12BitCS> ComputeShader(GlobalShaderMap);
 		FRGBToRGB12BitCS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, OutputBuffer);
@@ -587,7 +587,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 
 		break;
 	}
-	case ERivermaxMediaOutputPixelFormat::PF_FLOAT16_RGB:
+	case ERivermaxPixelFormat::RGB_16bit_Float:
 	{
 		TShaderMapRef<FRGBToRGB16fCS> ComputeShader(GlobalShaderMap);
 		FRGBToRGB16fCS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, OutputBuffer);

@@ -4,6 +4,7 @@
 
 #include "HAL/IConsoleManager.h"
 #include "RivermaxLog.h"
+#include "RivermaxPTPUtils.h"
 #include "RivermaxTypes.h"
 #include "RTPHeader.h"
 
@@ -300,6 +301,55 @@ namespace UE::RivermaxCore::Private::Utils
 		{
 			UE_LOGF(LogTemp, Log, "Bit packed and byte ordered fields exported to json: %ls", *OutputJsonPath);
 		}
-#endif 
+#endif
+	}
+
+	uint16 ComputeAncChecksum(uint16 DID, uint16 SDID, uint16 DataCount, const TArray<uint16>& UDWs)
+	{
+		static constexpr uint16 Mask9Bits = 0x01FFu;
+		uint32 Sum = 0;
+		Sum += (DID       & Mask9Bits);
+		Sum += (SDID      & Mask9Bits);
+		Sum += (DataCount & Mask9Bits);
+		for (uint16 Word : UDWs)
+		{
+			Sum += (Word & Mask9Bits);
+		}
+		const uint16 Checksum9 = static_cast<uint16>(Sum & Mask9Bits);
+		const uint16 Bit8      = (Checksum9 >> 8) & 0x1u;
+		const uint16 Bit9      = (~Bit8) & 0x1u;
+		return static_cast<uint16>(Checksum9 | (Bit9 << 9));
+	}
+}
+
+namespace UE::RivermaxCore
+{
+	FTimecode AtcUDW10ToTimecode(const TArray<uint16>& UDWs)
+	{
+		if (UDWs.Num() < 16)
+		{
+			return FTimecode();
+		}
+
+		// Each even-indexed UDW carries a BCD nibble at bits b4-b7 (MakeUDW10 layout).
+		auto GetNibble = [&](int32 Idx) -> int32 { return (UDWs[Idx] >> 4) & 0xF; };
+
+		const int32 FrameUnits = GetNibble(0);
+		const int32 FrameTens  = GetNibble(2) & 0x3;
+		const bool  bDropFrame = ((UDWs[2] >> 6) & 1) != 0;
+		const int32 SecUnits   = GetNibble(4);
+		const int32 SecTens    = GetNibble(6) & 0x7;
+		const int32 MinUnits   = GetNibble(8);
+		const int32 MinTens    = GetNibble(10) & 0x7;
+		const int32 HourUnits  = GetNibble(12);
+		const int32 HourTens   = GetNibble(14) & 0x3;
+
+		FTimecode Result;
+		Result.Frames           = FrameTens * 10 + FrameUnits;
+		Result.Seconds          = SecTens   * 10 + SecUnits;
+		Result.Minutes          = MinTens   * 10 + MinUnits;
+		Result.Hours            = HourTens  * 10 + HourUnits;
+		Result.bDropFrameFormat = bDropFrame;
+		return Result;
 	}
 }

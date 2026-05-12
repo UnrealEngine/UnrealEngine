@@ -13,4 +13,10 @@ namespace RivermaxMediaOption
 	static const FName PixelFormat("PixelFormat");
 	static const FName UseGPUDirect("UseGPUDirect");
 	static const FName OverrideResolution("OverrideResolution");
+
+	// ANC input stream (first entry in AncStreams array)
+	static const FName AncStreamType("AncStreamType");
+	static const FName AncInterfaceAddress("AncInterfaceAddress");
+	static const FName AncStreamAddress("AncStreamAddress");
+	static const FName AncPort("AncPort");
 }

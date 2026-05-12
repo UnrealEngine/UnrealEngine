@@ -15,90 +15,32 @@ FCustomVersionRegistration GRegisterRivermaxMediaCustomVersion(FRivermaxMediaVer
 
 namespace UE::RivermaxMediaUtils::Private
 {
-	UE::RivermaxCore::ESamplingType MediaOutputPixelFormatToRivermaxSamplingType(ERivermaxMediaOutputPixelFormat InPixelFormat)
+	UE::RivermaxCore::ESamplingType PixelFormatToRivermaxSamplingType(ERivermaxPixelFormat InPixelFormat)
 	{
 		using namespace UE::RivermaxCore;
 
 		switch (InPixelFormat)
 		{
-		case ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422:
-		{
-			return ESamplingType::YUV422_8bit;
-		}
-		case ERivermaxMediaOutputPixelFormat::PF_10BIT_YUV422:
-		{
-			return ESamplingType::YUV422_10bit;
-		}
-		case ERivermaxMediaOutputPixelFormat::PF_8BIT_RGB:
-		{
-			return ESamplingType::RGB_8bit;
-		}
-		case ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB:
-		{
-			return ESamplingType::RGB_10bit;
-		}
-		case ERivermaxMediaOutputPixelFormat::PF_12BIT_RGB:
-		{
-			return ESamplingType::RGB_12bit;
-		}
-		case ERivermaxMediaOutputPixelFormat::PF_FLOAT16_RGB:
-		{
-			return ESamplingType::RGB_16bitFloat;
-		}
+		case ERivermaxPixelFormat::YUV422_8bit:    return ESamplingType::YUV422_8bit;
+		case ERivermaxPixelFormat::YUV422_10bit:   return ESamplingType::YUV422_10bit;
+		case ERivermaxPixelFormat::RGB_8bit:       return ESamplingType::RGB_8bit;
+		case ERivermaxPixelFormat::RGB_10bit:      return ESamplingType::RGB_10bit;
+		case ERivermaxPixelFormat::RGB_12bit:      return ESamplingType::RGB_12bit;
+		case ERivermaxPixelFormat::RGB_16bit_Float: return ESamplingType::RGB_16bitFloat;
 		default:
-		{
 			checkNoEntry();
 			return ESamplingType::RGB_10bit;
 		}
-		}
 	}
 
-	UE::RivermaxCore::ESamplingType MediaSourcePixelFormatToRivermaxSamplingType(ERivermaxMediaSourcePixelFormat InPixelFormat)
-	{
-		using namespace UE::RivermaxCore;
-
-		switch (InPixelFormat)
-		{
-		case ERivermaxMediaSourcePixelFormat::YUV422_8bit:
-		{
-			return ESamplingType::YUV422_8bit;
-		}
-		case ERivermaxMediaSourcePixelFormat::YUV422_10bit:
-		{
-			return ESamplingType::YUV422_10bit;
-		}
-		case ERivermaxMediaSourcePixelFormat::RGB_8bit:
-		{
-			return ESamplingType::RGB_8bit;
-		}
-		case ERivermaxMediaSourcePixelFormat::RGB_10bit:
-		{
-			return ESamplingType::RGB_10bit;
-		}
-		case ERivermaxMediaSourcePixelFormat::RGB_12bit:
-		{
-			return ESamplingType::RGB_12bit;
-		}
-		case ERivermaxMediaSourcePixelFormat::RGB_16bit_Float:
-		{
-			return ESamplingType::RGB_16bitFloat;
-		}
-		default:
-		{
-			checkNoEntry();
-			return ESamplingType::RGB_10bit;
-		}
-		}
-	}
-
-	FSourceBufferDesc GetBufferDescription(const FIntPoint& InResolution, ERivermaxMediaSourcePixelFormat InPixelFormat)
+	FSourceBufferDesc GetBufferDescription(const FIntPoint& InResolution, ERivermaxPixelFormat InPixelFormat)
 	{
 		using namespace UE::RivermaxCore;
 		using namespace UE::RivermaxShaders;
 
 		FSourceBufferDesc Description;
 
-		const ESamplingType SamplingType = MediaSourcePixelFormatToRivermaxSamplingType(InPixelFormat);
+		const ESamplingType SamplingType = PixelFormatToRivermaxSamplingType(InPixelFormat);
 		const FVideoFormatInfo Info = FStandardVideoFormat::GetVideoFormatInfo(SamplingType);
 
 		// Compute horizontal byte count (stride) of resolution
@@ -209,79 +151,21 @@ namespace UE::RivermaxMediaUtils::Private
 		}
 	}
 
-	ERivermaxMediaSourcePixelFormat RivermaxPixelFormatToMediaSourcePixelFormat(UE::RivermaxCore::ESamplingType InSamplingType)
+	ERivermaxPixelFormat RivermaxSamplingTypeToPixelFormat(UE::RivermaxCore::ESamplingType InSamplingType)
 	{
 		using namespace UE::RivermaxCore;
 
 		switch (InSamplingType)
 		{
-		case ESamplingType::YUV422_8bit:
-		{
-			return ERivermaxMediaSourcePixelFormat::YUV422_8bit;
-		}
-		case ESamplingType::YUV422_10bit:
-		{
-			return ERivermaxMediaSourcePixelFormat::YUV422_10bit;
-		}
-		case ESamplingType::RGB_8bit:
-		{
-			return ERivermaxMediaSourcePixelFormat::RGB_8bit;
-		}
-		case ESamplingType::RGB_10bit:
-		{
-			return ERivermaxMediaSourcePixelFormat::RGB_10bit;
-		}
-		case ESamplingType::RGB_12bit:
-		{
-			return ERivermaxMediaSourcePixelFormat::RGB_12bit;
-		}
-		case ESamplingType::RGB_16bitFloat:
-		{
-			return ERivermaxMediaSourcePixelFormat::RGB_16bit_Float;
-		}
+		case ESamplingType::YUV422_8bit:   return ERivermaxPixelFormat::YUV422_8bit;
+		case ESamplingType::YUV422_10bit:  return ERivermaxPixelFormat::YUV422_10bit;
+		case ESamplingType::RGB_8bit:      return ERivermaxPixelFormat::RGB_8bit;
+		case ESamplingType::RGB_10bit:     return ERivermaxPixelFormat::RGB_10bit;
+		case ESamplingType::RGB_12bit:     return ERivermaxPixelFormat::RGB_12bit;
+		case ESamplingType::RGB_16bitFloat: return ERivermaxPixelFormat::RGB_16bit_Float;
 		default:
-		{
 			checkNoEntry();
-			return ERivermaxMediaSourcePixelFormat::RGB_10bit;
-		}
-		}
-	}
-
-	ERivermaxMediaOutputPixelFormat RivermaxPixelFormatToMediaOutputPixelFormat(UE::RivermaxCore::ESamplingType InSamplingType)
-	{
-		using namespace UE::RivermaxCore;
-
-		switch (InSamplingType)
-		{
-		case ESamplingType::YUV422_8bit:
-		{
-			return ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422;
-		}
-		case ESamplingType::YUV422_10bit:
-		{
-			return ERivermaxMediaOutputPixelFormat::PF_10BIT_YUV422;
-		}
-		case ESamplingType::RGB_8bit:
-		{
-			return ERivermaxMediaOutputPixelFormat::PF_8BIT_RGB;
-		}
-		case ESamplingType::RGB_10bit:
-		{
-			return ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
-		}
-		case ESamplingType::RGB_12bit:
-		{
-			return ERivermaxMediaOutputPixelFormat::PF_12BIT_RGB;
-		}
-		case ESamplingType::RGB_16bitFloat:
-		{
-			return ERivermaxMediaOutputPixelFormat::PF_FLOAT16_RGB;
-		}
-		default:
-		{
-			checkNoEntry();
-			return ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
-		}
+			return ERivermaxPixelFormat::RGB_10bit;
 		}
 	}
 

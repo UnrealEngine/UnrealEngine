@@ -28,11 +28,11 @@ bool URivermaxMediaSource::GetMediaOption(const FName& Key, bool DefaultValue) c
 {
 	if (Key == RivermaxMediaOption::UseGPUDirect)
 	{
-		return bUseGPUDirect;
+		return VideoStream.bUseGPUDirect;
 	}
 	if (Key == RivermaxMediaOption::OverrideResolution)
 	{
-		return bOverrideResolution;
+		return VideoStream.bOverrideResolution;
 	}
 
 	return Super::GetMediaOption(Key, DefaultValue);
@@ -42,27 +42,35 @@ int64 URivermaxMediaSource::GetMediaOption(const FName& Key, int64 DefaultValue)
 {
 	if (Key == RivermaxMediaOption::Port)
 	{
-		return Port;
+		return VideoStream.Port;
 	}
 	else if (Key == RivermaxMediaOption::PixelFormat)
 	{
-		return (int64)PixelFormat;
+		return (int64)VideoStream.PixelFormat;
+	}
+	else if (Key == RivermaxMediaOption::AncStreamType)
+	{
+		return AncStreams.IsEmpty() ? (int64)ERivermaxAncStreamType::None : (int64)AncStreams[0].StreamType;
+	}
+	else if (Key == RivermaxMediaOption::AncPort)
+	{
+		return AncStreams.IsEmpty() ? DefaultValue : AncStreams[0].Port;
 	}
 	else if (Key == FMediaIOCoreMediaOption::FrameRateNumerator)
 	{
-		return FrameRate.Numerator;
+		return VideoStream.FrameRate.Numerator;
 	}
 	else if (Key == FMediaIOCoreMediaOption::FrameRateDenominator)
 	{
-		return FrameRate.Denominator;
+		return VideoStream.FrameRate.Denominator;
 	}
 	else if (Key == FMediaIOCoreMediaOption::ResolutionWidth)
 	{
-		return Resolution.X;
+		return VideoStream.Resolution.X;
 	}
 	else if (Key == FMediaIOCoreMediaOption::ResolutionHeight)
 	{
-		return Resolution.Y;
+		return VideoStream.Resolution.Y;
 	}
 	return Super::GetMediaOption(Key, DefaultValue);
 }
@@ -75,11 +83,19 @@ FString URivermaxMediaSource::GetMediaOption(const FName& Key, const FString& De
 	}
 	else if (Key == RivermaxMediaOption::InterfaceAddress)
 	{
-		return InterfaceAddress;
+		return VideoStream.InterfaceAddress;
 	}
 	else if (Key == RivermaxMediaOption::StreamAddress)
 	{
-		return StreamAddress;
+		return VideoStream.StreamAddress;
+	}
+	else if (Key == RivermaxMediaOption::AncInterfaceAddress)
+	{
+		return AncStreams.IsEmpty() ? DefaultValue : AncStreams[0].InterfaceAddress;
+	}
+	else if (Key == RivermaxMediaOption::AncStreamAddress)
+	{
+		return AncStreams.IsEmpty() ? DefaultValue : AncStreams[0].StreamAddress;
 	}
 	return Super::GetMediaOption(Key, DefaultValue);
 }
@@ -91,6 +107,10 @@ bool URivermaxMediaSource::HasMediaOption(const FName& Key) const
 		(Key == RivermaxMediaOption::Port) ||
 		(Key == RivermaxMediaOption::PixelFormat) ||
 		(Key == RivermaxMediaOption::UseGPUDirect) ||
+		(Key == RivermaxMediaOption::AncStreamType) ||
+		(Key == RivermaxMediaOption::AncInterfaceAddress) ||
+		(Key == RivermaxMediaOption::AncStreamAddress) ||
+		(Key == RivermaxMediaOption::AncPort) ||
 		(Key == FMediaIOCoreMediaOption::FrameRateNumerator) ||
 		(Key == FMediaIOCoreMediaOption::FrameRateDenominator) ||
 		(Key == FMediaIOCoreMediaOption::ResolutionWidth) ||
@@ -118,33 +138,17 @@ void URivermaxMediaSource::PostLoad()
 	const int32 RivermaxMediaVersion = GetLinkerCustomVersion(FRivermaxMediaVersion::GUID);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 
-	// Rivermax was merged with other capture card media sources and these properties 
-	// are either duplicates or provide limited functionality compared to the inherited UI.
-	if (RivermaxMediaVersion < FRivermaxMediaVersion::BeforeCustomVersionAdded)
+	// Flat video properties on URivermaxMediaSource moved into FRivermaxVideoStream VideoStream struct.
+	if (RivermaxMediaVersion < FRivermaxMediaVersion::VideoStreamStruct)
 	{
-		if (bUseZeroLatency_DEPRECATED == false)
-		{
-			bUseTimeSynchronization = true;
-			FrameDelay = 1;
-		}
-
-		if (bIsSRGBInput_DEPRECATED == true)
-		{
-			SourceColorSettings.EncodingOverride = EMediaSourceEncoding::MSE_sRGB;
-		}
-
-		if (PlayerMode_DEPRECATED == ERivermaxPlayerMode_DEPRECATED::Framelock)
-		{
-			EvaluationType = EMediaIOSampleEvaluationType::Timecode;
-			bUseTimeSynchronization = true;
-			bFramelock = true;
-		}
-		else
-		{
-			EvaluationType = EMediaIOSampleEvaluationType::Latest;
-			bFramelock = false;
-		}
-
+		VideoStream.bOverrideResolution = bOverrideResolution;
+		VideoStream.Resolution         = Resolution;
+		VideoStream.FrameRate          = FrameRate;
+		VideoStream.PixelFormat        = PixelFormat;
+		VideoStream.InterfaceAddress   = InterfaceAddress;
+		VideoStream.StreamAddress      = StreamAddress;
+		VideoStream.Port               = Port;
+		VideoStream.bUseGPUDirect      = bUseGPUDirect;
 		Modify();
 	}
 
@@ -171,10 +175,10 @@ bool URivermaxMediaSource::Validate() const
 FString URivermaxMediaSource::GetDescriptionString() const
 {
 	return FString::Format(TEXT("{0}x{1} {2} fps {3}"), {
-		Resolution.X,
-		Resolution.Y,
-		FString::SanitizeFloat(FrameRate.AsDecimal()),
-		StaticEnum<ERivermaxMediaSourcePixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(PixelFormat)).ToString() });
+		VideoStream.Resolution.X,
+		VideoStream.Resolution.Y,
+		FString::SanitizeFloat(VideoStream.FrameRate.AsDecimal()),
+		StaticEnum<ERivermaxPixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(VideoStream.PixelFormat)).ToString() });
 }
 
 void URivermaxMediaSource::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
@@ -185,21 +189,21 @@ void URivermaxMediaSource::GetDetailsPanelInfoElements(TArray<FInfoElement>& Out
 	
 	const FText ConfigHeader = LOCTEXT("MediaConfigurationHeader", "Media Configuration");
 
-	const FText ResolutionText = FText::Format(LOCTEXT("ResolutionFormat", "{0}x{1}"), FText::AsNumber(Resolution.X, &NumberFormat), FText::AsNumber(Resolution.Y, &NumberFormat));
-	const FText FramerateText = FText::Format(LOCTEXT("FramerateFormat", "{0} fps"), FText::AsNumber(FrameRate.AsDecimal()));
-	const FText PixelFormatText = StaticEnum<ERivermaxMediaSourcePixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(PixelFormat));
-	
+	const FText ResolutionText = FText::Format(LOCTEXT("ResolutionFormat", "{0}x{1}"), FText::AsNumber(VideoStream.Resolution.X, &NumberFormat), FText::AsNumber(VideoStream.Resolution.Y, &NumberFormat));
+	const FText FramerateText = FText::Format(LOCTEXT("FramerateFormat", "{0} fps"), FText::AsNumber(VideoStream.FrameRate.AsDecimal()));
+	const FText PixelFormatText = StaticEnum<ERivermaxPixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(VideoStream.PixelFormat));
+
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), ResolutionText));
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), FramerateText));
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PixelFormatLabel", "Pixel Format"), PixelFormatText));
-	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StreamAddressLabel", "Stream Address"), FText::FromString(StreamAddress)));
-	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PortLabel", "Port"), FText::AsNumber(Port, &NumberFormat)));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StreamAddressLabel", "Stream Address"), FText::FromString(VideoStream.StreamAddress)));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("PortLabel", "Port"), FText::AsNumber(VideoStream.Port, &NumberFormat)));
 
 	const FText VideoSettingsHeader = LOCTEXT("VideoSettingsHeader", "Video Settings");
 	const FText EnabledText = LOCTEXT("Enabled", "Enabled");
 	const FText DisabledText = LOCTEXT("Disabled", "Disabled");
 
-	OutInfoElements.Add(FInfoElement(VideoSettingsHeader, LOCTEXT("GPUDirectLabel", "GPUDirect"), bUseGPUDirect ? EnabledText : DisabledText));
+	OutInfoElements.Add(FInfoElement(VideoSettingsHeader, LOCTEXT("GPUDirectLabel", "GPUDirect"), VideoStream.bUseGPUDirect ? EnabledText : DisabledText));
 	OutInfoElements.Add(FInfoElement(VideoSettingsHeader, LOCTEXT("ColorConversionLabel", "Color Conversion"), FText::FromString(ColorConversionSettings.ToString())));
 	
 #undef LOCTEXT_NAMESPACE

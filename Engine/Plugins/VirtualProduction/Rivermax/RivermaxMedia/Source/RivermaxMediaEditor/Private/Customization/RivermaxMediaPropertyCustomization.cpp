@@ -31,21 +31,8 @@ void FRivermaxStreamCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> S
 	}
 	else
 	{
-		if (FProperty* Prop = StructHandle->GetProperty())
-		{
-			if (const FStructProperty* StructProp = CastField<FStructProperty>(Prop))
-			{
-				const UScriptStruct* SS = StructProp->Struct;
-				if (SS == FRivermaxAncStream::StaticStruct())
-				{
-					HeaderText = FText::FromString(TEXT("ANC Stream"));
-				}
-				else if (SS == FRivermaxVideoStream::StaticStruct())
-				{
-					HeaderText = FText::FromString(TEXT("Video Stream"));
-				}
-			}
-		}
+		// FRivermaxVideoStream has no StreamType child.
+		HeaderText = FText::FromString(TEXT("Video Stream"));
 	}
 
 	HeaderRow.NameContent()
