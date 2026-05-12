@@ -112,6 +112,13 @@ void UPCGGetActorPropertySettings::PostLoad()
 		// For all previous nodes, we'll force this option to false. for retro-compatibility
 		bSanitizeOutputAttributeName = false;
 	}
+	
+	if (bForceObjectAndStructExtraction)
+	{
+		bForceObjectAndStructExtraction = false;
+		StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
+		ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
+	}
 #endif // WITH_EDITOR
 }
 
@@ -349,7 +356,15 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			const FName OutputAttributeName = Settings->OutputAttributeName.GetName();
 
-			PCGPropertyHelpers::FExtractorParameters Parameters(ObjectToInspect, ObjectToInspect->GetClass(), Settings->PropertyName.ToString(), OutputAttributeName, Settings->bForceObjectAndStructExtraction, /*bPropertyNeedsToBeVisible=*/true);
+			PCGPropertyHelpers::FExtractorParameters Parameters{};
+			Parameters.Container = ObjectToInspect;
+			Parameters.Class = ObjectToInspect->GetClass();
+			Parameters.PropertySelectors.Add(FPCGAttributePropertySelector::CreateSelectorFromString(Settings->PropertyName.ToString()));
+			Parameters.OutputAttributeName = OutputAttributeName;
+			Parameters.bPropertyNeedsToBeVisible = true;
+			Parameters.StructExtractorBehavior = Settings->StructExtractorBehavior;
+			Parameters.ContainerExtractorBehavior = Settings->ContainerExtractorBehavior;
+			Parameters.ObjectExtractorBehavior = Settings->ObjectExtractorBehavior;
 			Parameters.bStrictSanitizeOutputAttributeNames = Settings->bSanitizeOutputAttributeName;
 
 			// Don't care for object traversed in non-editor build, since it is only useful for tracking.

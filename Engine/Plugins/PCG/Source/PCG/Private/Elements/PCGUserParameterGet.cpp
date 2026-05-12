@@ -239,6 +239,13 @@ void UPCGUserParameterGetSettings::PostLoad()
 		// For all previous nodes, we'll force this option to false. for retro-compatibility
 		bSanitizeOutputAttributeName = false;
 	}
+	
+	if (bForceObjectAndStructExtraction)
+	{
+		bForceObjectAndStructExtraction = false;
+		StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
+		ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
+	}
 #endif // WITH_EDITOR
 }
 
@@ -407,6 +414,13 @@ void UPCGGenericUserParameterGetSettings::PostLoad()
 	{
 		// For all previous nodes, we'll force this option to false. for retro-compatibility
 		bSanitizeOutputAttributeName = false;
+	}
+	
+	if (bForceObjectAndStructExtraction)
+	{
+		bForceObjectAndStructExtraction = false;
+		StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
+		ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
 	}
 #endif // WITH_EDITOR
 }
@@ -624,6 +638,10 @@ bool FPCGUserParameterGetElement::ExecuteInternal(FPCGContext* Context) const
 				Settings->PropertyName,
 				Settings->bForceObjectAndStructExtraction,
 				/*bPropertyNeedsToBeVisible=*/false);
+			
+			ExtractorParameters.StructExtractorBehavior = Settings->StructExtractorBehavior;
+			ExtractorParameters.ObjectExtractorBehavior = Settings->ObjectExtractorBehavior;
+			ExtractorParameters.ContainerExtractorBehavior = Settings->ContainerExtractorBehavior;
 
 			ExtractorParameters.bStrictSanitizeOutputAttributeNames = Settings->bSanitizeOutputAttributeName;
 		}
@@ -635,6 +653,10 @@ bool FPCGUserParameterGetElement::ExecuteInternal(FPCGContext* Context) const
 				GenericSettings->OutputAttributeName,
 				GenericSettings->bForceObjectAndStructExtraction,
 				/*bPropertyNeedsToBeVisible=*/false);
+			
+			ExtractorParameters.StructExtractorBehavior = GenericSettings->StructExtractorBehavior;
+			ExtractorParameters.ObjectExtractorBehavior = GenericSettings->ObjectExtractorBehavior;
+			ExtractorParameters.ContainerExtractorBehavior = GenericSettings->ContainerExtractorBehavior;
 
 			ExtractorParameters.bStrictSanitizeOutputAttributeNames = GenericSettings->bSanitizeOutputAttributeName;
 		}

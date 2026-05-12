@@ -5,6 +5,7 @@
 #include "PCGSettings.h"
 #include "Elements/PCGActorSelector.h"
 #include "Elements/PCGLoadObjectsContext.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Metadata/PCGMetadataAttribute.h"
 
 #include "PCGGetActorProperty.generated.h"
@@ -75,10 +76,6 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FName PropertyName = NAME_None;
 
-	/** If the property is a struct/object supported by metadata, this option can be toggled to force extracting all (compatible) properties contained in this property. Automatically true if unsupported by metadata. For now, only supports direct child properties (and not deeper). */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	bool bForceObjectAndStructExtraction = false;
-
 	/** In the case of multiple properties being extracted, will be ignored. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "!bForceObjectAndStructExtraction", EditConditionHides, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
 	FPCGAttributePropertyOutputSelector OutputAttributeName;
@@ -94,6 +91,22 @@ public:
 	/** If this is true, we will never put this element in cache, and will always try to re-query the actors and read the latest properties from them. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bAlwaysRequeryActors = true;
+	
+	/** How we should extract the structs. (cf. enum tooltips) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGStructExtractorBehavior StructExtractorBehavior = EPCGStructExtractorBehavior::ExtractRootOnly;
+		
+	/** How we should extract the objects. (cf. enum tooltips) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGObjectExtractorBehavior ObjectExtractorBehavior = EPCGObjectExtractorBehavior::NoExtract;
+		
+	/** How we should extract the containers. (cf. enum tooltips) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGContainerExtractorBehavior ContainerExtractorBehavior = EPCGContainerExtractorBehavior::FlattenLastAndDiscardNested;
+	
+	/** If the property is a struct/object supported by metadata, this option can be toggled to force extracting all (compatible) properties contained in this property. Automatically true if unsupported by metadata. For now, only supports direct child properties (and not deeper). */
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the different extractor behavior options"))
+	bool bForceObjectAndStructExtraction = false;
 
 #if WITH_EDITORONLY_DATA
 	/** If this is checked, found actors that are outside component bounds will not trigger a refresh. Only works for tags for now in editor. */
