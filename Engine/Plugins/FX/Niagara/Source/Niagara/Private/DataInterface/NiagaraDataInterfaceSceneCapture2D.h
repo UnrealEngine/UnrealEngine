@@ -89,6 +89,9 @@ public:
 	float ManagedOrthoWidth = 512.0f;
 
 	UPROPERTY(EditAnywhere, Category = "SceneCaptureManaged", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISceneCapture2DSourceMode::Managed"))
+	float ManagedLODDistanceFactor = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureManaged", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISceneCapture2DSourceMode::Managed"))
 	bool bManagedCaptureEveryFrame = true;
 	
 	UPROPERTY(EditAnywhere, Category = "SceneCaptureManaged", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISceneCapture2DSourceMode::Managed"))

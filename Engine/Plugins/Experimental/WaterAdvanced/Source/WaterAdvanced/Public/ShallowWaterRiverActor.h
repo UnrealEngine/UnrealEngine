@@ -146,6 +146,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	float BottomContourCaptureOffset = 15000.f;
 
+	UPROPERTY(EditAnywhere, Category = "Collisions", meta = (DisplayName = "Scene Capture LOD Distance Factor"))
+	float SceneCaptureLODDistanceFactor = 1.0f;
+
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	TArray<TSoftObjectPtr<AActor>> DilatedBottomContourActors;
 

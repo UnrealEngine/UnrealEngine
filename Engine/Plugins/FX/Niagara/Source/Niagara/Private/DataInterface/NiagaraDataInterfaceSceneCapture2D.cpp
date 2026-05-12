@@ -339,6 +339,7 @@ bool UNiagaraDataInterfaceSceneCapture2D::CopyToInternal(UNiagaraDataInterface* 
 	Destination->ManagedProjectionType = ManagedProjectionType;
 	Destination->ManagedFOVAngle = ManagedFOVAngle;
 	Destination->ManagedOrthoWidth = ManagedOrthoWidth;
+	Destination->ManagedLODDistanceFactor = ManagedLODDistanceFactor;
 	Destination->bManagedCaptureEveryFrame = bManagedCaptureEveryFrame;
 	Destination->bManagedCaptureOnMovement = bManagedCaptureOnMovement;
 	Destination->bManagedHideAttachComponent = bManagedHideAttachComponent;
@@ -369,6 +370,7 @@ bool UNiagaraDataInterfaceSceneCapture2D::Equals(const UNiagaraDataInterface* In
 		Other->ManagedProjectionType == ManagedProjectionType &&
 		Other->ManagedFOVAngle == ManagedFOVAngle &&
 		Other->ManagedOrthoWidth == ManagedOrthoWidth &&
+		Other->ManagedLODDistanceFactor == ManagedLODDistanceFactor &&
 		Other->bManagedCaptureEveryFrame == bManagedCaptureEveryFrame &&
 		Other->bManagedCaptureOnMovement == bManagedCaptureOnMovement &&
 		Other->bManagedHideAttachComponent == bManagedHideAttachComponent &&
@@ -624,6 +626,7 @@ bool UNiagaraDataInterfaceSceneCapture2D::PerInstanceTick(void* PerInstanceData,
 			CaptureComponent->ProjectionType = ManagedProjectionType;
 			CaptureComponent->FOVAngle = ManagedFOVAngle;
 			CaptureComponent->OrthoWidth = ManagedOrthoWidth;
+			CaptureComponent->LODDistanceFactor = ManagedLODDistanceFactor;
 			if (ManagedShowOnlyActors.Num() > 0)
 			{
 				CaptureComponent->ShowOnlyActors = ManagedShowOnlyActors;
