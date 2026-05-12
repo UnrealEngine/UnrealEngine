@@ -217,6 +217,15 @@ public: // Properties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Percent", ClampMin = "0.1", ClampMax = "100"))
 	double MoonVaultPercentage = 95.0;
 
+	/** Some effects are based on the Observer location. (SkyAtmosphere Radius, Light Directions, DeepSky Parallax-avoidance Location) 
+	 * We don't need to adjust them every frame, so we trigger an update only if the observer has moved by more than this threshold since the last update. 
+	 * 
+	 * FYI, on earth, a rough order of magnitude says that the ellipsoid radius changes by 2.2 meters each km. 
+	 * It's fine to adjust the radius only if we have moved by some dozens of km... 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Km", ClampMin = "1", ClampMax = "2000"))
+	float ObserverBasedEffectsMovementThreshold = 10;
+	
 	/** Make sure the SkyAtmosphere is dynamically adjusted to the local ellipsoid radius. (Not needed for applications staying close to the Origin).  
 	 *
 	 * If true, the system will track the current viewport camera location, extract its Latitude, and adjust the radius of the SkyAtmosphere to the expected ellipsoidal radius
@@ -224,15 +233,6 @@ public: // Properties
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault")
 	bool bAdjustSkyAtmosphereToLocalRadius = false;
-
-	/** Some effects are based on the Observer location. (SkyAtmosphere Radius, Light Directions, DeepSky Parallax-avoidance Location) 
-	 * We don't need to adjust them every frame, so we trigger an update only if the observer has moved by more than this threshold since the last update. 
-	 * 
-	 * FYI, on earth, a rough order of magnitude says that the ellipsoid radius changes by 2.2 meters each km. 
-	 * It's fine to adjust the radius only if we have moved by some dozens of km... 
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Km", ClampMin = "1", ClampMax = "2000", EditConditionHides, EditCondition = "bAdjustSkyAtmosphereToLocalRadius==true"))
-	float ObserverBasedEffectsMovementThreshold = 10;
 
 	/** For visualization at high altitudes, using the theoretical ellipsoidal radius below the camera is not sufficient, as we can see other areas of the earth.
 	 * Between the AdjustSkyAtmosphereFadeMinAltitude and AdjustSkyAtmosphereFadeMaxAltitude values, we'll progressly scale the SkyAtmosphere radius toward the Ellipsoid major radius to avoid artifacts

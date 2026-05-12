@@ -156,12 +156,19 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 	// so that fixed stars and the deep-sky dome are not subject to the ~R_earth/R_vault parallax
 	// bias introduced by the Earth-centered PlanetCenterComponent.
 	TopocentricVaultComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Topocentric Vault"));
-	TopocentricVaultComponent->SetupAttachment(RootComponent);
+	if (TopocentricVaultComponent)
+	{
+		TopocentricVaultComponent->SetupAttachment(NorthOffsetComponent);
+	}
 
 	// Sidereal-rotation child of the topocentric vault. Shares its yaw track with
 	// CelestialVaultComponent via CelestialVaultSequence so the at-infinity sky rotates in lockstep.
 	TopocentricSiderealComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Topocentric Sidereal"));
-	TopocentricSiderealComponent->SetupAttachment(TopocentricVaultComponent);
+	if (TopocentricSiderealComponent)
+	{
+		TopocentricSiderealComponent->SetupAttachment(TopocentricVaultComponent);	
+	}
+	
 	
 	// Components attached to the Celestial Vaul
 	
@@ -1220,7 +1227,7 @@ void ACelestialVaultDaySequenceActor::UpdatePlanetCenter()
 	PlanetCenterTransform = UCelestialMaths::GetEarthCenterTransformUEFrame(Latitude, Longitude, 0, bLevelIsGeocentric);
 	PlanetCenterComponent->SetRelativeTransform(PlanetCenterTransform);
 	// Mirror PlanetCenter's rotation onto the observer-centered vault so at-infinity content (Stars, DeepSky) shares the same ENU basis but with zero translation.
-	TopocentricVaultComponent->SetWorldRotation(PlanetCenterTransform.GetRotation());
+	TopocentricVaultComponent->SetWorldRotation(PlanetCenterComponent->GetComponentTransform().GetRotation());
 
 	// Adjust the SkyAtmosphere to the new radius
 
