@@ -83,6 +83,13 @@ COMPILER_ALLOW_NON_UNIFORM_DESCRIPTORS
 
 HOIST_DESCRIPTORS
 
+#ifndef NANITE_PLATFORM_RASTER_VERT_LOOP_HINT
+	#define NANITE_PLATFORM_RASTER_VERT_LOOP_HINT UNROLL
+#endif
+#ifndef NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
+	#define NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS 0
+#endif
+
 #include "/Engine/Public/RootConstants.ush"
 
 uint GetRasterGroup() { return GetRootConstant0(); }
@@ -272,7 +279,32 @@ FRaster CreateRaster( FNaniteView NaniteView, FVisibleCluster VisibleCluster )
 #else
 	#define VERTEX_CACHE_SIZE 256
 #endif
-groupshared float3 GroupVerts[VERTEX_CACHE_SIZE];
+
+// Use SOA layout as some compilers will pad float3 array to 4 components per vertex.
+groupshared float GroupVertsX[VERTEX_CACHE_SIZE];
+groupshared float GroupVertsY[VERTEX_CACHE_SIZE];
+groupshared float GroupVertsZ[VERTEX_CACHE_SIZE];
+
+void SetGroupVert(uint Index, float3 Value)
+{
+	GroupVertsX[Index] = Value.x;
+	GroupVertsY[Index] = Value.y;
+	GroupVertsZ[Index] = Value.z;
+}
+
+float3 GetGroupVert(uint Index)
+{
+	return float3(GroupVertsX[Index], GroupVertsY[Index], GroupVertsZ[Index]);
+}
+
+#if NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
+groupshared float4x4 GroupLocalToTranslatedWorld;
+groupshared float4x4 GroupTranslatedWorldToClip;
+groupshared float3x3 GroupFirstPersonTransform;
+groupshared float2   GroupViewportScale;
+groupshared float2   GroupViewportBias;
+groupshared int4     GroupScissorRect;
+#endif
 
 struct FCachedVertex
 {
@@ -691,11 +723,41 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 	}
 
 #else
-	UNROLL
+
+#if NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
+	// Stage wave-uniform per-cluster matrices/scalars through groupshared so the per-vertex loop
+	// reloads them from LDS each iteration rather than holding them in long-lived per-thread GPRs.
+	if (GroupThreadIndex == 0)
+	{
+		GroupLocalToTranslatedWorld = InstanceDynamicData.LocalToTranslatedWorld;
+		GroupTranslatedWorldToClip  = NaniteView.TranslatedWorldToClip;
+		GroupFirstPersonTransform   = NaniteView.FirstPersonTransform;
+		GroupViewportScale          = Raster.ViewportScale;
+		GroupViewportBias           = Raster.ViewportBias;
+		GroupScissorRect            = Raster.ScissorRect;
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	#define LOCAL_TO_TRANSLATED_WORLD GroupLocalToTranslatedWorld
+	#define TRANSLATED_WORLD_TO_CLIP  GroupTranslatedWorldToClip
+	#define FIRST_PERSON_TRANSFORM    GroupFirstPersonTransform
+	#define VIEWPORT_SCALE            GroupViewportScale
+	#define VIEWPORT_BIAS             GroupViewportBias
+	#define SCISSOR_RECT              GroupScissorRect
+#else
+	#define LOCAL_TO_TRANSLATED_WORLD InstanceDynamicData.LocalToTranslatedWorld
+	#define TRANSLATED_WORLD_TO_CLIP  NaniteView.TranslatedWorldToClip
+	#define FIRST_PERSON_TRANSFORM    NaniteView.FirstPersonTransform
+	#define VIEWPORT_SCALE            Raster.ViewportScale
+	#define VIEWPORT_BIAS             Raster.ViewportBias
+	#define SCISSOR_RECT              Raster.ScissorRect
+#endif
+
+	NANITE_PLATFORM_RASTER_VERT_LOOP_HINT
 	for( uint i = 0; i < VERTEX_CACHE_SIZE; i += THREADGROUP_SIZE )
 	{
 		const uint VertIndex = GroupThreadIndex + i;
-		
+
 		BRANCH
 		if (VertIndex >= Cluster.NumVerts)
 			break;
@@ -706,25 +768,28 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 		MaterialShader.ApplyFallbackDisplacement(InputVert);
 	#endif
 
-		float3 WorldPositionOffset = 0.0f;
+		float3 PointTranslatedWorld = mul( float4( InputVert.Position, 1 ), LOCAL_TO_TRANSLATED_WORLD ).xyz;
 	#if NANITE_VERTEX_PROGRAMMABLE
-		BRANCH
-		if (bEvaluateWPO || bIsFirstPerson)
-		{
-			MaterialShader.InitVertexParameters(InputVert);
-		}
+		// Intentionally written out like this so InitVertexParameter is optimized together with WPO / FPS logic
 		BRANCH
 		if (bEvaluateWPO)
 		{
-			WorldPositionOffset = MaterialShader.EvaluateWorldPositionOffset();
+			MaterialShader.InitVertexParameters(InputVert, LOCAL_TO_TRANSLATED_WORLD);
+			PointTranslatedWorld += MaterialShader.EvaluateWorldPositionOffset();
+			MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
 		}
+		else
+		{
+			MaterialShader.InitVertexParameters(InputVert, LOCAL_TO_TRANSLATED_WORLD);
+			MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
+		}
+	#else
+		MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
 	#endif
 
-		float3 PointTranslatedWorld = mul( float4( InputVert.Position, 1 ), InstanceDynamicData.LocalToTranslatedWorld ).xyz + WorldPositionOffset;
-		MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld);
-		const float4 PointClip = mul( float4( PointTranslatedWorld, 1 ), NaniteView.TranslatedWorldToClip );
+		const float4 PointClip = mul( float4( PointTranslatedWorld, 1 ), TRANSLATED_WORLD_TO_CLIP );
 
-		GroupVerts[VertIndex] = CalculateSubpixelCoordinates( Raster, PointClip ).xyz;
+		SetGroupVert( VertIndex, CalculateSubpixelCoordinates( VIEWPORT_SCALE, VIEWPORT_BIAS, PointClip ).xyz );
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -740,15 +805,15 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 			VertIndexes.yz = VertIndexes.zy;
 
 		float4 Verts[3];
-		Verts[0] = float4( GroupVerts[ VertIndexes.x ], 1 );
-		Verts[1] = float4( GroupVerts[ VertIndexes.y ], 1 );
-		Verts[2] = float4( GroupVerts[ VertIndexes.z ], 1 );
+		Verts[0] = float4( GetGroupVert( VertIndexes.x ), 1 );
+		Verts[1] = float4( GetGroupVert( VertIndexes.y ), 1 );
+		Verts[2] = float4( GetGroupVert( VertIndexes.z ), 1 );
 
 		BRANCH
 		if (ThreadIndex >= TriRange.Num)
 			break;
 
-		FRasterTri Tri = SetupTriangle< NANITE_SUBPIXEL_SAMPLES, !NANITE_TWO_SIDED >( Raster.ScissorRect, Verts );
+		FRasterTri Tri = SetupTriangle< NANITE_SUBPIXEL_SAMPLES, !NANITE_TWO_SIDED >( SCISSOR_RECT, Verts );
 		
 		if( Tri.bIsValid )
 		{
@@ -780,6 +845,14 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 			}
 		}
 	}
+
+	#undef LOCAL_TO_TRANSLATED_WORLD
+	#undef TRANSLATED_WORLD_TO_CLIP
+	#undef FIRST_PERSON_TRANSFORM
+	#undef VIEWPORT_SCALE
+	#undef VIEWPORT_BIAS
+	#undef SCISSOR_RECT
+
 #endif
 }
 
@@ -972,7 +1045,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 	
 			Barycentrics = SplitPatch.TransformBarycentrics( Barycentrics );
 
-			GroupVerts[ VertIndex ] = CalculateSubpixelCoordinates( Raster, MaterialShader.EvaluateDomain( UVDensities, Barycentrics ) ).xyz;
+			SetGroupVert( VertIndex, CalculateSubpixelCoordinates( Raster, MaterialShader.EvaluateDomain( UVDensities, Barycentrics ) ).xyz );
 		}
 	
 		GroupMemoryBarrierWithGroupSync();
@@ -985,9 +1058,9 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 				VertIndexes.yz = VertIndexes.zy;
 
 			float4 Verts[3];
-			Verts[0] = float4( GroupVerts[ VertIndexes.x ], 1 );
-			Verts[1] = float4( GroupVerts[ VertIndexes.y ], 1 );
-			Verts[2] = float4( GroupVerts[ VertIndexes.z ], 1 );
+			Verts[0] = float4( GetGroupVert( VertIndexes.x ), 1 );
+			Verts[1] = float4( GetGroupVert( VertIndexes.y ), 1 );
+			Verts[2] = float4( GetGroupVert( VertIndexes.z ), 1 );
 	
 			FRasterTri Tri = SetupTriangle< NANITE_SUBPIXEL_SAMPLES, !NANITE_TWO_SIDED >( Raster.ScissorRect, Verts );
 
