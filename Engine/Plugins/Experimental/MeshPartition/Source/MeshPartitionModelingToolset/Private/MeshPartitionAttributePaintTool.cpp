@@ -123,8 +123,10 @@ void UAttributePaintTool::Setup()
 	
 	// Update default brush size mode to Radius
 	BrushProperties->bSpecifyRadius = true;
-	BrushProperties->BrushRadius = 500;
+	BrushProperties->BrushRadius = 500.f;
 	BrushProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
+	// Recalculate with the updated radius
+	RecalculateBrushRadius();
 	
 	// Update default material mode to ExistingMaterial.
 	ViewProperties->MaterialMode = EMeshAttributePaintMaterialMode::ExistingMaterial;
