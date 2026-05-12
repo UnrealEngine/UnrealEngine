@@ -78,9 +78,8 @@ public:
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
+					.AutoWidth()
 					.MinWidth(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.NavigationWidth"))
-					.MaxWidth(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.NavigationWidth"))
-					.FillContentWidth(0)
 					[
 						SAssignNew(Navigation, SAssetGroupNavigation)
 						.OnNavigate(FOnNavigate::CreateSP(this, &SMetaHumanManagerWindow::OnNavigationChanged))

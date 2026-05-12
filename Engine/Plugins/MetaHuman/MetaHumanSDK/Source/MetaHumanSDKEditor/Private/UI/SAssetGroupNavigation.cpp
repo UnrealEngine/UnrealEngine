@@ -11,6 +11,7 @@
 #include "Misc/PathViews.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Text/STextBlock.h"
@@ -88,6 +89,8 @@ void SNavigationEntry::Construct(const FArguments& Args, const TSharedRef<STable
 				SNew(STextBlock)
 				.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemNavigation.ListItemFont"))
 				.Text(FText::FromString(RowData->Name.ToString()))
+				.ToolTipText(FText::FromString(RowData->Name.ToString()))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 		],
 		Owner
@@ -272,14 +275,20 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 		.Padding(0)
 		.BodyContent()
 		[
-			SAssignNew(ItemsList, SListView<TSharedRef<FMetaHumanAssetDescription>>)
-			.ListItemsSource(&DisplayedItems)
-			.OnGenerateRow(this, &SNavigationSection::OnGenerateWidgetForItem)
-			// Multi-select is handled manually via Ctrl+click; we use Single here so that
-			// a plain click on the SListView does not steal focus from our custom logic.
-			.SelectionMode(ESelectionMode::Single)
-			.OnSelectionChanged(SListView<TSharedRef<FMetaHumanAssetDescription>>::FOnSelectionChanged::CreateSP(
-				this, &SNavigationSection::OnSelectionChanged))
+			// Wrap the list so wide asset names don't push the column's desired width
+			// past what the section headers want; the column sizes to the headers.
+			SNew(SBox)
+			.MaxDesiredWidth(0.0f)
+			[
+				SAssignNew(ItemsList, SListView<TSharedRef<FMetaHumanAssetDescription>>)
+				.ListItemsSource(&DisplayedItems)
+				.OnGenerateRow(this, &SNavigationSection::OnGenerateWidgetForItem)
+				// Multi-select is handled manually via Ctrl+click; we use Single here so that
+				// a plain click on the SListView does not steal focus from our custom logic.
+				.SelectionMode(ESelectionMode::Single)
+				.OnSelectionChanged(SListView<TSharedRef<FMetaHumanAssetDescription>>::FOnSelectionChanged::CreateSP(
+					this, &SNavigationSection::OnSelectionChanged))
+			]
 		]
 	];
 
