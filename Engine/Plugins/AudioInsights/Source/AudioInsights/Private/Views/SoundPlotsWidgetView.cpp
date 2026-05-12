@@ -904,11 +904,7 @@ namespace UE::Audio::Insights
 
 	bool FSoundPlotsWidgetView::GetIsPlotEnabledForEntry(const IDashboardDataTreeViewEntry& InEntry) const
 	{
-#if WITH_EDITOR
 		return IsPlotEnabledForEntryFunc.IsSet() && IsPlotEnabledForEntryFunc(InEntry);
-#else
-		return GameState == EGameState::LoadingTraceFile || (IsPlotEnabledForEntryFunc.IsSet() && IsPlotEnabledForEntryFunc(InEntry));
-#endif // WITH_EDITOR
 	}
 } // namespace UE::Audio::Insights
 
