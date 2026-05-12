@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ASTOpMaterialSkeletalMeshBreak.h"
+#include "ASTOpMaterialSkeletalMeshObjectBreak.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/Platform.h"
@@ -31,11 +32,12 @@
 #include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeMaterialTable.h"
 #include "MuT/NodeMaterialParameter.h"
-#include "MuT/NodeMaterialSkeletalMeshBreak.h"
+#include "MuT/NodeMaterialSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageMipmap.h"
 #include "MuT/NodeImageSwizzle.h"
+#include "MuT/NodeMaterialSkeletalMeshBreak.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
 
@@ -99,6 +101,10 @@ namespace UE::Mutable::Private
 			GenerateMaterial_Modify(InOptions, Result, static_cast<const NodeMaterialModify*>(Node));
 			break;
 
+		case Node::EType::MaterialSkeletalMeshObjectBreak:
+			GenerateMaterial_BreakSkeletalMeshObject(InOptions, Result, static_cast<const NodeMaterialSkeletalMeshObjectBreak*>(Node));
+			break;
+			
 		case Node::EType::MaterialSkeletalMeshBreak:
 			GenerateMaterial_BreakSkeletalMesh(InOptions, Result, static_cast<const NodeMaterialSkeletalMeshBreak*>(Node));
 			break;
@@ -404,8 +410,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	void CodeGenerator::GenerateMaterial_BreakSkeletalMesh(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& OutResult,
-		const NodeMaterialSkeletalMeshBreak* InNode)
+	void CodeGenerator::GenerateMaterial_BreakSkeletalMeshObject(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& OutResult, const NodeMaterialSkeletalMeshObjectBreak* InNode)
 	{
 		// Early out
 		if (!InNode)
@@ -414,15 +419,36 @@ namespace UE::Mutable::Private
 			return;
 		}
 		
-		Ptr<ASTOpMaterialSkeletalMeshBreak> MaterialFromMeshSlotOp = new ASTOpMaterialSkeletalMeshBreak();
-		MaterialFromMeshSlotOp->SlotName = InNode->SlotName;
+		Ptr<ASTOpMaterialSkeletalMeshObjectBreak> MaterialOp = new ASTOpMaterialSkeletalMeshObjectBreak();
+		MaterialOp->SlotName = InNode->SlotName;
 		
 		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions.GenericOptions, nullptr};
 		FSkeletalMeshObjectGenerationResult SkeletalMeshGenerationResult;
 		GenerateSkeletalMeshObject(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->SkeletalMeshObject);
-		MaterialFromMeshSlotOp->SkeletalMesh = SkeletalMeshGenerationResult.SkeletalMeshOp;
+		MaterialOp->SkeletalMeshObject = SkeletalMeshGenerationResult.SkeletalMeshOp;
 		
-		OutResult.op = MaterialFromMeshSlotOp;
+		OutResult.op = MaterialOp;
+	}
+
+	
+	void CodeGenerator::GenerateMaterial_BreakSkeletalMesh(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& OutResult, const NodeMaterialSkeletalMeshBreak* InNode)
+	{
+		// Early out
+		if (!InNode)
+		{
+			OutResult = FMaterialGenerationResult();
+			return;
+		}
+		
+		Ptr<ASTOpMaterialSkeletalMeshBreak> MaterialOp = new ASTOpMaterialSkeletalMeshBreak();
+		MaterialOp->SlotName = InNode->SlotName;
+		
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions.GenericOptions, nullptr};
+		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+		GenerateSkeletalMesh(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->SkeletalMesh);
+		MaterialOp->SkeletalMesh = SkeletalMeshGenerationResult.SkeletalMeshOp;
+		
+		OutResult.op = MaterialOp;
 	}
 
 

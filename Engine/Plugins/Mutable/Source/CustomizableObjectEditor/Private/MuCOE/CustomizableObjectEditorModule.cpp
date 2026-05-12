@@ -96,7 +96,7 @@
 #include "Nodes/CONodeExternalOperationDetails.h"
 #include "Nodes/CONodeModifierTransformWithBone.h"
 #include "Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
-#include "Nodes/CONodeSkeletalMeshBreak.h"
+#include "Nodes/CONodeSkeletalMeshObjectBreak.h"
 #include "Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
 #include "Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
 #include "Nodes/CustomizableObjectNodeTextureParameter.h"
@@ -274,7 +274,7 @@ void FCustomizableObjectEditorModule::StartupModule()
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeComponentPassthroughMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeExternalOperation::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCONodeExternalOperationDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeMaterialModify::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCONodeSkeletalMeshBreak::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeSkeletalMeshObjectBreak::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeMutableSkeletalMeshModify::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
 	
 	// Other Objects

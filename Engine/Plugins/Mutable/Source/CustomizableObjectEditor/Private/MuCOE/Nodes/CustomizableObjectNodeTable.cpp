@@ -1000,7 +1000,7 @@ bool UCustomizableObjectNodeTable::IsPinRelevant(const UEdGraphPin* Pin) const
 		(Pin->PinType.PinCategory == Schema->PC_Material ||
 		Pin->PinType.PinCategory == Schema->PC_Texture ||
 		Pin->PinType.PinCategory == Schema->PC_Texture_Passthrough ||
-		Pin->PinType.PinCategory == Schema->PC_Texture_PassthroughParameter ||
+		Pin->PinType.PinCategory == Schema->PC_Texture_Object ||
 		Pin->PinType.PinCategory == Schema->PC_Color ||
 		Pin->PinType.PinCategory == Schema->PC_Float ||
 		Pin->PinType.PinCategory == Schema->PC_Mesh);

@@ -19,7 +19,7 @@ void UCustomizableObjectNodeSkeletalMeshParameter::AllocateDefaultPins(UCustomiz
 	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 	
 	MutableSkeletalMeshPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
-	PassthroughPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_PassthroughParameter);
+	PassthroughPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object);
 	
 	USkeletalMesh* SkeletalMesh = ReferenceValue.LoadSynchronous();
 
@@ -96,7 +96,7 @@ void UCustomizableObjectNodeSkeletalMeshParameter::BackwardsCompatibleFixup(int3
 		{
 			if (Pin->PinType.PinCategory ==  UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough)
 			{
-				Pin->PinType.PinCategory =  UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_PassthroughParameter;
+				Pin->PinType.PinCategory =  UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object;
 			}
 		}
 	}
@@ -107,10 +107,10 @@ void UCustomizableObjectNodeSkeletalMeshParameter::BackwardsCompatibleFixup(int3
 		
 		for (UEdGraphPin* Pin : Pins)
 		{
-			if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_PassthroughParameter)
+			if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object)
 			{
-				Pin->PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_PassthroughParameter);
-				Pin->PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_PassthroughParameter);
+				Pin->PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object);
+				Pin->PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object);
 			}
 		}
 	}

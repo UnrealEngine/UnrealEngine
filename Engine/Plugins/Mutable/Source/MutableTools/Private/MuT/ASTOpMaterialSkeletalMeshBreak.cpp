@@ -68,7 +68,7 @@ namespace UE::Mutable::Private
 		FOperation::MaterialSkeletalMeshBreakArgs Args;
 		FMemory::Memzero(Args);
 
-		Args.SlotNameStringIndex = Program.AddConstant(SlotName.ToString());
+		Args.SlotName = Program.AddConstant(SlotName);
 		
 		if (SkeletalMesh)
 		{

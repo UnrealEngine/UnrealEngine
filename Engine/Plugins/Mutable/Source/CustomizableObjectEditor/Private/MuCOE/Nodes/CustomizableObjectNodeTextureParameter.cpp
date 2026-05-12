@@ -17,7 +17,7 @@ void UCustomizableObjectNodeTextureParameter::AllocateDefaultPins(UCustomizableO
 {
 	Super::AllocateDefaultPins(RemapPins);
 
-	PassthroughPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture_PassthroughParameter);
+	PassthroughPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture_Object);
 }
 
 
@@ -51,7 +51,7 @@ void UCustomizableObjectNodeTextureParameter::BackwardsCompatibleFixup(int32 Cus
 		{
 			if (Pin->PinType.PinCategory ==  UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
 			{
-				Pin->PinType.PinCategory =  UEdGraphSchema_CustomizableObject::PC_Texture_PassthroughParameter;
+				Pin->PinType.PinCategory =  UEdGraphSchema_CustomizableObject::PC_Texture_Object;
 			}
 		}
 	}

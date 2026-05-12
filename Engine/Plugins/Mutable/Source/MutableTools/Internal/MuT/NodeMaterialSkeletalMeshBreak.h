@@ -4,7 +4,7 @@
 
 #include "MuR/Ptr.h"
 #include "MuT/NodeMaterial.h"
-#include "MuT/NodeSkeletalMeshObject.h"
+#include "MuT/NodeSkeletalMesh.h"
 
 
 #define UE_API MUTABLETOOLS_API
@@ -15,30 +15,24 @@ namespace UE::Mutable::Private
 	class NodeMaterialSkeletalMeshBreak : public NodeMaterial
 	{
 	public:
-
 		/** The name of the material slot to get from the given mesh. */
 		FName SlotName;
 
 		/** The mesh to use as source for the material set in the slot with "SlotName" name. */
-		Ptr<NodeSkeletalMeshObject> SkeletalMeshObject;
+		Ptr<NodeSkeletalMesh> SkeletalMesh;
 		
-	public:
-
 		// Node Interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
-
 		// Forbidden. Manage with the Ptr<> template.
-		inline ~NodeMaterialSkeletalMeshBreak() {}
+		virtual ~NodeMaterialSkeletalMeshBreak() override {}
 
 	private:
-
 		static UE_API FNodeType StaticType;
-
 	};
-	
 }
+
 
 #undef UE_API

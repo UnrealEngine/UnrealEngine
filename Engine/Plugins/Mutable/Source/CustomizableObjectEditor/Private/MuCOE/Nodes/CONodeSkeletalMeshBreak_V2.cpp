@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CONodeSkeletalMeshBreak.h"
+#include "CONodeSkeletalMeshBreak_V2.h"
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "ScopedTransaction.h"
@@ -9,28 +9,28 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-FText UCONodeSkeletalMeshBreak::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCONodeSkeletalMeshBreak_V2::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("UCONodeSkeletalMeshBreak_NodeTitle","Skeletal Mesh Break");
 }
 
 
-FText UCONodeSkeletalMeshBreak::GetTooltipText() const
+FText UCONodeSkeletalMeshBreak_V2::GetTooltipText() const
 {
 	return Super::GetTooltipText();
 }
 
 
-FLinearColor UCONodeSkeletalMeshBreak::GetNodeTitleColor() const
+FLinearColor UCONodeSkeletalMeshBreak_V2::GetNodeTitleColor() const
 {
-	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 }
 
 
-void UCONodeSkeletalMeshBreak::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeSkeletalMeshBreak_V2::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	// Passthrough skm input
-	InputPassthroughMesh = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+	InputPassthroughMesh = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 	
 	// Regenerate the new pins from the old pin's PinData which may have changed
 	OutputMaterialPins.Reset();
@@ -44,7 +44,7 @@ void UCONodeSkeletalMeshBreak::AllocateDefaultPins(UCustomizableObjectNodeRemapP
 			continue;
 		}
 		
-		if (UCONodeSkeletalMeshBreakPinData* PinData = Cast<UCONodeSkeletalMeshBreakPinData>(GetPinData(*Pin)))
+		if (UCONodeSkeletalMeshBreakPinData_V2* PinData = Cast<UCONodeSkeletalMeshBreakPinData_V2>(GetPinData(*Pin)))
 		{
 			CreateMaterialOutputPin(PinData);
 		}
@@ -52,10 +52,10 @@ void UCONodeSkeletalMeshBreak::AllocateDefaultPins(UCustomizableObjectNodeRemapP
 }
 
 
-FText UCONodeSkeletalMeshBreak::GetPinEditableName(const UEdGraphPin& Pin) const
+FText UCONodeSkeletalMeshBreak_V2::GetPinEditableName(const UEdGraphPin& Pin) const
 {
 	const UCustomizableObjectNodePinData* PinData = GetPinData(Pin);
-	if (const UCONodeSkeletalMeshBreakPinData* CastedPinData = Cast<UCONodeSkeletalMeshBreakPinData>(PinData))
+	if (const UCONodeSkeletalMeshBreakPinData_V2* CastedPinData = Cast<UCONodeSkeletalMeshBreakPinData_V2>(PinData))
 	{
 		return FText::FromName(CastedPinData->TargetMaterialSlotName);
 	}
@@ -64,10 +64,10 @@ FText UCONodeSkeletalMeshBreak::GetPinEditableName(const UEdGraphPin& Pin) const
 }
 
 
-void UCONodeSkeletalMeshBreak::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
+void UCONodeSkeletalMeshBreak_V2::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
 {
 	UCustomizableObjectNodePinData* PinData = GetPinData(Pin);
-	if (UCONodeSkeletalMeshBreakPinData* CastedPinData = Cast<UCONodeSkeletalMeshBreakPinData>(PinData))
+	if (UCONodeSkeletalMeshBreakPinData_V2* CastedPinData = Cast<UCONodeSkeletalMeshBreakPinData_V2>(PinData))
 	{
 		FScopedTransaction LocalTransaction(LOCTEXT("UCONodeSkeletalMeshBreak_SetNamePinEditableNameTransaction", "Change Pin Name"));
 		CastedPinData->Modify();
@@ -82,30 +82,30 @@ void UCONodeSkeletalMeshBreak::SetPinEditableName(const UEdGraphPin& Pin, const 
 }
 
 
-bool UCONodeSkeletalMeshBreak::HasPinViewer() const
+bool UCONodeSkeletalMeshBreak_V2::HasPinViewer() const
 {
 	return true;
 }
 
 
-EAddPinNodeButtonLocation UCONodeSkeletalMeshBreak::GetAddPinButtonNodeSide() const
+EAddPinNodeButtonLocation UCONodeSkeletalMeshBreak_V2::GetAddPinButtonNodeSide() const
 {
 	return EAddPinNodeButtonLocation::OUTPUT;
 }
 
 
-EEditablePinNameBoxVisibilityPolicy UCONodeSkeletalMeshBreak::GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const
+EEditablePinNameBoxVisibilityPolicy UCONodeSkeletalMeshBreak_V2::GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const
 {
 	return EEditablePinNameBoxVisibilityPolicy::ALWAYS_VISIBLE;
 }
 
 
-void UCONodeSkeletalMeshBreak::AddPinFromUI()
+void UCONodeSkeletalMeshBreak_V2::AddPinFromUI()
 {
 	FScopedTransaction Transaction(LOCTEXT("UCONodeSkeletalMeshBreak_AddPinFromNodeUITransaction", "Add Material Output Pin from Node UI"));
 	Modify();
 
-	UCONodeSkeletalMeshBreakPinData* PinData = NewObject<UCONodeSkeletalMeshBreakPinData>(this);
+	UCONodeSkeletalMeshBreakPinData_V2* PinData = NewObject<UCONodeSkeletalMeshBreakPinData_V2>(this);
 	if (CreateMaterialOutputPin(PinData))
 	{
 		GetGraph()->NotifyNodeChanged(this);
@@ -113,7 +113,7 @@ void UCONodeSkeletalMeshBreak::AddPinFromUI()
 }
 
 
-bool UCONodeSkeletalMeshBreak::CanPinBeRemoved(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshBreak_V2::CanPinBeRemoved(const UEdGraphPin& Pin) const
 {
 	const bool bCanPinBeRemoved = !Pin.LinkedTo.Num() && !Pin.bOrphanedPin;
 	if (!bCanPinBeRemoved)
@@ -125,20 +125,20 @@ bool UCONodeSkeletalMeshBreak::CanPinBeRemoved(const UEdGraphPin& Pin) const
 }
 
 
-bool UCONodeSkeletalMeshBreak::CustomRemovePin(UEdGraphPin& Pin)
+bool UCONodeSkeletalMeshBreak_V2::CustomRemovePin(UEdGraphPin& Pin)
 {
 	OutputMaterialPins.Remove(&Pin);
 	return Super::CustomRemovePin(Pin);
 }
 
 
-bool UCONodeSkeletalMeshBreak::CanRenamePin(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshBreak_V2::CanRenamePin(const UEdGraphPin& Pin) const
 {
 	return IsMaterialOutputPin(Pin);
 }
 
 
-bool UCONodeSkeletalMeshBreak::CreateMaterialOutputPin(UCONodeSkeletalMeshBreakPinData* InPinData)
+bool UCONodeSkeletalMeshBreak_V2::CreateMaterialOutputPin(UCONodeSkeletalMeshBreakPinData_V2* InPinData)
 {
 	UEdGraphPin* NewPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Material Slot"), LOCTEXT("MaterialSlot", "Material Slot"), InPinData);
 	if (NewPin)
@@ -151,13 +151,13 @@ bool UCONodeSkeletalMeshBreak::CreateMaterialOutputPin(UCONodeSkeletalMeshBreakP
 }
 
 
-UCustomizableObjectNodeRemapPins* UCONodeSkeletalMeshBreak::CreateRemapPinsDefault() const
+UCustomizableObjectNodeRemapPins* UCONodeSkeletalMeshBreak_V2::CreateRemapPinsDefault() const
 {
 	return Super::CreateRemapPinsByPosition();
 }
 
 
-bool UCONodeSkeletalMeshBreak::IsMaterialOutputPin(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshBreak_V2::IsMaterialOutputPin(const UEdGraphPin& Pin) const
 {
 	return Pin.Direction == EEdGraphPinDirection::EGPD_Output && Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material;
 }

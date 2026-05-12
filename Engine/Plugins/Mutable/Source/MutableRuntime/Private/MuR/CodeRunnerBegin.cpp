@@ -2349,6 +2349,15 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+			case EOpType::MI_SKELETALMESHOBJECT_BREAK:
+				{
+					const FOperation::MaterialSkeletalMeshObjectBreakArgs Args = Program.GetOpArgs<FOperation::MaterialSkeletalMeshObjectBreakArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.SkeletalMeshObject, Item));
+					
+					StoreNone(Item);
+					break;
+				}
+
 			case EOpType::MI_SKELETALMESH_BREAK:
 				{
 					const FOperation::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MaterialSkeletalMeshBreakArgs>(Item.At);
@@ -2357,7 +2366,7 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
-			
+				
 			case EOpType::MI_MODIFY:
 			{
 				FOperation::MaterialModifyArgs Args = Program.GetOpArgs<FOperation::MaterialModifyArgs>(Item.At);
