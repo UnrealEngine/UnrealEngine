@@ -318,8 +318,8 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 	{
 		ClearCachedEntity();
 		CachedDebugActor = nullptr;
-	}
-	else if (CachedEntity.IsValid() == true && EntityManager.IsEntityValid(CachedEntity) == false)
+	}	
+	if (CachedEntity.IsValid() == true && EntityManager.IsEntityValid(CachedEntity) == false)
 	{
 		ClearCachedEntity();
 	}
