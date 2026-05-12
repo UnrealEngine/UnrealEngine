@@ -5,18 +5,19 @@
 #include "Async/Async.h"
 #include "Customizations/ImgMediaFilePathCustomization.h"
 #include "Editor.h"
-#include "Styling/AppStyle.h"
 #include "Engine/Canvas.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "IImageWrapperModule.h"
 #include "IImgMediaModule.h"
+#include "IMediaEventSink.h"
 #include "ImageUtils.h"
 #include "ImageWrapperHelper.h"
 #include "ImgMediaEditorModule.h"
 #include "ImgMediaProcessEXROptions.h"
 #include "Math/UnrealMathUtility.h"
+#include "MediaHelpers.h"
 #include "MediaPlayer.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
@@ -25,7 +26,10 @@
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "PropertyEditorModule.h"
+#include "RenderingThread.h"
 #include "SlateOptMacros.h"
+#include "Styling/AppStyle.h"
+#include "TextureResource.h"
 #include "UObject/ObjectMacros.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
@@ -33,8 +37,6 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/STextBlock.h"
-#include "TextureResource.h"
-#include "RenderingThread.h"
 
 #if IMGMEDIAEDITOR_EXR_SUPPORTED_PLATFORM
 #include "OpenExrWrapper.h"
@@ -44,6 +46,13 @@
 
 namespace UE::ImgMediaEditor::ProcessEXR
 {
+	/** Maximum wall-clock seconds to wait for the media player to deliver the next frame before aborting. */
+	static TAutoConsoleVariable<float> CVarProgressTimeoutSeconds(
+		TEXT("ImgMedia.ProcessEXR.ProgressTimeoutSeconds"),
+		30.0f,
+		TEXT("Wall-clock seconds the Process EXR widget will wait for the media player to deliver the next frame before aborting with an error. Set <= 0 to disable the watchdog."),
+		ECVF_Default);
+
 	/**
 	 * Helper function to set the Notification text from a worker thread.
 	 * @param InNotificationWeak Weak reference to the Notification object.
@@ -220,6 +229,7 @@ FReply SImgMediaProcessEXR::OnProcessImagesClicked()
 			MediaPlayer->SetLooping(true);
 			MediaPlayer->PlayOnOpen = true;
 			MediaPlayer->AddToRoot();
+			MediaEventHandle = MediaPlayer->OnMediaEvent().AddRaw(this, &SImgMediaProcessEXR::HandleMediaPlayerEvent);
 
 			// Create texture.
 			MediaTexture = NewObject<UMediaTexture>(GetTransientPackage(), "MediaTexture", RF_Transient);
@@ -231,6 +241,9 @@ FReply SImgMediaProcessEXR::OnProcessImagesClicked()
 			MediaSource = UMediaSource::SpawnMediaSourceForString(Options->InputPath.FilePath, GetTransientPackage());
 			if (MediaSource == nullptr)
 			{
+				CancelWithError(FText::Format(
+					LOCTEXT("FailedToSpawnMediaSource", "Failed to create a media source for \"{0}\". Verify that the path is valid and the file format is supported by an installed media player."),
+					FText::FromString(Options->InputPath.FilePath)));
 				return FReply::Handled();
 			}
 			MediaSource->AddToRoot();
@@ -238,6 +251,7 @@ FReply SImgMediaProcessEXR::OnProcessImagesClicked()
 			// Start playing.
 			CurrentFrameIndex = 0;
 			CurrentTime = FTimespan::FromSeconds(0.0f);
+			LastProgressTimeSeconds = FPlatformTime::Seconds();
 			MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime,
 				CurrentTime + FTimespan::FromSeconds(1.0f / 100000.0f)));
 			MediaPlayer->OpenSource(MediaSource);
@@ -319,10 +333,7 @@ void SImgMediaProcessEXR::ProcessAllImages()
 	{
 		if (!PlatformFile.CreateDirectoryTree(*OutPath))
 		{
-			const FText Message = FText::Format(LOCTEXT("FailedToCreateOutputTree", "Failed to create output directory \"{0}\""), FText::FromString(OutPath)); 
-			UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls.", *Message.ToString());
-			SetNotificationTextSafe(ConfirmNotification, Message);
-			bIsCancelling = true;
+			CancelWithError(FText::Format(LOCTEXT("FailedToCreateOutputTree", "Failed to create output directory \"{0}\""), FText::FromString(OutPath)));
 			return;
 		}
 	}
@@ -331,20 +342,14 @@ void SImgMediaProcessEXR::ProcessAllImages()
 	const FString InputPath = FPaths::GetPath(Options->InputPath.FilePath);
 	if (InputPath.IsEmpty())
 	{
-		const FText Message = FText::Format(LOCTEXT("InvalidInputPath", "Specified input path \"{0}\" is invalid."), FText::FromString(Options->InputPath.FilePath)); 
-		UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls.", *Message.ToString());
-		SetNotificationTextSafe(ConfirmNotification, Message);
-		bIsCancelling = true;
+		CancelWithError(FText::Format(LOCTEXT("InvalidInputPath", "Specified input path \"{0}\" is invalid."), FText::FromString(Options->InputPath.FilePath)));
 		return;
 	}
 
 	const FString SequencePath = FPaths::ConvertRelativePathToFull(InputPath);
 	if (!FPaths::DirectoryExists(SequencePath))
 	{
-		const FText Message = FText::Format(LOCTEXT("InvalidSequencePath", "Specified input directory directory \"{0}\" does not exist."), FText::FromString(SequencePath));
-		UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls.", *Message.ToString());
-		SetNotificationTextSafe(ConfirmNotification, Message);
-		bIsCancelling = true;
+		CancelWithError(FText::Format(LOCTEXT("InvalidSequencePath", "Specified input directory directory \"{0}\" does not exist."), FText::FromString(SequencePath)));
 		return;
 	}
 
@@ -355,10 +360,7 @@ void SImgMediaProcessEXR::ProcessAllImages()
 	UE_LOGF(LogImgMediaEditor, Warning, "Found %i image files in %ls to import.", FoundFiles.Num(), *SequencePath);
 	if (FoundFiles.Num() == 0)
 	{
-		const FText Message = LOCTEXT("NoFilesToImport", "No files to import.");
-		UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls.", *Message.ToString());
-		SetNotificationTextSafe(ConfirmNotification, Message);
-		bIsCancelling = true;
+		CancelWithError(LOCTEXT("NoFilesToImport", "No files to import."));
 		return;
 	}
 	
@@ -368,10 +370,7 @@ void SImgMediaProcessEXR::ProcessAllImages()
 
 	if (ImageFormat == EImageFormat::Invalid)
 	{
-		const FText Message = FText::Format(LOCTEXT("InvalidFileFormat", "Invalid file format \"{0}\""), FText::FromString(Ext));
-		UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls.", *Message.ToString());
-		SetNotificationTextSafe(ConfirmNotification, Message);
-		bIsCancelling = true;
+		CancelWithError(FText::Format(LOCTEXT("InvalidFileFormat", "Invalid file format \"{0}\""), FText::FromString(Ext)));
 		return;
 	}
 	
@@ -887,6 +886,8 @@ void SImgMediaProcessEXR::TileData(uint8* SourceData, TArray64<uint8>& DestArray
 
 void SImgMediaProcessEXR::HandleProcessing()
 {
+	using namespace UE::ImgMediaEditor::ProcessEXR;
+
 	// Are we processing?
 	if (bIsProcessing)
 	{
@@ -909,8 +910,20 @@ void SImgMediaProcessEXR::HandleProcessing()
 				MediaPlayer->GetDuration().GetTotalSeconds(), PlayerFrame);
 
 			// Has the player stopped playing?
-			if (MediaPlayer->IsClosed())
+			if (MediaPlayer->IsClosed() || MediaPlayer->HasError())
 			{
+				CancelWithError(LOCTEXT("ErrorPlayerStopped", "Player has stopped playing"));
+				bShouldExit = true;
+			}
+			// Watchdog: have we made no progress for too long?
+			else if (const float ProgressTimeoutSeconds = CVarProgressTimeoutSeconds.GetValueOnGameThread();
+				(ProgressTimeoutSeconds > 0.0f) && ((FPlatformTime::Seconds() - LastProgressTimeSeconds) > ProgressTimeoutSeconds))
+			{
+				CancelWithError(FText::Format(
+					LOCTEXT("ErrorPlayerStalled", "Media player did not produce a frame for {0} seconds (frame {1} of {2}). Aborting."),
+					FText::AsNumber((int32)ProgressTimeoutSeconds),
+					FText::AsNumber(CurrentFrameIndex),
+					FText::AsNumber((int32)(MediaPlayer->GetDuration().GetTotalSeconds() / FMath::Max(FrameDuration.GetTotalSeconds(), KINDA_SMALL_NUMBER)))));
 				bShouldExit = true;
 			}
 			// Is this the frame we want?
@@ -982,6 +995,7 @@ void SImgMediaProcessEXR::HandleProcessing()
 					// Next frame.
 					CurrentTime += FrameDuration;
 					CurrentFrameIndex++;
+					LastProgressTimeSeconds = FPlatformTime::Seconds();
 					if (CurrentTime >= MediaPlayer->GetDuration())
 					{
 						bShouldExit = true;
@@ -1019,20 +1033,59 @@ void SImgMediaProcessEXR::HandleProcessing()
 	}
 }
 
+void SImgMediaProcessEXR::HandleMediaPlayerEvent(EMediaEvent InEvent)
+{
+	using namespace UE::ImgMediaEditor::ProcessEXR;
+
+	const FString EventName = MediaUtils::EventToString(InEvent);
+	UE_LOGF(LogImgMediaEditor, Verbose, "ProcessEXR: Media event received: %ls", *EventName);
+
+	switch (InEvent)
+	{
+	case EMediaEvent::MediaOpenFailed:
+		CancelWithError(FText::Format(
+			LOCTEXT("MediaOpenFailed", "Failed to open media source \"{0}\". Check that the path exists and the format is supported."),
+			FText::FromString(Options.IsValid() ? Options->InputPath.FilePath : FString())));
+		break;
+
+	case EMediaEvent::MediaClosed:
+		// Only treat as an error if we were actively processing (not the normal end-of-run close).
+		if (bIsProcessing && !bIsCancelling)
+		{
+			CancelWithError(LOCTEXT("MediaClosedUnexpectedly", "Media source was closed unexpectedly during processing."));
+		}
+		break;
+
+	default:
+		break;
+	}
+}
+
+void SImgMediaProcessEXR::CancelWithError(const FText& InMessage)
+{
+	using namespace UE::ImgMediaEditor::ProcessEXR;
+
+	UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls", *InMessage.ToString());
+	SetNotificationTextSafe(ConfirmNotification, InMessage);
+	bIsCancelling = true;
+}
+
 void SImgMediaProcessEXR::CreateRenderTarget()
 {
 	FIntPoint VideoDim = MediaPlayer->GetVideoTrackDimensions(INDEX_NONE, INDEX_NONE);
-	if (VideoDim.X > 0)
+	if ((VideoDim.X <= 0) || (VideoDim.Y <= 0))
 	{
-		int32 Width = VideoDim.X;
-		int32 Height = VideoDim.Y;
-
-		RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("ImgMediaProcessImages"));
-		RenderTarget->RenderTargetFormat = RTF_RGBA16f;
-		RenderTarget->InitAutoFormat(Width, Height);
-		RenderTarget->AddToRoot();
-		RenderTarget->UpdateResourceImmediate(true);
+		CancelWithError(FText::Format(
+			LOCTEXT("InvalidVideoDimensions", "Media player reported invalid video dimensions ({0} x {1}). The media may not have a video track or the player has not finished preparing."),
+			FText::AsNumber(VideoDim.X), FText::AsNumber(VideoDim.Y)));
+		return;
 	}
+
+	RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("ImgMediaProcessImages"));
+	RenderTarget->RenderTargetFormat = RTF_RGBA16f;
+	RenderTarget->InitAutoFormat(VideoDim.X, VideoDim.Y);
+	RenderTarget->AddToRoot();
+	RenderTarget->UpdateResourceImmediate(true);
 }
 
 void SImgMediaProcessEXR::DrawTextureToRenderTarget()
@@ -1071,6 +1124,11 @@ void SImgMediaProcessEXR::CleanUp()
 {
 	if (MediaPlayer != nullptr)
 	{
+		if (MediaEventHandle.IsValid())
+		{
+			MediaPlayer->OnMediaEvent().Remove(MediaEventHandle);
+			MediaEventHandle.Reset();
+		}
 		MediaPlayer->Close();
 		MediaPlayer->RemoveFromRoot();
 		MediaPlayer = nullptr;

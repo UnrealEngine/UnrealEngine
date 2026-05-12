@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"MediaAssets",
 					"MediaPlayerEditor",
+					"MediaUtils",
 					"RenderCore",
 					"Slate",
 					"SlateCore",
