@@ -22,7 +22,7 @@ DEFINE_LOG_CATEGORY(LogInterchangePipelineMeshesUtilities);
 
 namespace UE::Private::InterchangeMeshPipeline
 {
-	void FindNamedLodGroup(UInterchangeBaseNodeContainer* BaseNodeContainer, TArray<FString>& ProcessedMeshLODSceneNodes)
+	void FindNamedLodGroup(UInterchangeBaseNodeContainer* BaseNodeContainer)
 	{
 		//{ParentNodePtr, LODContainerName} => [{CandidateNode, CandidateLODIndex}..]
 		TMap<TPair<const UInterchangeSceneNode*, FString>, TArray<TPair<UInterchangeSceneNode*, int32>>> LODContainerCandidates;
@@ -132,8 +132,6 @@ namespace UE::Private::InterchangeMeshPipeline
 					continue;
 				}
 
-				ProcessedMeshLODSceneNodes.Add(LOD.Key->GetUniqueID());
-
 				FTransform LocalTransfrom;
 				LOD.Key->GetCustomLocalTransform(LocalTransfrom);
 				LODContainerNode->AddMeshForLODIndex(LOD.Value, MeshUid, LocalTransfrom);
@@ -155,6 +153,19 @@ static bool IsSceneNodeASocket(const UInterchangeSceneNode* SceneNode)
 bool FInterchangeMeshInstance::IsNestedInSkeleton() const
 {
 	return InstancingNode && InstancingNode->IsA<UInterchangeJointNode>();
+}
+
+bool FInterchangeMeshInstance::DoNotInstantiateInLevel() const
+{
+	if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(InstancingNode))
+	{
+		bool bDoNotInstantiateInLevel = false;
+		if (SceneNode && SceneNode->GetCustomDotNotInstanciateInLevel(bDoNotInstantiateInLevel))
+		{
+			return bDoNotInstantiateInLevel;
+		}
+	}
+	return false;
 }
 
 void FInterchangeMeshGeometry::SetupMeshGeometry(const UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeBaseNode* InBaseNode)
@@ -340,6 +351,10 @@ void FInterchangeMeshGeometry::SetAssemblyPartDependencies(const UInterchangeBas
 
 bool FInterchangePipelineMeshesUtilitiesContext::IsStaticMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer)
 {
+	if (MeshInstance.DoNotInstantiateInLevel())
+	{
+		return false;
+	}
 	if (MeshInstance.bIsGeometryCache)
 	{
 		return false;
@@ -349,6 +364,10 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsStaticMeshInstance(const FInt
 
 bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer)
 {
+	if (MeshInstance.DoNotInstantiateInLevel())
+	{
+		return false;
+	}
 	if (MeshInstance.bIsGeometryCache)
 	{
 		return false;
@@ -506,8 +525,7 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 	//Set the container
 	PipelineMeshesUtilities->BaseNodeContainer = BaseNodeContainer;
 
-	TArray<FString> ProcessedMeshLODSceneNodes;
-	UE::Private::InterchangeMeshPipeline::FindNamedLodGroup(BaseNodeContainer, ProcessedMeshLODSceneNodes);
+	UE::Private::InterchangeMeshPipeline::FindNamedLodGroup(BaseNodeContainer);
 
 	TArray<FString> SkeletonRootNodeUids;
 
@@ -660,13 +678,8 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 	//Find all translated scene node we need for this pipeline
 	bool bHasSockets = false;
 	BaseNodeContainer->IterateNodesOfType<UInterchangeSceneNode>(
-		[&PipelineMeshesUtilities, &BaseNodeContainer, &SkeletonRootNodeUids, &bHasSockets, &ProcessMeshNode, &ProcessedMeshLODSceneNodes](const FString& NodeUid, const UInterchangeSceneNode* SceneNode)
+		[&PipelineMeshesUtilities, &BaseNodeContainer, &SkeletonRootNodeUids, &bHasSockets, &ProcessMeshNode](const FString& NodeUid, const UInterchangeSceneNode* SceneNode)
 		{
-			if (ProcessedMeshLODSceneNodes.Contains(NodeUid))
-			{
-				return;
-			}
-
 			if (SceneNode->IsA(UInterchangeJointNode::StaticClass()))
 			{
 				const UInterchangeSceneNode* ParentJointNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNode->GetParentUid()));

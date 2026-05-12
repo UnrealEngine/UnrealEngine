@@ -75,6 +75,9 @@ struct FInterchangeMeshInstance
 
 	//Returns true if this mesh instance is instanced from a Joint node (i.e. part of a skeleton)
 	bool IsNestedInSkeleton() const;
+
+	//Returns true if the associated SceneNode is flagged as DoNotInstantiateInLevel.
+	bool DoNotInstantiateInLevel() const;
 };
 
 /*
