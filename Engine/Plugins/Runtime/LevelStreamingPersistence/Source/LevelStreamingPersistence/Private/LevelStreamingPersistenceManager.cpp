@@ -607,12 +607,13 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(ULe
 		const UClass* ObjectClass = Object->GetClass();
 		if (PersistentPropertiesInfo->HasProperties(ULevelStreamingPersistentPropertiesInfo::PropertyType_Private, ObjectClass))
 		{
-			FLevelStreamingPersistentObjectPrivateProperties* ObjectPrivatePropertyValues = LevelProperties.ObjectsPrivatePropertyValues.Find(Object->GetPathName());
+			const FString ObjectPathName = Object->GetPathName();
+			FLevelStreamingPersistentObjectPrivateProperties* ObjectPrivatePropertyValues = LevelProperties.ObjectsPrivatePropertyValues.Find(ObjectPathName);
 			if (!ObjectPrivatePropertyValues || !ObjectPrivatePropertyValues->Snapshot.IsValid())
 			{
 				if (!ObjectPrivatePropertyValues)
 				{
-					ObjectPrivatePropertyValues = &LevelProperties.ObjectsPrivatePropertyValues.Add(Object->GetPathName());
+					ObjectPrivatePropertyValues = &LevelProperties.ObjectsPrivatePropertyValues.Add(ObjectPathName);
 					ObjectPrivatePropertyValues->SourceClassPathName = ObjectClass->GetPathName();
 				}
 			}
@@ -625,7 +626,7 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(ULe
 			// Clean-up private entries
 			if (!ObjectPrivatePropertyValues->Snapshot.IsValid())
 			{
-				LevelProperties.ObjectsPrivatePropertyValues.Remove(Object->GetPathName());
+				LevelProperties.ObjectsPrivatePropertyValues.Remove(ObjectPathName);
 			}
 		}
 		return CreatedCount;
@@ -639,7 +640,8 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(ULe
 
 		if (PersistentPropertiesInfo->HasProperties(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, ObjectClass))
 		{
-			FLevelStreamingPersistentObjectPublicProperties* ObjectPublicPropertyValues = LevelProperties.ObjectsPublicPropertyValues.Find(Object->GetPathName());
+			const FString ObjectPathName = Object->GetPathName();
+			FLevelStreamingPersistentObjectPublicProperties* ObjectPublicPropertyValues = LevelProperties.ObjectsPublicPropertyValues.Find(ObjectPathName);
 
 			// Build PropertiesToPersist if necessary
 			TArray<FProperty*, TInlineAllocator<32>> SerializedObjectProperties;
@@ -660,7 +662,7 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(ULe
 					if (!ObjectPublicPropertyValues)
 					{
 						// Create entry if necessary and initialize PropertyBag
-						ObjectPublicPropertyValues = &LevelProperties.ObjectsPublicPropertyValues.Add(Object->GetPathName());
+						ObjectPublicPropertyValues = &LevelProperties.ObjectsPublicPropertyValues.Add(ObjectPathName);
 						ObjectPublicPropertyValues->SourceClassPathName = ObjectClass->GetPathName();
 						ObjectPublicPropertyValues->PropertyBag.Initialize([this, ObjectClass]() { return PersistentPropertiesInfo->GetPropertyBagFromClass(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, ObjectClass); });
 					}
@@ -682,7 +684,7 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(ULe
 			// Clean-up public entries
 			if (ObjectPublicPropertyValues && (!ObjectPublicPropertyValues->PropertyBag.IsValid() || ObjectPublicPropertyValues->PropertiesToPersist.IsEmpty()))
 			{
-				LevelProperties.ObjectsPublicPropertyValues.Remove(Object->GetPathName());
+				LevelProperties.ObjectsPublicPropertyValues.Remove(ObjectPathName);
 			}
 		}
 		return CreatedCount;
@@ -951,9 +953,10 @@ void ULevelStreamingPersistenceManager::BuildRuntimeSpawnedActorRecord(AActor* I
 		}
 
 		FRuntimeSpawnedActorSubobjectRecord SubobjectRecord;
+		const FString SubobjectClassPathName = SubobjectClass->GetPathName();
 		SubobjectRecord.RelativePathName = Subobject->GetPathName(InActor);
-		SubobjectRecord.PrivateProperties.SourceClassPathName = SubobjectClass->GetPathName();
-		SubobjectRecord.PublicProperties.SourceClassPathName = SubobjectClass->GetPathName();
+		SubobjectRecord.PrivateProperties.SourceClassPathName = SubobjectClassPathName;
+		SubobjectRecord.PublicProperties.SourceClassPathName = SubobjectClassPathName;
 
 		// Private properties: diff against the subobject's archetype (the CDO's default subobject)
 		if (bHasPrivate)
