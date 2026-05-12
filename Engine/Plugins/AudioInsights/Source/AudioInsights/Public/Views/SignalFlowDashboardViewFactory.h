@@ -104,12 +104,14 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateGraphSection();
 
 		void OnMainSplitterFinishedResizing();
+		void OnCategorySplitterFinishedResizing();
 
-		TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource, const ESignalFlowEntryType EntryType);
+		TSharedRef<SWidget> CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource, const ESignalFlowEntryType EntryType, TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>>& OutListView);	
 		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> GetSelectableList(const ESignalFlowEntryType EntryType);
 		bool GetSelectableListIsExpanded(const ESignalFlowEntryType EntryType) const;
 		void SetSelectableListIsExpanded(const ESignalFlowEntryType EntryType, const bool bIsExpanded);
-		void SetSelectableListSlotSize(SVerticalBox::FSlot& OutMenuSlot, const float ExpandedStretchCoeff, const bool bIsExpanded);
+		void SetSelectableListSlotSize(const ESignalFlowEntryType EntryType, const bool bIsExpanded, float& OutSlotSize);
+		void ApplyAllCategorySlotSizes();
 
 		void SetSearchBoxFilterText(const FText& NewText);
 
@@ -187,23 +189,19 @@ namespace UE::Audio::Insights
 		TSharedPtr<FSignalFlowTraceProvider> SignalFlowProvider;
 		TSharedPtr<SSignalFlowDashboard> DashboardWidget;
 
-		TSharedPtr<SVerticalBox> ActiveEntryMenusContainer;
+		TSharedPtr<SSplitter> CategorySplitter;
 
 		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveOwnerObjectsListView;
 		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveOwnerObjects;
-		int32 ActiveOwnerObjectsSlotIndex = INDEX_NONE;
 
 		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveSourcesListView;
 		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveSources;
-		int32 ActiveSourcesSlotIndex = INDEX_NONE;
 
 		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveBusesListView;
 		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveBuses;
-		int32 ActiveBusesSlotIndex = INDEX_NONE;
 
 		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveSubmixesListView;
 		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveSubmixes;
-		int32 ActiveSubmixesSlotIndex = INDEX_NONE;
 
 		TSortedMap<FSignalFlowEntryKey, TSharedPtr<ISignalFlowNode>> FilteredEntries;
 		TSet<FSignalFlowEntryKey> HighlightedPathKeys;

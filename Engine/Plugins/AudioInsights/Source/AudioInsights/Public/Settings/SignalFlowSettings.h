@@ -99,6 +99,19 @@ struct FSignalFlowEntryTypeListExpansionSettings
 	/** Toggles expansion of the left hand Active Submixes menu. */
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	bool bShowActiveSubmixes = true;
+
+	// Internal settings: persisted height ratios for the category splitter slots
+	UPROPERTY(config)
+	float OwnerObjectsSlotSize = 1.0f;
+
+	UPROPERTY(config)
+	float SourcesSlotSize = 2.5f;
+
+	UPROPERTY(config)
+	float BusesSlotSize = 1.0f;
+
+	UPROPERTY(config)
+	float SubmixesSlotSize = 1.5f;
 };
 
 USTRUCT()
