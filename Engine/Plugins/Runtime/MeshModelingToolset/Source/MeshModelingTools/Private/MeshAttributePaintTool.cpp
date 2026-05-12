@@ -317,13 +317,15 @@ void UMeshAttributePaintTool::SetGeometrySelection(const UE::Geometry::FGeometry
 
 void UMeshAttributePaintTool::Setup()
 {
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
+	
 	// want this before brush size/etc
 	BrushActionProps = NewObject<UMeshAttributePaintBrushOperationProperties>(this);
-	BrushActionProps->RestoreProperties(this);
+	BrushActionProps->RestoreProperties(this, PropertyCacheId);
 	AddToolPropertySource(BrushActionProps);
 
 	ViewProperties = NewObject<UMeshAttributePaintToolVisualizationProperties>(this);
-	ViewProperties->RestoreProperties(this);
+	ViewProperties->RestoreProperties(this, PropertyCacheId);
 	AddToolPropertySource(ViewProperties);
 
 	// Bake the rotate and scale into the mesh to avoid skewed stamps.
@@ -337,10 +339,10 @@ void UMeshAttributePaintTool::Setup()
 	}
 
 	// hide strength and falloff
-	BrushProperties->RestoreProperties(this);
+	BrushProperties->RestoreProperties(this, PropertyCacheId);
 
 	AttribProps = NewObject<UMeshAttributePaintToolProperties>(this);
-	AttribProps->RestoreProperties(this);
+	AttribProps->RestoreProperties(this, PropertyCacheId);
 	AddToolPropertySource(AttribProps);
 
 	//AttributeEditActions = NewObject<UMeshAttributePaintEditActions>(this);
@@ -1039,9 +1041,10 @@ void UMeshAttributePaintTool::UpdateSelectedAttribute(int32 NewSelectedIndex)
 
 void UMeshAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 {
-	BrushProperties->SaveProperties(this);
-	BrushActionProps->SaveProperties(this);
-	ViewProperties->SaveProperties(this);
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
+	BrushProperties->SaveProperties(this, PropertyCacheId);
+	BrushActionProps->SaveProperties(this, PropertyCacheId);
+	ViewProperties->SaveProperties(this, PropertyCacheId);
 
 	StoreCurrentAttribute();
 
@@ -1064,7 +1067,10 @@ void UMeshAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 }
 
 
-
+FString UMeshAttributePaintTool::GetPropertyCacheIdentifier() const
+{
+	return TEXT("UMeshAttributePaintTool");
+}
 
 
 void UMeshAttributePaintTool::BeginChange()
