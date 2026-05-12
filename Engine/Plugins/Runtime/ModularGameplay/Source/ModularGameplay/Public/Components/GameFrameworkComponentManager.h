@@ -473,6 +473,12 @@ private:
 		/** Call the appropriate native/bp delegate, this could invalidate this struct */
 		void Execute(AActor* OwningActor, FName FeatureName, UObject* Implementer, FGameplayTag FeatureState);
 
+		/** Check whether this delegate has a valid registration */
+		bool IsBound() const
+		{
+			return Delegate.IsBound() || BPDelegate.IsBound();
+		}
+
 		/** Delegate that is called on notification */
 		FActorInitStateChangedDelegate Delegate;
 
@@ -544,6 +550,9 @@ private:
 	/** Try to removes delegate from list, returns true if it removed anything and clear handle if required */
 	UE_API bool RemoveActorFeatureDelegateFromList(FActorFeatureDelegateList& DelegateList, FDelegateHandle& SearchHandle) const;
 	UE_API bool RemoveActorFeatureDelegateFromList(FActorFeatureDelegateList& DelegateList, FActorInitStateChangedBPDelegate SearchDelegate) const;
+
+	/** Unregister all class feature change delegates in the relevant packages */
+	UE_API void PruneUnboundDelegates(TConstArrayView<UPackage*> Packages);
 };
 
 #undef UE_API
