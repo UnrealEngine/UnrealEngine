@@ -1058,24 +1058,27 @@ namespace OpMeshMergeClothInternal
 				Result->BoneMap.Append(SecondBoneMap);
 
 				// Add pFirst surfaces
-				Result->Surfaces = pFirst->Surfaces;
+				Result->Surfaces.Reserve(pFirst->Surfaces.Num() + pSecond->Surfaces.Num());
+				Result->Surfaces.Append(pFirst->Surfaces);
 				
 				const int32 FirstVertexEnd = pFirst->GetVertexCount();
 				const int32 FirstIndexEnd = pFirst->GetIndexCount();
 
-				check(pSecond->Surfaces.Num() == 1);
-				FMeshSurface& NewSurface = Result->Surfaces.Add_GetRef(pSecond->Surfaces[0]);
-				
-				for (FSurfaceSubMesh& SubMesh : NewSurface.SubMeshes)
+				for (int32 SurfaceIndex = 0; SurfaceIndex < pSecond->Surfaces.Num(); ++SurfaceIndex)
 				{
-					SubMesh.VertexBegin += FirstVertexEnd;
-					SubMesh.VertexEnd += FirstVertexEnd;
-					SubMesh.IndexBegin += FirstIndexEnd;
-					SubMesh.IndexEnd += FirstIndexEnd;
+					FMeshSurface& NewSurface = Result->Surfaces.Add_GetRef(pSecond->Surfaces[SurfaceIndex]);
+
+					for (FSurfaceSubMesh& SubMesh : NewSurface.SubMeshes)
+					{
+						SubMesh.VertexBegin += FirstVertexEnd;
+						SubMesh.VertexEnd += FirstVertexEnd;
+						SubMesh.IndexBegin += FirstIndexEnd;
+						SubMesh.IndexEnd += FirstIndexEnd;
+					}
+
+					NewSurface.BoneMapIndex += NumFirstBonesInBoneMap;
 				}
 
-				NewSurface.BoneMapIndex += NumFirstBonesInBoneMap;
-				
 				Result->ClothSections.SetNum(Result->Surfaces.Num());
 			}
 

@@ -55,8 +55,6 @@ namespace UE::Mutable::Private
 	class NodeImageConvert;
 	class NodeExternalParameter;
 	class NodeExternalOperation;
-	class NodeSkeletalMeshObjectParameter;
-	class NodeSkeletalMesh;
 // TODO SKM
 //	class NodeSkeletalMeshMorph;
 //	class NodeSkeletalMeshModify;
@@ -136,6 +134,9 @@ namespace UE::Mutable::Private
 	class NodeScalarMaterialBreak;
 	class NodeStringConstant;
 	class NodeStringParameter;
+	class NodeSkeletalMesh;
+	class NodeSkeletalMeshObjectParameter;
+	class NodeSkeletalMeshMerge;
 	class NodeMatrix;
 	class NodeMatrixConstant;
 	class NodeMatrixParameter;
@@ -222,16 +223,18 @@ namespace UE::Mutable::Private
     	
 		struct FLODGenerationOptions : public FGenericGenerationOptions
 		{
-			FLODGenerationOptions(const FGenericGenerationOptions& BaseOptions, int32 InLODIndex, const NodeComponentNew* InComponent)
+			FLODGenerationOptions(const FGenericGenerationOptions& BaseOptions, int32 InLODIndex, const NodeComponentNew* InComponent, TConstArrayView<int32> InSurfaceIndices)
 			{
 				Component = InComponent;
 				LODIndex = InLODIndex;
+				SurfaceIndices = InSurfaceIndices;
 				State = BaseOptions.State;
 				ActiveTags = BaseOptions.ActiveTags;
 			}
 
 			const NodeComponentNew* Component = nullptr;
 			int32 LODIndex;
+			TConstArrayView<int32> SurfaceIndices;
 		};
 
 		struct FSurfaceGenerationOptions : public FGenericGenerationOptions
@@ -919,6 +922,7 @@ namespace UE::Mutable::Private
     	void GenerateSkeletalMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMesh>&);
     	void GenerateSkeletalMesh_New(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshNew*);
     	void GenerateSkeletalMesh_Convert(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshConvert*);
+		void GenerateSkeletalMesh_Merge(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshMerge*);
 
     	//-----------------------------------------------------------------------------------------
     	// Skeletal Mesh Object

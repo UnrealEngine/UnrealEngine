@@ -1463,6 +1463,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	FixSkeletalMeshParameterNotWorking,
 
+	AddSkeletalMeshMergeV1,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

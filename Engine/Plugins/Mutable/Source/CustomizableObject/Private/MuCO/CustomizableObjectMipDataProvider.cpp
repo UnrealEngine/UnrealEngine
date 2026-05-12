@@ -138,21 +138,6 @@ namespace Impl
 			return;
 		}
 #endif
-		
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance;
-
-		// Main instance generation step
-		{
-			// Prevent the usage of the already cached elements by fully clearing the cache.
-			if (!CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread())
-			{
-				LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
-			}
-
-			Instance = System->BeginUpdate_MutableThread(LiveInstance, false);
-			
-			check(Instance);
-		}
 
 		const FMutableImageReference& ImageRef = OperationData->RequestedImage;
 		

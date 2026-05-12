@@ -585,8 +585,14 @@ namespace UE::Mutable::Private
 		if (InNode->SkeletalMesh)
 		{
 			FSkeletalMeshGenerationResult SkeletalMeshResult;
-			FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options, InNode);
-			GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, InNode->SkeletalMesh.get());
+			for (const FirstPassGenerator::FSkeletalMeshData& SkeletalMesh : FirstPass.SkeletalMeshes)
+			{
+				if (SkeletalMesh.ParentComponent == InNode && SkeletalMesh.bIsEntryPoint)
+				{
+					FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options, InNode);
+					GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, SkeletalMesh.SkeletalMeshNode);
+				}
+			}
 		
 			AddSkeletalMeshOp->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
 		}
@@ -1269,39 +1275,34 @@ namespace UE::Mutable::Private
 
         // Look for all surfaces that belong to this component
 		TArray<int32> SurfaceIndices;
-		SurfaceIndices.Reserve(FirstPass.Surfaces.Num());
+		SurfaceIndices.Reserve(Options.SurfaceIndices.Num());
 		TArray<FSurfaceTask> SurfaceTasks;
-		SurfaceTasks.Reserve(FirstPass.Surfaces.Num());
-		for (int32 SurfaceIndex = 0; SurfaceIndex < FirstPass.Surfaces.Num(); ++SurfaceIndex)
+		SurfaceTasks.Reserve(Options.SurfaceIndices.Num());
+		for (int32 SurfaceIndex : Options.SurfaceIndices)
 		{
 			const FirstPassGenerator::FSurface& SurfaceData = FirstPass.Surfaces[SurfaceIndex];
-			if (SurfaceData.Component == Options.Component
-				&&
-				SurfaceData.LOD == Options.LODIndex)
+			
+			// Apply state conditions: only generate it if it enabled in this state
 			{
-				// Apply state conditions: only generate it if it enabled in this state
+				bool bEnabledInThisState = true;
+				if (SurfaceData.StateCondition.Num() && Options.State >= 0)
 				{
-					bool bEnabledInThisState = true;
-					if (SurfaceData.StateCondition.Num() && Options.State >= 0)
-					{
-						bEnabledInThisState =
-							(Options.State < SurfaceData.StateCondition.Num())
-							&&
-							(SurfaceData.StateCondition[Options.State]);
-					}
-					if (!bEnabledInThisState)
-					{
-						continue;
-					}
+					bEnabledInThisState =
+						(Options.State < SurfaceData.StateCondition.Num())
+						&&
+						(SurfaceData.StateCondition[Options.State]);
 				}
-
-
-				FSurfaceGenerationOptions SurfaceOptions(Options);
-				FSurfaceTask SurfaceTask = GenerateSurface(SurfaceOptions, SurfaceData.Node, PreviousLODTask);
-
-				SurfaceTasks.Add(SurfaceTask);
-				SurfaceIndices.Add(SurfaceIndex);
+				if (!bEnabledInThisState)
+				{
+					continue;
+				}
 			}
+
+			FSurfaceGenerationOptions SurfaceOptions(Options);
+			FSurfaceTask SurfaceTask = GenerateSurface(SurfaceOptions, SurfaceData.Node, PreviousLODTask);
+
+			SurfaceTasks.Add(SurfaceTask);
+			SurfaceIndices.Add(SurfaceIndex);
 		}
 
 		TArray<UE::Tasks::FTask> Requisites;

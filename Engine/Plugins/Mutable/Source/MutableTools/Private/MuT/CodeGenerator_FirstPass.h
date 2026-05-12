@@ -35,6 +35,7 @@ namespace UE::Mutable::Private
 {
 	class FLayout;
 	struct FObjectState;
+	class NodeSkeletalMeshMerge;
 
 	/** */
 	struct FGeneratedLayout
@@ -147,9 +148,12 @@ namespace UE::Mutable::Private
 		void Generate_ComponentSwitch(const NodeComponentSwitch*);
 		void Generate_ComponentVariation(const NodeComponentVariation*);
 		void Generate_SkeletalMeshNew(const NodeSkeletalMeshNew*);
+		void Generate_SkeletalMeshMerge(const NodeSkeletalMeshMerge*);
 		void Generate_LOD(const NodeLOD*);
 		void Generate_ObjectNew(const NodeObjectNew*);
 		void Generate_ObjectGroup(const NodeObjectGroup*);
+
+		void AddSkeletalMeshDataForNode(const NodeSkeletalMesh*);
 
 	public:
 
@@ -163,6 +167,21 @@ namespace UE::Mutable::Private
             Ptr<ASTOp> Condition;
 		};
 		TArray<FObject> Objects;
+
+		struct FSkeletalMeshData
+		{
+			const NodeSkeletalMesh* SkeletalMeshNode = nullptr;
+			const NodeComponentNew* ParentComponent = nullptr;
+
+			bool bIsEntryPoint = true;
+			
+			Ptr<ASTOp> ObjectCondition;
+
+			TArray<TArray<int32>> SurfacesPerLOD;
+		};
+		TArray<FSkeletalMeshData> SkeletalMeshes;
+
+		bool bIsSkeletalMeshEntryPoint = true;
 
         //! Type used to represent the activation conditions regarding states
         //! This is the state mask for the states in which this surface must be added. If it
@@ -218,6 +237,7 @@ namespace UE::Mutable::Private
 			// This conditions is the condition of the object defining this surface which may not
 			// be the parent object where this surface will be added.
             Ptr<ASTOp> ObjectCondition;
+            Ptr<ASTOp> MeshCondition;
 
             // This is filled in the first pass.
             StateCondition StateCondition;
@@ -295,11 +315,20 @@ namespace UE::Mutable::Private
 
 	private:
 
-        struct FConditionContext
-        {
-            Ptr<ASTOp> ObjectCondition;
-        };
-		TArray< FConditionContext > CurrentCondition;
+		struct FConditionContext
+		{
+			void Push(Ptr<ASTOp> InCurrentCondition, bool bStartLocalPath = false);
+			void Pop();
+
+			void GetCurrent(Ptr<ASTOp>& OutPathCondition, Ptr<ASTOp>& OutLocalPathCondition);
+
+		private:
+
+			TArray<Ptr<ASTOp>> PathConditions;
+			TArray<Ptr<ASTOp>> LocalPathConditions;
+
+		};
+		FConditionContext ConditionContext;
 
         //!
 		TArray< StateCondition > CurrentStateCondition;

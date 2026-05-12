@@ -221,12 +221,6 @@ namespace impl
 		{
 			LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 		}
-		
-		// Main instance generation step
-		// note: as this method has already been run we provide the param and stats of the instance to prevent the full clearing of its contents
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = System->BeginUpdate_MutableThread(LiveInstance, false);
-		
-		check(Instance);
 
 		UpdateContext->Meshes.SetNum(UpdateContext->CurrentFirstLODIdx + UpdateContext->AssetLODBias);
 
