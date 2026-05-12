@@ -177,6 +177,50 @@ TArray<int32> PV::AttributesHelper::GetBudDevelopment(
 	return BudDevelopmentAttribute.IsValidIndex(PointIndex) ? BudDevelopmentAttribute[PointIndex].Array : FBudDevelopmentView::DefaultData;
 }
 
+int32 PV::AttributesHelper::GetBranchGeneration(
+	PV::FBudDevelopmentAttributeConstView BudDevelopmentAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	int32 BranchIndex)
+{
+	if (!ValidateAttributeCollection(
+		BudDevelopmentAttribute,
+		BranchPointsAttribute
+	))
+	{
+		return INDEX_NONE;
+	}
+
+	if (!BranchPointsAttribute.IsValidIndex(BranchIndex))
+	{
+		return INDEX_NONE;
+	}
+
+	const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+	if (BranchPoints.Num() == 0)
+	{
+		return INDEX_NONE;
+	}
+
+	const int32 BranchPointIndex = BranchPoints.Last();
+
+	if (!BudDevelopmentAttribute.IsValidIndex(BranchPointIndex))
+	{
+		return INDEX_NONE;
+	}
+
+	if (BranchPoints.Num() == 1) // Handle edge-case where we have branches with only 1 point
+	{
+		const bool bIsTrunk = PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
+		if (!bIsTrunk)
+		{
+			return BudDevelopmentAttribute[BranchPointIndex].Generation + 1;
+		}
+	}
+
+	return BudDevelopmentAttribute[BranchPointIndex].Generation;
+}
+
 void PV::AttributesHelper::ComputeBudNumbers(const FComputeBudNumbersAttributes& InAttributes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeBudNumbers);

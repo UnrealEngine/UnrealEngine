@@ -55,7 +55,7 @@ namespace PV::Facades
 
 		static void RemoveBranches(const FBranchFacade& InBranchFacade, TArray<int>& InBranchesToRemove, FManagedArrayCollection& OutCollection);
 		
-		static int32 GetGenerationNumberFromSourceBud(const FManagedArrayCollection& Collection, int32 BranchIndex);
+		static int32 GetBranchGenerationNumber(const FManagedArrayCollection& Collection, int32 BranchIndex);
 		
 		static TArray<float> GetVisualizationValues(const FManagedArrayCollection& Collection, ESkeletonVisualizationModes VisualizationMode);
 	private:

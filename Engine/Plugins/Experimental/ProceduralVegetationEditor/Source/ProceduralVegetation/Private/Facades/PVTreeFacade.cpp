@@ -146,16 +146,17 @@ namespace PV::Facades
 			OutCollection, PointsToRemove, BranchesToRemove, FoliageInstancesToRemove);
 	}
 
-	int32 FTreeFacade::GetGenerationNumberFromSourceBud(const FManagedArrayCollection& Collection, int32 BranchIndex)
+	int32 FTreeFacade::GetBranchGenerationNumber(const FManagedArrayCollection& Collection, int32 BranchIndex)
 	{
 		const auto BudDevelopmentAttribute = PV::FBudDevelopmentAttribute::GetAttribute(Collection);
 		const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
 		const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
-
-		TArray<int32> BudDevelopment = PV::AttributesHelper::GetBudDevelopment(
-			BudDevelopmentAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
-
-		return FBudDevelopmentView(BudDevelopment).Generation;
+		return PV::AttributesHelper::GetBranchGeneration(
+			BudDevelopmentAttribute,
+			BranchPointsAttribute,
+			BranchParentNumberAttribute,
+			BranchIndex
+		);
 	}
 
 	TArray<float> FTreeFacade::GetVisualizationValues(const FManagedArrayCollection& Collection, ESkeletonVisualizationModes VisualizationMode)
