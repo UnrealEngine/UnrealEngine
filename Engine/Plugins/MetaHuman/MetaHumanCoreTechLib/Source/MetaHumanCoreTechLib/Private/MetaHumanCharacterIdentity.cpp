@@ -172,7 +172,7 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::CopyBodyJointsToFace(dna::Re
 	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
 	StateDnaReader->read();
 
-	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
+	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
 }
 
 TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const
@@ -220,7 +220,7 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBod
 	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
 	StateDnaReader->read();
 
-	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
+	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
 
 }
 FMetaHumanCharacterIdentity::FSettings::FSettings() 
@@ -1169,7 +1169,7 @@ TSharedRef<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(TNotNull<
 	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
 	StateDnaReader->read();
 
-	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
+	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
 }
 
 TSharedRef<class IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(class UDNAAsset* InFaceDNA) const

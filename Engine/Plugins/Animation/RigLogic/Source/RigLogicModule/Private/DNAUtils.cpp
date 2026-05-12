@@ -27,6 +27,31 @@ dna::DataLayer CalculateDNADataLayerBitmask(EDNADataLayer Layer)
 	return mask;
 }
 
+// Returns a copy of InConfig with all per-platform fields resolved to scalar
+// values for the running host platform. The returned config is what the reader
+// is actually being built with, and is what we cache on the reader so that
+// later cook-time comparisons can ask "did the host build this differently than
+// the cook target wants?" without going through TPerPlatformProperty::GetValue()
+// (which reads UObject::OnGetPreviewPlatform -- an FNotThreadSafeDelegate that
+// the cook server may rebind on another thread during InitializeSession).
+FDNAConfig ResolveDNAConfigForHost(const FDNAConfig& InConfig)
+{
+	FDNAConfig Out = InConfig;
+#if WITH_EDITOR
+	const FName HostPlatform(FPlatformProperties::IniPlatformName());
+	Out.MaxLODPerPlatform = FPerPlatformInt(InConfig.MaxLODPerPlatform.GetValueForPlatform(HostPlatform));
+	Out.MinLODPerPlatform = FPerPlatformInt(InConfig.MinLODPerPlatform.GetValueForPlatform(HostPlatform));
+#else
+	// Non-editor builds have no PerPlatform map; Default already holds the cooked value.
+	Out.MaxLODPerPlatform = FPerPlatformInt(InConfig.MaxLODPerPlatform.GetDefault());
+	Out.MinLODPerPlatform = FPerPlatformInt(InConfig.MinLODPerPlatform.GetDefault());
+#endif
+	return Out;
+}
+
+// Note: callers should pass an already-resolved FDNAConfig (see ResolveDNAConfigForHost).
+// We deliberately use GetDefault() here -- not GetValue() -- to avoid touching the
+// racy OnGetPreviewPlatform delegate.
 dna::Configuration GetDNAConfiguration(const FDNAConfig& DNAConfig)
 {
 	dna::Configuration OutConfig;
@@ -44,8 +69,8 @@ dna::Configuration GetDNAConfiguration(const FDNAConfig& DNAConfig)
 	}
 	else
 	{
-		OutConfig.maxLOD = static_cast<std::uint16_t>(DNAConfig.MaxLODPerPlatform.GetValue());
-		OutConfig.minLOD = static_cast<std::uint16_t>(DNAConfig.MinLODPerPlatform.GetValue());
+		OutConfig.maxLOD = static_cast<std::uint16_t>(DNAConfig.MaxLODPerPlatform.GetDefault());
+		OutConfig.minLOD = static_cast<std::uint16_t>(DNAConfig.MinLODPerPlatform.GetDefault());
 	}
 	const auto ConvertRotationDir = [](ERotationDirection RotationDir)
 	{
@@ -61,7 +86,13 @@ dna::Configuration GetDNAConfiguration(const FDNAConfig& DNAConfig)
 template<typename ReaderWrapper>
 static TSharedPtr<IDNAReader> LoadDNAFromStreamImpl(dna::BoundedIOStream* Stream, const FDNAConfig& DNAConfig)
 {
-	auto DNAStreamReader = dna::makeScoped<dna::BinaryStreamReader>(Stream, GetDNAConfiguration(DNAConfig), FMemoryResource::Instance());
+	// Resolve per-platform fields once for the host. This is the config the reader is
+	// actually being built with; we pass the same resolved config to GetDNAConfiguration
+	// (which now reads .Default rather than .GetValue()) and cache it on the reader
+	// for later host-vs-cook-target comparisons during cook save.
+	const FDNAConfig ResolvedConfig = ResolveDNAConfigForHost(DNAConfig);
+
+	auto DNAStreamReader = dna::makeScoped<dna::BinaryStreamReader>(Stream, GetDNAConfiguration(ResolvedConfig), FMemoryResource::Instance());
 	DNAStreamReader->read();
 	if (!dna::Status::isOk())
 	{
@@ -72,14 +103,14 @@ static TSharedPtr<IDNAReader> LoadDNAFromStreamImpl(dna::BoundedIOStream* Stream
 	// Handle incorrect Z-Up space Fortnite DNAs. This code will be removed once we are sure all such incorrect DNAs are phased out.
 	if (IsLegacyDNAAsset(DNAStreamReader.get()))
 	{
-		auto MigratedDNAReader = MigrateLegacyDNAAsset(Stream, GetDNAConfiguration(DNAConfig));
+		auto MigratedDNAReader = MigrateLegacyDNAAsset(Stream, GetDNAConfiguration(ResolvedConfig));
 		if (MigratedDNAReader)
 		{
 			DNAStreamReader = MoveTemp(MigratedDNAReader);
 		}
 	}
 
-	return MakeShared<ReaderWrapper>(DNAStreamReader.release());
+	return MakeShared<ReaderWrapper>(DNAStreamReader.release(), ResolvedConfig);
 }
 
 TSharedPtr<IDNAReader> LoadDNAFromStream(dna::BoundedIOStream* Stream, const FDNAConfig& DNAConfig)

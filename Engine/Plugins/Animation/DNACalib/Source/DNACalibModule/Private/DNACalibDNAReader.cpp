@@ -8,7 +8,7 @@
 #include "dnacalib/dna/DNACalibDNAReader.h"
 
 FDNACalibDNAReader::FDNACalibDNAReader(IDNAReader* Source) :
-	ReaderPtr{new FDNAReader<dnac::DNACalibDNAReader>{dnac::DNACalibDNAReader::create(Source->Unwrap(), FMemoryResource::Instance())}}
+	ReaderPtr{new FDNAReader<dnac::DNACalibDNAReader>{dnac::DNACalibDNAReader::create(Source->Unwrap(), FMemoryResource::Instance()), Source->GetConfig()}}
 {
 }
 
@@ -860,6 +860,11 @@ TArrayView<const uint16> FDNACalibDNAReader::GetMLJointsParameterKeys() const
 TArrayView<const uint16> FDNACalibDNAReader::GetMLJointsParameterValues() const
 {
 	return ReaderPtr->GetMLJointsParameterValues();
+}
+
+const FDNAConfig& FDNACalibDNAReader::GetConfig() const
+{
+	return ReaderPtr->GetConfig();
 }
 
 void FDNACalibDNAReader::Unload(EDNADataLayer Layer) {

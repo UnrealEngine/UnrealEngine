@@ -28,6 +28,14 @@ public:
 	virtual dna::Reader* Unwrap() const = 0;
 	virtual void Unload(EDNADataLayer Layer) = 0;
 
+	/** Returns the FDNAConfig the reader was constructed with, with all per-platform
+	 *  fields resolved to scalar values for the host platform that built it.
+	 *  Use this to compare host config against a cook-target config without going
+	 *  through TPerPlatformProperty::GetValue() (which reads OnGetPreviewPlatform,
+	 *  an FNotThreadSafeDelegate that the cook server may rebind concurrently).
+	 */
+	virtual const FDNAConfig& GetConfig() const = 0;
+
 };
 
 class IHeaderReader : public IDNAReaderBase

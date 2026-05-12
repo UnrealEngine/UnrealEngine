@@ -8,7 +8,7 @@
 #include "genesplicer/GeneSplicerDNAReader.h"
 
 FGeneSplicerDNAReader::FGeneSplicerDNAReader(IDNAReader* Source) :
-	ReaderPtr{new FDNAReader<gs4::GeneSplicerDNAReader>{gs4::GeneSplicerDNAReader::create(Source->Unwrap(), FMemoryResource::Instance())}}
+	ReaderPtr{new FDNAReader<gs4::GeneSplicerDNAReader>{gs4::GeneSplicerDNAReader::create(Source->Unwrap(), FMemoryResource::Instance()), Source->GetConfig()}}
 {
 }
 
@@ -862,6 +862,11 @@ TArrayView<const uint16> FGeneSplicerDNAReader::GetMLJointsParameterKeys() const
 TArrayView<const uint16> FGeneSplicerDNAReader::GetMLJointsParameterValues() const
 {
 	return ReaderPtr->GetMLJointsParameterValues();
+}
+
+const FDNAConfig& FGeneSplicerDNAReader::GetConfig() const
+{
+	return ReaderPtr->GetConfig();
 }
 
 void FGeneSplicerDNAReader::Unload(EDNADataLayer Layer) {

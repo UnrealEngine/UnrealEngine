@@ -401,6 +401,12 @@ void UDNA::Serialize(FArchive& Ar)
 
 	Ar.UsingCustomVersion(FDNAAssetCustomVersion::GUID);
 
+	// CDO has no DNA payload to (de)serialize.
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
 	UE::TWriteScopeLock DNAScopeLock{ DNAUpdateLock };
 
 	if (Ar.CustomVer(FDNAAssetCustomVersion::GUID) >= FDNAAssetCustomVersion::BeforeCustomVersionWasAdded)
@@ -521,34 +527,47 @@ void UDNA::Serialize(FArchive& Ar)
 			if (bUseOptimizedCooking && Ar.IsCooking() && (Ar.CustomVer(FDNAAssetCustomVersion::GUID) >= FDNAAssetCustomVersion::IntroduceOptimizedSerializationDuringCooking))
 			{
 				// Write already initialized RigLogic state into archive with minimum necessary DNA data
-				bool IsValid = DNAReader.IsValid();
+				bool IsValid = DNAReader.IsValid() && RigRuntimeContext->RigLogic.IsValid();
 				Ar << IsValid;
 				if (IsValid)
 				{
-					FArchiveMemoryStream DNAStream(&Ar);
-					TSharedPtr<IDNAReader> MinRuntimeDNA = DNA_Helpers::CopyMinimumRuntimeDNA(DNAReader.Get());
-					SaveDNAToStream(MinRuntimeDNA.Get(), EDNADataLayer::All, &DNAStream);
+					// Determine the source reader and RigLogic to write. By default we use the
+					// host-built reader and the live RigLogic. If the cook target's resolved
+					// LOD / RigLogic config differs from the host's, we rebuild both with the
+					// cook-target values so the cooked archive contains data matching the target
+					// -- including the Definition-layer entries written via MinRuntimeDNA, since
+					// CopyMinimumRuntimeDNA's output is filtered by MaxLOD/MinLOD (joint, mesh,
+					// blend-shape names, etc.).
+					IDNAReader* SourceReader = DNAReader.Get();
 					TSharedPtr<FRigLogic> RigLogic = RigRuntimeContext->RigLogic;
+					TSharedPtr<IDNAReader> CookedDNA;  // kept alive across the writes below when bNeedsRebuild
 
 #if WITH_EDITOR
-					const ITargetPlatform* CookPlatform = Ar.CookingTarget();
-					const FName PlatformName = *CookPlatform->IniPlatformName();
-					const int32 CookMaxLOD = DNAConfig.MaxLODPerPlatform.GetValueForPlatform(PlatformName);
-					const int32 CookMinLOD = DNAConfig.MinLODPerPlatform.GetValueForPlatform(PlatformName);
-					const ERigLogicCalculationType CookCalcType = RigLogicConfiguration.CalculationTypePerPlatform.GetEnumValueForPlatform(PlatformName);
-					const ERigLogicFloatingPointType CookFPType = ResolveFloatingPointTypeForPlatform(RigLogicConfiguration.FloatingPointTypePerPlatform.GetEnumValueForPlatform(PlatformName), CookPlatform);
+					// PreSave has already flattened DNAConfig.* and RigLogicConfiguration.*
+					// per-platform fields into Default for the cook target, so GetDefault()
+					// returns the resolved cook-target value here.
+					const int32 CookMaxLOD = DNAConfig.MaxLODPerPlatform.GetDefault();
+					const int32 CookMinLOD = DNAConfig.MinLODPerPlatform.GetDefault();
+					const ERigLogicCalculationType CookCalcType = static_cast<ERigLogicCalculationType>(RigLogicConfiguration.CalculationTypePerPlatform.GetDefault());
+					const ERigLogicFloatingPointType CookFPType = static_cast<ERigLogicFloatingPointType>(RigLogicConfiguration.FloatingPointTypePerPlatform.GetDefault());
 
-					// Compare against what the current RigLogic instance was built with
-					const FRigLogicConfiguration& CurrentConfig = RigLogic->GetConfiguration();
+					// Host snapshots: the FDNAConfig the reader was built with on this host
+					// (cached at reader construction by ResolveDNAConfigForHost) and the
+					// FRigLogicConfiguration the live FRigLogic instance was built with
+					// (FRigLogic stores its own copy, untouched by PreSave). Both are
+					// already resolved to scalar values, so GetDefault() is safe and
+					// race-free (no GetValue() -> OnGetPreviewPlatform read).
+					const FDNAConfig& HostDNAConfig = DNAReader->GetConfig();
+					const FRigLogicConfiguration& HostRigLogicConfig = RigLogic->GetConfiguration();
+
 					const bool bNeedsRebuild =
-						CookMaxLOD != DNAConfig.MaxLODPerPlatform.GetDefault()
-						|| CookMinLOD != DNAConfig.MinLODPerPlatform.GetDefault()
-						|| CookCalcType != CurrentConfig.CalculationTypePerPlatform.GetEnumValue()
-						|| CookFPType != CurrentConfig.FloatingPointTypePerPlatform.GetEnumValue();
+						CookMaxLOD != HostDNAConfig.MaxLODPerPlatform.GetDefault()
+						|| CookMinLOD != HostDNAConfig.MinLODPerPlatform.GetDefault()
+						|| CookCalcType != static_cast<ERigLogicCalculationType>(HostRigLogicConfig.CalculationTypePerPlatform.GetDefault())
+						|| CookFPType != static_cast<ERigLogicFloatingPointType>(HostRigLogicConfig.FloatingPointTypePerPlatform.GetDefault());
 
 					if (bNeedsRebuild)
 					{
-						// This platform has overridden LOD values, build config with resolved values
 						FDNAConfig CookTargetDNAConfig = DNAConfig;
 						CookTargetDNAConfig.MaxLODPerPlatform = FPerPlatformInt(CookMaxLOD);
 						CookTargetDNAConfig.MinLODPerPlatform = FPerPlatformInt(CookMinLOD);
@@ -557,10 +576,15 @@ void UDNA::Serialize(FArchive& Ar)
 						CookTargetRigLogicConfig.CalculationTypePerPlatform = FPerPlatformERigLogicCalculationType(CookCalcType);
 						CookTargetRigLogicConfig.FloatingPointTypePerPlatform = FPerPlatformERigLogicFloatingPointType(CookFPType);
 
-						TSharedPtr<IDNAReader> CookedDNA = DNA_Helpers::ReloadDNAReaderAs(DNAReader, CookTargetDNAConfig);
-						RigLogic = MakeShared<FRigLogic>(DNAReader.Get(), CookTargetRigLogicConfig);
+						CookedDNA = DNA_Helpers::ReloadDNAReaderAs(DNAReader, CookTargetDNAConfig);
+						SourceReader = CookedDNA.Get();
+						RigLogic = MakeShared<FRigLogic>(SourceReader, CookTargetRigLogicConfig);
 					}
 #endif  // WITH_EDITOR
+
+					FArchiveMemoryStream DNAStream(&Ar);
+					TSharedPtr<IDNAReader> MinRuntimeDNA = DNA_Helpers::CopyMinimumRuntimeDNA(SourceReader);
+					SaveDNAToStream(MinRuntimeDNA.Get(), EDNADataLayer::All, &DNAStream);
 					RigLogic->Dump(&Ar);
 				}
 			}

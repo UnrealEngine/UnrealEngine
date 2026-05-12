@@ -198,6 +198,8 @@ public:
 	// Reader
 	void Unload(EDNADataLayer Layer) override;
 
+	const FDNAConfig& GetConfig() const override;
+
 private:
 	friend class FGeneSplicer;
 	dna::Reader* Unwrap() const;

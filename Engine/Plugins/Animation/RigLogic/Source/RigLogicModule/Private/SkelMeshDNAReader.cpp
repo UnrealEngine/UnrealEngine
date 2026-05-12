@@ -973,3 +973,10 @@ void FSkelMeshDNAReader::Unload(EDNADataLayer Layer)
 {
 	ensureMsgf(false, TEXT("Assest are not unloadable"));
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+const FDNAConfig& FSkelMeshDNAReader::GetConfig() const
+{
+	return DNAReader->GetConfig();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
