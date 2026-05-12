@@ -276,6 +276,8 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportMesh()
 	TNotNull<UMetaHumanCharacterEditorImportTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorImportTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	// Snapshot state before any mutations so the undo CommandChange captures the correct OldState
+	OwnerTool->UpdateOriginalState();
 	TArray<FVector3f> OutVertices;
 	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(DNABody.FilePath, EDNADataLayer::All);
 	TSharedPtr<IDNAReader> HeadDNAReader = ReadDNAFromFile(DNAHead.FilePath, EDNADataLayer::All);
@@ -316,8 +318,6 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportMesh()
 			OwnerTool->GetOriginalBodyState(),
 			Character,
 			OwnerTool->GetToolManager());
-		// update original state in tool so undo works as expected
-		OwnerTool->UpdateOriginalState();
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolImportMeshDNACommandChangeUndo", "Body mesh import"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
@@ -348,64 +348,76 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 	TNotNull<UMetaHumanCharacterEditorImportTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorImportTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	// Snapshot state before any mutations so the undo CommandChange captures the correct OldState
+	OwnerTool->UpdateOriginalDNABuffer();
+	OwnerTool->UpdateOriginalState();
 	
-	TArray<FVector3f> OutVertices;
-	TArray<FVector3f> JointRotations;
-	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(DNABody.FilePath, EDNADataLayer::All);
 	EImportErrorCode BodyErrorCode = EImportErrorCode::Success;
-	if (!BodyDNAReader.IsValid())
-	{
-		BodyErrorCode = EImportErrorCode::InvalidInputData;
-	}
-
-	TSharedPtr<IDNAReader> HeadDNAReader = ReadDNAFromFile(DNAHead.FilePath, EDNADataLayer::All);
 	EImportErrorCode HeadErrorCode = EImportErrorCode::Success;
-	if (!HeadDNAReader.IsValid())
-	{
-		HeadErrorCode = EImportErrorCode::InvalidInputData;
-	}
-
+	bool bConformCompleted = false;
 	bool bIsAligningHead = bAlignScale || bAlignRotation || bAlignTranslation;
-	bool bIsConforming = false;
-	if (BodyDNAReader.IsValid())
+	
+	auto ConformBodyToTarget = [this, &Character, &BodyErrorCode, &bConformCompleted](const TSharedPtr<IDNAReader>& BodyDNAReader, const TSharedPtr<IDNAReader>& HeadDNAReader, bool bUpdateFaceStateFromBody)
 	{
-		if (BodyErrorCode == EImportErrorCode::Success)
-		{
-			BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), bIsAligningHead ? nullptr : HeadDNAReader, OutVertices);
-		}
-		else
+		if (!BodyDNAReader.IsValid())
 		{
 			BodyErrorCode = EImportErrorCode::InvalidInputData;
+			return;
 		}
+			
+		TArray<FVector3f> TemplateVertices;
+		TArray<FVector3f> JointRotations;
 		
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader, TemplateVertices);
 		if (BodyErrorCode == EImportErrorCode::Success)
 		{
 			TArray<FVector3f> JointTranslations;
 			BodyErrorCode = Subsystem->GetJointsForBodyConforming(BodyDNAReader.ToSharedRef(), JointTranslations, JointRotations);
 		}
-		else
-		{
-			BodyErrorCode = EImportErrorCode::InvalidInputData;
-		}
-
+		
 		if (BodyErrorCode != EImportErrorCode::Success)
 		{
 			FText ErrorMessageText;
 			if (!GetErrorMessageText(BodyErrorCode, ErrorMessageText))
 			{
-				ErrorMessageText = LOCTEXT("FailedToConformBody", "Failed to conform body mesh");
+				ErrorMessageText = LOCTEXT("FailedToConformBodyTemplate", "Failed to conform the body");
 			}
 			DisplayConformError(ErrorMessageText);
 		}
 		else
 		{
-			Subsystem->ConformBody(Character, OutVertices, JointRotations, BodyParams.bTargetIsInMetaHumanAPose, BodyParams.bEstimateJointsFromMesh);
-			bIsConforming = true;
+			Subsystem->ConformBody(Character, TemplateVertices, JointRotations, BodyParams.bTargetIsInMetaHumanAPose, BodyParams.bEstimateJointsFromMesh, bUpdateFaceStateFromBody);
+			bConformCompleted = true;
+		}
+	};
+	
+	TArray<FVector3f> OutVertices;
+	TArray<FVector3f> JointRotations;
+	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(DNABody.FilePath, EDNADataLayer::All);
+	TSharedPtr<IDNAReader> HeadDNAReader = ReadDNAFromFile(DNAHead.FilePath, EDNADataLayer::All);
+
+	bool bConformedFaceStateFromBody = false;
+	if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid() && !bIsAligningHead)
+	{
+		constexpr bool bUpdateFaceStateFromBody = true;
+		ConformBodyToTarget(BodyDNAReader, HeadDNAReader, bUpdateFaceStateFromBody);
+		if (bConformCompleted)
+		{
+			bConformedFaceStateFromBody = true;
 		}
 	}
-
-	if (HeadDNAReader.IsValid())
+	else if (BodyDNAReader.IsValid())
 	{
+		constexpr bool bUpdateFaceStateFromBody = false;
+		ConformBodyToTarget(BodyDNAReader, nullptr, bUpdateFaceStateFromBody);
+	}
+
+	if (!bConformedFaceStateFromBody && HeadDNAReader.IsValid())
+	{
+		ImportOptions.bImportWholeRig = false;
+		HeadErrorCode = Subsystem->ImportFromFaceDna(Character, HeadDNAReader.ToSharedRef(), ImportOptions);
+
 		if (HeadErrorCode != EImportErrorCode::Success)
 		{
 			FText ErrorMessageText;
@@ -417,13 +429,11 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 		}
 		else
 		{
-			ImportOptions.bImportWholeRig = false;
-			Subsystem->ImportFromFaceDna(Character, HeadDNAReader.ToSharedRef(), ImportOptions);
-			bIsConforming = true;
+			bConformCompleted = true;
 		}
 	}
 
-	if (bIsConforming && (HeadErrorCode == EImportErrorCode::Success || BodyErrorCode == EImportErrorCode::Success))
+	if (bConformCompleted && (HeadErrorCode == EImportErrorCode::Success || BodyErrorCode == EImportErrorCode::Success))
 	{
 		TUniquePtr<FImportToolDNACommandChange> CommandChange = MakeUnique<FImportToolDNACommandChange>(
 			OwnerTool->GetOriginalFaceDNABuffer(),
@@ -432,9 +442,6 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 			OwnerTool->GetOriginalBodyState(),
 			Character,
 			OwnerTool->GetToolManager());
-		// update original state and DNA in tool so undo works as expected
-		OwnerTool->UpdateOriginalDNABuffer();
-		OwnerTool->UpdateOriginalState();
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ImportFromDNAConformCommandChangeUndo", "Body conform"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
@@ -455,6 +462,8 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportJoints()
 	TNotNull < UMetaHumanCharacterEditorImportTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorImportTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	// Snapshot state before any mutations so the undo CommandChange captures the correct OldState
+	OwnerTool->UpdateOriginalState();
 	TArray<FVector3f> OutVertices;
 	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(DNABody.FilePath, EDNADataLayer::All);
 	EImportErrorCode ErrorCode = EImportErrorCode::Success;
@@ -478,8 +487,6 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportJoints()
 			OwnerTool->GetOriginalBodyState(),
 			Character,
 			OwnerTool->GetToolManager());
-		// update original state in tool so undo works as expected
-		OwnerTool->UpdateOriginalState();
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolImportJointsDNACommandChangeUndo", "Body Conform bones import"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
@@ -509,6 +516,9 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportWholeRig()
 	TNotNull<UMetaHumanCharacterEditorImportTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorImportTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	// Snapshot state before any mutations so the undo CommandChange captures the correct OldState
+	OwnerTool->UpdateOriginalDNABuffer();
+	OwnerTool->UpdateOriginalState();
 	EImportErrorCode ErrorCode = EImportErrorCode::Success;
 
 	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(DNABody.FilePath, EDNADataLayer::All);
@@ -570,9 +580,6 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportWholeRig()
 			OwnerTool->GetToolManager());
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolDNAWholeRigCommandChangeUndo", "Body DNA Import Whole Rig"));
 
-		// update original state and DNA in tool so undo works as expected
-		OwnerTool->UpdateOriginalState();
-		OwnerTool->UpdateOriginalDNABuffer();
 
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
@@ -628,6 +635,8 @@ void UMetaHumanCharacterImportFromIdentityProperties::ImportMesh()
 	TNotNull<UMetaHumanIdentity*> ImportedMetaHumanIdentity = MetaHumanIdentity.LoadSynchronous();
 
 	ImportIdentityTask.EnterProgressFrame(1.5f);
+	// Snapshot state before any mutations so the undo CommandChange captures the correct OldState
+	OwnerTool->UpdateOriginalState();
 	EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromIdentity(Character, ImportedMetaHumanIdentity, ImportOptions);
 
 	UE::MetaHuman::Analytics::RecordConformFaceFromIdentityEvent(Character);
@@ -645,8 +654,6 @@ void UMetaHumanCharacterImportFromIdentityProperties::ImportMesh()
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 
-		// update original state so undo works as expected
-		OwnerTool->UpdateOriginalState();
 	}
 	else
 	{
@@ -758,6 +765,8 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportMesh()
 
 	ImportTask.EnterProgressFrame(1.5f);
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	// Snapshot state before any mutations so the undo CommandChange captures the correct OldState
+	OwnerTool->UpdateOriginalState();
 	TArray<FVector3f> OutVertices;
 	EImportErrorCode HeadImportErrorCode = EImportErrorCode::GeneralError;
 	if (ImportedMetaHumanHeadTemplate)
@@ -786,8 +795,6 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportMesh()
 			Character,
 			OwnerTool->GetToolManager());
 		
-		// update original state in tool so undo works as expected
-		OwnerTool->UpdateOriginalState();
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ImportMeshTemplateCommandChangeUndo", "Mesh Import"));
 		
 		// make sure we clear any errors
@@ -836,6 +843,8 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 	TNotNull<UMetaHumanCharacterEditorImportTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorImportTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	// Snapshot state before any mutations so the undo CommandChange captures the correct OldState
+	OwnerTool->UpdateOriginalState();
 	TArray<FVector3f> OutVertices;
 	TArray<FVector3f> JointRotations;
 
@@ -861,23 +870,28 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 		}
 	}
 
-	bool bIsConforming = false;
+	bool bConformCompleted = false;
 	bool bIsAligningHead = bAlignScale || bAlignRotation || bAlignTranslation;
 	EImportErrorCode BodyErrorCode = EImportErrorCode::Success;
 	EImportErrorCode HeadErrorCode = EImportErrorCode::Success;
-	if (ImportedMetaHumanBodyTemplate)
+	
+	auto ConformBodyToTarget = [this, &Character, &BodyErrorCode, &bConformCompleted](UObject* BodyTemplate, UObject* HeadTemplate, bool bUpdateFaceStateFromBody)
 	{
-		BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, ImportedMetaHumanBodyTemplate, bIsAligningHead ? nullptr : ImportedMetaHumanHeadTemplate, bMatchVerticesByUVs, OutVertices);
+		TArray<FVector3f> TemplateVertices;
+		TArray<FVector3f> JointRotations;
+			
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyTemplate, HeadTemplate, bMatchVerticesByUVs, TemplateVertices);
 		if (BodyErrorCode == EImportErrorCode::Success)
 		{
-			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ImportedMetaHumanBodyTemplate);
+			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(BodyTemplate);
 			if (SkeletalMesh)
 			{
 				TArray<FVector3f> JointTranslations;
 				BodyErrorCode = Subsystem->GetJointsForBodyConforming(SkeletalMesh, JointTranslations, JointRotations);
 			}
 		}
-
+			
 		if (BodyErrorCode != EImportErrorCode::Success)
 		{
 			FText ErrorMessageText;
@@ -889,15 +903,30 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 		}
 		else
 		{
-			Subsystem->ConformBody(Character, OutVertices, JointRotations, BodyParams.bTargetIsInMetaHumanAPose, BodyParams.bEstimateJointsFromMesh);
-			bIsConforming = true;
+			Subsystem->ConformBody(Character, TemplateVertices, JointRotations, BodyParams.bTargetIsInMetaHumanAPose, BodyParams.bEstimateJointsFromMesh, bUpdateFaceStateFromBody);
+			bConformCompleted = true;
+		}
+	};
+	
+	bool bConformedFaceStateFromBody = false;
+	if (ImportedMetaHumanBodyTemplate && ImportedMetaHumanHeadTemplate && !bIsAligningHead)
+	{
+		constexpr bool bUpdateFaceStateFromBody = true;
+		ConformBodyToTarget(ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate, bUpdateFaceStateFromBody);
+		if (bConformCompleted)
+		{
+			bConformedFaceStateFromBody = true;
 		}
 	}
-
-	if (ImportedMetaHumanHeadTemplate)
+	else if (ImportedMetaHumanBodyTemplate)
+	{
+		constexpr bool bUpdateFaceStateFromBody = false;
+		ConformBodyToTarget(ImportedMetaHumanBodyTemplate, nullptr, bUpdateFaceStateFromBody);
+	}
+	
+	if (!bConformedFaceStateFromBody && ImportedMetaHumanHeadTemplate)
 	{
 		HeadErrorCode = Subsystem->ImportFromTemplate(Character, ImportedMetaHumanHeadTemplate, ImportedLeftEyeMesh, ImportedRightEyeMesh, ImportedTeethMesh, ImportOptions);
-		bIsConforming = true;
 
 		if (HeadErrorCode != EImportErrorCode::Success)
 		{
@@ -908,17 +937,19 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 			}
 			DisplayConformError(ErrorMessageText);
 		}
+		else
+		{
+			bConformCompleted = true;
+		}
 	}
 
-	if (bIsConforming && (HeadErrorCode == EImportErrorCode::Success || BodyErrorCode == EImportErrorCode::Success))
+	if (bConformCompleted && (HeadErrorCode == EImportErrorCode::Success || BodyErrorCode == EImportErrorCode::Success))
 	{
 		TUniquePtr<FImportToolStateCommandChange> CommandChange = MakeUnique<FImportToolStateCommandChange>(
 			OwnerTool->GetOriginalFaceState(),
 			OwnerTool->GetOriginalBodyState(),
 			Character,
 			OwnerTool->GetToolManager());
-		// update original state in tool so undo works as expected
-		OwnerTool->UpdateOriginalState();
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ImportFromTemplateConformCommandChangeUndo", "Body conform"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);

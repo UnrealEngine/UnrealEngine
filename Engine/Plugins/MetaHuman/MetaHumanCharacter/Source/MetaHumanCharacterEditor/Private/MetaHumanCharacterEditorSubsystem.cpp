@@ -5189,7 +5189,7 @@ bool UMetaHumanCharacterEditorSubsystem::ParametricFitToDnaBody(TNotNull<UMetaHu
 		{
 			return false;
 		}
-		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
+		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false, false))
 		{
 			SetBodyJoints(InMetaHumanCharacter, JointTranslations, JointRotations, true);
 			TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
@@ -5240,7 +5240,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 			{
 				return EImportErrorCode::InvalidInputData;
 			}
-			if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
+			if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false, false))
 			{
 				SetBodyJoints(InMetaHumanCharacter, JointTranslations, JointRotations, true);
 				CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
@@ -5280,7 +5280,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 		{
 			return EImportErrorCode::InvalidInputData;
 		}
-		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
+		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false, false))
 		{
 			SetBodyJoints(InMetaHumanCharacter, JointTranslations, JointRotations, true);
 			TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
@@ -7459,7 +7459,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 }
 
 /* Conforms the body mesh to target parameters */
-bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)
+bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh, bool bUpdateFaceStateFromBody)
 {
 	if (!IsValid(InMetaHumanCharacter))
 	{
@@ -7467,9 +7467,24 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 		return false;
 	}
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
-	if (BodyState->Conform(InVertices, InJointRotations, bRepose, bEstimateJointsFromMesh))
+	if (BodyState->Conform(InVertices, InJointRotations, bTargetIsInAPose, bEstimateJointsFromMesh))
 	{
 		CommitBodyState(InMetaHumanCharacter, BodyState);
+		if (bUpdateFaceStateFromBody)
+		{
+			TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyStateForFaceFit = CopyBodyState(InMetaHumanCharacter);
+			BodyStateForFaceFit->SetEvaluatePose(false);
+			const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = BodyStateForFaceFit->GetVerticesAndVertexNormals();
+			
+			TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InMetaHumanCharacter);
+			FaceState->SetBodyJointsAndBodyFaceVertices(BodyStateForFaceFit->CopyBindPose(), VerticesAndVertexNormals.Vertices);
+			FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, BodyStateForFaceFit->GetNumVerticesPerLOD());
+			FFitToTargetOptions Options;
+			Options.AlignmentOptions = EAlignmentOptions::None;
+			FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
+			
+			CommitFaceState(InMetaHumanCharacter, FaceState);
+		}
 		return true;
 	}
 	return false;
@@ -7629,9 +7644,9 @@ void UMetaHumanCharacterEditorSubsystem::CommitPosedStateAsAPose(UMetaHumanChara
 
 	// Set body back to A Pose
 	BodyState->SetEvaluatePose(false);
-	BodyState->SetApplyFloorOffset(false);
+	BodyState->SetApplyFloorOffset(true);
 	BodyStateForFaceFit->SetEvaluatePose(false);
-	BodyStateForFaceFit->SetApplyFloorOffset(false);
+	BodyStateForFaceFit->SetApplyFloorOffset(true);
 	
 	// Retain delta scale on body used for face fitting
 	float faceFromBodyVertexDeltaScale = FaceState->GetFromBodyVertexDeltaScale();
@@ -8036,7 +8051,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConformingF
 	return GetJointsForBodyConforming(InTemplateMesh, OutJointWorldTranslations, OutJointRotations);
 }
 
-bool UMetaHumanCharacterEditorSubsystem::ConformBodyToTarget(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)
+bool UMetaHumanCharacterEditorSubsystem::ConformBodyToTarget(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh, bool bUpdateFaceFromBody)
 {
 	if (!IsValid(InMetaHumanCharacter))
 	{
@@ -8047,7 +8062,7 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBodyToTarget(UMetaHumanCharacter
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformBodyToTarget: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
 		return false;
 	}
-	return ConformBody(InMetaHumanCharacter, InVertices, InJointRotations, bRepose, bEstimateJointsFromMesh);
+	return ConformBody(InMetaHumanCharacter, InVertices, InJointRotations, bTargetIsInAPose, bEstimateJointsFromMesh, bUpdateFaceFromBody);
 }
 
 bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)
@@ -8060,7 +8075,7 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 	JointRotations.Reserve(InJointRotations.Num());
 	Algo::Transform(InJointRotations, JointRotations, [](const FVector& V) { return FVector3f(V); });
 
-	return ConformBody(InMetaHumanCharacter, Vertices, JointRotations, bRepose, bEstimateJointsFromMesh);
+	return ConformBody(InMetaHumanCharacter, Vertices, JointRotations, bRepose, bEstimateJointsFromMesh, false);
 }
 
 	
@@ -8127,7 +8142,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(TNotNull
 		{
 			return EImportErrorCode::InvalidInputData;
 		}
-		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
+		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false, false))
 		{
 			SetBodyJoints(InMetaHumanCharacter, JointTranslations, JointRotations, true);
 			CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
