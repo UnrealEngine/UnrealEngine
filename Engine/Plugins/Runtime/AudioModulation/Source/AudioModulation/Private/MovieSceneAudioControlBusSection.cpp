@@ -30,9 +30,18 @@ EMovieSceneChannelProxyType UMovieSceneAudioControlBusSection::CacheChannelProxy
 	FMovieSceneChannelMetaData Data;
 	Data.SetIdentifiers(TEXT("Control Value"), FText::FromName(ControlBus == nullptr ? TEXT("Control Bus") : ControlBus->GetFName()));
 
-	check(ControlBus->Parameter != nullptr);
-	const float MinValue = ControlBus->Parameter->GetUnitMin();
-	const float MaxValue = ControlBus->Parameter->GetUnitMax();
+	float MinValue = 0.0f;
+	float MaxValue = 1.0f;
+
+	if (ControlBus->Parameter)
+	{
+		MinValue = ControlBus->Parameter->GetUnitMin();
+		MaxValue = ControlBus->Parameter->GetUnitMax();
+	}
+	else
+	{
+		UE_LOG(LogMovieScene, Warning, TEXT("The control bus for section %s does not have a parameter."), *GetFName().ToString());
+	}
 
 	Data.PropertyMetaData.Add(TEXT("ClampMin"), FString::SanitizeFloat(MinValue));
 	Data.PropertyMetaData.Add(TEXT("ClampMax"), FString::SanitizeFloat(MaxValue));
@@ -72,8 +81,17 @@ void UMovieSceneAudioControlBusSection::ImportEntityImpl(UMovieSceneEntitySystem
 
 void UMovieSceneAudioControlBusSection::SetBus(USoundControlBus* NewBus)
 {
+	check(NewBus);
 	ControlBus = NewBus;
 
 	// Set default to be in the min range
-	BusValue.SetDefault(NewBus->Parameter->GetUnitMin());
+
+	if (NewBus->Parameter)
+	{
+		BusValue.SetDefault(NewBus->Parameter->GetUnitMin());
+	}
+	else
+	{
+		BusValue.SetDefault(0);
+	}
 }
