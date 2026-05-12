@@ -53,6 +53,11 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ConcertSyncClient",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
+		},
+		{
 			"Name": "MeshModelingToolset",
 			"TargetAllowList": [ "Editor" ],
 			"Enabled": true

@@ -7,13 +7,11 @@
 #include "CompositeActor.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailPropertyRow.h"
-#include "ISequencer.h"
-#include "LevelEditorSequencerIntegration.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorUtils.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
-#include "SequencerSettings.h"
+#include "Util/CompositeSequencerAutoKeySuppression.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -21,43 +19,6 @@
 
 namespace CompositeCustomizationHelpers
 {
-
-// Suppresses Sequencer auto-key for the duration of its scope by flipping every open Sequencer's
-// AllowEditsMode to AllowLevelEditsOnly. Without this, changing CameraActor while a sequence is open
-// triggers FActorReferencePropertyTrackEditor's spawnable forced-manual-key path, which creates an
-// actor-reference track + cascading default tracks for the new bound camera regardless of the user's
-// AutoChangeMode setting.
-struct FScopedSequencerAutoKeySuppression
-{
-	FScopedSequencerAutoKeySuppression()
-	{
-		for (const TWeakPtr<ISequencer>& Weak : FLevelEditorSequencerIntegration::Get().GetSequencers())
-		{
-			if (TSharedPtr<ISequencer> Pinned = Weak.Pin())
-			{
-				CachedModes.Emplace(Weak, Pinned->GetAllowEditsMode());
-				Pinned->SetAllowEditsMode(EAllowEditsMode::AllowLevelEditsOnly);
-			}
-		}
-	}
-
-	~FScopedSequencerAutoKeySuppression()
-	{
-		for (TPair<TWeakPtr<ISequencer>, EAllowEditsMode>& Entry : CachedModes)
-		{
-			if (TSharedPtr<ISequencer> Pinned = Entry.Key.Pin())
-			{
-				Pinned->SetAllowEditsMode(Entry.Value);
-			}
-		}
-	}
-
-	FScopedSequencerAutoKeySuppression(const FScopedSequencerAutoKeySuppression&) = delete;
-	FScopedSequencerAutoKeySuppression& operator=(const FScopedSequencerAutoKeySuppression&) = delete;
-
-private:
-	TArray<TPair<TWeakPtr<ISequencer>, EAllowEditsMode>> CachedModes;
-};
 
 // Clears any stale spawnable binding on the composite actors behind the handle. Needed when
 // SetValue(FAssetData()) is a no-op (CameraActor already null) and PostEditChangeChainProperty
