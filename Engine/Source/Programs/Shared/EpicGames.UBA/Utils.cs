@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using EpicGames.Core;
 
 namespace EpicGames.UBA
 {
@@ -25,36 +26,40 @@ namespace EpicGames.UBA
 		/// Paths that are not allowed to be transferred over the network for UBA remote agents.
 		/// </summary>
 		/// <returns>IEnumerable of disallowed paths</returns>
-		public static IEnumerable<string> DisallowedPaths => s_disallowedPaths.Order().Distinct();
-		static readonly ConcurrentBag<string> s_disallowedPaths = [];
+		public static IEnumerable<DirectoryReference> DisallowedPaths => s_disallowedPaths.Order().Distinct();
+		static readonly ConcurrentBag<DirectoryReference> s_disallowedPaths = [];
 
 		/// <summary>
 		/// Mapping of binary paths for cross architecture host binaries, to allow for using helpers of a different architecture.
 		/// </summary>
 		/// <returns>IEnumerable of binary mappings, where the key is the binary for the current host architecture</returns>
-		public static IEnumerable<KeyValuePair<string, string>> CrossArchitecturePaths => s_crossArchitecturePaths.ToArray().OrderBy(x => x.Key);
-		static readonly ConcurrentDictionary<string, string> s_crossArchitecturePaths = [];
+		public static IEnumerable<KeyValuePair<DirectoryReference, DirectoryReference>> CrossArchitecturePaths => s_crossArchitecturePaths.ToArray().OrderBy(x => x.Key);
+		static readonly ConcurrentDictionary<DirectoryReference, DirectoryReference> s_crossArchitecturePaths = [];
 
 		/// <summary>
 		/// Mapping of a folder path to a single hash, to allow for hashing an entire folder so each individual file does not need to be processed.
 		/// </summary>
-		public static IEnumerable<KeyValuePair<string, string>> PathHashes => s_pathHashes.ToArray().OrderBy(x => x.Key);
-		static readonly ConcurrentDictionary<string, string> s_pathHashes = [];
+		public static IEnumerable<KeyValuePair<DirectoryReference, string>> PathHashes => s_pathHashes.ToArray().OrderBy(x => x.Key);
+		static readonly ConcurrentDictionary<DirectoryReference, string> s_pathHashes = [];
 
 		/// <summary>
 		/// Registers a path that is not allowed to be transferred over the network for UBA remote agents.
 		/// </summary>
 		/// <param name="paths">The paths to add to the disallowed list</param>
-		public static void RegisterDisallowedPaths(params string[] paths)
+		public static void RegisterDisallowedPaths(params DirectoryReference[] paths)
 		{
-			foreach (string path in paths)
+			DirectoryReference[] canonicalPaths = new DirectoryReference[paths.Length];
+			for (int i = 0; i < paths.Length; ++i)
 			{
-				if (!s_disallowedPaths.Contains(path))
+				DirectoryReference path = paths[i];
+				DirectoryReference canonicalPath = DirectoryReference.FindCorrectCase(path);
+				canonicalPaths[i] = canonicalPath;
+				if (!s_disallowedPaths.Contains(canonicalPath))
 				{
-					s_disallowedPaths.Add(path);
+					s_disallowedPaths.Add(canonicalPath);
 				}
 			}
-			DisallowedPathRegistered?.Invoke(DisallowedPaths, new(paths));
+			DisallowedPathRegistered?.Invoke(DisallowedPaths, new(canonicalPaths));
 		}
 
 		/// <summary>
@@ -62,24 +67,27 @@ namespace EpicGames.UBA
 		/// </summary>
 		/// <param name="path">host architecture path</param>
 		/// <param name="crossPath">cross architecture path</param>
-		public static void RegisterCrossArchitecturePath(string path, string crossPath)
+		public static void RegisterCrossArchitecturePath(DirectoryReference path, DirectoryReference crossPath)
 		{
-			if (s_crossArchitecturePaths.TryAdd(path, crossPath))
+			DirectoryReference canonicalPath = DirectoryReference.FindCorrectCase(path);
+			DirectoryReference canonicalCrossPath = DirectoryReference.FindCorrectCase(crossPath);
+			if (s_crossArchitecturePaths.TryAdd(canonicalPath, canonicalCrossPath))
 			{
-				CrossArchitecturePathRegistered?.Invoke(CrossArchitecturePaths, new(path, crossPath));
+				CrossArchitecturePathRegistered?.Invoke(CrossArchitecturePaths, new(canonicalPath, canonicalCrossPath));
 			}
 		}
 
 		/// <summary>
 		/// Registers a hash for a path
 		/// </summary>
-		/// <param name="path">The path string</param>
+		/// <param name="path">The path to add</param>
 		/// <param name="hash">The hash string</param>
-		public static void RegisterPathHash(string path, string hash)
+		public static void RegisterPathHash(DirectoryReference path, string hash)
 		{
-			if (s_pathHashes.TryAdd(path, hash))
+			DirectoryReference canonicalPath = DirectoryReference.FindCorrectCase(path);
+			if (s_pathHashes.TryAdd(canonicalPath, hash))
 			{
-				PathHashRegistered?.Invoke(PathHashes, new(path, hash));
+				PathHashRegistered?.Invoke(PathHashes, new(canonicalPath, hash));
 			}
 		}
 
@@ -88,21 +96,21 @@ namespace EpicGames.UBA
 		/// </summary>
 		/// <param name="sender">collection that is being changed</param>
 		/// <param name="e">event args containing which paths were added</param>
-		public delegate void DisallowedPathRegisteredEventHandler(IEnumerable<string> sender, DisallowedPathRegisteredEventArgs e);
+		public delegate void DisallowedPathRegisteredEventHandler(IEnumerable<DirectoryReference> sender, DisallowedPathRegisteredEventArgs e);
 
 		/// <summary>
 		/// Delegate for registering a cross architecture path
 		/// </summary>
 		/// <param name="sender">collection that is being changed</param>
 		/// <param name="e">event args containing which path was added</param>
-		public delegate void CrossArchitecturePathRegisteredEventHandler(IEnumerable<KeyValuePair<string, string>> sender, CrossArchitecturePathRegisteredEventArgs e);
+		public delegate void CrossArchitecturePathRegisteredEventHandler(IEnumerable<KeyValuePair<DirectoryReference, DirectoryReference>> sender, CrossArchitecturePathRegisteredEventArgs e);
 
 		/// <summary>
 		/// Delegate for registering a path hash
 		/// </summary>
 		/// <param name="sender">collection that is being changed</param>
 		/// <param name="e">event args containing which path was added</param>
-		public delegate void PathHashRegisteredEventHandler(IEnumerable<KeyValuePair<string, string>> sender, PathHashRegisteredEventArgs e);
+		public delegate void PathHashRegisteredEventHandler(IEnumerable<KeyValuePair<DirectoryReference, string>> sender, PathHashRegisteredEventArgs e);
 
 		/// <summary>
 		/// Remote disallowed path registered event handler
@@ -148,39 +156,39 @@ namespace EpicGames.UBA
 	/// <summary>
 	/// Event args for registering a remote disallowed path
 	/// </summary>
-	public sealed class DisallowedPathRegisteredEventArgs(params string[] paths) : EventArgs
+	public sealed class DisallowedPathRegisteredEventArgs(params DirectoryReference[] paths) : EventArgs
 	{
 		/// <summary>
 		/// The paths being registered
 		/// </summary>
-		public IEnumerable<string> Paths { get; } = paths;
+		public IEnumerable<DirectoryReference> Paths { get; } = paths;
 	}
 
 	/// <summary>
 	/// Event args for registering a cross architecture path
 	/// </summary>
-	public sealed class CrossArchitecturePathRegisteredEventArgs(string path, string crossPath) : EventArgs
+	public sealed class CrossArchitecturePathRegisteredEventArgs(DirectoryReference path, DirectoryReference crossPath) : EventArgs
 	{
 		/// <summary>
 		/// The host architecture path being registered
 		/// </summary>
-		public string Path { get; } = path;
+		public DirectoryReference Path { get; } = path;
 
 		/// <summary>
 		/// The cross architecture path being registered
 		/// </summary>
-		public string CrossPath { get; } = crossPath;
+		public DirectoryReference CrossPath { get; } = crossPath;
 	}
 
 	/// <summary>
 	/// Event args for registering a path hash
 	/// </summary>
-	public sealed class PathHashRegisteredEventArgs(string path, string hash) : EventArgs
+	public sealed class PathHashRegisteredEventArgs(DirectoryReference path, string hash) : EventArgs
 	{
 		/// <summary>
 		/// The path being registered
 		/// </summary>
-		public string Path { get; } = path;
+		public DirectoryReference Path { get; } = path;
 
 		/// <summary>
 		/// The hash for the path being registered

@@ -4031,16 +4031,16 @@ namespace UnrealBuildTool
 			}
 
 			// This is used by uba to create one input key for all files under dirs
-			EpicGames.UBA.Utils.RegisterPathHash(EnvVars.WindowsSdkDir.FullName, EnvVars.WindowsSdkVersion.ToString());
-			EpicGames.UBA.Utils.RegisterPathHash(EnvVars.CompilerDir.FullName, EnvVars.CompilerVersion.ToString());
+			EpicGames.UBA.Utils.RegisterPathHash(EnvVars.WindowsSdkDir, EnvVars.WindowsSdkVersion.ToString());
+			EpicGames.UBA.Utils.RegisterPathHash(EnvVars.CompilerDir, EnvVars.CompilerVersion.ToString());
 			if (EnvVars.Compiler != EnvVars.ToolChain)
 			{
-				EpicGames.UBA.Utils.RegisterPathHash(EnvVars.ToolChainDir.FullName, EnvVars.ToolChainVersion.ToString());
+				EpicGames.UBA.Utils.RegisterPathHash(EnvVars.ToolChainDir, EnvVars.ToolChainVersion.ToString());
 			}
 
 			if (!String.IsNullOrEmpty(Target.WindowsPlatform.DiaSdkDir))
 			{
-				EpicGames.UBA.Utils.RegisterPathHash(Target.WindowsPlatform.DiaSdkDir, EnvVars.ToolChainVersion.ToString());
+				EpicGames.UBA.Utils.RegisterPathHash(new(Target.WindowsPlatform.DiaSdkDir), EnvVars.ToolChainVersion.ToString());
 			}
 
 			// Validate PGO data

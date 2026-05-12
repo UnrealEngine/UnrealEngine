@@ -125,9 +125,9 @@ namespace UnrealBuildTool
 		private static void RegisterUBAPathsForDistribution()
 		{
 			EpicGames.UBA.Utils.RegisterDisallowedPaths(
-				"/usr/bin/",
-				"/Applications/Xcode.app/",
-				"/Library/Developer/CommandLineTools/");
+				new("/usr/bin/"),
+				new("/Applications/Xcode.app/"),
+				new("/Library/Developer/CommandLineTools/"));
 		}
 
 		public static void RegisterCrossArchitecturePathsForUBA(ILogger Logger)
@@ -139,14 +139,14 @@ namespace UnrealBuildTool
 			
 			CrossArchitecturePathsRegistered = true;
 
-			string? SdksRoot = Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
-			if (String.IsNullOrEmpty(SdksRoot))
+			DirectoryReference? SdksRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_SDKS_ROOT"));
+			if (SdksRoot is null)
 			{
 				Logger.LogDebug("[UBA] UE_SDKS_ROOT not set, skipping Apple cross-architecture path registration");
 				return;
 			}
 
-			string MacAppleDirectory = Path.Combine(SdksRoot, "HostMac", "Apple");
+			DirectoryReference MacAppleDirectory = DirectoryReference.Combine(SdksRoot, "HostMac", "Apple");
 			string? Version = ApplePortableToolChainInfo.ResolveVersion(MacAppleDirectory, Logger);
 			if (Version == null)
 			{
@@ -154,19 +154,19 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			string ClangBasePath = Path.Combine(SdksRoot, "HostMac", "Apple", Version, "Clang");
-			string MacBinPath = Path.Combine(ClangBasePath, "bin");
-			string LinuxBinPath = Path.Combine(ClangBasePath, "binlinux");
-			string WindowsBinPath = Path.Combine(ClangBasePath, "binwin64");
+			DirectoryReference ClangBasePath = DirectoryReference.Combine(SdksRoot, "HostMac", "Apple", Version, "Clang");
+			DirectoryReference MacBinPath = DirectoryReference.Combine(ClangBasePath, "bin");
+			DirectoryReference LinuxBinPath = DirectoryReference.Combine(ClangBasePath, "binlinux");
+			DirectoryReference WindowsBinPath = DirectoryReference.Combine(ClangBasePath, "binwin64");
 
-			if (Directory.Exists(MacBinPath))
+			if (DirectoryReference.Exists(MacBinPath))
 			{
-				if (Directory.Exists(LinuxBinPath))
+				if (DirectoryReference.Exists(LinuxBinPath))
 				{
 					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(MacBinPath, LinuxBinPath);
 					Logger.LogDebug("[UBA] Early registration: {MacPath} -> {LinuxPath}", MacBinPath, LinuxBinPath);
 				}
-				if (Directory.Exists(WindowsBinPath))
+				if (DirectoryReference.Exists(WindowsBinPath))
 				{
 					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(MacBinPath, WindowsBinPath);
 					Logger.LogDebug("[UBA] Early registration: {MacPath} -> {WindowsPath}", MacBinPath, WindowsBinPath);
@@ -189,10 +189,10 @@ namespace UnrealBuildTool
 				GlobalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = XcodeAppDir;
 				GlobalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = XcodeAppDir;
 
-				EpicGames.UBA.Utils.RegisterPathHash(XcodeAppDir.FullName, ApplePlatformSDK.InstalledXcodeVersion.Value ?? "0");
+				EpicGames.UBA.Utils.RegisterPathHash(XcodeAppDir, ApplePlatformSDK.InstalledXcodeVersion.Value ?? "0");
 
 				// Xcode sdk files are not allowed to be transferred over the network, ensure UBA will not do so
-				EpicGames.UBA.Utils.RegisterDisallowedPaths(XcodeAppDir.FullName);
+				EpicGames.UBA.Utils.RegisterDisallowedPaths(XcodeAppDir);
 			}
 
 			if (PortableToolchain != null)
@@ -201,7 +201,7 @@ namespace UnrealBuildTool
 				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PortableToolchain", PortableToolchain.ClangBasePath!.ParentDirectory!.FullName));
 				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PortableToolchain", PortableToolchain.ClangBasePath!.ParentDirectory!.FullName));
 				
-				EpicGames.UBA.Utils.RegisterPathHash(PortableToolchain.ClangBasePath!.ParentDirectory!.FullName, PortableToolchain.SDKVersion!);
+				EpicGames.UBA.Utils.RegisterPathHash(PortableToolchain.ClangBasePath!.ParentDirectory!, PortableToolchain.SDKVersion!);
 			}
 		}
 

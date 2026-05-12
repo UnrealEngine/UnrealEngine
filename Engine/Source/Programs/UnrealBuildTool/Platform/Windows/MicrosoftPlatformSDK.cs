@@ -944,7 +944,7 @@ namespace UnrealBuildTool
 
 							if (FileReference.Exists(HostBinDir) && FileReference.Exists(CrossBinDir))
 							{
-								EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir.FullName, CrossBinDir.FullName);
+								EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir, CrossBinDir);
 							}
 						}
 					}

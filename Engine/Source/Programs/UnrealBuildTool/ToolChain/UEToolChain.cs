@@ -323,7 +323,7 @@ namespace UnrealBuildTool
 			if (thinLtoCache != null)
 			{
 				GlobalLinkEnvironment.RootPaths.AddExtraPath(("ThinLTOCache", thinLtoCache.FullName));
-				EpicGames.UBA.Utils.RegisterPathHash(thinLtoCache.FullName, $"{Target.Platform}-ThinLTOCache");
+				EpicGames.UBA.Utils.RegisterPathHash(thinLtoCache, $"{Target.Platform}-ThinLTOCache");
 			}
 		}
 

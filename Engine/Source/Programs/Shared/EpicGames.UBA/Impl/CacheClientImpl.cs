@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using EpicGames.Core;
 
 namespace EpicGames.UBA.Impl
 {
@@ -123,9 +124,9 @@ namespace EpicGames.UBA.Impl
 
 		public void PopulatePathHashes()
 		{
-			foreach (KeyValuePair<string, string> item in Utils.PathHashes)
+			foreach (KeyValuePair<DirectoryReference, string> item in Utils.PathHashes)
 			{
-				CacheClient_RegisterPathHash(_handle, item.Key, item.Value);
+				CacheClient_RegisterPathHash(_handle, item.Key.FullName, item.Value);
 			}
 		}
 
