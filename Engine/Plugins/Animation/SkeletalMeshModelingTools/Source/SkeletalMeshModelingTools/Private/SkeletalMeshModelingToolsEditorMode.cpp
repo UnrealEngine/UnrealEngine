@@ -1901,20 +1901,33 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 
 	// Two text items per row so chord can be tinted (matches MetaHuman's SetShortcuts panel).
 	// Drawing transparent first to populate DrawnSize, then drawing again at the resolved position.
-	FText TitleText = LOCTEXT("HotkeysTitle", "Hotkeys");
+	// Title is split into a "Hotkeys: " label and the toggle chord so the chord can pick up the
+	// same AccentBlue tint as the per-row chord values below, matching the row label format.
+	FText TitleLabelText = LOCTEXT("HotkeysTitle", "Hotkeys");
+	FText TitleChordText;
 	if (const TSharedPtr<FUICommandInfo> ToggleCmd = FSkeletalMeshModelingToolsCommands::Get().ToggleHotkeyHints)
 	{
 		const TSharedRef<const FInputChord> ToggleChord = ToggleCmd->GetActiveChord(EMultipleKeyBindingIndex::Primary);
 		if (ToggleChord->IsValidChord())
 		{
-			TitleText = FText::Format(LOCTEXT("HotkeysTitleWithChord", "Hotkeys [ {0} ]"),
-				ToggleChord->GetInputText());
+			TitleLabelText = FText::Format(LOCTEXT("HotkeysTitleLabelWithChord", "{0}: "), TitleLabelText);
+			TitleChordText = ToggleChord->GetInputText();
 		}
 	}
-	FCanvasTextItem TitleItem(FVector2D::ZeroVector, TitleText,
+	FCanvasTextItem TitleLabelItem(FVector2D::ZeroVector, TitleLabelText,
 		GEngine->GetLargeFont(), FLinearColor::Transparent);
-	Canvas->DrawItem(TitleItem);
-	float MaxRowWidth = TitleItem.DrawnSize.X * DPIInvScale;
+	Canvas->DrawItem(TitleLabelItem);
+	const float TitleLabelWidth = TitleLabelItem.DrawnSize.X * DPIInvScale;
+
+	FCanvasTextItem TitleChordItem(FVector2D::ZeroVector, TitleChordText,
+		GEngine->GetLargeFont(), FLinearColor::Transparent);
+	float TitleChordWidth = 0.f;
+	if (!TitleChordText.IsEmpty())
+	{
+		Canvas->DrawItem(TitleChordItem);
+		TitleChordWidth = TitleChordItem.DrawnSize.X * DPIInvScale;
+	}
+	float MaxRowWidth = TitleLabelWidth + TitleChordWidth;
 
 	TArray<FCanvasTextItem> LabelItems;
 	TArray<FCanvasTextItem> ValueItems;
@@ -1944,17 +1957,26 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 	const int32 LeftEdgeX = static_cast<int32>(ViewportWidth - RightMargin - MaxRowWidth);
 	int32 Y = TopInset;
 
-	TitleItem.Position = FVector2D(LeftEdgeX, Y);
-	TitleItem.SetColor(FLinearColor::White);
-	Canvas->DrawItem(TitleItem);
-	Y += TitleItem.DrawnSize.Y * DPIInvScale + RowPadding * 2;
+	const FLinearColor ChordColor = FStyleColors::AccentBlue.GetSpecifiedColor();
+
+	TitleLabelItem.Position = FVector2D(LeftEdgeX, Y);
+	TitleLabelItem.SetColor(FLinearColor::White);
+	Canvas->DrawItem(TitleLabelItem);
+	const float TitleRowHeight = TitleLabelItem.DrawnSize.Y * DPIInvScale;
+
+	if (!TitleChordText.IsEmpty())
+	{
+		TitleChordItem.Position = FVector2D(LeftEdgeX + TitleLabelWidth, Y);
+		TitleChordItem.SetColor(ChordColor);
+		Canvas->DrawItem(TitleChordItem);
+	}
+	Y += TitleRowHeight + RowPadding * 2;
 
 	if (!bShowHotkeyHints)
 	{
 		return;
 	}
 
-	const FLinearColor ChordColor = FStyleColors::AccentBlue.GetSpecifiedColor();
 	for (int32 Index = 0; Index < LabelItems.Num(); ++Index)
 	{
 		FCanvasTextItem& LabelItem = LabelItems[Index];
