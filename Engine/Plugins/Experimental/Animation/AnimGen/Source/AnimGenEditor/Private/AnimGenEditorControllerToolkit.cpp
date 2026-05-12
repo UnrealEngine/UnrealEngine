@@ -1422,7 +1422,7 @@ namespace UE::AnimGen::Editor
 				ConfigObject->SetNumberField(TEXT("DenoiserLayerNum"), Controller->TrainingSettings->DenoiserLayerNum);
 				ConfigObject->SetNumberField(TEXT("DenoiserHiddenUnitNum"), Controller->TrainingSettings->DenoiserHiddenUnitNum);
 
-				ConfigObject->SetNumberField(TEXT("IterationNum"), Controller->TrainingSettings->NumberOfIterations);
+				ConfigObject->SetNumberField(TEXT("IterationNum"), Controller->TrainingSettings->NumberOfTrainingIterations);
 				ConfigObject->SetNumberField(TEXT("IterationDistillNum"), Controller->TrainingSettings->NumberOfDistillationIterations);
 				ConfigObject->SetNumberField(TEXT("WarmupIterations"), Controller->TrainingSettings->WarmupIterations);
 				ConfigObject->SetNumberField(TEXT("LearningRate"), Controller->TrainingSettings->LearningRate);
@@ -1494,7 +1494,7 @@ namespace UE::AnimGen::Editor
 
 				// Reset Iterations
 
-				MaxTrainingIterations = Controller->TrainingSettings->NumberOfIterations;
+				MaxTrainingIterations = Controller->TrainingSettings->NumberOfTrainingIterations;
 				MaxDistillIterations = Controller->TrainingSettings->NumberOfDistillationIterations;
 				TrainingIteration = 0;
 				DistillIteration = 0;

@@ -370,20 +370,20 @@ public:
 	TArray<FBoneReference> ExcludedBones;
 
 	/** If to exclude virtual bones */
-	UPROPERTY(EditAnywhere, Category = "Data")
+	UPROPERTY(EditAnywhere, Category = "Data", AdvancedDisplay)
 	bool bExcludeVirtualBones = true;
 
 	/** Increase this if the root motion is not being accurately reproduced */
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	UPROPERTY(EditAnywhere, Category = "Data", AdvancedDisplay, meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float RootWeightMultiplier = 10.0f;
 
 	/** Increase this if the network is not accurately reproducing bones at the end of joint chains */
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	UPROPERTY(EditAnywhere, Category = "Data", AdvancedDisplay, meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float BaseWeightMultiplier = 1.0f;
 
 	/** Increase this if the attributes are not being accurately reproduced */
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (ClampMin = "0.0", UIMin = "0.0"))
-	float AttributeWeightMultiplier = 1.0f;
+	UPROPERTY(EditAnywhere, Category = "Data", AdvancedDisplay, meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float AttributeWeightMultiplier = 10.0f;
 
 public:
 
@@ -415,16 +415,16 @@ public:
 	 * If the auto-encoder should use compressed learning layers.
 	 * This reduces the memory use by half at some very small cost to reproduction accuracy.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Network")
+	UPROPERTY(EditAnywhere, Category = "Network", AdvancedDisplay)
 	bool bUseCompressedLinearLayers = true;
 
 	/** The activation function used by the auto-encoder */
-	UPROPERTY(EditAnywhere, Category = "Network")
+	UPROPERTY(EditAnywhere, Category = "Network", AdvancedDisplay)
 	EAnimGenActivationFunction ActivationFunction = EAnimGenActivationFunction::GELU;
 
 	/** Network weight initialization method */
-	UPROPERTY(EditAnywhere, Category = "Network")
-	EAnimGenWeightInit WeightInit = EAnimGenWeightInit::Gaussian;
+	UPROPERTY(EditAnywhere, Category = "Network", AdvancedDisplay)
+	EAnimGenWeightInit WeightInit = EAnimGenWeightInit::Uniform;
 
 public:
 
@@ -433,7 +433,7 @@ public:
 	int32 NumberOfIterations = 250000;
 
 	/** The number of learning rate warm-up iterations to apply. Stabilizes the beginning of training. */
-	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "1", UIMin = "1"))
+	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "1", UIMin = "1"))
 	int32 WarmupIterations = 1000;
 
 	/** Learning rate. Typical values are between 0.001 and 0.0001. */
@@ -448,11 +448,11 @@ public:
 	int32 BatchSize = 512;
 
 	/** The seed used for any random sampling the trainer will perform, e.g. for weight initialization. */
-	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "0", UIMin = "0"))
 	int32 RandomSeed = 1234;
 
 	/** The device to train on. */
-	UPROPERTY(EditAnywhere, Category = "Training")
+	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay)
 	EAnimGenTrainingDevice Device = EAnimGenTrainingDevice::GPU;
 
 	/** If to enable logging to the UE log in the training subprocess. */

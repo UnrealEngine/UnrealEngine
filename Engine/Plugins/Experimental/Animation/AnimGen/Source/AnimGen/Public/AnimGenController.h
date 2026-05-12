@@ -345,29 +345,29 @@ public:
 	 * If the controller should use compressed learning layers.
 	 * This reduces the memory use by half at some very small cost to accuracy.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Network")
+	UPROPERTY(EditAnywhere, Category = "Network", AdvancedDisplay)
 	bool bUseCompressedLinearLayers = true;
 
 	/** The activation function used by the networks */
-	UPROPERTY(EditAnywhere, Category = "Network")
+	UPROPERTY(EditAnywhere, Category = "Network", AdvancedDisplay)
 	EAnimGenActivationFunction ActivationFunction = EAnimGenActivationFunction::GELU;
 
 	/** Network weight initialization method */
-	UPROPERTY(EditAnywhere, Category = "Network")
-	EAnimGenWeightInit WeightInit = EAnimGenWeightInit::Gaussian;
+	UPROPERTY(EditAnywhere, Category = "Network", AdvancedDisplay)
+	EAnimGenWeightInit WeightInit = EAnimGenWeightInit::Uniform;
 
 public:
 
 	/** The number of iterations to train the reference flow-matching network. */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "1", UIMin = "1"))
-	int32 NumberOfIterations = 1000000;
+	int32 NumberOfTrainingIterations = 1000000;
 
 	/** The number of iterations to train the distilled LOD networks. */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "1", UIMin = "1"))
 	int32 NumberOfDistillationIterations = 100000;
 
 	/** The number of learning rate warm-up iterations to apply. Stabilizes the beginning of training. */
-	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "1", UIMin = "1"))
+	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "1", UIMin = "1"))
 	int32 WarmupIterations = 1000;
 
 	/** Learning rate. Typical values are between 0.001 and 0.0001. */
@@ -382,7 +382,7 @@ public:
 	int32 BatchSize = 512;
 
 	/** The seed used for any random sampling the trainer will perform, e.g. for weight initialization. */
-	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "0", UIMin = "0"))
 	int32 RandomSeed = 1234;
 
 	/** Initial scale of noise to apply to the pose encoding. */
@@ -394,15 +394,15 @@ public:
 	float MinPoseNoiseScale = 1.0f;
 
 	/** Scale of noise to apply to the control inputs. Larger values may improve generalization a little. */
-	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
 	float ControlNoiseScale = 0.01f;
 
 	/** Number of denoising steps to use during training of distilled LODs. Larger values may improve quality marginally but makes training slower. */
-	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "1", UIMin = "1"))
+	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay, meta = (ClampMin = "1", UIMin = "1"))
 	int32 DenoiserSteps = 4;
 
 	/** The device to train on. */
-	UPROPERTY(EditAnywhere, Category = "Training")
+	UPROPERTY(EditAnywhere, Category = "Training", AdvancedDisplay)
 	EAnimGenTrainingDevice Device = EAnimGenTrainingDevice::GPU;
 
 	/** If to enable logging to the UE log in the training subprocess. */
