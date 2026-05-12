@@ -2706,7 +2706,8 @@ void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHuman
 	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
 	USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath());
 
-	FDNAConfig DNAConfig = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
+	FDNAConfig DNAConfig = FDNAConfig::Legacy();
+	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 	USkeletalMesh* RigSkeletalMesh = DNAImportModule.ImportSync(NewRigAssetName, NewRigPath, InFaceDNAReader, FaceSkel, DNAConfig);
 	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(RigSkeletalMesh, InFaceDNAReader, true /*bIsFace*/);
 
@@ -6742,7 +6743,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		// Set the DNA in skeletal mesh AssetUserData
 		if (UDNA* DNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterData->BodyMesh))
 		{
-			DNA->SetDNAReader(BodyDNAReader, ERigLogicInitPolicy::Defer);
+			DNA->SetDNAReader(BodyDNAReader);
 			DNA->ConvertDNAReaderToInitialSource();
 			TArray<uint8> DnaBuffer;
 			SaveDNAToBuffer(BodyDNAReader.Get(), EDNADataLayer::All, DnaBuffer);

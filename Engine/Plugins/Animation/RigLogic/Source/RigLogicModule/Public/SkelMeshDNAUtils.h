@@ -68,13 +68,8 @@ public:
 	/** Gets DNA Reader either from old version of UDNAAsset or new UDNA, because the reader is widely used so having that in function can be useful*/
 	static UE_API TSharedPtr<IDNAReader> GetDNAReader(USkeletalMesh* InSkelMesh);
 
-	/** Sets DNA Reader either from old version of UDNAAsset or new UDNA, because the reader is widely used so having that in function can be useful.
-	 *
-	 *  Pass ERigLogicInitPolicy::Defer when this call is immediately followed by another
-	 *  operation that rebuilds the runtime context (e.g. ConvertDNAReaderToInitialSource).
-	 */
-	static UE_API void SetDNAReader(USkeletalMesh* InSkelMesh, TSharedPtr<IDNAReader> InDNAReader,
-	                                ERigLogicInitPolicy InitPolicy = ERigLogicInitPolicy::Initialize);
+	/** Sets DNA Reader either from old version of UDNAAsset or new UDNA, because the reader is widely used so having that in function can be useful*/
+	static UE_API void SetDNAReader(USkeletalMesh* InSkelMesh, TSharedPtr<IDNAReader> InDNAReader);
 
 #endif // WITH_EDITORONLY_DATA
 	/** Converts DNA vertex coordinates to UE4 coordinate system **/
