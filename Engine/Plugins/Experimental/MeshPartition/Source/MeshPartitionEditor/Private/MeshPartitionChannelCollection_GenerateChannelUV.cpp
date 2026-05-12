@@ -1020,7 +1020,7 @@ namespace MegaMeshChannelCollectionLocals
 				MeshVIDToCompact[Tri.C]));
 		}
 
-		FVEUVConfig Config;
+		FVEUVConfig Config = FVEUVConfig::Default;
 		if (Quality == EChannelUVUnwrapQuality::Preview)
 		{
 			Config = FVEUVConfig::LowQuality();
