@@ -19,10 +19,8 @@ enum class ERigPhysicsControlComponentDirtyFlags : uint8
 ENUM_CLASS_FLAGS(ERigPhysicsControlComponentDirtyFlags);
 
 
-/**
- * A component that can be added to hierarchy elements (joints) to add the data required to control 
- * the simulation of them
- */
+// A component that can be added to hierarchy elements (joints) to add the data required to control
+// the simulation of them
 USTRUCT(BlueprintType)
 struct FRigPhysicsControlComponent : public FRigBaseComponent
 {
@@ -55,7 +53,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
 	FRigComponentKey ChildBodyComponentKey;
 
-	/** Describes the initial strength etc of the new control */
+	// Describes the initial strength etc of the new control
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	FPhysicsControlData ControlData;
 
@@ -63,7 +61,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	FPhysicsControlMultiplier ControlMultiplier;
 
-	/** Describes the initial target for the new control */
+	// Describes the initial target for the new control
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	FPhysicsControlTarget ControlTarget;
 
