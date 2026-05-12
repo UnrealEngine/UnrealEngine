@@ -2,23 +2,10 @@
 
 #pragma once
 
-#ifndef INTEL_EXTENSIONS
-#	define INTEL_EXTENSIONS 0
-#endif
-
 #if INTEL_EXTENSIONS
 
-	#include "D3D12ThirdParty.h"
-
-	#define INTC_IGDEXT_D3D12 1
-
-	#include "Microsoft/AllowMicrosoftPlatformTypes.h"
-THIRD_PARTY_INCLUDES_START
-	#include <igdext.h>
-THIRD_PARTY_INCLUDES_END
-	#include "Microsoft/HideMicrosoftPlatformTypes.h"
-	
 	#include "RHICoreIntelBreadcrumbs.h"
+	#include "Windows/D3DIntelExtensions.h"
 
 	extern bool GDX12INTCAtomicUInt64Emulation;
 
@@ -37,14 +24,12 @@ THIRD_PARTY_INCLUDES_END
 	#define INTEL_EXTENSION_VERSION_BREADCRUMBS		1		// Intel Breadcrumbs support
 
 	bool MatchIntelExtensionVersion(const INTCExtensionVersion& Version);
-	void SetIntelExtensionsVersion( const INTCExtensionVersion& ExtensionsVersion );
 
 	INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExtensionInfo& INTCExtensionInfo, uint32 DeviceId = 0);
 	void DestroyIntelExtensionsContext(INTCExtensionContext* IntelExtensionContext);
 
 	bool EnableIntelAtomic64Support(INTCExtensionContext* IntelExtensionContext, INTCExtensionInfo& INTCExtensionInfo);
 	bool TryCheckIntelAsyncCompute(ID3D12Device* Device, uint32 DeviceId, bool &bOutSupported);
-	void EnableIntelAppDiscovery(uint32 DeviceId);
 
 #if INTEL_GPU_CRASH_DUMPS
 	namespace UE::RHICore::Intel::GPUCrashDumps::D3D12
