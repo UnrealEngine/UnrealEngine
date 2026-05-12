@@ -907,6 +907,16 @@ void USkyLightComponent::UpdateSkyCaptureContentsArray(UWorld* WorldToUpdate, TA
 	}
 }
 
+bool USkyLightComponent::HasSkyCapturesToUpdate()
+{
+	if (GUpdateSkylightsEveryFrame || !SkyCapturesToUpdateBlendDestinations.IsEmpty())
+	{
+		return true;
+	}
+	UE::TScopeLock Lock(SkyCapturesToUpdateLock);
+	return !SkyCapturesToUpdate.IsEmpty();
+}
+
 void USkyLightComponent::UpdateSkyCaptureContents(UWorld* WorldToUpdate)
 {
 	if (WorldToUpdate && WorldToUpdate->Scene)
@@ -925,12 +935,14 @@ void USkyLightComponent::UpdateSkyCaptureContents(UWorld* WorldToUpdate)
 			}
 		}
 
-		if (SkyCapturesToUpdate.Num() > 0)
 		{
 			UE::TScopeLock Lock(SkyCapturesToUpdateLock);
-			// Remove the sky captures if real time capture is enabled. 
-			SkyCapturesToUpdate.RemoveAll([WorldToUpdate](const USkyLightComponent* CaptureComponent) { return CaptureComponent->GetWorld() == WorldToUpdate && CaptureComponent->IsRealTimeCaptureEnabled(); });
-			UpdateSkyCaptureContentsArray(WorldToUpdate, SkyCapturesToUpdate, true);
+			if (SkyCapturesToUpdate.Num() > 0)
+			{
+				// Remove the sky captures if real time capture is enabled. 
+				SkyCapturesToUpdate.RemoveAll([WorldToUpdate](const USkyLightComponent* CaptureComponent) { return CaptureComponent->GetWorld() == WorldToUpdate && CaptureComponent->IsRealTimeCaptureEnabled(); });
+				UpdateSkyCaptureContentsArray(WorldToUpdate, SkyCapturesToUpdate, true);
+			}
 		}
 		
 		if (SkyCapturesToUpdateBlendDestinations.Num() > 0)

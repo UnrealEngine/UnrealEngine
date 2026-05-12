@@ -1930,15 +1930,20 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		if (!IsRunningDedicatedServer() && !IsRunningCommandlet())
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_UGameEngine_Tick_CheckCaptures);
-			// Only update reflection captures in game once all 'always loaded' levels have been loaded
-			// This won't work with actual level streaming though
-			if (Context.World()->AreAlwaysLoadedLevelsLoaded())
-			{
-				const bool bInsideTick = true;
 
-				// Update sky light first because it's considered direct lighting, sky diffuse will be visible in reflection capture indirect specular
-				USkyLightComponent::UpdateSkyCaptureContents(Context.World());
-				UReflectionCaptureComponent::UpdateReflectionCaptureContents(Context.World(), nullptr, false, false, bInsideTick);
+			// Checking AreAlwaysLoadedLevelsLoaded() is quite expensive. Check that we have captures to update first.
+			if (USkyLightComponent::HasSkyCapturesToUpdate() || UReflectionCaptureComponent::HasReflectionCapturesToUpdate())
+			{
+				// Only update reflection captures in game once all 'always loaded' levels have been loaded
+				// This won't work with actual level streaming though
+				if (Context.World()->AreAlwaysLoadedLevelsLoaded())
+				{
+					const bool bInsideTick = true;
+
+					// Update sky light first because it's considered direct lighting, sky diffuse will be visible in reflection capture indirect specular
+					USkyLightComponent::UpdateSkyCaptureContents(Context.World());
+					UReflectionCaptureComponent::UpdateReflectionCaptureContents(Context.World(), nullptr, false, false, bInsideTick);
+				}
 			}
 		}
 

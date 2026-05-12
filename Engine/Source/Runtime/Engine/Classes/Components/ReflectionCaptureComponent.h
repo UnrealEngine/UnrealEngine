@@ -116,6 +116,8 @@ class UReflectionCaptureComponent : public USceneComponent
 	  */
 	ENGINE_API static void UpdateReflectionCaptureContents(UWorld* WorldToUpdate, const TCHAR* CaptureReason = nullptr, bool bVerifyOnlyCapturing = false, bool bCapturingForMobile = false, bool bInsideTick = false);
 
+	ENGINE_API static bool HasReflectionCapturesToUpdate();
+
 	ENGINE_API class FReflectionCaptureMapBuildData* GetMapBuildData() const;
 
 	ENGINE_API static bool IsEncodedHDRCubemapTextureRequired(EShaderPlatform ShaderPlatform);

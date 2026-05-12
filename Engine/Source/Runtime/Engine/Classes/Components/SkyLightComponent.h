@@ -224,6 +224,7 @@ class USkyLightComponent : public ULightComponentBase
 	ENGINE_API void ApplyComponentInstanceData(struct FPrecomputedSkyLightInstanceData* ComponentInstanceData);
 
 	/** Called each tick to recapture and queued sky captures. */
+	static ENGINE_API bool HasSkyCapturesToUpdate();
 	static ENGINE_API void UpdateSkyCaptureContents(UWorld* WorldToUpdate);
 	static ENGINE_API void UpdateSkyCaptureContentsArray(UWorld* WorldToUpdate, TArray<USkyLightComponent*>& ComponentArray, bool bBlendSources);
 
