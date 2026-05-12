@@ -27,6 +27,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "DataRegistryToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "DataflowAgent",
 			"Enabled": true
 		},
