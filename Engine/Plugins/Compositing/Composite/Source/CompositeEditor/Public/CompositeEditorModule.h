@@ -7,6 +7,8 @@
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleManager.h"
 
+enum class ETransactionNotification;
+struct FScopedSequencerAutoKeySuppression;
 namespace UE::Sequencer { class FCompositeActorObjectSchema; }
 
 /** Log category for this module. */
@@ -15,7 +17,10 @@ DECLARE_LOG_CATEGORY_EXTERN(LogCompositeEditor, Log, All);
 class FCompositeEditorModule : public IModuleInterface
 {
 public:
-	
+
+	FCompositeEditorModule();
+	~FCompositeEditorModule();
+
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
@@ -39,6 +44,15 @@ private:
 	void RegisterCustomizations();
 	void UnregisterCustomizations();
 
+	/** Subscribe to Concert apply notifications to suppress Sequencer auto-key on the receiving editor. */
+	void RegisterConcertApplyListener();
+
+	/** Unsubscribe and release any held suppression. */
+	void UnregisterConcertApplyListener();
+
+	/** Holds the Sequencer auto-key suppression for the duration of a Concert apply (Begin -> construct, End -> reset). */
+	void OnConcertApplyTransaction(ETransactionNotification InNotification, const bool bIsSnapshot);
+
 private:
 
 	/** Tab manager change delegate. */
@@ -46,4 +60,7 @@ private:
 
 	/** Sequencer object schema for exposing layers and passes as possessable sub-objects. */
 	TSharedPtr<UE::Sequencer::FCompositeActorObjectSchema> CompositeActorObjectSchema;
+
+	/** Sequencer auto-key suppression held for the active Concert apply window. */
+	TUniquePtr<FScopedSequencerAutoKeySuppression> ConcertApplyAutoKeySuppression;
 };

@@ -2,8 +2,11 @@
 
 #include "CompositeEditorModule.h"
 
+#include "IConcertClientTransactionBridge.h"
+#include "IConcertSyncClientModule.h"
 #include "ISequencerModule.h"
 #include "Sequencer/CompositeActorObjectSchema.h"
+#include "Util/CompositeSequencerAutoKeySuppression.h"
 
 #include "ColorGradingEditorDataModel.h"
 #include "ColorGradingMixerObjectFilterRegistry.h"
@@ -55,6 +58,9 @@
 
 DEFINE_LOG_CATEGORY(LogCompositeEditor);
 
+FCompositeEditorModule::FCompositeEditorModule() = default;
+FCompositeEditorModule::~FCompositeEditorModule() = default;
+
 void FCompositeEditorModule::StartupModule()
 {
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCompositeEditorModule::OnPostEngineInit);
@@ -87,6 +93,8 @@ void FCompositeEditorModule::StartupModule()
 
 void FCompositeEditorModule::ShutdownModule()
 {
+	UnregisterConcertApplyListener();
+
 	if (CompositeActorObjectSchema)
 	{
 		if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
@@ -114,6 +122,9 @@ void FCompositeEditorModule::ShutdownModule()
 
 void FCompositeEditorModule::OnPostEngineInit()
 {
+	// Subscribe here so ConcertSyncClient is reliably loaded (both modules load at Default phase, undefined order).
+	RegisterConcertApplyListener();
+
 	if (GEditor)
 	{
 		GEditor->OnLevelActorAdded().AddRaw(this, &FCompositeEditorModule::OnLevelActorAdded);
@@ -323,6 +334,37 @@ void FCompositeEditorModule::UnregisterCustomizations()
 			PropertyModule->UnregisterCustomClassLayout(UCompositePassUltimatteMasking::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(ACompositeSkySphereActor::StaticClass()->GetFName());
 		}
+	}
+}
+
+void FCompositeEditorModule::RegisterConcertApplyListener()
+{
+	if (IConcertSyncClientModule::IsAvailable())
+	{
+		IConcertSyncClientModule::Get().GetTransactionBridge().OnApplyTransaction().AddRaw(this, &FCompositeEditorModule::OnConcertApplyTransaction);
+	}
+}
+
+void FCompositeEditorModule::UnregisterConcertApplyListener()
+{
+	if (IConcertSyncClientModule::IsAvailable())
+	{
+		IConcertSyncClientModule::Get().GetTransactionBridge().OnApplyTransaction().RemoveAll(this);
+	}
+	ConcertApplyAutoKeySuppression.Reset();
+}
+
+void FCompositeEditorModule::OnConcertApplyTransaction(ETransactionNotification InNotification, const bool /*bIsSnapshot*/)
+{
+	// Hold the suppression guard across the apply window (both snapshot and final) so Sequencer's auto-key path bails on IsAllowedToChange().
+	if (InNotification == ETransactionNotification::Begin)
+	{
+		ensureMsgf(!ConcertApplyAutoKeySuppression.IsValid(), TEXT("Concert apply Begin received while a suppression guard is already held; the prior End was missed."));
+		ConcertApplyAutoKeySuppression = MakeUnique<FScopedSequencerAutoKeySuppression>();
+	}
+	else if (InNotification == ETransactionNotification::End)
+	{
+		ConcertApplyAutoKeySuppression.Reset();
 	}
 }
 
