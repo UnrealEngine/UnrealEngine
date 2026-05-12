@@ -8,6 +8,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
+#include "Engine/LevelStreaming.h"
 #include "Engine/PointLight.h"
 #include "Engine/RectLight.h"
 #include "Engine/SkyLight.h"
@@ -2885,6 +2886,11 @@ TSharedRef<SWidget> UMovieGraphConditionGroupQuery_Sublevel::GetAddMenuContents(
 		});
 		SublevelPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([this](const FAssetData& InLevelAsset)
 		{
+			if (bOnlyShowSublevelsFromActivePersistentLevel && !IsSublevelInActivePersistentLevel(InLevelAsset.PackageName))
+			{
+				return true;
+			}
+
 			// Don't show sublevels which have already been picked
 			for (const TSoftObjectPtr<UWorld>& Sublevel : Sublevels)
 			{
@@ -2904,9 +2910,44 @@ TSharedRef<SWidget> UMovieGraphConditionGroupQuery_Sublevel::GetAddMenuContents(
 		SNew(SBox)
 		.Padding(0, 10.f, 0, 0)
 		.WidthOverride(400.f)
-		.HeightOverride(300.f)
+		.HeightOverride(330.f)
 		[
-			ContentBrowser.CreateAssetPicker(SublevelPickerConfig)
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoHeight()
+			.Padding(6.f, 0, 0, 6.f)
+			[
+				SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("ConditionGroupQuerySublevel_OnlyShowActivePersistentLevelSublevelsTooltip", "Filter out sublevels not from the active persistent level."))
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+				{
+					const FScopedTransaction Transaction(LOCTEXT("ConditionGroupQuerySublevel_ToggleOnlyShowActivePersistentLevelSublevels", "Toggle Only Show Active Persistent Level Sublevels"));
+					Modify();
+
+					bOnlyShowSublevelsFromActivePersistentLevel = (NewState == ECheckBoxState::Checked);
+
+					constexpr bool bUpdateSources = true;
+					RefreshLevelPicker.ExecuteIfBound(bUpdateSources);
+				})
+				.IsChecked_Lambda([this]()
+				{
+					return bOnlyShowSublevelsFromActivePersistentLevel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				[
+					SNew(STextBlock)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.Text(LOCTEXT("ConditionGroupQuerySublevel_OnlyShowActivePersistentLevelSublevels", "Only show sublevels from the active persistent level"))
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.FillHeight(1.f)
+			[
+				ContentBrowser.CreateAssetPicker(SublevelPickerConfig)
+			]
 		];
 }
 
@@ -2927,6 +2968,30 @@ FText UMovieGraphConditionGroupQuery_Sublevel::GetRowText(TSharedPtr<TSoftObject
 	}
 
 	return LOCTEXT("MovieGraphSublevelConditionGroupQuery_InvalidLevel", "(invalid)");
+}
+
+bool UMovieGraphConditionGroupQuery_Sublevel::IsSublevelInActivePersistentLevel(FName InSublevelPackageName)
+{
+	if (InSublevelPackageName.IsNone() || !GEditor)
+	{
+		return false;
+	}
+
+	const UWorld* ActiveWorld = GEditor->GetEditorWorldContext().World();
+	if (!ActiveWorld)
+	{
+		return false;
+	}
+
+	for (const ULevelStreaming* StreamingLevel : ActiveWorld->GetStreamingLevels())
+	{
+		if (StreamingLevel && StreamingLevel->GetWorldAssetPackageFName() == InSublevelPackageName)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void UMovieGraphConditionGroupQuery_Sublevel::AddLevels(const TArray<UWorld*>& InLevels, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished)
