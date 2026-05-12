@@ -88,11 +88,17 @@ TAutoConsoleVariable<int32> CVarMeshPartition_PreviewSectionUVQuality(
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
-// Read by the VEUV path in MeshPartitionChannelCollection_GenerateChannelUV.cpp; declared extern there.
 TAutoConsoleVariable<float> CVarMeshPartition_VEUVSamplesPerSquareMeter(
 	TEXT("MeshPartition.Channels.VEUV.SamplesPerSquareMeter"),
 	0.025f,
 	TEXT("Sample budget heuristic for the Volume Encoded UV layout: target sample count per m^2 of section surface area. Increase for denser sampling. Default: 0.025."),
+	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
+);
+
+TAutoConsoleVariable<bool> CVarMeshPartition_VEUVEnableFailureFallback(
+	TEXT("MeshPartition.Channels.VEUV.EnableFailureFallback"),
+	true,
+	TEXT("If true, sections where VEUV reports failure fall back to the reference dynamic-mesh-tools box projection. Disable to inspect the raw VEUV output (UVs may be NaN or inverted)."),
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
@@ -112,6 +118,7 @@ FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetDefaults
 		.MaxTextureResolution = FChannelTextureRenderer::DefaultMaxImageResolution,
 		.UVLayoutMethod = static_cast<EChannelCollectionUVLayoutMethod>(CVarMeshPartition_UnwrapUVsMethod.GetValueOnAnyThread()),
 		.VEUVSamplesPerSquareMeter = CVarMeshPartition_VEUVSamplesPerSquareMeter.GetValueOnAnyThread(),
+		.bVEUVAcceptOutputOnFailure = !CVarMeshPartition_VEUVEnableFailureFallback.GetValueOnAnyThread(),
 	};
 }
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
