@@ -1175,13 +1175,16 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 	}
 
 	SubstratePublicGlobalUniformParams = UE::FXRenderingUtils::GetSubstratePublicGlobalUniformBuffer(GraphBuilder, SimulationSceneViews);
-	
-	FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
-	for (auto& DataManager : GpuDataManagers)
+
 	{
-		if (DataManager.Value)
+		UE::TScopeLock ScopeLock(ComputeManagerGuard);
+		FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+		for (auto& DataManager : GpuDataManagers)
 		{
-			DataManager.Value->PreTick(Context, TickStage);
+			if (DataManager.Value)
+			{
+				DataManager.Value->PreTick(Context, TickStage);
+			}
 		}
 	}
 
@@ -2049,12 +2052,15 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 				}
 			}
 			
-			FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
-			for (auto& DataManager : GpuDataManagers)
 			{
-				if (DataManager.Value)
+				UE::TScopeLock ScopeLock(ComputeManagerGuard);
+				FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+				for (auto& DataManager : GpuDataManagers)
 				{
-					DataManager.Value->BeginFrame(Context);
+					if (DataManager.Value)
+					{
+						DataManager.Value->BeginFrame(Context);
+					}
 				}
 			}
 
@@ -2240,12 +2246,15 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 				}
 			}
 			
-			FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
-			for (auto& DataManager : GpuDataManagers)
 			{
-				if (DataManager.Value)
+				UE::TScopeLock ScopeLock(ComputeManagerGuard);
+				FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+				for (auto& DataManager : GpuDataManagers)
 				{
-					DataManager.Value->EndFrame(Context);
+					if (DataManager.Value)
+					{
+						DataManager.Value->EndFrame(Context);
+					}
 				}
 			}
 		}
