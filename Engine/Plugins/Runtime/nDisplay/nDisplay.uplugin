@@ -283,6 +283,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "EngineAssetDefinitions",
+			"Enabled": true
+		},
+		{
 			"Name": "EnhancedInput",
 			"Enabled": true
 		},
