@@ -1162,20 +1162,6 @@ FString FGDKPlatformDLC::GetStoreId( FName DLCName ) const
 	return FString();
 }
 
-FGDKPlatformDLC::FOnDLCNotification& FGDKPlatformDLC::OnNotification()
-{
-	return OnNotificationDelegate;
-}
-
-void FGDKPlatformDLC::PostNotification(FName DLCName, ENotification Notification, bool bSuccess)
-{
-	UE_LOGF(LogPlatformDLC, Log, "PostNotification %ls: %ls %ls", *DLCName.ToString(), *LexToString(Notification), *LexToString(bSuccess));
-	ExecuteOnGameThread( UE_SOURCE_LOCATION, [this, DLCName, Notification, bSuccess]
-	{
-		OnNotificationDelegate.Broadcast(DLCName, Notification, bSuccess);
-	});
-}
-
 
 
 
