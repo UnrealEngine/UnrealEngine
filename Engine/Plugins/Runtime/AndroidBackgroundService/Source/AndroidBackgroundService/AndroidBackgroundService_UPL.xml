@@ -43,8 +43,53 @@
 
 		<!-- Add the service to the application -->
 		<addElement tag="application" name="BackService"/>
+
+		<!-- Create the initialization provider element to merge. -->
+		<setElement result="InitializationProvider" value="provider"/>
+		<addAttribute tag="$InitializationProvider" name="android:name" value="androidx.startup.InitializationProvider"/>
+		<addAttribute tag="$InitializationProvider" name="android:authorities" value="${applicationId}.androidx-startup"/>
+		<addAttribute tag="$InitializationProvider" name="android:exported" value="false"/>
+		<addAttribute tag="$InitializationProvider" name="tools:node" value="merge"/>
+
+		<!-- Create the initializer meta-data element to remove. -->
+		<setElement result="WorkManagerInitializer" value="meta-data"/>
+		<addAttribute tag="$WorkManagerInitializer" name="android:name" value="androidx.work.WorkManagerInitializer"/>
+		<addAttribute tag="$WorkManagerInitializer" name="android:value" value="androidx.startup"/>
+		<addAttribute tag="$WorkManagerInitializer" name="tools:node" value="remove"/>
+
+		<!-- Add the meta-data to the provider -->
+		<addElement tag="$InitializationProvider" name="WorkManagerInitializer"/>
+		
+		<!-- Add the provider to the application -->
+		<addElement tag="application" name="InitializationProvider"/>
 	</androidManifestUpdates>
 
+	<gameApplicationImplementsAdditions>
+		<insertNewline/>
+		<insertValue value="// AndroidBackgroundService - START" />
+		<insertNewline/>
+		<insertValue value=", androidx.work.Configuration.Provider" />
+		<insertNewline/>
+		<insertValue value="// AndroidBackgroundService - STOP" />
+		<insertNewline/>
+	</gameApplicationImplementsAdditions>
+
+	<gameApplicationClassAdditions>
+		<insert>
+// AndroidBackgroundService - START
+	@NonNull
+	@Override
+	public androidx.work.Configuration getWorkManagerConfiguration()
+	{
+		// This acts as the default configuration, but guarantees
+		// it is ready the moment something requests WorkManager.
+		return new androidx.work.Configuration.Builder().build();
+	}
+
+// AndroidBackgroundService - STOP
+		</insert>
+	</gameApplicationClassAdditions>
+	
 	<!-- optional additions to proguard -->
 	<proguardAdditions>
 		<insert>
