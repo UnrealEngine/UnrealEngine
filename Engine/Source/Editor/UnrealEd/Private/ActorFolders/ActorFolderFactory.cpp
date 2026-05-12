@@ -15,6 +15,7 @@
 #include "EngineUtils.h"
 #include "ActorFolders/ActorFolderColumns.h"
 #include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActorFolderFactory)
 
@@ -25,7 +26,8 @@ void UTedsActorFolderFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvi
 
 	TableHandle Table = InDataStorage.RegisterTable(
 		UE::Editor::DataStorage::TTypedElementColumnTypeList<
-		FFolderTag, FFolderCompatibilityColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn, FSlateColorColumn, FExpandedInUITag>(),
+		FFolderTag, FFolderCompatibilityColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn, FSlateColorColumn, FExpandedInUITag,
+		FVisibleInEditorColumn, FFolderVisibilityDirtyTag>(),
 	GetActorFolderTableName());
 
 	// Actor folders are registered with TEDS Compat for proper undo/redo support, old FFolders are handled manually in UWorldFolders

@@ -39,3 +39,14 @@ struct FRootObjectColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 	FFolder::FRootObject RootObject = FFolder::GetInvalidRootObject();
 };
+
+/**
+ * Tag placed on folder rows whose visibility needs recomputing. Removed once the folder has been
+ * processed by the PostOrder visibility walk.
+ */
+UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
+USTRUCT()
+struct FFolderVisibilityDirtyTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};

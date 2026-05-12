@@ -64,7 +64,7 @@ void UTedsActorFolderHierarchyFactory::RegisterFolderHierarchyQueries(UE::Editor
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
-	
+
 	FHierarchyHandle EditorFolderHierarchyHandle = DataStorage.FindHierarchyByName(TEXT("EditorObjectHierarchy"));
 
 	DataStorage.RegisterQuery(
@@ -79,11 +79,12 @@ void UTedsActorFolderHierarchyFactory::RegisterFolderHierarchyQueries(UE::Editor
 			
 				if (ActorFolders::Private::GetEditorParentForFolder(FolderColumn.Folder, MappingDomain, IdKey))
 				{
-					RowHandle ParentRow = Context.LookupMappedRow(MappingDomain, IdKey);
+					const RowHandle ParentRow = Context.LookupMappedRow(MappingDomain, IdKey);
 			
 					if (Context.IsRowAvailable(ParentRow))
 					{
 						Context.SetParentRow(Row, ParentRow);
+						Context.AddColumns<FFolderVisibilityDirtyTag>(ParentRow);
 					}
 					else
 					{
@@ -117,6 +118,7 @@ void UTedsActorFolderHierarchyFactory::RegisterFolderHierarchyQueries(UE::Editor
 						if (Context.IsRowAvailable(NewParentRow))
 						{
 							Context.SetParentRow(TargetRow, NewParentRow);
+							Context.AddColumns<FFolderVisibilityDirtyTag>({ CurrentParentRow, NewParentRow });
 						}
 						else
 						{
@@ -127,7 +129,6 @@ void UTedsActorFolderHierarchyFactory::RegisterFolderHierarchyQueries(UE::Editor
 				}
 					
 				Context.SetParentRow(TargetRow, InvalidRowHandle);
-				
 			})
 		.AccessesHierarchy(TEXT("EditorObjectHierarchy"))
 		.Where(TColumn<FTypedElementSyncFromWorldTag>() && TColumn<FFolderTag>() && TColumn(DataStorage.GetChildTagType(EditorFolderHierarchyHandle)))
