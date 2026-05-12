@@ -327,9 +327,26 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 	void FAudioInsightsCache::InitCacheIsLimited()
 	{
+		// Limit cache in standalone if LiveSession or DirectTrace. Note: We don't limit the cache when reading from a trace file.
+
 		if (IAudioInsightsModule::IsLiveSession())
 		{
 			bLimitCacheSize = true;
+			return;
+		}
+
+		// Direct traces can be started before going 'Live', but always have a trace ID of zero.
+		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = UnrealInsightsModule.GetAnalysisSession();
+
+		if (Session.IsValid())
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+
+			if (Session->GetTraceId() == 0)
+			{
+				bLimitCacheSize = true;
+			}
 		}
 	}
 
