@@ -383,7 +383,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromDNAToolView::CreateImport
 	FProperty* AlignTranslationProperty = UMetaHumanCharacterImportFromDNAProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterImportFromDNAProperties, bAlignTranslation));
 	FProperty* ImportWholeRigProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromDNAParams, bImportWholeRig));
 	FProperty* EstimateJointsFromMeshProperty = BodyStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bEstimateJointsFromMesh));
-	FProperty* AdoptCustomNeckProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromDNAParams, bAdoptCustomNeck));
+	FProperty* AdoptCustomNeckProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromDNAParams, bAdaptNeck));
 
 	const void* ImportFromDNAPropertiesDefault = ImportFromDNAProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromDNAProperties>();
 	const void* BodyParamsDefault = &ImportFromDNAProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromDNAProperties>()->BodyParams;
@@ -1040,7 +1040,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromTemplateToolView::CreateI
 
 	FProperty* TargetIsInMetaHumanAPoseProperty = BodyStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bTargetIsInMetaHumanAPose));
 	FProperty* EstimateJointsFromMeshProperty = BodyStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bEstimateJointsFromMesh));
-	FProperty* AdoptCustomNeckProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromTemplateParams, bAdoptCustomNeck));
+	FProperty* AdoptCustomNeckProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromTemplateParams, bAdaptNeck));
 
 	const void* BodyParamsDefault = &ImportFromTemplateProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromTemplateProperties>()->BodyParams;
 	const void* ImportOptionsDefault = &ImportFromTemplateProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromTemplateProperties>()->ImportOptions;

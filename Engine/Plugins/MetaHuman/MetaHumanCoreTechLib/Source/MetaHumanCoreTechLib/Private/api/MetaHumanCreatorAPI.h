@@ -255,6 +255,43 @@ public:
     //! Adapt the neck by blending the vertex delta to zero. Does not do anything if the vertex delta of the neck seam is alerady zero.
     bool AdaptNeck();
 
+    /**
+     * Capture a runtime residual delta between @p targetFaceVertices and the face mesh
+     * the current state evaluates to, so subsequent Evaluate() calls land on the target.
+     *
+     * @param targetFaceVertices  3 x numFaceVertices, in canonical face DNA topology, in
+     *                            the same scaled output space that Evaluate produces.
+     *                            Caller is responsible for slicing combined-body topology
+     *                            down to the face range before calling.
+     *
+     * Subsequent Evaluate() calls add @c scale * delta on top of the regular pipeline.
+     * Calling Calculate again replaces (does not accumulate) the delta. The delta is
+     * captured against the *current* face state - if the caller mutates face state
+     * afterwards the delta becomes stale until Reset / Calculate is called again.
+     * Runtime-only - not serialized.
+     */
+    bool CalculateM2MHDelta(const Eigen::Matrix<float, 3, -1>& targetFaceVertices);
+	
+	//! Calculate targetFaceVertices from body vertices and calculates M2MH Delta
+	bool CalculateM2MHDeltaFromBodyVertices(const Eigen::Matrix<float, 3, -1>& InBodyVertices);
+
+    //! Clear the M2MH residual delta. Does not change face PCA / per-patch state.
+    void ResetM2MHDelta();
+
+    //! Runtime-only scale applied to the M2MH delta during Evaluate. Not serialized.
+    void SetM2MHDeltaScale(float scale);
+	
+	//! Get scale applied to the M2MH delta.
+	float GetM2MHDeltaScale() const;
+
+    /**
+     * Runtime toggle: when @p enabled is false, UpdateCombinedState skips the bodyState
+     * merge so combinedState mirrors faceState (face-only render). Use during M2MH /
+     * preview flows where the body-side contribution should be temporarily ignored.
+     * Defaults to true; not serialized.
+     */
+    void SetEvaluateBodyState(bool enabled);
+
     bool HasGizmo(int GizmoIndex) const;
 
     struct TranslateGizmoOptions

@@ -136,6 +136,10 @@ public:
 	/* Get the DNA vertices and vertex normals from the state */
 	UE_API FMetaHumanRigEvaluatedState GetVerticesAndVertexNormals() const;
 
+	/* Get body vertices evaluated with no deltas (OutNoDelta) and with full deltas at scale 1 (OutWithDelta).
+	   Neither modifies the current state - both operate on internal clones. */
+	UE_API void GetVerticesWithAndWithoutDeltas(TArray<FVector3f>& OutNoDelta, TArray<FVector3f>& OutWithDelta) const;
+
 	/* Get the number of vertices per LOD */
 	UE_API TArray<int32> GetNumVerticesPerLOD() const;
 	

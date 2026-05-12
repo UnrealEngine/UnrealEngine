@@ -369,6 +369,7 @@ bool FMetaHumanCharacterIdentity::FState::FitToFaceDna(TSharedRef<class IDNARead
 			NewSettings->SetGlobalHFScale(0.0f);
 		}
 		NewMHCState->SetSettings(NewSettings);
+		NewMHCState->SetEvaluateBodyState(InFitToTargetOptions.bAdaptNeck);
 		Impl->MHCState = NewMHCState;
 		Impl->CachedEvaluatedState.Reset();
 		return true;
@@ -424,6 +425,7 @@ bool FMetaHumanCharacterIdentity::FState::FitToTarget(const TMap<int32, TArray<F
 			NewSettings->SetGlobalHFScale(0.0f);
 		}
 		NewMHCState->SetSettings(NewSettings);
+		NewMHCState->SetEvaluateBodyState(InFitToTargetOptions.bAdaptNeck);
 		Impl->MHCState = NewMHCState;
 		Impl->CachedEvaluatedState.Reset();
 		return true;
@@ -452,6 +454,30 @@ bool FMetaHumanCharacterIdentity::FState::FitFromBodyVertices(const TArray<FVect
 			NewSettings->SetGlobalHFScale(0.0f);
 		}
 		NewMHCState->SetSettings(NewSettings);
+		NewMHCState->SetEvaluateBodyState(InFitToTargetOptions.bAdaptNeck);
+		Impl->MHCState = NewMHCState;
+		Impl->CachedEvaluatedState.Reset();
+		return true;
+	}
+
+	return false;
+}
+
+bool FMetaHumanCharacterIdentity::FState::FitWithVertexDeltasFromBody(const TArray<FVector3f>& InBodyStateVerticesNoDelta, const TArray<FVector3f>& InBodyStateVerticesWithDelta)
+{
+	check(Impl->MHCState);
+
+	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> NoDeltaVerticesEigen((const float*)InBodyStateVerticesNoDelta.GetData(), 3, InBodyStateVerticesNoDelta.Num());
+	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> WithDeltaVerticesEigen((const float*)InBodyStateVerticesWithDelta.GetData(), 3, InBodyStateVerticesWithDelta.Num());
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	NewMHCState->SetFaceScale(1.0f);
+
+	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetOptions FitToTargetOptions;
+	FitToTargetOptions.alignmentOptions = static_cast<TITAN_API_NAMESPACE::AlignmentOptions>(static_cast<int32>(EAlignmentOptions::None));
+	if (NewMHCState->FitToTarget(NoDeltaVerticesEigen, FitToTargetOptions))
+	{
+		NewMHCState->CalculateM2MHDeltaFromBodyVertices(WithDeltaVerticesEigen);
 		Impl->MHCState = NewMHCState;
 		Impl->CachedEvaluatedState.Reset();
 		return true;
@@ -1143,6 +1169,30 @@ void FMetaHumanCharacterIdentity::FState::SetFaceScale(float InFaceScale)
 	ensure(NewMHCState->SetFaceScale(InFaceScale));
 	Impl->MHCState = NewMHCState;
 	Impl->CachedEvaluatedState.Reset();
+}
+
+void FMetaHumanCharacterIdentity::FState::SetFromBodyVertexDeltaScale(float InFromBodyVertexDeltaScale)
+{
+	check(Impl->MHCState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	NewMHCState->SetM2MHDeltaScale(InFromBodyVertexDeltaScale);
+	Impl->MHCState = NewMHCState;
+	Impl->CachedEvaluatedState.Reset();
+}
+
+void FMetaHumanCharacterIdentity::FState::ClearFromBodyVertexDeltas()
+{
+	check(Impl->MHCState);		
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	NewMHCState->ResetM2MHDelta();
+	Impl->MHCState = NewMHCState;
+	Impl->CachedEvaluatedState.Reset();
+}
+
+float FMetaHumanCharacterIdentity::FState::GetFromBodyVertexDeltaScale() const
+{
+	check(Impl->MHCState);
+	return Impl->MHCState->GetM2MHDeltaScale();	
 }
 
 int32 FMetaHumanCharacterIdentity::FState::GetHighFrequencyVariant() const

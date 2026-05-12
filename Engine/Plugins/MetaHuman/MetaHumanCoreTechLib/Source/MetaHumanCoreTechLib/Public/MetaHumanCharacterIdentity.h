@@ -58,6 +58,9 @@ struct FFitToTargetOptions
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
 	bool bDisableHighFrequencyDelta = true;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
+	bool bAdaptNeck = true;
 };
 
 //! the options used when performing Blend
@@ -299,6 +302,22 @@ public:
 	 * Note that this leaves the Identity in a state where it needs autorigging. Returns true if successful, false if not
 	 */
 	UE_API bool FitFromBodyVertices(const TArray<FVector3f>& InBodyStateVertices, const FFitToTargetOptions& InFitToTargetOptions);
+
+	/**
+	 * Fits the face state to the supplied body vertices without deltas, then calculates the M2MH delta
+	 * from the body vertices with full deltas. The delta is stored on the state and applied during
+	 * subsequent Evaluate calls. Returns true if successful, false if not.
+	 */
+	UE_API bool FitWithVertexDeltasFromBody(const TArray<FVector3f>& InBodyStateVerticesNoDelta, const TArray<FVector3f>& InBodyStateVerticesWithDelta);
+
+	/** Sets the runtime scale applied to the M2MH vertex delta during Evaluate */
+	UE_API void SetFromBodyVertexDeltaScale(float InFromBodyVertexDeltaScale);
+	
+	/** Clears the M2MH vertex delta applied during Evaluate */
+	UE_API void ClearFromBodyVertexDeltas();
+	
+	/** Gets the runtime scale applied to the M2MH vertex delta during Evaluate */
+	UE_API float GetFromBodyVertexDeltaScale() const;
 
 	/** 
 	 * Fit the Character Identity to the supplied DNA, using the supplied options.

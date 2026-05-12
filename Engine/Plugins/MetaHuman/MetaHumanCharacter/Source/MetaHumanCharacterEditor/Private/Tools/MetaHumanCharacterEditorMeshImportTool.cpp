@@ -1450,9 +1450,7 @@ void UMetaHumanCharacterEditorMeshImportTool::SetBodyDelta(float InBodyDelta, bo
 void UMetaHumanCharacterEditorMeshImportTool::SetHeadDelta(float InHeadDelta, bool bRebuildDynamicMeshes)
 {
 	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = UMetaHumanCharacterEditorSubsystem::Get()->CopyFaceState(MetaHumanCharacter);
-	FMetaHumanCharacterIdentity::FSettings FaceStateSettings = FaceState->GetSettings();
-	FaceStateSettings.SetGlobalVertexDeltaScale(InHeadDelta);
-	FaceState->SetSettings(FaceStateSettings);
+	FaceState->SetFromBodyVertexDeltaScale(InHeadDelta);
 	UMetaHumanCharacterEditorSubsystem::Get()->ApplyFaceState(MetaHumanCharacter, FaceState);
 
 	constexpr bool bRebuildKeyPoints = false;
