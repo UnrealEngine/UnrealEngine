@@ -230,36 +230,36 @@ static int32 GetSingleLayerWaterRefractionDownsampleFactor()
 	return RefractionDownsampleFactor;
 }
 
-enum class ESLWVelocityOutputPass : int32 { None = 0, DepthPrepass = 1, BasePass = 2 };
-static ESLWVelocityOutputPass GetSLWVelocityOutputPass(bool bIsGameThread = false)
+
+ESingleLayerWaterVelocityOutputPass GetSingleLayerWaterVelocityOutputPass(bool bIsGameThread)
 {
 	const int32 VelocityOutputPass = !bIsGameThread 
 		? CVarWaterSingleLayerVelocityOutputPass.GetValueOnRenderThread() 
 		: CVarWaterSingleLayerVelocityOutputPass.GetValueOnGameThread();
 
-	return static_cast<ESLWVelocityOutputPass>(
+	return static_cast<ESingleLayerWaterVelocityOutputPass>(
 		FMath::Clamp(VelocityOutputPass, 
-			static_cast<int32>(ESLWVelocityOutputPass::None), 
-			static_cast<int32>(ESLWVelocityOutputPass::BasePass)));
+			static_cast<int32>(ESingleLayerWaterVelocityOutputPass::None), 
+			static_cast<int32>(ESingleLayerWaterVelocityOutputPass::BasePass)));
 }
 
-static bool CanSLWDepthPrepassOutputVelocity(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, bool bIsGameThread = false)
+bool CanSingleLayerWaterDepthPrepassOutputVelocity(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, bool bIsGameThread)
 {
-	return GetSLWVelocityOutputPass(bIsGameThread) == ESLWVelocityOutputPass::DepthPrepass
+	return GetSingleLayerWaterVelocityOutputPass(bIsGameThread) == ESingleLayerWaterVelocityOutputPass::DepthPrepass
 		&& IsSingleLayerWaterDepthPrepassEnabled(ShaderPlatform, FeatureLevel)
 		&& !IsForwardShadingEnabled(ShaderPlatform);
 }
 
 static EGBufferLayout GetSingleLayerWaterGBufferLayout(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, bool bIsGameThread = false)
 {
-	const ESLWVelocityOutputPass VelocityOutputPass = GetSLWVelocityOutputPass(bIsGameThread);
+	const ESingleLayerWaterVelocityOutputPass VelocityOutputPass = GetSingleLayerWaterVelocityOutputPass(bIsGameThread);
 
-	if (VelocityOutputPass == ESLWVelocityOutputPass::None)
+	if (VelocityOutputPass == ESingleLayerWaterVelocityOutputPass::None)
 	{
 		return GBL_Default;
 	}
 
-	if (CanSLWDepthPrepassOutputVelocity(ShaderPlatform, FeatureLevel, bIsGameThread))
+	if (CanSingleLayerWaterDepthPrepassOutputVelocity(ShaderPlatform, FeatureLevel, bIsGameThread))
 	{
 		return GBL_Default;
 	}
@@ -1104,8 +1104,6 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 	SCOPE_CYCLE_COUNTER(STAT_WaterPassDrawTime);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SingleLayerWaterDepthPrepass, "SingleLayerWaterDepthPrepass");
 
-	const bool bSLWPrepassVelocity = CanSLWDepthPrepassOutputVelocity(ShaderPlatform, FeatureLevel);
-
 #if !UE_BUILD_SHIPPING
 	{
 		static bool bValidated = false;
@@ -1217,7 +1215,7 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 	// Conditionally create velocity and MVWO textures when needed.
 	FRDGTextureRef VelocityPrepassTexture = nullptr;
 	FRDGTextureRef MotionVectorWorldOffsetPrepassTexture = nullptr;
-	if (bSLWPrepassVelocity)
+	if (CanSingleLayerWaterDepthPrepassOutputVelocity(ShaderPlatform, FeatureLevel))
 	{
 		const bool bPlatformSupportsMVWO = SupportsPixelShaderMotionVectorWorldOffset(ShaderPlatform);
 		if (bAnySLWUsesMVWO && bPlatformSupportsMVWO)
@@ -1288,7 +1286,6 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 
 	AddResolveSceneDepthPass(GraphBuilder, InViews, OutDepthPrepassTexture);
 
-	Result->bVelocityPassComplete = bSLWPrepassVelocity || (GetSLWVelocityOutputPass() == ESLWVelocityOutputPass::None);
 	if (bAnySLWUsesMVWO && MotionVectorWorldOffsetPrepassTexture)
 	{
 		// Save them into intermediate texture so we can resolve later after SLW pass.
@@ -2402,7 +2399,7 @@ bool FSingleLayerWaterDepthPrepassMeshProcessor::TryAddMeshBatch(
 		// When SLW velocity is enabled, all materials route through velocity shaders.
 		// When disabled, only material using MVWO routes through velocity shaders instead of depth-only.
 		const EShaderPlatform PrepassShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-		const bool bSLWPrepassVelocity = CanSLWDepthPrepassOutputVelocity(PrepassShaderPlatform, FeatureLevel);
+		const bool bSLWPrepassVelocity = CanSingleLayerWaterDepthPrepassOutputVelocity(PrepassShaderPlatform, FeatureLevel);
 		if (bSLWPrepassVelocity)
 		{
 			const bool bMaterialNeedsVelocity =
@@ -2550,7 +2547,7 @@ void FSingleLayerWaterDepthPrepassMeshProcessor::CollectPSOInitializers(const FS
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	if (Material.GetShadingModels().HasShadingModel(MSM_SingleLayerWater) && IsSingleLayerWaterDepthPrepassEnabled(ShaderPlatform, FeatureLevel))
 	{
-		const bool bSLWPrepassVelocity = CanSLWDepthPrepassOutputVelocity(ShaderPlatform, FeatureLevel, /*bIsGameThread*/true);
+		const bool bSLWPrepassVelocity = CanSingleLayerWaterDepthPrepassOutputVelocity(ShaderPlatform, FeatureLevel, /*bIsGameThread*/true);
 		
 		if (bSLWPrepassVelocity)
 		{

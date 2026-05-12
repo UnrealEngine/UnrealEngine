@@ -27,7 +27,6 @@ struct FSingleLayerWaterPrePassResult
 	TArray<FSingleLayerWaterTileClassification> ViewTileClassification;
 	FRDGTextureRef VelocityPrepassTexture = nullptr;
 	FRDGTextureRef MotionVectorWorldOffsetPrepassTexture = nullptr;
-	bool bVelocityPassComplete = false;
 };
 
 
@@ -56,10 +55,19 @@ enum class ESingleLayerWaterPrepassLocation : uint8
 	AfterBasePass
 };
 
+enum class ESingleLayerWaterVelocityOutputPass : uint8 
+{ 
+	None = 0, 
+	DepthPrepass = 1, 
+	BasePass = 2
+};
+
 bool ShouldRenderSingleLayerWater(TArrayView<const FViewInfo> Views);
 bool ShouldRenderSingleLayerWaterSkippedRenderEditorNotification(TArrayView<const FViewInfo> Views);
 bool ShouldRenderSingleLayerWaterDepthPrepass(TArrayView<const FViewInfo> Views);
 ESingleLayerWaterPrepassLocation GetSingleLayerWaterDepthPrepassLocation(bool bFullDepthPrepass, ECustomDepthPassLocation CustomDepthPassLocation);
+bool CanSingleLayerWaterDepthPrepassOutputVelocity(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, bool bIsGameThread = false);
+ESingleLayerWaterVelocityOutputPass GetSingleLayerWaterVelocityOutputPass(bool bIsGameThread = false);
 bool ShouldUseBilinearSamplerForDepthWithoutSingleLayerWater(EPixelFormat DepthTextureFormat);
 
 class FWaterTileVS : public FGlobalShader

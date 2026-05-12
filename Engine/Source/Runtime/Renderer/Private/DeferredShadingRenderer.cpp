@@ -3603,8 +3603,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		
 		// SLW base pass can write velocity after locations 1/2, so defer early translucency velocity to location 3 to ensure TSR has complete motion vectors.
 		const bool bShouldRenderSingleLayerWater = !bHasRayTracedOverlay && ShouldRenderSingleLayerWater(Views);
+		const bool bSingleLayerWaterPrepassVelocityComplete = CanSingleLayerWaterDepthPrepassOutputVelocity(ShaderPlatform, FeatureLevel)
+			|| GetSingleLayerWaterVelocityOutputPass() == ESingleLayerWaterVelocityOutputPass::None;
 		const bool bSingleLayerWaterBasePassShouldWriteVelocity = bShouldRenderSingleLayerWater
-			&& ((SingleLayerWaterPrePassResult && !SingleLayerWaterPrePassResult->bVelocityPassComplete)
+			&& ((SingleLayerWaterPrePassResult && !bSingleLayerWaterPrepassVelocityComplete)
 				|| !bShouldRenderSingleLayerWaterDepthPrepass);
 
 		if (bEarlyTranslucencyVelocity
