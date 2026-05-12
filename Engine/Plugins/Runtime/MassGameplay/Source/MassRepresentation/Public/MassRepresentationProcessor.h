@@ -18,6 +18,15 @@ struct FMassActorFragment;
 namespace UE::Mass::Representation
 {
 	extern MASSREPRESENTATION_API int32 bAllowKeepActorExtraFrame;
+
+	/**
+	 * Computes whether to keep the actor visible an extra frame across an actor->ISM transition.
+	 * Combines the cvar kill-switch with the per-archetype params.
+	 */
+	inline bool ShouldKeepActorExtraFrame(const FMassRepresentationParameters& Params)
+	{
+		return bAllowKeepActorExtraFrame != 0 && Params.bKeepLowResActors && Params.bKeepActorExtraFrame;
+	}
 }
 
 USTRUCT()

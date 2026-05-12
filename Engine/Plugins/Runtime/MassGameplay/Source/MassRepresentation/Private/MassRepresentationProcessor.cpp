@@ -70,7 +70,7 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 	const TConstArrayView<FMassRepresentationLODFragment> RepresentationLODList = Context.GetFragmentView<FMassRepresentationLODFragment>();
 	const TArrayView<FMassActorFragment> ActorList = Context.GetMutableFragmentView<FMassActorFragment>();
 
-	const bool bDoKeepActorExtraFrame = UE::Mass::Representation::bAllowKeepActorExtraFrame ? RepresentationParams.bKeepLowResActors : false;
+	const bool bDoKeepActorExtraFrame = UE::Mass::Representation::ShouldKeepActorExtraFrame(RepresentationParams);
 
 	// Iterate over all entities, and:
 	// 1. Find their current EMassRepresentationType value based on their current RepresentationLOD;
@@ -131,11 +131,11 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 					: EMassRepresentationType::HighResSpawnedActor;
 			}
 		}
-		// Has Actor unexpectedly been unset / destroyed since we last ran? 
-		else if (Representation.CurrentRepresentation == EMassRepresentationType::LowResSpawnedActor 
+		// Has Actor unexpectedly been unset / destroyed since we last ran?
+		else if (Representation.CurrentRepresentation == EMassRepresentationType::LowResSpawnedActor
 			|| Representation.CurrentRepresentation == EMassRepresentationType::HighResSpawnedActor)
 		{
-			// Set CurrentRepresentation = None so we get a chance to see CurrentRepresentation != WantedRepresentationType and spawn 
+			// Set CurrentRepresentation = None so we get a chance to see CurrentRepresentation != WantedRepresentationType and spawn
 			// another actor.
 			Representation.CurrentRepresentation = EMassRepresentationType::None;
 		}
@@ -246,7 +246,7 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 					{
 						DisableActorForISM(Actor);
 					}
- 
+
 					Representation.CurrentRepresentation = EMassRepresentationType::StaticMeshInstance;
 					// Seed PrevTransform so the first frame of ISM rendering has a valid
 					// previous transform (avoids motion vector pop from stale data).
@@ -281,7 +281,7 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 		}
 		else if (bDoKeepActorExtraFrame
 				&& UE::Mass::Representation::IsValidMeshRepresentation(Representation.PrevRepresentation)
-				&& (PrevRepresentationCopy == EMassRepresentationType::HighResSpawnedActor 
+				&& (PrevRepresentationCopy == EMassRepresentationType::HighResSpawnedActor
 					|| PrevRepresentationCopy == EMassRepresentationType::LowResSpawnedActor))
 		{
 			DisableActorForISM(Actor);

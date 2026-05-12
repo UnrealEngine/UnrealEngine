@@ -52,7 +52,7 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 	const TArrayView<FMassRepresentationFragment> RepresentationList = Context.GetMutableFragmentView<FMassRepresentationFragment>();
 
 	const FMassRepresentationParameters& RepresentationParams = Context.GetConstSharedFragment<FMassRepresentationParameters>();
-	const bool bDoKeepActorExtraFrame = UE::Mass::Representation::bAllowKeepActorExtraFrame ? RepresentationParams.bKeepLowResActors : false;
+	const bool bDoKeepActorExtraFrame = UE::Mass::Representation::ShouldKeepActorExtraFrame(RepresentationParams);
 
 	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
@@ -93,7 +93,7 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 		{
 			FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[Representation.StaticMeshDescHandle.ToIndex()];
 
-			// note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the 
+			// note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the
 			// PrevRepresentation - thus we need to remove from the "previously" used LODSignificance range.
 			ISMInfo.RemoveInstance(EntityHandle, Representation.PrevLODSignificance);
 
@@ -110,7 +110,7 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 		{
 			FMassInstancedSkinnedMeshInfo& MeshInfo = MeshInfosView[Representation.SkinnedMeshDescHandle.ToIndex()];
 
-			// note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the 
+			// note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the
 			// PrevRepresentation - thus we need to remove from the "previously" used LODSignificance range.
 			MeshInfo.RemoveInstance(EntityHandle, Representation.PrevLODSignificance);
 
@@ -145,13 +145,13 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 
 				if (ISMInfo.GetDesc().CustomDataFloats.Num() > 0)
 				{
-					NewRange->AddBatchedCustomDataFloats(ISMInfo.GetDesc().CustomDataFloats, {});					
+					NewRange->AddBatchedCustomDataFloats(ISMInfo.GetDesc().CustomDataFloats, {});
 				}
 			}
 
 			// consume "prev" data
-			// @note crazy hacky, but we don't want to consume if bDoKeepActorExtraFrame is true. In that case 
-			// UMassRepresentationProcessor::UpdateRepresentation expects the "prev" state not to be consumed 
+			// @note crazy hacky, but we don't want to consume if bDoKeepActorExtraFrame is true. In that case
+			// UMassRepresentationProcessor::UpdateRepresentation expects the "prev" state not to be consumed
 			// a frame longer so that it can do the consuming (and call "disable actor").
 			if (bDoKeepActorExtraFrame == false)
 			{
@@ -161,7 +161,7 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 			if (!bIsSkinnedMeshInstance)
 			{
 				SignalSubsystem.SignalEntity(UE::Mass::Signals::SwitchedToISM, EntityHandle);
-			}		
+			}
 		}
 		else if (const bool bSwitchedToSkinnedMesh = (Representation.PrevRepresentation != EMassRepresentationType::SkinnedMeshInstance
 			&& Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance))
