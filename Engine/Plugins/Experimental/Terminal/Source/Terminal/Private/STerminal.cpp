@@ -22,6 +22,35 @@ static TAutoConsoleVariable<bool> CVarTerminalDebugGlyphs(
 	TEXT("When true, draws per-cell glyph boundary boxes to diagnose font measurement vs rendering mismatches."),
 	ECVF_Default);
 
+namespace UE::Terminal
+{
+	static TArray<TWeakPtr<STerminal>>& GetInstanceRegistry()
+	{
+		static TArray<TWeakPtr<STerminal>> Instances;
+		return Instances;
+	}
+}
+
+TArray<TSharedRef<STerminal>> STerminal::GetAllInstances()
+{
+	check(IsInGameThread());
+	TArray<TWeakPtr<STerminal>>& Registry = UE::Terminal::GetInstanceRegistry();
+	TArray<TSharedRef<STerminal>> Result;
+	Result.Reserve(Registry.Num());
+	for (int32 Index = Registry.Num() - 1; Index >= 0; --Index)
+	{
+		if (TSharedPtr<STerminal> Pinned = Registry[Index].Pin())
+		{
+			Result.Add(Pinned.ToSharedRef());
+		}
+		else
+		{
+			Registry.RemoveAtSwap(Index, EAllowShrinking::No);
+		}
+	}
+	return Result;
+}
+
 void STerminal::Construct(const FArguments& InArgs)
 {
 	// Set up the font. Buffer and session creation are deferred to the first paint
@@ -109,6 +138,10 @@ void STerminal::Construct(const FArguments& InArgs)
 
 	// Register cursor blink timer (~530ms).
 	RegisterActiveTimer(0.530f, FWidgetActiveTimerDelegate::CreateSP(this, &STerminal::OnCursorBlink));
+
+	TArray<TWeakPtr<STerminal>>& Registry = UE::Terminal::GetInstanceRegistry();
+	Registry.RemoveAll([](const TWeakPtr<STerminal>& Weak) { return !Weak.IsValid(); });
+	Registry.Add(SharedThis(this));
 }
 
 void STerminal::ExecuteCommand(const FString& Command)
@@ -1108,6 +1141,8 @@ EActiveTimerReturnType STerminal::OnTick(double InCurrentTime, float InDeltaTime
 			UpdateScrollBar();
 			Invalidate(EInvalidateWidgetReason::Paint);
 		}
+
+		OnOutputReceived.Broadcast(BytesToParse);
 	}
 	else if (LastOutputTime > 0.0 && InCurrentTime - LastHeartbeatLogTime >= 5.0)
 	{

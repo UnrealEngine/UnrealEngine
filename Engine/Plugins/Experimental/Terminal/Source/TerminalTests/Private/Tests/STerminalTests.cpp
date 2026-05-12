@@ -9,6 +9,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/App.h"
 #include "Widgets/Layout/SScrollBar.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1098,6 +1099,72 @@ void FSTerminalSpec::Define()
 				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::C), /*bCopyPasteModifier*/ true);
 				TestFalse(TEXT("reply unset"), Reply.IsSet());
 			});
+		});
+	});
+
+	// ===============================================================
+	// Instance registry: drives FTerminalModule::HandleCanCloseEditor.
+	// ===============================================================
+
+	Describe("Instance Registry", [this]()
+	{
+		It("should include the constructed terminal", [this]()
+		{
+			const TArray<TSharedRef<STerminal>> Instances = STerminal::GetAllInstances();
+			TestTrue(TEXT("registry contains the BeforeEach-constructed terminal"), Instances.ContainsByPredicate(
+				[this](const TSharedRef<STerminal>& Entry) { return &Entry.Get() == Terminal.Get(); }));
+		});
+
+		It("should drop entries for destroyed terminals", [this]()
+		{
+			TSharedPtr<STerminal> Extra = SNew(STerminal);
+			STerminal* ExtraRaw = Extra.Get();
+
+			TArray<TSharedRef<STerminal>> Instances = STerminal::GetAllInstances();
+			TestTrue(TEXT("extra terminal registered"), Instances.ContainsByPredicate(
+				[ExtraRaw](const TSharedRef<STerminal>& Entry) { return &Entry.Get() == ExtraRaw; }));
+
+			Extra.Reset();
+
+			Instances = STerminal::GetAllInstances();
+			TestFalse(TEXT("extra terminal pruned after destruction"), Instances.ContainsByPredicate(
+				[ExtraRaw](const TSharedRef<STerminal>& Entry) { return &Entry.Get() == ExtraRaw; }));
+		});
+
+		It("should report fresh output as recent activity", [this]()
+		{
+			InitializeMinimalTerminal();
+			const double Now = FApp::GetCurrentTime();
+			Terminal->LastOutputTime = Now;
+
+			constexpr double Window = 5.0;
+			const double LastOutputTime = Terminal->GetLastOutputTime();
+			const bool bActive = LastOutputTime > 0.0 && (Now - LastOutputTime) < Window;
+			TestTrue(TEXT("zero-silence terminal counts as active"), bActive);
+		});
+
+		It("should report stale output as idle", [this]()
+		{
+			InitializeMinimalTerminal();
+			const double Now = FApp::GetCurrentTime();
+			constexpr double Window = 5.0;
+			Terminal->LastOutputTime = Now - (Window + 1.0);
+
+			const double LastOutputTime = Terminal->GetLastOutputTime();
+			const bool bActive = LastOutputTime > 0.0 && (Now - LastOutputTime) < Window;
+			TestFalse(TEXT("terminal silent past the window is idle"), bActive);
+		});
+
+		It("should report a terminal that has never produced output as idle", [this]()
+		{
+			InitializeMinimalTerminal();
+			Terminal->LastOutputTime = 0.0;
+
+			const double Now = FApp::GetCurrentTime();
+			constexpr double Window = 5.0;
+			const double LastOutputTime = Terminal->GetLastOutputTime();
+			const bool bActive = LastOutputTime > 0.0 && (Now - LastOutputTime) < Window;
+			TestFalse(TEXT("zero LastOutputTime never counts as active"), bActive);
 		});
 	});
 }
