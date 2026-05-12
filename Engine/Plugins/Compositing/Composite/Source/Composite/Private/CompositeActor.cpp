@@ -32,15 +32,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectIterator.h"
 
-#include "LevelSequenceActor.h"
-#include "LevelSequencePlayer.h"
-#include "MovieScene.h"
-#include "MovieSceneObjectBindingID.h"
-
 #if WITH_EDITOR
-#include "ISequencer.h"
-#include "LevelEditorSequencerIntegration.h"
-
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/TransactionObjectEvent.h"
@@ -425,10 +417,10 @@ void ACompositeActor::Tick(float DeltaTime)
 	// Resolve spawnable camera if the camera binding is valid but the soft pointer is stale (e.g. after level reload with sequencer spawnables).
 	// We throttle this to avoid per-frame world iteration when the sequence isn't playing yet.
 	const bool bThrottledTick = (GFrameCounter + GetUniqueID()) % 60 == 0;
-	
-	if (CameraBindingId.IsValid() && !CameraActor.IsValid() && bThrottledTick)
+
+	if (CameraSpawnableBinding.IsValid() && !CameraActor.IsValid() && bThrottledTick)
 	{
-		if (AActor* ResolvedCamera = TryResolveSpawnableCamera())
+		if (AActor* ResolvedCamera = UE::Composite::TryResolveSpawnable(CameraSpawnableBinding, GetWorld()))
 		{
 			CameraActor = ResolvedCamera;
 
@@ -835,160 +827,7 @@ bool ACompositeActor::IsPlatePreviewActive() const
 
 void ACompositeActor::DetectAndStoreSpawnableBinding(AActor* InActor)
 {
-	CameraBindingId.Invalidate();
-	CameraLevelSequence.Reset();
-
-	if (!IsValid(InActor))
-	{
-		return;
-	}
-
-#if WITH_EDITOR
-	// Editor path: check open sequencer instances (works when scrubbing, not just playing).
-	for (TWeakPtr<ISequencer> WeakSequencer : FLevelEditorSequencerIntegration::Get().GetSequencers())
-	{
-		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-		if (!Sequencer.IsValid() || !Sequencer->FindSharedPlaybackState())
-		{
-			continue;
-		}
-
-		// Only store bindings for transient (spawnable) actors - possessables don't need re-resolution.
-		if (!InActor->HasAnyFlags(RF_Transient))
-		{
-			continue;
-		}
-
-		FGuid FoundGuid = Sequencer->FindObjectId(*InActor, Sequencer->GetFocusedTemplateID());
-		if (!FoundGuid.IsValid())
-		{
-			continue;
-		}
-
-		ULevelSequence* RootLevelSequence = Cast<ULevelSequence>(Sequencer->GetRootMovieSceneSequence());
-		if (RootLevelSequence)
-		{
-			CameraBindingId = FoundGuid;
-			CameraLevelSequence = RootLevelSequence;
-			return;
-		}
-	}
-#endif
-
-	// Runtime path: check level sequence players (works when the sequence is playing).
-	UWorld* World = GetWorld();
-	if (!IsValid(World))
-	{
-		return;
-	}
-
-	for (TActorIterator<ALevelSequenceActor> It(World); It; ++It)
-	{
-		ALevelSequenceActor* SequenceActor = *It;
-		ULevelSequencePlayer* Player = SequenceActor ? SequenceActor->GetSequencePlayer() : nullptr;
-		if (!Player || !Player->FindSharedPlaybackState())
-		{
-			continue;
-		}
-
-		const FGuid FoundGuid = Player->FindObjectId(*InActor, FMovieSceneSequenceID());
-		if (!FoundGuid.IsValid())
-		{
-			continue;
-		}
-
-		ULevelSequence* Sequence = SequenceActor->GetSequence();
-		UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
-		if (MovieScene && MovieScene->FindSpawnable(FoundGuid))
-		{
-			CameraBindingId = FoundGuid;
-			CameraLevelSequence = Sequence;
-			return;
-		}
-	}
-}
-
-AActor* ACompositeActor::TryResolveSpawnableCamera() const
-{
-	if (!CameraBindingId.IsValid() || CameraLevelSequence.IsNull())
-	{
-		return nullptr;
-	}
-
-#if WITH_EDITOR
-	// Editor path: resolve via open sequencer instances (works when scrubbing).
-	for (TWeakPtr<ISequencer> WeakSequencer : FLevelEditorSequencerIntegration::Get().GetSequencers())
-	{
-		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-		if (!Sequencer.IsValid() || !Sequencer->FindSharedPlaybackState())
-		{
-			continue;
-		}
-
-		// Verify this sequencer instance corresponds to our stored sequence to avoid cross-sequence GUID collisions.
-		ULevelSequence* RootSequence = Cast<ULevelSequence>(Sequencer->GetRootMovieSceneSequence());
-		if (RootSequence != CameraLevelSequence.Get())
-		{
-			continue;
-		}
-
-		TArrayView<TWeakObjectPtr<>> BoundObjects = Sequencer->FindObjectsInCurrentSequence(CameraBindingId);
-		for (const TWeakObjectPtr<>& WeakObj : BoundObjects)
-		{
-			if (AActor* Actor = Cast<AActor>(WeakObj.Get()))
-			{
-				return Actor;
-			}
-		}
-	}
-#endif
-
-	// Runtime path: resolve via level sequence players (works when the sequence is playing).
-	UWorld* World = GetWorld();
-	if (!IsValid(World))
-	{
-		return nullptr;
-	}
-
-	ULevelSequence* TargetSequence = CameraLevelSequence.Get();
-	if (!TargetSequence)
-	{
-		return nullptr;
-	}
-
-	for (TActorIterator<ALevelSequenceActor> It(World); It; ++It)
-	{
-		ALevelSequenceActor* SequenceActor = *It;
-		if (!SequenceActor || SequenceActor->GetSequence() != TargetSequence)
-		{
-			continue;
-		}
-
-		ULevelSequencePlayer* Player = SequenceActor->GetSequencePlayer();
-		if (!Player)
-		{
-			continue;
-		}
-
-		TSharedPtr<const UE::MovieScene::FSharedPlaybackState> PlaybackState = Player->FindSharedPlaybackState();
-		if (!PlaybackState)
-		{
-			continue;
-		}
-
-		FMovieSceneObjectBindingID TargetObjectBindingID = UE::MovieScene::FRelativeObjectBindingID(CameraBindingId);
-
-		TArrayView<TWeakObjectPtr<>> BoundObjects = TargetObjectBindingID.ResolveBoundObjects(FMovieSceneSequenceID(), PlaybackState.ToSharedRef());
-		for (const TWeakObjectPtr<>& WeakObj : BoundObjects)
-		{
-			if (AActor* Actor = Cast<AActor>(WeakObj.Get()))
-			{
-				return Actor;
-			}
-		}
-	}
-
-	return nullptr;
+	CameraSpawnableBinding = UE::Composite::DetectSpawnableBinding(InActor, GetWorld());
 }
 
 FGameplayTag ACompositeActor::GetVPRole() const

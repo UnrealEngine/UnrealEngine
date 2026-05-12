@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CompositeLayerBase.h"
+#include "CompositeSpawnableBinding.h"
 
 #include "CompositeLayerPlanarReflection.generated.h"
 
@@ -34,6 +35,7 @@ public:
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
@@ -86,9 +88,16 @@ private:
 	/** Update the scene capture transform for planar reflection. */
 	void UpdatePlanarReflectionTransform(USceneCaptureComponent2D* CaptureComponent);
 
+	/** Apply actor-change side effects without touching spawnable bindings. */
+	void SetActorsInternal(TArray<TSoftObjectPtr<AActor>> InActors);
+
 	/** List of actors to be rendered from the planar reflection. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "Composite", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> Actors;
+
+	/** Parallel spawnable binding data for the Actors array. */
+	UPROPERTY()
+	FCompositeSpawnableBindings SpawnableBindings;
 
 	/** Render target resolution for the planar reflection. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "Composite", meta = (AllowPrivateAccess = true))

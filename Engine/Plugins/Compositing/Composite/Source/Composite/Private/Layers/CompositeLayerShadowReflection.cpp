@@ -72,6 +72,7 @@ void UCompositeLayerShadowReflection::PreEditChange(FProperty* PropertyAboutToCh
 	{
 		// Pre-actively remove hidden state in case actors are removed
 		SetHiddenPrimitiveState(false);
+		SpawnableBindings.CachePreEditState(Actors);
 	}
 }
 
@@ -83,7 +84,8 @@ void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEve
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
 	{
-		SetActors(MoveTemp(Actors));
+		SetActorsInternal(MoveTemp(Actors));
+		SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution))
 	{
@@ -103,7 +105,11 @@ void UCompositeLayerShadowReflection::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	SetActors(MoveTemp(Actors));
+	// Actors and SpawnableBindings.Bindings are both UPROPERTY on this object, so the transaction
+	// system restores them atomically — the parallel-array invariant is preserved without an
+	// explicit SyncOnPropertyChange. SetActorsInternal is re-run to refresh non-transactional
+	// state (primitive hidden flags) that the transaction does not capture.
+	SetActorsInternal(MoveTemp(Actors));
 }
 
 void UCompositeLayerShadowReflection::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
@@ -131,6 +137,11 @@ void UCompositeLayerShadowReflection::PostTransacted(const FTransactionObjectEve
 void UCompositeLayerShadowReflection::OnEndOfFrameUpdate(UWorld* InWorld)
 {
 	// Note: OnEndOfFrameUpdate is only called from the base layer if GetIsEnabled() is true.
+
+	if (SpawnableBindings.TickResolveStale(Actors, InWorld, GetUniqueID()))
+	{
+		SetHiddenPrimitiveState(true);
+	}
 
 	/**
 	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
@@ -227,6 +238,13 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerShadowReflection::GetActors(
 }
 
 void UCompositeLayerShadowReflection::SetActors(TArray<TSoftObjectPtr<AActor>> InActors)
+{
+	SpawnableBindings.CachePreEditState(Actors);
+	SetActorsInternal(MoveTemp(InActors));
+	SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
+}
+
+void UCompositeLayerShadowReflection::SetActorsInternal(TArray<TSoftObjectPtr<AActor>> InActors)
 {
 	// First, we make sure primitive hidden state is removed
 	SetHiddenPrimitiveState(false);

@@ -237,6 +237,11 @@ private:
 		TArray<TSoftObjectPtr<AActor>> AddedActors;
 		for (AActor* SelectedActor : SelectedActors)
 		{
+			if (!SCompositeActorPickerTable::IsAllowedActor(SelectedActor))
+			{
+				continue;
+			}
+
 			if (ActorListRef.ActorList->Contains(SelectedActor))
 			{
 				continue;
@@ -304,16 +309,18 @@ class SCompositeActorListItemRow : public SMultiColumnTableRow<SCompositeActorPi
 {
 	using FActorListItemRef = SCompositeActorPickerTable::FActorListItemRef;
 	using FOnGenerateColumnWidget = SCompositeActorPickerTable::FOnGenerateColumnWidget;
-	
+
 public:
 	SLATE_BEGIN_ARGS(SCompositeActorListItemRow) { }
 		SLATE_EVENT(FOnGenerateColumnWidget, OnGenerateColumnWidget)
+		SLATE_ARGUMENT(const FCompositeSpawnableBindings*, SpawnableBindings)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, const FActorListItemRef& InActorItem)
 	{
 		ActorItem = InActorItem;
 		OnGenerateColumnWidget = InArgs._OnGenerateColumnWidget;
+		SpawnableBindings = InArgs._SpawnableBindings;
 
 		STableRow<FActorListItemRef>::FArguments Args = FSuperRowType::FArguments()
 		   .Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"));
@@ -378,6 +385,14 @@ private:
 			return FText::FromString(ActorItem->Actor->GetActorNameOrLabel());
 		}
 
+		// Hint for entries that have a binding but no resolved actor yet (e.g. a sequencer
+		// spawnable that hasn't materialized, or a Multi-User peer awaiting Tick re-resolve).
+		if (ActorItem.IsValid() && SpawnableBindings != nullptr
+			&& SpawnableBindings->HasBindingAt(ActorItem->Index))
+		{
+			return LOCTEXT("SpawnableRef", "[Pending Spawnable]");
+		}
+
 		return LOCTEXT("NoneActorLabel", "None");
 	}
 
@@ -395,12 +410,14 @@ private:
 private:
 	FActorListItemRef ActorItem;
 	FOnGenerateColumnWidget OnGenerateColumnWidget;
+	const FCompositeSpawnableBindings* SpawnableBindings = nullptr;
 };
 
-FCompositeActorPickerListRef::FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TSoftObjectPtr<AActor>>* InActorList)
+FCompositeActorPickerListRef::FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TSoftObjectPtr<AActor>>* InActorList, const FCompositeSpawnableBindings* InSpawnableBindings)
 	: ActorListOwner(InActorListOwner)
 	, ActorListPropertyName(InActorListPropertyName)
 	, ActorList(InActorList)
+	, SpawnableBindings(InSpawnableBindings)
 {
 	if (TStrongObjectPtr<UObject> PinnedOwner = ActorListOwner.Pin())
 	{
@@ -459,7 +476,7 @@ TSharedPtr<FSceneOutlinerFilters> SCompositeActorPickerTable::MakeDefaultSceneOu
 
 	Filters->AddFilterPredicate<FActorTreeItem>(FActorTreeItem::FFilterPredicate::CreateLambda([bExcludeCompositeMeshActors](const AActor* InActor)
 	{
-		if (!InActor)
+		if (!IsAllowedActor(const_cast<AActor*>(InActor)))
 		{
 			return false;
 		}
@@ -484,6 +501,23 @@ TSharedPtr<FSceneOutlinerFilters> SCompositeActorPickerTable::MakeDefaultSceneOu
 	}));
 
 	return Filters;
+}
+
+bool SCompositeActorPickerTable::IsAllowedActor(AActor* InActor)
+{
+	if (!IsValid(InActor))
+	{
+		return false;
+	}
+
+	if (!InActor->HasAnyFlags(RF_Transient))
+	{
+		return true;
+	}
+
+	// Transient actor: accept only if it is a sequencer spawnable that the
+	// FCompositeSpawnableBindings side-channel can resolve.
+	return UE::Composite::DetectSpawnableBinding(InActor, InActor->GetWorld()).IsValid();
 }
 
 void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FCompositeActorPickerListRef& InActorListRef)
@@ -550,10 +584,11 @@ void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FComp
 				SAssignNew(ListView, SListView<FActorListItemRef>)
 				.HeaderRow(HeaderRow)
 				.ListItemsSource(&FilteredActorListItems)
-				.OnGenerateRow_Lambda([OnGenerateColumnWidget = InArgs._OnGenerateColumnWidget](FActorListItemRef InListItem, const TSharedRef<STableViewBase>& OwnerTable)
+				.OnGenerateRow_Lambda([OnGenerateColumnWidget = InArgs._OnGenerateColumnWidget, SpawnableBindings = ActorListRef.SpawnableBindings](FActorListItemRef InListItem, const TSharedRef<STableViewBase>& OwnerTable)
 				{
 					return SNew(SCompositeActorListItemRow, OwnerTable, InListItem)
-						.OnGenerateColumnWidget(OnGenerateColumnWidget);
+						.OnGenerateColumnWidget(OnGenerateColumnWidget)
+						.SpawnableBindings(SpawnableBindings);
 				})
 				.OnContextMenuOpening(this, &SCompositeActorPickerTable::CreateListContextMenu)
 				.OnSelectionChanged(this, &SCompositeActorPickerTable::OnActorSelectionChanged)
@@ -589,6 +624,9 @@ SCompositeActorPickerTable::~SCompositeActorPickerTable()
 void SCompositeActorPickerTable::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	// Catches silent array mutations (e.g. TickResolveStale resolves) that bypass OnObjectPropertyChanged.
+	FillActorList();
 
 	// Keep track of when the list view has changed the number of widgets it is actively displaying.
 	// This allows us to know if list items have been added or removed (as a list view's internal list is
@@ -654,15 +692,10 @@ void SCompositeActorPickerTable::FillActorList()
 	}
 	else
 	{
-		for (const FActorListItemRef& ActorListItem : ActorListItems)
+		for (int32 Index = 0; Index < ActorListItems.Num(); ++Index)
 		{
-			if (!ActorListItem.IsValid())
-			{
-				bNeedsRefresh = true;
-				break;
-			}
-			
-			if (!ActorListRef.ActorList->Contains(ActorListItem->Actor))
+			const FActorListItemRef& ActorListItem = ActorListItems[Index];
+			if (!ActorListItem.IsValid() || ActorListItem->Actor != (*ActorListRef.ActorList)[Index])
 			{
 				bNeedsRefresh = true;
 				break;
@@ -933,7 +966,7 @@ FReply SCompositeActorPickerTable::OnListDropped(const FGeometry& Geometry, cons
 	if (const TSharedPtr<FActorDragDropGraphEdOp> ActorOperation = DragDropEvent.GetOperationAs<FActorDragDropGraphEdOp>())
 	{
 		Algo::TransformIf(ActorOperation->Actors, DroppedActors,
-			[](const TWeakObjectPtr<AActor>& Actor) { return Actor.IsValid() && !Actor->HasAnyFlags(RF_Transient); },
+			[](const TWeakObjectPtr<AActor>& Actor) { return IsAllowedActor(Actor.Get()); },
 			[](const TWeakObjectPtr<AActor>& Actor) { return Actor.Get(); });
 	}
 	else if (const TSharedPtr<FSceneOutlinerDragDropOp> SceneOperation = DragDropEvent.GetOperationAs<FSceneOutlinerDragDropOp>())
@@ -941,7 +974,7 @@ FReply SCompositeActorPickerTable::OnListDropped(const FGeometry& Geometry, cons
 		if (const TSharedPtr<FFolderDragDropOp> FolderOp = SceneOperation->GetSubOp<FFolderDragDropOp>())
 		{
 			FActorFolders::GetActorsFromFolders(*FolderOp->World.Get(), FolderOp->Folders, DroppedActors);
-			DroppedActors.RemoveAll([](const AActor* Actor) { return Actor->HasAnyFlags(RF_Transient); });
+			DroppedActors.RemoveAll([](AActor* Actor) { return !IsAllowedActor(Actor); });
 		}
 	}
 			

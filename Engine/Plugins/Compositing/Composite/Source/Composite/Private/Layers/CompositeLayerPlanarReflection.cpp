@@ -200,6 +200,23 @@ void UCompositeLayerPlanarReflection::BeginDestroy()
 }
 
 #if WITH_EDITOR
+void UCompositeLayerPlanarReflection::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (!PropertyAboutToChange)
+	{
+		return;
+	}
+
+	const FName PropertyName = PropertyAboutToChange->GetFName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
+	{
+		SpawnableBindings.CachePreEditState(Actors);
+	}
+}
+
 void UCompositeLayerPlanarReflection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -208,7 +225,8 @@ void UCompositeLayerPlanarReflection::PostEditChangeProperty(FPropertyChangedEve
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
 	{
-		SetActors(MoveTemp(Actors));
+		SetActorsInternal(MoveTemp(Actors));
+		SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bCustomRenderPass))
 	{
@@ -228,7 +246,11 @@ void UCompositeLayerPlanarReflection::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	SetActors(MoveTemp(Actors));
+	// Actors and SpawnableBindings.Bindings are both UPROPERTY on this object, so the transaction
+	// system restores them atomically — the parallel-array invariant is preserved without an
+	// explicit SyncOnPropertyChange. SetActorsInternal is re-run to refresh non-transactional
+	// state (scene capture component show-only list) that the transaction does not capture.
+	SetActorsInternal(MoveTemp(Actors));
 
 	SetCustomRenderPass(bCustomRenderPass);
 }
@@ -254,6 +276,8 @@ void UCompositeLayerPlanarReflection::PostTransacted(const FTransactionObjectEve
 
 void UCompositeLayerPlanarReflection::OnEndOfFrameUpdate(UWorld* InWorld)
 {
+	SpawnableBindings.TickResolveStale(Actors, InWorld, GetUniqueID());
+
 	/**
 	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on planar reflections. However,
 	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
@@ -314,6 +338,13 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlanarReflection::GetActors(
 }
 
 void UCompositeLayerPlanarReflection::SetActors(TArray<TSoftObjectPtr<AActor>> InActors)
+{
+	SpawnableBindings.CachePreEditState(Actors);
+	SetActorsInternal(MoveTemp(InActors));
+	SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
+}
+
+void UCompositeLayerPlanarReflection::SetActorsInternal(TArray<TSoftObjectPtr<AActor>> InActors)
 {
 	Actors = MoveTemp(InActors);
 

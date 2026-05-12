@@ -4,6 +4,7 @@
 
 #include "EngineDefines.h"
 #include "CompositeLayerBase.h"
+#include "CompositeSpawnableBinding.h"
 #include "UObject/WeakObjectPtr.h"
 
 #include "CompositeLayerSingleLightShadow.generated.h"
@@ -44,6 +45,7 @@ public:
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
@@ -126,9 +128,16 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "Composite", meta = (AllowPrivateAccess = true))
 	FIntPoint RenderTargetResolution;
 
+	/** Apply actor-change side effects without touching spawnable bindings. */
+	void SetShadowCastingActorsInternal(TArray<TSoftObjectPtr<AActor>> InShadowCasters);
+
 	/** List of shadow casting actors (required). */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetShadowCastingActors, BlueprintSetter = SetShadowCastingActors, Category = "Composite", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> ShadowCastingActors;
+
+	/** Parallel spawnable binding data for the ShadowCastingActors array. */
+	UPROPERTY()
+	FCompositeSpawnableBindings SpawnableBindings;
 
 	/** Cached pointer to the composite-managed shadow map scene capture. */
 	mutable TWeakObjectPtr<UCompositeSceneCapture2DComponent> CachedShadowMapCapture;

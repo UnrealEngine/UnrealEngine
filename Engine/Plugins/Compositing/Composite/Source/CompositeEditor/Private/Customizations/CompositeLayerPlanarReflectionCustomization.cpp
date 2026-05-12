@@ -49,7 +49,7 @@ void FCompositeLayerPlanarReflectionCustomization::CustomizeLayerDetails(IDetail
 		AddPassesGroup(InDetailLayout, LayerCategory, PlanarReflection);
 
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ActorContent", LOCTEXT("ActorListGroupName", "Planar Reflection Content"), false, true);
-		FCompositeActorPickerListRef ActorListRef(PlanarReflection, GET_MEMBER_NAME_CHECKED(UCompositeLayerPlanarReflection, Actors), &PlanarReflection->Actors);
+		FCompositeActorPickerListRef ActorListRef(PlanarReflection, GET_MEMBER_NAME_CHECKED(UCompositeLayerPlanarReflection, Actors), &PlanarReflection->Actors, &PlanarReflection->SpawnableBindings);
 
 		ActorListGroup.AddWidgetRow()
 		.WholeRowContent()

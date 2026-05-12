@@ -49,7 +49,7 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayo
 		AddPassesGroup(InDetailLayout, LayerCategory, SceneCapture);
 
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ActorContent", LOCTEXT("ActorListGroupName", "Scene Capture Content"), false, true);
-		FCompositeActorPickerListRef ActorListRef(SceneCapture, GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors), &SceneCapture->Actors);
+		FCompositeActorPickerListRef ActorListRef(SceneCapture, GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors), &SceneCapture->Actors, &SceneCapture->SpawnableBindings);
 
 		ActorListGroup.AddWidgetRow()
 		.WholeRowContent()

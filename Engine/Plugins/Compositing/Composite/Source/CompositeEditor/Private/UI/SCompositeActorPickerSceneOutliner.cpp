@@ -221,6 +221,10 @@ void SCompositeActorPickerSceneOutliner::Construct(const FArguments& InArgs, con
 		InitOptions.bFocusSearchBoxWhenOpened = true;
 		InitOptions.Filters = InArgs._SceneOutlinerFilters;
 
+		// FActorMode::IsActorDisplayable hides RF_Transient actors by default, which would block
+		// every sequencer spawnable from ever reaching our custom filter. Opt in to seeing them.
+		InitOptions.bShowTransient = true;
+
 		InitOptions.ColumnMap.Add(FCompositeActorPickerSelectedColumn::GetID(), FSceneOutlinerColumnInfo(
 			ESceneOutlinerColumnVisibility::Visible,
 			0,
@@ -273,9 +277,14 @@ void SCompositeActorPickerSceneOutliner::OnActorSelected(AActor* InActor, bool b
 	{
 		return;
 	}
-	
+
+	if (bIsSelected && !SCompositeActorPickerTable::IsAllowedActor(InActor))
+	{
+		return;
+	}
+
 	TStrongObjectPtr<UObject> PinnedListOwner = ActorListRef.ActorListOwner.Pin();
-	
+
 	const bool bIsAdding = bIsSelected && !ActorListRef.ActorList->Contains(InActor);
 	const bool bIsRemoving = !bIsSelected && ActorListRef.ActorList->Contains(InActor);
 
@@ -337,6 +346,11 @@ void SCompositeActorPickerSceneOutliner::OnAllActorsSelected(const TArray<AActor
 	for (AActor* Actor : InActors)
 	{
 		if (!Actor)
+		{
+			continue;
+		}
+
+		if (bIsSelected && !SCompositeActorPickerTable::IsAllowedActor(Actor))
 		{
 			continue;
 		}

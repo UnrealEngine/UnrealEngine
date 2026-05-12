@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CompositePassBase.h"
+#include "CompositeSpawnableBinding.h"
 #include "Tickable.h"
 
 #include "CompositePassMasking.generated.h"
@@ -57,6 +58,7 @@ public:
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditUndo() override;
 #endif
 	//~ End UObject Interface
 
@@ -80,7 +82,7 @@ public:
 
 	/** Get mask actors. */
 	UFUNCTION(BlueprintGetter)
-	UE_API const TArray<TSoftObjectPtr<AActor>>& GetMaskActors() const;
+	UE_API const TArray<TSoftObjectPtr<AActor>> GetMaskActors() const;
 
 	/** Set mask actors. */
 	UFUNCTION(BlueprintSetter)
@@ -121,6 +123,10 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskActors, BlueprintSetter = SetMaskActors, Category = "Composite", meta = (AllowPrivateAccess = true, EditCondition = "MaskingMode == ECompositeMaskingMode::Geometry", EditConditionHides))
 	TArray<TSoftObjectPtr<AActor>> MaskActors;
 
+	/** Parallel spawnable binding data for the MaskActors array. */
+	UPROPERTY()
+	FCompositeSpawnableBindings SpawnableBindings;
+
 	/** Render target resolution for the geometry mask scene capture. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "Composite", meta = (AllowPrivateAccess = true, EditCondition = "MaskingMode == ECompositeMaskingMode::Geometry", EditConditionHides))
 	FIntPoint RenderTargetResolution;
@@ -153,6 +159,9 @@ public:
 	bool bInvert;
 
 private:
+	/** Apply mask-actor-change side effects without touching spawnable bindings. */
+	void SetMaskActorsInternal(TArray<TSoftObjectPtr<AActor>> InMaskActors);
+
 	/** Find or create the scene capture component from the owning composite actor. Configures it as custom render pass on creation. */
 	UCompositeSceneCapture2DComponent* FindOrCreateSceneCaptureComponent() const;
 

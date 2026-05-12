@@ -215,6 +215,11 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 		return;
 	}
 
+	if (SpawnableBindings.TickResolveStale(CompositeMeshes, GetTickableGameObjectWorld(), GetUniqueID()))
+	{
+		UpdateCompositeMeshes();
+	}
+
 	// Update holdout on tick in case composite meshes dynamically recreate their primitives
 	TryRegisterCompositePrimitives(GetPrimitives());
 
@@ -325,6 +330,13 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() 
 
 void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
 {
+	SpawnableBindings.CachePreEditState(CompositeMeshes);
+	SetCompositeMeshesInternal(MoveTemp(InCompositeMeshes));
+	SpawnableBindings.SyncOnPropertyChange(CompositeMeshes, GetWorld());
+}
+
+void UCompositeLayerPlate::SetCompositeMeshesInternal(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
+{
 	// First, we untrack current meshes
 	UE::Composite::Private::HandleRemovedCompositeMeshes(CompositeMeshes, InCompositeMeshes, bControlMeshVisibility);
 
@@ -335,7 +347,7 @@ void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InC
 	{
 		FCompositeMeshPrimitiveReference NewPrimitiveReference;
 		NewPrimitiveReference.CompositeMeshActor = Actor;
-		
+
 		CompositeMeshPrimitives.Add(NewPrimitiveReference);
 	}
 
@@ -423,6 +435,7 @@ void UCompositeLayerPlate::PreEditChange(FProperty* PropertyThatWillChange)
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeMeshes))
 	{
 		PreEditCompositeMeshes = CompositeMeshes;
+		SpawnableBindings.CachePreEditState(CompositeMeshes);
 
 		UnregisterCompositePrimitives(GetPrimitives());
 	}
@@ -489,6 +502,8 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 				}
 			}
 		}
+
+		SpawnableBindings.SyncOnPropertyChange(CompositeMeshes, GetWorld());
 
 		// Note: While relying on tick would yield the same result, we want to capture the holdout state change in transactions.
 		TryRegisterCompositePrimitives(GetPrimitives());

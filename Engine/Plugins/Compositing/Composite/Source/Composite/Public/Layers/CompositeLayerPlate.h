@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CompositeLayerBase.h"
+#include "CompositeSpawnableBinding.h"
 #include "Tickable.h"
 
 #include "CompositeLayerPlate.generated.h"
@@ -158,9 +159,13 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetCompositeMeshes, BlueprintSetter = SetCompositeMeshes, Category = "Composite", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> CompositeMeshes;
 
-	/** A list of actual primitives from the composite mesh actors that will be marked as primitive alpha holdout, and rendered separately with the projected (media) texture  */	
+	/** A list of actual primitives from the composite mesh actors that will be marked as primitive alpha holdout, and rendered separately with the projected (media) texture  */
 	UPROPERTY()
 	TArray<FCompositeMeshPrimitiveReference> CompositeMeshPrimitives;
+
+	/** Parallel spawnable binding data for the CompositeMeshes array. */
+	UPROPERTY()
+	FCompositeSpawnableBindings SpawnableBindings;
 
 public:
 	/** Media texture for compositing layer. */
@@ -235,6 +240,9 @@ private:
 
 	/** Append effective primitives for InActor to OutPrimitiveComponents (included, or all valid as fallback). */
 	void AppendPrimitivesForActor(const TSoftObjectPtr<AActor>& InActor, TArray<UPrimitiveComponent*>& OutPrimitiveComponents) const;
+
+	/** Apply composite-mesh-change side effects without touching spawnable bindings. */
+	void SetCompositeMeshesInternal(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes);
 
 	/** Condtionally register composite mesh primitives: active holdout and add to the scene view extension custom render pass. */
 	void TryRegisterCompositePrimitives(const TArray<UPrimitiveComponent*>& InPrimitives, const UWorld* SourceWorld = nullptr) const;
