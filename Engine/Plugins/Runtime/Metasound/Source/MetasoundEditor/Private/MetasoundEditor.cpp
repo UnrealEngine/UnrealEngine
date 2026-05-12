@@ -4126,7 +4126,13 @@ namespace Metasound
 
 		void FEditor::RenameSelectedNode()
 		{
-			const FGraphPanelSelectionSet& SelectedNodes = MetasoundGraphEditor->GetSelectedNodes();
+			if (!GraphMembersMenu.IsValid())
+			{
+				return;
+			}
+
+			const FGraphPanelSelectionSet SelectedNodes = MetasoundGraphEditor->GetSelectedNodes();
+			const UMetasoundEditorGraphMember* ToRename = nullptr;
 			for (FGraphPanelSelectionSet::TConstIterator SelectedIter(SelectedNodes); SelectedIter; ++SelectedIter)
 			{
 				// Node is directly renameable (comment nodes)
@@ -4147,22 +4153,25 @@ namespace Metasound
 					}
 				}
 
-				// Renameable member nodes (inputs/outputs/variables)
-				if (GraphMembersMenu.IsValid())
+				// Break if renameable member node found (inputs/outputs/variables)
+				if (UMetasoundEditorGraphMemberNode* MemberNode = Cast<UMetasoundEditorGraphMemberNode>(*SelectedIter))
 				{
-					if (UMetasoundEditorGraphMemberNode* MemberNode = Cast<UMetasoundEditorGraphMemberNode>(*SelectedIter))
+					if (const UMetasoundEditorGraphMember* Member = MemberNode->GetMember())
 					{
-						if (const UMetasoundEditorGraphMember* Member = MemberNode->GetMember())
+						if (Member->CanRename())
 						{
-							if (Member->CanRename())
-							{
-								GraphMembersMenu->SelectItemByName(Member->GetMemberName(), ESelectInfo::Direct, static_cast<int32>(Member->GetSectionID()));
-								GraphMembersMenu->RefreshAllActions(/*bPreserveExpansion=*/ true, /*bHandleOnSelectionEvent=*/ true);
-								GraphMembersMenu->OnRequestRenameOnActionNode();
-							}
+							ToRename = Member;
+							break;
 						}
 					}
 				}
+			}
+
+			if (ToRename)
+			{
+				GraphMembersMenu->SelectItemByName(ToRename->GetMemberName(), ESelectInfo::Direct, static_cast<int32>(ToRename->GetSectionID()));
+				GraphMembersMenu->RefreshAllActions(/*bPreserveExpansion=*/ true, /*bHandleOnSelectionEvent=*/ true);
+				GraphMembersMenu->OnRequestRenameOnActionNode();
 			}
 		}
 
