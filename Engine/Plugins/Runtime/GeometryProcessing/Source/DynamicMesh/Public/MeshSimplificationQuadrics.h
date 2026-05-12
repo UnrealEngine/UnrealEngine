@@ -131,14 +131,14 @@ protected:
 		
 		void AccumulateQuadricData(const FAttrWedgeQuadricData& FaceQuadricData)
 		{
+			ensure(FaceQuadricData.TotalAreaTerm >= 0.);
+
 			G[0] += FaceQuadricData.G[0];
 			G[1] += FaceQuadricData.G[1];
 			G[2] += FaceQuadricData.G[2];
 			D    += FaceQuadricData.D;
 			TotalAreaTerm += FaceQuadricData.TotalAreaTerm;
 			AttrWeight = FaceQuadricData.AttrWeight;
-
-			ensure(TotalAreaTerm >= -UE_DOUBLE_KINDA_SMALL_NUMBER);
 		}
 
 		void RemoveQuadricData(const FAttrWedgeQuadricData& FaceQuadricData)
@@ -150,7 +150,6 @@ protected:
 			TotalAreaTerm -= FaceQuadricData.TotalAreaTerm;
 			AttrWeight = FaceQuadricData.AttrWeight;
 
-			ensure(TotalAreaTerm >= -UE_DOUBLE_KINDA_SMALL_NUMBER);
 			TotalAreaTerm = FMath::Max(0., TotalAreaTerm);
 		}
 
@@ -158,7 +157,7 @@ protected:
 		{
 			const RealType AreaTerm = FaceQuadric.TotalAreaTerm;
 
-			ensure(AreaTerm >= -UE_DOUBLE_KINDA_SMALL_NUMBER);
+			ensure(AreaTerm >= 0.);
 
 			for (int i=0; i<3; ++i)
 			{
@@ -262,8 +261,6 @@ public:
 			AttrWedgeQuadricData.G[1] *= AttrWeight * AttributeScaling;
 			AttrWedgeQuadricData.G[2] *= AttrWeight * AttributeScaling;
 			AttrWedgeQuadricData.D    *= AttrWeight * AttributeScaling;
-
-			AttrWedgeQuadricData.AttrWeight = AttrWeight;
 
 			AttrWedgeQuadricData.AccumulateToPositionQuadric(Quadric);
 
