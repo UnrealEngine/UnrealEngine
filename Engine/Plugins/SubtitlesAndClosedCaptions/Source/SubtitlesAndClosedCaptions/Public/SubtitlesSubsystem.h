@@ -45,6 +45,7 @@ public:
 	USubtitlesSubsystem() = default;
 
 	// FSubtitlesAndClosedCaptionsDelegates
+	// For thread safety, Queueing and Stopping subtitles will be marshaled onto the Game Thread. Their corresponding API calls will immediately return and be run asynchronously.
 
 	// Adds a subtitle to the queue: Params contains the subtitle asset and an optional duration. The highest-priority subtitle in the queue will be displayed.
 	// If Timing is ExternallyTimed, the queued subtitle will remain in the queue until manually removed.

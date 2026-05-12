@@ -134,6 +134,11 @@ void USubtitlesSubsystem::QueueSubtitleFromSoundWaveName(const FName& SoundName,
 
 void USubtitlesSubsystem::AddActiveSubtitle(const FSubtitleAssetData& Subtitle, float Duration, const float StartOffset, const ESubtitleTiming Timing)
 {
+	if (!ensureMsgf(IsInGameThread(), TEXT("AddActiveSubtitle must be run on the GameThread. This should be done automatically through public functions like QueueSubtitle.")))
+	{
+		return;
+	}
+
 	// If the subtitle is already active then update its duration (by removing it then and then re-adding it)
 	const FActiveSubtitleAssetData* FoundActiveSubtitle = ActiveSubtitles.FindByPredicate(
 		[&Subtitle](const FActiveSubtitleAssetData& ActiveSubtitle) { return ActiveSubtitle.Subtitle == Subtitle; });
@@ -277,6 +282,8 @@ void USubtitlesSubsystem::AddAndDisplaySubtitle(FActiveSubtitleAssetData& NewAct
 
 bool USubtitlesSubsystem::IsSubtitleActive(FSubtitleAssetData Data) const
 {
+	// While other functions like StopSubtitle marshal the call onto the game thread, ::IsSubtitleActive can be called frequently via its delegate (eg, FMovieSceneSubtitlesSystemRunner::Evaluate), 
+	// so marshaling each of these calls to the game thread if it's not there already is a perf hazard.
 	if (!ensureMsgf(IsInGameThread(), TEXT("IsSubtitleActive must currently be run on the GameThread - ActiveSubtitles vector is not locked")))
 	{
 		return false;
@@ -290,11 +297,44 @@ bool USubtitlesSubsystem::IsSubtitleActive(FSubtitleAssetData Data) const
 
 void USubtitlesSubsystem::StopSubtitle(FSubtitleAssetData Data)
 {
-	RemoveActiveSubtitle(Data);
+	// While RemoveActiveSubtitle is called from some private functions,
+	// StopSubtitle is the publicly-accessible entry point for it, and thus does an IsInGameThread check first.
+	if (IsInGameThread())
+	{
+		RemoveActiveSubtitle(Data);
+	}
+	else
+	{
+		ExecuteOnGameThread(
+			TEXT("USubtitlesSubsystem::StopSubtitle"),
+			[WeakThis = TWeakObjectPtr<USubtitlesSubsystem>(this), Data]()
+			{
+				if (TStrongObjectPtr<USubtitlesSubsystem> ThisPin = WeakThis.Pin())
+				{
+					ThisPin->RemoveActiveSubtitle(Data);
+				}
+			}
+		);
+	}
 }
 
 void USubtitlesSubsystem::StopAllSubtitles()
 {
+	if (!IsInGameThread())
+	{
+		ExecuteOnGameThread(
+			TEXT("USubtitlesSubsystem::StopAllSubtitles"),
+			[WeakThis = TWeakObjectPtr<USubtitlesSubsystem>(this)]()
+			{
+				if (TStrongObjectPtr<USubtitlesSubsystem> ThisPin = WeakThis.Pin())
+				{
+					ThisPin->StopAllSubtitles();
+				}
+			}
+		);
+		return;
+	}
+
 	// Clean up queued subtitles.
 	FTimerManager& TimerManager = GetWorldRef().GetTimerManager();
 	for (FActiveSubtitleAssetData& ActiveSubtitle : ActiveSubtitles)
@@ -331,6 +371,21 @@ void USubtitlesSubsystem::StopAllSubtitles()
 
 void USubtitlesSubsystem::ReplaceWidget(const TSoftClassPtr<USubtitleWidget>& NewWidgetAsset)
 {
+	if (!IsInGameThread())
+	{
+		ExecuteOnGameThread(
+			TEXT("USubtitlesSubsystem::ReplaceWidget"),
+			[WeakThis = TWeakObjectPtr<USubtitlesSubsystem>(this), NewWidgetAsset]()
+			{
+				if (TStrongObjectPtr<USubtitlesSubsystem> ThisPin = WeakThis.Pin())
+				{
+					ThisPin->ReplaceWidget(NewWidgetAsset);
+				}
+			}
+		);
+		return;
+	}
+
 	if (!ActiveSubtitles.IsEmpty() || !DelayedSubtitles.IsEmpty())
 	{
 		UE_LOGFMT(LogSubtitlesAndClosedCaptions, Error, "Can't replace the subtitle widget: there are still subtitles queued or displaying. Use StopAllSubtitles() first.");
@@ -345,6 +400,11 @@ void USubtitlesSubsystem::ReplaceWidget(const TSoftClassPtr<USubtitleWidget>& Ne
 
 void USubtitlesSubsystem::RemoveActiveSubtitle(const FSubtitleAssetData& Subtitle)
 {
+	if (!ensureMsgf(IsInGameThread(), TEXT("RemoveActiveSubtitle must be run on the GameThread - ActiveSubtitles vector is not locked")))
+	{
+		return;
+	}
+
 	bool bSuccessfullyRemoved = false;
 
 	FTimerManager& TimerManager = GetWorldRef().GetTimerManager();
