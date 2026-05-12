@@ -612,6 +612,20 @@ private:
 
 	FRIEND_ENUM_CLASS_FLAGS(FStructuredLogMacroDescriptor::EFlags);
 
+	class FDeclareErrorDescriptor final : public FMacroDescriptor
+	{
+	public:
+		FDeclareErrorDescriptor(const TCHAR* InMacroName, const TCHAR* InKeyParameterName, int32 InMinArguments, int32 InNamespaceIndex, int32 InKeyIndex, int32 InTextIndex);
+
+		virtual void TryParse(const FString& Text, FSourceFileParseContext& Context) const override;
+	protected:
+		const FString KeyParameterName;
+		// Indices of each localized text component in macro argument list
+		int32 NamespaceIndex = -1;
+		int32 KeyIndex = -1;
+		int32 TextIndex = -1;
+	};
+
 	class FIniNamespaceDescriptor : public FPreProcessorDescriptor
 	{
 	public:

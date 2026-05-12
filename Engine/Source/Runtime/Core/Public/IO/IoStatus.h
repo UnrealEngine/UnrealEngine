@@ -14,6 +14,7 @@ template <typename CharType> class TStringBuilderBase;
 
 /**
  * I/O error code.
+ * **IMPORTANT** This enum must be kept in sync with error declarations in IoStatusError.h
  */
 enum class EIoErrorCode
 {

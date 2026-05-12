@@ -511,7 +511,7 @@ namespace UE::StreamableManager::Private
 			UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
 			if (!IoStore)
 			{
-				CompleteLoad(OwningHandle, UE::UnifiedError::StreamableManager::IoStoreNotFound::MakeError());
+				CompleteLoad(OwningHandle, ::StreamableManager::IoStoreNotFound());
 				OwningHandle->DownloadContext = nullptr; // Destroy self
 				return;
 			}
@@ -571,7 +571,7 @@ namespace UE::StreamableManager::Private
 
 			if (!OnDemandInstallResult.IsOk())
 			{
-				if (OwningHandle->WasCanceled() && UE::UnifiedError::IsCancellationError(OnDemandInstallResult.Error.GetValue()))
+				if (OwningHandle->WasCanceled() && UE::Core::IsCancellationError(OnDemandInstallResult.Error.GetValue()))
 				{
 					CompleteLoad(OwningHandle);
 				}
@@ -1321,7 +1321,7 @@ void FStreamableHandle::SetError(const UE::UnifiedError::FError& InError)
 	{
 		Error = InError;
 		// add some additional context for this specific request 
-		UE::UnifiedError::StreamableManager::FStreamableManagerRequestContext RequestContext = { DebugName, RequestedAssets, DownloadCachePin.IsValid() };
+		::StreamableManager::FRequestContext RequestContext = { DebugName, RequestedAssets, DownloadCachePin.IsValid() };
 		Error->PushErrorContext(MoveTemp(RequestContext), UE::UnifiedError::EDetailFilter::Default);
 
 		SetErrorOnParents(Error.GetValue());
@@ -1353,11 +1353,8 @@ void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPack
 
 		if (Result != EAsyncLoadingResult::Succeeded)
 		{
-			MaybeError = UE::UnifiedError::StreamableManager::GetStreamableError(Result);
-			/*TRefCountPtr<UE::UnifiedError::IErrorDetails> ErrorDetails(new UE::UnifiedError::StreamableManager::FStreamableManagerErrorDetails(TargetName.ToString()));
-			MaybeError->PushErrorDetails(ErrorDetails);*/
-
-			UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext MoreContext = {PackageName.ToString(), TargetName.ToString()};
+			MaybeError = ::StreamableManager::GetStreamableError(Result);
+			::StreamableManager::FAdditionalContext MoreContext = {PackageName.ToString(), TargetName.ToString()};
 			MaybeError->PushErrorContext(MoveTemp(MoreContext), UE::UnifiedError::EDetailFilter::Default);
 
 			SetError(*MaybeError);
@@ -1801,16 +1798,16 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 			switch(FMath::Rand() / (RAND_MAX / 4))
 			{
 			case 0:
-				Error = UE::UnifiedError::StreamableManager::PackageLoadFailed::MakeError();
+				Error = ::StreamableManager::PackageLoadFailed();
 				break;
 			case 1:
-				Error = UE::UnifiedError::StreamableManager::PackageLoadCanceled::MakeError();
+				Error = ::StreamableManager::PackageLoadCanceled();
 				break;
 			case 2:
-				Error = UE::UnifiedError::StreamableManager::DownloadError::MakeError();
+				Error = ::StreamableManager::DownloadError();
 				break;
 			default:
-				Error = UE::UnifiedError::StreamableManager::PackageNameInvalid::MakeError();
+				Error = ::StreamableManager::PackageNameInvalid();
 				break;
 			}
 
@@ -1851,7 +1848,7 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 				Existing->bLoadFailed = true;
 				UE_LOGF(LogStreamableManager, Log, "Failed attempt to load %ls", *TargetName.ToString());
 
-				Handle->SetError(UE::UnifiedError::StreamableManager::PackageLoadFailed::MakeError(*TargetName.ToString()));
+				Handle->SetError(::StreamableManager::PackageLoadFailed(*TargetName.ToString()));
 			}
 			Existing->bAsyncLoadRequestOutstanding = false;
 		}
@@ -1872,7 +1869,7 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 				Existing->bLoadFailed = true;
 				Existing->bAsyncLoadRequestOutstanding = false;
 
-				Handle->SetError(UE::UnifiedError::StreamableManager::PackageNameInvalid::MakeError(Package));
+				Handle->SetError(::StreamableManager::PackageNameInvalid(Package));
 			}
 			else
 			{
@@ -2143,7 +2140,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray
 
 		if (bBadPackageState || bLoadNotComplete)
 		{
-			Request->SetError(UE::UnifiedError::StreamableManager::SyncLoadIncomplete::MakeError(Request->DebugName));
+			Request->SetError(::StreamableManager::SyncLoadIncomplete(Request->DebugName));
 		}
 	}
 
@@ -2391,7 +2388,7 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 		{
 			for (const TSharedRef<FStreamableHandle>& Handle : Existing->LoadingHandles)
 			{
-				Handle->SetError(UE::UnifiedError::StreamableManager::PackageLoadFailed::MakeError(TargetName.ToString()));
+				Handle->SetError(::StreamableManager::PackageLoadFailed(TargetName.ToString()));
 			}
 		}
 

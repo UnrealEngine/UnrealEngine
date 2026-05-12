@@ -2,17 +2,17 @@
 
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 
-UE_DEFINE_ERROR_MODULE(Core);
-UE_DEFINE_ERROR(ArgumentError, Core);
-UE_DEFINE_ERROR(CancellationError, Core);
+UE_DEFINE_ERROR_MODULE(UE::Core);
+UE_DEFINE_ERROR(UE::Core, ArgumentError);
+UE_DEFINE_ERROR(UE::Core, CancellationError);
 
-namespace UE::UnifiedError
+namespace UE::Core
 {
 
-bool IsCancellationError(const FError& Error)
+bool IsCancellationError(const UE::UnifiedError::FError& Error)
 {
-	return Core::CancellationError::OfType(Error);
+	return Error == UE::Core::CancellationError;
 }
 
-} // namespace UE::UnifiedError
+} // namespace UE::Core
 

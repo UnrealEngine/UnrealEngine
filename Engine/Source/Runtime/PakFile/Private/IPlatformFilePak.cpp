@@ -6611,7 +6611,7 @@ bool UE::PakFile::Private::FHandleMountPaksExDelegate::HandleDelegate(
 		else
 		{
 			// Experimental error handling
-			UE::UnifiedError::FError Error = UE::UnifiedError::IoStore::ConvertError(IoMountStatus);
+			UE::UnifiedError::FError Error = UE::IoStore::ConvertError(IoMountStatus);
 			Args.Result = MakeError(MoveTemp(Error));
 		}
 	}

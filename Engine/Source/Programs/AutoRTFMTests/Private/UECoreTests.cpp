@@ -2142,7 +2142,7 @@ TEST_CASE("UECore.UnifiedError")
 	{
 		AutoRTFM::Testing::Commit([&]
 		{
-			UE::UnifiedError::FError Err = UE::UnifiedError::Core::CancellationError::MakeError();
+			UE::UnifiedError::FError Err = UE::Core::CancellationError();
 			FText Text = Err.GetErrorMessage(/*bIncludeContext*/ false);
 		});
 	}
@@ -2150,7 +2150,7 @@ TEST_CASE("UECore.UnifiedError")
 	{
 		AutoRTFM::Testing::Abort([&]
 		{
-			UE::UnifiedError::FError Err = UE::UnifiedError::Core::CancellationError::MakeError();
+			UE::UnifiedError::FError Err = UE::Core::CancellationError();
 			FText Text = Err.GetErrorMessage(/*bIncludeContext*/ false);
 			AutoRTFM::AbortTransaction();
 		});
