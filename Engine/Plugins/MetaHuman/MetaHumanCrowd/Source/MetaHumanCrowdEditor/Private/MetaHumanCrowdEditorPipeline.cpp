@@ -12,6 +12,9 @@
 #include "Item/MetaHumanCrowdGroomPipeline.h"
 #include "Item/MetaHumanCrowdOutfitEditorPipeline.h"
 #include "Item/MetaHumanCrowdOutfitPipeline.h"
+#include "Item/MetaHumanCrowdSkeletalClothingEditorPipeline.h"
+#include "Item/MetaHumanCrowdSkeletalClothingPipeline.h"
+#include "Item/MetaHumanSkeletalMeshPipeline.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCollection.h"
@@ -88,13 +91,13 @@ static UAnimSequenceTransformProviderData* CreatePerMeshTransformProvider(
 	return PerMeshProvider;
 }
 
-static const UMetaHumanItemPipeline* GetDefaultItemPipelineForSlot(FMetaHumanCrowdEditorPipelineLocals& Locals, FName RealSlotName, TSubclassOf<UMetaHumanItemPipeline> ExpectedClass)
+static const UMetaHumanItemPipeline* GetOrCreateDefaultItemPipeline(FMetaHumanCrowdEditorPipelineLocals& Locals, TSubclassOf<UMetaHumanItemPipeline> ExpectedClass)
 {
-	// Store default pipelines on Locals to prevent them from being GCed during the build
-	TObjectPtr<const UMetaHumanItemPipeline>& DefaultPipeline = Locals.SlotNameToDefaultPipeline.FindOrAdd(RealSlotName);
+	// Store default pipelines on Locals to prevent them from being GCed during the build.
+	const FName CacheKey = ExpectedClass ? ExpectedClass->GetFName() : NAME_None;
+	TObjectPtr<const UMetaHumanItemPipeline>& DefaultPipeline = Locals.DefaultPipelinesByClass.FindOrAdd(CacheKey);
 	if (DefaultPipeline)
 	{
-		// Expect exact class match, as this shouldn't be called for the same slot with a different expected class
 		check(DefaultPipeline->GetClass() == ExpectedClass);
 
 		return DefaultPipeline;
@@ -161,21 +164,25 @@ UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanCrowdPipeline::OutfitsSlotName);
 		Slot.BuildInputStruct = FMetaHumanCrowdOutfitBuildInput::StaticStruct();
 		Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
+		Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
 	}
 
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanCrowdPipeline::TopGarmentSlotName);
 		Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
+		Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
 	}
 
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanCrowdPipeline::BottomGarmentSlotName);
 		Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
+		Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
 	}
 
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanCrowdPipeline::ShoesSlotName);
 		Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
+		Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
 	}
 
 	{
@@ -263,8 +270,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 		if (!ItemPipeline)
 		{
-			ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetDefaultItemPipelineForSlot(
-				Locals, UMetaHumanCrowdPipeline::HeadSlotName, UMetaHumanCrowdCharacterPipeline::StaticClass());
+			ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetOrCreateDefaultItemPipeline(
+				Locals, UMetaHumanCrowdCharacterPipeline::StaticClass());
 		}
 
 		const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
@@ -357,8 +364,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 		if (!ItemPipeline)
 		{
-			ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetDefaultItemPipelineForSlot(
-				Locals, UMetaHumanCrowdPipeline::BodySlotName, UMetaHumanCrowdCharacterPipeline::StaticClass());
+			ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetOrCreateDefaultItemPipeline(
+				Locals, UMetaHumanCrowdCharacterPipeline::StaticClass());
 		}
 
 		const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
@@ -439,8 +446,13 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		{
 			if (!ItemPipeline)
 			{
-				ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetDefaultItemPipelineForSlot(
-					Locals, *RealSlotName, UMetaHumanCrowdOutfitPipeline::StaticClass());
+				const TSubclassOf<UMetaHumanItemPipeline> DefaultPipelineClass =
+					Cast<USkeletalMesh>(PrincipalAsset)
+						? TSubclassOf<UMetaHumanItemPipeline>(UMetaHumanCrowdSkeletalClothingPipeline::StaticClass())
+						: TSubclassOf<UMetaHumanItemPipeline>(UMetaHumanCrowdOutfitPipeline::StaticClass());
+
+				ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetOrCreateDefaultItemPipeline(
+					Locals, DefaultPipelineClass);
 			}
 
 			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
@@ -493,8 +505,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		{
 			if (!ItemPipeline)
 			{
-				ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetDefaultItemPipelineForSlot(
-					Locals, *RealSlotName, UMetaHumanCrowdGroomPipeline::StaticClass());
+				ItemPipeline = UE::MetaHuman::CrowdEditorPipelinePrivate::GetOrCreateDefaultItemPipeline(
+					Locals, UMetaHumanCrowdGroomPipeline::StaticClass());
 			}
 
 			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
@@ -1707,7 +1719,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 EMetaHumanWardrobeItemCompatibility UMetaHumanCrowdEditorPipeline::TestWardrobeItemCompatibilityWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const
 {
-	// Support the standard groom and outfit pipelines via the import path
+	// Support the standard groom and clothing pipelines via the import path
 
 	const UMetaHumanItemPipeline* ItemPipeline = WardrobeItem->GetPipeline();
 	if (ItemPipeline)
@@ -1721,6 +1733,12 @@ EMetaHumanWardrobeItemCompatibility UMetaHumanCrowdEditorPipeline::TestWardrobeI
 		}
 
 		if (ItemPipeline->IsA<UMetaHumanOutfitPipeline>()
+			&& UE::MetaHuman::CrowdEditorPipelinePrivate::IsOutfitSlot(Spec, SlotName))
+		{
+			return EMetaHumanWardrobeItemCompatibility::Import;
+		}
+
+		if (ItemPipeline->IsA<UMetaHumanSkeletalMeshPipeline>()
 			&& UE::MetaHuman::CrowdEditorPipelinePrivate::IsOutfitSlot(Spec, SlotName))
 		{
 			return EMetaHumanWardrobeItemCompatibility::Import;
@@ -1761,6 +1779,14 @@ bool UMetaHumanCrowdEditorPipeline::TryCreateItemForImport(
 		UMetaHumanCrowdOutfitPipeline* NewPipeline = NewObject<UMetaHumanCrowdOutfitPipeline>(NewWardrobeItem);
 		NewPipeline->SetDefaultEditorPipeline();
 		NewPipeline->SourceOutfitItem = SourceWardrobeItem;
+		NewWardrobeItem->SetPipeline(NewPipeline);
+	}
+	else if (SourcePipeline->IsA<UMetaHumanSkeletalMeshPipeline>()
+		&& UE::MetaHuman::CrowdEditorPipelinePrivate::IsOutfitSlot(Spec, SlotName))
+	{
+		UMetaHumanCrowdSkeletalClothingPipeline* NewPipeline = NewObject<UMetaHumanCrowdSkeletalClothingPipeline>(NewWardrobeItem);
+		NewPipeline->SetDefaultEditorPipeline();
+		NewPipeline->SourceSkeletalClothingItem = SourceWardrobeItem;
 		NewWardrobeItem->SetPipeline(NewPipeline);
 	}
 	else
