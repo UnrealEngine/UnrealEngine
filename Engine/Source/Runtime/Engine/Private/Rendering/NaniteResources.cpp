@@ -2722,6 +2722,12 @@ FPrimitiveViewRelevance	FSkinnedSceneProxy::GetViewRelevance(const FSceneView* V
 	// Should always be covered by constructor of Nanite scene proxy.
 	Result.bRenderInMainPass = true;
 
+#if WITH_EDITOR
+	// Needed for selection outlines
+	Result.bEditorVisualizeLevelInstanceRelevance = IsEditingLevelInstanceChild();
+	Result.bEditorStaticSelectionRelevance = (WantsEditorEffects() || IsSelected() || IsHovered());
+#endif
+
 	const auto& EngineShowFlags = View->Family->EngineShowFlags;
 
 	const auto IsDynamic = [&]
