@@ -767,6 +767,21 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 			USkeletalMesh* SkeletalMesh = nullptr;
 			if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::CreatedSkeleton)
 			{
+				if (!InExportSettings->SourceSkeletalMesh && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+				{
+					IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+
+					for (const FFrameAnimationData& FrameAnimationData : InPerformance->AnimationData)
+					{
+						if (!FrameAnimationData.RawBodyAnimationSMPLXShape.IsEmpty())
+						{
+							InExportSettings->SourceSkeletalMesh = BodyTracker.MakeMHSkeletalMesh(GetTransientPackage(), FrameAnimationData.RawBodyAnimationSMPLXShape);
+							break;
+						}
+					}
+
+				}
+
 				if (!InExportSettings->SourceSkeletalMesh)
 				{
 					UE_LOGF(LogMetaHumanPerformance, Error,
@@ -780,6 +795,20 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 			}
 			else if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::Raw)
 			{
+				if (!InExportSettings->SMPLSourceSkeletalMesh && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+				{
+					IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+
+					for (const FFrameAnimationData& FrameAnimationData : InPerformance->AnimationData)
+					{
+						if (!FrameAnimationData.RawBodyAnimationSMPLXShape.IsEmpty())
+						{
+							InExportSettings->SMPLSourceSkeletalMesh = BodyTracker.MakeSMPLSkeletalMesh(GetTransientPackage(), FrameAnimationData.RawBodyAnimationSMPLXShape);
+							break;
+						}
+					}
+				}
+
 				if (!InExportSettings->SMPLSourceSkeletalMesh)
 				{
 					UE_LOGF(LogMetaHumanPerformance, Error,

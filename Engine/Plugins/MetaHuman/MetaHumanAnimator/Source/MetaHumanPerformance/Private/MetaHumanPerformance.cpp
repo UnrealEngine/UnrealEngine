@@ -1983,7 +1983,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PipelineRunParameters.SetOnFrameComplete(OnFrameComplete);
 	PipelineRunParameters.SetOnProcessComplete(OnProcessComplete);
 	PipelineRunParameters.SetGpuToUse(UE::MetaHuman::Pipeline::FPipeline::PickPhysicalDevice());
-	PipelineRunParameters.SetMode(bBlockingProcessing ? UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes : UE::MetaHuman::Pipeline::EPipelineMode::PushAsyncNodes);
+
+	UE::MetaHuman::Pipeline::EPipelineMode Mode;
+	if (bBlockingProcessing)
+	{
+		if (bBodyTracking)
+		{
+			// Body tracking needs to create assets on the game thread. A simple way to achieve that when blocking
+			// (and the game thread is not ticking) is to run the nodes themselves in the game thread rather than
+			// in independent threads. In general this will have a performance impact but for body processing its
+			// minimal since the pipeline does not have many nodes running in parallel.
+			Mode = UE::MetaHuman::Pipeline::EPipelineMode::PushSync;
+		}
+		else
+		{
+			Mode = UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes;
+		}
+	}
+	else
+	{
+		Mode = UE::MetaHuman::Pipeline::EPipelineMode::PushAsyncNodes;
+	}
+	PipelineRunParameters.SetMode(Mode);
+
 	//	PipelineRunParameters.SetVerbosity(ELogVerbosity::VeryVerbose); // uncomment for full logging
 
 	Pipeline.Run(PipelineRunParameters);
