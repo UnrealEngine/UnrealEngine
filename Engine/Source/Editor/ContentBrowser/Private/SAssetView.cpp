@@ -4550,10 +4550,14 @@ void SAssetView::PopulateSortingButtonMenu(UToolMenu* InToolMenu)
 		static const TOptional<const EColumnSortPriority::Type> UnsetSortPriority;
 		static const TOptional<const EColumnSortMode::Type> UnsetSortMode;
 
-		static const FName SortableColumnIds[] = { FAssetViewSortManager::NameColumnId, FAssetViewSortManager::DiskSizeColumnId };
-		for (const FName SortableColumnId : SortableColumnIds)
+		static const TPair<FName, FText> SortableColumnIds[] =
 		{
-			const TOptional<const FName> ColumnId = SortableColumnId;
+			{ FAssetViewSortManager::NameColumnId, LOCTEXT("SortByOptionLabel_Name", "Name") }, { FAssetViewSortManager::DiskSizeColumnId, LOCTEXT("SortByOptionLabel_Size", "Size") }
+		};
+
+		for (const TPair<FName, FText>& SortableColumnId : SortableColumnIds)
+		{
+			const TOptional<const FName> ColumnId = SortableColumnId.Key;
 
 			FToolUIAction SortByAction;
 			SortByAction.ExecuteAction =
@@ -4581,13 +4585,12 @@ void SAssetView::PopulateSortingButtonMenu(UToolMenu* InToolMenu)
 
 						return ECheckBoxState::Unchecked;
 					},
-					SortableColumnId);
+					*ColumnId);
 
-			// @todo: should this be localized?
-			FText SortableColumnLabel = FText::FromName(SortableColumnId);
+			const FText& SortableColumnLabel = SortableColumnId.Value;
 
 			SortBySection.AddMenuEntry(
-				SortableColumnId,
+				*ColumnId,
 				SortableColumnLabel,
 				FText::Format(LOCTEXT("SortByOptionToolTip", "Sorts the items by {0}"), SortableColumnLabel),
 				FSlateIcon(),
