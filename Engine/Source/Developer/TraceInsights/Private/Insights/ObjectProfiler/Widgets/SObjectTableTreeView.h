@@ -120,7 +120,7 @@ public:
 
 	bool HasTotalEstimatedMemory() const { return bHasTotalEstimatedMemory; }
 
-	void PostApplyAssetsViewPreset();
+	void PostApplyAssetsViewPreset(bool bUpdateTree = true);
 
 protected:
 	virtual void InternalCreateGroupings() override;
@@ -202,8 +202,6 @@ private:
 	bool bIsHierarchyBreadcrumbTrailVisible = false;
 
 	bool bHasTotalEstimatedMemory = false;
-
-	bool bShouldUpdateCurrentViewPreset = false;
 
 	//////////////////////////////////////////////////
 

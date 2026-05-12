@@ -994,8 +994,10 @@ void SObjectTableTreeView::InitAvailableViewPresets()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SObjectTableTreeView::PostApplyAssetsViewPreset()
+void SObjectTableTreeView::PostApplyAssetsViewPreset(bool bUpdateTree)
 {
+	// Do not trigger any potentially async operations directly from this function unless bUpdateTree is true
+
 	if (bHasTotalEstimatedMemory)
 	{
 		bHideObjectsWithZeroEstimatedMemory = false;
@@ -1013,7 +1015,10 @@ void SObjectTableTreeView::PostApplyAssetsViewPreset()
 		HideColumn(FObjectTableColumns::ImpactColumnId);
 		ShowColumn(FObjectTableColumns::TotalEstimatedSizeColumnId);
 		ShowColumn(FObjectTableColumns::TotalImpactColumnId);
-		SetSortModeForColumn(FObjectTableColumns::TotalEstimatedSizeColumnId, EColumnSortMode::Descending);
+
+		ColumnBeingSorted = FObjectTableColumns::TotalEstimatedSizeColumnId;
+		ColumnSortMode = EColumnSortMode::Descending;
+		UpdateCurrentSortingByColumn();
 	}
 	else
 	{
@@ -1032,7 +1037,15 @@ void SObjectTableTreeView::PostApplyAssetsViewPreset()
 		ShowColumn(FObjectTableColumns::ImpactColumnId);
 		HideColumn(FObjectTableColumns::TotalEstimatedSizeColumnId);
 		HideColumn(FObjectTableColumns::TotalImpactColumnId);
-		SetSortModeForColumn(FObjectTableColumns::EstimatedSizeColumnId, EColumnSortMode::Descending);
+
+		ColumnBeingSorted = FObjectTableColumns::EstimatedSizeColumnId;
+		ColumnSortMode = EColumnSortMode::Descending;
+		UpdateCurrentSortingByColumn();
+	}
+
+	if (bUpdateTree)
+	{
+		UpdateTree();
 	}
 }
 
@@ -1051,18 +1064,6 @@ void SObjectTableTreeView::Reset()
 void SObjectTableTreeView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	STableTreeView::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-
-	if (bShouldUpdateCurrentViewPreset)
-	{
-		bShouldUpdateCurrentViewPreset = false;
-
-		TSharedPtr<ITableTreeViewPreset> Preset = GetSelectedViewPreset();
-		if (Preset.IsValid() &&
-			(Preset->GetName().ToString().Compare(FString("Assets")) == 0))
-		{
-			PostApplyAssetsViewPreset();
-		}
-	}
 
 	// We need to check if the list of UObject snapshots has changed.
 	// But, ensure we do not check too often.
@@ -1305,8 +1306,12 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 	if (bListHasChanged)
 	{
-		// If needed, update filters and visible columns on the next Tick().
-		bShouldUpdateCurrentViewPreset = true;
+		TSharedPtr<ITableTreeViewPreset> Preset = GetSelectedViewPreset();
+		if (Preset.IsValid() &&
+			(Preset->GetName().ToString().Compare(FString("Assets")) == 0))
+		{
+			PostApplyAssetsViewPreset(false);
+		}
 
 		// Save selection.
 		TArray<FTableTreeNodePtr> SelectedItems;
