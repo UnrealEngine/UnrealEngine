@@ -81,6 +81,7 @@ namespace Gauntlet
 			public static HordeStepMessage InstallationFailed = new HordeStepMessage("InstallationFailed", JobStepMessageLevels.Error);
 			public static HordeStepMessage InvalidConfig = new HordeStepMessage("InvalidConfig", JobStepMessageLevels.Error);
 			public static HordeStepMessage NotEnoughDevices = new HordeStepMessage("NotEnoughDevices", JobStepMessageLevels.Error);
+			public static HordeStepMessage MissingRequiredRole = new HordeStepMessage("MissingRequiredRole", JobStepMessageLevels.Error);
 			public static HordeStepMessage BuildNotFound = new HordeStepMessage("BuildNotFound", JobStepMessageLevels.Error);
 			public static HordeStepMessage BuildNotSpecified = new HordeStepMessage("BuildNotSpecified", JobStepMessageLevels.Error);
 			public static HordeStepMessage FailedToStart = new HordeStepMessage("FailedToStart", JobStepMessageLevels.Error);
