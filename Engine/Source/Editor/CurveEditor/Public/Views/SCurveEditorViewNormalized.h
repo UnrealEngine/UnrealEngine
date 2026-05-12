@@ -55,6 +55,10 @@ protected:
 	 * This corresponds green, left and red, right horizontal lines on the frame ruler.
 	 */
 	UE_API void ClampToTimeController(double& OutMin, double& OutMax) const;
+
+private:
+	/** Set when transforms or curve set change; consumed in Tick. */
+	bool bDrawParamsCacheNeedsRebuild = false;
 };
 
 #undef UE_API
