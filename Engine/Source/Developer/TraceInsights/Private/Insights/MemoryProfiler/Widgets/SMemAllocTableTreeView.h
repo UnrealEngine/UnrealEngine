@@ -85,6 +85,7 @@ public:
 		double TimeMarkers[4] = { 0.0, 0.0, 0.0, 0.0 };
 		bool bIncludeHeapAllocs = false;
 		bool bIncludeSwapAllocs = false;
+		TSet<FString> PackageFilter;
 	};
 
 	void SetQueryParams(const FQueryParams& InQueryParams)
@@ -96,6 +97,7 @@ public:
 		TimeMarkers[3] = InQueryParams.TimeMarkers[3];
 		bIncludeHeapAllocs = InQueryParams.bIncludeHeapAllocs;
 		bIncludeSwapAllocs = InQueryParams.bIncludeSwapAllocs;
+		PackageFilter = InQueryParams.PackageFilter;
 		OnQueryInvalidated();
 	}
 
@@ -188,6 +190,7 @@ private:
 	double TimeMarkers[4];
 	bool bIncludeHeapAllocs = false;
 	bool bIncludeSwapAllocs = false;
+	TSet<FString> PackageFilter;
 	TraceServices::IAllocationsProvider::FQueryHandle Query = 0;
 	FText QueryInfo;
 	FText QueryInfoTooltip;

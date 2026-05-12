@@ -337,11 +337,25 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 						}
 					}
 
+					if (!PackageFilter.IsEmpty())
+					{
+						const TCHAR* PackageString = Alloc->GetPackage();
+						if (!PackageString || !PackageFilter.Contains(PackageString))
+						{
+							continue;
+						}
+					}
+
 					FName NodeName(Alloc->bIsHeap ? BaseHeapName : (Alloc->bIsSwap ? BaseSwapName : BaseNodeName), static_cast<int32>(Alloc->GetStartEventIndex() + 1));
 					FMemAllocNodePtr NodePtr = MakeShared<FMemAllocNode>(NodeName, MemAllocTable, AllocIndex);
 					TableRowNodes.Add(NodePtr);
 				}
-				ensure(TableRowNodes.Num() == TotalAllocCount - (bIncludeHeapAllocs ? 0 : HeapAllocCount) - (bIncludeSwapAllocs ? 0 : SwapAllocCount));
+				
+				// ensure only valid when no package filter is active
+				if (PackageFilter.IsEmpty())
+				{
+					ensure(TableRowNodes.Num() == TotalAllocCount - (bIncludeHeapAllocs ? 0 : HeapAllocCount) - (bIncludeSwapAllocs ? 0 : SwapAllocCount));
+				}
 			}
 		}
 	}

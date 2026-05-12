@@ -56,6 +56,7 @@ public:
 
 	void CloseMemAllocTableTreeTabs();
 	TSharedPtr<SMemAllocTableTreeView> ShowMemAllocTableTreeViewTab();
+	TSharedPtr<SMemAllocTableTreeView> OpenNewMemAllocTableTreeViewTab(const FText& InTabDisplayName);
 
 	uint32 GetNumCustomTimeMarkers() const { return (uint32)CustomTimeMarkers.Num(); }
 	const TSharedRef<TimingProfiler::FTimeMarker>& GetCustomTimeMarker(uint32 Index) const { return CustomTimeMarkers[Index]; }
