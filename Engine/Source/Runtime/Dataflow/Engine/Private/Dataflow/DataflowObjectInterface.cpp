@@ -42,10 +42,8 @@ namespace UE::Dataflow
 						Params.OnPostEvaluation = OnPostEvaluation;
 						Params.OnTerminalNodeEvaluated = [WeakObjectToUpdate](FContext& Context, const FDataflowNode& Node)
 							{
-								if (TStrongObjectPtr<UObject> ObjectToUpdate = WeakObjectToUpdate.Pin())
-								{
-									UpdateAssetFromNode(Context, Node, ObjectToUpdate.Get());
-								}
+								TStrongObjectPtr<UObject> ObjectToUpdate = WeakObjectToUpdate.Pin();
+								UpdateAssetFromNode(Context, Node, ObjectToUpdate.Get());
 							};
 						Evaluator->Start(Params);
 						return true;
