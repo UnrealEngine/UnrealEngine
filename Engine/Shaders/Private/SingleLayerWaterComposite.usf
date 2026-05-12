@@ -48,7 +48,6 @@ SamplerState SceneNoWaterDepthSampler;
 
 Texture2D<float4> SeparatedMainDirLightTexture;
 
-float4 SceneNoWaterMinMaxUV;
 float2 SceneNoWaterTextureSize;
 float2 SceneNoWaterInvTextureSize;
 float UseSeparatedMainDirLightTexture;
@@ -75,7 +74,7 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 	float3 TransmittanceToScene = 1.0f;
 	float3 SeparatedMainDirLightContribution = 0.0f;
 
-	float4 EffectiveSceneNoWaterMinMaxUV = SceneNoWaterMinMaxUV;
+	const float4 SceneNoWaterMinMaxUV = GetSingleLayerWaterRefractionUVMinMax(SceneNoWaterInvTextureSize);
 
 #if SUBSTRATE_GBUFFER_FORMAT==1
 
@@ -87,7 +86,7 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 		float DeviceZ = SampleDeviceZFromSceneTextures(BufferUV);
 		float SceneDepth = ConvertFromDeviceZ(DeviceZ);
 		float WaterDepth = SceneDepth;
-		const float2 SceneNoWaterUV = clamp(BufferUV, EffectiveSceneNoWaterMinMaxUV.xy, EffectiveSceneNoWaterMinMaxUV.zw);
+		const float2 SceneNoWaterUV = clamp(BufferUV, SceneNoWaterMinMaxUV.xy, SceneNoWaterMinMaxUV.zw);
 
 		float OpaqueDeviceZ;
 		float OpaqueDepth;
@@ -174,7 +173,7 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 	if (ShadingModelID == SHADINGMODELID_SINGLELAYERWATER)
 	{
 		float WaterDepth = GBuffer.Depth;
-		const float2 SceneNoWaterUV = clamp(BufferUV, EffectiveSceneNoWaterMinMaxUV.xy, EffectiveSceneNoWaterMinMaxUV.zw);
+		const float2 SceneNoWaterUV = clamp(BufferUV, SceneNoWaterMinMaxUV.xy, SceneNoWaterMinMaxUV.zw);
 
 		float OpaqueDeviceZ;
 		float OpaqueDepth;

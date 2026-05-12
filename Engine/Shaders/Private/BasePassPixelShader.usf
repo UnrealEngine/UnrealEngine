@@ -1727,6 +1727,8 @@ void FPixelShaderInOut_MainPS(
 		// Combine top layer opacity with water transmittance (grey scale)
 		Opacity = 1.0 - ((1.0 - Opacity) * dot(WaterLighting.WaterToSceneToLightTransmittance, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)));
 #else
+		const float4 SLWRefractionMinMaxUV = GetSingleLayerWaterRefractionUVMinMax(SingleLayerWater.SceneWithoutSingleLayerWaterInvTextureSize);
+
 		Color += EvaluateWaterVolumeLighting(
 			MaterialParameters, PixelMaterialInputs, ResolvedView,
 			DirectionalLightShadow * DirectionalLightCloudShadow,
@@ -1734,8 +1736,8 @@ void FPixelShaderInOut_MainPS(
 			SingleLayerWater.SceneWithoutSingleLayerWaterTextureSize,
 			SingleLayerWater.SceneWithoutSingleLayerWaterInvTextureSize,
 			SingleLayerWater.SceneColorWithoutSingleLayerWaterTexture, SingleLayerWaterSceneColorSampler,
-			SingleLayerWater.SceneWithoutSingleLayerWaterMinMaxUV.xy,
-			SingleLayerWater.SceneWithoutSingleLayerWaterMinMaxUV.zw,
+			SLWRefractionMinMaxUV.xy,
+			SLWRefractionMinMaxUV.zw,
 			SingleLayerWater.RefractionMaskTexture,
 			Specular, SingleLayerWater.DistortionParams,
 			SunIlluminance, WaterDiffuseIndirectIlluminance, EnvBrdf,

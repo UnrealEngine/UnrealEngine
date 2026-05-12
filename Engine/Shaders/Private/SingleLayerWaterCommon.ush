@@ -39,6 +39,18 @@
 	#endif // SUPPORTS_INDEPENDENT_SAMPLERS
 #endif // MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 
+// Returns the safe UV bounds for sampling the SceneColor/SceneDepthWithoutWater refraction textures.
+// The bounds are derived from ResolvedView's per-eye rect, so under ISR each eye stays inside its own region.
+float4 GetSingleLayerWaterRefractionUVMinMax(float2 RefractionTextureInvSize)
+{
+	const float2 EyeViewMin = ResolvedView.ViewRectMin.xy;
+	const float2 EyeViewSize = ResolvedView.ViewSizeAndInvSize.xy;
+	const float2 GuardBand = 0.55f * RefractionTextureInvSize; // Gather4-safe guard band (matches PixelSafeGuardBand in SingleLayerWaterRendering.cpp).
+	const float2 MinUV = EyeViewMin * View.BufferSizeAndInvSize.zw + GuardBand;
+	const float2 MaxUV = (EyeViewMin + EyeViewSize) * View.BufferSizeAndInvSize.zw - GuardBand;
+	return float4(MinUV, MaxUV);
+}
+
 // We use our own refract because the HLSL one was not working on all platforms (ES3.1 preview for instance)
 bool WaterRefract(float3 V, float3 N, float Eta, out float3 R)
 {
