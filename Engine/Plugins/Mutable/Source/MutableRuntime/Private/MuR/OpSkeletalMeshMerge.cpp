@@ -72,7 +72,7 @@ namespace UE::Mutable::Private
 
 		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 		{
-			if (AddedMesh.LODs.IsValidIndex(LODIndex))
+			if (AddedMesh.LODs.IsValidIndex(LODIndex) && AddedMesh.LODs[LODIndex])
 			{
 				if (Result.LODs[LODIndex])
 				{

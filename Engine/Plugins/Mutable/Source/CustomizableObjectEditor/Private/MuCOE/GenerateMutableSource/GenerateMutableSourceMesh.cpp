@@ -17,7 +17,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/UnrealConversionUtils.h"
-#include "MuCO/MutableMeshBufferUtils.h"
+#include "MuR/MeshBufferUtils.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/CustomizableObjectLayout.h"
@@ -175,13 +175,15 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 
 	int32 CurrentVertexBuffer = 0;
 
+	using namespace UE::Mutable::Private;
+
 	// Vertex buffer
-	MutableMeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer, VertexBuffers);
+	MeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer, VertexBuffers);
 	check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
 	++CurrentVertexBuffer;
 
 	// Tangent buffer
-	MutableMeshBufferUtils::SetupTangentBuffer(CurrentVertexBuffer, VertexBuffers);
+	MeshBufferUtils::SetupTangentBuffer(CurrentVertexBuffer, VertexBuffers);
 	check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
 	++CurrentVertexBuffer;
 
@@ -189,7 +191,7 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 	if (bHasTexCoords)
 	{
 		bool bHighPrecision = true;
-		MutableMeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer, LODModel.NumTexCoords, bHighPrecision, VertexBuffers);
+		MeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer, LODModel.NumTexCoords, bHighPrecision, VertexBuffers);
 		check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
 		++CurrentVertexBuffer;
 	}
@@ -197,7 +199,7 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 	// Skin buffer
 	if (bHasSkinWeights)
 	{
-		MutableMeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MutableBonesPerVertex, VertexBuffers);
+		MeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MutableBonesPerVertex, VertexBuffers);
 		check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
 		++CurrentVertexBuffer;
 	}
@@ -206,7 +208,7 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 	// Colour buffer
 	if (bHasVertexColors)
 	{
-		MutableMeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, VertexBuffers);
+		MeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, VertexBuffers);
 		check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
 		++CurrentVertexBuffer;
 	}
@@ -220,13 +222,13 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 		for (const TPair<FName, FImportedSkinWeightProfileData>& Profile : LODModel.SkinWeightProfiles)
 		{
 			const uint32 ProfileId = static_cast<int32>(Context.GetSkinWeightProfileIdUnique(Profile.Key));
-			MutableMeshBufferUtils::SetupSkinWeightProfileBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MutableBonesPerVertex, ProfileId, VertexBuffers);
+			MeshBufferUtils::SetupSkinWeightProfileBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MutableBonesPerVertex, ProfileId, VertexBuffers);
 			++CurrentVertexBuffer;
 		}
 	}
 
 	// Index buffer
-	MutableMeshBufferUtils::SetupIndexBuffer(MutableMesh.GetIndexBuffers());
+	MeshBufferUtils::SetupIndexBuffer(MutableMesh.GetIndexBuffers(), EMeshBufferFormat::UInt32);
 }
 
 

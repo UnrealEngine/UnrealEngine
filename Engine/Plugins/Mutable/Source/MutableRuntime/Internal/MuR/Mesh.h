@@ -186,6 +186,19 @@ namespace UE::Mutable::Private
 
 	ENUM_CLASS_FLAGS(EBoneUsageFlags);
 
+	enum EBaseMeshBufferType : uint8
+	{
+		Position,
+		TexCoords,
+		Tangent,
+		Color,
+		Skinning,
+		Indices,
+
+		None,
+		NumTypes = None
+	};
+
 	//!
 	enum class EMeshBufferType
 	{
@@ -683,6 +696,7 @@ namespace UE::Mutable::Private
 
 
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EBoneUsageFlags)
+	MUTABLE_DEFINE_ENUM_SERIALISABLE(EBaseMeshBufferType)
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EMeshBufferType)
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EShapeBindingMethod)
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EVertexColorUsage)

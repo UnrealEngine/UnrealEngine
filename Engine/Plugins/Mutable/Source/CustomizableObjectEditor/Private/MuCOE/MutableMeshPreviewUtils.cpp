@@ -6,7 +6,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/MutableMeshBufferUtils.h"
+#include "MuR/MeshBufferUtils.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuR/Skeleton.h"
@@ -51,7 +51,7 @@ namespace MutableMeshPreviewUtils
 
 				// Contingency to avoid mismatches between the ideal semantic indices on the provided mutable mesh against the
 				// ones that should be .
-				int TextureSemanticIndices[MutableMeshBufferUtils::MaxTexCordChannelCount] = {-1,-1,-1,-1};
+				int TextureSemanticIndices[UE::Mutable::Private::MeshBufferUtils::MaxTexCordChannelCount] = {-1,-1,-1,-1};
 				
 				// Vertex buffers
 				const int32 MutableMeshBuffersCount = OriginVertexBuffers.GetBufferCount();
@@ -142,32 +142,34 @@ namespace MutableMeshPreviewUtils
 
 				int32 CurrentVertexBuffer = 0;
 				{
+					using namespace UE::Mutable::Private;
+
 					// Vertex buffer (positions)
-					MutableMeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
+					MeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
 					CurrentVertexBuffer++;
 
 					// Tangent buffer
-					MutableMeshBufferUtils::SetupTangentBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
+					MeshBufferUtils::SetupTangentBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
 					CurrentVertexBuffer++;
 				
 					// Texture coords buffer
 					const bool bHighPrecision = true;
-					MutableMeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer,NumbOfTextCoordChannels, bHighPrecision, FormattedVertexBuffers, TextureSemanticIndices);
+					MeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer,NumbOfTextCoordChannels, bHighPrecision, FormattedVertexBuffers, TextureSemanticIndices);
 					CurrentVertexBuffer++;
 				
 					// Skin buffer
-					MutableMeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, BoneIndicesSizeBytes, BoneWeightsSizeBytes, MaxNumBonesPerVertex, FormattedVertexBuffers);
+					MeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, BoneIndicesSizeBytes, BoneWeightsSizeBytes, MaxNumBonesPerVertex, FormattedVertexBuffers);
 					CurrentVertexBuffer++;
 
 					// Colour buffer
 					if (bOriginDoesHaveVertexColorData)
 					{
-						MutableMeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
+						MeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
 						CurrentVertexBuffer++;
 					}
 
 					// Index buffer
-					MutableMeshBufferUtils::SetupIndexBuffer(FormattedIndexBuffers);
+					MeshBufferUtils::SetupIndexBuffer(FormattedIndexBuffers, EMeshBufferFormat::UInt32);
 				}
 			}
 			
