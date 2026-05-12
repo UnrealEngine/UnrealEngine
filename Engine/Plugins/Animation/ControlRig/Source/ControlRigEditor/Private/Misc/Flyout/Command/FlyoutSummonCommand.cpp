@@ -32,12 +32,25 @@ public:
 		}
 
 		const FKey Key = InKeyEvent.GetKey();
-		const TSharedRef<const FInputChord> PrimaryChord = SummonToCursorCommand->GetActiveChord(EMultipleKeyBindingIndex::Primary);
-		const bool bHasStoppedPressing = PrimaryChord->Key == Key
-			|| (PrimaryChord->NeedsShift() && (Key == EKeys::LeftShift || Key == EKeys::RightShift))
-			|| (PrimaryChord->NeedsAlt() && (Key == EKeys::LeftAlt || Key == EKeys::RightAlt))
-			|| (PrimaryChord->NeedsControl() && (Key == EKeys::LeftControl || Key == EKeys::RightControl))
-			|| (PrimaryChord->NeedsCommand() && (Key == EKeys::LeftCommand || Key == EKeys::RightCommand));
+
+		bool bHasStoppedPressing = false;
+		for (int32 ChordIndex = 0; ChordIndex < static_cast<int32>(EMultipleKeyBindingIndex::NumChords); ++ChordIndex)
+		{
+			const TSharedRef<const FInputChord> Chord = SummonToCursorCommand->GetActiveChord(static_cast<EMultipleKeyBindingIndex>(ChordIndex));
+			if (!Chord->IsValidChord())
+			{
+				continue;
+			}
+			if (Chord->Key == Key
+				|| (Chord->NeedsShift() && (Key == EKeys::LeftShift || Key == EKeys::RightShift))
+				|| (Chord->NeedsAlt() && (Key == EKeys::LeftAlt || Key == EKeys::RightAlt))
+				|| (Chord->NeedsControl() && (Key == EKeys::LeftControl || Key == EKeys::RightControl))
+				|| (Chord->NeedsCommand() && (Key == EKeys::LeftCommand || Key == EKeys::RightCommand)))
+			{
+				bHasStoppedPressing = true;
+				break;
+			}
+		}
 		if (bHasStoppedPressing)
 		{
 			FSlateApplication::Get().UnregisterInputPreProcessor(SharedThis(this));
