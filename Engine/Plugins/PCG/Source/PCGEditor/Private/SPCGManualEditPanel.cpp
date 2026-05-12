@@ -19,9 +19,7 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
-#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -118,13 +116,6 @@ void SPCGManualEditPanel::Construct(const FArguments& InArgs)
 					   .Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
 					]
 				]
-			]
-			// PRS signature checkboxes
-			+ SVerticalBox::Slot()
-		   .AutoHeight()
-			[
-				SAssignNew(SignatureSlot, SVerticalBox)
-			   .Visibility(EVisibility::Collapsed)
 			]
 			// Dynamic extension widget slot
 			+ SVerticalBox::Slot()
@@ -501,129 +492,6 @@ void SPCGManualEditPanel::UpdateConfigurationSection()
 		if (Extension != ActiveExtension)
 		{
 			ActiveExtension = Extension;
-
-			// Signature checkboxes + tolerance are always visible when a node is selected.
-			if (SignatureSlot.IsValid())
-			{
-				SignatureSlot->ClearChildren();
-				SignatureSlot->SetVisibility(EVisibility::SelfHitTestInvisible);
-				SignatureSlot->AddSlot()
-				   .AutoHeight()
-				   .Padding(0.0f, 2.0f, 0.0f, 0.0f)
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-					   .AutoWidth()
-					   .VAlign(VAlign_Center)
-						[
-							SNew(SBox)
-						   .MinDesiredWidth(60.0f)
-							[
-								SNew(STextBlock)
-							   .Text(LOCTEXT("SignatureLabel", "Signature:"))
-							   .Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
-							]
-						]
-						+ SHorizontalBox::Slot()
-					   .AutoWidth()
-					   .VAlign(VAlign_Center)
-					   .Padding(0.0f, 0.0f, 4.0f, 0.0f)
-						[
-							SNew(SCheckBox)
-						   .IsChecked_Lambda([this]() -> ECheckBoxState
-							{
-								TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = GetConfigurationForActiveNode();
-								return (NodeConfiguration && NodeConfiguration->bSignaturePosition) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-							})
-						   .OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
-							{
-								if (const UPCGNode* Node = GetActiveNode())
-								{
-									GetOrCreateConfigurationForNode(Node)->bSignaturePosition = (NewState == ECheckBoxState::Checked);
-								}
-							})
-							[
-								SNew(STextBlock)
-							   .Text(LOCTEXT("SignaturePositionCheckbox", "Pos"))
-							   .Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
-							]
-						]
-						+ SHorizontalBox::Slot()
-					   .AutoWidth()
-					   .VAlign(VAlign_Center)
-					   .Padding(0.0f, 0.0f, 4.0f, 0.0f)
-						[
-							SNew(SCheckBox)
-						   .IsChecked_Lambda([this]() -> ECheckBoxState
-							{
-								TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = GetConfigurationForActiveNode();
-								return (NodeConfiguration && NodeConfiguration->bSignatureRotation) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-							})
-						   .OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
-							{
-								if (const UPCGNode* Node = GetActiveNode())
-								{
-									GetOrCreateConfigurationForNode(Node)->bSignatureRotation = (NewState == ECheckBoxState::Checked);
-								}
-							})
-							[
-								SNew(STextBlock)
-							   .Text(LOCTEXT("SignatureRotationCheckbox", "Rot"))
-							   .Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
-							]
-						]
-						+ SHorizontalBox::Slot()
-					   .AutoWidth()
-					   .VAlign(VAlign_Center)
-					   .Padding(0.0f, 0.0f, 8.0f, 0.0f)
-						[
-							SNew(SCheckBox)
-						   .IsChecked_Lambda([this]() -> ECheckBoxState
-							{
-								TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = GetConfigurationForActiveNode();
-								return (NodeConfiguration && NodeConfiguration->bSignatureScale) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-							})
-						   .OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
-							{
-								if (const UPCGNode* Node = GetActiveNode())
-								{
-									GetOrCreateConfigurationForNode(Node)->bSignatureScale = (NewState == ECheckBoxState::Checked);
-								}
-							})
-							[
-								SNew(STextBlock)
-							   .Text(LOCTEXT("SignatureScaleCheckbox", "Sca"))
-							   .Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
-							]
-						]
-						+ SHorizontalBox::Slot()
-					   .AutoWidth()
-					   .VAlign(VAlign_Center)
-						[
-							SNew(SBox)
-						   .MinDesiredWidth(50.0f)
-						   .MaxDesiredWidth(60.0f)
-							[
-								SNew(SSpinBox<double>)
-							   .MinValue(1.0)
-							   .MaxValue(1000.0)
-							   .Value_Lambda([this]() -> double
-								{
-									TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = GetConfigurationForActiveNode();
-									return NodeConfiguration ? NodeConfiguration->SignatureTolerance : 10.0;
-								})
-							   .OnValueChanged_Lambda([this](const double NewValue)
-								{
-									if (const UPCGNode* Node = GetActiveNode())
-									{
-										GetOrCreateConfigurationForNode(Node)->SignatureTolerance = NewValue;
-									}
-								})
-							   .Font(FCoreStyle::GetDefaultFontStyle("Regular", 7))
-							]
-						]
-					];
-			}
 
 			if (DeltaTypeWidgetSlot.IsValid())
 			{
