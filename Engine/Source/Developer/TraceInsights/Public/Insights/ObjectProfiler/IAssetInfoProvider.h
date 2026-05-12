@@ -55,7 +55,7 @@ public:
 private:
 	void UpdateHashInternal()
 	{
-		Hash = HashCombine(GetTypeHash(Path), GetTypeHash(Guid));
+		Hash = Guid.IsValid() ? GetTypeHash(Guid) : GetTypeHash(Path);
 	}
 
 private:

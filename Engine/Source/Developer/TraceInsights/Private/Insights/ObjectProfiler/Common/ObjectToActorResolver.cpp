@@ -7,6 +7,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Containers/StridedView.h"
 #include "HAL/FileManager.h"
+#include "Logging/StructuredLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
@@ -87,11 +88,11 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForExter
 		}
 		if (!ElemInfo.Info.IsEmpty())
 		{
-			//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, VeryVerbose,
-			//	"Found {NumActors} external actor(s) at chain index {ChainIndex}, package {PackageName}",
-			//	/* NumActors   */ ElemInfo.Info.Num(),
-			//	/* ChainIndex  */ ChainIndex,
-			//	/* PackageName */ Ident);
+			UE_LOGFMT(LogObjectToActorResolver, VeryVerbose,
+				"Found {NumActors} external actor(s) at chain index {ChainIndex}, package {PackageName}",
+				ElemInfo.Info.Num(),
+				ChainIndex,
+				Ident);
 			return ElemInfo.Info;
 		}
 	}
@@ -118,16 +119,16 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForInter
 					AssetObjects.Add(Obj);
 				}
 			}
-			//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Verbose,
-			//	"Performing FReferenceChainSearch for package {PackageName} (chain index {ChainIndex}, {NumAssets} assets)",
-			//	/* PackageName */ Ident.PackageName,
-			//	/* ChainIndex  */ ChainIndex,
-			//	/* NumAssets   */ AssetObjects.Num());
+			UE_LOGFMT(LogObjectToActorResolver, Verbose,
+				"Performing FReferenceChainSearch for package {PackageName} (chain index {ChainIndex}, {NumAssets} assets)",
+				Ident.PackageName,
+				ChainIndex,
+				AssetObjects.Num());
 			FReferenceChainSearch Search(AssetObjects, EReferenceChainSearchMode::Default);
 			const int32 NumChains = Search.GetReferenceChains().Num();
-			//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, VeryVerbose,
-			//	"FReferenceChainSearch completed: {NumChains} reference chains found",
-			//	/* NumChains */ NumChains);
+			UE_LOGFMT(LogObjectToActorResolver, VeryVerbose,
+				"FReferenceChainSearch completed: {NumChains} reference chains found",
+				NumChains);
 			for (const FReferenceChainSearch::FReferenceChain* RefChain : Search.GetReferenceChains())
 			{
 				// Loop back through the reference chain, from the root to the target. We only want reference chains which
@@ -160,11 +161,11 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForInter
 		}
 		if (!ElemInfo.Info.IsEmpty())
 		{
-			//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, VeryVerbose,
-			//	"Found {NumActors} internal actor(s) at chain index {ChainIndex}, package {PackageName}",
-			//	/* NumActors   */ ElemInfo.Info.Num(),
-			//	/* ChainIndex  */ ChainIndex,
-			//	/* PackageName */ Ident);
+			UE_LOGFMT(LogObjectToActorResolver, VeryVerbose,
+				"Found {NumActors} internal actor(s) at chain index {ChainIndex}, package {PackageName}",
+				ElemInfo.Info.Num(),
+				ChainIndex,
+				Ident);
 			return ElemInfo.Info;
 		}
 	}
@@ -176,9 +177,9 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForActor
 	TConstArrayView<FActorInfo> ActorRefs = ScanChainForExternalActors();
 	if (ActorRefs.IsEmpty() && GPerformInternalActorSearchDuringDFS)
 	{
-		//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Verbose,
-		//	"No external actors found, starting internal reference chain search (chain depth: {ChainDepth})",
-		//	/* ChainDepth */ Stack.Num() - 1);
+		UE_LOGFMT(LogObjectToActorResolver, Verbose,
+			"No external actors found, starting internal reference chain search (chain depth: {ChainDepth})",
+			Stack.Num() - 1);
 		ActorRefs = ScanChainForInternalActors();
 	}
 	return ActorRefs;
@@ -256,16 +257,16 @@ void FBuildPackageDependencyMapBuilder::PerformBatchedReferenceChainSearch(TSet<
 		else
 		{
 			++NumPackagesNotFound;
-			//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Verbose,
-			//	"Package not found for internal actor search: {PackageName}",
-			//	/* PackageName */ PackageName);
+			UE_LOGFMT(LogObjectToActorResolver, Verbose,
+				"Package not found for internal actor search: {PackageName}",
+				PackageName);
 		}
 	}
 
-	//UE_CLOGFMT_FUNC(NumPackagesNotFound > 0, LogFortMemorySamplerUtil, Log,
-	//	"Could not find {NumNotFound}/{NumTotal} package(s) for internal actor search",
-	//	/* NumNotFound */ NumPackagesNotFound,
-	//	/* NumTotal    */ TargetIndicesNeedingSearch.Num());
+	UE_CLOGFMT(NumPackagesNotFound > 0, LogObjectToActorResolver, Log,
+		"Could not find {NumNotFound}/{NumTotal} package(s) for internal actor search",
+		NumPackagesNotFound,
+		TargetIndicesNeedingSearch.Num());
 
 	if (TargetPackageObjects.IsEmpty())
 	{
@@ -273,15 +274,17 @@ void FBuildPackageDependencyMapBuilder::PerformBatchedReferenceChainSearch(TSet<
 	}
 
 	const EReferenceChainSearchMode SearchMode = static_cast<EReferenceChainSearchMode>(GReferenceChainSearchMode);
-	//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Verbose, "Starting FReferenceChainSearch with {NumPackages} package object(s), search mode: {SearchMode}",
-	//	/* NumPackages */ TargetPackageObjects.Num(),
-	//	/* SearchMode  */ GReferenceChainSearchMode);
+	UE_LOGFMT(LogObjectToActorResolver, Verbose,
+		"Starting FReferenceChainSearch with {NumPackages} package object(s), search mode: {SearchMode}",
+		TargetPackageObjects.Num(),
+		GReferenceChainSearchMode);
 
 	FReferenceChainSearch Search(TargetPackageObjects, SearchMode);
 	const int32 NumChains = Search.GetReferenceChains().Num();
 
-	//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, VeryVerbose, "FReferenceChainSearch completed: {NumChains} reference chain(s) found",
-	//	/* NumChains */ NumChains);
+	UE_LOGFMT(LogObjectToActorResolver, VeryVerbose,
+		"FReferenceChainSearch completed: {NumChains} reference chain(s) found",
+		NumChains);
 
 	// Create a separate slow task scope for processing chains
 	FScopedSlowTask ChainProcessingTask(static_cast<float>(NumChains),
@@ -305,13 +308,13 @@ void FBuildPackageDependencyMapBuilder::PerformBatchedReferenceChainSearch(TSet<
 
 		if (ChainProcessingTask.ShouldCancel())
 		{
-			//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Warning, "Internal actor search cancelled by user");
+			UE_LOGFMT(LogObjectToActorResolver, Warning, "Internal actor search cancelled by user");
 			break;
 		}
 
 		if (TargetIndicesNeedingSearch.IsEmpty())
 		{
-			//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, VeryVerbose, "Early termination: Found actors for all targets");
+			UE_LOGFMT(LogObjectToActorResolver, VeryVerbose, "Early termination: Found actors for all targets");
 			break;
 		}
 
@@ -358,9 +361,10 @@ void FBuildPackageDependencyMapBuilder::PerformBatchedReferenceChainSearch(TSet<
 		ChainProcessingTask.EnterProgressFrame(RemainingWork);
 	}
 
-	//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Verbose, "Batched internal search found actors for {NumTargetsFound}/{NumTargetsSearched} target(s)",
-	//	/* NumTargetsFound    */ InitialTargetsNeedingSearch - TargetIndicesNeedingSearch.Num(),
-	//	/* NumTargetsSearched */ InitialTargetsNeedingSearch);
+	UE_LOGFMT(LogObjectToActorResolver, Verbose,
+		"Batched internal search found actors for {NumTargetsFound}/{NumTargetsSearched} target(s)",
+		InitialTargetsNeedingSearch - TargetIndicesNeedingSearch.Num(),
+		InitialTargetsNeedingSearch);
 }
 
 int32 FBuildPackageDependencyMapBuilder::FindOrCreateBitmaskIndex(const TBitArray<>& Bitmask)
@@ -383,10 +387,10 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 	// We don't want to bother recording actor references to the root world package.
 	TargetPackageIndices.Remove(RootAssetIdentifier.PackageName);
 
-	//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Verbose,
-	//	"Starting dependency map build: Root={RootPackage}, NumTargets={NumTargets}",
-	//	/* RootPackage */ RootPackage.ToSoftObjectPath(),
-	//	/* NumTargets  */ NumTargetPackages);
+	UE_LOGFMT(LogObjectToActorResolver, Verbose,
+		"Starting dependency map build: Root={RootPackage}, NumTargets={NumTargets}",
+		RootPackage.ToSoftObjectPath(),
+		NumTargetPackages);
 
 	FScopedSlowTask SlowTask(0.0f, NSLOCTEXT("ObjectToActorResolver", "BuildPackageDependencyMap_SlowTask", "Collecting package dependency information"));
 	constexpr bool bShowCancelButton = true;
@@ -395,7 +399,10 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 	// Initialize with root package
 	{
 		const int32 StartDepsIndex = Dependencies.Num();
-		AssetRegistry.GetDependencies(RootAssetIdentifier, Dependencies);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(GetDependencies);
+			AssetRegistry.GetDependencies(RootAssetIdentifier, Dependencies);
+		}
 		const int32 EndDepsIndex = Dependencies.Num();
 		Stack.Push({
 			.AssetId = RootAssetIdentifier,
@@ -411,9 +418,9 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 	RootWorld = RootPackage.Get();
 	if (!RootWorld)
 	{
-		//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Warning,
-		//	"Root world package {PackageName} not loaded, actor references may be incomplete",
-		//	/* PackageName */ RootPackage.ToSoftObjectPath());
+		UE_LOGFMT(LogObjectToActorResolver, Warning,
+			"Root world package {PackageName} not loaded, actor references may be incomplete",
+			RootPackage.ToSoftObjectPath());
 	}
 
 	while (!Stack.IsEmpty())
@@ -488,7 +495,10 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 
 		// Fetch dependencies. We assume that GetDependencies appends to Dependencies, and doesn't reset it.
 		const int32 StartDepsIndex = Dependencies.Num();
-		AssetRegistry.GetDependencies(Node, Dependencies);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(GetDependencies);
+			AssetRegistry.GetDependencies(Node, Dependencies);
+		}
 		const int32 EndDepsIndex = Dependencies.Num();
 		Stack.Add({
 			.AssetId = Node,
@@ -513,17 +523,17 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 
 	if (GPerformInternalActorSearch && !TargetIndicesNeedingSearch.IsEmpty())
 	{
-		//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Verbose,
-		//	"Performing internal actor search for {NumTargets} target(s) without external actors",
-		//	/* NumTargets */ TargetIndicesNeedingSearch.Num());
+		UE_LOGFMT(LogObjectToActorResolver, Verbose,
+			"Performing internal actor search for {NumTargets} target(s) without external actors",
+			TargetIndicesNeedingSearch.Num());
 
 		PerformBatchedReferenceChainSearch(TargetIndicesNeedingSearch);
 	}
 	else if (!GPerformInternalActorSearch && !TargetIndicesNeedingSearch.IsEmpty())
 	{
-		//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Log,
-		//	"Skipping internal actor search for {NumTargets} target(s) (disabled by FortMemorySamplerUtil.PerformInternalActorSearch)",
-		//	/* NumTargets */ TargetIndicesNeedingSearch.Num());
+		UE_LOGFMT(LogObjectToActorResolver, Log,
+			"Skipping internal actor search for {NumTargets} target(s) (disabled by GPerformInternalActorSearch)",
+			TargetIndicesNeedingSearch.Num());
 	}
 
 	TMap<FName, TSet<FActorInfo>> PackageToActorInfos;
@@ -544,11 +554,11 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 		PackageToActorInfos.Add(Pair.Key, MoveTemp(ActorInfos));
 	}
 
-	//UE_LOGFMT_FUNC(LogFortMemorySamplerUtil, Verbose,
-	//	"Completed dependency map build: {NumTargetsWithActors}/{NumTotalTargets} targets found actors, {NumTargetsWithoutActors} without actors",
-	//	/* NumTargetsWithActors    */ NumTargetsWithActors,
-	//	/* NumTotalTargets         */ TargetPackageIndices.Num(),
-	//	/* NumTargetsWithoutActors */ NumTargetsWithoutActors);
+	UE_LOGFMT(LogObjectToActorResolver, Verbose,
+		"Completed dependency map build: {NumTargetsWithActors}/{NumTotalTargets} targets found actors, {NumTargetsWithoutActors} without actors",
+		NumTargetsWithActors,
+		TargetPackageIndices.Num(),
+		NumTargetsWithoutActors);
 
 	return PackageToActorInfos;
 }
