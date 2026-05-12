@@ -11,9 +11,26 @@ namespace HordeServer
 	public class StructuredAnalyticsConfig : IPluginConfig, IAnalyticsConnectionConfig
 	{
 		/// <summary>
-		/// The Databricks token Api.
+		/// HTTPS endpoint for the OAuth2 client-credentials token exchange.
+		/// When empty, no token is fetched and the connection string is used as-is.
 		/// </summary>
-		public string DatabricksTokenApi { get; set; } = String.Empty;
+		public string OAuthTokenEndpoint { get; set; } = String.Empty;
+
+		/// <summary>
+		/// OAuth2 scope sent in the token request. Defaults to <c>all-apis</c> (Databricks). Set to empty to omit the scope form field.
+		/// </summary>
+		public string OAuthScope { get; set; } = "all-apis";
+
+		/// <summary>
+		/// Connection-string key the access token is folded into. Defaults to
+		/// <c>Auth_AccessToken</c> (Simba Spark ODBC driver convention).
+		/// </summary>
+		public string OAuthAccessTokenFragmentKey { get; set; } = "Auth_AccessToken";
+
+		/// <summary>
+		/// Secret-store ID for the OAuth client_id / client_secret pair.
+		/// </summary>
+		public string OAuthCredentialsSecretId { get; set; } = "";
 
 		/// <summary>
 		/// Connection string for ODBC connector.

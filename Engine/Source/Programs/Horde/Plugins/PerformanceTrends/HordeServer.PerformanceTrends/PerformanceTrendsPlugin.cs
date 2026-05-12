@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.PerformanceTrends;
-using HordeServer.Analytics;
 using HordeServer.PerformanceTrends;
 using HordeServer.Plugins;
 using Microsoft.AspNetCore.Builder;
@@ -31,8 +30,6 @@ namespace HordeServer
 		public void ConfigureServices(IServiceCollection serviceCollection)
 		{
 			serviceCollection.AddSingleton<IPerformanceTrendsService, PerformanceTrendsService>();
-
-			serviceCollection.AddSingleton<IAuthenticationProvider, DatabricksTokenProvider<PerformanceTrendsConfig>>();
 
 			serviceCollection.AddSingleton<IPerformanceSummaryTrendHandler, KeyStatsPerformanceSummaryHandler>();
 
