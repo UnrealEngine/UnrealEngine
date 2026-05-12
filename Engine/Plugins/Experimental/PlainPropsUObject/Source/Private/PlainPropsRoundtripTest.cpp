@@ -1647,7 +1647,6 @@ struct FPlainPropsLinkerSandbox
 			for (const FObjectExport& Export : LinkerSave.ExportMap)
 			{
 				const UStruct* Struct;
-#if PP_OVERRIDE_OBJECT_LOADING
 				bool bPropertyFallback = true;
 				if ((Struct = Cast<UStruct>(Export.Object)))
 				{
@@ -1661,7 +1660,6 @@ struct FPlainPropsLinkerSandbox
 					}
 				}
 				if (bPropertyFallback)
-#endif
 				{
 					Struct = SkipEmptyBases(Export.Object->GetClass());
 					FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
@@ -1844,7 +1842,6 @@ struct FPlainPropsLinkerSandbox
 				}
 				UE::BindStruct(Id, Class);
 
-#if PP_OVERRIDE_OBJECT_LOADING
 				FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Class));
 				bool bRebindMeta = !!GUE.Customs.FindStruct(MetaId);
 				if (bRebindMeta)
@@ -1854,7 +1851,6 @@ struct FPlainPropsLinkerSandbox
 				UE::BindStructMeta(MetaId, Class);
 				UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} meta schema {MetaId} from compiled blueprint class",
 					bRebindMeta ? "Re-binding" : "Binding", GUE.Debug.Print(MetaId));
-#endif
 			}
 			PendingClasses.Reset();
 		}
@@ -1888,13 +1884,11 @@ struct FPlainPropsLinkerSandbox
 		const FObjectExport* ExportPtr = &Export;
 		check(Export.Object == Object);
 
-#if PP_OVERRIDE_OBJECT_LOADING
 		if (UStruct* Struct = Cast<UStruct>(Object))
 		{
 			FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
 			check(GUE.Customs.FindStruct(MetaId));
 		}
-#endif
 
 		// Bind dynamic classes at the time we load their CDO.
 		// This is first time the struct binding is needed,
@@ -2347,12 +2341,8 @@ struct FScopeLoadTestPackage
 	{
 		if (bPlainProps)
 		{
-#if PP_OVERRIDE_OBJECT_LOADING
 			GSerializeObjectOverride = &FPlainPropsLinkerSandbox::LoadObject;
 			GSerializePropertiesOverride = &FPlainPropsLinkerSandbox::LoadProperties;
-#else
-			GSerializePropertiesOverride = &FPlainPropsLinkerSandbox::LoadProperties;
-#endif
 		}
 		GLoadFromPackageFileOverride = &FPlainPropsLinkerSandbox::OpenPackageReader;
 	}
@@ -2467,11 +2457,9 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 					GUE.Schemas.DropStruct(Id);
 					GUE.Metadatas.DropMetadata(Id);
 
-#if PP_OVERRIDE_OBJECT_LOADING
 					FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Class));
 					UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
 					GUE.Customs.DropStruct(MetaId);
-#endif
 				}
 			}
 			return true;
@@ -2786,7 +2774,7 @@ int32 RoundtripViaLinkerBatch(
 	UE_LOGFMT(LogPlainPropsUObject, Display, "");
 	UE_CLOGFMT(RoundtripResult, LogPlainPropsUObject, Display, "See log file for paths to text dumps of diffing objects.");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Linker {Mode} Roundtripping", PP_OVERRIDE_OBJECT_LOADING ? "LoadObject" : "LoadProperties");
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Linker Roundtripping Stats");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded packages:    {Num}", PackageNames.Num());
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Excluded packages:  {NumExcludedPackages}", NumExcludedPackages);

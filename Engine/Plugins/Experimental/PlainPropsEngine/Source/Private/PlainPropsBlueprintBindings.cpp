@@ -137,9 +137,7 @@ void UEdGraphNodeBinding::LoadPinArray(UEdGraphNode& Dst, FStructRangeLoadView S
 		UEdGraphPin* Pin = UEdGraphPin::CreatePin(&Dst);
 		LoadStruct(Pin, SrcIt);
 		Dst.Pins.Add(Pin);
-#if PP_OVERRIDE_OBJECT_LOADING
 		::UE::Private::EdGraphPinHelpers::ResolveReferencesToPin(Pin);
-#endif
 	}
 }
 
@@ -194,7 +192,6 @@ UEdGraphPinBinding::UEdGraphPinBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
 
 void UEdGraphPinBinding::Save(FMemberBuilder& Dst, const UEdGraphPin& Src, const UEdGraphPin* Default, const FSaveContext& Ctx) const
 {
-#if PP_OVERRIDE_OBJECT_LOADING
 	Dst.AddStruct(MemberIds[M::Schema], FBindId(SchemaId), SaveStruct(&Src, FBindId(SchemaId), Ctx));
 	if (Src.ParentPin)
 	{
@@ -227,12 +224,10 @@ void UEdGraphPinBinding::Save(FMemberBuilder& Dst, const UEdGraphPin& Src, const
 	// Dst.Add(MemberIds[M::bHasSnappedChild], (bool)Src.bHasSnappedChild);
 	// Dst.Add(MemberIds[M::bHasSnappedParent], (bool)Src.bHasSnappedParent);
 #endif
-#endif
 }
 
 void UEdGraphPinBinding::Load(UEdGraphPin& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 {
-#if PP_OVERRIDE_OBJECT_LOADING
 	FMemberLoader Members(Src);
 	LoadStruct(&Dst, Members.GrabStruct()); // grab schema data
 	if (Members.HasMore() && Members.PeekName() == MemberIds[M::ParentPin])
@@ -261,7 +256,6 @@ void UEdGraphPinBinding::Load(UEdGraphPin& Dst, FStructLoadView Src, ECustomLoad
 	// Todo: Load the private bit field members bHasSnappedChild and bHasSnappedParent 
 	// Dst.SetHasSnappedChild(Members.GrabLeaf().AsBool());
 	// Dst.SetHasSnappedParent(Members.GrabLeaf().AsBool());
-#endif
 #endif
 }
 
@@ -302,9 +296,7 @@ void UEdGraphPinBinding::LoadPinReference(UEdGraphPin& RequestingPin, UEdGraphPi
 	else
 	{
 		checkf(!PinRef, TEXT("Interesting. The Pin already has a value when the loaded ref resolve is deferred."));
-#if PP_OVERRIDE_OBJECT_LOADING
 		::UE::Private::EdGraphPinHelpers::AddUnresolvedPin(RequestingPin, Temp.*_OwningNode, Temp.*_PinId, static_cast<::EPinResolveType>(ResolveType), ArrayIdx);
-#endif
 	}
 }
 
@@ -376,7 +368,6 @@ namespace PlainProps::UE
 {
 void CustomBindBlueprintTypes(EBindMode Mode)
 {
-#if PP_OVERRIDE_OBJECT_LOADING
 	using namespace Blueprint;
 	// temp: create a custom UEdGraphPin (not-a-UClass) binding with a nested UEdGraphPin.Schema ctti binding
 	new TScopedStructBinding<UEdGraphPin, FDefaultRuntime, void>(IndexSchemaEdGraphPin());
@@ -386,7 +377,6 @@ void CustomBindBlueprintTypes(EBindMode Mode)
 	new TScopedDefaultUClassBinding<UEdGraphNode, UEdGraphNodeBinding>();
 #if WITH_EDITOR
 	new TScopedDefaultUClassBinding<UK2Node_EditablePinBase, UK2Node_EditablePinBaseBinding>();
-#endif
 #endif
 }
 } // namespace PlainProps::UE

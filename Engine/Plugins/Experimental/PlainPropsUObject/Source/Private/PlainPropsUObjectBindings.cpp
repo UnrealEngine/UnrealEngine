@@ -4588,7 +4588,6 @@ bool ShouldBind(const UStruct* Struct)
 	{
 		return !!(static_cast<const UScriptStruct*>(Struct)->StructFlags & STRUCT_SerializeNative);
 	}
-#if PP_OVERRIDE_OBJECT_LOADING
 	// Just as we need to include custom serialize structs without properties for BindMembers and GetSuperToBind,
 	// we also need to include all custom bound structs.
 	// temp: for now it is enough to check for the global common structs, but re-indexing every time is wasteful.
@@ -4599,7 +4598,6 @@ bool ShouldBind(const UStruct* Struct)
 	{
 		return true;
 	}
-#endif
 	return false;
 }
 
@@ -4805,10 +4803,7 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 		}
 
 		BindStruct(Id, Struct);
-#if PP_OVERRIDE_OBJECT_LOADING
 		BindStructMeta(GUE.Names.IndexBindId(IndexStructMeta(Struct)), Struct);
-#endif
-
 		GScratchRanges.Reset();
 	}
 	GScratchRanges.Empty();
@@ -4830,7 +4825,6 @@ struct FPlainPropsBindingScope
 		, InstancedStruct(GUE.Structs.InstancedStruct)
 		, InstancedStructContainer(GUE.Structs.InstancedStructContainer)
 		, InlineMulticast({ GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate })
-#if PP_OVERRIDE_OBJECT_LOADING
 		, ClassFlags()
 		, FunctionFlags()
 		, StructFlags()
@@ -4852,7 +4846,6 @@ struct FPlainPropsBindingScope
 		, ScriptStruct(GUE.Structs.ScriptStruct)
 		, ImplementedInterface()
 		, NameStringPair()
-#endif
 	{
 		GUE.Defaults.BindStatic(Transform.BindId, &DefaultTransform);
 		GUE.Defaults.BindZeroes<FGuid>(Guid.BindId);
@@ -4885,7 +4878,6 @@ struct FPlainPropsBindingScope
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
 	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast;
 
-#if PP_OVERRIDE_OBJECT_LOADING
 	TScopedEnumDeclaration<EClassFlags, EEnumMode::Flag, FDefaultRuntime> ClassFlags;
 	TScopedEnumDeclaration<EFunctionFlags, EEnumMode::Flag, FDefaultRuntime> FunctionFlags;
 	TScopedEnumDeclaration<EStructFlags, EEnumMode::Flag, FDefaultRuntime> StructFlags;
@@ -4907,7 +4899,6 @@ struct FPlainPropsBindingScope
 	TScopedStructBinding<UScriptStruct, FDefaultRuntime> ScriptStruct;
 	TScopedStructBinding<FImplementedInterface, FDefaultRuntime> ImplementedInterface;
 	TScopedStructBinding<TPair<FName, FString>, FDefaultRuntime> NameStringPair;
-#endif
 };
 
 } // namespace PlainProps::UE

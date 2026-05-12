@@ -26,8 +26,6 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Temporary macro to switch between property override loading and object override loading
-#define PP_OVERRIDE_OBJECT_LOADING 0
-
 PP_REFLECT_STRUCT(, FImplementedInterface, void, Class, PointerOffset, bImplementedByK2);
 
 PP_REFLECT_FLAG_ENUM(, EClassFlags, 

@@ -608,11 +608,9 @@ void UClassBinding::Load(UClass& Dst, FStructLoadView Src, ECustomLoadMethod Met
 {
 	FMemberLoader Members(Src);
 
-#if PP_OVERRIDE_OBJECT_LOADING
 	::UE::Private::Serialization::UnhashObject(&Dst);
 	TryLoadSuper(&Dst, Members);
 	::UE::Private::Serialization::HashObject(&Dst);
-#endif
 
 	// UClass::Serialize calls Super::Serialize here to serialize all FProperties without yet calling Link
 
