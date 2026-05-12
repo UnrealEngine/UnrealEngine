@@ -24,6 +24,7 @@ public class GameFeaturesToolset : ModuleRules
 				"Engine",
 				"GameFeatures",
 				"Kismet",
+				"PluginUtils",
 				"Projects",
 				"ToolsetRegistry",
 				"UnrealEd",
