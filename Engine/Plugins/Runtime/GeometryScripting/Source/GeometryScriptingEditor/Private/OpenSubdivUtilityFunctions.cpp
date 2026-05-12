@@ -45,15 +45,19 @@ UDynamicMesh* UGeometryScriptLibrary_OpenSubdivFunctions::ApplyPolygroupCatmullC
 			return;
 		}
 
-		TUniquePtr<FGroupTopology> Topo;
-		if (GroupLayer.bDefaultLayer)
-		{
-			Topo = MakeUnique<FGroupTopology>(&EditMesh, true);
-		}
-		else
-		{
-			Topo = MakeUnique<FGroupTopology>(&EditMesh, EditMesh.Attributes()->GetPolygroupLayer(GroupLayer.ExtendedLayerIndex), true);
-		}
+		constexpr bool bAutoBuild = false;
+		TUniquePtr<FGroupTopology> Topo = GroupLayer.bDefaultLayer
+			? MakeUnique<FGroupTopology>(&EditMesh, bAutoBuild)
+			: MakeUnique<FGroupTopology>(&EditMesh, EditMesh.Attributes()->GetPolygroupLayer(GroupLayer.ExtendedLayerIndex), bAutoBuild);
+
+		Topo->ShouldAddExtraCornerAtVert =
+			[&EditMesh](const FGroupTopology& GroupTopology, int32 Vid, const FIndex2i& AttachedGroupEdgeEids)
+				{
+					// Help avoid creating group boundary with only 2 group edges
+					return EditMesh.IsBoundaryVertex(Vid);
+				};
+			
+		Topo->RebuildTopology();
 
 		FSubdividePoly SubD(*Topo, EditMesh, Subdivisions);
 
