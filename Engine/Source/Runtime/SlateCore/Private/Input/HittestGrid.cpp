@@ -38,6 +38,12 @@ static FAutoConsoleVariableRef CVarEnableNavigationExperimental(
 	GEnableNavigationExperimental,
 	TEXT("If true, will use experimental navigation system"));
 
+static bool GEnableNavigationNearestCenterTiebreak = true;
+static FAutoConsoleVariableRef CVarEnableNavigationNearestCenterTiebreak(
+	TEXT("Slate.Navigation.NearestCenterTiebreak"),
+	GEnableNavigationNearestCenterTiebreak,
+	TEXT("If true (default), when navigation candidates are equidistant on the navigation axis the candidate whose center is closest to the source center wins."));
+
 #if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 FHittestGrid::FDebuggingFindNextFocusableWidget FHittestGrid::OnFindNextFocusableWidgetExecuted;
 #endif //WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
@@ -433,11 +439,30 @@ TSharedPtr<SWidget> FHittestGrid::FindFocusableWidget(FSlateRect WidgetRect, con
 					continue;
 				}
 
-				// If this found widget isn't closer then the previously found widget then keep looking.
-				if (BestWidget.IsValid() && !CompareFunc(DestSideFunc(BestWidgetRect), DestSideFunc(TestCandidateRect)))
+				if (BestWidget.IsValid())
 				{
-					AddToNextFocusableWidgetCondidateDebugResults(TestWidget, HittestGridDebuggingText::PreviousWidgetIsBetter);
-					continue;
+					const float BestDestSide = DestSideFunc(BestWidgetRect);
+					const float TestDestSide = DestSideFunc(TestCandidateRect);
+
+					// If the test candidate is further on the navigation axis, keep the current best.
+					if (!CompareFunc(BestDestSide, TestDestSide))
+					{
+						AddToNextFocusableWidgetCondidateDebugResults(TestWidget, HittestGridDebuggingText::PreviousWidgetIsBetter);
+						continue;
+					}
+
+					// Equidistant on the navigation axis: optionally prefer the candidate whose center
+					// is closest to the source center. Gated by Slate.Navigation.NearestCenterTiebreak.
+					if (GEnableNavigationNearestCenterTiebreak && CompareFunc(TestDestSide, BestDestSide))
+					{
+						const float BestDistSq = FVector2f::DistSquared(WidgetRect.GetCenter(), BestWidgetRect.GetCenter());
+						const float TestDistSq = FVector2f::DistSquared(WidgetRect.GetCenter(), TestCandidateRect.GetCenter());
+						if (TestDistSq >= BestDistSq)
+						{
+							AddToNextFocusableWidgetCondidateDebugResults(TestWidget, HittestGridDebuggingText::PreviousWidgetIsBetter);
+							continue;
+						}
+					}
 				}
 
 				// If we have a non escape boundary condition and this widget isn't a descendant of our boundary condition widget then it's invalid so we keep looking.
