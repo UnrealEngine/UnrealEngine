@@ -259,7 +259,9 @@ struct FCustomizableObjectCustomVersion
 		ComponentAddNodeModifierOutputPin,				// Changed the output type of the Component Mesh Add To node from Component to Modifier.
 		
 		MorphStackCategoryName,
-		
+
+		MergerTextureNodes,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

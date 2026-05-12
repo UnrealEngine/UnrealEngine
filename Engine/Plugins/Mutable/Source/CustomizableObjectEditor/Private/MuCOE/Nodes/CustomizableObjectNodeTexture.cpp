@@ -2,7 +2,6 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
 
-#include "MuCOE/Nodes/CustomizableObjectNodePassThroughTexture.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -29,21 +28,77 @@ TSharedPtr<SGraphNode> UCustomizableObjectNodeTextureBase::CreateVisualWidget()
 
 void UCustomizableObjectNodeTexture::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	CustomCreatePin(EGPD_Output, Schema->PC_Texture);
+	TexturePin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture);
+	PassthroughTexturePin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough);
 }
 
 
 void UCustomizableObjectNodeTexture::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
-	
+
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixPinsNamesImageToTexture2)
 	{
-		if (UEdGraphPin* TexturePin = FindPin(TEXT("Image"))) {
-			TexturePin->PinName = TEXT("Texture");
+		if (UEdGraphPin* Pin = FindPin(TEXT("Image"))) {
+			Pin->PinName = TEXT("Texture");
 			UCustomizableObjectNode::ReconstructNode();
+		}
+	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AddedAnyTextureTypeToPassThroughTextures)
+	{
+		// Was UCustomizableObjectNodePassThroughTexture::Texture_DEPRECATED -> PassThroughTexture.
+		// After the class redirect that data is loaded into this->Texture; migrate it only if the node was a passthrough.
+		if (UEdGraphPin* OutputPin = FindPin(TEXT("Texture")))
+		{
+			if (OutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+			{
+				if (Texture)
+				{
+					PassThroughTexture_DEPRECATED = Texture;
+				}
+			}
+		}
+	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName3)
+	{
+		// Pin rename from "Texture" to "PassThrough Texture" only applies to nodes that were originally passthrough.
+		if (UEdGraphPin* FoundPin = FindPin(TEXT("Texture")))
+		{
+			if (FoundPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+			{
+				FoundPin->PinName = TEXT("PassThrough Texture");
+				FoundPin->PinFriendlyName = LOCTEXT("PassThrough_Image_Pin_Category", "PassThrough Texture");
+			}
+		}
+	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MergerTextureNodes)
+	{
+		{
+			UEdGraphPin* Pin = FindPin(TEXT("Texture"));
+			if (!Pin)
+			{
+				Pin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture);
+			}
+			
+			TexturePin = Pin;
+		}
+		
+		{
+			UEdGraphPin* Pin = FindPin(TEXT("PassThrough Texture"));
+			if (!Pin)
+			{
+				Pin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough);
+			}
+			
+			PassthroughTexturePin = Pin; 
+		}
+		
+		if (PassThroughTexture_DEPRECATED)
+		{
+			Texture = PassThroughTexture_DEPRECATED;
 		}
 	}
 }
@@ -77,12 +132,6 @@ TObjectPtr<UTexture> UCustomizableObjectNodeTexture::GetTexture()
 }
 
 
-FText UCustomizableObjectNodeTexture::GetTooltipText() const
-{
-	return LOCTEXT("Texture_Tooltip", "Defines a texture.");
-}
-
-
 void SGraphNodeTexture::Construct(const FArguments& InArgs, UEdGraphNode* InGraphNode)
 {
 	NodeTexture = Cast<UCustomizableObjectNodeTextureBase>(InGraphNode);
@@ -96,10 +145,6 @@ void SGraphNodeTexture::Construct(const FArguments& InArgs, UEdGraphNode* InGrap
 	if (Cast<UCustomizableObjectNodeTexture>(InGraphNode))
 	{
 		TextureSelector = PropPlugin.CreateSingleProperty(NodeTexture, "Texture", SingleDetails);
-	}
-	else if (Cast<UCustomizableObjectNodePassThroughTexture>(InGraphNode))
-	{
-		TextureSelector = PropPlugin.CreateSingleProperty(NodeTexture, "PassThroughTexture", SingleDetails);
 	}
 	else
 	{

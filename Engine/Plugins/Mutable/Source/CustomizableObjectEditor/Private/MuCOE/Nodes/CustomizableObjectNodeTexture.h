@@ -23,7 +23,6 @@ struct FGeometry;
 class SGraphNodeTexture : public SCustomizableObjectNode
 {
 public:
-
 	SLATE_BEGIN_ARGS(SGraphNodeTexture) {}
 	SLATE_END_ARGS();
 
@@ -46,8 +45,6 @@ public:
 	ECheckBoxState IsExpressionPreviewChecked() const;
 	const FSlateBrush* GetExpressionPreviewArrow() const;
 	EVisibility ExpressionPreviewVisibility() const;
-
-public:
 
 	// Pointer to the NodeTexture that owns this SGraphNode
 	UCustomizableObjectNodeTextureBase* NodeTexture = nullptr;
@@ -83,9 +80,6 @@ class UCustomizableObjectNodeTexture : public UCustomizableObjectNodeTextureBase
 public:
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = Texture2D)
-	TObjectPtr<UTexture2D> Texture = nullptr;
-
 	// UCustomizableObjectNode interface
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
@@ -96,7 +90,18 @@ public:
 	// Begin EdGraphNode interface
 	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API FLinearColor GetNodeTitleColor() const override;
-	UE_API FText GetTooltipText() const override;
+	
+	UPROPERTY(EditAnywhere, Category = Texture)
+	TObjectPtr<UTexture> Texture = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UTexture> PassThroughTexture_DEPRECATED = nullptr;
+	
+	UPROPERTY()
+	FEdGraphPinReference TexturePin;
+	
+	UPROPERTY()
+	FEdGraphPinReference PassthroughTexturePin;
 };
 
 #undef UE_API

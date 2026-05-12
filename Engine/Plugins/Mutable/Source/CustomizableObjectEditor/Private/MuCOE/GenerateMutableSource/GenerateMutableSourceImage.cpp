@@ -23,7 +23,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
-#include "MuCOE/Nodes/CustomizableObjectNodePassThroughTexture.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureBinarise.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureColourMap.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureFromChannels.h"
@@ -124,48 +123,75 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 
 	if (const UCustomizableObjectNodeTexture* TypedNodeTex = Cast<UCustomizableObjectNodeTexture>(Node))
 	{
-		UTexture2D* BaseTexture = TypedNodeTex->Texture;
-		if (BaseTexture)
+		if (Pin == TypedNodeTex->TexturePin.Get())
 		{
-			// Check the specific image cache
-			FImageKey ImageKey = FImageKey(Pin);
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode;
-			
-			const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *BaseTexture, nullptr, ReferenceTextureSize);
-
-			if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage>* Cached = GenerationContext.GeneratedImages.Find(ImageKey))
+			if (TypedNodeTex->Texture)
 			{
-				ImageNode = *Cached;
+				if (UTexture2D* BaseTexture = Cast<UTexture2D>(TypedNodeTex->Texture))
+				{
+					// Check the specific image cache
+					FImageKey ImageKey = FImageKey(Pin);
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode;
+				
+					const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *BaseTexture, nullptr, ReferenceTextureSize);
+
+					if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage>* Cached = GenerationContext.GeneratedImages.Find(ImageKey))
+					{
+						ImageNode = *Cached;
+					}
+					else
+					{
+						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ConstantImageNode = new UE::Mutable::Private::NodeImageConstant;
+						ConstantImageNode->Image = GenerateImageConstant(BaseTexture, GenerationContext, false);
+					
+						const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
+						const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(BaseTexture->LODGroup);
+
+						ConstantImageNode->SourceDataDescriptor.bNoMipmaps = BaseTexture->MipGenSettings == TextureMipGenSettings::TMGS_NoMipmaps;
+						ConstantImageNode->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
+						ConstantImageNode->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
+						ConstantImageNode->SourceDataDescriptor.NumNonOptionalLODs = CompilationOptions.MinDiskMips;
+
+						const FString TextureName = GetNameSafe(BaseTexture).ToLower();
+						ConstantImageNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*TextureName), TextureName.Len() * sizeof(FString::ElementType));
+
+						ImageNode = ConstantImageNode;
+
+						GenerationContext.GeneratedImages.Add(ImageKey, ImageNode);
+					}
+
+					Result = ResizeTextureByNumMips(ImageNode, MipsToSkip);
+				}
+				else
+				{
+					GenerationContext.Log(LOCTEXT("TextureNot2D", "Texture is not a Texture 2D."), Node, EMessageSeverity::Warning);
+				}
 			}
 			else
 			{
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ConstantImageNode = new UE::Mutable::Private::NodeImageConstant;
-				ConstantImageNode->Image = GenerateImageConstant(BaseTexture, GenerationContext, false);
-				
-				const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
-				const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(BaseTexture->LODGroup);
-
-				ConstantImageNode->SourceDataDescriptor.bNoMipmaps = BaseTexture->MipGenSettings == TextureMipGenSettings::TMGS_NoMipmaps;
-				ConstantImageNode->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
-				ConstantImageNode->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
-				ConstantImageNode->SourceDataDescriptor.NumNonOptionalLODs = CompilationOptions.MinDiskMips;
-
-				const FString TextureName = GetNameSafe(BaseTexture).ToLower();
-				ConstantImageNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*TextureName), TextureName.Len() * sizeof(FString::ElementType));
-
-				ImageNode = ConstantImageNode;
-
-				GenerationContext.GeneratedImages.Add(ImageKey, ImageNode);
+				GenerationContext.Log(LOCTEXT("MissingImage", "Missing Texture."), Node);
 			}
+		}
+		else if (Pin == TypedNodeTex->PassthroughTexturePin.Get())
+		{
+			if (TypedNodeTex->Texture)
+			{
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ImageNode = new UE::Mutable::Private::NodeImageConstant();
+				ImageNode->Image = GenerateImageConstant(TypedNodeTex->Texture, GenerationContext, true);
 
-			Result = ResizeTextureByNumMips(ImageNode, MipsToSkip);
+				Result = ImageNode;
+			}
+			else
+			{
+				GenerationContext.Log(LOCTEXT("MissingImage", "Missing Texture."), Node);
+			}
 		}
 		else
 		{
-			GenerationContext.Log(LOCTEXT("MissingImage", "Missing image in texture node."), Node, EMessageSeverity::Warning);
+			unimplemented();
 		}
 	}
-
+	
 	else if (const UCustomizableObjectNodeTextureParameter* TypedNodeParam = Cast<UCustomizableObjectNodeTextureParameter>(Node))
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageObjectParameter> ImageParameterNode = GenerateMutableSourceImageParameter(Pin, GenerationContext);
@@ -903,22 +929,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> FactorNode = GenerateMutableSourceFloat(FactorPin, GenerationContext);
 			SaturateNode->Factor = FactorNode;
-		}
-	}
-
-	else if (const UCustomizableObjectNodePassThroughTexture* TypedNodePassThroughTex = Cast<UCustomizableObjectNodePassThroughTexture>(Node))
-	{
-		UTexture* BaseTexture = TypedNodePassThroughTex->PassThroughTexture;
-		if (BaseTexture)
-		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ImageNode = new UE::Mutable::Private::NodeImageConstant();
-			ImageNode->Image = GenerateImageConstant(BaseTexture, GenerationContext, true);
-
-			Result = ImageNode;
-		}
-		else
-		{
-			GenerationContext.Log(LOCTEXT("MissingImagePassThrough", "Missing image in pass-through texture node."), Node);
 		}
 	}
 
