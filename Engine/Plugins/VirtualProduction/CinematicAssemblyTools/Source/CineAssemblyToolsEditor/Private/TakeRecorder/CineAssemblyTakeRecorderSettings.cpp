@@ -9,6 +9,12 @@ void UCineAssemblyTakeRecorderSettings::PostEditChangeProperty(FPropertyChangedE
 {
 	UObject::PostEditChangeProperty(PropertyChangedEvent);
 	SaveConfig();
+
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssemblyTakeRecorderSettings, AssemblySchema))
+	{
+		OnAssemblySchemaChangedDelegate.Broadcast();
+	}
 }
 
 bool UCineAssemblyTakeRecorderSettings::CanEditAssemblySchema() const

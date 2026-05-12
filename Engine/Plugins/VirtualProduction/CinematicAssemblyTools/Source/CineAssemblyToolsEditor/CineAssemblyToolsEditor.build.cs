@@ -56,8 +56,9 @@ namespace UnrealBuildTool.Rules
 					"TakesCore",
 					"ToolMenus",
 					"ToolWidgets",
+					"UniversalObjectLocator",
 					"UnrealEd",
-					"WorkspaceMenuStructure", 
+					"WorkspaceMenuStructure",
 				}
 			);
 		}

@@ -514,7 +514,7 @@ void UCineAssembly::DuplicateManagedSubAssemblies()
 		}
 
 		UCineAssembly* OriginalSubAssembly = Cast<UCineAssembly>(SubSection->GetSequence());
-		if (!OriginalSubAssembly || OriginalSubAssembly->GetPackage() == GetTransientPackage())
+		if (!OriginalSubAssembly)
 		{
 			continue;
 		}
@@ -649,7 +649,7 @@ void UCineAssembly::RenameSubAssemblies()
 		FName TargetName(*DesiredName);
 		if (StaticFindObject(nullptr, GetTransientPackage(), *DesiredName))
 		{
-			TargetName = MakeUniqueObjectName(GetTransientPackage(), nullptr, TargetName);
+			TargetName = MakeUniqueObjectName(GetTransientPackage(), UCineAssembly::StaticClass(), TargetName);
 		}
 
 		SubAssembly->Rename(*TargetName.ToString(), GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
