@@ -38,15 +38,25 @@ private:
 
 struct FNoiseSettings
 {
+	// if NoiseOverride is set, will be used instead of default Octave Noise.
+	TFunction<FVector3d(const FVector& Pos)> NoiseOverride = nullptr;
+	// desired spacing between noise samples, used for both Octave Noise and Noise Override cases
+	float PointSpacing = 1;
+
+	// Octave Noise settings, not used if NoiseOverride is specified
 	float Amplitude = 2;
 	float Frequency = .1;
 	int32 Octaves = 4;
-	float PointSpacing = 1;
 	float Lacunarity = 2;
 	float Persistence = .5;
 
 	FVector NoiseVector(const FVector& Pos, const FNoiseOffsets& Offsets) const
 	{
+		if (NoiseOverride)
+		{
+			return NoiseOverride(Pos);
+		}
+
 		FVector Base = Pos * Frequency;
 		return FVector(
 			OctaveNoise(Base + Offsets.X),
