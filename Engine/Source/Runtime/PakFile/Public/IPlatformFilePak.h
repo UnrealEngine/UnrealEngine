@@ -51,8 +51,18 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 
+#include <atomic>
+
 #ifndef ENABLE_PAKFILE_USE_DIRECTORY_TREE
 #define ENABLE_PAKFILE_USE_DIRECTORY_TREE 1
+#endif
+
+#ifndef EXCLUDE_NONPAK_UE_EXTENSIONS
+// By default EXCLUDE_NONPAK_UE_EXTENSIONS is defined in runtime game and not defined in editor.
+// Use .Build.cs file to define it to 0 if the game relies on accessing loose files.
+// This functionality is not needed in Editor configurations using pak files, because Editor always
+// includes the possibility of any type being uncooked on disk and not in pak.
+#define EXCLUDE_NONPAK_UE_EXTENSIONS (!WITH_EDITOR)
 #endif
 
 class FChunkCacheWorker;
@@ -1955,8 +1965,10 @@ class FPakPlatformFile : public IPlatformFile
 	bool bSigned;
 	/** Synchronization object for accessing the list of currently mounted pak files. */
 	mutable FTransactionallySafeCriticalSection PakListCritical;
-	/** Cache of extensions that we automatically reject if not found in pak file */
+#if EXCLUDE_NONPAK_UE_EXTENSIONS
+	/** Cache of extensions that we automatically reject if not found in pak file. */
 	TSet<FName> ExcludedNonPakExtensions;
+#endif // EXCLUDE_NONPAK_UE_EXTENSIONS
 	/** The extension used for ini files, used for excluding ini files */
 	FString IniFileExtension;
 	/** The filename for the gameusersettings ini file, used for excluding ini files, but not gameusersettings */
@@ -1970,6 +1982,7 @@ class FPakPlatformFile : public IPlatformFile
 	// if true (via -lookloosefirst) then loose/non-ufs files will be looked for before looking in the .pak file
 	// this respects IsNonPakFilenameAllowed()
 	bool bLookLooseFirst = false;
+	std::atomic<bool> bProcessHasEverMountedAPakFile{ false };
 #endif
 
 	/**
