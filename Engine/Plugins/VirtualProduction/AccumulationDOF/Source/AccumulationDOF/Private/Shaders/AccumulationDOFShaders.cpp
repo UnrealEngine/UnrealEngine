@@ -468,7 +468,8 @@ void InjectToSceneColor(
 	bool bDrawProgressBar,
 	float OverscanFraction,
 	bool bDrawPreviewLabel,
-	bool bIsFrozen
+	bool bIsFrozen,
+	bool bApplyAspectFit
 )
 {
 	check(AccumulatedRDG);
@@ -515,6 +516,7 @@ void InjectToSceneColor(
 	PassParameters->OverscanFraction = OverscanFraction;
 	PassParameters->bDrawPreviewLabel = bDrawPreviewLabel ? 1u : 0u;
 	PassParameters->bIsFrozen = bIsFrozen ? 1u : 0u;
+	PassParameters->bApplyAspectFit = bApplyAspectFit ? 1u : 0u;
 
 	// MiniFont texture for preview label text rendering
 	PassParameters->MiniFontTexture = GSystemTextures.AsciiTexture ? GSystemTextures.AsciiTexture->GetRHI() : GSystemTextures.WhiteDummy->GetRHI();

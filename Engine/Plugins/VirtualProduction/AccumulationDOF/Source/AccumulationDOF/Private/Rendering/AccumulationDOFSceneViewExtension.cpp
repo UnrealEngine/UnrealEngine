@@ -255,15 +255,21 @@ FScreenPassTexture FAccumulationDOFSceneViewExtension::ProcessAtMotionBlurPass_R
 		// Get viewport rect
 		const FIntRect ViewRect = SceneColor.ViewRect;
 
-		// Use our injection shader to copy accumulated texture to output
-		// Pass progress bar parameters for preview mode
+		// Use our injection shader to copy accumulated texture to output.
+		// Pass progress bar parameters for preview mode.
+		// bApplyAspectFit=false: SceneColor.ViewRect has already been shrunk to the camera
+		// filmback aspect upstream, so the shader must not letterbox a second time.
 		AccumulationDOF::InjectToSceneColor(
 			GraphBuilder,
 			AccumulatedRDG,
 			Output.Texture,
 			ViewRect,
 			ProgressBarFraction,
-			bDrawProgressBar
+			bDrawProgressBar,
+			/*OverscanFraction=*/0.0f,
+			/*bDrawPreviewLabel=*/false,
+			/*bIsFrozen=*/false,
+			/*bApplyAspectFit=*/false
 		);
 
 		return MoveTemp(Output);

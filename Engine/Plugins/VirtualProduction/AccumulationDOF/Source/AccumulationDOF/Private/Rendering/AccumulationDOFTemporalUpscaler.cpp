@@ -52,13 +52,19 @@ UE::Renderer::Private::ITemporalUpscaler::FOutputs FAccumulationDOFTemporalUpsca
 
 	const bool bDrawProgressBar = ProgressBarFraction >= 0.0f;
 
+	// bApplyAspectFit=false: OutputViewRect has already been shrunk to the camera filmback
+	// aspect upstream, so the shader must not letterbox a second time.
 	InjectToSceneColor(
 		GraphBuilder,
 		AccumulatedRDG,
 		OutputTexture,
 		OutputViewRect,
 		ProgressBarFraction,
-		bDrawProgressBar
+		bDrawProgressBar,
+		/*OverscanFraction=*/0.0f,
+		/*bDrawPreviewLabel=*/false,
+		/*bIsFrozen=*/false,
+		/*bApplyAspectFit=*/false
 	);
 
 	FOutputs Outputs;
