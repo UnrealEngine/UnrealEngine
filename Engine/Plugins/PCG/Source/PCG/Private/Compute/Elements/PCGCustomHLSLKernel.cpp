@@ -1170,17 +1170,27 @@ void UPCGCustomHLSLKernel::InitEntryPoint()
 	// the full fname with number as this will change across executions and cause DDC misses.
 	EntryPoint += TEXT("_") + GetFName().GetPlainNameString();
 
-	const TCHAR InvalidCharacters[] =
+	// Sanitize to a valid HLSL identifier [a-zA-Z_][a-zA-Z0-9_]*.
+	// Explicit ASCII allowlist rather than a blocklist: non-ASCII characters (e.g. from a localized
+	// display name or a non-Latin authored node title) are replaced with '_' instead of reaching the
+	// shader compiler and causing a build failure.
+	for (TCHAR& Char : EntryPoint)
 	{
-		TCHAR('\"'), TCHAR('\\'), TCHAR('\''), TCHAR('\"'), TCHAR(' '), TCHAR(','), TCHAR('.'), TCHAR('|'), TCHAR('&'), TCHAR('!'),
-		TCHAR('~'), TCHAR('\n'), TCHAR('\r'), TCHAR('\t'), TCHAR('@'), TCHAR('#'), TCHAR('/'), TCHAR('('), TCHAR(')'), TCHAR('{'),
-		TCHAR('}'), TCHAR('['), TCHAR(']'), TCHAR('='), TCHAR(';'), TCHAR(':'), TCHAR('^'), TCHAR('%'), TCHAR('$'), TCHAR('`'),
-		TCHAR('-'), TCHAR('+'), TCHAR('*'), TCHAR('<'), TCHAR('>'), TCHAR('?')
-	};
+		const bool bValidIdentifierChar =
+			(Char >= TCHAR('a') && Char <= TCHAR('z')) ||
+			(Char >= TCHAR('A') && Char <= TCHAR('Z')) ||
+			(Char >= TCHAR('0') && Char <= TCHAR('9')) ||
+			(Char == TCHAR('_'));
+		if (!bValidIdentifierChar)
+		{
+			Char = TCHAR('_');
+		}
+	}
 
-	for (TCHAR Char : InvalidCharacters)
+	// HLSL identifiers cannot start with a digit.
+	if (!EntryPoint.IsEmpty() && EntryPoint[0] >= TCHAR('0') && EntryPoint[0] <= TCHAR('9'))
 	{
-		EntryPoint.ReplaceCharInline(Char, TCHAR('_'));
+		EntryPoint.InsertAt(0, TCHAR('_'));
 	}
 }
 
