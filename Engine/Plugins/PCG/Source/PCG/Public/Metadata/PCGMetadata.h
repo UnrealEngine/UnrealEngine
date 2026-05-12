@@ -382,7 +382,7 @@ public:
 
 	UE_API void ComputePointWeightedAttribute(FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const UPCGMetadata* InMetadata);
 	UE_API void ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, const TArrayView<TPair<PCGMetadataEntryKey, float>>& InWeightedKeys, const UPCGMetadata* InMetadata);
-	 // End of move
+	// End of move
 
 	UE_API int64 GetItemKeyCountForParent() const;
 	UE_API int64 GetLocalItemCount() const;
@@ -471,6 +471,14 @@ public:
 	UE_API bool MetadataDomainSupportsParenting(const FPCGMetadataDomainID& InDomainID) const;
 
 private:
+	/** Return a mutable metadata domain. Will allow for Create/Get/Set attributes. Should never be called on input data (as input data is const). */
+	UFUNCTION(BlueprintPure, Category = "PCG|Metadata", meta = (DisplayName = "Mutable Metadata Domain"))
+	FPCGMetadataDomainHandle BP_GetMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID);
+
+	/** Return a const metadata domain. Will allow for Get attributes. Create/Set will fail. */
+	UFUNCTION(BlueprintPure, Category = "PCG|Metadata", meta = (DisplayName = "Const Metadata Domain"))
+	FPCGMetadataDomainHandle BP_GetConstMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID) const;
+
 	// Utility functions to forward calls to FPCGMetadataDomain.
 	template <typename Func, typename ...Args>
 	decltype(auto) WithMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID, Func InFunc, Args&& ...InArgs);

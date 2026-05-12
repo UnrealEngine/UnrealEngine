@@ -7,9 +7,12 @@
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Utils/PCGValueRange.h"
 
+#include "PCGMetadataDomain.generated.h"
+
 #define UE_API PCG_API
 
 class UPCGMetadata;
+class FPCGMetadataDomain;
 
 // @todo_pcg: Support blueprint
 struct FPCGMetadataDomainInitializeParams
@@ -380,5 +383,41 @@ const FPCGMetadataAttribute<T>* FPCGMetadataDomain::GetConstTypedAttribute(FName
 		? static_cast<const FPCGMetadataAttribute<T>*>(BaseAttribute)
 		: nullptr;
 }
+
+/**
+ * Handle wrapping around a Metadata domain to be copied and passed around in BP.
+ */
+USTRUCT(BlueprintType)
+struct FPCGMetadataDomainHandle
+{
+	GENERATED_BODY()
+	
+	const FPCGMetadataDomain* GetConstDomain() const;
+	FPCGMetadataDomain* GetMutableDomain();
+
+private:
+	friend UPCGMetadata;
+
+	bool bConst = false;
+	TWeakPtr<FPCGMetadataDomain> DomainHandle;
+};
+
+UCLASS()
+class UPCGMetadataDomainLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+private:
+	/**
+	 * Create an attribute of the type given by the DefaultValue.
+	 * @param Domain Handle on the Metadata domain to create the attribute on
+	 * @param AttributeName Name of the attribute
+	 * @param DefaultValue Default value of the attribute, also driving the underlying type
+	 * @param bAllowsInterpolation If the attribute can be interpolated
+	 * @return true if the creation succeeded.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "PCG|MetadataDomain", meta = (ScriptMethod, CustomStructureParam = "DefaultValue", AllowAbstract = "false"))
+	static bool CreateAttributeFromValue(const FPCGMetadataDomainHandle& Domain, const FName AttributeName, const int32& DefaultValue, bool bAllowsInterpolation = true);
+	DECLARE_FUNCTION(execCreateAttributeFromValue);
+};
 
 #undef UE_API
