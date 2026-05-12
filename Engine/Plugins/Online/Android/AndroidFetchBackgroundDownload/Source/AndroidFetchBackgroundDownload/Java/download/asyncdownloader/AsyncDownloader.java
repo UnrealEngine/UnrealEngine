@@ -315,7 +315,7 @@ public class AsyncDownloader {
 				}
 
 				@Override public void onResponse(@NonNull Call Call, @NonNull Response Response) {
-					//Log.debug("onResponse: begin downloading | Id=" + Entry.Request.Id);
+					Log.debug("onResponse: begin downloading | Id=" + Entry.Request.Id);
 					Entry.bResponseReceived = true;
 
 					String DebugString = "";
@@ -362,6 +362,7 @@ public class AsyncDownloader {
 					Entry.Listener.OnStart(Entry.Request.Id, DebugString, System.currentTimeMillis());
 
 					try (Response response = Response) {
+						Log.debug("onResponse: protocol=" + response.protocol() + " | Id=" + Entry.Request.Id);
 						int Code = response.code();
 						if (!response.isSuccessful()) {
 							Log.error("onResponse: error: not successful | Id=" + Entry.Request.Id + " | Code=" + Code);
@@ -433,7 +434,7 @@ public class AsyncDownloader {
 						return;
 					}
 
-					//Log.debug("onResponse: download completed | Id=" + Entry.Request.Id);
+					Log.debug("onResponse: download completed | Id=" + Entry.Request.Id);
 					synchronized(syncRoot) {
 						if (Entries.remove(Entry.Request.Id) != null)
 						{
@@ -525,7 +526,7 @@ public class AsyncDownloader {
 		volatile EState State = EState.PENDING;
 		volatile @Nullable Call currentCall;
 		volatile int Attempts = 0;				// total attempts across all URLs
-		volatile int UrlIndex = 0;				// which URL we’ll try next
+		volatile int UrlIndex = 0;				// which URL we'll try next
 		volatile long DownloadedSoFar = 0L;		// tracked for progress (file length + session)
 		volatile boolean bResponseReceived = false; // true once HTTP response headers are received (real connection)
 		volatile boolean UserPaused = false;	// true if pause(Id) was requested
