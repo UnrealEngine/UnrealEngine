@@ -2305,15 +2305,34 @@ FBoxSphereBounds USkinnedMeshComponent::CalcMeshBound(const FVector3f& RootOffse
 
 void USkinnedMeshComponent::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const
 {
+#if WITH_EDITOR
+	// We cannot read the asset's bounds while it is compiling. Reaching into USkinnedAsset::GetBounds()
+	// during a LockPropertiesUntil() can self-deadlock the GT against its own parked async-build worker
+	// (e.g. UGroomComponent::CalcBounds running from SendAllEndOfFrameUpdates while a reimport holds the lock).
+	// Match the pattern already enforced by USkinnedMeshComponent::UpdateBounds and SendRenderDynamicData_Concurrent.
+	if (IsCompiling())
+	{
+		OutBounds = FBoxSphereBounds(ForceInitToZero);
+		return;
+	}
+#endif
+
 	const USkinnedMeshComponent* const LeaderPoseComponentInst = LeaderPoseComponent.Get();
 
 	if (GetSkinnedAsset())
 	{
-		// Get the Pre-skinned bounds from the skeletal mesh. Note that these bounds are the "ExtendedBounds", so they can be tweaked on the SkeletalMesh   
+		// Get the Pre-skinned bounds from the skeletal mesh. Note that these bounds are the "ExtendedBounds", so they can be tweaked on the SkeletalMesh
 		OutBounds = GetSkinnedAsset()->GetBounds();
 	}
 	else if(LeaderPoseComponentInst && LeaderPoseComponentInst->GetSkinnedAsset())
 	{
+#if WITH_EDITOR
+		if (LeaderPoseComponentInst->IsCompiling())
+		{
+			OutBounds = FBoxSphereBounds(ForceInitToZero);
+			return;
+		}
+#endif
 		// Get the bounds from the leader pose if ther is no skeletal mesh
 		OutBounds = LeaderPoseComponentInst->GetSkinnedAsset()->GetBounds();
 	}
