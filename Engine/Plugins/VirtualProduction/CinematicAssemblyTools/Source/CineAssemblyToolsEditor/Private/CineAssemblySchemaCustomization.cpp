@@ -221,9 +221,9 @@ bool FCineAssemblySchemaCustomization::ValidateDefaultAssemblyName(const FText& 
 		return false;
 	}
 
-	if (PotentialName.Contains(TEXT("{assembly}")))
+	if (PotentialName.Contains(TEXT("{assembly}")) || PotentialName.Contains(TEXT("{cat:assembly}")))
 	{
-		OutErrorMessage = LOCTEXT("RecursiveAssemblyTokenError", "The default assembly name cannot use the {assembly} token");
+		OutErrorMessage = LOCTEXT("RecursiveAssemblyTokenError", "The {assembly} token cannot be used in an assembly name because it is self-referential.");
 		return false;
 	}
 

@@ -63,7 +63,6 @@ TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 			.VAlign(VAlign_Top)
 			.Padding(SectionTextPadding)
 			[
-				// TODO: Validate that the tokenized text could possibly be a valid asset name
 				SAssignNew(EditableTextBlock, SNamingTokensEditableTextBox)
 					.SupportInlineEdit(true)
 					.ShouldEvaluateTokens(false)
@@ -71,6 +70,7 @@ TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 					.DisplayBorderImage(false)
 					.Text(this, &FSubAssemblySection::GetSectionText)
 					.OnTextCommitted(this, &FSubAssemblySection::SetSectionText)
+					.OnValidateTokenizedText(this, &FSubAssemblySection::ValidateSectionText)
 			]
 
 			+ SHorizontalBox::Slot()
@@ -155,6 +155,19 @@ void FSubAssemblySection::SetSectionText(const FText& InText, ETextCommit::Type 
 	{
 		MovieSceneSubAssemblySection->SetSequenceName(InText);
 	}
+}
+
+bool FSubAssemblySection::ValidateSectionText(const FText& InText, FText& OutErrorMessage) const
+{
+	// SubAssemblies cannot use the {assembly} token in their name because it resolves to the SubAssembly name itself, causing infinite name recursion.
+	// The {parent} token is the correct way to reference the top-level assembly name.
+	const FString PotentialName = InText.ToString();
+	if (PotentialName.Contains(TEXT("{assembly}")) || PotentialName.Contains(TEXT("{cat:assembly}")))
+	{
+		OutErrorMessage = LOCTEXT("SubAssemblyAssemblyTokenError", "The {assembly} token cannot be used in an assembly name because it is self-referential. Use {parent} instead to reference the top-level assembly name.");
+		return false;
+	}
+	return true;
 }
 
 FText FSubAssemblySection::GetOriginText() const

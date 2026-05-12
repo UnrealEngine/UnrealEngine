@@ -1094,6 +1094,18 @@ bool SCineAssemblyAssetTreeView::OnValidateTreeItemName(const FText& InText, FTe
 		return false;
 	}
 
+	// SubAssemblies cannot use the {assembly} token in their name because it resolves to the SubAssembly name itself, causing infinite name recursion.
+	// The {parent} token is the correct way to reference the top-level assembly name.
+	if (TreeItem->AsSubAssemblySection())
+	{
+		const FString PotentialName = InText.ToString();
+		if (PotentialName.Contains(TEXT("{assembly}")) || PotentialName.Contains(TEXT("{cat:assembly}")))
+		{
+			OutErrorMessage = LOCTEXT("SubAssemblyAssemblyTokenError", "The {assembly} token cannot be used in an assembly name because it is self-referential. Use {parent} instead to reference the top-level assembly name.");
+			return false;
+		}
+	}
+
 	// Check to see if the parent folder already contains an item of the same type with the same name
 	// Note: We only check folder names, because asset names may contain tokens, and identical tokenized names for different assets is fine
 	if (TreeItem->AsFolder())

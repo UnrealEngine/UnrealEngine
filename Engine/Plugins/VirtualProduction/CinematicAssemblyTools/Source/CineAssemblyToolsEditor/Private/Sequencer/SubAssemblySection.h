@@ -35,6 +35,9 @@ private:
 	/** Set the name of the sequence in a template section */
 	void SetSectionText(const FText& InText, ETextCommit::Type InCommitType);
 
+	/** Validate the tokenized Subassembly name */
+	bool ValidateSectionText(const FText& InText, FText& OutErrorMessage) const;
+
 	/** If this is a template section, return the name of the template object. Otherwise, return text indicating that this is a reference section. */
 	FText GetOriginText() const;
 
