@@ -91,6 +91,8 @@ struct FZenCacheStoreParams
 	int32 MaxBatchPutKB = 1024;
 	int32 RecordBatchSize = 8;
 	int32 ChunksBatchSize = 8;
+	float ReadyWaitMs = 5000.0f;
+	float ReadyWaitBuildMachineMs = 120000.0f;
 	float DeactivateAtMs = -1.0f;
 	TOptional<bool> bLocal;
 	TOptional<bool> bRemote;
@@ -99,6 +101,8 @@ struct FZenCacheStoreParams
 	bool bWriteOnly = false;
 	bool bBypassProxy = true;
 	bool bNamespacedRpcEndpoint = false;
+	bool bReadyWaitRetry = false;
+	bool bReadyWaitRetryBuildMachine = true;
 
 	void Parse(const TCHAR* NodeName, const TCHAR* Config);
 };
@@ -216,6 +220,7 @@ public:
 	}
 
 private:
+	bool ReadyWait(const FZenCacheStoreParams& Params);
 	void Initialize(const FZenCacheStoreParams& Params);
 
 	bool IsServiceReady();
@@ -1851,6 +1856,99 @@ FZenCacheStore::~FZenCacheStore()
 	}
 }
 
+bool FZenCacheStore::ReadyWait(const FZenCacheStoreParams& Params)
+{
+	const float ReadyWaitMs = GIsBuildMachine ? Params.ReadyWaitBuildMachineMs : Params.ReadyWaitMs;
+	const bool bReadyWaitRetry = GIsBuildMachine ? Params.bReadyWaitRetryBuildMachine : Params.bReadyWaitRetry;
+
+	const Zen::FZenServiceEndpoint& ZenServiceEndpoint = ZenService.GetInstance().GetEndpoint();
+
+	bool bReady = false;
+	uint64 ReadyWaitStartTime = FPlatformTime::Cycles64();
+	TStringBuilder<64> ResultContext;
+
+	while (true)
+	{
+		uint64 LoopStartTime = FPlatformTime::Cycles64();
+		uint32 ReadyWaitMsRemaining = static_cast<uint32>(FMath::Max<double>(0.0, ReadyWaitMs - FPlatformTime::ToMilliseconds64(LoopStartTime - ReadyWaitStartTime)));
+		if (ReadyWaitMsRemaining < 1)
+		{
+			break;
+		}
+
+		// Issue a synchronous health/ready request with a limited total time
+		FHttpClientParams ReadinessClientParams;
+		ReadinessClientParams.Version = EHttpVersion::V2;
+		ReadinessClientParams.MaxRequests = 1;
+		ReadinessClientParams.MinRequests = 1;
+
+		ReadinessClientParams.TotalTimeoutMs = ReadyWaitMsRemaining;
+		ReadinessClientParams.bBypassProxy = Params.bBypassProxy;
+		THttpUniquePtr<IHttpClient> ReadinessClient = ConnectionPool->CreateClient(ReadinessClientParams);
+		THttpUniquePtr<IHttpRequest> ReadinessRequest = ReadinessClient->TryCreateRequest({});
+		SetRequestUri(*ReadinessRequest, ANSITEXTVIEW("/health/ready"));
+		ReadinessRequest->SetMethod(EHttpMethod::Get);
+		ReadinessRequest->AddAcceptType(EHttpMediaType::Text);
+		EHealth Health = EHealth::Unknown;
+		FString ResponseString;
+		FHealthReceiver HealthReceiver(Health, &ResponseString);
+		THttpUniquePtr<IHttpResponse> ReadinessResponse;
+		ReadinessRequest->Send(&HealthReceiver, ReadinessResponse);
+
+		if (ReadinessResponse->GetErrorCode() == EHttpErrorCode::None &&
+			(ReadinessResponse->GetStatusCode() >= 200 && ReadinessResponse->GetStatusCode() <= 299))
+		{
+			bReady = Health == EHealth::Ok; // -V547
+			ResultContext.Reset();
+			ResultContext.Appendf(TEXT("Status: %s."), *ResponseString);
+		}
+		else
+		{
+			ResultContext.Reset();
+			ResultContext.Appendf(TEXT("ErrorCode: %s, Error: %s, Status: %d, Response: %s."),
+					*WriteToString<16>(LexToString(ReadinessResponse->GetErrorCode())),
+					ReadinessResponse->GetStatusCode() == 0 ? TEXT("") : *WriteToString<64>(ReadinessResponse->GetError()),
+					ReadinessResponse->GetStatusCode(),
+					*ResponseString);
+		}
+
+		if (bReady || !bReadyWaitRetry)
+		{
+			break;
+		}
+
+		// Sleep zero to 100ms before retrying again
+		const double DesiredLoopDuration = FMath::Min<double>(100.0, (double)ReadyWaitMsRemaining);
+		FPlatformProcess::Sleep(static_cast<float>(FMath::Max<double>(0.0, DesiredLoopDuration - FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - LoopStartTime))/1000.0));
+	}
+
+	if (bReady)
+	{
+		UE_LOGF(LogDerivedDataCache, Display,
+			"%ls: Using ZenServer HTTP service at %ls with namespace %ls. %ls",
+			*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace, *ResultContext);
+	}
+	else
+	{
+		if (ZenService.GetInstance().IsServiceRunningLocally())
+		{
+			UE_LOGF(LogDerivedDataCache, Warning,
+				"%ls: Unable to reach ZenServer HTTP service at %ls with namespace %ls. %ls",
+				*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace,
+				*ResultContext);
+		}
+		else
+		{
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Unable to reach ZenServer HTTP service at %ls with namespace %ls. %ls",
+				*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace,
+				*ResultContext);
+		}
+	}
+
+	return bReady;
+}
+
 void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 {
 	NodeName = Params.Name;
@@ -1875,62 +1973,7 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 	ConnectionPoolParams.MinConnections = MaxConnections;
 	ConnectionPool = IHttpManager::Get().CreateConnectionPool(ConnectionPoolParams);
 
-	bool bReady = false;
-	{
-		// Issue a synchronous health/ready request with a limited total time
-		FHttpClientParams ReadinessClientParams;
-		ReadinessClientParams.Version = EHttpVersion::V2;
-		ReadinessClientParams.MaxRequests = 1;
-		ReadinessClientParams.MinRequests = 1;
-		// 5 second total time limit for the initial readiness check request in non-buildmachine use cases
-		// 120 second (2 min) total time limit for buildmachine use cases
-		ReadinessClientParams.TotalTimeoutMs = GIsBuildMachine ? 120000 : 5000;
-		ReadinessClientParams.bBypassProxy = Params.bBypassProxy;
-		THttpUniquePtr<IHttpClient> ReadinessClient = ConnectionPool->CreateClient(ReadinessClientParams);
-		THttpUniquePtr<IHttpRequest> ReadinessRequest = ReadinessClient->TryCreateRequest({});
-		SetRequestUri(*ReadinessRequest, ANSITEXTVIEW("/health/ready"));
-		ReadinessRequest->SetMethod(EHttpMethod::Get);
-		ReadinessRequest->AddAcceptType(EHttpMediaType::Text);
-		EHealth Health = EHealth::Unknown;
-		FString ResponseString;
-		FHealthReceiver HealthReceiver(Health, &ResponseString);
-		THttpUniquePtr<IHttpResponse> ReadinessResponse;
-		ReadinessRequest->Send(&HealthReceiver, ReadinessResponse);
-		bReady = Health == EHealth::Ok; // -V547
-
-		const Zen::FZenServiceEndpoint& ZenServiceEndpoint = ZenService.GetInstance().GetEndpoint();
-
-		if (ReadinessResponse->GetErrorCode() == EHttpErrorCode::None &&
-			(ReadinessResponse->GetStatusCode() >= 200 && ReadinessResponse->GetStatusCode() <= 299))
-		{
-			UE_LOGF(LogDerivedDataCache, Display,
-				"%ls: Using ZenServer HTTP service at %ls with namespace %ls status: %ls.",
-				*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace, *ResponseString);
-		}
-		else
-		{
-			if (ZenService.GetInstance().IsServiceRunningLocally())
-			{
-				UE_LOGF(LogDerivedDataCache, Warning,
-					"%ls: Unable to reach ZenServer HTTP service at %ls with namespace %ls. ErrorCode: %ls, Error: %ls, Status: %d, Response: %ls",
-					*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace,
-					*WriteToString<16>(LexToString(ReadinessResponse->GetErrorCode())),
-					ReadinessResponse->GetStatusCode() == 0 ? TEXT("") : *WriteToString<64>(ReadinessResponse->GetError()),
-					ReadinessResponse->GetStatusCode(),
-					*ResponseString);
-			}
-			else
-			{
-				UE_LOGF(LogDerivedDataCache, Display,
-					"%ls: Unable to reach ZenServer HTTP service at %ls with namespace %ls. ErrorCode: %ls, Error: %ls, Status: %d, Response: %ls",
-					*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace,
-					*WriteToString<16>(LexToString(ReadinessResponse->GetErrorCode())),
-					ReadinessResponse->GetStatusCode() == 0 ? TEXT("") : *WriteToString<64>(ReadinessResponse->GetError()),
-					ReadinessResponse->GetStatusCode(),
-					*ResponseString);
-			}
-		}
-	}
+	bool bReady = ReadyWait(Params);
 
 	FHttpClientParams ClientParams;
 	ClientParams.MaxRequests = RequestPoolSize + RequestPoolOverflowSize;
@@ -2335,6 +2378,12 @@ void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Bool(Config, TEXT("Flush="), bFlush);
 	FParse::Bool(Config, TEXT("BypassProxy="), bBypassProxy);
 	FParse::Bool(Config, TEXT("NamespacedRpcEndpoint="), bNamespacedRpcEndpoint);
+
+	// Readiness waiting
+	FParse::Value(Config, TEXT("ReadyWait="), ReadyWaitMs);
+	FParse::Value(Config, TEXT("ReadyWaitBuildMachineMs="), ReadyWaitBuildMachineMs);
+	FParse::Bool(Config, TEXT("ReadyWaitRetry="), bReadyWaitRetry);
+	FParse::Bool(Config, TEXT("ReadyWaitRetryBuildMachine="), bReadyWaitRetryBuildMachine);
 
 	// Performance deactivation
 	FParse::Value(Config, TEXT("DeactivateAt="), DeactivateAtMs);
