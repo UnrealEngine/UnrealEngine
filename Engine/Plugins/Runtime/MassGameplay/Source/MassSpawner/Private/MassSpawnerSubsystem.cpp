@@ -135,28 +135,37 @@ TSharedPtr<FMassEntityManager::FEntityCreationContext> UMassSpawnerSubsystem::Do
 	TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext
 		= EntityManager->BatchCreateEntities(EntityTemplate.GetArchetype(), EntityTemplate.GetSharedFragmentValues(), NumToSpawn, SpawnedEntities);
 
-	// 2. Copy data from FMassEntityTemplate.Fragments.
-	//		a. @todo, could be done as part of creation?
-	TConstArrayView<FInstancedStruct> FragmentInstances = EntityTemplate.GetInitialFragmentValues();
-	EntityManager->BatchSetEntityFragmentValues(CreationContext->GetEntityCollections(*EntityManager.Get()), FragmentInstances);
-	
-	// 3. Run SpawnDataInitializer, if set. This is a special type of processor that operates on the entities to initialize them.
-	// e.g., will run UInstancedActorsInitializerProcessor for Mass InstancedActors
-	UMassProcessor* SpawnDataInitializer = SpawnData.IsValid() 
-		? GetSpawnDataInitializer(InitializerClass) 
-		: nullptr;
-
-	if (SpawnDataInitializer)
+	if (SpawnedEntities.Num())
 	{
-		FMassProcessingContext ProcessingContext(EntityManager, /*TimeDelta=*/0.0f, /*bInFlushCommandBuffer=*/false);
-		ProcessingContext.AuxData = SpawnData;
-		UE::Mass::Executor::RunProcessorsView(MakeArrayView(&SpawnDataInitializer, 1), ProcessingContext, CreationContext->GetEntityCollections(*EntityManager.Get()));
+		// 2. Copy data from FMassEntityTemplate.Fragments.
+		//		a. @todo, could be done as part of creation?
+		TConstArrayView<FInstancedStruct> FragmentInstances = EntityTemplate.GetInitialFragmentValues();
+
+		// note: using UE::Mass::Utils::CreateEntityCollections rather than CreationContext->GetEntityCollections since the creation context could have been 
+		// created outside of this function and reused in a loop to call DoSpawning, in which case CreationContext->GetEntityCollections
+		// would contain more than just the freshly created entities
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(*EntityManager, SpawnedEntities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
+		EntityManager->BatchSetEntityFragmentValues(EntityCollections, FragmentInstances);
+
+		// 3. Run SpawnDataInitializer, if set. This is a special type of processor that operates on the entities to initialize them.
+		// e.g., will run UInstancedActorsInitializerProcessor for Mass InstancedActors
+		UMassProcessor* SpawnDataInitializer = SpawnData.IsValid()
+			? GetSpawnDataInitializer(InitializerClass)
+			: nullptr;
+
+		if (SpawnDataInitializer)
+		{
+			FMassProcessingContext ProcessingContext(EntityManager, /*TimeDelta=*/0.0f, /*bInFlushCommandBuffer=*/false);
+			ProcessingContext.AuxData = SpawnData;
+			UE::Mass::Executor::RunProcessorsView(MakeArrayView(&SpawnDataInitializer, 1), ProcessingContext, EntityCollections);
+		}
+
+		OutEntities.Append(MoveTemp(SpawnedEntities));
+
+		// 4. "OnEntitiesCreated" notifies will be sent out once the CreationContext gets destroyed (via its destructor).
+		// The caller can postpone this moment keeping the returned CreationContext alive as long as needed.
 	}
-
-	OutEntities.Append(MoveTemp(SpawnedEntities));
-
-	// 4. "OnEntitiesCreated" notifies will be sent out once the CreationContext gets destroyed (via its destructor).
-	// The caller can postpone this moment keeping the returned CreationContext alive as long as needed.
 
 	return CreationContext;
 }
