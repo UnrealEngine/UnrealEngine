@@ -7,7 +7,6 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
-#include "GroomComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMassCrowdRepresentationActorManagement)
 
@@ -30,11 +29,6 @@ void UMetaHumanMassCrowdRepresentationActorManagement::SetActorEnabled(const EMa
 		if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 		{
 			SceneComponent->SetVisibility(bEnabled && !SceneComponent->ComponentTags.Contains(HiddenTag));
-
-			if (UGroomComponent* GroomComp = Cast<UGroomComponent>(SceneComponent))
-			{
-				GroomComp->SetEnableSimulation(bEnabled);
-			}
 		}
 	}
 }
