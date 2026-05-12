@@ -106,6 +106,9 @@ public:
 	/** Empty the track area */
 	UE_API void Empty();
 
+	/** Drop slots whose track lane has been destroyed because no row holds it any more. */
+	UE_API void PurgeDeadTrackSlots();
+
 	/** Add a new track slot to this area for the given node. The slot will be automatically cleaned up when all external references to the supplied slot are removed. */
 	UE_API void AddTrackSlot(const TViewModelPtr<IOutlinerExtension>& InDataModel, const TSharedPtr<STrackLane>& InSlot);
 

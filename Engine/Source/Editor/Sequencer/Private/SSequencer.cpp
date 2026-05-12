@@ -2733,16 +2733,17 @@ void SSequencer::UpdateLayoutTree()
 {
 	using namespace UE::Sequencer;
 
-	TrackArea->Empty();
-	PinnedTrackArea->Empty();
-
 	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 	if ( Sequencer.IsValid() )
 	{
 		// Update the node tree
 		Sequencer->GetNodeTree()->Update();
 
-		// This must come after the selection state has been restored so that the tree and curve editor are populated with the correctly selected nodes
+		// Existing track lanes are kept so they (and the keys, decoration backgrounds, and
+		// section widgets they own) remain on screen. STableViewBase's incremental
+		// generation pass reuses any rows whose models are still in the tree and only
+		// retires rows whose models are gone, which in turn drops references to the
+		// track lanes that should no longer exist.
 		TreeView->Refresh();
 
 		if (!NodePathToRename.IsEmpty())
