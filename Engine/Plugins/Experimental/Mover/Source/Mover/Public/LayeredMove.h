@@ -160,6 +160,19 @@ struct FLayeredMoveBase
 	UE_API virtual FString ToSimpleString() const;
 
 	virtual void AddReferencedObjects(class FReferenceCollector& Collector) {}
+
+	// Returns true if this move is considered nearly equal to Other for comparison purposes.
+	// Other is guaranteed to be the same struct type. Override in subclasses to allow
+	// tolerance-based equality instead of exact field matching (e.g. for server-side
+	// proposal validation in ChaosMover's Proposed auth style).
+	// Default: uses UScriptStruct's strict Identical test. If the struct's TStructOpsTypeTraits
+	// declares WithIdenticalViaEquality, CompareScriptStruct calls operator== on the struct;
+	// otherwise it compares each UPROPERTY field individually via reflection. Check the struct's
+	// TStructOpsTypeTraits specialization to know which path applies to a given subtype.
+	virtual bool IsNearlyEqualTo(const FLayeredMoveBase& Other) const
+	{
+		return GetScriptStruct()->CompareScriptStruct(this, &Other, /* PortFlags = */ 0);
+	}
 };
 
 template<>
