@@ -294,7 +294,7 @@ void UMetaHumanPerformance::SetFootageCaptureData(UFootageCaptureData* InFootage
 
 	if (FootageCaptureData)
 	{
-		FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
+		FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
 	}
 }
 
@@ -339,7 +339,7 @@ void UMetaHumanPerformance::SetInputType(EDataInputType InInputType)
 		FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
 		if (InputType != EDataInputType::Audio)
 		{
-			FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
+			FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
 		}
 	}
 }
@@ -612,7 +612,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (FootageCaptureData)
 			{
 				FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);   // prevent duplicates
-				FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
+				FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
 			}
 		}
 		// Timecode alignment changed but not to or from None - preserve frame offsets
@@ -829,7 +829,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (FootageCaptureData)
 	{
-		FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
+		FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
 	}
 
 	if (DefaultSolver)
@@ -2359,9 +2359,19 @@ bool UMetaHumanPerformance::CanProcess() const
 				return false;
 			}
 
-			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequences | ECaptureDataInitializedCheck::Calibrations | ECaptureDataInitializedCheck::Metadata))
+			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequences | ECaptureDataInitializedCheck::Metadata))
 			{
 				return false;
+			}
+
+			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::Calibrations))
+			{
+				if (!(FootageCaptureData->DepthSequences.IsEmpty() && FootageCaptureData->ImageSequences.Num() >= 2))
+				{
+					return false;
+				}
+				// Allow processing without calibration when stereo depth generation is possible (>=2 RGB cameras, no depth sequences).
+				// The editor toolkit will prompt the user to assign a calibration before processing starts.
 			}
 
 			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::DepthSequences) && FootageCaptureData->ImageSequences.Num() < 2)
@@ -2473,10 +2483,19 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 				return FText::Format(LOCTEXT("CannotProcessFootagePluginDisabledTooltipText", "{0} please make sure the Depth Processing plugin is enabled. (Available on Fab)"), ToEnableThisOption);
 			}
 
-			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::ImageSequences | ECaptureDataInitializedCheck::Calibrations | ECaptureDataInitializedCheck::Metadata);
+			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::ImageSequences | ECaptureDataInitializedCheck::Metadata);
 			if (VerifyResult.HasError())
 			{
 				return FText::Format(LOCTEXT("CannotProcessFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
+			}
+
+			VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Calibrations);
+			if (VerifyResult.HasError())
+			{
+				if (!(FootageCaptureData->DepthSequences.IsEmpty() && FootageCaptureData->ImageSequences.Num() >= 2))
+				{
+					return FText::Format(LOCTEXT("CannotProcessFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
+				}
 			}
 
 			VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::DepthSequences);
@@ -3263,6 +3282,20 @@ void UMetaHumanPerformance::UpdateCaptureDataConfigName()
 	}
 }
 
+void UMetaHumanPerformance::OnCaptureDataInternalsChanged()
+{
+	UpdateCaptureDataConfigName();
+
+	// Re-populate camera names from the (potentially updated) calibration data
+	UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
+
+#if WITH_EDITOR
+	// Notify listeners (e.g. the editor toolkit) so the UI refreshes
+	constexpr bool bResetRanges = false;
+	OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
+#endif
+}
+
 bool UMetaHumanPerformance::HasDepthData() const
 {
 	if (!IsValid(FootageCaptureData))
@@ -3303,6 +3336,17 @@ bool UMetaHumanPerformance::HasDepthData() const
 	}
 	
 	return true;
+}
+
+bool UMetaHumanPerformance::NeedsCalibrationForDepthGeneration() const
+{
+	// Returns true when processing is otherwise ready but calibration is missing or invalid for stereo depth generation.
+	return CanProcess()
+		&& InputType == EDataInputType::DepthFootage
+		&& IsValid(FootageCaptureData)
+		&& FootageCaptureData->DepthSequences.IsEmpty()
+		&& FootageCaptureData->ImageSequences.Num() >= 2
+		&& !FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::Calibrations);
 }
 
 bool UMetaHumanPerformance::ShouldShowDepthParameters() const

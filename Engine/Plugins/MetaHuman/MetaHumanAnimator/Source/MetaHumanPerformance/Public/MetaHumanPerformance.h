@@ -525,6 +525,8 @@ public:
 
 	METAHUMANPERFORMANCE_API bool HasDepthData() const;
 
+	/** Returns true if depth can be generated from stereo RGB cameras but calibration is missing */
+	METAHUMANPERFORMANCE_API bool NeedsCalibrationForDepthGeneration() const;
 	UFUNCTION()
 	METAHUMANPERFORMANCE_API bool ShouldShowDepthParameters() const;
 
@@ -629,6 +631,7 @@ private:
 	METAHUMANPERFORMANCE_API void LoadDefaultControlRig();
 
 	METAHUMANPERFORMANCE_API void UpdateCaptureDataConfigName();
+	METAHUMANPERFORMANCE_API void OnCaptureDataInternalsChanged();
 	METAHUMANPERFORMANCE_API TArray<UE::MetaHuman::FSequencedImageTrackInfo> CreateSequencedImageTrackInfos();
 	METAHUMANPERFORMANCE_API bool FootageCaptureDataViewLookupsAreValid() const;
 
