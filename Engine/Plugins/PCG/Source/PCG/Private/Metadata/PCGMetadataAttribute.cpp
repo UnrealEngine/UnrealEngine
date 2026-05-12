@@ -199,62 +199,6 @@ namespace PCG::Private
 		case EPCGMetadataTypes::Struct:
 			ScriptStruct = Cast<UScriptStruct>(Desc.ValueTypeObject);
 			break;
-
-		// @todo_pcg: Support class and objects
-// 		case EPCGMetadataTypes::Class:
-// 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
-// 			{
-// 				FClassProperty* Prop = new FClassProperty(PropertyScope, Desc.Name);
-// #if WITH_EDITORONLY_DATA
-// 				Prop->SetMetaClass(const_cast<UClass*>(Desc.ValueTypeObject ? Cast<UClass>(Desc.ValueTypeObject) : Class));
-// #else
-// 				Prop->SetMetaClass(const_cast<UClass*>(Class));
-// #endif
-// 				Prop->PropertyClass = UClass::StaticClass();
-// 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-// 				return Prop;
-// 			}
-// 			break;
-// 		case EPCGMetadataTypes::SoftClass:
-// 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
-// 			{
-// 				FSoftClassProperty* Prop = new FSoftClassProperty(PropertyScope, Desc.Name);
-// #if WITH_EDITORONLY_DATA
-// 				Prop->SetMetaClass(const_cast<UClass*>(Desc.ValueTypeObject ? Cast<UClass>(Desc.ValueTypeObject) : Class));
-// #else
-// 				Prop->SetMetaClass(const_cast<UClass*>(Class));
-// #endif
-// 				Prop->PropertyClass = UClass::StaticClass();
-// 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-// 				return Prop;
-// 			}
-// 			break;
-// 		case EPCGMetadataTypes::Object:
-// 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
-// 			{
-// 				FObjectProperty* Prop = new FObjectProperty(PropertyScope, Desc.Name);
-// 				if (Class->HasAnyClassFlags(CLASS_DefaultToInstanced))
-// 				{
-// 					Prop->SetPropertyFlags(CPF_InstancedReference);
-// 				}
-// 				Prop->SetPropertyClass(const_cast<UClass*>(Class));
-// 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash | CPF_TObjectPtr);
-// 				return Prop;
-// 			}
-// 			break;
-// 		case EPCGMetadataTypes::SoftObject:
-// 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
-// 			{
-// 				FSoftObjectProperty* Prop = new FSoftObjectProperty(PropertyScope, Desc.Name);
-// 				if (Class->HasAnyClassFlags(CLASS_DefaultToInstanced))
-// 				{
-// 					Prop->SetPropertyFlags(CPF_InstancedReference);
-// 				}
-// 				Prop->SetPropertyClass(const_cast<UClass*>(Class));
-// 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-// 				return Prop;
-// 			}
-// 			break;
 		default:
 			ensureMsgf(false, TEXT("Unhandled type %s"), *UEnum::GetValueAsString(Desc.ValueType));
 		}
@@ -2060,7 +2004,20 @@ void FPCGMetadataAttributeBase::SetValueFromProperty(PCGMetadataEntryKey ItemKey
 
 		if (UnderlyingProperty->bCompressData && ItemKey != PCGInvalidEntryKey)
 		{
-			const bool bValueKeyFound = FindValues(MakeArrayView(&ValueKeyToAdd, 1), FInValues{TInPlaceType<FInValuesByValue>{}, SrcPtr, 1}, 1);
+			bool bValueKeyFound = false;
+			if (CachedDesc.IsSingleValue())
+			{
+				bValueKeyFound = FindValues(MakeArrayView(&ValueKeyToAdd, 1), FInValues{TInPlaceType<FInValuesByValue>{}, SrcPtr, 1}, 1);
+			}
+			else if (CachedDesc.IsArray())
+			{
+				const FArrayProperty* InnerProperty = CastFieldChecked<FArrayProperty>(UnderlyingProperty->Property->Inner);
+				FScriptArrayHelper ArrayHelper(InnerProperty, SrcPtr);
+				TTuple<const void*, int32> ArrayData[1] = {MakeTuple(ArrayHelper.GetElementPtr(), ArrayHelper.Num())};
+
+				bValueKeyFound = FindValues(MakeArrayView(&ValueKeyToAdd, 1), FInValues{TInPlaceType<FInValuesAsArray>{}, ArrayData}, 1);
+			}
+
 			check(!bValueKeyFound || ValueKeyToAdd != PCGNotFoundValueKey);
 		}
 

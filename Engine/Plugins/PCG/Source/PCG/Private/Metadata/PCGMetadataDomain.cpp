@@ -12,6 +12,8 @@
 #include "Async/ParallelFor.h"
 #include "Serialization/ArchiveCrc32.h"
 
+#define LOCTEXT_NAMESPACE "PCGMetadataDomain"
+
 namespace PCGMetadata
 {
 	template<typename DataType>
@@ -697,6 +699,12 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::AllocateAttributeFromDesc(const F
 	
 	if (!Result)
 	{
+		if (InDesc.ContainsObject())
+		{
+			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("ValueTypeObjectIsUObject", "Tried to create an Object typed attribute ({0}: {1}). This is not supported, use SoftObjectPath/SoftClassPath"), FText::FromName(InDesc.Name), InDesc.GetTypeText()));
+			return nullptr;
+		}
+
 		Result = new FPCGMetadataAttributeBase(InDesc, InAttributeParent, this, /*bInAllowsInterpolation=*/false);
 	}
 	
@@ -1724,3 +1732,5 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::FindOrCreateAttributeInternal(con
 	// A new attribute will be created.
 	return CreateAttributeInternal(AttributeDesc, bAllowsInterpolation, bOverrideParent, SetupDefaultValue, /*bAlreadyLocked=*/true);
 }
+
+#undef LOCTEXT_NAMESPACE
