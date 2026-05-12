@@ -1,9 +1,15 @@
 <?xml version='1.0' ?>
 <BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../Schema.xsd" >
 
-	<!-- Project Options -->
-	<Option Name="ProjectFile" DefaultValue="_Unknown_" Restrict=".+" Description="The projects to cook"/>
-	<Option Name="ProjectName" DefaultValue="_Unknown_" Restrict=".+" Description="The projects to cook"/>
+	<!--
+	    Project Options. In AutomationTool commandline, ProjectFile, ProjectDir, and ProjectName options can be set by
+	    -project=<shortname>
+	    or by
+	    -set:ProjectFile=<PathToProjectFile> -set:ProjectName=<ProjectName>
+	    if ProjectName differs from the leafname of ProjectFile.
+	 -->
+	<Option Name="ProjectFile" DefaultValue="_Unknown_" Restrict=".+" Description="The project to cook"/>
+	<Option Name="ProjectName" DefaultValue="_Unknown_" Restrict=".+" Description="The project to cook"/>
 	<Option Name="EditorTarget" DefaultValue="$(ProjectName)Editor" Description="Compile name of the editor target"/>
 
 	<!-- Note we can not make the default='', because the default is used for some validation. -->
