@@ -50,8 +50,17 @@
 #include "SceneView.h"
 #include "Materials/Material.h"
 #include "Components/MeshComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/Optional.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshVertexPaintTool)
+
+#if WITH_EDITOR
+static TAutoConsoleVariable<bool> CVarVertexPaintSuppressPostEditChangeCapture(
+	TEXT("modeling.VertexPaint.SuppressPostEditChangeCapture"),
+	true,
+	TEXT("Suppress PostEditChange capture inside the Paint Vertex Colors commit transaction."));
+#endif
 
 using namespace UE::Geometry;
 
@@ -480,6 +489,16 @@ void UMeshVertexPaintTool::Shutdown(EToolShutdownType ShutdownType)
 void UMeshVertexPaintTool::CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology)
 {
 	GetToolManager()->BeginUndoTransaction(LOCTEXT("VertexPaintToolTransactionName", "Paint Vertex Colors"));
+
+#if WITH_EDITOR
+	// Keep PostEditChange side effects out of the commit transaction.
+	TOptional<UE::ToolTarget::Internal::FScopedSuppressPostEditChangeCapture> SuppressCapture;
+	if (CVarVertexPaintSuppressPostEditChangeCapture.GetValueOnGameThread())
+	{
+		SuppressCapture.Emplace();
+	}
+#endif
+
 	Component->ProcessMesh([&](const FDynamicMesh3& CurMesh)
 	{
 		UE::ToolTarget::CommitDynamicMeshUpdate(Target, CurMesh, true);
