@@ -1435,7 +1435,54 @@ static void SolveGlobalFieldHessianR9AB(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegi
 	}
 }
 
-static int32 SolveGlobalFieldImplicitR10(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegion& Region, int32 MaxIterations, const TSharedPtr<VEUV::FDebugCapture>& Capture)
+static void AddSnapshot(const VEUV::FVoxelGrid& Grid, VEUV::FSolveRegion& Region, const VEUV::FEigenMesh& Mesh, const FString& Name, const TSharedPtr<VEUV::FDebugCapture>& Capture)
+{
+	VEUV::FDebugCapture::FGeometrySnapshot& Snapshot = Capture->Snapshots.Emplace_GetRef();
+	Snapshot.Name = Name;
+	
+	// Just keep the faces as is
+	for (Eigen::Vector3i Face : Mesh.Faces)
+	{
+		Snapshot.Faces.Add(FInt32Vector3(Face.x(), Face.y(), Face.z()));
+	}
+	
+	// Sample UVs in parallel
+	Snapshot.VertexUVs.SetNumUninitialized(Mesh.Vertices.Num());
+	ParallelFor(Mesh.Vertices.Num(), [&](int32 i)
+	{
+		Eigen::Vector2f UV = Grid.SampleUV(Region.SolvedUV, Mesh.Vertices[i]);
+		Snapshot.VertexUVs[i] = FVector2f(UV.x(), UV.y());
+	});
+
+	// Normalize UVs to [0, 1]
+	if (Snapshot.VertexUVs.Num() > 0)
+	{
+		FVector2f Min(FLT_MAX, FLT_MAX);
+		FVector2f Max(-FLT_MAX, -FLT_MAX);
+		
+		for (const FVector2f& UV : Snapshot.VertexUVs)
+		{
+			Min.X = FMath::Min(Min.X, UV.X);
+			Min.Y = FMath::Min(Min.Y, UV.Y);
+			Max.X = FMath::Max(Max.X, UV.X);
+			Max.Y = FMath::Max(Max.Y, UV.Y);
+		}
+
+		FVector2f Extent = Max - Min;
+		FVector2f InvExtent(
+			Extent.X > FLT_EPSILON ? 1.0f / Extent.X : 0.0f,
+			Extent.Y > FLT_EPSILON ? 1.0f / Extent.Y : 0.0f
+		);
+
+		// Normalize in parallel (might not be worth it)
+		ParallelFor(Snapshot.VertexUVs.Num(), [&](int32 i)
+		{
+			Snapshot.VertexUVs[i] = (Snapshot.VertexUVs[i] - Min) * InvExtent;
+		});
+	}
+}
+
+static int32 SolveGlobalFieldImplicitR10(VEUV::FVoxelGrid& Grid, VEUV::FSolveRegion& Region, const VEUV::FEigenMesh& Mesh, int32 MaxIterations, const TSharedPtr<VEUV::FDebugCapture>& Capture)
 {
 	TArray<FSampleResidualData> Samples;
 	CollectResidualSamples(Grid, Region, Samples);
@@ -1488,6 +1535,10 @@ static int32 SolveGlobalFieldImplicitR10(VEUV::FVoxelGrid& Grid, VEUV::FSolveReg
 		if (Capture)
 		{
 			Capture->R10GradNormHistory.Add(Gradient.norm());
+			if (Capture->bWithSnapshots)
+			{
+				AddSnapshot(Grid, Region, Mesh, FString::Printf(TEXT("R78-R10-%i"), Iteration), Capture);
+			}
 		}
 	
 		// Apply scheduled step
@@ -1508,6 +1559,7 @@ static int32 SolveGlobalFieldImplicitR9AB(
 	VEUV::FVoxelGrid& Grid, 
 	VEUV::FSolveRegion& Region,
 	VEUV::Schedulers::FAdam::FCoeffInvariantSnapshot& Snapshot,
+	const VEUV::FEigenMesh& Mesh,
 	int32 MaxIterations,
 	bool bIsInitialSolve,
 	bool bForceInjectivity,
@@ -1571,6 +1623,10 @@ static int32 SolveGlobalFieldImplicitR9AB(
 		if (Capture)
 		{
 			Capture->R9ErrorHistory.Add(ImplicitGradients.SurfaceError);
+			if (Capture->bWithSnapshots)
+			{
+				AddSnapshot(Grid, Region, Mesh, FString::Printf(TEXT("R78-R9AB-R10-%i"), Iteration), Capture);
+			}
 		}
 
 		// Safe traces
@@ -1616,11 +1672,11 @@ static int32 SolveGlobalFieldImplicitR9AB(
 	return Iteration;
 }
 
-int32 VEUV::FSolver::SolveGlobalFieldR10(FVoxelGrid& Grid, FSolveRegion& Region, int32 MaxIterations, const TSharedPtr<FDebugCapture>& Capture)
+int32 VEUV::FSolver::SolveGlobalFieldR10(FVoxelGrid& Grid, FSolveRegion& Region, const FEigenMesh& Mesh, int32 MaxIterations, const TSharedPtr<FDebugCapture>& Capture)
 {
 	if (Grid.Config.Solver.bEnableInjectiveTerm)
 	{
-		return SolveGlobalFieldImplicitR10(Grid, Region, MaxIterations, Capture);
+		return SolveGlobalFieldImplicitR10(Grid, Region, Mesh, MaxIterations, Capture);
 	}
 	
 	return 0;
@@ -1630,6 +1686,7 @@ int32 VEUV::FSolver::SolveGlobalFieldR9AB(
 	FVoxelGrid& Grid, 
 	FSolveRegion& Region,
 	Schedulers::FAdam::FCoeffInvariantSnapshot& Snapshot,
+	const VEUV::FEigenMesh& Mesh,
 	int32 MaxIterations, 
 	bool bIsInitialSolve,
 	bool bForceInjectivity,
@@ -1642,7 +1699,7 @@ int32 VEUV::FSolver::SolveGlobalFieldR9AB(
 	
 	if (Grid.Config.Solver.bGlobalSolveGDFirstOrder)
 	{
-		return SolveGlobalFieldImplicitR9AB(Grid, Region, Snapshot, MaxIterations, bIsInitialSolve, bForceInjectivity, Capture);
+		return SolveGlobalFieldImplicitR9AB(Grid, Region, Snapshot, Mesh, MaxIterations, bIsInitialSolve, bForceInjectivity, Capture);
 	}
 	else
 	{

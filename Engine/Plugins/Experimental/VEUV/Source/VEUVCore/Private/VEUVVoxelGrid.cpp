@@ -217,8 +217,10 @@ Eigen::Vector2f VEUV::FVoxelGrid::SampleUVVoxelLogical(const Eigen::VectorXf& So
 			for (int32 k = 0; k < 2; k++)
 			{
 				int32 CornerIdx = GetCornerIndex(Voxel.ID.x() + i, Voxel.ID.y() + j, Voxel.ID.z() + k);
-				check(CornerIdx != INDEX_NONE);
-				UV += Eigen::Vector2f(SolvedUV[CornerIdx * 2], SolvedUV[CornerIdx * 2 + 1]) * W[i * 4 + j * 2 + k];
+				if (CornerIdx != INDEX_NONE)
+				{
+					UV += Eigen::Vector2f(SolvedUV[CornerIdx * 2], SolvedUV[CornerIdx * 2 + 1]) * W[i * 4 + j * 2 + k];
+				}
 			}
 		}
 	}
@@ -231,4 +233,21 @@ Eigen::Vector2f VEUV::FVoxelGrid::SampleUV(const Eigen::VectorXf& SolvedUV, int3
 	const FVoxelData& Voxel = Voxels[VoxelIndex];
 	Eigen::Vector3f NormPos = (LocalPosition - Voxel.LogicalMin).cwiseQuotient(Voxel.LogicalMax - Voxel.LogicalMin);
 	return SampleUVVoxelLogical(SolvedUV, VoxelIndex, NormPos);
+}
+
+Eigen::Vector2f VEUV::FVoxelGrid::SampleUV(const Eigen::VectorXf& SolvedUV, const Eigen::Vector3f& Position) const
+{
+	Eigen::Vector3f Extent = LogicalMax - LogicalMin;
+	Eigen::Vector3f VoxelCountF(VoxelCount.X, VoxelCount.Y, VoxelCount.Z);
+	Eigen::Vector3f VoxelExtent = Extent.cwiseQuotient(VoxelCountF);
+
+	// Get the floored normalized coordinate
+	Eigen::Vector3i NormCoordinate = (Position - LogicalMin)
+		.cwiseQuotient(VoxelExtent)
+		.cast<int>()
+		.cwiseMax(Eigen::Vector3i::Zero())
+		.cwiseMin(VoxelCountF.cast<int>() - Eigen::Vector3i::Ones());
+
+	int32 VoxelIndex = NormCoordinate.z() * VoxelCount.Y * VoxelCount.X + NormCoordinate.y() * VoxelCount.X + NormCoordinate.x();
+	return SampleUV(SolvedUV, VoxelIndex, Position);
 }

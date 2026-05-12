@@ -12,6 +12,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "VEUV/VEUVDebugCapture.h"
 #include "IStructureDetailsView.h"
+#include "SlateMaterialBrush.h"
 #include <cmath>
 
 enum class EVEUVVisualizationMode : uint8
@@ -137,6 +138,9 @@ public:
 	/** Build mesh from a debug capture */
 	void BuildMesh(TSharedPtr<VEUV::FDebugCapture> InCapture, EVEUVVisualizationMode Mode);
 
+	/** Build mesh from a geometry snapshot */
+	void BuildMeshFromSnapshot(TSharedPtr<VEUV::FDebugCapture> InCapture, const VEUV::FDebugCapture::FGeometrySnapshot& Snapshot);
+
 	/** Find the face and chart at a screen position */
 	bool HitTest(const FGeometry& Geometry, FVector2f ScreenPos, FVEUVHitResult& OutHit) const;
 
@@ -154,6 +158,8 @@ public:
 
 	FVEUVHitResult LastHit;
 
+	bool bShowWireframe = false;
+	
 protected:
 	virtual FBox2f GetContentBounds() const override;
 	virtual int32 PaintContent(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, FVector2f Scale, FVector2f Origin) const override;
@@ -166,6 +172,10 @@ private:
 	TArray<uint32> Indices;
 	TSharedPtr<VEUV::FDebugCapture> Capture;
 	bool bIsDraggingSelection = false;
+
+	/** Optional material brush for UV grid visualization */
+	TSharedPtr<FSlateMaterialBrush> GridMaterialBrush;
+	bool bUseMaterialBrush = false;
 };
 
 class SVEUVPlotViewport : public SVEUVCanvas
@@ -228,6 +238,8 @@ private:
 	void SetVisualizationMode(EVEUVVisualizationMode Mode);
 	void RebuildMeshData();
 	void DrawWorldDebug();
+	
+	EActiveTimerReturnType OnPlaybackTick(double InCurrentTime, float InDeltaTime);
 
 	/** Get whichever canvas is currently active */
 	SVEUVCanvas* GetActiveCanvas() const;
@@ -268,4 +280,14 @@ private:
 	TSharedPtr<STextBlock> StatsText;
 	TArray<TSharedPtr<int32>> ComboBoxSource;
 	TSharedPtr<SComboBox<TSharedPtr<int32>>> BuildComboBox;
+	TArray<TSharedPtr<int32>> SnapshotComboBoxSource;
+	TSharedPtr<SComboBox<TSharedPtr<int32>>> SnapshotComboBox;
+
+	/** Snapshot history selection */
+	int32 SelectedSnapshotIndex = INDEX_NONE;
+
+	/** Snapshot playback */
+	float PlaybackFPS = 32.0f;
+	float PlaybackAccumulator = 0.0f;
+	bool bPlayingSnapshots = false;
 };

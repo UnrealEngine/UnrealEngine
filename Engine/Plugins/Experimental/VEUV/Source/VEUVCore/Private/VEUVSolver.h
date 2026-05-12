@@ -161,6 +161,7 @@ namespace VEUV
 		static int32 SolveGlobalFieldR10(
 			FVoxelGrid& Grid,
 			FSolveRegion& Region,
+			const FEigenMesh& Mesh,
 			int32 MaxIterations,
 			const TSharedPtr<FDebugCapture>& Capture
 		);
@@ -177,6 +178,7 @@ namespace VEUV
 			FVoxelGrid& Grid,
 			FSolveRegion& Region,
 			Schedulers::FAdam::FCoeffInvariantSnapshot& Snapshot,
+			const VEUV::FEigenMesh& Mesh,
 			int32 MaxIterations,
 			bool bIsInitialSolve,
 			bool bForceInjectivity,

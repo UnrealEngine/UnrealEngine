@@ -10,19 +10,7 @@
 namespace VEUV
 {
 	struct FDebugCapture
-	{
-		FString SectionName;
-		FDateTime Timestamp;
-		FVEUVConfig Config;
-		
-		TArray<float> R78ErrorHistory;
-		TArray<float> R9ErrorHistory;
-		TArray<float> R9GradNormHistory;
-		TArray<float> R10GradNormHistory;
-
-		/** The full VEUV result */
-		FResult Result;
-
+	{		
 		/** Debug sample point in world space */
 		struct FDebugSample
 		{
@@ -46,6 +34,38 @@ namespace VEUV
 			FVector Extent;
 			bool bOccupied = false;
 		};
+		
+		/** Solver geometry snapshot */
+		struct FGeometrySnapshot
+		{
+			FString Name;
+			TArray<FInt32Vector3> Faces;
+			TArray<FVector2f> VertexUVs;
+		};
+		
+		/** Optional, name of this capture */
+		FString SectionName;
+		
+		/** Time built */
+		FDateTime Timestamp;
+		
+		/** Config used during builds */
+		FVEUVConfig Config;
+		
+		/** If true, user requested snapshot capturing */
+		bool bWithSnapshots = false;
+		
+		/** Error history */
+		TArray<float> R78ErrorHistory;
+		TArray<float> R9ErrorHistory;
+		TArray<float> R9GradNormHistory;
+		TArray<float> R10GradNormHistory;
+		
+		/** Snapshot history */
+		TArray<FGeometrySnapshot> Snapshots;
+
+		/** The full VEUV result */
+		FResult Result;
 
 		TArray<FChartEVDebug> ChartEVs;
 		TArray<FDebugSample> Samples;

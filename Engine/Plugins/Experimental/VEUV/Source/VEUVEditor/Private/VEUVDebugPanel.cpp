@@ -2,12 +2,14 @@
 
 #include "VEUVDebugPanel.h"
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "DrawDebugHelpers.h"
 #include "PropertyEditorModule.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SSlider.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/SBoxPanel.h"
@@ -21,9 +23,9 @@ namespace
 {
 	float UVPhase(float X)
 	{
-		float P1 = FMath::Cos(PI / 2.0f + X * PI * 10.0f);
-		float P2 = FMath::Pow(FMath::Cos(PI + X * PI * 20.0f), 20.0f);
-		return FMath::Max(0.0f, P1 * P2);
+		float F = FMath::Frac(X * 5.0f);
+		float D = FMath::Min(F, 1.0f - F);
+		return 1.0f - FMath::SmoothStep(0.0f, 0.03f, D);
 	}
 
 	FColor UVToColor(FVector2f UV)
@@ -385,12 +387,20 @@ FReply SVEUVCanvas::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEven
 void SVEUVMeshViewport::Construct(const FArguments& InArgs)
 {
 	SVEUVCanvas::Construct(SVEUVCanvas::FArguments());
+
+	// Try to load the debug UV grid material (optional, falls back to vertex colors)
+	if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/VEUV/M_VeuvDebugUVGrid")))
+	{
+		GridMaterialBrush = MakeShared<FSlateMaterialBrush>(FVector2D(64, 64));
+		GridMaterialBrush->SetMaterial(Mat);
+	}
 }
 
 void SVEUVMeshViewport::BuildMesh(TSharedPtr<VEUV::FDebugCapture> InCapture, EVEUVVisualizationMode Mode)
 {
 	bUniformZoom = true;
 	bFlipY = false;
+	bUseMaterialBrush = (Mode == EVEUVVisualizationMode::UVLayout);
 
 	Capture = InCapture;
 	const VEUV::FResult& Result = Capture->Result;
@@ -468,6 +478,30 @@ void SVEUVMeshViewport::BuildMesh(TSharedPtr<VEUV::FDebugCapture> InCapture, EVE
 	}
 }
 
+void SVEUVMeshViewport::BuildMeshFromSnapshot(TSharedPtr<VEUV::FDebugCapture> InCapture, const VEUV::FDebugCapture::FGeometrySnapshot& Snapshot)
+{
+	bUniformZoom = true;
+	bFlipY = false;
+	bUseMaterialBrush = true;
+	Capture = InCapture;
+
+	// UV-colored shared vertices
+	Vertices.SetNumUninitialized(Snapshot.VertexUVs.Num());
+	for (int32 i = 0; i < Snapshot.VertexUVs.Num(); i++)
+	{
+		Vertices[i] = { Snapshot.VertexUVs[i], UVToColor(Snapshot.VertexUVs[i]) };
+	}
+
+	Indices.SetNumUninitialized(Snapshot.Faces.Num() * 3);
+	for (int32 i = 0; i < Snapshot.Faces.Num(); i++)
+	{
+		const FInt32Vector3& Face = Snapshot.Faces[i];
+		Indices[i * 3 + 0] = static_cast<uint32>(Face.X);
+		Indices[i * 3 + 1] = static_cast<uint32>(Face.Y);
+		Indices[i * 3 + 2] = static_cast<uint32>(Face.Z);
+	}
+}
+
 void SVEUVMeshViewport::ClearContent()
 {
 	Vertices.Reset();
@@ -493,6 +527,9 @@ FBox2f SVEUVMeshViewport::GetContentBounds() const
 
 int32 SVEUVMeshViewport::PaintContent(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, FVector2f Scale, FVector2f Origin) const
 {
+	// Get brush
+	const FSlateBrush* Brush = (bUseMaterialBrush && GridMaterialBrush.IsValid()) ? GridMaterialBrush.Get() : FCoreStyle::Get().GetDefaultBrush();
+	
 	// Triangulated mesh
 	TArray<FSlateVertex> SlateVerts;
 	SlateVerts.SetNumUninitialized(Vertices.Num());
@@ -503,20 +540,45 @@ int32 SVEUVMeshViewport::PaintContent(const FGeometry& Geometry, FSlateWindowEle
 		FSlateVertex& SV = SlateVerts[i];
 		SV.Position.X = ScreenPos.X;
 		SV.Position.Y = ScreenPos.Y;
-		SV.TexCoords[0] = 0.0f;
-		SV.TexCoords[1] = 0.0f;
+		SV.TexCoords[0] = Vertex.UV.X;
+		SV.TexCoords[1] = Vertex.UV.Y;
 		SV.TexCoords[2] = 1.0f;
 		SV.TexCoords[3] = 1.0f;
 		SV.Color = Vertex.Color;
-		SV.MaterialTexCoords = FVector2f(0.0f, 0.0f);
+		SV.MaterialTexCoords = FVector2f(Vertex.UV.X, Vertex.UV.Y);
 		SV.PixelSize[0] = 1;
 		SV.PixelSize[1] = 1;
 	}
-
-	const FSlateBrush* WhiteBrush = FCoreStyle::Get().GetDefaultBrush();
-	FSlateResourceHandle ResourceHandle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*WhiteBrush);
-	FSlateDrawElement::MakeCustomVerts(OutDrawElements, LayerId, ResourceHandle, SlateVerts, Indices, nullptr, 0, 0, ESlateDrawEffect::PreMultipliedAlpha);
 	
+	// Draw UVs
+	FSlateResourceHandle ResourceHandle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*Brush);
+	FSlateDrawElement::MakeCustomVerts(OutDrawElements, LayerId, ResourceHandle, SlateVerts, Indices, nullptr, 0, 0, ESlateDrawEffect::None);
+
+	// Wireframe?
+	if (bShowWireframe)
+	{
+		TArray<FSlateVertex> WireVerts = SlateVerts;
+
+		// Fade based on area
+		ParallelFor(Indices.Num() / 3, [&](int32 t)
+		{
+			const int32 i = t * 3;
+			FVector2f A(WireVerts[Indices[i]].Position.X, WireVerts[Indices[i]].Position.Y);
+			FVector2f B(WireVerts[Indices[i + 1]].Position.X, WireVerts[Indices[i + 1]].Position.Y);
+			FVector2f C(WireVerts[Indices[i + 2]].Position.X, WireVerts[Indices[i + 2]].Position.Y);
+
+			float ScreenArea = 0.5f * FMath::Abs((B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y));
+			uint8 Alpha = static_cast<uint8>(FMath::Clamp(ScreenArea / 50.0f, 0.0f, 1.0f) * 255.0f);
+
+			WireVerts[Indices[i]].Color = FColor(0, 0, 0, Alpha);
+			WireVerts[Indices[i + 1]].Color = FColor(0, 0, 0, Alpha);
+			WireVerts[Indices[i + 2]].Color = FColor(0, 0, 0, Alpha);
+		});
+		
+		FSlateResourceHandle WireResourceHandle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetDefaultBrush());
+		FSlateDrawElement::MakeCustomVerts(OutDrawElements, LayerId + 2, WireResourceHandle, WireVerts, Indices, nullptr, 0, 0, ESlateDrawEffect::PreMultipliedAlpha, ESlateBatchDrawFlag::Wireframe);
+	}
+
 	// Per-chart EV lines
 	if (Capture.IsValid())
 	{
@@ -910,6 +972,23 @@ void SVEUVDebugPanel::Construct(const FArguments&)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
 			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]
+				{
+					return MeshViewport.IsValid() && MeshViewport->bShowWireframe ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+				{
+					if (MeshViewport.IsValid())
+					{
+						MeshViewport->bShowWireframe = (State == ECheckBoxState::Checked);
+						MeshViewport->Invalidate(EInvalidateWidgetReason::Paint);
+					}
+				})
+				[SNew(STextBlock).Text(FText::FromString(TEXT("Wireframe")))]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
+			[
 				SNew(SButton).Text(FText::FromString(TEXT("Settings"))).OnClicked_Lambda([this]
 				{
 					bShowSettings = !bShowSettings;
@@ -935,6 +1014,149 @@ void SVEUVDebugPanel::Construct(const FArguments&)
 				.OnGenerateWidget(this, &SVEUVDebugPanel::GenerateComboBoxRow)
 				.OnSelectionChanged(this, &SVEUVDebugPanel::OnComboBoxSelectionChanged)
 				[ SNew(STextBlock).Text(this, &SVEUVDebugPanel::GetSelectedComboBoxText) ]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
+			[ SNew(STextBlock).Text(FText::FromString(TEXT("Snapshot:"))) ]
+			+ SHorizontalBox::Slot().FillWidth(0.5f).Padding(2)
+			[
+				SAssignNew(SnapshotComboBox, SComboBox<TSharedPtr<int32>>)
+				.OptionsSource(&SnapshotComboBoxSource)
+				.OnGenerateWidget_Lambda([this](TSharedPtr<int32> InItem) -> TSharedRef<SWidget>
+				{
+					int32 Idx = *InItem;
+						
+					FString Label;
+					if (Idx == INDEX_NONE)
+					{
+						Label = TEXT("(Result)");
+					}
+					else if (Captures.IsValidIndex(SelectedCaptureIndex))
+					{
+						const TArray<VEUV::FDebugCapture::FGeometrySnapshot>& Snapshots = Captures[SelectedCaptureIndex]->Snapshots;
+						Label = Snapshots.IsValidIndex(Idx) ? Snapshots[Idx].Name : TEXT("?");
+					}
+						
+					return SNew(STextBlock).Text(FText::FromString(Label));
+				})
+				.OnSelectionChanged_Lambda([this](TSharedPtr<int32> InItem, ESelectInfo::Type)
+				{
+					if (InItem.IsValid())
+					{
+						SelectedSnapshotIndex = *InItem;
+						RebuildMeshData();
+					}
+				})
+				[
+					SNew(STextBlock).Text_Lambda([this]
+					{
+						if (SelectedSnapshotIndex == INDEX_NONE)
+						{
+							return FText::FromString(TEXT("(Result)"));
+						}
+						if (Captures.IsValidIndex(SelectedCaptureIndex))
+						{
+							const TArray<VEUV::FDebugCapture::FGeometrySnapshot>& Snapshots = Captures[SelectedCaptureIndex]->Snapshots;
+							if (Snapshots.IsValidIndex(SelectedSnapshotIndex))
+							{
+								return FText::FromString(Snapshots[SelectedSnapshotIndex].Name);
+							}
+						}
+							
+						return FText::FromString(TEXT("?"));
+					})
+				]
+			]
+			+ SHorizontalBox::Slot().FillWidth(0.5f).VAlign(VAlign_Center).Padding(2)
+			[
+				SNew(SSlider)
+				.Value_Lambda([this]
+				{
+					if (!Captures.IsValidIndex(SelectedCaptureIndex) || Captures[SelectedCaptureIndex]->Snapshots.IsEmpty())
+					{
+						return 0.0f;
+					}
+					return FMath::Clamp(static_cast<float>(SelectedSnapshotIndex) / FMath::Max(1, Captures[SelectedCaptureIndex]->Snapshots.Num() - 1), 0.0f, 1.0f);
+				})
+				.OnValueChanged_Lambda([this](float Value)
+				{
+					if (Captures.IsValidIndex(SelectedCaptureIndex) && !Captures[SelectedCaptureIndex]->Snapshots.IsEmpty())
+					{
+						SelectedSnapshotIndex = FMath::RoundToInt32(Value * (Captures[SelectedCaptureIndex]->Snapshots.Num() - 1));
+						RebuildMeshData();
+					}
+				})
+				.Visibility_Lambda([this]
+				{
+					return (Captures.IsValidIndex(SelectedCaptureIndex) && Captures[SelectedCaptureIndex]->Snapshots.Num() > 0)
+						? EVisibility::Visible : EVisibility::Collapsed;
+				})
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2)
+			[
+				SNew(SComboButton)
+				.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
+				{
+					FMenuBuilder MenuBuilder(true, nullptr);
+					for (float FPS : { 8.0f, 16.0f, 24.0f, 32.0f, 64.0f, 128.0f })
+					{
+						MenuBuilder.AddMenuEntry(
+							FText::FromString(FString::Printf(TEXT("%.0f fps"), FPS)),
+							FText(), FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateLambda([this, FPS]
+								{
+									PlaybackFPS = FPS;
+								}),
+								FCanExecuteAction(),
+								FIsActionChecked::CreateLambda([this, FPS]
+								{
+									return PlaybackFPS == FPS;
+								})
+							),
+							NAME_None, EUserInterfaceActionType::RadioButton);
+					}
+					return MenuBuilder.MakeWidget();
+				})
+				.ButtonContent()
+				[
+					SNew(STextBlock).Text_Lambda([this]
+					{
+						return FText::FromString(FString::Printf(TEXT("%.0f fps"), PlaybackFPS));
+					})
+				]
+				.Visibility_Lambda([this]
+				{
+					return (Captures.IsValidIndex(SelectedCaptureIndex) && Captures[SelectedCaptureIndex]->Snapshots.Num() > 0)
+						? EVisibility::Visible : EVisibility::Collapsed;
+				})
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2)
+			[
+				SNew(SButton)
+				.Text_Lambda([this] { return FText::FromString(bPlayingSnapshots ? TEXT("Stop") : TEXT("Play")); })
+				.OnClicked_Lambda([this]
+				{
+					bPlayingSnapshots = !bPlayingSnapshots;
+					if (bPlayingSnapshots)
+					{
+						PlaybackAccumulator = 0.0f;
+						
+						bool bEOP = Captures.IsValidIndex(SelectedCaptureIndex) && SelectedSnapshotIndex >= Captures[SelectedCaptureIndex]->Snapshots.Num() - 1;
+						if (SelectedSnapshotIndex == INDEX_NONE || bEOP)
+						{
+							SelectedSnapshotIndex = 0;
+						}
+						
+						RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SVEUVDebugPanel::OnPlaybackTick));
+					}
+						
+					return FReply::Handled();
+				})
+				.Visibility_Lambda([this]
+				{
+					return (Captures.IsValidIndex(SelectedCaptureIndex) && Captures[SelectedCaptureIndex]->Snapshots.Num() > 0)
+						? EVisibility::Visible : EVisibility::Collapsed;
+				})
 			]
 		]
 
@@ -1173,7 +1395,27 @@ FText SVEUVDebugPanel::GetSelectedComboBoxText() const
 void SVEUVDebugPanel::SelectCapture(int32 Index)
 {
 	SelectedCaptureIndex = Index;
+	SelectedSnapshotIndex = INDEX_NONE;
 	MeshViewport->LastHit = FVEUVHitResult();
+
+	// Rebuild snapshot combobox options
+	SnapshotComboBoxSource.Reset();
+	SnapshotComboBoxSource.Add(MakeShared<int32>(INDEX_NONE));
+	
+	if (Captures.IsValidIndex(Index))
+	{
+		for (int32 i = 0; i < Captures[Index]->Snapshots.Num(); i++)
+		{
+			SnapshotComboBoxSource.Add(MakeShared<int32>(i));
+		}
+	}
+	
+	if (SnapshotComboBox.IsValid())
+	{
+		SnapshotComboBox->RefreshOptions();
+		SnapshotComboBox->SetSelectedItem(SnapshotComboBoxSource[0]);
+	}
+
 	RebuildMeshData();
 	if (SVEUVCanvas* Active = GetActiveCanvas())
 	{
@@ -1279,10 +1521,72 @@ void SVEUVDebugPanel::RebuildMeshData()
 		return;
 	}
 
-	MeshViewport->BuildMesh(Capture, CurrentMode);
-	StatsText->SetText(FText::FromString(FString::Printf(
-		TEXT("%d faces, %d charts, %.1f ms total"),
-		Capture->Result.OutputMesh.Faces.Num(), Capture->Result.Charts.Num(), Capture->Result.Stats.TotalMs)));
+	// Use snapshot if selected, otherwise current result
+	if (SelectedSnapshotIndex != INDEX_NONE && Capture->Snapshots.IsValidIndex(SelectedSnapshotIndex))
+	{
+		MeshViewport->BuildMeshFromSnapshot(Capture, Capture->Snapshots[SelectedSnapshotIndex]);
+		StatsText->SetText(FText::FromString(FString::Printf(
+			TEXT("Snapshot: %s (%d faces)"),
+			*Capture->Snapshots[SelectedSnapshotIndex].Name,
+			Capture->Snapshots[SelectedSnapshotIndex].Faces.Num()
+		)));
+	}
+	else
+	{
+		MeshViewport->BuildMesh(Capture, CurrentMode);
+		StatsText->SetText(FText::FromString(FString::Printf(
+			TEXT("%d faces, %d charts, %.1f ms total"),
+			Capture->Result.OutputMesh.Faces.Num(), Capture->Result.Charts.Num(), Capture->Result.Stats.TotalMs
+		)));
+	}
+}
+
+EActiveTimerReturnType SVEUVDebugPanel::OnPlaybackTick(double InCurrentTime, float InDeltaTime)
+{
+	// Invalid capture?
+	if (!bPlayingSnapshots || !Captures.IsValidIndex(SelectedCaptureIndex))
+	{
+		bPlayingSnapshots = false;
+		return EActiveTimerReturnType::Stop;
+	}
+
+	// Invalid snapshot set?
+	const TArray<VEUV::FDebugCapture::FGeometrySnapshot>& Snapshots = Captures[SelectedCaptureIndex]->Snapshots;
+	if (Snapshots.IsEmpty())
+	{
+		bPlayingSnapshots = false;
+		return EActiveTimerReturnType::Stop;
+	}
+
+	// Advance by delta
+	PlaybackAccumulator += InDeltaTime;
+	float FrameInterval = 1.0f / FMath::Max(1.0f, PlaybackFPS);
+	int32 FramesToAdvance = FMath::FloorToInt32(PlaybackAccumulator / FrameInterval);
+	PlaybackAccumulator -= FramesToAdvance * FrameInterval;
+
+	if (FramesToAdvance <= 0)
+	{
+		return EActiveTimerReturnType::Continue;
+	}
+
+	// Out of snapshots?
+	SelectedSnapshotIndex = FMath::Min(SelectedSnapshotIndex + FramesToAdvance, Snapshots.Num() - 1);
+	if (SelectedSnapshotIndex >= Snapshots.Num() - 1)
+	{
+		SelectedSnapshotIndex = Snapshots.Num() - 1;
+		bPlayingSnapshots = false;
+		RebuildMeshData();
+		return EActiveTimerReturnType::Stop;
+	}
+
+	// Update combobox selection
+	if (SnapshotComboBox.IsValid() && SnapshotComboBoxSource.IsValidIndex(SelectedSnapshotIndex + 1))
+	{
+		SnapshotComboBox->SetSelectedItem(SnapshotComboBoxSource[SelectedSnapshotIndex + 1]);
+	}
+
+	RebuildMeshData();
+	return EActiveTimerReturnType::Continue;
 }
 
 void SVEUVDebugPanel::DrawWorldDebug()
