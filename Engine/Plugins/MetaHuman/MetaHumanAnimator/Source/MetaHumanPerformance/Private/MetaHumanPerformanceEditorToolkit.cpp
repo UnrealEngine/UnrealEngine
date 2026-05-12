@@ -1897,19 +1897,30 @@ void FMetaHumanPerformanceEditorToolkit::DeleteSequencerKeysInProcessingRange()
 	const FFrameTime EndFrameTime = FFrameRate::TransformTime(static_cast<int32>(Performance->EndFrameToProcess - 1), FrameRate, TickRate);
 	const TRange<FFrameNumber> FrameRange{ StartFrameTime.GetFrame(), EndFrameTime.GetFrame() };
 
-	// Find a Section of type UMovieSceneControlRigParameterSection
+	// Clear existing animation keys in the processing range before re-recording.
+	// Only control rig sections (face/body FloatChannels) and transform sections
+	// (head movement DoubleChannels) are cleared. Audio and media sections are
+	// skipped because FloatChannel::Reset() destroys their default values
+	// (e.g. SoundVolume 1.0 -> 0.0, silencing audio).
 	const TArray<UMovieSceneSection*>& Sections = MovieScene->GetAllSections();
 	for (UMovieSceneSection* Section : Sections)
 	{
+		if (!Section->IsA<UMovieSceneControlRigParameterSection>()
+			&& !Section->IsA<UMovieScene3DTransformSection>())
+		{
+			continue;
+		}
+
 		FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
 
 		Section->Modify();
 
 		for (FMovieSceneFloatChannel* FloatChannel : ChannelProxy.GetChannels<FMovieSceneFloatChannel>())
 		{
-			// For typical key deletion scenarios in MetaHuman animator, resetting the channel and adding 
-			// back in whats needed is quicker than deleting keys! We only have float channel, no double,
-			// so DoubleChannel code below has not been updated.
+			// Performance optimisation: Reset() + AddKeys() with the values outside the range is
+			// faster than GetKeys() + DeleteKeys() when there are many keys (typical for control
+			// rig blendshape channels). Note that Reset() clears bHasDefaultValue, which is fine
+			// for control rig channels but would be destructive on audio channels (SoundVolume).
 			TArrayView<const FFrameNumber> AllTimes = FloatChannel->GetTimes();
 			TArrayView<const FMovieSceneFloatValue> AllValues = FloatChannel->GetValues();
 
