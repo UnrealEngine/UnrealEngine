@@ -47,6 +47,8 @@ ICompressedAnimData& ICompressedAnimData::operator=(const ICompressedAnimData&) 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
+int32 FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression = 0;
+static FAutoConsoleVariableRef CVarUseHighFidelityAdditiveCurveCompression(TEXT("a.Compression.UseHighFidelityAdditiveCurves"), FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression, TEXT("When enabled, uses improved additive curve baking that preserves source curve fidelity for non-AnimScaled types and correctly determines interpolation modes for AnimScaled."));
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FCompressibleAnimData::FCompressibleAnimData(const FCompressibleAnimData&) = default;
@@ -300,6 +302,7 @@ void FCompressibleAnimData::BakeOutAdditiveIntoRawData(const FFrameRate& SampleR
 		FBlendedCurve Curve;
 		FBlendedCurve DummyBaseCurve;
 
+		TMap<FName, TArray<float, FAnimStackAllocator>> PerFrameCurveValues;
 		for (int32 KeyIndex = 0; KeyIndex < SampledKeys; ++KeyIndex)
 		{
 			// Initialise curve data from Skeleton
@@ -307,9 +310,7 @@ void FCompressibleAnimData::BakeOutAdditiveIntoRawData(const FFrameRate& SampleR
 			DummyBaseCurve.InitFrom(EvalContext.RequiredBones);
 
 			//Grab pose for this frame
-			const double PreviousKeyTime = SampleRate.AsSeconds(KeyIndex - 1);
 			const double CurrentKeyTime = SampleRate.AsSeconds(KeyIndex);
-			FFrameTime CurrentFrameTime = KeyIndex;
 
 			ExtractContext.CurrentTime = CurrentKeyTime;
 
@@ -328,46 +329,188 @@ void FCompressibleAnimData::BakeOutAdditiveIntoRawData(const FFrameRate& SampleR
 				CopyTransformToRawAnimationData(BasePose[TrackIndex], AdditiveBaseAnimationData[TrackIndex.GetInt()], KeyIndex);
 			}
 
-			//Write out curve data for this frame
-			Curve.ForEachElement([this, &FloatCurves, KeyIndex, PreviousKeyTime, CurrentKeyTime, CurrentFrameTime, &SampleRate](const UE::Anim::FCurveElement& InElement)
+			if (GUseHighFidelityAdditiveCurveCompression && AnimSequence->RefPoseType == EAdditiveBasePoseType::ABPT_AnimScaled)
 			{
-				const float CurveWeight = InElement.Value;
-				FFloatCurve* RawCurve = GetFloatCurve(FloatCurves, InElement.Name);
-				if (!RawCurve && !FMath::IsNearlyZero(CurveWeight)) //Only make a new curve if we are going to give it data
+				// Store results of float curve evaluation(s), non-singular pose additive type only - used for further processing
+				Curve.ForEachElement([&PerFrameCurveValues, KeyIndex, SampledKeys](const UE::Anim::FCurveElement& InElement)
 				{
-					// curve flags don't matter much for compressed curves
-					RawCurve = FindOrAddCurve(FloatCurves, InElement.Name);
-				}
-
-				if (RawCurve)
-				{
-					const bool bHasKeys = RawCurve->FloatCurve.GetNumKeys() > 0;
-					if (!bHasKeys)
+					TArray<float, FAnimStackAllocator>& Values = PerFrameCurveValues.FindOrAdd(InElement.Name);
+					if (Values.IsEmpty())
 					{
-						//Add pre key of 0
-						if (KeyIndex > 0)
+						Values.SetNumZeroed(SampledKeys);
+					}
+					Values[KeyIndex] = InElement.Value;
+				});
+			}
+			else
+			{
+				const double PreviousKeyTime = SampleRate.AsSeconds(KeyIndex - 1);
+			    const FFrameTime CurrentFrameTime = KeyIndex;
+				//Write out curve data for this frame
+			    Curve.ForEachElement([this, &FloatCurves, KeyIndex, PreviousKeyTime, CurrentKeyTime, CurrentFrameTime, &SampleRate](const UE::Anim::FCurveElement& InElement)
+			    {
+				    const float CurveWeight = InElement.Value;
+				    FFloatCurve* RawCurve = GetFloatCurve(FloatCurves, InElement.Name);
+				    if (!RawCurve && !FMath::IsNearlyZero(CurveWeight)) //Only make a new curve if we are going to give it data
+				    {
+					    // curve flags don't matter much for compressed curves
+					    RawCurve = FindOrAddCurve(FloatCurves, InElement.Name);
+				    }
+    
+				    if (RawCurve)
+				    {
+					    const bool bHasKeys = RawCurve->FloatCurve.GetNumKeys() > 0;
+					    if (!bHasKeys)
+					    {
+						    //Add pre key of 0
+						    if (KeyIndex > 0)
+						    {
+							    RawCurve->UpdateOrAddKey(0.f, PreviousKeyTime);
+						    }
+					    }
+    
+					    if (!bHasKeys || IsNewKeyDifferent(RawCurve->FloatCurve.GetLastKey(), CurveWeight))
+					    {
+						    RawCurve->UpdateOrAddKey(CurveWeight, CurrentKeyTime);
+						    TArray<FRichCurveKey>& CurveKeys = RawCurve->FloatCurve.Keys;
+						    if (CurveKeys.Num() > 1)
+						    {
+							    FRichCurveKey& PrevKey = CurveKeys.Last(1);
+							    // Round to frame here as it would have been added at a specific frame boundary (though float->double conversion might mean the value is off)
+							    const FFrameTime PrevKeyTime = SampleRate.AsFrameTime(PrevKey.Time).RoundToFrame();
+							    if (PrevKeyTime < CurrentFrameTime - 1) // Did we skip a frame, if so need to make previous key const
+							    {
+								    PrevKey.InterpMode = RCIM_Constant;
+							    }
+						    }
+					    }
+				    }
+			    });
+			}
+		}
+
+		if (GUseHighFidelityAdditiveCurveCompression)
+		{
+			// Can skip any processing and copy float curves directly (offset with constant base animation curve value for RefPose/LocalAnimFrame/AnimFrame) 
+			if (AnimSequence->RefPoseType != EAdditiveBasePoseType::ABPT_AnimScaled)
+			{
+				const TArray<FFloatCurve>& SourceCurves = DataModelInterface->GetFloatCurves();
+				for (const FFloatCurve& SourceCurve : SourceCurves)
+				{
+					FFloatCurve* RawCurve = FindOrAddCurve(FloatCurves, SourceCurve.GetName());
+					RawCurve->FloatCurve = SourceCurve.FloatCurve;
+
+					if (AnimSequence->RefPoseType == EAdditiveBasePoseType::ABPT_LocalAnimFrame)
+					{
+						const double BaseTime = AnimSequence->GetTimeAtFrame(AnimSequence->RefFrameIndex);
+						const float BaseValue = AnimSequence->EvaluateCurveData(SourceCurve.GetName(), BaseTime, true);
+						if (!FMath::IsNearlyZero(BaseValue))
 						{
-							RawCurve->UpdateOrAddKey(0.f, PreviousKeyTime);
+							for (FRichCurveKey& Key : RawCurve->FloatCurve.Keys)
+							{
+								Key.Value -= BaseValue;
+							}
 						}
 					}
-
-					if (!bHasKeys || IsNewKeyDifferent(RawCurve->FloatCurve.GetLastKey(), CurveWeight))
+					else if (AnimSequence->RefPoseType == EAdditiveBasePoseType::ABPT_AnimFrame && AdditiveBaseAnimation)
 					{
-						RawCurve->UpdateOrAddKey(CurveWeight, CurrentKeyTime);
-						TArray<FRichCurveKey>& CurveKeys = RawCurve->FloatCurve.Keys;
-						if (CurveKeys.Num() > 1)
+						const double BaseTime = AdditiveBaseAnimation->GetTimeAtFrame(AnimSequence->RefFrameIndex);
+						const float BaseValue = AdditiveBaseAnimation->EvaluateCurveData(SourceCurve.GetName(), BaseTime, true);
+						if (!FMath::IsNearlyZero(BaseValue))
 						{
-							FRichCurveKey& PrevKey = CurveKeys.Last(1);
-							// Round to frame here as it would have been added at a specific frame boundary (though float->double conversion might mean the value is off)
-							const FFrameTime PrevKeyTime = SampleRate.AsFrameTime(PrevKey.Time).RoundToFrame();
-							if (PrevKeyTime < CurrentFrameTime - 1) // Did we skip a frame, if so need to make previous key const
+							for (FRichCurveKey& Key : RawCurve->FloatCurve.Keys)
 							{
-								PrevKey.InterpMode = RCIM_Constant;
+								Key.Value -= BaseValue;
 							}
 						}
 					}
 				}
-			});
+			}
+			// Otherwise do sub-sampling to produce linear/constant keyed curve values
+			else if (AnimSequence->RefPoseType == EAdditiveBasePoseType::ABPT_AnimScaled)
+			{
+				// Helper to evaluate a single additive curve value at an arbitrary time using per-curve EvaluateCurveData, matches ConvertToAdditive
+				auto EvaluateAdditiveCurveAtTime = [AnimSequence, AdditiveBaseAnimation](FName CurveName, double Time) -> float
+				{
+					constexpr bool bEvaluateRawCurveData = true;
+					const float SourceValue = AnimSequence->EvaluateCurveData(CurveName, Time, bEvaluateRawCurveData);
+					check(AdditiveBaseAnimation);
+					const double Fraction = AnimSequence->GetPlayLength() > 0.0 ? FMath::Clamp(Time / AnimSequence->GetPlayLength(), 0.0, 1.0) : 0.0;
+					const double BaseTime = AdditiveBaseAnimation->GetPlayLength() * Fraction;
+					return SourceValue - AdditiveBaseAnimation->EvaluateCurveData(CurveName, BaseTime, bEvaluateRawCurveData);
+				};
+
+				for (const TPair<FName, TArray<float, FAnimStackAllocator>>& Pair : PerFrameCurveValues)
+				{
+					const FName& CurveName = Pair.Key;
+					const TArray<float, FAnimStackAllocator>& FrameValues = Pair.Value;
+
+					FFloatCurve* RawCurve = nullptr;
+
+					for (int32 SampledFrameIndex = 0; SampledFrameIndex < FrameValues.Num(); ++SampledFrameIndex)
+					{
+						const float CurveWeight = FrameValues[SampledFrameIndex];
+						const double CurrentKeyTime = SampleRate.AsSeconds(SampledFrameIndex);
+						const double PreviousKeyTime = SampleRate.AsSeconds(SampledFrameIndex - 1);
+
+						if (!RawCurve && !FMath::IsNearlyZero(CurveWeight))
+						{
+							RawCurve = FindOrAddCurve(FloatCurves, CurveName);
+						}
+
+						if (RawCurve)
+						{
+							const bool bHasKeys = RawCurve->FloatCurve.GetNumKeys() > 0;
+							if (!bHasKeys)
+							{
+								// Add pre (leading) key of 0
+								if (SampledFrameIndex > 0)
+								{
+									RawCurve->UpdateOrAddKey(0.f, PreviousKeyTime);
+								}
+								
+								// Add current non-zero key
+								RawCurve->UpdateOrAddKey(CurveWeight, CurrentKeyTime);
+							}
+							
+							// Compare against previously set key value
+							else if (IsNewKeyDifferent(RawCurve->FloatCurve.GetLastKey(), CurveWeight))
+							{
+								RawCurve->UpdateOrAddKey(CurveWeight, CurrentKeyTime);
+								TArray<FRichCurveKey>& CurveKeys = RawCurve->FloatCurve.Keys;
+								if (CurveKeys.Num() > 1)
+								{
+									FRichCurveKey& PrevKey = CurveKeys.Last(1);
+
+									// Sample at quarter and three-quarter points. Default to Linear; set to Constant only when both samples are held at PrevKey.Value
+									const double KeySpan = CurrentKeyTime - PrevKey.Time;
+									const double QuarterTime = PrevKey.Time + KeySpan * 0.25;
+									const double ThreeQuarterTime = PrevKey.Time + KeySpan * 0.75;
+
+									const float QuarterSample = EvaluateAdditiveCurveAtTime(CurveName, QuarterTime);
+									const float ThreeQuarterSample = EvaluateAdditiveCurveAtTime(CurveName, ThreeQuarterTime);
+
+									const bool bQuarterIsConstant = FMath::IsNearlyEqual(QuarterSample, PrevKey.Value, UE_KINDA_SMALL_NUMBER);
+									const bool bThreeQuarterIsConstant = FMath::IsNearlyEqual(ThreeQuarterSample, PrevKey.Value, UE_KINDA_SMALL_NUMBER);
+
+									if (bQuarterIsConstant && bThreeQuarterIsConstant)
+									{
+										PrevKey.InterpMode = RCIM_Constant;
+									}
+									else
+									{
+										PrevKey.InterpMode = RCIM_Linear;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+			else
+            {
+				ensureAlwaysMsgf(false, TEXT("Invalid additive animation type value %i"), (int32)AnimSequence->RefPoseType);
+            }
 		}
 	}
 }

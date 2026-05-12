@@ -5013,9 +5013,9 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 		return FString();
 	}
 
-	if (BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr)
+	if (BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr || VariableFrameStrippingSettings == nullptr)
 	{
-		UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr.", *GetName());
+		UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr || VariableFrameStrippingSettings == nullptr.", *GetName());
 		return FString();
 	}
 
@@ -5069,6 +5069,11 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 		FName BoneName = Socket->BoneName;
 		ArcToHexString.Ar << BoneName;
 	}
+	
+	if (FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression)
+	{
+		ArcToHexString.Ar << FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression;
+	}
 
 	const FFrameRate FrameRate = UE::Anim::Compression::GetCompressionFrameRate(*this, TargetPlatform);
 
@@ -5090,7 +5095,7 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 		FrameRate.Denominator,
 		*UE::Anim::Compression::AnimationCompressionVersionString
 	);
-
+	
 	return Ret;
 }
 

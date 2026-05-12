@@ -2078,37 +2078,45 @@ FORCEINLINE_DEBUGGABLE static float InterpEval(float InTime, const KeyTimeAdapte
 	// which it is most of the time
 	const ERichCurveCompressionFormat KeyInterpMode0 = KeyDataAdapter.GetKeyInterpMode(First - 1);
 	float InterpolatedValue;
-	if (Diff > 0.0f && KeyInterpMode0 != RCCF_Constant)
+	if (Diff > 0.0f)
 	{
 		const KeyDataHandle KeyValueHandle1 = KeyDataAdapter.GetKeyDataHandle(First);
 		const float KeyValue1 = KeyDataAdapter.GetKeyValue(KeyValueHandle1);
 
 		const float Alpha = (InTime - KeyTime0) / Diff;
-		const float P0 = KeyValue0;
-		const float P3 = KeyValue1;
 
-		if (KeyInterpMode0 == RCCF_Linear)
-		{
-			InterpolatedValue = FMath::Lerp(P0, P3, Alpha);
+		if (KeyInterpMode0 != RCCF_Constant)
+        {
+		    const float P0 = KeyValue0;
+		    const float P3 = KeyValue1;
+    
+		    if (KeyInterpMode0 == RCCF_Linear)
+		    {
+			    InterpolatedValue = FMath::Lerp(P0, P3, Alpha);
+		    }
+		    else if (IsItNotWeighted(KeyValueHandle0, KeyValueHandle1))
+		    {
+			    const float OneThird = 1.0f / 3.0f;
+			    const float ScaledDiff = Diff * OneThird;
+			    const float KeyLeaveTangent0 = KeyDataAdapter.GetKeyLeaveTangent(KeyValueHandle0);
+			    const float KeyArriveTangent1 = KeyDataAdapter.GetKeyArriveTangent(KeyValueHandle1);
+			    const float P1 = P0 + (KeyLeaveTangent0 * ScaledDiff);
+			    const float P2 = P3 - (KeyArriveTangent1 * ScaledDiff);
+    
+			    InterpolatedValue = UE::Curves::BezierInterp(P0, P1, P2, P3, Alpha);
+		    }
+		    else // it's weighted
+		    {
+			    return UE::Curves::WeightedEvalForTwoKeys(
+				    KeyValue0, KeyTime0, KeyDataAdapter.GetKeyLeaveTangent(KeyValueHandle0), KeyDataAdapter.GetKeyLeaveTangentWeight(KeyValueHandle0), KeyDataAdapter.GetKeyTangentWeightMode(First - 1),
+				    KeyValue1, KeyTime1, KeyDataAdapter.GetKeyArriveTangent(KeyValueHandle1), KeyDataAdapter.GetKeyArriveTangentWeight(KeyValueHandle1), KeyDataAdapter.GetKeyTangentWeightMode(First),
+				    InTime);
+		    }
 		}
-		else if (IsItNotWeighted(KeyValueHandle0, KeyValueHandle1))
-		{
-			const float OneThird = 1.0f / 3.0f;
-			const float ScaledDiff = Diff * OneThird;
-			const float KeyLeaveTangent0 = KeyDataAdapter.GetKeyLeaveTangent(KeyValueHandle0);
-			const float KeyArriveTangent1 = KeyDataAdapter.GetKeyArriveTangent(KeyValueHandle1);
-			const float P1 = P0 + (KeyLeaveTangent0 * ScaledDiff);
-			const float P2 = P3 - (KeyArriveTangent1 * ScaledDiff);
-
-			InterpolatedValue = UE::Curves::BezierInterp(P0, P1, P2, P3, Alpha);
-		}
-		else // it's weighted
-		{
-			return UE::Curves::WeightedEvalForTwoKeys(
-				KeyValue0, KeyTime0, KeyDataAdapter.GetKeyLeaveTangent(KeyValueHandle0), KeyDataAdapter.GetKeyLeaveTangentWeight(KeyValueHandle0), KeyDataAdapter.GetKeyTangentWeightMode(First - 1),
-				KeyValue1, KeyTime1, KeyDataAdapter.GetKeyArriveTangent(KeyValueHandle1), KeyDataAdapter.GetKeyArriveTangentWeight(KeyValueHandle1), KeyDataAdapter.GetKeyTangentWeightMode(First),
-				InTime);
-		}
+        else
+        {
+			InterpolatedValue = InTime < KeyTime1 ? KeyValue0 : KeyValue1;
+        }
 	}
 	else
 	{

@@ -316,6 +316,8 @@ public:
 	{
 		return IsCancelledSignal.IsCancelled();
 	}
+	
+	static int32 GUseHighFidelityAdditiveCurveCompression;
 
 protected:
 	ENGINE_API void BakeOutAdditiveIntoRawData(const FFrameRate& SampleRate, TArray<FBoneAnimationTrack>& ResampledTrackData, TArray<FFloatCurve>& FloatCurves);
