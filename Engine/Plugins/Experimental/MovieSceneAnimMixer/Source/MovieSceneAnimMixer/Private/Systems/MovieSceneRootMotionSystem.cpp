@@ -182,8 +182,11 @@ namespace UE::MovieScene
 			if (bFirst)
 			{
 				bFirst = false;
-				GEditor->OnBeginObjectMovement().AddRaw(this, &FIsActorBeingMovedStatics::Set, true);
-				GEditor->OnEndObjectMovement().AddRaw(this, &FIsActorBeingMovedStatics::Set, false);
+				if (GEditor)
+				{
+					GEditor->OnBeginObjectMovement().AddRaw(this, &FIsActorBeingMovedStatics::Set, true);
+					GEditor->OnEndObjectMovement().AddRaw(this, &FIsActorBeingMovedStatics::Set, false);
+				}
 			}
 		}
 
