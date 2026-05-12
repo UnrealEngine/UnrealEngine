@@ -2941,6 +2941,8 @@ bool UAnimLayers::MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const 
 	{
 		return false;
 	}
+	const FAnimLayersScopedSelection ScopedSelection(*this);
+
 	Modify();
 	//set up Increment if we are baking increments
 	const int32* Increment = (InSettings && InSettings->BakingKeySettings == EBakingKeySettings::AllFrames) ? &InSettings->FrameIncrement : nullptr;
@@ -3084,6 +3086,7 @@ bool UAnimLayers::MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const 
 		SetUpBaseLayerSections(); //if it is the base reset it
 	}
 	SetAnimLayerIndices(false /*bResetSectionOrders*/);
+
 	InSequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 	return true;
 }
@@ -4165,6 +4168,7 @@ bool UAnimLayers::AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerInde
 	const FFrameNumber Max = TNumericLimits<FFrameNumber>::Max();
 	TRange<FFrameNumber> Range(Min, Max);
 	FScopedTransaction Transaction(LOCTEXT("AdjustmentBlendLayer", "Adjustment Blend layer"), !GIsTransacting);
+	const FAnimLayersScopedSelection ScopedSelection(*this);
 
 	Modify();
 	AnimLayer->Modify();

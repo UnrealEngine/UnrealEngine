@@ -344,14 +344,13 @@ void FAnimLayerSourceUIEntry::SetSelected(bool bInSelected)
 }
 
 void FAnimLayerSourceUIEntry::SetSelectedInList(const FAnimLayersScopedSelection& ScopedSelection, bool bInValue)
-{ 
+{
 	if (AnimLayer)
 	{
 		AnimLayer->SetSelectedInList(ScopedSelection, bInValue);
-		if (bInValue &&
-			AnimLayer->HasSectionsInCurrentEditorSelection())
+		if (bInValue)
 		{
-			AnimLayer->SetKeyed();
+			AnimLayer->SetKeyed();//selection also sets keyed
 		}
 	}
 }
@@ -650,29 +649,6 @@ public:
 		{
 			LayerNameTextBlock->EnterEditingMode();
 		}
-	}
-
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
-	{
-		// Plain left-click on a selected row exclusively activates this layer.
-		const bool bIsPlainLeftClick = 
-			MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton &&
-			!MouseEvent.IsControlDown() &&
-			!MouseEvent.IsShiftDown();
-
-		const bool bIsReclick = 
-			EntryPtr.IsValid() && 
-			EntryPtr->GetSelectedInList();
-
-		if (bIsPlainLeftClick && 
-			bIsReclick && 
-			ListViewPtr.IsValid())
-		{
-			ListViewPtr->OnSourceListSelectionChanged(EntryPtr, ESelectInfo::OnMouseClick);
-			return FReply::Handled();
-		}
-
-		return SMultiColumnTableRow<FAnimLayerSourceUIEntryPtr>::OnMouseButtonDown(MyGeometry, MouseEvent);
 	}
 
 	FSlateColor GetKeyedColor() const
@@ -1740,68 +1716,43 @@ void FAnimLayerSourcesView::OnSourceListSelectionChanged(FAnimLayerSourceUIEntry
 	{
 		return;
 	}
-
 	if (!Entry.IsValid())
 	{
 		return;
 	}
-
 	using namespace UE::Sequencer;
-	if (TSharedPtr<ISequencer> Sequencer = UAnimLayers::GetSequencerFromAsset())
+	if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
 	{
-		const bool bWasAlreadySelected = Entry.IsValid() && Entry->GetSelectedInList();
-
-		GEditor->GetTimerManager()->SetTimerForNextTick(
-			[bWasAlreadySelected, Entry, WeakSequencer = Sequencer.ToWeakPtr(), WeakThis = AsWeak(), this]()
+		bWaitingToUpdateSourceList = true;
+		GEditor->GetTimerManager()->SetTimerForNextTick([WeakThis = AsWeak(), this, WeakSequencer = SequencerPtr.ToWeakPtr()]()
 			{
 				if (WeakThis.IsValid())
 				{
-
-					const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-					const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer.IsValid() ? Sequencer->GetViewModel() : nullptr;
-					const TSharedPtr<FSequencerSelection> SequencerSelection = SequencerViewModel.IsValid() ? SequencerViewModel->GetSelection() : nullptr;
-					UAnimLayers* AnimLayers = Sequencer.IsValid() ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
-
-					if (Sequencer.IsValid() &&
-						SequencerViewModel.IsValid() &&
-						SequencerSelection.IsValid() &&
-						AnimLayers &&
-						!AnimLayers->AnimLayers.IsEmpty())
+					if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
 					{
-						const FAnimLayersScopedSelection ScopedSelection(*AnimLayers);
-						FSelectionEventSuppressor SuppressSelectionEvents = SequencerSelection->SuppressEvents();
-
-						// Clear base layer's Sequencer selection from the previous click, SetSelectedInList won't reach these
-						AnimLayers->AnimLayers[0]->ApplyControlSelectionToSequencer(false);
-
-						// Panel selection is always exclusive: one layer highlighted at a time.
-						for (UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
+						if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 						{
-							AnimLayer->SetSelectedInList(ScopedSelection, false);
-						}
+							TArray<FAnimLayerSourceUIEntryPtr> Selected;
+							SourcesListView->GetSelectedItems(Selected);
+							const FAnimLayersScopedSelection ScopedSelection(*AnimLayers);
+							FSelectionEventSuppressor SuppressSelectionEvents = SequencerPtr->GetViewModel()->GetSelection()->SuppressEvents();
 
-						// Select the clicked layer, only controls keyed to this layer appear in Sequencer
-						const int32 EntryIndex = Entry.IsValid() ? Entry->GetAnimLayerIndex() : INDEX_NONE;
-						const bool bEntryStillValid = EntryIndex >= 0 && EntryIndex < AnimLayers->AnimLayers.Num();
-						if (bEntryStillValid)
-						{
-							Entry->SetSelectedInList(ScopedSelection, true);
-						}
-
-						// First click on a non-base layer, also show base layer controls not keyed by this layer
-						const bool bIsNonBaseLayer = bEntryStillValid && EntryIndex > 0;
-						if (!bWasAlreadySelected &&
-							bIsNonBaseLayer)
-						{
-							AnimLayers->AnimLayers[0]->ApplyControlSelectionToSequencer();
+							for (UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
+							{
+								AnimLayer->SetSelectedInList(ScopedSelection, false);
+							}
+							for (const FAnimLayerSourceUIEntryPtr& Item : Selected)
+							{
+								Item->SetSelectedInList(ScopedSelection, true);
+							}
 						}
 					}
-
 					bWaitingToUpdateSourceList = false;
 				}
 			});
 	}
 }
+
 
 void FAnimLayerSourcesView::RefreshSourceData(bool bRefreshUI)
 {
