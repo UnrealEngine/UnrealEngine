@@ -1749,14 +1749,12 @@ class FWorldPartitionStreamingGenerator
 									ReferencedActorDescInstance = (*ExistingReferencedContainerPtr)->GetActorDescInstance(Info.ReferenceGuid);
 								}
 
+								// Don't report invalid references to non-existing actors as it can happen in valid scenarios, as the linker code will silently null-out
+								// references when loading actors with missing references.
 								if (ReferencedActorDescInstance)
 								{
 									FStreamingGenerationActorDescView InvalidReference(ReferencedActorDescInstance);
 									ErrorHandler->OnInvalidReference(*RefererActorDescView, Info.ReferenceGuid, &InvalidReference);
-								}
-								else
-								{
-									ErrorHandler->OnInvalidReference(*RefererActorDescView, Info.ReferenceGuid, nullptr);
 								}
 
 								NbErrorsDetected++;
