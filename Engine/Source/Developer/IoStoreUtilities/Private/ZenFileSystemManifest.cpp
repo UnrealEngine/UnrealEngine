@@ -3,6 +3,7 @@
 #include "ZenFileSystemManifest.h"
 
 #include "Algo/Sort.h"
+#include "Cooker/ICookSandbox.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/IPluginManager.h"
@@ -227,6 +228,10 @@ void FZenFileSystemManifest::ConstructReferencedSetClientPath(const FString& Met
 	ReferencedSetClientPath = FManifestGenerator::ConvertLocalPathToClientPath(ProjectClientRoot,
 		ProjectLocalRoot, ReferencedSetLocalPath);
 	ReferencedSetClientPath.ReplaceInline(TEXT("\\"), TEXT("/"));
+}
+void FZenFileSystemManifest::SetCookSandbox(UE::Cook::ICookSandbox* InCookSandbox)
+{
+	CookSandbox = InCookSandbox;
 }
 #endif
 

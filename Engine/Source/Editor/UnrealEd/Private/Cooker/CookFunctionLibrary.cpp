@@ -168,7 +168,10 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		{
 			UE::PackageWriter::Private::HashAndWrite(FileData, AccumulatedHash, PackageHashes, WriteOptions);
 		}
-
+		virtual UE::Cook::ICookSandbox* GetCookSandbox()
+		{
+			return nullptr;
+		}
 	};
 	FCookerInterface CookerInterface;
 

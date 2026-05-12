@@ -26,6 +26,7 @@ class FLargeMemoryWriter;
 class ICookedPackageWriter;
 class IPackageStoreWriter;
 class UObject;
+namespace UE::Cook { class ICookSandbox; }
 namespace UE::Cook { class IDeterminismHelper; }
 struct FPackageStoreEntryResource;
 struct FSavePackageArgs;
@@ -320,6 +321,7 @@ public:
 	virtual bool IsDeterminismDebug() const = 0;
 	virtual void WriteFileOnCookDirector(const FWriteFileData& FileData, FMD5& AccumulatedHash,
 		const TRefCountPtr<FPackageHashes>& PackageHashes, IPackageWriter::EWriteOptions WriteOptions) = 0;
+	virtual UE::Cook::ICookSandbox* GetCookSandbox() = 0;
 
 protected:
 	~ICookerInterface() = default;

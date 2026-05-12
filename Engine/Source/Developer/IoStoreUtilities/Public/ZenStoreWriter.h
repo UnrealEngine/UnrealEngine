@@ -71,10 +71,7 @@ public:
 		return this;
 	};
 
-	virtual void SetCooker(UE::PackageWriter::Private::ICookerInterface* CookerInterface) override
-	{
-		Cooker = CookerInterface;
-	}
+	virtual void SetCooker(UE::PackageWriter::Private::ICookerInterface* CookerInterface) override;
 
 	typedef TUniqueFunction<EPackageWriterResult(FBeginCacheForCookedPlatformDataInfo& Info)> 
 		FDeprecatedBeginCacheCallback;
