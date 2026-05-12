@@ -5,7 +5,9 @@
 #include "ReplaceItemDialog.h"
 
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
+#include "MetaHumanCharacterPaletteEditorAnalytics.h"
 #include "MetaHumanInstance.h"
+#include "MetaHumanCollection.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
 #include "MetaHumanInstanceActorFactory.h"
 
@@ -47,6 +49,8 @@ EAssetCommandResult UAssetDefinition_MetaHumanInstance::OpenAssets(const FAssetO
 			UMetaHumanCharacterPaletteAssetEditor* PaletteEditor = NewObject<UMetaHumanCharacterPaletteAssetEditor>(GetTransientPackage(), NAME_None, RF_Transient);
 			PaletteEditor->SetObjectToEdit(Instance);
 			PaletteEditor->Initialize();
+
+			UE::MetaHuman::Analytics::RecordOpenInstanceEditorEvent(Instance->GetMetaHumanCollection(), Instance);
 
 			HandleResult = EAssetCommandResult::Handled;
 		}
