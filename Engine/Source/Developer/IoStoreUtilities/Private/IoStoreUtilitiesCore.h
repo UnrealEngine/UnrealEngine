@@ -102,6 +102,7 @@ struct FIoStoreOrderingOptions
 {
 	bool bClusterByOrderFilePriority = false;
 	bool bAlphaSortClusterPackageLists = false;
+	bool bPlaceShadersAtEnd = false;
 
 	EFallbackOrderMode FallbackOrderMode = EFallbackOrderMode::LoadOrder;
 
@@ -109,6 +110,7 @@ struct FIoStoreOrderingOptions
 	{
 		return (bClusterByOrderFilePriority == Other.bClusterByOrderFilePriority) &&
 			(bAlphaSortClusterPackageLists == Other.bAlphaSortClusterPackageLists) &&
+			(bPlaceShadersAtEnd == Other.bPlaceShadersAtEnd) &&
 			(FallbackOrderMode == Other.FallbackOrderMode);
 	}
 };

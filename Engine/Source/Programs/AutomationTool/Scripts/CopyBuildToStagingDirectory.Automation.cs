@@ -4797,6 +4797,12 @@ namespace AutomationScripts
 					AdditionalArgs += " -DeduplicateChunks";
 				}
 
+				bool bPlaceShadersAtEnd = false;
+				if (PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bPlaceShadersAtEnd", out bPlaceShadersAtEnd) && bPlaceShadersAtEnd)
+				{
+					AdditionalArgs += " -PlaceShadersAtEnd";
+				}
+
 				bool bUsePatchInPlaceLayout = false;
 				if (PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bUsePatchInPlaceLayout", out bUsePatchInPlaceLayout) && bUsePatchInPlaceLayout)
 				{
