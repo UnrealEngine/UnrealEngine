@@ -1006,10 +1006,20 @@ public:																				\
 	TYPE() {}																		\
 private:
 
-#define DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY(A, C1, C2)	\
-{																					\
-	::UE::Dataflow::FNodeColorsRegistry::Get().RegisterNodeColors(A, {C1, C2});		\
-}																					\
+#define DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY(CategoryName, C1, C2)	\
+{																								\
+	::UE::Dataflow::FNodeColorsRegistry::Get().RegisterNodeColors(CategoryName, {C1, C2});		\
+}																								\
+
+#define DATAFLOW_REGISTER_CATEGORY_ICON_BY_CATEGORY(CategoryName, IconName)						\
+{																								\
+	::UE::Dataflow::FIconCategoryRegistry::Get().RegisterCategoryIcon(CategoryName, IconName);	\
+}																								\
+
+#define DATAFLOW_REGISTER_CATEGORY_ICON_AND_STYLE_BY_CATEGORY(CategoryName, IconName, StyleName)			\
+{																											\
+	::UE::Dataflow::FIconCategoryRegistry::Get().RegisterCategoryIcon(CategoryName, IconName, StyleName);	\
+}																											\
 
 #define DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE(A, C, T)		\
 {																					\

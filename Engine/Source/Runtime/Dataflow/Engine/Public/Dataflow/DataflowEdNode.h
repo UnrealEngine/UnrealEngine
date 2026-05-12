@@ -128,6 +128,8 @@ public:
 	DATAFLOWENGINE_API static const FDataflowOutput* GetDataflowOutputFromPin(const UEdGraphPin& Pin);
 	DATAFLOWENGINE_API static bool CanConnectPins(const UEdGraphPin& OutputPin, const UEdGraphPin& InputPin);
 	DATAFLOWENGINE_API static bool CanConvertPins(const UEdGraphPin& OutputPin, const UEdGraphPin& InputPin);
+
+	DATAFLOWENGINE_API static FSlateIcon GetIconFromNode(const FDataflowNode& Node);
 #endif
 
 private:

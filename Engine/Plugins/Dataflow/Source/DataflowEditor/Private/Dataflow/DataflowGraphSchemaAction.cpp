@@ -44,17 +44,14 @@ TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> FAssetSchemaAc
 					const FText Category = FText::FromString(Param.Category.ToString().IsEmpty() ? FString("Dataflow") : Param.Category.ToString());
 					const FText Tags = FText::FromString(Param.Tags);
 
-					FName IconName;
+					FSlateIcon Icon;
 					if (Param.DefaultNodeObject)
 					{
-						if (const FString* IconNameStr = Param.DefaultNodeObject->TypedScriptStruct()->FindMetaData("Icon"))
-						{
-							IconName = FName(*IconNameStr);
-						}
+						Icon = UDataflowEdNode::GetIconFromNode(*Param.DefaultNodeObject);
 					}
 
 					TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> NewNodeAction(
-						new FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(NodeName, InNodeTypeName, Category, MenuDesc, ToolTip, Tags, IconName));
+						new FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(NodeName, InNodeTypeName, Category, MenuDesc, ToolTip, Tags, Icon));
 					return NewNodeAction;
 				}
 			}
@@ -67,7 +64,15 @@ FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::FAssetSchemaAction_Datafl
 	: FEdGraphSchemaAction(InNodeCategory, InMenuDesc, InToolTip, 0, InKeywords)
 	, NodeName(InName)
 	, NodeTypeName(InType)
-	, IconName(InIconName)
+{
+	Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), InIconName);
+}
+
+FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(const FName& InName, const FName& InType, FText InNodeCategory, FText InMenuDesc, FText InToolTip, FText InKeywords, const FSlateIcon& InIcon)
+	: FEdGraphSchemaAction(InNodeCategory, InMenuDesc, InToolTip, 0, InKeywords)
+	, NodeName(InName)
+	, NodeTypeName(InType)
+	, Icon(InIcon)
 {
 }
 
@@ -85,11 +90,7 @@ UEdGraphNode* FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::PerformActi
 
 FSlateBrush const* FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::GetPaletteIcon() const
 {
-	if (IconName.IsNone())
-	{
-		return nullptr;
-	}
-	return FAppStyle::GetBrush(IconName);
+	return Icon.GetIcon();
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

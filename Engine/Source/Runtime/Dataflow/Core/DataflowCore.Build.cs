@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"InputCore",
 					"ImageCore",
+					"SlateCore",
 					"ApplicationCore"
 				}
 			);

@@ -3,6 +3,8 @@
 #pragma once
 
 #include "GraphEditorDragDropAction.h"
+#include "Textures/SlateIcon.h"
+
 #include "DataflowGraphSchemaAction.generated.h"
 
 #define UE_API DATAFLOWEDITOR_API
@@ -41,6 +43,7 @@ public:
 	FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode() : FEdGraphSchemaAction() {}
 
 	FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(const FName& InName, const FName& InType, FText InNodeCategory, FText InMenuDesc, FText InToolTip, FText InKeywords, FName InIconName);
+	FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(const FName& InName, const FName& InType, FText InNodeCategory, FText InMenuDesc, FText InToolTip, FText InKeywords, const FSlateIcon& InIcon);
 
 	static UE_API TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> CreateAction(const UEdGraph* ParentGraph, const FName& NodeTypeName, const FName& InOverrideNodeName = NAME_None);
 
@@ -51,7 +54,7 @@ public:
 
 	FName NodeName;
 	FName NodeTypeName;
-	FName IconName;
+	FSlateIcon Icon;
 };
 
 /**
