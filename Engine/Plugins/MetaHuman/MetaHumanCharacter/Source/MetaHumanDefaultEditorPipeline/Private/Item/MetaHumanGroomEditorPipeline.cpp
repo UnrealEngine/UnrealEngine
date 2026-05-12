@@ -237,7 +237,7 @@ static void ProcessSkeletalMeshes(
 			if (Mesh)
 			{
 				UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
-				CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
+				CharacterBinding->ClearFlags(RF_Standalone);
 				GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
 
 				FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.GetMutable<FMetaHumanGroomPipelineBuildOutput>();
@@ -368,7 +368,7 @@ static void ProcessSkeletalMeshes(
 			if (Mesh)
 			{
 				UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
-				CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
+				CharacterBinding->ClearFlags(RF_Standalone);
 				GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
 
 				FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.GetMutable<FMetaHumanGroomPipelineBuildOutput>();

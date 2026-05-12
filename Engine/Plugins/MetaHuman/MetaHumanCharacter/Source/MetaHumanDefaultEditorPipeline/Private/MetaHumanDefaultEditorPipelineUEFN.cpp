@@ -601,7 +601,7 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanI
 		FGCScopeGuard GCGuard;
 
 		TArray<UObject*> RootObjects;
-		const FInstancedStruct& AssemblyOutput = InCharacterInstance->GetAssemblyOutput();
+		const FInstancedStruct& AssemblyOutput = InCharacterInstance->GetExistingAssemblyOutput();
 		FMetaHumanCharacterEditorBuild::CollectUObjectReferencesFromStruct(AssemblyOutput.GetScriptStruct(), AssemblyOutput.GetMemory(), RootObjects);
 
 		UnpackCommonDependencies(RootObjects, InCharacterInstance->GetMetaHumanCollection(), DuplicatedRootObjects);

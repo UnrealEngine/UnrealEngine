@@ -63,7 +63,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanOutfitEditorPipeline::Bui
 		if (OutfitBuildInput.OutfitResizeDataflowAsset
 			&& Pair.Value.MergedHeadAndBody)
 		{
-			UChaosOutfitAsset* FittedOutfit = NewObject<UChaosOutfitAsset>(Params.OuterForGeneratedObjects);
+			UChaosOutfitAsset* FittedOutfit = NewObject<UChaosOutfitAsset>(Params.OuterForGeneratedObjects, NAME_None, RF_Public);
 			FittedOutfit->SetDataflow(OutfitBuildInput.OutfitResizeDataflowAsset);
 
 			FDataflowVariableOverrides& FittedOutfitVariableOverrides = FittedOutfit->GetDataflowInstance().GetVariableOverrides();
@@ -140,7 +140,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanOutfitEditorPipeline::Bui
 
 		if (Params.Quality == EMetaHumanCharacterPaletteBuildQuality::Production)
 		{
-			USkeletalMesh* SkeletalMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects);
+			USkeletalMesh* SkeletalMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects, NAME_None, RF_Public);
 
 			// For Production quality, we bake to meshes, because Outfits can't yet be cooked
 			if (ClothForCharacter->ExportToSkeletalMesh(*SkeletalMesh))

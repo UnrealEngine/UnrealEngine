@@ -464,6 +464,24 @@ void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 		});
 	}
 
+	// Refresh the UI when the target Collection is rebuilt.
+	//
+	// Note that this could happen outside of this editor, e.g. if this is an Instance
+	// editor and the Collection it references is rebuilt by the Collection editor.
+	if (UMetaHumanCollection* const CollectionToWatch = PreviewInstance.IsValid()
+		? PreviewInstance->GetMetaHumanCollection()
+		: nullptr)
+	{
+		CollectionToWatch->OnCollectionBuilt.AddSPLambda(this, [this]()
+		{
+			if (PartsViewWidget.IsValid())
+			{
+				PartsViewWidget->Refresh();
+			}
+			UpdatePreview();
+		});
+	}
+
 	// We need the viewport client to start out focused, or else it won't get ticked until
 	// we click inside it. This makes sure streaming of assets will actually finish before
 	// the user clicks on the viewport
@@ -561,6 +579,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::ApplyEditsToAsset()
 				AssetDefaultInstance->SetMetaHumanCollection(CollectionAsset);
 			}
 
+			AssetDefaultInstance->NotifyAssemblyOutputInvalidated();
 			bInstanceHasUnappliedEdits = false;
 		}
 
@@ -584,6 +603,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::ApplyEditsToAsset()
 			InstanceAsset->SetMetaHumanCollection(CollectionAsset);
 		}
 
+		InstanceAsset->NotifyAssemblyOutputInvalidated();
 		bInstanceHasUnappliedEdits = false;
 	}
 }
@@ -946,7 +966,11 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 
 	check(PreviewActor->Implements<UMetaHumanCharacterActorInterface>());
 
+	IMetaHumanCharacterActorInterface::Execute_SetMetaHumanInstance(PreviewActor.Get(), PreviewInstance.Get());
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Old name for SetMetaHumanInstance
 	IMetaHumanCharacterActorInterface::Execute_SetCharacterInstance(PreviewActor.Get(), PreviewInstance.Get());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UMetaHumanCharacterPaletteAssetEditor* FMetaHumanCharacterPaletteEditorToolkit::GetMutableCharacterEditor()

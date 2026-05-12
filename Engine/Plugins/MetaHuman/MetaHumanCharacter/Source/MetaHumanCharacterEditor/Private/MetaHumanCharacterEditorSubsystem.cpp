@@ -1583,11 +1583,13 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 
 	CharacterData->CharacterActorList.Add(ActorInterface);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Collection->GetDefaultInstance()->OnInstanceUpdatedNative.Remove(CharacterInstanceUpdatedDelegateHandle);
 	CharacterInstanceUpdatedDelegateHandle = Collection->GetDefaultInstance()->OnInstanceUpdatedNative.AddWeakLambda(this, [this, InCharacter]
 	{
 		OnCharacterInstanceUpdated(InCharacter);
 	});
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return ActorInterface;
 }
@@ -1995,6 +1997,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		}
 
 		Metadata.Object->ClearFlags(RF_Transient);
+		Metadata.Object->SetFlags(RF_Public);
 	}
 
 	if (InOptions.bGenerateBodyMesh)
@@ -4770,6 +4773,7 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHum
 				if (AssetUserData->DNAAsset)
 				{
 					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, OuterForGeneratedAssets);
+					AssetUserData->DNAAsset->SetFlags(RF_Public);
 					AssetUserData->DNAAsset->ConvertDNAReaderToInitialSource();
 				}
 			}
@@ -4814,6 +4818,7 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHum
 				if (AssetUserData->DNAAsset)
 				{
 					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, OuterForGeneratedAssets);
+					AssetUserData->DNAAsset->SetFlags(RF_Public);
 					AssetUserData->DNAAsset->ConvertDNAReaderToInitialSource();
 				}
 			}
@@ -5821,7 +5826,7 @@ void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<con
 	check(CharacterDataMap.Contains(InCharacter));
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = CharacterData->PreviewCollection->GetDefaultInstance()->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
+	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = CharacterData->PreviewCollection->GetDefaultInstance()->GetExistingAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
 	if (!AssemblyStruct)
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Preview assembly output for Character {Character} was empty", InCharacter->GetPathName());

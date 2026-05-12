@@ -26,10 +26,12 @@ bool FMetaHumanCollectionBuiltData::IsValid() const
 
 UMetaHumanCollection::UMetaHumanCollection()
 {
+#if WITH_EDITORONLY_DATA
 	DefaultInstance = CreateDefaultSubobject<UMetaHumanInstance>(TEXT("DefaultInstance"));
 	// Allow the Default Instance to be referenced from other packages, such as actors in a level
 	DefaultInstance->SetFlags(RF_Public);
 	DefaultInstance->SetMetaHumanCollection(this);
+#endif // WITH_EDITORONLY_DATA
 }
 
 #if WITH_EDITOR
@@ -187,6 +189,25 @@ void UMetaHumanCollection::Build(
 
 			if (Status == EMetaHumanBuildStatus::Succeeded)
 			{
+				// Notify any in-memory MetaHuman Instances that reference this Collection that
+				// their assembly output is now stale.
+				//
+				// Done before broadcasting delegates so that dependent Instances are in a safe
+				// state before the delegate listeners have the chance to look at them.
+				for (TObjectIterator<UMetaHumanInstance> It; It; ++It)
+				{
+					UMetaHumanInstance* const Instance = *It;
+					if (!Instance
+						|| Instance->HasAnyFlags(RF_ClassDefaultObject)
+						|| Instance->GetMetaHumanCollection() != this)
+					{
+						continue;
+					}
+
+					Instance->ClearAssemblyOutput();
+					Instance->NotifyAssemblyOutputInvalidated();
+				}
+
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				OnPaletteBuilt.Broadcast(Quality);
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -456,12 +477,12 @@ EMetaHumanCharacterPaletteBuildQuality UMetaHumanCollection::GetQuality() const
 	return Quality;
 }
 
+#if WITH_EDITOR
+
 TNotNull<const UMetaHumanInstance*> UMetaHumanCollection::GetDefaultInstance() const
 {
 	return DefaultInstance;
 }
-
-#if WITH_EDITOR
 
 TArray<UClass*> UMetaHumanCollection::GetDisallowedPipelineClasses() const
 {

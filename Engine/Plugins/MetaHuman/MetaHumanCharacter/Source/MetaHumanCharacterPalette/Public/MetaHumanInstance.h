@@ -37,6 +37,71 @@ enum class EMetaHumanInstanceParameterOverrideResult : uint8
 };
 ENUM_CLASS_FLAGS(EMetaHumanInstanceParameterOverrideResult)
 
+/**
+ * Determines whether a MetaHuman Instance should be assembled at cook time and have its
+ * assembly output baked into the cooked package.
+ */
+UENUM()
+enum class EMetaHumanInstanceCookBehavior : uint8
+{
+	/**
+	 * Defer to the Collection Editor Pipeline's ShouldCookInstanceAsAssembled function to decide
+	 * whether to assemble the Instance at cook time.
+	 */
+	PipelineDefault,
+
+	/** Always assemble the Instance at cook time. */
+	Yes,
+
+	/** Never assemble the Instance at cook time. */
+	No
+};
+
+/** The output of an assembly and its associated data */
+USTRUCT()
+struct FMetaHumanProcessedAssemblyOutput
+{
+	GENERATED_BODY()
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Explicit defaults required because of the deprecated UPROPERTY below.
+	FMetaHumanProcessedAssemblyOutput() = default;
+	~FMetaHumanProcessedAssemblyOutput() = default;
+	FMetaHumanProcessedAssemblyOutput(const FMetaHumanProcessedAssemblyOutput&) = default;
+	FMetaHumanProcessedAssemblyOutput(FMetaHumanProcessedAssemblyOutput&&) = default;
+	FMetaHumanProcessedAssemblyOutput& operator=(const FMetaHumanProcessedAssemblyOutput&) = default;
+	FMetaHumanProcessedAssemblyOutput& operator=(FMetaHumanProcessedAssemblyOutput&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Returns true if there's a valid assembly output stored in this struct. */
+	bool IsValid() const
+	{
+		return AssemblyOutput.IsValid();
+	}
+
+	/*
+	 * A structure produced by the Character Pipeline that contains the assets belonging to this
+	 * instance, such as meshes and materials.
+	 *
+	 * The type of this struct is guaranteed to be Collection->GetPipeline()->GetSpecification()->AssemblyOutputStruct
+	 */
+	UPROPERTY()
+	FInstancedStruct AssemblyOutput;
+
+	/** The unmodified set of Post-Assembly Parameters produced by the most recent assembly */
+	UPROPERTY()
+	FMetaHumanPostAssemblyParameterOutputCollection PostAssemblyParametersFromPipeline;
+
+	UE_DEPRECATED(5.8, "This is only used to process the deprecated form of Instance Parameters")
+	UPROPERTY()
+	TSet<FMetaHumanPaletteItemPath> ItemsUsingDeprecatedInstanceParameters;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TArray<FMetaHumanGeneratedAssetMetadata> AssemblyAssetMetadata;
+#endif
+};
+
 /** 
  * Determines how pipeline slots that don't have an item selected for them should be handled when 
  * the Instance is converted to a set of pinned slot selections.
@@ -57,9 +122,7 @@ enum class EMetaHumanUnusedSlotBehavior : uint8
 DECLARE_DYNAMIC_DELEGATE_OneParam(FMetaHumanCharacterAssembled, EMetaHumanCharacterAssemblyResult, Result);
 DECLARE_DELEGATE_OneParam(FMetaHumanCharacterAssembledNative, EMetaHumanCharacterAssemblyResult /* Result */);
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMetaHumanCharacterInstanceUpdated);
-DECLARE_DYNAMIC_DELEGATE(FMetaHumanCharacterInstanceUpdated_Unicast);
-DECLARE_MULTICAST_DELEGATE(FMetaHumanCharacterInstanceUpdatedNative);
+DECLARE_MULTICAST_DELEGATE(FMetaHumanInstanceUpdatedNative);
 
 /**
  * Used to assemble a renderable character from a MetaHuman Collection.
@@ -89,11 +152,29 @@ public:
 	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. This overload will be removed.")
 	void Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled, const FMetaHumanCharacterAssembledNative& OnAssembledNative);
 
-	/** Fetch the result of the last assembly, if any */
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Instance")
+	/** Assemble if necessary and return the assembly output */
+	UFUNCTION(BlueprintPure, Category = "MetaHuman|Instance")
+	const FInstancedStruct& GetAssemblyOutput();
+
+	UE_DEPRECATED(5.8, "GetAssemblyOutput has been made non-const. Use GetExistingAssemblyOutput to get the assembly output without the possibility of triggering assembly.")
 	const FInstancedStruct& GetAssemblyOutput() const;
 
 	/** 
+	 * GetAssemblyOutput should be used instead of this function in most cases.
+	 * 
+	 * Returns the existing assembly output, if any.
+	 * 
+	 * This is useful if you're in a const-only context and are triggering assembly via a different
+	 * path, or deliberately want to avoid triggering assembly if it hasn't been done yet.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Instance")
+	const FInstancedStruct& GetExistingAssemblyOutput() const;
+
+	/** Returns true if the Instance is assembled and up to date */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Instance")
+	bool IsAssembled() const;
+
+	/**
 	 * Clear the result of the last assembly.
 	 * 
 	 * GetAssemblyOutput will return an empty struct after calling this.
@@ -262,46 +343,136 @@ public:
 	 */
 	bool TryUnpack(const FString& TargetFolder);
 
-	virtual void PostLoad() override;
+	/** 
+	 * Notify users of this Instance that they should call GetAssemblyOutput again and update 
+	 * themselves.
+	 * 
+	 * This is an editor-only mechanism to handle cases such as notifying actors placed in the 
+	 * world that a MetaHuman Instance they reference has been modified.
+	 * 
+	 * Editor code that modifies an Instance should call this when its edits are done. This is
+	 * deliberately not automatically triggered on every edit, because edits are often grouped
+	 * together and we don't want to repeatedly notify objects while the Instance is still in 
+	 * the process of being modified.
+	 * 
+	 * Project code that generates transient Instances and modifies them at runtime should have
+	 * its own system for notifying any objects that need to know.
+	 */
+	void NotifyAssemblyOutputInvalidated();
+
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
-	// TODO: The OnInstanceUpdated interface is WIP and will change
-	UFUNCTION(BlueprintCallable, Category = Instance)
-	void RegisterOnInstanceUpdated(const FMetaHumanCharacterInstanceUpdated_Unicast& Delegate);
+	// UObject interface
+	virtual void PostLoad() override;
 
-	UFUNCTION(BlueprintCallable, Category = Instance)
-	void UnregisterOnInstanceUpdated(UObject* Object);
-
-	/** This delegate is mutable so that code that has a const pointer can't change the parameters, but can register for updates */
-	mutable FMetaHumanCharacterInstanceUpdatedNative OnInstanceUpdatedNative;
+	UE_DEPRECATED(5.8, "This delegate is not robust and will be removed")
+	mutable FMetaHumanInstanceUpdatedNative OnInstanceUpdatedNative;
 
 private:
 #if WITH_EDITOR
 	/** Removes entries from OverriddenInstanceParameters whose keys don't resolve to items in the Collection */
 	void RemoveStaleOverriddenInstanceParameters();
+
+	/**
+	 * Resolves ShouldCookAsAssembled to a concrete Yes/No, consulting the Collection's editor
+	 * pipeline if the value is PipelineDefault.
+	 *
+	 * Returns the unresolved value (which may still be PipelineDefault) if the editor pipeline
+	 * isn't reachable.
+	 */
+	EMetaHumanInstanceCookBehavior ResolveShouldCookAsAssembled() const;
+
+	/** Updates WillCookAsAssembled based on the current ShouldCookAsAssembled value. */
+	void RefreshWillCookAsAssembled();
+
+	/**
+	 * Walks references from the editor assembly output and marks all reached subobjects of this
+	 * Instance as RF_Transient, so they don't get saved into the package.
+	 *
+	 * Called on a successful Assemble in the editor (skipped during cook commandlet).
+	 */
+	void MarkAssemblyOutputSubobjectsAsTransient();
+
+	/**
+	 * Walks references from the editor assembly output, marks reached subobjects of this Instance
+	 * as RF_Transient and renames them into the transient package with auto-generated names. Used
+	 * to fully detach the previous assembly's subobjects so a new assembly is free to reuse their
+	 * names.
+	 *
+	 * Called from ClearAssemblyOutput in the editor (skipped during cook commandlet).
+	 */
+	void MoveAssemblyOutputSubobjectsToTransientPackage();
 #endif // WITH_EDITOR
 
 	// Legacy function to support item pipelines still using the deprecated Instance Parameters
 	EMetaHumanInstanceParameterOverrideResult ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const;
 
-	/*
-	 * A structure produced by the Character Pipeline that contains the assets belonging to this
-	 * instance, such as meshes and materials.
-	 *
-	 * The type of this struct is guaranteed to be Collection->GetPipeline()->GetSpecification()->AssemblyOutputStruct
+	/**
+	 * Returns a reference to the active assembly output, either EditorAssemblyOutput or 
+	 * RuntimeAssemblyOutput depending on the context.
+	 */
+	const FMetaHumanProcessedAssemblyOutput& GetActiveAssemblyOutput() const;
+	FMetaHumanProcessedAssemblyOutput& GetActiveAssemblyOutput();
+
+	/**
+	 * Returns true if any edit operations are permitted on the Instance.
+	 * 
+	 * DebugOperationName should be set to the name of the operation the caller wants to perform,
+	 * to be used in debug logging if the edit is denied.
+	 */
+	bool CanModifyInstance(const TCHAR* DebugOperationName) const;
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * The assembly output and associated data for this Instance while it's being edited in the
+	 * editor.
+	 * 
+	 * Transient so that it's always freshly recreated on load and there's no chance of stale 
+	 * references being kept to the Collection's built data, or of other assets saving references
+	 * to this assembly output into their packages.
 	 */
 	UPROPERTY(Transient, DuplicateTransient)
-	FInstancedStruct AssemblyOutput;
+	FMetaHumanProcessedAssemblyOutput EditorAssemblyOutput;
+#endif
 
-	/** The unmodified set of Post-Assembly Parameters produced by the most recent assembly */
-	UPROPERTY(Transient, DuplicateTransient)
-	FMetaHumanPostAssemblyParameterOutputCollection PostAssemblyParametersFromPipeline;
+	/**
+	 * The assembly output and associated data for this Instance in cooked builds.
+	 * 
+	 * Should be unpopulated in editor.
+	 * 
+	 * If bIsAssemblyOutputCooked is true, this data was created during cook and the Instance can't
+	 * be modified or re-assembled at runtime.
+	 */
+	UPROPERTY(DuplicateTransient)
+	FMetaHumanProcessedAssemblyOutput RuntimeAssemblyOutput;
 
-	UE_DEPRECATED(5.8, "This is only used to process the deprecated form of Instance Parameters")
+	/**
+	 * True if this Instance was loaded from a cooked package and has a valid baked
+	 * RuntimeAssemblyOutput. When true, edits and re-assembly are not permitted.
+	 */
 	UPROPERTY(Transient, DuplicateTransient)
-	TSet<FMetaHumanPaletteItemPath> ItemsUsingDeprecatedInstanceParameters;
-	
+	bool bIsAssemblyOutputCooked = false;
+
+	/**
+	 * Determines whether this Instance should be assembled at cook time and have its assembly
+	 * output baked into the cooked package.
+	 */
+	UPROPERTY(EditAnywhere, Category = Instance)
+	EMetaHumanInstanceCookBehavior ShouldCookAsAssembled = EMetaHumanInstanceCookBehavior::PipelineDefault;
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * The effective resolved value of ShouldCookAsAssembled.
+	 * 
+	 * The purpose of this property is purely to display in the editor UI what the cook behavior 
+	 * will be. It has no effect on any logic.
+	 */
+	UPROPERTY(VisibleAnywhere, Transient, Category = Instance)
+	EMetaHumanInstanceCookBehavior WillCookAsAssembled = EMetaHumanInstanceCookBehavior::PipelineDefault;
+#endif
+
 	/** Used by the assembly that's currently in progress */
 	UPROPERTY(Transient, DuplicateTransient)
 	FMetaHumanInstanceParameterCollection CurrentOverriddenAssemblyParameters;
@@ -315,11 +486,6 @@ private:
 	 */
 	UPROPERTY()
 	FInstancedPropertyBag OverriddenCollectionInstanceParameters;
-	
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(Transient, DuplicateTransient)
-	TArray<FMetaHumanGeneratedAssetMetadata> AssemblyAssetMetadata;
-#endif
 
 	/** 
 	 * The selected items for slots on the Pipeline.
@@ -335,9 +501,6 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCollection> Collection;
-
-	UPROPERTY(Transient, DuplicateTransient, BlueprintAssignable, Category = Instance)
-	FMetaHumanCharacterInstanceUpdated OnInstanceUpdated;
 };
 
 using UMetaHumanCharacterInstance UE_DEPRECATED(5.8, "UMetaHumanCharacterInstance has been renamed to UMetaHumanInstance") = UMetaHumanInstance;

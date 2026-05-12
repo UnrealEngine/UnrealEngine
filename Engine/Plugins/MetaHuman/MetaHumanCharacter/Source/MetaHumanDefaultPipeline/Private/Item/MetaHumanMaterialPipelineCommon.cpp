@@ -3,6 +3,7 @@
 #include "Item/MetaHumanMaterialPipelineCommon.h"
 
 #include "StructUtils/PropertyBag.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/Texture.h"
@@ -109,6 +110,59 @@ namespace UE::MetaHuman::MaterialUtils
 	}
 #endif // WITH_EDITOR
 
+	UObject* CreateUniqueNamedObject(
+		UObject* InOuter,
+		FName& InOutGeneratedName,
+		TFunctionRef<UObject*(FName)> InMakeObject)
+	{
+		// Start with no number, then increment if there's a collision.
+		InOutGeneratedName.SetNumber(0);
+
+		// Names must be deterministic to ensure the same object created in different
+		// contexts has the same name. This is critical to avoid cook errors.
+		//
+		// Creation functions such as UMaterialInstanceDynamic::Create or NewObject
+		// can pick a unique name, but often not in a deterministic way, so we have to
+		// use FindObjectFast here to find a name that's not already taken.
+		while (FindObjectFast<UObject>(InOuter, InOutGeneratedName) != nullptr)
+		{
+			InOutGeneratedName.SetNumber(InOutGeneratedName.GetNumber() + 1);
+		}
+
+		UObject* CreatedObject = InMakeObject(InOutGeneratedName);
+		ensure(!CreatedObject || CreatedObject->GetFName() == InOutGeneratedName);
+		return CreatedObject;
+	}
+
+	UMaterialInstanceDynamic* CreateUniqueNamedMaterialInstanceDynamic(
+		TNotNull<const UMaterialInterface*> InParentMaterial,
+		UObject* InOuter,
+		FName& InOutGeneratedName)
+	{
+		// Const cast is needed here, because UMaterialInstanceDynamic::Create requires a
+		// non-const parent material, in case it hasn't been PostLoaded yet.
+		//
+		// In practice, InParentMaterial will not be modified.
+		const UMaterialInterface* ConstParentMaterial = InParentMaterial;
+		UMaterialInterface* MutableParentMaterial = const_cast<UMaterialInterface*>(ConstParentMaterial);
+
+		UMaterialInstanceDynamic* MaterialDynamic = Cast<UMaterialInstanceDynamic>(CreateUniqueNamedObject(
+			InOuter,
+			InOutGeneratedName,
+			[MutableParentMaterial, InOuter](FName InResolvedName) -> UObject*
+			{
+				return UMaterialInstanceDynamic::Create(MutableParentMaterial, InOuter, InResolvedName);
+			}));
+
+		if (MaterialDynamic)
+		{
+			MaterialDynamic->SetFlags(RF_Public);
+			MaterialDynamic->ClearFlags(RF_Transient);
+		}
+
+		return MaterialDynamic;
+	}
+
 	void ProcessAssemblyParameters(
 		const TMap<FName, TObjectPtr<UMaterialInterface>>& SourceOverrideMaterials,
 		TConstArrayView<FMetaHumanMaterialParameter> RuntimeMaterialParameters,
@@ -122,8 +176,6 @@ namespace UE::MetaHuman::MaterialUtils
 		FInstancedPropertyBag& OutPostAssemblyParameters,
 		TArray<FMetaHumanGeneratedAssetMetadata>& OutMetadata)
 	{
-		TSet<FName> UsedMaterialNames;
-
 		for (int32 SlotIndex = 0; SlotIndex < NumMaterialSlots; ++SlotIndex)
 		{
 			const FName SlotName = FetchSlotName.Execute(SlotIndex);
@@ -216,24 +268,13 @@ namespace UE::MetaHuman::MaterialUtils
 				}
 
 				GeneratedName = FName(FString::Format(TEXT("MI_{0}_{1}"), { ItemFriendlyName, StrippedMaterialName }));
-
-				// Start with no number, then increment if there's a collision
-				GeneratedName.SetNumber(0);
-
-				while (UsedMaterialNames.Contains(GeneratedName))
-				{
-					GeneratedName.SetNumber(GeneratedName.GetNumber() + 1);
-				}
-				UsedMaterialNames.Add(GeneratedName);
 			}
 
-			// Const cast is needed here, because UMaterialInstanceDynamic::Create requires a 
-			// non-const parent material, in case it hasn't been PostLoaded yet.
-			//
-			// In practice, AssemblyMaterial will not be modified.
-			UMaterialInterface* MutableAssemblyMaterial = const_cast<UMaterialInterface*>(AssemblyMaterial);
+			UMaterialInstanceDynamic* AssemblyMaterialDynamic = CreateUniqueNamedMaterialInstanceDynamic(
+				AssemblyMaterial,
+				OuterForGeneratedObjects,
+				GeneratedName);
 
-			UMaterialInstanceDynamic* AssemblyMaterialDynamic = UMaterialInstanceDynamic::Create(MutableAssemblyMaterial, OuterForGeneratedObjects, NAME_None);
 			OutOverrideMaterials.Add(SlotName, AssemblyMaterialDynamic);
 			OutMetadata.Emplace(AssemblyMaterialDynamic, PreferredSubfolderPathForGeneratedAssets, GeneratedName.ToString());
 		}

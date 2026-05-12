@@ -1332,6 +1332,7 @@ USkeletalMesh* ConstructMeshFromBundle(
 				if (NewDNAUserData && NewDNAUserData->DNAAsset)
 				{
 					NewDNAUserData->DNAAsset = DuplicateObject(NewDNAUserData->DNAAsset, Outer);
+					NewDNAUserData->DNAAsset->SetFlags(RF_Public);
 
 					// Calibrate DNA LODs to match the kept LODs
 					if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(Params.SourceDNAMesh))

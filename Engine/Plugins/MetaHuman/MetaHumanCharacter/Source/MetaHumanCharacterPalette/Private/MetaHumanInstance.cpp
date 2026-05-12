@@ -2,22 +2,37 @@
 
 #include "MetaHumanInstance.h"
 
+#include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterPaletteLog.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanPinnedSlotSelection.h"
+#include "MetaHumanUnpackUtilities.h"
 
 #include "Algo/Find.h"
 #include "Algo/Transform.h"
+#include "Engine/World.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
+
+#if WITH_EDITOR
+#include "Editor.h"
+#include "EngineUtils.h"
+#endif
 
 void UMetaHumanInstance::Assemble(
 	const FMetaHumanCharacterAssembled& OnAssembled,
 	const FMetaHumanCharacterAssembledNative& OnAssembledNative)
 {
+	if (!CanModifyInstance(TEXT("Assemble")))
+	{
+		OnAssembled.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
+		OnAssembledNative.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
+		return;
+	}
+
 	if (!Collection
 		|| !Collection->GetPipeline())
 	{
@@ -62,6 +77,11 @@ void UMetaHumanInstance::Assemble(
 		OnAssembledNative.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
 		return;
 	}
+
+	// Clear any previous assembly output so the existing subobjects under this Instance are
+	// renamed out to the transient package. This allows the assembly process to generate 
+	// new objects with the same names as the old ones, keeping the names deterministic.
+	ClearAssemblyOutput();
 
 	// Not used yet
 	const FInstancedStruct AssemblyInput;
@@ -133,14 +153,7 @@ void UMetaHumanInstance::Assemble(
 		this,
 		[this, OnAssembled, OnAssembledNative, &AssemblyResult](FMetaHumanAssemblyOutput&& NewAssemblyOutput)
 		{
-			AssemblyOutput = MoveTemp(NewAssemblyOutput.PipelineAssemblyOutput);
-			PostAssemblyParametersFromPipeline = MoveTemp(NewAssemblyOutput.PostAssemblyParameters);
-
-#if WITH_EDITORONLY_DATA
-			AssemblyAssetMetadata = MoveTemp(NewAssemblyOutput.Metadata);
-#endif
-
-			const EMetaHumanCharacterAssemblyResult Status = AssemblyOutput.IsValid()
+			const EMetaHumanCharacterAssemblyResult Status = NewAssemblyOutput.PipelineAssemblyOutput.IsValid()
 				? EMetaHumanCharacterAssemblyResult::Succeeded
 				: EMetaHumanCharacterAssemblyResult::Failed;
 
@@ -148,9 +161,18 @@ void UMetaHumanInstance::Assemble(
 
 			if (Status == EMetaHumanCharacterAssemblyResult::Succeeded)
 			{
+				FMetaHumanProcessedAssemblyOutput& ActiveOutput = GetActiveAssemblyOutput();
+
+				ActiveOutput.AssemblyOutput = MoveTemp(NewAssemblyOutput.PipelineAssemblyOutput);
+				ActiveOutput.PostAssemblyParametersFromPipeline = MoveTemp(NewAssemblyOutput.PostAssemblyParameters);
+
+#if WITH_EDITORONLY_DATA
+				ActiveOutput.AssemblyAssetMetadata = MoveTemp(NewAssemblyOutput.Metadata);
+#endif
+
 				// Instance Parameters are deprecated. This code will be removed.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				ItemsUsingDeprecatedInstanceParameters.Empty(NewAssemblyOutput.InstanceParameters.Num());
+				ActiveOutput.ItemsUsingDeprecatedInstanceParameters.Empty(NewAssemblyOutput.InstanceParameters.Num());
 
 				// In order to keep the parameter context encapsulated, we have to split the map.
 				//
@@ -158,7 +180,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				// unwanted side channel that will reduce the flexibility we have in future.
 				for (TPair<FMetaHumanPaletteItemPath, FMetaHumanInstanceParameterOutput>& Pair : NewAssemblyOutput.InstanceParameters)
 				{
-					if (PostAssemblyParametersFromPipeline.View().IndexOf(Pair.Key) != INDEX_NONE)
+					if (ActiveOutput.PostAssemblyParametersFromPipeline.View().IndexOf(Pair.Key) != INDEX_NONE)
 					{
 						UE_LOGFMT(LogMetaHumanCharacterPalette, Error, 
 							"While assembling MetaHuman Instance {Instance}, item {Item} has produced both PostAssemblyParameters and InstanceParameters. InstanceParameters are deprecated and these will be ignored.",
@@ -173,28 +195,51 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						.ParameterContext = MoveTemp(Pair.Value.ParameterContext)
 					};
 
-					PostAssemblyParametersFromPipeline.Edit().Add(Pair.Key, MoveTemp(PAPOutput));
+					ActiveOutput.PostAssemblyParametersFromPipeline.Edit().Add(Pair.Key, MoveTemp(PAPOutput));
 
-					ItemsUsingDeprecatedInstanceParameters.Add(Pair.Key);
+					ActiveOutput.ItemsUsingDeprecatedInstanceParameters.Add(Pair.Key);
 
 					ApplyOverriddenInstanceParameters(Pair.Key);
 				}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					
+#if WITH_EDITOR
+				if (!IsRunningCookCommandlet()
+					|| ResolveShouldCookAsAssembled() == EMetaHumanInstanceCookBehavior::No)
+				{
+					// Unless we're cooking this assembly output, we need to ensure that other 
+					// assets don't save references to assembly output objects, because they're 
+					// intended to be regenerated on load.
+					//
+					// To accomplish this, all the objects under the Instance are made transient
+					// immediately after assembly. References to transient objects are silently 
+					// nulled on save, so any assets that capture references to these objects can
+					// safely be saved without generating errors on save or load. They will of 
+					// course have to handle null references gracefully though.
+					MarkAssemblyOutputSubobjectsAsTransient();
+				}
+#endif // WITH_EDITOR
 			}
 			else
 			{
-				// Ensure we're not storing partial results if assembly failed
-				ClearAssemblyOutput();
+				// ClearAssemblyOutput should have been called before AssembleCollection, so the 
+				// assembly output should still be clear from then.
+				ensure(!IsAssembled());
 			}
 
 			OnAssembled.ExecuteIfBound(Status);
 			OnAssembledNative.ExecuteIfBound(Status);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (Status == EMetaHumanCharacterAssemblyResult::Succeeded)
 			{
-				OnInstanceUpdated.Broadcast();
 				OnInstanceUpdatedNative.Broadcast();
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#if WITH_EDITOR
+			RefreshWillCookAsAssembled();
+#endif // WITH_EDITOR
 		});
 
 	Collection->GetPipeline()->AssembleCollection(Params, OnAssemblyComplete);
@@ -234,22 +279,70 @@ void UMetaHumanInstance::Assemble(
 	Assemble(OnAssembled, OnAssembledNative);
 }
 
+const FInstancedStruct& UMetaHumanInstance::GetAssemblyOutput()
+{
+	const FMetaHumanProcessedAssemblyOutput& ActiveOutput = GetActiveAssemblyOutput();
+	if (ActiveOutput.IsValid())
+	{
+		return ActiveOutput.AssemblyOutput;
+	}
+
+	// Assemble synchronously, since the caller expects the assembly output
+	TOptional<EMetaHumanCharacterAssemblyResult> AssemblyResult;
+	const FMetaHumanCharacterAssembledNative Callback = FMetaHumanCharacterAssembledNative::CreateLambda(
+		[&AssemblyResult](EMetaHumanCharacterAssemblyResult Result)
+		{
+			AssemblyResult = Result;
+		});
+
+	Assemble(FMetaHumanCharacterAssembled(), Callback);
+
+	// For now we assume assembly is synchronous. In future we'll have to wait on the result here.
+	check(AssemblyResult.IsSet());
+		
+	return GetActiveAssemblyOutput().AssemblyOutput;
+}
+
 const FInstancedStruct& UMetaHumanInstance::GetAssemblyOutput() const
 {
-	return AssemblyOutput;
+	return GetExistingAssemblyOutput();
+}
+
+const FInstancedStruct& UMetaHumanInstance::GetExistingAssemblyOutput() const
+{
+	return GetActiveAssemblyOutput().AssemblyOutput;
+}
+
+bool UMetaHumanInstance::IsAssembled() const
+{
+	return GetExistingAssemblyOutput().IsValid();
 }
 
 void UMetaHumanInstance::ClearAssemblyOutput()
 {
-	AssemblyOutput.Reset();
-	PostAssemblyParametersFromPipeline.Edit().Empty();
+	if (!CanModifyInstance(TEXT("ClearAssemblyOutput")))
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	// Move any existing assembly subobjects out of the Instance and into the transient package
+	// before we drop our references to them. This frees up their names for the next assembly and
+	// guarantees they won't be saved.
+	MoveAssemblyOutputSubobjectsToTransientPackage();
+#endif
+
+	FMetaHumanProcessedAssemblyOutput& ActiveOutput = GetActiveAssemblyOutput();
+
+	ActiveOutput.AssemblyOutput.Reset();
+	ActiveOutput.PostAssemblyParametersFromPipeline.Edit().Empty();
 	CurrentOverriddenAssemblyParameters.Edit().Empty();
 #if WITH_EDITORONLY_DATA
-	AssemblyAssetMetadata.Reset();
+	ActiveOutput.AssemblyAssetMetadata.Reset();
 #endif
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ItemsUsingDeprecatedInstanceParameters.Empty();
+	ActiveOutput.ItemsUsingDeprecatedInstanceParameters.Empty();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -258,6 +351,11 @@ void UMetaHumanInstance::SetMetaHumanCollection(UMetaHumanCollection* InCollecti
 	if (Collection == InCollection)
 	{
 		// No-op
+		return;
+	}
+
+	if (!CanModifyInstance(TEXT("SetMetaHumanCollection")))
+	{
 		return;
 	}
 
@@ -277,6 +375,11 @@ UMetaHumanCollection* UMetaHumanInstance::GetMetaHumanCollection() const
 
 void UMetaHumanInstance::CopyContentsFrom(TNotNull<const UMetaHumanInstance*> Other)
 {
+	if (!CanModifyInstance(TEXT("CopyContentsFrom")))
+	{
+		return;
+	}
+
 	ClearAssemblyOutput();
 	
 #if WITH_EDITOR
@@ -304,6 +407,13 @@ void UMetaHumanInstance::SetSingleSlotSelection(FName SlotName, const FMetaHuman
 
 void UMetaHumanInstance::SetSingleSlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
 {
+	if (!CanModifyInstance(TEXT("SetSingleSlotSelection")))
+	{
+		return;
+	}
+
+	ClearAssemblyOutput();
+
 	// This is not the most efficient implementation, but it is very simple and this is not a 
 	// performance critical function.
 
@@ -323,12 +433,19 @@ void UMetaHumanInstance::SetSingleSlotSelection(const FMetaHumanPaletteItemPath&
 
 bool UMetaHumanInstance::TryAddSlotSelection(const FMetaHumanPipelineSlotSelection& Selection)
 {
+	if (!CanModifyInstance(TEXT("TryAddSlotSelection")))
+	{
+		return false;
+	}
+
 	// TODO: Validation
 
 	FMetaHumanPipelineSlotSelectionData NewSelectionData;
 	NewSelectionData.Selection = Selection;
 
 	SlotSelections.Add(NewSelectionData);
+
+	ClearAssemblyOutput();
 
 	return true;
 }
@@ -418,6 +535,11 @@ bool UMetaHumanInstance::ContainsSlotSelection(const FMetaHumanPipelineSlotSelec
 
 bool UMetaHumanInstance::TryRemoveSlotSelection(const FMetaHumanPipelineSlotSelection& Selection)
 {
+	if (!CanModifyInstance(TEXT("TryRemoveSlotSelection")))
+	{
+		return false;
+	}
+
 	const int32 Index = SlotSelections.IndexOfByPredicate(
 		[&Selection](const FMetaHumanPipelineSlotSelectionData& Element)
 		{
@@ -430,6 +552,9 @@ bool UMetaHumanInstance::TryRemoveSlotSelection(const FMetaHumanPipelineSlotSele
 	}
 
 	SlotSelections.RemoveAtSwap(Index);
+
+	ClearAssemblyOutput();
+
 	return true;
 }
 
@@ -512,6 +637,8 @@ TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanInstance::GetAs
 
 	Result.Reserve(BuiltData.PaletteBuiltData.ItemBuiltData.View().SortedElements.Num());
 
+	const FMetaHumanProcessedAssemblyOutput& ActiveOutput = GetActiveAssemblyOutput();
+
 	for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData.PaletteBuiltData.ItemBuiltData.View().SortedElements)
 	{
 		if (Pair.Value.AssemblyParameters.IsValid())
@@ -519,11 +646,11 @@ TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanInstance::GetAs
 			Result.Add(Pair.Key, Pair.Value.AssemblyParameters);
 		}
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		else if (ItemsUsingDeprecatedInstanceParameters.Contains(Pair.Key))
+		else if (ActiveOutput.ItemsUsingDeprecatedInstanceParameters.Contains(Pair.Key))
 		{
 			// In the deprecated Instance Parameters system, the parameters come with the Assembly Output
 		
-			const FMetaHumanPostAssemblyParameterOutput* PAPOutput = PostAssemblyParametersFromPipeline.View().Find(Pair.Key);
+			const FMetaHumanPostAssemblyParameterOutput* PAPOutput = ActiveOutput.PostAssemblyParametersFromPipeline.View().Find(Pair.Key);
 			if (PAPOutput)
 			{
 				Result.Add(Pair.Key, PAPOutput->Parameters);
@@ -539,7 +666,7 @@ TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanInstance::GetPo
 {
 	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> Result;
 	
-	const FMetaHumanPostAssemblyParameterOutputCollectionView PostAssemblyParameterView = PostAssemblyParametersFromPipeline.View();
+	const FMetaHumanPostAssemblyParameterOutputCollectionView PostAssemblyParameterView = GetActiveAssemblyOutput().PostAssemblyParametersFromPipeline.View();
 	Result.Reserve(PostAssemblyParameterView.SortedElements.Num());
 
 	for (const FMetaHumanPostAssemblyParameterOutputCollectionPair& ParamWithContext : PostAssemblyParameterView.SortedElements)
@@ -579,12 +706,14 @@ FInstancedPropertyBag UMetaHumanInstance::GetCurrentInstanceParametersForItem(co
 
 	const FInstancedPropertyBag* OriginalParameters = nullptr;
 
+	const FMetaHumanProcessedAssemblyOutput& ActiveOutput = GetActiveAssemblyOutput();
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (ItemsUsingDeprecatedInstanceParameters.Contains(ItemPath))
+	if (ActiveOutput.ItemsUsingDeprecatedInstanceParameters.Contains(ItemPath))
 	{
 		// In the deprecated Instance Parameters system, the parameters come with the Assembly Output
 		
-		const FMetaHumanPostAssemblyParameterOutput* PAPOutput = PostAssemblyParametersFromPipeline.View().Find(ItemPath);
+		const FMetaHumanPostAssemblyParameterOutput* PAPOutput = ActiveOutput.PostAssemblyParametersFromPipeline.View().Find(ItemPath);
 		if (PAPOutput)
 		{
 			OriginalParameters = &PAPOutput->Parameters;
@@ -621,6 +750,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 EMetaHumanInstanceParameterOverrideResult UMetaHumanInstance::OverrideInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& NewParameters)
 {
 	EMetaHumanInstanceParameterOverrideResult Result = EMetaHumanInstanceParameterOverrideResult::NoParametersWereModified;
+
+	if (!CanModifyInstance(TEXT("OverrideInstanceParameters")))
+	{
+		return Result;
+	}
 
 	if (!NewParameters.GetPropertyBagStruct()
 		|| NewParameters.GetPropertyBagStruct()->GetPropertyDescs().Num() == 0)
@@ -705,8 +839,10 @@ EMetaHumanInstanceParameterOverrideResult UMetaHumanInstance::OverrideInstancePa
 		}
 	}
 
+	FMetaHumanProcessedAssemblyOutput& ActiveOutput = GetActiveAssemblyOutput();
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (ItemsUsingDeprecatedInstanceParameters.Contains(ItemPath))
+	if (ActiveOutput.ItemsUsingDeprecatedInstanceParameters.Contains(ItemPath))
 	{
 		Result |= ApplyOverriddenInstanceParameters(ItemPath);
 		return Result;
@@ -722,10 +858,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool bAreAllNewParamsPostAssemblyParams = false;
 
-	const FMetaHumanPostAssemblyParameterOutput* PostAssemblyParam = PostAssemblyParametersFromPipeline.View().Find(ItemPath);
+	const FMetaHumanPostAssemblyParameterOutput* PostAssemblyParam = ActiveOutput.PostAssemblyParametersFromPipeline.View().Find(ItemPath);
 	if (PostAssemblyParam)
 	{
-		check(AssemblyOutput.IsValid());
+		check(ActiveOutput.AssemblyOutput.IsValid());
 
 		bAreAllNewParamsPostAssemblyParams = true;
 		for (const FPropertyBagPropertyDesc& NewProperty : NewParameters.GetPropertyBagStruct()->GetPropertyDescs())
@@ -743,10 +879,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			Collection->GetPipeline()->SetPostAssemblyParameters(
 				Collection,
-				PostAssemblyParametersFromPipeline.View(),
+				ActiveOutput.PostAssemblyParametersFromPipeline.View(),
 				ItemPath,
 				NewParameters,
-				AssemblyOutput);
+				ActiveOutput.AssemblyOutput);
 
 			Result |= EMetaHumanInstanceParameterOverrideResult::PostAssemblyParametersWereModified;
 		}
@@ -774,10 +910,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				Collection->GetPipeline()->SetPostAssemblyParameters(
 					Collection,
-					PostAssemblyParametersFromPipeline.View(),
+					ActiveOutput.PostAssemblyParametersFromPipeline.View(),
 					ItemPath,
 					CompatibleNewParameters,
-					AssemblyOutput);
+					ActiveOutput.AssemblyOutput);
 
 				Result |= EMetaHumanInstanceParameterOverrideResult::PostAssemblyParametersWereModified;
 			}
@@ -804,6 +940,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				// This is an Assembly Parameter
 				Result |= EMetaHumanInstanceParameterOverrideResult::ReassemblyRequiredToApplyNewParameters;
+
+				ClearAssemblyOutput();
 			}
 			else
 			{
@@ -828,12 +966,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UMetaHumanInstance::ClearAllOverriddenInstanceParameters()
 {
+	if (!CanModifyInstance(TEXT("ClearAllOverriddenInstanceParameters")))
+	{
+		return;
+	}
+
 	OverriddenInstanceParameters.Reset();
 	OverriddenCollectionInstanceParameters.Reset();
+
+	ClearAssemblyOutput();
 }
 
 void UMetaHumanInstance::ClearOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath)
 {
+	if (!CanModifyInstance(TEXT("ClearOverriddenInstanceParameters")))
+	{
+		return;
+	}
+
 	if (ItemPath == FMetaHumanPaletteItemPath::Collection)
 	{
 		OverriddenCollectionInstanceParameters.Reset();
@@ -842,6 +992,8 @@ void UMetaHumanInstance::ClearOverriddenInstanceParameters(const FMetaHumanPalet
 	{
 		OverriddenInstanceParameters.Remove(ItemPath);
 	}
+
+	ClearAssemblyOutput();
 }
 
 #if WITH_EDITOR
@@ -858,14 +1010,50 @@ bool UMetaHumanInstance::TryUnpack(const FString& TargetFolder)
 		return false;
 	}
 
-	return Pipeline->TryUnpackInstanceAssets(this, AssemblyOutput, AssemblyAssetMetadata, TargetFolder);
+	FMetaHumanProcessedAssemblyOutput& ActiveOutput = GetActiveAssemblyOutput();
+	return Pipeline->TryUnpackInstanceAssets(this, ActiveOutput.AssemblyOutput, ActiveOutput.AssemblyAssetMetadata, TargetFolder);
 }
 
-void UMetaHumanInstance::PostLoad()
+void UMetaHumanInstance::NotifyAssemblyOutputInvalidated()
 {
-	Super::PostLoad();
+	if (!GEditor)
+	{
+		return;
+	}
 
-	RemoveStaleOverriddenInstanceParameters();
+	// Re-trigger assembly on any actor in the open level that references this Instance.
+	//
+	// Actors in unloaded levels will call GetAssemblyOutput on load, so no action is needed to
+	// update them.
+	//
+	// We deliberately ignore preview worlds, because asset editors should be in control of their
+	// respective worlds.
+	UWorld* const EditorWorld = GEditor->GetEditorWorldContext().World();
+	if (!EditorWorld
+		|| EditorWorld->WorldType != EWorldType::Editor)
+	{
+		return;
+	}
+
+	for (TActorIterator<AActor> ActorIt(EditorWorld); ActorIt; ++ActorIt)
+	{
+		AActor* const Actor = *ActorIt;
+		if (!Actor
+			|| !Actor->Implements<UMetaHumanCharacterActorInterface>())
+		{
+			continue;
+		}
+
+		UMetaHumanInstance* const ActorInstance = IMetaHumanCharacterActorInterface::Execute_GetMetaHumanInstance(Actor);
+		if (ActorInstance != this)
+		{
+			continue;
+		}
+
+		Actor->Modify();
+
+		IMetaHumanCharacterActorInterface::Execute_SetMetaHumanInstance(Actor, this);
+	}
 }
 
 void UMetaHumanInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
@@ -873,6 +1061,65 @@ void UMetaHumanInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	Super::PreSave(ObjectSaveContext);
 
 	RemoveStaleOverriddenInstanceParameters();
+
+	// This flag is only set when this Instance was loaded from a cooked package. 
+	// 
+	// We shouldn't be saving in that case, but protect against it anyway.
+	if (!ensure(!bIsAssemblyOutputCooked))
+	{
+		return;
+	}
+
+	if (ObjectSaveContext.IsCooking())
+	{
+		const EMetaHumanInstanceCookBehavior Resolved = ResolveShouldCookAsAssembled();
+		if (Resolved == EMetaHumanInstanceCookBehavior::Yes)
+		{
+			if (!RuntimeAssemblyOutput.IsValid())
+			{
+				// Synchronously assemble into EditorAssemblyOutput if needed, and copy the result
+				// into RuntimeAssemblyOutput.
+				//
+				// The result is copied rather than moved, so that other calls to GetAssemblyOutput 
+				// still find valid assembly output and assembly isn't re-triggered.
+				//
+				// We could add logic to GetActiveAssemblyOutput to avoid this copy if needed, but
+				// it doesn't seem worth the added complexity unless there's a specific issue with
+				// doing the copy.
+				static_cast<void>(GetAssemblyOutput());
+				RuntimeAssemblyOutput = EditorAssemblyOutput;
+
+				if (!RuntimeAssemblyOutput.IsValid())
+				{
+					UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
+						"Cook-time assembly failed for Instance {Instance}. RuntimeAssemblyOutput will be empty in the cooked package.",
+						GetPathName());
+				}
+			}
+		}
+		else
+		{
+			// Not baking any assembly output into the cooked package.
+			RuntimeAssemblyOutput = FMetaHumanProcessedAssemblyOutput();
+		}
+	}
+	else
+	{
+		// Outside of cook, RuntimeAssemblyOutput should never be populated. 
+		//
+		// Clear defensively in case it was set somehow during the editor session.
+		RuntimeAssemblyOutput = FMetaHumanProcessedAssemblyOutput();
+	}
+}
+
+void UMetaHumanInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaHumanInstance, ShouldCookAsAssembled))
+	{
+		RefreshWillCookAsAssembled();
+	}
 }
 
 void UMetaHumanInstance::RemoveStaleOverriddenInstanceParameters()
@@ -900,21 +1147,117 @@ void UMetaHumanInstance::RemoveStaleOverriddenInstanceParameters()
 		}
 	}
 }
+
+EMetaHumanInstanceCookBehavior UMetaHumanInstance::ResolveShouldCookAsAssembled() const
+{
+	if (Collection
+		&& Collection->GetDefaultInstance() == this)
+	{
+		// The default instance is editor-only and shouldn't be assembled on cook
+		return EMetaHumanInstanceCookBehavior::No;
+	}
+
+	if (ShouldCookAsAssembled != EMetaHumanInstanceCookBehavior::PipelineDefault)
+	{
+		return ShouldCookAsAssembled;
+	}
+
+	if (Collection)
+	{
+		if (const UMetaHumanCollectionEditorPipeline* EditorPipeline = Collection->GetEditorPipeline())
+		{
+			return EditorPipeline->ShouldCookInstanceAsAssembled(this)
+				? EMetaHumanInstanceCookBehavior::Yes
+				: EMetaHumanInstanceCookBehavior::No;
+		}
+	}
+
+	return EMetaHumanInstanceCookBehavior::PipelineDefault;
+}
+
+void UMetaHumanInstance::RefreshWillCookAsAssembled()
+{
+#if WITH_EDITORONLY_DATA
+	// This doesn't affect any logic.
+	//
+	// It's used only to display in the editor UI whether this Instance will be assembled on cook
+	// or not.
+	WillCookAsAssembled = ResolveShouldCookAsAssembled();
+#endif
+}
+
+void UMetaHumanInstance::MarkAssemblyOutputSubobjectsAsTransient()
+{
+	const TSet<UObject*> Subobjects = UE::MetaHuman::UnpackUtilities::GetAllSubobjectsOfOwnerFromStruct(
+		FMetaHumanProcessedAssemblyOutput::StaticStruct(),
+		&EditorAssemblyOutput,
+		this,
+		/*bRecursive=*/ true);
+
+	for (UObject* Obj : Subobjects)
+	{
+		Obj->SetFlags(RF_Transient);
+	}
+}
+
+void UMetaHumanInstance::MoveAssemblyOutputSubobjectsToTransientPackage()
+{
+	const TSet<UObject*> Subobjects = UE::MetaHuman::UnpackUtilities::GetAllSubobjectsOfOwnerFromStruct(
+		FMetaHumanProcessedAssemblyOutput::StaticStruct(),
+		&EditorAssemblyOutput,
+		this,
+		/*bRecursive=*/ true);
+
+	UPackage* const TransientPackage = GetTransientPackage();
+
+	for (UObject* Obj : Subobjects)
+	{
+		Obj->SetFlags(RF_Transient);
+
+		// Move the object into the transient package, so any new subobjects produced by a 
+		// subsequent assembly are free to take the names that were in use here.
+		Obj->Rename(nullptr, TransientPackage, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+	}
+}
 #endif // WITH_EDITOR
+
+void UMetaHumanInstance::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	RemoveStaleOverriddenInstanceParameters();
+
+	RefreshWillCookAsAssembled();
+#endif
+
+	// If we've loaded a cooked Instance with a baked assembly output, lock it into runtime mode.
+	{
+		const UPackage* const InstancePackage = GetPackage();
+		if (InstancePackage
+			&& InstancePackage->HasAnyPackageFlags(PKG_Cooked)
+			&& RuntimeAssemblyOutput.IsValid())
+		{
+			bIsAssemblyOutputCooked = true;
+		}
+	}
+}
 
 EMetaHumanInstanceParameterOverrideResult UMetaHumanInstance::ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const
 {
 	const FInstancedPropertyBag* OverriddenParameters = ItemPath.IsEmpty() ? &OverriddenCollectionInstanceParameters : OverriddenInstanceParameters.Find(ItemPath);
 
+	const FMetaHumanProcessedAssemblyOutput& ActiveOutput = GetActiveAssemblyOutput();
+
 	if (!OverriddenParameters
 		|| !OverriddenParameters->IsValid()
 		|| !Collection
-		|| !AssemblyOutput.IsValid())
+		|| !ActiveOutput.AssemblyOutput.IsValid())
 	{
 		return EMetaHumanInstanceParameterOverrideResult::NoParametersWereModified;
 	}
 
-	const FMetaHumanPostAssemblyParameterOutput* PostAssemblyParameters = PostAssemblyParametersFromPipeline.View().Find(ItemPath);
+	const FMetaHumanPostAssemblyParameterOutput* PostAssemblyParameters = ActiveOutput.PostAssemblyParametersFromPipeline.View().Find(ItemPath);
 	if (!PostAssemblyParameters)
 	{
 		// This item doesn't have any instance parameters.
@@ -959,12 +1302,50 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return EMetaHumanInstanceParameterOverrideResult::PostAssemblyParametersWereModified;
 }
 
-void UMetaHumanInstance::RegisterOnInstanceUpdated(const FMetaHumanCharacterInstanceUpdated_Unicast& Delegate)
+const FMetaHumanProcessedAssemblyOutput& UMetaHumanInstance::GetActiveAssemblyOutput() const
 {
-	OnInstanceUpdated.Add(Delegate);
+#if WITH_EDITOR
+	return EditorAssemblyOutput;
+#else
+	return RuntimeAssemblyOutput;
+#endif
 }
 
-void UMetaHumanInstance::UnregisterOnInstanceUpdated(UObject* Object)
+FMetaHumanProcessedAssemblyOutput& UMetaHumanInstance::GetActiveAssemblyOutput()
 {
-	OnInstanceUpdated.RemoveAll(Object);
+#if WITH_EDITOR
+	return EditorAssemblyOutput;
+#else
+	return RuntimeAssemblyOutput;
+#endif
+}
+
+bool UMetaHumanInstance::CanModifyInstance(const TCHAR* DebugOperationName) const
+{
+	if (bIsAssemblyOutputCooked)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
+			"{Operation} is not permitted on Instance {Instance} because its assembly output was baked into the cooked package.",
+			DebugOperationName, GetPathName());
+		
+		return false;
+	}
+
+#if WITH_EDITOR
+	if (IsAssembled()
+		&& IsRunningCookCommandlet() 
+		&& ResolveShouldCookAsAssembled() == EMetaHumanInstanceCookBehavior::Yes)
+	{
+		// We can't allow any kind of edits during cooking after the initial assembly, because 
+		// these can cause mismatches between the objects saved into the cooked Instance package
+		// and objects in other packages that are referencing them.
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
+			"{Operation} is not permitted on Instance {Instance} during cooking.",
+			DebugOperationName, GetPathName());
+		
+		return false;
+	}
+#endif
+
+	return true;
 }

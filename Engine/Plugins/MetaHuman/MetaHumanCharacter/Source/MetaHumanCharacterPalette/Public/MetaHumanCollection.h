@@ -189,16 +189,14 @@ public:
 	/** Note that in any cooked Collection, Quality will always be Production. */
 	EMetaHumanCharacterPaletteBuildQuality GetQuality() const;
 	
+#if WITH_EDITOR
 	/** 
 	 * The Collection contains a default instance that is used for preview. 
-	 * 
-	 * The default instance is a valid instance in its own right and can be used at runtime.
 	 * 
 	 * Guaranteed to be non-null.
 	 */
 	TNotNull<const UMetaHumanInstance*> GetDefaultInstance() const;
 
-#if WITH_EDITOR
 	TNotNull<UMetaHumanInstance*> GetMutableDefaultInstance();
 
 	// Begin UObject interface
@@ -300,8 +298,10 @@ private:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Character", meta = (GetDisallowedClasses = "GetDisallowedPipelineClasses"))
 	TObjectPtr<UMetaHumanCollectionPipeline> Pipeline;
 	
-	UPROPERTY(BlueprintReadOnly, Category = "Character", meta = (AllowPrivateAccess))
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
 	TObjectPtr<UMetaHumanInstance> DefaultInstance;
+#endif // WITH_EDITORONLY_DATA
 
 	/** 
 	 * IMPORTANT: All properties populated from Build should be marked DuplicateTransient and must

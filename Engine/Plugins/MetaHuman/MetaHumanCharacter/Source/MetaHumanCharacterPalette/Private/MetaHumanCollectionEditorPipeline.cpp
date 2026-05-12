@@ -317,6 +317,11 @@ TNotNull<const UMetaHumanCharacterPipeline*> UMetaHumanCollectionEditorPipeline:
 	return CastChecked<UMetaHumanCharacterPipeline>(GetRuntimePipeline());
 }
 
+bool UMetaHumanCollectionEditorPipeline::ShouldCookInstanceAsAssembled(TNotNull<const UMetaHumanInstance*> Instance) const
+{
+	return true;
+}
+
 UBlueprint* UMetaHumanCollectionEditorPipeline::WriteActorBlueprint(const FString& InBlueprintPath) const
 {
 	FWriteBlueprintSettings Settings;

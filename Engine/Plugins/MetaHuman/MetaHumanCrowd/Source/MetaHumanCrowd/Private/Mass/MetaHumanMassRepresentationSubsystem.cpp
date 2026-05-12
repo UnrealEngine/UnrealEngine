@@ -144,8 +144,6 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 			continue;
 		}
 
-		Instance->Assemble();
-
 		if (!Instance->GetAssemblyOutput().IsValid())
 		{
 			UE_LOGFMT(LogMetaHumanMassRepresentation, Error, "No MHI Assembly output available");
