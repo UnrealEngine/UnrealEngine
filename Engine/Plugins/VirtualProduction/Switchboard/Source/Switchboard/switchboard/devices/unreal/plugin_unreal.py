@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import pathlib
+import posixpath
 import re
 import socket
 import subprocess
@@ -1208,6 +1209,9 @@ class DeviceUnreal(Device):
         # keeps track of programs to start
         self.program_start_queue = ProgramStartQueue()
 
+        # Populated from the listener's state message on connect.
+        self.platform_binary_directory: str = ''
+
         # Launch rsync server
         if not DeviceUnreal.rsync_server.is_running():
             # Set incoming log directory, and update on settings change.
@@ -1732,24 +1736,35 @@ class DeviceUnreal(Device):
         super().disconnect_listener()
         self.unreal_client.disconnect()
 
+    def _remote_path_uses_windows_separators(self) -> bool:
+        ''' True for Win64 remotes, and pre-connection (when the remote's
+        platform isn't yet known) to preserve prior behavior on Windows
+        hosts. Use posixpath join when this is False so forward slashes
+        are preserved in paths sent to a Linux/Mac remote.
+        '''
+        return self.platform_binary_directory in ('', 'Win64')
+
     @property
     def python_path(self) -> str:
         engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
-        if self.platform_binary_directory == 'Win64':
+        if self._remote_path_uses_windows_separators():
             return os.path.normpath(os.path.join(
                 engine_dir, 'Binaries', 'ThirdParty', 'Python3',
-                self.platform_binary_directory, 'python.exe'))
-        else:
-            return os.path.normpath(os.path.join(
-                engine_dir, 'Binaries', 'ThirdParty', 'Python3',
-                self.platform_binary_directory, 'bin', 'python3'))
+                self.platform_binary_directory or 'Win64', 'python.exe'))
+        return posixpath.join(
+            engine_dir, 'Binaries', 'ThirdParty', 'Python3',
+            self.platform_binary_directory, 'bin', 'python3')
 
     @property
     def sbl_helper_path(self) -> str:
         engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
-        return os.path.normpath(os.path.join(
+        if self._remote_path_uses_windows_separators():
+            return os.path.normpath(os.path.join(
+                engine_dir, 'Plugins', 'VirtualProduction', 'Switchboard',
+                'Source', 'Switchboard', 'sbl_helper.py'))
+        return posixpath.join(
             engine_dir, 'Plugins', 'VirtualProduction', 'Switchboard',
-            'Source', 'Switchboard', 'sbl_helper.py'))
+            'Source', 'Switchboard', 'sbl_helper.py')
 
     def sync(
         self,
@@ -2181,8 +2196,8 @@ class DeviceUnreal(Device):
             ubt_path = os.path.join(engine_path, 'Build', 'BatchFiles',
                                     'Build.bat')
         else:
-            ubt_path = os.path.join(engine_path, 'Build', 'BatchFiles',
-                                    'Linux', 'Build.sh')
+            ubt_path = posixpath.join(engine_path, 'Build', 'BatchFiles',
+                                      'Linux', 'Build.sh')
 
         puuid, msg = message_protocol.create_start_process_message(
             prog_path=ubt_path,
@@ -2248,7 +2263,9 @@ class DeviceUnreal(Device):
         self.unreal_client.send_message(msg)
 
     def minimize_windows(self):
-        ''' Tries to minimize all windows '''
+        ''' Tries to minimize all windows. Windows-only; no-op elsewhere. '''
+        if self.platform_binary_directory != 'Win64':
+            return
 
         _, msg = message_protocol.create_minimize_windows_message()
         self.unreal_client.send_message(msg)
@@ -2278,8 +2295,20 @@ class DeviceUnreal(Device):
             'unrealgamesync_lib_dir'].get_value(self.name)
 
     def generate_unreal_exe_path(self):
-        return CONFIG.engine_exe_path(
-            CONFIG.ENGINE_DIR.get_value(self.name), self.executable_filename)
+        # CONFIG.engine_exe_path keys off the host's sys.platform, which is
+        # wrong when the Switchboard host and the target node disagree
+        # (e.g. Windows host driving a Linux nDisplay node). Build the
+        # path from the remote device's platform_binary_directory instead.
+        engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
+        if self._remote_path_uses_windows_separators():
+            return CONFIG.engine_exe_path(engine_dir, self.executable_filename)
+
+        exe_basename = self.executable_filename
+        if exe_basename.lower().endswith('.exe'):
+            exe_basename = exe_basename[:-len('.exe')]
+        return posixpath.join(
+            engine_dir, 'Binaries', self.platform_binary_directory,
+            exe_basename)
 
     @staticmethod
     def any_devices_have_roles():
@@ -3340,12 +3369,11 @@ class DeviceUnreal(Device):
         return remote_project_path / 'Saved' / 'Logs'
 
     def get_rsync_path(self):
-        if sys.platform.startswith('win'):
+        if self._remote_path_uses_windows_separators():
             return pathlib.Path(
                 CONFIG.ENGINE_DIR.get_value(self.name),
                 'Extras', 'ThirdPartyNotUE', 'cwrsync', 'bin', 'rsync.exe')
-        else:
-            return 'rsync'
+        return 'rsync'
 
     def fetch_file(self, remote_path, dest_filename = ""):
         """

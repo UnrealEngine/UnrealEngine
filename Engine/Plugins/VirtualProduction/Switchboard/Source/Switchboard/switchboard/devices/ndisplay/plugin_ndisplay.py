@@ -1029,7 +1029,12 @@ class DevicenDisplay(DeviceUnreal):
 
         # normalize path if not empty
         if uproject != "":
-            uproject = os.path.normpath(uproject)
+            # Skip normpath when the remote isn't Windows: on a Windows
+            # host it would flip the Linux/Mac remote's forward slashes
+            # to backslashes and break the launch.
+            # (It's not obvious why we do it on Windows, either.)
+            if self._remote_path_uses_windows_separators():
+                uproject = os.path.normpath(uproject)
             uproject = f'"{uproject}"'
 
         # Extra arguments specified in settings
