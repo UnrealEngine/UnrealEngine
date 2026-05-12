@@ -8,7 +8,6 @@
 #include "CineAssemblyToolsAnalytics.h"
 #include "CineAssemblyToolsEditorModule.h"
 #include "Engine/Engine.h"
-#include "Factories/Factory.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "LevelSequenceProjectSettings.h"
@@ -254,19 +253,6 @@ void UProductionSettings::CacheProjectDefaults()
 
 	const UMovieSceneToolsProjectSettings* const MovieSceneToolsSettings = GetDefault<UMovieSceneToolsProjectSettings>();
 	ProjectDefaultStartTime = MovieSceneToolsSettings->DefaultStartTime;
-
-	// Cache any registered default asset names for asset classes that could be overridden by the production settings
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	TArray<UFactory*> Factories = AssetTools.GetNewAssetFactories();
-	for (UFactory* Factory : Factories)
-	{
-		const UClass* Class = Factory->GetSupportedClass();
-		const TOptional<FString> DefaultName = AssetTools.GetDefaultAssetNameForClass(Class);
-		if (DefaultName.IsSet())
-		{
-			ProjectDefaultAssetNames.Add(Class, DefaultName.GetValue());
-		}
-	}
 }
 
 FStructView UProductionSettings::GetMutableProductionExtendedData(FGuid ProductionID, const UScriptStruct& DataStruct)
@@ -435,29 +421,16 @@ void UProductionSettings::OverrideSubsequenceHierarchicalBias()
 
 void UProductionSettings::OverrideDefaultAssetNames()
 {
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-	// Update the default asset names for each class that has one specified in the active production
-	// If there is no active production, all project default asset names will be re-registered
+	// Register the active production's default asset names with AssetTools
 	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
-		// Register all of the active production's default asset names with the asset tools
+		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 		for (const TPair<TObjectPtr<const UClass>, FString>& Naming : ActiveProduction->DefaultAssetNames)
 		{
 			if (Naming.Key)
 			{
 				AssetTools.RegisterDefaultAssetNameForClass(Naming.Key, Naming.Value);
-			}
-		}
-	}
-	else
-	{
-		// Register all of the active production's default asset names with the asset tools
-		for (const TPair<const UClass*, FString>& Naming : ProjectDefaultAssetNames)
-		{
-			if (Naming.Key)
-			{
-				AssetTools.RegisterDefaultAssetNameForClass(Naming.Key, Naming.Value);
+				RegisteredAssetNameClasses.Add(Naming.Key);
 			}
 		}
 	}
@@ -480,15 +453,15 @@ void UProductionSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 		}
 		else
 		{
-			// It is possible that a production was just deleted. If it was the active production, then that needs to be updated.
-			const FCinematicProduction* ActiveProduction = Algo::FindBy(Productions, ActiveProductionName, &FCinematicProduction::ProductionName);
-			ActiveProductionID = ActiveProduction ? ActiveProduction->ProductionID : FGuid();
+			// It is possible that a production was just deleted. If it was the active production, funnel the change
+			// through SetActiveProduction so all overrides (display rate, start time, subsequence priority, asset names)
+			// are unregistered consistently.
+			const FCinematicProduction* StillActiveProduction = Algo::FindBy(Productions, ActiveProductionName, &FCinematicProduction::ProductionName);
+			const FGuid NewActiveProductionID = StillActiveProduction ? StillActiveProduction->ProductionID : FGuid();
 
-			SetActiveProductionName();
-
-			if (!ActiveProductionID.IsValid())
+			if (NewActiveProductionID != ActiveProductionID)
 			{
-				OverrideDefaultDisplayRate();
+				SetActiveProduction(NewActiveProductionID);
 			}
 		}
 
@@ -789,17 +762,13 @@ void UProductionSettings::SetActiveProduction(FGuid ProductionID)
 		CacheProjectDefaults();
 	}
 
-	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
+	// Unregister any default asset names we have registered with AssetTools.
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	for (const UClass* Class : RegisteredAssetNameClasses)
 	{
-		// Unregister any default asset names that the previously active production had set
-		// Then, restore the corresponding project default asset names
-		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-		for (const TPair<TObjectPtr<const UClass>, FString>& Naming : ActiveProduction->DefaultAssetNames)
-		{
-			AssetTools.UnregisterDefaultAssetNameForClass(Naming.Key);
-		}
+		AssetTools.UnregisterDefaultAssetNameForClass(Class);
 	}
+	RegisteredAssetNameClasses.Empty();
 
 	// Update the active production ID to the input ID, if it matches a production that exists in the production list
 	if (Algo::ContainsBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
@@ -979,6 +948,7 @@ void UProductionSettings::AddAssetNaming(FGuid ProductionID, const UClass* Asset
 		{
 			IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 			AssetTools.RegisterDefaultAssetNameForClass(AssetClass, DefaultName);
+			RegisteredAssetNameClasses.Add(AssetClass);
 		}
 
 		NotifySettingsChange(*Production);
@@ -1001,15 +971,8 @@ void UProductionSettings::RemoveAssetNaming(FGuid ProductionID, const UClass* As
 		if (IsActiveProduction(ProductionID))
 		{
 			IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-			// Unregister the asset naming from AssetTools
 			AssetTools.UnregisterDefaultAssetNameForClass(AssetClass);
-
-			// If we had previously cached a default name (before this production overrode it) restore that name now
-			if (ProjectDefaultAssetNames.Contains(AssetClass))
-			{
-				AssetTools.RegisterDefaultAssetNameForClass(AssetClass, ProjectDefaultAssetNames[AssetClass]);
-			}
+			RegisteredAssetNameClasses.Remove(AssetClass);
 		}
 
 		NotifySettingsChange(*Production);
