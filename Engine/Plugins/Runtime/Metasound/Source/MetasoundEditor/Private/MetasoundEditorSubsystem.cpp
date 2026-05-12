@@ -170,11 +170,6 @@ bool UMetaSoundEditorSubsystem::BindMemberMetadata(
 			check(ExistingClass);
 			if (ExistingClass->IsChildOf(LiteralClass))
 			{
-				if (!InMember.Literal || InMember.Literal != Literal)
-				{
-					InMember.Literal = CastChecked<UMetasoundEditorGraphMemberDefaultLiteral>(Literal);
-					return true;
-				}
 				InMember.Literal = CastChecked<UMetasoundEditorGraphMemberDefaultLiteral>(Literal);
 				return false;
 			}
