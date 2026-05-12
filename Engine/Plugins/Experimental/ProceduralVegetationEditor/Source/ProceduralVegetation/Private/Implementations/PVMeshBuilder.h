@@ -26,36 +26,41 @@
 
 #include "PVMeshBuilder.generated.h"
 
-/** A single per-generation noise layer used by FPVMeshBuilderParams::SkeletonNoiseEntries. */
+/** A single per-generation noise layer used by FPVMeshBuilderParams::SkeletonShapingEntries. */
 USTRUCT()
-struct FPVSkeletonNoiseEntry
+struct FPVSkeletonShapingEntry
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Skeleton Noise", DisplayName="Generation",
+	UPROPERTY(EditAnywhere, Category="Skeleton Shaping", DisplayName="Generation",
 		meta=(ClampMin=1, UIMin=1, Tooltip=
 			"The branch-hierarchy generation this entry targets.\n\nGeneration 1 is the trunk. Generation 2 is the first tier of lateral branches, and so on. When Impact Remaining Generations is disabled the noise is applied only to branches whose hierarchy number equals this value."))
 	int32 Generation = 1;
 
-	UPROPERTY(EditAnywhere, Category="Skeleton Noise", DisplayName="Impact Remaining Generations",
+	UPROPERTY(EditAnywhere, Category="Skeleton Shaping", DisplayName="Impact Remaining Generations",
 		meta=(Tooltip=
 			"When enabled, this entry also governs all higher-numbered generations that have no entry of their own.\n\nA more specific entry (exact generation match, or a higher-generation fallback entry) always takes precedence over this one. Disable to restrict the effect to the exact generation number above."))
 	bool bImpactRemainingGenerations = true;
 
-	UPROPERTY(EditAnywhere, Category="Skeleton Noise", DisplayName="Noise Strength",
+	UPROPERTY(EditAnywhere, Category="Skeleton Shaping", DisplayName="Noise Strength",
 		meta=(ClampMin=0.0f, ClampMax=200.0f, UIMin=0.0f, UIMax=50.0f, Tooltip=
 			"Amplitude of the skeleton noise displacement in centimetres for this generation."))
 	float NoiseStrength = 5.0f;
 
-	UPROPERTY(EditAnywhere, Category="Skeleton Noise", DisplayName="Noise Frequency",
+	UPROPERTY(EditAnywhere, Category="Skeleton Shaping", DisplayName="Noise Frequency",
 		meta=(ClampMin=0.0001f, ClampMax=1.0f, UIMin=0.001f, UIMax=0.2f, Tooltip=
 			"Spatial frequency of the noise field for this generation.\n\nHigher values produce tighter, more frequent bends; lower values produce broad, sweeping curves."))
 	float NoiseFrequency = 0.05f;
 
-	UPROPERTY(EditAnywhere, Category="Skeleton Noise", DisplayName="Noise Seed",
+	UPROPERTY(EditAnywhere, Category="Skeleton Shaping", DisplayName="Noise Seed",
 		meta=(Tooltip=
 			"Offsets the Perlin noise sampling position for this generation. Each unique value produces a distinct deformation pattern."))
 	int32 NoiseSeed = 0;
+
+	UPROPERTY(EditAnywhere, Category="Skeleton Shaping", DisplayName="Smoothness",
+		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
+			"Controls the smoothness of the branch curve. Higher values produce a smoother arc by applying more Laplacian smoothing passes to the branch point positions. Works independently of noise amplitude."))
+	float Smoothness = 0.0f;
 };
 
 /** Per-generation ramp entry for FPVMeshBuilderParams::BranchGenerationRamps.
@@ -281,16 +286,11 @@ struct FPVMeshBuilderParams
 		meta=(ClampMin=1, ClampMax=10, UIMin=1, UIMax=10, Tooltip=
 			"Controls which generations the displacement is applied on \n\nControls which generations the displacement is applied on."))
 	int32 DisplacementGenerationUpperLimit = 1;
-
-	UPROPERTY(EditAnywhere, Category="Skeleton Noise",
-		meta=(PCG_NotOverridable, InlineEditConditionToggle, Tooltip=
-			"Enables Perlin noise displacement on skeleton points after interpolation.\n\nWhen enabled, each branch point receives a coherent lateral offset that adds organic variation to the tree silhouette without breaking branch connections."))
-	bool bApplySkeletonNoise = false;
-
-	UPROPERTY(EditAnywhere, Category="Skeleton Noise",
-		meta=(EditCondition="bApplySkeletonNoise", Tooltip=
+	
+	UPROPERTY(EditAnywhere, Category="Skeleton Shaping",
+		meta=(Tooltip=
 			"Per-generation noise layers.\n\nEach entry targets a specific branch-hierarchy generation. When Impact Remaining Generations is enabled on an entry, that entry also governs all higher generations that have no dedicated entry. A higher-generation entry always overrides a lower-generation fallback."))
-	TArray<FPVSkeletonNoiseEntry> SkeletonNoiseEntries;
+	TArray<FPVSkeletonShapingEntry> SkeletonShapingEntries;
 
 	FPVMeshBuilderParams()
 	{

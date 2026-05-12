@@ -333,7 +333,7 @@ void FPVMeshBuilder::AddPointsToSkeleton(FManagedArrayCollection& OutCollection,
 
 void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams)
 {
-	if (!MeshBuilderParams.bApplySkeletonNoise || MeshBuilderParams.SkeletonNoiseEntries.IsEmpty())
+	if (MeshBuilderParams.SkeletonShapingEntries.IsEmpty())
 	{
 		return;
 	}
@@ -361,8 +361,8 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 	// Sort entries once by generation ascending so the per-branch lookup can use a
 	// simple linear scan with early termination and always sees fallback candidates
 	// in order from lowest to highest generation.
-	TArray<FPVSkeletonNoiseEntry> SortedEntries = MeshBuilderParams.SkeletonNoiseEntries;
-	SortedEntries.Sort([](const FPVSkeletonNoiseEntry& A, const FPVSkeletonNoiseEntry& B)
+	TArray<FPVSkeletonShapingEntry> SortedEntries = MeshBuilderParams.SkeletonShapingEntries;
+	SortedEntries.Sort([](const FPVSkeletonShapingEntry& A, const FPVSkeletonShapingEntry& B)
 	{
 		return A.Generation < B.Generation;
 	});
@@ -375,10 +375,10 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 	//   2. Otherwise, the highest-generation entry whose Generation < BranchGen AND
 	//      bImpactRemainingGenerations == true acts as the fallback ("cascade down").
 	//   A higher-generation exact match always beats a lower-generation cascade entry.
-	auto FindEntryForGeneration = [&SortedEntries](const int32 BranchGen) -> const FPVSkeletonNoiseEntry*
+	auto FindEntryForGeneration = [&SortedEntries](const int32 BranchGen) -> const FPVSkeletonShapingEntry*
 	{
-		const FPVSkeletonNoiseEntry* BestFallback = nullptr;
-		for (const FPVSkeletonNoiseEntry& Entry : SortedEntries)
+		const FPVSkeletonShapingEntry* BestFallback = nullptr;
+		for (const FPVSkeletonShapingEntry& Entry : SortedEntries)
 		{
 			if (Entry.Generation > BranchGen)
 			{
@@ -446,7 +446,7 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 		// Resolve which noise entry governs this branch's hierarchy generation.
 		// Branches with no applicable entry contribute zero displacement.
 		const int32 BranchGen = BranchHierarchyNumbersAttr[BranchIndex];
-		const FPVSkeletonNoiseEntry* Entry = FindEntryForGeneration(BranchGen);
+		const FPVSkeletonShapingEntry* Entry = FindEntryForGeneration(BranchGen);
 		if (!Entry)
 		{
 			continue;
@@ -612,6 +612,65 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 		{
 			const int32 PointIndex = BranchPoints[i];
 			PointPositionsAttr[PointIndex] = PointPositionsAttr[PointIndex] + Displacements[PointIndex];
+		}
+	}
+
+	// ---- Pass 4: Smooth point positions along each branch ----
+	//
+	// Iterative Laplacian smoothing is applied to the final point positions so that
+	// Smoothness produces a visible smooth curve regardless of whether NoiseStrength
+	// is zero.  Operating on positions (rather than displacements) means the pass
+	// succeeds even when the entire noise amplitude is 0.
+	// The attachment point and tip are pinned so branches remain geometrically connected.
+	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+	{
+		const int32 BranchGen = BranchHierarchyNumbersAttr[BranchIndex];
+		const FPVSkeletonShapingEntry* Entry = FindEntryForGeneration(BranchGen);
+		if (!Entry || Entry->Smoothness <= 0.0f)
+		{
+			continue;
+		}
+
+		const TArray<int32>& BranchPoints = BranchPointsAttr[BranchIndex];
+		const int32 NumPoints = BranchPoints.Num();
+
+		const bool bHasParentBranch = (PV::PlantTraversalHelper::GetBranchParentIndex(BranchParentNumberAttr, BranchNumbersAttr, BranchIndex) != INDEX_NONE);
+		const int32 SmoothStartIndex = bHasParentBranch ? 1 : 0;
+
+		// Need at least one interior point between the two pinned endpoints.
+		if (NumPoints - SmoothStartIndex < 3)
+		{
+			continue;
+		}
+
+		// Map Smoothness [0,1] to iteration count [1,10].
+		const int32 SmoothIterations = FMath::Max(1, FMath::RoundToInt(Entry->Smoothness * 10.0f));
+
+		// Extract positions into a local double-buffer for in-place smoothing.
+		TArray<FVector3f> BranchPositions;
+		BranchPositions.SetNum(NumPoints);
+		for (int32 i = 0; i < NumPoints; ++i)
+		{
+			BranchPositions[i] = PointPositionsAttr[BranchPoints[i]];
+		}
+		TArray<FVector3f> TempPositions = BranchPositions;
+
+		for (int32 Iter = 0; Iter < SmoothIterations; ++Iter)
+		{
+			// Smooth interior points only; the attachment (SmoothStartIndex) and
+			// tip (NumPoints-1) are never written so their values carry forward
+			// unchanged through every Swap, keeping the branch connected.
+			for (int32 i = SmoothStartIndex + 1; i < NumPoints - 1; ++i)
+			{
+				TempPositions[i] = (BranchPositions[i - 1] + BranchPositions[i] + BranchPositions[i + 1]) / 3.0f;
+			}
+			Swap(BranchPositions, TempPositions);
+		}
+
+		// Write smoothed positions back.
+		for (int32 i = SmoothStartIndex + 1; i < NumPoints - 1; ++i)
+		{
+			PointPositionsAttr[BranchPoints[i]] = BranchPositions[i];
 		}
 	}
 }
