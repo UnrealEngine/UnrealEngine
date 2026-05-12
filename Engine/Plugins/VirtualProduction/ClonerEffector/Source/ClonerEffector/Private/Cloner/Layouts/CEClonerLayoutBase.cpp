@@ -206,7 +206,7 @@ bool UCEClonerLayoutBase::UnloadLayout()
 
 	if (UCEClonerComponent* const ClonerComponent = GetClonerComponent())
 	{
-		const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayMesh>(ClonerComponent, UE::ClonerEffector::MeshArrayName);
+		const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UE::ClonerEffector::FindMeshArrayDataInterface(ClonerComponent);
 		// Avoid redundant operation if MeshData is already empty.
 		if (MeshArrayDI && !MeshArrayDI->MeshData.IsEmpty())
 		{

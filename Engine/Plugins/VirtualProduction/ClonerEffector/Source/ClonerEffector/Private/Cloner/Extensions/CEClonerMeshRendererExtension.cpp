@@ -151,7 +151,7 @@ int32 UCEClonerMeshRendererExtension::GetClonerMeshesMaterialCount() const
 		return MaterialCount;
 	}
 
-	const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayMesh>(ClonerComponent, UE::ClonerEffector::MeshArrayName);
+	const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UE::ClonerEffector::FindMeshArrayDataInterface(ClonerComponent);
 	if (!MeshArrayDI)
 	{
 		return MaterialCount;
