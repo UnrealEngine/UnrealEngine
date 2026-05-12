@@ -1,0 +1,323 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// =============================================================================
+// PCG Extract Attribute Element Tests
+//
+// Tests for UPCGExtractAttributeSettings (PCGExtractAttribute.cpp), the node
+// that pulls a single value out of an attribute at a given entry index and
+// writes it as a single-entry UPCGParamData.
+//
+// Test summary:
+//
+// Happy path & edge cases:
+//  - AtIndex::Basic::FirstEntry:        Index=0 of 3 entries, double attribute
+//  - AtIndex::Basic::MiddleEntry:       Index=1 of 3 entries
+//  - AtIndex::Basic::LastEntry:         Index=2 of 3 entries
+//  - AtIndex::OOB::Negative:            Index=-1 → error, no output
+//  - AtIndex::OOB::TooLarge:            Index=N → error, no output
+//  - AtIndex::OOB::EmptyInput:          0 entries, Index=0 → error
+//
+// Cross-type axis (one mid index per element type):
+//  - AtIndex::CrossType::Int32:         int32 attribute extraction
+//  - AtIndex::CrossType::Double:        double attribute extraction
+//  - AtIndex::CrossType::FVector:       FVector attribute extraction
+//  - AtIndex::CrossType::FString:       FString attribute extraction
+//
+// Input data type axis:
+//  - AtIndex::Input::ParamData:         UPCGParamData input → param data output
+//  - AtIndex::Input::PointData:         UPCGBasePointData input → param data
+//                                        output (single entry)
+//
+// Output shape:
+//  - AtIndex::Output::IsParamData:      Output is always a UPCGParamData with
+//                                        exactly one entry
+// =============================================================================
+
+#include "CoreMinimal.h"
+#include "TestHarness.h"
+
+#include <catch2/generators/catch_generators.hpp>
+
+#include "PCGCommon.h"
+#include "PCGContext.h"
+#include "PCGData.h"
+#include "PCGParamData.h"
+#include "PCGTestsCommon.h"
+#include "Data/PCGBasePointData.h"
+#include "Elements/Metadata/PCGExtractAttribute.h"
+#include "Metadata/PCGMetadata.h"
+#include "Metadata/PCGMetadataAttribute.h"
+#include "Metadata/PCGMetadataAttributeTpl.h"
+#include "Metadata/PCGMetadataAttributeTraits.h"
+
+class FPCGExtractAttributeTest : public PCGTests::FPCGSingleElementBaseTest<UPCGExtractAttributeSettings>
+{
+public:
+	inline static const FName SourceAttrName = TEXT("Source");
+	inline static const FName OutputAttrName = TEXT("OutResult");
+
+	// ------------------------------------------------------------------
+	// Input factories
+	// ------------------------------------------------------------------
+
+	// Build a UPCGParamData with one attribute of type T, filled with one entry per
+	// value. Works for both basic types (int32, double, FVector, FString, …) and
+	// non-basic structs — CreateAttribute<T> picks the right overload and the typed
+	// return upcasts cleanly to FPCGMetadataAttributeBase*.
+	template <typename T>
+	UPCGParamData* MakeParam(const TArray<T>& PerEntry, FName InAttrName = SourceAttrName)
+	{
+		UPCGParamData* ParamData = NewObject<UPCGParamData>();
+		check(ParamData && ParamData->Metadata);
+
+		FPCGMetadataAttributeBase* Attr = ParamData->Metadata->CreateAttribute<T>(
+			InAttrName, T{}, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+		check(Attr);
+
+		for (const T& Value : PerEntry)
+		{
+			const PCGMetadataEntryKey Key = ParamData->Metadata->AddEntry();
+			Attr->SetValue<T>(Key, Value);
+		}
+
+		return ParamData;
+	}
+
+	// Build a UPCGBasePointData with one attribute of type T, one entry per point.
+	// Same FPCGMetadataAttributeBase* + templated SetValue<T> trick as MakeParam.
+	template <typename T>
+	UPCGBasePointData* MakePointData(const TArray<T>& PerPoint, FName InAttrName = SourceAttrName)
+	{
+		UPCGBasePointData* PointData = CreatePointData();
+		PointData->SetNumPoints(PerPoint.Num());
+		PointData->AllocateProperties(EPCGPointNativeProperties::MetadataEntry);
+
+		FPCGMetadataAttributeBase* Attr = PointData->MutableMetadata()->CreateAttribute<T>(
+			InAttrName, T{}, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+		check(Attr);
+
+		TPCGValueRange<PCGMetadataEntryKey> EntryRange = PointData->GetMetadataEntryValueRange();
+		for (int32 i = 0; i < PerPoint.Num(); ++i)
+		{
+			PointData->MutableMetadata()->InitializeOnSet(EntryRange[i]);
+			Attr->SetValue<T>(EntryRange[i], PerPoint[i]);
+		}
+		return PointData;
+	}
+
+	// ------------------------------------------------------------------
+	// Configuration / execution
+	// ------------------------------------------------------------------
+
+	void ConfigureAtIndex(int32 InIndex, FName InAttrName = SourceAttrName, FName InOutputName = OutputAttrName)
+	{
+		TypedSettings->Index = InIndex;
+		TypedSettings->InputSource = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(InAttrName);
+		TypedSettings->OutputAttributeName.SetAttributeName(InOutputName);
+	}
+
+	void AddInput(UPCGData* Data)
+	{
+		FPCGTaggedData& Tagged = InputData.TaggedData.Emplace_GetRef();
+		Tagged.Data = Data;
+		Tagged.Pin = PCGPinConstants::DefaultInputLabel;
+	}
+
+	// ------------------------------------------------------------------
+	// Output assertions
+	// ------------------------------------------------------------------
+
+	const UPCGData* RequireSingleOutput()
+	{
+		REQUIRE(Context->OutputData.TaggedData.Num() == 1);
+		const UPCGData* OutData = Context->OutputData.TaggedData[0].Data;
+		REQUIRE(OutData);
+		return OutData;
+	}
+
+	void ExpectNoOutput()
+	{
+		CHECK(Context->OutputData.TaggedData.Num() == 0);
+	}
+
+	// Read a basic-type single-attribute value at the given metadata entry key.
+	template <typename T>
+	T ReadAttr(const UPCGData* OutData, FName AttrName, PCGMetadataEntryKey EntryKey)
+	{
+		const UPCGMetadata* OutMetadata = OutData->ConstMetadata();
+		REQUIRE(OutMetadata);
+		const FPCGMetadataAttributeBase* Attr = OutMetadata->GetConstAttribute(AttrName);
+		REQUIRE(Attr);
+		return Attr->GetValueFromItemKey<T>(EntryKey);
+	}
+};
+
+// =============================================================================
+// Happy path & edge cases
+// =============================================================================
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::Basic", "[PCG][ExtractAttribute][AtIndex]")
+{
+	// Same source data, sweep across first / middle / last indexes.
+	const TArray<double> Source = {10.5, 20.5, 30.5};
+
+	auto [Index, Expected] = GENERATE(
+		table<int32, double>({
+			{0, 10.5},
+			{1, 20.5},
+			{2, 30.5}
+		}));
+
+	DYNAMIC_SECTION("Index " << Index)
+	{
+		ConfigureAtIndex(Index);
+		AddInput(MakeParam<double>(Source));
+
+		ExecuteElement();
+
+		CHECK(NumErrors == 0);
+
+		const UPCGData* OutData = RequireSingleOutput();
+		const UPCGParamData* OutParam = Cast<const UPCGParamData>(OutData);
+		REQUIRE(OutParam);
+		CHECK(OutParam->Metadata->GetLocalItemCount() == 1);
+
+		CHECK(ReadAttr<double>(OutData, OutputAttrName, PCGFirstEntryKey) == Expected);
+	}
+}
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::OOB", "[PCG][ExtractAttribute][AtIndex]")
+{
+	auto [Source, Index] = GENERATE(
+		table<TArray<double>, int32>({
+			{TArray<double>{1.0, 2.0, 3.0}, -1},   // Negative
+			{TArray<double>{1.0, 2.0, 3.0},  3},   // OOB+
+			{TArray<double>{1.0, 2.0, 3.0}, 99}    // OOB+ far
+		}));
+
+	DYNAMIC_SECTION("Index " << Index << " into " << Source.Num() << " entries")
+	{
+		ConfigureAtIndex(Index);
+		AddInput(MakeParam<double>(Source));
+
+		FSuppressErrorsScope Suppress(*this);
+		ExecuteElement();
+
+		CHECK(NumErrors >= 1);
+		ExpectNoOutput();
+	}
+}
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::OOB::EmptyInput", "[PCG][ExtractAttribute][AtIndex]")
+{
+	ConfigureAtIndex(0);
+	AddInput(MakeParam<double>({}));
+
+	FSuppressErrorsScope Suppress(*this);
+	ExecuteElement();
+
+	CHECK(NumErrors >= 1);
+	ExpectNoOutput();
+}
+
+// =============================================================================
+// Cross-type axis
+// =============================================================================
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::CrossType::Int32", "[PCG][ExtractAttribute][AtIndex][CrossType]")
+{
+	ConfigureAtIndex(/*Index=*/1);
+	AddInput(MakeParam<int32>({10, 20, 30}));
+
+	ExecuteElement();
+
+	CHECK(NumErrors == 0);
+	const UPCGData* OutData = RequireSingleOutput();
+	CHECK(ReadAttr<int32>(OutData, OutputAttrName, PCGFirstEntryKey) == 20);
+}
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::CrossType::Double", "[PCG][ExtractAttribute][AtIndex][CrossType]")
+{
+	ConfigureAtIndex(/*Index=*/1);
+	AddInput(MakeParam<double>({1.5, 2.5, 3.5}));
+
+	ExecuteElement();
+
+	CHECK(NumErrors == 0);
+	const UPCGData* OutData = RequireSingleOutput();
+	CHECK(ReadAttr<double>(OutData, OutputAttrName, PCGFirstEntryKey) == 2.5);
+}
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::CrossType::FVector", "[PCG][ExtractAttribute][AtIndex][CrossType]")
+{
+	const FVector Expected(4.0, 5.0, 6.0);
+
+	ConfigureAtIndex(/*Index=*/1);
+	AddInput(MakeParam<FVector>({FVector(1.0, 2.0, 3.0), Expected, FVector(7.0, 8.0, 9.0)}));
+
+	ExecuteElement();
+
+	CHECK(NumErrors == 0);
+	const UPCGData* OutData = RequireSingleOutput();
+	CHECK(ReadAttr<FVector>(OutData, OutputAttrName, PCGFirstEntryKey) == Expected);
+}
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::CrossType::FString", "[PCG][ExtractAttribute][AtIndex][CrossType]")
+{
+	ConfigureAtIndex(/*Index=*/1);
+	AddInput(MakeParam<FString>({TEXT("alpha"), TEXT("bravo"), TEXT("charlie")}));
+
+	ExecuteElement();
+
+	CHECK(NumErrors == 0);
+	const UPCGData* OutData = RequireSingleOutput();
+	CHECK(ReadAttr<FString>(OutData, OutputAttrName, PCGFirstEntryKey) == TEXT("bravo"));
+}
+
+// =============================================================================
+// Input data type axis
+// =============================================================================
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::Input::ParamData", "[PCG][ExtractAttribute][AtIndex]")
+{
+	ConfigureAtIndex(/*Index=*/0);
+	AddInput(MakeParam<double>({42.0}));
+
+	ExecuteElement();
+
+	CHECK(NumErrors == 0);
+	const UPCGData* OutData = RequireSingleOutput();
+	const UPCGParamData* OutParam = Cast<const UPCGParamData>(OutData);
+	REQUIRE(OutParam);
+	CHECK(OutParam->Metadata->GetLocalItemCount() == 1);
+	CHECK(ReadAttr<double>(OutData, OutputAttrName, PCGFirstEntryKey) == 42.0);
+}
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::Input::PointData", "[PCG][ExtractAttribute][AtIndex]")
+{
+	ConfigureAtIndex(/*Index=*/2);
+	AddInput(MakePointData<double>({1.0, 2.0, 3.0, 4.0}));
+
+	ExecuteElement();
+
+	CHECK(NumErrors == 0);
+	const UPCGData* OutData = RequireSingleOutput();
+	// AtIndex always emits a UPCGParamData regardless of input type.
+	const UPCGParamData* OutParam = Cast<const UPCGParamData>(OutData);
+	REQUIRE(OutParam);
+	CHECK(OutParam->Metadata->GetLocalItemCount() == 1);
+	CHECK(ReadAttr<double>(OutData, OutputAttrName, PCGFirstEntryKey) == 3.0);
+}
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::Output::IsParamData", "[PCG][ExtractAttribute][AtIndex]")
+{
+	// Even when the input is a UPCGBasePointData, the output is a single-entry UPCGParamData.
+	ConfigureAtIndex(/*Index=*/0);
+	AddInput(MakePointData<double>({99.0, 100.0}));
+
+	ExecuteElement();
+
+	CHECK(NumErrors == 0);
+	const UPCGData* OutData = RequireSingleOutput();
+	CHECK(Cast<const UPCGParamData>(OutData) != nullptr);
+}
