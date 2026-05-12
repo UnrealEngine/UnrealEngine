@@ -425,9 +425,20 @@ namespace AutomationUtils.Automation
 		public static bool HasPlatformDLCBundleSource(DirectoryReference ProjectDir, UnrealTargetPlatform Platform, string CustomConfig)
 		{
 			ConfigHierarchy BundleConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.InstallBundle, ProjectDir, Platform, CustomConfig);
-			return 
-				BundleConfig.GetArray("InstallBundleManager.BundleSources", "DefaultBundleSources", out List<string> InstallBundleSources) && 
-				InstallBundleSources.Contains("PlatformDLC");
+			if (BundleConfig.GetArray("InstallBundleManager.BundleSources", "DefaultBundleSources", out List<string> InstallBundleSources))
+			{
+				foreach (string Source in InstallBundleSources)
+				{
+					// Support sources that are derived from PlatformDLC, such as MyGamePlatformDLC, provided they are
+					// named with a prefix.
+					if (Source.EndsWith("PlatformDLC"))
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
 		}
 
 		// Searches through all tagged files in a manifest, and determines virtual bundle tags from any files with multiple tags
