@@ -389,14 +389,19 @@ void FRigVMClient::RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostL
 						// Try to find a deprecated template
 						if (UnitNode->GetScriptStruct() == nullptr && !UnitNode->TemplateNotation.IsNone())
 						{
-							const FRigVMTemplate* Template = FRigVMRegistry::Get().FindTemplate(UnitNode->TemplateNotation, true);
-							FRigVMTemplate::FTypeMap TypeMap = UnitNode->GetTemplatePinTypeMap();
-
-							int32 Permutation;
-							if (Template->FullyResolve(TypeMap, Permutation))
+							// FindTemplate can return null when a TemplateNotation references a removed
+							// deprecated template (asset is referring to a template that no longer exists).
+							// The unresolved-node error path below will surface a useful message in that case.
+							if (const FRigVMTemplate* Template = FRigVMRegistry::Get().FindTemplate(UnitNode->TemplateNotation, true))
 							{
-								const FRigVMFunction* Function = Template->GetPermutation(Permutation);
-								UnitNode->ResolvedFunctionName = Function->GetName();
+								FRigVMTemplate::FTypeMap TypeMap = UnitNode->GetTemplatePinTypeMap();
+
+								int32 Permutation;
+								if (Template->FullyResolve(TypeMap, Permutation))
+								{
+									const FRigVMFunction* Function = Template->GetPermutation(Permutation);
+									UnitNode->ResolvedFunctionName = Function->GetName();
+								}
 							}
 						}
 
