@@ -10,6 +10,7 @@
 #define UE_API COMMONUI_API
 
 class UPlayerInput;
+class UUserWidget;
 
 USTRUCT()
 struct FUIActionKeyMapping
@@ -120,6 +121,7 @@ public:
 	COMMONUI_API const FUIInputAction* FindAction(FUIActionTag ActionTag) const;
 	const TArray<FUIInputAction>& GetUIInputActions() const { return InputActions; }
 	const FCommonAnalogCursorSettings& GetAnalogCursorSettings() const { return AnalogCursorSettings; }
+	const TSoftClassPtr<UUserWidget>& GetDefaultVirtualPointerClass() const { return DefaultVirtualPointerClass; }
 	bool ShouldLinkCursorToGamepadFocus() const { return bLinkCursorToGamepadFocus; }
 //
 private:
@@ -150,6 +152,10 @@ private:
 
 	UPROPERTY(EditAnywhere, Config, Category = AnalogCursor)
 	FCommonAnalogCursorSettings AnalogCursorSettings;
+
+	/** Widget class used as the software cursor when the virtual pointer is active. Stored here so the cooker tracks it as a dependency. Default is set in the plugin's Config/Input.ini. */
+	UPROPERTY(EditAnywhere, Config, Category = AnalogCursor)
+	TSoftClassPtr<UUserWidget> DefaultVirtualPointerClass;
 };
 
 #undef UE_API

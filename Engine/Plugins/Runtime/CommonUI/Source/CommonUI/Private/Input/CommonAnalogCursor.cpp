@@ -875,10 +875,10 @@ TObjectPtr<UUserWidget> FCommonAnalogCursor::GetOrLoadDefaultVirtualPointer()
 		return DefaultVirtualPointerWidget;
 	}
 
-	const static FSoftClassPath DefaultVirtualPointerClass = FSoftClassPath("/CommonUI/WBP_VirtualPointer.WBP_VirtualPointer_C");
-	if (DefaultVirtualPointerClass.IsValid())
+	const TSoftClassPtr<UUserWidget>& VirtualPointerClass = UCommonUIInputSettings::Get().GetDefaultVirtualPointerClass();
+	if (!VirtualPointerClass.IsNull())
 	{
-		if (UClass* Class = DefaultVirtualPointerClass.TryLoadClass<UUserWidget>())
+		if (UClass* Class = VirtualPointerClass.LoadSynchronous())
 		{
 			if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
 			{
