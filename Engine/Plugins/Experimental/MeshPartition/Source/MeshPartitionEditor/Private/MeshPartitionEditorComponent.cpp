@@ -176,7 +176,7 @@ UMeshPartitionEditorComponent::~UMeshPartitionEditorComponent()
 void UMeshPartitionEditorComponent::OnUnregister()
 {
 	// Here we are probably nested under the "Clearing existing world" SlowTask. Using anything besides MakeDialog could prevent any of the slowtask showing.
-	FScopedSlowTask SlowTask(PreviewSectionTransformerContexts.Num(), LOCTEXT("PreviewSectionTaskCompletion_SlowTask", "Waiting MegaMesh Preview Section tasks to complete..."));
+	FScopedSlowTask SlowTask(PreviewSectionTransformerContexts.Num(), LOCTEXT("PreviewSectionTaskCompletion_SlowTask", "Waiting Mesh Partition Preview Section tasks to complete..."));
 	SlowTask.MakeDialog();
 	
 	// First mark all tasks as cancelled in case some did not start yet and will benefit the early branchout.

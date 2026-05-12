@@ -946,7 +946,7 @@ UCreateRectangleMeshTool::UCreateRectangleMeshTool(const FObjectInitializer& Obj
 	: Super(ObjectInitializer)
 {
 	AssetName = TEXT("Rectangle");
-	UInteractiveTool::SetToolDisplayName(LOCTEXT("MegaMeshRectToolName", "Create MegaMesh Rectangle"));
+	UInteractiveTool::SetToolDisplayName(LOCTEXT("MegaMeshRectToolName", "Create Mesh Partition Rectangle"));
 }
 
 void UCreateRectangleMeshTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)

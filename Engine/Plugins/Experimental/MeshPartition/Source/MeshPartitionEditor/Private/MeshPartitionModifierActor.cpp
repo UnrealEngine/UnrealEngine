@@ -94,7 +94,7 @@ AModifierActor::AModifierActor()
 UModifierActorFactory::UModifierActorFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	DisplayName = LOCTEXT("MegaMeshModifierActorDisplayName", "MegaMesh Modifier Actor");
+	DisplayName = LOCTEXT("MegaMeshModifierActorDisplayName", "Mesh Partition Modifier Actor");
 	NewActorClass = MeshPartition::AModifierActor::StaticClass();
 }
 
@@ -120,7 +120,7 @@ bool UModifierActorFactory::CanCreateActorFrom(const FAssetData& AssetData, FTex
         }
 	}
 
-	OutErrorMsg = NSLOCTEXT("CanCreateActor", "NoMegaMeshModifier", "A valid Mega Mesh Modifier must be specified.");
+	OutErrorMsg = NSLOCTEXT("CanCreateActor", "NoMegaMeshModifier", "A valid Mesh Partition Modifier must be specified.");
 	return false;
 }
 

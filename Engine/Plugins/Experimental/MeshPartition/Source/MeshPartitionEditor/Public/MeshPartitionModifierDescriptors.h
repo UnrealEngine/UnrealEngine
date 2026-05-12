@@ -67,13 +67,13 @@ struct FBaseGrowth
 		return Ar << BaseGrowth.X << BaseGrowth.Y << BaseGrowth.Z;
 	}
 
-	UPROPERTY(EditAnywhere, Category = "MegaMesh")
+	UPROPERTY(EditAnywhere, Category = "MeshPartition")
 	bool X = false;
 
-	UPROPERTY(EditAnywhere, Category = "MegaMesh")
+	UPROPERTY(EditAnywhere, Category = "MeshPartition")
 	bool Y = false;
 
-	UPROPERTY(EditAnywhere, Category = "MegaMesh")
+	UPROPERTY(EditAnywhere, Category = "MeshPartition")
 	bool Z = true;
 
 	bool operator==(const FBaseGrowth&) const = default;

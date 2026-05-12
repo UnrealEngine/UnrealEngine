@@ -303,7 +303,7 @@ void SMegaMeshSettingsWidget::Construct(const FArguments& InArgs)
 						.OnSelectionChanged(this, &SMegaMeshSettingsWidget::OnComboBoxSelectionChanged)
 						.OnGenerateWidget(this, &SMegaMeshSettingsWidget::GenerateMegaMeshEntry)
 						.OnComboBoxOpening(this, &SMegaMeshSettingsWidget::OnMegaMeshSelectorOpening)
-						.ToolTipText(LOCTEXT("SMegaMeshSettingsWidget_SelectMegaMeshTooltip", "Select which MegaMesh Actor and it's modifiers to view."))
+						.ToolTipText(LOCTEXT("SMegaMeshSettingsWidget_SelectMegaMeshTooltip", "Select which Mesh Partition Actor and its modifiers to view."))
 						[
 							SNew(STextBlock)
 							.Text(this, &SMegaMeshSettingsWidget::GetActiveMegaMeshLabel)
@@ -319,7 +319,7 @@ void SMegaMeshSettingsWidget::Construct(const FArguments& InArgs)
 						.OnClicked(this, &SMegaMeshSettingsWidget::OnMegaMeshSelectClicked)
 						.ButtonStyle(&FMegaMeshEditorUIStyle::Get()->GetWidgetStyle<FButtonStyle>("OutlinerButton"))
 						.IsEnabled(this, &SMegaMeshSettingsWidget::IsActiveMegaMesh)
-						.ToolTipText(LOCTEXT("SMegaMeshSettingsWidget_SelectInEditorMegaMeshButtonTooltip","Select this MegaMesh in Editor."))
+						.ToolTipText(LOCTEXT("SMegaMeshSettingsWidget_SelectInEditorMegaMeshButtonTooltip","Select this Mesh Partition in Editor."))
 						[
 							SNew(SBox)
 							.HAlign(EHorizontalAlignment::HAlign_Center)
@@ -348,7 +348,7 @@ void SMegaMeshSettingsWidget::Construct(const FArguments& InArgs)
 							SAssignNew(DefinitionPath, STextBlock)
 							.Text(this, &SMegaMeshSettingsWidget::GetActiveDefinitionLabel)
 							.Justification(ETextJustify::InvariantLeft)
-							.ToolTipText(LOCTEXT("SMegaMeshSettingsWidget_DefinitionTooltip", "Currently assigned MegaMesh definition asset, if available."))
+							.ToolTipText(LOCTEXT("SMegaMeshSettingsWidget_DefinitionTooltip", "Currently assigned Mesh Partition definition asset, if available."))
 						]
 					]
 					+SHorizontalBox::Slot()
@@ -732,7 +732,7 @@ void SMegaMeshSettingsWidget::OnComboBoxSelectionChanged(TSharedPtr<FMegaMeshEnt
 		}
 	}
 
-	DefinitionPath->SetText(LOCTEXT("MegaMeshSettingsWidget_NoMegaMesh", "No MegaMesh Selected"));
+	DefinitionPath->SetText(LOCTEXT("MegaMeshSettingsWidget_NoMegaMesh", "No Mesh Partition Selected"));
 	ActiveMegaMesh.Reset();
 }
 
@@ -746,7 +746,7 @@ TSharedRef<SWidget> SMegaMeshSettingsWidget::GenerateMegaMeshEntry(TSharedPtr<FM
 	else
 	{
 		return SNew(STextBlock)
-			.Text(LOCTEXT("MegaMeshSettingsWidget_InvalidMegaMeshRef", "Invalid MegaMesh Reference"));
+			.Text(LOCTEXT("MegaMeshSettingsWidget_InvalidMegaMeshRef", "Invalid Mesh Partition Reference"));
 	}
 }
 
@@ -842,7 +842,7 @@ FText SMegaMeshSettingsWidget::GetActiveMegaMeshLabel() const
 	}
 	else
 	{
-		return LOCTEXT("MegaMeshSettingsWidget_NoMegaMeshSelected", "No MegaMesh Selected");
+		return LOCTEXT("MegaMeshSettingsWidget_NoMegaMeshSelected", "No Mesh Partition Selected");
 	}
 
 }
@@ -854,7 +854,7 @@ FText SMegaMeshSettingsWidget::GetActiveDefinitionLabel() const
 	}
 	else
 	{
-		return LOCTEXT("MegaMeshSettingsWidget_NoMegaMesh", "No MegaMesh Selected");
+		return LOCTEXT("MegaMeshSettingsWidget_NoMegaMesh", "No Mesh Partition Selected");
 	}
 }
 

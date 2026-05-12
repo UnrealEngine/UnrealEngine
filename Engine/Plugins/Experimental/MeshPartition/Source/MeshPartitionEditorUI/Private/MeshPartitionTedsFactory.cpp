@@ -735,13 +735,13 @@ void UMegaMeshTedsFactory::RegisterWidgetConstructors(Editor::DataStorage::ICore
 	Editor::DataStorage::IUiProvider::FPurposeInfo OutlinerPurpose(
 		TEXT("MegaMesh"), TEXT("Outliner"), NAME_None,
 		Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
-		LOCTEXT("MegaMeshOutlinerPurposeDesc", "Purpose for generic MegaMesh Outliner uses"),
+		LOCTEXT("MegaMeshOutlinerPurposeDesc", "Purpose for generic Mesh Partition Outliner uses"),
 		DefaultOutlinerCellID);
 
 	Editor::DataStorage::IUiProvider::FPurposeInfo HeaderPurpose(
 		TEXT("MegaMesh"), TEXT("OutlinerHeader"), NAME_None,
 		Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
-		LOCTEXT("MegaMeshOutlinerHeaderPurposeDesc", "Purpose for generic MegaMesh Outliner Header uses"),
+		LOCTEXT("MegaMeshOutlinerHeaderPurposeDesc", "Purpose for generic Mesh Partition Outliner Header uses"),
 		SceneOutlinerHeaderID);
 
 	Editor::DataStorage::IUiProvider::FPurposeInfo LayerNamePurpose(
@@ -753,7 +753,7 @@ void UMegaMeshTedsFactory::RegisterWidgetConstructors(Editor::DataStorage::ICore
 	Editor::DataStorage::IUiProvider::FPurposeInfo BuildCostPurpose(
 		TEXT("MegaMesh"), TEXT("Outliner"), TEXT("BuildCost"),
 		Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
-		LOCTEXT("MegaMeshOutlinerModifierPurposeDesc", "Purpose for BuildCost widgets in the MegaMeshOutliner"),
+		LOCTEXT("MegaMeshOutlinerModifierPurposeDesc", "Purpose for BuildCost widgets in the Mesh Partition Outliner"),
 		OutlinerPurpose.GeneratePurposeID());
 
 	DataStorageUi.RegisterWidgetPurpose(LayerNamePurpose);
