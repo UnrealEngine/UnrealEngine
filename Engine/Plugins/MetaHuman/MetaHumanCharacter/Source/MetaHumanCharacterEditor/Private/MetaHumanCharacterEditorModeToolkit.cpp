@@ -541,13 +541,14 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilderArgs.ToolkitSections = ToolkitSections;
 	ToolkitBuilderArgs.SelectedCategoryTitleVisibility = EVisibility::Visible;
 
-	ToolkitBuilder = MakeShared<FMetaHumanCharacterEditorToolkitBuilder>(ToolkitBuilderArgs);
+	const TSharedRef<FMetaHumanCharacterEditorToolkitBuilder> MetaHumanToolkitBuilder = MakeShared<FMetaHumanCharacterEditorToolkitBuilder>(ToolkitBuilderArgs);
+	ToolkitBuilder = MetaHumanToolkitBuilder;
 
 	const TArray<TSharedPtr<FUICommandInfo>> PresetsCommands =
 	{
 		Commands.BeginPresetsTool
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPresetsTools, PresetsCommands));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadPresetsTools, PresetsCommands));
 
 	TArray<TSharedPtr<FUICommandInfo>> MeshImportCommands =
 	{
@@ -580,7 +581,7 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 			}
 		}
 	}
-	ToolkitBuilder->AddPalette(ImportPalette);
+	MetaHumanToolkitBuilder->AddPaletteCustom(ImportPalette);
 	
 	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
 	{
@@ -590,7 +591,7 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 		Commands.BeginFaceSculptTool,
 		Commands.BeginHeadModelTools
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHeadAndBodyTools, BodyCommands));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadHeadAndBodyTools, BodyCommands));
 
 	const TArray<TSharedPtr<FUICommandInfo>> MaterialsCommands =
 	{
@@ -600,14 +601,14 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 		Commands.BeginTextureMaterialOverrideTool,
 		Commands.BeginHeadMaterialsTools,
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadMaterialsTools, MaterialsCommands));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadMaterialsTools, MaterialsCommands));
 
 	const TArray<TSharedPtr<FUICommandInfo>> HairAndClothingCommands =
 	{
 		Commands.BeginWardrobeSelectionTool,
 		Commands.BeginCostumeDetailsTool,
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHairAndClothingTools, HairAndClothingCommands));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadHairAndClothingTools, HairAndClothingCommands));
 
 	const TArray<TSharedPtr<FUICommandInfo>> ExportCommands =
 	{
@@ -616,13 +617,13 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 		Commands.BeginGeometryExportTool,
 		Commands.BeginMaterialsExportTool,
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadExportTools, ExportCommands));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadExportTools, ExportCommands));
 
 	const TArray<TSharedPtr<FUICommandInfo>> PipelineCommands =
 	{
 		Commands.BeginPipelineTool
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPipelineTools, PipelineCommands));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadPipelineTools, PipelineCommands));
 
 	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadHeadAndBodyTools.Get());
 	ToolkitBuilder->UpdateWidget();
