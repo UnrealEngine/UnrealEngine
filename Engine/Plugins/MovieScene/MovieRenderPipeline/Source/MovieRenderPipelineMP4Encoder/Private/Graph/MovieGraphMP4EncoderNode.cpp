@@ -56,7 +56,13 @@ FSlateIcon UMovieGraphMP4EncoderNode::GetIconAndTint(FLinearColor& OutColor) con
 
 FText UMovieGraphMP4EncoderNode::GetBasicConfigShortDisplayName() const
 {
+#if PLATFORM_WINDOWS
 	return NSLOCTEXT("MovieGraphNodes", "BasicConfigShortName_MP4", "MP4");
+#else
+	// The MP4 encoder is only implemented on Windows (Media Foundation); the GenericPlatform
+	// stub used on Linux/Mac fails at Initialize(). Hide the Basic config on these platforms for now.
+	return FText::GetEmpty();
+#endif
 }
 #endif // WITH_EDITOR
 
