@@ -729,11 +729,11 @@ struct FRigPhysicsSolverSettings
 	
 	// Should world bodies with Query collision types enabled be collided against. Only applies when WorldCollisionType is not none.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (EditCondition = "WorldCollisionType != ERigPhysicsWorldCollisionType::None"))
-	bool bWorldCollisionIncludeQuery = true;
+	bool bWorldCollisionIncludeQuery = false;
 	
 	// Should world bodies with Probe collision types enabled be collided against. Only applies when WorldCollisionType is not none.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (EditCondition = "WorldCollisionType != ERigPhysicsWorldCollisionType::None"))
-	bool bWorldCollisionIncludeProbe = true;
+	bool bWorldCollisionIncludeProbe = false;
 
 	// Keeps world objects for a few frames even if they go out of bounds, to avoid rapid creation/destruction.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 1))
