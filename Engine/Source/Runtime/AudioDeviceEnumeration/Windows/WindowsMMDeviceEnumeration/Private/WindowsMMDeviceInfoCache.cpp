@@ -98,9 +98,30 @@ namespace Audio
 
 	void FWindowsMMDeviceCache::Refresh()
 	{
-		EnumerateEndpoints();
-		EnumerateDefaults();
+		UE_LOGF(LogAudioEnumeration, Display, "Refreshing FWindowsMMDeviceCache");
+		// Hold the write lock across both phases so a reader landing between
+		// the two cannot observe a fully repopulated Cache map paired with
+		// stale DefaultRenderId / DefaultCaptureId arrays.
+		FWriteScopeLock WriteLock(CacheMutationLock);
+		EnumerateEndpoints_NoLock();
+		EnumerateDefaults_NoLock();
 	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	void FWindowsMMDeviceCache::EnumerateEndpoints()
+	{
+		// Deprecated wrapper: takes the lock then forwards to the no-lock implementation.
+		FWriteScopeLock WriteLock(CacheMutationLock);
+		EnumerateEndpoints_NoLock();
+	}
+
+	void FWindowsMMDeviceCache::EnumerateDefaults()
+	{
+		// Deprecated wrapper: takes the lock then forwards to the no-lock implementation.
+		FWriteScopeLock WriteLock(CacheMutationLock);
+		EnumerateDefaults_NoLock();
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FWindowsMMDeviceCache::EnumerateChannelMask(uint32 InMask, FCacheEntry& OutInfo)
 	{
@@ -394,10 +415,11 @@ namespace Audio
 	#endif //PLATFORM_WINDOWS
 	}
 
-	void FWindowsMMDeviceCache::EnumerateEndpoints()
+	void FWindowsMMDeviceCache::EnumerateEndpoints_NoLock()
 	{
 		SCOPED_NAMED_EVENT(FWindowsMMDeviceCache_EnumerateEndpoints, FColor::Blue);
 
+		// Caller must hold CacheMutationLock for write.
 		// Build a new cache from scratch.
 		TMap<FName, FCacheEntry> NewCache;
 
@@ -445,15 +467,12 @@ namespace Audio
 				}
 			}
 
-			// Finally, Replace cache with new one.
-			{
-				FWriteScopeLock Lock(CacheMutationLock);
-				Cache = MoveTemp(NewCache);
-			}
+			// Finally, Replace cache with new one. Caller already holds the write lock.
+			Cache = MoveTemp(NewCache);
 		}
 	}
 
-	void FWindowsMMDeviceCache::EnumerateDefaults()
+	void FWindowsMMDeviceCache::EnumerateDefaults_NoLock()
 	{
 		if (!DeviceEnumerator.IsValid())
 		{
@@ -485,8 +504,7 @@ namespace Audio
 			return bSuccess;
 		};
 
-		// Get defaults (render, capture).
-		FWriteScopeLock Lock(CacheMutationLock);
+		// Get defaults (render, capture). Caller must hold CacheMutationLock for write.
 		static_assert((int32)EAudioDeviceRole::COUNT == ERole_enum_count, "EAudioDeviceRole should be the same as ERole");
 		for (int32 i = 0; i < ERole_enum_count; ++i)
 		{
@@ -590,6 +608,32 @@ namespace Audio
 				*Entry->FriendlyName, *DeviceId, ToString(Entry->State), ToString(InState));
 
 			Entry->State = InState;
+		}
+	}
+
+	void FWindowsMMDeviceCache::InvalidateDevice(FName InDeviceId)
+	{
+		// Called when a consumer observes that a device reported Active is actually unreachable.
+		// Cheap, surgical: flip one entry Active -> NotPresent under per-entry write lock so the
+		// next swap-retry iteration sees it correctly and stops looping on the zombie ID.
+		if (InDeviceId.IsNone())
+		{
+			return;
+		}
+
+		// Map read-lock is sufficient because we are not adding or removing entries; we are only
+		// mutating an existing entry's State. The per-entry write lock serializes that mutation.
+		FReadScopeLock ReadLock(CacheMutationLock);
+
+		if (FCacheEntry* Entry = Cache.Find(InDeviceId))
+		{
+			FWriteScopeLock WriteLock(Entry->MutationLock);
+			if (Entry->State == EAudioDeviceState::Active)
+			{
+				UE_LOGF(LogAudioEnumeration, Warning, "FWindowsMMDeviceCache::InvalidateDevice: FriendlyName='%ls' DeviceID='%ls' marked NotPresent; caller observed it unreachable.",
+					*Entry->FriendlyName, *InDeviceId.ToString());
+				Entry->State = EAudioDeviceState::NotPresent;
+			}
 		}
 	}
 

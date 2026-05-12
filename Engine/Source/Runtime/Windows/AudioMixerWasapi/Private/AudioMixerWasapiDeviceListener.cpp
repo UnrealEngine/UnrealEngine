@@ -3,6 +3,7 @@
 #include "AudioMixerWasapi.h"
 #include "AudioMixer.h"
 #include "AudioDeviceNotificationSubsystem.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeRWLock.h"
 
 #include <atomic>
@@ -21,6 +22,46 @@ THIRD_PARTY_INCLUDES_END
 #include "WindowsMMNotificationClient.h"
 #include "WindowsMMDeviceInfoCache.h"
 #include "WindowsMMStringUtils.h"
+
+// Device invalidation and refresh cvars exist in order to keep the system from retrying to swap
+// to a device that exists in the cache but repeatedly fails. The observable symptoms of this are
+// generally an OOM preceded by multiple failed attemps to start the same audio device. It is 
+// unclear whether this is due to an OS/Wasapi internal issue or whether our device cache has
+// simply become stale due to race conditions or logical code errors. Two solutions are added here,
+// invalidating a single device OR refreshing the device cache. They are controlled via CVAR and
+// should be configured to do the most robust fix. The crashes are rare enough that it is not
+// practical to repro locally, and so the best decision for cvar configuration will be determined
+// by analysis of the crash logs coming in from the field. 
+//
+// Recovery dispatch when FAudioMixerWasapi::GetMMDevice cannot resolve a cached device ID at the
+// OS level. Two independent kill-switches; Refresh wins when both are enabled because re-enumerating
+// from the OS naturally evicts the stale entry.
+//
+//   InvalidateDevice  Refresh  Behaviour
+//   ----------------  -------  ---------------------------------------------------
+//          1             1     Refresh (the bigger hammer wins)
+//          0             1     Refresh
+//          1             0     Invalidate the failing entry only
+//          0             0     Off (do not update cache)
+//
+static int32 bWasapiInvalidateDeviceOnGetFailureCVar = 1;
+FAutoConsoleVariableRef CVarWasapiInvalidateDeviceOnGetFailure(
+	TEXT("au.AudioMixerWasapi.InvalidateDeviceOnGetFailure"),
+	bWasapiInvalidateDeviceOnGetFailureCVar,
+	TEXT("When 1 (default) and RefreshCacheOnGetFailure is 0, FAudioMixerWasapi::GetMMDevice flips ")
+	TEXT("the failing device's cache entry from Active to NotPresent so the next swap retry skips it. ")
+	TEXT("Set to 0 to disable per-device invalidation. Has no effect when RefreshCacheOnGetFailure is 1 ")
+	TEXT("(Refresh subsumes invalidation)."),
+	ECVF_Default);
+
+static int32 bWasapiRefreshCacheOnGetFailureCVar = 1;
+FAutoConsoleVariableRef CVarWasapiRefreshCacheOnGetFailure(
+	TEXT("au.AudioMixerWasapi.RefreshCacheOnGetFailure"),
+	bWasapiRefreshCacheOnGetFailureCVar,
+	TEXT("When 1 (default), FAudioMixerWasapi::GetMMDevice triggers IAudioPlatformDeviceInfoCache::Refresh ")
+	TEXT("to drop and rebuild the device cache from the OS if the requested device ID cannot be resolved. ")
+	TEXT("Set to 0 to disable the refresh-on-failure recovery."),
+	ECVF_Default);
 
 namespace Audio
 {	
@@ -277,7 +318,27 @@ namespace Audio
 	{
 		if (WasapiWinNotificationClient)
 		{
-			return WasapiWinNotificationClient->GetDevice(InDeviceID);
+			if (TComPtr<IMMDevice> Device = WasapiWinNotificationClient->GetDevice(InDeviceID))
+			{
+				return Device;
+			}
+
+			UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::GetMMDevice: OS cannot resolve DeviceID='%ls'", *InDeviceID);
+
+			// Cache disagrees with the OS for this ID. Refresh wins over Invalidate when both
+			// CVars are on, since re-enumerating from the OS naturally evicts the stale entry
+			// and per-device invalidation would be redundant work.
+			if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
+			{
+				if (bWasapiRefreshCacheOnGetFailureCVar)
+				{
+					Cache->Refresh();
+				}
+				else if (bWasapiInvalidateDeviceOnGetFailureCVar && !InDeviceID.IsEmpty())
+				{
+					Cache->InvalidateDevice(FName(*InDeviceID));
+				}
+			}
 		}
 
 		return TComPtr<IMMDevice>();
