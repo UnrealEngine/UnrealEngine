@@ -6,7 +6,9 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailCustomization.h"
+#include "MediaFrameworkUtilitiesEditorStyle.h"
 #include "SMediaFrameworkTimecodeGenlockHeader.h"
+#include "SPositiveActionButton.h"
 #include "AssetEditor/MediaProfileEditorUserSettings.h"
 #include "Engine/EngineCustomTimeStep.h"
 #include "Engine/TimecodeProvider.h"
@@ -137,7 +139,31 @@ void SMediaFrameworkTimecodeGenlockPanel::Construct(const FArguments& InArgs)
 		[
 			DetailsView->GetFilterAreaWidget().ToSharedRef()
 		]
-		
+
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(6.0f)
+		[
+			SNew(SPositiveActionButton)
+			.Icon(FMediaFrameworkUtilitiesEditorStyle::Get().GetBrush("ToolbarIcon.Refresh"))
+			.Text(LOCTEXT("RefreshButtonLabel", "Refresh Timecode/Genlock"))
+			.ToolTipText(LOCTEXT("RefreshButtonTooltip", "Refreshes the currently active timecode/genlock to match the settings"))
+			.Visibility_Lambda([this]
+			{
+				return MediaProfile.IsValid() ? EVisibility::Visible : EVisibility::Hidden;
+			})
+			.OnClicked_Lambda([this]
+			{
+				constexpr bool bRefreshTimecode = true;
+				constexpr bool bRefreshGenlock = true;
+				RefreshTimecodeGenlock(bRefreshTimecode, bRefreshGenlock);
+
+				return FReply::Handled();
+			})
+		]
+
 		+SVerticalBox::Slot()
 		[
 			DetailsView.ToSharedRef()
@@ -147,24 +173,41 @@ void SMediaFrameworkTimecodeGenlockPanel::Construct(const FArguments& InArgs)
 
 void SMediaFrameworkTimecodeGenlockPanel::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyThatChanged)
 {
-	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
-	if (!PinnedMediaProfile.IsValid())
-	{
-		return;
-	}
-
 	FProperty* HeadProperty = PropertyThatChanged->GetHead()->GetValue();
 	if (!HeadProperty)
 	{
 		return;
 	}
 	
+	bool bRefreshTimecode = false;
 	if (HeadProperty->GetFName() == TEXT("TimecodeProvider") || HeadProperty->GetFName() == TEXT("bOverrideTimecodeProvider"))
+	{
+		bRefreshTimecode = true;
+	}
+
+	bool bRefreshGenlock = false;
+	if (HeadProperty->GetFName() == TEXT("CustomTimeStep") || HeadProperty->GetFName() == TEXT("bOverrideCustomTimeStep"))
+	{
+		bRefreshGenlock = true;
+	}
+
+	RefreshTimecodeGenlock(bRefreshTimecode, bRefreshGenlock);
+}
+
+void SMediaFrameworkTimecodeGenlockPanel::RefreshTimecodeGenlock(bool bRefreshTimecode, bool bRefreshGenlock)
+{
+	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
+	if (!PinnedMediaProfile.IsValid())
+	{
+		return;
+	}
+	
+	if (bRefreshTimecode)
 	{
 		PinnedMediaProfile->ApplyTimecodeProvider();
 	}
 
-	if (HeadProperty->GetFName() == TEXT("CustomTimeStep") || HeadProperty->GetFName() == TEXT("bOverrideCustomTimeStep"))
+	if (bRefreshGenlock)
 	{
 		PinnedMediaProfile->ApplyCustomTimeStep();
 	}
