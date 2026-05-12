@@ -460,11 +460,13 @@ bool FDeferredShadingSceneRenderer::RenderLightFunctionForMaterial(
 					}
 
 					// Set the light's scissor rectangle.
-					LightSceneProxy->SetScissorRect(RHICmdList, View, View.ViewRect);
+					FIntRect ClippedViewRect = View.ViewRect;
+					LightSceneProxy->SetScissorRect(RHICmdList, View, View.ViewRect, &ClippedViewRect);
 					if (bUseHairStrands)
 					{
 						FIntRect TotalRect = ComputeVisibleHairStrandsMacroGroupsRect(View, View.ViewRect, View.HairStrandsViewData.MacroGroupDatas);
-						LightSceneProxy->SetScissorRect(RHICmdList, View, TotalRect);
+						TotalRect.Clip(ClippedViewRect);
+						RHICmdList.SetScissorRect(true, TotalRect.Min.X, TotalRect.Min.Y, TotalRect.Max.X, TotalRect.Max.Y);
 					}
 
 					// Render a bounding light sphere.
