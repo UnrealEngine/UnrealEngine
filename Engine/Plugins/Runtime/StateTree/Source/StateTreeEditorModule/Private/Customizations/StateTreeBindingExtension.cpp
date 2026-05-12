@@ -444,11 +444,6 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 			return false;
 		}
 
-		const bool bIsTaskCompletionbinding = GetPropertyHandle()
-			&& CanTargetBindToTaskCompletion(GetPropertyHandle()->GetProperty())
-			&& IsSourceTaskCompletionNode(InStruct)
-			&& GetSourcePath().GetSegments().Num() == 0;
-
 		// Do not allow to bind directly StateTree nodes
 		// @todo: find a way to more specifically call out the context structs, e.g. pass the property path to the callback.
 		if (InStruct != nullptr)
@@ -464,13 +459,7 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 					&& AccessibleStruct.Struct == InStruct;
 			});
 
-			if (bIsTaskCompletionbinding && !bIsStateTreeNode)
-			{
-				// the node need to be accessible.
-				return false;
-			}
-
-			if (!bIsTaskCompletionbinding && bIsStateTreeNode)
+			if (bIsStateTreeNode)
 			{
 				return false;
 			}
