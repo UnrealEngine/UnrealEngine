@@ -6,6 +6,7 @@
 #include "Debug/DebugDrawComponent.h"
 #include "Curves/LinearColorRamp.h"
 #include "UObject/ObjectPtr.h"
+#include "DataflowRendering/DataflowDebugMeshComponent.h"
 
 #include "DataflowDebugMeshRenderableType.generated.h"
 
@@ -39,6 +40,40 @@ struct FDataflowDebugMeshRenderElementSettings
 	FColor NormalsColor = FColor::Blue;
 };
 
+USTRUCT()
+struct FDataflowDebugMeshUVSettings
+{
+	GENERATED_BODY()
+
+	/** Show UVs */
+	UPROPERTY(EditAnywhere, Category = "UVs")
+	bool bShowUVs = false;
+
+	/** UV channel index */
+	UPROPERTY(EditAnywhere, Category = "UVs", meta = (UIMin = 0, UIClampMin = 0, UIMax = 7, UIClampMax = 7, EditCondition = bShowUVs))
+	int32 UVChannel = 0;
+
+	/** Color of the UVs text */
+	UPROPERTY(EditAnywhere, Category = "UVs", meta = (EditCondition = bShowUVs))
+	FColor UVColor = FColor::Yellow;
+
+	/** Assign UV material */
+	UPROPERTY(EditAnywhere, Category = "Material")
+	bool bUseUVMaterial = false;
+
+	/** Material for meshes to display UVs */
+	UPROPERTY(VisibleAnywhere, Category = "Material")
+	TObjectPtr<UMaterialInterface> UVMaterial = nullptr;
+
+	/** Color UV islands */
+	UPROPERTY(EditAnywhere, Category = "UV Islands")
+	bool bColorUVIslands = false;
+
+	/** Color UV islands */
+	UPROPERTY(EditAnywhere, Category = "UV Islands")
+	int32 ColorRandomSeed = 0;
+};
+
 UCLASS(MinimalAPI, AutoExpandCategories = "MeshDebug")
 class UDataflowDebugMeshRenderSettings : public UDataflowRenderableTypeSettings
 {
@@ -52,23 +87,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "MeshDebug")
 	FDataflowDebugMeshRenderElementSettings FaceSettings;
-};
 
-UCLASS(MinimalAPI, Hidden)
-class UDataflowDebugMeshComponent : public UDebugDrawComponent
-{
-	GENERATED_BODY()
-
-public:
-	using FText3d = FDebugRenderSceneProxy::FText3d;
-	using FLine = FDebugRenderSceneProxy::FDebugLine;
-
-	TArray<FText3d> IDs;
-	TArray<FLine> Normals;
-
-private:
-	virtual FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UPROPERTY(EditAnywhere, Category = "MeshDebug", DisplayName="UV Settings")
+	FDataflowDebugMeshUVSettings UVSettings;
 };
 
 namespace UE::Dataflow

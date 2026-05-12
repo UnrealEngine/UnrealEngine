@@ -17,7 +17,6 @@
 
 namespace UE::Dataflow
 {
-
 	void GeometryCollectionSamplingNodes()
 	{
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUniformPointSamplingDataflowNode);
@@ -28,32 +27,6 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSimplifyMedialSkeletonDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSubdivideMedialSkeletonDataflowNode);
 	}
-
-	static void MedialSkeletonDebugDraw(IDataflowDebugDrawInterface& DataflowRenderingInterface, const UE::Geometry::MedialAxis::FMedialSkeleton& ToDrawSkel)
-	{
-		using namespace UE::Geometry;
-
-		DataflowRenderingInterface.SetForegroundPriority();
-		DataflowRenderingInterface.SetColor(FLinearColor::Green);
-		for (int32 ClusterIdx = 0; ClusterIdx < ToDrawSkel.ClusterNeighbors.Num(); ++ClusterIdx)
-		{
-			if (!ensure(ToDrawSkel.Spheres.IsValidIndex(ClusterIdx)))
-			{
-				continue;
-			}
-			FVector3d A = ToDrawSkel.Spheres[ClusterIdx].Center;
-			for (int32 NbrIdx : ToDrawSkel.ClusterNeighbors[ClusterIdx])
-			{
-				if (!ensure(ToDrawSkel.Spheres.IsValidIndex(NbrIdx)))
-				{
-					continue;
-				}
-				FVector3d B = ToDrawSkel.Spheres[NbrIdx].Center;
-				DataflowRenderingInterface.DrawLine(A, B);
-			}
-		}
-	}
-
 }
 
 FFilterPointSetWithMeshDataflowNode::FFilterPointSetWithMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -513,48 +486,6 @@ void FSimplifyMedialSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 	}
 }
 
-#if WITH_EDITOR
-bool FSimplifyMedialSkeletonDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FSimplifyMedialSkeletonDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Geometry;
-
-	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
-	{
-		if (const FDataflowOutput* MedialSkeletonOutput = FindOutput(&MedialSkeleton))
-		{
-			const UE::Geometry::MedialAxis::FMedialSkeleton& ToDrawSkeleton = MedialSkeletonOutput->GetValue(Context, MedialSkeleton).Skeleton;
-
-			UE::Dataflow::MedialSkeletonDebugDraw(DataflowRenderingInterface, ToDrawSkeleton);
-		}
-	}
-}
-
-bool FMeshMedialSkeletonSamplingDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FMeshMedialSkeletonSamplingDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Geometry;
-
-	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
-	{
-		if (const FDataflowOutput* MedialSkeletonOutput = FindOutput(&MedialSkeleton))
-		{
-			const UE::Geometry::MedialAxis::FMedialSkeleton& ToDrawSkeleton = MedialSkeletonOutput->GetValue(Context, MedialSkeleton).Skeleton;
-
-			UE::Dataflow::MedialSkeletonDebugDraw(DataflowRenderingInterface, ToDrawSkeleton);
-		}
-	}
-}
-#endif
-
 FSubdivideMedialSkeletonDataflowNode::FSubdivideMedialSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
@@ -666,28 +597,6 @@ void FSubdivideMedialSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 		SetValue(Context, MoveTemp(Spheres), &MedialSpheres);
 	}
 }
-
-#if WITH_EDITOR
-bool FSubdivideMedialSkeletonDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FSubdivideMedialSkeletonDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Geometry;
-
-	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
-	{
-		if (const FDataflowOutput* MedialSkeletonOutput = FindOutput(&MedialSkeleton))
-		{
-			const UE::Geometry::MedialAxis::FMedialSkeleton& ToDrawSkeleton = MedialSkeletonOutput->GetValue(Context, MedialSkeleton).Skeleton;
-
-			UE::Dataflow::MedialSkeletonDebugDraw(DataflowRenderingInterface, ToDrawSkeleton);
-		}
-	}
-}
-#endif
 
 #undef LOCTEXT_NAMESPACE
 

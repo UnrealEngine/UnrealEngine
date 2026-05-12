@@ -7,6 +7,7 @@
 #include "FractureEngineSampling.h"
 
 #include "Skeletonization/MeshMedialAxisSampling.h"
+#include "Dataflow/DataflowMedialSkeleton.h"
 
 #include "GeometryCollectionSamplingNodes.generated.h"
 
@@ -326,19 +327,6 @@ public:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
-
-//~ Simple wrapper class to work with medial skeletons in dataflow
-// A set of spheres and associated connectivity corresponding to a sampled medial skeleton of a target mesh
-USTRUCT()
-struct FDataflowMedialSkeleton
-{
-	GENERATED_USTRUCT_BODY()
-
-public:
-	UE::Geometry::MedialAxis::FMedialSkeleton Skeleton;
-};
-
-
 /**
  *
  * Sample the medial skeleton of a target mesh
@@ -358,7 +346,7 @@ private:
 	UPROPERTY(meta = (DataflowOutput))
 	FDataflowMedialSkeleton MedialSkeleton;
 
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowRenderGroups = "None"))
 	TArray<FSphere> MedialSpheres;
 
 	// Stop at this sphere count
@@ -387,11 +375,6 @@ private:
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
-#if WITH_EDITOR
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
-
 public:
 	FMeshMedialSkeletonSamplingDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
@@ -418,7 +401,7 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	TObjectPtr<UDynamicMesh> TargetMesh;
 
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowRenderGroups = "None"))
 	TArray<FSphere> MedialSpheres;
 
 	// Stop simplifying at this sphere count
@@ -474,12 +457,6 @@ private:
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
-#if WITH_EDITOR
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
-
-
 public:
 	FSimplifyMedialSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
@@ -517,7 +494,7 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	TObjectPtr<UDynamicMesh> TargetMesh;
 
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowRenderGroups = "None"))
 	TArray<FSphere> MedialSpheres;
 
 	// If positive, target edge length as a fraction of a medial sphere radius on the edge (see Radius Reference)
@@ -549,11 +526,6 @@ private:
 	bool bProjectNewMedialSpheres = false;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 
 public:
 	FSubdivideMedialSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
