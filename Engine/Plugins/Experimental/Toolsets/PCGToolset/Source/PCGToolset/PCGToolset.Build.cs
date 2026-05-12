@@ -31,7 +31,8 @@ public class PCGToolset : ModuleRules
 				"Engine",
 				"ToolsetRegistry",
 				"PCG",
-				"Projects"
+				"Projects",
+				"EditorScriptingUtilities"
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
