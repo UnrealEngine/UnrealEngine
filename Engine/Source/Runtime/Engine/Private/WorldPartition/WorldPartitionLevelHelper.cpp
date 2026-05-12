@@ -231,6 +231,10 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 	TSet<UPackage*> ModifiedPackages;
 	TSet<UObject*> MovedObjects;
 
+	// Actors renamed into InLevel that will need a deferred RerunConstructionScript call, to preserve attachment; renaming/AddLoadedActors registers components
+	// which is needed for RerunConstructionScript attachment-preserving mechanisms to work. RRCS has to wait on all registers being done.
+	TArray<AActor*> ActorsNeedingRRCS;
+
 	for (const FWorldPartitionRuntimeCellObjectMapping& PackageObjectMapping : InChildPackages)
 	{
 		// We assume actor failed to duplicate if LoadedPath equals NAME_None (warning already logged we can skip this mapping)
@@ -253,7 +257,7 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 			UPackage* ActorPackage = Actor->GetPackage();
 			check(ActorPackage);
 
-			const bool bIsActoPackageExternal = Actor->IsPackageExternal();
+			const bool bIsActorPackageExternal = Actor->IsPackageExternal();
 			const bool bSameOuter = (InLevel == Actor->GetOuter());
 
 			Actor->SetPackageExternal(false, false);
@@ -265,12 +269,11 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 				Actor->Rename(nullptr, InLevel, REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 				// AActor::Rename will register components but doesn't call RerunConstructionScripts like AddLoadedActors does.
-				// If bIsWorldInitialized is false. RerunConstructionScripts will get called as part of UEditorEngine::InitializePhysicsSceneForSaveIfNecessary during Cell package save
-				// Current behavior is that the PersistentLevel Cell is initialized here (PopulateGeneratorPackageForCook) and other cells aren't yet (PopulateGeneratedPackageForCook)
+				// If bIsWorldInitialized is false, RerunConstructionScripts will get called as part of UEditorEngine::InitializePhysicsSceneForSaveIfNecessary during Cell package save
+				// If bIsWorldInitialized is true, defer RerunConstructionScripts
 				if (InLevel->GetWorld()->bIsWorldInitialized)
 				{
-					Actor->RerunConstructionScripts();
-					ApplyConstructionScriptPropertyOverridesFromAnnotation(Actor);
+					ActorsNeedingRRCS.Add(Actor);
 				}
 			}
 			else if (!InLevel->Actors.Contains(Actor))
@@ -280,7 +283,7 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 			check(Actor->GetPackage() == LevelPackage);
 
 			// Process objects found in the source actor package
-			if (bIsActoPackageExternal)
+			if (bIsActorPackageExternal)
 			{
 				TArray<UObject*> Objects;
 
@@ -339,6 +342,16 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 	}
 
 	InLevel->AddLoadedActors(LoadedActors.Array());
+
+	// Run deferred RRCS now that all actors have been renamed into the level or AddLoadedActors above, and have had their components registered.
+	for (AActor* Actor : ActorsNeedingRRCS)
+	{
+		if (IsValid(Actor))
+		{
+			Actor->RerunConstructionScripts();
+			ApplyConstructionScriptPropertyOverridesFromAnnotation(Actor);
+		}
+	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ValidateLoaded);
