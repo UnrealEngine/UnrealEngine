@@ -847,37 +847,57 @@ struct FRigPhysicsDynamics
 
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsDynamics& Data);
 
-	// Density - units g per cm^3 so this defaults to "water"
+	// Material density in g/cm^3, used to derive mass from the body's collision volume. Default 1.0
+	// corresponds to water. Only used when MassOverride is zero or negative.
 	UPROPERTY(EditAnywhere, Category = Dynamics, meta = (EditCondition = "MassOverride <= 0"))
 	float Density = 1.0f;
 
-	// The total mass of this body - will override density if positive
+	// Explicit total mass for this body in kg. When positive this overrides the density-derived
+	// mass; when zero or negative the mass is computed from Density and the collision volume.
 	UPROPERTY(EditAnywhere, Category = Dynamics)
 	float MassOverride = 1.0f;
 
-	// Use this to specify the location of the centre of mass
+	// When true, CentreOfMassOverride specifies the centre of mass position directly instead of
+	// computing it from the collision shapes.
 	UPROPERTY(EditAnywhere, Category = Dynamics)
 	bool bOverrideCentreOfMass = false;
 
+	// Centre of mass in the body's local frame. Used only when bOverrideCentreOfMass is true.
 	UPROPERTY(EditAnywhere, Category = Dynamics, meta = (EditCondition = "bOverrideCentreOfMass"))
 	FVector CentreOfMassOverride = FVector::ZeroVector;
 
-	// Offset the centre of mass from the calculated (or overridden) position.
+	// Offset added to the calculated (or overridden) centre of mass, in the body's local frame.
 	UPROPERTY(EditAnywhere, Category = Dynamics)
 	FVector CentreOfMassNudge = FVector::ZeroVector;
 
-	// Use this to specify the moments of inertia
+	// When true, MomentsOfInertiaOverride specifies the diagonal of the inertia tensor directly
+	// instead of computing it from the collision shapes.
 	UPROPERTY(EditAnywhere, Category = Dynamics)
 	bool bOverrideMomentsOfInertia = false;
 
+	// Diagonal moments of inertia (kg*cm^2) used when bOverrideMomentsOfInertia is true.
+	// Off-diagonal terms of the inertia tensor are assumed zero.
 	UPROPERTY(EditAnywhere, Category = Dynamics, meta = (EditCondition = "bOverrideMomentsOfInertia"))
 	FVector MomentsOfInertiaOverride = FVector(1.0f, 1.0f, 1.0f);
 
+	// Linear velocity damping (1/s). Applied as exponential decay each frame and is mass-
+	// independent by default - the same setting produces identical decay for any mass. Set
+	// bScaleDampingByInverseMass to scale by inverse mass for drag-like behaviour.
 	UPROPERTY(EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
 	float LinearDamping = 0.0f;
 
+	// Angular velocity damping (1/s). Applied as exponential decay each frame and is mass-
+	// independent by default - the same setting produces identical decay for any mass. Set
+	// bScaleDampingByInverseMass to scale by inverse mass for drag-like behaviour.
 	UPROPERTY(EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
 	float AngularDamping = 0.0f;
+
+	// When true, LinearDamping and AngularDamping are scaled by the body's inverse mass before
+	// being applied. This approximates aerodynamic drag where heavier bodies decelerate less
+	// under the same author setting. Not physically accurate for angular damping (true angular
+	// drag depends on inverse inertia, which is a tensor) but gives a reasonable effect.
+	UPROPERTY(EditAnywhere, Category = Dynamics)
+	bool bScaleDampingByInverseMass = false;
 };
 
 // This represents the motor drive associated with a physics joint, that can drive the bodies

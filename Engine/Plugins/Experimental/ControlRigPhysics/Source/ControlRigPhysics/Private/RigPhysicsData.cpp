@@ -802,6 +802,10 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsDynamics& Data)
 		Ar << Data.LinearDamping;
 		Ar << Data.AngularDamping;
 	}
+	if (Ar.CustomVer(FRigPhysicsObjectVersion::GUID) >= FRigPhysicsObjectVersion::BodyDampingScaleByInverseMass)
+	{
+		Ar << Data.bScaleDampingByInverseMass;
+	}
 	return Ar;
 }
 
