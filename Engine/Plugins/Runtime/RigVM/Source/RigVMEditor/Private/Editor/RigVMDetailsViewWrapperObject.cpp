@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/RigVMDetailsViewWrapperObject.h"
+
+#include "PropertyCustomizationHelpers.h"
 #include "RigVMDeveloperModule.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
@@ -849,6 +851,14 @@ void URigVMDetailsViewWrapperObject::PostEditChangeChainProperty(FPropertyChange
 	do
 	{
 		FString PropertyName = PropertyNode->GetValue()->GetNameCPP();
+		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ToggleEditable && PropertyNode->GetValue() == PropertyChangedEvent.Property)
+		{
+			bool bNegate;
+			if (FProperty* EditProperty = PropertyCustomizationHelpers::GetEditConditionProperty(PropertyChangedEvent.Property, bNegate))
+			{
+				PropertyName = EditProperty->GetName();
+			}
+		}
 		int32 Index = PropertyChangedEvent.GetArrayIndex(PropertyName);
 		if (Index != INDEX_NONE)
 		{
