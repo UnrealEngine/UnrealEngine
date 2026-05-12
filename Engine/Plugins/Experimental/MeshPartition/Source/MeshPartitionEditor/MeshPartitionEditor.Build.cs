@@ -67,7 +67,8 @@ public class MeshPartitionEditor : ModuleRules
 				"SceneOutliner",
 				"DerivedDataCache",
 				"CQTest",
-				"Foliage"
+				"Foliage",
+				"VEUVCore",
 			}
 			);
 		

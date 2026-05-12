@@ -28,7 +28,18 @@ enum class EChannelCollectionUVLayoutMethod : int32
 	// A fast heuristic projection. May have artifacts.
 	Fastest = 1,
 	// A reference implementation box projection method.
-	ReferenceBoxProject
+	ReferenceBoxProject,
+	// Volume-encoded UVs produced by the VEUV plugin.
+	VolumeEncoded
+};
+
+// Quality tier requested for the UV unwrap. Currently only used by the VolumeEncoded method
+enum class EChannelUVUnwrapQuality : uint8
+{
+	// Full-quality unwrap
+	Full,
+	// Lower-quality preset tuned for interactive preview iteration
+	Preview
 };
 
 struct FChannelCollectionUVLayoutOptions
@@ -39,6 +50,9 @@ struct FChannelCollectionUVLayoutOptions
 	float TexelSize;
 	int32 MaxTextureResolution;
 	EChannelCollectionUVLayoutMethod UVLayoutMethod;
+	EChannelUVUnwrapQuality UVQuality = EChannelUVUnwrapQuality::Full;
+	UE_EXPERIMENTAL(5.8, "VEUVSamplesPerSquareMeter is an internal setting exposed here for cvar-tweaking+DDC-hashing; it may be renamed or removed without deprecation.")
+	float VEUVSamplesPerSquareMeter = 0.025f;
 };
 
 struct FSectionDomainMapping
@@ -183,7 +197,8 @@ private:
 	static Tasks::TTask<FSectionChannels> LaunchRenderTextureTask(Tasks::TTask<FSection> InBuildSectionTask, Tasks::TTask<TOptional<UTexture*>> InAllocateTextureTask, bool bInDownloadToAsset, bool bInExtractUVSectionMeshData = false);
 
 public:
-	static UE_API void CreateSectionUVLayout(FMeshData& InOutSectionMesh, const FChannelCollectionUVLayoutOptions& GenerationOptions);
+	// @param OptionalWorldTransform World transform of the associated section, used for debug/visualization tooling
+	static UE_API void CreateSectionUVLayout(FMeshData& InOutSectionMesh, const FChannelCollectionUVLayoutOptions& GenerationOptions, const FTransform& OptionalWorldTransform = FTransform::Identity);
 
 };
 } // namespace UE::MeshPartition

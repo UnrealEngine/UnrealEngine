@@ -730,8 +730,11 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		BuilderSettings.bAllowDDCRead = false;			// Should builds with these settings be allowed to use the DDC cache to avoid processing.
 		BuilderSettings.bAllowDDCWrite = false;			// Should builds produced with these settings be allowed to store their results in DDC.
 		BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(Definition);
-		// Choose the higher quality layout method for compiled sections
-		BuilderSettings.TexcoordGenerationOptions->UVLayoutMethod = EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
+		// If builder is using the 'fastest' channel UV option (intended for preview only), automatically switch it to a better method for compiled sections
+		if (BuilderSettings.TexcoordGenerationOptions->UVLayoutMethod == EChannelCollectionUVLayoutMethod::Fastest)
+		{
+			BuilderSettings.TexcoordGenerationOptions->UVLayoutMethod = EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
+		}
 
 		MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
 		ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();

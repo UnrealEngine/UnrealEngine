@@ -27,8 +27,6 @@ static TAutoConsoleVariable<int32> CVarVEUVProfileIterations(
 	ECVF_Default
 );
 
-FVEUVConfig FVEUVConfig::Default = {};
-
 struct FVEUVTimer
 {
 	FVEUVTimer() : Start(FPlatformTime::Seconds()), Last(Start)
