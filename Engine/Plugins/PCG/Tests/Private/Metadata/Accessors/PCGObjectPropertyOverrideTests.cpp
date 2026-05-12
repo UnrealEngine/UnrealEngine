@@ -254,6 +254,44 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Overrid
 		CHECK(Target.NameValue == Expected);
 	}
 
+	SECTION("Object")
+	{
+		UPCGObjectPropertyOverrideTestsObject* Instance = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
+		REQUIRE(Instance);
+		const FSoftObjectPath ExpectedPath(Instance);
+		UPCGParamData* Source = MakeParamData<FSoftObjectPath>(GetContext(), MakeArrayView({ExpectedPath}));
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("ObjectValue"), Source, /*bAllowedToUseAllSourceDataForContainers=*/false));
+		CHECK(Target.ObjectValue == Instance);
+	}
+
+	SECTION("SoftObject")
+	{
+		UPCGObjectPropertyOverrideTestsObject* Instance = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
+		REQUIRE(Instance);
+		const FSoftObjectPath ExpectedPath(Instance);
+		UPCGParamData* Source = MakeParamData<FSoftObjectPath>(GetContext(), MakeArrayView({ExpectedPath}));
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("SoftObjectValue"), Source, /*bAllowedToUseAllSourceDataForContainers=*/false));
+		CHECK(Target.SoftObjectValue.ToSoftObjectPath() == ExpectedPath);
+	}
+
+	SECTION("Class")
+	{
+		UClass* const ExpectedClass = UPCGObjectPropertyOverrideTestsObject::StaticClass();
+		const FSoftClassPath ExpectedPath(ExpectedClass);
+		UPCGParamData* Source = MakeParamData<FSoftClassPath>(GetContext(), MakeArrayView({ExpectedPath}));
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("ClassValue"), Source, /*bAllowedToUseAllSourceDataForContainers=*/false));
+		CHECK(Target.ClassValue.Get() == ExpectedClass);
+	}
+
+	SECTION("SoftClass")
+	{
+		UClass* const ExpectedClass = UPCGObjectPropertyOverrideTestsObject::StaticClass();
+		const FSoftClassPath ExpectedPath(ExpectedClass);
+		UPCGParamData* Source = MakeParamData<FSoftClassPath>(GetContext(), MakeArrayView({ExpectedPath}));
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("SoftClassValue"), Source, /*bAllowedToUseAllSourceDataForContainers=*/false));
+		CHECK(Target.SoftClassValue.ToSoftObjectPath() == ExpectedPath);
+	}
+
 	SECTION("SoftObjectPath")
 	{
 		UPCGObjectPropertyOverrideTestsObject* Instance = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
@@ -272,14 +310,13 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Overrid
 		CHECK(Target.SoftClassPathValue == Expected);
 	}
 
-	// Not yet supported to copy enums, ensures
-	// SECTION("Enum")
-	// {
-	// 	const EPCGObjectPropertyOverrideTestsEnum Expected = EPCGObjectPropertyOverrideTestsEnum::C;
-	// 	UPCGParamData* Source = MakeParamData<EPCGObjectPropertyOverrideTestsEnum>(GetContext(), MakeArrayView({Expected}));
-	// 	REQUIRE(RunOverride(GetContext(), Target, TEXT("EnumValue"), Source, /*bAllowedToUseAllSourceDataForContainers=*/false));
-	// 	CHECK(Target.EnumValue == Expected);
-	// }
+	SECTION("Enum")
+	{
+		const EPCGObjectPropertyOverrideTestsEnum Expected = EPCGObjectPropertyOverrideTestsEnum::C;
+		UPCGParamData* Source = MakeParamData<EPCGObjectPropertyOverrideTestsEnum>(GetContext(), MakeArrayView({Expected}));
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("EnumValue"), Source, /*bAllowedToUseAllSourceDataForContainers=*/false));
+		CHECK(Target.EnumValue == Expected);
+	}
 	
 	SECTION("Enum - AsInt")
 	{
@@ -289,14 +326,13 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Overrid
 		CHECK(Target.EnumValue == Expected);
 	}
 	
-	// Not yet supported to copy structs, ensures
-	// SECTION("Struct")
-	// {
-	// 	const FPCGObjectPropertyOverrideTestsSubStruct Expected{.Inner = 5.0};
-	// 	UPCGParamData* Source = MakeParamData<FPCGObjectPropertyOverrideTestsSubStruct>(GetContext(), MakeArrayView({Expected}));
-	// 	REQUIRE(RunOverride(GetContext(), Target, TEXT("StructValue"), Source, /*bAllowedToUseAllSourceDataForContainers=*/false));
-	// 	CHECK(Target.Struct == Expected);
-	// }
+	SECTION("Struct")
+	{
+		const FPCGObjectPropertyOverrideTestsSubStruct Expected{.Inner = 5.0};
+		UPCGParamData* Source = MakeParamData<FPCGObjectPropertyOverrideTestsSubStruct>(GetContext(), MakeArrayView({Expected}));
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("StructValue"), Source, /*bAllowedToUseAllSourceDataForContainers=*/false));
+		CHECK(Target.StructValue == Expected);
+	}
 }
 
 // -----------------------------------------------------------------------------
@@ -430,6 +466,34 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Overrid
 		CHECK(Target.NameArray == Expected);
 	}
 
+	SECTION("Object")
+	{
+		UPCGObjectPropertyOverrideTestsObject* InstanceA = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
+		UPCGObjectPropertyOverrideTestsObject* InstanceB = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
+		REQUIRE(InstanceA);
+		REQUIRE(InstanceB);
+		const TArray<FSoftObjectPath> ExpectedPaths = { FSoftObjectPath(InstanceA), FSoftObjectPath(InstanceB) };
+		UPCGParamData* Source = MakeParamData<FSoftObjectPath>(GetContext(), ExpectedPaths);
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("ObjectArray"), Source, /*bAllowedToUseAllSourceDataForContainers=*/true));
+		REQUIRE(Target.ObjectArray.Num() == 2);
+		CHECK(Target.ObjectArray[0] == InstanceA);
+		CHECK(Target.ObjectArray[1] == InstanceB);
+	}
+
+	SECTION("SoftObject")
+	{
+		UPCGObjectPropertyOverrideTestsObject* InstanceA = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
+		UPCGObjectPropertyOverrideTestsObject* InstanceB = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
+		REQUIRE(InstanceA);
+		REQUIRE(InstanceB);
+		const TArray<FSoftObjectPath> ExpectedPaths = { FSoftObjectPath(InstanceA), FSoftObjectPath(InstanceB) };
+		UPCGParamData* Source = MakeParamData<FSoftObjectPath>(GetContext(), ExpectedPaths);
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("SoftObjectArray"), Source, /*bAllowedToUseAllSourceDataForContainers=*/true));
+		REQUIRE(Target.SoftObjectArray.Num() == 2);
+		CHECK(Target.SoftObjectArray[0].ToSoftObjectPath() == ExpectedPaths[0]);
+		CHECK(Target.SoftObjectArray[1].ToSoftObjectPath() == ExpectedPaths[1]);
+	}
+
 	SECTION("SoftObjectPath")
 	{
 		UPCGObjectPropertyOverrideTestsObject* InstanceA = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
@@ -452,18 +516,17 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Overrid
 		REQUIRE(RunOverride(GetContext(), Target, TEXT("SoftClassPathArray"), Source, /*bAllowedToUseAllSourceDataForContainers=*/true));
 		CHECK(Target.SoftClassPathArray == Expected);
 	}
-	
-	// Not yet supported to copy enums, ensures
-	// SECTION("Enum")
-	// {
-	// 	const TArray<EPCGObjectPropertyOverrideTestsEnum> Expected = {
-	// 		EPCGObjectPropertyOverrideTestsEnum::B,
-	// 		EPCGObjectPropertyOverrideTestsEnum::D
-	// 	};
-	// 	UPCGParamData* Source = MakeParamData<EPCGObjectPropertyOverrideTestsEnum>(GetContext(), MakeArrayView(Expected));
-	// 	REQUIRE(RunOverride(GetContext(), Target, TEXT("EnumArray"), Source, /*bAllowedToUseAllSourceDataForContainers=*/false));
-	// 	CHECK(Target.EnumArray == Expected);
-	// }
+
+	SECTION("Enum")
+	{
+		const TArray<EPCGObjectPropertyOverrideTestsEnum> Expected = {
+			EPCGObjectPropertyOverrideTestsEnum::B,
+			EPCGObjectPropertyOverrideTestsEnum::D
+		};
+		UPCGParamData* Source = MakeParamData<EPCGObjectPropertyOverrideTestsEnum>(GetContext(), MakeArrayView(Expected));
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("EnumArray"), Source, /*bAllowedToUseAllSourceDataForContainers=*/true));
+		CHECK(Target.EnumArray == Expected);
+	}
 	
 	SECTION("Enum - AsInt")
 	{
@@ -476,18 +539,17 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Overrid
 		CHECK_THAT(Target.EnumArray, Catch::Matchers::RangeEquals(Expected, [](const EPCGObjectPropertyOverrideTestsEnum& A, const int32& B) { return static_cast<int32>(A) == B; }));
 	}
 	
-	// Not yet supported to copy structs, ensures
-	// SECTION("Struct")
-	// {
-	// 	const TArray<FPCGObjectPropertyOverrideTestsSubStruct> Expected =
-	// 	{
-	// 		{.Inner = 5.0},
-	// 		{.Inner = 6.0}
-	// 	};
-	// 	UPCGParamData* Source = MakeParamData<FPCGObjectPropertyOverrideTestsSubStruct>(GetContext(), MakeArrayView(Expected));
-	// 	REQUIRE(RunOverride(GetContext(), Target, TEXT("StructValue"), Source, /*bAllowedToUseAllSourceDataForContainers=*/true));
-	// 	CHECK(Target.StructArray == Expected);
-	// }
+	SECTION("Struct")
+	{
+		const TArray<FPCGObjectPropertyOverrideTestsSubStruct> Expected =
+		{
+			{.Inner = 5.0},
+			{.Inner = 6.0}
+		};
+		UPCGParamData* Source = MakeParamData<FPCGObjectPropertyOverrideTestsSubStruct>(GetContext(), MakeArrayView(Expected));
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("StructArray"), Source, /*bAllowedToUseAllSourceDataForContainers=*/true));
+		CHECK(Target.StructArray == Expected);
+	}
 }
 
 // -----------------------------------------------------------------------------
@@ -619,6 +681,34 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Overrid
 		UPCGParamData* Source = MakeArrayAttributeParamData<FName>(GetContext(), Expected);
 		REQUIRE(RunOverride(GetContext(), Target, TEXT("NameArray"), Source, /*bAllowedToUseAllSourceDataForContainers=*/true));
 		CHECK(Target.NameArray == Expected);
+	}
+
+	SECTION("Object")
+	{
+		UPCGObjectPropertyOverrideTestsObject* InstanceA = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
+		UPCGObjectPropertyOverrideTestsObject* InstanceB = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
+		REQUIRE(InstanceA);
+		REQUIRE(InstanceB);
+		const TArray<FSoftObjectPath> ExpectedPaths = { FSoftObjectPath(InstanceA), FSoftObjectPath(InstanceB) };
+		UPCGParamData* Source = MakeArrayAttributeParamData<FSoftObjectPath>(GetContext(), ExpectedPaths);
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("ObjectArray"), Source, /*bAllowedToUseAllSourceDataForContainers=*/true));
+		REQUIRE(Target.ObjectArray.Num() == 2);
+		CHECK(Target.ObjectArray[0] == InstanceA);
+		CHECK(Target.ObjectArray[1] == InstanceB);
+	}
+
+	SECTION("SoftObject")
+	{
+		UPCGObjectPropertyOverrideTestsObject* InstanceA = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
+		UPCGObjectPropertyOverrideTestsObject* InstanceB = FPCGContext::NewObject_AnyThread<UPCGObjectPropertyOverrideTestsObject>(GetContext());
+		REQUIRE(InstanceA);
+		REQUIRE(InstanceB);
+		const TArray<FSoftObjectPath> ExpectedPaths = { FSoftObjectPath(InstanceA), FSoftObjectPath(InstanceB) };
+		UPCGParamData* Source = MakeArrayAttributeParamData<FSoftObjectPath>(GetContext(), ExpectedPaths);
+		REQUIRE(RunOverride(GetContext(), Target, TEXT("SoftObjectArray"), Source, /*bAllowedToUseAllSourceDataForContainers=*/true));
+		REQUIRE(Target.SoftObjectArray.Num() == 2);
+		CHECK(Target.SoftObjectArray[0].ToSoftObjectPath() == ExpectedPaths[0]);
+		CHECK(Target.SoftObjectArray[1].ToSoftObjectPath() == ExpectedPaths[1]);
 	}
 
 	SECTION("SoftObjectPath")

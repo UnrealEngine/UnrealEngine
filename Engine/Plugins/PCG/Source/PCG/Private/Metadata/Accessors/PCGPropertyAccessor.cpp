@@ -143,6 +143,32 @@ FPCGPropertyGenericAccessor::FPCGPropertyGenericAccessor(const FProperty* InProp
 	bNeedSlowPath = ObjectProperty || KeyObjectProperty;
 }
 
+bool FPCGPropertyGenericAccessor::SupportsGet(const PCG::Private::FOutValues& OutValues) const
+{
+	using namespace PCG::Private;
+	if (OutValues.IsType<FOutValuesByPtr>())
+	{
+		return UnderlyingDesc.IsValid() && UnderlyingDesc.IsSingleValue();
+	}
+	else
+	{
+		return Super::SupportsGet(OutValues);
+	}
+}
+	
+bool FPCGPropertyGenericAccessor::SupportsSet(const PCG::Private::FInValues& InValues) const
+{
+	using namespace PCG::Private;
+	if (InValues.IsType<FInValuesByPtr>())
+	{
+		return UnderlyingDesc.IsValid() && UnderlyingDesc.IsSingleValue();
+	}
+	else
+	{
+		return Super::SupportsSet(InValues);
+	}
+}
+
 bool FPCGPropertyGenericAccessor::GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const
 {
 	TArray<const void*, TInlineAllocator<256>> ContainerKeys;
@@ -298,6 +324,31 @@ bool FPCGPropertyGenericAccessor::SetRangeVirtual(PCG::Private::FInValues InValu
 
 			return true;
 		}
+		else if constexpr (std::is_same_v<T, PCG::Private::FInValuesByPtr>)
+		{
+			if (!UnderlyingDesc.IsSingleValue())
+			{
+				return false;
+			}
+
+			check(InValues.InValues.Num() == Count);
+
+			// Forced to go the slow path for objects
+			if (bNeedSlowPath)
+			{
+				return SetRange_Objects_Ptr(InValues, ContainerKeys);
+			}
+
+			for (int32 i = 0; i < Count; ++i)
+			{
+				if (InValues.InValues[i])
+				{
+					Property->CopyCompleteValue(ContainerKeys[i], InValues.InValues[i]);
+				}
+			}
+
+			return true;
+		}
 		else if constexpr (std::is_same_v<T, PCG::Private::FInValuesAsArray>)
 		{
 			if (!UnderlyingDesc.IsArray())
@@ -426,6 +477,30 @@ bool FPCGPropertyGenericAccessor::SetRange_Objects_Values(const PCG::Private::FI
 		else
 		{
 			ObjectProperty->SetValue_InContainer(ContainerKeys[i], ObjectValues[i]);
+		}
+	}
+
+	return bSuccess;
+}
+
+bool FPCGPropertyGenericAccessor::SetRange_Objects_Ptr(const PCG::Private::FInValuesByPtr& InValues, TArrayView<void*> ContainerKeys) const
+{
+	check(ObjectProperty);
+
+	bool bSuccess = true;
+
+	for (int32 i = 0; i < InValues.InValues.Num(); ++i)
+	{
+		const TObjectPtr<UObject>* ObjectValue = static_cast<const TObjectPtr<UObject>*>(InValues.InValues[i]);
+		if (!ObjectValue || !ValidateValue(*ObjectValue, /*bUseKeyProperty=*/false))
+		{
+			// It is fine to use the Object property as a class property is also an object property.
+			ObjectProperty->SetValue_InContainer(ContainerKeys[i], TObjectPtr<UObject>{});
+			bSuccess = false;
+		}
+		else
+		{
+			ObjectProperty->SetValue_InContainer(ContainerKeys[i], *ObjectValue);
 		}
 	}
 

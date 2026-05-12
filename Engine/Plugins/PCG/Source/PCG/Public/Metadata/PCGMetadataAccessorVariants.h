@@ -72,21 +72,23 @@ namespace PCG::Private
 		const void* InValues = nullptr;
 		int32 Count = 0;
 		
-		// Optional descriptor that contains the type of OutValues
+		// Optional descriptor that contains the type of InValues
 		const FPCGMetadataAttributeDesc* UnderlyingDesc = nullptr;
 	};
-
-	struct FInValuesSubset
+	
+	struct FInValuesByPtr
 	{
-		const void* InValues = nullptr; // It is expected to be a FInValues underneath. Anything else will crash.
-		TArray<int32> Indices;
+		TConstArrayView<const void*> InValues;
+		
+		// Optional descriptor that contains the type of InValues
+		const FPCGMetadataAttributeDesc* UnderlyingDesc = nullptr;
 	};
 
 	struct FInValuesAsArray
 	{
 		TArrayView<TTuple<const void*, int32>> InValues;
 		
-		// Optional descriptor that contains the type of OutValues
+		// Optional descriptor that contains the type of InValues
 		const FPCGMetadataAttributeDesc* UnderlyingDesc = nullptr;
 	};
 
@@ -94,7 +96,7 @@ namespace PCG::Private
 	{
 		TArrayView<TArray<const void*>> InValues;
 		
-		// Optional descriptor that contains the type of OutValues
+		// Optional descriptor that contains the type of InValues
 		const FPCGMetadataAttributeDesc* UnderlyingDesc = nullptr;
 	};
 
@@ -102,9 +104,15 @@ namespace PCG::Private
 	{
 		TArrayView<TArray<TPair<const void*, const void*>>> InValues;
 		
-		// Optional descriptor that contains the type of OutValues
+		// Optional descriptor that contains the type of InValues
 		const FPCGMetadataAttributeDesc* UnderlyingDesc = nullptr;
 	};
+	
+	struct FInValuesSubset
+	{
+		const void* InValues = nullptr; // It is expected to be a FInValues underneath. Anything else will crash.
+		TArray<int32> Indices;
+	};
 
-	using FInValues = TVariant<FInValuesByValue, FInValuesAsArray, FInValuesAsSet, FInValuesAsMap, FInValuesSubset>;
+	using FInValues = TVariant<FInValuesByValue, FInValuesByPtr, FInValuesAsArray, FInValuesAsSet, FInValuesAsMap, FInValuesSubset>;
 }

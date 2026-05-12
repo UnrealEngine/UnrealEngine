@@ -65,6 +65,9 @@ public:
 	PCG_API int32 Num() const;
 	PCG_API bool IsOwningMemory() const;
 	PCG_API const FPCGMetadataAttributeDesc& GetUnderlyingDesc() const;
+	
+	/** Copy the values passed as pointer, interpreted as the underlying type. InValuesPtr must be of the type passed as parameter. Buffer will be allocated if needed. */
+	PCG_API bool CopyFromPointers(TConstArrayView<const void*> InValuesPtr, const FPCGMetadataAttributeDesc& InType);
 
 	/** Will move our own memory to the Other array helper of a given type. Only works if the type matches perfectly. */
 	PCG_API void MoveMemoryTo(FScriptArray& Other, const FPCGMetadataAttributeDesc& InType);

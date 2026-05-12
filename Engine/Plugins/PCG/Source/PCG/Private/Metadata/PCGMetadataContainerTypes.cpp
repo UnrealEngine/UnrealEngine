@@ -102,6 +102,38 @@ const FPCGMetadataAttributeDesc& PCG::FPCGAccessorBuffer::GetUnderlyingDesc() co
 	return Internals.UnderlyingDesc;
 }
 
+bool PCG::FPCGAccessorBuffer::CopyFromPointers(TConstArrayView<const void*> InValuesPtr, const FPCGMetadataAttributeDesc& InType)
+{
+	if (!InType.IsSameType(Internals.UnderlyingDesc) || !IsOwningMemory() || InValuesPtr.Num() != Num())
+	{
+		SetupAndAllocate(InValuesPtr.Num(), InType);
+	}
+
+	if (Num() != InValuesPtr.Num())
+	{
+		return false;
+	}
+	
+	for (int32 i = 0; i < Num(); ++i)
+	{
+		uint8* WritePtr = static_cast<uint8*>(GetOwnedMemoryPtr()) + Internals.ElementSize * i;
+		if (Internals.CopyFunc)
+		{
+			Internals.CopyFunc(WritePtr, InValuesPtr[i], 1);
+		}
+		else if (Internals.ComplexCopyFunc)
+		{
+			Internals.ComplexCopyFunc(WritePtr, InValuesPtr[i], 1);
+		}
+		else
+		{
+			FMemory::Memcpy(WritePtr, InValuesPtr[i], Internals.ElementSize);
+		}
+	}
+
+	return true;
+}
+
 void PCG::FPCGAccessorBuffer::MoveMemoryTo(FScriptArray& Other, const FPCGMetadataAttributeDesc& InType)
 {
 	if (!Internals.UnderlyingDesc.IsSameType(InType))

@@ -190,6 +190,12 @@ public:
 	template <typename T>
 	bool GetRange(TArrayView<T> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const
 	{
+		if (OutValues.IsEmpty())
+		{
+			// Nothing to do
+			return true;
+		}
+		
 		// Have a layer of indirection to first resolve T within the view then match it against the different versions.
 		// For example:
 		// ```
@@ -216,6 +222,12 @@ public:
 		if (bReadOnly || Index >= Keys.GetNum())
 		{
 			return false;
+		}
+		
+		if (InValues.IsEmpty())
+		{
+			// Nothing to do
+			return true;
 		}
 		
 		// Have a layer of indirection to first resolve T within the view then match it against the different versions.
@@ -284,6 +296,11 @@ public:
 	// To not be used directly, used by other accessors to chain calls.
 	virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const = 0;
 	virtual bool SetRangeVirtual(PCG::Private::FInValues InValues, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) = 0;
+	
+	// To be overridden by child classes to know if we can process the Out/InValues
+	// By default, it is if the underlying desc matches, but if we support more (like pointers), it needs to be explicitly set.
+	PCG_API virtual bool SupportsGet(const PCG::Private::FOutValues& OutValues) const;
+	PCG_API virtual bool SupportsSet(const PCG::Private::FInValues& InValues) const;
 
 protected:
 	IPCGAttributeAccessor(bool bInReadOnly, int16 InUnderlyingType)
