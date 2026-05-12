@@ -1,11 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetToolsModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
-#include "RtspMediaSourceActions.h"
 #include "Styling/AppStyle.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 
@@ -21,48 +20,20 @@ public:
 	virtual void ShutdownModule() override;
 
 private:
-	void RegisterAssetTools();
-	void UnregisterAssetTools();
-
 	void RegisterStyle();
 	void UnregisterStyle();
 
-	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 	TUniquePtr<FSlateStyleSet> StyleInstance;
 };
 
 void FRtspMediaEditorModule::StartupModule()
 {
-	RegisterAssetTools();
 	RegisterStyle();
 }
 
 void FRtspMediaEditorModule::ShutdownModule()
 {
-	UnregisterAssetTools();
 	UnregisterStyle();
-}
-
-void FRtspMediaEditorModule::RegisterAssetTools()
-{
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	TSharedRef<IAssetTypeActions> Action = MakeShared<FRtspMediaSourceActions>();
-	AssetTools.RegisterAssetTypeActions(Action);
-	RegisteredAssetTypeActions.Add(Action);
-}
-
-void FRtspMediaEditorModule::UnregisterAssetTools()
-{
-	if (FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
-	{
-		IAssetTools& AssetTools = AssetToolsModule->Get();
-		for (const TSharedRef<IAssetTypeActions>& Action : RegisteredAssetTypeActions)
-		{
-			AssetTools.UnregisterAssetTypeActions(Action);
-		}
-	}
-
-	RegisteredAssetTypeActions.Reset();
 }
 
 void FRtspMediaEditorModule::RegisterStyle()
