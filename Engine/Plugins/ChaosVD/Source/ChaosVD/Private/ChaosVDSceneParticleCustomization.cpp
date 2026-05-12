@@ -2,6 +2,7 @@
 
 #include "ChaosVDSceneParticleCustomization.h"
 
+#include "Actors/ChaosVDSolverInfoActor.h"
 #include "ChaosVDCollisionDataDetailsTab.h"
 #include "ChaosVDEngine.h"
 #include "ChaosVDIndependentDetailsPanelManager.h"
@@ -14,6 +15,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "IDetailsView.h"
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "DetailsCustomizations/ChaosVDDetailsCustomizationUtils.h"
 #include "Misc/MessageDialog.h"
@@ -121,6 +123,18 @@ void FChaosVDSceneParticleCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 			UpdateObserverParticlePtr(SelectedParticleInstance);
 
 			HandleSceneUpdated();
+
+			// CVD is a read-only viewer: mark all property rows as non-interactive so any
+			// struct with EditAnywhere properties does not show editable input chrome.
+			// The DisabledEffect gray-out is suppressed at the widget level by SChaosVDDetailsView.
+			if (TSharedPtr<IDetailsView> View = DetailBuilder.GetDetailsViewSharedPtr())
+			{
+				if (!View->GetIsPropertyReadOnlyDelegate().IsBound())
+				{
+					View->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateLambda(
+						[](const FPropertyAndParent&) { return true; }));
+				}
+			}
 
 			if (TSharedPtr<const FChaosVDParticleDataWrapper> ParticleData = SelectedParticleInstance->GetParticleData())
 			{
@@ -284,13 +298,64 @@ FReply FChaosVDSceneParticleCustomization::ShowCollisionDataForSelectedObject()
 	return FReply::Handled();
 }
 
+// Builds a tab label for a stand-alone particle details panel.
+// Combines solver name and particle owner name so panels for particles from different
+// network endpoints can be distinguished at a glance even when the strip truncates labels.
+static FText MakeParticleDetailsPanelLabel(const FChaosVDSceneParticle* Particle, const TSharedPtr<SChaosVDMainTab>& MainTab)
+{
+	const TSharedPtr<const FChaosVDParticleDataWrapper> ParticleData = Particle ? Particle->GetParticleData() : nullptr;
+	if (!ParticleData)
+	{
+		return LOCTEXT("DetailsPanel", "Details");
+	}
+
+	TSharedPtr<FChaosVDScene> Scene = MainTab ? MainTab->GetChaosVDEngineInstance()->GetCurrentScene() : nullptr;
+
+	FName SolverName;
+	if (Scene)
+	{
+		if (AChaosVDSolverInfoActor* SolverActor = Scene->GetSolverInfoActor(ParticleData->SolverID))
+		{
+			SolverName = SolverActor->GetSolverName();
+		}
+	}
+
+	FName OwnerName;
+	if (const TSharedPtr<FChaosVDParticleMetadata>& Metadata = ParticleData->GetMetadataInstance())
+	{
+		OwnerName = Metadata->OwnerName;
+	}
+
+	if (SolverName.IsNone() && OwnerName.IsNone())
+	{
+		return LOCTEXT("DetailsPanel", "Details");
+	}
+
+	// Start with the solver/endpoint name so it is visible even when the tab
+	// label is truncated in the middle by the tab strip.
+	FString LabelStr;
+	if (!SolverName.IsNone())
+	{
+		LabelStr = SolverName.ToString();
+	}
+	if (!OwnerName.IsNone())
+	{
+		if (!LabelStr.IsEmpty())
+		{
+			LabelStr += TEXT(" | ");
+		}
+		LabelStr += OwnerName.ToString();
+	}
+	return FText::FromString(LabelStr);
+}
+
 FReply FChaosVDSceneParticleCustomization::OpenNewDetailsPanel()
 {
 	if (!CurrentObservedParticle)
 	{
 		return FReply::Handled();
 	}
-	
+
 	TSharedPtr<SChaosVDMainTab> OwningTabPtr = MainTabWeakPtr.Pin();
 	if (!OwningTabPtr.IsValid())
 	{
@@ -302,6 +367,8 @@ FReply FChaosVDSceneParticleCustomization::OpenNewDetailsPanel()
 		if (TSharedPtr<FChaosVDStandAloneObjectDetailsTab> DetailsTab = IndependentDetailsPanelManager->GetAvailableStandAloneDetailsPanelTab())
 		{
 			DetailsTab->SetStructToInspect(CurrentObservedParticle);
+			DetailsTab->UpdateTabLabel(MakeParticleDetailsPanelLabel(CurrentObservedParticle, OwningTabPtr));
+
 			return FReply::Handled();
 		}
 		else

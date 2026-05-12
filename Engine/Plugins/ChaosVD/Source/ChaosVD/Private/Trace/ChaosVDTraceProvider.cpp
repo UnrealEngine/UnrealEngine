@@ -487,7 +487,8 @@ void FChaosVDTraceProvider::ShowSafeModeSkippedDialog()
 		return;
 	}
 
-	UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>();
+	FChaosVDSettingsManager* SettingsManager = FChaosVDSettingsManager::TryGet();
+	UChaosVDGeneralSettings* Settings = SettingsManager ? SettingsManager->GetSettingsObject<UChaosVDGeneralSettings>() : nullptr;
 	if (Settings && !Settings->bShowSafeModeSkippedWarning)
 	{
 		return;
@@ -604,7 +605,8 @@ void FChaosVDTraceProvider::ShowUnsafeDataDialog()
 		return;
 	}
 
-	UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>();
+	FChaosVDSettingsManager* SettingsManager = FChaosVDSettingsManager::TryGet();
+	UChaosVDGeneralSettings* Settings = SettingsManager ? SettingsManager->GetSettingsObject<UChaosVDGeneralSettings>() : nullptr;
 	if (Settings && !Settings->bShowUnsafeDataWarning)
 	{
 		return;
@@ -717,7 +719,8 @@ void FChaosVDTraceProvider::ShowNativeSerializationDialog()
 {
 	// Only show in LoadAll mode — SerializeBinOnly strips native entries silently (notified via
 	// ShowSerializeBinOnlyStrippedDialog); SkipAll skips the processor entirely.
-	UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>();
+	FChaosVDSettingsManager* SettingsManager = FChaosVDSettingsManager::TryGet();
+	UChaosVDGeneralSettings* Settings = SettingsManager ? SettingsManager->GetSettingsObject<UChaosVDGeneralSettings>() : nullptr;
 	if (!Settings || Settings->ParticleExtraDataLoadingMode != EChaosVDParticleExtraDataLoadingMode::LoadAll
 		|| !Settings->bShowNativeSerializationWarning)
 	{
@@ -857,7 +860,8 @@ void FChaosVDTraceProvider::ShowNativeSerializationDialog()
 
 void FChaosVDTraceProvider::ShowSerializeBinOnlyStrippedDialog()
 {
-	UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>();
+	FChaosVDSettingsManager* SettingsManager = FChaosVDSettingsManager::TryGet();
+	UChaosVDGeneralSettings* Settings = SettingsManager ? SettingsManager->GetSettingsObject<UChaosVDGeneralSettings>() : nullptr;
 	if (!Settings || Settings->ParticleExtraDataLoadingMode != EChaosVDParticleExtraDataLoadingMode::SerializeBinOnly
 		|| !Settings->bShowSafeModeSkippedWarning)
 	{

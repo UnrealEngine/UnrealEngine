@@ -9,6 +9,7 @@
 #include "DataWrappers/ChaosVDParticleExtraDataContainer.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "IDetailsView.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -149,6 +150,20 @@ void UChaosVDParticleExtraDataComponent::HandleParticleDetailsExtraData(int32 In
 		}
 	}
 
+	// CVD is a read-only viewer: mark all properties in this view as read-only so user-defined
+	// structs with EditAnywhere properties do not show editable input chrome.
+	if (TSharedPtr<IDetailsView> View = DetailBuilder.GetDetailsViewSharedPtr())
+	{
+		if (!View->GetIsPropertyReadOnlyDelegate().IsBound())
+		{
+			View->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateLambda(
+				[](const FPropertyAndParent&)
+				{
+					return true;
+				}));
+		}
+	}
+
 	// Add all cached scopes to the layout builder
 	for (const FChaosVDExtraDataScopeEntry& ScopeEntry : CachedScopeEntries)
 	{
@@ -157,6 +172,8 @@ void UChaosVDParticleExtraDataComponent::HandleParticleDetailsExtraData(int32 In
 		{
 			Row->DisplayName(ScopeEntry.Scope->GetStruct()->GetDisplayNameText());
 			Row->ShouldAutoExpand(true);
+			// CVD data is read-only: hide the reset-to-default arrow for the entire struct tree.
+			Row->OverrideResetToDefault(FResetToDefaultOverride::Hide(/* bPropagateToChildren= */ true));
 		}
 	}
 }

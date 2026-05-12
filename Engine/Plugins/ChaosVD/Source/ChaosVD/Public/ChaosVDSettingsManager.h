@@ -16,6 +16,8 @@ public:
 	virtual FString GetReferencerName() const override;
 
 	CHAOSVD_API static FChaosVDSettingsManager& Get();
+	/** Returns nullptr if the singleton has not been created yet or has already been torn down. */
+	CHAOSVD_API static FChaosVDSettingsManager* TryGet();
 	static void TearDown();
 
 	/** Returns the setting object of the specified class - If the object does not exist yet, it will be created during this call */
