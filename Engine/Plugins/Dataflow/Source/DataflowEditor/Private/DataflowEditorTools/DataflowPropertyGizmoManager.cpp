@@ -3,11 +3,16 @@
 #include "DataflowEditorTools/DataflowPropertyGizmoManager.h"
 
 #include "BaseGizmos/CombinedTransformGizmo.h"
+#include "BaseGizmos/GizmoElementHitTargets.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "BaseGizmos/TransformProxy.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowNode.h"
+#include "DataflowEditorTools/DataflowGizmoModeSource.h"
 #include "EditConditionEvaluator.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorGizmos/TransformGizmo.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "InteractiveGizmoManager.h"
@@ -90,15 +95,52 @@ void UDataflowPropertyGizmoManager::Setup(UInteractiveToolManager* InToolManager
 		Proxy->OnEndTransformEdit.AddUObject(this, &UDataflowPropertyGizmoManager::OnEndTransformEdit);
 		TransformProxies.Add(Proxy);
 
-		UCombinedTransformGizmo* Gizmo = UE::TransformGizmoUtil::CreateCustomTransformGizmo(InToolManager, SubElements, this);
-		Gizmo->SetActiveTarget(Proxy, InToolManager->GetPairedGizmoManager());
-		Gizmo->ReinitializeGizmoTransform(InitialTransform, /*bKeepGizmoUnscaled=*/true);
-		Gizmo->SetVisibility(true);
-		Gizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Combined;
-		Gizmo->bUseContextCoordinateSystem = false;
-		Gizmo->bUseContextGizmoMode = false;
-		Gizmo->CurrentCoordinateSystem = EToolContextCoordinateSystem::Local;
-		TransformGizmos.Add(Gizmo);
+		UCombinedTransformGizmo*  LegacyGizmo = nullptr;
+		UTransformGizmo*          TRSGizmo    = nullptr;
+		UDataflowGizmoModeSource* ModeSource  = nullptr;
+
+		const bool bUseNewTRS = UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
+		if (bUseNewTRS)
+		{
+			TRSGizmo = UE::EditorTransformGizmoUtil::CreateTransformGizmo(InToolManager, FString(), this);
+		}
+
+		if (TRSGizmo)
+		{
+			// Single-mode gizmos lock to their EGizmoTransformMode; "Transform" gizmos follow the editor mode toolbar.
+			if (Entry.GizmoType != EGizmoType::Transform)
+			{
+				ModeSource = NewObject<UDataflowGizmoModeSource>(this);
+				ModeSource->FixedMode = GizmoTypeToTransformMode(Entry.GizmoType);
+				TRSGizmo->TransformGizmoSource = ModeSource;
+			}
+			else
+			{
+				TRSGizmo->TransformGizmoSource = nullptr;
+			}
+
+			TRSGizmo->SetActiveTarget(Proxy, InToolManager->GetPairedGizmoManager());
+			if (UGizmoElementHitMultiTarget* HitMultiTarget = Cast<UGizmoElementHitMultiTarget>(TRSGizmo->HitTarget))
+			{
+				HitMultiTarget->GizmoTransformProxy = Proxy;
+			}
+			TRSGizmo->SetVisibility(true);
+		}
+		else
+		{
+			LegacyGizmo = UE::TransformGizmoUtil::CreateCustomTransformGizmo(InToolManager, SubElements, this);
+			LegacyGizmo->SetActiveTarget(Proxy, InToolManager->GetPairedGizmoManager());
+			LegacyGizmo->ReinitializeGizmoTransform(InitialTransform, /*bKeepGizmoUnscaled=*/true);
+			LegacyGizmo->SetVisibility(true);
+			LegacyGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Combined;
+			LegacyGizmo->bUseContextCoordinateSystem = false;
+			LegacyGizmo->bUseContextGizmoMode = false;
+			LegacyGizmo->CurrentCoordinateSystem = EToolContextCoordinateSystem::Local;
+		}
+
+		TransformGizmos.Add(LegacyGizmo);
+		TRSGizmos.Add(TRSGizmo);
+		GizmoModeSources.Add(ModeSource);
 
 		PropertyEntries.Add(Entry);
 	}
@@ -120,6 +162,8 @@ void UDataflowPropertyGizmoManager::Teardown(UInteractiveToolManager* InToolMana
 	}
 
 	TransformGizmos.Reset();
+	TRSGizmos.Reset();
+	GizmoModeSources.Reset();
 	TransformProxies.Reset();
 	PropertyEntries.Reset();
 	TrackedEdNode.Reset();
@@ -131,12 +175,21 @@ void UDataflowPropertyGizmoManager::Teardown(UInteractiveToolManager* InToolMana
 
 void UDataflowPropertyGizmoManager::RefreshGizmo(const FPropertyGizmoEntry& Entry, const TSharedPtr<const FDataflowNode>& Node)
 {
-	if (TransformGizmos.IsValidIndex(Entry.ArrayIndex) && TransformGizmos[Entry.ArrayIndex]
-		&& TransformProxies.IsValidIndex(Entry.ArrayIndex) && TransformProxies[Entry.ArrayIndex])
+	if (!TransformProxies.IsValidIndex(Entry.ArrayIndex) || !TransformProxies[Entry.ArrayIndex])
 	{
-		const FTransform NewTransform = ReadPropertyAsTransform(Entry, Node.Get());
-		ensureAlways(!NewTransform.ContainsNaN());
-		TransformProxies[Entry.ArrayIndex]->SetTransform(NewTransform);
+		return;
+	}
+
+	const FTransform NewTransform = ReadPropertyAsTransform(Entry, Node.Get());
+	ensureAlways(!NewTransform.ContainsNaN());
+	TransformProxies[Entry.ArrayIndex]->SetTransform(NewTransform);
+
+	if (TRSGizmos.IsValidIndex(Entry.ArrayIndex) && TRSGizmos[Entry.ArrayIndex])
+	{
+		TRSGizmos[Entry.ArrayIndex]->SetVisibility(true);
+	}
+	else if (TransformGizmos.IsValidIndex(Entry.ArrayIndex) && TransformGizmos[Entry.ArrayIndex])
+	{
 		TransformGizmos[Entry.ArrayIndex]->SetVisibility(true);
 		TransformGizmos[Entry.ArrayIndex]->ActiveGizmoMode = EToolContextTransformGizmoMode::Combined;
 		TransformGizmos[Entry.ArrayIndex]->ReinitializeGizmoTransform(NewTransform, /*bKeepGizmoUnscaled=*/true);
@@ -470,6 +523,17 @@ void UDataflowPropertyGizmoManager::DrawPropertyLabels(FCanvas* Canvas, const FS
 		return EGizmoType::Transform;
 	}
 	return EGizmoType::None;
+}
+
+/*static*/ EGizmoTransformMode UDataflowPropertyGizmoManager::GizmoTypeToTransformMode(const EGizmoType GizmoType)
+{
+	switch (GizmoType)
+	{
+	case EGizmoType::Translate: return EGizmoTransformMode::Translate;
+	case EGizmoType::Rotate:    return EGizmoTransformMode::Rotate;
+	case EGizmoType::Scale:     return EGizmoTransformMode::Scale;
+	default:                    return EGizmoTransformMode::None;
+	}
 }
 
 /*static*/ ETransformGizmoSubElements UDataflowPropertyGizmoManager::GizmoTypeToSubElements(const EGizmoType GizmoType)
