@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "PCGPrimitives_MeshPartitionInterop",
+	"FriendlyName": "PCG Primitives Mesh Partition Interop",
 	"Description": "Extra PCG Primitives and Examples Library for Mesh Partition interop",
 	"Category": "Other",
 	"CreatedBy": "Epic Games, Inc.",
