@@ -87,7 +87,7 @@ FConcertClientPackageManager::FConcertClientPackageManager(
 	if (EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::ShouldUsePackageSandbox))
 	{
 		// Create Sandbox
-		SandboxManager = FConcertPackageSandbox::CreateOrLoad(LiveSession.ToSharedRef(), InClientRole);
+		SandboxManager = FConcertPackageSandbox::CreateOrLoad(*this, LiveSession.ToSharedRef(), InClientRole);
 	}
 
 	// Previously these event handlers were wrapped in the GIsEditor below.  We moved them out to support take recording
@@ -114,8 +114,7 @@ FConcertClientPackageManager::~FConcertClientPackageManager()
 
 	if (SandboxManager)
 	{
-		// Discard Sandbox and gather packages to be reloaded/purged
-		SandboxManager->DiscardSandbox(PackagesPendingHotReload, PackagesPendingPurge);
+		// Shutdown will cause FConcertPackageReloadHandler to call EnqueueHotReload and EnqueuePurge.
 		SandboxManager.Reset();
 	}
 	FEditorDelegates::OnDuplicateActorsBegin.RemoveAll(this);

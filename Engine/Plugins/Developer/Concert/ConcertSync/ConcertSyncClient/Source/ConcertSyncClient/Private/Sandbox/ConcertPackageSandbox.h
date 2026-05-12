@@ -3,10 +3,12 @@
 #pragma once
 
 #include "IConcertSandbox.h"
+#include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
+class FConcertClientPackageManager;
 class FConcertSyncClientLiveSession;
 
 namespace UE::FileSandboxCore { class ISandboxInstance; }
@@ -22,6 +24,7 @@ public:
 	
 	/** Creates a file sandbox. */
 	static TUniquePtr<FConcertPackageSandbox> CreateOrLoad(
+		FConcertClientPackageManager& InPackageManager UE_LIFETIMEBOUND,
 		const TSharedRef<FConcertSyncClientLiveSession>& InLiveSession, const FString& InClientRole
 		);
 	
@@ -30,7 +33,6 @@ public:
 
 	//~ Begin IConcertSandbox Interface
 	virtual FPersistResult PersistSandbox(TArrayView<const FString> InFiles, FPersistParameters InParams) override;
-	virtual void DiscardSandbox(TArray<FName>& PackagesPendingHotReload, TArray<FName>& PackagesPendingPurge) override;
 	virtual bool DeletedPackageExistsInNonSandbox(FString InFilename) const override;
 	//~ Begin IConcertSandbox Interface
 	

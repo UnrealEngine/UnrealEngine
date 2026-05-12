@@ -4,6 +4,7 @@
 
 #include "ConcertClientPersistData.h"
 #include "ConcertLogGlobal.h"
+#include "ConcertPackageReloadHandler.h"
 #include "ConcertSession.h"
 #include "ConcertSyncClientLiveSession.h"
 #include "IFileSandboxCoreModule.h"
@@ -58,6 +59,7 @@ static bool LoadSandbox(
 }
 	
 TUniquePtr<FConcertPackageSandbox> FConcertPackageSandbox::CreateOrLoad(
+	FConcertClientPackageManager& InPackageManager,
 	const TSharedRef<FConcertSyncClientLiveSession>& InLiveSession,
 	const FString& InClientRole
 	)
@@ -82,7 +84,8 @@ TUniquePtr<FConcertPackageSandbox> FConcertPackageSandbox::CreateOrLoad(
 		// Concert live propagates assets to other clients, so no assets can be local
 		// This is used to determine whether redirector assets are left when things are renamed
 		.Flags = ESandboxInitFlags::ForceRedirectorsOnRenameInSourceControl,
-		.Lock = Lock
+		.Lock = Lock,
+		.ReloadHandler = MakeShared<FConcertPackageReloadHandler>(InPackageManager)
 	};
 	
 	if (ExistingDirectory && Private::LoadSandbox(SandboxManager, InitArgs, SandboxName, WorkspaceDirectory))
@@ -122,18 +125,6 @@ FPersistResult FConcertPackageSandbox::PersistSandbox(TArrayView<const FString> 
 	}
 
 	return ::FPersistResult { .PersistStatus = ::EPersistStatus::Failure };
-}
-	
-void FConcertPackageSandbox::DiscardSandbox(TArray<FName>& PackagesPendingHotReload, TArray<FName>& PackagesPendingPurge)
-{
-	using namespace FileSandboxCore;
-	ISandboxManager& SandboxManager = IFileSandboxCoreModule::Get().GetSandboxManager();
-	if (ISandboxInstance* Sandbox = SandboxManager.GetActiveSandboxInstance())
-	{
-		const FRevertResult DiscardResult = Sandbox->RevertSandbox();
-		PackagesPendingHotReload.Append(DiscardResult.PackagesPendingHotReload);
-		PackagesPendingPurge.Append(DiscardResult.PackagesPendingPurge);
-	}
 }
 
 bool FConcertPackageSandbox::DeletedPackageExistsInNonSandbox(FString InFilename) const
