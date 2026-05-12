@@ -274,6 +274,49 @@ void SelectAllocatorToUse(const FPlatformMemoryStats& MemStats)
     }
 }
 
+#if !defined(UE_APPLE_DISABLE_MALLOC_ROUTER)
+#	define UE_APPLE_DISABLE_MALLOC_ROUTER 0
+#endif
+
+// We need to create this decorator to route any calls to delete if that pointer was allocated from the crt allocator as some system libs mix allocator calls
+template <class T>
+struct FAppleMallocRouter final : public T
+{
+#if !UE_APPLE_DISABLE_MALLOC_ROUTER
+	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override
+	{
+		if (Ptr && FPlatformMemory::PtrIsOSMalloc(Ptr))
+		{
+			return ::realloc(Ptr, NewSize);
+		}
+
+		return T::Realloc(Ptr, NewSize, Alignment);
+	}
+
+	virtual void* TryRealloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override
+	{
+		if (Ptr && FPlatformMemory::PtrIsOSMalloc(Ptr))
+		{
+			return ::realloc(Ptr, NewSize);
+		}
+
+		return T::TryRealloc(Ptr, NewSize, Alignment);
+	}
+
+	virtual void Free(void* Ptr) override
+	{
+		if (Ptr && FPlatformMemory::PtrIsOSMalloc(Ptr))
+		{
+			::free(Ptr);
+		}
+		else
+		{
+			T::Free(Ptr);
+		}
+	}
+#endif
+};
+
 FMalloc* FApplePlatformMemory::BaseAllocator()
 {
 	static FMalloc* Instance = nullptr;
@@ -300,19 +343,19 @@ FMalloc* FApplePlatformMemory::BaseAllocator()
 
 		case EMemoryAllocatorToUse::Mimalloc:
 		{
-			Instance = new FMallocMimalloc();
+			Instance = new FAppleMallocRouter<FMallocMimalloc>();
 			break;
 		}
 
 		case EMemoryAllocatorToUse::Binned3:
 		{
-			Instance = new FMallocBinned3();
+			Instance = new FAppleMallocRouter<FMallocBinned3>();
 			break;
 		}
 
         case EMemoryAllocatorToUse::Binned2:
         {
-            Instance = new FMallocBinned2();
+            Instance = new FAppleMallocRouter<FMallocBinned2>();
             break;
         }
 
