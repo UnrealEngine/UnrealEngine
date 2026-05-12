@@ -816,35 +816,53 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RefreshDynamicMeshSkeletonTree
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::EnableDynamicMeshSkeletonCommands()
 {
-	const TSharedRef<FUICommandList>& CommandList = EditorMode->GetEditor()->GetToolkitCommands();
+	const TSharedPtr<ISkeletalMeshEditor> Editor = EditorMode.IsValid() ? EditorMode->GetEditor() : nullptr;
+	if (!Editor.IsValid())
+	{
+		return;
+	}
+
+	const TSharedRef<FUICommandList>& CommandList = Editor->GetToolkitCommands();
 
 	// Reset transforms
 	static constexpr bool bSelectedOnly = true;
-	CommandList->MapAction(EditorMode->GetEditor()->GetResetBoneTransformsCommand(),
+	CommandList->MapAction(Editor->GetResetBoneTransformsCommand(),
 		FExecuteAction::CreateSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms, bSelectedOnly));
 
-	CommandList->MapAction(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand(),
+	CommandList->MapAction(Editor->GetResetAllBonesTransformsCommand(),
 		FExecuteAction::CreateSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms, !bSelectedOnly));
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::EnableSkeletalMeshSkeletonCommands()
 {
+	const TSharedPtr<ISkeletalMeshEditor> Editor = EditorMode.IsValid() ? EditorMode->GetEditor() : nullptr;
+	if (!Editor.IsValid())
+	{
+		return;
+	}
+
 	// Rebind commands if it was replaced before
-	const TSharedRef<FUICommandList>& CommandList = EditorMode->GetEditor()->GetToolkitCommands();
+	const TSharedRef<FUICommandList>& CommandList = Editor->GetToolkitCommands();
 
 	// Reset transforms
-	CommandList->MapAction(EditorMode->GetEditor()->GetResetBoneTransformsCommand(), DefaultResetBoneTransformsAction);
-	CommandList->MapAction(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand(), DefaultResetAllBoneTransformsAction);	
+	CommandList->MapAction(Editor->GetResetBoneTransformsCommand(), DefaultResetBoneTransformsAction);
+	CommandList->MapAction(Editor->GetResetAllBonesTransformsCommand(), DefaultResetAllBoneTransformsAction);	
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::DisableEditingCacheSkeletonCommands()
 {
+	const TSharedPtr<ISkeletalMeshEditor> Editor = EditorMode.IsValid() ? EditorMode->GetEditor() : nullptr;
+	if (!Editor.IsValid())
+	{
+		return;
+	}
+
 	// Rebind commands if it was replaced before
-	const TSharedRef<FUICommandList>& CommandList = EditorMode->GetEditor()->GetToolkitCommands();
+	const TSharedRef<FUICommandList>& CommandList = Editor->GetToolkitCommands();
 
 	// Reset transforms
-	CommandList->UnmapAction(EditorMode->GetEditor()->GetResetBoneTransformsCommand());
-	CommandList->UnmapAction(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand());	
+	CommandList->UnmapAction(Editor->GetResetBoneTransformsCommand());
+	CommandList->UnmapAction(Editor->GetResetAllBonesTransformsCommand());	
 }
 
 bool FSkeletalMeshModelingToolsEditorModeToolkit::BindToolSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface)

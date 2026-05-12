@@ -486,38 +486,40 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 			},
 		[this](const FSkeletonTreeHostStateFactors& State)
 			{
-				if (TypedToolkit.IsValid())
+				if (!TypedToolkit.IsValid() || !GetEditor().IsValid())
 				{
-					if (State.bActiveToolModifiesSkeleton)
+					return;
+				}
+
+				if (State.bActiveToolModifiesSkeleton)
+				{
+					TypedToolkit.Pin()->DisableEditingCacheSkeletonCommands();
+				}
+				else
+				{
+					if (State.bEnableDynamicMeshSkeleton)
 					{
-						TypedToolkit.Pin()->DisableEditingCacheSkeletonCommands();
+						TypedToolkit.Pin()->EnableDynamicMeshSkeletonCommands();
 					}
 					else
 					{
-						if (State.bEnableDynamicMeshSkeleton)
-						{
-							TypedToolkit.Pin()->EnableDynamicMeshSkeletonCommands();
-						}
-						else
-						{
-							TypedToolkit.Pin()->EnableSkeletalMeshSkeletonCommands();
-						}	
-					}
-					
-					if (State.bIsUsingToolSkeletonWidget)
+						TypedToolkit.Pin()->EnableSkeletalMeshSkeletonCommands();
+					}	
+				}
+				
+				if (State.bIsUsingToolSkeletonWidget)
+				{
+					TypedToolkit.Pin()->ShowToolSkeletonTree();
+				}
+				else
+				{
+					if (State.bEnableDynamicMeshSkeleton)
 					{
-						TypedToolkit.Pin()->ShowToolSkeletonTree();
+						TypedToolkit.Pin()->ShowDynamicMeshSkeletonTree();
 					}
 					else
 					{
-						if (State.bEnableDynamicMeshSkeleton)
-						{
-							TypedToolkit.Pin()->ShowDynamicMeshSkeletonTree();
-						}
-						else
-						{
-							TypedToolkit.Pin()->ShowSkeletalMeshSkeletonTree();
-						}
+						TypedToolkit.Pin()->ShowSkeletalMeshSkeletonTree();
 					}
 				}
 			},
