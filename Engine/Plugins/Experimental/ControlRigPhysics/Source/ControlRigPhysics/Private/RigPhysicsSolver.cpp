@@ -551,8 +551,7 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSolver::CreateBody(
 	{
 		ActorSetup.ActorType = ImmediatePhysics::EActorType::DynamicActor;
 		ActorSetup.bEnableGravity = true;
-		ActorSetup.LinearDamping = Dynamics->LinearDamping;
-		ActorSetup.AngularDamping = Dynamics->AngularDamping;
+		// Damping is assigned below, after Mass has been resolved (it may be scaled by inverse mass).
 	}
 	else
 	{
@@ -605,6 +604,14 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSolver::CreateBody(
 			ActorSetup.CoMTransform.SetLocation(Dynamics->CentreOfMassOverride);
 		}
 		ActorSetup.CoMTransform.AddToTranslation(Dynamics->CentreOfMassNudge);
+
+		// Apply damping after Mass has been resolved (MassOverride / density). When
+		// bScaleDampingByInverseMass is set, scale by inverse mass for drag-like behaviour.
+		const float DampingScale = Dynamics->bScaleDampingByInverseMass
+			? ((ActorSetup.Mass > UE_SMALL_NUMBER) ? 1.0f / static_cast<float>(ActorSetup.Mass) : 0.0f)
+			: 1.0f;
+		ActorSetup.LinearDamping = Dynamics->LinearDamping * DampingScale;
+		ActorSetup.AngularDamping = Dynamics->AngularDamping * DampingScale;
 	}
 
 
@@ -1143,8 +1150,12 @@ void FRigPhysicsSolver::UpdateBodyPrePhysics(
 	else
 	{
 		// TODO move damping into BodyData - any PhysicsControl system should be able to use it
-		Record.ActorHandle->SetLinearDamping(PhysicsBodyComponent.Dynamics.LinearDamping);
-		Record.ActorHandle->SetAngularDamping(PhysicsBodyComponent.Dynamics.AngularDamping);
+		const FRigPhysicsDynamics& Dynamics = PhysicsBodyComponent.Dynamics;
+		const float DampingScale = Dynamics.bScaleDampingByInverseMass
+			? static_cast<float>(Record.ActorHandle->GetInverseMass())
+			: 1.0f;
+		Record.ActorHandle->SetLinearDamping(Dynamics.LinearDamping * DampingScale);
+		Record.ActorHandle->SetAngularDamping(Dynamics.AngularDamping * DampingScale);
 	}
 }
 

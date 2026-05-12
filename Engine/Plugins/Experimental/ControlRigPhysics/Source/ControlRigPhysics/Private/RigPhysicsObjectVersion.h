@@ -16,6 +16,7 @@ struct FRigPhysicsObjectVersion
 		ResetGatesSplit,              // bResetFromX gates added to FRigPhysicsSolverSettings
 		WorldCollisionFilterFlags,    // bWorldCollisionInclude{Physics,Query,Probe} now serialized
 		EvaluationIntervalReset,      // bResetFromEvaluationInterval + EvaluationIntervalThresholdForReset
+		BodyDampingScaleByInverseMass,// bScaleDampingByInverseMass added to FRigPhysicsDynamics
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,
