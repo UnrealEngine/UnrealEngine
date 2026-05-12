@@ -52,6 +52,11 @@ namespace UnrealBuildTool.Rules
 					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/UBSAN.aem");
 				}
 
+				if (Target.LinuxPlatform.bEnableMemorySanitizer)
+				{
+					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/MSAN.aem");
+				}
+
 				if (Target.StaticAllocator == StaticAllocatorType.Ansi)
 				{
 					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/NewDelete.Linux.aem");
