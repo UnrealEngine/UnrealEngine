@@ -414,11 +414,7 @@ void UK2Node_FunctionEntry::AllocateDefaultPins()
 	Super::AllocateDefaultPins();
 
 	if (FFunctionEntryHelper::RequireWorldContextParameter(this) 
-		&& ensureMsgf(!FindPin(FFunctionEntryHelper::GetWorldContextPinName()), 
-		TEXT("%s: World context parameter pin already exists on function entry node %s"), 
-			*GetOutermost()->GetName(),
-			*(CustomGeneratedFunctionName.IsNone() ? FunctionReference.GetMemberName() : CustomGeneratedFunctionName).ToString()
-		))
+		&& !FindPin(FFunctionEntryHelper::GetWorldContextPinName()))
 	{
 		UEdGraphPin* WorldContextPin = CreatePin(
 			EGPD_Output,
