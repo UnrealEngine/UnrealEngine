@@ -1000,14 +1000,16 @@ public:
 	bool IsGatherDependsData() const;
 	bool IsForceDependsGathering() const;
 	EEditorGameScanMode GetEditorGameScanMode() const;
-	FString GetLegacyCacheFilename() const;
-	FString GetLegacyNonMonolithicCacheDirectory() const;
+	FString GetCacheDirectory() const;
 	const FString& GetCacheBaseFilename() const;
+	const FString& GetLegacyCacheBaseFilename() const;
 	const FString& GetAssetRegistryCacheRootFolder() const;
 	TArray<FString> FindShardedCacheFiles() const;
+	TArray<FString> FindLegacyShardedCacheFiles() const;
 
 private:
 	FString CacheBaseFilename;
+	FString LegacyCacheBaseFilename;
 	FString AssetRegistryCacheRootFolder;
 	bool bForceDependsGathering = false;
 	bool bGatherDependsData = false;
@@ -1022,6 +1024,13 @@ private:
 	EEditorGameScanMode EditorGameScanMode = EEditorGameScanMode::None;
 };
 extern FGatherSettings GGatherSettings;
+
+enum class ECacheCleanupContext
+{
+	PreLoad,
+	PostWrite,
+};
+void CleanupOrphanedCacheFiles(const FString& CacheBaseFilename, ECacheCleanupContext Context);
 
 /** Checks if the given path, for a given file type, matches the naming conventions for said type. */
 bool DoesPathContainInvalidCharacters(const EGatherableFileType FileType, FStringView FilePath);
@@ -1090,19 +1099,19 @@ inline EEditorGameScanMode FGatherSettings::GetEditorGameScanMode() const
 	return EditorGameScanMode;
 }
 
-inline FString FGatherSettings::GetLegacyCacheFilename() const
+inline FString FGatherSettings::GetCacheDirectory() const
 {
-	return CacheBaseFilename + TEXT(".bin");
-}
-
-inline FString FGatherSettings::GetLegacyNonMonolithicCacheDirectory() const
-{
-	return GetAssetRegistryCacheRootFolder() / TEXT("AssetRegistryCache");
+	return GetAssetRegistryCacheRootFolder() / TEXT("CachedAssetRegistry");
 }
 
 inline const FString& FGatherSettings::GetCacheBaseFilename() const
 {
 	return CacheBaseFilename;
+}
+
+inline const FString& FGatherSettings::GetLegacyCacheBaseFilename() const
+{
+	return LegacyCacheBaseFilename;
 }
 
 inline const FString& FGatherSettings::GetAssetRegistryCacheRootFolder() const
