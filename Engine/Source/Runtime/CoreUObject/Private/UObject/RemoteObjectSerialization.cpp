@@ -869,83 +869,6 @@ struct TRemoteObjectArchiveScope
 using FRemoteObjectWriterScope = TRemoteObjectArchiveScope<FMemoryWriter>;
 using FRemoteObjectReaderScope = TRemoteObjectArchiveScope<FMemoryReader>;
 
-/**
-* Helper archive that serializes the difference between archetypes and their instances
-* This is achieved using delta serialization but the data we serialize against is coming from instances of the archetypes
-* Effectively this is the opposite how delta serialization normally works which serializes instances of archetypes against the archetypes
-* In other words this archive is used to serialize archetypes, not their instances (more specifically the delta between the archetype and its instance)
-*/
-class FArchetypeDeltaWriter : public FArchiveRemoteObjectWriter
-{
-	UObject* InstanceScope = nullptr;
-	const UObject* ArchetypeScope = nullptr;
-
-public:
-
-	FArchetypeDeltaWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData)
-		: FArchiveRemoteObjectWriter(InRootObject, OutObjectData, /*MigrationContext*/ nullptr, TEXT("RemoteArchetypeDeltaWriter"), nullptr, ERemoteObjectSerializationFlags::Resetting)
-	{
-	}
-
-	virtual UObject* GetArchetypeFromLoader(const UObject* InArchetype) override
-	{
-		checkf(!InArchetype || InArchetype->IsTemplate(), TEXT("FArchetypeDeltaWriter should only be serializing archetypes but is trying to find an instance for %s"), *GetPathNameSafe(InArchetype));
-		
-		// Since this archive serializes the archetype we want the archetype of that archetype to be its instance (effectively reversing the object -> archetype relationship)
-		// this way we will delta serialize the difference between the archetype and its instance
-		if (InstanceScope)
-		{
-			checkf(InArchetype == ArchetypeScope, TEXT("Serializing an instance %s without a matching archetype (expected: %s)"), *GetPathNameSafe(InstanceScope), *GetPathNameSafe(ArchetypeScope));
-			return InstanceScope;
-		}
-
-		UE_LOGF(LogRemoteSerialization, Warning, "FArchetypeDeltaWriter does not contain an archetype mapping for %ls", *GetPathNameSafe(InArchetype));
-		return FArchiveRemoteObjectWriter::GetArchetypeFromLoader(InArchetype);
-	}
-
-	virtual void SerializeRemoteObject(UObject* Object, const FRemoteObjectHeader& Header) override
-	{		
-		UObject* ObjectToSerialize = nullptr;
-		ArchetypeScope = nullptr;
-
-		if (const UObject* Archetype = FindArchetype(Object))
-		{
-			ObjectToSerialize = const_cast<UObject*>(Archetype);
-			ArchetypeScope = Archetype;
-		}
-		checkf(ObjectToSerialize, TEXT("Serializing an instance %s without matching archetype"), *GetPathNameSafe(Object));
-
-		InstanceScope = Object;
-		ObjectToSerialize->Serialize(*this);
-		InstanceScope = nullptr;
-		ArchetypeScope = nullptr;
-	}
-
-protected:
-
-	virtual void WriteObjectReference(const FRemoteObjectReferenceInfo& RefInfo) override
-	{
-		using namespace UE::CoreUObject::Private;
-
-		FRemoteObjectReferenceInfo ReplacementInfo(RefInfo);
-
-		if (InstanceScope && ArchetypeScope)
-		{
-			// If we're serializing a reference to an archetype try to replace it with a reference to its instance
-			// This way the produced delta between the archetype and its instance will be correctly pointing to the instances of default subobjects
-			// we can then deserialize over the archetype instance.
-			if (RefInfo.Object == ArchetypeScope)
-			{
-				ReplacementInfo.Object = InstanceScope;
-				ReplacementInfo.Id = FRemoteObjectId(InstanceScope);
-			}
-		}
-
-		FArchiveRemoteObjectWriter::WriteObjectReference(ReplacementInfo);
-	}
-};
-
-
 FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 {
 	Ar << Header.Name;
@@ -1455,37 +1378,24 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 	TArray<UObject*>& OutObjects,
 	ERemoteObjectSerializationFlags DeserializeFlags);
 
-void ResetRemoteObjects(const TArray<UObject*>& ObjectHierarchy)
+FORCENOINLINE void ResetRemoteObjects(const TArray<UObject*>& ObjectHierarchy)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ResetRemoteObjects)
 
 	for (UObject* ObjectToReset : ObjectHierarchy)
 	{
-		// This code is effectively copying the delta between the archetype and its instance (ObjectToReset) to the instance so that the instance (ObjectToReset) is identical to the archetype.
+		// This code is copying properties from the archetype to its instance (ObjectToReset) so that the instance (ObjectToReset) is identical to the archetype.
 		// At the end of this operation ObjectToReset will be referencing the archetype's subobjects but that's ok because references to the instances of subobjects
 		// will be restored when deserializing the migrated data from another server.
-		FRemoteObjectData ArchetypeDelta;
+		UObject* Archetype = FindArchetype(ObjectToReset);
+		UClass* ObjectToResetClass = ObjectToReset->GetClass();
+		for (TFieldIterator<FProperty> It(ObjectToReset->GetClass()); It; ++It)
 		{
-			FRemoteObjectId RequestedObjectId(ObjectToReset);
-			FArchetypeDeltaWriter Ar(ObjectToReset, ArchetypeDelta);
-
-			// Even though we pass the Object to reset to SerializeObjectDataInternal, the FArchetypeDeltaWriter will actually serialize the differences between the archetypes' data and their respective instances
-			// This will produce a delta between the archetypes and their instances which will then be used to restore the instances' state to the archetypes' default state
-			TSet<UObject*> SerializedObjects;
-			SerializeObjectDataInternal(Ar, ObjectToReset, RequestedObjectId, SerializedObjects, ERemoteObjectSerializationFlags::Resetting | ERemoteObjectSerializationFlags::SkipCanonicalRootSearch);
-		}
-
-		{
-			// Deserialize archetype data on top of the object to reset to restore its state to the archetype values
-			TArray<UObject*> DeserializedObjects;
-			TArray<FRemoteObjectId> DeserializedIds;
-			// When deserializing archetype delta we want to:
-			// Preserve any references to remote objects that have not been migrated yet (this is because we can't generate archetype delta for them because they don't exist on this server and we don't have their data)
-			// Additionally we don't want to recursively re-enter this function so let the deserialization process know we're already resetting migrated object(s)
-			ERemoteObjectSerializationFlags DeserializationFlags = ERemoteObjectSerializationFlags::PreserveRemoteReferences | ERemoteObjectSerializationFlags::UseExistingObjects | ERemoteObjectSerializationFlags::Resetting;
-			FArchiveRemoteObjectReader Ar(ArchetypeDelta, /*MigrationContext*/ nullptr, DeserializationFlags, TEXT("RemoteArchetypeDeltaReader"));
-			DeserializeObjectDataInternal(Ar, ArchetypeDelta, /*MigrationContext*/ nullptr, DeserializedIds, DeserializedObjects, DeserializationFlags);
-			check(DeserializedObjects.Num() == 1 && DeserializedObjects[0] == ObjectToReset);
+			FProperty* Property = *It;
+			if (!Property->HasAnyPropertyFlags(CPF_Deprecated | CPF_SkipSerialization))
+			{
+				Property->CopyCompleteValue_InContainer(ObjectToReset, Archetype);
+			}
 		}
 	}
 }
