@@ -21,7 +21,7 @@ class UMediaStreamLocalPlayer : public UObject, public IMediaStreamPlayer
 	GENERATED_BODY()
 
 public:
-	UMediaStreamLocalPlayer() = default;
+	UMediaStreamLocalPlayer();
 	virtual ~UMediaStreamLocalPlayer() override;
 
 	UFUNCTION(BlueprintCallable, DisplayName = "Set Requested Seek Time", Category = "Media Stream|Player")
@@ -81,6 +81,7 @@ public:
 	virtual bool Next() override;
 	virtual bool Close() override;
 	virtual void Deinitialize() override;
+	virtual TSharedPtr<FMediaTextureSampleQueue> GetTextureSampleQueue() const override;
 	//~ End IMediaStreamPlayer
 
 	//~ Begin UObject
@@ -148,6 +149,16 @@ protected:
 	 * Holds our clock sink if available. 
 	 */
 	TSharedPtr<FMediaStreamLocalPlayerClockSink> ClockSink;
+
+	/**
+	 * Texture Sample Queue used for this player provided to the player as a video sink.
+	 * 
+	 * Players need a video sink to initialize properly. We need to provide the sample queue
+	 * as a video sink before opening the source. The media texture itself is only assigned if
+	 * the media source actually opens, at which point we also assign the sample queue to the 
+	 * media texture.
+	 */
+	TSharedPtr<FMediaTextureSampleQueue> TextureSampleQueue;
 	
 	/**
 	 * Initializes all of the components of the Media Stream.

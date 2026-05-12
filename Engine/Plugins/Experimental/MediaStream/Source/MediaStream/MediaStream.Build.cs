@@ -13,7 +13,8 @@ public class MediaStream : ModuleRules
 			{
 				"Core",
 				"Engine",
-				"MediaAssets"
+				"MediaAssets",
+				"MediaUtils"
 			}
 		);
 
@@ -23,7 +24,6 @@ public class MediaStream : ModuleRules
 				"CoreUObject",
 				"LevelSequence",
 				"MediaCompositing",
-				"MediaUtils",
 				"MovieScene"
 			}
 		);

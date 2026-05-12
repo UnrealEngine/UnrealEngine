@@ -86,6 +86,10 @@ private:
 	TWeakObjectPtr<UMediaStreamLocalPlayer> PlayerWeak;
 };
 
+UMediaStreamLocalPlayer::UMediaStreamLocalPlayer()
+	: TextureSampleQueue(MakeShared<FMediaTextureSampleQueue>())
+{
+}
 
 UMediaStreamLocalPlayer::~UMediaStreamLocalPlayer()
 {
@@ -122,6 +126,11 @@ void UMediaStreamLocalPlayer::Deinitialize()
 {
 	DeinitPlayer();
 	DeinitTexture();
+}
+
+TSharedPtr<FMediaTextureSampleQueue> UMediaStreamLocalPlayer::GetTextureSampleQueue() const
+{
+	return TextureSampleQueue;
 }
 
 #if WITH_EDITOR
@@ -601,8 +610,7 @@ void UMediaStreamLocalPlayer::DeinitTexture()
 	if (IsValid(MediaTexture))
 	{
 		const bool bIsPlayerValid = IsValid(Player);
-
-		MediaTexture->SetMediaPlayer(bIsPlayerValid ? Player : nullptr);
+		MediaTexture->SetMediaPlayer(bIsPlayerValid ? Player : nullptr, TextureSampleQueue);
 
 #if WITH_EDITOR
 		MediaTexture->SetDefaultMediaPlayer(bIsPlayerValid ? Player : nullptr);
@@ -669,7 +677,7 @@ void UMediaStreamLocalPlayer::OnMediaOpened(FString InOpenedUrl)
 	// This ensures it doesn't get overriden by another player.
 	if (IsValid(Player) && IsValid(MediaTexture))
 	{
-		MediaTexture->SetMediaPlayer(Player);
+		MediaTexture->SetMediaPlayer(Player, TextureSampleQueue);
 	}
 
 	ApplyPlayerConfig();

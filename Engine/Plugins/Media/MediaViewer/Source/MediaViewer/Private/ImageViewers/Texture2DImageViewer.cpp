@@ -219,6 +219,12 @@ FTexture2DImageViewer::FTexture2DImageViewer(TNotNull<UTexture2D*> InTexture)
 {
 }
 
+FTexture2DImageViewer::FTexture2DImageViewer(TNotNull<UTexture2D*> InTexture, const FText& InDisplayName)
+	: FTexture2DImageViewer(InTexture)
+{
+	ImageInfo.DisplayName = InDisplayName;
+}
+
 FTexture2DImageViewer::FTexture2DImageViewer(const FGuid& InId, TNotNull<UTexture2D*> InTexture)
 	: FMediaImageViewer({
 		InId,

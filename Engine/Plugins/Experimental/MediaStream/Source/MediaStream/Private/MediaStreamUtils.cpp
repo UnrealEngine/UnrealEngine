@@ -45,7 +45,7 @@ namespace UE::MediaStream::Utils
 			{
 				if (UMediaTexture* MediaTexture = MediaStreamPlayer->GetMediaTexture())
 				{
-					MediaTexture->SetMediaPlayer(InMediaPlayer);
+					MediaTexture->SetMediaPlayer(InMediaPlayer, MediaStreamPlayer->GetTextureSampleQueue());
 				}
 			}
 		}
