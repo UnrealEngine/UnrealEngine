@@ -1,33 +1,57 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // =============================================================================
-// PCG Property Helpers - ExtractAttributeSet Tests
+// PCG Property Helpers Tests
 //
-// Tests for PCGPropertyHelpers::ExtractAttributeSetToContainers and
-// PCGPropertyHelpers::ExtractAttributeSetAsArrayOfStructs(UScriptStruct).
-// Both APIs delegate to the same core routine, so we exercise that routine via
-// FInstancedPropertyBag (its underlying UPropertyBag acts as the target struct),
-// which removes the need for hardcoded USTRUCT types.
+// Covers both directions of attribute-set extraction:
 //
-// Test summary:
-//  - BasicExtraction:          Single float attribute extracted into one bag instance.
-//  - MultiType:                Float / int32 / FString / FVector attributes extracted together.
-//  - MultipleEntries:          N entries produce N containers with correct per-entry values.
-//  - EmptyParamData:           Attribute set with no entries yields an empty TArray result.
-//  - MismatchedContainerCount: Container count that doesn't match entry count returns false.
-//  - EmptyContainers:          Zero containers on a non-empty param data returns false.
-//  - NameMapping:              OptionalNameMapping rewrites the attribute name lookup.
-//  - MissingRequired:          Non-defaultable missing attribute returns false and logs an error.
-//  - MissingDefaultable:       Defaultable missing attribute is skipped silently.
-//  - TypeCast:                 Float attribute → Double property via AllowBroadcastAndConstructible.
-//  - InstancedStructOverload:  ExtractAttributeSetAsArrayOfStructs(UScriptStruct*) returns TArray<FInstancedStruct>.
-//  - NestedStructsNameClash:   Two members of the same nested struct type are disambiguated via full path "StructA/Value" vs "StructB/Value".
+//  1. ExtractAttributeSet* (param data -> containers):
+//     PCGPropertyHelpers::ExtractAttributeSetToContainers and
+//     PCGPropertyHelpers::ExtractAttributeSetAsArrayOfStructs(UScriptStruct).
+//     Both APIs delegate to the same core routine, so we exercise that routine
+//     via FInstancedPropertyBag (its underlying UPropertyBag acts as the target
+//     struct), which removes the need for hardcoded USTRUCT types.
+//
+//  2. ExtractPropertyAsAttributeSet (containers -> param data):
+//     The forward direction. Exercises the EPCGStructExtractorBehavior /
+//     EPCGObjectExtractorBehavior / EPCGContainerExtractorBehavior enums and
+//     the bDiscardLeafStructProperty leaf path. Uses USTRUCT/UCLASS fixtures
+//     declared in PCGPropertyHelpersTestsTypes.h.
+//
+// Test summary - ExtractAttributeSet (param data -> containers):
+//  - BasicExtraction:           Single float attribute extracted into one bag instance.
+//  - MultiType:                 Float / int32 / FString / FVector attributes extracted together.
+//  - MultipleEntries:           N entries produce N containers with correct per-entry values.
+//  - EmptyParamData:            Attribute set with no entries yields an empty TArray result.
+//  - MismatchedContainerCount:  Container count that doesn't match entry count returns false.
+//  - EmptyContainers:           Zero containers on a non-empty param data returns false.
+//  - NameMapping:               OptionalNameMapping rewrites the attribute name lookup.
+//  - MissingRequired:           Non-defaultable missing attribute returns false and logs an error.
+//  - MissingDefaultable:        Defaultable missing attribute is skipped silently.
+//  - TypeCast:                  Float attribute -> Double property via AllowBroadcastAndConstructible.
+//  - InstancedStructOverload:   ExtractAttributeSetAsArrayOfStructs(UScriptStruct*) returns TArray<FInstancedStruct>.
+//  - NestedStructsNameClash:    Two members of the same nested struct type are disambiguated via full path "StructA/Value" vs "StructB/Value".
+//  - ValueAndStructNameClash:   Top-level attribute and nested-struct member that share a name resolve via full path or a top-level-only selector.
+//
+// Test summary - ExtractPropertyAsAttributeSet (containers -> param data):
+//  - Struct_Legacy_Root_FlattensSupportedMembers:    Default + NAME_None drops unsupported leaf structs and arrays.
+//  - Struct_Legacy_Named_SupportedKeptAsSingle:      Default on FVector keeps the struct as a single attribute.
+//  - Struct_Legacy_Named_UnsupportedFlattens:        Default on a custom struct flattens it into per-member attributes.
+//  - Struct_Extract_Named_FlattensFVector:           Extract on FVector forces flattening to X / Y / Z.
+//  - Struct_Extract_Root_KeepsLeafStructAttribute:   Extract + bDiscardLeafStructProperty=false keeps unsupported nested structs as Struct attributes.
+//  - Struct_NoExtract_Named_KeptAsSingle:            NoExtract on a custom struct keeps it as a single attribute via the new generic accessors.
+//  - Container_Legacy_Named_TopArrayFlattens:        Default ContainerExtractorBehavior unwraps a top-level TArray to one entry per element.
+//  - Container_NoFlatten_Named_KeptAsArray:          NoFlatten keeps the TArray as a single attribute, one entry.
+//  - Container_FlattenAll_Root_NestedArrayMember:    FlattenAll exposes array members of the outer struct (regression vs Legacy where they are dropped).
+//  - Object_Extract_Root_FlattensClassMembers:       Extract on a UClass container flattens the class's UPROPERTYs.
 // =============================================================================
 
 #include "PCGTestsCommon.h"
+#include "PCGPropertyHelpersTestsTypes.h"
 
 #include "PCGParamData.h"
 #include "Helpers/PCGPropertyHelpers.h"
+#include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 
@@ -671,4 +695,337 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		REQUIRE(*StructValue == 0.0f);
 		REQUIRE(*Value == ValueExpected);
 	}
+}
+
+// ---- ExtractPropertyAsAttributeSet (containers -> param data) -----------------
+
+// Default StructExtractorBehavior (Legacy) on a NAME_None selector enumerates
+// outer struct members. Supported leaves (float, FVector, FObjectProperty soft path)
+// are emitted; unsupported leaf structs and arrays are silently dropped because
+// Config.bDiscardLeafStructProperty is true and Config.bExtractArrays is false.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractPropertyAsAttributeSet::Struct_Legacy_Root_FlattensSupportedMembers", "[PCG][PropertyHelpers]")
+{
+	FPCGPropertyHelpersTestsOuterStruct Container;
+	Container.ScalarFloat = 1.5f;
+	Container.VectorValue = FVector(1.0, 2.0, 3.0);
+	Container.InnerStruct.InnerFloat = 10.0f;
+	Container.IntArray = { 100, 200, 300 };
+
+	PCGPropertyHelpers::FExtractorParameters Params(
+		&Container,
+		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
+		FPCGAttributePropertySelector{},
+		/*OutputAttributeName=*/NAME_None,
+		/*bShouldExtract=*/false,
+		/*bPropertyNeedsToBeVisible=*/false);
+
+	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
+	REQUIRE(ParamData != nullptr);
+	REQUIRE(ParamData->Metadata != nullptr);
+
+	const UPCGMetadata* Metadata = ParamData->ConstMetadata();
+
+	// Supported leaves are emitted.
+	CHECK(Metadata->HasAttribute(TEXT("ScalarFloat")));
+	CHECK(Metadata->HasAttribute(TEXT("VectorValue")));
+	CHECK(Metadata->HasAttribute(TEXT("ObjectMember")));
+
+	// Unsupported leaf structs are dropped.
+	CHECK(!Metadata->HasAttribute(TEXT("InnerStruct")));
+	CHECK(!Metadata->HasAttribute(TEXT("InnerWithArray")));
+
+	// Top-level arrays are dropped (Config.bExtractArrays is false in Legacy).
+	CHECK(!Metadata->HasAttribute(TEXT("IntArray")));
+
+	// Spot-check ScalarFloat round-trip. The extraction path stores float UPROPERTYs
+	// as Double attributes, so read as double via the base templated GetValueFromItemKey.
+	const FPCGMetadataAttributeBase* ScalarFloatBase = Metadata->GetConstAttribute(TEXT("ScalarFloat"));
+	REQUIRE(ScalarFloatBase != nullptr);
+	CHECK(ScalarFloatBase->GetValueFromItemKey<double>(PCGFirstEntryKey) == 1.5);
+}
+
+// Legacy on a struct that the legacy accessors already support (FVector) keeps the
+// struct as a single attribute named after OutputAttributeName. This is the
+// pre-CL default behavior and must not regress.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractPropertyAsAttributeSet::Struct_Legacy_Named_SupportedKeptAsSingle", "[PCG][PropertyHelpers]")
+{
+	FPCGPropertyHelpersTestsOuterStruct Container;
+	Container.VectorValue = FVector(1.0, 2.0, 3.0);
+
+	FPCGAttributePropertySelector Selector;
+	Selector.SetAttributeName(TEXT("VectorValue"));
+
+	static const FName OutAttrName = TEXT("Out");
+	PCGPropertyHelpers::FExtractorParameters Params(
+		&Container,
+		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
+		Selector,
+		OutAttrName,
+		/*bShouldExtract=*/false,
+		/*bPropertyNeedsToBeVisible=*/false);
+
+	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
+	REQUIRE(ParamData != nullptr);
+
+	const FPCGMetadataAttributeBase* AttrBase = ParamData->ConstMetadata()->GetConstAttribute(OutAttrName);
+	REQUIRE(AttrBase != nullptr);
+
+	// Single FVector attribute, one entry.
+	REQUIRE(ParamData->Metadata->GetItemCountForChild() == 1);
+	CHECK(AttrBase->GetValueFromItemKey<FVector>(PCGFirstEntryKey) == FVector(1.0, 2.0, 3.0));
+}
+
+// Legacy on a custom struct that the legacy accessors do NOT support flattens it
+// into per-member attributes. This is the legacy "force-extract unsupported"
+// fallback that the new code preserves.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractPropertyAsAttributeSet::Struct_Legacy_Named_UnsupportedFlattens", "[PCG][PropertyHelpers]")
+{
+	FPCGPropertyHelpersTestsOuterStruct Container;
+	Container.InnerStruct.InnerFloat = 7.5f;
+	Container.InnerStruct.InnerInt = 42;
+
+	FPCGAttributePropertySelector Selector;
+	Selector.SetAttributeName(TEXT("InnerStruct"));
+
+	PCGPropertyHelpers::FExtractorParameters Params(
+		&Container,
+		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
+		Selector,
+		/*OutputAttributeName=*/NAME_None,
+		/*bShouldExtract=*/false,
+		/*bPropertyNeedsToBeVisible=*/false);
+
+	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
+	REQUIRE(ParamData != nullptr);
+
+	const UPCGMetadata* Metadata = ParamData->ConstMetadata();
+	const FPCGMetadataAttributeBase* InnerFloatBase = Metadata->GetConstAttribute(TEXT("InnerFloat"));
+	const FPCGMetadataAttributeBase* InnerIntBase = Metadata->GetConstAttribute(TEXT("InnerInt"));
+	REQUIRE(InnerFloatBase != nullptr);
+	REQUIRE(InnerIntBase != nullptr);
+
+	// InnerFloat (source UPROPERTY is float) is stored as a Double attribute.
+	CHECK(InnerFloatBase->GetValueFromItemKey<double>(PCGFirstEntryKey) == 7.5);
+	CHECK(InnerIntBase->GetValueFromItemKey<int32>(PCGFirstEntryKey) == 42);
+}
+
+// Extract on a struct that legacy accessors normally treat as a single attribute
+// (FVector) forces the new code to recurse into its members and emit X / Y / Z.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractPropertyAsAttributeSet::Struct_Extract_Named_FlattensFVector", "[PCG][PropertyHelpers]")
+{
+	FPCGPropertyHelpersTestsOuterStruct Container;
+	Container.VectorValue = FVector(1.0, 2.0, 3.0);
+
+	FPCGAttributePropertySelector Selector;
+	Selector.SetAttributeName(TEXT("VectorValue"));
+
+	PCGPropertyHelpers::FExtractorParameters Params(
+		&Container,
+		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
+		Selector,
+		/*OutputAttributeName=*/NAME_None,
+		/*bShouldExtract=*/false,
+		/*bPropertyNeedsToBeVisible=*/false);
+	Params.StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
+
+	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
+	REQUIRE(ParamData != nullptr);
+
+	const UPCGMetadata* Metadata = ParamData->ConstMetadata();
+	REQUIRE(Metadata->HasAttribute(TEXT("X")));
+	REQUIRE(Metadata->HasAttribute(TEXT("Y")));
+	REQUIRE(Metadata->HasAttribute(TEXT("Z")));
+
+	// The whole-vector attribute should NOT be present — we recursed past it.
+	CHECK(!Metadata->HasAttribute(TEXT("VectorValue")));
+
+	const FPCGMetadataAttributeBase* XBase = Metadata->GetConstAttribute(TEXT("X"));
+	REQUIRE(XBase != nullptr);
+	CHECK(XBase->GetValueFromItemKey<double>(PCGFirstEntryKey) == 1.0);
+}
+
+// Extract + NAME_None at root: bDiscardLeafStructProperty=false keeps unsupported
+// nested structs as Struct-typed attributes via the new generic accessors. This is
+// the new behavior that does NOT exist in Legacy.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractPropertyAsAttributeSet::Struct_Extract_Root_KeepsLeafStructAttribute", "[PCG][PropertyHelpers]")
+{
+	FPCGPropertyHelpersTestsOuterStruct Container;
+	Container.ScalarFloat = 1.5f;
+
+	PCGPropertyHelpers::FExtractorParameters Params(
+		&Container,
+		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
+		FPCGAttributePropertySelector{},
+		/*OutputAttributeName=*/NAME_None,
+		/*bShouldExtract=*/false,
+		/*bPropertyNeedsToBeVisible=*/false);
+	Params.StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
+
+	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
+	REQUIRE(ParamData != nullptr);
+
+	const UPCGMetadata* Metadata = ParamData->ConstMetadata();
+
+	// Supported leaves still emitted.
+	CHECK(Metadata->HasAttribute(TEXT("ScalarFloat")));
+	CHECK(Metadata->HasAttribute(TEXT("VectorValue")));
+
+	// Unsupported leaf structs survive as Struct attributes (vs Legacy where they would be dropped).
+	CHECK(Metadata->HasAttribute(TEXT("InnerStruct")));
+	CHECK(Metadata->HasAttribute(TEXT("InnerWithArray")));
+}
+
+// NoExtract on a struct property keeps it as a single attribute, even if the
+// legacy accessors don't support it — the new generic accessors handle it.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractPropertyAsAttributeSet::Struct_NoExtract_Named_KeptAsSingle", "[PCG][PropertyHelpers]")
+{
+	FPCGPropertyHelpersTestsOuterStruct Container;
+	Container.InnerStruct.InnerFloat = 7.5f;
+	Container.InnerStruct.InnerInt = 13;
+
+	FPCGAttributePropertySelector Selector;
+	Selector.SetAttributeName(TEXT("InnerStruct"));
+
+	static const FName OutAttrName = TEXT("Out");
+	PCGPropertyHelpers::FExtractorParameters Params(
+		&Container,
+		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
+		Selector,
+		OutAttrName,
+		/*bShouldExtract=*/false,
+		/*bPropertyNeedsToBeVisible=*/false);
+	Params.StructExtractorBehavior = EPCGStructExtractorBehavior::NoExtract;
+
+	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
+	REQUIRE(ParamData != nullptr);
+
+	const UPCGMetadata* Metadata = ParamData->ConstMetadata();
+
+	// One single attribute carrying the struct as-is, no flattening.
+	CHECK(Metadata->HasAttribute(OutAttrName));
+	CHECK(!Metadata->HasAttribute(TEXT("InnerFloat")));
+	CHECK(!Metadata->HasAttribute(TEXT("InnerInt")));
+}
+
+// Legacy ContainerExtractorBehavior unwraps a top-level TArray selector to one
+// entry per array element. Pre-CL behavior — must not regress.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractPropertyAsAttributeSet::Container_Legacy_Named_TopArrayFlattens", "[PCG][PropertyHelpers]")
+{
+	FPCGPropertyHelpersTestsOuterStruct Container;
+	Container.IntArray = { 100, 200, 300 };
+
+	FPCGAttributePropertySelector Selector;
+	Selector.SetAttributeName(TEXT("IntArray"));
+
+	static const FName OutAttrName = TEXT("Out");
+	PCGPropertyHelpers::FExtractorParameters Params(
+		&Container,
+		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
+		Selector,
+		OutAttrName,
+		/*bShouldExtract=*/false,
+		/*bPropertyNeedsToBeVisible=*/false);
+
+	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
+	REQUIRE(ParamData != nullptr);
+
+	const FPCGMetadataAttributeBase* AttrBase = ParamData->ConstMetadata()->GetConstAttribute(OutAttrName);
+	REQUIRE(AttrBase != nullptr);
+
+	// One entry per array element.
+	REQUIRE(ParamData->Metadata->GetItemCountForChild() == 3);
+
+	CHECK(AttrBase->GetValueFromItemKey<int32>(PCGFirstEntryKey + 0) == 100);
+	CHECK(AttrBase->GetValueFromItemKey<int32>(PCGFirstEntryKey + 1) == 200);
+	CHECK(AttrBase->GetValueFromItemKey<int32>(PCGFirstEntryKey + 2) == 300);
+}
+
+// NoFlatten keeps the TArray as a single TArray-typed attribute with one entry,
+// rather than fanning the elements out into separate entries.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractPropertyAsAttributeSet::Container_NoFlatten_Named_KeptAsArray", "[PCG][PropertyHelpers]")
+{
+	FPCGPropertyHelpersTestsOuterStruct Container;
+	Container.IntArray = { 100, 200, 300 };
+
+	FPCGAttributePropertySelector Selector;
+	Selector.SetAttributeName(TEXT("IntArray"));
+
+	static const FName OutAttrName = TEXT("Out");
+	PCGPropertyHelpers::FExtractorParameters Params(
+		&Container,
+		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
+		Selector,
+		OutAttrName,
+		/*bShouldExtract=*/false,
+		/*bPropertyNeedsToBeVisible=*/false);
+	Params.ContainerExtractorBehavior = EPCGContainerExtractorBehavior::NoFlattenLast;
+
+	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
+	REQUIRE(ParamData != nullptr);
+
+	const FPCGMetadataAttributeBase* AttrBase = ParamData->ConstMetadata()->GetConstAttribute(OutAttrName);
+	REQUIRE(AttrBase != nullptr);
+
+	// Single entry — the whole array.
+	CHECK(ParamData->Metadata->GetItemCountForChild() == 1);
+}
+
+// FlattenLast exposes array members of the outer struct (Config.bExtractArrays=true)
+// during root extraction, where Legacy would silently drop them, but it is not flatten
+// because it is an extraction.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractPropertyAsAttributeSet::Container_FlattenAll_Root_NestedArrayMember", "[PCG][PropertyHelpers]")
+{
+	FPCGPropertyHelpersTestsOuterStruct Container;
+	Container.IntArray = { 1, 2, 3 };
+
+	PCGPropertyHelpers::FExtractorParameters Params(
+		&Container,
+		FPCGPropertyHelpersTestsOuterStruct::StaticStruct(),
+		FPCGAttributePropertySelector{},
+		/*OutputAttributeName=*/NAME_None,
+		/*bShouldExtract=*/false,
+		/*bPropertyNeedsToBeVisible=*/false);
+	Params.StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
+	Params.ContainerExtractorBehavior = EPCGContainerExtractorBehavior::FlattenLast;
+
+	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
+	REQUIRE(ParamData != nullptr);
+	
+	REQUIRE(ParamData->Metadata->GetItemCountForChild() == 1);
+
+	// IntArray member appears (it is dropped under Legacy).
+	CHECK(ParamData->ConstMetadata()->HasAttribute(TEXT("IntArray")));
+}
+
+// Extract on a UClass container at NAME_None flattens the class's UPROPERTYs
+// directly. ExtractRoot drives bShouldExtract; the UClass acts as Parameters.Class.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractPropertyAsAttributeSet::Object_Extract_Root_FlattensClassMembers", "[PCG][PropertyHelpers]")
+{
+	UPCGPropertyHelpersTestsObject* TestObject = NewObject<UPCGPropertyHelpersTestsObject>();
+	REQUIRE(TestObject != nullptr);
+	TestObject->ObjectFloat = 9.5f;
+	TestObject->ObjectInt = 7;
+	TestObject->ObjectString = TEXT("hello");
+
+	PCGPropertyHelpers::FExtractorParameters Params(
+		TestObject,
+		UPCGPropertyHelpersTestsObject::StaticClass(),
+		FPCGAttributePropertySelector{},
+		/*OutputAttributeName=*/NAME_None,
+		/*bShouldExtract=*/false,
+		/*bPropertyNeedsToBeVisible=*/false);
+	Params.ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
+
+	UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params, &Context);
+	REQUIRE(ParamData != nullptr);
+
+	const UPCGMetadata* Metadata = ParamData->ConstMetadata();
+	REQUIRE(Metadata->HasAttribute(TEXT("ObjectFloat")));
+	REQUIRE(Metadata->HasAttribute(TEXT("ObjectInt")));
+	REQUIRE(Metadata->HasAttribute(TEXT("ObjectString")));
+
+	// ObjectFloat (source UPROPERTY is float) is stored as a Double attribute.
+	const FPCGMetadataAttributeBase* ObjectFloatBase = Metadata->GetConstAttribute(TEXT("ObjectFloat"));
+	REQUIRE(ObjectFloatBase != nullptr);
+	CHECK(ObjectFloatBase->GetValueFromItemKey<double>(PCGFirstEntryKey) == 9.5);
 }

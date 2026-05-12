@@ -292,14 +292,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						Property = ArrayProperty->Inner;
 					}
 				}
-
-				// Always extract instanced objects, but be careful with infinite recursion (class having an instanced property on itself)
-				if (Property->IsA<FObjectProperty>() && !InAlreadySeenProperties.Contains(OriginalProperty) && (InConfig.bExtractObjects || Property->HasAllPropertyFlags(CPF_InstancedReference)))
+				
+				// Generic Attribute update: The old flow to extract property was:
+				// * if it is an object, and we extract objects or instance -> RecursiveExtraction. If we can't we stop there.
+				// * else if the property is supported by the accessors -> Make a param
+				// * else if the property is a struct property -> RecursiveExtraction. If we can't we stop there.
+				//
+				// To support the new flow, we'll add to the second condition, that if we are at the end of the recursion, and we 
+				// don't want to discard the leaf struct property, we create a param for this struct.
+				const bool bCanRecurse = InConfig.MaxStructDepth != 0 && (!ContainerProperty || InConfig.MaxContainersNum != 0);
+				const bool bIsPropertySupportedByOldAccessors = PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(Property);
+				const bool bIsPropertySupportedByNewAccessors = PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(Property, /*bUseGenericAccessors=*/true);
+				const bool bShouldExtractObject = Property->IsA<FObjectProperty>() && !InAlreadySeenProperties.Contains(OriginalProperty) && (InConfig.bExtractObjects || Property->HasAllPropertyFlags(CPF_InstancedReference));
+				
+				if (bShouldExtractObject)
 				{
 					RecursiveExtraction(CastFieldChecked<FObjectProperty>(Property)->PropertyClass, ContainerProperty);
 				}
-				// Validate that the property can be overriden by params
-				else if (PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(Property))
+				else if (bIsPropertySupportedByOldAccessors || (!bCanRecurse && bIsPropertySupportedByNewAccessors && !InConfig.bDiscardLeafStructProperty))
 				{
 					FName Label = NAME_None;
 					bool bHasNameClash = false;
@@ -335,7 +345,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					Param.UnderlyingType = PCGAttributeAccessorHelpers::GetMetadataTypeForProperty(Property);
 #endif // WITH_EDITOR
 				}
-				else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+				else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property); StructProperty && bCanRecurse)
 				{
 					RecursiveExtraction(StructProperty->Struct, ContainerProperty);
 				}

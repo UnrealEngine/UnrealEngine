@@ -53,29 +53,47 @@ namespace PCGPropertyHelpers
 			}
 		}
 	}
+	
+	struct FExtractPropertyChainParams
+	{
+		// Struct/Class for the current container
+		const UStruct* CurrentClass = nullptr;
+		
+		// Property name to look for in the container class.
+		FName CurrentName = NAME_None;
+		
+		// List of property names to continue extracting at a deeper level.
+		TArrayView<const FString> NextNames;
+		
+		// Discard properties that are not visibile in Blueprint
+		bool bNeedsToBeVisible = false;
+		
+		// Raw addresses for the containers. Will be written to at each recursive call.
+		TArray<const void*>* OutContainers = nullptr;
+		
+		// Optional context used for logging.
+		FPCGContext* OptionalContext = nullptr;
+		
+		// If we should log or not.
+		bool bQuiet = false;
+	};
+	
 
 	/**
 	* Recursive function to go down the property chain to find the property and its container addresses.
-	* @param CurrentClass            Struct/Class for the current container
-	* @param CurrentName             Property name to look for in the container class.
-	* @param NextNames               List of property names to continue extracting at a deeper level.
-	* @param bNeedsToBeVisible       Discard properties that are not visibile in Blueprint
-	* @param OutContainers           Raw addresses for the containers. Will be written to at each recursive call.
-	* @param OptionalContext         Optional context used for logging.
-	* @param OptionalObjectTraversed Optional set to store all object that we traversed, to be able to react to those objects changes.
-	* @returns                 The last property of the chain (and its container address is in OutContainer)
+	* @returns The last property of the chain (and its container address is in OutContainer)
 	*/
-	const FProperty* ExtractPropertyChain(const UStruct* CurrentClass, const FName CurrentName, TArrayView<const FString> NextNames, const bool bNeedsToBeVisible, TArray<const void*>& OutContainers, FPCGContext* OptionalContext, TSet<FSoftObjectPath>* OptionalObjectTraversed, bool bQuiet)
+	const FProperty* ExtractPropertyChain(FExtractPropertyChainParams& Params)
 	{
-		check(CurrentClass);
+		check(Params.CurrentClass && Params.OutContainers);
 
-		const FProperty* Property = PCGPropertyHelpers::FindPropertyByName(CurrentClass, CurrentName);
+		const FProperty* Property = PCGPropertyHelpers::FindPropertyByName(Params.CurrentClass, Params.CurrentName);
 
 		if (!Property)
 		{
-			if (!bQuiet)
+			if (!Params.bQuiet)
 			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PropertyDoesNotExist", "Property '{0}' does not exist in {1}."), FText::FromName(CurrentName), FText::FromName(CurrentClass->GetFName())), OptionalContext);
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PropertyDoesNotExist", "Property '{0}' does not exist in {1}."), FText::FromName(Params.CurrentName), FText::FromName(Params.CurrentClass->GetFName())), Params.OptionalContext);
 			}
 
 			return nullptr;
@@ -83,16 +101,16 @@ namespace PCGPropertyHelpers
 
 		// Make sure the property is visible, if requested
 		bool bVisible = true;
-		if (bNeedsToBeVisible)
+		if (Params.bNeedsToBeVisible)
 		{
-			if (CurrentClass->IsA<UVerseClass>())
+			if (Params.CurrentClass->IsA<UVerseClass>())
 			{
 				if (!Property->HasAnyPropertyFlags(VerseIncludePropertyFlags))
 				{
 					bVisible = false;
 				}
 			}
-			else if (Property->HasAnyPropertyFlags(ExcludePropertyFlags) || !Property->HasAnyPropertyFlags(IncludePropertyFlags))
+			else if (!Property->HasAnyPropertyFlags(IncludePropertyFlags))
 			{
 				bVisible = false;
 			}
@@ -100,15 +118,15 @@ namespace PCGPropertyHelpers
 
 		if (!bVisible)
 		{
-			if (!bQuiet)
+			if (!Params.bQuiet)
 			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PropertyExistsButNotVisible", "Property '{0}' does exist in {1}, but is not visible."), FText::FromName(CurrentName), FText::FromName(CurrentClass->GetFName())), OptionalContext);
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PropertyExistsButNotVisible", "Property '{0}' does exist in {1}, but is not visible."), FText::FromName(Params.CurrentName), FText::FromName(Params.CurrentClass->GetFName())), Params.OptionalContext);
 			}
 
 			return nullptr;
 		}
 
-		auto ExtractContainers = [&OutContainers](UStruct*& NextClass, const auto* ContainerProperty, const FProperty* InnerProperty) -> bool
+		auto ExtractContainers = [&OutContainers = *Params.OutContainers](UStruct*& NextClass, const auto* ContainerProperty, const FProperty* InnerProperty) -> bool
 		{
 			bool bPropertyNotExtractable = false;
 			const FObjectProperty* InnerObjectProperty = nullptr;
@@ -147,7 +165,7 @@ namespace PCGPropertyHelpers
 			return bPropertyNotExtractable;
 		};
 
-		if (!NextNames.IsEmpty())
+		if (!Params.NextNames.IsEmpty())
 		{
 			UStruct* NextClass = nullptr;
 			bool bPropertyNotExtractable = false;
@@ -155,7 +173,7 @@ namespace PCGPropertyHelpers
 			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 			{
 				NextClass = StructProperty->Struct;
-				for (const void*& OutContainer : OutContainers)
+				for (const void*& OutContainer : *Params.OutContainers)
 				{
 					OutContainer = OutContainer ? StructProperty->ContainerPtrToValuePtr<void>(OutContainer) : nullptr;
 				}
@@ -163,7 +181,7 @@ namespace PCGPropertyHelpers
 			else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
 			{
 				NextClass = ObjectProperty->PropertyClass;
-				for (const void*& OutContainer : OutContainers)
+				for (const void*& OutContainer : *Params.OutContainers)
 				{
 					OutContainer = OutContainer ? ObjectProperty->GetObjectPropertyValue_InContainer(OutContainer) : nullptr;
 				}
@@ -183,15 +201,20 @@ namespace PCGPropertyHelpers
 			
 			if(bPropertyNotExtractable)
 			{
-				if (!bQuiet)
+				if (!Params.bQuiet)
 				{
-					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PropertyIsNotExtractable", "Property '{0}' does exist in {1}, but is not extractable."), FText::FromName(CurrentName), FText::FromName(CurrentClass->GetFName())), OptionalContext);
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PropertyIsNotExtractable", "Property '{0}' does exist in {1}, but is not extractable."), FText::FromName(Params.CurrentName), FText::FromName(Params.CurrentClass->GetFName())), Params.OptionalContext);
 				}
 
 				return nullptr;
 			}
+			
+			FExtractPropertyChainParams NextParams = Params;
+			NextParams.CurrentClass = NextClass;
+			NextParams.CurrentName = FName(Params.NextNames[0]);
+			NextParams.NextNames = Params.NextNames.RightChop(1);
 
-			return ExtractPropertyChain(NextClass, FName(NextNames[0]), NextNames.RightChop(1), bNeedsToBeVisible, OutContainers, OptionalContext, OptionalObjectTraversed, bQuiet);
+			return ExtractPropertyChain(NextParams);
 		}
 		else
 		{
@@ -199,6 +222,7 @@ namespace PCGPropertyHelpers
 		}
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FExtractorParameters::FExtractorParameters(const void* InContainer, const UStruct* InClass, const FPCGAttributePropertySelector& InPropertySelector, FName InOutputAttributeName, bool bInShouldExtract, bool bInPropertyNeedsToBeVisible)
 		: Container(InContainer), Class(InClass), OutputAttributeName(InOutputAttributeName), bShouldExtract(bInShouldExtract), bPropertyNeedsToBeVisible(bInPropertyNeedsToBeVisible)
 	{
@@ -220,6 +244,7 @@ namespace PCGPropertyHelpers
 			PropertySelectors.Add(FPCGAttributePropertySelector::CreateSelectorFromString(PropertySelectorStrings[StringIndex]));
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 EPCGMetadataTypes PCGPropertyHelpers::GetMetadataTypeFromProperty(const FProperty* InProperty)
@@ -362,17 +387,31 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 	TArray<PCGMetadataEntryKey> Entries;
 	bool bValidOperation = true;
 	bool bIgnoreOutputAttributeName = (PropertySelectors.Num() > 1);
+	
+	const bool bContainerIsObject = Cast<UClass>(Parameters.Class) != nullptr;
+	const bool bContainerIsStruct = Cast<UScriptStruct>(Parameters.Class) != nullptr;
 
 	for (const FPCGAttributePropertySelector& PropertySelector : PropertySelectors)
 	{
 		TArray<const void*> Containers = { Parameters.Container };
 		const FProperty* Property = nullptr;
 		const FName PropertyName = PropertySelector.GetName();
-		const bool ExtractRoot = (PropertyName == NAME_None);
+		const bool bExtractRoot = PropertyName == NAME_None;
 		// If Name is none, extract the container as-is, using Parameters.Class, otherwise, extract the chain.
-		if (!ExtractRoot)
+		if (!bExtractRoot)
 		{
-			Property = ExtractPropertyChain(Parameters.Class, PropertyName, PropertySelector.GetExtraNames(), Parameters.bPropertyNeedsToBeVisible, Containers, OptionalContext, OptionalObjectTraversed, bQuiet);
+			FExtractPropertyChainParams Params =
+			{
+				.CurrentClass = Parameters.Class,
+				.CurrentName = PropertyName,
+				.NextNames = PropertySelector.GetExtraNames(),
+				.bNeedsToBeVisible = Parameters.bPropertyNeedsToBeVisible,
+				.OutContainers = &Containers,
+				.OptionalContext = OptionalContext,
+				.bQuiet = bQuiet,
+			};
+
+			Property = ExtractPropertyChain(Params);
 			if (!Property)
 			{
 				return nullptr;
@@ -381,38 +420,54 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 
 		const FProperty* OriginalProperty = Property;
 
-		// If the property is an array/set, we will work on the underlying property, and extract each element as an entry in the param data
+		// If the property is an array/set, we will work on the underlying property, only if we are flattening, and extract each element as an entry in the param data
 		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
 		const FSetProperty* SetProperty = CastField<FSetProperty>(Property);
-		if (ArrayProperty)
+		const bool bShouldFlattenArrays = Parameters.ContainerExtractorBehavior != EPCGContainerExtractorBehavior::NoFlattenLast;
+		const bool bPropertyIsAContainer = ArrayProperty || SetProperty;
+		
+		if (ArrayProperty && bShouldFlattenArrays)
 		{
 			Property = ArrayProperty->Inner;
 		}
-		else if (SetProperty)
+		else if (SetProperty && bShouldFlattenArrays)
 		{
 			Property = SetProperty->ElementProp;
 		}
 
 		using ExtractablePropertyTuple = TTuple<FString /*PropertyName*/, const FProperty* /*PropertyToExtract*/, const FProperty* /*ContainerProperty*/>;
 		TArray<ExtractablePropertyTuple> ExtractableProperties;
-
-		// Force extraction if the property is not supported by accessors.
-		const bool bShouldExtract = Parameters.bShouldExtract || !PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(Property);
-
+		
 		// Keep track if the extracted property is an object or not
 		const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
+		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
 
-		// Special case where the property is a struct/object, that is not supported by our metadata, we will try to break it down to multiple attributes in the resulting param data, if asked.
-		if (ExtractRoot || ((Property->IsA<FStructProperty>() || Property->IsA<FObjectProperty>()) && bShouldExtract))
+		bool bShouldExtractObject = Parameters.ObjectExtractorBehavior == EPCGObjectExtractorBehavior::Extract && ((bContainerIsObject && !Property) || ObjectProperty);
+
+		bool bShouldExtractStruct = false;
+		if (Parameters.StructExtractorBehavior == EPCGStructExtractorBehavior::ExtractRootOnly)
+		{
+			// LEGACY: Force extraction if the property is not supported by accessors, or if the property name is none
+			bShouldExtractStruct = (bContainerIsStruct && !Property) || (StructProperty != nullptr && !PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(Property));
+		}
+		else if (Parameters.StructExtractorBehavior == EPCGStructExtractorBehavior::Extract)
+		{
+			bShouldExtractStruct = (bContainerIsStruct && !Property) || (StructProperty != nullptr);
+		}
+		
+		// If we have an array as the current property, we can't extract if we are not flattening the array.		
+		const bool bShouldExtract = (bShouldFlattenArrays || !bPropertyIsAContainer) && (bExtractRoot || bShouldExtractStruct || bShouldExtractObject);
+
+		if (bShouldExtract)
 		{
 			const UStruct* UnderlyingClass = nullptr;
 			const FProperty* ContainerProperty = nullptr;
 
-			if (ExtractRoot)
+			if (bExtractRoot)
 			{
 				UnderlyingClass = Parameters.Class;
 			}
-			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+			else if (StructProperty)
 			{
 				UnderlyingClass = StructProperty->Struct;
 				ContainerProperty = Property;
@@ -430,6 +485,8 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
 			Config.bUseSeed = true;
 			Config.bExcludeSuperProperties = true;
+			Config.bExtractArrays = Parameters.ContainerExtractorBehavior != EPCGContainerExtractorBehavior::FlattenLastAndDiscardNested;
+			Config.bDiscardLeafStructProperty = Parameters.StructExtractorBehavior == EPCGStructExtractorBehavior::ExtractRootOnly;
 			Config.MaxStructDepth = 0;
 			// Can only get exposed properties and visible if requested
 			if (Parameters.bPropertyNeedsToBeVisible)
@@ -485,12 +542,12 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 		// Before we need to compute all the addresses for each entry in our array/set (or just a single entry if there is no array/set)
 		TArray<const void*, TInlineAllocator<16>> ExpandedContainers;
 		TArrayView<const void*> ElementAddresses;
-		if (SetProperty)
+		if (SetProperty && bShouldFlattenArrays)
 		{
 			ExpandContainers(SetProperty, Containers, ExpandedContainers);
 			ElementAddresses = MakeArrayView(ExpandedContainers);
 		}
-		else if (ArrayProperty)
+		else if (ArrayProperty && bShouldFlattenArrays)
 		{
 			ExpandContainers(ArrayProperty, Containers, ExpandedContainers);
 			ElementAddresses = MakeArrayView(ExpandedContainers);
@@ -545,13 +602,24 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			}
 
 			TUniquePtr<const IPCGAttributeAccessor> PropertyAccessor;
-			if (ContainerProperty)
+			
+			auto CreateAccessor = [ContainerProperty, FinalProperty](bool bUseGenericAccessors)
 			{
-				PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyChainAccessor({ContainerProperty, FinalProperty});
-			}
-			else
+				if (ContainerProperty)
+				{
+					return PCGAttributeAccessorHelpers::CreatePropertyChainAccessor({ContainerProperty, FinalProperty}, bUseGenericAccessors);
+				}
+				else
+				{
+					return PCGAttributeAccessorHelpers::CreatePropertyAccessor(FinalProperty, bUseGenericAccessors);
+				}
+			};
+			
+			// First try with the old accessors
+			PropertyAccessor = CreateAccessor(/*bUseGenericAccessors=*/false);
+			if (!PropertyAccessor)
 			{
-				PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(FinalProperty);
+				PropertyAccessor = CreateAccessor(/*bUseGenericAccessors=*/true);
 			}
 
 			if (!PropertyAccessor)
@@ -566,9 +634,8 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			}
 
 			const FPCGAttributeAccessorKeysGenericPtrs PropertyAccessorKeys{ElementAddresses};
-
 			const FPCGAttributePropertySelector AttributeSelector = FPCGAttributePropertySelector::CreateAttributeSelector(AttributeName);
-
+			
 			PCGAttributeAccessorHelpers::FPCGCreateAccessorWithAttributeCreationParams AttributeCreationParams =
 			{
 				.InData = ParamData,
