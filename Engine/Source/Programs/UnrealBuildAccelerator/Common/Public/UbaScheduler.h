@@ -204,10 +204,11 @@ namespace uba
 		void AddToQueue(ProcessQueue& queue, u32 entryIndex);
 		u32 PopFromQueue(ProcessQueue& queue);
 		ProcessEntry* PeekFromQueue(ProcessQueue& queue);
+		void EraseFromQueue(ProcessQueue& queue, u32 entryIndex);
 		u32 GetQueueCount(ProcessQueue& queue);
 		void ClearQueue(ProcessQueue& queue);
 		void SetupDependents(ProcessEntry& entry, u32 entryIndex, const EnqueueProcessInfo& info);
-		void UpdateDependentsNoLock(RunStatus newRunStatus, ProcessLink* firstDependent, bool hadCacheHit);
+		void UpdateDependents(RunStatus newRunStatus, ProcessLink* firstDependent, bool hadCacheHit);
 		void UpdateSpeculativeDependentsOnCacheHit(ProcessLink* firstDependent);
 		bool DrainCompleteFromCache();
 		void SkipAllQueued();
@@ -216,7 +217,7 @@ namespace uba
 		void RemoteSlotAvailable(bool isCrossArchitecture, bool isCrossPlatform);
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		bool CanRun();
-		u32 PopProcessNoLock(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep);
+		u32 PopProcessNoLock(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, ProcessLink*& outSkipFirstDependent);
 		bool RunCacheQuery();
 		bool RunQueuedProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform);
 		bool RaceRemoteProcess();
@@ -256,7 +257,7 @@ namespace uba
 			bool canDetour;
 		};
 
-		struct ProcessQueue : Set<u32> {};
+		struct ProcessQueue : Set<u32> { Futex lock; };
 
 		SessionServer& m_session;
 		u32 m_maxLocalProcessors;
