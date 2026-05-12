@@ -80,13 +80,13 @@ export void NNERuntimeBasicCPUOperatorLinear(
 	uniform const int OutputStride,
 	uniform const int InputStride)
 {
-	foreach(BatchIdx = 0 ... BatchNum, ColIdx = 0 ... ColNum)
-	{
-		Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
-	}
-
 	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
 	{
+		foreach(ColIdx = 0 ... ColNum)
+		{
+			Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
+		}
+
 		for (uniform int RowIdx = 0; RowIdx < RowNum; RowIdx++)
 		{
 			uniform const float Value = Input[BatchIdx * InputStride + RowIdx];
@@ -115,25 +115,25 @@ export void NNERuntimeBasicCPUOperatorCompressedLinear(
 	uniform const int OutputStride,
 	uniform const int InputStride)
 {
-	foreach(BatchIdx = 0 ... BatchNum, ColIdx = 0 ... ColNum)
-	{
-		Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
-	}
-
 	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
 	{
+		foreach(ColIdx = 0 ... ColNum)
+		{
+			Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
+		}
+
 		for (uniform int RowIdx = 0; RowIdx < RowNum; RowIdx++)
 		{
 			uniform const float Value = Input[BatchIdx * InputStride + RowIdx];
 
 			if (Value != 0.0)
 			{
-				uniform const float Offset = WeightOffsets[RowIdx];
-				uniform const float Scale = WeightScales[RowIdx];
+				uniform const float Offset = Value * WeightOffsets[RowIdx];
+				uniform const float Scale = Value * WeightScales[RowIdx];
 
 				foreach(ColIdx = 0 ... ColNum)
 				{
-					Output[BatchIdx * OutputStride + ColIdx] += Value * ((Scale * ((float)Weights[RowIdx * ColNum + ColIdx])) + Offset);
+					Output[BatchIdx * OutputStride + ColIdx] += Scale * Weights[RowIdx * ColNum + ColIdx] + Offset;
 				}
 			}
 		}
@@ -152,15 +152,15 @@ export void NNERuntimeBasicCPUOperatorMultiLinear(
 	uniform const int OutputStride,
 	uniform const int InputStride)
 {
-	foreach(BatchIdx = 0 ... BatchNum, BlockIdx = 0 ... BlockNum, ColIdx = 0 ... ColNum)
-	{
-		Output[BatchIdx * OutputStride + BlockIdx * ColNum + ColIdx] = Biases[BlockIdx * ColNum + ColIdx];
-	}
-
 	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
 	{
 		for (uniform int BlockIdx = 0; BlockIdx < BlockNum; BlockIdx++)
 		{
+			foreach(ColIdx = 0 ... ColNum)
+			{
+				Output[BatchIdx * OutputStride + BlockIdx * ColNum + ColIdx] = Biases[BlockIdx * ColNum + ColIdx];
+			}
+
 			for (uniform int RowIdx = 0; RowIdx < RowNum; RowIdx++)
 			{
 				uniform const float Value = Input[BatchIdx * InputStride + BlockIdx * RowNum + RowIdx];
