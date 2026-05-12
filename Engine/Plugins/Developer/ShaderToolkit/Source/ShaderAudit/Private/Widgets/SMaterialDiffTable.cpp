@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMaterialDiffTable.h"
+#include "DesktopPlatformModule.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IDesktopPlatform.h"
 #include "ShaderAuditSession.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -15,16 +18,6 @@
 #include "Widgets/Views/ITableRow.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
-
-#if WITH_EDITOR
-#include "DesktopPlatformModule.h"
-#include "Editor.h"
-#include "ContentBrowserModule.h"
-#include "IContentBrowserSingleton.h"
-#include "IDesktopPlatform.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "Subsystems/EditorAssetSubsystem.h"
-#endif
 
 static const FName ColumnId_Status(TEXT("Status"));
 static const FName ColumnId_Parent(TEXT("Parent"));
@@ -75,11 +68,13 @@ class SMaterialDiffRow : public SMultiColumnTableRow<FMaterialDiffNodePtr>
 public:
 	SLATE_BEGIN_ARGS(SMaterialDiffRow) {}
 		SLATE_ARGUMENT(FMaterialDiffNodePtr, Item)
+		SLATE_EVENT(FOnNavigateToShaderAsset, OnNavigate)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 	{
 		Item = InArgs._Item;
+		OnNavigate = InArgs._OnNavigate;
 
 		SMultiColumnTableRow<FMaterialDiffNodePtr>::Construct(
 			SMultiColumnTableRow<FMaterialDiffNodePtr>::FArguments()
@@ -214,21 +209,12 @@ public:
 
 private:
 	FMaterialDiffNodePtr Item;
+	FOnNavigateToShaderAsset OnNavigate;
 
-	static void NavigateToAsset(const FString& AssetPath)
+	void NavigateToAsset(const FString& AssetPath) const
 	{
-#if WITH_EDITOR
-		const FAssetData AssetData = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>()->FindAssetData(AssetPath);
-		if (FSlateApplication::Get().GetModifierKeys().IsControlDown())
-		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetData.GetAsset());
-		}
-		else
-		{
-			FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-			ContentBrowserModule.Get().SyncBrowserToAssets({ AssetData });
-		}
-#endif
+		const bool bCtrlDown = FSlateApplication::Get().GetModifierKeys().IsControlDown();
+		OnNavigate.ExecuteIfBound(AssetPath, bCtrlDown);
 	}
 };
 
@@ -333,6 +319,7 @@ void SMaterialDiffTable::Construct(const FArguments& InArgs)
 {
 	SessionA = InArgs._SessionA;
 	SessionB = InArgs._SessionB;
+	OnNavigateToAssetHook = InArgs._OnNavigateToAsset;
 
 	DiffSessionData(SessionA.Get(), SessionB.Get(), Items);
 
@@ -507,7 +494,9 @@ void SMaterialDiffTable::DiffSessions(TSharedPtr<FShaderAuditSession> InSessionA
 
 TSharedRef<ITableRow> SMaterialDiffTable::OnGenerateRow(FMaterialDiffNodePtr InItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SMaterialDiffRow, OwnerTable).Item(InItem);
+	return SNew(SMaterialDiffRow, OwnerTable)
+		.Item(InItem)
+		.OnNavigate(OnNavigateToAssetHook);
 }
 
 void SMaterialDiffTable::OnFilterTextChanged(const FText& InFilterText)
@@ -670,7 +659,6 @@ void SMaterialDiffTable::ApplyRegressionPreset()
 
 void SMaterialDiffTable::ExportFilteredItemsToCSV()
 {
-#if WITH_EDITOR
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
 	if (!DesktopPlatform)
 	{
@@ -695,9 +683,6 @@ void SMaterialDiffTable::ExportFilteredItemsToCSV()
 	}
 
 	const FString& FilePath = OutFilePaths[0];
-#else
-	const FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("MaterialDiff.csv"));
-#endif
 
 	auto StatusToString = [](EAssetDiffStatus InStatus) -> FString
 	{

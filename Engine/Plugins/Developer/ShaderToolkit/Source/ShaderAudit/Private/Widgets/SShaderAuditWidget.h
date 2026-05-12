@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SMaterialDiffTable.h"  // for FOnNavigateToShaderAsset / FOnRequestSaveFilePath
+#include "Widgets/SShaderCostTreeMap.h"  // for FOnExtendShaderAssetContextMenu / FOnOpenShaderAssetInContentBrowser
 
 struct FShaderAuditSession;
 class FTabManager;
@@ -24,6 +26,14 @@ public:
 	SLATE_BEGIN_ARGS(SShaderAuditWidget) {}
 		/** Optional: subscribe to this delegate to auto-refresh when sessions change. */
 		SLATE_ARGUMENT(TSharedPtr<FOnSessionsChanged>, OnSessionsChangedEvent)
+
+		// --- Editor hooks (forwarded to child widgets that need them) ---
+		/** Adds entries to the right-click context menu of a material asset in the cost-treemap. */
+		SLATE_EVENT(FOnExtendShaderAssetContextMenu, OnExtendAssetContextMenu)
+		/** Handles "open in content browser" requests from the cost-treemap. */
+		SLATE_EVENT(FOnOpenShaderAssetInContentBrowser, OnOpenAssetInContentBrowser)
+		/** Handles asset-hyperlink clicks in the material-diff table. */
+		SLATE_EVENT(FOnNavigateToShaderAsset, OnNavigateToAsset)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -46,6 +56,11 @@ private:
 	FDelegateHandle SessionsChangedHandle;
 	TSharedPtr<FTabManager> TabManager;
 	TSharedPtr<SDockTab> HostTab;
+
+	// --- Editor hooks captured from Slate args, forwarded to child widgets ---
+	FOnExtendShaderAssetContextMenu    OnExtendAssetContextMenuHook;
+	FOnOpenShaderAssetInContentBrowser OnOpenAssetInContentBrowserHook;
+	FOnNavigateToShaderAsset           OnNavigateToAssetHook;
 
 	// Track open session tabs to avoid duplicates (key = SessionId)
 	TMap<int32, TWeakPtr<SDockTab>> OpenSessionTabs;

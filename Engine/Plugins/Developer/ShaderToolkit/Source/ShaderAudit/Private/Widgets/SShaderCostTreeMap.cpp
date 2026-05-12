@@ -25,15 +25,6 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/AppStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#if WITH_EDITOR
-#include "AssetRegistry/IAssetRegistry.h"
-#include "Editor.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialInstanceConstant.h"
-#include "Materials/MaterialInterface.h"
-#include "MaterialValidationModule.h"
-#include "Modules/ModuleManager.h"
-#endif
 
 // ============================================================================
 // Multi-column detail row
@@ -718,59 +709,22 @@ TSharedPtr<SWidget> SShaderCostTreeMap::BuildAssetContextMenu(const TSharedPtr<F
 		}))
 	);
 
-#if WITH_EDITOR
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("FindSimilarInstances", "Find Similar Instances..."),
-		LOCTEXT("FindSimilarInstancesTip", "Open the similarity browser for this material's instance hierarchy"),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateLambda([AssetPath]()
-		{
-			// AssetPath may be a UMaterial or a UMaterialInstanceConstant — the SHK data
-			// contains whatever class the shader was compiled for. Load as UMaterialInterface
-			// (common base) so GetMaterial() always gives us the root UMaterial regardless.
-			// Cast to UMaterialInstanceConstant only to provide the seed instance.
-
-			if (FMaterialValidationModule* Module = FModuleManager::GetModulePtr<FMaterialValidationModule>("MaterialValidation"))
-			{
-				FString ResolveError;
-				UMaterialInterface* LoadedInterface = UE::ShaderAudit::Utils::ResolveMaterialPath(AssetPath, &ResolveError);
-				if (!LoadedInterface)
-				{
-					UE_LOG(LogShaderAudit, Warning, TEXT("FindSimilarInstances: failed to resolve '%s': %s"), *AssetPath, *ResolveError);
-					return;
-				}
-
-				Module->OpenSimilarityBrowser(*LoadedInterface);
-			}
-		}))
-	);
-#endif
+	// Caller-supplied entries (e.g. editor adds "Find Similar Instances..." here).
+	OnExtendAssetContextMenuHook.ExecuteIfBound(MenuBuilder, AssetPath);
 
 	return MenuBuilder.MakeWidget();
 }
 
 void SShaderCostTreeMap::OpenAssetInContentBrowser(const FString& AssetPath)
 {
-#if WITH_EDITOR
-	// Convert object path to package path for content browser
-	// AssetPath is like "/Game/MyContent/Foo.Bar" -- extract package path
-	FString PackagePath = AssetPath;
-	int32 DotIdx = INDEX_NONE;
-	if (PackagePath.FindChar(TEXT('.'), DotIdx))
+	if (OnOpenAssetInContentBrowserHook.IsBound())
 	{
-		PackagePath = PackagePath.Left(DotIdx);
+		OnOpenAssetInContentBrowserHook.Execute(AssetPath);
 	}
-
-	TArray<FAssetData> AssetDatas;
-	IAssetRegistry::Get()->GetAssetsByPackageName(*PackagePath, AssetDatas);
-
-	if (AssetDatas.Num() > 0)
+	else
 	{
-		GEditor->SyncBrowserToObjects(AssetDatas);
+		UE_LOGF(LogShaderAudit, Log, "Browse to asset: %ls (not available in standalone mode)", *AssetPath);
 	}
-#else
-	UE_LOGF(LogShaderAudit, Log, "Browse to asset: %ls (not available in standalone mode)", *AssetPath);
-#endif
 }
 
 // ============================================================================

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SShaderCostTreeMap.h" // for FOnExtendShaderAssetContextMenu / FOnOpenShaderAssetInContentBrowser
 
 struct FShaderAuditSession;
 
@@ -16,6 +17,10 @@ class SShaderSessionView : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SShaderSessionView) {}
 		SLATE_ARGUMENT(TSharedPtr<FShaderAuditSession>, Session)
+
+		/** Forwarded to the embedded cost-treemap widget. */
+		SLATE_EVENT(FOnExtendShaderAssetContextMenu, OnExtendAssetContextMenu)
+		SLATE_EVENT(FOnOpenShaderAssetInContentBrowser, OnOpenAssetInContentBrowser)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);

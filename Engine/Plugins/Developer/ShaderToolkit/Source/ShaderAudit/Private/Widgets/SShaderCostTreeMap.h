@@ -8,11 +8,20 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 
+class FMenuBuilder;
 class STreeMap;
 class SHeaderRow;
 class FTreeMapNodeData;
 template <typename ItemType> class STreeView;
 template <typename ItemType> class SListView;
+
+/** Caller-supplied hook to add extra entries to a material asset's right-click context menu.
+ *  If unbound, the menu just contains the widget's built-in entries (e.g., copy hash). */
+DECLARE_DELEGATE_TwoParams(FOnExtendShaderAssetContextMenu, FMenuBuilder& /*MenuBuilder*/, const FString& /*AssetPath*/);
+
+/** Caller-supplied hook to "open this asset in the content browser" (or equivalent navigation).
+ *  If unbound, the widget logs a notice and does nothing -- standalone mode. */
+DECLARE_DELEGATE_OneParam(FOnOpenShaderAssetInContentBrowser, const FString& /*AssetPath*/);
 
 /**
  * Interactive shader cost treemap with folder navigation and detail panel.
@@ -25,6 +34,14 @@ class SShaderCostTreeMap : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SShaderCostTreeMap) {}
+		/** Optional hook: invoked when building the right-click context menu for a material asset.
+		 *  Lets the editor add entries (e.g., "Find Similar Instances") without the widget
+		 *  itself depending on editor-only modules. */
+		SLATE_EVENT(FOnExtendShaderAssetContextMenu, OnExtendAssetContextMenu)
+
+		/** Optional hook: invoked when the user requests "open in content browser" from the
+		 *  detail panel. If unbound, the widget logs and falls through. */
+		SLATE_EVENT(FOnOpenShaderAssetInContentBrowser, OnOpenAssetInContentBrowser)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -119,6 +136,10 @@ private:
 	void ShowAssetDetail(int32 MaterialIndex);
 	void OnDetailRowDoubleClicked(TSharedPtr<FShaderDetailRow> Item);
 	void OpenAssetInContentBrowser(const FString& AssetPath);
+
+	// --- Editor hooks (bound by caller via Slate args) ---
+	FOnExtendShaderAssetContextMenu OnExtendAssetContextMenuHook;
+	FOnOpenShaderAssetInContentBrowser OnOpenAssetInContentBrowserHook;
 
 	/** Build the right-click context menu for a material asset node. Used by both the
 	 *  treemap right-click handler and the folder tree context menu.
