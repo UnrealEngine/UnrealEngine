@@ -873,6 +873,9 @@ void SOutlinerView::Refresh()
 		return;
 	}
 
+	// Capture before GetTopLevelItems() consumes the flag
+	const bool bHierarchyChanged = Outliner->IsHierarchyInvalidated();
+
 	for (TWeakViewModelPtr<IOutlinerExtension> WeakItem : Outliner->GetTopLevelItems())
 	{
 		TViewModelPtr<IOutlinerExtension> Extension = WeakItem.Pin();
@@ -921,12 +924,22 @@ void SOutlinerView::Refresh()
 		STreeView::OnExpansionChanged.BindSP(this, &SOutlinerView::OnExpansionChanged);
 	}
 
-	// Run an incremental generation pass on the next tick rather than discarding every
-	// row widget. The pass reuses rows whose models are still present and retires the
-	// rest, which keeps section widgets, keys, decoration backgrounds, and column key
-	// editors painted continuously when the tree is refreshed for state-only changes
-	// such as toggling mute, solo, or deactivate.
-	RequestListRefresh();
+	if (bHierarchyChanged)
+	{
+		// Hierarchy changed (tracks/bindings added or removed): discard all cached row widgets
+		// so that SOutlinerViewRowPanel::UpdateCells re-runs compatibility checks and generates
+		// fresh column widgets for every row. Without this, newly compatible columns (e.g. the
+		// AutoBake icon after adding a Control Rig) stay invisible until the user manually
+		// triggers a full refresh (F5 / scroll).
+		RebuildList();
+	}
+	else
+	{
+		// State-only change (mute, solo, deactivate, etc.): run an incremental generation pass
+		// that reuses existing row widgets. This keeps section widgets, keys, decoration
+		// backgrounds, and column key editors painted continuously without flickering.
+		RequestListRefresh();
+	}
 
 	for (TSharedPtr<SOutlinerView> PinnedTreeView : PinnedTreeViews)
 	{
