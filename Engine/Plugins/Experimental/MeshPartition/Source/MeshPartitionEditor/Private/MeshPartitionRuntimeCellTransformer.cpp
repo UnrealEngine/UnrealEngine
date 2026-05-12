@@ -204,7 +204,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 				else
 				{
 					// if not stripped, warn that they are out of date, but continue to use the out-of-date compiled section
-					UE_LOGF(LogMegaMeshEditor, Warning, "Mesh Partition '%ls' has an out-of-date compiled section '%ls' - which may show an old appearance.",
+					UE_LOGF(LogMegaMeshEditor, Display, "Mesh Partition '%ls' has an out-of-date compiled section '%ls' - which may show an old appearance.",
 						*CompiledSection->GetBuildInfo().MegaMeshPath.ToString(),
 						*CompiledSection->GetActorNameOrLabel());
 					return false;

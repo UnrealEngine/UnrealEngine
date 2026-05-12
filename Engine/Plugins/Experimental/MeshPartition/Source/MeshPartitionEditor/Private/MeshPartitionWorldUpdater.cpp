@@ -124,7 +124,7 @@ namespace UE::MeshPartition
 						{
 							if (BuildVariantUpdater.GetBaseModifiersNeedingCreation().Num() > 0)
 							{
-								UE_LOGF(LogMegaMeshEditor, Warning, "Mesh Partition '%ls' BuildVariant:%ls is missing compiled sections for %d base modifiers.  Cooked builds will not show these missing regions until the compiled sections are built.",
+								UE_LOGF(LogMegaMeshEditor, Display, "Mesh Partition '%ls' BuildVariant:%ls is missing compiled sections for %d base modifiers.  Cooked builds will not show these missing regions until the compiled sections are built.",
 									*BuildVariantUpdater.GetMeshPartitionPath().ToString(),
 									*BuildVariantUpdater.GetBuildVariantName().ToString(),
 									BuildVariantUpdater.GetBaseModifiersNeedingCreation().Num());
