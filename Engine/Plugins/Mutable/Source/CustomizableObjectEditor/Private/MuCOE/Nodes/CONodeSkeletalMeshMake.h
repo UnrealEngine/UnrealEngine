@@ -54,7 +54,8 @@ public:
 	virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
 	virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	
 	/**
 	 * Get a pointer to the connected UCONodeMutableSkeletalMeshMake node.
 	 * @param MacroContext The current macro stack
