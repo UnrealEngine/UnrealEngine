@@ -348,7 +348,12 @@ void FUserManagerEOS::Init()
 			DisplaySettingsUpdatedCallback = DisplaySettingsUpdatedCallbackObj;
 			DisplaySettingsUpdatedCallbackObj->CallbackLambda = [this](const EOS_UI_OnDisplaySettingsUpdatedCallbackInfo* Data)
 				{
-					TriggerOnExternalUIChangeDelegates((bool)Data->bIsVisible);
+					const bool bIsExclusiveInput = (bool)Data->bIsExclusiveInput;
+					if (bIsExclusiveInput != bLastReportedExclusiveInput)
+					{
+						bLastReportedExclusiveInput = bIsExclusiveInput;
+						TriggerOnExternalUIChangeDelegates(bIsExclusiveInput);
+					}
 				};
 
 			EOS_UI_AddNotifyDisplaySettingsUpdatedOptions DisplaySettingsUpdatedOptions = {};

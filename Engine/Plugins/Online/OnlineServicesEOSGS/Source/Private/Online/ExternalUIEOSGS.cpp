@@ -78,7 +78,11 @@ TOnlineAsyncOpHandle<FExternalUIProcessDisplaySettingsUpdatedImp> FExternalUIEOS
 
 		UE_LOGF(LogOnlineServices, Log, "[FExternalUIEOSGS::ProcessDisplaySettingsUpdatedImplOp] Display settings changed notification received. bIsVisible: %ls, bIsExclusiveInput: %ls", *::LexToString(Params.bIsVisible), *::LexToString(Params.bIsExclusiveInput));
 
-		OnExternalUIStatusChangedEvent.Broadcast(FExternalUIStatusChanged{ Params.bIsExclusiveInput });
+		if (Params.bIsExclusiveInput != bLastReportedExclusiveInput)
+		{
+			bLastReportedExclusiveInput = Params.bIsExclusiveInput;
+			OnExternalUIStatusChangedEvent.Broadcast(FExternalUIStatusChanged{ Params.bIsExclusiveInput });
+		}
 
 		InAsyncOp.SetResult(FExternalUIProcessDisplaySettingsUpdatedImp::Result{});
 	})
