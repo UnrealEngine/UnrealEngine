@@ -979,7 +979,8 @@ void AddPostProcessingPasses(
 					View,
 					InputSceneColorTexture,
 					bComposeTranslucency ? PostDOFTranslucencyResources : DummyTranslucency,
-					SceneColor.Texture))
+					SceneColor.Texture,
+					Inputs.OriginalSceneDepthForStencil))
 				{
 					bSceneColorHasPostDOFTranslucency = bComposeTranslucency;
 				}

@@ -179,6 +179,7 @@
 #include "WaterInfoTextureRendering.h"
 #include "SceneViewState.h"
 #include "FogSeparateComposition.h"
+#include "DepthCopy.h"
 
 #if !UE_BUILD_SHIPPING
 #include "RenderCaptureInterface.h"
@@ -353,6 +354,16 @@ static TAutoConsoleVariable<int32> CVarShadowMapsRenderEarly(
 static TAutoConsoleVariable<int32> CVarTranslucencyVelocity(
 	TEXT("r.Translucency.Velocity"), 1,
 	TEXT("Whether translucency can draws depth/velocity (enabled by default)"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarTranslucencyEarlyVelocityPass(
+	TEXT("r.Translucency.EarlyVelocityPass"), 0,
+	TEXT("Enable translucency velocity pass to run earlier than the translucency pass so later passes like TSR can start earlier on async pipe.\n")
+	TEXT("When it's enabled, stencil is maintained in the original scene depth. DOF PP reads depth from early depth and stencil from original depth.\n")
+	TEXT(" 0: Disabled. Velocity renders in the standard translucency block (default)\n")
+	TEXT(" 1: After deferred lighting. Maximum TSR async overlap.\n")
+	TEXT(" 2: After volumetric cloud reconstruction. Avoid TSR/cloud bandwidth contention\n")
+	TEXT(" 3: At the beginning of Translucency. Best if translucency occupancy is low and has a high rendering cost."),
 	ECVF_RenderThreadSafe);
 
 static FAutoConsoleCommand RecreateRenderStateContextCmd(
@@ -3556,6 +3567,82 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RenderDeferredReflectionsAndSkyLightingHair(GraphBuilder);
 		}
 
+		// Early translucency velocity pass.
+		FTranslucencyVelocityContext TranslucencyVelocityContext;
+		int32 EarlyVelocityLocation = CVarTranslucencyEarlyVelocityPass.GetValueOnRenderThread();
+		bool bEarlyTranslucencyVelocity = [&]()
+		{
+			if (!bShouldRenderTranslucency
+				|| !bShouldRenderVelocities
+				|| bHasRayTracedOverlay
+				|| !GSupportsEfficientAsyncCompute
+				|| CVarTranslucencyVelocity.GetValueOnRenderThread() == 0
+				|| EarlyVelocityLocation == 0)
+			{
+				return false;
+			}
+			if (Views.Num() == 0 || GetMainTAAPassConfig(Views[0]) != EMainTAAPassConfig::TSR)
+			{
+				return false;
+			}
+			if (HairStrands::HasHairStrandsVisible(Views)
+				&& GetHairStrandsComposition() != EHairStrandsCompositionType::BeforeTranslucent)
+			{
+				return false;
+			}
+			for (const FViewInfo& View : Views)
+			{
+				if (HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucentVelocity])
+					|| HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucentVelocityClippedDepth]))
+				{
+					return true;
+				}
+			}
+			return false;
+		}();
+		
+		auto RenderEarlyTranslucencyVelocity = [&]()
+		{
+			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderTranslucency);
+			SCOPED_NAMED_EVENT(RenderTranslucency, FColor::Emerald);
+			SCOPE_CYCLE_COUNTER(STAT_TranslucencyDrawTime);
+			RDG_EVENT_SCOPE(GraphBuilder, "EarlyTranslucencyVelocity");
+			
+			// Use SLW prepass texture if available (has opaque + water).
+			FRDGTextureRef DepthSource = SingleLayerWaterPrePassResult ? SingleLayerWaterPrePassResult->DepthPrepassTexture.Target : SceneTextures.Depth.Resolve;
+			const FRDGTextureDesc& DepthDesc = DepthSource->Desc;
+			FRDGTextureRef EarlyDepthTexture = GraphBuilder.CreateTexture(DepthDesc, TEXT("EarlyTranslucencyVelocityDepth"));
+
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+			{
+				FViewInfo& View = Views[ViewIndex];
+				if (View.ShouldRenderView())
+				{
+					RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+					DepthCopy::AddViewDepthCopyPSPass(GraphBuilder, View, DepthSource, EarlyDepthTexture, /*bKeepDestStencil=*/ true);
+				}
+			}
+
+			const bool bRecreateSceneTextures = !HasBeenProduced(SceneTextures.Velocity);
+
+			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, false, true, SceneTextures.Velocity, EarlyDepthTexture);			
+			
+			if (bRecreateSceneTextures)
+			{
+				SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, FeatureLevel, SceneTextures.SetupMode);
+			}
+
+			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, false, false, SceneTextures.Velocity, EarlyDepthTexture);
+			
+			TranslucencyVelocityContext.EarlyVelocity = SceneTextures.Velocity;
+			TranslucencyVelocityContext.EarlyDepth = EarlyDepthTexture;
+		};
+
+		if (bEarlyTranslucencyVelocity && EarlyVelocityLocation == 1)
+		{
+			RenderEarlyTranslucencyVelocity();
+		}
+
 		// Volumetric fog after Lumen GI and shadow depths
 		if (!IsForwardShadingEnabled(ShaderPlatform) && !bHasRayTracedOverlay)
 		{
@@ -3586,6 +3673,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 			// Reconstruct the volumetric cloud render target to be ready to compose it over the scene
 			ReconstructVolumetricRenderTarget(GraphBuilder, Views, SceneTextures.Depth.Resolve, SceneTextures.DitheredHalfResDepth, bAsyncComputeVolumetricCloud);
+		}
+
+		if (bEarlyTranslucencyVelocity && EarlyVelocityLocation == 2)
+		{
+			RenderEarlyTranslucencyVelocity();
 		}
 
 		bool bSceneHasSkyMaterial = false;
@@ -3865,6 +3957,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			// Raytracing doesn't need the distortion effect.
 			const bool bShouldRenderDistortion = TranslucencyViewsToRender != ETranslucencyView::RayTracing && ShouldRenderDistortion();
+			
+			if (bEarlyTranslucencyVelocity && EarlyVelocityLocation == 3)
+			{
+				RenderEarlyTranslucencyVelocity();
+			}
 
 #if RHI_RAYTRACING
 			if (EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing))
@@ -3915,7 +4012,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				RenderDistortion(GraphBuilder, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap);
 			}
 
-			if (bShouldRenderVelocities && CVarTranslucencyVelocity.GetValueOnRenderThread() != 0)
+			if (bShouldRenderVelocities && !bEarlyTranslucencyVelocity)
 			{
 				const bool bRecreateSceneTextures = !HasBeenProduced(SceneTextures.Velocity);
 
@@ -3928,6 +4025,13 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				}
 
 				RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, false, /*bBindRenderTarget=*/ false);
+			}
+			else if (bEarlyTranslucencyVelocity)
+			{
+				// Keep all stencil bits.
+				TranslucencyVelocityContext.OriginalSceneDepthForStencil = SceneTextures.Depth.Resolve;
+				SceneTextures.Depth.Resolve = TranslucencyVelocityContext.EarlyDepth;
+				SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, FeatureLevel, SceneTextures.SetupMode);
 			}
 		}
 		else if (GetHairStrandsComposition() == EHairStrandsCompositionType::AfterTranslucent)
@@ -4121,6 +4225,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			PostProcessingInputs.SceneTextures = SceneTextures.UniformBuffer;
 			PostProcessingInputs.bSeparateCustomStencil = SceneTextures.CustomDepth.bSeparateStencilBuffer;
 			PostProcessingInputs.PathTracingResources = PathTracingResources;
+			PostProcessingInputs.OriginalSceneDepthForStencil = TranslucencyVelocityContext.OriginalSceneDepthForStencil;
 
 			FRDGTextureRef InstancedEditorDepthTexture = nullptr; // Used to pass instanced stereo depth data from primary to secondary views
 

@@ -1510,7 +1510,8 @@ bool DiaphragmDOF::AddPasses(
 	const FViewInfo& View,
 	FRDGTextureRef InputSceneColor,
 	const FTranslucencyPassResources& TranslucencyPassResources,
-	FRDGTextureRef& OutputColor)
+	FRDGTextureRef& OutputColor,
+	FRDGTextureRef OriginalSceneDepthForStencil)
 {
 	if (View.Family->EngineShowFlags.VisualizeDOF)
 	{
@@ -1845,6 +1846,7 @@ bool DiaphragmDOF::AddPasses(
 		TAAParameters.SceneColorInput = HalfResGatherInputTextures.SceneColor;
 		TAAParameters.SceneMetadataInput = HalfResGatherInputTextures.SeparateCoc;
 		TAAParameters.CoCBilateralFilterStrength = FMath::Clamp(CVarCoCBilateralFilterStrength.GetValueOnRenderThread(), 0.0f, 1.0f);
+		TAAParameters.StencilDepthTexture = OriginalSceneDepthForStencil;
 
 		FTAAOutputs TAAOutputs = AddTemporalAAPass(
 			GraphBuilder,

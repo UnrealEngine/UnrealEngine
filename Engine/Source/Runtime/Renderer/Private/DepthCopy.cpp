@@ -64,7 +64,7 @@ void AddViewDepthCopyCSPass(FRDGBuilder& GraphBuilder, FViewInfo& View, FRDGText
 
 IMPLEMENT_GLOBAL_SHADER(FCopyDepthPS, "/Engine/Private/CopyDepthTexture.usf", "CopyDepthPS", SF_Pixel);
 
-void AddViewDepthCopyPSPass(FRDGBuilder& GraphBuilder, FViewInfo& View, FRDGTextureRef SourceSceneDepthTexture, FRDGTextureRef DestinationDepthTexture)
+void AddViewDepthCopyPSPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SourceSceneDepthTexture, FRDGTextureRef DestinationDepthTexture, bool bKeepDestStencil)
 {
 	const FRDGTextureDesc& SrcDesc = SourceSceneDepthTexture->Desc;
 
@@ -77,18 +77,27 @@ void AddViewDepthCopyPSPass(FRDGBuilder& GraphBuilder, FViewInfo& View, FRDGText
 	{
 		PassParameters->DepthTexture = SourceSceneDepthTexture;
 	}
-	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DestinationDepthTexture, ERenderTargetLoadAction::ENoAction, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+	FDepthStencilBinding ClearDepthStencilBinding = FDepthStencilBinding(DestinationDepthTexture, ERenderTargetLoadAction::ENoAction, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+	FDepthStencilBinding KeepDestinationDepthStencilBinding = FDepthStencilBinding(DestinationDepthTexture, ERenderTargetLoadAction::ENoAction, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
+
+	PassParameters->RenderTargets.DepthStencil = bKeepDestStencil ? KeepDestinationDepthStencilBinding : ClearDepthStencilBinding;
 
 	FCopyDepthPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FCopyDepthPS::FMSAASampleCount>(SrcDesc.NumSamples);
 	TShaderMapRef<FCopyDepthPS> PixelShader(View.ShaderMap, PermutationVector);
 
 	// Set depth test to always pass and stencil test to reset to 0.
-	FRHIDepthStencilState* DepthStencilState = TStaticDepthStencilState<
+	FRHIDepthStencilState* DepthStencilResetZeroState = TStaticDepthStencilState<
 		true, CF_Always,										// depth
 		true, CF_Always, SO_Zero, SO_Zero, SO_Zero,				// frontface stencil
 		true, CF_Always, SO_Zero, SO_Zero, SO_Zero				// backface stencil
 	>::GetRHI();
+
+	FRHIDepthStencilState* DepthStencilNop = TStaticDepthStencilState<
+		true, CF_Always										    // depth
+	>::GetRHI();
+
+	FRHIDepthStencilState* DepthStencilState = bKeepDestStencil ? DepthStencilNop : DepthStencilResetZeroState;
 
 	FPixelShaderUtils::AddFullscreenPass(
 		GraphBuilder,

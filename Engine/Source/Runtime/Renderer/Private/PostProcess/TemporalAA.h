@@ -133,6 +133,9 @@ struct FTAAPassParameters
 	// Optional information that get anti aliased, such as separate CoC for DOF.
 	FRDGTexture* SceneMetadataInput = nullptr;
 
+	// Optional override for stencil source (when depth has been swapped but stencil lives elsewhere, e.g., translucency early velocity pass)
+	FRDGTexture* StencilDepthTexture = nullptr;
+
 	// If 1, a bilateral filter based on the circle-of-confusion for depth-of-field is used to reject history.
 	// If 0, this is disabled.
 	float CoCBilateralFilterStrength = 1.0;

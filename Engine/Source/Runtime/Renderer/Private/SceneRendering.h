@@ -2778,6 +2778,16 @@ protected:
 		bool bForceVelocity,
 		bool bBindRenderTarget = true);
 
+	void RenderVelocities(
+		FRDGBuilder& GraphBuilder,
+		TArrayView<FViewInfo> InViews,
+		const FSceneTextures& SceneTextures,
+		EVelocityPass VelocityPass,
+		bool bForceVelocity,
+		bool bBindRenderTarget,
+		FRDGTextureRef TargetVelocity,
+		FRDGTextureRef TargetDepth);
+
 	void RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures);
 
 #if !UE_BUILD_SHIPPING

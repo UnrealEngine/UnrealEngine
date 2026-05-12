@@ -699,7 +699,8 @@ FTAAOutputs AddTemporalAAPass(
 		PassParameters->SceneDepthTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
 		PassParameters->GBufferVelocityTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
 
-		PassParameters->StencilTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(Inputs.SceneDepthTexture, PF_X24_G8));
+		FRDGTextureRef StencilSource = Inputs.StencilDepthTexture ? Inputs.StencilDepthTexture : Inputs.SceneDepthTexture;
+		PassParameters->StencilTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(StencilSource, PF_X24_G8));
 
 		// We need a valid velocity buffer texture. Use black (no velocity) if none exists.
 		if (!PassParameters->GBufferVelocityTexture)
