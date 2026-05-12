@@ -59,6 +59,14 @@ uint bDrawPreviewLabel;     // Non-zero to draw "Accumulation DOF Preview" label
 uint bIsFrozen;             // Non-zero to append "(FROZEN)" to preview label
 uint bApplyAspectFit;       // Non-zero to letterbox/pillarbox when accumulator and viewport aspects differ
 
+// Lens distortion (optional). When bApplyLensDistortion != 0, the source UV is offset by
+// the undistorting displacement before sampling the accumulated buffer. UI overlays remain
+// in screen space.
+
+Texture2D UndistortingDisplacementTexture;
+SamplerState UndistortingDisplacementSampler;
+uint bApplyLensDistortion;
+
 // Dithering parameters to counter tone curve quantization, although the 64-bit one is working out well
 uint FrameCounter;
 float DitherStrength;
@@ -125,6 +133,14 @@ void MainPS(
 	{
 		OutColor = float4(0, 0, 0, 1);
 		return;
+	}
+
+	// Apply lens distortion warp. Sample the LUT at the source-space UV so it stays in
+	// the accumulated buffer's coordinate frame when aspect-fit is letterboxing.
+	if (bApplyLensDistortion != 0)
+	{
+		float2 Displacement = UndistortingDisplacementTexture.SampleLevel(UndistortingDisplacementSampler, RemappedUV, 0).rg;
+		RemappedUV += Displacement;
 	}
 
 	OutColor = AccumulatedTexture.Sample(AccumulatedSampler, RemappedUV);

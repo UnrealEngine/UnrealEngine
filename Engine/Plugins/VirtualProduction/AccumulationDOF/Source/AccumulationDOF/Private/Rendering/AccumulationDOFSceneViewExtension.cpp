@@ -9,6 +9,7 @@
 #include "CineCameraComponent.h"
 
 #include "Engine/TextureRenderTarget2D.h"
+#include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -257,8 +258,18 @@ FScreenPassTexture FAccumulationDOFSceneViewExtension::ProcessAtMotionBlurPass_R
 
 		// Use our injection shader to copy accumulated texture to output.
 		// Pass progress bar parameters for preview mode.
-		// bApplyAspectFit=false: SceneColor.ViewRect has already been shrunk to the camera
-		// filmback aspect upstream, so the shader must not letterbox a second time.
+		// bApplyAspectFit=false: SceneColor.ViewRect is already at filmback aspect upstream.
+		//
+		// LensDistortionLUT: only apply in our shader when the engine has routed the LUT to
+		// the TSR pass (i.e. it has disabled PrimaryUpscale's LUT path). When PassLocation
+		// is PrimaryUpscale, the engine's spatial upscale will apply the LUT itself and
+		// applying here would double-distort.
+		const FLensDistortionLUT& LensDistortionLUT = LensDistortion::GetLUTUnsafe(View);
+		const FLensDistortionLUT* const LUTToApplyInShader =
+			(LensDistortion::GetPassLocationUnsafe(View) == LensDistortion::EPassLocation::TSR)
+				? &LensDistortionLUT
+				: nullptr;
+
 		AccumulationDOF::InjectToSceneColor(
 			GraphBuilder,
 			AccumulatedRDG,
@@ -269,7 +280,8 @@ FScreenPassTexture FAccumulationDOFSceneViewExtension::ProcessAtMotionBlurPass_R
 			/*OverscanFraction=*/0.0f,
 			/*bDrawPreviewLabel=*/false,
 			/*bIsFrozen=*/false,
-			/*bApplyAspectFit=*/false
+			/*bApplyAspectFit=*/false,
+			LUTToApplyInShader
 		);
 
 		return MoveTemp(Output);

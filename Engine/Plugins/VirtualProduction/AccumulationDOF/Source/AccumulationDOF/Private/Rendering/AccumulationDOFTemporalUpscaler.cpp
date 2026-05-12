@@ -48,12 +48,13 @@ UE::Renderer::Private::ITemporalUpscaler::FOutputs FAccumulationDOFTemporalUpsca
 
 	FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("AccumulationDOFUpscalerOutput"));
 
-	// Use our existing InjectToSceneColor shader to copy the accumulated result
-
 	const bool bDrawProgressBar = ProgressBarFraction >= 0.0f;
 
-	// bApplyAspectFit=false: OutputViewRect has already been shrunk to the camera filmback
-	// aspect upstream, so the shader must not letterbox a second time.
+	// LensDistortionLUT is not applied here: the parent SVE forces TemporalUpscale on
+	// the view so the engine routes the LUT to PrimaryUpscale, which applies it after
+	// our upscaler runs. Applying here would double-distort.
+	//
+	// bApplyAspectFit=false: OutputViewRect is already at filmback aspect upstream.
 	InjectToSceneColor(
 		GraphBuilder,
 		AccumulatedRDG,

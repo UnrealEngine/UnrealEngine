@@ -8,6 +8,7 @@
 #include "RenderGraphUtils.h"
 
 class FTextureRenderTargetResource;
+struct FLensDistortionLUT;
 
 /**
  * Vertex shader for aperture sample accumulation pass
@@ -311,6 +312,8 @@ void ApplyMedianFilter(
  * @param bApplyAspectFit     - When true, letterbox/pillarbox if the accumulator and viewport
  *                              aspects differ. Set false when the caller has already shrunk
  *                              the ViewRect to the target aspect.
+ * @param LensDistortionLUT   - When non-null and IsEnabled(), the shader applies the undistorting
+ *                              displacement to warp the accumulated buffer through the lens.
  */
 ACCUMULATIONDOF_API void InjectToSceneColor(
 	FRDGBuilder& GraphBuilder,
@@ -322,7 +325,8 @@ ACCUMULATIONDOF_API void InjectToSceneColor(
 	float OverscanFraction = 0.0f,
 	bool bDrawPreviewLabel = false,
 	bool bIsFrozen = false,
-	bool bApplyAspectFit = true
+	bool bApplyAspectFit = true,
+	const FLensDistortionLUT* LensDistortionLUT = nullptr
 );
 
 /**
@@ -472,6 +476,10 @@ class FAccumulationDOFInjectPS : public FGlobalShader
 		SHADER_PARAMETER_TEXTURE(Texture2D, MiniFontTexture)
 		SHADER_PARAMETER(uint32, FrameCounter)
 		SHADER_PARAMETER(float, DitherStrength)
+		// Lens distortion (optional). Active when bApplyLensDistortion != 0.
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UndistortingDisplacementTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, UndistortingDisplacementSampler)
+		SHADER_PARAMETER(uint32, bApplyLensDistortion)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
