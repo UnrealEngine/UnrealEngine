@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Interfaces/IQuantizedVectorIndex.h"
-#include "HAL/CriticalSection.h"
 #include "Templates/UniquePtr.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -50,7 +49,6 @@ public:
 	virtual bool TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const override;
 	virtual bool Update(int64 OldID, int64 NewID) override;
 	virtual int64 EstimateMemoryBytes() const override;
-
 	/** Number of subquantizers (Dimension / SubvectorSize). */
 	int32 GetNumSubquantizers() const { return NumSubquantizers; }
 
@@ -78,7 +76,6 @@ private:
 	int32 NumSubquantizers;  // = Dimension / SubvectorSize
 	int32 NBits;
 	faiss::IndexIDMap2* IndexWithIDs = nullptr;
-	mutable FRWLock IndexLock;
 	mutable FIoHash CachedCodebookHash;
 	mutable bool bCodebookHashCached = false;
 };

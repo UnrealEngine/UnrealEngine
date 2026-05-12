@@ -60,7 +60,7 @@ void SSemanticSearchIndexDialog::Construct(const FArguments& InArgs)
 	];
 
 	// Bind to index change notifications for auto-refresh
-	IndexChangedHandle = FHybridSearchIndex::Get().OnIndexChanged.AddSP(
+	IndexChangedHandle = FHybridSearchIndex::Get().OnIndexChanged().AddSP(
 		this, &SSemanticSearchIndexDialog::OnIndexChanged);
 
 	RefreshStats();
@@ -70,7 +70,7 @@ SSemanticSearchIndexDialog::~SSemanticSearchIndexDialog()
 {
 	if (IndexChangedHandle.IsValid())
 	{
-		FHybridSearchIndex::Get().OnIndexChanged.Remove(IndexChangedHandle);
+		FHybridSearchIndex::Get().OnIndexChanged().Remove(IndexChangedHandle);
 	}
 }
 
@@ -120,8 +120,10 @@ void SSemanticSearchIndexDialog::RefreshStats()
 	AddRow(LOCTEXT("VectorMemoryEst", "Est. Vector Index Memory Usage"), FText::FromString(FormatMemorySize(CachedStats.EstimatedVectorMemoryBytes)));
 	AddRow(LOCTEXT("BM25MemoryEst", "Est. BM25 Index Memory Usage"), FText::FromString(FormatMemorySize(CachedStats.EstimatedBM25MemoryBytes)));
 	AddRow(LOCTEXT("Trained", "Trained"), FText::FromString(CachedStats.bIsTrained ? TEXT("Yes") : TEXT("No")));
-	AddRow(LOCTEXT("SupportedAssets", "Supported Assets"), FText::AsNumber(CachedStats.SupportedAssetCount));
-	AddRow(LOCTEXT("FailedCount", "Failed To Index"), FText::AsNumber(CachedStats.FailedCount));
+	AddRow(LOCTEXT("SupportedAssets",        "Supported Assets"),    FText::AsNumber(CachedStats.SupportedAssetCount));
+	AddRow(LOCTEXT("IndexedCount",           "Indexed"),             FText::AsNumber(CachedStats.VectorCount));
+	AddRow(LOCTEXT("PreProcessorFailCount",  "Pre-Processor Error"), FText::AsNumber(CachedStats.PreProcessorFailedCount));
+	AddRow(LOCTEXT("FailedCount",            "Failed (retryable)"),  FText::AsNumber(CachedStats.FailedCount));
 
 	// Separator
 	StatsBox->AddSlot()

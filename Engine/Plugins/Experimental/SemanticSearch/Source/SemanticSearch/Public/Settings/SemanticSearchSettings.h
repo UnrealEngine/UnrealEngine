@@ -30,12 +30,17 @@ public:
 	SEMANTICSEARCH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
-		meta = (ToolTip = "Content browser paths to include in the semantic search index.", RelativeToGameContentDir))
-	TArray<FDirectoryPath> IndexedPaths = { {TEXT("/Game")} };
+		meta = (ToolTip = "Content browser paths to include in the semantic search index.", ContentDir, LongPackageName))
+	TArray<FDirectoryPath> IndexedPaths = { {TEXT("/")} };
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
-		meta = (ToolTip = "When true, assets without cached embeddings are sent to the backend on startup. When false, only DDC-cached assets populate the index on startup."))
-	bool bBuildUncachedOnStartup = false;
+		meta = (ToolTip = "When true, automatically loads cached embeddings from DDC on editor startup, avoiding the need to manually refresh the index."))
+	bool bAutoIndexCachedOnStartup = false;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
+		meta = (EditCondition = "bAutoIndexCachedOnStartup", EditConditionHides,
+			ToolTip = "When true, assets without cached embeddings are sent to the backend during auto-indexing on startup. When false, only DDC-cached assets are loaded. Ignored if Auto Index Cached On Startup is disabled. WARNING: This can be slow for large projects with many uncached assets."))
+	bool bAutoIndexUncachedOnStartup = false;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
 		meta = (ToolTip = "When true, assets are automatically re-indexed when saved or updated on disk."))
@@ -76,4 +81,9 @@ public:
 		meta = (ClampMin = "0.1", ClampMax = "3.0",
 			ToolTip = "Maximum L2 distance for a result to be considered a semantic match. Lower values are stricter. Results must pass this threshold OR have a BM25 keyword match to appear."))
 	float VectorDistanceCutoff = 1.2f;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Search",
+		meta = (ClampMin = "0.1", ClampMax = "3.0",
+			ToolTip = "Maximum L2 distance for 'Find Similar' results. Lower values are stricter."))
+	float SimilarityDistanceCutoff = 0.8f;
 };

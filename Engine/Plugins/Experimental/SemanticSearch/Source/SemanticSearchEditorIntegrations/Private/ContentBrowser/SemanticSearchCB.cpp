@@ -5,15 +5,18 @@
 #include "AssetProcessorManager.h"
 #include "AssetViewTypes.h"
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Experimental/ContentBrowserSearchOverride.h"
 #include "HybridSearchIndex.h"
 #include "ISemanticSearchModule.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "Input/Reply.h"
 #include "Interfaces/IEmbeddingProvider.h"
+#include "Interfaces/IVectorIndex.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
@@ -65,12 +68,14 @@ namespace Private
 		{
 			CurrentItems.Append(Items);
 
-			// When the search completed with zero matches, PublishScores left
-			// bHasInFlightRequest true so the CB keeps ticking.  Finalize here
+			// When the search completed with zero matches, the SearchAsync callback
+			// left bHasInFlightRequest true so the CB keeps ticking.  Finalize here
 			// so the amortization counter can reset on this tick.
 			if (bHasActiveResults && bHasInFlightRequest)
 			{
 				bHasInFlightRequest = false;
+				UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] OnItemsAvailable: finalizing in-flight request (Epoch=%u, Query='%ls', IncomingItems=%d, CurrentItems=%d, LastMatched=%d)",
+					ActiveEpoch, *ActiveQuery.ToString(), Items.Num(), CurrentItems.Num(), LastMatchedItems.Num());
 				PublishMatchingItems();
 				return;
 			}
@@ -82,10 +87,14 @@ namespace Private
 
 			if (ActiveQuery.IsEmpty())
 			{
-				PublishPassThrough();
+				UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] OnItemsAvailable: empty query — publishing indexed members (Epoch=%u, IncomingItems=%d, CurrentItems=%d)",
+					ActiveEpoch, Items.Num(), CurrentItems.Num());
+				PublishIndexedMembers(Items);
 			}
 			else if (bHasActiveResults)
 			{
+				UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] OnItemsAvailable: re-publishing matching items for late-arriving batch (Epoch=%u, Query='%ls', IncomingItems=%d, LastMatched=%d)",
+					ActiveEpoch, *ActiveQuery.ToString(), Items.Num(), LastMatchedItems.Num());
 				PublishMatchingItems();
 			}
 		}
@@ -97,9 +106,26 @@ namespace Private
 
 		}
 
+		// Gate hybrid SearchAsync on receiving the full item set: running the
+		// vector/BM25 query before OnItemsAvailable has delivered everything would
+		// filter against a partial IDFilter and permanently drop the unseen assets
+		// from the ranking.  We flip the flag here and drain any embedding that
+		// raced ahead of it.
 		virtual void OnAllKnownItemsAvailableImplementation() override
 		{
+			UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] OnAllKnownItemsAvailable (Epoch=%u, Query='%ls', CurrentItems=%d, PendingEmbedding=%ls)",
+				ActiveEpoch, *ActiveQuery.ToString(), CurrentItems.Num(), PendingQueryEmbedding.IsSet() ? TEXT("yes") : TEXT("no"));
+			bAllKnownItemsAvailable = true;
 
+			if (!PendingQueryEmbedding.IsSet())
+			{
+				return;
+			}
+
+			TArray<float> Embedding = MoveTemp(*PendingQueryEmbedding);
+			const uint32 Epoch = PendingQueryEmbeddingEpoch;
+			PendingQueryEmbedding.Reset();
+			DispatchHybridSearch(MoveTemp(Embedding), Epoch);
 		}
 
 	protected:
@@ -110,10 +136,17 @@ namespace Private
 		// thread is the sole synchronization point — no atomics required.
 		virtual void OnFilteringResetImplementation() override
 		{
+			UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] Filtering reset — invalidating in-flight async work (OldEpoch=%u, NewEpoch=%u, Query='%ls', CurrentItems=%d, LastMatched=%d, HadInFlight=%ls, HadActiveResults=%ls)",
+				ActiveEpoch, ActiveEpoch + 1, *ActiveQuery.ToString(), CurrentItems.Num(), LastMatchedItems.Num(),
+				bHasInFlightRequest ? TEXT("yes") : TEXT("no"), bHasActiveResults ? TEXT("yes") : TEXT("no"));
 			++ActiveEpoch;
 			bHasInFlightRequest = false;
+			InFlightPassThroughBatches = 0;
 			CurrentItems.Reset();
+			LastMatchedItems.Reset();
 			bHasActiveResults = false;
+			bAllKnownItemsAvailable = false;
+			PendingQueryEmbedding.Reset();
 
 			if (ActiveQuery.IsEmpty())
 			{
@@ -129,10 +162,70 @@ namespace Private
 
 	private:
 
-		// Bumps the epoch (invalidating any previous query's callbacks) and launches
-		// an async embedding request for the query text.
+		void HandleFindSimilar(const FString& AssetPath)
+		{
+			FSemanticSearchIndexStats Stats = FHybridSearchIndex::Get().GetCachedIndexStats();
+			if (Stats.VectorCount == 0)
+			{
+				UE_LOGF(LogSemanticSearchCB, Warning, "Find Similar: index is empty, nothing to compare against (%ls)", *AssetPath);
+				FinalizeEmptyResults();
+				return;
+			}
+
+			const int64 AssetID = GetAssetIndexID(AssetPath);
+
+			++ActiveEpoch;
+			bHasInFlightRequest = true;
+			bIsSimilaritySearch = true;
+			const uint32 Epoch = ActiveEpoch;
+
+			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
+			FHybridSearchIndex::Get().ExtractEmbeddingsAsync({ AssetID },
+				[WeakSelf, Epoch, AssetPath](TArray<int64>&& IDs, TArray<float>&& Vectors, int32 Dimension) mutable
+				{
+					TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
+					if (!Self || Self->ActiveEpoch != Epoch)
+					{
+						return;
+					}
+
+					if (IDs.IsEmpty() || Vectors.IsEmpty())
+					{
+						UE_LOGF(LogSemanticSearchCB, Warning, "Find Similar: '%ls' is not in the semantic index — returning no results", *AssetPath);
+						Self->FinalizeEmptyResults();
+						return;
+					}
+
+
+					UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] Find Similar: extracted embedding for '%ls' (Epoch=%u, Dim=%d, VectorCount=%d)",
+						*AssetPath, Epoch, Dimension, IDs.Num());
+					TArray<float> Embedding(Vectors.GetData(), Dimension);
+					Self->DispatchHybridSearch(MoveTemp(Embedding), Epoch);
+				});
+		}
+
+		// Route a "no matches" outcome through the same path the SearchAsync callback
+		// uses for zero-match hybrid searches: keep bHasInFlightRequest=true and mark
+		// results active so OnItemsAvailable finalizes on the next tick.  Skipping
+		// this leaves the CB stuck on "Applying filter…" forever.
+		void FinalizeEmptyResults()
+		{
+			LastMatchedItems.Reset();
+			bHasActiveResults = true;
+			bHasInFlightRequest = true;
+		}
+
 		void SubmitQueryAsync(FString QueryText)
 		{
+			// Parse slash commands
+			static const FString FindSimilarPrefix = TEXT("/find-similar ");
+			if (QueryText.StartsWith(FindSimilarPrefix))
+			{
+				HandleFindSimilar(QueryText.RightChop(FindSimilarPrefix.Len()));
+				return;
+			}
+
+			bIsSimilaritySearch = false;
 			TSharedPtr<IEmbeddingProvider> Provider = ISemanticSearchModule::Get().GetEmbeddingProvider();
 			if (!Provider)
 			{
@@ -158,7 +251,9 @@ namespace Private
 					}
 					if (Response.ErrorMessage.IsEmpty())
 					{
-						Self->OnQueryEmbeddingReady(MoveTemp(Response.Embedding), Epoch);
+						UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] Query embedding generated (Epoch=%u, Query='%ls', EmbeddingSize=%d)",
+							Epoch, *Self->ActiveQuery.ToString(), Response.Embedding.Num());
+						Self->DispatchHybridSearch(MoveTemp(Response.Embedding), Epoch);
 					}
 					else
 					{
@@ -169,90 +264,185 @@ namespace Private
 			}, nullptr);
 		}
 
-		void OnQueryEmbeddingReady(TArray<float> QueryEmbedding, uint32 Epoch)
+		void DispatchHybridSearch(TArray<float>&& QueryEmbedding, uint32 Epoch)
 		{
+			if (ActiveEpoch != Epoch)
+			{
+				return;
+			}
+
+			// Hold the embedding until OnAllKnownItemsAvailableImplementation fires
+			// — otherwise the IDFilter we build below only reflects the batches of
+			// items that have arrived so far, and SearchAsync will exclude the
+			// rest.  The drain happens in OnAllKnownItemsAvailableImplementation.
+			if (!bAllKnownItemsAvailable)
+			{
+				PendingQueryEmbedding = MoveTemp(QueryEmbedding);
+				PendingQueryEmbeddingEpoch = Epoch;
+				return;
+			}
+
+			UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] DispatchHybridSearch: running hybrid search (Epoch=%u, Query='%ls', CurrentItems=%d, Similarity=%ls)",
+				Epoch, *ActiveQuery.ToString(), CurrentItems.Num(), bIsSimilaritySearch ? TEXT("yes") : TEXT("no"));
 			if (CurrentItems.IsEmpty())
 			{
 				bHasInFlightRequest = false;
 				return;
 			}
 
-			// Build ID filter and ID→Item map from current visible items
-			TArray<int64> IDFilter;
-			TMap<int64, TSharedPtr<FAssetViewItem>> IDToItem;
-			IDFilter.Reserve(CurrentItems.Num());
+			// Build ItemPaths and ItemPtrs on the game thread. 
+			// Content browser data sourceaccess and CurrentItems iteration both assume GT ownership but blocking the GT while quering them is fine
+			const int32 NumItems = CurrentItems.Num();
+			TArray<FString> ItemPaths;
+			ItemPaths.SetNum(NumItems);
+			TArray<TSharedPtr<FAssetViewItem>> ItemPtrs;
+			ItemPtrs.SetNum(NumItems);
 
-			for (const TSharedPtr<FAssetViewItem>& Item : CurrentItems)
-			{
-				FAssetData AssetData;
-				if (Item->GetItem().Legacy_TryGetAssetData(AssetData))
+			constexpr int32 MinBatchSize = 8192;
+			ParallelFor(TEXT("SemanticSearchCB_BuildIDFilter"), NumItems, MinBatchSize,
+				[this, &ItemPaths, &ItemPtrs](int32 Index)
 				{
-					const int64 ID = GetAssetIndexID(AssetData);
-					IDFilter.Add(ID);
-					IDToItem.Add(ID, Item);
-				}
-			}
+					const TSharedPtr<FAssetViewItem>& Item = CurrentItems[Index];
+					if (!Item.IsValid())
+					{
+						return;
+					}
+					const FContentBrowserItem& CBItem = Item->GetItem();
+					if (!CBItem.IsFile())
+					{
+						return;
+					}
+					FString Path;
+					if (!CBItem.AppendItemObjectPath(Path))
+					{
+						return;
+					}
+					ItemPaths[Index] = MoveTemp(Path);
+					ItemPtrs[Index] = Item;
+				});
 
-			// Single hybrid search call — vector + BM25 fusion, scoped to visible items
-			const int32 K = IDFilter.Num();
-			TArray<FHybridSearchResult> Results =
-				FHybridSearchIndex::Get().Search(
-					ActiveQuery.ToString(), QueryEmbedding, K, IDFilter);
-
-			// Map results back to FAssetViewItems, filtering out low-relevance noise
+			// UObject and FText reads must happen on the game thread.
+			// Everything downstream runs on a worker.
+			FString QueryText = bIsSimilaritySearch ? FString() : ActiveQuery.ToString();
+			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
+			const bool bSimilarity = bIsSimilaritySearch;
 			const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-			const float DistanceCutoff = Settings ? Settings->VectorDistanceCutoff : 1.25f;
+			const float DistanceCutoff = bSimilarity
+				? (Settings ? Settings->SimilarityDistanceCutoff : 0.8f)
+				: (Settings ? Settings->VectorDistanceCutoff : 1.25f);
 
-			using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
-			TArray<FScoreEntry> Scores;
-			Scores.Reserve(Results.Num());
-			for (const FHybridSearchResult& Result : Results)
-			{
-				const bool bHasKeywordMatch = Result.BM25Score > 0.0f;
-				const bool bHasSemanticMatch = Result.VectorDistance >= 0.0f
-					&& Result.VectorDistance < DistanceCutoff;
-
-				if (!bHasKeywordMatch && !bHasSemanticMatch)
+			AsyncTask(ENamedThreads::AnyBackgroundHiPriTask,
+				[WeakSelf, Epoch, bSimilarity, DistanceCutoff, NumItems,
+				 QueryText = MoveTemp(QueryText),
+				 QueryEmbedding = MoveTemp(QueryEmbedding),
+				 ItemPaths = MoveTemp(ItemPaths),
+				 ItemPtrs = MoveTemp(ItemPtrs)]() mutable
 				{
-					continue;
-				}
+					TMap<int64, TWeakPtr<FAssetViewItem>> IDToItem;
+					IDToItem.Reserve(NumItems);
+					for (int32 i = 0; i < NumItems; ++i)
+					{
+						const FString& ItemPath = ItemPaths[i];
+						if (ItemPath.IsEmpty())
+						{
+							continue;
+						}
+						const int64 ID = GetAssetIndexID(ItemPath);
+						IDToItem.Add(ID, ItemPtrs[i]);
+					}
 
-				if (TSharedPtr<FAssetViewItem>* ItemPtr = IDToItem.Find(Result.ID))
-				{
-					Scores.Add({*ItemPtr, Result.RRFScore});
-				}
-			}
+					TArray<int64> IDFilter;
+					IDToItem.GetKeys(IDFilter);
 
-			PublishScores(MoveTemp(Scores));
-		}
+					// Empty QueryText on similarity search forces vector-only ranking (skips BM25).
+					const int32 K = IDFilter.Num();
+					ISemanticSearchModule::Get().SearchAsync(
+						QueryText, QueryEmbedding, K, IDFilter,
+						[WeakSelf, Epoch, bSimilarity, DistanceCutoff, IDToItem = MoveTemp(IDToItem)](TArray<FHybridSearchResult>&& Results) mutable
+						{
+							// Bail out if the search is cancel
+							TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
+							if (!Self || Self->ActiveEpoch != Epoch)
+							{
+								return;
+							}
 
-		void PublishScores(TArray<TPair<TSharedPtr<FAssetViewItem>, float>>&& Scores)
-		{
-			Scores.Sort([](const TPair<TSharedPtr<FAssetViewItem>, float>& A,
-			               const TPair<TSharedPtr<FAssetViewItem>, float>& B)
-			{
-				return A.Value > B.Value;
+							AsyncTask(ENamedThreads::AnyBackgroundHiPriTask,
+								[WeakSelf, Epoch, bSimilarity, DistanceCutoff,
+								 IDToItem = MoveTemp(IDToItem),
+								 Results = MoveTemp(Results)]() mutable
+								{
+									using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
+
+								
+									const int32 NumResults = Results.Num();
+									TArray<FScoreEntry> RawScores;
+									RawScores.SetNum(NumResults);
+
+									constexpr int32 ResultsMinBatchSize = 8192;
+									ParallelFor(TEXT("SemanticSearchCB_MapResults"), NumResults, ResultsMinBatchSize,
+										[&Results, &IDToItem, &RawScores, bSimilarity, DistanceCutoff](int32 i)
+										{
+											const FHybridSearchResult& Result = Results[i];
+											const bool bHasKeywordMatch = !bSimilarity && Result.BM25Score > 0.0f;
+											const bool bHasSemanticMatch = Result.VectorDistance >= 0.0f
+												&& Result.VectorDistance < DistanceCutoff;
+
+											if (!bHasKeywordMatch && !bHasSemanticMatch)
+											{
+												return;
+											}
+
+											if (const TWeakPtr<FAssetViewItem>* WeakItem = IDToItem.Find(Result.ID))
+											{
+												if (TSharedPtr<FAssetViewItem> Item = WeakItem->Pin())
+												{
+													RawScores[i] = {MoveTemp(Item), Result.RRFScore};
+												}
+											}
+										});
+
+									TArray<FScoreEntry> Scores;
+									Scores.Reserve(NumResults);
+									for (FScoreEntry& Entry : RawScores)
+									{
+										if (Entry.Key.IsValid())
+										{
+											Scores.Add(MoveTemp(Entry));
+										}
+									}
+
+									// Sort runs in the worker. O(N log N) dominates for large result sets
+									Scores.Sort([](const FScoreEntry& A, const FScoreEntry& B)
+									{
+										return A.Value > B.Value;
+									});
+
+									AsyncTask(ENamedThreads::GameThread,
+										[WeakSelf, Epoch, Scores = MoveTemp(Scores)]() mutable
+										{
+											// Bail if canceled
+											TSharedPtr<FSemanticSearchAssetViewOverride> GTSelf = WeakSelf.Pin();
+											if (!GTSelf || GTSelf->ActiveEpoch != Epoch)
+											{
+												return;
+											}
+
+											GTSelf->LastMatchedItems.Reset(Scores.Num());
+											for (auto& [Item, Score] : Scores)
+											{
+												GTSelf->LastMatchedItems.Add(MoveTemp(Item));
+											}
+
+											GTSelf->bHasActiveResults = true;
+											UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] Publish: publishing %d matching items (Epoch=%u, Query='%ls', Similarity=%ls)",
+												GTSelf->LastMatchedItems.Num(), GTSelf->ActiveEpoch, *GTSelf->ActiveQuery.ToString(), GTSelf->bIsSimilaritySearch ? TEXT("yes") : TEXT("no"));
+											GTSelf->bHasInFlightRequest = false;
+											GTSelf->PublishMatchingItems();
+										});
+								});
+					});
 			});
-
-			LastMatchedItems.Reset(Scores.Num());
-			for (auto& [Item, Score] : Scores)
-			{
-				LastMatchedItems.Add(MoveTemp(Item));
-			}
-
-			bHasActiveResults = true;
-
-			if (LastMatchedItems.IsEmpty())
-			{
-				// Keep bHasInFlightRequest true so the CB's HasItemsPendingFilter()
-				// returns true for one more ProcessItemsPendingFilter tick — that lets
-				// the amortization counter (InitialNumAmortizedTasks) reach the reset
-				// path.  OnItemsAvailable() will finalize on the next tick.
-				return;
-			}
-
-			bHasInFlightRequest = false;
-			PublishMatchingItems();
 		}
 
 		void PublishMatchingItems()
@@ -260,29 +450,114 @@ namespace Private
 			PublishResults(MakeArrayView(LastMatchedItems));
 		}
 
-		// When no query is active, surface every item that is a folder or has asset data.
-		void PublishPassThrough()
+		// When AI mode is on but no search query is set, still gate the asset view by index
+		// membership: publish folders immediately, and publish assets only if ContainsAsync
+		// reports them as present in the semantic index.  Without this the CB would otherwise
+		// show everything — including unindexed assets — and "Find Similar" on those would
+		// silently return no results.
+		void PublishIndexedMembers(TArrayView<const TSharedPtr<FAssetViewItem>> Items)
 		{
-			TArray<TSharedPtr<FAssetViewItem>> PassedItems;
-			PassedItems.Reserve(CurrentItems.Num());
-			for (const TSharedPtr<FAssetViewItem>& Item : CurrentItems)
+			TArray<TSharedPtr<FAssetViewItem>> FoldersAndFailed;
+			TArray<int64> IDs;
+			TMap<int64, TSharedPtr<FAssetViewItem>> IDToItem;
+			FoldersAndFailed.Reserve(Items.Num());
+			IDs.Reserve(Items.Num());
+
+			FString PathBuf;
+			for (const TSharedPtr<FAssetViewItem>& Item : Items)
 			{
-				FAssetData AssetData;
 				const FContentBrowserItem& ItemRef = Item->GetItem();
-				if (ItemRef.IsFolder() || ItemRef.Legacy_TryGetAssetData(AssetData))
+				if (ItemRef.IsFolder())
 				{
-					PassedItems.Add(Item);
+					FoldersAndFailed.Add(Item);
+					continue;
 				}
+
+				PathBuf.Reset();
+				if (!ItemRef.AppendItemObjectPath(PathBuf))
+				{
+					continue;
+				}
+
+				const int64 ID = GetAssetIndexID(PathBuf);
+				IDs.Add(ID);
+				IDToItem.Add(ID, Item);
 			}
-			PublishResults(MakeArrayView(PassedItems));
+
+			// Folders are always visible so the user can keep navigating.
+			if (!FoldersAndFailed.IsEmpty())
+			{
+				PublishResults(MakeArrayView(FoldersAndFailed));
+			}
+
+			if (IDs.IsEmpty())
+			{
+				return;
+			}
+
+			++InFlightPassThroughBatches;
+			bHasInFlightRequest = true;
+
+			const uint32 Epoch = ActiveEpoch;
+			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
+			FHybridSearchIndex::Get().ContainsAsync(MoveTemp(IDs),
+				[WeakSelf, Epoch, IDToItem = MoveTemp(IDToItem)](TSet<int64>&& Present) mutable
+				{
+					TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
+					if (!Self || Self->ActiveEpoch != Epoch)
+					{
+						return;
+					}
+
+					TArray<TSharedPtr<FAssetViewItem>> Matched;
+					Matched.Reserve(Present.Num());
+					for (int64 ID : Present)
+					{
+						if (TSharedPtr<FAssetViewItem>* ItemPtr = IDToItem.Find(ID))
+						{
+							Matched.Add(*ItemPtr);
+						}
+					}
+
+					const bool bIsLastBatch = (--Self->InFlightPassThroughBatches <= 0);
+					if (bIsLastBatch)
+					{
+						Self->InFlightPassThroughBatches = 0;
+					}
+
+					if (!Matched.IsEmpty())
+					{
+						if (bIsLastBatch)
+						{
+							Self->bHasInFlightRequest = false;
+						}
+						Self->PublishResults(MakeArrayView(Matched));
+					}
+					else if (bIsLastBatch)
+					{
+						// Last batch came back with no matches and nothing queued to publish.
+						// Keep bHasInFlightRequest=true for one more filter tick so
+						// SAssetView::Tick re-enters its filter block — that's the only
+						// path that resets InitialNumAmortizedTasks, which is what clears
+						// the "Applying filter…" text.  Next tick hits the finalize branch
+						// in OnItemsAvailable, flips bHasInFlightRequest=false, and the CB
+						// settles into an empty-results state.
+						Self->bHasActiveResults = true;
+					}
+				});
 		}
 
 		FText ActiveQuery;
 		TArray<TSharedPtr<FAssetViewItem>> CurrentItems;
 		TArray<TSharedPtr<FAssetViewItem>> LastMatchedItems;
+		TOptional<TArray<float>> PendingQueryEmbedding;
+		uint32 PendingQueryEmbeddingEpoch = 0;
 		uint32 ActiveEpoch = 0;
+		int32 InFlightPassThroughBatches = 0;
 		bool bHasInFlightRequest = false;
 		bool bHasActiveResults = false;
+		bool bIsSimilaritySearch = false;
+		bool bAllKnownItemsAvailable = false;
 	};
 
 	// ---------------------------------------------------------------------------
@@ -385,12 +660,19 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 					auto GetUnindexedCount = []() -> int32
 					{
 						const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
-						return FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount);
+						return FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount - Stats.PreProcessorFailedCount);
 					};
 
 					auto IsNotIndexing = []() -> bool
 					{
 						return !UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats().bIsIndexing;
+					};
+
+					auto IndexingVisibility = []() -> EVisibility
+					{
+						return UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats().bIsIndexing
+							? EVisibility::Visible
+							: EVisibility::Collapsed;
 					};
 
 					auto MakeRefreshButton = [](const FSlateBrush* Icon) -> TSharedRef<SWidget>
@@ -457,6 +739,9 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.IsEnabled_Lambda(IsNotIndexing)
 										.OnClicked_Lambda([]()
 										{
+											// Flip the button to disabled immediately; async enumeration + DDC
+											// setup in IndexAllAssets would otherwise leave it clickable.
+											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
 											UE::SemanticSearch::ISemanticSearchModule::Get().IndexAllAssets(/*bForceBuild=*/true);
 											return FReply::Handled();
 										})
@@ -488,7 +773,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.Text_Lambda([]() -> FText
 										{
 											const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
-											const int32 Unindexed = FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount);
+											const int32 Unindexed = FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount - Stats.PreProcessorFailedCount);
 											return FText::Format(NSLOCTEXT("SemanticSearch", "UnindexedCount", "| {0} unindexed"), FText::AsNumber(Unindexed));
 										})
 									]
@@ -504,22 +789,65 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.IsEnabled_Lambda(IsNotIndexing)
 										.OnClicked_Lambda([]()
 										{
-											UE::SemanticSearch::FHybridSearchIndex& Index = UE::SemanticSearch::FHybridSearchIndex::Get();
-											UE::SemanticSearch::FAssetProcessorManager& ProcessorManager = UE::SemanticSearch::FAssetProcessorManager::Get();
-											UE::SemanticSearch::ISemanticSearchModule& Module = UE::SemanticSearch::ISemanticSearchModule::Get();
+											// Flip the button to disabled immediately — the async AR enumeration
+											// + ContainsAsync/IsFailedAsync filter below would otherwise leave it
+											// clickable until IndexAssets' OnBatchIndexingStarted fires later.
+											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
 											IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
+											TArray<int64> CandidateIDs;
+											TMap<int64, FAssetData> IDToAsset;
 											AR.EnumerateAllAssets([&](const FAssetData& Asset)
 											{
 												if (!Asset.IsRedirector()
-													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset)
-													&& ProcessorManager.GetProcessorForAsset(Asset)
-													&& !Index.Contains(Asset))
+													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset))
 												{
-													Module.IndexAsset(Asset);
+													int64 ID = UE::SemanticSearch::GetAssetIndexID(Asset);
+													CandidateIDs.Add(ID);
+													IDToAsset.Add(ID, Asset);
 												}
 												return true;
 											});
+
+											// Filter to IDs that are neither already indexed nor in the failed set
+											// (failed assets have their own "Retry failed" button). Otherwise the progress
+											// bar total gets inflated with assets that short-circuit via DDC hits,
+											// desyncing it from the CB "unindexed" counter.
+											TArray<int64> CandidateIDsCopy = CandidateIDs;
+											UE::SemanticSearch::FHybridSearchIndex::Get().ContainsAsync(MoveTemp(CandidateIDsCopy),
+												[CandidateIDs = MoveTemp(CandidateIDs), IDToAsset = MoveTemp(IDToAsset)]
+												(TSet<int64>&& IndexedIDs) mutable
+												{
+													TArray<int64> RemainingIDs;
+													RemainingIDs.Reserve(CandidateIDs.Num() - IndexedIDs.Num());
+													for (int64 ID : CandidateIDs)
+													{
+														if (!IndexedIDs.Contains(ID))
+														{
+															RemainingIDs.Add(ID);
+														}
+													}
+
+													UE::SemanticSearch::FHybridSearchIndex::Get().IsFailedAsync(RemainingIDs,
+														[RemainingIDs, IDToAsset = MoveTemp(IDToAsset)]
+														(TSet<int64>&& FailedIDs) mutable
+														{
+															TArray<FAssetData> AssetsToIndex;
+															AssetsToIndex.Reserve(RemainingIDs.Num() - FailedIDs.Num());
+															for (int64 ID : RemainingIDs)
+															{
+																if (FailedIDs.Contains(ID))
+																{
+																	continue;
+																}
+																if (const FAssetData* Asset = IDToAsset.Find(ID))
+																{
+																	AssetsToIndex.Add(*Asset);
+																}
+															}
+															UE::SemanticSearch::ISemanticSearchModule::Get().IndexAssets(AssetsToIndex);
+														});
+												});
 											return FReply::Handled();
 										})
 										[
@@ -537,7 +865,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 									SNew(SHorizontalBox)
 									.Visibility_Lambda([]()
 									{
-										return UE::SemanticSearch::FHybridSearchIndex::Get().GetFailedCount() > 0
+										return UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().FailedCount > 0
 											? EVisibility::Visible
 											: EVisibility::Collapsed;
 									})
@@ -549,7 +877,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.TextStyle(FAppStyle::Get(), "SmallText")
 										.Text_Lambda([]() -> FText
 										{
-											const int32 Failed = UE::SemanticSearch::FHybridSearchIndex::Get().GetFailedCount();
+											const int32 Failed = UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().FailedCount;
 											return FText::Format(NSLOCTEXT("SemanticSearch", "FailedCount", "| {0} failed"), FText::AsNumber(Failed));
 										})
 									]
@@ -565,27 +893,95 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.IsEnabled_Lambda(IsNotIndexing)
 										.OnClicked_Lambda([]()
 										{
-											UE::SemanticSearch::FHybridSearchIndex& Index = UE::SemanticSearch::FHybridSearchIndex::Get();
-											UE::SemanticSearch::FAssetProcessorManager& ProcessorManager = UE::SemanticSearch::FAssetProcessorManager::Get();
-											UE::SemanticSearch::ISemanticSearchModule& Module = UE::SemanticSearch::ISemanticSearchModule::Get();
+											// Flip the button to disabled immediately — IsRetryableFailedAsync
+											// + IndexAssets below are async; without this the button stays
+											// clickable during the spin-up window.
+											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
 											IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
+											TArray<int64> CandidateIDs;
+											TMap<int64, FAssetData> IDToAsset;
 											AR.EnumerateAllAssets([&](const FAssetData& Asset)
 											{
 												if (!Asset.IsRedirector()
-													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset)
-													&& ProcessorManager.GetProcessorForAsset(Asset)
-													&& Index.IsFailed(UE::SemanticSearch::GetAssetIndexID(Asset)))
+													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset))
 												{
-													Module.IndexAsset(Asset);
+													int64 ID = UE::SemanticSearch::GetAssetIndexID(Asset);
+													CandidateIDs.Add(ID);
+													IDToAsset.Add(ID, Asset);
 												}
 												return true;
 											});
+
+											// Retryable only — pre-processor failures are permanent and must not be looped back
+											// into indexing (they'd just fail the same way again).
+											UE::SemanticSearch::FHybridSearchIndex::Get().IsRetryableFailedAsync(MoveTemp(CandidateIDs),
+												[IDToAsset = MoveTemp(IDToAsset)](TSet<int64>&& FailedIDs)
+												{
+													TArray<FAssetData> AssetsToRetry;
+													AssetsToRetry.Reserve(FailedIDs.Num());
+													for (int64 ID : FailedIDs)
+													{
+														if (const FAssetData* Asset = IDToAsset.Find(ID))
+														{
+															AssetsToRetry.Add(*Asset);
+														}
+													}
+													UE::SemanticSearch::ISemanticSearchModule::Get().IndexAssets(AssetsToRetry);
+												});
 											return FReply::Handled();
 										})
 										[
 											MakeRefreshButton(RefreshIcon)
 										]
+									]
+								]
+
+								// " | {N} errors" — pre-processor failures. No retry button: these are permanent
+								// (e.g. asset has no thumbnail) and looping them through indexing would just
+								// fail again. Clearing requires a force-rebuild via the re-index-all button above.
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								.Padding(4.f, 0.f, 0.f, 0.f)
+								[
+									SNew(STextBlock)
+									.TextStyle(FAppStyle::Get(), "SmallText")
+									.Visibility_Lambda([]()
+									{
+										return UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().PreProcessorFailedCount > 0
+											? EVisibility::Visible
+											: EVisibility::Collapsed;
+									})
+									.ToolTipText(NSLOCTEXT("SemanticSearch", "PreProcessorErrorTooltip",
+										"Assets that can't be indexed because the pre-processor step failed (e.g. the asset has no saved thumbnail). These are persistent and won't be retried unless you re-index all assets."))
+									.Text_Lambda([]() -> FText
+									{
+										const int32 N = UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().PreProcessorFailedCount;
+										return FText::Format(NSLOCTEXT("SemanticSearch", "PreProcessorErrorCount", "| {0} errors"), FText::AsNumber(N));
+									})
+								]
+
+								// Cancel indexing button (only visible while indexing) — rightmost slot
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								.Padding(4.f, 0.f, 0.f, 0.f)
+								[
+									SNew(SButton)
+									.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
+									.ContentPadding(FMargin(2.f, 0.f))
+									.ToolTipText(NSLOCTEXT("SemanticSearch", "CancelIndexingTooltip", "Cancel all in-flight indexing tasks and clear the queue"))
+									.Visibility_Lambda(IndexingVisibility)
+									.OnClicked_Lambda([]()
+									{
+										UE::SemanticSearch::ISemanticSearchModule::Get().CancelIndexing();
+										return FReply::Handled();
+									})
+									[
+										SNew(SImage)
+										.Image(FAppStyle::GetBrush("Icons.X"))
+										.DesiredSizeOverride(FVector2D(12.f, 12.f))
 									]
 								]
 							],
@@ -594,3 +990,53 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 				}));
 		}
 	});
+
+// ---------------------------------------------------------------------------
+// "Find Similar" context menu item for assets
+// ---------------------------------------------------------------------------
+
+static FDelayedAutoRegisterHelper SemanticSearchFindSimilarContextMenu(
+	EDelayedRegisterRunPhase::EndOfEngineInit,
+	[]
+	{
+		if (UToolMenu* AssetMenu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu"))
+		{
+			FToolMenuSection& Section = AssetMenu->FindOrAddSection("SemanticSearchActions");
+			Section.AddDynamicEntry(
+				"FindSimilarEntry",
+				FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				{
+					const UContentBrowserAssetContextMenuContext* Context =
+						InSection.FindContext<UContentBrowserAssetContextMenuContext>();
+					if (!Context || Context->SelectedAssets.Num() != 1)
+					{
+						return;
+					}
+
+					if (!UE::SemanticSearch::ContentBrowser::bIsAIActive)
+					{
+						return;
+					}
+
+					const FAssetData& SelectedAsset = Context->SelectedAssets[0];
+					if (UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().VectorCount == 0)
+					{
+						return;
+					}
+
+					InSection.AddMenuEntry(
+						"FindSimilar",
+						NSLOCTEXT("SemanticSearch", "FindSimilarLabel", "Find Similar"),
+						NSLOCTEXT("SemanticSearch", "FindSimilarTooltip", "Find semantically similar assets using the embedding index"),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([SelectedAsset]()
+						{
+							FContentBrowserModule& CBModule = FModuleManager::GetModuleChecked<FContentBrowserModule>("ContentBrowser");
+							FString Command = FString::Printf(TEXT("/find-similar %s"), *SelectedAsset.GetObjectPathString());
+							CBModule.Get().SetSearchText(FText::FromString(Command));
+						}))
+					);
+				}));
+		}
+	});
+

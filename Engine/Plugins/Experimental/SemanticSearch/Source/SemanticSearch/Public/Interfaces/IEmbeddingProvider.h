@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Dom/JsonObject.h"
+#include "HybridSearchIndex.h"
 #include "Templates/Function.h"
 
 namespace UE::DerivedData
@@ -43,11 +44,14 @@ namespace UE::SemanticSearch
 
 	/**
 	 * Response from caption generation.
-	 * Success if ErrorMessage is empty.
+	 * Success if ErrorMessage is empty (FailureReason == None).
 	 */
 	struct FCaptionResponse
 	{
 		FString ErrorMessage;
+
+		/** Classification of the failure, if any. Populated by the provider layer. */
+		EAssetIndexFailureReason FailureReason = EAssetIndexFailureReason::None;
 
 		FString Caption;
 
@@ -56,11 +60,14 @@ namespace UE::SemanticSearch
 
 	/**
 	 * Response from embedding generation.
-	 * Success if ErrorMessage is empty.
+	 * Success if ErrorMessage is empty (FailureReason == None).
 	 */
 	struct FEmbeddingResponse
 	{
 		FString ErrorMessage;
+
+		/** Classification of the failure, if any. Populated by the provider layer. */
+		EAssetIndexFailureReason FailureReason = EAssetIndexFailureReason::None;
 
 		TArray<float> Embedding;
 
@@ -110,5 +117,16 @@ namespace UE::SemanticSearch
 			const FStringView Text,
 			FOnEmbeddingComplete&& OnComplete,
 			DerivedData::FRequestOwner* RequestOwner) = 0;
+
+		/**
+		 * Get a hash that represents the configuration of this embedding provider
+		 */
+		virtual uint32 GetConfigHash() const = 0;
+
+		/**
+		 * Cancel all pending requests that have not yet been dispatched.
+		 * Default implementation is no-op for providers that don't queue requests.
+		 */
+		virtual void CancelAllPendingRequests() {}
 	};
 }
