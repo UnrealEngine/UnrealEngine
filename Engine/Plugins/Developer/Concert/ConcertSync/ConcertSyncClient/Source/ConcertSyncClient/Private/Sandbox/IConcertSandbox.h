@@ -27,15 +27,6 @@ public:
 	 */
 	virtual FPersistResult PersistSandbox(TArrayView<const FString> InFiles, FPersistParameters InParams) = 0;
 
-	/** 
-	 *	Discard the sandbox state
-	 *	This will trigger directory watcher notifications for files that are restored.
-	 *	This will also gather packages that need to be hot reloaded or purge from memory
-	 *	@param OutPackagePendingHotReload	Array to be filled with package name that need to be hot reloaded
-	 *	@param OutPackagesPendingPurge		Array to be filled with package name that need to be purged
-	 */
-	virtual void DiscardSandbox(TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge) = 0;
-
 	/** @return true if the given package file exists on non sandbox path. */
 	virtual bool DeletedPackageExistsInNonSandbox(FString InFilename) const = 0;
 

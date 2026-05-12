@@ -9,6 +9,7 @@
 #include "ConcertClientPersistData.h"
 #include "IConcertClientModule.h"
 #include "Misc/Attribute.h"
+#include "Sandbox/ConcertPackageSandbox.h"
 #include "Sandbox/IConcertSandbox.h"
 
 
@@ -112,6 +113,11 @@ public:
 	 * Returns true if the named package is participating in a package reload.
 	 */
 	bool IsReloadingPackage(FName PackageName) const;
+	
+	/** Enqueues a package for hot reload. */
+	void EnqueueHotReload(FName InPackageName) { PackagesPendingHotReload.Add(InPackageName); }
+	/** Enqueues a package for purge. */
+	void EnqueuePurge(FName InPackageName) { PackagesPendingPurge.Add(InPackageName); }
 
 private:
 	/**
@@ -201,7 +207,7 @@ private:
 
 #if WITH_EDITOR
 	/** Sandbox for storing package changes to disk within a Concert session. */
-	TUniquePtr<UE::ConcertSyncClient::IConcertSandbox> SandboxManager; // TODO UE-354294: Will need to ensure the sandbox also works on cooked clients
+	TUniquePtr<UE::ConcertSyncClient::FConcertPackageSandbox> SandboxManager; // TODO UE-354294: Will need to ensure the sandbox also works on cooked clients
 #endif
 
 	/**
