@@ -26,6 +26,18 @@ namespace MediaProfilePlaybackManager
 {
 	class FManagedViewport;
 	class FActiveViewport;
+	
+	/**
+	 * Queries a config property (MediaProfile.bAllowActiveViewportCapture, in DefaultEngine.ini) to determine if active viewport capture is allowed.
+	 * If disabled, attempting to start active viewport captures in the playback manager will fail.
+	 */
+	MEDIAPROFILE_API bool IsActiveViewportCaptureAllowed();
+	
+	/**
+	 * Queries a config property (MediaProfile.bAllowManagedViewportCapture, in DefaultEngine.ini) to determine if managed viewport capture is allowed.
+	 * If disabled, attempting to start managed viewport captures in the playback manager will fail.
+	 */
+	MEDIAPROFILE_API bool IsManagedViewportCaptureAllowed();
 }
 
 /** Manages playback of media items within a media profile */

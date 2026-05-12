@@ -16,4 +16,7 @@ public:
 
 	/** Gets the global media profile manager */
 	virtual IMediaProfileManager& GetProfileManager() = 0;
+	
+	/** Gets whether the engine has been loaded with the necessary components to allow media captures using a level editor viewport client */
+	virtual bool CanCaptureWithLevelEditorViewportClients() = 0;
 };
