@@ -49,10 +49,11 @@ namespace AutomationScripts.Oplog
 				var entry = PackageEntries[i];
 				data.Metadata[i] = new PackageMetadata(
 					entry.PackageName,
-					entry.Filename,
 					entry.PackageId,
 					entry.Flags,
-					StartupPackages.Contains(entry.PackageName));
+					StartupPackages.Contains(entry.PackageName),
+					entry.PackageFiles,
+					entry.BulkDataFiles);
 
 				data.IndexById[entry.PackageId]    = i;
 				data.IndexByName[entry.PackageName] = i;

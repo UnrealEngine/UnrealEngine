@@ -50,7 +50,14 @@ namespace AutomationScripts.Oplog
 					result[chunk] = packages;
 				}
 				PackageMetadata meta = graph.GetMetadata(node);
-				packages.Add(string.IsNullOrEmpty(meta.Filename) ? meta.PackageName : meta.Filename);
+				foreach (PackageFileInfo file in meta.PackageFiles)
+				{
+					packages.Add(file.Filename);
+				}
+				foreach (PackageFileInfo file in meta.BulkDataFiles)
+				{
+					packages.Add(file.Filename);
+				}
 			}
 
 			int totalPackages = 0;

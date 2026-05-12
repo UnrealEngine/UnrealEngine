@@ -35,6 +35,22 @@ namespace AutomationScripts.Oplog
 		public static bool operator !=(PackageNode left, PackageNode right) => !left.Equals(right);
 	}
 
+	/// <summary>Identifies which oplog array a <see cref="PackageFileInfo"/> was read from.</summary>
+	public enum EPackageFileType
+	{
+		PackageData,   // from the packagedata array (e.g. .uasset)
+		Bulk,          // from bulkdata array, type = "Standard" (e.g. .ubulk)
+		BulkOptional,  // from bulkdata array, type = "Optional" (e.g. .uptnl)
+	}
+
+	/// <summary>Metadata for a single physical file associated with a cooked package.</summary>
+	public readonly record struct PackageFileInfo(
+		string Id,
+		long Size,
+		string Filename,
+		EPackageFileType FileType
+	);
+
 	/// <summary>
 	/// Metadata for a package node in the package graph.
 	/// All fields reflect what was stored in the oplog at cook time.
@@ -44,9 +60,6 @@ namespace AutomationScripts.Oplog
 	{
 		/// <summary>Lowercase package name (e.g. "/game/foo/bar").</summary>
 		public string PackageName { get; }
-
-		/// <summary>Cooked filename from the oplog (e.g. "MyGame/Saved/Cooked/.../Foo.uasset"). Empty if not present in oplog.</summary>
-		public string Filename { get; }
 
 		/// <summary>FPackageId value — 64-bit hash of the package name.</summary>
 		public ulong PackageId { get; }
@@ -60,18 +73,26 @@ namespace AutomationScripts.Oplog
 		/// </summary>
 		public bool IsStartupPackage { get; }
 
+		/// <summary>Files from the oplog packagedata array for this package (e.g. .uasset).</summary>
+		public IReadOnlyList<PackageFileInfo> PackageFiles { get; }
+
+		/// <summary>Files from the oplog bulkdata array for this package (e.g. .ubulk, .uptnl).</summary>
+		public IReadOnlyList<PackageFileInfo> BulkDataFiles { get; }
+
 		internal PackageMetadata(
 			string packageName,
-			string filename,
 			ulong packageId,
 			uint flags,
-			bool isStartupPackage)
+			bool isStartupPackage,
+			IReadOnlyList<PackageFileInfo>? packageFiles = null,
+			IReadOnlyList<PackageFileInfo>? bulkDataFiles = null)
 		{
 			PackageName = packageName;
-			Filename = filename;
 			PackageId = packageId;
 			Flags = flags;
 			IsStartupPackage = isStartupPackage;
+			PackageFiles = packageFiles ?? [];
+			BulkDataFiles = bulkDataFiles ?? [];
 		}
 	}
 
