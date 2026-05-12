@@ -1711,7 +1711,7 @@ public:
 	EImportErrorCode GetJointsForBodyConformingFromDNA(const FString& InBodyDnaFilePath, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
 	
 	/* Conforms the body mesh to target parameters */
-	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
+	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh, bool bUpdateFaceStateFromBody);
 	
 	/* Conforms the body and head meshes to target meshes */
 	bool ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams, bool bBlocking = false);
@@ -1820,7 +1820,7 @@ public:
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
-	bool ConformBodyToTarget(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
+	bool ConformBodyToTarget(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh, bool bUpdateFaceFromBody);
 
 	/* Set custom body joints */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
