@@ -372,7 +372,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_GroupEdges(
 	if (!SelectionEditor.GetQueryConfig().bHitBackFaces)
 	{
 		SpatialQueryOptions.TriangleFilterF = [&](int32 Tid) {
-			return GetColliderMesh()->GetTriNormal(Tid).Dot(RayInfo.WorldRay.Direction) < 0;
+			return GetColliderMesh()->GetTriNormal(Tid).Dot(LocalRay.Direction) < 0;
 		};
 	}
 	
