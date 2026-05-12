@@ -14,6 +14,7 @@
 
 struct FFieldPath;
 struct FInstancedStruct;
+struct FInstancedStructContainer;
 
 namespace PlainProps::UE
 {
@@ -124,6 +125,7 @@ struct FCommonStructIds
 	FDualStructId				ReferencePropertyValue;
 	FDualStructId				PropertyBag;
 	FDualStructId				InstancedStruct;
+	FDualStructId				InstancedStructContainer;
 };
 
 struct FCommonMemberIds
@@ -142,6 +144,7 @@ struct FCommonMemberIds
 	FMemberId					Invocations;
 	FMemberId					Path;
 	FMemberId					Owner;
+	FMemberId					Items;
 };
 
 struct FVerseTypenameIds
@@ -375,6 +378,26 @@ struct FInstancedStructBinding : ICustomBinding
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
+//////////////////////////////////////////////////////////////////////////
+
+struct FInstancedStructContainerBinding : ICustomBinding, IItemRangeBinding
+{
+	using Type = FInstancedStructContainer;
+	const FMemberId			MemberIds[1];
+
+	using SizeType = int32;
+	inline static constexpr std::string_view RangeBindName = "InstancedStructContainer";
+
+	FInstancedStructContainerBinding(TPropertySpecifier<1>& Spec);
+
+	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	bool			Diff(const Type& A, const Type& B, const FBindContext& Ctx) const;
+
+	virtual void	ReadItems(FSaveRangeContext& Ctx) const override;
+	virtual void	MakeItems(FLoadRangeContext& Ctx) const override;
+};
+
 } // namespace PlainProps::UE
 
 namespace PlainProps
@@ -399,6 +422,7 @@ template<> struct TCustomBind<FFieldPath> { using Type = UE::FFieldPathBinding; 
 template<> struct TCustomBind<FScriptDelegate> { using Type = UE::FDelegateBinding; };
 template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = UE::FMulticastInlineDelegateBinding; };
 template<> struct TCustomBind<FInstancedStruct> { using Type = UE::FInstancedStructBinding; };
+template<> struct TCustomBind<FInstancedStructContainer> { using Type = UE::FInstancedStructContainerBinding; };
 
 // Temporary way to tie certain Core types to /Script/CoreUObject scope
 template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FName>>()			{ return UE::GUE.Scopes.CoreUObject; }

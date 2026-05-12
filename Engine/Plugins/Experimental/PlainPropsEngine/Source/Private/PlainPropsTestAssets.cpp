@@ -208,6 +208,9 @@ TArray<UObject*> CreateTestAssets()
 {
 	TArray<UObject*> Assets;
 
+	UPlainPropsTestEmptyDataAsset* EmptyAsset = CreateTestAsset<UPlainPropsTestEmptyDataAsset>(TEXT("PlainPropsTestEmptyDataAsset"));
+	Assets.Add(EmptyAsset);
+
 	{
 		UPlainPropsInstancedStructTestAsset* TestAsset = CreateTestAsset<UPlainPropsInstancedStructTestAsset>(TEXT("PlainPropsInstancedStructTestAssetModified"));
 		{
@@ -267,6 +270,37 @@ TArray<UObject*> CreateTestAssets()
 
 		{
 			TestAsset->EmptyStruct.InitializeAs<FPlainPropsInstancedStructTestCustomBound>(FPlainPropsInstancedStructTestCustomBound{ { true }, 12 });
+		}
+
+		{
+			FPlainPropsInstancedStructTestSchemaA& InstancedStruct = TestAsset->StructContainer[0].Get<FPlainPropsInstancedStructTestSchemaA>();
+			InstancedStruct.X += 1;
+			InstancedStruct.Y += 2;
+			InstancedStruct.Z += 3;
+		}
+
+		{
+			FPlainPropsInstancedStructTestSchemaB& InstancedStruct = TestAsset->StructContainer[1].Get<FPlainPropsInstancedStructTestSchemaB>();
+			InstancedStruct = FPlainPropsInstancedStructTestSchemaB();
+			InstancedStruct.Label = FName("ModifiedContainer");
+		}
+
+		{
+			FPlainPropsInstancedStructTestCustomBound& InstancedStruct = TestAsset->StructContainer[2].Get<FPlainPropsInstancedStructTestCustomBound>();
+			InstancedStruct.bValue = false;
+			InstancedStruct.Id++;
+		}
+
+		{
+			TestAsset->StructContainer.RemoveAt(3, 1);
+			TestAsset->StructContainer.InsertAt(3, TArray<FInstancedStruct>{
+				FInstancedStruct::Make<FPlainPropsInstancedStructTestSchemaB>(FPlainPropsInstancedStructTestSchemaB{ { false }, 22, FName("ModifiedContainer2") }),
+			});
+		}
+
+		{
+			FPlainPropsInstancedStructTestSchemaWithRef& InstancedStruct = TestAsset->StructContainer[4].Get<FPlainPropsInstancedStructTestSchemaWithRef>();
+			InstancedStruct.AssetRef = EmptyAsset;
 		}
 
 		Assets.Add(TestAsset);

@@ -6,6 +6,7 @@
 #include "PlainPropsUObjectModule.h"
 #include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsUeCoreBindings.h"
+#include "PlainPropsDiff.h"
 #include "PlainPropsVisualize.h"
 #include "PlainPropsRestoreOverridableInternal.h"
 #include "PlainPropsSaveOverridableInternal.h"
@@ -16,6 +17,7 @@
 #include "Logging/StructuredLog.h"
 #include "Math/PreciseFP.h"
 #include "Misc/DefinePrivateMemberPtr.h"
+#include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Templates/SharedPointer.h"
@@ -345,6 +347,7 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSe
 , ReferencePropertyValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue")}))
 , PropertyBag(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBag")}))
 , InstancedStruct(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedStruct")}))
+, InstancedStructContainer(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedStructContainer")}))
 {}
 
 FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
@@ -360,6 +363,7 @@ FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
 , Invocations(				Names.NameMember("Invocations"))
 , Path(						Names.NameMember("Path"))
 , Owner(					Names.NameMember("Owner"))
+, Items(					Names.NameMember("Items"))
 {}
 
 FVerseTypenameIds::FVerseTypenameIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
@@ -972,6 +976,113 @@ bool FInstancedStructBinding::Diff(const FInstancedStruct& A, const FInstancedSt
 
 	const FBindId BindId = GUE.DynamicIds.GetStruct(A.GetScriptStruct());
 	return DiffStructs(A.GetMemory(), B.GetMemory(), BindId, Ctx);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FInstancedStructContainerBinding::FInstancedStructContainerBinding(TPropertySpecifier<1>& Spec)
+	: IItemRangeBinding(FRuntimeIds::IndexTypename(ToAnsiView(RangeBindName)))
+	, MemberIds{ GUE.Members.Items }
+{
+	Spec.Members[0] = DefaultRangeOf(FMemberSpec(GUE.Structs.InstancedStruct));
+}
+
+void FInstancedStructContainerBinding::Save(FMemberBuilder& Dst, const FInstancedStructContainer& Src, const FInstancedStructContainer* Default, const FSaveContext& Ctx) const
+{
+	const FRangeBinding RangeBinding(*this, RangeSizeOf(SizeType{}));
+	const FMemberBindType InnermostType(DefaultStructBindType);
+	FRangeMemberBinding RangeMember = { &InnermostType, &RangeBinding, 1, FInnerId(FDeclId(GUE.Structs.InstancedStruct)), 0 };
+	Dst.AddRange(MemberIds[0], { CreateRangeSchema(Ctx.Scratch, RangeMember), SaveRange(&Src, RangeMember, Ctx) });
+}
+
+void FInstancedStructContainerBinding::Load(FInstancedStructContainer& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	const FRangeBinding RangeBinding(*this, RangeSizeOf(SizeType{}));
+	FMemberLoader Loader(Src);
+	LoadRange(&Dst, Loader.GrabRange(), MakeArrayView(&RangeBinding, 1));
+}
+
+bool FInstancedStructContainerBinding::Diff(const FInstancedStructContainer& A, const FInstancedStructContainer& B, const FBindContext& Ctx) const
+{
+	return DiffRanges(&A, &B, *static_cast<const IItemRangeBinding*>(this), FBindId(GUE.Structs.InstancedStruct), Ctx);
+}
+
+void FInstancedStructContainerBinding::ReadItems(FSaveRangeContext& Ctx) const
+{
+	const FInstancedStructContainer& Container = Ctx.Request.GetRange<FInstancedStructContainer>();
+	const int32 CurrentIndex = static_cast<int32>(Ctx.Request.NumRead);
+
+	constexpr uint64 MaxSliceSize = sizeof(FSaveRangeContext::Scratch) / sizeof(FInstancedStruct);
+	static_assert(MaxSliceSize > 0);
+	static_assert(alignof(FInstancedStruct) <= alignof(decltype(FSaveRangeContext::Scratch)));
+	
+	FInstancedStruct* ScratchViews = reinterpret_cast<FInstancedStruct*>(Ctx.Scratch);
+
+	if (Ctx.Request.IsFirstCall())
+	{
+		Ctx.Items.NumTotal = Container.Num();
+		Ctx.Items.Stride = sizeof(FInstancedStruct);
+	}
+
+	const uint64 SliceSize = FMath::Min(MaxSliceSize, Ctx.Items.NumTotal - Ctx.Request.NumRead);
+	for (uint64 ItemIndex = 0; ItemIndex < SliceSize; ++ItemIndex)
+	{
+		new (ScratchViews + ItemIndex) FInstancedStruct(Container[CurrentIndex + ItemIndex]);
+	}
+	Ctx.Items.Slice = { ScratchViews, SliceSize };
+}
+
+void FInstancedStructContainerBinding::MakeItems(FLoadRangeContext& Ctx) const
+{
+	FInstancedStructContainer& Container = Ctx.Request.GetRange<FInstancedStructContainer>();
+
+	constexpr uint64 MaxSliceSize = sizeof(FLoadRangeContext::Scratch) / sizeof(FInstancedStruct);
+	static_assert(MaxSliceSize > 0);
+	static_assert(alignof(FInstancedStruct) <= alignof(decltype(FLoadRangeContext::Scratch)));
+	
+	FInstancedStruct* ScratchItems = reinterpret_cast<FInstancedStruct*>(Ctx.Scratch);
+
+	const uint64 SliceSize = FMath::Min(MaxSliceSize, Ctx.Request.NumTotal());
+
+	if (Ctx.Request.IsFirstCall())
+	{
+		Container.Empty();
+
+		if (Ctx.Request.NumTotal() == 0)
+		{
+			return;
+		}
+
+		for (uint64 ItemIndex = 0; ItemIndex < SliceSize; ++ItemIndex)
+		{
+			new (ScratchItems + ItemIndex) FInstancedStruct();
+		}
+
+		Ctx.Items.Set(ScratchItems, SliceSize);
+		Ctx.Items.RequestFinalCall();
+	}
+	else
+	{
+		TArrayView<FInstancedStruct> LoadedItems = Ctx.Items.Get<FInstancedStruct>();
+		Container.Append(MakeConstArrayView(LoadedItems));
+
+		if (Ctx.Request.IsFinalCall())
+		{
+			for (uint64 ItemIndex = 0; ItemIndex < SliceSize; ++ItemIndex)
+			{
+				ScratchItems[ItemIndex].~FInstancedStruct();
+			}
+		}
+		else
+		{
+			for (FInstancedStruct& Item : LoadedItems)
+			{
+				Item.Reset();
+			}
+
+			Ctx.Items.Set(ScratchItems, FMath::Min(static_cast<uint64>(LoadedItems.Num()), Ctx.Request.NumMore()));
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4715,6 +4826,7 @@ struct FPlainPropsBindingScope
 		, FieldPath(GUE.Structs.FieldPath)
 		, Delegate(GUE.Structs.Delegate)
 		, InstancedStruct(GUE.Structs.InstancedStruct)
+		, InstancedStructContainer(GUE.Structs.InstancedStructContainer)
 		, InlineMulticast({ GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate })
 #if PP_OVERRIDE_OBJECT_LOADING
 		, ClassFlags()
@@ -4745,6 +4857,7 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.BindZeroes<FColor>(Color.BindId);
 		GUE.Defaults.BindZeroes<FLinearColor>(LinearColor.BindId);
 		GUE.Defaults.BindZeroes<FInstancedStruct>(InstancedStruct.BindId);
+		GUE.Defaults.BindZeroes<FInstancedStructContainer>(InstancedStructContainer.BindId);
 		GUE.Defaults.BindZeroes<FMulticastScriptDelegate>(InlineMulticast.BindId); 
 	}
 
@@ -4755,6 +4868,7 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.Drop(Color.BindId);
 		GUE.Defaults.Drop(LinearColor.BindId);
 		GUE.Defaults.Drop(InstancedStruct.BindId);
+		GUE.Defaults.Drop(InstancedStructContainer.BindId);
 		GUE.Defaults.Drop(InlineMulticast.BindId);
 	}
 
@@ -4765,6 +4879,7 @@ struct FPlainPropsBindingScope
 	TScopedStructBinding<FFieldPath, FDefaultRuntime> FieldPath;
 	TScopedStructBinding<FScriptDelegate, FDefaultRuntime> Delegate;
 	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct;
+	TScopedStructBinding<FInstancedStructContainer, FDefaultRuntime> InstancedStructContainer;
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
 	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast;
 

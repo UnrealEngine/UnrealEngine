@@ -14,6 +14,7 @@
 #include "UObject/OverridableManager.h"
 #include "Containers/StringFwd.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/InstancedStructContainer.h"
 
 // Temp hacks for non-intrusive prototype
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FFieldPath_Private)
@@ -252,6 +253,50 @@ bool DiffInstancedStructs(const FInstancedStruct* A, const FInstancedStruct* B, 
 	return DiffStructs(A->GetMemory(), B->GetMemory(), A->GetScriptStruct(), Ctx);
 }
 
+bool DiffInstancedStructContainer(const FInstancedStructContainer* A, const FInstancedStructContainer* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
+{
+	if (A == B)
+	{
+		return false;
+	}
+
+	if (!A || !B)
+	{
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+		return true;
+	}
+
+	if (A->Num() != B->Num())
+	{
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+		return true;
+	}
+
+	for (int32 Index = 0; Index < A->Num(); ++Index)
+	{
+		FConstStructView ItemA = (*A)[Index];
+		FConstStructView ItemB = (*B)[Index];
+
+		if (ItemA.GetScriptStruct() != ItemB.GetScriptStruct())
+		{
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+			return true;
+		}
+
+		if (!ItemA.GetScriptStruct())
+		{
+			continue;
+		}
+
+		if (DiffStructs(ItemA.GetMemory(), ItemB.GetMemory(), ItemA.GetScriptStruct(), Ctx))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool DiffSoftObjectPaths(const FSoftObjectPath* A, const FSoftObjectPath* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
 {
 	if (A == B)
@@ -338,6 +383,12 @@ bool DiffStructProperties(const void* A, const void* B, const FStructProperty* P
 	if (ScriptStruct->GetFName() == InstancedStruct)
 	{
 		return DiffInstancedStructs(static_cast<const FInstancedStruct*>(A), static_cast<const FInstancedStruct*>(B), Property, Ctx);
+	}
+
+	static const FName InstancedStructContainer("InstancedStructContainer");
+	if (ScriptStruct->GetFName() == InstancedStructContainer)
+	{
+		return DiffInstancedStructContainer(static_cast<const FInstancedStructContainer*>(A), static_cast<const FInstancedStructContainer*>(B), Property, Ctx);
 	}
 
 	// see ScriptStruct->CompareScriptStruct(A, B, /*PortFlags*/ 0);
