@@ -148,7 +148,7 @@ struct FVEUVSolverConfig
 	 * If true, forces injectivity of each separate chart through a R10 hard constraint
 	 **/
 	UPROPERTY(EditAnywhere, Category="Solver")
-	bool bChartRefinementForceInjectivity = true;
+	bool bChartRefinementForceInjectivity = false;
 
 	/** Fraction of GlobalIterations used for per-chart refinement. */
 	UPROPERTY(EditAnywhere, Category="Solver", meta=(ClampMin=0.0, ClampMax=1.0))
