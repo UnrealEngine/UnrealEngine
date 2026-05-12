@@ -50,7 +50,7 @@ void UPVSubgraphSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 
 UObject* UPVSubgraphSettings::GetJumpTargetForDoubleClick() const
 {
-	return SubgraphInstance->ProceduralVegetation;
+	return SubgraphInstance ? SubgraphInstance->GetProceduralVegetationAsset() : nullptr;
 }
 
 #endif
@@ -78,7 +78,7 @@ UPCGNode* UPVSubgraphSettings::CreateNode() const
 
 FString UPVSubgraphSettings::GetAdditionalTitleInformation() const
 {
-	if (auto TargetSubgraph = SubgraphInstance->ProceduralVegetation)
+	if (auto TargetSubgraph = SubgraphInstance ? SubgraphInstance->GetProceduralVegetationAsset() : nullptr)
 	{
 		// Use the same transformation than in the palette view to add spaces between uppercase characters
 		return FName::NameToDisplayString(TargetSubgraph->GetName(), /*bIsBool=*/false);
@@ -96,18 +96,21 @@ FPCGElementPtr UPVSubgraphSettings::CreateElement() const
 
 void UPVSubgraphSettings::SetSubgraphInternal(UPCGGraphInterface* InGraph)
 {
-	if (UProceduralVegetationGraph* ProceduralVegetationGraph = Cast<UProceduralVegetationGraph>(InGraph))
+	if (SubgraphInstance && SubgraphInstance->GraphInstance)
 	{
-		UProceduralVegetation* ProceduralVegetation = NewObject<UProceduralVegetation>(InGraph);
-		ProceduralVegetation->SetGraph(ProceduralVegetationGraph);
-	
-		SubgraphInstance->ProceduralVegetation = ProceduralVegetation;
-		SubgraphInstance->GraphInstance->SetGraph(InGraph);
-	}	
-	else
-	{
-		SubgraphInstance->ProceduralVegetation = nullptr;
-		SubgraphInstance->GraphInstance->SetGraph(nullptr);
+		if (UProceduralVegetationGraph* ProceduralVegetationGraph = Cast<UProceduralVegetationGraph>(InGraph))
+		{
+			UProceduralVegetation* ProceduralVegetation = NewObject<UProceduralVegetation>(InGraph);
+			ProceduralVegetation->SetGraph(ProceduralVegetationGraph);
+		
+			SubgraphInstance->SetProceduralVegetationAsset(ProceduralVegetation);
+			SubgraphInstance->GraphInstance->SetGraph(InGraph);
+		}
+		else
+		{
+			SubgraphInstance->SetProceduralVegetationAsset(nullptr);
+			SubgraphInstance->GraphInstance->SetGraph(nullptr);
+		}
 	}
 }
 

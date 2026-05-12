@@ -83,6 +83,13 @@ UCLASS(MinimalAPI)
 class UProceduralVegetationGraphInstance : public UPCGGraphInstance
 {
 	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance)
+	TObjectPtr<UProceduralVegetationInterface> ProceduralVegetation;
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 };
 
 UCLASS()
@@ -92,23 +99,16 @@ class PROCEDURALVEGETATION_API UProceduralVegetationInstance : public UProcedura
 
 public:
 	UProceduralVegetationInstance(const FObjectInitializer& InObjectInitializer);
-	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance)
-	TObjectPtr<UProceduralVegetationInterface> ProceduralVegetation;
 
 	virtual UPCGGraphInterface* GetGraph() override { return GraphInstance ? GraphInstance->GetGraph() : nullptr; }
-	virtual const UPCGGraphInterface* GetGraph() const override { return GraphInstance ? GraphInstance->Graph : nullptr; }
-	
+	virtual const UPCGGraphInterface* GetGraph() const override { return GraphInstance ? GraphInstance->GetGraph() : nullptr; }
+
+	UProceduralVegetationInterface* GetProceduralVegetationAsset() const { return GraphInstance ? GraphInstance->ProceduralVegetation : nullptr; }
+	void SetProceduralVegetationAsset(UProceduralVegetationInterface* InAsset) { if (ensure(GraphInstance)) { GraphInstance->ProceduralVegetation = InAsset; } }
+
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties, Instanced, Transient, meta = (NoResetToDefault))
 	TObjectPtr<UProceduralVegetationGraphInstance> GraphInstance;
 
-protected:
-#if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-
 public:
 	virtual void PostLoad() override;
-
-protected:
-#endif
 };
