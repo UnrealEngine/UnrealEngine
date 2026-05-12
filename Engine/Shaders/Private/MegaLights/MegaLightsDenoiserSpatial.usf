@@ -46,6 +46,38 @@ uint bSubPixelShading;
 // DEBUG_MODE permutation is shared between debug mode and visualization
 uint DebugModeEnabled;
 
+groupshared uint SharedGroupDword;
+
+void GroupActiveAnyAllTrue(inout bool bAnyTrue, inout bool bAllTrue)
+{
+	bool bWaveFirstLane = true;
+
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM6 || PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
+	bAnyTrue = WaveActiveAnyTrue(bAnyTrue);
+	bAllTrue = WaveActiveAllTrue(bAllTrue);
+
+	if (WaveGetLaneCount() >= THREADGROUP_SIZE * THREADGROUP_SIZE)
+	{
+		return;
+	}
+
+	bWaveFirstLane = WaveIsFirstLane();
+#endif
+
+	SharedGroupDword = 1;
+	GroupMemoryBarrierWithGroupSync();
+
+	if (bWaveFirstLane)
+	{
+		InterlockedOr(SharedGroupDword, bAnyTrue ? 2 : 0);
+		InterlockedAnd(SharedGroupDword, bAllTrue ? 3 : 2);
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	bAnyTrue = (SharedGroupDword & 0x2) != 0;
+	bAllTrue = (SharedGroupDword & 0x1) != 0;
+}
+
 #define SHARED_TILE_BORDER 2
 #define SHARED_TILE_SIZE_X (THREADGROUP_SIZE + 2 * SHARED_TILE_BORDER)
 #define SHARED_TILE_SIZE_Y (THREADGROUP_SIZE + 2 * SHARED_TILE_BORDER)
@@ -201,49 +233,97 @@ void DenoiserSpatialCS(
 	}
 	#elif INPUT_TYPE == INPUT_TYPE_GBUFFER || INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 
-#if SPATIAL_FILTER 
-	#if USE_HISTORY_SPATIAL_VARIANCE
-	// Load diffuse and specular neighborhood into shared memory
-	for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE_Y / 2; SharedCoordY += THREADGROUP_SIZE)
+	float3 CenterDiffuseLighting = INVALID_LIGHTING;
+	float3 CenterSpecularLighting = INVALID_LIGHTING;
+	float NumFramesAccumulated = 0.0;
+	float MaxConfidenceFrames = 0.0;
+	float DisocclusionFactor = 0.0;
+	bool bValidPixel = false;
+
+	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
-		for (uint SharedCoordX = GroupThreadId.x; SharedCoordX < SHARED_TILE_SIZE_X / 2; SharedCoordX += THREADGROUP_SIZE)
+	#if SPATIAL_FILTER
+		NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
+
+		if (NumFramesAccumulated > 0.0)
 		{
-			uint2 GatherCoord = GroupId.xy * THREADGROUP_SIZE + View.ViewRectMinAndSize.xy + int2(SharedCoordX, SharedCoordY) * 2 + 1 - SHARED_TILE_BORDER;
-			float2 GatherUV = GatherCoord * View.BufferSizeAndInvSize.zw;
-			
-			float4 DiffuseHistoryConfidence = 1.0;
-			float4 SpecularHistoryConfidence = 1.0;
+			float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
+			MaxConfidenceFrames = ShadingConfidenceToMaxFramesAccumulated(ShadingConfidence, TemporalMaxFramesAccumulated);
 
-			if (all(GatherCoord.xy - View.ViewRectMinAndSize.xy <= View.ViewRectMinAndSize.zw))
+			// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance.
+			// Quantize MaxConfidenceFrames to match NumFramesAccumulated packing
+			float QuantizedMaxConfidenceFrames = UnpackNumFramesAccumulated(PackNumFramesAccumulated(MaxConfidenceFrames));
+			float MaxDisocclusionFrames = min(SpatialFilterMaxDisocclusionFrames, QuantizedMaxConfidenceFrames - 1.0);
+
+			if (MaxDisocclusionFrames > 0.0)
 			{
-				DiffuseHistoryConfidence = HistoryConfidenceTexture.GatherRed(GlobalPointClampedSampler, GatherUV).wzxy;
-				SpecularHistoryConfidence = HistoryConfidenceTexture.GatherGreen(GlobalPointClampedSampler, GatherUV).wzxy;
-
-				bool2 bOnBorder = GatherCoord.xy - View.ViewRectMinAndSize.xy == View.ViewRectMinAndSize.zw;
-                bool4 bInView = bool4(false, !bOnBorder.x, !bOnBorder.y, !bOnBorder.x && !bOnBorder.y);
-                DiffuseHistoryConfidence = select(bInView, DiffuseHistoryConfidence, 1.0);
-                SpecularHistoryConfidence = select(bInView, SpecularHistoryConfidence, 1.0);
+				DisocclusionFactor = 1.0 - saturate((NumFramesAccumulated - 1.0) / MaxDisocclusionFrames);
 			}
 
-			SharedHistoryConfidence[SharedCoordY * 2 + 0][SharedCoordX * 2 + 0] = float2(DiffuseHistoryConfidence.x, SpecularHistoryConfidence.x);
-			SharedHistoryConfidence[SharedCoordY * 2 + 0][SharedCoordX * 2 + 1] = float2(DiffuseHistoryConfidence.y, SpecularHistoryConfidence.y);
-			SharedHistoryConfidence[SharedCoordY * 2 + 1][SharedCoordX * 2 + 0] = float2(DiffuseHistoryConfidence.z, SpecularHistoryConfidence.z);
-			SharedHistoryConfidence[SharedCoordY * 2 + 1][SharedCoordX * 2 + 1] = float2(DiffuseHistoryConfidence.w, SpecularHistoryConfidence.w);
+			CenterDiffuseLighting = DiffuseLightingTexture[ScreenCoord];
+			CenterSpecularLighting = SpecularLightingTexture[ScreenCoord];
+			bValidPixel = true;
+		}
+	#else
+		CenterDiffuseLighting = DiffuseLightingTexture[ScreenCoord];
+		CenterSpecularLighting = SpecularLightingTexture[ScreenCoord];
+		bValidPixel = IsLightingValid(CenterDiffuseLighting);
+	#endif
+	}
+
+#if SPATIAL_FILTER 
+	bool bAnyDisocclusion = bValidPixel && DisocclusionFactor > 0.01;
+	bool bAllDisocclusion = !bValidPixel || DisocclusionFactor > 0.01;
+	GroupActiveAnyAllTrue(bAnyDisocclusion, bAllDisocclusion);
+
+	#if USE_HISTORY_SPATIAL_VARIANCE
+	if (!bAllDisocclusion)
+	{
+		// Load history confidence neighborhood into shared memory
+		for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE_Y / 2; SharedCoordY += THREADGROUP_SIZE)
+		{
+			for (uint SharedCoordX = GroupThreadId.x; SharedCoordX < SHARED_TILE_SIZE_X / 2; SharedCoordX += THREADGROUP_SIZE)
+			{
+				uint2 GatherCoord = GroupId.xy * THREADGROUP_SIZE + View.ViewRectMinAndSize.xy + int2(SharedCoordX, SharedCoordY) * 2 + 1 - SHARED_TILE_BORDER;
+				float2 GatherUV = GatherCoord * View.BufferSizeAndInvSize.zw;
+			
+				float4 DiffuseHistoryConfidence = 1.0;
+				float4 SpecularHistoryConfidence = 1.0;
+
+				if (all(GatherCoord.xy - View.ViewRectMinAndSize.xy <= View.ViewRectMinAndSize.zw))
+				{
+					DiffuseHistoryConfidence = HistoryConfidenceTexture.GatherRed(GlobalPointClampedSampler, GatherUV).wzxy;
+					SpecularHistoryConfidence = HistoryConfidenceTexture.GatherGreen(GlobalPointClampedSampler, GatherUV).wzxy;
+
+					bool2 bOnBorder = GatherCoord.xy - View.ViewRectMinAndSize.xy == View.ViewRectMinAndSize.zw;
+					bool4 bInView = bool4(false, !bOnBorder.x, !bOnBorder.y, !bOnBorder.x && !bOnBorder.y);
+					DiffuseHistoryConfidence = select(bInView, DiffuseHistoryConfidence, 1.0);
+					SpecularHistoryConfidence = select(bInView, SpecularHistoryConfidence, 1.0);
+				}
+
+				SharedHistoryConfidence[SharedCoordY * 2 + 0][SharedCoordX * 2 + 0] = float2(DiffuseHistoryConfidence.x, SpecularHistoryConfidence.x);
+				SharedHistoryConfidence[SharedCoordY * 2 + 0][SharedCoordX * 2 + 1] = float2(DiffuseHistoryConfidence.y, SpecularHistoryConfidence.y);
+				SharedHistoryConfidence[SharedCoordY * 2 + 1][SharedCoordX * 2 + 0] = float2(DiffuseHistoryConfidence.z, SpecularHistoryConfidence.z);
+				SharedHistoryConfidence[SharedCoordY * 2 + 1][SharedCoordX * 2 + 1] = float2(DiffuseHistoryConfidence.w, SpecularHistoryConfidence.w);
+			}
 		}
 	}
 	#endif
 
-	// Load lighting moments neighborhood into shared memory
-	for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE_Y; SharedCoordY += THREADGROUP_SIZE)
+	if (bAnyDisocclusion)
 	{
-		for (uint SharedCoordX = GroupThreadId.x; SharedCoordX < SHARED_TILE_SIZE_X; SharedCoordX += THREADGROUP_SIZE)
+		// Load lighting moments neighborhood into shared memory
+		for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE_Y; SharedCoordY += THREADGROUP_SIZE)
 		{
-			int2 MomentScreenCoord = GroupId.xy * THREADGROUP_SIZE + int2(SharedCoordX, SharedCoordY) - SHARED_TILE_BORDER;
-			MomentScreenCoord = clamp(MomentScreenCoord, 0, View.ViewRectMinAndSize.zw - 1.0) + View.ViewRectMinAndSize.xy;
+			for (uint SharedCoordX = GroupThreadId.x; SharedCoordX < SHARED_TILE_SIZE_X; SharedCoordX += THREADGROUP_SIZE)
+			{
+				int2 MomentScreenCoord = GroupId.xy * THREADGROUP_SIZE + int2(SharedCoordX, SharedCoordY) - SHARED_TILE_BORDER;
+				MomentScreenCoord = clamp(MomentScreenCoord, 0, View.ViewRectMinAndSize.zw - 1.0) + View.ViewRectMinAndSize.xy;
 
-			float4 LightingMoments = LightingMomentsTexture[MomentScreenCoord];
+				float4 LightingMoments = LightingMomentsTexture[MomentScreenCoord];
 
-			SharedPackedLightingMoments[SharedCoordY][SharedCoordX] = PackLightingMoments(LightingMoments);
+				SharedPackedLightingMoments[SharedCoordY][SharedCoordX] = PackLightingMoments(LightingMoments);
+			}
 		}
 	}
 	GroupMemoryBarrierWithGroupSync();
@@ -252,13 +332,9 @@ void DenoiserSpatialCS(
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-
-		float3 CenterDiffuseLighting = DiffuseLightingTexture[ScreenCoord];
-		float3 CenterSpecularLighting = SpecularLightingTexture[ScreenCoord];
-
 		float4 AccumulatedSceneColor = 0.0f;
 
-		if (IsLightingValid(CenterDiffuseLighting))
+		if (bValidPixel)
 		{
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
 
@@ -270,23 +346,6 @@ void DenoiserSpatialCS(
 
 			#if SPATIAL_FILTER
 			{
-				float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
-
-				float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
-				float MaxConfidenceFrames = ShadingConfidenceToMaxFramesAccumulated(ShadingConfidence, TemporalMaxFramesAccumulated);
-
-				// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
-				float DisocclusionFactor = 0.0;
-				{
-					// Quantize MaxConfidenceFrames to match NumFramesAccumulated packing
-					float QuantizedMaxConfidenceFrames = UnpackNumFramesAccumulated(PackNumFramesAccumulated(MaxConfidenceFrames));
-					float MaxDisocclusionFrames = min(SpatialFilterMaxDisocclusionFrames, QuantizedMaxConfidenceFrames - 1.0);
-					if (MaxDisocclusionFrames > 0.0)
-					{
-						DisocclusionFactor = 1.0 - saturate((NumFramesAccumulated - 1.0) / MaxDisocclusionFrames);
-					}
-				}
-
 				float4 CenterLightingMoments = 0.0;
 
 				if (DisocclusionFactor > 0.01)
@@ -306,9 +365,13 @@ void DenoiserSpatialCS(
 
 					CenterLightingMoments *= 1.0 / WeightSum;
 				}
-				else
+				else if (bAnyDisocclusion)
 				{
 					CenterLightingMoments = UnpackLightingMoments(SharedPackedLightingMoments[GroupThreadId.y + SHARED_TILE_BORDER][GroupThreadId.x + SHARED_TILE_BORDER]);
+				}
+				else
+				{
+					CenterLightingMoments = LightingMomentsTexture[ScreenCoord];
 				}
 
 				float CenterDiffuseStdDev = sqrt(max(CenterLightingMoments.y - Pow2(CenterLightingMoments.x), 0.0f));
