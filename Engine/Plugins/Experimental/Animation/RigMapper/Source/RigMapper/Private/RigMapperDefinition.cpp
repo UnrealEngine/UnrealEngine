@@ -1738,13 +1738,12 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid(FRigMapperValidation
 					{
 						if (OutContext)
 						{
-							OutContext->AddError(FString::Printf(TEXT("Input %ls in definition %d is sourced from a NullOutput in definition %d but is used in features/outputs. It will have no value at runtime."), *Input, DefinitionIndex, DefinitionIndex - 1), DefinitionIndex);
+							OutContext->AddWarning(FString::Printf(TEXT("Input %ls in definition %d is sourced from a NullOutput in definition %d but is used in features/outputs. It will have no value at runtime."), *Input, DefinitionIndex, DefinitionIndex - 1), DefinitionIndex);
 						}
 						else
 						{
 							UE_LOGF(LogRigMapper, Warning, "Input %ls in definition %d is sourced from a NullOutput in definition %d but is used in features/outputs. It will have no value at runtime.", *Input, DefinitionIndex, DefinitionIndex - 1)
 						}
-						bOk = false;
 					}
 				}
 			}

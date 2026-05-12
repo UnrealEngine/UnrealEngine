@@ -311,6 +311,35 @@ bool FRigMapperDefinitionTest::RunTest(const FString& InParameters)
 		return false;
 	}
 
+	URigMapperDefinition* DupNameDef = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	DupNameDef->Inputs = { TEXT("In1") };
+
+	FRigMapperWsFeature WS1(TEXT("DupName"));
+	WS1.Inputs.Add(TEXT("In1"), 1.0);
+	FRigMapperMultiplyFeature Mul1(TEXT("DupName"));   // same name as WS1
+	Mul1.Inputs = { TEXT("In1"), TEXT("In1") };
+
+	DupNameDef->Features.WeightedSums.Add(WS1);
+	DupNameDef->Features.Multiply.Add(Mul1);
+
+	DupNameDef->Outputs = {};
+	DupNameDef->NullOutputs = {};
+
+	FRigMapperValidationContext DupContext;
+	const bool bIsValid = DupNameDef->IsDefinitionValid(&DupContext, /*bWarn=*/false, /*bForce=*/true);
+
+	if (bIsValid)
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Definition with duplicate feature names should not validate")
+		return false;
+	}
+
+	if (!DupContext.HasErrors())
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Duplicate feature names should populate errors in the validation context")
+		return false;
+	}
+
 	return true;
 }
 
@@ -806,72 +835,128 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 
 	// now test for a couple of invalid cases and check that validation catches these
 
-	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest3: Error(s) and Warning(s) expected");
+	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest3: Warning(s) expected, validation should still pass");
 
-	// case 1 is definitions which are valid individually but are missing an input to the second set of definitions
+	// case 1 is definitions where the second set has an input that does not match any
+	// output or NullOutput of the first set. Under the relaxed validation rules this is
+	// allowed (the input will simply have no value at runtime), but a warning is emitted.
 	TArray<URigMapperDefinition*> RigMapperDefinitions3 = CreateInvalidRigMapperDefinitions1();
 
 	URigMapperLinkedDefinitions* LinkedDefinitions3 = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	if (!LinkedDefinitions3)
 	{
-		UE_LOGF(LogRigMapperTest, Error, "Failed to create a RigMapperLinkedDefinitions");
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create a RigMapperLinkedDefinitions")
 		return false;
 	}
 
 	LinkedDefinitions3->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
-	if (!LinkedDefinitions3)
+	if (!LinkedDefinitions3->BakedDefinition)
 	{
-		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition");
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition")
 		return false;
 	}
 
 	LinkedDefinitions3->SourceDefinitions = RigMapperDefinitions3;
-	bBaked = LinkedDefinitions3->BakeDefinitions();
 
-	if (bBaked)
+	FRigMapperValidationContext BakeContext3;
+	bBaked = LinkedDefinitions3->BakeDefinitions(&BakeContext3);
+
+	if (!bBaked)
 	{
-		UE_LOGF(LogRigMapperTest, Error, "Successfully baked invalid definitions 3 which is not expected");
+		UE_LOGF(LogRigMapperTest, Error, "Failed to bake definitions 3 (relaxed rules - bake should succeed)")
 		return false;
 	}
 
-	if (LinkedDefinitions3->AreLinkedDefinitionsValid())
+	FRigMapperValidationContext ValidateContext3;
+	if (!LinkedDefinitions3->AreLinkedDefinitionsValid(&ValidateContext3))
 	{
-		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions 3 are expected to be invalid, and are actually valid");
+		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions 3 are expected to be valid (with warnings), but validation returned false")
 		return false;
 	}
 
-	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest4: Error(s) and Warning(s) expected");
-	
-	// case 2 is simply an example where the individual definitions are invalid
-	TArray<URigMapperDefinition*> RigMapperDefinitions4 = CreateInvalidRigMapperDefinitions1();
+	if (!ValidateContext3.HasWarnings())
+	{
+		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions 3 should produce at least one warning about unmatched inputs, but produced none")
+		return false;
+	}
+
+	if (ValidateContext3.HasErrors())
+	{
+		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions 3 should not produce any errors, but produced %d", ValidateContext3.GetErrorCount())
+		return false;
+	}
+
+	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest4: Error(s) expected");
+
+	// case 2 is an example where the individual definitions are invalid (NullOutput shadows a real Output, and a feature references an input that no longer exists in Inputs)
+	TArray<URigMapperDefinition*> RigMapperDefinitions4 = CreateInvalidRigMapperDefinitions2();
 
 	URigMapperLinkedDefinitions* LinkedDefinitions4 = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	if (!LinkedDefinitions4)
 	{
-		UE_LOGF(LogRigMapperTest, Error, "Failed to create a RigMapperLinkedDefinitions");
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create a RigMapperLinkedDefinitions")
 		return false;
 	}
 
 	LinkedDefinitions4->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
-	if (!LinkedDefinitions4)
+	if (!LinkedDefinitions4->BakedDefinition)
 	{
-		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition");
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition")
 		return false;
 	}
 
 	LinkedDefinitions4->SourceDefinitions = RigMapperDefinitions4;
-	bBaked = LinkedDefinitions4->BakeDefinitions();
+
+	FRigMapperValidationContext BakeContext4;
+	bBaked = LinkedDefinitions4->BakeDefinitions(&BakeContext4);
 
 	if (bBaked)
 	{
-		UE_LOGF(LogRigMapperTest, Error, "Successfully baked invalid definitions 4 which is not expected");
+		UE_LOGF(LogRigMapperTest, Error, "Successfully baked invalid definitions 4 which is not expected")
 		return false;
 	}
 
-	if (LinkedDefinitions4->AreLinkedDefinitionsValid())
+	FRigMapperValidationContext ValidateContext4;
+	if (LinkedDefinitions4->AreLinkedDefinitionsValid(&ValidateContext4))
 	{
-		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions 4 are expected to be invalid, and are actually valid");
+		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions 4 are expected to be invalid, and are actually valid")
 		return false;
+	}
+
+	if (!ValidateContext4.HasErrors())
+	{
+		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions 4 should produce at least one error, but produced none")
+		return false;
+	}
+
+	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest5: NullOutput pass-through should be silent (no warnings, no errors)");
+
+	// Definitions2 specifically uses a NullOutput (OutputVal8) from layer 1 as an input to layer 2. The bake path should silently drop it. No warning, no error.
+	TArray<URigMapperDefinition*> RigMapperDefinitions5 = CreateValidRigMapperDefinitions2();
+
+	URigMapperLinkedDefinitions* LinkedDefinitions5 = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	LinkedDefinitions5->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	LinkedDefinitions5->SourceDefinitions = RigMapperDefinitions5;
+
+	FRigMapperValidationContext Context5;
+	bBaked = LinkedDefinitions5->BakeDefinitions(&Context5);
+
+	if (!bBaked)
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Failed to bake definitions 5 (NullOutput pass-through should succeed)")
+			return false;
+	}
+
+	if (Context5.HasErrors())
+	{
+		UE_LOGF(LogRigMapperTest, Error, "NullOutput pass-through produced %d unexpected error(s)", Context5.GetErrorCount())
+			return false;
+	}
+
+	if (Context5.HasWarnings())
+	{
+		UE_LOGF(LogRigMapperTest, Error, "NullOutput pass-through produced %d unexpected warning(s) — silent drop expected", Context5.GetWarningCount())
+			return false;
 	}
 
 	return true;
@@ -1307,6 +1392,232 @@ bool FTestRigMapperCompareBakedVsUnbakedPluginDefinitions::RunTest(const FString
 	}
 
 	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperValidationContextTest, "RigMapper.RigMapperValidationContext", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperValidationContextTest::RunTest(const FString& InParameters)
+{
+	FRigMapperValidationContext Context;
+
+	// Empty state
+	if (Context.HasErrors() || Context.HasWarnings())
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Newly constructed context should be empty")
+		return false;
+	}
+	if (Context.GetErrorCount() != 0 || Context.GetWarningCount() != 0)
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Empty context counts should be 0")
+		return false;
+	}
+
+	// Add warnings and errors
+	Context.AddWarning(TEXT("Warning A"));
+	Context.AddWarning(TEXT("Warning B"), 2);
+	Context.AddError(TEXT("Error A"), 1);
+
+	if (Context.GetWarningCount() != 2 || Context.GetErrorCount() != 1)
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Expected 2 warnings and 1 error, got %d warnings and %d errors",
+			Context.GetWarningCount(), Context.GetErrorCount())
+		return false;
+	}
+
+	if (!Context.HasWarnings() || !Context.HasErrors())
+	{
+		UE_LOGF(LogRigMapperTest, Error, "HasWarnings/HasErrors should return true after adding messages")
+		return false;
+	}
+
+	// Verify message contents and severity/index propagation
+	if (Context.Messages.Num() != 3)
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Expected 3 messages, got %d", Context.Messages.Num())
+		return false;
+	}
+
+	if (Context.Messages[0].Severity != ERigMapperValidationSeverity::Warning ||
+		Context.Messages[0].Message != TEXT("Warning A") ||
+		Context.Messages[0].DefinitionIndex != INDEX_NONE)
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Message[0] (Warning A) was not stored correctly")
+		return false;
+	}
+
+	if (Context.Messages[1].DefinitionIndex != 2)
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Message[1] should have DefinitionIndex=2, got %d", Context.Messages[1].DefinitionIndex)
+		return false;
+	}
+
+	if (Context.Messages[2].Severity != ERigMapperValidationSeverity::Error ||
+		Context.Messages[2].DefinitionIndex != 1)
+	{
+		UE_LOGF(LogRigMapperTest, Error, "Message[2] (Error A) was not stored correctly")
+		return false;
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperMathOpTest, "RigMapper.RigMapperMathOp", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperMathOpTest::RunTest(const FString& InParameters)
+{
+	// Helper: builds a single Definition asset containing one MathOp feature with the given operation and inputs (node names or constants). 
+	// The definition has three plain inputs "A", "B", "C" available for wiring. The MathOp produces "OutVal".
+	auto MakeMathOpDefinition = [](ERigMapperMathOperation Op, const TArray<FRigMapperMathInput>& InMathInputs) -> URigMapperDefinition*
+		{
+			URigMapperDefinition* Def = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+			if (!Def)
+			{
+				return nullptr;
+			}
+			Def->Inputs = { TEXT("A"), TEXT("B"), TEXT("C") };
+
+			FRigMapperMathFeature Feature(TEXT("MathFeature"));
+			Feature.Operation = Op;
+			Feature.Inputs = InMathInputs;
+			Def->Features.MathOps.Add(Feature);
+
+			TMap<FString, FString> Outputs;
+			Outputs.Add(TEXT("OutVal"), TEXT("MathFeature"));
+			Def->Outputs = Outputs;
+			Def->NullOutputs = {};
+			return Def;
+		};
+
+	auto MakeNodeInput = [](const FString& NodeName) -> FRigMapperMathInput
+		{
+			FRigMapperMathInput In;
+			In.NodeName = NodeName;
+			In.ConstantValue = 0.0;
+			return In;
+		};
+
+	auto MakeConstInput = [](double ConstantValue) -> FRigMapperMathInput
+		{
+			FRigMapperMathInput In;
+			In.NodeName = FString();
+			In.ConstantValue = ConstantValue;
+			return In;
+		};
+
+	// Helper: runs the definition with given input values and returns the output value.
+	// Returns false on init/evaluation failure.
+	auto EvaluateMathOp = [this](URigMapperDefinition* InDef, const TMap<FString, double>& InInputs, double& OutValue) -> bool
+		{
+			TArray<URigMapperDefinition*> Definitions = { InDef };
+			TArray<TSharedPtr<FacialRigMapping::FRigMapper>> RigMappers;
+			TArray<FRigMapperIndexMap> IndexMaps;
+			if (!InitializeRigMapping(Definitions, RigMappers, IndexMaps))
+			{
+				return false;
+			}
+			TMap<FString, double> Outputs;
+			EvaluateRigMapping(InInputs, IndexMaps, RigMappers, Outputs);
+			const double* Found = Outputs.Find(TEXT("OutVal"));
+			if (!Found)
+			{
+				return false;
+			}
+			OutValue = *Found;
+			return true;
+		};
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		ERigMapperMathOperation Op;
+		TArray<FRigMapperMathInput> Inputs;
+		TMap<FString, double> InputValues;
+		double Expected;
+	};
+
+	// Cases for each of the ops. Inputs use node names where possible to exercise the node lookup path;
+	// constant inputs are used selectively where they make the test clearer (Clamp/Lerp ranges).
+	const TArray<FCase> Cases = {
+		// --- Unary ops ---
+		{ TEXT("Abs(-0.75)"),       ERigMapperMathOperation::Abs,      { MakeNodeInput(TEXT("A")) },                                          { { TEXT("A"), -0.75 } },                                  0.75 },
+		{ TEXT("Negate(0.4)"),      ERigMapperMathOperation::Negate,   { MakeNodeInput(TEXT("A")) },                                          { { TEXT("A"), 0.4 } },                                   -0.4 },
+		{ TEXT("Floor(2.7)"),       ERigMapperMathOperation::Floor,    { MakeNodeInput(TEXT("A")) },                                          { { TEXT("A"), 2.7 } },                                    2.0 },
+		{ TEXT("Ceil(2.1)"),        ERigMapperMathOperation::Ceil,     { MakeNodeInput(TEXT("A")) },                                          { { TEXT("A"), 2.1 } },                                    3.0 },
+		{ TEXT("Round(2.6)"),       ERigMapperMathOperation::Round,    { MakeNodeInput(TEXT("A")) },                                          { { TEXT("A"), 2.6 } },                                    3.0 },
+
+		// --- Binary/N-ary ---
+		{ TEXT("Min(0.4, 0.7, 0.2)"),    ERigMapperMathOperation::Min,      { MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")), MakeNodeInput(TEXT("C")) }, { { TEXT("A"), 0.4 }, { TEXT("B"), 0.7 }, { TEXT("C"), 0.2 } }, 0.2 },
+		{ TEXT("Max(0.4, 0.7, 0.2)"),    ERigMapperMathOperation::Max,      { MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")), MakeNodeInput(TEXT("C")) }, { { TEXT("A"), 0.4 }, { TEXT("B"), 0.7 }, { TEXT("C"), 0.2 } }, 0.7 },
+		{ TEXT("Sum(0.1, 0.2, 0.3)"),    ERigMapperMathOperation::Sum,      { MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")), MakeNodeInput(TEXT("C")) }, { { TEXT("A"), 0.1 }, { TEXT("B"), 0.2 }, { TEXT("C"), 0.3 } }, 0.6 },
+		{ TEXT("Average(0.2, 0.4, 0.6)"), ERigMapperMathOperation::Average,  { MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")), MakeNodeInput(TEXT("C")) }, { { TEXT("A"), 0.2 }, { TEXT("B"), 0.4 }, { TEXT("C"), 0.6 } }, 0.4 },
+		{ TEXT("Multiply(0.5, 0.4)"),     ERigMapperMathOperation::Multiply, { MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")) },                                  { { TEXT("A"), 0.5 }, { TEXT("B"), 0.4 } },                          0.2 },
+		{ TEXT("Divide(0.6, 0.2)"),       ERigMapperMathOperation::Divide,   { MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")) },                                  { { TEXT("A"), 0.6 }, { TEXT("B"), 0.2 } },                          3.0 },
+
+		// --- Ternary ---
+		// Clamp(input=1.2, min=0.0, max=1.0) -> 1.0
+		{ TEXT("Clamp(1.2, [0, 1])"),     ERigMapperMathOperation::Clamp,    { MakeNodeInput(TEXT("A")), MakeConstInput(0.0), MakeConstInput(1.0) },                  { { TEXT("A"), 1.2 } },                                              1.0 },
+		// Clamp(input=-0.3, min=0.0, max=1.0) -> 0.0
+		{ TEXT("Clamp(-0.3, [0, 1])"),    ERigMapperMathOperation::Clamp,    { MakeNodeInput(TEXT("A")), MakeConstInput(0.0), MakeConstInput(1.0) },                  { { TEXT("A"), -0.3 } },                                             0.0 },
+		// Clamp(input=0.5, min=0.0, max=1.0) -> 0.5 (passthrough)
+		{ TEXT("Clamp(0.5, [0, 1])"),     ERigMapperMathOperation::Clamp,    { MakeNodeInput(TEXT("A")), MakeConstInput(0.0), MakeConstInput(1.0) },                  { { TEXT("A"), 0.5 } },                                              0.5 },
+		// Lerp(A=0.0, B=1.0, Alpha=0.25) -> 0.25
+		{ TEXT("Lerp(0, 1, 0.25)"),       ERigMapperMathOperation::Lerp,     { MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")), MakeNodeInput(TEXT("C")) },        { { TEXT("A"), 0.0 }, { TEXT("B"), 1.0 }, { TEXT("C"), 0.25 } },     0.25 },
+
+		// --- Edge cases ---
+		// Divide by zero: yields 0.0 per implementation
+		{ TEXT("Divide(1.0, 0.0) zero divisor"), ERigMapperMathOperation::Divide, { MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")) }, { { TEXT("A"), 1.0 }, { TEXT("B"), 0.0 } }, 0.0 },
+		// Multiply with a zero early exits at zero
+		{ TEXT("Multiply(0.0, 0.5, 0.9) short circuit"), ERigMapperMathOperation::Multiply, { MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")), MakeNodeInput(TEXT("C")) }, { { TEXT("A"), 0.0 }, { TEXT("B"), 0.5 }, { TEXT("C"), 0.9 } }, 0.0 },
+		// Pure constant inputs (no node names), exercises the constant value path
+		{ TEXT("Sum(constants only)"),     ERigMapperMathOperation::Sum,      { MakeConstInput(0.1), MakeConstInput(0.2), MakeConstInput(0.3) },                       { /* no node inputs needed */ },                                      0.6 },
+	};
+
+	for (const FCase& Case : Cases)
+	{
+		URigMapperDefinition* Def = MakeMathOpDefinition(Case.Op, Case.Inputs);
+		if (!Def)
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Failed to create definition for case '%ls'", Case.Name)
+			return false;
+		}
+
+		double OutValue = 0.0;
+		if (!EvaluateMathOp(Def, Case.InputValues, OutValue))
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Evaluation failed for case '%ls'", Case.Name)
+			return false;
+		}
+
+		if (!FMath::IsNearlyEqual(OutValue, Case.Expected, SMALL_NUMBER))
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Case '%ls' expected %f, got %f", Case.Name, Case.Expected, OutValue)
+			return false;
+		}
+	}
+
+	// --- Failure cases that should NOT evaluate successfully ---
+
+	// --- Validation: IsValid should reject MathOp with too few inputs ---
+	{
+		URigMapperDefinition* Def = MakeMathOpDefinition(
+			ERigMapperMathOperation::Lerp,
+			{ MakeNodeInput(TEXT("A")), MakeNodeInput(TEXT("B")) });  // Lerp requires 3
+
+		FRigMapperValidationContext Context;
+		const bool bIsValid = Def->IsDefinitionValid(&Context, /*bWarn=*/false, /*bForce=*/true);
+		if (bIsValid)
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Definition with Lerp having only 2 inputs should not be valid")
+			return false;
+		}
+		if (!Context.HasErrors())
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Lerp with too few inputs should populate errors in the validation context")
+			return false;
+		}
+	}
+
+	return true;
 }
 
 #endif
