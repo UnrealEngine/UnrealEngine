@@ -4969,22 +4969,42 @@ FIoHash UAnimSequence::GetDerivedDataKeyHash(const ITargetPlatform* TargetPlatfo
 	return HashPtr ? *HashPtr : CreateDerivedDataKeyHash(TargetPlatform ? TargetPlatform : RunningPlatform);
 }
 
+// Opt-in binary path: archive-based key generation (skips intermediate FString).
+static bool GAnimSequenceUseBinaryDDCKey = false;
+static FAutoConsoleVariableRef CVarAnimSequenceUseBinaryDDCKey(
+	TEXT("a.AnimSequence.UseBinaryDDCKey"),
+	GAnimSequenceUseBinaryDDCKey,
+	TEXT("When true, UAnimSequence uses archive-based DDC key generation (skips intermediate FString allocation). Default false uses the legacy CreateDerivedDataKeyString path."));
+
 FIoHash UAnimSequence::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const
 {
 	check(TargetPlatform);
-	
-	const uint32 PlatformHash = GetTypeHash(TargetPlatform);
-	
-	FString Ret = CreateDerivedDataKeyString(TargetPlatform);
-	if (Ret.IsEmpty())
-	{
-		return FIoHash::Zero;
-	}
 
-	// New animation DDC key format; use just the hash of the complete dependencies string.
-	FMemoryHasherBlake3 Writer;
-	Writer << Ret;
-	const FIoHash Hash = Writer.Finalize();
+	const uint32 PlatformHash = GetTypeHash(TargetPlatform);
+	FIoHash Hash;
+
+	if (GAnimSequenceUseBinaryDDCKey)
+	{
+		// Write directly to the hasher.
+		FMemoryHasherBlake3 Writer;
+		if (!CreateDerivedDataKey(TargetPlatform, Writer))
+		{
+			return FIoHash::Zero;
+		}
+		Hash = Writer.Finalize();
+	}
+	else
+	{
+		// Legacy: build readable key string then hash.
+		FString Ret = CreateDerivedDataKeyString(TargetPlatform);
+		if (Ret.IsEmpty())
+		{
+			return FIoHash::Zero;
+		}
+		FMemoryHasherBlake3 Writer;
+		Writer << Ret;
+		Hash = Writer.Finalize();
+	}
 
 	{
 		FWriteScopeLock ScopeLock(HashCacheLock);
@@ -5002,6 +5022,95 @@ FIoHash UAnimSequence::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPla
 	}
 
 	return Hash;
+}
+
+bool UAnimSequence::CreateDerivedDataKey(const ITargetPlatform* TargetPlatform, FArchive& Output) const
+{
+    const USkeleton* CurrentSkeleton = GetSkeleton();
+    if (CurrentSkeleton == nullptr)
+    {
+        UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, Skeleton == nullptr.", *GetName());
+        return false;
+    }
+
+    if (BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr || VariableFrameStrippingSettings == nullptr)
+    {
+        UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr || VariableFrameStrippingSettings == nullptr.", *GetName());
+        return false;
+    }
+
+    const bool bIsValidAdditive = IsValidAdditive();
+
+    bool bPerformFrameStripping = GPerformFrameStripping == 1;
+    bool bPerformFrameStrippingOnOddNumberedFrames = GPerformFrameStrippingOddFramedAnimations == 1;
+    {
+        if (UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(TargetPlatform->IniPlatformName()))
+        {
+            int32 CVarPlatformFrameStrippingValue = 0;
+            if (DeviceProfile->GetConsolidatedCVarValue(StripFrameCVarName, CVarPlatformFrameStrippingValue))
+            {
+                bPerformFrameStripping = CVarPlatformFrameStrippingValue == 1;
+            }
+
+            int32 CVarPlatformOddAnimFrameStrippingValue = 0;
+            if (DeviceProfile->GetConsolidatedCVarValue(OddFrameStripStrippingCVarName, CVarPlatformOddAnimFrameStrippingValue))
+            {
+                bPerformFrameStrippingOnOddNumberedFrames = CVarPlatformOddAnimFrameStrippingValue == 1;
+            }
+        }
+        bPerformFrameStripping = ShouldPerformStripping(bPerformFrameStripping, bPerformFrameStrippingOnOddNumberedFrames);
+    }
+
+    // FArchive::operator<< takes a non-const ref; pass-by-value gives us a writable local.
+    auto Write = [&Output](auto Value) { Output << Value; };
+
+    Write(CompressCommandletVersion);
+    Write(GetDataModel()->GenerateGuid());
+    Write(CurrentSkeleton->GetGuid());
+    Write(CurrentSkeleton->GetVirtualBoneGuid());
+
+    // Additive type bundle — encode as raw bytes; absent additive guid emits nothing (length differentiates).
+    Write(bIsValidAdditive ? (uint8)AdditiveAnimType : (uint8)0);
+    Write(bIsValidAdditive ? (uint8)RefPoseType : (uint8)0);
+    Write(RefFrameIndex);
+    if (bIsValidAdditive && RefPoseSeq)
+    {
+        Write(RefPoseSeq->GetDataModel()->GenerateGuid());
+    }
+
+    Write(CompressionErrorThresholdScale);
+    Write(bPerformFrameStripping);
+
+    BoneCompressionSettings->PopulateDDCKey(UE::Anim::Compression::FAnimDDCKeyArgs(*this, TargetPlatform), Output);
+    CurveCompressionSettings->PopulateDDCKey(Output);
+    VariableFrameStrippingSettings->PopulateDDCKey(UE::Anim::Compression::FAnimDDCKeyArgs(*this, TargetPlatform), Output);
+
+    if (bIsValidAdditive)
+    {
+        // Additive sequences are compressed in re-targeted space, as such we need to include the re-targeting transforms in our key
+        for (FTransform RetargetTransform : GetRetargetTransforms())
+        {
+            Write(RetargetTransform);
+        }
+    }
+
+    // Include sockets since they can impact precision requirements
+    for (const USkeletalMeshSocket* Socket : CurrentSkeleton->Sockets)
+    {
+        Write(Socket->BoneName);
+    }
+
+    if (FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression)
+    {
+        Write(FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression);
+    }
+
+    const FFrameRate FrameRate = UE::Anim::Compression::GetCompressionFrameRate(*this, TargetPlatform);
+    Write(FrameRate.Numerator);
+    Write(FrameRate.Denominator);
+    Write(UE::Anim::Compression::AnimationCompressionVersionString);
+
+    return true;
 }
 
 FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetPlatform) const
@@ -5079,17 +5188,13 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 
 	FString Ret = FString::Printf(TEXT("%i_%s%s%s_%c%c%i_%s_%s_%i_%i_%s"),
 		CompressCommandletVersion,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		*GetDataModel()->GenerateGuid().ToString(),
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		*CurrentSkeleton->GetGuid().ToString(),
 		*CurrentSkeleton->GetVirtualBoneGuid().ToString(),
 		AdditiveType,
 		RefType,
 		RefFrameIndex,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		(bIsValidAdditive && RefPoseSeq) ? *RefPoseSeq->GetDataModel()->GenerateGuid().ToString() : TEXT("NoAdditiveGuid"),
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		*ArcToHexString.MakeString(),
 		FrameRate.Numerator,
 		FrameRate.Denominator,
