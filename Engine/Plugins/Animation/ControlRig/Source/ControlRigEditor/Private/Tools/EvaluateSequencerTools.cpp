@@ -413,6 +413,20 @@ namespace AIE
 		}
 	}
 
+	void FSetTransformHelpers::SetControlGlobalTransform(const FTransform& GlobalTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
+	{
+		if (ControlElement && ControlRig)
+		{
+			FTransform LocalGlobal = GlobalTransform;
+			constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
+			FRigControlValue RigValue = ControlRig->GetControlValueFromGlobalTransform(ControlElement->GetKey().Name, LocalGlobal, TransformType);
+			LocalGlobal = RigValue.GetAsTransform(ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+			FEulerTransform EulerTransform(LocalGlobal);
+			UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform, ControlRig, ControlElement, Context);
+		}
+	}
+	
+
 	bool FSetTransformHelpers::SetActorTransform(ISequencer* Sequencer, USceneComponent* SceneComponent, UMovieScene3DTransformSection* TransformSection, const TArray<FFrameNumber>& Frames,
 		const TArray<FTransform>& WorldTransformsToSnapTo, const TArray<FTransform>& ParentWorldTransforms)
 	{

@@ -41,6 +41,7 @@
 #include "ISequencerModule.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "Tools/ControlRigSnapper.h"
+#include "Tools/EvaluateSequencerTools.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "MovieScene.h"
@@ -425,7 +426,10 @@ FKeyHandle FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(
 			EvaluateSequencer(GlobalTime);
 
 			Context.LocalTime = TickResolution.AsSeconds(FFrameTime(Time - 1));
-			ControlRig->SetControlGlobalTransform(ControlKey.Name, ControlWorldTransforms[0], true, Context, bNoUndo, bNoPython, bFixEulerFlips);
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+			{
+				UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(ControlWorldTransforms[0], ControlRig, ControlElement, Context);
+			}
 			if (ControlRig->IsAdditive())
 			{
 				// We need to evaluate in order to trigger a notification
@@ -463,7 +467,10 @@ FKeyHandle FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(
 				ControlRig->Evaluate_AnyThread();
 
 				Context.LocalTime = TickResolution.AsSeconds(FFrameTime(Frame));
-				ControlRig->SetControlGlobalTransform(ControlKey.Name, ControlWorldTransforms[FramesIndex], true, Context, bNoUndo, bNoPython, bFixEulerFlips);
+				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+				{
+					UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(ControlWorldTransforms[FramesIndex], ControlRig, ControlElement, Context);
+				}
 
 				if (ControlRig->IsAdditive())
 				{
@@ -694,7 +701,11 @@ void  FControlRigSpaceChannelHelpers::SequencerSpaceChannelKeyDeleted(UControlRi
 			Context.LocalTime = TickResolution.AsSeconds(FFrameTime(Frame));
 			//make sure we only add keys to those that exist since they may be getting deleted also.
 			Context.KeyMask = (uint32)GetCurrentTransformKeysAtThisTime(ControlRig, ControlKey.Name, SectionToKey, Frame);
-			ControlRig->SetControlGlobalTransform(ControlKey.Name, ControlWorldTransforms[FramesIndex++], true, Context, false /*undo*/, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+			{
+				UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(ControlWorldTransforms[FramesIndex], ControlRig, ControlElement, Context);
+			}
+			++FramesIndex;
 		}
 		//now delete any extra TimeOfDelete -1
 		FControlRigSpaceChannelHelpers::DeleteTransformKeysAtThisTime(ControlRig, SectionToKey, ControlName, TimeOfDeletion - 1);
@@ -1089,7 +1100,10 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 				{
 					Context.KeyMask = (uint32)EControlRigContextChannelToKey::AllTransform;
 				}
-				ControlRig->SetControlGlobalTransform(ControlKey.Name, GlobalTransform, true, Context, false /*undo*/, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+				{
+					UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(GlobalTransform, ControlRig, ControlElement, Context);
+				}
 			}
 
 			//if end compensated set the space that was active previously and set the compensated global value
@@ -1121,10 +1135,13 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 
 				TMovieSceneChannelData<FMovieSceneControlRigSpaceBaseKey> ChannelInterface = Channel->GetData();
 				ChannelInterface.AddKey(EndFrame, Forward<FMovieSceneControlRigSpaceBaseKey>(EndFrameValue));
-				const FTransform GlobalTransform = ControlWorldTransforms[Frames.Num() - 1];
+				FTransform GlobalTransform = ControlWorldTransforms[Frames.Num() - 1];
 				Context.LocalTime = TickResolution.AsSeconds(FFrameTime(EndFrame));
 				Context.KeyMask = (uint32)EControlRigContextChannelToKey::AllTransform;
-				ControlRig->SetControlGlobalTransform(ControlKey.Name, GlobalTransform, true, Context, false /*undo*/, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+				{
+					UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(GlobalTransform, ControlRig, ControlElement, Context);
+				}
 			}
 			//Fix tangents at removed space switches if needed
 			for (TPair<FFrameNumber, TArray<FMovieSceneTangentData>>& StoredTangent : StoredTangents)
@@ -1314,7 +1331,7 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 	// compensate spaces
 	URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
 	const TArray<FRigControlElement*> Controls = RigHierarchy->GetControls();
-	for (const FRigControlElement* Control: Controls)
+	for (FRigControlElement* Control: Controls)
 	{ 
 		if(Control)
 		{ 
@@ -1364,8 +1381,9 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 							//now set time -1 frame value
 							ControlRig->Evaluate_AnyThread();
 							KeyframeContext.LocalTime = TickResolution.AsSeconds(FFrameTime(TimeToCompensate));
-							ControlRig->SetControlGlobalTransform(Control->GetFName(), ControlWorldTransforms[0], true, KeyframeContext, false /*undo*/, false /*bPrintPython*/, true/* bFixEulerFlips*/);
-							
+							{
+								UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(ControlWorldTransforms[0], ControlRig, Control, KeyframeContext);
+							}				
 							bDidIt = true;
 						}
 					}
