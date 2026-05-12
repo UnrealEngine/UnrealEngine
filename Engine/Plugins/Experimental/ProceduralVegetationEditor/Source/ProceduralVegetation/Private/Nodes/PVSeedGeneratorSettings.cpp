@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Nodes/PVConvertToSeedPointsSettings.h"
+#include "Nodes/PVSeedGeneratorSettings.h"
 
 #include "PCGContext.h"
 #include "DataTypes/PVGrowthData.h"
@@ -8,28 +8,28 @@
 #include "Data/PCGPointData.h"
 #include "Facades/PVPointFacade.h"
 
-#define LOCTEXT_NAMESPACE "PVConvertToSeedPointsSettings"
+#define LOCTEXT_NAMESPACE "PVSeedGeneratorSettings"
 
-FPCGDataTypeIdentifier UPVConvertToSeedPointsSettings::GetInputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVSeedGeneratorSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPCGDataTypeInfoPoint::AsId() };
 }
 
-FPCGDataTypeIdentifier UPVConvertToSeedPointsSettings::GetOutputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVSeedGeneratorSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
-FPCGElementPtr UPVConvertToSeedPointsSettings::CreateElement() const
+FPCGElementPtr UPVSeedGeneratorSettings::CreateElement() const
 {
-	return MakeShared<FPVConvertToSeedPointsElement>();
+	return MakeShared<FPVSeedGeneratorElement>();
 }
 
-bool FPVConvertToSeedPointsElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVSeedGeneratorElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	check(InContext);
 
-	const UPVConvertToSeedPointsSettings* Settings = InContext->GetInputSettings<UPVConvertToSeedPointsSettings>();
+	const UPVSeedGeneratorSettings* Settings = InContext->GetInputSettings<UPVSeedGeneratorSettings>();
 	check(Settings);
 	
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))

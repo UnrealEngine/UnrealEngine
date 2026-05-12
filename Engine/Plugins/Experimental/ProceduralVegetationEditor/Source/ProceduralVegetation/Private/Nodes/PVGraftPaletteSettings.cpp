@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVGrafterPaletteSettings.h"
+#include "PVGraftPaletteSettings.h"
 
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrafterPaletteData.h"
@@ -13,9 +13,9 @@
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVDistributionHelper.h"
 
-#define LOCTEXT_NAMESPACE "PVGrafterPaletteSettings"
+#define LOCTEXT_NAMESPACE "PVGraftPaletteSettings"
 
-UPVGrafterPaletteSettings::UPVGrafterPaletteSettings()
+UPVGraftPaletteSettings::UPVGraftPaletteSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
@@ -24,12 +24,12 @@ UPVGrafterPaletteSettings::UPVGrafterPaletteSettings()
 }
 
 #if WITH_EDITOR
-FText UPVGrafterPaletteSettings::GetDefaultNodeTitle() const
+FText UPVGraftPaletteSettings::GetDefaultNodeTitle() const
 {
-	return LOCTEXT("NodeTitle", "Grafter Palette");
+	return LOCTEXT("NodeTitle", "Graft Palette");
 }
 
-FText UPVGrafterPaletteSettings::GetNodeTooltipText() const
+FText UPVGraftPaletteSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip",
 		"Allows the user to visualize and graft skeletons. "
@@ -39,7 +39,7 @@ FText UPVGrafterPaletteSettings::GetNodeTooltipText() const
 }
 #endif
 
-TArray<FPCGPinProperties> UPVGrafterPaletteSettings::InputPinProperties() const
+TArray<FPCGPinProperties> UPVGraftPaletteSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
 
@@ -56,28 +56,28 @@ TArray<FPCGPinProperties> UPVGrafterPaletteSettings::InputPinProperties() const
 	return Properties;
 }
 
-FPCGDataTypeIdentifier UPVGrafterPaletteSettings::GetOutputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVGraftPaletteSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrafterPalette::AsId()};
 }
 
-FPCGDataTypeIdentifier UPVGrafterPaletteSettings::GetInputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVGraftPaletteSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};;
 }
 
-FPCGElementPtr UPVGrafterPaletteSettings::CreateElement() const
+FPCGElementPtr UPVGraftPaletteSettings::CreateElement() const
 {
-	return MakeShared<FPVGrafterPaletteElement>();
+	return MakeShared<FPVGraftPaletteElement>();
 }
 
-bool FPVGrafterPaletteElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVGrafterPaletteElement::Execute);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVGraftPaletteElement::Execute);
 
 	check(InContext);
 
-	const UPVGrafterPaletteSettings* Settings = InContext->GetInputSettings<UPVGrafterPaletteSettings>();
+	const UPVGraftPaletteSettings* Settings = InContext->GetInputSettings<UPVGraftPaletteSettings>();
 	check(Settings);
 
 	TArray<TObjectPtr<UPVGrowthData>> GrowthDataElements;

@@ -5,22 +5,22 @@
 #include "Nodes/PVBaseSettings.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVFoliageInfo.h"
-#include "PVGrafterPaletteSettings.generated.h"
+#include "PVGraftPaletteSettings.generated.h"
 
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrafterPaletteSettings : public UPVBaseSettings
+class UPVGraftPaletteSettings : public UPVBaseSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPVGrafterPaletteSettings();
+	UPVGraftPaletteSettings();
 
 	#if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("Grafter Palette")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("Graft Palette")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Green; }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("EFB09EFF"))); }
 	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryGrowthLabel", "Growth"); }
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::GrafterGrid }; }
@@ -38,7 +38,7 @@ public:
 	TArray<FPVFoliageAttributes> GrafterInfos;
 };
  
-class FPVGrafterPaletteElement : public FPVBaseElement
+class FPVGraftPaletteElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;

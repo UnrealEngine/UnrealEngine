@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Nodes/PVSkeletonEditSettings.h"
+#include "Nodes/PVManualEditSettings.h"
 
 #include "DataTypes/PVGrowthData.h"
 
@@ -11,49 +11,44 @@
 
 #include "Implementations/PVCarve.h"
 
-#define LOCTEXT_NAMESPACE "PVSkeletonEditSettings"
+#define LOCTEXT_NAMESPACE "PVManualEditSettings"
 
 #if WITH_EDITOR
 
-FName UPVSkeletonEditSettings::GetDefaultNodeName() const
+FName UPVManualEditSettings::GetDefaultNodeName() const
 {
-	return FName(TEXT("Skeleton Edit"));
+	return FName(TEXT("Manual Edit"));
 }
 
-FText UPVSkeletonEditSettings::GetNodeTooltipText() const
+FText UPVManualEditSettings::GetNodeTooltipText() const
 {
-	return FText::FromString("Skeleton Edit");
-}
-
-FLinearColor UPVSkeletonEditSettings::GetNodeTitleColor() const
-{
-	return FLinearColor(FColor::Emerald);
+	return FText::FromString("Manual Edit");
 }
 
 #endif
 
-FPCGDataTypeIdentifier UPVSkeletonEditSettings::GetInputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVManualEditSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
 }
 
-FPCGDataTypeIdentifier UPVSkeletonEditSettings::GetOutputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVManualEditSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
 }
 
-FPCGElementPtr UPVSkeletonEditSettings::CreateElement() const
+FPCGElementPtr UPVManualEditSettings::CreateElement() const
 {
-	return MakeShared<FPVSkeletonEditElement>();
+	return MakeShared<FPVManualEditElement>();
 }
 
-bool FPVSkeletonEditElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVManualEditElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVObjectInteractionElement::ExecuteInternal);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVManualEditElement::ExecuteInternal);
 
 	check(InContext);
 
-	const UPVSkeletonEditSettings* InputSettings = InContext->GetInputSettings<UPVSkeletonEditSettings>();
+	const UPVManualEditSettings* InputSettings = InContext->GetInputSettings<UPVManualEditSettings>();
 	check(InputSettings);
 
 	const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);

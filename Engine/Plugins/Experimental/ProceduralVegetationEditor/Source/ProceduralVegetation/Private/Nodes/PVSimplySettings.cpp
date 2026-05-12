@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVSimplifyPlantSkeletonSettings.h"
+#include "PVSimplySettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSimplifyPlantSkeleton.h"
 
-#define LOCTEXT_NAMESPACE "PVSimplifyPlantSkeletonSettings"
+#define LOCTEXT_NAMESPACE "PVSimplySettings"
 
 #if WITH_EDITOR
-FText UPVSimplifyPlantSkeletonSettings::GetDefaultNodeTitle() const
+FText UPVSimplySettings::GetDefaultNodeTitle() const
 { 
-	return LOCTEXT("NodeTitle", "SimplifyPlantSkeleton"); 
+	return LOCTEXT("NodeTitle", "Simply");
 }
 
-FText UPVSimplifyPlantSkeletonSettings::GetNodeTooltipText() const
+FText UPVSimplySettings::GetNodeTooltipText() const
 { 
 	return LOCTEXT("NodeTooltip", 
 		"Simplifies the plant skeleton using the \"douglas peucker\" algorithm. Points with child branches will not be removed."
@@ -22,28 +22,28 @@ FText UPVSimplifyPlantSkeletonSettings::GetNodeTooltipText() const
 }
 #endif
 
-FPCGDataTypeIdentifier UPVSimplifyPlantSkeletonSettings::GetInputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVSimplySettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
-FPCGDataTypeIdentifier UPVSimplifyPlantSkeletonSettings::GetOutputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVSimplySettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
-FPCGElementPtr UPVSimplifyPlantSkeletonSettings::CreateElement() const
+FPCGElementPtr UPVSimplySettings::CreateElement() const
 {
-	return MakeShared<FPVSimplifyPlantSkeletonElement>();
+	return MakeShared<FPVSimplyElement>();
 }
 
-bool FPVSimplifyPlantSkeletonElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVSimplyElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVSimplifyPlantSkeletonElement::Execute);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVSimplyElement::Execute);
 
 	check(InContext);
 
-	const UPVSimplifyPlantSkeletonSettings* Settings = InContext->GetInputSettings<UPVSimplifyPlantSkeletonSettings>();
+	const UPVSimplySettings* Settings = InContext->GetInputSettings<UPVSimplySettings>();
 	check(Settings);
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
@@ -54,9 +54,9 @@ bool FPVSimplifyPlantSkeletonElement::ExecuteInternal(FPCGContext* InContext) co
 
 			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
-			if (Settings->SimplificationAmount > 0.f)
+			if (Settings->Amount > 0.f)
 			{
-				PV::SimplifyPlantSkeleton(OutCollection, Settings->SimplificationAmount);
+				PV::SimplifyPlantSkeleton(OutCollection, Settings->Amount);
 			}
 
 			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));

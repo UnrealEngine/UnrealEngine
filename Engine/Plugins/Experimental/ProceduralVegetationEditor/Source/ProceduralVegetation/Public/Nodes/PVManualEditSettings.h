@@ -4,7 +4,7 @@
 
 #include "Nodes/PVBaseSettings.h"
 
-#include "PVSkeletonEditSettings.generated.h"
+#include "PVManualEditSettings.generated.h"
 
 UENUM()
 enum class EPointSelectionSmoothnessMethod: uint8
@@ -34,7 +34,7 @@ enum class EBranchRemovalMode: uint8
 };
 
 UENUM()
-enum class ESkeletonEditMode: uint8
+enum class EManualEditMode: uint8
 {
 	TRS,
 	BranchRemoval,
@@ -70,19 +70,19 @@ struct FPVBranchRemovalParams
 };
 
 USTRUCT()
-struct FPVSkeletonEditParams
+struct FPVManualEditParams
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Tool")
-	ESkeletonEditMode SkeletonEditMode = ESkeletonEditMode::TRS;
+	EManualEditMode SkeletonEditMode = EManualEditMode::TRS;
 
 	UPROPERTY(EditAnywhere, Category = "Selection",
-		meta=(ShowOnlyInnerProperties, EditCondition="SkeletonEditMode == ESkeletonEditMode::TRS", EditConditionHides))
+		meta=(ShowOnlyInnerProperties, EditCondition="SkeletonEditMode == EManualEditMode::TRS", EditConditionHides))
 	FPVSkeletonSelectionParams SkeletonSelectionParams;
 
 	UPROPERTY(EditAnywhere, Category = "Selection",
-		meta=(ShowOnlyInnerProperties, EditCondition="SkeletonEditMode == ESkeletonEditMode::BranchRemoval", EditConditionHides))
+		meta=(ShowOnlyInnerProperties, EditCondition="SkeletonEditMode == EManualEditMode::BranchRemoval", EditConditionHides))
 	FPVBranchRemovalParams BranchRemovalParams;
 
 	UPROPERTY()
@@ -93,7 +93,7 @@ struct FPVSkeletonEditParams
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVSkeletonEditSettings : public UPVBaseSettings
+class UPVManualEditSettings : public UPVBaseSettings
 {
 	GENERATED_BODY()
 
@@ -101,7 +101,7 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override;
 	virtual FText GetNodeTooltipText() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("FCFD58FF"))); }
 	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryPostGrowthModifiersLabel", "Post Growth Modifiers"); }
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData }; }
@@ -115,10 +115,10 @@ protected:
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Object Interaction", meta = (ShowOnlyInnerProperties))
-	FPVSkeletonEditParams SkeletonEditSettings;
+	FPVManualEditParams SkeletonEditSettings;
 };
 
-class FPVSkeletonEditElement : public FPVBaseElement
+class FPVManualEditElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;

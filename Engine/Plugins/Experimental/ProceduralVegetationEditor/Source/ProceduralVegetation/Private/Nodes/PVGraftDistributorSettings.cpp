@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVGrafterSettings.h"
+#include "PVGraftDistributorSettings.h"
 #include "PCGContext.h"
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
@@ -11,24 +11,24 @@
 #include "Implementations/PVGrafter.h"
 #include "PVCommon.h"
 
-#define LOCTEXT_NAMESPACE "PVGrafterSettings"
+#define LOCTEXT_NAMESPACE "PVGraftDistributorSettings"
 
 #if WITH_EDITOR
 
-FText UPVGrafterSettings::GetDefaultNodeTitle() const
+FText UPVGraftDistributorSettings::GetDefaultNodeTitle() const
 {
-	return LOCTEXT("NodeTitle", "Grafter");
+	return LOCTEXT("NodeTitle", "Graft Distributor");
 }
 
-FText UPVGrafterSettings::GetNodeTooltipText() const
+FText UPVGraftDistributorSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip",
-		"This allows the user to distribute a collection of grafts (from Grafter Palette) onto a plant skeleton."
+		"This allows the user to distribute a collection of grafts (from Graft Palette) onto a plant skeleton."
 		"\n\nPress Ctrl + L to lock/unlock node output"
 	);
 }
 
-bool UPVGrafterSettings::CanEditChange(const FProperty* InProperty) const
+bool UPVGraftDistributorSettings::CanEditChange(const FProperty* InProperty) const
 {
 	if (!InProperty || !Super::CanEditChange(InProperty))
 	{
@@ -51,25 +51,25 @@ bool UPVGrafterSettings::CanEditChange(const FProperty* InProperty) const
 	
 	const UStruct* OwnerStruct = InProperty->GetOwnerStruct();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, ParametricSettings))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGraftDistributorSettings, ParametricSettings))
 	{
 		return !Node->IsInputPinConnected(PV::Pins::DistributionParametricSettingsInputLabel);
 	}
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, HormoneBasedSettings))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGraftDistributorSettings, HormoneBasedSettings))
 	{
 		return !Node->IsInputPinConnected(PV::Pins::DistributionHormoneBasedSettingsInputLabel);
 	}
 
 	// VectorSettings uses ShowOnlyInnerProperties, so CanEditChange is called for each inner field.
 	// Check both the struct property itself and any property owned by the struct.
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, VectorSettings) ||
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGraftDistributorSettings, VectorSettings) ||
 		OwnerStruct == FPVDistributionVectorParams::StaticStruct())
 	{
 		return !Node->IsInputPinConnected(PV::Pins::DistributionVectorSettingsInputLabel);
 	}
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, ConditionSettings) ||
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGraftDistributorSettings, ConditionSettings) ||
 		OwnerStruct == FPVDistributionConditionParams::StaticStruct())
 	{
 		return !Node->IsInputPinConnected(PV::Pins::DistributionConditionSettingsInputLabel);
@@ -79,16 +79,16 @@ bool UPVGrafterSettings::CanEditChange(const FProperty* InProperty) const
 }
 #endif
 
-TArray<FPCGPinProperties> UPVGrafterSettings::InputPinProperties() const
+TArray<FPCGPinProperties> UPVGraftDistributorSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
 
-	FPCGPinProperties& Pin1 = Properties.Emplace_GetRef(PVGrafterInputPins::Skeleton, GetSkeletonPinTypeIdentifier());
+	FPCGPinProperties& Pin1 = Properties.Emplace_GetRef(PVGraftDistributorInputPins::Skeleton, GetSkeletonPinTypeIdentifier());
 	Pin1.SetRequiredPin();
 	Pin1.SetAllowMultipleConnections(false);
 	Pin1.bAllowMultipleData = false;
 
-	FPCGPinProperties& Pin2 = Properties.Emplace_GetRef(PVGrafterInputPins::Graft, GetGraftPinTypeIdentifier());
+	FPCGPinProperties& Pin2 = Properties.Emplace_GetRef(PVGraftDistributorInputPins::Graft, GetGraftPinTypeIdentifier());
 	Pin2.SetRequiredPin();
 	Pin2.SetAllowMultipleConnections(false);
 	Pin2.bAllowMultipleData = false;
@@ -116,33 +116,33 @@ TArray<FPCGPinProperties> UPVGrafterSettings::InputPinProperties() const
 	return Properties;
 }
 
-FPCGDataTypeIdentifier UPVGrafterSettings::GetOutputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVGraftDistributorSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
 }
 
-FPCGDataTypeIdentifier UPVGrafterSettings::GetSkeletonPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVGraftDistributorSettings::GetSkeletonPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
-FPCGDataTypeIdentifier UPVGrafterSettings::GetGraftPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVGraftDistributorSettings::GetGraftPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrafterPalette::AsId() };
 }
 
-FPCGElementPtr UPVGrafterSettings::CreateElement() const
+FPCGElementPtr UPVGraftDistributorSettings::CreateElement() const
 {
-	return MakeShared<FPVGrafterElement>();
+	return MakeShared<FPVGraftDistributorElement>();
 }
 
-bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVGraftDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVGrafterElement::ExecuteInternal);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVGraftDistributorElement::ExecuteInternal);
 
 	check(InContext);
 
-	const UPVGrafterSettings* Settings = InContext->GetInputSettings<UPVGrafterSettings>();
+	const UPVGraftDistributorSettings* Settings = InContext->GetInputSettings<UPVGraftDistributorSettings>();
 	check(Settings);
 
 	FPVDistributionParametricParams   ParametricSettings   = Settings->ParametricSettings;
@@ -182,8 +182,8 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 	}
 
-	auto SkeletonPinInputs = InContext->InputData.GetInputsByPin(PVGrafterInputPins::Skeleton);
-	auto GraftPinInputs = InContext->InputData.GetInputsByPin(PVGrafterInputPins::Graft);
+	auto SkeletonPinInputs = InContext->InputData.GetInputsByPin(PVGraftDistributorInputPins::Skeleton);
+	auto GraftPinInputs = InContext->InputData.GetInputsByPin(PVGraftDistributorInputPins::Graft);
 
 	if (SkeletonPinInputs.IsEmpty() || GraftPinInputs.IsEmpty())
 	{

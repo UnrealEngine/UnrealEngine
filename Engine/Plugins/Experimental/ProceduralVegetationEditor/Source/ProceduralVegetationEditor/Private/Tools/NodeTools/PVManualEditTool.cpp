@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVSkeletonEditTool.h"
+#include "PVManualEditTool.h"
 
 #include "EditorCategoryUtils.h"
 
@@ -14,7 +14,7 @@
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
 
-#include "Nodes/PVSkeletonEditSettings.h"
+#include "Nodes/PVManualEditSettings.h"
 
 IMPLEMENT_HIT_PROXY(HPVSkeletonPointProxy, HHitProxy)
 
@@ -360,12 +360,12 @@ float FSkeletonPointsSelection::GetWeightBySelectedSmoothness(const float Weight
 };
 
 
-UPVSkeletonEditTool::UPVSkeletonEditTool()
+UPVManualEditTool::UPVManualEditTool()
 {
 	SetFlags(RF_Transactional);
 }
 
-void UPVSkeletonEditTool::Setup()
+void UPVManualEditTool::Setup()
 {
 	Super::Setup();
 	
@@ -379,7 +379,7 @@ void UPVSkeletonEditTool::Setup()
 
 	const PV::Facades::FPointFacade PointFacade(GetCollection());
 
-	const TObjectPtr<UPVSkeletonEditSettings> SkeletonEditSettings = GetNodeSettings<UPVSkeletonEditSettings>();
+	const TObjectPtr<UPVManualEditSettings> SkeletonEditSettings = GetNodeSettings<UPVManualEditSettings>();
 	TArray<FVector3f>& Offsets = SkeletonEditSettings->SkeletonEditSettings.RelativeOffsets;
 
 	const int32* MaxBudNumber = PointFacade.IsValid() 
@@ -412,12 +412,12 @@ void UPVSkeletonEditTool::Setup()
 	CombinedGizmo->bUseContextGizmoMode = false;
 	CombinedGizmo->bUseContextCoordinateSystem = false;
 
-	TransformProxy->OnBeginTransformEdit.AddUObject(this, &UPVSkeletonEditTool::OnGizmoTransformBegin);
-	TransformProxy->OnTransformChanged.AddUObject(this, &UPVSkeletonEditTool::OnGizmoTransformChanged);
-	TransformProxy->OnEndTransformEdit.AddUObject(this, &UPVSkeletonEditTool::OnGizmoTransformEnd);
+	TransformProxy->OnBeginTransformEdit.AddUObject(this, &UPVManualEditTool::OnGizmoTransformBegin);
+	TransformProxy->OnTransformChanged.AddUObject(this, &UPVManualEditTool::OnGizmoTransformChanged);
+	TransformProxy->OnEndTransformEdit.AddUObject(this, &UPVManualEditTool::OnGizmoTransformEnd);
 }
 
-void UPVSkeletonEditTool::Shutdown(EToolShutdownType ShutdownType)
+void UPVManualEditTool::Shutdown(EToolShutdownType ShutdownType)
 {
 	if (CombinedGizmo)
 	{
@@ -431,11 +431,11 @@ void UPVSkeletonEditTool::Shutdown(EToolShutdownType ShutdownType)
 	Super::Shutdown(ShutdownType);
 }
 
-void UPVSkeletonEditTool::OnNodeSettingsUpdated()
+void UPVManualEditTool::OnNodeSettingsUpdated()
 {
 	if (Selection->HasSelection())
 	{
-		const TObjectPtr<UPVSkeletonEditSettings> SkeletonEditSettings = GetNodeSettings<UPVSkeletonEditSettings>();
+		const TObjectPtr<UPVManualEditSettings> SkeletonEditSettings = GetNodeSettings<UPVManualEditSettings>();
 		const FPVSkeletonSelectionParams& SelectionParams = SkeletonEditSettings->SkeletonEditSettings.SkeletonSelectionParams;
 
 		Selection->ExtendSelection(
@@ -465,7 +465,7 @@ void UPVSkeletonEditTool::OnNodeSettingsUpdated()
 	}
 }
 
-FInputRayHit UPVSkeletonEditTool::IsHitByClick(const FInputDeviceRay& ClickPos)
+FInputRayHit UPVManualEditTool::IsHitByClick(const FInputDeviceRay& ClickPos)
 {
 	if (FViewport* FocusedViewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport())
 	{
@@ -480,7 +480,7 @@ FInputRayHit UPVSkeletonEditTool::IsHitByClick(const FInputDeviceRay& ClickPos)
 	return FInputRayHit();
 }
 
-void UPVSkeletonEditTool::OnClicked(const FInputDeviceRay& ClickPos)
+void UPVManualEditTool::OnClicked(const FInputDeviceRay& ClickPos)
 {
 	FViewport* FocusedViewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
 	if (!FocusedViewport)
@@ -500,9 +500,9 @@ void UPVSkeletonEditTool::OnClicked(const FInputDeviceRay& ClickPos)
 
 		const HPVSkeletonPointProxy* SkeletonPointProxy = static_cast<const HPVSkeletonPointProxy*>(HitProxy);
 
-		const TObjectPtr<UPVSkeletonEditSettings> SkeletonEditSettings = GetNodeSettings<UPVSkeletonEditSettings>();
+		const TObjectPtr<UPVManualEditSettings> SkeletonEditSettings = GetNodeSettings<UPVManualEditSettings>();
 
-		if (SkeletonEditSettings->SkeletonEditSettings.SkeletonEditMode == ESkeletonEditMode::TRS)
+		if (SkeletonEditSettings->SkeletonEditSettings.SkeletonEditMode == EManualEditMode::TRS)
 		{
 			const FPVSkeletonSelectionParams& SelectionParams = SkeletonEditSettings->SkeletonEditSettings.SkeletonSelectionParams;
 
@@ -526,7 +526,7 @@ void UPVSkeletonEditTool::OnClicked(const FInputDeviceRay& ClickPos)
 			CombinedGizmo->SetVisibility(true);
 			CombinedGizmo->ReinitializeGizmoTransform(FTransform(Position));
 		}
-		else if (SkeletonEditSettings->SkeletonEditSettings.SkeletonEditMode == ESkeletonEditMode::BranchRemoval)
+		else if (SkeletonEditSettings->SkeletonEditSettings.SkeletonEditMode == EManualEditMode::BranchRemoval)
 		{
 			PreviousRotation = FQuat4f::Identity;
 			Selection->ClearSelection();
@@ -607,7 +607,7 @@ void UPVSkeletonEditTool::OnClicked(const FInputDeviceRay& ClickPos)
 	}
 }
 
-void UPVSkeletonEditTool::Render(IToolsContextRenderAPI* RenderAPI)
+void UPVManualEditTool::Render(IToolsContextRenderAPI* RenderAPI)
 {
 	const PV::Facades::FPointFacade PointFacade(GetCollection());
 	const PV::Facades::FBranchFacade BranchFacade(GetCollection());
@@ -619,7 +619,7 @@ void UPVSkeletonEditTool::Render(IToolsContextRenderAPI* RenderAPI)
 	FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
 	const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
 
-	const TObjectPtr<UPVSkeletonEditSettings> SkeletonEditSettings = GetNodeSettings<UPVSkeletonEditSettings>();
+	const TObjectPtr<UPVManualEditSettings> SkeletonEditSettings = GetNodeSettings<UPVManualEditSettings>();
 	TArray<FVector3f>& Offsets = SkeletonEditSettings->SkeletonEditSettings.RelativeOffsets;
 	TArray<bool>& RemovedPoints = SkeletonEditSettings->SkeletonEditSettings.RemovedPoints;
 
@@ -724,19 +724,19 @@ void UPVSkeletonEditTool::Render(IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
-void UPVSkeletonEditTool::OnGizmoTransformBegin(UTransformProxy* InTransformProxy)
+void UPVManualEditTool::OnGizmoTransformBegin(UTransformProxy* InTransformProxy)
 {
-	GetToolManager()->BeginUndoTransaction(NSLOCTEXT("PVSkeletonEditTool", "MoveTransform", "Move Transform"));
+	GetToolManager()->BeginUndoTransaction(NSLOCTEXT("PVManualEditTool", "MoveTransform", "Move Transform"));
 }
 
-void UPVSkeletonEditTool::OnGizmoTransformChanged(UTransformProxy* InTransformProxy, FTransform InTransform)
+void UPVManualEditTool::OnGizmoTransformChanged(UTransformProxy* InTransformProxy, FTransform InTransform)
 {
 	if (Selection->HasSelection())
 	{
 		const PV::Facades::FPointFacade PointFacade(GetCollection());
 		const PV::Facades::FBranchFacade BranchFacade(GetCollection());
 
-		const TObjectPtr<UPVSkeletonEditSettings> SkeletonEditSettings = GetNodeSettings<UPVSkeletonEditSettings>();
+		const TObjectPtr<UPVManualEditSettings> SkeletonEditSettings = GetNodeSettings<UPVManualEditSettings>();
 		TArray<FVector3f>& Offsets = SkeletonEditSettings->SkeletonEditSettings.RelativeOffsets;
 
 		const int32 PrimarySelectedBranch = Selection->GetSelectedBranchIndex();
@@ -833,7 +833,7 @@ void UPVSkeletonEditTool::OnGizmoTransformChanged(UTransformProxy* InTransformPr
 	}
 }
 
-void UPVSkeletonEditTool::OnGizmoTransformEnd(UTransformProxy* InTransformProxy)
+void UPVManualEditTool::OnGizmoTransformEnd(UTransformProxy* InTransformProxy)
 {
 	GetNodeSettings()->PostEditChange();
 	GetToolManager()->EndUndoTransaction();
