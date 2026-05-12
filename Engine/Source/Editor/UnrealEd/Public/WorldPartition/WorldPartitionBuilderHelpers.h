@@ -35,17 +35,17 @@ public:
 	UNREALED_API FSourceControlHelper(FPackageSourceControlHelper& InPackageHelper, FBuilderModifiedFiles& InModifiedFiles);
 
 	UNREALED_API virtual ~FSourceControlHelper();
-	virtual FString GetFilename(const FString& PackageName) const override;
-	virtual FString GetFilename(UPackage* Package) const override;
-	virtual bool Checkout(UPackage* Package) const override;
-	virtual bool Add(UPackage* Package) const override;
-	virtual bool Delete(const FString& PackageName) const override;
-	virtual bool Delete(const TArray<FString>& PackageNames) const override;
-	virtual bool Delete(UPackage* Package) const override;
-	virtual bool Delete(const TArray<UPackage*>& Packages) const override;
-	virtual bool Save(UPackage* Package) const override;
-	virtual bool Save(const TArray<UPackage*>& Packages) const override;
-	virtual bool Copy(const FString& SrcFilePath, const FString& DstFilePath) const override;
+	UNREALED_API virtual FString GetFilename(const FString& PackageName) const override;
+	UNREALED_API virtual FString GetFilename(UPackage* Package) const override;
+	UNREALED_API virtual bool Checkout(UPackage* Package) const override;
+	UNREALED_API virtual bool Add(UPackage* Package) const override;
+	UNREALED_API virtual bool Delete(const FString& PackageName) const override;
+	UNREALED_API virtual bool Delete(const TArray<FString>& PackageNames) const override;
+	UNREALED_API virtual bool Delete(UPackage* Package) const override;
+	UNREALED_API virtual bool Delete(const TArray<UPackage*>& Packages) const override;
+	UNREALED_API virtual bool Save(UPackage* Package) const override;
+	UNREALED_API virtual bool Save(const TArray<UPackage*>& Packages) const override;
+	UNREALED_API virtual bool Copy(const FString& SrcFilePath, const FString& DstFilePath) const override;
 
 private:
 	bool Checkout(const FString& Filename) const;
