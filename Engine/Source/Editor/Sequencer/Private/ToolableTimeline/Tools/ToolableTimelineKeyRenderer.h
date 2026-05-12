@@ -33,7 +33,7 @@ struct FToolableTimelineKeyRenderer : IKeyRendererInterface
 private:
 	TSet<FSequencerSelectedKey> HoveredKeys;
 
-	const TMap<FKeyHandle, ESelectionPreviewState>* SelectionPreview = nullptr;
+	TMap<FSequencerSelectedKey, ESelectionPreviewState> SelectionPreview;
 
 	TSet<FSequencerSelectedKey> SelectedKeys;
 };

@@ -1307,13 +1307,14 @@ FReply FSimpleViewRetimeTool::RestartRangeCreation(const FMouseInputData& MouseI
 		.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
 		.PreventThrottling();
 }
-	
+
 bool FSimpleViewRetimeTool::IsDraggingOutsideToolRange(const FMouseInputData& InMouseInput, const FResolvedDragTarget& InTarget) const
 {
 	return RetimeData
 		&& RetimeData->GetAnchorCount() >= 2
 		&& !InTarget.IsValid()
-		&& IsScrubModifierState(InMouseInput.PointerEvent.GetModifierKeys());
+		&& IsScrubModifierState(InMouseInput.PointerEvent.GetModifierKeys())
+		&& !HitTestRange(InMouseInput, GetToolRange(), /*bInTestVertical=*/false);
 }
 
 bool FSimpleViewRetimeTool::TryBeginOrRestartDrag(const FMouseInputData& InMouseInput, const FResolvedDragTarget& InTarget)
@@ -1832,9 +1833,7 @@ void FSimpleViewRetimeTool::UpdateSelectionFromToolRange()
 	const TSet<FSequencerSelectedKey> RangeKeys = GetToolRangeKeys();
 
 	FToolableTimelineKeySelection& KeySelection = Timeline->GetKeySelection();
-	KeySelection.SetSelectedAndHoveredKeys(RangeKeys, /*bInSync=*/false);
-
-	Timeline->SyncSelectionToSequencerAndCurveEditor();
+	KeySelection.SetSelectedAndHoveredKeys(RangeKeys);
 }
 
 } // namespace UE::Sequencer::SimpleView

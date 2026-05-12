@@ -6,6 +6,8 @@
 #include "SequencerSelectedKey.h"
 #include "SequencerSelectionPreview.h"
 
+class FCurveEditor;
+struct FCurveModelID;
 struct FFrameNumber;
 
 namespace UE::Sequencer::ToolableTimeline
@@ -14,19 +16,23 @@ namespace UE::Sequencer::ToolableTimeline
 class FToolableTimeline;
 struct FMouseInputData;
 
-/**  */
+/**
+ * Maintains simple-view key selection state for the toolable timeline and synchronizes that
+ * local selection with Curve Editor when possible, while intentionally avoiding Sequencer's
+ * global key-selection path when it would collapse the current cached channel set.
+ */
 class FToolableTimelineKeySelection : public IKeyRendererInterface
 {
 public:
+	using FCurveModelToChannelModelMap = TMap<FCurveModelID, TSharedPtr<FChannelModel>>;
+
 	static bool AreSelectedKeySetsEqual(const TSet<FSequencerSelectedKey>& InA, const TSet<FSequencerSelectedKey>& InB);
 
 	explicit FToolableTimelineKeySelection(FToolableTimeline& InTimeline);
 	virtual ~FToolableTimelineKeySelection() override;
 
-	/**  */
 	void Initialize();
 
-	/**  */
 	void Shutdown();
 
 	const TSet<FSequencerSelectedKey>& GetSelectedKeys() const;
@@ -41,15 +47,16 @@ public:
 	bool ClearSelectedAndHoveredKeys(const bool bInSync = true);
 	bool SetSelectedAndHoveredKeys(const TSet<FSequencerSelectedKey>& InSelectedKeys, const bool bInSync = true);
 
+	const TMap<FSequencerSelectedKey, ESelectionPreviewState>& GetSelectionPreview() const;
 	bool ClearSelectionPreview();
-	bool SetSelectionPreview(const TMap<FKeyHandle, ESelectionPreviewState>& InPreview);
+	bool SetSelectionPreview(const TMap<FSequencerSelectedKey, ESelectionPreviewState>& InPreview);
 
 	bool ResetHoveredKeysAndSelectionPreview();
 
 	bool IsKeySelected(const FSequencerSelectedKey& InKey) const;
 	bool IsKeyHovered(const FSequencerSelectedKey& InKey) const;
 
-	ESelectionPreviewState GetKeyPreviewSelectionState(const FKeyHandle InKey) const;
+	ESelectionPreviewState GetKeyPreviewSelectionState(const FSequencerSelectedKey& InKey) const;
 
 	bool SelectKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInAddToSelection = false);
 	bool SelectKeysUnderMouse(const FMouseInputData& InMouseInput, const bool bInAddToSelection = false);
@@ -95,15 +102,18 @@ private:
 		FToolableTimelineKeySelection& Owner;
 	};
 
+	void EnsureCurveEditorSelectionDelegateBound(const TSharedPtr<FCurveEditor>& InCurveEditor);
+	void UnbindCurveEditorSelectionDelegate();
+
 	void HandleSequencerKeySelectionChanged();
 	void HandleCurveEditorKeySelectionChanged();
 
 	TSet<FSequencerSelectedKey> BuildSelectedKeysFromSequencer() const;
 	TSet<FSequencerSelectedKey> BuildSelectedKeysFromCurveEditor() const;
 
-	bool IsSelectionPreviewEqual(const TMap<FKeyHandle, ESelectionPreviewState>& InPreview) const;
+	const FCurveModelToChannelModelMap& GetCurveModelToChannelModelMap(FCurveEditor& InCurveEditor) const;
 
-	void ClearCurveEditorSelection() const;
+	bool IsSelectionPreviewEqual(const TMap<FSequencerSelectedKey, ESelectionPreviewState>& InPreview) const;
 
 	void SyncKeySelectionToSequencer();
 	void SyncKeySelectionToCurveEditor();
@@ -118,8 +128,15 @@ private:
 
 	TSet<FSequencerSelectedKey> SelectedKeys;
 	TSet<FSequencerSelectedKey> HoveredKeys;
-	TMap<FKeyHandle, ESelectionPreviewState> SelectionPreview;
-	
+	TMap<FSequencerSelectedKey, ESelectionPreviewState> SelectionPreview;
+
+	/** Last curve editor instance that delegates are bound for syncing to */
+	TWeakPtr<FCurveEditor> WeakCurveEditor;
+	mutable FCurveModelToChannelModelMap CachedCurveModelToChannelModelMap;
+	mutable const FCurveEditor* CachedCurveEditor = nullptr;
+	mutable uint32 CachedCurveEditorActiveCurvesSerialNumber = MAX_uint32;
+	mutable uint32 CachedChannelModelsSerialNumber = MAX_uint32;
+
 	FDelegateHandle CurveEditorKeySelectionChangedDelegate;
 	FDelegateHandle SequencerKeySelectionChangedDelegate;
 };
