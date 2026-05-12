@@ -9,6 +9,7 @@
 #include "Tasks/Task.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionBuilder.h"
+#include "WorldPartition/WorldPartitionBuilderHelpers.h"
 
 #include "WorldPartitionMeshPartitionBuilder.generated.h"
 
@@ -153,16 +154,16 @@ private:
 	/**
 	* Build a MeshPartition
 	*/
-	bool BuildMeshPartition(const AMeshPartition* InMeshPartition, const FGuid& BuildKey, UE::MeshPartition::FModifierDescriptorCache& DescriptorCache, FPackageSourceControlHelper& InPackageHelper);
+	bool BuildMeshPartition(const AMeshPartition* InMeshPartition, const FGuid& BuildKey, UE::MeshPartition::FModifierDescriptorCache& DescriptorCache, FSourceControlHelper& InSourceControlHelper);
 
 	/**
 	* Executes and manages all modifier group tasks upon completion.
 	* @Param InModifierGroupTasks The modifier group tasks to execute.
 	* @param InWorld The current world.
 	* @param InMeshPartition The AMeshPartition the modifiers belong to.
-	* @param InPackageHelper A helper for saving and source control operations.
+	* @param InSourceControlHelper A helper for saving and source control operations.
 	*/
-	void ExecuteModifierGroupTasks(TIndirectArray<FModifierGroupTask>& InModifierGroupTasks, UWorld* InWorld, const AMeshPartition* InMeshPartition, FPackageSourceControlHelper& InPackageHelper);
+	void ExecuteModifierGroupTasks(TIndirectArray<FModifierGroupTask>& InModifierGroupTasks, UWorld* InWorld, const AMeshPartition* InMeshPartition, FSourceControlHelper& InSourceControlHelper);
 
 	/**
 	* Loads the modifier owners. Populating the lookup table and refcounting the loaded modifier owners.
@@ -184,18 +185,20 @@ private:
 	/**
 	* Helper to save a package.
 	* @param PackagesToSave The package to save.
-	* @param InPackageHelper A helper for saving and source control operations.
+	* @param InSourceControlHelper A helper for saving and source control operations.
 	* @return 
 	*/
-	static bool SavePackages(const TArray<UPackage*>& PackagesToSave, FPackageSourceControlHelper& InPackageHelper);
-	
+	static bool SavePackages(const TArray<UPackage*>& PackagesToSave, FSourceControlHelper& InSourceControlHelper);
+
 	/**
 	* Waits for all compilable before saving and cleaning resources if memory is needed and the resources are not needed anymore.
 	* @param InWorld The current world.
-	* @param InPackageHelper A helper for saving and source control operations.
+	* @param InSourceControlHelper A helper for saving and source control operations.
 	* @param InModifierGroupTask The ModifierGroupTask that needs saving.
 	*/
-	void SaveAndCollectGarbage(UWorld* InWorld, FPackageSourceControlHelper& InPackageHelper, FModifierGroupTask& InModifierGroupTask);
+	void SaveAndCollectGarbage(UWorld* InWorld, FSourceControlHelper& InSourceControlHelper, FModifierGroupTask& InModifierGroupTask);
+
+	bool SubmitToSourceControl(UWorld* InWorld);
 
 private:
 	UPROPERTY(meta=(CommandLineArgument))
@@ -212,5 +215,8 @@ private:
 	int32 TotalFailedCompiledSections = 0;
 	int32 TotalReusedCompiledSections = 0;
 	int32 TotalNumberOfSectionsToBuild = 0;
+
+	// Tracks all package files (added / edited / deleted) produced during the build, for source control submission.
+	FBuilderModifiedFiles ModifiedFiles;
 };
 } // namespace UE::MeshPartition
