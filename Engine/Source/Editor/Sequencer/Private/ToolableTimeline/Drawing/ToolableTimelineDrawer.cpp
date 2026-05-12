@@ -739,25 +739,50 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 		&& ActiveTimeWarpTrack != nullptr;
 	const bool bIsNonEvaluatingOrWarped = !bIsEvaluating || bIsWarped;
 
-	FLinearColor ScrubColor = TimelineSettings.Settings.ScrubColor;
+	// Determine scrub frame overlay color
+	FLinearColor ScrubFrameOverlayColor = TimelineSettings.Settings.ScrubFrameOverlayColor;
 	if (!bIsEvaluating)
 	{
-		ScrubColor = FStyleColors::AccentYellow.GetSpecifiedColor();
+		ScrubFrameOverlayColor = TimelineSettings.Settings.NonEvaluatingScrubColor;
 	}
 	else if (bIsWarped)
 	{
-		ScrubColor = FStyleColors::AccentOrange.GetSpecifiedColor();
+		ScrubFrameOverlayColor = TimelineSettings.Settings.TimeWarpedScrubColor;
 	}
 
-	const bool bValidScrubPosition = (TimeSliderArgs.ScrubPositionParent.Get() != MovieSceneSequenceID::Invalid);
-	const FLinearColor TextColor = bValidScrubPosition ? FLinearColor::Yellow : TimelineSettings.Settings.ScrubTextColor;
-	const FLinearColor ScrubColorToDraw = bIsNonEvaluatingOrWarped ? ScrubColor : TimelineSettings.Settings.ScrubTextBackgroundColor;
+	// Determine scrub color
+	FLinearColor ScrubColorToDraw = TimelineSettings.Settings.ScrubColor;
+	if (!bIsEvaluating)
+	{
+		ScrubColorToDraw = TimelineSettings.Settings.NonEvaluatingScrubColor;
+	}
+	else if (bIsWarped)
+	{
+		ScrubColorToDraw = TimelineSettings.Settings.TimeWarpedScrubColor;
+	}
 
+	// Determine scrub text color
+	const bool bValidScrubPosition = (TimeSliderArgs.ScrubPositionParent.Get() != MovieSceneSequenceID::Invalid);
+
+	FLinearColor ScrubTextColorToDraw = TimelineSettings.Settings.ScrubTextColor;
+	if (bValidScrubPosition)
+	{
+		ScrubTextColorToDraw = FLinearColor::Yellow;
+	}
+	else if (!bIsEvaluating)
+	{
+		ScrubTextColorToDraw = TimelineSettings.Settings.NonEvaluatingScrubTextColor;
+	}
+	else if (bIsWarped)
+	{
+		ScrubTextColorToDraw = TimelineSettings.Settings.TimeWarpedScrubTextColor;
+	}
+
+	// Draw the scrub handle overlay
 	const FSlateBrush* const Brush = ScrubMetrics.Style == ESequencerScrubberStyle::Vanilla
 		? FAppStyle::GetBrush(TEXT("Sequencer.Timeline.ScrubHandle"))
 		: FAppStyle::GetBrush(TEXT("Sequencer.Timeline.FrameBlockScrubHandle"));
 
-	// Draw the scrub handle overlay
 	FPaintGeometry ScrubHandleGeometry = MouseDrawInput.Geometry.ToPaintGeometry(
 		FVector2f(HandleEnd - HandleStart, MouseDrawInput.Geometry.GetLocalSize().Y),
 		FSlateLayoutTransform(FVector2f(HandleStart, 0.f))
@@ -770,7 +795,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 		ScrubHandleGeometry,
 		Brush,
 		MouseDrawInput.DrawEffects,
-		ScrubColor.CopyWithNewOpacity(TimelineSettings.Settings.ScrubColor.A)
+		ScrubFrameOverlayColor.CopyWithNewOpacity(TimelineSettings.Settings.ScrubFrameOverlayColor.A)
 	);
 
 	// Draw top and bottom horizontal line accents
@@ -819,7 +844,8 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 		);
 	}
 
-	const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), TimelineSettings.Settings.ScrubFontSize);
+	const FName FontStyleName = TimelineSettings.Settings.ScrubTextBold ? TEXT("Bold") : TEXT("Regular");
+	const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(FontStyleName, TimelineSettings.Settings.ScrubFontSize);
 
 	auto MeasureText = [&TickFrameFont](const FStringView& InText) -> FVector2D
 	{
@@ -897,7 +923,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 				FrameString, 
 				TickFrameFont,
 				MouseDrawInput.DrawEffects,
-				TextColor
+				ScrubTextColorToDraw
 			);
 		}
 		break;
@@ -911,7 +937,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 			DrawArgs.BubbleFontSize = TimelineSettings.Settings.ScrubFontSize;
 			DrawArgs.BubblePadding = FMargin(5.f, 2.f);
 			DrawArgs.BubbleColor = ScrubColorToDraw;
-			DrawArgs.BubbleTextColor = TextColor;
+			DrawArgs.BubbleTextColor = ScrubTextColorToDraw;
 			DrawArgs.bPreventLeadingZeros = true;
 			DrawArgs.bTryKeepOnScreen = true;
 			DrawArgs.bAlignToWholeFrame = TimelineSettings.Settings.bDrawWholeFrameScrubber;
@@ -957,7 +983,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 				FrameString, 
 				TickFrameFont,
 				MouseDrawInput.DrawEffects,
-				TextColor
+				ScrubTextColorToDraw
 			);
 		}
 		break;
@@ -1175,7 +1201,7 @@ int32 DrawAreaViewScrubPosition(FMouseDrawInputData& MouseDrawInput, const bool 
 	{
 		const bool bIsWarped = (SequencerSettings->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime
 			&& ActiveTimeWarpTrack != nullptr);
-		const FLinearColor ScrubColor = bIsWarped ? TimeWarpColor : TimelineSettings.Settings.ScrubColor;
+		const FLinearColor ScrubColor = bIsWarped ? TimeWarpColor : TimelineSettings.Settings.ScrubFrameOverlayColor;
 
 		const FQualifiedFrameTime ScrubPosition = FQualifiedFrameTime(TimeSliderArgs.ScrubPosition.Get(), TickResolution);
 		const FSequencerTimeSliderController::FScrubberMetrics ScrubMetrics

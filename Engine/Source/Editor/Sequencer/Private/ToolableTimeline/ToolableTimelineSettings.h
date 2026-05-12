@@ -118,6 +118,10 @@ struct FToolableTimelineInstanceSettings
 	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "5", ClampMax = "16", UIMin = "5", UIMax = "16"))
 	float ScrubFontSize = 9.f;
 
+	/** If true, uses bold font for the scrub text */
+	UPROPERTY(Config, EditAnywhere, Category = "Sizes")
+	bool ScrubTextBold = false;
+
 	/** Font size to use for the frame number bubble text */
 	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "5", ClampMax = "16", UIMin = "5", UIMax = "16"))
 	float FrameNumberBubbleFontSize = 9.f;
@@ -144,15 +148,31 @@ struct FToolableTimelineInstanceSettings
 
 	/** Color used for the scrub handle */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
-	FLinearColor ScrubColor = FLinearColor(.27f, .27f, .27f, .3f);
+	FLinearColor ScrubFrameOverlayColor = FLinearColor(.27f, .27f, .27f, .3f);
 
 	/** Color used for the scrub handle text */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
 	FLinearColor ScrubTextColor = FLinearColor(1.f, 1.f, 1.f, 1.f);
 
-	/** Color used for the scrub text bubble background */
+	/** Color used for the scrub frame line accents and text bubble background */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
-	FLinearColor ScrubTextBackgroundColor = FStyleColors::AccentRed.GetSpecifiedColor();
+	FLinearColor ScrubColor = FStyleColors::AccentRed.GetSpecifiedColor();
+
+	/** Color used for the non-evaluating scrub handle */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor NonEvaluatingScrubColor = FStyleColors::AccentYellow.GetSpecifiedColor();
+
+	/** Color used for the non-evaluating scrub handle text */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor NonEvaluatingScrubTextColor = FLinearColor(0.f, 0.f, 0.f, 1.f);
+
+	/** Color used for the time-warped scrub handle */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor TimeWarpedScrubColor = FStyleColors::AccentOrange.GetSpecifiedColor();
+
+	/** Color used for the time-warped scrub handle text */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor TimeWarpedScrubTextColor = FLinearColor(0.f, 0.f, 0.f, 1.f);
 
 	/** Default frame tick color */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
