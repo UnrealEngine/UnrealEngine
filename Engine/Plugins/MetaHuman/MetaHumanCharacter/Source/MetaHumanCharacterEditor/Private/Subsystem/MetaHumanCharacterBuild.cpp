@@ -1738,11 +1738,19 @@ void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> 
 
 			TSharedPtr<FDNACalibDNAReader> OutputDNAReader = MakeShared<FDNACalibDNAReader>(DNAReader.Get());
 			SetLODsCommand.Run(OutputDNAReader.Get());
-			USkelMeshDNAUtils::SetDNAReader(InSkeletalMesh, OutputDNAReader);
+			USkelMeshDNAUtils::SetDNAReader(InSkeletalMesh, OutputDNAReader, ERigLogicInitPolicy::Defer);
 			UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(InSkeletalMesh);
 			if (DNAAsset)
 			{
 				DNAAsset->ConvertDNAReaderToInitialSource();
+			}
+			else
+			{
+				UDNAAsset* LegacyDNAAsset = USkelMeshDNAUtils::GetMeshDNA(InSkeletalMesh);
+				if (LegacyDNAAsset)
+				{
+					LegacyDNAAsset->ConvertDNAReaderToInitialSource();
+				}
 			}
 		}
 

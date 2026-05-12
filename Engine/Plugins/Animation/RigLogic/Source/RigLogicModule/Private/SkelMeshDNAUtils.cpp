@@ -502,19 +502,32 @@ TSharedPtr<IDNAReader> USkelMeshDNAUtils::GetDNAReader(USkeletalMesh* InSkelMesh
 	return nullptr;
 }
 
-void USkelMeshDNAUtils::SetDNAReader(USkeletalMesh* InSkelMesh, TSharedPtr<IDNAReader> InDNAReader)
+void USkelMeshDNAUtils::SetDNAReader(USkeletalMesh* InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, ERigLogicInitPolicy InitPolicy)
 {
 	if (InSkelMesh)
 	{
-		if (UDNA* DNAAsset = GetMeshDNAAsset(InSkelMesh))
+		UDNA* DNAAsset = GetMeshDNAAsset(InSkelMesh);
+		// Fallback to old DNA Asset (UDNAAsset is being phased out in favor of UDNA)
+		UDNAAsset* OldDNAAsset = GetMeshDNA(InSkelMesh);
+
+		// A skeletal mesh should only ever have one of UDNA or UDNAAsset attached. On asset
+		// upgrade, UDNAAsset is replaced by UDNA. If both ever appear together, the InitPolicy
+		// contract here is ambiguous: only one of them gets paired with a follow-up
+		// ConvertDNAReaderToInitialSource at the call site, leaving the other with a stale or
+		// uninitialized RigLogic context.
+		ensureMsgf(!(DNAAsset && OldDNAAsset),
+			TEXT("USkelMeshDNAUtils::SetDNAReader: skeletal mesh '%s' has both UDNA and UDNAAsset attached. ")
+			TEXT("This is not expected -- callers using ERigLogicInitPolicy::Defer assume only one is present."),
+			*InSkelMesh->GetName());
+
+		if (DNAAsset)
 		{
-			DNAAsset->SetDNAReader(InDNAReader);
+			DNAAsset->SetDNAReader(InDNAReader, InitPolicy);
 		}
 
-		// Fallback to old DNA Asset
-		if (UDNAAsset* OldDNAAsset = InSkelMesh->GetAssetUserData<UDNAAsset>())
+		if (OldDNAAsset)
 		{
-			OldDNAAsset->SetDNAReader(InDNAReader);
+			OldDNAAsset->SetDNAReader(InDNAReader, InitPolicy);
 		}
 	}
 }

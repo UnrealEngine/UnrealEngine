@@ -194,6 +194,17 @@ enum class ECoordinateSystemTransformPolicy : uint8 {
 	Transform
 };
 
+/** Controls whether SetDNAReader rebuilds the RigLogic runtime context.
+ *  Use Defer when SetDNAReader is immediately followed by another mutation
+ *  (e.g. ConvertDNAReaderToInitialSource) that will rebuild the context anyway,
+ *  to avoid the wasted FRigLogic construction.
+ */
+UENUM(BlueprintType)
+enum class ERigLogicInitPolicy : uint8 {
+	Initialize,
+	Defer
+};
+
 UENUM(BlueprintType)
 enum class EActivationFunction : uint8
 {
@@ -285,14 +296,27 @@ struct FDNAConfig
 	{
 	}
 
-	static FDNAConfig Legacy()
+	static FDNAConfig Legacy(ECoordinateSystemTransformPolicy CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Preserve)
 	{
 		// Use old coordinate system parameters to match old behavior of already imported/serialized assets, preserving backward compatibility
 		FDNAConfig DNAConfig;
+		DNAConfig.CoordinateSystemTransformPolicy = CoordinateSystemTransformPolicy;
 		DNAConfig.CoordinateSystem = {EDirection::Left, EDirection::Down, EDirection::Front};
 		DNAConfig.RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
 		DNAConfig.RotationSequence = ERotationSequence::XYZ;
 		DNAConfig.FaceWindingOrder = EFaceWindingOrder::CW;
+		return DNAConfig;
+	}
+
+	static FDNAConfig Source(ECoordinateSystemTransformPolicy CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Preserve)
+	{
+		// Use Source (Maya) coordinate system (used for restoring a DNA to its original data)
+		FDNAConfig DNAConfig;
+		DNAConfig.CoordinateSystemTransformPolicy = CoordinateSystemTransformPolicy;
+		DNAConfig.CoordinateSystem = {EDirection::Left, EDirection::Up, EDirection::Front};
+		DNAConfig.RotationSequence = ERotationSequence::XYZ;
+		DNAConfig.RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
+		DNAConfig.FaceWindingOrder = EFaceWindingOrder::CCW;
 		return DNAConfig;
 	}
 

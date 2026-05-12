@@ -204,6 +204,8 @@ public:
 
 	const FDNAConfig& GetConfig() const override;
 
+	bool IsLegacyWrapped() const override { return true; }
+
 private:
 	dna::Reader* Unwrap() const override;
 
