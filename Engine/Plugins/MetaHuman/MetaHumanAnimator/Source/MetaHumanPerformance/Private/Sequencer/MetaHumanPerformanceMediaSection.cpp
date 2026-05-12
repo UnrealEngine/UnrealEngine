@@ -52,12 +52,16 @@ static const FLinearColor UEColorRed = FLinearColor::FromSRGBColor(FColor::FromH
 static const FLinearColor UEColorYellow = FLinearColor::FromSRGBColor(FColor::FromHex("#FFB80001")); //255 184 0 0.004      -||- 
 static const FLinearColor UEColorGreen = FLinearColor::FromSRGBColor(FColor::FromHex("#1FE44B01"));  //31 228 75 0.004      -||- 
 static const FLinearColor UEColorGrey = FLinearColor(1.0f, 1.0f, 1.0f, 0.004f); //specifying white to get 50% gray
+static const FLinearColor UEColorBlue = FLinearColor(0.0f, 0.0f, 1.0f, 0.004f);
+static const FLinearColor UEColorPurple = FLinearColor(1.0f, 0.0f, 1.0f, 0.004f);
 
 static const TMap<EFrameAnimationQuality, FLinearColor> AnimationQualityColors = {
 	{ EFrameAnimationQuality::Undefined, UEColorRed },
 	{ EFrameAnimationQuality::Preview, UEColorGrey },
 	{ EFrameAnimationQuality::Final, UEColorYellow },
-	{ EFrameAnimationQuality::PostFiltered, UEColorGreen }
+	{ EFrameAnimationQuality::PostFiltered, UEColorGreen },
+	{ EFrameAnimationQuality::Custom1, UEColorBlue },
+	{ EFrameAnimationQuality::Custom2, UEColorPurple },
 };
 
 int32 PaintAnimationResults(FSequencerSectionPainter& InPainter, int32 InLayerId, const ISequencer* InSequencer, const UMovieSceneSection* InSection, const UMetaHumanPerformance* InPerformance, bool bInPaintAudioSection)
