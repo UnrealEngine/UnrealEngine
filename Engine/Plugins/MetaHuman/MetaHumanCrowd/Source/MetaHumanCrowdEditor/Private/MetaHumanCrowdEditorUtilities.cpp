@@ -75,13 +75,15 @@ void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 			// Only enter this scope if the flags need setting, because FMaterialUpdateContext is a
 			// heavy operation.
 			if (!SkelMaterial.MaterialInterface->GetUsageByFlag(MATUSAGE_SkeletalMesh)
-				|| !SkelMaterial.MaterialInterface->GetUsageByFlag(MATUSAGE_Nanite))
+				|| !SkelMaterial.MaterialInterface->GetUsageByFlag(MATUSAGE_Nanite)
+				|| !SkelMaterial.MaterialInterface->GetUsageByFlag(MATUSAGE_InstancedSkinnedMesh))
 			{
 				FMaterialUpdateContext UpdateContext;
 				// Ensure the material has the usage flags required for Nanite skeletal mesh rendering.
 				// Without these, NaniteResources.cpp will replace the material with the engine default at runtime.
 				SkelMaterial.MaterialInterface->SetMaterialUsage(MATUSAGE_SkeletalMesh);
 				SkelMaterial.MaterialInterface->SetMaterialUsage(MATUSAGE_Nanite);
+				SkelMaterial.MaterialInterface->SetMaterialUsage(MATUSAGE_InstancedSkinnedMesh);
 			}
 		}
 	}
