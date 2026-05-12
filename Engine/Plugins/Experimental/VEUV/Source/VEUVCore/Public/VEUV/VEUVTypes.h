@@ -99,6 +99,13 @@ struct FVEUVSolverConfig
 	float GlobalSolveR9abRegAlpha = 1.0f;
 
 	/**
+	 * If true, uses implicit gradients with back-propagation instead of solving through the Hessian form.
+	 * Much faster, but loses second order information (* not used yet).
+	 **/
+	UPROPERTY(EditAnywhere, Category="Solver")
+	bool bGlobalSolveGDFirstOrder = true;
+
+	/**
 	 * Enable per-chart R9 refinement after charting.
 	 * Individual charts will have a much easier time optimizing in isolation.
 	 **/
