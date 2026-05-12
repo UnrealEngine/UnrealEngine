@@ -3438,6 +3438,8 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 {
 	check(IsInGameThread());
 
+	const bool bTextChangedByVKThisTick = bTextChangedByVirtualKeyboard;
+	
 	UpdateTextChangedByVirtualKeyboard();
 
 	if (bTextCommittedByVirtualKeyboard)
@@ -3470,7 +3472,8 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 		Refresh();
 	}
 
-	if (bSelectionChangedExternally)
+	// Prevent changes to selection when text did not change this tick as this cause the caret to disappear and only appear when new text is entered due to the SelectionChanged being received before the new text.
+	if (bSelectionChangedExternally && bTextChangedByVKThisTick)
 	{
 		bSelectionChangedExternally = false;
 		if (TextInputMethodContext.IsValid())
@@ -3511,7 +3514,8 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 	const EVisibility ScrollBarVisibilityOverride = ((AutoWrapText.Get() && CachedSize.IsZero()) || !OwnerWidget->IsMultiLineTextEdit()) ? EVisibility::Collapsed : EVisibility::Visible;
 
 	// Try and make sure that the line containing the cursor is in view
-	if (PositionToScrollIntoView.IsSet())
+	// Prevent scrolling if Virtual Keyboard changed text this tick to prevent using stale AllottedGeometry. Scroll will be applied properly on the next tick.
+	if (PositionToScrollIntoView.IsSet() && !bTextChangedByVKThisTick)
 	{
 		const SlateEditableTextTypes::FScrollInfo& ScrollInfo = PositionToScrollIntoView.GetValue();
 
