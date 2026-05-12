@@ -14,6 +14,7 @@
 #include "MeshPartitionRuntimeCellTransformer.h" // MeshPartition::URuntimeCellTransformer
 #include "WorldPartition/WorldPartition.h" // UWorldPartition
 #include "Misc/MessageDialog.h" // FMessageDialog
+#include "Dialogs/Dialogs.h" // FSuppressableWarningDialog
 #include "MeshPartitionPreviewSection.h"
 #include "Components/StaticMeshComponent.h"
 #include "MeshPartitionEditorComponent.h"
@@ -290,6 +291,47 @@ void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartiti
 		// NOTE: since the separate builder world is also a PIE world, we will get calls here when world partition initializes streaming in it.  We avoid doing anything in that case because there should already be a PIE World Updater present for the PIE world.
 		if (!PIEWorldUpdater.IsValid())
 		{
+			// Check and warn if there are any in-memory changes to Mesh Partition components, as these will not show up in PIE.
+			// This must happen before constructing the WorldUpdater, because unsaved MeshPartitions won't have
+			// serialized descriptors and will be skipped during the update. Give the user a chance to cancel first.
+			// TODO [chris.tchou] : (until we build the code to copy changes to the separate builder world)
+			{
+				int32 PotentiallyDirtyModifiersCount = 0;
+				for (TActorIterator<AActor> It(World); It; ++It)
+				{
+					AActor* Actor = *It;
+					TInlineComponentArray<MeshPartition::UModifierComponent*> Modifiers(Actor, false);
+					if (Modifiers.Num() > 0)
+					{
+						if (Actor->GetPackage()->IsDirty())
+						{
+							PotentiallyDirtyModifiersCount += Modifiers.Num();
+						}
+					}
+				}
+				if (PotentiallyDirtyModifiersCount > 0)
+				{
+					UE_LOGF(LogMegaMeshEditor, Warning, "Your editor world contains %d dirty Mesh Partition modifiers.  Any changes will not be reflected in PIE until you save them.", PotentiallyDirtyModifiersCount);
+
+					const FText WarningMessage = FText::Format(
+						NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Message", "Your editor world contains {0} unsaved Mesh Partition {0}|plural(one=modifier,other=modifiers). Any changes will not be reflected in PIE until you save them."),
+						PotentiallyDirtyModifiersCount);
+					const FText WarningTitle = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Title", "Unsaved Mesh Partition Modifiers");
+
+					FSuppressableWarningDialog::FSetupInfo SetupInfo(WarningMessage, WarningTitle, TEXT("MeshPartition_DirtyModifiersPIEWarning"));
+					SetupInfo.ConfirmText = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_OK", "OK");
+					SetupInfo.CancelText = NSLOCTEXT("MeshPartitionEditor", "DirtyModifiers_Cancel", "Cancel");
+					SetupInfo.bDefaultToSuppressInTheFuture = false;
+
+					FSuppressableWarningDialog DirtyModifiersWarning(SetupInfo);
+					if (DirtyModifiersWarning.ShowModal() == FSuppressableWarningDialog::Cancel)
+					{
+						bCancelPIE = true;
+						return;
+					}
+				}
+			}
+
 			SeparateWorldBuilder.ClearRequests();
 			PIEPathFixer.Reset();
 			PIEWorldUpdater = MakeShared<FMeshPartitionWorldUpdater>(World, FMeshPartitionWorldUpdater::EUpdateMode::ForPIE);
@@ -304,28 +346,6 @@ void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartiti
 					FMeshPartitionWorldUpdater* PIEUpdater = PIEWorldUpdater.Get();
 					int32 CreatedCount = PIEUpdater->CreatePlaceholderActors(World);
 					UE_LOGF(LogMegaMeshEditor, Verbose, "OnPrepareEditorGameWorldForPIE -- Created %d placeholders", CreatedCount);
-				}
-
-				// Check and warn if there are any in-memory changes to Mesh Partition components, as these will not show up in PIE
-				// TODO [chris.tchou] : (until we build the code to copy changes to the separate builder world)
-				{
-					int32 PotentiallyDirtyModifiersCount = 0;
-					for (TActorIterator<AActor> It(World); It; ++It)
-					{
-						AActor* Actor = *It;
-						TInlineComponentArray<MeshPartition::UModifierComponent*> Modifiers(Actor, false);
-						if (Modifiers.Num() > 0)
-						{
-							if (Actor->GetPackage()->IsDirty())
-							{
-								PotentiallyDirtyModifiersCount += Modifiers.Num();
-							}
-						}
-					}
-					if (PotentiallyDirtyModifiersCount > 0)
-					{
-						UE_LOGF(LogMegaMeshEditor, Warning, "Your editor world contains %d dirty Mesh Partition modifiers.  Any changes will not be reflected in PIE until you save them.", PotentiallyDirtyModifiersCount);
-					}
 				}
 			}
 		}

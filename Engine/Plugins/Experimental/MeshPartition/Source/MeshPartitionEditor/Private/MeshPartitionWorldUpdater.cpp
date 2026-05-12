@@ -66,7 +66,24 @@ namespace UE::MeshPartition
 					UE_LOGF(LogMegaMeshEditor, Verbose, "Ran without descriptors cached for MeshPartition '%ls', attempting to update the cache in the current world", *MeshPartition->GetActorNameOrLabel());
 					DescriptorCache->UpdateCacheForAllMeshPartitionsInWorld(InWorld);
 					MeshPartitionAllCachedDescriptors = DescriptorCache->GetCachedDescriptors(MeshPartition);
-					check(MeshPartitionAllCachedDescriptors.IsValid());
+					if (!MeshPartitionAllCachedDescriptors.IsValid())
+					{
+						if (UpdateMode == EUpdateMode::ForPIE)
+						{
+							// In PIE, an unsaved MeshPartition won't have serialized descriptors yet. Skip it
+							// gracefully - the user has already been warned about unsaved modifiers via dialog.
+							UE_LOGF(LogMegaMeshEditor, Warning, "Skipping MeshPartition '%ls' (%.6ls) for PIE - no cached descriptors available. The asset may need to be saved first.",
+								*MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
+							continue;
+						}
+						else
+						{
+							// During compile or cook, missing descriptors is unexpected and should not be silently ignored.
+							checkf(false, TEXT("MeshPartition '%s' (%s) has no cached descriptors during %s. Ensure the asset is saved before compiling or cooking."),
+								*MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString(),
+								UpdateMode == EUpdateMode::ForCook ? TEXT("cook") : TEXT("compile"));
+						}
+					}
 				}
 				check(MeshPartitionAllCachedDescriptors->GetMeshPartitionGUID() == MeshPartition->GetActorGuid());
 
