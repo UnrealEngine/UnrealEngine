@@ -203,7 +203,7 @@ bool HotReloadPackages(const TConstArrayView<UPackage*>& InPackages)
 				bAddPersistentLevel = ShouldReloadPersistentLevel(Package);
 			}
 
-			if (Package->ContainsMap() || Package->IsDirty())
+			if (!Package->ContainsMap() || Package->IsDirty())
 			{
 				FilteredPackages.Add(Package);
 			}
