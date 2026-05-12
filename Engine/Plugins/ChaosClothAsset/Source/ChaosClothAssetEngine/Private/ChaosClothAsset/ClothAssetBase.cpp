@@ -20,6 +20,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #if WITH_EDITOR
+#include "Engine/RendererSettings.h"
 #include "Features/IModularFeatures.h"
 #include "Interfaces/ITargetPlatform.h"
 #endif
@@ -36,6 +37,10 @@
 #include "ClothingSimulationFactory.h"
 #include "ClothingSimulationInstance.h"
 #include "ClothingSimulationInteractor.h"
+#if WITH_EDITOR
+#include "GPUSkinVertexFactory.h"
+#include "IMeshBuilderModule.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetBase)
 namespace UE::Chaos::ClothAsset::Private
@@ -142,18 +147,6 @@ namespace UE::Chaos::ClothAsset::Private
 	);
 #endif //!UE_BUILD_SHIPPING
 }
-
-/** Used for locking resources during async building. */
-enum class UChaosClothAssetBase::EAsyncProperties : uint32
-{
-	None = 0,
-	RenderData = 1 << 0,
-	RefSkeleton = 1 << 1,
-	HasVertexColors = 1 << 2,
-	OverlayMaterial = 1 << 3,
-	OverlayMaterialMaxDrawDistance = 1 << 4,
-	All = MAX_uint32
-};
 
 UChaosClothAssetBase::UChaosClothAssetBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -455,14 +448,14 @@ const FSkeletalMeshLODInfo* UChaosClothAssetBase::GetLODInfo(int32 Index) const
 
 FReferenceSkeleton& UChaosClothAssetBase::GetRefSkeleton()
 {
-	WaitUntilAsyncPropertyReleased(EAsyncProperties::RefSkeleton);
+	WaitUntilAsyncPropertyReleased(EChaosClothAssetBaseAsyncProperties::RefSkeleton);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return RefSkeleton;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 const FReferenceSkeleton& UChaosClothAssetBase::GetRefSkeleton() const
 {
-	WaitUntilAsyncPropertyReleased(EAsyncProperties::RefSkeleton, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+	WaitUntilAsyncPropertyReleased(EChaosClothAssetBaseAsyncProperties::RefSkeleton, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return RefSkeleton;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -470,13 +463,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FSkeletalMeshRenderData* UChaosClothAssetBase::GetResourceForRendering() const
 {
-	WaitUntilAsyncPropertyReleased(EAsyncProperties::RenderData);
+	WaitUntilAsyncPropertyReleased(EChaosClothAssetBaseAsyncProperties::RenderData);
 	return SkeletalMeshRenderData.Get();
 }
 
 UMaterialInterface* UChaosClothAssetBase::GetOverlayMaterial() const
 {
-	WaitUntilAsyncPropertyReleased(EAsyncProperties::OverlayMaterial, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+	WaitUntilAsyncPropertyReleased(EChaosClothAssetBaseAsyncProperties::OverlayMaterial, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return OverlayMaterial;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -484,7 +477,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 float UChaosClothAssetBase::GetOverlayMaterialMaxDrawDistance() const
 {
-	WaitUntilAsyncPropertyReleased(EAsyncProperties::OverlayMaterialMaxDrawDistance, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+	WaitUntilAsyncPropertyReleased(EChaosClothAssetBaseAsyncProperties::OverlayMaterialMaxDrawDistance, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return OverlayMaterialMaxDrawDistance;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -516,7 +509,7 @@ int32 UChaosClothAssetBase::GetMinLodIdx(bool bForceLowestLODIdx) const
 
 bool UChaosClothAssetBase::GetHasVertexColors() const
 {
-	WaitUntilAsyncPropertyReleased(EAsyncProperties::HasVertexColors, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+	WaitUntilAsyncPropertyReleased(EChaosClothAssetBaseAsyncProperties::HasVertexColors, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return bHasVertexColors != 0;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -547,7 +540,7 @@ bool UChaosClothAssetBase::IsMinLodQualityLevelEnable() const
 
 void UChaosClothAssetBase::SetOverlayMaterial(UMaterialInterface* NewOverlayMaterial)
 {
-	WaitUntilAsyncPropertyReleased(EAsyncProperties::OverlayMaterial);
+	WaitUntilAsyncPropertyReleased(EChaosClothAssetBaseAsyncProperties::OverlayMaterial);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OverlayMaterial = NewOverlayMaterial;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -555,7 +548,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UChaosClothAssetBase::SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance)
 {
-	WaitUntilAsyncPropertyReleased(EAsyncProperties::OverlayMaterialMaxDrawDistance);
+	WaitUntilAsyncPropertyReleased(EChaosClothAssetBaseAsyncProperties::OverlayMaterialMaxDrawDistance);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OverlayMaterialMaxDrawDistance = InMaxDrawDistance;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -666,7 +659,7 @@ void UChaosClothAssetBase::CalculateInvRefMatrices()
 
 void UChaosClothAssetBase::SetResourceForRendering(TUniquePtr<FSkeletalMeshRenderData>&& InSkeletalMeshRenderData)
 {
-	WaitUntilAsyncPropertyReleased(EAsyncProperties::RenderData);
+	WaitUntilAsyncPropertyReleased(EChaosClothAssetBaseAsyncProperties::RenderData);
 	SkeletalMeshRenderData = MoveTemp(InSkeletalMeshRenderData);
 }
 
@@ -696,13 +689,108 @@ UAnimationAsset* UChaosClothAssetBase::GetPreviewSceneAnimation() const
 
 void UChaosClothAssetBase::SetHasVertexColors(bool InbHasVertexColors)
 {
-	WaitUntilAsyncPropertyReleased(EAsyncProperties::HasVertexColors);
+	WaitUntilAsyncPropertyReleased(EChaosClothAssetBaseAsyncProperties::HasVertexColors);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bHasVertexColors = InbHasVertexColors;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+FString UChaosClothAssetBase::GetAsyncPropertyName(uint64 Property) const
+{
+	return StaticEnum<EChaosClothAssetBaseAsyncProperties>()->GetValueOrBitfieldAsString(Property);
+}
+
+void UChaosClothAssetBase::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
+{
 #if WITH_EDITOR
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAssetBase::BeginPostLoadInternal);
+
+	checkf(IsInGameThread(), TEXT("Cannot execute function UChaosClothAssetBase::BeginPostLoadInternal asynchronously. Asset: %s"), *GetFullName());
+	SetInternalFlags(EInternalObjectFlags::Async);
+
+	// Lock all properties that should not be modified/accessed during async post-load
+	USkinnedAsset::AcquireAsyncProperty();
+
+	// This scope allows us to use any locked properties without causing stalls
+	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
+
+	BeginPostLoadAssetImpl(Context);
+#endif
+}
+
+void UChaosClothAssetBase::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context)
+{
+#if WITH_EDITOR
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAssetBase::ExecutePostLoadInternal);
+
+	// This scope allows us to use any locked properties without causing stalls
+	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
+
+	ExecutePostLoadAssetImpl(Context);
+#endif
+}
+
+void UChaosClothAssetBase::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
+{
+#if WITH_EDITOR
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAssetBase::FinishPostLoadInternal);
+
+	checkf(IsInGameThread(), TEXT("Cannot execute function UChaosClothAssetBase::FinishPostLoadInternal asynchronously. Asset: %s"), *GetFullName());
+	ClearInternalFlags(EInternalObjectFlags::Async);
+
+	// This scope allows us to use any locked properties without causing stalls
+	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
+#endif
+
+	if (FApp::CanEverRender())
+	{
+		InitResources();
+	}
+	else
+	{
+		// Update any missing data when cooking.
+		UpdateUVChannelData(false);
+	}
+
+	CalculateInvRefMatrices();
+
+#if WITH_EDITOR
+	USkinnedAsset::ReleaseAsyncProperty();
+#endif
+}
+
+#if WITH_EDITOR
+void UChaosClothAssetBase::AppendBuildSettingsToDDCKey(FString& InOutKeySuffix, const ITargetPlatform* TargetPlatform)
+{
+	// Max GPU skin bones (deprecated, kept for DDC key backward compatibility)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const int32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(TargetPlatform);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	InOutKeySuffix += FString::FromInt(MaxGPUSkinBones);
+
+	// Mesh builder module settings
+	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(InOutKeySuffix, true);
+
+	// Unlimited bone influences mode
+	const bool bUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(TargetPlatform);
+	InOutKeySuffix += bUnlimitedBoneInfluences ? TEXT("1") : TEXT("0");
+
+	// Default bone influence limit
+	InOutKeySuffix += FString::FromInt(
+		GetDefault<URendererSettings>()->DefaultBoneInfluenceLimit.GetValueForPlatform(
+			*TargetPlatform->IniPlatformName()));
+
+	// LODInfo build GUIDs
+	TArray<FSkeletalMeshLODInfo>& LODInfos = GetLODInfoArray();
+	for (int32 LODIndex = 0; LODIndex < GetLODNum(); ++LODIndex)
+	{
+		check(LODInfos.IsValidIndex(LODIndex));
+		FSkeletalMeshLODInfo& LOD = LODInfos[LODIndex];
+		LOD.BuildGUID = LOD.ComputeDeriveDataCacheKey(nullptr);
+		InOutKeySuffix += LOD.BuildGUID.ToString(EGuidFormats::Digits);
+	}
+}
+
 bool UChaosClothAssetBase::ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) const
 {
 	using namespace UE::Chaos::ClothAsset;
