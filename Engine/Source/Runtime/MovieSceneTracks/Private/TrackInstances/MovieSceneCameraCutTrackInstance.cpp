@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineGlobals.h"
+#include "IMovieScenePlaybackClient.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
 #include "EntitySystem/MovieSceneSharedPlaybackState.h"
@@ -24,6 +25,7 @@
 #include "TrackInstances/MovieSceneCameraCutEditorHandler.h"
 #include "TrackInstances/MovieSceneCameraCutGameHandler.h"
 #include "TrackInstances/MovieSceneCameraCutViewportPreviewer.h"
+#include "Tracks/IMovieSceneTransformOrigin.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneCameraCutTrackInstance)
@@ -203,6 +205,21 @@ public:
 		if (Params.bHasCutTransform)
 		{
 			FVector Location = Params.CutTransform.GetLocation();
+			
+			TSharedRef<FSharedPlaybackState> SharedPlaybackState = SequenceInstance.GetSharedPlaybackState(); 
+
+			const IMovieScenePlaybackClient*  Client       = SharedPlaybackState->FindCapability<IMovieScenePlaybackClient>();
+			const UObject*                    InstanceData = Client ? Client->GetInstanceData() : nullptr;
+			const IMovieSceneTransformOrigin* RawInterface = Cast<const IMovieSceneTransformOrigin>(InstanceData);
+
+			const bool bHasInterface = RawInterface || (InstanceData && InstanceData->GetClass()->ImplementsInterface(UMovieSceneTransformOrigin::StaticClass()));
+			if (bHasInterface)
+			{
+				// Retrieve the current origin
+				FTransform TransformOrigin = RawInterface ? RawInterface->GetTransformOrigin() : IMovieSceneTransformOrigin::Execute_BP_GetTransformOrigin(InstanceData);
+				Location += TransformOrigin.GetLocation();
+			}
+				
 			IStreamingManager::Get().AddViewLocation(Location);
 		}
 		else
