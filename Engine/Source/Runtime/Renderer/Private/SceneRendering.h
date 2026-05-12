@@ -900,13 +900,18 @@ struct FSortedTrianglesMeshBatch
 UE_DEPRECATED(5.4, "Using GMaxNumReflectionCaptures directly is deprecated. Please use GetMaxNumReflectionCaptures(EShaderPlatform) instead")
 static const int32 GMaxNumReflectionCaptures = 341;
 
+// Maximum number of concurrent runtime-reflection-capture smooth blends (cubemap-array slots reserved as blend
+// sources, plus the corresponding shader-side blend table size).  Actual blend slot count is defined in
+// r.ReflectionCapture.Runtime.SmoothBlendSlots, and clamped to this value.
+static constexpr int32 GMaxRuntimeReflectionCaptureSmoothBlendSlots = 4;
+
 /** Per-reflection capture data needed by the shader. */
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FReflectionCaptureShaderData,)
 	SHADER_PARAMETER_ARRAY(FVector4f,PositionHighAndRadius,[GMaxNumReflectionCaptures])
-	// W is unused
+	// W is smooth blend info for runtime captures -- integer portion is source cube map index, fractional is blend, with 0 representing no active blend
 	SHADER_PARAMETER_ARRAY(FVector4f,PositionLow,[GMaxNumReflectionCaptures])
-	// R is brightness, G is array index, B is shape
+	// R is brightness, G is array index, B is shape, A is the fade-in alpha (0..1) for runtime captures
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureProperties,[GMaxNumReflectionCaptures])
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureOffsetAndAverageBrightness,[GMaxNumReflectionCaptures])
 	// Stores the box transform for a box shape, other data is packed for other shapes
@@ -921,9 +926,9 @@ static const int32 GMobileMaxNumReflectionCaptures = 100;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileReflectionCaptureShaderData, )
 	SHADER_PARAMETER_ARRAY(FVector4f,PositionHighAndRadius,[GMobileMaxNumReflectionCaptures])
-	// W is unused
+	// W is smooth blend info for runtime captures -- integer portion is source cube map index, fractional is blend, with 0 representing no active blend
 	SHADER_PARAMETER_ARRAY(FVector4f,PositionLow,[GMobileMaxNumReflectionCaptures])
-	// R is brightness, G is array index, B is shape
+	// R is brightness, G is array index, B is shape, A is the fade-in alpha (0..1) for runtime captures
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureProperties,[GMobileMaxNumReflectionCaptures])
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureOffsetAndAverageBrightness,[GMobileMaxNumReflectionCaptures])
 	// Stores the box transform for a box shape, other data is packed for other shapes
@@ -2811,6 +2816,7 @@ private:
 
 	friend class FRendererModule;
 	friend class FSceneRenderProcessor;
+	friend class FMobileSceneRenderer;
 };
 
 /** A set of show flags thare are guaranteed to be common among all renderers in the set. */

@@ -67,6 +67,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 		float CaptureRadius = GetReflectionPositionAndRadius(CaptureIndex).w;
 
 		float4 CaptureProperties = GetReflectionCaptureProperties(CaptureIndex);
+		float CaptureFade = CaptureProperties.a;
 
 		float3 CaptureVector = TranslatedWorldPosition - CaptureTranslatedWorldPosition;
 		float CaptureVectorLength = sqrt(dot(CaptureVector, CaptureVector));		
@@ -122,14 +123,37 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 #endif
 					}
 				#endif
-			#else 
+			#else
 				DistanceAlpha = 1.0;
 			#endif //PROJECT_ONTO_SHAPE
+
+			// Fade the capture in or out over time.
+			DistanceAlpha *= CaptureFade;
 
 			float CaptureArrayIndex = CaptureProperties.g;
 
 			{
 				float4 Sample = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedCaptureVector, CaptureArrayIndex), Mip);
+
+#if DIFFUSE_FROM_CAPTURE
+				float DiffuseMip = View.ReflectionCubemapMaxMip - 3;		// 8x8 mip used for diffuse
+				half3 DiffuseSample = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedNormalVector, CaptureArrayIndex), DiffuseMip).rgb;
+
+				// Smooth blend on refresh.  PositionLow.w packs the source cubemap array index (integer part) and the
+				// blend alpha (fractional part); zero means no active blend.  Sample the old cubemap and lerp toward
+				// the new content as the fractional alpha decays from 1 to 0 over the configured fade time.
+				float SmoothBlendPacked = GetReflectionPositionLow(CaptureIndex).w;
+				BRANCH
+				if (SmoothBlendPacked > 0)
+				{
+					float SourceArrayIndex = floor(SmoothBlendPacked);
+					float BlendAlpha = SmoothBlendPacked - SourceArrayIndex;
+					float4 SourceSpecular = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedCaptureVector, SourceArrayIndex), Mip);
+					half3 SourceDiffuse = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedNormalVector, SourceArrayIndex), DiffuseMip).rgb;
+					Sample = lerp(Sample, SourceSpecular, BlendAlpha);
+					DiffuseSample = lerp(DiffuseSample, SourceDiffuse, (half)BlendAlpha);
+				}
+#endif
 
 				Sample.rgb *= DistanceAlpha * CaptureProperties.r * IndirectSpecularOcclusion * ImageBasedReflections.a;
 				Sample.a *= DistanceAlpha;
@@ -143,9 +167,6 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 				CompositedAverageBrightness.y *= 1 - DistanceAlpha;
 
 #if DIFFUSE_FROM_CAPTURE
-				float DiffuseMip = View.ReflectionCubemapMaxMip - 3;		// 8x8 mip used for diffuse
-				half3 DiffuseSample = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedNormalVector, CaptureArrayIndex), DiffuseMip).rgb;
-	
 				OutDiffuseIBL.rgb += DiffuseSample * (DistanceAlpha * CaptureProperties.r * OutDiffuseIBL.a);
 				OutDiffuseIBL.a *= (1 - DistanceAlpha);
 #endif

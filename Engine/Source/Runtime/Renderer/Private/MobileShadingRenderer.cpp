@@ -377,12 +377,32 @@ static void GetRenderViews(TArrayView<FViewInfo> InViews, int32 DecalViewOffset,
 	}
 }
 
+static bool IsShadowOnlyTimeslice_GT(const FSceneViewFamily* InViewFamily, FScene* Scene)
+{
+	check(IsInGameThread());
+	if (!InViewFamily->Views.Num())
+	{
+		return false;
+	}
+	return InViewFamily->Views[0]->IsRuntimeReflectionCapture() && Scene->ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT == 0;
+}
+
+static bool IsShadowOnlyTimeslice_RT(const FSceneViewFamily* InViewFamily, FScene* Scene)
+{
+	check(IsInParallelRenderingThread());
+	if (!InViewFamily->Views.Num())
+	{
+		return false;
+	}
+	return InViewFamily->Views[0]->IsRuntimeReflectionCapture() && Scene->ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0;
+}
+
 FMobileSceneRenderer::FMobileSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer)
 	: FSceneRenderer(InViewFamily, HitProxyConsumer)
 	, bGammaSpace(!IsMobileHDR())
 	, bDeferredShading(IsMobileDeferredShadingEnabled(ShaderPlatform))
 	, bRequiresDBufferDecals(IsUsingDBuffers(ShaderPlatform))
-	, bUseVirtualTexturing(UseVirtualTexturing(ShaderPlatform) && GetRendererOutput() != FSceneRenderer::ERendererOutput::DepthPrepassOnly)
+	, bUseVirtualTexturing(UseVirtualTexturing(ShaderPlatform) && GetRendererOutput() != FSceneRenderer::ERendererOutput::DepthPrepassOnly && !IsShadowOnlyTimeslice_GT(InViewFamily, Scene))
 	, bSupportsSimpleLights(bDeferredShading || MobileForwardEnableParticleLights(ShaderPlatform))
 {
 	bRenderToSceneColor = false;
@@ -547,7 +567,7 @@ void FMobileSceneRenderer::InitViews(
 
 	check(Scene);
 
-	const bool bShadowOnlyTimeslice = Views[0].IsRuntimeReflectionCapture() && Scene->ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0;
+	const bool bShadowOnlyTimeslice = IsShadowOnlyTimeslice_RT(&ViewFamily, Scene);
 	const bool bRendererOutputFinalSceneColor = (GetRendererOutput() != ERendererOutput::DepthPrepassOnly) && !bShadowOnlyTimeslice;
 
 	PreVisibilityFrameSetup(GraphBuilder);
@@ -1152,7 +1172,7 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
 	const ERendererOutput RendererOutput = GetRendererOutput();
-	const bool bShadowOnlyTimeslice = Views[0].IsRuntimeReflectionCapture() && Scene->ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0;
+	const bool bShadowOnlyTimeslice = IsShadowOnlyTimeslice_RT(&ViewFamily, Scene);
 	const bool bRendererOutputFinalSceneColor = (RendererOutput != ERendererOutput::DepthPrepassOnly) && !bShadowOnlyTimeslice;
 
 	// Allow GPU cost of scene captures to be distinguished from main views, useful for profiling the amortized GPU cost of runtime reflection captures.
@@ -1187,20 +1207,26 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 		if (IsMobileDistanceFieldEnabled(ShaderPlatform)
 			&& CVarDistanceFieldShadowQuality != nullptr
-			&& CVarDistanceFieldShadowQuality->GetInt() > 0
-			&& bRendererOutputFinalSceneColor)
+			&& CVarDistanceFieldShadowQuality->GetInt() > 0)
 		{
-			for (FViewFamilyInfo* Family : SceneUpdateInputs->ViewFamilies)
+			// It's necessary to check all scene renderers when deciding whether to update distance field scene data, as depth
+			// only scene captures and shadow only timeslices don't use distance fields, and would otherwise skip their update.
+			// The first renderer in a batch is responsible for scene updates required by other renderers.
+			for (const FSceneRenderer* Renderer : SceneUpdateInputs->Renderers)
 			{
-				const FEngineShowFlags& EngineShowFlags = Family->EngineShowFlags;
-				const FSceneView& View = *Family->Views[0];
-	
-				// Runtime reflection captures should support distance field shadows.  Offline reflection captures do not
-				if (EngineShowFlags.Lighting && !EngineShowFlags.VisualizeLightCulling && !Family->UseDebugViewPS() && (!View.bIsReflectionCapture || View.IsRuntimeReflectionCapture()) && !View.bIsPlanarReflection)
+				if (Renderer->GetRendererOutput() != ERendererOutput::DepthPrepassOnly && !IsShadowOnlyTimeslice_RT(&Renderer->ViewFamily, Scene))
 				{
-					UpdateGlobalDistanceFieldViewOrigin(*SceneUpdateInputs);
-					PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue, *SceneUpdateInputs);
-					break;
+					const FSceneViewFamily& Family = Renderer->ViewFamily;
+					const FEngineShowFlags& EngineShowFlags = Family.EngineShowFlags;
+					const FSceneView& View = *Family.Views[0];
+
+					// Runtime reflection captures should support distance field shadows.  Offline reflection captures do not
+					if (EngineShowFlags.Lighting && !EngineShowFlags.VisualizeLightCulling && !Family.UseDebugViewPS() && (!View.bIsReflectionCapture || View.IsRuntimeReflectionCapture()) && !View.bIsPlanarReflection)
+					{
+						UpdateGlobalDistanceFieldViewOrigin(*SceneUpdateInputs);
+						PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue, *SceneUpdateInputs);
+						break;
+					}
 				}
 			}
 		}
@@ -1235,6 +1261,14 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	if (bUseVirtualTexturing)
 	{
 		FVirtualTextureUpdateSettings Settings(ViewFamily);
+
+		// Disable VT feedback for runtime reflection captures.  These are low resolution (usually) one-time
+		// renders at a given location, so it's not worth the overhead.
+		if (Views.Num() && Views[0].IsRuntimeReflectionCapture())
+		{
+			Settings.EnableFeedback(false);
+		}
+
 		VirtualTextureUpdater = FVirtualTextureSystem::Get().BeginUpdate(GraphBuilder, FeatureLevel, this, Settings);
 		VirtualTextureFeedbackBegin(GraphBuilder, Views, SceneTexturesConfig.Extent);
 	}

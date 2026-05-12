@@ -245,25 +245,32 @@ public:
 	FReflectionEnvironmentCubemapArray(ERHIFeatureLevel::Type InFeatureLevel)
 		: FRenderResource(InFeatureLevel)
 		, MaxCubemaps(0)
+		, NumReservedCubemaps(0)
 		, CubemapSize(0)
 	{}
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	virtual void ReleaseRHI() override;
 
-	/** 
+	/**
 	 * Updates the maximum number of cubemaps that this array is allocated for.
-	 * This reallocates the resource but does not copy over the old contents. 
+	 * This reallocates the resource but does not copy over the old contents.
+	 * InMaxCubemaps is the total slice count (regular + reserved); InNumReserved is the count of slots reserved
+	 * at the tail for runtime-reflection-capture refresh blends (see r.ReflectionCapture.Runtime.RefreshBlendSlots).
 	 */
-	void UpdateMaxCubemaps(uint32 InMaxCubemaps, int32 CubemapSize);
+	void UpdateMaxCubemaps(uint32 InMaxCubemaps, uint32 InNumReserved, int32 CubemapSize);
 
 	/**
 	* Updates the maximum number of cubemaps that this array is allocated for.
-	* This reallocates the resource and copies over the old contents, preserving indices
+	* This reallocates the resource and copies over the old contents, preserving indices.
+	* IndexRemapping is keyed by regular slot index 0..OldMaxRegularCubemaps, while ReservedTailRemapping is keyed by reserved
+	* slot index 0..OldNumReservedCubemaps, or -1 if an element is discarded due to shrink of the number reserved.
 	*/
-	void ResizeCubemapArrayGPU(uint32 InMaxCubemaps, int32 CubemapSize, const TArray<int32>& IndexRemapping);
+	void ResizeCubemapArrayGPU(uint32 InMaxCubemaps, uint32 InNumReserved, int32 CubemapSize, const TArray<int32>& IndexRemapping, const TArray<int32>& ReservedTailRemapping);
 
 	int32 GetMaxCubemaps() const { return MaxCubemaps; }
+	int32 GetMaxRegularCubemaps() const { return (int32)MaxCubemaps - (int32)NumReservedCubemaps; }
+	int32 GetNumReservedCubemaps() const { return (int32)NumReservedCubemaps; }
 	int32 GetCubemapSize() const { return CubemapSize; }
 	bool IsValid() const { return IsValidRef(ReflectionEnvs); }
 	const TRefCountPtr<IPooledRenderTarget>& GetRenderTarget() const { return ReflectionEnvs; }
@@ -271,6 +278,12 @@ public:
 
 protected:
 	uint32 MaxCubemaps;
+
+	// Number of slots at the tail of the cubemap array reserved as RuntimeRefreshBlendSlots blend sources.
+	// Regular capture allocations live in [0, MaxCubemaps - NumReservedCubemaps); the reserved tail occupies
+	// [MaxCubemaps - NumReservedCubemaps, MaxCubemaps).
+	uint32 NumReservedCubemaps;
+
 	int32 CubemapSize;
 	TRefCountPtr<IPooledRenderTarget> ReflectionEnvs;
 
@@ -286,12 +299,35 @@ public:
 
 	float AverageBrightness;
 
+	/**
+	 * False until the cubemap slot has valid rendered content for the current activation of this component.  While false, the capture
+	 * is excluded from SortedCaptures so shaders don't sample a stale slot.  Reset when the budget system (re)activates a runtime capture,
+	 * and set once the scene capture's final face has been copied into the cubemap array (or baked data has been uploaded).
+	 */
+	bool bRenderedForShading;
+
+	/**
+	 * Render-thread mirror of UReflectionCaptureComponent's fade state.  The current blend value is evaluated each frame from these fields
+	 * plus r.ReflectionCapture.Runtime.FadeInTime, and written into the uniform buffer's CaptureProperties.a.  Defaults (1,1,0) mean
+	 * "steady at 1" -- no fade in or out.
+	 */
+	float FadeStartValue;
+	float FadeTargetValue;
+	double FadeStartTime;
+
 	FCaptureComponentSceneState(int32 InCubemapIndex) :
 		CubemapIndex(InCubemapIndex),
-		AverageBrightness(0.0f)
+		AverageBrightness(0.0f),
+		bRenderedForShading(false),
+		FadeStartValue(1.0f),
+		FadeTargetValue(1.0f),
+		FadeStartTime(0.0)
 	{}
 
-	bool operator==(const FCaptureComponentSceneState& Other) const 
+	/** Compute the current fade value for the supplied time and fade duration.  Matches UReflectionCaptureComponent::ComputeCurrentRuntimeCaptureFade. */
+	float ComputeCurrentFade(double Now, float Duration) const;
+
+	bool operator==(const FCaptureComponentSceneState& Other) const
 	{
 		return CubemapIndex == Other.CubemapIndex;
 	}
@@ -330,6 +366,12 @@ struct FReflectionCaptureSortData : FReflectionCaptureSortKey
 	FVector4f BoxScales;
 	FVector4f CaptureOffsetAndAverageBrightness;
 	FReflectionCaptureProxy* CaptureProxy;
+	float FadeAlpha;
+
+	// Packed smooth blend data written into PositionLow.w:
+	// Integer part = source cubemap array index, fractional part = blend alpha (1=full source, 0=full new).
+	// A value of 0 means no active blend.
+	float SmoothBlendEncoded = 0.0f;
 };
 
 
@@ -475,12 +517,37 @@ public:
 	/** Singleton actor used for runtime captures.  A scene capture is used, as these are more optimized than the editor reflection capture logic. */
 	TObjectPtr<ASceneCaptureCube> RuntimeCaptureActor;
 
+	/** All runtime capture components registered as candidates for the budget system. Managed on game thread. */
+	TArray<UReflectionCaptureComponent*> RuntimeCaptureBudgetCandidates;
+
 	/** Data for timesliced runtime reflection captures */
 	UReflectionCaptureComponent* RuntimeCaptureTimesliceComponent;			/** Current component being timesliced (game thread) */
 	int32 RuntimeCaptureTimesliceFaceCount_GT;								/** Number of faces rendered so far (game thread) */
 	int32 RuntimeCaptureTimesliceFaceCount_RT;								/** Mirror of above (render thread) */
 	TRefCountPtr<IPooledRenderTarget> RuntimeCaptureTarget;					/** Cached render target storing cube map faces (render thread) */
 	FReflectionEnvironmentCachedShadowAtlas RuntimeCaptureShadows;			/** Cached shadow maps shared for all cube map faces (render thread) */
+
+	/**
+	 * State used by the fast-render path to detect teleports and level-load.  RuntimeFastRenderLastCameraLocation stores the previous
+	 * frame's camera position so we can measure whether a camera jump counts as a teleport.  bRuntimeFastRenderPendingLevelLoad fires the
+	 * initial load burst at startup, then stays false for the lifetime of the scene.
+	 */
+	FVector RuntimeFastRenderLastCameraLocation;
+	bool bRuntimeFastRenderHasLastCameraLocation;
+	bool bRuntimeFastRenderPendingLevelLoad;
+
+	/**
+	 * One entry per reserved smooth blend source slot in the cubemap array (the reserved tail just past MaxAllocatedReflectionCubemapsGameThread).
+	 * Includes the slot index of the source cube map in the array, and the wall-clock time the blend started (negative until the timesliced
+	 * capture completes, after which the fade clock starts).  An entry with OwningComponent == nullptr is free.
+	 */
+	struct FSmoothBlendEntry
+	{
+		UReflectionCaptureComponent* OwningComponent = nullptr;
+		int32 SourceCubemapArrayIndex = INDEX_NONE;
+		double BlendStartTime = -1.0;
+	};
+	TArray<FSmoothBlendEntry> RuntimeSmoothBlendSlots;
 
 	FReflectionEnvironmentSceneData(ERHIFeatureLevel::Type InFeatureLevel) :
 		bRegisteredReflectionCapturesHasChanged(true),
@@ -492,7 +559,10 @@ public:
 		DesiredReflectionCaptureSizeGameThread(0),
 		RuntimeCaptureTimesliceComponent(nullptr),
 		RuntimeCaptureTimesliceFaceCount_GT(0),
-		RuntimeCaptureTimesliceFaceCount_RT(0)
+		RuntimeCaptureTimesliceFaceCount_RT(0),
+		RuntimeFastRenderLastCameraLocation(FVector::ZeroVector),
+		bRuntimeFastRenderHasLastCameraLocation(false),
+		bRuntimeFastRenderPendingLevelLoad(true)
 	{}
 
 	/** Set Data necessary to determine if GPU resources will need future updates */
@@ -501,7 +571,7 @@ public:
 	/** Do the resources on the GPU match our desired state?  If not, reallocation will be necessary. */
 	bool DoesAllocatedDataNeedUpdate(int32 DesiredMaxCubemaps, int32 DesiredCaptureSize) const;
 
-	void ResizeCubemapArrayGPU(uint32 InMaxCubemaps, int32 InCubemapSize);
+	void ResizeCubemapArrayGPU(uint32 InMaxCubemaps, uint32 InNumReserved, int32 InCubemapSize);
 
 	/** Resets the structure to empty, useful if you want to shrink the allocation. */
 	void Reset(FScene* Scene);
@@ -2109,6 +2179,8 @@ public:
 	virtual void BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& UpdateParams) override;
 	virtual void AddReflectionCapture(UReflectionCaptureComponent* Component) override;
 	virtual void RemoveReflectionCapture(UReflectionCaptureComponent* Component) override;
+	void CreateReflectionCaptureProxy(UReflectionCaptureComponent* Component);
+	void DestroyReflectionCaptureProxy(UReflectionCaptureComponent* Component);
 	virtual void GetReflectionCaptureData(UReflectionCaptureComponent* Component, class FReflectionCaptureData& OutCaptureData) override;
 	virtual void UpdateReflectionCaptureTransform(UReflectionCaptureComponent* Component) override;
 	virtual void ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent) override;

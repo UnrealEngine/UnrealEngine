@@ -70,6 +70,14 @@ struct FVirtualTextureUpdateSettings
 		return *this;
 	}
 
+	/** Optionally disable feedback. */
+	FVirtualTextureUpdateSettings& EnableFeedback(bool bEnable = true)
+	{
+		bEnableFeedback = bEnable;
+		bEnableFeedbackProduce = bEnable;
+		return *this;
+	}
+
 	bool bEnablePageRequests = true;
 	bool bEnableFeedback = true;
 	bool bEnableFeedbackProduce = true;

@@ -19,11 +19,29 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "ClearQuad.h"
 
-static TAutoConsoleVariable<bool> CVarMobileDiffuseFromCapture(
+TAutoConsoleVariable<bool> CVarMobileDiffuseFromCapture(
 	TEXT("r.Mobile.DiffuseFromCapture"),
 	false,
-	TEXT("Diffuse lighting comes from reflection captures on mobile, replacing sky lighting where present.  Default = false."),
-	ECVF_RenderThreadSafe
+	TEXT("Diffuse lighting comes from reflection captures on mobile, replacing sky lighting where present.  Requires\n")
+	TEXT("r.ReflectionCapture.Runtime = 1.  Not modifiable at runtime, as it affects shader compilation.  Default = false."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
+// Only runtime captures fill the low-mip diffuse irradiance that the FDiffuseFromCapture permutation samples,
+// so that permutation's selection is gated on this being non-zero too.
+static bool IsReflectionCaptureRuntimeModeEnabled()
+{
+	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionCapture.Runtime"));
+	return CVar && CVar->GetValueOnAnyThread() != 0;
+}
+
+static TAutoConsoleVariable<bool> CVarReflectionCaptureRuntimeSkyLightPixels(
+	TEXT("r.ReflectionCapture.Runtime.SkyLightPixels"),
+	true,
+	TEXT("Whether the sky light cube map should be rendered to sky pixels.  Produces lighting similar to the existing sky\n")
+	TEXT("light implementation, in areas where sky is visible.  Translucent sky may overwrite these sky light pixels\n")
+	TEXT("if r.ReflectionCapture.Runtime.Translucency is enabled, which can be counteracted by setting a far clip plane\n")
+	TEXT("that excludes translucent sky via Max View Distance and Finite Far Plane properties on the reflection capture.\n")
 );
 
 DECLARE_GPU_STAT(DeferredShading);
@@ -391,6 +409,11 @@ public:
 			return false;
 		}
 
+		if (PermutationVector.Get<FDiffuseFromCapture>() && !CVarMobileDiffuseFromCapture.GetValueOnAnyThread())
+		{
+			return false;
+		}
+
 		return true;
 	}
 
@@ -630,7 +653,12 @@ void RenderReflectionEnvironmentSkyLighting(
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FMobileSSRQuality>(MobileSSRQuality);
 	extern bool UseDistanceFieldAO();
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FSkyShadowing>(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
-	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FDiffuseFromCapture>(CVarMobileDiffuseFromCapture.GetValueOnRenderThread());
+
+	// Diffuse irradiance is only generated in the cubemap's low mips when runtime captures are active.  With baked captures those mips aren't
+	// populated, so fall back to the no-diffuse path whenever r.ReflectionCapture.Runtime is 0, even if r.Mobile.DiffuseFromCapture is on.
+	const bool bDiffuseFromCapture = CVarMobileDiffuseFromCapture.GetValueOnRenderThread() && IsReflectionCaptureRuntimeModeEnabled();
+	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FDiffuseFromCapture>(bDiffuseFromCapture);
+
 	TShaderMapRef<FMobileReflectionEnvironmentSkyLightingPS> PixelShader(View.ShaderMap, PermutationVector);
 		
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
@@ -846,7 +874,7 @@ static int RenderDirectionalLights(
 		}
 	}
 
-	if (View.IsRuntimeReflectionCapture() && View.Family->EngineShowFlags.SkyLighting && Scene.SkyLight)
+	if (View.IsRuntimeReflectionCapture() && View.Family->EngineShowFlags.SkyLighting && Scene.SkyLight && CVarReflectionCaptureRuntimeSkyLightPixels.GetValueOnRenderThread())
 	{
 		RenderSkyLightToSky(RHICmdList, Scene, View);
 	}

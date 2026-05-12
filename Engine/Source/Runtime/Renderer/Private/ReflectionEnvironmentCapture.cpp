@@ -9,8 +9,10 @@
 
 #include "CommonRenderResources.h"
 #include "Components/ActorComponent.h"
+#include "Components/BoxReflectionCaptureComponent.h"
 #include "Components/PlaneReflectionCaptureComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
+#include "Components/SphereReflectionCaptureComponent.h"
 #include "Components/SceneCaptureComponent.h"
 #include "Components/SceneCaptureComponentCube.h"
 #include "Components/SceneComponent.h"
@@ -28,6 +30,7 @@
 #include "Engine/World.h"
 #include "EngineModule.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "GameTime.h"
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
@@ -38,6 +41,7 @@
 #include "Math/Color.h"
 #include "Math/Float16Color.h"
 #include "Math/SHMath.h"
+#include "Misc/App.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/Guid.h"
 #include "Misc/LargeWorldCoordinates.h"
@@ -55,6 +59,7 @@
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RenderResource.h"
+#include "RenderTargetPool.h"
 #include "RenderUtils.h"
 #include "RHI.h"
 #include "RHIBreadcrumbs.h"
@@ -121,6 +126,13 @@ TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeTimesliceEditor(
 	TEXT("Setting to 6 may be useful for debugging, at a cost in editor performance.")
 );
 
+static TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeTimesliceSlow(
+	TEXT("r.ReflectionCapture.Runtime.TimesliceSlow"),
+	0,
+	TEXT("Whether timesliced runtime reflection captures should update slower -- every other frame.\n")
+	TEXT("Only applies when r.ReflectionCapture.Runtime.Timeslice (or TimesliceEditor) is set to 1.\n")
+);
+
 int32 GReflectionCaptureRuntimeDebugLock = INDEX_NONE;
 static FAutoConsoleVariableRef CVarReflectionCaptureRuntimeDebugLock(
 	TEXT("r.ReflectionCapture.Runtime.DebugLock"),
@@ -142,7 +154,77 @@ static TAutoConsoleVariable<bool> CVarReflectionCaptureRuntimeDFShadows(
 	TEXT("Whether distance field shadows should be enabled for runtime reflection captures.\n")
 );
 
-/** 
+static TAutoConsoleVariable<bool> CVarReflectionCaptureRuntimeTranslucency(
+	TEXT("r.ReflectionCapture.Runtime.Translucency"),
+	false,
+	TEXT("Whether translucent rendering should be enabled for runtime reflection captures.\n")
+);
+
+static TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeMode(
+	TEXT("r.ReflectionCapture.Runtime.Mode"),
+	1,
+	TEXT("Controls the runtime reflection capture update mode (ignored in editor, only active in PIE/runtime).\n")
+	TEXT("0: Continuous - captures update indefinitely, nearest to camera first (default)\n")
+	TEXT("1: Once - each runtime capture renders once.  Can optionally use RefreshCapture() blueprint function to re-trigger.\n")
+);
+
+static TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeBudget(
+	TEXT("r.ReflectionCapture.Runtime.Budget"),
+	0,
+	TEXT("Maximum number of runtime reflection captures active simultaneously (0 = unlimited).\n")
+	TEXT("Only active in PIE/runtime, ignored in editor. Nearest captures to camera are prioritized.\n")
+);
+
+static TAutoConsoleVariable<float> CVarReflectionCaptureRuntimeBudgetHysteresis(
+	TEXT("r.ReflectionCapture.Runtime.BudgetHysteresis"),
+	1000.0f,
+	TEXT("Distance in Unreal units added to inactive runtime capture sort keys to prevent thrashing.\n")
+	TEXT("An inactive capture must be this much closer than an active capture to replace it.\n")
+);
+
+TAutoConsoleVariable<float> CVarReflectionCaptureRuntimeFadeInTime(
+	TEXT("r.ReflectionCapture.Runtime.FadeInTime"),
+	0.5f,
+	TEXT("Seconds over which a runtime reflection capture is faded in after its cubemap finishes rendering.\n")
+	TEXT("0 disables the fade (capture pops to full contribution).\n")
+);
+
+static TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeFastRenderOnLoad(
+	TEXT("r.ReflectionCapture.Runtime.FastRenderOnLoad"),
+	3,
+	TEXT("Number of runtime reflection captures to fast-render (all 6 faces, in one frame) the first time the\n")
+	TEXT("budget system runs after level load.  0 disables the level-load burst.\n")
+);
+
+static TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeFastRenderOnTeleport(
+	TEXT("r.ReflectionCapture.Runtime.FastRenderOnTeleport"),
+	3,
+	TEXT("Number of runtime reflection captures to fast-render when a camera teleport is detected.  Paired with\n")
+	TEXT("r.ReflectionCapture.Runtime.TeleportDistance to classify a teleport.  0 disables teleport fast-render.\n")
+);
+
+static TAutoConsoleVariable<float> CVarReflectionCaptureRuntimeTeleportDistance(
+	TEXT("r.ReflectionCapture.Runtime.TeleportDistance"),
+	5000.0f,
+	TEXT("Minimum single-frame camera jump (Unreal units) that counts as a teleport for the runtime capture\n")
+	TEXT("budget system.  Out-of-budget captures are evicted instantly (no fade) and new captures are fast-rendered.\n")
+);
+
+TAutoConsoleVariable<int32> CVarReflectionCaptureRuntimeSmoothBlendSlots(
+	TEXT("r.ReflectionCapture.Runtime.SmoothBlendSlots"),
+	0,
+	TEXT("Number of cubemap array slots reserved for smoothly blending manually refreshed runtime captures from\n")
+	TEXT("their previous content to their new content.  Maximum is 4, default of 0 disables smooth blending.\n")
+);
+
+TAutoConsoleVariable<float> CVarReflectionCaptureRuntimeSmoothBlendTime(
+	TEXT("r.ReflectionCapture.Runtime.SmoothBlendTime"),
+	0.5f,
+	TEXT("Seconds over which a smoothly-refreshed runtime reflection capture cross-fades from its old cubemap to\n")
+	TEXT("its newly-rendered cubemap, after the new content is fully rendered.  0 collapses the fade to a pop.\n")
+);
+
+/**
  * Mip map used by a Roughness of 0, counting down from the lowest resolution mip (MipCount - 1).  
  * This has been tweaked along with ReflectionCaptureRoughnessMipScale to make good use of the resolution in each mip, especially the highest resolution mips.
  * This value is duplicated in ReflectionEnvironmentShared.usf!
@@ -601,7 +683,7 @@ int32 FindOrAllocateCubemapIndex(FScene* Scene, const UReflectionCaptureComponen
 		Scene->ReflectionSceneData.AllocatedReflectionCaptureState.Add(Component, FCaptureComponentSceneState(CubemapIndex));
 		Scene->ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
 
-		check(CubemapIndex < GetMaxNumReflectionCaptures(Scene->GetShaderPlatform()));
+		check(CubemapIndex < GetMaxNumReflectionCaptures(Scene->GetShaderPlatform()) - Scene->ReflectionSceneData.CubemapArray.GetNumReservedCubemaps());
 	}
 
 	check(CubemapIndex >= 0);
@@ -900,7 +982,38 @@ int32 NumUniqueReflectionCaptures(const TSparseArray<UReflectionCaptureComponent
 	return Guids.Num();
 }
 
-/** 
+// Signed distance from CameraLocation to the influence shape of Comp.  Returns 0 or negative when the camera is inside the
+// influence volume, and positive distance to the surface otherwise.
+static float ComputeRuntimeBudgetSignedDistance(const UReflectionCaptureComponent* Comp, const FVector& CameraLocation)
+{
+	if (const USphereReflectionCaptureComponent* SphereComp = Cast<const USphereReflectionCaptureComponent>(Comp))
+	{
+		const float CenterDist = (float)FVector::Dist(CameraLocation, SphereComp->GetComponentLocation());
+		return CenterDist - SphereComp->InfluenceRadius;
+	}
+
+	if (const UBoxReflectionCaptureComponent* BoxComp = Cast<const UBoxReflectionCaptureComponent>(Comp))
+	{
+		const FTransform& Transform = BoxComp->GetComponentTransform();
+		const FVector LocalCamera = Transform.InverseTransformPositionNoScale(CameraLocation);
+		const FVector Extent = Transform.GetScale3D();
+
+		const FVector SignedOffset = LocalCamera.GetAbs() - Extent;
+		if (SignedOffset.X <= 0.0f && SignedOffset.Y <= 0.0f && SignedOffset.Z <= 0.0f)
+		{
+			// Inside: signed distance is smallest negative penetration depth (closest face).
+			return (float)SignedOffset.GetMax();
+		}
+
+		// Outside: distance to the closest point on the OBB surface.
+		return (float)SignedOffset.ComponentMax(FVector::Zero()).Length();
+	}
+
+	// Plane (or unknown): fall back to center distance -- shouldn't be reached in practice.
+	return (float)FVector::Dist(CameraLocation, Comp->GetComponentLocation());
+}
+
+/**
  * Allocates reflection captures in the scene's reflection cubemap array and updates them by recapturing the scene.
  * Existing captures will only be uploaded.  Must be called from the game thread.
  */
@@ -913,10 +1026,36 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 	int32 RuntimeCaptureTimesliceFirst = 0;
 	int32 RuntimeCaptureTimesliceCount = CubeFace_MAX;
 
-	static const auto CVarReflectionCaptureRuntime = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionCapture.Runtime"));
-	int32 ReflectionCaptureRuntime = CVarReflectionCaptureRuntime ? CVarReflectionCaptureRuntime->GetValueOnGameThread() : 0;
+	// Captures that should render all 6 faces this frame (fast render feature).  Items may be added on teleport,
+	// level load, or from explicit RefreshCapture(bFastRender=true) requests.
+	TSet<UReflectionCaptureComponent*> RuntimeFastRenderSet;
 
-	if (bInsideTick)
+	// Captures that requested a smooth cross-fade refresh this frame (RefreshCapture(bSmoothBlend=true)).  Each entry
+	// will get a reserved-tail blend slot allocated on the render thread (if free), the current cubemap copied into it,
+	// and the cross-fade clock started when the new render lands.  If no slot is free or the feature is disabled,
+	// the refresh pops without blending.
+	TArray<UReflectionCaptureComponent*> SmoothBlendQueue;
+
+	static const auto CVarReflectionCaptureRuntime = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionCapture.Runtime"));
+	bool bReflectionCaptureRuntime = CVarReflectionCaptureRuntime ? !!CVarReflectionCaptureRuntime->GetValueOnGameThread() : 0;
+
+	// The editor world keeps ticking in the background while PIE is running.  Skip runtime capture refresh work
+	// in the editor scene whenever any PIE world is active, to eliminate the performance hit, and simplify debugging
+	// the runtime capture system by preventing breakpoints from also being hit for the editor scene.
+	bool bSkipRuntimeCaptureTickForEditor = false;
+	if (bIsEditorScene && bInsideTick && GEngine)
+	{
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			if (Context.WorldType == EWorldType::PIE && Context.World() != nullptr)
+			{
+				bSkipRuntimeCaptureTickForEditor = true;
+				break;
+			}
+		}
+	}
+
+	if (bInsideTick && !bSkipRuntimeCaptureTickForEditor)
 	{
 		// Reset the tracked time slice component, if we rendered the last of the faces, and we aren't locked.  This handles the case
 		// where rendering was locked rendering the last face on the previous frame, but is no longer locked (the capture is locked when
@@ -926,28 +1065,317 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 			ReflectionSceneData.RuntimeCaptureTimesliceComponent = nullptr;
 		}
 
-		uint32 FramesSinceUpdate = 0;
+		// In non-editor scenes, use distance-based priority and respect the runtime capture mode CVar.
+		// Editor scenes always use frame-age priority.
+		const int32 RuntimeCaptureMode = bIsEditorScene ? 0 : CVarReflectionCaptureRuntimeMode.GetValueOnGameThread();
+
+		// Get camera position for distance-based priority.
+		FVector CameraLocation = FVector::ZeroVector;
+		bool bUseDistancePriority = false;
+		if (!bIsEditorScene)
+		{
+			if (const UWorld* CaptureWorld = GetWorld())
+			{
+				if (APlayerController* PC = CaptureWorld->GetFirstPlayerController())
+				{
+					FRotator CameraRotation;
+					PC->GetPlayerViewPoint(CameraLocation, CameraRotation);
+					bUseDistancePriority = true;
+				}
+				else if (CaptureWorld->ViewLocationsRenderedLastFrame.Num() > 0)
+				{
+					CameraLocation = CaptureWorld->ViewLocationsRenderedLastFrame[0];
+					bUseDistancePriority = true;
+				}
+			}
+		}
+
+		// If a runtime capture budget is active, activate/deactivate captures to stay within the limit.
+		const int32 RuntimeCaptureBudget = bIsEditorScene ? 0 : CVarReflectionCaptureRuntimeBudget.GetValueOnGameThread();
+
+		if (RuntimeCaptureBudget > 0 && bUseDistancePriority)
+		{
+			const float BudgetHysteresis = FMath::Max(0.0f, CVarReflectionCaptureRuntimeBudgetHysteresis.GetValueOnGameThread());
+			const float FadeInDuration = FMath::Max(0.0f, CVarReflectionCaptureRuntimeFadeInTime.GetValueOnGameThread());
+			const double Now = FApp::GetCurrentTime();
+
+			// A single-frame camera jump beyond TeleportDistance, or the first render on scene load, can optionally trigger a
+			// fast-render burst and evict out-of-budget captures instantly (no fade) so the budget opens up for the new set.
+			// The goal is to have lighting on top of the new camera location to start out initialized, at the cost of a one frame
+			// performance hitch.  We defer location triggered fast renders on frames where the camera location is still at its
+			// initial value of zero, as this usually is a glitch where the camera has not yet been updated on the first frame
+			// or two.  We don't want to waste time doing a bunch of extra renders near the origin.
+			int32 AutoFastRenderCount = 0;
+
+			if (!CameraLocation.IsNearlyZero())
+			{
+				if (ReflectionSceneData.bRuntimeFastRenderHasLastCameraLocation)
+				{
+					const float TeleportDistance = CVarReflectionCaptureRuntimeTeleportDistance.GetValueOnGameThread();
+					const float Jump = (float)FVector::Dist(ReflectionSceneData.RuntimeFastRenderLastCameraLocation, CameraLocation);
+					if (TeleportDistance > 0.0f && Jump > TeleportDistance)
+					{
+						// Fast render on teleport.
+						AutoFastRenderCount = CVarReflectionCaptureRuntimeFastRenderOnTeleport.GetValueOnGameThread();
+					}
+				}
+
+				ReflectionSceneData.RuntimeFastRenderLastCameraLocation = CameraLocation;
+				ReflectionSceneData.bRuntimeFastRenderHasLastCameraLocation = true;
+
+				if (ReflectionSceneData.bRuntimeFastRenderPendingLevelLoad)
+				{
+					// Fast render on level load.
+					AutoFastRenderCount = FMath::Max(AutoFastRenderCount, CVarReflectionCaptureRuntimeFastRenderOnLoad.GetValueOnGameThread());
+					ReflectionSceneData.bRuntimeFastRenderPendingLevelLoad = false;
+				}
+
+				AutoFastRenderCount = FMath::Min(AutoFastRenderCount, RuntimeCaptureBudget);
+			}
+
+			struct FBudgetCandidate
+			{
+				UReflectionCaptureComponent* Component;
+				float RawDistance;
+				float Penalty;
+				float SortKey() const { return RawDistance + Penalty; }
+			};
+			TArray<FBudgetCandidate> BudgetCandidates;
+			BudgetCandidates.Reserve(ReflectionSceneData.RuntimeCaptureBudgetCandidates.Num());
+
+			int32 NumFadingOut = 0;
+			for (UReflectionCaptureComponent* Candidate : ReflectionSceneData.RuntimeCaptureBudgetCandidates)
+			{
+				if (!IsValid(Candidate))
+				{
+					continue;
+				}
+
+				// Signed distance to the influence shape -- camera inside the box/sphere yields a negative key so those
+				// captures sort before captures the camera location is outside of.
+				const float Dist = ComputeRuntimeBudgetSignedDistance(Candidate, CameraLocation);
+
+				// Penalize captures that are "not visible" for priority purposes: inactive (no proxy) and fading out (proxy exists but
+				// headed toward blend 0).  An inactive candidate needs to be closer by the hysteresis amount than a steady active
+				// capture to claim its slot.
+				const bool bHasProxy = (Candidate->SceneProxy != nullptr);
+				const bool bIsFadingOut = bHasProxy && Candidate->IsRuntimeCaptureFadingOut();
+				const float Penalty = (!bHasProxy || bIsFadingOut) ? BudgetHysteresis : 0.0f;
+
+				BudgetCandidates.Add({ Candidate, Dist, Penalty });
+
+				if (bIsFadingOut)
+				{
+					NumFadingOut++;
+				}
+			}
+
+			BudgetCandidates.Sort([](const FBudgetCandidate& A, const FBudgetCandidate& B) { return A.SortKey() < B.SortKey(); });
+
+			// Remove the hysteresis penalty from the "next best" candidates when one or more components are fading out.
+			// Fade out is initiated when an active capture's priority sorts outside the budget, and we want to favor
+			// candidates that should displace a fading capture, as if they were already visible and have no penalty.
+			if (NumFadingOut && BudgetCandidates.Num() > RuntimeCaptureBudget)
+			{
+				int32 RemovePenaltyCount = NumFadingOut;
+				for (int32 i = 0; i < BudgetCandidates.Num(); i++)
+				{
+					if (BudgetCandidates[i].Penalty && !BudgetCandidates[i].Component->IsRuntimeCaptureFadingOut())
+					{
+						BudgetCandidates[i].Penalty = 0.0f;
+						RemovePenaltyCount--;
+
+						if (RemovePenaltyCount == 0)
+						{
+							break;
+						}
+					}
+				}
+				BudgetCandidates.Sort([](const FBudgetCandidate& A, const FBudgetCandidate& B) { return A.SortKey() < B.SortKey(); });
+			}
+
+			// Check if there are any fast captures in budget.  Done in a separate loop, as fast captures force any out-of-budget captures
+			// to be evicted immediately, affecting whether other in-budget captures need to check that all fades are complete before
+			// allocating.  Also check for out-of-budget captures that would *start* fading out, as they should be treated as already fading.
+			for (int32 i = 0; i < BudgetCandidates.Num(); i++)
+			{
+				UReflectionCaptureComponent* Comp = BudgetCandidates[i].Component;
+				if (i < RuntimeCaptureBudget)
+				{
+					const bool bInAutoTop = (i < AutoFastRenderCount);
+					const bool bUpToDate = Comp->RuntimeLastRenderedFrame && Comp != ReflectionSceneData.RuntimeCaptureTimesliceComponent;
+
+					if ((bInAutoTop && !bUpToDate) || Comp->bFastRenderRequested)
+					{
+						RuntimeFastRenderSet.Add(Comp);
+					}
+				}
+				else
+				{
+					if (Comp->SceneProxy && !Comp->IsRuntimeCaptureFadingOut())
+					{
+						// Capture would be set to start fading out below.  Treat it as fading.
+						NumFadingOut++;
+					}
+				}
+			}
+
+			// Process list of budget candidates.
+			TArray<UReflectionCaptureComponent::FRuntimeFadeEntry> FadeEntries;
+
+			for (int32 i = 0; i < BudgetCandidates.Num(); i++)
+			{
+				UReflectionCaptureComponent* Comp = BudgetCandidates[i].Component;
+				const bool bInAutoTop = (i < AutoFastRenderCount);
+				const bool bUpToDate = Comp->RuntimeLastRenderedFrame && Comp != ReflectionSceneData.RuntimeCaptureTimesliceComponent;
+				if (i < RuntimeCaptureBudget)
+				{
+					// Capture is in budget!
+					if (!Comp->SceneProxy)
+					{
+						// Don't create new proxies if a fade out is active -- we want to wait until the fade out completes, so its
+						// budget slot is freed up first.  If there are fast renders, budget slots will all be freed immediately.
+						if (NumFadingOut == 0 || !RuntimeFastRenderSet.IsEmpty())
+						{
+							CreateReflectionCaptureProxy(Comp);
+							ReflectionSceneData.AllocatedReflectionCapturesGameThread.Add(Comp);
+						}
+					}
+
+					if (bInAutoTop || Comp->bFastRenderRequested)
+					{
+						// Fast render components will be fully rendered this frame, and don't fade in.
+						Comp->RuntimeCaptureFadeSet(1.0f, FadeEntries);
+					}
+					else if (!bUpToDate && !Comp->bRefreshInFlight)
+					{
+						// Kick off a fade in if we are going to be bringing this item up to date.  This may be called for frames its
+						// capture is in flight, but extra calls are harmless, since it won't render until it has valid data anyway.
+						Comp->RuntimeCaptureFadeIn(Now, 0.0f, FadeEntries);
+					}
+					else if (Comp->IsRuntimeCaptureFadingOut())
+					{
+						// Reversal of an in-flight fade out.  Restart the fade toward 1 from the current partial blend value so the
+						// visible blend is continuous.
+						const float CurrentBlend = Comp->ComputeCurrentRuntimeCaptureFade(Now, FadeInDuration);
+						Comp->RuntimeCaptureFadeIn(Now, CurrentBlend, FadeEntries);
+					}
+					// else: already fading in or steady -- nothing to do.
+				}
+				else
+				{
+					if (Comp->SceneProxy)
+					{
+						// Destroy the proxy when the fade-out reaches 0, or immediately if any fast renders are queued.
+						float CurrentBlend = Comp->ComputeCurrentRuntimeCaptureFade(Now, FadeInDuration);
+
+						if (!RuntimeFastRenderSet.IsEmpty() || CurrentBlend <= 0.0f)
+						{
+							if (ReflectionSceneData.RuntimeCaptureTimesliceComponent == Comp)
+							{
+								ReflectionSceneData.RuntimeCaptureTimesliceComponent = nullptr;
+							}
+
+							for (auto It = ReflectionSceneData.AllocatedReflectionCapturesGameThread.CreateIterator(); It; ++It)
+							{
+								if (*It == Comp)
+								{
+									It.RemoveCurrent();
+									break;
+								}
+							}
+
+							DestroyReflectionCaptureProxy(Comp);
+						}
+						else if (!Comp->IsRuntimeCaptureFadingOut())
+						{
+							// Start a fresh fade-out from wherever the capture currently sits (1 for a steady
+							// active capture, or a partial value if a fade-in was still in progress).
+							Comp->RuntimeCaptureFadeOut(Now, CurrentBlend, FadeEntries);
+						}
+					}
+					// else: inactive candidate that isn't in top-N -- nothing to do.
+				}
+
+				// Explicit requests for fast render are consumed, whether the capture is in budget or not, so they don't stay queued indefinitely.
+				Comp->bFastRenderRequested = false;
+			}
+
+			// Mirror any changed component's current fade state to the render thread.
+			if (!FadeEntries.IsEmpty())
+			{
+				FScene* LocalScene = this;
+				ENQUEUE_RENDER_COMMAND(SyncRuntimeCaptureFadeState)(
+					[LocalScene, FadeEntries = MoveTemp(FadeEntries)](FRHICommandListBase&)
+					{
+						for (const UReflectionCaptureComponent::FRuntimeFadeEntry& FadeEntry : FadeEntries)
+						{
+							if (FCaptureComponentSceneState* State = LocalScene->ReflectionSceneData.AllocatedReflectionCaptureState.Find(FadeEntry.Comp))
+							{
+								State->FadeStartValue = FadeEntry.StartValue;
+								State->FadeTargetValue = FadeEntry.TargetValue;
+								State->FadeStartTime = FadeEntry.StartTime;
+								LocalScene->ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+							}
+						}
+					});
+			}
+		}
+
+		// Selection pass: forced picks (currently timeslicing, debug viz, manual refresh) always win.
+		// Otherwise, pick by distance (runtime) or frame age (editor).
+		UReflectionCaptureComponent* ForcedCapture = nullptr;
+		UReflectionCaptureComponent* BestCapture = nullptr;
+		float BestDistanceSq = FLT_MAX;
+		uint32 BestFrameAge = 0;
+
 		for (UReflectionCaptureComponent* Capture : ReflectionSceneData.AllocatedReflectionCapturesGameThread)
 		{
 			if (Capture && Capture->SceneProxy && !Capture->IsA<UPlaneReflectionCaptureComponent>())
 			{
-				if (ReflectionCaptureRuntime && (Capture->IsRuntimeCapture() || ReflectionCaptureRuntime == 2))
+				if (bReflectionCaptureRuntime && Capture->IsRuntimeCapture())
 				{
-					// If VisualizeTexture is active for this runtime reflection capture, always render it, to avoid flickering when debugging reflection captures.
-					// Or if this capture is already being rendered, keep it.
-					if (GVisualizeTexture.IsNamedView(*Capture->GetOwner()->GetActorNameOrLabel()) || Capture == ReflectionSceneData.RuntimeCaptureTimesliceComponent)
+					// Always finish the capture currently being timesliced, or honor debug visualization.
+					if (Capture == ReflectionSceneData.RuntimeCaptureTimesliceComponent
+						|| GVisualizeTexture.IsNamedView(*Capture->GetOwner()->GetActorNameOrLabel()))
 					{
-						// Setting FramesSinceUpdate to the maximum possible value guarantees it's the one that will update.
-						RuntimeCaptureToUpdate = Capture;
-						FramesSinceUpdate = UINT32_MAX;
+						ForcedCapture = Capture;
+					}
+					// Manual refresh requested via blueprint takes next priority.
+					else if (Capture->bRefreshRequested)
+					{
+						if (!ForcedCapture)
+						{
+							ForcedCapture = Capture;
+						}
 					}
 					else
 					{
-						uint32 TestFramesSinceUpdate = GFrameNumber - Capture->RuntimeLastRenderedFrame;
-						if (!RuntimeCaptureToUpdate || TestFramesSinceUpdate > FramesSinceUpdate)
+						// In "once" mode, skip captures that have already been rendered.
+						if (RuntimeCaptureMode == 1 && Capture->RuntimeLastRenderedFrame != 0)
 						{
-							RuntimeCaptureToUpdate = Capture;
-							FramesSinceUpdate = TestFramesSinceUpdate;
+							continue;
+						}
+
+						if (bUseDistancePriority)
+						{
+							// Distance-based priority: nearest capture updates first.
+							const float DistSq = FVector::DistSquared(CameraLocation, Capture->GetComponentLocation());
+							if (!BestCapture || DistSq < BestDistanceSq)
+							{
+								BestCapture = Capture;
+								BestDistanceSq = DistSq;
+							}
+						}
+						else
+						{
+							// Frame-age priority: oldest capture updates first (editor behavior).
+							const uint32 TestFrameAge = GFrameNumber - Capture->RuntimeLastRenderedFrame;
+							if (!BestCapture || TestFrameAge > BestFrameAge)
+							{
+								BestCapture = Capture;
+								BestFrameAge = TestFrameAge;
+							}
 						}
 					}
 				}
@@ -956,11 +1384,70 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 					// If the state of this capture changed from runtime to not runtime, it will have a frame set where it last rendered, and we need to update it
 					// back to being a baked reflection capture.
 					NewCapturesLocal.AddUnique(Capture);
-					Capture->RuntimeLastRenderedFrame = 0;
+					Capture->RuntimeCaptureResetState();
 				}
 			}
 		}
 
+		RuntimeCaptureToUpdate = ForcedCapture ? ForcedCapture : BestCapture;
+
+		// Optional slow mode that updates timesliced captures every other frame, for further reduced amortized cost.
+		if (!bIsEditorScene && (GFrameNumber & 1) &&
+			CVarReflectionCaptureRuntimeTimesliceSlow.GetValueOnGameThread() &&
+			CVarReflectionCaptureRuntimeTimeslice.GetValueOnGameThread() == 1)
+		{
+			RuntimeCaptureToUpdate = nullptr;
+		}
+
+		// Clear the manual refresh flag now that this capture has been selected.
+		if (RuntimeCaptureToUpdate && RuntimeCaptureToUpdate->bRefreshRequested)
+		{
+			RuntimeCaptureToUpdate->bRefreshRequested = false;
+			RuntimeCaptureToUpdate->bRefreshInFlight = true;
+		}
+
+		// Consume bSmoothBlendRequested when the refresh actually fires.  Only queue a blend when the feature is enabled
+		// and the capture has rendered before -- a freshly-activated capture has no source content to blend from.
+		if (RuntimeCaptureToUpdate && RuntimeCaptureToUpdate->bSmoothBlendRequested)
+		{
+			if (CVarReflectionCaptureRuntimeSmoothBlendSlots.GetValueOnGameThread() > 0 && RuntimeCaptureToUpdate->RuntimeLastRenderedFrame != 0)
+			{
+				SmoothBlendQueue.Add(RuntimeCaptureToUpdate);
+			}
+			RuntimeCaptureToUpdate->bSmoothBlendRequested = false;
+		}
+
+		// Fast-render override: if any captures were flagged for fast render this frame (level-load burst, teleport, or
+		// explicit RefreshCapture), they render all 6 faces here instead of the usual timesliced per-frame update.  Skip
+		// the normal single-capture path entirely -- the timesliced rotation resumes on the next frame.  Each fast-render
+		// capture needs RuntimeLastRenderedFrame stamped so the prune command allocates a cubemap slot for it, and
+		// bRefreshRequested cleared since we're rendering it now.
+		if (RuntimeFastRenderSet.Num() > 0)
+		{
+			const bool bSmoothBlendEnabled = CVarReflectionCaptureRuntimeSmoothBlendSlots.GetValueOnGameThread() > 0;
+			for (UReflectionCaptureComponent* FastComp : RuntimeFastRenderSet)
+			{
+				if (FastComp->bSmoothBlendRequested)
+				{
+					// Only start a smooth blend if the capture has previously been rendered.  This needs to be checked
+					// before RuntimeLastRenderedFrame is written below.
+					if (FastComp->RuntimeLastRenderedFrame != 0 && bSmoothBlendEnabled)
+					{
+						SmoothBlendQueue.Add(FastComp);
+					}
+					FastComp->bSmoothBlendRequested = false;
+				}
+
+				FastComp->RuntimeLastRenderedFrame = GFrameNumber;
+				FastComp->bRefreshInFlight = FastComp->bRefreshRequested;
+				FastComp->bRefreshRequested = false;
+			}
+
+			RuntimeCaptureToUpdate = nullptr;
+			ReflectionSceneData.RuntimeCaptureTimesliceComponent = nullptr;
+		}
+
+		// Time slicing.
 		if (RuntimeCaptureToUpdate)
 		{
 			RuntimeCaptureToUpdate->RuntimeLastRenderedFrame = GFrameNumber;
@@ -1037,7 +1524,7 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 		}
 	}
 
-	if (NewCapturesLocal.Num() > 0 || RuntimeCaptureToUpdate)
+	if (NewCapturesLocal.Num() > 0 || RuntimeCaptureToUpdate || RuntimeFastRenderSet.Num() > 0)
 	{
 		// Create encoded HDR texture resources if platform requires it
 		// This has to be done before capture data is uploaded to GPU and discarded, see UpdateAllReflectionCaptures
@@ -1079,8 +1566,11 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 				}
 			}
 
-			// Request the exact amount and size needed by default
-			int32 DesiredMaxCubemaps = NumUniqueReflectionCaptures(ReflectionSceneData.AllocatedReflectionCapturesGameThread);
+			// Request the exact amount and size needed by default.  DesiredMaxCubemaps is the total array size:
+			// regular slots (one per active capture) + a fixed reserved tail used as cross-fade source slots for
+			// manually-refreshed runtime captures.  The reserved count comes from the CVar, clamped to the hard cap.
+			const int32 DesiredNumReserved = FMath::Clamp(CVarReflectionCaptureRuntimeSmoothBlendSlots.GetValueOnGameThread(), 0, GMaxRuntimeReflectionCaptureSmoothBlendSlots);
+			int32 DesiredMaxCubemaps = NumUniqueReflectionCaptures(ReflectionSceneData.AllocatedReflectionCapturesGameThread) + DesiredNumReserved;
 			int32 DesiredCaptureSize = UReflectionCaptureComponent::GetReflectionCaptureSize();
 			int32 ReflectionCaptureSize = DesiredCaptureSize;
 
@@ -1114,25 +1604,23 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 
 			if (DesiredMaxCubemaps > 0)
 			{
-				// In the editor, some captures might have been marked dirty and requested new guids
-				//   So remove any probes that can no longer be referenced from the cache
+				// In the editor, some captures might have been marked dirty and requested new guids.
+				// So remove any probes that can no longer be referenced from the cache.  Also ensure
+				// a cubemap slot is allocated for all runtime captures.
 
 				TSet<FGuid> ToKeep;
-				TArray<const UReflectionCaptureComponent*> RuntimeCaptures;
+				TArray<UReflectionCaptureComponent::FRuntimeFadeEntry> RuntimeCaptures;
 				ToKeep.Reserve(DesiredMaxCubemaps);
 				for (TSparseArray<UReflectionCaptureComponent*>::TIterator It(ReflectionSceneData.AllocatedReflectionCapturesGameThread); It; ++It)
 				{
 					if (IsValid(*It) && (*It)->SceneProxy)
 					{
-						if ((*It)->IsRuntimeCapture() || ReflectionCaptureRuntime == 2)
+						if ((*It)->IsRuntimeCapture() && (*It)->RuntimeLastRenderedFrame)
 						{
-							if ((*It)->RuntimeLastRenderedFrame)
-							{
-								RuntimeCaptures.Add(*It);
-							}
+							RuntimeCaptures.Add({ (*It)->RuntimeFade, *It });
 						}
 
-						if ((*It)->MapBuildDataId.IsValid() && (!(*It)->IsRuntimeCapture() || ReflectionCaptureRuntime > 0))
+						if ((*It)->MapBuildDataId.IsValid())
 						{
 							ToKeep.Add((*It)->MapBuildDataId);
 						}
@@ -1153,10 +1641,26 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 
 					// Ensure a cubemap slot is allocated for all runtime captures.  This is necessary for undo of deletion,
 					// which reregisters an existing component in the undo stack, bypassing the creation logic that normally
-					// triggers captures.
-					for (const UReflectionCaptureComponent* Component : RuntimeCaptures)
+					// triggers captures.  This is also the point where a freshly-activated runtime capture first gets a
+					// state entry.  It's necessary to mirror the component's game-thread fade state to the render thread
+					// here, as the state entry wouldn't have existed.  We still need the fade state sync above, as this
+					// code isn't reached in cases that don't trigger a capture (RuntimeCaptureToUpdate == null).
+					for (const UReflectionCaptureComponent::FRuntimeFadeEntry& FadeEntry : RuntimeCaptures)
 					{
-						FindOrAllocateCubemapIndex(Scene, Component);
+						FindOrAllocateCubemapIndex(Scene, FadeEntry.Comp);
+
+						if (FCaptureComponentSceneState* State = Scene->ReflectionSceneData.AllocatedReflectionCaptureState.Find(FadeEntry.Comp))
+						{
+							// Don't modify the render state if the target value and start time already match, implying the values
+							// were already mirrored.  Needs to be conditional, as we don't want to modify StartValue, which
+							// is set to TargetValue when the fade completes.
+							if (State->FadeTargetValue != FadeEntry.TargetValue || State->FadeStartTime != FadeEntry.StartTime)
+							{
+								State->FadeStartValue = FadeEntry.StartValue;
+								State->FadeTargetValue = FadeEntry.TargetValue;
+								State->FadeStartTime = FadeEntry.StartTime;
+							}
+						}
 					}
 				});
 			}
@@ -1188,11 +1692,12 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 
 					FScene* Scene = this;
 					uint32 MaxSize = ReflectionSceneData.MaxAllocatedReflectionCubemapsGameThread;
+					uint32 NumReserved = (uint32)FMath::Min(DesiredNumReserved, (int32)MaxSize);
 					ENQUEUE_RENDER_COMMAND(GPUResizeArrayCommand)(
-						[Scene, MaxSize, ReflectionCaptureSize](FRHICommandListImmediate& RHICmdList)
+						[Scene, MaxSize, NumReserved, ReflectionCaptureSize](FRHICommandListImmediate& RHICmdList)
 						{
 							// Update the scene's cubemap array, preserving the original contents with a GPU-GPU copy
-							Scene->ReflectionSceneData.ResizeCubemapArrayGPU(MaxSize, ReflectionCaptureSize);
+							Scene->ReflectionSceneData.ResizeCubemapArrayGPU(MaxSize, NumReserved, ReflectionCaptureSize);
 						});
 
 					bNeedsUpdateAllCaptures = false;
@@ -1203,13 +1708,43 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 			{
 				ReflectionSceneData.SetGameThreadTrackingData(DesiredMaxCubemaps, ReflectionCaptureSize, DesiredCaptureSize);
 
+				// Reset runtime capture game thread state after the resize, as all runtime cubemaps have been discarded.
+				for (UReflectionCaptureComponent* Candidate : ReflectionSceneData.RuntimeCaptureBudgetCandidates)
+				{
+					if (IsValid(Candidate))
+					{
+						Candidate->RuntimeCaptureResetState();
+					}
+				}
+				ReflectionSceneData.RuntimeCaptureTimesliceComponent = nullptr;
+				ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT = 0;
+
 				FScene* Scene = this;
 				uint32 MaxSize = ReflectionSceneData.MaxAllocatedReflectionCubemapsGameThread;
+				uint32 NumReserved = (uint32)FMath::Min(DesiredNumReserved, (int32)MaxSize);
 				ENQUEUE_RENDER_COMMAND(ResizeArrayCommand)(
-					[Scene, MaxSize, ReflectionCaptureSize](FRHICommandListImmediate& RHICmdList)
+					[Scene, MaxSize, NumReserved, ReflectionCaptureSize](FRHICommandListImmediate& RHICmdList)
 					{
 						// Update the scene's cubemap array, which will reallocate it, so we no longer have the contents of existing entries
-						Scene->ReflectionSceneData.CubemapArray.UpdateMaxCubemaps(MaxSize, ReflectionCaptureSize);
+						Scene->ReflectionSceneData.CubemapArray.UpdateMaxCubemaps(MaxSize, NumReserved, ReflectionCaptureSize);
+
+						// Also need to reset render thread state, included bRenderedForShading, which suppresses rendering when false,
+						// to avoid rendering with uninitialized garbage.
+						TArray<FGuid> CachedKeys;
+						Scene->ReflectionSceneData.AllocatedReflectionCaptureState.GetKeys(CachedKeys);
+						for (const FGuid& Key : CachedKeys)
+						{
+							if (FCaptureComponentSceneState* State = Scene->ReflectionSceneData.AllocatedReflectionCaptureState.Find(Key))
+							{
+								State->bRenderedForShading = false;
+							}
+						}
+						Scene->ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+						Scene->ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT = 0;
+
+						// UpdateMaxCubemaps reallocates without copying, so any in-flight blend slot's source content is lost; reset.
+						Scene->ReflectionSceneData.RuntimeSmoothBlendSlots.Reset();
+						Scene->ReflectionSceneData.RuntimeSmoothBlendSlots.SetNum((int32)NumReserved);
 					});
 
 				// Recapture all reflection captures now that we have reallocated the cubemap array
@@ -1244,10 +1779,140 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 
 				EndReflectionCaptureSlowTask(NumCapturesForStatus);
 			}
-			else
-			{
-				check(RuntimeCaptureToUpdate);
 
+			// Allocate refresh blend slots and copy old cubemap content into the reserved tail before the new render overwrites
+			// the regular slot.  Done as a render command so it sequences after PruneReflectionCaptures (which guarantees a
+			// CubemapIndex for the component) and the cubemap-array resize, but before the runtime capture render below.
+			if (SmoothBlendQueue.Num() > 0)
+			{
+				FScene* Scene = this;
+				ENQUEUE_RENDER_COMMAND(AllocateRefreshBlendSlots)(
+					[Scene, SmoothBlendQueue = MoveTemp(SmoothBlendQueue)](FRHICommandListImmediate& RHICmdList)
+					{
+						FReflectionEnvironmentSceneData& Data = Scene->ReflectionSceneData;
+						if (!Data.CubemapArray.IsValid() || Data.RuntimeSmoothBlendSlots.Num() == 0)
+						{
+							return;
+						}
+						FRHITexture* CubeMapArray = Data.CubemapArray.GetRenderTarget()->GetRHI();
+						const int32 NewRegularEnd = Data.CubemapArray.GetMaxRegularCubemaps();
+						const int32 CubemapSize = Data.CubemapArray.GetCubemapSize();
+						const int32 NumMips = FMath::CeilLogTwo(CubemapSize) + 1;
+
+						struct FCopyJob { int32 SrcSlot; int32 DstSlot; };
+						TArray<FCopyJob, TInlineAllocator<GMaxRuntimeReflectionCaptureSmoothBlendSlots>> CopyJobs;
+
+						for (UReflectionCaptureComponent* Comp : SmoothBlendQueue)
+						{
+							const FCaptureComponentSceneState* State = Data.AllocatedReflectionCaptureState.Find(Comp);
+							if (!State || State->CubemapIndex < 0)
+							{
+								continue;  // capture not allocated; pop without blend
+							}
+
+							// Multi-refresh: if this component already owns a blend slot from an earlier refresh, free it.
+							// The new blend starts from whatever currently sits in the regular slot (the prior render's content),
+							// discarding the in-flight cross-fade rather than stacking blends.
+							for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Existing : Data.RuntimeSmoothBlendSlots)
+							{
+								if (Existing.OwningComponent == Comp)
+								{
+									Existing = {};
+								}
+							}
+
+							int32 FreeSlotIdx = INDEX_NONE;
+							for (int32 i = 0; i < Data.RuntimeSmoothBlendSlots.Num(); i++)
+							{
+								if (Data.RuntimeSmoothBlendSlots[i].OwningComponent == nullptr)
+								{
+									FreeSlotIdx = i;
+									break;
+								}
+							}
+
+							if (FreeSlotIdx == INDEX_NONE)
+							{
+								continue;  // no slot available; pop without blend
+							}
+
+							const int32 ReservedSlotPhysical = NewRegularEnd + FreeSlotIdx;
+
+							FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry = Data.RuntimeSmoothBlendSlots[FreeSlotIdx];
+							Entry.OwningComponent = Comp;
+							Entry.SourceCubemapArrayIndex = ReservedSlotPhysical;
+							Entry.BlendStartTime = -1.0;  // stamped on render-thread once the new render lands
+
+							CopyJobs.Add({ State->CubemapIndex, ReservedSlotPhysical });
+						}
+
+						if (CopyJobs.IsEmpty())
+						{
+							return;
+						}
+
+						SCOPED_DRAW_EVENT(RHICmdList, ReflectionEnvironment_RefreshBlendCopy);
+
+						// Same-texture slice copies aren't expressible as whole-resource transitions, so route each blend
+						// through a single-cube intermediate render target: cubemap array[src] -> intermediate -> cubemap array[dst].
+						// One intermediate cube is enough -- we process blends serially, releasing it back to the pool at the end.
+						const FPooledRenderTargetDesc IntermediateDesc = FPooledRenderTargetDesc::CreateCubemapDesc(
+							CubemapSize,
+							Data.CubemapArray.GetRenderTarget()->GetDesc().Format,
+							FClearValueBinding::None,
+							TexCreate_None,
+							TexCreate_ShaderResource,
+							/*bForceSeparateTargetAndShaderResource*/ false,
+							/*ArraySize*/ 1,
+							(uint8)NumMips);
+
+						TRefCountPtr<IPooledRenderTarget> Intermediate;
+						GRenderTargetPool.FindFreeElement(RHICmdList, IntermediateDesc, Intermediate, TEXT("RefreshBlendIntermediate"));
+						FRHITexture* IntermediateTex = Intermediate->GetRHI();
+
+						for (const FCopyJob& Job : CopyJobs)
+						{
+							// Phase 1: cubemap array -> intermediate (read source cube)
+							RHICmdList.Transition({
+								FRHITransitionInfo(CubeMapArray, ERHIAccess::Unknown, ERHIAccess::CopySrc),
+								FRHITransitionInfo(IntermediateTex, ERHIAccess::Unknown, ERHIAccess::CopyDest)
+							});
+
+							for (int32 Face = 0; Face < CubeFace_MAX; Face++)
+							{
+								FRHICopyTextureInfo CopyInfo;
+								CopyInfo.SourceSliceIndex = Job.SrcSlot * CubeFace_MAX + Face;
+								CopyInfo.DestSliceIndex   = Face;
+								CopyInfo.NumMips          = NumMips;
+								RHICmdList.CopyTexture(CubeMapArray, IntermediateTex, CopyInfo);
+							}
+
+							// Phase 2: intermediate -> cubemap array (write dest cube)
+							RHICmdList.Transition({
+								FRHITransitionInfo(CubeMapArray, ERHIAccess::CopySrc, ERHIAccess::CopyDest),
+								FRHITransitionInfo(IntermediateTex, ERHIAccess::CopyDest, ERHIAccess::CopySrc)
+							});
+
+							for (int32 Face = 0; Face < CubeFace_MAX; Face++)
+							{
+								FRHICopyTextureInfo CopyInfo;
+								CopyInfo.SourceSliceIndex = Face;
+								CopyInfo.DestSliceIndex   = Job.DstSlot * CubeFace_MAX + Face;
+								CopyInfo.NumMips          = NumMips;
+								RHICmdList.CopyTexture(IntermediateTex, CubeMapArray, CopyInfo);
+							}
+						}
+
+						RHICmdList.Transition({
+							FRHITransitionInfo(CubeMapArray, ERHIAccess::CopyDest, ERHIAccess::SRVMask),
+							FRHITransitionInfo(IntermediateTex, ERHIAccess::CopySrc, ERHIAccess::SRVMask)
+						});
+						GRenderTargetPool.FreeUnusedResource(Intermediate);
+					});
+			}
+
+			if (RuntimeCaptureToUpdate || RuntimeFastRenderSet.Num() > 0)
+			{
 				if (!ReflectionSceneData.RuntimeCaptureActor)
 				{
 					FVector Location(0, 0, 0);
@@ -1279,7 +1944,6 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 						CaptureComponent->ShowFlags.ScreenSpaceReflections = false;
 						CaptureComponent->ShowFlags.SetCompositeEditorPrimitives(false);
 						CaptureComponent->ShowFlags.SkeletalMeshes = false;
-						CaptureComponent->ShowFlags.Translucency = false;					// Needed to disable sky / fog rendering
 						CaptureComponent->ShowFlags.DisableOcclusionQueries = true;			// Timesliced one cube face at a time, occlusion queries aren't useful
 						CaptureComponent->bCaptureRotation = false;
 					}
@@ -1288,39 +1952,119 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 				if (ReflectionSceneData.RuntimeCaptureActor)
 				{
 					USceneCaptureComponentCube* SceneCaptureComponent = ReflectionSceneData.RuntimeCaptureActor->GetCaptureComponentCube();
-					SceneCaptureComponent->ReflectionComponent = RuntimeCaptureToUpdate;
-					SceneCaptureComponent->ReflectionTimeSliceFirst = RuntimeCaptureTimesliceFirst;
-					SceneCaptureComponent->ReflectionTimeSliceCount = RuntimeCaptureTimesliceCount;
-					SceneCaptureComponent->SkylightScale = RuntimeCaptureToUpdate->RuntimeSkylightScale;
 
-					// Propagate post process material to the scene capture's PostProcessSettings
-					SceneCaptureComponent->PostProcessSettings.WeightedBlendables.Array.Reset();
-					SceneCaptureComponent->PostProcessBlendWeight = 0.0f;
-
-					if (RuntimeCaptureToUpdate->PostProcessMaterial)
+					// Build the render list for this frame.  In the normal path there's a single entry: the
+					// timesliced RuntimeCaptureToUpdate.  In the fast-render path, every capture in the set is
+					// rendered with TimesliceFirst=0 / Count=6 so all 6 faces complete in one frame each.
+					struct FRenderEntry { UReflectionCaptureComponent* Component; int32 TimesliceFirst; int32 TimesliceCount; };
+					TArray<FRenderEntry, TInlineAllocator<4>> RenderList;
+					if (RuntimeFastRenderSet.Num() > 0)
 					{
-						UMaterialInterface* PostMaterial = RuntimeCaptureToUpdate->PostProcessMaterial;
-						UMaterial* BaseMaterial = PostMaterial->GetMaterial();
-
-						if (BaseMaterial->IsPostProcessMaterial() &&
-							PostMaterial->GetUserSceneTextureOutput(BaseMaterial).IsNone() &&
-							PostMaterial->GetBlendableLocation(BaseMaterial) == BL_SceneColorBeforeBloom)
+						for (UReflectionCaptureComponent* FastComp : RuntimeFastRenderSet)
 						{
-							FWeightedBlendable& Blendable = SceneCaptureComponent->PostProcessSettings.WeightedBlendables.Array.AddDefaulted_GetRef();
-							Blendable.Weight = 1.0f;
-							Blendable.Object = PostMaterial;
-							SceneCaptureComponent->PostProcessBlendWeight = 1.0f;
+							RenderList.Add({ FastComp, 0, CubeFace_MAX });
+						}
+					}
+					else
+					{
+						RenderList.Add({ RuntimeCaptureToUpdate, RuntimeCaptureTimesliceFirst, RuntimeCaptureTimesliceCount });
+					}
+
+					// Cache these once -- they don't depend on the capture being rendered, so we don't need to
+					// re-read the CVars on every loop iteration.
+					const bool bRuntimeFoliage = CVarReflectionCaptureRuntimeFoliage.GetValueOnGameThread();
+					const bool bRuntimeDFShadows = CVarReflectionCaptureRuntimeDFShadows.GetValueOnGameThread();
+					const bool bRuntimeTranslucency = CVarReflectionCaptureRuntimeTranslucency.GetValueOnGameThread();
+
+					for (const FRenderEntry& Entry : RenderList)
+					{
+						UReflectionCaptureComponent* RenderComp = Entry.Component;
+						SceneCaptureComponent->ReflectionComponent = RenderComp;
+						SceneCaptureComponent->ReflectionTimeSliceFirst = Entry.TimesliceFirst;
+						SceneCaptureComponent->ReflectionTimeSliceCount = Entry.TimesliceCount;
+						SceneCaptureComponent->SkylightScale = RenderComp->RuntimeSkylightScale;
+						SceneCaptureComponent->MaxViewDistanceOverride = RenderComp->MaxViewDistance > 0.0f ? RenderComp->MaxViewDistance : -1.0f;
+						SceneCaptureComponent->bFiniteFarPlane = RenderComp->bFiniteFarPlane;
+
+						// Propagate post process material to the scene capture's PostProcessSettings
+						SceneCaptureComponent->PostProcessSettings.WeightedBlendables.Array.Reset();
+						SceneCaptureComponent->PostProcessBlendWeight = 0.0f;
+
+						if (RenderComp->PostProcessMaterial)
+						{
+							UMaterialInterface* PostMaterial = RenderComp->PostProcessMaterial;
+							UMaterial* BaseMaterial = PostMaterial->GetMaterial();
+
+							if (BaseMaterial->IsPostProcessMaterial() &&
+								PostMaterial->GetUserSceneTextureOutput(BaseMaterial).IsNone() &&
+								PostMaterial->GetBlendableLocation(BaseMaterial) == BL_SceneColorBeforeBloom)
+							{
+								FWeightedBlendable& Blendable = SceneCaptureComponent->PostProcessSettings.WeightedBlendables.Array.AddDefaulted_GetRef();
+								Blendable.Weight = 1.0f;
+								Blendable.Object = PostMaterial;
+								SceneCaptureComponent->PostProcessBlendWeight = 1.0f;
+							}
+						}
+
+						// Set these every frame, to allow for the CVars to be changed at runtime
+						SceneCaptureComponent->ShowFlags.InstancedFoliage = bRuntimeFoliage;
+						SceneCaptureComponent->ShowFlags.InstancedGrass = bRuntimeFoliage;
+						SceneCaptureComponent->ShowFlags.RayTracedDistanceFieldShadows = bRuntimeDFShadows;
+						SceneCaptureComponent->ShowFlags.Translucency = bRuntimeTranslucency;
+
+						ReflectionSceneData.RuntimeCaptureActor->SetActorLocation(RenderComp->GetOwner()->GetActorLocation());
+
+						// Each fast-render capture starts from a clean shadow atlas / face-count state so it
+						// renders all 6 faces in one go without inheriting the previous capture's partial state.
+						if (RuntimeFastRenderSet.Num() > 0)
+						{
+							FScene* SceneForShadowReset = this;
+							ENQUEUE_RENDER_COMMAND(BeginFastRenderCapture)(
+								[SceneForShadowReset](FRHICommandListImmediate&)
+								{
+									SceneForShadowReset->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame = 0;
+									SceneForShadowReset->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed = false;
+									SceneForShadowReset->ReflectionSceneData.RuntimeCaptureShadows.Shadows.Empty();
+									SceneForShadowReset->ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT = CubeFace_MAX;
+								});
+						}
+
+						SceneCaptureComponent->CaptureScene();
+					}
+
+					// Stamp BlendStartTime for any in-flight refresh blend whose render lands this frame.  For fast renders
+					// every face is in this frame; for timesliced renders, completion is the frame whose timeslice ends at
+					// face CubeFace_MAX.  Until BlendStartTime is positive the shader keeps the source at 100%.
+					TArray<UReflectionCaptureComponent*, TInlineAllocator<4>> CompletedRefreshComponents;
+					for (const FRenderEntry& Entry : RenderList)
+					{
+						if (Entry.TimesliceFirst + Entry.TimesliceCount >= CubeFace_MAX)
+						{
+							CompletedRefreshComponents.Add(Entry.Component);
+							Entry.Component->bRefreshInFlight = false;
 						}
 					}
 
-					// Set these every frame, to allow for the CVars to be changed at runtime
-					SceneCaptureComponent->ShowFlags.InstancedFoliage = CVarReflectionCaptureRuntimeFoliage.GetValueOnGameThread();
-					SceneCaptureComponent->ShowFlags.InstancedGrass = SceneCaptureComponent->ShowFlags.InstancedFoliage;
-					SceneCaptureComponent->ShowFlags.RayTracedDistanceFieldShadows = CVarReflectionCaptureRuntimeDFShadows.GetValueOnGameThread();
-
-					ReflectionSceneData.RuntimeCaptureActor->SetActorLocation(RuntimeCaptureToUpdate->GetOwner()->GetActorLocation());
-
-					SceneCaptureComponent->CaptureScene();
+					if (CompletedRefreshComponents.Num() > 0)
+					{
+						FScene* Scene = this;
+						const double Now = FApp::GetCurrentTime();
+						ENQUEUE_RENDER_COMMAND(StampRefreshBlendStartTime)(
+							[Scene, CompletedComponents = TArray<UReflectionCaptureComponent*>(CompletedRefreshComponents), Now](FRHICommandListBase&)
+							{
+								FReflectionEnvironmentSceneData& Data = Scene->ReflectionSceneData;
+								for (UReflectionCaptureComponent* Comp : CompletedComponents)
+								{
+									for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : Data.RuntimeSmoothBlendSlots)
+									{
+										if (Entry.OwningComponent == Comp && Entry.BlendStartTime < 0.0)
+										{
+											Entry.BlendStartTime = Now;
+										}
+									}
+								}
+							});
+					}
 				}
 			}
 		}
@@ -1463,7 +2207,7 @@ void UploadReflectionCapture_RenderingThread(FRHICommandListImmediate& RHICmdLis
 
 	const int32 CaptureIndex = FindOrAllocateCubemapIndex(Scene, CaptureComponent);
 	check(CaptureData->CubemapSize >= Scene->ReflectionSceneData.CubemapArray.GetCubemapSize());
-	check(CaptureIndex < Scene->ReflectionSceneData.CubemapArray.GetMaxCubemaps());
+	check(CaptureIndex < Scene->ReflectionSceneData.CubemapArray.GetMaxRegularCubemaps());
 	FRHITexture* CubeMapArray = Scene->ReflectionSceneData.CubemapArray.GetRenderTarget()->GetRHI();
 	check(CubeMapArray->GetFormat() == PF_FloatRGBA);
 
@@ -1505,6 +2249,13 @@ void UploadReflectionCapture_RenderingThread(FRHICommandListImmediate& RHICmdLis
 
 	FCaptureComponentSceneState& FoundState = Scene->ReflectionSceneData.AllocatedReflectionCaptureState.FindChecked(CaptureComponent);
 	FoundState.AverageBrightness = CaptureData->AverageBrightness;
+
+	// Baked data has been uploaded into the cubemap slot; the capture is now valid for shading.
+	if (!FoundState.bRenderedForShading)
+	{
+		FoundState.bRenderedForShading = true;
+		Scene->ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+	}
 }
 
 /** Creates a transformation for a cubemap face, following the D3D cubemap layout. */
@@ -1755,6 +2506,14 @@ void CopyToSceneArray(FRDGBuilder& GraphBuilder, FScene* Scene, FRDGTexture* Fil
  */
 void FScene::CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* CaptureComponent, int32 ReflectionCaptureSize, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick)
 {
+	// Runtime captures render their cubemap from scratch, so skip upload or render of a baked version of the same capture.
+	// Avoids wasted work in the editor, and prevents a glitch of baked or uninitialized data that would occur before the runtime
+	// render replaces it.
+	if (CaptureComponent->IsRuntimeCapture())
+	{
+		return;
+	}
+
 	if (IsReflectionEnvironmentAvailable(GetFeatureLevel()))
 	{
 		FReflectionCaptureData* CaptureData = CaptureComponent->GetMapBuildData();
@@ -1874,6 +2633,13 @@ void FScene::CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* Captu
 				if (FeatureLevel >= ERHIFeatureLevel::SM5)
 				{
 					CopyToSceneArray(GraphBuilder, Scene, FilteredSceneCubemapTexture, ReflectionProxy, CubemapIndex);
+
+					// Baked data has been rendered into the cubemap slot; the capture is now valid for shading.
+					if (!FoundState.bRenderedForShading)
+					{
+						FoundState.bRenderedForShading = true;
+						Scene->ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+					}
 				}
 
 				GraphBuilder.Execute();

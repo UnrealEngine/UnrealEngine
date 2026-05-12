@@ -2802,7 +2802,7 @@ void FScene::GetRectLightAtlasSlot(const FRectLightSceneProxy* Proxy, FLightRend
 	}
 }
 
-void FScene::AddReflectionCapture(UReflectionCaptureComponent* Component)
+void FScene::CreateReflectionCaptureProxy(UReflectionCaptureComponent* Component)
 {
 	if (!Component->SceneProxy)
 	{
@@ -2813,7 +2813,7 @@ void FScene::AddReflectionCapture(UReflectionCaptureComponent* Component)
 		const FVector Position = Component->GetComponentLocation();
 
 		ENQUEUE_RENDER_COMMAND(FAddCaptureCommand)(
-			[Scene, Proxy, Position](FRHICommandListBase& RHICmdList)
+			[Scene, Component, bIsRuntime = Component->IsRuntimeCapture(), Proxy, Position](FRHICommandListBase& RHICmdList)
 		{
 			if (Proxy->bUsingPreviewCaptureData)
 			{
@@ -2831,12 +2831,23 @@ void FScene::AddReflectionCapture(UReflectionCaptureComponent* Component)
 				Proxy->UpdateMobileUniformBuffer(RHICmdList);
 			}
 
+			// For runtime captures, suppress shading until its cubemap has been rendered.
+			if (bIsRuntime)
+			{
+				FCaptureComponentSceneState* State = Scene->ReflectionSceneData.AllocatedReflectionCaptureState.Find(Component);
+				if (State && State->bRenderedForShading)
+				{
+					State->bRenderedForShading = false;
+					Scene->ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+				}
+			}
+
 			checkSlow(Scene->ReflectionSceneData.RegisteredReflectionCaptures.Num() == Scene->ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num());
 		});
 	}
 }
 
-void FScene::RemoveReflectionCapture(UReflectionCaptureComponent* Component)
+void FScene::DestroyReflectionCaptureProxy(UReflectionCaptureComponent* Component)
 {
 	if (Component->SceneProxy)
 	{
@@ -2876,7 +2887,35 @@ void FScene::RemoveReflectionCapture(UReflectionCaptureComponent* Component)
 
 		// Disassociate the primitive's scene proxy.
 		Component->SceneProxy = NULL;
+
+		// Reset runtime capture related values to defaults, so it starts at a fresh state if its proxy is re-created.
+		Component->RuntimeCaptureResetState();
 	}
+}
+
+void FScene::AddReflectionCapture(UReflectionCaptureComponent* Component)
+{
+	// Always track runtime captures as budget candidates so the budget CVar can be changed at runtime.
+	if (Component->IsRuntimeCapture())
+	{
+		ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(Component);
+
+		// If budgeting is active, defer proxy creation.  The budget evaluation in AllocateReflectionCaptures will activate it later.
+		static const auto CVarBudget = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionCapture.Runtime.Budget"));
+		const int32 Budget = CVarBudget ? CVarBudget->GetValueOnGameThread() : 0;
+		if (Budget > 0 && !bIsEditorScene)
+		{
+			return;
+		}
+	}
+
+	CreateReflectionCaptureProxy(Component);
+}
+
+void FScene::RemoveReflectionCapture(UReflectionCaptureComponent* Component)
+{
+	ReflectionSceneData.RuntimeCaptureBudgetCandidates.Remove(Component);
+	DestroyReflectionCaptureProxy(Component);
 }
 
 void FScene::UpdateReflectionCaptureTransform(UReflectionCaptureComponent* Component)
@@ -2956,6 +2995,15 @@ void FScene::ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureCompon
 				if (bDidRemove && (IndexToFree != -1))
 				{
 					Scene->ReflectionSceneData.CubemapArraySlotsUsed[IndexToFree] = false;
+				}
+
+				// Free any in-flight blends owned by this component so the slot becomes available for other blends.
+				for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : Scene->ReflectionSceneData.RuntimeSmoothBlendSlots)
+				{
+					if (Entry.OwningComponent == CaptureComponent)
+					{
+						Entry = {};
+					}
 				}
 			});
 	}
@@ -5014,6 +5062,9 @@ void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& S
 	GPUScene.OnPostLightSceneInfoUpdate(GraphBuilder, ChangeSetAlloc.PostUpdateChangeSet);
 }
 
+extern TAutoConsoleVariable<float> CVarReflectionCaptureRuntimeFadeInTime;
+extern TAutoConsoleVariable<float> CVarReflectionCaptureRuntimeSmoothBlendTime;
+
 template<class T>
 static void CreateReflectionCaptureUniformBuffer(const TArray<FReflectionCaptureSortData>& SortedCaptures, TUniformBufferRef<T>& OutReflectionCaptureUniformBuffer)
 {
@@ -5021,7 +5072,10 @@ static void CreateReflectionCaptureUniformBuffer(const TArray<FReflectionCapture
 	for (int32 CaptureIndex = 0; CaptureIndex < SortedCaptures.Num(); CaptureIndex++)
 	{
 		SamplePositionsBuffer.PositionHighAndRadius[CaptureIndex] = FVector4f(SortedCaptures[CaptureIndex].Position.High, SortedCaptures[CaptureIndex].Radius);
-		SamplePositionsBuffer.PositionLow[CaptureIndex] = FVector4f(SortedCaptures[CaptureIndex].Position.Low, 0);
+
+		// PositionLow.w carries the packed refresh-blend state: integer = source cubemap array index, fractional = alpha.
+		// A value of 0 means no active blend; the shader skips the cross-fade with a single compare.
+		SamplePositionsBuffer.PositionLow[CaptureIndex] = FVector4f(SortedCaptures[CaptureIndex].Position.Low, SortedCaptures[CaptureIndex].SmoothBlendEncoded);
 
 		SamplePositionsBuffer.CaptureProperties[CaptureIndex] = SortedCaptures[CaptureIndex].CaptureProperties;
 		SamplePositionsBuffer.CaptureOffsetAndAverageBrightness[CaptureIndex] = SortedCaptures[CaptureIndex].CaptureOffsetAndAverageBrightness;
@@ -5042,8 +5096,30 @@ void UpdateReflectionSceneData(FScene* Scene)
 	ReflectionSceneData.NumBoxCaptures = 0;
 	ReflectionSceneData.NumSphereCaptures = 0;
 
-	const int32 MaxCubemaps = ReflectionSceneData.CubemapArray.GetMaxCubemaps();
+	const int32 MaxCubemaps = ReflectionSceneData.CubemapArray.GetMaxRegularCubemaps();
 	int32_t PlatformMaxNumReflectionCaptures = FMath::Min(FMath::FloorToInt(GMaxTextureArrayLayers / 6.0f), GetMaxNumReflectionCaptures(Scene->GetShaderPlatform()));
+
+	// Blend-in parameters for runtime captures.  When any capture is mid-fade we need to rebuild the uniform buffer
+	// each frame so its CaptureProperties.a value advances even when nothing else has changed.
+	const float FadeInDuration = FMath::Max(0.0f, CVarReflectionCaptureRuntimeFadeInTime.GetValueOnRenderThread());
+	const double CurrentTime = FApp::GetCurrentTime();
+	bool bAnyBlendInProgress = false;
+
+	// Sweep refresh-blend slots: free any whose cross-fade has completed.  A slot's BlendStartTime is stamped by
+	// StampRefreshBlendStartTime once the new render lands; before that the slot stays pinned (BlendStartTime < 0)
+	// and the shader keeps the source at full strength.
+	const float RefreshBlendDuration = FMath::Max(0.0f, CVarReflectionCaptureRuntimeSmoothBlendTime.GetValueOnRenderThread());
+	for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : ReflectionSceneData.RuntimeSmoothBlendSlots)
+	{
+		if (Entry.OwningComponent != nullptr && Entry.BlendStartTime >= 0.0)
+		{
+			const float Elapsed = (float)(CurrentTime - Entry.BlendStartTime);
+			if (RefreshBlendDuration <= 0.0f || Elapsed >= RefreshBlendDuration)
+			{
+				Entry = {};
+			}
+		}
+	}
 
 	// Pack visible reflection captures into the uniform buffer, each with an index to its cubemap array entry.
 	// GPUScene primitive data stores closest reflection capture as index into this buffer, so this index which must be invalidate every time OutSortData contents change.
@@ -5054,6 +5130,7 @@ void UpdateReflectionSceneData(FScene* Scene)
 		FReflectionCaptureSortData NewSortEntry;
 
 		NewSortEntry.CubemapIndex = -1;
+		NewSortEntry.FadeAlpha = 1.0f;
 		NewSortEntry.CaptureOffsetAndAverageBrightness = FVector4f(CurrentCapture->CaptureOffset, 1.0f);
 		NewSortEntry.CaptureProxy = CurrentCapture;
 		if (SupportsTextureCubeArray(Scene->GetFeatureLevel()))
@@ -5065,16 +5142,59 @@ void UpdateReflectionSceneData(FScene* Scene)
 				continue;
 			}
 
+			// Skip captures that haven't finished rendering for the current activation, to avoid sampling a stale cubemap slot.
+			if (!ComponentStatePtr->bRenderedForShading)
+			{
+				continue;
+			}
+
 			NewSortEntry.CubemapIndex = ComponentStatePtr->CubemapIndex;
 			check(NewSortEntry.CubemapIndex < MaxCubemaps || NewSortEntry.CubemapIndex == 0);
 			NewSortEntry.CaptureOffsetAndAverageBrightness.W = ComponentStatePtr->AverageBrightness;
+
+			// Match this capture against any active refresh-blend slot and pack (source cube index, alpha) into a
+			// single float for PositionLow.w: integer part = SourceCubemapArrayIndex, fractional part = blend alpha.
+			// Alpha is clamped strictly below 1 so floor() in the shader recovers the cube index even when the
+			// fade has just started.  Setting any non-zero value forces a UB rebuild so the alpha advances per frame.
+			for (int32 SlotIdx = 0; SlotIdx < ReflectionSceneData.RuntimeSmoothBlendSlots.Num(); SlotIdx++)
+			{
+				const FReflectionEnvironmentSceneData::FSmoothBlendEntry& Slot = ReflectionSceneData.RuntimeSmoothBlendSlots[SlotIdx];
+				if (Slot.OwningComponent == CurrentCapture->Component && Slot.SourceCubemapArrayIndex >= 0)
+				{
+					float BlendAlpha = 1.0f;
+					if (Slot.BlendStartTime >= 0.0)
+					{
+						BlendAlpha = (RefreshBlendDuration > 0.0f)
+							? 1.0f - FMath::Clamp((float)(CurrentTime - Slot.BlendStartTime) / RefreshBlendDuration, 0.0f, 1.0f)
+							: 0.0f;
+					}
+					BlendAlpha = FMath::Min(BlendAlpha, 0.99999f);
+					NewSortEntry.SmoothBlendEncoded = (float)Slot.SourceCubemapArrayIndex + BlendAlpha;
+					bAnyBlendInProgress = true;
+					break;
+				}
+			}
+
+			// Compute fade alpha from the (Start, Target, StartTime) triple.  Non-steady state forces a uniform buffer rebuild
+			// so CaptureProperties.a advances each frame.  Once Alpha reaches Target we latch Start = Target so the next frame
+			// can skip the rebuild if no fades are active.
+			const float Alpha = ComponentStatePtr->ComputeCurrentFade(CurrentTime, FadeInDuration);
+			NewSortEntry.FadeAlpha = Alpha;
+			if (ComponentStatePtr->FadeStartValue != ComponentStatePtr->FadeTargetValue)
+			{
+				bAnyBlendInProgress = true;
+				if (Alpha == ComponentStatePtr->FadeTargetValue)
+				{
+					ComponentStatePtr->FadeStartValue = ComponentStatePtr->FadeTargetValue;
+				}
+			}
 		}
 
 		NewSortEntry.Guid = CurrentCapture->Guid;
 		NewSortEntry.Position = CurrentCapture->Position;
 		NewSortEntry.Radius = CurrentCapture->InfluenceRadius;
 		float ShapeTypeValue = (float)CurrentCapture->Shape;
-		NewSortEntry.CaptureProperties = FVector4f(CurrentCapture->Brightness, NewSortEntry.CubemapIndex, ShapeTypeValue, 0);
+		NewSortEntry.CaptureProperties = FVector4f(CurrentCapture->Brightness, NewSortEntry.CubemapIndex, ShapeTypeValue, NewSortEntry.FadeAlpha);
 
 		if (CurrentCapture->Shape == EReflectionCaptureShape::Plane)
 		{
@@ -5109,9 +5229,11 @@ void UpdateReflectionSceneData(FScene* Scene)
 		ReflectionSceneData.SortedCaptures[CaptureIndex].CaptureProxy->SortedCaptureIndex = CaptureIndex;
 	}
 
-	// Create uniform buffers with a sorted captures
-	if (ReflectionSceneData.bRegisteredReflectionCapturesHasChanged || 
-		ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged)
+	// Create uniform buffers with sorted captures.  Also rebuild while any capture is mid blend-in, since
+	// CaptureProperties.a changes every frame until the fade completes.
+	if (ReflectionSceneData.bRegisteredReflectionCapturesHasChanged ||
+		ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged ||
+		bAnyBlendInProgress)
 	{
 		ReflectionSceneData.ReflectionCaptureUniformBuffer.SafeRelease();
 		ReflectionSceneData.MobileReflectionCaptureUniformBuffer.SafeRelease();
