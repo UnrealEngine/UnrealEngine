@@ -312,9 +312,7 @@ FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset_Execute()
 		}
 
 		FRigComponentKey DynamicsColliderComponentKey = Controller->AddComponent(
-			FRigDynamicsColliderComponent::StaticStruct(),
-			ColliderComponentName,
-			OwnerElementKey);
+			FRigDynamicsColliderComponent::StaticStruct(), ColliderComponentName, OwnerElementKey);
 
 		if (DynamicsColliderComponentKey.IsValid())
 		{
@@ -330,21 +328,21 @@ FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset_Execute()
 				{
 					FTransform TM(BoxElem.Rotation, BoxElem.Center);
 					FRigDynamicsShapeBox Box(
-						FName(SkeletalBodySetup->GetName()), TM, FVector(BoxElem.X, BoxElem.Y, BoxElem.Z));
+						FName(BoxElem.GetName()), TM, FVector(BoxElem.X, BoxElem.Y, BoxElem.Z));
 					ColliderCollection.Boxes.Add(Box);
 				}
 				for (const FKSphereElem& SphereElem : AggGeom.SphereElems)
 				{
 					FTransform TM(SphereElem.Center);
 					FRigDynamicsShapeCapsule Capsule(
-						FName(SkeletalBodySetup->GetName()), TM, SphereElem.Radius, 0.0f);
+						FName(SphereElem.GetName()), TM, SphereElem.Radius, 0.0f);
 					ColliderCollection.Capsules.Add(Capsule);
 				}
 				for (const FKSphylElem& SphylElem : AggGeom.SphylElems)
 				{
 					FTransform TM(SphylElem.Rotation, SphylElem.Center);
 					FRigDynamicsShapeCapsule Capsule(
-						FName(SkeletalBodySetup->GetName()), TM, SphylElem.Radius, SphylElem.Length);
+						FName(SphylElem.GetName()), TM, SphylElem.Radius, SphylElem.Length);
 					ColliderCollection.Capsules.Add(Capsule);
 				}
 
