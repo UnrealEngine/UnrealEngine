@@ -327,6 +327,9 @@ void UPCGCustomHLSLSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredS
 
 #if WITH_EDITOR
 			UpdateDeclarations();
+
+			// Broadcast a Structural change here so the graph recompiles with the post-preconfigure pin layout (e.g. empty InputPins for generator kernels).
+			OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Structural);
 #endif
 		}
 	}
