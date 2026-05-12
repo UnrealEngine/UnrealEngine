@@ -286,6 +286,15 @@ UObject* USoundFactory::CreateObject
 		// if the sound already exists, remember the user settings
 		USoundWave* ExistingSound = FindObject<USoundWave>(InParent, *Name.ToString());
 
+		// A sound that has been deleted in this editor session but not yet garbage-collected is still
+		// found by FindObject. Treat such an object as "not existing" so the user is not prompted to
+		// overwrite a deleted asset, and so the half-deleted UObject is not silently revived by reuse, causing a crash.
+		const bool bFoundDeletedSound = ExistingSound && (!IsValid(ExistingSound) || !ExistingSound->IsAsset());
+		if (bFoundDeletedSound)
+		{
+			ExistingSound = nullptr;
+		}
+
 		TArray<UAudioComponent*> ComponentsToRestart;
 		FAudioDeviceManager* AudioDeviceManager = GEngine->GetAudioDeviceManager();
 		if (AudioDeviceManager && ExistingSound)
