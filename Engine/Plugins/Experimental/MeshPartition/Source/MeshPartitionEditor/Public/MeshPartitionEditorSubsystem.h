@@ -168,7 +168,10 @@ private:
 	UPROPERTY()
 	MeshPartition::FSeparateWorldBuilder SeparateWorldBuilder;
 
-	TMap<TObjectPtr<UMeshPartitionEditorComponent>, uint32> EditorComponentToPreviewSectionBuildNumber;
+	template <typename KeyType, typename ValueType>
+	using TWeakObjectPtrKeyMap = TMap<KeyType, ValueType, FDefaultSetAllocator, TWeakObjectPtrMapKeyFuncs<KeyType, ValueType>>;
+
+	TWeakObjectPtrKeyMap<TWeakObjectPtr<UMeshPartitionEditorComponent>, uint32> EditorComponentToPreviewSectionBuildNumber;
 	TUniquePtr<FAsyncCompilationNotification> PreviewSectionBuildNotification;
 
 	uint32 TotalPreviewSectionBuildNumber = 0;

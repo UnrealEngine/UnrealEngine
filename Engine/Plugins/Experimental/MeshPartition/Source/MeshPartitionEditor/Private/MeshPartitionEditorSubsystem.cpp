@@ -16,6 +16,7 @@
 #include "Misc/MessageDialog.h" // FMessageDialog
 #include "MeshPartitionPreviewSection.h"
 #include "Components/StaticMeshComponent.h"
+#include "MeshPartitionEditorComponent.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -166,9 +167,9 @@ void UMeshPartitionEditorSubsystem::BuildPlaceholderCompiledSection(MeshPartitio
 
 uint32 UMeshPartitionEditorSubsystem::GetTotalPreviewSectionBuildNumber() const
 {
-	return Algo::Accumulate(EditorComponentToPreviewSectionBuildNumber, 0, [](uint32 Result, const TPair<TObjectPtr<UMeshPartitionEditorComponent>, uint32>& Pair)
+	return Algo::Accumulate(EditorComponentToPreviewSectionBuildNumber, 0, [](uint32 Result, const TPair<TWeakObjectPtr<UMeshPartitionEditorComponent>, uint32>& Pair)
 	{
-		return Result + Pair.Value;
+		return Pair.Key.IsValid() ? Result + Pair.Value : Result;
 	});
 }
 
@@ -179,6 +180,15 @@ uint32 UMeshPartitionEditorSubsystem::GetTotalInteractiveSectionBuildNumber() co
 
 void UMeshPartitionEditorSubsystem::SetPreviewSectionBuildNumber(UMeshPartitionEditorComponent* InMegaMeshEditorComponent, uint32 InPreviewSectionBuildNumber)
 {
+	// Remove stale entries
+	for (auto It = EditorComponentToPreviewSectionBuildNumber.CreateIterator(); It; ++It)
+	{
+		if (!It->Key.IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
 	uint32& Value = EditorComponentToPreviewSectionBuildNumber.FindOrAdd(InMegaMeshEditorComponent, 0);
 	Value = InPreviewSectionBuildNumber;
 
