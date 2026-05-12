@@ -965,6 +965,15 @@ public:
 	static UE_API void DatabaseAddAnimNotifyObjects(UAnimDatabase* Database, const TArray<FName>& AnimNotifyTrackNames, const TArray<UAnimNotify*>& AnimNotifies, const TArray<FAnimDatabaseFrames>& Frames, const TArray<FLinearColor>& Colors, const bool bShouldTransact = false);
 	static UE_API void DatabaseAddAnimNotifyObjectsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyTrackNames, const TArrayView<UAnimNotify* const> AnimNotifies, const TArrayView<const FAnimDatabaseFrames> Frames, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact = false);
 
+	/** Remove all the anim notifies on a given track */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseRemoveAnimNotifiesFromTrack(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName AnimNotifyTrackName, const bool bShouldTransact = false);
+
+	/** Remove all the anim notifies from the given tracks */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseRemoveAnimNotifiesFromTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& AnimNotifyTrackNames, const bool bShouldTransact = false);
+	static UE_API void DatabaseRemoveAnimNotifiesFromTracksArrayView(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> AnimNotifyTrackNames, const bool bShouldTransact = false);
+
 public:
 
 	/** Create AnimNotifyStates at the provided FrameRanges in the database using the given track name and class */
@@ -995,6 +1004,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, AutoCreateRefTerm = "Colors"))
 	static UE_API void DatabaseAddSyncMarkers(UAnimDatabase* Database, const TArray<FName>& SyncMarkerTrackNames, const TArray<FName>& SyncMarkerNames, const TArray<FAnimDatabaseFrames>& Frames, const TArray<FLinearColor>& Colors, const bool bShouldTransact = false);
 	static UE_API void DatabaseAddSyncMarkersFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> SyncMarkerTrackNames, const TArrayView<const  FName> SyncMarkerNames, const TArrayView<const FAnimDatabaseFrames> Frames, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact = false);
+
+	/** Remove all the sync markers on a given track */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseRemoveSyncMarkerFromTrack(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName SyncMarkerTrackName, const bool bShouldTransact = false);
+
+	/** Remove all the sync markers from the given tracks */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseRemoveSyncMarkerFromTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& SyncMarkerTrackNames, const bool bShouldTransact = false);
+	static UE_API void DatabaseRemoveSyncMarkerFromTracksArrayView(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> SyncMarkerTrackNames, const bool bShouldTransact = false);
 
 public:
 
@@ -1289,37 +1307,78 @@ public:
 
 public:
 
-	/** If to use a SavGol filter for smoothing. A SavGol filter can work better when applying large amounts of smoothing */
+	/** If to apply smoothing to the root */
 	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bApplySmoothing = true;
+
+	/** If to use a SavGol filter for smoothing. A SavGol filter can work better when applying large amounts of smoothing */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bApplySmoothing", HideEditConditionToggle))
 	bool bUseSavGolFilter = true;
 
 	/** Filter width for the location savgol filter. Larger values create smoother trajectories. */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "1", UIMin = "1", EditCondition = "bUseSavGolFilter", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "1", UIMin = "1", EditCondition = "bApplySmoothing && bUseSavGolFilter", HideEditConditionToggle))
 	float LocationSavGolFilterWidth = 1.5;
 
 	/** Degree of polynomial to use for the location savgol filter. Larger degrees allow for more bendy trajectories. */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "1", ClampMax = "9", UIMin = "1", UIMax = "9", EditCondition = "bUseSavGolFilter", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "1", ClampMax = "9", UIMin = "1", UIMax = "9", EditCondition = "bApplySmoothing && bUseSavGolFilter", HideEditConditionToggle))
 	int32 LocationSavGolPolynomialDegree = 3;
 
 	/** Filter width for the direction savgol filter. Larger values create smoother trajectories. */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "1", UIMin = "1", EditCondition = "bUseSavGolFilter", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "1", UIMin = "1", EditCondition = "bApplySmoothing && bUseSavGolFilter", HideEditConditionToggle))
 	float DirectionSavGolFilterWidth = 1.5f;
 
 	/** Degree of polynomial to use for the direction savgol filter. Larger degrees allow for more bendy trajectories. */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "1", ClampMax = "9", UIMin = "1", UIMax = "9", EditCondition = "bUseSavGolFilter", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "1", ClampMax = "9", UIMin = "1", UIMax = "9", EditCondition = "bApplySmoothing && bUseSavGolFilter", HideEditConditionToggle))
 	int32 DirectionSavGolPolynomialDegree = 3;
 
 	/** If to use a gaussian window on the SavGol filter weights */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bUseSavGolFilter", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bApplySmoothing && bUseSavGolFilter", HideEditConditionToggle))
 	bool bUseGaussianWindowedSavGolFilter = true;
 
 	/** Amount of smoothing to apply to the projected bone location */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", EditCondition = "!bUseSavGolFilter", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", EditCondition = "bApplySmoothing && !bUseSavGolFilter", HideEditConditionToggle))
 	float LocationSmoothingTime = 0.15f;
 
 	/** Amount of smoothing to apply to the facing direction */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", EditCondition = "!bUseSavGolFilter", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", EditCondition = "bApplySmoothing && !bUseSavGolFilter", HideEditConditionToggle))
 	float DirectionSmoothingTime = 0.25f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for computing the root transform using a fixed offset from the pelvis  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Root from Pelvis"))
+class UAnimDatabaseFunction_SetRootFromPelvis : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Root bone name */
+	UPROPERTY(EditAnywhere, Category = "Bones")
+	FName RootBone = TEXT("root");
+
+	/** Pelvis bone name */
+	UPROPERTY(EditAnywhere, Category = "Bones")
+	FName PelvisBone = TEXT("pelvis");
+
+	/** Fixed Offset to apply to the pelvis */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FTransform Offset = FTransform(FRotator(-90.0f, 0.0f, 0.0f), FVector(-100.0f, 0.0f, 0.0f), FVector::OneVector);
+
+	/** If to apply the offset in the local space of the pelvis or the world space */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bApplyInLocalSpace = true;
 
 #endif
 
@@ -1786,6 +1845,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Anim Notifies")
 	bool bAddAnimNotifies = false;
 
+	/** Clears all Anim Notifies on the given tracks before adding new ones */
+	UPROPERTY(EditAnywhere, Category = "Anim Notifies", meta = (EditCondition = "bAddAnimNotifies", HideEditConditionToggle))
+	bool bClearAnimNotifyTracks = true;
+
 	/** The track name for the left anim notifies */
 	UPROPERTY(EditAnywhere, Category = "Anim Notifies", meta = (EditCondition = "bAddAnimNotifies", HideEditConditionToggle))
 	FName LeftContactAnimNotifyTrackName = TEXT("Footstep Left");
@@ -1810,11 +1873,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Anim Notifies", meta = (EditCondition = "bAddAnimNotifies", HideEditConditionToggle))
 	FLinearColor RightContactAnimNotifyColor = FLinearColor::Blue;
 
+	/** The amount of time before the contact (in seconds) to place the location of the Anim Notifies */
+	UPROPERTY(EditAnywhere, Category = "Anim Notifies", meta = (EditCondition = "bAddAnimNotifies", HideEditConditionToggle, ForceUnits = "s"))
+	float AnimNotifyOffset = 0.0f;
+
 public:
 
 	/** If to add sync markers */
 	UPROPERTY(EditAnywhere, Category = "Sync Markers")
 	bool bAddSyncMarkers = false;
+
+	/** Clears all Sync Markers on the given tracks before adding new ones */
+	UPROPERTY(EditAnywhere, Category = "Sync Markers", meta = (EditCondition = "bAddSyncMarkers", HideEditConditionToggle))
+	bool bClearSyncMarkerTracks = true;
 
 	/** The track name for the left sync markers */
 	UPROPERTY(EditAnywhere, Category = "Sync Markers", meta = (EditCondition = "bAddSyncMarkers", HideEditConditionToggle))
@@ -1840,42 +1911,45 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Sync Markers", meta = (EditCondition = "bAddSyncMarkers", HideEditConditionToggle))
 	FLinearColor RightContactSyncMarkerColor = FLinearColor(0.5f, 0.0, 0.5f, 1.0f);
 
+	/** The amount of time before the contact (in seconds) to place the location of the sync markers */
+	UPROPERTY(EditAnywhere, Category = "Sync Markers", meta = (EditCondition = "bAddSyncMarkers", HideEditConditionToggle, ForceUnits = "s"))
+	float SyncMarkerOffset = 0.0f;
+
 public:
 
-	/** Maximum height (in cm) for which the bone can be considered in contact */
-	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
-	float HeightThreshold = 20.0f;
+	/** Maximum height for which the bone can be considered in contact */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle, ForceUnits = "cm"))
+	float HeightThreshold = 25.0f;
 
-	/** Maximum velocity (in cm/s) for which the bone can be considered in contact */
-	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
-	float VelocityThreshold = 25.0f;
+	/** Maximum velocity for which the bone can be considered in contact */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle, ForceUnits = "cm/s"))
+	float VelocityThreshold = 50.0f;
 
 	/** If to filter the contact curves */
 	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
 	bool bFilterContactCurves = true;
 
-	/**
-	 * Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
-	 * Contact periods (or non-contact periods) less than half this duration will be removed.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "(bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers) && bFilterContactCurves", HideEditConditionToggle))
-	int32 MajorityVoteFilterWidth = 5;
+	/** Roughly corresponds to the minimum contact duration (in seconds) that will be allowed. Reduce if very brief contacts are being missed. Increase if you are getting lots of very short contacts or lifts. */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "(bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers) && bFilterContactCurves", HideEditConditionToggle, ForceUnits = "s", UIMin="0.0", ClampMin="0.0"))
+	float ContactFilterTime = 0.025f;
+
+	/** If there is a contact event on the first frame then it is removed */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
+	bool bRemoveFirstFrameContactEvent = true;
+
+public:
 
 	/** If to smooth the contact curves */
-	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Smoothing", meta = (EditCondition = "bAddContactCurves", HideEditConditionToggle))
 	bool bSmoothContactCurves = true;
 
 	/** Amount of smoothing to apply to the resulting contact curve (in frames) */
-	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "(bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers) && bSmoothContactCurves", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Smoothing", meta = (EditCondition = "bAddContactCurves && bSmoothContactCurves", HideEditConditionToggle))
 	float SmoothingAmount = 3.0f;
 
 	/** If to write curves using sparse keys */
-	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddFootSpeedCurves || bAddContactCurves", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Smoothing", meta = (EditCondition = "bAddFootSpeedCurves || bAddContactCurves", HideEditConditionToggle))
 	bool bSparseKeys = true;
-
-	/** The amount of time before the contact (in seconds) to place the location of Anim Notifies and Sync Markers */
-	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle, ForceUnits="s"))
-	float EventOffset = 0.0f;
 
 #endif
 
@@ -2441,6 +2515,103 @@ protected:
 
 	/** Right contact curve attribute */
 	FAnimDatabaseFrameAttribute RightContactCurve;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	virtual void InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) override;
+
+	virtual void DrawDebug_Implementation(
+		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) override;
+
+#endif
+};
+
+
+/** Debug Draw class for working out correct contact thresholds */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Thresholds Debug Draw"))
+class UAnimDatabaseDebugDraw_ContactThresholds : public UAnimDatabaseDebugDraw
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Name of the left toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName LeftToeBoneName = TEXT("ball_l");
+
+	/** Name of the right toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName RightToeBoneName = TEXT("ball_r");
+
+	/** Velocity Threshold for contacts */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm/s"))
+	float VelocityThreshold = 50.0f;
+
+	/** Height Threshold for contacts */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float HeightThreshold = 25.0f;
+
+	/** Radius for the circle to display to show contacts */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float ContactCircleRadius = 15.0f;
+
+	/** Thickness of the circle to display to show contacts */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float ContactCircleThickness = 1.0f;
+
+	/** Scale of the line drawn to show the velocity */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float VelocityLineScale = 1.0f;
+
+	/** Thickness of the line drawn to show the velocity */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float VelocityLineThickness = 1.0f;
+
+	/** Graph Scale in Pixels */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
+	float GraphHeight = 150.0f;
+
+	/** Graph Scale in Pixels */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
+	float GraphWidth = 200.0f;
+
+	/** Number of frames to plot in the graphs */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "1", UIMin = "1"))
+	int32 GraphFrameNum = 60;
+
+	/** Maximum Velocity to display on graph */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm/s"))
+	float GraphMaxVelocity = 100.0f;
+
+	/** Maximum Height to display on graph */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float GraphMaxHeight = 50.0f;
+
+protected:
+
+	FAnimDatabaseFrameAttribute LeftContactVelocity, LeftContactHeight;
+	FAnimDatabaseFrameAttribute RightContactVelocity, RightContactHeight;
+
+	TArray<float> TimeValues;
+	TArray<float> LeftVelocityValues, LeftHeightValues;
+	TArray<float> RightVelocityValues, RightHeightValues;
 
 #endif
 

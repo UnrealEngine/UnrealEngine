@@ -10161,14 +10161,14 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSa
 
 	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> RootLocationTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Database, &FrameRanges, RootLocationProjectionBoneName, LocationSavGolFrameNum, LocationSavGolPolynomialDegree, bGaussianWindowed]()
 		{
-			const FAnimDatabaseFrameAttribute RootLocation = MakeBoneGlobalLocationFrameAttributeFromName(Database, FrameRanges, RootLocationProjectionBoneName);
-			return FrameAttributeFilterSavGol(FrameAttributeProject(RootLocation), LocationSavGolFrameNum, LocationSavGolPolynomialDegree, bGaussianWindowed);
+			const FAnimDatabaseFrameAttribute RootLocation = FrameAttributeProject(MakeBoneGlobalLocationFrameAttributeFromName(Database, FrameRanges, RootLocationProjectionBoneName));
+			return LocationSavGolFrameNum > 0 ? FrameAttributeFilterSavGol(RootLocation, LocationSavGolFrameNum, LocationSavGolPolynomialDegree, bGaussianWindowed) : RootLocation;
 		});
 
 	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> RootRotationTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Database, &FrameRanges, RootRotationProjectionBoneName, RootRotationBoneForwardDirection, RootForwardDirection, DirectionSavGolFrameNum, DirectionSavGolPolynomialDegree, bGaussianWindowed]()
 		{
-			const FAnimDatabaseFrameAttribute RootDirection = MakeBoneGlobalDirectionFrameAttributeFromName(Database, FrameRanges, RootRotationProjectionBoneName, RootRotationBoneForwardDirection);
-			const FAnimDatabaseFrameAttribute SmoothedRootDirection = FrameAttributeFilterSavGol(FrameAttributeProject(RootDirection), DirectionSavGolFrameNum, DirectionSavGolPolynomialDegree, bGaussianWindowed);
+			const FAnimDatabaseFrameAttribute RootDirection = FrameAttributeProject(MakeBoneGlobalDirectionFrameAttributeFromName(Database, FrameRanges, RootRotationProjectionBoneName, RootRotationBoneForwardDirection));
+			const FAnimDatabaseFrameAttribute SmoothedRootDirection = DirectionSavGolFrameNum > 0 ? FrameAttributeFilterSavGol(RootDirection, DirectionSavGolFrameNum, DirectionSavGolPolynomialDegree, bGaussianWindowed) : RootDirection;
 			return FrameAttributeInvert(FrameAttributeRotationBetweenDirection(SmoothedRootDirection, RootForwardDirection));
 		});
 
@@ -10201,14 +10201,14 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeGa
 
 	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> RootLocationTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Database, &FrameRanges, RootLocationProjectionBoneName, LocationSmoothingAmount]()
 		{
-			const FAnimDatabaseFrameAttribute RootLocation = MakeBoneGlobalLocationFrameAttributeFromName(Database, FrameRanges, RootLocationProjectionBoneName);
-			return FrameAttributeFilterGaussian(FrameAttributeProject(RootLocation), LocationSmoothingAmount);
+			const FAnimDatabaseFrameAttribute RootLocation = FrameAttributeProject(MakeBoneGlobalLocationFrameAttributeFromName(Database, FrameRanges, RootLocationProjectionBoneName));
+			return LocationSmoothingAmount > 0.0f ? FrameAttributeFilterGaussian(RootLocation, LocationSmoothingAmount) : RootLocation;
 		});
 
 	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> RootRotationTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Database, &FrameRanges, RootRotationProjectionBoneName, RootRotationBoneForwardDirection, RootForwardDirection, RotationSmoothingAmount]()
 		{
-			const FAnimDatabaseFrameAttribute RootDirection = MakeBoneGlobalDirectionFrameAttributeFromName(Database, FrameRanges, RootRotationProjectionBoneName, RootRotationBoneForwardDirection);
-			const FAnimDatabaseFrameAttribute SmoothedRootDirection = FrameAttributeFilterGaussian(FrameAttributeProject(RootDirection), RotationSmoothingAmount);
+			const FAnimDatabaseFrameAttribute RootDirection = FrameAttributeProject(MakeBoneGlobalDirectionFrameAttributeFromName(Database, FrameRanges, RootRotationProjectionBoneName, RootRotationBoneForwardDirection));
+			const FAnimDatabaseFrameAttribute SmoothedRootDirection = RotationSmoothingAmount > 0.0f ? FrameAttributeFilterGaussian(RootDirection, RotationSmoothingAmount) : RootDirection;
 			return FrameAttributeInvert(FrameAttributeRotationBetweenDirection(SmoothedRootDirection, RootForwardDirection));
 		});
 
