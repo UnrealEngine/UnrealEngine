@@ -249,7 +249,7 @@ protected:
 	 */
 	FKeyHandle GetKeyHandleFromIndex(int32 Index) const
 	{
-		return KeyTimes->IsValidIndex(Index) ? KeyHandleLUT->FindOrAddKeyHandle(Index) : FKeyHandle();
+		return KeyTimes->IsValidIndex(Index) ? KeyHandleLUT->FindOrAddKeyHandle(Index) : FKeyHandle::Invalid();
 	}
 
 	/**

@@ -263,7 +263,7 @@ struct FMovieSceneChannel
 	*/
 	virtual FKeyHandle GetHandle(int32 Index)
 	{
-		return FKeyHandle();
+		return FKeyHandle::Invalid();
 	}
 
 	/**

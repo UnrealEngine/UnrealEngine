@@ -104,7 +104,7 @@ FKeyHandle FMovieSceneChannelData::GetHandle(int32 Index)
 {
 	check(Times->IsValidIndex(Index));
 	ensureMsgf(KeyHandles, TEXT("This channel does not contain key handles"));
-	return KeyHandles ? KeyHandles->FindOrAddKeyHandle(Index) : FKeyHandle();
+	return KeyHandles ? KeyHandles->FindOrAddKeyHandle(Index) : FKeyHandle::Invalid();
 }
 
 int32 FMovieSceneChannelData::GetIndex(FKeyHandle Handle)

@@ -800,7 +800,7 @@ TPair<ERichCurveInterpMode, ERichCurveTangentMode> FRichCurveEditorModel::GetInt
 
 		if (!RichCurve.Keys.IsEmpty())
 		{
-			FKeyHandle ReferenceKeyHandle;
+			FKeyHandle ReferenceKeyHandle = FKeyHandle::Invalid();
 			for (auto It = RichCurve.GetKeyHandleIterator(); It; ++It)
 			{
 				if (RichCurve.IsKeyHandleValid(*It))

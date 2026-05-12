@@ -353,7 +353,7 @@ private:
 	/** Used to track a key and tangent*/
 	struct FSelectedTangent
 	{
-		FSelectedTangent(): Key(NULL,FKeyHandle()),bIsArrival(false)
+		FSelectedTangent(): Key(NULL,FKeyHandle::Invalid()),bIsArrival(false)
 		{
 		}
 
@@ -840,7 +840,7 @@ protected:
 	float DragThreshold;
 
 	/** A handle to the key which was clicked to start a key drag operation. */
-	FKeyHandle DraggedKeyHandle;
+	FKeyHandle DraggedKeyHandle = FKeyHandle::Invalid();
 
 	/** A map of selected key handle to their starting locations at the beginning of a drag operation. */
 	TMap<FKeyHandle, FVector2D> PreDragKeyLocations;

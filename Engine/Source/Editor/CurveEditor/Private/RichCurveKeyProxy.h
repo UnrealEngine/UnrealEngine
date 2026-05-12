@@ -107,7 +107,7 @@ private:
 	/** Cached curve model ID for this rich curve's key */
 	FCurveModelID CurveModelID;
 	/** Cached key handle that this key proxy relates to */
-	FKeyHandle KeyHandle;
+	FKeyHandle KeyHandle = FKeyHandle::Invalid();
 	/** Cached owner in which the raw curve resides */
 	TWeakObjectPtr<UObject> WeakOwner;
 };

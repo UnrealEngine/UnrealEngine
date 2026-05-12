@@ -116,7 +116,7 @@ FKeyHandle FStringCurve::FindKey(float KeyTime, float KeyTimeTolerance) const
 		}
 	}
 
-	return FKeyHandle();
+	return FKeyHandle::Invalid();
 }
 
 

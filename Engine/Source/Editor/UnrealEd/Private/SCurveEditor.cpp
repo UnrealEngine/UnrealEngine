@@ -2335,7 +2335,7 @@ void SCurveEditor::OnEndSliderMovement(int32 NewValue)
 
 SCurveEditor::FSelectedCurveKey SCurveEditor::HitTestKeys(const FGeometry& InMyGeometry, const FVector2D& HitScreenPosition)
 {	
-	FSelectedCurveKey SelectedKey(NULL,FKeyHandle());
+	FSelectedCurveKey SelectedKey(NULL,FKeyHandle::Invalid());
 
 	if( AreCurvesVisible() )
 	{

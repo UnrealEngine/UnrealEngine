@@ -1032,7 +1032,8 @@ void SInteractiveCurveEditorView::UpdatedKeysWithValueIndicatorLines(const FCurv
 				continue;
 			}
 			
-			FKeyHandle Min, Max = FKeyHandle::Invalid();
+			FKeyHandle Min = FKeyHandle::Invalid();
+			FKeyHandle Max = FKeyHandle::Invalid();
 			if (PickPointsToPlaceValueIndicatorLinesOn(*CurveModel, Pair.Value, Min, Max))
 			{
 				ValueIndicatorLineDrawData.Emplace(CurveId, Min, Max);
