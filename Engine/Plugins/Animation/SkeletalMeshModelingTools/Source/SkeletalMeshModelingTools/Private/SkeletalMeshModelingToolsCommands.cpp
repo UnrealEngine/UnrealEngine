@@ -34,6 +34,8 @@ void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 	UI_COMMAND(HideSelection, "Hide Selected", "Hide the selected geometry from the viewport", EUserInterfaceActionType::Button, FInputChord(EKeys::H));
 	UI_COMMAND(ShowFullMesh, "Show Full Mesh", "Restore visibility of all geometry", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::H));
 
+	UI_COMMAND(ShowQuickAccessMenu, "Quick Access Menu", "Open a context menu at the cursor with selection-mode toggles and the most recently used tool", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::Q));
+
 	UI_COMMAND(ToggleShowAllLocalRotationAxes, "Show All Local Rotation Axes", "When enabled shows all local rotation axes, otherwise for the selected bone only", EUserInterfaceActionType::ToggleButton, FInputChord());	
 }
 

@@ -105,6 +105,9 @@ public:
 	virtual bool ComputeBoundingBoxForViewportFocus(AActor* Actor, UPrimitiveComponent* PrimitiveComponent, FBox& InOutBox) const override;
 	virtual bool UsesToolkits() const override { return true; }
 	virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
+	virtual void RegisterTool(TSharedPtr<FUICommandInfo> UICommand, FString ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope = EToolsContextScope::Default) override;
+
+	virtual bool MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 X, int32 Y) override;
 	// virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	// virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
@@ -327,6 +330,12 @@ private:
 	bool IsolateSelection();
 	bool HideSelection();
 	bool ShowFullMesh();
+
+	FString LastActivatedToolName;
+
+	TMap<FString, TSharedPtr<FUICommandInfo>> ToolIdentifierToCommand;
+
+	void ShowQuickAccessMenu();
 
 
 	struct FSkeletonStateFactors

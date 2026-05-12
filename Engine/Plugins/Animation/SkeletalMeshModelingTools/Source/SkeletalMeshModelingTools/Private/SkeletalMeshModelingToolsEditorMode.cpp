@@ -13,6 +13,7 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
+#include "IPersonaEditorModeManager.h"
 #include "MeshAttributePaintToolV2.h"
 #include "Features/IModularFeatures.h"
 
@@ -26,6 +27,10 @@
 #include "ViewportInteractions/ViewportMoveYawInteraction.h"
 #include "ViewportInteractions/ViewportOrbitInteraction.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/SSKMQuickAccessMenu.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/ConsoleManager.h"
 #include "ScopedTransaction.h"
@@ -1239,6 +1244,9 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 		}));
 	CommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().FlipEditingMorphTarget, FlipEditingMorphTargetAction);
 
+	CommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().ShowQuickAccessMenu,
+		FExecuteAction::CreateUObject(this, &USkeletalMeshModelingToolsEditorMode::ShowQuickAccessMenu));
+
 	// set up selection type toggles
 	auto RegisterSelectionMode = [WeakThis](UGeometrySelectionManager::EMeshTopologyMode TopoMode, UE::Geometry::EGeometryElementType ElementMode, TSharedPtr<FUICommandInfo> UICommand)
 	{
@@ -1547,6 +1555,16 @@ void USkeletalMeshModelingToolsEditorMode::OnToolStarted(UInteractiveToolManager
 	}
 }
 
+void USkeletalMeshModelingToolsEditorMode::RegisterTool(TSharedPtr<FUICommandInfo> UICommand, FString ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope)
+{
+	if (UICommand.IsValid() && !ToolIdentifier.IsEmpty())
+	{
+		ToolIdentifierToCommand.Add(ToolIdentifier, UICommand);
+	}
+
+	Super::RegisterTool(UICommand, MoveTemp(ToolIdentifier), Builder, ToolScope);
+}
+
 void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool,
 	UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState)
 {
@@ -1570,6 +1588,24 @@ void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolMana
 
 	// Disable element selection modes while tool is active
 	SetSuspendGeometrySelection(true);
+
+	LastActivatedToolName = InToolManager->GetActiveToolName(InSide);
+}
+
+bool USkeletalMeshModelingToolsEditorMode::MouseEnter(FEditorViewportClient* /*ViewportClient*/, FViewport* /*Viewport*/, int32 /*X*/, int32 /*Y*/)
+{
+	// Don't steal focus while a popup menu is open — moving the cursor between menu items can briefly
+	// cross into the viewport and would dismiss the menu otherwise.
+	if (FSlateApplication::Get().AnyMenusVisible())
+	{
+		return false;
+	}
+
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetInteractiveToolsContext()->ContextObjectStore->FindContext<UPersonaEditorModeManagerContext>())
+	{
+		PersonaModeManagerContext->SetFocusInViewport();
+	}
+	return false;
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool,
@@ -2280,6 +2316,85 @@ bool USkeletalMeshModelingToolsEditorMode::ShowFullMesh()
 	return CurrentEditingCache->ShowFullMesh();
 }
 
+void USkeletalMeshModelingToolsEditorMode::ShowQuickAccessMenu()
+{
+	if (!Toolkit.IsValid())
+	{
+		return;
+	}
 
+	const TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakThis(this);
+	UInteractiveToolManager* ToolManager = GetToolManager();
+	const bool bToolActive = ToolManager && ToolManager->HasActiveTool(EToolSide::Left);
+
+	auto Populate = [WeakThis, bToolActive](FMenuBuilder& MenuBuilder)
+	{
+		if (!WeakThis.IsValid())
+		{
+			return;
+		}
+
+		const FModelingToolsManagerCommands& Commands = FModelingToolsManagerCommands::Get();
+
+		MenuBuilder.BeginSection("SelectionMode", LOCTEXT("QuickAccessSelectionSection", "Selection"));
+		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_NoSelection);
+		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshVertices);
+		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshEdges);
+		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshTriangles);
+		MenuBuilder.EndSection();
+
+		if (!bToolActive && !WeakThis->LastActivatedToolName.IsEmpty())
+		{
+			if (const TSharedPtr<FUICommandInfo>* ToolCommand = WeakThis->ToolIdentifierToCommand.Find(WeakThis->LastActivatedToolName))
+			{
+				if (ToolCommand->IsValid())
+				{
+					MenuBuilder.BeginSection("LastTool", LOCTEXT("QuickAccessLastToolSection", "Recently Used"));
+					MenuBuilder.AddMenuEntry(
+						(*ToolCommand)->GetLabel(),
+						(*ToolCommand)->GetDescription(),
+						(*ToolCommand)->GetIcon(),
+						FUIAction(FExecuteAction::CreateLambda([WeakThis, ToolCommandRef = ToolCommand->ToSharedRef()]()
+						{
+							if (WeakThis.IsValid())
+							{
+								WeakThis->Toolkit->GetToolkitCommands()->ExecuteAction(ToolCommandRef);
+							}
+						}),
+						FCanExecuteAction::CreateLambda([WeakThis, ToolCommandRef = ToolCommand->ToSharedRef()]()
+						{
+							return WeakThis.IsValid() && WeakThis->Toolkit->GetToolkitCommands()->CanExecuteAction(ToolCommandRef);
+						})),
+						NAME_None,
+						EUserInterfaceActionType::Button);
+					MenuBuilder.EndSection();
+				}
+			}
+		}
+	};
+
+	TSharedRef<SSkeletalMeshModelingToolsQuickAccessMenu> Menu =
+		SNew(SSkeletalMeshModelingToolsQuickAccessMenu)
+			.CommandList(Toolkit->GetToolkitCommands())
+			.OnPopulateMenu_Lambda(Populate);
+
+	TSharedPtr<SWidget> ParentWidget = FSlateApplication::Get().GetUserFocusedWidget(0);
+	if (!ParentWidget.IsValid())
+	{
+		ParentWidget = FGlobalTabmanager::Get()->GetRootWindow();
+	}
+
+	if (!ParentWidget.IsValid())
+	{
+		return;
+	}
+
+	FSlateApplication::Get().PushMenu(
+		ParentWidget.ToSharedRef(),
+		FWidgetPath(),
+		Menu,
+		FSlateApplication::Get().GetCursorPos(),
+		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+}
 
 #undef LOCTEXT_NAMESPACE

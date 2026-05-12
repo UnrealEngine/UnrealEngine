@@ -195,6 +195,10 @@ namespace UE::SkeletalMeshModelingTools
 							Submenu->FindOrAddSection("Element Selection", LOCTEXT("ElementSelectionLabel", "Element Selection"));
 						if (const TSharedPtr<const FUICommandList>& CommandList = WeakCommandList.Pin())
 						{
+							MeshElementSelectionOptionsSection.AddEntry( FToolMenuEntry::InitMenuEntryWithCommandList(
+								FSkeletalMeshModelingToolsCommands::Get().ShowQuickAccessMenu, CommandList));
+							MeshElementSelectionOptionsSection.AddSeparator(NAME_None);
+							
 							auto CreateToolMenuEntry = [&CommandList, &MeshElementSelectionOptionsSection](const TSharedPtr<FUICommandInfo>& Command)
 							{
 								FToolMenuEntry MESMode = FToolMenuEntry::InitMenuEntryWithCommandList(Command, CommandList);
