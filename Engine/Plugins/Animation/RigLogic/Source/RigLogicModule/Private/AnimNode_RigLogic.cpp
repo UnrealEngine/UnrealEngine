@@ -117,11 +117,11 @@ void FAnimNode_RigLogic::CacheDriverJoints(const FBoneContainer& RequiredBones)
 		{
 			if ((Mapping.RotationX != INDEX_NONE) && (Mapping.RotationY != INDEX_NONE) && (Mapping.RotationZ != INDEX_NONE) && (Mapping.RotationW != INDEX_NONE))
 			{
-				DenseDriverJointsToControlAttributesMap.Add({CompactPoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW});
+				DenseDriverJointsToControlAttributesMap.Add({ CompactPoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW });
 			}
 			else
 			{
-				SparseDriverJointsToControlAttributesMap.Add({CompactPoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW});
+				SparseDriverJointsToControlAttributesMap.Add({ CompactPoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW });
 			}
 		}
 	}
@@ -190,7 +190,7 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 
 	TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext;
 	TSharedPtr<FDNAIndexMapping> SharedDNAIndexMapping;
-	
+
 	// We either have DNAAssetUserData on SKM and then use it to get DNA asset or we use legacy asset user data as a fallback option in else
 	if (UDNAAssetUserData* DNAAssetUserData = SkeletalMesh->GetAssetUserData<UDNAAssetUserData>())
 	{
@@ -202,13 +202,13 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 	}
 	else
 	{
-		if(UDNAAsset* DNAAsset = SkeletalMesh->GetAssetUserData<UDNAAsset>())
+		if (UDNAAsset* DNAAsset = SkeletalMesh->GetAssetUserData<UDNAAsset>())
 		{
 			SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
 			SharedDNAIndexMapping = DNAAsset->GetDNAIndexMapping(Skeleton, SkeletalMesh);
 		}
 	}
-	 
+
 	if (!SharedRigRuntimeContext.IsValid())
 	{
 		return;
@@ -332,8 +332,14 @@ void FAnimNode_RigLogic::Evaluate_AnyThread(FPoseContext& OutputContext)
 	RigLogic->CollectCalculationStats(RigInstance);
 	USkeletalMeshComponent* SkeletalMeshComponent = OutputContext.AnimInstanceProxy->GetSkelMeshComponent();
 	const int32 LODIndex = SkeletalMeshComponent->GetPredictedLODLevel();
-	const FSkeletalMeshLODRenderData& LODData = SkeletalMeshComponent->GetSkeletalMeshRenderData()->LODRenderData[LODIndex];
-	SET_DWORD_STAT(STAT_RigLogic_VertexCount, LODData.GetNumVertices());
+	if (const FSkeletalMeshRenderData* SkeletalMeshRenderData = SkeletalMeshComponent->GetSkeletalMeshRenderData())
+	{
+		if (SkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex))
+		{
+			const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIndex];
+			SET_DWORD_STAT(STAT_RigLogic_VertexCount, LODData.GetNumVertices());
+		}
+	}
 #endif  // STATS
 }
 
@@ -625,13 +631,13 @@ void FAnimNode_RigLogic::UpdateBlendShapeCurves(FPoseContext& OutputContext)
 	TArrayView<const float> BlendShapeValues = RigInstance->GetBlendShapeOutputs();
 	const FDNAIndexMapping::FCachedIndexedCurve& MorphTargetCurve = LocalDNAIndexMapping->MorphTargetCurvesPerLOD[LOD];
 	UE::Anim::FNamedValueArrayUtils::Union(OutputContext.Curve, MorphTargetCurve, [&BlendShapeValues](UE::Anim::FCurveElement& InOutResult, const UE::Anim::FCurveElementIndexed& InSource, UE::Anim::ENamedValueUnionFlags InFlags)
-	{
-		if (BlendShapeValues.IsValidIndex(InSource.Index))
 		{
-			InOutResult.Value = BlendShapeValues[InSource.Index];
-			InOutResult.Flags |= UE::Anim::ECurveElementFlags::MorphTarget;
-		}
-	});
+			if (BlendShapeValues.IsValidIndex(InSource.Index))
+			{
+				InOutResult.Value = BlendShapeValues[InSource.Index];
+				InOutResult.Flags |= UE::Anim::ECurveElementFlags::MorphTarget;
+			}
+		});
 }
 
 void FAnimNode_RigLogic::UpdateAnimMapCurves(FPoseContext& OutputContext)
@@ -648,11 +654,11 @@ void FAnimNode_RigLogic::UpdateAnimMapCurves(FPoseContext& OutputContext)
 	TArrayView<const float> AnimMapOutputs = RigInstance->GetAnimatedMapOutputs();
 	const FDNAIndexMapping::FCachedIndexedCurve& MaskMultiplierCurve = LocalDNAIndexMapping->MaskMultiplierCurvesPerLOD[LOD];
 	UE::Anim::FNamedValueArrayUtils::Union(OutputContext.Curve, MaskMultiplierCurve, [&AnimMapOutputs](UE::Anim::FCurveElement& InOutResult, const UE::Anim::FCurveElementIndexed& InSource, UE::Anim::ENamedValueUnionFlags InFlags)
-	{
-		if (AnimMapOutputs.IsValidIndex(InSource.Index))
 		{
-			InOutResult.Value = AnimMapOutputs[InSource.Index];
-			InOutResult.Flags |= UE::Anim::ECurveElementFlags::Material;
-		}
-	});
+			if (AnimMapOutputs.IsValidIndex(InSource.Index))
+			{
+				InOutResult.Value = AnimMapOutputs[InSource.Index];
+				InOutResult.Flags |= UE::Anim::ECurveElementFlags::Material;
+			}
+		});
 }

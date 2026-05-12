@@ -32,7 +32,7 @@ class FRigLogicLibTestPrinter
 	}
 };
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRigLogicLibTestSuite, "RigLogicLib", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRigLogicLibTestSuite, "RigLogic.RigLogicLib", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FRigLogicLibTestSuite::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
 {
