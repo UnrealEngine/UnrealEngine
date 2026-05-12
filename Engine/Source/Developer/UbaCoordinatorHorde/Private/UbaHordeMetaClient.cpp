@@ -133,8 +133,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 			if (ResponseCode == EHttpServerResponseCodes::ServiceUnavail ||
 				ResponseCode == EHttpServerResponseCodes::TooManyRequests)
 			{
-				// Service Unavailable
-				UE_LOGF(LogUbaHorde, Display, "Horde agent request returned with HTTP/%d: %ls", (int32)ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Verbose, "Horde agent request returned with HTTP/%d: %ls", (int32)ResponseCode, *ResponseStr);
 				return;
 			}
 
@@ -212,12 +211,11 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			const EHttpServerResponseCodes ResponseCode = (EHttpServerResponseCodes)HttpResponse->GetResponseCode();
 			const FString ResponseStr = HttpResponse->GetContentAsString();
 
-			if (ResponseCode == EHttpServerResponseCodes::NotFound || 
+			if (ResponseCode == EHttpServerResponseCodes::NotFound ||
 				ResponseCode == EHttpServerResponseCodes::ServiceUnavail ||
 				ResponseCode == EHttpServerResponseCodes::TooManyRequests)
 			{
-				// Service Unavailable
-				UE_LOGF(LogUbaHorde, Display, "Horde agent request returned with HTTP/%d: %ls", EnumToUnderlyingType(ResponseCode), *ResponseStr);
+				UE_LOGF(LogUbaHorde, Verbose, "Horde agent request returned with HTTP/%d: %ls", EnumToUnderlyingType(ResponseCode), *ResponseStr);
 				return;
 			}
 
@@ -412,7 +410,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> FU
 
 			if (ResponseCode == EHttpServerResponseCodes::ServiceUnavail || ResponseCode == EHttpServerResponseCodes::TooManyRequests)
 			{
-				UE_LOGF(LogUbaHorde, Display, "Horde cache server request returned with HTTP/%d: %ls", (int32)ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Verbose, "Horde cache server request returned with HTTP/%d: %ls", (int32)ResponseCode, *ResponseStr);
 				return;
 			}
 
