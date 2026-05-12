@@ -487,7 +487,11 @@ protected:
 			hr = XAudio2Create(&Context, 0, XAUDIO2_DEFAULT_PROCESSOR);
 			if (FAILED(hr))
 			{
-				UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 instance hr:%x", hr);
+				if (hr != LastInitFailureHr)
+				{
+					UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 instance hr:%x", hr);
+					LastInitFailureHr = hr;
+				}
 				Shutdown();
 				return false;
 			}
@@ -504,7 +508,11 @@ protected:
 			);
 			if (FAILED(hr))
 			{
-				UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 mastering voice hr:%x", hr);
+				if (hr != LastInitFailureHr)
+				{
+					UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 mastering voice hr:%x", hr);
+					LastInitFailureHr = hr;
+				}
 				Shutdown();
 				return false;
 			}
@@ -512,7 +520,11 @@ protected:
 			hr = Context->StartEngine();
 			if (FAILED(hr))
 			{
-				UE_LOGF(LogWinDualShock, Warning, "Could not start XAudio2 engine hr:%x", hr);
+				if (hr != LastInitFailureHr)
+				{
+					UE_LOGF(LogWinDualShock, Warning, "Could not start XAudio2 engine hr:%x", hr);
+					LastInitFailureHr = hr;
+				}
 				Shutdown();
 				return false;
 			}
@@ -532,7 +544,11 @@ protected:
 				&OutputVoiceCallback);
 			if (FAILED(hr))
 			{
-				UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 source voice hr:%x", hr);
+				if (hr != LastInitFailureHr)
+				{
+					UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 source voice hr:%x", hr);
+					LastInitFailureHr = hr;
+				}
 				Shutdown();
 				return false;
 			}
@@ -618,6 +634,9 @@ protected:
 		IXAudio2SourceVoice*	SourceVoice = nullptr;
 		bool					bStreamStarted = false;
 		FXAudio2VoiceCallback	OutputVoiceCallback;
+
+		// Last HRESULT logged from a failed Initialize() attempt. Used to dedupe warnings
+		HRESULT					LastInitFailureHr = S_OK;
 	};
 
 	std::atomic_bool		bAudioIsSetup{ false };
