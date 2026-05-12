@@ -335,6 +335,13 @@ private:
 	uint64 LastTitleBarClickTimestampNS;
 	TSharedPtr< FLinuxWindow > LastTitleBarClickWindow;
 
+	/**
+	 * Timestamp (ns) of the last SDL_EVENT_WINDOW_HIT_TEST. Used to coalesce
+	 * the duplicate HIT_TEST events that SDL3 X11 XInput2 emits for every
+	 * Button1 press
+	 */
+	uint64 LastHitTestTimestampNS;
+
 	/** Window that we think has been activated last. */
 	TSharedPtr< FLinuxWindow > CurrentlyActiveWindow;
 	TSharedPtr< FLinuxWindow > CurrentFocusWindow;
