@@ -32,6 +32,8 @@ namespace UE::Audio::Insights
 	struct FSignalFlowDashboardEntry;
 	class ISignalFlowNode;
 
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsEntryFilteredOutByText, const FSignalFlowDashboardEntry&);
+
 	class SSignalFlowScrollBox final : public SScrollBox
 	{
 	public:
@@ -70,6 +72,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(bool, AnimateWires)
 
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
+		SLATE_EVENT(FIsEntryFilteredOutByText, IsEntryFilteredOutByText)
 
 		SLATE_END_ARGS()
 
@@ -224,6 +227,7 @@ namespace UE::Audio::Insights
 		TAttribute<TWeakPtr<SSignalFlowScrollBox>> VerticalScrollBox;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
+		FIsEntryFilteredOutByText IsEntryFilteredOutByText;
 
 #if WITH_EDITOR
 		TSharedPtr<IMenu> GraphContextMenu;

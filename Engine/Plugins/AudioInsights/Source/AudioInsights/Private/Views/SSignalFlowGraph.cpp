@@ -36,6 +36,7 @@ namespace UE::Audio::Insights
 		DisplayAmpPeakInDb = InArgs._DisplayAmpPeakInDb;
 		AnimateWires = InArgs._AnimateWires;
 		OnNodeSelected = InArgs._OnNodeSelected;
+		IsEntryFilteredOutByText = InArgs._IsEntryFilteredOutByText;
 
 		Clipping = EWidgetClipping::ClipToBounds;
 
@@ -1094,6 +1095,17 @@ namespace UE::Audio::Insights
 			.ShowNodeDetails_Lambda([this]()
 			{
 				return ShowNodeDetails.Get();
+			})
+			.IsFilteredOutByText_Lambda([this, EntryKey]()
+			{
+				const TSharedPtr<SSignalFlowGraphNode>* NodeWidgetPtr = NodeWidgets.Find(EntryKey);
+				if (NodeWidgetPtr == nullptr || !NodeWidgetPtr->IsValid())
+				{
+					return false;
+				}
+
+				const TSharedPtr<FSignalFlowDashboardEntry> NodeEntry = (*NodeWidgetPtr)->GetEntry();
+				return NodeEntry.IsValid() && IsEntryFilteredOutByText.IsBound() && IsEntryFilteredOutByText.Execute(*NodeEntry);
 			})
 			.DisplayAmpPeakInDb_Lambda([this]()
 			{

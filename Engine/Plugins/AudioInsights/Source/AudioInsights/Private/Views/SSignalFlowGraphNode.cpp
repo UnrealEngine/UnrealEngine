@@ -36,6 +36,7 @@ namespace UE::Audio::Insights
 		ZoomScaleFactor = InArgs._ZoomScaleFactor;
 		IsSelected = InArgs._IsSelected;
 		ShowNodeDetails = InArgs._ShowNodeDetails;
+		IsFilteredOutByText = InArgs._IsFilteredOutByText;
 		DisplayAmpPeakInDb = InArgs._DisplayAmpPeakInDb;
 		GraphOrientation = InArgs._GraphOrientation;
 		OnNodeSelected = InArgs._OnNodeSelected;
@@ -75,6 +76,10 @@ namespace UE::Audio::Insights
 			.BorderImage(&GetNodeRoundedBoxBrush())
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
+			.ColorAndOpacity_Lambda([this]()
+			{
+				return IsFilteredOutByText.Get(false) ? FLinearColor(NodeFilteredOutByTextDimming, NodeFilteredOutByTextDimming, NodeFilteredOutByTextDimming, 1.0f) : FLinearColor::White;
+			})
 			.BorderBackgroundColor_Lambda([this]()
 			{
 				return IsSelected.IsBound() && IsSelected.Get() ? FStyleColors::AccentOrange.GetSpecifiedColor() : FLinearColor::Transparent;

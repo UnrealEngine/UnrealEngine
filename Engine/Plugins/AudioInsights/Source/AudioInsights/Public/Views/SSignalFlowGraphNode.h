@@ -41,6 +41,7 @@ namespace UE::Audio::Insights
 			_ZoomScaleFactor(1.0f),
 			_IsSelected(false),
 			_ShowNodeDetails(false),
+			_IsFilteredOutByText(false),
 			_DisplayAmpPeakInDb(true),
 #if WITH_EDITOR
 			_GraphIsDraggingToMove(false),
@@ -58,6 +59,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(float, ZoomScaleFactor)
 		SLATE_ATTRIBUTE(bool, IsSelected)
 		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
+		SLATE_ATTRIBUTE(bool, IsFilteredOutByText)
 		SLATE_ATTRIBUTE(bool, DisplayAmpPeakInDb)
 
 #if WITH_EDITOR
@@ -145,6 +147,7 @@ namespace UE::Audio::Insights
 		TAttribute<float> ZoomScaleFactor;
 		TAttribute<bool> IsSelected;
 		TAttribute<bool> ShowNodeDetails;
+		TAttribute<bool> IsFilteredOutByText;
 		TAttribute<bool> DisplayAmpPeakInDb;
 		TAttribute<EOrientation> GraphOrientation;
 
