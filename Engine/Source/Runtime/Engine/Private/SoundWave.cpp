@@ -5071,11 +5071,11 @@ void USoundWave::OverwriteSoundWaveDataWithTransformationData(const TArrayView<T
 		return;
 	}
 
-	Audio::SoundFileUtils::CreateCueAndSampleChunks(InWaveFileData, WaveFileData, WaveCues, WaveSampleLoops);
-
-	// Update the RawData with the new payload
-	FSharedBuffer Buffer = FSharedBuffer::Clone(WaveFileData.GetData(), WaveFileData.Num());
-	RawData.UpdatePayload(Buffer);
+	if (Audio::SoundFileUtils::CreateCueAndSampleChunks(InWaveFileData, WaveFileData, WaveCues, WaveSampleLoops))
+	{
+		FSharedBuffer Buffer = FSharedBuffer::Clone(WaveFileData.GetData(), WaveFileData.Num());
+		RawData.UpdatePayload(Buffer);
+	}
 }
 
 FWaveformTransformationInfo USoundWave::GetWaveformTransformationInfo() const

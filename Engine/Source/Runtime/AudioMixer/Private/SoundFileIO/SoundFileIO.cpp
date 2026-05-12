@@ -456,7 +456,11 @@ namespace Audio::SoundFileUtils
 			// FieldName: sample period 
 			// FieldSize: 4 bytes
 			// FieldValue: The period of one sample in nanoseconds. For example, at the sampling rate 44.1 KHz the size of one sample is (1 / 44100) * 1,000,000,000 = 22675 nanoseconds = 0x00005893	
-			check(NewSoundFileDescription.SampleRate > 0);
+			if (NewSoundFileDescription.SampleRate <= 0)
+			{
+				UE_LOGF(LogAudioMixer, Error, "Invalid sample rate (%d) in audio data; cannot write smpl chunk", NewSoundFileDescription.SampleRate);
+				return false;
+			}
 			const int32 SamplePeriod = 1000000000 / NewSoundFileDescription.SampleRate;
 			WriteUInt32ToByteArray(SampleChunkData, ChunkDataByteIndex, SamplePeriod);
 
