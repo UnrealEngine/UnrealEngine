@@ -33,9 +33,22 @@ void UPVGrowerSettings::PostInitProperties()
 
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
-		GrowerParams.FoliageMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(
-			TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/SM_SM_LeafScaled.SM_SM_LeafScaled")));
-		GrowerParams.FoliageMesh.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([](const FSoftObjectPath& Path, UObject* Object){}));
+		GrowerParams.FoliageMesh = LoadObject<UStaticMesh>(nullptr,
+			TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/SM_SM_LeafScaled.SM_SM_LeafScaled"));
+		if (GrowerParams.FoliageMesh)
+		{
+			FPVLightDetection::BuildLeafMeshGeometry(GrowerParams.FoliageMesh, GrowerParams.CachedLeafMeshGeometry);
+		}
+	}
+}
+
+void UPVGrowerSettings::PostLoad()
+{
+	Super::PostLoad();
+
+	if (GrowerParams.FoliageMesh)
+	{
+		FPVLightDetection::BuildLeafMeshGeometry(GrowerParams.FoliageMesh, GrowerParams.CachedLeafMeshGeometry);
 	}
 }
 
@@ -80,9 +93,9 @@ void UPVGrowerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, FoliageMesh))
 	{
 		GrowerParams.CachedLeafMeshGeometry.Reset();
-		if (UStaticMesh* Mesh = GrowerParams.FoliageMesh.LoadSynchronous())
+		if (GrowerParams.FoliageMesh)
 		{
-			FPVLightDetection::BuildLeafMeshGeometry(Mesh, GrowerParams.CachedLeafMeshGeometry);
+			FPVLightDetection::BuildLeafMeshGeometry(GrowerParams.FoliageMesh, GrowerParams.CachedLeafMeshGeometry);
 		}
 	}
 

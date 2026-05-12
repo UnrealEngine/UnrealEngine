@@ -643,11 +643,11 @@ public:
 	 *  Geometry is pre-calculated when this is set; only per-leaf instance
 	 *  transforms are computed at runtime. */
 	UPROPERTY(EditAnywhere, Category = "Foliage", meta=(PCG_NotOverridable))
-	TSoftObjectPtr<UStaticMesh> FoliageMesh;
+	TObjectPtr<UStaticMesh> FoliageMesh;
 
 	/** Pre-calculated vertex/index data for LeafMesh.
 	 *  Populated by PostEditChangeProperty or lazily on first growth cycle. */
-	mutable FPVLeafMeshGeometry CachedLeafMeshGeometry;
+	FPVLeafMeshGeometry CachedLeafMeshGeometry;
 
 	void GetPhyllotaxy(FPVGrowerPhyllotaxyParams& OutPhyllotaxy, int Generation) const;
 

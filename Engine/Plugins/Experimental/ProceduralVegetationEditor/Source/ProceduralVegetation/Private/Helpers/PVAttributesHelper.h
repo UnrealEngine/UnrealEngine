@@ -742,4 +742,7 @@ namespace PV::AttributesHelper
 	};
 
 	bool RecomputeAllGrowthDataAttributes(const FRecomputeGrowthDataAttributes& InAttributes);
+
+	/** Returns the highest BudAge value across all points, or -1 if the view is invalid or empty. */
+	int32 GetMaxBudAge(PV::FBudDevelopmentAttributeConstView BudDevelopment);
 }
