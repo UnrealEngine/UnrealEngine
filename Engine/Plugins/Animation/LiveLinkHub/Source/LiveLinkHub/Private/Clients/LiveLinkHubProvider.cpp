@@ -1031,7 +1031,10 @@ void FLiveLinkHubProvider::ConnectTo(FLiveLinkHubClientId Client)
 	}
 	else
 	{
-		SendMessage(MakeLiveLinkHubDiscoveryMessage(), Entry.ControlEndpoint, EMessageFlags::None, GetAnnotations());
+		// Tag this discovery message as user-driven so the receiver bypasses its AutoConnect filter (which would otherwise refuse the connection when AutoConnect is Disabled).
+		TMap<FName, FString> ExplicitAnnotations = GetAnnotations();
+		ExplicitAnnotations.Add(FLiveLinkHubMessageAnnotation::ExplicitConnectAnnotation, TEXT("true"));
+		SendMessage(MakeLiveLinkHubDiscoveryMessage(), Entry.ControlEndpoint, EMessageFlags::Reliable, MoveTemp(ExplicitAnnotations));
 	}
 }
 

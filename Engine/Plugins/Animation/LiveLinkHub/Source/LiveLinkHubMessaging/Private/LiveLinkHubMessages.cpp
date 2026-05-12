@@ -20,6 +20,7 @@ const FName UE::LiveLinkHub::Private::LiveLinkHubProviderType = TEXT("LiveLinkHu
 FName FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation = TEXT("ProviderType");
 FName FLiveLinkHubMessageAnnotation::AutoConnectModeAnnotation = TEXT("AutoConnect");
 FName FLiveLinkHubMessageAnnotation::IdAnnotation = TEXT("Id");
+FName FLiveLinkHubMessageAnnotation::ExplicitConnectAnnotation = TEXT("ExplicitConnect");
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkHubMessages, Log, All);
