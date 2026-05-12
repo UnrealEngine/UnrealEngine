@@ -77,7 +77,7 @@ struct FPrepareCompiledSectionsParams
 	bool bUseStaticMobility = true;
 };
 
-UCLASS(MinimalAPI, ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
+UCLASS(MinimalAPI, ClassGroup=(MeshPartition))
 class UMeshPartitionEditorComponent : public UMeshPartitionComponent
 {
 	GENERATED_BODY()
