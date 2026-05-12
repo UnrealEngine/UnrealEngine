@@ -31,6 +31,8 @@
 #include "DynamicMesh/MeshNormals.h"
 #include "Sculpting/MeshSmoothingBrushOps.h"
 #include "ToolSetupUtil.h"
+#include "Parameterization/MeshPlanarSymmetry.h"
+#include "InteractiveToolActionSet.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MorphTargetVertexSculptTool)
 
@@ -332,33 +334,7 @@ void UMorphTargetVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 	Super::OnBeginStroke(WorldRay);
 }
 
-class FMeshMorphTargetChange : public FMeshChange
-{
-public:
-	FName MorphTargetName;
-	TArray<int32> Vertices;
-	TArray<FVector> OldDeltas;
-	TArray<FVector> NewDeltas;
-
-	FMeshMorphTargetChange() = default;
-	
-	/** Describes this change (for debugging) */
-	virtual FString ToString() const override
-	{
-		return TEXT("Edited Morph Target");
-	}
-
-	virtual void ApplyChangeToMesh(UE::Geometry::FDynamicMesh3* Mesh, bool bRevert) const override
-	{
-		UE::Geometry::FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = Mesh->Attributes()->GetMorphTargetAttribute(MorphTargetName);
-
-		ParallelFor(Vertices.Num(), [&](int32 Index)
-			{
-				const TArray<FVector>& Deltas = bRevert ? OldDeltas : NewDeltas;
-				MorphTargetAttribute->SetValue(Vertices[Index], Deltas[Index]); 		
-			});
-	};
-};
+using FMeshMorphTargetChange = SkeletalMeshToolsHelper::FMeshMorphTargetChange;
 
 
 
@@ -478,6 +454,90 @@ void UMorphTargetVertexSculptTool::OnEndStroke()
 
 	delete ActiveVertexChange;
 	ActiveVertexChange = nullptr;
+}
+
+bool UMorphTargetVertexSculptTool::CanMirrorEditingMorphTarget() const
+{
+	if (InStroke())
+	{
+		return false;
+	}
+	if (!EditorContext.IsValid())
+	{
+		return false;
+	}
+	if (ToolMorphTargetName == NAME_None)
+	{
+		return false;
+	}
+	return EditorContext->GetBaseMeshSymmetry() != nullptr;
+}
+
+void UMorphTargetVertexSculptTool::MirrorEditingMorphTarget()
+{
+	if (!CanMirrorEditingMorphTarget())
+	{
+		return;
+	}
+
+	WaitForPendingStampUpdateConst();
+	WaitForPendingUndoRedoUpdate();
+
+	// Local name avoids hiding UMeshVertexSculptTool::Symmetry (the brush-symmetry pimpl member).
+	const UE::Geometry::FMeshPlanarSymmetry* BaseSymmetry = EditorContext->GetBaseMeshSymmetry();
+	if (!BaseSymmetry)
+	{
+		return;
+	}
+
+	FMeshMorphTargetChange* MorphChange = new FMeshMorphTargetChange();
+	ToolDynamicMesh->EditMesh([&](FDynamicMesh3& Mesh)
+	{
+		SkeletalMeshToolsHelper::MirrorMorphTargetOnMesh(Mesh, ToolMorphTargetName, *BaseSymmetry, MorphChange);
+	});
+
+	if (MorphChange->Vertices.IsEmpty())
+	{
+		// Nothing to mirror (e.g. all deltas are zero). Skip emitting an empty change.
+		delete MorphChange;
+		return;
+	}
+
+	TUniquePtr<TWrappedToolCommandChange<FMeshMorphTargetChange>> NewChange =
+		MakeUnique<TWrappedToolCommandChange<FMeshMorphTargetChange>>();
+	NewChange->WrappedChange.Reset(MorphChange);
+	NewChange->BeforeModify = [this](bool /*bRevert*/)
+	{
+		WaitForPendingUndoRedoUpdate();
+	};
+	NewChange->AfterModify = [this](bool /*bRevert*/)
+	{
+		bFastDeformSculptMesh = true;
+		bFullRefreshSculptMesh = true;
+	};
+
+	GetToolManager()->BeginUndoTransaction(LOCTEXT("MirrorMorphTargetTransaction", "Mirror Morph Target"));
+	GetToolManager()->EmitObjectChange(ToolDynamicMesh, MoveTemp(NewChange),
+		LOCTEXT("MirrorMorphTargetChange", "Mirror Morph Target"));
+	GetToolManager()->EndUndoTransaction();
+
+	// EmitObjectChange does not invoke AfterModify on the initial action — only on undo / redo
+	// replay. Set the refresh flags directly so the sculpt preview re-poses on the next tick.
+	bFastDeformSculptMesh = true;
+	bFullRefreshSculptMesh = true;
+}
+
+void UMorphTargetVertexSculptTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
+{
+	Super::RegisterActions(ActionSet);
+
+	ActionSet.RegisterAction(this, static_cast<int32>(EStandardToolActions::BaseClientDefinedActionID) + 600,
+		TEXT("MirrorMorphTarget"),
+		LOCTEXT("MirrorMorphTargetAction", "Mirror Editing Morph Target"),
+		LOCTEXT("MirrorMorphTargetActionTooltip",
+			"Mirror the morph target currently selected for editing across the base mesh symmetry plane"),
+		EModifierKey::None, EKeys::M,
+		[this]() { MirrorEditingMorphTarget(); });
 }
 
 void UMorphTargetVertexSculptTool::SetupCommonProperties(const TFunction<void(UMorphTargetEditingToolProperties*)>& InSetupFunction)

@@ -3,11 +3,16 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Changes/MeshChange.h"
 #include "DynamicSubmesh3.h"
 
 #define UE_API MESHMODELINGTOOLSEDITORONLY_API
 
-namespace UE::Geometry { class FDynamicMesh3; }
+namespace UE::Geometry
+{
+	class FDynamicMesh3;
+	class FMeshPlanarSymmetry;
+}
 
 namespace SkeletalMeshToolsHelper
 {
@@ -45,6 +50,35 @@ namespace SkeletalMeshToolsHelper
 		const TArray<FTransform>& ComponentSpaceTransformsRefPose,
 		const TArray<FTransform>& ComponentSpaceTransforms
 		);
+
+	// Records before/after morph-target vertex deltas for undo/redo. Shared between the brush-stroke
+	// commit path in the morph sculpt tool and the in-tool mirror action.
+	class FMeshMorphTargetChange : public FMeshChange
+	{
+	public:
+		FName MorphTargetName;
+		TArray<int32> Vertices;
+		TArray<FVector> OldDeltas;
+		TArray<FVector> NewDeltas;
+
+		FMeshMorphTargetChange() = default;
+
+		UE_API virtual FString ToString() const override;
+		UE_API virtual void ApplyChangeToMesh(UE::Geometry::FDynamicMesh3* Mesh, bool bRevert) const override;
+	};
+
+	// Mirror MorphTargetName's deltas on Mesh across Symmetry's plane in place. Positive side is the
+	// source; negative side receives the reflected delta. On-plane vertices have their delta snapped
+	// to the plane.
+	//
+	// Pass OutDeltaChange to capture the per-vertex before/after for an undo record. Pass nullptr
+	// when the caller has its own change tracking (e.g. USkeletalMeshBackedDynamicMeshComponent's
+	// FChangeScope + MorphTargetChangeTracker).
+	UE_API void MirrorMorphTargetOnMesh(
+		UE::Geometry::FDynamicMesh3& Mesh,
+		FName MorphTargetName,
+		const UE::Geometry::FMeshPlanarSymmetry& Symmetry,
+		FMeshMorphTargetChange* OutDeltaChange = nullptr);
 
 	struct FPoseChangeDetector
 	{

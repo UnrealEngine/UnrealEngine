@@ -1564,10 +1564,15 @@ bool USkeletalMeshModelingToolsEditorMode::ComputeBoundingBoxForViewportFocus(AA
 
 void USkeletalMeshModelingToolsEditorMode::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
 {
-	FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(Tool, Toolkit->GetToolkitCommands(), false);
+	// Tool action chord bindings go to a per-active-tool list (not the toolkit list) so chord
+	// dispatch on InputKey can route through them without being short-circuited by a disabled
+	// mode command sharing the chord. See InputKey override.
+	ActiveToolCommandList = MakeShared<FUICommandList>();
+
+	FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(Tool, ActiveToolCommandList, false);
 	if (TryGetExtensionToolCommandGetter(Manager, Tool, ExtensionToolCommandsGetter) && ensure(ExtensionToolCommandsGetter))
 	{
-		ExtensionToolCommandsGetter().BindCommandsForCurrentTool(Toolkit->GetToolkitCommands(), Tool);
+		ExtensionToolCommandsGetter().BindCommandsForCurrentTool(ActiveToolCommandList, Tool);
 	}
 }
 
@@ -1663,12 +1668,16 @@ void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToo
 			
 	ensureMsgf(!GetSelectionManager()->HasSavedSelection(), TEXT("Selection manager's saved selection should be cleared on tool end."));	
 	
-	FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(Tool, Toolkit->GetToolkitCommands(), true);
-	if (ExtensionToolCommandsGetter)
+	if (ActiveToolCommandList.IsValid())
 	{
-		ExtensionToolCommandsGetter().UnbindActiveCommands(Toolkit->GetToolkitCommands());
-		ExtensionToolCommandsGetter = nullptr;
+		FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(Tool, ActiveToolCommandList, true);
+		if (ExtensionToolCommandsGetter)
+		{
+			ExtensionToolCommandsGetter().UnbindActiveCommands(ActiveToolCommandList);
+		}
 	}
+	ExtensionToolCommandsGetter = nullptr;
+	ActiveToolCommandList.Reset();
 	
 	ToggleBoneManipulation(true);
 
@@ -1685,6 +1694,23 @@ void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToo
 			ApplyChanges();
 		}
 	}
+}
+
+bool USkeletalMeshModelingToolsEditorMode::InputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event)
+{
+	// Tool action chord bindings live on ActiveToolCommandList (see OnToolStarted). Dispatching that
+	// list first lets Slate's chord match decide whether the chord belongs to the active tool, without
+	// risking the FUICommandList::ConditionalProcessCommandBindings short-circuit that would otherwise
+	// fire when a disabled mode-level command shares the chord. Releases never fire commands.
+	if (Event != IE_Released && ActiveToolCommandList.IsValid())
+	{
+		const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+		if (ActiveToolCommandList->ProcessCommandBindings(Key, ModifierKeys, Event == IE_Repeat))
+		{
+			return true;
+		}
+	}
+	return Super::InputKey(ViewportClient, Viewport, Key, Event);
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolContextRender(IToolsContextRenderAPI* ToolsContextRenderAPI)

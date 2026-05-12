@@ -812,6 +812,11 @@ void USkeletalMeshEditingCache::GenerateFlippedMorphTargets(const TArray<TPair<F
 	EditingMeshComponent->GenerateFlippedMorphTargets(InPairs);
 }
 
+const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditingCache::GetBaseMeshSymmetry()
+{
+	return EditingMeshComponent ? EditingMeshComponent->GetBaseMeshSymmetry() : nullptr;
+}
+
 void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName)
 {
 	using namespace SkeletalMeshToolsHelper;

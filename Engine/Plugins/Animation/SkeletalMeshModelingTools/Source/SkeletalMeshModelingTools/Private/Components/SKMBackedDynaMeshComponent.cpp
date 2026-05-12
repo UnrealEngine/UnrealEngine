@@ -676,52 +676,8 @@ void USkeletalMeshBackedDynamicMeshComponent::MirrorMorphTargetsDirect(FDynamicM
 
 	for (const FName& Name : MorphsToEdit)
 	{
-		FDynamicMeshMorphTargetAttribute* SourceMorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(Name);
-
-		ParallelFor(Mesh.MaxVertexID(), [&](int32 VertID)
-		{
-			if (!Mesh.IsVertex(VertID))
-			{
-				return;
-			}
-
-			FVector Position = Mesh.GetVertex(VertID);
-
-			FVector Delta;
-			SourceMorphTargetAttribute->GetValue(VertID, Delta);
-
-			constexpr bool bForceSameSizeWithGaps = true;
-			TArray<int32> MirroredVertID;
-			ReadOnlySymmetry->GetMirrorVertexROI({VertID}, MirroredVertID, bForceSameSizeWithGaps);
-
-			// Making sure on-plane verts are dealt with first
-			// (it could also be that the vert is not on-plane and does not have a match, which will simply be ignored)
-			if (MirroredVertID[0] == INDEX_NONE)
-			{
-
-				TArray<FVector> ConstrainedPosition;
-				ConstrainedPosition.Add(Position+Delta);
-				ReadOnlySymmetry->ApplySymmetryPlaneConstraints({VertID}, ConstrainedPosition);
-
-				Delta = ConstrainedPosition[0] - Position;
-				SourceMorphTargetAttribute->SetValue(VertID, Delta);
-			}
-			else
-			{
-				// Process positive side only
-				if (Position.X < 0)
-				{
-					return;
-				}
-
-				FVector MirroredDelta = ReadOnlySymmetry->GetMirroredAxis(Delta);
-
-				if (MirroredVertID[0] != INDEX_NONE)
-				{
-					SourceMorphTargetAttribute->SetValue(MirroredVertID[0], MirroredDelta);
-				}
-			}
-		});
+		// nullptr OutDeltaChange: this path's change tracking is the surrounding FChangeScope + MorphTargetChangeTracker.
+		SkeletalMeshToolsHelper::MirrorMorphTargetOnMesh(Mesh, Name, *ReadOnlySymmetry);
 	}
 
 	for (const FName& Name : MorphsToEdit)
@@ -1325,6 +1281,12 @@ void USkeletalMeshBackedDynamicMeshComponent::UpdateSymmetryIfNeeded()
 		ReadOnlySymmetry = MakePimpl<FMeshPlanarSymmetry>();
 		ReadOnlySymmetry->Initialize(const_cast<FDynamicMesh3*>(&Mesh), Bounds, SymmetryFrame, bForceComputeVertexPairs);
 	});
+}
+
+const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshBackedDynamicMeshComponent::GetBaseMeshSymmetry()
+{
+	UpdateSymmetryIfNeeded();
+	return ReadOnlySymmetry.Get();
 }
 
 #undef LOCTEXT_NAMESPACE
