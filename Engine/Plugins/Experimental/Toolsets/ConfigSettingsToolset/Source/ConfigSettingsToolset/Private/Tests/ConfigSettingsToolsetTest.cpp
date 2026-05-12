@@ -6,15 +6,18 @@
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlState.h"
+#include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "SourceControlHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #include "ConfigSettingsToolset.h"
+#include "Tests/ConfigSettingsToolsetTestObjects.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 namespace
@@ -238,66 +241,139 @@ void FConfigSettingsToolsetSpec::Define()
 
 	Describe(TEXT("SetSectionProperties"), [this]()
 	{
-		It(TEXT("round-trips a property on 'Project'/'Project'/'General'"), [this]()
+		It(TEXT("raises read-only error for 'Project'/'Project'/'General' when default config file is not writable"), [this]()
 		{
-			// The General section backs onto a DefaultConfig file. When SC is active we
-			// must check the file out before SetSectionProperties will allow the write,
-			// then revert afterwards to leave the workspace clean.
-			FString ConfigPathToRevert;
-
+			// This test verifies the error path when the backing DefaultConfig .ini is
+			// physically read-only and source control is not active (e.g. Horde build agents).
+			// It skips when the file is writable or SC is active, since those paths are
+			// covered by the separate writable-section round-trip test.
 			ISettingsModule* SM = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
 			TSharedPtr<ISettingsContainer> Container = SM ? SM->GetContainer(FName(*TestContainer)) : nullptr;
 			TSharedPtr<ISettingsCategory> Category = Container.IsValid() ? Container->GetCategory(FName(*TestCategory)) : nullptr;
 			TSharedPtr<ISettingsSection> Section = Category.IsValid() ? Category->GetSection(FName(*TestSection)) : nullptr;
 			UObject* SettingsObject = Section.IsValid() ? Section->GetSettingsObject().Get() : nullptr;
 
-			if (SettingsObject && SettingsObject->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig))
+			if (!SettingsObject || !SettingsObject->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig))
 			{
-				const FString ConfigPath = FPaths::ConvertRelativePathToFull(SettingsObject->GetDefaultConfigFilename());
-				ISourceControlModule& SCModule = ISourceControlModule::Get();
-				if (SCModule.IsEnabled())
-				{
-					FSourceControlStatePtr State = SCModule.GetProvider().GetState(ConfigPath, EStateCacheUsage::ForceUpdate);
-					if (State.IsValid() && State->IsSourceControlled())
-					{
-						if (State->IsCheckedOut() || State->IsAdded())
-						{
-							AddWarning(TEXT("Default config file is already checked out; skipping round-trip test."));
-							ExceptionHandler.Reset();
-							return;
-						}
-						if (!USourceControlHelpers::CheckOutFile(ConfigPath))
-						{
-							AddWarning(TEXT("Could not check out default config file; skipping round-trip test."));
-							ExceptionHandler.Reset();
-							return;
-						}
-						ConfigPathToRevert = ConfigPath;
-					}
-				}
+				AddInfo(TEXT("Expected DefaultConfig settings object not found; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString ConfigPath = FPaths::ConvertRelativePathToFull(SettingsObject->GetDefaultConfigFilename());
+
+			if (ISourceControlModule::Get().IsEnabled() || !IFileManager::Get().IsReadOnly(*ConfigPath))
+			{
+				AddInfo(TEXT("Default config file is writable or source control is active; read-only error case not exercisable here."));
+				ExceptionHandler.Reset();
+				return;
 			}
 
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				const FString Original = UConfigSettingsToolset::GetSectionPropertyValues(
+				UConfigSettingsToolset::SetSectionProperties(
 					TestContainer, TestCategory, TestSection,
-					{TEXT("bShouldWindowPreserveAspectRatio")});
+					TEXT("{\"bShouldWindowPreserveAspectRatio\": true}"));
+			});
+			ExpectExceptionContains(TEXT("read-only default config file"));
+		});
+
+		It(TEXT("raises check-out error for 'Project'/'Project'/'General' when source control is active and file is not checked out"), [this]()
+		{
+			// Verifies the SC-specific error path: SC active but DefaultConfig .ini not checked out.
+			// Skips when SC is inactive (covered by the read-only test) or file is already checked out.
+			ISettingsModule* SM = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			TSharedPtr<ISettingsContainer> Container = SM ? SM->GetContainer(FName(*TestContainer)) : nullptr;
+			TSharedPtr<ISettingsCategory> Category = Container.IsValid() ? Container->GetCategory(FName(*TestCategory)) : nullptr;
+			TSharedPtr<ISettingsSection> Section = Category.IsValid() ? Category->GetSection(FName(*TestSection)) : nullptr;
+			UObject* SettingsObject = Section.IsValid() ? Section->GetSettingsObject().Get() : nullptr;
+
+			if (!SettingsObject || !SettingsObject->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig))
+			{
+				AddInfo(TEXT("Expected DefaultConfig settings object not found; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			ISourceControlModule& SCModule = ISourceControlModule::Get();
+			if (!SCModule.IsEnabled())
+			{
+				AddInfo(TEXT("Source control is not active; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString ConfigPath = FPaths::ConvertRelativePathToFull(SettingsObject->GetDefaultConfigFilename());
+			FSourceControlStatePtr State = SCModule.GetProvider().GetState(ConfigPath, EStateCacheUsage::ForceUpdate);
+			if (!State.IsValid() || !State->IsSourceControlled())
+			{
+				AddInfo(TEXT("Default config file is not source controlled; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			if (State->IsCheckedOut() || State->IsAdded())
+			{
+				AddInfo(TEXT("Default config file is already checked out; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UConfigSettingsToolset::SetSectionProperties(
+					TestContainer, TestCategory, TestSection,
+					TEXT("{\"bShouldWindowPreserveAspectRatio\": true}"));
+			});
+			ExpectExceptionContains(TEXT("not checked out in source control"));
+		});
+
+		It(TEXT("round-trips a property on a registered writable section"), [this]()
+		{
+			// Uses a custom non-DefaultConfig settings object so the write path always
+			// succeeds regardless of source control state or file permissions.
+			ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			if (!SettingsModule)
+			{
+				AddInfo(TEXT("Settings module not available; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString WritableContainer = TEXT("ConfigSettingsToolsetTest");
+			const FString WritableCategory  = TEXT("Test");
+			const FString WritableSection   = TEXT("Properties");
+
+			UConfigSettingsToolsetTestSettings* TestObj = NewObject<UConfigSettingsToolsetTestSettings>();
+			TestObj->AddToRoot();
+
+			SettingsModule->RegisterSettings(
+				FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection),
+				INVTEXT("Test Section"), INVTEXT("Automation test settings"),
+				TestObj);
+
+			ON_SCOPE_EXIT
+			{
+				SettingsModule->UnregisterSettings(
+					FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection));
+				TestObj->RemoveFromRoot();
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this, &WritableContainer, &WritableCategory, &WritableSection]()
+			{
+				const FString Original = UConfigSettingsToolset::GetSectionPropertyValues(
+					WritableContainer, WritableCategory, WritableSection,
+					{TEXT("bTestBoolProperty")});
 
 				const bool bSet = UConfigSettingsToolset::SetSectionProperties(
-					TestContainer, TestCategory, TestSection, Original);
+					WritableContainer, WritableCategory, WritableSection, Original);
 				TestTrue(TEXT("Set succeeded"), bSet);
 
 				const FString After = UConfigSettingsToolset::GetSectionPropertyValues(
-					TestContainer, TestCategory, TestSection,
-					{TEXT("bShouldWindowPreserveAspectRatio")});
+					WritableContainer, WritableCategory, WritableSection,
+					{TEXT("bTestBoolProperty")});
 				TestEqual(TEXT("Value unchanged after round-trip"), After, Original);
 			});
-
-			if (!ConfigPathToRevert.IsEmpty())
-			{
-				USourceControlHelpers::RevertFile(ConfigPathToRevert);
-			}
-
 			ExpectNoException();
 		});
 
@@ -353,7 +429,7 @@ void FConfigSettingsToolsetSpec::Define()
 			if (!FindSectionWhere([](const ISettingsSection& S){ return !S.CanSave(); },
 				Container, Category, Section))
 			{
-				AddWarning(TEXT("No section with CanSave=false found; skipping assertion."));
+				AddInfo(TEXT("No section with CanSave=false found; skipping assertion."));
 				ExceptionHandler.Reset();
 				return;
 			}
@@ -388,7 +464,7 @@ void FConfigSettingsToolsetSpec::Define()
 			},
 				Container, Category, Section))
 			{
-				AddWarning(TEXT("No section with CanResetDefaults=true found; skipping assertion."));
+				AddInfo(TEXT("No section with CanResetDefaults=true found; skipping assertion."));
 				ExceptionHandler.Reset();
 				return;
 			}
@@ -406,7 +482,7 @@ void FConfigSettingsToolsetSpec::Define()
 			if (!FindSectionWhere([](const ISettingsSection& S){ return !S.CanResetDefaults(); },
 				Container, Category, Section))
 			{
-				AddWarning(TEXT("No section with CanResetDefaults=false found; skipping assertion."));
+				AddInfo(TEXT("No section with CanResetDefaults=false found; skipping assertion."));
 				ExceptionHandler.Reset();
 				return;
 			}
