@@ -215,8 +215,10 @@ TArray<AActor*> FAvaSceneTree::GetChildActors(const AActor* InParentActor) const
 			const FAvaSceneItem* const ActorSceneItem = GetItemAtIndex(ChildIndex);
 			if (ActorSceneItem)
 			{
-				AActor* const ChildActor = ActorSceneItem->Resolve<AActor>(ActorWorld);
-				OutActors.Add(ChildActor);
+				if (AActor* const ChildActor = ActorSceneItem->Resolve<AActor>(ActorWorld))
+				{
+					OutActors.Add(ChildActor);
+				}
 			}
 		}
 	}
