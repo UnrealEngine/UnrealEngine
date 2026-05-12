@@ -338,6 +338,12 @@ public:
 	/** Toggles visibility of acive control rig shapes inside the selected module in the viewport */
 	UE_API void ToggleModuleManipulators();
 
+	/** Opens the Control Rig Pose Library panel */
+	UE_API void OpenPoseLibraryTab();
+
+	/** Closes the Control Rig Pose Library panel */
+	UE_API void ClosePoseLibraryTab();
+
 	/** Clear Selection*/
 	UE_API void ClearSelection();
 
