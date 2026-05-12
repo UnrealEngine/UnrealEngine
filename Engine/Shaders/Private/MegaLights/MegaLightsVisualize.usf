@@ -119,26 +119,34 @@ void MegaLightsVisualizeCS(
 		{
 			OutputColor = NormalizedDiffuseStdDev;
 
-			if (DisocclusionFactor > 0.0)
+			if (DisocclusionFactor > 0.01 && bFilterDiffuse)
 			{
-				OutputColor = float3(DisocclusionFactor, 0, 0);
+				OutputColor = float3(0.6, 0, 1.0);
 			}
 			else if (bFilterDiffuse)
 			{
 				OutputColor = float3(0, 0, 1);
+			}
+			else if (DisocclusionFactor > 0.01)
+			{
+				OutputColor = float3(DisocclusionFactor, 0, 0);
 			}
 		}
 		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SPECULAR_STD_DEV && Material.IsValid())
 		{
 			OutputColor = NormalizedSpecularStdDev;
 
-			if (DisocclusionFactor > 0.0)
+			if (DisocclusionFactor > 0.01 && bFilterSpecular)
 			{
-				OutputColor = float3(DisocclusionFactor, 0, 0);
+				OutputColor = float3(0.6, 0, 1.0);
 			}
 			else if (bFilterSpecular)
 			{
 				OutputColor = float3(0, 0, 1);
+			}
+			else if (DisocclusionFactor > 0.01)
+			{
+				OutputColor = float3(DisocclusionFactor, 0, 0);
 			}
 		}
 		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DIFFUSE_HISTORY_CLAMP)

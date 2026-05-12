@@ -84,6 +84,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsSpatialMaxDisocclusionFrames(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarMegaLightsSpatialDisocclusionSpatialVarianceScale(
+	TEXT("r.MegaLights.Spatial.DisocclusionSpatialVarianceScale"),
+	2.0f,
+	TEXT("Scale of spatial variance on disocclusion. Higher values reduce noise on disocclusion, but reduce sharpness."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencyTemporal(
 	TEXT("r.MegaLights.FrontLayerTranslucency.Temporal"),
 	true,
@@ -303,6 +310,7 @@ class FDenoiserSpatialCS : public FGlobalShader
 		SHADER_PARAMETER(float, SpatialFilterKernelRadius)
 		SHADER_PARAMETER(uint32, SpatialFilterNumSamples)
 		SHADER_PARAMETER(float, SpatialFilterMaxDisocclusionFrames)
+		SHADER_PARAMETER(float, SpatialFilterDisocclusionSpatialVarianceScale)
 		SHADER_PARAMETER(uint32, bSubPixelShading)
 		SHADER_PARAMETER(uint32, DebugModeEnabled)
 	END_SHADER_PARAMETER_STRUCT()
@@ -495,6 +503,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 		PassParameters->SpatialFilterKernelRadius = MegaLights::GetSpatialKernelRadius(InputType);
 		PassParameters->SpatialFilterNumSamples = FMath::Clamp(CVarMegaLightsSpatialNumSamples.GetValueOnRenderThread(), 0, 1024);
 		PassParameters->SpatialFilterMaxDisocclusionFrames = MegaLights::GetSpatialFilterMaxDisocclusionFrames();
+		PassParameters->SpatialFilterDisocclusionSpatialVarianceScale = CVarMegaLightsSpatialDisocclusionSpatialVarianceScale.GetValueOnRenderThread();
 		PassParameters->bSubPixelShading = bSubPixelShading ? 1u : 0u;
 		PassParameters->DebugModeEnabled = bDebug ? 1u : 0u;
 
