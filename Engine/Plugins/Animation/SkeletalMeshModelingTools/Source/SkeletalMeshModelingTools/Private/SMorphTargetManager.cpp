@@ -414,12 +414,12 @@ void SMorphTargetManager::BindCommands()
 	
 	CommandList->MapAction(
 		Commands.MirrorSelectedMorphTarget,
-		FExecuteAction::CreateSP(this, &SMorphTargetManager::MirrorSelectedMorphTarget),
+		FExecuteAction::CreateSP(this, &SMorphTargetManager::MirrorSelectedMorphTargets),
 		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanMirror));
 
 	CommandList->MapAction(
 		Commands.FlipSelectedMorphTarget,
-		FExecuteAction::CreateSP(this, &SMorphTargetManager::FlipSelectedMorphTarget),
+		FExecuteAction::CreateSP(this, &SMorphTargetManager::FlipSelectedMorphTargets),
 		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanFlip));
 
 	CommandList->MapAction(
@@ -892,7 +892,7 @@ bool SMorphTargetManager::CanDuplicate()
 	return ListView->GetSelectedItems().Num() > 0;
 }
 
-void SMorphTargetManager::MirrorSelectedMorphTarget()
+void SMorphTargetManager::MirrorSelectedMorphTargets()
 {
 	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
 	if (!DataSource)
@@ -901,22 +901,32 @@ void SMorphTargetManager::MirrorSelectedMorphTarget()
 	}
 
 	TArray<FMorphTargetInfoPtr> Items = ListView->GetSelectedItems();
+	if (Items.IsEmpty())
+	{
+		return;
+	}
 
-	check(Items.Num() == 1);
+	TArray<FName> Names;
+	Names.Reserve(Items.Num());
+	for (const FMorphTargetInfoPtr& Item : Items)
+	{
+		Names.Add(Item->Name);
+	}
 
-	FName MorphTargetName = Items[0]->Name;
-	FText Title = FText::Format( LOCTEXT("MirrorMorphTransaction", "Mirror {0}"), FText::FromName(MorphTargetName));
+	FText Title = Names.Num() > 1
+		? LOCTEXT("MirrorMorphTargetsTransaction", "Mirror Morph Targets")
+		: FText::Format(LOCTEXT("MirrorMorphTransaction", "Mirror {0}"), FText::FromName(Names[0]));
 	FScopedTransaction Transaction(Title);
 
-	DataSource->MirrorMorphTarget(MorphTargetName);
+	DataSource->MirrorMorphTargets(Names);
 }
 
 bool SMorphTargetManager::CanMirror()
 {
-	return ListView->GetSelectedItems().Num() == 1;
+	return ListView->GetSelectedItems().Num() >= 1;
 }
 
-void SMorphTargetManager::FlipSelectedMorphTarget()
+void SMorphTargetManager::FlipSelectedMorphTargets()
 {
 	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
 	if (!DataSource)
@@ -925,19 +935,29 @@ void SMorphTargetManager::FlipSelectedMorphTarget()
 	}
 
 	TArray<FMorphTargetInfoPtr> Items = ListView->GetSelectedItems();
+	if (Items.IsEmpty())
+	{
+		return;
+	}
 
-	check(Items.Num() == 1);
+	TArray<FName> Names;
+	Names.Reserve(Items.Num());
+	for (const FMorphTargetInfoPtr& Item : Items)
+	{
+		Names.Add(Item->Name);
+	}
 
-	FName MorphTargetName = Items[0]->Name;
-	FText Title = FText::Format( LOCTEXT("FlipMorphTransaction", "Flip {0}"), FText::FromName(MorphTargetName));
+	FText Title = Names.Num() > 1
+		? LOCTEXT("FlipMorphTargetsTransaction", "Flip Morph Targets")
+		: FText::Format(LOCTEXT("FlipMorphTransaction", "Flip {0}"), FText::FromName(Names[0]));
 	FScopedTransaction Transaction(Title);
 
-	DataSource->FlipMorphTarget(MorphTargetName);
+	DataSource->FlipMorphTargets(Names);
 }
 
 bool SMorphTargetManager::CanFlip()
 {
-	return ListView->GetSelectedItems().Num() == 1;
+	return ListView->GetSelectedItems().Num() >= 1;
 }
 
 void SMorphTargetManager::MergeSelectedMorphTargets()

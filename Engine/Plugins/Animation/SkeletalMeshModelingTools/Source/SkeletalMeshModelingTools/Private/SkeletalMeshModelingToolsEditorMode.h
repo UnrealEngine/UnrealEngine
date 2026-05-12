@@ -182,8 +182,8 @@ public:
 	virtual FName         RenameMorphTarget(FName OldName, FName NewName) override;
 	virtual void          RemoveMorphTargets(const TArray<FName>& Names) override;
 	virtual TArray<FName> DuplicateMorphTargets(const TArray<FName>& Names) override;
-	virtual void          MirrorMorphTarget(FName Name) override;
-	virtual void          FlipMorphTarget(FName Name) override;
+	virtual void          MirrorMorphTargets(const TArray<FName>& Names) override;
+	virtual void          FlipMorphTargets(const TArray<FName>& Names) override;
 	virtual FName         MergeMorphTargets(const TArray<FName>& Names) override;
 	virtual void          ApplyCurrentWeightToMorphTarget(FName Name) override;
 	virtual void          GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs) override;

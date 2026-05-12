@@ -14,11 +14,11 @@ void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 	
 	UI_COMMAND(NewMorphTarget, "New Morph Target", "Add a new Morph Target.", EUserInterfaceActionType::Button, FInputChord());
 	
-	UI_COMMAND(MirrorSelectedMorphTarget, "Mirror Selected Morph Target", "Mirror the selected Morph Target", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(MirrorSelectedMorphTarget, "Mirror Selected Morph Targets", "Mirror each selected Morph Target", EUserInterfaceActionType::Button, FInputChord());
 	
 	UI_COMMAND(MirrorEditingMorphTarget, "Mirror Editing Morph Target", "Mirror the Morph Target currently selected for editing, if geometry selection is active", EUserInterfaceActionType::Button, FInputChord(EKeys::M));
 
-	UI_COMMAND(FlipSelectedMorphTarget, "Flip Selected Morph Target", "Flip the selected Morph Target", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FlipSelectedMorphTarget, "Flip Selected Morph Targets", "Flip each selected Morph Target", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(FlipEditingMorphTarget, "Flip Editing Morph Target", "Flip the Morph Target currently selected for editing, if geometry selection is active", EUserInterfaceActionType::Button, FInputChord());
 
