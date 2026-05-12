@@ -23,7 +23,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithUVMask.h"
 #include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CONodeModifierEditSkeletalMeshSection.h"
-#include "MuCOE/Nodes/CONodeModifierMutableSkeletalMeshMerge.h"
+#include "MuCOE/Nodes/CONodeModifierSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierMorphMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMeshBlocks.h"

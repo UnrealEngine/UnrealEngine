@@ -15,9 +15,6 @@ class UCustomizableObjectNodePassThroughTextureVariation : public UCustomizableO
 public:
 	GENERATED_BODY()
 
-	// EdGraphNode interface
-	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-
 	// UCustomizableObjectNode interface
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	

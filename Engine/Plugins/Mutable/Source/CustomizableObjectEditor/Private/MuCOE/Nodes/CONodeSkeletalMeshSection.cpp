@@ -260,7 +260,7 @@ FText EPinModeToText(const EPinMode PinMode)
 		return LOCTEXT("EPinModeMutable", "Mutable");
 
 	case EPinMode::Passthrough:
-		return LOCTEXT("EPinModePassthrough", "Passthrough");
+		return LOCTEXT("EPinModePassthrough", "Object");
 
 	default:
 		check(false); // Missing case.

@@ -5,17 +5,17 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 #include "MuCOE/Nodes/SCustomizableObjectNode.h"
 
-#include "CONodeSkeletalMeshMake.generated.h"
+#include "CONodeSkeletalMeshObjectMake.generated.h"
 
-class UCONodeMutableSkeletalMeshMake;
+class UCONodeSkeletalMeshMake_V2;
 
 UCLASS()
-class UCONodeSkeletalMeshMake : public UCustomizableObjectNode
+class UCONodeSkeletalMeshObjectMake : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 	
-	UCONodeSkeletalMeshMake();
+	UCONodeSkeletalMeshObjectMake();
 	
 	// UEdGraphNode
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
@@ -33,7 +33,7 @@ public:
 	 * @param MacroContext The current macro stack
 	 * @return A valid pointer if the node is connected, a null pointer otherwise.
 	 */
-	const UCONodeMutableSkeletalMeshMake* GetConnectedMutableSkeletalMeshMakeNode(TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const;;
+	const UCONodeSkeletalMeshMake_V2* GetConnectedMutableSkeletalMeshMakeNode(TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const;;
 	
 	FString GetSkeletalMeshName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
 	

@@ -1,18 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CONodeMutableSkeletalMeshMake.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshMake_V2.h"
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "ScopedTransaction.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeMutableSkeletalMeshMake)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeSkeletalMeshMake_V2)
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-void UCONodeMutableSkeletalMeshMake::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeSkeletalMeshMake_V2::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	// Inputs
 	const int32 NumLODs = !LODPins.IsEmpty() ? LODPins.Num() : 1;
@@ -31,19 +31,19 @@ void UCONodeMutableSkeletalMeshMake::AllocateDefaultPins(UCustomizableObjectNode
 }
 
 
-UCustomizableObjectNodeRemapPins* UCONodeMutableSkeletalMeshMake::CreateRemapPinsDefault() const
+UCustomizableObjectNodeRemapPins* UCONodeSkeletalMeshMake_V2::CreateRemapPinsDefault() const
 {
 	return CreateRemapPinsByPosition();
 }
 
 
-EAddPinNodeButtonLocation UCONodeMutableSkeletalMeshMake::GetAddPinButtonNodeSide() const
+EAddPinNodeButtonLocation UCONodeSkeletalMeshMake_V2::GetAddPinButtonNodeSide() const
 {
 	return EAddPinNodeButtonLocation::INPUT;
 }
 
 
-void UCONodeMutableSkeletalMeshMake::AddPinFromUI()
+void UCONodeSkeletalMeshMake_V2::AddPinFromUI()
 {
 	Super::AddPinFromUI();
 
@@ -60,7 +60,7 @@ void UCONodeMutableSkeletalMeshMake::AddPinFromUI()
 }
 
 
-bool UCONodeMutableSkeletalMeshMake::CanPinBeRemoved(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshMake_V2::CanPinBeRemoved(const UEdGraphPin& Pin) const
 {
 	// Disallow the removal of already connected pins (to prevent human error)
 	// Only allow the removal of a pin if that pin is one definning a lod there are more than one LODs available (0 LODs is not a valid option)
@@ -68,7 +68,7 @@ bool UCONodeMutableSkeletalMeshMake::CanPinBeRemoved(const UEdGraphPin& Pin) con
 }
 
 
-bool UCONodeMutableSkeletalMeshMake::CustomRemovePin(UEdGraphPin& Pin)
+bool UCONodeSkeletalMeshMake_V2::CustomRemovePin(UEdGraphPin& Pin)
 {
 	if (LODPins.Remove(&Pin))
 	{
@@ -86,13 +86,13 @@ bool UCONodeMutableSkeletalMeshMake::CustomRemovePin(UEdGraphPin& Pin)
 }
 
 
-FText UCONodeMutableSkeletalMeshMake::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCONodeSkeletalMeshMake_V2::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("CONodeMutableSkeletalMeshMake_NodeTitle", "Skeletal Mesh Make");
 }
 
 
-FLinearColor UCONodeMutableSkeletalMeshMake::GetNodeTitleColor() const
+FLinearColor UCONodeSkeletalMeshMake_V2::GetNodeTitleColor() const
 {
 	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 }

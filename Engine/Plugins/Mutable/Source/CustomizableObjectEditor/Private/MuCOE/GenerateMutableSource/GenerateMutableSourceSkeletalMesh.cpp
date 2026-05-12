@@ -9,10 +9,10 @@
 #include "GenerateMutableSourceTransform.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CONodeMutableSkeletalMeshMerge.h"
-#include "MuCOE/Nodes/CONodeMutableSkeletalMeshModify.h"
-#include "MuCOE/Nodes/CONodeMutableSkeletalMeshMorph.h"
-#include "MuCOE/Nodes/CONodeMutableSkeletalMeshTransformWithBone.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshMerge.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshModify.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshMorph.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshTransformWithBone.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/NodeSkeletalMeshSwitch.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
@@ -21,7 +21,7 @@
 
 #include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "MuCOE/Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
-#include "MuCOE/Nodes/CONodeMutableSkeletalMeshMake.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshMake_V2.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
@@ -37,7 +37,7 @@
 
 namespace UE::Mutable::Private
 {
-	Ptr<NodeSkeletalMeshNew> GenerateMutableSourceSkeletalMeshNew(const UCONodeMutableSkeletalMeshMake& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	Ptr<NodeSkeletalMeshNew> GenerateMutableSourceSkeletalMeshNew(const UCONodeSkeletalMeshMake_V2& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshNew> SkeletalMeshNode = new NodeSkeletalMeshNew();
 
@@ -85,7 +85,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	Ptr<NodeSkeletalMeshMerge> GenerateMutableSourceSkeletalMeshMerge(const UCONodeMutableSkeletalMeshMerge& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	Ptr<NodeSkeletalMeshMerge> GenerateMutableSourceSkeletalMeshMerge(const UCONodeSkeletalMeshMerge& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshMerge> Result = new NodeSkeletalMeshMerge();
 		
@@ -117,7 +117,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	Ptr<NodeSkeletalMeshModify> GenerateMutableSourceSkeletalMeshModify(const UCONodeMutableSkeletalMeshModify& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	Ptr<NodeSkeletalMeshModify> GenerateMutableSourceSkeletalMeshModify(const UCONodeSkeletalMeshModify& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshModify> Result = new NodeSkeletalMeshModify();
 				
@@ -167,7 +167,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	Ptr<NodeSkeletalMeshMorph> GenerateMutableSourceSkeletalMeshMorph(const UCONodeMutableSkeletalMeshMorph& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	Ptr<NodeSkeletalMeshMorph> GenerateMutableSourceSkeletalMeshMorph(const UCONodeSkeletalMeshMorph& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshMorph> Result = new NodeSkeletalMeshMorph();
 
@@ -333,7 +333,7 @@ namespace UE::Mutable::Private
 	}
 	
 
-	Ptr<NodeSkeletalMeshTransformWithBone> GenerateMutableSkeletalMeshTransformWithBone(const UCONodeMutableSkeletalMeshTransformWithBone& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	Ptr<NodeSkeletalMeshTransformWithBone> GenerateMutableSkeletalMeshTransformWithBone(const UCONodeSkeletalMeshTransformWithBone& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshTransformWithBone> TransformNode = new NodeSkeletalMeshTransformWithBone();
 		
@@ -434,19 +434,19 @@ namespace UE::Mutable::Private
 			return Generated->Node;
 		}
 		
-		if (const UCONodeMutableSkeletalMeshMake* MutableSkeletalMeshNew = Cast<UCONodeMutableSkeletalMeshMake>(Node))
+		if (const UCONodeSkeletalMeshMake_V2* MutableSkeletalMeshNew = Cast<UCONodeSkeletalMeshMake_V2>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshNew(*MutableSkeletalMeshNew, GenerationContext, Options);
 		}
-		else if (const UCONodeMutableSkeletalMeshMerge* SkeletalMeshMergeNode = Cast<UCONodeMutableSkeletalMeshMerge>(Node))
+		else if (const UCONodeSkeletalMeshMerge* SkeletalMeshMergeNode = Cast<UCONodeSkeletalMeshMerge>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshMerge(*SkeletalMeshMergeNode, GenerationContext, Options);
 		}
-		else if (const UCONodeMutableSkeletalMeshModify* SkeletalMeshModifyNode = Cast<UCONodeMutableSkeletalMeshModify>(Node))
+		else if (const UCONodeSkeletalMeshModify* SkeletalMeshModifyNode = Cast<UCONodeSkeletalMeshModify>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshModify(*SkeletalMeshModifyNode, GenerationContext, Options);
 		}
-		else if (const UCONodeMutableSkeletalMeshMorph* SkeletalMeshMorphNode = Cast<UCONodeMutableSkeletalMeshMorph>(Node))
+		else if (const UCONodeSkeletalMeshMorph* SkeletalMeshMorphNode = Cast<UCONodeSkeletalMeshMorph>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshMorph(*SkeletalMeshMorphNode, GenerationContext, Options);
 		}

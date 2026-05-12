@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CONodeSkeletalMeshMake.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshObjectMake.h"
 
-#include "CONodeMutableSkeletalMeshMake.h"
+#include "CONodeSkeletalMeshMake_V2.h"
 #include "CustomizableObjectNodeComponent.h"
 #include "CustomizableObjectNodeStaticString.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -11,11 +11,11 @@
 #include "ScopedTransaction.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeSkeletalMeshMake)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeSkeletalMeshObjectMake)
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
-UCONodeSkeletalMeshMake::UCONodeSkeletalMeshMake()
+UCONodeSkeletalMeshObjectMake::UCONodeSkeletalMeshObjectMake()
 {
 	const FString CVarName = TEXT("r.SkeletalMesh.MinLodQualityLevel");
 	const FString ScalabilitySectionName = TEXT("ViewDistanceQuality");
@@ -23,19 +23,19 @@ UCONodeSkeletalMeshMake::UCONodeSkeletalMeshMake()
 }
 
 
-FText UCONodeSkeletalMeshMake::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCONodeSkeletalMeshObjectMake::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Skeletal_Mesh_Make_Node_Title", "Skeletal Mesh To Object");
+	return LOCTEXT("Skeletal_Mesh_Make_Node_Title", "Skeletal Mesh Object Make");
 }
 
 
-FLinearColor UCONodeSkeletalMeshMake::GetNodeTitleColor() const
+FLinearColor UCONodeSkeletalMeshObjectMake::GetNodeTitleColor() const
 {
 	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 }
 
 
-void UCONodeSkeletalMeshMake::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeSkeletalMeshObjectMake::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	MeshNamePin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 	SkeletalMeshPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
@@ -44,13 +44,13 @@ void UCONodeSkeletalMeshMake::AllocateDefaultPins(UCustomizableObjectNodeRemapPi
 }
 
 
-bool UCONodeSkeletalMeshMake::CanRenamePin(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshObjectMake::CanRenamePin(const UEdGraphPin& Pin) const
 {
 	return Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
 }
 
 
-FText UCONodeSkeletalMeshMake::GetPinEditableName(const UEdGraphPin& Pin) const
+FText UCONodeSkeletalMeshObjectMake::GetPinEditableName(const UEdGraphPin& Pin) const
 {
 	const UEdGraphPin* ComponentPin = MeshNamePin.Get();
 	if (ComponentPin && ComponentPin->PinId == Pin.PinId)
@@ -62,7 +62,7 @@ FText UCONodeSkeletalMeshMake::GetPinEditableName(const UEdGraphPin& Pin) const
 }
 
 
-void UCONodeSkeletalMeshMake::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
+void UCONodeSkeletalMeshObjectMake::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
 {
 	const UEdGraphPin* ComponentPin = MeshNamePin.Get();
 	if (ComponentPin && ComponentPin->PinId == Pin.PinId)
@@ -76,7 +76,7 @@ void UCONodeSkeletalMeshMake::SetPinEditableName(const UEdGraphPin& Pin, const F
 }
 
 
-void UCONodeSkeletalMeshMake::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+void UCONodeSkeletalMeshObjectMake::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 	
@@ -118,7 +118,7 @@ void UCONodeSkeletalMeshMake::BackwardsCompatibleFixup(int32 CustomizableObjectC
 }
 
 
-const UCONodeMutableSkeletalMeshMake* UCONodeSkeletalMeshMake::GetConnectedMutableSkeletalMeshMakeNode(
+const UCONodeSkeletalMeshMake_V2* UCONodeSkeletalMeshObjectMake::GetConnectedMutableSkeletalMeshMakeNode(
 	TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const
 {
 	if (const UEdGraphPin* MeshPin = SkeletalMeshPin.Get())
@@ -127,7 +127,7 @@ const UCONodeMutableSkeletalMeshMake* UCONodeSkeletalMeshMake::GetConnectedMutab
 		{
 			const UEdGraphPin* SkeletalMeshMakeOutputPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*LinkedPin, &MacroContext);
 
-			if (const UCONodeMutableSkeletalMeshMake* MutableMakeNode = SkeletalMeshMakeOutputPin ? Cast<UCONodeMutableSkeletalMeshMake>(SkeletalMeshMakeOutputPin->GetOwningNode()) : nullptr)
+			if (const UCONodeSkeletalMeshMake_V2* MutableMakeNode = SkeletalMeshMakeOutputPin ? Cast<UCONodeSkeletalMeshMake_V2>(SkeletalMeshMakeOutputPin->GetOwningNode()) : nullptr)
 			{
 				return MutableMakeNode;
 			}
@@ -138,7 +138,7 @@ const UCONodeMutableSkeletalMeshMake* UCONodeSkeletalMeshMake::GetConnectedMutab
 }
 
 
-FString UCONodeSkeletalMeshMake::GetSkeletalMeshName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
+FString UCONodeSkeletalMeshObjectMake::GetSkeletalMeshName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
 {
 	if (const UEdGraphPin* NamePin = MeshNamePin.Get())
 	{

@@ -4,7 +4,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CONodeMutableSkeletalMeshTransformWithBone.generated.h"
+#include "CONodeSkeletalMeshTransformWithBone.generated.h"
 
 namespace ENodeTitleType { enum Type : int; }
 
@@ -14,7 +14,7 @@ class UEdGraphPin;
 struct FPropertyChangedEvent;
 
 UCLASS()
-class UCONodeMutableSkeletalMeshTransformWithBone : public UCustomizableObjectNode
+class UCONodeSkeletalMeshTransformWithBone : public UCustomizableObjectNode
 {
 	GENERATED_BODY()
 	

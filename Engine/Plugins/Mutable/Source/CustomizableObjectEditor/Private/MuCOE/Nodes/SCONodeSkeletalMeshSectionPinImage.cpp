@@ -28,20 +28,6 @@ void SCONodeSkeletalMeshSectionPinImage::Construct(const FArguments& InArgs, UEd
 }
 
 
-TSharedRef<SWidget>	SCONodeSkeletalMeshSectionPinImage::GetDefaultValueWidget()
-{
-	LabelAndValue->SetWrapSize(TNumericLimits<float>::Max()); // Remove warping.
-
-	return SNew(SEditableTextBox)
-		.Style(FAppStyle::Get(), "Graph.EditableTextBox")
-		.Text(this, &SCONodeSkeletalMeshSectionPinImage::GetDefaultValueText)
-		.SelectAllTextWhenFocused(false)
-		.Visibility(this, &SCONodeSkeletalMeshSectionPinImage::GetDefaultValueVisibility)
-		.IsReadOnly(true)
-		.ForegroundColor(FSlateColor::UseForeground());
-}
-
-
 FText SCONodeSkeletalMeshSectionPinImage::GetPinTooltipText() const
 {
 	if (GraphPinObj->bOrphanedPin)
@@ -59,23 +45,5 @@ FText SCONodeSkeletalMeshSectionPinImage::GetPinTooltipText() const
 	}
 }
 
-
-FText SCONodeSkeletalMeshSectionPinImage::GetDefaultValueText() const
-{
-	if (GraphPinObj->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
-	{
-		return LOCTEXT("PinModeMutable", "mutable");
-	}
-	else 
-	{
-		return LOCTEXT("PinModePassthrough", "passthrough");
-	}
-}
-
-
-EVisibility SCONodeSkeletalMeshSectionPinImage::GetDefaultValueVisibility() const
-{
-	return EVisibility::Visible;
-}
 
 #undef LOCTEXT_NAMESPACE

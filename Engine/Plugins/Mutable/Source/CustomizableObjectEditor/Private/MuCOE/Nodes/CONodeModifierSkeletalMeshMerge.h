@@ -4,7 +4,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
 
-#include "CONodeModifierMutableSkeletalMeshMerge.generated.h"
+#include "CONodeModifierSkeletalMeshMerge.generated.h"
 
 class UCustomizableObjectNodeMacroInstance;
 
@@ -46,7 +46,7 @@ private:
 	FName ParentSkeletalMeshName;
 
 public:
-	UPROPERTY(EditAnywhere, Category = ComponentMesh, meta=(CLampMin=1))
+	UPROPERTY(EditAnywhere, Category = ComponentMesh, meta=(ClampMin=1))
 	int32 NumLODs = 1;
 
 	UPROPERTY()

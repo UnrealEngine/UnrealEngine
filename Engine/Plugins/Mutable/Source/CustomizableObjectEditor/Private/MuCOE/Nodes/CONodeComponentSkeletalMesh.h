@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "CONodeSkeletalMeshMake.h"
 #include "CustomizableObjectNodeComponent.h"
+
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
 #include "MuR/System.h"
 

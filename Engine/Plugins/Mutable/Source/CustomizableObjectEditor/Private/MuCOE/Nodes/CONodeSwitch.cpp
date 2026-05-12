@@ -29,12 +29,10 @@ void UCONodeSwitch::PinConnectionListChanged(UEdGraphPin* Pin)
 
 void UCONodeSwitch::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	
-	CustomCreatePin(EGPD_Output, GetCategory(), FName(UEdGraphSchema_CustomizableObject::GetPinCategoryName(GetCategory()).ToString()), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()));
+	CustomCreatePin(EGPD_Output, GetCategory());
 
 	UEdGraphPin* OldEnumPin = SwitchParameterPinReference.Get();
-	SwitchParameterPinReference = CustomCreatePin(EGPD_Input, Schema->PC_Enum, TEXT("Switch Parameter"), LOCTEXT("SwitchParameter", "Switch Parameter"));
+	SwitchParameterPinReference = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Enum, TEXT("Switch Parameter"), LOCTEXT("SwitchParameter", "Parameter"));
 
 	SwitchPins.Empty();	
 	if (OldEnumPin) // May be null the first time the node is created.

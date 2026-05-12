@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CONodeModifierMutableSkeletalMeshMerge.h"
+#include "MuCOE/Nodes/CONodeModifierSkeletalMeshMerge.h"
 
 #include "CustomizableObjectNodeExposePin.h"
 #include "CustomizableObjectNodeObject.h"
@@ -14,7 +14,7 @@
 #include "ScopedTransaction.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeModifierMutableSkeletalMeshMerge)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeModifierSkeletalMeshMerge)
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
