@@ -906,6 +906,12 @@ namespace Chaos
 		UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(GetExternalDataLock_External());
 		UE_LOGF(LogPBDRigidsSolver, Verbose, "FPBDRigidsSolver::UnregisterObject()");
 
+		// Early out if already marked deleted
+		if (Proxy->GetMarkedDeleted())
+		{
+			return;
+		}
+
 		PullResultsManager->RemoveProxy_External(Proxy);
 
 		ClearGTParticle_External(*Proxy->GetParticle_LowLevel());	//todo: remove this
@@ -1018,6 +1024,13 @@ namespace Chaos
 	void FPBDRigidsSolver::UnregisterObject(FGeometryCollectionPhysicsProxy* InProxy)
 	{
 		check(InProxy);
+
+		// Early out if already marked deleted
+		if (InProxy->GetMarkedDeleted())
+		{
+			return;
+		}
+
 		// mark proxy timestamp so we avoid trying to pull from sim after deletion
 		InProxy->MarkDeleted();
 
@@ -1083,6 +1096,12 @@ namespace Chaos
 	void FPBDRigidsSolver::UnregisterObject(FClusterUnionPhysicsProxy* Proxy)
 	{
 		if (!Proxy)
+		{
+			return;
+		}
+
+		// Early out if already marked deleted
+		if (Proxy->GetMarkedDeleted())
 		{
 			return;
 		}
