@@ -275,6 +275,7 @@ protected:
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
 #if WITH_EDITOR
+	virtual void PreSave(FObjectPreSaveContext InSaveContext) override;
 	virtual void PreDuplicate(FObjectDuplicationParameters& InParams) override;
 	virtual void PostDuplicate(bool bInPIE) override;
 	virtual void PostEditImport() override;
