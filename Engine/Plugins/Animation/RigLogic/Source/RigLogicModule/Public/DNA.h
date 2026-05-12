@@ -130,7 +130,7 @@ private:
 	friend struct FRigUnit_RigLogic;
 
 	void InvalidateRigRuntimeContext();
-	void InitializeRigRuntimeContext();
+	void InitializeRigRuntimeContext(TSharedPtr<IDNAReader> ReaderForRigLogic);
 
 private:
 	struct FSkeletalMeshSkeletonToDNAIndexMappingKey
