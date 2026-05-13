@@ -3,6 +3,7 @@
 #include "MovieSceneSubAssemblySectionCustomization.h"
 
 #include "CineAssembly.h"
+#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -58,8 +59,12 @@ namespace UE::CineAssemblyTools::Private
 		}
 		else
 		{
+			FNamingTokenFilterArgs FilterArgs;
+			FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
 			return SNew(SNamingTokensEditableTextBox)
 				.ShouldEvaluateTokens(false)
+				.FilterArgs(FilterArgs)
 				.Text_Lambda([Section, MetadataDesc]()
 					{
 						const FString DefaultValue = MetadataDesc.DefaultValue.IsType<FString>() ? MetadataDesc.DefaultValue.Get<FString>() : FString();

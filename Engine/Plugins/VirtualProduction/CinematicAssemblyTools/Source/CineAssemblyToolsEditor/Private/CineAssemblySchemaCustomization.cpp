@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
 #include "CineAssembly.h"
+#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblyToolsStyle.h"
 #include "DetailLayoutBuilder.h"
@@ -87,6 +88,9 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 			FResetToDefaultHandler::CreateRaw(this, &FCineAssemblySchemaCustomization::OnSchemaNameResetToDefault)));
 
 	// Customize the widget for the DefaultAssemblyName property to add additional validation on the user input text
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
 	DefaultAssemblyNamePropertyRow.CustomWidget()
 		.NameContent()
 		[
@@ -99,6 +103,7 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 				.ArgumentStyle(FCineAssemblyToolsStyle::Get(), "DetailsEditableTextBoxArguments")
 				.DisplayTokenIcon(false)
 				.ShouldEvaluateTokens(false)
+				.FilterArgs(FilterArgs)
 				.Text_Lambda([this]() -> FText
 					{
 						return FText::FromString(CustomizedSchema->DefaultAssemblyName);
