@@ -434,10 +434,12 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(b
 	
 	// Restore cloth visibility once finished
 	UpdateClothVisibility(MetaHumanCharacter, false);
-	
-	// Update skel mesh fully on tool exit
-	// Capture the key actually conformed - used in Shutdown()
-	OwnerTool->SetNeedsFullUpdate(GetTargetMeshKey());
+
+	if (bInSuccess)
+	{
+		// Update skel mesh fully on tool exit using the key actually conformed
+		OwnerTool->SetNeedsFullUpdate(GetTargetMeshKey());
+	}
 
 	if (bInSuccess && OwnerTool->PreConformBodyState.IsValid() && OwnerTool->PreConformFaceState.IsValid())
 	{
@@ -599,15 +601,24 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBody()
 
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OldBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
-	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	TSharedRef<FMetaHumanCharacterIdentity::FState> OldFaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
 	BodyState->ResetBodyOnly();
 	BodyState->ClearVertexDeltas();
 
 	Subsystem->CommitBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+	
+	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	FFitToTargetOptions Options;
+	Options.AlignmentOptions = EAlignmentOptions::None;
+	FaceState->FitFromBodyVertices(BodyState->GetVerticesAndVertexNormals().Vertices, Options);
+	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState);
+	
+	
+	
 	TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
 			OwnerTool->GetToolManager(),
 			OldBodyState,
-			FaceState,
+			OldFaceState,
 			BodyState,
 			FaceState,
 			LOCTEXT("MeshImportResetBodyChange", "Reset Body").ToString());
@@ -616,6 +627,8 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBody()
 		MetaHumanCharacter, MoveTemp(CommandChange),
 		LOCTEXT("MeshImportResetBodyChange", "Reset Body"));
 
+	constexpr bool bRebuildKeyPoints = true;
+	OwnerTool->OnCharacterStateChanged(bRebuildKeyPoints);
 	OwnerTool->SetNeedsFullUpdate(GetTargetMeshKey());
 }
 
@@ -627,14 +640,16 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	
 	TSharedRef<FMetaHumanCharacterIdentity::FState> OldFaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
-	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
-	FaceState->Reset();
-	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState);
-	
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OldBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
 	BodyState->ResetFaceModel();
 	Subsystem->CommitBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	
+	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	FFitToTargetOptions Options;
+	Options.AlignmentOptions = EAlignmentOptions::None;
+	FaceState->FitFromBodyVertices(BodyState->GetVerticesAndVertexNormals().Vertices, Options);
+	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState);
 
 	TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
 			OwnerTool->GetToolManager(),

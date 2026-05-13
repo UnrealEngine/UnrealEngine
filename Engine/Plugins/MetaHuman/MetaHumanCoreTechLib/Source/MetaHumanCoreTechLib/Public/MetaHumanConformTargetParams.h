@@ -80,9 +80,6 @@ struct FConformTargetParams
 	bool bEstimateBodyJointsFromMesh = false;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
-	TArray<float> StartingHeadModelCoefficients;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	bool bAutoSolve = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")

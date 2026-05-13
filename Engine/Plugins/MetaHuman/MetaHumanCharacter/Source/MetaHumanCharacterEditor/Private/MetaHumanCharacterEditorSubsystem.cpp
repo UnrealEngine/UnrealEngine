@@ -7457,17 +7457,15 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 		CommitBodyState(InMetaHumanCharacter, BodyState);
 		if (bUpdateFaceStateFromBody)
 		{
-			TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyStateForFaceFit = CopyBodyState(InMetaHumanCharacter);
-			BodyStateForFaceFit->SetEvaluatePose(false);
-			const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = BodyStateForFaceFit->GetVerticesAndVertexNormals();
-			
 			TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InMetaHumanCharacter);
-			FaceState->SetBodyJointsAndBodyFaceVertices(BodyStateForFaceFit->CopyBindPose(), VerticesAndVertexNormals.Vertices);
-			FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, BodyStateForFaceFit->GetNumVerticesPerLOD());
+			const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = BodyState->GetVerticesAndVertexNormals();
+
+			FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
+			FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, BodyState->GetNumVerticesPerLOD());
 			FFitToTargetOptions Options;
 			Options.AlignmentOptions = EAlignmentOptions::None;
 			FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
-			
+
 			CommitFaceState(InMetaHumanCharacter, FaceState);
 		}
 		return true;
