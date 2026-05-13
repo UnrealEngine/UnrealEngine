@@ -15,6 +15,16 @@
 #include "Framework/MultiBox/ToolMenuBase.h"
 #endif
 
+namespace SMenuAnchor_CVars
+{
+	// This has been disabled since it no longer appears necessary, and it triggers widget tree traversals during destruction, causing intermittent crashes
+	static bool bExecuteOnMenuOpenChangedInDestructor = false;
+	static FAutoConsoleVariableRef CVarExecuteOnMenuOpenChangedInDestructor(
+		TEXT("SMenuAnchor.ExecuteOnMenuOpenChangedInDestructor"),
+		bExecuteOnMenuOpenChangedInDestructor,
+		TEXT("If true, we run the original code which execute OnMenuOpenChanged.")
+	);
+}
 
 SLATE_IMPLEMENT_WIDGET(SMenuAnchor)
 void SMenuAnchor::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
@@ -746,9 +756,13 @@ SMenuAnchor::~SMenuAnchor()
 		if (!bDismissedThisTick)
 		{
 			bDismissedThisTick = true;
-			if (OnMenuOpenChanged.IsBound())
+			// This has been disabled since it no longer appears necessary, and it triggers widget tree traversals during destruction, causing intermittent crashes
+			if (SMenuAnchor_CVars::bExecuteOnMenuOpenChangedInDestructor)
 			{
-				OnMenuOpenChanged.Execute(false);
+				if (OnMenuOpenChanged.IsBound())
+				{
+					OnMenuOpenChanged.Execute(false);
+				}
 			}
 		}
 	}
