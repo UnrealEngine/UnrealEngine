@@ -565,10 +565,10 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 		FSerializedPropertyScope SerializedProperty(UnderlyingArchive, Property);
 		FPropertyTagScope CurrentPropertyTagScope(this);
 		
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#if UE_INTERNAL_LINKER_BOUNDS
 		// Update archive bounds with tagged property known size:
 		FArchiveBoundsScope ArchiveBounds(UnderlyingArchive.SetBounds(Size)); 
-#endif
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 		Property->SerializeItem(Slot, Value, Defaults);
 	}
@@ -576,16 +576,16 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 	// Ensure that we serialize what we expected to serialize.
 	const int64 EndOfProperty = UnderlyingArchive.Tell();
 	if ((Size && (EndOfProperty - StartOfProperty != Size))
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#if UE_INTERNAL_LINKER_BOUNDS
 	|| UnderlyingArchive.IsCriticalError()
-#endif//UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#endif//UE_INTERNAL_LINKER_BOUNDS
 	)
 	{
 		UE_LOG(LogClass, Error, TEXT("Failed loading tagged %s. Read %" INT64_FMT "B, expected %dB. Package: %s"), *GetFullNameSafe(Property), EndOfProperty - StartOfProperty, Size, *UnderlyingArchive.GetArchiveName());
 		UnderlyingArchive.Seek(StartOfProperty + Size);
 		Property->ClearValue(Value);
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#if UE_INTERNAL_LINKER_BOUNDS
 		UnderlyingArchive.ClearCriticalError();
-#endif//UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#endif//UE_INTERNAL_LINKER_BOUNDS
 	}
 }

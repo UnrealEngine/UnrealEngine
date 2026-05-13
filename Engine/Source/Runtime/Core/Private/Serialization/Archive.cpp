@@ -55,7 +55,7 @@ FArchive& SerializeByteOrderSwapped(FArchive& Ar, T& Value)
 
 } // namespace ArchiveUtil
 
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#if UE_INTERNAL_LINKER_BOUNDS
 FArchiveBoundsScope::FArchiveBoundsScope(FArchive* InOwner, FArchiveBounds InOriginalBounds)
 	: Owner(InOwner)
 	, OriginalBounds(InOriginalBounds)
@@ -84,7 +84,7 @@ FArchiveBounds FArchive::GetBoundsImpl() const
 {
 	return {};
 }
-#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 /*-----------------------------------------------------------------------------
 	FArchive implementation.
@@ -352,12 +352,12 @@ void FArchiveState::SetCriticalError()
 	ForEachState([](FArchiveState& State) { State.ArIsError = State.ArIsCriticalError = true; });
 }
 
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#if UE_INTERNAL_LINKER_BOUNDS
 void FArchiveState::ClearCriticalError()
 {
 	ForEachState([](FArchiveState& State) { State.ArIsError = State.ArIsCriticalError = false; });
 }
-#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 void FArchiveState::ClearError()
 {

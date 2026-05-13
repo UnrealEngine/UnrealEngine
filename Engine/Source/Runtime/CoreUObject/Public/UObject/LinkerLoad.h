@@ -934,13 +934,14 @@ private:
 	void TryCreateImportedClassForExport(const FObjectExport& Export);
 	void TryCreateImportedClassesForImports();
 	UClass* ForceCreatePlaceholderClassImport(FObjectImport& Import, UClass* SuperClassOverride = nullptr);
-	
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#if UE_INTERNAL_LINKER_BOUNDS
 	// FArchive bounds implementation - needed for high placeholder environments but
 	// likely useful everywhere that can afford them:
 	COREUOBJECT_API virtual void SetBoundsImpl(FArchiveBounds NewBounds) override;
 	COREUOBJECT_API virtual FArchiveBounds GetBoundsImpl() const override;
 	FArchiveBounds CurrentBounds;
-#endif
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 	/**
 	 * Utility function to create a placeholder class for the specified export.
@@ -1096,18 +1097,22 @@ private:
 		checkf(!bDetachedLoader, TEXT("Attempting to call ::Serialize on a FLinkerLoad that has previously called ::DetachLoader"));
 #endif // WITH_EDITOR
 
-#if WITH_EDITOR && !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#if WITH_EDITOR
 		// This handles the case where we're only serializing to a property bag and we don't immediately know where the script
 		// property data starts/ends in the object's data stream. Allows for loading from packages saved with an older version.
+		
+#if UE_INTERNAL_LINKER_BOUNDS
+		// UE_INTERNAL_UNIVERSAL_PLACEHOLDERS has more bounds available:
+		const bool bOutOfBounds = CurrentBounds == FArchiveBounds() ? 
+			false :
+			Tell() + Length > CurrentBounds.BoundsBasis + CurrentBounds.BoundsSize;
+#endif // UE_INTERNAL_LINKER_BOUNDS
 		if (UNLIKELY(IsLoadingToPropertyBagObject() && !bIsSerializingScriptProperties))
 		{
 			Loader->Seek(Tell() + Length);
 		}
-		else
-#elif UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-		// Similar to above, but UE_INTERNAL_UNIVERSAL_PLACEHOLDERS has more bounds available:
-		const bool bOutOfBounds = Tell() + Length > CurrentBounds.BoundsBasis + CurrentBounds.BoundsSize;
-		if (UNLIKELY((IsLoadingToPropertyBagObject() && !bIsSerializingScriptProperties) || bOutOfBounds))
+#if UE_INTERNAL_LINKER_BOUNDS
+		else if (UNLIKELY(bOutOfBounds))
 		{
 			Loader->Seek(Tell() + Length);
 			if(bOutOfBounds)
@@ -1115,8 +1120,9 @@ private:
 				SetCriticalError(); // report misread to FPropertyTag so we can skip bad data
 			}
 		}
+#endif // UE_INTERNAL_LINKER_BOUNDS
 		else
-#endif // WITH_EDITOR / UE_INTERNAL_UNIVERSAL_PLACEHOLDERS related extensions
+#endif // WITH_EDITOR
 		{
 			Loader->Serialize(V, Length);
 		}

@@ -1955,10 +1955,15 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 				}
 				else if (Tag.Size != Loaded)
 				{
-					checkf(Tag.Size > 0, TEXT("Invalid property tag size %d in %s of %s of type %s. Package: %s. Property: '%s'. Type: '%s'."),
-						Tag.Size, *Tag.Name.ToString(), *GetName(), *WriteToString<64>(Tag.GetType()), *UnderlyingArchive.GetArchiveName(),
-						Property ? *Property->GetName() : TEXT(""), *GetFullName());
-					UnderlyingArchive.Seek(StartOfProperty + Tag.Size);
+#if UE_INTERNAL_LINKER_BOUNDS
+					if(!UnderlyingArchive.IsCriticalError())
+#endif // UE_INTERNAL_LINKER_BOUNDS
+					{
+						checkf(Tag.Size > 0, TEXT("Invalid property tag size %d in %s of %s of type %s. Package: %s. Property: '%s'. Type: '%s'."),
+							Tag.Size, *Tag.Name.ToString(), *GetName(), *WriteToString<64>(Tag.GetType()), *UnderlyingArchive.GetArchiveName(),
+							Property ? *Property->GetName() : TEXT(""), *GetFullName());
+						UnderlyingArchive.Seek(StartOfProperty + Tag.Size);
+					}
 				}
 			}
 		}

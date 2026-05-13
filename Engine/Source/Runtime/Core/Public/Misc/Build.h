@@ -543,18 +543,15 @@
 // 
 //	1.	Assume no imported packages need to actually be loaded, and can therefore be universally mocked, 
 //		hence 'universal placeholders' - see FLinkerLoad::CreateUniversalPlaceholders
-//	2.	Accommodate missing types with native stream serializers by adding extra bounds checking to serialization
-//		This extra bounds checking would waste critical main thread time in other configurations, but in the 
-//		the long run the workloads can be moved to other threads - see Archive.h, PropertyTag.cpp
-//	3.	Provide safe behavior to placeholders which would need their type to 'emerge' from usage. 
+//	2.	Provide safe behavior to placeholders which would need their type to 'emerge' from usage. 
 //		Currently placeholders are mocked as plain objects, but that cannot accomodate native types with 
 //		native invariants - see ObjectPtr.h
-//	4.	Relatedly avoids discarding placeholders that don't conform to emergent non-native type 
+//	3.	Relatedly avoids discarding placeholders that don't conform to emergent non-native type 
 //		constraints see FLinkerLoad::operator<<(FObjectPtr&)
-//	5.	Relatedly avoids hashing of placeholder types that are not hashable - see PropertySet.cpp,
+//	4.	Relatedly avoids hashing of placeholder types that are not hashable - see PropertySet.cpp,
 //		PropertyMap.cpp
-//  6.	Assumes a read operation, avoiding expensive mutators - see PropertyBagRepository.cpp
-//	7.	Allows serialization routines to expect unreachable objects (in the long run all loaded 
+//  5.	Assumes a read operation, avoiding expensive mutators - see PropertyBagRepository.cpp
+//	6.	Allows serialization routines to expect unreachable objects (in the long run all loaded 
 //		data should be made reachable) - see JsonStringifyImpl.cpp
 //
 // All of these usages will be accomodated more elegantly by future work. Do not use this define.
@@ -572,4 +569,11 @@
 // rely on tagged serialization, IDOs, placeholders and other editor only FLinkerLoad functionality:
 #if !WITH_EDITOR && UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	#error UE_INTERNAL_UNIVERSAL_PLACEHOLDERS cannot be used in cooked configurations
+#endif
+
+// This define adds more robust bounds checking to FLinkerLoad:
+#if WITH_EDITOR
+	#define UE_INTERNAL_LINKER_BOUNDS 1
+#else 
+	#define UE_INTERNAL_LINKER_BOUNDS 0
 #endif
