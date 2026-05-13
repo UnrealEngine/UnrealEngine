@@ -315,8 +315,7 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 		FSidebarDrawerConfig SidebarDrawerConfig;
 		SidebarDrawerConfig.UniqueId = SettingsEditorSidebarId;
 		SidebarDrawerConfig.ButtonText = LOCTEXT("SidebarButtonText", "Settings");
-		SidebarDrawerConfig.ToolTipText = LOCTEXT("SidebarToolTipText", "Toggle the settings category tree sidebar");
-		SidebarDrawerConfig.Icon = FAppStyle::Get().GetBrush("Icons.Settings");
+		SidebarDrawerConfig.ToolTipText = LOCTEXT("SidebarToolTipText", "Toggle the settings category tree sidebar when undocked");
 		SidebarDrawerConfig.InitialState.bIsDocked = true;
 		Sidebar->RegisterDrawer(MoveTemp(SidebarDrawerConfig));
 		Sidebar->RegisterDrawerSection(
