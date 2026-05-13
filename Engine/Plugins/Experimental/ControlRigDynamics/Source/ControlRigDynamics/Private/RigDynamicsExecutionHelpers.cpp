@@ -130,6 +130,11 @@ FRigUnit_SpawnDynamicsChains_Execute()
 		return;
 	}
 
+	// The construction event can be re-entered in preview without re-instantiating the unit, so
+	// wipe any output arrays from prior runs before we start appending fresh keys.
+	ParticleComponentKeys.Reset();
+	ColliderComponentKeys.Reset();
+
 	if (!ExecuteContext.Hierarchy)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SpawnDynamicsChains: No Hierarchy"));
@@ -278,6 +283,10 @@ FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset_Execute()
 		return;
 	}
 
+	// The construction event can be re-entered in preview without re-instantiating the unit, so
+	// wipe the output array from prior runs before we start appending fresh keys.
+	DynamicsColliderComponentKeys.Reset();
+
 	if (!ExecuteContext.Hierarchy)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("ImportDynamicsCollidersFromPhysicsAsset: No Hierarchy"));
@@ -391,6 +400,10 @@ FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset1_Execute()
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("ImportDynamicsCollidersFromPhysicsAsset can only be used during Setup"));
 		return;
 	}
+
+	// The construction event can be re-entered in preview without re-instantiating the unit, so
+	// wipe the output array from prior runs before we start appending fresh keys.
+	DynamicsColliderComponentKeys.Reset();
 
 	if (!ExecuteContext.Hierarchy)
 	{
