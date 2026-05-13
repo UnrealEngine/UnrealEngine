@@ -1127,6 +1127,7 @@ void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::FInternalNetR
 	FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
 
 	ObjectData.bTearOff = (InternalDetachReason == EInternalDetachReason::TornOff);
+	ObjectData.InternalDetachReason = InternalDetachReason;
 
 	//TODO: Find why this is needed here? Is it to block client StopReplicatingNetRefHandle calls ?
 	ObjectData.bPendingEndReplication = 1U;
@@ -1456,7 +1457,7 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 			SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
 		}
 
-		UnregisterInstance(SubObjectHandle);
+		UnregisterInstance(SubObjectInternalIndex);
 	}
 
 	// Now that subobjects have been detached, handle the root object itself
@@ -1475,7 +1476,7 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 
 	RootObjectFactory->DetachedFromReplication(DetachContext, {});
 
-	UnregisterInstance(RootObjectHandle);
+	UnregisterInstance(DetachedInternalIndex);
 }
 
 void UObjectReplicationBridge::DetachSubObjectFromRemote(FNetRefHandle DetachedSubObjectHandle, UE::Net::EDetachReason DetachReason, UE::Net::FNetObjectFactoryId NetFactoryId)
@@ -1538,27 +1539,7 @@ void UObjectReplicationBridge::DetachSubObjectFromRemote(FNetRefHandle DetachedS
 
 	SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
 
-	UnregisterInstance(DetachedSubObjectHandle);
-}
-
-void UObjectReplicationBridge::DetachInstance(FNetRefHandle RefHandle)
-{
-	UnregisterInstance(RefHandle);
-	Super::DetachInstance(RefHandle);
-}
-
-void UObjectReplicationBridge::UnregisterInstance(FNetRefHandle RefHandle)
-{
-	if (RefHandle.IsDynamic())
-	{
-		const UObject* Instance = GetObjectFromReferenceHandle(RefHandle);
-		// In particular for subobjects its likely to get duplicate calls to UnregisterInstance in which case GetObjectFromReferenceHandle will fail to retrieve the instance. We really want to pass a valid object pointer to avoid a slow path iterating over every NetRefHandle.
-		if (!Instance)
-		{
-			Instance = NetRefHandleManager->GetReplicatedObjectInstance(NetRefHandleManager->GetInternalIndex(RefHandle));
-		}
-		GetObjectReferenceCache()->RemoveReference(RefHandle, Instance);
-	}
+	UnregisterInstance(SubObjectInternalIndex);
 }
 
 void UObjectReplicationBridge::RegisterRemoteInstance(FNetRefHandle RefHandle, UObject* Instance, const UE::Net::FReplicationProtocol* Protocol, UE::Net::FReplicationInstanceProtocol* InstanceProtocol, uint32 ConnectionId)

@@ -83,11 +83,11 @@ static bool bIrisAsyncLoadingFailAllLoads;
 FAutoConsoleVariableRef CVarIrisAsyncLoadingFailAllLoads(TEXT("net.Iris.AsyncLoading.FailAllLoads"), bIrisAsyncLoadingFailAllLoads, TEXT("Simulate failing all async loading requests. For debugging purposes."), ECVF_Default);
 #endif
 
-static bool bIrisEnableRemoveReferenceFallbackPath = true;
-FAutoConsoleVariableRef CVarIrisEnableRemoveReferenceFallbackPath(TEXT("net.iris.ObjectReferenceCache.EnableRemoveReferenceFallbackPath"), bIrisEnableRemoveReferenceFallbackPath, TEXT("Whether to enable the slow fallback path or not when ObjectReferenceCache::RemoveReference is passed a null pointer object."), ECVF_Default);
-
 static bool bIrisVerifyOuterForStaleDynamicReferences = true;
 FAutoConsoleVariableRef CVarIrisVerifyOuterForStaleDynamicReferences(TEXT("net.iris.VerifyOuterForStaleDynamicReferences"), bIrisVerifyOuterForStaleDynamicReferences, TEXT("If set, we will verify outer for when creationg stably named references of dynamic objects. Default is true."), ECVF_Default);
+
+static bool bIrisEvictTrackedReferencesWithDynamicOuterFromCache = true;
+FAutoConsoleVariableRef CVarIrisEvictTrackedReferencesWithDynamicOuterFromCache(TEXT("net.iris.EvictTrackedReferencesWithDynamicOuterFromCache"), bIrisEvictTrackedReferencesWithDynamicOuterFromCache, TEXT("If set, relative references to dynamic outer will be evicted from cache once the outer is unregistered and no longer replicates. Default is true."), ECVF_Default);
 
 /**
  * Don't allow infinite recursion of InternalLoadObject - an attacker could
@@ -325,6 +325,40 @@ FNetRefHandle FObjectReferenceCache::PreRegisterObjectReferenceHandle(const UObj
 	return FNetRefHandle::GetInvalid();
 }
 
+bool FObjectReferenceCache::IsCachedOuterChainValid(const UObject* Object, FNetRefHandle RefHandle, const FCachedNetObjectReference& CachedObject) const
+{
+	if (!(RefHandle.IsDynamic() && CachedObject.RelativePath.IsValid()))
+	{
+		return true;
+	}
+
+	const UObject* CurrentOuter = Object->GetOuter();
+	FNetRefHandle CurrentCachedOuterHandle = CachedObject.OuterNetRefHandle;
+
+	while (CurrentOuter != nullptr || CurrentCachedOuterHandle.IsValid())
+	{
+		const FCachedNetObjectReference* CachedOuterPtr = CurrentCachedOuterHandle.IsValid() ? ReferenceHandleToCachedReference.Find(CurrentCachedOuterHandle) : nullptr;
+		if (CachedOuterPtr)
+		{
+			if (CachedOuterPtr->Object.Get() != CurrentOuter)
+			{
+				return false;
+			}
+			if (!(CurrentCachedOuterHandle.IsDynamic() && CachedOuterPtr->RelativePath.IsValid()))
+			{
+				break;
+			}
+			CurrentOuter = CurrentOuter ? CurrentOuter->GetOuter() : nullptr;
+			CurrentCachedOuterHandle = CachedOuterPtr->OuterNetRefHandle;
+		}
+		else
+		{
+			return !CurrentCachedOuterHandle.IsValid();
+		}
+	}
+	return true;
+}
+
 bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object, FNetObjectReference& OutReference, UReplicationSystem* ReplicationSystem)
 {
 	if (!IsValid(Object))
@@ -350,41 +384,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 			FCachedNetObjectReference& CachedObject = *CachedObjectPtr;
 			if (CachedObject.Object.Get() == Object)
 			{
-				bool bOuterChainValid = true;
-				// For relative dynamic references we also need to verify the cached outers
-				if (bIrisVerifyOuterForStaleDynamicReferences && (RefHandle.IsDynamic() && CachedObject.RelativePath.IsValid()))
-				{
-					const UObject* CurrentOuter = Object->GetOuter();
-					FNetRefHandle CurrentCachedOuterHandle = CachedObject.OuterNetRefHandle;
-
-					while (CurrentOuter != nullptr || CurrentCachedOuterHandle.IsValid())
-					{
-						const FCachedNetObjectReference* CachedOuterPtr = CurrentCachedOuterHandle.IsValid() ? ReferenceHandleToCachedReference.Find(CurrentCachedOuterHandle) : nullptr;
-						if (CachedOuterPtr)
-						{
-							if (CachedOuterPtr->Object.Get() != CurrentOuter)
-							{
-								bOuterChainValid = false;
-								break;
-							}
-
-							// No need to go deeper.
-							if (!(CurrentCachedOuterHandle.IsDynamic() && CachedOuterPtr->RelativePath.IsValid()))
-							{
-								break;
-							}
-							
-							CurrentOuter = CurrentOuter ? CurrentOuter->GetOuter() : nullptr;
-							CurrentCachedOuterHandle = CachedOuterPtr->OuterNetRefHandle;
-						}
-						else
-						{
-							// Invalidate reference if we expected the outer to be valid.
-							bOuterChainValid = !CurrentCachedOuterHandle.IsValid();
-							break;
-						}
-					}
-				}
+				const bool bOuterChainValid = !bIrisVerifyOuterForStaleDynamicReferences || IsCachedOuterChainValid(Object, RefHandle, CachedObject);
 
 				if (bOuterChainValid)
 				{
@@ -500,7 +500,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 	if (ReplicationSystem->GetProxyType() == UE::Net::EProxyType::Frontend)
 	{
 		TSharedPtr<FObjectReferenceCache> SharedObjectReferenceCache = FReplicationSystemFactory::GetSharedObjectReferenceCache();
-		if (!ensureMsgf(SharedObjectReferenceCache, TEXT("Failed initializing and retrieving the shared obejct reference cache.")))
+		if (!ensureMsgf(SharedObjectReferenceCache, TEXT("Failed initializing and retrieving the shared object reference cache.")))
 		{
 			return false;
 		}
@@ -585,17 +585,11 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 	// Create reference
 	OutReference = MakeNetObjectReference(CachedObject);
 
-#if UE_NET_CLEANUP_REFERENCES_WITH_DYNAMIC_OUTER
-	// We want to track references with a dynamic root so that we can purge them when the dynamic root is removed
-	if (bIsDynamic)
+	const FNetRefHandle ReplicatedOuterHandle = GetFullyDynamicOuter(CachedObject);
+	if (ReplicatedOuterHandle.IsValid())
 	{
-		const FNetRefHandle ReplicatedOuterHandle = GetDynamicRoot(NetRefHandle);
-		if (ReplicatedOuterHandle.IsValid())
-		{
-			HandleToDynamicOuter.Add(ReplicatedOuterHandle, NetRefHandle);
-		}
+		HandleToDynamicOuter.Add(ReplicatedOuterHandle, NetRefHandle);
 	}
-#endif
 
 	return true;
 }
@@ -713,8 +707,10 @@ void FObjectReferenceCache::AddPreRegisteredReference(FNetRefHandle RefHandle, c
 	}
 }
 
-void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObject* Object)
+void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObject* Object, bool& bOutInvalidatedTrackedSubObjectHandles)
 {
+	bOutInvalidatedTrackedSubObjectHandles = false;
+
 	// Cleanup cached data for dynamic instance
 	const bool bIsDynamic = RefHandle.IsDynamic();
 	if (!bIsDynamic)
@@ -723,6 +719,37 @@ void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObje
 		return;
 	}
 
+	// Util to safely remove object validating that it is the same
+	auto SafeRemoveObjectToRefHandleMapping = [this](const UObject* ObjectKeyToRemove, FNetRefHandle ExpectedRefHandle)
+	{
+		if (ObjectKeyToRemove)
+		{
+			// We create an iterator to avoid having to find the key twice
+			TMap<const UObject*, FNetRefHandle>::TKeyIterator ObjectIt = ObjectToNetReferenceHandle.CreateKeyIterator(ObjectKeyToRemove);
+			if (ObjectIt)
+			{
+				const FNetRefHandle ExistingRefHandle = ObjectIt.Value();
+				if (ExistingRefHandle == ExpectedRefHandle)
+				{
+					UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s removed from ObjectToNetReferenceHandle Object: (0x%p)."), 
+						*ExpectedRefHandle.ToString(), ObjectKeyToRemove);
+					ObjectIt.RemoveCurrent();
+				}
+				else
+				{
+					// If we have an existing handle associated with the Object that differs from the one stored in the cache it means that the client might have destroyed the instance without notifying the replication system
+					// and reused the instance, if that is the case we just leave the association as it is
+					UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: ExistingReference %s != RefHandle being removed: %s, Object: %s (0x%p) "), 
+						*(ExistingRefHandle.ToString()), *ExpectedRefHandle.ToString(), *GetNameSafe(ObjectKeyToRemove), ObjectKeyToRemove);
+				}
+			}
+			else
+			{
+				UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s, Object: %s (0x%p). Skipped removing since ObjectToNetReferenceHandle had no entry"), 
+					*ExpectedRefHandle.ToString(), *GetNameSafe(ObjectKeyToRemove), ObjectKeyToRemove);
+			}
+		}
+	};
 
 	UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s, Object: %s (0x%p)"), *RefHandle.ToString(), *GetNameSafe(Object), Object);
 
@@ -742,27 +769,33 @@ void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObje
 			ensureMsgf(CachedItemToRemove.ObjectKey == nullptr || Object == CachedItemToRemove.ObjectKey, TEXT("ObjectReferenceCache::RemoveReference: %s, Object 0x%p doesn't match cached reference 0x%p."), *RefHandle.ToString(), Object, CachedItemToRemove.ObjectKey);
 		}
 
-#if UE_NET_CLEANUP_REFERENCES_WITH_DYNAMIC_OUTER
-		// We want to remove cached references that referenced the removed dynamic references
-		TArray<FNetRefHandle> SubReferences;
+		// Invalidate subobject references that referenced the removed dynamic root
+		// We keep cache entries intact for relative references so remapping can work later
+		// Note: We do NOT remove from HandleToDynamicOuter here.
+		// This is because we don't know if the root is being destroyed or just filtered out, 
+		// and we need the tracking to persist for UpdateUnresolvableReferenceTracking to be able to remap references if the object becomes relevant again
+		TArray<FNetRefHandle, TInlineAllocator<16>> SubReferences;
 		HandleToDynamicOuter.MultiFind(RefHandle, SubReferences);
 		if (SubReferences.Num())
 		{
 			for (FNetRefHandle SubRefHandle : SubReferences)
 			{
-				FCachedNetObjectReference RemovedSubObjectRef;
-				if (ReferenceHandleToCachedReference.RemoveAndCopyValue(SubRefHandle, RemovedSubObjectRef))
+				if (FCachedNetObjectReference* SubObjectRef = ReferenceHandleToCachedReference.Find(SubRefHandle))
 				{
-					const UObject* SubRefObject = RemovedSubObjectRef.Object.Get();
-					UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s removed from ObjectToNetReferenceHandle. Referenced dynamic %s, Object: %s Pointer: %p"), *SubRefHandle.ToString(), *RefHandle.ToString(), SubRefObject ? *SubRefObject->GetName() : TEXT("NULL"), RemovedSubObjectRef.ObjectKey);
+					UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s invalidating subref %s. Object: %s Pointer: %p"),
+						*RefHandle.ToString(), *SubRefHandle.ToString(),
+						SubObjectRef->Object.Get() ? *SubObjectRef->Object->GetName() : TEXT("NULL"), SubObjectRef->ObjectKey);
 
-					ObjectToNetReferenceHandle.Remove(RemovedSubObjectRef.ObjectKey);
+					// Remove from ObjectToNetReferenceHandle so the object can be remapped later
+					SafeRemoveObjectToRefHandleMapping(SubObjectRef->ObjectKey, SubRefHandle);
+
+					// Invalidate object pointers but keep cache entry for remapping
+					SubObjectRef->ObjectKey = nullptr;
+					SubObjectRef->Object.Reset();
 				}
 			}
-
-			HandleToDynamicOuter.Remove(RefHandle);
+			bOutInvalidatedTrackedSubObjectHandles = true;
 		}
-#endif
 
 		// Remove if RelativePath is invalid
 		if (!CachedItemToRemove.RelativePath.IsValid())
@@ -778,52 +811,9 @@ void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObje
 			CachedItemToRemove.ObjectKey = nullptr;
 			CachedItemToRemove.Object.Reset();
 		}
-	}	
-		
-	if (Object)
-	{
-		// We create an iterator to avoid having to find the key twice
-		TMap<const UObject*, FNetRefHandle>::TKeyIterator ObjectIt = ObjectToNetReferenceHandle.CreateKeyIterator(Object);
-		if (ObjectIt)
-		{
-			const FNetRefHandle ExistingRefHandle = ObjectIt.Value();
-			if (ExistingRefHandle == RefHandle)
-			{
-				UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s removed from ObjectToNetReferenceHandle Object: (0x%p)."), 
-					*RefHandle.ToString(), Object);
-				ObjectIt.RemoveCurrent();
-			}
-			else
-			{
-				// If we have an existing handle associated with the Object that differs from the one stored in the cache it means that the client might have destroyed the instance without notifying the replication system
-				// and reused the instance, if that is the case we just leave the association as it is
-				UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: ExistingReference %s != RefHandle being removed: %s, Object: %s (0x%p) "), 
-					*(ExistingRefHandle.ToString()), *RefHandle.ToString(), *GetNameSafe(Object), Object);
-			}
-		}
-		else
-		{
-			UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s, Object: %s (0x%p). Skipped removing since ObjectToNetReferenceHandle had no entry"), 
-				*RefHandle.ToString(), *GetNameSafe(Object), Object);
-		}
 	}
-	else if (bIrisEnableRemoveReferenceFallbackPath)
-	{
-		bool bSuccesfullyRemoved = false;
-		for (auto RefHandleIt = ObjectToNetReferenceHandle.CreateIterator(); RefHandleIt; ++RefHandleIt)
-		{
-			if (RefHandleIt.Value() == RefHandle)
-			{
-				RefHandleIt.RemoveCurrent();
-				bSuccesfullyRemoved = true;
-				// It's actually bad if we succesfully remove a reference in this horribly slow fallback path. It means it's still need it and we need to figure out how to get rid of it.
-				UE_LOG_REFERENCECACHE(Error, TEXT("ObjectReferenceCache::RemoveReference: %s. Removed RefHandle from ObjectToNetReferenceHandle."), *RefHandle.ToString());
-				ensureMsgf(false, TEXT("FObjectReferenceCache::RemoveReference %s: Slow fallback path for null instance is still needed. It needs further investigation."), *RefHandle.ToString());
-				break;
-			}
-		}
-		UE_CLOG_REFERENCECACHE(!bSuccesfullyRemoved, Verbose, TEXT("ObjectReferenceCache::RemoveReference: %s. Failed removing RefHandle from ObjectToNetReferenceHandle."), *RefHandle.ToString());
-	}
+
+	SafeRemoveObjectToRefHandleMapping(Object, RefHandle);
 }
 
 UObject* FObjectReferenceCache::GetObjectFromReferenceHandle(FNetRefHandle RefHandle)
@@ -923,11 +913,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 			}
 		}
 #endif
-
-		check(IsValid(Object));
-
 		UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ObjectReferenceCache::ResolveObjectRefererenceHandle Found existing object for %s for Object: %s Pointer: 0x%p"), *RefHandle.ToString(), ToCStr(Object->GetPathName()), Object);
-
 		return Object;
 	}
 
@@ -1354,22 +1340,78 @@ FNetObjectReference FObjectReferenceCache::GetReplicatedOuter(const FNetObjectRe
 	return FNetObjectReference();
 }
 
-FNetRefHandle FObjectReferenceCache::GetDynamicRoot(const FNetRefHandle Handle) const
+FNetRefHandle FObjectReferenceCache::GetFullyDynamicOuter(const FCachedNetObjectReference& Reference) const
 {
-	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
-	const FCachedNetObjectReference* CachedObject = ReferenceHandleToCachedReference.Find(Handle);
-	while (CachedObject && CachedObject->OuterNetRefHandle.IsValid())
-	{
-		CachedObject = ReferenceHandleToCachedReference.Find(CachedObject->OuterNetRefHandle);
-	}
-
-	if (CachedObject && CachedObject->NetRefHandle.IsDynamic())
-	{
-		return CachedObject->NetRefHandle;
-	}
-	else
+	if (!Reference.NetRefHandle.IsDynamic() || !Reference.RelativePath.IsValid())
 	{
 		return FNetRefHandle::GetInvalid();
+	}
+
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
+	const FCachedNetObjectReference* CachedObject = &Reference;
+	while (CachedObject && CachedObject->NetRefHandle.IsDynamic())
+	{
+		if (CachedObject->RelativePath.IsValid())
+		{
+			CachedObject = ReferenceHandleToCachedReference.Find(CachedObject->OuterNetRefHandle);
+		}
+		else
+		{
+			return CachedObject->NetRefHandle;
+		}
+	}
+
+	return FNetRefHandle::GetInvalid();
+}
+
+uint32 FObjectReferenceCache::GetNumObjectsWithTrackedSubObjectHandles() const
+{
+	return (uint32)HandleToDynamicOuter.Num();
+}
+
+void FObjectReferenceCache::GetTrackedSubObjectHandles(FNetRefHandle ReplicatedObjectHandle, TArray<FNetRefHandle>& OutSubObjectHandles) const
+{
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
+	HandleToDynamicOuter.MultiFind(ReplicatedObjectHandle, OutSubObjectHandles);
+}
+
+void FObjectReferenceCache::MarkTrackedSubObjectHandlesForEviction(FInternalNetRefIndex ObjectIndex, FNetRefHandle ReplicatedObjectHandle)
+{
+	if (!bIrisEvictTrackedReferencesWithDynamicOuterFromCache)
+	{
+		return;
+	}
+
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
+	DynamicHandlesToEvictFromCache.Add(ObjectIndex, ReplicatedObjectHandle);
+}
+
+void FObjectReferenceCache::OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices)
+{
+	if (!bIrisEvictTrackedReferencesWithDynamicOuterFromCache)
+	{
+		return;
+	}
+
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
+	for (const FInternalNetRefIndex ObjectIndex : FreedIndices)
+	{
+		FNetRefHandle HandleWithDynamicReferences;
+		if (DynamicHandlesToEvictFromCache.RemoveAndCopyValue(ObjectIndex, HandleWithDynamicReferences))
+		{
+			// Evict tracked dynamice relative references
+			TArray<FNetRefHandle, TInlineAllocator<16>> SubReferences;
+			HandleToDynamicOuter.MultiFind(HandleWithDynamicReferences, SubReferences);
+			if (SubReferences.Num())
+			{
+				for (FNetRefHandle SubRefHandle : SubReferences)
+				{
+					ReferenceHandleToCachedReference.Remove(SubRefHandle);
+					UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::OnInternalNetRefIndicesFreed: Evicting invalidating subref %s.from cache"), *SubRefHandle.ToString());
+				}
+				HandleToDynamicOuter.Remove(HandleWithDynamicReferences);
+			}
+		}
 	}
 }
 
@@ -1602,21 +1644,16 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 
 		UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::ReadFullReferenceInternal Added cache for %s for Object: %s, OuterHandle %s"),
 			*CachedObject.NetRefHandle.ToString(), *RelativePath.ToString(), *OuterRef.GetRefHandle().ToString());
-	}
 
-	OutObjectRef = FNetObjectReference(NetRefHandle);
-
-#if UE_NET_CLEANUP_REFERENCES_WITH_DYNAMIC_OUTER
-	// We want to track references with a dynamic root so that we can purge them when the dynamic root is removed
-	if (NetRefHandle.IsDynamic() && OuterRef.IsValid())
-	{
-		FNetRefHandle DynamicOuterHandle = GetDynamicRoot(NetRefHandle);
+		// We want to track references with a dynamic root so that we can purge them when the dynamic root is removed
+		const FNetRefHandle DynamicOuterHandle = GetFullyDynamicOuter(CachedObject);
 		if (DynamicOuterHandle.IsValid())
 		{
 			HandleToDynamicOuter.Add(DynamicOuterHandle, NetRefHandle);
 		}
 	}
-#endif
+
+	OutObjectRef = FNetObjectReference(NetRefHandle);
 }
 
 void FObjectReferenceCache::ReadFullReference(FNetSerializationContext& Context, FNetObjectReference& OutRef)

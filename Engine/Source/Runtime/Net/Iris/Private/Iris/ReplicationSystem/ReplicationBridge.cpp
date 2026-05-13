@@ -88,10 +88,6 @@ bool UReplicationBridge::CacheNetRefHandleCreationInfo(FNetRefHandle Handle)
 	return false;
 }
 
-void UReplicationBridge::DetachInstance(FNetRefHandle Handle)
-{
-}
-
 void UReplicationBridge::PruneStaleObjects()
 {
 }
@@ -119,11 +115,6 @@ void UReplicationBridge::CallUpdateInstancesWorldLocation()
 	UpdateInstancesWorldLocation();
 }
 
-void UReplicationBridge::CallDetachInstance(FNetRefHandle Handle)
-{
-	DetachInstance(Handle);
-}
-
 void UReplicationBridge::CallPruneStaleObjects()
 {
 	PruneStaleObjects();
@@ -136,6 +127,34 @@ bool UReplicationBridge::CallCacheNetRefHandleCreationInfo(FNetRefHandle Handle)
 
 UReplicationBridge::~UReplicationBridge()
 {
+}
+
+void UReplicationBridge::UnregisterInstance(UE::Net::FInternalNetRefIndex InternalNetRefIndex)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	// If a dynamic replicated object stops replicating, it means that any reference to it or relative to it must be invalidated in the cache.
+	// If object actually is destroyed we can also evict cached entries from cache as it will not replicate again.
+	FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalNetRefIndex);
+	if (ObjectData.RefHandle.IsDynamic())
+	{
+		const UObject* Instance = ObjectReferenceCache->GetObjectFromReferenceHandle(ObjectData.RefHandle);
+		// In particular for subobjects its likely to get duplicate calls to UnregisterInstance in which case GetObjectFromReferenceHandle will fail to retrieve the instance. We really want to pass a valid object pointer to avoid a slow path iterating over every NetRefHandle.
+		if (!Instance)
+		{
+			Instance = NetRefHandleManager->GetReplicatedObjectInstance(InternalNetRefIndex);
+		}
+		bool bInvalidatedSubObjectReferences = false;
+		ObjectReferenceCache->RemoveReference(ObjectData.RefHandle, Instance, bInvalidatedSubObjectReferences);
+
+		// Flag for eviction from cache.
+		const bool bDestroyed = ObjectData.bTearOff || (ObjectData.InternalDetachReason == EInternalDetachReason::Normal || ObjectData.InternalDetachReason == EInternalDetachReason::TornOff);
+		if (bDestroyed && bInvalidatedSubObjectReferences)
+		{
+			ObjectReferenceCache->MarkTrackedSubObjectHandlesForEviction(InternalNetRefIndex, ObjectData.RefHandle);
+		}
+	}
 }
 
 void UReplicationBridge::Initialize(UReplicationSystem* InReplicationSystem)
@@ -293,9 +312,9 @@ void UReplicationBridge::InternalStartDestroyLocalObject(UE::Net::FInternalNetRe
 	InternalDetachInstanceFromNetRefHandle(InternalReplicationIndex);
 
 	// Allow derived bridges to cleanup any instance info they have stored
-	// TODO: Call/DetachInstance should be deprecated and replace with direct call to UnRegisterInstance and NetObjectFactory method if still relevant.
 	FNetRefHandle Handle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(InternalReplicationIndex);
-	CallDetachInstance(Handle);
+
+	UnregisterInstance(InternalReplicationIndex);
 
 	if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::Flush))
 	{

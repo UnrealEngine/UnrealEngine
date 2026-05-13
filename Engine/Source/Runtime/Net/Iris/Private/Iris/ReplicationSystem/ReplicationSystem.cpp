@@ -391,6 +391,7 @@ public:
 	{
 		ReplicationSystemInternal.GetFiltering().OnInternalNetRefIndicesFreed(FreedIndices);
 		ReplicationSystemInternal.GetConditionals().OnInternalNetRefIndicesFreed(FreedIndices);
+		ReplicationSystemInternal.GetObjectReferenceCache().OnInternalNetRefIndicesFreed(FreedIndices);
 	}
 
 	void StartPreSendUpdate()
@@ -845,6 +846,8 @@ public:
 	void UpdateUnresolvableReferenceTracking()
 	{
 		IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationSystem_UpdateUnresolvableReferenceTracking);
+
+		UE_NET_TRACE_FRAME_STATSCOUNTER(ReplicationSystem->GetId(), ObjectReferenceCache.GetNumObjectsWithTrackedSubObjectHandles, ReplicationSystemInternal.GetObjectReferenceCache().GetNumObjectsWithTrackedSubObjectHandles(), ENetTraceVerbosity::Verbose);	
 
 		FReplicationConnections& Connections = ReplicationSystemInternal.GetConnections();
 		auto UpdateUnresolvableReferenceTracking = [&Connections](uint32 ConnectionId)

@@ -73,6 +73,18 @@ public:
 
 	[[nodiscard]] FString PrintObjectInfo(FInternalNetRefIndex ObjectIndex, FNetRefHandle NetRefHandle) const;
 
+	// Get the number of unresolved handles we are tracking
+	uint32 GetNumTrackedUnresolvedHandleToDependents() const
+	{
+		return UnresolvedHandleToDependents.Num();
+	}
+
+	// Get the number of resolved dynamic handles we are tracking
+	uint32 GetNumTrackedResolvedDynamicHandleToDependents() const
+	{
+		return ResolvedDynamicHandleToDependents.Num();
+	}
+
 private:
 	// ChangeMaskOffset -> FNetRefHandle
 	enum EConstants : uint32

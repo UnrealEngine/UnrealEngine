@@ -7,6 +7,7 @@
 #include "Iris/ReplicationSystem/ReplicationRecord.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
+#include "Iris/ReplicationSystem/ReplicationReader.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Logging/LogScopedVerbosityOverride.h"
@@ -1892,7 +1893,6 @@ UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestCreateRootAndCondNeverSubOb
 	// Verify that we have released all internal objects and have no pending references.
 	UpdateAndVerifyThatAllInternalIndicesAreReleased();
 }
-
 
 UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestAddCondNeverSubObjectAndDestroyRootWithFlushRootSameFrameDelayBeforeSend)
 {
@@ -3866,6 +3866,192 @@ UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestCreateAndDestroyObjectsWith
 		UE_NET_ASSERT_TRUE(ServerObject2->StructD.IntB == ClientObject2->StructD.IntB);
 	}
 }
+
+// Test references to a stable subobject of a dynamic replicated object
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemapOfReferenceToStableSubObject)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	// Since we are validating this as part of this test, we need to ensure it is enabled
+	TGuardConsoleVariable<bool> CVarOverride(TEXT("net.iris.EvictTrackedReferencesWithDynamicOuterFromCache"), true);
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object with stable subobject on server
+	UTestReplicatedIrisObjectWithStableSubObject* ServerObject = Server->CreateObject<UTestReplicatedIrisObjectWithStableSubObject>();
+
+	// Spawn objects referencing the first one and its subobject
+	UTestReplicatedIrisObjectWithObjectReference* ServerObject2 = Server->CreateObject<UTestReplicatedIrisObjectWithObjectReference>();
+	UTestReplicatedIrisObjectWithObjectReference* ServerObject3 = Server->CreateObject<UTestReplicatedIrisObjectWithObjectReference>();
+
+	// Object2 references default (stable named subobject) 
+	ServerObject2->WeakObjectPtrObjectRef = ServerObject->DefaultSubObject;
+
+	// Object3 references dynamic object
+	ServerObject3->WeakObjectPtrObjectRef = ServerObject;
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that objects exist and that we can correctly resolve the references
+	{
+		UTestReplicatedIrisObjectWithStableSubObject* ClientObject = Cast<UTestReplicatedIrisObjectWithStableSubObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));	
+		UTestReplicatedIrisObjectWithObjectReference* ClientObject2 = Cast<UTestReplicatedIrisObjectWithObjectReference>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject2->NetRefHandle));	
+		UTestReplicatedIrisObjectWithObjectReference* ClientObject3 = Cast<UTestReplicatedIrisObjectWithObjectReference>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject3->NetRefHandle));	
+
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+		UE_NET_ASSERT_NE(ClientObject2, nullptr);
+		UE_NET_ASSERT_NE(ClientObject3, nullptr);
+		UE_NET_ASSERT_EQ((UObject*)ClientObject->DefaultSubObject, (UObject*)ClientObject2->WeakObjectPtrObjectRef.Get());
+		UE_NET_ASSERT_EQ((UObject*)ClientObject, (UObject*)ClientObject3->WeakObjectPtrObjectRef.Get());
+	}
+
+	// We want to monitor the reader
+	const FReplicationConnection* Connection = Client->GetReplicationSystem()->GetReplicationSystemInternal()->GetConnections().GetConnection(Client->LocalConnectionId);
+	const FReplicationReader* ReplicationReader = Connection->ReplicationReader;
+	const FObjectReferenceCache* ServerObjectReferenceCache = &Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetObjectReferenceCache();
+	const FObjectReferenceCache* ClientObjectReferenceCache = &Client->GetReplicationSystem()->GetReplicationSystemInternal()->GetObjectReferenceCache();
+
+	// Verify tracking for client
+	{
+		const uint32 NumTrackedUnresolvedHandleToDependents = ReplicationReader->GetNumTrackedUnresolvedHandleToDependents();
+		const uint32 NumTrackedResolvedDynamicHandleToDependents = ReplicationReader->GetNumTrackedResolvedDynamicHandleToDependents();
+		const uint32 NumObjectsWithTrackedSubObjects = ClientObjectReferenceCache->GetNumObjectsWithTrackedSubObjectHandles();
+
+		UE_NET_ASSERT_EQ(NumTrackedUnresolvedHandleToDependents, 0U);
+		UE_NET_ASSERT_EQ(NumTrackedResolvedDynamicHandleToDependents, 2U);
+		UE_NET_ASSERT_EQ(NumObjectsWithTrackedSubObjects, 1U);
+	}
+
+	// Verify tracking for server
+	{
+		const uint32 NumObjectsWithTrackedSubObjects = ServerObjectReferenceCache->GetNumObjectsWithTrackedSubObjectHandles();
+
+		// We expect that we are tracking one object with relative references.
+		UE_NET_ASSERT_EQ(NumObjectsWithTrackedSubObjects, 1U);
+	}
+
+	// Filter out object with default subobject
+	ReplicationSystem->AddToGroup(ReplicationSystem->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
+
+	Server->UpdateAndSend({Client});
+
+	// Verify new state
+	{
+		UTestReplicatedIrisObjectWithStableSubObject* ClientObject = Cast<UTestReplicatedIrisObjectWithStableSubObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));	
+		UTestReplicatedIrisObjectWithObjectReference* ClientObject2 = Cast<UTestReplicatedIrisObjectWithObjectReference>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject2->NetRefHandle));	
+		UTestReplicatedIrisObjectWithObjectReference* ClientObject3 = Cast<UTestReplicatedIrisObjectWithObjectReference>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject3->NetRefHandle));	
+
+		UE_NET_ASSERT_EQ(ClientObject, nullptr);
+		UE_NET_ASSERT_NE(ClientObject2, nullptr);
+
+		// Issue: Not really related to networking.
+		// To fix, default subobjects needs to be invalidated with owning objects.
+		// Since we have not run GC this is still legit and nothing marks it as garbage even though the root is.
+		// UE_NET_ASSERT_EQ((UObject*)ClientObject2->WeakObjectPtrObjectRef.Get(), nullptr);
+		UE_NET_ASSERT_EQ((UObject*)ClientObject3->WeakObjectPtrObjectRef.Get(), nullptr);
+	}
+
+	// Reenable replication of ObjectA again to try to replicate it to server now that it should succeed
+	ReplicationSystem->RemoveFromGroup(ReplicationSystem->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
+
+	// Create new object referencing the original default subobject on the server.
+	UTestReplicatedIrisObjectWithObjectReference* ServerObject4 = Server->CreateObject<UTestReplicatedIrisObjectWithObjectReference>();
+	// Object4 references default (stable named subobject) 
+	ServerObject4->WeakObjectPtrObjectRef = ServerObject->DefaultSubObject;
+
+	Server->UpdateAndSend({Client});
+
+	// Verify tracking for client
+	{
+		const uint32 NumTrackedUnresolvedHandleToDependents = ReplicationReader->GetNumTrackedUnresolvedHandleToDependents();
+		const uint32 NumTrackedResolvedDynamicHandleToDependents = ReplicationReader->GetNumTrackedResolvedDynamicHandleToDependents();
+		const uint32 NumObjectsWithTrackedSubObjects = ClientObjectReferenceCache->GetNumObjectsWithTrackedSubObjectHandles();
+
+		UE_NET_ASSERT_EQ(NumTrackedUnresolvedHandleToDependents, 0U);
+		UE_NET_ASSERT_EQ(NumTrackedResolvedDynamicHandleToDependents, 3U);
+		UE_NET_ASSERT_EQ(NumObjectsWithTrackedSubObjects, 1U);
+	}
+
+	// Verify that objects exist and that we can resolve the reference
+	{
+		UTestReplicatedIrisObjectWithStableSubObject* ClientObject = Cast<UTestReplicatedIrisObjectWithStableSubObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));	
+		UTestReplicatedIrisObjectWithObjectReference* ClientObject2 = Cast<UTestReplicatedIrisObjectWithObjectReference>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject2->NetRefHandle));	
+		UTestReplicatedIrisObjectWithObjectReference* ClientObject3 = Cast<UTestReplicatedIrisObjectWithObjectReference>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject3->NetRefHandle));	
+		UTestReplicatedIrisObjectWithObjectReference* ClientObject4 = Cast<UTestReplicatedIrisObjectWithObjectReference>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject4->NetRefHandle));	
+
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+		UE_NET_ASSERT_NE(ClientObject2, nullptr);
+		UE_NET_ASSERT_NE(ClientObject3, nullptr);
+
+		// This should be remapped as it is a reference to a replicated object.
+		UE_NET_ASSERT_EQ((UObject*)ClientObject, (UObject*)ClientObject3->WeakObjectPtrObjectRef.Get());
+
+		// This should be properly resolved to the new instance
+		UE_NET_ASSERT_EQ((UObject*)ClientObject->DefaultSubObject, (UObject*)ClientObject4->WeakObjectPtrObjectRef.Get());
+
+		// This should be remapped to the new instance.
+		UE_NET_ASSERT_EQ((UObject*)ClientObject->DefaultSubObject, (UObject*)ClientObject2->WeakObjectPtrObjectRef.Get());
+	}
+
+	// Destroy object
+	Server->DestroyObject(ServerObject);
+
+	Server->UpdateAndSend({Client});
+	Server->UpdateAndSend({Client});
+
+	// Verify tracking for client
+	{
+		const uint32 NumTrackedUnresolvedHandleToDependents = ReplicationReader->GetNumTrackedUnresolvedHandleToDependents();
+		const uint32 NumTrackedResolvedDynamicHandleToDependents = ReplicationReader->GetNumTrackedResolvedDynamicHandleToDependents();
+		const uint32 NumObjectsWithTrackedSubObjects = ClientObjectReferenceCache->GetNumObjectsWithTrackedSubObjectHandles();
+
+		// We now expect all to be cleaned up
+		UE_NET_ASSERT_EQ(NumTrackedUnresolvedHandleToDependents, 0U);
+		UE_NET_ASSERT_EQ(NumTrackedResolvedDynamicHandleToDependents, 0U);
+		UE_NET_ASSERT_EQ(NumObjectsWithTrackedSubObjects, 0U);
+	}
+
+	// Verify tracking for server
+	{
+		const uint32 NumObjectsWithTrackedSubObjects = ServerObjectReferenceCache->GetNumObjectsWithTrackedSubObjectHandles();
+
+		// We now expect all to be cleaned up
+		UE_NET_ASSERT_EQ(NumObjectsWithTrackedSubObjects, 0U);
+	}
+}
+
+#if 0 //$TODO: Currently the test framework does not support stable subobjects in the creationheader, See: iris specific tests in UNetTestStableSubObject instead for tests with deferred creation
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestDeferredCreateOfFlushedRootWithDefaultSubObject)
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::VeryVerbose);
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object with default subobject on server
+	UTestReplicatedIrisObjectWithStableSubObject* ServerObject = Server->CreateObject<UTestReplicatedIrisObjectWithStableSubObject>();
+
+	// Replicate the default subobject as well.
+	Server->ReplicationBridge->BeginReplication(ServerObject->NetRefHandle, ServerObject->DefaultSubObject);
+
+	// Spawn objects referencing the first one and its subobject
+	UTestReplicatedIrisObjectWithObjectReference* ServerObject2 = Server->CreateObject<UTestReplicatedIrisObjectWithObjectReference>();
+	UTestReplicatedIrisObjectWithObjectReference* ServerObject3 = Server->CreateObject<UTestReplicatedIrisObjectWithObjectReference>();
+
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Before fix this would remove all cached entries in object referencecache prematurely 
+	Server->UpdateAndSend({});
+
+	Server->UpdateAndSend({Client});
+}
+#endif
 
 } // end namespace UE::Net::Private
 
