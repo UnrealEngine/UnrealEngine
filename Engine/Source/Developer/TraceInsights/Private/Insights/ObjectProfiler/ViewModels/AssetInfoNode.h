@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "UObject/NameTypes.h"
+
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 
 namespace UE::Insights::ObjectProfiler
