@@ -237,6 +237,18 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 		return;
 	}
 
+	// Lookups iterate AccumulatedOffsetCache and break when StartFrame exceeds
+	// the query time, so the cache must stay sorted by StartFrame.
+	auto InsertSortedByStartFrame = [this](const FRootMotionAccumulatedOffset& Entry)
+	{
+		int32 Idx = AccumulatedOffsetCache.Num();
+		while (Idx > 0 && AccumulatedOffsetCache[Idx - 1].StartFrame > Entry.StartFrame)
+		{
+			--Idx;
+		}
+		AccumulatedOffsetCache.Insert(Entry, Idx);
+	};
+
 	// Collect KeepState sections and transitions
 	TSet<UMovieSceneSection*> KeepStateSectionSet;
 	TArray<UMovieSceneAnimTransitionSectionBase*> Transitions;
@@ -277,9 +289,10 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 		FFrameTime EntryStartFrame;
 		UMovieSceneSection* Section;
 		FFrameTime EvalTime;
-		// Transition entries use the prior accumulator as-is; the runtime
-		// applies its own Delta on top during the transition.
-		bool bIsTransition = false;
+		// If set, the cache entry's OwnerSection is this section; the bake
+		// still samples Section. Used to anchor a downstream section to an
+		// upstream section's accumulated position.
+		UMovieSceneSection* OwnerSectionOverride = nullptr;
 	};
 
 	TArray<FPendingEntry> PendingEntries;
@@ -325,45 +338,97 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 		}
 	}
 
+	TSet<TPair<UMovieSceneSection*, UMovieSceneSection*>> ExplicitTransitions;
+
 	for (UMovieSceneAnimTransitionSectionBase* Transition : Transitions)
 	{
-		if (!KeepStateSectionSet.Contains(Transition->FromSection.Get()))
-		{
-			continue;
-		}
-
 		TRange<FFrameNumber> TransitionRange = Transition->GetRange();
 		if (TransitionRange.IsEmpty() || !TransitionRange.HasLowerBound() || !TransitionRange.HasUpperBound())
 		{
 			continue;
 		}
 
-		FFrameNumber TransitionStart = TransitionRange.GetLowerBoundValue();
-		FFrameNumber TransitionEnd = TransitionRange.GetUpperBoundValue();
-
+		UMovieSceneSection* FromSection = Transition->FromSection.Get();
+		UMovieSceneSection* ToSection = Transition->ToSection.Get();
+		if (!FromSection || !ToSection)
 		{
-			FPendingEntry Entry;
-			Entry.EntryStartFrame = TransitionStart;
-			Entry.Section = Transition->FromSection.Get();
-			Entry.EvalTime = FFrameTime(TransitionStart);
-			Entry.bIsTransition = true;
-			PendingEntries.Add(Entry);
+			continue;
 		}
 
-		if (Transition->FromSection
-			&& Transition->FromSection->HasEndFrame()
-			&& TransitionEnd != Transition->FromSection->GetExclusiveEndFrame())
+		ExplicitTransitions.Add({FromSection, ToSection});
+
+		if (!KeepStateSectionSet.Contains(FromSection))
 		{
+			continue;
+		}
+
+		FFrameNumber TransitionStart = TransitionRange.GetLowerBoundValue();
+
+		if (FromSection->HasEndFrame() && TransitionStart >= FromSection->GetExclusiveEndFrame())
+		{
+			continue;
+		}
+
+		FPendingEntry Entry;
+		Entry.EntryStartFrame = TransitionStart;
+		Entry.Section = FromSection;
+		Entry.EvalTime = FFrameTime(TransitionStart);
+		Entry.OwnerSectionOverride = ToSection;
+		PendingEntries.Add(Entry);
+	}
+
+	// Anchor pairs of consecutive AccumulatedOffset sections that overlap on
+	// the same row without an explicit transition between them.
+	{
+		TArray<UMovieSceneSection*> SortedAccumulatedOffset;
+		for (UMovieSceneSection* Section : OwningTrack->GetAllSections())
+		{
+			if (!Section || Cast<UMovieSceneAnimTransitionSectionBase>(Section)
+				|| !Section->HasStartFrame() || !Section->HasEndFrame())
+			{
+				continue;
+			}
+			auto* Settings = Section->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+			if (Settings
+				&& Settings->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::AccumulatedOffset)
+			{
+				SortedAccumulatedOffset.Add(Section);
+			}
+		}
+		SortedAccumulatedOffset.Sort([](const UMovieSceneSection& X, const UMovieSceneSection& Y)
+		{
+			return X.GetInclusiveStartFrame() < Y.GetInclusiveStartFrame();
+		});
+
+		for (int32 SectionIndex = 0; SectionIndex + 1 < SortedAccumulatedOffset.Num(); ++SectionIndex)
+		{
+			UMovieSceneSection* From = SortedAccumulatedOffset[SectionIndex];
+			UMovieSceneSection* To = SortedAccumulatedOffset[SectionIndex + 1];
+			if (ExplicitTransitions.Contains({From, To}))
+			{
+				continue;
+			}
+			if (From->GetRowIndex() != To->GetRowIndex())
+			{
+				continue;
+			}
+			const FFrameNumber FromEnd = From->GetExclusiveEndFrame();
+			const FFrameNumber ToStart = To->GetInclusiveStartFrame();
+			if (ToStart >= FromEnd)
+			{
+				continue;
+			}
+
 			FPendingEntry Entry;
-			Entry.EntryStartFrame = TransitionEnd;
-			Entry.Section = Transition->FromSection.Get();
-			Entry.EvalTime = FFrameTime(TransitionEnd - 1);
-			Entry.bIsTransition = true;
+			Entry.EntryStartFrame = ToStart;
+			Entry.Section = From;
+			Entry.EvalTime = FFrameTime(ToStart);
+			Entry.OwnerSectionOverride = To;
 			PendingEntries.Add(Entry);
 		}
 	}
 
-	PendingEntries.Sort([](const FPendingEntry& A, const FPendingEntry& B)
+	PendingEntries.StableSort([](const FPendingEntry& A, const FPendingEntry& B)
 	{
 		return A.EntryStartFrame < B.EntryStartFrame;
 	});
@@ -399,7 +464,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			InitialEntry.AnimSpaceAccumulatedOffset = Settings->InitialRootTransform;
 			InitialEntry.Weight = 1.0f;
 			InitialEntry.OwnerSection = Section;
-			AccumulatedOffsetCache.Add(InitialEntry);
+			InsertSortedByStartFrame(InitialEntry);
 		}
 	}
 
@@ -414,15 +479,8 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			FRootMotionAccumulatedOffset CacheEntry;
 			CacheEntry.StartFrame = Pending.EntryStartFrame;
 			CacheEntry.Weight = 1.0f;
-			CacheEntry.OwnerSection = Pending.Section;
-
-			if (Pending.bIsTransition)
-			{
-				CacheEntry.AccumulatedOffset = GetAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section);
-				CacheEntry.AnimSpaceAccumulatedOffset = GetAnimSpaceAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section);
-				AccumulatedOffsetCache.Add(CacheEntry);
-				continue;
-			}
+			CacheEntry.OwnerSection = Pending.OwnerSectionOverride
+				? Pending.OwnerSectionOverride : Pending.Section;
 
 			// Bake in animation space (skip conversion), then combine
 			// with the accumulated offset from earlier entries.
@@ -439,9 +497,12 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 				: Settings->InitialRootTransform;
 			FTransform Delta = InitialRoot.Inverse() * Result.RootMotionTransform;
 
-			// Apply the user-keyed offset to the delta so that subsequent
-			// sections accumulate on top of the offset. Mirrors the
-			// RootTransformOffset logic in the runtime conversion task.
+			// Bake the user-keyed offset into Delta only for entries that
+			// anchor evaluation outside the owning section.
+			const bool bIsEndOfSectionEntry = Pending.Section->HasEndFrame()
+				&& Pending.EntryStartFrame.FrameNumber == Pending.Section->GetExclusiveEndFrame();
+			const bool bShouldBakeOffset = Pending.OwnerSectionOverride || bIsEndOfSectionEntry;
+			if (bShouldBakeOffset)
 			{
 				FVector OffsetLocation = FVector::ZeroVector;
 				FRotator OffsetRotation = FRotator::ZeroRotator;
@@ -476,7 +537,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 				CacheEntry.AccumulatedOffset = Delta;
 				CacheEntry.AnimSpaceAccumulatedOffset = Delta;
 			}
-			AccumulatedOffsetCache.Add(CacheEntry);
+			InsertSortedByStartFrame(CacheEntry);
 		}
 		else
 		{
@@ -493,8 +554,9 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			CacheEntry.AccumulatedOffset = Result.RootMotionTransform;
 			CacheEntry.AnimSpaceAccumulatedOffset = Result.AnimationSpaceRootMotion;
 			CacheEntry.Weight = 1.0f;
-			CacheEntry.OwnerSection = Pending.Section;
-			AccumulatedOffsetCache.Add(CacheEntry);
+			CacheEntry.OwnerSection = Pending.OwnerSectionOverride
+				? Pending.OwnerSectionOverride : Pending.Section;
+			InsertSortedByStartFrame(CacheEntry);
 		}
 	}
 

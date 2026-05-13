@@ -144,7 +144,6 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 	EMovieSceneRootMotionSpace ThisRootSpace = EMovieSceneRootMotionSpace::AnimationSpace;
 
 	bool bUseAccumulatedOffset = false;
-	FTransform ResolvedAccumulatedTransform = FTransform::Identity;
 	FTransform ResolvedAnimSpaceAccumulatedTransform = FTransform::Identity;
 	FTransform ResolvedInitialRootTransform = FTransform::Identity;
 
@@ -199,8 +198,6 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 						if (bUseAccumulatedOffset)
 						{
 							Conversion |= ESpaceConversions::AccumulatedOffset;
-							ResolvedAccumulatedTransform =
-								RootMotionSection->GetAccumulatedOffsetForSection(CurrentTime, OwnerSection);
 							ResolvedAnimSpaceAccumulatedTransform =
 								RootMotionSection->GetAnimSpaceAccumulatedOffsetForSection(CurrentTime, OwnerSection);
 						}
@@ -252,16 +249,13 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 	{
 		Conversion |= ESpaceConversions::ComponentToActorRotation;
 
-		if (!bUseAccumulatedOffset)
+		if (bRootComponentHasKeyedTransform)
 		{
-			if (bRootComponentHasKeyedTransform)
-			{
-				Conversion |= ESpaceConversions::AnimationToWorld;
-			}
-			else if (Context.TransformOriginSystem && Context.TransformOriginSystem->GetTransformOrigin(MixerEntry.InstanceHandle, TransformOrigin))
-			{
-				Conversion |= ESpaceConversions::TransformOriginToWorld;
-			}
+			Conversion |= ESpaceConversions::AnimationToWorld;
+		}
+		else if (Context.TransformOriginSystem && Context.TransformOriginSystem->GetTransformOrigin(MixerEntry.InstanceHandle, TransformOrigin))
+		{
+			Conversion |= ESpaceConversions::TransformOriginToWorld;
 		}
 	}
 	else
@@ -277,7 +271,6 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 
 		if (bUseAccumulatedOffset)
 		{
-			Task.AccumulatedTransform = ResolvedAccumulatedTransform;
 			Task.AnimSpaceAccumulatedTransform = ResolvedAnimSpaceAccumulatedTransform;
 			Task.InitialAnimRootTransform = ResolvedInitialRootTransform;
 		}
