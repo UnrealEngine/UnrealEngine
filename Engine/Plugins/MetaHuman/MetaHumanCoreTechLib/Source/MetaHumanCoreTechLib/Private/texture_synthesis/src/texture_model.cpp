@@ -538,7 +538,7 @@ void TextureModel::GradeHF(ImageType& HF,
     TITAN_NAMESPACE::TaskThreadPool* task_thread_pool) const
 {
     const int resolution = int(HF.cols());
-    const Scalar div3 { 1.0 / 3.0 };
+    const Scalar div3 = static_cast<Scalar>(1.0 / 3.0);
     auto grade_hf = [&](int start, int end)
     {
         for (int r = start; r < end; ++r)

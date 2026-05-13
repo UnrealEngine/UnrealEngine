@@ -46,7 +46,7 @@ private:
 
 	TArray<float> PreviousCurves;
 
-	float SparsePrecision = 0.001;
+	float SparsePrecision = 0.001f;
 	float SparseFullDataInterval = 1;
 	float SparseLastFullDataTime = -1;
 

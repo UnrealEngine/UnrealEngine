@@ -116,8 +116,8 @@ void PBDRigidParticleDefaultConstruct(FConcrete& Concrete, const FPBDRigidPartic
 	Concrete.SetCollisionGroup(0);
 	Concrete.SetLinearImpulseVelocity(TVector<T, d>(0));
 	Concrete.SetAngularImpulseVelocity(TVector<T, d>(0));
-	Concrete.SetMaxLinearSpeedSq(TNumericLimits<T>::Max());
-	Concrete.SetMaxAngularSpeedSq(TNumericLimits<T>::Max());
+	Concrete.SetMaxLinearSpeedSq(TNumericLimits<float>::Max());
+	Concrete.SetMaxAngularSpeedSq(TNumericLimits<float>::Max());
 	Concrete.SetInitialOverlapDepenetrationVelocity(-1.0f);
 	Concrete.SetSleepThresholdMultiplier(1.0f);
 	Concrete.SetM(1);

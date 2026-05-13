@@ -108,7 +108,7 @@ namespace UE::RivermaxCore::Private
 		ECVF_Default);
 
 	static TAutoConsoleVariable<float> CVarRivermaxOutputCommitChunksOffsetPercent(
-		TEXT("Rivermax.Output.CommitChunksOffsetPercent"), 0.3,
+		TEXT("Rivermax.Output.CommitChunksOffsetPercent"), 0.3f,
 		TEXT("This CVar will allow for chunks to be committed before the next alignment point if it is at all possible.\n\
 		The value indicates in percent of frame time how much earlier the Rivermax plugin will attempt to commit chunks."),
 		ECVF_Default);

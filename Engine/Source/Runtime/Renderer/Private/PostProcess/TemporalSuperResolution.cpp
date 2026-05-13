@@ -349,12 +349,12 @@ TAutoConsoleVariable<int32> CVarTSRThinGeometryCoverageShadingRange(
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMaxRelaxationWeight(
-	TEXT("r.TSR.ThinGeometryDetection.Coverage.MaxRelaxationWeight"), 0.037,
+	TEXT("r.TSR.ThinGeometryDetection.Coverage.MaxRelaxationWeight"), 0.037f,
 	TEXT("The max history clamping box relaxation weight due to thin geometry detection (0 to 1)"),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMinKeepLineIntensity(
-	TEXT("r.TSR.ThinGeometryDetection.Coverage.MinKeepLineIntensity"), 0.30,
+	TEXT("r.TSR.ThinGeometryDetection.Coverage.MinKeepLineIntensity"), 0.30f,
 	TEXT("The value at which pixels are regarded as intensity lines after Normalization [0,1]. Do not reject on high intensity lines"),
 	ECVF_RenderThreadSafe);
 
@@ -390,7 +390,7 @@ TAutoConsoleVariable<int32> CVarTSRThinGeometryDetectionAntiFlickering(
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryDetectionRejectTranslucency(
-	TEXT("r.TSR.ThinGeometryDetection.RejectTranslucency"), 0.6,
+	TEXT("r.TSR.ThinGeometryDetection.RejectTranslucency"), 0.6f,
 	TEXT("Reject all thin geometry detection when previous frame contribution has major translucency contribution no less than this value (0 to disable it).\n"),
 	ECVF_RenderThreadSafe);
 

@@ -67,7 +67,7 @@ TSharedRef<SWidget> SDMMaterialEditor_TopVertical::CreateSlot_Main()
 {
 	using namespace UE::DynamicMaterialEditor::Private;
 
-	float SplitterValue = 0.333;
+	float SplitterValue = 0.333f;
 
 	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
 	{

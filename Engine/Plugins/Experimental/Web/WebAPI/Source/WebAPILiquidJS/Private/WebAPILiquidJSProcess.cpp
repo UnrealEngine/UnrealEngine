@@ -234,7 +234,7 @@ uint32 FWebAPILiquidJSProcess::Run()
 		const int32 BytesRead = LogReadPipe(ReadPipe);
 		if (!BytesRead)
 		{
-			FPlatformProcess::Sleep(0.2);
+			FPlatformProcess::Sleep(0.2f);
 		}
 	}
 

@@ -122,8 +122,8 @@ public:
 
     struct FitToTargetOptions {
         int iterations = 20;
-        float epsilon1 = 1e-3;
-        float epsilon2 = 1e-3;
+        float epsilon1 = 1e-3f;
+        float epsilon2 = 1e-3f;
     };
 
     using IterationFunc = std::function<void(const Eigen::Matrix<float, 3, -1>&, const Eigen::Matrix<float, 3, -1>&, int, float, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>)>;

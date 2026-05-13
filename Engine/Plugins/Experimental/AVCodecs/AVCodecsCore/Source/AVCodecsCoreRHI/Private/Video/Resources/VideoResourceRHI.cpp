@@ -250,7 +250,7 @@ TSharedPtr<FVideoResourceRHI> FVideoResourceRHI::Create(TSharedPtr<FAVDevice> co
 				});
 
 			while (!Fence->Poll()) {
-				constexpr float SleepTimeSeconds = 50 * 1E-6;
+				constexpr float SleepTimeSeconds = 50 * 1E-6f;
 				FPlatformProcess::SleepNoStats(SleepTimeSeconds);
 			}
 		}

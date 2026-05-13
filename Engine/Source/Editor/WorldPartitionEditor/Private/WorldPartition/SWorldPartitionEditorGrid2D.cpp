@@ -474,7 +474,7 @@ void SWorldPartitionEditorGrid2D::Construct(const FArguments& InArgs)
 
 	// Defaults
 	Trans = FVector2D(0, 0);
-	Scale = 0.00133333332;
+	Scale = 0.00133333332f;
 	TotalMouseDelta = 0;
 	SmallLayoutFont = FCoreStyle::GetDefaultFontStyle("Regular", 10);
 

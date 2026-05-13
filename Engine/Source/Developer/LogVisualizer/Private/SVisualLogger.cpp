@@ -959,7 +959,7 @@ void SVisualLogger::OnFiltersChanged()
 		}
 		if (bAllFuturesReady == false)
 		{
-			FPlatformProcess::Sleep(0.01);
+			FPlatformProcess::Sleep(0.01f);
 		}
 	} while (bAllFuturesReady != true);
 
@@ -1026,7 +1026,7 @@ void SVisualLogger::OnFiltersSearchChanged(const FText& Filter)
 		}
 		if (bAllFuturesReady == false)
 		{
-			FPlatformProcess::Sleep(0.01);
+			FPlatformProcess::Sleep(0.01f);
 		}
 	} while (bAllFuturesReady != true);
 

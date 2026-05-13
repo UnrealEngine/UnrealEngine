@@ -53,7 +53,7 @@ USimplifyMeshToolProperties::USimplifyMeshToolProperties()
 	TargetPercentage = 50;
 	TargetTriangleCount = 1000;
 	TargetVertexCount = 1000;
-	MinimalAngleThreshold = 0.01;
+	MinimalAngleThreshold = 0.01f;
 	TargetEdgeLength = 5.0;
 	bReproject = false;
 	bPreventNormalFlips = true;

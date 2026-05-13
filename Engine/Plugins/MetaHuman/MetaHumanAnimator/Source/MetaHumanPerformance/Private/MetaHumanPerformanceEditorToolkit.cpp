@@ -131,7 +131,7 @@ FMetaHumanPerformanceEditorToolkit::FMetaHumanPerformanceEditorToolkit(UAssetEdi
 				->Split
 				(
 					FTabManager::NewSplitter()
-					->SetSizeCoefficient(0.4)
+					->SetSizeCoefficient(0.4f)
 					->SetOrientation(Orient_Vertical)
 					->Split
 					(

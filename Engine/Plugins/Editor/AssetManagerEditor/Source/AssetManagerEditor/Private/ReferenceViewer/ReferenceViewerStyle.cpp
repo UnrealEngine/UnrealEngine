@@ -67,7 +67,7 @@ FReferenceViewerStyle::FReferenceViewerStyle()
 	);
 
 	
-	FLinearColor SpillColor(.3, .3, .3, 1.0);
+	FLinearColor SpillColor(.3f, .3f, .3f, 1.0);
 	int BodyRadius = 10.0; // Designed for 4 but using 10 to accomodate the shared selection border.  Update to 4 all nodes get aligned.
 
 	// NOTE: 

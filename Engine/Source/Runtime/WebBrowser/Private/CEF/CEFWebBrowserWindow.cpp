@@ -1846,7 +1846,7 @@ void FCEFWebBrowserWindow::CloseBrowser(bool bForce, bool bBlockTillClosed)
 					UE_LOGF(LogWebBrowser, Error, "CloseBrowser - took more than %0.2f second to close. Abandoning wait...", CloseWaitTimeout);
 					break; // don't spin forever
 				}
-				FPlatformProcess::Sleep(0.01);
+				FPlatformProcess::Sleep(0.01f);
 				// CEF needs the windows message pump run to be able to finish closing a browser, so run it manually here
 				FSlateApplication::Get().PumpMessages();
 				CefDoMessageLoopWork();

@@ -248,10 +248,10 @@ private:
 	TSharedPtr<SColorBlock> HighlightingColorBox = nullptr;
 	
 	/** The color used to highlight the row if duplicated from another row */
-	const FLinearColor HighlightedDuplicatedBoxColor = FLinearColor(1, 1, 1, 0.15);
+	const FLinearColor HighlightedDuplicatedBoxColor = FLinearColor(1, 1, 1, 0.15f);
 
 	/** The color used to highlight elements that are originals (not duplicates)  */
-	const FLinearColor HighlightedUniqueRowBoxColor = FLinearColor(1, 1, 1, 0.28);
+	const FLinearColor HighlightedUniqueRowBoxColor = FLinearColor(1, 1, 1, 0.28f);
 
 	/** Default color used when the row is not highlighted */
 	const FLinearColor HighlightBoxDefaultColor = TransparentColor;
@@ -273,10 +273,10 @@ private:
 	const FLinearColor ExtraDataBackgroundBoxDefaultColor =  TransparentColor;
 
 	/** Color shown on the extra data column when the resource is found to be Dynamic */
-	const FLinearColor DynamicResourceBoxColor = FLinearColor(0,0,1,0.8);
+	const FLinearColor DynamicResourceBoxColor = FLinearColor(0,0,1,0.8f);
 
 	/** Color shown on the extra data column when the resource is found to be State Constant */
-	const FLinearColor StateConstantBoxColor = FLinearColor(1,0,0,0.8);
+	const FLinearColor StateConstantBoxColor = FLinearColor(1,0,0,0.8f);
 
 	bool bShouldBeHighlighted = false;
 };
@@ -2070,56 +2070,56 @@ FSlateColor SMutableCodeViewer::GetOperationDataTypeColor(UE::Mutable::Private::
 	switch (DataType)
 	{
 		case UE::Mutable::Private::EDataType::Bool:
-			Output = FSlateColor(FLinearColor(1,0.69,0.69, 1));
+			Output = FSlateColor(FLinearColor(1,0.69f,0.69f, 1));
 			break;
 		case UE::Mutable::Private::EDataType::Int:
-			Output = FSlateColor(FLinearColor(0.5,0.24,0.45, 1));
+			Output = FSlateColor(FLinearColor(0.5,0.24f,0.45f, 1));
 			break;
 		case UE::Mutable::Private::EDataType::Scalar:
-			Output = FSlateColor(FLinearColor(1,0.71,0, 1));
+			Output = FSlateColor(FLinearColor(1,0.71f,0, 1));
 			break;
 		case UE::Mutable::Private::EDataType::Color:
-			Output = FSlateColor(FLinearColor(0.64,0.73,0.83, 1));
+			Output = FSlateColor(FLinearColor(0.64f,0.73f,0.83f, 1));
 			break;
 		case UE::Mutable::Private::EDataType::Image:
-			Output = FSlateColor(FLinearColor(0.75,0,0.12, 1));
+			Output = FSlateColor(FLinearColor(0.75f,0,0.12f, 1));
 			break;
 		case UE::Mutable::Private::EDataType::Layout:
-			Output = FSlateColor(FLinearColor(0.80,0.75,0.38, 1));
+			Output = FSlateColor(FLinearColor(0.80f,0.75f,0.38f, 1));
 			break;
 		case UE::Mutable::Private::EDataType::Mesh:
-			Output = FSlateColor(FLinearColor(0.50,0.43,0.71,1));
+			Output = FSlateColor(FLinearColor(0.50f,0.43f,0.71f,1));
 			break;
 		case UE::Mutable::Private::EDataType::Instance:
-			Output = FSlateColor(FLinearColor(0,0.48,0.20,1));
+			Output = FSlateColor(FLinearColor(0,0.48f,0.20f,1));
 			break;
 		case UE::Mutable::Private::EDataType::Projector:
-			Output = FSlateColor(FLinearColor(0.96,0.46,0.55,1));
+			Output = FSlateColor(FLinearColor(0.96f,0.46f,0.55f,1));
 			break;
 		case UE::Mutable::Private::EDataType::String:
-			Output = FSlateColor(FLinearColor(0,0.32,0.53,1));
+			Output = FSlateColor(FLinearColor(0,0.32f,0.53f,1));
 			break;
 		case UE::Mutable::Private::EDataType::ExtensionData:
-			Output = FSlateColor(FLinearColor(1,0.55,0,1));
+			Output = FSlateColor(FLinearColor(1,0.55f,0,1));
 			break;
 		case UE::Mutable::Private::EDataType::Matrix:
-			Output = FSlateColor(FLinearColor(0.69,0.15,0.31,1));
+			Output = FSlateColor(FLinearColor(0.69f,0.15f,0.31f,1));
 			break;
 		case UE::Mutable::Private::EDataType::Material:
-			Output = FSlateColor(FLinearColor(0.95,0.78,0,1));
+			Output = FSlateColor(FLinearColor(0.95f,0.78f,0,1));
 			break;
 		case UE::Mutable::Private::EDataType::InstancedStruct:
-			Output = FSlateColor(FLinearColor(0.49,0.09,0.05,1));
+			Output = FSlateColor(FLinearColor(0.49f,0.09f,0.05f,1));
 			break;
 		case UE::Mutable::Private::EDataType::SkeletalMesh:
-			Output = FSlateColor(FLinearColor(0.94,0.22,0.84, 1));
+			Output = FSlateColor(FLinearColor(0.94f,0.22f,0.84f, 1));
 			break;
 	}
 	
 	// Other colors that could be used if one of those does show to not be ideal:
-	// Output = FSlateColor(FLinearColor(0.34,0.19,0.08, 1));
-	// Output = FSlateColor(FLinearColor(0.57,0.66,0,1));	
-	// Output = FSlateColor(FLinearColor(0.13,0.17,0.08, 1));
+	// Output = FSlateColor(FLinearColor(0.34f,0.19f,0.08f, 1));
+	// Output = FSlateColor(FLinearColor(0.57f,0.66f,0,1));
+	// Output = FSlateColor(FLinearColor(0.13f,0.17f,0.08f, 1));
 	
 	return Output;
 }

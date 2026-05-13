@@ -283,7 +283,7 @@ namespace UE
 				{
 					return true;
 				}
-				FPlatformProcess::Sleep(0.1);
+				FPlatformProcess::Sleep(0.1f);
 			} while (FPlatformTime::Seconds() < AcceptLimit_s);
 
 			return false;

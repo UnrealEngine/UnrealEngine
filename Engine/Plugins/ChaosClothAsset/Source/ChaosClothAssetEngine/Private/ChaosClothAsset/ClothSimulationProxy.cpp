@@ -44,7 +44,7 @@ namespace UE::Chaos::ClothAsset
 	FAutoConsoleVariableRef CVarTransformClothSimukDataISPCEnabled(TEXT("p.ChaosClothAsset.TransformClothSimulData.ISPC"), bTransformClothSimulData_ISPC_Enabled, TEXT("Whether to use ISPC optimizations when transforming simulation data back to reference bone space."));
 #endif
 
-	float DeltaTimeDecay = 0.03;
+	float DeltaTimeDecay = 0.03f;
 	FAutoConsoleVariableRef CVarDeltaTimeDecay(TEXT("p.ChaosClothAsset.DeltaTimeDecay"), DeltaTimeDecay, TEXT("Delta Time smoothing decay (1 = no smoothing)"));
 
 	bool bEnableAsyncClothInitialization = false;

@@ -50,7 +50,7 @@ public:
 	uint32 SeedPlantNumber = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Seed")
-	float SeedPScale = 0.1;
+	float SeedPScale = 0.1f;
 
 	UPROPERTY(EditAnywhere, Category = "Seed")
 	float SeedPScaleRatio = 1.0;

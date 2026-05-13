@@ -122,7 +122,7 @@ public:
 	/** Depth bias used to slightly shift depth of points/lines */
 	UPROPERTY(EditAnywhere, Category = "Selection Visualization", AdvancedDisplay, meta = (UIMin = -2.0, UIMax = 2.0, HideEditConditionToggle, EditConditionHides,
 		EditCondition = "(bEnableShowTriangleROIBorder && bShowTriangleROIBorder) || (bShowSelection && SelectionElementType != EGeometrySelectionElementType::Face)"))
-	float DepthBias = 0.2; //~TODO Enable this for face selections as well
+	float DepthBias = 0.2f; //~TODO Enable this for face selections as well
 
 	//~The following color options all have the same display name because only one will be enabled
 

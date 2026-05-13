@@ -30,7 +30,7 @@ namespace PCGMegaMeshSculptLayerWriteLocals
 
 #if WITH_EDITOR
 	
-	float VertexSearchCellSize = 0.01;
+	float VertexSearchCellSize = 0.01f;
 	static FAutoConsoleVariableRef CVarVertexSearchCellSize(
 		TEXT("MegaMesh.PCGLayerWrite.SearchCellSize"),
 		VertexSearchCellSize,

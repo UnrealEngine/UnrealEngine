@@ -96,10 +96,10 @@ void UChaosVDMetricsViewSettings::SetDefaults()
 	static constexpr double ComplexPrimitivesMax = 40000;
 
 	FChaosVDMetricsSettings& DensityDefaultSettings = MetricSettings.FindOrAdd(ChaosVDParticleMetricsType::PrimitiveDensity);
-	DensityDefaultSettings.SimpleMinThreshold = SimplePrimitivesBaseline / SampleArea;
-	DensityDefaultSettings.SimpleMaxThreshold = SimplePrimitivesHigh / SampleArea;
-	DensityDefaultSettings.ComplexMinThreshold = ComplexPrimitivesBaseline / SampleArea;
-	DensityDefaultSettings.ComplexMaxThreshold = ComplexPrimitivesMax / SampleArea;
+	DensityDefaultSettings.SimpleMinThreshold = static_cast<float>(SimplePrimitivesBaseline / SampleArea);
+	DensityDefaultSettings.SimpleMaxThreshold = static_cast<float>(SimplePrimitivesHigh / SampleArea);
+	DensityDefaultSettings.ComplexMinThreshold = static_cast<float>(ComplexPrimitivesBaseline / SampleArea);
+	DensityDefaultSettings.ComplexMaxThreshold = static_cast<float>(ComplexPrimitivesMax / SampleArea);
 	DensityDefaultSettings.AllMinThreshold = DensityDefaultSettings.SimpleMinThreshold + DensityDefaultSettings.ComplexMinThreshold;
 	DensityDefaultSettings.AllMaxThreshold = DensityDefaultSettings.SimpleMaxThreshold + DensityDefaultSettings.ComplexMaxThreshold;
 
@@ -109,10 +109,10 @@ void UChaosVDMetricsViewSettings::SetDefaults()
 	static constexpr double ComplexMemoryMax = 200000;
 
 	FChaosVDMetricsSettings& MemoryDefaultSettings = MetricSettings.FindOrAdd(ChaosVDParticleMetricsType::MemoryUsage);
-	MemoryDefaultSettings.SimpleMinThreshold = SimpleMemoryBaseline / SampleArea;
-	MemoryDefaultSettings.SimpleMaxThreshold = SimpleMemoryMax / SampleArea;
-	MemoryDefaultSettings.ComplexMinThreshold = ComplexMemoryBaseline / SampleArea;
-	MemoryDefaultSettings.ComplexMaxThreshold = ComplexMemoryMax / SampleArea;
+	MemoryDefaultSettings.SimpleMinThreshold = static_cast<float>(SimpleMemoryBaseline / SampleArea);
+	MemoryDefaultSettings.SimpleMaxThreshold = static_cast<float>(SimpleMemoryMax / SampleArea);
+	MemoryDefaultSettings.ComplexMinThreshold = static_cast<float>(ComplexMemoryBaseline / SampleArea);
+	MemoryDefaultSettings.ComplexMaxThreshold = static_cast<float>(ComplexMemoryMax / SampleArea);
 	MemoryDefaultSettings.AllMinThreshold = MemoryDefaultSettings.SimpleMinThreshold + MemoryDefaultSettings.ComplexMinThreshold;
 	MemoryDefaultSettings.AllMaxThreshold = MemoryDefaultSettings.SimpleMaxThreshold + MemoryDefaultSettings.ComplexMaxThreshold;
 

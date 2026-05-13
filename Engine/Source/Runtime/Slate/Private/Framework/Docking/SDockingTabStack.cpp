@@ -66,7 +66,7 @@ void SDockingTabStack::Construct( const FArguments& InArgs, const TSharedRef<FTa
 
 	// Animation that toggles the tabs
 	{
-		ShowHideTabWell = FCurveSequence(0,0.15);
+		ShowHideTabWell = FCurveSequence(0,0.15f);
 		if (PersistentNode->bHideTabWell)
 		{
 			ShowHideTabWell.JumpToStart();

@@ -64,7 +64,7 @@ static FAutoConsoleVariableRef CVarDisplayClusterWarpBlendRotateFrustumToFitCont
 	ECVF_Default
 );
 
-float GDisplayClusterFrustumOrientationFitHysteresis = 0.05;
+float GDisplayClusterFrustumOrientationFitHysteresis = 0.05f;
 static FAutoConsoleVariableRef CVarDisplayClusterFrustumOrientationFitHysteresis(
 	TEXT("nDisplay.render.mpcdi.FrustumOrientationFitHysteresis"),
 	GDisplayClusterFrustumOrientationFitHysteresis,

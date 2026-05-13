@@ -24,7 +24,7 @@
 #include "Misc/QueuedThreadPoolWrapper.h"
 
 
-float GShaderCompilerTooLongIOThresholdSeconds = 0.3;
+float GShaderCompilerTooLongIOThresholdSeconds = 0.3f;
 static FAutoConsoleVariableRef CVarShaderCompilerTooLongIOThresholdSeconds(
 	TEXT("r.ShaderCompiler.TooLongIOThresholdSeconds"),
 	GShaderCompilerTooLongIOThresholdSeconds,

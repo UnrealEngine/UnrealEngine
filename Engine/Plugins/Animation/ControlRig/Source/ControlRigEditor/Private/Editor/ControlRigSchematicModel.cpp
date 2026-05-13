@@ -1062,7 +1062,7 @@ FLinearColor FControlRigSchematicModel::GetColorForLink(const FSchematicGraphLin
 				TargetNode->IsA<FControlRigSchematicRigElementKeyNode>())
 			{
 				// semi transparent dark gray
-				return FLinearColor(0.7, 0.7, 0.7, .5);
+				return FLinearColor(0.7f, 0.7f, 0.7f, .5f);
 			}
 		}
 	}

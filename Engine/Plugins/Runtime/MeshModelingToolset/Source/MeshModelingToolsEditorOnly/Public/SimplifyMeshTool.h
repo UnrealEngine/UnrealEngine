@@ -88,12 +88,12 @@ public:
 
 	/** Angle threshold in degrees used for testing if two triangles should be considered coplanar, or two lines collinear */
 	UPROPERTY()
-	float MinimalAngleThreshold = 0.01;
+	float MinimalAngleThreshold = 0.01f;
 
 	//~ Note PolyEdgeAngleTolerance is very similar to MinimalAngleThreshold, but not redundant b/c the useful ranges are very different (MinimalAngleThreshold should generally be kept very small)
 	/** Threshold angle change (in degrees) along a polygroup edge, above which a vertex must be added */
 	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "0.001", ClampMin = "0.0", UIMax = "90.0", ClampMax = "180.0", EditCondition = "SimplifierType == ESimplifyType::MinimalPolygroup"))
-	float PolyEdgeAngleTolerance = .1;
+	float PolyEdgeAngleTolerance = .1f;
 
 	/** Threshold angle change (in degrees) between adjacent boundary edges, above which the common vertex must be preserved */
 	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "0.001", ClampMin = "0.0", UIMax = "90.0", ClampMax = "180.0", EditCondition = "SimplifierType == ESimplifyType::ClusterBased"))
@@ -115,7 +115,7 @@ public:
 	/** Optional regularization term to favor vertices remaining near their original locations. Using a small regularization weight can give cleaner topology in flat regions. */
 	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "0.0", UIMax = "0.01", ClampMin = "0.0", ClampMax = "10.0",
 		EditCondition = "SimplifierType != ESimplifyType::UEStandard && SimplifierType != ESimplifyType::MinimalPolygroup && SimplifierType != ESimplifyType::ClusterBased"))
-	float RegularizeWeight = 0.000001;
+	float RegularizeWeight = 0.000001f;
 
 	UPROPERTY(EditAnywhere, Category = Options, meta = (Bitmask, BitmaskEnum = "/Script/MeshModelingToolsEditorOnly.EApplyWeightMapToSimplifyMeasure"))
 	uint32 ApplyWeightMapTo = (int32)EApplyWeightMapToSimplifyMeasure::All;

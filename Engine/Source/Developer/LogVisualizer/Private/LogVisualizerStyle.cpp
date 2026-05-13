@@ -235,7 +235,7 @@ TSharedRef< FSlateStyleSet > FLogVisualizerStyle::Create()
 		//Tagline
 		{
 			Style.Set("RichText.Tagline.Background", new BOX_BRUSH("Common/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor(FColor(0xffdbe4e4))));
-			Style.Set("RichText.Tagline.DarkBackground", new BOX_BRUSH("Common/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor(0.55423, 0.60548, 0.60548)));
+			Style.Set("RichText.Tagline.DarkBackground", new BOX_BRUSH("Common/FlatColorSquare", FVector2f(1.0f, 1.0f), FMargin(1), FLinearColor(0.55423f, 0.60548f, 0.60548f)));
 			Style.Set("RichText.Tagline.Text", FTextBlockStyle(NormalText)
 				.SetFont(DEFAULT_FONT("Bold", 24))
 				.SetColorAndOpacity(FLinearColor(FColor(0xff2c3e50)))

@@ -311,7 +311,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeChaosClothAssetFactory::
 			ClothFacade.SetSolverSubSteps(SubStepCount);
 		}
 
-		float TimeStep = 0.033333;
+		float TimeStep = 0.033333f;
 		if (ChaosClothFactoryNode->GetTimeStep(TimeStep))
 		{
 			ClothFacade.SetSolverTimeStep(TimeStep);

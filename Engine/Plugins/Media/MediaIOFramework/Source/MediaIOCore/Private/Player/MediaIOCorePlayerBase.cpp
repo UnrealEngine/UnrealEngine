@@ -1365,7 +1365,7 @@ TSharedPtr<FMediaIOCoreTextureSampleBase> FMediaIOCorePlayerBase::PickSampleToRe
 			}
 		}
 		SampleToReturn = nullptr;
-		FPlatformProcess::SleepNoStats(0.001);
+		FPlatformProcess::SleepNoStats(0.001f);
 		if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 		{
 			break;

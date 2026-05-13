@@ -835,7 +835,7 @@ void UMeshTarget3DKeyPointMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
                 FVector Start = KeyPointData.ManipulatorPositions[ManipulatorIndex];
                 FVector End = KeyPointData.ManipulatorPositions[CorrespondingManipulator];
 
-                PDI->DrawLine(Start, End, FLinearColor(1.0, 0.2, 0.2), SDPG_MAX, 0.0f);
+                PDI->DrawLine(Start, End, FLinearColor(1.0f, 0.2f, 0.2f), SDPG_MAX, 0.0f);
 
                 // Mark both as processed
                 ProcessedManipulators.Add(ManipulatorIndex);
@@ -853,7 +853,7 @@ void UMeshTarget3DKeyPointMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 			{
 				FVector Start = KeyPointData.ManipulatorPositions[SelectedManipulator];
 				FVector End = KeyPointData.ManipulatorPositions[CorrespondingManipulator];
-				PDI->DrawLine(Start, End, FLinearColor(1.0, 0.2, 0.2), SDPG_MAX, 0.0f);
+				PDI->DrawLine(Start, End, FLinearColor(1.0f, 0.2f, 0.2f), SDPG_MAX, 0.0f);
 			}
 		}
 	}

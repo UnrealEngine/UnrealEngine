@@ -210,7 +210,7 @@ FLinearColor UAnimationGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinTy
 	{
 		if (bAdditive) 
 		{
-			return FLinearColor(0.12, 0.60, 0.10);
+			return FLinearColor(0.12f, 0.60f, 0.10f);
 		}
 		else
 		{
@@ -222,7 +222,7 @@ FLinearColor UAnimationGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinTy
 		//@TODO: Pick better colors
 		if (bAdditive) 
 		{
-			return FLinearColor(0.12, 0.60, 0.60);
+			return FLinearColor(0.12f, 0.60f, 0.60f);
 		}
 		else
 		{

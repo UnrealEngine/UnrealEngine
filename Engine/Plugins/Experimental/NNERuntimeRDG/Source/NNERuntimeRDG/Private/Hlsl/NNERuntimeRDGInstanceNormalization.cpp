@@ -57,7 +57,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	private:
 
-		float Epsilon = 1e-5;
+		float Epsilon = 1e-5f;
 
 	public:
 

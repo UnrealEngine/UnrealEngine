@@ -38,7 +38,7 @@ bool FOnlineVoiceImpl::Init()
 	}
 	if (!GConfig->GetFloat(TEXT("OnlineSubsystem"),TEXT("VoiceNotificationDelta"), VoiceNotificationDelta, GEngineIni))
 	{
-		VoiceNotificationDelta = 0.2;
+		VoiceNotificationDelta = 0.2f;
 		UE_LOG_ONLINE_VOICE(Warning, TEXT("Missing VoiceNotificationDelta key in OnlineSubsystem of DefaultEngine.ini"));
 	}
 

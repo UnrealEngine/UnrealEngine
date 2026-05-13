@@ -37,7 +37,7 @@ FWidget::FWidget()
 	AxisColorX       = AxisDisplayInfo::GetAxisColor(EAxisList::Forward);
 	AxisColorY       = AxisDisplayInfo::GetAxisColor(EAxisList::Left);
 	AxisColorZ       = AxisDisplayInfo::GetAxisColor(EAxisList::Up);
-	ScreenAxisColor  = FLinearColor(0.76, 0.72, 0.14f);
+	ScreenAxisColor  = FLinearColor(0.76f, 0.72f, 0.14f);
 	PlaneColorXY     = FColor::Yellow;
 	ArcBallColor     = FColor(128, 128, 128, 6);
 	ScreenSpaceColor = FColor(196, 196, 196);

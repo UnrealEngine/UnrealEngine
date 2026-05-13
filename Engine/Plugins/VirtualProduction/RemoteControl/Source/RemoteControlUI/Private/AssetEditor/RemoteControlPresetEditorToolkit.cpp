@@ -129,7 +129,7 @@ FName FRemoteControlPresetEditorToolkit::GetToolkitFName() const
 
 FLinearColor FRemoteControlPresetEditorToolkit::GetWorldCentricTabColorScale() const
 {
-	return FLinearColor(0.7, 0.0f, 0.0f, 0.5f);
+	return FLinearColor(0.7f, 0.0f, 0.0f, 0.5f);
 }
 
 FString FRemoteControlPresetEditorToolkit::GetWorldCentricTabPrefix() const

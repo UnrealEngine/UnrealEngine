@@ -438,7 +438,7 @@ namespace MegaMeshChannelCollectionLocals
 							Geometry::FDynamicMeshUVEditor UVEditor(&Mesh, 0, true);
 							UVEditor.SetTriangleUVsFromBoxProjection(AllMeshTIDs, [](const FVector3d& V) { return V; }, Geometry::FFrame3d(), FVector3d(100, 100, 100));
 							PackUVOverlayPreservingScale(Mesh.Attributes()->GetUVLayer(0), InSectionDomainMapping);
-							UVEditor.ScaleUVAreaTo3DArea(AllMeshTIDs, true, .00001);
+							UVEditor.ScaleUVAreaTo3DArea(AllMeshTIDs, true, .00001f);
 						}
 					},
 					UseBaseIndex

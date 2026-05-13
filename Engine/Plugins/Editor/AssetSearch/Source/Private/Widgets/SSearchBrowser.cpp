@@ -112,7 +112,7 @@ void SSearchBrowser::Construct( const FArguments& InArgs )
 						.Text(this, &SSearchBrowser::GetSearchBackgroundText)
 						.Justification(ETextJustify::Center)
 						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 30))
-						.ColorAndOpacity(FLinearColor(1,1,1,0.05))
+						.ColorAndOpacity(FLinearColor(1,1,1,0.05f))
 						.RenderTransformPivot(FVector2D(0.5, 0.5))
 						.RenderTransform(FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(-30.0f))))
 					]

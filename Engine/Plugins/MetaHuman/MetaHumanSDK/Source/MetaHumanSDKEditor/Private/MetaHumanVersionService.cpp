@@ -147,8 +147,8 @@ namespace UE::MetaHuman
 				// This loop is bounded by the timeout on the request.
 				while (Request.IsValid() && !IsFinished(Request->GetStatus()))
 				{
-					FPlatformProcess::Sleep(0.1);
-					FHttpModule::Get().GetHttpManager().Tick(0.1);
+					FPlatformProcess::Sleep(0.1f);
+					FHttpModule::Get().GetHttpManager().Tick(0.1f);
 				}
 				// Request is completed, now clean up.
 				TerminateRequest(Request);

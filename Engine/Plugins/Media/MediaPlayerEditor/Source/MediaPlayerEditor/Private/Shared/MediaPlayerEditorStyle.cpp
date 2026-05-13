@@ -37,8 +37,8 @@ FMediaPlayerEditorStyle::FMediaPlayerEditorStyle()
 	Set<FButtonStyle>("MediaPlayerEditor.MediaControlButton", FButtonStyle()
 		.SetNormal(FSlateNoResource())
 		.SetDisabled(FSlateNoResource())
-		.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.2, 0.2, 0.2, 0.5), 3.f, Icon20x20))
-		.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.1, 0.1, 0.1, 0.5), 3.f, Icon20x20))
+		.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.2f, 0.2f, 0.2f, 0.5f), 3.f, Icon20x20))
+		.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.1f, 0.1f, 0.1f, 0.5f), 3.f, Icon20x20))
 		.SetNormalPadding(FMargin(2.f, 2.f, 2.f, 2.f))
 		.SetPressedPadding(FMargin(2.f, 2.f, 2.f, 2.f)));
 

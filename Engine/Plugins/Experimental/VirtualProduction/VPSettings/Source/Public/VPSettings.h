@@ -25,7 +25,7 @@ public:
 
 	/** Default Apertures for for Virtual Camera  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, Category = "VirtualCamera|Presets")
-	TArray<float> AperturePresets = { 1.0,1.4,2.0,2.8,4.0,5.6,8.0,11.0,16.0,22.0 };
+	TArray<float> AperturePresets = { 1.0f,1.4f,2.0f,2.8f,4.0f,5.6f,8.0f,11.0f,16.0f,22.0f };
 
 	/** Default Shutter Speeds (1/s) for Virtual Camera*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, Category = "VirtualCamera|Presets")

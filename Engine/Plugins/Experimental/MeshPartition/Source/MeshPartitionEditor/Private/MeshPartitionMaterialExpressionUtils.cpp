@@ -107,7 +107,7 @@ namespace MaterialExpression
 		int32 ChannelTable_IDX = Compiler->CustomPrimitiveData(PrimitiveDataIndex, ChannelTableCustomPrimitiveDataType);
 
 		// Which 32bits word in the table is ChannelIndex / WordSlotCount
-		int32 ChannelTableWordIndex_IDX = Compiler->Floor(Compiler->Mul(InChannelIndex_IDX, Compiler->Constant(1.0 / FChannelPacking::WordNumSlots)));
+		int32 ChannelTableWordIndex_IDX = Compiler->Floor(Compiler->Mul(InChannelIndex_IDX, Compiler->Constant(1.0f / FChannelPacking::WordNumSlots)));
 
 		// Pick the 32bits word in the table
 		int32 ChannelTableWord_IDX = Compiler->VectorComponent(ChannelTable_IDX, ChannelTableWordIndex_IDX);

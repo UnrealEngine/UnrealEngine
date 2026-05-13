@@ -172,7 +172,7 @@ public:
 	 displacement will be positive. If set to 0.5, displacement below 0.5 will be negative, and above will be
 	 positive. Default is for 128/255 to be no displacement. */
 	UPROPERTY(EditAnywhere, Category = TextureMapOptions, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float DisplacementMapBaseValue = 128.0/255;
+	float DisplacementMapBaseValue = 128.0f/255;
 
 	/** When sampling from the texture map, how to scale the mesh UV's in the x and y directions. For a mesh with
 	UV's in the range 0 to 1, setting a scale above 1 will result in tiling the texture map, and scaling below

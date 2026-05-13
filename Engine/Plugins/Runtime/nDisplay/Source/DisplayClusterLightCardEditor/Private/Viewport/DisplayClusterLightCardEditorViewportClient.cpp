@@ -577,7 +577,7 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FSceneView* View, 
 			FVector4 ViewPosA = View->ViewMatrices.GetClipToView().TransformFVector4(ScreenPosA);
 			FVector4 ViewPosB = View->ViewMatrices.GetClipToView().TransformFVector4(ScreenPosB);
 
-			constexpr float NearPlaneSafetyFactor = 1.01;
+			constexpr float NearPlaneSafetyFactor = 1.01f;
 
 			if (RenderViewportType == LVT_Perspective)
 			{

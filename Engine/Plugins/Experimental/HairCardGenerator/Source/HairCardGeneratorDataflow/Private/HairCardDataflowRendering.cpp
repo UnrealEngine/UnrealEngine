@@ -27,7 +27,7 @@ namespace UE::CardGen::Private
 		 TEXT("Cards Lod we want to display")
 	 );
 
-	float GGroomDataflowCardsAlpha = 0.1;
+	float GGroomDataflowCardsAlpha = 0.1f;
 	static FAutoConsoleVariableRef CVarGroomDataflowCardsAlpha(
 		 TEXT("p.Groom.Dataflow.CardsAlpha"),
 		 GGroomDataflowCardsAlpha,

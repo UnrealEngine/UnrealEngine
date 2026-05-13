@@ -593,7 +593,7 @@ void FTG_InstanceImpl::Initialize()
 	FDetailsViewArgs ParameterViewArgs;
 	ParameterViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	ParameterViewArgs.bHideSelectionTip = true;
-	ParameterViewArgs.ColumnWidth = 0.70;
+	ParameterViewArgs.ColumnWidth = 0.70f;
 	ParametersView = PropertyEditorModule.CreateDetailView(ParameterViewArgs);
 
 	// Settings details view
@@ -613,7 +613,7 @@ void FTG_InstanceImpl::Initialize()
 	DetailsViewArgs.bShowObjectLabel = false;
 	DetailsViewArgs.bHideSelectionTip = true;
 	DetailsViewArgs.NotifyHook = this;
-	DetailsViewArgs.ColumnWidth = 0.70;
+	DetailsViewArgs.ColumnWidth = 0.70f;
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	
 }

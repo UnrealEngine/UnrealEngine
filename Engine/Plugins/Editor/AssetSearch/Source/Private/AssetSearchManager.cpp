@@ -1077,7 +1077,7 @@ void FAssetSearchManager::Tick_DatabaseOperationThread()
 		}
 		else
 		{
-			FPlatformProcess::Sleep(0.1);
+			FPlatformProcess::Sleep(0.1f);
 		}
 	}
 }

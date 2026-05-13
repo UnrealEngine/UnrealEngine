@@ -192,10 +192,10 @@ PV_ATTRIBUTES_TEST(ComputeBudDevelopment)
 PV_ATTRIBUTES_TEST(ComputeGradients)
 {
 	const float Point0_ExpectedPlantGradient  = 1;
-	const float Point1_ExpectedPlantGradient  = 0.8;
-	const float Point2_ExpectedPlantGradient  = 0.6;
-	const float Point3_ExpectedPlantGradient  = 0.4;
-	const float Point4_ExpectedPlantGradient  = 0.2;
+	const float Point1_ExpectedPlantGradient  = 0.8f;
+	const float Point2_ExpectedPlantGradient  = 0.6f;
+	const float Point3_ExpectedPlantGradient  = 0.4f;
+	const float Point4_ExpectedPlantGradient  = 0.2f;
 	const float Point5_ExpectedPlantGradient  = 0;
 	const float Point6_ExpectedPlantGradient  = 0;
 	const float Point7_ExpectedPlantGradient  = FMath::Lerp(Point2_ExpectedPlantGradient, 0.f, 1.f / 3);

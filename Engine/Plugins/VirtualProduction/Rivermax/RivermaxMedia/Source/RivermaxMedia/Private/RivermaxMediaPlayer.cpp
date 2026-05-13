@@ -1014,7 +1014,7 @@ namespace UE::RivermaxMedia
 								break;
 							}
 
-							FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+							FPlatformProcess::SleepNoStats(static_cast<float>(SleepTimeSeconds));
 
 						} while (true);
 
@@ -1141,7 +1141,7 @@ namespace UE::RivermaxMedia
 		const double StartTimeSeconds = FPlatformTime::Seconds();
 		while (TasksInFlight > 0)
 		{
-			FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+			FPlatformProcess::SleepNoStats(static_cast<float>(SleepTimeSeconds));
 			if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 			{
 				UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for pendings tasks to finish.");
@@ -1162,7 +1162,7 @@ namespace UE::RivermaxMedia
 				return true;
 			}
 
-			FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+			FPlatformProcess::SleepNoStats(static_cast<float>(SleepTimeSeconds));
 
 			{
 				if (((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds))

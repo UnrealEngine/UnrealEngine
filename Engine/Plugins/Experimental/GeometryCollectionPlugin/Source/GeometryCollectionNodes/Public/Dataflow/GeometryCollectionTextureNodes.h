@@ -159,7 +159,7 @@ private:
 		DataflowInput,
 		EditCondition = "RedChannel == ECollectionBakeTextureAttribute::Curvature || GreenChannel == ECollectionBakeTextureAttribute::Curvature || BlueChannel == ECollectionBakeTextureAttribute::Curvature || AlphaChannel == ECollectionBakeTextureAttribute::Curvature",
 		UIMin = ".01", UIMax = "1", ClampMin = ".0001", ClampMax = "10"))
-	float MaxCurvature = .1;
+	float MaxCurvature = .1f;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 

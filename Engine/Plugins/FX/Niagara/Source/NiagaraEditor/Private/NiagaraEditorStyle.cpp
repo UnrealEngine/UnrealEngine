@@ -587,7 +587,7 @@ void FNiagaraEditorStyle::InitPlatformSet()
 		.SetNormalPadding(FMargin(0, 0, 0, 0))
 		.SetPressedPadding(FMargin(0, 0, 0, 0)));
 	{
-		const FLinearColor NormalColor(0.15, 0.15, 0.15, 1);
+		const FLinearColor NormalColor(0.15f, 0.15f, 0.15f, 1);
 
 		Set("NiagaraEditor.PlatformSet.StartButton", FCheckBoxStyle()
 			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
@@ -785,15 +785,15 @@ void FNiagaraEditorStyle::InitOutlinerStyle()
 
 void FNiagaraEditorStyle::InitScalabilityColors()
 {
-	Set("NiagaraEditor.Scalability.Included", FLinearColor(0.12, 0.62, 0.85f, 1));
-	Set("NiagaraEditor.Scalability.Excluded", FLinearColor(0.15, 0.15, 0.15, 1));
+	Set("NiagaraEditor.Scalability.Included", FLinearColor(0.12f, 0.62f, 0.85f, 1));
+	Set("NiagaraEditor.Scalability.Excluded", FLinearColor(0.15f, 0.15f, 0.15f, 1));
 
 	Set("NiagaraEditor.Scalability.System.Feature.Source.EffectType", FLinearColor(1.f, 1.f, 1.f, 1));
-	Set("NiagaraEditor.Scalability.System.Feature.Source.Override", FLinearColor(0.8, 0.8, 0.15, 1));
+	Set("NiagaraEditor.Scalability.System.Feature.Source.Override", FLinearColor(0.8f, 0.8f, 0.15f, 1));
 	Set("NiagaraEditor.Scalability.System.Feature.Active", FLinearColor(1.f, 1.f, 1.f, 1));
-	Set("NiagaraEditor.Scalability.System.Feature.Inactive", FLinearColor(0.15, 0.15, 0.15, 1));
+	Set("NiagaraEditor.Scalability.System.Feature.Inactive", FLinearColor(0.15f, 0.15f, 0.15f, 1));
 
-	Set("NiagaraEditor.SystemOverview.ExcludedFromScalability", FLinearColor(0.7, 0.1, 0.1f, 0.5));
+	Set("NiagaraEditor.SystemOverview.ExcludedFromScalability", FLinearColor(0.7f, 0.1f, 0.1f, 0.5f));
 	Set("NiagaraEditor.SystemOverview.ExcludedFromScalability.NodeBody", new FSlateRoundedBoxBrush(GetColor("NiagaraEditor.SystemOverview.ExcludedFromScalability"), FVector4(5, 5, 5, 5)));
 	Set("NiagaraEditor.SystemOverview.ExcludedFromScalability.RendererItem", new FSlateRoundedBoxBrush(GetColor("NiagaraEditor.SystemOverview.ExcludedFromScalability"), 5.f));
 	Set("NiagaraEditor.SystemOverview.ExcludedFromScalability.EmitterTrack", new FSlateRoundedBoxBrush(GetColor("NiagaraEditor.SystemOverview.ExcludedFromScalability"), 1.f));
@@ -853,7 +853,7 @@ void FNiagaraEditorStyle::InitSimCacheEditor()
 	FTableRowStyle DebugDataStyle = EmitterStyle;
 	Set("NiagaraEditor.SimCache.DebugData", DebugDataStyle);
 
-	const FLinearColor NormalColor(0.15, 0.15, 0.15, 1);
+	const FLinearColor NormalColor(0.15f, 0.15f, 0.15f, 1);
 
 	Set ("NiagaraEditor.SimCache.FilterToggleStyle", FCheckBoxStyle()
 		.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)

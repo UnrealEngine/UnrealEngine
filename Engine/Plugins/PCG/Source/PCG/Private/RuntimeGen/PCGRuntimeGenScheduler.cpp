@@ -49,7 +49,7 @@
 namespace PCGRuntimeGenSchedulerConstants
 {
 	const FString PooledPartitionActorName = TEXT("PCGRuntimePartitionGridActor_POOLED");
-	static constexpr float MinWorldVirtualTextureTexelSize = 0.1;
+	static constexpr float MinWorldVirtualTextureTexelSize = 0.1f;
 }
 
 namespace PCGRuntimeGenSchedulerHelpers

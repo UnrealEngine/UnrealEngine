@@ -2937,7 +2937,7 @@ public:
 		}
 		do
 		{
-			FPlatformProcess::Sleep(0.005);
+			FPlatformProcess::Sleep(0.005f);
 			if (Poll())
 			{
 				return true;

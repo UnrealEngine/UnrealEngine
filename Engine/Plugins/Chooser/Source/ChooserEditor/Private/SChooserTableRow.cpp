@@ -23,9 +23,9 @@
 
 namespace UE::ChooserEditor
 {
-	static const FLinearColor DisabledColor(0.0105,0.0105,0.0105,0.5);
-	static const FLinearColor TestPassedColor(0.0,1.0, 0.0,0.3);
-	static const FLinearColor TestFailedColor(1.0,0.0, 0.0,0.2);
+	static const FLinearColor DisabledColor(0.0105f, 0.0105f, 0.0105f, 0.5f);
+	static const FLinearColor TestPassedColor(0.0f, 1.0f, 0.0f, 0.3f);
+	static const FLinearColor TestFailedColor(1.0f, 0.0f, 0.0f, 0.2f);
 	
 	void SChooserTableRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView)
 	{
@@ -228,9 +228,9 @@ namespace UE::ChooserEditor
 												{
 													const double Cost = Column->EditorTestCost(RowIndex->RowIndex);
 
-													const FLinearColor Low(0.0, 1.0, 0.0, 0.30);
-													const FLinearColor Mid(0.8, 0.8, 0.0, 0.30);
-													const FLinearColor High(1.0, 0.0, 0.0, 0.20);
+													const FLinearColor Low(0.0f, 1.0f, 0.0f, 0.30f);
+													const FLinearColor Mid(0.8f, 0.8f, 0.0f, 0.30f);
+													const FLinearColor High(1.0f, 0.0f, 0.0f, 0.20f);
 
 													if (Cost < 0.5)
 													{

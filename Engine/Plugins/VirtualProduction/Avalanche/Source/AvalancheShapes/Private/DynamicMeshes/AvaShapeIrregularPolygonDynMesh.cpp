@@ -374,11 +374,11 @@ bool UAvaShapeIrregularPolygonDynamicMesh::SetLocation(int32 PointIdx, const FVe
 	const float BevelSizeCached = Points[PointIdx].Settings.BevelSize;
 	if (Points[PointIdx].Settings.BevelSize == 0)
 	{
-		SetBevelSize(PointIdx, 0.01);
+		SetBevelSize(PointIdx, 0.01f);
 	}
 	else
 	{
-		SetBevelSize(PointIdx, 0.0);
+		SetBevelSize(PointIdx, 0.0f);
 	}
 	SetBevelSize(PointIdx, BevelSizeCached);
 

@@ -580,23 +580,23 @@ FToonProfileStruct::FToonProfileStruct()
 			FloatCurve.EditorCurveData.AddKey(Time, Value);
 		};
 
-	AddPointToColorCurve(DiffuseRamp, 0.00, 0.00);
-	AddPointToColorCurve(DiffuseRamp, 0.25, 0.00);
-	AddPointToColorCurve(DiffuseRamp, 0.26, 0.25);
-	AddPointToColorCurve(DiffuseRamp, 0.50, 0.25);
-	AddPointToColorCurve(DiffuseRamp, 0.51, 0.50);
-	AddPointToColorCurve(DiffuseRamp, 0.75, 0.50);
-	AddPointToColorCurve(DiffuseRamp, 0.76, 0.75);
-	AddPointToColorCurve(DiffuseRamp, 0.99, 0.75);
-	AddPointToColorCurve(DiffuseRamp, 1.00, 1.00);
+	AddPointToColorCurve(DiffuseRamp, 0.00f, 0.00f);
+	AddPointToColorCurve(DiffuseRamp, 0.25f, 0.00f);
+	AddPointToColorCurve(DiffuseRamp, 0.26f, 0.25f);
+	AddPointToColorCurve(DiffuseRamp, 0.50f, 0.25f);
+	AddPointToColorCurve(DiffuseRamp, 0.51f, 0.50f);
+	AddPointToColorCurve(DiffuseRamp, 0.75f, 0.50f);
+	AddPointToColorCurve(DiffuseRamp, 0.76f, 0.75f);
+	AddPointToColorCurve(DiffuseRamp, 0.99f, 0.75f);
+	AddPointToColorCurve(DiffuseRamp, 1.00f, 1.00f);
 
-	AddPointToColorCurve(SpecularRamp, 0.00, 0.0);
-	AddPointToColorCurve(SpecularRamp, 0.50, 0.0);
-	AddPointToColorCurve(SpecularRamp, 0.51, 1.0);
-	AddPointToColorCurve(SpecularRamp, 1.00, 1.0);
+	AddPointToColorCurve(SpecularRamp, 0.00f, 0.0f);
+	AddPointToColorCurve(SpecularRamp, 0.50f, 0.0f);
+	AddPointToColorCurve(SpecularRamp, 0.51f, 1.0f);
+	AddPointToColorCurve(SpecularRamp, 1.00f, 1.0f);
 
-	AddPointToFloatCurve(SpecularIndirectRamp, 0.0, 0.0);
-	AddPointToFloatCurve(SpecularIndirectRamp, 1.0, 1.0);
+	AddPointToFloatCurve(SpecularIndirectRamp, 0.0f, 0.0f);
+	AddPointToFloatCurve(SpecularIndirectRamp, 1.0f, 1.0f);
 
 	DiffuseRampOffsetTexture = nullptr;
 	DiffuseRampOffsetStrength = 0.0f;	// By default, skip.

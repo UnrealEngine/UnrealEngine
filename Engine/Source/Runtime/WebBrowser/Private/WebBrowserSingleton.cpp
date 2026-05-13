@@ -523,7 +523,7 @@ void FWebBrowserSingleton::WaitForTaskQueueFlush()
 	const double StartWaitAppTime = FPlatformTime::Seconds();
 	while (!bTaskQueueFlushed)
 	{
-		FPlatformProcess::Sleep(0.01);
+		FPlatformProcess::Sleep(0.01f);
 		// CEF needs the windows message pump run to be able to finish closing a browser, so run it manually here
 		if (FSlateApplication::IsInitialized())
 		{

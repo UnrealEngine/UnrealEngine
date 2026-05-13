@@ -43,7 +43,7 @@ void FRemoteControlPanelStyle::Initialize()
 
 	FButtonStyle ExposeFunctionButtonStyle = AppStyle.GetWidgetStyle<FButtonStyle>("PropertyEditor.AssetComboStyle");
 	ExposeFunctionButtonStyle.Normal = BOX_BRUSH("Common/GroupBorder", FMargin(4.0f / 16.0f));
-	ExposeFunctionButtonStyle.Normal.TintColor = FLinearColor(0, 0, 0, 0.1);
+	ExposeFunctionButtonStyle.Normal.TintColor = FLinearColor(0, 0, 0, 0.1f);
 	StyleSet->Set("RemoteControlPanel.ExposeFunctionButton", ExposeFunctionButtonStyle);
 
 	FHyperlinkStyle ObjectSectionNameStyle = AppStyle.GetWidgetStyle<FHyperlinkStyle>("Hyperlink");
@@ -82,10 +82,10 @@ void FRemoteControlPanelStyle::Initialize()
 	StyleSet->Set("RemoteControlPanel.VerticalDash", new IMAGE_BRUSH("Common/VerticalDottedLine_1x16px", FVector2D(1.0f, 16.0f), FLinearColor::White, ESlateBrushTileType::Vertical));
 
 	FLinearColor NewSelectionColor = AppStyle.GetWidgetStyle<FTableRowStyle>("TableView.Row").ActiveBrush.TintColor.GetSpecifiedColor();
-	NewSelectionColor.R *= 1.8;
-	NewSelectionColor.G *= 1.8;
-	NewSelectionColor.B *= 1.8;
-	NewSelectionColor.A = 0.4;
+	NewSelectionColor.R *= 1.8f;
+	NewSelectionColor.G *= 1.8f;
+	NewSelectionColor.B *= 1.8f;
+	NewSelectionColor.A = 0.4f;
 
 
 	StyleSet->Set("RemoteControlPanel.GroupRowSelected", new BOX_BRUSH("Common/GroupBorderLight", FMargin(4.0f / 16.0f), NewSelectionColor));

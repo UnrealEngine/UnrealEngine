@@ -267,7 +267,7 @@ void FFloatArrayNormalizeDataflowNode::Evaluate(UE::Dataflow::FContext& Context,
 			if (InInFloatArray.Num() == InSelection.Num())
 			{
 				// Compute Min/Max
-				float MinValue = 1e9, MaxValue = 1e-9;
+				float MinValue = 1e9, MaxValue = 1e-9f;
 
 				for (int32 Idx = 0; Idx < NumElems; ++Idx)
 				{
@@ -304,7 +304,7 @@ void FFloatArrayNormalizeDataflowNode::Evaluate(UE::Dataflow::FContext& Context,
 		else
 		{
 			// Compute Min/Max
-			float MinValue = 1e9, MaxValue = 1e-9;
+			float MinValue = 1e9f, MaxValue = 1e-9f;
 
 			for (int32 Idx = 0; Idx < NumElems; ++Idx)
 			{

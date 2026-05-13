@@ -697,7 +697,7 @@ int32 UTmvMediaTranscodeCommandlet::Main(const FString& InParams)
 	double LastTime = FPlatformTime::Seconds();
 
 	// Main thread throttling is probably not desired for transcode jobs.
-	constexpr double IdealFrameRate = 120.0;	// We are unlikely to transcode faster than 120 fps. It would be pretty good!
+	constexpr float IdealFrameRate = 120.0;	// We are unlikely to transcode faster than 120 fps. It would be pretty good!
 	constexpr float IdealFrameTime = 1.0f / IdealFrameRate;
 
 	// Inspired from: LiveLinkHubLoop and UFileServerCommandlet

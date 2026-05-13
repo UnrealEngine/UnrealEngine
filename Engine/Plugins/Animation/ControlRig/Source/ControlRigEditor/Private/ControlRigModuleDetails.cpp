@@ -467,8 +467,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 							{
 								const TSharedPtr<SButton>& Button = ResetConnectorButton.FindRef(Connector.Name);
 								return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 							})
 							.OnClicked_Lambda([this, Connector]()
 							{
@@ -489,8 +489,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 								{
 									const TSharedPtr<SButton>& Button = ResetConnectorButton.FindRef(Connector.Name);
 									return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 								})
 								.Image(FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PropertyWindow.DiffersFromDefault").GetIcon())
 							]
@@ -508,8 +508,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 							{
 								const TSharedPtr<SButton>& Button = UseSelectedButton.FindRef(Connector.Name);
 								return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 							})
 							.OnClicked_Lambda([this, Connector]()
 							{
@@ -537,8 +537,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 								{
 									const TSharedPtr<SButton>& Button = UseSelectedButton.FindRef(Connector.Name);
 									return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 								})
 								.Image(FAppStyle::GetBrush("Icons.CircleArrowLeft"))
 							]
@@ -556,8 +556,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 							{
 								const TSharedPtr<SButton>& Button = SelectElementButton.FindRef(Connector.Name);
 								return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 							})
 							.OnClicked_Lambda([this, Connector]()
 							{
@@ -583,8 +583,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 								{
 									const TSharedPtr<SButton>& Button = SelectElementButton.FindRef(Connector.Name);
 									return Button.IsValid() && Button->IsHovered()
-									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+									? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+									: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 								})
 								.Image(FAppStyle::GetBrush("Icons.Search"))
 							]

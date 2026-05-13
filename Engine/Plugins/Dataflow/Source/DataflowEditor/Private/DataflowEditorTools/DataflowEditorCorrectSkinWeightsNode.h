@@ -89,7 +89,7 @@ public:
 
 	/** All weights below this threshold will be pruned */
 	UPROPERTY(EditAnywhere, Category = "Skin Weights", meta = (DisplayName = "Pruning Threshold", DataflowInput, EditCondition = "CorrectionType == ESkinWeightsCorrectionType::Prune", EditConditionHides))
-	float PruningThreshold = 0.01;
+	float PruningThreshold = 0.01f;
 	
 	/** Max number of bones to consider for the skin weights */
     UPROPERTY(EditAnywhere, Category = "Skin Weights", meta = (DisplayName = "Clamping Number", DataflowInput, EditCondition = "CorrectionType == ESkinWeightsCorrectionType::Clamp", EditConditionHides))

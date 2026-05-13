@@ -767,7 +767,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 
 				// simple test of getting a vertex just to exercise the function
 				const FVector3f Vertex = State->GetVertex(OrigVerticesAndNormals.Vertices, /*InDNAMeshIndex*/ 2, /*InDNAVertexIndex*/ 10);
-				const FVector3f ExpectedVertex = { -20.9420f, 13.3903, 1.4788f };
+				const FVector3f ExpectedVertex = { -20.9420f, 13.3903f, 1.4788f };
 				if (FMath::Abs((Vertex - ExpectedVertex).Length()) > 0.001f)
 				{
 					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "GetVertex function returns unexpected value");

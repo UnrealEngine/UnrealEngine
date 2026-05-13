@@ -216,7 +216,7 @@ void AMoverExamplesCharacter::OnProduceInput(float DeltaMs, FMoverInputCmdContex
 		CachedMoveInputVelocity = FVector::ZeroVector;
 	}
 	
-	static float RotationMagMin(1e-3);
+	static float RotationMagMin(1e-3f);
 
 	const bool bHasAffirmativeMoveInput = (CharacterInputs.GetMoveInput().Size() >= RotationMagMin);
 	

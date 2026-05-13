@@ -261,7 +261,7 @@ void FTargetDeviceService::Stop()
 	{
 		// message is going to be deleted by FMemory::Free() (see FMessageContext destructor), so allocate it with Malloc
 		MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FTargetDeviceUnclaimed>(DeviceName, FPlatformProcess::ComputerName(), FPlatformProcess::UserName(false)));
-		FPlatformProcess::SleepNoStats(0.01);
+		FPlatformProcess::SleepNoStats(0.01f);
 
 		// Only stop the device if we care about device claiming
 		bool bDisableDeviceClaiming = false;

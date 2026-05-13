@@ -37,7 +37,7 @@ bool FVtValueTests::RunTest(const FString& Parameters)
 	TEST_TYPE(uint32, 54715);
 	TEST_TYPE(int64, -41456);
 	TEST_TYPE(uint64, 74615);
-	TEST_TYPE(FFloat16, FFloat16(2.4));
+	TEST_TYPE(FFloat16, FFloat16(2.4f));
 	TEST_TYPE(float, 1.3e5);
 	TEST_TYPE(double, 2.5e10);
 	TEST_TYPE(FSdfTimeCode, 1.2);
@@ -122,7 +122,7 @@ bool FVtValueTests::RunTest(const FString& Parameters)
 	}));
 	TEST_TYPE(TArray<FMatrix44f>, TArray<FMatrix44f>({
 		(FTransform3f(FRotator3f(25.0f, 2.0f, 3.14159f), FVector3f(150.0f, -203.0f, 4500.7f), FVector3f(1.0f, 1.0f, 1.0f)).ToMatrixWithScale()),
-		(FTransform3f(FRotator3f(0.0f, -2.0f, 3.1), FVector3f(150.0f, 23.0f, 450.7f), FVector3f(2.0f, 2.0f, 2.0f)).ToMatrixWithScale()),
+		(FTransform3f(FRotator3f(0.0f, -2.0f, 3.1f), FVector3f(150.0f, 23.0f, 450.7f), FVector3f(2.0f, 2.0f, 2.0f)).ToMatrixWithScale()),
 		FMatrix44f::Identity
 	}));
 	TEST_TYPE(TArray<FQuat4d>, TArray<FQuat4d>({FQuat4d(1.0, 1.0, 0, 1.0), FQuat4d(1.0f, 1.0f, 0.0f, 2.0f), FQuat4d::Identity}));

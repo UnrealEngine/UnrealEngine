@@ -19,7 +19,7 @@ const FName FTetrahedralCollection::IncidentElementsLocalIndexAttribute("Inciden
 const FName FTetrahedralCollection::GuidAttribute("Guid");
 
 FTetrahedralCollection::FTetrahedralCollection()
-	: Super::FGeometryCollection({ FLinearColor(0.6, 0.6, 0.6).ToRGBE() })
+	: Super::FGeometryCollection({ FLinearColor(0.6f, 0.6f, 0.6f).ToRGBE() })
 {
 	Construct();
 }

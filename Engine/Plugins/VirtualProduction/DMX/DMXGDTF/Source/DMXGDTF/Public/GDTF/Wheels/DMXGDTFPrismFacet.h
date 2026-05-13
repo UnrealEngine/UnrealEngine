@@ -29,7 +29,7 @@ namespace UE::DMX::GDTF
 		 *
 		 * UE specific: Using a Vector3d to store the xyY color.
 		 */
-		FDMXGDTFColorCIE1931xyY Color = { 0.3127, 0.3290, 100.0 };
+		FDMXGDTFColorCIE1931xyY Color = { 0.3127f, 0.3290f, 100.0f };
 
 		/** Specify the rotation, translation and scaling for the facet. */
 		FTransform Rotation = FTransform::Identity;

@@ -256,7 +256,7 @@ uint32 FRemoteControlWebInterfaceProcess::Run()
 
 		if (!BytesRead)
 		{
-			FPlatformProcess::Sleep(0.2);
+			FPlatformProcess::Sleep(0.2f);
 		}
 	}
 

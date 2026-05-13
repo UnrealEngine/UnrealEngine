@@ -2173,7 +2173,7 @@ bool TITAN_API MetaHumanCreatorAPI::CopyBodyJointsToFace(const dna::Reader* InBo
 
             Eigen::Matrix<float, 3, -1> restPose = Eigen::Matrix<float, 3, -1>(3, numFaceJoints);
             Eigen::Matrix<float, 3, -1> restOrientationEulers = Eigen::Matrix<float, 3, -1>(3, numFaceJoints);
-            const float convertToDegrees = 180 / CARBON_PI;
+            const float convertToDegrees = static_cast<float>(180 / CARBON_PI);
 
             for (std::uint16_t jointIndex = 0; jointIndex < numFaceJoints; jointIndex++)
             {
@@ -4262,7 +4262,7 @@ bool MetaHumanCreatorAPI::State::Calibrate()
         const auto neutralParametersState = m->State()->ConcatenatePatchPcaWeights();
         std::map<std::string, Eigen::VectorXf> inputParams;
         inputParams[m->mhcApi->m->rigCalibrationModelData->GetNeutralName()] = neutralParametersState;
-        float lambda = 0.01;
+        float lambda = 0.01f;
 
         const auto calibrationResult = RigCalibrationCore::CalibrateExpressionsAndSkinning(m->mhcApi->m->rigCalibrationModelData, inputParams, { lambda });
         m->calibratedModelParameters = std::make_shared<std::map<std::string, Eigen::VectorXf>>(calibrationResult);

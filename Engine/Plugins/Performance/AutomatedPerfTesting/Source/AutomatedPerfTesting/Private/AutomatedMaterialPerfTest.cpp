@@ -196,7 +196,7 @@ void UAutomatedMaterialPerfTest::ScreenshotMaterial()
 
 	// start a timer to trigger the disk screenshot, since trace screenshots and disk screenshots can't happen in the same frame
 	FTimerHandle UnusedHandle;
-	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedMaterialPerfTest::SetUpNextMaterial, 1.0, false, .1);
+	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedMaterialPerfTest::SetUpNextMaterial, 1.0, false, .1f);
 }
 
 FString UAutomatedMaterialPerfTest::GetCurrentMaterialRegionName() const

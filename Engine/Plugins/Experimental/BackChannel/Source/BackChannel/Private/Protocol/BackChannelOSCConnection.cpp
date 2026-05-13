@@ -283,7 +283,7 @@ void FBackChannelOSCConnection::Stop()
 
 		while (IsRunning)
 		{
-			FPlatformProcess::SleepNoStats(0.01);
+			FPlatformProcess::SleepNoStats(0.01f);
 		}
 	}
 

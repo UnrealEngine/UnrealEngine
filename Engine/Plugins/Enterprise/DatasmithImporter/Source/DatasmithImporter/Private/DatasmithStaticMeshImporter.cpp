@@ -452,7 +452,7 @@ void FDatasmithStaticMeshImporter::PreBuildStaticMeshes( FDatasmithImportContext
 		if ( Progress )
 		{
 			Progress->EnterProgressFrame(NewTasksDone - OldTasksDone, FText::FromString(FString::Printf(TEXT("Packing UVs and computing tangents for static mesh %d/%d ..."), NewTasksDone, SortedMesh.Num())));
-			FPlatformProcess::Sleep(0.01);
+			FPlatformProcess::Sleep(0.01f);
 		}
 	}
 

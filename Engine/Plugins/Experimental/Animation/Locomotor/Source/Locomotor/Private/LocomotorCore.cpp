@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LocomotorCore.h"
 
@@ -676,7 +676,7 @@ void FLocomotor::AnimateFeet()
 		if (Foot.bInSwingPhase)
 		{
 			// add heel peel to current (non-flat) world rotation
-			constexpr float PeelDurationAsPercentOfSwing = 0.2;
+			constexpr float PeelDurationAsPercentOfSwing = 0.2f;
 			constexpr float PeelPhaseBufferBeforeFootFall = 0.1f;
 			constexpr float PhaseAtPeelStart = 0.0f;
 			const float PhaseAtMaxPeel = Foot.FootPhaseWhenSwingEnds * PeelDurationAsPercentOfSwing;

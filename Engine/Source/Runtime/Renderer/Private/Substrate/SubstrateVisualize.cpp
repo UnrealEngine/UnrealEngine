@@ -428,7 +428,7 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 				};
 				auto DispatchBatch = [&]()
 				{
-					Canvas.DrawTile(DrawPosXLeft - 10.0f, BatchMinMaxY.X, 1000.0f, BatchMinMaxY.Y - BatchMinMaxY.X, 0, 0, 1, 1, FLinearColor(0.0, 0.0, 0.0, 0.3));
+					Canvas.DrawTile(DrawPosXLeft - 10.0f, BatchMinMaxY.X, 1000.0f, BatchMinMaxY.Y - BatchMinMaxY.X, 0, 0, 1, 1, FLinearColor(0.0f, 0.0f, 0.0f, 0.3f));
 					for (auto& Item : TextItemsBatch)
 					{
 						Canvas.DrawItem(Item);
@@ -1240,7 +1240,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 				DrawPosY += 17;
 			};
 
-			Canvas.DrawTile(DrawPosX - 10.0f, DrawPosY - 10.0f, 350.0f, 800.0f, 0, 0, 1, 1, FLinearColor(0.0, 0.0, 0.0, 0.3));
+			Canvas.DrawTile(DrawPosX - 10.0f, DrawPosY - 10.0f, 350.0f, 800.0f, 0, 0, 1, 1, FLinearColor(0.0f, 0.0f, 0.0f, 0.3f));
 
 			const FLinearColor White = FLinearColor::White;
 			const FLinearColor Yellow = FLinearColor(1, 1, 0, 1);

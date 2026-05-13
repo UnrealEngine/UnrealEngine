@@ -22,9 +22,9 @@ struct EyeAssetGeneratorParams
     static constexpr int32_t version = 2;
 
     WrapDeformerParams<T> wrapDeformerParams;
-    T eyeballNormalDisplacement = 0.01;
-    T faceLockDistanceThreshold = 0.1;
-    T eyeDistanceThreshold = 0.2;
+    T eyeballNormalDisplacement = static_cast<T>(0.01);
+    T faceLockDistanceThreshold = static_cast<T>(0.1);
+    T eyeDistanceThreshold = static_cast<T>(0.2);
     int numSolverIterations = 2;
     int numSolverCGIterations = 20;
     int leftRightSplitIndex = 0;

@@ -126,11 +126,11 @@ namespace UE::DynamicMaterialEditor::Private
 		Mask->ConnectExpression(&IfExpr1->A, 0);
 		Mask->ConnectExpression(&IfExpr2->A, 0);
 
-		IfExpr1->ConstB = 0.33;
+		IfExpr1->ConstB = 0.33f;
 		IfExpr1->ConnectExpression(&IfExpr2->ALessThanB, 0);
 		IfExpr1->ConnectExpression(&IfExpr2->AEqualsB, 0);
 
-		IfExpr2->ConstB = 0.66;
+		IfExpr2->ConstB = 0.66f;
 
 		InBuildState->AddOtherExpressions({TexCoord, Mask, IfExpr1, IfExpr1});
 

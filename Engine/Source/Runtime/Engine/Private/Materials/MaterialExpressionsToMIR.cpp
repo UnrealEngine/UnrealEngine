@@ -1299,7 +1299,7 @@ static FValueRef PositiveClampedPow(MIR::FEmitter& Em, FValueRef Base, FValueRef
 
 	TOptional<MIR::FPrimitive> ValuePrimitiveType = Base->Type.AsPrimitive();
 	return Em.Select(
-				Em.LessThanOrEquals(Base, Em.ConstantFloat(2.980233e-8)),
+				Em.LessThanOrEquals(Base, Em.ConstantFloat(2.980233e-8f)),
 				Em.ConstantZero(ValuePrimitiveType->ScalarKind),
 				Em.Pow(Base, Exponent));
 }

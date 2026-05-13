@@ -28,7 +28,7 @@ UDataflowDebugMeshRenderSettings::UDataflowDebugMeshRenderSettings(const FObject
 		UVSettings.UVMaterial = Material;
 	}
 
-	UVSettings.UVColor = FLinearColor(0.178, 0.287, 1.0).ToFColor(true);
+	UVSettings.UVColor = FLinearColor(0.178f, 0.287f, 1.0f).ToFColor(true);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

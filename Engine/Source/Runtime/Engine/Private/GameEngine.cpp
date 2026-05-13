@@ -346,7 +346,7 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 		bool UserSpecifiedWidth = bGameWindowSettingsOverrideEnabled && FParse::Value(FCommandLine::Get(), TEXT("ResX="), ResolutionX);
 		bool UserSpecifiedHeight = bGameWindowSettingsOverrideEnabled && FParse::Value(FCommandLine::Get(), TEXT("ResY="), ResolutionY);
 
-		const float AspectRatio = 16.0 / 9.0;
+		const float AspectRatio = 16.0f / 9.0f;
 
 		if (UserSpecifiedWidth && !UserSpecifiedHeight)
 		{

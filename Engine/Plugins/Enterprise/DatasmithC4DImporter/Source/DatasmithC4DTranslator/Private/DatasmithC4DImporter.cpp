@@ -1426,7 +1426,7 @@ TSharedPtr<IDatasmithMaterialInstanceElement> FDatasmithC4DImporter::ImportMater
 						Opacity *= 0.0f;  // The reflectance layer is used mostly for highlights and specular reflections
 						break;
 					case REFLECTION_FRESNEL_CONDUCTOR:
-						Opacity *= 0.4;  // The reflectance layer looks like a transparent coat or overlay
+						Opacity *= 0.4f;  // The reflectance layer looks like a transparent coat or overlay
 						break;
 					default:
 						break;

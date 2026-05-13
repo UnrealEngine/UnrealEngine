@@ -49,7 +49,7 @@ static TAutoConsoleVariable<float> CVarVTResidencyLockedUpperBound(
 
 static TAutoConsoleVariable<float> CVarVTResidencyAdjustmentRate(
 	TEXT("r.VT.Residency.AdjustmentRate"),
-	0.2,
+	0.2f,
 	TEXT("Rate at which we adjust mip bias due to Virtual Texture pool residency.\n")
 	TEXT("Default 0.2"),
 	ECVF_RenderThreadSafe);

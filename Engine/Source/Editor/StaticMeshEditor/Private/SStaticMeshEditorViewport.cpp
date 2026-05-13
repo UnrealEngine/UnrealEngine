@@ -403,22 +403,22 @@ void SStaticMeshEditorViewport::SetAspectRatioState(EStaticMeshEditorAspectRatio
 			SetUsePlatformAspectRatio();
 			break;
 		case EStaticMeshEditorAspectRatio::E6_13:
-			SetAspectRatio(6.0 / 13.0);
+			SetAspectRatio(6.0f / 13.0f);
 			break;
 		case EStaticMeshEditorAspectRatio::E13_6:
-			SetAspectRatio(13.0 / 6.0);
+			SetAspectRatio(13.0f / 6.0f);
 			break;
 		case EStaticMeshEditorAspectRatio::E1_1:
-			SetAspectRatio(1.0);
+			SetAspectRatio(1.0f);
 			break;
 		case EStaticMeshEditorAspectRatio::E4_3:
-			SetAspectRatio(4.0 / 3.0);
+			SetAspectRatio(4.0f / 3.0f);
 			break;
 		case EStaticMeshEditorAspectRatio::E16_10:
-			SetAspectRatio(16.0 / 10.0);
+			SetAspectRatio(16.0f / 10.0f);
 			break;
 		case EStaticMeshEditorAspectRatio::E16_9:
-			SetAspectRatio(16.0 / 9.0);
+			SetAspectRatio(16.0f / 9.0f);
 			break;
 		default:
 			ensure(false);

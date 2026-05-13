@@ -720,7 +720,7 @@ static FScreenPassTexture VisualizeColorGrading(FRDGBuilder& GraphBuilder, const
 				float TickValue = FMath::Lerp(RGBParadeDrawParameters.MinValue, RGBParadeDrawParameters.MaxValue, Progress);
 				float Y = (1.0f - Progress) * RGBParadeRect.Size().Y;
 				FCanvasLineItem Line { FVector2D(0, Y) / DPIScale, FVector2D(5, Y) / DPIScale };
-				Line.SetColor(FLinearColor(1.0, 1.0, 1.0, 0.2));
+				Line.SetColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.2f));
 				Canvas.DrawItem(Line);
 				FString Label = FString::Printf(TEXT("% 0.2f"), TickValue);
 				if (TickIndex == 0)
@@ -781,7 +781,7 @@ static FScreenPassTexture VisualizeColorGrading(FRDGBuilder& GraphBuilder, const
 				FVector2D StartPos = ChartRadius + Start * ChartRadius;
 				FVector2D EndPos = ChartRadius + End * ChartRadius;
 				FCanvasLineItem Line { StartPos / DPIScale, EndPos / DPIScale };
-				Line.SetColor(FLinearColor(0.3, 0.3, 0.3));
+				Line.SetColor(FLinearColor(0.3f, 0.3f, 0.3f));
 				Canvas.DrawItem(Line);
 			}
 		});
@@ -807,7 +807,7 @@ static FScreenPassTexture VisualizeColorGrading(FRDGBuilder& GraphBuilder, const
 			{
 				int Y = YNorm * ColorHistogramRect.Size().Y;
 				FCanvasLineItem Line { FVector2D(0, Y) / DPIScale, FVector2D(ColorHistogramRect.Size().X, Y) / DPIScale };
-				Line.SetColor(FLinearColor(1.0, 1.0, 1.0, 0.2));
+				Line.SetColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.2f));
 				Canvas.DrawItem(Line);
 			}
 		});

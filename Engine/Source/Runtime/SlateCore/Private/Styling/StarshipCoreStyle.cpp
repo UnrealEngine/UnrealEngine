@@ -1877,7 +1877,7 @@ void FStarshipCoreStyle::SetupDockingStyles(TSharedRef<FStyle>& Style)
 		FDockTabStyle()
 		.SetCloseButtonStyle(CloseButton)
 		.SetNormalBrush(FSlateNoResource())
-		.SetHoveredBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel.GetSpecifiedColor().CopyWithNewOpacity(0.8))) // Panel + 20% Black
+		.SetHoveredBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel.GetSpecifiedColor().CopyWithNewOpacity(0.8f))) // Panel + 20% Black
 		.SetForegroundBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel))
 		.SetColorOverlayTabBrush(FSlateColorBrush(FStyleColors::Foreground))
 		.SetColorOverlayIconBrush(FSlateNoResource())
@@ -1902,7 +1902,7 @@ void FStarshipCoreStyle::SetupDockingStyles(TSharedRef<FStyle>& Style)
 	Style->Set("Docking.MajorTab", FDockTabStyle()
 		.SetCloseButtonStyle(CloseButton)
 		.SetNormalBrush(FSlateNoResource())
-		.SetHoveredBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel.GetSpecifiedColor().CopyWithNewOpacity(0.8))) // Panel + 20% Black
+		.SetHoveredBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel.GetSpecifiedColor().CopyWithNewOpacity(0.8f))) // Panel + 20% Black
 		.SetForegroundBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel))
 
 		.SetColorOverlayTabBrush(FSlateColorBrush(FStyleColors::Foreground))
@@ -2150,8 +2150,8 @@ void FStarshipCoreStyle::SetupColorPickerStyles(TSharedRef<FStyle>& Style)
 	{
 		FButtonStyle ColorPreviewButton = Style->GetWidgetStyle<FButtonStyle>("Button");
 		ColorPreviewButton.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
-		ColorPreviewButton.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.0, 0.0, 0.0, 0.4), InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
-		ColorPreviewButton.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.0, 0.0, 0.0, 0.4), InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
+		ColorPreviewButton.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.0, 0.0, 0.0, 0.4f), InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
+		ColorPreviewButton.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.0, 0.0, 0.0, 0.4f), InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
 		ColorPreviewButton.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
 
 		Style->Set("ColorPicker.ColorPreviewButton", ColorPreviewButton);
@@ -2539,8 +2539,8 @@ void FStarshipCoreStyle::SetupMultiboxStyles(TSharedRef<FStyle>& Style)
 		Style->Set("Menu.Heading.Padding", FMargin(12.0f, 6.f, 12.f, 6.f));
 
 		/* Set images for various SCheckBox states associated with menu check box items... */
-		FLinearColor Transparent20 = FLinearColor(1.0, 1.0, 1.0, 0.2);
-		FLinearColor Transparent01 = FLinearColor(1.0, 1.0, 1.0, 0.01);
+		FLinearColor Transparent20 = FLinearColor(1.0f, 1.0f, 1.0f, 0.2f);
+		FLinearColor Transparent01 = FLinearColor(1.0f, 1.0f, 1.0f, 0.01f);
 
 
 

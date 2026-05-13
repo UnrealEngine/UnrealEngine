@@ -30,8 +30,8 @@ public:
 
 	// UEdGraphNode implementation
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override { return NodeTitle; }
-	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969, 0.5, 0.466); }
-	UE_API virtual FLinearColor GetNodeBodyTintColor() const override { return GetNodeTitleColor(); }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969f, 0.5f, 0.466f); }
+	virtual FLinearColor GetNodeBodyTintColor() const override { return GetNodeTitleColor(); }
 	UE_API virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	UE_API virtual void AllocateDefaultPins() override;
 	void PinConnectionListChanged(UEdGraphPin* Pin) override;
@@ -48,8 +48,8 @@ public:
 
 	const FText& GetSubtitle() const { return NodeSubtitle; }
 
-	UE_API virtual int32 GetMinInputPinCount() const { return 0; }
-	UE_API virtual int32 GetMaxInputPinCount() const { return MAX_int32; }  // unlimited by default
+	virtual int32 GetMinInputPinCount() const { return 0; }
+	virtual int32 GetMaxInputPinCount() const { return MAX_int32; }  // unlimited by default
 	virtual int32 GetInputPinCount() const { return InputPins.Num(); }
 	virtual FString GetNodeNameFromInputPin(int32 PinIndex) const { return TEXT(""); };
 	/** Updates node body */
@@ -103,7 +103,7 @@ class URigMapperDefinitionEditorGraphNode_Input : public URigMapperDefinitionEdi
 	GENERATED_BODY()
 
 public:
-	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.466, 0.969, 0.878); }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.466f, 0.969f, 0.878f); }
 
 	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
 };
@@ -138,7 +138,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rig Mapper", meta = (DisplayPriority = 1))
 	FRigMapperFeatureRange Range;
 
-	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.65, 0.466, 0.969); }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.65f, 0.466f, 0.969f); }
 
 	virtual void LoadFromFeature(const FRigMapperFeature* InFeature) override;
 
@@ -146,7 +146,7 @@ public:
 
 	UE_API virtual void UpdateNodeFields() override;
 
-	UE_API virtual int32 GetMinInputPinCount() const { return 1; }
+	virtual int32 GetMinInputPinCount() const { return 1; }
 
 	virtual int32 GetInputPinCount() const override { return WeightedInputs.Num(); }
 
@@ -162,7 +162,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rig Mapper", meta = (DisplayPriority = 1))
 	TArray<FRigMapperSdkKey> Keys;
 
-	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969, 0.717, 0.466); }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969f, 0.717f, 0.466f); }
 
 	virtual void LoadFromFeature(const FRigMapperFeature* InFeature) override;
 
@@ -178,13 +178,13 @@ class URigMapperDefinitionEditorGraphNode_Multiply : public URigMapperDefinition
 	GENERATED_BODY()
 
 public:
-	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969, 0.966, 0.466); }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969f, 0.966f, 0.466f); }
 
 	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
 
 	UE_API virtual void UpdateNodeFields() override;
 
-	UE_API virtual int32 GetMinInputPinCount() const override { return 2; }
+	virtual int32 GetMinInputPinCount() const override { return 2; }
 };
 
 UCLASS(MinimalAPI)
@@ -205,7 +205,7 @@ public:
 
 	UE_API virtual void UpdateNodeFields() override;
 
-	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969, 0.466, 0.65); }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969f, 0.466f, 0.65f); }
 
 	UE_API virtual int32 GetMinInputPinCount() const override;
 
@@ -220,7 +220,7 @@ class URigMapperDefinitionEditorGraphNode_Output : public URigMapperDefinitionEd
 	GENERATED_BODY()
 
 public:
-	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.466, 0.969, 0.525); }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.466f, 0.969f, 0.525f); }
 
 	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
 };
@@ -231,7 +231,7 @@ class URigMapperDefinitionEditorGraphNode_NullOutput : public URigMapperDefiniti
 	GENERATED_BODY()
 
 public:
-	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.65, 0.969, 0.466); }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.65f, 0.969f, 0.466f); }
 
 	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
 };

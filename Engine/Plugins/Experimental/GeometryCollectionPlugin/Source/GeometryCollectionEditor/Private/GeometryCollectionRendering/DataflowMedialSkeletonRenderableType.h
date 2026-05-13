@@ -42,7 +42,7 @@ public:
 
 	/** Constant color for the spheres */
 	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (EditCondition = "SpheresColorMethod == EDataflowMedialSkeletonSpheresColorMethodType::Constant"))
-	FLinearColor Color = FLinearColor(0.2, 0.97, 1.0);
+	FLinearColor Color = FLinearColor(0.2f, 0.97f, 1.0f);
 
 	/** Seed for the random color */
 	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (UIMin = 0, EditCondition = "SpheresColorMethod == EDataflowMedialSkeletonSpheresColorMethodType::Random"))
@@ -54,7 +54,7 @@ public:
 
 	/** Color of the centers */
 	UPROPERTY(EditAnywhere, Category = "Centers", meta = (EditCondition = bShowCenters))
-	FLinearColor CentersColor = FLinearColor(0.0, 0.466, 1.0);
+	FLinearColor CentersColor = FLinearColor(0.0f, 0.466f, 1.0f);
 
 	/** Size of the centers */
 	UPROPERTY(EditAnywhere, Category = "Centers", meta = (UIMin = 0.01f, ClampMin = 0.01f))
@@ -74,7 +74,7 @@ public:
 
 	/** Color of the connections */
 	UPROPERTY(EditAnywhere, Category = "Lines", meta = (EditCondition = bShowLines))
-	FLinearColor LinesColor = FLinearColor(0.15, 0.0, 1.0);
+	FLinearColor LinesColor = FLinearColor(0.15f, 0.0f, 1.0f);
 
 	/** Line thickness for the connections */
 	UPROPERTY(EditAnywhere, Category = "Lines", meta = (UIMin = 1.f, ClampMin = 1.f))

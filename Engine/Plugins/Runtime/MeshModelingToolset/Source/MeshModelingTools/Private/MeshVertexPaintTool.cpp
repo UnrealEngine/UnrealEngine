@@ -477,7 +477,7 @@ void UMeshVertexPaintTool::Shutdown(EToolShutdownType ShutdownType)
 		FDynamicMeshColorOverlay* ColorOverlay = GetActiveColorOverlay();
 		for (int32 vid : Mesh->VertexIndicesItr())
 		{
-			FSplitAttributeWelder::WeldSplitColors(vid, *ColorOverlay, FMathd::ZeroTolerance);
+			FSplitAttributeWelder::WeldSplitColors(vid, *ColorOverlay, static_cast<float>(FMathd::ZeroTolerance));
 		}
 		Mesh->CompactInPlace();		// to clean up colors we just welded
 	}
@@ -1440,7 +1440,7 @@ void UMeshVertexPaintTool::Render(IToolsContextRenderAPI* RenderAPI)
 		Visualizer.BeginFrame(RenderAPI);
 		FVector3d MirrorPoint = CurTargetTransform.TransformPosition(
 			Symmetry->GetMirroredPosition(HoverStamp.LocalFrame.Origin));
-		Visualizer.DrawPoint(MirrorPoint, FLinearColor(1.0, 0.1, 0.1, 1), 5.0f, false);
+		Visualizer.DrawPoint(MirrorPoint, FLinearColor(1.0f, 0.1f, 0.1f, 1), 5.0f, false);
 		Visualizer.EndFrame();
 	}
 }

@@ -18,11 +18,11 @@ UAvaViewportSettings::UAvaViewportSettings()
 	bGridEnabled = false;
 	bGridAlwaysVisible = false;
 	GridSize = 50;
-	GridColor = FLinearColor(0.6, 0.0, 0.0, 0.4);
+	GridColor = FLinearColor(0.6f, 0.0f, 0.0f, 0.4f);
 	GridThickness = 1.f;
 
 	bPixelGridEnabled = true;
-	PixelGridColor = FLinearColor(0.5, 0.5, 0.5, 0.4);
+	PixelGridColor = FLinearColor(0.5f, 0.5f, 0.5f, 0.4f);
 
 	SnapState = static_cast<int32>(EAvaViewportSnapState::Off);
 	bSnapIndicatorsEnabled = true;
@@ -47,15 +47,15 @@ UAvaViewportSettings::UAvaViewportSettings()
 	SafeFrames.SetNum(2);
 	SafeFrames[0].ScreenPercentage = 80;
 	SafeFrames[0].Color = FLinearColor::Green;
-	SafeFrames[0].Color.A = 0.6;
+	SafeFrames[0].Color.A = 0.6f;
 	SafeFrames[0].Thickness = 1.f;
 
 	SafeFrames[1].ScreenPercentage = 90;
 	SafeFrames[1].Color = FLinearColor::Green;
-	SafeFrames[1].Color.A = 0.6;
+	SafeFrames[1].Color.A = 0.6f;
 	SafeFrames[1].Thickness = 1.f;
 
-	CameraBoundsShadeColor = FLinearColor(0.0, 0.0, 0.0, 0.8);
+	CameraBoundsShadeColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.8f);
 }
 
 EAvaViewportSnapState UAvaViewportSettings::GetSnapState() const

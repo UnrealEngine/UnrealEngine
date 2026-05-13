@@ -150,14 +150,14 @@ FAutoConsoleVariableRef CVarNumCmdsConsideredFullCVar(
 	TEXT("Num of commands in the queue is considered full"),
 	ECVF_Default);
 
-static float FloatCompareMinScaleCVar = 0.001;
+static float FloatCompareMinScaleCVar = 0.001f;
 FAutoConsoleVariableRef CVarFloatCompareMinScale(
 	TEXT("au.FloatCompareMinScale"),
 	FloatCompareMinScaleCVar,
 	TEXT("Minimum parameter float compare tolerance"),
 	ECVF_Default);
 
-static float FloatCompareMaxScaleCVar = 0.1;
+static float FloatCompareMaxScaleCVar = 0.1f;
 FAutoConsoleVariableRef CVarFloatCompareMaxScale(
 	TEXT("au.FloatCompareMaxScale"),
 	FloatCompareMaxScaleCVar,

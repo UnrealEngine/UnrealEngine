@@ -304,8 +304,8 @@ void ANetworkPredictionExtrasFlyingPawn::ProduceInput(const int32 DeltaMS, FFlyi
 				PC->AddYawInput(CachedLookInput.X * ControllerLookRateYaw );
 				PC->AddPitchInput(CachedLookInput.Y * ControllerLookRatePitch );
 
-				static float RotationMagMin = (1e-3);
-						
+				const float RotationMagMin = (1e-3f);
+
 				float RotationInputYaw = 0.f;
 				if (CachedMoveInput.Size() >= RotationMagMin)
 				{
@@ -337,9 +337,9 @@ void ANetworkPredictionExtrasFlyingPawn::ProduceInput(const int32 DeltaMS, FFlyi
 				PC->AddPitchInput(CachedLookInput.Y * ControllerLookRatePitch );
 
 				// Rotational movement: orientate us towards our camera-relative desired velocity (unless we are upside down, then flip it)
-				static float RotationMagMin = (1e-3);
+				const float RotationMagMin = (1e-3f);
 				const float MoveInputMag = CachedMoveInput.Size();
-						
+
 				float RotationInputYaw = 0.f;
 				float RotationInputPitch = 0.f;
 				float RotationInputRoll = 0.f;
@@ -382,9 +382,9 @@ void ANetworkPredictionExtrasFlyingPawn::ProduceInput(const int32 DeltaMS, FFlyi
 				PC->AddYawInput(CachedLookInput.X * ControllerLookRateYaw );
 
 				// Rotational movement: orientate us towards our camera-relative desired velocity (unless we are upside down, then flip it)
-				static float RotationMagMin = (1e-3);
+				const float RotationMagMin = (1e-3f);
 				const float MoveInputMag = CachedMoveInput.Size2D();
-						
+
 				float RotationInputYaw = 0.f;
 				if (MoveInputMag >= RotationMagMin)
 				{

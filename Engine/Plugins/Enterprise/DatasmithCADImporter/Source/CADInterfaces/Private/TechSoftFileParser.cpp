@@ -2307,7 +2307,7 @@ void FTechSoftFileParser::CheckMemory()
 	uint64& MaxMemoryUsed = CADFileData.GetRecord().MaxMemoryUsed;
 	while (bProcessIsRunning)
 	{
-		FPlatformProcess::Sleep(0.1);
+		FPlatformProcess::Sleep(0.1f);
 		const uint64 MemoryUsed = FPlatformMemory::GetStats().UsedPhysical;
 		if (MaxMemoryUsed < MemoryUsed)
 		{

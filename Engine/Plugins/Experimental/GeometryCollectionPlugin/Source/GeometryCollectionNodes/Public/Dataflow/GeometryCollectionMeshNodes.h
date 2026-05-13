@@ -381,7 +381,7 @@ public:
 
 	/** Vertices closer than this distance are considered to be overlapping */
 	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = 0.0));
-	float ConnectVerticesThreshold = 0.001;
+	float ConnectVerticesThreshold = 0.001f;
 
 	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
 	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = 0.0));
@@ -772,7 +772,7 @@ private:
 
 	/** Vertices closer than this distance are considered to be overlapping */
 	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = 0.0, EditCondition = "SplitMethod == EDataflowMeshSplitIslandsMethod::ByVertexOverlap"));
-	float ConnectVerticesThreshold = 0.001;
+	float ConnectVerticesThreshold = 0.001f;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };

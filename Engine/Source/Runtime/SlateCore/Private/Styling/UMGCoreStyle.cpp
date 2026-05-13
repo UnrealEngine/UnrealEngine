@@ -42,38 +42,38 @@ using namespace CoreStyleConstants;
 struct FUMGColor
 {
 	inline static const FSlateColor Transparent = FStyleColors::Transparent;
-	inline static const FSlateColor Black = FLinearColor(0.000000, 0.000000, 0.000000);
-	inline static const FSlateColor Title = FLinearColor(0.849999, 0.849999, 0.849999);
-	inline static const FSlateColor WindowBorder = FLinearColor(0.577777, 0.577777, 0.577777);
-	inline static const FSlateColor Foldout = FLinearColor(0.577777, 0.577777, 0.577777);
-	inline static const FSlateColor Input = FLinearColor(0.577777, 0.577777, 0.577777);
-	inline static const FSlateColor InputOutline = FLinearColor(0.695111, 0.695111, 0.695111);
-	inline static const FSlateColor Recessed = FLinearColor(0.203300, 0.203300, 0.203300);
-	inline static const FSlateColor Background = FLinearColor(0.849999, 0.849999, 0.849999);
-	inline static const FSlateColor Panel = FLinearColor(0.276422, 0.276422, 0.276422);
-	inline static const FSlateColor Header = FLinearColor(0.384266, 0.384266, 0.384266);
-	inline static const FSlateColor Dropdown = FLinearColor(0.495466, 0.495466, 0.495466);
-	inline static const FSlateColor DropdownOutline = FLinearColor(0.822722, 0.822722, 0.822722);
-	inline static const FSlateColor Hover = FLinearColor(0.724268, 0.724268, 0.724268);
-	inline static const FSlateColor Hover2 = FLinearColor(0.215861, 0.215861, 0.215861);
-	inline static const FSlateColor White = FLinearColor(0.000000, 1.000000, 1.000000);
-	inline static const FSlateColor White25 = FLinearColor(0.000000, 1.000000, 1.000000);
-	inline static const FSlateColor Highlight = FLinearColor(0.000000, 0.187821, 0.679542);
+	inline static const FSlateColor Black = FLinearColor(0.000000f, 0.000000f, 0.000000f);
+	inline static const FSlateColor Title = FLinearColor(0.849999f, 0.849999f, 0.849999f);
+	inline static const FSlateColor WindowBorder = FLinearColor(0.577777f, 0.577777f, 0.577777f);
+	inline static const FSlateColor Foldout = FLinearColor(0.577777f, 0.577777f, 0.577777f);
+	inline static const FSlateColor Input = FLinearColor(0.577777f, 0.577777f, 0.577777f);
+	inline static const FSlateColor InputOutline = FLinearColor(0.695111f, 0.695111f, 0.695111f);
+	inline static const FSlateColor Recessed = FLinearColor(0.203300f, 0.203300f, 0.203300f);
+	inline static const FSlateColor Background = FLinearColor(0.849999f, 0.849999f, 0.849999f);
+	inline static const FSlateColor Panel = FLinearColor(0.276422f, 0.276422f, 0.276422f);
+	inline static const FSlateColor Header = FLinearColor(0.384266f, 0.384266f, 0.384266f);
+	inline static const FSlateColor Dropdown = FLinearColor(0.495466f, 0.495466f, 0.495466f);
+	inline static const FSlateColor DropdownOutline = FLinearColor(0.822722f, 0.822722f, 0.822722f);
+	inline static const FSlateColor Hover = FLinearColor(0.724268f, 0.724268f, 0.724268f);
+	inline static const FSlateColor Hover2 = FLinearColor(0.215861f, 0.215861f, 0.215861f);
+	inline static const FSlateColor White = FLinearColor(0.000000f, 1.000000f, 1.000000f);
+	inline static const FSlateColor White25 = FLinearColor(0.000000f, 1.000000f, 1.000000f);
+	inline static const FSlateColor Highlight = FLinearColor(0.000000f, 0.187821f, 0.679542f);
 
-	inline static const FSlateColor Primary = FLinearColor(0.019382, 0.496933, 1.000000);
-	inline static const FSlateColor PrimaryHover = FLinearColor(0.158961, 0.644480, 1.000000);
-	inline static const FSlateColor PrimaryPress = FLinearColor(0.009721, 0.250158, 0.502886);
-	inline static const FSlateColor Secondary = FLinearColor(0.495466, 0.495466, 0.495466);
+	inline static const FSlateColor Primary = FLinearColor(0.019382f, 0.496933f, 1.000000f);
+	inline static const FSlateColor PrimaryHover = FLinearColor(0.158961f, 0.644480f, 1.000000f);
+	inline static const FSlateColor PrimaryPress = FLinearColor(0.009721f, 0.250158f, 0.502886f);
+	inline static const FSlateColor Secondary = FLinearColor(0.495466f, 0.495466f, 0.495466f);
 
-	inline static const FSlateColor Foreground = FLinearColor(0.527115, 0.527115, 0.527115);
-	inline static const FSlateColor ForegroundHover = FLinearColor(0.000000, 1.000000, 1.000000);
-	inline static const FSlateColor ForegroundInverted = FLinearColor(0.472885, 0.472885, 0.472885);
-	inline static const FSlateColor ForegroundHeader = FLinearColor(0.577580, 0.577580, 0.577580);
+	inline static const FSlateColor Foreground = FLinearColor(0.527115f, 0.527115f, 0.527115f);
+	inline static const FSlateColor ForegroundHover = FLinearColor(0.000000f, 1.000000f, 1.000000f);
+	inline static const FSlateColor ForegroundInverted = FLinearColor(0.472885f, 0.472885f, 0.472885f);
+	inline static const FSlateColor ForegroundHeader = FLinearColor(0.577580f, 0.577580f, 0.577580f);
 
-	inline static const FSlateColor Select = FLinearColor(0.019382, 0.496933, 1.000000);
-	inline static const FSlateColor SelectInactive = FLinearColor(0.318547, 0.450786, 0.520996);
-	inline static const FSlateColor SelectParent = FLinearColor(0.025187, 0.031896, 0.042311);
-	inline static const FSlateColor SelectHover = FLinearColor(0.276422, 0.276422, 0.276422);
+	inline static const FSlateColor Select = FLinearColor(0.019382f, 0.496933f, 1.000000f);
+	inline static const FSlateColor SelectInactive = FLinearColor(0.318547f, 0.450786f, 0.520996f);
+	inline static const FSlateColor SelectParent = FLinearColor(0.025187f, 0.031896f, 0.042311f);
+	inline static const FSlateColor SelectHover = FLinearColor(0.276422f, 0.276422f, 0.276422f);
 
 	inline static const FSlateColor Notifications = FStyleColors::Notifications;
 
@@ -952,7 +952,7 @@ TSharedRef<ISlateStyle> FUMGCoreStyle::Create()
 
 		Style->Set( "ToolBar.Heading", FTextBlockStyle(NormalText)
 			.SetFont( DEFAULT_FONT( "Regular", 8 ) )
-			.SetColorAndOpacity( FLinearColor( 0.4f, 0.4, 0.4f, 1.0f ) ) );
+			.SetColorAndOpacity( FLinearColor( 0.4f, 0.4f, 0.4f, 1.0f ) ) );
 
 		/* Create style for "ToolBar.CheckBox" widget ... */
 		static const FCheckBoxStyle ToolBarCheckBoxStyle = FCheckBoxStyle()
@@ -1056,7 +1056,7 @@ TSharedRef<ISlateStyle> FUMGCoreStyle::Create()
 
 		Style->Set( "Menu.Heading", FTextBlockStyle(NormalText)
 			.SetFont( DEFAULT_FONT( "Regular", 8 ) )
-			.SetColorAndOpacity( FLinearColor( 0.4f, 0.4, 0.4f, 1.0f ) ) );
+			.SetColorAndOpacity( FLinearColor( 0.4f, 0.4f, 0.4f, 1.0f ) ) );
 
 		static const FMargin MenuBlockPadding(10.0f, 3.0f, 5.0f, 2.0f);
 		Style->Set("Menu.Heading.Padding", MenuBlockPadding + FMargin(0, 10, 0, 0));

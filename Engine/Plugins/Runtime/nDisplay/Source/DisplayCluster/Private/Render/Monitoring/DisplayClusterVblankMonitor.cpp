@@ -35,7 +35,7 @@ uint32 FDisplayClusterVBlankMonitor::Run()
 			if (!SyncHelper.WaitForVBlank(nullptr))
 			{
 				// Nothing to do if the underlying output subsystem is not ready for monitoring yet
-				FPlatformProcess::SleepNoStats(1E-3);
+				FPlatformProcess::SleepNoStats(1e-3f);
 				continue;
 			}
 

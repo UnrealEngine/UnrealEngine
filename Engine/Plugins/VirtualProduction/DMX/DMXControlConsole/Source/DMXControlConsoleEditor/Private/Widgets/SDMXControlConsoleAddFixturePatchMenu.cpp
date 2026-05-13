@@ -201,7 +201,7 @@ void SDMXControlConsoleAddFixturePatchMenu::AddPatchesToTheRight()
 
 	const float NumSteps = SelectedFaderGroups.Num();
 	FScopedSlowTask Task(NumSteps, LOCTEXT("AddPatchesToTheRightSlowTask", "Updating Control Console..."));
-	Task.MakeDialogDelayed(.2);
+	Task.MakeDialogDelayed(.2f);
 
 	// Add all fader groups from selected patches in the fixture patch list
 	for (UDMXControlConsoleFaderGroup* FaderGroup : SelectedFaderGroups)
@@ -304,7 +304,7 @@ void SDMXControlConsoleAddFixturePatchMenu::AddPatchesOnNewRow()
 	{
 		const float NumSteps = SelectedFaderGroups.Num();
 		FScopedSlowTask Task(NumSteps, LOCTEXT("AddPatchesOnNewRowSlowTask", "Updating Control Console..."));
-		Task.MakeDialogDelayed(.2);
+		Task.MakeDialogDelayed(.2f);
 
 		NewLayoutRow->PreEditChange(nullptr);
 		for (UDMXControlConsoleFaderGroup* FaderGroup : SelectedFaderGroups)
@@ -378,7 +378,7 @@ void SDMXControlConsoleAddFixturePatchMenu::SetPatchOnFaderGroup()
 
 	const float NumSteps = SelectedFaderGroups.Num();
 	FScopedSlowTask Task(NumSteps, LOCTEXT("SetPatchOnFaderGroupSlowTask", "Updating Control Console..."));
-	Task.MakeDialogDelayed(.2);
+	Task.MakeDialogDelayed(.2f);
 
 	TArray<UObject*> FaderGroupControllersToSelect;
 	int32 ColumnIndex = ActiveLayout->GetFaderGroupControllerColumnIndex(FirstSelectedFaderGroupController);

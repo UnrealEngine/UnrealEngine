@@ -684,7 +684,7 @@ TSharedRef<SWidget> SDesignerView::CreateOverlayUI()
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.10, 0.10, 0.10, 0.75))
+			.BorderBackgroundColor(FLinearColor(0.10f, 0.10f, 0.10f, 0.75f))
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.Padding(FMargin(0.0f, 5.0f))
@@ -3412,7 +3412,7 @@ FSlateColor SDesignerView::GetDesignerOutlineColor() const
 {
 	if ( GEditor->bIsSimulatingInEditor || GEditor->PlayWorld != nullptr )
 	{
-		FLinearColor SimulatingIndicatorColor = FLinearColor(0.863f, 0.407, 0.0f);
+		FLinearColor SimulatingIndicatorColor = FLinearColor(0.863f, 0.407f, 0.0f);
 		return SimulatingIndicatorColor;
 	}
 

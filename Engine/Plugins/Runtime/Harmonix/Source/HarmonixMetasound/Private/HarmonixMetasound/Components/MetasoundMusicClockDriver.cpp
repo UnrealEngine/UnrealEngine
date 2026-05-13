@@ -14,14 +14,14 @@ DEFINE_LOG_CATEGORY_STATIC(LogMetasoundMusicClockDriver, Log, All)
 
 namespace MetasoundMusicClockDriver
 {
-	float Fudge = 1.00;
-	float kP = 0.18;
-	float HistoricSmoothedAudioRenderLagSeconds = 0.030; // this used to be baked-in/hardcoded into the smoothing of the audio render time. 
+	float Fudge = 1.00f;
+	float kP = 0.18f;
+	float HistoricSmoothedAudioRenderLagSeconds = 0.030f; // this used to be baked-in/hardcoded into the smoothing of the audio render time. 
 	float SmoothedAudioRenderLagSeconds = 0.030f; // 30 ms
 	float MaxErrorSecondsBeforeJump = 0.060f; // 60ms
 	int32 HighWaterNumDataAvailable = 0;
-	double SlowestCorrectionSpeed = 0.98;
-	double FastestCorrectionSpeed = 1.02;
+	double SlowestCorrectionSpeed = 0.98f;
+	double FastestCorrectionSpeed = 1.02f;
 
 
 	FAutoConsoleVariableRef CVarFudge(

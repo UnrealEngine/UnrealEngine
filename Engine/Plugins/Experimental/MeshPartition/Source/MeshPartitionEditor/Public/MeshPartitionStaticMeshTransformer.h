@@ -68,7 +68,7 @@ struct FMeshPartitionTransformerSimplificationSettings
 	 * Regularization weight that can help to produce higher intrinsic quality in flat areas. 
 	 */
 	UPROPERTY(EditAnywhere, Category = "Simplification")
-	float MeshRegularization = 0.0005;
+	float MeshRegularization = 0.0005f;
 
 };
 

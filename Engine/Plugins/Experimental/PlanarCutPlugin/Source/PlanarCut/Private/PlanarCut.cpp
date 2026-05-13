@@ -835,7 +835,7 @@ int32 CutMultipleWithMultiplePlanes(
 	FIslandSplitSettings IslandSplitSettings
 )
 {
-	FProgressCancel::FProgressScope PrepareScope = FProgressCancel::CreateScopeTo(Progress, .1, LOCTEXT("CutWithMultiplePlanesInit", "Preparing to cut with planes"));
+	FProgressCancel::FProgressScope PrepareScope = FProgressCancel::CreateScopeTo(Progress, .1f, LOCTEXT("CutWithMultiplePlanesInit", "Preparing to cut with planes"));
 	int32 OrigNumGeom = Collection.FaceCount.Num();
 	int32 CurNumGeom = OrigNumGeom;
 
@@ -870,7 +870,7 @@ int32 CutMultipleWithMultiplePlanes(
 	{
 		return -1;
 	}
-	FProgressCancel::FProgressScope CutScope = FProgressCancel::CreateScopeTo(Progress, .99, LOCTEXT("CutWithMultiplePlanesBody", "Cutting with planes"));
+	FProgressCancel::FProgressScope CutScope = FProgressCancel::CreateScopeTo(Progress, .99f, LOCTEXT("CutWithMultiplePlanesBody", "Cutting with planes"));
 
 	int32 NewGeomStartIdx = -1;
 	NewGeomStartIdx = MeshCollection.CutWithMultiplePlanes(CenteredPlanes, Grout, CollisionSampleSpacing, IslandSplitSettings, RandomSeed, &Collection, InternalSurfaceMaterials, bSetDefaultInternalMaterialsFromCollection, Progress);
@@ -905,7 +905,7 @@ void CreateCuttingSurfacePreview(
 	// Put Collection in the same local space as the Cells
 	FTransform CollectionToWorldCentered = CollectionToWorld * FTransform(-CellsOrigin);
 
-	FProgressCancel::FProgressScope SurfaceScope = FProgressCancel::CreateScopeTo(Progress, .99);
+	FProgressCancel::FProgressScope SurfaceScope = FProgressCancel::CreateScopeTo(Progress, .99f);
 	UE::Geometry::FAxisAlignedBox3d GeoBounds(Bounds);
 	double OnePercentExtend = GeoBounds.MaxDim() * .01;
 	FRandomStream RandomStream(RandomSeed);
@@ -950,7 +950,7 @@ int32 CutMultipleWithPlanarCells(
 	FIslandSplitSettings IslandSplitSettings
 )
 {
-	FProgressCancel::FProgressScope CreateMeshCollectionScope = FProgressCancel::CreateScopeTo(Progress, .1);
+	FProgressCancel::FProgressScope CreateMeshCollectionScope = FProgressCancel::CreateScopeTo(Progress, .1f);
 	if (bSetDefaultInternalMaterialsFromCollection)
 	{
 		Cells.InternalSurfaceMaterials.SetUVScaleFromCollection(Source);
@@ -968,7 +968,7 @@ int32 CutMultipleWithPlanarCells(
 		return -1;
 	}
 
-	FProgressCancel::FProgressScope CellMeshScope = FProgressCancel::CreateScopeTo(Progress, .1);
+	FProgressCancel::FProgressScope CellMeshScope = FProgressCancel::CreateScopeTo(Progress, .1f);
 	double OnePercentExtend = MeshCollection.Bounds.MaxDim() * .01;
 	FRandomStream RandomStream(RandomSeed);
 	FCellMeshes CellMeshes(Source.NumUVLayers(), RandomStream, Cells, MeshCollection.Bounds, Grout, OnePercentExtend, bIncludeOutsideCellInOutput);
@@ -979,7 +979,7 @@ int32 CutMultipleWithPlanarCells(
 		return -1;
 	}
 
-	FProgressCancel::FProgressScope CutScope = FProgressCancel::CreateScopeTo(Progress, .99);
+	FProgressCancel::FProgressScope CutScope = FProgressCancel::CreateScopeTo(Progress, .99f);
 	int32 NewGeomStartIdx = -1;
 	NewGeomStartIdx = MeshCollection.CutWithCellMeshes(Cells.InternalSurfaceMaterials, Cells.PlaneCells, CellMeshes, IslandSplitSettings, &Source, bSetDefaultInternalMaterialsFromCollection, CollisionSampleSpacing);
 	CutScope.Done();
@@ -1003,7 +1003,7 @@ int32 SplitIslands(
 	FIslandSplitSettings IslandSplitSettings
 )
 {
-	FProgressCancel::FProgressScope CreateMeshCollectionScope = FProgressCancel::CreateScopeTo(Progress, .1);
+	FProgressCancel::FProgressScope CreateMeshCollectionScope = FProgressCancel::CreateScopeTo(Progress, .1f);
 
 	FTransform CollectionToWorld = FTransform::Identity;
 
@@ -1015,7 +1015,7 @@ int32 SplitIslands(
 		return -1;
 	}
 
-	FProgressCancel::FProgressScope SplitScope = FProgressCancel::CreateScopeTo(Progress, .99);
+	FProgressCancel::FProgressScope SplitScope = FProgressCancel::CreateScopeTo(Progress, .99f);
 	int32 NewGeomStartIdx = -1;
 	NewGeomStartIdx = MeshCollection.SplitAllIslands(&Collection, CollisionSampleSpacing, IslandSplitSettings);
 	SplitScope.Done();
@@ -1149,7 +1149,7 @@ int32 CutWithMesh(
 	FIslandSplitSettings IslandSplitSettings
 )
 {
-	FProgressCancel::FProgressScope PrepareScope = FProgressCancel::CreateScopeTo(Progress, .1);
+	FProgressCancel::FProgressScope PrepareScope = FProgressCancel::CreateScopeTo(Progress, .1f);
 
 	int32 NewGeomStartIdx = -1;
 
@@ -1184,7 +1184,7 @@ int32 CutWithMesh(
 	{
 		return -1;
 	}
-	FProgressCancel::FProgressScope CutScope = FProgressCancel::CreateScopeTo(Progress, .99);
+	FProgressCancel::FProgressScope CutScope = FProgressCancel::CreateScopeTo(Progress, .99f);
 
 	NewGeomStartIdx = MeshCollection.CutWithCellMeshes(InternalSurfaceMaterials, CellConnectivity, CellMeshes, IslandSplitSettings, &Collection, bSetDefaultInternalMaterialsFromCollection, CollisionSampleSpacing);
 

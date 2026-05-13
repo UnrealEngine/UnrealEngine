@@ -226,7 +226,7 @@ void SPlacementAssetEntry::Construct(const FArguments& InArgs, const TSharedPtr<
 	PressedImage = &ButtonStyle.Pressed;
 	float ThumbnailBoxWidth = 40;
 	
-	float TextFillWidth = 0.99;
+	float TextFillWidth = 0.99f;
 	const FMargin DragHandlePadding{ 0.f,0.f,8.f, 0.f };
 	
 	FMargin WholeAssetPadding{ 8.f, 2.f, 12.f, 2.f };

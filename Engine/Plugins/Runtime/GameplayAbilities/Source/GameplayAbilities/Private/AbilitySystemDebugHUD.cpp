@@ -480,7 +480,7 @@ void AAbilitySystemDebugHUD::DisplayDebugStrings(UCanvas* InCanvas, const AActor
 	const float TextTop = ScreenLoc.Y - TotalHeight * 0.5f + VerticalOffset;
 
 	// Draw a background
-	const FLinearColor BackgroundColor(0.106, 0.039f, 0.039f, 0.3f);
+	const FLinearColor BackgroundColor(0.106f, 0.039f, 0.039f, 0.3f);
 	const float BoxPadding = 2.f;
 	const FVector2D BoxLocation(TextLeft - BoxPadding, TextTop - BoxPadding);
 	const FVector2D BoxSize(MaxWidth + BoxPadding * 2, TotalHeight + BoxPadding * 2);

@@ -372,7 +372,7 @@ namespace BuildPatchServices
 				}
 				else
 				{
-					FPlatformProcess::Sleep(1.0/10.0);
+					FPlatformProcess::Sleep(1.0f/10.0f);
 				}
 			}
 		}

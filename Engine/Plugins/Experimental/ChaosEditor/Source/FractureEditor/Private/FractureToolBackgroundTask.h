@@ -159,7 +159,7 @@ int RunCancellableGeometryCollectionOpGeneric(ResultType& ToUpdate, TFunctionRef
 			bSuccess = !BackgroundTask->GetTask().IsAborted();
 			break;
 		}
-		FPlatformProcess::Sleep(.2); // SlowTask::ShouldCancel will throttle any updates faster than .2 seconds
+		FPlatformProcess::Sleep(.2f); // SlowTask::ShouldCancel will throttle any updates faster than .2 seconds
 		float ProgressFrac;
 		FText ProgressMessage;
 		bool bMadeProgress = BackgroundTask->PollProgress(ProgressFrac, ProgressMessage);

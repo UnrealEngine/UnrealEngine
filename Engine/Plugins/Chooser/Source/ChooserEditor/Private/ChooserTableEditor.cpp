@@ -244,23 +244,23 @@ void FChooserTableEditor::InitEditor( const EToolkitMode::Type Mode, const TShar
 			->Split
 			(
 				FTabManager::NewStack()
-				->SetSizeCoefficient(0.7)
+				->SetSizeCoefficient(0.7f)
 				->AddTab( TableTabId, ETabState::OpenedTab )
 			)
 			->Split
 			(
 			FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
-				->SetSizeCoefficient(0.3)
+				->SetSizeCoefficient(0.3f)
 				->Split
 				(
 					FTabManager::NewStack()
-					->SetSizeCoefficient(0.5)
+					->SetSizeCoefficient(0.5f)
 					->AddTab( PropertiesTabId, ETabState::OpenedTab)
 				)
 				->Split
 				(
 					FTabManager::NewStack()
-					->SetSizeCoefficient(0.5)
+					->SetSizeCoefficient(0.5f)
 					->AddTab( NestedTablesTreeTabId, ETabState::OpenedTab )
 				)
 			)

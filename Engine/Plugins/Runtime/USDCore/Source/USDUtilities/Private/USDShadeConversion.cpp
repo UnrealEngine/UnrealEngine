@@ -2348,7 +2348,7 @@ bool UsdToUnreal::ConvertMaterial(
 	}
 
 	// ClearCoat Roughness
-	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::ClearCoatRoughness, 0.1, ParameterValue))
+	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::ClearCoatRoughness, 0.1f, ParameterValue))
 	{
 		OutMaterialData.Parameters.Add(TEXT("ClearCoatRoughness"), ParameterValue);
 	}

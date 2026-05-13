@@ -544,7 +544,7 @@ bool FMegaMeshRectangleGenerator::Generate(FPackageSourceControlHelper* InSource
 	// Upper bound on how many bytes each section will require to avoid allocating too much memory at once
 	const int32 MaxTasksInFlight = [&MeshResolution = Params.MeshResolution, NumSections]{
 		constexpr int32 EstimatedBytesPerVertex = 350;
-		constexpr float MemoryMargin = 0.1;
+		constexpr float MemoryMargin = 0.1f;
 		const int32 EstimatedBytesPerSection = EstimatedBytesPerVertex * MeshResolution.X * MeshResolution.Y / NumSections;
 		const uint64 AvailablePhysicalMemory = FPlatformMemory::GetStats().AvailablePhysical * (1. - MemoryMargin);
 		return  FMath::Max<int32>(AvailablePhysicalMemory / EstimatedBytesPerSection, 1);

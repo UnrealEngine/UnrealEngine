@@ -255,7 +255,7 @@ uint32 FContentBrowserFileDataDiscovery::Run()
 			}
 
 			// No work to do. Sleep for a little and try again later.
-			FPlatformProcess::Sleep(0.1);
+			FPlatformProcess::Sleep(0.1f);
 		}
 	}
 

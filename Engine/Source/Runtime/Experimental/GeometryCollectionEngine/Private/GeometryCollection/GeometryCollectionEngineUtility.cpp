@@ -214,11 +214,11 @@ void GeometryCollectionEngineUtility::PrintDetailedStatistics(const FGeometryCol
 
 	TSet<int32> VertexToDeleteSet;
 	TMap<int32, int32> CoincidentVerticesMap;
-	GeometryCollectionAlgo::ComputeCoincidentVertices(GeometryCollection, 1e-2, CoincidentVerticesMap, VertexToDeleteSet);
+	GeometryCollectionAlgo::ComputeCoincidentVertices(GeometryCollection, 1e-2f, CoincidentVerticesMap, VertexToDeleteSet);
 	int32 NumCoincidentVertices = VertexToDeleteSet.Num();
 
 	TSet<int32> FaceToDeleteSet;
-	GeometryCollectionAlgo::ComputeZeroAreaFaces(GeometryCollection, 1e-4, FaceToDeleteSet);
+	GeometryCollectionAlgo::ComputeZeroAreaFaces(GeometryCollection, 1e-4f, FaceToDeleteSet);
 	int32 NumZeroAreaFaces = FaceToDeleteSet.Num();
 
 	GeometryCollectionAlgo::ComputeHiddenFaces(GeometryCollection, FaceToDeleteSet);

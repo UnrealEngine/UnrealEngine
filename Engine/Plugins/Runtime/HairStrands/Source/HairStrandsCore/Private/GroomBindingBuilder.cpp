@@ -937,7 +937,7 @@ namespace GroomBinding_RBFWeighting
 				EntryIndex += PolyColumns;
 				LocalEntries[EntryIndex] = (SourcePositions[RowIndex].Z-PositionOffset.Z);
 			});
-		static constexpr float REGUL_VALUE = 1e-4;
+		static constexpr float REGUL_VALUE = 1e-4f;
 		int32 EntryIndex = NumRows * PolyColumns + NumColumns;
 		LocalEntries[EntryIndex] = REGUL_VALUE;
 

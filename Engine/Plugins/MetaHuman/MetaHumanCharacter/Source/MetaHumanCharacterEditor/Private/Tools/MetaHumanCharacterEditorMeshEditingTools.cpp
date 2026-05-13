@@ -837,7 +837,7 @@ UMaterialInterface* UMetaHumanCharacterEditorMeshBlendTool::GetManipulatorMateri
 
 float UMetaHumanCharacterEditorMeshBlendTool::GetManipulatorScale() const
 {
-	return 0.002;
+	return 0.002f;
 }
 
 TArray<FVector3f> UMetaHumanCharacterEditorMeshBlendTool::TranslateManipulator(int32 InGizmoIndex, const FVector3f& InDelta)

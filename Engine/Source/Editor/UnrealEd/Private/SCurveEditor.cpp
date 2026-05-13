@@ -120,7 +120,7 @@ void SCurveEditor::Construct(const FArguments& InArgs)
 
 	TransactionIndex = -1;
 
-	ReduceTolerance = 0.001;
+	ReduceTolerance = 0.001f;
 
 	Settings = GetMutableDefault<UCurveEditorSettings>();
 

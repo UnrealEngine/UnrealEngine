@@ -35,7 +35,7 @@ static int32 FixStep = 0;
 static FAutoConsoleVariableRef CVarFixStepMS(TEXT("parametricmover.FixStep"),
 	DrawDebugDefaultLifeTime, TEXT("If > 0, will use fix step"), ECVF_Default);
 
-static float ErrorTolerance = 0.1;
+static float ErrorTolerance = 0.1f;
 static FAutoConsoleVariableRef CVarErrorTolerance(TEXT("parametricmover.ErrorTolerance"),
 	ErrorTolerance, TEXT("Error tolerance for reconcile"), ECVF_Default);
 

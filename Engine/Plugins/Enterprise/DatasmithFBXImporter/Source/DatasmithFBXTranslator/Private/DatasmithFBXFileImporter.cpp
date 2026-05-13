@@ -480,16 +480,16 @@ void FDatasmithFBXFileImporter::TraverseHierarchyNodeRecursively(FbxNode* Parent
 						// the FBX. This means a VRED light intensity 1.0 will show up as 31.830988 in the FBX,
 						// which is why we compensate here. For the other attenuation types VRED also applies a 100x and 10000x
 						// multiplier
-						SceneLight->Intensity /= 31.830988;
+						SceneLight->Intensity /= 31.830988f;
 						break;
 					case FbxLight::EDecayType::eLinear:
 						SceneLight->AttenuationType = EAttenuationType::Linear;
-						SceneLight->Intensity /= 3183.098877;
+						SceneLight->Intensity /= 3183.098877f;
 						break;
 					case FbxLight::EDecayType::eQuadratic:
 					case FbxLight::EDecayType::eCubic: //Fall through since there is no cubic decay in VRED
 						SceneLight->AttenuationType = EAttenuationType::Realistic;
-						SceneLight->Intensity /= 318309.875;
+						SceneLight->Intensity /= 318309.875f;
 						break;
 				}
 

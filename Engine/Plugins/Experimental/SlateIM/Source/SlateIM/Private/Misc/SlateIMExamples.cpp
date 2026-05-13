@@ -87,7 +87,7 @@ namespace SlateIM::Private
 			return FLinearColor::Red;	
 		}
 
-		return FLinearColor(0.1, 0.1, 0.1);
+		return FLinearColor(0.1f, 0.1f, 0.1f);
 	}
 }
 

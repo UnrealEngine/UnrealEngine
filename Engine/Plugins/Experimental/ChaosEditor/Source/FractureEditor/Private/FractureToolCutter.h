@@ -124,7 +124,7 @@ public:
 
 	/** Fraction of cells to show in noise preview */
 	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bDrawNoisePreview && bDrawSitesToggleEnabled", HideEditConditionToggle, EditConditionHides))
-	float FractionPreviewCells = .1;
+	float FractionPreviewCells = .1f;
 
 	/** Scale of the noise preview plane */
 	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = ".01", ClampMax = "1000", UIMin = ".25", UIMax = "10", EditCondition = "bDrawNoisePreview && bNoisePreviewHasScale", HideEditConditionToggle, EditConditionHides))
@@ -341,7 +341,7 @@ public:
 	float PointSpacing;
 	float Grout;
 
-	float KeepCellsFrac = .1;
+	float KeepCellsFrac = .1f;
 
 	// TGenericDataOperator interface:
 	virtual void CalculateResult(FProgressCancel* Progress) override;

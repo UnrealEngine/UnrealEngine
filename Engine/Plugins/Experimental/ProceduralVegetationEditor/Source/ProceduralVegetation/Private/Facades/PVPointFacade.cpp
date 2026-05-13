@@ -683,7 +683,7 @@ namespace PV::Facades
 
 	void FPointFacade::GetSeedPScale(int32 Index, float& OutValue) const
 	{
-		GetValueFromAccessor<float>(SeedPScale, OutValue, Index, 0.1);
+		GetValueFromAccessor<float>(SeedPScale, OutValue, Index, 0.1f);
 	}
 
 	void FPointFacade::GetSeedPScaleRatio(int32 Index, float& OutValue) const

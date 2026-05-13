@@ -107,7 +107,7 @@ void UInterchangeChaosClothAssetPipeline::ExecutePipeline(
 		{
 			ClothFactoryNode->SetSubStepCount(SubStepCount);
 		}
-		if (float TimeStep = 0.033333; UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute(ClothRootNode, SolverTimeStep, TimeStep, UnusedPayloadKey))
+		if (float TimeStep = 0.033333f; UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute(ClothRootNode, SolverTimeStep, TimeStep, UnusedPayloadKey))
 		{
 			ClothFactoryNode->SetTimeStep(TimeStep);
 		}

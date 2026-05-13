@@ -292,7 +292,7 @@ void UAvaBooleanModifier::CreateMaskDepth() const
 			return Position + ExtrudeDepth;
 		};
 		Extruder.bIsPositiveOffset = true;
-		Extruder.UVScaleFactor = 0.01;
+		Extruder.UVScaleFactor = 0.01f;
 		Extruder.bOffsetFullComponentsAsSolids = false;
 		Extruder.Apply();
 

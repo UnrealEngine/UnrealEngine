@@ -168,7 +168,7 @@ public:
 	int NumIterations = 10;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float Alpha = 0.2;
+	float Alpha = 0.2f;
 
 	/** EmptyBehavior Defines how an empty input selection should be interpreted */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)

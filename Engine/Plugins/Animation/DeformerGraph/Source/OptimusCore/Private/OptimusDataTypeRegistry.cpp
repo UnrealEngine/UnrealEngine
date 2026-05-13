@@ -311,7 +311,7 @@ void FOptimusDataTypeRegistry::RegisterBuiltinTypes()
 			return Property;
 		},
 		ConvertPropertyValuePOD<uint32, uint32>,
-		FName(TEXT("uint")), FLinearColor(0.0275f, 0.733, 0.820f, 1.0f), 
+		FName(TEXT("uint")), FLinearColor(0.0275f, 0.733f, 0.820f, 1.0f), 
 		EOptimusDataTypeUsageFlags::Resource | EOptimusDataTypeUsageFlags::Variable | EOptimusDataTypeUsageFlags::DataInterfaceOutput | EOptimusDataTypeUsageFlags::PinType);
 
 	/* FIXME: Need the corresponding definitions in UObject/Class.h @ line 3537

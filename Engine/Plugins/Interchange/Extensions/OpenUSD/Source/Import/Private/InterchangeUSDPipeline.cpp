@@ -1568,7 +1568,7 @@ namespace UE::InterchangeUsdPipeline::Private
 
 		struct FUVKeyFunc : public BaseKeyFuncs<FVector2f, FVector2f>
 		{
-			static constexpr float Threshold = 0.00001;
+			static constexpr float Threshold = 0.00001f;
 
 			static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
 			{

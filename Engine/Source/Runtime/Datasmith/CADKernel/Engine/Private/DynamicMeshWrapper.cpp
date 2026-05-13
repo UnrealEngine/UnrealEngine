@@ -289,9 +289,9 @@ namespace UE::CADKernel::MeshUtilities
 			FIndex3i Triangle = MeshOut.GetTriangle(TriID);
 
 			{
-				TriVertexIDs[0] = UVOverlay->AppendElement(FVector2f(TexCoords[TriangleDataIter->TexCoordIndices[0]] * ScaleUV));
-				TriVertexIDs[1] = UVOverlay->AppendElement(FVector2f(TexCoords[TriangleDataIter->TexCoordIndices[1]] * ScaleUV));
-				TriVertexIDs[2] = UVOverlay->AppendElement(FVector2f(TexCoords[TriangleDataIter->TexCoordIndices[2]] * ScaleUV));
+				TriVertexIDs[0] = UVOverlay->AppendElement(FVector2f(TexCoords[TriangleDataIter->TexCoordIndices[0]] * static_cast<float>(ScaleUV)));
+				TriVertexIDs[1] = UVOverlay->AppendElement(FVector2f(TexCoords[TriangleDataIter->TexCoordIndices[1]] * static_cast<float>(ScaleUV)));
+				TriVertexIDs[2] = UVOverlay->AppendElement(FVector2f(TexCoords[TriangleDataIter->TexCoordIndices[2]] * static_cast<float>(ScaleUV)));
 
 				// set the triangle in the overlay
 				UVOverlay->SetTriangle(TriID, TriVertexIDs);

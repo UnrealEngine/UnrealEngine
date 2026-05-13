@@ -477,7 +477,7 @@ namespace UE::EditorPixelStreaming2
 			bool UserSpecifiedHeight = FParse::Value(FCommandLine::Get(), TEXT("EditorPixelStreamingResY="), ResolutionY);
 			bSuccess = UserSpecifiedWidth || UserSpecifiedHeight;
 
-			const float AspectRatio = 16.0 / 9.0;
+			const float AspectRatio = 16.0f / 9.0f;
 			if (UserSpecifiedWidth && !UserSpecifiedHeight)
 			{
 				ResolutionY = int32(ResolutionX / AspectRatio);

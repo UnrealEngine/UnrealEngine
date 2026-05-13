@@ -542,7 +542,7 @@ TUniquePtr<FMeshMapBaker> UE::Geometry::MakeRenderCaptureBaker(
 
 	// Pixels in the output textures which don't map onto the mesh have a light grey color (except the normal map which
 	// will show a color corresponding to a unit z tangent space normal)
-	const FVector4f InvalidColor(.42, .42, .42, 1);
+	const FVector4f InvalidColor(.42f, .42f, .42f, 1);
 	const FVector3f DefaultNormal = FVector3f::UnitZ();
 
 	FSceneCapturePhotoSet::FSceneSample DefaultColorSample;

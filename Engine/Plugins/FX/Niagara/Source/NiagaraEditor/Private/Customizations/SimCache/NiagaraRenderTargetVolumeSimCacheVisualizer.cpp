@@ -310,7 +310,7 @@ void SNiagaraVolumeTextureViewport::Construct(const FArguments&, TSharedPtr<FNia
 	PostProcessComponent->bUnbound = true;
 	PostProcessComponent->bEnabled = true;
 	PostProcessComponent->Settings.bOverride_BloomIntensity = 1;
-	PostProcessComponent->Settings.BloomIntensity = 0.1;
+	PostProcessComponent->Settings.BloomIntensity = 0.1f;
 
 	AdvancedPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues().SetLightBrightness(35)));
 	AdvancedPreviewScene->SetFloorVisibility(false);

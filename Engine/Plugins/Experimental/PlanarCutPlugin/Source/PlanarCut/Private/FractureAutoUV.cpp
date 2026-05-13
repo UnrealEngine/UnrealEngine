@@ -654,7 +654,7 @@ bool PLANARCUT_API UVLayout(
 		return false;
 	}
 
-	FProgressCancel::FProgressScope InitScope = FProgressCancel::CreateScopeTo(Progress, .2);
+	FProgressCancel::FProgressScope InitScope = FProgressCancel::CreateScopeTo(Progress, .2f);
 
 	int32 NumActive = 0;
 	for (const bool& bSelected : FaceSelection)

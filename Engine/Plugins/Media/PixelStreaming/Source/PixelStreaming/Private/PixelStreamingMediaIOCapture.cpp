@@ -198,7 +198,7 @@ void UPixelStreamingMediaIOCapture::WaitForGPU(FRHITexture* InRHITexture)
 
 	while (!Fence->Poll())
 	{
-		constexpr float SleepTimeSeconds = 50 * 1E-6;
+		constexpr float SleepTimeSeconds = 50 * 1E-6f;
 		FPlatformProcess::SleepNoStats(SleepTimeSeconds);
 	}
 }

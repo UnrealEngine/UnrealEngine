@@ -39,7 +39,7 @@ namespace UE::MediaIO
 		{
 			while (!IsMyTurn(Number))
 			{
-				constexpr float SpinWaitTimeSeconds = 50e-6;
+				constexpr float SpinWaitTimeSeconds = 50e-6f;
 
 				FPlatformProcess::SleepNoStats(SpinWaitTimeSeconds);
 			}

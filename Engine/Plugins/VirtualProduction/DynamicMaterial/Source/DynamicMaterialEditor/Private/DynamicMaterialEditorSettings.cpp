@@ -317,7 +317,7 @@ void UDynamicMaterialEditorSettings::ResetAllLayoutSettings()
 	Layout = EDMMaterialEditorLayout::Top;
 	bUseFullChannelNamesInTopSlimLayout = false;
 	SplitterLocation = 0.5;
-	PreviewSplitterLocation = 0.333;
+	PreviewSplitterLocation = 0.333f;
 	ThumbnailSize = 256.f;
 	PreviewMesh = EDMMaterialPreviewMesh::Plane;
 	bShowPreviewBackground = true;

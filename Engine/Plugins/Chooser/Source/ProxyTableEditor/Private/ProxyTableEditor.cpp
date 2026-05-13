@@ -186,13 +186,13 @@ void FProxyTableEditor::InitEditor( const EToolkitMode::Type Mode, const TShared
 			->Split
 			(
 				FTabManager::NewStack()
-				->SetSizeCoefficient(0.7)
+				->SetSizeCoefficient(0.7f)
 				->AddTab( TableTabId, ETabState::OpenedTab )
 			)
 			->Split
 			(
 				FTabManager::NewStack()
-				->SetSizeCoefficient(0.3)
+				->SetSizeCoefficient(0.3f)
 				->AddTab( PropertiesTabId, ETabState::OpenedTab )
 			)
 		)

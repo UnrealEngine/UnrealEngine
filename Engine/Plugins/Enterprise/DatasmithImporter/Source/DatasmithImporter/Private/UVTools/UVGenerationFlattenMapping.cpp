@@ -21,7 +21,7 @@
 #include "StaticMeshOperations.h"
 #include "Templates/TypeHash.h"
 
-#define FLATTEN_AREA_WEIGHT 0.7
+#define FLATTEN_AREA_WEIGHT 0.7f
 
 class FUVGenerationFlattenMappingInternal
 {

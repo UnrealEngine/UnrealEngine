@@ -82,10 +82,10 @@ public:
 	float ConvexDecompositionErrorTolerance = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float ConvexDecompositionMinPartThickness = 0.1;
+	float ConvexDecompositionMinPartThickness = 0.1f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float SweptHullSimplifyTolerance = 0.1;
+	float SweptHullSimplifyTolerance = 0.1f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	EGeometryScriptSweptHullAxis SweptHullAxis = EGeometryScriptSweptHullAxis::Z;
@@ -342,7 +342,7 @@ public:
 
 	/** Acceptable difference between approximating shape volume and convex hull volume, as a fraction of convex hull volume */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float VolumeDiffThreshold_Fraction = .15;
+	float VolumeDiffThreshold_Fraction = .15f;
 };
 
 USTRUCT(BlueprintType)

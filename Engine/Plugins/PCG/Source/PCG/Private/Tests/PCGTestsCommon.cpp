@@ -530,11 +530,11 @@ namespace PCGTestsCommon
 			const double RotDiff = 1.0 - FMath::Abs(ERot | ARot);
 			bPassed &= Test->TestTrue(*FString::Printf(TEXT("[%d] Rotation (dot diff %.6f)"), i, RotDiff), RotDiff < 0.001);
 
-			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Scale"), i), A.TransformRange[i].GetScale3D(), E.TransformRange[i].GetScale3D(), 0.01);
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Scale"), i), A.TransformRange[i].GetScale3D(), E.TransformRange[i].GetScale3D(), 0.01f);
 			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Density"), i), static_cast<double>(A.DensityRange[i]), static_cast<double>(E.DensityRange[i]), 0.01);
 			bPassed &= Test->TestEqual(*FString::Printf(TEXT("[%d] Seed"), i), A.SeedRange[i], E.SeedRange[i]);
-			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] BoundsMin"), i), A.BoundsMinRange[i], E.BoundsMinRange[i], 0.01);
-			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] BoundsMax"), i), A.BoundsMaxRange[i], E.BoundsMaxRange[i], 0.01);
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] BoundsMin"), i), A.BoundsMinRange[i], E.BoundsMinRange[i], 0.01f);
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] BoundsMax"), i), A.BoundsMaxRange[i], E.BoundsMaxRange[i], 0.01f);
 			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Steepness"), i), static_cast<double>(A.SteepnessRange[i]), static_cast<double>(E.SteepnessRange[i]), 0.01);
 
 			const FVector4& EColor = E.ColorRange[i];

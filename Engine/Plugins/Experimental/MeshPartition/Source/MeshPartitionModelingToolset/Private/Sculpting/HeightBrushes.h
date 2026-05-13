@@ -25,7 +25,7 @@ public:
 
 	/** Amount of falloff to apply */
 	UPROPERTY(EditAnywhere, Category = HeightBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
-	float Falloff = 0.85;
+	float Falloff = 0.85f;
 
 	virtual float GetStrength() override { return Strength; }
 	virtual float GetFalloff() override { return Falloff; }

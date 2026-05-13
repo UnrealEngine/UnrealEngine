@@ -52,7 +52,7 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileDirectionalLightShaderParameters
 
 static TAutoConsoleVariable<float> CVarSceneDepthFudgeFactor(
 	TEXT("r.SceneDepthFudgeFactor"),
-	1e-13,
+	1e-13f,
 	TEXT("Subtract a tiny number to avoid divide by 0 errors in the shader when a very far distance is decided from the depth buffer."),
 	ECVF_RenderThreadSafe);
 
@@ -349,7 +349,7 @@ static TAutoConsoleVariable<int32> CVarOrthoCalculateDepthThicknessScaling(
 	TEXT("1: Enabled (default)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
-float GOrthographicDepthThicknessScale = 0.001;
+float GOrthographicDepthThicknessScale = 0.001f;
 static FAutoConsoleVariableRef CVarOrthographicDepthThicknessScale(
 	TEXT("r.Ortho.DepthThicknessScale"),
 	GOrthographicDepthThicknessScale,

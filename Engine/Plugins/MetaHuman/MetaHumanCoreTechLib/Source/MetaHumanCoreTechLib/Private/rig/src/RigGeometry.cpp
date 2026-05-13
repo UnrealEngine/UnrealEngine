@@ -240,7 +240,7 @@ void RigGeometry<T>::CalculateLocalJointTransformsFromWorldTransforms(const std:
     const auto& jointRig = GetJointRig();
     restPose = Eigen::Matrix<T, 3, -1>(3, jointRig.NumJoints());
     restOrientationEulers = Eigen::Matrix<T, 3, -1>(3, jointRig.NumJoints());
-    const T convertToDegrees = 180 / CARBON_PI;
+    const T convertToDegrees = static_cast<T>(180 / CARBON_PI);
 
     for (std::uint16_t jointIndex = 0; jointIndex < jointRig.NumJoints(); jointIndex++)
     {

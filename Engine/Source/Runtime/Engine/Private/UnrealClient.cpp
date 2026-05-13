@@ -1282,7 +1282,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				const DynamicRenderScaling::FBudget& Budget = GDynamicPrimaryResolutionFraction;
 
 				AbsoluteAlertValueThreshold = AlertResolutionFraction;
-				RelativeAlertValueThreshold = 0.05;
+				RelativeAlertValueThreshold = 0.05f;
 				Values = ResolutionFractions[GDynamicPrimaryResolutionFraction].GetData();
 				GraphVerticalPixelPerValue = GraphVerticalPixelsPerResolutionFraction;
 				StatColor = FLinearColor(1.0f, 0.5f, 0.1f);

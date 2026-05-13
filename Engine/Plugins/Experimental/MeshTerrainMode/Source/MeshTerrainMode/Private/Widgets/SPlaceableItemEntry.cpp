@@ -159,7 +159,7 @@ void SPlaceableItemEntry::Construct(const FArguments& InArgs, const TSharedPtr<c
 	HoverImage = &ButtonStyle.Hovered;
 	PressedImage = &ButtonStyle.Pressed;
 
-	float TextFillWidth = 0.99;
+	float TextFillWidth = 0.99f;
 	const FMargin DragHandlePadding{ 0.f,0.f,8.f, 0.f };
 
 	FMargin WholeAssetPadding{ 8.f, 2.f, 12.f, 2.f };

@@ -44,7 +44,7 @@ TSharedRef<SWidget> FChaosClothWeightedValueCustomization::MakeNumericWidget(
 	TOptional<NumericType> MinValue, MaxValue, SliderMinValue, SliderMaxValue;
 	NumericType SliderExponent, Delta;
 	float ShiftMultiplier = 10.f;
-	float CtrlMultiplier = 0.1;
+	float CtrlMultiplier = 0.1f;
 	bool SupportDynamicSliderMaxValue = false;
 	bool SupportDynamicSliderMinValue = false;
 

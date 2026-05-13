@@ -39,7 +39,7 @@ static void PrintAvailableCodecs()
 	FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*Settings->ExecutablePath, *CommandLineArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, PipeWrite);
 	if (ProcessHandle.IsValid())
 	{
-		FPlatformProcess::Sleep(0.01);
+		FPlatformProcess::Sleep(0.01f);
 
 		TArray<uint8> ProcessOutput;
 		while (FPlatformProcess::IsProcRunning(ProcessHandle))

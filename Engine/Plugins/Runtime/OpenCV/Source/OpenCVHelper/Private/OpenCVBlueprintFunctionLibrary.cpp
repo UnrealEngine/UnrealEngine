@@ -250,7 +250,7 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVArucoDetectMarkers(const UTextureRe
 
 			if (bEstimatePose)
 			{
-				static const float AxisLengthInMeters = 0.05;
+				static const float AxisLengthInMeters = 0.05f;
 				for (int32 Index = 0; Index < RotationVectors.size(); Index++)
 				{
 					// drawAxis only does one at a time - it will crash if more than one RotationVector or TranslationVector is passed in

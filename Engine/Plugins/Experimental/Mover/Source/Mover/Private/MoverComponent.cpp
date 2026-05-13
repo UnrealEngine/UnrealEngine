@@ -91,7 +91,7 @@ namespace MoverComponentConstants
 }
 
 
-static constexpr float ROTATOR_TOLERANCE = (1e-3);
+static constexpr float ROTATOR_TOLERANCE = (1e-3f);
 
 UMoverComponent::UMoverComponent()
 {

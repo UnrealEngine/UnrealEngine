@@ -290,7 +290,7 @@ void OutOfDateWarning_Async(const TSharedRef<FOutOfDateWarningContext>& Context)
 	
 	static TMap<TWeakObjectPtr<const UCustomizableObject>, uint64> KeysOutOfDate;
 
-	constexpr float MaxTime = 1.0 / 1000.0 * 2.0; // 2ms
+	constexpr float MaxTime = 1.0f / 1000.0f * 2.0f; // 2ms
 
 	if (FPlatformTime::Seconds() - Context->StartTime >= MaxTime)
 	{

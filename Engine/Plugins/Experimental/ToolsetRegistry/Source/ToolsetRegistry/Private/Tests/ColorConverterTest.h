@@ -15,7 +15,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="ColorConverterTest")
 	void TestDefault(
 		FColor TestColor = FColor(10, 20, 30, 40),
-		FLinearColor TestLinearColor = FLinearColor(0.1, 0.2, 0.3, 0.4)) {}
+		FLinearColor TestLinearColor = FLinearColor(0.1f, 0.2f, 0.3f, 0.4f)) {}
 };
 
 USTRUCT(BlueprintType)

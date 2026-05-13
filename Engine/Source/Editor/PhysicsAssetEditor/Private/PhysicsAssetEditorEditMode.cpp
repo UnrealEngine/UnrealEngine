@@ -1167,7 +1167,7 @@ void FPhysicsAssetEditorEditMode::SimMouseMove(FEditorViewportClient* InViewport
 	float QuickRadius = 5 - SimGrabPush / SimHoldDistanceChangeDelta;
 	QuickRadius = QuickRadius < 2 ? 2 : QuickRadius;
 
-	DrawDebugPoint(GetWorld(), NewLocation, QuickRadius, FColorList::Red, false, 0.3);
+	DrawDebugPoint(GetWorld(), NewLocation, QuickRadius, FColorList::Red, false, 0.3f);
 
 	SharedData->MouseHandle->SetTargetLocation(NewLocation);
 	SharedData->MouseHandle->GrabbedComponent->WakeRigidBody(SharedData->MouseHandle->GrabbedBoneName);

@@ -282,7 +282,7 @@ bool FNetworkServerNode::Accept(const FString& Description, double Timeout_s)
 		{
 			return true;
 		}
-		FPlatformProcess::Sleep(0.1);
+		FPlatformProcess::Sleep(0.1f);
 	}
 	while(FPlatformTime::Seconds() < AcceptLimit_s);
 

@@ -161,7 +161,7 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 
 	TArray<FString> ParameterNames;
 	ValuesMap.GetKeys(ParameterNames);
-	constexpr float Epsilon = 1e-6;
+	constexpr float Epsilon = 1e-6f;
 	for (FString const& Param : ParameterNames)
 	{
 		if (Param == TEXT("FlakePatchSizeMM"))

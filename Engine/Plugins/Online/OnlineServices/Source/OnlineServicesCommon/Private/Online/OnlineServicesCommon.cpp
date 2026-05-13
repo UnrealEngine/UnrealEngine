@@ -11,7 +11,7 @@ namespace UE::Online {
 struct FOnlineServicesCommonConfig
 {
 	int32 MaxConcurrentOperations = 16;
-	float SecondsToSleepForOutstandingOperations = 0.01;
+	float SecondsToSleepForOutstandingOperations = 0.01f;
 	float SecondsToFlushForOutstandingOperations = 0;
 };
 

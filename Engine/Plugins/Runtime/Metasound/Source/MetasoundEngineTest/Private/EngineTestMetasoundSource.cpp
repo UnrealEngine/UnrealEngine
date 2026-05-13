@@ -870,14 +870,14 @@ bool FAudioMetasoundSourceBuilderAddRemoveNodes::RunTest(const FString& Paramete
 		const FName OscType = "Sine";
 		const TArray<float> ChromaticFreqs
 		{
-			293.66,
-			311.13,
-			329.63,
-			349.23,
-			369.99,
-			392.00,
-			415.30,
-			440.00
+			293.66f,
+			311.13f,
+			329.63f,
+			349.23f,
+			369.99f,
+			392.00f,
+			415.30f,
+			440.00f
 		};
 
 		TArray<FMetaSoundNodeHandle> GenNodes;

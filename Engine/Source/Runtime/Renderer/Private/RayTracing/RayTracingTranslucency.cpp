@@ -118,7 +118,7 @@ static FAutoConsoleVariableRef CVarRayTracingTranslucencyRefraction(
 	GRayTracingTranslucencyRefraction,
 	TEXT("Enables refraction in ray traced Translucency (default = 1)"));
 
-static float GRayTracingTranslucencyPrimaryRayBias = 1e-5;
+static float GRayTracingTranslucencyPrimaryRayBias = 1e-5f;
 static FAutoConsoleVariableRef CVarRayTracingTranslucencyPrimaryRayBias(
 	TEXT("r.RayTracing.Translucency.PrimaryRayBias"),
 	GRayTracingTranslucencyPrimaryRayBias,

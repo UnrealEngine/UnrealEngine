@@ -86,7 +86,7 @@ FText UDEPRECATED_K2Node_DataprepAction::GetMenuCategory() const
 
 FLinearColor UDEPRECATED_K2Node_DataprepAction::GetNodeTitleColor() const
 {
-	return FLinearColor(0.0036765f, 0.3864294f, 0.2501584);
+	return FLinearColor(0.0036765f, 0.3864294f, 0.2501584f);
 }
 
 FText UDEPRECATED_K2Node_DataprepAction::GetNodeTitle(ENodeTitleType::Type TitleType) const

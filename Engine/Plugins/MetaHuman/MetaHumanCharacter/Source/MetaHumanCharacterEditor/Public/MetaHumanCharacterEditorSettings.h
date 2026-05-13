@@ -202,7 +202,7 @@ public:
 	FEditorViewportCameraSpeedSettings CameraSpeedSettings;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Camera Options", Meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float MouseSensitivityModifier = 0.4;
+	float MouseSensitivityModifier = 0.4f;
 
 	/** User defined wardrobe paths */
 	UPROPERTY(config, EditAnywhere, Category = "Wardrobe", meta=(DisplayName="New Wardrobe Default Asset Paths"))

@@ -320,8 +320,8 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateConnectorWidget()
 				.ButtonColorAndOpacity_Lambda([this]()
 				{
 					return ResetConnectorButton.IsValid() && ResetConnectorButton->IsHovered()
-						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 				})
 				.OnClicked_Lambda([this]()
 				{
@@ -335,8 +335,8 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateConnectorWidget()
 					.ColorAndOpacity_Lambda( [this]()
 					{
 						return ResetConnectorButton.IsValid() && ResetConnectorButton->IsHovered()
-						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 					})
 					.Image(FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PropertyWindow.DiffersFromDefault").GetIcon())
 				]
@@ -353,8 +353,8 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateConnectorWidget()
 				.ButtonColorAndOpacity_Lambda([this]()
 				{
 					return UseSelectedButton.IsValid() && UseSelectedButton->IsHovered()
-						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 				})
 				.OnClicked_Lambda([this]()
 				{
@@ -375,8 +375,8 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateConnectorWidget()
 					.ColorAndOpacity_Lambda( [this]()
 					{
 						return UseSelectedButton.IsValid() && UseSelectedButton->IsHovered()
-						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 					})
 					.Image(FAppStyle::GetBrush("Icons.CircleArrowLeft"))
 				]
@@ -393,8 +393,8 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateConnectorWidget()
 				.ButtonColorAndOpacity_Lambda([this]()
 				{
 					return SelectElementButton.IsValid() && SelectElementButton->IsHovered()
-						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 				})
 				.OnClicked_Lambda([this]()
 				{
@@ -420,8 +420,8 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateConnectorWidget()
 					.ColorAndOpacity_Lambda( [this]()
 					{
 						return SelectElementButton.IsValid() && SelectElementButton->IsHovered()
-						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4f));
 					})
 					.Image(FAppStyle::GetBrush("Icons.Search"))
 				]

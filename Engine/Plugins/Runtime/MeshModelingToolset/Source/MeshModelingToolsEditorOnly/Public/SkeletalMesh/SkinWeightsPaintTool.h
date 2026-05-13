@@ -484,7 +484,7 @@ public:
 	UPROPERTY(Config)
 	EMirrorDirection MirrorDirection = EMirrorDirection::PositiveToNegative;
 	UPROPERTY(Config)
-	float PruneValue = 0.01;
+	float PruneValue = 0.01f;
 	UPROPERTY(Config)
 	int32 ClampValue = 8;
 	UPROPERTY(Config)

@@ -2340,7 +2340,7 @@ void UCubeGridTool::UpdateCornerModeLineSet()
 			{
 				FVector3d UpCorner = CurrentCorner + CornerExtrudeVector;
 				LineSet->AddLine(CurrentCorner, UpCorner, CornerModeWireframeColor, 
-					CornerModeWireframeThickness, CornerModeWireframeDepthBias);
+					CornerModeWireframeThickness, static_cast<float>(CornerModeWireframeDepthBias));
 				CurrentCorner = UpCorner;
 			}
 
@@ -2353,7 +2353,7 @@ void UCubeGridTool::UpdateCornerModeLineSet()
 			FVector3d NextCorner = CornerWelded[NextIdx] ? FrameSpaceBox.GetCorner(NextIdx)
 				: FrameSpaceBox.GetCorner(NextIdx) + CornerExtrudeVector;
 			LineSet->AddLine(CurrentCorner, NextCorner, CornerModeWireframeColor,
-				CornerModeWireframeThickness, CornerModeWireframeDepthBias);
+				CornerModeWireframeThickness, static_cast<float>(CornerModeWireframeDepthBias));
 		}
 
 		FVector3d DiagCorner1 = CornerWelded[DiagStartIdx] ? FrameSpaceBox.GetCorner(DiagStartIdx)
@@ -2361,7 +2361,7 @@ void UCubeGridTool::UpdateCornerModeLineSet()
 		FVector3d DiagCorner2 = CornerWelded[DiagStartIdx + 2] ? FrameSpaceBox.GetCorner(DiagStartIdx + 2)
 			: FrameSpaceBox.GetCorner(DiagStartIdx + 2) + CornerExtrudeVector;
 		LineSet->AddLine(DiagCorner1, DiagCorner2, CornerModeWireframeColor,
-			CornerModeWireframeThickness, CornerModeWireframeDepthBias);
+			CornerModeWireframeThickness, static_cast<float>(CornerModeWireframeDepthBias));
 	}
 }
 

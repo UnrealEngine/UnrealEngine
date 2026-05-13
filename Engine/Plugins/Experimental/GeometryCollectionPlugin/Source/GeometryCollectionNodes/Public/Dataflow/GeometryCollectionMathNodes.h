@@ -1352,7 +1352,7 @@ public:
 	FVector VectorA = FVector(0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Normalize", meta = (DataflowInput));
-	float Tolerance = 0.0001;
+	float Tolerance = 0.0001f;
 
 	UPROPERTY(meta = (DataflowOutput))
 	FVector ReturnValue = FVector(0.f);

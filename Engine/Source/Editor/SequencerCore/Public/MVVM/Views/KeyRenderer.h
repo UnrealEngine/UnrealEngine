@@ -62,7 +62,7 @@ struct FKeyRendererPaintArgs
 	ESlateDrawEffect DrawEffects;
 
 	/** Curve color to paint underlying curves with */
-	FLinearColor CurveColor = FLinearColor(0.8f, 0.8f, 0.f, 0.7);
+	FLinearColor CurveColor = FLinearColor(0.8f, 0.8f, 0.f, 0.7f);
 
 	/** Key bar color */
 	FLinearColor KeyBarColor = FColor(160, 160, 160);
