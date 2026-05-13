@@ -56,7 +56,14 @@ enum class EMediaEvent
 	Internal_VideoSamplesAvailable,
 	Internal_VideoSamplesUnavailable,
 	Internal_AudioSamplesAvailable,
-	Internal_AudioSamplesUnavailable
+	Internal_AudioSamplesUnavailable,
+
+	/**
+	 * Player requests the facade to clear its "last sample still good" cache so the next
+	 * TickInput fetches and delivers a fresh sample even if the playback time range has
+	 * not advanced.
+	 */
+	Internal_RequestVideoSampleRefresh,
 };
 
 

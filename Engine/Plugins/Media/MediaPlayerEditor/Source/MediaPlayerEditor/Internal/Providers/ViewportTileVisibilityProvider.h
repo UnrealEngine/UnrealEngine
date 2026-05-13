@@ -24,7 +24,7 @@ namespace UE::MediaPlayerEditor
  *
  * Lifetime: consumer holds the TSharedPtr; resolver tracks it weakly. Drop the TSharedPtr to detach.
  */
-class FViewportTileVisibilityProvider : public IMediaTileVisibilityProvider
+class FViewportTileVisibilityProvider : public FMediaTileVisibilityProvider
 {
 public:
 	/** Update the on-screen pixel size of the widget hosting this provider. Game-thread only. */

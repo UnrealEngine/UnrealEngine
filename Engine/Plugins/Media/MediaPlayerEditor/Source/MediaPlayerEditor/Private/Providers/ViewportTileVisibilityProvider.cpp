@@ -10,8 +10,20 @@ namespace UE::MediaPlayerEditor
 
 void FViewportTileVisibilityProvider::SetDisplaySizePx(FIntPoint InSizePx)
 {
-	FScopeLock Lock(&Mutex);
-	DisplaySizePx = InSizePx;
+	bool bChanged = false;
+	{
+		FScopeLock Lock(&Mutex);
+		if (DisplaySizePx != InSizePx)
+		{
+			DisplaySizePx = InSizePx;
+			bChanged = true;
+		}
+	}
+	// Broadcast outside the mutex.
+	if (bChanged)
+	{
+		BroadcastOnInputsChanged();
+	}
 }
 
 void FViewportTileVisibilityProvider::GatherVisibleTiles(const FMediaSequenceInfo& InSequenceInfo,

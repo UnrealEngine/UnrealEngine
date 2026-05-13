@@ -12,7 +12,7 @@ namespace UE::MediaViewer::Private
 {
 
 /** Tile-visibility provider that derives mip pair and tile coverage from a visible source rect plus its on-screen size. */
-class FViewerTileVisibilityProvider final : public IMediaTileVisibilityProvider
+class FViewerTileVisibilityProvider final : public FMediaTileVisibilityProvider
 {
 public:
 	/** Snapshot of the consumer-pushed viewport state consumed by the next GatherVisibleTiles call. */

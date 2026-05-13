@@ -26,6 +26,27 @@ DECLARE_CYCLE_STAT(TEXT("ImgMedia Visibility Resolver"), STAT_ImgMedia_Visibilit
 
 FImgMediaTileVisibilityResolver::FImgMediaTileVisibilityResolver() = default;
 
+FImgMediaTileVisibilityResolver::~FImgMediaTileVisibilityResolver()
+{
+	for (FProviderEntry& Entry : Providers)
+	{
+		UnsubscribeFromProvider(Entry);
+	}
+}
+
+void FImgMediaTileVisibilityResolver::UnsubscribeFromProvider(FProviderEntry& InOutEntry)
+{
+	if (!InOutEntry.OnInputsChangedHandle.IsValid())
+	{
+		return;
+	}
+	if (TSharedPtr<IMediaTileVisibilityProvider> Pinned = InOutEntry.Weak.Pin())
+	{
+		Pinned->RemoveOnInputsChangedHandler(InOutEntry.OnInputsChangedHandle);
+	}
+	InOutEntry.OnInputsChangedHandle.Reset();
+}
+
 void FImgMediaTileVisibilityResolver::SetSequenceInfo(const FMediaSequenceInfo& InInfo)
 {
 	FScopeLock Lock(&Mutex);
@@ -43,17 +64,23 @@ void FImgMediaTileVisibilityResolver::RegisterProvider(TSharedRef<IMediaTileVisi
 {
 	FScopeLock Lock(&Mutex);
 
-	const TWeakPtr<IMediaTileVisibilityProvider> NewWeak(InProvider);
 	const bool bAlreadyRegistered = Providers.ContainsByPredicate(
-		[&InProvider](const TWeakPtr<IMediaTileVisibilityProvider>& W)
+		[&InProvider](const FProviderEntry& Entry)
 		{
-			TSharedPtr<IMediaTileVisibilityProvider> P = W.Pin();
+			TSharedPtr<IMediaTileVisibilityProvider> P = Entry.Weak.Pin();
 			return P.IsValid() && P == InProvider;
 		});
 
 	if (!bAlreadyRegistered)
 	{
-		Providers.Add(NewWeak);
+		FProviderEntry NewEntry;
+		NewEntry.Weak = TWeakPtr<IMediaTileVisibilityProvider>(InProvider);
+		// Provider state changes invalidate the snapshot so the next GetSnapshot rebuilds with the new
+		// inputs. TickFrame's per-frame Update then compares against MipTilesPresent and queues missing
+		// tiles - which is what ultimately drives the paused-refresh path via NotifyWorkComplete.
+		NewEntry.OnInputsChangedHandle = InProvider->AddOnInputsChangedHandler(
+			FSimpleDelegate::CreateRaw(this, &FImgMediaTileVisibilityResolver::InvalidateSnapshot));
+		Providers.Add(MoveTemp(NewEntry));
 		CachedSnapshot.Reset();
 	}
 }
@@ -61,10 +88,15 @@ void FImgMediaTileVisibilityResolver::RegisterProvider(TSharedRef<IMediaTileVisi
 void FImgMediaTileVisibilityResolver::UnregisterProvider(const TSharedRef<IMediaTileVisibilityProvider>& InProvider)
 {
 	FScopeLock Lock(&Mutex);
-	Providers.RemoveAll([&InProvider](const TWeakPtr<IMediaTileVisibilityProvider>& W)
+	Providers.RemoveAll([&InProvider](FProviderEntry& Entry)
 	{
-		TSharedPtr<IMediaTileVisibilityProvider> P = W.Pin();
-		return !P.IsValid() || P == InProvider;
+		TSharedPtr<IMediaTileVisibilityProvider> P = Entry.Weak.Pin();
+		if (!P.IsValid() || P == InProvider)
+		{
+			UnsubscribeFromProvider(Entry);
+			return true;
+		}
+		return false;
 	});
 	CachedSnapshot.Reset();
 }
@@ -72,6 +104,10 @@ void FImgMediaTileVisibilityResolver::UnregisterProvider(const TSharedRef<IMedia
 void FImgMediaTileVisibilityResolver::ClearProviders()
 {
 	FScopeLock Lock(&Mutex);
+	for (FProviderEntry& Entry : Providers)
+	{
+		UnsubscribeFromProvider(Entry);
+	}
 	Providers.Reset();
 	CachedSnapshot.Reset();
 }
@@ -80,9 +116,9 @@ int32 FImgMediaTileVisibilityResolver::NumProviders() const
 {
 	FScopeLock Lock(&Mutex);
 	int32 Count = 0;
-	for (const TWeakPtr<IMediaTileVisibilityProvider>& W : Providers)
+	for (const FProviderEntry& Entry : Providers)
 	{
-		TSharedPtr<IMediaTileVisibilityProvider> P = W.Pin();
+		TSharedPtr<IMediaTileVisibilityProvider> P = Entry.Weak.Pin();
 		if (P.IsValid() && P->IsAlive())
 		{
 			++Count;
@@ -173,13 +209,16 @@ TSharedPtr<FMediaTileVisibilityRequest, ESPMode::ThreadSafe> FImgMediaTileVisibi
 		LiveProviders.Reserve(Providers.Num());
 		for (auto It = Providers.CreateIterator(); It; ++It)
 		{
-			TSharedPtr<IMediaTileVisibilityProvider> Provider = It->Pin();
+			TSharedPtr<IMediaTileVisibilityProvider> Provider = It->Weak.Pin();
 			if (Provider.IsValid() && Provider->IsAlive())
 			{
 				LiveProviders.Add(MoveTemp(Provider));
 			}
 			else
 			{
+				// Provider already gone - the OnInputsChanged subscription went with it; just
+				// drop the bookkeeping entry. No broadcast: a dead consumer cannot be observed.
+				UnsubscribeFromProvider(*It);
 				It.RemoveCurrent();
 			}
 		}
@@ -195,9 +234,12 @@ TSharedPtr<FMediaTileVisibilityRequest, ESPMode::ThreadSafe> FImgMediaTileVisibi
 		NewSnapshot->Merge(Local);
 	}
 
-
-	// Phase 4: publish atomically. First-writer-wins so we never replace a 
-	// snapshot a concurrent caller has already returned.
+	// Phase 4: publish atomically. First-writer-wins so we never replace a
+	// snapshot a concurrent caller has already returned. If an Invalidate /
+	// Register / Unregister / Clear / Broadcast races in between Phase 2 and
+	// here, we may cache a snapshot built from inputs that were already
+	// invalidated mid-build. FImgMediaLoader::TickFrame() invalidates each
+	// game tick, so a stale publish self-heals within one frame.
 	FScopeLock Lock(&Mutex);
 	if (!CachedSnapshot.IsValid())
 	{

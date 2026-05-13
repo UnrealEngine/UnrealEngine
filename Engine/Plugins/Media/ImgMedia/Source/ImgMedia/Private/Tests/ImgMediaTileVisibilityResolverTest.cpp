@@ -19,7 +19,7 @@
 
 namespace ImgMediaTileVisibilityTest
 {
-	class FStubProvider : public IMediaTileVisibilityProvider
+	class FStubProvider : public FMediaTileVisibilityProvider
 	{
 	public:
 		FStubProvider(int32 InMipToMark, int32 InTileX, int32 InTileY,
@@ -48,7 +48,7 @@ namespace ImgMediaTileVisibilityTest
 
 	// Provider that blocks inside GatherVisibleTiles until the test releases it,
 	// to deterministically reproduce "worker mid-build, game thread acts on resolver".
-	class FBlockingStubProvider : public IMediaTileVisibilityProvider
+	class FBlockingStubProvider : public FMediaTileVisibilityProvider
 	{
 	public:
 		FBlockingStubProvider()
@@ -820,6 +820,60 @@ bool FMediaTextureTrackerBroadcastInfoTest::RunTest(const FString&)
 
 	Tracker.OnObjectRegistered().Remove(RegHandle);
 	Tracker.OnObjectUnregistered().Remove(UnregHandle);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FImgMediaTileVisibilityResolverBroadcastRegisterRaceTest,
+	"System.Plugins.ImgMedia.TileVisibility.Resolver.BroadcastRegisterRace",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FImgMediaTileVisibilityResolverBroadcastRegisterRaceTest::RunTest(const FString&)
+{
+	using namespace ImgMediaTileVisibilityTest;
+
+	FImgMediaTileVisibilityResolver Resolver;
+	Resolver.SetSequenceInfo(MakeTestSequenceInfo());
+
+	TSharedRef<FStubProvider> P = MakeShared<FStubProvider>(0, 1, 1, 4, 4);
+	Resolver.RegisterProvider(P);
+
+	// Lock-order regression: BroadcastOnInputsChanged takes the provider's OnInputsChanged
+	// mutex and invokes the resolver's InvalidateSnapshot handler, which then takes the
+	// resolver's Mutex. Register/Unregister take the resolver's Mutex first, then the
+	// provider's OnInputsChanged mutex via Add/RemoveOnInputsChangedHandler. If both
+	// threads can hold their first lock while contending for the second, they deadlock.
+	// The provider snapshot-and-dispatches outside its mutex so handler invocation no
+	// longer holds the provider lock; cycling and broadcasting must therefore complete.
+	constexpr int32 Iterations = 2000;
+	constexpr double TimeoutSec = 10.0;
+
+	TFuture<void> Broadcaster = Async(EAsyncExecution::Thread, [&P]()
+	{
+		for (int32 i = 0; i < Iterations; ++i)
+		{
+			P->BroadcastOnInputsChanged();
+		}
+	});
+
+	TFuture<void> Cycler = Async(EAsyncExecution::Thread, [&Resolver, &P]()
+	{
+		for (int32 i = 0; i < Iterations; ++i)
+		{
+			Resolver.UnregisterProvider(P);
+			Resolver.RegisterProvider(P);
+		}
+	});
+
+	if (!Broadcaster.WaitFor(FTimespan::FromSeconds(TimeoutSec)))
+	{
+		AddError(TEXT("broadcaster did not complete within 10s - lock-order regression between provider mutex and resolver mutex"));
+		return false;
+	}
+	if (!Cycler.WaitFor(FTimespan::FromSeconds(TimeoutSec)))
+	{
+		AddError(TEXT("cycler did not complete within 10s - lock-order regression between resolver mutex and provider mutex"));
+		return false;
+	}
 
 	return true;
 }

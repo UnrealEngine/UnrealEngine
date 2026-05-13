@@ -16,7 +16,7 @@ struct FImgMediaPlaneVisibilityProviderParams : public FImgMediaVisibilityProvid
  * Performs a quadtree-style frustum walk over the sequence's tile pyramid
  * and emits tile selections per visible mip level.
  */
-class FImgMediaPlaneVisibilityProvider final : public IMediaTileVisibilityProvider
+class FImgMediaPlaneVisibilityProvider final : public FMediaTileVisibilityProvider
 {
 public:
 	explicit FImgMediaPlaneVisibilityProvider(const FImgMediaPlaneVisibilityProviderParams& InParams);
