@@ -325,6 +325,7 @@ namespace AudioModulation
 
 		TArray<Audio::FModulatorId, TInlineAllocator<32>> CurrentlyActiveModulatorIds;
 		TArray<Audio::FModulatorId, TInlineAllocator<32>> PreviouslyActiveModulatorIds;
+		TMap<Audio::FModulatorId, FString> ActiveModulatorPaths;
 		
 		TArray<float, TInlineAllocator<32>> ContributingModulatorValues;
 		TArray<Audio::FModulatorId, TInlineAllocator<32>> ContributingModulatorIds;
