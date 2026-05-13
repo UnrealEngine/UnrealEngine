@@ -732,6 +732,12 @@ bool UPCGGraph::IsEditorOnly() const
 	}
 #endif
 
+	// Embedded subgraphs inherit the decision from their parent.
+	if (const UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->IsEditorOnly();
+	}
+
 	bool bIsCurrentlyEditorOnly = (Super::IsEditorOnly() || !AnyPlatformShouldCook());
 
 	if (!bIsCurrentlyEditorOnly)
@@ -770,6 +776,11 @@ void UPCGGraph::Serialize(FArchive& Ar)
 
 bool UPCGGraph::IsEditorOnly_Internal() const
 {
+	if (const UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->IsEditorOnly_Internal();
+	}
+
 	return Super::IsEditorOnly() || !AnyPlatformShouldCook();
 }
 
@@ -778,6 +789,16 @@ bool UPCGGraph::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform
 	if (!Super::NeedsLoadForTargetPlatform(TargetPlatform))
 	{
 		return false;
+	}
+
+	return ShouldCookForPlatform(TargetPlatform);
+}
+
+bool UPCGGraph::ShouldCookForPlatform(const ITargetPlatform* TargetPlatform) const
+{
+	if (const UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->ShouldCookForPlatform(TargetPlatform);
 	}
 
 #if WITH_EDITOR || WITH_PREVIEW_PPX_DATA
@@ -938,7 +959,7 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	}
 
 	// Prepare cook data
-	if (ObjectSaveContext.IsCooking() && !IsEditorOnly())
+	if (ObjectSaveContext.IsCooking() && ShouldCookForPlatform(ObjectSaveContext.GetTargetPlatform()) && !IsEditorOnly())
 	{
 		FPCGGraphCompiler GraphCompiler(/*bIsCooking=*/true);
 
