@@ -79,6 +79,7 @@ void FD3D12MemoryPool::Init()
 			Desc.Flags |= FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED;
 		}
 
+		CA_SUPPRESS(6235);
 		const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
 		const bool bIsGPUOnlyHeap = IsGPUOnly(InitConfig.HeapType);
 
@@ -486,6 +487,7 @@ void FD3D12PoolAllocator::AllocateResource(
 				HeapDesc.Flags |= D3D12_HEAP_FLAG_SHARED;
 			}
 
+			CA_SUPPRESS(6235);
 			const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
 			const bool bIsGPUOnlyHeap = IsGPUOnly(InitConfig.HeapType);
 

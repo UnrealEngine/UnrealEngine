@@ -806,6 +806,7 @@ HRESULT FD3D12Adapter::CreateCommittedResource(
 	const bool bRequiresInitialization = (InDesc.Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) != 0;
 	D3D12_HEAP_FLAGS HeapFlags = (bHeapNotZeroedSupported && !bRequiresInitialization) ? FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED : D3D12_HEAP_FLAG_NONE;
 
+	CA_SUPPRESS(6235);
 	const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
 	const bool bIsGPUOnlyHeap = IsGPUOnly(HeapProps.Type);
 
