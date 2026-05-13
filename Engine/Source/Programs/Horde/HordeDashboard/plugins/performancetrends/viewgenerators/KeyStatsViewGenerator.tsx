@@ -3,13 +3,15 @@
 import { graphColors } from "hordePlugins/analytics/telemetryData";
 import { LineGraph, MetricSelectionHandler, ReferenceLine, SeriesConfig } from "../components/LineGraphComponent";
 import { KeyStatsData } from "../metrictypes/KeyStatsData";
-import { IMetricDetailedView, IMetricView, IMetricViewGenerator, MetricReferencePoint, ReferenceThresholds } from "./PerformanceTrendRenderTypes";
+import { IMetricDetailedView, IMetricView, IMetricViewGenerator, MetricReferencePoint, ReferenceThresholds, ThresholdMeta } from "./PerformanceTrendRenderTypes";
 import { GroupByOption, PerformanceTrendUIOptionsState } from "../filters/PerformanceTrendUIOptionsState";
 import { Label } from "@fluentui/react";
 import { KEY_SEPARATOR } from "../responses/FilterKeys";
 import { getDefaultVisibleProperties, getViewableProperties, PropertyMeta } from "../metrictypes/StatMetadata";
 import { observable } from "mobx";
 import { ColumnDef, CSVTable } from "hordePlugins/structuredanalytics/CSVComponent";
+import { decorateWithReference } from "./ReferenceCellRenderer";
+import { getHordeStyling } from "horde/styles/Styles";
 
 // #region -- Helpers --
 
@@ -53,24 +55,27 @@ function getPropertyValue(obj: KeyStatsData, propertyKey: string): number {
 }
 
 /**
- * Build a reference line for a specific property from a reference point.
+ * Build reference lines for a specific property across every reference point that carries a
+ * threshold for it. Each emitted reference point becomes its own line so multi-budget /
+ * multi-testType graphs visualise every applicable threshold distinctly.
  */
-function buildReferenceLine(
-    referencePoint: MetricReferencePoint<KeyStatsData> | undefined,
+function buildReferenceLines(
+    referencePoints: MetricReferencePoint<KeyStatsData>[] | undefined,
     propertyKey: keyof ReferenceThresholds<KeyStatsData>
-): ReferenceLine | undefined {
-    if (!referencePoint) return undefined;
+): ReferenceLine[] {
+    if (!referencePoints || referencePoints.length === 0) return [];
 
-    // Direct strongly-typed property access
-    const threshold = referencePoint.thresholds[propertyKey];
-
-    if (!threshold) return undefined;
-
-    return {
-        value: threshold.thresholdValue,
-        label: `${threshold.name}\n(${referencePoint.label})`,
-        dashed: true
-    };
+    const lines: ReferenceLine[] = [];
+    for (const ref of referencePoints) {
+        const threshold = ref.thresholds[propertyKey];
+        if (!threshold) continue;
+        lines.push({
+            value: threshold.thresholdValue,
+            label: `${threshold.name}\n(${ref.label})`,
+            dashed: true
+        });
+    }
+    return lines;
 }
 
 // #endregion -- Helpers --
@@ -146,7 +151,7 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
         metrics: KeyStatsData[],
         uiState: PerformanceTrendUIOptionsState,
         selectionHandler?: MetricSelectionHandler<KeyStatsData>,
-        referencePoint?: MetricReferencePoint<KeyStatsData>
+        referencePoints?: MetricReferencePoint<KeyStatsData>[]
     ): IMetricView[] {
 
         const groupBy: GroupByOption = uiState.groupByOption;
@@ -236,13 +241,14 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
         const avgHitchesPerMin = hitchesPerMin.length === 0 ? undefined : hitchesPerMin.reduce((s, v) => s + v, 0) / hitchesPerMin.length;
         const avgMemoryUsed = memoryUsedMax.length === 0 ? undefined : memoryUsedMax.reduce((s, v) => s + v, 0) / memoryUsedMax.length;
 
-        // Build reference lines for each property (single threshold per property)
-        const gpuRefLine = buildReferenceLine(referencePoint, 'gpuTimeAvg');
-        const hitchesRefLine = buildReferenceLine(referencePoint, 'hitchesMin');
-        const memoryRefLine = buildReferenceLine(referencePoint, 'physicalUsedMbMax');
-        const gameThreadRefLine = buildReferenceLine(referencePoint, 'gameThreadtimeAvg');
-        const renderThreadRefLine = buildReferenceLine(referencePoint, 'renderThreadtimeAvg');
-        const frametimeRefLine = buildReferenceLine(referencePoint, 'frametimeAvg');
+        // Build reference lines for each property — one line per reference point that carries a
+        // threshold for the property. Multi-budget / multi-testType setups produce multiple lines.
+        const gpuRefLines = buildReferenceLines(referencePoints, 'gpuTimeAvg');
+        const hitchesRefLines = buildReferenceLines(referencePoints, 'hitchesMin');
+        const memoryRefLines = buildReferenceLines(referencePoints, 'physicalUsedMbMax');
+        const gameThreadRefLines = buildReferenceLines(referencePoints, 'gameThreadtimeAvg');
+        const renderThreadRefLines = buildReferenceLines(referencePoints, 'renderThreadtimeAvg');
+        const frametimeRefLines = buildReferenceLines(referencePoints, 'frametimeAvg');
 
         const GpuTimeView = ({ width, height }: { width: number; height: number }) => {
             return (
@@ -261,7 +267,7 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
                         applyCurveSmoothing={uiState.curveGraphLine}
                         onClick={selectionHandler}
                         xAccessor={changelistAccessor}
-                        referenceLines={gpuRefLine ? [gpuRefLine] : undefined}
+                        referenceLines={gpuRefLines.length > 0 ? gpuRefLines : undefined}
                     />
                 </div>
             );
@@ -284,15 +290,15 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
                         applyCurveSmoothing={uiState.curveGraphLine}
                         onClick={selectionHandler}
                         xAccessor={changelistAccessor}
-                        referenceLines={hitchesRefLine ? [hitchesRefLine] : undefined}
+                        referenceLines={hitchesRefLines.length > 0 ? hitchesRefLines : undefined}
                     />
                 </div>
             );
         };
 
         const ThreadTimesView = ({ width, height }: { width: number; height: number }) => {
-            // Combine reference lines for all thread timing metrics
-            const threadRefLines = [gameThreadRefLine, renderThreadRefLine, frametimeRefLine].filter((r): r is ReferenceLine => r !== undefined);
+            // Combine reference lines for all thread timing metrics across every reference point.
+            const threadRefLines: ReferenceLine[] = [...gameThreadRefLines, ...renderThreadRefLines, ...frametimeRefLines];
             return (
                 <div>
                     <div>
@@ -331,7 +337,7 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
                         applyCurveSmoothing={uiState.curveGraphLine}
                         onClick={selectionHandler}
                         xAccessor={changelistAccessor}
-                        referenceLines={memoryRefLine ? [memoryRefLine] : undefined}
+                        referenceLines={memoryRefLines.length > 0 ? memoryRefLines : undefined}
                     />
                 </div>
             );
@@ -449,9 +455,15 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
     /**
      * @inheritdoc
      */
-    getSelectedDetailView(metrics: KeyStatsData[], isFilteredContext: boolean, _uiState: PerformanceTrendUIOptionsState): IMetricDetailedView {
+    getSelectedDetailView(
+        metrics: KeyStatsData[],
+        isFilteredContext: boolean,
+        _uiState: PerformanceTrendUIOptionsState,
+        referencePoints?: MetricReferencePoint<KeyStatsData>[]
+    ): IMetricDetailedView {
+        const refs = referencePoints ?? [];
         return {
-            Render: (props) => <KeyStatsDetailView metrics={metrics} isFilteredContext={isFilteredContext} {...props} />
+            Render: (props) => <KeyStatsDetailView metrics={metrics} isFilteredContext={isFilteredContext} referencePoints={refs} {...props} />
         };
     }
 
@@ -474,12 +486,21 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
  * Detail view component for KeyStats data.
  * Extracted as standalone component to avoid MobX observer warnings.
  */
-const KeyStatsDetailView: React.FC<{ metrics: KeyStatsData[], isFilteredContext: boolean, width: number, height: number }> = ({ metrics, isFilteredContext, width, height }) => {
+const KeyStatsDetailView: React.FC<{ metrics: KeyStatsData[], isFilteredContext: boolean, referencePoints: MetricReferencePoint<KeyStatsData>[], width: number, height: number }> = ({ metrics, isFilteredContext, referencePoints, width, height }) => {
+    const { modeColors } = getHordeStyling();
+
     if (!metrics || metrics.length === 0) {
         return <span>No data selected</span>;
     }
 
     const ensureTrailingSlash = (url: string): string => url.endsWith('/') ? url : `${url}/`;
+
+    // Each metric column gets wrapped so its cells colour against the aggregate verdict across
+    // applicable reference points. decorateWithReference is a no-op for columns no reference
+    // touches, so non-metric columns ("platform", "csvId", etc.) pass through unchanged.
+    // Uses the default Fluent-aligned palette baked into decorateWithReference.
+    const decorate = (key: keyof KeyStatsData, base?: ColumnDef<KeyStatsData>) =>
+        decorateWithReference<KeyStatsData>(base ?? { key: key as string }, key, referencePoints);
 
     const columns: (string | ColumnDef<KeyStatsData>)[] = [
         {
@@ -508,25 +529,60 @@ const KeyStatsDetailView: React.FC<{ metrics: KeyStatsData[], isFilteredContext:
             label: "Test Type"
         },
         "platform",
-        "gpuTimeAvg",
-        "gameThreadtimeAvg",
-        "renderThreadtimeAvg",
-        "physicalUsedMbMax",
-        "hitchesMin",
-        "hitchTimePercent",
-        "mvp",
-        "dynamicResolutionPercentageAvg"
+        decorate("gpuTimeAvg"),
+        decorate("gameThreadtimeAvg"),
+        decorate("renderThreadtimeAvg"),
+        decorate("physicalUsedMbMax"),
+        decorate("hitchesMin"),
+        decorate("hitchTimePercent"),
+        decorate("mvp"),
+        decorate("dynamicResolutionPercentageAvg"),
     ];
 
     // Wrap data in observable to satisfy CSVTable's observer wrapper
     const dataProvider = observable({ data: metrics });
 
+    // Header annotation: one line per reference point describing the budget, the platform/testType
+    // scope it covers, and every threshold value it carries. Iterating directly (rather than
+    // deduping per-budget) keeps multi-testType splits visible — they often differ by threshold.
+    // Format: "Budget: <name> [<platforms>] (<testType>): <metric> <≤|≥> <value>, …"
+    const formatReferenceLine = (ref: MetricReferencePoint<KeyStatsData>): string => {
+        // Pull the budget portion off the auto-generated label; the scope text replaces what the
+        // label tacked on in parentheses so we don't end up with "(FlyThrough) (FlyThrough)".
+        const budgetLabel = ref.label.replace(/\s*\([^)]*\)\s*$/, "");
+
+        const platforms = ref.scope?.platforms;
+        const platformText = platforms && platforms.length > 0 ? `[${platforms.join(", ")}]` : "[all platforms]";
+        const scopeText = ref.scope?.testType ? `${platformText} (${ref.scope.testType})` : platformText;
+
+        const thresholds = ref.thresholds as Record<string, ThresholdMeta | undefined>;
+        const thresholdParts: string[] = [];
+        for (const [key, meta] of Object.entries(thresholds)) {
+            if (!meta) continue;
+            const comparator = meta.largerIsWorse ? "≤" : "≥";
+            thresholdParts.push(`${key} ${comparator} ${meta.thresholdValue}`);
+        }
+        const thresholdText = thresholdParts.length > 0 ? `: ${thresholdParts.join(", ")}` : "";
+
+        return `${budgetLabel} ${scopeText}${thresholdText}`;
+    };
+
+    const referenceLines = referencePoints.map(formatReferenceLine);
+
     return (
         <>
             <Label>Key Stats</Label>
             {isFilteredContext && (
-                <div style={{ fontStyle: "italic", fontSize: 12, opacity: 0.75, marginBottom: 4 }}>
+                <div style={{ fontStyle: "italic", fontSize: 12, opacity: 0.75, marginBottom: 4, border: `1px solid ${modeColors.background}` }}>
                     Filtered result set.
+                </div>
+            )}
+            {referenceLines.length > 0 && (
+                <div style={{ fontStyle: "italic", fontSize: 12, opacity: 0.75, marginBottom: 4, border: `1px solid ${modeColors.background}` }}>
+                    <div>Coloring Criteria:</div>
+                    {referenceLines.map((line, idx) => (
+                        <div key={idx} style={{ marginLeft: 12 }}>{line}</div>
+                    ))}
                 </div>
             )}
             <CSVTable
