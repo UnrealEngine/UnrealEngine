@@ -358,6 +358,19 @@ namespace UE::MetaHuman
 
 		return true;
 	}
+
+	/**
+	 * Map from EHeadFitToTargetMeshes (logical head part) to DNA mesh index at LOD 0.
+	 * Single source of truth shared by InitializeIdentityStateForFaceAndBody, FitStateToTargetVertices,
+	 * and the whole-rig DNA-vs-state comparison in ImportFromFaceDna.
+	 */
+	const TMap<EHeadFitToTargetMeshes, int32> FaceToDnaMeshIndexMapping =
+	{
+		{ EHeadFitToTargetMeshes::Head,     0 },
+		{ EHeadFitToTargetMeshes::Teeth,    1 },
+		{ EHeadFitToTargetMeshes::LeftEye,  3 },
+		{ EHeadFitToTargetMeshes::RightEye, 4 }
+	};
 }
 
 FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
@@ -1270,15 +1283,8 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 		BodyVertices.Vertices.SetNum(OutBodyState->GetNumVerticesPerLOD()[0]);
 		FMetaHumanRigEvaluatedState FaceVertices = OutFaceState->Evaluate();
 
-		const TMap<EHeadFitToTargetMeshes, int32> PartMeshMapping =
-		{
-			{ EHeadFitToTargetMeshes::Head, 0 },
-			{ EHeadFitToTargetMeshes::LeftEye, 3 },
-			{ EHeadFitToTargetMeshes::RightEye, 4 },
-			{ EHeadFitToTargetMeshes::Teeth, 1 }
-		};
 		TMap<int32, TArray<FVector3f>> FacePartsVertices;
-		for (const TPair<EHeadFitToTargetMeshes, int32>& Pair : PartMeshMapping)
+		for (const TPair<EHeadFitToTargetMeshes, int32>& Pair : UE::MetaHuman::FaceToDnaMeshIndexMapping)
 		{
 			const EHeadFitToTargetMeshes MeshType = Pair.Key;
 			const int32 DNAMeshIndex = Pair.Value;
@@ -2551,12 +2557,53 @@ bool UMetaHumanCharacterEditorSubsystem::CompareBodyState(const UMetaHumanCharac
 	return true;
 }
 
-
-
-TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, bool& bOutUpdatedFaceMesh, ELodUpdateOption InLodUpdateOption, bool bInResettingToArchetypeDNA)
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::AlignFaceDNAWithBody(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, bool bUpdateDescendentFaceJoints)
 {
-	bool bDnaApplied = false;
-	bOutUpdatedFaceMesh = false;
+	if (!InFaceDNAReader.IsValid())
+	{
+		return nullptr;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	if (!FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(CharacterData->FaceMesh).Get(), InFaceDNAReader.Get()))
+	{
+		// Not compatible return as-is
+		return InFaceDNAReader;
+	}
+
+	TSharedPtr<IDNAReader> BodyMeshDNAReader = USkelMeshDNAUtils::GetDNAReader(CharacterData->BodyMesh);
+	if (!BodyMeshDNAReader.IsValid())
+	{
+		// No body to align to.
+		return InFaceDNAReader;
+	}
+
+	TSharedPtr<IDNAReader> BodyDna;
+	if (InCharacter->bFixedBodyType && InCharacter->HasBodyDNA())
+	{
+		TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
+		BodyDna = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
+	}
+	else
+	{
+		BodyDna = CharacterData->BodyState->StateToDna(BodyMeshDNAReader->Unwrap()); // ensure body DNA is updated from body state
+	}
+
+	TSharedPtr<FMetaHumanCharacterIdentity> FaceCharacterIdentity = GetOrCreateCharacterIdentity(InCharacter->TemplateType).Face;
+	TSharedPtr<IDNAReader> Dna = FaceCharacterIdentity->CopyBodyJointsToFace(BodyDna->Unwrap(), InFaceDNAReader->Unwrap(), bUpdateDescendentFaceJoints);
+
+	// copy the vertex influence weights from the combined model
+	TArray<TPair<int32, TArray<FFloatTriplet>>> CombinedModelVertexInfluenceWeights;
+	CharacterData->BodyState->CopyCombinedModelVertexInfluenceWeights(CombinedModelVertexInfluenceWeights);
+	Dna = FaceCharacterIdentity->UpdateFaceSkinWeightsFromBodyAndVertexNormals(CombinedModelVertexInfluenceWeights, Dna->Unwrap(), CharacterData->FaceState.Get());
+
+	return Dna;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption)
+{
+	bool bOutUpdatedFaceMesh = false;
 
 	UE::MetaHuman::ERigType RigType = UE::MetaHuman::ERigType::JointsOnly;
 
@@ -2566,60 +2613,21 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 	}
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-	TSharedPtr<IDNAReader> Dna;
 
 	USkeletalMesh* FaceSkeletalMesh = CharacterData->FaceMesh;
 
-	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(FaceSkeletalMesh).Get(), InFaceDNAReader.Get()))
+	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(FaceSkeletalMesh).Get(), &InFaceDNAReader.Get()))
 	{
-		if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(CharacterData->BodyMesh))
-		{
-			TSharedPtr<IDNAReader> BodyDna;
-			if (InCharacter->bFixedBodyType && InCharacter->HasBodyDNA())
-			{
-				TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
-				BodyDna = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
-			}
-			else
-			{
-				BodyDna = CharacterData->BodyState->StateToDna(DNAReader->Unwrap()); // ensure body DNA is updated from body state
-			}
-
-			
-			TSharedPtr<FMetaHumanCharacterIdentity> FaceCharacterIdentity = GetOrCreateCharacterIdentity(InCharacter->TemplateType).Face;
-			const bool bUpdateDescendentFaceJoints = bInResettingToArchetypeDNA; 
-			Dna = FaceCharacterIdentity->CopyBodyJointsToFace(BodyDna->Unwrap(), InFaceDNAReader->Unwrap(), bUpdateDescendentFaceJoints);
-			// copy the vertex influence weights from the combined model
-			TArray<TPair<int32, TArray<FFloatTriplet>>>  CombinedModelVertexInfluenceWeights;
-			CharacterData->BodyState->CopyCombinedModelVertexInfluenceWeights(CombinedModelVertexInfluenceWeights);
-			Dna = FaceCharacterIdentity->UpdateFaceSkinWeightsFromBodyAndVertexNormals(CombinedModelVertexInfluenceWeights, Dna->Unwrap(), CharacterData->FaceState.Get());
-		}
-
 		if (RigType == UE::MetaHuman::ERigType::JointsOnly)
 		{
 			const FMetaHumanRigEvaluatedState VerticesAndNormals = CharacterData->FaceState->Evaluate();
 
-			// Check that DNA vertices are at the same position as current face state.
-			// we do not perform this test if we are resetting to the placeholder archetype DNA, as we are not updating the base mesh, and 
-			// the state vertices will not match in this case; this does not matter
-			if (!bInResettingToArchetypeDNA) 
-			{
-				const float Tolerance = 0.001f;
-				if (!FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(Dna, VerticesAndNormals.Vertices, CharacterData->FaceState, Tolerance))
-				{
-					UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "DNA vertices mismatch with the State");
-				}
-			}
-
-			// TODO: verify whether we should actually update everything in the Skel Mesh, if not we need to combine the local archetype with the AR one
-			// For now test updating only the new data since the base mesh should match and the skinning may not be correct
 			const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags SkelMeshUpdateFlags =
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights;
 
-			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(Dna.ToSharedRef(), SkelMeshUpdateFlags, CharacterData->FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceSkeletalMesh);
-		
+			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(InFaceDNAReader, SkelMeshUpdateFlags, CharacterData->FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceSkeletalMesh);
 
 			// this is needed to update the normals
 			UpdateFaceMeshInternal(CharacterData, VerticesAndNormals, InLodUpdateOption);
@@ -2627,23 +2635,34 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 		}
 		else
 		{
-			bOutUpdatedFaceMesh = UpdateCharacterFaceMeshFromDNA(GetTransientPackage(), Dna, CharacterData);
+			bOutUpdatedFaceMesh = UpdateCharacterFaceMeshFromDNA(GetTransientPackage(), InFaceDNAReader.ToSharedPtr(), CharacterData);
 		}
-		bDnaApplied = true;
 	}
 
-	if (bDnaApplied)
-	{
-		return Dna;
-	}
-
-	return nullptr;
+	return bOutUpdatedFaceMesh;
 }
 
-TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption, bool bInResettingToArchetypeDNA)
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, bool& bOutUpdatedFaceMesh, ELodUpdateOption InLodUpdateOption)
+{
+	TSharedPtr<IDNAReader> AlignedDna = AlignFaceDNAWithBody(InCharacter, InFaceDNAReader);
+	if (AlignedDna.IsValid())
+	{
+		bOutUpdatedFaceMesh = ApplyFaceDNA(InCharacter, AlignedDna.ToSharedRef(), InLodUpdateOption);
+	}
+	else
+	{
+		bOutUpdatedFaceMesh = false;
+	}
+
+	return AlignedDna;
+}
+
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption)
 {
 	bool bOutUpdatedFaceMesh = false;
-	return ApplyFaceDNA(InCharacter, InFaceDNAReader, bOutUpdatedFaceMesh, InLodUpdateOption, bInResettingToArchetypeDNA);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return ApplyFaceDNA(InCharacter, InFaceDNAReader, bOutUpdatedFaceMesh, InLodUpdateOption);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UMetaHumanCharacterEditorSubsystem::EnableSkeletalPostProcessing(TNotNull<const UMetaHumanCharacter*> InCharacter)
@@ -2723,14 +2742,10 @@ void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHuman
 
 void UMetaHumanCharacterEditorSubsystem::CommitFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader)
 {
-	// Update the actor skeletal meshes
-	TSharedPtr<IDNAReader> InDna(InFaceDNAReader);
-	TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(InCharacter, InDna);
-
-	if (OutDna.IsValid())
+	if (ApplyFaceDNA(InCharacter, InFaceDNAReader))
 	{
 		TArray<uint8> FaceDnaBuffer;
-		SaveDNAToBuffer(OutDna.Get(), EDNADataLayer::All, FaceDnaBuffer);
+		SaveDNAToBuffer(InFaceDNAReader.ToSharedPtr().Get(), EDNADataLayer::All, FaceDnaBuffer);
 		InCharacter->SetFaceDNABuffer(FaceDnaBuffer, InFaceDNAReader->GetBlendShapeChannelCount() > 0);
 		InCharacter->MarkPackageDirty();
 
@@ -3049,8 +3064,17 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(UMetaHumanCharacter* InCh
 	// Revert the map to match archetype DNA.
 	TSharedPtr<IDNAReader> ArchetypeDNAReader = FaceArchetypeDNA->GetDNAReader();
 	CharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDNAReader.Get(), CharacterData->FaceMesh));
-	ApplyFaceDNA(InCharacter, ArchetypeDNAReader, ELodUpdateOption::All, /*bInResettingToArchetypeDNA*/ true);
-
+	
+	// Reset to archetype: align with body (with bUpdateDescendentFaceJoints=true), then apply.
+	TSharedPtr<IDNAReader> AlignedArchetypeDNA = AlignFaceDNAWithBody(InCharacter, ArchetypeDNAReader, /*bUpdateDescendentFaceJoints*/ true);
+	if (AlignedArchetypeDNA.IsValid())
+	{
+		ApplyFaceDNA(InCharacter, AlignedArchetypeDNA.ToSharedRef(), ELodUpdateOption::All);
+	}
+	else
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to align archetype DNA with body when removing rig");
+	}
 
 	CharacterData->FaceMesh->PostEditChange();
 	CharacterData->FaceMesh->MarkPackageDirty();
@@ -3295,7 +3319,16 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		TArray<uint8> DNABuffer = Character->GetFaceDNABuffer();
 		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = CopyFaceState(Character);
 
-		TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(Character, InResponse.Dna, bOutUpdatedFaceMesh, ELodUpdateOption::All);
+		// Autorig response: adapt the returned DNA to the character's current body before applying.
+		TSharedPtr<IDNAReader> OutDna = AlignFaceDNAWithBody(Character, InResponse.Dna);
+		if (OutDna.IsValid())
+		{
+			bOutUpdatedFaceMesh = ApplyFaceDNA(Character, OutDna.ToSharedRef(), ELodUpdateOption::All);
+		}
+		else
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to align face DNA from autorigging with the body");
+		}
 
 		if (bOutUpdatedFaceMesh && OutDna.IsValid())
 		{
@@ -6393,19 +6426,11 @@ bool UMetaHumanCharacterEditorSubsystem::FitStateToTargetVertices(TNotNull<UMeta
 	{
 		TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-		const TMap<EHeadFitToTargetMeshes, int32> PartMeshMapping =
-		{
-			{ EHeadFitToTargetMeshes::Head, 0 },
-			{ EHeadFitToTargetMeshes::LeftEye, 3 },
-			{ EHeadFitToTargetMeshes::RightEye, 4 },
-			{ EHeadFitToTargetMeshes::Teeth, 1 }
-		};
-
 		TMap<int32, TArray<FVector3f>> TargetMeshVertices;
-		
+
 		for (const TPair< EHeadFitToTargetMeshes, TArray<FVector3f>>& PartMesh : InTargetVertices)
 		{
-			TargetMeshVertices.Add(PartMeshMapping[PartMesh.Key], PartMesh.Value);
+			TargetMeshVertices.Add(UE::MetaHuman::FaceToDnaMeshIndexMapping[PartMesh.Key], PartMesh.Value);
 		}
 
 		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InCharacter);
@@ -6477,17 +6502,36 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 		}
 	}
 
-
 	if (InImportParams.bImportWholeRig)
 	{
-		FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ true };
-
+		// Set AdaptNeck to false so that the resulting whole rig fit can be compared to the input
+		const FFitToTargetOptions FitToTargetOptions
+		{ 
+			EAlignmentOptions::None, 
+			/*bDisableHighFrequencyDelta*/ true, 
+			/*bAdaptNeck*/ false 
+		};
 		const bool bFitted = FitToFaceDna(InMetaHumanCharacter, InFaceDna, FitToTargetOptions);
 
 		if (bFitted)
 		{
 			CommitFaceState(InMetaHumanCharacter, GetFaceState(InMetaHumanCharacter));
 			CommitFaceDNA(InMetaHumanCharacter, InFaceDna);
+
+			// Validate that the state now fully fits to the input DNA
+			TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = GetFaceState(InMetaHumanCharacter);
+			const FMetaHumanRigEvaluatedState Evaluated = FaceState->Evaluate();
+
+			// Check the conformed (rigging-pipeline-optimized) head parts only — head, teeth, eyes —
+			// using the canonical face-part → DNA-mesh-index map. Auxiliary meshes (saliva, lashes, etc.)
+			// are not optimized against the input DNA and would fire spurious mismatches.
+			TArray<int32> ConformedMeshIndices;
+			UE::MetaHuman::FaceToDnaMeshIndexMapping.GenerateValueArray(ConformedMeshIndices);
+			const float Tolerance = 0.001f;
+			if (!FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(InFaceDna, Evaluated.Vertices, FaceState, Tolerance, ConformedMeshIndices))
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "DNA vertices mismatch with the State after whole-rig import");
+			}
 		}
 		else
 		{
@@ -6763,14 +6807,14 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		}
 		else
 		{
-			TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(InMetaHumanCharacter, FaceDNAReader, ELodUpdateOption::All);
-
-			if (OutDna.IsValid())
+			// Preset character face DNA: adapt to the current body of the destination character before applying.
+			TSharedPtr<IDNAReader> AlignedPresetDna = AlignFaceDNAWithBody(InMetaHumanCharacter, FaceDNAReader);
+			if (AlignedPresetDna.IsValid() && ApplyFaceDNA(InMetaHumanCharacter, AlignedPresetDna.ToSharedRef(), ELodUpdateOption::All))
 			{
 				// Store the DNA into the character asset
 				TArray<uint8> DnaBuffer;
-				SaveDNAToBuffer(OutDna.Get(), EDNADataLayer::All, DnaBuffer);
-				InMetaHumanCharacter->SetFaceDNABuffer(DnaBuffer, OutDna->GetBlendShapeChannelCount() > 0);
+				SaveDNAToBuffer(AlignedPresetDna.Get(), EDNADataLayer::All, DnaBuffer);
+				InMetaHumanCharacter->SetFaceDNABuffer(DnaBuffer, AlignedPresetDna->GetBlendShapeChannelCount() > 0);
 				InMetaHumanCharacter->MarkPackageDirty();
 			}
 		}

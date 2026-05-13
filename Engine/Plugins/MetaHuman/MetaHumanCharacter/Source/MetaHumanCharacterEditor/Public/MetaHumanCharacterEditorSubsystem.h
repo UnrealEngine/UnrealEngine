@@ -1157,19 +1157,39 @@ public:
 	FSimpleMulticastDelegate& OnFaceStateChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/**
-	 * Updates the face editing state and SkelMesh with the given DNA. Returns a ptr to the updated DNA if succeeds, nullptr otherwise
+	 * Adapts the given face DNA to fit the character's current body, returning the corrected DNA. 
+	 * Performs CopyBodyJointsToFace and UpdateFaceSkinWeightsFromBodyAndVertexNormals on the input DNA.
+	 * 
+	 * @param InCharacter Character whose body the DNA is being aligned to
+	 * @param InFaceDNAReader Face DNA to align
+	 * @param bUpdateDescendentFaceJoints If true, descendent face joints are updated from body joints
+	 * @return Aligned DNA, or the input DNA unchanged if alignment cannot be performed (no body or incompatible)
+	 */
+	TSharedPtr<IDNAReader> AlignFaceDNAWithBody(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, bool bUpdateDescendentFaceJoints = false);
+
+	/**
+	 * Updates the face editing state and SkelMesh from the given DNA. Does NOT modify the DNA.
 	 *
 	 * @param InCharacter Character to update face DNA for
-	 * @param InFaceDNAReader Dna to apply
-	 * @param bOutUpdatedFaceMesh True if face mesh updated successfully, else false
-	 * @param InLodUpdateOption allows you to choose which lods in the SkelMesh are updated.
-	 * @param bInResettingToArchetypeDNA allows you to pass a special flag which indicates if we are resetting to the archetype placeholder DNA, in which case, we do not need
-	 * the face state to match the DNA
-	 * @return Updated Character DNA
+	 * @param InFaceDNAReader DNA to apply (must be non-null)
+	 * @param InLodUpdateOption Chooses which LODs in the SkelMesh are updated
+	 * @return true if the face mesh was successfully updated, false otherwise
 	 */
-	TSharedPtr<IDNAReader> ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, bool& bOutUpdatedFaceMesh, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All, bool bInResettingToArchetypeDNA = false);
+	bool ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All);
 
-	TSharedPtr<IDNAReader> ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All, bool bInResettingToArchetypeDNA = false);
+	/**
+	 * @deprecated Body-aligns and applies the DNA. Use AlignFaceDNAWithBody + ApplyFaceDNA(TSharedRef, …) instead.
+	 * The new ApplyFaceDNA does not modify the DNA, callers that need alignment should call AlignFaceDNAWithBody explicitly.
+	 */
+	UE_DEPRECATED(5.8, "Use AlignFaceDNAWithBody + ApplyFaceDNA(TSharedRef<IDNAReader>, LodOption) instead. The new ApplyFaceDNA does not modify the DNA.")
+	TSharedPtr<IDNAReader> ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, bool& bOutUpdatedFaceMesh, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All);
+
+	/**
+	 * @deprecated Body-aligns and applies the DNA. Use AlignFaceDNAWithBody + ApplyFaceDNA(TSharedRef, …) instead.
+	 * The new ApplyFaceDNA does not modify the DNA, callers that need alignment should call AlignFaceDNAWithBody explicitly.
+	 */
+	UE_DEPRECATED(5.8, "Use AlignFaceDNAWithBody + ApplyFaceDNA(..., TSharedRef<IDNAReader>, ...) instead. The new ApplyFaceDNA does not modify the DNA.")
+	TSharedPtr<IDNAReader> ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All);
 
 	/**
 	 * Create a face skeletal mesh from the imported DNA.

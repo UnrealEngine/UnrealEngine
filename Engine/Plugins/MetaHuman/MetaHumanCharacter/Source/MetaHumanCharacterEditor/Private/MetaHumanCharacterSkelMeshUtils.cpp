@@ -942,11 +942,18 @@ bool FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(
 	const TArray<FVector3f>& InStateVertices, 
 	const TArray<FVector3f>& InStateNormals, 
 	TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState, 
-	float Tolerance /*= UE_KINDA_SMALL_NUMBER*/)
+	float Tolerance /*= UE_KINDA_SMALL_NUMBER*/,
+	TConstArrayView<int32> InMeshIndicesToCheck /*= {}*/)
 {
 	const int32 MeshCount = InDNAReader->GetMeshCount();
 	for (int32 MeshIndex = 0; MeshIndex < MeshCount; MeshIndex++)
 	{
+		// Skip meshes not in the input list (when one was provided).
+		if (!InMeshIndicesToCheck.IsEmpty() && !InMeshIndicesToCheck.Contains(MeshIndex))
+		{
+			continue;
+		}
+
 		const int32 VertexCount = InDNAReader->GetVertexPositionCount(MeshIndex);
 		for (int32 DNAVertexIndex = 0; DNAVertexIndex < VertexCount; DNAVertexIndex++)
 		{
@@ -979,11 +986,18 @@ bool FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(
 	TSharedPtr<const IDNAReader> InDNAReader, 
 	const TArray<FVector3f>& InStateVertices, 
 	TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState, 
-	float Tolerance /*= UE_KINDA_SMALL_NUMBER*/)
+	float Tolerance /*= UE_KINDA_SMALL_NUMBER*/,
+	TConstArrayView<int32> InMeshIndicesToCheck /*= {}*/)
 {
 	const int32 MeshCount = InDNAReader->GetMeshCount();
 	for (int32 MeshIndex = 0; MeshIndex < MeshCount; MeshIndex++)
 	{
+		// Skip meshes not in the input list (when one was provided).
+		if (!InMeshIndicesToCheck.IsEmpty() && !InMeshIndicesToCheck.Contains(MeshIndex))
+		{
+			continue;
+		}
+
 		const int32 VertexCount = InDNAReader->GetVertexPositionCount(MeshIndex);
 		for (int32 DNAVertexIndex = 0; DNAVertexIndex < VertexCount; DNAVertexIndex++)
 		{

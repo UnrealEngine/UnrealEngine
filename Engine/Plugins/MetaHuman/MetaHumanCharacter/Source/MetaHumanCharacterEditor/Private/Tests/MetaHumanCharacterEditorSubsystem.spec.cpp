@@ -915,8 +915,13 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 					TSharedPtr<IDNAReader> BeforeFaceMeshReader = FaceMeshUDNA->GetDNAReader();
 
 					TSharedPtr<IDNAReader> ArchetypeDNAReader = ArchetypeDNA->GetDNAReader();
-					TSharedPtr<IDNAReader> AppliedDNAReader = Subsystem->ApplyFaceDNA(Character.Get(), ArchetypeDNAReader);
-					TestTrue(TEXT("ApplyFaceDNA returned valid reader"), AppliedDNAReader.IsValid());
+					TestTrue(TEXT("Archetype DNA reader is valid"), ArchetypeDNAReader.IsValid());
+					if (!ArchetypeDNAReader.IsValid()) 
+					{
+						return;
+					}
+					const bool bApplied = Subsystem->ApplyFaceDNA(Character.Get(), ArchetypeDNAReader.ToSharedRef());
+					TestTrue(TEXT("ApplyFaceDNA succeeded"), bApplied);
 
 					TestNotEqual(TEXT("Face mesh DNA reader changed after ApplyFaceDNA"),
 						BeforeFaceMeshReader.Get(), FaceMeshUDNA->GetDNAReader().Get());
@@ -1107,7 +1112,7 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 
 		Describe("ImportFromFaceDna", [this]()
 		{
-			It("should import whole rig from DNA and update rigging state", [this]()
+			It("should import whole rig from DNA, update rigging state and fit face state", [this]()
 			{
 				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 				TestNotNull(TEXT("Subsystem"), Subsystem);
@@ -1130,16 +1135,33 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 					return;
 				}
 
+				TSharedRef<IDNAReader> InputDNAReader = ArchetypeDNA->GetDNAReader().ToSharedRef();
+
 				// Import the full rig
 				FImportFromDNAParams ImportParams;
 				ImportParams.bImportWholeRig = true;
-				EImportErrorCode ImportResult = Subsystem->ImportFromFaceDna(Character.Get(), ArchetypeDNA->GetDNAReader().ToSharedRef(), ImportParams);
+				EImportErrorCode ImportResult = Subsystem->ImportFromFaceDna(Character.Get(), InputDNAReader, ImportParams);
 				TestEqual(TEXT("Import returned Success"), ImportResult, EImportErrorCode::Success);
 
 				TestTrue(TEXT("Has face DNA after import"), Character->HasFaceDNA());
 				TestEqual(TEXT("Rigging state is Rigged after import"),
 					Subsystem->GetRiggingState(Character.Get()),
 					EMetaHumanCharacterRigState::Rigged);
+
+				TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->GetFaceState(Character.Get());
+				const FMetaHumanRigEvaluatedState EvaluatedState = FaceState->Evaluate();
+
+				// From UE::MetaHuman::FaceToDnaMeshIndexMapping from MetaHumanCharacterEditorSubsystem.cpp
+				const TArray<int32> ConformedMeshIndices = {
+					0, // EHeadFitToTargetMeshes::Head
+					1, // EHeadFitToTargetMeshes::Teeth
+					3, // EHeadFitToTargetMeshes::LeftEye
+					4  // EHeadFitToTargetMeshes::RightEye
+				};
+				constexpr float Tolerance = 0.001f;
+				const bool bDnaMatchesState = FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(
+					InputDNAReader, EvaluatedState.Vertices, FaceState, Tolerance, ConformedMeshIndices);
+				TestTrue(TEXT("Input DNA vertices match face state vertices after whole-rig import"), bDnaMatchesState);
 			});
 
 			It("should conform to DNA face mesh without applying the full rig", [this]()

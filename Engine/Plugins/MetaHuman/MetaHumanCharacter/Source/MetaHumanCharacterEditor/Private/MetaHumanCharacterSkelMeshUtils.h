@@ -85,24 +85,30 @@ struct FMetaHumanCharacterSkelMeshUtils
 
 	/**
 	 * Compares the vertex positions and normals of each LOD in the input DNA and the Skeletal Mesh
-	 * Note that the face state is evaluated internally
+	 * Note that the face state is evaluated internally.
+	 *
+	 * @param InMeshIndicesToCheck Optional DNA mesh indices to check. When empty, every mesh in the DNA is checked.
 	 */
 	static bool CompareDnaToStateVerticesAndNormals(
 		TSharedPtr<const IDNAReader> InDNAReader, 
 		const TArray<FVector3f>& InStateVertices,
 		const TArray<FVector3f>& InStateNormals,
 		TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState,
-		float Tolerance = UE_KINDA_SMALL_NUMBER);
+		float Tolerance = UE_KINDA_SMALL_NUMBER,
+		TConstArrayView<int32> InMeshIndicesToCheck = {});
 
 	/**
 	 * Compares the vertex positions of each LOD in the input DNA and the Skeletal Mesh
-	 * Note that the face state is evaluated internally
+	 * Note that the face state is evaluated internally.
+	 *
+	 * @param InMeshIndicesToCheck Optional DNA mesh indices to check. When empty, every mesh in the DNA is checked.
 	 */
 	static bool CompareDnaToStateVertices(
 		TSharedPtr<const IDNAReader> InDNAReader, 
 		const TArray<FVector3f>& InStateVertices,
 		TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState,
-		float Tolerance = UE_KINDA_SMALL_NUMBER);
+		float Tolerance = UE_KINDA_SMALL_NUMBER,
+		TConstArrayView<int32> InMeshIndicesToCheck = {});
 
 	// Copy from the FDNAUtilities::CheckDNACompatibility in MetaHuman plugin
 	static bool CheckDNACompatibility(IDNAReader* InDnaReaderA, IDNAReader* InDnaReaderB);

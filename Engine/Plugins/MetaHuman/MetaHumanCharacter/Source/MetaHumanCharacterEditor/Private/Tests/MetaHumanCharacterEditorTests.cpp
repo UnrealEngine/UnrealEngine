@@ -33,6 +33,7 @@
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanRigEvaluatedState.h"
+#include "MetaHumanCharacterSkelMeshUtils.h"
 #include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
 #include "Cloud/MetaHumanTDSUtils.h"
@@ -1123,6 +1124,56 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 				}
 			}
 		}
+	}
+
+	// From UE::MetaHuman::FaceToDnaMeshIndexMapping from MetaHumanCharacterEditorSubsystem.cpp
+	const TArray<int32> ConformedMeshIndices = { 0, 1, 3, 4 };
+	constexpr float Tolerance = 0.001f;
+
+	// Check that after AR, the face state head meshes match the returned DNA
+	{
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = MetaHumanCharacterSubsystem->GetFaceState(Character);
+		const FMetaHumanRigEvaluatedState Evaluated = FaceState->Evaluate();
+
+		UTEST_TRUE(
+			"Returned/aligned DNA matches face state on conformed meshes after autorig (MH-17828)",
+			FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(
+				UpdatedDNAReader,
+				Evaluated.Vertices,
+				FaceState,
+				Tolerance,
+				ConformedMeshIndices));
+	}
+
+	// Verify state and DNA match after asset reload
+	{
+		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
+
+		// The persistent buffers must still be there — that's the asset on disk.
+		UTEST_FALSE("FaceStateData persists across edit-mode teardown", Character->GetFaceStateData().GetSize() == 0);
+		UTEST_FALSE("FaceDNABuffer persists across edit-mode teardown", Character->GetFaceDNABuffer().IsEmpty());
+		UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character));
+		UTEST_TRUE_EXPR(Character->IsCharacterValid());
+
+		CharacterActor = MetaHumanCharacterSubsystem->CreateMetaHumanCharacterEditorActor(Character, TestWorld.World);
+		UTEST_NOT_NULL_EXPR(CharacterActor.GetObject());
+
+		UDNA* ReloadedDNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset());
+		UTEST_NOT_NULL_EXPR(ReloadedDNAAsset);
+		TSharedPtr<IDNAReader> ReloadedDNAReader = ReloadedDNAAsset->GetDNAReader();
+		UTEST_VALID("Reloaded DNA is valid", ReloadedDNAReader);
+
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> ReloadedFaceState = MetaHumanCharacterSubsystem->GetFaceState(Character);
+		const FMetaHumanRigEvaluatedState ReloadedEvaluated = ReloadedFaceState->Evaluate();
+
+		UTEST_TRUE(
+			"Persisted DNA matches face state on conformed meshes after edit-mode reload (MH-17828)",
+			FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(
+				ReloadedDNAReader,
+				ReloadedEvaluated.Vertices,
+				ReloadedFaceState,
+				Tolerance,
+				ConformedMeshIndices));
 	}
 
 	return true;
