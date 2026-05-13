@@ -29,12 +29,12 @@ DEFINE_LOG_CATEGORY(LogWorldFolders);
 
 namespace UE::Editor::WorldFolders
 {
-	static bool bRegisterFoldersinTEDS = false;
-	
+	static bool bRegisterFoldersInTEDS = false;
+
 	// Cvar to control registration of actor folders in TEDS
-	static FAutoConsoleVariableRef CvarRegisterFoldersinTEDS(
+	static FAutoConsoleVariableRef CvarRegisterFoldersInTEDS(
 		TEXT("TEDS.Feature.Folders"),
-		bRegisterFoldersinTEDS,
+		bRegisterFoldersInTEDS,
 		TEXT("Populate FFolders and Actor Folders in TEDS. Must be set at startup."));
 }
 
@@ -72,13 +72,24 @@ void UWorldFolders::Initialize(UWorld* InWorld)
 	PersistentFolders = MakeUnique<FWorldPersistentFolders>(*this);
 	TransientFolders = MakeUnique<FWorldTransientFolders>(*this);
 	
-	if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+	if (UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool())
 	{
 		using namespace UE::Editor::DataStorage;
 
 		auto OnDataStorage = [this]
 		{
+			check(IsInGameThread());
+				
 			DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			if (DataStorage)
+			{
+				// Sync folders that were added before DataStorage was available
+				for (const FFolder& Folder : PendingTEDSRegistrations)
+				{
+					ActorFolders::RegisterFolderInTeds(DataStorage, Folder, GetWorld());
+				}
+				PendingTEDSRegistrations.Empty();
+			}
 		};
 
 		if (AreEditorDataStorageFeaturesEnabled())
@@ -185,21 +196,35 @@ void UWorldFolders::AddFolder_Internal(const FFolder& InFolder, const FActorFold
 {
 	FoldersProperties.Add(InFolder, FolderProperties);
 	
-	using namespace UE::Editor::DataStorage;
-	if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+	if (UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool())
 	{
-		ActorFolders::RegisterFolderInTeds(DataStorage, InFolder, GetWorld());
+		using namespace UE::Editor::DataStorage;
+		if (DataStorage)
+		{
+			ActorFolders::RegisterFolderInTeds(DataStorage, InFolder, GetWorld());
+		}
+		else
+		{
+			PendingTEDSRegistrations.Add(InFolder);
+		}
 	}
 }
 
 void UWorldFolders::RemoveFolder_Internal(const FFolder& InFolder)
 {
-	using namespace UE::Editor::DataStorage;
-	if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+	if (UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool())
 	{
-		ActorFolders::UnregisterFolderFromTeds(DataStorage, InFolder);
+		using namespace UE::Editor::DataStorage;
+		if (DataStorage)
+		{
+			ActorFolders::UnregisterFolderFromTeds(DataStorage, InFolder);
+		}
+		else
+		{
+			PendingTEDSRegistrations.Remove(InFolder);
+		}
 	}
-	
+
 	FoldersProperties.Remove(InFolder);
 }
 
@@ -207,11 +232,19 @@ void UWorldFolders::ReAddFolder_Internal(const FFolder& InOldFolder, const FFold
 {
 	FoldersProperties.Remove(InOldFolder);
 	FoldersProperties.Add(InNewFolder, InNewFolderProperties);
-	
-	using namespace UE::Editor::DataStorage;
-	if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+
+	if (UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool())
 	{
-		ActorFolders::RemapFolder(DataStorage, InOldFolder, InNewFolder, GetWorld());
+		using namespace UE::Editor::DataStorage;
+		if (DataStorage)
+		{
+			ActorFolders::RemapFolder(DataStorage, InOldFolder, InNewFolder, GetWorld());
+		}
+		else
+		{
+			PendingTEDSRegistrations.Remove(InOldFolder);
+			PendingTEDSRegistrations.Add(InNewFolder);
+		}
 	}
 }
 
@@ -224,17 +257,19 @@ void UWorldFolders::OnRemoved()
 {
 	// This function is called when the FActorFolders bookkeeping decides that a particular UWorldFolders object isn't needed anymore
 	// so it's a good spot to unregister all folders belonging to a world from TEDS without relying on GC timing
-	if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+	if (UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool())
 	{
 		using namespace UE::Editor::DataStorage;
 
 		OnEditorDataStorageFeaturesEnabled().Remove(OnDataStorageInitialized);
-		
-		ForEachFolder([this](const FFolder& InFolder)
+		if (DataStorage)
 		{
-			ActorFolders::UnregisterFolderFromTeds(DataStorage, InFolder);
-			return true;
-		});
+			ForEachFolder([this](const FFolder& InFolder)
+			{
+				ActorFolders::UnregisterFolderFromTeds(DataStorage, InFolder);
+				return true;
+			});
+		}
 	}
 }
 
@@ -265,12 +300,12 @@ bool UWorldFolders::AddFolder(const FFolder& InFolder)
 		// same GUID and label. TEDS Compat drops the row when the old UObject is GC'd, but the FoldersProperties entry is keyed on FFolder and 
 		// survives, so the rebroadcast hits the FoldersProperties.Contains() guard and the new UObject never makes it into TEDS. 
 		// Detect that, and re-register only the TEDS row without touching the rest of the folder state.
-		else if (InFolder.GetActorFolder() && UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+		if (InFolder.GetActorFolder() && UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool() && DataStorage)
 		{
 			UE::Editor::DataStorage::ActorFolders::RegisterFolderInTeds(DataStorage, InFolder, GetWorld());
 		}
 	}
-
+	
 	return false;
 }
 
@@ -292,8 +327,11 @@ bool UWorldFolders::RenameFolder(const FFolder& InOldFolder, const FFolder& InNe
 	check(IsValid(World.Get()));
 	check(InOldFolder.GetRootObject() == InNewFolder.GetRootObject());
 
-	const bool bNeedsReselect = UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool()
-		&& UE::Editor::DataStorage::ActorFolders::DeselectFolderIfSelected(DataStorage, InOldFolder);
+	bool bNeedsReselect = false;
+	if (UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool() && DataStorage)
+	{
+		bNeedsReselect = UE::Editor::DataStorage::ActorFolders::DeselectFolderIfSelected(DataStorage, InOldFolder);
+	}
 
 	bool bSuccess = GetImpl(InOldFolder).RenameFolder(InOldFolder, InNewFolder);
 	if (bSuccess)
@@ -320,7 +358,7 @@ bool UWorldFolders::RenameFolder(const FFolder& InOldFolder, const FFolder& InNe
 
 		// The label for folders in TEDS is updated by a processor, add the sync tag so that it triggers for legacy FFolders as well
 		using namespace UE::Editor::DataStorage;
-		if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+		if (UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool() && DataStorage)
 		{
 			RowHandle NewFolderRow = ActorFolders::LookupMappedRow(DataStorage, InNewFolder);
 			DataStorage->AddColumn<FTypedElementSyncFromWorldTag>(NewFolderRow);
@@ -364,7 +402,7 @@ bool UWorldFolders::SetIsFolderExpanded(const FFolder& InFolder, bool bIsExpande
 	{
 		FolderProps->bIsExpanded = bIsExpanded;
 		
-		if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+		if (UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool() && DataStorage)
 		{
 			using namespace UE::Editor::DataStorage;
 			
@@ -483,7 +521,7 @@ void UWorldFolders::PreEditUndo()
 	
 	// To make sure these changes are tracked in TEDS, we need to keep a copy of all folders before and after the undo/redo to compare and figure out
 	// which folders changed
-	if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+	if (UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool() && DataStorage)
 	{
 		PreUndoFolders.Empty();
 		
@@ -505,7 +543,7 @@ void UWorldFolders::PostEditUndo()
 	Super::PostEditUndo();
 	
 	// Compare the pre-undo list with the post-undo list to find out which folders were added/removed because of the operation
-	if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
+	if (UE::Editor::WorldFolders::CvarRegisterFoldersInTEDS->GetBool() && DataStorage)
 	{
 		using namespace UE::Editor::DataStorage;
 		

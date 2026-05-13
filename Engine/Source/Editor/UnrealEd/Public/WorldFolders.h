@@ -141,6 +141,8 @@ private:
 	UE::Editor::DataStorage::ICoreProvider* DataStorage = nullptr;
 	/**	Delegate run when TEDS is first initialized */
 	FDelegateHandle OnDataStorageInitialized;
+	/**	Folders queued for TEDS registration because they were added before DataStorage became available. Emptied when DataStorage is initialized. */
+	TSet<FFolder> PendingTEDSRegistrations;
 
 	friend class FWorldFoldersImplementation;
 	friend class FWorldPersistentFolders;
