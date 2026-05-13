@@ -830,14 +830,15 @@ FPCGAttributeProperty::FPCGAttributeProperty(const FPCGMetadataAttributeDesc& In
 	// Cache info if the data is plain old data.
 	bIsPlainOldData = !!(NewProperty->PropertyFlags & CPF_IsPlainOldData);
 
-	// Compress strings and soft paths, if they are not in a set or map.
+	// Compress strings, soft paths and structs, if they are not in a set or map.
 	bCompressData = (InAttributeDesc.IsSingleValue() || InAttributeDesc.IsArray()) &&
 		(InAttributeDesc.ValueType == EPCGMetadataTypes::String
 		|| InAttributeDesc.ValueType == EPCGMetadataTypes::Text
 		|| InAttributeDesc.ValueType == EPCGMetadataTypes::SoftObjectPath
 		|| InAttributeDesc.ValueType == EPCGMetadataTypes::SoftClassPath
 		|| InAttributeDesc.ValueTypeObject == TBaseStructure<FSoftObjectPath>().Get()
-		|| InAttributeDesc.ValueTypeObject == TBaseStructure<FSoftClassPath>().Get());
+		|| InAttributeDesc.ValueTypeObject == TBaseStructure<FSoftClassPath>().Get()
+		|| InAttributeDesc.ValueType == EPCGMetadataTypes::Struct);
 
 	InnerElementCachedSize = NewProperty->GetElementSize();
 }
