@@ -59,6 +59,20 @@ public:
 		return ScrubTimeInformation.ElapsedTime;
 	}
 
+	virtual void SetScrubTime(double Time) override
+	{
+		// Clamp to the recording range so the interface contract holds; SetCurrentScrubTime stores
+		// ElapsedTime verbatim and would otherwise let callers push the cursor out of range.
+		const double ClampedTime = FMath::Clamp(Time, 0.0, RecordingDuration.Get());
+		SetCurrentScrubTime(ClampedTime, EAutoScrollChange::Disable);
+		TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
+	}
+
+	virtual void CenterViewOnTime(double Time) override
+	{
+		CenterViewOnTimeDelegate.ExecuteIfBound(Time);
+	}
+
 	virtual const TRange<double>& GetCurrentTraceRange() const override
 	{
 		return CurrentTraceRange;
@@ -219,6 +233,12 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnTrackCursor, bool)
 	void SetTrackCursorDelegate(const FOnTrackCursor& InTrackCursorDelegate);
 
+	DECLARE_DELEGATE_OneParam(FOnCenterViewOnTime, double)
+	void SetCenterViewOnTimeDelegate(const FOnCenterViewOnTime& InCenterViewOnTimeDelegate)
+	{ 
+		CenterViewOnTimeDelegate = InCenterViewOnTimeDelegate;
+	}
+
 	TSharedPtr<SBox> DetailsPanelWidget;
 	TSharedPtr<SWidget> EmptyDetails;
 
@@ -362,6 +382,7 @@ private:
 
 	FOnTrackListChanged TrackListChangedDelegate;
 	FOnTrackCursor TrackCursorDelegate;
+	FOnCenterViewOnTime CenterViewOnTimeDelegate;
 
 	bool bPIEStarted = false;
 	bool bPIESimulating = false;
