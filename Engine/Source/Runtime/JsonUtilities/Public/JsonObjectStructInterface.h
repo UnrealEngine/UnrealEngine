@@ -12,9 +12,6 @@ struct FJsonObjectStructInterfaceRegistry
 {
 	static JSONUTILITIES_API void RegisterStructConverter(const UScriptStruct* ScriptStruct, const IJsonObjectStructConverter* ConverterInterface);
 	static JSONUTILITIES_API void UnregisterStructConverter(const UScriptStruct* ScriptStruct);
-
-	/* Return whether or not a struct converter has been registered for this ScriptStruct */
-	static JSONUTILITIES_API bool HasStructConverterRegistered(const UScriptStruct* ScriptStruct);
 };
 
 enum class EJsonObjectConvertResult

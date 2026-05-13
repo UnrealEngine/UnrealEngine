@@ -200,7 +200,7 @@ namespace
 			return false;
 		}
 
-		bool bSuccess = UToolsetLibrary::SetObjectProperties(Object, PropertiesJson, EBypassContainerCheck::Yes);
+		bool bSuccess = UToolsetLibrary::SetObjectProperties(Object, PropertiesJson);
 		if (!bSuccess)
 		{
 			OutErrors.Add(FText::Format(
