@@ -204,7 +204,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 	const FString ImageFilePath = FPaths::Combine(DestinationDirectory, ImageFileName);
 
 	const FString ConversionArguments = Private::CreateConversionArguments(VideoParams.OutputPixelFormat, VideoParams.Rotation);
-	FProcessRunnerResult RunnerResult = ThirdPartyCommand.Execute(VideoFilePath, ImageFilePath, ConversionArguments);
+	FProcessRunnerResult RunnerResult = ThirdPartyCommand.Execute(VideoFilePath, ImageFilePath, ConversionArguments, &Params.StopToken);
 
 	if (RunnerResult.HasError())
 	{

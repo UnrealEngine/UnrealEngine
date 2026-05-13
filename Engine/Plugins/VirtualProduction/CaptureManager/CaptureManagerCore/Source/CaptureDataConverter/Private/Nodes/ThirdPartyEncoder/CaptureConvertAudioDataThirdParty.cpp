@@ -98,7 +98,7 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 	const FString AudioFilePath = FPaths::ConvertRelativePathToFull(Params.TakeOriginDirectory, Audio.Path);
 
 	const FString AudioOutputFile = FPaths::SetExtension(FPaths::Combine(DestinationDirectory, AudioParams.AudioFileName), AudioParams.Format);
-	FProcessRunnerResult RunnerResult = ThirdPartyCommand.Execute(AudioFilePath, AudioOutputFile);
+	FProcessRunnerResult RunnerResult = ThirdPartyCommand.Execute(AudioFilePath, AudioOutputFile, &Params.StopToken);
 
 	if (RunnerResult.HasError())
 	{
