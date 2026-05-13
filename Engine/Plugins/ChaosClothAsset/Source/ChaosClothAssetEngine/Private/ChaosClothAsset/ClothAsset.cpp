@@ -40,13 +40,6 @@
 
 namespace UE::Chaos::ClothAsset::Private
 {
-	static bool bClothCollectionOnlyCookRequiredFacades = true;
-
-	FAutoConsoleVariableRef CVarClothCollectionOnlyCookRequiredFacades(
-		TEXT("p.ClothCollectionOnlyCookRequiredFacades"),
-		bClothCollectionOnlyCookRequiredFacades,
-		TEXT("Default setting for culling managed arrays on the cloth collection during the cook. Default[true]"));
-
 	static bool HasValidSkinweights(const TConstArrayView<TArray<int32>> BoneIndices, TConstArrayView<TArray<float>> BoneWeights, const FReferenceSkeleton* RefSkeleton)
 	{
 		if (!RefSkeleton)
@@ -97,9 +90,9 @@ namespace UE::Chaos::ClothAsset::Private
 		{
 			// This is following Serialize for Arrays
 			ClothCollections.CountBytes(Ar);
-			int32 SerializeNum = Ar.IsLoading() ? 0 : ClothCollections.Num();
-			Ar << SerializeNum;
-			if (SerializeNum == 0)
+			int32 NumClothCollections = Ar.IsLoading() ? 0 : ClothCollections.Num();
+			Ar << NumClothCollections;
+			if (NumClothCollections == 0)
 			{
 				// if we are loading, then we have to reset the size to 0, in case it isn't currently 0
 				if (Ar.IsLoading())
@@ -108,9 +101,9 @@ namespace UE::Chaos::ClothAsset::Private
 				}
 				return Ar;
 			}
-			check(SerializeNum >= 0);
+			check(NumClothCollections >= 0);
 
-			if (Ar.IsError() || SerializeNum < 0)
+			if (Ar.IsError() || NumClothCollections < 0)
 			{
 				Ar.SetError();
 				return Ar;
@@ -118,13 +111,13 @@ namespace UE::Chaos::ClothAsset::Private
 			if (Ar.IsLoading())
 			{
 				// Required for resetting ArrayNum
-				ClothCollections.Empty(SerializeNum);
+				ClothCollections.Empty(NumClothCollections);
 
-				for (int32 i = 0; i < SerializeNum; i++)
+				for (int32 Index = 0; Index < NumClothCollections; ++Index)
 				{
 					TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 					ClothCollection->Serialize(Ar);
-					
+
 					// Property Facade may need to upgrade
 					::Chaos::Softs::FCollectionPropertyMutableFacade PropertyFacade(ClothCollection);
 					PropertyFacade.PostSerialize(Ar);
@@ -138,66 +131,34 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 			else
 			{
-				check(SerializeNum == ClothCollections.Num());
-
-				for (int32 i = 0; i < SerializeNum; i++)
+				check(NumClothCollections == ClothCollections.Num());
+#if WITH_EDITORONLY_DATA
+				if (Ar.IsCooking() && Ar.IsSaving())
 				{
-					ConstCastSharedRef<FManagedArrayCollection>(ClothCollections[i])->Serialize(Ar);
+					const bool bLog = !Ar.IsObjectReferenceCollector();  // Suppress logs during the package harvester pass, the cooker calls Serialize again on the linker save pass
+					const FString AssetPath = FClothEngineTools::GetCookedAssetPath(Ar);
+					for (int32 Index = 0; Index < NumClothCollections; ++Index)
+					{
+						const TSharedRef<const FManagedArrayCollection> Trimmed =
+							FClothEngineTools::TrimClothCollectionOnCook(
+								FString::Printf(TEXT("%s:[%d]"), *AssetPath, Index),
+								ClothCollections[Index],
+								bLog);
+						ConstCastSharedRef<FManagedArrayCollection>(Trimmed)->Serialize(Ar);
+					}
+				}
+				else
+#endif
+				{
+					for (int32 Index = 0; Index < NumClothCollections; ++Index)
+					{
+						ConstCastSharedRef<FManagedArrayCollection>(ClothCollections[Index])->Serialize(Ar);
+					}
 				}
 			}
 
 			return Ar;
 		}
-	}
-
-	static TArray<TSharedRef<const FManagedArrayCollection>> TrimOnCook(const FString InAssetName, const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections)
-	{
-		int32 Index = 0;
-#if WITH_EDITORONLY_DATA
-		if (bClothCollectionOnlyCookRequiredFacades)
-		{
-			TArray<TSharedRef<const FManagedArrayCollection>> OutputCollections;
-			for (TSharedRef<const FManagedArrayCollection> ClothCollection : InClothCollections)
-			{
-				// Properties
-				TSharedRef<FManagedArrayCollection> PropertyCollection = MakeShared<FManagedArrayCollection>();
-				::Chaos::Softs::FCollectionPropertyMutableFacade CollectionPropertyMutableFacade(PropertyCollection);
-				CollectionPropertyMutableFacade.Copy(*ClothCollection);
-
-				// Springs
-				const ::Chaos::Softs::FEmbeddedSpringFacade InEmbeddedSpringFacade(ClothCollection.Get(), UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D);
-				if (InEmbeddedSpringFacade.IsValid())
-				{
-					::Chaos::Softs::FEmbeddedSpringFacade EmbeddedSpringFacade(*PropertyCollection, ClothCollectionGroup::SimVertices3D);
-					EmbeddedSpringFacade.DefineSchema();
-					constexpr int32 VertexOffset = 0;
-					EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
-				}
-
-				// Morph targets and accessory meshes
-				const UE::Chaos::ClothAsset::FCollectionClothConstFacade InClothFacade(ClothCollection);
-				if (InClothFacade.IsValid(UE::Chaos::ClothAsset::EClothCollectionExtendedSchemas::CookedOnly))
-				{
-					UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(PropertyCollection);
-					ClothFacade.DefineSchema(UE::Chaos::ClothAsset::EClothCollectionExtendedSchemas::CookedOnly);
-					ClothFacade.InitializeCookedOnly(InClothFacade);
-				}
-
-				const SIZE_T CollectionAllocatedSize = PropertyCollection->GetAllocatedSize();
-				OutputCollections.Emplace(MoveTemp(PropertyCollection));
-
-				UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook[ON] %ls:[%d] [size:%zu]",
-					*InAssetName, Index++, CollectionAllocatedSize);
-			}
-			return OutputCollections;
-		}
-#endif
-		for (TSharedRef<const FManagedArrayCollection> ClothCollection : InClothCollections)
-		{
-			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook [OFF] %ls:[%d] [size:%zu]",
-				*InAssetName, Index++, ClothCollection->GetAllocatedSize());
-		}
-		return InClothCollections;
 	}
 }
 
@@ -237,14 +198,6 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 	bool bCooked = Ar.IsCooking();
 	Ar << bCooked;
 
-	if (bCooked && Ar.IsSaving())
-	{
-		TArray<TSharedRef<const FManagedArrayCollection>> OutputCollections = 
-			Private::TrimOnCook(GetPathName(), GetClothCollectionsInternal());
-		Chaos::FChaosArchive ChaosArchive(Ar);
-		Private::Serialize(ChaosArchive, OutputCollections);
-	}
-	else
 	{
 		Chaos::FChaosArchive ChaosArchive(Ar);
 		Private::Serialize(ChaosArchive, GetClothCollectionsInternal());
