@@ -30,6 +30,7 @@ public class MetasoundExperimentalEngineRuntime : ModuleRules
 			new string[]
 			{
 				"Core",
+				"CoreUObject",
 				"Engine",
 				"MetasoundGraphCore",
 				"MetasoundFrontend",
@@ -38,6 +39,7 @@ public class MetasoundExperimentalEngineRuntime : ModuleRules
 				"SignalProcessing",
 				"MetasoundExperimentalRuntime",
 				"AudioChannelAgnosticCore",
+				"AudioExtensions",
 			}
 		);
 

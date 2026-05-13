@@ -822,57 +822,49 @@ TSharedPtr<const Audio::FChannelTypeFamily> UMetaSoundSource::CalculateAutoSourc
 	// This only applies if we're set to Channel Agnostic Output.
 	if (OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic)
 	{
-		TMap<FName, TArray<FSoundWaveProxyPtr>> Proxies;
-		auto CollectProxies = [&Proxies](const FName Key, const TArray<TSharedPtr<IProxyData>>& ObjectProxies)
-		{
-			for (const TSharedPtr<IProxyData>& ProxyData : ObjectProxies)
-			{
-				if (const ISoundWaveContainer* Container = QueryInterface<ISoundWaveContainer>(ProxyData.Get()))
-				{
-					Proxies.FindOrAdd(Key).Append(Container->GetContainedWaveProxies());
-				}
-			}
-		};
-
-		// Gather all referenced sound waves.
-		// Use the greatest channel count as the format.
-		if (RuntimeInputData.bIsValid.load())
-		{
-			TArray<FRuntimeInput> Values;
-			RuntimeInputData.InputMap.GenerateValueArray(Values);
-
-			for (const FRuntimeInput& RuntimeInput : Values)
-			{
-				if (const FAudioParameter* Found = InParams.FindByPredicate([&RuntimeInput](const FAudioParameter& Param) -> bool { return Param.ParamName == RuntimeInput.Name; }))
-				{
-					CollectProxies(RuntimeInput.Name, Found->ObjectProxies);
-				}
-				else
-				{
-					CollectProxies(RuntimeInput.Name, RuntimeInput.DefaultParameter.ObjectProxies);
-				}
-			}
-		}
-		else
-		{
-			for (const FAudioParameter& Param : InParams)
-			{
-				CollectProxies(Param.ParamName, Param.ObjectProxies);
-			}
-		}
-
-		// Find Greatest channel count.
+		// Default behavior for automatic channel format determination is to find
+		// the greatest channel count. In the future there may be additional controls
+		// to influence how this channel count is determined.
 		int32 GreatestNumChannels = 1;
-		for (const TTuple<FName, TArray<TSharedPtr<FSoundWaveProxy>>>& ProxyEntry : Proxies)
+
+		checkf(RuntimeInputData.bIsValid.load(), TEXT("RuntimeInputData must be cached before calling CalculateAutoSourceFormat"));
+
+		// Iterate through all inputs 
+		for (const auto& Pair : RuntimeInputData.InputMap)
 		{
-			if (const TSharedPtr<FSoundWaveProxy>* Greatest = Algo::MaxElementBy(ProxyEntry.Value, [](const TSharedPtr<FSoundWaveProxy>& WaveProxy) -> int32
-				{
-					return WaveProxy->GetSoundWaveDataRef()->GetNumChannels();
-				}))
+			const FRuntimeInput& RuntimeInput = Pair.Value;
+			const FAudioParameter* Parameter = &RuntimeInput.DefaultParameter;
+			// Check for overrides from input parameters
+			if (const FAudioParameter* Found = InParams.FindByPredicate([&RuntimeInput](const FAudioParameter& Param) -> bool { return Param.ParamName == RuntimeInput.Name; }))
 			{
-				GreatestNumChannels = FMath::Max<int32>(GreatestNumChannels, (*Greatest)->GetSoundWaveDataRef()->GetNumChannels());
+				Parameter = Found;
+			}
+
+			// Update greatest channel count
+			if ((EAudioParameterType::Object == Parameter->ParamType) || (EAudioParameterType::ObjectArray == Parameter->ParamType))
+			{
+				for (const TSharedPtr<IProxyData>& ObjProxy : Parameter->ObjectProxies)
+				{
+					if (const ISoundWaveContainer* Container = QueryInterface<ISoundWaveContainer>(ObjProxy.Get()))
+					{
+						for (const FSoundWaveProxyPtr& SoundProxyPtr : Container->GetContainedWaveProxies())
+						{
+							if (SoundProxyPtr.IsValid())
+							{
+								GreatestNumChannels = FMath::Max(GreatestNumChannels, (int32)SoundProxyPtr->GetSoundWaveDataRef()->GetNumChannels());
+
+							}
+						}
+					}
+					else if (const FSoundWaveProxy* SoundProxy = QueryInterface<FSoundWaveProxy>(ObjProxy.Get()))
+					{
+						GreatestNumChannels = FMath::Max(GreatestNumChannels, (int32)SoundProxy->GetSoundWaveDataRef()->GetNumChannels());
+					}
+				}
+				
 			}
 		}
+
 		
 		// Convert to Format Name.
 		if (const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> SP = NumChannelsToFormat(GreatestNumChannels))
@@ -1842,7 +1834,6 @@ Metasound::FMetasoundEnvironment UMetaSoundSource::CreateEnvironment(const FSoun
 	Environment.SetValue<Audio::FDeviceId>(SourceInterface::Environment::DeviceID, InParams.AudioDeviceID);
 	Environment.SetValue<int32>(SourceInterface::Environment::AudioMixerNumOutputFrames, InParams.AudioMixerNumOutputFrames);
 	Environment.SetValue<float>(SourceInterface::Environment::AudioMixerSampleRate, InParams.SampleRate);
-	Environment.SetValue<int32>(SourceInterface::Environment::AudioMixerNumChannels, InParams.NumChannels);
 
 #if WITH_METASOUND_DEBUG_ENVIRONMENT
 	Environment.SetValue<FString>(SourceInterface::Environment::GraphName, GetFullName());
