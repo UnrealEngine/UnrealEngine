@@ -493,7 +493,7 @@ bool FAudioDecoderImpl::InternalDecoderCreate()
 	TMap<FString, FVariant> Features;
 	DecoderInstance->GetFeatures(Features);
 	bIsAdaptiveDecoder = ElectraDecodersUtil::GetVariantValueSafeI64(Features, IElectraDecoderFeature::IsAdaptive, 0) != 0;
-	bMustBeSuspendedInBackground = ElectraDecodersUtil::GetVariantValueSafeI64(Features, IElectraDecoderFeature::MustBeSuspendedInBackground, 0) != 0;
+	bMustBeSuspendedInBackground = MustSuspendDecodersInBackground(ElectraDecodersUtil::GetVariantValueSafeI64(Features, IElectraDecoderFeature::MustBeSuspendedInBackground, 0) != 0);
 	if (bMustBeSuspendedInBackground)
 	{
 		FGBGHandlers = MakeSharedTS<FFGBGNotificationHandlers>();
