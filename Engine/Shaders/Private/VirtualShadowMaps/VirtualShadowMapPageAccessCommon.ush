@@ -61,6 +61,9 @@
 // This is currently used so that we still consider these pages during rendering/instance cull (generally for WPO disable/enable purposes)
 // but will not actually clear, draw, or merge them this frame.
 #define VSM_EXTENDED_FLAG_FORCE_CACHED			(1U << 14)
+// Pages marked as deferred invalidation are invalidated in UpdatePhysicalPages usin a per-frame budget (r.Shadow.Virtual.DeferredInvalidationBudget). 
+// The flag is not cleared until processed.
+#define VSM_EXTENDED_FLAG_DEFERRED_INVALIDATION	(1U << 15)
 
 #define VSM_EXTENDED_FLAG_ANY_INITIALIZED	(VSM_EXTENDED_FLAG_DYNAMIC_INITIALIZED | VSM_EXTENDED_FLAG_STATIC_INITIALIZED)
 #define VSM_EXTENDED_FLAG_ANY_DIRTY			(VSM_EXTENDED_FLAG_DYNAMIC_DIRTY | VSM_EXTENDED_FLAG_STATIC_DIRTY)

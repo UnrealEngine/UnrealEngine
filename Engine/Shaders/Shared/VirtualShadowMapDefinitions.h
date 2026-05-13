@@ -20,6 +20,9 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_VIRTUAL_MAX_RESOLUTION_XY (VSM_LEVEL0_DIM_PAGES_XY * VSM_PAGE_SIZE)
 #define VSM_RASTER_WINDOW_PAGES (4u)
 
+// Number of per-page slices in Shadow.Virtual.DirtyPageFlags. 
+#define VSM_DIRTY_PAGE_FLAGS_NUM_SLICES 6
+
 // 1x border for bilinear filtering
 #define VSM_PREFILTERED_DISTANT_BORDER_SIZE 1u
 #define VSM_PREFILTERED_DISTANT_PAGE_SIZE (VSM_PAGE_SIZE + 2u * VSM_PREFILTERED_DISTANT_BORDER_SIZE)

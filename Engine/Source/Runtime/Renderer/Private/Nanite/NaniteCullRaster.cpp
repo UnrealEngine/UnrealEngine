@@ -126,7 +126,7 @@ static TAutoConsoleVariable<int32> CVarNaniteVSMInvalidateOnLODDelta(
 	TEXT("r.Nanite.VSMInvalidateOnLODDelta"),
 	0,
 	TEXT("Experimental: Clusters that are not streamed in to LOD matching the computed Nanite LOD estimate will trigger VSM invalidation such that they are re-rendered when streaming completes.\n")
-	TEXT("  NOTE: May cause a large increase in invalidations in cases where the streamer has difficulty keeping up (a future version will need to throttle the invalidations and/or add a threshold)."),
+	TEXT("  NOTE: May cause a large increase in invalidations in cases where the streamer has difficulty keeping up; see r.Shadow.Virtual.DeferredInvalidationBudget to throttle."),
 	ECVF_RenderThreadSafe
 );
 
