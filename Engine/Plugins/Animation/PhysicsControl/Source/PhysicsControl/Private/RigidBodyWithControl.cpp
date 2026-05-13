@@ -557,7 +557,8 @@ static void ConvertStrengthToSpringParams(
 	TOut& OutSpring, TOut& OutDamping,
 	double InStrength, double InDampingRatio, double InExtraDamping)
 {
-	TOut AngularFrequency = TOut(InStrength * UE_DOUBLE_TWO_PI);
+	const double ClampedStrength = FMath::Max(InStrength, 0.0);
+	TOut AngularFrequency = TOut(ClampedStrength * UE_DOUBLE_TWO_PI);
 	TOut Stiffness = AngularFrequency * AngularFrequency;
 	OutSpring = Stiffness;
 	OutDamping = TOut(InExtraDamping + 2 * InDampingRatio * AngularFrequency);
