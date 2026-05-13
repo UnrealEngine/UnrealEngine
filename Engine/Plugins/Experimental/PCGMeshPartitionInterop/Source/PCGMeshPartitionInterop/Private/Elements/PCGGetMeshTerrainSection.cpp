@@ -119,7 +119,7 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 		TArray<AActor*> MeshPartitionActors = PCGActorSelector::FindActors(ActorSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck);
 
 		FPCGDynamicTrackingHelper DynamicTracking;
-		DynamicTracking.EnableAndInitialize(InContext, MeshPartitionActors.Num());
+		DynamicTracking.EnableAndInitialize(InContext, /*NumKeysPerActor=*/2 * MeshPartitionActors.Num());
 
 		for (AActor* Actor : MeshPartitionActors)
 		{
@@ -135,10 +135,16 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 				continue;
 			}
 
-			// Register a global selection key so the graph re-runs on any modifier update to this mesh partition.
-			FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(MeshPartition);
-			Key.CustomKey.InitializeAs<FPCGGlobalSelectionKey>();
-			DynamicTracking.AddToTracking(MoveTemp(Key), /*bIsCulled=*/ true);
+			// Modifier changes emit FPCGLayerSelectionKey(Final); bounds-only changes emit FPCGGlobalSelectionKey.
+			// Register both so per-modifier and global notifications both reach this node.
+			FPCGSelectionKey GlobalKey = FPCGSelectionKey::CreateFromObjectPtr(MeshPartition);
+			FPCGSelectionKey FinalKey(GlobalKey);
+
+			FinalKey.CustomKey.InitializeAs<FPCGLayerSelectionKey>(EPCGQueryType::Final, /*LayerName=*/ NAME_None, /*SubPriority=*/0, /*bIsFromPrevious=*/false, EPCGLayerSelectionKeyType::Listener);
+			DynamicTracking.AddToTracking(MoveTemp(FinalKey), /*bIsCulled=*/true);
+
+			GlobalKey.CustomKey.InitializeAs<FPCGGlobalSelectionKey>();
+			DynamicTracking.AddToTracking(MoveTemp(GlobalKey), /*bIsCulled=*/true);
 
 			EditorComponent->ForAllPreviewSections([&EmitSectionActor, &InputBounds](APreviewSection* PreviewSection)
 			{
