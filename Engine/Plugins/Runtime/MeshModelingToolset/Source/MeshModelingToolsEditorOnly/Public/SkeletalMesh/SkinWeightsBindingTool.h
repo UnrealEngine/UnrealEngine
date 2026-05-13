@@ -60,6 +60,10 @@ public:
 	FName CurrentBone = NAME_None;
 
 	/** Binding type to use */
+	UPROPERTY(EditAnywhere, Category = Tool, meta=(TransientToolProperty))
+	bool ConfirmCurrentSettings = false;
+	
+	/** Binding type to use */
 	UPROPERTY(EditAnywhere, Category = Binding)
 	ESkinWeightsBindType BindingType = ESkinWeightsBindType::DirectDistance;
 
