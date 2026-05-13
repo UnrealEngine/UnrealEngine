@@ -494,13 +494,13 @@ namespace UE::Mutable::Private
 		//! \param Index Index of the parameter from 0 to GetCount()-1
         UE_API float GetFloatDefaultValue(int32 Index) const;
 
-		//! Return the default value of a colour parameter.
+		//! Return the default value of a color parameter.
 		//! \pre The parameter specified by index is a T_FLOAT.
         //! \param Index Index of the parameter from 0 to GetCount()-1
-        //! \param R,G,B Pointers to values where every resulting colour channel will be stored
-    	UE_API void GetColourDefaultValue(int32 Index, FVector4f& OutValue) const;
+        //! \param R,G,B Pointers to values where every resulting color channel will be stored
+    	UE_API void GetColorDefaultValue(int32 Index, FVector4f& OutValue) const;
 
-		//! Return the default value of a colour parameter.
+		//! Return the default value of a color parameter.
 		//! \pre The parameter specified by index is a T_FLOAT.
         //! \param Index Index of the parameter from 0 to GetCount()-1
     	UE_API FMatrix44f GetMatrixDefaultValue(int32 Index) const;

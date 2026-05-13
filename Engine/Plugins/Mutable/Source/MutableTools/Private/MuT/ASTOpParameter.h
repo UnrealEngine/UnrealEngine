@@ -50,7 +50,7 @@ namespace UE::Mutable::Private
 		virtual int EvaluateInt(ASTOpList& Facts, bool& bOutUnknown) const override;
 		virtual FBoolEvalResult EvaluateBool(ASTOpList& Facts, FEvaluateBoolCache* = nullptr) const override;
 		virtual FImageDesc GetImageDesc(bool, FGetImageDescContext*) const override;
-		virtual bool IsColourConstant(FVector4f& OutColour) const override;
+		virtual bool IsColorConstant(FVector4f& OutColor) const override;
 	};
 }
 

@@ -24,7 +24,7 @@
 #include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureBinarise.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeTextureColourMap.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTextureColorMap.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureFromChannels.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureFromColor.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureFromFloats.h"
@@ -42,15 +42,15 @@
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuT/NodeImageBinarise.h"
-#include "MuT/NodeImageColourMap.h"
+#include "MuT/NodeImageColorMap.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageInterpolate.h"
 #include "MuT/NodeImageInvert.h"
 #include "MuT/NodeImageLayer.h"
-#include "MuT/NodeImageLayerColour.h"
+#include "MuT/NodeImageLayerColor.h"
 #include "MuT/NodeImageObjectParameter.h"
-#include "MuT/NodeImagePlainColour.h"
-#include "MuT/NodeColourFromScalars.h"
+#include "MuT/NodeImagePlainColor.h"
+#include "MuT/NodeColorFromScalars.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeImageResize.h"
 #include "MuT/NodeImageSaturate.h"
@@ -356,12 +356,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 				}
 				else if (OtherPin->PinType.PinCategory == Schema->PC_Color)
 				{
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> ColorNode = GenerateMutableSourceColor(OtherPin, GenerationContext);
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> ColorNode = GenerateMutableSourceColor(OtherPin, GenerationContext);
 
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageLayerColour> LayerNode = new UE::Mutable::Private::NodeImageLayerColour;
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageLayerColor> LayerNode = new UE::Mutable::Private::NodeImageLayerColor;
 					LayerNode->Type = Type;
 					LayerNode->Base = Result;
-					LayerNode->Colour = ColorNode;
+					LayerNode->Color = ColorNode;
 					LayerNode->Mask = MaskNode;
 					Result = LayerNode;
 				}			
@@ -487,31 +487,31 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 
 	else if (const UCustomizableObjectNodeTextureFromColor* TypedNodeFromColor = Cast<UCustomizableObjectNodeTextureFromColor>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> color;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> color;
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeFromColor->ColorPin.Get()))
 		{
 			color = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
 		}
 
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColour> ImageFromColour = new UE::Mutable::Private::NodeImagePlainColour;
-		Result = ImageFromColour;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColor> ImageFromColor = new UE::Mutable::Private::NodeImagePlainColor;
+		Result = ImageFromColor;
 
 		if (color)
 		{
-			ImageFromColour->Colour = color;
+			ImageFromColor->Color = color;
 		}
 
 		if (ReferenceTextureSize > 0)
 		{
-			ImageFromColour->SizeX = ReferenceTextureSize;
-			ImageFromColour->SizeY = ReferenceTextureSize;
+			ImageFromColor->SizeX = ReferenceTextureSize;
+			ImageFromColor->SizeY = ReferenceTextureSize;
 		}
 	}
 
 	else if (const UCustomizableObjectNodeTextureFromFloats* TypedNodeFromFloats = Cast<UCustomizableObjectNodeTextureFromFloats>(Node))
 	{		
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColourFromScalars> Color = new UE::Mutable::Private::NodeColourFromScalars();
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColorFromScalars> Color = new UE::Mutable::Private::NodeColorFromScalars();
 
 		if (const UEdGraphPin* RPin = FollowInputPin(*TypedNodeFromFloats->RPin()))
 		{
@@ -533,18 +533,18 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 			Color->W = GenerateMutableSourceFloat(APin, GenerationContext);
 		}
 
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColour> ImageFromColour = new UE::Mutable::Private::NodeImagePlainColour;
-		Result = ImageFromColour;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColor> ImageFromColor = new UE::Mutable::Private::NodeImagePlainColor;
+		Result = ImageFromColor;
 
 		if (Color)
 		{
-			ImageFromColour->Colour = Color;
+			ImageFromColor->Color = Color;
 		}
 
 		if (ReferenceTextureSize > 0)
 		{
-			ImageFromColour->SizeX = ReferenceTextureSize;
-			ImageFromColour->SizeY = ReferenceTextureSize;
+			ImageFromColor->SizeX = ReferenceTextureSize;
+			ImageFromColor->SizeY = ReferenceTextureSize;
 		}
 	}
 
@@ -809,28 +809,28 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 		}
 	}
 
-	else if (const UCustomizableObjectNodeTextureColourMap* TypedNodeColourMap = Cast<UCustomizableObjectNodeTextureColourMap>(Node))
+	else if (const UCustomizableObjectNodeTextureColorMap* TypedNodeColorMap = Cast<UCustomizableObjectNodeTextureColorMap>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageColourMap> ColourMapNode = new UE::Mutable::Private::NodeImageColourMap();
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageColorMap> ColorMapNode = new UE::Mutable::Private::NodeImageColorMap();
 
-		Result = ColourMapNode;
+		Result = ColorMapNode;
 
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeColourMap->GetMapPin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeColorMap->GetMapPin()))
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GradientImageNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, ReferenceTextureSize);
-			ColourMapNode->Map = GradientImageNode;
+			ColorMapNode->Map = GradientImageNode;
 		}
 
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeColourMap->GetMaskPin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeColorMap->GetMaskPin()))
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GradientImageNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, ReferenceTextureSize);
-			ColourMapNode->Mask = GradientImageNode;
+			ColorMapNode->Mask = GradientImageNode;
 		}
 
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeColourMap->GetBasePin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeColorMap->GetBasePin()))
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> SourceImageNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, ReferenceTextureSize);
-			ColourMapNode->Base = SourceImageNode;
+			ColorMapNode->Base = SourceImageNode;
 		}
 	}
 
@@ -1004,15 +1004,15 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 		}(); // invoke lambda.
 	}
 
-	// If the node is a plain colour node, generate an image out of it
+	// If the node is a plain color node, generate an image out of it
 	else if (Pin->PinType.PinCategory == Schema->PC_Color)
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> ColorNode = GenerateMutableSourceColor(Pin, GenerationContext);
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> ColorNode = GenerateMutableSourceColor(Pin, GenerationContext);
 
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColour> ImageNode = new UE::Mutable::Private::NodeImagePlainColour;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColor> ImageNode = new UE::Mutable::Private::NodeImagePlainColor;
 		ImageNode->SizeX = 16;
 		ImageNode->SizeY = 16;
-		ImageNode->Colour = ColorNode;
+		ImageNode->Color = ColorNode;
 		Result = ImageNode;
 	}
 
@@ -1020,12 +1020,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 	{
 		if (Pin->PinType.PinCategory == Schema->PC_Color)
 		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> ColorNode = GenerateMutableSourceColor(Pin, GenerationContext);
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColour> ImageNode = new UE::Mutable::Private::NodeImagePlainColour;
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> ColorNode = GenerateMutableSourceColor(Pin, GenerationContext);
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColor> ImageNode = new UE::Mutable::Private::NodeImagePlainColor;
 
 			ImageNode->SizeX = 16;
 			ImageNode->SizeY = 16;
-			ImageNode->Colour = ColorNode;
+			ImageNode->Color = ColorNode;
 
 			Result = ImageNode;
 		}

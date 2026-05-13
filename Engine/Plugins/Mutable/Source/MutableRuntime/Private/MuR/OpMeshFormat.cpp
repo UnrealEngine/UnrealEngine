@@ -169,7 +169,7 @@ namespace UE::Mutable::Private
 				// Special case for derived channel data
 				bool generated = false;
 
-				// If we have to add colour channels, we will add them as white, to be neutral.
+				// If we have to add color channels, we will add them as white, to be neutral.
 				// \todo: normal channels also should have special values.
 				if (ResultChannel.Semantic == EMeshBufferSemantic::Color)
 				{

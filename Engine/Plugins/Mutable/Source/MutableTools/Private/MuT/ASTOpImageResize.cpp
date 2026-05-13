@@ -181,14 +181,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageResize::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageResize::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+		OutColor = FVector4f(0.0f,0.0f,0.0f,1.0f);
 
 		if (Source)
 		{
-			bResult = Source->IsImagePlainConstant(OutColour);
+			bResult = Source->IsImagePlainConstant(OutColor);
 		}
 
 		return bResult;
@@ -216,7 +216,7 @@ namespace UE::Mutable::Private
 		EOpType SourceType = SourceAt->GetOpType();
 		switch (SourceType)
 		{
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
 			Ptr<ASTOpImagePlainColor> NewOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(SourceAt.get());
 			NewOp->Size[0] = Size[0];
@@ -256,7 +256,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
 			// Set the size in the children and remove resize
 			Ptr<ASTOpImagePlainColor> SourceOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(SourceAt.get());
@@ -496,7 +496,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOR:
 		{
 			Ptr<ASTOpImageLayerColor> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(SourceAt);
 

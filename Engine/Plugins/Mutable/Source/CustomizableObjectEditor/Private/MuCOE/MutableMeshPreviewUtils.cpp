@@ -161,7 +161,7 @@ namespace MutableMeshPreviewUtils
 					MeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, BoneIndicesSizeBytes, BoneWeightsSizeBytes, MaxNumBonesPerVertex, FormattedVertexBuffers);
 					CurrentVertexBuffer++;
 
-					// Colour buffer
+					// Color buffer
 					if (bOriginDoesHaveVertexColorData)
 					{
 						MeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer,FormattedVertexBuffers);

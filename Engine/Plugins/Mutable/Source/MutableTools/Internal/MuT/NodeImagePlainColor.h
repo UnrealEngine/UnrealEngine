@@ -2,23 +2,27 @@
 
 #pragma once
 
-#include "MuT/Node.h"
-#include "MuT/NodeColour.h"
 #include "MuR/Ptr.h"
-#include "MuT/NodeMaterial.h"
-#include "MuR/Material.h"
+#include "MuR/RefCounted.h"
+#include "MuT/Node.h"
+#include "MuT/NodeImage.h"
+#include "MuT/NodeColor.h"
+#include "MuR/Image.h"
 
 #define UE_API MUTABLETOOLS_API
 
 namespace UE::Mutable::Private
 {
-	/** NodeColourMaterialBreak class. */
-	class NodeColourMaterialBreak : public NodeColour
+
+	/** Node that multiplies the colors of an image, channel by channel. */
+	class NodeImagePlainColor : public NodeImage
 	{
 	public:
 
-		Ptr<NodeMaterial> MaterialSource;
-		FParameterKey ParameterKey;
+		Ptr<NodeColor> Color;
+		int32 SizeX = 4;
+		int32 SizeY = 4;
+		EImageFormat Format = EImageFormat::RGBA_UByte;
 
 	public:
 
@@ -29,12 +33,14 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeColourMaterialBreak() = default;
+		~NodeImagePlainColor() = default;
 
 	private:
 
 		static UE_API FNodeType StaticType;
+
 	};
+
 }
 
 #undef UE_API

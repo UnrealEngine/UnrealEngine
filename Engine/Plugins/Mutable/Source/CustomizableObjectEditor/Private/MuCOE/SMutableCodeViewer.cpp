@@ -1567,7 +1567,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 			{
 				uint32 ChildIndex = 0;
 			
-				UE::Mutable::Private::FOperation::ColourSwizzleArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ColourSwizzleArgs>(Address);
+				UE::Mutable::Private::FOperation::ColorSwizzleArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ColorSwizzleArgs>(Address);
 				for (int32 Channel = 0; Channel < 4; ++Channel)
 				{
 					FString Caption = FString::Printf(TEXT("%d is %d from "), Channel, Args.sourceChannels[Channel]);
@@ -1587,14 +1587,14 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 				break;
 			}
 
-		case UE::Mutable::Private::EOpType::IM_LAYERCOLOUR:
+		case UE::Mutable::Private::EOpType::IM_LAYERCOLOR:
 			{
 				uint32 ChildIndex = 0;
 			
-				UE::Mutable::Private::FOperation::ImageLayerColourArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageLayerColourArgs>(Address);
+				UE::Mutable::Private::FOperation::ImageLayerColorArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageLayerColorArgs>(Address);
 				AddOpFunc(Address, Args.base, TEXT("base "), ChildIndex);
 				AddOpFunc(Address, Args.mask, TEXT("mask "), ChildIndex);
-				AddOpFunc(Address, Args.colour, TEXT("colour "), ChildIndex);
+				AddOpFunc(Address, Args.color, TEXT("color "), ChildIndex);
 				break;
 			}
 
@@ -1746,7 +1746,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 			{
 				uint32 ChildIndex = 0;
 			
-				UE::Mutable::Private::FOperation::ColourSampleImageArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ColourSampleImageArgs>(Address);
+				UE::Mutable::Private::FOperation::ColorSampleImageArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ColorSampleImageArgs>(Address);
 				AddOpFunc(Address, Args.Image, TEXT("image "), ChildIndex);
 				AddOpFunc(Address, Args.X, TEXT("x "), ChildIndex);
 				AddOpFunc(Address, Args.Y, TEXT("y "), ChildIndex);
@@ -1910,11 +1910,11 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 				break;
 			}
 		
-		case UE::Mutable::Private::EOpType::IM_COLOURMAP:
+		case UE::Mutable::Private::EOpType::IM_COLORMAP:
 			{
 				uint32 ChildIndex = 0;
 
-				UE::Mutable::Private::FOperation::ImageColourMapArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageColourMapArgs>(Address);
+				UE::Mutable::Private::FOperation::ImageColorMapArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageColorMapArgs>(Address);
 				AddOpFunc(Address, Args.Base, TEXT("base "), ChildIndex);
 				AddOpFunc(Address, Args.Mask, TEXT("mask "), ChildIndex);
 				AddOpFunc(Address, Args.Map, TEXT("map "), ChildIndex);
@@ -3513,9 +3513,9 @@ void FMutableCodeTreeElement::GenerateLabelText()
 		break;
 	}
 
-	case UE::Mutable::Private::EOpType::IM_LAYERCOLOUR:
+	case UE::Mutable::Private::EOpType::IM_LAYERCOLOR:
 	{
-		UE::Mutable::Private::FOperation::ImageLayerColourArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageLayerColourArgs>(MutableOperation);
+		UE::Mutable::Private::FOperation::ImageLayerColorArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageLayerColorArgs>(MutableOperation);
 		OpName += TEXT(" rgb: ");
 		OpName += UE::Mutable::Private::TypeInfo::s_blendModeName[int32(Args.blendType)];
 		OpName += TEXT(" a: ");
@@ -3526,7 +3526,7 @@ void FMutableCodeTreeElement::GenerateLabelText()
 		break;
 	}
 
-	case UE::Mutable::Private::EOpType::IM_PLAINCOLOUR:
+	case UE::Mutable::Private::EOpType::IM_PLAINCOLOR:
 	{
 		UE::Mutable::Private::FOperation::ImagePlainColorArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImagePlainColorArgs>(MutableOperation);
 		OpName += TEXT(" format: ");

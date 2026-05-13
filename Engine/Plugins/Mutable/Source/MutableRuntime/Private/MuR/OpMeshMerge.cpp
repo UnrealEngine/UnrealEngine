@@ -1402,7 +1402,7 @@ namespace OpMeshMergeClothInternal
 					Result->VertexBuffers.Buffers[BufferIndex].ElementSize = pFirst->VertexBuffers.Buffers[BufferIndex].ElementSize;
 				}
 
-				// See if we need to add additional buffers from the second mesh (like vertex colours or additional UV Channels)
+				// See if we need to add additional buffers from the second mesh (like vertex colors or additional UV Channels)
 				// This is a bit ad-hoc: we only add buffers containing all new channels
 				for (const FMeshBuffer& SecondBuf : pSecond->GetVertexBuffers().Buffers)
 				{
@@ -2045,7 +2045,7 @@ namespace OpMeshMergeClothInternal
 			int32 BoneWeightSize = MeshScratch.bUse16BitBoneWeight ? sizeof(uint16) : sizeof(uint8);
 			MeshBufferUtils::SetupSkinBuffer(3, BoneIndexSize, BoneWeightSize, MeshScratch.NumBoneInfluences, ResultVertexBuffers);
 
-			// Colour buffer
+			// Color buffer
 			if (MeshScratch.bHasVertexColors)
 			{
 				MeshBufferUtils::SetupVertexColorBuffer(4, ResultVertexBuffers);

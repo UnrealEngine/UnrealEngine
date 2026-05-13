@@ -205,14 +205,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageResizeRel::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageResizeRel::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+		OutColor = FVector4f(0.0f,0.0f,0.0f,1.0f);
 
 		if (Source)
 		{
-			bResult = Source->IsImagePlainConstant(OutColour);
+			bResult = Source->IsImagePlainConstant(OutColor);
 		}
 
 		return bResult;
@@ -503,7 +503,7 @@ namespace UE::Mutable::Private
 				break;
 			}
 
-			case EOpType::IM_LAYERCOLOUR:
+			case EOpType::IM_LAYERCOLOR:
 			{
 				Ptr<ASTOpImageLayerColor> nop = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(at);
 
@@ -639,7 +639,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
 			Ptr<ASTOpImagePlainColor> NewOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(SourceAt);
 			NewOp->Size[0] = FMath::CeilToInt(NewOp->Size[0] * Factor[0]);

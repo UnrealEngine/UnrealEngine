@@ -101,7 +101,7 @@ namespace UE::Mutable::Private
 		// Already linked?
 		if (!LinkedAddress)
 		{
-			FOperation::ColourSwizzleArgs Args;
+			FOperation::ColorSwizzleArgs Args;
 			FMemory::Memzero(Args);
 
 			for (int32 i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)

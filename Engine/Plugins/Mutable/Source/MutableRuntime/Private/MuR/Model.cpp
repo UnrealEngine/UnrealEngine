@@ -677,7 +677,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void FModel::GetColourDefaultValue(int32 Index, FVector4f& OutValue) const
+	void FModel::GetColorDefaultValue(int32 Index, FVector4f& OutValue) const
     {
     	check(Program.Parameters.IsValidIndex(Index));
 		check(Program.Parameters[Index].Type == EParameterType::Color);
@@ -830,8 +830,8 @@ namespace UE::Mutable::Private
                         case EParameterType::Color:
                         {
                             FVector4f V;
-                            OldParameters->GetColourValue( p, V );
-                            pRes->SetColourValue( thisP, V );
+                            OldParameters->GetColorValue( p, V );
+                            pRes->SetColorValue( thisP, V );
                             break;
                         }
 

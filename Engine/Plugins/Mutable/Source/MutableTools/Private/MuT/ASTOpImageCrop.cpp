@@ -187,7 +187,7 @@ namespace UE::Mutable::Private
 		EOpType sourceType = SourceAt->GetOpType();
 		switch (sourceType)
 		{
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
 			Ptr<ASTOpImagePlainColor> NewOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(SourceAt.get());
 			NewOp->Size[0] = Size[0];
@@ -419,7 +419,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOR:
 		{
 			// We move the op down the arguments
 			Ptr<ASTOpImageLayerColor> nop = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(at);

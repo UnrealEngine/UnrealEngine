@@ -103,10 +103,10 @@ namespace UE::Mutable::Private
 		typedef enum
 		{
 			// Set if the next flag has been calculated and its value is valid.
-			IF_IS_PLAIN_COLOUR_VALID = 1 << 0,
+			IF_IS_PLAIN_COLOR_VALID = 1 << 0,
 
 			// If the previous flag is set and this one too, the image is single color.
-			IF_IS_PLAIN_COLOUR = 1 << 1,
+			IF_IS_PLAIN_COLOR = 1 << 1,
 
 			// If this is set, the image shouldn't be scaled: it's contents is resolution-dependent.
 			IF_CANNOT_BE_SCALED = 1 << 2,
@@ -205,7 +205,7 @@ namespace UE::Mutable::Private
 
 		//-----------------------------------------------------------------------------------------
 
-		//! Sample the image and return an RGB colour.
+		//! Sample the image and return an RGB color.
 		UE_API FVector4f Sample(FVector2f Coords) const;
 
 		//! Calculate the size of the image data in bytes, regardless of what is allocated in
@@ -225,8 +225,8 @@ namespace UE::Mutable::Private
 		//! for non-block-compressed images, the sizes encoded in the image data is used to compute the final size.
 		UE_API int32 GetMipsDataSize() const;
 
-		//! See if all the pixels in the image are equal and return the colour.
-		UE_API bool IsPlainColour(FVector4f& Colour) const;
+		//! See if all the pixels in the image are equal and return the color.
+		UE_API bool IsPlainColor(FVector4f& Color) const;
 
 		//! See if all the pixels in the alpha channel are the max value of the pixel format
 		//! (white).
@@ -304,7 +304,7 @@ namespace UE::Mutable::Private
 		/** Bilinear filter image resize. */
 		MUTABLERUNTIME_API void ImageResizeLinear(FImage* Dest, int32 ImageCompressionQuality, const FImage* Base);
 
-		/** Fill the image with a plain colour. */
+		/** Fill the image with a plain color. */
 		void FillColor(FImage* Image, FVector4f Color);
 
 		/** Support struct to keep preallocated data required for some mipmap operations. */

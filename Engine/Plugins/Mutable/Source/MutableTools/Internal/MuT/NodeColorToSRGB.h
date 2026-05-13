@@ -5,7 +5,7 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeColour.h"
+#include "MuT/NodeColor.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -15,11 +15,11 @@ namespace UE::Mutable::Private
 
 	/** Convert a linear color to sRGB
 	*/
-	class NodeColorToSRGB : public NodeColour
+	class NodeColorToSRGB : public NodeColor
 	{
 	public:
 
-		Ptr<NodeColour> Color;
+		Ptr<NodeColor> Color;
 
 	public:
 

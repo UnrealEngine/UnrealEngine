@@ -355,7 +355,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					GenerationContext.CurrentMaterialTableParameter = VectorName.ToString();
 					GenerationContext.CurrentMaterialParameterId = VectorId.ParameterId.ToString();
 
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> ColorNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> ColorNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
 					BaseMaterial->ColorParameters.Add({ VectorName, (int8)LayerIndex }, ColorNode);
 				}
 			}
@@ -832,7 +832,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Color)
 			{
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> ColorNode;
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> ColorNode;
 
 				if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 				{

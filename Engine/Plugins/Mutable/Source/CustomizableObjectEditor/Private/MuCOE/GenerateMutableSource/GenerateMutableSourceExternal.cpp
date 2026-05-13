@@ -116,7 +116,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSou
             	}
             	else if (InputType == UE::Mutable::FVectorAdapter::StaticStruct())
             	{
-            		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> SourceNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
+            		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> SourceNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
             		ExternalNode->Inputs.Add(SourceNode);
             	}
             	else if (InputType == UE::Mutable::FMaterialAdapter::StaticStruct())

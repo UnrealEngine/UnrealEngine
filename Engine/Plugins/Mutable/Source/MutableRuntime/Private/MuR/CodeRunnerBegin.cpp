@@ -1312,7 +1312,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					FOperation::ColourSampleImageArgs Args = Program.GetOpArgs<FOperation::ColourSampleImageArgs>(Item.At);
+					FOperation::ColorSampleImageArgs Args = Program.GetOpArgs<FOperation::ColorSampleImageArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Image, Item));
 
 					StoreNone(Item);
@@ -1323,7 +1323,7 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					FOperation::ColourSwizzleArgs Args = Program.GetOpArgs<FOperation::ColourSwizzleArgs>(Item.At);
+					FOperation::ColorSwizzleArgs Args = Program.GetOpArgs<FOperation::ColorSwizzleArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.sources[0], Item));
 					PushOp(FScheduledOpInline(Args.sources[1], Item));
 					PushOp(FScheduledOpInline(Args.sources[2], Item));
@@ -1795,14 +1795,14 @@ namespace UE::Mutable::Private
 					break;
 				}
 				
-			case EOpType::IM_LAYERCOLOUR:
+			case EOpType::IM_LAYERCOLOR:
 				{
 					check(!Item.bEvaluate);
 					
-					FOperation::ImageLayerColourArgs Args = Program.GetOpArgs<FOperation::ImageLayerColourArgs>(Item.At);
+					FOperation::ImageLayerColorArgs Args = Program.GetOpArgs<FOperation::ImageLayerColorArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.base, Item));
 					PushOp(FScheduledOpInline(Args.mask, Item));
-					//PushOp(FScheduledOpInline(Args.colour, Item));
+					//PushOp(FScheduledOpInline(Args.color, Item));
 
 					StoreNone(Item);
 					break;
@@ -2042,11 +2042,11 @@ namespace UE::Mutable::Private
 					break;
 				}
 	
-			case EOpType::IM_COLOURMAP:
+			case EOpType::IM_COLORMAP:
 				{
 					check(!Item.bEvaluate);
 					
-					FOperation::ImageColourMapArgs Args = Program.GetOpArgs<FOperation::ImageColourMapArgs>(Item.At);
+					FOperation::ImageColorMapArgs Args = Program.GetOpArgs<FOperation::ImageColorMapArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Base, Item));
 					//PushOp(FScheduledOpInline(Args.Mask, Item));
 					//PushOp(FScheduledOpInline(Args.Map, Item));
@@ -2078,7 +2078,7 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-			case EOpType::IM_PLAINCOLOUR:
+			case EOpType::IM_PLAINCOLOR:
 				{
 					check(!Item.bEvaluate);
 					

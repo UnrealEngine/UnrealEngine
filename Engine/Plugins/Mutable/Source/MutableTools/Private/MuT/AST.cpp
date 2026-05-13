@@ -886,7 +886,7 @@ bool ASTOp::IsImagePlainConstant(FVector4f&) const
 }
 
 
-bool ASTOp::IsColourConstant(FVector4f&) const
+bool ASTOp::IsColorConstant(FVector4f&) const
 {
 	// Some operations don't have this implemented and hit here.
 	// \TODO: It is an opportunity to implement it and help with CO optimization in some cases.

@@ -87,7 +87,7 @@ namespace UE::Mutable::Private
 		// Already linked?
 		if (!LinkedAddress)
 		{
-			FOperation::ImageColourMapArgs Args;
+			FOperation::ImageColorMapArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Base)
@@ -159,9 +159,9 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageColorMap::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageColorMap::IsImagePlainConstant(FVector4f& OutColor) const
 	{
-		// Because we cannot calculate the OutColour
+		// Because we cannot calculate the OutColor
 		bool bResult = false;
 		return bResult;
 	}

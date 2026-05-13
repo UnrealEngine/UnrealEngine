@@ -329,8 +329,7 @@ namespace UE::Mutable::Private
                     ResultSurf.SubMeshes.Emplace(FSurfaceSubMesh 
                             {
                                 PrevMeshRangeVertexEnd, MeshRangeVertexEnd,
-                                PrevMeshRangeIndexEnd, MeshRangeIndexEnd,
-                                SubMesh.ExternalId 
+                                PrevMeshRangeIndexEnd, MeshRangeIndexEnd 
                             });
                 }
 

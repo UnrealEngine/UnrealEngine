@@ -1632,7 +1632,7 @@ FVector4f UCustomizableObject::GetVectorParameterDefaultValue(const FString& Par
 	}
 	
 	FVector4f Value;
-	Model->GetColourDefaultValue(ParameterIndex, Value);
+	Model->GetColorDefaultValue(ParameterIndex, Value);
 
 	return Value;
 }

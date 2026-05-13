@@ -108,7 +108,7 @@ namespace UE::Mutable::Private
 
         
         //-----------------------------------------------------------------------------------------
-        // Colour operations. Colours are sometimes used as generic vectors.
+        // Color operations. Colors are sometimes used as generic vectors.
         //-----------------------------------------------------------------------------------------
         
         /** Constant value */
@@ -137,7 +137,7 @@ namespace UE::Mutable::Private
         /** Compose a vector from 4 scalars */
         CO_FROMSCALARS,
 
-        /** Apply component-wise arithmetic operations to two colours */
+        /** Apply component-wise arithmetic operations to two colors */
         CO_ARITHMETIC,
 
 		/** Apply a Linear to sRGB color transformation on a given color vector */
@@ -201,9 +201,9 @@ namespace UE::Mutable::Private
 	    Hardlight, Burn...). And optionally a mask. */
         IM_LAYER,
 
-        /** Apply a colour on top of an image using a specific effect (Blend, SoftLight,
+        /** Apply a color on top of an image using a specific effect (Blend, SoftLight,
 		Hardlight, Burn...), optionally using a mask. */
-        IM_LAYERCOLOUR,        
+        IM_LAYERCOLOR,        
 
         /** Convert between pixel formats */
         IM_PIXELFORMAT,
@@ -241,15 +241,15 @@ namespace UE::Mutable::Private
         /** Recombine the channels of several images into one. */
         IM_SWIZZLE,
 
-        /** Convert the source image colours using a "palette" image sampled with the source */
+        /** Convert the source image colors using a "palette" image sampled with the source */
         /** grey-level. */
-        IM_COLOURMAP,
+        IM_COLORMAP,
 
         /** Generate a black and white image from an image and a threshold. */
         IM_BINARISE,
 
-        /** Generate a plain colour image */
-        IM_PLAINCOLOUR,
+        /** Generate a plain color image */
+        IM_PLAINCOLOR,
 
         /** Cut a rect from an image */
         IM_CROP,
@@ -862,20 +862,20 @@ namespace UE::Mutable::Private
             ADDRESS curve;  // Constant curve (not an op)
         };
 
-        struct ColourSampleImageArgs
+        struct ColorSampleImageArgs
         {
             ADDRESS Image;
             ADDRESS X,Y;
             uint8 Filter;
         };
 
-        struct ColourSwizzleArgs
+        struct ColorSwizzleArgs
         {
             uint8 sourceChannels[ MUTABLE_OP_MAX_SWIZZLE_CHANNELS ];
             ADDRESS sources[ MUTABLE_OP_MAX_SWIZZLE_CHANNELS ];
         };
 
-		struct ColourFromScalarsArgs
+		struct ColorFromScalarsArgs
 		{
 			ADDRESS V[MUTABLE_OP_MAX_SWIZZLE_CHANNELS];
 		};
@@ -950,11 +950,11 @@ namespace UE::Mutable::Private
 			uint8 bUseMaskFromBlended;	
 		};
 
-        struct ImageLayerColourArgs
+        struct ImageLayerColorArgs
         {
             ADDRESS base;
             ADDRESS mask;
-            ADDRESS colour;
+            ADDRESS color;
 			uint8 blendType;		// One of EBlendType
 
 			/** One of EBlendType. If this is different than NONE, it will be applied to the alpha but with the channel BlendAlphaSourceChannel of the color. */
@@ -1095,7 +1095,7 @@ namespace UE::Mutable::Private
             ADDRESS sources[ MUTABLE_OP_MAX_SWIZZLE_CHANNELS ];
         };
 
-        struct ImageColourMapArgs
+        struct ImageColorMapArgs
         {
             ADDRESS Base;
             ADDRESS Mask;

@@ -205,7 +205,7 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 	}
 
 
-	// Colour buffer
+	// Color buffer
 	if (bHasVertexColors)
 	{
 		MeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, VertexBuffers);

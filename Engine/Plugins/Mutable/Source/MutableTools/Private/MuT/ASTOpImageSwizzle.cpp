@@ -711,8 +711,8 @@ namespace UE::Mutable::Private
 				}
 			}
 
-			// Swizzle down plaincolours.
-			if (!at && sourceType == EOpType::IM_PLAINCOLOUR)
+			// Swizzle down plaincolors.
+			if (!at && sourceType == EOpType::IM_PLAINCOLOR)
 			{
 				Ptr<ASTOpImagePlainColor> NewPlain = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(channelSourceAt);
 				Ptr<ASTOpColorSwizzle> NewSwizzle = new ASTOpColorSwizzle;
@@ -732,34 +732,34 @@ namespace UE::Mutable::Private
 
 		}
 
-		// TODO \warning: probably wrong because it doesn't check if the layer colour is doing a separated alpha operation.
-		// Swizzle of RGB from a source + A from a layer colour
-		// This can be optimized to apply the layer colour on-base directly to the alpha channel to skip the swizzle
+		// TODO \warning: probably wrong because it doesn't check if the layer color is doing a separated alpha operation.
+		// Swizzle of RGB from a source + A from a layer color
+		// This can be optimized to apply the layer color on-base directly to the alpha channel to skip the swizzle
 		//if ( !at 
 		//	&&
 		//	Sources[0] && Sources[0]==Sources[1] && Sources[0]==Sources[2]
 		//	&&
-		//	Sources[3] && Sources[3]->GetOpType()==EOpType::IM_LAYERCOLOUR
+		//	Sources[3] && Sources[3]->GetOpType()==EOpType::IM_LAYERCOLOR
 		//	)
 		//{
 		//	// Move the swizzle down all the paths
-		//	Ptr<ASTOpImageLayerColor> NewLayerColour = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(Sources[3].child());
+		//	Ptr<ASTOpImageLayerColor> NewLayerColor = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(Sources[3].child());
 
 		//	Ptr<ASTOpImageSwizzle> NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
-		//	NewSwizzle->Sources[3] = NewLayerColour->base.child();
+		//	NewSwizzle->Sources[3] = NewLayerColor->base.child();
 
-		//	NewLayerColour->blendTypeAlpha = NewLayerColour->blendType;
-		//	NewLayerColour->BlendAlphaSourceChannel = SourceChannels[3];
-		//	NewLayerColour->blendType = EBlendType::BT_NONE;
-		//	NewLayerColour->base = NewSwizzle;
+		//	NewLayerColor->blendTypeAlpha = NewLayerColor->blendType;
+		//	NewLayerColor->BlendAlphaSourceChannel = SourceChannels[3];
+		//	NewLayerColor->blendType = EBlendType::BT_NONE;
+		//	NewLayerColor->base = NewSwizzle;
 
-		//	at = NewLayerColour;
+		//	at = NewLayerColor;
 
 		//}
 
 		// Swizzle of RGB from a source + A from a layer
 		// This can be optimized to apply the layer on-base directly to the alpha channel to skip the swizzle
-		// \TODO: wrong: the new layer colour will always use the alpha from the colour, instead of the channel that the swizzle is selecting.
+		// \TODO: wrong: the new layer color will always use the alpha from the color, instead of the channel that the swizzle is selecting.
 		// \TODO: wrong: it ignores the possibility of separate alpha operation
 		//if (!at
 		//	&&
@@ -781,8 +781,8 @@ namespace UE::Mutable::Private
 		//	at = NewLayer;
 		//}
 
-		// Swizzle of RGB from a layer colour + A from a different source
-		// This can be optimized to apply the layer colour on-base directly to the rgb channel to skip the swizzle
+		// Swizzle of RGB from a layer color + A from a different source
+		// This can be optimized to apply the layer color on-base directly to the rgb channel to skip the swizzle
 		if (!at
 			&&
 			Sources[0] 
@@ -791,23 +791,23 @@ namespace UE::Mutable::Private
 			&& 
 			(!Sources[2] || Sources[0] == Sources[2])
 			&&
-			Sources[0]->GetOpType() == EOpType::IM_LAYERCOLOUR
+			Sources[0]->GetOpType() == EOpType::IM_LAYERCOLOR
 			&& 
 			!(Sources[3]==Sources[0]) )
 		{
 			// Move the swizzle down all the rgb path
-			Ptr<ASTOpImageLayerColor> NewLayerColour = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(Sources[0].child());
-			check(NewLayerColour);
+			Ptr<ASTOpImageLayerColor> NewLayerColor = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(Sources[0].child());
+			check(NewLayerColor);
 
 			Ptr<ASTOpImageSwizzle> NewSwizzle = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
-			NewSwizzle->Sources[0] = NewLayerColour->base.child();
-			NewSwizzle->Sources[1] = Sources[1] ? NewLayerColour->base.child() : nullptr;
-			NewSwizzle->Sources[2] = Sources[2] ? NewLayerColour->base.child() : nullptr;
+			NewSwizzle->Sources[0] = NewLayerColor->base.child();
+			NewSwizzle->Sources[1] = Sources[1] ? NewLayerColor->base.child() : nullptr;
+			NewSwizzle->Sources[2] = Sources[2] ? NewLayerColor->base.child() : nullptr;
 
-			NewLayerColour->blendTypeAlpha = EBlendType::BT_NONE;
-			NewLayerColour->base = NewSwizzle;
+			NewLayerColor->blendTypeAlpha = EBlendType::BT_NONE;
+			NewLayerColor->base = NewSwizzle;
 
-			at = NewLayerColour;
+			at = NewLayerColor;
 		}
 
 		// Swizzle getting an A from a saturate
@@ -1078,7 +1078,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageSwizzle::IsImagePlainConstant(FVector4f& colour) const
+	bool ASTOpImageSwizzle::IsImagePlainConstant(FVector4f& color) const
 	{
 		// TODO: Maybe something could be done here.
 		return false;
@@ -1282,12 +1282,12 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOR:
 		{
 			Ptr<ASTOpImageLayerColor> nop = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(at);
 			nop->base = Visit(nop->base.child(), CurrentSwizzleOp);
 
-			// We need to swizzle the colour too
+			// We need to swizzle the color too
 			Ptr<ASTOpColorSwizzle> NewColorOp = new ASTOpColorSwizzle;
 			for (int i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)
 			{

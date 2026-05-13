@@ -69,7 +69,7 @@ namespace UE::Mutable::Private
 		"Tangent",
 		"Binormal",
 		"Tex Coords",
-		"Colour",
+		"Color",
 		"Bone Weights",
 		"Bone Indices",
 

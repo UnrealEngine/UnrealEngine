@@ -136,7 +136,7 @@ namespace  UE::Mutable::Private
         void RunCode_Int(const FScheduledOp&);
         void RunCode_Scalar(const FScheduledOp&);
         void RunCode_String(const FScheduledOp&);
-        void RunCode_Colour(const FScheduledOp&);
+        void RunCode_Color(const FScheduledOp&);
         void RunCode_Projector(const FScheduledOp&);
         void RunCode_Matrix(const FScheduledOp&);
     	void RunCode_Material(const FScheduledOp&);

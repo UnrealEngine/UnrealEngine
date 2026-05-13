@@ -141,19 +141,19 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageLuminance::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageLuminance::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+		OutColor = FVector4f(0.0f,0.0f,0.0f,1.0f);
 
 		if (Base)
 		{
-			bResult = Base->IsImagePlainConstant(OutColour);
+			bResult = Base->IsImagePlainConstant(OutColor);
 			if (bResult)
 			{
-				float Luminance = OutColour[0] * 77.0f + OutColour[1] * 150.0f + OutColour[2] * 29.0f;
+				float Luminance = OutColor[0] * 77.0f + OutColor[1] * 150.0f + OutColor[2] * 29.0f;
 				Luminance /= 255.0f;
-				OutColour = FVector4f(Luminance, Luminance, Luminance, OutColour[3]);
+				OutColor = FVector4f(Luminance, Luminance, Luminance, OutColor[3]);
 			}
 		}
 

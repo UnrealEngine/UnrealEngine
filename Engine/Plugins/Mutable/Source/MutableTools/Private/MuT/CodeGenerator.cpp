@@ -47,8 +47,8 @@
 #include "MuT/CodeGenerator_SecondPass.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
-#include "MuT/NodeColour.h"
-#include "MuT/NodeColourConstant.h"
+#include "MuT/NodeColor.h"
+#include "MuT/NodeColorConstant.h"
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeComponentVariation.h"
@@ -188,9 +188,9 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		else if (InNode->GetType()->IsA(NodeColour::GetStaticType()))
+		else if (InNode->GetType()->IsA(NodeColor::GetStaticType()))
 		{
-			const NodeColour* ColorNode = static_cast<const NodeColour*>(InNode.get());
+			const NodeColor* ColorNode = static_cast<const NodeColor*>(InNode.get());
 			FColorGenerationResult Result;
 			GenerateColor(Result, Options, ColorNode);
 			OutResult.Op = Result.op;

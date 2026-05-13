@@ -5,27 +5,25 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeColour.h"
-#include "MuT/NodeRange.h"
-#include "Math/Vector4.h"
-#include "Math/MathFwd.h"
+#include "MuT/NodeColor.h"
+#include "MuT/NodeScalar.h"
 
 #define UE_API MUTABLETOOLS_API
+
 
 namespace UE::Mutable::Private
 {
 
-	/** Node that defines a colour model parameter.
+	/** Obtain a color by sampling an image at specific homogeneous coordinates.
 	*/
-	class NodeColourParameter : public NodeColour
+	class NodeColorFromScalars : public NodeColor
 	{
 	public:
 
-		FVector4f DefaultValue;
-		FString Name;
-		FString Uid;
-
-		TArray<Ptr<NodeRange>> Ranges;
+		Ptr<NodeScalar> X;
+		Ptr<NodeScalar> Y;
+		Ptr<NodeScalar> Z;
+		Ptr<NodeScalar> W;
 
 	public:
 
@@ -36,7 +34,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeColourParameter() = default;
+		~NodeColorFromScalars() = default;
 
 	private:
 

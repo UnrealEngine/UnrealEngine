@@ -151,14 +151,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageSaturate::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageSaturate::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+		OutColor = FVector4f(0.0f,0.0f,0.0f,1.0f);
 
 		if (Base)
 		{
-			bResult = Base->IsImagePlainConstant(OutColour);
+			bResult = Base->IsImagePlainConstant(OutColor);
 		}
 
 		return bResult;

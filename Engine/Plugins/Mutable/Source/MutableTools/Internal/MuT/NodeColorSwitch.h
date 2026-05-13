@@ -5,8 +5,8 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeColour.h"
-#include "MuT/Table.h"
+#include "MuT/NodeColor.h"
+#include "MuT/NodeScalar.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -14,28 +14,25 @@
 namespace UE::Mutable::Private
 {
 
-	/** This node provides the meshes stored in the column of a table.
+    /** This node selects an output Color from a set of input Colors based on a parameter. 
 	*/
-	class NodeColourTable : public NodeColour
+    class NodeColorSwitch : public NodeColor
 	{
 	public:
 
-		FString ParameterName;
-		Ptr<FTable> Table;
-		FString ColumnName;
-		bool bNoneOption = false;
-		FString DefaultRowName;
+		Ptr<NodeScalar> Parameter;
+		TArray<Ptr<NodeColor>> Options;
 
 	public:
 
-		// Node interface
-		virtual const FNodeType* GetType() const override { return GetStaticType(); }
+		/** Node type hierarchy data. */
+		virtual const FNodeType* GetType() const { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeColourTable() = default;
+		~NodeColorSwitch() = default;
 
 	private:
 

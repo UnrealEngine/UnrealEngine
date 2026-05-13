@@ -4,43 +4,34 @@
 
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
-#include "MuT/NodeColour.h"
+#include "MuT/Node.h"
+#include "MuT/NodeColor.h"
+#include "Math/Vector4.h"
+#include "Math/MathFwd.h"
 
 #define UE_API MUTABLETOOLS_API
-
 
 namespace UE::Mutable::Private
 {
 
-    /** Perform a per - component arithmetic operation between two colours. 
+	/** This node outputs a predefined color value.
 	*/
-	class NodeColourArithmeticOperation : public NodeColour
+	class NodeColorConstant : public NodeColor
 	{
 	public:
 
-		/** Possible arithmetic operations. */
-		enum class EOperation
-		{
-			Add,
-			Subtract,
-			Multiply,
-			Divide
-		};
-
-		EOperation Operation;
-		Ptr<NodeColour> A;
-		Ptr<NodeColour> B;
+		FVector4f Value;
 
 	public:
 
-		/** Node type hierarchy data. */
+		// Node interface
 		virtual const FNodeType* GetType() const { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeColourArithmeticOperation() = default;
+		~NodeColorConstant() = default;
 
 	private:
 
@@ -48,7 +39,7 @@ namespace UE::Mutable::Private
 
 	};
 
-	
+
 }
 
 #undef UE_API

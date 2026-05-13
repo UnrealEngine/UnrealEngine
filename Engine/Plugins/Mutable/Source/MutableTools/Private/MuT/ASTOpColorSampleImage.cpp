@@ -76,7 +76,7 @@ namespace UE::Mutable::Private
 		// Already linked?
 		if (!LinkedAddress)
 		{
-			FOperation::ColourSampleImageArgs Args;
+			FOperation::ColorSampleImageArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Image) 

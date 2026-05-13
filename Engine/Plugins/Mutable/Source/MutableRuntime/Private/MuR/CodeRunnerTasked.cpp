@@ -742,10 +742,10 @@ namespace UE::Mutable::Private
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	class FImageLayerColourTask : public CodeRunner::FIssuedTask
+	class FImageLayerColorTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageLayerColourTask(const FScheduledOp& InOp, const FOperation::ImageLayerColourArgs& InArgs)
+		FImageLayerColorTask(const FScheduledOp& InOp, const FOperation::ImageLayerColorArgs& InArgs)
 			: FIssuedTask(InOp), Args(InArgs)
 		{}
 
@@ -756,7 +756,7 @@ namespace UE::Mutable::Private
 
 	private:
 		int32 ImageCompressionQuality = 0;
-		FOperation::ImageLayerColourArgs Args;
+		FOperation::ImageLayerColorArgs Args;
 		FVector4f Color;
 		TManagedPtr<const FImage> Mask;
 		TManagedPtr<FImage> Result;
@@ -764,10 +764,10 @@ namespace UE::Mutable::Private
 	};
 
 
-	bool FImageLayerColourTask::Prepare(CodeRunner* Runner, bool& bOutFailed)
+	bool FImageLayerColorTask::Prepare(CodeRunner* Runner, bool& bOutFailed)
 	{
 		// This runs in the mutable Runner thread
-		MUTABLE_CPUPROFILER_SCOPE(FImageLayerColourTask_Prepare);
+		MUTABLE_CPUPROFILER_SCOPE(FImageLayerColorTask_Prepare);
 		bOutFailed = false;
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
@@ -775,7 +775,7 @@ namespace UE::Mutable::Private
 		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
-		Color = Runner->LoadColor({ Args.colour, Op.ExecutionIndex, 0 });
+		Color = Runner->LoadColor({ Args.color, Op.ExecutionIndex, 0 });
 		if (Args.mask)
 		{
 			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionIndex, Op.ExecutionOptions });
@@ -807,7 +807,7 @@ namespace UE::Mutable::Private
 			FImageOperator ImOp = MakeImageOperator(Runner);
 
 			if (Mask->GetFormat() != EImageFormat::L_UByte &&
-				static_cast<EBlendType>(Args.blendType) == EBlendType::BT_NORMAL_COMBINE) // TODO Optimize. BT_NORMAL_COMBINE (ImageLayerCombineColour with mask) does not support formats such as RLE. Hence why we are changing the format here.
+				static_cast<EBlendType>(Args.blendType) == EBlendType::BT_NORMAL_COMBINE) // TODO Optimize. BT_NORMAL_COMBINE (ImageLayerCombineColor with mask) does not support formats such as RLE. Hence why we are changing the format here.
 			{
 				MUTABLE_CPUPROFILER_SCOPE(EmergencyFix_Format);
 				TManagedPtr<FImage> Formatted = Runner->CreateImage(Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
@@ -849,10 +849,10 @@ namespace UE::Mutable::Private
 	}
 
 
-	void FImageLayerColourTask::DoWork()
+	void FImageLayerColorTask::DoWork()
 	{
 		// This runs in a worker thread
-		MUTABLE_CPUPROFILER_SCOPE(FImageLayerColourTask);
+		MUTABLE_CPUPROFILER_SCOPE(FImageLayerColorTask);
 		// This runs in a worker thread.
 		bool bOnlyOneMip = false;
 
@@ -897,7 +897,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool FImageLayerColourTask::Complete(CodeRunner* Runner)
+	bool FImageLayerColorTask::Complete(CodeRunner* Runner)
 	{
 		// This runs in the Runner thread
 		Mask = nullptr;
@@ -2499,12 +2499,12 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOR:
 		{
 			if (Item.Stage == 1)
 			{
-				FOperation::ImageLayerColourArgs Args = Program.GetOpArgs<FOperation::ImageLayerColourArgs>(Item.At);
-				Issued = MakeShared<FImageLayerColourTask>(Item, Args);
+				FOperation::ImageLayerColorArgs Args = Program.GetOpArgs<FOperation::ImageLayerColorArgs>(Item.At);
+				Issued = MakeShared<FImageLayerColorTask>(Item, Args);
 			}
 			break;
 		}

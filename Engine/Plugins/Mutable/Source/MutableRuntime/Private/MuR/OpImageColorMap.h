@@ -10,7 +10,7 @@
 namespace UE::Mutable::Private
 {
 
-	inline void ImageColourMap(FImage* DestImage, const FImage* SourceImage, const FImage* MaskImage, const FImage* MapImage, bool bOnlyOneMip)
+	inline void ImageColorMap(FImage* DestImage, const FImage* SourceImage, const FImage* MaskImage, const FImage* MapImage, bool bOnlyOneMip)
 	{
 		check(SourceImage->GetSizeX() == MaskImage->GetSizeX());
 		check(SourceImage->GetSizeY() == MaskImage->GetSizeY());

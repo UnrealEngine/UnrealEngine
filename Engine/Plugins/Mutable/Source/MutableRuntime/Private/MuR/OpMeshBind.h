@@ -407,7 +407,7 @@ namespace UE::Mutable::Private
 	
     //---------------------------------------------------------------------------------------------
     //! Find mesh clusters.
-	//! Colour {1,1,1,1} is reserved for the non rigid cluster
+	//! Color {1,1,1,1} is reserved for the non rigid cluster
     //---------------------------------------------------------------------------------------------
 	
 	inline void FindRigidClusters(const FMesh* Mesh, const FMeshBindColorChannelUsageMasks& ColorUsageMasks, TArray<TArray<int32>>& OutClusters, int32& OutNonRigidClusterIdx)
@@ -459,7 +459,7 @@ namespace UE::Mutable::Private
 			}
 
 			// Cluster id 0xFFFFFFFF is reserved for the nonrigid cluster. The choice if this value is not arbitrary,
-			// meshes without colour will get white as default.
+			// meshes without color will get white as default.
 			const int32* NonRigidClusterIdxFound = ClusterSet.Find(NonRigidId);
 
 			// If not found, add an empty cluster for the non rigid id.

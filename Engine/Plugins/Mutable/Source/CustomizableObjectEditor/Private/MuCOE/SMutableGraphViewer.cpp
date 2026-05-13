@@ -14,22 +14,22 @@
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Input/SNumericDropDown.h"
 #include "Widgets/Views/STreeView.h"
-#include "MuT/NodeColourConstant.h"
-#include "MuT/NodeColourFromScalars.h"
-#include "MuT/NodeColourParameter.h"
-#include "MuT/NodeColourSampleImage.h"
-#include "MuT/NodeColourSwitch.h"
-#include "MuT/NodeColourTable.h"
+#include "MuT/NodeColorConstant.h"
+#include "MuT/NodeColorFromScalars.h"
+#include "MuT/NodeColorParameter.h"
+#include "MuT/NodeColorSampleImage.h"
+#include "MuT/NodeColorSwitch.h"
+#include "MuT/NodeColorTable.h"
 #include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageInterpolate.h"
 #include "MuT/NodeImageInvert.h"
 #include "MuT/NodeImageLayer.h"
-#include "MuT/NodeImageLayerColour.h"
+#include "MuT/NodeImageLayerColor.h"
 #include "MuT/NodeImageMipmap.h"
 #include "MuT/NodeImageMultiLayer.h"
-#include "MuT/NodeImagePlainColour.h"
+#include "MuT/NodeImagePlainColor.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeImageResize.h"
 #include "MuT/NodeImageSwitch.h"
@@ -132,9 +132,9 @@ static const char* MutableNodeNames[] =
 	"ImageBinarise",
 	"ImageLuminance",
 	"ImageLayer",
-	"ImageLayerColour",
+	"ImageLayerColor",
 	"ImageResize",
-	"ImagePlainColour",
+	"ImagePlainColor",
 	"ImageProject",
 	"ImageMipmap",
 	"ImageSwitch",
@@ -754,12 +754,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(ImageLayerVar->Blended.get(), FString::Printf(TEXT("BLEND")));
 	}
 	
-	else if (ParentNodeType == UE::Mutable::Private::NodeImageLayerColour::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeImageLayerColor::GetStaticType())
 	{
-		UE::Mutable::Private::NodeImageLayerColour* ImageLayerColourVar = StaticCast<UE::Mutable::Private::NodeImageLayerColour*>(ParentNode);
-		AddChildFunc(ImageLayerColourVar->Base.get(), FString::Printf(TEXT("BASE")));
-		AddChildFunc(ImageLayerColourVar->Mask.get(), FString::Printf(TEXT("MASK")));
-		AddChildFunc(ImageLayerColourVar->Colour.get(), FString::Printf(TEXT("COLOR")));
+		UE::Mutable::Private::NodeImageLayerColor* ImageLayerColorVar = StaticCast<UE::Mutable::Private::NodeImageLayerColor*>(ParentNode);
+		AddChildFunc(ImageLayerColorVar->Base.get(), FString::Printf(TEXT("BASE")));
+		AddChildFunc(ImageLayerColorVar->Mask.get(), FString::Printf(TEXT("MASK")));
+		AddChildFunc(ImageLayerColorVar->Color.get(), FString::Printf(TEXT("COLOR")));
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeImageResize::GetStaticType())
@@ -786,10 +786,10 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(ImageProjectVar->AngleFadeEnd.get(), FString::Printf(TEXT("FADE END ANGLE")));
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeImagePlainColour::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeImagePlainColor::GetStaticType())
 	{
-		UE::Mutable::Private::NodeImagePlainColour* ImagePlainColourVar = StaticCast<UE::Mutable::Private::NodeImagePlainColour*>(ParentNode);
-		AddChildFunc(ImagePlainColourVar->Colour.get(), FString::Printf(TEXT("COLOR")));
+		UE::Mutable::Private::NodeImagePlainColor* ImagePlainColorVar = StaticCast<UE::Mutable::Private::NodeImagePlainColor*>(ParentNode);
+		AddChildFunc(ImagePlainColorVar->Color.get(), FString::Printf(TEXT("COLOR")));
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeLayout::GetStaticType())
@@ -812,9 +812,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(MeshFragmentVar->SourceMesh.get(), FString::Printf(TEXT("MESH")));
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeColourSampleImage::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeColorSampleImage::GetStaticType())
 	{
-		UE::Mutable::Private::NodeColourSampleImage* ColorSampleImageVar = StaticCast<UE::Mutable::Private::NodeColourSampleImage*>(ParentNode);
+		UE::Mutable::Private::NodeColorSampleImage* ColorSampleImageVar = StaticCast<UE::Mutable::Private::NodeColorSampleImage*>(ParentNode);
 		AddChildFunc(ColorSampleImageVar->Image.get(), FString::Printf(TEXT("IMAGE")));
 		AddChildFunc(ColorSampleImageVar->X.get(), FString::Printf(TEXT("X")));
 		AddChildFunc(ColorSampleImageVar->Y.get(), FString::Printf(TEXT("Y")));
@@ -844,16 +844,16 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeColourParameter::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeColorParameter::GetStaticType())
 	{
-		UE::Mutable::Private::NodeColourParameter* ColorParameterVar = StaticCast<UE::Mutable::Private::NodeColourParameter*>(ParentNode);
+		UE::Mutable::Private::NodeColorParameter* ColorParameterVar = StaticCast<UE::Mutable::Private::NodeColorParameter*>(ParentNode);
 		for (int32 RangeIndex = 0; RangeIndex < ColorParameterVar->Ranges.Num(); RangeIndex++)
 		{
 			AddChildFunc(ColorParameterVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
 		}
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeColourConstant::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeColorConstant::GetStaticType())
 	{
 		// Nothing to show
 	}
@@ -907,9 +907,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		// Nothing to show
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeColourSwitch::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeColorSwitch::GetStaticType())
 	{
-		UE::Mutable::Private::NodeColourSwitch* ColorSwitchVar = StaticCast<UE::Mutable::Private::NodeColourSwitch*>(ParentNode);
+		UE::Mutable::Private::NodeColorSwitch* ColorSwitchVar = StaticCast<UE::Mutable::Private::NodeColorSwitch*>(ParentNode);
 		AddChildFunc(ColorSwitchVar->Parameter.get(), TEXT("PARAM"));
 		for (int32 OptionIndex = 0; OptionIndex < ColorSwitchVar->Options.Num(); ++OptionIndex)
 		{
@@ -970,9 +970,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 	
-	else if (ParentNodeType == UE::Mutable::Private::NodeColourFromScalars::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeColorFromScalars::GetStaticType())
 	{
-		UE::Mutable::Private::NodeColourFromScalars* ScalarTableVar = StaticCast<UE::Mutable::Private::NodeColourFromScalars*>(ParentNode);
+		UE::Mutable::Private::NodeColorFromScalars* ScalarTableVar = StaticCast<UE::Mutable::Private::NodeColorFromScalars*>(ParentNode);
 		AddChildFunc(ScalarTableVar->X.get(), TEXT("X"));
 		AddChildFunc(ScalarTableVar->Y.get(), TEXT("Y"));
 		AddChildFunc(ScalarTableVar->Z.get(), TEXT("Z"));
@@ -988,7 +988,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 			AddChildFunc(ImageData.Value.ImageNode.get(), FString::Printf(TEXT("IMAGE [%s]"), *ImageData.Key.ParameterName.ToString()));
 		}
 
-		for (const TPair<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour>>& ColorData : MaterialModify->ColorParameters)
+		for (const TPair<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor>>& ColorData : MaterialModify->ColorParameters)
 		{
 			AddChildFunc(ColorData.Value.get(), FString::Printf(TEXT("VECTOR [%s]"), *ColorData.Key.ParameterName.ToString()));
 		}
@@ -1020,7 +1020,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(NodeMeshTransformInMesh->MatrixNode.get(), TEXT("TRANSFORM"));
 	}
 	
-	else if (ParentNodeType == UE::Mutable::Private::NodeColourTable::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeColorTable::GetStaticType())
 	{
 		// Nothing to show
 	}

@@ -25,7 +25,7 @@ namespace UE::Mutable::Private
 		ASTChild blend;
 		ASTChild mask;
 
-		/** Blend type used for the colour channels. */
+		/** Blend type used for the color channels. */
 		EBlendType blendType = EBlendType::BT_NONE;
 
 		/** Blend type used for the alpha channel if any. */

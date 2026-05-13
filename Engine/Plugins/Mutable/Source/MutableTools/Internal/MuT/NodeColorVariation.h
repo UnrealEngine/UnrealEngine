@@ -2,45 +2,50 @@
 
 #pragma once
 
-#include "MuR/Image.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeImage.h"
-#include "MuT/NodeColour.h"
+#include "MuT/NodeColor.h"
 
 #define UE_API MUTABLETOOLS_API
+
 
 namespace UE::Mutable::Private
 {
 
-	/** This node applies a layer blending effect on a base image using a mask and a colour. */
-	class NodeImageLayerColour : public NodeImage
-	{
+	/** Select different color subgraphs based on active tags. */
+    class NodeColorVariation : public NodeColor
+    {
 	public:
 
-		Ptr<NodeImage> Base;
-		Ptr<NodeImage> Mask;
-		Ptr<NodeColour> Colour;
-		EBlendType Type;
+		Ptr<NodeColor> DefaultColor;
 
-	public:
+		struct FVariation
+		{
+			Ptr<NodeColor> Color;
+			FString Tag;
+		};
+
+		TArray<FVariation> Variations;
+
+    public:
 
 		// Node Interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
-	protected:
+    protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageLayerColour() = default;
+        /** Forbidden. Manage with the Ptr<> template. */
+		~NodeColorVariation() = default;
 
 	private:
 
 		static UE_API FNodeType StaticType;
-
+	
 	};
 
-}
+
+} // namespace UE::Mutable::Private
 
 #undef UE_API

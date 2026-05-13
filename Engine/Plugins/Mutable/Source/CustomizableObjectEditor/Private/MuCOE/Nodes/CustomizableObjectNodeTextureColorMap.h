@@ -4,7 +4,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CustomizableObjectNodeTextureColourMap.generated.h"
+#include "CustomizableObjectNodeTextureColorMap.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
@@ -16,7 +16,7 @@ class UObject;
 
 
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeTextureColourMap : public UCustomizableObjectNode
+class UCustomizableObjectNodeTextureColorMap : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()

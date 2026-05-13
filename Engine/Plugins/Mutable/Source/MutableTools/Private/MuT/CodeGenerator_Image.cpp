@@ -54,12 +54,12 @@
 #include "MuT/ErrorLog.h"
 #include "MuT/Node.h"
 #include "MuT/NodeBool.h"
-#include "MuT/NodeColour.h"
-#include "MuT/NodeColourFromScalars.h"
-#include "MuT/NodeColourConstant.h"
+#include "MuT/NodeColor.h"
+#include "MuT/NodeColorFromScalars.h"
+#include "MuT/NodeColorConstant.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageBinarise.h"
-#include "MuT/NodeImageColourMap.h"
+#include "MuT/NodeImageColorMap.h"
 #include "MuT/NodeImageConditional.h"
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageExternal.h"
@@ -68,7 +68,7 @@
 #include "MuT/NodeImageInterpolate.h"
 #include "MuT/NodeImageInvert.h"
 #include "MuT/NodeImageLayer.h"
-#include "MuT/NodeImageLayerColour.h"
+#include "MuT/NodeImageLayerColor.h"
 #include "MuT/NodeImageLuminance.h"
 #include "MuT/NodeImageMaterialBreak.h"
 #include "MuT/NodeImageMipmap.h"
@@ -76,7 +76,7 @@
 #include "MuT/NodeImageNormalComposite.h"
 #include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeImageConvert.h"
-#include "MuT/NodeImagePlainColour.h"
+#include "MuT/NodeImagePlainColor.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeImageResize.h"
 #include "MuT/NodeImageSaturate.h"
@@ -124,13 +124,13 @@ namespace UE::Mutable::Private
 		case Node::EType::ImageSaturate: GenerateImage_Saturate(Options, Result, static_cast<const NodeImageSaturate*>(Node)); break;
 		case Node::EType::ImageTable: GenerateImage_Table(Options, Result, static_cast<const NodeImageTable*>(Node)); break;
 		case Node::EType::ImageSwizzle: GenerateImage_Swizzle(Options, Result, static_cast<const NodeImageSwizzle*>(Node)); break;
-		case Node::EType::ImageColorMap: GenerateImage_ColourMap(Options, Result, static_cast<const NodeImageColourMap*>(Node)); break;
+		case Node::EType::ImageColorMap: GenerateImage_ColorMap(Options, Result, static_cast<const NodeImageColorMap*>(Node)); break;
 		case Node::EType::ImageBinarise: GenerateImage_Binarise(Options, Result, static_cast<const NodeImageBinarise*>(Node)); break;
 		case Node::EType::ImageLuminance: GenerateImage_Luminance(Options, Result, static_cast<const NodeImageLuminance*>(Node)); break;
 		case Node::EType::ImageLayer: GenerateImage_Layer(Options, Result, static_cast<const NodeImageLayer*>(Node)); break;
-		case Node::EType::ImageLayerColour: GenerateImage_LayerColour(Options, Result, static_cast<const NodeImageLayerColour*>(Node)); break;
+		case Node::EType::ImageLayerColor: GenerateImage_LayerColor(Options, Result, static_cast<const NodeImageLayerColor*>(Node)); break;
 		case Node::EType::ImageResize: GenerateImage_Resize(Options, Result, static_cast<const NodeImageResize*>(Node)); break;
-		case Node::EType::ImagePlainColour: GenerateImage_PlainColour(Options, Result, static_cast<const NodeImagePlainColour*>(Node)); break;
+		case Node::EType::ImagePlainColor: GenerateImage_PlainColor(Options, Result, static_cast<const NodeImagePlainColor*>(Node)); break;
 		case Node::EType::ImageProject: GenerateImage_Project(Options, Result, static_cast<const NodeImageProject*>(Node)); break;
 		case Node::EType::ImageMipmap: GenerateImage_Mipmap(Options, Result, static_cast<const NodeImageMipmap*>(Node)); break;
 		case Node::EType::ImageSwitch: GenerateImage_Switch(Options, Result, static_cast<const NodeImageSwitch*>(Node)); break;
@@ -389,9 +389,9 @@ namespace UE::Mutable::Private
     }
 
 
-	void CodeGenerator::GenerateImage_LayerColour(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageLayerColour* Node)
+	void CodeGenerator::GenerateImage_LayerColor(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageLayerColor* Node)
 	{		
-		MUTABLE_CPUPROFILER_SCOPE(NodeImageLayerColour);
+		MUTABLE_CPUPROFILER_SCOPE(NodeImageLayerColor);
 
 		bool bCanMulticompose = true;
 
@@ -440,20 +440,20 @@ namespace UE::Mutable::Private
         }
         op->mask = mask;
 
-        // Colour to apply
-        Ptr<ASTOp> colour = 0;
-        if (Node->Colour )
+        // Color to apply
+        Ptr<ASTOp> color = 0;
+        if (Node->Color )
         {
 			FColorGenerationResult ColorResult;
-            GenerateColor(ColorResult, Options.GenericOptions, Node->Colour);
-			colour = ColorResult.op;
+            GenerateColor(ColorResult, Options.GenericOptions, Node->Color);
+			color = ColorResult.op;
         }
         else
         {
             // This argument is required
-            colour = GenerateMissingColourCode(TEXT("Layer colour"), Node->GetMessageContext() );
+            color = GenerateMissingColorCode(TEXT("Layer color"), Node->GetMessageContext() );
         }
-        op->color = colour;
+        op->color = color;
 
         Result.op = op;
 		Result.bCanMulticompose = bCanMulticompose;
@@ -1042,7 +1042,7 @@ namespace UE::Mutable::Private
     }
 
 
-	void CodeGenerator::GenerateImage_ColourMap(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageColourMap* Node)
+	void CodeGenerator::GenerateImage_ColorMap(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageColorMap* Node)
 	{
 		// Image not suitable for multicompose operations
 		Result.bCanMulticompose = false;
@@ -1060,7 +1060,7 @@ namespace UE::Mutable::Private
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Colourmap base image"), EImageFormat::RGB_UByte, Node->GetMessageContext(), Options);
+            base = GenerateMissingImageCode(TEXT("Colormap base image"), EImageFormat::RGB_UByte, Node->GetMessageContext(), Options);
         }
         base = GenerateImageSize( base, Options.RectSize);
         op->Base = base;
@@ -1231,20 +1231,20 @@ namespace UE::Mutable::Private
     }
 
 
-	void CodeGenerator::GenerateImage_PlainColour(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImagePlainColour* Node)
+	void CodeGenerator::GenerateImage_PlainColor(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImagePlainColor* Node)
 	{
-		// Source colour
+		// Source color
         Ptr<ASTOp> base;
-        if (Node->Colour )
+        if (Node->Color )
         {
 			FColorGenerationResult ColorResult;
-            GenerateColor( ColorResult, Options.GenericOptions, Node->Colour.get() );
+            GenerateColor( ColorResult, Options.GenericOptions, Node->Color.get() );
 			base = ColorResult.op;
         }
         else
         {
             // This argument is required
-            base = GenerateMissingColourCode(TEXT("Image plain colour base"), Node->GetMessageContext() );
+            base = GenerateMissingColorCode(TEXT("Image plain color base"), Node->GetMessageContext() );
         }
 
 		UE::Math::TIntVector2<int32> FinalImageSize = { 0, 0 };
@@ -1640,13 +1640,13 @@ namespace UE::Mutable::Private
 		ImageRasterOp->SamplingMethod = Node->SamplingMethod;
 		ImageRasterOp->MinFilterMethod = Node->MinFilterMethod;
 
-		// Fading angles are optional, and stored in a colour. If one exists, we generate both.
+		// Fading angles are optional, and stored in a color. If one exists, we generate both.
 		if (Node->AngleFadeStart || Node->AngleFadeEnd)
 		{
 			Ptr<NodeScalarConstant> pDefaultFade = new NodeScalarConstant();
 			pDefaultFade->Value = 180.0f;
 
-			Ptr<NodeColourFromScalars> pPropsNode = new NodeColourFromScalars();
+			Ptr<NodeColorFromScalars> pPropsNode = new NodeColorFromScalars();
 
 			if (Node->AngleFadeStart)
 			{
@@ -2133,11 +2133,11 @@ namespace UE::Mutable::Private
 
     Ptr<ASTOp> CodeGenerator::GeneratePlainImageCode( const FVector4f& InColor, const FImageGenerationOptions& Options )
     {
-		Ptr<NodeColourConstant> ConstantColor = new NodeColourConstant();
+		Ptr<NodeColorConstant> ConstantColor = new NodeColorConstant();
 		ConstantColor->Value = InColor;
 
-        Ptr<NodeImagePlainColour> PlainNode = new NodeImagePlainColour();
-		PlainNode->Colour = ConstantColor;
+        Ptr<NodeImagePlainColor> PlainNode = new NodeImagePlainColor();
+		PlainNode->Color = ConstantColor;
 
 		FImageGenerationResult TempResult;
 		GenerateImage(Options, TempResult, PlainNode);
