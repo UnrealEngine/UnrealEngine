@@ -40,7 +40,9 @@ public class RedisCloudEventSource : ICloudEventSource
 
 		string channelName = messageAttribute.ChannelName;
 
-		_redisConnection.GetSubscriber().Subscribe(new RedisChannel(channelName, RedisChannel.PatternMode.Literal), (_, value) =>
+		_logger.LogInformation("Registering event callback for channel {ChannelName}", channelName);
+		
+		_redisConnection.GetSubscriber().Subscribe(RedisChannel.Literal(channelName), (_, value) =>
 		{
 			using TelemetrySpan scope = _tracer.StartRootSpan("event.callback").SetAttribute("operation.name", "event.callback").SetAttribute("resource.name", channelName);
 
