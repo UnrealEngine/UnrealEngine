@@ -108,7 +108,6 @@ bool FPCGClipPathsElement::ExecuteInternal(FPCGContext* Context) const
 
 	for (const FPCGTaggedData& Input : InputPaths)
 	{
-		// @todo_pcg: we probably want to accept closed splines as paths...
 		if (!PCGPolygon2DProcessingHelpers::GetPath(Input.Data, PolyTransform, Settings->SplineMaxDiscretizationError, Positions2D))
 		{
 			// Unsuppported type
@@ -129,7 +128,7 @@ bool FPCGClipPathsElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 		
-		TArray<UPCGSpatialData*> PathData;
+		TArray<const UPCGSpatialData*> PathData;
 		PathData.Reserve(Result.Num());
 
 		for (const TArray<FVector2D>& ResultPath : Result)
@@ -139,10 +138,35 @@ bool FPCGClipPathsElement::ExecuteInternal(FPCGContext* Context) const
 				continue;
 			}
 
-			if (const UPCGSplineData* InputSpline = Cast<UPCGSplineData>(Input.Data))
+			const bool bTestForEquality = Result.Num() == 1 && ResultPath[0].Equals(Positions2D[0]) && ResultPath.Last().Equals(Positions2D.Last());
+			auto TestPointEquality = [&ResultPath, &Positions2D]()
+			{
+				for (int PointIndex = 1; PointIndex < ResultPath.Num() - 1; ++PointIndex)
+				{
+					if (!ResultPath[PointIndex].Equals(Positions2D[PointIndex]))
+					{
+						return false;
+					}
+				}
+
+				return true;
+			};
+
+			const bool bIsSameAsInput = bTestForEquality && TestPointEquality();
+
+			// Special case: if the result is, in fact, the full path, return the data as-is. It'll be more efficient and will not cause issue with loop splines
+			if(bIsSameAsInput)
+			{
+				PathData.Add(Cast<UPCGSpatialData>(Input.Data));
+			}
+			else if (const UPCGSplineData* InputSpline = Cast<UPCGSplineData>(Input.Data))
 			{
 				// Implementation note: while there's a small assumption that the spline is on the polygon plane,
 				// in practice as long as it is parallel to the polygons it's fine as the minimum distance will be the right one.
+				// Another detail here: while we could jiggle the start & end, considering we already know we have an actual cut happening
+				// it will not yield a loop in the end. 
+				// If we discover there are some edge cases to this, we can jiggle the path start (by doing result path 0 + epsilon result path 1) + same for end,
+				// which will be sufficient. We could also then test if the "whole loop" is covered too.
 				FVector PathStart = PolyTransform.TransformPosition(FVector(ResultPath[0], 0.0));
 				FVector PathEnd = PolyTransform.TransformPosition(FVector(ResultPath.Last(), 0.0));
 
@@ -288,7 +312,7 @@ bool FPCGClipPathsElement::ExecuteInternal(FPCGContext* Context) const
 		}
 
 		// Create output data for all new path data.
-		for (UPCGSpatialData* PathDatum : PathData)
+		for (const UPCGSpatialData* PathDatum : PathData)
 		{
 			Context->OutputData.TaggedData.Add_GetRef(Input).Data = PathDatum;
 		}
