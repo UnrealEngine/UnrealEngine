@@ -25,9 +25,17 @@ struct FLiveLinkHubMediaProfilePreset
 	UPROPERTY(Instanced)
 	TArray<TObjectPtr<UMediaSource>> MediaSources;
 
+	/** User-defined labels for media sources (parallel array to MediaSources). */
+	UPROPERTY()
+	TArray<FString> MediaSourceLabels;
+
 	/** Media outputs configured in the profile. */
 	UPROPERTY(Instanced)
 	TArray<TObjectPtr<UMediaOutput>> MediaOutputs;
+
+	/** User-defined labels for media outputs (parallel array to MediaOutputs). */
+	UPROPERTY()
+	TArray<FString> MediaOutputLabels;
 
 	/** Whether the profile overrides the engine's timecode provider. */
 	UPROPERTY()

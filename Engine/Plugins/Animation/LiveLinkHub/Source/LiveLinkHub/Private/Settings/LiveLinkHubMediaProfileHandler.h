@@ -7,9 +7,15 @@
 class UMediaProfile;
 
 /**
- * Manages a transient UMediaProfile for Live Link Hub.
- * Handles session save/load via the ExtraData system, and provides
- * the transient profile to the MediaProfile editor without saving to disk.
+ * Manages the transient UMediaProfile lifecycle for Live Link Hub.
+ *
+ * Transient profiles can be created by two paths:
+ * - Session restore (OnExtraDataSessionLoaded) creates one from saved preset data.
+ * - MediaProfileMenus creates one when the user clicks the toolbar button.
+ *
+ * This handler adopts any transient profile set as current via OnMediaProfileChanged,
+ * tracking it in a TStrongObjectPtr to prevent GC and ensuring default timecode/genlock
+ * instances are populated. Session save/load is handled via the ExtraData system.
  *
  * NOTE: This handler has an implicit ordering dependency with other ExtraData handlers.
  * During session restore, this handler creates the transient UMediaProfile and sets it as
@@ -31,19 +37,22 @@ public:
 	virtual void OnExtraDataSessionLoaded(const ULiveLinkHubSessionExtraData* InExtraData) override;
 	//~ End ILiveLinkHubSessionExtraDataHandler interface
 
-	/** Get the transient media profile managed by this handler. Creates one if it doesn't exist. */
-	UMediaProfile* GetOrCreateTransientMediaProfile();
-
-	/** Get the current transient media profile, or nullptr if not created yet. */
-	UMediaProfile* GetTransientMediaProfile() const;
-
 private:
-	/** Create a fresh transient UMediaProfile in the transient package. */
+	/** Create a fresh transient UMediaProfile in the transient package with default TC/CTS. */
 	UMediaProfile* CreateTransientMediaProfile();
 
-	/** The transient media profile managed by this handler. Kept alive via AddReferencedObjects pattern. */
+	/** Populates default timecode provider and custom time step on a profile if they are null. */
+	void EnsureDefaultTimingInstances(UMediaProfile* Profile);
+
+	/** Called when the active MediaProfile changes. Adopts externally-created transient profiles. */
+	void OnMediaProfileChanged(UMediaProfile* PreviousProfile, UMediaProfile* NewProfile);
+
+	/** The transient media profile managed by this handler. Kept alive via TStrongObjectPtr. */
 	TStrongObjectPtr<UMediaProfile> TransientMediaProfile;
 
 	/** Tracks whether the editor was open when the profile was cleared, so we can reopen on restore. */
 	bool bEditorWasOpenBeforeClear = false;
+
+	/** Handle for the OnMediaProfileChanged delegate. */
+	FDelegateHandle MediaProfileChangedHandle;
 };

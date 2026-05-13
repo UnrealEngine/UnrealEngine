@@ -37,7 +37,6 @@ public class LiveLinkHub : ModuleRules
 				"MediaAssets",
 				"MediaIOCore",
 				"MediaProfile",
-				"MediaProfileEditor",
 				"Messaging",
 				"ProjectSettingsViewer",
 				"SharedSettingsWidgets",

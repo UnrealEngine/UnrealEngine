@@ -128,9 +128,6 @@ namespace UE::MediaProfile::Private
 		TSharedPtr<SComboButton> Dropdown;
 	};
 	
-	/** Storage for the transient profile creation delegate. */
-	FOnCreateTransientMediaProfile CreateTransientMediaProfileDelegate;
-
 	/** Returns true if the config specifies that MediaProfile should use transient (in-memory) profiles.
 	 *  Cached on first call since this value never changes at runtime. */
 	bool ShouldUseTransientProfile()
@@ -147,14 +144,13 @@ namespace UE::MediaProfile::Private
 
 	void CreateNewMediaProfile()
 	{
-		// When configured for transient profiles (e.g. in Live Link Hub), delegate creation to the
-		// subscriber so that a single owner manages the transient profile's lifetime.
-		if (ShouldUseTransientProfile() && CreateTransientMediaProfileDelegate.IsBound())
+		// When configured for transient profiles (e.g. in Live Link Hub), create a transient
+		// in-memory profile directly instead of prompting to save a .uasset.
+		if (ShouldUseTransientProfile())
 		{
-			if (UMediaProfile* TransientProfile = CreateTransientMediaProfileDelegate.Execute())
-			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(TransientProfile);
-			}
+			UMediaProfile* TransientProfile = NewObject<UMediaProfile>(GetTransientPackage());
+			IMediaProfileManager::Get().SetCurrentMediaProfile(TransientProfile);
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(TransientProfile);
 			return;
 		}
 
@@ -319,11 +315,6 @@ TSharedRef<SWidget> UE::MediaProfile::Menus::CreateMediaProfileToolBarButton(con
 {
 	return SNew(Private::SMediaProfileToolBarButton)
 		.ToolTipText(InToolTipText);
-}
-
-FOnCreateTransientMediaProfile& UE::MediaProfile::Menus::OnCreateTransientMediaProfile()
-{
-	return Private::CreateTransientMediaProfileDelegate;
 }
 
 #undef LOCTEXT_NAMESPACE

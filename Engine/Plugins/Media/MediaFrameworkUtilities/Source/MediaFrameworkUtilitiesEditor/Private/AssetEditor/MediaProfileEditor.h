@@ -54,6 +54,8 @@ public:
 	virtual FString GetWorldCentricTabPrefix() const override;
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 	virtual bool CanSaveAsset() const override;
+	virtual bool IsSaveAssetVisible() const override;
+	virtual bool IsFindInContentBrowserButtonVisible() const override;
 	virtual UE::Editor::Toolbars::ECreateStatusBarOptions GetStatusBarCreationOptions() const override;
 	// End of FAssetEditorToolkit
 
