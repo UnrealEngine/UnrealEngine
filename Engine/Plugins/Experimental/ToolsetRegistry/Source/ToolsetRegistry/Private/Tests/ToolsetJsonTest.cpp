@@ -12,6 +12,45 @@
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "Tests/ToolCallAsyncResultTest.h"
 
+void UToolsetContainerTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
+{
+	Super::PostEditChangeChainProperty(Event);
+
+	FRecordedChangeEvent& Rec = RecordedNotifications.Emplace_GetRef();
+	Rec.ChangeType = Event.ChangeType;
+
+	if (const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* ActiveNode =
+		Event.PropertyChain.GetActiveNode())
+	{
+		if (FProperty* Prop = ActiveNode->GetValue())
+		{
+			Rec.ActivePropertyName = Prop->GetName();
+		}
+	}
+	if (const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* MemberNode =
+		Event.PropertyChain.GetActiveMemberNode())
+	{
+		if (FProperty* Prop = MemberNode->GetValue())
+		{
+			Rec.MemberPropertyName = Prop->GetName();
+		}
+	}
+
+	// Collect element index for each property node in the chain.
+	for (const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* Node =
+		Event.PropertyChain.GetHead(); Node != nullptr; Node = Node->GetNextNode())
+	{
+		if (FProperty* Prop = Node->GetValue())
+		{
+			const int32 Idx = Event.GetArrayIndex(Prop->GetName());
+			if (Idx != INDEX_NONE)
+			{
+				Rec.ElementIndices.Add(Prop->GetName(), Idx);
+			}
+		}
+	}
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace

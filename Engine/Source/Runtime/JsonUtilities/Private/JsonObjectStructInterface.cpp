@@ -23,6 +23,11 @@ void FJsonObjectStructInterfaceRegistry::UnregisterStructConverter(const UScript
 	JsonObjectStructInterface::GStructConvertersMap.Remove(ScriptStruct);
 }
 
+bool FJsonObjectStructInterfaceRegistry::HasStructConverterRegistered(const UScriptStruct* ScriptStruct)
+{
+	return UE::Json::Private::GetStructConverterInterface(ScriptStruct) != nullptr;
+}
+
 namespace UE::Json::Private
 {
 	const IJsonObjectStructConverter* GetStructConverterInterface(const UScriptStruct* ScriptStruct)
