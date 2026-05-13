@@ -52,6 +52,9 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnSkinPropertyValueSetDelegate, const FPropertyChangedEvent& PropertyChangedEvent);
 	FOnSkinPropertyValueSetDelegate OnSkinPropertyValueSetDelegate;
 
+	/** Fires after a transaction writes settings into the tool properties. */
+	FSimpleMulticastDelegate OnSkinToolCommandChangeApplied;
+
 	/**
 	* Utility functions for copying to & from MetaHuman Character Skin Settings and Skin Tool Properties
 	*/
