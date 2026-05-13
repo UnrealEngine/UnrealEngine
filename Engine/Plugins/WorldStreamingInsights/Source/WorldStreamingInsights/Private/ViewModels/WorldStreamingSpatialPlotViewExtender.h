@@ -115,12 +115,14 @@ public:
 private:
 	uint64 FindWorldAtTime(double InTime) const;
 	bool PassesTagFilter(const TArray<uint64>& InContainerTags, const TArray<uint64>& InKnownGroups) const;
+	TMap<uint64, bool>* GetCurrentContainerVisibilityOverrides();
+	const TMap<uint64, bool>* GetCurrentContainerVisibilityOverrides() const;
 
 	const TraceServices::IAnalysisSession* AnalysisSession = nullptr;
 	const IWorldStreamingInsightsProvider* WorldStreamingInsightsProvider = nullptr;
 
 	// Override maps: present = explicit show/hide, absent = inherit from parent (containers/tags) or per-group default (NewTagDefaultPerGroup).
-	TMap<uint64, bool> ContainerVisibilityOverrides;
+	TMap<uint64, TMap<uint64, bool>> PerWorldContainerVisibilityOverrides;
 	TMap<uint64, bool> TagVisibilityOverrides;
 	TMap<uint64, bool> UntaggedVisibilityOverrides;
 	TMap<uint64, bool> NewTagDefaultPerGroup;
@@ -139,7 +141,6 @@ private:
 	EStreamingPalette Palette = EStreamingPalette::Viridis;
 
 	uint64 CachedWorldId = UINT64_MAX;
-	uint64 LastValidWorldId = UINT64_MAX;
 	double CachedCurrentTraceTime = 0.0;
 
 	bool bFixedScale = false;
