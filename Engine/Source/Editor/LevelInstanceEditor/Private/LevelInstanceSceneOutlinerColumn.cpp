@@ -10,6 +10,7 @@
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "ActorTreeItem.h"
+#include "SceneOutlinerHelpers.h"
 
 #define LOCTEXT_NAMESPACE "LevelInstanceColumn"
 
@@ -21,39 +22,38 @@ namespace LevelInstanceColumnPrivate
 	const FText ToolTipIsOverridenAndContainsOverrides = LOCTEXT("IsOverridenAndContainsOverridesTooltip", "This level instance is overridden, and so is at least one of its children.");
 	const FText ToolTipContainsOverrides = LOCTEXT("ContainsOverridesTooltip", "At least one child of this level instance is overridden.");
 
-	void GetBrushesAndToolTipForItem(FSceneOutlinerTreeItemRef TreeItem, const FSlateBrush*& OutHasOVerrideBrush, const FSlateBrush*& OutContainsOverrideBrush, const FText*& OutToolTipText)
+	void GetBrushesAndToolTipForItem(const TWeakObjectPtr<AActor> Actor, const FSlateBrush*& OutHasOVerrideBrush, const FSlateBrush*& OutContainsOverrideBrush, const FText*& OutToolTipText)
 	{
 		OutToolTipText = nullptr;
 		OutHasOVerrideBrush = nullptr;
 		OutContainsOverrideBrush = nullptr;
 
-		if (const FActorTreeItem* ActorTreeITem = TreeItem->CastTo<FActorTreeItem>())
+		if (!Actor.IsValid())
 		{
-			if (const AActor* Actor = ActorTreeITem->Actor.Get())
-			{				
-				if (const ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Actor); LevelInstance && LevelInstance->GetPropertyOverrideAsset() && !LevelInstance->IsEditing())
-				{
-					const bool bIsEditable = !Actor->IsInLevelInstance() || Actor->IsInEditLevelInstance();
+			return;
+		}
 
-					OutContainsOverrideBrush = bIsEditable ? FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainerInsideEditable") : FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainerInside");
+		if (const ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Actor); LevelInstance && LevelInstance->GetPropertyOverrideAsset() && !LevelInstance->IsEditing())
+		{
+			const bool bIsEditable = !Actor->IsInLevelInstance() || Actor->IsInEditLevelInstance();
 
-					if (Actor->HasLevelInstancePropertyOverrides())
-					{
-						OutHasOVerrideBrush = Actor->HasEditableLevelLevelInstancePropertyOverrides() ? FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainerHereEditable") : FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainerHere");
-						OutToolTipText = &ToolTipIsOverridenAndContainsOverrides;
-					}
-					else
-					{
-						OutHasOVerrideBrush = bIsEditable ? FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainerEditable") : FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainer");
-						OutToolTipText = &ToolTipContainsOverrides;
-					}
-				}
-				else if (Actor->HasLevelInstancePropertyOverrides())
-				{
-					OutHasOVerrideBrush = Actor->HasEditableLevelLevelInstancePropertyOverrides() ? FAppStyle::GetBrush("LevelInstance.ColumnOverrideHereEditable") : FAppStyle::GetBrush("LevelInstance.ColumnOverrideHere");
-					OutToolTipText = &ToolTipIsOverriden;
-				}
+			OutContainsOverrideBrush = bIsEditable ? FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainerInsideEditable") : FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainerInside");
+
+			if (Actor->HasLevelInstancePropertyOverrides())
+			{
+				OutHasOVerrideBrush = Actor->HasEditableLevelLevelInstancePropertyOverrides() ? FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainerHereEditable") : FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainerHere");
+				OutToolTipText = &ToolTipIsOverridenAndContainsOverrides;
 			}
+			else
+			{
+				OutHasOVerrideBrush = bIsEditable ? FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainerEditable") : FAppStyle::GetBrush("LevelInstance.ColumnOverrideContainer");
+				OutToolTipText = &ToolTipContainsOverrides;
+			}
+		}
+		else if (Actor->HasLevelInstancePropertyOverrides())
+		{
+			OutHasOVerrideBrush = Actor->HasEditableLevelLevelInstancePropertyOverrides() ? FAppStyle::GetBrush("LevelInstance.ColumnOverrideHereEditable") : FAppStyle::GetBrush("LevelInstance.ColumnOverrideHere");
+			OutToolTipText = &ToolTipIsOverriden;
 		}
 	}
 }
@@ -81,54 +81,53 @@ SHeaderRow::FColumn::FArguments FLevelInstanceSceneOutlinerColumn::ConstructHead
 
 const TSharedRef<SWidget> FLevelInstanceSceneOutlinerColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
 {
-	if (const FActorTreeItem* ActorTreeITem = TreeItem->CastTo<FActorTreeItem>())
+	const TWeakObjectPtr<AActor> Actor = SceneOutliner::FSceneOutlinerHelpers::GetActorFromOutlinerTreeItem(*TreeItem, WeakOutliner.Pin());
+
+	if (!Actor.IsValid())
 	{
-		if (const AActor* Actor = ActorTreeITem->Actor.Get())
-		{
-			// First overlay slot is optional
-			return SNew(SOverlay)
-					+SOverlay::Slot()
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-						.ColorAndOpacity(FSlateColor::UseForeground())
-						.Image_Lambda([TreeItem]()
-						{
-							const FSlateBrush* OutHasOVerrideBrush;
-							const FSlateBrush* OutContainsOverrideBrush;
-							const FText* OutToolTipText;
-							LevelInstanceColumnPrivate::GetBrushesAndToolTipForItem(TreeItem, OutHasOVerrideBrush, OutContainsOverrideBrush, OutToolTipText);
-							return OutContainsOverrideBrush;
-						})
-					]
-					+SOverlay::Slot()
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-						.ColorAndOpacity(FSlateColor::UseForeground())
-						.Image_Lambda([TreeItem]()
-						{
-							const FSlateBrush* OutHasOVerrideBrush;
-							const FSlateBrush* OutContainsOverrideBrush;
-							const FText* OutToolTipText;
-							LevelInstanceColumnPrivate::GetBrushesAndToolTipForItem(TreeItem, OutHasOVerrideBrush, OutContainsOverrideBrush, OutToolTipText);
-							return OutHasOVerrideBrush;
-						})
-						.ToolTipText_Lambda([TreeItem]()
-						{ 
-							const FSlateBrush* OutHasOVerrideBrush;
-							const FSlateBrush* OutContainsOverrideBrush;
-							const FText* OutToolTipText;
-							LevelInstanceColumnPrivate::GetBrushesAndToolTipForItem(TreeItem, OutHasOVerrideBrush, OutContainsOverrideBrush, OutToolTipText);
-							return OutToolTipText ? *OutToolTipText : FText();
-						})
-					];
-			
-		}
+		return SNullWidget::NullWidget;
 	}
-	return SNullWidget::NullWidget;
+	
+	// First overlay slot is optional
+	return SNew(SOverlay)
+			+SOverlay::Slot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image_Lambda([Actor]()
+				{
+					const FSlateBrush* OutHasOVerrideBrush;
+					const FSlateBrush* OutContainsOverrideBrush;
+					const FText* OutToolTipText;
+					LevelInstanceColumnPrivate::GetBrushesAndToolTipForItem(Actor, OutHasOVerrideBrush, OutContainsOverrideBrush, OutToolTipText);
+					return OutContainsOverrideBrush;
+				})
+			]
+			+SOverlay::Slot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image_Lambda([Actor]()
+				{
+					const FSlateBrush* OutHasOVerrideBrush;
+					const FSlateBrush* OutContainsOverrideBrush;
+					const FText* OutToolTipText;
+					LevelInstanceColumnPrivate::GetBrushesAndToolTipForItem(Actor, OutHasOVerrideBrush, OutContainsOverrideBrush, OutToolTipText);
+					return OutHasOVerrideBrush;
+				})
+				.ToolTipText_Lambda([Actor]()
+				{
+					const FSlateBrush* OutHasOVerrideBrush;
+					const FSlateBrush* OutContainsOverrideBrush;
+					const FText* OutToolTipText;
+					LevelInstanceColumnPrivate::GetBrushesAndToolTipForItem(Actor, OutHasOVerrideBrush, OutContainsOverrideBrush, OutToolTipText);
+					return OutToolTipText ? *OutToolTipText : FText();
+				})
+			];
 }
 
 #undef LOCTEXT_NAMESPACE

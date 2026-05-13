@@ -54,7 +54,7 @@ void USceneOutlinerTedsBridgeFactory::PreRegister(UE::Editor::DataStorage::ICore
 
 void USceneOutlinerTedsBridgeFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
-	DataStorage.RegisterTable<FSceneOutlinerColumn, FTedsOutlinerColumnRefreshEventColumn, FTedsOutlinerSelectionChangeColumn, FTedsOutlinerPendingItemActionsColumn>(UE::Editor::Outliner::Helpers::GetTedsOutlinerTableName());
+	DataStorage.RegisterTable<FSceneOutlinerColumn, FTedsOutlinerColumnRefreshEventColumn, FTedsOutlinerSelectionChangeColumn, FTedsOutlinerPendingItemActionsColumn, FTedsOutlinerRowHandleDealiaserColumn>(UE::Editor::Outliner::Helpers::GetTedsOutlinerTableName());
 }
 
 void USceneOutlinerTedsBridgeFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const

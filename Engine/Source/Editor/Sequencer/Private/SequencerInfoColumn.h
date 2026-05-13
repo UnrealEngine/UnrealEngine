@@ -14,7 +14,9 @@
 #include "ISceneOutliner.h"
 #include "ISceneOutlinerColumn.h"
 
+class AActor;
 class ISceneOutliner;
+struct ISceneOutlinerTreeItem;
 class FSequencer;
 class FLevelEditorSequencerBindingData;
 
@@ -55,6 +57,7 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 		
 	FString GetTextForActor(AActor* InActor) const;
+	TWeakObjectPtr<AActor> GetActorFromItem(const ISceneOutlinerTreeItem& Item) const;
 
 private:
 
