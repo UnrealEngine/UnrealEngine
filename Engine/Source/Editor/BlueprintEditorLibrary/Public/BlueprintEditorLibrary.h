@@ -367,6 +367,32 @@ public:
 		EBlueprintVariableReplication Replication);
 
 	/**
+	 * Gets the user-defined category of a Blueprint member variable. Categories are
+	 * used to group variables in the My Blueprint panel.
+	 *
+	 * @param Blueprint		The blueprint object
+	 * @param VariableName	The variable name
+	 * @return				The category text. Empty if the variable was not found or
+	 *						has no explicit category override (defaults to the
+	 *						Blueprint's name in the UI).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API FText GetBlueprintVariableCategory(UBlueprint* Blueprint, const FName& VariableName);
+
+	/**
+	 * Sets the user-defined category on a Blueprint member variable. Categories are
+	 * used to group variables in the My Blueprint panel.
+	 * Note: Will not change the category for variables defined via native classes.
+	 *
+	 * @param Blueprint		The blueprint object
+	 * @param VariableName	The variable name
+	 * @param NewCategory	The new category text. Pass empty to reset to the default
+	 *						(the Blueprint's name).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API void SetBlueprintVariableCategory(UBlueprint* Blueprint, const FName& VariableName, const FText& NewCategory);
+
+	/**
 	 * Returns the comment text of a comment node.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
