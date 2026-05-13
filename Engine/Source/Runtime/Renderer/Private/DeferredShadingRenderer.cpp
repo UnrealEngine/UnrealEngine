@@ -3650,7 +3650,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				if (View.ShouldRenderView())
 				{
 					RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-					DepthCopy::AddViewDepthCopyPSPass(GraphBuilder, View, DepthSource, EarlyDepthTexture, /*bKeepDestStencil=*/ true);
+					DepthCopy::AddViewDepthCopyPass(GraphBuilder, View, DepthSource, EarlyDepthTexture, DepthCopy::EDepthCopyStencilMode::Keep);
 				}
 			}
 

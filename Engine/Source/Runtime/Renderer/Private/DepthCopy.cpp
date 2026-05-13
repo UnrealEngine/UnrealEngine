@@ -12,6 +12,11 @@
 namespace DepthCopy
 {
 
+static TAutoConsoleVariable<int32> CVarDepthCopyFastPath(
+	TEXT("r.DepthCopy.FastPath"), 1,
+	TEXT("Use compute pass to compute HTile along with depth copy when supported."),
+	ECVF_RenderThreadSafe);
+
 class FViewDepthCopyCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FViewDepthCopyCS)
@@ -42,7 +47,28 @@ class FViewDepthCopyCS : public FGlobalShader
 	}
 };
 
+class FCopyDepthAndBuildHTileCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FCopyDepthAndBuildHTileCS)
+	SHADER_USE_PARAMETER_STRUCT(FCopyDepthAndBuildHTileCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, PlatformConfig)
+		SHADER_PARAMETER(uint32, PixelsWide)
+		SHADER_PARAMETER(FUint32Vector4, ViewRect)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SrcDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, DstDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTextureMetadata, DstHTile)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FDataDrivenShaderPlatformInfo::GetSupportsNanite(Parameters.Platform);
+	}
+};
+
 IMPLEMENT_GLOBAL_SHADER(FViewDepthCopyCS, "/Engine/Private/CopyDepthTextureCS.usf", "CopyDepthCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FCopyDepthAndBuildHTileCS, "/Engine/Private/CopyDepthTextureCS.usf", "CopyDepthAndBuildHTileCS", SF_Compute);
 
 void AddViewDepthCopyCSPass(FRDGBuilder& GraphBuilder, FViewInfo& View, FRDGTextureRef SourceSceneDepthTexture, FRDGTextureRef DestinationDepthTexture)
 {
@@ -60,6 +86,30 @@ void AddViewDepthCopyCSPass(FRDGBuilder& GraphBuilder, FViewInfo& View, FRDGText
 		ComputeShader,
 		PassParameters,
 		FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FViewDepthCopyCS::GetGroupSize()));
+}
+
+void AddViewDepthCopyHTileCSPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SourceDepthTexture, FRDGTextureRef DestinationDepthTexture)
+{
+	const FIntRect& ViewRect = View.ViewRect;
+	const int32 kHTileSize = 8;
+	check((ViewRect.Min.X % kHTileSize) == 0 && (ViewRect.Min.Y % kHTileSize) == 0);
+	check(GRHISupportsDepthUAV && GRHISupportsExplicitHTile);
+
+	const uint32 PlatformConfig = RHIGetHTilePlatformConfig(DestinationDepthTexture->Desc);
+	const FIntPoint SceneTexturesExtent = DestinationDepthTexture->Desc.Extent;
+
+	FCopyDepthAndBuildHTileCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCopyDepthAndBuildHTileCS::FParameters>();
+	PassParameters->PlatformConfig = PlatformConfig;
+	PassParameters->PixelsWide = SceneTexturesExtent.X;
+	PassParameters->ViewRect = FUint32Vector4(ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
+	PassParameters->SrcDepth = SourceDepthTexture;
+	PassParameters->DstDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc::CreateForMetaData(DestinationDepthTexture, ERDGTextureMetaDataAccess::CompressedSurface));
+	PassParameters->DstHTile = GraphBuilder.CreateUAV(FRDGTextureUAVDesc::CreateForMetaData(DestinationDepthTexture, ERDGTextureMetaDataAccess::HTile));
+
+	TShaderMapRef<FCopyDepthAndBuildHTileCS> ComputeShader(View.ShaderMap);
+
+	const FIntVector DispatchDim = FComputeShaderUtils::GetGroupCount(ViewRect.Size(), kHTileSize);
+	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("CopyDepthAndBuildHTileCS"), ComputeShader, PassParameters, DispatchDim);
 }
 
 IMPLEMENT_GLOBAL_SHADER(FCopyDepthPS, "/Engine/Private/CopyDepthTexture.usf", "CopyDepthPS", SF_Pixel);
@@ -114,6 +164,32 @@ void AddViewDepthCopyPSPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FR
 	// The above copy technique loses HTILE data during the copy, so until AddCopyTexturePass() supports depth buffer copies on all platforms,
 	// This is the best we can do: regenerate HTile from depth texture.
 	AddResummarizeHTilePass(GraphBuilder, DestinationDepthTexture);
+}
+
+
+void AddViewDepthCopyPass(
+	FRDGBuilder& GraphBuilder, 
+	const FViewInfo& View,
+	FRDGTextureRef SourceDepthTexture, 
+	FRDGTextureRef DestinationDepthTexture,
+	EDepthCopyStencilMode StencilMode)
+{
+
+	// CS+HTILE path: fastest, no resummarize, but can't handle stencil or MSAA
+	if ((StencilMode == EDepthCopyStencilMode::Keep)
+		&& GRHISupportsDepthUAV 
+		&& GRHISupportsExplicitHTile
+		&& SourceDepthTexture->Desc.NumSamples <= 1
+		&& DestinationDepthTexture->Desc.NumSamples <= 1
+		&& CVarDepthCopyFastPath.GetValueOnRenderThread() != 0)
+	{
+		AddViewDepthCopyHTileCSPass(GraphBuilder, View, SourceDepthTexture, DestinationDepthTexture);
+	}
+	else
+	{
+		const bool bKeepDestStencil = (StencilMode == EDepthCopyStencilMode::Keep);
+		AddViewDepthCopyPSPass(GraphBuilder, View, SourceDepthTexture, DestinationDepthTexture, bKeepDestStencil);
+	}
 }
 
 };
