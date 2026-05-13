@@ -71,6 +71,10 @@ namespace UE::ChaosMover
 		// before each simulation tick to keep the cache current with any dynamic re-registration.
 		CHAOSMOVER_API void SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves);
 
+		// Returns the cached registered move logic objects. Used by the simulation to re-link
+		// FLayeredMoveInstance logic pointers when constructing instances from sim action payloads.
+		const TArray<TObjectPtr<ULayeredMoveLogic>>& GetRegisteredMoves() const { return CachedRegisteredMoves; }
+
 		CHAOSMOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 		CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
 		CHAOSMOVER_API const FMovementModifierBase* FindQueuedModifier(FMovementModifierHandle ModifierHandle) const;

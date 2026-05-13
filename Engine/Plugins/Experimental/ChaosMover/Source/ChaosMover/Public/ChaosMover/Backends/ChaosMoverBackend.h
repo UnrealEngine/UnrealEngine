@@ -126,6 +126,12 @@ protected:
 	// This is used in the non input producing case.
 	void InjectInstantMovementEffectsIntoLocalSimInput();
 
+	// Routes queued instant movement effects through the UNetworkPhysicsComponent sim action system using
+	// Proposed auth style. Called by InjectInstantMovementEffectsIntoSim when
+	// ChaosMover.Networking.NetworkInstantMovementEffectsWithSimActions is true.
+	// All roles independently enqueue the same action (having detected the condition from GetLastInputCmd() in PostSim).
+	void InjectInstantMovementEffectsAsActions();
+
 	// Transfers queued layered moves from the mover component to the simulation (via networked input or local sim input).
 	void InjectLayeredMovesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData);
 
@@ -136,6 +142,11 @@ protected:
 	// Transfers queued layered moves from the mover component to the simulation directly, bypassing the networked input.
 	// This is used in the non input producing case.
 	void InjectLayeredMovesIntoLocalSimInput();
+
+	// Routes queued layered moves through the UNetworkPhysicsComponent sim action system using Proposed auth style.
+	// Called by InjectLayeredMovesIntoSim when ChaosMover.Networking.NetworkMovesWithSimActions is true.
+	// All roles independently enqueue the same action (having detected the condition from GetLastInputCmd() in PostSim).
+	void InjectLayeredMovesAsActions();
 
 	// GT-callable: schedule a FLayeredMoveInstance move for injection into the worker thread simulation.
 	// bShouldRollBack should be false for GT-issued moves (GT is not resimulated and cannot reissue them).
@@ -149,6 +160,12 @@ protected:
 
 	// Transfers queued FLayeredMoveInstance moves to the simulation directly, bypassing networked input.
 	void InjectLayeredMoveInstancesIntoLocalSimInput();
+
+	// Routes queued FLayeredMoveInstance activations through the UNetworkPhysicsComponent sim action system using
+	// Proposed auth style. Called by InjectLayeredMoveInstancesIntoSim when
+	// ChaosMover.Networking.NetworkMovesWithSimActions is true.
+	// All roles independently enqueue the same action (having detected the condition from GetLastInputCmd() in PostSim).
+	void InjectLayeredMoveInstancesAsActions();
 
 private:
 
