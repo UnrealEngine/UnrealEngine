@@ -87,7 +87,6 @@ public:
 	ENGINE_API FRDGBuffer* GetStreamingRequestsBuffer(FRDGBuilder& GraphBuilder) const;
 	ENGINE_API FRDGBufferSRV* GetHierarchySRV(FRDGBuilder& GraphBuilder) const;
 	ENGINE_API FRDGBufferSRV* GetClusterPageDataSRV(FRDGBuilder& GraphBuilder) const;
-	ENGINE_API FRDGBufferSRV* GetImposterDataSRV(FRDGBuilder& GraphBuilder) const;
 
 	ENGINE_API uint32 GetStreamingRequestsBufferVersion() const;
 	
@@ -275,7 +274,6 @@ private:
 	
 	FHeapBuffer				ClusterPageData;	// FPackedCluster*, GeometryData { Index, Position, TexCoord, TangentX, TangentZ }*
 	FHeapBuffer				Hierarchy;
-	FHeapBuffer				ImposterData;
 
 	TPimplPtr<class FOrderedScatterUpdater>	ClusterScatterUpdates;
 	TPimplPtr<class FOrderedScatterUpdater>	HierarchyScatterUpdates;

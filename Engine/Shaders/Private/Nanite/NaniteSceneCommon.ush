@@ -16,15 +16,6 @@ FInstanceSceneData GetInstanceSceneDataUnchecked(inout FVisibleCluster VisibleCl
 {
 	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked( VisibleCluster.InstanceId );
 
-#if NANITE_IMPOSTERS_SUPPORTED
-	// Couldn't have been stored so signals this is an imposter
-	if( VisibleCluster.Flags == (1 << NANITE_NUM_CULLING_FLAG_BITS) )
-	{
-		const uint MaxStreamingPages = 1 << 12;
-		VisibleCluster.PageIndex = MaxStreamingPages + (InstanceData.NaniteRuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK);
-	}
-#endif
-
 	return InstanceData;
 }
 

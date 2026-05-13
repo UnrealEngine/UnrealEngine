@@ -24,6 +24,7 @@ static const int32 ThicknessOffset = 3;
 struct FNDIHairStrandsData;
 struct FNDIHairStrandsInfo;
 
+bool UsesNanite(const UGroomComponent* In);
 FHairGroupInstance* GetHairGroupInstance(UGroomComponent* In, int32 InGroupIndex);
 
 /** Render buffers that will be used in hlsl functions */
@@ -160,6 +161,7 @@ struct FNDIHairStrandsData
 		SkeletalMeshes = 0;
 		LocalSimulation = false;
 		TimeDilation = 1.0f;
+		bUsesNanite = false;
 	}
 
 	inline void CopyDatas(const FNDIHairStrandsData* OtherDatas)
@@ -187,9 +189,15 @@ struct FNDIHairStrandsData
 			HairGroupInstance = nullptr;
 			HairGroupIndex = OtherDatas->HairGroupIndex;
 
+			bUsesNanite = false;
 			if (HairGroupInstSource != nullptr)
 			{
-				HairGroupInstance = GetHairGroupInstance(HairGroupInstSource.Get(), HairGroupIndex);
+				bUsesNanite = UsesNanite(HairGroupInstSource.Get());
+				if (!bUsesNanite)
+				{
+					HairGroupInstance = GetHairGroupInstance(HairGroupInstSource.Get(), HairGroupIndex);
+				}
+
 			}
 
 			ForceReset = OtherDatas->ForceReset;
@@ -380,6 +388,9 @@ struct FNDIHairStrandsData
 
 	/** Get the world time dilation */
 	float TimeDilation;
+
+	/** Check if instance use Nanite geometry */
+	bool bUsesNanite;
 };
 
 /** Data Interface for the strand base */

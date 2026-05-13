@@ -4,18 +4,28 @@
 
 #include "NaniteDataDecode.ush"
 #include "../Barycentrics.ush"
+#include "../MonteCarlo.ush"
 
 // NOTE: This must match Nanite::FGlobalResources::GetFixedFunctionBinMask
 #if NANITE_VOXEL_DATA
-	#define NANITE_FIXED_FUNCTION_BIN_MASK	0x1Fu
+	#define NANITE_FIXED_FUNCTION_BIN_MASK_VOXEL 0x10
 #else
-	#define NANITE_FIXED_FUNCTION_BIN_MASK	0xFu
-#endif
+	#define NANITE_FIXED_FUNCTION_BIN_MASK_VOXEL 0
+#endif 
+
+#if NANITE_CURVE_DATA
+	#define NANITE_FIXED_FUNCTION_BIN_MASK_CURVE 0x20
+#else
+	#define NANITE_FIXED_FUNCTION_BIN_MASK_CURVE 0
+#endif 
+
+#define NANITE_FIXED_FUNCTION_BIN_MASK	(0xFu | NANITE_FIXED_FUNCTION_BIN_MASK_VOXEL | NANITE_FIXED_FUNCTION_BIN_MASK_CURVE)
 
 struct FNaniteRawAttributeData
 {
 	float4 TangentXAndSign;
 	float3 TangentZ;
+	float  CurveRadius;
 	float4 Color;
 	float2 TexCoords[NANITE_MAX_UVS];
 };
@@ -63,12 +73,13 @@ FNaniteTangentBasis WaveReadLaneAt(FNaniteTangentBasis In, uint SrcIndex)
 	return Out;
 }
 
-HLSL_STATIC_ASSERT(sizeof(FNaniteRawAttributeData) == 44 + 8 * NANITE_MAX_UVS, "Unexpected size of FNaniteRawAttributeData. Update WaveReadLaneAt to reflect changes.");
+HLSL_STATIC_ASSERT(sizeof(FNaniteRawAttributeData) == 48 + 8 * NANITE_MAX_UVS, "Unexpected size of FNaniteRawAttributeData. Update WaveReadLaneAt to reflect changes.");
 FNaniteRawAttributeData WaveReadLaneAt(FNaniteRawAttributeData In, uint SrcIndex)
 {
 	FNaniteRawAttributeData Out;
 	Out.TangentXAndSign = WaveReadLaneAt(In.TangentXAndSign, SrcIndex);
 	Out.TangentZ = WaveReadLaneAt(In.TangentZ, SrcIndex);
+	Out.CurveRadius = WaveReadLaneAt(In.CurveRadius, SrcIndex);
 	Out.Color = WaveReadLaneAt(In.Color, SrcIndex);
 	UNROLL
 	for (uint i = 0; i < NANITE_MAX_UVS; ++i)
@@ -164,11 +175,17 @@ float3 UnpackNormal(uint Packed, uint Bits)
 	return normalize(N);
 }
 
-uint CalculateMaxAttributeBits(uint NumTexCoordInterpolators)
+uint CalculateMaxAttributeBits(uint NumTexCoordInterpolators, bool bCompileTimeCouldBeCurve)
 {
 	uint Size = 0u;
 	Size += 2u * NANITE_MAX_NORMAL_QUANTIZATION_BITS;
 	Size += 1u + NANITE_MAX_TANGENT_QUANTIZATION_BITS;
+	#if NANITE_CURVE_DATA
+	if (bCompileTimeCouldBeCurve)
+	{
+		Size += 1u * NANITE_MAX_CURVE_RADIUS_QUANTIZATION_BITS;
+	}
+	#endif
 	Size += 4u * NANITE_MAX_COLOR_QUANTIZATION_BITS;
 	Size += NumTexCoordInterpolators * (2u * NANITE_MAX_TEXCOORD_COMPONENT_BITS);
 	return Size;
@@ -296,23 +313,25 @@ struct FNaniteMaterialSlot
 {
 	uint TriangleShadingBin;
 	uint VoxelShadingBin;
+	uint CurveShadingBin;
 	uint RasterBin;
 	uint FallbackRasterBin;
 };
 
-FNaniteMaterialSlot UnpackMaterialSlot(uint2 Data)
+FNaniteMaterialSlot UnpackMaterialSlot(uint4 Data)
 {
 	FNaniteMaterialSlot Output;
 	Output.TriangleShadingBin	= Data.x & 0xFFFFu;
 	Output.VoxelShadingBin		= Data.x >> 16u;
 	Output.RasterBin			= Data.y & 0xFFFFu;
 	Output.FallbackRasterBin	= Data.y >> 16u;
+	Output.CurveShadingBin		= Data.z & 0xFFFFu;
 	return Output;
 }
 
 FNaniteMaterialSlot LoadMaterialSlot(uint Offset)
 {
-	uint2 Data = Scene.NaniteMaterials.MaterialData.Load2(Offset);
+	uint4 Data = Scene.NaniteMaterials.MaterialData.Load4(Offset);
 	return UnpackMaterialSlot(Data);
 }
 
@@ -328,7 +347,7 @@ float4 LoadMaterialUVDensities(uint Offset)
 uint GetMaterialSlotOffset(uint InRelativeMaterialIndex, uint InPrimitiveIndex, uint InMeshPassIndex)
 {
 	FNaniteMaterialPrimitiveData PrimitiveData = LoadNaniteMaterialPrimitiveData(InPrimitiveIndex);
-	const uint DwordsPerMaterialSlot = 2u;
+	const uint DwordsPerMaterialSlot = 4u;
 	const uint MeshPassBit = (1u << InMeshPassIndex);
 	const uint MaterialCount = PrimitiveData.MaterialMaxIndex + 1;
 	const uint MeshPassSlotsOffset = MaterialCount * countbits(PrimitiveData.MeshPassMask & (MeshPassBit - 1u));
@@ -355,7 +374,7 @@ uint GetMaterialUVDensitiesOffset(uint InRelativeMaterialIndex, uint InPrimitive
 		return 0xFFFFFFFFu;
 	}
 
-	const uint DwordsPerMaterialSlot = 2u;
+	const uint DwordsPerMaterialSlot = 4u;
 	const uint DwordsPerUVDensities = 4u;
 	const uint MaterialCount = PrimitiveData.MaterialMaxIndex + 1;
 	const uint FirstUVDensitiesOffset = MaterialCount * countbits(PrimitiveData.MeshPassMask) * DwordsPerMaterialSlot;
@@ -383,13 +402,14 @@ uint GetMaterialShadingBinFromIndex(
 	uint InRelativeMaterialIndex,
 	uint InPrimitiveIndex,
 	uint InMeshPassIndex,
-	bool bVoxel)
+	bool bVoxel,
+	bool bCurve)
 {
 	FNaniteMaterialSlot MaterialSlot = LoadMaterialSlot(InRelativeMaterialIndex, InPrimitiveIndex, InMeshPassIndex);
-	return (bVoxel && MaterialSlot.VoxelShadingBin != 0xFFFFu) ? MaterialSlot.VoxelShadingBin : MaterialSlot.TriangleShadingBin; // Fall back to rendering (incorrectly) with triangle shader if voxel shader has not been compiled
+	return (bVoxel && MaterialSlot.VoxelShadingBin != 0xFFFFu) ? MaterialSlot.VoxelShadingBin : ((bCurve && MaterialSlot.CurveShadingBin != 0xFFFFu) ? MaterialSlot.CurveShadingBin : MaterialSlot.TriangleShadingBin); // Fall back to rendering (incorrectly) with triangle shader if voxel shader has not been compiled
 }
 
-uint RemapRasterBin(uint InBinIndex, uint InRenderFlags, FNaniteMaterialFlags MaterialFlags, bool bVoxel, bool bIsDeforming)
+uint RemapRasterBin(uint InBinIndex, uint InRenderFlags, FNaniteMaterialFlags MaterialFlags, bool bVoxel, bool bCurve, bool bIsDeforming)
 {
 	if (InBinIndex == NANITE_INVALID_RASTER_BIN)
 	{
@@ -397,15 +417,16 @@ uint RemapRasterBin(uint InBinIndex, uint InRenderFlags, FNaniteMaterialFlags Ma
 	}
 
 	// Any bins within the fixed function bin mask are special cased
-	const bool bFixedFunctionBin = InBinIndex <= NANITE_FIXED_FUNCTION_BIN_MASK;
+	const bool bFixedFunctionBin = (InBinIndex & NANITE_FIXED_FUNCTION_BIN_MASK) == InBinIndex;
+
 	const bool bDisableProgrammable = (InRenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) != 0;
 	const bool bShadowPass = (InRenderFlags & NANITE_RENDER_FLAG_IS_SHADOW_PASS) != 0;
 
-	if (bVoxel || bFixedFunctionBin || bDisableProgrammable)
+	if (bVoxel || bCurve || bFixedFunctionBin || bDisableProgrammable)
 	{
 		// For non-shadow views, remap shadow casting fixed function to non-shadow casting (explicitly skipped)
-		const bool bTwoSided	= !bVoxel && MaterialFlags.bTwoSided;
-		const bool bSplineMesh	= !bVoxel && MaterialFlags.bSplineMesh;
+		const bool bTwoSided	= !bCurve && !bVoxel && MaterialFlags.bTwoSided;
+		const bool bSplineMesh	= !bCurve && !bVoxel && MaterialFlags.bSplineMesh;
 		const bool bCastShadow	= select(bShadowPass, MaterialFlags.bCastShadow, false);
 		const bool bSkinningActive = MaterialFlags.bSkinnedMesh && bIsDeforming;
 		
@@ -415,6 +436,7 @@ uint RemapRasterBin(uint InBinIndex, uint InRenderFlags, FNaniteMaterialFlags Ma
 		InBinIndex |= select(bSkinningActive,	NANITE_FIXED_FUNCTION_BIN_SKINNED,		0x0u);
 		InBinIndex |= select(bCastShadow,		NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW,	0x0u);
 		InBinIndex |= select(bVoxel,			NANITE_FIXED_FUNCTION_BIN_VOXEL,		0x0u);
+		InBinIndex |= select(bCurve,			NANITE_FIXED_FUNCTION_BIN_CURVE,		0x0u);
 	}
 
 	return InBinIndex;
@@ -485,7 +507,7 @@ uint GetMaterialShadingBin(
 	uint InTriIndex)
 {
 	const uint RelativeMaterialIndex = GetRelativeMaterialIndex(InCluster, InTriIndex);
-	return GetMaterialShadingBinFromIndex(RelativeMaterialIndex, InPrimitiveIndex, InMeshPassIndex, InCluster.bVoxel);
+	return GetMaterialShadingBinFromIndex(RelativeMaterialIndex, InPrimitiveIndex, InMeshPassIndex, InCluster.bVoxel, InCluster.bCurve);
 }
 
 template<typename TRasterBinMetaBufferType>
@@ -617,7 +639,7 @@ struct FNaniteAssemblyBoneInfluenceHeader
 FNaniteAssemblyBoneInfluenceHeader DecodeHierarchyAssemblyTransformBoneInfluenceHeader(uint TransformBufferOffset, uint NumTransforms, uint TransformIndex)
 {
 	// NOTE: When bone attachment is enabled for a given assembly asset, its contents in the hierarchy buffer look like this:
-	// | Hierarchy Nodes | Assembly Transforms | Influence Headers | Influence List |
+	// | Hierarchy Nodes | Bone Indices | Assembly Transforms | Influence Headers | Influence List |
 	const uint HeaderBufferOffset = TransformBufferOffset + NumTransforms * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
 	const uint PackedHeader = HierarchyBuffer.Load((HeaderBufferOffset + TransformIndex) * 4);
 	const uint NumInfluences = PackedHeader >> 24u;
@@ -697,7 +719,22 @@ void DecodeImplicitTangents(inout FNaniteRawAttributeData RawAttributeData[3], f
 			}
 		}
 	}
+}
 
+
+void DecodeImplicitTangents(inout FNaniteRawAttributeData RawAttributeData[2], float3 Positions[2], FCluster Cluster)
+{
+	BRANCH
+	if (!Cluster.bHasTangents)
+	{
+		const float3 T = normalize(Positions[1] - Positions[0]);
+		[unroll]
+		for (uint i = 0; i < 2; i++)
+		{
+			RawAttributeData[i].TangentXAndSign = float4(GetTangentBasis(T)[0], 1);
+			RawAttributeData[i].TangentZ = T;
+		}
+	}
 }
 
 // Decodes vertex attributes for N vertices. N must be compile-time constant and <= 3.
@@ -737,6 +774,11 @@ void GetRawAttributeData(inout FNaniteRawAttributeData RawAttributeData[N],
 			RawAttributeData[i].TangentXAndSign = asfloat(ClusterPageData.Load4(ReadOffset[i]));
 			ReadOffset[i] += 16;
 		}
+		if (Cluster.bCurve && Cluster.bHasCurveRadius)
+		{
+			RawAttributeData[i].CurveRadius = asfloat(ClusterPageData.Load(ReadOffset[i]));
+			ReadOffset[i] += 4;
+		}
 		RawAttributeData[i].Color = float4(UnpackToUint4(ClusterPageData.Load(ReadOffset[i]), 8)) * (1.0f / 255.0f);
 		ReadOffset[i] += 4;
 	}
@@ -761,7 +803,7 @@ void GetRawAttributeData(inout FNaniteRawAttributeData RawAttributeData[N],
 		}
 	}
 #else
-	const uint CompileTimeMaxAttributeBits = CalculateMaxAttributeBits(CompileTimeMaxTexCoords);
+	const uint CompileTimeMaxAttributeBits = CalculateMaxAttributeBits(CompileTimeMaxTexCoords, Cluster.CompileTimeCouldBeCurve);
 
 	// Watch out! Make sure control flow around BitStreamReader is always compile-time constant or codegen degrades significantly
 
@@ -792,6 +834,15 @@ void GetRawAttributeData(inout FNaniteRawAttributeData RawAttributeData[N],
 		{
 			RawAttributeData[i].TangentXAndSign = 0.0f;
 		}
+
+		#if NANITE_CURVE_DATA
+		if (Cluster.CompileTimeCouldBeCurve)
+		{
+			const uint CurveRadiusBits = Cluster.bCurve && Cluster.bHasCurveRadius ? Cluster.CurveRadiusBits : 0;
+			const uint CurveRadiusDelta = BitStreamReader_Read_RO(ClusterPageData, AttributeStream[i], CurveRadiusBits, NANITE_MAX_CURVE_RADIUS_QUANTIZATION_BITS);
+			RawAttributeData[i].CurveRadius = float(CurveRadiusDelta) * Cluster.CurveRadiusScale;
+		}
+		#endif
 
 		const uint4 ColorDelta = BitStreamReader_Read4_RO(ClusterPageData, AttributeStream[i], NumComponentBits, NANITE_MAX_COLOR_QUANTIZATION_BITS);
 		RawAttributeData[i].Color = float4(ColorMin + ColorDelta) * (1.0f / 255.0f);

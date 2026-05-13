@@ -2169,6 +2169,7 @@ bool FSingleLayerWaterPassMeshProcessor::Process(
 		false, // 128bit
 		false, // bIsDebug
 		GetSingleLayerWaterGBufferLayout(GetFeatureLevelShaderPlatform(FeatureLevel), FeatureLevel),
+		nullptr, // Mesh Shader
 		&WaterPassShaders.VertexShader,
 		&WaterPassShaders.PixelShader
 		))
@@ -2222,6 +2223,7 @@ void FSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneText
 			false, // 128bit
 			false, // bIsDebug
 			GBufferLayout,
+			nullptr, // Mesh Shader
 			&WaterPassShaders.VertexShader,
 			&WaterPassShaders.PixelShader
 			))

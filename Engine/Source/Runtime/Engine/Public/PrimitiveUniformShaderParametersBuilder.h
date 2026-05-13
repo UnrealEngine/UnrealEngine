@@ -47,7 +47,6 @@ public:
 		bVisibleInSceneCaptureOnly					= false;
 		bHiddenInSceneCapture						= false;
 		bForceHidden								= false;
-		bHasNaniteImposter							= false;
 		bHasInstanceDrawDistanceCull				= false;
 		bHasWPODisableDistance						= false;
 		bHasAlwaysEvaluateWPOMaterials				= false;
@@ -82,7 +81,7 @@ public:
 		Parameters.NaniteResourceID						= INDEX_NONE;
 		Parameters.NaniteHierarchyOffset				= INDEX_NONE;
 		Parameters.NaniteAssemblyTransformOffset		= INDEX_NONE;
-		Parameters.PackedNaniteFlags					= NANITE_IMPOSTER_INDEX_MASK;
+		Parameters.PackedNaniteFlags					= 0;
 		Parameters.NaniteRayTracingDataOffset			= INDEX_NONE;
 
 		// Instance data
@@ -275,21 +274,9 @@ public:
 		return *this;
 	}
 
-	inline FPrimitiveUniformShaderParametersBuilder& NaniteImposterIndex(uint32 ImposterIndex)
-	{
-		bHasNaniteImposter = ImposterIndex != INDEX_NONE;
-
-		check(!bHasNaniteImposter || ImposterIndex < NANITE_IMPOSTER_INDEX_MASK);
-		Parameters.PackedNaniteFlags = (Parameters.PackedNaniteFlags & NANITE_FILTER_FLAGS_MASK) | (ImposterIndex & NANITE_IMPOSTER_INDEX_MASK);
-
-		return *this;
-	}
-
 	inline FPrimitiveUniformShaderParametersBuilder& NaniteFilterFlags(uint32 FilterFlags)
 	{
-		check(FilterFlags < (1u << NANITE_FILTER_FLAGS_NUM_BITS));
-		Parameters.PackedNaniteFlags = (FilterFlags << NANITE_IMPOSTER_INDEX_NUM_BITS) | (Parameters.PackedNaniteFlags & NANITE_IMPOSTER_INDEX_MASK);
-
+		Parameters.PackedNaniteFlags = FilterFlags;
 		return *this;
 	}
 
@@ -420,7 +407,6 @@ public:
 		Parameters.Flags |= ((LightingChannels & 0x1) != 0) ? PRIMITIVE_SCENE_DATA_FLAG_LIGHTING_CHANNEL_0 : 0u;
 		Parameters.Flags |= ((LightingChannels & 0x2) != 0) ? PRIMITIVE_SCENE_DATA_FLAG_LIGHTING_CHANNEL_1 : 0u;
 		Parameters.Flags |= ((LightingChannels & 0x4) != 0) ? PRIMITIVE_SCENE_DATA_FLAG_LIGHTING_CHANNEL_2 : 0u;
-		Parameters.Flags |= bHasNaniteImposter ? PRIMITIVE_SCENE_DATA_FLAG_HAS_NANITE_IMPOSTER : 0u;
 		Parameters.Flags |= bHasInstanceLocalBounds ? PRIMITIVE_SCENE_DATA_FLAG_HAS_INSTANCE_LOCAL_BOUNDS : 0u;
 		Parameters.Flags |= bCastShadow ? PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS : 0u;
 		Parameters.Flags |= bCastContactShadow ? PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW : 0u;
@@ -496,7 +482,6 @@ private:
 	uint32 bVisibleInSceneCaptureOnly : 1;
 	uint32 bHiddenInSceneCapture : 1;
 	uint32 bForceHidden : 1;
-	uint32 bHasNaniteImposter : 1;
 	uint32 bHasInstanceDrawDistanceCull : 1;
 	uint32 bHasWPODisableDistance : 1;
 	uint32 bHasAlwaysEvaluateWPOMaterials : 1;

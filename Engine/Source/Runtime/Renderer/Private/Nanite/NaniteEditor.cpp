@@ -202,7 +202,7 @@ static void GetEditorSelectionVisBuffer(
 	Nanite::FSharedContext SharedContext{};
 	SharedContext.FeatureLevel = Scene.GetFeatureLevel();
 	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
-	SharedContext.Pipeline = Nanite::EPipeline::Primary;
+	SharedContext.Pipeline = Nanite::ERasterPipeline::Primary;
 
 	const Nanite::FRasterContextInitParams RasterInitParams =
 	{
@@ -231,6 +231,7 @@ static void GetEditorSelectionVisBuffer(
 		NaniteViewParams.HZBTestViewRect = EditorView.PrevViewInfo.ViewRect;
 		NaniteViewParams.GlobalClippingPlane = EditorView.GlobalClippingPlane;
 		NaniteViewParams.SceneRendererPrimaryViewId = EditorView.SceneRendererPrimaryViewId;
+		Nanite::SetViewFrameIndex(&EditorView, NaniteViewParams);
 
 		const Nanite::FPackedView NaniteView = Nanite::CreatePackedView(NaniteViewParams);
 

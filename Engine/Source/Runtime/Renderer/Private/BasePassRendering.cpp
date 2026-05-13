@@ -175,6 +175,10 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FOpaqueBasePassUniformParameters, "Opaque
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FTranslucentBasePassUniformParameters, "TranslucentBasePass", SceneTextures);
 
 // Typedef is necessary because the C preprocessor thinks the comma in the template parameter list is a comma in the macro parameter list.
+#define IMPLEMENT_BASEPASS_MESHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName) \
+	typedef TBasePassMS< LightMapPolicyType > TBasePassMS##LightMapPolicyName ; \
+	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassMS##LightMapPolicyName,TEXT("/Engine/Private/BasePassVertexShader.usf"),TEXT("Main"),SF_Mesh);
+
 #define IMPLEMENT_BASEPASS_VERTEXSHADER_TYPE(LightMapPolicyType,LightMapPolicyName) \
 	typedef TBasePassVS< LightMapPolicyType > TBasePassVS##LightMapPolicyName ; \
 	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassVS##LightMapPolicyName,TEXT("/Engine/Private/BasePassVertexShader.usf"),TEXT("Main"),SF_Vertex);
@@ -183,23 +187,26 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FTranslucentBasePassUniformParameters, "T
 	typedef TBasePassPS<LightMapPolicyType, GBufferLayout> TBasePassPS##LightMapPolicyName##LayoutName; \
 	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassPS##LightMapPolicyName##LayoutName,TEXT("/Engine/Private/BasePassPixelShader.usf"),TEXT("MainPS"),SF_Pixel);
 
-#define IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE(LightMapPolicyType,LightMapPolicyName,bVoxel,VoxelName) \
-	typedef TBasePassCS<LightMapPolicyType, bVoxel, SF_Compute> TBasePassCS##LightMapPolicyName##VoxelName; \
-	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassCS##LightMapPolicyName##VoxelName,TEXT("/Engine/Private/BasePassPixelShader.usf"),TEXT("MainCS"),SF_Compute);
+#define IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE(LightMapPolicyType,LightMapPolicyName,bVoxel,VoxelName,bCurve,CurveName) \
+	typedef TBasePassCS<LightMapPolicyType, bVoxel, bCurve, SF_Compute> TBasePassCS##LightMapPolicyName##VoxelName##CurveName; \
+	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassCS##LightMapPolicyName##VoxelName##CurveName,TEXT("/Engine/Private/BasePassPixelShader.usf"),TEXT("MainCS"),SF_Compute);
 
-#define IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,bVoxel,VoxelName) \
-	typedef TBasePassCS<LightMapPolicyType, bVoxel, SF_WorkGraphComputeNode> TBasePassWorkGraphCS##LightMapPolicyName##VoxelName; \
-	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassWorkGraphCS##LightMapPolicyName##VoxelName,TEXT("/Engine/Private/BasePassPixelShader.usf"),TEXT("MainCS"),SF_WorkGraphComputeNode);
+#define IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,bVoxel,VoxelName,bCurve,CurveName) \
+	typedef TBasePassCS<LightMapPolicyType, bVoxel, bCurve, SF_WorkGraphComputeNode> TBasePassWorkGraphCS##LightMapPolicyName##VoxelName##CurveName; \
+	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassWorkGraphCS##LightMapPolicyName##VoxelName##CurveName,TEXT("/Engine/Private/BasePassPixelShader.usf"),TEXT("MainCS"),SF_WorkGraphComputeNode);
 
 // Implement pixel and compute shader types for valid permutations, and one vertex shader that will be shared between them
 #define IMPLEMENT_BASEPASS_LIGHTMAPPED_SHADER_TYPE(LightMapPolicyType,LightMapPolicyName) \
+	IMPLEMENT_BASEPASS_MESHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName) \
 	IMPLEMENT_BASEPASS_VERTEXSHADER_TYPE(LightMapPolicyType,LightMapPolicyName) \
 	IMPLEMENT_BASEPASS_PIXELSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,GBL_Default,) \
 	IMPLEMENT_BASEPASS_PIXELSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,GBL_ForceVelocity,ForceVelocity) \
-	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE(LightMapPolicyType,LightMapPolicyName,true,Voxel) \
-	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE(LightMapPolicyType,LightMapPolicyName,false,) \
-	IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,true,Voxel) \
-	IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,false,) \
+	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE  (LightMapPolicyType,LightMapPolicyName,false,     ,true, Curve) \
+	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE  (LightMapPolicyType,LightMapPolicyName,true, Voxel,false,     ) \
+	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE  (LightMapPolicyType,LightMapPolicyName,false,     ,false,     ) \
+	IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,false,     ,true, Curve) \
+	IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,true, Voxel,false,     ) \
+	IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,false,     ,false,     )
 
 // Implement shader types per lightmap policy
 // If renaming or refactoring these, remember to update FMaterialResource::GetRepresentativeInstructionCounts and FPreviewMaterial::ShouldCache().
@@ -241,12 +248,6 @@ DECLARE_CYCLE_STAT(TEXT("DeferredShadingSceneRenderer ViewExtensionPostRenderBas
 
 DEFINE_GPU_STAT(NaniteBasePass);
 
-static bool IsStandardTranslucenyPassSeparated()
-{
-	static const auto TranslucencyStandardSeparatedCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Translucency.StandardSeparated"));
-	return TranslucencyStandardSeparatedCVar && TranslucencyStandardSeparatedCVar->GetValueOnAnyThread() != 0;
-}
-
 static bool IsPrimitiveAlphaHoldoutEnabled()
 {
 	static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Deferred.SupportPrimitiveAlphaHoldout"));
@@ -255,207 +256,20 @@ static bool IsPrimitiveAlphaHoldoutEnabled()
 
 template<uint32 StencilRef> void SetTranslucentPassDepthStencilState(FMeshPassProcessorRenderState& DrawRenderState, bool bDisableDepthTest)
 {
-	if (bDisableDepthTest)
-	{
-		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
-			false, CF_Always,
-			true , CF_Always, SO_Keep, SO_Keep, SO_Replace,
-			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-			StencilRef, StencilRef>::GetRHI());
-		DrawRenderState.SetStencilRef(StencilRef);
-	}
-	else
-	{
-		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
-			false, CF_DepthNearOrEqual,
-			true , CF_Always, SO_Keep, SO_Keep, SO_Replace,
-			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-			StencilRef, StencilRef>::GetRHI());
-		DrawRenderState.SetStencilRef(StencilRef);
-	}
+	DrawRenderState.SetDepthStencilState(GetTranslucentPassDepthStencilState<StencilRef>(bDisableDepthTest));
+	DrawRenderState.SetStencilRef(StencilRef);
 }
 
 void SetTranslucentRenderState(FMeshPassProcessorRenderState& DrawRenderState, const FMaterial& Material, const EShaderPlatform Platform, ETranslucencyPass::Type InTranslucencyPassType)
 {
-	if (Material.IsSubstrateMaterial())
-	{
-		if (Material.IsDualBlendingEnabled())
-		{
-			if (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyStandard || InTranslucencyPassType == ETranslucencyPass::TPT_AllTranslucency)
-			{
-				// If we are in the transparancy pass (before DoF) we do standard dual blending, and the alpha gets ignored
-				// Blend by putting add in target 0 and multiply by background in target 1.
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Source1Color, BO_Add, BF_One, BF_Source1Alpha>::GetRHI());
-			}
-			else if (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyAfterDOF)
-			{
-				// In the separate pass (after DoF), we want let alpha pass through, and then multiply our color modulation in the after DoF Modulation pass.
-				// Alpha is BF_Zero for source and BF_One for dest, which leaves alpha unchanged
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Source1Color, BO_Add, BF_Zero, BF_One>::GetRHI());
-			}
-			else if (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyAfterDOFModulate || InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyStandardModulate)
-			{
-				// In the separate pass (after DoF) modulate, we want to only darken the target by our multiplication term, and ignore the addition term.
-				// For regular dual blending, our function is:
-				//     FrameBuffer = MRT0 + MRT1 * FrameBuffer;
-				// So we can just remove the MRT0 component and it will modulate as expected.
-				// Alpha we will leave unchanged.
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_Zero, BF_Source1Color, BO_Add, BF_Zero, BF_One>::GetRHI());
-			}
-			else if (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyAfterMotionBlur)
-			{
-				// We don't actually currently support color modulation in the post-motion blur pass at the moment, so just do the same as post-DOF for now
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Source1Color, BO_Add, BF_Zero, BF_One>::GetRHI());
-			}
-		}
-		else
-		{
-			if (Material.GetBlendMode() == BLEND_ColoredTransmittanceOnly)
-			{
-				// Modulate with the existing scene color, preserve destination alpha.
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGB, BO_Add, BF_DestColor, BF_Zero>::GetRHI());
-			}
-			else if (Material.GetBlendMode() == BLEND_AlphaHoldout)
-			{
-				// Blend by holding out the matte shape of the source alpha
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_Zero, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI());
-			}
-			else
-			{
-				// We always use premultipled alpha for translucent rendering, that works for any surface with additive color.
-				// If a material was requesting dual source blending, the shader will use static platofm knowledge to convert colored transmittance to a grey scale transmittance.
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI());
-			}
-		}
-
-		if (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyHoldout)
-		{
-			// We render translucent primitives from far to close. For each translucent primitive, 
-			// we output the background visibility (bv) contribution in rgb channel, and the path throughput (pt) contribution in the alpha channel
-			// E.g., alpha holdout blending has:
-			// Src0 = (Opacity, 1 - Opacity)
-			// The blend state allows the accumulation of
-			// bv = Src0.rgb + (1 - Opacity) * bv
-			// pt = pt * (1 - Opacity)
-			DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
-		}
-	}
-	else if (Material.GetShadingModels().HasShadingModel(MSM_ThinTranslucent))
-	{
-		// Special case for dual blending, which is not exposed as a parameter in the material editor
-		if (Material.IsDualBlendingEnabled())
-		{
-			if (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyStandard || InTranslucencyPassType == ETranslucencyPass::TPT_AllTranslucency)
-			{
-				// If we are in the transparancy pass (before DoF) we do standard dual blending, and the alpha gets ignored
-
-				// Blend by putting add in target 0 and multiply by background in target 1.
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Source1Color, BO_Add, BF_One, BF_Source1Alpha>::GetRHI());
-			}
-			else if (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyAfterDOF)
-			{
-				// In the separate pass (after DoF), we want let alpha pass through, and then multiply our color modulation in the after DoF Modulation pass.
-				// Alpha is BF_Zero for source and BF_One for dest, which leaves alpha unchanged
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Source1Color, BO_Add, BF_Zero, BF_One>::GetRHI());
-			}
-			else if (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyAfterDOFModulate || InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyStandardModulate)
-			{
-				// In the separate pass (after DoF) modulate, we want to only darken the target by our multiplication term, and ignore the addition term.
-				// For regular dual blending, our function is:
-				//     FrameBuffer = MRT0 + MRT1 * FrameBuffer;
-				// So we can just remove the MRT0 component and it will modulate as expected.
-				// Alpha we will leave unchanged.
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_Zero, BF_Source1Color, BO_Add, BF_Zero, BF_One>::GetRHI());
-			}
-			else if (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyAfterMotionBlur)
-			{
-				// We don't actually currently support color modulation in the post-motion blur pass at the moment, so just do the same as post-DOF for now
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Source1Color, BO_Add, BF_Zero, BF_One>::GetRHI());
-			}
-		}
-		else
-		{
-			// If unsupported, we still use premultipled alpha but the shader will use the variation converting color transmittance to a grey scale transmittance.
-			DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI());
-		}
-
-		if (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyHoldout)
-		{
-			DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
-		}
-	}
-	else
-	{
-		switch (Material.GetBlendMode())
-		{
-		default:
-		case BLEND_Opaque:
-			// Opaque materials are rendered together in the base pass, where the blend state is set at a higher level
-			break;
-		case BLEND_Masked:
-			// Masked materials are rendered together in the base pass, where the blend state is set at a higher level
-			break;
-		case BLEND_Translucent:
-		case BLEND_TranslucentColoredTransmittance:	// When Substrate is disabled, this falls back to simple Translucency.
-			if (InTranslucencyPassType != ETranslucencyPass::TPT_TranslucencyHoldout)
-			{
-				// Note: alpha channel used by separate translucency, storing how much of the background should be added when doing the final composite
-				// The Alpha channel is also used by non-separate translucency when rendering to scene captures, which store the final opacity
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI());
-			}
-			else
-			{
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
-			}
-			break;
-		case BLEND_Additive:
-			// Add to the existing scene color
-			// Note: alpha channel used by separate translucency, storing how much of the background should be added when doing the final composite
-			// The Alpha channel is also used by non-separate translucency when rendering to scene captures, which store the final opacity
-			DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI());
-			break;
-		case BLEND_Modulate:
-			if (InTranslucencyPassType != ETranslucencyPass::TPT_TranslucencyHoldout)
-			{
-				// Modulate with the existing scene color, preserve destination alpha.
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGB, BO_Add, BF_DestColor, BF_Zero>::GetRHI());
-			}
-			else
-			{
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
-			}
-			break;
-		case BLEND_AlphaComposite:
-			if (InTranslucencyPassType != ETranslucencyPass::TPT_TranslucencyHoldout)
-			{
-				// Blend with existing scene color. New color is already pre-multiplied by alpha.
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI());
-			}
-			else
-			{
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
-			}
-			break;
-		case BLEND_AlphaHoldout:
-			if (InTranslucencyPassType != ETranslucencyPass::TPT_TranslucencyHoldout)
-			{
-				// Blend by holding out the matte shape of the source alpha
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_Zero, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI());
-			}
-			else
-			{
-				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
-			}
-			break;
-		};
-	}
+	DrawRenderState.SetBlendState(GetTranslucentBlendState(Material, InTranslucencyPassType));
 
 	const bool bDisableDepthTest = Material.ShouldDisableDepthTest();
 	const bool bEnableResponsiveAA = Material.ShouldEnableResponsiveAA();
 	const bool bIsPostMotionBlur = Material.IsTranslucencyAfterMotionBlurEnabled();
 
-	// When separate standard translucent are used, we must mark the distoprtion bit for the composition to happen correctly for any BeforeDoF translucent.
-	const bool bSeparatedStandardTranslucent = (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyStandard || InTranslucencyPassType == ETranslucencyPass::TPT_AllTranslucency) && IsStandardTranslucenyPassSeparated();
+	// When separate standard translucent are used, we must mark the distortion bit for the composition to happen correctly for any BeforeDoF translucent.
+	const bool bSeparatedStandardTranslucent = (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyStandard || InTranslucencyPassType == ETranslucencyPass::TPT_AllTranslucency) && IsStandardTranslucencyPassSeparated();
 
 	if (bEnableResponsiveAA && !bIsPostMotionBlur)
 	{
@@ -645,15 +459,22 @@ bool GetUniformBasePassShaders(
 	bool bUse128bitRT,
 	bool bIsDebug,
 	EGBufferLayout GBufferLayout,
+	TShaderRef<TBasePassMeshShaderPolicyParamType<FUniformLightMapPolicy>>* MeshShader,
 	TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>>* VertexShader,
 	TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>>* PixelShader,
 	bool bIsForOITPass = false
 )
 {
 	FMaterialShaderTypes ShaderTypes;
+
 	if (VertexShader)
 	{
 		ShaderTypes.AddShaderType<TBasePassVS<TUniformLightMapPolicy<Policy>>>();
+	}
+
+	if (MeshShader)
+	{
+		ShaderTypes.AddShaderType<TBasePassMS<TUniformLightMapPolicy<Policy>>>();
 	}
 
 	if (PixelShader)
@@ -678,6 +499,7 @@ bool GetUniformBasePassShaders(
 		return false;
 	}
 
+	Shaders.TryGetMeshShader(MeshShader);
 	Shaders.TryGetVertexShader(VertexShader);
 	Shaders.TryGetPixelShader(PixelShader);
 	return true;
@@ -692,6 +514,7 @@ bool GetBasePassShaders<FUniformLightMapPolicy>(
     bool bUse128bitRT,
 	bool bIsDebug,
 	EGBufferLayout GBufferLayout,
+	TShaderRef<TBasePassMeshShaderPolicyParamType<FUniformLightMapPolicy>>* MeshShader,
 	TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>>* VertexShader,
 	TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>>* PixelShader,
 	bool bIsForOITPass
@@ -700,19 +523,19 @@ bool GetBasePassShaders<FUniformLightMapPolicy>(
 	switch (LightMapPolicy.GetIndirectPolicy())
 	{
 	case LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING:
-		return GetUniformBasePassShaders<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
 	case LMP_CACHED_VOLUME_INDIRECT_LIGHTING:
-		return GetUniformBasePassShaders<LMP_CACHED_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_CACHED_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
 	case LMP_CACHED_POINT_INDIRECT_LIGHTING:
-		return GetUniformBasePassShaders<LMP_CACHED_POINT_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_CACHED_POINT_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
 	case LMP_LQ_LIGHTMAP:
-		return GetUniformBasePassShaders<LMP_LQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_LQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
 	case LMP_HQ_LIGHTMAP:
-		return GetUniformBasePassShaders<LMP_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
 	case LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP:
-		return GetUniformBasePassShaders<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
 	case LMP_NO_LIGHTMAP:
-		return GetUniformBasePassShaders<LMP_NO_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, VertexShader, PixelShader, bIsForOITPass);
+		return GetUniformBasePassShaders<LMP_NO_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bUse128bitRT, bIsDebug, GBufferLayout, MeshShader, VertexShader, PixelShader, bIsForOITPass);
 	default:
 		check(false);
 		return false;
@@ -720,12 +543,12 @@ bool GetBasePassShaders<FUniformLightMapPolicy>(
 }
 
 template <ELightMapPolicyType Policy>
-void AddUniformBasePassComputeShader(bool bVoxel, bool bIsDebug, EShaderFrequency ShaderFrequency, FMaterialShaderTypes& OutShaderTypes)
+void AddUniformBasePassComputeShader(bool bVoxel, bool bCurve, bool bIsDebug, EShaderFrequency ShaderFrequency, FMaterialShaderTypes& OutShaderTypes)
 {
 	int32 PermutationId = 0;
 	if (bIsDebug)
 	{
-		using FMyShader = TBasePassCS<TUniformLightMapPolicy<Policy>, true, SF_Compute>;
+		using FMyShader = TBasePassCS<TUniformLightMapPolicy<Policy>, true, true, SF_Compute>;
 		typename FMyShader::FPermutationDomain PermutationVector;
 		PermutationVector.template Set<typename FMyShader::FVisualizeDim>(bIsDebug);
 		PermutationId = PermutationVector.ToDimensionValueId();
@@ -733,24 +556,32 @@ void AddUniformBasePassComputeShader(bool bVoxel, bool bIsDebug, EShaderFrequenc
 
 	if (ShaderFrequency == SF_Compute)
 	{
-		if (bVoxel)
+		if (bCurve)
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, true, SF_Compute>>(PermutationId);
+			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, true, SF_Compute>>(PermutationId);
+		}
+		else if (bVoxel)
+		{
+			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, true, false, SF_Compute>>(PermutationId);
 		}
 		else
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, SF_Compute>>(PermutationId);
+			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, false, SF_Compute>>(PermutationId);
 		}
 	}
 	else if (ShaderFrequency == SF_WorkGraphComputeNode)
 	{
-		if (bVoxel)
+		if (bCurve)
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, true, SF_WorkGraphComputeNode>>(PermutationId);
+			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, true, SF_WorkGraphComputeNode>>(PermutationId);
+		}
+		else if (bVoxel)
+		{
+			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, true, false, SF_WorkGraphComputeNode>>(PermutationId);
 		}
 		else
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, SF_WorkGraphComputeNode>>(PermutationId);
+			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, false, SF_WorkGraphComputeNode>>(PermutationId);
 		}
 	}
 }
@@ -761,6 +592,7 @@ bool GetUniformBasePassShader(
 	const FVertexFactoryType* VertexFactoryType,
 	ERHIFeatureLevel::Type FeatureLevel,
 	bool bVoxel,
+	bool bCurve,
 	bool bIsDebug,
 	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>>* ComputeShader
@@ -770,7 +602,7 @@ bool GetUniformBasePassShader(
 
 	if (ComputeShader)
 	{
-		AddUniformBasePassComputeShader<Policy>(bVoxel, bIsDebug, ShaderFrequency, ShaderTypes);
+		AddUniformBasePassComputeShader<Policy>(bVoxel, bCurve, bIsDebug, ShaderFrequency, ShaderTypes);
 	}
 
 	FMaterialShaders Shaders;
@@ -790,6 +622,7 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
 	FUniformLightMapPolicy LightMapPolicy,
 	ERHIFeatureLevel::Type FeatureLevel,
 	bool bVoxel,
+	bool bCurve,
 	bool bIsDebug,
 	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>>* ComputeShader
@@ -798,19 +631,19 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
 	switch (LightMapPolicy.GetIndirectPolicy())
 	{
 	case LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING:
-		return GetUniformBasePassShader<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
 	case LMP_CACHED_VOLUME_INDIRECT_LIGHTING:
-		return GetUniformBasePassShader<LMP_CACHED_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_CACHED_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
 	case LMP_CACHED_POINT_INDIRECT_LIGHTING:
-		return GetUniformBasePassShader<LMP_CACHED_POINT_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_CACHED_POINT_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
 	case LMP_LQ_LIGHTMAP:
-		return GetUniformBasePassShader<LMP_LQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_LQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
 	case LMP_HQ_LIGHTMAP:
-		return GetUniformBasePassShader<LMP_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
 	case LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP:
-		return GetUniformBasePassShader<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
 	case LMP_NO_LIGHTMAP:
-		return GetUniformBasePassShader<LMP_NO_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_NO_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
 	default:
 		check(false);
 		return false;
@@ -1803,6 +1636,7 @@ void FBasePassMeshProcessor::CollectPSOInitializersForLMPolicy(
 		Get128BitRequirement(),
 		bIsDebug,
 		GBL_Default, // Currently only Nanite supports non-default layout)
+		nullptr, // Mesh Shader
 		&BasePassShaders.VertexShader,
 		&BasePassShaders.PixelShader,
 		bOITBasePass
@@ -1955,6 +1789,7 @@ bool FBasePassMeshProcessor::Process(
 		Get128BitRequirement(),
 		bIsDebug,
 		GBL_Default, // Currently only Nanite uses non-default layout
+		nullptr, // Mesh Shader
 		&BasePassShaders.VertexShader,
 		&BasePassShaders.PixelShader,
 		bOITBasePass
@@ -2111,46 +1946,7 @@ bool FBasePassMeshProcessor::ShouldDraw(const FMaterial& Material)
 	bool bShouldDraw = false;
 	if (bTranslucentBasePass)
 	{
-		if (bIsTranslucent && !Material.IsDeferredDecal())
-		{
-			switch (TranslucencyPassType)
-			{
-			case ETranslucencyPass::TPT_TranslucencyStandard:
-				bShouldDraw = !Material.IsTranslucencyAfterDOFEnabled() && !Material.IsTranslucencyAfterMotionBlurEnabled();
-				if (AutoBeforeDOFTranslucencyBoundary > 0.0f || UPSOPrecacheSettingsManager::GetSettings().bTranslucencyStandardBeforeDOF)
-				{
-					bShouldDraw = bShouldDraw || (Material.IsTranslucencyAfterDOFEnabled() && BlendMode != BLEND_ColoredTransmittanceOnly);
-					bShouldDraw = bShouldDraw || (Material.IsTranslucencyAfterDOFEnabled() && (Material.IsDualBlendingEnabled() || IsModulateBlendMode(BlendMode)));
-				}
-				break;
-
-			case ETranslucencyPass::TPT_TranslucencyStandardModulate:
-				bShouldDraw = !Material.IsTranslucencyAfterDOFEnabled() && !Material.IsTranslucencyAfterMotionBlurEnabled() 
-					&& (Material.IsDualBlendingEnabled() || IsModulateBlendMode(BlendMode));
-				break;
-
-			case ETranslucencyPass::TPT_TranslucencyAfterDOF:
-				bShouldDraw = Material.IsTranslucencyAfterDOFEnabled() && BlendMode != BLEND_ColoredTransmittanceOnly;
-				break;
-
-				// only dual blended or modulate surfaces need background modulation
-			case ETranslucencyPass::TPT_TranslucencyAfterDOFModulate:
-				bShouldDraw = Material.IsTranslucencyAfterDOFEnabled() && (Material.IsDualBlendingEnabled() || IsModulateBlendMode(BlendMode));
-				break;
-
-			case ETranslucencyPass::TPT_TranslucencyAfterMotionBlur:
-				bShouldDraw = Material.IsTranslucencyAfterMotionBlurEnabled();
-				break;
-
-			case ETranslucencyPass::TPT_TranslucencyHoldout:
-				bShouldDraw = true;
-                break;
-
-			case ETranslucencyPass::TPT_AllTranslucency:
-				bShouldDraw = true;
-				break;
-			}
-		}
+		bShouldDraw = ShouldDrawInTranslucentBasePass(Material, TranslucencyPassType, AutoBeforeDOFTranslucencyBoundary);
 	}
 	else
 	{

@@ -161,7 +161,7 @@
 
 #define IS_HAIR_FACTORY (HAIR_STRAND_MESH_FACTORY || HAIR_CARD_MESH_FACTORY)
 
-#if IS_NANITE_PASS
+#if IS_NANITE_PASS && !IS_NANITE_TRANSLUCENCY
 	#define ALLOW_CLIP 0
 	#define clip(x)
 	#if COMPUTE_SHADED
@@ -4704,7 +4704,7 @@ void CalcMaterialParametersEx(
 
 	Parameters.LightVector = 0;
 
-#if IS_NANITE_PASS
+#if IS_NANITE_PASS && !IS_NANITE_TRANSLUCENCY
 	// Nanite does not support OPTIONAL_IsFrontFace, so Nanite sets the following to 1.0f or -1.0f in
 	// GetMaterialPixelParameters - here we pull it out into our own front facing bool.
 	const bool bNaniteIsFrontFace = Parameters.TwoSidedSign > 0.0f;
@@ -4722,7 +4722,7 @@ void CalcMaterialParametersEx(
 #if MATERIAL_TWOSIDED || RAYHITGROUPSHADER
 	// Either we have a two-sided material that needs a sign flip, or we have a ray tracing material
 	// that needs to consider rays arriving from either side
-	#if IS_NANITE_PASS
+	#if IS_NANITE_PASS && !IS_NANITE_TRANSLUCENCY
 		Parameters.TwoSidedSign *= GetFloatFacingSign(bNaniteIsFrontFace);
 	#else
 		Parameters.TwoSidedSign *= GetFloatFacingSign(bIsFrontFace);

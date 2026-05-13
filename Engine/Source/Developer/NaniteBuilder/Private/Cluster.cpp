@@ -14,7 +14,7 @@
 namespace Nanite
 {
 
-template< bool bHasTangents, bool bHasColors >
+template< bool bHasTangents, bool bHasCurveRadius, bool bHasColors >
 void CorrectAttributes( float* Attributes )
 {
 	float* AttributesPtr = Attributes;
@@ -35,6 +35,12 @@ void CorrectAttributes( float* Attributes )
 		TangentYSign = TangentYSign < 0.0f ? -1.0f : 1.0f;
 	}
 
+	if ( bHasCurveRadius )
+	{
+		float& CurveRadius = *reinterpret_cast< float* >( AttributesPtr );
+		AttributesPtr += 1;
+	}
+
 	if( bHasColors )
 	{
 		FLinearColor& Color = *reinterpret_cast< FLinearColor* >( AttributesPtr );
@@ -46,12 +52,141 @@ void CorrectAttributes( float* Attributes )
 
 typedef void (CorrectAttributesFunction)( float* Attributes );
 
-static CorrectAttributesFunction* CorrectAttributesFunctions[ 2 ][ 2 ] =	// [ bHasTangents ][ bHasColors ]
+static CorrectAttributesFunction* CorrectAttributesFunctions[ 2 ][ 2 ][ 2 ] =	// [ bHasTangents ][ bHasCurveRadius ][ bHasColors ]
 {
-	{	CorrectAttributes<false, false>,	CorrectAttributes<false, true>	},
-	{	CorrectAttributes<true, false>,		CorrectAttributes<true, true>	}
+	{
+		{ CorrectAttributes<false, false, false>,	CorrectAttributes<false, false, true>	},
+		{ CorrectAttributes<false, true,  false>,	CorrectAttributes<false, true,  true>	}
+	},
+	{
+		{ CorrectAttributes<true, false, false>,	CorrectAttributes<true, false, true>	},
+		{ CorrectAttributes<true, true,  false>,	CorrectAttributes<true, true,  true>	}
+	}
 };
 
+static void CopyVertices(
+	const FConstMeshBuildVertexView& InVerts,
+	FVertexArray& OutVerts,
+	int32 NewIndex, 
+	int32 OldIndex)
+{
+	OutVerts.GetPosition( NewIndex ) = InVerts.Position[OldIndex];
+	OutVerts.GetNormal( NewIndex ) = InVerts.TangentZ[OldIndex];
+	
+	if( OutVerts.Format.bHasTangents )
+	{
+		const float TangentYSign = ((InVerts.TangentZ[OldIndex] ^ InVerts.TangentX[OldIndex]) | InVerts.TangentY[OldIndex]);
+		OutVerts.GetTangentX( NewIndex ) = InVerts.TangentX[OldIndex];
+		OutVerts.GetTangentYSign( NewIndex ) = TangentYSign < 0.0f ? -1.0f : 1.0f;
+	}
+	
+	if( OutVerts.Format.bHasCurveRadius )
+	{
+		OutVerts.GetCurveRadius( NewIndex ) = InVerts.CurveRadius[OldIndex];
+	}
+
+	if( OutVerts.Format.bHasColors )
+	{
+		OutVerts.GetColor( NewIndex ) = InVerts.Color[OldIndex].ReinterpretAsLinear();
+	}
+
+	if( OutVerts.Format.NumTexCoords > 0 )
+	{
+		FVector2f* UVs = OutVerts.GetUVs( NewIndex );
+		for( uint32 UVIndex = 0; UVIndex < OutVerts.Format.NumTexCoords; UVIndex++ )
+		{
+			UVs[UVIndex] = InVerts.UVs[UVIndex][OldIndex];
+		}
+	}
+
+	if( OutVerts.Format.NumBoneInfluences > 0 )
+	{
+		FVector2f* BoneInfluences = OutVerts.GetBoneInfluences(NewIndex);
+		for (uint32 Influence = 0; Influence < OutVerts.Format.NumBoneInfluences; Influence++)
+		{
+			BoneInfluences[Influence].X = InVerts.BoneIndices[Influence][OldIndex];
+			BoneInfluences[Influence].Y = InVerts.BoneWeights[Influence][OldIndex];
+		}
+	}
+}
+
+static void SanitizeAndCorrectAttributes(FVertexArray& OutVerts)
+{
+	OutVerts.Sanitize();
+
+	for( uint32 VertIndex = 0; VertIndex < OutVerts.Num(); VertIndex++ )
+	{
+		// Make sure this vertex is valid from the start
+		CorrectAttributesFunctions[ OutVerts.Format.bHasTangents ][ OutVerts.Format.bHasCurveRadius ][ OutVerts.Format.bHasColors ]( OutVerts.GetAttributes( VertIndex ) );
+	}
+}
+
+// Curve
+FCluster::FCluster(
+	const FConstMeshBuildVertexView& InVerts,
+	TArrayView< const FCurveIndex > InCurveIndexes,
+	TArrayView< const int32 > InMaterialIndexes,
+	const FVertexFormat& InFormat,
+	uint32 Begin, uint32 End,
+	TArrayView< const uint32 > SortedCurveIndexes)
+{
+	Verts.Format = InFormat;
+	Verts.InitFormat();
+
+	GUID = (uint64(Begin) << 32) | End;
+	
+	NumTris = 0;
+	NumCurves = End - Begin;
+
+	Verts.Reserve( FCluster::MaxNumSegmentPerCluster );
+	CurveIndexes.Reserve( NumCurves );
+	MaterialIndexes.Reserve( NumCurves );
+	ExternalEdges.Empty();
+	NumExternalEdges = 0;
+
+	check(InMaterialIndexes.Num() == InCurveIndexes.Num());
+
+	TMap< uint32, uint32 > OldToNewIndex;
+	OldToNewIndex.Reserve( NumCurves );
+
+	// Sanity check
+	// All curves within a should have the same amount of segments
+	const FClusterCurveStats Stats = GetClusterCurveStats(InCurveIndexes, SortedCurveIndexes, Begin, End);
+	check(Stats.MinPointPerCurve == Stats.MaxPointPerCurve);
+	check(Stats.MinPointPerCurve >= 2);
+
+	for( uint32 i = Begin; i < End; i++ )
+	{
+		const uint32 SortedCurveIndex = SortedCurveIndexes[i];
+		const FCurveIndex OldCurveIndex = InCurveIndexes[SortedCurveIndex];
+
+		uint32 NewCurveOffset = 0;
+		for (uint32 VertIt=0;VertIt<OldCurveIndex.Count; ++VertIt)
+		{
+			const uint32 OldIndex = OldCurveIndex.Offset + VertIt;
+			const uint32 NewIndex = Verts.AddUninitialized();
+			if (VertIt == 0)
+			{
+				NewCurveOffset = NewIndex;
+			}
+
+			CopyVertices(InVerts, Verts, NewIndex, OldIndex);
+		}
+		FCurveIndex NewCurveIndex; 
+		NewCurveIndex.Offset = NewCurveOffset; 
+		NewCurveIndex.Count = OldCurveIndex.Count;
+
+		CurveIndexes.Add(NewCurveIndex);
+		MaterialIndexes.Add(InMaterialIndexes[SortedCurveIndex]);
+	}
+
+	SanitizeAndCorrectAttributes(Verts);
+	Bound();
+
+	check(Verts.Num() <= FCluster::MaxNumSegmentPerCluster)
+}
+
+// Triangle
 FCluster::FCluster(
 	const FConstMeshBuildVertexView& InVerts,
 	TArrayView< const uint32 > InIndexes,
@@ -68,6 +203,7 @@ FCluster::FCluster(
 	GUID = (uint64(Begin) << 32) | End;
 	
 	NumTris = End - Begin;
+	NumCurves = 0;
 
 	Verts.Reserve( NumTris );
 	Indexes.Reserve( 3 * NumTris );
@@ -95,39 +231,7 @@ FCluster::FCluster(
 				NewIndex = Verts.AddUninitialized();
 				OldToNewIndex.Add( OldIndex, NewIndex );
 
-				Verts.GetPosition( NewIndex ) = InVerts.Position[OldIndex];
-				Verts.GetNormal( NewIndex ) = InVerts.TangentZ[OldIndex];
-
-				if( Verts.Format.bHasTangents )
-				{
-					const float TangentYSign = ((InVerts.TangentZ[OldIndex] ^ InVerts.TangentX[OldIndex]) | InVerts.TangentY[OldIndex]);
-					Verts.GetTangentX( NewIndex ) = InVerts.TangentX[OldIndex];
-					Verts.GetTangentYSign( NewIndex ) = TangentYSign < 0.0f ? -1.0f : 1.0f;
-				}
-	
-				if( Verts.Format.bHasColors )
-				{
-					Verts.GetColor( NewIndex ) = InVerts.Color[OldIndex].ReinterpretAsLinear();
-				}
-
-				if( Verts.Format.NumTexCoords > 0 )
-				{
-					FVector2f* UVs = Verts.GetUVs( NewIndex );
-					for( uint32 UVIndex = 0; UVIndex < Verts.Format.NumTexCoords; UVIndex++ )
-					{
-						UVs[UVIndex] = InVerts.UVs[UVIndex][OldIndex];
-					}
-				}
-
-				if( Verts.Format.NumBoneInfluences > 0 )
-				{
-					FVector2f* BoneInfluences = Verts.GetBoneInfluences(NewIndex);
-					for (uint32 Influence = 0; Influence < Verts.Format.NumBoneInfluences; Influence++)
-					{
-						BoneInfluences[Influence].X = InVerts.BoneIndices[Influence][OldIndex];
-						BoneInfluences[Influence].Y = InVerts.BoneWeights[Influence][OldIndex];
-					}
-				}
+				CopyVertices(InVerts, Verts, NewIndex, OldIndex);
 			}
 
 			Indexes.Add( NewIndex );
@@ -150,18 +254,11 @@ FCluster::FCluster(
 		MaterialIndexes.Add( InMaterialIndexes[ TriIndex ] );
 	}
 
-	Verts.Sanitize();
-
-	for( uint32 VertIndex = 0; VertIndex < Verts.Num(); VertIndex++ )
-	{
-		// Make sure this vertex is valid from the start
-		CorrectAttributesFunctions[ Verts.Format.bHasTangents ][ Verts.Format.bHasColors ]( Verts.GetAttributes( VertIndex ) );
-	}
-
+	SanitizeAndCorrectAttributes(Verts);
 	Bound();
 }
 
-// Split
+// Split triangle/curve/cluster
 FCluster::FCluster(
 	FCluster& SrcCluster,
 	uint32 Begin, uint32 End,
@@ -178,6 +275,7 @@ FCluster::FCluster(
 	Verts.Format = SrcCluster.Verts.Format;
 	Verts.InitFormat();
 	
+	// Triangles
 	if( SrcCluster.NumTris )
 	{
 		NumTris = NumElements;
@@ -227,6 +325,51 @@ FCluster::FCluster(
 			MaterialIndexes.Add( SrcCluster.MaterialIndexes[ TriIndex ] );
 		}
 	}
+	// Curves
+	else if (SrcCluster.NumCurves)
+	{
+		check(SortedIndexes.Num() > 0);
+		check(Adjacency.Direct.Num() == 0);
+		check(SortedTo.Num() == 0);
+		NumTris = 0;
+		NumCurves = NumElements;
+	
+		Verts.Reserve( NumElements * 32u );
+		CurveIndexes.Reserve( NumElements );
+		MaterialIndexes.Reserve( NumElements );
+		Indexes.Empty();
+		ExternalEdges.Empty();
+		NumExternalEdges = 0;
+	
+		for( uint32 i = Begin; i < End; i++ )
+		{
+			const uint32 SortedOldCurveIndex = SortedIndexes[i];
+			const FCurveIndex OldCurveIndex = SrcCluster.CurveIndexes[SortedOldCurveIndex];
+
+			uint32 NewCurveOffset = 0;
+			for (uint32 VertIt = 0; VertIt < OldCurveIndex.Count; ++VertIt)
+			{
+				const uint32 OldIndex = OldCurveIndex.Offset + VertIt;
+				const uint32 NewIndex = Verts.Add( &SrcCluster.Verts.GetPosition( OldIndex ) );
+				if (VertIt == 0)
+				{
+					NewCurveOffset = NewIndex;
+				}
+			}
+			FCurveIndex NewCurveIndex; 
+			NewCurveIndex.Offset = NewCurveOffset; 
+			NewCurveIndex.Count = OldCurveIndex.Count;
+			CurveIndexes.Add(NewCurveIndex);
+
+			MaterialIndexes.Add( SrcCluster.MaterialIndexes[ SortedOldCurveIndex ] );
+		}
+
+		// Sanity check for curve clusters
+		const FClusterCurveStats Stats = GetClusterCurveStats(CurveIndexes);
+		check(Stats.MinPointPerCurve == Stats.MaxPointPerCurve);
+		check(Stats.MinPointPerCurve >= 2);
+	}
+	// Voxels
 	else
 	{
 		Verts.Reserve( NumElements );
@@ -266,9 +409,10 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 		Verts.Format.NumTexCoords		= FMath::Max( Verts.Format.NumTexCoords,		Child.Verts.Format.NumTexCoords );
 		Verts.Format.NumBoneInfluences	= FMath::Max( Verts.Format.NumBoneInfluences,	NumBoneInfluences );
 		Verts.Format.bHasTangents		|= Child.Verts.Format.bHasTangents;
+		Verts.Format.bHasCurveRadius	|= Child.Verts.Format.bHasCurveRadius;
 		Verts.Format.bHasColors			|= Child.Verts.Format.bHasColors;
 
-		if( Child.NumTris == 0 )
+		if(Child.IsVoxel())
 		{
 			// VOXELTODO - improve representation of voxels
 			// currently: one triangle per voxel brick
@@ -284,6 +428,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 		{
 			NumVertsGuess	+= Child.Verts.Num();
 			NumTris			+= Child.NumTris;
+			NumCurves		+= Child.NumCurves;
 		}
 
 		// Can jump multiple levels but guarantee it steps at least 1.
@@ -291,19 +436,20 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 
 		GUID = Murmur64( { GUID, Child.GUID } );
 	}
-	if( NumTris == 0 )
+	if( IsVoxel())
 		return;
 
 	Verts.InitFormat();
 
 	Verts.Reserve( NumVertsGuess );
 	Indexes.Reserve( 3 * NumTris );
-	MaterialIndexes.Reserve( NumTris );
+	MaterialIndexes.Reserve( FMath::Max(NumTris, NumCurves) );
 	ExternalEdges.Reserve( 3 * NumTris );
 
 	VoxelTriangle.Init( false, NumTris );
 
 	uint32 TriangleIndex = 0;
+	uint32 CurveIndex = 0;
 
 	FHashTable VertHashTable( 1 << FMath::FloorLog2( NumVertsGuess ), NumVertsGuess );
 
@@ -419,6 +565,11 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 					TangentX = NormalTransform.TransformVector( TangentX );
 					// ASSEMBLYTODO GetTangentYSign needs to negate if transform determinent is <0
 				}
+				if( Verts.Format.bHasCurveRadius )
+				{
+					float& CurveRadius = Verts.GetCurveRadius(VertIndex);
+					CurveRadius *= Transform.GetMaximumAxisScale();
+				}
 
 				// Instanced clusters' verts receive their assembly part's influences when being transformed to local
 				const FAssemblyInstanceData& InstanceData = DAG.AssemblyInstanceData[ ChildRef.InstanceIndex ];
@@ -434,10 +585,10 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 					Verts.GetBoneInfluences( VertIndex ) + InstanceData.NumBoneInfluences,
 					(Verts.Format.NumBoneInfluences - InstanceData.NumBoneInfluences) * sizeof( FVector2f ) );
 
-				CorrectAttributesFunctions[ Verts.Format.bHasTangents ][ Verts.Format.bHasColors ]( Verts.GetAttributes( VertIndex ) );
+				CorrectAttributesFunctions[ Verts.Format.bHasTangents ][ Verts.Format.bHasCurveRadius ][ Verts.Format.bHasColors ]( Verts.GetAttributes( VertIndex ) );
 			};
 
-			if( bAllowVoxels && Child.NumTris == 0 )
+			if( bAllowVoxels && Child.IsVoxel() )
 			{
 				for( int32 BrickIndex = 0; BrickIndex < Child.Bricks.Num(); BrickIndex++ )
 				{
@@ -450,22 +601,39 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 			}
 			else
 			{
+				// Triangles
 				for( int32 i = 0; i < Child.Indexes.Num(); i++ )
 				{
 					uint32 NewIndex = AddVertMismatched( Child.Indexes[i], Child, VertHashTable, TransformVert );
 
 					Indexes.Add( NewIndex );
 				}
+
+				// Curves
+				for( FCurveIndex CurveIt : Child.CurveIndexes)
+				{
+					FCurveIndex& NewCurveIt = CurveIndexes.AddDefaulted_GetRef();
+					NewCurveIt.Count = CurveIt.Count;
+					for (uint32 PointIt = 0; PointIt < CurveIt.Count; PointIt++)
+					{
+						uint32 NewIndex = AddVertMismatched( CurveIt.Offset + PointIt, Child, VertHashTable, TransformVert );
+						if (PointIt == 0)
+						{
+							NewCurveIt.Offset = NewIndex;
+						}
+					}
+				}
 			}
 
 			TriangleIndex += Child.NumTris;
+			CurveIndex += Child.NumCurves;
 		}
 		else
 		{
 			Bounds		+= Child.Bounds;
 			SurfaceArea	+= Child.SurfaceArea;
 
-			if( bAllowVoxels && Child.NumTris == 0 )
+			if( bAllowVoxels && Child.IsVoxel() )
 			{
 				for( int32 BrickIndex = 0; BrickIndex < Child.Bricks.Num(); BrickIndex++ )
 				{
@@ -474,6 +642,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 			}
 			else if( Verts.Format.Matches( Child.Verts.Format ) )
 			{
+				// Triangles
 				for( int32 i = 0; i < Child.Indexes.Num(); i++ )
 				{
 					const float* ChildVert = (float*)&Child.Verts.GetPosition( Child.Indexes[i] );
@@ -486,23 +655,68 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 
 					Indexes.Add( NewIndex );
 				}
+
+				// Curves
+				for(const FCurveIndex& CurveIt : Child.CurveIndexes)
+				{
+					// Compare only the curve's root to check if the curve already exists
+					const float* ChildVert0 = (float*)&Child.Verts.GetPosition(CurveIt.Offset + 0/*PointIt*/);
+					uint32 NewIndex = Verts.FindOrAddHash(ChildVert0, Verts.Num(), VertHashTable);
+					if (NewIndex == Verts.Num())
+					{
+						Verts.Add(ChildVert0);
+
+						FCurveIndex& NewCurveIt = CurveIndexes.AddDefaulted_GetRef();
+						NewCurveIt.Count = CurveIt.Count;
+						NewCurveIt.Offset = NewIndex;
+						for (uint32 PointIt = 1; PointIt < CurveIt.Count; PointIt++)
+						{
+							const float* ChildVert = (float*)&Child.Verts.GetPosition(CurveIt.Offset + PointIt);
+							NewIndex = Verts.FindOrAddHash(ChildVert, Verts.Num(), VertHashTable);
+							check(NewIndex == Verts.Num());
+
+							Verts.Add(ChildVert);
+						}
+					}
+					else
+					{
+						check(false); // We should't reusing vertices it should all be new curves
+					}
+				}
 			}
 			else
 			{
+				// Triangles
 				for( int32 i = 0; i < Child.Indexes.Num(); i++ )
 				{
 					uint32 NewIndex = AddVertMismatched( Child.Indexes[i], Child, VertHashTable, [&]( uint32 NewIndex ){} );
 
 					Indexes.Add( NewIndex );
 				}
+
+				// Curves
+				for( FCurveIndex CurveIt : Child.CurveIndexes)
+				{
+					FCurveIndex& NewCurveIt = CurveIndexes.AddDefaulted_GetRef();
+					NewCurveIt.Count = CurveIt.Count;
+					for (uint32 PointIt = 0; PointIt < CurveIt.Count; PointIt++)
+					{
+						uint32 NewIndex = AddVertMismatched( CurveIt.Offset + PointIt, Child, VertHashTable, [&]( uint32 NewIndex ){} );
+						if (PointIt == 0)
+						{
+							NewCurveIt.Offset = NewIndex;
+						}
+					}
+				}
 			}
 
 			TriangleIndex += Child.NumTris;
+			CurveIndex += Child.NumCurves;
 		}
 
 		ExternalEdges.Append( Child.ExternalEdges );
 
-		if( Child.NumTris > 0 )
+		if( Child.NumTris > 0 || Child.NumCurves > 0)
 		{
 			MaterialIndexes.Append( Child.MaterialIndexes );
 		}
@@ -543,10 +757,158 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 	}
 
 	ensure( NumTris == Indexes.Num() / 3 );
+	ensure( NumCurves == CurveIndexes.Num());
 	check( MaterialIndexes.Num() > 0 );
+
+	// Sanity check for curve clusters
+	if (CurveIndexes.Num())
+	{
+		const FClusterCurveStats Stats = GetClusterCurveStats(CurveIndexes);
+		check(Stats.MinPointPerCurve == Stats.MaxPointPerCurve);
+		check(Stats.MinPointPerCurve >= 2);
+	}
 }
 
-float FCluster::Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float TargetError, uint32 LimitNumTris, const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings )
+float FCluster::SimplifyCurves( const FClusterDAG& DAG, uint32 TargetNumCurves, uint32 TargetNumSegments, float TargetError, uint32 LimitNumCurves, const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings )
+{
+	if( ( TargetNumCurves >= NumCurves && TargetNumSegments >= Verts.Num() && TargetError == 0.0f) || LimitNumCurves >= NumCurves)
+	{
+		return 0.0f;
+	}
+
+	TArray<FVector3f> Roots;
+	Roots.Reserve(NumCurves);
+	for (const FCurveIndex& CurveIt : CurveIndexes)
+	{
+		Roots.Add(Verts.GetPosition(CurveIt.Offset));
+	}
+
+	// Compute all distances between curves' roots
+	struct FDistancePair
+	{
+		float Dist2;
+		uint32 i;
+		uint32 j;
+	};
+	auto ComputeDistancePairs = [Roots](const TBitArray<>& InActiveCurves, TArray<FDistancePair>& Out)
+	{
+		const uint32 NumRoots = Roots.Num();
+		Out.Reserve(NumRoots * NumRoots / 2);
+		
+		for (uint32 i = 0; i < NumRoots; i++)
+		{
+			if (InActiveCurves[i])
+			{
+				for (uint32 j = 0; j < i; j++)
+				{
+					if (InActiveCurves[j])
+					{
+						FDistancePair& Pair = Out.AddDefaulted_GetRef();
+						Pair.Dist2 = FVector3f::DistSquared(Roots[i], Roots[j]);
+						Pair.i = i;
+						Pair.j = j;
+					}
+				}
+			}
+		}
+		Out.Sort([](const FDistancePair& A, const FDistancePair& B)
+		{
+			return A.Dist2 < B.Dist2;
+		});
+	};
+
+	// Simplifier
+	// TODO_CURVE: Improve - For now very simple scheme: Trim curves to match target curve count using greedy decimation based on root distance
+	TBitArray<> ActiveCurves;
+	ActiveCurves.Init(true, NumCurves);
+	uint32 NumActiveCurves = NumCurves;
+	uint32 NumActiveSegments = Verts.Num();
+
+	// Trim curves in batch of 32
+	float MaxDist2 = 0;
+	while (NumActiveCurves > TargetNumCurves || NumActiveSegments > TargetNumSegments)
+	{
+		TArray<FDistancePair> DistancePairs;
+		ComputeDistancePairs(ActiveCurves, DistancePairs);
+
+		uint32 TrimCount = 0;
+		for (const FDistancePair& D : DistancePairs)
+		{
+			if (ActiveCurves[D.i] && ActiveCurves[D.j])
+			{
+				MaxDist2 = FMath::Max(MaxDist2, D.Dist2);
+				ActiveCurves[D.j] = false;
+
+				NumActiveSegments = NumActiveSegments - CurveIndexes[D.j].Count;
+				++TrimCount;
+				--NumActiveCurves;
+			}
+
+			if (TrimCount == 32 || (NumActiveCurves <= TargetNumCurves && NumActiveSegments <= TargetNumSegments))
+			{
+				break;
+			}
+		}
+	}
+
+	// Extract active curves
+	uint32 RemainingNumVerts = 0;
+	TArray<FCurveIndex> RemainingSrcCurves;
+	RemainingSrcCurves.Reserve(TargetNumCurves);
+	TArray< int32 > RemainingMaterialIndexes;
+	RemainingMaterialIndexes.Reserve(TargetNumCurves);
+	for (uint32 CurveIt = 0; CurveIt < NumCurves; ++CurveIt)
+	{
+		if (ActiveCurves[CurveIt])
+		{			
+			RemainingSrcCurves.Add(CurveIndexes[CurveIt]);
+			RemainingMaterialIndexes.Add(MaterialIndexes[CurveIt]);
+			RemainingNumVerts += CurveIndexes[CurveIt].Count;
+		}
+	}
+	check(uint32(RemainingSrcCurves.Num()) <= TargetNumCurves);
+	check(RemainingNumVerts <= TargetNumSegments);
+
+	// TODO_CURVE: temp metric. Use the maximum roots' distance among the removed curves. Try different metric like average coverage with unscaled curves' radius.
+	float MaxErrorSqr = MaxDist2;
+
+	// Copy actives vertices
+	FVertexArray RemainingVerts(Verts.Format);
+	RemainingVerts.AddUninitialized(RemainingNumVerts);
+	uint32 DstVertIndex = 0;
+	CurveIndexes.Empty(RemainingSrcCurves.Num());
+	for (const FCurveIndex& CurveIt : RemainingSrcCurves)
+	{
+		FCurveIndex& DstCurveIndex = CurveIndexes.AddDefaulted_GetRef();
+		DstCurveIndex.Offset = DstVertIndex;
+		DstCurveIndex.Count  = CurveIt.Count; 
+		for (uint32 PointIt = 0; PointIt < CurveIt.Count; ++PointIt)
+		{
+			const uint32 SrcVertIndex = CurveIt.Offset + PointIt;
+			RemainingVerts.GetPosition(DstVertIndex) = Verts.GetPosition(SrcVertIndex);
+			RemainingVerts.CopyAttributes(DstVertIndex, SrcVertIndex, Verts);
+			++DstVertIndex;
+		}		
+	}
+
+	Verts = RemainingVerts;
+	MaterialIndexes = RemainingMaterialIndexes;
+	NumCurves = CurveIndexes.Num();
+
+	NumTris = 0;
+	Indexes.Empty();
+	NumExternalEdges = 0;
+	ExternalEdges.Empty();
+
+	for( uint32 i = 0; i < Verts.Num(); i++ )
+	{
+		Bounds += Verts.GetPosition(i);
+	}
+
+	return FMath::Sqrt( MaxErrorSqr );
+}
+
+float FCluster::SimplifyTriangles( const FClusterDAG& DAG, uint32 TargetNumTris, float TargetError, uint32 LimitNumTris, const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings )
 {
 	if( ( TargetNumTris >= NumTris && TargetError == 0.0f ) || LimitNumTris >= NumTris )
 	{
@@ -618,6 +980,9 @@ float FCluster::Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float Ta
 		*WeightsPtr++ = 0.5f;
 	}
 
+	// CurveRadius is only supported on curve primitive
+	check(!Verts.Format.bHasCurveRadius);
+
 	if( Verts.Format.bHasColors )
 	{
 		*WeightsPtr++ = 0.0625f;
@@ -675,7 +1040,7 @@ float FCluster::Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float Ta
 	}
 
 	Simplifier.SetAttributeWeights( AttributeWeights );
-	Simplifier.SetCorrectAttributes( CorrectAttributesFunctions[ Verts.Format.bHasTangents ][ Verts.Format.bHasColors ] );
+	Simplifier.SetCorrectAttributes( CorrectAttributesFunctions[ Verts.Format.bHasTangents ][ Verts.Format.bHasCurveRadius ][ Verts.Format.bHasColors ] );
 	Simplifier.SetEdgeWeight( 2.0f );
 	Simplifier.SetMaxEdgeLengthFactor( DAG.Settings.MaxEdgeLengthFactor );
 
@@ -814,7 +1179,7 @@ FAdjacency FCluster::BuildAdjacency() const
 	return Adjacency;
 }
 
-uint32 FVertexArray::FindOrAddHash( const float* Vert, uint32 VertIndex, FHashTable& HashTable )
+uint32 FVertexArray::FindOrAddHash( const float* Vert, uint32 VertIndex, FHashTable& HashTable ) const
 {
 	const FVector3f& Position = *reinterpret_cast< const FVector3f* >( Vert );
 
@@ -908,6 +1273,11 @@ void FVertexArray::CopyAttributes(
 		GetTangentYSign( DstVertIndex )	= SrcVerts.Format.bHasTangents ? SrcVerts.GetTangentYSign( SrcVertIndex ) : 1.0f;
 	}
 
+	if ( Format.bHasCurveRadius )
+	{
+		GetCurveRadius(DstVertIndex) = SrcVerts.Format.bHasCurveRadius ? SrcVerts.GetCurveRadius(SrcVertIndex) : 0.f;
+	}
+
 	if( Format.bHasColors )
 	{
 		GetColor( DstVertIndex ) = SrcVerts.Format.bHasColors ? SrcVerts.GetColor( SrcVertIndex ) : FLinearColor::White;
@@ -980,6 +1350,20 @@ void FVertexArray::LerpAttributes(
 			}
 		}
 
+		if( Format.bHasCurveRadius )
+		{
+			if( SrcVerts.Format.bHasCurveRadius )
+			{
+				// If Cluster has bHasCurveRadius, it has curves topology. So barycentrics are only interpolated between two adjacent points
+				GetCurveRadius( DstVertIndex ) =
+					SrcVerts.GetCurveRadius( SrcVertIndexes[0] ) * Barycentrics[0] +
+					SrcVerts.GetCurveRadius( SrcVertIndexes[1] ) * Barycentrics[1];
+			}
+			else
+			{
+				GetCurveRadius( DstVertIndex ) = 0.f;
+			}
+		}
 		if( Format.bHasColors )
 		{
 			if( SrcVerts.Format.bHasColors )
@@ -1030,6 +1414,8 @@ void FCluster::Bound()
 	LODBounds = SphereBounds;
 	
 	float MaxEdgeLength2 = 0.0f;
+
+	// Triangles
 	for( int i = 0; i < Indexes.Num(); i += 3 )
 	{
 		FVector3f v[3];
@@ -1048,6 +1434,30 @@ void FCluster::Bound()
 		float TriArea = 0.5f * ( Edge01 ^ Edge20 ).Size();
 		SurfaceArea += TriArea;
 	}
+
+	// Curves
+	for (const FCurveIndex& CurveIndex : CurveIndexes)
+	{
+		if (CurveIndex.Count >= 2)
+		{
+			for (uint32 PointIt = 0; PointIt < CurveIndex.Count-1u; ++PointIt)
+			{
+				const FVector3f P0 = Verts.GetPosition(CurveIndex.Offset + PointIt + 0);
+				const FVector3f P1 = Verts.GetPosition(CurveIndex.Offset + PointIt + 1);
+				const float R0 = Verts.GetCurveRadius(CurveIndex.Offset + PointIt + 0);
+				const float R1 = Verts.GetCurveRadius(CurveIndex.Offset + PointIt + 1);
+
+				const FVector3f Edge = P1 - P0;
+				const float EdgeRadius = (R0 + R1) * 0.5f;
+
+				MaxEdgeLength2 = FMath::Max( MaxEdgeLength2, Edge.SizeSquared() );
+
+				const float SegmentArea = Edge.Length() * EdgeRadius;
+				SurfaceArea += SegmentArea;
+			}
+		}
+	}
+
 	EdgeLength = FMath::Sqrt( MaxEdgeLength2 );
 }
 
@@ -1207,6 +1617,7 @@ void FCluster::Voxelize( FClusterDAG& DAG, TArrayView< const FClusterRef > Child
 		Verts.Format.NumTexCoords		= FMath::Max( Verts.Format.NumTexCoords,		Child.Verts.Format.NumTexCoords );
 		Verts.Format.NumBoneInfluences	= FMath::Max( Verts.Format.NumBoneInfluences,	NumBoneInfluences );
 		Verts.Format.bHasTangents		|= Child.Verts.Format.bHasTangents;
+		Verts.Format.bHasCurveRadius	|= Child.Verts.Format.bHasCurveRadius;
 		Verts.Format.bHasColors			|= Child.Verts.Format.bHasColors;
 
 		// Can jump multiple levels but guarantee it steps at least 1.
@@ -1220,6 +1631,7 @@ void FCluster::Voxelize( FClusterDAG& DAG, TArrayView< const FClusterRef > Child
 	Verts.Format.NumTexCoords		= FMath::Max( Verts.Format.NumTexCoords,		DAG.MaxTexCoords );
 	Verts.Format.NumBoneInfluences	= FMath::Max( Verts.Format.NumBoneInfluences,	DAG.MaxBoneInfluences );
 	Verts.Format.bHasTangents		|= DAG.bHasTangents;
+	Verts.Format.bHasCurveRadius	|= DAG.bHasCurveRadius;
 	Verts.Format.bHasColors			|= DAG.bHasColors;
 #endif
 
@@ -1674,6 +2086,12 @@ void FCluster::Voxelize( FClusterDAG& DAG, TArrayView< const FClusterRef > Child
 				// ASSEMBLYTODO GetTangentYSign needs to negate if transform determinent is <0
 			}
 
+			if( Verts.Format.bHasCurveRadius )
+			{
+				float& CurveRadius = Verts.GetCurveRadius( NewIndex );
+				CurveRadius *= InstanceData.Transform.GetMaximumAxisScale();
+			}
+
 			// Instanced clusters' verts receive their assembly part's influences when being transformed to local
 			if( InstanceData.NumBoneInfluences > 0 )
 			{
@@ -1707,7 +2125,7 @@ void FCluster::Voxelize( FClusterDAG& DAG, TArrayView< const FClusterRef > Child
 			Verts.GetColor( NewIndex ).B = SampledVoxel.Coverage;
 		}
 
-		CorrectAttributesFunctions[ Verts.Format.bHasTangents ][ Verts.Format.bHasColors ]( Verts.GetAttributes( NewIndex ) );
+		CorrectAttributesFunctions[ Verts.Format.bHasTangents ][ Verts.Format.bHasCurveRadius ][ Verts.Format.bHasColors ]( Verts.GetAttributes( NewIndex ) );
 	}
 
 	if( VoxelMap.Num() == 0 )
@@ -1828,6 +2246,7 @@ void FCluster::BuildMaterialRanges()
 {
 	check( MaterialRanges.Num() == 0 );
 	check( NumTris * 3 == Indexes.Num() );
+	check( NumCurves == CurveIndexes.Num() );
 
 	TArray< int32, TInlineAllocator<128> > MaterialElements;
 	TArray< int32, TInlineAllocator<64> > MaterialCounts;
@@ -1912,6 +2331,23 @@ void FCluster::BuildMaterialRanges()
 		Swap( Indexes,			NewIndexes );
 		Swap( MaterialIndexes,	NewMaterialIndexes );
 	}
+	else if (NumCurves)
+	{
+		TArray<FCurveIndex>	NewCurveIndexes;
+		TArray< int32 >		NewMaterialIndexes;
+	
+		NewCurveIndexes.AddUninitialized( CurveIndexes.Num() );
+		NewMaterialIndexes.AddUninitialized( MaterialIndexes.Num() );
+	
+		for( uint32 NewIndex = 0; NewIndex < NumCurves; NewIndex++ )
+		{
+			uint32 OldIndex = MaterialElements[ NewIndex ];
+			NewCurveIndexes[ NewIndex] = CurveIndexes[ OldIndex];
+			NewMaterialIndexes[ NewIndex ] = MaterialIndexes[ OldIndex ];
+		}
+		Swap( CurveIndexes,		NewCurveIndexes );
+		Swap( MaterialIndexes,	NewMaterialIndexes );
+	}
 	else
 	{
 		FVertexArray		NewVerts( Verts.Format );
@@ -1985,6 +2421,12 @@ void FVertexArray::Sanitize()
 
 			float& TangentYSign = GetTangentYSign( VertexIndex );
 			TangentYSign = TangentYSign < 0.0f ? -1.0f : 1.0f;
+		}
+
+		if( Format.bHasCurveRadius )
+		{
+			float& CurveRadius = GetCurveRadius( VertexIndex );
+			SanitizeFloat( CurveRadius, 0.0f, 10000.0f, 0.0f );
 		}
 
 		if( Format.bHasColors )

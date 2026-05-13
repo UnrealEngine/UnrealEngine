@@ -1360,6 +1360,13 @@ bool NaniteSkinnedMeshesSupported()
 	return bAllowSkinnedMeshes;
 }
 
+bool NaniteTranslucencySupported()
+{
+	static const auto AllowTranslucency = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowTranslucency"));
+	static const bool bAllowTranslucency = (AllowTranslucency && AllowTranslucency->GetValueOnAnyThread() != 0);
+	return bAllowTranslucency;
+}
+
 bool NaniteAssembliesSupported()
 {
 	static const auto NaniteFoliage = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.Foliage"));
@@ -1376,6 +1383,13 @@ bool NaniteVoxelsSupported()
 	static const auto AllowVoxels = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowVoxels"));
 	static const bool bAllowVoxels = (AllowVoxels && AllowVoxels->GetValueOnAnyThread() != 0);
 	return bAllowNaniteFoliage || bAllowVoxels;
+}
+
+bool NaniteCurvesSupported()
+{
+	static const auto AllowCurves = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowCurves"));
+	static const bool bAllowCurves = (AllowCurves && AllowCurves->GetValueOnAnyThread() != 0);
+	return bAllowCurves;
 }
 
 static bool BindlessConfigSupportsNanite(EShaderPlatform Platform)

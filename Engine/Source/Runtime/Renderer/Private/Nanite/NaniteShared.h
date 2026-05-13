@@ -116,9 +116,9 @@ struct FPackedView
 	float		InvFirstPersonTransform2; // 2,2
 	uint32		LightingChannelMask;
 	int32		SceneRendererPrimaryViewId; // The primary view ID either refers to this view itself, OR it refers (in the case of a secondsry, shadow view mostly) to the relevant primary view.
+	uint32 		FrameIndex;
 	float		Pad0;
 	float		Pad1;
-	float		Pad2;
 
 	/**
 	 * Calculates the LOD scales assuming view size and projection is already set up.
@@ -214,11 +214,16 @@ struct FPackedViewParams
 	// discards geometry that fails the culling test See FBoxCull::Frustum
 	// Defaults to (0.0f, FLT_MAX) which means no extra culling 
 	FVector2f DynamicDepthCullRange = FVector2f(0.0f, FLT_MAX);
+
+	uint32 FrameIndex = 0;
 };
 
 // Helper function to setup the overrides for a culling view. 
 // This is used for shadow views that have an associated "main" view that drives distance/screensize elements of the culling.
 void SetCullingViewOverrides(FViewInfo const* InCullingView, Nanite::FPackedViewParams& InOutParams);
+
+// Helper function to setup view's frame index
+void SetViewFrameIndex(FViewInfo const* InView, Nanite::FPackedViewParams& InOutParams);
 
 FPackedView CreatePackedView(const FPackedViewParams& Params);
 
@@ -310,6 +315,9 @@ public:
 	static uint32 GetMaxVisiblePatches();
 	static uint32 GetMaxVisibleAssemblyParts();
 
+	static float GetCurveSubdivisionThreshold();
+	static uint32 GetCurveSubdivisionMaxSegments();
+
 	static uint32 GetFixedFunctionBinMask();
 
 	static bool UseExtendedClusterSize();
@@ -345,6 +353,30 @@ private:
 
 extern TGlobalResource< FGlobalResources > GGlobalResources;
 
+enum class ERasterHardwarePath : uint8
+{
+	VertexShader,
+	PrimitiveShader,
+	MeshShaderWrapped,
+	MeshShaderNV,
+	MeshShader,
+};
+
+enum class ERasterPipeline : uint8
+{
+	Primary,
+	Shadows,
+	Lumen,
+	HitProxy,
+	MaterialCache
+};
+
+bool UseMeshShader(EShaderPlatform ShaderPlatform, ERasterPipeline Pipeline);
+bool UsePrimitiveShader();
+bool IsMeshShaderRasterPath(const ERasterHardwarePath HardwarePath);
+
+ERasterHardwarePath GetRasterHardwarePath(EShaderPlatform ShaderPlatform, ERasterPipeline Pipeline);
+
 } // namespace Nanite
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNaniteShadingUniformParameters, )
@@ -379,6 +411,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNaniteRasterUniformParameters, )
 	SHADER_PARAMETER(float,			InvDiceRate)
 	SHADER_PARAMETER(uint32,		RenderFlags)
 	SHADER_PARAMETER(uint32,		DebugFlags)
+	SHADER_PARAMETER(float,			CurveSubdivisionThreshold)
+	SHADER_PARAMETER(uint32,		CurveSubdivisionMaxSegments)
 END_SHADER_PARAMETER_STRUCT()
 
 extern TRDGUniformBufferRef<FNaniteRasterUniformParameters> CreateDebugNaniteRasterUniformBuffer(FRDGBuilder& GraphBuilder);
@@ -579,10 +613,14 @@ class FHWRasterizeVS;
 class FHWRasterizeMS;
 class FMicropolyRasterizeCS;
 
+struct FNaniteTranslucencyPassData;
+
 struct FNaniteRasterPipeline
 {
 	const FMaterialRenderProxy* RasterMaterial = nullptr;
-	
+
+	TPimplPtr<FNaniteTranslucencyPassData, EPimplPtrMode::DeepCopy> TranslucencyPassData;
+
 	FDisplacementScaling DisplacementScaling;
 	FDisplacementFadeRange DisplacementFadeRange;
 
@@ -593,6 +631,7 @@ struct FNaniteRasterPipeline
 	bool bSplineMesh : 1 = false;
 	bool bSkinnedMesh : 1 = false;
 	bool bVoxel : 1 = false;
+	bool bCurve : 1 = false;
 	bool bHasWPODistance : 1 = false;
 	bool bHasPixelDistance : 1 = false;
 	bool bHasDisplacementFadeOut : 1 = false;
@@ -601,6 +640,7 @@ struct FNaniteRasterPipeline
 	bool bCastShadow : 1 = false;
 	bool bVertexUVs : 1 = false;
 	bool bFirstPersonLerp : 1 = false;
+	bool bTranslucent : 1 = false;
 
 	static FNaniteRasterPipeline GetFixedFunctionPipeline(uint8 BinMask);
 
@@ -653,14 +693,16 @@ struct FNaniteRasterMaterialCacheKey
 			uint32 bHasVirtualShadowMap			: 1;
 			uint32 bIsDepthOnly					: 1;
 			uint32 bIsTwoSided					: 1;
+			uint32 bIsTranslucent				: 1;
 			uint32 bCastShadow					: 1;
 			uint32 bVoxel						: 1;
+			uint32 bCurve						: 1;
 			uint32 bSplineMesh					: 1;
 			uint32 bSkinnedMesh					: 1;
 			uint32 bIsDisplacementFallback		: 1;
 			uint32 bUseWorkGraphSW				: 1;
 			uint32 bUseWorkGraphHW				: 1;
-			uint32 Unused						: 13;
+			uint32 Unused						: 11;
 		};
 
 		uint32 Packed = 0;
@@ -880,7 +922,8 @@ struct FNaniteShadingPipeline
 			uint16 bIsMasked : 1;
 			uint16 bNoDerivativeOps : 1;
 			uint16 bVoxel : 1;
-			uint16 bPadding : 12;
+			uint16 bCurve : 1;
+			uint16 bPadding : 11;
 		};
 
 		uint16 ShadingFlagsHash = 0;
@@ -1088,6 +1131,20 @@ struct FNaniteShadingCommands
 
 	UE::Tasks::FTask SetupTask;
 	UE::Tasks::FTask BuildCommandsTask;
+};
+
+struct FNaniteTranslucencyBin
+{
+	uint32 RasterBin = ~uint32(0u);
+	uint32 RasterGroup = ~uint32(0u);
+	uint32 IndirectOffset = 0u;
+
+	FNaniteRasterPipeline RasterPipeline{};
+};
+
+struct FNaniteTranslucencyContext
+{
+	TArray<FNaniteTranslucencyBin> TranslucencyBins;
 };
 
 extern bool ShouldRenderNanite(const FScene* Scene, const FViewInfo& View, bool bCheckForAtomicSupport = true);

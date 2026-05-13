@@ -283,9 +283,7 @@ struct FSplitPatch
 
 	void Decode( uint4 Encoded )
 	{
-		VisibleClusterIndex	= Encoded.x >> 7;
-		TriIndex			= Encoded.x & 0x7F;
-
+		UnpackClusterIndexAndTriIndex(Encoded.x, VisibleClusterIndex, TriIndex);
 		for( int i = 0; i < 3; i++ )
 			Barycentrics[i] = DecodeBarycentrics( Encoded[ i + 1 ] );
 	}

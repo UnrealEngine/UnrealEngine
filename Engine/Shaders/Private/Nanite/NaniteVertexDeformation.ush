@@ -43,6 +43,9 @@ struct FNanitePostDeformVertex
 	// Post-deformed tangent basis of the vertex
 	FNaniteTangentBasis TangentBasis;
 
+	// Curve radius (used only by curve geometry)
+	float CurveRadius;
+
 	// Vertex color
 	float4 Color;
 
@@ -94,6 +97,7 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 	Output.Position				= Input.Position;
 	Output.PrevPosition			= Input.PrevPosition;
 	Output.PreSkinnedNormal		= Output.TangentBasis.TangentZ;
+	Output.CurveRadius			= Input.RawAttributeData.CurveRadius;
 	Output.Color				= Input.RawAttributeData.Color;
 	Output.TexCoords			= Input.RawAttributeData.TexCoords;
 
@@ -582,4 +586,59 @@ FReconstructedVoxelData ReconstructVoxel(FNaniteView NaniteView, FPrimitiveScene
 #endif
 
 	return VoxelData;
+}
+
+// Group of transforms needed to transform a Nanite vertex
+struct FNaniteVertTransforms
+{
+	float4x4 LocalToTranslatedWorld;
+	float4x4 PrevLocalToTranslatedWorld;
+	float4x4 TranslatedWorldToClip;
+	float3x3 LocalToWorldNoScale;
+	float3x3 PrevLocalToWorldNoScale;
+	float3x3 WorldToLocalVector;
+	float3x3 PrevWorldToLocalVector;
+	float3x3 TranslatedWorldToFirstPerson;
+	float3x3 PrevTranslatedWorldToFirstPerson;
+};
+
+FNaniteVertTransforms CalculateNaniteVertexTransforms(FInstanceSceneData InstanceData, FInstanceDynamicData InstanceDynamicData, FNaniteView NaniteView)
+{
+	const float4x4 LocalToTranslatedWorld = InstanceDynamicData.LocalToTranslatedWorld;
+	const float4x4 PrevLocalToTranslatedWorld = InstanceDynamicData.PrevLocalToTranslatedWorld;
+	const float3 InvNonUniformScale = InstanceData.InvNonUniformScale;
+
+	// Should be Pow2(InvScale) but that requires renormalization
+	float3x3 LocalToWorldNoScale = (float3x3)LocalToTranslatedWorld;
+	LocalToWorldNoScale[0] *= InvNonUniformScale.x;
+	LocalToWorldNoScale[1] *= InvNonUniformScale.y;
+	LocalToWorldNoScale[2] *= InvNonUniformScale.z;
+
+	float3x3 PrevLocalToWorldNoScale = (float3x3)PrevLocalToTranslatedWorld;
+	PrevLocalToWorldNoScale[0] *= InvNonUniformScale.x;
+	PrevLocalToWorldNoScale[1] *= InvNonUniformScale.y;
+	PrevLocalToWorldNoScale[2] *= InvNonUniformScale.z;
+
+	float3x3 WorldToLocalVector = DFToFloat3x3(InstanceData.WorldToLocal);
+	
+	// TODO: We need PrevWorldToLocal here, but we don't have it
+	const float3 SqInvNonUniformScale = Pow2(InvNonUniformScale);
+	float3x3 PrevWorldToLocalVector = DFToFloat3x3(InstanceData.PrevLocalToWorld);
+	PrevWorldToLocalVector[0] *= SqInvNonUniformScale.x;
+	PrevWorldToLocalVector[1] *= SqInvNonUniformScale.y;
+	PrevWorldToLocalVector[2] *= SqInvNonUniformScale.z;
+	PrevWorldToLocalVector = transpose(PrevWorldToLocalVector);
+
+	FNaniteVertTransforms Transforms;
+	Transforms.LocalToTranslatedWorld		= LocalToTranslatedWorld;
+	Transforms.PrevLocalToTranslatedWorld	= PrevLocalToTranslatedWorld;
+	Transforms.TranslatedWorldToClip		= NaniteView.TranslatedWorldToClip;
+	Transforms.LocalToWorldNoScale			= LocalToWorldNoScale;
+	Transforms.PrevLocalToWorldNoScale		= PrevLocalToWorldNoScale;
+	Transforms.WorldToLocalVector			= WorldToLocalVector;
+	Transforms.PrevWorldToLocalVector		= PrevWorldToLocalVector;
+	Transforms.TranslatedWorldToFirstPerson = NaniteView.FirstPersonTransform;
+	Transforms.PrevTranslatedWorldToFirstPerson = NaniteView.PrevFirstPersonTransform;
+
+	return Transforms;
 }

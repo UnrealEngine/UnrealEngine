@@ -1239,6 +1239,7 @@ struct FMaterialShaderParametersBase
 			uint64 bIsUsedWithNeuralNetworks : 1;
 			uint64 bIsUsedWithNanite : 1;
 			uint64 bIsUsedWithVoxels : 1;
+			uint64 bIsUsedWithCurves : 1;
 			uint64 bIsStencilTestEnabled : 1;
 			uint64 bIsTranslucencySurface : 1;
 			uint64 bShouldDisableDepthTest : 1;
@@ -2454,6 +2455,7 @@ public:
 	virtual bool IsUsedWithAPEXCloth() const { return false; }
 	virtual bool IsUsedWithNanite() const { return false; }
 	virtual bool IsUsedWithVoxels() const { return false; }
+	virtual bool IsUsedWithCurves() const { return false; }
 	virtual bool IsUsedWithVolumetricCloud() const { return false; }
 	virtual bool IsUsedWithHeterogeneousVolumes() const { return false; }
 	virtual bool SamplesMaterialCache() const { return false; }
@@ -3295,6 +3297,7 @@ public:
 	ENGINE_API virtual bool IsUsedWithInstancedSkinnedMesh() const override;
 	ENGINE_API virtual bool IsUsedWithNanite() const override;
 	ENGINE_API virtual bool IsUsedWithVoxels() const override;
+	ENGINE_API virtual bool IsUsedWithCurves() const override;
 	ENGINE_API virtual bool IsUsedWithVolumetricCloud() const override;
 	ENGINE_API virtual bool IsUsedWithHeterogeneousVolumes() const override;
 	ENGINE_API virtual bool IsUsedWithStaticMesh() const override;

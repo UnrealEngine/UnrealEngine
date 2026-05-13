@@ -2944,7 +2944,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				Nanite::FSharedContext SharedContext{};
 				SharedContext.FeatureLevel = Scene->GetFeatureLevel();
 				SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
-				SharedContext.Pipeline = Nanite::EPipeline::Lumen;
+				SharedContext.Pipeline = Nanite::ERasterPipeline::Lumen;
 
 				const Nanite::FRasterContextInitParams RasterInitParams =
 				{

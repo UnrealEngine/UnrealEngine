@@ -285,8 +285,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 	uint DepthInt;
 	uint VisibleClusterIndex;
 	uint TriIndex;
-	bool bIsImposter;
-	UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex, bIsImposter);
+	UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex);
 
 	float4 SvPosition = float4( PixelPos + 0.5, asfloat( DepthInt ), 1 );
 
@@ -325,7 +324,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		FInstanceViewData InstanceViewData 			= GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 		FCluster Cluster							= GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
 
-		const bool bEvaluateWPO 					= (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0 && !bIsImposter;
+		const bool bEvaluateWPO 					= (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0;
 		const bool bFallbackRaster 					= (VisibleCluster.Flags & NANITE_CULLING_FLAG_FALLBACK_RASTER) != 0;
 
 		uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
@@ -347,7 +346,15 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		const float3 PointTranslatedWorld2 = mul( float4( Verts[2].Position, 1 ), InstanceDynamicData.LocalToTranslatedWorld ).xyz;
 
 		FBarycentrics Barycentrics;
-		if (!Cluster.bVoxel)
+		if (Cluster.bCurve)
+		{
+			const float4 PointClip0 = mul( float4( PointTranslatedWorld0, 1 ), NaniteView.TranslatedWorldToClip );
+			const float4 PointClip1 = mul( float4( PointTranslatedWorld1, 1 ), NaniteView.TranslatedWorldToClip );
+			
+			const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
+			Barycentrics = CalculateSegmentBarycentrics(PixelClip, PointClip0, PointClip1, NaniteView.ViewSizeAndInvSize.zw);
+		}
+		else if (!Cluster.bVoxel)
 		{
 			const float4 PointClip0 = mul( float4( PointTranslatedWorld0, 1 ), NaniteView.TranslatedWorldToClip );
 			const float4 PointClip1 = mul( float4( PointTranslatedWorld1, 1 ), NaniteView.TranslatedWorldToClip );
@@ -374,7 +381,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		
 		FNaniteMaterialFlags RasterMaterialFlags = (FNaniteMaterialFlags)0;
 		uint RasterBin = GetMaterialRasterBinAndFlags(RasterBinMeta, NaniteView, Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRaster, RasterMaterialFlags);
-		RasterBin = RemapRasterBin(RasterBin, RenderFlags, RasterMaterialFlags, Cluster.bVoxel, InstanceViewData.bIsDeforming);
+		RasterBin = RemapRasterBin(RasterBin, RenderFlags, RasterMaterialFlags, Cluster.bVoxel, Cluster.bCurve, InstanceViewData.bIsDeforming);
 
 		const int HierarchyOffset = InstanceData.NaniteHierarchyOffset;
 
@@ -411,6 +418,11 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		{
 			Result = IntToColor(TriIndex);
 			Result = Result * 0.8 + 0.2;
+		}
+		else if (VisualizeMode == NANITE_VISUALIZE_CURVES)
+		{
+			Result = IntToColor(TriIndex);
+			Result = lerp(Result, Cluster.bCurve ? float3(0, 1, 0) : float3(1, 0, 0), 0.5f);
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_VOXELS)
 		{
@@ -762,7 +774,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			}
 		}
 
-		if (Effects.bApplyDebugShading && !Cluster.bVoxel)
+		if (Effects.bApplyDebugShading && !Cluster.bVoxel && !Cluster.bCurve)
 		{
 			// Apply N dot V shading using face normal
 			// TODO: Debug shade voxels? N will need to be done differently here
@@ -846,7 +858,7 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 
 		FNaniteMaterialFlags RasterMaterialFlags = (FNaniteMaterialFlags)0;
 		uint RasterBin = GetMaterialRasterBinAndFlags(RasterBinMeta, NaniteView, Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRaster, RasterMaterialFlags);
-		RasterBin = RemapRasterBin(RasterBin, RenderFlags, RasterMaterialFlags, Cluster.bVoxel, InstanceViewData.bIsDeforming);
+		RasterBin = RemapRasterBin(RasterBin, RenderFlags, RasterMaterialFlags, Cluster.bVoxel, Cluster.bCurve, InstanceViewData.bIsDeforming);
 		
 		const uint AssemblyTransformIndex = IsAssemblyPartCluster(VisibleCluster) ? AssemblyMeta.Load(VisibleCluster.AssemblyTransformIndex * 4u) : (uint)-1;
 

@@ -217,6 +217,11 @@ static bool ShouldCompileDebugViewModeShaders(const FMeshMaterialShaderPermutati
 		return false;
 	}
 
+	if (Parameters.VertexFactoryType && Parameters.VertexFactoryType->SupportsNaniteRendering())
+	{
+		return false;
+	}
+
 	EShaderPermutationFlags Flags = IsDebugViewShaderModeODSCOnly() ? EShaderPermutationFlags::IsODSCOnly : EShaderPermutationFlags::HasEditorOnlyData | EShaderPermutationFlags::IsODSCOnly;
 	return EnumHasAnyFlags(Parameters.Flags, Flags);
 }

@@ -1555,7 +1555,8 @@ static void RenderShadowDepthAtlasNanite(
 						Initializer.PrevViewMatrices = Initializer.ViewMatrices;
 						Initializer.HZBTestViewRect = ProjectedShadowInfo->GetInnerViewRect();
 						Initializer.MaxPixelsPerEdgeMultipler = 1.0f / FShadowSceneRenderer::ComputeNaniteShadowsLODScaleFactor();
-	
+						Nanite::SetViewFrameIndex(ProjectedShadowInfo->ShadowDepthView, Initializer);
+
 						// Orthographic shadow projections want depth clamping rather than clipping
 						Initializer.Flags = ProjectedShadowInfo->ShouldClampToNearPlane() ? 0u : NANITE_VIEW_FLAG_NEAR_CLIP;
 	
@@ -1588,7 +1589,7 @@ static void RenderShadowDepthAtlasNanite(
 			Nanite::FSharedContext SharedContext{};
 			SharedContext.FeatureLevel = Scene.GetFeatureLevel();
 			SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
-			SharedContext.Pipeline = Nanite::EPipeline::Shadows;
+			SharedContext.Pipeline = Nanite::ERasterPipeline::Shadows;
 	
 			// NOTE: Rendering into an atlas like this is not going to work properly with HZB, but we are not currently using HZB here.
 			// It might be worthwhile going through the virtual SM rendering path even for "dense" cases even just for proper handling of all the details.
@@ -1954,7 +1955,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 					Nanite::FSharedContext SharedContext{};
 					SharedContext.FeatureLevel = Scene->GetFeatureLevel();
 					SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
-					SharedContext.Pipeline = Nanite::EPipeline::Shadows;
+					SharedContext.Pipeline = Nanite::ERasterPipeline::Shadows;
 					
 					FRDGTextureRef PrevHZB = (bUseHZB && PrevShadowState && PrevShadowState->HZB) ? GraphBuilder.RegisterExternalTexture(PrevShadowState->HZB) : nullptr;
 
@@ -2012,6 +2013,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 						Params.PrevViewMatrices = Params.ViewMatrices;
 						Params.HZBTestViewRect = ShadowViewRect;
 						Params.MaxPixelsPerEdgeMultipler = 1.0f / FShadowSceneRenderer::ComputeNaniteShadowsLODScaleFactor();
+						Nanite::SetViewFrameIndex(&SceneView, Params);
 
 						// Cubemap shadows reverse the cull mode due to the face matrices (see FShadowDepthPassMeshProcessor::AddMeshBatch)
 						Params.Flags |= NANITE_VIEW_FLAG_REVERSE_CULLING;

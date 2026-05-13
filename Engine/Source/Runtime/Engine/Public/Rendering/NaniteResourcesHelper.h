@@ -275,10 +275,8 @@ namespace Nanite
 					Entry.bHasInvalidUsage |= (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_SkeletalMesh) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
 				}
 
-				if (BlendMode == BLEND_Masked)
-				{
-					Audit.bHasMasked = true;
-				}
+				Audit.bHasMasked |= (BlendMode == BLEND_Masked);
+				Entry.bHasTranslucency = IsTranslucentOnlyBlendMode(BlendMode);
 
 				if (Material->bIsSky)
 				{

@@ -1590,7 +1590,7 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 	Nanite::FSharedContext SharedContext{};
 	SharedContext.FeatureLevel = Renderer->Scene->GetFeatureLevel();
 	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
-	SharedContext.Pipeline = Nanite::EPipeline::MaterialCache;
+	SharedContext.Pipeline = Nanite::ERasterPipeline::MaterialCache;
 
 	// Create context, tile all pages horizontally
 	const Nanite::FRasterContextInitParams RasterInitParams =
@@ -1651,6 +1651,8 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 	RasterUniformParameters->InvDiceRate = RasterResults.InvDiceRate;
 	RasterUniformParameters->RenderFlags = RasterResults.RenderFlags;
 	RasterUniformParameters->DebugFlags = RasterResults.DebugFlags;
+	RasterUniformParameters->CurveSubdivisionThreshold = Nanite::FGlobalResources::GetCurveSubdivisionThreshold();
+	RasterUniformParameters->CurveSubdivisionMaxSegments = Nanite::FGlobalResources::GetCurveSubdivisionMaxSegments();
 
 	FNaniteShadingUniformParameters* ShadingUniformParameters = GraphBuilder.AllocParameters<FNaniteShadingUniformParameters>();
 	ShadingUniformParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);

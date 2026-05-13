@@ -208,6 +208,7 @@ void FWaterInfoTexturePassMeshProcessor::CollectPSOInitializers(const FSceneText
 				false, // 128bit
 				false, // bIsDebug
 				GBL_Default, // Currently only Nanite supports non-default layout
+				nullptr, // Mesh Shader
 				&PassShaders.VertexShader,
 				&PassShaders.PixelShader
 			))
@@ -290,6 +291,7 @@ bool FWaterInfoTexturePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTR
 				false, // 128bit
 				false, // bIsDebug
 				GBL_Default, // Currently only Nanite uses non-default layout
+				nullptr, // Mesh Shader
 				&PassShaders.VertexShader,
 				&PassShaders.PixelShader
 			))

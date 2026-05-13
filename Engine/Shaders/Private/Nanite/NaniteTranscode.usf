@@ -301,7 +301,7 @@ template<uint NumTexCoords>
 void TranscodeVertexAttributes(FPageDiskHeader PageDiskHeader, FClusterDiskHeader ClusterDiskHeader, FCluster Cluster, uint DstPageBaseOffset, uint LocalClusterIndex, uint VertexIndex,
 								FCluster RefCluster, uint RefPageBaseOffset, uint RefVertexIndex, uint SrcPageBaseOffset)
 {
-	const uint CompileTimeMaxAttributeBits = CalculateMaxAttributeBits(NumTexCoords);
+	const uint CompileTimeMaxAttributeBits = CalculateMaxAttributeBits(NumTexCoords, Cluster.CompileTimeCouldBeCurve);
 
 	FBitStreamWriterState OutputStream = BitStreamWriter_Create_Aligned(DstPageBaseOffset + Cluster.AttributeOffset, VertexIndex * Cluster.BitsPerAttribute);	
 
@@ -315,6 +315,11 @@ void TranscodeVertexAttributes(FPageDiskHeader PageDiskHeader, FClusterDiskHeade
 	const int NumTangentBits = (Cluster.bHasTangents ? (1 + Cluster.TangentPrecision) : 0);
 	const uint PackedTangent = BitStreamReader_Read_RW(DstPageBuffer, InputStream, NumTangentBits, 1 + NANITE_MAX_TANGENT_QUANTIZATION_BITS);
 	BitStreamWriter_Writer(DstPageBuffer, OutputStream, PackedTangent, NumTangentBits, 1 + NANITE_MAX_TANGENT_QUANTIZATION_BITS);
+
+	// Curve radius
+	const int NumCurveRadiusBits = Cluster.bHasCurveRadius ? Cluster.CurveRadiusBits : 0;
+	const uint PackedCurveRadius = BitStreamReader_Read_RW(DstPageBuffer, InputStream, NumCurveRadiusBits, NANITE_MAX_CURVE_RADIUS_QUANTIZATION_BITS);
+	BitStreamWriter_Writer(DstPageBuffer, OutputStream, PackedCurveRadius, NumCurveRadiusBits, NANITE_MAX_CURVE_RADIUS_QUANTIZATION_BITS);
 
 	// Color
     {
@@ -484,6 +489,7 @@ void TranscodePageIndependent(uint ClusterInstallIndex, uint WaveNumActiveLanes,
 
 	const uint NormalBytesPerValue = (Cluster.NormalPrecision + 7) / 8;
 	const uint TangentBytesPerValue = (Cluster.TangentPrecision + 1 + 7) / 8;
+	const uint CurveRadiusBytesPerValue = (Cluster.CurveRadiusBits + 7) / 8;
 	const uint3 NormalLowMidHighOffsets = NextLowMidHighOffsets;
 	NextLowMidHighOffsets += LowMidHighIncrement(NormalBytesPerValue, 2 * NumNonRefVertices);
 
@@ -491,6 +497,12 @@ void TranscodePageIndependent(uint ClusterInstallIndex, uint WaveNumActiveLanes,
 	if (Cluster.bHasTangents)
 	{
 		NextLowMidHighOffsets += LowMidHighIncrement(TangentBytesPerValue, NumNonRefVertices);
+	}
+
+	const uint3 CurveRadiusLowMidHighOffsets = NextLowMidHighOffsets;
+	if (Cluster.bHasCurveRadius)
+	{
+		NextLowMidHighOffsets += LowMidHighIncrement(CurveRadiusBytesPerValue, NumNonRefVertices);
 	}
 
 	const uint3 VertexColorLowMidHighOffsets = NextLowMidHighOffsets;
@@ -504,6 +516,7 @@ void TranscodePageIndependent(uint ClusterInstallIndex, uint WaveNumActiveLanes,
 	int4 PrevPassPosition = int4(int3(int(1) << Cluster.PosBits) >> 1, 0);	
 	int4 PrevPassNormal = 0;
 	int4 PrevPassTangent = 0;
+	int4 PrevPassCurveRadius = 0;
 	int4 PrevPassVertexColor = 0;
 	int4 PrevPassUVs[NANITE_MAX_UVS] = {int4(0,0,0,0), int4(0,0,0,0), int4(0,0,0,0), int4(0,0,0,0)};
 
@@ -537,6 +550,13 @@ void TranscodePageIndependent(uint ClusterInstallIndex, uint WaveNumActiveLanes,
 			const uint NumTangentBits = Cluster.TangentPrecision + 1;
 			const int4 PackedTangent = UnpackZigZagDeltas<1, NANITE_MAX_TANGENT_AND_SIGN_QUANTIZATION_BYTES>(SrcPageBuffer, TangentLowMidHighOffsets, TangentBytesPerValue, NonRefVertexIndex, PrevPassTangent) & ((1u << NumTangentBits) - 1u);
 			BitStreamWriter_Writer(DstPageBuffer, AttribStream, PackedTangent.x, NumTangentBits, NANITE_MAX_TANGENT_QUANTIZATION_BITS + 1);
+		}
+
+		if (Cluster.bHasCurveRadius)
+		{
+			const uint NumCurveRadiusBits = Cluster.CurveRadiusBits;
+			const uint PackedCurveRadius = UnpackZigZagDeltas<1, NANITE_MAX_CURVE_RADIUS_QUANTIZATION_BYTES>(SrcPageBuffer, CurveRadiusLowMidHighOffsets, CurveRadiusBytesPerValue, NonRefVertexIndex, PrevPassCurveRadius).x & ((1u << NumCurveRadiusBits) - 1u);
+			BitStreamWriter_Writer(DstPageBuffer, AttribStream, PackedCurveRadius, NumCurveRadiusBits, NANITE_MAX_CURVE_RADIUS_QUANTIZATION_BITS);
 		}
 
 		if (Cluster.ColorMode == NANITE_VERTEX_COLOR_MODE_VARIABLE)

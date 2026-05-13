@@ -27,6 +27,8 @@ struct FStaticMeshBuildVertex
 	FVector3f TangentY;
 	FVector3f TangentZ;
 
+	float CurveRadius;
+
 	FVector2f UVs[MAX_STATIC_TEXCOORDS];
 	FColor Color;
 };
@@ -71,6 +73,7 @@ struct FConstMeshBuildVertexView
 	TStridedView<const FVector3f> TangentX;
 	TStridedView<const FVector3f> TangentY;
 	TStridedView<const FVector3f> TangentZ;
+	TStridedView<const float> CurveRadius;
 	TArray<TStridedView<const uint16>> BoneIndices;
 	TArray<TStridedView<const uint16>> BoneWeights;
 	TArray<TStridedView<const FVector2f>, TInlineAllocator<1>> UVs;
@@ -83,6 +86,7 @@ struct FMeshBuildVertexView
 	TStridedView<FVector3f> TangentX;
 	TStridedView<FVector3f> TangentY;
 	TStridedView<FVector3f> TangentZ;
+	TStridedView<float> CurveRadius;
 	TArray<TStridedView<uint16>> BoneIndices;
 	TArray<TStridedView<uint16>> BoneWeights;
 	TArray<TStridedView<FVector2f>, TInlineAllocator<1>> UVs;
@@ -95,6 +99,7 @@ struct FMeshBuildVertexData
 	TArray<FVector3f> TangentX;
 	TArray<FVector3f> TangentY;
 	TArray<FVector3f> TangentZ;
+	TArray<float> CurveRadius;
 	TArray<TArray<uint16>> BoneIndices;
 	TArray<TArray<uint16>> BoneWeights;
 	TArray<TArray<FVector2f>, TInlineAllocator<1>> UVs;
@@ -106,6 +111,7 @@ struct FMeshBuildVertexData
 		TangentX.Empty(Slack);
 		TangentY.Empty(Slack);
 		TangentZ.Empty(Slack);
+		CurveRadius.Empty(Slack);
 		Color.Empty(Slack);
 
 		BoneIndices.SetNum(NumBoneInfluences);
@@ -188,6 +194,7 @@ inline FMeshBuildVertexView MakeMeshBuildVertexView(TArray<FStaticMeshBuildVerte
 		View.TangentX = MakeStridedView(InVertices, &FStaticMeshBuildVertex::TangentX);
 		View.TangentY = MakeStridedView(InVertices, &FStaticMeshBuildVertex::TangentY);
 		View.TangentZ = MakeStridedView(InVertices, &FStaticMeshBuildVertex::TangentZ);
+		View.CurveRadius = MakeStridedView(InVertices, &FStaticMeshBuildVertex::CurveRadius);
 		for (int32 UVCoord = 0; UVCoord < MAX_STATIC_TEXCOORDS; ++UVCoord)
 		{
 			View.UVs.Add(MakeStridedView(sizeof(FStaticMeshBuildVertex), &InVertices[0].UVs[UVCoord], InVertices.Num()));
@@ -208,6 +215,7 @@ inline FConstMeshBuildVertexView MakeConstMeshBuildVertexView(const TConstArrayV
 		View.TangentX = MakeConstStridedView(InVertices, &FStaticMeshBuildVertex::TangentX);
 		View.TangentY = MakeConstStridedView(InVertices, &FStaticMeshBuildVertex::TangentY);
 		View.TangentZ = MakeConstStridedView(InVertices, &FStaticMeshBuildVertex::TangentZ);
+		View.CurveRadius = MakeConstStridedView(InVertices, &FStaticMeshBuildVertex::CurveRadius);
 		for (int32 UVCoord = 0; UVCoord < MAX_STATIC_TEXCOORDS; ++UVCoord)
 		{
 			View.UVs.Add(MakeConstStridedView(sizeof(FStaticMeshBuildVertex), &InVertices[0].UVs[UVCoord], InVertices.Num()));
@@ -228,6 +236,7 @@ inline FMeshBuildVertexView MakeMeshBuildVertexView(FMeshBuildVertexData& InVert
 		View.TangentX	= MakeStridedView(InVertexData.TangentX);
 		View.TangentY	= MakeStridedView(InVertexData.TangentY);
 		View.TangentZ	= MakeStridedView(InVertexData.TangentZ);
+		View.CurveRadius= MakeStridedView(InVertexData.CurveRadius);
 		View.Color		= MakeStridedView(InVertexData.Color);
 
 		View.BoneIndices.Reserve(InVertexData.BoneIndices.Num());
@@ -282,6 +291,7 @@ inline FConstMeshBuildVertexView MakeConstMeshBuildVertexView(const FMeshBuildVe
 		View.TangentX	= MakeStridedView(InVertexData.TangentX);
 		View.TangentY	= MakeStridedView(InVertexData.TangentY);
 		View.TangentZ	= MakeStridedView(InVertexData.TangentZ);
+		View.CurveRadius= MakeStridedView(InVertexData.CurveRadius);
 		View.Color		= MakeStridedView(InVertexData.Color);
 
 		View.BoneIndices.Reserve(InVertexData.BoneIndices.Num());
@@ -337,6 +347,7 @@ inline FStaticMeshBuildVertex MakeStaticMeshVertex(const FMeshBuildVertexView& V
 	Vertex.TangentX = View.TangentX[Index];
 	Vertex.TangentY = View.TangentZ[Index];
 	Vertex.TangentZ = View.TangentY[Index];
+	Vertex.CurveRadius = View.CurveRadius.Num() > 0 ? View.CurveRadius[Index] : 0.f;
 
 	for (int32 UVCoord = 0; UVCoord < View.UVs.Num(); ++UVCoord)
 	{
@@ -367,6 +378,7 @@ inline FStaticMeshBuildVertex MakeStaticMeshVertex(const FMeshBuildVertexData& I
 	Output.TangentX = InVertexData.TangentX[Index];
 	Output.TangentY = InVertexData.TangentY[Index];
 	Output.TangentZ = InVertexData.TangentZ[Index];
+	Output.CurveRadius = InVertexData.CurveRadius.Num() ? InVertexData.CurveRadius[Index] : 0.f;
 	Output.Color = InVertexData.Color.Num() ? InVertexData.Color[Index] : FColor::White;
 	
 	for (int32 UVCoord = 0; UVCoord < InVertexData.UVs.Num(); ++UVCoord)

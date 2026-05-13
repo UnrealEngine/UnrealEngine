@@ -112,6 +112,7 @@ void TransformNodeCullingBounds(
 	FPrimitiveSceneData PrimitiveData,
 	FInstanceSceneData InstanceData,
 	FCluster Cluster,
+	FHierarchyNodeSlice HierarchyNodeSlice,
 	bool bCompileTimeCluster,
 	bool bIsAssemblyPart,
 	uint CullingFlags,
@@ -198,20 +199,38 @@ void TransformNodeCullingBounds(
 				}
 			}
 		}
+		else if (HierarchyNodeSlice.NumBones > 0
+		#if DEBUG_FLAGS
+			&& (DebugFlags & NANITE_DEBUG_FLAG_DISABLE_SKINNED_NODE_BOUNDS) == 0
+		#endif
+		)
+		{
+			const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+
+			float3 BoundsMin =  1e20f;
+			float3 BoundsMax = -1e20f;
+
+			for (uint i = 0; i < HierarchyNodeSlice.NumBones; ++i)
+			{
+				const uint PackedBoneIndices = HierarchyBuffer.Load((PrimitiveData.NaniteHierarchyOffset + HierarchyNodeSlice.BoneIndicesOffsetInDwords + (i >> 1u)) * 4);
+				const uint BoneIndex = BitFieldExtractU32(PackedBoneIndices, NANITE_MAX_BONE_INDEX_BITS, (i & 1u) ? NANITE_MAX_BONE_INDEX_BITS : 0u);
+				const float4x3 BoneTransform = LoadSkinningBoneTransform(GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, false) + BoneIndex);
+
+				const float3 Center	= mul(float4(Bounds.BoxCenter, 1.0f), BoneTransform);
+				const float3 Delta	= mul(Bounds.BoxExtent, abs((float3x3)BoneTransform));
+
+				BoundsMin = min(BoundsMin, Center - Delta);
+				BoundsMax = max(BoundsMax, Center + Delta);
+			}
+
+			Bounds.BoxCenter = (BoundsMax + BoundsMin) * 0.5f;
+			Bounds.BoxExtent = (BoundsMax - BoundsMin) * 0.5f;
+		}
 		else
 		{
-			// TODO: Nanite-Skinning - Fun hack to temporarily "fix" broken cluster culling and VSM
-			// Set the cluster bounds for skinned meshes equal to the skinned instance local bounds
-			// for clusters and also node hierarchy slices. This satisfies the constraint that all
-			// clusters in a node hierarchy have bounds fully enclosed in the parent bounds (monotonic).
+			// Fallback when per-node bone indices are unavailable
+			// Use conservative instance bounds to maintain monotonicity with parent nodes.
 
-			// Note: We do not touch the bounding sphere in Bounds because that would break actual
-			// LOD decimation of the Nanite mesh. Instead we leave these in the offline computed ref-pose
-			// so that we get reasonable "small enough to draw" calculations driving the actual LOD.
-
-			// This is not a proper solution, as it hurts culling rate, and also causes VSM to touch far
-			// more pages than necessary. But it's decent in the short term during R&D on a proper calculation.
-		
 			Bounds.BoxExtent = InstanceData.LocalBoundsExtent;
 			Bounds.BoxCenter = InstanceData.LocalBoundsCenter;
 		}
@@ -234,55 +253,6 @@ uint GetInclusiveRectArea(uint4 Rect)
 		return (Size.x  + 1) * (Size.y + 1);
 	}
 	return 0;
-}
-
-float2 GetProjectedEdgeScales(FNaniteView NaniteView, FInstanceSceneData InstanceData, FInstanceDynamicData DynamicData, float4 Bounds)	// float2(min, max)
-{
-	if( NaniteView.ViewToClip[ 3 ][ 3 ] >= 1.0f )
-	{
-		// Ortho
-		return float2( 1, 1 );
-	}
-	float3 Center = mul( float4( Bounds.xyz, 1.0f ), DynamicData.LocalToTranslatedWorld ).xyz;
-	float Radius = Bounds.w * InstanceData.NonUniformScale.w;
-
-	float ZNear = NaniteView.NearPlane;
-	float DistToClusterSq = length2( Center );	// camera origin in (0,0,0)
-	
-	float Z = dot(NaniteView.ViewForward.xyz, Center);
-	float XSq = DistToClusterSq - Z * Z;
-	float X = sqrt( max(0.0f, XSq) );
-	float DistToTSq = DistToClusterSq - Radius * Radius;
-	float DistToT = sqrt( max(0.0f, DistToTSq) );
-	float ScaledCosTheta = DistToT;
-	float ScaledSinTheta = Radius;
-	float ScaleToUnit = rcp( DistToClusterSq );
-	float By = (  ScaledSinTheta * X + ScaledCosTheta * Z ) * ScaleToUnit;
-	float Ty = ( -ScaledSinTheta * X + ScaledCosTheta * Z ) * ScaleToUnit;
-	
-	float H = ZNear - Z;
-	if( DistToTSq < 0.0f || By * DistToT < ZNear )
-	{
-		float Bx = max( X - sqrt( Radius * Radius - H * H ), 0.0f );
-		By = ZNear * rsqrt( Bx * Bx + ZNear * ZNear );
-	}
-
-	if( DistToTSq < 0.0f || Ty * DistToT < ZNear )
-	{	
-		float Tx = X + sqrt( Radius * Radius - H * H );
-		Ty = ZNear * rsqrt( Tx * Tx + ZNear * ZNear );
-	}
-
-	bool bVisibleAngleSpansZero = Radius * Radius - XSq >= Square( max( H, 0 ) ); // From: Z + sqrt(R^2 - X^2) >= ZNear
-	float MinZ = max( Z - Radius, ZNear );
-	float MaxZ = max( Z + Radius, ZNear );
-	float MinCosAngle = Ty;
-	float MaxCosAngle = bVisibleAngleSpansZero ? 1.0f : By;
-
-	if(Z + Radius > ZNear)
-		return float2( MinZ * MinCosAngle, MaxZ * MaxCosAngle );
-	else
-		return float2( 0.0f, 0.0f );
 }
 
 bool ShouldVisitChildInternal(
@@ -498,7 +468,7 @@ struct FNaniteTraversalClusterCullCallback
 			}
 		#endif
 
-			TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, (FCluster)0, false, bHasAssemblyTransform, CandidateNode.Flags, bExpandWPOBounds, NodeBounds);
+			TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, (FCluster)0, HierarchyNodeSlice, false, bHasAssemblyTransform, CandidateNode.Flags, bExpandWPOBounds, NodeBounds);
 
 		#if NANITE_PLATFORM_RELOAD_NANITE_VIEW
 			// While logically a no-op, this breaks the SSA dependencies on the original NaniteView, which helps some compilers defer member loads
@@ -793,7 +763,7 @@ struct FNaniteTraversalClusterCullCallback
 		bExpandWPOBounds = bWPOAllowed;
 #endif
 
-		TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, Cluster, true, bIsAssemblyPartCluster, VisibleCluster.Flags, bExpandWPOBounds, ClusterBounds);
+		TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, Cluster, (FHierarchyNodeSlice)0, true, bIsAssemblyPartCluster, VisibleCluster.Flags, bExpandWPOBounds, ClusterBounds);
 
 		bool bUseHWRaster = false;
 
@@ -894,6 +864,12 @@ struct FNaniteTraversalClusterCullCallback
 
 		if (Cull.bIsVisible)
 		{
+			// Never classify curve cluster as HW
+			if (Cluster.bCurve)
+			{
+				bUseHWRaster = false;
+			}
+
 			if (!Cull.bWasOccluded)
 			{
 				const uint2 TotalPrevDrawClusters = (RenderFlags & NANITE_RENDER_FLAG_HAS_PREV_DRAW_DATA) ? InTotalPrevDrawClusters[0] : 0;

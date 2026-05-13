@@ -51,6 +51,8 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"DerivedDataCache",
+						"MeshBuilder",
+						"NaniteBuilder"
 					});
 
 				PrivateIncludePathModuleNames.AddRange(

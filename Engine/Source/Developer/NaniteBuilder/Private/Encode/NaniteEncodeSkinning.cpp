@@ -276,6 +276,7 @@ void CalculateInfluences(FBoneInfluenceInfo& InfluenceInfo, const FCluster& Clus
 	
 	InfluenceInfo.NumVertexBoneInfluences	= MaxVertexInfluences;
 	InfluenceInfo.NumVertexBoneIndexBits	= FMath::CeilLogTwo(MaxBoneIndex + 1u);
+	check(InfluenceInfo.NumVertexBoneIndexBits <= NANITE_MAX_BONE_INDEX_BITS);
 	InfluenceInfo.NumVertexBoneWeightBits	= MaxVertexInfluences > 1 ? BoneWeightPrecision : 0u;	// Drop bone weights if only one bone is used
 }
 

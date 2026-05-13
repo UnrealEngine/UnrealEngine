@@ -43,6 +43,7 @@
 #include "SceneInterface.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "GroomVisualizationData.h"
+#include "NaniteGroomAsset.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"
@@ -1911,28 +1912,31 @@ void UGroomComponent::SetForcedLOD(int32 CurrLODIndex)
 	const bool bPredictionLoad = GHairStrands_Streaming_Prediction && bHasLODSwitch && CurrLODIndex > 0 && CurrLODIndex < PrevLODIndex;
 
 	// Do not invalidate completly the proxy, but just update LOD index on the rendering thread	
-	if (FHairStrandsSceneProxy* GroomSceneProxy = (FHairStrandsSceneProxy*)SceneProxy)
+	if (GroomAsset && !GroomAsset->UsesNanite())
 	{
-		const EHairLODSelectionType LocalLODSelectionType = LODSelectionType;
-		ENQUEUE_RENDER_COMMAND(FHairComponentSendLODIndex)(/*UE::RenderCommandPipe::Groom,*/
-		[GroomSceneProxy, CurrLODIndex, LocalLODSelectionType, bHasLODSwitch, bPredictionLoad](FRHICommandListImmediate& RHICmdList)
+		if (FHairStrandsSceneProxy* GroomSceneProxy = (FHairStrandsSceneProxy*)SceneProxy)
 		{
-			for (const TRefCountPtr<FHairGroupInstance>& Instance : GroomSceneProxy->HairGroupInstances)
+			const EHairLODSelectionType LocalLODSelectionType = LODSelectionType;
+			ENQUEUE_RENDER_COMMAND(FHairComponentSendLODIndex)(/*UE::RenderCommandPipe::Groom,*/
+			[GroomSceneProxy, CurrLODIndex, LocalLODSelectionType, bHasLODSwitch, bPredictionLoad](FRHICommandListImmediate& RHICmdList)
 			{
-				Instance->Debug.LODForcedIndex = CurrLODIndex;
-				Instance->Debug.LODSelectionTypeForDebug = LocalLODSelectionType;
-
-				if (bHasLODSwitch)
+				for (const TRefCountPtr<FHairGroupInstance>& Instance : GroomSceneProxy->HairGroupInstances)
 				{
-					AddHairStreamingRequest(Instance, CurrLODIndex);
-				}
+					Instance->Debug.LODForcedIndex = CurrLODIndex;
+					Instance->Debug.LODSelectionTypeForDebug = LocalLODSelectionType;
 
-				if (bPredictionLoad)
-				{
-					AddHairStreamingRequest(Instance, CurrLODIndex-1);
+					if (bHasLODSwitch)
+					{
+						AddHairStreamingRequest(Instance, CurrLODIndex);
+					}
+
+					if (bPredictionLoad)
+					{
+						AddHairStreamingRequest(Instance, CurrLODIndex-1);
+					}
 				}
-			}
-		});
+			});
+		}
 	}
 }
 
@@ -2094,7 +2098,22 @@ FPrimitiveSceneProxy* UGroomComponent::CreateSceneProxy()
 	{
 		return nullptr;
 	}
-	return new FHairStrandsSceneProxy(this);
+
+	if (FGroomAssetRenderData* LocalRenderData = GroomAsset->GetRenderData())
+	{
+		if (LocalRenderData->GetMaterialAudit())
+		{
+			return ::new Nanite::FGroomSceneProxy(*LocalRenderData->GetMaterialAudit(), this, GroomAsset, LocalRenderData);
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+	else
+	{
+		return new FHairStrandsSceneProxy(this);
+	}
 }
 
 

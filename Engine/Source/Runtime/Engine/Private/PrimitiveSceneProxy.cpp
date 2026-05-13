@@ -859,7 +859,6 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 		Builder.NaniteResourceID(NaniteResourcePrimitiveInfo.ResourceID)
 			.NaniteHierarchyOffset(NaniteResourcePrimitiveInfo.HierarchyOffset)
 			.NaniteAssemblyInfo(NaniteResourcePrimitiveInfo.AssemblyTransformOffset, NaniteResourcePrimitiveInfo.AssemblyTransformCount)
-			.NaniteImposterIndex(NaniteResourcePrimitiveInfo.ImposterIndex)
 			.NaniteFilterFlags(NaniteFilterFlags)
 			.NaniteRayTracingDataOffset(NaniteRayTracingDataOffset)
 			.ReverseCulling(bReverseCulling)

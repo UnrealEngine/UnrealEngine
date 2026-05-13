@@ -63,7 +63,7 @@ struct FPackedNaniteView
 	float		InvFirstPersonTransform2; // 2,2
 	uint		LightingChannelMask;
 	int			SceneRendererPrimaryViewId;
+	uint		FrameIndex;
 	float		Pad0;
 	float		Pad1;
-	float		Pad2;
 };

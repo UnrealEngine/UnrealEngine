@@ -261,6 +261,9 @@ void TessellateAndDisplace(
 				DisplacementMaps );
 		} );
 
+	// CurveRadius not supported on displaced triangle mesh
+	check(Verts.CurveRadius.Num() == 0);
+
 	const bool bHasVertexColor = Verts.Color.Num() > 0;
 	
 	Verts.Position.SetNumUninitialized(LerpVerts.Num());

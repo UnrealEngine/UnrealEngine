@@ -71,19 +71,11 @@ static FAutoConsoleVariableRef CVarNaniteStreamingNumInitialRootPages(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
-static int32 GNaniteStreamingNumInitialImposters = 2048;
-static FAutoConsoleVariableRef CVarNaniteStreamingNumInitialImposters(
-	TEXT("r.Nanite.Streaming.NumInitialImposters"),
-	GNaniteStreamingNumInitialImposters,
-	TEXT("Number of imposters in initial allocation. Allowed to grow on demand if r.Nanite.Streaming.DynamicallyGrowAllocations is enabled."),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly
-);
-
 static int32 GNaniteStreamingDynamicallyGrowAllocations = 1;
 static FAutoConsoleVariableRef CVarNaniteStreamingDynamicallyGrowAllocations(
 	TEXT("r.Nanite.Streaming.DynamicallyGrowAllocations"),
 	GNaniteStreamingDynamicallyGrowAllocations,
-	TEXT("Determines if root page and imposter allocations are allowed to grow dynamically from initial allocation set by r.Nanite.Streaming.NumInitialRootPages and r.Nanite.Streaming.NumInitialImposters"),
+	TEXT("Determines if root page allocations are allowed to grow dynamically from initial allocation set by r.Nanite.Streaming.NumInitialRootPages"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
@@ -92,14 +84,6 @@ static FAutoConsoleVariableRef CVarNaniteStreamingMaxPendingPages(
 	TEXT("r.Nanite.Streaming.MaxPendingPages"),
 	GNaniteStreamingMaxPendingPages,
 	TEXT("Maximum number of pages that can be pending for installation."),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly
-);
-
-static int32 GNaniteStreamingImposters = 1;
-static FAutoConsoleVariableRef CVarNaniteStreamingImposters(
-	TEXT("r.Nanite.Streaming.Imposters"),
-	GNaniteStreamingImposters,
-	TEXT("Load imposters used for faster rendering of distant objects. Requires additional memory and might not be worthwhile for scenes with HLOD or no distant objects."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
@@ -225,7 +209,6 @@ static_assert(NANITE_MAX_RESOURCE_PAGES_BITS + NANITE_MAX_GROUP_PARTS_BITS + NAN
 DECLARE_STATS_GROUP_SORTBYNAME(	TEXT("NaniteStreaming"),					STATGROUP_NaniteStreaming,								STATCAT_Advanced);
 
 DECLARE_DWORD_ACCUMULATOR_STAT( TEXT("Nanite Resources"),					STAT_NaniteStreaming00_NaniteResources,					STATGROUP_NaniteStreaming);
-DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("Imposters"),							STAT_NaniteStreaming01_Imposters,						STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("HierarchyNodes"),						STAT_NaniteStreaming02_HierarchyNodes,					STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("    Peak"),							STAT_NaniteStreaming03_PeakHierarchyNodes,				STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT( TEXT("    Max Depth"),						STAT_NaniteStreaming04_MaxHierarchyLevels,				STATGROUP_NaniteStreaming);
@@ -237,7 +220,6 @@ DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("    Limit"),							STAT_NaniteStreaming09_
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("Streaming Pool Pages"),				STAT_NaniteStreaming0A_StreamingPoolPages,				STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("Total Streaming Pages"),				STAT_NaniteStreaming0B_TotalStreamingPages,				STATGROUP_NaniteStreaming);
 
-DECLARE_FLOAT_ACCUMULATOR_STAT( TEXT("Imposter Size (MB)"),					STAT_NaniteStreaming10_ImpostersSizeMB,					STATGROUP_NaniteStreaming);
 DECLARE_FLOAT_ACCUMULATOR_STAT(	TEXT("Hierarchy Size (MB)"),				STAT_NaniteStreaming11_HiearchySizeMB,					STATGROUP_NaniteStreaming);
 
 DECLARE_FLOAT_ACCUMULATOR_STAT(	TEXT("Total Pool Size (MB)"),				STAT_NaniteStreaming12_TotalPoolSizeMB,					STATGROUP_NaniteStreaming);
@@ -581,14 +563,12 @@ void FStreamingManager::InitRHI(FRHICommandListBase& RHICmdList)
 
 	// Keep non-reserved resource allocations grow only for now to avoid repeating expensive resizes
 	Hierarchy.Allocator = FSpanAllocator(true);
-	ImposterData.Allocator = FSpanAllocator(true);
 
 	if (!bReservedResource || GNaniteStreamingReservedResourceRootPageGrowOnly != 0)
 	{
 		ClusterPageData.Allocator = FSpanAllocator(true);
 	}
 		
-	ImposterData.DataBuffer = AllocatePooledBufferCurrentLLMTag(RHICmdList, FRDGBufferDesc::CreateByteAddressDesc(4), TEXT("Nanite.StreamingManager.ImposterData"));
 	ClusterPageData.DataBuffer = AllocatePooledBufferCurrentLLMTag(RHICmdList, ClusterDataBufferDesc, TEXT("Nanite.StreamingManager.ClusterPageData"));
 	Hierarchy.DataBuffer = AllocatePooledBufferCurrentLLMTag(RHICmdList, FRDGBufferDesc::CreateByteAddressDesc(4), TEXT("Nanite.StreamingManager.HierarchyData"));
 
@@ -703,7 +683,6 @@ void FStreamingManager::ReleaseRHI()
 		FMemory::Free(FixupChunk);
 	}
 
-	ImposterData.Release();
 	ClusterPageData.Release();
 	Hierarchy.Release();
 	ReadbackManager.Reset();
@@ -732,12 +711,15 @@ void FStreamingManager::Add( FResources* Resources )
 
 		const uint32 NumHierarchyNodes = Resources->HierarchyNodes.Num();
 		const uint32 NumHierarchyNodeDwords = NumHierarchyNodes * NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS;
-		const uint32 NumAssemblyTransformDwords = Resources->AssemblyTransforms.Num() * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
+		const uint32 NumBoneIndexDwords = Resources->BoneIndices.Num();
+		const uint32 NumAssemblyTransforms = Resources->AssemblyTransforms.Num();
+		const uint32 NumAssemblyTransformDwords = NumAssemblyTransforms * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
 		const uint32 NumBoneAttachmentDataDwords = Resources->AssemblyBoneAttachmentData.Num();
-		const uint32 TotalHierarchyDwords = NumHierarchyNodeDwords + NumAssemblyTransformDwords + NumBoneAttachmentDataDwords;
+		const uint32 TotalHierarchyDwords = NumHierarchyNodeDwords + NumBoneIndexDwords + NumAssemblyTransformDwords + NumBoneAttachmentDataDwords;
 
 		Resources->HierarchyOffset = Hierarchy.Allocator.Allocate(TotalHierarchyDwords);
-		Resources->AssemblyTransformOffset = NumAssemblyTransformDwords > 0 ? Resources->HierarchyOffset + NumHierarchyNodeDwords : MAX_uint32;
+		Resources->AssemblyTransformOffset = NumAssemblyTransformDwords > 0 ? Resources->HierarchyOffset + NumHierarchyNodeDwords + NumBoneIndexDwords : MAX_uint32;
+		Resources->NumAssemblyTransforms = NumAssemblyTransforms;
 		Resources->NumHierarchyNodes = NumHierarchyNodes;
 		Resources->NumHierarchyDwords = TotalHierarchyDwords;
 		Hierarchy.TotalUpload += TotalHierarchyDwords;
@@ -760,20 +742,6 @@ void FStreamingManager::Add( FResources* Resources )
 		StatPeakRootPages = FMath::Max(StatPeakRootPages, StatNumRootPages);
 		SET_DWORD_STAT(STAT_NaniteStreaming07_PeakRootPages, StatPeakRootPages);
 
-
-	#if !NANITE_IMPOSTERS_SUPPORTED
-		check(Resources->ImposterAtlas.Num() == 0);
-	#endif
-		if (GNaniteStreamingImposters && Resources->ImposterAtlas.Num())
-		{
-			Resources->ImposterIndex = ImposterData.Allocator.Allocate(1);
-			if (GNaniteStreamingDynamicallyGrowAllocations == 0 && ImposterData.Allocator.GetMaxSize() > GNaniteStreamingNumInitialImposters)
-			{
-				UE_LOGF(LogNaniteStreaming, Fatal, "Out of imposters. Increase the initial imposter allocation (r.Nanite.Streaming.NumInitialImposters) or allow it to grow dynamically (r.Nanite.Streaming.DynamicallyGrowAllocations).");
-			}
-			ImposterData.TotalUpload++;
-			INC_DWORD_STAT_BY( STAT_NaniteStreaming01_Imposters, 1 );
-		}
 
 		if ((uint32)Resources->RootPageIndex >= MaxRootPages)
 		{
@@ -857,13 +825,6 @@ void FStreamingManager::Remove( FResources* Resources )
 		const uint32 NumRootPages = Resources->NumRootPages;
 		ClusterPageData.Allocator.Free(BaseRootPageIndex, NumRootPages);
 		Resources->RootPageIndex = INDEX_NONE;
-
-		if (Resources->ImposterIndex != INDEX_NONE)
-		{
-			ImposterData.Allocator.Free( Resources->ImposterIndex, 1 );
-			Resources->ImposterIndex = INDEX_NONE;
-			DEC_DWORD_STAT_BY( STAT_NaniteStreaming01_Imposters, 1 );
-		}
 
 		StatNumHierarchyNodes -= Resources->NumHierarchyNodes;
 
@@ -984,11 +945,6 @@ FRDGBufferSRV* FStreamingManager::GetHierarchySRV(FRDGBuilder& GraphBuilder) con
 FRDGBufferSRV* FStreamingManager::GetClusterPageDataSRV(FRDGBuilder& GraphBuilder) const
 {
 	return GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer));
-}
-
-FRDGBufferSRV* FStreamingManager::GetImposterDataSRV(FRDGBuilder& GraphBuilder) const
-{
-	return GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ImposterData.DataBuffer));
 }
 
 void FStreamingManager::RegisterStreamingPage(uint32 RegisteredPageIndex, const FPageKey& Key)
@@ -1910,21 +1866,6 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 	FRDGBuffer* HierarchyDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, Hierarchy.DataBuffer, NumAllocatedHierarchyDwords * sizeof(uint32), TEXT("Nanite.StreamingManager.Hierarchy"));
 	Hierarchy.UploadBuffer.Init(GraphBuilder, Hierarchy.TotalUpload, sizeof(uint32), false, TEXT("Nanite.StreamingManager.HierarchyUpload"));
 
-	FRDGBuffer* ImposterDataBuffer = nullptr;
-	const bool bUploadImposters = GNaniteStreamingImposters && ImposterData.TotalUpload > 0;
-	if (bUploadImposters)
-	{
-		check(NANITE_IMPOSTERS_SUPPORTED != 0);
-		uint32 WidthInTiles = 12;
-		uint32 TileSize = 12;
-		uint32 AtlasBytes = FMath::Square( WidthInTiles * TileSize ) * sizeof( uint16 );
-		ImposterData.Allocator.Consolidate();
-		const uint32 NumAllocatedImposters = FMath::Max( RoundUpToSignificantBits(ImposterData.Allocator.GetMaxSize(), 2), (uint32)GNaniteStreamingNumInitialImposters );
-		ImposterDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, ImposterData.DataBuffer, NumAllocatedImposters * AtlasBytes, TEXT("Nanite.StreamingManager.ImposterData"));
-		ImposterData.UploadBuffer.Init(GraphBuilder, ImposterData.TotalUpload, AtlasBytes, false, TEXT("Nanite.StreamingManager.ImposterDataUpload"));
-
-		SET_FLOAT_STAT(STAT_NaniteStreaming10_ImpostersSizeMB, NumAllocatedImposters * AtlasBytes / 1048576.0f);
-	}
 
 	// Calculate total required size
 	uint32 TotalPageSize = 0;
@@ -2018,27 +1959,29 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 		ModifiedResources.Add(Resources->RuntimeResourceID, Resources->NumResidentClusters);
 
 		const uint32 HierarchyNodeSizeDwords = Resources->HierarchyNodes.Num() * NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS;
+		const uint32 BoneIndicesSizeDwords = Resources->BoneIndices.Num();
 		const uint32 AssemblyTransformSizeDwords = Resources->AssemblyTransforms.Num() * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
 		const uint32 AssemblyBoneAttachmentSizeDwords = Resources->AssemblyBoneAttachmentData.Num();
 		Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset, Resources->HierarchyNodes.GetData(), HierarchyNodeSizeDwords);
+		if (BoneIndicesSizeDwords > 0)
+		{
+			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords, Resources->BoneIndices.GetData(), BoneIndicesSizeDwords);
+		}
 		if (AssemblyTransformSizeDwords > 0)
 		{
-			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords, Resources->AssemblyTransforms.GetData(), AssemblyTransformSizeDwords);
+			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords + BoneIndicesSizeDwords, Resources->AssemblyTransforms.GetData(), AssemblyTransformSizeDwords);
 		}
 		if (AssemblyBoneAttachmentSizeDwords > 0)
 		{
-			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords + AssemblyTransformSizeDwords, Resources->AssemblyBoneAttachmentData.GetData(), AssemblyBoneAttachmentSizeDwords);
+			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords + BoneIndicesSizeDwords + AssemblyTransformSizeDwords, Resources->AssemblyBoneAttachmentData.GetData(), AssemblyBoneAttachmentSizeDwords);
 		}
-		if (bUploadImposters && Resources->ImposterAtlas.Num() > 0)
-		{
-			ImposterData.UploadBuffer.Add(Resources->ImposterIndex, Resources->ImposterAtlas.GetData());
-		}
-
 		// We can't free the CPU data in editor builds because the resource might be kept around and used for cooking later.
 	#if !WITH_EDITOR
 		Resources->RootData.Empty();
 		Resources->HierarchyNodes.Empty();
-		Resources->ImposterAtlas.Empty();
+		Resources->BoneIndices.Empty();
+		Resources->AssemblyTransforms.Empty();
+		Resources->AssemblyBoneAttachmentData.Empty();
 	#endif
 	}
 
@@ -2047,12 +1990,6 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 		Hierarchy.UploadBuffer.ResourceUploadTo(GraphBuilder, HierarchyDataBuffer);
 
 		RootPageUploader.ResourceUploadTo(GraphBuilder, ClusterPageDataBuffer);
-
-		if (bUploadImposters)
-		{
-			ImposterData.TotalUpload = 0;
-			ImposterData.UploadBuffer.ResourceUploadTo(GraphBuilder, ImposterDataBuffer);
-		}
 	}
 
 	PendingAdds.Reset();

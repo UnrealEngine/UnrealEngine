@@ -12,9 +12,15 @@
 #include "NaniteWritePixel.ush"
 #include "NaniteCullingCommon.ush"
 
+#ifndef NANITE_MATERIAL_INCLUDES
+#define NANITE_MATERIAL_INCLUDES 1
+#endif
+
 // Material includes
+#if NANITE_MATERIAL_INCLUDES
 #include "/Engine/Generated/Material.ush"
 #include "NaniteVertexFactory.ush"
+#endif
 
 #if NANITE_TESSELLATION
 #include "NaniteTessellation.ush"
@@ -364,7 +370,7 @@ struct TNaniteWritePixel
 	}
 };
 
-
+#if NANITE_MATERIAL_INCLUDES
 struct FMaterialShader
 {
 	FNaniteView					NaniteView;
@@ -625,7 +631,7 @@ struct FMaterialShader
 		return bValid;
 	}
 };
-
+#endif // NANITE_MATERIAL_INCLUDES
 
 #if VIRTUAL_TEXTURE_TARGET && NANITE_LATE_VSM_PAGE_TRANSLATION
 

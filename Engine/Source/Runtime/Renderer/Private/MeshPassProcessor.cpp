@@ -611,6 +611,7 @@ void FMeshDrawShaderBindings::Initialize(const FMeshProcessorShaders& Shaders)
 {
 	const int32 NumShaderFrequencies = 
 		(Shaders.VertexShader.IsValid() ? 1 : 0) +
+		(Shaders.MeshShader.IsValid() ? 1 : 0) +
 		(Shaders.PixelShader.IsValid() ? 1 : 0) +
 		(Shaders.GeometryShader.IsValid() ? 1 : 0) +
 		(Shaders.ComputeShader.IsValid() ? 1 : 0) +
@@ -630,6 +631,16 @@ void FMeshDrawShaderBindings::Initialize(const FMeshProcessorShaders& Shaders)
 		check(ShaderFrequencyBits < (1 << SF_Vertex));
 		ShaderFrequencyBits |= (1 << SF_Vertex);
 	}
+
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	if (Shaders.MeshShader.IsValid())
+	{
+		ShaderLayouts.Add(FMeshDrawShaderBindingsLayout(Shaders.MeshShader));
+		ShaderBindingDataSize += ShaderLayouts.Last().GetDataSizeBytes();
+		check(ShaderFrequencyBits < (1 << SF_Mesh));
+		ShaderFrequencyBits |= (1 << SF_Mesh);
+	}
+#endif
 
 	if (Shaders.PixelShader.IsValid())
 	{
@@ -861,7 +872,11 @@ void FGraphicsMinimalPipelineStateInitializer::SetupBoundShaderState(FRHIVertexD
 	new (&BoundShaderState) FMinimalBoundShaderStateInput();
 	BoundShaderState.VertexDeclarationRHI = VertexDeclaration;
 
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	checkf(Shaders.VertexShader.IsValid() || Shaders.MeshShader.IsValid(), TEXT("Can't render without a vertex or mesh shader"));
+#else
 	checkf(Shaders.VertexShader.IsValid(), TEXT("Can't render without a vertex shader"));
+#endif
 
 	if(Shaders.VertexShader.IsValid())
 	{
@@ -870,6 +885,15 @@ void FGraphicsMinimalPipelineStateInitializer::SetupBoundShaderState(FRHIVertexD
 		BoundShaderState.VertexShaderIndex = Shaders.VertexShader->GetResourceIndex();
 		check(BoundShaderState.VertexShaderResource->IsValidShaderIndex(BoundShaderState.VertexShaderIndex));
 	}
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	if (Shaders.MeshShader.IsValid())
+	{
+		checkSlow(Shaders.MeshShader->GetFrequency() == SF_Mesh);
+		BoundShaderState.MeshShaderResource = Shaders.MeshShader.GetResource();
+		BoundShaderState.MeshShaderIndex = Shaders.MeshShader->GetResourceIndex();
+		check(BoundShaderState.MeshShaderResource->IsValidShaderIndex(BoundShaderState.MeshShaderIndex));
+	}
+#endif
 	if (Shaders.PixelShader.IsValid())
 	{
 		checkSlow(Shaders.PixelShader->GetFrequency() == SF_Pixel);
@@ -973,7 +997,15 @@ void FMeshDrawShaderBindings::SetOnCommandList(FRHICommandList& RHICmdList, cons
 			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 			FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(BatchedParameters, SingleShaderBindings, ShaderBindingState);
 			RHICmdList.SetBatchedShaderParameters(Shaders.VertexShaderRHI, BatchedParameters);
-		} 
+		}
+	#if PLATFORM_SUPPORTS_MESH_SHADERS
+		else if (Frequency == SF_Mesh)
+		{
+			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+			FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(BatchedParameters, SingleShaderBindings, ShaderBindingState);
+			RHICmdList.SetBatchedShaderParameters(Shaders.GetMeshShader(), BatchedParameters);
+		}
+	#endif
 		else if (Frequency == SF_Pixel)
 		{
 			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();

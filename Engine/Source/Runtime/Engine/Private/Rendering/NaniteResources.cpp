@@ -109,6 +109,12 @@ static TAutoConsoleVariable<int32> CVarNaniteAllowSkinnedMeshes(
 	TEXT("Whether to enable support for Nanite skinned meshes"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarNaniteAllowTranslucency(
+	TEXT("r.Nanite.AllowTranslucency"),
+	0,
+	TEXT("Whether to enable support for Nanite translucency (Heavy WIP / R&D)"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
 static TAutoConsoleVariable<int32> CVarNaniteFoliageEnabled(
 	TEXT("r.Nanite.Foliage"),
 	0,
@@ -127,6 +133,11 @@ static TAutoConsoleVariable<int32> CVarNaniteAllowVoxels(
 	TEXT("Whether to enable support for Nanite voxel rasterization"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarNaniteAllowCurves(
+	TEXT("r.Nanite.AllowCurves"),
+	0,
+	TEXT("Whether to enable support for Nanite curve rasterization"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 int32 GNaniteAllowMaskedMaterials = 1;
 FAutoConsoleVariableRef CVarNaniteAllowMaskedMaterials(
@@ -287,6 +298,7 @@ FArchive& operator<<(FArchive& Ar, FPackedHierarchyNode& Node)
 		Ar << Node.Misc1[ i ].ChildStartReference;
 		Ar << Node.Misc2[ i ].ResourcePageRangeKey;
 		Ar << Node.Misc2[ i ].GroupPartSize_AssemblyPartIndex;
+		Ar << Node.Misc2[ i ].NumBones_BoneIndicesOffset;
 	}
 	
 	return Ar;
@@ -313,9 +325,8 @@ FArchive& operator<<( FArchive& Ar, FPageRangeKey& PageRangeKey )
 FResourcePrimitiveInfo::FResourcePrimitiveInfo(const FResources& Resources) :
 	ResourceID(Resources.RuntimeResourceID),
 	HierarchyOffset(Resources.HierarchyOffset),
-	ImposterIndex(Resources.ImposterIndex),
 	AssemblyTransformOffset(Resources.AssemblyTransformOffset),
-	AssemblyTransformCount(Resources.AssemblyTransforms.Num())
+	AssemblyTransformCount(Resources.NumAssemblyTransforms)
 {
 }
 
@@ -415,6 +426,8 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 	}
 	else
 	{
+		check(Ar.IsObjectReferenceCollector() || !HasStreamingData() || StreamablePages.GetBulkDataSize() > 0);
+
 	#if WITH_EDITOR
 		const bool bOptional = bCooked && Ar.IsSaving() && ShouldCookStreamablePagesAsOptional(Ar.CookingTarget());
 		const uint32 OriginalBulkDataFlags = StreamablePages.GetBulkDataFlags();
@@ -441,9 +454,9 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 	Ar << PageDependencies;
 	Ar << AssemblyTransforms;
 	Ar << AssemblyBoneAttachmentData;
+	Ar << BoneIndices;
 	Ar << PageRangeLookup;
 	Ar << MeshBounds;
-	Ar << ImposterAtlas;
 	Ar << NumRootPages;
 	Ar << PositionPrecision;
 	Ar << NormalPrecision;
@@ -451,10 +464,7 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 	Ar << NumInputVertices;
 	Ar << NumClusters;
 	Ar << VoxelMaterialsMask;
-
-#if !WITH_EDITOR
-	check(!HasStreamingData() || StreamablePages.GetBulkDataSize() > 0);
-#endif
+	Ar << NumInputCurves;
 }
 
 bool FResources::HasStreamingData() const
@@ -606,7 +616,6 @@ void FResources::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) cons
 	{
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(StreamablePages.GetBulkDataSize());
 	}
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ImposterAtlas.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(HierarchyNodes.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(HierarchyRootOffsets.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(PageStreamingStates.GetAllocatedSize());
@@ -614,6 +623,7 @@ void FResources::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) cons
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(AssemblyTransforms.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(AssemblyBoneAttachmentData.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(PageRangeLookup.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(BoneIndices.GetAllocatedSize());
 }
 
 bool FResources::IsValidPageRangeKey(FPageRangeKey PageRangeKey) const
@@ -692,6 +702,7 @@ void FSceneProxyBase::OnMaterialsUpdated(bool bOverrideMaterialRelevance)
 	bHasPixelProgrammableRaster = false;
 	bHasDynamicDisplacement = false;
 	bHasVoxels = false;
+	bHasCurves = false;
 	bAnyMaterialAlwaysEvaluatesWorldPositionOffset = false;
 	bAnyMaterialHasPixelAnimation = false;
 
@@ -708,6 +719,7 @@ void FSceneProxyBase::OnMaterialsUpdated(bool bOverrideMaterialRelevance)
 		if (!bOverrideMaterialRelevance)
 		{
 			MaterialSection.MaterialRelevance = ShadingMaterial->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
+			MaterialSection.bTranslucent = IsTranslucentBlendMode(ShadingMaterial->GetBlendMode());
 		}
 		CombinedMaterialRelevance |= MaterialSection.MaterialRelevance;
 
@@ -722,7 +734,7 @@ void FSceneProxyBase::OnMaterialsUpdated(bool bOverrideMaterialRelevance)
 		{
 			MaterialSection.RasterMaterialProxy = GEngine->NaniteHiddenSectionMaterial.Get()->GetRenderProxy();
 		}
-		else if (bVertexProgrammableRaster || bPixelProgrammableRaster)
+		else if (bVertexProgrammableRaster || bPixelProgrammableRaster || MaterialSection.bTranslucent)
 		{
 			MaterialSection.RasterMaterialProxy = MaterialSection.ShadingMaterialProxy;
 		}
@@ -740,6 +752,7 @@ void FSceneProxyBase::OnMaterialsUpdated(bool bOverrideMaterialRelevance)
 		bAnyMaterialHasPixelAnimation |= ShadingMaterial->HasPixelAnimation() && bVelocityEncodeHasPixelAnimation && IsOpaqueOrMaskedBlendMode(ShadingMaterial->GetBlendMode());
 
 		bHasVoxels |= MaterialSection.bHasVoxels;
+		bHasCurves |= MaterialSection.bHasCurves;
 
 		// Determine max extent of WPO
 		if (MaterialSection.bAlwaysEvaluateWPO || (bEvaluateWorldPositionOffset && bHasWPO))
@@ -965,6 +978,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 		MaterialMaxIndex = FMath::Max(MaterialSection.MaterialIndex, MaterialMaxIndex);
 
 		MaterialSection.bHasVoxels = NaniteVoxelsSupported() && (Resources->VoxelMaterialsMask & (1ull << MaterialSection.MaterialIndex)) != 0;
+		MaterialSection.bHasCurves = NaniteCurvesSupported() && Resources->NumInputCurves > 0;
 
 		UMaterialInterface* ShadingMaterial = nullptr;
 		if (!MaterialSection.bHidden)
@@ -995,6 +1009,11 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 			{
 				ShadingMaterial = nullptr;
 			}
+
+			if (MaterialSection.bHasCurves && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Curves))
+			{
+				ShadingMaterial = nullptr;
+			}
 		}
 
 		if (ShadingMaterial == nullptr || ProxyDesc.UsePSOPrecacheFallbackMaterial())
@@ -1004,6 +1023,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 		}
 
 		MaterialSection.ShadingMaterialProxy = ShadingMaterial->GetRenderProxy();
+		MaterialSection.bTranslucent = MaterialAudit.HasTranslucency(MaterialSection.MaterialIndex);
 	}
 
 	// Now that the material sections are initialized, we can make material-dependent calculations
@@ -2431,6 +2451,7 @@ FResourceMeshInfo FSceneProxy::GetResourceMeshInfo() const
 	OutInfo.NumNodes = Resources->NumHierarchyNodes;
 	OutInfo.NumVertices = Resources->NumInputVertices;
 	OutInfo.NumTriangles = Resources->NumInputTriangles;
+	OutInfo.NumCurves = Resources->NumInputCurves;
 	OutInfo.NumMaterials = MaterialMaxIndex + 1;
 	OutInfo.DebugName = StaticMesh->GetFName();
 
@@ -2610,6 +2631,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		MaterialMaxIndex = FMath::Max(MaterialSection.MaterialIndex, MaterialMaxIndex);
 
 		MaterialSection.bHasVoxels = NaniteVoxelsSupported() && (Resources->VoxelMaterialsMask & (1ull << MaterialSection.MaterialIndex)) != 0;
+		MaterialSection.bHasCurves = NaniteCurvesSupported() && Resources->NumInputCurves > 0;
 
 		// If Section is hidden, do not cast shadow
 		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, UseMaterialIndex) || MeshSection.bDisabled;
@@ -2626,6 +2648,11 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		bool bValidUsage = ShadingMaterial && ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh) && ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
 
 		if (MaterialSection.bHasVoxels && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Voxels))
+		{
+			bValidUsage = false;
+		}
+
+		if (MaterialSection.bHasCurves && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Curves))
 		{
 			bValidUsage = false;
 		}
@@ -3241,6 +3268,7 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 	OutInfo.NumNodes = Resources->NumHierarchyNodes;
 	OutInfo.NumVertices = Resources->NumInputVertices;
 	OutInfo.NumTriangles = Resources->NumInputTriangles;
+	OutInfo.NumCurves = Resources->NumInputCurves;
 	OutInfo.NumMaterials = MaterialMaxIndex + 1;
 	OutInfo.DebugName = SkinnedAsset->GetFName();
 
@@ -3361,7 +3389,9 @@ void AuditMaterials(const FSkinnedMeshSceneProxyDesc* ProxyDesc, FMaterialAudit&
 
 bool IsSupportedBlendMode(EBlendMode BlendMode)
 {
-	return IsOpaqueOrMaskedBlendMode(BlendMode);
+	static const bool bAllowTranslucent = CVarNaniteAllowTranslucency.GetValueOnAnyThread() != 0;
+	return IsOpaqueOrMaskedBlendMode(BlendMode) ||
+		(bAllowTranslucent && IsTranslucentOnlyBlendMode(BlendMode)); // GW-TODO: IsTranslucentBlendMode support? (Additive, Modulate, etc?)
 }
 bool IsSupportedBlendMode(const FMaterialShaderParameters& In)	{ return IsSupportedBlendMode(In.BlendMode); }
 bool IsSupportedBlendMode(const FMaterial& In)					{ return IsSupportedBlendMode(In.GetBlendMode()); }
@@ -3417,7 +3447,7 @@ void FVertexFactoryResource::ReleaseRHI()
 	}
 }
 
-TGlobalResource< FVertexFactoryResource > GVertexFactoryResource;
+TGlobalResource<FVertexFactoryResource> GVertexFactoryResource;
 
 FMeshDataSectionArray BuildMeshSections(const FStaticMeshSectionArray& InSections)
 {
@@ -3743,7 +3773,6 @@ uint64 GetNaniteResourcesSize(const Nanite::FResources& InResources)
 {
 	uint64 ResourcesSize = 0;
 	ResourcesSize += InResources.RootData.GetAllocatedSize();
-	ResourcesSize += InResources.ImposterAtlas.GetAllocatedSize();
 	ResourcesSize += InResources.HierarchyNodes.GetAllocatedSize();
 	ResourcesSize += InResources.HierarchyRootOffsets.GetAllocatedSize();
 	ResourcesSize += InResources.PageStreamingStates.GetAllocatedSize();

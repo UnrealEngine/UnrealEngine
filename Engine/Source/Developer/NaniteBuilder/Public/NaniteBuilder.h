@@ -99,6 +99,10 @@ public:
 		uint8 NumBoneInfluences = 0;
 		float PercentTriangles = 1.0f;
 		float MaxDeviation = 0.0f;
+		
+		// Curve
+		TArray<uint32> CurveCounts; 		// Equivalent of TriangleCounts (i.e. separate curve set)
+		TArray<FCurveIndex> CurveIndices;	// Offset/Count: Curve's vertices are stored contiguously
 	};
 
 	struct FOutputMeshData

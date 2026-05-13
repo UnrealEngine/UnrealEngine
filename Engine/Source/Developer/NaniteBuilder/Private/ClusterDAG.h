@@ -17,6 +17,19 @@
 namespace Nanite
 {
 
+struct FClusterCurveStats
+{
+	uint32 MinPointPerCurve = 0;
+	uint32 MaxPointPerCurve = 0;
+	uint32 AvgPointPerCurve = 0;
+
+	uint32 TotalPointCount = 0;
+};
+
+FClusterCurveStats GetClusterCurveStats(const TArrayView<const FCurveIndex>& CurveIndexes);
+FClusterCurveStats GetClusterCurveStats(const TArray<int32>& CurveIndices, const TArrayView<const FCurveIndex>& CurvePointRanges);
+FClusterCurveStats GetClusterCurveStats(const TArrayView<const FCurveIndex>& InCurveIndexes, const TArrayView<const uint32>& SortedCurveIndexes, uint32 Begin, uint32 End);
+
 struct FClusterGroup
 {
 	FSphere3f	Bounds;
@@ -57,6 +70,13 @@ public:
 	void		AddMesh(
 		const FConstMeshBuildVertexView& Verts,
 		TArrayView< const uint32 > Indexes,
+		TArrayView< const int32 > MaterialIndexes,
+		const FBounds3f& VertexBounds,
+		const FVertexFormat& VertexFormat );
+
+	void		AddCurves(
+		const FConstMeshBuildVertexView& Verts,
+		TArrayView< const FCurveIndex > CurveIndexes,
 		TArrayView< const int32 > MaterialIndexes,
 		const FBounds3f& VertexBounds,
 		const FVertexFormat& VertexFormat );
@@ -106,6 +126,7 @@ public:
 
 	bool bHasSkinning		: 1		= false;
 	bool bHasTangents		: 1		= false;
+	bool bHasCurveRadius	: 1		= false;
 	bool bHasColors			: 1		= false;
 
 	uint8 MaxTexCoords		= 0;
@@ -115,6 +136,7 @@ private:
 	uint32	FindAdjacentClusters( TArray< TMap< uint32, uint32 > >& OutAdjacency, TArrayView< const FClusterRef > LevelClusters, uint32 NumExternalEdges );
 	void	GroupTriangleClusters( TArrayView< const FClusterRef > LevelClusters, uint32 NumExternalEdges );
 	void	GroupVoxelClusters( TArrayView< const FClusterRef > LevelClusters );
+	void 	GroupCurveClusters(TArrayView<const FClusterRef> LevelClusters);
 
 public:	//TEMP
 	void		ReduceGroup(

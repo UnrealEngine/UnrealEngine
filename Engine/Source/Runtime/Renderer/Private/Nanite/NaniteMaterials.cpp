@@ -78,6 +78,8 @@ TRDGUniformBufferRef<FNaniteRasterUniformParameters> CreateDebugNaniteRasterUnif
 	UniformParameters->InvDiceRate						= 1.0f;
 	UniformParameters->RenderFlags						= 0u;
 	UniformParameters->DebugFlags						= 0u;
+	UniformParameters->CurveSubdivisionThreshold		= Nanite::FGlobalResources::GetCurveSubdivisionThreshold();
+	UniformParameters->CurveSubdivisionMaxSegments		= Nanite::FGlobalResources::GetCurveSubdivisionMaxSegments();
 	
 	return GraphBuilder.CreateUniformBuffer(UniformParameters);
 }

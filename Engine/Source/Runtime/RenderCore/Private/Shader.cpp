@@ -2956,19 +2956,20 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 
 	if (DoesRuntimeSupportNanite(Platform, false, true))
 	{
-		static const auto CVarAllowSpline = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.AllowSplineMeshes"));
-		static const auto CVarAllowSkinned = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.AllowSkinnedMeshes"));
-
 		KeyGen.AppendSeparator();
 		KeyGen.Append(TEXT("Nanite-"));
 		KeyGen.AppendDebugText(TEXT("Spline"));
-		KeyGen.Append(CVarAllowSpline ? CVarAllowSpline->GetInt() : 0);
+		KeyGen.Append(NaniteSplineMeshesSupported() ? 1 : 0);
 		KeyGen.AppendDebugText(TEXT("Skinned"));
-		KeyGen.Append(CVarAllowSkinned ? CVarAllowSkinned->GetInt() : 0);
+		KeyGen.Append(NaniteSkinnedMeshesSupported() ? 1 : 0);
 		KeyGen.AppendDebugText(TEXT("Assemblies"));
 		KeyGen.Append(NaniteAssembliesSupported() ? 1 : 0);
 		KeyGen.AppendDebugText(TEXT("Voxels"));
 		KeyGen.Append(NaniteVoxelsSupported() ? 1 : 0);
+		KeyGen.AppendDebugText(TEXT("Curves"));
+		KeyGen.Append(NaniteCurvesSupported() ? 1 : 0);
+		KeyGen.AppendDebugText(TEXT("Translucency"));
+		KeyGen.Append(NaniteTranslucencySupported() ? 1 : 0);
 	}
 }
 

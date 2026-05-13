@@ -129,6 +129,8 @@ enum EMaterialUsage : int
 	MATUSAGE_MeshDeformer,
 	/** Indicates that the material and its instances can be used with instanced skinned meshes. */
 	MATUSAGE_InstancedSkinnedMesh,
+	/** Indicates that the material and its instances can be used with Nanite curve meshes. */
+	MATUSAGE_Curves,
 
 	MATUSAGE_MAX,
 };

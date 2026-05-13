@@ -767,6 +767,7 @@ public:
 
 struct FMeshProcessorShaders
 {
+	TShaderRef<FShader> MeshShader;
 	TShaderRef<FShader> VertexShader;
 	TShaderRef<FShader> PixelShader;
 	TShaderRef<FShader> GeometryShader;
@@ -781,6 +782,10 @@ struct FMeshProcessorShaders
 		if (Frequency == SF_Vertex)
 		{
 			return VertexShader;
+		}
+		if (Frequency == SF_Mesh)
+		{
+			return MeshShader;
 		}
 		if (Frequency == SF_Pixel)
 		{
@@ -820,6 +825,10 @@ struct FMeshProcessorShaders
 		if (VertexShader.IsValid())
 		{
 			Shaders.Add(VertexShader);
+		}
+		if (MeshShader.IsValid())
+		{
+			Shaders.Add(MeshShader);
 		}
 		if (PixelShader.IsValid())
 		{

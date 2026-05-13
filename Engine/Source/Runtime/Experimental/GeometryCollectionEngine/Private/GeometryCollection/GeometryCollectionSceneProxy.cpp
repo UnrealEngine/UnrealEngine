@@ -1563,6 +1563,7 @@ Nanite::FResourceMeshInfo FNaniteGeometryCollectionSceneProxy::GetResourceMeshIn
 	OutInfo.NumNodes = NaniteResources.HierarchyNodes.Num();
 	OutInfo.NumVertices = NaniteResources.NumInputVertices;
 	OutInfo.NumTriangles = NaniteResources.NumInputTriangles;
+	OutInfo.NumCurves = NaniteResources.NumInputCurves;
 	OutInfo.NumMaterials = MaterialMaxIndex + 1;
 	OutInfo.DebugName = GeometryCollection->GetFName();
 

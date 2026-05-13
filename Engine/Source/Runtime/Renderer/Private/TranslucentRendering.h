@@ -17,6 +17,7 @@
 
 class FSceneRenderer;
 class FViewInfo;
+class FMaterial;
 struct FTranslucencyPassResources;
 struct FRDGTextureMSAA;
 struct FLensDistortionLUT;
@@ -60,8 +61,11 @@ void AddTranslucentHoldoutToSceneColorAlphaPass(
 	FTranslucencyPassResources& TranslucencyPassResources
 );
 
-/** Converts the the translucency pass into the respective mesh pass. */
+/** Converts the translucency pass into the respective mesh pass. */
 EMeshPass::Type TranslucencyPassToMeshPass(ETranslucencyPass::Type TranslucencyPass);
+
+/** Converts the translucency pass into a string name. */
+const TCHAR* TranslucencyPassToString(ETranslucencyPass::Type TranslucencyPass);
 
 /** Returns the translucency views to render for the requested view. */
 ETranslucencyView GetTranslucencyView(const FViewInfo& View);
@@ -80,6 +84,10 @@ const FRDGTextureDesc GetPostDOFTranslucentTextureDesc(ETranslucencyPass::Type T
 
 /** Shared function used to create Post DOF translucent textures */
 FRDGTextureMSAA CreatePostDOFTranslucentTexture(FRDGBuilder& GraphBuilder, ETranslucencyPass::Type TranslucencyPass, const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions, bool bIsModulate, EShaderPlatform ShaderPlatform);
+
+bool IsStandardTranslucencyPassSeparated();
+
+bool ShouldDrawInTranslucentBasePass(const FMaterial& Material, ETranslucencyPass::Type TranslucencyPass, float AutoBeforeDOFTranslucencyBoundary);
 
 FViewShaderParameters GetSeparateTranslucencyViewParameters(const FViewInfo& View, const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions, ETranslucencyPass::Type TranslucencyPass);
 
@@ -121,3 +129,25 @@ enum class ETranslucentHoldoutCompositionType : uint8
 
 /** Get the location of the translucent holdout composition into scene color alpha. */
 ETranslucentHoldoutCompositionType GetTranslucentHoldoutComposition();
+
+template<uint32 StencilRef> FRHIDepthStencilState* GetTranslucentPassDepthStencilState(bool bDisableDepthTest)
+{
+	if (bDisableDepthTest)
+	{
+		return TStaticDepthStencilState<
+				false, CF_Always,
+				true , CF_Always, SO_Keep, SO_Keep, SO_Replace,
+				false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+				StencilRef, StencilRef>::GetRHI();
+	}
+	else
+	{
+		return TStaticDepthStencilState<
+				false, CF_DepthNearOrEqual,
+				true , CF_Always, SO_Keep, SO_Keep, SO_Replace,
+				false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+				StencilRef, StencilRef>::GetRHI();
+	}
+}
+
+FRHIBlendState* GetTranslucentBlendState(const FMaterial& Material, ETranslucencyPass::Type InTranslucencyPassType);

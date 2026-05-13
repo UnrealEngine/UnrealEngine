@@ -48,6 +48,7 @@ struct FVertexFormat
 	uint8	NumTexCoords		= 0;
 	uint8	NumBoneInfluences	= 0;
 	bool	bHasTangents		: 1 = false;
+	bool	bHasCurveRadius		: 1 = false;
 	bool	bHasColors			: 1 = false;
 
 	FORCEINLINE bool Matches( const FVertexFormat& Other ) const
@@ -56,12 +57,18 @@ struct FVertexFormat
 			NumTexCoords		== Other.NumTexCoords &&
 			NumBoneInfluences	== Other.NumBoneInfluences &&
 			bHasTangents		== Other.bHasTangents &&
+			bHasCurveRadius		== Other.bHasCurveRadius &&
 			bHasColors			== Other.bHasColors;
+	}
+
+	FORCEINLINE uint8 GetCurveRadiusOffset() const
+	{
+		return 6 + ( bHasTangents ? 4 : 0 );
 	}
 
 	FORCEINLINE uint8 GetColorOffset() const
 	{
-		return 6 + ( bHasTangents ? 4 : 0 );
+		return GetCurveRadiusOffset() + ( bHasCurveRadius ? 4 : 0 );
 	}
 
 	FORCEINLINE uint8 GetUVOffset() const
@@ -88,6 +95,7 @@ public:
 
 private:
 	uint32	NumVerts = 0;
+	uint8	CurveRadiusOffset;
 	uint8	ColorOffset;
 	uint8	UVOffset;
 	uint8	BoneInfluenceOffset;
@@ -100,7 +108,7 @@ public:
 	void 	InitFormat();
 	void	CopyAttributes( uint32 DstVertIndex, uint32 SrcVertIndex, const FVertexArray& SrcVerts );
 	void	LerpAttributes( uint32 DstVertIndex, const FUintVector3& SrcVertIndexes, const FVertexArray& SrcVerts, const FVector3f& Barycentrics );
-	uint32	FindOrAddHash( const float* Vert, uint32 VertIndex, FHashTable& HashTable );
+	uint32	FindOrAddHash( const float* Vert, uint32 VertIndex, FHashTable& HashTable ) const;
 	void	Sanitize();
 
 	uint32	AddUninitialized( uint32 Count = 1 );
@@ -117,6 +125,7 @@ public:
 	FORCEINLINE FVector3f&			GetNormal(			uint32 VertIndex )			{ return *Fetch< FVector3f		>( VertIndex, 3 ); }
 	FORCEINLINE FVector3f&			GetTangentX(		uint32 VertIndex )			{ return *Fetch< FVector3f		>( VertIndex, 6 ); }
 	FORCEINLINE float&				GetTangentYSign(	uint32 VertIndex )			{ return *Fetch< float			>( VertIndex, 9 ); }
+	FORCEINLINE float&				GetCurveRadius(		uint32 VertIndex )			{ return *Fetch< float			>( VertIndex, CurveRadiusOffset); }
 	FORCEINLINE FLinearColor&		GetColor(			uint32 VertIndex )			{ return *Fetch< FLinearColor	>( VertIndex, ColorOffset ); }
 	FORCEINLINE FVector2f*			GetUVs(				uint32 VertIndex )			{ return  Fetch< FVector2f		>( VertIndex, UVOffset ); }
 	FORCEINLINE FVector2f*			GetBoneInfluences(	uint32 VertIndex )			{ return  Fetch< FVector2f		>( VertIndex, BoneInfluenceOffset ); }
@@ -126,6 +135,7 @@ public:
 	FORCEINLINE const FVector3f&	GetNormal(			uint32 VertIndex ) const	{ return *Fetch< FVector3f		>( VertIndex, 3 ); }
 	FORCEINLINE const FVector3f&	GetTangentX(		uint32 VertIndex ) const	{ return *Fetch< FVector3f		>( VertIndex, 6 ); }
 	FORCEINLINE const float&		GetTangentYSign(	uint32 VertIndex ) const	{ return *Fetch< float			>( VertIndex, 9 ); }
+	FORCEINLINE const float&		GetCurveRadius(		uint32 VertIndex ) const	{ return *Fetch< float			>( VertIndex, CurveRadiusOffset); }
 	FORCEINLINE const FLinearColor&	GetColor(			uint32 VertIndex ) const	{ return *Fetch< FLinearColor	>( VertIndex, ColorOffset ); }
 	FORCEINLINE const FVector2f*	GetUVs(				uint32 VertIndex ) const	{ return  Fetch< FVector2f		>( VertIndex, UVOffset ); }
 	FORCEINLINE const FVector2f*	GetBoneInfluences(	uint32 VertIndex ) const	{ return  Fetch< FVector2f		>( VertIndex, BoneInfluenceOffset ); }
@@ -152,6 +162,7 @@ FORCEINLINE	FVertexArray::FVertexArray( const FVertexFormat& InFormat )
 
 FORCEINLINE void FVertexArray::InitFormat()
 {
+	CurveRadiusOffset	= Format.GetCurveRadiusOffset();
 	ColorOffset			= Format.GetColorOffset();
 	UVOffset			= Format.GetUVOffset();
 	BoneInfluenceOffset	= Format.GetBoneInfluenceOffset();
@@ -203,6 +214,8 @@ class FCluster
 {
 public:
 	FCluster() {}
+
+	// Triangle
 	FCluster(
 		const FConstMeshBuildVertexView& InVerts,
 		TArrayView< const uint32 > InIndexes,
@@ -222,12 +235,25 @@ public:
 
 	FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Children );
 
-	float		Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float TargetError = 0.0f, uint32 LimitNumTris = 0, const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings = nullptr );
+	// Curve
+	FCluster(
+		const FConstMeshBuildVertexView& InVerts,
+		TArrayView< const FCurveIndex > InCurveIndexes,
+		TArrayView< const int32 > InMaterialIndexes,
+		const FVertexFormat& InFormat,
+		uint32 Begin, uint32 End,
+		TArrayView< const uint32 > SortedCurveIndexes);
+
+	float		SimplifyTriangles( const FClusterDAG& DAG, uint32 TargetNumTris, float TargetError = 0.0f, uint32 LimitNumTris = 0, const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings = nullptr );
+	float		SimplifyCurves( const FClusterDAG& DAG, uint32 TargetNumCurves, uint32 TargetNumSegments, float TargetError = 0.0f, uint32 LimitNumCurves = 0, const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings = nullptr );
 	FAdjacency	BuildAdjacency() const;
 	void		Split( FGraphPartitioner& Partitioner, const FAdjacency& Adjacency ) const;
 	void		Bound();
 	void		Voxelize( FClusterDAG& DAG, TArrayView< const FClusterRef > Children, float VoxelSize );
 	void		BuildMaterialRanges();
+
+	FORCEINLINE bool IsVoxel() const { return NumTris == 0 && NumCurves == 0; }
+	FORCEINLINE bool IsCurve() const { return NumTris == 0 && NumCurves > 0; }
 
 private:
 				template< typename TTransformFunc >
@@ -241,12 +267,17 @@ public:
 	friend FArchive& operator<<(FArchive& Ar, FCluster& Cluster);
 
 	static const uint32	ClusterSize = 128;
+	static const uint32 MaxNumSegmentPerCluster = NANITE_MAX_CLUSTER_VERTICES;
 
 	uint32				NumTris = 0;
 
 	FVertexArray		Verts;
 	TArray< uint32 >	Indexes;
 	TArray< int32 >		MaterialIndexes;
+
+	uint32				NumCurves = 0;
+	TArray<FCurveIndex> CurveIndexes;
+	uint32				CurveFadingIndex = 0;
 
 #if RAY_TRACE_VOXELS
 	TArray< FIntVector3 >	ExtraVoxels;
@@ -280,7 +311,9 @@ public:
 	float		EdgeLength = 0.0f;
 	float		LODError = 0.0f;
 	float		SurfaceArea = 0.0f;
-	
+	float		ParentLODError = 0.f;
+	float		ParentSphereBoundRadius = 0.f;
+
 	FSphere3f	SphereBounds;
 	FSphere3f	LODBounds;
 

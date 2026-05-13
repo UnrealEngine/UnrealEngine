@@ -48,6 +48,12 @@ namespace UE::DerivedData { class FRequestOwner; }
 namespace Nanite
 {
 
+struct FCurveIndex
+{
+	uint32 Offset;
+	uint32 Count;
+};
+
 struct FPackedHierarchyNode
 {
 	FVector4f		LODBounds[NANITE_MAX_BVH_NODE_FANOUT];
@@ -68,6 +74,7 @@ struct FPackedHierarchyNode
 	{
 		uint32		ResourcePageRangeKey;
 		uint32 		GroupPartSize_AssemblyPartIndex;
+		uint32		NumBones_BoneIndicesOffset;	// BoneIndicesOffset (in dwords): NANITE_HIERARCHY_BONE_INDICES_OFFSET_BITS, NumBones: NANITE_HIERARCHY_NUM_BONES_BITS
 	} Misc2[NANITE_MAX_BVH_NODE_FANOUT];
 };
 
@@ -86,6 +93,12 @@ inline void SetBits(uint32& Value, uint32 Bits, uint32 NumBits, uint32 Offset)
 	check(Bits <= Mask);
 	Mask <<= Offset;
 	Value = (Value & ~Mask) | (Bits << Offset);
+}
+
+inline uint32 ToFloat10(float In)
+{
+	const uint16 Raw = FFloat16(In).Encoded;
+	return (Raw >> 5) & 0x000003FF;
 }
 
 
@@ -121,8 +134,8 @@ struct FPackedCluster
 
 	uint32		ExtendedDataOffset_Num;									// ExtendedDataOffset: 22, Num: 10
 	uint32		BrickDataOffset_Num;									// BrickDataOffset: 22, Num: 10, VOXELTODO: Reuse PositionOffset for BrickDataOffset?
-	uint32		Dummy0;
-	uint32		Dummy1;
+	uint32		NumCurves_NumPoints_CurveRadiusScale_CRBits_HasCR;		// NumCurves: 8, NumPointPerCurve:8, CurveRadius Scale:10, CurveRadius Bits: 4, HasCurveRadius:1 
+	uint32		ParentLODError_ParentSphereBoundRadius;					// ParentLODError:16, ParentSphereBoundRadius:16
 
 	uint32		VertReuseBatchInfo[4];
 
@@ -185,6 +198,15 @@ struct FPackedCluster
 
 	void		SetBrickDataOffset(uint32 Offset)		{ SetBits(BrickDataOffset_Num, Offset, 22, 0); }
 	void		SetBrickDataNum(uint32 Num)				{ SetBits(BrickDataOffset_Num, Num,	   10, 22); }
+
+	void		SetNumCurves(uint32 NumCurves)			{ SetBits(NumCurves_NumPoints_CurveRadiusScale_CRBits_HasCR, NumCurves, 8, 0); }
+	void		SetNumPointsPerCurve(uint32 NumPoints)	{ SetBits(NumCurves_NumPoints_CurveRadiusScale_CRBits_HasCR, NumPoints, 8, 8); }
+	void		SetCurveRadiusScale(float InScale)		{ SetBits(NumCurves_NumPoints_CurveRadiusScale_CRBits_HasCR, ToFloat10(InScale / 255.f), 10, 16); } // Embedded 8bits to normalized scaling [0..255] -> [0..1]
+	void		SetCurveRadiusBits(uint32 NumBits)		{ SetBits(NumCurves_NumPoints_CurveRadiusScale_CRBits_HasCR, NumBits, 4, 26); }
+	void		SetHasCurveRadius(bool bHasCurveRadius)	{ SetBits(NumCurves_NumPoints_CurveRadiusScale_CRBits_HasCR, bHasCurveRadius, 1, 30); }
+	void		SetParentLODError(float In)				{ SetBits(ParentLODError_ParentSphereBoundRadius, FFloat16(In).Encoded, 16, 0); }
+	void		SetParentSphereBoundRadius(float In)	{ SetBits(ParentLODError_ParentSphereBoundRadius, FFloat16(In).Encoded, 16, 16); }
+	void		SetCurveFadingIndex(uint32 In)			{ SetBits(BrickDataOffset_Num, In, 10, 22); } // Alias BrickDataNum, as curve and voxel are mutually exclusive
 
 	void SetVertResourceBatchInfo(TArray<uint32>& BatchInfo, uint32 GpuPageOffset, uint32 NumMaterialRanges)
 	{
@@ -432,13 +454,13 @@ struct FResources
 	// Persistent State
 	TArray< uint8 >					RootData;			// Root pages are loaded on resource load, so we always have something to draw.
 	FByteBulkData					StreamablePages;	// Remaining pages are streamed on demand.
-	TArray< uint16 >				ImposterAtlas;
 	TArray< FPackedHierarchyNode >	HierarchyNodes;
 	TArray< uint32 >				HierarchyRootOffsets;
 	TArray< FPageStreamingState >	PageStreamingStates;
 	TArray< uint16 >				PageDependencies;
 	TArray< FMatrix3x4 >			AssemblyTransforms;
 	TArray< uint32 >				AssemblyBoneAttachmentData;
+	TArray< uint32 >				BoneIndices;
 	TArray< FPageRangeKey >			PageRangeLookup;	// Dictionary of page ranges relevant to streaming requests and fixups
 	FBoxSphereBounds3f 				MeshBounds			= FBoxSphereBounds3f(ForceInit);
 	uint32							NumRootPages		= 0;
@@ -446,6 +468,7 @@ struct FResources
 	int32							NormalPrecision		= 0;
 	int32							TangentPrecision	= 0;
 	uint32							NumInputTriangles	= 0;
+	uint32							NumInputCurves		= 0;
 	uint32							NumInputVertices	= 0;
 	uint32							NumClusters			= 0;
 	uint32							ResourceFlags		= 0;
@@ -456,10 +479,10 @@ struct FResources
 	uint32	HierarchyOffset			= MAX_uint32;
 	uint32	AssemblyTransformOffset	= MAX_uint32;
 	int32	RootPageIndex			= INDEX_NONE;
-	int32	ImposterIndex			= INDEX_NONE;
 	uint32	NumHierarchyNodes		= 0;
 	uint32	NumHierarchyDwords		= 0;
 	uint32	NumResidentClusters		= 0;
+	uint32	NumAssemblyTransforms	= 0;
 	uint32	PersistentHash			= NANITE_INVALID_PERSISTENT_HASH;
 
 #if WITH_EDITOR
