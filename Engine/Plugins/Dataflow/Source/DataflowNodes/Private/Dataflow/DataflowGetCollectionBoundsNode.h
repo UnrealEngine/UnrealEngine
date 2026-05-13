@@ -15,7 +15,7 @@ USTRUCT()
 struct FDataflowGetCollectionBoundsNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetCollectionBoundsNode, "Collection Bounds", "Collection", "BoundingBox Size Limits")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetCollectionBoundsNode, "CollectionBounds", "Collection", "BoundingBox Size Limits")
 
 public:
 	FDataflowGetCollectionBoundsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -25,9 +25,17 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = Collection))
 	FManagedArrayCollection Collection;
 
-	/** resulting bounds of the collection */
-	UPROPERTY(EditAnywhere, Category = Target, meta = (DataflowOutput))
+	/** Selection input. To set the selection type rt mouse click on the Selection output */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowSelectionTypes Selection;
+
+	/** resulting bounding box of the collection */
+	UPROPERTY(EditAnywhere, Category = Target, meta = (DisplayName = "Box", DataflowOutput))
 	FBox Bounds;
+
+	/** resulting bounding sphere of the collection */
+	UPROPERTY(EditAnywhere, Category = Target, meta = (DataflowOutput))
+	FSphere Sphere;
 
 	/** Vertex group to use */
 	UPROPERTY(EditAnywhere, Category = Target)
