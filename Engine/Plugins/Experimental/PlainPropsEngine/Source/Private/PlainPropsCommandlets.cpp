@@ -24,6 +24,14 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #endif
 
+namespace PlainProps::UE
+{
+
+PLAINPROPSUOBJECT_API EBatchType	GetBatchTypeFromCommandLine();
+PLAINPROPSUOBJECT_API EBindMode		GetBindModeFromCommandLine();
+
+} // namespace PlainProps::UE
+
 // Temporary maintained filter to ignore diffs reported by RoundtripViaLinkerBatch
 // that currently relies on IsIdentical property comparisons of loaded objects.
 // This will be replaced with a more robust and scalable approach that also captures custom bound data.
@@ -366,26 +374,12 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	using namespace PlainProps;
 	using namespace PlainProps::UE;
 
+	EBatchType BatchType = GetBatchTypeFromCommandLine();
+	EBindMode Mode = GetBindModeFromCommandLine();
+
 	TArray<UObject*> Objects = LoadObjects(Params);
 
 	InitWorlds();
-
-	EBindMode Mode = EBindMode::All;
-	if (Params.Find("-bind=source") != INDEX_NONE)
-	{
-		Mode = EBindMode::Source;
-	}
-	else if (Params.Find("-bind=runtime") != INDEX_NONE)
-	{
-		Mode = EBindMode::Runtime;
-	}
-
-	EBatchType BatchType = EBatchType::Plain;
-	if (Params.Find("-batch=linker") != INDEX_NONE)
-	{
-		BatchType = EBatchType::Linker;
-	}
-
 	BindCustoms(Mode, BatchType);
 
 	// Default roundtrip options

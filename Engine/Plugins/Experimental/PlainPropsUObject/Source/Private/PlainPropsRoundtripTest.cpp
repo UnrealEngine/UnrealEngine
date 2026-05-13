@@ -19,6 +19,7 @@
 #include "HAL/FileManager.h"
 #include "JsonObjectGraph/Stringify.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -56,6 +57,49 @@ COREUOBJECT_API bool IsUnsaveable(const FLinkerSave& LinkerSave, UObject* Object
 
 namespace PlainProps::UE
 {
+
+////////////////////////////////////////////////////////////////////////////////
+
+PLAINPROPSUOBJECT_API EBindMode GetBindModeFromCommandLine()
+{
+	if (!IsRunningCommandlet())
+	{
+		return EBindMode::Source;
+	}
+
+	FStringView Params = FCommandLine::Get();
+
+	if (Params.Find(TEXT("-bind=source")) != INDEX_NONE)
+	{
+		return EBindMode::Source;
+	}
+
+	if (Params.Find(TEXT("-bind=runtime")) != INDEX_NONE)
+	{
+		return EBindMode::Runtime;
+	}
+
+	return EBindMode::All;
+}
+
+PLAINPROPSUOBJECT_API EBatchType GetBatchTypeFromCommandLine()
+{
+	if (!IsRunningCommandlet())
+	{
+		return EBatchType::Linker;
+	}
+
+	FStringView Params = FCommandLine::Get();
+
+	if (Params.Find(TEXT("-batch=linker")) != INDEX_NONE)
+	{
+		return EBatchType::Linker;
+	}
+
+	return EBatchType::Plain;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 
 enum class EMarkupFormat { Yaml, Json };
 
