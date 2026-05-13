@@ -2,6 +2,7 @@
 
 #include "Tracks/MovieSceneVisibilityTrack.h"
 
+#include "EntitySystem/MovieSceneIntermediatePropertyValue.h"
 #include "Sections/MovieSceneBoolSection.h"
 #include "Sections/MovieSceneVisibilitySection.h"
 #include "Serialization/ObjectReader.h"
@@ -78,6 +79,24 @@ UMovieSceneSection* UMovieSceneVisibilityTrack::CreateNewSection()
 {
 	return NewObject<UMovieSceneVisibilitySection>(this, NAME_None, RF_Transactional);
 }
+
+#if WITH_EDITOR
+
+void UMovieSceneVisibilityTrack::ProcessSourceValueForKeying(const FProperty* Property, UE::MovieScene::FSourcePropertyValue& InOutValue) const
+{
+	// Bound bool properties (e.g. AActor::bHidden, USceneComponent::bHiddenInGame) store hidden semantics,
+	// but the visibility section's bool channel stores visible semantics (see UMovieSceneVisibilitySystem).
+	// Invert here so the keyed value matches the channel's semantics.
+	if (Property && CastField<FBoolProperty>(Property))
+	{
+		if (const bool* CurrentValue = InOutValue.Cast<bool>())
+		{
+			InOutValue = UE::MovieScene::FSourcePropertyValue::FromValue(!*CurrentValue);
+		}
+	}
+}
+
+#endif
 
 #if WITH_EDITORONLY_DATA
 
