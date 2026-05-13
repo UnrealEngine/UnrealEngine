@@ -40,7 +40,12 @@ double& FControlRigStats::RetainCounter(const FName& Key)
 		Path = FName(*FString::Printf(TEXT("%s.%s"), *Stack.Top().ToString(), *Key.ToString()));
 	}
 	Stack.Add(Path);
-	return GControlRigStats.Counters.FindOrAdd(Path);
+	TUniquePtr<double>& Slot = GControlRigStats.Counters.FindOrAdd(Path);
+	if (!Slot)
+	{
+		Slot = MakeUnique<double>(0.0);
+	}
+	return *Slot;
 }
 
 void FControlRigStats::ReleaseCounter()
@@ -150,10 +155,10 @@ void FControlRigStats::Dump()
 	FCounterTree Tree;
 	Tree.Name = TEXT("Control Rig Profiling");
 	Tree.Seconds = 0.0;
-	for (const TPair<FName, double>& Pair : Counters)
+	for (const TPair<FName, TUniquePtr<double>>& Pair : Counters)
 	{
 		FCounterTree* Child = Tree.FindOrAddChild(Pair.Key);
-		Child->Seconds = Pair.Value;
+		Child->Seconds = Pair.Value ? *Pair.Value : 0.0;
 	}
 
 	Tree.Dump();
