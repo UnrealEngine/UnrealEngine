@@ -98,6 +98,7 @@ TEST_P(QuaternionJointStorageBuilderTest, LayoutOptimization) {
                                                                  config);
 }
 
+#ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
 INSTANTIATE_TEST_SUITE_P(QuaternionJointStorageBuilderTestSuite,
                          QuaternionJointStorageBuilderTest,
                          ::testing::Values(QuaternionJointTestParam{rl4::CalculationType::AVX, rl4::RotationType::EulerAngles},
@@ -109,6 +110,15 @@ INSTANTIATE_TEST_SUITE_P(QuaternionJointStorageBuilderTestSuite,
                                            QuaternionJointTestParam{rl4::CalculationType::Scalar, rl4::RotationType::EulerAngles},
                                            QuaternionJointTestParam{rl4::CalculationType::Scalar,
                                                                     rl4::RotationType::Quaternions}));
+#else
+INSTANTIATE_TEST_SUITE_P(QuaternionJointStorageBuilderTestSuite,
+                         QuaternionJointStorageBuilderTest,
+                         ::testing::Values(QuaternionJointTestParam{rl4::CalculationType::AVX, rl4::RotationType::Quaternions},
+                                           QuaternionJointTestParam{rl4::CalculationType::SSE, rl4::RotationType::Quaternions},
+                                           QuaternionJointTestParam{rl4::CalculationType::NEON, rl4::RotationType::Quaternions},
+                                           QuaternionJointTestParam{rl4::CalculationType::Scalar,
+                                                                    rl4::RotationType::Quaternions}));
+#endif
 
 #ifdef _MSC_VER
     #pragma warning(pop)
