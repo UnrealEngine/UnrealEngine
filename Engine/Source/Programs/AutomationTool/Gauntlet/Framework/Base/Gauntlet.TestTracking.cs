@@ -218,7 +218,7 @@ namespace Gauntlet
 			}
 
 			private ConcurrentDictionary<string, Phase> _manifest;
-			private Queue<Phase> _queuedPhases;
+			private ConcurrentQueue<Phase> _queuedPhases;
 			private Phase? _last;
 			private Phase? _current;
 			private bool _orderByCompletion = false;
