@@ -559,7 +559,7 @@ void PV::AttributesHelper::ComputeBudHormoneLevels(const FComputeBudHormoneLevel
 		const float InverseGradient = 1.f - Gradient;
 
 		InAttributes.BudHormoneLevels[PointIndex].Apical = 1;
-		InAttributes.BudHormoneLevels[PointIndex].Axillary = FMath::GetMappedRangeValueClamped(FVector2f(0, 1), FVector2f(0.35, 1.0), InverseGradient);
+		InAttributes.BudHormoneLevels[PointIndex].Axillary = FMath::GetMappedRangeValueClamped(FVector2f(0, 1), FVector2f(0.35f, 1.0f), InverseGradient);
 		InAttributes.BudHormoneLevels[PointIndex].AxillaryInhibition = 0;
 		InAttributes.BudHormoneLevels[PointIndex].Radical = 0;
 		InAttributes.BudHormoneLevels[PointIndex].Ethylene = Gradient;

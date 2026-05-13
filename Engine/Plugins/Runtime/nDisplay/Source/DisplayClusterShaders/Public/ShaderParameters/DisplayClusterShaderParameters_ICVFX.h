@@ -115,7 +115,7 @@ public:
 		EnforcedCameraOrder.Reset();
 
 		OverrideUVLightCardRenderMode = EDisplayClusterShaderParametersICVFX_LightCardRenderMode::None;
-		LightCardGamma = 2.2;
+		LightCardGamma = 2.2f;
 	}
 
 	// Implement copy ref and arrays
@@ -419,7 +419,7 @@ public:
 	EDisplayClusterShaderParametersICVFX_LightCardRenderMode OverrideUVLightCardRenderMode = EDisplayClusterShaderParametersICVFX_LightCardRenderMode::None;
 
 	// The gamma that the light card renders have been encoded with, used to linearize during final composite
-	float LightCardGamma = 2.2;
+	float LightCardGamma = 2.2f;
 
 	// Enforced camera order for custom sorting. Contains the camera viewport ids, where index 0 should be composed on top, index 1 below it, and so on. 
 	TArray<FString> EnforcedCameraOrder;

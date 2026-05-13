@@ -100,7 +100,7 @@ void SAnimMontageSectionsPanel::Update()
 	int32 ColorIdx=0;
 	FLinearColor Colors[] = { FLinearColor(0.9f, 0.9f, 0.9f, 0.9f), FLinearColor(0.5f, 0.5f, 0.5f) };
 	FLinearColor NodeColor = GetDefault<UPersonaOptions>()->SectionTimingNodeColor;
-	FLinearColor SelectedColor = FLinearColor(1.0f,0.65,0.0f);
+	FLinearColor SelectedColor = FLinearColor(1.0f,0.65f,0.0f);
 	FLinearColor LoopColor = FLinearColor(0.0f, 0.25f, 0.25f, 0.5f);
 
 	UAnimMontage* Montage = Cast<UAnimMontage>(WeakPersonaToolkit.Pin()->GetAnimationAsset());

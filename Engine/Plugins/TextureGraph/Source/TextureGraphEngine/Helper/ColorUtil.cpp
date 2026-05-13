@@ -152,7 +152,7 @@ bool ColorUtil::IsColorNear(const FLinearColor& Color, const FLinearColor& Ref, 
 
 FLinearColor ColorUtil::HSV2RGB(FLinearColor C)
 {
-	FVector4f K = FVector4f(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+	FVector4f K = FVector4f(1.0f, 2.0f / 3.0f, 1.0f / 3.0f, 3.0f);
 	FVector3f Kx(K.X, K.X, K.X);
 	FVector3f P;
 	P.X = FMath::Abs(FMath::Frac(C.R + K.X) * 6.0 - K.W);
@@ -171,11 +171,11 @@ FLinearColor ColorUtil::HSV2RGB(FLinearColor C)
 
 FLinearColor ColorUtil::RGB2HSV(FLinearColor C)
 {
-	FVector4f K = FVector4f(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+	FVector4f K = FVector4f(0.0f, -1.0f / 3.0f, 2.0f / 3.0f, -1.0f);
 	FLinearColor P = FMath::Lerp(FLinearColor(C.B, C.G, K.W, K.Z), FLinearColor(C.G, C.B, K.X, K.Y), MathUtils::Step(C.B, C.G));
 	FLinearColor Q = FMath::Lerp(FLinearColor(P.R, P.G, P.B, C.R), FLinearColor(C.R, P.G, P.B, P.R), MathUtils::Step(P.R, C.R));
 	float D = Q.R - FMath::Min(Q.A, Q.G);
-	float E = 1.0e-10;
+	float E = 1.0e-10f;
 	FVector3f HSV(FMath::Abs(Q.B + (Q.A - Q.G) / (6.0 * D + E)), D / (Q.R + E), Q.R);
 
 	return FLinearColor(HSV.X, HSV.Y, HSV.Z, 1.0f);

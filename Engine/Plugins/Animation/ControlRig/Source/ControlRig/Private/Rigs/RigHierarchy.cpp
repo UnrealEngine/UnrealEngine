@@ -7547,7 +7547,7 @@ void URigHierarchy::CleanupInvalidCaches()
 				const FTransform CachedGlobalTransform = OtherControlElement->GetOffsetTransform().Get(ERigTransformType::InitialGlobal);
 				const FTransform ComputedGlobalTransform = HierarchyForCacheValidation->GetControlOffsetTransform(OtherControlElement, ERigTransformType::InitialGlobal);
 
-				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01))
+				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01f))
 				{
 					ControlElement->GetOffsetDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
 				}
@@ -7558,7 +7558,7 @@ void URigHierarchy::CleanupInvalidCaches()
 				const FTransform CachedGlobalTransform = ControlElement->GetTransform().Get(ERigTransformType::InitialGlobal);
 				const FTransform ComputedGlobalTransform = HierarchyForCacheValidation->GetTransform(OtherControlElement, ERigTransformType::InitialGlobal);
 				
-				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01))
+				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01f))
 				{
 					ControlElement->GetDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
 				}
@@ -7569,7 +7569,7 @@ void URigHierarchy::CleanupInvalidCaches()
 				const FTransform CachedGlobalTransform = ControlElement->GetShapeTransform().Get(ERigTransformType::InitialGlobal);
 				const FTransform ComputedGlobalTransform = HierarchyForCacheValidation->GetControlShapeTransform(OtherControlElement, ERigTransformType::InitialGlobal);
 				
-				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01))
+				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01f))
 				{
 					ControlElement->GetShapeDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
 				}
@@ -7586,7 +7586,7 @@ void URigHierarchy::CleanupInvalidCaches()
 				const FTransform CachedGlobalTransform = MultiParentElement->GetTransform().Get(ERigTransformType::InitialGlobal);
 				const FTransform ComputedGlobalTransform = HierarchyForCacheValidation->GetTransform(OtherMultiParentElement, ERigTransformType::InitialGlobal);
 				
-				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01))
+				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01f))
 				{
 					// for nulls we perceive the local transform as less relevant
 					MultiParentElement->GetDirtyState().MarkDirty(ERigTransformType::InitialLocal);
@@ -7604,7 +7604,7 @@ void URigHierarchy::CleanupInvalidCaches()
 				const FTransform CachedGlobalTransform = TransformElement->GetTransform().Get(ERigTransformType::InitialGlobal);
 				const FTransform ComputedGlobalTransform = HierarchyForCacheValidation->GetTransform(OtherTransformElement, ERigTransformType::InitialGlobal);
 				
-				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01))
+				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01f))
 				{
 					TransformElement->GetDirtyState().MarkDirty(ERigTransformType::InitialGlobal);
 				}

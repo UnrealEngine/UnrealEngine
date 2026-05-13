@@ -288,7 +288,7 @@ bool FDownloadServiceSpec::DoTicksUntil(float Seconds, const TFunction<bool()>& 
 			return true;
 		}
 		DoTick();
-		FPlatformProcess::Sleep(.005);
+		FPlatformProcess::Sleep(.005f);
 	} while ((FDateTime::UtcNow() - Start) < FTimespan::FromSeconds(Seconds));
 
 	return pred();

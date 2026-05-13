@@ -515,8 +515,8 @@ namespace
 			// Set advanced 
 			if (bIsAdvanced)
 			{
-				const float GammaMin = 0.02;
-				const float GammaMax = 10.;
+				const float GammaMin = 0.02f;
+				const float GammaMax = 10.f;
 				//clamp(ExternalExpressions.ColorGammaHighlights, 0.02, 10.)
 				CCShadows.ColorSaturation = (FVector4f)RegionState->ColorGradingSettings.Shadows.Saturation;
 				CCShadows.ColorContrast = (FVector4f)RegionState->ColorGradingSettings.Shadows.Contrast;

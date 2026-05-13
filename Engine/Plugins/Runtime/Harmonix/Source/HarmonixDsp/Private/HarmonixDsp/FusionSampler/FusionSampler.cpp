@@ -20,7 +20,7 @@ namespace Defaults
 	constexpr float kMinRenderSpeed = 0.001f;
 	constexpr float kMaxRenderSpeed = 10.0f;
 
-	constexpr float kMinPitchShift = 0.0001;
+	constexpr float kMinPitchShift = 0.0001f;
 	constexpr float kMaxPitchShift = 10.0f;
 
 	static const int32 kMaxNumVoices = 100;

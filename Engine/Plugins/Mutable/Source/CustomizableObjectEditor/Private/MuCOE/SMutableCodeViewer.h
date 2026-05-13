@@ -271,8 +271,8 @@ private:
 	const TArray<FSlateColor> ColorPerComputationalCost
 	{
 		FSlateColor(FLinearColor(1,1,1,1)),			// Standard cost color
-		FSlateColor(FLinearColor(1,0.4,0.2,1)),		// Expensive cost color
-		FSlateColor(FLinearColor(1,0.1,0.1,1))		// Very Expensive cost color
+		FSlateColor(FLinearColor(1,0.4f,0.2f,1)),		// Expensive cost color
+		FSlateColor(FLinearColor(1,0.1f,0.1f,1))		// Very Expensive cost color
 	};
 	
 	/** Provided an operation type it returns the category representing how much costs to run an operation of this type

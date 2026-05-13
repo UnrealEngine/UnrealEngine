@@ -59,7 +59,7 @@ public:
 		}
 
 		if (br.bIsNoCache)
-			color *= 0.6;
+			color *= 0.6f;
 
 		return color;
 	}
@@ -68,11 +68,11 @@ public:
 	{
 		if (!isMainPhase)
 		{
-			return FLinearColor(0.5, 0.5, 0.8); // Not main phase
+			return FLinearColor(0.5f, 0.5f, 0.8f); // Not main phase
 		}
 		else if (isNoOp)
 		{
-			return FLinearColor(0.5, 0.8, 0.5); // No op
+			return FLinearColor(0.5f, 0.8f, 0.5f); // No op
 		}
 		else
 		{

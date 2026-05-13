@@ -41,7 +41,7 @@ static TAutoConsoleVariable<int32> CVarTessellationPostSplitLongEdgesCount(
 
 static TAutoConsoleVariable<float> CVarMegaMesh_SplitThreshold(
 	TEXT("MegaMesh.AdaptiveTessellation.SplitThreshold"),
-	0.9,
+	0.9f,
 	TEXT("Ratio of longest edge/sum of length of other edges to trigger edge splitting.")
 );
 

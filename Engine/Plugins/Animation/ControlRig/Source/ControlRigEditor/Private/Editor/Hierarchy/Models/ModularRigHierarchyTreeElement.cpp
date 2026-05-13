@@ -177,7 +177,7 @@ TPair<const FSlateBrush*, FSlateColor> FModularRigHierarchyTreeElement::GetBrush
 					bConnectionWarning = false;
 					if (!bIsConnected)
 					{
-						Opacity = 0.7;
+						Opacity = 0.7f;
 						Color = FSlateColor(EStyleColor::Hover2).GetColor(FWidgetStyle());
 					}
 					Brush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorOptional");

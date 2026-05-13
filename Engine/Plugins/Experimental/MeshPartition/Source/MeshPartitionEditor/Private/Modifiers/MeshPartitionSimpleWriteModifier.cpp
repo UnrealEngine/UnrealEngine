@@ -10,7 +10,7 @@ namespace UE::MeshPartition
 {
 namespace MegaMeshWriteModifierLocals
 {
-	float VertexSearchCellSize = 0.01;
+	float VertexSearchCellSize = 0.01f;
 	static FAutoConsoleVariableRef CVarVertexSearchCellSize(
 		TEXT("MegaMesh.PCGWrite.SearchCellSize"),
 		VertexSearchCellSize,

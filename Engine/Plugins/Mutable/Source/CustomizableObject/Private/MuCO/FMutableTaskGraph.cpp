@@ -21,7 +21,7 @@ static TAutoConsoleVariable<float> CVarMutableTaskLowPriorityMaxWaitTime(
 
 static TAutoConsoleVariable<float> CVarGameThreadTaskMaxTime(
 	TEXT("mutable.GameThreadTaskMaxTime"),
-	0.5 / 1000.0, // 0.5ms
+	0.5f / 1000.0f, // 0.5ms
 	TEXT("Max time Mutable can execute Game Thread Task each tick. A single task may take longer than the specified time."),
 	ECVF_Scalability);
 

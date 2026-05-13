@@ -25,8 +25,8 @@ UCurveEditorSettings::UCurveEditorSettings()
 	bMiddleMouseButtonAddsKey = true;
 
 	SelectionColor = FLinearColor::White;
-	ParentSpaceCustomColor = FLinearColor(.93, .31, .19); //pastel orange
-	WorldSpaceCustomColor = FLinearColor(.198, .610, .558); //pastel teal
+	ParentSpaceCustomColor = FLinearColor(.93f, .31f, .19f); //pastel orange
+	WorldSpaceCustomColor = FLinearColor(.198f, .610f, .558f); //pastel teal
 
 	TreeViewWidth = 0.3f;
 }
@@ -420,17 +420,17 @@ FLinearColor UCurveEditorSettings::GetNextRandomColor()
 	static int32 NextIndex = 0;
 	if (IndexedColor.Num() == 0)
 	{
-		IndexedColor.Add(FLinearColor(.904, .323, .539)); //pastel red
-		IndexedColor.Add(FLinearColor(.552, .737, .328)); //pastel green
-		IndexedColor.Add(FLinearColor(.947, .418, .219)); //pastel orange
-		IndexedColor.Add(FLinearColor(.156, .624, .921)); //pastel blue
-		IndexedColor.Add(FLinearColor(.921, .314, .337)); //pastel red 2
-		IndexedColor.Add(FLinearColor(.361, .651, .332)); //pastel green 2
-		IndexedColor.Add(FLinearColor(.982, .565, .254)); //pastel orange 2
-		IndexedColor.Add(FLinearColor(.246, .223, .514)); //pastel purple
-		IndexedColor.Add(FLinearColor(.208, .386, .687)); //pastel blue2
-		IndexedColor.Add(FLinearColor(.223, .590, .337)); //pastel green 3
-		IndexedColor.Add(FLinearColor(.230, .291, .591)); //pastel blue 3
+		IndexedColor.Add(FLinearColor(.904f, .323f, .539f)); //pastel red
+		IndexedColor.Add(FLinearColor(.552f, .737f, .328f)); //pastel green
+		IndexedColor.Add(FLinearColor(.947f, .418f, .219f)); //pastel orange
+		IndexedColor.Add(FLinearColor(.156f, .624f, .921f)); //pastel blue
+		IndexedColor.Add(FLinearColor(.921f, .314f, .337f)); //pastel red 2
+		IndexedColor.Add(FLinearColor(.361f, .651f, .332f)); //pastel green 2
+		IndexedColor.Add(FLinearColor(.982f, .565f, .254f)); //pastel orange 2
+		IndexedColor.Add(FLinearColor(.246f, .223f, .514f)); //pastel purple
+		IndexedColor.Add(FLinearColor(.208f, .386f, .687f)); //pastel blue2
+		IndexedColor.Add(FLinearColor(.223f, .590f, .337f)); //pastel green 3
+		IndexedColor.Add(FLinearColor(.230f, .291f, .591f)); //pastel blue 3
 	}
 	FLinearColor Color = IndexedColor[NextIndex];
 	++NextIndex;

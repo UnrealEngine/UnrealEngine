@@ -92,7 +92,7 @@ namespace GeometryCollectionCookStats
 }
 #endif
 
-static constexpr float DefaultMaxSizeValue = 99999.9;
+static constexpr float DefaultMaxSizeValue = 99999.9f;
 static const FName GeometryCollectionDataflowTerminalNodeName("GeometryCollectionTerminal");
 
 UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitializer)

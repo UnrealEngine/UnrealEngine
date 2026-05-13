@@ -47,17 +47,17 @@ public:
 	int PrefilterGridResolution = 128;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float MinThickness = 0.01;
+	float MinThickness = 0.01f;
 
 	/** */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bSimplify = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float MinEdgeLength = 0.1;
+	float MinEdgeLength = 0.1f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float SimplifyTolerance = 0.1;
+	float SimplifyTolerance = 0.1f;
 };
 
 

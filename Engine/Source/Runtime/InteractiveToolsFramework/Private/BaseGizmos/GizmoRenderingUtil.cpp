@@ -221,7 +221,7 @@ RealType UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(
 
 	// Clamp to tolerance to prevent division by zero.
 	// @todo change to use MathUtil<RealType>::ZeroTolerance and TMathUtil<RealType>::SignNonZero(Value)
-	RealType MinimumScale = UE_DOUBLE_SMALL_NUMBER;
+	RealType MinimumScale = static_cast<RealType>(UE_DOUBLE_SMALL_NUMBER);
 	if (FMath::Abs(UniformScale) < MinimumScale)
 	{
 		UniformScale = MinimumScale * (UniformScale < 0.0 ? -1.0 : 1.0);

@@ -716,7 +716,7 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 
 				GShaderCompilingManager->ProcessAsyncResults(0.f, false);
 
-				FPlatformProcess::Sleep(0.05);
+				FPlatformProcess::Sleep(0.05f);
 
 				// GShaderCompilingManager->FinishAllCompilation();
 			}

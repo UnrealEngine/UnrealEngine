@@ -431,7 +431,7 @@ namespace UE::Mutable::Private
 					// Get the limits of the predominant block rect
 					const FLayoutBlock& LayoutBlock = Layout->Blocks[BlockIndex];
 
-					const float SmallNumber = 0.000001;
+					const float SmallNumber = 0.000001f;
 					const float MinX = ((float)LayoutBlock.Min.X) / (float)LayoutGrid.X + SmallNumber;
 					const float MinY = ((float)LayoutBlock.Min.Y) / (float)LayoutGrid.Y + SmallNumber;
 					const float MaxX = (((float)LayoutBlock.Size.X + LayoutBlock.Min.X) / (float)LayoutGrid.X) - 2 * SmallNumber;

@@ -328,7 +328,7 @@ bool ULiveLinkUAssetRecording::WaitForBufferedFrames(int32 InMinFrame, int32 InM
 				UnloadRecordingData();
 				return false;
 			}
-			FPlatformProcess::Sleep(0.002);
+			FPlatformProcess::Sleep(0.002f);
 		}
 
 		const int32 EndFrame = FMath::Clamp(GetLastFrameTime().Time.RoundToFrame().Value, 0, RecordingMaxFrames - 1);
@@ -357,7 +357,7 @@ bool ULiveLinkUAssetRecording::WaitForBufferedFrames(int32 InMinFrame, int32 InM
 			// if it has changed. Doing so would require both allowing it to change at this point (this is all done from the game thread)
 			// and another mechanism for ensuring the requested frame(s) we are blocking for are still delivered once loaded.
 			
-			FPlatformProcess::Sleep(0.002);
+			FPlatformProcess::Sleep(0.002f);
 		}
 	}
 
@@ -1786,7 +1786,7 @@ void ULiveLinkUAssetRecording::FLiveLinkStreamAsyncTask::DoWork()
 		else
 		{
 			LiveLinkRecording->WaitIfPaused_AsyncThread();
-			FPlatformProcess::Sleep(0.002);
+			FPlatformProcess::Sleep(0.002f);
 		}
 	}
 }

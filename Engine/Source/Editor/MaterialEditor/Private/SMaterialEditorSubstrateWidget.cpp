@@ -741,7 +741,7 @@ void SMaterialEditorSubstrateWidget::Tick(const FGeometry& AllottedGeometry, con
 
 			if (bMaterialOutOfBudgetHasBeenSimplified)
 			{
-				MaterialBudgetTextBlock->SetColorAndOpacity(FLinearColor(0.8, 0.5f, 0.07f, 1.0f)); // Same color as Graph.WarningText
+				MaterialBudgetTextBlock->SetColorAndOpacity(FLinearColor(0.8f, 0.5f, 0.07f, 1.0f)); // Same color as Graph.WarningText
 			}
 			else
 			{
@@ -750,8 +750,8 @@ void SMaterialEditorSubstrateWidget::Tick(const FGeometry& AllottedGeometry, con
 
 			{
 				MaterialFeatures0TextBlock->SetColorAndOpacity(FLinearColor::White);
-				MaterialFeatures1TextBlock->SetColorAndOpacity(FLinearColor(0.8, 0.5f, 0.07f, 1.0f));
-				MaterialFeatures2TextBlock->SetColorAndOpacity(FLinearColor(0.8, 0.07f, 0.07f, 1.0f));
+				MaterialFeatures1TextBlock->SetColorAndOpacity(FLinearColor(0.8f, 0.5f, 0.07f, 1.0f));
+				MaterialFeatures2TextBlock->SetColorAndOpacity(FLinearColor(0.8f, 0.07f, 0.07f, 1.0f));
 			}
 
 			MaterialBudgetTextBlock->SetText(FText::FromString(MaterialBudget));

@@ -166,7 +166,7 @@ void FGeometryCollectionCommands::DeleteCoincidentVertices(const TArray<FString>
 		{
 			if (AGeometryCollectionActor* Actor = Cast<AGeometryCollectionActor>(*Iter))
 			{
-				float Tol = 1e-2;
+				float Tol = 1e-2f;
 				if (Args.Num() > 0)
 					Tol = FCString::Atof(*Args[0]);
 				ensure(Tol > 0.f);
@@ -380,7 +380,7 @@ void FGeometryCollectionCommands::DeleteZeroAreaFaces(const TArray<FString>& Arg
 		{
 			if (AGeometryCollectionActor* Actor = Cast<AGeometryCollectionActor>(*Iter))
 			{
-				float Tol = 1e-4;
+				float Tol = 1e-4f;
 				if (Args.Num() > 0)
 					Tol = FCString::Atof(*Args[0]);
 				ensure(Tol > 0.f);
@@ -747,7 +747,7 @@ void FGeometryCollectionCommands::HealGeometry(UWorld * World)
 				const UGeometryCollection* RestCollection = Actor->GetGeometryCollectionComponent()->GetRestCollection();
 
 				TArray<TArray<TArray<int32>>> BoundaryVertexIndices;
-				GeometryCollectionAlgo::FindOpenBoundaries(RestCollection->GetGeometryCollection().Get(), 1e-2, BoundaryVertexIndices);
+				GeometryCollectionAlgo::FindOpenBoundaries(RestCollection->GetGeometryCollection().Get(), 1e-2f, BoundaryVertexIndices);
 				if (BoundaryVertexIndices.Num() > 0)
 				{
 					GeometryCollectionAlgo::TriangulateBoundaries(RestCollection->GetGeometryCollection().Get(), BoundaryVertexIndices);

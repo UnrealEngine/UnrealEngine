@@ -321,11 +321,11 @@ public:
 
 	/** The split widget control ratio between entity tree and details/protocol binding list. */
 	UPROPERTY(config)
-	float TreeBindingSplitRatio = 0.7;
+	float TreeBindingSplitRatio = 0.7f;
 
 	/** The split widget control ratio between entity tree and details/protocol binding list. */
 	UPROPERTY(config)
-	float ActionPanelSplitRatio = 0.6;
+	float ActionPanelSplitRatio = 0.6f;
 
 	UPROPERTY(config)
 	bool bUseRebindingContext = true;

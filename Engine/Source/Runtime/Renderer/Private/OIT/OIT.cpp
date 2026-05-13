@@ -86,7 +86,7 @@ static TAutoConsoleVariable<int32> CVarOIT_SortedPixels_Method(
 
 static TAutoConsoleVariable<float> CVarOIT_SortedPixels_TransmittanceThreshold(
 	TEXT("r.OIT.SortedPixels.TransmittanceThreshold"),
-	0.05,
+	0.05f,
 	TEXT("Remove translucent rendering surfaces when the accumulated thransmittance is below this threshold"),
 	ECVF_RenderThreadSafe);
 

@@ -439,7 +439,7 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 		FVector3f TranslatedWorldPosition(View.ViewMatrices.GetPreViewTranslation() + LHF->FogTransform.GetTranslation());
 
 		// Normalization requires small tolerance for large volumes.
-		const float NormalizeTolerance = 1.e-32;
+		const float NormalizeTolerance = 1.e-32f;
 		XVec.Normalize(NormalizeTolerance);
 		YVec.Normalize(NormalizeTolerance);
 

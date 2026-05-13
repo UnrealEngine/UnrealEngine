@@ -28,7 +28,7 @@ namespace UE::RivermaxCore::Private::Utils
 	static constexpr double MediaClockSampleRate = 90000.0;
 	
 	/** Common sleep time used in places where we are waiting for something to complete */
-	static constexpr float SleepTimeSeconds = 50 * 1E-6;
+	static constexpr float SleepTimeSeconds = 50 * 1E-6f;
 
 	/**
 	 * Converts a timestamp in MediaClock period units to a frame number for a given frame rate

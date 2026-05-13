@@ -65,16 +65,16 @@ static uint32 GetPassColor(const FPassPacket& Packet)
 
 inline uint32 GetResourceColorBySize(uint64 Size, uint64 MaxSize)
 {
-	const FLinearColor Low(0.01, 0.01, 0.01, 0.25f);
-	const FLinearColor High(1.0, 0.1, 0.1, 1.0f);
+	const FLinearColor Low(0.01f, 0.01f, 0.01f, 0.25f);
+	const FLinearColor High(1.0, 0.1f, 0.1f, 1.0f);
 	const float Percentage = FMath::Sqrt(float(Size) / float(MaxSize));
 	return FLinearColor::LerpUsingHSV(Low, High, Percentage).ToFColor(false).ToPackedARGB();
 }
 
 inline uint32 GetResourceColorByTransientCache(bool bHit)
 {
-	static const uint32 HitColor = FLinearColor(0.01, 0.01, 0.01, 0.25f).ToFColor(false).ToPackedARGB();
-	static const uint32 MissColor = FLinearColor(1.0, 0.1, 0.1, 1.0f).ToFColor(false).ToPackedARGB();
+	static const uint32 HitColor = FLinearColor(0.01f, 0.01f, 0.01f, 0.25f).ToFColor(false).ToPackedARGB();
+	static const uint32 MissColor = FLinearColor(1.0f, 0.1f, 0.1f, 1.0f).ToFColor(false).ToPackedARGB();
 	return bHit ? HitColor : MissColor;
 }
 

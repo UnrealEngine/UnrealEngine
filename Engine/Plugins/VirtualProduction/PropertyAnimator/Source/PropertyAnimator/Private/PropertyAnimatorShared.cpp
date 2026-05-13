@@ -163,9 +163,9 @@ float Easing::Circ(float InProgress, EPropertyAnimatorEasingType InType)
 
 float Easing::Back(float InProgress, EPropertyAnimatorEasingType InType)
 {
-	constexpr float C1 = 1.70158;
-	constexpr float C2 = C1 * 1.525;
-	constexpr float C3 = C1 + 1;
+	constexpr float C1 = 1.70158f;
+	constexpr float C2 = C1 * 1.525f;
+	constexpr float C3 = C1 + 1.0f;
 
 	switch (InType)
 	{
@@ -185,8 +185,8 @@ float Easing::Back(float InProgress, EPropertyAnimatorEasingType InType)
 
 float Easing::Elastic(float InProgress, EPropertyAnimatorEasingType InType)
 {
-	constexpr float C4 = (2 * PI) / 3;
-	constexpr float C5 = (2 * PI) / 4.5;
+	constexpr float C4 = (2 * PI) / 3.0f;
+	constexpr float C5 = (2 * PI) / 4.5f;
 
 	if (InProgress == 0)
 	{
@@ -235,18 +235,18 @@ float Easing::Bounce(float InProgress, EPropertyAnimatorEasingType InType)
 			}
 			else if (InProgress < 2 / D1)
 			{
-				InProgress -= 1.5 / D1;
-				return N1 * InProgress * InProgress + 0.75;
+				InProgress -= 1.5f / D1;
+				return N1 * InProgress * InProgress + 0.75f;
 			}
-			else if (InProgress < 2.5 / D1)
+			else if (InProgress < 2.5f / D1)
 			{
-				InProgress -= 2.25 / D1;
-				return N1 * InProgress * InProgress + 0.9375;
+				InProgress -= 2.25f / D1;
+				return N1 * InProgress * InProgress + 0.9375f;
 			}
 			else
 			{
-				InProgress -= 2.625 / D1;
-				return N1 * InProgress * InProgress + 0.984375;
+				InProgress -= 2.625f / D1;
+				return N1 * InProgress * InProgress + 0.984375f;
 			}
 
 		case EPropertyAnimatorEasingType::InOut:

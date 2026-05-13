@@ -75,7 +75,7 @@ void SLevelSnapshotsEditorFilter::Construct(const FArguments& InArgs, const TWea
 		[
 			SNew(SBorder)
 			.Padding(0)
-			.BorderBackgroundColor(FLinearColor(0.2, 0.2, 0.2, 1))
+			.BorderBackgroundColor(FLinearColor(0.2f, 0.2f, 0.2f, 1))
 			.BorderImage(FAppStyle::GetBrush("ContentBrowser.FilterBackground"))
 			.ColorAndOpacity_Lambda([this](){ return SnapshotFilter.IsValid() && SnapshotFilter->IsIgnored() ? FLinearColor(0.175f, 0.175f, 0.175f, 1.f) : FLinearColor(1,1,1,1); })
 			[
@@ -198,7 +198,7 @@ FSlateColor SLevelSnapshotsEditorFilter::GetFilterColor() const
 		FinalColor = FLinearColor::Black;
 	}
 
-	return SnapshotFilter->IsIgnored() || IsParentFilterIgnored.Execute() ? FinalColor * FLinearColor(0.15, 0.15, 0.15, 1) : FinalColor;
+	return SnapshotFilter->IsIgnored() || IsParentFilterIgnored.Execute() ? FinalColor * FLinearColor(0.15f, 0.15f, 0.15f, 1) : FinalColor;
 }
 
 FReply SLevelSnapshotsEditorFilter::OnSelectFilterForEdit()

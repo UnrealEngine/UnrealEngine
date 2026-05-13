@@ -949,12 +949,12 @@ void STG_EditorGraphNode::Tick(const FGeometry& AllottedGeometry, const double I
 
 FLinearColor STG_EditorGraphNode::GetPinThumbSelectionColor()
 {
-	return FLinearColor(0.828, 0.364, 0.003, 1);
+	return FLinearColor(0.828f, 0.364f, 0.003f, 1);
 }
 
 FLinearColor STG_EditorGraphNode::GetPinThumbDeselectionColor()
 {
-	return FLinearColor(0.828, 0.364, 0.003, 0);
+	return FLinearColor(0.828f, 0.364f, 0.003f, 0);
 }
 
 FReply STG_EditorGraphNode::OnOutputIconClick(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent)

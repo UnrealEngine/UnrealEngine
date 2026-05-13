@@ -232,7 +232,7 @@ ETextureCreateFlags UPixelCaptureMediaCapture::GetOutputTextureFlags() const
 
 void UPixelCaptureMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 {
-	constexpr double SleepTimeSeconds = 50 * 1E-6;
+	constexpr float SleepTimeSeconds = 50 * 1E-6f;
 	FGPUFenceRHIRef	 Fence;
 
 	double MaxWaitTime = FPlatformTime::Seconds() + 0.1;

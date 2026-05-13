@@ -735,7 +735,7 @@ EVoiceCaptureState::Type FVoiceCaptureWindows::GetVoiceData(uint8* OutVoiceBuffe
 
 			FColor TextColor = FLinearColor::LerpUsingHSV(FLinearColor::Green, FLinearColor::Red, MicLevel).ToFColor(true);
 
-			GEngine->AddOnScreenDebugMessage(30, AmplitudeStringDisplayRate, TextColor, PrintString, false);
+			GEngine->AddOnScreenDebugMessage(30, static_cast<float>(AmplitudeStringDisplayRate), TextColor, PrintString, false);
 			TimeLastPrinted = FPlatformTime::Seconds();
 		}
 	}

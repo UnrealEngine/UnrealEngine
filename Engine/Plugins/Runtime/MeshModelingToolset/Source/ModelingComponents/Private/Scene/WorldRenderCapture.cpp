@@ -753,7 +753,7 @@ bool FWorldRenderCapture::CaptureDeviceDepthFromPosition(
 		// z is encoded in the RGB components). See DecodeFloatRGB in WaterInfoMerge.usf and, for a reference on the
 		// method, see https://aras-p.info/blog/2009/07/30/encoding-floats-to-rgba-the-final/
 		FVector3f EncodedDepth(Color.R, Color.G, Color.B);
-		float Depth = FVector3f::DotProduct(EncodedDepth, FVector3f(1.0, 1 / 255.0, 1 / 65025.0));
+		float Depth = FVector3f::DotProduct(EncodedDepth, FVector3f(1.0, 1 / 255.0f, 1 / 65025.0f));
 
 		// Reverse the expression used to compute the Depth to recover the DeviceZ aka normalized device coordinate z
 		float DeviceZ = -(Depth - 1);

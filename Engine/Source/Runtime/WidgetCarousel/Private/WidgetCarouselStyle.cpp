@@ -90,9 +90,9 @@ TSharedRef< FSlateStyleSet > FWidgetCarouselModuleStyle::Create()
 		.SetNormalPadding(0)
 		.SetPressedPadding(0);
 
-	FLinearColor PrimaryCallToActionColor = FLinearColor(1.0, 0.7372, 0.05637);
-	FLinearColor PrimaryCallToActionColorHovered = FLinearColor(1.0, 0.83553, 0.28445);
-	FLinearColor PrimaryCallToActionColorPressed = FLinearColor(1.0, 0.66612, 0.0012);
+	FLinearColor PrimaryCallToActionColor = FLinearColor(1.0f, 0.7372f, 0.05637f);
+	FLinearColor PrimaryCallToActionColorHovered = FLinearColor(1.0f, 0.83553f, 0.28445f);
+	FLinearColor PrimaryCallToActionColorPressed = FLinearColor(1.0f, 0.66612f, 0.0012f);
 
 	Style->Set("CarouselNavigationButton", FWidgetCarouselNavigationButtonStyle()
 		.SetInnerButtonStyle(FButtonStyle(DefaultButton)

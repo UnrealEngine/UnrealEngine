@@ -90,7 +90,7 @@ FLinearColor UNiagaraEditorSettings::GetSourceColor(EScriptSource  Source) const
 		return ActionColors.DeveloperColor;
 	}
 
-	return FLinearColor(1.f,1.f,1.f,0.3);
+	return FLinearColor(1.f,1.f,1.f,0.3f);
 }
 
 FLinearColor UNiagaraEditorSettings::GetDefaultNoteColor() const

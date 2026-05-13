@@ -1378,7 +1378,7 @@ void FRemoteControlUIModule::SelectSource(TSharedPtr<FRemoteControlEntity> InEnt
 		}));
 
 	// Needed because modifying the selection set is asynchronous.
-	GEditor->GetTimerManager()->SetTimer(Handle, Delegate, 0.1, false, -1);
+	GEditor->GetTimerManager()->SetTimer(Handle, Delegate, 0.1f, false, -1);
 }
 
 void FRemoteControlUIModule::RegisterWidgetFactories()

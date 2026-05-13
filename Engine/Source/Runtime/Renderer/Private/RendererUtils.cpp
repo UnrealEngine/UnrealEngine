@@ -208,7 +208,7 @@ FDepthBounds::FDepthBoundsValues FDepthBounds::CalculateNearFarDepthExcludingSky
 	}
 	else
 	{
-		SmallestFloatAbove0 = 1.1754943508e-38;				// 32bit float depth
+		SmallestFloatAbove0 = 1.1754943508e-38f;				// 32bit float depth
 	}
 
 	Values.MinDepth = SmallestFloatAbove0;

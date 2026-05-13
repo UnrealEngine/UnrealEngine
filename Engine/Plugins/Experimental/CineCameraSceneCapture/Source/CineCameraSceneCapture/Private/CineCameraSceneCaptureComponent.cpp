@@ -199,7 +199,7 @@ void UCineCaptureComponent2D::CheckResizeRenderTarget()
 	if (TextureTarget)
 	{
 		float Ratio = TextureTarget->GetSurfaceWidth() / TextureTarget->GetSurfaceHeight();
-		const float SmallNum = 1e-3;
+		const float SmallNum = 1e-3f;
 		if ((FMath::Abs(Ratio - CineCameraComponent->AspectRatio) > SmallNum)
 			|| (FMath::Max(TextureTarget->GetSurfaceWidth(), TextureTarget->GetSurfaceHeight()) != RenderTargetHighestDimension))
 		{

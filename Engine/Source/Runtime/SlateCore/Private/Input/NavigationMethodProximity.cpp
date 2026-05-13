@@ -423,13 +423,13 @@ float FNavigationMethodProximity::GetSearchDirectionRadians(const EUINavigation 
 	switch (Direction)
 	{
 	case EUINavigation::Left:
-		return PI;
+		return static_cast<float>(PI);
 	case EUINavigation::Right:
 		return 0.0f;
 	case EUINavigation::Up:
-		return -PI / 2.0f;
+		return static_cast<float>(-PI) / 2.0f;
 	case EUINavigation::Down:
-		return PI / 2.0f;
+		return static_cast<float>(PI) / 2.0f;
 	default:
 		check(false);
 	}
@@ -594,7 +594,7 @@ void FNavigationMethodProximity::DrawDebug(int32 InLayer, const FGeometry& Allot
 	{
 		const float Distance = DrawDebugData.Distances[Index];
 		const FVector2f LabelPosition = DrawDebugData.LabelPositions[Index];
-		const FLinearColor Color = FLinearColor(0, 0.89, 0.05, 1); // Greenish
+		const FLinearColor Color = FLinearColor(0, 0.89f, 0.05f, 1); // Greenish
 		const FText Label = FText::Format(LOCTEXT("NavigationLabel", "{0}"), Distance);
 		const FPaintGeometry LabelGeometry = AllottedGeometry.ToPaintGeometry(FSlateLayoutTransform(LabelPosition));
 		FSlateDrawElement::MakeText(WindowElementList, InLayer, LabelGeometry, Label, FontInfo, ESlateDrawEffect::None, Color);

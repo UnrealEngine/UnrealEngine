@@ -53,7 +53,7 @@ public:
 
 	void Run(FAutomationTestBase* TestObj) override
 	{
-		GetSubjectWidget()->SetColorAndOpacity(FSlateColor(FLinearColor(0.5,0.4,0.3,0.9)));
+		GetSubjectWidget()->SetColorAndOpacity(FSlateColor(FLinearColor(0.5f,0.4f,0.3f,0.9f)));
 	}
 
 	void Validate(FAutomationTestBase* TestObj) override
@@ -66,7 +66,7 @@ public:
 		}
 
 		// generic tests for property change.
-		ValidatePropertyChange<FSlateColor>(TestObj, &STextBlock::GetColorAndOpacity, "ColorAndOpacity", FSlateColor(FLinearColor(0.5, 0.4, 0.3, 0.9)), EInvalidateWidgetReason::Layout|EInvalidateWidgetReason::Paint);
+		ValidatePropertyChange<FSlateColor>(TestObj, &STextBlock::GetColorAndOpacity, "ColorAndOpacity", FSlateColor(FLinearColor(0.5f, 0.4f, 0.3f, 0.9f)), EInvalidateWidgetReason::Layout|EInvalidateWidgetReason::Paint);
 
 		// Add any non-generic tests here.
 
@@ -78,7 +78,7 @@ public:
 					if (TSharedPtr<FJsonObject> JsonObject = GetSubjectWidget()->GetTestJSONObject())
 					{
 						FString PayloadTint = JsonObject->GetObjectField(TEXT("ShapedTextPayload"))->GetStringField(TEXT("Tint"));
-						TestObj->AddErrorIfFalse(PayloadTint == FLinearColor(0.5, 0.4, 0.3, 0.9).ToString(), FString::Printf(TEXT("In %s: The tint of the payload does not match the passed color. Expected: %s, Actual: %s"), GetGeneratedTypeName<STextBlock>(), *FLinearColor(0.5, 0.4, 0.3, 0.9).ToString(), *PayloadTint));
+						TestObj->AddErrorIfFalse(PayloadTint == FLinearColor(0.5f, 0.4f, 0.3f, 0.9f).ToString(), FString::Printf(TEXT("In %s: The tint of the payload does not match the passed color. Expected: %s, Actual: %s"), GetGeneratedTypeName<STextBlock>(), *FLinearColor(0.5f, 0.4f, 0.3f, 0.9f).ToString(), *PayloadTint));
 					}
 				}
 			}, 0.1f));

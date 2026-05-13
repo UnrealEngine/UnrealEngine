@@ -34,8 +34,8 @@ void FSourceEffectMidSideSpreader::OnPresetChanged()
 	FMath::SinCos(&SideScale, &MidScale, SpreadScale);
 
 	// Adjust gain so 0.5f Spread results in a 1.0f to 1.0f gain ratio between Mid and Side
-	MidScale *= 1.414;
-	SideScale *= 1.414;
+	MidScale *= 1.414f;
+	SideScale *= 1.414f;
 
 	// Clamp values if not Equal Power
 	if (!SpreaderSettings.bEqualPower)

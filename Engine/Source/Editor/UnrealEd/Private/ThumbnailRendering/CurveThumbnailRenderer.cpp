@@ -134,7 +134,7 @@ void UCurveVector3ThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uin
 			Canvas->Clear(FLinearColor::Black);
 		}
 
-		static FLinearColor Colors[3] = {FLinearColor::Red, FLinearColor::Green, FLinearColor(0.2, 0.2, 1)};
+		static FLinearColor Colors[3] = {FLinearColor::Red, FLinearColor::Green, FLinearColor(0.2f, 0.2f, 1)};
 		
 		float MinTime, MaxTime;
 		VectorCurve->GetTimeRange(MinTime, MaxTime);

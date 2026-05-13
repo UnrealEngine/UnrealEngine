@@ -13,8 +13,8 @@
 
 
 FColor IDataflowEnginePlugin::VertexColor = FLinearColor(0.0,0.0,0.0).ToRGBE();
-FColor IDataflowEnginePlugin::SelectionPrimaryColor = FLinearColor(0.8, 0.4, 0.0).ToRGBE();
-FColor IDataflowEnginePlugin::SelectionLockedPrimaryColor = FLinearColor(0.8, 0.4, 0.2).ToRGBE();
+FColor IDataflowEnginePlugin::SelectionPrimaryColor = FLinearColor(0.8f, 0.4f, 0.0f).ToRGBE();
+FColor IDataflowEnginePlugin::SelectionLockedPrimaryColor = FLinearColor(0.8f, 0.4f, 0.2f).ToRGBE();
 
 class FDataflowEnginePlugin : public IDataflowEnginePlugin
 {

@@ -20,7 +20,7 @@ UAudioMeter::UAudioMeter(const FObjectInitializer& ObjectInitializer)
 	Orientation = EOrientation::Orient_Vertical;
 
 	// TODO: Move to style set
-	BackgroundColor = FLinearColor(0.0075f, 0.0075f, 0.0075, 1.0f);
+	BackgroundColor = FLinearColor(0.0075f, 0.0075f, 0.0075f, 1.0f);
 	MeterBackgroundColor = FLinearColor(0.031f, 0.031f, 0.031f, 1.0f);
 	MeterValueColor = FLinearColor(0.025719f, 0.208333f, 0.069907f, 1.0f);
 	MeterPeakColor = FLinearColor(0.24349f, 0.708333f, 0.357002f, 1.0f);

@@ -442,7 +442,7 @@ protected:
 						+SHorizontalBox::Slot()
 						.AutoWidth()
 						.VAlign(VAlign_Center)
-						.Padding(8.4)
+						.Padding(8.4f)
 						[
 							SNew(SComboButton)
 							.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")

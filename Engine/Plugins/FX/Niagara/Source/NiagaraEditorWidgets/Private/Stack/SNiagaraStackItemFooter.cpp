@@ -42,7 +42,7 @@ void SNiagaraStackItemFooter::Construct(const FArguments& InArgs, UNiagaraStackI
 				.RenderTransform(FSlateRenderTransform(FVector2D(3, -8)))
 				.Text(FText::FromString("*"))
 				.TextStyle(FNiagaraEditorStyle::Get(), "NiagaraEditor.HeadingTextBlock")
-				.ColorAndOpacity(FSlateColor(FLinearColor(0.855, 0.855, 0.855)))
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.855f, 0.855f, 0.855f)))
 	            .Visibility(this, &SNiagaraStackItemFooter::GetOverrideIconVisibility)
 			]
 		]

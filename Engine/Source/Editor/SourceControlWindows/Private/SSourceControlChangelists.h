@@ -272,6 +272,6 @@ private:
 	bool bIsRefreshing = false;
 	double RefreshStatusStartSecs;
 
-	float ChangelistAreaSize = 0.3; // [0.0f, 1.0f]
-	float FileAreaSize = 0.7;
+	float ChangelistAreaSize = 0.3f; // [0.0f, 1.0f]
+	float FileAreaSize = 0.7f;
 };

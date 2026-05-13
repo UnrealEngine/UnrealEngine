@@ -492,7 +492,7 @@ void FCubeGridBooleanOp::CalculateResult(FProgressCancel* Progress)
 
 		// Rescale UV's
 		FDynamicMeshEditor Editor(OpMesh.Get());
-		float WorldUnitsInMetersFactor = .01;
+		float WorldUnitsInMetersFactor = .01f;
 		float UVScaleToUse = bWorldSpaceUVs ? WorldUnitsInMetersFactor * UVScale : UVScale;
 		Editor.RescaleAttributeUVs(UVScaleToUse, bWorldSpaceUVs);
 

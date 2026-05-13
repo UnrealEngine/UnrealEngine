@@ -66,7 +66,7 @@ public:
 
 	/* The amount of smoothing to be applied to the eye gaze control results */
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", EditCondition = "bOverrideEyeSolveSmoothness"))
-	float EyeSolveSmoothness = 0.1;
+	float EyeSolveSmoothness = 0.1f;
 
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle))
 	bool bOverrideTeethMode = false;

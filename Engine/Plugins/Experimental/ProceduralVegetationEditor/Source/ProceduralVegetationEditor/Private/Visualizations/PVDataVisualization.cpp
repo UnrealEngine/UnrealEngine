@@ -696,7 +696,7 @@ void FPVDataVisualization::SeedRenderer(const UPVData* Data, const FManagedArray
 		FVector3f Position = PointFacade.GetPosition(PointIndex);
 		float SeedScaleRatio = 1.0;
 		PointFacade.GetSeedPScaleRatio(PointIndex, SeedScaleRatio);
-		SeedScaleRatio *= 0.1;
+		SeedScaleRatio *= 0.1f;
 
 		TArray<FVector3f> Directions = PointFacade.GetBudDirection(PointIndex);
 

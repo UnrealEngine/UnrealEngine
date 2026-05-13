@@ -90,7 +90,7 @@ void UMonoWaveTableSynthPreset::EditChangeInternal()
 			bChangedThisCurve = true;
 		}
 
-		Curve.EditorCurveData.RemoveRedundantAutoTangentKeys(SMALL_NUMBER, -0.1, 1.1);
+		Curve.EditorCurveData.RemoveRedundantAutoTangentKeys(SMALL_NUMBER, -0.1f, 1.1f);
 
 		// Loop through Keys in this Curve...
 		for (auto& Key : Curve.EditorCurveData.Keys)

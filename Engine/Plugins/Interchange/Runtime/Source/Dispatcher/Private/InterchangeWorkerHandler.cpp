@@ -254,7 +254,7 @@ namespace UE
 							// No task to execute, wait a little
 							else if (WorkerState == EWorkerState::Idle)
 							{
-								FPlatformProcess::Sleep(Config::IdleLoopDelay);
+								FPlatformProcess::Sleep(static_cast<float>(Config::IdleLoopDelay));
 							}
 						}
 						break;
@@ -310,7 +310,7 @@ namespace UE
 										bClosed = true;
 										break;
 									}
-									FPlatformProcess::Sleep(0.1);
+									FPlatformProcess::Sleep(0.1f);
 								}
 							}
 

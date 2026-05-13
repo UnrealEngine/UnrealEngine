@@ -602,11 +602,11 @@ bool FRigMapperProcessorTest::RunTest(const FString& InParameters)
 	InputNames.Add(TEXT("InputVal5"));
 
 	FRigMapperProcessor::FPoseValues InputValues;
-	InputValues.Add(0.25);
-	InputValues.Add(0.4);
-	InputValues.Add(0.5);
-	InputValues.Add(0.6);
-	InputValues.Add(0.75);
+	InputValues.Add(0.25f);
+	InputValues.Add(0.4f);
+	InputValues.Add(0.5f);
+	InputValues.Add(0.6f);
+	InputValues.Add(0.75f);
 
 	// evaluate the rig mappers; this evaluates the whole thing in the same way in which this is done in the anim node
 	FRigMapperProcessor::FPoseValues OutputValues;

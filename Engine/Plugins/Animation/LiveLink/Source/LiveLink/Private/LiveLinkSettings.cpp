@@ -14,7 +14,7 @@ FLiveLinkRoleProjectSetting::FLiveLinkRoleProjectSetting(TSubclassOf<ULiveLinkSu
 
 
 ULiveLinkSettings::ULiveLinkSettings()
-	: ClockOffsetCorrectionStep(100e-6)
+	: ClockOffsetCorrectionStep(100e-6f)
 	, DefaultMessageBusSourceMode(ELiveLinkSourceMode::EngineTime)
 	, MessageBusPingRequestFrequency(1.0)
 	, MessageBusHeartbeatFrequency(1.0)

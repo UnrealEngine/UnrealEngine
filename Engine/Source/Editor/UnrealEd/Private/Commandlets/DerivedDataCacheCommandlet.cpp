@@ -420,7 +420,7 @@ void UDerivedDataCacheCommandlet::FinishCachingObjects()
 			}
 			else
 			{
-				const double WaitingForCacheSleepTime = 0.050;
+				const float WaitingForCacheSleepTime = 0.050f;
 				FPlatformProcess::Sleep(WaitingForCacheSleepTime);
 			}
 		}

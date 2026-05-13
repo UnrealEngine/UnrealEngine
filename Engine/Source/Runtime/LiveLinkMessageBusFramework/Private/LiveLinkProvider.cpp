@@ -590,7 +590,7 @@ void FLiveLinkProvider::HandleConnectMessage(const FLiveLinkConnectMessage& Mess
 		for (const auto& Subject : Subjects)
 		{
 			SendSubject(Subject.Key, Subject.Value);
-			FPlatformProcess::Sleep(0.1); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
+			FPlatformProcess::Sleep(0.1f); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
 			SendSubjectFrame(Subject.Key, Subject.Value);
 		}
 
@@ -610,7 +610,7 @@ void FLiveLinkProvider::HandleConnectMessage(const FLiveLinkConnectMessage& Mess
 			MessageEndpoint->Send(Data.StaticData.CloneData(), const_cast<UScriptStruct*>(Data.StaticData.GetStruct()), EMessageFlags::Reliable, Annotations, nullptr, MessageAddress, FTimespan::Zero(), FDateTime::MaxValue());
 		}
 
-		FPlatformProcess::Sleep(0.1); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
+		FPlatformProcess::Sleep(0.1f); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
 
 		for (const FTrackedFrameData& Data : FrameDatas)
 		{

@@ -46,7 +46,7 @@ ALiveLinkDataPreview::ALiveLinkDataPreview()
 		{
 			BillboardComponent->SetSprite(SpriteTex);
 			BillboardComponent->bIsScreenSizeScaled = true;
-			BillboardComponent->ScreenSize = 0.0006;
+			BillboardComponent->ScreenSize = 0.0006f;
 			BillboardComponent->SetRelativeLocation(FVector(0, 0, 10));
 		}
 	}

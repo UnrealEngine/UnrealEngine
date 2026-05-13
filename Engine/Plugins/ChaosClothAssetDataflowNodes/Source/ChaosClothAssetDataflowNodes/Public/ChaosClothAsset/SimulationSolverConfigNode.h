@@ -82,7 +82,7 @@ private:
 	int32 MaxNumCGIterations_DEPRECATED = 50;
 
 	UPROPERTY()
-	float CGResidualTolerance_DEPRECATED = 1e-4;
+	float CGResidualTolerance_DEPRECATED = 1e-4f;
 
 	UPROPERTY()
 	bool bDoQuasistatics_DEPRECATED = false;

@@ -680,7 +680,7 @@ TSharedRef<SWidget> FMovieGraphAssetToolkit::GetDefaultGraphEditWarning() const
 		.BorderBackgroundColor_Lambda([]()
 		{
 			FLinearColor WarningColor = FAppStyle::GetSlateColor("Colors.Warning").GetSpecifiedColor();
-			WarningColor.A = 0.3;
+			WarningColor.A = 0.3f;
 			return WarningColor;
 		})
 		.Padding(5.f)

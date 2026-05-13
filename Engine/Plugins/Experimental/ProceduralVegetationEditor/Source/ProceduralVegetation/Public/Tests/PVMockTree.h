@@ -41,18 +41,18 @@ namespace PVMockTree
 	*        *0
 	*/
 
-	const FVector3f Point0  = {  00.0000,  00.0000, 000.0000 };
-	const FVector3f Point1  = {  00.0394, -00.1783, 046.2954 };
-	const FVector3f Point2  = {  00.0788, -00.3566, 092.5909 };
-	const FVector3f Point3  = {  01.1927,  00.9499, 125.4070 };
-	const FVector3f Point4  = {  03.0192,  01.8644, 161.3479 };
-	const FVector3f Point5  = {  04.8458,  02.7790, 197.2887 };
-	const FVector3f Point6  = {  19.7899,  73.3726, 171.2636 };
-	const FVector3f Point7  = { -23.0204, -29.6581, 148.4679 };
-	const FVector3f Point8  = { -24.5249, -31.0789, 156.2391 };
-	const FVector3f Point9  = { -30.1656, -36.4065, 185.3766 };
-	const FVector3f Point10 = { -24.4424, -21.5258, 175.3671 };
-	const FVector3f Point11 = { -23.0204, -23.7218, 201.3998 };
+	const FVector3f Point0  = {  00.0000f,  00.0000f, 000.0000f };
+	const FVector3f Point1  = {  00.0394f, -00.1783f, 046.2954f };
+	const FVector3f Point2  = {  00.0788f, -00.3566f, 092.5909f };
+	const FVector3f Point3  = {  01.1927f,  00.9499f, 125.4070f };
+	const FVector3f Point4  = {  03.0192f,  01.8644f, 161.3479f };
+	const FVector3f Point5  = {  04.8458f,  02.7790f, 197.2887f };
+	const FVector3f Point6  = {  19.7899f,  73.3726f, 171.2636f };
+	const FVector3f Point7  = { -23.0204f, -29.6581f, 148.4679f };
+	const FVector3f Point8  = { -24.5249f, -31.0789f, 156.2391f };
+	const FVector3f Point9  = { -30.1656f, -36.4065f, 185.3766f };
+	const FVector3f Point10 = { -24.4424f, -21.5258f, 175.3671f };
+	const FVector3f Point11 = { -23.0204f, -23.7218f, 201.3998f };
 
 	const float Point0_Radius = 10.f;
 	const float Point1_Radius = 0.f;
@@ -67,17 +67,17 @@ namespace PVMockTree
 	const float Point10_Radius = 0.f;
 	const float Point11_Radius = 0.f;
 
-	const float Point0To1_Dist   = 46.2958;
-	const float Point1To2_Dist   = 46.2958;
-	const float Point2To3_Dist   = 32.861;
-	const float Point3To4_Dist   = 35.9989;
-	const float Point4To5_Dist   = 35.9989;
-	const float Point3To6_Dist   = 87.7139;
-	const float Point2To7_Dist   = 67.1893;
-	const float Point7To8_Dist   = 08.0419;
-	const float Point8To9_Dist   = 30.1529;
-	const float Point8To10_Dist  = 21.3811;
-	const float Point10To11_Dist = 26.1638;
+	const float Point0To1_Dist   = 46.2958f;
+	const float Point1To2_Dist   = 46.2958f;
+	const float Point2To3_Dist   = 32.861f;
+	const float Point3To4_Dist   = 35.9989f;
+	const float Point4To5_Dist   = 35.9989f;
+	const float Point3To6_Dist   = 87.7139f;
+	const float Point2To7_Dist   = 67.1893f;
+	const float Point7To8_Dist   = 08.0419f;
+	const float Point8To9_Dist   = 30.1529f;
+	const float Point8To10_Dist  = 21.3811f;
+	const float Point10To11_Dist = 26.1638f;
 
 	const float Point0_LengthFromRoot = 0;
 	const float Point1_LengthFromRoot = Point0To1_Dist * 0.01f/*cm->m*/;

@@ -78,7 +78,7 @@ struct FPVImportTexture2DParams
 
 	UPROPERTY(EditAnywhere, Category = "Texture", 
 		meta = (ClampMin = 0, ClampMax = 1, UIMin = 0, UIMax = 1, EditCondition = "Texture2DAsset != nullptr", EditConditionHides))
-	float WhiteLevel = 0.01;
+	float WhiteLevel = 0.01f;
 
 	UPROPERTY(EditAnywhere, Category = "Texture",
 		meta = (ClampMin = 0, UIMin = 0, EditCondition = "Texture2DAsset != nullptr", EditConditionHides))
@@ -108,7 +108,7 @@ struct FPVImportTexture2DParams
 
 	UPROPERTY(EditAnywhere, Category = "Tip detection", 
 		meta = (ClampMin = 0, ClampMax = 0.01, UIMin = 0, UIMax = 0.01, EditCondition = "Texture2DAsset != nullptr", EditConditionHides))
-	float MaxTipAngleSearchDist = 0.005;
+	float MaxTipAngleSearchDist = 0.005f;
 
 	UPROPERTY(EditAnywhere, Category = "Plant Geneneration", 
 		meta = (EditCondition = "Texture2DAsset != nullptr", EditConditionHides))

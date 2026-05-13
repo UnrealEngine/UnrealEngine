@@ -699,7 +699,7 @@ uint32 FLiveLinkHubPlaybackController::Run()
 
 			if (bIsPaused)
 			{
-				FPlatformProcess::Sleep(0.002);
+				FPlatformProcess::Sleep(0.002f);
 			}
 			else
 			{
@@ -718,7 +718,7 @@ uint32 FLiveLinkHubPlaybackController::Run()
 				// Don't sleep if we pushed frames since that can take a small amount of time.
 				if (!bSynced)
 				{
-					FPlatformProcess::Sleep(0.002);
+					FPlatformProcess::Sleep(0.002f);
 					SetPlayhead();
 				}
 			}

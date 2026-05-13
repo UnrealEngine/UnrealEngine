@@ -419,7 +419,7 @@ bool FEditorDomainSaveServer::TryAbdicate()
 	{
 		return false;
 	}
-	FProcessSemaphoreScopeLock ProcessScopeLock(ProcessLock, Constants::ProcessLockTimeoutSecondsWhenPolling);
+	FProcessSemaphoreScopeLock ProcessScopeLock(ProcessLock, static_cast<float>(Constants::ProcessLockTimeoutSecondsWhenPolling));
 	if (!ProcessScopeLock.IsLocked())
 	{
 		return false;
@@ -477,7 +477,7 @@ bool FEditorDomainSaveServer::PollShouldRun()
 	GetServerSettingsTimeStamp(bExists, LocalSettingsTimestamp);
 	if (!bExists || SettingsTimestamp != LocalSettingsTimestamp)
 	{
-		FProcessSemaphoreScopeLock ProcessScopeLock(ProcessLock, Constants::ProcessLockTimeoutSecondsWhenPolling);
+		FProcessSemaphoreScopeLock ProcessScopeLock(ProcessLock, static_cast<float>(Constants::ProcessLockTimeoutSecondsWhenPolling));
 		if (ProcessScopeLock.IsLocked())
 		{
 			bool bOwnsSettingsFile;
@@ -989,7 +989,7 @@ void FEditorDomainSaveClient::RunCommunication()
 			}
 		}
 
-		FPlatformProcess::Sleep(Constants::RunCommunicationSleepPeriodSeconds);
+		FPlatformProcess::Sleep(static_cast<float>(Constants::RunCommunicationSleepPeriodSeconds));
 	}
 }
 
@@ -1017,7 +1017,7 @@ void FEditorDomainSaveClient::Shutdown()
 				break;
 			}
 		}
-		FPlatformProcess::Sleep(Constants::RunCommunicationSleepPeriodSeconds);
+		FPlatformProcess::Sleep(static_cast<float>(Constants::RunCommunicationSleepPeriodSeconds));
 	}
 	FScopeLock ScopeLock(&Lock);
 	Disconnect();
@@ -1065,7 +1065,7 @@ bool FEditorDomainSaveClient::TryConnectProcess()
 	}
 
 	bool bSuccessful = false;
-	FProcessSemaphoreScopeLock ScopeLock(ProcessLock, Constants::ProcessLockTimeoutSecondsWhenPolling);
+	FProcessSemaphoreScopeLock ScopeLock(ProcessLock, static_cast<float>(Constants::ProcessLockTimeoutSecondsWhenPolling));
 	if (!ScopeLock.IsLocked())
 	{
 		return false;
@@ -1256,7 +1256,7 @@ bool FEditorDomainSaveClient::PollKillServerProcess()
 		TEXT("Revoking the process's listen authority and starting a new one"),
 		true /* bIgnoreCooldown */);
 	{
-		FProcessSemaphoreScopeLock ProcessScopeLock(ProcessLock, Constants::ProcessLockTimeoutSecondsWhenPolling);
+		FProcessSemaphoreScopeLock ProcessScopeLock(ProcessLock, static_cast<float>(Constants::ProcessLockTimeoutSecondsWhenPolling));
 		if (!ProcessScopeLock.IsLocked())
 		{
 			return false;

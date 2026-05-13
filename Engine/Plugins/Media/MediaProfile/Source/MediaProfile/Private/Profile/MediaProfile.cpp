@@ -450,7 +450,7 @@ void UMediaProfile::ApplyTimecodeProvider()
 		{
 			GEngine->SetTimecodeProvider(nullptr);
 			// Sleep to let the timecode provider complete its shutdown on its hardware.
-			FPlatformProcess::Sleep(0.2);
+			FPlatformProcess::Sleep(0.2f);
 		}
 
 		bool bResult = GEngine->SetTimecodeProvider(TimecodeProvider);

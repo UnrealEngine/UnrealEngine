@@ -80,7 +80,7 @@ public:
 	bool bSmooth = true;
 
 	UPROPERTY(EditAnywhere, Category = Smoothing, meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
-	float Smoothness = 0.15;
+	float Smoothness = 0.15f;
 
 	UPROPERTY(EditAnywhere, Category = Smoothing, meta = (UIMin = "-1.0", UIMax = "1.0", ClampMin = "-2.0", ClampMax = "2.0"))
 	float VolumeCorrection = -0.25f;

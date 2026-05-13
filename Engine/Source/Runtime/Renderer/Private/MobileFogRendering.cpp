@@ -237,7 +237,7 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 		}
 	}
 		
-	float StartDepthZ = 0.1;	
+	float StartDepthZ = 0.1f;
 	if (bUseDepthTest && FogStartDistance > 0.f)
 	{
 		const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();

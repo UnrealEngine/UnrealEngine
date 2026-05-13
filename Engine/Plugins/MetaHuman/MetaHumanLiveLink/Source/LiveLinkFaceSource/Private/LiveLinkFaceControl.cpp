@@ -164,11 +164,11 @@ uint32 FLiveLinkFaceControl::Run()
 				double Start = FPlatformTime::Seconds();
 				while (FPlatformTime::Seconds() - Start < 5 && !bStopping)
 				{
-					FPlatformProcess::Sleep(0.1);
+					FPlatformProcess::Sleep(0.1f);
 				}
 			}
 		}
-		FPlatformProcess::Sleep(0.1);
+		FPlatformProcess::Sleep(0.1f);
 	}
 
 	// On shut down, if we're connected we need to try and close our control session

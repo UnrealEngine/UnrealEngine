@@ -412,7 +412,7 @@ bool FUncontrolledChangelistsModule::OnReconcileAssets()
 
 	if (DiscoverAssetsTask)
 	{
-		while (!DiscoverAssetsTask->WaitCompletionWithTimeout(0.016))
+		while (!DiscoverAssetsTask->WaitCompletionWithTimeout(0.016f))
 		{
 			Scope.EnterProgressFrame(0.f);
 		}

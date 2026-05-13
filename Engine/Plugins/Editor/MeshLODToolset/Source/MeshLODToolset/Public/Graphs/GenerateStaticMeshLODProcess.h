@@ -360,7 +360,7 @@ struct FGenerateStaticMeshLODProcess_CollisionSettings
 	/** Target minumum edge length for simplified swept convex hulls */
 	UPROPERTY(EditAnywhere, Category = Collision, meta = (NoSpinbox = "true", UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "100000",
 														  EditConditionHides, EditCondition = "CollisionType == EGenerateStaticMeshLODSimpleCollisionGeometryType::SweptHulls"))
-	float HullTolerance = 0.1;
+	float HullTolerance = 0.1f;
 
 	/** Which axis to sweep along when computing swept convex hulls */
 	UPROPERTY(EditAnywhere, Category = Collision, meta = (EditConditionHides, EditCondition = "CollisionType == EGenerateStaticMeshLODSimpleCollisionGeometryType::SweptHulls"))

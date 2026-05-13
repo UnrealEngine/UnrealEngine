@@ -12,7 +12,7 @@ UGLTFExportOptions::UGLTFExportOptions(const FObjectInitializer& ObjectInitializ
 
 void UGLTFExportOptions::ResetToDefault()
 {
-	ExportUniformScale = 0.01;
+	ExportUniformScale = 0.01f;
 	bExportPreviewMesh = true;
 	bSkipNearDefaultValues = true;
 	bIncludeCopyrightNotice = false;

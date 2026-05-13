@@ -142,7 +142,7 @@ static TAutoConsoleVariable<bool> CVarTranslucencyLightingVolumeTemporal(
 
 static TAutoConsoleVariable<float> CVarTranslucencyLightingVolumeHistoryWeight(
 	TEXT("r.TranslucencyLightingVolume.Temporal.HistoryWeight"),
-	0.9,
+	0.9f,
 	TEXT("How much the history value should be weighted each frame.  This is a tradeoff between visible jittering and responsiveness."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );

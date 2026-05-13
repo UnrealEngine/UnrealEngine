@@ -103,7 +103,7 @@ namespace
 
 		if (TempCCRStateRenderThread->Inner == TempCCRStateRenderThread->Outer)
 		{
-			TempCCRStateRenderThread->Inner -= 0.0001;
+			TempCCRStateRenderThread->Inner -= 0.0001f;
 		}
 
 		TempCCRStateRenderThread->Falloff = InActor->Falloff;

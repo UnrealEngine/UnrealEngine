@@ -4657,7 +4657,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						if (bIsFrozen)
 						{
 							static const FText StateText = NSLOCTEXT("SceneRendering", "RenderingFrozen", "Rendering frozen...");
-							Writer.DrawLine(StateText, 10, FLinearColor(0.8, 1.0, 0.2, 1.0));
+							Writer.DrawLine(StateText, 10, FLinearColor(0.8f, 1.0f, 0.2f, 1.0f));
 						}
 						if (bShowPrecomputedVisibilityWarning)
 						{
@@ -4752,7 +4752,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						if (bLocked)
 						{
 							static const FText Message = NSLOCTEXT("Renderer", "ViewLocked", "VIEW LOCKED");
-							Writer.DrawLine(Message, 10, FLinearColor(0.8, 1.0, 0.2, 1.0));
+							Writer.DrawLine(Message, 10, FLinearColor(0.8f, 1.0f, 0.2f, 1.0f));
 						}
 
 						if (bSingleLayerWaterWarning)

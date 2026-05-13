@@ -1652,7 +1652,7 @@ void ProxyLOD::TestUniqueVertexes(const FAOSMesh& InMesh)
 			{
 				const FPositionNormalVertex& VertexJ = Vertexes[j];
 				checkSlow(VertexI.GetPos() != VertexJ.GetPos());
-				checkSlow(false == VertexI.GetPos().Equals(VertexJ.GetPos(), 1.e-6));
+				checkSlow(false == VertexI.GetPos().Equals(VertexJ.GetPos(), 1.e-6f));
 			}
 		}
 	});

@@ -159,7 +159,7 @@ public:
 
 	/** Generated collision shapes will be expanded if they are smaller than this in any dimension. Not supported for Level Sets or Convex Decompositions. */
 	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (ClampMin = "0", UIMax = "10", EditCondition = "GeometryType != ECollisionGeometryType::LevelSets && GeometryType != ECollisionGeometryType::ConvexDecompositions"))
-	float MinThickness = 0.01;
+	float MinThickness = 0.01f;
 
 	/** Whether to override the requested Geometry Type with a box whenever a box closely fits the input shape */
 	UPROPERTY(EditAnywhere, Category = AutoDetectGeometryOverrides)
@@ -238,7 +238,7 @@ public:
 	/** Minimum part thickness for convex decomposition, in cm; hulls thinner than this will be merged into adjacent hulls, if possible. */
 	UPROPERTY(EditAnywhere, Category = ConvexHulls, meta = (UIMin = "0", UIMax = "1", ClampMin = "0",
 		EditConditionHides, EditCondition = "GeometryType == ECollisionGeometryType::ConvexDecompositions"))
-	float MinPartThickness = 0.1;
+	float MinPartThickness = 0.1f;
 
 	/** Navigable space closer to the input than this tolerance distance can be filled in */
 	UPROPERTY(EditAnywhere, DisplayName = "Tolerance Distance", Category = NavigableSpaceProtection, meta = (UIMin = "1", UIMax = "100", ClampMin = "0.1",
@@ -256,7 +256,7 @@ public:
 	/** If > 0, the polygon used to generate the swept hull will be simplified up to this distance tolerance, in cm */
 	UPROPERTY(EditAnywhere, Category = SweptHulls, meta = (UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "100000",
 		EditConditionHides, EditCondition = "GeometryType == ECollisionGeometryType::SweptHulls"))
-	float HullTolerance = 0.1;
+	float HullTolerance = 0.1f;
 
 	/** How to choose which direction to sweep when creating a swept hull */
 	UPROPERTY(EditAnywhere, Category = SweptHulls, meta = (UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "100000",

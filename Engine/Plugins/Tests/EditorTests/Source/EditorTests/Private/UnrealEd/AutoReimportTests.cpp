@@ -107,7 +107,7 @@ struct FAutoReimportTestPayload
 			{
 				WaitForStartup(MoveTemp(Finished));
 			}
-		}, 0.1));
+		}, 0.1f));
 	}
 
 	void StopWatching()

@@ -708,7 +708,7 @@ private:
 
 		// Force all mip maps to load before baking the materials
 		{
-			const double STREAMING_WAIT_DT = 0.1;
+			const float STREAMING_WAIT_DT = 0.1f;
 			while (IStreamingManager::Get().StreamAllResources(STREAMING_WAIT_DT) > 0)
 			{
 				// Application tick.

@@ -214,7 +214,7 @@ public:
 	void OnBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
 	// general tolerance value for rotation checks
-	static constexpr float ROTATOR_TOLERANCE = (1e-3);
+	static constexpr float ROTATOR_TOLERANCE = (1e-3f);
 
 	/** Dev tool to force simple mispredict */
 	static bool ForceMispredict;

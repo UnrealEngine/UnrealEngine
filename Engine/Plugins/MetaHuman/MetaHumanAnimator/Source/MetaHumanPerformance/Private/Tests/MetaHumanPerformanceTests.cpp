@@ -21,7 +21,7 @@
 
 
 // The threshold is selected to address a hardware related difference
-float UContourDataComparisonHelper::ContourComparisonTolerance = 2.4;
+float UContourDataComparisonHelper::ContourComparisonTolerance = 2.4f;
 
 bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHumanPerformance* InOriginal, const UMetaHumanPerformance* InNew)
 {

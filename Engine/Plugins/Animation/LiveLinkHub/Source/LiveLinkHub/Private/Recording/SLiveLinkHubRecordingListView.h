@@ -507,7 +507,7 @@ private:
 										ContentBrowserModule->Get().ExecuteRename(AssetPicker);
 									}
 								}
-							}, 0.3, false);
+							}, 0.3f, false);
 
 							
 						}

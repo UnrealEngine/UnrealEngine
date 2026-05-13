@@ -244,7 +244,7 @@ bool FHeightmapImporter::Import(FPackageSourceControlHelper* InSourceControlHelp
 
 	// Upperbound on how many bytes each section will require to avoid allocating too much memory at once
 	constexpr int64 EstimatedBytesPerVertex = 350;
-	constexpr float MemoryMargin = 0.1;
+	constexpr float MemoryMargin = 0.1f;
 	const int64 EstimatedBytesPerSection = EstimatedBytesPerVertex * Params.MeshResolution.X * Params.MeshResolution.Y / NumSections;
 	const int64 AvailablePhysicalMemory = FPlatformMemory::GetStats().AvailablePhysical * (1. - MemoryMargin);
 	const int64 MaxTasksInFlight = FMath::Max<int64>(AvailablePhysicalMemory / EstimatedBytesPerSection, 1);

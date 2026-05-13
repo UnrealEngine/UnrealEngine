@@ -11,12 +11,12 @@ FDatasmithFacadeActorCamera::FDatasmithFacadeActorCamera(
 {
 	SetCameraPosition(0.0, 0.0, 0.0); // default camera position at world origin
 	SetSensorWidth(36.0);                  // default Datasmith sensor width of 36 mm
-	SetAspectRatio(16.0 / 9.0);            // default Datasmith aspect ratio of 16:9
+	SetAspectRatio(16.0f / 9.0f);          // default Datasmith aspect ratio of 16:9
 	SetFocusDistance(1000.0);              // default Datasmith focus distance of 1000 centimeters
 	SetFocalLength(35.0);                  // default Datasmith focal length of 35 millimeters
 	SetLookAtAllowRoll(false);
 	GetDatasmithActorCameraElement()->SetEnableDepthOfField(false); // no depth of field
-	GetDatasmithActorCameraElement()->SetFStop(5.6); // default Datasmith f-stop of f/5.6
+	GetDatasmithActorCameraElement()->SetFStop(5.6f); // default Datasmith f-stop of f/5.6
 }
 
 FDatasmithFacadeActorCamera::FDatasmithFacadeActorCamera(

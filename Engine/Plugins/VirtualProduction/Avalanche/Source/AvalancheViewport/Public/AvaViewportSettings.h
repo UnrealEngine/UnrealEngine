@@ -21,7 +21,7 @@ struct FAvaLevelViewportSafeFrame
 	float ScreenPercentage = 50.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Safe Frames")
-	FLinearColor Color = FLinearColor(1, 1, 1, 0.6);
+	FLinearColor Color = FLinearColor(1, 1, 1, 0.6f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Safe Frames", Meta = (UIMin = 1, UIMax = 8, ClampMin = 1, ClampMax = 8))
 	float Thickness = 1.f;

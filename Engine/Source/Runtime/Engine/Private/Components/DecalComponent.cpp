@@ -232,7 +232,7 @@ bool FDeferredDecalProxy::IsShown( const FSceneView* View ) const
 
 UDecalComponent::UDecalComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, FadeScreenSize(0.01)
+	, FadeScreenSize(0.01f)
 	, FadeStartDelay(0.0f)
 	, FadeDuration(0.0f)
 	, bDestroyOwnerAfterFade(true)

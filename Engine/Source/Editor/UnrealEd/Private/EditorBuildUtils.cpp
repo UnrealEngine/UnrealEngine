@@ -1101,7 +1101,7 @@ bool FEditorBuildUtils::RunWorldPartitionBuilder(
 			}
 
 			SlowTask.EnterProgressFrame(0);
-			FPlatformProcess::Sleep(0.1);
+			FPlatformProcess::Sleep(0.1f);
 		}
 	}
 

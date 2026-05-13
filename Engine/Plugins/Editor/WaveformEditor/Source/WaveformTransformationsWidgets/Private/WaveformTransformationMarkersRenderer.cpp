@@ -141,7 +141,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 		// Highlight selection
 		if (MarkersArray->SelectedCue != INDEX_NONE && MarkersArray->SelectedCue == LoopRegion.CuePointID)
 		{
-			colorMultiplier = 0.9;
+			colorMultiplier = 0.9f;
 		}
 		
 		LoopBoxColor.A *= colorMultiplier;

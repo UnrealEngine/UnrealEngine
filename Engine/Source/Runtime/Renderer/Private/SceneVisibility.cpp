@@ -184,7 +184,7 @@ static TAutoConsoleVariable<float> CVarAutomaticViewMipBiasMin(
 
 static TAutoConsoleVariable<float> CVarAutomaticViewMipBiasOffset(
 	TEXT("r.ViewTextureMipBias.Offset"),
-	-0.3,
+	-0.3f,
 	TEXT("Automatic view mip bias's constant offset (default to -0.3)."),
 	ECVF_RenderThreadSafe);
 
@@ -5369,8 +5369,8 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 				//   ..B
 				//   .C.
 				// Rolling circle pattern (A,B,C).
-				float SamplesX[] = { -2.0f/3.0f,  2.0/3.0f,  0.0/3.0f };
-				float SamplesY[] = { -2.0f/3.0f,  0.0/3.0f,  2.0/3.0f };
+				float SamplesX[] = { -2.0f/3.0f,  2.0f/3.0f,  0.0f/3.0f };
+				float SamplesY[] = { -2.0f/3.0f,  0.0f/3.0f,  2.0f/3.0f };
 				check(TemporalAASamples == UE_ARRAY_COUNT(SamplesX));
 				SampleX = SamplesX[ TemporalSampleIndex ];
 				SampleY = SamplesY[ TemporalSampleIndex ];

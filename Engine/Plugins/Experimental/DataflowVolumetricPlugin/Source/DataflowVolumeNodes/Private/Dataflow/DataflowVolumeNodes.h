@@ -510,7 +510,7 @@ private:
 	// These properties are not needed anymore as we use the new rendering system. 
 	// Since we don't wan't to version up the node we will just hide them.
 	UPROPERTY()
-	FLinearColor Color = FLinearColor(0.7, 0.0, 1.0, 1.0);
+	FLinearColor Color = FLinearColor(0.7f, 0.0f, 1.0f, 1.0f);
 
 	/** Generated points */
 	UPROPERTY(meta = (DataflowOutput))
@@ -563,7 +563,7 @@ private:
 	// These properties are not needed anymore as we use the new rendering system. 
 	// Since we don't wan't to version up the node we will just hide them.
 	UPROPERTY()
-	FLinearColor Color = FLinearColor(0.7, 0.0, 1.0, 1.0);
+	FLinearColor Color = FLinearColor(0.7f, 0.0f, 1.0f, 1.0f);
 
 	/** Generated points */
 	UPROPERTY(meta = (DataflowOutput))
@@ -617,7 +617,7 @@ private:
 	// These properties are not needed anymore as we use the new rendering system. 
 	// Since we don't wan't to version up the node we will just hide them.
 	UPROPERTY()
-	FLinearColor Color = FLinearColor(0.7, 0.0, 1.0, 1.0);
+	FLinearColor Color = FLinearColor(0.7f, 0.0f, 1.0f, 1.0f);
 
 	/** Generated points */
 	UPROPERTY(meta = (DataflowOutput))
@@ -653,7 +653,7 @@ private:
 	// These properties are not needed anymore as we use the new rendering system. 
 	// Since we don't wan't to version up the node we will just hide them.
 	UPROPERTY()
-	FLinearColor Color = FLinearColor(0.2, 1.0, 1.0, 1.0);
+	FLinearColor Color = FLinearColor(0.2f, 1.0f, 1.0f, 1.0f);
 
 	UPROPERTY(EditAnywhere, Category = "Sampling")
 	FString Attribute = FString("Attribute");

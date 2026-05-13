@@ -173,7 +173,7 @@ bool FSimplifyMeshOp::ComputeStandardSimplifier(IMeshReduction* MeshReduction, c
 	}
 
 	FOverlappingCorners OverlappingCorners;
-	FStaticMeshOperations::FindOverlappingCorners(OverlappingCorners, SrcMeshDescription, 1.e-5);
+	FStaticMeshOperations::FindOverlappingCorners(OverlappingCorners, SrcMeshDescription, 1.e-5f);
 
 	if (Progress && Progress->Cancelled())
 	{

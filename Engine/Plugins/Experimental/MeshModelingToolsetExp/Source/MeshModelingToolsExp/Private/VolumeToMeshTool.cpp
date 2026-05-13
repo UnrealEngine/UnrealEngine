@@ -176,7 +176,7 @@ void UVolumeToMeshTool::UpdateLineSet()
 	float BoundaryEdgeDepthBias = 2.0f;
 
 	FColor WireEdgeColor = LinearColors::Gray3b();
-	float WireEdgeThickness = 0.1;
+	float WireEdgeThickness = 0.1f;
 	float WireEdgeDepthBias = 1.0f;
 
 	if (Settings->bShowWireframe)

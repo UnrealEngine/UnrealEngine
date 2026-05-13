@@ -20,7 +20,7 @@ struct FSolverTimingGroup
 	bool FixTimeStep = false;
 
 	UPROPERTY(EditAnywhere, Category = "SolverTiming")
-	float TimeStepSize = 0.05;
+	float TimeStepSize = 0.05f;
 
 	UPROPERTY(EditAnywhere, Category = "SolverTiming")
 	bool bDoThreadedAdvance = true;

@@ -168,7 +168,7 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesBottomLevelGridVoxelH
 
 static TAutoConsoleVariable<float> CVarHeterogeneousVolumesMinimumVoxelSizeInFrustum(
 	TEXT("r.HeterogeneousVolumes.Tessellation.MinimumVoxelSizeInFrustum"),
-	0.1,
+	0.1f,
 	TEXT("The minimum voxel size (Default = 0.1)"),
 	ECVF_RenderThreadSafe
 );
@@ -196,7 +196,7 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesBottomLevelGridHomoge
 
 static TAutoConsoleVariable<float> CVarHeterogeneousVolumesBottomLevelGridHomogeneousAggregationThreshold(
 	TEXT("r.HeterogeneousVolumes.Tessellation.BottomLevelGrid.HomogeneousAggregationThreshold"),
-	1.0e-3,
+	1.0e-3f,
 	TEXT("Threshold for bottom-level voxel homogeneous aggregation (Default = 1.0e-3)\n"),
 	ECVF_RenderThreadSafe
 );
@@ -279,7 +279,7 @@ static TAutoConsoleVariable<float> CVarHeterogeneousVolumesShadowAbsoluteErrorTh
 
 static TAutoConsoleVariable<float> CVarHeterogeneousVolumesShadowRelativeErrorThreshold(
 	TEXT("r.HeterogeneousVolumes.Shadows.RelativeErrorThreshold"),
-	0.05,
+	0.05f,
 	TEXT("Relative error threshold for volume shadow compression (Default = 0.05)\n"),
 	ECVF_RenderThreadSafe
 );

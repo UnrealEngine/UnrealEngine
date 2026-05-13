@@ -722,7 +722,7 @@ void FHttpRetrySystem::FManager::CancelRequest(TSharedRef<FHttpRetrySystem::FReq
 	all pending HTTP requests are flushed to the network */
 void FHttpRetrySystem::FManager::BlockUntilFlushed(float InTimeoutSec)
 {
-	const float SleepInterval = 0.016;
+	const float SleepInterval = 0.016f;
 	float TimeElapsed = 0.0f;
 
 	while (TimeElapsed < InTimeoutSec)

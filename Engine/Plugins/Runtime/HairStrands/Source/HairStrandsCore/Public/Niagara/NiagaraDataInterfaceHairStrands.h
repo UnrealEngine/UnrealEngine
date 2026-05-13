@@ -127,30 +127,30 @@ struct FNDIHairStrandsData
 
 		GravityVector = FVector(0.0, 0.0, -981.0);
 		GravityPreloading = 0.0;
-		AirDrag = 0.1;
+		AirDrag = 0.1f;
 		AirVelocity = FVector(0, 0, 0);
 
 		SolveBend = true;
 		ProjectBend = false;
-		BendDamping = 0.01;
-		BendStiffness = 0.01;
+		BendDamping = 0.01f;
+		BendStiffness = 0.01f;
 
 		SolveStretch = true;
 		ProjectStretch = false;
-		StretchDamping = 0.01;
-		StretchStiffness = 1.0;
+		StretchDamping = 0.01f;
+		StretchStiffness = 1.0f;
 
 		SolveCollision = true;
 		ProjectCollision = true;
-		KineticFriction = 0.1;
-		StaticFriction = 0.1;
-		StrandsViscosity = 1.0;
+		KineticFriction = 0.1f;
+		StaticFriction = 0.1f;
+		StrandsViscosity = 1.0f;
 		GridDimension = FIntVector(30,30,30);
-		CollisionRadius = 1.0;
+		CollisionRadius = 1.0f;
 
-		StrandsDensity = 1.0;
-		StrandsSmoothing = 0.1;
-		StrandsThickness = 0.01;
+		StrandsDensity = 1.0f;
+		StrandsSmoothing = 0.1f;
+		StrandsThickness = 0.01f;
 
 		TickingGroup = NiagaraFirstTickGroup;
 

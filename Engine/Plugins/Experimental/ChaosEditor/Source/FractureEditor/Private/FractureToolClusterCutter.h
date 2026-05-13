@@ -21,8 +21,8 @@ public:
 		, NumberClustersMax(8)
 		, SitesPerClusterMin(2)
 		, SitesPerClusterMax(30)
-		, ClusterRadiusFractionMin(0.1)
-		, ClusterRadiusFractionMax(0.2)
+		, ClusterRadiusFractionMin(0.1f)
+		, ClusterRadiusFractionMax(0.2f)
 		, ClusterRadiusOffset(0.0f)
 	{}
 

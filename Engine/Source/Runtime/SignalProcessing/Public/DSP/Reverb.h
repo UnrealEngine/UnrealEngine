@@ -32,9 +32,9 @@ namespace Audio
 		FEarlyReflectionsSettings()
 			: Gain(1.0f)
 			, PreDelayMsec(0.0f)
-			, Bandwidth(0.8)
-			, Decay(0.5)
-			, Absorption(0.7)
+			, Bandwidth(0.8f)
+			, Decay(0.5f)
+			, Absorption(0.7f)
 		{}
 	};
 

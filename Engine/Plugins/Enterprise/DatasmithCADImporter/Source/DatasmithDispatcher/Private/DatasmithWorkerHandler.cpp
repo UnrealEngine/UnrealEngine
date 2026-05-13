@@ -257,7 +257,7 @@ void FDatasmithWorkerHandler::RunInternal()
 								bClosed = true;
 								break;
 							}
-							FPlatformProcess::Sleep(0.1);
+							FPlatformProcess::Sleep(0.1f);
 						}
 					}
 

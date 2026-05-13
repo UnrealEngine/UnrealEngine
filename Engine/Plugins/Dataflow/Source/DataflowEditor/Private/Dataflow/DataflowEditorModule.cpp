@@ -288,7 +288,7 @@ namespace UE::Dataflow::Private
 	}
 }
 
-const FColor FDataflowEditorModule::SurfaceColor = FLinearColor(0.6, 0.6, 0.6).ToRGBE();
+const FColor FDataflowEditorModule::SurfaceColor = FLinearColor(0.6f, 0.6f, 0.6f).ToRGBE();
 
 void FDataflowEditorModule::StartupModule()
 {

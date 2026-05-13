@@ -94,7 +94,7 @@ FTG_EditorViewportClient::FTG_EditorViewportClient(TObjectPtr<UTextureGraphBase>
 	DrawHelper.GridColorAxis = FColor(80, 80, 80);
 	DrawHelper.GridColorMajor = FColor(72, 72, 72);
 	DrawHelper.GridColorMinor = FColor(64, 64, 64);
-	DrawHelper.PerspectiveGridSize = HALF_WORLD_MAX1;
+	DrawHelper.PerspectiveGridSize = static_cast<float>(HALF_WORLD_MAX1);
 
 	//SetViewMode(VMI_Lit);
 

@@ -76,7 +76,7 @@ FSkeletalMeshEditorMode::FSkeletalMeshEditorMode(
 					->Split
 					(	
 						FTabManager::NewStack()
-						->SetSizeCoefficient(0.65)
+						->SetSizeCoefficient(0.65f)
 						->SetHideTabWell(true)
 						->AddTab(SkeletalMeshEditorTabs::ViewportTab, ETabState::OpenedTab)
 					)

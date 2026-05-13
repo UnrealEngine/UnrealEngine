@@ -169,7 +169,7 @@ namespace Audio
 					const float A_0 = 0.35875f;
 					const float A_1 = 0.48828f;
 					const float A_2 = 0.14158f;
-					const float A_3 = 0.01168;
+					const float A_3 = 0.01168f;
 
 					for (int32 i = 0; i < NumFrames; ++i, n += 1.0f)
 					{

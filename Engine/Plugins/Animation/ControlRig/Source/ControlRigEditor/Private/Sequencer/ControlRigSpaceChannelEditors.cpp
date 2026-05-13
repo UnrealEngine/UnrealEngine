@@ -1412,7 +1412,7 @@ FLinearColor FControlRigSpaceChannelHelpers::GetColor(const FMovieSceneControlRi
 				return OptColor.GetValue();
 			}
 
-			return  FLinearColor(.93, .31, .19); //pastel orange
+			return  FLinearColor(.93f, .31f, .19f); //pastel orange
 
 		}
 		case EMovieSceneControlRigSpaceType::World:
@@ -1423,7 +1423,7 @@ FLinearColor FControlRigSpaceChannelHelpers::GetColor(const FMovieSceneControlRi
 				return OptColor.GetValue();
 			}
 
-			return  FLinearColor(.198, .610, .558); //pastel teal
+			return  FLinearColor(.198f, .610f, .558f); //pastel teal
 		}
 		case EMovieSceneControlRigSpaceType::ControlRig:
 		{

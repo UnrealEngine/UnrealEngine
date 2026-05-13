@@ -157,7 +157,7 @@ int32 UModelContextProtocolToolHashMappingCommandlet::Main(const FString& Params
 		const double EndTime = FPlatformTime::Seconds() + TickEngineSeconds;
 		while (FPlatformTime::Seconds() < EndTime && !IsEngineExitRequested())
 		{
-			constexpr double DeltaTime = 0.05;
+			constexpr float DeltaTime = 0.05f;
 			CommandletHelpers::TickEngine(nullptr, DeltaTime);
 			FPlatformProcess::Sleep(DeltaTime);
 		}

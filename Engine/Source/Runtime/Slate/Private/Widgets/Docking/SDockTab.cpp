@@ -911,7 +911,7 @@ FSlateColor SDockTab::GetIconColor() const
 	}
 	else //  Dim to 30% if not active
 	{
-		return IconColor.Get().CopyWithNewOpacity(0.7);
+		return IconColor.Get().CopyWithNewOpacity(0.7f);
 	}
 
 }

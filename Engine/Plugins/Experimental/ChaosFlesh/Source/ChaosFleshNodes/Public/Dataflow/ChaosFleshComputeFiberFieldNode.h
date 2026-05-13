@@ -47,7 +47,7 @@ public:
 	int32 MaxIterations = 100;
 
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
-	float Tolerance = 1.0e-7;
+	float Tolerance = 1.0e-7f;
 
 	//If muscles are colored by the flow from origins (blue) to insertions (red). This becomes optional in 5.6
 	UPROPERTY(EditAnywhere, Category = "Dataflow")

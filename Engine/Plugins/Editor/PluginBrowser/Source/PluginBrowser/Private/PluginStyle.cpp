@@ -119,11 +119,11 @@ void FPluginStyle::Initialize()
 
 	//Plugin Tile
 	StyleSet->Set("PluginTile.RestrictedBorderImage", new FSlateRoundedBoxBrush(FStyleColors::AccentRed, 8.f));
-	StyleSet->Set("PluginTile.BetaBorderImage", new FSlateRoundedBoxBrush(FStyleColors::AccentOrange.GetSpecifiedColor().CopyWithNewOpacity(0.8), 8.f));
+	StyleSet->Set("PluginTile.BetaBorderImage", new FSlateRoundedBoxBrush(FStyleColors::AccentOrange.GetSpecifiedColor().CopyWithNewOpacity(0.8f), 8.f));
 	StyleSet->Set("PluginTile.ExperimentalBorderImage", new FSlateRoundedBoxBrush(FStyleColors::AccentPurple, 8.f));
-	StyleSet->Set("PluginTile.NewLabelBorderImage", new FSlateRoundedBoxBrush(FStyleColors::AccentGreen.GetSpecifiedColor().CopyWithNewOpacity(0.8), 8.f));
-	StyleSet->Set("PluginTile.BorderImage", new FSlateRoundedBoxBrush(FStyleColors::Header, 4.0));
-	StyleSet->Set("PluginTile.ThumbnailBorderImage", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0));
+	StyleSet->Set("PluginTile.NewLabelBorderImage", new FSlateRoundedBoxBrush(FStyleColors::AccentGreen.GetSpecifiedColor().CopyWithNewOpacity(0.8f), 8.f));
+	StyleSet->Set("PluginTile.BorderImage", new FSlateRoundedBoxBrush(FStyleColors::Header, 4.0f));
+	StyleSet->Set("PluginTile.ThumbnailBorderImage", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f));
 
 	StyleSet->Set( "PluginTile.Padding", PaddingAmount );
 

@@ -400,7 +400,7 @@ void UFractureToolVoronoiCutterBase::Render(const FSceneView* View, FViewport* V
 	{
 		EnumerateVisualizationMapping(SitesMappings, VoronoiSites.Num(), [&](int32 Idx, FVector ExplodedVector)
 		{
-			PDI->DrawPoint(VoronoiSites[Idx] + ExplodedVector, FLinearColor(.62, .94, .84), 4.f, SDPG_Foreground);
+			PDI->DrawPoint(VoronoiSites[Idx] + ExplodedVector, FLinearColor(.62f, .94f, .84f), 4.f, SDPG_Foreground);
 		});
 	}
 
@@ -634,7 +634,7 @@ public:
 	{
 		// Assume Voronoi diagram only takes ~1% of the total time to compute
 		FProgressCancel::FProgressScope VoronoiDiagramProgress =
-			FProgressCancel::CreateScopeTo(Progress, .01, LOCTEXT("ComputingVoronoiDiagramMessage", "Computing Voronoi Diagram"));
+			FProgressCancel::CreateScopeTo(Progress, .01f, LOCTEXT("ComputingVoronoiDiagramMessage", "Computing Voronoi Diagram"));
 
 		FVector Origin = Transform.GetTranslation();
 		for (FVector& Site : Sites)

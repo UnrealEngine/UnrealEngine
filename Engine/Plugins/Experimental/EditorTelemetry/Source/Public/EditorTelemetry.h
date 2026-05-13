@@ -81,8 +81,8 @@ private:
 	const FName HitchingSpanName = TEXT("Hitching");
 	const FName OpenAssetEditorSpan = TEXT("Open Asset Editor");
 	const float HeartbeatIntervalSeconds = 1.0;
-	const float HitchSamplerIntervalSeconds = 0.1;
-	const float MinFPSForHitching = 5.0;
+	const float HitchSamplerIntervalSeconds = 0.1f;
+	const float MinFPSForHitching = 5.0f;
 
 	TMap<FGuid, TSharedPtr<IAnalyticsSpan>> TaskSpans;
 	FCriticalSection TaskSpanCriticalSection;

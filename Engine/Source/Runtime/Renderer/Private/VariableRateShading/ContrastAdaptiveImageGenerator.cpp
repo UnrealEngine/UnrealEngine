@@ -38,17 +38,17 @@ TAutoConsoleVariable<int32> CVarCASContrastAdaptiveShading(
 	ECVF_RenderThreadSafe);
 TAutoConsoleVariable<float> CVarCASEdgeThreshold(
 	TEXT("r.VRS.ContrastAdaptiveShading.EdgeThreshold"),
-	0.2,
+	0.2f,
 	TEXT(""),
 	ECVF_RenderThreadSafe);
 TAutoConsoleVariable<float> CVarCASConservativeEdgeThreshold(
 	TEXT("r.VRS.ContrastAdaptiveShading.ConservativeEdgeThreshold"),
-	0.1,
+	0.1f,
 	TEXT(""),
 	ECVF_RenderThreadSafe);
 TAutoConsoleVariable<float> CVarCAS_HDR10CorrectionMultiplier(
 	TEXT("r.VRS.ContrastAdaptiveShading.HDR10CorrectionMultiplier"),
-	0.55,
+	0.55f,
 	TEXT("Approximation multiplier to account for how perceptual values are spread out in SDR vs HDR10\n"),
 	ECVF_RenderThreadSafe);
 

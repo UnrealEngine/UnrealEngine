@@ -866,7 +866,7 @@ AActor* FDisplayClusterLightCardEditorHelper::SpawnStageActor(const FSpawnActorA
 				// Don't override feathering if this was spawned from a template
 				if (!Template)
 				{
-					NewLightCard->Feathering = 0.05; // Just enough to avoid jagged look on UV lightcards.
+					NewLightCard->Feathering = 0.05f; // Just enough to avoid jagged look on UV lightcards.
 				}
 			}
 		}

@@ -97,7 +97,7 @@ void SNiagaraParameterPanel::Construct(const FArguments& InArgs, const TSharedPt
 	.CategoryRowStyle(FNiagaraEditorStyle::Get(), "NiagaraEditor.Parameters.TableRow")
 	.OnGetCategoryBackgroundImage(this, &SNiagaraParameterPanel::GetCategoryBackgroundImage)
 	.OnGetCategoryExpandedInitially(FilterCategoryExpandedDelegate)
-	.CategoryBorderBackgroundColor(FLinearColor(.6, .6, .6, 1.0f))
+	.CategoryBorderBackgroundColor(FLinearColor(.6f, .6f, .6f, 1.0f))
 	.CategoryChildSlotPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f))
 	.CategoryBorderBackgroundPadding(FMargin(0.0f, 3.0f))
 	.OnGetKeyForItem(this, &SNiagaraParameterPanel::OnGetKeyForItem)

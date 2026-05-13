@@ -1233,7 +1233,7 @@ void ACelestialVaultDaySequenceActor::UpdatePlanetCenter()
 
 	if (bLevelIsGeocentric)
 	{
-		SkyAtmosphereComponent->SetBottomRadius(6378.137); // Reset to max Earth ellipsoidal radius. 
+		SkyAtmosphereComponent->SetBottomRadius(6378.137f); // Reset to max Earth ellipsoidal radius. 
 	}
 	else
 	{

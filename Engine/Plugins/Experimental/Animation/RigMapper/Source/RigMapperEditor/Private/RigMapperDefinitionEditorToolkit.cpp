@@ -72,20 +72,20 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 			(
 				FTabManager::NewStack()
 				->AddTab(DefinitionEditorStructureTabId, ETabState::OpenedTab)
-				->SetSizeCoefficient(0.2)
+				->SetSizeCoefficient(0.2f)
 			)
 			->Split
 			(
 				FTabManager::NewStack() 
 				->SetHideTabWell(true)
 				->AddTab(DefinitionEditorGraphTabId, ETabState::OpenedTab)
-				->SetSizeCoefficient(0.6)
+				->SetSizeCoefficient(0.6f)
 			)
 			->Split
 			(
 				FTabManager::NewStack() 
 				->AddTab(DefinitionEditorDetailsTabId, ETabState::OpenedTab)
-				->SetSizeCoefficient(0.2)
+				->SetSizeCoefficient(0.2f)
 			)
 		)
 	);

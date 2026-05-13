@@ -701,7 +701,7 @@ bool ULandscapeNaniteComponent::InitializePlatformForLandscape(ALandscapeProxy* 
 			while (!NaniteStaticMesh->IsCachedCookedPlatformDataLoaded(TargetPlatform))
 			{
 				FAssetCompilingManager::Get().ProcessAsyncTasks(true);
-				FPlatformProcess::Sleep(0.01);
+				FPlatformProcess::Sleep(0.01f);
 
 				constexpr double MaxWaitSeconds = 240.0;
 				if (FPlatformTime::Seconds() - StartTime > MaxWaitSeconds)

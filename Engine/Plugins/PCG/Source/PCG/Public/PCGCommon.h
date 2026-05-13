@@ -645,7 +645,7 @@ protected:
 
 	/** Multiplier on the GenerationRadius to control the distance at which runtime generated components will be cleaned up. Applied per grid size. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta = (UIMin = "1.0", ClampMin = "1.0"))
-	FPerQualityLevelFloat CleanupRadiusScalar = DefaultCleanupRadiusMultiplier;
+	FPerQualityLevelFloat CleanupRadiusScalar = static_cast<float>(DefaultCleanupRadiusMultiplier);
 
 private:
 	uint32 Hash = 0;

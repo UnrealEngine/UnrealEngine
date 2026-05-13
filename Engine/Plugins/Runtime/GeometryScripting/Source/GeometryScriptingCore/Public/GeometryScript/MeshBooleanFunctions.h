@@ -122,7 +122,7 @@ public:
 	bool bFillSpans = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float GapWidth = 0.01;
+	float GapWidth = 0.01f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	float UVWorldDimension = 1.0;

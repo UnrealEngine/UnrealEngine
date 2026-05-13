@@ -330,7 +330,7 @@ void FDatasmithDispatcher::Process(bool bWithProcessor)
 			{
 				break;
 			}
-			FPlatformProcess::Sleep(0.03);
+			FPlatformProcess::Sleep(0.03f);
 		}
 
 		CloseHandlers();

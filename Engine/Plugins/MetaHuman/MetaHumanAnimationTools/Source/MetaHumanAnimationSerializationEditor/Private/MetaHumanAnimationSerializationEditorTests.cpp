@@ -43,7 +43,7 @@ bool FMetaHumanAnimationSerializationEditorTest::RunTest(const FString& InTestCo
 
 					if (CurveType == 0)
 					{
-						Values.Add(0.3); // Constant
+						Values.Add(0.3f); // Constant
 					}
 					else if (CurveType == 1)
 					{
@@ -91,7 +91,7 @@ bool FMetaHumanAnimationSerializationEditorTest::RunTest(const FString& InTestCo
 
 			if (CompressionMethod == FMetaHumanAnimationSerialization::ECompressionMethod::Sparse)
 			{
-				Tolerance += 0.001; // Sparse compressed results can differ by 0.001 (SparsePrecision value in FMetaHumanAnimationSerialization)
+				Tolerance += 0.001f; // Sparse compressed results can differ by 0.001 (SparsePrecision value in FMetaHumanAnimationSerialization)
 			}
 
 			for (int32 Frame = 0; Frame < ExpectedValues.Num() && bIsOK; ++Frame)

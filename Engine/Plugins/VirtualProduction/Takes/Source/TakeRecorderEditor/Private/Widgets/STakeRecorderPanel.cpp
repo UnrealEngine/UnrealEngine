@@ -176,7 +176,7 @@ void STakeRecorderPanel::Construct(const FArguments& InArgs)
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
-			.BorderBackgroundColor( FLinearColor( .6,.6,.6, 1.0f ) )
+			.BorderBackgroundColor( FLinearColor( .6f, .6f, .6f, 1.0f ) )
 			.IsEnabled_Lambda([this]() { return !CockpitWidget->Reviewing() && !CockpitWidget->Recording(); })
 			[
 				SNew(SHorizontalBox)

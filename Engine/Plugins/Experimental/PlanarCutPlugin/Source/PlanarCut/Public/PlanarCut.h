@@ -45,10 +45,10 @@ struct FNoiseSettings
 
 	// Octave Noise settings, not used if NoiseOverride is specified
 	float Amplitude = 2;
-	float Frequency = .1;
+	float Frequency = 0.1f;
 	int32 Octaves = 4;
 	float Lacunarity = 2;
-	float Persistence = .5;
+	float Persistence = 0.5f;
 
 	FVector NoiseVector(const FVector& Pos, const FNoiseOffsets& Offsets) const
 	{

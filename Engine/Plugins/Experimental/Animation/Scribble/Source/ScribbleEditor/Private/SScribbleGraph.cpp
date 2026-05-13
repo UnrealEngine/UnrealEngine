@@ -460,7 +460,7 @@ int32 SScribbleGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 		if (!GetShouldDrawBackground())
 		{
 			static const FSlateBrush* DefaultBackground = FAppStyle::GetBrush(TEXT("Graph.Panel.SolidBackground"));
-			static constexpr FLinearColor DarkenColor = FLinearColor(1,1,1, 0.6);
+			static constexpr FLinearColor DarkenColor = FLinearColor(1,1,1, 0.6f);
 			FSlateDrawElement::MakeBox(OutDrawElements, ++LastLayerId, AllottedGeometry.ToPaintGeometry(), DefaultBackground, ESlateDrawEffect::None, DarkenColor);
 		}
 	}

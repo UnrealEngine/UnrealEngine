@@ -19,7 +19,7 @@ static TAutoConsoleVariableDeprecated_NoReplace<int32> CVarSSProfilesTransmissio
 );
 
 // estimated from the sampling interval, 1/TargetBufferSize(1/32) and MaxTransmissionProfileDistance. If any is changed, this parameter should be re-estimated.
-const float ProfileRadiusOffset = 0.06;
+const float ProfileRadiusOffset = 0.06f;
 
 inline FVector Burley_ScatteringProfile(float RadiusInMm, FLinearColor SurfaceAlbedo, FVector ScalingFactor, FLinearColor DiffuseMeanFreePathInMm)
 {  

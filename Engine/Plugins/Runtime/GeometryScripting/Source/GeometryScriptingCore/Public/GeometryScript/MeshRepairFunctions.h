@@ -88,11 +88,11 @@ struct FGeometryScriptRemoveSmallComponentOptions
 public:
 	/**  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float MinVolume = 0.0001;
+	float MinVolume = 0.0001f;
 
 	/**  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float MinArea = 0.0001;
+	float MinArea = 0.0001f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	int MinTriangleCount = 1;

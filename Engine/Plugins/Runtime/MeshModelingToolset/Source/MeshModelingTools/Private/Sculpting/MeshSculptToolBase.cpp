@@ -48,11 +48,11 @@ void FBrushToolRadius::InitializeWorldSizeRange(TInterval<float> Range, bool bVa
 	WorldSizeRange = Range;
 	if (WorldRadius < WorldSizeRange.Min)
 	{
-		WorldRadius = WorldSizeRange.Interpolate(0.2);
+		WorldRadius = WorldSizeRange.Interpolate(0.2f);
 	}
 	else if (WorldRadius > WorldSizeRange.Max)
 	{
-		WorldRadius = WorldSizeRange.Interpolate(0.8);
+		WorldRadius = WorldSizeRange.Interpolate(0.8f);
 	}
 }
 

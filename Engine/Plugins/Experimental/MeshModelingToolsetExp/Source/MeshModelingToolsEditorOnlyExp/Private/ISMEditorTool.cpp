@@ -313,7 +313,7 @@ void UISMEditorTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 	if (TransformProps->bShowSelected)
 	{
-		LineRenderer.SetLineParameters(FLinearColor(0.95, 0.05, 0.05), 4.0);
+		LineRenderer.SetLineParameters(FLinearColor(0.95f, 0.05f, 0.05f), 4.0);
 		for (FSelectedInstance Instance : CurrentSelection)
 		{
 			if (Instance.Component->IsValidInstance(Instance.Index))

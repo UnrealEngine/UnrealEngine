@@ -82,7 +82,7 @@ public:
 
 	/** Depth bias used to slightly shift depth of lines */
 	UPROPERTY(EditAnywhere, Category = MeshElementVisualization, AdvancedDisplay, meta = (UIMin = -2.0, UIMax = 2.0, EditCondition = "bVisible"))
-	float DepthBias = 0.2;
+	float DepthBias = 0.2f;
 
 	//~ Will be removed- generally not desirable with percentage-wise depth offset
 	UPROPERTY()

@@ -121,7 +121,7 @@ void FToolsetColorConverterSpec::Define()
 	It("Converts FLinearColor property to and from JSON", [this]()
 	{
 		FColorConverterTest TestIn;
-		TestIn.TestLinearColor = FLinearColor(0.1, 0.2, 0.3, 0.4);
+		TestIn.TestLinearColor = FLinearColor(0.1f, 0.2f, 0.3f, 0.4f);
 
 		UStruct* Struct = FColorConverterTest::StaticStruct();
 		FProperty* Property = Struct->FindPropertyByName("TestLinearColor");
@@ -171,7 +171,7 @@ void FToolsetColorConverterSpec::Define()
 			return;
 		}
 		TestColorData(
-			TestLinearColor->Get()->GetObjectField(TEXT("default")), FLinearColor(0.1, 0.2, 0.3, 0.4).ToFColor(false));
+			TestLinearColor->Get()->GetObjectField(TEXT("default")), FLinearColor(0.1f, 0.2f, 0.3f, 0.4f).ToFColor(false));
 	});
 }
 

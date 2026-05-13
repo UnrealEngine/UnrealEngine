@@ -50,7 +50,7 @@ UAnimCompress_RemoveLinearKeys::UAnimCompress_RemoveLinearKeys(const FObjectInit
 	Description = TEXT("Remove Linear Keys");
 	MaxPosDiff = 0.001f;
 	MaxAngleDiff = 0.00075f;
-	MaxScaleDiff = 0.000001;
+	MaxScaleDiff = 0.000001f;
 	MaxEffectorDiff = 0.001f;
 	MinEffectorDiff = 0.001f;
 	EffectorDiffSocket = 0.001f;

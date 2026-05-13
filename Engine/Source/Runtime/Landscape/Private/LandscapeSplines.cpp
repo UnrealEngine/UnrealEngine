@@ -237,7 +237,7 @@ public:
 	{
 		// Slight Depth Bias so that the splines show up when they exactly match the target surface
 		// e.g. someone playing with splines on a newly-created perfectly-flat landscape
-		static const float DepthBias = 0.0001;
+		static const float DepthBias = 0.0001f;
 
 		const FMatrix& MyLocalToWorld = GetLocalToWorld();
 

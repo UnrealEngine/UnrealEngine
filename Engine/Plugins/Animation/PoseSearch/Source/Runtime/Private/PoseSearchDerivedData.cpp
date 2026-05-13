@@ -727,8 +727,8 @@ static Eigen::ComputationInfo PreprocessSearchIndexPCAData(FSearchIndex& SearchI
 
 		for (int PoseIndex = 0; PoseIndex < NumPoses; ++PoseIndex)
 		{
-			Values[PoseIndex * DataCardinality + 0] = -5.54383405e-07;
-			Values[PoseIndex * DataCardinality + 1] = 2.77555756e-16;
+			Values[PoseIndex * DataCardinality + 0] = -5.54383405e-07f;
+			Values[PoseIndex * DataCardinality + 1] = 2.77555756e-16f;
 		}
 
 		FKDTree KDTree(NumPoses, DataCardinality, Values.GetData());

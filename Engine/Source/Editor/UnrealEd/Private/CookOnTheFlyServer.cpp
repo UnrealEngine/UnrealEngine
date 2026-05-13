@@ -566,7 +566,7 @@ void UCookOnTheFlyServer::Tick(float DeltaTime)
 			}
 			if (CacheTargetPlatforms.Num() > 0)
 			{
-				TickPrecacheObjectsForPlatforms(0.001, CacheTargetPlatforms);
+				TickPrecacheObjectsForPlatforms(0.001f, CacheTargetPlatforms);
 			}
 		}
 	}

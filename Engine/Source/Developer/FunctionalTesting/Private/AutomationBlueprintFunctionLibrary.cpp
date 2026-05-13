@@ -427,7 +427,7 @@ public:
 	{
 		if (!bDeleteQueued)
 		{
-			FTSTicker::GetCoreTicker().AddTicker(TEXT("ScreenshotCleanup"), 0.1, [this](float) {
+			FTSTicker::GetCoreTicker().AddTicker(TEXT("ScreenshotCleanup"), 0.1f, [this](float) {
 				delete this;
 				return false;
 				});

@@ -1743,7 +1743,7 @@ bool FRigControlSettings::operator==(const FRigControlSettings& InOther) const
 	{
 		return false;
 	}
-	if(!ShapeColor.Equals(InOther.ShapeColor, 0.001))
+	if(!ShapeColor.Equals(InOther.ShapeColor, 0.001f))
 	{
 		return false;
 	}

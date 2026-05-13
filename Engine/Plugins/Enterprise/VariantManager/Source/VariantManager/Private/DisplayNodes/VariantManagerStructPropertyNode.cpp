@@ -125,7 +125,7 @@ TSharedRef<SWidget> FVariantManagerStructPropertyNode::GenerateFloatEntryBox(FNu
 	TOptional<F> MinValue, MaxValue, SliderMinValue, SliderMaxValue;
 	F SliderExponent, Delta;
 	float ShiftMultiplier = 10.f;
-	float CtrlMultiplier = 0.1;
+	float CtrlMultiplier = 0.1f;
 	bool SupportDynamicSliderMaxValue = false;
 	bool SupportDynamicSliderMinValue = false;
 
@@ -164,7 +164,7 @@ TSharedRef<SWidget> FVariantManagerStructPropertyNode::GenerateSignedEntryBox(FN
 	TOptional<S> MinValue, MaxValue, SliderMinValue, SliderMaxValue;
 	S SliderExponent, Delta;
 	float ShiftMultiplier = 10.f;
-	float CtrlMultiplier = 0.1;
+	float CtrlMultiplier = 0.1f;
 	bool SupportDynamicSliderMaxValue = false;
 	bool SupportDynamicSliderMinValue = false;
 
@@ -203,7 +203,7 @@ TSharedRef<SWidget> FVariantManagerStructPropertyNode::GenerateUnsignedEntryBox(
 	TOptional<U> MinValue, MaxValue, SliderMinValue, SliderMaxValue;
 	U SliderExponent, Delta;
 	float ShiftMultiplier = 10.f;
-	float CtrlMultiplier = 0.1;
+	float CtrlMultiplier = 0.1f;
 	bool SupportDynamicSliderMaxValue = false;
 	bool SupportDynamicSliderMinValue = false;
 

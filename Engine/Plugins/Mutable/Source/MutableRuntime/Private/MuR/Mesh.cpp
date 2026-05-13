@@ -1660,7 +1660,7 @@ void MeshCreateCollapsedVertexMap(const UE::Mutable::Private::FMesh* Mesh, TArra
 		const FVector3f& Vertex = Vertices[VertexIndex];
 
 		NearbyVertices.Reset();
-		VertHash.FindPointsInBall(Vertex, 0.00001,
+		VertHash.FindPointsInBall(Vertex, 0.00001f,
 			[&Vertex, &Vertices](const int32& Other) -> float {return FVector3f::DistSquared(Vertices[Other], Vertex); },
 			NearbyVertices);
 

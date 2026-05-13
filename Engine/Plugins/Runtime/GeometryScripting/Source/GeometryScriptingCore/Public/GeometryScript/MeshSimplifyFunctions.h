@@ -18,7 +18,7 @@ struct FGeometryScriptPlanarSimplifyOptions
 public:
 	/** */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float AngleThreshold = 0.001;
+	float AngleThreshold = 0.001f;
 
 	/** If enabled, the simplified mesh is automatically compacted to remove gaps in the index space. This is expensive and can be disabled by advanced users. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
@@ -32,7 +32,7 @@ struct FGeometryScriptPolygroupSimplifyOptions
 public:
 	/** */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float AngleThreshold = 0.001;
+	float AngleThreshold = 0.001f;
 
 	/** If enabled, the simplified mesh is automatically compacted to remove gaps in the index space. This is expensive and can be disabled by advanced users. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)

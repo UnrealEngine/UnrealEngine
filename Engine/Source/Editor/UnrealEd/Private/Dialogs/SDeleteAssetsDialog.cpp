@@ -39,7 +39,7 @@ namespace DeleteAssetsView
 	static const FName ColumnID_Path( "Path" );
 }
 
-static FLinearColor DangerColor( 0.715465432, 0.034230207, 0 );
+static FLinearColor DangerColor( 0.715465432f, 0.034230207f, 0 );
 static FLinearColor WarningColor( 1, 1, 0 );
 
 
@@ -261,7 +261,7 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 			[
 				SNew( SBorder )
 				.BorderImage( FAppStyle::GetBrush( "DetailsView.CategoryTop" ) )
-				.BorderBackgroundColor( FLinearColor( .6, .6, .6, 1.0f ) )
+				.BorderBackgroundColor( FLinearColor( .6f, .6f, .6f, 1.0f ) )
 				.Padding(3.0f)
 				[
 					SNew( STextBlock )
@@ -309,7 +309,7 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 			[
 				SNew( SBorder )
 				.BorderImage( FAppStyle::GetBrush( "DetailsView.CategoryTop" ) )
-				.BorderBackgroundColor( FLinearColor( .6, .6, .6, 1.0f ) )
+				.BorderBackgroundColor( FLinearColor( .6f, .6f, .6f, 1.0f ) )
 				.Padding(3.0f)
 				[
 					SNew( STextBlock )
@@ -395,7 +395,7 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 			[
 				SNew( SBorder )
 				.BorderImage( FAppStyle::GetBrush( "DetailsView.CategoryTop" ) )
-				.BorderBackgroundColor( FLinearColor( .6, .6, .6, 1.0f ) )
+				.BorderBackgroundColor( FLinearColor( .6f, .6f, .6f, 1.0f ) )
 				.Padding( 3.0f )
 				[
 					SNew( STextBlock )
@@ -430,7 +430,7 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 			[
 				SNew( SBorder )
 				.BorderImage( FAppStyle::GetBrush( "DetailsView.CategoryTop" ) )
-				.BorderBackgroundColor( FLinearColor( .6, .6, .6, 1.0f ) )
+				.BorderBackgroundColor( FLinearColor( .6f, .6f, .6f, 1.0f ) )
 				.Padding( 3.0f )
 				[
 					SNew( SHorizontalBox )

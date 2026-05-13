@@ -118,7 +118,7 @@ void PV::SimplifyPlantSkeleton(FManagedArrayCollection& InOutCollection, float S
 		{
 			Polyline.AppendVertex(PointPositionAttribute[BranchPoints[i]]);
 		}
-		const float ClusterTolerance = 0.001;
+		const float ClusterTolerance = 0.001f;
 		Polyline.Simplify(ClusterTolerance, LineDeviationTolerance, NewVertexIndices);
 		for (int32 i = 1; i < NewVertexIndices.Num(); ++i)
 		{

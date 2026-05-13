@@ -119,7 +119,7 @@ static TAutoConsoleVariable<int32> CVarRefractionUseAVSM(
 
 static TAutoConsoleVariable<float> CVarRefractionTransmittanceThreshold(
 	TEXT("r.HeterogeneousVolumes.CompositeWithTranslucency.Refraction.TransmittanceThreshold"),
-	0.9,
+	0.9f,
 	TEXT("Minimum transmittance threshold to apply distortion (Default = 0.9)\n")
 	TEXT("Requires enabling Heterogeneous Volumes Project Setting: 'Composite with Translucency'"),
 	ECVF_RenderThreadSafe);

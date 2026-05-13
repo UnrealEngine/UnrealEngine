@@ -212,7 +212,7 @@ void SDataprepCategoryWidget::Construct( const FArguments& InArgs, TSharedRef< S
 			SNew( SBorder )
 			.BorderImage( this, &SDataprepCategoryWidget::GetBackgroundImage )
 			.Padding( FMargin( 0.0f, BorderVerticalPadding, 16.0f, BorderVerticalPadding ) )
-			.BorderBackgroundColor( FLinearColor( .6, .6, .6, 1.0f ) )
+			.BorderBackgroundColor( FLinearColor( .6f, .6f, .6f, 1.0f ) )
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()

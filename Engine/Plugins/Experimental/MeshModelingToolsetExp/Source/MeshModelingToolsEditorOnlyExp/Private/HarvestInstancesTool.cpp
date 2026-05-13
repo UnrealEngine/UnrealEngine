@@ -141,7 +141,7 @@ void UHarvestInstancesTool::Render(IToolsContextRenderAPI* RenderAPI)
 		for (const FInstanceSet& InstanceSet : InstanceSets)
 		{
 			FColor SetColor = LinearColors::SelectFColor(Counter++);
-			LineRenderer.SetLineParameters(FLinearColor(0.95, 0.05, 0.05), 4.0);
+			LineRenderer.SetLineParameters(FLinearColor(0.95f, 0.05f, 0.05f), 4.0);
 			FBox Bounds = InstanceSet.Bounds;
 			Bounds.Min -= 5.0 * FVector::One();
 			Bounds.Max += 5.0 * FVector::One();

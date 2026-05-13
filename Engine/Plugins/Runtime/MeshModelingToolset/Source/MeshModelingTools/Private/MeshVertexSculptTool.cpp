@@ -1430,7 +1430,7 @@ void UMeshVertexSculptTool::Render(IToolsContextRenderAPI* RenderAPI)
 		Visualizer.BeginFrame(RenderAPI);
 		FVector3d MirrorPoint = CurTargetTransform.TransformPosition(
 			Symmetry->GetMirroredPosition(HoverStamp.LocalFrame.Origin));
-		Visualizer.DrawPoint(MirrorPoint, FLinearColor(1.0, 0.1, 0.1, 1), 5.0f, false);
+		Visualizer.DrawPoint(MirrorPoint, FLinearColor(1.0f, 0.1f, 0.1f, 1), 5.0f, false);
 		Visualizer.EndFrame();
 	}
 }

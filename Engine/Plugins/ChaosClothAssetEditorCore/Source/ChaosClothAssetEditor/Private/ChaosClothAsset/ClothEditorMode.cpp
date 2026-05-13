@@ -752,7 +752,7 @@ void UChaosClothAssetEditorMode::ReinitializeDynamicMeshComponents()
 				}
 				else
 				{
-					UMaterialInterface* const Material = ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(GetToolManager(), FLinearColor{ 0.6, 0.6, 0.6 }, 0.0);
+					UMaterialInterface* const Material = ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(GetToolManager(), FLinearColor{ 0.6f, 0.6f, 0.6f }, 0.0);
 					MeshComponent.SetMaterial(0, Material);
 				}
 			}

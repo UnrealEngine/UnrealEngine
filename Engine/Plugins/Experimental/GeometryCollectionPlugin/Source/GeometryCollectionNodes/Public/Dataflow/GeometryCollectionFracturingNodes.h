@@ -123,14 +123,14 @@ private:
 	 * Each point will be placed at least this far (plus the Cluster Radius Offset) from its cluster center.
 	 */
 	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DisplayName = "Min Dist from Center (as Frac of Bounds)", ClampMin = "0.0", UIMax = "1.0", DataflowInput))
-	float ClusterRadiusFractionMin = .1;
+	float ClusterRadiusFractionMin = .1f;
 
 	/**
 	 * Maximum cluster radius (as fraction of the overall bounding box size). Cluster Radius Offset will be added to this.
 	 * Each point will be placed at most this far (plus the Cluster Radius Offset) from its cluster center.
 	 */
 	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DisplayName = "Max Dist from Center (as Frac of Bounds)", ClampMin = "0.0", UIMax = "1.0", DataflowInput))
-	float ClusterRadiusFractionMax = .2;
+	float ClusterRadiusFractionMax = .2f;
 
 	/** Cluster radius offset (in cm). This offset will be added to the 'Min/Max Dist from Center' distance */
 	UPROPERTY(EditAnywhere, Category = Scatter, meta = (Units = "cm", DataflowInput))

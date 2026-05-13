@@ -405,7 +405,7 @@ MATERIALX_NAMESPACE_BEGIN
 		namespace DefaultValue
 		{
 			inline constexpr float BaseWeight = 1.f;
-			inline constexpr FLinearColor BaseColor{ 0.8, 0.8, 0.8 };
+			inline constexpr FLinearColor BaseColor{ 0.8f, 0.8f, 0.8f };
 			inline constexpr float BaseDiffuseRoughness = 0.f;
 			inline constexpr float BaseMetalness = 0.f;
 			inline constexpr float SpecularWeight = 1.f;
@@ -421,7 +421,7 @@ MATERIALX_NAMESPACE_BEGIN
 			inline constexpr float TransmissionDispersionScale = 0.f;
 			inline constexpr float TransmissionDispersionAbbeNumber = 20.f;
 			inline constexpr float SubsurfaceWeight = 0.f;
-			inline constexpr FLinearColor SubsurfaceColor{ 0.8, 0.8, 0.8 };
+			inline constexpr FLinearColor SubsurfaceColor{ 0.8f, 0.8f, 0.8f };
 			inline constexpr float SubsurfaceRadius = 1.f;
 			inline constexpr FLinearColor SubsurfaceRadiusScale{1, 0.5, 0.25};
 			inline constexpr float SubsurfaceScatterAnisotropy = 0.f;
@@ -499,7 +499,7 @@ MATERIALX_NAMESPACE_BEGIN
 		namespace DefaultValue
 		{
 			inline constexpr float Base = 1.f;
-			inline constexpr FLinearColor BaseColor{ 0.8, 0.8, 0.8 };
+			inline constexpr FLinearColor BaseColor{ 0.8f, 0.8f, 0.8f };
 			inline constexpr float DiffuseRoughness = 0.f;
 			inline constexpr float Metalness = 0.f;
 			inline constexpr float Specular = 1.f;

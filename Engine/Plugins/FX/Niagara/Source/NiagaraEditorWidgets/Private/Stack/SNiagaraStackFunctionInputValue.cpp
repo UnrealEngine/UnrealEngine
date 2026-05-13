@@ -160,7 +160,7 @@ public:
 			.ButtonContent()
 			[
 				SNew(SImage)
-				.ColorAndOpacity(FLinearColor(0.7f, .3, 0.7f, 1.0f))
+				.ColorAndOpacity(FLinearColor(0.7f, .3f, 0.7f, 1.0f))
 				.Image(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.LinkedSharedIcon"))
 			]);
 

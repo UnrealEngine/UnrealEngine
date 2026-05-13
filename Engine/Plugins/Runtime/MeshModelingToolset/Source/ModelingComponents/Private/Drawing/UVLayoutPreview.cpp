@@ -204,9 +204,9 @@ void UUVLayoutPreview::UpdateUVMesh(const FDynamicMesh3* SourceMesh, int32 Sourc
 		}
 	}
 
-	Bounds.Expand(0.01);
+	Bounds.Expand(0.01f);
 
-	float BackZ = -0.01;
+	float BackZ = -0.01f;
 	TriangleComponent->Clear();
 	if (bShowBackingRectangle)
 	{

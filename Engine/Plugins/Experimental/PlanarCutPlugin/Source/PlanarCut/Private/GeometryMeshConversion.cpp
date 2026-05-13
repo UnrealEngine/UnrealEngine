@@ -1278,7 +1278,7 @@ namespace
 		{
 			return Color.R < 0 || Color.G < 0 || Color.B < 0 || Color.A < 0;
 		};
-		constexpr float CopyColorDistance = 1e-03;
+		constexpr float CopyColorDistance = 1e-03f;
 
 		int32 NumGeo = Collection->NumElements(FGeometryCollection::GeometryGroup);
 		
@@ -2741,7 +2741,7 @@ int32 FDynamicMeshCollection::CutWithMultiplePlanes(
 			}
 		}
 
-		FProgressCancel::FProgressScope GroutUnionScope(Progress, .3);
+		FProgressCancel::FProgressScope GroutUnionScope(Progress, .3f);
 		FMeshSelfUnion GroutUnion(&GroutMesh);
 		GroutUnion.bSimplifyAlongNewEdges = true;
 		GroutUnion.bWeldSharedEdges = false;

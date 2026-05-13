@@ -17,7 +17,7 @@
 
 #define LOCTEXT_NAMESPACE "FootageIngest"
 
-static constexpr float WaitOnFutureTimeout = 0.3; // seconds
+static constexpr float WaitOnFutureTimeout = 0.3f; // seconds
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 

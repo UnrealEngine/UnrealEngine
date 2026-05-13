@@ -682,7 +682,7 @@ void FMasterLockitMessageThread::ParseZeissLensData(FArrayReader& InData, const 
 	// A prime lens has a fixed focal length, so the min and max focal length are the same
 	if (((Device.FirmwareMajorVersion == 1) && (Device.FirmwareMinorVersion >= 71)) || (Device.FirmwareMajorVersion > 1))
 	{
-		constexpr float SensorSize = 24.9; // The width of a Super35 sensor, which is 24.9mm
+		constexpr float SensorSize = 24.9f; // The width of a Super35 sensor, which is 24.9mm
 		LensData.FocalLength = (SensorSize / 2.f) / FMath::Tan(FMath::DegreesToRadians(LensData.HorizontalFOV / 2.f));
 	}
 	else
