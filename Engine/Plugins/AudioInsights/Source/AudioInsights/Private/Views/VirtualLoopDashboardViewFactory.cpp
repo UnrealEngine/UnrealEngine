@@ -11,6 +11,7 @@
 #if WITH_EDITOR
 #include "Audio/AudioDebug.h"
 #include "AudioDeviceManager.h"
+#include "Views/AssetEditorContextMenuHelper.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
@@ -60,6 +61,7 @@ namespace UE::Audio::Insights
 			{
 				FilteredEntriesListView->SetSelectionMode(ESelectionMode::Multi);
 			}
+
 		}
 
 		return DashboardWidget->AsShared();
@@ -268,6 +270,36 @@ namespace UE::Audio::Insights
 	}
 
 #if WITH_EDITOR
+	FReply FVirtualLoopDashboardViewFactory::OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const
+	{
+		if (AssetContextMenuHelper.ProcessCommandBindings(KeyEvent))
+		{
+			return FReply::Handled();
+		}
+
+		return FTraceObjectTableDashboardViewFactory::OnDataRowKeyInput(Geometry, KeyEvent);
+	}
+
+	TSharedPtr<SWidget> FVirtualLoopDashboardViewFactory::OnConstructContextMenu()
+	{
+		return AssetContextMenuHelper.ContructContextMenuOptions();
+	}
+
+	void FVirtualLoopDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
+	{
+		FTraceObjectTableDashboardViewFactory::OnSelectionChanged(SelectedItem, SelectInfo);
+
+		if (SelectedItem.IsValid())
+		{
+			TSharedPtr<IObjectDashboardEntry> ObjectEntry = StaticCastSharedPtr<IObjectDashboardEntry>(SelectedItem);
+			AssetContextMenuHelper.SetAssetEntry(ObjectEntry);
+		}
+		else
+		{
+			AssetContextMenuHelper.ResetAssetEntry();
+		}
+	}
+
 	bool FVirtualLoopDashboardViewFactory::IsDebugDrawEnabled() const
 	{
 #if ENABLE_AUDIO_DEBUG

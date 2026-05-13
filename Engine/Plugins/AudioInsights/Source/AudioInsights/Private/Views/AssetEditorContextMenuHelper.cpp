@@ -42,7 +42,7 @@ namespace UE::Audio::Insights
 		return MenuBuilder.MakeWidget();
 	}
 
-	bool FAssetEditorContextMenuHelper::ProcessCommandBindings(const FKeyEvent& InKeyEvent)
+	bool FAssetEditorContextMenuHelper::ProcessCommandBindings(const FKeyEvent& InKeyEvent) const
 	{
 		return CommandList.IsValid() && CommandList->ProcessCommandBindings(InKeyEvent);
 	}
