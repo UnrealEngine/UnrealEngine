@@ -32,6 +32,7 @@
 #include "UObject/ObjectResource.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/StrProperty.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
@@ -87,6 +88,11 @@ DEFINE_LOG_CATEGORY(LogPlainPropsUObject);
 
 namespace PlainProps::UE
 {
+	
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+PLAINPROPSUOBJECT_API EBatchType	GetBatchTypeFromCommandLine();
+PLAINPROPSUOBJECT_API EBindMode		GetBindModeFromCommandLine();
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -4689,6 +4695,8 @@ static bool BindStructOnly(FBindId Id, const UStruct* Struct)
 	GUE.Metadatas.BindMetadata(Id, Binder.GetMembersFlags());
 	GUE.DynamicIds.AddStruct(Struct, Id);
 
+	BindStructMeta(GUE.Names.IndexBindId(IndexStructMeta(Struct)), Struct);
+
 	return true;
 }
 
@@ -4762,11 +4770,9 @@ static void InitBatchedProperties(EBatchType BatchType)
 
 void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 {
-	InitPropertiesMeta();
-	InitBatchedProperties(BatchType);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Binding types to PlainProps schemas...");
+	TRACE_CPUPROFILER_EVENT_SCOPE(BindAllTypes);
 
-	GDontBind = GetPropertiesToSkip(Mode);
-	
 	// Declare all UEnums
 	for (TObjectIterator<UEnum> It; It; ++It)
 	{
@@ -4813,7 +4819,6 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 		}
 
 		BindStruct(Id, Struct);
-		BindStructMeta(GUE.Names.IndexBindId(IndexStructMeta(Struct)), Struct);
 		GScratchRanges.Reset();
 	}
 	GScratchRanges.Empty();
@@ -4821,7 +4826,158 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+class FPlainPropsBindingCapture
+{
+public:
+							FPlainPropsBindingCapture();
+							~FPlainPropsBindingCapture();
+
+private:
+	void					OnNewEnums(TConstArrayView<UEnum*> NewEnums);
+	void					OnNewStructs(TConstArrayView<UStruct*> NewStruct);
+	void					OnNewCompiledInTypes();
+	void					OnNewBlueprintTypes(UObject* Object);
+	void					DispatchDefaultBinds();
+	bool					ShouldSkip(const UStruct* Struct) const;
+	bool					SuperShouldSkip(const UStruct* Struct) const;
+	FDelegateHandle			PostCDODelegateHandle;
+	FDelegateHandle			OnBpCdoCompiledHandle;
+	TArray<const UStruct*>	PendingDefaultBinds;
+	TArray<FBindId>			SkipStructs;
+};
+
+FPlainPropsBindingCapture::FPlainPropsBindingCapture()
+: SkipStructs(GetStructsToSkip(EBatchType::Linker))
+{
+	auto CompiledInThunk = [this] (FName, ECompiledInUObjectsRegisteredStatus Status)
+	{
+		if (Status == ECompiledInUObjectsRegisteredStatus::PreCDO)	return OnNewCompiledInTypes();
+		if (Status == ECompiledInUObjectsRegisteredStatus::PostCDO)	return DispatchDefaultBinds();
+	};
+	PostCDODelegateHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddLambda(CompiledInThunk);
+
+#if WITH_EDITOR
+	auto BlueprintThunk = [this] (UObject* Object, const FObjectPostCDOCompiledContext&)
+	{
+		OnNewBlueprintTypes(Object);
+	};
+	OnBpCdoCompiledHandle = FCoreUObjectDelegates::OnObjectPostCDOCompiled.AddLambda(BlueprintThunk);
+#endif
+}
+
+FPlainPropsBindingCapture::~FPlainPropsBindingCapture()
+{
+	FCoreUObjectDelegates::OnObjectPostCDOCompiled.Remove(OnBpCdoCompiledHandle);
+	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(PostCDODelegateHandle);
+}
+
+bool FPlainPropsBindingCapture::ShouldSkip(const UStruct* Struct) const
+{
+	FType Type = IndexType(Struct);
+	FBindId Id = GUE.Names.IndexBindId(Type);
+	return (Algo::Find(SkipStructs, Id) != nullptr);
+}
+
+bool FPlainPropsBindingCapture::SuperShouldSkip(const UStruct* Struct) const
+{
+	if (ShouldSkip(Struct))
+	{
+		return true;
+	}
+
+	for (const UStruct* Base : UStruct::FConstSuperStructIterator(Struct->GetClass()))
+	{
+		if (ShouldSkip(Base))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FPlainPropsBindingCapture::OnNewEnums(TConstArrayView<UEnum*> NewEnums)
+{
+	for (UEnum* Enum : NewEnums)
+	{
+		DeclareEnum(Enum);
+	}
+}
+
+void FPlainPropsBindingCapture::OnNewStructs(TConstArrayView<UStruct*> NewStructs)
+{
+	for (const UStruct* Struct : NewStructs)
+	{
+		if (SuperShouldSkip(Struct))
+		{
+			continue;
+		}
+			
+		FType Type = IndexType(Struct);
+		FBindId BindId = GUE.Names.IndexBindId(Type);
+		if (BindStructOnly(BindId, Struct))
+		{
+			PendingDefaultBinds.Add(Struct);
+		}
+
+		GScratchRanges.Reset();
+	}
+}
+
+void FPlainPropsBindingCapture::OnNewCompiledInTypes()
+{
+	TArray<UEnum*> AllEnums;
+	for (TObjectIterator<UEnum> It; It; ++It)
+	{
+		AllEnums.Add(*It);
+	}
+	OnNewEnums(AllEnums);
+
+	TArray<UStruct*> AllStructs;
+	for (TObjectIterator<UStruct> It; It; ++It)
+	{
+		AllStructs.Add(*It);
+	}
+	OnNewStructs(AllStructs);
+
+	GScratchRanges.Empty();
+}
+
+void FPlainPropsBindingCapture::OnNewBlueprintTypes(UObject* Object)
+{
+	UStruct* Struct = Object->GetClass();
+
+	FType Type = IndexType(Struct);
+	FBindId Id = GUE.Names.IndexBindId(Type);
+	bool bRebind = !!GUE.Schemas.FindStruct(Id);
+	if (bRebind)
+	{
+		GUE.Schemas.DropStruct(Id);
+		GUE.Metadatas.DropMetadata(Id);
+	}
+	UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} compiled blueprint class {BindId}",
+			bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(Id));
+
+	BindStruct(Id, Struct);
+
+	GScratchRanges.Empty();
+}
+
+void FPlainPropsBindingCapture::DispatchDefaultBinds()
+{
+	for (const UStruct* Struct : PendingDefaultBinds)
+	{
+		FType Type = IndexType(Struct);
+		FBindId Id = GUE.Names.IndexBindId(Type);
+		BindStructDefaults(Id, Struct);
+	}
+	PendingDefaultBinds.Empty();
+}
+
+
+
 struct FPlainPropsBindingScope
+	: public FPlainPropsBindingCapture
 {
 	inline static const FTransform DefaultTransform;
 
@@ -4922,8 +5078,16 @@ void FPlainPropsUObjectModule::StartupModule()
 {
 	using namespace PlainProps;
 	using namespace PlainProps::UE;
+
+	EBindMode BindMode = GetBindModeFromCommandLine();
+	EBatchType BatchType = GetBatchTypeFromCommandLine();
+
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUE.Names, "SensName");
 	BindingScopePtr = MakeUnique<FPlainPropsBindingScope>();
+
+	InitPropertiesMeta();
+	InitBatchedProperties(BatchType);
+	GDontBind = GetPropertiesToSkip(BindMode);
 }
 
 void FPlainPropsUObjectModule::ShutdownModule()

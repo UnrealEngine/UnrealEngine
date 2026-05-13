@@ -116,6 +116,11 @@ struct FNiagaraTypeDefinitionHandleBinding : ICustomBinding
 
 namespace PlainProps::UE
 {
+void PreCustomBindNiagaraTypes()
+{
+	FNiagaraTypeDefinition::Init();
+}
+
 void CustomBindNiagaraTypes(EBindMode Mode)
 {
 	// Todo: Ownership / memory leak

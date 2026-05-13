@@ -44,6 +44,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #if __has_include("Serialization/SerializationHooksInternal.h")
+#	include "Serialization/SerializationHooksInternal.h"
 #	define PP_WITH_ENGINE_HOOKS 1
 #else
 #	define PP_WITH_ENGINE_HOOKS 0
@@ -1665,16 +1666,7 @@ struct FPlainPropsLinkerSandbox
 	static TMap<FName, FSavedPackage> SavedPackages;
 	static TMap<FName, TUniquePtr<FMountedLinker>> MountedBaselinePackages;
 	static TMap<FName, TUniquePtr<FMountedLinkerBatch>> MountedPlainpropsPackages;
-	static TArray<const UClass*> PendingClasses;
 	static TSharedPtr<FPackageStoreBackend> PackageStoreBackend;
-
-#if WITH_EDITOR
-	static void OnBlueprintCDOCompiled(UObject* InObject, const FObjectPostCDOCompiledContext&)
-	{
-		const UClass* Class = InObject->GetClass();
-		PendingClasses.AddUnique(Class);
-	}
-#endif
 
 	static void SavePlainProps(const FLinkerSave& LinkerSave)
 	{
@@ -1866,40 +1858,6 @@ struct FPlainPropsLinkerSandbox
 		return false;
 	}
 
-	static void RebindRecompiledBlueprints()
-	{
-		if (PendingClasses.Num())
-		{
-			// Re-bind blueprint classes whenever their CDO has been recompiled
-			for (const UClass* Class : PendingClasses)
-			{
-				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Class));
-				if (GUE.Schemas.FindStruct(Id))
-				{
-					UE_LOGFMT(LogPlainPropsUObject, Log, " Re-binding compiled blueprint class {BindId}", GUE.Debug.Print(Id));
-					GUE.Schemas.DropStruct(Id);
-					GUE.Metadatas.DropMetadata(Id);
-				}
-				else
-				{
-					UE_LOGFMT(LogPlainPropsUObject, Log, " Binding compiled blueprint class {BindId}", GUE.Debug.Print(Id));
-				}
-				UE::BindStruct(Id, Class);
-
-				FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Class));
-				bool bRebindMeta = !!GUE.Customs.FindStruct(MetaId);
-				if (bRebindMeta)
-				{
-					GUE.Customs.DropStruct(MetaId);
-				}
-				UE::BindStructMeta(MetaId, Class);
-				UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} meta schema {MetaId} from compiled blueprint class",
-					bRebindMeta ? "Re-binding" : "Binding", GUE.Debug.Print(MetaId));
-			}
-			PendingClasses.Reset();
-		}
-	}
-
 	static const FObjectExport* LoadInternal(UObject* Object, FArchive& Ar)
 	{
 		if (!Ar.IsLoading() || !Ar.IsPersistent() || Ar.HasAnyPortFlags(PPF_Duplicate|PPF_DuplicateForPIE))
@@ -1943,9 +1901,14 @@ struct FPlainPropsLinkerSandbox
 			if (!Class->HasAllClassFlags(CLASS_Native))
 			{
 				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Class));
-				UE_LOGFMT(LogPlainPropsUObject, Log, " Binding loaded dynamic class {BindId} for loading CDO {CDO}",
-					GUE.Debug.Print(Id), *Object->GetPathName());
-				check(!GUE.Schemas.FindStruct(Id))
+				bool bRebind = !!GUE.Schemas.FindStruct(Id);
+				if (bRebind)
+				{
+					GUE.Schemas.DropStruct(Id);
+					GUE.Metadatas.DropMetadata(Id);
+				}
+				UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} loaded dynamic class {BindId} for loading CDO {CDO}",
+					bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(Id), *Object->GetPathName());
 				UE::BindStruct(Id, Class);
 			}
 		}
@@ -1972,7 +1935,6 @@ struct FPlainPropsLinkerSandbox
 	{
 		if (UseObjectOverride(Object, Ar))
 		{
-			RebindRecompiledBlueprints();
 			return LoadInternal(Object, Ar) != nullptr;
 		}
 		return false;
@@ -1981,7 +1943,6 @@ struct FPlainPropsLinkerSandbox
 	static bool LoadProperties(FStructuredArchive::FSlot& Slot, uint8* Data)
 	{
 		FArchive& Ar = Slot.GetUnderlyingArchive();
-		RebindRecompiledBlueprints();
 		if (const FObjectExport* ExportPtr = LoadInternal((UObject*)Data, Ar))
 		{
 			// We need to adjust the archive when we override property loading,
@@ -2009,7 +1970,6 @@ bool FPlainPropsLinkerSandbox::bAllAssets;
 TMap<FName, FPlainPropsLinkerSandbox::FSavedPackage> FPlainPropsLinkerSandbox::SavedPackages;
 TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FMountedLinkerBatch>> FPlainPropsLinkerSandbox::MountedPlainpropsPackages;
 TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FMountedLinker>> FPlainPropsLinkerSandbox::MountedBaselinePackages;
-TArray<const UClass*> FPlainPropsLinkerSandbox::PendingClasses;
 TSharedPtr<FPlainPropsLinkerSandbox::FPackageStoreBackend> FPlainPropsLinkerSandbox::PackageStoreBackend;
 
 #endif
@@ -2650,10 +2610,6 @@ int32 RoundtripViaLinkerBatch(
 			NumTextDiffs += FPlainPropsLinkerSandbox::RoundtripToTextFromMemory(PackageName, MarkupFormat);
 		}
 	}
-
-#if WITH_EDITOR
-	FCoreUObjectDelegates::OnObjectPostCDOCompiled.AddStatic(FPlainPropsLinkerSandbox::OnBlueprintCDOCompiled);
-#endif
 
 	// Roundtrip plain props and diff against baseline (TPS or UPS)
 	if (EnumHasAnyFlags(Options, ERoundtrip::PP))
