@@ -385,7 +385,9 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 		{
 			// Recorder failed to be created, possibly due to the target object no longer being valid.
 			bRecordingFailedToStart = true;
+		#if WITH_EDITOR
 			UE_LOGF(AnimationSerialization, Warning, "Animation recorder failed to be created, possibly due to the target object no longer being valid.");
+		#endif // WITH_EDITOR
 		}
 	}
 	else if (bAnimationRecorderCreated)
