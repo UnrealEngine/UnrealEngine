@@ -116,21 +116,21 @@ namespace UE::VersePathRegistry
 {
 const FPathHandle FPathHandle::Null = { 0, 0 };
 
-const TCHAR* LexToString(EAccess Access)
+const TCHAR* LexToString(EVerseAccessSpecifier Access)
 {
-	static_assert((int32)EAccess::Count == 6, "Missing handling of an EAccess value");
+	static_assert((int32)EVerseAccessSpecifier::Count == 6, "Missing handling of an EVerseAccessSpecifier value");
 	switch (Access)
 	{
-		case EAccess::EpicInternal: return TEXT("EpicInternal");
-		case EAccess::Scoped: return TEXT("Scoped");
-		case EAccess::Private: return TEXT("Private");
-		case EAccess::Protected: return TEXT("Protected");
-		case EAccess::Internal: return TEXT("Internal");
-		case EAccess::Public: return TEXT("Public");
+		case EVerseAccessSpecifier::EpicInternal: return TEXT("EpicInternal");
+		case EVerseAccessSpecifier::Scoped: return TEXT("Scoped");
+		case EVerseAccessSpecifier::Private: return TEXT("Private");
+		case EVerseAccessSpecifier::Protected: return TEXT("Protected");
+		case EVerseAccessSpecifier::Internal: return TEXT("Internal");
+		case EVerseAccessSpecifier::Public: return TEXT("Public");
 	}
 	return TEXT("<Invalid>");
 }
-
+	
 const TCHAR* LexToString(EPathKind Kind)
 {
 	static_assert((int32)EPathKind::Count == 7, "Missing handling of an EPathKind value");
@@ -305,7 +305,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 
 	const auto GetAccessLevel = [this](EAccessType AccessType, const FPathData& PathData, const TArray<FPathHandle>*& OutScopeAccessPaths)
 		{
-			EAccess AccessLevel;
+			EVerseAccessSpecifier AccessLevel;
 			if (AccessType == EAccessType::Construct && PathData.Kind == EPathKind::Class)
 			{
 				AccessLevel = PathData.ConstructorAccess;
@@ -326,19 +326,19 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 		};
 
 	const TArray<FPathHandle>* ScopeAccessPaths = nullptr;
-	const EAccess AccessLevel = GetAccessLevel(AccessType, TargetData, ScopeAccessPaths);
+	const EVerseAccessSpecifier AccessLevel = GetAccessLevel(AccessType, TargetData, ScopeAccessPaths);
 
 	// Do access resolution logic. See CScope::CanAccess
 	switch (AccessLevel)
 	{
-		case EAccess::Public:
+		case EVerseAccessSpecifier::Public:
 		{
 			// Access is permitted anywhere
 			// This case is present to be complete for switch
 			return true;
 		}
-		case EAccess::Scoped:
-		case EAccess::Internal:
+		case EVerseAccessSpecifier::Scoped:
+		case EVerseAccessSpecifier::Internal:
 		{
 			// for both internal and scoped, we may need to do some work to see if any parent scopes are scoped
 			const uint32 ReferenceSiteModuleIndex = GetModuleNoLock(ContextIndex);
@@ -354,9 +354,9 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 				return true;
 			}
 
-			auto HasScopedAccess = [this, ReferenceSiteModuleIndex](const EAccess AccessLevel, const TArray<FPathHandle>* ScopeAccessPaths)
+			auto HasScopedAccess = [this, ReferenceSiteModuleIndex](const EVerseAccessSpecifier AccessLevel, const TArray<FPathHandle>* ScopeAccessPaths)
 				{
-					if (AccessLevel != EAccess::Scoped)
+					if (AccessLevel != EVerseAccessSpecifier::Scoped)
 					{
 						return false;
 					}
@@ -388,7 +388,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 			{
 				const FPathData& ParentData = PathDatas[ParentHandle.Index];
 				const TArray<FPathHandle>* ParentScopeAccessPaths = nullptr;
-				const EAccess ParentAccessLevel = GetAccessLevel(AccessType, ParentData, ParentScopeAccessPaths);
+				const EVerseAccessSpecifier ParentAccessLevel = GetAccessLevel(AccessType, ParentData, ParentScopeAccessPaths);
 				if (HasScopedAccess(ParentAccessLevel, ParentScopeAccessPaths))
 				{
 					return true;
@@ -397,7 +397,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 			}
 			return false;
 		}
-		case EAccess::Protected:
+		case EVerseAccessSpecifier::Protected:
 		{
 			const uint32 ContextClassOrInterfaceIndex = GetScopeClassOrInterfaceNoLock(ContextIndex);
 			if (!ContextClassOrInterfaceIndex)
@@ -434,7 +434,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 			}
 			return false;
 		}
-		case EAccess::Private:
+		case EVerseAccessSpecifier::Private:
 		{
 			const uint32 ContextClassOrInterfaceIndex = GetScopeClassOrInterfaceNoLock(ContextIndex);
 			if (!ContextClassOrInterfaceIndex)
@@ -450,7 +450,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 			// Must be in same class or interface
 			return ContextClassOrInterfaceIndex == TargetClassOrInterfaceIndex;
 		}
-		case EAccess::EpicInternal:
+		case EVerseAccessSpecifier::EpicInternal:
 		{
 			// Todo: Will check if the target is under a few fixed epic owned modules
 			return false;
@@ -1189,7 +1189,7 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 		};
 	auto AppendAccess = [this](TStringBuilderBase<TCHAR>& Builder, const FPathData& PathData) 
 		{
-			if (PathData.ReadAccess != EAccess::Scoped)
+			if (PathData.ReadAccess != EVerseAccessSpecifier::Scoped)
 			{
 				Builder.Appendf(TEXT("ReadAccess: %s"), LexToString(PathData.ReadAccess));
 			}
@@ -1208,7 +1208,7 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 			if (PathData.IsVar())
 			{
 				Builder.Append(TEXT(", "));
-				if (PathData.WriteAccess != EAccess::Scoped)
+				if (PathData.WriteAccess != EVerseAccessSpecifier::Scoped)
 				{
 					Builder.Appendf(TEXT("WriteAccess: %s"), LexToString(PathData.WriteAccess));
 				}
@@ -1227,7 +1227,7 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 			else if (PathData.Kind == EPathKind::Class)
 			{
 				Builder.Append(TEXT(", "));
-				if (PathData.ConstructorAccess != EAccess::Scoped)
+				if (PathData.ConstructorAccess != EVerseAccessSpecifier::Scoped)
 				{
 					Builder.Appendf(TEXT("ConstructorAccess: %s"), LexToString(PathData.ConstructorAccess));
 				}

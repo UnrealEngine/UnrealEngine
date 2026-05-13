@@ -3,11 +3,14 @@
 #if WITH_TESTS
 #include "Verse/VersePathRegistry.h"
 
+#include "AssetRegistry/VerseAccessSpecifier.h"
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "Misc/AutomationTest.h"
+
+using EAccess = EVerseAccessSpecifier;
 
 // Used to iterate quickly so we can swap multiple tests to run as smoke tests
 static constexpr EAutomationTestFlags TestFilter = EAutomationTestFlags::EngineFilter;
