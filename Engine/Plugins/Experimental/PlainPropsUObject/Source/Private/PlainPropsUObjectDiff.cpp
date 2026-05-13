@@ -369,26 +369,34 @@ bool DiffObjects(const UObject* A, const UObject* B, FDiffObjectContext& Ctx)
 	return false;
 }
 
+TMap<UScriptStruct*, FDiffStructFunction> CreateCustomDiffStructFunctions()
+{
+	TMap<UScriptStruct*, FDiffStructFunction> Mapping;
+	auto AddFunction = [&Mapping]<typename T>(bool(*TypedDiffStructFunction)(const T*, const T*, const FStructProperty*, FDiffObjectContext&))
+	{
+		Mapping.Add(TBaseStructure<T>::Get(),
+					[TypedDiffStructFunction](const void* A, const void* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
+					{
+						return TypedDiffStructFunction(static_cast<const T*>(A), static_cast<const T*>(B), Property, Ctx);
+					});
+	};
+	AddFunction(&DiffSoftObjectPaths);
+	AddFunction(&DiffInstancedStructs);
+	AddFunction(&DiffInstancedStructContainer);
+	return Mapping;
+}
+
+FDiffObjectContext CreateDefaultDiffObjectContext(const UObject* RootA, const UObject* RootB, const FDiffObjectFilter& Filter, int32 InstanceNumberA, int32 InstanceNumberB)
+{
+	return FDiffObjectContext { RootA, RootB, Filter, CreateCustomDiffStructFunctions(), InstanceNumberA, InstanceNumberB };
+}
+
 bool DiffStructProperties(const void* A, const void* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
 {
-	static const FName SoftObjectPath{"SoftObjectPath"};
-
 	const UScriptStruct* ScriptStruct = Property->Struct;
-	if (ScriptStruct->GetFName() == SoftObjectPath)
+	if (const FDiffStructFunction* DiffStructFunction = Ctx.DiffStructFunctions.Find(ScriptStruct))
 	{
-		return DiffSoftObjectPaths(static_cast<const FSoftObjectPath*>(A), static_cast<const FSoftObjectPath*>(B), Property, Ctx);
-	}
-
-	static const FName InstancedStruct{"InstancedStruct"};
-	if (ScriptStruct->GetFName() == InstancedStruct)
-	{
-		return DiffInstancedStructs(static_cast<const FInstancedStruct*>(A), static_cast<const FInstancedStruct*>(B), Property, Ctx);
-	}
-
-	static const FName InstancedStructContainer("InstancedStructContainer");
-	if (ScriptStruct->GetFName() == InstancedStructContainer)
-	{
-		return DiffInstancedStructContainer(static_cast<const FInstancedStructContainer*>(A), static_cast<const FInstancedStructContainer*>(B), Property, Ctx);
+		return (*DiffStructFunction)(A, B, Property, Ctx);
 	}
 
 	// see ScriptStruct->CompareScriptStruct(A, B, /*PortFlags*/ 0);

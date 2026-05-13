@@ -2706,7 +2706,7 @@ int32 RoundtripViaLinkerBatch(
 			ParallelFor(TEXT("DiffPackage"), NumPackages, DiffMinBatchSize,
 				[&NumDiffs, &NumIgnored, &PackageNames, &BaselinePackages, &PlainPropsPackages, &Filter, Options](int32 I)
 			{
-				FDiffObjectContext Ctx = { BaselinePackages[I], PlainPropsPackages[I], Filter, FPlainPropsLinkerSandbox::BaseNumber, FPlainPropsLinkerSandbox::PPNumber };
+				FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BaselinePackages[I], PlainPropsPackages[I], Filter, FPlainPropsLinkerSandbox::BaseNumber, FPlainPropsLinkerSandbox::PPNumber);
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(DiffObjects);
 					DiffObjects(Ctx);

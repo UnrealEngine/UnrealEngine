@@ -72,12 +72,15 @@ struct FDiffObjectFilter
 	uint64 IgnoreCastFlags = 0;//CASTCLASS_FMulticastInlineDelegateProperty|CASTCLASS_FMulticastSparseDelegateProperty;
 };
 
+using FDiffStructFunction = TFunction<bool(const void*, const void*, const FStructProperty*, struct FDiffObjectContext&)>;
+
 struct FDiffObjectContext
 {
 	// in
 	const UObject* const RootA = nullptr;
 	const UObject* const RootB = nullptr;
 	const FDiffObjectFilter& Filter;
+	const TMap<UScriptStruct*, FDiffStructFunction> DiffStructFunctions;
 	int32 InstanceNumberA = NAME_NO_NUMBER;
 	int32 InstanceNumberB = NAME_NO_NUMBER;
 
@@ -89,6 +92,13 @@ struct FDiffObjectContext
 	TArray<FDiffOverride> OverrideDiffs;
 	uint32 NumIgnoredDiffs = 0;
 };
+
+FDiffObjectContext CreateDefaultDiffObjectContext(
+	const UObject* RootA,
+	const UObject* RootB,
+	const FDiffObjectFilter& Filter,
+	int32 InstanceNumberA = NAME_NO_NUMBER,
+	int32 InstanceNumberB = NAME_NO_NUMBER);
 
 bool DiffObjects(FDiffObjectContext& Ctx);
 
