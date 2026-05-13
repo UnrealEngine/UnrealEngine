@@ -1128,25 +1128,25 @@ void UPCGEditorGraphSchema::OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGr
 
 	FPCGEditorGraphSchemaAction_NewReroute Action;
 
+	UEdGraphNode* SourceGraphNode = PinA->GetOwningNode();
+	UEdGraphNode* TargetGraphNode = PinB->GetOwningNode();
+
+	UPCGEditorGraphNodeBase* SourcePCGGraphNode = CastChecked<UPCGEditorGraphNodeBase>(SourceGraphNode);
+	UPCGEditorGraphNodeBase* TargetPCGGraphNode = CastChecked<UPCGEditorGraphNodeBase>(TargetGraphNode);
+
+	// We need to disable full node reconstruction to make sure the pins are valid when creating the connections.
+	SourcePCGGraphNode->EnableDeferredReconstruct();
+	TargetPCGGraphNode->EnableDeferredReconstruct();
+
 	if (UPCGEditorGraphNodeReroute* RerouteNode = Cast<UPCGEditorGraphNodeReroute>(Action.PerformAction(EditorGraph, nullptr, KnotTopLeft, /*bSelectNewNode=*/true)))
 	{
-		UEdGraphNode* SourceGraphNode = PinA->GetOwningNode();
-		UEdGraphNode* TargetGraphNode = PinB->GetOwningNode();
-
-		UPCGEditorGraphNodeBase* SourcePCGGraphNode = CastChecked<UPCGEditorGraphNodeBase>(SourceGraphNode);
-		UPCGEditorGraphNodeBase* TargetPCGGraphNode = CastChecked<UPCGEditorGraphNodeBase>(TargetGraphNode);
-
-		// We need to disable full node reconstruction to make sure the pins are valid when creating the connections.
-		SourcePCGGraphNode->EnableDeferredReconstruct();
-		TargetPCGGraphNode->EnableDeferredReconstruct();
-		
 		BreakSinglePinLink(PinA, PinB);
 		TryCreateConnection(PinA, (PinA->Direction == EGPD_Output) ? RerouteNode->GetInputPin() : RerouteNode->GetOutputPin());
 		TryCreateConnection(PinB, (PinB->Direction == EGPD_Output) ? RerouteNode->GetInputPin() : RerouteNode->GetOutputPin());
-
-		SourcePCGGraphNode->DisableDeferredReconstruct();
-		TargetPCGGraphNode->DisableDeferredReconstruct();
 	}
+
+	SourcePCGGraphNode->DisableDeferredReconstruct();
+	TargetPCGGraphNode->DisableDeferredReconstruct();
 }
 
 void UPCGEditorGraphSchema::GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const
