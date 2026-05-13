@@ -15,6 +15,7 @@ class UMVVMViewClass;
 class UMVVMViewPanelWidgetClassExtension;
 class UUserWidget;
 class UWidgetBlueprintGeneratedClass;
+class UWidgetBlueprint;
 
 namespace UE::MVVM
 {
@@ -49,7 +50,7 @@ public:
 	}
 
 private:
-	UE_API const UMVVMBlueprintView* GetEntryWidgetBlueprintView(const UUserWidget* EntryUserWidget) const;
+	UE_API const UMVVMBlueprintView* GetEntryWidgetBlueprintView(const UWidgetBlueprint* EntryWidgetBlueprint) const;
 
 	static UE_API void RefreshDesignerPreviewEntries(UPanelWidget* PanelWidget, TSubclassOf<UUserWidget> EntryWidgetClass, UPanelSlot* SlotTemplate, int32 NumDesignerPreviewEntries, bool bFullRebuild);
 
