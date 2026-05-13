@@ -345,79 +345,58 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin();
 
-	// AccumulatedOffset: compute the animation-space delta from the section's
-	// initial root transform and re-base it onto the accumulated position.
-	// Runs first while RelativeTransform is still in raw animation space.
+	auto ApplyPerSectionOffsets = [&](FTransform& InOut)
+	{
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
+		{
+			InOut = InOut * BoneMatchTransform;
+		}
+
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
+		{
+			// Pivot around the bone-matched root position when active,
+			// otherwise around the configured RootOffsetOrigin.
+			FVector Pivot = EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset)
+				? InOut.GetTranslation()
+				: RootOffsetOrigin;
+			InOut *= FTransform(-Pivot);
+			InOut = InOut * RootTransform;
+			InOut *= FTransform(Pivot);
+		}
+	};
+
 	if (EnumHasAnyFlags(Conversions, ESpaceConversions::AccumulatedOffset))
 	{
 		FTransform Delta = InitialAnimRootTransform.Inverse() * RelativeTransform;
-
-		// Apply the user-keyed offset to the animation-space delta before
-		// rebasing onto the accumulated position so that keyed offsets are
-		// additive on top of the accumulated root motion.
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
-		{
-			FVector Pivot = RootOffsetOrigin;
-			Delta *= FTransform(-Pivot);
-			Delta = Delta * RootTransform;
-			Delta *= FTransform(Pivot);
-		}
-
-		// AccumulatedTransform is world-space, so the parallel anim-space chain is needed here.
-		if (CaptureAnimSpaceRoot)
-		{
-			*CaptureAnimSpaceRoot = Delta * AnimSpaceAccumulatedTransform;
-		}
-
-		RelativeTransform = Delta * AccumulatedTransform;
+		ApplyPerSectionOffsets(Delta);
+		RelativeTransform = Delta * AnimSpaceAccumulatedTransform;
 	}
 	else
 	{
-		if (RootMotionData)
-		{
-			if (EnumHasAnyFlags(Conversions, ESpaceConversions::ComponentToActorRotation))
-			{
-				TOptional<FQuat> InverseMeshToActorRotation = RootMotionData->GetInverseMeshToActorRotation();
-				if (InverseMeshToActorRotation.IsSet())
-				{
-					RelativeTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * RelativeTransform.GetTranslation());
-				}
-			}
-		}
+		ApplyPerSectionOffsets(RelativeTransform);
+	}
 
-		// Apply bone match offset in animation space before world conversion.
-		// Shifts the root motion so the matched bone aligns with the underlying pose.
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset))
-		{
-			RelativeTransform = RelativeTransform * BoneMatchTransform;
-		}
+	if (CaptureAnimSpaceRoot)
+	{
+		*CaptureAnimSpaceRoot = RelativeTransform;
+	}
 
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
+	if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::ComponentToActorRotation))
+	{
+		TOptional<FQuat> InverseMeshToActorRotation = RootMotionData->GetInverseMeshToActorRotation();
+		if (InverseMeshToActorRotation.IsSet())
 		{
-			// Pivot the offset around the bone-matched root position when active,
-			// otherwise around the configured RootOffsetOrigin.
-			FVector Pivot = EnumHasAnyFlags(Conversions, ESpaceConversions::BoneMatchOffset)
-				? RelativeTransform.GetTranslation()
-				: RootOffsetOrigin;
-			RelativeTransform *= FTransform(-Pivot);
-			RelativeTransform = RelativeTransform * RootTransform;
-			RelativeTransform *= FTransform(Pivot);
+			RelativeTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * RelativeTransform.GetTranslation());
 		}
+	}
 
-		// Capture the anim-space root before world conversion.
-		if (CaptureAnimSpaceRoot)
-		{
-			*CaptureAnimSpaceRoot = RelativeTransform;
-		}
-
-		if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::AnimationToWorld))
-		{
-			RelativeTransform *= RootMotionData->ActorTransform;
-		}
-		else if (EnumHasAnyFlags(Conversions, ESpaceConversions::TransformOriginToWorld))
-		{
-			RelativeTransform *= TransformOrigin;
-		}
+	if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::AnimationToWorld))
+	{
+		RelativeTransform *= RootMotionData->ActorTransform;
+	}
+	else if (EnumHasAnyFlags(Conversions, ESpaceConversions::TransformOriginToWorld))
+	{
+		RelativeTransform *= TransformOrigin;
 	}
 
 	if (EnumHasAnyFlags(Conversions, ESpaceConversions::WorldSpaceComponentTransformCompensation) && RootMotionData)

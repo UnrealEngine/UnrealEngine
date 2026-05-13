@@ -197,9 +197,7 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 	FTransform TransformOrigin;
 	/** Origin around which to apply RootTransform when space conversion is RootTransformOffset. */
 	FVector RootOffsetOrigin;
-	/** Pre-transform for AccumulatedOffset mode - shifts animation origin to accumulated position */
-	FTransform AccumulatedTransform;
-	/** Anim-space counterpart to AccumulatedTransform, used to populate CaptureAnimSpaceRoot in AccumulatedOffset mode. */
+	/** Mesh-space accumulated offset for AccumulatedOffset mode; the rebase target after Delta and per-section offsets are applied. */
 	FTransform AnimSpaceAccumulatedTransform;
 	/** Initial root transform of this section evaluated in isolation at its start time.
 	 *  Used with AccumulatedOffset to compute the delta: Delta = Inv(InitialAnimRootTransform) * N_t */
