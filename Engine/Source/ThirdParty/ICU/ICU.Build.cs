@@ -23,21 +23,21 @@ public class ICU : ModuleRules
 		{
 			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
-				return ICU64VersionString;
+				return ICU78VersionString;
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac ||
 				Target.Platform == UnrealTargetPlatform.TVOS ||
 				Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))
 			{
-				return ICU64VersionString;
+				return ICU78VersionString;
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
 			{
-				return ICU64VersionString;
+				return ICU78VersionString;
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{
-				return ICU64VersionString;
+				return ICU78VersionString;
 			}
 
 			return ICU53VersionString;
@@ -153,7 +153,16 @@ public class ICU : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, UseDebugLibs ? "libicud.a" : "libicu.a"));
+			if (ICUVersion == ICU78VersionString)
+			{
+				// ICU 78 layout: lib/Mac/{Debug|Release}/libicu.a
+				PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, UseDebugLibs ? "Debug" : "Release", "libicu.a"));
+			}
+			else
+			{
+				// ICU 64 legacy layout: lib/Mac/libicu{d}.a (debug suffix in filename, no config subdir)
+				PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, UseDebugLibs ? "libicud.a" : "libicu.a"));
+			}
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))
 		{
@@ -161,8 +170,14 @@ public class ICU : ModuleRules
 			{
 				PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, UseDebugLibs ? "Debug" : "Release", "libicu.a"));
 			}
+			else if (ICUVersion == ICU78VersionString)
+			{
+				// ICU 78 simulator layout: lib/<Plat>/Simulator/{Debug|Release}/libicu.a
+				PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, "Simulator", UseDebugLibs ? "Debug" : "Release", "libicu.a"));
+			}
 			else
 			{
+				// ICU 64 simulator legacy layout: lib/<Plat>/Simulator/libicu.a (no config subdir)
 				PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, "Simulator", "libicu.a"));
 			}
 		}
