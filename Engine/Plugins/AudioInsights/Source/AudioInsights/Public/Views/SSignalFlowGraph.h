@@ -126,6 +126,7 @@ namespace UE::Audio::Insights
 									const SSignalFlowGraphNode& ReceiverNode,
 									const FBox2D& LocalBoundsBox,
 									const FVector2D& ViewportPosInGraph,
+									const FVector2D& CursorPosInViewport,
 									const float SendLevel,
 									const int32 SendLabelIndex,
 									const bool bIsSourceBusConnection,
@@ -135,10 +136,12 @@ namespace UE::Audio::Insights
 							FSlateWindowElementList& OutDrawElements,
 							int32 LayerId,
 							const TSharedPtr<FSignalFlowDashboardEntry>& Entry,
+							const ESignalFlowEntryType ReceiverEntryType,
 							const FVector2D& ConnectionStartPos,
 							const FVector2D& ConnectionEndPos,
 							const float SendLevel,
-							const bool bIsSourceBusConnection) const;
+							const bool bIsSourceBusConnection,
+							const bool bIsSendLabelHovered = false) const;
 
 		void CollectAmplitudeConnectionPoints(const float Amplitude,
 												const FVector2D& ConnectionStartPos,
@@ -148,7 +151,8 @@ namespace UE::Audio::Insights
 												const float Prop,
 												TArray<FVector2D>& OutTopPoints,
 												TArray<FVector2D>& OutBottomPoints,
-												FVector2D& OutLastPoint) const;
+												FVector2D& OutLastPoint,
+												const float HeightMultiplier = 1.0f) const;
 
 		struct FGraphLimits
 		{
@@ -272,6 +276,8 @@ namespace UE::Audio::Insights
 		// Reusable scratch buffers for AnimateWire to avoid per-wire heap allocation each paint.
 		mutable TArray<FVector2D> AnimateWireTopPoints;
 		mutable TArray<FVector2D> AnimateWireBottomPoints;
+
+		bool IsCursorNearSendLabel(const FVector2D& CursorPosInViewport, const FVector2D& SendLabelPos) const;
 
 		bool bNeedsRefresh = false;
 		bool bAnimateZoom = false;

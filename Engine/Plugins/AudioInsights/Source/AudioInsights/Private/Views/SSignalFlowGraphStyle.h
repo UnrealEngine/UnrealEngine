@@ -22,7 +22,7 @@ namespace UE::Audio::Insights
 		const FSlateRoundedBoxBrush& GetNodeRoundedBoxBrush();
 		float GetNodeMaxHeight(const int32 NumParamsVisible, const bool bShowNodeDetails, const float ZoomScaleFactor);
 		FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType);
-		FLinearColor GetConnectionColor(const float AmplitudeValue, const float WireSplineAmplitudePowerFactor, const bool bIsSourceBusConnection);
+		FLinearColor GetConnectionColor(const ESignalFlowEntryType ReceiverEntryType, const float AmplitudeValue, const float WireSplineAmplitudePowerFactor, const bool bIsSourceBusConnection, const bool bIsSendLabelHovered = false);
 		FVector2d GetSplineStartDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor);
 		FVector2d GetSplineEndDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor);
 		TOptional<float> GetNodeDetailParamValue(const TSharedPtr<FSignalFlowDashboardEntry>& Entry, const ESignalFlowNodeDetailParam ParamType);
@@ -49,6 +49,9 @@ namespace UE::Audio::Insights
 
 		constexpr float NodeFilteredOutByTextDimming = 0.3f;
 		constexpr float NonHighlightedPathAlphaFactor = 0.15f;
+		constexpr float HoveredWireThicknessMultiplier = 2.0f;
+		constexpr float HoveredWireHeightMultiplier = 1.25f;
+		constexpr float SendLabelHoverRadius = 12.0f;
 
 		constexpr float NodeBorderPadding = 12.0f;
 		constexpr float NodeDetailVerticalPadding = 8.0f;
