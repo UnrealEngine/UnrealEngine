@@ -1782,19 +1782,12 @@ void UTexturePatchEntry::PreEditChange(FEditPropertyChain& PropertyAboutToChange
 {
 	Super::PreEditChange(PropertyAboutToChange);
 
-	if (!PropertyAboutToChange.GetTail())
-	{
-		return;
-	}
-
-	FProperty* Property = PropertyAboutToChange.GetTail()->GetValue();
-	if (!Property)
-	{
-		return;
-	}
+	// A null property means we don't know which member is changing (undo, duplicate, bulk set, etc.).
+	// Treat that as "anything might be touched" and run every branch defensively.
+	FProperty* Property = PropertyAboutToChange.GetTail() ? PropertyAboutToChange.GetTail()->GetValue() : nullptr;
 
 	// Disconnect our curve listener if we're about to change the curve
-	if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, FalloffCurve))
+	if (!Property || Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, FalloffCurve))
 	{
 		if (FalloffCurve && FalloffCurveListenerHandle.IsValid())
 		{
@@ -1802,7 +1795,7 @@ void UTexturePatchEntry::PreEditChange(FEditPropertyChain& PropertyAboutToChange
 			FalloffCurveListenerHandle.Reset();
 		}
 	}
-	else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, ValueCurve))
+	if (!Property || Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, ValueCurve))
 	{
 		if (ValueCurve && ValueCurveListenerHandle.IsValid())
 		{
@@ -1816,18 +1809,12 @@ void UTexturePatchEntry::PostEditChangeChainProperty(FPropertyChangedChainEvent&
 {
 	ON_SCOPE_EXIT{ Super::PostEditChangeProperty(PropertyChangedEvent); };
 
-	if (!PropertyChangedEvent.PropertyChain.GetTail())
-	{
-		return;
-	}
+	// A null property means we don't know which member changed (undo, duplicate, bulk set, etc.).
+	// Treat that as "anything might be touched" and run every branch.
+	FProperty* Property = PropertyChangedEvent.PropertyChain.GetTail() ? PropertyChangedEvent.PropertyChain.GetTail()->GetValue() : nullptr;
 
-	FProperty* Property = PropertyChangedEvent.PropertyChain.GetTail()->GetValue();
-	if (!Property)
-	{
-		return;
-	}
-
-	if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, TextureAsset)
+	if (!Property
+		|| Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, TextureAsset)
 		|| Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, TextureChannelIndex)
 		|| Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, AlphaMode)
 		|| Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, AlphaTextureAsset)
@@ -1839,13 +1826,19 @@ void UTexturePatchEntry::PostEditChangeChainProperty(FPropertyChangedChainEvent&
 		}
 	}
 	// Connect a curve listener if we are adding a curve
-	else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, FalloffCurve))
+	if (!Property || Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, FalloffCurve))
 	{
-		FalloffCurveListenerHandle = FalloffCurve->OnUpdateCurve.AddUObject(this, &UTexturePatchEntry::OnCurveChanged);
+		if (FalloffCurve)
+		{
+			FalloffCurveListenerHandle = FalloffCurve->OnUpdateCurve.AddUObject(this, &UTexturePatchEntry::OnCurveChanged);
+		}
 	}
-	else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, ValueCurve))
+	if (!Property || Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTexturePatchEntry, ValueCurve))
 	{
-		ValueCurveListenerHandle = ValueCurve->OnUpdateCurve.AddUObject(this, &UTexturePatchEntry::OnCurveChanged);
+		if (ValueCurve)
+		{
+			ValueCurveListenerHandle = ValueCurve->OnUpdateCurve.AddUObject(this, &UTexturePatchEntry::OnCurveChanged);
+		}
 	}
 
 	UTexturePatchModifier* OwningModifier = Cast<UTexturePatchModifier>(GetOuter());
