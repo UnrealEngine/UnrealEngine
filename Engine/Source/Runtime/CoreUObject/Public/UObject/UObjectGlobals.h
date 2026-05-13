@@ -3381,6 +3381,12 @@ struct FCoreUObjectDelegates
 	static COREUOBJECT_API FOnEndLoadPackage OnEndLoadPackage;
 #endif // WITH_EDITOR
 
+	/** Callback when a package finishes loading via the async loader. Available in all builds (including shipping).
+	 *  This fires for each package that completes loading, providing the loaded UPackage.
+	 *  Note: This is called from the game thread after the package is fully loaded and post-loaded. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPackageLoadCompleted, UPackage*);
+	static COREUOBJECT_API FOnPackageLoadCompleted OnPackageLoadCompleted;
+
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnHotfixableAssetLoaded, UObject*);
 	/** Fired after an asset of a registered hotfixable class finishes loading. */
 	static COREUOBJECT_API FOnHotfixableAssetLoaded OnHotfixableAssetLoaded;
