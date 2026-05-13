@@ -7606,7 +7606,7 @@ int32 UMaterialExpressionMaterialAttributeLayers::Compile(FMaterialCompiler* Com
 		else
 		{
 			// Error on unknown mismatch
-			Result = Compiler->Errorf(TEXT("Unknown error occured on validated layers."));
+			Result = Compiler->Errorf(TEXT("Unknown error occurred on validated layers."));
 		}
 	}
 	else
@@ -8402,7 +8402,7 @@ const TCHAR* GetChannelMaskParameterName(TEnumAsByte<EChannelMaskParameterColor:
 	case EChannelMaskParameterColor::Alpha:
 		Output = TEXT("Alpha"); break;
 	default:
-		checkf(false, TEXT("Invalid MaskChannel %d"), EnumToUnderlyingType(InMaskChannel)); break;
+		checkf(false, TEXT("Invalid MaskChannel %d"), InMaskChannel); break;
 	}
 
 	return Output;
@@ -12321,25 +12321,25 @@ void UMaterialExpressionWorldPosition::GetCaption(TArray<FString>& OutCaptions) 
 	{
 	case WPT_Default:
 		{
-			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "WorldPositonText", "Absolute World Position").ToString());
+			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "WorldPositionText", "Absolute World Position").ToString());
 			break;
 		}
 
 	case WPT_ExcludeAllShaderOffsets:
 		{
-			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "WorldPositonExcludingOffsetsText", "Absolute World Position (Excluding Material Offsets)").ToString());
+			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "WorldPositionExcludingOffsetsText", "Absolute World Position (Excluding Material Offsets)").ToString());
 			break;
 		}
 
 	case WPT_CameraRelative:
 		{
-			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "CamRelativeWorldPositonText", "Camera Relative World Position").ToString());
+			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "CamRelativeWorldPositionText", "Camera Relative World Position").ToString());
 			break;
 		}
 
 	case WPT_CameraRelativeNoOffsets:
 		{
-			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "CamRelativeWorldPositonExcludingOffsetsText", "Camera Relative World Position (Excluding Material Offsets)").ToString());
+			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "CamRelativeWorldPositionExcludingOffsetsText", "Camera Relative World Position (Excluding Material Offsets)").ToString());
 			break;
 		}
 
@@ -15712,6 +15712,7 @@ void FMaterialLayersFunctions::Validate(const FMaterialLayersFunctionsRuntimeDat
 
 UMaterialExpressionMaterialFunctionCall::UMaterialExpressionMaterialFunctionCall(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, bShowUnusedPins(true)
 {
 #if WITH_EDITORONLY_DATA
 	bShowOutputNameOnPin = true;

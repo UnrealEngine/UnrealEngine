@@ -93,6 +93,9 @@ class UMaterialExpressionMaterialFunctionCall : public UMaterialExpression
 	UPROPERTY()
 	TArray<struct FFunctionExpressionOutput> FunctionOutputs;
 
+	UPROPERTY()
+	bool bShowUnusedPins;
+
 	/** Used by material parameters to split references to separate instances. */
 	UPROPERTY(Transient)
 	struct FMaterialParameterInfo FunctionParameterInfo;

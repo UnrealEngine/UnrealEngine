@@ -1143,10 +1143,9 @@ EVisibility SGraphNode::AdvancedViewArrowVisibility() const
 
 void SGraphNode::OnAdvancedViewChanged( const ECheckBoxState NewCheckedState )
 {
-	if(GraphNode && (ENodeAdvancedPins::NoPins != GraphNode->AdvancedPinDisplay))
+	if(GraphNode)
 	{
-		const bool bAdvancedPinsHidden = (NewCheckedState != ECheckBoxState::Checked);
-		GraphNode->AdvancedPinDisplay = bAdvancedPinsHidden ? ENodeAdvancedPins::Hidden : ENodeAdvancedPins::Shown;
+		GraphNode->OnAdvancedViewToggled(NewCheckedState == ECheckBoxState::Checked);
 	}
 }
 

@@ -875,6 +875,14 @@ int32 UEdGraphNode::GetPinIndex(UEdGraphPin* Pin) const
 	return Pins.Find(Pin);
 }
 
+void UEdGraphNode::OnAdvancedViewToggled(bool bInAdvancedViewVisible)
+{
+	if (AdvancedPinDisplay != ENodeAdvancedPins::NoPins)
+	{
+		AdvancedPinDisplay = bInAdvancedViewVisible ? ENodeAdvancedPins::Shown : ENodeAdvancedPins::Hidden;
+	}
+}
+
 bool UEdGraphNode::ShouldDrawNodeAsControlPointOnly(int32& OutInputPinIndex, int32& OutOutputPinIndex) const
 {
 	OutInputPinIndex = -1;

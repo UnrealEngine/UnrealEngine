@@ -9,6 +9,7 @@
 #include "MaterialGraph/MaterialGraphNode_Custom.h"
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
 #include "MaterialGraph/MaterialGraphNode_PinBase.h"
+#include "MaterialGraph/MaterialGraphNode_FunctionCall.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode_Root.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
@@ -309,6 +310,10 @@ UMaterialGraphNode* UMaterialGraph::AddExpression(UMaterialExpression* Expressio
 				CustomNode->ShowCode = 1;
 
 			Node = InitExpressionNewNode<UMaterialGraphNode_Custom>(this, Expression, bUserInvoked);
+		}
+		else if (Expression->IsA(UMaterialExpressionMaterialFunctionCall::StaticClass()))
+		{
+			Node = InitExpressionNewNode<UMaterialGraphNode_FunctionCall>(this, Expression, bUserInvoked);
 		}
 		else 
 		{
