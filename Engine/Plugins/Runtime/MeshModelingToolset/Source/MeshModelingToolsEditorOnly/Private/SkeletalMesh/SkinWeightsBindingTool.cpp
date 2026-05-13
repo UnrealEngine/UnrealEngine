@@ -287,7 +287,7 @@ void USkinWeightsBindingTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 bool USkinWeightsBindingTool::CanAccept() const
 {
-	return Super::CanAccept() && Preview->HaveValidResult();
+	return Super::CanAccept() && Preview->HaveValidResult() && Properties->ConfirmCurrentSettings;
 }
 
 TUniquePtr<UE::Geometry::FDynamicMeshOperator> USkinWeightsBindingTool::MakeNewOperator()
