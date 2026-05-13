@@ -25,6 +25,7 @@
 #include "Dataflow/SamplerNodes/DataflowGradientSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowTransformSamplerNode.h"
 #include "Dataflow/Customization/DataflowToolNodeSnapshotCustomization.h"
+#include "Dataflow/Transfer/DataflowMeshAttributesTransferNodes.h"
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -89,6 +90,7 @@ void IDataflowNodesPlugin::StartupModule()
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionEditSkeletonBonesNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionSetSkinningSkeletalMesh);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSkeletonAssetTerminalNode);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransferMeshAttributesDataflowNode);
 
 	UE::Dataflow::RegisterNodeFilter(FDataflowTerminalNode::StaticType());
 
