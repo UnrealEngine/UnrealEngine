@@ -32,6 +32,8 @@
 
 #define LOCTEXT_NAMESPACE "SFolderHierarchyPanel"
 
+DEFINE_LOG_CATEGORY_STATIC(LogFolderHierarchyPanel, Log, All);
+
 void SFolderHierarchyPanel::Construct(const FArguments& InArgs)
 {
 	// Subscribe to be notified when the Production Settings active productions has changed
@@ -713,9 +715,23 @@ bool SFolderHierarchyPanel::IsValidFolderName(const FText& InText, FText& OutErr
 		return false;
 	}
 
-	// Check for duplicate folder names
+	// Try to heuristically determine if this will result in a valid path.
+	// If the path contains any tokens, then we don't actually know what its final length will be, but we try our best to warn the user against egregious mistakes.
 	const FString ParentPath = FPaths::GetPath(TreeItem->Path.GetInternalPathString());
-	TSharedPtr<FTemplateFolderTreeItem> FoundItem = FindItemAtPath(ParentPath / InText.ToString());
+	const FString ProposedPath = ParentPath / InText.ToString();
+
+	FString ProposedPathForValidation = ProposedPath;
+	ProposedPathForValidation.ReplaceInline(TEXT("{"), TEXT(""));
+	ProposedPathForValidation.ReplaceInline(TEXT("}"), TEXT(""));
+	ProposedPathForValidation.ReplaceInline(TEXT(":"), TEXT(""));
+
+	if (!AssetViewUtils::IsValidPackageForCooking(ProposedPathForValidation, OutErrorMessage))
+	{
+		return false;
+	}
+
+	// Check for duplicate folder names
+	TSharedPtr<FTemplateFolderTreeItem> FoundItem = FindItemAtPath(ProposedPath);
 
 	if (FoundItem && FoundItem != TreeItem)
 	{
@@ -728,6 +744,14 @@ bool SFolderHierarchyPanel::IsValidFolderName(const FText& InText, FText& OutErr
 
 void SFolderHierarchyPanel::SetTemplateFolderName(const FText& InText, ETextCommit::Type InCommitType, TSharedPtr<FTemplateFolderTreeItem> TreeItem)
 {
+	// Guards against re-entrant SetTemplateFolderName when FMessageDialog::Open's nested message pump dispatches a second OnTextCommitted.
+	if (bIsSettingTemplateFolderName)
+	{
+		return;
+	}
+
+	TGuardValue<bool> ReentryGuard(bIsSettingTemplateFolderName, true);
+
 	// Early-out if the folder is read-only, or if the name has not actually changed
 	if (TreeItem->bIsReadOnly)
 	{
@@ -817,8 +841,10 @@ void SFolderHierarchyPanel::DeleteTemplateFolder(TSharedPtr<FTemplateFolderTreeI
 
 		if (Response == EAppReturnType::Yes)
 		{
-			UDirectoryPlaceholderLibrary::DeletePlaceholdersInPath(TreeItem->Path.GetInternalPathString());
-			AssetViewUtils::DeleteFolders({ TreeItem->Path.GetInternalPathString() });
+			// Resolve tokens before deleting
+			const FString ResolvedPath = ResolveTemplatePath(TreeItem->Path.GetInternalPathString());
+			UDirectoryPlaceholderLibrary::DeletePlaceholdersInPath(ResolvedPath);
+			AssetViewUtils::DeleteFolders({ ResolvedPath });
 		}
 		else if (Response == EAppReturnType::Cancel)
 		{
@@ -887,35 +913,40 @@ void SFolderHierarchyPanel::CreateFolderFromTemplateRecursive(TSharedPtr<FTempla
 {
 	if (TreeItem->Status == ETemplateFolderStatus::MissingCreate)
 	{
-		const FString PathToCreate = TreeItem->Path.GetInternalPathString();
-
-		// Evaluate any tokens found in the template path
-		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-
-		FNamingTokenFilterArgs FilterArgs;
-		FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
-
-		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(PathToCreate, FilterArgs);
-		const FString ResolvedPath = Result.EvaluatedText.ToString();
-
 		// Sanitize the name, in case any tokens were not able to be resolved
+		const FString ResolvedPath = ResolveTemplatePath(TreeItem->Path.GetInternalPathString());
 		const FString SanitizedPath = ObjectTools::SanitizeInvalidChars(ResolvedPath, INVALID_LONGPACKAGE_CHARACTERS);
-	
-		const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(SanitizedPath);
-		const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(RelativeFilePath);
 
-		// Create the directory on disk, then add its path to the asset registry so it appears in Content Browser
-		if (!IFileManager::Get().DirectoryExists(*AbsoluteFilePath))
+		// Validate the path before attempting to create on disk.
+		FText InvalidPackageError;
+		if (!AssetViewUtils::IsValidPackageForCooking(SanitizedPath, InvalidPackageError))
 		{
-			constexpr bool bCreateParentFoldersIfMissing = false;
-			if (IFileManager::Get().MakeDirectory(*AbsoluteFilePath, bCreateParentFoldersIfMissing))
+			UE_LOGF(LogFolderHierarchyPanel, Warning, "Cannot create template folder '%ls': %ls", *SanitizedPath, *InvalidPackageError.ToString());
+		}
+		else
+		{
+			const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(SanitizedPath);
+			const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(RelativeFilePath);
+
+			if (IFileManager::Get().DirectoryExists(*AbsoluteFilePath))
 			{
-				FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
-				AssetRegistryModule.Get().AddPath(SanitizedPath);
+				TreeItem->Status = ETemplateFolderStatus::Exists;
+			}
+			else
+			{
+				constexpr bool bCreateParentFoldersIfMissing = false;
+				if (IFileManager::Get().MakeDirectory(*AbsoluteFilePath, bCreateParentFoldersIfMissing))
+				{
+					FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+					AssetRegistryModule.Get().AddPath(SanitizedPath);
+					TreeItem->Status = ETemplateFolderStatus::Exists;
+				}
+				else
+				{
+					UE_LOGF(LogFolderHierarchyPanel, Warning, "Failed to create template folder '%ls'", *AbsoluteFilePath);
+				}
 			}
 		}
-
-		TreeItem->Status = ETemplateFolderStatus::Exists;
 	}
 
 	// If we are not going to create this folder, we do not need to check any of its children
@@ -1039,9 +1070,12 @@ bool SFolderHierarchyPanel::IsFolderEmpty(TSharedPtr<FTemplateFolderTreeItem> Tr
 {
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
+	// Resolve tokens in the template path
+	const FString ResolvedPath = ResolveTemplatePath(TreeItem->Path.GetInternalPathString());
+
 	FARFilter Filter;
 	Filter.bRecursivePaths = true;
-	Filter.PackagePaths.Add(TreeItem->Path.GetInternalPathName());
+	Filter.PackagePaths.Add(FName(*ResolvedPath));
 
 	// Find all of the assets (recursively) in the input folder
 	TArray<FAssetData> AssetDataList;
@@ -1060,19 +1094,22 @@ bool SFolderHierarchyPanel::IsFolderEmpty(TSharedPtr<FTemplateFolderTreeItem> Tr
 	return bIsEmpty;
 }
 
-bool SFolderHierarchyPanel::DoesPathExist(const FString& Path) const 
+bool SFolderHierarchyPanel::DoesPathExist(const FString& Path) const
 {
 	// Evaluate any tokens found in the template path before checking if the folder already exists
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	return AssetRegistryModule.Get().PathExists(ResolveTemplatePath(Path));
+}
+
+FString SFolderHierarchyPanel::ResolveTemplatePath(const FString& TemplatePath) const
+{
 	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 
 	FNamingTokenFilterArgs FilterArgs;
 	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
 
-	const FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(Path, FilterArgs);
-	const FString ResolvedPath = Result.EvaluatedText.ToString();
-
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	return AssetRegistryModule.Get().PathExists(ResolvedPath);
+	const FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(TemplatePath, FilterArgs);
+	return Result.EvaluatedText.ToString();
 }
 
 const FSlateBrush* SFolderHierarchyPanel::GetFolderIconBadge(TSharedPtr<FTemplateFolderTreeItem> TreeItem) const
