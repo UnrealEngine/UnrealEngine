@@ -156,11 +156,9 @@ TSharedPtr<FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetGPUInfoMutable
 	return DataCollectionOnGPU;
 }
 
-FPCGProxyForGPUDataCollection::FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InHeaderBuffer, uint32 InHeaderBufferSizeBytes, TRefCountPtr<FRDGPooledBuffer> InDataBuffer, uint64 InDataBufferSizeBytes, TSharedPtr<const FPCGDataCollectionDesc> InDescription, const TArray<FString>& InStringTable)
-	: HeaderBuffer(InHeaderBuffer)
-	, HeaderBufferSizeBytes(InHeaderBufferSizeBytes)
-	, DataBuffer(InDataBuffer)
-	, DataBufferSizeBytes(InDataBufferSizeBytes)
+FPCGProxyForGPUDataCollection::FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, const TSharedPtr<const FPCGDataCollectionDesc> InDescription, const TArray<FString>& InStringTable)
+	: Buffer(InBuffer)
+	, BufferSizeBytes(InBufferSizeBytes)
 	, Description(InDescription)
 	, StringTable(InStringTable)
 {
@@ -176,7 +174,7 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 		return true;
 	}
 
-	if (!HeaderReadbackRequest && !DataReadbackRequest && !bReadbackDataArrived)
+	if (!ReadbackRequest && !bReadbackDataArrived)
 	{
 #if WITH_EDITOR
 		if (CVarWarnOnGPUReadbacks.GetValueOnAnyThread())
@@ -185,15 +183,15 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 		}
 #endif
 
-		HeaderReadbackRequest = MakeShared<FRHIGPUBufferReadback>(TEXT("FPCGProxyForGPUDataCollection_HeaderReadback"));
-		DataReadbackRequest = MakeShared<FRHIGPUBufferReadback>(TEXT("FPCGProxyForGPUDataCollection_DataReadback"));
+		ReadbackRequest = MakeShared<FRHIGPUBufferReadback>(TEXT("FPCGProxyForGPUDataCollectionReadback"));
 
-		ENQUEUE_RENDER_COMMAND(ReadbackDataCollection)([WeakThis=AsWeak(), HeaderReadbackRequest=HeaderReadbackRequest, DataReadbackRequest=DataReadbackRequest, HeaderBuffer=HeaderBuffer, HeaderBufferSizeBytes=HeaderBufferSizeBytes, DataBuffer=DataBuffer, DataBufferSizeBytes=DataBufferSizeBytes](FRHICommandListImmediate& RHICmdList)
+		ENQUEUE_RENDER_COMMAND(ReadbackDataCollection)([WeakThis=AsWeak(), ReadbackRequest=ReadbackRequest, Buffer=Buffer, BufferSizeBytes=BufferSizeBytes](FRHICommandListImmediate& RHICmdList)
 		{
 			LLM_SCOPE_BYTAG(PCG);
 
-			HeaderReadbackRequest->EnqueueCopy(RHICmdList, HeaderBuffer->GetRHI());
-			DataReadbackRequest->EnqueueCopy(RHICmdList, DataBuffer->GetRHI());
+			FRDGPooledBuffer* RDGBuffer = Buffer.GetReference();
+
+			ReadbackRequest->EnqueueCopy(RHICmdList, Buffer->GetRHI());
 
 			auto ExecuteAsync = [](auto&& RunnerFunc) -> void
 			{
@@ -206,6 +204,11 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 				}
 				else
 				{
+					// In specific cases (Server, -onethread, etc) the RenderingThread is actually the same as the GameThread.
+					// When this happens we want to avoid calling AsyncTask which could put us in a infinite task execution loop. 
+					// The reason is that if we are running this callback through the task graph we might stay in an executing loop until it has no tasks to execute,
+					// since we are pushing a new task as long as our data isn't ready and we are not advancing the GameThread as we are already on the GameThread this causes a infinite task execution.
+					// Instead delay to GameThread with ExecuteOnGameThread
 					ExecuteOnGameThread(UE_SOURCE_LOCATION, [RunnerFunc]()
 					{
 						RunnerFunc(RunnerFunc);
@@ -213,30 +216,23 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 				}
 			};
 
-			auto RunnerFunc = [WeakThis, HeaderReadbackRequest, DataReadbackRequest, HeaderBufferSizeBytes, DataBufferSizeBytes, ExecuteAsync](auto&& RunnerFunc) -> void
+			auto RunnerFunc = [WeakThis, ReadbackRequest, BufferSizeBytes, ExecuteAsync](auto&& RunnerFunc) -> void
 			{
 				LLM_SCOPE_BYTAG(PCG);
 
 				if (TSharedPtr<FPCGProxyForGPUDataCollection> This = WeakThis.Pin())
 				{
-					if (HeaderReadbackRequest->IsReady() && DataReadbackRequest->IsReady())
+					if (ReadbackRequest->IsReady())
 					{
-						if (void* RawHeaderData = HeaderReadbackRequest->Lock(HeaderBufferSizeBytes))
+						if (void* RawData = ReadbackRequest->Lock(BufferSizeBytes))
 						{
-							This->RawHeaderReadbackData.SetNumUninitialized(HeaderBufferSizeBytes);
-							FMemory::Memcpy(This->RawHeaderReadbackData.GetData(), RawHeaderData, HeaderBufferSizeBytes);
-						}
-						HeaderReadbackRequest->Unlock();
+							uint32* DataAsUint = static_cast<uint32*>(RawData);
 
-						if (DataBufferSizeBytes > 0)
-						{
-							if (void* RawDataData = DataReadbackRequest->Lock(DataBufferSizeBytes))
-							{
-								This->RawDataReadbackData.SetNumUninitialized(DataBufferSizeBytes);
-								FMemory::Memcpy(This->RawDataReadbackData.GetData(), RawDataData, DataBufferSizeBytes);
-							}
-							DataReadbackRequest->Unlock();
+							This->RawReadbackData.SetNumUninitialized(BufferSizeBytes);
+							FMemory::Memcpy(This->RawReadbackData.GetData(), RawData, BufferSizeBytes);
 						}
+
+						ReadbackRequest->Unlock();
 
 						This->bReadbackDataArrived = true;
 					}
@@ -258,18 +254,16 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 		return false;
 	}
 
-	HeaderReadbackRequest.Reset();
-	DataReadbackRequest.Reset();
+	ReadbackRequest.Reset();
 
 	bReadbackDataProcessed = true;
 
-	if (!RawHeaderReadbackData.IsEmpty())
+	if (!RawReadbackData.IsEmpty())
 	{
 		FPCGDataCollection DataFromGPU;
-		const EPCGUnpackDataCollectionResult Result = PCGDataCollectionPackingHelpers::UnpackDataCollection(InContext, Description, RawHeaderReadbackData, RawDataReadbackData, /*OutputPinLabelAlias*/NAME_None, StringTable, DataFromGPU);
+		const EPCGUnpackDataCollectionResult Result = PCGDataCollectionPackingHelpers::UnpackDataCollection(InContext, Description, RawReadbackData, /*OutputPinLabelAlias*/NAME_None, StringTable, DataFromGPU);
 
-		RawHeaderReadbackData.Empty();
-		RawDataReadbackData.Empty();
+		RawReadbackData.Empty();
 
 		if (Result != EPCGUnpackDataCollectionResult::Success)
 		{

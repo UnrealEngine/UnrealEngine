@@ -87,8 +87,7 @@ public:
 	bool bRequiresZeroInitialization = false;
 
 protected:
-	uint64 HeaderSizeBytes = 0;
-	uint64 DataSizeBytes = 0;
+	uint64 SizeBytes = 0;
 
 	bool bIsBufferSizeValid = false;
 
@@ -105,8 +104,7 @@ public:
 		// Weak pointer useful for passing back buffer handles. Do not access this directly from the render thread.
 		TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProvider;
 		TSharedPtr<const FPCGDataCollectionDesc> PinDesc = nullptr;
-		uint64 HeaderSizeBytes = 0;
-		uint64 DataSizeBytes = 0;
+		uint64 SizeBytes = 0;
 		bool bIsBufferSizeValid = false;
 		EPCGExportMode ExportMode = EPCGExportMode::NoExport;
 		bool bZeroInitialize = false;
@@ -136,8 +134,7 @@ public:
 	uint64 OriginatingGenerationCount = 0;
 
 protected:
-	uint64 HeaderSizeBytes = 0;
-	uint64 DataSizeBytes = 0;
+	uint64 SizeBytes = 0;
 
 	bool bIsBufferSizeValid = false;
 
@@ -153,9 +150,6 @@ protected:
 	using FParameters = FPCGDataCollectionDataInterfaceParameters;
 
 	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = nullptr;
-
-	FRDGBufferRef HeaderBuffer = nullptr;
-	FRDGBufferSRVRef HeaderBufferSRV = nullptr;
 
 	FRDGBufferRef Buffer = nullptr;
 	FRDGBufferUAVRef BufferUAV = nullptr;

@@ -15,7 +15,6 @@
 #include "Helpers/PCGAsync.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
-#include "Algo/AnyOf.h"
 #include "Async/ParallelFor.h"
 
 namespace PCGDataCollectionPackingHelpers
@@ -525,31 +524,24 @@ namespace PCGDataCollectionPackingHelpers
 		{
 			return 0;
 		}
-
-		uint64 Size = ComputePackedDataSizeBytes(InDataCollectionDesc);
-
-		if (Algo::AnyOf(InDataCollectionDesc->GetDataDescriptions(), [](const FPCGDataDesc& DataDesc) { return PCGComputeHelpers::IsTypeAllowedInDataCollection(DataDesc.GetType()); }))
-		{
-			Size += ComputePackedHeaderSizeBytes(InDataCollectionDesc);
-		}
-
-		return Size;
-	}
-
-	uint64 ComputePackedDataSizeBytes(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc)
-	{
-		if (!InDataCollectionDesc)
-		{
-			return 0;
-		}
-
+	
+		bool bRequiresHeader = false;
 		uint64 TotalDataSizeBytes = 0;
 
-		for (const FPCGDataDesc& DataDesc : InDataCollectionDesc->GetDataDescriptions())
+		const TConstArrayView<FPCGDataDesc> DataDescs = InDataCollectionDesc->GetDataDescriptions();
+	
+		for (const FPCGDataDesc& DataDesc : DataDescs)
 		{
+			bRequiresHeader |= PCGComputeHelpers::IsTypeAllowedInDataCollection(DataDesc.GetType());
 			TotalDataSizeBytes += ComputePackedSizeBytes(DataDesc);
 		}
-
+	
+		// Assumption: If no data items then pack as empty data collection, so include header.
+		if (bRequiresHeader || DataDescs.IsEmpty())
+		{
+			TotalDataSizeBytes += ComputePackedHeaderSizeBytes(InDataCollectionDesc);
+		}
+	
 		return TotalDataSizeBytes;
 	}
 	
@@ -580,8 +572,8 @@ namespace PCGDataCollectionPackingHelpers
 	
 		uint32 WriteAddressUints = 0;
 	
-		// Data addresses are 0-based (relative to start of element data buffer).
-		uint32 DataStartAddressBytes = 0;
+		// Start at end of header
+		uint32 DataStartAddressBytes = HeaderSizeBytes;
 	
 		// Num data
 		OutPackedDataCollectionHeader[WriteAddressUints++] = DataDescs.Num();
@@ -634,7 +626,7 @@ namespace PCGDataCollectionPackingHelpers
 		check(WriteAddressUints * 4 == HeaderSizeBytes);
 	}
 	
-	void PackDataCollection(const FPCGDataCollection& InDataCollection, TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc, FName InPin, const UPCGDataBinding* InDataBinding, TArray<uint32>& OutPackedHeader, TArray<uint32>& OutPackedDataCollection)
+	void PackDataCollection(const FPCGDataCollection& InDataCollection, TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc, FName InPin, const UPCGDataBinding* InDataBinding, TArray<uint32>& OutPackedDataCollection)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGDataCollectionPacking::PackDataCollection);
 
@@ -656,12 +648,13 @@ namespace PCGDataCollectionPackingHelpers
 				return;
 			}
 		}
-
-		const uint64 ElementDataSizeBytes = ComputePackedDataSizeBytes(InDataCollectionDesc);
-
+	
+		const uint32 PackedDataCollectionSizeBytes = ComputePackedSizeBytes(InDataCollectionDesc);
+		check(PackedDataCollectionSizeBytes >= 0);
+	
 		// Uninitialized is fine, all data is initialized explicitly.
-		OutPackedDataCollection.SetNumUninitialized(ElementDataSizeBytes >> 2);
-
+		OutPackedDataCollection.SetNumUninitialized(PackedDataCollectionSizeBytes >> 2);
+	
 	#if !UE_BUILD_SHIPPING
 		if (PCGSystemSwitches::CVarFuzzGPUMemory.GetValueOnAnyThread())
 		{
@@ -672,10 +665,10 @@ namespace PCGDataCollectionPackingHelpers
 			}
 		}
 	#endif // !UE_BUILD_SHIPPING
-
-		// Header addresses are 0-based relative to element data buffer start.
-		WriteHeader(InDataCollectionDesc, OutPackedHeader);
-
+	
+		// Data addresses are written to the header and will be used during packing below.
+		WriteHeader(InDataCollectionDesc, OutPackedDataCollection);
+	
 		for (int32 DataIndex = 0; DataIndex < InputData.Num(); ++DataIndex)
 		{
 			const FPCGDataDesc& DataDesc = DataDescs[DataIndex];
@@ -715,7 +708,7 @@ namespace PCGDataCollectionPackingHelpers
 					const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(AttributeDesc.GetAttributeKey().GetIdentifier().MetadataDomain);
 					const FPCGMetadataAttributeBase* AttributeBase = (AttributeId >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS && MetadataDomain) ? MetadataDomain->GetConstAttribute(AttributeDesc.GetAttributeKey().GetIdentifier().Name) : nullptr;
 	
-					uint32 AddressUints = GetElementDataStartAddressUints(OutPackedHeader.GetData(), DataIndex, AttributeId);
+					uint32 AddressUints = GetElementDataStartAddressUints(OutPackedDataCollection.GetData(), DataIndex, AttributeId);
 	
 					if (AttributeId < PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)
 					{
@@ -873,7 +866,7 @@ namespace PCGDataCollectionPackingHelpers
 						continue;
 					}
 	
-					uint32 AddressUints = GetElementDataStartAddressUints(OutPackedHeader.GetData(), DataIndex, AttributeDesc.GetAttributeId());
+					uint32 AddressUints = GetElementDataStartAddressUints(OutPackedDataCollection.GetData(), DataIndex, AttributeDesc.GetAttributeId());
 	
 					// Pack attribute. Validate first element only for perf.
 					ensure(PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/0, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints));
@@ -887,13 +880,13 @@ namespace PCGDataCollectionPackingHelpers
 		}
 	}
 	
-	EPCGUnpackDataCollectionResult UnpackDataCollection(FPCGContext* InContext, TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc, TArrayView<const uint8> InHeaderData, TArrayView<const uint8> InData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection)
+	EPCGUnpackDataCollectionResult UnpackDataCollection(FPCGContext* InContext, TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc, const TArray<uint8>& InPackedData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGDataCollectionPacking::UnpackDataCollection);
-
-		if (InHeaderData.IsEmpty())
+	
+		if (InPackedData.IsEmpty())
 		{
-			ensureMsgf(false, TEXT("Tried to unpack a GPU data collection, but the header buffer was empty."));
+			ensureMsgf(false, TEXT("Tried to unpack a GPU data collection, but the readback buffer was empty."));
 			return EPCGUnpackDataCollectionResult::NoData;
 		}
 
@@ -903,14 +896,12 @@ namespace PCGDataCollectionPackingHelpers
 		}
 
 		const TConstArrayView<FPCGDataDesc> DataDescs = InDataCollectionDesc->GetDataDescriptions();
-
-		const uint32* HeaderAsUint = reinterpret_cast<const uint32*>(InHeaderData.GetData());
-
-		const float* DataAsFloat = reinterpret_cast<const float*>(InData.GetData());
-		const uint32* DataAsUint = reinterpret_cast<const uint32*>(InData.GetData());
-		const int32* DataAsInt = reinterpret_cast<const int32*>(InData.GetData());
-
-		const uint32 NumData = HeaderAsUint[0];
+	
+		const float* DataAsFloat = reinterpret_cast<const float*>(InPackedData.GetData());
+		const uint32* DataAsUint = reinterpret_cast<const uint32*>(InPackedData.GetData());
+		const int32* DataAsInt = reinterpret_cast<const int32*>(InPackedData.GetData());
+	
+		const uint32 NumData = DataAsUint[0];
 	
 		if (NumData != DataDescs.Num())
 		{
@@ -926,10 +917,10 @@ namespace PCGDataCollectionPackingHelpers
 			ensure(DataDesc.GetElementDimension() == EPCGElementDimension::One);
 	
 			const uint32 DataHeaderAddress = (PCGDataCollectionPackingConstants::DATA_COLLECTION_HEADER_SIZE_BYTES + PCGDataCollectionPackingConstants::DATA_HEADER_SIZE_BYTES * DataIndex) / sizeof(uint32);
-			const uint32 TypeId =        HeaderAsUint[DataHeaderAddress + 0];
-			const uint32 NumAttributes = HeaderAsUint[DataHeaderAddress + 1];
+			const uint32 TypeId =        DataAsUint[DataHeaderAddress + 0];
+			const uint32 NumAttributes = DataAsUint[DataHeaderAddress + 1];
 			
-			uint32 NumElements = HeaderAsUint[DataHeaderAddress + 2];
+			uint32 NumElements = DataAsUint[DataHeaderAddress + 2];
 			// Use tighter/more refined element count if we have one:
 			if (DataDesc.GetElementCount().X >= 0)
 			{
@@ -1008,7 +999,7 @@ namespace PCGDataCollectionPackingHelpers
 				{
 					const uint32 AttributeId = AttributeDesc.GetAttributeId();
 					const uint32 AttributeStrideUints = PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(AttributeDesc.GetAttributeKey().GetType()) >> 2;
-					const uint32 AddressUints = GetElementDataStartAddressUints(HeaderAsUint, DataIndex, AttributeId);
+					const uint32 AddressUints = GetElementDataStartAddressUints(DataAsUint, DataIndex, AttributeId);
 	
 					if (AttributeId < PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)
 					{
@@ -1242,7 +1233,7 @@ namespace PCGDataCollectionPackingHelpers
 	
 						if (FPCGMetadataAttributeBase* AttributeBase = MetadataAttributes[AttributeDesc.GetAttributeId()])
 						{
-							ensure(UnpackAttributeHelper(InContext, InData.GetData(), AttributeDesc, InStringTable, AddressUints, DataDesc.GetElementCountForAttribute(AttributeDesc).X, OutPointData));
+							ensure(UnpackAttributeHelper(InContext, InPackedData.GetData(), AttributeDesc, InStringTable, AddressUints, DataDesc.GetElementCountForAttribute(AttributeDesc).X, OutPointData));
 						}
 					}
 				}
@@ -1342,8 +1333,8 @@ namespace PCGDataCollectionPackingHelpers
 	
 					if (FPCGMetadataAttributeBase* AttributeBase = MetadataAttributes[AttributeDesc.GetAttributeId()])
 					{
-						const uint32 AddressUints = GetElementDataStartAddressUints(HeaderAsUint, DataIndex, AttributeDesc.GetAttributeId());
-						ensure(UnpackAttributeHelper(InContext, InData.GetData(), AttributeDesc, InStringTable, AddressUints, NumElements, OutParamData));
+						const uint32 AddressUints = GetElementDataStartAddressUints(DataAsUint, DataIndex, AttributeDesc.GetAttributeId());
+						ensure(UnpackAttributeHelper(InContext, InPackedData.GetData(), AttributeDesc, InStringTable, AddressUints, NumElements, OutParamData));
 					}
 				}
 			}

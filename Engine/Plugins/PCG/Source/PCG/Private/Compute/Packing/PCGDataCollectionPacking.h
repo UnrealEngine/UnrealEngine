@@ -59,18 +59,14 @@ namespace PCGDataCollectionPackingHelpers
 	/** Computes the size (in bytes) of the header portion of the packed data collection buffer. */
 	uint32 ComputePackedHeaderSizeBytes(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc);
 
-	/** Computes the total packed size (header + data) in bytes. */
+	/** Computes the size (in bytes) of the data collection after packing. */
 	uint64 ComputePackedSizeBytes(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc);
 
-	/** Computes the size (in bytes) of just the data portion (excluding header). */
-	uint64 ComputePackedDataSizeBytes(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc);
-
-	/** Write the header. Data addresses are 0-based (relative to start of element data buffer, not the header). */
 	void WriteHeader(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc, TArray<uint32>& OutPackedDataCollectionHeader);
 
-	/** Pack a data collection into separate header and data arrays. Data addresses in header are 0-based. */
-	void PackDataCollection(const FPCGDataCollection& InDataCollection, TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc, FName InPin, const UPCGDataBinding* InDataBinding, TArray<uint32>& OutPackedHeader, TArray<uint32>& OutPackedElementData);
+	/** Pack a data collection into the GPU data format. DataDescs defines which attributes are packed. */
+	void PackDataCollection(const FPCGDataCollection& InDataCollection, TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc, FName InPin, const UPCGDataBinding* InDataBinding, TArray<uint32>& OutPackedDataCollection);
 
-	/** Unpack separate header and data buffers to a data collection. */
-	EPCGUnpackDataCollectionResult UnpackDataCollection(FPCGContext* InContext, TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc, TArrayView<const uint8> InHeaderData, TArrayView<const uint8> InData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection);
+	/** Unpack a buffer of 8-bit uints to a data collection. */
+	EPCGUnpackDataCollectionResult UnpackDataCollection(FPCGContext* InContext, TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc, const TArray<uint8>& InPackedData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection);
 }
