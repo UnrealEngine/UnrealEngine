@@ -137,8 +137,8 @@ public:
 
     TITAN_API void SetNeutralJointRotations(State& State, av::ConstArrayView<float> inJointRotations) const;
 
-    TITAN_API void ResetPose(State& State) const;
     TITAN_API void ResetGuiControls(State& State) const;
+    TITAN_API void ResetScale(State& State) const;
     TITAN_API void UpdateEvaluatePose(State& State, bool bEvaluatePose) const;
 	TITAN_API void UpdateApplyFloorOffset(State& State, bool bApplyFloorOffset) const;
 
@@ -190,6 +190,7 @@ public:
     };
 
     TITAN_API bool AdaptNeckSeam(State& State, const AdaptNeckSeamParams& Params) const;
+	TITAN_API bool ResetNeckSeam(State& State) const;
 
     struct FitToTargetOptions
     {
@@ -215,24 +216,21 @@ public:
         const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
         const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
         const std::shared_ptr<TITAN_NAMESPACE::LandmarkConstraints2D<float>>& landmarkConstraints2D,
-        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget,
-        Eigen::VectorXf& outVertexWeights);
+        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget);
 
     TITAN_API static bool BuildHeadOnlySolveTarget(
         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
         const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
         const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
         const std::shared_ptr<TITAN_NAMESPACE::LandmarkConstraints2D<float>>& landmarkConstraints2D,
-        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget,
-        Eigen::VectorXf& outVertexWeights);
+        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget);
 
     TITAN_API static bool BuildBodyOnlySolveTarget(
         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
         const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
         const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
         const std::shared_ptr<TITAN_NAMESPACE::LandmarkConstraints2D<float>>& landmarkConstraints2D,
-        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget,
-        Eigen::VectorXf& outVertexWeights);
+        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget);
 
     TITAN_API static bool BuildHeadAndBodySolveTarget(
         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> headVertices,
@@ -241,9 +239,7 @@ public:
         const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> bodyTriangleIndices,
         const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
         const std::shared_ptr<TITAN_NAMESPACE::LandmarkConstraints2D<float>>& landmarkConstraints2D,
-        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget,
-        Eigen::VectorXf& outHeadVertexWeights,
-        Eigen::VectorXf& outBodyVertexWeights);
+        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget);
 
     TITAN_API std::shared_ptr<TITAN_NAMESPACE::LandmarkConstraints2D<float>> CreateLandmarkConstraints(
         const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
@@ -297,6 +293,7 @@ public:
     TITAN_API void SetFacePatchBlendModel(std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> facePatchModel);
 	TITAN_API bool SetFacePatchBlendModelParameters(State& state, const Eigen::VectorXf& parameters) const;
     TITAN_API bool ResetFacePatchBlendModel(State& state) const;
+	TITAN_API bool AreFacePatchBlendModelParametersDefault(const State& state) const;
 
     struct Keypoint
     {
@@ -331,6 +328,8 @@ public:
     av::ConstArrayView<float> GetWorldPose() const;
     av::ConstArrayView<float> GetMeasurements() const;
     av::ConstArrayView<float> GetGuiControls() const;
+    bool AreGuiControlsZero() const;
+    bool GetFacePatchBlendModelParameters(Eigen::VectorXf& OutParameters) const;
     av::ConstArrayView<float> GetRawControls() const;
 
     void SetCustomVertexInfluenceWeightsLOD0(const TITAN_NAMESPACE::SparseMatrix<float>& vertexInfluenceWeights); 

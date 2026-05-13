@@ -3622,6 +3622,30 @@ void BodyShapeEditor::SolveFace(
     auto geometryState = m->StatePoolJacobian.Aquire();
 
     const Eigen::VectorXf bodyGuiControls = state.m->GuiControls;
+
+    // Body pose Variable locked to the current GuiControls. Locked so the
+    // face solver can't step on body controls; Variable so that, when
+    // re-evaluated inside the cost lambda with `context`, the body chain
+    // (raw → joints → rbf → twist) carries a (zero-filled) Jacobian with
+    // valid column bounds. EvaluateBodyGeometryWithOffset's Jacobian-aware
+    // path inspects diffJoints.Jacobian() column bounds to size joint
+    // Jacobian buffers — if joints have no Jacobian while offset does, the
+    // sizing collapses. The lock keeps the gradient contribution at zero
+    // for body controls while preserving the column geometry.
+    BoundedVectorVariable<float> bodyPose{ bodyGuiControls };
+    {
+        std::vector<int> allIndices(bodyGuiControls.size());
+        std::iota(allIndices.begin(), allIndices.end(), 0);
+        bodyPose.MakeIndividualIndicesConstant(allIndices);
+    }
+
+    // Outer-scope chain (no Jacobian) — used by:
+    //   - the initial EvaluateBodyGeometry below to seed `currentMesh`,
+    //   - the per-iter ICP-correspondence snapshot,
+    //   - the cost-breakdown log path.
+    // All three call into BodyGeometry without a solver context (PBM has no
+    // Jacobian either there), so requiresJacobians collapses to false and
+    // the Jacobian-less BodyGeometry path is taken.
     const DiffData<float> bodyRawControls = poseLogic->EvaluateRawControls(DiffData<float>(bodyGuiControls));
     const DiffData<float> bodyJoints = poseLogic->EvaluateJoints(0, bodyRawControls);
     const DiffData<float> bodyRbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(bodyJoints, true);
@@ -3664,6 +3688,39 @@ void BodyShapeEditor::SolveFace(
 
     int faceOuterIter = 0;
 
+    // Promote the PBM's face-vertex DiffData into a full-body-sized bind-space
+    // offset (zero on body rows, (PBM_def − PBM_base) on face rows) so that
+    // BodyGeometry::EvaluateBodyGeometryWithOffset can run the body's
+    // joint-deform + skin pipeline on it. Result: the face delta is properly
+    // skinned into world space AND the Jacobian (PBM controls → bind delta)
+    // is composed with the skin Jacobian → cost gradient lives in world space.
+    //
+    // Old code: `finalVertices = bodySkinned + (PBM_def − PBM_base)` glued
+    // a bind-space delta onto already-skinned world-space verts and copied
+    // the bind-frame Jacobian into the cost — only correct when every face
+    // vertex's skin matrix is identity (head at rest, no scale, no RBF
+    // contribution). Non-trivial body pose broke it silently.
+    auto buildBodyOffsetWithFaceBlock = [&](const DiffDataMatrix<float, 3, -1>& faceVerts) -> DiffDataMatrix<float, 3, -1>
+    {
+        const Eigen::Matrix<float, 3, -1>& baseVerts = m->facePatchBlendModel->BaseVertices();
+        Eigen::Matrix<float, 3, -1> offsetVals = Eigen::Matrix<float, 3, -1>::Zero(3, totalVertices);
+        offsetVals.leftCols(m->numFaceVertices) =
+            faceVerts.Matrix().leftCols(m->numFaceVertices) - baseVerts.leftCols(m->numFaceVertices);
+
+        if (!faceVerts.HasJacobian())
+            return DiffDataMatrix<float, 3, -1>(offsetVals);
+
+        const int startCol = faceVerts.Jacobian().StartCol();
+        const int numCols = faceVerts.Jacobian().Cols() - startCol;
+        auto fullJac = std::make_shared<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>>(
+            3 * totalVertices, numCols);
+        fullJac->setZero();
+        Eigen::Matrix<float, -1, -1, Eigen::RowMajor> faceJacDense(3 * m->numFaceVertices, numCols);
+        faceVerts.Jacobian().CopyToDenseMatrix(faceJacDense);
+        fullJac->topRows(3 * m->numFaceVertices) = faceJacDense;
+        return DiffDataMatrix<float, 3, -1>(offsetVals, std::make_shared<DenseJacobian<float>>(fullJac, startCol));
+    };
+
     std::function<Cost<float>(Context<float>*)> faceCostFunction = [&](Context<float>* context)
     {
         Cost<float> cost;
@@ -3671,15 +3728,31 @@ void BodyShapeEditor::SolveFace(
         auto [faceVertices, faceCost] = m->facePatchBlendModel->EvaluateVerticesAndConstraints(
             context, faceOptState, iterModelReg, iterPatchSmooth);
 
-        const Eigen::Matrix<float, 3, -1>& baseVertices = m->facePatchBlendModel->BaseVertices();
+        // Re-evaluate the body chain inside the lambda with the active
+        // context so joints/raw carry a Jacobian (all-zero rows, since the
+        // body Variable is fully locked) with column bounds registered on
+        // `context`. EvaluateBodyGeometryWithOffset's Jacobian-aware path
+        // needs that to size joint Jacobian buffers correctly when the
+        // offset Jacobian is the only real gradient source.
+        const DiffData<float> guiCtrl = bodyPose.Evaluate(context);
+        const DiffData<float> rawCtrl = poseLogic->EvaluateRawControls(guiCtrl);
+        const DiffData<float> jts     = poseLogic->EvaluateJoints(0, rawCtrl);
+        const DiffData<float> rbfPsd  = m->rbfLogic->EvaluatePoseControlsFromJoints(jts, true);
+        const DiffData<float> rbfJts  = poseLogic->EvaluateRbfJoints(0, rbfPsd);
+        const DiffData<float> twJts   = m->twistSwingLogic->EvaluateJointsFromJoints(jts + rbfJts);
 
-        Eigen::Matrix<float, 3, -1> finalVertices = bodySkinnedVertices;
-        finalVertices.leftCols(m->numFaceVertices) += faceVertices.Matrix() - baseVertices;
+        // Build the bind-space offset and run the body pipeline on it. The
+        // output lives on `geometryState->Vertices()` in body world space
+        // with the full PBM → bind-delta → skin-deform Jacobian composed in.
+        // DiffDataMatrix is move-only — consume `geometryState->Vertices()`
+        // via const-ref into ScaleVertices directly, no local copy.
+        DiffDataMatrix<float, 3, -1> offsetDiff = buildBodyOffsetWithFaceBlock(faceVertices);
+        poseGeometry->EvaluateBodyGeometryWithOffset(0, offsetDiff, twJts, rawCtrl, *geometryState);
 
         if (context)
         {
             // Scale vertices and joint matrices for iteration callback
-            Eigen::Matrix<float, 3, -1> scaledIterationVertices = ScaleVertices(finalVertices, uniformScale);
+            Eigen::Matrix<float, 3, -1> scaledIterationVertices = ScaleVertices(geometryState->Vertices().Matrix(), uniformScale);
             std::vector<Eigen::Transform<float, 3, Eigen::Affine>> scaledWorldMatrices = geometryState->GetWorldMatrices();
             ScaleJointMatrices(scaledWorldMatrices, uniformScale);
 
@@ -3690,29 +3763,8 @@ void BodyShapeEditor::SolveFace(
             iterationFunc(IterationMesh.Vertices(), IterationMesh.VertexNormals(), iteration++, faceCost.Value().squaredNorm(), scaledWorldMatrices);
         }
 
-        auto buildFinalVerticesDiff = [&]() -> DiffDataMatrix<float, 3, -1>
-        {
-            if (faceVertices.HasJacobian())
-            {
-                const int startCol = faceVertices.Jacobian().StartCol();
-                const int numCols = faceVertices.Jacobian().Cols() - startCol;
-
-                auto fullJacobian = std::make_shared<Eigen::Matrix<float, -1, -1, Eigen::RowMajor>>(
-                    3 * totalVertices, numCols);
-                fullJacobian->setZero();
-
-                Eigen::Matrix<float, -1, -1, Eigen::RowMajor> faceJacDense(3 * m->numFaceVertices, numCols);
-                faceVertices.Jacobian().CopyToDenseMatrix(faceJacDense);
-                fullJacobian->topRows(3 * m->numFaceVertices) = faceJacDense;
-
-                return DiffDataMatrix<float, 3, -1>(finalVertices, std::make_shared<DenseJacobian<float>>(fullJacobian, startCol));
-            }
-            return DiffDataMatrix<float, 3, -1>(finalVertices);
-        };
-        DiffDataMatrix<float, 3, -1> finalVerticesDiff = buildFinalVerticesDiff();
-
         // Scale the vertices for constraints
-        DiffDataMatrix<float, 3, -1> scaledFinalVertices = ScaleVertices(finalVerticesDiff, uniformScale);
+        DiffDataMatrix<float, 3, -1> scaledFinalVertices = ScaleVertices(geometryState->Vertices(), uniformScale);
 
         // ICP cost — head target on face-region rig verts, plus body target
         // on body-region verts when Body slot is set.
@@ -3783,12 +3835,15 @@ void BodyShapeEditor::SolveFace(
             faceLandmark2DSchedule.Evaluate(faceOuterIter, faceTotalIters),
             iterModelReg, iterPatchSmooth, options.face["lmDamping"].Value<float>());
 
-        // Update ICP correspondences with current face vertices
+        // Update ICP correspondences with current face vertices. Snapshot only —
+        // no Jacobian needed — so we skip the context. Route through the same
+        // offset-pipeline path the cost lambda uses so the body skin composes
+        // the face delta into world space (matters for non-identity head pose).
         auto [currentFaceVerts, _] = m->facePatchBlendModel->EvaluateVerticesAndConstraints(
             nullptr, faceOptState, iterModelReg, iterPatchSmooth);
-        const Eigen::Matrix<float, 3, -1>& baseVerts = m->facePatchBlendModel->BaseVertices();
-        Eigen::Matrix<float, 3, -1> faceVerts = bodySkinnedVertices.leftCols(m->numFaceVertices);
-        faceVerts += currentFaceVerts.Matrix().leftCols(m->numFaceVertices) - baseVerts.leftCols(m->numFaceVertices);
+        DiffDataMatrix<float, 3, -1> snapshotOffset = buildBodyOffsetWithFaceBlock(currentFaceVerts);
+        poseGeometry->EvaluateBodyGeometryWithOffset(0, snapshotOffset, bodyTwistedJoints, bodyRawControls, *geometryState);
+        Eigen::Matrix<float, 3, -1> faceVerts = geometryState->Vertices().Matrix().leftCols(m->numFaceVertices);
         faceVerts *= uniformScale;
 
         faceMesh.SetVertices(faceVerts);
@@ -3808,10 +3863,9 @@ void BodyShapeEditor::SolveFace(
         {
             auto [faceVertsLog, _faceRegCost] = m->facePatchBlendModel->EvaluateVerticesAndConstraints(
                 nullptr, faceOptState, iterModelReg, iterPatchSmooth);
-            const Eigen::Matrix<float, 3, -1>& baseVertsLog = m->facePatchBlendModel->BaseVertices();
-            Eigen::Matrix<float, 3, -1> finalVertsLog = bodySkinnedVertices;
-            finalVertsLog.leftCols(m->numFaceVertices) += faceVertsLog.Matrix() - baseVertsLog;
-            DiffDataMatrix<float, 3, -1> scaledVertsLog = ScaleVertices(DiffDataMatrix<float, 3, -1>(finalVertsLog), uniformScale);
+            DiffDataMatrix<float, 3, -1> logOffset = buildBodyOffsetWithFaceBlock(faceVertsLog);
+            poseGeometry->EvaluateBodyGeometryWithOffset(0, logOffset, bodyTwistedJoints, bodyRawControls, *geometryState);
+            DiffDataMatrix<float, 3, -1> scaledVertsLog = ScaleVertices(geometryState->Vertices(), uniformScale);
 
             float faceIcpCostVal = 0.0f, faceKpCostVal = 0.0f, faceLm2dCostVal = 0.0f;
             if ((faceIcpSchedule.start > 0.0f || faceIcpSchedule.end > 0.0f) && icpConstraints)
@@ -3834,6 +3888,7 @@ void BodyShapeEditor::SolveFace(
         faceOptState.BakeRotationLinearization();
     }
     LOG_INFO("SolveFace completed in {} ms ({} iters)", faceTimer.Current(), options.face["iterations"].Value<int>());
+
     faceOptState.CopyToState(*state.m->faceState);
     EvaluateState(state);
 
@@ -6411,4 +6466,3 @@ int BodyShapeEditor::GetJointIndex(const std::string& JointName) const
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)
-
