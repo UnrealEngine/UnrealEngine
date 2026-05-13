@@ -408,19 +408,22 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 	TSharedPtr<IDNAReader> HeadDNAReader = ReadDNAFromFile(DNAHead.FilePath, EDNADataLayer::All);
 
 	bool bConformedFaceStateFromBody = false;
-	if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid() && !bIsAligningHead)
+	if (!ImportOptions.bIsolateHeadFromBody)
 	{
-		constexpr bool bUpdateFaceStateFromBody = true;
-		ConformBodyToTarget(BodyDNAReader, HeadDNAReader, bUpdateFaceStateFromBody);
-		if (bConformCompleted)
+		if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid() && !bIsAligningHead)
 		{
-			bConformedFaceStateFromBody = true;
+			constexpr bool bUpdateFaceStateFromBody = true;
+			ConformBodyToTarget(BodyDNAReader, HeadDNAReader, bUpdateFaceStateFromBody);
+			if (bConformCompleted)
+			{
+				bConformedFaceStateFromBody = true;
+			}
 		}
-	}
-	else if (BodyDNAReader.IsValid())
-	{
-		constexpr bool bUpdateFaceStateFromBody = false;
-		ConformBodyToTarget(BodyDNAReader, nullptr, bUpdateFaceStateFromBody);
+		else if (BodyDNAReader.IsValid())
+		{
+			constexpr bool bUpdateFaceStateFromBody = false;
+			ConformBodyToTarget(BodyDNAReader, nullptr, bUpdateFaceStateFromBody);
+		}
 	}
 
 	if (!bConformedFaceStateFromBody && HeadDNAReader.IsValid())
@@ -831,11 +834,6 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportMesh()
 	// Snapshot state before any mutations so the undo CommandChange captures the correct OldState
 	OwnerTool->UpdateOriginalState();
 	TArray<FVector3f> OutVertices;
-	EImportErrorCode HeadImportErrorCode = EImportErrorCode::GeneralError;
-	if (ImportedMetaHumanHeadTemplate)
-	{
-		HeadImportErrorCode = Subsystem->ImportFromTemplate(Character, ImportedMetaHumanHeadTemplate, ImportedLeftEyeMesh, ImportedRightEyeMesh, ImportedTeethMesh, ImportOptions);
-	}
 
 	EImportErrorCode BodyImportErrorCode = EImportErrorCode::GeneralError;
 	if (ImportedMetaHumanBodyTemplate)
@@ -867,8 +865,7 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportMesh()
 			}
 			if (bUserWantsHead)
 			{
-				Extras.bHeadSuccess = (ImportedMetaHumanHeadTemplate != nullptr)
-					&& (HeadImportErrorCode == EImportErrorCode::Success);
+				Extras.bHeadSuccess = (ImportedMetaHumanHeadTemplate != nullptr);
 				Extras.bImportEyes = (ImportedLeftEyeMesh != nullptr) || (ImportedRightEyeMesh != nullptr);
 				Extras.bImportTeeth = (ImportedTeethMesh != nullptr);
 			}
@@ -876,7 +873,7 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportMesh()
 		}
 	}
 
-	if ((HeadImportErrorCode == EImportErrorCode::Success || BodyImportErrorCode == EImportErrorCode::Success) && bConformBody)
+	if (BodyImportErrorCode == EImportErrorCode::Success && bConformBody)
 	{
 		// Add command change to undo stack
 		TUniquePtr<FImportToolStateCommandChange> CommandChange = MakeUnique<FImportToolStateCommandChange>(
@@ -892,17 +889,6 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportMesh()
 	}
 	else
 	{
-		if (HeadImportErrorCode != EImportErrorCode::Success)
-		{
-			FText HeadErrorMessageText;
-			if (!GetErrorMessageText(HeadImportErrorCode, HeadErrorMessageText))
-			{
-				HeadErrorMessageText = LOCTEXT("FailedToImportHeadMeshFromTemplate", "Failed to import head mesh");
-			}
-
-			DisplayConformError(HeadErrorMessageText);
-		}
-
 		if(BodyImportErrorCode != EImportErrorCode::Success)
 		{
 			FText BodyErrorMessageText;
@@ -999,19 +985,22 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 	};
 	
 	bool bConformedFaceStateFromBody = false;
-	if (ImportedMetaHumanBodyTemplate && ImportedMetaHumanHeadTemplate && !bIsAligningHead)
+	if (!ImportOptions.bIsolateHeadFromBody)
 	{
-		constexpr bool bUpdateFaceStateFromBody = true;
-		ConformBodyToTarget(ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate, bUpdateFaceStateFromBody);
-		if (bConformCompleted)
+		if (ImportedMetaHumanBodyTemplate && ImportedMetaHumanHeadTemplate && !bIsAligningHead)
 		{
-			bConformedFaceStateFromBody = true;
+			constexpr bool bUpdateFaceStateFromBody = true;
+			ConformBodyToTarget(ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate, bUpdateFaceStateFromBody);
+			if (bConformCompleted)
+			{
+				bConformedFaceStateFromBody = true;
+			}
 		}
-	}
-	else if (ImportedMetaHumanBodyTemplate)
-	{
-		constexpr bool bUpdateFaceStateFromBody = false;
-		ConformBodyToTarget(ImportedMetaHumanBodyTemplate, nullptr, bUpdateFaceStateFromBody);
+		else if (ImportedMetaHumanBodyTemplate)
+		{
+			constexpr bool bUpdateFaceStateFromBody = false;
+			ConformBodyToTarget(ImportedMetaHumanBodyTemplate, nullptr, bUpdateFaceStateFromBody);
+		}
 	}
 	
 	if (!bConformedFaceStateFromBody && ImportedMetaHumanHeadTemplate)

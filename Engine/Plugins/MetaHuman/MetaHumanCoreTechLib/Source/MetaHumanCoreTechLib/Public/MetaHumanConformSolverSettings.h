@@ -124,7 +124,7 @@ struct FBodyConformSolveSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
 	FWeightSchedule PatchSmoothness = { 1.0f, 1.0f, EWeightScheduleCurve::Static };
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve", meta = (ClampMin = "0", UIMax = "100"))
+	UPROPERTY(BlueprintReadWrite, Category = "Face Solve", meta = (ClampMin = "0", UIMax = "100"))
 	float LandmarkDamping = 0.01f;
 	
 	/* Apply neck seam smoothing after solve */
@@ -139,6 +139,7 @@ struct FBodyConformSolveSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam", meta = (ClampMin = "0", UIMax = "100"))
 	float SeamLaplacian = 1.5f;
 
+	/* Number of rings around neck seam to apply smoothing over */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam", meta = (ClampMin = "0", UIMax = "100"))
 	int SeamRings = 12;
 };

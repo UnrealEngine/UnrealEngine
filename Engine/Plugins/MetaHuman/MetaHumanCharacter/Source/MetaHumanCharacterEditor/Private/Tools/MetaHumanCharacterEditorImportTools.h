@@ -89,9 +89,11 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~End UObject Interface
 
+	// File path to the .dna file containing the head rig data to import. 
 	UPROPERTY(EditAnywhere, Category = "Load DNA Assets", DisplayName = "DNA Head", meta = (FilePathFilter = "DNA file (*.dna)|*.dna"))
 	FFilePath DNAHead;
 
+	// File path to the .dna file containing the body rig data to import. 
 	UPROPERTY(EditAnywhere, Category = "Load DNA Assets", DisplayName = "DNA Body", meta = (FilePathFilter = "DNA file (*.dna)|*.dna"))
 	FFilePath DNABody;
 
@@ -101,9 +103,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Body Options", meta = (ShowOnlyInnerProperties))
 	FConformBodyParams BodyParams;
 
+	// When enabled, the MetaHuman's body surface mesh is replaced with the geometry stored in the DNA file. Disable if you only want to update joints without changing the visible mesh.
 	UPROPERTY(EditAnywhere, Category = "Body Options")
 	bool bReplaceMesh = true;
 
+	// When enabled, the MetaHuman's body joint positions and orientations are replaced with those from the body DNA. Disable if you only want to update the surface mesh without affecting the skeleton.
 	UPROPERTY(EditAnywhere, Category = "Body Options")
 	bool bReplaceBodyJoints = true;
 
@@ -184,6 +188,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh"))
 	TSoftObjectPtr<UObject> TeethMesh;
 
+	// When enabled, vertices are matched to the MetaHuman template by comparing UV coordinates instead of vertex order. Use this when the template mesh has the same UV layout as the MetaHuman standard but a different vertex ordering.
 	UPROPERTY(EditAnywhere, Category = "Asset")
 	bool bMatchVerticesByUVs = true;
 
@@ -193,9 +198,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Options", meta = (ShowOnlyInnerProperties))
 	FConformBodyParams BodyParams;
 
+	// When enabled, the MetaHuman's body surface mesh is replaced with the geometry from the template mesh. Disable if you only want to update joints without changing the visible mesh.
 	UPROPERTY(EditAnywhere, Category = "Options")
 	bool bReplaceMesh = true;
 
+	// When enabled, the MetaHuman's body joint positions and orientations are replaced with those from the template mesh. Disable if you only want to update the surface mesh without affecting the skeleton.
 	UPROPERTY(EditAnywhere, Category = "Options")
 	bool bReplaceBodyJoints = true;
 

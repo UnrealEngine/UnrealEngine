@@ -383,11 +383,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromDNAToolView::CreateImport
 	FProperty* AlignTranslationProperty = UMetaHumanCharacterImportFromDNAProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterImportFromDNAProperties, bAlignTranslation));
 	FProperty* ImportWholeRigProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromDNAParams, bImportWholeRig));
 	FProperty* EstimateJointsFromMeshProperty = BodyStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bEstimateJointsFromMesh));
-	FProperty* AdoptCustomNeckProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromDNAParams, bAdaptNeck));
+	FProperty* IsolateHeadFromBodyProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromDNAParams, bIsolateHeadFromBody));
 
 	const void* ImportFromDNAPropertiesDefault = ImportFromDNAProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromDNAProperties>();
 	const void* BodyParamsDefault = &ImportFromDNAProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromDNAProperties>()->BodyParams;
 	const void* ImportOptionsDefault = &ImportFromDNAProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromDNAProperties>()->ImportOptions;
+
+	TSharedRef<SWidget> DNABodyWidget = CreatePropertyDefaultWidget(DNABodyProperty->GetDisplayNameText(), DNABodyProperty, ImportFromDNAProperties, this);
+	DNABodyWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorImportFromDNAToolView::IsDNABodyEnabled));
 
 	TSharedRef<SWidget> ImportWholeRigWidget = CreatePropertyCheckBoxWidget(ImportWholeRigProperty->GetDisplayNameText(), ImportWholeRigProperty, ImportFromDNAParams, ImportOptionsDefault);
 	ImportWholeRigWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportFromDNAProperties, &UMetaHumanCharacterImportFromDNAProperties::CanImportWholeRig)));
@@ -411,7 +414,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromDNAToolView::CreateImport
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyDefaultWidget(DNABodyProperty->GetDisplayNameText(), DNABodyProperty, ImportFromDNAProperties, this)
+				DNABodyWidget
 			]
 
 			// Import Whole Rig
@@ -481,7 +484,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromDNAToolView::CreateImport
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[	
-						CreatePropertyCheckBoxWidget(AdoptCustomNeckProperty->GetDisplayNameText(), AdoptCustomNeckProperty, ImportFromDNAParams, ImportOptionsDefault)
+						CreatePropertyCheckBoxWidget(IsolateHeadFromBodyProperty->GetDisplayNameText(), IsolateHeadFromBodyProperty, ImportFromDNAParams, ImportOptionsDefault)
 					]
 				]
 			]
@@ -508,7 +511,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromDNAToolView::CreateImport
 	const void* BodyParamsDefault = &ImportFromDNAProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromDNAProperties>()->BodyParams;
 
 	TSharedRef<SWidget> ReplaceMeshWidget = CreatePropertyCheckBoxWidget(ReplaceMeshProperty->GetDisplayNameText(), ReplaceMeshProperty, ImportFromDNAProperties, ImportFromDNAPropertiesDefault);
-	ReplaceMeshWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportFromDNAProperties, &UMetaHumanCharacterImportFromDNAProperties::CanImportMesh)));
+	ReplaceMeshWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorImportFromDNAToolView::IsReplaceMeshEnabled));
 
 	TSharedRef<SWidget> AutoRigHelperJointsWidget = CreatePropertyCheckBoxWidget(AutoRigHelperJointsProperty->GetDisplayNameText(), AutoRigHelperJointsProperty, BodyParams, BodyParamsDefault);
 	AutoRigHelperJointsWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorImportFromDNAToolView::IsAutoRigHelperJointsEnabled));
@@ -588,11 +591,27 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromDNAToolView::CreateImport
 	return BodyJointsSectionWidget;
 }
 
+bool SMetaHumanCharacterEditorImportFromDNAToolView::IsDNABodyEnabled() const
+{
+	const UMetaHumanCharacterImportFromDNAProperties* ImportFromDNAProperties = Cast<UMetaHumanCharacterImportFromDNAProperties>(GetToolProperties());
+	return ImportFromDNAProperties && !ImportFromDNAProperties->ImportOptions.bIsolateHeadFromBody;
+}
+
+bool SMetaHumanCharacterEditorImportFromDNAToolView::IsReplaceMeshEnabled() const
+{
+	const UMetaHumanCharacterImportFromDNAProperties* ImportFromDNAProperties = Cast<UMetaHumanCharacterImportFromDNAProperties>(GetToolProperties());
+	return
+		ImportFromDNAProperties &&
+		!ImportFromDNAProperties->ImportOptions.bImportWholeRig &&
+		ImportFromDNAProperties->CanImportMesh();
+}
+
 bool SMetaHumanCharacterEditorImportFromDNAToolView::IsAutoRigHelperJointsEnabled() const
 {
 	const UMetaHumanCharacterImportFromDNAProperties* ImportFromDNAProperties = Cast<UMetaHumanCharacterImportFromDNAProperties>(GetToolProperties());
 	return 
-		ImportFromDNAProperties && 
+		ImportFromDNAProperties &&
+		!ImportFromDNAProperties->ImportOptions.bImportWholeRig &&
 		ImportFromDNAProperties->bReplaceMesh &&
 		ImportFromDNAProperties->CanImportMesh();
 }
@@ -904,6 +923,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromTemplateToolView::CreateI
 	TSharedRef<SWidget> TeethMeshWidget = CreatePropertyDefaultWidget(TeethMeshProperty->GetDisplayNameText(), TeethMeshProperty, ImportFromTemplateProperties, this);
 	TeethMeshWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorImportFromTemplateToolView::IsHeadMeshPropertyEnabledByClass, UStaticMesh::StaticClass()));
 
+	TSharedRef<SWidget> BodyMeshWidget = CreatePropertyDefaultWidget(BodyMeshProperty->GetDisplayNameText(), BodyMeshProperty, ImportFromTemplateProperties, this);
+	BodyMeshWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorImportFromTemplateToolView::IsBodyMeshEnabled));
+
 	const TSharedRef<SWidget> LoadTemplateAssetsSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("LoadTemplateAssetsSectionLabel", "Assets"))
@@ -957,7 +979,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromTemplateToolView::CreateI
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyDefaultWidget(BodyMeshProperty->GetDisplayNameText(), BodyMeshProperty, ImportFromTemplateProperties, this)
+				BodyMeshWidget
 			]
 
 			// Head Mesh
@@ -1040,7 +1062,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromTemplateToolView::CreateI
 
 	FProperty* TargetIsInMetaHumanAPoseProperty = BodyStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bTargetIsInMetaHumanAPose));
 	FProperty* EstimateJointsFromMeshProperty = BodyStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bEstimateJointsFromMesh));
-	FProperty* AdoptCustomNeckProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromTemplateParams, bAdaptNeck));
+	FProperty* IsolateHeadFromBodyProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromTemplateParams, bIsolateHeadFromBody));
 
 	const void* BodyParamsDefault = &ImportFromTemplateProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromTemplateProperties>()->BodyParams;
 	const void* ImportOptionsDefault = &ImportFromTemplateProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromTemplateProperties>()->ImportOptions;
@@ -1083,7 +1105,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromTemplateToolView::CreateI
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[
-						CreatePropertyCheckBoxWidget(AdoptCustomNeckProperty->GetDisplayNameText(), AdoptCustomNeckProperty, ImportParams, ImportOptionsDefault)
+						CreatePropertyCheckBoxWidget(IsolateHeadFromBodyProperty->GetDisplayNameText(), IsolateHeadFromBodyProperty, ImportParams, ImportOptionsDefault)
 					]
 				]
 			]
@@ -1188,6 +1210,12 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromTemplateToolView::CreateI
 		];
 
 	return BodyJointsSectionWidget;
+}
+
+bool SMetaHumanCharacterEditorImportFromTemplateToolView::IsBodyMeshEnabled() const
+{
+	const UMetaHumanCharacterImportFromTemplateProperties* ImportFromTemplateProperties = Cast<UMetaHumanCharacterImportFromTemplateProperties>(GetToolProperties());
+	return ImportFromTemplateProperties && !ImportFromTemplateProperties->ImportOptions.bIsolateHeadFromBody;
 }
 
 bool SMetaHumanCharacterEditorImportFromTemplateToolView::IsHeadMeshPropertyEnabledByClass(TSubclassOf<UStreamableRenderAsset> Class) const
