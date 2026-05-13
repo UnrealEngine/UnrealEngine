@@ -11,6 +11,8 @@
 
 #include "Iris/IrisConfigInternal.h"
 
+#include "Iris/ReplicationSystem/IrisCreationFlowLog.h"
+
 #include "Iris/PacketControl/PacketNotification.h"
 
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineManager.h"
@@ -619,6 +621,7 @@ void FReplicationWriter::StartReplication(uint32 InternalIndex)
 	SchedulingPriorities[InternalIndex] = (Data.IsDependentObject() || Info.IsSubObject) ? 0.f : CreatePriority;
 
 	UE_LOG_REPWRITER(Verbose, TEXT("ReplicationWriter.StartReplication for ( InternalIndex: %u ) %s"), InternalIndex, ToCStr(Data.RefHandle.ToString()));
+	UE_CLOGF_IRISCREATIONFLOW(!Info.IsSubObject, !Info.IsDestructionInfo && UE::Net::CreationFlowLog::ShouldEmitForConnection(NetRefHandleManager->GetReplicatedObjectInstance(InternalIndex), ReplicationFiltering->GetOwningConnection(InternalIndex), Parameters.ConnectionId), Verbose, "[PendingCreate] ObjectInfo=%ls Conn=%d", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Parameters.ConnectionId);
 
 	ObjectsWithDirtyChanges.SetBit(InternalIndex);
 
@@ -1331,6 +1334,7 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 				else
 				{
 					SetState(InternalIndex, EReplicatedObjectState::Created);
+					UE_CLOGF_IRISCREATIONFLOW(!Info.IsSubObject, !Info.IsDestructionInfo && UE::Net::CreationFlowLog::ShouldEmitForConnection(NetRefHandleManager->GetReplicatedObjectInstance(InternalIndex), ReplicationFiltering->GetOwningConnection(InternalIndex), Parameters.ConnectionId), Verbose, "[CreationDelivered] ObjectInfo=%ls Conn=%d", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Parameters.ConnectionId);
 
 					// Tear-off is marked as a flush
 					if (Info.TearOff)

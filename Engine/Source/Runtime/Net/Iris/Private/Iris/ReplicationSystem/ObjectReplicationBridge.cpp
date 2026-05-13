@@ -25,6 +25,7 @@
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
 
+#include "Iris/ReplicationSystem/IrisCreationFlowLog.h"
 #include "Iris/ReplicationSystem/LegacyPushModel.h"
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
@@ -1785,6 +1786,8 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 		return FReplicationBridgeCreateNetRefHandleResult();
 	}
 
+	UE_CLOGF_IRISCREATIONFLOW(!RootObjectOfSubObject.IsValid(), UE::Net::CreationFlowLog::IsTracedClass(InstancePtr->GetClass()), Verbose, "[CreateRef] Handle=%ls Class=%ls", *CreatedNetRefHandle.ToString(), *GetNameSafe(InstancePtr->GetClass()));
+
 	// Finalize the creation process
 	const FReplicationBridgeCreateNetRefHandleResult CreateResult
 	{
@@ -1849,6 +1852,8 @@ void UObjectReplicationBridge::PostApplyInitialState(UE::Net::FInternalNetRefInd
 		.Handle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(InternalObjectIndex)
 	};
 	Factory->PostInit(Context);
+
+	UE_CLOGF_IRISCREATIONFLOW(ObjectData.IsRootObject() && Context.Instance != nullptr, UE::Net::CreationFlowLog::IsTracedClass(Context.Instance->GetClass()), Verbose, "[PostInit] Handle=%ls Class=%ls Instance=%ls", *Context.Handle.ToString(), *GetNameSafe(Context.Instance->GetClass()), *GetNameSafe(Context.Instance));
 
 	if (ObjectData.IsRootObject())
 	{
