@@ -1912,6 +1912,16 @@ void FOnDemandIoStore::GetHttpStats(FOnDemandHttpStats& Out) const
 	FHttpIoDispatcher::GetHttpStats(Out);
 }
 
+bool FOnDemandIoStore::GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines) const
+{
+#if IAS_WITH_STATISTICS
+	return GatherIaxOnScreenStatLines(OutLines);
+#else
+	OutLines.Reset();
+	return false;
+#endif
+}
+
 void FOnDemandIoStore::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
 {
 	if (Installer.IsValid())

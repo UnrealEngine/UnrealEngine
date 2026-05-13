@@ -1,0 +1,504 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "IoStoreOnDemandHudPanel.h"
+#include "CanvasItem.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "GlobalRenderResources.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#if WITH_EDITOR
+#include "Debug/DebugDrawService.h"
+#endif // WITH_EDITOR
+
+namespace UE::IoStore
+{
+
+static bool GIaxHud = false;
+static FAutoConsoleVariableRef CVar_IaxHud(
+	TEXT("iax.Hud"),
+	GIaxHud,
+	TEXT("Show the IAX on-screen statistics panel."),
+	ECVF_Default);
+
+static int32 GIaxHudPos = 1;
+static FAutoConsoleVariableRef CVar_IaxHudPos(
+	TEXT("iax.HudPos"),
+	GIaxHudPos,
+	TEXT("Position of the IAX statistics panel. 0=centre, 1=top-left, 2=top-right, 3=bottom-left, 4=bottom-right."),
+	ECVF_Default);
+
+static int32 GIaxHudOpacity = 60;
+static FAutoConsoleVariableRef CVar_IaxHudOpacity(
+	TEXT("iax.HudOpacity"),
+	GIaxHudOpacity,
+	TEXT("Background opacity of the IAX statistics panel, 0-100."),
+	ECVF_Default);
+
+static bool GIaxHudThroughput = true;
+static FAutoConsoleVariableRef CVar_IaxHudThroughput(
+	TEXT("iax.HudThroughput"),
+	GIaxHudThroughput,
+	TEXT("Show the throughput graph in the IAX statistics panel."),
+	ECVF_Default);
+
+static int32 GIaxHudScale = 100;
+static FAutoConsoleVariableRef CVar_IaxHudScale(
+	TEXT("iax.HudScale"),
+	GIaxHudScale,
+	TEXT("Scale of the IAX statistics panel as a percentage. 100 = normal size, 50 = half size."),
+	ECVF_Default);
+
+enum class EGraphChartType : uint8
+{
+	Line,
+	Bars,
+};
+
+struct FGraphData
+{
+	uint32 Samples[FOnDemandHttpStats::SAMPLE_COUNT];
+	uint32 PeakValue;
+	float Phase;
+	float BackgroundAlpha;
+	EGraphChartType ChartType = EGraphChartType::Bars;
+};
+
+/** Renders a line-style sample plot with fill, glow, and bright core passes. Phase scrolls the line continuously left to keep motion smooth between sample updates. */
+static void DrawGraphLine(
+	UCanvas* Canvas,
+	FVector2D Origin,
+	FVector2D Size,
+	const FGraphData& GraphData)
+{
+	const float MaxSample = float(FMath::Max(GraphData.PeakValue, 1u));
+
+	constexpr int32 NumSamples = FOnDemandHttpStats::SAMPLE_COUNT;
+	const double SlotWidth = Size.X / (NumSamples - 1);
+	const double RightEdge = Origin.X + Size.X;
+	const double Bottom = Origin.Y + Size.Y;
+
+	// Phase shifts all points left continuously within each 1-second window for smooth scrolling.
+	auto GetX = [&](int32 Index) -> double
+	{
+		return RightEdge - (float(Index) + GraphData.Phase) * SlotWidth;
+	};
+	auto GetY = [&](int32 Index) -> double
+	{
+		return Origin.Y + Size.Y * (1.0 - double(GraphData.Samples[Index]) / MaxSample);
+	};
+
+	const FLinearColor GridColor(0.25f, 0.25f, 0.25f, 0.4f);
+
+	// Vertical grid: fixed 1-second intervals, stationary on screen.
+	for (int32 GridIndex = 1; GridIndex < NumSamples; GridIndex++)
+	{
+		const double GridX = Origin.X + GridIndex * SlotWidth;
+		if (GridX >= RightEdge)
+		{
+			continue;
+		}
+
+		FCanvasLineItem VLine(FVector2D(GridX, Origin.Y), FVector2D(GridX, Bottom));
+		VLine.LineThickness = 1.0f;
+		VLine.SetColor(GridColor);
+		Canvas->DrawItem(VLine);
+	}
+
+	// Build line segments (hold + sample-to-sample) for fill and line passes
+	struct FSegment { FVector2D P0, P1; };
+	TArray<FSegment, TInlineAllocator<FOnDemandHttpStats::SAMPLE_COUNT + 1>> Segments;
+
+	// Hold segment: flat line from right edge to the newest (scrolling) sample point, clamped to the left edge
+	const double HoldX = FMath::Max(GetX(0), Origin.X);
+	Segments.Add({ FVector2D(RightEdge, GetY(0)), FVector2D(HoldX, GetY(0)) });
+
+	// Sample-to-sample segments, newer (right) to older (left)
+	for (int32 SegIndex = 0; SegIndex < NumSamples - 1; SegIndex++)
+	{
+		FVector2D P0(GetX(SegIndex), GetY(SegIndex));
+		FVector2D P1(GetX(SegIndex + 1), GetY(SegIndex + 1));
+
+		if (P0.X < Origin.X && P1.X < Origin.X)
+		{
+			continue;
+		}
+
+		if (P1.X < Origin.X)
+		{
+			const double T = (Origin.X - P0.X) / (P1.X - P0.X);
+			P1 = FMath::Lerp(P0, P1, T);
+		}
+		Segments.Add({ P0, P1 });
+	}
+
+	// Gradient fill under the curve: opaque teal at the line, transparent at the baseline
+	{
+		const FLinearColor TopColor(0.2f, 0.8f, 0.8f, 0.18f);
+		const FLinearColor BotColor(0.2f, 0.8f, 0.8f, 0.00f);
+
+		FCanvasTriangleItem FillItem(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+		FillItem.BlendMode = SE_BLEND_Translucent;
+		FillItem.TriangleList.Reset();
+
+		for (const FSegment& Seg : Segments)
+		{
+			const FVector2D BotR(Seg.P0.X, Bottom);
+			const FVector2D BotL(Seg.P1.X, Bottom);
+
+			FCanvasUVTri T1;
+			T1.V0_Pos = Seg.P1; T1.V0_Color = TopColor; T1.V0_UV = FVector2D::ZeroVector;
+			T1.V1_Pos = Seg.P0; T1.V1_Color = TopColor; T1.V1_UV = FVector2D::ZeroVector;
+			T1.V2_Pos = BotR; T1.V2_Color = BotColor; T1.V2_UV = FVector2D::ZeroVector;
+			FillItem.TriangleList.Add(T1);
+
+			FCanvasUVTri T2;
+			T2.V0_Pos = Seg.P1; T2.V0_Color = TopColor; T2.V0_UV = FVector2D::ZeroVector;
+			T2.V1_Pos = BotR; T2.V1_Color = BotColor; T2.V1_UV = FVector2D::ZeroVector;
+			T2.V2_Pos = BotL; T2.V2_Color = BotColor; T2.V2_UV = FVector2D::ZeroVector;
+			FillItem.TriangleList.Add(T2);
+		}
+
+		Canvas->DrawItem(FillItem);
+	}
+
+	// Line: soft outer glow pass then bright inner core pass
+	for (const FSegment& Seg : Segments)
+	{
+		FCanvasLineItem Glow(Seg.P0, Seg.P1);
+		Glow.LineThickness = 2.0f;
+		Glow.SetColor(FLinearColor(0.2f, 0.8f, 0.8f, 0.25f));
+		Canvas->DrawItem(Glow);
+
+		FCanvasLineItem Core(Seg.P0, Seg.P1);
+		Core.LineThickness = 1.0f;
+		Core.SetColor(FLinearColor(0.5f, 1.0f, 1.0f, 1.0f));
+		Canvas->DrawItem(Core);
+	}
+}
+
+/** Renders an evenly-spaced bar chart, one bar per sample. Phase is ignored — bars sit in fixed slots so each value reads as a discrete time block. */
+static void DrawGraphBars(
+	UCanvas* Canvas,
+	FVector2D Origin,
+	FVector2D Size,
+	const FGraphData& GraphData)
+{
+	constexpr int32 NumSamples = FOnDemandHttpStats::SAMPLE_COUNT;
+	const float MaxSample = float(FMath::Max(GraphData.PeakValue, 1u));
+
+	const double BarSlotWidth = Size.X / NumSamples;
+	constexpr double BarFillRatio = 0.85;
+	const double BarWidth = BarSlotWidth * BarFillRatio;
+	const double BarGap = BarSlotWidth - BarWidth;
+	const double Bottom = Origin.Y + Size.Y;
+
+	const FLinearColor BarColor(0.5f, 1.0f, 1.0f, 0.85f);
+
+	for (int32 SampleIndex = 0; SampleIndex < NumSamples; SampleIndex++)
+	{
+		// Sample[0] is the newest, drawn at the rightmost slot.
+		const int32 SlotFromLeft = NumSamples - 1 - SampleIndex;
+		const double BarLeft = Origin.X + SlotFromLeft * BarSlotWidth + BarGap * 0.5;
+		const double BarHeight = Size.Y * double(GraphData.Samples[SampleIndex]) / MaxSample;
+		const double BarTop = Bottom - BarHeight;
+
+		FCanvasTileItem Bar(
+			FVector2D(BarLeft, BarTop),
+			FVector2D(BarWidth, BarHeight),
+			BarColor);
+		Bar.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Bar);
+	}
+}
+
+/** Renders the shared graph chrome (background, border, horizontal grid) then dispatches to the per-type renderer specified by GraphData.ChartType. */
+static void DrawGraph(
+	UCanvas* Canvas,
+	FVector2D Origin,
+	FVector2D Size,
+	const FGraphData& GraphData)
+{
+	const FLinearColor GridColor(0.25f, 0.25f, 0.25f, 0.4f);
+	const double RightEdge = Origin.X + Size.X;
+
+	// Darker background rect to frame the plot area
+	{
+		FCanvasTileItem GraphBg(Origin, FVector2D(Size.X, Size.Y), FLinearColor(0.03f, 0.05f, 0.05f, GraphData.BackgroundAlpha));
+		GraphBg.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(GraphBg);
+	}
+
+	// 1px border around the plot area in the grid color
+	{
+		FCanvasBoxItem GraphBorder(Origin, FVector2D(Size.X, Size.Y));
+		GraphBorder.LineThickness = 1.0f;
+		GraphBorder.SetColor(GridColor);
+		Canvas->DrawItem(GraphBorder);
+	}
+
+	// Horizontal grid: 3 evenly-spaced lines at 25%, 50%, 75% of the graph height.
+	for (int32 GridIndex = 1; GridIndex <= 3; GridIndex++)
+	{
+		const double GridY = Origin.Y + Size.Y * (GridIndex / 4.0);
+		FCanvasLineItem HLine(FVector2D(Origin.X, GridY), FVector2D(RightEdge, GridY));
+		HLine.LineThickness = 1.0f;
+		HLine.SetColor(GridColor);
+		Canvas->DrawItem(HLine);
+	}
+
+	switch (GraphData.ChartType)
+	{
+		case EGraphChartType::Line:
+			DrawGraphLine(Canvas, Origin, Size, GraphData);
+			break;
+		case EGraphChartType::Bars:
+			DrawGraphBars(Canvas, Origin, Size, GraphData);
+			break;
+	}
+}
+
+FIoStoreOnDemandHudPanel::FIoStoreOnDemandHudPanel()
+{
+	LastThroughputPollTime = FPlatformTime::Seconds();
+
+#if WITH_EDITOR
+	DebugDrawDelegateHandle = UDebugDrawService::Register(
+		TEXT("Editor"), FDebugDrawDelegate::CreateRaw(this, &FIoStoreOnDemandHudPanel::OnDebugDraw));
+#else
+	DrawCanvas = NewObject<UCanvas>();
+
+	if (GEngine && GEngine->GameViewport)
+	{
+		BindToViewport(GEngine->GameViewport);
+	}
+	else
+	{
+		// Viewport may not exist yet at module startup — bind once it's ready.
+		ViewportCreatedHandle = UGameViewportClient::OnViewportCreated().AddRaw(
+			this, &FIoStoreOnDemandHudPanel::OnViewportCreated);
+	}
+#endif // WITH_EDITOR
+}
+
+FIoStoreOnDemandHudPanel::~FIoStoreOnDemandHudPanel()
+{
+#if WITH_EDITOR
+	UDebugDrawService::Unregister(DebugDrawDelegateHandle);
+#else
+	UGameViewportClient::OnViewportCreated().Remove(ViewportCreatedHandle);
+
+	if (GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->OnEndDraw().Remove(EndDrawDelegateHandle);
+	}
+#endif // WITH_EDITOR
+}
+
+void FIoStoreOnDemandHudPanel::AddReferencedObjects(FReferenceCollector& Collector)
+{
+#if !WITH_EDITOR
+	Collector.AddReferencedObject(DrawCanvas);
+#endif // !WITH_EDITOR
+}
+
+#if WITH_EDITOR
+void FIoStoreOnDemandHudPanel::OnDebugDraw(UCanvas* Canvas, APlayerController*)
+{
+	OnDraw(Canvas);
+}
+#else
+void FIoStoreOnDemandHudPanel::BindToViewport(UGameViewportClient* ViewportClient)
+{
+	EndDrawDelegateHandle = ViewportClient->OnEndDraw().AddRaw(this, &FIoStoreOnDemandHudPanel::OnEndDraw);
+}
+
+void FIoStoreOnDemandHudPanel::OnViewportCreated()
+{
+	UGameViewportClient::OnViewportCreated().Remove(ViewportCreatedHandle);
+
+	if (GEngine && GEngine->GameViewport)
+	{
+		BindToViewport(GEngine->GameViewport);
+	}
+}
+
+void FIoStoreOnDemandHudPanel::OnEndDraw()
+{
+	if (!GEngine || !GEngine->GameViewport || !GEngine->GameViewport->Viewport)
+	{
+		return;
+	}
+
+	FCanvas* DebugCanvas = GEngine->GameViewport->Viewport->GetDebugCanvas();
+	if (!DebugCanvas || !DrawCanvas)
+	{
+		return;
+	}
+
+	FVector2D ViewportSize;
+	GEngine->GameViewport->GetViewportSize(ViewportSize);
+	DrawCanvas->Init(int32(ViewportSize.X), int32(ViewportSize.Y), nullptr, DebugCanvas);
+	DrawCanvas->Update();
+	OnDraw(DrawCanvas);
+}
+#endif // WITH_EDITOR
+
+void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
+{
+	if (!GIaxHud)
+	{
+		return;
+	}
+
+	IOnDemandIoStore* IoStore = TryGetOnDemandIoStore();
+	TArray<FIaxStatLine> Lines;
+	if (IoStore == nullptr || !IoStore->GatherOnScreenStatLines(Lines))
+	{
+		return;
+	}
+
+	const float ScaleFactor = float(FMath::Max(GIaxHudScale, 1)) / 100.0f;
+
+	UFont* Font = GEngine->GetSmallFont();
+	const float LineHeight = 14.0f * ScaleFactor;
+	const float LineSpacing = 3.0f * ScaleFactor;
+	const float Padding = 6.0f * ScaleFactor;
+	const float GraphGap = 6.0f * ScaleFactor;
+	const float LabelHeight = 14.0f * ScaleFactor;
+	const float LabelGap = 4.0f * ScaleFactor;
+	const float GraphHeight = 120.0f * ScaleFactor;
+	const float Margin = 30.0f * ScaleFactor;
+
+	// Canvas->TextSize returns natural (unscaled) dimensions; text renders at ScaleFactor size via TextItem.Scale.
+	float MaxTextWidth = 0.0f;
+	for (const FIaxStatLine& Line : Lines)
+	{
+		float TextWidth = 0.0f, TextHeight = 0.0f;
+		Canvas->TextSize(Font, Line.Text, TextWidth, TextHeight);
+		MaxTextWidth = FMath::Max(MaxTextWidth, TextWidth * ScaleFactor);
+	}
+
+	const float TotalTextHeight = float(Lines.Num()) * LineHeight + float(FMath::Max(Lines.Num() - 1, 0)) * LineSpacing;
+	const float BoxWidth = MaxTextWidth + Padding * 2.0f;
+	const float BoxHeight = GIaxHudThroughput
+		? Padding + TotalTextHeight + GraphGap + LabelHeight + LabelGap + GraphHeight + Padding
+		: Padding + TotalTextHeight + Padding;
+
+	const float ViewW = float(Canvas->SizeX);
+	const float ViewH = float(Canvas->SizeY);
+	float BoxX, BoxY;
+	switch (GIaxHudPos)
+	{
+		case 0:
+			BoxX = (ViewW - BoxWidth) * 0.5f;
+			BoxY = (ViewH - BoxHeight) * 0.5f;
+			break;
+		case 2:
+			BoxX = ViewW - BoxWidth - Margin;
+			BoxY = Margin;
+			break;
+		case 3:
+			BoxX = Margin;
+			BoxY = ViewH - BoxHeight - Margin;
+			break;
+		case 4:
+			BoxX = ViewW - BoxWidth - Margin;
+			BoxY = ViewH - BoxHeight - Margin;
+			break;
+		default: // 1 = top-left
+			BoxX = Margin;
+			BoxY = Margin;
+			break;
+	}
+
+	constexpr float DefaultPanelAlpha = 0.82f;
+	constexpr float DefaultGraphBackgroundAlpha = 0.9f;
+	const float PanelAlpha = float(FMath::Clamp(GIaxHudOpacity, 0, 100)) / 100.0f;
+
+	// Semi-transparent background enclosing text + label + graph
+	FCanvasTileItem Background(
+		FVector2D(BoxX, BoxY),
+		FVector2D(BoxWidth, BoxHeight),
+		FLinearColor(0.08f, 0.08f, 0.08f, PanelAlpha));
+	Background.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Background);
+
+	// 1px black border
+	FCanvasBoxItem Border(FVector2D(BoxX, BoxY), FVector2D(BoxWidth, BoxHeight));
+	Border.LineThickness = 1.0f;
+	Border.SetColor(FLinearColor::Black);
+	Canvas->DrawItem(Border);
+
+	// Draw text lines
+	float DrawY = BoxY + Padding;
+	for (const FIaxStatLine& Line : Lines)
+	{
+		const FLinearColor Color = Line.Type == EIaxStatLineType::Error ? FLinearColor::Red : FLinearColor::White;
+		FCanvasTextItem TextItem(
+			FVector2D(BoxX + Padding, DrawY),
+			FText::FromString(Line.Text),
+			Font,
+			Color);
+		TextItem.EnableShadow(FLinearColor::Black);
+		TextItem.Scale = FVector2D(ScaleFactor, ScaleFactor);
+		Canvas->DrawItem(TextItem);
+		DrawY += LineHeight + LineSpacing;
+	}
+
+	if (GIaxHudThroughput)
+	{
+		const double Now = FPlatformTime::Seconds();
+
+		if (const IOnDemandIoStore* Store = TryGetOnDemandIoStore())
+		{
+			Store->GetHttpStats(HttpStats);
+		}
+		HttpStats.GetRecvKiBps(ThroughputSamples);
+
+		// Update high-water mark from latest samples
+		for (uint32 Sample : ThroughputSamples)
+		{
+			PeakThroughputKiBps = FMath::Max(PeakThroughputKiBps, Sample);
+		}
+
+		// Detect when the IoStore rolls its sample buffer (once per second) and reset
+		// LastThroughputPollTime at that exact moment. This keeps Phase tightly synced
+		// with the actual data update, minimizing the visual jump on rollover.
+		if (FMemory::Memcmp(ThroughputSamples, PreviousThroughputSamples, sizeof(ThroughputSamples)) != 0)
+		{
+			FMemory::Memcpy(PreviousThroughputSamples, ThroughputSamples, sizeof(ThroughputSamples));
+			LastThroughputPollTime = Now;
+		}
+
+		// Phase is elapsed seconds within the current 1-second sample window [0, 1).
+		// It offsets every data point continuously to the left each frame, so the graph
+		// scrolls smoothly rather than jumping once per second when new samples arrive.
+		const float Phase = float(Now - LastThroughputPollTime);
+
+		const float LabelY = BoxY + Padding + TotalTextHeight + GraphGap;
+		const FVector2D GraphOrigin(BoxX + Padding, LabelY + LabelHeight + LabelGap);
+		const FVector2D GraphSize(BoxWidth - Padding * 2.0f, GraphHeight);
+
+		FCanvasTextItem GraphLabel(
+			FVector2D(BoxX + Padding, LabelY),
+			FText::FromString(FString::Printf(TEXT("Data Throughput: Peak: %u KiB/s"), PeakThroughputKiBps)),
+			Font,
+			FLinearColor(0.65f, 0.65f, 0.65f, 1.0f));
+
+		GraphLabel.EnableShadow(FLinearColor::Black);
+		GraphLabel.Scale = FVector2D(ScaleFactor, ScaleFactor);
+		Canvas->DrawItem(GraphLabel);
+
+		FGraphData GraphData;
+		FMemory::Memcpy(GraphData.Samples, ThroughputSamples, sizeof(GraphData.Samples));
+		GraphData.PeakValue = PeakThroughputKiBps;
+		GraphData.Phase = Phase;
+		GraphData.BackgroundAlpha = FMath::Clamp(PanelAlpha * (DefaultGraphBackgroundAlpha / DefaultPanelAlpha), 0.0f, 1.0f);
+		GraphData.ChartType = EGraphChartType::Bars;
+		DrawGraph(Canvas, GraphOrigin, GraphSize, GraphData);
+	}
+}
+
+} // namespace UE::IoStore

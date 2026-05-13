@@ -27,5 +27,10 @@ public class IoStoreOnDemand : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] { "S3Client", "RSA" });
 		}
+
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping && Target.Type != TargetType.Program)
+		{
+			DynamicallyLoadedModuleNames.Add("IoStoreOnDemandDebug");
+		}
 	}
 }

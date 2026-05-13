@@ -3,6 +3,7 @@
 #include "Features/IModularFeature.h"
 #include "Features/IModularFeatures.h"
 #include "IO/IoStoreOnDemand.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "OnDemandIoStore.h"
@@ -118,6 +119,13 @@ void FIoStoreOnDemandModule::StartupModule()
 {
 	PlatformSocketSystem.Startup();
 	IModularFeatures::Get().RegisterModularFeature(IOnDemandIoStoreFactory::FeatureName, Factory.Get());
+
+#if !UE_BUILD_SHIPPING && !IS_PROGRAM
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
+	{
+		FModuleManager::Get().LoadModuleChecked(TEXT("IoStoreOnDemandDebug"));
+	});
+#endif
 }
 
 void FIoStoreOnDemandModule::ShutdownModule()

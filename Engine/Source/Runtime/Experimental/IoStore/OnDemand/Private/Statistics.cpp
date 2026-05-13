@@ -867,6 +867,11 @@ FOnDemandIoBackendStats* FOnDemandIoBackendStats::Get()
 	return GStatistics;
 }
 
+const FBackendStatus* FOnDemandIoBackendStats::GetBackendStatus() const
+{
+	return &BackendStatus;
+}
+
 #if IAS_WITH_STATISTICS
 
 void FOnDemandIoBackendStats::UpdateCSVValues()
@@ -1043,15 +1048,30 @@ void FOnDemandIoBackendStats::ResetOnScreenStatistics()
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 }
 
-void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityMessageMap& OutMessages)
+bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 {
 #if UE_ENABLE_ONSCREEN_STATISTICS
+	if (FOnDemandIoBackendStats::Get() == nullptr)
+	{
+		OutLines.Reset();
+		return false;
+	}
 
-	// Print the backend status
+	// 1 backend status + 1 IAX Http summary + 1 IAS Http + 1 IAD Http
+	// + 1 CDN cache + 1 streaming cache + 1 streaming cache errors
+	const int32 NumFixedLines = 7;
+	OutLines.Reset(NumFixedLines + EOnDemandInstallCasType::Count + FHostGroupManager::Get().GetNumHostGroups());
+
+	const FBackendStatus* BackendStatus = FOnDemandIoBackendStats::Get()->GetBackendStatus();
+
+	auto AddInfo  = [&OutLines](FString Text) { OutLines.Add({MoveTemp(Text), EIaxStatLineType::Info}); };
+	auto AddError = [&OutLines](FString Text) { OutLines.Add({MoveTemp(Text), EIaxStatLineType::Error}); };
+
+	// Backend status
 	{
 		TStringBuilder<256> BackendStatusText;
 		BackendStatusText << TEXT("IAS Backend Status: ");
-		BackendStatus.ToString(BackendStatusText);
+		BackendStatus->ToString(BackendStatusText);
 
 		{
 			BackendStatusText.Append(" | HttpMaxRange: ");
@@ -1069,18 +1089,17 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			{
 				BackendStatusText.Appendf(TEXT("%d KiB"), MaxRange);
 			}
-			
+
 			BackendStatusText.Append(" | DevMode: ");
 			BackendStatusText.Append(IsDevModeEnabled() ? TEXT("Enabled") : TEXT("Disabled"));
 		}
 
-		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(BackendStatusText.ToView()));
+		AddInfo(FString(BackendStatusText.ToView()));
 	}
 
-	// Print HostGroup info
-	FHostGroupManager::Get().ForEachHostGroup([&OutMessages](const FIASHostGroup& HostGroup)
+	// HostGroup info
+	FHostGroupManager::Get().ForEachHostGroup([&AddInfo, &AddError](const FIASHostGroup& HostGroup)
 		{
-			FCoreDelegates::EOnScreenMessageSeverity Verbosity = FCoreDelegates::EOnScreenMessageSeverity::Info;
 			TStringBuilder<256> Text;
 			Text << TEXT("HostGroup [") << HostGroup.GetName() << TEXT("] ");
 
@@ -1088,23 +1107,23 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			{
 				Text << HostGroup.GetPrimaryHostUrl();
 				Text << TEXT(" (") << HostGroup.GetPrimaryHostIndex() << TEXT("/") << HostGroup.GetHostUrls().Num() << TEXT(")");
+				AddInfo(FString(Text.ToView()));
 			}
 			else if (HostGroup.IsResolved())
 			{
 				Text << TEXT("Resolving...");
+				AddInfo(FString(Text.ToView()));
 			}
 			else
 			{
 				Text << TEXT("Disconnected");
-				Verbosity = FCoreDelegates::EOnScreenMessageSeverity::Error;
+				AddError(FString(Text.ToView()));
 			}
-
-			OutMessages.Add(Verbosity, FText::FromStringView(Text.ToView()));
 		});
 
-	// Print Http Stats
+	// Http stats
 	{
-		auto HttpStats = [&OutMessages](const TCHAR* Title, EHttpRequestType Type)
+		auto HttpStats = [&AddInfo](const TCHAR* Title, EHttpRequestType Type)
 			{
 				TStringBuilder<256> Builder;
 				Builder.Appendf(
@@ -1123,7 +1142,7 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 					Builder.Appendf(TEXT(" | Paused: %d"), NumPaused);
 				}
 
-				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Builder.ToView()));
+				AddInfo(FString(Builder.ToView()));
 			};
 
 		{
@@ -1157,7 +1176,7 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			}
 			else
 			{
-				RateLimit << TEXT("\u221E"); // Infinity symbol code
+				RateLimit << TEXT("\u221E");
 			}
 
 			TStringBuilder<256> Builder;
@@ -1174,19 +1193,18 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 				Builder << TEXT("(saturated)");
 			}
 
-			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Builder.ToView()));
+			AddInfo(FString(Builder.ToView()));
 		}
 
 		HttpStats(TEXT("IAS"), EHttpRequestType::Streaming);
 		HttpStats(TEXT("IAD"), EHttpRequestType::Installed);
 	}
 
-	// Print IAX CDN Cache rates
+	// CDN cache rates
 #if UE_TRACK_CDN_HIT_STATUS
 	{
 		TStringBuilder<256> Builder;
 		Builder << TEXT("IAX CDN: Hit/Miss/NoHdr: ");
-
 		Builder << GHttpCdnCacheHit;
 		Builder << TEXT("/") << GHttpCdnCacheMiss;
 		Builder << TEXT("/") << GHttpCdnCacheUnknown;
@@ -1200,22 +1218,20 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			Builder << TEXT("%");
 		}
 
-		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Builder.ToView()));
+		AddInfo(FString(Builder.ToView()));
 	}
-#endif //#if UE_TRACK_CDN_HIT_STATUS
+#endif // UE_TRACK_CDN_HIT_STATUS
 
-	// Print Streaming Cache
+	// Streaming cache
 	{
 		TStringBuilder<256> CachingText;
 		CachingText << TEXT("Streaming Cache: ");
-		if (BackendStatus.IsCacheEnabled())
+		if (BackendStatus->IsCacheEnabled())
 		{
 			const float CacheUsagePercent = GCacheMaxBytes > 0 ? 100.f * (float(GCacheCachedBytes.Get()) / float(GCacheMaxBytes)) : 0.f;
-
 			CachingText.Appendf(TEXT(" (%.1f%%) "), CacheUsagePercent);
 			CachingText << FText::AsMemory(GCacheCachedBytes.Get()).ToString();
 			CachingText << TEXT(" - (") << GCacheGetCount.Get() << TEXT(")");
-
 			CachingText << TEXT(" | Write: ") << FText::AsMemory(GCacheWrittenBytes.Get()).ToString();
 			CachingText << TEXT(" | Read: ") << FText::AsMemory(GCacheReadBytes.Get()).ToString();
 			CachingText << TEXT(" | Evict: ") << FText::AsMemory(GCacheEvictedBytes.Get()).ToString();
@@ -1223,9 +1239,7 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			{
 				CachingText << TEXT(" | Rejected: ") << FText::AsMemory(GCacheRejectBytes.Get()).ToString();
 			}
-
 			CachingText << TEXT(" (Boot: ") << GCacheBootMs << TEXT("ms)");
-
 			const double SuspendedSeconds = GCacheSuspendedSeconds.Get();
 			if (SuspendedSeconds > 0.0)
 			{
@@ -1234,13 +1248,13 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 		}
 		else
 		{
-			CachingText << TEXTVIEW("Streaming Cache: Disabled");
+			CachingText << TEXTVIEW("Disabled");
 		}
 
-		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(CachingText.ToView()));
+		AddInfo(FString(CachingText.ToView()));
 	}
 
-	// Print Streaming Cache errors
+	// Streaming cache errors
 	if (GHttpDecodeErrorCount[(uint8)EHttpRequestType::Streaming].Get() > 0 || GCacheDecodeErrorCount.Get() > 0 || GHttpErrorCount[(uint8)EHttpRequestType::Streaming].Get() > 0)
 	{
 		TStringBuilder<256> Builder;
@@ -1249,15 +1263,14 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			GHttpDecodeErrorCount[(uint8)EHttpRequestType::Streaming].Get(),
 			GHttpErrorCount[(uint8)EHttpRequestType::Streaming].Get()
 		);
-
-		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, FText::FromStringView(Builder.ToView()));
+		AddError(FString(Builder.ToView()));
 	}
 
-	// Print Install Cache
+	// Install cache
 	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 	{
 		FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-		if (InstallCacheCounters.CasType == CasType) // If a CAS type is not enabled, if will fall back to EOnDemandInstallCasType::General
+		if (InstallCacheCounters.CasType == CasType)
 		{
 			TStringBuilder<256> Sb;
 			Sb << LexToString(CasType);
@@ -1267,10 +1280,31 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			Sb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
 			Sb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
 			Sb << TEXT(" | Read: ") << FText::AsMemory(InstallCacheCounters.ReadBytes.Get()).ToString();
-			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Sb.ToView()));
+			AddInfo(FString(Sb.ToView()));
 		}
 	}
 
+	return true;
+#else
+	OutLines.Reset();
+	return false;
+#endif // UE_ENABLE_ONSCREEN_STATISTICS
+}
+
+void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityMessageMap& OutMessages)
+{
+#if UE_ENABLE_ONSCREEN_STATISTICS
+	TArray<FIaxStatLine> Lines;
+	if (GatherIaxOnScreenStatLines(Lines))
+	{
+		for (const FIaxStatLine& Line : Lines)
+		{
+			const FCoreDelegates::EOnScreenMessageSeverity Severity = Line.Type == EIaxStatLineType::Error
+				? FCoreDelegates::EOnScreenMessageSeverity::Error
+				: FCoreDelegates::EOnScreenMessageSeverity::Info;
+			OutMessages.Add(Severity, FText::FromString(Line.Text));
+		}
+	}
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 }
 

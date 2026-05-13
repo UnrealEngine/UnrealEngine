@@ -643,6 +643,20 @@ enum class EOnDemandStreamingOptions : uint8
 };
 ENUM_CLASS_FLAGS(EOnDemandStreamingOptions);
 
+/** Severity of a single IAX on-screen statistics line. */
+enum class EIaxStatLineType : uint8
+{
+	Info,
+	Error,
+};
+
+/** A single line of IAX on-screen statistics text. */
+struct FIaxStatLine
+{
+	FString Text;
+	EIaxStatLineType Type = EIaxStatLineType::Info;
+};
+
 /** Interface for installing and streaming content on-demand. */
 class IOnDemandIoStore
 {
@@ -730,6 +744,12 @@ public:
 	virtual void SetStreamingOptions(EOnDemandStreamingOptions Options) = 0;
 	/** Returns statistics about the network */
 	virtual void GetHttpStats(FOnDemandHttpStats& Out) const = 0;
+	/**
+	 * Clears OutLines and populates it with the current IAX statistics formatted for on-screen display.
+	 * Returns false if statistics are unavailable (e.g. the backend has not been initialized),
+	 * in which case OutLines is left empty.
+	 */
+	virtual bool GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines) const = 0;
 	/**
 	 * Reports the statistics for the current OnDemandBackend. It will record any events that have occurred from the last time that this was called.
 	 * This is a legacy method, prefer using StartAnalyticsRecording if possible.

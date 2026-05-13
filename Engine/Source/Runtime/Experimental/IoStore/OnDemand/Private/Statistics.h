@@ -107,6 +107,8 @@ public:
 	void OnHttpPaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpUnpaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 
+	const FBackendStatus* GetBackendStatus() const IAS_STATISTICS_IMPL(nullptr)
+
 private:
 
 #if IAS_WITH_STATISTICS
@@ -187,5 +189,14 @@ public:
 };
 
 #undef IAS_STATISTICS_IMPL
+
+#if IAS_WITH_STATISTICS
+/**
+ * Clears OutLines and populates it with the current IAX statistics formatted for on-screen display.
+ * Returns false if statistics are unavailable (e.g. the backend has not been initialized),
+ * in which case OutLines is left empty.
+ */
+bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines);
+#endif // IAS_WITH_STATISTICS
 
 } // namespace UE::IoStore
