@@ -1197,8 +1197,8 @@ void CSemanticProgram::PopulateCoreAPI()
 		};
 
     // Create all the effects sets we use in intrinsics here and assert if any of them are technically illegal (ie. couldn't be created from Verse code)
-    SEffectSet ConvergesEffectSet             = ConvertEffectClassesToEffectSet({ _convergesClass },                             EffectSets::FunctionDefault).GetValue();
-    SEffectSet ConvergesDecidesEffectSet      = ConvertEffectClassesToEffectSet({ _convergesClass, _decidesClass },              EffectSets::FunctionDefault).GetValue();
+    SEffectSet ConvergesEffectSet             = ConvertEffectClassesToEffectSet({ _convergesClass, _predictsClass },             EffectSets::FunctionDefault).GetValue();
+    SEffectSet ConvergesDecidesEffectSet      = ConvertEffectClassesToEffectSet({ _convergesClass, _decidesClass, _predictsClass }, EffectSets::FunctionDefault).GetValue();
     SEffectSet ConvergesReadsDecidesPredictsEffectSet = ConvertEffectClassesToEffectSet({ _convergesClass, _readsClass, _decidesClass, _predictsClass }, EffectSets::FunctionDefault).GetValue();
     SEffectSet ConvergesReadsDecidesEffectSet = ConvertEffectClassesToEffectSet({ _convergesClass, _readsClass, _decidesClass }, EffectSets::FunctionDefault).GetValue();
     SEffectSet ComputesEffectSet              = ConvertEffectClassesToEffectSet({ _computesClass },                              EffectSets::FunctionDefault).GetValue();
@@ -1863,16 +1863,16 @@ void CSemanticProgram::PopulateEffectDescriptorTable()
     ULANG_ASSERTF(!bEffectsTablePopulated, "Reinitializing the effects table is not allowed!");
     bEffectsTablePopulated = true;
 
-    //                            Effect Key              EffectSet to apply              Effect bits to rescind before applying effect                                                                               Effect classes that can't coexist or are considered redundant with the key class                               Allow in decomposition
-    _EffectDescriptorTable.Insert(_readsClass,            { EffectSets::Reads,            EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,                           { _transactsClass } });
-    _EffectDescriptorTable.Insert(_writesClass,           { EffectSets::Writes,           EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,                           { _transactsClass } });
-    _EffectDescriptorTable.Insert(_allocatesClass,        { EffectSets::Allocates,        EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,                           { _transactsClass, _variesClassDeprecated } });
-    _EffectDescriptorTable.Insert(_transactsClass,        { EffectSets::Transacts,        EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,                           { _readsClass, _writesClass, _allocatesClass, _variesClassDeprecated, _computesClass, _convergesClass } });
-    _EffectDescriptorTable.Insert(_computesClass,         { EffectSets::Computes,         EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,       { _transactsClass, _variesClassDeprecated, _convergesClass } });
-    _EffectDescriptorTable.Insert(_convergesClass,        { EffectSets::Converges,        EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,       { _transactsClass, _variesClassDeprecated, _computesClass  } });
-    _EffectDescriptorTable.Insert(_suspendsClass,         { EffectSets::Suspends,         EEffect::suspends,                                                                                                          {} });
-    _EffectDescriptorTable.Insert(_decidesClass,          { EffectSets::Decides,          EEffect::decides,                                                                                                           {} });
-    _EffectDescriptorTable.Insert(_predictsClass,         { {},                           EEffect::dictates,                                                                                                          {} });
+    //                            Effect Key              EffectSet to apply              Effect bits to rescind before applying effect                                                                Effect classes that can't coexist or are considered redundant with the key class                               Allow in decomposition
+    _EffectDescriptorTable.Insert(_readsClass,            { EffectSets::Reads,            EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                            { _transactsClass } });
+    _EffectDescriptorTable.Insert(_writesClass,           { EffectSets::Writes,           EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                            { _transactsClass } });
+    _EffectDescriptorTable.Insert(_allocatesClass,        { EffectSets::Allocates,        EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                            { _transactsClass, _variesClassDeprecated } });
+    _EffectDescriptorTable.Insert(_transactsClass,        { EffectSets::Transacts,        EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                            { _readsClass, _writesClass, _allocatesClass, _variesClassDeprecated, _computesClass, _convergesClass } });
+    _EffectDescriptorTable.Insert(_computesClass,         { EffectSets::Computes,         EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,        { _transactsClass, _variesClassDeprecated, _convergesClass } });
+    _EffectDescriptorTable.Insert(_convergesClass,        { EffectSets::Converges,        EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,        { _transactsClass, _variesClassDeprecated, _computesClass  } });
+    _EffectDescriptorTable.Insert(_suspendsClass,         { EffectSets::Suspends,         EEffect::suspends,                                                                                       {} });
+    _EffectDescriptorTable.Insert(_decidesClass,          { EffectSets::Decides,          EEffect::decides,                                                                                        {} });
+    _EffectDescriptorTable.Insert(_predictsClass,         { {},                           EEffect::dictates,                                                                                       {} });
 
     _EffectDescriptorTable.Insert(_variesClassDeprecated, { EffectSets::VariesDeprecated, EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                                               { _transactsClass, _allocatesClass, _computesClass, _convergesClass },                                         false });
 
