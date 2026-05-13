@@ -547,7 +547,11 @@ void FToolableTimeline::HandleOutlinerSelectionChanged()
 		TimeSliderController->DeactivateTool();
 	}
 
-	RequestRecacheChannels();
+	// "All" key display already gathers the full channel set, so selection changes should not rebuild it
+	if (GetKeyDisplay() != ETimelineKeyDisplay::All)
+	{
+		RequestRecacheChannels();
+	}
 }
 
 ETimelineKeyDisplay FToolableTimeline::GetKeyDisplay() const
