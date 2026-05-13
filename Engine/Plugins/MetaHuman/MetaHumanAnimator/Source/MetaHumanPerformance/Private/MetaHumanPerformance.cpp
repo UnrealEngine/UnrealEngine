@@ -3066,6 +3066,44 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		OnProcessingFinishedDynamic.Broadcast();
 
+		if (InPipelineData->GetExitStatus() == UE::MetaHuman::Pipeline::EPipelineExitStatus::Ok)
+		{
+			// Warn when a footage-based face solve was expected but no frame contains
+			// face-solver curves. Audio-only inputs have no face detection step and
+			// are excluded. Tongue animation will generate 20 curves, so for animation
+			// to be considered present there must be at least 21 curves. With no audio
+			// track the tongue solver cannot run, so any single curve indicates a face.
+			const int32 MinFaceCurveCount = (GetAudioForProcessing() != nullptr) ? 21 : 1;
+
+			const bool bFaceProcessingExpected =
+				InputType == EDataInputType::DepthFootage ||
+				(InputType == EDataInputType::MonoFootage && bFaceTracking);
+
+			constexpr float MissingFaceFractionThreshold = 0.5f;
+
+			if (bFaceProcessingExpected && AnimationData.Num() > 0)
+			{
+				int64 FramesWithoutFace = 0;
+				for (const FFrameAnimationData& Frame : AnimationData)
+				{
+					if (Frame.AnimationData.Num() < MinFaceCurveCount)
+					{
+						++FramesWithoutFace;
+					}
+				}
+
+				const float MissingFraction = static_cast<float>(FramesWithoutFace) / static_cast<float>(AnimationData.Num());
+				if (MissingFraction > MissingFaceFractionThreshold)
+				{
+					UE_LOGF(LogMetaHumanPerformance, Warning,
+						"No face was detected in %lld of %lld processed frames (%.1f%%) in range [%u, %u]. "
+						"See https://dev.epicgames.com/documentation/metahuman/facial-performance-capture-guidelines for guidance on capture and processing.",
+						FramesWithoutFace, static_cast<int64>(AnimationData.Num()), MissingFraction * 100.0f,
+						StartFrameToProcess, EndFrameToProcess);
+				}
+			}
+		}
+
 		PipelineFrameRangesIndex = 0;
 		PipelineFrameRanges.Reset();
 		PipelineStage = 0;
