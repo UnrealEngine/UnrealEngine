@@ -6374,6 +6374,7 @@ namespace UnrealBuildTool
 			if (Rules.bEnableTrace)
 			{
 				GlobalCompileEnvironment.Definitions.Add("UE_TRACE_ENABLED=1");
+				GlobalCompileEnvironment.Definitions.Add("UE_TRACE_ASSERT_FMT=checkf");
 			}
 			else
 			{
@@ -6383,6 +6384,7 @@ namespace UnrealBuildTool
 			if (Rules.bForceEnableTrace)
 			{
 				GlobalCompileEnvironment.Definitions.Add("UE_TRACE_FORCE_ENABLED=1");
+				GlobalCompileEnvironment.Definitions.Add("UE_TRACE_ASSERT_FMT=checkf");
 			}
 			else
 			{

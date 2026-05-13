@@ -176,3 +176,19 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
 #if !defined(UE_TRACE_EMIT_STATISTICS)
 #	define UE_TRACE_EMIT_STATISTICS UE_TRACE_STATISTICS_ENABLED
 #endif
+
+/**
+ * Assert functionality. When integrating TraceLog define this to let it use 
+ * built in assert functionality. The format string is specified using wide char.
+ *
+ * @note: Asserts must only be used in inlined code due linking.
+ * @note: See UE checkf for expected format
+ * @note: In UE with non-monolithic targets, TraceLog module cannot use asserts. So
+ * we use the suppress macro to reset any global defines.
+ */
+#if defined(UE_TRACE_SUPPRESS_ASSERT)
+#	undef UE_TRACE_ASSERT_FMT
+#endif
+#if !defined(UE_TRACE_ASSERT_FMT)
+#	define	UE_TRACE_ASSERT_FMT(Cond, Fmt, ...)
+#endif
