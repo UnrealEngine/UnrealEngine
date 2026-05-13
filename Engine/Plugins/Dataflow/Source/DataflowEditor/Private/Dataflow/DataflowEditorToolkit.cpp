@@ -664,9 +664,18 @@ void FDataflowEditorToolkit::RegisterContextHandlers()
 	}
 
 	FDataflowAssetDelegates::OnNodeInvalidated.AddSP(this, &FDataflowEditorToolkit::OnNodeInvalidated);
-	FDataflowAssetDelegates::OnDataflowPostEditUndo.AddSPLambda(this, [this](UDataflow& DataflowAsset)
+	FDataflowAssetDelegates::OnDataflowPostEditUndo.AddSPLambda(this, [this, EditorContent](UDataflow& DataflowAsset)
 		{
-			if (NodeDetailsEditor.IsValid())
+			// An undo/redo may have changed which Dataflow the owning asset references
+			// (e.g. undoing the creation of a new embedded Dataflow on a Groom). If the
+			// panel is no longer in sync with the owner, rebind the graph editor.
+			if (EditorContent->GetDataflowAsset() != GetDataflowAsset(EditorContent->GetDataflowOwner()))
+			{
+				ResetEditor();
+				
+			}
+
+			if (NodeDetailsEditor.IsValid() && IsValid(&DataflowAsset))
 			{
 				// Bug in SStructureDetailsView (UE-349909) causes the UI to get out of sync and requires the view to be recreated
 				TSet<TObjectPtr<UObject>> SelectionSet;
@@ -1983,7 +1992,7 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 
 		if (bSingleSelectionChanged)
 		{
-			// if alt is pressed, select make sure the first component is selected
+			// if alt is pressed, select make sure the first component is selected 
 			if (GetDataflowGraphEditor()->IsAltDown())
 			{
 				if (ConstructionScene)
@@ -1991,21 +2000,6 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 					ConstructionScene->SelectNodeComponents(NewSelectedNode);
 				}
 			}
-		}
-	}
-
-	// Views are read-only: they never trigger evaluation on their own. In Automatic mode, eagerly
-	// evaluate the just-selected node so that the view-mode picker (SetConstructionViewModeForNode
-	// below, which queries IRenderableType::CanRender) and downstream views (which ReadValue cache)
-	// see freshly populated data on the very same tick.
-	if (bSingleSelectionChanged
-		&& NewSelectedNode
-		&& EvaluationMode == EDataflowEditorEvaluationMode::Automatic)
-	{
-		if (const TSharedPtr<FDataflowNode> DataflowNode = NewSelectedNode->GetDataflowNode())
-		{
-			UE::Dataflow::FTimestamp Timestamp = UE::Dataflow::FTimestamp::Invalid;
-			EvaluateNode(DataflowNode.Get(), /*Output*/nullptr, Timestamp);
 		}
 	}
 

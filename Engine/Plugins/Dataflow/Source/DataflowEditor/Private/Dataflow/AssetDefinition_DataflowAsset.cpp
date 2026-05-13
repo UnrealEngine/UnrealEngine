@@ -17,11 +17,13 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "IContentBrowserSingleton.h"
 #include "Math/Color.h"
+#include "ScopedTransaction.h"
 #include "Misc/FileHelper.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Dataflow/DataflowEditorToolkit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DataflowAsset)
 
@@ -250,17 +252,32 @@ namespace UE::DataflowAssetDefinitionHelpers
 		{
 		case EDataflowPickerResult::Template:
 		{
+			// Wrap creation + assignment in a single transaction so undo reverts atomically.
+			const FScopedTransaction Transaction(LOCTEXT("SetDataflowFromTemplate", "Set Dataflow From Template"));
+			Asset->Modify();
+
 			// Load the chosen template; nullptr means Blank (TemplateId == NAME_None).
 			const FString TemplatePath = PickerResult.TemplateId.ToString();
 			UDataflow* const Source = (TemplatePath.IsEmpty() || PickerResult.TemplateId.IsNone())
 				? nullptr
 				: LoadObject<UDataflow>(nullptr, *TemplatePath);
 
+			// If an embedded Dataflow with the canonical name already exists on this asset,
+			// using the same name again would cause DuplicateObject/NewObject to TRASH the
+			// existing one to free the name. The Modify() snapshot we just took points at
+			// that existing object. Trashing it leaves the snapshot referencing a Garbage
+			// pointer, so undo can't restore a live previous Dataflow. We thus need to generate a unique
+			// name when a collision would happen so the previous embedded stays alive.
+			const FName DesiredName = TEXT("EmbeddedDataflow");
+			const FName EmbedName = StaticFindObjectFast(UDataflow::StaticClass(), Asset, DesiredName) != nullptr
+				? MakeUniqueObjectName(Asset, UDataflow::StaticClass(), DesiredName)
+				: DesiredName;
+
 			// Embed a duplicate of the template, or a new empty graph for Blank.
 			// Embedded dataflows are owned by the asset - no standalone/public flags.
 			UDataflow* Embedded = Source
-				? DuplicateObject<UDataflow>(Source, Asset, TEXT("EmbeddedDataflow"))
-				: NewObject<UDataflow>(Asset, UDataflow::StaticClass(), TEXT("EmbeddedDataflow"), RF_Transactional);
+				? DuplicateObject<UDataflow>(Source, Asset, EmbedName)
+				: NewObject<UDataflow>(Asset, UDataflow::StaticClass(), EmbedName, RF_Transactional);
 
 			if (Embedded)
 			{
@@ -270,7 +287,6 @@ namespace UE::DataflowAssetDefinitionHelpers
 					Embedded->SetFlags(RF_Transactional);
 				}
 				UE::Dataflow::InstanceUtils::SetDataflowAssetOnObject(Embedded, Asset);
-				Asset->Modify();
 			}
 			return true;
 		}
@@ -280,8 +296,9 @@ namespace UE::DataflowAssetDefinitionHelpers
 			// Reference the selected asset directly - no duplication.
 			if (UDataflow* const SharedDataflow = Cast<UDataflow>(PickerResult.SelectedAsset.GetAsset()))
 			{
-				UE::Dataflow::InstanceUtils::SetDataflowAssetOnObject(SharedDataflow, Asset);
+				const FScopedTransaction Transaction(LOCTEXT("SetDataflowFromExistingAsset", "Set Dataflow From Existing Asset"));
 				Asset->Modify();
+				UE::Dataflow::InstanceUtils::SetDataflowAssetOnObject(SharedDataflow, Asset);
 			}
 			return true;
 		}
@@ -359,6 +376,38 @@ namespace UE::DataflowAssetDefinitionHelpers
 			if (UObject* AssetBase = AssetData.GetAsset())
 			{
 				UE::DataflowAssetDefinitionHelpers::SetDataflowFromTemplatePicker(AssetBase);
+
+				if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+				{
+					// note : we cannot use CloseAllEditorsForAsset for the Dataflow Editor , the persona based editor seem to have an issue with calling this
+					// and will crash if because of an order of destruction issue with the toolkit. the path to solve it is unclear and may be risky
+					// As an alternative let's not reload the dataflow editor and leverage the in place dataflow asset change feature that already exists
+					bool bDataflowEditorAlreadyOpened = false;
+
+					TArray<IAssetEditorInstance*> EditorInstances = AssetEditorSubsystem->FindEditorsForAssetAndSubObjects(AssetBase);
+					for (IAssetEditorInstance* EditorInstance : EditorInstances)
+					{
+						if (EditorInstance->GetEditorName() != "DataflowEditor")
+						{
+							EditorInstance->CloseWindow(EAssetEditorCloseReason::CloseAllEditorsForAsset);
+						}
+						else if (!bDataflowEditorAlreadyOpened && EditorInstance->GetEditorName() == "DataflowEditor")
+						{
+							if (FDataflowEditorToolkit* DataflowEditorToolkit = static_cast<FDataflowEditorToolkit*>(EditorInstance))
+							{
+								DataflowEditorToolkit->OnDataflowAssetChanged();
+							}
+							bDataflowEditorAlreadyOpened = true;
+						}
+					}
+					AssetEditorSubsystem->OnAssetEditorRequestClose().Broadcast(AssetBase, EAssetEditorCloseReason::CloseAllEditorsForAsset);
+
+					if (!bDataflowEditorAlreadyOpened)
+					{
+						// Open a new editor to be able to edit the asset with dataflow
+						AssetEditorSubsystem->OpenEditorForAsset(AssetBase);
+					}
+				}
 			}
 		}
 	}
