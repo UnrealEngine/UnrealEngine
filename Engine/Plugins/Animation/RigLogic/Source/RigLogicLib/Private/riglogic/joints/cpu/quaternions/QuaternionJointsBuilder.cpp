@@ -370,9 +370,6 @@ JointsEvaluator::Pointer QuaternionJointsBuilder::build() {
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
-    meta->pushBackEvaluator(EvaluatorType::Concrete);
-    auto factory = UniqueInstance<QuaternionJointsEvaluator, JointsEvaluator>::with(memRes);
-
     RuntimeTemplateInstantiator instantiator{&config};
     using StrategyPointer = UniqueInstance<JointGroupQuaternionCalculationStrategy>::PointerType;
     auto strategy = instantiator.invoke<JointGroupQuaternionStrategyFactory, StrategyPointer>(config.rotationType,
@@ -380,6 +377,14 @@ JointsEvaluator::Pointer QuaternionJointsBuilder::build() {
                                                                                               meta->rotationSigns,
                                                                                               rotationUnit,
                                                                                               memRes);
+
+    if (strategy == nullptr) {
+        meta->pushBackEvaluator(EvaluatorType::Null);
+        return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
+    }
+
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
+    auto factory = UniqueInstance<QuaternionJointsEvaluator, JointsEvaluator>::with(memRes);
     return factory.create(std::move(strategy), std::move(jointGroups), nullptr, memRes);
 }
 

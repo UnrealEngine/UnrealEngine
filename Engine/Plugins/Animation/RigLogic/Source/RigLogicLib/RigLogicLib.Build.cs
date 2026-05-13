@@ -26,7 +26,7 @@ namespace UnrealBuildTool.Rules
 
 			Type = ModuleType.CPlusPlus;
 
-			PrivateDefinitions.Add("RL_BUILD_WITH_XYZ_ROTATION_ORDER");
+			PublicDefinitions.Add("RL_BUILD_WITH_XYZ_ROTATION_ORDER");
 
 			if (Target.LinkType != TargetLinkType.Monolithic)
 			{

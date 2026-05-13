@@ -40,6 +40,70 @@ DEFINE_STAT(STAT_RigLogic_CalculateAnimatedMapsTime);
 
 #endif  // STATS
 
+static bool IsRotationSequenceCompiledIn(ERotationSequence RotationSequence)
+{
+	switch (RotationSequence)
+	{
+#if defined(RL_BUILD_WITH_XYZ_ROTATION_ORDER)
+	case ERotationSequence::XYZ: return true;
+#endif
+#if defined(RL_BUILD_WITH_XZY_ROTATION_ORDER)
+	case ERotationSequence::XZY: return true;
+#endif
+#if defined(RL_BUILD_WITH_YXZ_ROTATION_ORDER)
+	case ERotationSequence::YXZ: return true;
+#endif
+#if defined(RL_BUILD_WITH_YZX_ROTATION_ORDER)
+	case ERotationSequence::YZX: return true;
+#endif
+#if defined(RL_BUILD_WITH_ZXY_ROTATION_ORDER)
+	case ERotationSequence::ZXY: return true;
+#endif
+#if defined(RL_BUILD_WITH_ZYX_ROTATION_ORDER)
+	case ERotationSequence::ZYX: return true;
+#endif
+	}
+	return false;
+}
+
+static const TCHAR* LexToString(ERotationSequence RotationSequence)
+{
+	switch (RotationSequence)
+	{
+	case ERotationSequence::XYZ: return TEXT("XYZ");
+	case ERotationSequence::XZY: return TEXT("XZY");
+	case ERotationSequence::YXZ: return TEXT("YXZ");
+	case ERotationSequence::YZX: return TEXT("YZX");
+	case ERotationSequence::ZXY: return TEXT("ZXY");
+	case ERotationSequence::ZYX: return TEXT("ZYX");
+	}
+	return TEXT("<unknown>");
+}
+
+static FString GetCompiledInRotationSequencesString()
+{
+	TArray<const TCHAR*, TInlineAllocator<6>> Compiled;
+#if defined(RL_BUILD_WITH_XYZ_ROTATION_ORDER)
+	Compiled.Add(TEXT("XYZ"));
+#endif
+#if defined(RL_BUILD_WITH_XZY_ROTATION_ORDER)
+	Compiled.Add(TEXT("XZY"));
+#endif
+#if defined(RL_BUILD_WITH_YXZ_ROTATION_ORDER)
+	Compiled.Add(TEXT("YXZ"));
+#endif
+#if defined(RL_BUILD_WITH_YZX_ROTATION_ORDER)
+	Compiled.Add(TEXT("YZX"));
+#endif
+#if defined(RL_BUILD_WITH_ZXY_ROTATION_ORDER)
+	Compiled.Add(TEXT("ZXY"));
+#endif
+#if defined(RL_BUILD_WITH_ZYX_ROTATION_ORDER)
+	Compiled.Add(TEXT("ZYX"));
+#endif
+	return Compiled.Num() > 0 ? FString::Join(Compiled, TEXT(", ")) : FString(TEXT("<none>"));
+}
+
 void FRigLogicConfiguration::PostSerialize(const FArchive& Ar)
 {
 	if (Ar.IsLoading())
@@ -123,6 +187,19 @@ FRigLogic::FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Con
 	CachedEnableMultiThreadMLCompute{Configuration.EnableMultiThreadMLComputePerPlatform.GetValue()}
 {
 	UpdateAppliedRigLogicConfig(Configuration, RigLogic.Get());
+	// RigLogicLib only compiles rotation-sequence templates that are explicitly enabled
+	// via RL_BUILD_WITH_<ORDER>_ROTATION_ORDER. If a rotation-sequence for which support
+	// was not compiled-in is chosen, the joint evaluator of RigLogic will output no
+	// deltas at all (null evaluator, works but no output).
+	const ERotationSequence RotationSequence = Reader->GetRotationSequence();
+	if (!IsRotationSequenceCompiledIn(RotationSequence))
+	{
+		UE_LOGF(LogRigLogic, Warning,
+			"DNA rotation sequence '%ls' is not compiled into this RigLogicLib build. "
+			"Compiled-in rotation sequences: [%ls]. No joint deltas will be output by RigLogic.",
+			LexToString(RotationSequence),
+			*GetCompiledInRotationSequencesString());
+	}
 }
 
 FRigLogic::FRigLogic(FArchive* Archive, const FRigLogicConfiguration& Config) :

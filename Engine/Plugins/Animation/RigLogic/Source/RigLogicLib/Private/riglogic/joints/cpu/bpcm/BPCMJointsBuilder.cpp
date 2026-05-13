@@ -435,17 +435,21 @@ JointsEvaluator::Pointer BPCMJointsBuilder::build() {
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
-    meta->pushBackEvaluator(EvaluatorType::Concrete);
-
     RuntimeTemplateInstantiator instantiator{&config};
-    auto jointGroups = instantiator.invoke<StorageSnapshot, Vector<JointGroupView>>(storage, memRes);
-
     using StrategyPointer = UniqueInstance<JointGroupLinearCalculationStrategy>::PointerType;
     auto strategy = instantiator.invoke<JointGroupLinearStrategyFactory, StrategyPointer>(config.rotationType,
                                                                                           meta->rotationSequence,
                                                                                           meta->rotationSigns,
                                                                                           rotationUnit,
                                                                                           memRes);
+
+    if (strategy == nullptr) {
+        meta->pushBackEvaluator(EvaluatorType::Null);
+        return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
+    }
+
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
+    auto jointGroups = instantiator.invoke<StorageSnapshot, Vector<JointGroupView>>(storage, memRes);
     auto factory = UniqueInstance<Evaluator, JointsEvaluator>::with(memRes);
     return factory.create(std::move(storage), std::move(jointGroups), std::move(strategy), nullptr, memRes);
 }
