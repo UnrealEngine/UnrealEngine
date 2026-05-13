@@ -149,10 +149,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API void IterateReferences(const FMetaSoundAssetKey& InKey, TFunctionRef<void(const FMetaSoundAssetKey&)> VisitFunction) const;
 #endif // WITH_EDITOR
 
-		UE_API virtual void ReloadMetaSoundAssets() const override;
 		UE_API virtual void RemoveAsset(const UObject& InObject) override;
 		UE_API virtual void RemoveAsset(const FAssetData& InAssetData) override;
 		UE_API virtual void RenameAsset(const FAssetData& InAssetData, const FString& InOldObjectPath) override;
+		UE_API virtual void ReregisterLoadedAssets() const override;
 		UE_API virtual void SetLogActiveAssetsOnShutdown(bool bInLogActiveAssetsOnShutdown) override;
 		UE_API virtual FMetasoundAssetBase* TryLoadAssetFromKey(const FMetaSoundAssetKey& InKey) const override;
 		UE_API virtual bool TryGetAssetIDFromClassName(const FMetasoundFrontendClassName& InClassName, FGuid& OutGuid) const override;

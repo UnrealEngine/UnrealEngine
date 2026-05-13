@@ -797,7 +797,7 @@ namespace Metasound::Editor
 						}
 					}
 
-					IMetaSoundAssetManager::GetChecked().ReloadMetaSoundAssets();
+					IMetaSoundAssetManager::GetChecked().ReregisterLoadedAssets();
 				}
 			});
 			FEditorDelegates::EndPIE.AddWeakLambda(EditorSettings, [](const bool /* bSimulating */)

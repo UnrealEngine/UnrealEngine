@@ -328,8 +328,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase, const TSet<FSoftObjectPath>* Paths = nullptr) { }
 #endif // WITH_EDITORONLY_DATA
 
-		// Synchronously requests unregister and re-register of all loaded MetaSound assets node class entries.
-		virtual void ReloadMetaSoundAssets() const = 0;
+		UE_DEPRECATED(5.8, "Use 'ReregisterLoadedAssets' instead.")
+		virtual void ReloadMetaSoundAssets() const { ReregisterLoadedAssets(); }
 
 		// Removes object from MetaSound asset manager
 		virtual void RemoveAsset(const UObject& InObject) = 0;
@@ -339,6 +339,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Updates the given MetaSound's asset record with the new name and optionally reregisters it with the Frontend Node Class Registry.
 		virtual void RenameAsset(const FAssetData& InAssetData, const FString& InOldObjectPath) = 0;
+
+		// Finds all currently loaded assets and re-registers them with the MetasoundUObjectRegistry. Ensures all paged data is targeted
+		// appropriately and can be expensive.
+		virtual void ReregisterLoadedAssets() const = 0;
 
 #if WITH_EDITORONLY_DATA
 		// Sets all access flags to the provided flags for the given assets. Optionally, recurses the given paths.
