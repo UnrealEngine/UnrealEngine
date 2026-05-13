@@ -113,6 +113,20 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static bool IsVoiceChatEnabled();
 	static bool HasRecordPermission();
 
+	/**
+	 * Tri-state microphone (Apple "record") permission query, parallel to GetNotificationAuthorizationStatus.
+	 * HasRecordPermission can't distinguish "user explicitly denied" from "user has never been asked", which
+	 * callers need in order to decide between triggering the OS popup and opening app settings.
+	 */
+	enum class EIOSAuthMicrophonePermissionStatus : uint8
+	{
+		NotDetermined,
+		Denied,
+		Granted,
+		Unknown
+	};
+	static EIOSAuthMicrophonePermissionStatus GetMicrophonePermissionStatus();
+
 	//////// Platform specific
 	static int GetDefaultStackSize();
 	static void HandleLowMemoryWarning();

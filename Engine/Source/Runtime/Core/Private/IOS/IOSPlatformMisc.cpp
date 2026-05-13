@@ -56,6 +56,13 @@
 
 #import <UserNotifications/UserNotifications.h>
 
+#if !PLATFORM_TVOS
+#if defined(__IPHONE_17_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_17_0
+#import <AVFAudio/AVAudioApplication.h>
+#endif
+#import <AVFoundation/AVAudioSession.h>
+#endif
+
 #include <sys/sysctl.h> // sysctlbyname
 
 #include "Apple/PostAppleSystemHeaders.h"
@@ -1400,6 +1407,37 @@ bool FIOSPlatformMisc::HasRecordPermission()
 	return [[IOSAppDelegate GetDelegate] HasRecordPermission];
 #else
 	return false;
+#endif
+}
+
+FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus FIOSPlatformMisc::GetMicrophonePermissionStatus()
+{
+#if PLATFORM_TVOS
+	return EIOSAuthMicrophonePermissionStatus::Denied;
+#elif defined(__IPHONE_17_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_17_0
+	switch ([[AVAudioApplication sharedInstance] recordPermission])
+	{
+	case AVAudioApplicationRecordPermissionUndetermined:
+		return EIOSAuthMicrophonePermissionStatus::NotDetermined;
+	case AVAudioApplicationRecordPermissionDenied:
+		return EIOSAuthMicrophonePermissionStatus::Denied;
+	case AVAudioApplicationRecordPermissionGranted:
+		return EIOSAuthMicrophonePermissionStatus::Granted;
+	default:
+		return EIOSAuthMicrophonePermissionStatus::Unknown;
+	}
+#else
+	switch ([[AVAudioSession sharedInstance] recordPermission])
+	{
+	case AVAudioSessionRecordPermissionUndetermined:
+		return EIOSAuthMicrophonePermissionStatus::NotDetermined;
+	case AVAudioSessionRecordPermissionDenied:
+		return EIOSAuthMicrophonePermissionStatus::Denied;
+	case AVAudioSessionRecordPermissionGranted:
+		return EIOSAuthMicrophonePermissionStatus::Granted;
+	default:
+		return EIOSAuthMicrophonePermissionStatus::Unknown;
+	}
 #endif
 }
 

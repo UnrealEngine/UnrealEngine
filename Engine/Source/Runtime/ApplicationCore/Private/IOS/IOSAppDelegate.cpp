@@ -845,7 +845,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 
 -(bool)HasRecordPermission
 {
-#if PLATFORM_TVOS || PLATFORM_VISIONOS
+#if PLATFORM_TVOS
 	// TVOS does not have sound recording capabilities.
 	return false;
 #elif (defined(__IPHONE_17_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_17_0)
@@ -857,7 +857,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 
 -(void)RequestRecordPermission:(TFunction<void(bool)>)OnComplete
 {
-#if PLATFORM_TVOS || PLATFORM_VISIONOS
+#if PLATFORM_TVOS
 	// TVOS does not have sound recording capabilities.
 	return;
 #elif (defined(__IPHONE_17_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_17_0)
