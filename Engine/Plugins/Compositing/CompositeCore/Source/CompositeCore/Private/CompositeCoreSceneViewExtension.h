@@ -148,6 +148,9 @@ private:
 	/** View modes for which the compositing is allowed. */
 	TSet<EViewModeIndex> AllowedViewModes;
 
+	/** Game-thread copy of the active viewport filter, consulted by SetupView. */
+	TOptional<UE::CompositeCore::FActiveViewportFilter> ActiveViewportFilter;
+
 	/** List of scene captures to render-update this frame. */
 	TArray<TWeakObjectPtr<USceneCaptureComponent2D>> SceneCapturesUpdateQueue;
 
