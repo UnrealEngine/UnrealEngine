@@ -2391,12 +2391,6 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 
 		GetOrCreateDataOverridesWidget()->SetNodeBeingInspected(InspectedNode);
 
-		if (InspectedNode && InspectedNodesAfter.Contains(InspectedNode))
-		{
-			InspectedNode->SetInspected(true);
-			bIsInspecting = true;
-		}
-
 		for (UPCGEditorGraphNodeBase* BeforeNode : InspectedNodesBefore)
 		{
 			if (BeforeNode &&
@@ -2409,6 +2403,12 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 			{
 				BeforeNode->SetInspected(false);
 			}
+		}
+		
+		if (InspectedNode && InspectedNodesAfter.Contains(InspectedNode))
+		{
+			InspectedNode->SetInspected(true);
+			bIsInspecting = true;
 		}
 	}
 
