@@ -457,9 +457,14 @@ static FAutoConsoleVariableRef CVarPSOPrecacheKeepInMemoryComputeMaxNum(
 	TEXT("If set to 0, no limit will be applied (not recommended outside of testing, as it can cause unbounded memory usage)."),
 	ECVF_RenderThreadSafe);
 
+bool ShouldKeepPrecachedPSOsForIHV()
+{
+	return (IsRHIDeviceNVIDIA() || IsRHIDeviceQualcomm());
+}
+
 bool ShouldKeepPrecachedPSOsInMemory()
 {
-	return GPSOPrecacheKeepInMemoryUntilUsed && (IsRHIDeviceNVIDIA() || IsRHIDeviceQualcomm());
+	return GPSOPrecacheKeepInMemoryUntilUsed && ShouldKeepPrecachedPSOsForIHV();
 }
 
 bool ShouldTrackUsedPrecachedPSOs()
@@ -2567,6 +2572,10 @@ protected:
 	{
 		// Refcounted and max in memory PSOs can't be used together
 		EPSOPrecacheInMemoryMode InMemoryMode = ShouldKeepPrecachedPSOsInMemory() ? EPSOPrecacheInMemoryMode::Uncached : RequestParams.InMemoryMode;
+		if (!ShouldKeepPrecachedPSOsForIHV())
+		{
+			InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+		}
 
 		FPSOPrecacheRequestResult Result;
 		uint64 InitializerHash = TPrecachePipelineCacheDerived::PipelineStateInitializerHash(Initializer);
