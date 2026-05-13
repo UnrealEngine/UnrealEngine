@@ -56,6 +56,13 @@ namespace UE::Dataflow::Private
 			}
 
 		}
+		else if (Output.GetType() == "FSphere")
+		{
+			const FSphere DefaultValue(EForceInit::ForceInit);
+			const FSphere& Value = Output.ReadValue(Context, DefaultValue);
+
+			OutString += FString::Printf(TEXT("%s : %s\n"), *Output.GetName().ToString(), *Value.ToString());
+		}
 		else if (Output.GetType() == "FDataflowPoints")
 		{
 			const FDataflowPoints DefaultValue;
