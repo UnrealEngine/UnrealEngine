@@ -17,15 +17,7 @@ namespace UE::ToolsetRegistry
 			FDelegateHandleRaii::Create(
 				FBlueprintCoreDelegates::OnScriptException,
 				FBlueprintCoreDelegates::OnScriptException.AddRaw(
-					this, &FToolCallExceptionHandler::OnScriptException))),
-		  RuntimeScriptExceptionHandle(
-			  [this](ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage)
-			  {
-				  AddToExceptionMessage(FString(ExceptionMessage));
-
-				  // Also log to console to make more obvious to tool developers.
-				  UE_LOGF(LogToolsetRegistry, Warning, "Error running tool:\n%ls", ExceptionMessage);
-			  })
+					this, &FToolCallExceptionHandler::OnScriptException)))
 	{}
 
 	void FToolCallExceptionHandler::OnScriptException(
@@ -35,6 +27,10 @@ namespace UE::ToolsetRegistry
 		if (ErrorMessage.IsSet())
 		{
 			AddToExceptionMessage(ErrorMessage.GetValue());
+
+			// Surface tool errors in the editor log so tool developers can see them
+			// even when no Python caller is around to receive the propagated exception.
+			UE_LOGF(LogToolsetRegistry, Warning, "Error running tool:\n%ls", *ErrorMessage.GetValue());
 		}
 	}
 

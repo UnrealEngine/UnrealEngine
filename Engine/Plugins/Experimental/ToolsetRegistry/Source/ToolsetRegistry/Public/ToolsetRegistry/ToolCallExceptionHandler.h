@@ -75,8 +75,6 @@ namespace UE::ToolsetRegistry
 
 		// Handler for FBlueprintCoreDelegates::OnScriptException
 		FDelegateHandleRaii ScriptExceptionHandle;
-		// Handler for FScriptExceptionHandler
-		FScopedScriptExceptionHandler RuntimeScriptExceptionHandle;
 		// Raised script exception message.
 		FString ScriptException;
 	};
