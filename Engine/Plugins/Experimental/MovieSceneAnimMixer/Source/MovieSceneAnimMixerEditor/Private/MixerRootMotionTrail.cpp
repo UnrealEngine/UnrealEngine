@@ -296,6 +296,10 @@ bool FMixerRootMotionTrail::ApplyDelta(const FVector& Pos, const FRotator& Rot, 
 		return false;
 	}
 
+	TSharedPtr<ISequencer> SequencerPin = WeakSequencer.Pin();
+	const EAutoChangeMode AutoChangeMode = SequencerPin ? SequencerPin->GetAutoChangeMode() : EAutoChangeMode::None;
+	const bool bShouldAutoKey = (AutoChangeMode == EAutoChangeMode::AutoKey || AutoChangeMode == EAutoChangeMode::All);
+
 	// Accumulate the drag delta in component-local space, matching the
 	// edit mode's InputDelta pattern. The offset channels receive absolute
 	// values: DragStartOffset + AccumulatedDelta.
@@ -316,7 +320,8 @@ bool FMixerRootMotionTrail::ApplyDelta(const FVector& Pos, const FRotator& Rot, 
 		Decoration,
 		DragState.GetCurrentLocationOffset(),
 		DragState.GetCurrentRotationOffset(),
-		KeyTime);
+		KeyTime,
+		bShouldAutoKey);
 
 	// Invalidate offset cache so the next bake sees updated offsets
 	if (UMovieSceneAnimationMixerTrack* MixerTrack = WeakMixerTrack.Get())
@@ -340,7 +345,7 @@ bool FMixerRootMotionTrail::ApplyDelta(const FVector& Pos, const FRotator& Rot, 
 	// Notify sequencer that data changed so the entity system picks up the
 	// new channel values. Change detection on the hierarchy is suppressed
 	// during Update() when a rebake is pending, so this won't invalidate trails.
-	if (TSharedPtr<ISequencer> SequencerPin = WeakSequencer.Pin())
+	if (SequencerPin)
 	{
 		SequencerPin->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 	}

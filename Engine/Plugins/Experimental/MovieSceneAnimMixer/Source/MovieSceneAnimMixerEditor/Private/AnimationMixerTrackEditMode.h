@@ -127,7 +127,8 @@ public:
 		UMovieSceneRootMotionSettingsDecoration* Decoration,
 		const FVector& LocationOffset,
 		const FRotator& RotationOffset,
-		FFrameNumber KeyTime);
+		FFrameNumber KeyTime,
+		const bool bShouldAutoKey);
 
 private:
 	bool IsSomethingSelected() const;
