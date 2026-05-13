@@ -125,15 +125,14 @@ public:
 protected:
 	/** Gets the FSceneOutlinerInitializationOptions defined in the Level Editor for the Scene Outliner to be used as the default */
 	TEDSOUTLINER_API void GetLevelEditorSceneOutlinerInitOptions(FSceneOutlinerInitializationOptions& OutInitOptions) const;
+	// Tab Id that can be used by the parameter creation function
+	FName TabIdentifier;
 	
 private:
 	void AddFavoriteFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const;
 
 	// Store the World filter so it can be referenced by the World Picker post-creation
 	TSharedPtr<UE::Editor::Outliner::FTedsSceneOutlinerWorldFilter> WorldFilter;
-
-	// Tab Id that can be used by the parameter creation functions
-	FName TabIdentifier;
 };
 
 class FTedsSceneOutlinerActorEditorContextSubsystemFilter : public UE::Editor::Outliner::FTedsOutlinerFilter

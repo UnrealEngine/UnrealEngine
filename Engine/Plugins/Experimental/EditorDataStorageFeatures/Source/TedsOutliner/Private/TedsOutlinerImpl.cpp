@@ -505,8 +505,26 @@ FTedsOutlinerImpl::~FTedsOutlinerImpl()
 		{
 			HierarchyData->UnregisterQueries(*Storage);
 		}
-		
-		Storage->RemoveRow(OutlinerRowHandle);
+
+		// Clean up any widget rows that were parented to the Outliner
+		const FHierarchyHandle WidgetHierarchy = Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+		if (Storage->IsValidHierarchyHandle(WidgetHierarchy))
+		{
+			FRowHandleArray RowsToRemove;
+			Storage->WalkDepthFirst(WidgetHierarchy, OutlinerRowHandle,
+				[&RowsToRemove](const ICoreProvider&, RowHandle, RowHandle Target)
+				{
+					RowsToRemove.Add(Target);
+					return true;
+				});
+			Storage->BatchRemoveRows(RowsToRemove.GetRows());
+		}
+		else
+		{
+			// If no hierarchy was found, then manually clean up the handle as usually the Walk will handle it
+			Storage->RemoveRow(OutlinerRowHandle);
+		}
+
 		Storage->OnUpdateCompleted().RemoveAll(this);
 	}
 
@@ -678,6 +696,11 @@ void FTedsOutlinerImpl::RegisterTedsOutliner()
 		{
 			ColumnQueryColumn->OnRefreshColumns = MakeShared<UE::Editor::Outliner::FOnRefreshColumns>();
 			ColumnQueryColumn->OnRefreshColumns->BindSP(this, &FTedsOutlinerImpl::RegenerateColumns);
+		}
+
+		if (FTedsOutlinerRowHandleDealiaserColumn* RowHandleDealiaserColumn = Storage->GetColumn<FTedsOutlinerRowHandleDealiaserColumn>(OutlinerRowHandle))
+		{
+			RowHandleDealiaserColumn->GetRowHandle = FGetRowHandleFromOutlinerItem::CreateSP(this, &FTedsOutlinerImpl::GetRowHandleFromOutlinerItem);
 		}
 
 		FName Identifier = SceneOutliner->GetOutlinerIdentifier();
@@ -901,6 +924,15 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 
 	StorageUi->CreateWidgetConstructors(CellPurposeRow, MatchApproach::LongestMatch, ColumnTypes, 
 		MetaDataView, ColumnConstructor);
+}
+
+RowHandle FTedsOutlinerImpl::GetRowHandleFromOutlinerItem(const ISceneOutlinerTreeItem& Item) const
+{
+	if (Storage && StorageCompatibility)
+	{
+		return Helpers::GetRowHandleFromOutlinerItem(*Storage, *StorageCompatibility, OutlinerRowHandle, Item);
+	}
+	return InvalidRowHandle;
 }
 
 void FTedsOutlinerImpl::OnSelectionChangedHandler(const UTypedElementSelectionSet* InSelectionSet)
