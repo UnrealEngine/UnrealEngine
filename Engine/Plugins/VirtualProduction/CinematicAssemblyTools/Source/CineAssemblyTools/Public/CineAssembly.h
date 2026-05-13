@@ -121,6 +121,7 @@ public:
 	CINEASSEMBLYTOOLS_API void CreateSubAssemblies();
 
 	/** Creates the content folders specified by the schema */
+	UE_DEPRECATED(5.8, "Subfolders are created automatically when the Assembly is created through the asset factory")
 	CINEASSEMBLYTOOLS_API void CreateSubFolders();
 
 	/** Resolve any tokens in the names of this Assembly's MovieScene folders and tracks */

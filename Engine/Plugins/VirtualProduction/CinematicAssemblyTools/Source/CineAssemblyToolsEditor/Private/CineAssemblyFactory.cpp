@@ -13,8 +13,10 @@
 #include "Engine/LevelStreaming.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
 #include "IContentBrowserSingleton.h"
 #include "Interfaces/IMainFrameModule.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
@@ -504,7 +506,7 @@ bool UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 		}
 	}
 
-	ConfiguredAssembly->CreateSubFolders();
+	CreateSubFolders(ConfiguredAssembly);
 	ConfiguredAssembly->ResolveMovieSceneTokens();
 
 	// Create packages for each of the transient SubAssembly
@@ -593,6 +595,62 @@ void UCineAssemblyFactory::CreateConfiguredSubAssemblies(UCineAssembly* Configur
 	if (!SectionsToRemove.IsEmpty())
 	{
 		ConfiguredAssembly->ValidateMetadataLinks();
+	}
+}
+
+void UCineAssemblyFactory::CreateSubFolders(UCineAssembly* Assembly)
+{
+	if (!Assembly)
+	{
+		return;
+	}
+
+	// Get the path where the top-level assembly will be created so we can create other assets relative to it
+	FString AssemblyPath;
+	FString AssemblyRootFolder;
+	Assembly->GetAssetPathAndRootFolder(AssemblyPath, AssemblyRootFolder);
+
+	// Create the default folders for this assembly, based on the schema
+	for (FTemplateString& FolderPath : Assembly->DefaultFolderNames)
+	{
+		// Resolve any tokens found in the folder template before attempting to create it
+		FolderPath.Resolved = UCineAssemblyNamingTokens::GetResolvedText(FolderPath.Template, Assembly);
+
+		if (FolderPath.Resolved.IsEmpty())
+		{
+			continue;
+		}
+
+		const FString PathToCreate = AssemblyRootFolder / FolderPath.Resolved.ToString();
+
+		// Validate before touching the filesystem. AssetViewUtils::IsValidPackageForCooking checks the projected cooked path length,
+		// which is the right gate here because the schema's per-folder paths aren't covered by the assembly's own MakeUniqueNameAndPath validation.
+		FText InvalidPackageError;
+		if (!AssetViewUtils::IsValidPackageForCooking(PathToCreate, InvalidPackageError))
+		{
+			UE_LOGF(LogCineAssemblyFactory, Warning, "Cannot create folder '%ls' for assembly '%ls': %ls", *PathToCreate, *Assembly->GetPathName(), *InvalidPackageError.ToString());
+			continue;
+		}
+
+		const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(PathToCreate);
+		const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(RelativeFilePath);
+
+		// Create the directory on disk, then add its path to the asset registry so it appears in Content Browser
+		if (IFileManager::Get().DirectoryExists(*AbsoluteFilePath))
+		{
+			continue;
+		}
+
+		constexpr bool bCreateParentFoldersIfMissing = true;
+		if (IFileManager::Get().MakeDirectory(*AbsoluteFilePath, bCreateParentFoldersIfMissing))
+		{
+			FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+			AssetRegistryModule.Get().AddPath(PathToCreate);
+		}
+		else
+		{
+			UE_LOGF(LogCineAssemblyFactory, Warning, "Failed to create folder '%ls' for assembly '%ls'", *AbsoluteFilePath, *Assembly->GetPathName());
+		}
 	}
 }
 
