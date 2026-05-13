@@ -514,7 +514,7 @@ void FCineAssemblyTakeRecorderIntegration::OnRecordingInitialized(UTakeRecorder*
 		Assembly->DuplicateManagedSubAssemblies();
 
 		// These actions are normally applied by the CineAssembly Factory, but the Factory only operates on new transient CineAssemblies, not existing ones
-		Assembly->CreateSubFolders();
+		UCineAssemblyFactory::CreateSubFolders(Assembly);
 		Assembly->ResolveMovieSceneTokens();
 		UCineAssemblyFactory::CreateConfiguredSubAssemblies(Assembly, CurrentAssemblyPath);
 		UCineAssemblyFactory::CreateAssociatedAssets(Assembly);

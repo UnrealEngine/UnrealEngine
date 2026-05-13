@@ -352,6 +352,10 @@ void UCineAssembly::CreateSubAssemblies()
 {
 	// Deprecated
 }
+void UCineAssembly::CreateSubFolders()
+{
+	// Deprecated
+}
 #endif // WITH_EDITOR
 
 UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UObject* TemplateObject, TSet<const UCineAssemblySchema*>& SchemaAncestors)
@@ -661,41 +665,6 @@ void UCineAssembly::RenameSubAssemblies()
 }
 
 #if WITH_EDITOR
-void UCineAssembly::CreateSubFolders()
-{
-	// Get the path where the top-level assembly will be created so we can create other assets relative to it
-	FString AssemblyPath;
-	FString AssemblyRootFolder;
-	GetAssetPathAndRootFolder(AssemblyPath, AssemblyRootFolder);
-
-	// Create the default folders for this assembly, based on the schema
-	for (FTemplateString& FolderPath : DefaultFolderNames)
-	{
-		// Resolve any tokens found in the name of the SubAssembly before attempting to create it 
-		FolderPath.Resolved = UCineAssemblyNamingTokens::GetResolvedText(FolderPath.Template, this);
-
-		if (FolderPath.Resolved.IsEmpty())
-		{
-			continue;
-		}
-
-		const FString PathToCreate = AssemblyRootFolder / FolderPath.Resolved.ToString();
-		const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(PathToCreate);
-		const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(RelativeFilePath);
-
-		// Create the directory on disk, then add its path to the asset registry so it appears in Content Browser
-		if (!IFileManager::Get().DirectoryExists(*AbsoluteFilePath))
-		{
-			constexpr bool bCreateParentFoldersIfMissing = true;
-			if (IFileManager::Get().MakeDirectory(*AbsoluteFilePath, bCreateParentFoldersIfMissing))
-			{
-				FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
-				AssetRegistryModule.Get().AddPath(PathToCreate);
-			}
-		}
-	}
-}
-
 void UCineAssembly::ResolveMovieSceneTokens()
 {
 	// Recursively gather all of the folders in the movie scene

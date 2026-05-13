@@ -38,6 +38,9 @@ public:
 	/** Create a valid package for each SubAssembly found in a SubSequence or Shot Track of the input Assembly's MovieScene */
 	static void CreateConfiguredSubAssemblies(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
 
+	/** Create the content folders specified by the input Assembly's DefaultFolderNames. */
+	static void CreateSubFolders(UCineAssembly* Assembly);
+
 	/**
 	 * Recursively duplicate all subsequences of the input Assembly. This will skip over managed SubAssemblies which are handled by CreateConfiguredSubAssemblies.
 	 * Note: The input assembly should have its SourceAssemblyPath set before calling this, so that relative paths can be computed correctly for the duplicated subsequences.
