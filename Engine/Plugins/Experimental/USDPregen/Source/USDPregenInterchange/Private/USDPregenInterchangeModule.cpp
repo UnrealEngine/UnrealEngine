@@ -1,0 +1,644 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "USDPregenInterchangeModule.h"
+
+#include "USDPregenContext.h"
+#include "USDPregenSettings.h"
+#include "UsdPregenWrappers/DefaultStoragePlugin.h"
+#include "UsdPregenWrappers/Manifest.h"
+#include "UsdPregenWrappers/ManifestTypes.h"
+#include "UsdPregenWrappers/StorageInterface.h"
+#include "UsdPregenWrappers/StoragePluginRegistry.h"
+#include "UsdPregenWrappers/Target.h"
+#include "UsdPregenWrappers/SceneDiscovery.h"
+
+#include "UnrealUSDWrapper.h"
+#include "Usd/InterchangeUsdDefinitions.h"
+#include "UsdWrappers/SdfLayer.h"
+#include "UsdWrappers/UsdPrim.h"
+#include "UsdWrappers/UsdStage.h"
+
+#include "InterchangeAssetImportData.h"
+#include "InterchangeManager.h"
+#include "InterchangeSceneImportAsset.h"
+#include "InterchangeSourceData.h"
+#include "InterchangeUsdTranslator.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
+
+#include "HAL/IConsoleManager.h"
+#include "Modules/ModuleManager.h"
+
+#include "UObject/SavePackage.h"
+#include "Misc/PackageName.h"
+#include "ObjectTools.h"
+
+#include "Engine/Engine.h"
+#include "Engine/Texture.h"
+
+#include "AssetCompilingManager.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogUSDPregenInterchange, Log, All);
+
+static FString GPregenDiscoveryPluginName;
+static FAutoConsoleVariableRef CVarPregenDiscoveryPluginName(
+	TEXT("USD.Pregen.DiscoveryPluginName"),
+	GPregenDiscoveryPluginName,
+	TEXT("Name of the pregen discovery plugin to use. Empty uses the built-in default.")
+);
+
+static FString GPregenStoragePluginName = TEXT("builtin_json");
+static FAutoConsoleVariableRef CVarPregenStoragePluginName(
+	TEXT("USD.Pregen.StoragePluginName"),
+	GPregenStoragePluginName,
+	TEXT("Name of the pregen storage plugin to use for manifests.")
+);
+
+static bool GPregenAutoGenerateVersions = false;
+static FAutoConsoleVariableRef CVarPregenAutoGenerateVersions(
+	TEXT("USD.Pregen.AutoGenerateVersions"),
+	GPregenAutoGenerateVersions,
+	TEXT("If true, automatically generates version hashes from the layer stack when no version is authored.")
+);
+
+namespace UE::USDPregenInterchange::Private
+{
+	// Extracts the USD prim path from an imported asset by reading the prim path
+	// attribute from its factory node (Interchange automatically moves user attributes
+	// from translated nodes to factory nodes).
+	FString GetPrimPathFromAsset(UObject* Asset)
+	{
+		UInterchangeAssetImportData* ImportData = UInterchangeAssetImportData::GetFromObject(Asset);
+		if (!ImportData)
+		{
+			return FString();
+		}
+
+		const UInterchangeBaseNode* FactoryNode = ImportData->GetStoredFactoryNode(ImportData->NodeUniqueID);
+		if (!FactoryNode)
+		{
+			return FString();
+		}
+
+		// DuplicateAllUserDefinedAttribute prefixes keys with the source node's display label when
+		// copying to factory nodes (e.g. "MeshNodeName._USDPrimPath_"). For some asset types
+		// like collapsed meshes we may have multiple prim paths from different translated nodes.
+		// We always want the shortest (rootmost) path
+		TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos = UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(FactoryNode);
+		FString ShortestPrimPath;
+		for (const FInterchangeUserDefinedAttributeInfo& Info : AttributeInfos)
+		{
+			if (!Info.Name.Contains(UE::Interchange::USD::PrimPathAttributeKeyString))
+			{
+				continue;
+			}
+
+			FString CandidatePath;
+			TOptional<FString> PayloadKey;
+			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute(FactoryNode, Info.Name, CandidatePath, PayloadKey))
+			{
+				if (!CandidatePath.IsEmpty()
+					&& (ShortestPrimPath.IsEmpty() || CandidatePath.Len() < ShortestPrimPath.Len()))
+				{
+					ShortestPrimPath = CandidatePath;
+				}
+			}
+		}
+		return ShortestPrimPath;
+	}
+
+	// Builds the discovery options from the task (with CVar fallback for plugin names).
+	UE::UsdPregen::FDiscoveryOptions MakeDiscoveryOptions(const FPregenImportTask& Task)
+	{
+		UE::UsdPregen::FDiscoveryOptions Options;
+		Options.DiscoveryMode = UE::UsdPregen::EDiscoveryMode::ComposedPermutationOnly;
+		Options.DiscoveryPluginName = Task.DiscoveryPluginName.IsEmpty() ? GPregenDiscoveryPluginName : Task.DiscoveryPluginName;
+		Options.AssetIdentifierFallback = UE::UsdPregen::EIdentifierFallbackMode::FirstDirectReferenceOrPayload;
+
+		if (!Task.DefinitionPrefix.IsEmpty())
+		{
+			Options.DefinitionPrefix = Task.DefinitionPrefix;
+		}
+
+		if (!Task.InitialPrimPath.IsEmpty())
+		{
+			Options.InitialPath = UE::FSdfPath{*Task.InitialPrimPath};
+		}
+
+		if (GPregenAutoGenerateVersions)
+		{
+			Options.AssetVersionFallback = UE::UsdPregen::EVersionFallbackMode::ResolvedLayerStackFilesAndTimestamps;
+		}
+
+		return Options;
+	}
+
+	// Apply the task's permutation overlay (if any) to Stage by sublayering the
+	// overlay onto the stage's session layer. Session-layer opinions compose
+	// stronger than anything in the root layer's stack.
+	bool ApplyPermutationOverlay(UE::FUsdStage& Stage, const FString& PermutationLayerPath)
+	{
+		if (PermutationLayerPath.IsEmpty())
+		{
+			return true;
+		}
+
+		UE::FSdfLayer SessionLayer = Stage.GetSessionLayer();
+		if (!SessionLayer)
+		{
+			UE_LOG(LogUSDPregenInterchange, Error, TEXT("Stage has no session layer; cannot apply permutation overlay '%s'"), *PermutationLayerPath);
+			return false;
+		}
+
+		SessionLayer.InsertSubLayerPath(PermutationLayerPath);
+		return true;
+	}
+}	 // namespace UE::USDPregenInterchange::Private
+
+void FUSDPregenInterchangeModule::StartupModule()
+{
+}
+
+void FUSDPregenInterchangeModule::ShutdownModule()
+{
+}
+
+void FUSDPregenInterchangeModule::ImportFile(
+	const FPregenImportTask& Task,
+	FOnImportDone OnImportDone)
+{
+	using namespace UE::USDPregenInterchange::Private;
+
+	auto NotifyFailedImport = [&Task, &OnImportDone]()
+		{
+			if (OnImportDone)
+			{
+				const bool bSuccess = false;
+				const static TArray<FString> SavedPackageFilePaths;
+				OnImportDone(Task, bSuccess, SavedPackageFilePaths);
+			}
+		};
+
+	const FString& FilePath = Task.SourceFilePath;
+	if (FilePath.IsEmpty())
+	{
+		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Pregen import task has no source file path"));
+
+		NotifyFailedImport();
+
+		return;
+	}
+
+	if (!Task.Title.IsEmpty())
+	{
+		UE_LOG(LogUSDPregenInterchange, Log, TEXT("Pregen import: %s (%s)"), *Task.Title, *FilePath);
+	}
+
+	const TArray<UE::FUsdStage> StagesBeforeOpen = UnrealUSDWrapper::GetAllStagesFromCache();
+
+	const bool bUseStageCache = false;
+	const bool bForceReloadLayersFromDisk = true;
+	const EUsdInitialLoadSet InitialLoadSet = EUsdInitialLoadSet::LoadAll;
+	UE::FUsdStage EntryStage = UnrealUSDWrapper::OpenStage(*FilePath, InitialLoadSet, bUseStageCache, bForceReloadLayersFromDisk);
+	if (!EntryStage)
+	{
+		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to open USD stage: %s"), *FilePath);
+
+		NotifyFailedImport();
+
+		return;
+	}
+
+	// If the stage was already in the cache before our OpenStage, we're reusing
+	// someone else's stage which may have unrelated session-layer mods. We can't fix
+	// this without breaking that other consumer, so just warn and continue.
+	if (StagesBeforeOpen.Contains(EntryStage))
+	{
+		UE_LOG(
+			LogUSDPregenInterchange,
+			Warning,
+			TEXT("Pregen import: stage for '%s' was already opened in the USD utils stage cache, and may be affected as the layers were reloaded from disk."),
+			*FilePath
+		);
+	}
+
+	if (!ApplyPermutationOverlay(EntryStage, Task.PermutationLayerPath))
+	{
+		NotifyFailedImport();
+
+		return;
+	}
+
+	// Discovery
+	UE::UsdPregen::FDiscoveryOptions DiscoveryOptions = MakeDiscoveryOptions(Task);
+	UE::UsdPregen::FSceneDiscovery SceneDiscovery{EntryStage, DiscoveryOptions};
+	UE::UsdPregen::FSceneDiscovery::ResultMap SceneDiscoveryResults;
+	if (!SceneDiscovery.TraverseAndFindTargets(SceneDiscoveryResults))
+	{
+		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Pregen discovery/traversal failed for: %s"), *FilePath);
+		
+		NotifyFailedImport();
+
+		return;
+	}
+
+	UE_LOG(
+		LogUSDPregenInterchange,
+		Log,
+		TEXT("Pregen discovery found %d prim(s) with targets"),
+		SceneDiscoveryResults.Num()
+	);
+
+	const FString StoragePluginName = Task.StoragePluginName.IsEmpty() ? GPregenStoragePluginName : Task.StoragePluginName;
+	UE::UsdPregen::FStorageInterface Storage = UE::UsdPregen::FStoragePluginRegistry::GetInstance().Create(StoragePluginName);
+	if (!Storage.IsValid())
+	{
+		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to create storage plugin: %s"), *StoragePluginName);
+
+		NotifyFailedImport();
+
+		return;
+	}
+
+	// Import via Interchange
+	UUSDPregenContext* PregenContext = NewObject<UUSDPregenContext>();
+	PregenContext->SetUsdStage(EntryStage);
+	PregenContext->SceneDiscovery = MakeShared<UE::UsdPregen::FSceneDiscovery>(SceneDiscovery);
+	PregenContext->SceneDiscoveryResults = SceneDiscoveryResults;
+	PregenContext->Storage = Storage;
+	PregenContext->AllowedTargetUid = Task.TargetUid;
+
+	UInterchangeSourceData* SourceData = NewObject<UInterchangeSourceData>();
+	SourceData->SetFilename(FilePath);
+	SourceData->SetContextObjectByTag(UE::Interchange::USD::USDContextTag, PregenContext);
+
+	UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
+	if (!InterchangeManager.CanTranslateSourceData(SourceData))
+	{
+		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Interchange cannot translate source data: %s"), *FilePath);
+
+		NotifyFailedImport();
+
+		return;
+	}
+
+	// Save and override CVars
+	static IConsoleVariable* InstancingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("USD.InstancingAwareTranslation"));
+	bool bPreviousInstancingValue = true;
+	if (InstancingCVar)
+	{
+		bPreviousInstancingValue = InstancingCVar->GetBool();
+		InstancingCVar->Set(false);
+	}
+
+	// When the task targets a specific prim subtree, narrow the USD translator's PrimsToImport
+	// for the duration of this import. We mutate the CDO because the translator's GetSettings()
+	// duplicates from it lazily on first read, and there's no per-import override channel
+	// otherwise. The previous value is restored in OnSceneImportDoneNative below.
+	UInterchangeUsdTranslatorSettings* TranslatorSettingsCDO = GetMutableDefault<UInterchangeUsdTranslatorSettings>();
+	const bool bOverrodePrimsToImport = !Task.InitialPrimPath.IsEmpty() && TranslatorSettingsCDO != nullptr;
+	TArray<FString> PreviousPrimsToImport;
+	if (bOverrodePrimsToImport)
+	{
+		PreviousPrimsToImport = TranslatorSettingsCDO->PrimsToImport;
+		TranslatorSettingsCDO->PrimsToImport = {Task.InitialPrimPath};
+	}
+
+	// Shared state for the callbacks (must outlive this function scope).
+	// We accumulate products per target in-memory during the per-asset callback,
+	// then save all manifests in the completion callback. This is necessary because
+	// the DefaultStoragePlugin is write-once and won't overwrite existing manifests,
+	// so we can't do incremental saves when a target produces multiple assets.
+	TSharedRef<UE::UsdPregen::FSceneDiscovery::ResultMap> SharedSceneDiscoveryResults = MakeShared<UE::UsdPregen::FSceneDiscovery::ResultMap>(MoveTemp(SceneDiscoveryResults));
+	TSharedRef<UE::UsdPregen::FStorageInterface> SharedStorage = MakeShared<UE::UsdPregen::FStorageInterface>(Storage);
+	// Shared traversal for TargetData lookups in the per-asset callback. The
+	// PregenContext also holds a copy, but capturing here keeps the lambda
+	// independent of the context's UObject lifetime.
+	TSharedRef<UE::UsdPregen::FSceneDiscovery> SharedSceneDiscovery = PregenContext->SceneDiscovery.ToSharedRef();
+	UE::FUsdStage SharedEntryStage = EntryStage;
+
+	// Map from target UID string -> accumulated manifest with all products for that target
+	TSharedRef<TMap<FString, UE::UsdPregen::FManifest>> AccumulatedManifests = MakeShared<TMap<FString, UE::UsdPregen::FManifest>>();
+
+	FImportAssetParameters ImportAssetParameters;
+	ImportAssetParameters.bIsAutomated = Task.bAutomated;
+	ImportAssetParameters.OverridePipelines = GetDefault<UUSDPregenSettings>()->Pipelines;
+
+	// Final on-disk package files. Note this is only populated when Task.bAutoSavePackages is true.
+	TSharedRef<TArray<FString>> SavedPackageFilePaths = MakeShared<TArray<FString>>();
+	TSharedRef<bool> bSuccess = MakeShared<bool>(true);
+
+	const FString AllowedTargetUid = Task.TargetUid;
+
+	// TODO: This would also be done from the pipeline's PostFactoryPipeline if needed
+	ImportAssetParameters.OnAssetDoneNative.BindLambda(
+		[SharedSceneDiscoveryResults, SharedSceneDiscovery, SharedEntryStage, AccumulatedManifests, bSuccess, AllowedTargetUid](UObject* Asset)
+		{
+			// TODO: if bSuccess is false here it means we failed to save one or more packages when
+			// bSavePackages was set to true (i.e. headless/worker mode)
+			// 
+			// We probably want to:
+			// 1. Clean up all the packages as best we can.
+			// 2. Skip the manifest save. 
+			
+			// Skip the scene asset for now as we definitely won't have a prim path / manifest for it
+			if (!Asset || Asset->IsA<UInterchangeSceneImportAsset>())
+			{
+				return;
+			}
+
+			FString PrimPath = GetPrimPathFromAsset(Asset);
+			if (PrimPath.IsEmpty())
+			{
+				UE_LOG(
+					LogUSDPregenInterchange,
+					Warning,
+					TEXT("Pregen: Could not determine prim path for imported asset '%s'"),
+					*Asset->GetPathName()
+				);
+				return;
+			}
+
+			// Walk up the prim path hierarchy to find the owning pregen target
+			const TArray<UE::UsdPregen::FTargetUid>* TargetUids = nullptr;
+			for (UE::FSdfPath SearchPrimPath{*PrimPath}; !SearchPrimPath.IsEmpty(); SearchPrimPath = SearchPrimPath.GetParentPath())
+			{
+				TargetUids = SharedSceneDiscoveryResults->Find(SearchPrimPath);
+				if (TargetUids && !TargetUids->IsEmpty())
+				{
+					break;
+				}
+				TargetUids = nullptr;
+			}
+
+			if (!TargetUids)
+			{
+				// This asset's prim is not under any pregen target
+				return;
+			}
+
+			const UE::UsdPregen::FTargetUid& TargetUid = (*TargetUids)[0];
+			const FString TargetUidStr = TargetUid.GetString();
+
+			// Skip targets that don't match the active allow-list (worker imports).
+			// The pipeline already disables the corresponding factory nodes, but assets may
+			// arrive here from prior pipelines or from translated subtrees that didn't match.
+			if (!AllowedTargetUid.IsEmpty() && TargetUidStr != AllowedTargetUid)
+			{
+				return;
+			}
+
+			// Get the node UID from the asset's import data
+			FString NodeUniqueId;
+			if (UInterchangeAssetImportData* ImportData = UInterchangeAssetImportData::GetFromObject(Asset))
+			{
+				NodeUniqueId = ImportData->NodeUniqueID;
+			}
+
+			// Get the USD prim type from the entry stage
+			FString UsdPrimType;
+			if (SharedEntryStage)
+			{
+				UE::FUsdPrim Prim = SharedEntryStage.GetPrimAtPath(UE::FSdfPath(*PrimPath));
+				if (Prim)
+				{
+					UsdPrimType = Prim.GetTypeName().ToString();
+				}
+			}
+
+			// Find or create the in-memory manifest for this target. The
+			// manifest's target uid is sourced from its attached TargetData,
+			// so we must attach one before doing anything else.
+			UE::UsdPregen::FManifest& Manifest = AccumulatedManifests->FindOrAdd(TargetUidStr);
+			if (!Manifest.GetTargetData())
+			{
+				UE::UsdPregen::FTargetData TargetData
+					= SharedSceneDiscovery->GetTargetData(TargetUid);
+				if (!TargetData)
+				{
+					AccumulatedManifests->Remove(TargetUidStr);
+					UE_LOG(
+						LogUSDPregenInterchange,
+						Warning,
+						TEXT("Pregen: No target data available from traversal for target '%s' - skipping product '%s'"),
+						*TargetUidStr,
+						*Asset->GetPathName()
+					);
+					return;
+				}
+
+				Manifest.SetTargetData(TargetData);
+			}
+
+			UE::UsdPregen::FProduct NewProduct;
+			NewProduct.UPackagePath = Asset->GetPathName();
+			NewProduct.UClass = Asset->GetClass()->GetPathName();
+			NewProduct.UNodeId = NodeUniqueId;
+			NewProduct.UsdPrimPath = PrimPath;
+			NewProduct.UsdPrimType = UsdPrimType;
+			Manifest.AddProduct(NewProduct);
+
+			UE_LOG(
+				LogUSDPregenInterchange,
+				Verbose,
+				TEXT("Pregen: Accumulated product '%s' for target '%s' (prim: %s)"),
+				*Asset->GetPathName(),
+				*TargetUidStr,
+				*PrimPath
+			);
+		}
+	);
+
+	// Save packages, if requested.
+	const bool bAutoSavePackages = Task.bAutoSavePackages;
+	ImportAssetParameters.OnAssetsImportDoneNative.BindLambda([bAutoSavePackages, SavedPackageFilePaths, bSuccess, FilePath]
+	(const TArray<UObject*>& ImportedAssets)
+		{
+			if (!bAutoSavePackages)
+			{
+				return;
+			}
+
+			FAssetCompilingManager::Get().FinishCompilationForObjects(ImportedAssets);
+
+			TSet<UPackage*> Packages;
+
+			for (UObject* Obj : ImportedAssets)
+			{
+				if (Obj)
+				{
+					if (UTexture* Texture = Cast<UTexture>(Obj))
+					{
+						Texture->UpdateResource();
+					}
+
+					ThumbnailTools::GenerateThumbnailForObjectToSaveToDisk(Obj);
+					Packages.Add(Obj->GetOutermost());
+				}
+			}
+
+			TArray<FString> PackageFilePaths;
+			PackageFilePaths.Reserve(ImportedAssets.Num());
+
+			for (UPackage* Package : Packages)
+			{
+				Package->MarkPackageDirty();
+
+				FString Filename =
+					FPackageName::LongPackageNameToFilename(
+						Package->GetName(),
+						FPackageName::GetAssetPackageExtension());
+
+				FSavePackageArgs Args;
+				Args.TopLevelFlags = RF_Public | RF_Standalone;
+				Args.SaveFlags = SAVE_None;
+				Args.Error = GError;
+
+				if (!UPackage::SavePackage(Package, nullptr, *Filename, Args))
+				{
+					*bSuccess = false;
+					break;
+				}
+
+				PackageFilePaths.Add(Filename);
+			}
+
+			if (*bSuccess)
+			{
+				*SavedPackageFilePaths = PackageFilePaths;
+			}
+			else
+			{
+				UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to save one or more packages while processing file %s"), *FilePath);
+			}
+		});
+
+	// Completion callback: store all accumulated manifests, optionally persist them,
+	// restore CVars + translator settings, and fire OnImportDone.
+	//
+	// TODO: This is the only reason why we can't have most of this code inside the USDPregenPipeline: We need a single
+	// callback executed exactly once after the import is complete, that we can use to save our manifests.
+	//
+	// TODO: This can possibly be combined with OnAssetsImportDoneNative above?
+	ImportAssetParameters.OnSceneImportDoneNative.BindLambda(
+		[
+			bPreviousInstancingValue,
+			AccumulatedManifests,
+			SharedStorage,
+			SavedPackageFilePaths,
+			bSuccess,
+			bAutoSavePackages,
+			bOverrodePrimsToImport,
+			PreviousPrimsToImport = MoveTemp(PreviousPrimsToImport),
+			Task,
+			OnImportDone = MoveTemp(OnImportDone)
+		](const TArray<UObject*>&)
+		{
+			// Store all accumulated manifests, then (optionally) persist them.
+			TArray<UE::UsdPregen::FTargetUid> StoredTargets;
+			for (TPair<FString, UE::UsdPregen::FManifest>& Pair : *AccumulatedManifests)
+			{
+				const FString& TargetUidStr = Pair.Key;
+				UE::UsdPregen::FManifest& Manifest = Pair.Value;
+
+				if (!Manifest.IsValid())
+				{
+					UE_LOG(
+						LogUSDPregenInterchange,
+						Warning,
+						TEXT("Pregen: Skipping invalid manifest for target '%s'"),
+						*TargetUidStr
+					);
+					continue;
+				}
+
+				UE::UsdPregen::FTargetUid TargetUid = Manifest.GetTargetUid();
+
+				UE::UsdPregen::FManifestPayload Payload = SharedStorage->SerializeManifest(Manifest);
+				UE::UsdPregen::FManifestSaveResult StoreResult = SharedStorage->StoreManifestPayload(TargetUid, Payload);
+
+				if (StoreResult.Status == UE::UsdPregen::EManifestSaveStatus::Saved)
+				{
+					UE_LOG(
+						LogUSDPregenInterchange,
+						Verbose,
+						TEXT("Pregen: Stored manifest for target '%s' with %d product(s)"),
+						*TargetUidStr,
+						Manifest.GetProducts().Num()
+					);
+					StoredTargets.Add(TargetUid);
+				}
+				else if (StoreResult.Status == UE::UsdPregen::EManifestSaveStatus::NotSaved)
+				{
+					UE_LOG(
+						LogUSDPregenInterchange,
+						Verbose,
+						TEXT("Pregen: Manifest for target '%s' already exists, skipping: %s"),
+						*TargetUidStr,
+						*StoreResult.Message
+					);
+				}
+				else
+				{
+					UE_LOG(
+						LogUSDPregenInterchange,
+						Warning,
+						TEXT("Pregen: Failed to store manifest for target '%s': %s"),
+						*TargetUidStr,
+						*StoreResult.Message
+					);
+					*bSuccess = false;
+				}
+			}
+
+			// In auto-save mode, also persist the manifests to their final destination.
+			// For filesystem-backed plugins this is a no-op (Store already wrote to disk);
+			// for UAsset-backed plugins this is what actually flushes the package out.
+			if (bAutoSavePackages)
+			{
+				for (const UE::UsdPregen::FTargetUid& TargetUid : StoredTargets)
+				{
+					UE::UsdPregen::FManifestSaveResult PersistResult = SharedStorage->PersistManifestPayload(TargetUid);
+					if (PersistResult.Status == UE::UsdPregen::EManifestSaveStatus::Error)
+					{
+						UE_LOG(
+							LogUSDPregenInterchange,
+							Warning,
+							TEXT("Pregen: Failed to persist manifest for target '%s': %s"),
+							*TargetUid.GetString(),
+							*PersistResult.Message
+						);
+						*bSuccess = false;
+					}
+				}
+			}
+
+			if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("USD.InstancingAwareTranslation")))
+			{
+				CVar->Set(bPreviousInstancingValue);
+			}
+
+			if (bOverrodePrimsToImport)
+			{
+				if (UInterchangeUsdTranslatorSettings* RestoreSettingsCDO = GetMutableDefault<UInterchangeUsdTranslatorSettings>())
+				{
+					RestoreSettingsCDO->PrimsToImport = PreviousPrimsToImport;
+				}
+			}
+
+			UE_LOG(LogUSDPregenInterchange, Log, TEXT("Pregen import completed (success=%s, saved=%d)"),
+				*bSuccess ? TEXT("true") : TEXT("false"),
+				SavedPackageFilePaths->Num()
+			);
+
+			if (OnImportDone)
+			{
+				OnImportDone(Task, *bSuccess, *SavedPackageFilePaths);
+			}
+		}
+	);
+
+	const FString& ContentPath = GetDefault<UUSDPregenSettings>()->ImportContentPath.Path;
+	InterchangeManager.ImportSceneAsync(ContentPath, SourceData, ImportAssetParameters);
+}
+
+IMPLEMENT_MODULE(FUSDPregenInterchangeModule, USDPregenInterchange)

@@ -1,0 +1,69 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "UsdPregenWrappers/IStorageInterface.h"
+
+class UUsdPregenManifestAsset;
+
+namespace UE::UsdPregen
+{
+	struct FManifestPayload;
+	struct FManifestLoadResult;
+	struct FManifestSaveResult;
+
+	class FExtAssetDefinition;
+	class FManifest;
+	class FTargetUid;
+
+	// A storage plugin instance is expected to live for a single import. The
+	// constructor captures the user's import content folder from
+	// UUSDPregenSettings and uses it to place each manifest UAsset in the
+	// same content folder as that target's products. Reusing one instance
+	// across imports with different content paths would surface stale paths.
+	class USDPREGENUSTORAGE_API FUsdPregenUStoragePlugin : public IStorageInterface
+	{
+	public:
+		FUsdPregenUStoragePlugin();
+
+		virtual FManifestLoadResult LoadManifestPayload(const FTargetUid& TargetUid) override;
+
+		virtual FManifestSaveResult StoreManifestPayload(
+			const FTargetUid& TargetUid,
+			const FManifestPayload& Payload
+		) override;
+
+		virtual FManifestSaveResult PersistManifestPayload(const FTargetUid& TargetUid) override;
+
+		virtual FManifestPayload SerializeManifest(const FManifest& Manifest) override;
+
+		virtual FManifest DeserializeManifestPayload(const FManifestPayload& Payload) override;
+
+		virtual FString GetNameForUAsset(
+			const FTargetUid& TargetUid,
+			const TArray<FExtAssetDefinition>& Definitions,
+			const FString& AssetType
+		) override;
+
+		virtual FString GetPackageSubPathForUAsset(
+			const FTargetUid& TargetUid,
+			const TArray<FExtAssetDefinition>& Definitions,
+			const FString& AssetType
+		) override;
+
+		virtual FString GetPathForManifest(const FTargetUid& TargetUid) override;
+
+	private:
+		static FString GetPayloadEncoding();
+
+		FString MakeManifestAssetName(const FTargetUid& TargetUid) const;
+		FString MakeManifestObjectPath(const FTargetUid& TargetUid);
+
+		UUsdPregenManifestAsset* LoadManifestAsset(const FTargetUid& TargetUid);
+
+	private:
+		FString ContentBasePath;
+	};
+}	 // namespace UE::UsdPregen
