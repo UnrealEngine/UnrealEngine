@@ -2198,17 +2198,9 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     // iterations — more doesn't improve the linear over-determined system,
     // just burns cycles.
     BodySolveConfiguration solveConfig;
+    solveConfig.body["keypoint"].Set(solveConfig.body["icp"].Value<float>()/TargetMesh.cols());
     solveConfig.body["icp"].Set(0.0f);
-    solveConfig.body["keypoint"].Set(1.0f);
     solveConfig.body["iterations"].Set(5);
-    solveConfig.body["regGlobal"].Set(5.0f);
-    solveConfig.body["regGlobalEnd"].Set(5.0f);
-    solveConfig.body["regLocal"].Set(5.0f);
-    solveConfig.body["regLocalEnd"].Set(5.0f);
-    solveConfig.body["regProportions"].Set(5.0f);
-    solveConfig.body["regProportionsEnd"].Set(5.0f);
-    solveConfig.body["regPose"].Set(5.0f);
-    solveConfig.body["regPoseEnd"].Set(5.0f);
 
     State.m->GuiControls.setZero();
 
@@ -2218,11 +2210,31 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         solveTarget.AddKeypoint(vIdx, tgt);
     solveTarget.SetJointRotations(inJointRotations);
 
+    // Body-only target: head + upper neck have no keypoints to drive them, so
+    // the pose regulariser is the only signal acting on the neck/spine_05
+    // pose_driver_* controls. That tends to wobble them around chasing noise.
+    // Lock neck + spine_05 driver controls so they stay at the template's
+    // initial pose (consistent with face-data path which has those joints
+    // pinned by the face fit).
+    std::vector<int> lockedControlIndices;
+    if (TargetMesh.cols() != combinedVertexCount)
+    {
+        const auto& names = poseLogic->GuiControlNames();
+        for (int i = 0; i < (int)names.size(); ++i)
+        {
+            if (names[i].starts_with("pose_driver_neck") ||
+                names[i].starts_with("pose_driver_spine_05"))
+                lockedControlIndices.push_back(i);
+        }
+        LOG_INFO("SolveForTemplateMesh: body-only target — locking {} neck+spine_05 driver controls",
+                 (int)lockedControlIndices.size());
+    }
+
     Vector<float> result = SolveForArbitraryMeshWithICP(
         State,
         solveTarget,
         solveConfig,
-        {},
+        lockedControlIndices,
         iterationFunc
     );
 
