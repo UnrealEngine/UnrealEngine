@@ -41,12 +41,13 @@
 #include "PlayInEditorDataTypes.h"
 #include "RenderingThread.h"
 #include "SceneView.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Selection.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "Templates/SharedPointer.h"
 #include "ToolsetRegistry/DelegateHandle.h"
-#include "ToolsetRegistry/JsonConversion.h"
-#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetImage.h"
@@ -58,6 +59,8 @@
 #include "BitmapAnnotation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorAppToolset)
+
+DEFINE_LOG_CATEGORY_STATIC(LogEditorToolset, Log, All);
 
 namespace
 {
@@ -217,7 +220,11 @@ FString UEditorAppToolset::SearchCVars(const FString& Name)
 	};
 	IConsoleManager& ConsoleManager = IConsoleManager::Get();
 	ConsoleManager.ForEachConsoleObjectThatContains(FConsoleObjectVisitor::CreateLambda(OnConsoleVariable), *Name);
-	return UE::ToolsetRegistry::Internal::JsonToString(Results.ToSharedRef());
+	FString JsonString;
+	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> JsonWriter =
+		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&JsonString);
+	FJsonSerializer::Serialize(Results.ToSharedRef(), JsonWriter);
+	return JsonString;
 }
 
 TSharedPtr<FJsonObject> UEditorAppToolset::CVarToJson(IConsoleObject* CVar)
@@ -923,7 +930,7 @@ namespace
 		case PlayMode_InMobilePreview:
 		case PlayMode_InVR:
 		case PlayMode_QuickLaunch:
-			UE_LOG(LogToolsetRegistry, Warning, TEXT("Requested play mode is out-of-process and incompatible with ")
+			UE_LOG(LogEditorToolset, Warning, TEXT("Requested play mode is out-of-process and incompatible with ")
 				TEXT("this tool (the watcher needs in-process PIE). Falling back to Play In Viewport."));
 			// fall through to attach to viewport
 		default:

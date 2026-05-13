@@ -39,14 +39,9 @@ public class ToolsetRegistry : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
-				"ContentBrowser",
-				"ContentBrowserData",
-				"BlueprintGraph",
 				"CoreUObject",
 				"DeveloperSettings",
 				"EditorFramework",
-				"Slate",
-				"SlateCore",
 				"EditorScriptingUtilities",
 				"EditorSubsystem",
 				"Engine",
@@ -54,12 +49,7 @@ public class ToolsetRegistry : ModuleRules
 				"JsonUtilities",
 				"JsonUtilitiesEditor",
 				"Kismet",
-				"KismetCompiler",
-				"Projects",
 				"PythonScriptPlugin",
-				"RenderCore",
-				"RHI",
-				"StatusBar",
 				"UnrealEd",
 				"FileSandboxCore",
 			}
