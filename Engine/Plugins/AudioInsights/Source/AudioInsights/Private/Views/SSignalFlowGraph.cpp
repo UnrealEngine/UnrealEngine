@@ -798,24 +798,30 @@ namespace UE::Audio::Insights
 				continue;
 			}
 
+			// Build the set of receiver keys in the same order as OnPaintConnections expects:
+			// FilteredOutputs first, then LinkedSoundSources, then BusPatchOutputs
+			TSet<FSignalFlowEntryKey> ReceiverKeys;
+
 			for (const FSignalFlowEntryKey& OutputKey : Node->FilteredOutputs)
 			{
 				const TOptional<FSignalFlowEntryKey> RealNodeOutputKey = FindRealNodeKey(OutputKey, ENodeConnectionType::Output);
 				if (RealNodeOutputKey.IsSet())
 				{
-					NodeWidget->AddSendLabelWidget(RealNodeOutputKey.GetValue());
+					ReceiverKeys.Add(RealNodeOutputKey.GetValue());
 				}
 			}
 
 			for (const FSignalFlowEntryKey& LinkedSoundSourceKey : Node->FilteredLinkedSoundSources)
 			{
-				NodeWidget->AddSendLabelWidget(LinkedSoundSourceKey);
+				ReceiverKeys.Add(LinkedSoundSourceKey);
 			}
 
 			for (const FSignalFlowEntryKey& BusPatchOutputKey : Node->FilteredLinkedBusPatchOutputs)
 			{
-				NodeWidget->AddSendLabelWidget(BusPatchOutputKey);
+				ReceiverKeys.Add(BusPatchOutputKey);
 			}
+
+			NodeWidget->SetSendLabelWidgets(ReceiverKeys);
 
 			MaxNumNodeOutputsInGraph = FMath::Max(MaxNumNodeOutputsInGraph, Node->FilteredOutputs.Num());
 		}
