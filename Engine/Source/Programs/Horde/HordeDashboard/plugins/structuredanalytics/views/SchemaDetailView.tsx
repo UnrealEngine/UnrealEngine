@@ -196,13 +196,18 @@ export const SchemaDetailView: React.FC = () => {
                             </Stack>
 
                             {selected && (
-                                <DetailsList
-                                    items={selected.columns}
-                                    columns={columnTableColumns}
-                                    selectionMode={SelectionMode.none}
-                                    layoutMode={DetailsListLayoutMode.justified}
-                                    getKey={(item: SchemaColumnResponse) => item.columnName}
-                                />
+                                // Cap the list height so schemas with many columns scroll inside the
+                                // page rather than pushing the rest of the layout off-screen. 70vh leaves
+                                // room for the topnav, breadcrumbs, header row, and version dropdown.
+                                <div style={{ maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' }}>
+                                    <DetailsList
+                                        items={selected.columns}
+                                        columns={columnTableColumns}
+                                        selectionMode={SelectionMode.none}
+                                        layoutMode={DetailsListLayoutMode.justified}
+                                        getKey={(item: SchemaColumnResponse) => item.columnName}
+                                    />
+                                </div>
                             )}
                         </Stack>
                     )}
