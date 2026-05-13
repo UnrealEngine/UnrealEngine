@@ -1053,9 +1053,7 @@ namespace UE::AnimDatabase::Math
 
 	UE_API FVector4f DominantEigenVector(
 		const FMatrix44f& A,
-		const FVector4f V0,
-		const int32 Iterations = 128,
-		const float Epsilon = UE_SMALL_NUMBER);
+		const FVector4f V0);
 
 	UE_API void ComputeMeanStd(
 		const TLearningArrayView<1, FQuat4f> OutMeans,

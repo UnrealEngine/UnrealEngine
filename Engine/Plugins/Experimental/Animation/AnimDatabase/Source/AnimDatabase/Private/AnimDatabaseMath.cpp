@@ -3603,32 +3603,18 @@ namespace UE::AnimDatabase::Math
 
 	FVector4f DominantEigenVector(
 		const FMatrix44f& A,
-		const FVector4f V0,
-		const int32 Iterations,
-		const float Epsilon)
+		const FVector4f V0)
 	{
-		// Initial Guess at Eigen Vector & Value
+		// Initial Guess at Eigen Vector
 		FVector4f V = V0;
-		float EV = (A.TransformFVector4(V) / V).X;
 
-		for (int32 Iteration = 0; Iteration < Iterations; Iteration++)
+		for (int32 Iteration = 0; Iteration < 20; Iteration++)
 		{
 			// Power Iteration
 			const FVector4f Av = A.TransformFVector4(V);
 
-			// Next Guess at Eigen Vector & Value
-			const FVector4f VNew = VectorNormalize(Av);
-			const float EVNew = (A.TransformFVector4(VNew) / VNew).X;
-
-			// Break if converged
-			if (FMath::Abs(EV - EVNew) < Epsilon)
-			{
-				break;
-			}
-
-			// Update best guess
-			V = VNew;
-			EV = EVNew;
+			// Next Guess at Eigen Vector
+			V = VectorNormalize(Av);
 		}
 
 		return V;
@@ -3652,6 +3638,8 @@ namespace UE::AnimDatabase::Math
 			for (int64 ColIdx = 0; ColIdx < ColNum; ColIdx++)
 			{
 				const FQuat4f Q = Rotations[RowIdx][ColIdx];
+				
+				// make Q^T * Q matrix and accumulate using online mean algorithm :
 
 				OutAccum[ColIdx].M[0][0] += ((Q.X * Q.X) - OutAccum[ColIdx].M[0][0]) / (RowIdx + 1);
 				OutAccum[ColIdx].M[0][1] += ((Q.X * Q.Y) - OutAccum[ColIdx].M[0][1]) / (RowIdx + 1);
@@ -3677,7 +3665,7 @@ namespace UE::AnimDatabase::Math
 
 		for (int64 ColIdx = 0; ColIdx < ColNum; ColIdx++)
 		{
-			const FVector4f AverageQuat = DominantEigenVector(OutAccum[ColIdx], FVector4f(0.0f, 0.0f, 0.0f, 1.0f), 128, 0.0f);
+			const FVector4f AverageQuat = DominantEigenVector(OutAccum[ColIdx], FVector4f(0.0f, 0.0f, 0.0f, 1.0f) );
 			OutMeans[ColIdx] = FQuat4f(AverageQuat.X, AverageQuat.Y, AverageQuat.Z, AverageQuat.W);
 		}
 
@@ -3727,30 +3715,32 @@ namespace UE::AnimDatabase::Math
 			for (int64 Idx = 0; Idx < Num; Idx++)
 			{
 				const FQuat4f Q = Rotations[Idx];
+				
+				// make Q^T * Q matrix and accumulate using online mean algorithm :
 
-				Accum.M[0][0] += ((Q.X * Q.X) - Accum.M[0][0]) / (Num + 1);
-				Accum.M[0][1] += ((Q.X * Q.Y) - Accum.M[0][1]) / (Num + 1);
-				Accum.M[0][2] += ((Q.X * Q.Z) - Accum.M[0][2]) / (Num + 1);
-				Accum.M[0][3] += ((Q.X * Q.W) - Accum.M[0][3]) / (Num + 1);
+				Accum.M[0][0] += ((Q.X * Q.X) - Accum.M[0][0]) / (Idx + 1);
+				Accum.M[0][1] += ((Q.X * Q.Y) - Accum.M[0][1]) / (Idx + 1);
+				Accum.M[0][2] += ((Q.X * Q.Z) - Accum.M[0][2]) / (Idx + 1);
+				Accum.M[0][3] += ((Q.X * Q.W) - Accum.M[0][3]) / (Idx + 1);
 
-				Accum.M[1][0] += ((Q.Y * Q.X) - Accum.M[1][0]) / (Num + 1);
-				Accum.M[1][1] += ((Q.Y * Q.Y) - Accum.M[1][1]) / (Num + 1);
-				Accum.M[1][2] += ((Q.Y * Q.Z) - Accum.M[1][2]) / (Num + 1);
-				Accum.M[1][3] += ((Q.Y * Q.W) - Accum.M[1][3]) / (Num + 1);
+				Accum.M[1][0] += ((Q.Y * Q.X) - Accum.M[1][0]) / (Idx + 1);
+				Accum.M[1][1] += ((Q.Y * Q.Y) - Accum.M[1][1]) / (Idx + 1);
+				Accum.M[1][2] += ((Q.Y * Q.Z) - Accum.M[1][2]) / (Idx + 1);
+				Accum.M[1][3] += ((Q.Y * Q.W) - Accum.M[1][3]) / (Idx + 1);
 
-				Accum.M[2][0] += ((Q.Z * Q.X) - Accum.M[2][0]) / (Num + 1);
-				Accum.M[2][1] += ((Q.Z * Q.Y) - Accum.M[2][1]) / (Num + 1);
-				Accum.M[2][2] += ((Q.Z * Q.Z) - Accum.M[2][2]) / (Num + 1);
-				Accum.M[2][3] += ((Q.Z * Q.W) - Accum.M[2][3]) / (Num + 1);
+				Accum.M[2][0] += ((Q.Z * Q.X) - Accum.M[2][0]) / (Idx + 1);
+				Accum.M[2][1] += ((Q.Z * Q.Y) - Accum.M[2][1]) / (Idx + 1);
+				Accum.M[2][2] += ((Q.Z * Q.Z) - Accum.M[2][2]) / (Idx + 1);
+				Accum.M[2][3] += ((Q.Z * Q.W) - Accum.M[2][3]) / (Idx + 1);
 
-				Accum.M[3][0] += ((Q.W * Q.X) - Accum.M[3][0]) / (Num + 1);
-				Accum.M[3][1] += ((Q.W * Q.Y) - Accum.M[3][1]) / (Num + 1);
-				Accum.M[3][2] += ((Q.W * Q.Z) - Accum.M[3][2]) / (Num + 1);
-				Accum.M[3][3] += ((Q.W * Q.W) - Accum.M[3][3]) / (Num + 1);
+				Accum.M[3][0] += ((Q.W * Q.X) - Accum.M[3][0]) / (Idx + 1);
+				Accum.M[3][1] += ((Q.W * Q.Y) - Accum.M[3][1]) / (Idx + 1);
+				Accum.M[3][2] += ((Q.W * Q.Z) - Accum.M[3][2]) / (Idx + 1);
+				Accum.M[3][3] += ((Q.W * Q.W) - Accum.M[3][3]) / (Idx + 1);
 			}
 
 			const FQuat4f R = Reference;
-			const FVector4f AverageQuat = DominantEigenVector(Accum, FVector4f(R.X, R.Y, R.Z, R.W), 128, 0.0f);
+			const FVector4f AverageQuat = DominantEigenVector(Accum, FVector4f(R.X, R.Y, R.Z, R.W) );
 			OutMean = FQuat4f(AverageQuat.X, AverageQuat.Y, AverageQuat.Z, AverageQuat.W);
 
 			OutStd = FVector3f::ZeroVector;
@@ -3824,7 +3814,7 @@ namespace UE::AnimDatabase::Math
 			for (int64 ColIdx = 0; ColIdx < ColNum; ColIdx++)
 			{
 				const FQuat4f R = Reference[ColIdx];
-				const FVector4f AverageQuat = DominantEigenVector(OutAccum[ColIdx], FVector4f(R.X, R.Y, R.Z, R.W), 128, 0.0f);
+				const FVector4f AverageQuat = DominantEigenVector(OutAccum[ColIdx], FVector4f(R.X, R.Y, R.Z, R.W) );
 				OutMeans[ColIdx] = FQuat4f(AverageQuat.X, AverageQuat.Y, AverageQuat.Z, AverageQuat.W);
 			}
 

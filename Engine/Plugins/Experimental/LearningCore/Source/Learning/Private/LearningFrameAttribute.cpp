@@ -2004,32 +2004,18 @@ namespace UE::Learning
 
 		static inline FVector4f DominantEigenVector(
 			const FMatrix44f& A,
-			const FVector4f V0,
-			const int32 Iterations,
-			const float Epsilon)
+			const FVector4f V0)
 		{
-			// Initial Guess at Eigen Vector & Value
+			// Initial Guess at Eigen Vector
 			FVector4f V = V0;
-			float EV = (A.TransformFVector4(V) / V).X;
 
-			for (int32 Iteration = 0; Iteration < Iterations; Iteration++)
+			for (int32 Iteration = 0; Iteration < 20; Iteration++)
 			{
 				// Power Iteration
 				const FVector4f Av = A.TransformFVector4(V);
 
-				// Next Guess at Eigen Vector & Value
-				const FVector4f VNew = Vector4Normalize(Av);
-				const float EVNew = (A.TransformFVector4(VNew) / VNew).X;
-
-				// Break if converged
-				if (FMath::Abs(EV - EVNew) < Epsilon)
-				{
-					break;
-				}
-
-				// Update best guess
-				V = VNew;
-				EV = EVNew;
+				// Next Guess at Eigen Vector
+				V = Vector4Normalize(Av);
 			}
 
 			return V;
@@ -2047,6 +2033,8 @@ namespace UE::Learning
 			for (int64 Idx = 0; Idx < Num; Idx++)
 			{
 				const FQuat4f Q = FQuat4f(In[0][Idx], In[1][Idx], In[2][Idx], In[3][Idx]);
+
+				// make Q^T * Q matrix and accumulate using online mean algorithm :
 
 				Accum.M[0][0] += ((Q.X * Q.X) - Accum.M[0][0]) / (Idx + 1);
 				Accum.M[0][1] += ((Q.X * Q.Y) - Accum.M[0][1]) / (Idx + 1);
@@ -2069,7 +2057,7 @@ namespace UE::Learning
 				Accum.M[3][3] += ((Q.W * Q.W) - Accum.M[3][3]) / (Idx + 1);
 			}
 
-			const FVector4f AverageQuat = DominantEigenVector(Accum, FVector4f(0.0f, 0.0f, 0.0f, 1.0f), 128, 0.0f);
+			const FVector4f AverageQuat = DominantEigenVector(Accum, FVector4f(0.0f, 0.0f, 0.0f, 1.0f) );
 			OutMean = FQuat4f(AverageQuat.X, AverageQuat.Y, AverageQuat.Z, AverageQuat.W);
 			check(OutMean.IsNormalized());
 
