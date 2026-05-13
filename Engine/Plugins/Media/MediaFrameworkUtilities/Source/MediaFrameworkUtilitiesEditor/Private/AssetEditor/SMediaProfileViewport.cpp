@@ -267,16 +267,19 @@ void SMediaProfileViewport::SetImmersivePanel()
 		return;
 	}
 	
+	// If there are no panel contents, don't allow immersive since there is no viewport toolbar that allows users to exit immersive
+	if (PanelContents.IsEmpty())
+	{
+		return;
+	}
+
 	bImmersive = true;
 	ParentWindow->SetFullWindowOverlayContent(LayoutContainer);
-	
-	if (!PanelContents.IsEmpty())
-	{
-		// Reset keyboard focus back the panel widget after it has been repositioned in the panel layout
-		// so that keyboard shortcuts still work for that panel without the user having to click on it again
-		FSlateApplication::Get().ClearKeyboardFocus();
-		FSlateApplication::Get().SetKeyboardFocus(PanelContents[0].Widget);
-	}
+
+	// Reset keyboard focus back the panel widget after it has been repositioned in the panel layout
+	// so that keyboard shortcuts still work for that panel without the user having to click on it again
+	FSlateApplication::Get().ClearKeyboardFocus();
+	FSlateApplication::Get().SetKeyboardFocus(PanelContents[0].Widget);
 }
 
 bool SMediaProfileViewport::IsPanelImmersive() const
