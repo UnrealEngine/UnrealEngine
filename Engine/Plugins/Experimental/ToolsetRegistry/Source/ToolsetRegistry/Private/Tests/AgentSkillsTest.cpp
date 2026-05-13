@@ -133,6 +133,44 @@ void FAgentSkillSpec::Define()
 			FString(TEXT("/Script/Engine.StaticMeshActor")), FString(), Details));
 	});
 
+	It("Won't update native (C++) skills", [this]()
+	{
+		UClass* NativeSkillClass = UAgentSkillCustomPrompt::StaticClass();
+		TestTrue("Native skill class has CLASS_Native",
+			NativeSkillClass->HasAnyClassFlags(CLASS_Native));
+
+		const FString OriginalDescription = PromptSkill->Description;
+		const FString OriginalInstructions = PromptSkill->Instructions;
+
+		FAgentSkillDetails Details;
+		Details.Instructions = FString(TEXT("Mutated instructions"));
+		TestFalse("Refused", UAgentSkillToolset::UpdateSkill(
+			NativeSkillClass->GetPathName(), FString(TEXT("Mutated description")), Details));
+
+		TestEqual("Description unchanged", PromptSkill->Description, OriginalDescription);
+		TestEqual("Instructions unchanged", PromptSkill->Instructions, OriginalInstructions);
+	});
+
+	It("Won't update transient skills", [this]()
+	{
+		UClass* TransientSkillClass = UAgentSkillTransient::StaticClass();
+		TestTrue("Transient skill class has RF_Transient",
+			TransientSkillClass->HasAnyFlags(RF_Transient));
+
+		UAgentSkill* TransientSkill =
+			Cast<UAgentSkill>(TransientSkillClass->GetDefaultObject());
+		const FString OriginalDescription = TransientSkill->Description;
+		const FString OriginalInstructions = TransientSkill->Instructions;
+
+		FAgentSkillDetails Details;
+		Details.Instructions = FString(TEXT("Mutated instructions"));
+		TestFalse("Refused", UAgentSkillToolset::UpdateSkill(
+			TransientSkillClass->GetPathName(), FString(TEXT("Mutated description")), Details));
+
+		TestEqual("Description unchanged", TransientSkill->Description, OriginalDescription);
+		TestEqual("Instructions unchanged", TransientSkill->Instructions, OriginalInstructions);
+	});
+
 	It("Won't update when given bad tools", [this]()
 	{
 		FAgentSkillDetails Details;

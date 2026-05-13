@@ -160,6 +160,18 @@ bool UAgentSkillToolset::UpdateSkill(
 		return false;
 	}
 
+	// Native C++ classes and transient classes (e.g. Python-generated UClasses) have no
+	// saveable asset backing. Mutating the CDO would appear to succeed but the change would
+	// be lost the next time the source module is reloaded or the editor restarts. Only
+	// Blueprint-asset-backed skills can be edited through this tool.
+	if (AgentSkillClass->HasAnyClassFlags(CLASS_Native)
+		|| AgentSkillClass->HasAnyFlags(RF_Transient))
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("%s cannot be updated through this tool because it is not backed by a saveable asset. Edit the source script or code that defines it."), *SkillPath));
+		return false;
+	}
+
 	check(GEditor);
 	UToolsetRegistrySubsystem* ToolsetRegistrySubsystem =
 		GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();

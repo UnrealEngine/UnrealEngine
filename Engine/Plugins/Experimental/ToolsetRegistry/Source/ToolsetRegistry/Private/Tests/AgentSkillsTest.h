@@ -19,3 +19,9 @@ protected:
 		return InitialInstructions + FString(TEXT("BishBosh"));
 	}
 };
+
+UCLASS(Hidden, Transient)
+class UAgentSkillTransient : public UAgentSkill
+{
+	GENERATED_BODY()
+};
