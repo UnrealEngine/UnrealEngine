@@ -229,15 +229,58 @@ bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
 	return bNumeratorIsZero;
 }
 
-// Shared post-setter cleanup: updates frame ranges, clamps reference frames, resets output,
-// and broadcasts editor delegates. Does NOT broadcast OnDataInputTypeChangedDelegate -
-// only SetInputType needs that (it triggers a Details panel property layout rebuild).
+bool UMetaHumanPerformance::HasEmptyProcessingLimits() const
+{
+	return ProcessingLimitFrameRange.GetLowerBoundValue().Value
+		>= ProcessingLimitFrameRange.GetUpperBoundValue().Value;
+}
+
 void UMetaHumanPerformance::ApplySourceDataChange()
 {
+	const uint32 OldStart = StartFrameToProcess;
+	const uint32 OldEnd   = EndFrameToProcess;
+
 	UpdateFrameRanges();
 
-	StartFrameToProcess = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
-	EndFrameToProcess   = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
+	const uint32 LimitLower = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
+	const uint32 LimitUpper = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
+
+	// If the active source has just gone away (limits now empty) but the user
+	// had a non-empty range, preserve that range as a pending request so it
+	// survives until valid source data returns.
+	if (HasEmptyProcessingLimits() && OldEnd > OldStart && !bHasPendingProcessingRange)
+	{
+		bHasPendingProcessingRange = true;
+		PendingStartFrameToProcess = OldStart;
+		PendingEndFrameToProcess   = OldEnd;
+	}
+
+	if (bHasPendingProcessingRange && !HasEmptyProcessingLimits())
+	{
+		// A SetProcessingRange call was deferred because the limits were empty;
+		// the limits now define a real frame range, so apply that request. If
+		// the request has no overlap with the new limits, fall back to the
+		// full extent rather than producing a degenerate single-frame range
+		// clamped to a boundary.
+		const bool bRequestOverlapsLimits = (PendingStartFrameToProcess <= LimitUpper) && (PendingEndFrameToProcess >= LimitLower);
+		if (bRequestOverlapsLimits)
+		{
+			EndFrameToProcess   = FMath::Clamp(PendingEndFrameToProcess,   LimitLower, LimitUpper);
+			StartFrameToProcess = FMath::Clamp(PendingStartFrameToProcess, LimitLower, EndFrameToProcess);
+		}
+		else
+		{
+			StartFrameToProcess = LimitLower;
+			EndFrameToProcess   = LimitUpper;
+		}
+		bHasPendingProcessingRange = false;
+	}
+	else
+	{
+		StartFrameToProcess = LimitLower;
+		EndFrameToProcess   = LimitUpper;
+	}
+
 	// Guard against uint32 underflow: EndFrameToProcess - 1 wraps when End <= Start.
 	if (EndFrameToProcess > StartFrameToProcess)
 	{
@@ -258,12 +301,32 @@ void UMetaHumanPerformance::ApplySourceDataChange()
 	UpdateCaptureDataConfigName();
 }
 
+void UMetaHumanPerformance::SubscribeFootageObserver(UFootageCaptureData* InFootage)
+{
+	if (!InFootage || SubscribedFootageCaptureData == InFootage)
+	{
+		return;
+	}
+	InFootage->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
+	SubscribedFootageCaptureData = InFootage;
+}
+
+void UMetaHumanPerformance::UnsubscribeFootageObserver(UFootageCaptureData* InFootage)
+{
+	if (!InFootage)
+	{
+		return;
+	}
+	InFootage->OnCaptureDataInternalsChanged().RemoveAll(this);
+	if (SubscribedFootageCaptureData == InFootage)
+	{
+		SubscribedFootageCaptureData = nullptr;
+	}
+}
+
 void UMetaHumanPerformance::SetFootageCaptureData(UFootageCaptureData* InFootageCaptureData)
 {
-	if (FootageCaptureData)
-	{
-		FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
-	}
+	UnsubscribeFootageObserver(FootageCaptureData);
 
 	FootageCaptureData = InFootageCaptureData;
 
@@ -285,10 +348,7 @@ void UMetaHumanPerformance::SetFootageCaptureData(UFootageCaptureData* InFootage
 
 	ApplySourceDataChange();
 
-	if (FootageCaptureData)
-	{
-		FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
-	}
+	SubscribeFootageObserver(FootageCaptureData);
 }
 
 void UMetaHumanPerformance::SetFaceTrackingModels()
@@ -323,10 +383,7 @@ void UMetaHumanPerformance::SetInputType(EDataInputType InInputType)
 		if (HasFrameRateNominatorEqualZero())
 		{
 			UE_LOGF(LogMetaHumanPerformance, Error, "SetInputType: footage capture data has invalid frame rate; resetting footage.");
-			if (FootageCaptureData)
-			{
-				FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
-			}
+			UnsubscribeFootageObserver(FootageCaptureData);
 
 			FootageCaptureData = nullptr;
 			Camera.Reset();
@@ -344,13 +401,12 @@ void UMetaHumanPerformance::SetInputType(EDataInputType InInputType)
 	OnDataInputTypeChangedDelegate.Broadcast(InputType);
 #endif
 
-	if (FootageCaptureData)
+	UFootageCaptureData* const ShouldSubscribeTo =
+		(InputType != EDataInputType::Audio) ? FootageCaptureData.Get() : nullptr;
+	if (SubscribedFootageCaptureData != ShouldSubscribeTo)
 	{
-		FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
-		if (InputType != EDataInputType::Audio)
-		{
-			FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
-		}
+		UnsubscribeFootageObserver(SubscribedFootageCaptureData.Get());
+		SubscribeFootageObserver(ShouldSubscribeTo);
 	}
 }
 
@@ -381,8 +437,36 @@ void UMetaHumanPerformance::SetProcessingRange(int32 InStartFrame, int32 InEndFr
 	const uint32 LimitUpper = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
 
 	// Blueprint has no unsigned integer type - clamp negatives to zero before converting.
-	EndFrameToProcess   = FMath::Clamp(static_cast<uint32>(FMath::Max(0, InEndFrame)),   LimitLower, LimitUpper);
-	StartFrameToProcess = FMath::Clamp(static_cast<uint32>(FMath::Max(0, InStartFrame)), LimitLower, EndFrameToProcess);
+	const uint32 SafeStart = static_cast<uint32>(FMath::Max(0, InStartFrame));
+	const uint32 SafeEnd   = static_cast<uint32>(FMath::Max(0, InEndFrame));
+
+	// Limits are empty, so there is no real frame range to clamp into yet.
+	// Stash the request and let ApplySourceDataChange apply it later when
+	// valid limits arrive.
+	if (HasEmptyProcessingLimits())
+	{
+		bHasPendingProcessingRange = true;
+		PendingStartFrameToProcess = SafeStart;
+		PendingEndFrameToProcess   = SafeEnd;
+		return;
+	}
+
+	bHasPendingProcessingRange = false;
+
+	// If the requested range has no overlap with the current limits, fall back
+	// to the full extent rather than producing a degenerate range clamped to
+	// a boundary.
+	const bool bRequestOverlapsLimits = (SafeStart <= LimitUpper) && (SafeEnd >= LimitLower);
+	if (bRequestOverlapsLimits)
+	{
+		EndFrameToProcess   = FMath::Clamp(SafeEnd,   LimitLower, LimitUpper);
+		StartFrameToProcess = FMath::Clamp(SafeStart, LimitLower, EndFrameToProcess);
+	}
+	else
+	{
+		StartFrameToProcess = LimitLower;
+		EndFrameToProcess   = LimitUpper;
+	}
 
 #if WITH_EDITOR
 	OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
@@ -563,10 +647,11 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		}
 		else if (bFootageCaptureDataChanged)
 		{
-			if (PreviousFootageCaptureData)
-			{
-				PreviousFootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
-			}
+			// PECP fires after FootageCaptureData has already been mutated, so
+			// SetFootageCaptureData's internal Unsubscribe (which targets the
+			// current property value) would not reach the previous asset.
+			// Explicitly unsubscribe from PreviousFootageCaptureData first.
+			UnsubscribeFootageObserver(PreviousFootageCaptureData);
 
 			UFootageCaptureData* const CapturedFootage = FootageCaptureData;
 			SetFootageCaptureData(FootageCaptureData);
@@ -594,10 +679,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (HasFrameRateNominatorEqualZero())
 			{
-				if (FootageCaptureData)
-				{
-					FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
-				}
+				UnsubscribeFootageObserver(FootageCaptureData);
 				FootageCaptureData = nullptr;
 				Camera.Reset();
 				CameraNames.Reset();
@@ -628,11 +710,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			UpdateCaptureDataConfigName();
 
-			if (FootageCaptureData)
-			{
-				FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);   // prevent duplicates
-				FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
-			}
+			SubscribeFootageObserver(FootageCaptureData);
 		}
 		// Timecode alignment changed but not to or from None - preserve frame offsets
 		// rather than resetting. Transitions involving None are handled above.
@@ -789,9 +867,22 @@ void UMetaHumanPerformance::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	UpdateFrameRanges();
+	// Reconcile delegate subscription with the restored FootageCaptureData
+	// (see SubscribedFootageCaptureData).
+	UFootageCaptureData* const SubscribedNow     = SubscribedFootageCaptureData.Get();
+	UFootageCaptureData* const ShouldSubscribeTo =
+		(InputType != EDataInputType::Audio) ? FootageCaptureData.Get() : nullptr;
+	if (SubscribedNow != ShouldSubscribeTo)
+	{
+		UnsubscribeFootageObserver(SubscribedNow);
+		SubscribeFootageObserver(ShouldSubscribeTo);
+	}
 
+	// ProcessingLimitFrameRange and CameraNames are not UPROPERTYs, so they did
+	// not roll back; recompute from the restored FootageCaptureData/Audio.
+	UpdateFrameRanges();
 	UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
+	UpdateCaptureDataConfigName();
 }
 
 void UMetaHumanPerformance::PostInitProperties()
@@ -854,9 +945,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UpdateCaptureDataConfigName();
 
-	if (FootageCaptureData)
+	if (InputType != EDataInputType::Audio)
 	{
-		FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::OnCaptureDataInternalsChanged);
+		SubscribeFootageObserver(FootageCaptureData);
 	}
 
 	if (DefaultSolver)
