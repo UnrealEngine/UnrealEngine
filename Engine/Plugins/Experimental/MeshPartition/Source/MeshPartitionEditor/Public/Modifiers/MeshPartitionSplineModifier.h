@@ -128,6 +128,7 @@ public:
 	// UObject Implementation
 	UE_API virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostLoad() override;
 	// End UObject Implementation
 
@@ -150,6 +151,7 @@ public:
 	UE_API void UpdateSplineData();
 
 	UE_API void SetSplineComponent(USplineComponent* InSplineComponent, bool bUpdate = true);
+	UE_API USplineComponent* GetSplineComponent() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Spline", meta = (DisplayName = "Set Spline Component"))
 	UE_API virtual void BP_SetSplineComponent(USplineComponent* InSplineComponent) override;
@@ -398,7 +400,6 @@ private:
 	UPROPERTY(EditAnywhere, Category = "WeightChannels")
 	TArray<FSplineModifierWeightEntry> WeightChannels;
 
-	UE_API USplineComponent* GetSplineComponent() const;
 	UE_API void UpdateWhenEdgeFalloffChanges(UCurveBase* Curve, EPropertyChangeType::Type);
 	
 	UE_API FBox ComputeLocalBounds() const;

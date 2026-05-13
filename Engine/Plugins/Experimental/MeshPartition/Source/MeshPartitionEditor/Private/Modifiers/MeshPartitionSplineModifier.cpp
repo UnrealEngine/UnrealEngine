@@ -198,6 +198,15 @@ void USplineModifier::PostEditChangeProperty(FPropertyChangedEvent& InPropertyCh
 	}
 }
 
+void USplineModifier::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	// Bulk restore may have swapped SplinePtr; refresh cache and delegates.
+	CurrentCachedData.Reset();
+	RegisterSplineDelegates();
+}
+
 void USplineModifier::PostLoad()
 {
 	Super::PostLoad();
