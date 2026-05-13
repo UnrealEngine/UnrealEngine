@@ -4,6 +4,7 @@
 
 #include "AssetDefinitionRegistry.h"
 #include "AssetToolsModule.h"
+#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblyToolsStyle.h"
 #include "ClassViewerFilter.h"
 #include "Factories/Factory.h"
@@ -311,9 +312,13 @@ TSharedRef<SWidget> SAssetNamingRow::GenerateWidgetForColumn(const FName& Column
 	}
 	else if (ColumnName == NamingColumnName)
 	{
+		FNamingTokenFilterArgs FilterArgs;
+		FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
 		EditableTextBlock = SNew(SNamingTokensEditableTextBox)
 			.SupportInlineEdit(true)
 			.ShouldEvaluateTokens(false)
+			.FilterArgs(FilterArgs)
 			.DisplayTokenIcon(false)
 			.DisplayBorderImage(false)
 			.IsReadOnly_Lambda([this]() { return (AssetNaming->Class == nullptr); })

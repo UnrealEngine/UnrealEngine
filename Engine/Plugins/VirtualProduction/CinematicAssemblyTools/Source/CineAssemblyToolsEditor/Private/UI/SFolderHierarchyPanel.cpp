@@ -268,6 +268,9 @@ TSharedRef<ITableRow> SFolderHierarchyPanel::OnGenerateRow(TSharedPtr<FTemplateF
 
 	FolderIcon->AddLayer(TAttribute<const FSlateBrush*>::CreateSP(this, &SFolderHierarchyPanel::GetFolderIconBadge, TreeItem));
 
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
 	return SNew(STableRow<TSharedPtr<FTemplateFolderTreeItem>>, OwnerTable)
 		.ShowSelection(true)
 		.Padding(FMargin(8.0f, 0.0f, 8.0f, 0.0f))
@@ -297,6 +300,7 @@ TSharedRef<ITableRow> SFolderHierarchyPanel::OnGenerateRow(TSharedPtr<FTemplateF
 					SAssignNew(TreeItem->NameWidget, SNamingTokensEditableTextBox)
 						.SupportInlineEdit(true)
 						.ShouldEvaluateTokens(false)
+						.FilterArgs(FilterArgs)
 						.TextBoxPadding(FMargin(4, 2, 0, 2))
 						.DisplayTokenIcon(false)
 						.DisplayBorderImage(false)

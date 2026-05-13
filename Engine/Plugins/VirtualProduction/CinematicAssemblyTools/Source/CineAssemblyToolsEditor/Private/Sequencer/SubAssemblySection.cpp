@@ -3,6 +3,7 @@
 #include "SubAssemblySection.h"
 
 #include "CineAssembly.h"
+#include "CineAssemblyNamingTokens.h"
 #include "IDetailsView.h"
 #include "MovieSceneSubAssemblySectionCustomization.h"
 
@@ -39,6 +40,9 @@ TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 	const FMargin SectionTextPadding = (MovieSceneSubAssemblySection->IsCinematicShotSection()) ? FMargin(0.0f, 12.0f, 0.0f, 0.0f) : FMargin(0.0f, 2.0f, 0.0f, 0.0f);
 	const FMargin OriginTextPadding = (MovieSceneSubAssemblySection->IsCinematicShotSection()) ? FMargin(0.0f, 15.0f, 0.0f, 0.0f) : FMargin(0.0f, 5.0f, 0.0f, 0.0f);
 
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
 	return SNew(SVerticalBox)
 
 		+ SVerticalBox::Slot()
@@ -66,6 +70,7 @@ TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 				SAssignNew(EditableTextBlock, SNamingTokensEditableTextBox)
 					.SupportInlineEdit(true)
 					.ShouldEvaluateTokens(false)
+					.FilterArgs(FilterArgs)
 					.DisplayTokenIcon(false)
 					.DisplayBorderImage(false)
 					.Text(this, &FSubAssemblySection::GetSectionText)

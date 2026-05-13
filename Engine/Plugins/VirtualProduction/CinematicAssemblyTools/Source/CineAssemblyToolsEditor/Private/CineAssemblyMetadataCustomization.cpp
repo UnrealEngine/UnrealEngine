@@ -59,6 +59,9 @@ TSharedRef<SWidget> FCineAssemblyMetadataCustomization::MakeStringDefaultValueWi
 	const int32 EvalFalseIndex = 0;
 	const int32 EvalTrueIndex = 1;
 
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
 	StringValueWidget->AddSlot(EvalFalseIndex)
 		[
 			SNew(SMultiLineEditableTextBox)
@@ -85,6 +88,7 @@ TSharedRef<SWidget> FCineAssemblyMetadataCustomization::MakeStringDefaultValueWi
 				.Style(FCineAssemblyToolsStyle::Get(), "DetailsEditableTextBox")
 				.ArgumentStyle(FCineAssemblyToolsStyle::Get(), "DetailsEditableTextBoxArguments")
 				.ShouldEvaluateTokens(false)
+				.FilterArgs(FilterArgs)
 				.Text_Lambda([&MetadataDesc]() -> FText
 					{
 						if (const FString* Value = MetadataDesc.DefaultValue.TryGet<FString>())
