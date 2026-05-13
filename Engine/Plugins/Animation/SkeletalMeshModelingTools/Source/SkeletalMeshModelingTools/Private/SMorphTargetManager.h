@@ -113,6 +113,8 @@ protected:
 	bool CanMerge();
 	void ApplyCurrentWeightToSelectedMorphTarget();
 	bool CanApplyCurrentWeight();
+	void ToggleSelectedMorphTargetsWeight();
+	bool CanToggleSelectedMorphTargetsWeight();
 	void OpenConfigureNamingConventionDialog();
 	void GenerateFlippedMorphTargetsForSelection();
 	bool CanGenerateFlippedMorphTargets();

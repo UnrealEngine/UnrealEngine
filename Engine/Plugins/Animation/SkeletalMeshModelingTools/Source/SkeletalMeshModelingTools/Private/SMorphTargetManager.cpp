@@ -437,6 +437,11 @@ void SMorphTargetManager::BindCommands()
 		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanApplyCurrentWeight));
 
 	CommandList->MapAction(
+		Commands.ToggleSelectedMorphTargetWeight,
+		FExecuteAction::CreateSP(this, &SMorphTargetManager::ToggleSelectedMorphTargetsWeight),
+		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanToggleSelectedMorphTargetsWeight));
+
+	CommandList->MapAction(
 		Commands.ConfigureMorphTargetNamingConvention,
 		FExecuteAction::CreateSP(this, &SMorphTargetManager::OpenConfigureNamingConventionDialog));
 
@@ -696,6 +701,7 @@ TSharedPtr<SWidget> SMorphTargetManager::OnGetContextMenuContent()
 	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().FlipSelectedMorphTarget);
 	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().MergeSelectedMorphTargets);
 	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().ApplyCurrentWeightToMorphTarget);
+	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().ToggleSelectedMorphTargetWeight);
 
 	MenuBuilder.EndSection();
 
@@ -1146,6 +1152,25 @@ void SMorphTargetManager::ApplyCurrentWeightToSelectedMorphTarget()
 bool SMorphTargetManager::CanApplyCurrentWeight()
 {
 	return ListView->GetSelectedItems().Num() == 1;
+}
+
+void SMorphTargetManager::ToggleSelectedMorphTargetsWeight()
+{
+	const TArray<FMorphTargetInfoPtr> Selected = ListView->GetSelectedItems();
+	for (const FMorphTargetInfoPtr& Item : Selected)
+	{
+		if (Item.IsValid())
+		{
+			const float CurrentWeight = GetMorphTargetWeight(Item->Name);
+			const float NewWeight = (CurrentWeight != 1.0f) ? 1.0f : 0.0f;
+			SetMorphTargetWeight(Item->Name, NewWeight);
+		}
+	}
+}
+
+bool SMorphTargetManager::CanToggleSelectedMorphTargetsWeight()
+{
+	return ListView->GetSelectedItems().Num() > 0;
 }
 
 namespace MorphTargetManagerLocal
