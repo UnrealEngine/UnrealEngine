@@ -856,17 +856,6 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 		GroupSize.X * GroupSize.Y * GroupSize.Z
 	);
 
-	// Used to signal that a kernel has executed. Set the most significant bit in NumData.
-	FString SetAsExecuted = TEXT("    // Signal kernel executed by setting the most significant bit of NumData.\n");
-
-	for (const FPCGPinPropertiesGPU& PinProps : CustomHLSLSettings->OutputPins)
-	{
-		if (PCGComputeHelpers::IsTypeAllowedInDataCollection(PinProps.AllowedTypes))
-		{
-			SetAsExecuted += FString::Format(TEXT("    if (all(GroupId == 0u) && GroupIndex == 0) {0}_SetAsExecutedInternal();\n"), { PinProps.Label.ToString() });
-		}
-	}
-
 	// Per-kernel-type preamble. Set up shader inputs and initialize output data.
 	FString KernelSpecificPreamble = TEXT("    // Kernel preamble\n");
 
@@ -1021,14 +1010,13 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 			"%s\n\n" // AdditionalSources
 			"%s\n" // KernelFunc
 			"{\n"
-			"%s\n" // SetAsExecuted
 			"	const uint ThreadIndex = %s;\n" // UnWrappedDispatchThreadId
 			"	if (ThreadIndex >= GetNumThreads().x) return;\n"
 			"%s\n" // KernelSpecificPreamble
 			"#line 0 \"%s\"\n" // ShaderPathName
 			"%s\n" // Source
 			"}\n"),
-			*AdditionalSources, *KernelFunc, *SetAsExecuted, *UnWrappedDispatchThreadId, *KernelSpecificPreamble, *ShaderPathName, *Source);
+			*AdditionalSources, *KernelFunc, *UnWrappedDispatchThreadId, *KernelSpecificPreamble, *ShaderPathName, *Source);
 	}
 
 	return Result;

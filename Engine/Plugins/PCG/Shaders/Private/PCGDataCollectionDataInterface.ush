@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Header buffer format (ByteAddressBuffer, read-only):
+// Buffer format:
 //
 // -- START HEADER --
 // NumData (4B)
@@ -15,17 +15,11 @@
 //         Allocated (1b - MSB)
 //     AttributeElementStartAddress (4B)
 // -- END HEADER --
-//
-// Element data buffer format (RWByteAddressBuffer, read-write, separate from header):
 // For each data:
 //   For each present attribute:
 //     <Packed element data> (element count * stride bytes) - Note: element count may be 1 if the attribute is not 'Allocated' (that is, uses a single value for the entire range).
-// All attribute addresses in the header are 0-based (relative to start of element data buffer).
 
-// Read-only header buffer (NumData, per-data type/attr count/elem count, attribute headers).
-ByteAddressBuffer {DataInterfaceName}_HeaderBuffer;
-
-// Read-write element data buffer.
+// @todo_pcg: Support having a non-RW byte address buffer for input data.
 RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 
 // Multiplier that can be configured on output pins.
@@ -78,7 +72,7 @@ uint GetAllocatedNativePropertiesMask_{DataInterfaceName}()
 
 uint GetNumData_{DataInterfaceName}()
 {
-	return {DataInterfaceName}_HeaderBuffer.Load(0);
+	return {DataInterfaceName}_DataCollectionBuffer.Load(0);
 }
 
 uint GetNumElements_{DataInterfaceName}(uint InDataIndex)
@@ -88,7 +82,7 @@ uint GetNumElements_{DataInterfaceName}(uint InDataIndex)
 		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4 + /*Attribute Count*/4;
 
-	return {DataInterfaceName}_HeaderBuffer.Load(ReadAddress);
+	return {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
 }
 
 bool GetThreadData_{DataInterfaceName}(uint InThreadIndex, out uint OutDataIndex, out uint OutElementIndex)
@@ -164,7 +158,7 @@ FPCGAttributeHeader_{DataInterfaceName} GetAttributeHeaderInternal_{DataInterfac
 		/*TypeId*/4 + /*Attribute Count*/4 + /*Element Count*/4 +
 		AttributeId * PCG_ATTRIBUTE_HEADER_SIZE_BYTES;
 
-	const uint2 PackedAttributeHeader = {DataInterfaceName}_HeaderBuffer.Load2(ReadAddress);
+	const uint2 PackedAttributeHeader = {DataInterfaceName}_DataCollectionBuffer.Load2(ReadAddress);
 
 	FPCGAttributeHeader_{DataInterfaceName} AttributeHeader;
 	AttributeHeader.FirstElementAddress = PackedAttributeHeader.y;
@@ -184,24 +178,22 @@ uint2 GetElementAddressAndStrideInternal_{DataInterfaceName}(uint InDataIndex, u
 
 uint GetElementAddressInternal_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	const uint2 AddrStride = GetElementAddressAndStrideInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-	// Return ~0u for absent attributes (stride == 0) so callers can use != ~0u as the presence check.
-	// With 0-based element data addresses, address 0 is valid, so > 0 is no longer a reliable sentinel.
-	return AddrStride.y > 0 ? AddrStride.x : ~0u;
+	return GetElementAddressAndStrideInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId).x;
 }
 
 uint GetFirstValidAttributeElementInternal_{DataInterfaceName}()
 {
 	for (int AttributeId = 0; AttributeId < PCG_MAX_NUM_ATTRS; ++AttributeId)
 	{
-		const uint Address = GetElementAddressInternal_{DataInterfaceName}(/*DataIndex=*/0, /*ElementIndex=*/0, AttributeId);
-		if (Address != ~0u)
+		const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(/*DataIndex=*/0, /*ElementIndex=*/0, AttributeId);
+
+		if (ElementAddress > 0)
 		{
-			return Address;
+			return ElementAddress;
 		}
 	}
 
-	return ~0u;
+	return 0;
 }
 
 uint GetDataNumAttributesInternal_{DataInterfaceName}(uint InDataIndex)
@@ -211,7 +203,7 @@ uint GetDataNumAttributesInternal_{DataInterfaceName}(uint InDataIndex)
 		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4;
 
-	return {DataInterfaceName}_HeaderBuffer.Load(ReadAddress);
+	return {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
 }
 
 // Deprecated (5.8)
@@ -225,7 +217,7 @@ uint GetUint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAt
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		return {DataInterfaceName}_DataCollectionBuffer.Load(ElementAddress);
 	}
@@ -254,7 +246,7 @@ float2 GetFloat2_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load2(ElementAddress));
 	}
@@ -268,7 +260,7 @@ float3 GetFloat3_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load3(ElementAddress));
 	}
@@ -282,7 +274,7 @@ float4 GetFloat4_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(ElementAddress));
 	}
@@ -306,7 +298,7 @@ float4x4 GetTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex,
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		return float4x4(
 			asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(ElementAddress)),
@@ -346,7 +338,7 @@ void SetBool_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAt
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		{DataInterfaceName}_DataCollectionBuffer.Store(ElementAddress, InValue ? 1u : 0u);
 	}
@@ -356,7 +348,7 @@ void SetInt_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAtt
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		{DataInterfaceName}_DataCollectionBuffer.Store(ElementAddress, asuint(InValue));
 	}
@@ -366,7 +358,7 @@ void SetUint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAt
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		{DataInterfaceName}_DataCollectionBuffer.Store(ElementAddress, InValue);
 	}
@@ -376,7 +368,7 @@ void SetFloat_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InA
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		{DataInterfaceName}_DataCollectionBuffer.Store(ElementAddress, asuint(InValue));
 	}
@@ -386,7 +378,7 @@ void SetFloat2_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int In
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		{DataInterfaceName}_DataCollectionBuffer.Store2(ElementAddress, asuint(InValue));
 	}
@@ -396,7 +388,7 @@ void SetFloat3_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int In
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		{DataInterfaceName}_DataCollectionBuffer.Store3(ElementAddress, asuint(InValue));
 	}
@@ -406,7 +398,7 @@ void SetFloat4_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int In
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		{DataInterfaceName}_DataCollectionBuffer.Store4(ElementAddress, asuint(InValue));
 	}
@@ -416,7 +408,7 @@ void SetRotator_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int I
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		{DataInterfaceName}_DataCollectionBuffer.Store3(ElementAddress, asuint(InValue));
 	}
@@ -426,7 +418,7 @@ void SetQuat_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAt
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		{DataInterfaceName}_DataCollectionBuffer.Store4(ElementAddress, asuint(InValue));
 	}
@@ -436,7 +428,7 @@ void SetTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		{DataInterfaceName}_DataCollectionBuffer.Store4(ElementAddress, asuint(InValue[0]));
 		{DataInterfaceName}_DataCollectionBuffer.Store4(ElementAddress + 4 * 4, asuint(InValue[1]));
@@ -463,7 +455,7 @@ uint GetFirstAttributeAsUint_{DataInterfaceName}()
 {
 	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
 
-	if (AttributeAddress != ~0u)
+	if (AttributeAddress > 0)
 	{
 		return {DataInterfaceName}_DataCollectionBuffer.Load(AttributeAddress);
 	}
@@ -492,7 +484,7 @@ float2 GetFirstAttributeAsFloat2_{DataInterfaceName}()
 {
 	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
 
-	if (AttributeAddress != ~0u)
+	if (AttributeAddress > 0)
 	{
 		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load2(AttributeAddress));
 	}
@@ -506,7 +498,7 @@ float3 GetFirstAttributeAsFloat3_{DataInterfaceName}()
 {
 	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
 
-	if (AttributeAddress != ~0u)
+	if (AttributeAddress > 0)
 	{
 		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load3(AttributeAddress));
 	}
@@ -520,7 +512,7 @@ float4 GetFirstAttributeAsFloat4_{DataInterfaceName}()
 {
 	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
 
-	if (AttributeAddress != ~0u)
+	if (AttributeAddress > 0)
 	{
 		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress));
 	}
@@ -543,7 +535,7 @@ float4 GetFirstAttributeAsQuat_{DataInterfaceName}()
 float4x4 GetFirstAttributeAsTransform_{DataInterfaceName}()
 {
 	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
-	if (AttributeAddress == ~0u)
+	if (AttributeAddress == 0)
 	{
 		return (float4x4)0;
 	}
@@ -575,7 +567,7 @@ int AtomicAddInt_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 
-	if (ElementAddress != ~0u)
+	if (ElementAddress > 0)
 	{
 		uint OriginalValue;
 		{DataInterfaceName}_DataCollectionBuffer.InterlockedAdd(ElementAddress, (uint)InValueToAdd, OriginalValue);
@@ -745,7 +737,7 @@ void InitializeMetadata_{DataInterfaceName}(uint InDataIndex, uint InElementInde
 			continue;
 		}
 
-		// We don't need to check ElementAddress != ~0u; the Stride == 0 guard above already confirms the attribute is present.
+		// We don't bother checking element address is nonzero as we already check Stride above.
 		for (uint Offset = 0; Offset < Stride; Offset += 4)
 		{
 			// TODO: In future could upload actual default values for attributes rather than 0-initializing.
