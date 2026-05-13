@@ -33,6 +33,9 @@ function generateDockerfile {
 		# This disables building the Engine for AArch64, and enables support for client and dedicated server targets
 		--opt buildgraph-args='-set:WithLinuxArm64=false -set:WithClient=true -set:WithServer=true'
 		
+		# This makes it possible to build the Engine with UBA by securely passing the relevant environment variables into the container
+		--opt build-secret-vars='["UE_HORDE_URL","UE_HORDE_TOKEN"]'
+		
 		# This automatically sets the Build ID so we don't need to specify it manually (requires ue4-docker version 0.0.119 or newer)
 		--opt automatic-build-id=true
 		

@@ -69,8 +69,11 @@ commonArgs=(
 	--build-arg "GIT_REPO=${GIT_REPO}"
 	--build-arg "GIT_BRANCH=${GIT_REF}"
 	--build-arg "CHANGELIST=${CHANGELIST_OVERRIDE}"
-	--secret id=username,src=username.txt
-	--secret id=password,src=password.txt
+	--build-arg "BUILDGRAPH_ARGS=${CONTAINER_BUILDGRAPH_ARGS}"
+	--secret 'id=username,src=username.txt'
+	--secret 'id=password,src=password.txt'
+	--secret 'id=UE_HORDE_URL,env=UE_HORDE_URL'
+	--secret 'id=UE_HORDE_TOKEN,env=UE_HORDE_TOKEN'
 	--platform linux/amd64
 	--progress=plain
 )
