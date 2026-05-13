@@ -341,13 +341,21 @@ RENDERCORE_API void AddDrawTexturePass(
 		{
 			const int32 SourceMipIndex = MipIndex + DrawInfo.SourceMipIndex;
 			const int32 DestMipIndex = MipIndex + DrawInfo.DestMipIndex;
+			FRDGTextureSRVDesc SRVDesc = FRDGTextureSRVDesc::CreateForMipLevel(InputTexture, SourceMipIndex);
+
+			// CreateForMipLevel leaves NumArraySlices at ArraySize for array sources; narrow to the single slice we
+			// bind so FirstArraySlice + NumArraySlices stays in range, and view as Texture2D to match FDrawTexturePS.
+			if (InputTexture->Desc.IsTextureArray())
+			{
+				SRVDesc.NumArraySlices = 1;
+				SRVDesc.DimensionOverride = ETextureDimension::Texture2D;
+			}
 
 			for (uint32 SliceIndex = 0; SliceIndex < DrawInfo.NumSlices; ++SliceIndex)
 			{
 				const int32 SourceSliceIndex = SliceIndex + DrawInfo.SourceSliceIndex;
 				const int32 DestSliceIndex = SliceIndex + DrawInfo.DestSliceIndex;
 
-				FRDGTextureSRVDesc SRVDesc = FRDGTextureSRVDesc::CreateForMipLevel(InputTexture, SourceMipIndex);
 				SRVDesc.FirstArraySlice = SourceSliceIndex;
 
 				auto* PassParameters = GraphBuilder.AllocParameters<FDrawTexturePS::FParameters>();
