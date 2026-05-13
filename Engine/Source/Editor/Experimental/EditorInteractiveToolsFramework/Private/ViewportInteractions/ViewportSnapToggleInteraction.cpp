@@ -4,6 +4,7 @@
 
 #include "Editor/UnrealEdEngine.h"
 #include "EditorModeManager.h"
+#include "EditorViewportClient.h"
 #include "EditorViewportCommands.h"
 #include "HAL/IConsoleManager.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -21,8 +22,6 @@ namespace UE::ViewportSnapToggle
 
 UViewportSnapToggleInteraction::UViewportSnapToggleInteraction()
 {
-	CurrentWidgetMode = UE::Widget::EWidgetMode::WM_None;
-
 	const FName UniqueName = MakeUniqueObjectName(GetTransientPackageAsObject(), UViewportSnapToggleInteraction::StaticClass(), *FString::Printf(TEXT("%s_Behavior"), *GetClass()->GetName()));
 	UViewportQuickToggleInputBehavior* QuickToggleBehavior = NewObject<UViewportQuickToggleInputBehavior>(GetTransientPackageAsObject(), UniqueName);
 
@@ -40,24 +39,8 @@ UViewportSnapToggleInteraction::UViewportSnapToggleInteraction()
 	RegisterInputBehavior(QuickToggleBehavior);
 }
 
-void UViewportSnapToggleInteraction::Initialize(UViewportInteractionsBehaviorSource* InViewportInteractionsBehaviorSource)
-{
-	Super::Initialize(InViewportInteractionsBehaviorSource);
-
-	if (FEditorModeTools* ModeTools = GetModeTools())
-	{
-		ModeTools->OnWidgetModeChanged().AddUObject(this, &UViewportSnapToggleInteraction::OnWidgetModeChanged);
-		CurrentWidgetMode = ModeTools->GetWidgetMode();
-	}
-}
-
 void UViewportSnapToggleInteraction::Shutdown()
 {
-	if (FEditorModeTools* const ModeTools = GetModeTools())
-	{
-		ModeTools->OnWidgetModeChanged().RemoveAll(this);
-	}
-
 	if (bTRSKeyHeld)
 	{
 		SetTRSSnapping(bCachedTRSSnapping);
@@ -234,7 +217,7 @@ void UViewportSnapToggleInteraction::SetTRSSnapping(bool bEnable) const
 
 	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
 	{
-		switch (CurrentWidgetMode)
+		switch (GetWidgetMode())
 		{
 		case WM_Translate:
 		case WM_2D:
@@ -278,16 +261,20 @@ bool UViewportSnapToggleInteraction::CanTemporaryDisableSnapping()
 	return UE::ViewportSnapToggle::CVarTemporarySnapDisableAvailable.GetValueOnAnyThread();
 }
 
-void UViewportSnapToggleInteraction::OnWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode)
+UE::Widget::EWidgetMode UViewportSnapToggleInteraction::GetWidgetMode() const
 {
-	CurrentWidgetMode = InWidgetMode;
+	if (const FEditorViewportClient* Client = GetEditorViewportClient())
+	{
+		return Client->GetWidgetMode();
+	}
+	return UE::Widget::WM_None;
 }
 
 void UViewportSnapToggleInteraction::CacheTRSSnapping()
 {
 	const ULevelEditorViewportSettings* LevelViewportSettings = GetDefault<ULevelEditorViewportSettings>();
 
-	switch (CurrentWidgetMode)
+	switch (GetWidgetMode())
 	{
 	case UE::Widget::EWidgetMode::WM_Rotate:
 		bCachedTRSSnapping = LevelViewportSettings->RotGridEnabled;
