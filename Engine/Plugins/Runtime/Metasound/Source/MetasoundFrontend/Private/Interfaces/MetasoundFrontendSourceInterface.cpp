@@ -248,7 +248,6 @@ namespace Metasound::Frontend
 			const FName TransmitterID = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("TransmitterID");
 			const FName AudioMixerNumOutputFrames = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("AudioMixerNumOutputFrames");
 			const FName AudioMixerSampleRate = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("AudioMixerSampleRate");
-			const FName AudioMixerNumChannels = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("AudioMixerNumChannels");
 			const FName SourceFormatName = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("SourceFormatName");
 		}
 
