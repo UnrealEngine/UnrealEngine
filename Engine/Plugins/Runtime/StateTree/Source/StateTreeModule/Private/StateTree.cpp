@@ -439,12 +439,18 @@ EDataValidationResult UStateTree::IsDataValid(FDataValidationContext& Context) c
 	// Don't warn user that the tree they just saved is not compiled. Only for submit or manual validation
 	if (Context.GetValidationUsecase() != EDataValidationUsecase::Save)
 	{
+		if (!IsReadyToRun())
+		{
+			Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s is not ready to run yet. Compile State: %d"), *GetPathName(), (uint8)CompileStatus)));
+			return EDataValidationResult::Invalid;
+		}
+
 		if (UE::StateTree::Delegates::OnRequestEditorHash.IsBound())
 		{
 			const uint32 CurrentHash = UE::StateTree::Delegates::OnRequestEditorHash.Execute(*this);
 			if (CurrentHash != LastCompiledEditorDataHash)
 			{
-				Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s is not compiled. Please recompile the State Tree."), *GetPathName())));
+				Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s is not compiled. Please recompile the State Tree. (CurrentHash: %d, LastCompiledHash: %d)"), *GetPathName(), CurrentHash, LastCompiledEditorDataHash)));
 				return EDataValidationResult::Invalid;
 			}
 		}
