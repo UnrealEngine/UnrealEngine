@@ -35,6 +35,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogCineAssembly, Log, All)
 
 const FName UCineAssembly::AssetRegistryTag_AssemblyType = "AssemblyType";
+const FName UCineAssembly::AssetRegistryTag_SchemaGuid = "CineAssemblySchemaID";
 const FName UCineAssembly::AssemblyGuidPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssembly, AssemblyGuid);
 
 namespace UE::CineAssembly
@@ -753,6 +754,9 @@ void UCineAssembly::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 
 	const FString AssemblyType = BaseSchema ? BaseSchema->SchemaName : TEXT("");
 	Context.AddTag(FAssetRegistryTag(AssetRegistryTag_AssemblyType, AssemblyType, FAssetRegistryTag::ETagType::TT_Alphabetical, FAssetRegistryTag::TD_None));
+
+	const FGuid SchemaID = BaseSchema ? BaseSchema->GetSchemaGuid() : FGuid();
+	Context.AddTag(FAssetRegistryTag(AssetRegistryTag_SchemaGuid, SchemaID.ToString(), FAssetRegistryTag::TT_Hidden));
 
 	// Add tags associated with the assembly metadata
 	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : MetadataJsonObject->Values)

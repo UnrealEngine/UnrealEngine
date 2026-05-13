@@ -362,7 +362,7 @@ UCineAssemblySchema* UCineAssemblyEditorFunctionLibrary::CreateSchema(const FStr
 	NewSchema->SchemaName = SchemaName;
 	NewSchema->DefaultAssemblyName = DefaultAssemblyName;
 	NewSchema->Description = Description;
-	NewSchema->ThumbnailImage = ThumbnailImage;
+	NewSchema->ThumbnailTexture = ThumbnailImage;
 	NewSchema->bIsDataOnly = bIsDataOnly;
 	NewSchema->bIsHidden = bIsHidden;
 	NewSchema->ParentSchema = ParentSchema ? FSoftObjectPath(ParentSchema) : FSoftObjectPath();

@@ -92,7 +92,10 @@ private:
 
 	/** Generates the toolbar button widget. */
 	TSharedRef<SWidget> GenerateProductionLevelEditorToolbarMenu();
-	
+
+	/** Subscribe to CineAssemblySchema property changes in order to refresh Style brushes for Schema thumbnails */
+	void OnSchemaPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+
 private:
 	/** Manages all integration of Cinematic Assembly Tools with Take Recorder. */
 	TUniquePtr<FCineAssemblyTakeRecorderIntegration> TakeRecorderIntegration;
@@ -111,4 +114,5 @@ private:
 
 	FDelegateHandle OnSequenceSetHandle;
 	FDelegateHandle RegisterSubTrackEditorHandle;
+	FDelegateHandle SchemaPropertyChangedHandle;
 };
