@@ -302,6 +302,11 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	// disable ctrl + mmb for that behavior?
 	MiddleClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputState)
 	{
+		if (FInputDeviceState::IsAltKeyDown(InputState))
+		{
+			// Do not capture alt-clicks so that they can be handled by camera movements
+			return false;
+		}
 		return !bSequentialIndirectAxesButtons || !FInputDeviceState::IsCtrlKeyDown(InputState);
 	};
 	AddInputBehavior(MiddleClickDragBehavior);
