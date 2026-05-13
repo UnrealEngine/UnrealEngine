@@ -71,17 +71,15 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 					UE_LOGF(LogMemoryCommandParser, Error, "Exporter stopped because no Rule was provided! Please, specify one. Ex: -Rule=AaBCf");
 					return false;
 				}
-				const EQueryRule* RuleEnumPtr = QueryRuleMap().Find(Token);
-				if (RuleEnumPtr == nullptr)
+				TOptional<EQueryRule> OptRule = GetRule(Token);
+				if (!OptRule.IsSet())
 				{
 					UE_LOGF(LogMemoryCommandParser, Error, "Exporter stopped because Rule (%ls) is not valid!", *Token);
-					TArray<FString> RuleNames;
-					QueryRuleMap().GetKeys(RuleNames);
-					UE_LOGF(LogMemoryCommandParser, Error, "Available rules: %ls", *FString::Join(RuleNames, TEXT(", ")));
+					UE_LOGF(LogMemoryCommandParser, Error, "Available rules: %ls", *GetAllRulesString());
 					return false;
 				}
 				RuleName = Token;
-				RuleEnum = *RuleEnumPtr;
+				RuleEnum = OptRule.GetValue();
 			}
 			else if (Token.StartsWith(OutputToken))
 			{
@@ -306,9 +304,9 @@ bool FMemoryExportCommandParser::ValidateTimeParameters(
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const TMap<FString, FMemoryExportCommandParser::EQueryRule> FMemoryExportCommandParser::QueryRuleMap()
+const FMemoryExportCommandParser::FStringToQueryRuleMap& FMemoryExportCommandParser::QueryRuleMap()
 {
-	static const TMap<FString, EQueryRule> Map =
+	static const FStringToQueryRuleMap Map =
 	{
 		{ TEXT("aAf"),     EQueryRule::aAf },
 		{ TEXT("afA"),     EQueryRule::afA },
@@ -328,6 +326,35 @@ const TMap<FString, FMemoryExportCommandParser::EQueryRule> FMemoryExportCommand
 		{ TEXT("AiB"),     EQueryRule::AiB }
 	};
 	return Map;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TOptional<FMemoryExportCommandParser::EQueryRule> FMemoryExportCommandParser::GetRule(const FString& InRuleName)
+{
+	const EQueryRule* FoundRule = QueryRuleMap().Find(InRuleName);
+	return (FoundRule) ? *FoundRule : TOptional<EQueryRule>();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FString FMemoryExportCommandParser::GetAllRulesString()
+{
+	TStringBuilder<1024> AllRules;
+	bool bShouldAddComma = false;
+	for (const auto& KV : QueryRuleMap())
+	{
+		if (bShouldAddComma)
+		{
+			AllRules.Append(TEXT(", "));
+		}
+		else
+		{
+			bShouldAddComma = true;
+		}
+		AllRules.Append(KV.Key);
+	}
+	return FString(AllRules.ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
