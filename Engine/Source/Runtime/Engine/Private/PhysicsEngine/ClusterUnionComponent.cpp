@@ -10,6 +10,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Physics/GenericPhysicsInterface.h"
+#include "Physics/PhysicsReplicationQuantization.h"
 #include "PhysicsEngine/ClusterUnionReplicatedProxyComponent.h"
 #include "PhysicsEngine/ExternalSpatialAccelerationPayload.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
@@ -796,11 +797,20 @@ void UClusterUnionComponent::OnCreatePhysicsState()
 			OnRep_RigidState();
 		}
 	}
+
+	// Cluster union skips UPrimitiveComponent::OnCreatePhysicsState (where the
+	// PhysicsReplicationQuantization registration hook lives). Register here, after
+	// PhysicsProxy is initialized. GetPhysicsObjectByName(NAME_None) returns null
+	// until then so this must come last.
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/true);
 }
 
 void UClusterUnionComponent::OnDestroyPhysicsState()
 {
 	USceneComponent::OnDestroyPhysicsState();
+
+	// Mirror the OnCreatePhysicsState registration. Safe no op for non replicating actors.
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
 
 	if (!PhysicsProxy)
 	{

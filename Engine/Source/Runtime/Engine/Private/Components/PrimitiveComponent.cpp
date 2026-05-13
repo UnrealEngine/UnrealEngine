@@ -33,6 +33,8 @@
 #include "ContentStreaming.h"
 #include "PropertyPairsMap.h"
 #include "UnrealEngine.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/PhysicsReplicationQuantization.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
@@ -963,6 +965,9 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 
 	if (!IsAsyncCreatePhysicsStateRunning())
 	{
+		// Update per-frame physics quantization registration
+		UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/true);
+
 		OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Created);
 	}
 }
@@ -981,6 +986,9 @@ void UPrimitiveComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 #if UE_ENABLE_DEBUG_DRAWING
 	SendRenderDebugPhysics();
 #endif
+
+	// Update per-frame physics quantization registration
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/true);
 
 	OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Created);
 
@@ -1078,6 +1086,9 @@ void UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObjec
 {
 	check(AllowsAsyncPhysicsStateDestruction());
 
+	// Update per-frame physics quantization registration
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
+
 	// we remove welding related to this component
 	UnWeldFromParent();
 	UnWeldChildren();
@@ -1131,6 +1142,9 @@ void UPrimitiveComponent::CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodyS
 
 void UPrimitiveComponent::OnDestroyPhysicsState()
 {
+	// Update per-frame physics quantization registration
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
+
 	// we remove welding related to this component
 	UnWeldFromParent();
 	UnWeldChildren();

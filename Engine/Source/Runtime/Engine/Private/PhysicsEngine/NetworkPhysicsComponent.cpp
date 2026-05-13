@@ -4385,11 +4385,7 @@ namespace UE::NetworkPhysicsUtils
 				if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
 				{
 					int32 ServerFrame = Solver->GetMarshallingManager().GetInternalStep_External();
-					if (APlayerController* PlayerController = World->GetFirstPlayerController())
-					{
-						int32 NetworkPhysicsTickOffset = PlayerController->GetNetworkPhysicsTickOffset();
-						ServerFrame += NetworkPhysicsTickOffset;
-					}
+					ServerFrame += GetNetworkPhysicsTickOffset_External(World);
 					return ServerFrame;
 				}
 			}

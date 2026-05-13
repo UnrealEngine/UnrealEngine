@@ -13,6 +13,7 @@
 #include "PhysicsReplication.h"
 #include "PhysicsReplicationLOD.h"
 #include "Physics/PhysicsReplicationCache.h"
+#include "Physics/PhysicsReplicationQuantization.h"
 #include "PhysicsEngine/ClusterUnionComponent.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsCollisionHandler.h"
@@ -615,6 +616,7 @@ FPhysScene_Chaos::~FPhysScene_Chaos()
 	PhysicsReplication.Reset();
 	PhysicsReplicationLOD.Reset();
 	PhysicsReplicationCache.Reset();
+	PhysicsReplicationQuantization.Reset();
 
 	FPhysicsDelegates::OnPhysSceneTerm.Broadcast(this);
 
@@ -1507,8 +1509,20 @@ void FPhysScene_Chaos::RegisterForReplicationCache(UPrimitiveComponent* RootComp
 	PhysicsReplicationCache->RegisterForReplicationCache(RootComponent);
 }
 
+void FPhysScene_Chaos::CreatePhysicsReplicationQuantization()
+{
+	if (!PhysicsReplicationQuantization)
+	{
+		PhysicsReplicationQuantization = MakeUnique<FPhysicsReplicationQuantization>(this);
+	}
+}
+
 void FPhysScene_Chaos::CreatePhysicsReplicationCache()
 {
+	// Create the quantization manager first so its PostSolve sim callback registers
+	// before the cache's. Sim callback execution order is registration order.
+	CreatePhysicsReplicationQuantization();
+
 	if (!PhysicsReplicationCache)
 	{
 		PhysicsReplicationCache = MakeUnique<FPhysicsReplicationCache>(this);
