@@ -58,6 +58,17 @@ static FAutoConsoleVariableRef CVarNeverDisableSubmixes(
 	ECVF_Default
 );
 
+namespace MixerSubmixCVars
+{
+	bool bRemoveModulatorsOnDisabledSubmixes = false;
+	FAutoConsoleVariableRef CVarRemoveModulatorsOnDisabledSubmixes(
+		TEXT("au.RemoveModulatorsOnDisabledSubmixes"),
+		bRemoveModulatorsOnDisabledSubmixes,
+		TEXT("When true, modulators are released on a submix while it is auto-disabled and restored from the USoundSubmix asset on re-enable. Note: this discards any ")
+		TEXT("runtime modulator overrides applied via UpdateSubmixModulationSettings. Enable only if needed as a workaround for legacy behavior."),
+		ECVF_Default);
+}
+
 // Define profiling categories for submixes. 
 DEFINE_STAT(STAT_AudioMixerEndpointSubmixes);
 DEFINE_STAT(STAT_AudioMixerSubmixes);
@@ -1402,9 +1413,12 @@ namespace Audio
 			{
 				bIsCurrentlyDisabled = true;
 
-				VolumeMod.ClearModulators();
-				WetLevelMod.ClearModulators();
-				DryLevelMod.ClearModulators();
+				if (MixerSubmixCVars::bRemoveModulatorsOnDisabledSubmixes)
+				{
+					VolumeMod.ClearModulators();
+					WetLevelMod.ClearModulators();
+					DryLevelMod.ClearModulators();
+				}
 				
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
@@ -1437,14 +1451,17 @@ namespace Audio
 
 		if (bIsCurrentlyDisabled)
 		{
-			if (const USoundSubmix* SoundSubmix = Cast<const USoundSubmix>(OwningSubmixObject))
+			if (MixerSubmixCVars::bRemoveModulatorsOnDisabledSubmixes)
 			{
-				const TSet<TObjectPtr<USoundModulatorBase>>& VolumeModulator = SoundSubmix->OutputVolumeModulation.Modulators;
-				const TSet<TObjectPtr<USoundModulatorBase>>& WetLevelModulator = SoundSubmix->WetLevelModulation.Modulators;
-				const TSet<TObjectPtr<USoundModulatorBase>>& DryLevelModulator = SoundSubmix->DryLevelModulation.Modulators;
-				UpdateModulationSettings(VolumeModulator, WetLevelModulator, DryLevelModulator);
+				if (const USoundSubmix* SoundSubmix = Cast<const USoundSubmix>(OwningSubmixObject))
+				{
+					const TSet<TObjectPtr<USoundModulatorBase>>& VolumeModulator = SoundSubmix->OutputVolumeModulation.Modulators;
+					const TSet<TObjectPtr<USoundModulatorBase>>& WetLevelModulator = SoundSubmix->WetLevelModulation.Modulators;
+					const TSet<TObjectPtr<USoundModulatorBase>>& DryLevelModulator = SoundSubmix->DryLevelModulation.Modulators;
+					UpdateModulationSettings(VolumeModulator, WetLevelModulator, DryLevelModulator);
+				}
 			}
-			
+
 			bIsCurrentlyDisabled = false;
 			UE_CLOGF(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose, "Submix Re-Enabled: %ls", *SubmixName);
 		}
