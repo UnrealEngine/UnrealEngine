@@ -59,7 +59,7 @@ public:
 	UPROPERTY()
 	FName CurrentBone = NAME_None;
 
-	/** Binding type to use */
+	/** Explicit confirmation is required before the tool commits new skin weights */
 	UPROPERTY(EditAnywhere, Category = Tool, meta=(TransientToolProperty))
 	bool ConfirmCurrentSettings = false;
 	

@@ -359,6 +359,39 @@ void FSkinWeightDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuil
 			}
 		})
 	];
+
+	BrushCategory.AddCustomRow(LOCTEXT("BrushAccumulateCategory", "Brush Accumulate"), false)
+	.Visibility(TAttribute<EVisibility>::CreateLambda([this]()
+	{
+		const bool bIsRelax = ToolSettings.IsValid() && ToolSettings->BrushMode == EWeightEditOperation::Relax;
+		return bIsRelax ? EVisibility::Visible : EVisibility::Collapsed;
+	}))
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("BrushAccumulateLabel", "Accumulate"))
+		.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+		.ToolTipText(LOCTEXT("BrushAccumulateTooltip",
+			"When enabled, repeated strokes over the same area continue to smooth. "
+			"When disabled, each stroke produces a single bounded result."))
+	]
+	.ValueContent()
+	[
+		SNew(SCheckBox)
+		.IsChecked_Lambda([this]()
+		{
+			const bool bChecked = ToolSettings.IsValid() && ToolSettings->RelaxBrushAdvancedConfig.bAccumulate;
+			return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		})
+		.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+		{
+			if (ToolSettings.IsValid())
+			{
+				ToolSettings->RelaxBrushAdvancedConfig.bAccumulate = (NewState == ECheckBoxState::Checked);
+				ToolSettings->SaveConfig();
+			}
+		})
+	];
 }
 
 void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const
