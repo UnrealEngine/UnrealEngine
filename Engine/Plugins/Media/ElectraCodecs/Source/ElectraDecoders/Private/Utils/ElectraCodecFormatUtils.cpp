@@ -1140,7 +1140,12 @@ static int32 DetermineCodecTypeFromDCR_avcc(Electra::FCodecTypeFormat& InOut)
 				vid.Width = MaxWidth;
 				vid.Height = MaxHeight;
 			}
-			vid.FrameRate = MaxResoFPS;
+			// Only overwrite FrameRate from VUI timing if it was actually found.
+			// Otherwise preserve the container-derived FrameRate (e.g. from STTS/MDHD).
+			if (MaxResoFPS.Numerator > 0)
+			{
+				vid.FrameRate = MaxResoFPS;
+			}
 
 			InOut.RFC6381 = dcr.GetCodecSpecifierRFC6381(FourCC == Make4CC('a','v','c','1') ? TEXT("avc1") : TEXT("avc3"));
 			InOut.HumanReadableFormatInfo = FString::Printf(TEXT("AVC, %s"), *ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet::GetFormatInfo(vid.Profile.Profile, vid.Profile.Level, (uint32)vid.Profile.Constraints));
@@ -1242,7 +1247,13 @@ static int32 DetermineCodecTypeFromDCR_hvcc(Electra::FCodecTypeFormat& InOut)
 				vid.Width = MaxWidth;
 				vid.Height = MaxHeight;
 			}
-			vid.FrameRate = MaxResoFPS;
+			// Only overwrite FrameRate from VUI timing if it was actually found.
+			// Otherwise preserve the container-derived FrameRate (e.g. from STTS/MDHD).
+			// Android HEVC recordings often omit VUI timing parameters in the SPS.
+			if (MaxResoFPS.Numerator > 0)
+			{
+				vid.FrameRate = MaxResoFPS;
+			}
 
 			InOut.RFC6381 = dcr.GetCodecSpecifierRFC6381(FourCC == Make4CC('h','e','v','1') ? TEXT("hev1") : TEXT("hvc1"));
 			InOut.HumanReadableFormatInfo = FString::Printf(TEXT("HEVC, %s"), *ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet::GetFormatInfo(vid.Profile.Profile, vid.Profile.Level, (uint32)vid.Profile.Constraints));
