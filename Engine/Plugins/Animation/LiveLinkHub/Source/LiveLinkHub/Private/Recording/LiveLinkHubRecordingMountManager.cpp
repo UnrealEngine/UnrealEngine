@@ -34,8 +34,17 @@ bool FLiveLinkHubRecordingMountManager::MountCustomDirectory(const FString& InDi
 	// Check if this directory is inside the project content dir - if so, no mount needed
 	if (IsInsideProjectContent(InDirectoryPath))
 	{
-		OutErrorText = LOCTEXT("DirectoryInContent", "Directory is already inside the project Content folder. No mount point needed.");
-		return false;
+		const FString AbsolutePath = FPaths::ConvertRelativePathToFull(InDirectoryPath);
+		FString FailureReason;
+		if (!FPackageName::TryConvertFilenameToLongPackageName(AbsolutePath, OutMountPoint, &FailureReason))
+		{
+			OutErrorText = FText::Format(
+				LOCTEXT("ConvertToPackageNameFailed", "Failed to convert content path to package name: {0}"),
+				FText::FromString(FailureReason)
+			);
+			return false;
+		}
+		return true;
 	}
 
 	// Unmount existing mount point if any
