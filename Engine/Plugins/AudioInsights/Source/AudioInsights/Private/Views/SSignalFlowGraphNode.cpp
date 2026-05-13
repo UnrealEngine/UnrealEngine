@@ -381,35 +381,72 @@ namespace UE::Audio::Insights
 
 	void SSignalFlowGraphNode::SetSendLabelWidgets(const TSet<FSignalFlowEntryKey>& ReceiverEntryKeys)
 	{
+		using namespace SSignalFlowGraphStyle;
+
+		// Create any new send label widgets that don't already exist
 		for (const FSignalFlowEntryKey& ReceiverKey : ReceiverEntryKeys)
 		{
-			AddSendLabelWidget(ReceiverKey);
+			CreateSendLabelWidget(ReceiverKey);
 		}
 
+		// Remove any send labels that are no longer needed
 		for (auto Itr = SendLabels.CreateIterator(); Itr; ++Itr)
 		{
 			if (!ReceiverEntryKeys.Contains(Itr->Key))
 			{
-				if (SendLevelsVerticalBox.IsValid())
-				{
-					SendLevelsVerticalBox->RemoveSlot(Itr->Value);
-				}
-
-				if (SendLevelsHorizontalBox.IsValid())
-				{
-					SendLevelsHorizontalBox->RemoveSlot(Itr->Value);
-				}
-
 				Itr.RemoveCurrent();
+			}
+		}
+
+		// Rebuild the layout box slots in the order provided by ReceiverEntryKeys
+		// to ensure the visual order matches the wire painting order
+		if (SendLevelsVerticalBox.IsValid())
+		{
+			SendLevelsVerticalBox->ClearChildren();
+		}
+
+		if (SendLevelsHorizontalBox.IsValid())
+		{
+			SendLevelsHorizontalBox->ClearChildren();
+		}
+
+		for (const FSignalFlowEntryKey& ReceiverKey : ReceiverEntryKeys)
+		{
+			const TSharedRef<SSignalFlowGraphSendLabel>* SendLabelWidget = SendLabels.Find(ReceiverKey);
+			if (SendLabelWidget == nullptr)
+			{
+				continue;
+			}
+
+			if (SendLevelsVerticalBox.IsValid())
+			{
+				SendLevelsVerticalBox->AddSlot()
+				.Padding(SendLabelPadding, NodeDetailVerticalPadding, 0.0f, 0.0f)
+				.VAlign(VAlign_Top)
+				.HAlign(HAlign_Right)
+				[
+					*SendLabelWidget
+				];
+			}
+
+			if (SendLevelsHorizontalBox.IsValid())
+			{
+				SendLevelsHorizontalBox->AddSlot()
+				.Padding(SendLabelPadding * 0.5f, NodeDetailVerticalPadding, SendLabelPadding * 0.5f, 0.0f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				[
+					*SendLabelWidget
+				];
 			}
 		}
 	}
 
-	void SSignalFlowGraphNode::AddSendLabelWidget(const FSignalFlowEntryKey& ReceiverEntryKey)
+	void SSignalFlowGraphNode::CreateSendLabelWidget(const FSignalFlowEntryKey& ReceiverEntryKey)
 	{
 		using namespace SSignalFlowGraphStyle;
 
-		if (!SendLevelsVerticalBox.IsValid() || !SendLevelsHorizontalBox.IsValid() || SendLabels.Contains(ReceiverEntryKey))
+		if (SendLabels.Contains(ReceiverEntryKey))
 		{
 			return;
 		}
@@ -442,22 +479,6 @@ namespace UE::Audio::Insights
 			.ZoomScaleFactor(ZoomScaleFactor);
 
 		SendLabels.Add(ReceiverEntryKey, SendLabelWidget.ToSharedRef());
-
-		SendLevelsVerticalBox->AddSlot()
-		.Padding(SendLabelPadding, NodeDetailVerticalPadding, 0.0f, 0.0f)
-		.VAlign(VAlign_Top)
-		.HAlign(HAlign_Right)
-		[
-			SendLabelWidget.ToSharedRef()
-		];
-
-		SendLevelsHorizontalBox->AddSlot()
-		.Padding(SendLabelPadding * 0.5f, NodeDetailVerticalPadding, SendLabelPadding * 0.5f, 0.0f)
-		.VAlign(VAlign_Center)
-		.HAlign(HAlign_Center)
-		[
-			SendLabelWidget.ToSharedRef()
-		];
 	}
 
 	void SSignalFlowGraphNode::RemoveSendLabelWidget(const FSignalFlowEntryKey& ReceiverEntryKey)

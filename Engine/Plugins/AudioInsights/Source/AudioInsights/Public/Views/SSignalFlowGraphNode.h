@@ -100,7 +100,6 @@ namespace UE::Audio::Insights
 		UE_API FVector2D GetCachedPositionInGraph() const;
 
 		UE_API void SetSendLabelWidgets(const TSet<FSignalFlowEntryKey>& ReceiverEntryKeys);
-		UE_API void AddSendLabelWidget(const FSignalFlowEntryKey& ReceiverEntryKey);
 		UE_API void RemoveSendLabelWidget(const FSignalFlowEntryKey& ReceiverEntryKey);
 		UE_API bool ContainsSendLabel(const FSignalFlowEntryKey& ReceiverEntryKey) const;
 
@@ -118,6 +117,8 @@ namespace UE::Audio::Insights
 		void SetYPos(const float Pos) { YPos = Pos; }
 
 	private:
+		void CreateSendLabelWidget(const FSignalFlowEntryKey& ReceiverEntryKey);
+
 		TSharedRef<SHorizontalBox> CreateNodeName(const SSignalFlowGraphNode::FArguments& InArgs);
 		TSharedRef<SVerticalBox> CreateNodeDetails() const;
 		TSharedRef<SHorizontalBox> CreateNodeDetailsRow(const ESignalFlowNodeDetailParam ParamType) const;
