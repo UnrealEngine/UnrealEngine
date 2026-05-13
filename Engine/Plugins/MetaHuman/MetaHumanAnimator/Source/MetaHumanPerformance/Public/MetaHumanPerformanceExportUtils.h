@@ -23,8 +23,8 @@ enum class EPerformanceExportRange : uint8
 UENUM()
 enum class EPerformanceExportSkeleton
 {
-	CreatedSkeleton        UMETA(DisplayName = "Created Skeleton"),
-	ExistingSkeleton	   UMETA(DisplayName = "Existing Skeleton"),
+	PerformerSkeleton      UMETA(DisplayName = "Performer Skeleton", Tooltip = "Output a copy of the skeleton the body was solved against, preserving the performer's proportions"),
+	ExistingSkeleton	   UMETA(DisplayName = "Existing Skeleton", Tooltip = "Retarget onto a user-selected target skeleton via IK retargeting"),
 	Raw					   UMETA(Hidden, DisplayName = "Raw")
 };
 
@@ -82,12 +82,10 @@ public:
 			  meta = (EditCondition = "IsBodyTrackerEnabled()", EditConditionHides))
 	uint8 bExportBody : 1;
 
-	// On which skeleton the animation is exported
-		// Created Skeleton: bake onto a duplicate of the source skeletal mesh (preserves source proportions).
-		// Existing Skeleton: retarget onto the user-selected target skeleton via IK Retargeting. 
+	// Which skeleton the body animation is baked onto.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
 			  meta = (EditCondition = "IsBodyTrackerEnabled() && bExportBody", EditConditionHides))
-	EPerformanceExportSkeleton ExportSkeleton = EPerformanceExportSkeleton::CreatedSkeleton;
+	EPerformanceExportSkeleton ExportSkeleton = EPerformanceExportSkeleton::PerformerSkeleton;
 
 	// The Skeleton or Skeletal Mesh to be used when recording the Animation Sequence
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", 

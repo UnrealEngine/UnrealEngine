@@ -788,7 +788,7 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 		if (InExportSettings->bExportBody)
 		{
 			USkeletalMesh* SkeletalMesh = nullptr;
-			if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::CreatedSkeleton)
+			if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::PerformerSkeleton)
 			{
 				if (!InExportSettings->SourceSkeletalMesh && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 				{
@@ -808,7 +808,7 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 				if (!InExportSettings->SourceSkeletalMesh)
 				{
 					UE_LOGF(LogMetaHumanPerformance, Error,
-							"Cannot export body animation to the Created Skeleton: SourceSkeletalMesh is null. "
+							"Cannot export body animation to the Performer Skeleton: SourceSkeletalMesh is null. "
 							"Populate InExportSettings->SourceSkeletalMesh before calling ExportAnimationSequence "
 							"(the editor toolkit does this automatically from the body tracker actor).");
 					return nullptr;
@@ -889,7 +889,8 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 			// For a scripted import the head reference frame could have never been calculated 
 			InPerformance->CalculateReferenceFramePose();
 
-			if (InExportSettings->bExportBody)
+			if (InExportSettings->bExportBody && 
+				InExportSettings->ExportSkeleton != EPerformanceExportSkeleton::Raw)
 			{
 				PromptBodyCompatibilitySkeleton(TargetSkeleton);
 			}
@@ -2602,7 +2603,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				}
 			}
 			else if (InExportSettings->SourceSkeletalMesh && 
-					 InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::CreatedSkeleton)
+					 InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::PerformerSkeleton)
 			{
 				// Direct bone track write (no retargeting) - original path
 				for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
