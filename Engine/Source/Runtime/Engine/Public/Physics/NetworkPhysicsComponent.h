@@ -693,6 +693,7 @@ struct FActionHistoryEntry
 	bool bApplied = false;
 	bool bHasBeenQueuedForReplication = false;
 	bool bReliable = false;
+	bool bClaimedThisResim = false; // Transient, cleared at the start of each resim pass.
 
 	void Reset()
 	{
@@ -701,6 +702,7 @@ struct FActionHistoryEntry
 		bApplied = false;
 		bHasBeenQueuedForReplication = false;
 		bReliable = false;
+		bClaimedThisResim = false;
 	}
 };
 
@@ -911,38 +913,6 @@ struct FActionHistory
 		return ExistingAction.IsNearlyEqual(CandidateAction);
 	}
 
-	// Check if two actions are duplications, not just equivalent enough
-	static bool IsStrongDuplicate(const FActionInstance& ExistingActionInstance, const int32 ExistingLocalFrame, const FActionInstance& CandidateActionInstance, const int32 CandidateLocalFrame)
-	{
-		if (HasSameValidActionId(ExistingActionInstance, CandidateActionInstance))
-		{
-			return true;
-		}
-
-		const FNetworkPhysicsActionPayload& ExistingAction = GetRef(ExistingActionInstance);
-		const FNetworkPhysicsActionPayload& CandidateAction = GetRef(CandidateActionInstance);
-
-		// If either side already has a valid but not equal ActionId, they are not duplicates
-		if (ExistingAction.ActionId != 0u || CandidateAction.ActionId != 0u)
-		{
-			return false;
-		}
-		if (SameConcreteType(ExistingActionInstance, CandidateActionInstance) == false)
-		{
-			return false;
-		}
-		if (ExistingAction.SourceId != CandidateAction.SourceId)
-		{
-			return false;
-		}
-		if (ExistingLocalFrame != CandidateLocalFrame)
-		{
-			return false;
-		}
-
-		return ExistingAction.IsNearlyEqual(CandidateAction);
-	}
-
 	/**
 	*	End static helper functions
 	*/
@@ -1008,7 +978,7 @@ struct FActionHistory
 		return FoundLocation;
 	}
 
-	FActionHistoryLocation FindEquivalentActionInRange(const FActionInstance& CandidateActionInstance, const int32 MinLocalFrame, const int32 MaxLocalFrame, const bool bIncludeApplied = false, const bool bCheckSourceEquivalent = false) const
+	FActionHistoryLocation FindEquivalentActionInRange(const FActionInstance& CandidateActionInstance, const int32 MinLocalFrame, const int32 MaxLocalFrame, const bool bIncludeApplied = false, const bool bCheckSourceEquivalent = false, const bool bSkipClaimedThisResim = false) const
 	{
 		FActionHistoryLocation FoundLocation;
 
@@ -1032,6 +1002,11 @@ struct FActionHistory
 			{
 				const FActionHistoryEntry& Entry = FrameData->Entries[EntryIndex];
 				if (IsUsableEntry(Entry, bIncludeApplied) == false)
+				{
+					continue;
+				}
+
+				if (bSkipClaimedThisResim && Entry.bClaimedThisResim)
 				{
 					continue;
 				}
@@ -1060,13 +1035,13 @@ struct FActionHistory
 		return FoundLocation;
 	}
 
-	bool HasEquivalentActionInRange(const FActionInstance& CandidateActionInstance, const int32 MinLocalFrame, const int32 MaxLocalFrame, const bool bIncludeApplied = false, const bool bCheckSourceEquivalent = false) const
+	bool HasEquivalentActionInRange(const FActionInstance& CandidateActionInstance, const int32 MinLocalFrame, const int32 MaxLocalFrame, const bool bIncludeApplied = false, const bool bCheckSourceEquivalent = false, const bool bSkipClaimedThisResim = false) const
 	{
-		return FindEquivalentActionInRange(CandidateActionInstance, MinLocalFrame, MaxLocalFrame, bIncludeApplied, bCheckSourceEquivalent).IsValid();
+		return FindEquivalentActionInRange(CandidateActionInstance, MinLocalFrame, MaxLocalFrame, bIncludeApplied, bCheckSourceEquivalent, bSkipClaimedThisResim).IsValid();
 	}
 
 	bool AddAction(const FActionInstance& ActionInstance, const int32 LocalFrame, const int32 TickOffset
-		, const uint16 OverrideActionId = 0u, const bool bClearActionId = false, const bool bCheckDuplicateInSameFrame = false, const bool bInReliable = false)
+		, const uint16 OverrideActionId = 0u, const bool bClearActionId = false, const bool bInReliable = false)
 	{
 		if (IsInitialized() == false || ActionInstance.IsValid() == false)
 		{
@@ -1084,29 +1059,53 @@ struct FActionHistory
 
 		FActionHistoryFrameData& FrameData = FindOrAddFrameData(LocalFrame);
 
-		// In some cases we want to stop duplicates from being registered, a duplicate action is a stronger check than equivalent action.
-		if (bCheckDuplicateInSameFrame)
-		{
-			for (const FActionHistoryEntry& ExistingEntry : FrameData.Entries)
-			{
-				if (IsUsableEntry(ExistingEntry, /*bAllowApplied*/true) == false)
-				{
-					continue;
-				}
-
-				if (IsStrongDuplicate(ExistingEntry.ActionInstance, FrameData.LocalFrame, ActionInstanceCopy, LocalFrame))
-				{
-					return false;
-				}
-			}
-		}
-
 		FActionHistoryEntry& NewEntry = FrameData.Entries.Emplace_GetRef();
 		NewEntry.ActionInstance = MoveTemp(ActionInstanceCopy);
 		NewEntry.bActive = true;
 		NewEntry.bApplied = false;
 		NewEntry.bHasBeenQueuedForReplication = false;
 		NewEntry.bReliable = bInReliable;
+		NewEntry.bClaimedThisResim = false;
+		return true;
+	}
+
+	// Reset bClaimedThisResim on every entry. Call once per resim pass.
+	void ClearResimClaims()
+	{
+		if (IsInitialized() == false)
+		{
+			return;
+		}
+
+		for (FActionHistoryFrameData& FrameData : FrameHistory)
+		{
+			for (FActionHistoryEntry& Entry : FrameData.Entries)
+			{
+				Entry.bClaimedThisResim = false;
+			}
+		}
+	}
+
+	// Mark the entry at Location as claimed
+	bool MarkClaimed(const FActionHistoryLocation& Location)
+	{
+		if (Location.IsValid() == false)
+		{
+			return false;
+		}
+
+		if (FrameHistory.IsValidIndex(Location.FrameIndex) == false)
+		{
+			return false;
+		}
+
+		FActionHistoryFrameData& FrameData = FrameHistory[Location.FrameIndex];
+		if (FrameData.Entries.IsValidIndex(Location.EntryIndex) == false)
+		{
+			return false;
+		}
+
+		FrameData.Entries[Location.EntryIndex].bClaimedThisResim = true;
 		return true;
 	}
 
@@ -1211,7 +1210,7 @@ struct FActionHistory
 		return bDeactivatedAny;
 	}
 
-	bool DeactivateEquivalentActionsInRange(const FActionInstance& CandidateActionInstance, const int32 MinLocalFrame, const int32 MaxLocalFrame)
+	bool DeactivateEquivalentActionsInRange(const FActionInstance& CandidateActionInstance, const int32 MinLocalFrame, const int32 MaxLocalFrame, const bool bCheckSourceEquivalent = false)
 	{
 		bool bDeactivatedAny = false;
 
@@ -1239,9 +1238,15 @@ struct FActionHistory
 					continue;
 				}
 
-				const bool bSameActionId = CandidateActionId != 0u && GetRef(Entry.ActionInstance).ActionId == CandidateActionId;
+				bool bMatches = CandidateActionId != 0u && GetRef(Entry.ActionInstance).ActionId == CandidateActionId;
+				if (!bMatches)
+				{
+					bMatches = bCheckSourceEquivalent
+						? AreSourceEquivalent(Entry.ActionInstance, CandidateActionInstance)
+						: AreEquivalent(Entry.ActionInstance, CandidateActionInstance);
+				}
 
-				if (bSameActionId || AreEquivalent(Entry.ActionInstance, CandidateActionInstance))
+				if (bMatches)
 				{
 					Entry.bActive = false;
 					bDeactivatedAny = true;
@@ -2727,6 +2732,7 @@ private:
 
 	INetworkPhysicsInputState_Internal* ImplementationInterface_Internal = nullptr;
 	INetworkPhysicsInputState_External* ImplementationInterface_External = nullptr;
+	INetworkPhysicsActionHandler_Internal* ActionImplementationInterface_Internal = nullptr;
 
 	bool bIsUsingLegacyData = false;
 	bool bHasRegisteredInputState = false;
