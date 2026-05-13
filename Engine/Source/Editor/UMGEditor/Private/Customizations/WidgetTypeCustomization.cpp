@@ -193,11 +193,11 @@ void FWidgetTypeCustomization::OnFilterTextChanged(const FText& InFilterText)
 		FObjectPropertyBase* ObjectProperty = CastFieldChecked<FObjectPropertyBase>(PropertyHandle->GetProperty());
 		UClass* FilterWidgetClass = ObjectProperty->PropertyClass;
 
-		UUserWidget* PreviewWidget = Editor.Pin()->GetPreview();
-		if (PreviewWidget)
+		UWidgetBlueprint* WidgetBlueprint = Editor.Pin()->GetWidgetBlueprintObj();
+		if (WidgetBlueprint)
 		{
 			TArray<UWidget*> AllWidgets;
-			PreviewWidget->WidgetTree->GetAllWidgets(AllWidgets);
+			WidgetBlueprint->WidgetTree->GetAllWidgets(AllWidgets);
 
 			AllWidgets.Sort([](const UWidget& LHS, const UWidget& RHS) {
 				return LHS.GetLabelText().CompareTo(RHS.GetLabelText()) < 0;
