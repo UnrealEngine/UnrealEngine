@@ -387,7 +387,7 @@ namespace UE::Audio::Insights
 			{
 				// Note: Intentionally using this URL to resolve to the latest Audio Insights documentation
 				// Found that using the Documentation module not only is not available in standalone, but was also resolving to the incorrect engine version
-				FPlatformProcess::LaunchURL(TEXT("https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/AudioInsights"), nullptr, nullptr);
+				FPlatformProcess::LaunchURL(TEXT("https://dev.epicgames.com/documentation/unreal-engine/audio-insights-in-unreal-engine"), nullptr, nullptr);
 				return FReply::Handled();
 			})
 			[
