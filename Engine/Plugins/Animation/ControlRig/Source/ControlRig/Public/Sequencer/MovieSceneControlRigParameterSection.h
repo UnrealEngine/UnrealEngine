@@ -438,7 +438,7 @@ public:
 	
 	UE_API void FillControlNameMask(bool bValue);
 
-	UE_API void SetControlNameMask(const FName& Name, bool bValue);
+	UE_API void SetControlNameMask(const FName& Name, bool bValue, bool bReconstructChannel);
 
 	UE_API bool GetControlNameMask(const FName& Name) const;
 

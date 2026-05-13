@@ -462,24 +462,46 @@ void UAnimLayer::PostLoad()
 							if (SectionItem.Section.IsValid())
 							{
 								if (UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(SectionItem.Section.Get()->GetTypedOuter< UMovieSceneTrack>()))
-								{
+								{ 
+									const int32 SectionRowIndex = SectionItem.Section->GetRowIndex();
+									bool bTrackModified = false;
 									if (Track->IsRowEvalDisabled(SectionItem.Section->GetRowIndex()) != bTrackRowDisabled)
 									{
+										bTrackModified = true;
 										Track->Modify();
-										Track->SetRowEvalDisabled(bTrackRowDisabled, SectionItem.Section->GetRowIndex());
+										Track->SetRowEvalDisabled(bTrackRowDisabled, SectionRowIndex);
 									}
 									//make sure all of the sections are active
 									const TArray<UMovieSceneSection*>& Sections = Track->GetAllSections();
 									if (Sections.Num() > 0)
 									{
+										TArray<UMovieSceneSection*> SectionsToDelete;
 										for (UMovieSceneSection* Section : Sections)
 										{
-											if (Section->IsActive() != true)
+											if (Section)
 											{
-												if (Section->TryModify())
+												if (Section != SectionItem.Section.Get() && Section->GetRowIndex() == SectionRowIndex)
 												{
-													Section->SetIsActive(true);
+													SectionsToDelete.Add(Section);
 												}
+												else if (Section->IsActive() != true)
+												{
+													if (Section->TryModify())
+													{
+														Section->SetIsActive(true);
+													}
+												}
+											}
+										}
+										if (SectionsToDelete.Num() > 0)
+										{
+											if (bTrackModified == false)
+											{
+												Track->Modify();
+											}
+											for (UMovieSceneSection* SectionToDelete : SectionsToDelete)
+											{
+												Track->RemoveSection(*SectionToDelete);
 											}
 										}
 									}
@@ -3513,12 +3535,13 @@ void UAnimLayers::SetUpControlRigSection(UMovieSceneControlRigParameterSection* 
 		{
 			ParameterSection->Modify();
 			ParameterSection->FillControlNameMask(false);
+			constexpr bool bReconstructChannelProxy = false;
 
 			TArray<FRigControlElement*> Controls;
 			ControlRig->GetControlsInOrder(Controls);
 			for (const FName& RigName : ControlNames)
 			{
-				ParameterSection->SetControlNameMask(RigName, true);
+				ParameterSection->SetControlNameMask(RigName, true, bReconstructChannelProxy);
 			}
 			ParameterSection->CacheChannelProxy();
 		}
@@ -4228,5 +4251,6 @@ bool UAnimLayers::AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerInde
 	return true;
 }
 #undef LOCTEXT_NAMESPACE
+
 
 

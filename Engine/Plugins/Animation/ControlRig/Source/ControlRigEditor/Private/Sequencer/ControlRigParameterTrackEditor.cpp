@@ -7113,12 +7113,15 @@ private:
 					UMovieSceneControlRigParameterSection* Section = Cast< UMovieSceneControlRigParameterSection>(IterSection);
 					if (Section)
 					{
+						constexpr bool bReconstructChannelProxy = false;
 						for (const FFKBoneCheckInfo& Info : BoneCheckArray)
 						{
-							Section->SetControlNameMask(Info.BoneName, Info.bActive);
+							Section->SetControlNameMask(Info.BoneName, Info.bActive, bReconstructChannelProxy);
 						}
+						Section->ReconstructChannelProxy();
 					}
 				}
+
 				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 			}
 			AutoRig->SetControlActive(BoneCheckArray);
@@ -7911,15 +7914,14 @@ void FControlRigParameterSection::ShowSelectedControlsChannels()
 		for (const FRigControlElement* RigControl : Controls)
 		{
 			const FName RigName = RigControl->GetFName();
-			if (ControlRig->IsControlSelected(RigName))
-			{
-				FChannelMapInfo* pChannelIndex = ParameterSection->ControlChannelMap.Find(RigName);
-				if (pChannelIndex)
-				{
-					ParameterSection->SetControlNameMask(RigName, true);
-				}
+			if (FChannelMapInfo* pChannelIndex = ParameterSection->ControlChannelMap.Find(RigName))
+			{ 
+				constexpr bool bReconstructChannelProxy = false;
+				const bool bIsSelected = ControlRig->IsControlSelected(RigName);
+				ParameterSection->SetControlNameMask(RigName, bIsSelected, bReconstructChannelProxy);
 			}
 		}
+		ParameterSection->ReconstructChannelProxy();
 		SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 	}
 }
