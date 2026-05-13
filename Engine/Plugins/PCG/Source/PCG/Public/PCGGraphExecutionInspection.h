@@ -8,7 +8,9 @@
 
 #include "PCGData.h"
 #include "PCGNode.h"
+#include "Graph/PCGSourceDataContainer.h"
 #include "Graph/PCGStackContext.h"
+#include "Graph/DataOverride/PCGDataOverride.h"
 #include "Utils/PCGExtraCapture.h"
 
 #include "UObject/GCObject.h"
@@ -91,6 +93,12 @@ public:
 	/** Returns true if the given node had data overrides applied during the last execution. */
 	PCG_API bool NodeAppliedDataOverrides(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
+	/** Replaces the set of resolved deltas by storage key. */
+	PCG_API void NotifyDeltasResolved(const FPCGSourceDataStorageKey& InStorageKey, TArray<FPCGDeltaKey>&& InResolvedDeltas) const;
+
+	/** Returns true if the given delta resolved during the last execution. */
+	PCG_API bool IsDeltaResolved(const FPCGSourceDataStorageKey& InStorageKey, const FPCGDeltaKey& InDeltaKey) const;
+
 	PCG_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	UE_DEPRECATED(5.8, "Use GetInspectionDataPtr/InspectData instead")
@@ -125,6 +133,11 @@ private:
 	/** Map from nodes to all stacks for which data overrides were applied. */
 	mutable TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksWithOverridesApplied;
 	mutable PCG::FSharedLock NodeToStacksWithOverridesAppliedLock;
+
+	/** Resolved deltas tracked during ApplyDataOverrides. Note: TSet could be explored if common use case grows past ~50. */
+	mutable TMap<FPCGSourceDataStorageKey, TArray<FPCGDeltaKey>> ResolvedDeltas;
+
+	mutable PCG::FSharedLock ResolvedDeltasLock;
 #endif // WITH_EDITOR
 };
 

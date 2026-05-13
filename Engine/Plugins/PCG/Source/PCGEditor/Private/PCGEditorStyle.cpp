@@ -4,6 +4,7 @@
 
 #include "PCGCommon.h"
 
+#include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
@@ -115,6 +116,26 @@ FPCGEditorStyle::FPCGEditorStyle() : FSlateStyleSet("PCGEditorStyle")
 		.SetShadowOffset(FVector2D::ZeroVector)
 		.SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.7f));
 	Set("PCG.Node.AdditionalOverlayWidgetText", AdditionalOverlayWidgetTextStyle);
+
+	// Orphaned override row style for the Data Overrides panel.
+	{
+		FTableRowStyle OrphanedOverrideRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("DataTableEditor.CellListViewRow");
+
+		const FSlateColorBrush OrphanedOverrideEvenBackground(FLinearColor(0.135f, 0.105f, 0.090f, 1.0f));
+		const FSlateColorBrush OrphanedOverrideEvenBackgroundHovered(FLinearColor(0.180f, 0.140f, 0.120f, 1.0f));
+		const FSlateColorBrush OrphanedOverrideOddBackground(FLinearColor(0.075f, 0.055f, 0.045f, 1.0f));
+		const FSlateColorBrush OrphanedOverrideOddBackgroundHovered(FLinearColor(0.110f, 0.080f, 0.070f, 1.0f));
+		const FSlateColor OrphanedOverrideTextColor(FLinearColor(1.0f, 0.78f, 0.74f, 1.0f));
+
+		OrphanedOverrideRowStyle.SetEvenRowBackgroundBrush(OrphanedOverrideEvenBackground);
+		OrphanedOverrideRowStyle.SetEvenRowBackgroundHoveredBrush(OrphanedOverrideEvenBackgroundHovered);
+		OrphanedOverrideRowStyle.SetOddRowBackgroundBrush(OrphanedOverrideOddBackground);
+		OrphanedOverrideRowStyle.SetOddRowBackgroundHoveredBrush(OrphanedOverrideOddBackgroundHovered);
+		OrphanedOverrideRowStyle.SetTextColor(OrphanedOverrideTextColor);
+		OrphanedOverrideRowStyle.SetSelectedTextColor(OrphanedOverrideTextColor);
+
+		Set("PCG.OrphanedOverrideRow", OrphanedOverrideRowStyle);
+	}
 
 	// Plugin icon/editor/component icons
 	Set("ClassIcon.PCGComponent", new IMAGE_BRUSH_SVG("Icons/PCG_16", Icon16x16));

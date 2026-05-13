@@ -349,31 +349,45 @@ namespace PCG::DataOverride
 		}
 
 		const FXxHash64 NodeKey = Helpers::ComputeNodeOverrideKey(*Stack, Context->Node);
+
+		// Accumulate across all TaggedData first, then submit once per storage key.
+		TMap<FPCGSourceDataStorageKey, TArray<FPCGDeltaKey>> ResolvedDeltas;
+
 		for (FPCGTaggedData& TaggedData : OutTaggedData)
 		{
 			// @todo_pcg: This should be part of a registry. For now, default to points, but should be element
 			// We have data ownership at either phase and thus const_cast is okay.
 			if (UPCGData* PCGData = const_cast<UPCGData*>(Cast<UPCGData>(TaggedData.Data)))
 			{
-				FPCGSourceDataStorageKey PinDataKey(Constants::DefaultOverrideLabel, Helpers::ComputePinOverrideKey(NodeKey, TaggedData.Pin).Hash);
+				// Track the storage key which resolved to a delta collection to pair delta resolution.
+				FPCGSourceDataStorageKey StorageKey(Constants::DefaultOverrideLabel, Helpers::ComputePinOverrideKey(NodeKey, TaggedData.Pin).Hash);
 
 				// Check to see if the pin itself has overrides
-				FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(PinDataKey);
+				FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(StorageKey);
 				const FPCGDeltaCollection* DeltaCollection = SharedStruct.IsValid() ? SharedStruct.GetPtr<const FPCGDeltaCollection>() : nullptr;
 
 				// If not, check the node level
 				if (!DeltaCollection)
 				{
-					FPCGSourceDataStorageKey NodeDataKey(Constants::DefaultOverrideLabel, NodeKey.Hash);
-					SharedStruct = DataContainer->Get<FPCGDeltaCollection>(NodeDataKey);
+					StorageKey = FPCGSourceDataStorageKey(Constants::DefaultOverrideLabel, NodeKey.Hash);
+					SharedStruct = DataContainer->Get<FPCGDeltaCollection>(StorageKey);
 					DeltaCollection = SharedStruct.IsValid() ? SharedStruct.GetPtr<const FPCGDeltaCollection>() : nullptr;
 				}
 
 				if (DeltaCollection && !DeltaCollection->IsEmpty())
 				{
+					// Resolve the deltas, but only for Editor inspection. Otherwise no-op.
+					auto MarkResolved = [&ResolvedDeltas, &StorageKey](const FPCGDeltaKey& InKey)
+					{
+#if WITH_EDITOR
+						ResolvedDeltas.FindOrAdd(StorageKey).AddUnique(InKey);
+#endif
+					};
+
 					// @todo_pcg: Sort deltas (edits->deletions->insertions) to avoid index instability.
 					// @todo_pcg: As a future optimization pass, aggregate candidates to avoid redundant key computation.
-					DeltaCollection->ForEachDelta([DeltaCollection, PCGData, &TaggedData](const FPCGDeltaKey&, const TInstancedStruct<FPCGDeltaBase>& DeltaStruct)
+					DeltaCollection->ForEachDelta([DeltaCollection, PCGData, &TaggedData, &MarkResolved]
+					(const FPCGDeltaKey& DeltaKey, const TInstancedStruct<FPCGDeltaBase>& DeltaStruct)
 					{
 						if (const FPCGDeltaBase* Delta = DeltaStruct.GetPtr<FPCGDeltaBase>())
 						{
@@ -383,27 +397,29 @@ namespace PCG::DataOverride
 							{
 								// Delta does not use candidate filtering.
 								Delta->Apply(PCGData, INDEX_NONE);
+								MarkResolved(DeltaKey);
 							}
 							else if (!Candidates.IsEmpty())
 							{
 								if (const int32 ResolvedIndex = Delta->Resolve(PCGData, Candidates, DeltaCollection->Settings); ResolvedIndex != INDEX_NONE)
 								{
+									// Full data override.
 									if (Delta->UsesReplacementData())
 									{
 										if (UPCGData* ReplacementData = Delta->GetReplacementData())
 										{
 											TaggedData.Data = ReplacementData;
+											MarkResolved(DeltaKey);
 											// Stop iterating if replacement occurred.
 											return false;
 										}
-										else
-										{
-											UE_LOGF(LogPCG, Error, "Delta marked as replacing but returned null replacement data");
-										}
+										UE_LOGF(LogPCG, Error, "Delta marked as replacing but returned null replacement data");
+										// @todo_pcg: Is this a resolution or should it be considered orphan?
 									}
-									else
+									else // Partial override.
 									{
 										Delta->Apply(PCGData, ResolvedIndex);
+										MarkResolved(DeltaKey);
 									}
 								}
 							}
@@ -414,5 +430,17 @@ namespace PCG::DataOverride
 				}
 			}
 		}
+
+#if WITH_EDITOR
+		// Complete the data override inspection.
+		if (Context->ExecutionSource.IsValid())
+		{
+			FPCGGraphExecutionInspection& Inspection = Context->ExecutionSource->GetExecutionState().GetInspection();
+			for (TPair<FPCGSourceDataStorageKey, TArray<FPCGDeltaKey>>& Pair : ResolvedDeltas)
+			{
+				Inspection.NotifyDeltasResolved(Pair.Key, MoveTemp(Pair.Value));
+			}
+		}
+#endif
 	}
 } // namespace PCG::DataOverride

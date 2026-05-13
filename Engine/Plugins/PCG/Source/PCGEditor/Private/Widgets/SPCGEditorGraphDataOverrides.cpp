@@ -4,6 +4,7 @@
 
 #include "PCGEditor.h"
 #include "PCGEditorModule.h"
+#include "PCGEditorStyle.h"
 #include "PCGElement.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGNode.h"
@@ -13,8 +14,10 @@
 #include "Nodes/PCGEditorGraphNodeBase.h"
 
 #include "Editor.h"
+#include "Algo/AnyOf.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/SNullWidget.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -29,6 +32,9 @@ namespace PCGDataOverride::Constants
 
 	const FText ClearOverride = LOCTEXT("ClearOverride", "Clear Override");
 	const FText ClearOverrides = LOCTEXT("ClearOverrides", "Clear Overrides");
+	const FText ClearOrphanedOverrides = LOCTEXT("ClearOrphanedOverrides", "Clear Orphaned Overrides");
+
+	const FName OrphanedOverrideRowStyleName = "PCG.OrphanedOverrideRow";
 }
 
 void SPCGDataOverrideRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
@@ -36,8 +42,16 @@ void SPCGDataOverrideRow::Construct(const FArguments& InArgs, const TSharedRef<S
 	Item = InArgs._Item;
 	check(Item.IsValid());
 
-	// @todo_pcg: Check Item->OrphanStatus == Orphaned and apply a tinted row style if so.
-	const FSuperRowType::FArguments Arguments = FTableRowArgs().Style(FAppStyle::Get(), "DataTableEditor.CellListViewRow");
+	FSuperRowType::FArguments Arguments;
+	if (Item->OrphanStatus == EPCGDeltaOrphanStatus::Orphaned)
+	{
+		Arguments.Style(&FPCGEditorStyle::Get().GetWidgetStyle<FTableRowStyle>(PCGDataOverride::Constants::OrphanedOverrideRowStyleName));
+	}
+	else
+	{
+		Arguments.Style(FAppStyle::Get(), "DataTableEditor.CellListViewRow");
+	}
+
 	SMultiColumnTableRow::Construct(Arguments, InOwnerTableView);
 }
 
@@ -106,6 +120,20 @@ void SPCGEditorGraphDataOverridesView::Construct(const FArguments& InArgs, TShar
 		.AutoHeight()
 		[
 			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SButton)
+			   .ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			   .ToolTipText(LOCTEXT("ClearOrphanedOverridesTooltip", "Clear all orphaned overrides for this node (deltas that failed to resolve in the last execution)"))
+			   .ContentPadding(FMargin(2, 2))
+			   .IsEnabled(this, &SPCGEditorGraphDataOverridesView::HasOrphanedDeltas)
+			   .OnClicked(this, &SPCGEditorGraphDataOverridesView::OnClearOrphanedOverrides)
+				[
+					SNew(SImage)
+				   .Image(this, &SPCGEditorGraphDataOverridesView::GetClearOrphanedOverridesBrush)
+				]
+			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			[
@@ -403,7 +431,16 @@ void SPCGEditorGraphDataOverridesView::RefreshDataOverrides()
 		}
 	}
 
-	// @todo_pcg: Populate orphan status by running FilterCandidates + Resolve against current output data.
+	// Populate orphan status from the resolution set built during the last execution.
+	for (const FPCGDeltaOverrideItemPtr& Item : ListViewItems)
+	{
+		if (!Item.IsValid())
+		{
+			continue;
+		}
+
+		Item->OrphanStatus = Inspection.IsDeltaResolved(Item->StorageKey, Item->DeltaKey) ? EPCGDeltaOrphanStatus::Resolved : EPCGDeltaOrphanStatus::Orphaned;
+	}
 
 	RebuildHeaderRow();
 
@@ -459,6 +496,40 @@ FReply SPCGEditorGraphDataOverridesView::OnClearNodeOverrides()
 	return FReply::Handled();
 }
 
+const FSlateBrush* SPCGEditorGraphDataOverridesView::GetClearOrphanedOverridesBrush() const
+{
+	return FAppStyle::Get().GetBrush(HasOrphanedDeltas() ? "Icons.Unlink" : "Icons.Link");
+}
+
+bool SPCGEditorGraphDataOverridesView::HasOrphanedDeltas() const
+{
+	return Algo::AnyOf(ListViewItems, [](const FPCGDeltaOverrideItemPtr& Item)
+	{
+		return Item.IsValid() && Item->OrphanStatus == EPCGDeltaOrphanStatus::Orphaned;
+	});
+}
+
+// Removes only delta overrides flagged as orphaned in the last execution.
+FReply SPCGEditorGraphDataOverridesView::OnClearOrphanedOverrides()
+{
+	TArray<FPCGDeltaOverrideItemPtr> OrphanedItems;
+	OrphanedItems.Reserve(ListViewItems.Num());
+	for (const FPCGDeltaOverrideItemPtr& Item : ListViewItems)
+	{
+		if (Item.IsValid() && Item->OrphanStatus == EPCGDeltaOrphanStatus::Orphaned)
+		{
+			OrphanedItems.Add(Item);
+		}
+	}
+
+	if (!OrphanedItems.IsEmpty())
+	{
+		RemoveDeltaItems(MoveTemp(OrphanedItems), PCGDataOverride::Constants::ClearOrphanedOverrides);
+	}
+
+	return FReply::Handled();
+}
+
 TSharedPtr<SWidget> SPCGEditorGraphDataOverridesView::OnListViewContextMenuOpening()
 {
 	if (!ListView.IsValid())
@@ -493,6 +564,13 @@ TSharedPtr<SWidget> SPCGEditorGraphDataOverridesView::OnListViewContextMenuOpeni
 // Removes a specific set of delta overrides from their owning collections and triggers re-execution.
 void SPCGEditorGraphDataOverridesView::OnClearSelectedOverrides(TArray<FPCGDeltaOverrideItemPtr> InItems)
 {
+	using namespace PCGDataOverride::Constants;
+	const FText& TransactionText = (InItems.Num() > 1) ? ClearOverrides : ClearOverride;
+	RemoveDeltaItems(MoveTemp(InItems), TransactionText);
+}
+
+void SPCGEditorGraphDataOverridesView::RemoveDeltaItems(TArray<FPCGDeltaOverrideItemPtr> InItems, const FText& InTransactionText)
+{
 	if (InItems.IsEmpty())
 	{
 		return;
@@ -506,14 +584,11 @@ void SPCGEditorGraphDataOverridesView::OnClearSelectedOverrides(TArray<FPCGDelta
 		return;
 	}
 
-	using namespace PCGDataOverride::Constants;
-	const FText& TransactionText = (InItems.Num() > 1) ? ClearOverrides : ClearOverride;
-
 	// Wrap in a manual transaction only when possible.
 	UObject* SourceObject = Cast<UObject>(ExecutionSource);
 	if (SourceObject)
 	{
-		GEditor->BeginTransaction(TransactionText);
+		GEditor->BeginTransaction(InTransactionText);
 		SourceObject->Modify();
 	}
 
