@@ -130,6 +130,14 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 		{
 			UE_LOGF(LogStorageServerConnection, Fatal, "Failed sending request to storage server.");
 		}
+		else
+		{
+			// Caller (e.g. HandshakeRequest) is responsible for retrying / reporting the
+			// outer failure. Log here at Display so a silent retry loop still tells you
+			// the request never reached the server - the typical signal that the peer
+			// closed or RST'd the socket between connect() and send().
+			UE_LOGF(LogStorageServerConnection, Display, "Send to storage server failed (peer likely closed the connection): %.*hs %.*hs", Verb.Len(), Verb.GetData(), Url.Len(), Url.GetData());
+		}
 
 		return {TIoStatusOr<FIoBuffer>(FIoStatus(EIoErrorCode::WriteError)), EStorageServerContentType::Unknown};
 	}
@@ -225,6 +233,13 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 	else
 	{
 		FString ErrorMessage = bHasResponsePayload ? FString::ConstructFromPtrSize(reinterpret_cast<const ANSICHAR*>(ResponsePayload->GetData()), ResponsePayload->GetSize()) : TEXT("Unknown error");
+
+		// Log every non-2xx so silent-retry callers (e.g. HandshakeRequest) and callers
+		// that surface the error themselves both leave a record of the HTTP status and
+		// the server-supplied error body. Pairs with the "Send to storage server failed"
+		// log above to disambiguate "server closed the socket" from "server returned
+		// HTTP error" at the cost of one extra Display line per failed request.
+		UE_LOGF(LogStorageServerConnection, Display, "Storage server returned HTTP %d for %.*hs: %ls", StatusCode, Url.Len(), Url.GetData(), *ErrorMessage);
 
 		return {TIoStatusOr<FIoBuffer>(FIoStatus(ErrorCode, ErrorMessage)), ContentType};
 	}
