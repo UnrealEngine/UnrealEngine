@@ -1060,10 +1060,23 @@ namespace EpicGames.UHT.Types
 					if (ClassType == UhtClassType.Interface)
 					{
 						string nativeInterfaceName = "I" + SourceName[1..];
+						string verseNativeInterfaceName = "I" + SourceName;
 						UhtClass? nativeInterface = (UhtClass?)Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, nativeInterfaceName);
+						if (nativeInterface == null && IsVerseField)
+						{
+							nativeInterface = (UhtClass?)Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, verseNativeInterfaceName);
+						}
+
 						if (nativeInterface == null)
 						{
-							this.LogError($"UInterface '{SourceName}' parsed without a corresponding '{nativeInterfaceName}'");
+							if (IsVerseField)
+							{
+								this.LogError($"UInterface '{SourceName}' parsed without a corresponding '{nativeInterfaceName}' or Verse's name '{verseNativeInterfaceName}'");
+							}
+							else
+							{
+								this.LogError($"UInterface '{SourceName}' parsed without a corresponding '{nativeInterfaceName}'");
+							}
 						}
 						else if (nativeInterface.ClassType != UhtClassType.NativeInterface)
 						{

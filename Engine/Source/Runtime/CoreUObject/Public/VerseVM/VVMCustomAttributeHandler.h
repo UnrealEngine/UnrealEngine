@@ -3,6 +3,7 @@
 
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
+#include "Misc/Optional.h"
 
 namespace Verse
 {
@@ -26,6 +27,12 @@ public:
 	{
 	}
 
+	virtual ~CAttributeValue() = default;
+
+	COREUOBJECT_API virtual FString GetName() const;
+
+	COREUOBJECT_API virtual TOptional<FString> ToString() const = 0;
+
 	EAttributeValueType Type;
 };
 
@@ -37,6 +44,8 @@ public:
 		, Value(InValue)
 	{
 	}
+
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
 
 	bool Value;
 };
@@ -50,6 +59,8 @@ public:
 	{
 	}
 
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
+
 	int64 Value;
 };
 
@@ -62,6 +73,8 @@ public:
 	{
 	}
 
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
+
 	double Value;
 };
 
@@ -72,6 +85,10 @@ public:
 		: CAttributeValue(EAttributeValueType::Type)
 	{
 	}
+
+	COREUOBJECT_API virtual FString GetName() const override;
+
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
 
 	FString TypeName;
 	FString FullTypeName;
@@ -88,6 +105,10 @@ public:
 	{
 	}
 
+	COREUOBJECT_API virtual FString GetName() const override;
+
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
+
 	TSharedPtr<CAttributeTypeValue> ClassType;
 	CAttributeValueMap Value;
 };
@@ -100,6 +121,8 @@ public:
 	{
 	}
 
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
+
 	TArray<TSharedPtr<CAttributeValue>> Value;
 };
 
@@ -111,6 +134,8 @@ public:
 		, Value(InValue)
 	{
 	}
+
+	COREUOBJECT_API virtual TOptional<FString> ToString() const override;
 
 	FString Value;
 };
