@@ -229,6 +229,11 @@ namespace EpicGames.ProjectStore
 		/// Delete all data in target folder that is not part of the downloaded content
 		/// </summary>
 		public bool Clean { get; set; }
+
+		/// <summary>
+		/// List of build parts that are downloaded, if none are specified only the default part is downloaded
+		/// </summary>
+		public IReadOnlyCollection<string>? IncludedBuildParts { get; set; }
 	}
 
 	/// <summary>
@@ -242,6 +247,13 @@ namespace EpicGames.ProjectStore
 	/// </summary>
 	public interface ICloudStorage
 	{
+		/// <summary>
+		/// Value used to indicate that all build parts are valid
+		/// </summary>
+#pragma warning disable CA2211
+		public static List<string> AllBuildPartsFilter = ["*"];
+#pragma warning restore CA2211
+
 		/// <summary>
 		/// The possible login states
 		/// </summary>
@@ -396,10 +408,11 @@ namespace EpicGames.ProjectStore
 		/// </summary>
 		/// <param name="bucketId">The bucket the build is in</param>
 		/// <param name="buildId">The unique id of the build</param>
+		/// <param name="validBuildParts">List of build part names or ids that you wish to list the contents for. All parts by default or if * is specified.</param>
 		/// <param name="optionsOverride">Optional per invocation overrides of options</param>		
 		/// <param name="cancellationToken">A cancellation token</param>
 		/// <returns></returns>
-		Task<BuildContents> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
+		Task<BuildContents> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, List<string>? validBuildParts = null, CloudBuildOptionsOverride ? optionsOverride = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Override the configuration of this instance of cloud storage, mostly useful if you get configuration from another source then the default inis / environment variables

@@ -159,6 +159,12 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool Clean { get; set; } = false;
+
+		/// <summary>
+		/// Optional semicolon separated list of build parts to download, if not specified only the default part is downloaded. Use * to download everything.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string? BuildParts { get; set; } = null;
 	}
 
 	/// <summary>
@@ -419,8 +425,9 @@ namespace AutomationTool.Tasks
 					BoostWorkerMemory = CommandUtils.IsBuildMachine || _parameters.BoostWorkers,
 					TraceFile = traceFile,
 					Append = _parameters.Append,
-					Clean = _parameters.Clean
-				}, optionsOverride: optionsOverride);
+					Clean = _parameters.Clean,
+					IncludedBuildParts = _parameters.BuildParts != null ? SplitDelimitedList(_parameters.BuildParts) : null,
+			}, optionsOverride: optionsOverride);
 		}
 
 		/// <inheritdoc/>
