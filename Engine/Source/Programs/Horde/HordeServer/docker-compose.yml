@@ -5,7 +5,7 @@
 
 services:
   mongodb:
-    image: mongo:7.0.5-jammy
+    image: mongo:7.0.32-jammy
     restart: always
     environment:
       # Default username and password, change these!
