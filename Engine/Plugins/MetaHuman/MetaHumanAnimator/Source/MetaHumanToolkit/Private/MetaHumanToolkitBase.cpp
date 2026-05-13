@@ -556,9 +556,16 @@ void FMetaHumanToolkitBase::SetMediaTrack(TSubclassOf<class UMovieSceneAudioTrac
 		AudioSection->TimecodeSource = InTimecode;
 		AudioSection->Modify();
 
-		// Audio tracks currently don't have a proper display rate associated with them, so we default to 30 fps
-		const FFrameRate AssumedAudioDisplayRate(30'000, 1'000);
-		RatchetMovieSceneDisplayRate(AssumedAudioDisplayRate);
+		// When a video track is present, its SetMediaTrack sets the display rate
+		// to the footage source rate. The audio track only needs to set a display
+		// rate in audio-only mode (no video track) to avoid the default 1fps.
+		if (ColourMediaTrack == nullptr)
+		{
+			// 30fps matches the processing rate used by the speech-to-animation
+			// solver in audio-only mode (UMetaHumanPerformance::GetFrameRate()).
+			const FFrameRate DefaultAudioDisplayRate(30, 1);
+			RatchetMovieSceneDisplayRate(DefaultAudioDisplayRate);
+		}
 	}
 }
 
