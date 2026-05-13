@@ -78,7 +78,7 @@ void UOptimusNodeSubGraph::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet)
 	{
 		if (CastField<FArrayProperty>(PropertyChangedEvent.Property) &&
-			PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString()) == INDEX_NONE)
+			PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property) == INDEX_NONE)
 		{
 			PropertyArrayPasted(PropertyChangedEvent);
 		}

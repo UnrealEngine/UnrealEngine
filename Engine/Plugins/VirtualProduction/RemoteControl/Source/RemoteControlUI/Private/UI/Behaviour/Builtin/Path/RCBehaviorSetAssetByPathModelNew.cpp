@@ -459,7 +459,7 @@ void FRCSetAssetByPathBehaviorModelNew::OnAssetPathFinishedChangingProperties(co
 		// if the actual PropertyName is the AssetPath than it means that we want to add a controller since we force this in the Customization
 		if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FRCSetAssetPathNew, AssetPath))
 		{
-			const int32 Index = InEvent.GetArrayIndex(InEvent.GetMemberPropertyName().ToString());
+			const int32 Index = InEvent.GetArrayIndex(InEvent.MemberProperty);
 
 			if (Index == INDEX_NONE)
 			{

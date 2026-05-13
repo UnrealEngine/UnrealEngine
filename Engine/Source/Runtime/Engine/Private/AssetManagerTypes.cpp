@@ -274,7 +274,7 @@ void UAssetManagerSettings::PostEditChangeProperty(FPropertyChangedEvent& Proper
 		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
 		{
 			// Check if the new value already exists in the global tags list
-			int32 Index = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
+			int32 Index = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
 			if (Index > 0)
 			{
 				TSet<FName>::TIterator It = MetaDataTagsForAssetRegistry.CreateIterator();

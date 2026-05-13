@@ -107,12 +107,12 @@ bool FPropertyPathNameResolver::BuildChangeEvent(TSharedPtr<FPropertyChangedChai
 			FPropertyPathNameSegment Segment = Path.GetSegment(PathIndex);
 			if (Segment.Index != INDEX_NONE)
 			{
-				EventArrayIndices[0].Add(Segment.Name.ToString(), Segment.Index);
+				EventArrayIndices[0].Add(FPropertyChangeEventContainerKey(Segment.Name.ToString(), Segment.Type), Segment.Index);
 			}
 		}
 		for (const FContainerIterator& WildcardInfo : ActiveContainerIterators)
 		{
-			EventArrayIndices[0].Add(WildcardInfo.Property->GetName(), WildcardInfo.CurIndex);
+			EventArrayIndices[0].Add(WildcardInfo.Property, WildcardInfo.CurIndex);
 		}
 
 		FPropertyChangedEvent InnerEvent(const_cast<FProperty*>(Value.Property), ChangeType, { Object });

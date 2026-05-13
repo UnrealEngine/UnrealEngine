@@ -293,8 +293,8 @@ FReply FRCAssetPathElementCustomization::OnCreateControllerButtonClicked()
 		FPropertyChangedEvent Event(ArrayEntryHandle->GetProperty(), EPropertyChangeType::ValueSet);
 		Event.MemberProperty = ArrayEntryHandle->GetProperty();
 
-		TMap<FString, int32> ArrayIndexPerObject;
-		ArrayIndexPerObject.Add(Event.GetMemberPropertyName().ToString(), ArrayEntryHandle->GetArrayIndex());
+		TMap<FPropertyChangeEventContainerKey, int32> ArrayIndexPerObject;
+		ArrayIndexPerObject.Add(Event.MemberProperty, ArrayEntryHandle->GetArrayIndex());
 
 		Event.SetArrayIndexPerObject(MakeArrayView(&ArrayIndexPerObject, 1));
 		Event.ObjectIteratorIndex = 0;

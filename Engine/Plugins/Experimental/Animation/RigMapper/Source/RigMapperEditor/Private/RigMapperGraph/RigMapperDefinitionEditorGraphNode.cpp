@@ -213,18 +213,15 @@ void URigMapperDefinitionEditorGraphNode::PostEditChangeChainProperty(FPropertyC
 
 	if (NodeType == ERigMapperFeatureType::WeightedSum || NodeType == ERigMapperFeatureType::MathOp)
 	{
-		TMap<FString, int32> PropertyNameStack;
-		Event.GetArrayIndicesPerObject(0, PropertyNameStack);
-
-		const FString InputsProperty = NodeType == ERigMapperFeatureType::WeightedSum ?
-			GET_MEMBER_NAME_STRING_CHECKED(URigMapperDefinitionEditorGraphNode_WeightedSum, WeightedInputs) :
-			GET_MEMBER_NAME_STRING_CHECKED(URigMapperDefinitionEditorGraphNode_MathOp, Inputs);
+		const FProperty* InputsProperty = NodeType == ERigMapperFeatureType::WeightedSum ?
+			URigMapperDefinitionEditorGraphNode_WeightedSum::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URigMapperDefinitionEditorGraphNode_WeightedSum, WeightedInputs)) :
+			URigMapperDefinitionEditorGraphNode_MathOp::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URigMapperDefinitionEditorGraphNode_MathOp, Inputs));
 
 		const FString InputNameProperty = NodeType == ERigMapperFeatureType::WeightedSum ?
 			GET_MEMBER_NAME_STRING_CHECKED(FRigMapperWsInput, Name) :
 			GET_MEMBER_NAME_STRING_CHECKED(FRigMapperMathInput, NodeName);
 
-		const int32 PinIndex = PropertyNameStack.Contains(InputsProperty) ? PropertyNameStack.FindRef(InputsProperty) : INDEX_NONE;
+		const int32 PinIndex = InputsProperty ? Event.GetArrayIndex(InputsProperty) : INDEX_NONE;
 
 		const int32 MinReqPins = GetMinInputPinCount();
 

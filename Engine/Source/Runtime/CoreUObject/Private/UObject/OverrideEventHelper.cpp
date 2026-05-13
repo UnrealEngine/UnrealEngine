@@ -17,7 +17,7 @@ namespace UE
 			for (const FPropertyVisitorInfo& Info : PropertyPath.GetPath())
 			{
 				FEditPropertyChain::AddTail(const_cast<FProperty*>(Info.Property));
-				ArrayIndicesPerObject[ObjectIteratorIndex].Add(Info.Property->GetName(), Info.Index);
+				ArrayIndicesPerObject[ObjectIteratorIndex].Add(Info.Property, Info.Index);
 			}
 			FPropertyChangedChainEvent::SetArrayIndexPerObject(ProxyChangeEvent::ArrayIndicesPerObject);
 		}
@@ -54,7 +54,7 @@ namespace UE
 			return Result;
 		}
 
-		TArray<TMap<FString, int32>> ArrayIndicesPerObject;
+		TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndicesPerObject;
 	};
 
 	void SendOverrideAllObjectPropertiesEvent(TNotNull<UObject*> Object)

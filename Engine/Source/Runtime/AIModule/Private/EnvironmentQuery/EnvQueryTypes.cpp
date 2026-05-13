@@ -505,7 +505,8 @@ void FEQSParametrizedQueryExecutionRequest::PostEditChangeProperty(UObject& Owne
 	}
 	else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAIDynamicParam, bAllowBBKey))
 	{
-		const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FEQSParametrizedQueryExecutionRequest, QueryConfig).ToString());
+		static const FProperty* QueryConfigProperty = FEQSParametrizedQueryExecutionRequest::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FEQSParametrizedQueryExecutionRequest, QueryConfig));
+		const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(QueryConfigProperty);
 		if (QueryConfig.IsValidIndex(ChangedIndex))
 		{
 			if (!QueryConfig[ChangedIndex].bAllowBBKey)

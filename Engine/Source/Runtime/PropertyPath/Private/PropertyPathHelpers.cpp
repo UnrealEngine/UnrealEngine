@@ -853,7 +853,7 @@ void FCachedPropertyPath::MakeFromChangeEvent(const FPropertyChangedEvent& Prope
 	{
 		FProperty* Property = *It;
 		FString PropertySegment = Property->GetName();
-		const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertySegment);
+		const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(Property);
 		if (ArrayIndex != INDEX_NONE)
 		{
 			PropertySegment += FString::Printf(TEXT("[%d]"), ArrayIndex);

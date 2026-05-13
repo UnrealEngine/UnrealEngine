@@ -116,8 +116,8 @@ void FOverrideMaterialsDefaultValueFactory::ResetToDefaultValue(UObject* InObjec
 	{
 		FPropertyChangedEvent ChangeEvent(InArgs.Property, EPropertyChangeType::ValueSet);
 		
-		TArray<TMap<FString, int32>, TInlineAllocator<1>> ArrayIndexPerObject;
-		ArrayIndexPerObject.Add({ { InArgs.Property->GetName(), InArgs.ArrayIndex } });
+		TArray<TMap<FPropertyChangeEventContainerKey, int32>, TInlineAllocator<1>> ArrayIndexPerObject;
+		ArrayIndexPerObject.Add({ { InArgs.Property, InArgs.ArrayIndex } });
 		
 		ChangeEvent.SetArrayIndexPerObject(ArrayIndexPerObject);
 		InObject->PostEditChangeProperty(ChangeEvent);

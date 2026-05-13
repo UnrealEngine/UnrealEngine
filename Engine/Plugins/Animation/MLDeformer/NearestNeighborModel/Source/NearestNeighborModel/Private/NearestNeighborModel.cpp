@@ -1172,7 +1172,7 @@ void UNearestNeighborModel::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	{
 		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 		{
-			const int32 NewIndex = PropertyChangedEvent.GetArrayIndex(UNearestNeighborModel::GetSectionsPropertyName().ToString());
+			const int32 NewIndex = PropertyChangedEvent.GetArrayIndex(Property);
 			FSection* const Section = OnSectionAdded(NewIndex);
 			check(Section);
 
@@ -1227,7 +1227,7 @@ void UNearestNeighborModel::PostEditChangeChainProperty(FPropertyChangedChainEve
 	if (MemberPropertyName == TEXT("TrainingInputAnims"))
 	{
 		bool bInvalidate = true;
-		const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberPropertyName);
+		const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty);
 		const TArray<FMLDeformerGeomCacheTrainingInputAnim> InputAnims = GetTrainingInputAnims();
 		if (ArrayIndex >= 0 && ArrayIndex < InputAnims.Num())
 		{

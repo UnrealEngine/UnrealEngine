@@ -244,14 +244,14 @@ EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::SetValueOfEntity(c
 
 			FPropertyChangedChainEvent ChainEvent(EditPropertyChain, PropertyEvent);
 
-			TArray<TMap<FString, int32>> ArrayIndicesPerObject;
+			TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndicesPerObject;
 			{
-				TMap<FString, int32> ArrayIndices;
+				TMap<FPropertyChangeEventContainerKey, int32> ArrayIndices;
 				ArrayIndices.Reserve(ObjectRefWrite.PropertyPathInfo.Segments.Num());
 
 				for (FRCFieldPathSegment& Segment : ObjectRefWrite.PropertyPathInfo.Segments)
 				{
-					ArrayIndices.Add(Segment.Name.ToString(), Segment.ArrayIndex);
+					ArrayIndices.Add(Segment.ResolvedData.Field, Segment.ArrayIndex);
 				}
 
 				ArrayIndicesPerObject.Add(MoveTemp(ArrayIndices));

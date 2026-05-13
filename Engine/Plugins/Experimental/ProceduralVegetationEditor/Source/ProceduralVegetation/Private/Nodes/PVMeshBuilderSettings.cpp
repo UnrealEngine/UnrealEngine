@@ -93,7 +93,8 @@ void UPVMeshBuilderSettings::PostEditChangeChainProperty(FPropertyChangedChainEv
 			
 			if(Name == "Material")
 			{
-				int Index = PropertyChangedEvent.GetArrayIndex("MaterialSetups");
+				static const FProperty* MaterialSetupsProperty = FPVMaterialSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FPVMaterialSettings, MaterialSetups));
+				int Index = PropertyChangedEvent.GetArrayIndex(MaterialSetupsProperty);
 
 				if (Index >= 0 && MesherSettings.MaterialDetails.MaterialSetups.Num() > Index)
 				{

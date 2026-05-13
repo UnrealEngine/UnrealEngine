@@ -107,7 +107,7 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 		while (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(CurrentProperty))
 		{
 			FScriptArrayHelper Helper(ArrayProperty, CurrentAddress);
-			const int32 Index = InPropertyChangedEvent.GetArrayIndex(ArrayProperty->GetName());
+			const int32 Index = InPropertyChangedEvent.GetArrayIndex(ArrayProperty);
 			if (!Helper.IsValidIndex(Index))
 			{
 				// It's possible that a property function node is bound directly to an array property
@@ -256,12 +256,12 @@ void ModifyStateInPreAndPostEdit(
 	Func(State, EditorData, PropertyPath);
 
 	FProperty* ActiveNode = PropertyChain.GetActiveNode()->GetValue();
-	TArray<TMap<FString, int32>> ArrayIndicesPerObject;
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndicesPerObject;
 
 	if (ArrayIndex != INDEX_NONE)
 	{
-		ArrayIndicesPerObject.Add(TMap<FString, int32>());
-		ArrayIndicesPerObject[0].Add(ActiveNode->GetName(), ArrayIndex);
+		ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
+		ArrayIndicesPerObject[0].Add(ActiveNode, ArrayIndex);
 	}
 
 	FPropertyChangedEvent ChangedEvent(PropertyChain.GetActiveNode()->GetValue(), ChangeType);
@@ -353,7 +353,7 @@ FStateTreeEditPropertyPath::FStateTreeEditPropertyPath(const FPropertyChangedCha
 		if (FProperty* Property = PropertyNode->GetValue())
 		{
 			const FName PropertyName = Property->GetFName(); 
-			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
+			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(Property);
 			Path.Emplace(Property, PropertyName, ArrayIndex);
 		}
 		PropertyNode = PropertyNode->GetNextNode();

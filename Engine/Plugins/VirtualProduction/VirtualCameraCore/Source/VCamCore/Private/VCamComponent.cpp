@@ -490,7 +490,7 @@ void UVCamComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 
 void UVCamComponent::OnOutputProvidersEdited(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString());
+	const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
 	{
 		if (OutputProviders.IsValidIndex(ChangedIndex))

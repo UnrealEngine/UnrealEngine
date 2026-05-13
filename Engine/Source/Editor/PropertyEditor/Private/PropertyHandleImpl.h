@@ -52,7 +52,7 @@ public:
 	 * @param ArrayIndexMap - for the current object, what properties use which array offsets
 	 * @param InNode - node to start adding array offsets for.  This function will move upward until it gets to an object node
 	 */
-	static void GenerateArrayIndexMapToObjectNode( TMap<FString,int32>& OutArrayIndexMap, FPropertyNode* PropertyNode );
+	static void GenerateArrayIndexMapToObjectNode( TMap<FPropertyChangeEventContainerKey,int32>& OutArrayIndexMap, FPropertyNode* PropertyNode );
 
 	/**
 	 * Gets the value as a string formatted for multiple values in an array                 

@@ -247,7 +247,7 @@ void LogAmbiguousArrayIndexWarning(const FPropertyNode* PropertyNode, const FStr
 }
 
 
-void FPropertyValueImpl::GenerateArrayIndexMapToObjectNode( TMap<FString,int32>& OutArrayIndexMap, FPropertyNode* PropertyNode )
+void FPropertyValueImpl::GenerateArrayIndexMapToObjectNode( TMap<FPropertyChangeEventContainerKey,int32>& OutArrayIndexMap, FPropertyNode* PropertyNode )
 {
 	if( PropertyNode )
 	{
@@ -257,38 +257,8 @@ void FPropertyValueImpl::GenerateArrayIndexMapToObjectNode( TMap<FString,int32>&
 			FProperty* Property = IterationNode->GetProperty();
 			if (Property)
 			{
-				int32 NodeIndex = IterationNode->GetArrayIndex();
-				if (int32* FoundIndex = OutArrayIndexMap.Find(Property->GetName()); FoundIndex)
-				{
-					if (*FoundIndex != INDEX_NONE && NodeIndex != INDEX_NONE && *FoundIndex != NodeIndex)
-					{
-						// TODO: due to the way array indices are stored, if this warning is printed, it's impossible to create a change notification that's resolvable :(
-						// for example, given the following pseudo object:
-						/*
-							struct TestStruct
-							{
-								TArray<int32> MyArray;
-							};
-
-							class TestObject : UObject
-							{
-								TArray<TestStruct> MyArray;
-							};
-						*/
-						// if TestObject.MyArray[0].MyArray[2] is edited, it will be ambiguous whether the key "MyArray" in the ArrayIndexMap is referring to the array in TestObject or the array in TestStruct.
-						// at the moment this code sets ArrayIndexMap["MyArray"] to 2 for this example losing the index of TestObject::MyArray
-						LogAmbiguousArrayIndexWarning(PropertyNode, Property->GetName());
-					}
-
-					if (*FoundIndex == INDEX_NONE)
-					{
-						*FoundIndex = NodeIndex;
-					}
-				}
-				else
-				{
-					OutArrayIndexMap.Add(Property->GetName(), IterationNode->GetArrayIndex());
-				}
+				// we ideally wouldn't add array indices when the index is INDEX_NONE but I've found legacy code that assumes every property will be in this map.
+				OutArrayIndexMap.Add(Property, IterationNode->GetArrayIndex());
 			}
 		}
 	}
@@ -364,7 +334,7 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 		// Send the values and assemble a list of pre/posteditchange values.
 		bool bNotifiedPreChange = false;
 		UObject *NotifiedObj = nullptr;
-		TArray< TMap<FString,int32> > ArrayIndicesPerObject;
+		TArray< TMap<FPropertyChangeEventContainerKey,int32> > ArrayIndicesPerObject;
 
 		const bool bTransactable = (Flags & EPropertyValueSetFlags::NotTransactable) == 0;
 		const bool bFinished = ( Flags & EPropertyValueSetFlags::InteractiveChange) == 0;
@@ -533,7 +503,7 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 			}
 
 			//add on array index so we can tell which entry just changed
-			ArrayIndicesPerObject.Add(TMap<FString,int32>());
+			ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey,int32>());
 			FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[ObjectIndex], InPropertyNode);
 
 			// Check if we need to call PreEditChange on all objects.
@@ -1259,8 +1229,8 @@ int32 FPropertyValueImpl::AddChild()
 			// If we added a new Map entry we need to rebuild children
 			bool bAddedMapEntry = false;
 
-			TArray< TMap<FString, int32> > PreAddArrayIndicesPerObject;
-			TArray< TMap<FString, int32> > ArrayIndicesPerObject;
+			TArray< TMap<FPropertyChangeEventContainerKey, int32> > PreAddArrayIndicesPerObject;
+			TArray< TMap<FPropertyChangeEventContainerKey, int32> > ArrayIndicesPerObject;
 			TArray< TArray< UObject* > > AffectedInstancesPerObject;
 			AffectedInstancesPerObject.SetNum(ReadAddresses.Num());
 
@@ -1299,7 +1269,7 @@ int32 FPropertyValueImpl::AddChild()
 					}
 					
 					//add on array index so we can tell which entry just changed
-					PreAddArrayIndicesPerObject.Add(TMap<FString, int32>());
+					PreAddArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
 					FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(PreAddArrayIndicesPerObject[i], PropertyNodePin.Get());
 				}
 			}
@@ -1328,7 +1298,7 @@ int32 FPropertyValueImpl::AddChild()
 					if ( Addr )
 					{
 						//add on array index so we can tell which entry just changed
-						ArrayIndicesPerObject.Add(TMap<FString, int32>());
+						ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
 						FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[i], PropertyNodePin.Get());
 
 						UObject* Obj = ObjectNode ? ObjectNode->GetUObject(i) : nullptr;
@@ -1431,7 +1401,7 @@ int32 FPropertyValueImpl::AddChild()
 							});
 						}
 
-						ArrayIndicesPerObject[i].Add(NodeProperty->GetName(), Index);
+						ArrayIndicesPerObject[i].Add(NodeProperty, Index);
 					}
 				}
 
@@ -1479,7 +1449,7 @@ void FPropertyValueImpl::ClearChildren()
 			TArray<const UObject*> TopLevelObjects;
 			TopLevelObjects.Reserve(ReadAddresses.Num());
 
-			TArray< TMap<FString, int32> > ArrayIndicesPerObject;
+			TArray< TMap<FPropertyChangeEventContainerKey, int32> > ArrayIndicesPerObject;
 			TArray< TArray< UObject* > > AffectedInstancesPerObject;
 			AffectedInstancesPerObject.SetNum(ReadAddresses.Num());
 
@@ -1514,7 +1484,7 @@ void FPropertyValueImpl::ClearChildren()
 					}
 					
 					// Add on array index so we can tell which entry just changed
-					ArrayIndicesPerObject.Add(TMap<FString, int32>());
+					ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
 					FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[i], PropertyNodePin.Get());
 				}
 			}
@@ -1689,11 +1659,11 @@ void FPropertyValueImpl::InsertChild( TSharedPtr<FPropertyNode> ChildNodeToInser
 		AllAffectedInstances.Append(AffectedInstances);
 		
 		//set up indices for the coming events
-		TArray< TMap<FString,int32> > ArrayIndicesPerObject;
+		TArray< TMap<FPropertyChangeEventContainerKey,int32> > ArrayIndicesPerObject;
 		for (int32 ObjectIndex = 0; ObjectIndex < ReadAddresses.Num(); ++ObjectIndex)
 		{
 			//add on array index so we can tell which entry just changed
-			ArrayIndicesPerObject.Add(TMap<FString,int32>());
+			ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey,int32>());
 			FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[ObjectIndex], ChildNodePtr );
 		}
 
@@ -1758,7 +1728,7 @@ void FPropertyValueImpl::DeleteChild( TSharedPtr<FPropertyNode> ChildNodeToDelet
 	FSetProperty* SetProperty = NodeProperty->GetOwner<FSetProperty>();
 	FMapProperty* MapProperty = NodeProperty->GetOwner<FMapProperty>();
 
-	TArray< TMap<FString, int32> > ArrayIndicesPerObject;
+	TArray< TMap<FPropertyChangeEventContainerKey, int32> > ArrayIndicesPerObject;
 
 	check(ArrayProperty || SetProperty || MapProperty);
 
@@ -1805,9 +1775,9 @@ void FPropertyValueImpl::DeleteChild( TSharedPtr<FPropertyNode> ChildNodeToDelet
 				int32 Index = ChildNodePtr->GetArrayIndex();
 				
 				// Add on array index so we can tell which entry just changed
-				int32 ArrayIndicesPerObjectIndex = ArrayIndicesPerObject.Add(TMap<FString, int32>());
+				int32 ArrayIndicesPerObjectIndex = ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
 				FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[ArrayIndicesPerObjectIndex], ChildNodePtr);
-				ArrayIndicesPerObject[ArrayIndicesPerObjectIndex].Add(NodeProperty->GetName(), Index);
+				ArrayIndicesPerObject[ArrayIndicesPerObjectIndex].Add(NodeProperty, Index);
 			}
 		}
 
@@ -2118,11 +2088,11 @@ void FPropertyValueImpl::MoveElementTo(int32 OriginalIndex, int32 NewIndex)
 				ArrayHelper.InsertValues(Index, 1);
 
 				//set up indices for the coming events
-				TArray< TMap<FString, int32> > ArrayIndicesPerObject;
+				TArray< TMap<FPropertyChangeEventContainerKey, int32> > ArrayIndicesPerObject;
 				for (int32 ObjectIndex = 0; ObjectIndex < ReadAddresses.Num(); ++ObjectIndex)
 				{
 					//add on array index so we can tell which entry just changed
-					ArrayIndicesPerObject.Add(TMap<FString, int32>());
+					ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
 					FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[ObjectIndex], ChildNodePtr);
 				}
 
@@ -2151,7 +2121,7 @@ void FPropertyValueImpl::MoveElementTo(int32 OriginalIndex, int32 NewIndex)
 				// we don't want the objects to be marked dirty)
 				bool bNotifiedPreChange = false;
 
-				TArray< TMap<FString, int32> > ArrayIndicesPerObject;
+				TArray< TMap<FPropertyChangeEventContainerKey, int32> > ArrayIndicesPerObject;
 
 				// List of top level objects sent to the PropertyChangedEvent
 				TArray<const UObject*> TopLevelObjects;
@@ -2168,7 +2138,7 @@ void FPropertyValueImpl::MoveElementTo(int32 OriginalIndex, int32 NewIndex)
 					if (Addr)
 					{
 						//add on array index so we can tell which entry just changed
-						ArrayIndicesPerObject.Add(TMap<FString, int32>());
+						ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
 						FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[i], PropertyNodePin.Get());
 
 						UObject* Obj = ObjectNode ? ObjectNode->GetUObject(i) : nullptr;
@@ -2188,7 +2158,7 @@ void FPropertyValueImpl::MoveElementTo(int32 OriginalIndex, int32 NewIndex)
 						FScriptArrayHelper	ArrayHelper(Array, Addr);
 						Index = ArrayHelper.AddValue();
 
-						ArrayIndicesPerObject[i].Add(NodeProperty->GetName(), Index);
+						ArrayIndicesPerObject[i].Add(NodeProperty, Index);
 					}
 				}
 
@@ -2357,7 +2327,7 @@ void FPropertyValueImpl::DuplicateChild( TSharedPtr<FPropertyNode> ChildNodeToDu
 
 		FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "DuplicateChild", "Duplicate Child") );
 
-		TArray< TMap<FString, int32> > ArrayIndicesPerObject;
+		TArray< TMap<FPropertyChangeEventContainerKey, int32> > ArrayIndicesPerObject;
 		TSet< UObject* > AllAffectedInstances;
 		AllAffectedInstances.Append(AffectedInstances);
 		
@@ -2374,7 +2344,7 @@ void FPropertyValueImpl::DuplicateChild( TSharedPtr<FPropertyNode> ChildNodeToDu
 				TopLevelObjects.Add(Obj);
 			}
 
-			ArrayIndicesPerObject.Add(TMap<FString, int32>());
+			ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
 			FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[0], ChildNodePtr);
 		}
 		
@@ -3562,9 +3532,9 @@ void FPropertyHandleBase::NotifyPreChange()
 	}
 }
 
-static TArray<TMap<FString, int32>> BuildArrayIndices(const TSharedPtr<FPropertyNode>& PropertyNode)
+static TArray<TMap<FPropertyChangeEventContainerKey, int32>> BuildArrayIndices(const TSharedPtr<FPropertyNode>& PropertyNode)
 {
-	TArray<TMap<FString, int32>> ArrayIndices;
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndices;
 	FReadAddressList ReadAddresses;
 	PropertyNode->GetReadAddress(PropertyNode->HasNodeFlags(EPropertyNodeFlags::SingleSelectOnly), ReadAddresses, false, true);
 
@@ -3580,7 +3550,7 @@ static TArray<TMap<FString, int32>> BuildArrayIndices(const TSharedPtr<FProperty
 		{
 			for (int ObjectIndex = 0; ObjectIndex < ObjectNum; ++ObjectIndex)
 			{
-				ArrayIndices[ObjectIndex].Add(ItemNode->GetProperty()->GetName(), Index);
+				ArrayIndices[ObjectIndex].Add(ItemNode->GetProperty(), Index);
 			}
 		}
 	} 
@@ -3605,7 +3575,7 @@ void FPropertyHandleBase::NotifyPostChange( EPropertyChangeType::Type ChangeType
 		}
 
 		FPropertyChangedEvent PropertyChangedEvent( PropertyNode->GetProperty(), ChangeType, MakeArrayView(ObjectsBeingChanged) );
-		TArray<TMap<FString, int32>> ArrayIndices = BuildArrayIndices(PropertyNode);
+		TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndices = BuildArrayIndices(PropertyNode);
 		PropertyChangedEvent.SetArrayIndexPerObject(ArrayIndices);
 		PropertyNode->NotifyPostChange( PropertyChangedEvent, Implementation->GetNotifyHook());
 	}
@@ -5780,7 +5750,7 @@ FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* New
 		return FPropertyAccess::Fail;
 	}
 	
-	TArray< TMap<FString, int32> > ArrayIndicesPerObject;
+	TArray< TMap<FPropertyChangeEventContainerKey, int32> > ArrayIndicesPerObject;
 	ArrayIndicesPerObject.Reserve(ReadAddresses.Num());
 	TArray<TArray<UObject*>> AffectedInstancesPerObject;
 	AffectedInstancesPerObject.SetNum(ReadAddresses.Num());
@@ -5814,7 +5784,7 @@ FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* New
 		}
 
 		// Add on array index so we can tell which entry just changed
-		ArrayIndicesPerObject.Add(TMap<FString, int32>());
+		ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
 		FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[i], PropertyNode.Get());
 	}
 
@@ -5950,7 +5920,7 @@ FPropertyAccess::Result FPropertyHandleOptional::ClearOptionalValue()
 		return FPropertyAccess::Fail;
 	}
 
-	TArray< TMap<FString, int32> > ArrayIndicesPerObject;
+	TArray< TMap<FPropertyChangeEventContainerKey, int32> > ArrayIndicesPerObject;
 	ArrayIndicesPerObject.Reserve(ReadAddresses.Num());
 	TArray<TArray<UObject*>> AffectedInstancesPerObject;
 	AffectedInstancesPerObject.SetNum(ReadAddresses.Num());
@@ -5978,7 +5948,7 @@ FPropertyAccess::Result FPropertyHandleOptional::ClearOptionalValue()
 			}
 		}
 		// Add on array index so we can tell which entry just changed
-		ArrayIndicesPerObject.Add(TMap<FString, int32>());
+		ArrayIndicesPerObject.Add(TMap<FPropertyChangeEventContainerKey, int32>());
 		FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[i], PropertyNode.Get());
 	}
 

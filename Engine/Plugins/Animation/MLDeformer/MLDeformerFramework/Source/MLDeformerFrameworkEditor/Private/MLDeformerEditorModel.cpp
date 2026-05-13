@@ -1209,7 +1209,7 @@ namespace UE::MLDeformer
 		}
 		else if (Property->GetFName() == UMLDeformerVizSettings::GetCompareActorsPropertyName())
 		{
-			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 
 			// Make sure we're not moving elements.
 			switch (PropertyChangedEvent.ChangeType)

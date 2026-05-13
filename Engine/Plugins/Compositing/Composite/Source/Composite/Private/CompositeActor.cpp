@@ -546,7 +546,7 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 		if (!bWasNestedContainerChanged)
 		{
-			const int32 ArrayIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyName.ToString());
+			const int32 ArrayIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyChangedChainEvent.Property);
 
 			int32 MainRenderIndex = INDEX_NONE;
 			

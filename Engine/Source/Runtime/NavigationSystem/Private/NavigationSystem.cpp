@@ -1279,6 +1279,7 @@ void UNavigationSystemV1::PostEditChangeChainProperty(FPropertyChangedChainEvent
 	static const FName NAME_NavDataClass = FNavDataConfig::GetNavigationDataClassPropertyName();
 	static const FName NAME_SupportedAgents = GET_MEMBER_NAME_CHECKED(UNavigationSystemV1, SupportedAgents);
 	static const FName NAME_AllowClientSideNavigation = GET_MEMBER_NAME_CHECKED(UNavigationSystemV1, bAllowClientSideNavigation);
+	static const FProperty* SupportedAgentsProperty = UNavigationSystemV1::StaticClass()->FindPropertyByName(NAME_SupportedAgents);
 
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
@@ -1287,7 +1288,7 @@ void UNavigationSystemV1::PostEditChangeChainProperty(FPropertyChangedChainEvent
 		FName PropName = PropertyChangedEvent.Property->GetFName();
 		if (PropName == NAME_NavDataClass)
 		{
-			int32 SupportedAgentIndex = PropertyChangedEvent.GetArrayIndex(NAME_SupportedAgents.ToString());
+			int32 SupportedAgentIndex = PropertyChangedEvent.GetArrayIndex(SupportedAgentsProperty);
 			if (SupportedAgents.IsValidIndex(SupportedAgentIndex))
 			{
 				// reflect the change to SupportedAgent's 

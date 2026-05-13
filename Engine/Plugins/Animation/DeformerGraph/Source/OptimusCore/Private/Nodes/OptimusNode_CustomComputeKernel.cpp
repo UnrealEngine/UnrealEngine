@@ -762,7 +762,7 @@ void UOptimusNode_CustomComputeKernel::PostEditChangeProperty(
 	if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet)
 	{
 		if (CastField<FArrayProperty>(PropertyChangedEvent.Property) &&
-			PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetPropertyName().ToString()) == INDEX_NONE)
+			PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property) == INDEX_NONE)
 		{
 			PropertyArrayPasted(PropertyChangedEvent);
 		}
@@ -1041,11 +1041,11 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 	)
 {
 	auto GetArrayIndex = [Event=InPropertyChangedEvent](
-		const FString& InArrayName,
+		const FProperty* InArrayProperty,
 		const auto& InArray
 		) -> int32
 	{
-		int32 ArrayIndex = Event.GetArrayIndex(InArrayName);
+		int32 ArrayIndex = Event.GetArrayIndex(InArrayProperty);
 		if (ArrayIndex == INDEX_NONE)
 		{
 			ArrayIndex = InArray.Num() - 1;
@@ -1101,7 +1101,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 	{
 		if (InPropertyChangedEvent.GetPropertyName() == ExtraInputBindingGroupsName)
 		{
-			const int32 GroupIndex = InPropertyChangedEvent.GetArrayIndex(ExtraInputBindingGroupsName.ToString());
+			const int32 GroupIndex = InPropertyChangedEvent.GetArrayIndex(InPropertyChangedEvent.MemberProperty);
 			if (!ensure(GroupIndex != INDEX_NONE))
 			{
 				return;
@@ -1153,7 +1153,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 				return;
 			}
 			
-			const int32 BindingIndex = InPropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusParameterBindingArray, InnerArray));
+			const int32 BindingIndex = InPropertyChangedEvent.GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)));
 
 			FOptimusSecondaryInputBindingsGroup& BindingGroup = SecondaryInputBindingGroups[GroupIndex];
 			
@@ -1171,7 +1171,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 	}
 	if (InPropertyChangedEvent.GetMemberPropertyName() == InputBindingsName)
 	{
-		const int32 BindingIndex = GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusParameterBindingArray, InnerArray), InputBindingArray);
+		const int32 BindingIndex = GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)), InputBindingArray);
 
 		UOptimusNodePin* PrimaryGroupPin = GetPrimaryGroupPin_Internal();
 		UOptimusNodePin* BeforePin = PrimaryGroupPin->GetSubPins().IsValidIndex(BindingIndex) ? PrimaryGroupPin->GetSubPins()[BindingIndex] : nullptr;
@@ -1185,7 +1185,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 	}
 	else if (InPropertyChangedEvent.GetMemberPropertyName() == OutputBindingsName)
 	{
-		const int32 BindingIndex = GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusParameterBindingArray, InnerArray), OutputBindingArray);
+		const int32 BindingIndex = GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)), OutputBindingArray);
 
 		UOptimusNodePin* BeforePin = nullptr;
 
@@ -1219,7 +1219,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemRemoved(const FPropertyC
 {
 	auto RemoveTopLevelPinByIndex = [this, Event=InPropertyChangedEvent](EOptimusNodePinDirection InPinDirection)
 	{
-		int32 PinIndex = Event.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusParameterBindingArray, InnerArray));
+		int32 PinIndex = Event.GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)));
 		if (!ensure(PinIndex != INDEX_NONE))
 		{
 			return;
@@ -1243,7 +1243,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemRemoved(const FPropertyC
 	{
 		if (InPropertyChangedEvent.GetPropertyName() == ExtraInputBindingGroupsName)
 		{
-			int32 GroupIndex = InPropertyChangedEvent.GetArrayIndex(ExtraInputBindingGroupsName.ToString());
+			int32 GroupIndex = InPropertyChangedEvent.GetArrayIndex(InPropertyChangedEvent.MemberProperty);
 			if (!ensure(GroupIndex != INDEX_NONE))
 			{
 				return;
@@ -1297,7 +1297,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemRemoved(const FPropertyC
 				GroupPin->SetIsExpanded(false);
 			}
 			
-			const int32 BindingIndex = InPropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusParameterBindingArray, InnerArray));
+			const int32 BindingIndex = InPropertyChangedEvent.GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)));
 			if (ensure(GroupPin->GetSubPins().IsValidIndex(BindingIndex)))
 			{
 				RemovePin(GroupPin->GetSubPins()[BindingIndex]);
@@ -1309,7 +1309,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemRemoved(const FPropertyC
 	{
 		UOptimusNodePin* PrimaryGroupPin = GetPrimaryGroupPin_Internal();
 		
-		int32 BindingIndex = InPropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusParameterBindingArray, InnerArray));
+		int32 BindingIndex = InPropertyChangedEvent.GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)));
 		
 		if (ensure(PrimaryGroupPin->GetSubPins().IsValidIndex(BindingIndex)))
 		{
@@ -1325,7 +1325,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemRemoved(const FPropertyC
 	}
 	else if (InPropertyChangedEvent.GetMemberPropertyName() == OutputBindingsName)
 	{
-		int32 PinIndex = InPropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusParameterBindingArray, InnerArray));
+		int32 PinIndex = InPropertyChangedEvent.GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)));
 		if (!ensure(PinIndex != INDEX_NONE))
 		{
 			return;

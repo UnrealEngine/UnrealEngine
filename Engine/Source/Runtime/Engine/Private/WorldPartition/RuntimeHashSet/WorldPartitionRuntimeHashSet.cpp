@@ -987,6 +987,10 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 	static FName NAME_HLODSetups("HLODSetups");
 	static FName NAME_HLODLayers("HLODLayers");
 
+	static const FProperty* RuntimePartitionsProperty = UWorldPartitionRuntimeHashSet::StaticClass()->FindPropertyByName(NAME_RuntimePartitions);
+	static const FProperty* HLODSetupsProperty = FRuntimePartitionDesc::StaticStruct()->FindPropertyByName(NAME_HLODSetups);
+	static const FProperty* HLODLayersProperty = FRuntimePartitionHLODSetup::StaticStruct()->FindPropertyByName(NAME_HLODLayers);
+
 	FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
 	FName ActiveMemberNodeName = NAME_None;
@@ -1005,12 +1009,12 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FRuntimePartitionDesc, Name))
 	{
-		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(NAME_RuntimePartitions.ToString());
+		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(RuntimePartitionsProperty);
 		check(RuntimePartitions.IsValidIndex(RuntimePartitionIndex));
 
 		FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[RuntimePartitionIndex];
 
-		int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(NAME_HLODSetups.ToString());
+		int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(HLODSetupsProperty);
 		if (RuntimePartitionDesc.HLODSetups.IsValidIndex(HLODSetupsIndex))
 		{
 			FRuntimePartitionHLODSetup& RuntimePartitionHLODSetup = RuntimePartitionDesc.HLODSetups[HLODSetupsIndex];
@@ -1073,12 +1077,12 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 	}
 	else if (PropertyName == NAME_HLODSetups)
 	{
-		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(NAME_RuntimePartitions.ToString());
+		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(RuntimePartitionsProperty);
 		if (RuntimePartitions.IsValidIndex(RuntimePartitionIndex))
 		{
 			FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[RuntimePartitionIndex];
 
-			int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(NAME_HLODSetups.ToString());
+			int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(HLODSetupsProperty);
 			if (RuntimePartitionDesc.HLODSetups.IsValidIndex(HLODSetupsIndex))
 			{
 				FRuntimePartitionHLODSetup& RuntimePartitionHLODSetup = RuntimePartitionDesc.HLODSetups[HLODSetupsIndex];
@@ -1093,17 +1097,17 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 	}
 	else if (PropertyName == NAME_HLODLayers)
 	{
-		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(NAME_RuntimePartitions.ToString());
+		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(RuntimePartitionsProperty);
 		if (RuntimePartitions.IsValidIndex(RuntimePartitionIndex))
 		{
 			FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[RuntimePartitionIndex];
 
-			int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(NAME_HLODSetups.ToString());
+			int32 HLODSetupsIndex = PropertyChangedEvent.GetArrayIndex(HLODSetupsProperty);
 			if (RuntimePartitionDesc.HLODSetups.IsValidIndex(HLODSetupsIndex))
 			{
 				FRuntimePartitionHLODSetup& RuntimePartitionHLODSetup = RuntimePartitionDesc.HLODSetups[HLODSetupsIndex];
 
-				int32 HLODLayersIndex = PropertyChangedEvent.GetArrayIndex(NAME_HLODLayers.ToString());
+				int32 HLODLayersIndex = PropertyChangedEvent.GetArrayIndex(HLODLayersProperty);
 				if (RuntimePartitionHLODSetup.HLODLayers.IsValidIndex(HLODLayersIndex))
 				{
 					const UHLODLayer* HLODLayer = RuntimePartitionHLODSetup.HLODLayers[HLODLayersIndex];
@@ -1128,7 +1132,7 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FRuntimePartitionDesc, MainLayer))
 	{
-		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(NAME_RuntimePartitions.ToString());
+		int32 RuntimePartitionIndex = PropertyChangedEvent.GetArrayIndex(RuntimePartitionsProperty);
 		check(RuntimePartitions.IsValidIndex(RuntimePartitionIndex));
 
 		FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[RuntimePartitionIndex];

@@ -58,7 +58,7 @@ void FDMXPixelMappingRuntimeUtils::HandleModulatorPropertyChange(UDMXPixelMappin
 		PropertyChangedChainEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UDMXPixelMappingMatrixComponent, ModulatorClasses))
 	{
 		// Keep modulators sync with the ModulatorClass array
-		const int32 ArrayIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyName.ToString());
+		const int32 ArrayIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyChangedChainEvent.Property);
 		if (PropertyChangedChainEvent.ChangeType == EPropertyChangeType::ArrayClear)
 		{
 			InOutModulators.Empty();

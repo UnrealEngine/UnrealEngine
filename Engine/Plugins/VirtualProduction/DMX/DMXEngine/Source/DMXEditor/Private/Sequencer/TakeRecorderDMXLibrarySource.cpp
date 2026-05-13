@@ -143,7 +143,7 @@ void UTakeRecorderDMXLibrarySource::PostEditChangeProperty(FPropertyChangedEvent
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UTakeRecorderDMXLibrarySource, FixturePatchRefs))
 	{
 		// Prevent from selecting the same patch twice
-		int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
+		int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 		if (FixturePatchRefs.IsValidIndex(ChangedIndex))
 		{
 			UDMXEntityFixturePatch* SelectedPatch = FixturePatchRefs[ChangedIndex].GetFixturePatch();

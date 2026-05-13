@@ -546,11 +546,12 @@ void UWorldPartition::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
 	static FName NAME_RuntimeCellsTransformerStack("RuntimeCellsTransformerStack");
+	static const FProperty* RuntimeCellsTransformerStackProperty = UWorldPartition::StaticClass()->FindPropertyByName(NAME_RuntimeCellsTransformerStack);
 	FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FRuntimeCellTransformerInstance, Class))
 	{
-		int32 TransformerIndex = PropertyChangedEvent.GetArrayIndex(NAME_RuntimeCellsTransformerStack.ToString());
+		int32 TransformerIndex = PropertyChangedEvent.GetArrayIndex(RuntimeCellsTransformerStackProperty);
 		check(RuntimeCellsTransformerStack.IsValidIndex(TransformerIndex));
 
 		FRuntimeCellTransformerInstance& TransformerInstance = RuntimeCellsTransformerStack[TransformerIndex];

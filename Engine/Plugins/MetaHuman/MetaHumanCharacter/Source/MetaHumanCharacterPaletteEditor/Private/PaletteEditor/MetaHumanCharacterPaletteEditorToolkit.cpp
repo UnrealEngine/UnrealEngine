@@ -400,15 +400,15 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingItemProperties(c
 
 void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingInstanceParameters(const FPropertyChangedEvent& Event)
 {
-	TMap<FString, int32> ArrayIndicesPerObject;
+	TMap<FPropertyChangeEventContainerKey, int32> ArrayIndicesPerObject;
 	if (!Event.GetArrayIndicesPerObject(0, ArrayIndicesPerObject))
 	{
 		// TODO: log
 		return;
 	}
 
-	const FName PropertyName = GET_MEMBER_NAME_CHECKED(UMetaHumanPaletteEditorCollectionInstanceParameters, UMetaHumanPaletteEditorCollectionInstanceParameters_Items);
-	const int32* ArrayIndexPtr = ArrayIndicesPerObject.Find(PropertyName.ToString());
+	const FProperty* ItemsProp = FindFProperty<FProperty>(UMetaHumanPaletteEditorCollectionInstanceParameters::StaticClass(), GET_MEMBER_NAME_CHECKED(UMetaHumanPaletteEditorCollectionInstanceParameters, UMetaHumanPaletteEditorCollectionInstanceParameters_Items));
+	const int32* ArrayIndexPtr = ItemsProp ? ArrayIndicesPerObject.Find(FPropertyChangeEventContainerKey(ItemsProp)) : nullptr;
 	if (!ArrayIndexPtr)
 	{
 		// TODO: log

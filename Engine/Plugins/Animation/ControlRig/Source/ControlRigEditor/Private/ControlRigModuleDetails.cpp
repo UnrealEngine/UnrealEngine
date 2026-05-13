@@ -979,12 +979,14 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 			return;
 		}
 
-		TMap<FString, int32> PropertyNameStack;
+		// TODO: note from refactor: this code was updated to use the new FPropertyChangeEventContainerKey but I left an existing bug to preserve behavior and reduce refactor complexity. This code assumes the TMap is ordered but maps don't make any order garantees so this code relies on undefined behavior.
+		// Additionally, this code assumes every property will be in the ArrayIndicesPerObject but only container properties are garanteed to be in the map. To get a full list of properties in path order, use FPropertyChangedChainEvent and access the property chain from there.
+		TMap<FPropertyChangeEventContainerKey, int32> PropertyNameStack;
 		InPropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
 
 		if (PropertyNameStack.Num() > 0)
 		{
-			TArray<FString> PropertyNames;
+			TArray<FPropertyChangeEventContainerKey> PropertyNames;
 			PropertyNameStack.GetKeys(PropertyNames);
 
 			// the property names in the array are provided in reverse order
@@ -1028,7 +1030,7 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 							LookupStruct = InPropertyChangedEvent.Property->GetOwnerStruct();
 						}
 					}
-					Property = FControlRigOverrideValue::FindProperty(LookupStruct, PropertyNames[Index]);
+					Property = FControlRigOverrideValue::FindProperty(LookupStruct, FString(PropertyNames[Index].GetContainerName()));
 					if(!ensure(Property != nullptr))
 					{
 						return;
@@ -1047,19 +1049,19 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 						return;
 					}
 
-					Property = FControlRigOverrideValue::FindProperty(StructProperty->Struct, PropertyNames[Index]);
+					Property = FControlRigOverrideValue::FindProperty(StructProperty->Struct, FString(PropertyNames[Index].GetContainerName()));
 					if(!ensure(Property))
 					{
 						return;
 					}
 				}
 
-				AppendProperty(Property, PropertyNameStack.FindChecked(PropertyNames[Index]));
+				AppendProperty(Property, PropertyNameStack.FindChecked(PropertyNames[Index].GetContainerName()));
 			}
 		}
 		else
 		{
-			AppendProperty(InPropertyChangedEvent.MemberProperty, InPropertyChangedEvent.GetArrayIndex(InPropertyChangedEvent.GetMemberPropertyName().ToString()));
+			AppendProperty(InPropertyChangedEvent.MemberProperty, InPropertyChangedEvent.GetArrayIndex(InPropertyChangedEvent.MemberProperty));
 		}
 	}
 

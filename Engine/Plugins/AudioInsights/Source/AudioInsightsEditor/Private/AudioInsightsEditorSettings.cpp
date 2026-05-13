@@ -326,7 +326,7 @@ FString* UAudioInsightsEditorSettings::GetEditedCategoryKey(const FPropertyChang
 
 	// First find the specific event that has been edited using the CategoryToEventMapProperty
 	FScriptMapHelper MapHelper(CategoryToEventMapProperty, CategoryToEventMapProperty->ContainerPtrToValuePtr<void>(&EventLogSettings));
-	const int32 ContainerIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FAudioEventLogSettings, CustomCategoriesToEvents).ToString());
+	const int32 ContainerIndex = PropertyChangedEvent.GetArrayIndex(CategoryToEventMapProperty);
 	const int32 MapIndex = MapHelper.FindInternalIndex(ContainerIndex);
 
 	if (!MapHelper.IsValidIndex(MapIndex))
@@ -370,7 +370,7 @@ UAudioInsightsEditorSettings::EditedEvent UAudioInsightsEditorSettings::GetEdite
 	}
 	else
 	{
-		const int32 EditedEventIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FAudioEventLogCustomEvents, EventNames).ToString());
+		const int32 EditedEventIndex = PropertyChangedEvent.GetArrayIndex(EditedEventsSetProperty);
 		const int32 SetIndex = SetHelper.FindInternalIndex(EditedEventIndex);
 		if (!SetHelper.IsValidIndex(SetIndex))
 		{

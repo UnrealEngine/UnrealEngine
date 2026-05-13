@@ -282,7 +282,7 @@ namespace UE::MLDeformer
 			{
 				if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 				{
-					const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.GetMemberPropertyName().ToString());
+					const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
 					GetEditor()->GetTimeSlider()->OnDeletedTrainingInputAnim(ArrayIndex);
 				}
 				else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayClear)

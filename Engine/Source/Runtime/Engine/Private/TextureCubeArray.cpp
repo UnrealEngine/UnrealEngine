@@ -971,7 +971,7 @@ ENGINE_API void UTextureCubeArray::PostEditChangeProperty(FPropertyChangedEvent&
 			// If this is a change to the last element, and it's invalid, remove it to make the array valid.  Arrays don't support calling
 			// OnShouldFilterAsset on child properties of the array, so this is a backstop to clean up such cases on newly added elements.
 			// Invalid edits to an existing last element should be blocked by the filters, so this case should only be reached on an add.
-			int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
+			int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 			int32 LastIndex = SourceTextures.Num() - 1;
 
 			if (ChangedIndex == LastIndex && !CheckLastTextureCompatibility())

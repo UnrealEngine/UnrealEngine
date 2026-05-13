@@ -636,9 +636,9 @@ void FAvaVisualizerBase::NotifyPropertyChainModified(UObject* InObject, FPropert
 	PropertyChangedChainEvent.SetActiveMemberProperty(InMemberChainProperties.Last());
 	PropertyChangedChainEvent.ObjectIteratorIndex = 0;
 
-	TArray<TMap<FString, int32>> ArrayIndices;
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndices;
 	ArrayIndices.SetNum(1);
-	ArrayIndices[0].Add(InMemberChainProperties.Last()->GetFName().ToString(), InContainerIdx);
+	ArrayIndices[0].Add(InMemberChainProperties.Last(), InContainerIdx);
 	PropertyChangedChainEvent.SetArrayIndexPerObject(ArrayIndices);
 
 	InObject->PostEditChangeChainProperty(PropertyChangedChainEvent);

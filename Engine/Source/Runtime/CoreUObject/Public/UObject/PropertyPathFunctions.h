@@ -105,7 +105,7 @@ public:
 
 private:
 	FPropertyPathNameResolver& Resolve();
-	TArray<TMap<FString, int32>> EventArrayIndices;
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> EventArrayIndices;
 
 	struct FContainerIterator
 	{

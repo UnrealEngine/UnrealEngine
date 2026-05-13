@@ -163,7 +163,7 @@ void ACompositingElement::PostEditChangeChainProperty(struct FPropertyChangedCha
 
 				if (!bWasNestedContainerChanged)
 				{
-					const int32 ArrayIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyName.ToString());
+					const int32 ArrayIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyChangedChainEvent.PropertyChain.GetActiveNode()->GetValue());
 					if (bEditedInputsArray && Inputs.IsValidIndex(ArrayIndex))
 					{
 						if (PropertyChangedChainEvent.ChangeType == EPropertyChangeType::ArrayAdd)

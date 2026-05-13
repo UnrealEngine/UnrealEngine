@@ -48,8 +48,8 @@ namespace InstancedStaticMeshTests
 			GET_MEMBER_NAME_CHECKED(UInstancedStaticMeshComponent, PerInstanceSMData));
 		check(PerInstanceSMDataProp);
 
-		TMap<FString, int32> ArrayIndices;
-		ArrayIndices.Add(PerInstanceSMDataProp->GetFName().ToString(), IndexToRemove);
+		TMap<FPropertyChangeEventContainerKey, int32> ArrayIndices;
+		ArrayIndices.Add(PerInstanceSMDataProp, IndexToRemove);
 
 		FPropertyChangedEvent ChangeEvent(PerInstanceSMDataProp, EPropertyChangeType::ArrayRemove);
 		ChangeEvent.ObjectIteratorIndex = 0;

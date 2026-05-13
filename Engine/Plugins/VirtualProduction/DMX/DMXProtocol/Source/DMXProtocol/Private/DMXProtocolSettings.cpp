@@ -219,7 +219,7 @@ void UDMXProtocolSettings::PostEditChangeChainProperty(FPropertyChangedChainEven
 		// When duplicating configs, the guid will be duplicated, so we have to create unique ones instead
 		if (PropertyChangedChainEvent.ChangeType == EPropertyChangeType::Duplicate)
 		{
-			int32 ChangedIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyName.ToString());
+			int32 ChangedIndex = PropertyChangedChainEvent.GetArrayIndex(PropertyChangedChainEvent.Property);
 			if (ensureAlways(ChangedIndex != INDEX_NONE))
 			{
 				if (PropertyName == GET_MEMBER_NAME_CHECKED(UDMXProtocolSettings, InputPortConfigs))

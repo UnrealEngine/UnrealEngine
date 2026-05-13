@@ -525,13 +525,17 @@ namespace DataflowMembersWidget::Private
 {
 	FName ExtractVariableNameFromPropertyChangeEvent(const FPropertyChangedEvent& InPropertyChangedEvent)
 	{
-		// check if the property changed is deep inside a stackl of property ( like a member of an eleent of an array )
-		TMap<FString, int32> PropertyNameStack; // ordered from deeper to 
+		// check if the property changed is deep inside a stack of properties (like a member of an element of an array)
+
+		// NOTE: 	this code was refactored to use FPropertyChangeEventContainerKey instead of the prior FString keys. I kept the behavior the same but it looks like there's
+		// 		underlying bugs here like the assumption that all properties will be in GetArrayIndicesPerObject rather than just the containers or that the TMap will be ordered deterministically.
+		// 		to simplify the refactor however and avoid making assumptions about the code, I've left the logic untouched.
+		TMap<FPropertyChangeEventContainerKey, int32> PropertyNameStack;
 		InPropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
 
 		if (PropertyNameStack.Num() > 0)
 		{
-			TArray<FString> PropertyNames;
+			TArray<FPropertyChangeEventContainerKey> PropertyNames;
 			PropertyNameStack.GetKeys(PropertyNames);
 			// the 3 last ones should always be VariableOverrides / Variables / Value: 
 			//   - VariableOverrides because that's the name of the FDataflowInstance member
@@ -539,14 +543,14 @@ namespace DataflowMembersWidget::Private
 			//	 - Value becasue this is the container of properties in FInstancedPropertyBag
 			const bool bIsValid =
 				(PropertyNames.Num() > 4) &&
-				(PropertyNames[PropertyNames.Num() - 1] == FDataflowInstance::GetVariableOverridesPropertyName()) &&
-				(PropertyNames[PropertyNames.Num() - 2] == FDataflowVariableOverrides::GetVariablePropertyName()) &&
-				(PropertyNames[PropertyNames.Num() - 3] == "Value") // no programmaic access to the name 
+				(PropertyNames[PropertyNames.Num() - 1].GetContainerName() == FDataflowInstance::GetVariableOverridesPropertyName().ToString()) &&
+				(PropertyNames[PropertyNames.Num() - 2].GetContainerName() == FDataflowVariableOverrides::GetVariablePropertyName().ToString()) &&
+				(PropertyNames[PropertyNames.Num() - 3].GetContainerName() == TEXT("Value")) // no programmatic access to the name
 				;
 			if (bIsValid)
 			{
 				// variable name should be here :)
-				return FName(PropertyNames[PropertyNames.Num() - 4]);
+				return FName(PropertyNames[PropertyNames.Num() - 4].GetContainerName());
 			}
 		}
 
@@ -572,9 +576,6 @@ void SDataflowMembersWidget::OverridesDetailsViewFinishedChangingProperties(cons
 		if (IDataflowInstanceInterface* InstanceInterface = GetDataflowInstanceInterface())
 		{
 			const FDataflowInstance& DataflowInstance = InstanceInterface->GetDataflowInstance();
-
-			TMap<FString, int32> PropertyNameStack; // ordered from deeper to 
-			InPropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
 
 			const FName VariableName = DataflowMembersWidget::Private::ExtractVariableNameFromPropertyChangeEvent(InPropertyChangedEvent);
 			InvalidateVariableNode(*DataflowAsset, VariableName);

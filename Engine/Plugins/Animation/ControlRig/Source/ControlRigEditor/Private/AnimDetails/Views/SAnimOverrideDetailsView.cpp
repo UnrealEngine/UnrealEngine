@@ -175,18 +175,21 @@ namespace UE::ControlRigEditor
 		}
 		FString PropertyPathString = Property->GetName();
 		
-		TMap<FString, int32> PropertyNameStack;
+		TMap<FPropertyChangeEventContainerKey, int32> PropertyNameStack;
 		PropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
 		if (PropertyNameStack.Num() > 0)
 		{
 			TArray<FString> PropertyNames;
-			PropertyNameStack.GetKeys(PropertyNames);
-			for(int32 Index = 0; Index < PropertyNames.Num(); Index++)
+			for (const TPair<FPropertyChangeEventContainerKey, int32>& Entry : PropertyNameStack)
 			{
-				const int32 ArrayIndex = PropertyNameStack.FindChecked(PropertyNames[Index]);
-				if(ArrayIndex != INDEX_NONE)
+				const FString ContainerName = FString(Entry.Key.GetContainerName());
+				if (Entry.Value != INDEX_NONE)
 				{
-					PropertyNames[Index] = FString::Printf(TEXT("%s[%d]"), *PropertyNames[Index], ArrayIndex);
+					PropertyNames.Add(FString::Printf(TEXT("%s[%d]"), *ContainerName, Entry.Value));
+				}
+				else
+				{
+					PropertyNames.Add(ContainerName);
 				}
 			}
 			Algo::Reverse(PropertyNames);

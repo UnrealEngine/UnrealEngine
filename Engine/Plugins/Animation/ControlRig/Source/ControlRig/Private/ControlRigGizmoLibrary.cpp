@@ -59,7 +59,7 @@ void UControlRigShapeLibrary::PostEditChangeChainProperty(struct FPropertyChange
 				return;
 			}
 
-			int32 ShapeIndexEdited = PropertyChangedEvent.GetArrayIndex(TEXT("Shapes"));
+			int32 ShapeIndexEdited = PropertyChangedEvent.GetArrayIndex(MemberProperty);
 			if (Shapes.IsValidIndex(ShapeIndexEdited))
 			{
 				TArray<FName> Names;

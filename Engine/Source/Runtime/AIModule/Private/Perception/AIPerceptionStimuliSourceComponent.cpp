@@ -170,7 +170,7 @@ void UAIPerceptionStimuliSourceComponent::PostEditChangeProperty(FPropertyChange
 		{
 			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)
 			{
-				const int32 ChangeAtIndex = PropertyChangedEvent.GetArrayIndex(NAME_RegisterAsSourceForSenses.ToString());
+				const int32 ChangeAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 				if (ensure(ChangeAtIndex != INDEX_NONE))
 				{
 					// clear duplicate

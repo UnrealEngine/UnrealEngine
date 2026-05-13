@@ -456,8 +456,8 @@ void FCompositeActorPickerListRef::NotifyPostEditChangeList(EPropertyChangeType:
 		
 		// TODO: Full implementation would require an FPropertyChangedChainEvent
 
-		TMap<FString, int32> ArrayIndexPerObject;
-		ArrayIndexPerObject.Add(ActorListPropertyName.ToString(), LastModifiedIndex);
+		TMap<FPropertyChangeEventContainerKey, int32> ArrayIndexPerObject;
+		ArrayIndexPerObject.Add(ActorListProperty, LastModifiedIndex);
 		ChangedEvent.ObjectIteratorIndex = 0;
 		ChangedEvent.SetArrayIndexPerObject(MakeArrayView(&ArrayIndexPerObject, 1));
 

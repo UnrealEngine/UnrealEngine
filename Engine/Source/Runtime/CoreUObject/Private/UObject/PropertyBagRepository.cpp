@@ -380,7 +380,7 @@ public:
 			else if (FArrayProperty* ResolvedArrayProperty = ResolvedField.Get<FArrayProperty>())
 			{
 				FArrayProperty* SourceArrayProperty = SourceField.Get<FArrayProperty>();
-				int32 ArrayIndex = SourceEvent.GetArrayIndex(SourceArrayProperty->GetName());
+				int32 ArrayIndex = SourceEvent.GetArrayIndex(SourceArrayProperty);
 				if (ArrayIndex == INDEX_NONE)
 				{
 					checkf(SourceChainNode->GetNextNode() == nullptr, TEXT("Expected this to be the last property because there's no index"));
@@ -404,7 +404,7 @@ public:
 							ResolvedMemoryPtr = nullptr;
 						}
 	                }
-	                ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedArrayProperty->GetName(), ArrayIndex);
+	                ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedArrayProperty, ArrayIndex);
 	                SourceMemoryPtr = SourceMemoryPtr ? SourceArrayHelper.GetRawPtr(ArrayIndex) : nullptr;
 	                ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedArrayHelper.GetRawPtr(ArrayIndex) : nullptr;
 	                SourceField = SourceArrayProperty->Inner;
@@ -414,7 +414,7 @@ public:
 			else if (FSetProperty* ResolvedSetProperty = ResolvedField.Get<FSetProperty>())
 			{
 				FSetProperty* SourceSetProperty = SourceField.Get<FSetProperty>();
-                int32 SetIndex = SourceEvent.GetArrayIndex(SourceSetProperty->GetName());
+                int32 SetIndex = SourceEvent.GetArrayIndex(SourceSetProperty);
                 if (SetIndex == INDEX_NONE)
                 {
                 	checkf(SourceChainNode->GetNextNode() == nullptr, TEXT("Expected this to be the last property because there's no index"));
@@ -439,7 +439,7 @@ public:
 							ResolvedMemoryPtr = nullptr;
 						}
                 	}
-                    ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedSetProperty->GetName(), SetIndex);
+                    ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedSetProperty, SetIndex);
                 	SourceMemoryPtr = SourceMemoryPtr ? SourceSetHelper.GetElementPtr(SetIndex) : nullptr;
                 	ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedSetHelper.GetElementPtr(SetIndex) : nullptr;
                 	SourceField = SourceSetProperty->ElementProp;
@@ -449,7 +449,7 @@ public:
 			else if (FMapProperty* ResolvedMapProperty = ResolvedField.Get<FMapProperty>())
 			{
 				FMapProperty* SourceMapProperty = SourceField.Get<FMapProperty>();
-				int32 MapIndex = SourceEvent.GetArrayIndex(SourceMapProperty->GetName());
+				int32 MapIndex = SourceEvent.GetArrayIndex(SourceMapProperty);
 				if (MapIndex == INDEX_NONE)
 				{
 					checkf(SourceChainNode->GetNextNode() == nullptr, TEXT("Expected this to be the last property because there's no index"));
@@ -474,7 +474,7 @@ public:
 							ResolvedMemoryPtr = nullptr;
 						}
 					}
-	                ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedMapProperty->GetName(), MapIndex);
+	                ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedMapProperty, MapIndex);
 					SourceMemoryPtr = SourceMemoryPtr ? SourceMapHelper.GetValuePtr(MapIndex) : nullptr;
 					ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedMapHelper.GetValuePtr(MapIndex) : nullptr;
 					SourceField = SourceMapProperty->ValueProp;
@@ -553,9 +553,9 @@ public:
 		}
 
 		// For add changes, SourceField probably has one more array index that needs to be added. Add that here
-		if (int32 AddChangeIndex = SourceEvent.GetArrayIndex(SourceField.GetName()); AddChangeIndex != INDEX_NONE)
+		if (int32 AddChangeIndex = SourceEvent.GetArrayIndex(SourceField.Get<FProperty>()); AddChangeIndex != INDEX_NONE)
 		{
-			ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedField.GetName(), AddChangeIndex);
+			ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedField.Get<FProperty>(), AddChangeIndex);
 		}
 	}
 
@@ -568,7 +568,7 @@ public:
 		}
 		if (FProperty* SourceProperty = SourceField.Get<FProperty>())
 		{
-			if (SourceEvent.GetArrayIndex(SourceProperty->GetName()) != INDEX_NONE && SourceProperty->Owner.Get<FProperty>() == SourceEvent.Property)
+			if (SourceEvent.GetArrayIndex(SourceProperty) != INDEX_NONE && SourceProperty->Owner.Get<FProperty>() == SourceEvent.Property)
 			{
 				return false;
 			}
@@ -610,7 +610,7 @@ public:
 	FEditPropertyChain::TDoubleLinkedListNode* SourceChainNode;
 	
 	FEditPropertyChain::TDoubleLinkedListNode* ResolvedChainNode;
-	TArray<TMap<FString, int32>> ResolvedArrayIndices;
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> ResolvedArrayIndices;
 	
 	FFieldVariant SourceField;
 	FFieldVariant ResolvedField;

@@ -50,7 +50,7 @@ void UCryptoKeysSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 	{
 		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 		{
-			int32 Index = PropertyChangedEvent.GetArrayIndex(TEXT("SecondaryEncryptionKeys"));
+			int32 Index = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 			CryptoKeysHelpers::GenerateEncryptionKey(SecondaryEncryptionKeys[Index].Key);
 
 			int32 Number = 1;

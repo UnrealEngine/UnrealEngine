@@ -589,7 +589,8 @@ void UDialogueWave::PostEditChangeChainProperty(FPropertyChangedChainEvent& Prop
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
-	int32 NewArrayIndex = PropertyChangedEvent.GetArrayIndex(TEXT("ContextMappings"));
+	static const FProperty* ContextMappingsProperty = UDialogueWave::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UDialogueWave, ContextMappings));
+	int32 NewArrayIndex = PropertyChangedEvent.GetArrayIndex(ContextMappingsProperty);
 
 	if (ContextMappings.IsValidIndex(NewArrayIndex))
 	{

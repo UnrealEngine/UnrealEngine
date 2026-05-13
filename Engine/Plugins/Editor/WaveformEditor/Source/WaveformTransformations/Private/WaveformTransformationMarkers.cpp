@@ -886,7 +886,7 @@ void UWaveCueArray::PostEditChangeChainProperty(struct FPropertyChangedChainEven
 	{
 		if (CuesAndLoops.Num() > 0 && PropertyChangedEvent.PropertyChain.GetActiveMemberNode() != nullptr)
 		{
-			int32 MemberNodeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetName());
+			int32 MemberNodeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue());
 			if (MemberNodeIndex >= 0 && MemberNodeIndex < CuesAndLoops.Num())
 			{
 				SelectedCue = CuesAndLoops[MemberNodeIndex].CuePointID;

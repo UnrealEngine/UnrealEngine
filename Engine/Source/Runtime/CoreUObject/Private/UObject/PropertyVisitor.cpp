@@ -35,7 +35,7 @@ FPropertyVisitorPath::FPropertyVisitorPath(const FPropertyChangedEvent& Property
 	while(PropertyIterator)
 	{
 		const FProperty* CurrentProperty = PropertyIterator->GetValue();
-		int32 ArrayIndex = PropertyEvent.GetArrayIndex(CurrentProperty->GetName());
+		int32 ArrayIndex = PropertyEvent.GetArrayIndex(CurrentProperty);
 		if (ArrayIndex == INDEX_NONE)
 		{
 			Push(FPropertyVisitorInfo{CurrentProperty});

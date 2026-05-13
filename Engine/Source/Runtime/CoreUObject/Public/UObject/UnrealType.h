@@ -7039,6 +7039,7 @@ struct FPropertyChangedEvent
 	 * @deprecated Use the TMap<FPropertyChangeEventContainerKey, int32> overload instead.
 	 */
 	template<typename = void> // template so the non-depricated method takes precidence when resolving ambiguity
+	UE_DEPRECATED(5.8, "Use the TMap<FPropertyChangeEventContainerKey, int32> overload instead.")
 	void SetArrayIndexPerObject(TArrayView<const TMap<FString, int32>> InArrayIndices)
 	{
 		LegacyStringArrayIndices = InArrayIndices;
@@ -7060,6 +7061,7 @@ struct FPropertyChangedEvent
 		InstancesChanged = Forward<T>(InInstancesChanged);
 	}
 
+	UE_DEPRECATED(5.8, "Use the TMap<FPropertyChangeEventContainerKey, int32> overload instead.")
 	COREUOBJECT_API bool GetArrayIndicesPerObject(int32 InObjectIteratorIndex, TMap<FString, int32>& OutArrayIndicesPerObject) const;
 
 	COREUOBJECT_API bool GetArrayIndicesPerObject(int32 InObjectIteratorIndex, TMap<FPropertyChangeEventContainerKey, int32>& OutArrayIndicesPerObject) const;

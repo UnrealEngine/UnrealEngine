@@ -612,16 +612,15 @@ void UObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyCh
 	FPropertyChangedEvent PropertyEvent(PropertyBeingEdited, PropertyChangedEvent.ChangeType);
 
 	// Set up array index per object map so that GetArrayIndex returns a valid result
-	TArray<TMap<FString, int32>> ArrayIndexForProperty;
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndexForProperty;
 	if (PropertyChangedEvent.Property)
 	{
-		const FString PropertyName = PropertyChangedEvent.Property->GetName();
-		const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyName);
+		const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 		if (ArrayIndex != INDEX_NONE)
 		{
 			PropertyEvent.ObjectIteratorIndex = 0;
 			ArrayIndexForProperty.AddDefaulted();
-			ArrayIndexForProperty.Last().Add(PropertyName, ArrayIndex);
+			ArrayIndexForProperty.Last().Add(PropertyChangedEvent.Property, ArrayIndex);
 			PropertyEvent.SetArrayIndexPerObject(ArrayIndexForProperty);
 		}
 	}

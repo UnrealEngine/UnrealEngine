@@ -1077,7 +1077,7 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd
 				|| PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)
 			{
-				int32 AddedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+				int32 AddedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 				check(AddedAtIndex != INDEX_NONE);
 
 				AddInstanceInternal(
@@ -1089,7 +1089,7 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 			}
 			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 			{
-				int32 RemovedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+				int32 RemovedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 				check(RemovedAtIndex != INDEX_NONE);
 
 				RemoveInstanceInternal(RemovedAtIndex, true);
@@ -1114,7 +1114,7 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 		}
 		else if (PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName() == "InstanceCustomData")
 		{
-			int32 ChangedCustomValueIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+			int32 ChangedCustomValueIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 			if (ensure(NumCustomDataFloats > 0))
 			{
 				int32 InstanceIndex = ChangedCustomValueIndex / NumCustomDataFloats;

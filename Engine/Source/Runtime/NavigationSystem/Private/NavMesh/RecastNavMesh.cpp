@@ -4188,6 +4188,7 @@ void ARecastNavMesh::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 {
 	static const FName NAME_Generation = FName("Generation");
 	static const FName NAME_NavMeshResolutionParams = FName("NavMeshResolutionParams");
+	static const FProperty* NavMeshResolutionParamsProperty = ARecastNavMesh::StaticClass()->FindPropertyByName(NAME_NavMeshResolutionParams);
 
 	Super::PostEditChangeChainProperty(PropertyChangedChainEvent);
 	
@@ -4217,7 +4218,7 @@ void ARecastNavMesh::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 			
 			if (PropName == GET_MEMBER_NAME_CHECKED(FNavMeshResolutionParam, CellSize))
 			{
-				const int32 ChangedIndex = PropertyChangedChainEvent.GetArrayIndex(NAME_NavMeshResolutionParams.ToString());
+				const int32 ChangedIndex = PropertyChangedChainEvent.GetArrayIndex(NavMeshResolutionParamsProperty);
 				if (ChangedIndex != INDEX_NONE)
 				{
 					float& RefCellSize = NavMeshResolutionParams[ChangedIndex].CellSize;

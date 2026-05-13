@@ -136,7 +136,7 @@ void UZoneGraphSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent&
 	{
 		if (MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UZoneGraphSettings, LaneProfiles))
 		{
-			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty->GetFName().ToString());
+			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty);
 
 			// Ensure unique ID on duplicated items.
 			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)

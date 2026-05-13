@@ -282,7 +282,7 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 		{
 			if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Evaluators))
 			{
-				const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty->GetFName().ToString());
+				const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty);
 				if (Evaluators.IsValidIndex(ArrayIndex))
 				{
 					const FGuid OldStructID = Evaluators[ArrayIndex].ID;
@@ -292,7 +292,7 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 			}
 			else if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, GlobalTasks))
 			{
-				const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty->GetFName().ToString());
+				const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(MemberProperty);
 				if (GlobalTasks.IsValidIndex(ArrayIndex))
 				{
 					const FGuid OldStructID = GlobalTasks[ArrayIndex].ID;

@@ -475,7 +475,7 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 				PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet ||
 				PropertyChangedEvent.ChangeType == EPropertyChangeType::ResetToDefault)
 			{
-				const int32 AlteredIndex = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
+				const int32 AlteredIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
 				if (CompositeMeshes.IsValidIndex(AlteredIndex))
 				{
 					TSoftObjectPtr<AActor>& NewCompositeMesh = CompositeMeshes[AlteredIndex];

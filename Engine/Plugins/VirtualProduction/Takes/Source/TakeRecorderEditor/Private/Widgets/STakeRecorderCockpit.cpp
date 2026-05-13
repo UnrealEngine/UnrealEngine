@@ -761,7 +761,7 @@ void STakeRecorderCockpit::NotifyPropertyUpdated(const FPropertyChangedEvent& In
 			{
 				bool bForce = false;
 				const void* Container = Object;
-				TMap<FString, int32> ArrayIndicesPerObject;
+				TMap<FPropertyChangeEventContainerKey, int32> ArrayIndicesPerObject;
 				if (InPropertyChangedEvent.MemberProperty && InPropertyChangedEvent.MemberProperty != InPropertyChangedEvent.Property)
 				{
 					// This could be a member of a struct, which has its own metadata and container.
@@ -774,7 +774,7 @@ void STakeRecorderCockpit::NotifyPropertyUpdated(const FPropertyChangedEvent& In
 						// @todo NamingTokens - If we move to a more global system, we need a more robust way of checking for meta specifiers on FDirectoryPaths.
 						// @note: The PresetSaveLocation we use doesn't have this issue and the MemberProperty is correct.
 						(InPropertyChangedEvent.GetArrayIndicesPerObject(0, ArrayIndicesPerObject)
-							&& ArrayIndicesPerObject.Contains(UE::TakeRecorder::Private::RootTakeSaveDirPropertyName.ToString())))
+							&& ArrayIndicesPerObject.Contains(FTakeRecorderProjectParameters::StaticStruct()->FindPropertyByName(UE::TakeRecorder::Private::RootTakeSaveDirPropertyName))))
 					{
 						bForce = true;
 					}

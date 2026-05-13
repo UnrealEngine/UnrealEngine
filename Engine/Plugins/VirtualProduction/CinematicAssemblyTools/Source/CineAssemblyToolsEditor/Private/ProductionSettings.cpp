@@ -447,7 +447,7 @@ void UProductionSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 		{
 			// Make sure the production name is unique
-			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty->GetFName().ToString());
+			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
 			Productions[ArrayIndex].ProductionName = GetUniqueProductionName();
 			OnProductionCreatedDynamic.Broadcast(Productions[ArrayIndex]);
 		}
@@ -643,7 +643,7 @@ void UProductionSettings::HandleProductionsChangeChainProperty(const TDoubleLink
 {
 	check(ProductionsChainNode.GetValue() != nullptr);
 
-	const int32 ProductionIndex = WithinPropertyChangedEvent.GetArrayIndex(ProductionsChainNode.GetValue()->GetName());
+	const int32 ProductionIndex = WithinPropertyChangedEvent.GetArrayIndex(ProductionsChainNode.GetValue());
 
 	// If the index of the modified Production is not valid, return now as we can't handle anything
 	if (!Productions.IsValidIndex(ProductionIndex))

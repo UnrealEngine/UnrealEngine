@@ -1286,17 +1286,16 @@ void FWidgetBlueprintEditor::MigrateFromChain(const FPropertyChangedEvent* Prope
 						FPropertyChangedEvent ChangeEvent(PropertyChangedEvent->Property, PropertyChangedEvent->ChangeType, CDOArray);
 						ChangeEvent.SetActiveMemberProperty(PropertyChangedEvent->MemberProperty);
 
-						TArray<TMap<FString, int32>> ArrayIndexForProperty;
+						TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndexForProperty;
 						for (TDoubleLinkedList<FProperty*>::TIterator It(PropertyThatChanged->GetHead()); It; ++It)
 						{
 							FProperty* Property = *It;
 
-							const FString PropertyName = Property->GetName();
-							const int32 ArrayIndex = PropertyChangedEvent->GetArrayIndex(PropertyName);
+							const int32 ArrayIndex = PropertyChangedEvent->GetArrayIndex(Property);
 							if (ArrayIndex != INDEX_NONE)
 							{
 								ArrayIndexForProperty.AddDefaulted();
-								ArrayIndexForProperty.Last().Add(PropertyName, ArrayIndex);
+								ArrayIndexForProperty.Last().Add(Property, ArrayIndex);
 							}
 						}
 						ChangeEvent.ObjectIteratorIndex = 0;
