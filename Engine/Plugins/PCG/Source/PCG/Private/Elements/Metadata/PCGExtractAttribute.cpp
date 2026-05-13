@@ -32,7 +32,9 @@ void PCGExtractAttribute::ExtractAttribute(const PCGExtractAttribute::FExtractAt
 		TArray<FPCGTaggedData>& Outputs = Params.Context->OutputData.TaggedData;
 
 		const FPCGAttributePropertyInputSelector InputSource = Params.InputSource->CopyAndFixLast(Input.Data);
-		const FPCGAttributePropertyOutputSelector OutputTarget = Params.OutputAttributeName->CopyAndFixSource(&InputSource);
+		FPCGAttributePropertyOutputSelector OutputTarget = Params.OutputAttributeName->CopyAndFixSource(&InputSource);
+		// Make sure the OutputTarget is an attribute, and also discard the extra names as this is a new attribute
+		OutputTarget.SetAttributeName(OutputTarget.GetName(), /*bResetExtraNames=*/true);
 
 		TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Input.Data, InputSource);
 		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Input.Data, InputSource);
