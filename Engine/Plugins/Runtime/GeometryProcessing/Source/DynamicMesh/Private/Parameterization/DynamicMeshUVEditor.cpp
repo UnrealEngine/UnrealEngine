@@ -575,7 +575,29 @@ bool FDynamicMeshUVEditor::SetTriangleUVsFromExpMap(const TArray<int32>& Triangl
 	{
 		if (Param.HasUV(vid))
 		{
-			VtxElementIDs[vid] = UVOverlay->AppendElement( (FVector2f)Param.GetUV(vid) );
+			// This is super suspicious. GetUV returns TNumericLimits<double> as an invalid UV, which then gets
+			// cast down here as a float, losing invalids entirely. Under precise float math this causes a compilation
+			// error, which goes away if you add an intermediary because it no longer gets fully inlined causing the double to get
+			// placed into the float.
+			// .. separately, not sure about this in the vector header where it just willy nilly casts around. Should probably have this
+			// do a saturation on the input ?
+			/*
+				// Conversion from other type.
+				template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
+				explicit TVector2(const TVector2<FArg>& From)
+				: TVector2<T>((T)From.X, (T)From.Y)
+				{
+				}
+			*/
+			FVector2d UVd = Param.GetUV(vid);
+			FVector2f UV;
+
+			// Stil doesn't handle when we're at _min_, but at least this doesn't cause a compilation error.
+			float MaxFloat = TNumericLimits<float>::Max();
+			UV.X = UVd.X > MaxFloat ? MaxFloat : static_cast<float>(UVd.X);
+			UV.Y = UVd.Y > MaxFloat ? MaxFloat : static_cast<float>(UVd.Y);
+
+			VtxElementIDs[vid] = UVOverlay->AppendElement(UV);
 			NewElementIDs.Add(VtxElementIDs[vid]);
 		}
 	}
