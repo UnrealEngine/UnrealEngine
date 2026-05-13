@@ -274,6 +274,8 @@ public:
 	virtual void AddMetaHumanCharacterPreset(class UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex) override;
 	virtual void RemoveMetaHumanCharacterPreset(int32 InItemIndex) override;
 	virtual void BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) override;
+	virtual void BlendToMetaHumanCharacterPresetHeadOnly(UMetaHumanCharacter* InCharacterPreset) override;
+	virtual void BlendToMetaHumanCharacterPresetBodyOnly(UMetaHumanCharacter* InCharacterPreset) override;
 	//~End UMetaHumanCharacterEditorMeshBlendTool interface
 
 protected:

@@ -283,6 +283,8 @@ public:
 	virtual void AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::AddMetaHumanCharacterPreset,);
 	virtual void RemoveMetaHumanCharacterPreset(int32 InItemIndex) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::RemoveMetaHumanCharacterPreset, );
 	virtual void BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::BlendToMetaHumanCharacterPreset);
+	virtual void BlendToMetaHumanCharacterPresetHeadOnly(UMetaHumanCharacter* InCharacterPreset) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::BlendToMetaHumanCharacterPresetHeadOnly);
+	virtual void BlendToMetaHumanCharacterPresetBodyOnly(UMetaHumanCharacter* InCharacterPreset) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::BlendToMetaHumanCharacterPresetBodyOnly);
 
 	//~Begin UMeshSurfacePointTool interface
 	virtual void Setup() override;

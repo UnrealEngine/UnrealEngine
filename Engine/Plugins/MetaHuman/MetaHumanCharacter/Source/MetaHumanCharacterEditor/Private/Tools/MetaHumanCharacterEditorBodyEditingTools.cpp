@@ -1072,4 +1072,67 @@ void UMetaHumanCharacterEditorHeadAndBodyBlendTool::BlendToMetaHumanCharacterPre
 	MeshStateChangeTransactor->CommitEndDragState(GetToolManager(), MetaHumanCharacter, GetCommandChangeIntermediateDescription());
 }
 
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::BlendToMetaHumanCharacterPresetHeadOnly(UMetaHumanCharacter* InCharacterPreset)
+{
+	if (UDualStateChangeTransactor* DualTransactor = Cast<UDualStateChangeTransactor>(MeshStateChangeTransactor.GetObject()))
+	{
+		DualTransactor->SetActiveManipulatorIndex(INDEX_NONE);
+		DualTransactor->SetNumBodyManipulators(NumBodyManipulators);
+	}
+	MeshStateChangeTransactor->StoreBeginDragState(MetaHumanCharacter);
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendProperties);
+	TArray<float> Weights = { 1.0f };
+
+	// Body stays unchanged: just get gizmos
+	TArray<FVector3f> BodyPositions = Subsystem->GetBodyGizmos(MetaHumanCharacter);
+
+	// Blend face from preset
+	TSharedPtr<const FMetaHumanCharacterIdentity::FState> FaceInitState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	FaceState->Deserialize(InCharacterPreset->GetFaceStateData());
+	TArray<TSharedPtr<const FMetaHumanCharacterIdentity::FState>> FaceStates = { FaceState };
+	TArray<FVector3f> FacePositions = Subsystem->BlendFaceRegion(MetaHumanCharacter, INDEX_NONE, FaceInitState, FaceStates, Weights, BlendToolProperties->FaceBlendOptions, /*bInBlendSymmetrically*/ true);
+
+	TArray<FVector3f> Combined;
+	Combined.Append(BodyPositions);
+	Combined.Append(FacePositions);
+	UpdateManipulatorPositions(Combined);
+
+	MeshStateChangeTransactor->CommitEndDragState(GetToolManager(), MetaHumanCharacter, GetCommandChangeIntermediateDescription());
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::BlendToMetaHumanCharacterPresetBodyOnly(UMetaHumanCharacter* InCharacterPreset)
+{
+	// Body-only: use a valid body manipulator index so only body changes are recorded
+	if (UDualStateChangeTransactor* DualTransactor = Cast<UDualStateChangeTransactor>(MeshStateChangeTransactor.GetObject()))
+	{
+		DualTransactor->SetActiveManipulatorIndex(0);
+		DualTransactor->SetNumBodyManipulators(NumBodyManipulators);
+	}
+	MeshStateChangeTransactor->StoreBeginDragState(MetaHumanCharacter);
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendProperties);
+	TArray<float> Weights = { 1.0f };
+
+	// Blend body from preset
+	TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState> BodyInitState = Subsystem->GetBodyState(MetaHumanCharacter);
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
+	BodyState->Deserialize(InCharacterPreset->GetBodyStateData());
+	TArray<TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>> BodyStates = { BodyState };
+	TArray<FVector3f> BodyPositions = Subsystem->BlendBodyRegion(MetaHumanCharacter, INDEX_NONE, BlendToolProperties->BodyBlendOptions, BodyInitState, BodyStates, Weights);
+
+	// Face stays unchanged: just get face gizmos
+	TArray<FVector3f> FacePositions = Subsystem->GetFaceGizmos(MetaHumanCharacter);
+
+	TArray<FVector3f> Combined;
+	Combined.Append(BodyPositions);
+	Combined.Append(FacePositions);
+	UpdateManipulatorPositions(Combined);
+
+	MeshStateChangeTransactor->CommitEndDragState(GetToolManager(), MetaHumanCharacter, GetCommandChangeIntermediateDescription());
+}
+
 #undef LOCTEXT_NAMESPACE
