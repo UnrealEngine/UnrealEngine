@@ -227,9 +227,17 @@ struct FRigUnit_StepPhysicsSolver1 : public FRigUnit_PhysicsBaseMutable
 	float SimulationSpaceDeltaTimeOverride = 0.0f;
 
 	// How much of the simulation is combined with the input bone. This currently happens in
-	// component space. Note that the simulation will continue to run, even if alpha = 0
+	// component space. When Alpha is zero the simulation is bypassed entirely (pass-through) -
+	// see bTrackVelocitiesDuringPassThrough for the resume behaviour.
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	float Alpha = 1.0f;
+
+	// When true and Alpha is zero, the solver still tracks source bone transforms each frame so
+	// that velocities are valid when Alpha increases (smooth resume), at a small per-body cost.
+	// When false and Alpha is zero, the pass-through is near-zero cost but the simulation does a
+	// brief warm-up reset (forcing kinematic tracking for a few frames) when Alpha increases.
+	UPROPERTY(meta = (Input))
+	bool bTrackVelocitiesDuringPassThrough = true;
 
 	// Settings that specify how the solver state should be visualized during/after the step
 	UPROPERTY(meta = (Input))
@@ -441,8 +449,13 @@ struct FRigUnit_SetPhysicsSolverExternalVelocity : public FRigUnit_PhysicsBaseMu
 	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
 };
 
-// Forces tracking of the input animation (on all physics bodies) for the next N frames
-USTRUCT(meta = (DisplayName = "Set Solver Track Input Pose", Keywords = "Reset,Simulate"))
+// Forces tracking of the input animation (on all physics bodies) for the next N frames.
+//
+// Deprecated in favour of Step Physics Solver with Alpha = 0. Setting Alpha to 0 produces a
+// cheaper pass-through and (when bTrackVelocitiesDuringPassThrough is false) automatically
+// schedules the same warm-up tracking on resume that this node sets manually. Existing graphs
+// continue to work - the Execute body still bumps TrackInputCounter as before.
+USTRUCT(meta = (DisplayName = "Set Solver Track Input Pose", Keywords = "Reset,Simulate", Deprecated="5.8"))
 struct FRigUnit_TrackInputPose : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -468,6 +481,11 @@ struct FRigUnit_TrackInputPose : public FRigUnit_PhysicsBaseMutable
 	// NumberOfFrames will only be used to increase the number of frames remaining.
 	UPROPERTY(meta = (Input))
 	bool bForceNumberOfFrames = false;
+
+	// Returns an invalid upgrade info so existing graphs keep this node in place rather than
+	// auto-swapping it. The Execute body remains functional.
+	RIGVM_METHOD()
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 // Retrieves the simulation space data that were generated during the simulation step, so the values

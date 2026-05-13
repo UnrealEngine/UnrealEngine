@@ -1043,6 +1043,78 @@ void FRigPhysicsSolver::UpdateBodyRecordPrePhysics(
 }
 
 //======================================================================================================================
+void FRigPhysicsSolver::UpdateBodyRecordsPrePhysics(
+	const URigHierarchy&              Hierarchy,
+	const FRigPhysicsSolverComponent& SolverComponent,
+	const float                       DeltaTime)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateBodyRecordsPrePhysics);
+	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
+	{
+		const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
+		FRigBodyRecord& Record = BodyRecordPair.Value;
+		if (const FRigPhysicsBodyComponent* PhysicsBodyComponent = Cast<FRigPhysicsBodyComponent>(
+			Hierarchy.FindComponent(ComponentKey)))
+		{
+			UpdateBodyRecordPrePhysics(Hierarchy, SolverComponent, DeltaTime, Record, PhysicsBodyComponent);
+		}
+	}
+}
+
+//======================================================================================================================
+void FRigPhysicsSolver::ClearBodyForceAndTorques(URigHierarchy& Hierarchy)
+{
+	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
+	{
+		const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
+		if (FRigPhysicsBodyComponent* PhysicsBodyComponent = Cast<FRigPhysicsBodyComponent>(
+			Hierarchy.FindComponent(ComponentKey)))
+		{
+			PhysicsBodyComponent->ForceAndTorques.Empty();
+		}
+	}
+}
+
+//======================================================================================================================
+void FRigPhysicsSolver::ResetPoseFromAnimation(
+	const FRigPhysicsSolverComponent& SolverComponent,
+	const bool                        bUseSourceVelocity)
+{
+	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent.SolverSettings;
+
+	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
+	{
+		FRigBodyRecord& Record = BodyRecordPair.Value;
+		if (!Record.ActorHandle || Record.ActorHandle->GetIsKinematic())
+		{
+			// Kinematic bodies are driven by their kinematic targets each step; teleporting here
+			// would fight that. The simulation step handles them.
+			continue;
+		}
+
+		const FTransform SourceSimSpaceTM = ConvertComponentSpaceTransformToSimSpace(
+			SolverSettings, Record.SourceComponentSpaceTM);
+		Record.ActorHandle->SetWorldTransform(SourceSimSpaceTM);
+
+		if (bUseSourceVelocity)
+		{
+			const FVector V = ConvertComponentSpaceVectorToSimSpace(
+				SolverSettings, Record.SourceComponentSpaceVelocity);
+			const FVector W = ConvertComponentSpaceVectorToSimSpace(
+				SolverSettings, Record.SourceComponentSpaceAngularVelocity);
+			Record.ActorHandle->SetLinearVelocity(V);
+			Record.ActorHandle->SetAngularVelocity(W);
+		}
+		else
+		{
+			Record.ActorHandle->SetLinearVelocity(FVector::ZeroVector);
+			Record.ActorHandle->SetAngularVelocity(FVector::ZeroVector);
+		}
+	}
+}
+
+//======================================================================================================================
 void FRigPhysicsSolver::UpdateBodyPrePhysics(
 	const FRigVMExecuteContext&       ExecuteContext, 
 	const FRigPhysicsSolverComponent& SolverComponent,
@@ -1479,19 +1551,18 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 		CollisionActorHandle->SetKinematicTarget(BodyRelSimSpaceTM);
 	}
 
+	UpdateBodyRecordsPrePhysics(Hierarchy, SolverComponent, DeltaTime);
+
+	if (bNeedToResetPose)
 	{
-		DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateBodyRecordsPrePhysics);
-		for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
-		{
-			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
-			FRigBodyRecord& Record = BodyRecordPair.Value;
-			if (const FRigPhysicsBodyComponent* PhysicsBodyComponent = Cast<FRigPhysicsBodyComponent>(
-				Hierarchy.FindComponent(ComponentKey)))
-			{
-				UpdateBodyRecordPrePhysics(Hierarchy, SolverComponent, DeltaTime, Record, PhysicsBodyComponent);
-			}
-		}
+		// Resuming from a non-tracking pass-through. UpdateBodyRecordsPrePhysics has just
+		// refreshed the source transforms (and zeroed velocities, since the update counter is
+		// stale from the pause), so we can teleport every dynamic actor onto the input
+		// animation pose with zero velocity. The TrackInputCounter bump then holds them
+		// kinematic for a few frames while drives warm up.
+		ResetPoseFromAnimation(SolverComponent, /*bUseSourceVelocity=*/false);
+		SolverComponent.TrackInputCounter = FMath::Max(SolverComponent.TrackInputCounter, 3);
+		bNeedToResetPose = false;
 	}
 
 	CheckForResetsPrePhysics(Hierarchy, SolverComponent, DeltaTime);
@@ -1869,7 +1940,8 @@ void FRigPhysicsSolver::StepSimulation(
 	FRigPhysicsSolverComponent&  SolverComponent,
 	const float                  DeltaTimeOverride,
 	const float                  SimulationSpaceDeltaTimeOverride,
-	const float                  Alpha)
+	const float                  Alpha,
+	const bool                   bTrackVelocitiesDuringPassThrough)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_StepSimulation);
@@ -1919,6 +1991,45 @@ void FRigPhysicsSolver::StepSimulation(
 
 	// Lock against access to the simulation, in case of access by the WorldObject task
 	UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(*SimulationMutex.Get());
+
+	// Pass-through when Alpha is zero (or negative): bypass the full simulation.
+	if (Alpha <= 0.0f)
+	{
+		if (bTrackVelocitiesDuringPassThrough && PhysicsDeltaTime > 0.0f)
+		{
+			// Tracking mode: keep source transforms / velocities / sim-space state current and
+			// snap the dynamic actor handles onto the animation pose each frame, so that on
+			// resume the simulation continues from where the input is (not where the sim was
+			// when we entered pass-through). Sim-space update must run before Instantiate so
+			// newly-created bodies land in the right place.
+			SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(
+				ExecuteContext, Hierarchy, SolverComponent,
+				PhysicsSimulationSpaceDeltaTime, ExecuteContext.GetAbsoluteTime());
+			Instantiate(ExecuteContext, Hierarchy, SolverComponent);
+			if (Simulation)
+			{
+				UpdateBodyRecordsPrePhysics(Hierarchy, SolverComponent, PhysicsDeltaTime);
+				ResetPoseFromAnimation(SolverComponent, /*bUseSourceVelocity=*/true);
+				// Mark this frame as consecutive so the velocity staleness checks in
+				// UpdateBodyRecordPrePhysics and UpdateSimulationSpaceStateAndCalculateData
+				// continue to produce valid velocities across the pass-through window.
+				PreviousUpdateCounter = UpdateCounter;
+				bNeedToResetPose = false;
+			}
+		}
+		else if (!bNeedToInstantiate)
+		{
+			// Non-tracking pass-through on an instantiated sim: schedule a reset for resume.
+			// Leaving PreviousUpdateCounter stale means the velocity staleness checks will zero
+			// velocities on the first real step.
+			bNeedToResetPose = true;
+		}
+
+		// Drop queued forces - we're not simulating this frame, so they would otherwise leak
+		// across the pause.
+		ClearBodyForceAndTorques(Hierarchy);
+		return;
+	}
 
 	// We need to know about the simulation space etc before we can instantiate anything into the right place
 	SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(
