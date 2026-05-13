@@ -277,7 +277,7 @@ bool UConfigSettingsToolset::SetSectionProperties(
 		return false;
 	}
 	TArray<FName> SetPropertyNames;
-	const bool bSetSuccess = UToolsetLibrary::SetObjectProperties(SettingsObject, PropertiesJson, SetPropertyNames);
+	const bool bSetSuccess = UToolsetLibrary::SetObjectProperties(SettingsObject, PropertiesJson, SetPropertyNames, EBypassContainerCheck::No);
 	if(SetPropertyNames.IsEmpty())
 	{
 		// Only return here if no properties were set successfully.
