@@ -18,7 +18,7 @@ class UDataflowMesh;
 * Note the mesh must have associated skeletal mesh attributes.
 * The terminal node will create an asset if it does not exist yet
 */
-USTRUCT(meta = (DataflowTerminal, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowTerminal, Icon = "Icons.SkeletalMesh", Deprecated = "5.8"))
 struct FMeshToSkeletalMeshTerminalNode : public FDataflowTerminalNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -67,7 +67,7 @@ public:
 * The mesh must carry skeletal mesh attributes (bones). The terminal node will
 * create the asset if it does not already exist.
 */
-USTRUCT(meta = (DataflowTerminal))
+USTRUCT(meta = (DataflowTerminal, Icon = "Icons.SkeletalMesh"))
 struct FMeshToSkeletalMeshTerminalNode_v2 : public FDataflowTerminalNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -110,7 +110,7 @@ public:
 * Terminal to save to skeletal mesh from a mesh
 * Note : the mesh must have associated skeletal mesh attributes and vbones must be compatible with the existing skeleton
 */
-USTRUCT(meta = (DataflowTerminal, Experimental))
+USTRUCT(meta = (DataflowTerminal, Experimental, Icon = "Icons.SkeletalMesh"))
 struct FSkeletalMeshTerminalNode : public FDataflowTerminalNode
 {
 	GENERATED_USTRUCT_BODY()
