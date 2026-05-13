@@ -11,6 +11,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Model/IDMMaterialBuildStateInterface.h"
 #include "Model/IDMMaterialBuildUtilsInterface.h"
@@ -111,6 +112,17 @@ void UDMMaterialValueColorAtlas::GenerateExpression(const TSharedRef<IDMMaterial
 
 	if (InBuildState->HasValue(this))
 	{
+		return;
+	}
+
+	// UMaterialExpressionCurveAtlasRowParameter::Compile returns early with a compile error when Atlas or Curve are null.
+	// Letting this compile error propagate through Material Designer build process causes an RHI crash at draw time,
+	// so a vector4 constant is added as a placeholder until this object has valid parameters set.
+	// See UE-365324.
+	if (!Atlas || !Curve)
+	{
+		UMaterialExpressionConstant4Vector* const VectorParameter = InBuildState->GetBuildUtils().CreateExpression<UMaterialExpressionConstant4Vector>(UE_DM_NodeComment_Default, InBuildState->GetDynamicMaterial());
+		InBuildState->AddValueExpressions(this, {VectorParameter});
 		return;
 	}
 
