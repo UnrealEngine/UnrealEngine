@@ -20,10 +20,10 @@ struct FWeightSchedule
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weights")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weights", meta = (ClampMin = "0", UIMax = "1000"))
 	float Start = 1.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weights", meta = (EditCondition = "Curve != EWeightScheduleCurve::Static"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weights", meta = (EditCondition = "Curve != EWeightScheduleCurve::Static", ClampMin = "0", UIMax = "1000"))
 	float End = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weights")
@@ -49,7 +49,7 @@ struct FBodyConformSolveSettings
 	bool bSymmetricalSolve = false;
 	
 	/* Number of fitting passes. More = finer result but slower. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve", meta = (ClampMin = "0", UIMax = "100"))
 	int Iterations = 13;
 
 	/* How strongly the surface tries to match the scan. Higher = tighter fit to scan geometry. */
@@ -89,11 +89,11 @@ struct FBodyConformSolveSettings
 	FWeightSchedule RegularizationPose = { 2.0f, 0.5f, EWeightScheduleCurve::Linear };
 
 	/* Number of points used to resample curve constraints. Higher = more accurate curve matching. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve", meta = (ClampMin = "0", UIMax = "100"))
 	int CurveResampling = 5;
 
 	/* Number of fitting passes for face solve. More = finer result but slower. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve", meta = (ClampMin = "0", UIMax = "100"))
 	int FaceIterations = 7;
 	
 	/* How strongly the face surface tries to match the scan. Higher = tighter fit to scan geometry. */
@@ -124,7 +124,7 @@ struct FBodyConformSolveSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
 	FWeightSchedule PatchSmoothness = { 1.0f, 1.0f, EWeightScheduleCurve::Static };
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve", meta = (ClampMin = "0", UIMax = "100"))
 	float LandmarkDamping = 0.01f;
 	
 	/* Apply neck seam smoothing after solve */
@@ -132,14 +132,14 @@ struct FBodyConformSolveSettings
 	bool bApplyNeckSeamSmoothing = true;
 	
 	/* Number of fitting passes for the neck seam. More = finer result but slower. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam", meta = (ClampMin = "0", UIMax = "100"))
 	int SeamIterations = 3;
 
 	/* Laplacian smoothness regularization on vertex offsets for the neck seam. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam", meta = (ClampMin = "0", UIMax = "100"))
 	float SeamLaplacian = 1.5f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam", meta = (ClampMin = "0", UIMax = "100"))
 	int SeamRings = 12;
 };
 
@@ -149,43 +149,43 @@ struct FRefinementSettings
 	GENERATED_BODY();
 	
 	/* Number of fitting passes. More = finer result but slower. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement", meta = (ClampMin = "0", UIMax = "100"))
 	int Iterations = 5;
 
 	/* Weight of the vertex position constraint relative to other constraints. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement", meta = (ClampMin = "0", UIMax = "100"))
 	float VertexWeight = 0.5f;
 
 	/* How strongly detected body keypoints (shoulders, hips, etc.) pull the rig into pose. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement", meta = (ClampMin = "0", UIMax = "100"))
 	float KeypointWeight = 0.0f;
 
 	/* How strongly 2D face landmark positions guide the face fit. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement", meta = (ClampMin = "0", UIMax = "100"))
 	float Landmark2DWeight = 0.0f;
 
 	/* Laplacian smoothness regularization on vertex offsets. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement", meta = (ClampMin = "0", UIMax = "100"))
 	float Laplacian = 0.8f;
 	
 	/* Bending resistance for triangle mesh deformation. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement", meta = (ClampMin = "0", UIMax = "100"))
 	float Bending = 0.0f;
 	
 	/* Strain regularization resisting stretching and compression. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement", meta = (ClampMin = "0", UIMax = "100"))
 	float Strain = 0.135f;
 
 	/* Regularization penalizing the magnitude of per-vertex offsets. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement", meta = (ClampMin = "0", UIMax = "100"))
 	float VertexOffsetReg = 0.0f;
 
 	/* Small regularization term on vertex variables for numerical stability. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement", meta = (ClampMin = "0", UIMax = "100"))
 	float VertexRegularization = 3e-3f;
 
 	/* Maximum distance (mm) to consider a scan point as a match. Ramps down each iteration for progressively tighter matching. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement", meta = (ClampMin = "0", UIMax = "100"))
 	float DistanceTolerance = 5.95f;
 
 };
