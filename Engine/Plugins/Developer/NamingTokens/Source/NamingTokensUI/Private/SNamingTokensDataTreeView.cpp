@@ -507,6 +507,7 @@ void SNamingTokenDataTreeViewWidget::OnTreeViewItemSelectionChanged(FNamingToken
 	{
 		ClearCurrentSelection();
 		CurrentSelectionIndex = SelectedItem->ItemIndex;
+		FinalizeSelection(SelectedItem);
 	}
 	ItemSelectionChangedDelegate.ExecuteIfBound(SelectedItem, SelectInfo);
 }

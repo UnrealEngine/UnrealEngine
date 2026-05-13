@@ -863,7 +863,7 @@ TSharedRef<SWidget> SNamingTokensEditableTextBox::OnGetDropdownContent()
 		return SNullWidget::NullWidget;
 	}
 	TSharedRef<SNamingTokenDataTreeViewWidget> Widget = SAssignNew(FilterWidget, SNamingTokenDataTreeViewWidget)
-		.OnItemSelected(this, &SNamingTokensEditableTextBox::OnSuggestionDoubleClicked)
+		.OnItemSelected(this, &SNamingTokensEditableTextBox::OnSuggestionCommitted)
 		.OnFocused(this, &SNamingTokensEditableTextBox::OnSuggestionDropdownReceivedFocus)
 		.FilterArgs(NamingTokenFilterArgs)
 		.NamespacePriority(NamespaceSuggestionPriority);
@@ -995,18 +995,17 @@ void SNamingTokensEditableTextBox::OnSuggestionSelected(TSharedPtr<FNamingTokenD
 	}
 }
 
-void SNamingTokensEditableTextBox::OnSuggestionDoubleClicked(TSharedPtr<FNamingTokenDataTreeItem> SelectedItem)
+void SNamingTokensEditableTextBox::OnSuggestionCommitted(TSharedPtr<FNamingTokenDataTreeItem> SelectedItem)
 {
 	// Insert the selected item to our text box.
 	OnSuggestionSelected(SelectedItem);
 	// Gather the plain text from the text box lines, because GetText() returns OUR binding, which hasn't been updated yet.
 	const FText EnteredText = EditableText->GetPlainText();
-	// A double click from the suggestion means the suggestion box had focus, and OUR text commit event has already fired. We need to
+	// Committing from the suggestion box means the suggestion box had focus, and OUR text commit event has already fired. We need to
 	// run our commit logic to update bindings and validate the token.
 	OnEditableTextCommitted(EnteredText, ETextCommit::Type::OnUserMovedFocus);
 
-	// Focus the text box so the user can keep typing. Chances are a double click on the suggestion box doesn't mean
-	// the user wanted text input to stop.
+	// Focus the text box so the user can keep typing. Selecting a suggestion doesn't mean the user wanted text input to stop.
 	FSlateApplication::Get().SetKeyboardFocus(EditableText, EFocusCause::OtherWidgetLostFocus);
 	FSlateApplication::Get().SetUserFocus(0, EditableText, EFocusCause::OtherWidgetLostFocus);
 }
