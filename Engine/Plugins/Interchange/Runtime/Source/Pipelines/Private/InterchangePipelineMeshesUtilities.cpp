@@ -136,7 +136,7 @@ namespace UE::Private::InterchangeMeshPipeline
 				LOD.Key->GetCustomLocalTransform(LocalTransfrom);
 				LODContainerNode->AddMeshForLODIndex(LOD.Value, MeshUid, LocalTransfrom);
 
-				LOD.Key->SetCustomDotNotInstanciateInLevel(true);
+				LOD.Key->SetCustomDoNotInstantiateInLevel(true);
 			}
 		}
 	}
@@ -160,7 +160,7 @@ bool FInterchangeMeshInstance::DoNotInstantiateInLevel() const
 	if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(InstancingNode))
 	{
 		bool bDoNotInstantiateInLevel = false;
-		if (SceneNode && SceneNode->GetCustomDotNotInstanciateInLevel(bDoNotInstantiateInLevel))
+		if (SceneNode && SceneNode->GetCustomDoNotInstantiateInLevel(bDoNotInstantiateInLevel))
 		{
 			return bDoNotInstantiateInLevel;
 		}

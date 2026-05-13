@@ -491,15 +491,15 @@ bool UInterchangeSceneNode::GetCustomIsSceneRoot(bool& AttributeValue) const
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(IsSceneRoot, bool);
 }
 
-bool UInterchangeSceneNode::GetCustomDotNotInstanciateInLevel(bool& AttributeValue) const
+bool UInterchangeSceneNode::GetCustomDoNotInstantiateInLevel(bool& AttributeValue) const
 {
-	IMPLEMENT_NODE_ATTRIBUTE_GETTER(DotNotInstanciateInLevel, bool);
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(DoNotInstantiateInLevel, bool);
 }
 
 /** Sets whether the scene node was part of a Named LOD Group, indicating if it should show up in the scene or not. */
-bool UInterchangeSceneNode::SetCustomDotNotInstanciateInLevel(bool AttributeValue)
+bool UInterchangeSceneNode::SetCustomDoNotInstantiateInLevel(bool AttributeValue)
 {
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DotNotInstanciateInLevel, bool);
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DoNotInstantiateInLevel, bool);
 }
 
 // Deprecated
