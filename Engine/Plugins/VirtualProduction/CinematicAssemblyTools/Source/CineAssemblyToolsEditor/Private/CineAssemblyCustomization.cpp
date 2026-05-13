@@ -459,6 +459,7 @@ TSharedRef<SWidget> FCineAssemblyCustomization::MakeStringValueWidget(const FAss
 			.Contexts({ NamingTokenContext.Get() })
 			.FilterArgs(FilterArgs)
 			.EvaluationFrequency(1.0f)
+			.ShowUnsetTokenWarning(true)
 			.Text_Lambda([this, &MetadataDesc]() -> FText
 				{
 					return GetMetadataTokenStringValue(MetadataDesc.Key);
