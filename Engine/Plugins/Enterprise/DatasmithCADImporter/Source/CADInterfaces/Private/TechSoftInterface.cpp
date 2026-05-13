@@ -532,9 +532,9 @@ void TUniqueTSObj<A3DAsmProductOccurrenceDataSLW>::InitializeData()
 	A3D_INITIALIZE_DATA(A3DAsmProductOccurrenceDataSLW, Data);
 }
 template<>
-void TUniqueTSObj<A3DAsmProductOccurrenceDataUg>::InitializeData()
+void TUniqueTSObj<A3DAsmProductOccurrenceDataNX>::InitializeData()
 {
-	A3D_INITIALIZE_DATA(A3DAsmProductOccurrenceDataUg, Data);
+	A3D_INITIALIZE_DATA(A3DAsmProductOccurrenceDataNX, Data);
 }
 template<>
 void TUniqueTSObj<A3DBoundingBoxData>::InitializeData()
@@ -940,9 +940,9 @@ A3DStatus TUniqueTSObj<A3DAsmProductOccurrenceDataSLW>::GetData(const A3DEntity*
 }
 
 template<>
-A3DStatus TUniqueTSObj<A3DAsmProductOccurrenceDataUg>::GetData(const A3DEntity* InEntityPtr)
+A3DStatus TUniqueTSObj<A3DAsmProductOccurrenceDataNX>::GetData(const A3DEntity* InEntityPtr)
 {
-	return A3DAsmProductOccurrenceGetUg(InEntityPtr, &Data);
+	return A3DAsmProductOccurrenceGetNX(InEntityPtr, &Data);
 }
 
 template<>
@@ -1392,7 +1392,7 @@ const A3DEntity* TUniqueTSObj<A3DAsmProductOccurrenceDataCV5>::GetDefaultIndexer
 template<>
 const A3DEntity* TUniqueTSObj<A3DAsmProductOccurrenceDataSLW>::GetDefaultIndexerValue() const { return nullptr; }
 template<>
-const A3DEntity* TUniqueTSObj<A3DAsmProductOccurrenceDataUg>::GetDefaultIndexerValue() const { return nullptr; }
+const A3DEntity* TUniqueTSObj<A3DAsmProductOccurrenceDataNX>::GetDefaultIndexerValue() const { return nullptr; }
 template<>
 const A3DEntity* TUniqueTSObj<A3DBoundingBoxData>::GetDefaultIndexerValue() const { return nullptr; }
 template<>
