@@ -10,7 +10,6 @@
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionModifierComponent.h"
 #include "Delegates/IDelegateInstance.h"
-#include "Modifiers/MeshPartitionSplineDelegateHelper.h"
 #include "Polygon2.h"
 #include "Templates/SharedPointer.h"
 
@@ -131,6 +130,10 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	UE_API virtual void PostLoad() override;
 	// End UObject Implementation
+
+	// USceneComponent Implementation
+	UE_API virtual void PostEditComponentMove(bool bFinished) override;
+	// End USceneComponent Implementation
 
 	// MeshPartition::UModifierComponent Implementation
 	UE_API virtual void InitializeModifier() override;
@@ -404,8 +407,18 @@ private:
 	mutable FInterpCurveVector ProjectedSplineCurve;
 	mutable FCriticalSection ProjectedSplineCurveMutex;
 
-	/** Manages spline-change delegate registration/unregistration. */
-	TUniquePtr<FSplineDelegateHelper> SplineDelegateHelper;
+	/** Delegate handle for listening to undo/redo on the spline component */
+	FDelegateHandle OnSplineTransactedHandle;
+
+	/** Delegate handle for listening to property changes on the spline component */
+	FDelegateHandle OnSplineChangedHandle;
+
+	/** The spline our delegates are currently bound to. Used to unbind from the right instance after SplinePtr changes. */
+	TWeakObjectPtr<USplineComponent> RegisteredSpline;
+
+	/** Register/unregister the listeners that watch for spline component changes */
+	void RegisterSplineDelegates();
+	void UnregisterSplineDelegates();
 
 	friend class MegaMeshSplineModifierLocals::FBackgroundOp; // for FSharedData
 };
