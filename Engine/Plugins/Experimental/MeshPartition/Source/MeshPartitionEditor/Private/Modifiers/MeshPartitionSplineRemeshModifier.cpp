@@ -3,6 +3,7 @@
 #include "Modifiers/MeshPartitionSplineRemeshModifier.h"
 #include "Modifiers/MeshPartitionSplineCachedData.h"
 #include "Components/SplineComponent.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "CompGeom/PolygonTriangulation.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "PrimitiveDrawInterface.h"
@@ -351,28 +352,42 @@ void USplineRemeshModifier::PostEditChangeProperty(FPropertyChangedEvent& InProp
 	}
 }
 
-void USplineRemeshModifier::PostEditComponentMove(bool bFinished)
-{
-	// TODO: This callback is triggered when a spline on the actor has one of its vertices moved,
-	//  and we're currently using that to know when the spline has changed. This is not ideal (for
-	//  example it doesn't trigger on closing/opening the spline loop). We should instead listen
-	//  to spline change events somehow.
-	if (bFinished && CurrentCachedData)
-	{
-		const USplineComponent* const Spline = GetSplineComponent();
-		if (!Spline || Spline->GetVersion() != LastSplineVersion)
+
+USplineRemeshModifier::USplineRemeshModifier()
+	: SplineDelegateHelper(MakeUnique<FSplineDelegateHelper>(this, [this]()
 		{
 			CurrentCachedData.Reset();
-		}
-	}
-
-	Super::PostEditComponentMove(bFinished);
+			OnChanged(ComputeBounds(), EChangeType::StateChange);
+		}))
+{
 }
 
+void USplineRemeshModifier::InitializeModifier()
+{
+	Super::InitializeModifier();
+	SplineDelegateHelper->Register(GetSplineComponent());
+}
+
+void USplineRemeshModifier::UninitializeModifier()
+{
+	SplineDelegateHelper->Unregister();
+	Super::UninitializeModifier();
+}
 
 void USplineRemeshModifier::SetSplineComponent(USplineComponent* Spline, bool bUpdate)
 {
+	if (!ensure(Spline))
+	{
+		return;
+	}
+
+	if (!ensure(Spline->GetOwner() == this->GetOwner()))
+	{
+		return;
+	}
+
 	SplineRef = FComponentEditorUtils::MakeComponentReference(Spline->GetOwner(), Spline);
+	SplineDelegateHelper->Register(GetSplineComponent());
 	if (bUpdate)
 	{
 		OnChanged(ComputeBounds(), EChangeType::StateChange);
