@@ -228,18 +228,13 @@ private:
 			FARFilter Filter = MakeAssetFilter();
 			AssetRegistryModule.Get().GetAssets(MoveTemp(Filter), AssetDataArray);
 
-			// Filter to only count assets in the current mount point
-			const FString MountPoint = GetRecordingMountPoint();
-			int32 ValidAssetCount = 0;
-			for (const FAssetData& AssetData : AssetDataArray)
+			// Filter to only count assets directly in the current mount point (excludes subfolders)
+			const bool bHasValidAsset = AssetDataArray.ContainsByPredicate([this](const FAssetData& AssetData)
 			{
-				if (AssetData.PackageName.ToString().StartsWith(MountPoint))
-				{
-					ValidAssetCount++;
-				}
-			}
+				return !ShouldFilterAsset(AssetData);
+			});
 
-			bAssetsAvailableCached = ValidAssetCount > 0;
+			bAssetsAvailableCached = bHasValidAsset;
 		}
 
 		return bAssetsAvailableCached.GetValue() ? EVisibility::Visible : EVisibility::Hidden;
@@ -386,12 +381,12 @@ private:
 		return Filter;
 	}
 
-	/** Filter out assets not in the current mount point. */
+	/** Filter out assets not directly in the current mount point (excludes subfolders). */
 	bool ShouldFilterAsset(const FAssetData& AssetData) const
 	{
 		const FString MountPoint = GetRecordingMountPoint();
-		const FString PackagePath = AssetData.PackageName.ToString();
-		return !PackagePath.StartsWith(MountPoint);
+		const FString PackageFolder = FPackageName::GetLongPackagePath(AssetData.PackageName.ToString());
+		return PackageFolder != MountPoint;
 	}
 
 	TSharedPtr<SWidget> GetAssetContextMenu(const TArray<FAssetData>& SelectedAssets)
@@ -646,16 +641,37 @@ private:
 		return TEXT("/Game");
 	}
 
+	/**
+	 * Get the user-selected custom recording directory (absolute filesystem path).
+	 * SessionData is the source of truth: it covers both the registered-mount case and the
+	 * content-subdirectory case (where the mount manager doesn't register a mount point).
+	 */
+	FString GetCustomRecordingDirectory() const
+	{
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = HubModule.GetSessionManager())
+		{
+			if (TSharedPtr<ILiveLinkHubSession> Session = SessionManager->GetCurrentSession())
+			{
+				if (ULiveLinkHubSessionData* SessionData = Cast<ULiveLinkHubSessionData>(Session->GetSessionData()))
+				{
+					if (SessionData->bUseCustomRecordingDirectory && !SessionData->CustomRecordingDirectory.IsEmpty())
+					{
+						return FPaths::ConvertRelativePathToFull(SessionData->CustomRecordingDirectory);
+					}
+				}
+			}
+		}
+		return FString();
+	}
+
 	/** Get the current recording directory as text for display */
 	FText GetCurrentRecordingPath() const
 	{
-		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
-		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+		const FString CustomDirectory = GetCustomRecordingDirectory();
+		if (!CustomDirectory.IsEmpty())
 		{
-			if (MountManager->IsCustomDirectoryMounted())
-			{
-				return FText::FromString(MountManager->GetMountedDirectory());
-			}
+			return FText::FromString(CustomDirectory);
 		}
 
 		// Default: project content directory
@@ -665,12 +681,7 @@ private:
 	/** Check if a custom folder is currently active */
 	bool IsCustomFolderActive() const
 	{
-		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
-		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
-		{
-			return MountManager->IsCustomDirectoryMounted();
-		}
-		return false;
+		return !GetCustomRecordingDirectory().IsEmpty();
 	}
 
 	/** Check if the mount point can be changed (not during playback or recording) */
@@ -799,14 +810,11 @@ private:
 	/** Open the current recordings folder in explorer */
 	FReply OnOpenRecordingsFolder()
 	{
-		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
-		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+		const FString CustomDirectory = GetCustomRecordingDirectory();
+		if (!CustomDirectory.IsEmpty())
 		{
-			if (MountManager->IsCustomDirectoryMounted())
-			{
-				FPlatformProcess::ExploreFolder(*MountManager->GetMountedDirectory());
-				return FReply::Handled();
-			}
+			FPlatformProcess::ExploreFolder(*CustomDirectory);
+			return FReply::Handled();
 		}
 
 		// Default: open project content directory
