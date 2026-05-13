@@ -3522,7 +3522,7 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 			FString CurrentName = (Index == ObjectsToPossess.Num()-1 && InParams.BindingNameOverride.Len() != 0)
 				? InParams.BindingNameOverride
 				: CurrentObject ? Schema->GetPrettyName(CurrentObject).ToString() : TEXT("EmptyBinding");
-			UClass* CurrentClass = CurrentObject ? CurrentObject->GetClass() : UObject::StaticClass();
+			UClass* CurrentClass = CurrentObject ? CurrentObject->GetClass() : nullptr;
 
 			NewID = OwnerMovieScene->AddPossessable(CurrentName, CurrentClass);
 			NewPossessable = OwnerMovieScene->FindPossessable(NewID);
