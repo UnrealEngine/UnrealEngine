@@ -423,8 +423,6 @@ $ bUpdatedCPPMacro : Enables updated __cplusplus macro (/Zc:__cplusplus).
 
 $ bStrictInlineConformance : Enables inline conformance (Remove unreferenced COMDAT) (/Zc:inline).
 
-$ bStrictPreprocessorConformance : Enables preprocessor conformance (/Zc:preprocessor).
-
 $ bStrictEnumTypesConformance : Enables enum types conformance (/Zc:enumTypes).
 
 $ bStrictODRViolationConformance : Enables enforcing standard C++ ODR violations (/Zc:checkGwOdr).
