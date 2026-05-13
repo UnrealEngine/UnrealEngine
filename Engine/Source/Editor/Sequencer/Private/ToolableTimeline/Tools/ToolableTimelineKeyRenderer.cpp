@@ -14,6 +14,7 @@ namespace UE::Sequencer::ToolableTimeline
 
 FToolableTimelineKeyRenderer::FToolableTimelineKeyRenderer(const FToolableTimelineKeySelection& InKeySelection)
 {
+	// Copy selection state so key rendering uses a stable snapshot for this paint pass
 	SelectedKeys = InKeySelection.GetSelectedKeys();
 	HoveredKeys = InKeySelection.GetHoveredKeys();
 	SelectionPreview = InKeySelection.GetSelectionPreview();
@@ -36,26 +37,38 @@ bool FToolableTimelineKeyRenderer::HasAnyHoveredKeys() const
 
 bool FToolableTimelineKeyRenderer::IsKeySelected(const TViewModelPtr<IKeyExtension>& InOwner, const FKeyHandle InKey) const
 {
-	for (const FSequencerSelectedKey& Key : SelectedKeys)
+	const TViewModelPtr<FChannelModel> ChannelModel = InOwner.ImplicitCast();
+	if (!ChannelModel.IsValid())
 	{
-		if (Key.WeakChannel.Pin() == InOwner && Key.KeyHandle == InKey)
-		{
-			return true;
-		}
+		return false;
 	}
-	return false;
+
+	UMovieSceneSection* const Section = ChannelModel->GetSection();
+	if (!Section)
+	{
+		return false;
+	}
+
+	const FSequencerSelectedKey SelectedKey(*Section, ChannelModel, InKey);
+	return SelectedKeys.Contains(SelectedKey);
 }
 
 bool FToolableTimelineKeyRenderer::IsKeyHovered(const TViewModelPtr<IKeyExtension>& InOwner, const FKeyHandle InKey) const
 {
-	for (const FSequencerSelectedKey& Key : HoveredKeys)
+	const TViewModelPtr<FChannelModel> ChannelModel = InOwner.ImplicitCast();
+	if (!ChannelModel.IsValid())
 	{
-		if (Key.WeakChannel.Pin() == InOwner && Key.KeyHandle == InKey)
-		{
-			return true;
-		}
+		return false;
 	}
-	return false;
+
+	UMovieSceneSection* const Section = ChannelModel->GetSection();
+	if (!Section)
+	{
+		return false;
+	}
+
+	const FSequencerSelectedKey SelectedKey(*Section, ChannelModel, InKey);
+	return HoveredKeys.Contains(SelectedKey);
 }
 
 EKeySelectionPreviewState FToolableTimelineKeyRenderer::GetPreviewSelectionState(const TViewModelPtr<IKeyExtension>& InOwner, const FKeyHandle InKey) const
