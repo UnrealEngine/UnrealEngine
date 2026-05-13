@@ -5040,6 +5040,7 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 		// These values don't work with analytic derivatives, and force hardware derivatives.
 		case VK_TextureRead:
 		case VK_Call:
+		case VK_CallParameterOutput:
 		{
 			FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
 			DerivativeProto.Arg = Value;
