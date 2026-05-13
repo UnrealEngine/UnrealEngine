@@ -12,6 +12,7 @@
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
+#include "MetaHumanCharacterViewport.h"
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MeshDescriptionToDynamicMesh.h"
@@ -80,6 +81,30 @@ public:
 				{
 					Tool->KeyPointsMechanic3D->DeleteSelectedKeyPoint();
 					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && MouseEvent.IsAltDown() && !MouseEvent.IsControlDown())
+		{
+		
+			if (UMetaHumanCharacterEditorMeshImportTool* Tool = WeakTool.Get())
+			{
+				if (Tool->KeyPointsMechanic3D && Tool->KeyPointsMechanic3D->GetSelectedManipulator() != INDEX_NONE)
+				{
+					FVector SelectedPos;
+					if (Tool->KeyPointsMechanic3D->GetSelectedManipulatorWorldPosition(SelectedPos))
+					{
+						if (TSharedPtr<FMetaHumanCharacterViewportClient> Client = Tool->ViewportClient.Pin())
+						{
+							Client->SetSelectedPoint(SelectedPos);
+							Client->FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame::SelectedPoint, /*bInRotate*/ false, /*bInInstant*/ true);
+						}
+					}
 				}
 			}
 		}
@@ -1510,6 +1535,8 @@ void UMetaHumanCharacterEditorMeshImportTool::SetViewportClient(const TSharedPtr
 		ViewportClient.Pin()->SetShortcuts
 		(
 			{
+				{ LOCTEXT("SelectDragKeyPointMH_ShortcutKey", "Select + Drag Key Point (MetaHuman)"), LOCTEXT("SelectDragKeyPointMH_ShortcutValue", "LMB Drag") },
+				{ LOCTEXT("SelectDragKeyPointMesh_ShortcutKey", "Select + Drag Key Point (Target Mesh)"), LOCTEXT("SelectDragKeyPointMesh_ShortcutValue", "RMB Drag") },
 				{ LOCTEXT("AddKeyPointMH_ShortcutKey", "Add Key Point (MetaHuman)"), LOCTEXT("AddKeyPointMH_ShortcutValue", "CTRL + LMB Click") },
 				{ LOCTEXT("AddKeyPointMesh_ShortcutKey", "Add Key Point (TargetMesh)"), LOCTEXT("AddKeyPointMesh_ShortcutValue", "CTRL + RMB Click") },
 				{ LOCTEXT("RemoveKeyPointMH_ShortcutKey", "Remove Key Point (MetaHuman)"), LOCTEXT("RemoveKeyPointMH_ShortcutValue", "CTRL + SHIFT + LMB Click") },

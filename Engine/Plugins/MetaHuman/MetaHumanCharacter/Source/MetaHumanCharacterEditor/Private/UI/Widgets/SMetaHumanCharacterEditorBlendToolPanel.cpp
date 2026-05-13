@@ -319,8 +319,9 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 
 			// Blend Tool Thumbnails section
 			+ SVerticalBox::Slot()
-			.Padding(20.f)
+			.Padding(0.f, 20.f)
 			.AutoHeight()
+			.HAlign(HAlign_Left)
 			[
 				SNew(SHorizontalBox)
 

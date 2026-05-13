@@ -538,7 +538,7 @@ void FMetaHumanCharacterViewportClient::UpdateRenderingQuality(const int32 InAct
 		SetPreviewScreenPercentage(ViewportRenderingFlags.PreviewScreenPercentage);
 	}
 }
-void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate)
+void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate, bool bInInstant)
 {
 	if (UMetaHumanCharacter* Character = WeakCharacter.Get())
 	{
@@ -604,7 +604,7 @@ void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacter
 			}
 			constexpr float FocusBoxHalfExtent = 5.0f;
 			const FBox PointBox = FBox(SelectedPointFocusTarget.GetValue() - FocusBoxHalfExtent, SelectedPointFocusTarget.GetValue() + FocusBoxHalfExtent);
-			FocusViewportOnBox(PointBox, /*bInInstant*/ false);
+			FocusViewportOnBox(PointBox, bInInstant);
 		}
 		break;
 	default:
