@@ -386,7 +386,7 @@ void UMoverComponent::RestoreFrame(const FMoverSyncState* SyncState, const FMove
 	const FMoverSyncState& InvalidSyncState = GetSyncState();
 	const FMoverAuxStateContext& InvalidAuxState = CachedLastAuxState;
 	OnSimulationPreRollback(&InvalidSyncState, SyncState, &InvalidAuxState, AuxState, NewBaseTimeStep);
-	SetFrameStateFromContext(SyncState, AuxState, /* rebase? */ true);
+	SetFrameStateFromContext(SyncState, AuxState, /* bDueToRollback= */ true);
 	OnSimulationRollback(SyncState, AuxState, NewBaseTimeStep);
 }
 
@@ -400,7 +400,7 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 			(UpdatedComponent->GetComponentLocation().Equals(MoverState->GetLocation_WorldSpace()) == false ||
 			 UpdatedComponent->GetComponentQuat().Rotator().Equals(MoverState->GetOrientation_WorldSpace(), ROTATOR_TOLERANCE) == false))
 	{
-		SetFrameStateFromContext(SyncState, AuxState, /* rebase? */ false);
+		SetFrameStateFromContext(SyncState, AuxState, /* bDueToRollback= */ false);
 	}
 	else
 	{
@@ -1072,13 +1072,15 @@ void UMoverComponent::UpdateCachedFrameState(const FMoverSyncState* SyncState, c
 	CachedLastSimTickTimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
 }
 
-void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, bool bRebaseBasedState)
+void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, bool bDueToRollback)
 {
 	UpdateCachedFrameState(SyncState, AuxState);
 
 	if (FMoverDefaultSyncState* MoverState = const_cast<FMoverDefaultSyncState*>(LastMoverDefaultSyncState))
 	{
-		if (bRebaseBasedState && MoverState->GetMovementBase())
+		const bool bShouldRebaseBasedState = bDueToRollback;
+
+		if (bShouldRebaseBasedState && MoverState->GetMovementBase())
 		{
 			// Note that this is modifying our cached mover state from what we received from Network Prediction. We are resampling
 			// the transform of the movement base, in case it has changed as well during the rollback.
@@ -1092,6 +1094,9 @@ void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState,
 
 		// Apply the desired transform to the scene component
 
+		// For rollbacks, we want any physics objects attached to us to come along for the ride without affecting their local state
+		ETeleportType TeleportType = bDueToRollback ? ETeleportType::TeleportPhysics : ETeleportType::None;
+
 		// If we can, then we can utilize grouped movement updates to reduce the number of calls to SendPhysicsTransform
 		if (IsUsingDeferredGroupMovement())
 		{
@@ -1103,13 +1108,13 @@ void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState,
 				/*bRequireOverlapsEventFlagToQueueOverlaps*/ true);
 
 			FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
-			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, ETeleportType::TeleportPhysics);
+			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
 			UpdatedComponent->ComponentVelocity = WorldVelocity;
 		}
 		else
 		{
 			FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
-			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, ETeleportType::TeleportPhysics);
+			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
 			UpdatedComponent->ComponentVelocity = WorldVelocity;
 		}
 	}
