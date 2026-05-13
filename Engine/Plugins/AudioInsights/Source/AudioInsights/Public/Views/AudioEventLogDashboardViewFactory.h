@@ -56,6 +56,8 @@ namespace UE::Audio::Insights
 
 		UE_API static const TMap<FString, TSet<FString>> GetInitEventTypeFilters();
 
+		UE_API void RegisterExternalEventTypes(const TMap<FString, TSet<FString>>& InCategoriesToEvents);
+
 		UE_API virtual FName GetName() const override;
 		UE_API virtual FText GetDisplayName() const override;
 		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
@@ -145,6 +147,7 @@ namespace UE::Audio::Insights
 		
 		const TMap<FString, TSet<FString>> InitEventTypeFilters;
 		TMap<FString, FAudioEventLogCustomEvents> CachedCustomEventSettings;
+		TMap<FString, TSet<FString>> ExternalEventTypeFilters;
 
 		double BeginTimestamp = 0.0;
 		bool bAutoScroll = true;

@@ -640,12 +640,21 @@ namespace UE::Audio::Insights
 					Filters.Add(CreateNewEventFilterType(FilterCategory, EventType));
 				}
 			}
-			
+
+			for (const auto& [Category, EventTypes] : ExternalEventTypeFilters)
+			{
+				const TSharedPtr<FFilterCategory>& FilterCategory = FilterCategories.FindOrAdd(Category, MakeShared<FFilterCategory>(FText::FromString(Category), FText::GetEmpty()));
+				for (const FString& EventType : EventTypes)
+				{
+					Filters.Add(CreateNewEventFilterType(FilterCategory, EventType));
+				}
+			}
+
 			SAssignNew(FilterBar, SAudioFilterBar<FEventLogFilterID>)
 			.CustomFilters(Filters)
 			.UseSectionsForCategories(false)
 			.Visibility(EVisibility::Collapsed) // Filter bar buttons intentionally hidden in UI
-			.OnFilterChanged_Lambda([this, Filters]()
+			.OnFilterChanged_Lambda([this]()
 			{
 				UpdateFilterReason = EProcessReason::FilterUpdated;
 			});
@@ -987,6 +996,29 @@ namespace UE::Audio::Insights
 		if (VisibleColumnsSettingsMenu.IsValid())
 		{
 			VisibleColumnsSettingsMenu->BuildVisibleColumnsMenuContent(MenuBuilder);
+		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::RegisterExternalEventTypes(const TMap<FString, TSet<FString>>& InCategoriesToEvents)
+	{
+		check(IsInGameThread());
+
+		for (const auto& [CategoryName, EventTypes] : InCategoriesToEvents)
+		{
+			ExternalEventTypeFilters.FindOrAdd(CategoryName).Append(EventTypes);
+
+			if (FilterBar.IsValid() && !EventTypes.IsEmpty())
+			{
+				const TSharedPtr<FFilterCategory>& FilterCategory = FilterCategories.FindOrAdd(CategoryName, MakeShared<FFilterCategory>(FText::FromString(CategoryName), FText::GetEmpty()));
+
+				for (const FString& EventType : EventTypes)
+				{
+					if (!EventFilterTypes.Contains(EventType))
+					{
+						FilterBar->AddFilter(CreateNewEventFilterType(FilterCategory, EventType));
+					}
+				}
+			}
 		}
 	}
 

@@ -78,8 +78,9 @@ namespace UE::Audio::Insights
 			TSharedRef<FSoundDashboardViewFactory> SoundsDashboard = MakeShared<FSoundDashboardViewFactory>();
 			TSharedRef<FSoundPlotsDashboardViewFactory> PlotsDashboard = MakeShared<FSoundPlotsDashboardViewFactory>();
 			TSharedRef<FSubmixDashboardViewFactory> SubmixDashboard = MakeShared<FSubmixDashboardViewFactory>();
+			EventLogViewFactory = MakeShared<FAudioEventLogDashboardViewFactory>();
 
-			DashboardFactory->RegisterViewFactory(MakeShared<FAudioEventLogDashboardViewFactory>());
+			DashboardFactory->RegisterViewFactory(EventLogViewFactory.ToSharedRef());
 			DashboardFactory->RegisterViewFactory(SoundsDashboard);
 			DashboardFactory->RegisterViewFactory(MakeShared<FVirtualLoopDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(PlotsDashboard);
@@ -115,6 +116,8 @@ namespace UE::Audio::Insights
 			UnrealInsightsModule.UnregisterComponent(AudioInsightsComponent);
 
 			AudioInsightsComponent.Reset();
+
+			EventLogViewFactory.Reset();
 
 			IModularFeatures::Get().UnregisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AudioInsightsTimingViewExtender);
 #endif // !WITH_EDITOR
@@ -158,6 +161,16 @@ namespace UE::Audio::Insights
 		{
 			DashboardFactory->UnregisterViewFactory(InName);
 		}
+	}
+
+	void FAudioInsightsModule::RegisterEventLogCategories(const TMap<FString, TSet<FString>>& InCategoriesToEvents)
+	{
+#if !WITH_EDITOR
+		if (EventLogViewFactory.IsValid())
+		{
+			EventLogViewFactory->RegisterExternalEventTypes(InCategoriesToEvents);
+		}
+#endif // !WITH_EDITOR
 	}
 
 	::Audio::FDeviceId FAudioInsightsModule::GetDeviceId() const

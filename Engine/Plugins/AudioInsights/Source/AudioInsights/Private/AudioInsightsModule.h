@@ -16,6 +16,8 @@
 
 namespace UE::Audio::Insights
 {
+	class FAudioEventLogDashboardViewFactory;
+
 #if !WITH_EDITOR
 	class FAudioInsightsComponent;
 #endif // !WITH_EDITOR
@@ -35,6 +37,8 @@ namespace UE::Audio::Insights
 		virtual void ShutdownModule() override;
 		virtual void RegisterDashboardViewFactory(TSharedRef<IDashboardViewFactory> InDashboardFactory) override;
 		virtual void UnregisterDashboardViewFactory(FName InName) override;
+		virtual void RegisterEventLogCategories(const TMap<FString, TSet<FString>>& InCategoriesToEvents) override;
+
 		virtual ::Audio::FDeviceId GetDeviceId() const override;
 
 		static bool IsModuleLoaded();
@@ -61,6 +65,9 @@ namespace UE::Audio::Insights
 
 	private:
 		TSharedPtr<FDashboardFactory> DashboardFactory;
+#if !WITH_EDITOR
+		TSharedPtr<FAudioEventLogDashboardViewFactory> EventLogViewFactory;
+#endif // !WITH_EDITOR
 		TUniquePtr<FTraceModule> TraceModule;
 		TUniquePtr<FRewindDebuggerAudioInsightsRuntime> RewindDebuggerExtension;
 		TUniquePtr<class FAudioInsightsCacheManager> CacheManager;
