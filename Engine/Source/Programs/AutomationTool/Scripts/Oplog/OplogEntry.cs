@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.IoStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Linq;
 using System.Threading.Tasks;
 using UnrealBuildTool;
 using static AutomationScripts.Oplog.OplogChunkAssigner;
@@ -162,6 +164,9 @@ namespace AutomationScripts.Oplog
 
 		/// <summary>All files from the oplog bulkdata array for this package (e.g. .ubulk, .uptnl).</summary>
 		public IReadOnlyList<PackageFileInfo> BulkDataFiles { get; private set; } = [];
+		
+		/// <summary>Metadata about each bulkdata payload in the package. </summary>
+		public IReadOnlyList<BulkDataPayloadMetaData> BulkDataPayloadMetaData { get; private set; } = [];
 
 		/// <summary> Additional metadata which knows how to read the custom additional metadata keys that might be in each op. </summary>
 		public Dictionary<System.Type, OplogEntry> AdditionalMetadata = new();
@@ -234,6 +239,8 @@ namespace AutomationScripts.Oplog
 			// packagedata — capture all files; set PackageId/Filename from the first entry for backward compat
 			ulong id = 0;
 			var packageFiles = new List<PackageFileInfo>();
+			var bulkDataPayloadMetaData = new List<BulkDataPayloadMetaData>();
+
 			foreach (var item in packageData.AsArray())
 			{
 				CbObject itemObj = item.AsObject();
@@ -249,9 +256,17 @@ namespace AutomationScripts.Oplog
 					id = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
 					Filename = filename;
 				}
+
+				foreach (CbObject payloadObj in itemObj["bulkdatapayloads"].AsArray().Select(p => p.AsObject()))
+				{
+					BulkDataPayloadMetaData metaData = new BulkDataPayloadMetaData(payloadObj);
+					bulkDataPayloadMetaData.Add(metaData);
+				}
 			}
+
 			PackageFiles = packageFiles;
 			PackageId = id;
+			BulkDataPayloadMetaData = bulkDataPayloadMetaData;
 
 			// bulkdata — capture all bulk files with their type
 			var bulkFiles = new List<PackageFileInfo>();
