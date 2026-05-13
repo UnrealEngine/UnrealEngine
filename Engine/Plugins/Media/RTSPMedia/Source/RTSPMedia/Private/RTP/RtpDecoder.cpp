@@ -188,7 +188,7 @@ uint32 FRtpDecoder::Run()
 		if (WaitEvent && WaitEvent->Wait(DecoderPollIntervalMs))
 		{
 			FRtpPacket Packet;
-			while (Queue.Dequeue(Packet))
+			while (!bStopping.load() && Queue.Dequeue(Packet))
 			{
 				if (!H264Depacketizer.IsValid())
 				{
