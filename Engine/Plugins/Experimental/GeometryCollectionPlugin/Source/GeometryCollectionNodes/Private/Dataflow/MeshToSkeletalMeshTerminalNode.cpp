@@ -38,8 +38,11 @@ namespace UE::Dataflow
 
 	void RegisterMeshToSkeletalMeshTerminalNode()
 	{
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshToSkeletalMeshTerminalNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshToSkeletalMeshTerminalNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSkeletalMeshTerminalNode);
+
+		// Deprecated
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshToSkeletalMeshTerminalNode);
 	}
 
 }
@@ -195,7 +198,6 @@ namespace MeshToSkeletalMeshAssetLocals
 	}
 #endif
 }
-
 
 void FMeshToSkeletalMeshTerminalNode::Evaluate(UE::Dataflow::FContext& Context) const
 {
@@ -546,6 +548,188 @@ void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dat
 #endif
 
 }
+
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// FMeshToSkeletalMeshTerminalNode_v2
+
+FMeshToSkeletalMeshTerminalNode_v2::FMeshToSkeletalMeshTerminalNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowTerminalNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+	RegisterInputConnection(&SkeletalMeshAssetPath);
+	RegisterInputConnection(&SkeletonAssetPath);
+	RegisterOutputConnection(&SkeletalMeshAsset);
+	RegisterOutputConnection(&SkeletonAsset);
+}
+
+void FMeshToSkeletalMeshTerminalNode_v2::Evaluate(UE::Dataflow::FContext& Context) const
+{
+	// Asset is created and stored by the SetAssetValue
+	// Evaluate only return an existing one or nullptr
+	const FString& InAssetPath = GetValue(Context, &SkeletalMeshAssetPath);
+	TObjectPtr<USkeletalMesh> OutSkeletalMesh = ::LoadObject<USkeletalMesh>(nullptr, InAssetPath);
+	SetValue(Context, OutSkeletalMesh, &SkeletalMeshAsset);
+	TObjectPtr<USkeleton> OutSkeleton = nullptr;
+	if (OutSkeletalMesh)
+	{
+		OutSkeleton = OutSkeletalMesh->GetSkeleton();
+	}
+	SetValue(Context, OutSkeleton, &SkeletonAsset);
+}
+
+void FMeshToSkeletalMeshTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
+{
+	auto SetOutputsOnFailure = [this, &Context]()
+	{
+		TObjectPtr<USkeletalMesh> NullSkeletalMeshPtr = nullptr;
+		TObjectPtr<USkeleton> NullSkeletonPtr = nullptr;
+		SetValue(Context, NullSkeletalMeshPtr, &SkeletalMeshAsset);
+		SetValue(Context, NullSkeletonPtr, &SkeletonAsset);
+	};
+
+#if WITH_EDITOR
+
+	const FString& InAssetPath = GetValue(Context, &SkeletalMeshAssetPath);
+	auto LogErr = [&Context, this](const FString& Msg) { Context.Error(Msg, this); };
+	bool bUsingExistingSkeletalMesh = false;
+
+	// validate that the mesh actually exists and has bones before trying to create/clear any assets
+	const TObjectPtr<const UDataflowMesh> InMesh = GetValue(Context, &Mesh);
+	if (!IsValid(InMesh) || !InMesh->GetDynamicMesh())
+	{
+		Context.Error(LOCTEXT("MeshToSkeletalMeshV2NullMeshError", "MeshToSkeletalMeshTerminal: Null input mesh cannot be converted to a skeletal mesh."), this);
+		SetOutputsOnFailure();
+		return;
+	}
+	const FDynamicMesh3& DynMesh = InMesh->GetDynamicMeshRef();
+	if (!DynMesh.HasAttributes() || DynMesh.Attributes()->GetNumBones() == 0)
+	{
+		Context.Error(LOCTEXT("MeshToSkeletalMeshV2BonelessMeshError", "MeshToSkeletalMeshTerminal: Cannot convert boneless mesh to a skeletal mesh."), this);
+		SetOutputsOnFailure();
+		return;
+	}
+
+	TObjectPtr<USkeletalMesh> OutSkeletalMesh = nullptr;
+	if (!InAssetPath.IsEmpty())
+	{
+		// We try to re-use existing skeletal mesh assets when possible
+		constexpr bool bMustReplaceExistingSkeletalMesh = false;
+		OutSkeletalMesh = MeshToSkeletalMeshAssetLocals::MakeAssetFromPath<USkeletalMesh>(LogErr, InAssetPath, bUsingExistingSkeletalMesh, bMustReplaceExistingSkeletalMesh);
+	}
+	if (!OutSkeletalMesh)
+	{
+		// use the one passed as parameter
+		OutSkeletalMesh = Asset ? Cast<USkeletalMesh>(Asset) : nullptr;
+		if (OutSkeletalMesh)
+		{
+			bUsingExistingSkeletalMesh = true;
+		}
+	}
+	if (!OutSkeletalMesh)
+	{
+		// check the outer ( case where Asset is a Dataflow Attachement )
+		OutSkeletalMesh = Asset ? Cast<USkeletalMesh>(Asset->GetOuter()) : nullptr;
+		if (OutSkeletalMesh)
+		{
+			bUsingExistingSkeletalMesh = true;
+		}
+	}
+	if (!OutSkeletalMesh)
+	{
+		// Out of options
+		Context.Error(LOCTEXT("MeshToSkeletalMeshV2InvalidSkeletalMesh", "Invalid destination Skeletal Mesh, check the asset path or if the asset bound to this dataflow is a skeletal mesh."), this);
+		SetOutputsOnFailure();
+		return;
+	}
+
+	// Note we try to create a fresh skeleton at the target asset path, rather than re-use an existing skeleton
+	// because we have no guarantee about the skeleton topology being safe to re-use if it is referenced by other assets
+	// and we don't want to solve a re-targeting problem here.
+	TObjectPtr<USkeleton> OutSkeleton = nullptr;
+	auto CanOverwriteSkeletonAsset = [OutSkeletalMesh](UObject* SkelObject) -> bool
+	{
+		if (USkeleton* TestSkeleton = Cast<USkeleton>(SkelObject))
+		{
+			return MeshToSkeletalMeshAssetLocals::CanReplaceSkeletonAsset(TestSkeleton, OutSkeletalMesh);
+		}
+		return false;
+	};
+	bool bUsingExistingSkeleton = false;
+
+	const FString& InSkelAssetPath = GetValue(Context, &SkeletonAssetPath);
+	if (!InSkelAssetPath.IsEmpty())
+	{
+		OutSkeleton = MeshToSkeletalMeshAssetLocals::MakeAssetFromPath<USkeleton>(LogErr, InSkelAssetPath, bUsingExistingSkeleton, true, CanOverwriteSkeletonAsset);
+	}
+	else
+	{
+		const FString BaseName = InAssetPath.IsEmpty() ? OutSkeletalMesh->GetPathName() : InAssetPath;
+		OutSkeleton = MeshToSkeletalMeshAssetLocals::MakeAssetFromPath<USkeleton>(LogErr, FString::Printf(TEXT("%s_Skeleton"), *BaseName), bUsingExistingSkeleton, true, CanOverwriteSkeletonAsset);
+	}
+	if (!OutSkeleton)
+	{
+		LogErr(TEXT("Failed to find or create a skeleton for the skeletal mesh"));
+		SetOutputsOnFailure();
+		return;
+	}
+
+	// Materials travel with the DataflowMesh (no separate input pin).
+	const TArray<TObjectPtr<UMaterialInterface>>& InMaterials = InMesh->GetMaterials();
+
+	// convert the dynamic mesh to a mesh description including skeletal mesh attributes
+	FMeshDescription MeshDescription;
+	FSkeletalMeshAttributes Attributes(MeshDescription);
+	Attributes.Register();
+
+	FConversionToMeshDescriptionOptions ConversionOptions;
+	FDynamicMeshToMeshDescription Converter(ConversionOptions);
+	Converter.Convert(&DynMesh, MeshDescription);
+
+	TOptional<FScopedSkeletalMeshPostEditChange> ScopedPostEditChange;
+	if (bUsingExistingSkeletalMesh)
+	{
+		ScopedPostEditChange.Emplace(OutSkeletalMesh);
+
+		OutSkeletalMesh->Clear();
+		// Make sure that we create non-transient assets
+		OutSkeletalMesh->ClearFlags(RF_Transient);
+	}
+
+	MeshToSkeletalMeshAssetLocals::MeshDescriptionToSkeletalMesh(MeshDescription, Attributes, InMaterials, OutSkeletalMesh, OutSkeleton);
+
+	// finally set the skeletal mesh to the output
+	SetValue(Context, OutSkeletalMesh, &SkeletalMeshAsset);
+	SetValue(Context, OutSkeleton, &SkeletonAsset);
+
+#else
+	Context.Error(TEXT("Creation of skeletal mesh asset only supported in Editor"), this);
+	SetOutputsOnFailure();
+#endif
+}
+
+#if WITH_EDITOR
+void FMeshToSkeletalMeshTerminalNode_v2::DebugDraw(UE::Dataflow::FContext& Context,
+	IDataflowDebugDrawInterface& DataflowRenderingInterface,
+	const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if (const FDataflowOutput* Output = FindOutput(&SkeletalMeshAsset))
+	{
+		if (const TObjectPtr<const USkeletalMesh> InSkeletalMeshAsset = Output->ReadValue(Context, SkeletalMeshAsset))
+		{
+			TRefCountPtr<IDataflowDebugDrawObject> SkeletonObject(MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
+				DataflowRenderingInterface.ModifyDataflowElements(), InSkeletalMeshAsset->GetRefSkeleton()));
+
+			DataflowRenderingInterface.DrawObject(SkeletonObject);
+		}
+	}
+}
+
+bool FMeshToSkeletalMeshTerminalNode_v2::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+#endif
 
 
 #undef LOCTEXT_NAMESPACE
