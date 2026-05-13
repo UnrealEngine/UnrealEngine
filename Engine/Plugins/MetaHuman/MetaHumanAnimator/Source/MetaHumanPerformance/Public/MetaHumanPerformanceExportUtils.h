@@ -92,6 +92,11 @@ public:
 			  meta = (AllowedClasses = "/Script/Engine.Skeleton, /Script/Engine.SkeletalMesh", EditCondition = "(bExportFace && !bExportBody) || (bExportBody && ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)", EditConditionHides))
 	TObjectPtr<UObject> TargetSkeletonOrSkeletalMesh;
 
+	// The retargeter to use when exporting body anim onto an existing skeleton
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
+			  meta = (EditCondition = "bExportBody && ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton", EditConditionHides))
+	TObjectPtr<class UIKRetargeter> BodyRetargeter;
+
 	// This defines how values between keys are calculated for curves
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings");
 	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;

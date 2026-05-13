@@ -664,6 +664,12 @@ UMetaHumanPerformanceExportAnimationSettings* UMetaHumanPerformanceExportUtils::
 	ExportAnimationSettings->bExportFace = CanExportFaceAnimation(InPerformance);
 	ExportAnimationSettings->bExportBody = CanExportBodyAnimation(InPerformance);
 
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+	{
+		IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+		ExportAnimationSettings->BodyRetargeter = LoadObject<UIKRetargeter>(nullptr, BodyTracker.GetMetaHumanRetargeterAssetPath());
+	}
+
 	// Try to use a MetaHuman as sensible default target skeleton to use when exporting the animation sequence.
 	// If not present, force the user to manually select.
 
@@ -2561,20 +2567,12 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
 			{
 				// Retarget body animation from source body proportions to target
-				UIKRetargeter* BodyRetargeter = nullptr;
-
-				if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
-				{
-					IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
-					BodyRetargeter = LoadObject<UIKRetargeter>(nullptr, BodyTracker.GetMetaHumanRetargeterAssetPath());
-				}
-
 				USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
 
 				FMetaHumanBodyAnimRetargeter Retargeter;
 
-				if (BodyRetargeter && TargetBodyMesh &&
-					Retargeter.Initialize(InExportSettings->SourceSkeletalMesh, TargetBodyMesh, BodyRetargeter))
+				if (InExportSettings->BodyRetargeter && TargetBodyMesh &&
+					Retargeter.Initialize(InExportSettings->SourceSkeletalMesh, TargetBodyMesh, InExportSettings->BodyRetargeter))
 				{
 					for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
 					{
