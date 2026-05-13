@@ -1100,6 +1100,7 @@ void FNiagaraTypeDefinition::Init()
 
 	BoolStructs.Add(BoolStruct);
 
+	OrderedNumericTypes.Empty(8);
 	OrderedNumericTypes.Add(IntStruct);
 	OrderedNumericTypes.Add(FloatStruct);
 	OrderedNumericTypes.Add(Vec2Struct);
