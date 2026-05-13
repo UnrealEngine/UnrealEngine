@@ -19,21 +19,24 @@ USTRUCT()
 struct FDisplaceDataflowMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDisplaceDataflowMeshDataflowNode, "DisplaceDataflowMesh", "DataflowMesh|Transform", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDisplaceDataflowMeshDataflowNode, "DisplaceDataflowMesh", "DataflowMesh|Transform", "Offset Deform Sampler Normals")
 
 private:
 	/** Output mesh */
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Mesh", DataflowIntrinsic))
 	TObjectPtr<UDataflowMesh> Mesh;
 
+	/** VertexSelection to specify which vertices will be displaced. If it is not connected, all vertices will be displaced. */
 	UPROPERTY(meta = (DataflowInput))
 	FDataflowVertexSelection Selection;
 
-	/** Vector sampler to displace vertices */
+	/** Sampler to displace vertices
+	 * If the sampler is a VectorSampler, the selected vertices will be displaced by the sampled vector value.
+	 * If the sampler is a FloatSampler, the selected vertices will be displaced along the vertex normal by the sampled float value. */
 	UPROPERTY(meta = (DataflowInput))
 	FDataflowSamplerTypes Sampler;
 
-	/**  */
+	/** If it is true, vertex normals will be recomputed after diplacement */
 	UPROPERTY(EditAnywhere, Category = "Normals", DisplayName = "Recompute Vertex Normals")
 	bool bRecomputeNormals = true;
 
