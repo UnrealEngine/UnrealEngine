@@ -30,7 +30,6 @@
 #include "EditorGizmos/GizmoElementRotateAxis.h"
 #include "EditorGizmos/GizmoElementTranslate.h"
 #include "EditorGizmos/TransformGizmo.h"
-#include "EditorInteractiveGizmoManager.h"
 #include "EditorInteractiveToolsFrameworkStyle.h"
 #include "EditorModeManager.h"
 #include "TransformGizmoEditorSettings.h"
@@ -6729,12 +6728,8 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 		{
 			// The attempt at scaling appeared to have no effect.
 			// The reported scale cannot be trusted for the purposes of feeding percentage-based deltas.
-			if (!(!GEditor->UsePercentageBasedScaling()
-				&& UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(GetEditorViewportClient() ? GetEditorViewportClient()->GetModeTools() : nullptr)
-				&& GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.ScaleType == EGizmoTransformScaleType::PercentageBased))
-			{
-				bDetectedNonStandardScaling = true;
-			}
+			UE_CLOGF(bLogScale, LogEditorTRSGizmo, Verbose, "Non standard scaling detected. Sent (%ls), got %ls vs %ls", *ScaleDelta.ToCompactString(), *PreDeltaScale.ToCompactString(), *PostDeltaScale.ToCompactString());
+			bDetectedNonStandardScaling = true;
 		}
 
 		UE_CLOGF(bLogScale, LogEditorTRSGizmo, Verbose, "[%lli] UpdateCapture: ScaleDelta: %ls | Pre: %ls | Post: %ls", GFrameCounter, *ScaleDelta.ToString(), *PreDeltaScale.ToString(), *PostDeltaScale.ToString());
@@ -6850,6 +6845,7 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 	const bool bScaleInfoAvailable = !bDetectedNonStandardScaling && !(StartObjectScale.IsZero() && CurrentObjectScale.IsZero());
 
 	// Get the global setting so we don't double-up any calculations, otherwise we can use custom logic for user-overridden percentage based scaling
+	// The global percentage based scale mechanism should be considered to be obsolete
 	const bool bIsGlobalPercentageBasedScale = GEditor->UsePercentageBasedScaling();
 
 	// When StartObjectScale has at least one axis close to zero, we will not perform percentage based scale
@@ -6870,53 +6866,7 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 		// Work out the *intended* scale, assumes UTransformProxy returns a correct Transform Scale
 		const FVector TargetScale = StartObjectScale * (FVector::OneVector + DeltaFromStart);
 
-		// Compute per-frame ratio delta from raw cumulative deltas (same formula as the global
-		// percentage path). This is proxy-independent: all actors scale by the same factor
-		// regardless of individual scale, and zero crossing works uniformly.
-		// When (1+prev) is near zero (previous cumulative was at -1, i.e. scale was at the zero
-		// clamp point), fall back to Target/Current to avoid division by zero.
-		for (int32 Index = 0; Index < 3; ++Index)
-		{
-			const double Denominator = 1.0 + InPreviousDelta[Index];
-			if (FMath::IsNearlyZero(Denominator, UE_DOUBLE_KINDA_SMALL_NUMBER))
-			{
-				if (!FMath::IsNearlyZero(CurrentObjectScale[Index], UE_DOUBLE_SMALL_NUMBER))
-				{
-					InOutScaleDelta[Index] = TargetScale[Index] / CurrentObjectScale[Index] - 1.0;
-				}
-				else
-				{
-					InOutScaleDelta[Index] = TargetScale[Index] - CurrentObjectScale[Index];
-				}
-			}
-			else
-			{
-				InOutScaleDelta[Index] = (1.0 + InOutScaleDelta[Index]) / Denominator - 1.0;
-			}
-		}
-
-		// Never allow zero scale: it collapses actor positions to the pivot (0 * anything = 0),
-		// permanently losing spatial offsets. When target would be zero on any axis, skip to the
-		// nearest snap grid value so ValidateScale's grid snap won't round it back to zero.
-		{
-			const bool bSnapEnabled = GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
-			const double MinAbsScale = bSnapEnabled ? GEditor->GetScaleGridSize() : UE_KINDA_SMALL_NUMBER;
-			for (int32 Index = 0; Index < 3; ++Index)
-			{
-				if (FMath::Abs(TargetScale[Index]) < MinAbsScale)
-				{
-					const double SafeTarget = (DeltaFromStart[Index] < -1.0) ? -MinAbsScale : MinAbsScale;
-					if (!FMath::IsNearlyZero(CurrentObjectScale[Index], UE_DOUBLE_SMALL_NUMBER))
-					{
-						InOutScaleDelta[Index] = SafeTarget / CurrentObjectScale[Index] - 1.0;
-					}
-					else
-					{
-						InOutScaleDelta[Index] = SafeTarget - CurrentObjectScale[Index];
-					}
-				}
-			}
-		}
+		InOutScaleDelta = TargetScale - CurrentObjectScale;
 
 		UE_CLOGF(
 			UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::bLogScale,
@@ -6936,8 +6886,33 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 	// Offset mode is based on a fraction of the divisor
 	else
 	{
+		// Modifier because it may flip existing signs, rather than just setting to this value (ie. it doesn't pre-abs the value being affected)
+		FVector ScaleSignModifier = FVector::OneVector;
+	
+		const FVector OriginalScale = StartTransform.GetScale3D();
+		const FVector OriginalScaleSign = OriginalScale.GetSignVector();
+	
+		int8 UniformSign = 1;
+		bool bIsUniformSign = UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::GetEffectiveSignForAxisList(GetInteractionAxisList(), OriginalScaleSign, UniformSign);
+
+		// @todo: calculate once on begin transform
+		// Compensate for scale sign for directional scale, where scaling "up" effectively means "more negative" if the original scale is negative
+		constexpr bool bApplyDirectionalScale = true;
+		if constexpr (bApplyDirectionalScale)
+		{
+			if (bIsUniformSign)
+			{
+				ScaleSignModifier *= UniformSign;
+			}
+			else
+			{
+				ScaleSignModifier = OriginalScaleSign;
+			}
+		}
+	
 		InOutScaleDelta -= InPreviousDelta;
 		InOutScaleDelta *= Interaction.ScaleInteraction.Multiplier; // Multiplier only applies to offset scale type
+		InOutScaleDelta *= ScaleSignModifier;
 	}
 
 	InOutScaleDelta *= AdjustedScaleMultiplier;
