@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistryTestUtilities.h"
+#include "EditorAppToolsetTestUtilities.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "EditorAppToolset.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Templates/SharedPointer.h"
 #include "Tests/AutomationEditorCommon.h"
-#include "ToolsetRegistry/EditorAppToolset.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 
-namespace UE::ToolsetRegistry::Testing
+namespace UE::EditorToolset::Testing
 {
 	namespace
 	{
@@ -34,6 +34,7 @@ namespace UE::ToolsetRegistry::Testing
 			const TCHAR* ErrorContext,
 			TFunction<void()>&& OnSuccess)
 		{
+			using UE::ToolsetRegistry::FJsonValueOrError;
 			TSharedRef<TFuture<FJsonValueOrError>> SharedFuture =
 				MakeShared<TFuture<FJsonValueOrError>>(
 					UToolCallAsyncResultFutureHandler::Create(Result)->GetValueAsJson());

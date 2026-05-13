@@ -6,17 +6,17 @@
 #include "Misc/CString.h"
 #include "Misc/Guid.h"
 
-#include "Tests/ToolsetRegistryTestFlags.h"
-#include "ToolsetRegistry/LogsToolset.h"
-#include "ToolsetRegistry/Module.h"
+#include "LogsToolset.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 DEFINE_LOG_CATEGORY_STATIC(LogLogsToolsetTest, Log, All);
 
-BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AI.ToolsetRegistry.LogToolset",
-	ToolsetRegistryTest::Flags)
+BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AI.Toolsets.EditorToolset.LogsToolset",
+	EAutomationTestFlags::EditorContext
+	| EAutomationTestFlags::ProductFilter
+	| EAutomationTestFlags::CriticalPriority)
 
 	bool TestContains(
 		const FString& Context, const FString& ToSearch, const FString& ToFind,
@@ -28,7 +28,7 @@ BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AI.ToolsetRegistry.LogToolset",
 	}
 END_DEFINE_SPEC(FLogsToolsetSpec)
 
-#define TestLogCategory LogToolsetRegistry
+#define TestLogCategory LogLogsToolsetTest
 
 void FLogsToolsetSpec::Define()
 {

@@ -11,11 +11,11 @@
 #include "UObject/ObjectPtr.h"
 
 #include "ToolsetRegistry/JsonValueOrError.h"
-#include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 
 #include "ToolCallAsyncResultFutureHandler.generated.h"
 
+#define UE_API TOOLSETREGISTRY_API
 
 // Handles UToolCallAsyncResult::OnCompleted by completing the associated future.
 //
@@ -26,14 +26,14 @@ class UToolCallAsyncResultFutureHandler : public UObject
 	GENERATED_BODY()
 
 public:
-	virtual ~UToolCallAsyncResultFutureHandler() override;
+	UE_API virtual ~UToolCallAsyncResultFutureHandler() override;
 
 	// Resolves with the JSON result of UToolCallAsyncResult object passed to Create().
 	// NOTE: The future can only be retrieved once.
-	TFuture<UE::ToolsetRegistry::FJsonValueOrError> GetValueAsJson();
+	UE_API TFuture<UE::ToolsetRegistry::FJsonValueOrError> GetValueAsJson();
 
 	// Unsubscribe from the result and cancel the pending future returned from GetValueAsJson().
-	void Unsubscribe();
+	UE_API void Unsubscribe();
 
 private:
 	// Handles a result completion.
@@ -55,9 +55,11 @@ private:
 public:
 	// Create a handler and bind the OnCompleted method to the specified result instance's
 	// OnCompleted delegate.
-	static TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Create(
+	static UE_API TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Create(
 		TObjectPtr<UToolCallAsyncResult> Result);
 
 	// Error that indicates the future was canceled.
-	static const FString CanceledError;
+	static UE_API const FString CanceledError;
 };
+
+#undef UE_API

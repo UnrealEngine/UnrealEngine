@@ -10,7 +10,7 @@
 class FAutomationTestBase;
 class UToolCallAsyncResultVoid;
 
-namespace UE::ToolsetRegistry::Testing
+namespace UE::EditorToolset::Testing
 {
 	/** Drives a full play-session round-trip test against EditorAppToolset.
 	 1. Skips via AddInfo when the environment can't support PIE

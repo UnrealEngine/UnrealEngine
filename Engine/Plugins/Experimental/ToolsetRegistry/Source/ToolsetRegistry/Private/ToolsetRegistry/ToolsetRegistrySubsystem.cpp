@@ -7,8 +7,6 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "ToolsetRegistry/AgentSkill.h"
-#include "ToolsetRegistry/EditorAppToolset.h"
-#include "ToolsetRegistry/LogsToolset.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
@@ -48,15 +46,11 @@ void UToolsetRegistrySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	ToolsetRegistry = UE::ToolsetRegistry::FToolsetRegistry(
 		Settings->BlockedNames,
 		Settings->AllowedNames);
-	UToolsetRegistry::RegisterToolsetClass(UEditorAppToolset::StaticClass());
 	UToolsetRegistry::RegisterToolsetClass(UAgentSkillToolset::StaticClass());
-	UToolsetRegistry::RegisterToolsetClass(ULogsToolset::StaticClass());
 }
 
 void UToolsetRegistrySubsystem::Deinitialize()
 {
-	UToolsetRegistry::UnregisterToolsetClass(ULogsToolset::StaticClass());
 	UToolsetRegistry::UnregisterToolsetClass(UAgentSkillToolset::StaticClass());
-	UToolsetRegistry::UnregisterToolsetClass(UEditorAppToolset::StaticClass());
 	Super::Deinitialize();
 }

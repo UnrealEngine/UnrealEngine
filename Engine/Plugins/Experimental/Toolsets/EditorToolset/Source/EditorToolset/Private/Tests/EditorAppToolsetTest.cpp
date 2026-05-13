@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "Dom/JsonObject.h"
 #include "Misc/AutomationTest.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Editor.h"
@@ -15,19 +18,29 @@
 #include "Misc/CoreMiscDefines.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
-#include "ToolsetRegistry/EditorAppToolset.h"
+#include "EditorAppToolset.h"
+#include "EditorAppToolsetTestUtilities.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
-#include "ToolsetRegistry/JsonConversion.h"
-#include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
-#include "ToolsetRegistryTestUtilities.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace
 {
+	TSharedPtr<FJsonObject> ParseJsonObject(const FString& JsonString)
+	{
+		TSharedPtr<FJsonObject> JsonObject;
+		if (JsonString.IsEmpty())
+		{
+			return nullptr;
+		}
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonString);
+		FJsonSerializer::Deserialize(Reader, JsonObject);
+		return JsonObject;
+	}
+
 	template<typename CVarTypeT>
 	struct FCVarTestFixture
 	{
@@ -41,8 +54,7 @@ namespace
 		TSharedPtr<FJsonObject> FindCVarJsonData() const
 		{
 			TSharedPtr<FJsonObject> CVarJsonData =
-				UE::ToolsetRegistry::Internal::JsonStringToJsonObject(
-					UEditorAppToolset::SearchCVars(CVarNamespace));
+				ParseJsonObject(UEditorAppToolset::SearchCVars(CVarNamespace));
 			if (!CVarJsonData)
 			{
 				return nullptr;
@@ -58,7 +70,7 @@ namespace
 	};
 }
 
-BEGIN_DEFINE_SPEC(FEditorAppToolsetSpec, "AI.ToolsetRegistry.EditorAppToolsetSpec",
+BEGIN_DEFINE_SPEC(FEditorAppToolsetSpec, "AI.Toolsets.EditorToolset.EditorAppToolsetSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FEditorAppToolsetSpec)
 
@@ -150,7 +162,7 @@ void FEditorAppToolsetSpec::Define()
 		FString CVarName(TEXT("toolset.test.TestDisabled"));
 		TAutoConsoleVariable<bool> CVar(*CVarName, true, TEXT("A disabled cvar."), ECVF_Unregistered);
 		FString CVarJsonString = UEditorAppToolset::SearchCVars(CVarName);
-		TSharedPtr<FJsonObject> CVarJsonData = UE::ToolsetRegistry::Internal::JsonStringToJsonObject(CVarJsonString);
+		TSharedPtr<FJsonObject> CVarJsonData = ParseJsonObject(CVarJsonString);
 		TestTrue("CVar", CVarJsonData.IsValid());
 		TestEqual("CVar", CVarJsonData->Values.Num(), 0);
 	});
@@ -440,17 +452,12 @@ void FEditorAppToolsetSpec::Define()
 
 	It(TEXT("SetContentBrowserPath raises a script error for an invalid path"), [this]()
 	{
-		UEditorAppToolset* Toolset = NewObject<UEditorAppToolset>();
-		UFunction* Function = Toolset->GetClass()->FindFunctionByName(TEXT("SetContentBrowserPath"));
-		if (!TestNotNull("Function", Function)) return;
-		auto ToolCall = MakeShared<UE::ToolsetRegistry::FObjectFunctionToolCall>(Toolset, Function);
-		auto Handler = MakeShared<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-		ToolCall->Execute(
-			UE::ToolsetRegistry::FObjectFunctionToolCall::FFunctionInputParamsJson(
-				TInPlaceType<FString>(),
-				TEXT(R"({"path": "/InvalidPath/DoesNotExist"})")),
-			Handler);
-		TestTrue("Script error raised", Handler->GetException().Contains(TEXT("Failed to navigate")));
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::SetContentBrowserPath(TEXT("/InvalidPath/DoesNotExist"));
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("Failed to navigate")));
 	});
 
 	It(TEXT("GetSelectedAssets and SelectAssets round-trip"), [this]()
@@ -528,17 +535,12 @@ void FEditorAppToolsetSpec::Define()
 			AddInfo(TEXT("Skipping: opening asset editors requires an active editor UI."));
 			return;
 		}
-		UEditorAppToolset* Toolset = NewObject<UEditorAppToolset>();
-		UFunction* Function = Toolset->GetClass()->FindFunctionByName(TEXT("OpenEditorForAsset"));
-		if (!TestNotNull("Function", Function)) return;
-		auto ToolCall = MakeShared<UE::ToolsetRegistry::FObjectFunctionToolCall>(Toolset, Function);
-		auto Handler = MakeShared<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-		ToolCall->Execute(
-			UE::ToolsetRegistry::FObjectFunctionToolCall::FFunctionInputParamsJson(
-				TInPlaceType<FString>(),
-				TEXT(R"({"assetPath": "/Game/NonExistent/DoesNotExist"})")),
-			Handler);
-		TestTrue("Script error raised", Handler->GetException().Contains(TEXT("is not a valid asset path")));
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::OpenEditorForAsset(TEXT("/Game/NonExistent/DoesNotExist"));
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("is not a valid asset path")));
 	});
 
 	// PIE tests
@@ -547,7 +549,7 @@ void FEditorAppToolsetSpec::Define()
 	{
 		FPIESessionOptions Options;
 		Options.WarmupSeconds = 0.1f;
-		UE::ToolsetRegistry::Testing::RunPlaySessionTest(*this,
+		UE::EditorToolset::Testing::RunPlaySessionTest(*this,
 			[Options]() { return UEditorAppToolset::StartPIE(Options); },
 			[]() { /* helper already asserts no error + IsPIERunning */ });
 	});
@@ -575,7 +577,7 @@ void FEditorAppToolsetSpec::Define()
 		FPIESessionOptions Options;
 		Options.bSimulate = true;
 		Options.WarmupSeconds = 0.1f;
-		UE::ToolsetRegistry::Testing::RunPlaySessionTest(*this,
+		UE::EditorToolset::Testing::RunPlaySessionTest(*this,
 			[Options]() { return UEditorAppToolset::StartPIE(Options); },
 			[this]()
 			{
@@ -593,7 +595,7 @@ void FEditorAppToolsetSpec::Define()
 		Options.StartTransform = ExpectedTransform;
 		Options.WarmupSeconds = 0.1f;
 
-		UE::ToolsetRegistry::Testing::RunPlaySessionTest(*this,
+		UE::EditorToolset::Testing::RunPlaySessionTest(*this,
 			[Options]() { return UEditorAppToolset::StartPIE(Options); },
 			[this, ExpectedLocation]()
 			{
