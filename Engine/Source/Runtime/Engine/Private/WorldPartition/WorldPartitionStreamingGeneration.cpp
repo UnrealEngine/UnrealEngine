@@ -128,6 +128,12 @@ public:
 		}
 	}
 
+	void PropagateDataLayersFromSource(const FWorldPartitionActorDescInstance& InSourceDescInstance, const UDataLayerManager* InDataLayerManager, const TArray<const FWorldDataLayersActorDesc*>& InDataLayerResolvers)
+	{
+		const FDataLayerInstanceNames DataLayerInstanceNames = FDataLayerUtils::ResolveDataLayerInstanceNames(InDataLayerManager, InSourceDescInstance.GetActorDesc(), InDataLayerResolvers);
+		SetDataLayerInstanceNames(DataLayerInstanceNames);
+	}
+
 	FStreamingGenerationTempActorDescInstance(FStreamingGenerationTempActorDescInstance&& InOther) = delete;
 	FStreamingGenerationTempActorDescInstance& operator=(FStreamingGenerationTempActorDescInstance&& InOther) = delete;
 
@@ -905,6 +911,9 @@ class FWorldPartitionStreamingGenerator
 		TArray<TUniquePtr<FStreamingGenerationTempActorDescInstance>>& OutCustomHLODActorPlaceholderInstances = InContainerCollectionInstanceDescriptor.CustomHLODActorPlaceholderInstances;
 		TMap<FGuid, FTransform>& EditorOnlyParentActorTransforms = InContainerCollectionInstanceDescriptor.EditorOnlyParentActorTransforms;
 
+		// Custom HLOD placeholders need their data layers propagated after the main iteration completes, so OutDataLayerResolvers is fully populated.
+		TArray<TPair<FStreamingGenerationTempActorDescInstance*, const FWorldPartitionActorDescInstance*>> PendingCustomHLODDataLayerPropagation;
+
 		// Should we handle unsaved or newly created actors?
 		const bool bShouldHandleUnsavedActors = bHandleUnsavedActors && InContainerID.IsMainContainer();
 
@@ -1017,6 +1026,7 @@ class FWorldPartitionStreamingGenerator
 				
 					// Register placeholder actor desc view
 					TUniquePtr<FStreamingGenerationTempActorDescInstance>& HLODPlaceholderRef = OutCustomHLODActorPlaceholderInstances.Add_GetRef(MakeUnique<FStreamingGenerationTempActorDescInstance>(Iterator->GetContainerInstance(), HLODPlaceholderActor));
+					PendingCustomHLODDataLayerPropagation.Emplace(HLODPlaceholderRef.Get(), *Iterator);
 					RegisterActorDescView(FStreamingGenerationActorDescView(OutActorDescViewMap, HLODPlaceholderRef.Get(), false));
 
 					// Destroy placeholder actor since we only need its actor descriptor.
@@ -1066,6 +1076,11 @@ class FWorldPartitionStreamingGenerator
 			{
 				OutEditorOnlyActorDescSet.Add(Iterator->GetGuid());
 			}
+		}
+
+		for (const TPair<FStreamingGenerationTempActorDescInstance*, const FWorldPartitionActorDescInstance*>& Pending : PendingCustomHLODDataLayerPropagation)
+		{
+			Pending.Key->PropagateDataLayersFromSource(*Pending.Value, DataLayerManager, OutDataLayerResolvers);
 		}
 
 		// Register transforms from editor-only parents as the childs won't be properly offset if they are not present
@@ -1122,7 +1137,7 @@ class FWorldPartitionStreamingGenerator
 			if (WorldPartitionStandaloneHLODSubsystem)
 			{
 				// Standalone HLOD actors
-				WorldPartitionStandaloneHLODSubsystem->ForEachStandaloneHLODActorWithLevelInstanceGuid([this, &OutStandaloneHLODActorInstances, &OutCustomHLODActorPlaceholderInstances, &OutActorDescViewMap, &InActorDescCollection, &RegisterActorDescView](AWorldPartitionStandaloneHLOD* StandaloneHLODActor, const FGuid& LevelInstanceGuid)
+				WorldPartitionStandaloneHLODSubsystem->ForEachStandaloneHLODActorWithLevelInstanceGuid([this, &OutStandaloneHLODActorInstances, &OutCustomHLODActorPlaceholderInstances, &OutActorDescViewMap, &OutDataLayerResolvers, &InActorDescCollection, &RegisterActorDescView](AWorldPartitionStandaloneHLOD* StandaloneHLODActor, const FGuid& LevelInstanceGuid)
 				{
 					if (InActorDescCollection.FindHandlingContainerInstance(StandaloneHLODActor))
 					{
@@ -1188,6 +1203,7 @@ class FWorldPartitionStreamingGenerator
 										HLODPlaceholderActor->SetIsSpatiallyLoaded(true);
 
 										TUniquePtr<FStreamingGenerationTempActorDescInstance>& HLODPlaceholderRef = OutCustomHLODActorPlaceholderInstances.Add_GetRef(MakeUnique<FStreamingGenerationTempActorDescInstance>(StandaloneHLODActorRef->GetContainerInstance(), HLODPlaceholderActor));
+										HLODPlaceholderRef->PropagateDataLayersFromSource(*HLODActorDescInstance, DataLayerManager, OutDataLayerResolvers);
 										RegisterActorDescView(FStreamingGenerationActorDescView(OutActorDescViewMap, HLODPlaceholderRef.Get(), false));
 
 										WorldPartitionContext->GetWorld()->DestroyActor(HLODPlaceholderActor, false, false);
