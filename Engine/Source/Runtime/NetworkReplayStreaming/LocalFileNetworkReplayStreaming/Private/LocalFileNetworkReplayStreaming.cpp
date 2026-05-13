@@ -71,7 +71,7 @@ namespace UE::Net::LocalFileReplay
 	TAutoConsoleVariable<bool> CVarbUsePlayerAccountIdPostfix(
 		TEXT("localReplay.UsePlayerAccountIdPostfix"),
 #if UE_BUILD_SHIPPING
-		false
+		false,
 #else
 		true,
 #endif
