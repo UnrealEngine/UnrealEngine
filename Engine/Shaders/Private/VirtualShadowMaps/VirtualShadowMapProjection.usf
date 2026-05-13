@@ -1,6 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../Common.ush"
+
+#define VSM_PLATFORM_PROJECTION_SHADER 1
+#ifdef OVERRIDE_VSM_PLATFORM_CONFIG_USH
+#include "/Platform/Private/VSMPlatformConfig.ush"
+#endif
+
 #include "../SceneTexturesCommon.ush"
 #include "../Substrate/Substrate.ush"
 #include "../DeferredShadingCommon.ush"
