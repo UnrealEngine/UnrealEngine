@@ -11,17 +11,37 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Internationalization/Regex.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/ObjectThumbnail.h"
 #include "Misc/PackageName.h"
+#include "ObjectTools.h"
 #include "PackageTools.h"
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 
-
 namespace UE::MetaHuman::UnpackUtilities
 {
 namespace Private
 {
+
+void SetBlankThumbnailForAsset(UObject* Asset)
+{
+    if (!Asset || !Asset->GetPackage()) 
+	{
+		return;
+	}
+
+    // Set a thumbnail with a single black pixel, so that it doesn't get re-rendered on save
+    FObjectThumbnail Thumb;
+    Thumb.SetImageSize(1, 1);
+    TArray<uint8>& Bytes = Thumb.AccessImageData();
+    Bytes.SetNumZeroed(4);
+
+    ThumbnailTools::CacheThumbnail(
+        Asset->GetFullName(),
+        &Thumb,
+        Asset->GetPackage());
+}
 
 bool TryMoveObjectToAssetPackage(TNotNull<UObject*> Object, FStringView NewAssetPackageName)
 {
@@ -58,6 +78,13 @@ bool TryMoveObjectToAssetPackage(TNotNull<UObject*> Object, FStringView NewAsset
 	Object->ClearFlags(RF_Transient);
 	Object->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
 	Object->MarkPackageDirty();
+
+	// Set a blank thumbnail on every unpacked asset.
+	// 
+	// Without this, when the unpacked assets are saved, all the thumbnails are rendered at once,
+	// causing a GPU driver crash. In the long term we should fix the crash, but this works around
+	// it for now.
+	SetBlankThumbnailForAsset(Object);
 
 	// Notify the asset registry so that the asset appears in the Content Browser
 	if (!ExistingAsset)
