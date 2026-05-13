@@ -162,10 +162,9 @@ AActor* UE::Composite::TryResolveSpawnable(const FCompositeSpawnableBinding& Bin
 			continue;
 		}
 
-		FMovieSceneObjectBindingID TargetObjectBindingID = UE::MovieScene::FRelativeObjectBindingID(Binding.BindingId);
-
-		TArrayView<TWeakObjectPtr<>> BoundObjects = TargetObjectBindingID.ResolveBoundObjects(FMovieSceneSequenceID(), PlaybackState.ToSharedRef());
-		for (const TWeakObjectPtr<>& WeakObj : BoundObjects)
+		// MovieSceneSequenceID::Root (0), not FMovieSceneSequenceID() (-1 / Invalid), identifies the
+		// root sequence; the latter triggers Hierarchy lookup that ensures during sequencer teardown.
+		for (const TWeakObjectPtr<>& WeakObj : Player->FindBoundObjects(Binding.BindingId, MovieSceneSequenceID::Root))
 		{
 			if (AActor* Actor = Cast<AActor>(WeakObj.Get()))
 			{
