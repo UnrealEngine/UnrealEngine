@@ -4943,7 +4943,9 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 			TConstArrayView<FValue*> ValueComponents = Value->As<FComposite>()->GetComponents();
 			for (int32 i = 0; i < ValueComponents.Num(); ++i)
 			{
-				const FValueRef ComponentDerivative = AnalyticalPartialDerivativeImpl(E, ValueComponents[i], Axis, bReportErrors);
+				FValueRef ComponentDerivative = AnalyticalPartialDerivativeImpl(E, ValueComponents[i], Axis, bReportErrors);
+				// Cast derivative to the original component type to deal with any promotion to LWC in the derivative chain.
+				ComponentDerivative = E.Cast(ComponentDerivative, ValueComponents[i]->Type);
 				if (!ComponentDerivative.IsValid())
 				{
 					return ComponentDerivative;
