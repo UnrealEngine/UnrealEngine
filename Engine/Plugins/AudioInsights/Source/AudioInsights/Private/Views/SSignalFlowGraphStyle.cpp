@@ -53,15 +53,22 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		FLinearColor GetConnectionColor(const float AmplitudeValue, const float WireSplineAmplitudePowerFactor, const bool bIsSourceBusConnection)
+		FLinearColor GetConnectionColor(const ESignalFlowEntryType ReceiverEntryType, const float AmplitudeValue, const float WireSplineAmplitudePowerFactor, const bool bIsSourceBusConnection, const bool bIsSendLabelHovered)
 		{
+			if (bIsSendLabelHovered)
+			{
+				return GetNodeAccentColor(ReceiverEntryType).GetSpecifiedColor();
+			}
+
+			const float ScaledAmplitude = FMath::Pow(AmplitudeValue, WireSplineAmplitudePowerFactor);
+
 			if (bIsSourceBusConnection)
 			{
 				constexpr float MaxAlpha = 0.5f;
-				return FLinearColor::LerpUsingHSV(FStyleColors::White25.GetSpecifiedColor(), GetNodeAccentColor(ESignalFlowEntryType::SoundSource).GetSpecifiedColor().CopyWithNewOpacity(MaxAlpha), FMath::Pow(AmplitudeValue, WireSplineAmplitudePowerFactor));
+				return FLinearColor::LerpUsingHSV(FStyleColors::White25.GetSpecifiedColor(), GetNodeAccentColor(ReceiverEntryType).GetSpecifiedColor().CopyWithNewOpacity(MaxAlpha), ScaledAmplitude);
 			}
 
-			return FLinearColor::LerpUsingHSV(FStyleColors::Hover.GetSpecifiedColor(), FStyleColors::AccentWhite.GetSpecifiedColor(), FMath::Pow(AmplitudeValue, WireSplineAmplitudePowerFactor));
+			return FLinearColor::LerpUsingHSV(FStyleColors::Hover.GetSpecifiedColor(), FStyleColors::AccentWhite.GetSpecifiedColor(), ScaledAmplitude);
 		}
 
 		FVector2d GetSplineStartDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor)

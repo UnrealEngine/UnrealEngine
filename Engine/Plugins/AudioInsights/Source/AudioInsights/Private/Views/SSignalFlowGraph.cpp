@@ -312,6 +312,28 @@ namespace UE::Audio::Insights
 		return FReply::Unhandled();
 	}
 
+	bool SSignalFlowGraph::IsCursorNearSendLabel(const FVector2D& CursorPosInViewport, const FVector2D& SendLabelPos) const
+	{
+		using namespace SSignalFlowGraphStyle;
+
+		// Offset from the wire connection point towards the center of the send label icon
+		const float IconOffset = SendLabelVerticalWidth * ZoomScaleFactor * 0.5f;
+		FVector2D IconCenter = SendLabelPos;
+		if (Orientation == EOrientation::Orient_Horizontal)
+		{
+			IconCenter.X -= IconOffset;
+		}
+		else
+		{
+			IconCenter.Y -= IconOffset;
+		}
+
+		const float ScaledRadius = SendLabelHoverRadius * ZoomScaleFactor;
+		const float DistanceSquared = FVector2D::DistSquared(CursorPosInViewport, IconCenter);
+
+		return DistanceSquared <= (ScaledRadius * ScaledRadius);
+	}
+
 	FReply SSignalFlowGraph::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
 		if (bIsDraggingToMove && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
@@ -356,6 +378,8 @@ namespace UE::Audio::Insights
 
 		const bool bHighlightPathModeActive = HighlightPathActive.Get() && IsInHighlightedPath.IsBound();
 
+		const FVector2D CursorPosInViewport = VerticalScrollBoxPinned->GetCachedGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+
 		for (const TSharedPtr<ISignalFlowNode>& Node : *ListSource)
 		{
 			if (!Node->IsRealNode())
@@ -392,6 +416,7 @@ namespace UE::Audio::Insights
 													**LinkedSourceNode,
 													LocalBoundsBox,
 													ViewportPosInGraph,
+													CursorPosInViewport,
 													SendLevel,
 													SendLabelIndex,
 													bIsSourceBusConnection,
@@ -419,6 +444,7 @@ namespace UE::Audio::Insights
 													**BusPatchOutputNode,
 													LocalBoundsBox,
 													ViewportPosInGraph,
+													CursorPosInViewport,
 													SendLevel,
 													SendLabelIndex,
 													bIsBusConnection,
@@ -447,6 +473,7 @@ namespace UE::Audio::Insights
 													*OutputNode,
 													LocalBoundsBox,
 													ViewportPosInGraph,
+													CursorPosInViewport,
 													SendLevel,
 													OutputIndex,
 													bIsSourceBusConnection,
@@ -466,6 +493,7 @@ namespace UE::Audio::Insights
 												  const SSignalFlowGraphNode& ReceiverNode,
 												  const FBox2D& LocalBoundsBox,
 												  const FVector2D& ViewportPosInGraph,
+												  const FVector2D& CursorPosInViewport,
 												  const float SendLevel,
 												  const int32 SendLabelIndex,
 												  const bool bIsSourceBusConnection,
@@ -488,16 +516,19 @@ namespace UE::Audio::Insights
 											   || (IsInHighlightedPath.Execute(SenderNode.GetNodeEntryKey())
 												&& IsInHighlightedPath.Execute(ReceiverNode.GetNodeEntryKey()));
 
-		if (bConnectionIsOnHighlightedPath && AnimateWires.Get() && SenderEntry.IsValid() && SenderEntry->Amplitude.IsSet() && !SenderEntry->IsEntryAmplitudeWindowSilent())
+		const bool bIsSendLabelHovered = IsCursorNearSendLabel(CursorPosInViewport, SendPosInView);
+
+		if ((bConnectionIsOnHighlightedPath || bIsSendLabelHovered) && AnimateWires.Get() && SenderEntry.IsValid() && SenderEntry->Amplitude.IsSet() && !SenderEntry->IsEntryAmplitudeWindowSilent())
 		{
-			LayerId = AnimateWire(AllottedGeometry, OutDrawElements, LayerId, SenderEntry, SendPos, ReceiverPos, SendLevel, bIsSourceBusConnection);
+			LayerId = AnimateWire(AllottedGeometry, OutDrawElements, LayerId, SenderEntry, ReceiverNode.GetNodeEntryKey().EntryType, SendPos, ReceiverPos, SendLevel, bIsSourceBusConnection, bIsSendLabelHovered);
 		}
 		else
 		{
-			const float ScaledSplineThickness = FMath::Max(SplineThicknessDefault * ZoomScaleFactor, SplineThicknessMin);
-			FLinearColor ConnectionColor = GetConnectionColor(0.0f, WireSplineAmplitudePowerFactor, bIsSourceBusConnection);
+			const float ThicknessMultiplier = bIsSendLabelHovered ? HoveredWireThicknessMultiplier : 1.0f;
+			const float ScaledSplineThickness = FMath::Max(SplineThicknessDefault * ZoomScaleFactor * ThicknessMultiplier, SplineThicknessMin);
+			FLinearColor ConnectionColor = GetConnectionColor(ReceiverNode.GetNodeEntryKey().EntryType, 0.0f, WireSplineAmplitudePowerFactor, bIsSourceBusConnection, bIsSendLabelHovered);
 
-			if (!bConnectionIsOnHighlightedPath)
+			if (!bConnectionIsOnHighlightedPath && !bIsSendLabelHovered)
 			{
 				ConnectionColor.A *= NonHighlightedPathAlphaFactor;
 			}
@@ -523,12 +554,16 @@ namespace UE::Audio::Insights
 										FSlateWindowElementList& OutDrawElements,
 										int32 LayerId,
 										const TSharedPtr<FSignalFlowDashboardEntry>& Entry,
+										const ESignalFlowEntryType ReceiverEntryType,
 										const FVector2D& ConnectionStartPos,
 										const FVector2D& ConnectionEndPos,
 										const float SendLevel,
-										const bool bIsSourceBusConnection) const
+										const bool bIsSourceBusConnection,
+										const bool bIsSendLabelHovered) const
 	{
 		using namespace SSignalFlowGraphStyle;
+		const float ThicknessMultiplier = bIsSendLabelHovered ? HoveredWireThicknessMultiplier : 1.0f;
+		const float HeightMultiplier = bIsSendLabelHovered ? HoveredWireHeightMultiplier : 1.0f;
 
 		if (!Entry.IsValid())
 		{
@@ -580,7 +615,8 @@ namespace UE::Audio::Insights
 											 Prop,
 											 AnimateWireTopPoints,
 											 AnimateWireBottomPoints,
-											 LastPointPos);
+											 LastPointPos,
+											 HeightMultiplier);
 
 			InterpolationAmount += AmpIndexDelta;
 			while (InterpolationAmount >= 1.0f)
@@ -591,7 +627,9 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		const FLinearColor ConnectionColor(GetConnectionColor(Entry->Amplitude.GetValue(), WireSplineAmplitudePowerFactor, bIsSourceBusConnection));
+		const FLinearColor ConnectionColor(GetConnectionColor(ReceiverEntryType, Entry->Amplitude.GetValue(), WireSplineAmplitudePowerFactor, bIsSourceBusConnection, bIsSendLabelHovered));
+		const float AnimatedThickness = SplineAnimatedWireThickness * ZoomScaleFactor * ThicknessMultiplier;
+
 		FSlateDrawElement::MakeLines(OutDrawElements,
 									 ++LayerId,
 									 AllottedGeometry.ToPaintGeometry(),
@@ -599,7 +637,7 @@ namespace UE::Audio::Insights
 									 ESlateDrawEffect::None,
 									 ConnectionColor,
 									 true, /* bAntialias */
-									 SplineAnimatedWireThickness * ZoomScaleFactor);
+									 AnimatedThickness);
 
 		FSlateDrawElement::MakeLines(OutDrawElements,
 									 ++LayerId,
@@ -608,7 +646,7 @@ namespace UE::Audio::Insights
 									 ESlateDrawEffect::None,
 									 ConnectionColor,
 									 true, /* bAntialias */
-									 SplineAnimatedWireThickness * ZoomScaleFactor);
+									 AnimatedThickness);
 
 		return LayerId;
 	}
@@ -621,7 +659,8 @@ namespace UE::Audio::Insights
 															const float Prop,
 															TArray<FVector2D>& OutTopPoints,
 															TArray<FVector2D>& OutBottomPoints,
-															FVector2D& OutLastPoint) const
+															FVector2D& OutLastPoint,
+															const float HeightMultiplier) const
 	{
 		using namespace SSignalFlowGraphStyle;
 
@@ -632,7 +671,7 @@ namespace UE::Audio::Insights
 														 Prop);
 
 		const float SplineThickness = FMath::Lerp(SplineThicknessDefault * SplineThicknessScalarMin, SplineThicknessDefault * WireSplineThicknessScalarMax, FMath::Pow(Amplitude, WireSplineAmplitudePowerFactor)) * ZoomScaleFactor;
-		const float PointHeight = SplineThickness * 0.25f * FMath::Min(ZoomScaleFactor, 1.0f); // Collapse wires closer to single points when far away
+		const float PointHeight = SplineThickness * 0.25f * FMath::Min(ZoomScaleFactor, 1.0f) * HeightMultiplier; // Collapse wires closer to single points when far away
 
 		const FVector2D LastTangent(SplinePoint.X - OutLastPoint.X, SplinePoint.Y - OutLastPoint.Y);
 		const FVector2D Normal = FVector2D(LastTangent.Y, -1.0f * LastTangent.X).GetSafeNormal();
