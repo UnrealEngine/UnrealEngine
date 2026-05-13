@@ -28,8 +28,12 @@ class UCineAssemblyFactory : public UFactory
 	GENERATED_BODY()
 
 public:
-	/** Takes a pre-configured, transient assembly, creates a valid package for it, and initializes it */
-	static void CreateConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
+	/**
+	 * Takes a pre-configured, transient assembly, creates a valid package for it, and initializes it.
+	 * Returns true on success. Returns false if the assembly could not be persisted (e.g. resulting package path was too long).
+	 * When called recursively for a SubAssembly, a false return is the caller's signal to remove the dangling section from the parent.
+	 */
+	static bool CreateConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
 
 	/** Create a valid package for each SubAssembly found in a SubSequence or Shot Track of the input Assembly's MovieScene */
 	static void CreateConfiguredSubAssemblies(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
