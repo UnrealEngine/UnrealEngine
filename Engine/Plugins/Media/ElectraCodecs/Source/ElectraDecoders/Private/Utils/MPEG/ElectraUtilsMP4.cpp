@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Utils/MPEG/ElectraUtilsMP4.h"
+#include "MP4Utilities.h"
 #include "Features/IModularFeatures.h"
 #include "IElectraCodecFactoryModule.h"
 #include "IElectraCodecFactory.h"
@@ -223,11 +224,13 @@ namespace ElectraDecodersUtil
 								}
 								else
 								{
-									// Non-integer rate (e.g. 29.97): encode as milliFPS/1000.
-									// We can't pass the raw rational (TotalSamples*Timescale / TotalDuration)
-									// to FFrameRate directly because that uint32 multiplication overflows
-									// for videos longer than ~26 minutes at 90kHz timescale.
-									cvid.FrameRate = FFrameRate(FMath::RoundToInt32(AvgFps * 1000), 1000);
+									// Non-integer rate (e.g. 29.97): use 128-bit integer math to safely
+									// compute milliFPS without uint32 overflow on long videos.
+									// Bias by TotalDuration/2000 to round instead of truncate
+									// (the /2000 accounts for the ×1000 inside ConvertToTimescale).
+									int64 Numerator = (int64)TotalSamples * Timescale + TotalDuration / 2000;
+									int64 MilliFps = MP4Utilities::ConvertToTimescale(1000, Numerator, (uint32)TotalDuration);
+									cvid.FrameRate = FFrameRate((int32)MilliFps, 1000);
 								}
 							}
 						}
