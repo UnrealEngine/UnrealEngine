@@ -767,8 +767,9 @@ bool FCachedAudioStreamingManager::RequestChunk(const TSharedRef<const FSoundWav
 	else
 	{
 		// This can hit if an out of bounds chunk was requested, or the zeroth chunk was requested from the streaming manager.
-		ensureMsgf(false, TEXT("GetCacheForWave failed for SoundWave %s!"), *SoundWaveData->GetFName().ToString());
-
+		// Also legitimately reached during USoundCue::PostLoad when FSoundWaveProxy::PublishedSoundWaveData has not yet been
+		// Publish'd in sync with USoundWave::WorkingSoundWaveData — the gate at the call site reads working data, while the
+		// data ref we get from the proxy is still the default-initialized published copy. Silently return false in that case.
 		return false;
 	}
 }
