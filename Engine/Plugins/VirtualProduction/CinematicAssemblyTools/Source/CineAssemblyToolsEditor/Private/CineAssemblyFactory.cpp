@@ -312,10 +312,25 @@ namespace UE::CineAssemblyTools::Private
 		FString UniqueAssetName;
 		AssetTools.CreateUniqueAssetName(DestinationPath / ResolvedName.ToString(), FString(), UniquePackageName, UniqueAssetName);
 
+		// Validate the final package path length before attempting to create a new asset
+		FText InvalidPackageError;
+		if (!AssetViewUtils::IsValidPackageForCooking(UniquePackageName, InvalidPackageError))
+		{
+			UE_LOGF(LogCineAssemblyFactory, Warning, "Cannot create associated asset at '%ls' for assembly '%ls': %ls", *UniquePackageName, *Assembly->GetPathName(), *InvalidPackageError.ToString());
+			return nullptr;
+		}
+
 		if (!SourceAsset)
 		{
 			UFactory* Factory = CreateFactoryForClass(AssetClass);
-			return AssetTools.CreateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), AssetClass, Factory);
+			UObject* NewAsset = AssetTools.CreateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), AssetClass, Factory);
+
+			if (!NewAsset)
+			{
+				UE_LOGF(LogCineAssemblyFactory, Warning, "Failed to create associated asset at '%ls' for assembly '%ls'", *UniquePackageName, *Assembly->GetPathName());
+			}
+
+			return NewAsset;
 		}
 
 		// Special case handling for World Partition levels. Load all external actor packages into memory so that they are properly duplicated.
@@ -407,8 +422,10 @@ bool UCineAssemblyFactory::MakeUniqueNameAndPath(UCineAssembly* ConfiguredAssemb
 	const FString DesiredPackageName = MakeAssemblyPackageName(ConfiguredAssembly, CreateAssetPath);
 
 	// Ensure the package name length does not exceed the maximum cook path length as this may cause issues later on.
-	if (FText OutErrorMessage; !AssetViewUtils::IsValidPackageForCooking(DesiredPackageName, OutErrorMessage))
+	FText InvalidPackageError;
+	if (!AssetViewUtils::IsValidPackageForCooking(DesiredPackageName, InvalidPackageError))
 	{
+		UE_LOGF(LogCineAssemblyFactory, Warning, "Cannot create assembly at '%ls': %ls", *DesiredPackageName, *InvalidPackageError.ToString());
 		return false;
 	}
 
@@ -435,12 +452,13 @@ bool UCineAssemblyFactory::MakeUniqueNameAndPath(UCineAssembly* ConfiguredAssemb
 	return true;
 }
 
-void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath)
+bool UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath)
 {
 	// The intended use of this function is to take a pre-configured, transient assembly, create a valid package for it, and initialize it.
+	// If the input Assembly has already been persisted, early-out but treat as a success so callers know the ConfiguredAssembly is already valid.
 	if (ConfiguredAssembly->GetPackage() != GetTransientPackage())
 	{
-		return;
+		return true;
 	}
 
 	// Evaluate the name of the assembly
@@ -457,7 +475,7 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 	FString UniqueAssetName;
 	if (!MakeUniqueNameAndPath(ConfiguredAssembly, CreateAssetPath, UniquePackageName, UniqueAssetName))
 	{
-		return;
+		return false;
 	}
 
 	// The input assembly object was created in the transient package while its properties were configured.
@@ -507,6 +525,8 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 	// Refresh the content browser to make any new assets and folders are immediately visible
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
 	ContentBrowser.SetSelectedPaths({ CreateAssetPath }, true);
+
+	return true;
 }
 
 void UCineAssemblyFactory::CreateConfiguredSubAssemblies(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath)
@@ -539,7 +559,16 @@ void UCineAssemblyFactory::CreateConfiguredSubAssemblies(UCineAssembly* Configur
 
 						SubAssembly->PathRelativeToParent.Resolved = UCineAssemblyNamingTokens::GetResolvedText(SubAssembly->PathRelativeToParent.Template, ConfiguredAssembly);
 
-						CreateConfiguredAssembly(SubAssembly, CreateAssetPath / SubAssembly->PathRelativeToParent.Resolved.ToString());
+						// If SubAssembly creation fails, drop the dangling section so the parent isn't left pointing at a transient SubAssembly
+						const bool bResult = CreateConfiguredAssembly(SubAssembly, CreateAssetPath / SubAssembly->PathRelativeToParent.Resolved.ToString());
+						if (!bResult)
+						{
+							UE_LOGF(LogCineAssemblyFactory, Warning, "Failed to create SubAssembly '%ls'. Removing it from parent '%ls'.",
+								*SubAssembly->AssemblyName.Resolved.ToString(),
+								*ConfiguredAssembly->GetPathName());
+
+							SectionsToRemove.Add(SubSection);
+						}
 					}
 				}
 			}
@@ -614,6 +643,17 @@ void UCineAssemblyFactory::CreateAssociatedAssets(UCineAssembly* ConfiguredAssem
 		{
 			AssetDesc.CreatedAsset = NewAsset;
 		}
+		else
+		{
+			UE_LOGF(LogCineAssemblyFactory, Warning, "Failed to create Associated Asset '%ls'. Removing it from assembly '%ls'.", *AssetDesc.AssetName.Template, *ConfiguredAssembly->GetPathName());
+		}
+	}
+
+	// Remove any asset descriptors that failed to be created so the assembly doesn't persist with dangling entries that have no valid asset.
+	const int32 NumRemoved = ConfiguredAssembly->AssociatedAssets.RemoveAll([](const FAssemblyAssociatedAssetDesc& AssetDesc) { return AssetDesc.CreatedAsset.IsNull(); });
+	if (NumRemoved > 0)
+	{
+		ConfiguredAssembly->ValidateMetadataLinks();
 	}
 
 	// Auto-populate metadata fields that are linked to associated assets
