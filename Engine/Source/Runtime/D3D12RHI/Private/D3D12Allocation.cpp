@@ -296,6 +296,7 @@ void FD3D12BuddyAllocator::Initialize()
 			Desc.Flags |= FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED;
 		}
 
+		CA_SUPPRESS(6235);
 		const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
 		const bool bIsGPUOnlyHeap = IsGPUOnly(InitConfig.HeapType);
 
