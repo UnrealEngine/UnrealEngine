@@ -68,6 +68,12 @@ FIoStatus LoadContainers(
 			return true;
 		});
 
+		// Sort using the uncompressed chunk offset. This is different from the offset on disk.
+		Container.ChunkInfos.Sort([](const FIoStoreTocChunkInfo& LHS, const FIoStoreTocChunkInfo& RHS)
+		{
+			return LHS.Offset < RHS.Offset;
+		});
+
 		{
 			const bool bDecrypt = EnumHasAnyFlags(Reader.GetContainerFlags(), EIoContainerFlags::Encrypted);
 
