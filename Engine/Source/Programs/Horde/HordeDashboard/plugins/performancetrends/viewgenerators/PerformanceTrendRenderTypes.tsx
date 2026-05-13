@@ -32,20 +32,51 @@ export type ReferenceThresholds<T> = {
  * Reference point structure passed to ViewGenerator.
  * Strongly typed to the metric type. The ViewGenerator is responsible for
  * matching thresholds to the appropriate metrics based on testType/platform.
+ *
+ * Each reference point describes thresholds for a single applicability scope
+ * (e.g. a budget restricted to one testType + platform set). When a single budget
+ * carries thresholds for multiple testTypes, the adapter splits it into multiple
+ * reference points — one per testType — each with its own @see appliesTo"
+ * predicate. This keeps `thresholds` a clean one-per-property map.
  */
 export interface MetricReferencePoint<T extends PerformanceTrendContext> {
-    /** Identifier (e.g., "budget:abc123" or "reference:streamId"). */
+    /** Identifier (e.g., "budget:abc123:FlyThrough" or "reference:streamId"). */
     id: string;
 
-    /** Display label for legend (e.g., "Budget: My Budget"). */
+    /** Display label for legend (e.g., "Budget: My Budget (FlyThrough)"). */
     label: string;
 
     /**
      * Strongly-typed threshold values - direct property access with autocomplete.
      * Example: referencePoint.thresholds.frametimeAvg?.thresholdValue
-     * The ViewGenerator handles matching these to appropriate test types/platforms.
+     * One threshold per property per reference point. To represent multiple
+     * thresholds for the same metric (e.g. different limits per testType),
+     * emit multiple reference points each scoped via @see appliesTo.
      */
     thresholds: ReferenceThresholds<T>;
+
+    /**
+     * Optional predicate identifying which rows this reference applies to.
+     * When omitted, the reference is treated as applying to every row.
+     * Used by the detail-view cell coloring to filter references per-row before
+     * verdict aggregation; lets a single graph carry budgets scoped to
+     * different testType / platform slices without cross-contamination.
+     */
+    appliesTo?: (row: T) => boolean;
+
+    /**
+     * Optional descriptive scope information for human-facing rendering (e.g. the detail-view
+     * header that lists which budgets are colouring the table). Mirrors the data already baked
+     * into @see appliesTo" but in introspectable form, so the UI can show "Budget X
+     * [PS5, XSX] (FlyThrough)" without inverting the predicate. Optional — leave undefined for
+     * references whose scope is "applies to everything" or whose scope isn't usefully describable.
+     */
+    scope?: {
+        /** Platforms this reference applies to. Undefined / empty = applies to every platform. */
+        platforms?: string[];
+        /** Test type this reference applies to. Undefined = applies to every testType. */
+        testType?: string;
+    };
 }
 
 // #endregion -- Reference Point Types --
@@ -87,17 +118,23 @@ export interface IMetricViewGenerator<TMetric extends PerformanceTrendContext> {
         metrics: TMetric[],
         uiState: PerformanceTrendUIOptionsState,
         selectionHandler?: MetricSelectionHandler<TMetric>,
-        referencePoint?: MetricReferencePoint<TMetric>
+        referencePoints?: MetricReferencePoint<TMetric>[]
     ): IMetricView[];
 
     /**
      * Gets a view that represents a detailed perspective when a set of metrics is selected for analysis.
      * @param metrics The metrics to provide a detailed view for.
-     * @param isFilteredContext Whether the metric set was filtered or
+     * @param isFilteredContext Whether the metric set was filtered down to a single series.
      * @param uiState The UI options.
+     * @param referencePoints Optional reference points whose thresholds drive cell coloring in the detail view.
      * @returns A single @see IMetricDetailedView representing a detailed analysis.
      */
-    getSelectedDetailView(metrics: TMetric[], isFilteredContext: boolean, uiState: PerformanceTrendUIOptionsState): IMetricDetailedView;
+    getSelectedDetailView(
+        metrics: TMetric[],
+        isFilteredContext: boolean,
+        uiState: PerformanceTrendUIOptionsState,
+        referencePoints?: MetricReferencePoint<TMetric>[]
+    ): IMetricDetailedView;
 
     /**
      * Gets the viewable properties for this metric type.

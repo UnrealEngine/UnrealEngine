@@ -35,8 +35,24 @@ import { MetricReferencePoint } from "./viewgenerators/PerformanceTrendRenderTyp
 
 // #region -- Visual Components --
 
-const DEFAULT_RENDER_COMPONENT_WIDTH = 900;
+const DEFAULT_RENDER_COMPONENT_WIDTH = 1200;
 const DEFAULT_RENDER_COMPONENT_HEIGHT = 500;
+
+/**
+ * Shared TooltipHost configuration for sidebar controls. Every sidebar tooltip anchors the
+ * callout to the right of its target so the hint never covers other controls in the column.
+ * Spread into a TooltipHost via `{...sidebarTooltipProps}`.
+ */
+const sidebarTooltipProps = {
+    calloutProps: { directionalHint: DirectionalHint.rightCenter }
+} as const;
+
+/**
+ * Shared inline style for the inner `<div>` used as TooltipHost content. Clamps the tooltip's
+ * rendered width so longer descriptions wrap to a readable column rather than stretching to
+ * fit the longest line.
+ */
+const sidebarTooltipContentStyle: React.CSSProperties = { maxWidth: 300 };
 
 function selectDataProviderAndViewGenerator(performanceTrendOptions: PerformanceTrendOptionsController): { dataProvider: PerformanceTrendDataHandler<MetricConstraint> | undefined, viewGenerator: IMetricViewGenerator<MetricConstraint> | undefined } {
     const metricType = performanceTrendOptions.state.publishedEnabledMetricSummaryTypes.length === 0 ? NO_RESOLVE_TYPE_FOUND : decodeMetricTypeKey(performanceTrendOptions.state.publishedEnabledMetricSummaryTypes[0])?.summaryType ?? NO_RESOLVE_TYPE_FOUND;
@@ -213,24 +229,60 @@ const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer
                         <Stack style={{ paddingTop: 0, paddingBottom: 4 }}>
                             <Label>Performance Trend Filters</Label>
                         </Stack>
-                        <TestProjectDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
-                        <TestIdentitiesTypeDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
-                        <MetricSummaryTypeDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
-                        <TestTypeDropdownMulti handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
-                        <StreamDropdownMulti handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
-                        <PlatformDropdownMulti handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
-                        <CommitDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
                         <TooltipHost content={
-                            <Stack style={{ maxWidth: 300 }}>
-                                <Stack>
-                                    Clears the current Project / Test Identity / Summary Type/ Commit Range selection.
-                                </Stack>
-                            </Stack>
-                        }
-                            calloutProps={{
-                                directionalHint: DirectionalHint.rightCenter
-                            }}
-                        >
+                            <div style={sidebarTooltipContentStyle}>
+                                The project to view data on.
+                            </div>
+                        } {...sidebarTooltipProps}>
+                            <TestProjectDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
+                        </TooltipHost>
+                        <TooltipHost content={
+                            <div style={sidebarTooltipContentStyle}>
+                                The test identity to filter for. This is the test methodology, and is most appropriately thought of as a test method (e.g. fly through; multi-camera; sequence) & level combination. E.g. 'Manhattan_CentralPark-Fly-through'.
+                            </div>
+                        } {...sidebarTooltipProps}>
+                            <TestIdentitiesTypeDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
+                        </TooltipHost>
+                        <TooltipHost content={
+                            <div style={sidebarTooltipContentStyle}>
+                                The performance summary metric to filter on. This is the fundamental performance data used throughout, and is often a collection of common metrics & measures.
+                            </div>
+                        } {...sidebarTooltipProps}>
+                            <MetricSummaryTypeDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
+                        </TooltipHost>
+                        <TooltipHost content={
+                            <div style={sidebarTooltipContentStyle}>
+                                The type of test, which fundamentally sets the context. E.g. Perf, GPU Perf. This often has specific settings enabled, and as a result is best considered individually.
+                            </div>
+                        } {...sidebarTooltipProps}>
+                            <TestTypeDropdownMulti handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
+                        </TooltipHost>
+                        <TooltipHost content={
+                            <div style={sidebarTooltipContentStyle}>
+                                The streams to include results from.
+                            </div>
+                        } {...sidebarTooltipProps}>
+                            <StreamDropdownMulti handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
+                        </TooltipHost>
+                        <TooltipHost content={
+                            <div style={sidebarTooltipContentStyle}>
+                                The platforms to include results from.
+                            </div>
+                        } {...sidebarTooltipProps}>
+                            <PlatformDropdownMulti handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
+                        </TooltipHost>
+                        <TooltipHost content={
+                            <div style={sidebarTooltipContentStyle}>
+                                The changelist range to include results from.
+                            </div>
+                        } {...sidebarTooltipProps}>
+                            <CommitDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
+                        </TooltipHost>
+                        <TooltipHost content={
+                            <div style={sidebarTooltipContentStyle}>
+                                Clears all filter selections (Project, Test Identity, Summary Type, Test Type, Streams, Platforms, Commit Range).
+                            </div>
+                        } {...sidebarTooltipProps}>
                             <PrimaryButton text="Clear" onClick={() => {
                                 runInAction(() => {
                                     performanceTrendOptions.getTransactionSession().clearAll();
@@ -252,16 +304,12 @@ const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer
                             <Label>Performance Budgets</Label>
                         </Stack>
                         <TooltipHost content={
-                            <div style={{ maxWidth: 300 }}>
+                            <div style={sidebarTooltipContentStyle}>
                                 <div>
                                     Select a saved performance budget to compare against. Budgets define threshold values for metrics.
                                 </div>
                             </div>
-                        }
-                            calloutProps={{
-                                directionalHint: DirectionalHint.rightCenter
-                            }}
-                        >
+                        } {...sidebarTooltipProps}>
                             <Dropdown
                                 label="Active Budget"
                                 selectedKey={selectedBudgetId ?? ''}
@@ -273,18 +321,14 @@ const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer
                             />
                         </TooltipHost>
                         <TooltipHost content={
-                            <div style={{ maxWidth: 300 }}>
+                            <div style={sidebarTooltipContentStyle}>
                                 <div>
                                     {selectedBudgetId
                                         ? "Edit the currently selected performance budget."
                                         : "Create a new performance budget for the currently selected test types and metrics."}
                                 </div>
                             </div>
-                        }
-                            calloutProps={{
-                                directionalHint: DirectionalHint.rightCenter
-                            }}
-                        >
+                        } {...sidebarTooltipProps}>
                             <PrimaryButton
                                 text={selectedBudgetId ? "Edit Budget" : "Create Budget"}
                                 iconProps={{ iconName: selectedBudgetId ? 'Edit' : 'Add' }}
@@ -317,16 +361,12 @@ const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer
                         </Stack>
                         <ViewablePropertiesDropdown viewGenerator={viewGenerator} handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
                         <TooltipHost content={
-                            <div style={{ maxWidth: 300 }}>
+                            <div style={sidebarTooltipContentStyle}>
                                 <div>
                                     Draw line graphs with curve-interpolated lines.
                                 </div>
                             </div>
-                        }
-                            calloutProps={{
-                                directionalHint: DirectionalHint.rightCenter
-                            }}
-                        >
+                        } {...sidebarTooltipProps}>
                             <Checkbox
                                 label="Curved Lines"
                                 checked={curveGraphLine}
@@ -334,16 +374,12 @@ const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer
                             />
                         </TooltipHost>
                         <TooltipHost content={
-                            <div style={{ maxWidth: 300 }}>
+                            <div style={sidebarTooltipContentStyle}>
                                 <div>
                                     Group graph series by the selected dimensions.
                                 </div>
                             </div>
-                        }
-                            calloutProps={{
-                                directionalHint: DirectionalHint.rightCenter
-                            }}
-                        >
+                        } {...sidebarTooltipProps}>
                             <Dropdown
                                 label="Group By"
                                 selectedKey={groupByOption}
@@ -380,7 +416,7 @@ interface AnalyticsGraphClusterProps {
     viewGenerator: IMetricViewGenerator<MetricConstraint>;
     performanceTrendOptions: PerformanceTrendOptionsController;
     selectionHandler?: MetricSelectionHandler<PerformanceTrendContext>;
-    referencePoint?: MetricReferencePoint<MetricConstraint>;
+    referencePoints?: MetricReferencePoint<MetricConstraint>[];
 }
 
 type MetricDetailModalProps = {
@@ -389,10 +425,11 @@ type MetricDetailModalProps = {
     viewGenerator: IMetricViewGenerator<MetricConstraint>;
     onDismiss: () => void;
     isFilteredContext: boolean;
+    referencePoints?: MetricReferencePoint<MetricConstraint>[];
 };
 
-const MetricDetailModal: React.FC<MetricDetailModalProps> = ({ context, performanceTrendOptions, viewGenerator, onDismiss, isFilteredContext }) => {
-    const view: IMetricDetailedView = useMemo(() => viewGenerator.getSelectedDetailView(context, isFilteredContext, performanceTrendOptions.uiState), [context, viewGenerator, performanceTrendOptions.uiOptionsChangeVersion, isFilteredContext]);
+const MetricDetailModal: React.FC<MetricDetailModalProps> = ({ context, performanceTrendOptions, viewGenerator, onDismiss, isFilteredContext, referencePoints }) => {
+    const view: IMetricDetailedView = useMemo(() => viewGenerator.getSelectedDetailView(context, isFilteredContext, performanceTrendOptions.uiState, referencePoints), [context, viewGenerator, performanceTrendOptions.uiOptionsChangeVersion, isFilteredContext, referencePoints]);
     const Render = view.Render;
 
     return (
@@ -413,7 +450,7 @@ const MetricDetailModal: React.FC<MetricDetailModalProps> = ({ context, performa
             }}
             onDismiss={onDismiss}
             hidden={false}
-            minWidth={1200}
+            minWidth={1600}
             dialogContentProps={{
                 type: DialogType.close,
                 onDismiss: onDismiss,
@@ -429,7 +466,7 @@ const MetricDetailModal: React.FC<MetricDetailModalProps> = ({ context, performa
     );
 };
 
-const AnalyticsGraphCluster: React.FC<AnalyticsGraphClusterProps> = observer(({ dataProvider, viewGenerator, performanceTrendOptions, selectionHandler, referencePoint }) => {
+const AnalyticsGraphCluster: React.FC<AnalyticsGraphClusterProps> = observer(({ dataProvider, viewGenerator, performanceTrendOptions, selectionHandler, referencePoints }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const [containerWidth, setContainerWidth] = useState(0);
 
@@ -459,7 +496,7 @@ const AnalyticsGraphCluster: React.FC<AnalyticsGraphClusterProps> = observer(({ 
     //  - We do not know if it will be observed properly (derived components in getViews() impl may not be observed, as an example)
     //  - Any closures within the getViews delegate (where observed views are modulated) outside of the observable section will un-observe parameters
     //  - This is the safest way to guarantee that we perform a redraw
-    const views: IMetricView[] = useMemo(() => viewGenerator.getViews(dataProvider.data, performanceTrendOptions.uiState, selectionHandler, referencePoint), [viewGenerator, dataProvider.data, performanceTrendOptions.uiOptionsChangeVersion, referencePoint]);
+    const views: IMetricView[] = useMemo(() => viewGenerator.getViews(dataProvider.data, performanceTrendOptions.uiState, selectionHandler, referencePoints), [viewGenerator, dataProvider.data, performanceTrendOptions.uiOptionsChangeVersion, referencePoints]);
 
     const columnWidth = containerWidth ? Math.floor((containerWidth - 12) / 2) : 300;
 
@@ -493,10 +530,12 @@ const PerformanceTrendComponent: React.FC<PerformanceTrendComponentProps> = obse
         setFilteredContext(isFiltered);
     };
 
-    // Convert selected budget to reference point using adapter
-    const referencePoint = useMemo(() => {
-        if (!selectedBudget) return undefined;
-        // Use the adapter to convert budget to strongly-typed reference point
+    // Convert selected budget to one-or-more reference points. The adapter splits a budget
+    // carrying thresholds for multiple testTypes into multiple reference points — each scoped
+    // to its testType via its own `appliesTo` predicate — so downstream cell coloring and
+    // graph reference lines render correctly per row.
+    const referencePoints = useMemo(() => {
+        if (!selectedBudget) return [];
         return keyStatsReferenceAdapter.fromBudget(selectedBudget);
     }, [selectedBudget]);
 
@@ -522,8 +561,8 @@ const PerformanceTrendComponent: React.FC<PerformanceTrendComponentProps> = obse
             No data available for the selected filters.
         </Text>) : (
         <Stack styles={{ root: { width: "100%" } }} tokens={{ childrenGap: 24 }}>
-            {selectedMetric && (<MetricDetailModal context={selectedMetric} viewGenerator={viewGenerator} performanceTrendOptions={performanceTrendOptions} onDismiss={() => setSelectedMetric(null)} isFilteredContext={filteredContext} />)}
-            <AnalyticsGraphCluster dataProvider={dataProvider} viewGenerator={viewGenerator} performanceTrendOptions={performanceTrendOptionsController} selectionHandler={handleMetricSelection} referencePoint={referencePoint} />
+            {selectedMetric && (<MetricDetailModal context={selectedMetric} viewGenerator={viewGenerator} performanceTrendOptions={performanceTrendOptions} onDismiss={() => setSelectedMetric(null)} isFilteredContext={filteredContext} referencePoints={referencePoints} />)}
+            <AnalyticsGraphCluster dataProvider={dataProvider} viewGenerator={viewGenerator} performanceTrendOptions={performanceTrendOptionsController} selectionHandler={handleMetricSelection} referencePoints={referencePoints} />
             <Stack></Stack>
             {/*<CSVTable dataProvider={dataProvider} columnProvider={dataProvider} />*/}
         </Stack>

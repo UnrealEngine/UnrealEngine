@@ -121,9 +121,11 @@ export const BudgetModal: React.FC<BudgetModalProps> = observer(({ performanceTr
         if (viewGenerator) {
             const properties = viewGenerator.getViewableProperties();
 
-            // Get test types - in edit mode, use the test types from the budget's thresholds
             const testTypesToUse = isEditMode
-                ? [...new Set(budgetToEdit.thresholds.map(t => t.testType))]
+                ? [...new Set([
+                    ...budgetToEdit.thresholds.map(t => t.testType),
+                    ...decodedTestTypes.map(t => t.testType),
+                ])]
                 : decodedTestTypes.map(t => t.testType);
 
             for (const testType of testTypesToUse) {
