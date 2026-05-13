@@ -11,11 +11,20 @@ namespace EpicGames.BuildGraph
 		/// Name, or key, of the annotation
 		/// </summary>
 		public string Name { get; set; }
-		
+
 		/// <summary>
 		/// Value to be paired with the annotation name
 		/// </summary>
 		public string Value { get; set; }
+
+		/// <summary>
+		/// Parameterless constructor required by template BgDefaultObjectSerializer where T : new() deserialization path.
+		/// </summary>
+		public BgAnnotationDef()
+		{
+			Name = string.Empty;
+			Value = string.Empty;
+		}
 
 		/// <summary>
 		/// Constructor
