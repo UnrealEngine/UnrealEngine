@@ -46,6 +46,7 @@ UPCGAttributeGetFromPointIndexSettings::UPCGAttributeGetFromPointIndexSettings()
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
 		OutputAttributeName.SetAttributeName(PCGMetadataAttributeConstants::SourceAttributeName);
+		bForceOutputAttributeToBeInElementsDomain = false;
 	}
 	else
 	{
@@ -135,7 +136,8 @@ bool FPCGAttributeGetFromPointIndexElement::ExecuteInternal(FPCGContext* Context
 		.OutputAttributeName = &Settings->OutputAttributeName,
 		.OptionalClassRequirement = TSubclassOf<UPCGData>(UPCGBasePointData::StaticClass()),
 		.OutputLabel =  PCGAttributeGetFromPointIndexConstants::OutputAttributeLabel,
-		.OnSuccessExtractionCallback = CreatePointData
+		.OnSuccessExtractionCallback = CreatePointData,
+		.bForceOutputAttributeToBeInElementsDomain = Settings->bForceOutputAttributeToBeInElementsDomain
 	};
 
 	PCGExtractAttribute::ExtractAttribute(Params);
