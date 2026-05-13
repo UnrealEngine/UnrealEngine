@@ -229,6 +229,26 @@ static FAutoConsoleVariableRef CVarEnsureSerializePackageTrailer(
 	GEnsureSerializePackageTrailer,
 	TEXT("When true, an ensure will fire if we detect incorrect values when trying to serialize the package trailer"));
 
+#if UE_INTERNAL_LINKER_BOUNDS
+namespace UE::Private
+{
+	static bool bEnforceLinkerObjectBounds = true;
+	static FAutoConsoleVariableRef CVarEnforceLinkerObjectBounds(
+		TEXT("Serialization.EnforceLinkerObjectBounds"), bEnforceLinkerObjectBounds,
+		TEXT("If true uasset loads will not read outside of the object bounds as defined in the uasset"),
+		ECVF_Default);
+
+	inline bool ShouldEnforceLinkerObjectBounds()
+	{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		return true;
+#else
+		return bEnforceLinkerObjectBounds;
+#endif
+	}
+}
+#endif// UE_INTERNAL_LINKER_BOUNDS
+
 /**
 * Test whether the given package index is a valid import or export in this package
 */
@@ -598,9 +618,9 @@ void FLinkerLoad::SetLoader(FArchive* InLoader, bool bInLoaderNeedsEngineVersion
 	Loader = InLoader;
 	bLoaderNeedsEngineVersionChecks = bInLoaderNeedsEngineVersionChecks;
 
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-	CurrentBounds.BoundsSize = InLoader->TotalSize();
-#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#if UE_INTERNAL_LINKER_BOUNDS
+	SetBoundsImpl({ 0, InLoader->TotalSize()});
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 	check(StructuredArchive == nullptr);
 	check(!StructuredArchiveRootRecord.IsSet());
@@ -5175,17 +5195,22 @@ UClass* FLinkerLoad::ForceCreatePlaceholderClassImport(FObjectImport& Import, UC
 	Import.XObject = PlaceholderClass;
 	return PlaceholderClass;
 }
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
+#if UE_INTERNAL_LINKER_BOUNDS
 void FLinkerLoad::SetBoundsImpl(FArchiveBounds NewBounds)
 {
-	CurrentBounds = NewBounds;
+	if(UE::Private::ShouldEnforceLinkerObjectBounds())
+	{
+		CurrentBounds = NewBounds;
+	}
 }
 
 FArchiveBounds FLinkerLoad::GetBoundsImpl() const
 {
 	return CurrentBounds;
 }
-#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 UClass* FLinkerLoad::TryCreatePlaceholderClassForExport(int32 ExportIndex)
 {
@@ -5512,6 +5537,10 @@ void FLinkerLoad::Preload( UObject* Object )
 				// move to the position in the file where this object's data
 				// is stored
 				Seek(StartPos);
+				#if UE_INTERNAL_LINKER_BOUNDS
+				// Update archive bounds with object known size:
+				FArchiveBoundsScope ArchiveBounds(SetBounds(ExpectedSerialSize)); 
+				#endif // UE_INTERNAL_LINKER_BOUNDS
 
 				FAsyncArchive* AsyncLoader = GetAsyncLoader();
 
