@@ -30,6 +30,7 @@ namespace UE::Audio::Insights
 		SelectedItem = InArgs._SelectedItem;
 		HighlightedItem = InArgs._HighlightedItem;
 		ActiveAudioDeviceEntry = InArgs._ActiveAudioDeviceEntry;
+		FocusedItem = InArgs._FocusedItem;
 		HorizontalScrollBox = InArgs._HorizontalScrollBox;
 		VerticalScrollBox = InArgs._VerticalScrollBox;
 		GraphJustification = InArgs._GraphJustification;
@@ -887,17 +888,9 @@ namespace UE::Audio::Insights
 		// how far the viewport needs to scroll to keep it in place.
 		TSharedPtr<SSignalFlowGraphNode>* FocusedNodeWidget = nullptr;
 
-		if (SelectedItem.Get().IsValid())
+		if (FocusedItem.Get().IsValid())
 		{
-			FocusedNodeWidget = NodeWidgets.Find(SelectedItem.Get()->GetSignalFlowEntryKey());
-		}
-
-		if (FocusedNodeWidget == nullptr || !FocusedNodeWidget->IsValid())
-		{
-			if (ActiveAudioDeviceEntry.Get().IsValid())
-			{
-				FocusedNodeWidget = NodeWidgets.Find(ActiveAudioDeviceEntry.Get()->GetSignalFlowEntryKey());
-			}
+			FocusedNodeWidget = NodeWidgets.Find(FocusedItem.Get()->GetSignalFlowEntryKey());
 		}
 
 		if (FocusedNodeWidget == nullptr || !FocusedNodeWidget->IsValid())

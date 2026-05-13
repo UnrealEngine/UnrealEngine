@@ -260,7 +260,12 @@ namespace UE::Audio::Insights
 			GraphWidgetContents->ResetGraph();
 		}
 
+		SelectedItem.Reset();
+		XPosFocusNodeEntryKey.Reset();
+
 		SetNewSelection(nullptr);
+
+		bAutoFocusAfterGraphRefresh = true;
 	}
 
 	void FSignalFlowDashboardViewFactory::SRowWidget::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, TSharedPtr<FSignalFlowDashboardEntry> Entry)
@@ -1136,6 +1141,24 @@ namespace UE::Audio::Insights
 						{
 							return GetFilteredAudioDeviceEntry();
 						})
+						.FocusedItem_Lambda([this]() -> TSharedPtr<FSignalFlowDashboardEntry>
+						{
+							if (XPosFocusNodeEntryKey.IsSet())
+							{
+								const TSharedPtr<const FSignalFlowTraceProvider> Provider = FindProvider<const FSignalFlowTraceProvider>();
+								const FSignalFlowTraceProvider::FDeviceData* const DeviceData = Provider.IsValid() ? Provider->FindFilteredDeviceData() : nullptr;
+								if (DeviceData)
+								{
+									const TSharedPtr<FSignalFlowDashboardEntry>* const Entry = DeviceData->Find(XPosFocusNodeEntryKey.GetValue());
+									if (Entry && Entry->IsValid())
+									{
+										return *Entry;
+									}
+								}
+							}
+
+							return GetFilteredAudioDeviceEntry();
+						})
 						.OnNodeSelected_Lambda([this](TSharedPtr<FSignalFlowDashboardEntry> SelectedNodeEntry)
 						{
 							if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
@@ -1613,6 +1636,11 @@ namespace UE::Audio::Insights
 			AssetContextMenuHelper.ResetAssetEntry();
 #endif // WITH_EDITOR
 
+			if (SelectedItem.IsValid())
+			{
+				XPosFocusNodeEntryKey = SelectedItem->GetSignalFlowEntryKey();
+			}
+
 			SelectedItem.Reset();
 			ActiveOwnerObjectsListView->ClearSelection();
 			ActiveSourcesListView->ClearSelection();
@@ -1628,6 +1656,15 @@ namespace UE::Audio::Insights
 		}
 
 		RefreshFilteredEntriesListView();
+
+		if (!SelectedItem.IsValid())
+		{
+			const TSharedPtr<FSignalFlowDashboardEntry> DeviceEntry = GetFilteredAudioDeviceEntry();
+			if (DeviceEntry.IsValid())
+			{
+				XPosFocusNodeEntryKey = DeviceEntry->GetSignalFlowEntryKey();
+			}
+		}
 	}
 
 	void FSignalFlowDashboardViewFactory::RecomputeHighlightedPathKeys(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData)
@@ -1938,7 +1975,14 @@ namespace UE::Audio::Insights
 		const TSharedPtr<FSignalFlowDashboardEntry> DeviceEntry = GetFilteredAudioDeviceEntry();
 		if (DeviceEntry.IsValid())
 		{
-			XPosFocusNodeEntryKey = DeviceEntry->GetSignalFlowEntryKey();
+			const FSignalFlowTraceProvider::FDeviceData* DeviceData = Provider->FindFilteredDeviceData();
+			const bool bXPosFocusEntryExists = XPosFocusNodeEntryKey.IsSet() && DeviceData && DeviceData->Contains(XPosFocusNodeEntryKey.GetValue());
+
+			if (!bXPosFocusEntryExists)
+			{
+				XPosFocusNodeEntryKey = DeviceEntry->GetSignalFlowEntryKey();
+			}
+
 			CreateFilteredNodeGraph(*Provider, DeviceEntry, true /*bAddAllNodes*/);
 		}
 	}
