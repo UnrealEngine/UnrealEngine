@@ -386,5 +386,14 @@ void UAutomationUtilsBlueprintLibrary::RemoveAutomationMountPoint(const FString&
 	FPackageName::UnRegisterMountPoint(RootPath, FPaths::AutomationTransientDir());
 }
 
+void UAutomationUtilsBlueprintLibrary::FinishAllAssetCompilation()
+{
+	// FinishAllCompilation drains the compile workers; FlushRenderingCommands then
+	// drains the completion render commands those workers posted, so callers can
+	// safely destroy compiled assets without racing against ~FMaterial.
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	FlushRenderingCommands();
+}
+
 
 
