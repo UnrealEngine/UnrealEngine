@@ -15,22 +15,29 @@ public class SemanticSearch : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AnimGraph",
 				"AssetRegistry",
+				"ContentBrowser",
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
 				"Engine",
+				"FAISS",
 				"HTTP",
 				"ImageCore",
+				"ImageWrapper",
 				"Json",
-				"PhysicsCore",
-				"Projects",
-				"Slate",
-				"UnrealEd",
-				"DeveloperSettings",
-				"FAISS",
 				"JsonUtilities",
+				"LevelEditor",
 				"PCG",
 				"PCGToolset",
+				"PhysicsCore",
+				"Projects",
+				"RHI",
+				"RenderCore",
+				"Slate",
+				"SlateCore",
+				"UnrealEd",
 			});
 
 		PublicDependencyModuleNames.AddRange(
@@ -38,5 +45,11 @@ public class SemanticSearch : ModuleRules
 			{
 				"DerivedDataCache",
 			});
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			// Windows Media Foundation Sink Writer (used by SequenceToVideo.cpp).
+			PublicSystemLibraries.AddRange(new string[] { "mfplat.lib", "mfreadwrite.lib", "mfuuid.lib" });
+		}
 	}
 }
