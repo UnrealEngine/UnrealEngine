@@ -3,6 +3,10 @@
 
 #include "Views/TableDashboardViewFactory.h"
 
+#if WITH_EDITOR
+#include "Views/AssetEditorContextMenuHelper.h"
+#endif // WITH_EDITOR
+
 #define UE_API AUDIOINSIGHTS_API
 
 
@@ -19,9 +23,15 @@ namespace UE::Audio::Insights
 		UE_API virtual FSlateIcon GetIcon() const override;
 		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 
+		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> InOwnerTab, const FSpawnTabArgs& InSpawnTabArgs) override;
+
 #if WITH_EDITOR
 		DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnDebugDrawEntries, float /*InElapsed*/, const TArray<TSharedPtr<IDashboardDataViewEntry>>& /*InSelectedItems*/, ::Audio::FDeviceId /*InAudioDeviceId*/);
 		UE_API inline static FOnDebugDrawEntries OnDebugDrawEntries;
+
+		UE_API virtual TSharedPtr<SWidget> OnConstructContextMenu() override;
+		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
+		UE_API virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const override;
 #endif // WITH_EDITOR
 
 	protected:
@@ -36,7 +46,9 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 	private:
-		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> InOwnerTab, const FSpawnTabArgs& InSpawnTabArgs) override;
+#if WITH_EDITOR
+		FAssetEditorContextMenuHelper AssetContextMenuHelper;
+#endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights
 

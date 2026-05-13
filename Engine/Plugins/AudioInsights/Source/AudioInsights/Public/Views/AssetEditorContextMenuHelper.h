@@ -23,7 +23,7 @@ namespace UE::Audio::Insights
 		UE_API FAssetEditorContextMenuHelper();
 
 		UE_API TSharedPtr<SWidget> ContructContextMenuOptions();
-		UE_API bool ProcessCommandBindings(const FKeyEvent& InKeyEvent);
+		UE_API bool ProcessCommandBindings(const FKeyEvent& InKeyEvent) const;
 
 		UE_API void SetAssetEntry(const TSharedPtr<IObjectDashboardEntry>& InEntry);
 		UE_API void ResetAssetEntry();
