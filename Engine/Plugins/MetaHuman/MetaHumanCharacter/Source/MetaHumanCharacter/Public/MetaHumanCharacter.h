@@ -215,6 +215,7 @@ public:
 #if WITH_EDITOR
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
+	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 #endif // WITH_EDITOR

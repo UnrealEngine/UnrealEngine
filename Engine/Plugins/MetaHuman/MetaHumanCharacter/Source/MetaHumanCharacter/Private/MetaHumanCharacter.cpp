@@ -120,6 +120,15 @@ void UMetaHumanCharacter::PostInitProperties()
 	Super::PostInitProperties();
 
 	ConfigureCollection();
+
+	// Default AssemblySettings.NameOverride to the asset's name so that the Assembly
+	// tool's Name field is pre-populated on first open. This covers both newly created
+	// assets (via the factory) and any loaded asset that didn't yet have an override
+	// set. The RF_ClassDefaultObject guard skips the CDO.
+	if (!HasAnyFlags(RF_ClassDefaultObject) && AssemblySettings.NameOverride.IsEmpty())
+	{
+		AssemblySettings.NameOverride = GetName();
+	}
 }
 
 void UMetaHumanCharacter::PostLoad()
@@ -127,8 +136,18 @@ void UMetaHumanCharacter::PostLoad()
 	Super::PostLoad();
 
 	ConfigureCollection();
+}
 
-	if (!HasAnyFlags(RF_ClassDefaultObject) && AssemblySettings.NameOverride.IsEmpty())
+void UMetaHumanCharacter::PostRename(UObject* OldOuter, const FName OldName)
+{
+	Super::PostRename(OldOuter, OldName);
+
+	// Keep AssemblySettings.NameOverride in sync with the asset's name when the user
+	// renames the asset in the Content Browser. We only update the override if it was
+	// still tracking the previous asset name (or was empty); a user-customized override
+	// is preserved.
+	if (!HasAnyFlags(RF_ClassDefaultObject)
+		&& (AssemblySettings.NameOverride.IsEmpty() || AssemblySettings.NameOverride == OldName.ToString()))
 	{
 		AssemblySettings.NameOverride = GetName();
 	}
