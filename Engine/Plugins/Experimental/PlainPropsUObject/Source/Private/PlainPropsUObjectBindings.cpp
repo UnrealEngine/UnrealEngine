@@ -3879,6 +3879,16 @@ class FPairBindings
 		// Todo: Ownership / memory leak
 		GUE.Schemas.BindStruct(BindId, Pair.KV, {DeclId, NoId, 0, EMemberPresence::RequireAll, Members, {Specs}});
 
+		auto CloneRangeBindings = [] (FMemberBinding& MemberBinding)
+		{
+			if (MemberBinding.RangeBindings.Num())
+			{
+				MemberBinding.RangeBindings = GRanges.Clone(MemberBinding.RangeBindings);
+			}
+		};
+		CloneRangeBindings(Pair.KV[0]);
+		CloneRangeBindings(Pair.KV[1]);
+
 		Bindings.Emplace(Pair, BindId);
 
 		return BindId;
