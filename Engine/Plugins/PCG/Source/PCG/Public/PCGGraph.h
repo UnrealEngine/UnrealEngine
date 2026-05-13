@@ -619,6 +619,9 @@ public:
 	/** Returns true if ShouldCook is enabled for the default or any per-platform override. When false, the graph is effectively editor-only and will be excluded from all cooked builds. */
 	bool AnyPlatformShouldCook() const;
 
+	/** Per-target cook decision for this graph. Embedded subgraphs inherit from their parent. */
+	UE_API bool ShouldCookForPlatform(const ITargetPlatform* TargetPlatform) const;
+
 protected:
 #if WITH_EDITOR
 	UFUNCTION()
@@ -752,8 +755,10 @@ protected:
 	 * If disabled, the graph and all of its compiled data (compute graphs, kernel sources, pins, nodes, edges)
 	 * will be stripped from cooked builds. Any PCG components or graph instances that reference this graph
 	 * will also be excluded from cooking.
+	 *
+	 * Not exposed on embedded subgraphs: the cook decision is inherited from the parent graph.
 	 */
-	UPROPERTY(EditAnywhere, Category = Cooking, meta=(EditCondition="!IsStandaloneGraph()", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = Cooking, meta=(EditCondition="!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
 	FPerPlatformBool ShouldCook = true;
 
 #if WITH_EDITORONLY_DATA
