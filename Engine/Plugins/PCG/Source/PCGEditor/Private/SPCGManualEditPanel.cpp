@@ -146,17 +146,13 @@ void SPCGManualEditPanel::RefreshNodeList()
 		return;
 	}
 
-	// @todo_pcg: GetNodes only returns top-level nodes.Investigate for subgraph support.
-	const TArray<UPCGNode*>& Nodes = PCGGraph->GetNodes();
-
-	for (const UPCGNode* Node : Nodes)
+	PCGGraph->ForEachNodeRecursively([this, PCGGraph](UPCGNode* Node) -> bool
 	{
-		if (!Node || !Node->GetSettingsInterface())
+		const UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr;
+		if (!Settings)
 		{
-			continue;
+			return true;
 		}
-
-		const UPCGSettingsInterface* Settings = Node->GetSettingsInterface();
 
 		const bool bIsMarked = Settings->bMarkedForManualEditing;
 		const bool bIsTemporarilyMarked = Settings->bTemporaryManualEditingEnabled;
@@ -164,7 +160,7 @@ void SPCGManualEditPanel::RefreshNodeList()
 		// Only show nodes that are marked for editing or currently V-key activated
 		if (!bIsMarked && !bIsTemporarilyMarked)
 		{
-			continue;
+			return true;
 		}
 
 		TSharedPtr<FPCGManualEditNodeEntry> Entry = MakeShared<FPCGManualEditNodeEntry>();
@@ -173,10 +169,16 @@ void SPCGManualEditPanel::RefreshNodeList()
 		Entry->bIsTemporary = bIsTemporarilyMarked && !bIsMarked;
 		Entry->bIsActive = Settings->bTemporaryManualEditingEnabled;
 
-		Entry->DisplayName = Node->GetNodeTitle(EPCGNodeTitleType::ListView);
+		// Prefix the display name with the containing subgraph name so users can tell apart inner nodes from top-level ones.
+		const UPCGGraph* OuterGraph = Node->GetTypedOuter<UPCGGraph>();
+		Entry->DisplayName = (OuterGraph && OuterGraph != PCGGraph)
+			? FText::Format(LOCTEXT("InnerNodeDisplayName", "{0} / {1}"), OuterGraph->GetDisplayName(), Node->GetNodeTitle(EPCGNodeTitleType::ListView))
+			: Node->GetNodeTitle(EPCGNodeTitleType::ListView);
 
 		NodeEntries.Add(Entry);
-	}
+
+		return true;
+	});
 
 	if (NodeListView.IsValid())
 	{
@@ -244,13 +246,17 @@ void SPCGManualEditPanel::OnListSelectionChanged(TSharedPtr<FPCGManualEditNodeEn
 	}
 
 	// The user either clicked the temp node again, toggling it back off, or a different node, which will supercede it.
-	for (const UPCGNode* Node : PCGGraph->GetNodes())
+	auto RemoveTempFlag = [](const UPCGNode* Node)
 	{
 		if (UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr)
 		{
 			Settings->bTemporaryManualEditingEnabled = false;
 		}
-	}
+
+		return true;
+	};
+
+	PCGGraph->ForEachNodeRecursively(MoveTemp(RemoveTempFlag));
 
 	// Refresh entries to update active state
 	RefreshNodeList();
