@@ -524,7 +524,12 @@ UE::CompositeCore::FScopedExternalTextureMap::FScopedExternalTextureMap(const FC
 		// updates produced after SetRenderWork_GameThread was called this frame.
 		TStrongObjectPtr<UTexture> ExternalTexture = ExternalInput.Texture.Pin();
 		FTextureResource* TexResource = ExternalTexture.IsValid() ? ExternalTexture->GetResource() : nullptr;
-		FRHITexture* RHITexture = (TexResource != nullptr) ? TexResource->GetTextureRHI() : nullptr;
+
+		FRHITexture* RHITexture = nullptr;
+		if (TexResource != nullptr)
+		{
+			RHITexture = TexResource->GetTextureRHI();
+		}
 
 		if (RHITexture == nullptr)
 		{
