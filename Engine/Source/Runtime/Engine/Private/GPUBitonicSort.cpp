@@ -336,7 +336,8 @@ int32 BitonicSortGPUBuffers(
 	const uint32 Log2Padded = FMath::FloorLog2(PaddedCount);
 
 	auto ShaderMap = GetGlobalShaderMap(FeatureLevel);
-	const bool bUseWaveOps = UseWaveOps(GMaxRHIShaderPlatform);
+	const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
+	const bool bUseWaveOps = UseWaveOps(ShaderPlatform);
 
 	FBitonicSortLocalSortCS::FPermutationDomain LocalSortPermutation;
 	LocalSortPermutation.Set<FBitonicUseWaveOps>(bUseWaveOps);
