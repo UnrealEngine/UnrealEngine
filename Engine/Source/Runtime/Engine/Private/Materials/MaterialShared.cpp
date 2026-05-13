@@ -3671,6 +3671,11 @@ bool FMaterial::Translate_Legacy(const FMaterialShaderMapId& ShaderMapId,
 	FMaterialCompilationOutput& OutCompilationOutput,
 	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
+	if (CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread() == 2)
+	{
+		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use legacy for '%ls'.", *GetMaterialInterface()->GetFullName());
+	}
+
 	FString MaterialTranslationDDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(this), GetShaderPlatform(), false);
 	FHLSLMaterialTranslator MaterialTranslator(this, OutCompilationOutput, InStaticParameters, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, InTargetPlatform, &ShaderMapId.SubstrateCompilationConfig, MaterialTranslationDDCKeyString);
 	EHLSLMaterialTranslatorResult Result = MaterialTranslator.Translate(false);
@@ -3749,7 +3754,10 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	FMaterialCompilationOutput& OutCompilationOutput,
 	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
-	UE_LOGF(LogMaterial, Display, "Translating material '%ls' with the new experimental material translator.", *GetMaterialInterface()->GetFullName());
+	if (CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread() == 1)
+	{
+		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use MIR for '%ls'.", *GetMaterialInterface()->GetFullName());
+	}
 
 	// Clear existing Material Errors.
 	CompileErrors.Empty();
