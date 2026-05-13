@@ -283,6 +283,10 @@ IMPLEMENT_GLOBAL_SHADER_STRUCT_EX2(CurveTileTranslate,	FNaniteCurveResolveParame
 
 IMPLEMENT_GLOBAL_SHADER_STRUCT_SP(CurveTileDebug,		FNaniteCurveDebugParameters,	"/Engine/Private/Nanite/NaniteCurve.usf", SF_Compute, FIntPoint(GetNaniteCurveTileWidth()));
 
+#undef IMPLEMENT_GLOBAL_SHADER_STRUCT
+#undef IMPLEMENT_GLOBAL_SHADER_STRUCT_EX2
+#undef IMPLEMENT_GLOBAL_SHADER_STRUCT_SP
+
 class FNaniteCurveTileCount : public FNaniteGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FNaniteCurveTileCount);

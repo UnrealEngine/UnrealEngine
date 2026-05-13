@@ -145,6 +145,8 @@ IMPLEMENT_GLOBAL_SHADER_STRUCT( FScatterVoxelsCS,		FTileBricksParameters, "/Engi
 IMPLEMENT_GLOBAL_SHADER_STRUCT( FScatterResolveCS,		FTileBricksParameters, "/Engine/Private/Nanite/Voxel/ScatterBricks.usf", "ScatterResolve",	SF_Compute );
 #endif
 
+#undef IMPLEMENT_GLOBAL_SHADER_STRUCT
+
 BEGIN_SHADER_PARAMETER_STRUCT( FDrawBricksParameters, )
 	SHADER_PARAMETER_STRUCT_REF( FViewUniformShaderParameters, View )
 
