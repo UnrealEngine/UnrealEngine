@@ -28,6 +28,11 @@
 #include "K2Node_IfThenElse.h"
 #include "K2Node_Select.h"
 #include "K2Node_FunctionResult.h"
+#include "K2Node_AddPinInterface.h"
+#include "K2Node_ExecutionSequence.h"
+#include "K2Node_FormatText.h"
+#include "K2Node_Select.h"
+#include "K2Node_Switch.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -42,6 +47,26 @@
 
 #define LOCTEXT_NAMESPACE "UBlueprintGraphEditor"
 
+namespace
+{
+	// Picks the structural variant only when the node opts in via
+	// NodeCausesStructuralBlueprintChange(); otherwise the lighter "modified"
+	// flag matches Epic's UI-side convention for pin add/remove
+	// (see SGraphNodeSwitchStatement::OnAddPin, FBlueprintEditor::OnRemoveExecutionPin).
+	void MarkBlueprintForPinChange(UK2Node* Node, UBlueprint* Blueprint)
+	{
+		check(Node);
+		check(Blueprint);
+		if (Node->NodeCausesStructuralBlueprintChange())
+		{
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+		}
+		else
+		{
+			FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+		}
+	}
+}
 
 UBlueprintGraphEditor::UBlueprintGraphEditor()
 {
@@ -1354,6 +1379,198 @@ void UBlueprintGraphEditor::RemoveCommentNode(UEdGraphNode_Comment* CommentNode)
 	Graph->Modify();
 	Graph->RemoveNode(CommentNode);
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+}
+
+bool UBlueprintGraphEditor::AddNodePin(UEdGraphNode* Node)
+{
+	if (!IsValid() || !Node)
+	{
+		return false;
+	}
+
+	// All pin-mutation branches operate on UK2Node-derived types.
+	UK2Node* K2Node = Cast<UK2Node>(Node);
+	if (!K2Node)
+	{
+		return false;
+	}
+
+	// Honor IK2Node_AddPinInterface::CanAddPin() up front so the bespoke fast paths
+	// below cannot bypass any capacity limit a node enforces via the interface.
+	IK2Node_AddPinInterface* AddPinNode = Cast<IK2Node_AddPinInterface>(K2Node);
+	if (AddPinNode && !AddPinNode->CanAddPin())
+	{
+		return false;
+	}
+
+	if (UK2Node_Switch* SwitchNode = Cast<UK2Node_Switch>(K2Node))
+	{
+		SwitchNode->Modify();
+		SwitchNode->AddPinToSwitchNode();
+		MarkBlueprintForPinChange(SwitchNode, Blueprint);
+		return true;
+	}
+
+	if (UK2Node_FormatText* FormatNode = Cast<UK2Node_FormatText>(K2Node))
+	{
+		FormatNode->Modify();
+		FormatNode->AddArgumentPin();
+		MarkBlueprintForPinChange(FormatNode, Blueprint);
+		return true;
+	}
+
+	// Interface is intentionally last because some classes only partially implement the interface
+	// and have bespoke methods for add or remove.
+	if (AddPinNode)
+	{
+		K2Node->Modify();
+		AddPinNode->AddInputPin();
+		MarkBlueprintForPinChange(K2Node, Blueprint);
+		return true;
+	}
+
+	return false;
+}
+
+bool UBlueprintGraphEditor::RemoveNodePin(UEdGraphNode* Node, const FBlueprintGraphPin& Pin)
+{
+	if (!IsValid() || !Node)
+	{
+		return false;
+	}
+
+	UEdGraphPin* NativePin = UBlueprintGraphPinLibrary::GetNativePinSafe(Pin);
+	if (!NativePin || NativePin->GetOwningNodeUnchecked() != Node)
+	{
+		return false;
+	}
+
+	// All pin-mutation branches operate on UK2Node-derived types.
+	UK2Node* K2Node = Cast<UK2Node>(Node);
+	if (!K2Node)
+	{
+		return false;
+	}
+
+	// Honor IK2Node_AddPinInterface::CanRemovePin() up front so the bespoke fast paths
+	// below cannot bypass any restriction a node enforces via the interface.
+	IK2Node_AddPinInterface* AddPinNode = Cast<IK2Node_AddPinInterface>(K2Node);
+	if (AddPinNode && !AddPinNode->CanRemovePin(NativePin))
+	{
+		return false;
+	}
+
+	if (UK2Node_Select* SelectNode = Cast<UK2Node_Select>(K2Node))
+	{
+		if (!SelectNode->CanRemoveOptionPinToNode())
+		{
+			return false;
+		}
+		// RemoveOptionPinToNode() always removes the trailing option pin, so reject
+		// any other pin to avoid silently removing a different pin than requested.
+		TArray<UEdGraphPin*> OptionPins;
+		SelectNode->GetOptionPins(OptionPins);
+		if (OptionPins.Num() == 0 || OptionPins.Last() != NativePin)
+		{
+			return false;
+		}
+		const int32 PinCountBefore = SelectNode->Pins.Num();
+		SelectNode->Modify();
+		NativePin->Modify();
+		SelectNode->RemoveOptionPinToNode();
+		const bool bRemoved = SelectNode->Pins.Num() < PinCountBefore;
+		if (bRemoved)
+		{
+			MarkBlueprintForPinChange(SelectNode, Blueprint);
+		}
+		return bRemoved;
+	}
+
+	if (UK2Node_FormatText* FormatNode = Cast<UK2Node_FormatText>(K2Node))
+	{
+		const UEdGraphPin* FormatPin = FormatNode->GetFormatPin();
+		int32 ArgIndex = INDEX_NONE;
+		int32 Count = 0;
+		for (UEdGraphPin* ExistingPin : FormatNode->Pins)
+		{
+			if (ExistingPin->Direction == EGPD_Input && ExistingPin != FormatPin)
+			{
+				if (ExistingPin == NativePin)
+				{
+					ArgIndex = Count;
+					break;
+				}
+				++Count;
+			}
+		}
+		if (ArgIndex == INDEX_NONE)
+		{
+			return false;
+		}
+		const int32 PinCountBefore = FormatNode->Pins.Num();
+		FormatNode->Modify();
+		NativePin->Modify();
+		FormatNode->RemoveArgument(ArgIndex);
+		const bool bRemoved = FormatNode->Pins.Num() < PinCountBefore;
+		if (bRemoved)
+		{
+			MarkBlueprintForPinChange(FormatNode, Blueprint);
+		}
+		return bRemoved;
+	}
+
+	if (UK2Node_ExecutionSequence* SequenceNode = Cast<UK2Node_ExecutionSequence>(K2Node))
+	{
+		if (!SequenceNode->CanRemoveExecutionPin())
+		{
+			return false;
+		}
+		const int32 PinCountBefore = SequenceNode->Pins.Num();
+		SequenceNode->Modify();
+		NativePin->Modify();
+		SequenceNode->RemovePinFromExecutionNode(NativePin);
+		const bool bRemoved = SequenceNode->Pins.Num() < PinCountBefore;
+		if (bRemoved)
+		{
+			MarkBlueprintForPinChange(SequenceNode, Blueprint);
+		}
+		return bRemoved;
+	}
+
+	if (UK2Node_Switch* SwitchNode = Cast<UK2Node_Switch>(K2Node))
+	{
+		// UK2Node_SwitchEnum hides pins in place (sets bAdvancedView and breaks
+		// links) rather than shrinking Pins; snapshot all three state forms so we
+		// report success based on whichever the subclass actually mutated.
+		const int32 PinCountBefore = SwitchNode->Pins.Num();
+		const bool bWasVisible = !NativePin->bAdvancedView;
+		const int32 LinkCountBefore = NativePin->LinkedTo.Num();
+		SwitchNode->Modify();
+		NativePin->Modify();
+		SwitchNode->RemovePinFromSwitchNode(NativePin);
+		const bool bRemoved =
+			SwitchNode->Pins.Num() < PinCountBefore
+			|| (bWasVisible && NativePin->bAdvancedView)
+			|| NativePin->LinkedTo.Num() < LinkCountBefore;
+		if (bRemoved)
+		{
+			MarkBlueprintForPinChange(SwitchNode, Blueprint);
+		}
+		return bRemoved;
+	}
+
+	// Interface is intentionally last because some classes only partially implement the interface
+	// and have bespoke methods for add or remove.
+	if (AddPinNode)
+	{
+		K2Node->Modify();
+		NativePin->Modify();
+		AddPinNode->RemoveInputPin(NativePin);
+		MarkBlueprintForPinChange(K2Node, Blueprint);
+		return true;
+	}
+
+	return false;
 }
 
 void UBlueprintGraphEditor::RemoveNodes(const TArray<UK2Node*>& Nodes)

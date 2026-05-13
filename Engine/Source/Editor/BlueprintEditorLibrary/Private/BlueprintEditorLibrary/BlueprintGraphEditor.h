@@ -384,6 +384,23 @@ public:
 	void RemoveCommentNode(UEdGraphNode_Comment* CommentNode);
 
 	/**
+	 * Adds a pin to a node that supports dynamic pin addition, such as a Switch node,
+	 * Sequence node, commutative binary operator (Add, Multiply), or Make Array node.
+	 * Returns true on success, false if the node type does not support adding pins.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool AddNodePin(UEdGraphNode* Node);
+
+	/**
+	 * Removes a specific pin from a node that supports dynamic pin removal, such as a Sequence
+	 * node, Switch node, commutative binary operator (Add, Multiply), or Make Array node.
+	 * Returns true on success, false if the node type does not support removing pins or the
+	 * pin cannot be removed (e.g. minimum pin count reached).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool RemoveNodePin(UEdGraphNode* Node, const FBlueprintGraphPin& Pin);
+
+	/**
 	 * Removes (aka deletes) the provided nodes from the current graph
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
