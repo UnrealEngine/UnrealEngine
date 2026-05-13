@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"DynamicMesh",
 					"GeometryFramework",
 					"ImageCore",
 					"InputCore",
