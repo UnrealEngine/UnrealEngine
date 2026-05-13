@@ -571,7 +571,7 @@ public:
 	uint32 GrowthCycles = 1;
 
 	UPROPERTY(EditAnywhere , Category = "Basic", meta =(PCG_NotOverridable))
-	uint32 RandomSeed = 0;
+	uint32 RandomSeed = 12345;
 	
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy | Trunk", meta =(PCG_NotOverridable))
 	FPVGrowerPhyllotaxyParams Phyllotaxy;

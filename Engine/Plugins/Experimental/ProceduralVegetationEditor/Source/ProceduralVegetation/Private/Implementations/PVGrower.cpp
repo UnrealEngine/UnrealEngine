@@ -932,7 +932,7 @@ void FPVGrower::GenerateLeaves(const FPVGrowerParams& InGrowerParams, UPVGrowerD
 
 			// Number of leaves at this position (whorled count or 1-2 for alternate/opposite)
 			const int32 NumLeaves = FMath::Max(
-				FMath::RoundToInt(FMath::Lerp((float)MinBuds, (float)MaxBuds, RandomValue((uint32)(BranchNumber + i)))), 1);
+				FMath::RoundToInt(FMath::Lerp((float)MinBuds, (float)MaxBuds, RandomValue((uint32)(BranchNumber + i + InGrowerParams.RandomSeed + 9001)))), 1);
 			const float AxillaryDegRad = FMath::DegreesToRadians(360.0f / (float)NumLeaves);
 
 			for (int32 j = 0; j < NumLeaves; ++j)
@@ -1339,7 +1339,7 @@ void FPVGrower::SetNumberOfTriggered(TArray<UPVGrowerPoint*> Sprouts, const FPVG
 		InGrowerParams.GetBifurcation(BifurcationLocal, Generation);
 		
 		int NumTriggered = 0;
-		FRandomStream RandomStream(0);
+		FRandomStream RandomStream(Sprout->Bud.BudNumber + InGrowerParams.RandomSeed + 9001);
 		float Random = RandomStream.FRand();
 			
 		if (Sprout->Bud.Status.Codominant == 1)
