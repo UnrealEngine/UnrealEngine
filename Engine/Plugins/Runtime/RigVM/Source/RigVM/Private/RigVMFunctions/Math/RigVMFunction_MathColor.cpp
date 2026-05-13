@@ -54,3 +54,8 @@ FRigVMFunction_MathColorLerp_Execute()
 	Result = FMath::Lerp<FLinearColor>(A, B, T);
 }
 
+FRigVMFunction_MathColorLerpUsingHSV_Execute()
+{
+	Result = FLinearColor::LerpUsingHSV(A, B, T);
+}
+
