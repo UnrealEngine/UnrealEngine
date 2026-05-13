@@ -1008,18 +1008,19 @@ bool FWidgetBlueprintOperationUtils::ReplaceWidgetsWithTemplateClass(UWidgetBlue
 		BP->WidgetTree->SetFlags(RF_Transactional);
 		BP->WidgetTree->Modify();
 
-		UWidget* NewReplacementWidget = TemplateClass->Create(BP->WidgetTree);
 		UWidget* WidgetToReplace = Item;
 
 		// If replacing a panel widget, then it must not have children or the replacement must also be a panel widget
 		if (UPanelWidget* ExistingPanel = Cast<UPanelWidget>(WidgetToReplace))
 		{
-			if (ExistingPanel->GetChildrenCount() > 0 && !NewReplacementWidget->IsA<UPanelWidget>())
+			if (ExistingPanel->GetChildrenCount() > 0 && !TemplateClass->GetWidgetClass()->IsChildOf(UPanelWidget::StaticClass()))
 			{
 				bReplacedAll = false;
 				continue;
 			}
 		}
+
+		UWidget* NewReplacementWidget = TemplateClass->Create(BP->WidgetTree);
 
 		TMap<FName, FString> ExportedProperties;
 		FWidgetBlueprintEditorUtils::ExportPropertiesToText(WidgetToReplace, ExportedProperties);
@@ -1360,22 +1361,8 @@ bool FWidgetBlueprintOperationUtils::MoveUIComponent(UWidgetBlueprint* WidgetBlu
 	return FUIComponentUtils::MoveComponent(EditorRaw, WidgetBlueprint, ComponentClassToMove, RelativeToComponentClass, WidgetName, bMoveAfter, OutErrorMessage);
 }
 
-void FWidgetBlueprintOperationUtils::WrapWidgets(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* BP, TSet<FWidgetReference> Widgets, UClass* WidgetClass)
-{
-	TArray<UWidget*> TemplateWidgets;
-	TemplateWidgets.Reserve(Widgets.Num());
-	for (FWidgetReference& Ref : Widgets)
-	{
-		if (UWidget* Template = Ref.GetTemplate())
-		{
-			TemplateWidgets.Add(Template);
-		}
-	}
-	WrapWidgets(BlueprintEditor, BP, TemplateWidgets, WidgetClass);
-}
-
-TArray<UWidget*> FWidgetBlueprintOperationUtils::WrapWidgets(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* BP, TArray<UWidget*> Widgets, UClass* WidgetClass)
-{
+TArray<UWidget*> FWidgetBlueprintOperationUtils::WrapWidgets(UWidgetBlueprint* BP, TArray<UWidget*> Widgets, UClass* WidgetClass)
+{	
 	TArray<UWidget*> NewWrappers;
 	if (!BP || !WidgetClass || Widgets.IsEmpty())
 	{
@@ -1385,6 +1372,8 @@ TArray<UWidget*> FWidgetBlueprintOperationUtils::WrapWidgets(FWidgetBlueprintEdi
 	const FScopedTransaction Transaction(LOCTEXT("WrapWidgets", "Wrap Widgets"));
 
 	TSharedPtr<FWidgetTemplateClass> Template = MakeShareable(new FWidgetTemplateClass(WidgetClass));
+
+	FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(BP);
 	const EWidgetDesignFlags DesignerFlags = BlueprintEditor ? BlueprintEditor->GetCurrentDesignerFlags() : EWidgetDesignFlags::None;
 
 	TSet<UWidget*> WidgetSet(Widgets);
@@ -1482,36 +1471,6 @@ TArray<UWidget*> FWidgetBlueprintOperationUtils::WrapWidgets(FWidgetBlueprintEdi
 	return NewWrappers;
 }
 
-TArray<UWidget*> FWidgetBlueprintOperationUtils::WrapWidgets(UWidgetBlueprint* BP, TArray<UWidget*> Widgets, UClass* WidgetClass)
-{
-	FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(BP);
-	return WrapWidgets(BlueprintEditor, BP, MoveTemp(Widgets), WidgetClass);
-}
-
-void FWidgetBlueprintOperationUtils::ReplaceWidgetWithChild(UWidgetBlueprint* BP, FWidgetReference Widget)
-{
-	UWidget* WidgetToReplace = Widget.GetTemplate();
-	if (!BP || !WidgetToReplace)
-	{
-		return;
-	}
-
-	// UMG Editor-only (NOT FOR AI TOOLSET): prompt the user if the widget is referenced as a Blueprint variable.
-	TSet<UWidget*> WidgetsToDelete{ WidgetToReplace };
-	TArray<UWidget*> UsedVariables;
-	TArray<FText> WidgetNames;
-	const bool bIncludeChildrenVariables = false;
-	FWidgetBlueprintEditorUtils::FindUsedVariablesForWidgets(WidgetsToDelete, BP, UsedVariables, WidgetNames, bIncludeChildrenVariables);
-
-	if (UsedVariables.Num() != 0 && !FWidgetBlueprintEditorUtils::ShouldContinueReplaceOperation(BP, WidgetNames))
-	{
-		return;
-	}
-
-	FText IgnoredError;
-	ReplaceWidgetWithChild(BP, WidgetToReplace, IgnoredError);
-}
-
 bool FWidgetBlueprintOperationUtils::ReplaceWidgetWithChild(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FText& OutErrorMessage)
 {
 	if (!WidgetBlueprint || !WidgetToReplace)
@@ -1586,13 +1545,7 @@ bool FWidgetBlueprintOperationUtils::ReplaceWidgetWithChild(UWidgetBlueprint* Wi
 	return true;
 }
 
-void FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(UWidgetBlueprint* BP, FWidgetReference Widget, FName NamedSlot)
-{
-	FText IgnoredError;
-	ReplaceWidgetWithNamedSlot(BP, Widget.GetTemplate(), NamedSlot, IgnoredError, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::WarnAndAskUser);
-}
-
-bool FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot, FText& OutErrorMessage, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType DeleteWarningType)
+bool FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType DeleteWarningType, FText& OutErrorMessage)
 {
 	if (!WidgetBlueprint || !WidgetToReplace)
 	{

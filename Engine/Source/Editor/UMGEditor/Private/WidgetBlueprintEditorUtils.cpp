@@ -669,7 +669,16 @@ void FWidgetBlueprintEditorUtils::BuildWrapWithMenu(FMenuBuilder& Menu, TSharedR
 					{
 						if (TSharedPtr<FWidgetBlueprintEditor> PinnedEditor = WeakBlueprintEditor.Pin())
 						{
-							FWidgetBlueprintOperationUtils::WrapWidgets(PinnedEditor.Get(), BP, Widgets, WrapperClass);
+							TArray<UWidget*> TemplateWidgets;
+							TemplateWidgets.Reserve(Widgets.Num());
+							for (const FWidgetReference& Ref : Widgets)
+							{
+								if (UWidget* Template = Ref.GetTemplate())
+								{
+									TemplateWidgets.Add(Template);
+								}
+							}
+							FWidgetBlueprintOperationUtils::WrapWidgets(BP, TemplateWidgets, WrapperClass);
 						}
 					}),
 					FCanExecuteAction()
@@ -709,7 +718,28 @@ void FWidgetBlueprintEditorUtils::BuildReplaceWithMenu(FMenuBuilder& Menu, TShar
 					LOCTEXT("ReplaceWithChildTooltip", "Remove this widget and insert the children of this widget into the parent."),
 					FSlateIcon(),
 					FUIAction(
-						FExecuteAction::CreateStatic(&FWidgetBlueprintOperationUtils::ReplaceWidgetWithChild, BP, Widget),
+						FExecuteAction::CreateLambda([BP, Widget]()
+						{
+							UWidget* WidgetToReplace = Widget.GetTemplate();
+							if (!BP || !WidgetToReplace)
+							{
+								return;
+							}
+
+							TSet<UWidget*> WidgetsToDelete{ WidgetToReplace };
+							TArray<UWidget*> UsedVariables;
+							TArray<FText> WidgetNames;
+							const bool bIncludeChildrenVariables = false;
+							FWidgetBlueprintEditorUtils::FindUsedVariablesForWidgets(WidgetsToDelete, BP, UsedVariables, WidgetNames, bIncludeChildrenVariables);
+
+							if (UsedVariables.Num() != 0 && !FWidgetBlueprintEditorUtils::ShouldContinueReplaceOperation(BP, WidgetNames))
+							{
+								return;
+							}
+
+							FText IgnoredError;
+							FWidgetBlueprintOperationUtils::ReplaceWidgetWithChild(BP, WidgetToReplace, IgnoredError);
+						}),
 						FCanExecuteAction()
 					));
 
@@ -729,7 +759,11 @@ void FWidgetBlueprintEditorUtils::BuildReplaceWithMenu(FMenuBuilder& Menu, TShar
 							FText::Format(LOCTEXT("ReplaceWithNamedSlotTooltip", "Remove this widget and insert '{0}' content into the parent."), SlotNameTxt),
 							FSlateIcon(),
 							FUIAction(
-								FExecuteAction::CreateStatic(&FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot, BP, Widget, SlotName),
+								FExecuteAction::CreateLambda([BP, Widget, SlotName]()
+									{
+										FText IgnoredError;
+										FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(BP, Widget.GetTemplate(), SlotName, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::WarnAndAskUser, IgnoredError);
+									}),
 								FCanExecuteAction()
 							));
 					}
