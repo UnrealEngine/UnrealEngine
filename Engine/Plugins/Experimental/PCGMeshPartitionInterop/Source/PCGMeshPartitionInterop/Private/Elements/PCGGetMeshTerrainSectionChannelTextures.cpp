@@ -20,6 +20,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/Texture2DArray.h"
 #include "GameFramework/Actor.h"
+#include "GlobalShader.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIResources.h"
@@ -417,8 +418,20 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 					FRDGBuilder GraphBuilder(RHICmdList);
 
 					FRDGTextureRef SrcRDG = RegisterExternalTexture(GraphBuilder, SourceRHIRef.GetReference(), TEXT("PCGSrcChannelArray"));
-					const FRDGTextureDesc DstDesc = FRDGTextureDesc::Create2DArray(Resolution, SourceDesc.Format, FClearValueBinding::Black, ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV, static_cast<uint16>(SliceMapping.Num()), /*NumMips=*/1);
+
+					// Narrow the source format to a render-targetable equivalent. BC and other UAV/RT-incompatible formats
+					// (e.g. BC4 weight textures) cannot be the dest of an RT clear or be written as typed UAV, so we route
+					// them through PCG's canonical render-target format and back. AddDrawTexturePass still takes the
+					// hardware-copy fast path when source and dest formats match (i.e. non-BC sources pass through unchanged).
+					const EPCGRenderTargetFormat ComputeFormat = PCGComputeHelpers::GetPCGRenderTargetFormatFromPixelFormat(SourceDesc.Format);
+					const EPixelFormat DstFormat = PCGComputeHelpers::GetPixelFormatFromPCGRenderTargetFormat(ComputeFormat);
+
+					// TargetArraySlicesIndependently is required so we can bind individual non-zero slices as RT / per-slice
+					// clear; otherwise the RHI rejects FirstSliceIndex > 0 unless GRHIGlobals.SupportsBindingTexArrayPerSlice.
+					const FRDGTextureDesc DstDesc = FRDGTextureDesc::Create2DArray(Resolution, DstFormat, FClearValueBinding::Transparent, ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::TargetArraySlicesIndependently, static_cast<uint16>(SliceMapping.Num()), /*NumMips=*/1);
 					FRDGTextureRef DstRDG = GraphBuilder.CreateTexture(DstDesc, TEXT("PCGCompositedChannelArray"));
+
+					const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 
 					for (int32 DstSlice = 0; DstSlice < SliceMapping.Num(); ++DstSlice)
 					{
@@ -426,17 +439,20 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 
 						if (SrcSlice >= 0)
 						{
-							FRHICopyTextureInfo CopyInfo;
-							CopyInfo.Size = FIntVector(Resolution.X, Resolution.Y, 1);
-							CopyInfo.SourceSliceIndex = SrcSlice;
-							CopyInfo.DestSliceIndex = DstSlice;
-							CopyInfo.NumSlices = 1;
-							AddCopyTexturePass(GraphBuilder, SrcRDG, DstRDG, CopyInfo);
+							FRDGDrawTextureInfo DrawInfo;
+							DrawInfo.Size = Resolution;
+							DrawInfo.SourceSliceIndex = static_cast<uint32>(SrcSlice);
+							DrawInfo.DestSliceIndex = static_cast<uint32>(DstSlice);
+							DrawInfo.NumSlices = 1;
+							AddDrawTexturePass(GraphBuilder, ShaderMap, SrcRDG, DstRDG, DrawInfo);
 						}
 						else
 						{
-							FRDGTextureUAVRef SliceUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DstRDG, /*MipLevel=*/0, PF_Unknown, /*FirstArraySlice=*/static_cast<uint16>(DstSlice), /*NumArraySlices=*/1));
-							AddClearUAVPass(GraphBuilder, SliceUAV, FUintVector4(0, 0, 0, 0));
+							FRDGTextureClearInfo ClearInfo;
+							ClearInfo.ClearColor = FLinearColor::Transparent;
+							ClearInfo.FirstSliceIndex = static_cast<uint32>(DstSlice);
+							ClearInfo.NumSlices = 1;
+							AddClearRenderTargetPass(GraphBuilder, DstRDG, ClearInfo);
 						}
 					}
 
