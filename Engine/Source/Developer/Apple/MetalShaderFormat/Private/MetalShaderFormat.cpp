@@ -13,6 +13,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Serialization/Archive.h"
+#include "Tasks/Task.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MetalBackend.h"
@@ -326,7 +327,7 @@ public:
 
 		LibraryPlatformName.ToLowerInline();
 		volatile int32 CompiledLibraries = 0;
-		FGraphEventArray Tasks;
+		TArray<UE::Tasks::FTask> Tasks;
 
 		for (int32 Index = 0; Index < SubLibraries.Num(); ++Index)
 		{
@@ -339,7 +340,7 @@ public:
 			}
 
 			// Enqueue the library compilation as a task so we can go wide
-			FGraphEventRef CompletionFence = FFunctionGraphTask::CreateAndDispatchWhenReady([ShaderFormatName, ArchivePath, LibraryPath, PartialShaders, DebugOutputDir, &CompiledLibraries, Platform]()
+			UE::Tasks::FTask CompletionFence = UE::Tasks::Launch(UE_SOURCE_LOCATION, [ShaderFormatName, ArchivePath, LibraryPath, PartialShaders, DebugOutputDir, &CompiledLibraries, Platform]()
 				{
 					static const auto CVarSymbols = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.Symbols"));
 					static const auto CVarExtraData = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.ExtraData"));
@@ -352,13 +353,13 @@ public:
 					{
 						FPlatformAtomics::InterlockedIncrement(&CompiledLibraries);
 					}
-				}, TStatId(), NULL, ENamedThreads::AnyThread);
+				});
 
 			Tasks.Add(CompletionFence);
 		}
 
 #if WITH_ENGINE
-		FGraphEventRef DebugDataCompletionFence = FFunctionGraphTask::CreateAndDispatchWhenReady([ShaderFormatAndShaderPlatformName, OutputDir, LibraryPlatformName, DebugOutputDir]()
+		UE::Tasks::FTask DebugDataCompletionFence = UE::Tasks::Launch(UE_SOURCE_LOCATION, [ShaderFormatAndShaderPlatformName, OutputDir, LibraryPlatformName, DebugOutputDir]()
 			{
 				//TODO add a check in here - this will only work if we have shader archiving with debug info set.
 
@@ -401,11 +402,11 @@ public:
 				{
 					UE_LOGF(LogShaders, Error, "Failed to create Metal debug .zip output file \"%ls\". Debug .zip export will be disabled.", *CompressedPath);
 				}
-			}, TStatId(), NULL, ENamedThreads::AnyThread);
+			});
 		Tasks.Add(DebugDataCompletionFence);
 #endif // WITH_ENGINE
 
-		FTaskGraphInterface::Get().WaitUntilTasksComplete(Tasks);
+		UE::Tasks::Wait(Tasks);
 
 		if (CompiledLibraries == SubLibraries.Num())
 		{

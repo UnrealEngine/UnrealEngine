@@ -24,6 +24,7 @@
 #include "Algo/BinarySearch.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #if WITH_EDITOR
 	#include "Editor.h"
 	#include "Kismet2/ReloadUtilities.h"
@@ -1050,12 +1051,10 @@ void FLiveCodingModule::StartLiveCodingAsync(ELiveCodingStartupMode StartupMode)
 	}
 	else
 	{
-		auto Task = [this, StartupMode]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, StartupMode]()
 		{
 			StartLiveCoding(StartupMode);
-		};
-
-		FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(Task), TStatId());
+		});
 	}
 }
 

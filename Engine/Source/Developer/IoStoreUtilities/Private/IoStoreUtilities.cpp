@@ -5637,10 +5637,10 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		}
 	}
 
-	FGraphEventRef WriteCsvFileTask;
+	UE::Tasks::FTask WriteCsvFileTask;
 	if (Arguments.CsvPath.Len() > 0)
 	{
-		WriteCsvFileTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&Arguments, &IoStoreWriters, &IoStoreWriterResults, MaxPartitionSize = GeneralIoWriterSettings.MaxPartitionSize]()
+		WriteCsvFileTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Arguments, &IoStoreWriters, &IoStoreWriterResults, MaxPartitionSize = GeneralIoWriterSettings.MaxPartitionSize]()
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(WriteCsvFiles);
 
@@ -5715,7 +5715,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 					}
 				}
 			}
-		}, TStatId(), nullptr, ENamedThreads::AnyNormalThreadHiPriTask);
+		}, UE::Tasks::ETaskPriority::High);
 	}
 
 	IOSTORE_CPU_SCOPE(OutputStats);
@@ -5848,7 +5848,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(WaitForCsvFiles);
 		UE_LOGF(LogIoStore, Display, "Writing csv file(s) to: %ls (*.utoc.csv)", *Arguments.CsvPath);
-		FTaskGraphInterface::Get().WaitUntilTaskCompletes(WriteCsvFileTask);
+		WriteCsvFileTask.Wait();
 	}
 
 	if (uint32 ErrorCount = IoStoreWriterContext->GetErrors())

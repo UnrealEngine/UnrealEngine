@@ -42,6 +42,7 @@
 #include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Tasks/Task.h"
 
 #include "curl/curl.h"
 
@@ -780,7 +781,7 @@ struct FS3CacheStore::FBundleDownload final : IRequestCallback
 	FString BundleUrl;
 	FRequestPool& RequestPool;
 	FFeedbackContext* Context;
-	FGraphEventRef Event;
+	UE::Tasks::FTask Event;
 	int DownloadedBytes;
 
 	FBundleDownload(FCriticalSection& InCriticalSection, FBundle& InBundle, FString InBundleUrl, FRequestPool& InRequestPool, FFeedbackContext* InContext)
@@ -986,7 +987,7 @@ FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPat
 					{
 						FString BundleUrl = LocalManifestPath.IsEmpty() ? BaseUrl + Bundle.ObjectKey : LocalManifestPath / Bundle.Name + TEXT(".gz");
 						TSharedPtr<FBundleDownload> Download(new FBundleDownload(CriticalSection, Bundle, BundleUrl, *RequestPool.Get(), Context));
-						Download->Event = FFunctionGraphTask::CreateAndDispatchWhenReady([Download]() { Download->Execute(); }, TStatId());
+						Download->Event = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Download]() { Download->Execute(); });
 						Downloads.Add(MoveTemp(Download));
 					}
 				}
@@ -1005,7 +1006,7 @@ FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPat
 					{
 						NumBytes += Download->DownloadedBytes;
 						MaxBytes += Download->Bundle.CompressedLength;
-						bComplete &= Download->Event->IsComplete();
+						bComplete &= Download->Event.IsCompleted();
 					}
 					CriticalSection.Unlock();
 
