@@ -750,30 +750,45 @@ void FTakeRecorderSourcesModule::OnSequencerCreated(TSharedRef<ISequencer> Seque
 		return UTakeRecorderBlueprintLibrary::GetActiveRecorder() || UTakeRecorderBlueprintLibrary::IsRecording();
 	} );
 
-	Sequencer->OnRecordEvent().AddLambda([this] 
-	{ 
+	Sequencer->OnRecordEvent().AddLambda([this]
+	{
 		if (UTakeRecorderBlueprintLibrary::GetActiveRecorder() != nullptr || UTakeRecorderBlueprintLibrary::IsRecording())
 		{
-			UTakeRecorderBlueprintLibrary::StopRecording();
-		}
-		else
-		{
-			// Pop open a dialog asking whether to record
-			FSuppressableWarningDialog::FSetupInfo Info( 
-				LOCTEXT("ShouldRecordPrompt", "Are you sure you want to start recording?"), 
-				LOCTEXT("ShouldRecordTitle", "Record Actors?"), 
-				TEXT("RecordActors") );
-			Info.ConfirmText = LOCTEXT("ShouldRecord_ConfirmText", "Record");
-			Info.CancelText = LOCTEXT("ShouldRecord_CancelText", "Cancel");
-			Info.CheckBoxText = LOCTEXT("ShouldRecord_CheckBoxText", "Don't Ask Again");
-
-			FSuppressableWarningDialog ShouldRecordDialog( Info );
-
-			if (ShouldRecordDialog.ShowModal() == FSuppressableWarningDialog::EResult::Cancel)
+			// StopRecording finalizes the take and closes the editor for the recording sequence
+			// (and may open the finalized take), which tears down the current sequencer toolkit.
+			// Defer for the same reason as the StartRecording branch below: avoid running the
+			// teardown while Slate's in-flight FWidgetPath from the Record button click is still
+			// holding SSequencer strongly.
+			GEditor->GetTimerManager()->SetTimerForNextTick([]()
 			{
-				return;
-			}
+				UTakeRecorderBlueprintLibrary::StopRecording();
+			});
+			return;
+		}
 
+		// Pop open a dialog asking whether to record
+		FSuppressableWarningDialog::FSetupInfo Info(
+			LOCTEXT("ShouldRecordPrompt", "Are you sure you want to start recording?"),
+			LOCTEXT("ShouldRecordTitle", "Record Actors?"),
+			TEXT("RecordActors") );
+		Info.ConfirmText = LOCTEXT("ShouldRecord_ConfirmText", "Record");
+		Info.CancelText = LOCTEXT("ShouldRecord_CancelText", "Cancel");
+		Info.CheckBoxText = LOCTEXT("ShouldRecord_CheckBoxText", "Don't Ask Again");
+
+		FSuppressableWarningDialog ShouldRecordDialog( Info );
+
+		if (ShouldRecordDialog.ShowModal() == FSuppressableWarningDialog::EResult::Cancel)
+		{
+			return;
+		}
+
+		// StartRecording opens a new level sequence, which closes the existing sequencer toolkit
+		// and destroys SSequencer. Doing that synchronously from inside the Record button's click
+		// handler trips the ensure in FSequencer::DestroySequencerWidget, because Slate's in-flight
+		// FWidgetPath is still holding SSequencer strongly until the event-routing call unwinds.
+		// Defer to next tick so the routing path has dropped before the teardown runs.
+		GEditor->GetTimerManager()->SetTimerForNextTick([this]()
+		{
 			if (UTakeRecorderPanel* TakeRecorderPanel = UTakeRecorderBlueprintLibrary::GetTakeRecorderPanel())
 			{
 				FText ErrorText;
@@ -782,7 +797,7 @@ void FTakeRecorderSourcesModule::OnSequencerCreated(TSharedRef<ISequencer> Seque
 					ULevelSequence* LevelSequence = TakeRecorderPanel->GetLevelSequence();
 					UTakeRecorderSources* Sources = TakeRecorderPanel->GetSources();
 					UTakeMetaData* MetaData = TakeRecorderPanel->GetTakeMetaData();
-	
+
 					FTakeRecorderParameters Parameters;
 					Parameters.User    = GetDefault<UTakeRecorderUserSettings>()->Settings;
 					Parameters.Project = GetDefault<UTakeRecorderProjectSettings>()->Settings;
@@ -792,9 +807,9 @@ void FTakeRecorderSourcesModule::OnSequencerCreated(TSharedRef<ISequencer> Seque
 					return;
 				}
 			}
-				
-			RecordSelectedActors(); 
-		}
+
+			RecordSelectedActors();
+		});
 	});
 }
 #endif // WITH_EDITOR
