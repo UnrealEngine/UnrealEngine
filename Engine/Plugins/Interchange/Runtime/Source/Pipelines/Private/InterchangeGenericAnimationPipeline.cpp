@@ -86,8 +86,7 @@ namespace UE::Interchange::Private
 		SceneNodeAnimationPayloadKeyUids.GetKeys(SceneNodeUIDs);
 		const FReferenceSkeleton& SkeletonRef = Skeleton->GetReferenceSkeleton();
 
-		bool bSkeletonCompatible = false;
-
+		//Check compatibility by comparing bones to an eventual SceneNode already in the container.
 		for (const FString& SceneNodeUID : SceneNodeUIDs)
 		{
 			if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNodeUID)))
@@ -96,15 +95,16 @@ namespace UE::Interchange::Private
 				int32 BoneIndex = SkeletonRef.FindBoneIndex(*DisplayName);
 				if (BoneIndex != INDEX_NONE)
 				{
-					bSkeletonCompatible = true;
-					break;
+					//We only need one bone to be found to consider this skeleton compatible
+					return true;
 				}
 			}
 		}
 
-		if (!bSkeletonCompatible)
+		//If no SceneNode was found, we can leverage morph targets name to check for compatibility.
+		USkeletalMesh* PreviewMesh = Skeleton->GetPreviewMesh();
+		if (PreviewMesh)
 		{
-			USkeletalMesh* PreviewMesh = Skeleton->GetPreviewMesh();
 			const TArray<TObjectPtr<UMorphTarget>>& SkeletalMeshMorphTargets = PreviewMesh->GetMorphTargets();
 			TSet<FString> MorphTargetNames;
 			for (const TObjectPtr<UMorphTarget>& MorphTarget : SkeletalMeshMorphTargets)
@@ -115,33 +115,32 @@ namespace UE::Interchange::Private
 				}
 			}
 
-			TMap<FString, FString> MorphTargetNodeAnimationPayloadKeyUids;
-			TMap<FString, uint8> MorphTargetNodeAnimationPayloadKeyTypes;
-			TrackNode.GetMorphTargetNodeAnimationPayloadKeys(MorphTargetNodeAnimationPayloadKeyUids, MorphTargetNodeAnimationPayloadKeyTypes);
-
-			TSet<FString> MorphTargetNodeUIDs;
-			MorphTargetNodeAnimationPayloadKeyUids.GetKeys(MorphTargetNodeUIDs);
-
-			for (const FString& MorphTargetNodeUID : MorphTargetNodeUIDs)
+			if (MorphTargetNames.Num() > 0)
 			{
-				if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNodeContainer->GetNode(MorphTargetNodeUID)))
+				TMap<FString, FString> MorphTargetNodeAnimationPayloadKeyUids;
+				TMap<FString, uint8> MorphTargetNodeAnimationPayloadKeyTypes;
+				TrackNode.GetMorphTargetNodeAnimationPayloadKeys(MorphTargetNodeAnimationPayloadKeyUids, MorphTargetNodeAnimationPayloadKeyTypes);
+
+				TSet<FString> MorphTargetNodeUIDs;
+				MorphTargetNodeAnimationPayloadKeyUids.GetKeys(MorphTargetNodeUIDs);
+
+				for (const FString& MorphTargetNodeUID : MorphTargetNodeUIDs)
 				{
-					FString MorphTargetName = MeshNode->GetDisplayLabel();
-					if (MorphTargetNames.Contains(MorphTargetName))
+					if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNodeContainer->GetNode(MorphTargetNodeUID)))
 					{
-						bSkeletonCompatible = true;
-						break;
+						FString MorphTargetName = MeshNode->GetDisplayLabel();
+						if (MorphTargetNames.Contains(MorphTargetName))
+						{
+							//If at least one morph target name matches the animated morphs targets of this TrackNode then we consider the skeleton compatible.
+							return true;
+						}
 					}
 				}
 			}
-
-			if (!bSkeletonCompatible)
-			{
-				return false;
-			}
 		}
 
-		return true;
+		//Skeleton not compatible with the TrackNode.
+		return false;
 	}
 }
 
