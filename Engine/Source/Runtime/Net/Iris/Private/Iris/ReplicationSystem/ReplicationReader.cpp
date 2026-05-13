@@ -2306,8 +2306,15 @@ void FReplicationReader::UpdateUnresolvableReferenceTracking()
 			continue;
 		}
 
-		// For torn off objects we want to remove both resolved and unresolved references to it as it will never be replicated again.
-		if (ObjectData.bTearOff)
+		// Also update dependents for subobject references of this dynamic root.
+		// When a dynamic root is destroyed, references to its subobjects should also become unresolvable.
+		TArray<FNetRefHandle> SubObjectHandles;
+		ObjectReferenceCache->GetTrackedSubObjectHandles(DestroyedHandle, SubObjectHandles);
+
+		// For torn off objects or actually destroyed objects we want to remove both resolved and unresolved references to it as it will never be replicated again.
+		const bool bIsPermanentlyDestroyed = ObjectData.bTearOff || (ObjectData.InternalDetachReason == EInternalDetachReason::Normal || ObjectData.InternalDetachReason == EInternalDetachReason::TornOff);
+
+		if (bIsPermanentlyDestroyed)
 		{
 			constexpr bool bMaintainOrder = false;
 			Dependents.Reset();
@@ -2324,41 +2331,57 @@ void FReplicationReader::UpdateUnresolvableReferenceTracking()
 			}
 		}
 
-		// For any previously resolved handles make sure to move them to unresolved status.
-		constexpr bool bMaintainOrder = false;
-		Dependents.Reset();
-		ResolvedDynamicHandleToDependents.MultiFind(DestroyedHandle, Dependents, bMaintainOrder);
-		if (Dependents.Num() > 0)
+		// Helper to update resolved references for a handle - moves them to unresolved or removes them based on tear-off state
+		auto UpdateResolvedReferencesForHandle = [this, &Dependents, &bIsPermanentlyDestroyed, InternalIndex](const FNetRefHandle& Handle)
 		{
-			ResolvedDynamicHandleToDependents.Remove(DestroyedHandle);
-			// Torn off objects will get new handles if replicated again so they can never be remapped.
-			if (ObjectData.bTearOff)
+			constexpr bool bMaintainOrder = false;
+			Dependents.Reset();
+			ResolvedDynamicHandleToDependents.MultiFind(Handle, Dependents, bMaintainOrder);
+			if (Dependents.Num() > 0)
 			{
-				for (const uint32 DependentObjectIndex : Dependents)
+				ResolvedDynamicHandleToDependents.Remove(Handle);
+				// For torn off objects or actually destroyed objects we want to remove both resolved and unresolved references to it as it will never be replicated again.
+				if (bIsPermanentlyDestroyed)
 				{
-					FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(DependentObjectIndex);
-					if (ensureMsgf(ReplicationInfo != nullptr, TEXT("Unable to find torn off resolved replicated object info for %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex)))
+					for (const uint32 DependentObjectIndex : Dependents)
 					{
-						RemoveResolvedObjectReferenceInReplicationInfo(ReplicationInfo, DestroyedHandle);
+						FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(DependentObjectIndex);
+						if (ensureMsgf(ReplicationInfo != nullptr, TEXT("Unable to find torn off resolved replicated object info for %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex)))
+						{
+							RemoveResolvedObjectReferenceInReplicationInfo(ReplicationInfo, Handle);
+						}
 					}
 				}
-			}
-			else
-			{
-				for (const uint32 DependentObjectIndex : Dependents)
+				else
 				{
-					FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(DependentObjectIndex);
-					if (ensureMsgf(ReplicationInfo != nullptr, TEXT("Unable to find resolved replicated object info for %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex)))
+					for (const uint32 DependentObjectIndex : Dependents)
 					{
-						if (MoveResolvedObjectReferenceToUnresolvedInReplicationInfo(ReplicationInfo, DestroyedHandle))
+						FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(DependentObjectIndex);
+						if (ensureMsgf(ReplicationInfo != nullptr, TEXT("Unable to find resolved replicated object info for %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex)))
 						{
-							UnresolvedHandleToDependents.Add(DestroyedHandle, DependentObjectIndex);
+							if (MoveResolvedObjectReferenceToUnresolvedInReplicationInfo(ReplicationInfo, Handle))
+							{
+								UnresolvedHandleToDependents.Add(Handle, DependentObjectIndex);
+							}
 						}
 					}
 				}
 			}
+		};
+
+		// For any previously resolved handles make sure to move them to unresolved status.
+		UpdateResolvedReferencesForHandle(DestroyedHandle);
+
+		// If we had stable / static subobject references remove them as well.
+		for (const FNetRefHandle& SubObjectHandle : SubObjectHandles)
+		{
+			UpdateResolvedReferencesForHandle(SubObjectHandle);
 		}
 	}
+
+	// Track stats
+	UE_NET_TRACE_FRAME_STATSCOUNTER(Parameters.ReplicationSystem->GetId(), ReplicationReader.UnresolvedHandleToDependents, (uint32)UnresolvedHandleToDependents.Num(), ENetTraceVerbosity::Trace);
+	UE_NET_TRACE_FRAME_STATSCOUNTER(Parameters.ReplicationSystem->GetId(), ReplicationReader.ResolvedDynamicHandleToDependents, (uint32)ResolvedDynamicHandleToDependents.Num(), ENetTraceVerbosity::Trace);
 }
 
 void FReplicationReader::DispatchEndReplication(FNetSerializationContext& Context)
@@ -2704,7 +2727,7 @@ void FReplicationReader::ProcessQueuedBatches()
 		const bool bAllReferencesResolved = PendingBatchData->PendingMustBeMappedReferences.IsEmpty();
 
 		// Look if all CreationDependencies are resolved
-		int32 NumUnknownParents = 0;		
+		int32 NumUnknownParents = 0;
 		for (const FNetRefHandle CreationDependentParent : PendingBatchData->CreationDependentParents)
 		{
 			if (!DoesParentExist(CreationDependentParent))

@@ -198,9 +198,6 @@ protected:
 	*/
 	IRISCORE_API virtual bool CacheNetRefHandleCreationInfo(FNetRefHandle Handle);
 
-	/** Called when we detach instance protocol from the local instance */
-	IRISCORE_API virtual void DetachInstance(FNetRefHandle Handle);
-
 	/** Invoked post garbage collect to allow us to detect stale objects */
 	IRISCORE_API virtual void PruneStaleObjects();
 
@@ -304,8 +301,7 @@ private:
 	void CallUpdateInstancesWorldLocation();
 	bool CallCacheNetRefHandleCreationInfo(FNetRefHandle Handle);
 	void CallPruneStaleObjects();
-	void CallDetachInstance(FNetRefHandle Handle);
-
+	
 	void PreReceiveUpdate();
 	void PostReceiveUpdate();
 
@@ -328,6 +324,9 @@ private:
 	void NotifyStreamingContainerUnload(const UObject* Container);
 
 	void RemoveFromAllGroups(UE::Net::FInternalNetRefIndex InternalObjectIndex);
+
+	/** Remove mapping between handle and object instance. */
+	void UnregisterInstance(UE::Net::FInternalNetRefIndex InternalNetRefIndex);
 
 	// Destroy is split into two phases in order to support replicating data for objects where the external representation might have been destroyed.
 	void InternalStartDestroyLocalSubObjects(UE::Net::FInternalNetRefIndex InternalIndex, EEndReplicationFlags Flags);

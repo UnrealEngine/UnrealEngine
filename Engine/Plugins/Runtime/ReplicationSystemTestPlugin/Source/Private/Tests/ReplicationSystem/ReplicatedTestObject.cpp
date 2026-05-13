@@ -412,6 +412,20 @@ void UTestReplicatedIrisObjectWithNoReplicatedMembers::RegisterReplicationFragme
 }
 
 //////////////////////////////////////////////////////////////////////////
+// Implementation for UTestReplicatedIrisObjectWithStableSubObject
+//////////////////////////////////////////////////////////////////////////
+UTestReplicatedIrisObjectWithStableSubObject::UTestReplicatedIrisObjectWithStableSubObject()
+: UReplicatedTestObject()
+{
+	DefaultSubObject = CreateDefaultSubobject<UTestReplicatedIrisObjectWithObjectReference>(TEXT("DefaultSubObject"));
+}
+
+void UTestReplicatedIrisObjectWithStableSubObject::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
+{
+	Fragments.SetIsFragmentlessNetObject(true);
+}
+
+//////////////////////////////////////////////////////////////////////////
 // Implementation for UReplicatedSubObjectOrderObject
 //////////////////////////////////////////////////////////////////////////
 void UReplicatedSubObjectOrderObject::GetLifetimeReplicatedProps(TArray< class FLifetimeProperty >& OutLifetimeProps) const

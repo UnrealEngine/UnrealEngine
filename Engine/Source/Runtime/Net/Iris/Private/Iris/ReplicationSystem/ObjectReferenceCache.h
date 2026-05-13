@@ -43,11 +43,6 @@ struct FObjectReferenceCacheParams
 	FNetRefHandleSerialToObject NetRefHandleSerialToObject;
 };
 
-// $TODO: If we add information about why a dynamic object is being destroyed (filtering or actual destroy) then we can 
-// try to clean up references to reduce cache pollution
-#define UE_NET_CLEANUP_REFERENCES_WITH_DYNAMIC_OUTER 0
-
-
 // A lot of code in this class is extracted from the re-factored GUIDCache/ClientPackageMap and must be kept up to sync once they are submitted
 // Hopefully we can merge parts of this back together later on
 
@@ -118,8 +113,8 @@ public:
 	// Add reference for pre-registered object (client)
 	void AddPreRegisteredReference(FNetRefHandle RefHandle, const UObject* Object, UReplicationSystem* ReplicationSystem);
 
-	// Remove references to dynamic objects
-	void RemoveReference(FNetRefHandle RefHandle, const UObject* Object);
+	// Remove references to dynamic objects, sets bOutInvalidatedTrackedSubObjectHandles to true if removed refhandle had tracked subobjecthandles that were invalidated
+	void RemoveReference(FNetRefHandle RefHandle, const UObject* Object, bool& bOutInvalidatedTrackedSubObjectHandles);
 
 	// Write full chain of object references for RefHandle
 	void WriteFullReference(FNetSerializationContext& Context, FNetObjectReference Ref) const;
@@ -191,6 +186,18 @@ public:
 	/** Called on the shared ObjectReferenceCache to invalidate cached data owned by the connection (like remote FNetTokens) */
 	void RemoveConnection(UReplicationSystem* RepSystem, uint32 ConnectionId);
 
+	/** Get number of tracked objects that have registered references to subobjects with relative path */
+	uint32 GetNumObjectsWithTrackedSubObjectHandles() const;
+
+	/** Get all subobject handles tracked for a given replicated object. Used for updating unresolvable reference tracking. */
+	void GetTrackedSubObjectHandles(FNetRefHandle ReplicatedObjectHandle, TArray<FNetRefHandle>& OutSubObjectHandles) const;
+
+	/** When we know that an object is being destroyed, we can evict its references from the cache once it has stopped replicating */
+	void MarkTrackedSubObjectHandlesForEviction(FInternalNetRefIndex ObjectIndex, FNetRefHandle ReplicatedObjectHandle);
+	
+	/** Called when when one or more NetRefInternalIndices have been freed and can be re-assigned to new objects. */
+	void OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices);
+
 private:
 	void AsyncPackageCallback(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result);
 	void AsyncPackageForcedFailCallback(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result);
@@ -257,11 +264,12 @@ private:
 	FString FullPath(FNetRefHandle RefHandle, const FNetObjectResolveContext& ResolveContext) const;
 	void GenerateFullPath_r(FNetRefHandle RefHandle, const FNetObjectResolveContext& ResolveContext, FString& OutFullPath) const;
 
-	// Find dynamic root
-	FNetRefHandle GetDynamicRoot(const FNetRefHandle Handle) const;
+	// Find outer that is not expressed relative to another reference, returns invalid if there is no outer or if it is not dynamic.
+	FNetRefHandle GetFullyDynamicOuter(const FCachedNetObjectReference& Reference) const;
 
 	static FNetObjectReference MakeNetObjectReference(FNetRefHandle RefHandle, FNetToken RelativePath);
 	static FNetObjectReference MakeNetObjectReference(const FCachedNetObjectReference& CachedReference);
+	bool IsCachedOuterChainValid(const UObject* Object, FNetRefHandle RefHandle, const FCachedNetObjectReference& CachedObject) const;
 
 	// Must be mapped exports are written for each batch that serializes object references, if async loading is enabled the client
 	// will defer application of data contained in the batch until the must be mapped exports are resolvable.
@@ -289,10 +297,9 @@ private:
 	// Map ReferenceHandle -> CachedReference
 	TMap<FNetRefHandle, FCachedNetObjectReference> ReferenceHandleToCachedReference;
 
-#if UE_NET_CLEANUP_REFERENCES_WITH_DYNAMIC_OUTER
-	// To properly clean up stale references referencing dynamic objects we need to track them
+	// To properly clean up stale references referencing dynamic objects we need to track them, and also deffer eviction from cache.
 	TMultiMap<FNetRefHandle, FNetRefHandle> HandleToDynamicOuter;
-#endif
+	TMap<FInternalNetRefIndex, FNetRefHandle> DynamicHandlesToEvictFromCache;
 	
 	/**
 	 * Set of all current Objects that we've been requested to be referenced while we are doing async loading.

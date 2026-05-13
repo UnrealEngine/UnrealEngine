@@ -569,6 +569,27 @@ public:
 };
 
 /**
+ *  A test class for replication of static subobjects
+ */
+UCLASS()
+class UTestReplicatedIrisObjectWithStableSubObject : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+
+public:
+	UTestReplicatedIrisObjectWithStableSubObject();
+
+	// Network interface must be part of base.
+	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UReplicatedTestObject> DefaultSubObject;
+
+	// Network data only for test
+	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;
+};
+
+/**
  * Replicated object with PushModel properties
  */
 UCLASS()
