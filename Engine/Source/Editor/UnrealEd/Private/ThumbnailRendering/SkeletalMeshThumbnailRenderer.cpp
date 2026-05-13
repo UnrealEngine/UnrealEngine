@@ -6,12 +6,14 @@
 #include "SceneView.h"
 #include "Engine/SkeletalMesh.h"
 #include "ThumbnailHelpers.h"
+#include "UObject/PackageReload.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshThumbnailRenderer)
 
 USkeletalMeshThumbnailRenderer::USkeletalMeshThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	PackageReloadedHandle = FCoreUObjectDelegates::OnPackageReloaded.AddUObject(this, &USkeletalMeshThumbnailRenderer::HandlePackageReloaded);
 }
 
 void USkeletalMeshThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Width, uint32 Height, FRenderTarget* RenderTarget, FCanvas* Canvas, bool bAdditionalViewFamily)
@@ -58,7 +60,27 @@ bool USkeletalMeshThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 
 void USkeletalMeshThumbnailRenderer::BeginDestroy()
 {
+	FCoreUObjectDelegates::OnPackageReloaded.Remove(PackageReloadedHandle);
+
 	ThumbnailSceneCache.Clear();
 
 	Super::BeginDestroy();
+}
+
+void USkeletalMeshThumbnailRenderer::HandlePackageReloaded(EPackageReloadPhase Phase, FPackageReloadedEvent* Event)
+{
+	if (Phase != EPackageReloadPhase::PrePackageFixup || Event == nullptr)
+	{
+		return;
+	}
+
+	for (const TPair<UObject*, UObject*>& Pair : Event->GetRepointedObjects())
+	{
+		// We use the Value to check for the new skeletal mesh because the thumbnail scene caches using the object path
+		// and during a reload the old asset package is renamed, changing its path
+		if (Pair.Value && Pair.Value->IsA<USkeletalMesh>())
+		{
+			ThumbnailSceneCache.RemoveThumbnailScene(Pair.Value);
+		}
+	}
 }

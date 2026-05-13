@@ -15,6 +15,9 @@
 
 class FCanvas;
 class FRenderTarget;
+class FPackageReloadedEvent;
+
+enum class EPackageReloadPhase : uint8;
 
 UCLASS(config=Editor, MinimalAPI)
 class USkeletonThumbnailRenderer : public UDefaultSizedThumbnailRenderer
@@ -35,5 +38,10 @@ class USkeletonThumbnailRenderer : public UDefaultSizedThumbnailRenderer
 
 protected:
 	TObjectInstanceThumbnailScene<FSkeletalMeshThumbnailScene, 128> ThumbnailSceneCache;
+
+private:
+	void HandlePackageReloaded(EPackageReloadPhase Phase, FPackageReloadedEvent* Event);
+
+	FDelegateHandle PackageReloadedHandle;
 };
 
