@@ -138,6 +138,8 @@ private:
 
 	TSharedRef<SWidget> MakeToolBar();
 
+	TSharedRef<SWidget> MakeSimpleViewToggleButton();
+
 private:
 	bool CanReviewLastLevelSequence() const;
 

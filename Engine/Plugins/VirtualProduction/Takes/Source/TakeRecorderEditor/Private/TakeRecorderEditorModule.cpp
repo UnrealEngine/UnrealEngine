@@ -10,10 +10,13 @@
 #include "Customization/TakeRecorderProjectSettingsCustomization.h"
 #include "Modules/ModuleManager.h"
 #include "LevelEditor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "ILevelSequenceEditorToolkit.h"
 #include "TakeRecorderCommands.h"
 #include "TakeRecorderStyle.h"
 #include "TakeRecorderSettings.h"
 #include "Recorder/TakeRecorder.h"
+#include "Recorder/TakeRecorderSubsystem.h"
 
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
@@ -204,7 +207,36 @@ namespace UE::TakeRecorder::Private
 
 		SequencerWatcher.DoStartup(StartupComplete);
     }
-}
+
+	/** Get the sequencer for the given TakeRecorders sequence. Can return null. */
+	TSharedPtr<ISequencer> GetSequencerForRecorder(UTakeRecorder* InRecorder)
+	{
+		if (!GIsEditor || !GEditor || InRecorder == nullptr)
+		{
+			return nullptr;
+		}
+
+		ULevelSequence* TargetSequence = InRecorder->GetSequence();
+		if (TargetSequence == nullptr)
+		{
+			return nullptr;
+		}
+
+		TSharedPtr<ISequencer> TargetSequencer = nullptr;
+
+		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		{
+			if (IAssetEditorInstance* Editor = AssetEditorSubsystem->FindEditorForAsset(TargetSequence, /*bFocusIfOpen*/ false);
+				Editor != nullptr && Editor->GetEditorName() == TEXT("LevelSequenceEditor"))
+			{
+				ILevelSequenceEditorToolkit* Toolkit = static_cast<ILevelSequenceEditorToolkit*>(Editor);
+				TargetSequencer = Toolkit->GetSequencer();
+			}
+		}
+
+		return TargetSequencer;
+	}
+} // namespace UE::TakeRecorder::Private
 
 namespace
 {
@@ -329,13 +361,12 @@ void FTakeRecorderEditorModule::StartupModule()
 		if (UToolMenus::TryGet())
 		{
 			RegisterMenus();
-		}
-		else
-		{
-			FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FTakeRecorderEditorModule::RegisterMenus);
+			bMenusRegisteredAtModuleStartup = true;
 		}
 		UE::TakeRecorder::Private::InitStatCommands();
 	}
+
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FTakeRecorderEditorModule::HandleOnPostEngineInit);
 
 	if (GEditor)
 	{
@@ -345,6 +376,22 @@ void FTakeRecorderEditorModule::StartupModule()
 
 void FTakeRecorderEditorModule::ShutdownModule()
 {
+	// If we have an active recorder, ensure we unhook our callbacks from it.
+	if (TStrongObjectPtr<UTakeRecorder> StrongActiveRecorder = WeakActiveRecorder.Pin())
+	{
+		StrongActiveRecorder->OnRecordingCancelled().RemoveAll(this);
+		StrongActiveRecorder->OnRecordingFinished().RemoveAll(this);
+		StrongActiveRecorder.Reset();
+	}
+
+	if (GEngine)
+	{
+		if (UTakeRecorderSubsystem* TRSubSystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>())
+		{
+			TRSubSystem->GetOnRecordingInitializedEvent().RemoveAll(this);
+		}
+	}
+
 	if (GEditor)
 	{
 		GEditor->OnEditorClose().RemoveAll(this);
@@ -357,6 +404,9 @@ void FTakeRecorderEditorModule::ShutdownModule()
 	UnregisterDetailCustomizations();
 	UnregisterLevelEditorExtensions();
 	UnregisterSettings();
+
+	bMenusRegisteredAtModuleStartup = false;
+
 	TimecodeManagement.Reset();
 	SequencerHitchVisualizer.Reset();
 }
@@ -563,6 +613,120 @@ void FTakeRecorderEditorModule::OnEditorClose()
 	if (UTakeRecorder* ActiveRecorder = UTakeRecorder::GetActiveRecorder())
 	{
 		ActiveRecorder->Stop();
+	}
+}
+
+void FTakeRecorderEditorModule::OnRecordingInitialized(UTakeRecorder* InRecorder)
+{
+	// if we are already tracking a recording, do not replace the data with a new one to avoid dangling delegates.
+	if (WeakActiveRecorder.IsValid())
+	{
+		return;
+	}
+
+	WeakActiveRecorder = InRecorder;
+
+	// Attach to the Recorder call backs
+	if (InRecorder != nullptr)
+	{
+		InRecorder->OnRecordingCancelled().AddRaw(this, &FTakeRecorderEditorModule::OnRecordingFinished);
+		InRecorder->OnRecordingFinished().AddRaw(this, &FTakeRecorderEditorModule::OnRecordingFinished);
+		ConfigureSequencerViewForRecording(InRecorder);
+	}
+}
+
+void FTakeRecorderEditorModule::OnRecordingFinished(UTakeRecorder* InRecorder)
+{
+	// If the recorder that has finished is not the one we are tracking, return early.
+	if (!WeakActiveRecorder.IsValid() || WeakActiveRecorder.Get() != InRecorder)
+	{
+		return;
+	}
+
+	if (InRecorder != nullptr)
+	{
+		InRecorder->OnRecordingCancelled().RemoveAll(this);
+		InRecorder->OnRecordingFinished().RemoveAll(this);
+		RevertSequencerViewForRecording(InRecorder);
+	}
+
+	WeakActiveRecorder.Reset();
+}
+
+void FTakeRecorderEditorModule::ConfigureSequencerViewForRecording(UTakeRecorder* InRecorder)
+{
+	TSharedPtr<ISequencer> TargetSequencer = UE::TakeRecorder::Private::GetSequencerForRecorder(InRecorder);
+	if (!TargetSequencer.IsValid())
+	{
+		return;
+	}
+
+	if (const UTakeRecorderProjectSettings* ProjectSettings = GetDefault<UTakeRecorderProjectSettings>())
+	{
+		bWasSequencerSimpleViewBeforeRecording = TargetSequencer->IsSimpleView();
+		if (!bWasSequencerSimpleViewBeforeRecording && ProjectSettings->Settings.bRecordWithSimpleSequencerView)
+		{
+			TrySetSequencerSimpleView(TargetSequencer.ToSharedRef(), true);
+		}
+	}
+}
+
+void FTakeRecorderEditorModule::RevertSequencerViewForRecording(UTakeRecorder* InRecorder)
+{
+	if (bWasSequencerSimpleViewBeforeRecording)
+	{
+		// If the sequencer was already in simple view when we started recording, we do not need to do anything.
+		return;
+	}
+
+	TSharedPtr<ISequencer> TargetSequencer = UE::TakeRecorder::Private::GetSequencerForRecorder(InRecorder);
+	if (!TargetSequencer.IsValid())
+	{
+		return;
+	}
+	
+	TrySetSequencerSimpleView(TargetSequencer.ToSharedRef(), false);
+}
+
+bool FTakeRecorderEditorModule::TrySetSequencerSimpleView(TSharedRef<ISequencer> InSequencer, bool bInShowSimple)
+{
+	bool bViewTypeChanged = false;
+	if (bInShowSimple)
+	{
+		// Only set the view if it is not already set to simple and it supports simple view
+		if (InSequencer->GetHostCapabilities().bSupportsSimpleView && !InSequencer->IsSimpleView())
+		{
+			InSequencer->EnableSimpleView(true);
+			bViewTypeChanged = true;
+		}
+	}
+	else if (InSequencer->IsSimpleView())
+	{
+		// Only set the view if it is not already set to full.
+		InSequencer->EnableSimpleView(false);
+		bViewTypeChanged = true;
+	}
+
+	return bViewTypeChanged;
+}
+
+void FTakeRecorderEditorModule::HandleOnPostEngineInit()
+{
+	if (GEngine)
+	{
+		if (UTakeRecorderSubsystem* TRSubSystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>())
+		{
+			TRSubSystem->GetOnRecordingInitializedEvent().AddRaw(this, &FTakeRecorderEditorModule::OnRecordingInitialized);
+		}
+	}
+
+	if (GIsEditor)
+	{
+		// If the menus were not registered at module startup, register them now.
+		if (!bMenusRegisteredAtModuleStartup)
+		{
+			RegisterMenus();
+		}
 	}
 }
 
