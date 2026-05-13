@@ -188,15 +188,20 @@ public:
 	// If DeltaTimeOverride is +ve, then that value is used.
 	// If it is zero, then delta time is taken from the execute context
 	// If it is negative, then the simulation isn't stepped.
+	// When Alpha is <= 0 the simulation is bypassed entirely (pass-through). If
+	// bTrackVelocitiesDuringPassThrough is true the solver still updates source bone transforms
+	// and sim-space state each frame so velocities are valid on resume; otherwise the resume
+	// schedules a brief kinematic warm-up via TrackInputCounter.
 	void StepSimulation(
 		const UWorld*                World,
 		const AActor*                OwningActorPtr,
-		const FRigVMExecuteContext&  ExecuteContext, 
+		const FRigVMExecuteContext&  ExecuteContext,
 		URigHierarchy&               Hierarchy,
 		FRigPhysicsSolverComponent&  SolverComponent,
-		const float                  DeltaTimeOverride, 
+		const float                  DeltaTimeOverride,
 		const float                  SimulationSpaceDeltaTimeOverride,
-		const float                  Alpha);
+		const float                  Alpha,
+		const bool                   bTrackVelocitiesDuringPassThrough);
 
 	// Draws shapes etc AND (potentially) enables the low-level Chaos debug draw
 	void Draw(
@@ -318,6 +323,28 @@ private:
 		const float                        DeltaTime,
 		FRigBodyRecord&                    Record,
 		const FRigPhysicsBodyComponent*    PhysicsComponent);
+
+	// Iterates all BodyRecords and calls UpdateBodyRecordPrePhysics on each. Used by
+	// UpdatePrePhysics and by the Alpha=0 pass-through path when velocity tracking is enabled.
+	void UpdateBodyRecordsPrePhysics(
+		const URigHierarchy&               Hierarchy,
+		const FRigPhysicsSolverComponent&  SolverComponent,
+		const float                        DeltaTime);
+
+	// Drops all queued ForceAndTorques entries across all bodies. Called on pass-through frames
+	// where ApplyForcesPrePhysics/UpdatePostPhysics won't run, so the queue cannot leak across
+	// the pause.
+	void ClearBodyForceAndTorques(URigHierarchy& Hierarchy);
+
+	// Snaps every dynamic actor handle to the current Record.SourceComponentSpaceTM (after
+	// converting into simulation space). Used by the Alpha=0 pass-through path so that during
+	// (and on resume from) pass-through, the simulation is at the input animation pose rather
+	// than the last simulated pose. When bUseSourceVelocity is true, the actor velocities are
+	// set from Record.SourceComponent[Angular]Velocity (tracking mode - smooth resume);
+	// otherwise they are zeroed (reset mode).
+	void ResetPoseFromAnimation(
+		const FRigPhysicsSolverComponent& SolverComponent,
+		const bool                        bUseSourceVelocity);
 
 	void UpdateBodyPrePhysics(
 		const FRigVMExecuteContext&        ExecuteContext, 
@@ -475,6 +502,12 @@ private:
 	// This will be set to false after instantiation, which can happen manually during construction,
 	// or be postponed until there is a simulation step.
 	bool bNeedToInstantiate = true;
+
+	// Set true when StepSimulation ran in non-tracking pass-through mode (Alpha <= 0,
+	// bTrackVelocitiesDuringPassThrough false) on an already-instantiated sim. Consumed at the
+	// top of the next non-pass-through step by bumping SolverComponent.TrackInputCounter so all
+	// dynamic bodies warm up over a few frames.
+	bool bNeedToResetPose = false;
 
 	// Absolute time (from the rig's ExecuteContext) at the start of the most recent StepSimulation
 	// call. A value < 0 means "no prior evaluation" - the interval test is skipped on the first

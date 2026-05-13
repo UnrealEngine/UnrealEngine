@@ -188,6 +188,14 @@ FRigUnit_TrackInputPose_Execute()
 }
 
 //======================================================================================================================
+FRigVMStructUpgradeInfo FRigUnit_TrackInputPose::GetUpgradeInfo() const
+{
+	// No 1:1 upgrade target - the replacement lives on the Step Physics Solver node via Alpha = 0
+	// + bTrackVelocitiesDuringPassThrough = false, which schedules an equivalent warm-up on resume.
+	return FRigVMStructUpgradeInfo();
+}
+
+//======================================================================================================================
 FRigUnit_StepPhysicsSolver_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
@@ -220,13 +228,17 @@ FRigUnit_StepPhysicsSolver_Execute()
 				const USceneComponent* OwningSceneComponent = ControlRig->GetOwningSceneComponent();
 				const AActor* OwningActorPtr = OwningSceneComponent ? OwningSceneComponent->GetOwner() : nullptr;
 
+				// Deprecated node has no bTrackVelocitiesDuringPassThrough pin - default to true
+				// (smooth-resume behaviour), which is the closest match to the old "sim continues
+				// silently at Alpha=0" semantics.
 				PhysicsSolver->StepSimulation(
-					ControlRig->GetWorld(), OwningActorPtr, ExecuteContext, Hierarchy, *SolverComponent, 
-					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
+					ControlRig->GetWorld(), OwningActorPtr, ExecuteContext, Hierarchy, *SolverComponent,
+					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha, /*bTrackVelocitiesDuringPassThrough=*/true);
 
 				FRigPhysicsVisualizationSettings1 VisualizationSettings1 = VisualizationSettings;
 
-				if (CVarControlRigPhysicsAllowVisualization.GetValueOnAnyThread() != 0
+				if (Alpha > 0.0f
+					&& CVarControlRigPhysicsAllowVisualization.GetValueOnAnyThread() != 0
 					&& RigPhysicsShouldVisualize(VisualizationSettings1))
 				{
 					PhysicsSolver->Draw(
@@ -284,10 +296,11 @@ FRigUnit_StepPhysicsSolver1_Execute()
 				const AActor* OwningActorPtr = OwningSceneComponent ? OwningSceneComponent->GetOwner() : nullptr;
 
 				PhysicsSolver->StepSimulation(
-					ControlRig->GetWorld(), OwningActorPtr, ExecuteContext, Hierarchy, *SolverComponent, 
-					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
+					ControlRig->GetWorld(), OwningActorPtr, ExecuteContext, Hierarchy, *SolverComponent,
+					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha, bTrackVelocitiesDuringPassThrough);
 
-				if (CVarControlRigPhysicsAllowVisualization.GetValueOnAnyThread() != 0
+				if (Alpha > 0.0f
+					&& CVarControlRigPhysicsAllowVisualization.GetValueOnAnyThread() != 0
 					&& RigPhysicsShouldVisualize(VisualizationSettings))
 				{
 					PhysicsSolver->Draw(
