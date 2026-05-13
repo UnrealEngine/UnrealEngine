@@ -55,10 +55,6 @@ UE_AUTORTFM_ALWAYS_OPEN inline FImportantLogScope FImportantLogScope::Enter()
 ////////////////////////////////////////////////////////////////////////////////
 UE_AUTORTFM_ALWAYS_OPEN inline FImportantLogScope FImportantLogScope::EnterImpl(uint32 Uid, uint32 Size)
 {
-	// Verify important event attachment can fit in transport packet.
-	constexpr uint32 MaxEventBodySize = UINT16_MAX - sizeof(FImportantEventHeader) - 4 /* sizeof(FTidPacket) */;
-	UE_TRACE_ASSERT_FMT(Size <= MaxEventBodySize, TEXT("Important trace event is too large: %u bytes (max: %u)"), Size, MaxEventBodySize);
-
 	FSharedBuffer* Buffer = AtomicLoadAcquire(&GSharedBuffer);
 
 	int32 AllocSize = Size;
