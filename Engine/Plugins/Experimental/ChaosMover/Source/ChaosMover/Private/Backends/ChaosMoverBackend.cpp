@@ -22,6 +22,7 @@
 #include "PhysicsProxy/CharacterGroundConstraintProxy.h"
 #include "PhysicsProxy/JointConstraintProxy.h"
 #include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
+#include "ChaosMover/ChaosMoverActionTypes.h"
 #include "MotionWarpingComponent.h"
 #include "DefaultMovementSet/LayeredMoves/AnimRootMotionWarpingTypes.h"
 
@@ -96,6 +97,7 @@ void UChaosMoverBackendComponent::InitializeComponent()
 				NetworkPhysicsComponent->InitializeComponent();
 			}
 			NetworkPhysicsComponent->Activate(/* bReset = */ true);
+			NetworkPhysicsComponent->SetActionHandler(Simulation);
 
 			// Register network data for recording and rewind/resim
 			NetworkPhysicsComponent->CreateDataHistory<UE::ChaosMover::FNetworkDataTraits>(this);
@@ -122,6 +124,7 @@ void UChaosMoverBackendComponent::UninitializeComponent()
 {
 	if (NetworkPhysicsComponent)
 	{
+		NetworkPhysicsComponent->SetActionHandler(nullptr);
 		NetworkPhysicsComponent->RemoveDataHistory();
 		NetworkPhysicsComponent->DestroyComponent();
 		NetworkPhysicsComponent = nullptr;
@@ -604,6 +607,10 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 		}
 	}
 
+	// Flush any pending move registrations/unregistrations before syncing the PT snapshot,
+	// so SetRegisteredMoves always sees the up-to-date RegisteredMoves array.
+	MoverComp.FlushPendingMoveRegistrations();
+
 	// Keep the cached RegisteredMoves snapshot current so the simulation thread can re-link
 	// FLayeredMoveInstance logic pointers after network deserialization.
 	if (const TArray<TObjectPtr<ULayeredMoveLogic>>* RegisteredMoves = MoverComp.GetRegisteredMoves())
@@ -659,20 +666,28 @@ void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoSim(UE::ChaosM
 	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
 	if (!ScheduledInstantMovementEffects.IsEmpty())
 	{
-		if (bIsGeneratingInputsLocally)
+		if (UE::ChaosMover::CVars::bNetworkInstantMovementEffectsWithSimActions)
 		{
-			// Input generating simulations inject instant movement effects from the Game Thread into the simulation input collection
+			// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
+			// the same action with Proposed style. Server-authoritative and cheat-resistant.
+			// BP must read GetLastInputCmd() in PostSim -- NOT the PreSim input -- for this to work correctly.
+			InjectInstantMovementEffectsAsActions();
+		}
+		else if (bIsGeneratingInputsLocally)
+		{
+			// Input generating simulations inject instant movement effects from the Game Thread into the simulation input collection.
 			// It will be used directly by the state machine (same as when it is received from the network or overwritten during resim),
-			// and will also be networked via NetInputCmd
+			// and will also be networked via NetInputCmd.
 			InjectInstantMovementEffectsIntoInput(OutInputData);
 		}
 		else
 		{
-			// Transfer queued instant movement effects to the simulation
-			// Instant effects should still be consumed by a non input generating actor on a server if it is not controlled remotely (this is an approximation of "no other instance is input producing")
+			// Transfer queued instant movement effects to the simulation.
+			// Instant effects should still be consumed by a non input generating actor on a server if it is not controlled remotely
+			// (this is an approximation of "no other instance is input producing").
 			InjectInstantMovementEffectsIntoLocalSimInput();
 		}
-		// We clear queued instant movement effects systematically to avoid accumulation, even if they ended up being discarded
+		// We clear queued instant movement effects systematically to avoid accumulation, even if they ended up being discarded.
 		MoverComp.ClearQueuedInstantMovementEffects();
 	}
 }
@@ -697,6 +712,47 @@ void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoLocalSimInput(
 		const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
 		FChaosNetInstantMovementEffectsQueue& NetInstantMovementEffectsQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
 		ConvertToSerializable(ScheduledInstantMovementEffects, NetInstantMovementEffectsQueue);
+	}
+}
+
+void UChaosMoverBackendComponent::InjectInstantMovementEffectsAsActions()
+{
+	if (!NetworkPhysicsComponent)
+	{
+		return;
+	}
+
+	UMoverComponent& MoverComp = GetMoverComponent();
+	const TArray<FScheduledInstantMovementEffect>& Effects = MoverComp.GetQueuedInstantMovementEffects();
+
+	for (const FScheduledInstantMovementEffect& Scheduled : Effects)
+	{
+		if (!Scheduled.Effect.IsValid())
+		{
+			continue;
+		}
+
+		const UScriptStruct* ScriptStruct = Scheduled.Effect->GetScriptStruct();
+		if (!ensure(ScriptStruct))
+		{
+			continue;
+		}
+
+		FChaosMoverInstantMovementEffectAction Action;
+		// Proposed: all roles independently enqueue this action from the same last-used input (PostSim).
+		// Unlike ProposedAutonomousOnly, Proposed lets SimulatedProxy also apply the action locally.
+		Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Proposed;
+		// Clone via virtual dispatch to respect any custom copy logic in derived effect types.
+		TUniquePtr<FInstantMovementEffect> Cloned(Scheduled.Effect.Get()->Clone());
+		Action.Effect.InitializeAsScriptStruct(ScriptStruct, reinterpret_cast<const uint8*>(Cloned.Get()));
+
+		// SourceId = 0: action is triggered by the owner of this NetworkPhysicsComponent (no external object hash needed).
+		NetworkPhysicsComponent->EnqueueScheduledAction_External(Action, /* SourceId = */ 0u, 0.f, /* bReliable = */ true);
+
+#if !UE_BUILD_SHIPPING
+		UE_LOGF(LogChaosMover, Verbose, "UChaosMoverBackendComponent: Scheduling instant effect as sim action [%ls]: %ls.",
+			*Scheduled.SchedulingInfo.ToString(), Scheduled.Effect.IsValid() ? *Scheduled.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+#endif // !UE_BUILD_SHIPPING
 	}
 }
 
@@ -728,20 +784,28 @@ void UChaosMoverBackendComponent::InjectLayeredMovesIntoSim(UE::ChaosMover::FSim
 	const TArray<FScheduledLayeredMove>& QueuedLayeredMoves = MoverComp.GetQueuedLayeredMoves();
 	if (!QueuedLayeredMoves.IsEmpty())
 	{
-		if (bIsGeneratingInputsLocally)
+		if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions)
 		{
-			// Input generating simulations inject moves from the Game Thread into the simulation input collection
+			// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
+			// the same action with Proposed style. Server-authoritative and cheat-resistant.
+			// BP must read GetLastInputCmd() in PostSim -- NOT the PreSim input -- for this to work correctly.
+			InjectLayeredMovesAsActions();
+		}
+		else if (bIsGeneratingInputsLocally)
+		{
+			// Input generating simulations inject moves from the Game Thread into the simulation input collection.
 			// It will be used directly by the state machine (same as when it is received from the network or overwritten during resim),
-			// and will also be networked via NetInputCmd
+			// and will also be networked via NetInputCmd.
 			InjectLayeredMovesIntoInput(OutInputData);
 		}
 		else
 		{
-			// Transfer queued moves to the simulation
-			// Moves should still be consumed by a non input generating actor on a server if it is not controlled remotely (this is an approximation of "no other instance is input producing")
+			// Transfer queued moves to the simulation.
+			// Moves should still be consumed by a non input generating actor on a server if it is not controlled remotely
+			// (this is an approximation of "no other instance is input producing").
 			InjectLayeredMovesIntoLocalSimInput();
 		}
-		// We clear queued moves systematically to avoid accumulation, even if they ended up being discarded
+		// We clear queued moves systematically to avoid accumulation, even if they ended up being discarded.
 		MoverComp.ClearQueuedLayeredMoves();
 	}
 }
@@ -770,6 +834,93 @@ void UChaosMoverBackendComponent::InjectLayeredMovesIntoLocalSimInput()
 		const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves = MoverComp.GetQueuedLayeredMoves();
 		FChaosNetLayeredMovesQueue& NetLayeredMovesQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetLayeredMovesQueue>();
 		ConvertToSerializable(ScheduledLayeredMoves, NetLayeredMovesQueue);
+	}
+}
+
+void UChaosMoverBackendComponent::InjectLayeredMovesAsActions()
+{
+	if (!NetworkPhysicsComponent)
+	{
+		return;
+	}
+
+	UMoverComponent& MoverComp = GetMoverComponent();
+	const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves = MoverComp.GetQueuedLayeredMoves();
+
+	for (const FScheduledLayeredMove& Scheduled : ScheduledLayeredMoves)
+	{
+		if (!Scheduled.Move.IsValid())
+		{
+			continue;
+		}
+
+		const FLayeredMoveBase* MovePtr = Scheduled.Move.Get();
+		const UScriptStruct* ScriptStruct = MovePtr->GetScriptStruct();
+		if (!ensure(ScriptStruct))
+		{
+			continue;
+		}
+
+		FChaosMoverLayeredMoveAction Action;
+		// Proposed: all roles independently enqueue this action from the same last-used input (PostSim).
+		// Unlike ProposedAutonomousOnly, Proposed lets SimulatedProxy also apply the action locally.
+		Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Proposed;
+		// Clone via virtual dispatch to respect any custom copy logic in derived move types.
+		TUniquePtr<FLayeredMoveBase> Cloned(MovePtr->Clone());
+		Action.Move.InitializeAsScriptStruct(ScriptStruct, reinterpret_cast<const uint8*>(Cloned.Get()));
+
+		// SourceId = 0: action is triggered by the owner of this NetworkPhysicsComponent (no external object hash needed).
+		NetworkPhysicsComponent->EnqueueScheduledAction_External(Action, /* SourceId = */ 0u, 0.f, /* bReliable = */ true);
+
+#if !UE_BUILD_SHIPPING
+		UE_LOGF(LogChaosMover, Verbose, "UChaosMoverBackendComponent: Scheduling layered move as sim action [%ls]: %ls.",
+			*Scheduled.SchedulingInfo.ToString(), MovePtr->ToSimpleString().IsEmpty() ? TEXT("UNKNOWN MOVE") : *MovePtr->ToSimpleString());
+#endif // !UE_BUILD_SHIPPING
+	}
+}
+
+void UChaosMoverBackendComponent::InjectLayeredMoveInstancesAsActions()
+{
+	if (!NetworkPhysicsComponent)
+	{
+		return;
+	}
+
+	for (const FChaosScheduledLayeredMoveInstance& Scheduled : LayeredMoveInstancesToInject)
+	{
+		if (!Scheduled.Move.IsValid() || !Scheduled.Move->HasLogic())
+		{
+			continue;
+		}
+
+		const FLayeredMoveInstancedData* DataPtr = Scheduled.Move->GetMoveData();
+		if (!ensure(DataPtr))
+		{
+			continue;
+		}
+
+		const UScriptStruct* DataScriptStruct = DataPtr->GetScriptStruct();
+		if (!ensure(DataScriptStruct))
+		{
+			continue;
+		}
+
+		FChaosMoverLayeredMoveInstanceAction Action;
+		// Proposed: all roles independently enqueue this action from the same last-used input (PostSim).
+		// Unlike ProposedAutonomousOnly, Proposed lets SimulatedProxy also apply the action locally.
+		Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Proposed;
+		Action.MoveLogicClass = const_cast<UClass*>(Scheduled.Move->GetLogicClass());
+		// Clone via virtual dispatch to respect any custom copy logic in derived data types.
+		TUniquePtr<FLayeredMoveInstancedData> Cloned(DataPtr->Clone());
+		Action.InstancedData.InitializeAsScriptStruct(DataScriptStruct, reinterpret_cast<const uint8*>(Cloned.Get()));
+
+		// SourceId = 0: action is triggered by the owner of this NetworkPhysicsComponent (no external object hash needed).
+		NetworkPhysicsComponent->EnqueueScheduledAction_External(Action, /* SourceId = */ 0u, 0.f, /* bReliable = */ true);
+
+#if !UE_BUILD_SHIPPING
+		UE_LOGF(LogChaosMover, Verbose, "UChaosMoverBackendComponent: Scheduling layered move instance as sim action [%ls]: LogicClass=%ls.",
+			*Scheduled.SchedulingInfo.ToString(), Scheduled.Move->GetLogicClass() ? *Scheduled.Move->GetLogicClass()->GetName() : TEXT("null"));
+#endif // !UE_BUILD_SHIPPING
 	}
 }
 
@@ -814,7 +965,14 @@ void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoSim(UE::ChaosMov
 		return;
 	}
 	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
-	if (bIsGeneratingInputsLocally)
+	if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions)
+	{
+		// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
+		// the same action with Proposed style. Server-authoritative and cheat-resistant.
+		// BP must read GetLastInputCmd() in PostSim -- NOT the PreSim input -- for this to work correctly.
+		InjectLayeredMoveInstancesAsActions();
+	}
+	else if (bIsGeneratingInputsLocally)
 	{
 		InjectLayeredMoveInstancesIntoInput(OutInputData);
 	}

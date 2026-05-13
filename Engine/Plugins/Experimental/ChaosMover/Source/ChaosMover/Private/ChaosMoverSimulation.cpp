@@ -41,6 +41,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "Chaos/GeometryParticles.h"
 #include "MoverGameplayTagLog.h"
+#include "ChaosMover/ChaosMoverActionTypes.h"
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
@@ -1358,6 +1359,34 @@ void UChaosMoverSimulation::QueueLayeredMove(const FScheduledLayeredMove& Schedu
 	StateMachine.QueueLayeredMove(FChaosScheduledLayeredMove{ bShouldRollBack, ScheduledLayeredMove });
 }
 
+void UChaosMoverSimulation::QueueLayeredMoveInstance(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, TSharedRef<FLayeredMoveInstancedData> Data, bool bShouldRollBack)
+{
+	ULayeredMoveLogic* FoundLogic = nullptr;
+	for (const TObjectPtr<ULayeredMoveLogic>& RegisteredMove : StateMachine.GetRegisteredMoves())
+	{
+		if (RegisteredMove && RegisteredMove->GetClass() == MoveLogicClass)
+		{
+			FoundLogic = RegisteredMove;
+			break;
+		}
+	}
+
+	if (!ensure(FoundLogic))
+	{
+		return;
+	}
+
+	TSharedPtr<FLayeredMoveInstance> MoveInst = MakeShared<FLayeredMoveInstance>(Data, FoundLogic);
+	FChaosScheduledLayeredMoveInstance Scheduled;
+	Scheduled.bShouldRollBack  = bShouldRollBack;
+	Scheduled.SchedulingInfo   = FMoverSchedulingInfo(
+		/* ServerIssuanceTime  = */ FMoverTime{InternalServerFrame, 0.0},
+		/* ServerExecutionTime = */ FMoverTime{InternalServerFrame, 0.0},
+		/* bIsFixedDt          = */ true);
+	Scheduled.Move = MoveInst;
+	StateMachine.QueueLayeredMoveInstance(Scheduled);
+}
+
 void UChaosMoverSimulation::SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves)
 {
 	StateMachine.SetRegisteredMoves(Moves);
@@ -1490,5 +1519,38 @@ void UChaosMoverSimulation::AttemptTeleport(const FMoverTimeStep& TimeStep, cons
 				*StaticEnum<ETeleportFailureReason>()->GetNameStringByValue(static_cast<int64>(FailureReason)));
 		}
 #endif // !UE_BUILD_SHIPPING
+	}
+}
+
+void UChaosMoverSimulation::ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance)
+{
+	if (const FChaosMoverInstantMovementEffectAction* Action = ActionInstance.GetPtr<FChaosMoverInstantMovementEffectAction>())
+	{
+		if (ensure(Action->Effect.IsValid()))
+		{
+			TSharedPtr<FInstantMovementEffect> Effect(Action->Effect.Get().Clone());
+			QueueInstantMovementEffect(MoveTemp(Effect), /* bShouldRollBack = */ true);
+		}
+		return;
+	}
+
+	if (const FChaosMoverLayeredMoveAction* Action = ActionInstance.GetPtr<FChaosMoverLayeredMoveAction>())
+	{
+		if (ensure(Action->Move.IsValid()))
+		{
+			TSharedPtr<FLayeredMoveBase> Move(Action->Move.Get().Clone());
+			QueueLayeredMove(MoveTemp(Move), /* bShouldRollBack = */ true);
+		}
+		return;
+	}
+
+	if (const FChaosMoverLayeredMoveInstanceAction* Action = ActionInstance.GetPtr<FChaosMoverLayeredMoveInstanceAction>())
+	{
+		if (ensure(Action->MoveLogicClass && Action->InstancedData.IsValid()))
+		{
+			TSharedRef<FLayeredMoveInstancedData> Data(Action->InstancedData.Get().Clone());
+			QueueLayeredMoveInstance(Action->MoveLogicClass, MoveTemp(Data), /* bShouldRollBack = */ true);
+		}
+		return;
 	}
 }

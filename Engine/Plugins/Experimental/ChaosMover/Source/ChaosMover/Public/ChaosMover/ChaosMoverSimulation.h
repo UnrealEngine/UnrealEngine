@@ -11,6 +11,8 @@
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverTypes.h"
 #include "MoverSimulation.h"
+#include "Physics/NetworkPhysicsComponent.h"
+#include "ChaosMover/ChaosMoverActionTypes.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -31,7 +33,7 @@ struct FChaosMoverPredictionStateBackup
 };
 
 UCLASS(MinimalAPI, BlueprintType)
-class UChaosMoverSimulation : public UMoverSimulation
+class UChaosMoverSimulation : public UMoverSimulation, public INetworkPhysicsActionHandler_Internal
 {
 	GENERATED_BODY()
 
@@ -77,6 +79,9 @@ public:
 	CHAOSMOVER_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove, bool bShouldRollBack = true);
 	// Queue a scheduled layered move
 	CHAOSMOVER_API void QueueLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove, bool bShouldRollBack = true);
+
+	// Queue a FLayeredMoveInstance activation. Looks up the registered logic by class and constructs the instance.
+	CHAOSMOVER_API void QueueLayeredMoveInstance(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, TSharedRef<FLayeredMoveInstancedData> Data, bool bShouldRollBack = true);
 
 	// Updates the cached snapshot of registered ULayeredMoveLogic objects. Call from the game thread
 	// before each simulation tick to keep the cache current with any dynamic re-registration.
@@ -137,6 +142,10 @@ public:
 
 	CHAOSMOVER_API void AddEvent(TSharedPtr<FMoverSimulationEventData> Event);
 	CHAOSMOVER_API const TArray<TSharedPtr<FMoverSimulationEventData>>& GetEvents() const;
+
+	// INetworkPhysicsActionHandler_Internal: receives scheduled actions enqueued via UNetworkPhysicsComponent::EnqueueScheduledAction_External.
+	// Dispatches to typed handlers based on the action payload type.
+	CHAOSMOVER_API virtual void ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) override;
 
 	CHAOSMOVER_API void ApplyNetInputData(const FMoverInputCmdContext& InNetInputCmd);
 	CHAOSMOVER_API void BuildNetInputData(FMoverInputCmdContext& OutNetInputCmd) const;

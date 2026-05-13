@@ -63,6 +63,20 @@ namespace UE::ChaosMover
 		FAutoConsoleVariableRef CVarChaosMoverEnableServerLaunchOverride(TEXT("ChaosMover.EnableServerLaunchOverride"),
 			bEnableServerLaunchOverride, TEXT(""));
 
+		bool bNetworkInstantMovementEffectsWithSimActions = true;
+		FAutoConsoleVariableRef CVarChaosMoverNetworkInstantMovementEffectsWithSimActions(
+			TEXT("ChaosMover.Networking.NetworkInstantMovementEffectsWithSimActions"),
+			bNetworkInstantMovementEffectsWithSimActions,
+			TEXT("When true, instant movement effects queued via QueueInstantMovementEffect are networked via the sim action system (Proposed style). ")
+			TEXT("When false, they are embedded in the input cmd (PreSim detection). See ChaosMoverConsoleVariables.h for details."));
+
+		bool bNetworkMovesWithSimActions = true;
+		FAutoConsoleVariableRef CVarChaosMoverNetworkMovesWithSimActions(
+			TEXT("ChaosMover.Networking.NetworkMovesWithSimActions"),
+			bNetworkMovesWithSimActions,
+			TEXT("When true, layered moves queued via QueueLayeredMove/QueueLayeredMoveInstance are networked via the sim action system (Proposed style). ")
+			TEXT("When false, they are embedded in the input cmd (PreSim detection). See ChaosMoverConsoleVariables.h for details."));
+
 		static FAutoConsoleCommandWithWorld TeleportOnlyClientCommand
 		(
 			TEXT("ChaosMover.Debug.TeleportClientOnly"),
