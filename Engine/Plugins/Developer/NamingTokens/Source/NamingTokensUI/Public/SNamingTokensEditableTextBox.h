@@ -267,8 +267,8 @@ private:
 	/** When a dropdown suggestion has been selected. */
 	void OnSuggestionSelected(TSharedPtr<FNamingTokenDataTreeItem> SelectedItem) const;
 
-	/** Called when the suggestion box has been double clicked. */
-	void OnSuggestionDoubleClicked(TSharedPtr<FNamingTokenDataTreeItem> SelectedItem);
+	/** Called when the user commits a suggestion (single click, double click, Enter, or Tab). */
+	void OnSuggestionCommitted(TSharedPtr<FNamingTokenDataTreeItem> SelectedItem);
 
 	/** Called if the suggestion box has received focus. */
 	void OnSuggestionDropdownReceivedFocus() const;
