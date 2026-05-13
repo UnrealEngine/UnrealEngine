@@ -1549,6 +1549,8 @@ namespace Audio
 				InputData.AudioClock = MixerDevice->GetAudioClock();
 
 				bool bProcessedAnEffect = false;
+				float TotalStartFadeVolume = 0.0f;
+				float TotalEndFadeVolume = 0.0f;
 
 				// Zero and resize buffer holding mix of current effect chains
 				SubmixChainMixBuffer.Reset(NumSamples);
@@ -1587,6 +1589,9 @@ namespace Audio
 					FadeInfo.FadeVolume.Update(DeltaTimeSec);
 					float EndFadeVolume = FadeInfo.FadeVolume.GetValue();
 
+					TotalStartFadeVolume += StartFadeVolume;
+					TotalEndFadeVolume += EndFadeVolume;
+
 					// Mix this effect chain with other effect chains.
 					ArrayMixIn(*OutBuffer, SubmixChainMixBuffer, StartFadeVolume, EndFadeVolume);
 				}
@@ -1594,6 +1599,16 @@ namespace Audio
 				// If we processed any effects, write over the old input buffer vs mixing into it. This is basically the "wet channel" audio in a submix.
 				if (bProcessedAnEffect)
 				{
+					// When the active effect-chain fade volumes don't sum to 1.0 (e.g. an override is fading in/out
+					// with no base chain to absorb the gap), mix the unprocessed InputBuffer back in at the deficit
+					// so the dry signal crossfades against the effect chains instead of cutting out. UE-378714.
+					const float StartDryGain = FMath::Clamp(1.0f - TotalStartFadeVolume, 0.0f, 1.0f);
+					const float EndDryGain = FMath::Clamp(1.0f - TotalEndFadeVolume, 0.0f, 1.0f);
+					if (StartDryGain > 0.0f || EndDryGain > 0.0f)
+					{
+						ArrayMixIn(InputBuffer, SubmixChainMixBuffer, StartDryGain, EndDryGain);
+					}
+
 					FMemory::Memcpy((void*)BufferPtr, (void*)SubmixChainMixBuffer.GetData(), sizeof(float)* NumSamples);
 				}
 
