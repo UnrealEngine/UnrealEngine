@@ -221,7 +221,7 @@ public:
 
 	// ---- Body parameters ----
 
-	/** Scale of vertex and joint delta not represented by the body model */
+	/** When fitting, the underlying body model won't perfectly match the input. The small difference, or 'vertex delta,' is stored and this slider controls its application to the body mesh. */
 	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float BodyDelta = 1.0f;
 
@@ -229,7 +229,7 @@ public:
 
 	// ---- Head parameters (merged from UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties) ----
 
-	/** Scale of vertex delta not represented by the head model */
+	/** When fitting, the underlying head model won't perfectly match the input. The small difference, or 'vertex delta,' is stored and this slider controls its application to the head mesh. */
 	UPROPERTY(EditAnywhere, Category = "Head Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", DisplayName = "Global Delta"))
 	float FaceDelta = 1.0f;
 
