@@ -324,7 +324,8 @@ public:
 	bool bBodyTracking = false;
 
 	/* Flag indicating if body height should be automatically inferred */
-	UPROPERTY(EditAnywhere, DisplayName = "Auto Body Height", Category = "Processing Parameters")
+	UPROPERTY(EditAnywhere, DisplayName = "Auto Body Height", Category = "Processing Parameters",
+			  meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bAutoBodyHeight = true;
 
 	/* Manual Body height. Values outside the range [145, 190] might lead to reduced tracking quality */

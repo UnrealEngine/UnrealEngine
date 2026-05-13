@@ -386,6 +386,7 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 
 	TSharedRef<IPropertyHandle> FaceTrackingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bFaceTracking));
 	TSharedRef<IPropertyHandle> BodyTrackingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bBodyTracking));
+	TSharedRef<IPropertyHandle> BodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyHeight));
 
 	InDetailBuilder.HideProperty(FaceTrackingProperty);
 	InDetailBuilder.HideProperty(BodyTrackingProperty);
@@ -507,11 +508,12 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 					]
 				];
 			TSharedRef<IPropertyHandle> AutoBodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoBodyHeight));
-			TSharedRef<IPropertyHandle> BodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyHeight));
+			
 
 			IDetailPropertyRow& AutoBodyHeightRow = BodyTrackingGroup.AddPropertyRow(AutoBodyHeightProperty);
 			IDetailPropertyRow& BodyHeightRow = BodyTrackingGroup.AddPropertyRow(BodyHeightProperty);
 			BodyHeightRow.EditCondition(TAttribute<bool>::CreateLambda([Performance] { return !Performance->bAutoBodyHeight; }), {});
+			BodyHeightRow.EditConditionHides(false);
 		}
 	}
 	else
@@ -540,6 +542,11 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 																 *NeutralPoseCalibrationFrameRow,
 																 *NeutralPoseCalibrationAlphaRow,
 																 *NeutralPoseCalibrationCurvesRow);
+
+		IDetailPropertyRow* BodyHeightRow = InDetailBuilder.EditDefaultProperty(BodyHeightProperty);
+		check(BodyHeightRow);
+		BodyHeightRow->EditCondition(false, {});
+		BodyHeightRow->EditConditionHides(true);
 	}
 
 	TSharedRef<IPropertyHandle> ShowSkeletonProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bShowSkeleton));
