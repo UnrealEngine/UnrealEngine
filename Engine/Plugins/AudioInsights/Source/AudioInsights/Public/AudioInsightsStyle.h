@@ -286,18 +286,18 @@ namespace UE::Audio::Insights
 			Set("AudioInsights.Icon.EventLog.MarkedForDelete",		  new IMAGE_BRUSH_SVG(TEXT("Icons/EventLog/cache_marked_for_delete"), Icon16));
 
 			/* Signal Flow */
-			Set("AudioInsights.Icon.SignalFlow.AlignHorizontalBottom", new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_horizontal_bottom"), Icon20));
-			Set("AudioInsights.Icon.SignalFlow.AlignHorizontalCenter", new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_horizontal_center"), Icon20));
-			Set("AudioInsights.Icon.SignalFlow.AlignHorizontalTop",	   new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_horizontal_top"),	 Icon20));
-			Set("AudioInsights.Icon.SignalFlow.AlignVerticalCenter",   new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_vertical_center"),	 Icon20));
-			Set("AudioInsights.Icon.SignalFlow.AlignVerticalLeft",	   new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_vertical_left"),	 Icon20));
-			Set("AudioInsights.Icon.SignalFlow.AlignVerticalRight",	   new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_vertical_right"),	 Icon20));
+			Set("AudioInsights.Icon.SignalFlow.AlignHorizontalBottom", new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_horizontal_bottom"), Icon16));
+			Set("AudioInsights.Icon.SignalFlow.AlignHorizontalCenter", new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_horizontal_center"), Icon16));
+			Set("AudioInsights.Icon.SignalFlow.AlignHorizontalTop",	   new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_horizontal_top"),	 Icon16));
+			Set("AudioInsights.Icon.SignalFlow.AlignVerticalCenter",   new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_vertical_center"),	 Icon16));
+			Set("AudioInsights.Icon.SignalFlow.AlignVerticalLeft",	   new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_vertical_left"),	 Icon16));
+			Set("AudioInsights.Icon.SignalFlow.AlignVerticalRight",	   new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/align_vertical_right"),	 Icon16));
 
-			Set("AudioInsights.Icon.SignalFlow.CenterView",			  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/center_view"),				 Icon20));
-			Set("AudioInsights.Icon.SignalFlow.HighlightPath",		  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/highlight_path"),			 Icon20));
-			Set("AudioInsights.Icon.SignalFlow.HorizontalFlow",		  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/horizontal_flow"),			 Icon20));
-			Set("AudioInsights.Icon.SignalFlow.NodeDetails",		  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/node_details"),			 Icon20));
-			Set("AudioInsights.Icon.SignalFlow.Settings",			  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/settings"),				 Icon20));
+			Set("AudioInsights.Icon.SignalFlow.CenterView",			  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/center_view"),				 Icon16));
+			Set("AudioInsights.Icon.SignalFlow.HighlightPath",		  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/highlight_path"),			 Icon16));
+			Set("AudioInsights.Icon.SignalFlow.HorizontalFlow",		  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/horizontal_flow"),			 Icon16));
+			Set("AudioInsights.Icon.SignalFlow.NodeDetails",		  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/node_details"),			 Icon16));
+			Set("AudioInsights.Icon.SignalFlow.Settings",			  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/settings"),				 Icon16));
 			
 			Set("AudioInsights.Icon.SignalFlow.Pill",				  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/pill"),					 Icon16));
 			Set("AudioInsights.Icon.SignalFlow.Connected",			  new IMAGE_BRUSH_SVG(TEXT("Icons/SignalFlow/pin_trigger_connected"),	 Icon16));
