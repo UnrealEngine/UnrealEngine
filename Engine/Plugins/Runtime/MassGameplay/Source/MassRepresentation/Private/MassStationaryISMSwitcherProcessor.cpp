@@ -94,6 +94,13 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 		if (const bool bSwitchedAwayFromStaticMesh = (Representation.PrevRepresentation == EMassRepresentationType::StaticMeshInstance
 			&& Representation.CurrentRepresentation != EMassRepresentationType::StaticMeshInstance))
 		{
+			if (Representation.IsWaitingForActorVisualReadiness())
+			{
+				// Delay ISM removal - actor still initializing, mesh covers visual gap.
+				// PrevLODSignificance already correctly tracks the range the ISM instance is in.
+				continue;
+			}
+
 			FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[Representation.StaticMeshDescHandle.ToIndex()];
 
 			// note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the
@@ -111,6 +118,11 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 		else if (const bool bSwitchedAwayFromSkinnedMesh = (Representation.PrevRepresentation == EMassRepresentationType::SkinnedMeshInstance
 			&& Representation.CurrentRepresentation != EMassRepresentationType::SkinnedMeshInstance))
 		{
+			if (Representation.IsWaitingForActorVisualReadiness())
+			{
+				continue;
+			}
+
 			FMassInstancedSkinnedMeshInfo& MeshInfo = MeshInfosView[Representation.SkinnedMeshDescHandle.ToIndex()];
 
 			// note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the
@@ -151,6 +163,10 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 				}
 			}
 
+			// Track which LODSignificance range the ISM instance was added to, so the "remain in ISM"
+			// range-migration logic uses the correct range for removal if significance changes next frame.
+			Representation.PrevLODSignificance = RepresentationLOD.LODSignificance;
+
 			// consume "prev" data
 			// @note crazy hacky, but we don't want to consume if bDoKeepActorExtraFrame is true. In that case
 			// UMassRepresentationProcessor::UpdateRepresentation expects the "prev" state not to be consumed
@@ -190,6 +206,8 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 					NewRange->AddBatchedCustomDataFloats(MeshInfo.GetDesc().CustomDataFloats, {});
 				}
 			}
+
+			Representation.PrevLODSignificance = RepresentationLOD.LODSignificance;
 
 			// consume "prev" data
 			// @note crazy hacky, but we don't want to consume if bDoKeepActorExtraFrame is true. In that case 

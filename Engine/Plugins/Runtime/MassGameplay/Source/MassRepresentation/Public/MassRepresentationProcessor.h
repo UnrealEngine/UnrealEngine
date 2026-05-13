@@ -18,6 +18,7 @@ struct FMassActorFragment;
 namespace UE::Mass::Representation
 {
 	extern MASSREPRESENTATION_API int32 bAllowKeepActorExtraFrame;
+	extern MASSREPRESENTATION_API int32 bAllowWaitForActorVisualReadiness;
 
 	/**
 	 * Computes whether to keep the actor visible an extra frame across an actor->ISM transition.

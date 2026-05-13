@@ -55,6 +55,11 @@ void UMassRepresentationActorManagement::TeleportActor(const FTransform& Transfo
 	}
 }
 
+bool UMassRepresentationActorManagement::IsActorReadyForRepresentation(const AActor& Actor) const
+{
+	return true;
+}
+
 void UMassRepresentationActorManagement::OnPreActorSpawn(const FMassActorSpawnRequestHandle& SpawnRequestHandle, FConstStructView SpawnRequest, TSharedRef<FMassEntityManager> EntityManager) const
 {
 	const FMassActorSpawnRequest& MassActorSpawnRequest = SpawnRequest.Get<const FMassActorSpawnRequest>();
