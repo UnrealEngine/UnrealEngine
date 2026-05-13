@@ -86,7 +86,7 @@ namespace MegaMeshSplineModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("dde4b32e-4467-4130-a9f3-c11809379d43"));
+			static FGuid VersionKey(TEXT("147a0079-e4c0-4c77-9a74-6b99a4b9b621"));
 			return VersionKey;
 		}
 
@@ -525,7 +525,7 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> USplineModifier::CreateBa
 	Op->ParentModifier = this;
 	Op->ComponentTransform = GetComponentToWorld();
 	Op->LocalBounds = ComputeLocalBounds();
-	Op->ProjectionDirection = GetComponentToWorld().GetRotation().GetAxisZ();
+	Op->ProjectionDirection = SplineComponent->GetComponentToWorld().GetRotation().GetAxisZ();
 	Op->SplineCurves = SplineComponent->GetSplineCurves();
 	Op->SplineTransform = SplineComponent->GetComponentToWorld();
 	Op->SplineDefaultUpVector = SplineComponent->DefaultUpVector;
