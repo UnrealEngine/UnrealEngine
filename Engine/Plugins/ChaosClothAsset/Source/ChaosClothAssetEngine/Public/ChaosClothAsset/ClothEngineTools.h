@@ -8,6 +8,7 @@
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
+class FArchive;
 class FSkeletalMeshRenderData;
 class UChaosClothAssetBase;
 class UMaterialInterface;
@@ -93,6 +94,28 @@ namespace UE::Chaos::ClothAsset
 		 *  Any unmatched vertices will copy the data from the existing Sim Mesh.
 		 *  Returns the newly created accessory mesh's index */
 		static UE_API int32 CopySimMeshToSimAccessoryMesh(const FName& AccessoryMeshName, FCollectionClothFacade& ToCloth, const FCollectionClothConstFacade& FromCloth, bool bUseSimImportVertexID, FText* OutIncompatibleErrorDetails = nullptr);
+
+#if WITH_EDITORONLY_DATA
+		/**
+		 * Return a cook-trimmed copy of a cloth collection, or the cloth collection itself when trimming is disabled.
+		 * Falls back to the input collection when p.ClothCollectionOnlyCookRequiredFacades is disabled.
+		 * @param AssetName Label used when logging the trim result.
+		 * @param ClothCollection Source collection to trim.
+		 * @param bLog Pass false to avoid log entries (the cooker calls Serialize twice per package).
+		 * @return The trimmed collection, or the input collection when trimming is disabled.
+		 */
+		static UE_API TSharedRef<const FManagedArrayCollection> TrimClothCollectionOnCook(
+			const FString& AssetName,
+			const TSharedRef<const FManagedArrayCollection>& ClothCollection,
+			bool bLog);
+
+		/**
+		 * Return the underlying asset path for a save archive, stripping the PackageHarvester wrapper where necessary.
+		 * @param Ar Cook save archive to inspect.
+		 * @return The unwrapped asset path, or Ar.GetArchiveName() unchanged when no wrapper is present.
+		 */
+		static UE_API FString GetCookedAssetPath(const FArchive& Ar);
+#endif
 	};
 }  // End namespace UE::Chaos::ClothAsset
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothEngineTools.h"
+#include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
@@ -10,6 +11,7 @@
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "Engine/SkeletalMesh.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
 #include "Materials/MaterialInterface.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/SoftObjectPath.h"
@@ -24,6 +26,15 @@ namespace UE::Chaos::ClothAsset
 
 namespace Private
 {
+#if WITH_EDITORONLY_DATA
+static bool bClothCollectionOnlyCookRequiredFacades = true;
+
+static FAutoConsoleVariableRef CVarClothCollectionOnlyCookRequiredFacades(
+	TEXT("p.ClothCollectionOnlyCookRequiredFacades"),
+	bClothCollectionOnlyCookRequiredFacades,
+	TEXT("Default setting for culling managed arrays on the cloth collection during the cook. Default[true]"));
+#endif
+
 static void AppendTetherData(FCollectionClothFacade& ClothFacade, const FClothTetherData& TetherData)
 {
 	// Append new tethers
@@ -769,6 +780,68 @@ UMaterialInterface* FClothEngineTools::GetSimPreviewMaterial()
 	return Cast<UMaterialInterface>(MaterialPath.TryLoad());
 }
 #endif  // #if WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+TSharedRef<const FManagedArrayCollection> FClothEngineTools::TrimClothCollectionOnCook(
+	const FString& AssetName,
+	const TSharedRef<const FManagedArrayCollection>& ClothCollection,
+	bool bLog)
+{
+	const uint64 InputSize = (uint64)ClothCollection->GetAllocatedSize();
+
+	if (Private::bClothCollectionOnlyCookRequiredFacades)
+	{
+		// Properties
+		TSharedRef<FManagedArrayCollection> PropertyCollection = MakeShared<FManagedArrayCollection>();
+		::Chaos::Softs::FCollectionPropertyMutableFacade CollectionPropertyMutableFacade(PropertyCollection);
+		CollectionPropertyMutableFacade.Copy(*ClothCollection);
+
+		// Springs
+		const ::Chaos::Softs::FEmbeddedSpringFacade InEmbeddedSpringFacade(ClothCollection.Get(), ClothCollectionGroup::SimVertices3D);
+		if (InEmbeddedSpringFacade.IsValid())
+		{
+			::Chaos::Softs::FEmbeddedSpringFacade EmbeddedSpringFacade(*PropertyCollection, ClothCollectionGroup::SimVertices3D);
+			EmbeddedSpringFacade.DefineSchema();
+			constexpr int32 VertexOffset = 0;
+			EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
+		}
+
+		// Morph targets and accessory meshes
+		const FCollectionClothConstFacade InClothFacade(ClothCollection);
+		if (InClothFacade.IsValid(EClothCollectionExtendedSchemas::CookedOnly))
+		{
+			FCollectionClothFacade ClothFacade(PropertyCollection);
+			ClothFacade.DefineSchema(EClothCollectionExtendedSchemas::CookedOnly);
+			ClothFacade.InitializeCookedOnly(InClothFacade);
+		}
+
+		if (bLog)
+		{
+			const uint64 OutputSize = (uint64)PropertyCollection->GetAllocatedSize();
+			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook[ON] %ls [%llu -> %llu, saved %llu bytes]",
+				*AssetName, InputSize, OutputSize, InputSize - OutputSize);
+		}
+		return PropertyCollection;
+	}
+	if (bLog)
+	{
+		UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook[OFF] %ls [%llu bytes]",
+			*AssetName, InputSize);
+	}
+	return ClothCollection;
+}
+
+FString FClothEngineTools::GetCookedAssetPath(const FArchive& Ar)
+{
+	const FString ArchiveName = Ar.GetArchiveName();
+	static const FString HarvesterPrefix(TEXT("PackageHarvester ("));
+	if (ArchiveName.StartsWith(HarvesterPrefix) && ArchiveName.EndsWith(TEXT(")")))
+	{
+		return ArchiveName.Mid(HarvesterPrefix.Len(), ArchiveName.Len() - HarvesterPrefix.Len() - 1);
+	}
+	return ArchiveName;
+}
+#endif  // #if WITH_EDITORONLY_DATA
 
 }  // End namespace UE::Chaos::ClothAsset
 

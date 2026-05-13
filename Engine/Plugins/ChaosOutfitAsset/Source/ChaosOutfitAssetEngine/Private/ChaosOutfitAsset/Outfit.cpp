@@ -3,6 +3,7 @@
 #include "ChaosOutfitAsset/Outfit.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ChaosClothAsset/ClothAsset.h"
+#include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosOutfitAsset/BodyUserData.h"
@@ -150,6 +151,57 @@ namespace UE::Chaos::OutfitAsset::Private
 	{
 		return Pieces[ModelIndex].AssetGuid;
 	}
+
+	static void SerializeCollections(FArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& Collections, const FString& PieceName)
+	{
+		int32 NumCollections = Collections.Num();
+		Ar << NumCollections;
+
+		if (Ar.IsLoading())
+		{
+			Collections.Reset(NumCollections);
+			for (int32 Index = 0; Index < NumCollections; ++Index)
+			{
+				TSharedRef<FManagedArrayCollection> NewCollection = MakeShared<FManagedArrayCollection>();
+				NewCollection->Serialize(Ar);
+
+				::Chaos::Softs::FCollectionPropertyMutableFacade MutablePropertyFacade(NewCollection);
+				MutablePropertyFacade.PostSerialize(Ar);
+
+				UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(NewCollection);
+				ClothFacade.PostSerialize(Ar);
+
+				Collections.Emplace(MoveTemp(NewCollection));
+			}
+		}
+		else
+		{
+#if WITH_EDITORONLY_DATA
+			if (Ar.IsCooking() && Ar.IsSaving())
+			{
+				// Strip render-mesh fields from each piece's collection on cook, mirroring UChaosClothAsset's cook-time trim
+				const bool bLog = !Ar.IsObjectReferenceCollector();  // Suppress logs during the package harvester pass, the cooker calls Serialize again on the linker save pass
+				const FString OutfitPath = UE::Chaos::ClothAsset::FClothEngineTools::GetCookedAssetPath(Ar);
+				for (int32 Index = 0; Index < NumCollections; ++Index)
+				{
+					const TSharedRef<const FManagedArrayCollection> Trimmed =
+						UE::Chaos::ClothAsset::FClothEngineTools::TrimClothCollectionOnCook(
+							FString::Printf(TEXT("%s OutfitPiece[%s]:[%d]"), *OutfitPath, *PieceName, Index),
+							Collections[Index],
+							bLog);
+					ConstCastSharedRef<FManagedArrayCollection>(Trimmed)->Serialize(Ar);
+				}
+			}
+			else
+#endif
+			{
+				for (int32 Index = 0; Index < NumCollections; ++Index)
+				{
+					ConstCastSharedRef<FManagedArrayCollection>(Collections[Index])->Serialize(Ar);
+				}
+			}
+		}
+	}
 }  // namespace UE::Chaos::OutfitAsset::Private
 
 FChaosOutfitPiece::FChaosOutfitPiece()
@@ -238,33 +290,7 @@ bool FChaosOutfitPiece::Serialize(FArchive& Ar)
 		Struct->SerializeTaggedProperties(Ar, (uint8*)&ClothSimulationModel.Get(), Struct, nullptr);
 	}
 	// Custom serialize the collections since TArray<TSharedRef> can't be declared as UPROPERTY
-	int32 NumCollections = Collections.Num();
-	Ar << NumCollections;
-
-	if (Ar.IsLoading())
-	{
-		Collections.Reset(NumCollections);
-		for (int32 Index = 0; Index < NumCollections; ++Index)
-		{
-			TSharedRef<FManagedArrayCollection> NewCollection = MakeShared<FManagedArrayCollection>();
-			NewCollection->Serialize(Ar);
-
-			UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(NewCollection);
-			ClothFacade.PostSerialize(Ar);
-
-			Chaos::Softs::FCollectionPropertyMutableFacade MutablePropertyFacade(NewCollection);
-			MutablePropertyFacade.PostSerialize(Ar);
-
-			Collections.Emplace(MoveTemp(NewCollection));
-		}
-	}
-	else
-	{
-		for (int32 Index = 0; Index < NumCollections; ++Index)
-		{
-			ConstCastSharedRef<FManagedArrayCollection>(Collections[Index])->Serialize(Ar);
-		}
-	}
+	UE::Chaos::OutfitAsset::Private::SerializeCollections(Ar, Collections, Name.ToString());
 	return true;
 }
 
