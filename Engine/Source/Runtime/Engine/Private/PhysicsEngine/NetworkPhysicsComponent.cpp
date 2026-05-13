@@ -963,6 +963,7 @@ void UNetworkPhysicsComponent::UninitializePhysicsReplication()
 			AsyncInput->ActorComponent = nullptr;
 			AsyncInput->PhysicsObject = nullptr;
 			AsyncInput->ImplementationInterface_Internal = nullptr;
+			AsyncInput->ActionHandler_Internal = nullptr;
 		}
 
 		if (UWorld* World = GetWorld())
@@ -2210,6 +2211,8 @@ void UNetworkPhysicsComponent::SetPhysicsObject(Chaos::FConstPhysicsObjectHandle
 
 void UNetworkPhysicsComponent::SetActionHandler(INetworkPhysicsActionHandler_Internal* InActionHandler)
 {
+	ActionImplementationInterface_Internal = InActionHandler;
+
 	if (NetworkPhysicsComponent_Internal)
 	{
 		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
@@ -2258,10 +2261,9 @@ void UNetworkPhysicsComponent::UpdateAsyncComponent(const bool bFullUpdate)
 				{
 					AsyncInput->ActorComponent = ActorComponent;
 				}
-				if (ImplementationInterface_Internal)
-				{
-					AsyncInput->ImplementationInterface_Internal = ImplementationInterface_Internal;
-				}
+
+				AsyncInput->ImplementationInterface_Internal = ImplementationInterface_Internal;
+				AsyncInput->ActionHandler_Internal = ActionImplementationInterface_Internal;
 			}
 		}
 	}
@@ -2273,15 +2275,6 @@ void UNetworkPhysicsComponent::CreateAsyncDataHistory()
 	{
 		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 		{
-			if (ActorComponent.IsValid())
-			{
-				AsyncInput->ActorComponent = ActorComponent;
-			}
-			if (ImplementationInterface_Internal)
-			{
-				AsyncInput->ImplementationInterface_Internal = ImplementationInterface_Internal;
-			}
-
 			if (InputHelper)
 			{
 				// Marshal the input helper to create both input data and input history on the physics thread
@@ -2677,23 +2670,30 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 				}
 			}
 
+			// AsyncInput can be used multiple frames, in a row or during resim, but we should only process incoming actions one time
+			// Get a mutable version and clear the action arrays after processing them
+			FAsyncNetworkPhysicsComponentInput* MutableAsyncInput = const_cast<FAsyncNetworkPhysicsComponentInput*>(AsyncInput);
+
 			// Receive Replicated Actions
-			if (AsyncInput->ReplicatedActionData.Num() > 0 && !bTriggerResim) // bTriggerResim TEMPORARY, this function gets called twice, remove when we can add multiple of the same actions without duplication
+			if (AsyncInput->ReplicatedActionData.Num() > 0)
 			{
 				for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : AsyncInput->ReplicatedActionData)
 				{
 					RegisterAction_Internal(ActionInstance, /*bWasReceivedFromReplication*/ true);
 				}
+				MutableAsyncInput->ReplicatedActionData.Reset();
 			}
 
 			// Receive Local Actions
-			if (AsyncInput->LocalActionData.Num() > 0 && !bTriggerResim) // bTriggerResim TEMPORARY, this function gets called twice, remove when we can add multiple of the same actions without duplication
+			if (AsyncInput->LocalActionData.Num() > 0)
 			{
 				for (int32 ActionIdx = 0; ActionIdx < AsyncInput->LocalActionData.Num(); ++ActionIdx)
 				{
 					const bool bActionReliable = AsyncInput->LocalActionDataReliable.IsValidIndex(ActionIdx) ? AsyncInput->LocalActionDataReliable[ActionIdx] : false;
 					RegisterAction_Internal(AsyncInput->LocalActionData[ActionIdx], /*bWasReceivedFromReplication*/ false, bActionReliable);
 				}
+				MutableAsyncInput->LocalActionData.Reset();
+				MutableAsyncInput->LocalActionDataReliable.Reset();
 			}
 		}
 	}
@@ -2785,7 +2785,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 			}
 
 			// Store the proposal exactly as received.
-			PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
+			PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, bReliable);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2800,10 +2800,10 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 			// Incoming replicated actions on the client from the server are authoritative confirmed actions.
 
 			// Store the confirmed action exactly as received.
-			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
+			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, bReliable);
 
-			// Retire the predicted actions equivalent to the received confirmed action
-			const bool bPredictedActionDeactivated = PredictedActions.DeactivateEquivalentActionsInRange(NewActionInstance, (ActionLocalFrame - PredictionFrameWindow), (ActionLocalFrame + PredictionFrameWindow));
+			// Retire the predicted actions for this source within the leniency window. Per-frame atomicity: if any confirmed for this source arrives, the server emitted the complete set, so any client predictions for the same source on those frames are speculative-only and must be retired regardless of payload divergence.
+			const bool bPredictedActionDeactivated = PredictedActions.DeactivateEquivalentActionsInRange(NewActionInstance, (ActionLocalFrame - PredictionFrameWindow), (ActionLocalFrame + PredictionFrameWindow), /*bCheckSourceEquivalent*/true);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2858,7 +2858,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 						if (bRejectedProposal)
 						{
 							// Override proposal but keep ActionId
-							ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, ProposedActionInstance->Get().ActionId, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
+							ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, ProposedActionInstance->Get().ActionId, /*bClearActionId=*/false, bReliable);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 							if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2872,7 +2872,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 							const int32 ProposedLocalFrame = PendingProposedActions.GetLocalFrame(MatchingProposalLocation);
 
 							// Store the confirmed proposed action exactly as received from client (keeping the ActionId that the client set)
-							ConfirmedActions.AddAction(*ProposedActionInstance, ProposedLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
+							ConfirmedActions.AddAction(*ProposedActionInstance, ProposedLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, bReliable);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 							if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2897,7 +2897,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 
 			// Store the confirmed action and set a unique ActionId
 			const uint32 NewActionId = GetUniqueActionId_Internal();
-			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
+			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId, /*bClearActionId=*/false, bReliable);
 			
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2929,7 +2929,8 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 				if (bIsResim)
 				{
 					// During resim, reuse the existing pending proposal if the same logical action is regenerated within the allowed frame window.
-					const FActionHistoryLocation ExistingPendingProposalLocation = PendingProposedActions.FindEquivalentActionInRange(NewActionInstance, (ActionLocalFrame - ProposalFrameWindow), (ActionLocalFrame + ProposalFrameWindow), /*bIncludeApplied*/false, /*bCheckSourceEquivalent*/true);
+					// Skip proposals already claimed this resim pass so multiple same-source actions each bind to a distinct proposal.
+					const FActionHistoryLocation ExistingPendingProposalLocation = PendingProposedActions.FindEquivalentActionInRange(NewActionInstance, (ActionLocalFrame - ProposalFrameWindow), (ActionLocalFrame + ProposalFrameWindow), /*bIncludeApplied*/false, /*bCheckSourceEquivalent*/true, /*bSkipClaimedThisResim*/true);
 
 					if (ExistingPendingProposalLocation.IsValid())
 					{
@@ -2937,26 +2938,47 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 
 						if (ExistingPendingProposal != nullptr)
 						{
+							// Found a matching proposal, claim it so a follow-up same-source action finds another unclaimed proposal
+							PendingProposedActions.MarkClaimed(ExistingPendingProposalLocation);
+
 							const int32 ExistingPendingProposalLocalFrame = PendingProposedActions.GetLocalFrame(ExistingPendingProposalLocation);
 
-							// Store the equivalent proposed action as predicted and clear ActionId since no predicted action has an ActionId
-							PredictedActions.AddAction(*ExistingPendingProposal, ExistingPendingProposalLocalFrame, TickOffset
-								, /*OverrideActionId*/0u, /*bClearActionId=*/true, /*bCheckDuplicateInSameFrame=*/true);
+							// Try to claim a matching unapplied predicted entry from a prior pass within the leniency window so multiple resims of the producing frame do not stack duplicate unapplied predictions on the target frame. Source-equivalent so payload divergence across resim passes does not split the same logical action.
+							const FActionHistoryLocation ExistingPredictedLocation = PredictedActions.FindEquivalentActionInRange(*ExistingPendingProposal, (ExistingPendingProposalLocalFrame - PredictionFrameWindow), (ExistingPendingProposalLocalFrame + PredictionFrameWindow), /*bIncludeApplied*/false, /*bCheckSourceEquivalent*/true, /*bSkipClaimedThisResim*/true);
+
+							if (ExistingPredictedLocation.IsValid())
+							{
+								// Found a matching predicted action, claim it so a follow-up same-source action finds another unclaimed predicted action
+								PredictedActions.MarkClaimed(ExistingPredictedLocation);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-							if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
-							{
-								UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - PredictedActions.AddAction - Client Reuse Proposal - ActionId: %d - ServerFrame : %d - bIsResim: %d", (bServer ? TEXT(" --SERVER-- ") : TEXT(" ++CLIENT++ ")), ExistingPendingProposal->Get().ActionId, (ExistingPendingProposalLocalFrame + TickOffset), bIsResim);
-							}
+								if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+								{
+									UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - PredictedActions.MarkClaimed - Client Reuse Predicted - ActionId: %d - ServerFrame : %d - bIsResim: %d", (bServer ? TEXT(" --SERVER-- ") : TEXT(" ++CLIENT++ ")), ExistingPendingProposal->Get().ActionId, (PredictedActions.GetLocalFrame(ExistingPredictedLocation) + TickOffset), bIsResim);
+								}
 #endif
+							}
+							else // No matching unclaimed predicted action found
+							{
+								// Store the equivalent proposed action as predicted and clear ActionId since no predicted action has an ActionId.
+								PredictedActions.AddAction(*ExistingPendingProposal, ExistingPendingProposalLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/true);
+
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+								if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+								{
+									UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - PredictedActions.AddAction - Client Reuse Proposal - ActionId: %d - ServerFrame : %d - bIsResim: %d", (bServer ? TEXT(" --SERVER-- ") : TEXT(" ++CLIENT++ ")), ExistingPendingProposal->Get().ActionId, (ExistingPendingProposalLocalFrame + TickOffset), bIsResim);
+								}
+	#endif
+							}
 							return;
 						}
 					}
+					// No matching unclaimed proposal found
 				}
 
-				const uint32 NewActionId = GetUniqueActionId_Internal();
 				// Store the proposal action and set a unique ActionId
-				PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
+				const uint32 NewActionId = GetUniqueActionId_Internal();
+				PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId, /*bClearActionId=*/false, bReliable);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 				if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2966,9 +2988,27 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 #endif
 			}
 
-			// Store the predicted action
-			PredictedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset
-				, /*OverrideActionId*/0u, /*bClearActionId=*/true, /*bCheckDuplicateInSameFrame=*/true);
+			if (bIsResim)
+			{
+				// Try to claim a matching unapplied predicted entry from a prior pass within the leniency window so multiple resims of the producing frame do not stack duplicate unapplied predictions on the target frame. Source-equivalent so payload divergence across resim passes does not split the same logical action.
+				const FActionHistoryLocation ExistingPredictedLocation = PredictedActions.FindEquivalentActionInRange(NewActionInstance, (ActionLocalFrame - PredictionFrameWindow), (ActionLocalFrame + PredictionFrameWindow), /*bIncludeApplied*/false, /*bCheckSourceEquivalent*/true, /*bSkipClaimedThisResim*/true);
+
+				if (ExistingPredictedLocation.IsValid())
+				{
+					PredictedActions.MarkClaimed(ExistingPredictedLocation);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+					if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+					{
+						UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - PredictedActions.MarkClaimed - Client Reuse Predicted - ActionId: %d - ServerFrame: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), NewActionInstance.Get().ActionId, (PredictedActions.GetLocalFrame(ExistingPredictedLocation) + TickOffset), bIsResim);
+					}
+#endif
+					return;
+				}
+			}
+
+			// Store the predicted action.
+			PredictedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/true);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -3103,7 +3143,7 @@ FAsyncNetworkPhysicsComponentOutput& FAsyncNetworkPhysicsComponent::GetAsyncOutp
 void FAsyncNetworkPhysicsComponent::OnAddResimulationRequest_Internal(const int32 PhysicsStep)
 {
 	if(Chaos::RewindBeforeAdvance != 0)
-	{ 
+	{
 		ConsumeAsyncInput_Internal(PhysicsStep, true);
 	}
 }
@@ -3119,7 +3159,24 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		bIsSolverResim = Evolution->IsResimming();
 		bIsFirstResimFrame = Evolution->IsResetting();
 	}
-	
+
+	// Reset per-entry resim-claim flags at the start of a resim pass.
+	if (bIsFirstResimFrame)
+	{
+		if (PendingProposedActions.IsInitialized())
+		{
+			PendingProposedActions.ClearResimClaims();
+		}
+		if (PredictedActions.IsInitialized())
+		{
+			PredictedActions.ClearResimClaims();
+		}
+		if (ConfirmedActions.IsInitialized())
+		{
+			ConfirmedActions.ClearResimClaims();
+		}
+	}
+
 	if (!bIsSolverResim)
 	{
 		ConsumeAsyncInput_Internal(PhysicsStep, Chaos::RewindBeforeAdvance == 0);
