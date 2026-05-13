@@ -161,6 +161,10 @@ struct FTakeRecorderProjectParameters
 	/** Whether to show notification windows or not when recording */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder")
 	bool bShowNotifications;
+
+	/** Whether to switch to the simple sequencer view whilst recording. */
+	UPROPERTY(config, BlueprintReadWrite, EditAnywhere, Category = "Take Recorder")
+	bool bRecordWithSimpleSequencerView = false;
 };
 
 UENUM(BlueprintType)

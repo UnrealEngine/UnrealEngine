@@ -15,8 +15,10 @@ class FExtender;
 class FTakePresetActions;
 class UTakePreset;
 class FSerializedRecorder;
+class UTakeRecorder;
 class UTakeRecorderSources;
 class USequencerSettings;
+class ISequencer;
 
 class FTakeRecorderEditorModule : public IModuleInterface, public FGCObject
 {
@@ -47,8 +49,30 @@ private:
 	void RegisterMenus();
 
 	void OnEditorClose();
+	
+	/** Callback when a new recording is initialized. */
+	void OnRecordingInitialized(UTakeRecorder* InRecorder);
+	/** Callback triggered when a recording is finished - either stopped or canceled. */
+	void OnRecordingFinished(UTakeRecorder* InRecorder);
+
+	/** Configure the sequencer view for recording for the given recorder. */
+	void ConfigureSequencerViewForRecording(UTakeRecorder* InRecorder);
+
+	/** Revert the sequencer view to its pre recording state. */
+	void RevertSequencerViewForRecording(UTakeRecorder* InRecorder);
+
+	/**
+	 * Try and set the sequencer simple view state. 
+	 * This will only return true if the view type was changed.
+	 */
+	bool TrySetSequencerSimpleView(TSharedRef<ISequencer> InSequencer, bool bInShowSimple);
+
+	/** Function called when the engine has finished initialzing. */
+	void HandleOnPostEngineInit();
 
 private:
+	/** If the sequencer was in simple view when recording started. */
+	bool bWasSequencerSimpleViewBeforeRecording = false;
 
 	FDelegateHandle LevelEditorLayoutExtensionHandle;
 	FDelegateHandle LevelEditorTabManagerChangedHandle;
@@ -73,4 +97,10 @@ private:
 
 	/** The settings object registers with the Settings module. */
 	TObjectPtr<USequencerSettings> SequencerSettings;
+
+	/** If the menus were registered at module startup. */
+	bool bMenusRegisteredAtModuleStartup = false;
+
+	/** Weak pointer to the active Take Recorder. */
+	TWeakObjectPtr<UTakeRecorder> WeakActiveRecorder = nullptr;
 };
