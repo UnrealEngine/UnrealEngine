@@ -96,7 +96,7 @@ private:
 	FAssetData SelectedAssetData;
 	FName SelectedAssetClassName;
 
-	TSet<FActorInfo> UniqueActors;
+	TSet<const FActorSet*> UniqueActorSets;
 
 	/** List of matched asset info nodes shown in the list view. */
 	TArray<TSharedPtr<FAssetInfoNode>> AssetEntries;

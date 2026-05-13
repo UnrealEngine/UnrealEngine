@@ -25,11 +25,13 @@
 #endif
 
 // TraceInsightsCore
+#include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Table/ViewModels/BaseTreeNode.h"
 
 // TraceInsights
 #include "Insights/InsightsStyle.h"
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
+#include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectTableTreeView.h"
@@ -637,21 +639,77 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SObjectDetailsView::SetSelectedNodes);
 
+	FStopwatch Stopwatch;
+	Stopwatch.Start();
+
 	SelectedNodes = InSelectedNodes;
 	SelectedObjectNodes.Reset();
 
 	SelectedObjectNode = nullptr;
 	SelectedAssetData = FAssetData();
 	SelectedAssetClassName = NAME_None;
-	UniqueActors.Reset();
 	AssetEntries.Reset();
+
+	int32 UniqueActorSetCount = 0;
+	UniqueActorSets.Reset();
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SetSelectedNodes_GatherObjectNodes);
+
 		for (const TSharedPtr<FTableTreeNode>& SelectedNode : SelectedNodes)
 		{
 			GatherObjectNodesRec(SelectedNode);
 		}
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SetSelectedNodes_MergeActorSets);
+
+		struct FKeyFuncs : public BaseKeyFuncs<const FActorInfo*, const FActorInfo*>
+		{
+			FORCEINLINE static const FActorInfo* GetSetKey(const FActorInfo* Element)
+			{
+				return Element;
+			}
+
+			FORCEINLINE static uint32 GetKeyHash(const FActorInfo* Key)
+			{
+				return GetTypeHash(*Key);
+			}
+
+			FORCEINLINE static bool Matches(const FActorInfo* A, const FActorInfo* B)
+			{
+				return *A == *B;
+			}
+		};
+		TSet<const FActorInfo*, FKeyFuncs> UniqueActors;
+
+		for (const FActorSet* ActorSet : UniqueActorSets)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SetSelectedNodes_MergeActorSet);
+
+			for (const FActorInfo& Actor : ActorSet->GetActors())
+			{
+				bool bIsAlreadyInSet = false;
+				UniqueActors.Add(&Actor, &bIsAlreadyInSet);
+				if (!bIsAlreadyInSet)
+				{
+					auto Entry = MakeShared<FAssetInfoNode>();
+					Entry->Actor = Actor;
+					AssetEntries.Add(Entry);
+				}
+			}
+		}
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SetSelectedNodes_Sort);
+
+		AssetEntries.Sort(
+			[](const TSharedPtr<FAssetInfoNode>& A, const TSharedPtr<FAssetInfoNode>& B)
+			{
+				return A->Actor.GetPath().LexicalLess(B->Actor.GetPath());
+			});
 	}
 
 	if (SelectedObjectNodes.Num() == 1)
@@ -676,6 +734,14 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 #endif
 
 	ListView->RequestListRefresh();
+
+	Stopwatch.Stop();
+	const double Duration = Stopwatch.GetAccumulatedTime();
+	if (Duration > 0.1)
+	{
+		UE_LOGF(LogObjectProfiler, Log, "[Obj] Selected %d nodes (%d object nodes, %d actor sets --> %d reference assets) in %.4fs.",
+			InSelectedNodes.Num(), SelectedObjectNodes.Num(), UniqueActorSets.Num(), AssetEntries.Num(), Duration);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -698,8 +764,6 @@ void SObjectDetailsView::GatherObjectNodesRec(TSharedPtr<FBaseTreeNode> Node)
 
 void SObjectDetailsView::AddObjectNode(TSharedPtr<FObjectNode> InObjectNode)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(SObjectDetailsView::AddObjectNode);
-
 	SelectedObjectNodes.Add(InObjectNode);
 
 	auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
@@ -713,18 +777,7 @@ void SObjectDetailsView::AddObjectNode(TSharedPtr<FObjectNode> InObjectNode)
 	const FActorSet* ActorSet = InObjectNode->GetMatchedActors();
 	if (ActorSet)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(AddObjectNode_AddActors);
-		for (const FActorInfo& Actor : ActorSet->GetActors())
-		{
-			bool bIsAlreadyInSet = false;
-			UniqueActors.Add(Actor, &bIsAlreadyInSet);
-			if (!bIsAlreadyInSet)
-			{
-				auto Entry = MakeShared<FAssetInfoNode>();
-				Entry->Actor = Actor;
-				AssetEntries.Add(Entry);
-			}
-		}
+		UniqueActorSets.Add(ActorSet);
 	}
 }
 
