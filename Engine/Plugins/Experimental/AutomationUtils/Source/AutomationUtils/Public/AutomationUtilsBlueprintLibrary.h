@@ -31,6 +31,16 @@ class UAutomationUtilsBlueprintLibrary : public UBlueprintFunctionLibrary
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation")
 	static UE_API void RemoveAutomationMountPoint(const FString& RootPath = TEXT("/Automation/"));
+
+	/*
+	 * Blocks the game thread until all in-flight asset compilation finishes and
+	 * the render thread has drained the followup commands the compile workers
+	 * posted. Use this in test teardown before deleting assets whose shader
+	 * compilation might still be in flight; otherwise GC can destroy an FMaterial
+	 * mid-compile and hit ~FMaterial's RenderingThreadCompilingShaderMapId == 0 assert.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Automation")
+	static UE_API void FinishAllAssetCompilation();
 };
 
 #undef UE_API
