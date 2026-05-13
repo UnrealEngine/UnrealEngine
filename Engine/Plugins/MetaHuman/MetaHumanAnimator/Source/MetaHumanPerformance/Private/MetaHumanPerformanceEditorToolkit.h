@@ -103,7 +103,7 @@ private:
 	void HandleFrameRangeChanged(int32 InStartFrame, int32 InEndFrame);
 	void HandleRealtimeAudioChanged(bool bInRealtimeAudio);
 	void HandleFrameProcessed(int32 InFrameNumber);
-	void HandleStage1ProcessingFinished();
+	void HandleStageProcessingFinished(int32 InStageCompleted);
 	void HandleProcessingFinished(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 	void HandleBodyTrackerModeChanged(EMetaHumanBodyTrackerMode InBodyTrackerMode);
 
@@ -197,4 +197,6 @@ private:
 	USkeletalMeshComponent* GetFaceSkeletalMeshComponent() const;
 	USkeletalMeshComponent* GetBodySkeletalMeshComponent() const;
 	class USkeletalMesh* GetFaceSkeletalMesh() const;
+
+	TSharedPtr<class FMetaHumanPerformanceNotifier> ActiveNotifier;
 };

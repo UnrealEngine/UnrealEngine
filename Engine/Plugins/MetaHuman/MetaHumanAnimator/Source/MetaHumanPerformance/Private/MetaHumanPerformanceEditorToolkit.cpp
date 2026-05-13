@@ -75,7 +75,7 @@
 
 #include "ImageSequenceTimecodeUtils.h"
 #include "MetaHumanPerformanceExportUtils.h"
-
+#include "Utils/MetaHumanPerformanceNotifier.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanPerformanceEditorToolkit"
 
@@ -703,7 +703,7 @@ void FMetaHumanPerformanceEditorToolkit::PostInitAssetEditor()
 	Performance->OnRealtimeAudioChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleRealtimeAudioChanged);
 	Performance->OnFrameProcessed().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleFrameProcessed);
 	Performance->OnProcessingFinished().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleProcessingFinished);
-	Performance->OnStage1ProcessingFinished().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleStage1ProcessingFinished);
+	Performance->OnStageProcessingFinished().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleStageProcessingFinished);
 	Performance->OnExcludedFramesChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleSequencerGlobalTimeChanged);
 	Performance->OnGetCurrentFrame().BindSP(this, &FMetaHumanPerformanceEditorToolkit::GetCurrentFrameNumber);
 	Performance->OnBodyTrackerModeChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged);
@@ -1657,12 +1657,15 @@ void FMetaHumanPerformanceEditorToolkit::HandleFrameProcessed(int32 InFrameNumbe
 	}
 }
 
-void FMetaHumanPerformanceEditorToolkit::HandleStage1ProcessingFinished()
+void FMetaHumanPerformanceEditorToolkit::HandleStageProcessingFinished(int32 InStageCompleted)
 {
-	// rebake to controlrig if needed as we can now calculate the best frame needed to define the head transform
-	if (Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig)
+	if (InStageCompleted == 1)
 	{
-		UpdateControlRigHeadPose();
+		// rebake to controlrig if needed as we can now calculate the best frame needed to define the head transform
+		if (Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig)
+		{
+			UpdateControlRigHeadPose();
+		}
 	}
 }
 
@@ -2186,10 +2189,14 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessButtonClicked()
 		if (bShouldStartProcessing)
 		{
 			const bool bIsScriptedProcessing = false;
+			ActiveNotifier = FMetaHumanPerformanceNotifier::Attach(Performance);
+
 			EStartPipelineErrorType StartPipelineError = Performance->StartPipeline(bIsScriptedProcessing);
 
 			if (StartPipelineError == EStartPipelineErrorType::None)
 			{
+				ActiveNotifier->StartShowing();
+
 				DeleteSequencerKeysInProcessingRange();
 
 				SetControlsEnabled(false);
@@ -2198,10 +2205,12 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessButtonClicked()
 			}
 			else if (StartPipelineError == EStartPipelineErrorType::NoFrames)
 			{
+				ActiveNotifier.Reset();
 				FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PipelineNoFramesError", "No frames for processing have been selected"));
 			}
 			else
 			{
+				ActiveNotifier.Reset();
 				FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PipelineUnknownError", "Unknown error starting processing pipeline"));
 			}
 		}
