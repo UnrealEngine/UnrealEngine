@@ -1835,8 +1835,7 @@ EDataValidationResult USkeletalMesh::IsDataValid(FDataValidationContext& Context
 					Context.AddWarning(FText::Format(LOCTEXT("LoadError_BadMinLODWithOverride", "Min LOD override of {MinLOD} for {OverrideName} is out of range 0..{MinAvailLOD}."), Arguments));
 				}
 			}
-
-			ValidationResult = EDataValidationResult::Invalid;
+			// Validation should not fail here, since MinLOD gets fixed up when the asset is loaded
 		}
 	}
 
