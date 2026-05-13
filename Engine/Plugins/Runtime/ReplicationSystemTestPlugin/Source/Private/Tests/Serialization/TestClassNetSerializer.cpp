@@ -102,7 +102,11 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestInvalidTypedC
 	UTestReplicatedIrisObjectWithClassReference* ServerObject = Server->CreateObject<UTestReplicatedIrisObjectWithClassReference>();
 	ServerObject->TypedClassRef = UObject::StaticClass();
 
-	Server->UpdateAndSend({Client});
+	// Suppress expected warning: "FClassNetSerializer: Forged class reference"
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);
+		Server->UpdateAndSend({Client});
+	}
 
 	UTestReplicatedIrisObjectWithClassReference* ClientObject = Client->GetObjectAs<UTestReplicatedIrisObjectWithClassReference>(ServerObject->NetRefHandle);
 	UE_NET_ASSERT_NE(ClientObject, nullptr);
