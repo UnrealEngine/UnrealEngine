@@ -10,6 +10,20 @@
 
 #define UE_API TOOLSETREGISTRY_API
 
+/// Selects whether SetObjectProperties performs container diff-and-recurse logic or
+/// emits a single ValueSet for the whole property. Named (rather than bool) so call
+/// sites read clearly at the point of use.
+UENUM(BlueprintType)
+enum class EBypassContainerCheck : uint8
+{
+	/// Default. Compare incoming JSON against the live container and emit precise
+	/// ArrayAdd / ArrayRemove / ArrayClear / ValueSet notifications with element indices.
+	No,
+	/// Skip container diff logic and emit a single ValueSet for the property.
+	/// Use when the receiving object handles a top-level ValueSet instead of per-element events.
+	Yes,
+};
+
 /// Provides functions that are critical to Python toolset operation but which are not available
 /// in and cannot be added to any other BFPL.
 UCLASS(BlueprintType, MinimalAPI)
@@ -48,14 +62,20 @@ public:
 	 * Sets the values of specific properties in an Object.
 	 * @param Object The object to modify.
 	 * @param PropertiesJson The property names and values in a JSON formatted string.
+	 * @param BypassContainerCheck When Yes, container-size change detection is skipped and
+	 *        every property emits a plain ValueSet. Only use this when you know your object
+	 *        can handle top-level ValueSet changes instead of expecting individual
+	 *        ArrayAdd/ArrayRemove/ArrayClear change events when resizing containers.
 	 * @return True if all properties could be set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson);
+	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
+		EBypassContainerCheck BypassContainerCheck = EBypassContainerCheck::No);
 
 	/** C++-only overload that also reports which property names were successfully set. */
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
-		TArray<FName>& OutSetPropertyNames);
+		TArray<FName>& OutSetPropertyNames,
+		EBypassContainerCheck BypassContainerCheck = EBypassContainerCheck::No);
 
 	/*
 	 * Returns the list of subclasses that derive from a class.
