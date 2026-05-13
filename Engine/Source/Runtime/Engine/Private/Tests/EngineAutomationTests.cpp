@@ -2509,5 +2509,54 @@ bool FTScopedCDOPropertyRestoreIsIdempotent::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Regression test: latent commands enqueued via ADD_LATENT_AUTOMATION_COMMAND
+// from within a BeforeEach lambda must run before It-body commands.
+//
+// Uses only a shared bool flag — no map loading or PIE required. The BeforeEach sets the flag
+// via a latent command; the It body verifies it was set before it ran. Without the fix, the
+// latent command is appended behind the It body and the flag is never set in time.
+namespace
+{
+	struct FLatentCommandOrderingContext
+	{
+		bool bBeforeEachLatentCommandRan = false;
+	};
+
+	DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FSetFlagLatentCommand, TSharedPtr<FLatentCommandOrderingContext>, Context);
+	bool FSetFlagLatentCommand::Update()
+	{
+		Context->bBeforeEachLatentCommandRan = true;
+		return true;
+	}
+}
+
+BEGIN_DEFINE_SPEC(FLatentCommandOrderingSpec,
+	"TestFramework.LatentCommands.Ordering",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	TSharedPtr<FLatentCommandOrderingContext> Context;
+END_DEFINE_SPEC(FLatentCommandOrderingSpec)
+
+void FLatentCommandOrderingSpec::Define()
+{
+	Describe(TEXT("BeforeEach"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			// This ADD_LATENT_AUTOMATION_COMMAND call happens from within a running latent
+			// command (the BeforeEach wrapper). The fix ensures it is inserted before the
+			// It-body command rather than appended after it.
+			ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+		});
+
+		It(TEXT("latent commands run before the It body"), [this]()
+		{
+			TestTrue(
+				TEXT("BeforeEach latent command must have run before the It body. Latent command ordering is broken if this fails."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+	});
+}
+
 
 #endif //WITH_DEV_AUTOMATION_TESTS

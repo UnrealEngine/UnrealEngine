@@ -1566,8 +1566,16 @@ private:
 	 */
 	TMap<FString, TSet<FString>> ImmutableTags;
 
-	/** Queue of deferred commands */
-	TQueue<TSharedPtr<IAutomationLatentCommand>, EQueueMode::SingleThreaded> LatentCommands;
+	/** Ordered list of latent commands to execute. Commands are normally appended via
+	 *  EnqueueLatentCommand. When called from within a running command, EnqueueLatentCommand
+	 *  inserts at PrependInsertionIndex instead, so new commands run before any already
+	 *  waiting — supporting correct FIFO ordering within a depth and LIFO ordering across
+	 *  depths (depth-N commands run before the remaining depth-(N-1) commands). */
+	TArray<TSharedPtr<IAutomationLatentCommand>> LatentCommands;
+
+	/** Insertion cursor. -1 = not executing a command (append mode).
+	 *  >= 0 = index at which the next EnqueueLatentCommand call will insert, then increment. */
+	int32 PrependInsertionIndex = -1;
 
 	/** Queue of deferred commands */
 	TQueue<TSharedPtr<IAutomationNetworkCommand>, EQueueMode::SingleThreaded> NetworkCommands;

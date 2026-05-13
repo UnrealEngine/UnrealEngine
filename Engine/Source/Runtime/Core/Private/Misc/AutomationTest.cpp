@@ -465,13 +465,30 @@ TArray<FString> FAutomationTestFramework::GetTagsForAutomationTestAsArray(const 
 
 void FAutomationTestFramework::EnqueueLatentCommand(TSharedPtr<IAutomationLatentCommand> NewCommand)
 {
+	// Latent commands and the queue cursor are game-thread-only. Calling this from a background
+	// thread (e.g. from within an async task launched by Update()) is a data race.
+	check(IsInGameThread());
+
 	//ensure latent commands are never used within smoke tests - will only catch when smokes are exclusively requested
 	check((RequestedTestFilter & EAutomationTestFlags_FilterMask) != EAutomationTestFlags::SmokeFilter);
 
 	//ensure we are currently "running a test"
 	check(GIsAutomationTesting);
 
-	LatentCommands.Enqueue(NewCommand);
+	if (PrependInsertionIndex >= 0)
+	{
+		// Called from within a running command — insert at the cursor and advance it so
+		// multiple commands enqueued at the same depth land in FIFO order, all ahead of
+		// whatever was already waiting in the queue.
+		// Clamp against DequeueAllCommands() having been called from within Update(), which
+		// would leave the cursor stale and cause an out-of-bounds insert.
+		LatentCommands.Insert(NewCommand, FMath::Min(PrependInsertionIndex, LatentCommands.Num()));
+		++PrependInsertionIndex;
+	}
+	else
+	{
+		LatentCommands.Add(NewCommand);
+	}
 }
 
 void FAutomationTestFramework::EnqueueNetworkCommand(TSharedPtr<IAutomationNetworkCommand> NewCommand)
@@ -607,11 +624,8 @@ void FAutomationTestFramework::StartTestByName( const FString& InTestToRun, cons
 {
 	if (GIsAutomationTesting)
 	{
-		while(!LatentCommands.IsEmpty())
-		{
-			TSharedPtr<IAutomationLatentCommand> TempCommand;
-			LatentCommands.Dequeue(TempCommand);
-		}
+		LatentCommands.Reset();
+		PrependInsertionIndex = -1;
 		while(!NetworkCommands.IsEmpty())
 		{
 			TSharedPtr<IAutomationNetworkCommand> TempCommand;
@@ -670,30 +684,33 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 {
 	check(GIsAutomationTesting);
 
+	// Execute commands in order. While executing each command, PrependInsertionIndex is
+	// set to that command's index so any ADD_LATENT_AUTOMATION_COMMAND calls insert
+	// immediately after it in FIFO order, ahead of commands already waiting further back.
+	// Nested commands save and restore the cursor so depth-N commands run before the
+	// remaining depth-(N-1) commands.
 	bool bHadAnyLatentCommands = !LatentCommands.IsEmpty();
 	while (!LatentCommands.IsEmpty())
 	{
-		//get the next command to execute
-		TSharedPtr<IAutomationLatentCommand> NextCommand;
-		LatentCommands.Peek(NextCommand);
-
+		TSharedPtr<IAutomationLatentCommand> NextCommand = LatentCommands[0];
+		const int32 SavedInsertionIndex = PrependInsertionIndex;
+		PrependInsertionIndex = 1; // new commands go immediately after index 0 (the current command)
 		bool bComplete = NextCommand->InternalUpdate();
+		PrependInsertionIndex = SavedInsertionIndex;
 		if (bComplete)
 		{
-			TSharedPtr<IAutomationLatentCommand>* TailCommand = LatentCommands.Peek();
-			if (TailCommand != nullptr && NextCommand == *TailCommand)
+			// Guard against DequeueAllCommands() having been called from within Update()
+			// (e.g. via IAutomationLatentCommandWithRetriesAndDelays::CommandFailedDueToError),
+			// which clears LatentCommands before we get here. RemoveAt on an empty array
+			// fires a check() in Debug builds.
+			if (!LatentCommands.IsEmpty())
 			{
-				//all done. remove the tail
-				LatentCommands.Pop();
-			}
-			else
-			{
-				UE_LOGF(LogAutomationTest, Verbose, "Tail of latent command queue is not removed, because last completed automation latent command is not corresponding.");
+				LatentCommands.RemoveAt(0, EAllowShrinking::No);
 			}
 		}
 		else
 		{
-			break;
+			break; // keep waiting
 		}
 	}
 	//need more processing on the next frame
@@ -726,11 +743,7 @@ bool FAutomationTestFramework::ExecuteNetworkCommands()
 
 void FAutomationTestFramework::DequeueAllCommands()
 {
-	while (!LatentCommands.IsEmpty())
-	{
-		TSharedPtr<IAutomationLatentCommand> TempCommand;
-		LatentCommands.Dequeue(TempCommand);
-	}
+	LatentCommands.Reset();
 	while (!NetworkCommands.IsEmpty())
 	{
 		TSharedPtr<IAutomationNetworkCommand> TempCommand;

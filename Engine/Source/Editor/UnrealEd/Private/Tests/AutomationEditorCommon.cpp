@@ -1503,4 +1503,35 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProjectMapsPIETest, "Project.Maps.PIE", EAutom
 	return true;
 }
 
+// Regression test: latent commands enqueued via ADD_LATENT_AUTOMATION_COMMAND
+// from within a BeforeEach lambda must run before It-body commands.
+//
+// Before the fix, AutomationLoadMap appended its commands behind
+// the It-body in the latent queue, so no PIE world existed when the It body ran.
+BEGIN_DEFINE_SPEC(FLatentCommandOrderingPIESpec,
+	"TestFramework.LatentCommands.Ordering.PIE",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+END_DEFINE_SPEC(FLatentCommandOrderingPIESpec)
+
+void FLatentCommandOrderingPIESpec::Define()
+{
+	Describe(TEXT("BeforeEach"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			// AutomationOpenMap calls AutomationLoadMap which uses ADD_LATENT_AUTOMATION_COMMAND
+			// internally. The fix ensures those latent commands are inserted before the It-body.
+			AutomationOpenMap(TEXT("/Engine/Maps/Entry"));
+		});
+
+		It(TEXT("latent commands run before the It body"), [this]()
+		{
+			// If the fix is absent, the map load commands are queued after this It-body and
+			// no PIE world exists yet when this runs.
+			UWorld* PIEWorld = EditorAutomationPrivate::GetAnyGameWorld();
+			TestNotNull(TEXT("PIE world should exist before It body executes — latent command ordering is broken if this fails."), PIEWorld);
+		});
+	});
+}
+
 #endif
