@@ -1291,7 +1291,7 @@ FFrame3d UMeshSculptToolBase::ComputeStampRegionPlane(const FFrame3d& StampFrame
 
 void UMeshSculptToolBase::UpdateStrokeReferencePlaneForROI(const FFrame3d& StampFrame, const TArray<int32>& TriangleROI, bool bViewAligned)
 {
-	StrokePlane = ComputeStampRegionPlane(GetBrushFrameLocal(), TriangleROI, false, bViewAligned);
+	StrokePlane = ComputeStampRegionPlane(StampFrame, TriangleROI, false, bViewAligned);
 }
 
 void UMeshSculptToolBase::UpdateStrokeReferencePlaneFromWorkPlane()
