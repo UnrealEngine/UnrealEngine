@@ -202,9 +202,10 @@ PACKAGE_SCOPE:
 	 * @param UpdatedSessionSettings the settings object to read from
 	 * @param LiveSession the session object to write to
 	 * @param HostUser the user to mark as the intended host (optional)
+	 * @param GDKSubsystem the subsystem to use for any necessary operations
 	 * @return True if the session settings/host were different than the current LiveSession object
 	 */
-	static bool WriteSettingsToGDKJson(const FOnlineSessionSettings& UpdatedSessionSettings, FGDKMultiplayerSessionHandle LiveSession, FGDKUserHandle HostUser);
+	static bool WriteSettingsToGDKJson(const FOnlineSessionSettings& UpdatedSessionSettings, FGDKMultiplayerSessionHandle LiveSession, FGDKUserHandle HostUser, FOnlineSubsystemGDK* GDKSubsystem);
 
 	/**
 	 * Extract one FString that contains all the members settings

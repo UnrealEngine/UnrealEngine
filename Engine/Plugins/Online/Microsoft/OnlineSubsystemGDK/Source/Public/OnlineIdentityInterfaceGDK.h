@@ -163,6 +163,13 @@ private:
 	 */
 	void OnEngineInitComplete();
 
+#if WITH_EDITOR
+	/**
+	 * Hook into the editor's post PIE started event
+	 */
+	void OnPostPIEStarted(bool bIsSimulatingInEditor);
+#endif
+
 	/** Create an FUserOnlineAccount for a GDK User */
 	bool AddUserAccount(FGDKUserHandle InUser);
 
@@ -222,6 +229,9 @@ private:
 	FDelegateHandle InputDeviceConnectionChanged;
 	FDelegateHandle InputDevicePairingChanged;
 	FDelegateHandle UserLoginChanged;
+#if WITH_EDITOR
+	FDelegateHandle PostPIEStartedHandle;
+#endif
 
 PACKAGE_SCOPE:
 	FString LoginXSTSEndpoint;
@@ -281,8 +291,9 @@ public:
 	/**
 	 * Init/default constructor
 	 */
-	FUserOnlineAccountGDK(FGDKUserHandle InUser)
+	FUserOnlineAccountGDK(FGDKUserHandle InUser, TSharedPtr<FOnlineIdentityGDK> InIdentityInterface)
 		: UserData(InUser)
+		, IdentityInterfaceWeakPtr(InIdentityInterface)
 	{
 		uint64 GDKUserId;
 		ensure(SUCCEEDED(XUserGetId(InUser, &GDKUserId)));
@@ -303,6 +314,7 @@ private:
 	TMap<FString, FString> UserAttributes;
 	FUniqueNetIdGDKPtr UserId;
 	FString UserXSTSToken;
+	const TWeakPtr<FOnlineIdentityGDK> IdentityInterfaceWeakPtr;
 };
 
 typedef TSharedPtr<class FOnlineIdentityGDK, ESPMode::ThreadSafe> FOnlineIdentityGDKPtr;
