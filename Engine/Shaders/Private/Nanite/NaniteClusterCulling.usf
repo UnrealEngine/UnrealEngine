@@ -785,6 +785,9 @@ struct FNaniteTraversalClusterCullCallback
 		bool bInvalidatePages = ShouldMaterialInvalidateShadowCache(PrimitiveData, bEnableWPO)
 							 || GetInstanceViewData(VisibleCluster.InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
 		const bool bWPOAllowed = ShouldMaterialInvalidateShadowCache(PrimitiveData, VirtualShadowMapIsWPOAllowed(PrimitiveData, NaniteView.TargetLayerIndex));
+		// Throttled LOD-delta invalidation source, kept separate from bInvalidatePages so UpdatePhysicalPages
+		// can rate-limit consumption (see VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA / r.Shadow.Virtual.DeferredInvalidationBudget).
+		bool bInvalidateFromSteamingLODDelta = false;
 		// We always need to expand the bounds even if WPO is distance disabled because we still need to
 		// mark the whole region in case it starts animating next frame/in the future.
 		bExpandWPOBounds = bWPOAllowed;
@@ -851,9 +854,11 @@ struct FNaniteTraversalClusterCullCallback
 				Cull.bIsVisible = (bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_STREAMING_LEAF)) && bIsInUVDomain;
 #else // MATERIAL_CACHE
 			#if VIRTUAL_TEXTURE_TARGET
-				// If there was a large delta between bSmallEnoughToDraw 
-				const bool bInvalidateFromSteamingLODDelta = (RenderFlags & NANITE_RENDER_FLAG_INVALIDATE_VSM_ON_LOD_DELTA) != 0 && !bSmallEnoughToDraw && (Cluster.Flags & NANITE_CLUSTER_FLAG_FULL_LEAF) == 0;
-				bInvalidatePages = bInvalidatePages || bInvalidateFromSteamingLODDelta;
+				// LOD-delta-driven invalidation: the streamed-in LOD doesn't match the requested LOD.
+				// Tracked on its own dirty-flag channel so UpdatePhysicalPages can budget-gate consumption
+				// (see VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA). Do NOT fold into bInvalidatePages —
+				// that channel is must-respect and reserved for geometric/material reasons.
+				bInvalidateFromSteamingLODDelta = (RenderFlags & NANITE_RENDER_FLAG_INVALIDATE_VSM_ON_LOD_DELTA) != 0 && !bSmallEnoughToDraw && (Cluster.Flags & NANITE_CLUSTER_FLAG_FULL_LEAF) == 0;
 			#endif
 
 			#if DEBUG_FLAGS
@@ -904,7 +909,7 @@ struct FNaniteTraversalClusterCullCallback
 				}
 #endif
 				FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel);
-				const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, bWPOAllowed);
+				const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, bWPOAllowed, bInvalidateFromSteamingLODDelta);
 
 				uint WindowSize = bUseHWRaster ? VSM_RASTER_WINDOW_PAGES : (NANITE_LATE_VSM_PAGE_TRANSLATION ? NANITE_VSM_PAGE_TABLE_CACHE_DIM : 1);
 				for (uint WY = RectPages.y; WY <= RectPages.w; WY += WindowSize)

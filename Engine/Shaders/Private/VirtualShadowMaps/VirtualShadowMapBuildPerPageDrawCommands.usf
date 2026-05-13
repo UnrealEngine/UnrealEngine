@@ -327,7 +327,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 						uint NumMappedPages = 0U;
 						{
-							const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, bAllowWPO);
+							const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, bAllowWPO, false /*bInvalidateLODDelta*/);
 
 							uint2 RectPagesSize = (RectPages.zw + 1u) - RectPages.xy;
 							bool bIsSmallJob = RectPagesSize.x * RectPagesSize.y <= MAX_SINGLE_THREAD_MARKING_AREA;

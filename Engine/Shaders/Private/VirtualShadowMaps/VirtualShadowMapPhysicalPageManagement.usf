@@ -225,6 +225,13 @@ int bDynamicPageInvalidation;
 int bAllocateViaLRU;
 int MaxPageAgeSinceLastRequest;
 
+// Shadow.Virtual.DirtyPageFlags storage. Allocated with VSM_DIRTY_PAGE_FLAGS_NUM_SLICES * MaxPhysicalPages
+// per-page slices plus one trailing element used as the deferred-invalidation budget atomic.
+RWStructuredBuffer<uint> DirtyPageFlagsInOut;
+
+// Per-frame budget for the deferred-invalidation extended-flag channel. -1 unbounded, 0 disabled, >0 max per frame.
+int DeferredInvalidationBudget;
+
 [numthreads(VSM_DEFAULT_CS_GROUP_X, 1, 1)]
 void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 {	
@@ -313,9 +320,10 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 
 					bool bIsStaticInvalidated = (PrevPhysicalFlags & VSM_EXTENDED_FLAG_INVALIDATE_STATIC) != 0u;
 
-					bool bSkipDynamicInvalidations = VirtualShadowMapHandle.IsSinglePage() 
+					bool bSkipDynamicInvalidations = VirtualShadowMapHandle.IsSinglePage()
 						|| (RequestDetailGeometryFlag == 0u && Projection.bForceCacheDynamicCoarse && !bIsStaticInvalidated);
 
+					bool bKeepDeferredInvalidationFlag = false;
 					// Distant lights ignore invalidations as they are round-robin invalidated
 					if (bDynamicPageInvalidation && !bSkipDynamicInvalidations)
 					{
@@ -333,11 +341,44 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 							}
 						}
 
+						if ((PrevPhysicalFlags & VSM_EXTENDED_FLAG_DEFERRED_INVALIDATION) != 0u)
+						{
+							bool bWithinBudget;
+							if (DeferredInvalidationBudget < 0)
+							{
+								bWithinBudget = true;
+							}
+							else if (DeferredInvalidationBudget == 0)
+							{
+								bWithinBudget = false;
+							}
+							else
+							{
+								// Atomic counter shares the tail of DirtyPageFlagsInOut, at index MaxPhysicalPages * VSM_DIRTY_PAGE_FLAGS_NUM_SLICES.
+								uint Slot;
+								WaveInterlockedAddScalar_(DirtyPageFlagsInOut[VirtualShadowMap.MaxPhysicalPages * VSM_DIRTY_PAGE_FLAGS_NUM_SLICES], 1u, Slot);
+								bWithinBudget = (Slot < (uint)DeferredInvalidationBudget);
+							}
+
+							if (bWithinBudget)
+							{
+								NextPageFlags |= VSM_FLAG_ANY_UNCACHED;
+							}
+							else
+							{
+								bKeepDeferredInvalidationFlag = true;
+							}
+						}
+
 						// Always invalidate dynamic when using receiver mask, as the page may be incomplete
 						if (Projection.bUseReceiverMask)
 						{
 							NextPageFlags |= VSM_FLAG_DYNAMIC_UNCACHED;
 						}
+					}
+					else
+					{
+						bKeepDeferredInvalidationFlag = (PrevPhysicalFlags & VSM_EXTENDED_FLAG_DEFERRED_INVALIDATION) != 0u;
 					}
 
 					uint PhysicalPageAuxFlags = (PrevPhysicalFlags & VSM_FLAG_AUX_MASK);
@@ -384,6 +425,11 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 
 					// Maintain any previous initialized flags for this page
 					NextPhysicalFlags |= (PrevPhysicalFlags & VSM_EXTENDED_FLAG_ANY_INITIALIZED);
+
+					if (bKeepDeferredInvalidationFlag)
+					{
+						NextPhysicalFlags |= VSM_EXTENDED_FLAG_DEFERRED_INVALIDATION;
+					}
 
 					// If the page is going to be fully cached, but the VSM_EXTENDED_FLAG_FORCE_CACHED flag is on,
 					// we want to do something special here. We want to consider this page for any rendering in case
@@ -1530,17 +1576,15 @@ void MergeDownFilterablePagesCS(uint2 TileThreadID : SV_GroupThreadID, uint Grou
 
 #endif // MergeDownFilterablePagesCS
 
-// Indirect HZB building:
-RWStructuredBuffer<uint> DirtyPageFlagsInOut;
-
 // Returns updated physical page flags
 uint UpdateAndClearDirtyFlags(uint PhysicalPageIndex)
 {
-	bool bDynamicDirty 		 = DirtyPageFlagsInOut[PhysicalPageIndex + 0U * VirtualShadowMap.MaxPhysicalPages] != 0U;
-	bool bStaticDirty 		 = DirtyPageFlagsInOut[PhysicalPageIndex + 1U * VirtualShadowMap.MaxPhysicalPages] != 0U;
-	bool bInvalidatesDynamic = DirtyPageFlagsInOut[PhysicalPageIndex + 2U * VirtualShadowMap.MaxPhysicalPages] != 0U;
-	bool bInvalidatesStatic  = DirtyPageFlagsInOut[PhysicalPageIndex + 3U * VirtualShadowMap.MaxPhysicalPages] != 0U;
-	bool bWPOAllowed         = DirtyPageFlagsInOut[PhysicalPageIndex + 4U * VirtualShadowMap.MaxPhysicalPages] != 0U;
+	bool bDynamicDirty 		   = DirtyPageFlagsInOut[PhysicalPageIndex + 0U * VirtualShadowMap.MaxPhysicalPages] != 0U;
+	bool bStaticDirty 		   = DirtyPageFlagsInOut[PhysicalPageIndex + 1U * VirtualShadowMap.MaxPhysicalPages] != 0U;
+	bool bInvalidatesDynamic   = DirtyPageFlagsInOut[PhysicalPageIndex + 2U * VirtualShadowMap.MaxPhysicalPages] != 0U;
+	bool bInvalidatesStatic    = DirtyPageFlagsInOut[PhysicalPageIndex + 3U * VirtualShadowMap.MaxPhysicalPages] != 0U;
+	bool bWPOAllowed           = DirtyPageFlagsInOut[PhysicalPageIndex + 4U * VirtualShadowMap.MaxPhysicalPages] != 0U;
+	bool bDeferredInvalidation = DirtyPageFlagsInOut[PhysicalPageIndex + 5U * VirtualShadowMap.MaxPhysicalPages] != 0U;
 
 	// Clear the dirty/invalidation flags
 	DirtyPageFlagsInOut[PhysicalPageIndex + 0U * VirtualShadowMap.MaxPhysicalPages] = 0U;
@@ -1548,10 +1592,11 @@ uint UpdateAndClearDirtyFlags(uint PhysicalPageIndex)
 	DirtyPageFlagsInOut[PhysicalPageIndex + 2U * VirtualShadowMap.MaxPhysicalPages] = 0U;
 	DirtyPageFlagsInOut[PhysicalPageIndex + 3U * VirtualShadowMap.MaxPhysicalPages] = 0U;
 	DirtyPageFlagsInOut[PhysicalPageIndex + 4U * VirtualShadowMap.MaxPhysicalPages] = 0U;
+	DirtyPageFlagsInOut[PhysicalPageIndex + 5U * VirtualShadowMap.MaxPhysicalPages] = 0U;
 
 	// Collect/compress them into physical page flags
 	uint Flags = OutPhysicalPageMetaData[PhysicalPageIndex].Flags;
-	
+
 	if (Flags != 0)
 	{
 		// In this path it means we wrote something to the page, so no longer initialized
@@ -1567,10 +1612,11 @@ uint UpdateAndClearDirtyFlags(uint PhysicalPageIndex)
 		}
 
 		Flags |=
-			(bInvalidatesDynamic ? VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC : 0U) |
-			(bInvalidatesStatic ? VSM_EXTENDED_FLAG_INVALIDATE_STATIC : 0U) |
-			(bWPOAllowed ? VSM_EXTENDED_FLAG_FORCE_CACHED : 0U);
-	
+			(bInvalidatesDynamic   ? VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC   : 0U) |
+			(bInvalidatesStatic    ? VSM_EXTENDED_FLAG_INVALIDATE_STATIC    : 0U) |
+			(bWPOAllowed           ? VSM_EXTENDED_FLAG_FORCE_CACHED         : 0U) |
+			(bDeferredInvalidation ? VSM_EXTENDED_FLAG_DEFERRED_INVALIDATION : 0U);
+
 		// Update the metadata on the page
 		OutPhysicalPageMetaData[PhysicalPageIndex].Flags = Flags;
 	}

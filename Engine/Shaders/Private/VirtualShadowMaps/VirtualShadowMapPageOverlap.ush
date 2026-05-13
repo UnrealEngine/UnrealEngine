@@ -400,11 +400,13 @@ RWStructuredBuffer<uint> OutDirtyPageFlags;
 #define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC 	4
 #define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC 		8
 #define VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED			16
+#define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA	32
 
 uint VirtualShadowMapGetMarkPageDirtyFlags(
 	bool bCacheAsStatic,
 	bool bInvalidatePage,
-	bool bWPOAllowed)
+	bool bWPOAllowed,
+	bool bInvalidateLODDelta)
 {
 	uint Flags = bCacheAsStatic ? VSM_MARK_PAGE_DIRTY_FLAG_STATIC : VSM_MARK_PAGE_DIRTY_FLAG_DYNAMIC;
 	if (bInvalidatePage)
@@ -414,6 +416,11 @@ uint VirtualShadowMapGetMarkPageDirtyFlags(
 	else if (bWPOAllowed)
 	{
 		Flags |= VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED;
+	}
+	if (bInvalidateLODDelta)
+	{
+		// Additive bit: independent of the must-respect invalidate path; budget-gated downstream.
+		Flags |= VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA;
 	}
 	return Flags;
 }
@@ -446,6 +453,10 @@ bool VirtualShadowMapMarkPageDirty(
 		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED)
 		{
 			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 4U) + PhysPageIndex] = 1U;
+		}
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA)
+		{
+			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 5U) + PhysPageIndex] = 1U;
 		}
 		return true;
 	}

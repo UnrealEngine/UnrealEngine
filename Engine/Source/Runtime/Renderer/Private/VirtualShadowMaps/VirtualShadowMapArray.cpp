@@ -114,6 +114,17 @@ extern TAutoConsoleVariable<float> CVarNaniteMaxPixelsPerEdge;
 extern TAutoConsoleVariable<float> CVarNaniteMinPixelsPerEdgeHW;
 extern float GMinScreenRadiusForShadowCaster;
 
+static TAutoConsoleVariable<int32> CVarVSMDeferredInvalidationBudget(
+	TEXT("r.Shadow.Virtual.DeferredInvalidationBudget"),
+	-1,
+	TEXT("Maximum number of VSM physical pages whose deferred-invalidation extended flag may be consumed per frame.\n")
+	TEXT("Excess pages keep the flag set and retry next frame, so the total work is preserved but spread across frames.\n")
+	TEXT("Today's only source of this flag is the streaming-LOD-delta channel from Nanite (see r.Nanite.VSMInvalidateOnLODDelta).\n")
+	TEXT("  0  disables consumption entirely.\n")
+	TEXT(" -1  (default) is unbounded (pre-throttle behavior, may spike)."),
+	ECVF_RenderThreadSafe | ECVF_Scalability
+);
+
 int32 GVSMShowLightDrawEvents = 0;
 FAutoConsoleVariableRef CVarVSMShowLightDrawEvents(
 	TEXT("r.Shadow.Virtual.ShowLightDrawEvents"),
@@ -1481,6 +1492,8 @@ class FUpdatePhysicalPages : public FVirtualShadowMapPageManagementShader
 		// TODO: encode into options bitfield?
 		SHADER_PARAMETER( int32,														bDynamicPageInvalidation )
 		SHADER_PARAMETER( int32,														bAllocateViaLRU )
+		SHADER_PARAMETER( int32,														DeferredInvalidationBudget )
+		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					DirtyPageFlagsInOut )
 		// Required if using FGenerateStatsDim
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					OutStatsBuffer )
 	END_SHADER_PARAMETER_STRUCT()
@@ -2795,8 +2808,9 @@ void FVirtualShadowMapArray::BeginMarkPages(
 		UniformParameters.PageReceiverMaskTextureSizeInvSize = FVector4f(1, 1, 1, 1);
 	}
 
-	const uint32 DirtyFlagsPerPageCount = 5;		// See VirtualShadowMapMarkPageDirty
-	DirtyPageFlagsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), GetMaxPhysicalPages() * DirtyFlagsPerPageCount), TEXT("Shadow.Virtual.DirtyPageFlags"));
+	const uint32 DirtyFlagsPerPageCount = VSM_DIRTY_PAGE_FLAGS_NUM_SLICES;
+	// Note: +1 trailing element used as the deferred-invalidation budget atomic in UpdatePhysicalPages. Co-located here to avoid extra barriers / clear passes.
+	DirtyPageFlagsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), GetMaxPhysicalPages() * DirtyFlagsPerPageCount + 1U), TEXT("Shadow.Virtual.DirtyPageFlags"));
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DirtyPageFlagsRDG), 0);
 
 	// One additional element as the last element is used as an atomic counter
@@ -3286,9 +3300,12 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		const bool bCacheDataValid = bCacheDataAvailable && CacheManager->GetCacheValidGPUMask().ContainsAll(Views[0].GPUMask);
 
 		FUpdatePhysicalPages::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpdatePhysicalPages::FParameters>();
-		PassParameters->VirtualShadowMap		= GetUncachedUniformBuffer(GraphBuilder);
-		PassParameters->OutPhysicalPageMetaData = GraphBuilder.CreateUAV(PhysicalPageMetaDataRDG);
-		PassParameters->OutPhysicalPageLists	= GraphBuilder.CreateUAV(PhysicalPageListsRDG);
+		PassParameters->VirtualShadowMap		   = GetUncachedUniformBuffer(GraphBuilder);
+		PassParameters->OutPhysicalPageMetaData    = GraphBuilder.CreateUAV(PhysicalPageMetaDataRDG);
+		PassParameters->OutPhysicalPageLists	   = GraphBuilder.CreateUAV(PhysicalPageListsRDG);
+		PassParameters->DeferredInvalidationBudget = CVarVSMDeferredInvalidationBudget.GetValueOnRenderThread();
+		// Note: The last (extra_ element of DirtyPageFlagsRDG is used here as the atomic budget counter
+		PassParameters->DirtyPageFlagsInOut        = GraphBuilder.CreateUAV(DirtyPageFlagsRDG);
 
 		if (bCacheDataValid)
 		{
