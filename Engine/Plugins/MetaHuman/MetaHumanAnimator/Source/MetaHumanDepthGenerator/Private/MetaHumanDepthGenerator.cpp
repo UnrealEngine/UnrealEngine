@@ -51,6 +51,25 @@ static constexpr int32 MaxStandardHMCImageSize = 3145728; // Technoprops resolut
 namespace UE::MetaHuman::Private
 {
 
+static FTimecode ConvertLatestTimecodeToTargetRate(const TArray<TObjectPtr<UImgMediaSource>>& InImageSequences, const FFrameRate& InTargetRate)
+{
+	FFrameNumber LatestStartAtOutput(MIN_int32);
+
+	for (const TObjectPtr<UImgMediaSource>& Cam : InImageSequences)
+	{
+		const FFrameNumber FrameAtCamRate = Cam->StartTimecode.ToFrameNumber(Cam->FrameRateOverride);
+		const FFrameTime FrameAtOutput = FFrameRate::TransformTime(FFrameTime(FrameAtCamRate), Cam->FrameRateOverride, InTargetRate);
+
+		if (FrameAtOutput.FrameNumber > LatestStartAtOutput)
+		{
+			LatestStartAtOutput = FrameAtOutput.FrameNumber;
+		}
+	}
+
+	const bool bUseDropFrame = FTimecode::IsDropFormatTimecodeSupported(InTargetRate) && FTimecode::UseDropFormatTimecode(InTargetRate);
+	return FTimecode::FromFrameNumber(LatestStartAtOutput, InTargetRate, bUseDropFrame);
+}
+
 static TValueOrError<TArray<int32>, FString> CalculateFrameOffset(const UFootageCaptureData* InFootageCaptureData)
 {
 	TArray<FString> DetectedFrameRates;
@@ -773,11 +792,18 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	}
 
 	DepthImageSequence->SetTokenizedSequencePath(DepthDirectory);
-	// Set the timecode and the frame rate to be the same as video
-	DepthImageSequence->FrameRateOverride = InFootageCaptureData->ImageSequences[0]->FrameRateOverride;
-	DepthImageSequence->StartTimecode = InFootageCaptureData->ImageSequences[0]->StartTimecode;
+
+	UImgMediaSource* FrameRateMin = *Algo::MinElement(InFootageCaptureData->ImageSequences, [](const UImgMediaSource* InLeft, const UImgMediaSource* InRight)
+	{
+		TLess<double> Less;
+		return Less(InLeft->FrameRateOverride.AsDecimal(), InRight->FrameRateOverride.AsDecimal());
+	});
+
+	DepthImageSequence->FrameRateOverride = FrameRateMin->FrameRateOverride;
+	DepthImageSequence->StartTimecode = ConvertLatestTimecodeToTargetRate(InFootageCaptureData->ImageSequences, FrameRateMin->FrameRateOverride);
 
 	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
+	// Adding twice to match the image sequences
 	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
 
 	TObjectPtr<UCameraCalibration> DuplicatedCameraCalibration = DuplicateReferenceAsset(ReferenceCameraCalibration, PackagePath);
