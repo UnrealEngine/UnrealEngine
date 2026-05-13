@@ -50,10 +50,6 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 {
 	PrimaryComponentTick.bCanEverTick = true;	
 
-#if WITH_EDITORONLY_DATA
-	bTickInEditor = true;
-#endif // WITH_EDITORONLY_DATA
-
 	bIsInitialized = false;
 	bTickInitialize = false;
 	bRenderStateTickInitialize = false;
@@ -61,6 +57,9 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 	ResolutionMaxAxis = 512;
 	SourceSize = 1000;
 	
+#if WITH_EDITORONLY_DATA
+	bTickInEditor = true;
+
 	// Initialize landscape array with all landscapes.
 	// Guard with IsInGameThread() because TActorIterator asserts game-thread access,
 	// and this constructor can run on the async loading thread. During async loading
@@ -77,6 +76,7 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 			BottomContourLandscapeActors.Add(*It);
 		}
 	}
+#endif // WITH_EDITORONLY_DATA
 }
 
 TObjectPtr<UTextureRenderTarget2D> UShallowWaterRiverComponent::GetSharedFFTOceanPatchNormalRTFromSubsystem(UWorld* World)
@@ -102,6 +102,7 @@ TObjectPtr<UTextureRenderTarget2D> UShallowWaterRiverComponent::GetSharedFFTOcea
 	return nullptr;
 }
 
+#if WITH_EDITOR
 FBoxSphereBounds UShallowWaterRiverComponent::InitializeCaptureDI(const FName& DIName, TArray<AActor*> RawActorPtrArray)
 {
 	UNiagaraFunctionLibrary::SetSceneCapture2DDataInterfaceManagedMode(RiverSimSystem, DIName,
@@ -136,6 +137,7 @@ FBoxSphereBounds UShallowWaterRiverComponent::InitializeCaptureDI(const FName& D
 	}
 	return FBoxSphereBounds(BottomContourCombinedWorldBoundsBuilder);	
 }
+#endif // WITH_EDITOR
 
 void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 {

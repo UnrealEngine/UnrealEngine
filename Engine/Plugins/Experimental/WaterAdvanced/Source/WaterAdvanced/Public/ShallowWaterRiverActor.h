@@ -128,6 +128,7 @@ public:
 	//UPROPERTY(EditAnywhere, Category = "Shallow Water")
 	//TObjectPtr<UTexture2D> SignedDistanceToSplineTexture;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	bool bUseCapture = true;
 
@@ -153,10 +154,11 @@ public:
 	TArray<TSoftObjectPtr<AActor>> DilatedBottomContourActors;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
-	TArray<FName> DilatedBottomContourTags;		
+	TArray<FName> DilatedBottomContourTags;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	float BottomContourCollisionDilation = 0.f;
+#endif // WITH_EDITORONLY_DATA
 
 	UE_API virtual void PostLoad() override;
 
@@ -239,7 +241,9 @@ private:
 	// Find/create the level set renderer singleton actor as required. Return whether the found or created actor.
 	TObjectPtr<UTextureRenderTarget2D> GetSharedFFTOceanPatchNormalRTFromSubsystem(UWorld* World);
 
+#if WITH_EDITOR
 	FBoxSphereBounds InitializeCaptureDI(const FName &DIName, TArray<AActor*> RawActorPtrArray);
+#endif // WITH_EDITOR
 	
 	
 };
