@@ -3092,6 +3092,15 @@ void Wayland_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
 
     // Always commit, as this may be in response to a min/max limit change.
     CommitLibdecorFrame(window);
+
+    /* EG BEGIN */
+    /* Epic Games: popup reposition is async (xdg_positioner -> xdg_popup.configure);
+     * drain the round-trip so SDL_GetWindowSize reflects the new dimensions. */
+    if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP)
+    {
+        WAYLAND_wl_display_roundtrip(_this->internal->display);
+    }
+    /* EG END */
 }
 
 void Wayland_GetWindowSizeInPixels(SDL_VideoDevice *_this, SDL_Window *window, int *w, int *h)
