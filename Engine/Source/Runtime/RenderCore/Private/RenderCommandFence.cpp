@@ -109,6 +109,8 @@ static void HandleRenderTaskHang(uint32 ThreadThatHung, double HangDuration)
 			*NSLOCTEXT("MessageDialog", "ReportHangError_Body", "The application has hung and will now close. We apologize for the inconvenience.").ToString(),
 			*NSLOCTEXT("MessageDialog", "ReportHangError_Title", "Application Hang Detected").ToString());
 	}
+	
+	GIsCriticalError = true;
 	FPlatformMisc::RequestExit(true, TEXT("GameThreadWaitForTask"));
 #endif
 }

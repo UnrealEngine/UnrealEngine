@@ -136,6 +136,12 @@ namespace UE::Core::Private
 		false,
 		TEXT("If this is true, no MessageBox will be displayed and calls to MessageBoxExt will return EAppReturnType::Cancel by default."),
 		ECVF_Default);
+	
+	static TAutoConsoleVariable<bool> CVarWindowsRaiseExceptionsOnFaultTermination(
+		TEXT("WindowsPlatform.RaiseExceptionOnFaultTermination"),
+		false,
+		TEXT("If true, regular faults will raise an exception (1) prior to terminating the process, useful for external crash handlers"),
+		ECVF_Default);
 }
 
 int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength, TCHAR* OutOSSubVersionLabel, int32 OSSubVersionLabelLength )
@@ -1496,6 +1502,14 @@ void FWindowsPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, c
 		if (GLog)
 		{
 			GLog->Flush();
+		}
+	
+		if (UE::Core::Private::CVarWindowsRaiseExceptionsOnFaultTermination->GetBool())
+		{
+			if (ReturnCode != 0)
+			{
+				RaiseException(1);
+			}
 		}
 
 		TerminateProcess(GetCurrentProcess(), ReturnCode);
