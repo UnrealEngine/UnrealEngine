@@ -645,9 +645,10 @@ private:
 		}
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-		// On the property path (TargetSchema != nullptr) CreateForMigration runs unconditionally
-		// so a default-init payload still exists when the loaded function gained trailing payload
-		// params even if the saved stream had bHasPayload=false.
+		// On the property path (TargetSchema != nullptr) CreateForMigration runs unconditionally so the
+		// final payload — when one is needed — is shaped to the loaded function's tail and default-init
+		// before any saved bytes are read.  Deserialize then populates that target in place; the framing
+		// adopts Target as D.Payload regardless of whether saved payload bytes were present.
 		TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Target;
 		bool bDiscard = false;
 		if (Ar.IsLoading() && TargetSchema)
@@ -667,7 +668,15 @@ private:
 				// CoreUObject must be initialized before any asset containing a delegate payload is loaded.
 				// If this fires, the module load order is wrong — not a recoverable state.
 				check(Ops);
-				D.Payload = Ops->Deserialize(Ar, Target.Get());
+				// Migration path (TargetSchema != nullptr): Deserialize drains the stream and writes
+				// saved values into Target's data buffer in place; its return is null.
+				// Bare path (TargetSchema == nullptr): Deserialize returns a fresh-from-saved payload
+				// (duplication semantic), which we adopt as D.Payload.
+				TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> BarePayload = Ops->Deserialize(Ar, Target.Get());
+				if (!TargetSchema)
+				{
+					D.Payload = MoveTemp(BarePayload);
+				}
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
 				D.Unbind();
@@ -685,24 +694,27 @@ private:
 			}
 #endif
 		}
+
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-		else
+		if (Ar.IsLoading())
 		{
-			if (Ar.IsLoading())
+			if (TargetSchema)
 			{
-				// No payload bytes in stream, but a Target may have been built for a loaded function
-				// that gained trailing payload params. (When TargetSchema is null, Target is empty.)
+				// Migration path: Target carries the final shape (default-init from CreateForMigration,
+				// populated in place by Deserialize when bHasPayload, or null for empty-tail / discard).
+				if (bDiscard)
+				{
+					D.Object = nullptr;
+					D.FunctionName = NAME_None;
+					Target.Reset();
+				}
 				D.Payload = MoveTemp(Target);
 			}
-		}
-
-		if (bDiscard)
-		{
-			// Stream already drained above (Deserialize ran when bHasPayload, or there were no
-			// payload bytes); drop the incompatible binding + payload.
-			D.Object = nullptr;
-			D.FunctionName = NAME_None;
-			D.Payload.Reset();
+			else if (!bHasPayload)
+			{
+				// Bare path with no payload bytes in stream — clear any prior payload state on D.
+				D.Payload.Reset();
+			}
 		}
 #endif
 	}
@@ -772,9 +784,10 @@ private:
 		}
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-		// On the property path (TargetSchema != nullptr) CreateForMigration runs unconditionally
-		// so a default-init payload still exists when the loaded function gained trailing payload
-		// params even if the saved stream had bHasPayload=false.
+		// On the property path (TargetSchema != nullptr) CreateForMigration runs unconditionally so the
+		// final payload — when one is needed — is shaped to the loaded function's tail and default-init
+		// before any saved bytes are read.  Deserialize then populates that target in place; the framing
+		// adopts Target as D.Payload regardless of whether saved payload bytes were present.
 		TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Target;
 		bool bDiscard = false;
 		if (UnderlyingAr.IsLoading() && TargetSchema)
@@ -786,7 +799,7 @@ private:
 #endif
 
 		// Serialize payload data
-		auto SerializePayload = [&UnderlyingAr, &D UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Target)](FStructuredArchiveSlot PayloadSlot)
+		auto SerializePayload = [&UnderlyingAr, &D UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Target, TargetSchema)](FStructuredArchiveSlot PayloadSlot)
 		{
 			if (UnderlyingAr.IsLoading())
 			{
@@ -795,7 +808,14 @@ private:
 				// CoreUObject must be initialized before any asset containing a delegate payload is loaded.
 				// If this fires, the module load order is wrong — not a recoverable state.
 				check(Ops);
-				D.Payload = Ops->DeserializeSlot(PayloadSlot, Target.Get());
+				// Migration path: DeserializeSlot drains the slot and writes saved values into Target's
+				// data buffer in place; its return is null.  Bare path: DeserializeSlot returns a
+				// fresh-from-saved payload which we adopt as D.Payload.
+				TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> BarePayload = Ops->DeserializeSlot(PayloadSlot, Target.Get());
+				if (!TargetSchema)
+				{
+					D.Payload = MoveTemp(BarePayload);
+				}
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
 				D.Unbind();
@@ -837,20 +857,26 @@ private:
 			}
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-			if (UnderlyingAr.IsLoading() && !bPayloadSlotEntered)
+			if (UnderlyingAr.IsLoading())
 			{
-				// No payload bytes in stream, but a Target may have been built for a loaded function
-				// that gained trailing payload params. (When TargetSchema is null, Target is empty.)
-				D.Payload = MoveTemp(Target);
-			}
-
-			if (bDiscard)
-			{
-				// Slot already drained above (DeserializeSlot ran when bHasPayload, or there were
-				// no payload bytes); drop the incompatible binding + payload.
-				D.Object = nullptr;
-				D.FunctionName = NAME_None;
-				D.Payload.Reset();
+				if (TargetSchema)
+				{
+					// Migration path: Target carries the final shape (default-init from CreateForMigration,
+					// populated in place by DeserializeSlot when a slot was entered, or null for empty-tail
+					// / discard).
+					if (bDiscard)
+					{
+						D.Object = nullptr;
+						D.FunctionName = NAME_None;
+						Target.Reset();
+					}
+					D.Payload = MoveTemp(Target);
+				}
+				else if (!bPayloadSlotEntered)
+				{
+					// Bare path with no payload slot — clear any prior payload state on D.
+					D.Payload.Reset();
+				}
 			}
 #endif
 		}
@@ -974,6 +1000,19 @@ public:
 		FReadAccessScope ReadScope = GetReadAccessScope();
 		return FunctionName;
 	}
+
+#if WITH_TESTS && UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	/**
+	 * Test-only accessor for the bound payload — exposes the payload object so the dynamic-delegate
+	 * migration test suite can inspect schema/data after a serialize/deserialize round trip.  Not part
+	 * of the public surface; do not depend on it from production code.
+	 */
+	const UE::Core::Private::IDynamicDelegatePayload<WeakPtrType>* GetPayloadForTest() const
+	{
+		FReadAccessScope ReadScope = GetReadAccessScope();
+		return Payload.Get();
+	}
+#endif
 
 	/**
 	 * Executes a delegate by calling the named function on the object bound to the delegate.  You should

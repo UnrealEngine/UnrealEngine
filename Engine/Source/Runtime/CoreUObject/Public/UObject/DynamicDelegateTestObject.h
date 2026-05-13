@@ -327,6 +327,15 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams  (FTestDMDPayload2WeakObjPtr,  uint
 DECLARE_DYNAMIC_DELEGATE_TwoParams            (FTestDDPayload2SoftClassPtr, uint8, First, TSoftClassPtr<UObject>, Val);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams  (FTestDMDPayload2SoftClassPtr,uint8, First, TSoftClassPtr<UObject>, Val);
 
+// Dynamic delegates used as carriers for migration-path tests (Step 3b CL 2).
+// FTestDynamicDelegateMigration is the canonical (int32 Int) carrier — used by every per-type
+// scenario whose delegate signature has an int prefix and a T tail bound as payload.
+// FTestDynamicDelegateMigrationNoArg is a zero-param carrier used by the full-signature
+// reorder scenario (test 4) and the loaded-shorter-than-target scenario (test 8), both of
+// which need the *entire* function signature in the payload.
+DECLARE_DYNAMIC_DELEGATE         (FTestDynamicDelegateMigrationNoArg);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateMigration, int32, Int);
+
 UCLASS()
 class UDynamicDelegateTestObject : public UObject
 {
@@ -566,6 +575,190 @@ public:
 	UFUNCTION() void                   ConstFuncOutSoftClassPtr(TSoftClassPtr<UObject>& Val) const;
 	UFUNCTION() void                   FuncOutSandwichSoftClassPtr(uint8 First, TSoftClassPtr<UObject>& Val, FString Str);
 	UFUNCTION() void                   ConstFuncOutSandwichSoftClassPtr(uint8 First, TSoftClassPtr<UObject>& Val, FString Str) const;
+
+	// ---- Migration test bed (Step 3b CL 2) ----
+	// These UFunctions are pure metadata anchors for serialization tests.  Their bodies are empty
+	// and they are never actually invoked; tests bind delegates to them, swap FunctionName via
+	// BindUFunction, serialize, then deserialize with a different TargetSchema to exercise the
+	// migration compatibility path in FDelegatePayloadCoreUObjectOps::CreateForMigration.
+	// Type-independent baseline used by test 2 (function lost a tail param at load).
+	UFUNCTION() void MigrationFunc_Int(int32 Int);
+
+	// Per-type migration test bed.  For each reflected type T (Suffix) the test sweep needs six
+	// fixed shapes covering the eight migration scenarios:
+	//   _Int_TailA_<S>(int32, T ArgA)        — tests 1 / 2 (gained-tail load + drained-tail save),
+	//                                          test 3 (renamed-tail save), test 6 (function-not-found
+	//                                          drain), test 7 (saved-longer-than-target load).
+	//   _Int_TailB_<S>(int32, T ArgB)        — test 3 (renamed-tail load).
+	//   _Int_TTT_<S>(int32, T ArgA, T ArgB, T ArgC) — test 7 (saved-longer-than-target save).
+	//   _TIntT_AIB_<S>(T ArgA, int32, T ArgB) — test 4 (full-signature reorder save) and test 8
+	//                                           (loaded-shorter-than-target save).
+	//   _TIntT_BAI_<S>(T ArgB, T ArgA, int32) — test 4 (reorder load — name-keyed migration
+	//                                           shuffles values into the right slots).
+	//   _TInt_<S>(T Arg, int32)              — test 5 (prefix-type-mismatch save) and test 8
+	//                                           (loaded-shorter-than-target load).
+	// Bodies are generated via IMPL_MIGRATIONFUNCS_FOR_TYPE in the .cpp; each records into a
+	// type-parametric TMigrationCallRecord<T> instance so per-type sweeps can verify post-load state.
+
+	// ---- Int16 ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Int16(int32 Int, int16 ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Int16(int32 Int, int16 ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Int16  (int32 Int, int16 ArgA, int16 ArgB, int16 ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Int16(int16 ArgA, int32 Int, int16 ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Int16(int16 ArgB, int16 ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Int16     (int16 Arg, int32 Int);
+
+	// ---- Byte (uint8) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Byte(int32 Int, uint8 ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Byte(int32 Int, uint8 ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Byte  (int32 Int, uint8 ArgA, uint8 ArgB, uint8 ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Byte(uint8 ArgA, int32 Int, uint8 ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Byte(uint8 ArgB, uint8 ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Byte     (uint8 Arg, int32 Int);
+
+	// ---- Int64 ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Int64(int32 Int, int64 ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Int64(int32 Int, int64 ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Int64  (int32 Int, int64 ArgA, int64 ArgB, int64 ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Int64(int64 ArgA, int32 Int, int64 ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Int64(int64 ArgB, int64 ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Int64     (int64 Arg, int32 Int);
+
+	// ---- Bool ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Bool(int32 Int, bool ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Bool(int32 Int, bool ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Bool  (int32 Int, bool ArgA, bool ArgB, bool ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Bool(bool ArgA, int32 Int, bool ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Bool(bool ArgB, bool ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Bool     (bool Arg, int32 Int);
+
+	// ---- Float ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Float(int32 Int, float ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Float(int32 Int, float ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Float  (int32 Int, float ArgA, float ArgB, float ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Float(float ArgA, int32 Int, float ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Float(float ArgB, float ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Float     (float Arg, int32 Int);
+
+	// ---- Double ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Double(int32 Int, double ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Double(int32 Int, double ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Double  (int32 Int, double ArgA, double ArgB, double ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Double(double ArgA, int32 Int, double ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Double(double ArgB, double ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Double     (double Arg, int32 Int);
+
+	// ---- Str (FString) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Str(int32 Int, FString ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Str(int32 Int, FString ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Str  (int32 Int, FString ArgA, FString ArgB, FString ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Str(FString ArgA, int32 Int, FString ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Str(FString ArgB, FString ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Str     (FString Arg, int32 Int);
+
+	// ---- Name (FName) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Name(int32 Int, FName ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Name(int32 Int, FName ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Name  (int32 Int, FName ArgA, FName ArgB, FName ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Name(FName ArgA, int32 Int, FName ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Name(FName ArgB, FName ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Name     (FName Arg, int32 Int);
+
+	// ---- Text (FText) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Text(int32 Int, FText ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Text(int32 Int, FText ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Text  (int32 Int, FText ArgA, FText ArgB, FText ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Text(FText ArgA, int32 Int, FText ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Text(FText ArgB, FText ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Text     (FText Arg, int32 Int);
+
+	// ---- Vector (FVector) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Vector(int32 Int, FVector ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Vector(int32 Int, FVector ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Vector  (int32 Int, FVector ArgA, FVector ArgB, FVector ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Vector(FVector ArgA, int32 Int, FVector ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Vector(FVector ArgB, FVector ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Vector     (FVector Arg, int32 Int);
+
+	// ---- Struct (FTestPayloadStruct) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_Struct(int32 Int, FTestPayloadStruct ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_Struct(int32 Int, FTestPayloadStruct ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_Struct  (int32 Int, FTestPayloadStruct ArgA, FTestPayloadStruct ArgB, FTestPayloadStruct ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_Struct(FTestPayloadStruct ArgA, int32 Int, FTestPayloadStruct ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_Struct(FTestPayloadStruct ArgB, FTestPayloadStruct ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_Struct     (FTestPayloadStruct Arg, int32 Int);
+
+	// ---- ScopedEnum (ETestScopedEnum) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_ScopedEnum(int32 Int, ETestScopedEnum ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_ScopedEnum(int32 Int, ETestScopedEnum ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_ScopedEnum  (int32 Int, ETestScopedEnum ArgA, ETestScopedEnum ArgB, ETestScopedEnum ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_ScopedEnum(ETestScopedEnum ArgA, int32 Int, ETestScopedEnum ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_ScopedEnum(ETestScopedEnum ArgB, ETestScopedEnum ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_ScopedEnum     (ETestScopedEnum Arg, int32 Int);
+
+	// ---- UnscopedEnum (ETestUnscopedEnum::Type) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_UnscopedEnum(int32 Int, ETestUnscopedEnum::Type ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_UnscopedEnum(int32 Int, ETestUnscopedEnum::Type ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_UnscopedEnum  (int32 Int, ETestUnscopedEnum::Type ArgA, ETestUnscopedEnum::Type ArgB, ETestUnscopedEnum::Type ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_UnscopedEnum(ETestUnscopedEnum::Type ArgA, int32 Int, ETestUnscopedEnum::Type ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_UnscopedEnum(ETestUnscopedEnum::Type ArgB, ETestUnscopedEnum::Type ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_UnscopedEnum     (ETestUnscopedEnum::Type Arg, int32 Int);
+
+	// ---- IntArray (TArray<int32>) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_IntArray(int32 Int, TArray<int32> ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_IntArray(int32 Int, TArray<int32> ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_IntArray  (int32 Int, TArray<int32> ArgA, TArray<int32> ArgB, TArray<int32> ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_IntArray(TArray<int32> ArgA, int32 Int, TArray<int32> ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_IntArray(TArray<int32> ArgB, TArray<int32> ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_IntArray     (TArray<int32> Arg, int32 Int);
+
+	// ---- IntSet (TSet<int32>) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_IntSet(int32 Int, TSet<int32> ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_IntSet(int32 Int, TSet<int32> ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_IntSet  (int32 Int, TSet<int32> ArgA, TSet<int32> ArgB, TSet<int32> ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_IntSet(TSet<int32> ArgA, int32 Int, TSet<int32> ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_IntSet(TSet<int32> ArgB, TSet<int32> ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_IntSet     (TSet<int32> Arg, int32 Int);
+
+	// ---- OptionalInt (TOptional<int32>) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_OptionalInt(int32 Int, TOptional<int32> ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_OptionalInt(int32 Int, TOptional<int32> ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_OptionalInt  (int32 Int, TOptional<int32> ArgA, TOptional<int32> ArgB, TOptional<int32> ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_OptionalInt(TOptional<int32> ArgA, int32 Int, TOptional<int32> ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_OptionalInt(TOptional<int32> ArgB, TOptional<int32> ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_OptionalInt     (TOptional<int32> Arg, int32 Int);
+
+	// ---- RawObjPtr (UObject*) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_RawObjPtr(int32 Int, UObject* ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_RawObjPtr(int32 Int, UObject* ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_RawObjPtr  (int32 Int, UObject* ArgA, UObject* ArgB, UObject* ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_RawObjPtr(UObject* ArgA, int32 Int, UObject* ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_RawObjPtr(UObject* ArgB, UObject* ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_RawObjPtr     (UObject* Arg, int32 Int);
+
+	// ---- TestObjPtr (const UDynamicDelegateTestObject*) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_TestObjPtr(int32 Int, const UDynamicDelegateTestObject* ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_TestObjPtr(int32 Int, const UDynamicDelegateTestObject* ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_TestObjPtr  (int32 Int, const UDynamicDelegateTestObject* ArgA, const UDynamicDelegateTestObject* ArgB, const UDynamicDelegateTestObject* ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_TestObjPtr(const UDynamicDelegateTestObject* ArgA, int32 Int, const UDynamicDelegateTestObject* ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_TestObjPtr(const UDynamicDelegateTestObject* ArgB, const UDynamicDelegateTestObject* ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_TestObjPtr     (const UDynamicDelegateTestObject* Arg, int32 Int);
+
+	// ---- WeakObjPtr (TWeakObjectPtr<UDynamicDelegateTestObject>) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_WeakObjPtr(int32 Int, TWeakObjectPtr<UDynamicDelegateTestObject> ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_WeakObjPtr(int32 Int, TWeakObjectPtr<UDynamicDelegateTestObject> ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_WeakObjPtr  (int32 Int, TWeakObjectPtr<UDynamicDelegateTestObject> ArgA, TWeakObjectPtr<UDynamicDelegateTestObject> ArgB, TWeakObjectPtr<UDynamicDelegateTestObject> ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_WeakObjPtr(TWeakObjectPtr<UDynamicDelegateTestObject> ArgA, int32 Int, TWeakObjectPtr<UDynamicDelegateTestObject> ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_WeakObjPtr(TWeakObjectPtr<UDynamicDelegateTestObject> ArgB, TWeakObjectPtr<UDynamicDelegateTestObject> ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_WeakObjPtr     (TWeakObjectPtr<UDynamicDelegateTestObject> Arg, int32 Int);
+
+	// ---- SoftClassPtr (TSoftClassPtr<UObject>) ----
+	UFUNCTION() void MigrationFunc_Int_TailA_SoftClassPtr(int32 Int, TSoftClassPtr<UObject> ArgA);
+	UFUNCTION() void MigrationFunc_Int_TailB_SoftClassPtr(int32 Int, TSoftClassPtr<UObject> ArgB);
+	UFUNCTION() void MigrationFunc_Int_TTT_SoftClassPtr  (int32 Int, TSoftClassPtr<UObject> ArgA, TSoftClassPtr<UObject> ArgB, TSoftClassPtr<UObject> ArgC);
+	UFUNCTION() void MigrationFunc_TIntT_AIB_SoftClassPtr(TSoftClassPtr<UObject> ArgA, int32 Int, TSoftClassPtr<UObject> ArgB);
+	UFUNCTION() void MigrationFunc_TIntT_BAI_SoftClassPtr(TSoftClassPtr<UObject> ArgB, TSoftClassPtr<UObject> ArgA, int32 Int);
+	UFUNCTION() void MigrationFunc_TInt_SoftClassPtr     (TSoftClassPtr<UObject> Arg, int32 Int);
 
 	void RunTests();
 };

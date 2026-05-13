@@ -258,6 +258,37 @@ namespace UE::CoreUObject::Private
 		return Result;
 	}
 
+	// Recursive equality on FDelegatePayloadFieldDesc — top-level type identity plus inner-field
+	// match for containers (TArray/TSet/TMap/TOptional).  Used by the migration compatibility check
+	// to compare the loaded function's prefix against the delegate signature.
+	static bool FieldDescsEqual(const UE::Core::Private::FDelegatePayloadFieldDesc& Lhs, const UE::Core::Private::FDelegatePayloadFieldDesc& Rhs)
+	{
+		if (Lhs.FieldName != Rhs.FieldName)
+		{
+			return false;
+		}
+		if (Lhs.PropertyTypeName != Rhs.PropertyTypeName)
+		{
+			return false;
+		}
+		if (Lhs.ExtendedTypeName != Rhs.ExtendedTypeName)
+		{
+			return false;
+		}
+		if (Lhs.InnerFields.Num() != Rhs.InnerFields.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Lhs.InnerFields.Num(); ++Index)
+		{
+			if (!FieldDescsEqual(Lhs.InnerFields[Index], Rhs.InnerFields[Index]))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	UE::Core::Private::FDelegatePayloadSchema BuildSchemaFromUFunction(const UFunction* Function)
 	{
 		UE::Core::Private::FDelegatePayloadSchema Result;
@@ -602,23 +633,70 @@ namespace UE::CoreUObject::Private
 
 		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> CreateForMigration(const UE::Core::Private::FDelegatePayloadSchema* TargetSchema, const FWeakObjectPtr& Object, FName FunctionName, bool& bOutDiscard) const override
 		{
-			// Stub: actual compatibility check + tail-slice payload construction lands in Step 3b CL 2.
-			// Returning nullptr/false here causes the framing to behave exactly as before this CL —
-			// no migration target is produced, so saved values flow through Deserialize unchanged.
-			(void)TargetSchema;
-			(void)Object;
-			(void)FunctionName;
+			checkSlow(TargetSchema);
 			bOutDiscard = false;
-			return nullptr;
+
+			UObject* ObjectPtr = Object.Get();
+			if (!ObjectPtr)
+			{
+				bOutDiscard = true;
+				return nullptr;
+			}
+
+			UFunction* Function = ObjectPtr->FindFunction(FunctionName);
+			if (!Function)
+			{
+				bOutDiscard = true;
+				return nullptr;
+			}
+
+			UE::Core::Private::FDelegatePayloadSchema LoadedSchema = UE::CoreUObject::Private::BuildSchemaFromUFunction(Function);
+
+			// The loaded function must have at least as many params as the delegate signature.  A function
+			// with fewer params can't be bound in C++, so observing it on load means an incompatible
+			// signature change we cannot migrate through.
+			if (LoadedSchema.Fields.Num() < TargetSchema->Fields.Num())
+			{
+				bOutDiscard = true;
+				return nullptr;
+			}
+
+			// The prefix of the loaded function (positions covered by the delegate signature) must match
+			// the target signature exactly.  Those positions are filled by Broadcast() at call time, not
+			// from saved bytes, so any divergence is fatal to the binding.
+			for (int32 Index = 0; Index < TargetSchema->Fields.Num(); ++Index)
+			{
+				if (!FieldDescsEqual(LoadedSchema.Fields[Index], TargetSchema->Fields[Index]))
+				{
+					bOutDiscard = true;
+					return nullptr;
+				}
+			}
+
+			// Tail slice: loaded function's params past the target signature become the payload.
+			const int32 TailStart = TargetSchema->Fields.Num();
+			const int32 TailLen = LoadedSchema.Fields.Num() - TailStart;
+			if (TailLen == 0)
+			{
+				// Compatible function with no payload params; binding is kept without a payload.
+				return nullptr;
+			}
+
+			UE::Core::Private::FDelegatePayloadSchema TailSchema;
+			TailSchema.Fields.Reserve(TailLen);
+			for (int32 Index = TailStart; Index < LoadedSchema.Fields.Num(); ++Index)
+			{
+				TailSchema.Fields.Add(LoadedSchema.Fields[Index]);
+			}
+
+			UScriptStruct* PayloadStruct = UE::CoreUObject::Private::BuildStructFromSchema(TailSchema);
+			uint8* PayloadData = (uint8*)FMemory::Malloc(PayloadStruct->GetStructureSize(), PayloadStruct->GetMinAlignment());
+			PayloadStruct->InitializeStruct(PayloadData);
+			return MakeShared<FDynamicDelegatePropertyPayload>(MoveTemp(TailSchema), PayloadStruct, PayloadData);
 		}
 
 		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>* TargetPayload) const override
 		{
-			// TargetPayload is wired up here for callers; the body still trusts the serialized
-			// stream as-is and produces a fresh payload. Mapping saved values into the pre-created
-			// target by name+type is the Step 3b CL 2 migration body.
-			(void)TargetPayload;
-
 			UE::Core::Private::FDelegatePayloadSchema SerializedSchema;
 			Ar << SerializedSchema.Fields;
 			if (Ar.IsError())
@@ -647,6 +725,42 @@ namespace UE::CoreUObject::Private
 			PayloadStruct->SerializeBin(Ar, PayloadData);
 			if (Ar.IsError())
 			{
+				return nullptr;
+			}
+
+			if (TargetPayload)
+			{
+				// Migration path: TargetPayload was built by CreateForMigration with the loaded
+				// function's tail-slice schema and default-init data.  Populate its data buffer from
+				// the saved values, matched by FName.  Non-matching saved fields are dropped; target
+				// fields with no name match stay default-init.  Type mismatches at matching names also
+				// stay default-init in 3b — the FProperty::ConvertFromType bridge for convertible
+				// types lands in Step 3c.
+				FDynamicDelegatePropertyPayload& Target = static_cast<FDynamicDelegatePropertyPayload&>(*TargetPayload);
+				checkSlow(Target.Struct);
+				checkSlow(Target.Data);
+				for (FProperty* DstProp = Target.Struct->PropertyLink; DstProp; DstProp = DstProp->PropertyLinkNext)
+				{
+					FProperty* SrcProp = PayloadStruct->FindPropertyByName(DstProp->GetFName());
+					if (!SrcProp)
+					{
+						continue;
+					}
+					// Accept same-class pairs, plus the weak→strong object conversion that
+					// CopyOrConvertPropertyValue handles natively.  This matches the bind-time payload
+					// capture, which auto-converts UObject* var-args to TWeakObjectPtr<T> storage —
+					// so the saved schema is FWeakObjectProperty while the loaded function's matching
+					// param is still FObjectProperty.  CopyOrConvertPropertyValue dereferences the
+					// weak ref and writes the resolved UObject* into the target.
+					const bool bSameClass = (DstProp->GetClass() == SrcProp->GetClass());
+					const bool bWeakToStrong = (CastField<FWeakObjectProperty>(SrcProp) != nullptr
+						&& CastField<FObjectProperty>(DstProp) != nullptr);
+					if (bSameClass || bWeakToStrong)
+					{
+						CopyOrConvertPropertyValue(DstProp, Target.Data, SrcProp, PayloadData);
+					}
+				}
+				// PayloadStruct/PayloadData are released by ON_SCOPE_EXIT; Target owns the final state.
 				return nullptr;
 			}
 
