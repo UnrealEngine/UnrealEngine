@@ -296,7 +296,7 @@ void FIKRetargetPelvicMotionOp::ComputeFramePropSpaces(
 		FVector SourceBoneBakeBodyV(FramePointView[2*PairIdx+1]);
 		
 		FTransform SourcePropTfm = SourceScaleTfm * SourcePose[SourcePropPoseIdx];
-		FBodyTransform SourceBodyTfm;
+		FRelativeBodyTransform SourceBodyTfm;
 		ComputeSourceBodyTransform(SourceBodyTfm, SourceBodyBone, SourcePose[SourceBodyPoseIdx], SourceScale);
 		
 		FVector SourcePropCompV = SourcePropTfm.TransformPosition(SourceBoneBakePropV);
@@ -324,7 +324,7 @@ void FIKRetargetPelvicMotionOp::ComputeFramePropSpaces(
 		FTransform TargetPropBoneDelta = GetTargetBoneDelta(TargetPropBone);
 
 		FTransform TargetPropTfm = TargetPropBoneDelta * TargetPose[TargetPropPoseIdx];
-		FBodyTransform TargetBodyTfm;
+		FRelativeBodyTransform TargetBodyTfm;
 		ComputeTargetBodyTransform(TargetBodyTfm, TargetBodyBone, TargetPose[TargetBodyPoseIdx]);
 
 		// Compute prop vert represented in component space relative to prop (_P) and body (_B)
@@ -747,48 +747,30 @@ const FTransform& FIKRetargetPelvicMotionOp::OffsetTransformsForSourceBones(FNam
 	return FTransform::Identity;
 }
 
-void FIKRetargetPelvicMotionOp::ComputeSourceBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm, double SourceScale) const
+void FIKRetargetPelvicMotionOp::ComputeSourceBodyTransform(FRelativeBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm, double SourceScale) const
 {
-	FTransform BoneOffsetTfm = OffsetTransformsForSourceBones(SourceBoneName);
-	FQuat BodyRot = BoneOffsetTfm.GetRotation();
-	FVector BodyTrans = BoneOffsetTfm.GetTranslation() * SourceScale;
-	FVector BodyScale = BoneOffsetTfm.GetScale3D() * SourceScale;
-
-	OutTransform.BoneToBody = FTransform(BodyRot.Inverse());
-	OutTransform.BodyScale = BodyScale;
-	OutTransform.BodyToGlobal = FTransform(BodyRot, BodyTrans) * GlobalTfm;
+	ComputeBodyTransform(
+		OutTransform,
+		OffsetTransformsForSourceBones(SourceBoneName),
+		GlobalTfm,
+		SourceScale);
 }
 
-void FIKRetargetPelvicMotionOp::ComputeTargetBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm) const
+void FIKRetargetPelvicMotionOp::ComputeTargetBodyTransform(FRelativeBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm) const
 {
+	// BoneToBody composes Inverse(BodyRot) with the bone's target delta transform, applied as
+	// FTransform multiplication (left-applied-first): a point passes through Inverse(BodyRot),
+	// then the delta.
 	FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-	
-	FQuat BodyRot = GetBodyRotation(TargetPhysicsAsset, TargetBoneName);
-	FVector BodyTrans = GetBodyTranslation(TargetPhysicsAsset, TargetBoneName);
+
+	FQuat BodyRot = FRelativeBodyPhysHelpers::GetBodyRotation(TargetPhysicsAsset, TargetBoneName);
+	FVector BodyTrans = FRelativeBodyPhysHelpers::GetBodyTranslation(TargetPhysicsAsset, TargetBoneName);
 	// TODO: Probably should always use target body scale
-	FVector BodyScale = GetBodyOrientedScale(TargetPhysicsAsset, TargetBoneName);
-	
+	FVector BodyScale = FRelativeBodyPhysHelpers::GetBodyOrientedScale(TargetPhysicsAsset, TargetBoneName);
+
 	OutTransform.BoneToBody = GetTargetBoneDelta(TargetBoneName) * FTransform(BodyRot.Inverse());
 	OutTransform.BodyScale = BodyScale;
 	OutTransform.BodyToGlobal = FTransform(BodyRot, BodyTrans) * GlobalTfm;
-}
-
-FVector FIKRetargetPelvicMotionOp::ApplyBodyTransform(const FBodyTransform& Transform, const FVector& LocalPos)
-{
-	const FTransform& BodyLocalTfm = Transform.BoneToBody;
-	const FVector& LocalScale = Transform.BodyScale;
-	const FTransform& GlobalTfm = Transform.BodyToGlobal;
-	
-	return GlobalTfm.TransformPosition(BodyLocalTfm.TransformPositionNoScale(LocalPos) * LocalScale);
-}
-
-FVector FIKRetargetPelvicMotionOp::InverseBodyTransform(const FBodyTransform& Transform, const FVector& GlobalPos)
-{
-	const FTransform& BodyLocalTfm = Transform.BoneToBody;
-	const FVector& LocalScale = Transform.BodyScale;
-	const FTransform& GlobalTfm = Transform.BodyToGlobal;
-
-	return BodyLocalTfm.InverseTransformPositionNoScale(GlobalTfm.InverseTransformPosition(GlobalPos) / LocalScale);
 }
 
 TConstArrayView<FVector3f> FIKRetargetPelvicMotionOp::ApplyTemporalSmoothing(float Time, float SampleRate, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts)
@@ -838,94 +820,6 @@ TConstArrayView<FVector3f> FIKRetargetPelvicMotionOp::ApplyTemporalSmoothing(flo
 		SmoothedPoints[BodyIdx] /= SumWeight;
 	}
 	return SmoothedPoints;
-}
-
-FVector FIKRetargetPelvicMotionOp::CalcReferenceShapeScale3D(FKShapeElem* ShapeElem)
-{
-	FVector ElementScale3D = FVector::OneVector;
-	switch (ShapeElem->GetShapeType())
-	{
-	case EAggCollisionShape::Sphere:
-		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
-			ElementScale3D = FVector(SphereElem->Radius);
-			break;
-		}
-
-	case EAggCollisionShape::Box:
-		{
-			FKBoxElem* BoxElem = static_cast<FKBoxElem*>(ShapeElem);
-			ElementScale3D = FVector(BoxElem->X, BoxElem->Y, BoxElem->Z);
-			break;
-		}
-
-	case EAggCollisionShape::Sphyl:
-		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
-			ElementScale3D = FVector(CapsuleElem->Radius,CapsuleElem->Radius,CapsuleElem->Length * 0.5f + CapsuleElem->Radius);
-			break;
-		}
-
-	case EAggCollisionShape::Convex:
-		{
-			// UE_LOGF(LogAnimation, Warning, "Unsupported: Shape is a Convex");
-			break;
-		}
-	default:
-		{
-			// UE_LOGF(LogAnimation, Warning, "Unknown or unsupported shape type");
-			break;
-		}
-	}
-	
-	ensure(!ElementScale3D.IsNearlyZero());
-	
-	return ElementScale3D;
-}
-
-FQuat FIKRetargetPelvicMotionOp::GetBodyRotation(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, BoneName);
-	if (!ShapeElem)
-	{
-		return FQuat::Identity;
-	}
-	
-	FTransform BodyTransform = ShapeElem->GetTransform();
-	return BodyTransform.GetRotation();
-}
-
-FVector FIKRetargetPelvicMotionOp::GetBodyTranslation(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, BoneName);
-	if (!ShapeElem)
-	{
-		return FVector::ZeroVector;
-	}
-	
-	FTransform BodyTransform = ShapeElem->GetTransform();
-	return BodyTransform.GetTranslation();
-}
-
-FVector FIKRetargetPelvicMotionOp::GetBodyOrientedScale(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, BoneName);
-	if (!ShapeElem)
-	{
-		return FVector::OneVector;
-	}
-	
-	return CalcReferenceShapeScale3D(ShapeElem);
-}
-
-FKShapeElem* FIKRetargetPelvicMotionOp::FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	int32 BodyIdx = PhysAsset->FindBodyIndex(BoneName);
-	if (BodyIdx == INDEX_NONE)
-	{
-		return nullptr;
-	}
-	return PhysAsset->SkeletalBodySetups[BodyIdx]->AggGeom.GetElement(0);
 }
 
 double FIKRetargetPelvicMotionOp::GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance, double DistThreshold, double DistHalfPointLambda)
@@ -1440,7 +1334,7 @@ void FIKRetargetPelvicMotionOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, 
 	for (const FDebugDrawBodyInfo& BodyInfo : PhysBodies)
 	{
 		FName TargetBodyName = TargetPAForSource? ApplyBodyMap(BodyInfo.BodyName) : BodyInfo.BodyName;
-		FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, TargetBodyName);
+		const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(PhysAsset, TargetBodyName);
 		if (!ShapeElem)
 		{
 			continue;
@@ -1453,8 +1347,9 @@ void FIKRetargetPelvicMotionOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, 
 			FTransform SourceShapeTfm = BodyInfo.RetargetTfm;
 			SourceShapeTfm.RemoveScaling();
 			
+			FVector PhysScale = FRelativeBodyPhysHelpers::CalcReferenceShapeScale3D(ShapeElem);
 			CompTfm = TargetShapeTfm.Inverse() * SourceShapeTfm * CompTfm;
-			CompTfm.SetScale3D(BodyInfo.RetargetTfm.GetScale3D()/CalcReferenceShapeScale3D(ShapeElem));
+			CompTfm.SetScale3D(BodyInfo.RetargetTfm.GetScale3D() / PhysScale);
 		}
 
 		// Draw physics body
@@ -1588,7 +1483,7 @@ void FIKRetargetPelvicMotionOp::UpdateDebugInfo(
 		{
 			int32 SourcePoseIdx = CacheSourceSkelIndices[SourceBoneName];
 		
-			FBodyTransform SourceFullTfm;
+			FRelativeBodyTransform SourceFullTfm;
 			FTransform SourceBodyRot(OffsetTransformsForSourceBones(SourceBoneName).GetRotation());
 			ComputeSourceBodyTransform(SourceFullTfm, SourceBoneName, SourcePose[SourcePoseIdx], SourceScale);
 
@@ -1604,7 +1499,7 @@ void FIKRetargetPelvicMotionOp::UpdateDebugInfo(
 		{
 			int32 TargetPoseIdx = CacheTargetSkelIndices[TargetBoneName];
 
-			FBodyTransform TargetFullTfm;
+			FRelativeBodyTransform TargetFullTfm;
 			FTransform SourceBodyRot(OffsetTransformsForSourceBones(SourceBoneName).GetRotation());
 			ComputeTargetBodyTransform(TargetFullTfm, SourceBoneName, TargetPose[TargetPoseIdx]);
 

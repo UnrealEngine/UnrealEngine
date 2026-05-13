@@ -2,6 +2,8 @@
 #pragma once
 
 #include "RelativeBodyAnimAttributes.h"
+#include "RelativeBodyPhysicsHelpers.h"
+#include "RelativeBodyTransform.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
 #include "Eigen/Dense"
@@ -640,42 +642,24 @@ private:
 
 	FName ApplyBodyMap(FName BodyName) const;
 
-	// Internal structure for holding necessary baked->component transform data
-	// Baked data is in Source Bone orientation but at body origin
-	struct FBodyTransform
-	{
-		// TODO: Test this with FMatrix computations and see what's better/faster
-		FTransform BoneToBody;
-		FVector BodyScale;
-		FTransform BodyToGlobal;
-	};
-	
 	// TODO: Temporary notify/cache handling setup
 	void ResetCacheNotifyData();
 	void LoadAttribsFromNotifyData();
-	
-	void ComputeSourceBodyTransform(FBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm, double SourceScale) const;
-	void ComputeTargetBodyTransform(FBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm) const;
 
-	static FVector ApplyBodyTransform(const FBodyTransform& Transform, const FVector& LocalPos);
-	static FVector ApplyBodyTransformNormal(const FBodyTransform& Transform, const FVector& LocalNormal);
-	static FVector InverseBodyTransform(const FBodyTransform& Transform, const FVector& GlobalPos);
-	
+	// Source/target body-transform builders. Source path delegates to UE::RelativeBody;
+	// target path composes with VertRuntimeData[VertIdx].TargetDeltaRot (retarget-specific).
+	void ComputeSourceBodyTransform(FRelativeBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm, double SourceScale) const;
+	void ComputeTargetBodyTransform(FRelativeBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm) const;
+
+
 	void ComputeVertFeasibilityRange(FDoubleInterval& OutFeasibleRange, const FPoseOverlay& OutPoseOverlay, int32 VertIdx, const FVector& TargetOffsetVec);
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
 	static bool CalcLineSphereIntersect(FDoubleInterval& OutRange, const FVector& Center, double Radius, const FVector& StartPoint, const FVector& EndPoint);
 
-	static FVector CalcReferenceShapeScale3D(FKShapeElem* ShapeElem);
-	// Get local body rotation relative to parent bone
-	static FQuat GetBodyRotation(const UPhysicsAsset* PhysAsset, FName BoneName);
-	// Get body origin relative to parent bone
-	static FVector GetBodyTranslation(const UPhysicsAsset* PhysAsset, FName BoneName);
-	// Get body oriented scale vector
-	static FVector GetBodyOrientedScale(const UPhysicsAsset* PhysAsset, FName BoneName);
-	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
-	
+	// Physics body / shape query helpers live in UE::RelativeBody — see RelativeBodyPhysicsHelpers.h.
+
 	static double GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance, double DistThreshold, double DistHalfPointLambda = 0.5);
 
 #if WITH_EDITOR

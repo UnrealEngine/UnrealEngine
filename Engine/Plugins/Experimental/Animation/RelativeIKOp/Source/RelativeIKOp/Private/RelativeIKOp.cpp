@@ -816,8 +816,8 @@ void FIKRetargetRelativeIKOp::ComputeFramePairConstraints(
 		const FVector SourceVertA(AttributeFrameData.LocalPairPts[2*EdgeIdx+0]);
 		const FVector SourceVertB(AttributeFrameData.LocalPairPts[2*EdgeIdx+1]);
 
-		FBodyTransform SourceTfmA;
-		FBodyTransform SourceTfmB;
+		FRelativeBodyTransform SourceTfmA;
+		FRelativeBodyTransform SourceTfmB;
 		ComputeSourceBodyTransform(SourceTfmA, VertIdxA, SourceBoneTfmA, SourceScale);
 		ComputeSourceBodyTransform(SourceTfmB, VertIdxB, SourceBoneTfmB, SourceScale);
 
@@ -831,8 +831,8 @@ void FIKRetargetRelativeIKOp::ComputeFramePairConstraints(
 		//---------------------------------
 		// Get verts retargeted using physics body oriented scale
 
-		FBodyTransform TargetTfmA;
-		FBodyTransform TargetTfmB;
+		FRelativeBodyTransform TargetTfmA;
+		FRelativeBodyTransform TargetTfmB;
 		ComputeTargetBodyTransform(TargetTfmA, VertIdxA, TargetBoneTfmA);
 		ComputeTargetBodyTransform(TargetTfmB, VertIdxB, TargetBoneTfmB);
 
@@ -1396,12 +1396,12 @@ void FIKRetargetRelativeIKOp::SetupVertRuntimeData(FIKRetargetProcessor& Process
 			}
 			
 			// Setup rot/trans/scale for target body (if available)
-			FKShapeElem* ShapeElem = FindBodyShape(TargetPhysicsAsset, TargetBoneName);
+			const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(TargetPhysicsAsset, TargetBoneName);
 			if (ShapeElem != nullptr)
 			{
-				const FVector S = GetBodyOrientedScale(TargetPhysicsAsset, TargetBoneName);
-				const FVector T = GetBodyTranslation(TargetPhysicsAsset, TargetBoneName);
-				const FQuat R = GetBodyRotation(TargetPhysicsAsset, TargetBoneName);
+				const FVector S = FRelativeBodyPhysHelpers::GetBodyOrientedScale(TargetPhysicsAsset, TargetBoneName);
+				const FVector T = FRelativeBodyPhysHelpers::GetBodyTranslation(TargetPhysicsAsset, TargetBoneName);
+				const FQuat R = FRelativeBodyPhysHelpers::GetBodyRotation(TargetPhysicsAsset, TargetBoneName);
 				VertRuntimeData[VertIdx].TargetOffsetTfm = FTransform(R, T, S);
 			}
 		}
@@ -2393,59 +2393,30 @@ void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyData()
 	}
 }
 
-void FIKRetargetRelativeIKOp::ComputeSourceBodyTransform(FBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm, double SourceScale) const
+void FIKRetargetRelativeIKOp::ComputeSourceBodyTransform(FRelativeBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm, double SourceScale) const
 {
-	const FTransform& OffsetTfm = AttributeGraphData.Verts[VertIdx].LocalOffsetTfm;
-	
-	FQuat BodyRot = OffsetTfm.GetRotation();
-	FVector BodyTrans = OffsetTfm.GetTranslation() * SourceScale;
-	FVector BodyScale = OffsetTfm.GetScale3D() * SourceScale;
-
-	OutTransform.BoneToBody = FTransform(BodyRot.Inverse());
-	OutTransform.BodyScale = BodyScale;
-	OutTransform.BodyToGlobal = FTransform(BodyRot, BodyTrans) * GlobalTfm;
+	ComputeBodyTransform(
+		OutTransform,
+		AttributeGraphData.Verts[VertIdx].LocalOffsetTfm,
+		GlobalTfm,
+		SourceScale);
 }
 
-void FIKRetargetRelativeIKOp::ComputeTargetBodyTransform(FBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm) const
+void FIKRetargetRelativeIKOp::ComputeTargetBodyTransform(FRelativeBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm) const
 {
-	const FQuat& DeltaRot = VertRuntimeData[VertIdx].TargetDeltaRot;
+	// BoneToBody composes Inverse(BodyRot) with the per-vert TargetDeltaRot, applied as
+	// fused FQuat multiplication (right-applied-first): a point passes through DeltaRot,
+	// then Inverse(BodyRot).
+	const FQuat&      DeltaRot        = VertRuntimeData[VertIdx].TargetDeltaRot;
 	const FTransform& TargetOffsetTfm = VertRuntimeData[VertIdx].TargetOffsetTfm;
-	
-	FQuat BodyRot = TargetOffsetTfm.GetRotation();
-	FVector BodyTrans = TargetOffsetTfm.GetTranslation();
-	FVector BodyScale = TargetOffsetTfm.GetScale3D();
-	
-	OutTransform.BoneToBody = FTransform(BodyRot.Inverse() * DeltaRot);
-	OutTransform.BodyScale = BodyScale;
+
+	const FQuat   BodyRot   = TargetOffsetTfm.GetRotation();
+	const FVector BodyTrans = TargetOffsetTfm.GetTranslation();
+	const FVector BodyScale = TargetOffsetTfm.GetScale3D();
+
+	OutTransform.BoneToBody   = FTransform(BodyRot.Inverse() * DeltaRot);
+	OutTransform.BodyScale    = BodyScale;
 	OutTransform.BodyToGlobal = FTransform(BodyRot, BodyTrans) * GlobalTfm;
-}
-
-FVector FIKRetargetRelativeIKOp::ApplyBodyTransform(const FBodyTransform& Transform, const FVector& LocalPos)
-{
-	const FTransform& BodyLocalTfm = Transform.BoneToBody;
-	const FVector& LocalScale = Transform.BodyScale;
-	const FTransform& GlobalTfm = Transform.BodyToGlobal;
-	
-	return GlobalTfm.TransformPosition(BodyLocalTfm.TransformPositionNoScale(LocalPos) * LocalScale);
-}
-
-FVector FIKRetargetRelativeIKOp::ApplyBodyTransformNormal(const FBodyTransform& Transform, const FVector& LocalNormal)
-{
-	const FTransform& BodyLocalTfm = Transform.BoneToBody;
-	const FVector& LocalScale = Transform.BodyScale.Reciprocal();
-	const FTransform& GlobalTfm = Transform.BodyToGlobal;
-	
-	// Note the computation here assumes global transform uniform (only) scaling
-	return GlobalTfm.TransformVectorNoScale(BodyLocalTfm.TransformVectorNoScale(LocalNormal) * LocalScale).GetSafeNormal();
-}
-
-FVector FIKRetargetRelativeIKOp::InverseBodyTransform(const FBodyTransform& Transform, const FVector& GlobalPos)
-{
-	const FTransform& BodyLocalTfm = Transform.BoneToBody;
-	const FVector& LocalScale = Transform.BodyScale;
-	const FTransform& GlobalTfm = Transform.BodyToGlobal;
-
-	return BodyLocalTfm.InverseTransformPositionNoScale(GlobalTfm.InverseTransformPosition(GlobalPos) / LocalScale);
 }
 
 void FIKRetargetRelativeIKOp::ComputeVertFeasibilityRange(FDoubleInterval& OutFeasibleRange, const FPoseOverlay& OutPoseOverlay, int32 VertIdx, const FVector& TargetOffsetVec)
@@ -2516,84 +2487,6 @@ bool FIKRetargetRelativeIKOp::CalcLineSphereIntersect(FDoubleInterval& OutRange,
 	return true;
 }
 
-FVector FIKRetargetRelativeIKOp::CalcReferenceShapeScale3D(FKShapeElem* ShapeElem)
-{
-	FVector ElementScale3D = FVector::OneVector;
-	switch (ShapeElem->GetShapeType())
-	{
-	case EAggCollisionShape::Sphere:
-		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
-			ElementScale3D = FVector(SphereElem->Radius);
-			break;
-		}
-
-	case EAggCollisionShape::Box:
-		{
-			FKBoxElem* BoxElem = static_cast<FKBoxElem*>(ShapeElem);
-			ElementScale3D = FVector(BoxElem->X, BoxElem->Y, BoxElem->Z);
-			break;
-		}
-
-	case EAggCollisionShape::Sphyl:
-		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
-			ElementScale3D = FVector(CapsuleElem->Radius,CapsuleElem->Radius,CapsuleElem->Length * 0.5f + CapsuleElem->Radius);
-			break;
-		}
-
-	case EAggCollisionShape::Convex:
-		{
-			// UE_LOGF(LogAnimation, Warning, "Unsupported: Shape is a Convex");
-			break;
-		}
-	default:
-		{
-			// UE_LOGF(LogAnimation, Warning, "Unknown or unsupported shape type");
-			break;
-		}
-	}
-	
-	ensure(!ElementScale3D.IsNearlyZero());
-	
-	return ElementScale3D;
-}
-
-FQuat FIKRetargetRelativeIKOp::GetBodyRotation(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, BoneName);
-	if (!ShapeElem)
-	{
-		return FQuat::Identity;
-	}
-	
-	FTransform BodyTransform = ShapeElem->GetTransform();
-	return BodyTransform.GetRotation();
-}
-
-FVector FIKRetargetRelativeIKOp::GetBodyTranslation(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, BoneName);
-	if (!ShapeElem)
-	{
-		return FVector::ZeroVector;
-	}
-	
-	FTransform BodyTransform = ShapeElem->GetTransform();
-	return BodyTransform.GetTranslation();
-}
-
-FVector FIKRetargetRelativeIKOp::GetBodyOrientedScale(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, BoneName);
-	if (!ShapeElem)
-	{
-		return FVector::OneVector;
-	}
-	
-	return CalcReferenceShapeScale3D(ShapeElem);
-}
-
 FVector FIKRetargetRelativeIKOp::GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const
 {
 	if (!Goal->bEnabled)
@@ -2620,16 +2513,6 @@ FVector FIKRetargetRelativeIKOp::GoalLocBlendCompSpace(const FIKRigGoal* Goal, c
 	}
 
 	return BoneTfm.GetLocation();
-}
-
-FKShapeElem* FIKRetargetRelativeIKOp::FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	int32 BodyIdx = PhysAsset->FindBodyIndex(BoneName);
-	if (BodyIdx == INDEX_NONE)
-	{
-		return nullptr;
-	}
-	return PhysAsset->SkeletalBodySetups[BodyIdx]->AggGeom.GetElement(0);
 }
 
 double FIKRetargetRelativeIKOp::GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance, double DistThreshold, double DistHalfPointLambda)
@@ -2886,7 +2769,7 @@ void FIKRetargetRelativeIKOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, co
 	for (const FDebugDrawBodyInfo& BodyInfo : PhysBodies)
 	{
 		FName TargetBodyName = TargetPAForSource? ApplyBodyMap(BodyInfo.BodyName) : BodyInfo.BodyName;
-		FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, TargetBodyName);
+		const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(PhysAsset, TargetBodyName);
 		if (!ShapeElem)
 		{
 			continue;
@@ -2899,8 +2782,9 @@ void FIKRetargetRelativeIKOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, co
 			FTransform SourceShapeTfm = BodyInfo.RetargetTfm;
 			SourceShapeTfm.RemoveScaling();
 			
+			FVector PhysScale = FRelativeBodyPhysHelpers::CalcReferenceShapeScale3D(ShapeElem);
 			CompTfm = TargetShapeTfm.Inverse() * SourceShapeTfm * CompTfm;
-			CompTfm.SetScale3D(BodyInfo.RetargetTfm.GetScale3D()/CalcReferenceShapeScale3D(ShapeElem));
+			CompTfm.SetScale3D(BodyInfo.RetargetTfm.GetScale3D() / PhysScale);
 		}
 
 		// Draw physics body
@@ -3046,7 +2930,7 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 		
 		if (SourceSkel.BoneNames.IsValidIndex(SourceBoneIdx))
 		{
-			FBodyTransform SourceFullTfm;
+			FRelativeBodyTransform SourceFullTfm;
 			FTransform SourceBodyRot(AttributeGraphData.Verts[VertIdx].LocalOffsetTfm.GetRotation());
 			ComputeSourceBodyTransform(SourceFullTfm, VertIdx, SourcePose[SourceBoneIdx], SourceScale);
 
@@ -3060,7 +2944,7 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 
 		if (TargetSkel.BoneNames.IsValidIndex(TargetBoneIdx))
 		{
-			FBodyTransform TargetFullTfm;
+			FRelativeBodyTransform TargetFullTfm;
 			FTransform SourceBodyRot(AttributeGraphData.Verts[VertIdx].LocalOffsetTfm.GetRotation());
 			// TODO: Decide whether to show updated (or base) pose
 			const FTransform& BaseTargetTfm = OutPoseOverlay.GetBasePose()[TargetBoneIdx];

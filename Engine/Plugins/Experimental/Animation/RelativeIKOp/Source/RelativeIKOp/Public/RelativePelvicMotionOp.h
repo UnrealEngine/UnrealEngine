@@ -219,34 +219,17 @@ private:
 	bool HasBoneDelta(FName TargetBoneName) const;
 	const FTransform& GetTargetBoneDelta(FName TargetBoneName) const;
 
-	// Internal structure for holding necessary baked->component transform data
-	// Baked data is in Source Bone orientation but at body origin
-	struct FBodyTransform
-	{
-		// TODO: Test this with FMatrix computations and see what's better/faster
-		FTransform BoneToBody;
-		FVector BodyScale;
-		FTransform BodyToGlobal;
-	};
-
+	// Source body-transform delegates to UE::RelativeBody; target path composes with
+	// GetTargetBoneDelta + target PhysAsset queries (retarget-specific).
 	const FTransform& OffsetTransformsForSourceBones(FName SourceBoneName) const;
-	void ComputeSourceBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm, double SourceScale) const;
-	void ComputeTargetBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm) const;
+	void ComputeSourceBodyTransform(FRelativeBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm, double SourceScale) const;
+	void ComputeTargetBodyTransform(FRelativeBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm) const;
 
-	static FVector ApplyBodyTransform(const FBodyTransform& Transform, const FVector& LocalPos);
-	static FVector InverseBodyTransform(const FBodyTransform& Transform, const FVector& GlobalPos);
-	
+
 	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time, float SampleRate, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts);
-	
-	static FVector CalcReferenceShapeScale3D(FKShapeElem* ShapeElem);
-	// Get local body rotation relative to parent bone
-	static FQuat GetBodyRotation(const UPhysicsAsset* PhysAsset, FName BoneName);
-	// Get body origin relative to parent bone
-	static FVector GetBodyTranslation(const UPhysicsAsset* PhysAsset, FName BoneName);
-	// Get body oriented scale vector
-	static FVector GetBodyOrientedScale(const UPhysicsAsset* PhysAsset, FName BoneName);
-	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
-	
+
+	// Physics body / shape query helpers live in UE::RelativeBody — see RelativeBodyPhysicsHelpers.h.
+
 	static double GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance, double DistThreshold, double DistHalfPointLambda = 0.5);
 
 #if WITH_EDITOR
