@@ -50,6 +50,8 @@ public:
 
 	TSharedPtr<FUICommandInfo> ApplyCurrentWeightToMorphTarget;
 
+	TSharedPtr<FUICommandInfo> ToggleSelectedMorphTargetWeight;
+
 	TSharedPtr<FUICommandInfo> ConfigureMorphTargetNamingConvention;
 
 	TSharedPtr<FUICommandInfo> GenerateFlippedMorphTargets;

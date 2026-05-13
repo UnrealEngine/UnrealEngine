@@ -35,6 +35,8 @@ void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 	UI_COMMAND(MergeSelectedMorphTargets, "Merge Selected Morph Targets", "Create a new Morph Target by summing the deltas of all selected Morph Targets", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(ApplyCurrentWeightToMorphTarget, "Apply Current Weight To Morph Target", "Bake the current weight into the Morph Target deltas and reset the override weight to 1", EUserInterfaceActionType::Button, FInputChord());
+	
+	UI_COMMAND(ToggleSelectedMorphTargetWeight, "Toggle Morph Target Weight (double click)", "Toggle the weight of the selected Morph Target(s) between 0 and 1. Double-clicking a row in the list does the same thing.", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(ConfigureMorphTargetNamingConvention, "Configure Naming Convention...", "Configure the wildcard patterns that identify left- and right-side Morph Targets for batch operations", EUserInterfaceActionType::Button, FInputChord());
 
