@@ -20,6 +20,17 @@ void FAudioModulationInsightsModule::StartupModule()
 
 		AudioModulationDashboardViewFactory = MakeShared<AudioModulationInsights::FAudioModulationDashboardViewFactory>();
 		AudioInsightsModule.RegisterDashboardViewFactory(AudioModulationDashboardViewFactory.ToSharedRef());
+
+		AudioInsightsModule.RegisterEventLogCategories(
+		{
+			{
+				"Modulation",
+				{
+					"Modulator Activated",
+					"Modulator Deactivated"
+				}
+			}
+		});
 	}
 }
 

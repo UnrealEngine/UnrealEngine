@@ -11,10 +11,12 @@
 
 #include "Async/Async.h"
 #include "Audio/AudioAddressPattern.h"
+#include "Audio/AudioTraceUtil.h"
 #include "AudioMixerTrace.h"
 #include "AudioModulationLogging.h"
 #include "AudioModulationProfileSerializer.h"
 #include "AudioModulationSettings.h"
+#include "AudioModulationTrace.h"
 #include "AudioThread.h"
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
@@ -889,7 +891,7 @@ namespace AudioModulation
 		}
 
 		// Note: ControlBusMixes do not output a single value, nor can they be bypassed. Therefore using a compile time conditional to allow for flexible message data.
-		if constexpr (std::is_same_v<TModulatorProxy, FModulatorBusMixProxy>) 
+		if constexpr (std::is_same_v<TModulatorProxy, FModulatorBusMixProxy>)
 		{
 			UE_TRACE_LOG(Audio, UpdateModulatorTraceMessage, AudioMixerChannel)
 			<< UpdateModulatorTraceMessage.DeviceId(GetAudioDeviceId())
@@ -900,7 +902,7 @@ namespace AudioModulation
 			<< UpdateModulatorTraceMessage.ContributingModulatorIds(InContributingModulatorIds.GetData(), InContributingModulatorIds.Num())
 			<< UpdateModulatorTraceMessage.ContributingModulatorValues(InContributingModulatorValues.GetData(), InContributingModulatorValues.Num());
 		}
-		else 
+		else
 		{
 			UE_TRACE_LOG(Audio, UpdateModulatorTraceMessage, AudioMixerChannel)
 			<< UpdateModulatorTraceMessage.DeviceId(GetAudioDeviceId())
@@ -910,6 +912,13 @@ namespace AudioModulation
 			<< UpdateModulatorTraceMessage.IsBypassed(InModulatorProxy.IsBypassed())
 			<< UpdateModulatorTraceMessage.ContributingModulatorIds(InContributingModulatorIds.GetData(), InContributingModulatorIds.Num())
 			<< UpdateModulatorTraceMessage.ContributingModulatorValues(InContributingModulatorValues.GetData(), InContributingModulatorValues.Num());
+		}
+
+		if (!PreviouslyActiveModulatorIds.Contains(InModulatorId))
+		{
+			const FString AssetPath = InModulatorProxy.GetPath().ToString();
+			ActiveModulatorPaths.Emplace(InModulatorId, AssetPath);
+			Audio::Trace::EventLog::SendEvent(GetAudioDeviceId(), Audio::Modulation::Trace::EventLog::ID::ModulatorActivated, InModulatorId, AssetPath);
 		}
 	}
 
@@ -921,6 +930,10 @@ namespace AudioModulation
 			<< DeactivateModulatorTraceMessage.DeviceId(GetAudioDeviceId())
 			<< DeactivateModulatorTraceMessage.Timestamp(FPlatformTime::Cycles64())
 			<< DeactivateModulatorTraceMessage.ModulatorId(InModulatorId);
+
+		FString RemovedPath;
+		ActiveModulatorPaths.RemoveAndCopyValue(InModulatorId, RemovedPath);
+		Audio::Trace::EventLog::SendEvent(GetAudioDeviceId(), Audio::Modulation::Trace::EventLog::ID::ModulatorDeactivated, InModulatorId, RemovedPath);
 	}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
