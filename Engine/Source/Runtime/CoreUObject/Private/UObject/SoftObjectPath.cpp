@@ -7,7 +7,9 @@
 #include "UObject/Package.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/LinkerLoad.h"
@@ -31,6 +33,8 @@ static FAutoConsoleVariableRef CVarEnablePathFixupOutsideEditor(TEXT("SoftObject
 );
 #endif
 }
+
+static FTransactionallySafeRWLock PIEPackageNamesLock;
 
 #if WITH_EDITOR
 FName FSoftObjectPath::NAME_Untracked(TEXT("Untracked"));
@@ -932,11 +936,13 @@ FSoftObjectPath FSoftObjectPath::GetOrCreateIDForObject(FObjectPtr Object)
 
 void FSoftObjectPath::AddPIEPackageName(FName NewPIEPackageName)
 {
+	UE::TWriteScopeLock WriteLock(PIEPackageNamesLock);
 	PIEPackageNames.Add(NewPIEPackageName);
 }
 
 void FSoftObjectPath::ClearPIEPackageNames()
 {
+	UE::TWriteScopeLock WriteLock(PIEPackageNamesLock);
 	PIEPackageNames.Empty();
 }
 
@@ -960,7 +966,12 @@ bool FSoftObjectPath::FixupForPIE(int32 InPIEInstance, TFunctionRef<void(int32, 
 			const FName PIEPackage = (!bIsChildOfLevel ? FName(*FPackageName::ObjectPathToPackageName(PIEPath)) : NAME_None);
 
 			// Duplicate if this an already registered PIE package or this looks like a level subobject reference
-			if (bIsChildOfLevel || PIEPackageNames.Contains(PIEPackage))
+			bool bIsPIEPackage;
+			{
+				UE::TReadScopeLock ReadLock(PIEPackageNamesLock);
+				bIsPIEPackage = PIEPackageNames.Contains(PIEPackage);
+			}
+			if (bIsChildOfLevel || bIsPIEPackage)
 			{
 				// Need to prepend PIE prefix, as we're in PIE and this refers to an object in a PIE package
 				SetPath(MoveTemp(PIEPath));
