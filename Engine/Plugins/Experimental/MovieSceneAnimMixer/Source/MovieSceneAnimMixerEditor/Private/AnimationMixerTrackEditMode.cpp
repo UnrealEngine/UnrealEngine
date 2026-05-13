@@ -604,6 +604,8 @@ bool UAnimationMixerTrackEditMode::InputDelta(FEditorViewportClient* InViewportC
 	{
 		const bool bDoRotation = !InRot.IsZero() && (WidgetMode == UE::Widget::WM_Rotate || WidgetMode == UE::Widget::WM_TranslateRotateZ);
 		const bool bDoTranslation = !InDrag.IsZero() && (WidgetMode == UE::Widget::WM_Translate || WidgetMode == UE::Widget::WM_TranslateRotateZ);
+		const EAutoChangeMode AutoChangeMode = Sequencer ? Sequencer->GetAutoChangeMode() : EAutoChangeMode::None;
+		const bool bShouldAutoKey = (AutoChangeMode == EAutoChangeMode::AutoKey || AutoChangeMode == EAutoChangeMode::All);
 
 		if (bDoRotation || bDoTranslation)
 		{
@@ -639,7 +641,8 @@ bool UAnimationMixerTrackEditMode::InputDelta(FEditorViewportClient* InViewportC
 					Data.Decoration.Get(),
 					DragState.GetCurrentLocationOffset(),
 					DragState.GetCurrentRotationOffset(),
-					Sequencer->GetLocalTime().Time.GetFrame());
+					Sequencer->GetLocalTime().Time.GetFrame(),
+					bShouldAutoKey);
 			}
 
 			InvalidateOffsetCacheForSelection();
@@ -758,7 +761,8 @@ void UAnimationMixerTrackEditMode::KeyOffsetChannels(
 	UMovieSceneRootMotionSettingsDecoration* Decoration,
 	const FVector& LocationOffset,
 	const FRotator& RotationOffset,
-	FFrameNumber KeyTime)
+	FFrameNumber KeyTime,
+	const bool bShouldAutoKey)
 {
 	if (!Decoration)
 	{
@@ -767,21 +771,26 @@ void UAnimationMixerTrackEditMode::KeyOffsetChannels(
 
 	Decoration->Modify();
 
-	auto SetKey = [KeyTime](FMovieSceneDoubleChannel& Channel, double Value)
+	auto SetKey = [KeyTime, bShouldAutoKey](FMovieSceneDoubleChannel& Channel, double Value)
 	{
 		TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channel.GetData();
 		int32 ExistingIndex = ChannelData.FindKey(KeyTime);
 		if (ExistingIndex != INDEX_NONE)
 		{
+			// Always edit an existing key at the playhead - the user is directly adjusting that key's value.
 			ChannelData.GetValues()[ExistingIndex].Value = Value;
 		}
-		else
+		else if (bShouldAutoKey && ChannelData.GetTimes().Num() > 0)
 		{
 			FMovieSceneDoubleValue KeyValue(Value);
 			KeyValue.InterpMode = RCIM_Cubic;
 			KeyValue.TangentMode = RCTM_Auto;
 			ChannelData.AddKey(KeyTime, KeyValue);
 			Channel.AutoSetTangents();
+		}
+		else
+		{
+			Channel.SetDefault(Value);
 		}
 	};
 
