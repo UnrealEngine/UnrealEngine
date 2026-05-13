@@ -4108,10 +4108,13 @@ void UControlRigSequencerEditorLibrary::SetControlsMask(UMovieSceneSection* InSe
 	}
 
 	ParameterSection->Modify();
+	constexpr bool bReconstructChannelProxy = false;
 	for (const FName& ControlName : ControlNames)
 	{
-		ParameterSection->SetControlNameMask(ControlName, bVisible);
+		ParameterSection->SetControlNameMask(ControlName, bVisible, bReconstructChannelProxy);
 	}
+	ParameterSection->ReconstructChannelProxy();
+
 	
 }
 

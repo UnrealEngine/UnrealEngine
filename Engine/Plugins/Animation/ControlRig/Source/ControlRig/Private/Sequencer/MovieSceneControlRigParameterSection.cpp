@@ -3698,7 +3698,7 @@ void UMovieSceneControlRigParameterSection::FillControlNameMask(bool bValue)
 	}
 }
 
-void UMovieSceneControlRigParameterSection::SetControlNameMask(const FName& Name, bool bValue)
+void UMovieSceneControlRigParameterSection::SetControlNameMask(const FName& Name, bool bValue, bool bReconstructChannel)
 {
 	if (bValue == false)
 	{
@@ -3708,7 +3708,10 @@ void UMovieSceneControlRigParameterSection::SetControlNameMask(const FName& Name
 	{
 		ControlNameMask.Remove(Name);
 	}
-	ReconstructChannelProxy();
+	if (bReconstructChannel)
+	{
+		ReconstructChannelProxy();
+	}
 }
 
 //get value, will return false if not found
@@ -5263,6 +5266,9 @@ bool UMovieSceneControlRigParameterSection::PopulateEvaluationFieldImpl(const TR
 }
 
 #undef LOCTEXT_NAMESPACE 
+
+
+
 
 
 
