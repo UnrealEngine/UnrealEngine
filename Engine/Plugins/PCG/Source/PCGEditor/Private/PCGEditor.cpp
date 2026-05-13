@@ -2094,7 +2094,8 @@ void FPCGEditor::OnCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph)
 		}
 
 		FText OutFailReason;
-		NewPCGGraph = FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(PCGGraph, NodesToCollapse, ExtraNodesToCollapse, OutFailReason, NewPCGGraph);
+		const UPCGEditorGraphSchema* PCGSchema = CastChecked<UPCGEditorGraphSchema>(PCGGraph->GetEditorGraph()->GetSchema());
+		NewPCGGraph = FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(PCGGraph, NodesToCollapse, ExtraNodesToCollapse, OutFailReason, NewPCGGraph, PCGSchema->GetSubgraphSettingsClass());
 
 		if (NewPCGGraph == nullptr)
 		{
