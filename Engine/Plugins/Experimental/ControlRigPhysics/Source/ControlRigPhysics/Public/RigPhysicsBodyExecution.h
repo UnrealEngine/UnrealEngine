@@ -466,7 +466,6 @@ struct FRigUnit_HierarchySetPhysicsBodyGravityMultiplier : public FRigUnit_Physi
 };
 
 // Controls the amount that the simulation is blended back into the target bones.
-// Note that this feature is not yet fully implemented.
 USTRUCT(meta = (DisplayName = "Set Physics Body Physics Blend Weight", Varying))
 struct FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight : public FRigUnit_PhysicsBaseMutable
 {
