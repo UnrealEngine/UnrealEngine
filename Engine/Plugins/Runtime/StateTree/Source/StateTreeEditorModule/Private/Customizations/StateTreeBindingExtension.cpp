@@ -1162,7 +1162,29 @@ void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWi
 						bool bIsSourcePropertyCompatible = false;
 						if (bBindToPropertyFunctionNode || bBindToContextStruct)
 						{
-							bIsSourcePropertyCompatible = StateTreeCachedBindingData->CanBindToContextStruct(SourceStructDesc.Struct, BindingChain[0].ArrayIndex);
+							auto IsTaskCompletionBindingValid = [&](const UStruct* Struct)
+								{
+									if (!PropertyBinding.IsTaskCompletionBinding())
+									{
+										return false;
+									}
+									if (Struct == nullptr)
+									{
+										return false;
+									}
+									// bound to a task
+									return StateTreeCachedBindingData->GetAccessibleStructs().ContainsByPredicate(
+										[Struct](const TInstancedStruct<FPropertyBindingBindableStructDescriptor>& StructDesc)
+										{
+											const FStateTreeBindableStructDesc& AccessibleStruct = StructDesc.Get<FStateTreeBindableStructDesc>();
+											const bool bTask = AccessibleStruct.DataSource == EStateTreeBindableStructSource::GlobalTask
+												|| AccessibleStruct.DataSource == EStateTreeBindableStructSource::Task;
+											return Struct == AccessibleStruct.Struct || bTask;
+										});
+								};
+
+							bIsSourcePropertyCompatible = StateTreeCachedBindingData->CanBindToContextStruct(SourceStructDesc.Struct, BindingChain[0].ArrayIndex)
+								|| IsTaskCompletionBindingValid(SourceStructDesc.Struct);
 						}
 						else
 						{
