@@ -10,7 +10,28 @@ namespace HordeServer.ClickHouseTelemetry
 	internal static class ClickHouseTelemetrySinkHelpers
 	{
 		/// <summary>
-		/// 
+		/// Normalises a property name for ingest matching when <c>NormalizePropertiesOnIngest</c>
+		/// is enabled on the sink config. Lowercases and strips '.', '_' and '-' so producer
+		/// naming conventions (camelCase / snake_case / kebab-case / dot.case) all collapse to
+		/// the same key. Lives here rather than on the sink so the nested-object helper can use
+		/// the same routine when it does its own property matching.
+		/// </summary>
+		internal static string NormalizePropertyName(string name)
+		{
+			StringBuilder sb = new StringBuilder(name.Length);
+			foreach (char c in name)
+			{
+				if (c == '.' || c == '_' || c == '-')
+				{
+					continue;
+				}
+				sb.Append(Char.ToLowerInvariant(c));
+			}
+			return sb.ToString();
+		}
+
+		/// <summary>
+		///
 		/// </summary>
 		/// <param name="element"></param>
 		/// <param name="elementType"></param>
@@ -197,7 +218,7 @@ namespace HordeServer.ClickHouseTelemetry
 		/// Converts a nested object JSON element using schema column names.
 		/// Uses the warm schema cache for nested schema resolution (no blocking, no MongoDB).
 		/// </summary>
-		internal static string ConvertNestedObject(JsonElement element, string? nestedSchemaEventName, ITelemetrySchemaCache schemaCache, ILogger logger)
+		internal static string ConvertNestedObject(JsonElement element, string? nestedSchemaEventName, ITelemetrySchemaCache schemaCache, ILogger logger, bool normalize = false)
 		{
 			if (element.ValueKind != JsonValueKind.Object || String.IsNullOrEmpty(nestedSchemaEventName))
 			{
@@ -212,12 +233,14 @@ namespace HordeServer.ClickHouseTelemetry
 			}
 
 			// Build a case-insensitive lookup of incoming JSON properties so PascalCase column
-			// PropertyNames match regardless of the producer's JSON naming convention.
+			// PropertyNames match regardless of the producer's JSON naming convention. When
+			// `normalize` is on, both sides of the match also collapse separators and casing so
+			// snake_case / kebab-case / dot.case producers line up with PascalCase schemas.
 			Dictionary<string, JsonElement> jsonProps = new(StringComparer.OrdinalIgnoreCase);
 			jsonProps.EnsureCapacity(element.GetPropertyCount());
 			foreach (JsonProperty prop in element.EnumerateObject())
 			{
-				jsonProps[prop.Name] = prop.Value;
+				jsonProps[normalize ? NormalizePropertyName(prop.Name) : prop.Name] = prop.Value;
 			}
 
 			// Build JSON object with column names as keys instead of property names.
@@ -228,12 +251,14 @@ namespace HordeServer.ClickHouseTelemetry
 				writer.WriteStartObject();
 				foreach (SchemaColumn col in nestedSchema.Columns)
 				{
-					if (jsonProps.TryGetValue(col.PropertyName, out JsonElement propValue))
+					string lookupKey = normalize ? NormalizePropertyName(col.PropertyName) : col.PropertyName;
+					if (jsonProps.TryGetValue(lookupKey, out JsonElement propValue))
 					{
 						writer.WritePropertyName(col.ColumnName);
 						if (col.DataType == SchemaDataType.Object && !String.IsNullOrEmpty(col.NestedSchemaEventName))
 						{
-							string nestedJson = ConvertNestedObject(propValue, col.NestedSchemaEventName, schemaCache, logger);
+							// Propagate `normalize` recursively so deep nesting stays consistent.
+							string nestedJson = ConvertNestedObject(propValue, col.NestedSchemaEventName, schemaCache, logger, normalize);
 							writer.WriteRawValue(nestedJson);
 						}
 						else

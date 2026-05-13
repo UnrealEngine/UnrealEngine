@@ -307,6 +307,10 @@ namespace HordeServer.ClickHouseTelemetry
 				return;
 			}
 
+			// Snapshot the flag once — the IOptionsMonitor read isn't free and the value can't
+			// meaningfully change mid-event.
+			bool normalize = _globalConfig.CurrentValue.NormalizePropertiesOnIngest;
+
 			// Build case-insensitive lookup from JSON property names
 			// JSON uses camelCase (e.g., "jobId"), schema PropertyName is PascalCase (e.g., "JobId")
 			Dictionary<string, JsonElement> jsonProps = new(StringComparer.OrdinalIgnoreCase);
@@ -314,7 +318,7 @@ namespace HordeServer.ClickHouseTelemetry
 
 			foreach (JsonProperty prop in jsonElement.EnumerateObject())
 			{
-				jsonProps[prop.Name] = prop.Value;
+				jsonProps[normalize ? ClickHouseTelemetrySinkHelpers.NormalizePropertyName(prop.Name) : prop.Name] = prop.Value;
 			}
 
 			Dictionary<string, object?> values = new(schema.Columns.Count);
@@ -324,10 +328,13 @@ namespace HordeServer.ClickHouseTelemetry
 			{
 				object? value = null;
 
-				// Match by PropertyName (case-insensitive) since JSON may use camelCase
-				if (jsonProps.TryGetValue(col.PropertyName, out JsonElement jsonValue))
+				// Match by PropertyName (case-insensitive) since JSON may use camelCase. When
+				// NormalizePropertiesOnIngest is on, both sides went through NormalizePropertyName,
+				// so this lookup still hits even when separators or casing diverge.
+				string lookupKey = normalize ? ClickHouseTelemetrySinkHelpers.NormalizePropertyName(col.PropertyName) : col.PropertyName;
+				if (jsonProps.TryGetValue(lookupKey, out JsonElement jsonValue))
 				{
-					value = ConvertJsonValueBySchemaType(jsonValue, col);
+					value = ConvertJsonValueBySchemaType(jsonValue, col, normalize);
 				}
 
 				values[col.ColumnName] = value;
@@ -361,6 +368,9 @@ namespace HordeServer.ClickHouseTelemetry
 				return;
 			}
 
+			// Snapshot the flag once per event so the loop below doesn't re-read the monitor.
+			bool normalize = _globalConfig.CurrentValue.NormalizePropertiesOnIngest;
+
 			// Build case-insensitive lookup from JSON property names
 			// JSON uses camelCase (e.g., "jobId"), schema PropertyName is PascalCase (e.g., "JobId")
 			Dictionary<string, JsonElement> jsonProps = new(StringComparer.OrdinalIgnoreCase);
@@ -368,7 +378,7 @@ namespace HordeServer.ClickHouseTelemetry
 
 			foreach (JsonProperty prop in jsonElement.EnumerateObject())
 			{
-				jsonProps[prop.Name] = prop.Value;
+				jsonProps[normalize ? ClickHouseTelemetrySinkHelpers.NormalizePropertyName(prop.Name) : prop.Name] = prop.Value;
 			}
 
 			Dictionary<string, object?> values = new(schema.Columns.Count);
@@ -379,10 +389,12 @@ namespace HordeServer.ClickHouseTelemetry
 				object? value = null;
 
 				// Match by PropertyName (case-insensitive) since JSON serialization preserves property names
-				// (with camelCase transformation: "JobId" -> "jobId")
-				if (jsonProps.TryGetValue(col.PropertyName, out JsonElement jsonValue))
+				// (with camelCase transformation: "JobId" -> "jobId"). When NormalizePropertiesOnIngest is on,
+				// both sides were normalised so naming-convention drift between producer and schema stops mattering.
+				string lookupKey = normalize ? ClickHouseTelemetrySinkHelpers.NormalizePropertyName(col.PropertyName) : col.PropertyName;
+				if (jsonProps.TryGetValue(lookupKey, out JsonElement jsonValue))
 				{
-					value = ConvertJsonValueBySchemaType(jsonValue, col);
+					value = ConvertJsonValueBySchemaType(jsonValue, col, normalize);
 				}
 
 				values[col.ColumnName] = value;
@@ -482,7 +494,14 @@ namespace HordeServer.ClickHouseTelemetry
 		/// Used when extracting values from JSON-serialized payloads.
 		/// For nested objects, uses the nested schema to serialize with correct column names.
 		/// </summary>
-		object? ConvertJsonValueBySchemaType(JsonElement element, SchemaColumn col)
+		/// <param name="normalize">
+		/// Forwarded to the nested-object converter so deep schemas keep the same matching
+		/// semantics as the top-level call. Other DataType branches don't do property matching
+		/// and ignore it.
+		/// </param>
+		/// <param name="element">The element to convert.</param>
+		/// <param name="col">The column reference to use.</param>
+		object? ConvertJsonValueBySchemaType(JsonElement element, SchemaColumn col, bool normalize)
 		{
 			if (element.ValueKind == JsonValueKind.Null || element.ValueKind == JsonValueKind.Undefined)
 			{
@@ -496,7 +515,7 @@ namespace HordeServer.ClickHouseTelemetry
 				SchemaDataType.Double => ClickHouseTelemetrySinkHelpers.ConvertJsonToDouble(element),
 				SchemaDataType.Bool => ClickHouseTelemetrySinkHelpers.ConvertToBool(element),
 				SchemaDataType.DateTime => ClickHouseTelemetrySinkHelpers.ConvertJsonToDateTime(element),
-				SchemaDataType.Object => ClickHouseTelemetrySinkHelpers.ConvertNestedObject(element, col.NestedSchemaEventName, _schemaCache, _logger),
+				SchemaDataType.Object => ClickHouseTelemetrySinkHelpers.ConvertNestedObject(element, col.NestedSchemaEventName, _schemaCache, _logger, normalize),
 				SchemaDataType.Array => ClickHouseTelemetrySinkHelpers.ConvertJsonArray(element, col.ArrayElementType, _logger),
 				_ => element.GetRawText()
 			};

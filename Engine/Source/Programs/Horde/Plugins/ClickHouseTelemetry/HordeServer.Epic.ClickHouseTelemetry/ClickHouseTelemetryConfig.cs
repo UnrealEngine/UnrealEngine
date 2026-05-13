@@ -58,6 +58,17 @@ namespace HordeServer
 		public bool EnableUnstructuredPath { get; set; } = true;
 
 		/// <summary>
+		/// When true, property names from incoming events and schema PropertyNames are both
+		/// normalised (lowercased, '.', '_' and '-' stripped) before being matched against
+		/// each other. This lets a column named <c>JobId</c> pick up an incoming property
+		/// called <c>job_id</c>, <c>job-id</c>, <c>job.id</c>, or any casing variant — useful
+		/// when ingest sources don't agree on naming conventions and rewriting the producer
+		/// isn't an option. Off by default: matching stays case-insensitive but otherwise
+		/// exact, preserving the original behaviour.
+		/// </summary>
+		public bool NormalizePropertiesOnIngest { get; set; } = false;
+
+		/// <summary>
 		/// HTTPS endpoint for the OAuth2 client-credentials token exchange. When
 		/// empty (default), no bearer token is fetched and the ClickHouse
 		/// connection string passes through verbatim — same wire behaviour as
