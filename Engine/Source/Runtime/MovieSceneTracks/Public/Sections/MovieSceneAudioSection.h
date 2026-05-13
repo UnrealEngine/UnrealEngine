@@ -177,7 +177,7 @@ public:
 	 */
 	const FMovieSceneActorReferenceChannel& GetAttachActorData() const { return AttachActorData; }
 
-	MOVIESCENETRACKS_API void SetDefaultActorKey(const FMovieSceneObjectBindingID& NewBinding);
+	MOVIESCENETRACKS_API void SetDefaultActorKey(const FMovieSceneObjectBindingID& NewBinding, FName ComponentName = NAME_None, FName SocketName = NAME_None);
 
 	/*
 	 * @return The attach component given the bound actor and the actor attach key with the component and socket names
