@@ -97,6 +97,13 @@ void SRewindDebugger::TrackCursor(const bool bReverse)
 	SetViewRange(CurrentViewRange);
 }
 
+void SRewindDebugger::CenterView(const double Time)
+{
+	const double ViewSize = ViewRange.GetUpperBoundValue() - ViewRange.GetLowerBoundValue();
+	const double HalfViewSize = ViewSize * 0.5;
+	SetViewRange(TRange<double>(Time - HalfViewSize, Time + HalfViewSize));
+}
+
 void SRewindDebugger::SetViewRange(TRange<double> NewRange)
 {
 	ViewRange = NewRange;

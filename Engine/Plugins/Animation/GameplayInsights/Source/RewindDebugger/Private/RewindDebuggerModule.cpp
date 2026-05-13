@@ -235,6 +235,7 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 									});
 
 	DebuggerInstance->SetTrackCursorDelegate(FRewindDebugger::FOnTrackCursor::CreateSP(RewindDebuggerWidget.Get(), &SRewindDebugger::TrackCursor));
+	DebuggerInstance->SetCenterViewOnTimeDelegate(FRewindDebugger::FOnCenterViewOnTime::CreateSP(RewindDebuggerWidget.Get(), &SRewindDebugger::CenterView));
 	DebuggerInstance->SetTrackListChangedDelegate(FRewindDebugger::FOnTrackListChanged::CreateSP(RewindDebuggerWidget.Get(), &SRewindDebugger::RefreshTracks));
 
 	MajorTab->SetContent(RewindDebuggerWidget.ToSharedRef());

@@ -107,6 +107,12 @@ public:
 	/** @return the time the debugger is scrubbed to, in seconds since the recording started */
 	virtual double GetScrubTime() const = 0;
 
+	/** Moves the scrub cursor to Time (seconds since the recording started), clamping to the recording range and disabling auto-scroll-with-recording. */
+	virtual void SetScrubTime(double Time) = 0;
+
+	/** Re-centers the visible view range on Time, preserving the current view width. Independent of the scrub cursor. */
+	virtual void CenterViewOnTime(double Time) = 0;
+
 	/** @return the current visible range in trace/profiler units (same units as CurrentTraceTime) */
 	virtual const TRange<double>& GetCurrentTraceRange() const = 0;
 

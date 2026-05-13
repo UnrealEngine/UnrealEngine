@@ -59,6 +59,7 @@ public:
 	SRewindDebugger();
 	virtual ~SRewindDebugger();
 	void TrackCursor(bool bReverse);
+	void CenterView(double Time);
 	void RefreshTracks();
 
 private:
