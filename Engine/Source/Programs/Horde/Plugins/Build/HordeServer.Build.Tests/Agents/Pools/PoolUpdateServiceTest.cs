@@ -189,35 +189,4 @@ public class PoolUpdateServiceTest : BuildTestSetup
 		Assert.AreEqual(1, pool.Workspaces.Count);
 	}
 
-	[TestMethod]
-	public async Task UpdatePools_V2_SkipsAllPoolsAsync()
-	{
-		await UpdateConfigAsync(config =>
-		{
-			config.Version = (int)ConfigVersion.PoolsInConfigFiles;
-			config.Plugins.GetBuildConfig().Projects.Clear();
-			config.Plugins.GetBuildConfig().Projects.Add(new ProjectConfig
-			{
-				Streams =
-				[
-					new StreamConfig
-					{
-						WorkspaceTypes = new Dictionary<string, WorkspaceConfig>
-						{
-							["ws4"] = new WorkspaceConfig { Identifier = "ws4" }
-						},
-						AgentTypes = new Dictionary<string, AgentConfig>
-						{
-							["at4"] = new AgentConfig { Pool = _pool.Id, Workspace = "ws4" }
-						}
-					}
-				]
-			});
-		});
-
-		await _pus.UpdatePoolsAsync(CancellationToken.None);
-
-		List<PoolId> dbPoolIds = await PoolCollection.GetDatabasePoolIdsAsync(CancellationToken.None);
-		Assert.IsFalse(dbPoolIds.Contains(_pool.Id), "V2+ should not create DB pool documents");
-	}
 }

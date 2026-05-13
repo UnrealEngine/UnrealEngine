@@ -359,25 +359,6 @@ namespace HordeServer.Agents.Pools
 		}
 
 		/// <inheritdoc/>
-		public async Task<List<PoolId>> GetDatabasePoolIdsAsync(CancellationToken cancellationToken)
-		{
-			ProjectionDefinition<PoolDocumentV1, BsonDocument> projection =
-				Builders<PoolDocumentV1>.Projection.Include(x => x.Id);
-			List<BsonDocument> results = await _poolsV1
-				.Find(FilterDefinition<PoolDocumentV1>.Empty)
-				.Project(projection)
-				.ToListAsync(cancellationToken);
-			return results.Select(x => new PoolId(x.GetElement("_id").Value.AsString)).ToList();
-		}
-
-		/// <inheritdoc/>
-		public async Task<IReadOnlyList<IPoolConfig>> GetDatabasePoolConfigsAsync(CancellationToken cancellationToken)
-		{
-			List<PoolDocumentV1> docs = await _poolsV1.Find(FilterDefinition<PoolDocumentV1>.Empty).ToListAsync(cancellationToken);
-			return docs.Cast<IPoolConfig>().ToList();
-		}
-
-		/// <inheritdoc/>
 		public async Task<bool> DeleteConfigAsync(PoolId id, CancellationToken cancellationToken)
 		{
 			FilterDefinition<PoolDocumentV1> filter = Builders<PoolDocumentV1>.Filter.Eq(x => x.Id, id);
