@@ -119,6 +119,8 @@ private:
 	FDelegateHandle AdditionalTrailHierarchiesHandle;
 	TSharedPtr<FAnimMixerTrailHierarchy> MixerTrailHierarchy;
 
+	bool bRegisteredLevelEditorMode = false;
+
 	static int32 MixerEditModeRefCount;
 	static void RegisterMakeSectionInterfaceCallback(const UClass* SectionClass, FOnMakeSectionInterfaceDelegate Callback);
 	static void UnregisterMakeSectionInterfaceCallback(const UClass* SectionClass);

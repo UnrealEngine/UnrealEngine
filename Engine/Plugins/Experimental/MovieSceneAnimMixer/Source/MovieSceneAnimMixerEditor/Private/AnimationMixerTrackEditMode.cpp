@@ -131,8 +131,6 @@ void UAnimationMixerTrackEditMode::Exit()
 
 	UE::Sequencer::MotionTrailMenu::UnregisterMotionPathsToolbarEntry(MixerToolbarOwnerName);
 
-	GLevelEditorModeTools().DeactivateMode(USequencerToolsEditMode::ModeName);
-
 	UBaseLegacyWidgetEdMode::Exit();
 }
 

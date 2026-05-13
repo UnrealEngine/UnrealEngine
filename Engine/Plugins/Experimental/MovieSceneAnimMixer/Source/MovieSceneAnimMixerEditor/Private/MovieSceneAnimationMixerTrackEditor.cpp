@@ -519,40 +519,44 @@ void FAnimationMixerTrackEditor::OnInitialize()
 	IModularFeatures::Get().RegisterModularFeature(
 		IMovieSceneLinkedAnimTrackProvider::GetModularFeatureName(), MixerLinkedAnimProvider.Get());
 
-	// Activate the mixer edit mode for skeleton visualization and gizmo keying.
-	// ActivateMode is a no-op if already active, so safe with multiple instances.
-	++MixerEditModeRefCount;
-	GLevelEditorModeTools().ActivateMode(UAnimationMixerTrackEditMode::ModeName);
-	if (UAnimationMixerTrackEditMode* MixerEditMode = Cast<UAnimationMixerTrackEditMode>(
-			GLevelEditorModeTools().GetActiveScriptableMode(UAnimationMixerTrackEditMode::ModeName)))
+	TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (Sequencer && Sequencer->IsLevelEditorSequencer())
 	{
-		MixerEditMode->SetSequencer(GetSequencer());
-	}
+		bRegisteredLevelEditorMode = true;
 
-	// Register to add mixer trail hierarchies when the motion trail tool sets up
-	AdditionalTrailHierarchiesHandle = UMotionTrailTool::OnCreateAdditionalTrailHierarchies.AddRaw(
-		this, &FAnimationMixerTrackEditor::OnCreateAdditionalTrailHierarchies);
-
-	// If the motion trail tool is already active, add the mixer hierarchy now
-	// since SetupIntegration already broadcast before we registered.
-	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
-	if (LevelEditorModule)
-	{
-		TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin();
-		if (LevelEditor.IsValid())
+		++MixerEditModeRefCount;
+		GLevelEditorModeTools().ActivateMode(UAnimationMixerTrackEditMode::ModeName);
+		if (UAnimationMixerTrackEditMode* MixerEditMode = Cast<UAnimationMixerTrackEditMode>(
+				GLevelEditorModeTools().GetActiveScriptableMode(UAnimationMixerTrackEditMode::ModeName)))
 		{
-			if (UMotionTrailTool* TrailTool = Cast<UMotionTrailTool>(
-					LevelEditor->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveTool(EToolSide::Left)))
-			{
-				TWeakPtr<ISequencer> WeakSeq = GetSequencer();
-				MixerTrailHierarchy = MakeShared<FAnimMixerTrailHierarchy>(WeakSeq);
-				MixerTrailHierarchy->Initialize();
-				TrailTool->AddTrailHierarchy(MixerTrailHierarchy);
+			MixerEditMode->SetSequencer(Sequencer);
+		}
 
-				if (UAnimationMixerTrackEditMode* MixerEditMode = Cast<UAnimationMixerTrackEditMode>(
-						GLevelEditorModeTools().GetActiveScriptableMode(UAnimationMixerTrackEditMode::ModeName)))
+		// Register to add mixer trail hierarchies when the motion trail tool sets up
+		AdditionalTrailHierarchiesHandle = UMotionTrailTool::OnCreateAdditionalTrailHierarchies.AddRaw(
+			this, &FAnimationMixerTrackEditor::OnCreateAdditionalTrailHierarchies);
+
+		// If the motion trail tool is already active, add the mixer hierarchy now
+		// since SetupIntegration already broadcast before we registered.
+		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+		if (LevelEditorModule)
+		{
+			TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin();
+			if (LevelEditor.IsValid())
+			{
+				if (UMotionTrailTool* TrailTool = Cast<UMotionTrailTool>(
+						LevelEditor->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveTool(EToolSide::Left)))
 				{
-					MixerEditMode->SetTrailHierarchy(MixerTrailHierarchy);
+					TWeakPtr<ISequencer> WeakSeq = Sequencer;
+					MixerTrailHierarchy = MakeShared<FAnimMixerTrailHierarchy>(WeakSeq);
+					MixerTrailHierarchy->Initialize();
+					TrailTool->AddTrailHierarchy(MixerTrailHierarchy);
+
+					if (UAnimationMixerTrackEditMode* MixerEditMode = Cast<UAnimationMixerTrackEditMode>(
+							GLevelEditorModeTools().GetActiveScriptableMode(UAnimationMixerTrackEditMode::ModeName)))
+					{
+						MixerEditMode->SetTrailHierarchy(MixerTrailHierarchy);
+					}
 				}
 			}
 		}
@@ -572,13 +576,17 @@ void FAnimationMixerTrackEditor::OnRelease()
 		MixerLinkedAnimProvider.Reset();
 	}
 
-	// Unregister trail callbacks
-	UMotionTrailTool::OnCreateAdditionalTrailHierarchies.Remove(AdditionalTrailHierarchiesHandle);
-	MixerTrailHierarchy.Reset();
-
-	if (--MixerEditModeRefCount == 0)
+	if (bRegisteredLevelEditorMode)
 	{
-		GLevelEditorModeTools().DeactivateMode(UAnimationMixerTrackEditMode::ModeName);
+		UMotionTrailTool::OnCreateAdditionalTrailHierarchies.Remove(AdditionalTrailHierarchiesHandle);
+		MixerTrailHierarchy.Reset();
+
+		if (--MixerEditModeRefCount == 0)
+		{
+			GLevelEditorModeTools().DeactivateMode(UAnimationMixerTrackEditMode::ModeName);
+		}
+
+		bRegisteredLevelEditorMode = false;
 	}
 
 	FCommonAnimationTrackEditor::OnRelease();
