@@ -91,6 +91,7 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 	static const FColor DefaultColor = FColor(200, 200, 200);
 
 	const uint64 LibAliasNext_Version = 0xffffffffffffffffull;
+	const uint64 LibAlias2027_0_0_Version = 9288674231451972;
 	const uint64 LibAlias2026_0_0_Version = 9007199254741154;
 	const uint64 LibAlias2025_0_0_Version = 8725724278030572;
 	const uint64 LibAlias2024_1_0_Version = 8444253596292024;
@@ -144,7 +145,7 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 	const FString AliasSdkVersion = TEXT("2025.0");
 #elif defined(OPEN_MODEL_2026_0)      
 	const uint64 LibAliasVersionMin = LibAlias2026_0_0_Version;
-	const uint64 LibAliasVersionMax = LibAliasNext_Version;
+	const uint64 LibAliasVersionMax = LibAlias2027_0_0_Version;
 	const FString AliasSdkVersion = TEXT("2026.0");
 #endif
 
@@ -2202,7 +2203,8 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 	public:
 		virtual void StartupModule() override
 		{
-			uint64 AliasVersion = IWireInterface::GetRequiredAliasVersion();
+			// AliasStudio 2027 and beyond is not supported
+			uint64 AliasVersion = IWireInterface::GetRequiredAliasVersion(LibAlias2027_0_0_Version);
 
 #ifdef OPEN_MODEL_2020
 			// Check installed version of Alias Tools because binaries before 2021.3 are not compatible with Alias 2022

@@ -12,6 +12,12 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <windows.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogDatasmithWireTranslator, Log, All);
 
 #define LOCTEXT_NAMESPACE "DatasmithWireTranslator"
@@ -29,7 +35,6 @@ static TAutoConsoleVariable<bool> CVarAliasUseNative(
 	ECVF_Default);
 
 static TMap<uint32, FInterfaceMaker> RegisteredInterfaces;
-static uint64 AliasVersion = 0;
 
 namespace WireTranslator
 {
@@ -66,20 +71,72 @@ namespace WireTranslator
 	}
 }
 
-uint64 IWireInterface::GetRequiredAliasVersion()
+uint64 IWireInterface::AliasVersion = 0;
+
+static TAutoConsoleVariable<FString> CVarAliasDllDirectory(
+	TEXT("WireTranslator.Binary.Directory"),
+	TEXT(""),
+	TEXT("Controls which Alias API dll to load.\n"),
+	ECVF_Default);
+
+uint64 IWireInterface::GetRequiredAliasVersion(uint64 AliasMaxVersion)
 {
-	static bool bInitialized = []() -> bool
+#if PLATFORM_WINDOWS
+	static bool bInitialized = [&AliasMaxVersion]() -> bool
 		{
 			const TCHAR* AliasDllName = TEXT("libalias_api.dll");
 
-			void* DllHandle = FPlatformProcess::GetDllHandle(AliasDllName);
-			if (DllHandle)
+			const FString AliasDllDirectory = CVarAliasDllDirectory->GetString();
+			if (!AliasDllDirectory.IsEmpty())
 			{
-				AliasVersion = FPlatformMisc::GetFileVersion(AliasDllName);
+				FString AliasDllPath = AliasDllDirectory / AliasDllName;
+				FPaths::MakePlatformFilename(AliasDllPath);
+				if (FPaths::FileExists(AliasDllPath))
+				{
+					uint64 AliasDllVersion = FPlatformMisc::GetFileVersion(*AliasDllPath);
+					if (AliasDllVersion < AliasMaxVersion && AliasDllVersion > 0)
+					{
+						if (void* DllHandle = ::LoadLibraryExW(*AliasDllPath, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32))
+						{
+							AliasVersion = AliasDllVersion;
+							return true;
+						}
+					}
+				}
+			}
+
+			FString BestAliasDllPath;
+			uint64 AliasBestVersion = 0;
+
+			TArray<FString> PathArray;
+			FPlatformMisc::GetEnvironmentVariable(TEXT("PATH")).ParseIntoArray(PathArray, FPlatformMisc::GetPathVarDelimiter());
+			for (const FString& Path : PathArray)
+			{
+				const FString AliasDllPath = Path / AliasDllName;
+				if (FPaths::FileExists(AliasDllPath))
+				{
+					uint64 AliasDllVersion = FPlatformMisc::GetFileVersion(*AliasDllPath);
+					if (AliasDllVersion < AliasMaxVersion && AliasDllVersion > AliasBestVersion)
+					{
+						AliasBestVersion = AliasDllVersion;
+						BestAliasDllPath = Path;
+					}
+				}
+			}
+
+			if (!BestAliasDllPath.IsEmpty())
+			{
+				FString AliasDllPath = BestAliasDllPath / AliasDllName;
+				FPaths::MakePlatformFilename(AliasDllPath);
+				if(void* DllHandle = ::LoadLibraryExW(*AliasDllPath, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32))
+				{
+					AliasVersion = AliasBestVersion;
+				}
 			}
 
 			return true;
 		}();
+#endif
 
 	return AliasVersion;
 }
@@ -98,7 +155,7 @@ bool FDatasmithWireTranslator::CanTranslate()
 {
 	static const bool bCanTranslate = []() -> bool
 		{
-			if (IWireInterface::GetRequiredAliasVersion() == 0)
+			if (IWireInterface::AliasVersion == 0)
 			{
 				return false;
 			}
@@ -117,8 +174,8 @@ void FDatasmithWireTranslator::Initialize(FDatasmithTranslatorCapabilities& OutC
 		return;
 	}
 
-	const int32 MajorVersion = (AliasVersion & 0xffff0000) >> 16;
-	const int32 MinorVersion = AliasVersion & 0x0000ffff;
+	const int32 MajorVersion = (IWireInterface::AliasVersion & 0xffff0000) >> 16;
+	const int32 MinorVersion = IWireInterface::AliasVersion & 0x0000ffff;
 
 	const FString FormatDescription = FString::Printf(TEXT("AliasStudio %d.%d model files"), MajorVersion, MinorVersion);
 
