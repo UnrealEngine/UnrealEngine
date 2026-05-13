@@ -209,13 +209,7 @@ namespace UE::ToolsetRegistry
 		}
 		TValueOrError<TArray<FString>, FString> MaybeTestIds = RunAndParseTestCaseIds(
 			FString::Printf(
-				TEXT(
-					"unittest_runner.discover_and_run_tests(\n"
-					"    search_options=%s,\n"
-					"    run_options=unittest_runner.TestRunOptions(\n"
-					"        asynchronous=True\n"
-					"    )\n"
-					")\n"),
+				TEXT("unittest_runner.discover_and_run_tests(search_options=%s)[0]"),
 				*MaybeSearchOptionsCode.GetValue()),
 			ErrorContext);
 
