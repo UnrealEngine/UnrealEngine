@@ -478,7 +478,14 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 	// Create the initial sample set to parameterize against 
 	VEUV::FSampling::SampleVoxels(Grid, Config, Norm, SplitMesh.Vertices, SplitMesh.Faces);
 	Timer.Mark(Result.Stats.SampleVoxelsMs);
-	
+
+	// If no voxel ended up with faces, mark the result as Empty and early-out
+	if (Grid.CornerAllocator == 0)
+	{
+		Result.Status |= VEUV::EChartStatus::Empty;
+		return Result;
+	}
+
 	// Solve for the continuous field with R78 constraints
 	// This aims to create conformality and orthogonality
 	VEUV::FGlobalSolveContext SolveContext;
