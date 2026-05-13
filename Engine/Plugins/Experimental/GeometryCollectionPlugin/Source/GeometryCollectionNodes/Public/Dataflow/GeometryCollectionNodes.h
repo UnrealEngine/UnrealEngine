@@ -162,8 +162,9 @@ public:
 
 /**
  * Get the geometric bounding box a collection in collection space
+ * DEPRECATED 5.8 - use CollectionBounds node instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FBoundingBoxDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -390,6 +391,10 @@ public:
 	/** Distances from the center to any corner along the three axis */
 	UPROPERTY(meta = (DataflowOutput))
 	FVector HalfExtents = FVector(0.0);
+
+	/** Dimensions of the bounding box */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Dimensions = FVector::ZeroVector;
 
 	/** Total volume of the bounding box */
 	UPROPERTY(meta = (DataflowOutput))

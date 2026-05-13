@@ -55,7 +55,6 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAppendCollectionAssetsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPrintStringDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FLogStringDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxRatioDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxAverageExtentsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FExpandBoundingBoxDataflowNode);
@@ -104,6 +103,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetCollectionFromAssetDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStringAppendDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxDataflowNode);
 	}
 }
 
@@ -346,6 +346,7 @@ FExpandBoundingBoxDataflowNode::FExpandBoundingBoxDataflowNode(const UE::Dataflo
 	RegisterOutputConnection(&Max);
 	RegisterOutputConnection(&Center);
 	RegisterOutputConnection(&HalfExtents);
+	RegisterOutputConnection(&Dimensions);
 	RegisterOutputConnection(&Volume);
 }
 
@@ -368,6 +369,10 @@ void FExpandBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 	else if (Out->IsA<FVector>(&HalfExtents))
 	{
 		SetValue(Context, BBox.GetExtent(), &HalfExtents);
+	}
+	else if (Out->IsA<FVector>(&Dimensions))
+	{
+		SetValue(Context, BBox.GetSize(), &Dimensions);
 	}
 	else if (Out->IsA<float>(&Volume))
 	{
@@ -2189,3 +2194,4 @@ void FCollectionInfoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, cons
 		SetValue(Context, -1, &MaxLevel);
 	}
 }
+
