@@ -32,7 +32,7 @@
 #include "TextureSourceDataUtils.h"
 #include "TextureImportSettings.h"
 #include "ImageCoreUtils.h"
-
+#include "Styling/SlateIconFinder.h"
 #include "TextureAssetActionsBP.h"
 
 #define LOCTEXT_NAMESPACE "TextureAssetActions"
@@ -471,14 +471,13 @@ static FName GetTextureClassIconName( ETextureClass TC )
 {
 	// see SlateEditStyle + StarshipStyle
 
-	static const FName NameTexture2d("ClassIcon.Texture2D"); 
-	static const FName NameTexture2dArray("ClassIcon.Texture2DArray"); 
-	static const FName NameTextureCube("ClassIcon.TextureCube"); 
-	static const FName NameTextureCubeArray("ClassIcon.TextureCubeArray"); 
+	static const FName NameTexture2d("ClassIcon.Texture2D");
+	static const FName NameTexture2dArray("ClassIcon.Texture2DArray");
+	static const FName NameTextureCube("ClassIcon.TextureCube");
+	static const FName NameTextureCubeArray("ClassIcon.TextureCubeArray");
 	static const FName NameVolume("ClassIcon.VolumeTexture");
-	static const FName NameDefault("ClassIcon.Default"); // TextureRenderTarget2D
-
-	// todo: many of the texture classes don't have icons
+	static const FName NameRenderTarget("ClassIcon.TextureRenderTarget2D");
+	static const FName NameDefault("ClassIcon.Default");
 
 	switch(TC)
 	{
@@ -487,11 +486,11 @@ static FName GetTextureClassIconName( ETextureClass TC )
 	case ETextureClass::Array: return NameTexture2dArray;
 	case ETextureClass::CubeArray: return NameTextureCubeArray;
 	case ETextureClass::Volume: return NameVolume;
-	
+	case ETextureClass::TwoDDynamic: return NameTexture2d;
+	case ETextureClass::RenderTarget: return NameRenderTarget;
+	case ETextureClass::Other2DNoSource: return NameTexture2d;
+
 	case ETextureClass::Invalid:
-	case ETextureClass::TwoDDynamic:
-	case ETextureClass::RenderTarget:
-	case ETextureClass::Other2DNoSource:
 	case ETextureClass::OtherUnknown:
 		return NameDefault;
 
@@ -506,7 +505,13 @@ TSharedRef<SWidget> STextureAssetList::CreateAssetLine(int index, const UTexture
 										const FString & DescriptionString)
 {
 	const FAssetData Asset(Texture);
-	FName TextureClassIconName = GetTextureClassIconName( Texture->GetTextureClass() );
+
+	FSlateIcon ClassIcon = FSlateIconFinder::FindIconForClass(Texture->GetClass());
+	if (!ClassIcon.IsSet())
+	{
+		FName TextureClassIconName = GetTextureClassIconName(Texture->GetTextureClass());
+		ClassIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TextureClassIconName);
+	}
 
 	FName SeverityIcon = NAME_None;
 	FText DetailedInfoText;
@@ -563,7 +568,7 @@ TSharedRef<SWidget> STextureAssetList::CreateAssetLine(int index, const UTexture
 				.Padding(2.0f)
 				[
 					SNew(SImage)
-					.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), TextureClassIconName ).GetIcon())
+					.Image(ClassIcon.GetIcon())
 				]
 			]
 			// Error/warning icon

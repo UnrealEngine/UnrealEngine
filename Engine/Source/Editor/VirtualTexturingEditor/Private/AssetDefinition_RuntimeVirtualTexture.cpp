@@ -15,6 +15,7 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
+#include "Styling/SlateIconFinder.h"
 #include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "AssetDefinition_RuntimeVirtualTexture"
@@ -246,11 +247,12 @@ namespace MenuExtension::RuntimeVirtualTexture
 								const FAssetData& AssetData = Context->SelectedAssets[0];
 								if (AssetData.AssetClassPath == URuntimeVirtualTexture::StaticClass()->GetClassPathName())
 								{
+									const FSlateIcon Icon = FSlateIconFinder::FindIconForClass(URuntimeVirtualTexture::StaticClass());
+									
 									// Find Material
 									{
 										const TAttribute<FText> Label = LOCTEXT("RuntimeVirtualTexture_FindMaterials", "Find Materials Using This");
 										const TAttribute<FText> ToolTip = LOCTEXT("RuntimeVirtualTexture_FindMaterialsTooltip", "Finds all materials that use this texture in the content browser.");
-										const FSlateIcon Icon(FAppStyle::GetAppStyleSetName(), "ClassIcon.RuntimeVirtualTexture");
 
 										FToolUIAction UIAction;
 										UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteFindMaterials);
@@ -262,7 +264,6 @@ namespace MenuExtension::RuntimeVirtualTexture
 									{
 										const TAttribute<FText> Label = LOCTEXT("RuntimeVirtualTexture_FixMaterialUsage", "Fix Material Usage");
 										const TAttribute<FText> ToolTip = LOCTEXT("RuntimeVirtualTexture_FixMaterialUsageTooltip", "Find materials using this Runtime Virtual Texture and fix any mismatching content types.");
-										const FSlateIcon Icon(FAppStyle::GetAppStyleSetName(), "ClassIcon.RuntimeVirtualTexture");
 
 										FToolUIAction UIAction;
 										UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteFixMaterialUsage);
