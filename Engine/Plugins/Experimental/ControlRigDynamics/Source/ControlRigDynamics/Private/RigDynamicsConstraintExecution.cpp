@@ -68,6 +68,7 @@ FRigUnit_SpawnDynamicsConstraint_Execute()
 				Component->Strength = Strength;
 				Component->DampingRatio = DampingRatio;
 				Component->ExtraDamping = ExtraDamping;
+				Component->bAccelerationMode = bAccelerationMode;
 				Component->LengthMultiplier = LengthMultiplier;
 				Component->ExtraLength = ExtraLength;
 			}
@@ -105,3 +106,36 @@ IMPLEMENT_GET_DYNAMICS_CONSTRAINT(LengthMultiplier)
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_CONSTRAINT(ExtraLength)
 IMPLEMENT_GET_DYNAMICS_CONSTRAINT(ExtraLength)
+
+//======================================================================================================================
+// Written out rather than using the Set/Get macros because the field name (bAccelerationMode) does
+// not match its sanitised macro tail (AccelerationMode).
+//======================================================================================================================
+
+//======================================================================================================================
+FRigUnit_HierarchySetDynamicsConstraintAccelerationMode_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigDynamicsConstraintComponent* Component =
+		GetConstraint(*ExecuteContext.Hierarchy, DynamicsConstraintComponentKey))
+	{
+		Component->bAccelerationMode = bAccelerationMode;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyGetDynamicsConstraintAccelerationMode_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (const FRigDynamicsConstraintComponent* Component =
+		GetConstraint(*ExecuteContext.Hierarchy, DynamicsConstraintComponentKey))
+	{
+		bAccelerationMode = Component->bAccelerationMode;
+	}
+}

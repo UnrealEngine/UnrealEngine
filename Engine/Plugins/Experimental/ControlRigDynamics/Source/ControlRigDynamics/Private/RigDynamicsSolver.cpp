@@ -583,7 +583,8 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 				RigParticleSimulation::UpdateParticle(
 					SimulationState, Index, PC->ParticleProperties.Mass,
 					PC->ParticleProperties.GravityMultiplier, PC->ParticleProperties.Radius,
-					PC->ParticleProperties.Drag, PC->ParticleProperties.bCollideWithColliders);
+					PC->ParticleProperties.Damping, PC->ParticleProperties.bScaleDampingByInverseMass,
+					PC->ParticleProperties.bCollideWithColliders);
 
 				const FTransform TargetTM = GetGlobalTransform(Hierarchy, *PC);
 				ParticleTargetTMs[Index] = TargetTM;
@@ -594,7 +595,7 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 					PC->ParticleProperties.Strength, PC->ParticleProperties.DampingRatio,
 					PC->ParticleProperties.ExtraDamping, PC->ParticleProperties.TargetVelocityInfluence,
 					PC->ParticleProperties.TargetMode, PC->ParticleProperties.AngleLimit,
-					PC->ParticleProperties.AngleLimitStrength);
+					PC->ParticleProperties.AngleLimitStrength, PC->ParticleProperties.bAccelerationMode);
 
 				// Consume and clear any forces queued by AddDynamicsParticleForce this frame. The
 				// bone TM is the input pose (TargetTM above is the same global transform we want
@@ -687,7 +688,8 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 				Hierarchy, SoftDistanceConstraintOwnerComponents[Index]))
 			{
 				RigParticleSimulation::UpdateSoftDistanceConstraint(SimulationState, Index,
-					CC->LengthMultiplier, CC->ExtraLength, CC->Strength, CC->DampingRatio, CC->ExtraDamping);
+					CC->LengthMultiplier, CC->ExtraLength, CC->Strength, CC->DampingRatio, CC->ExtraDamping,
+					CC->bAccelerationMode);
 			}
 		}
 

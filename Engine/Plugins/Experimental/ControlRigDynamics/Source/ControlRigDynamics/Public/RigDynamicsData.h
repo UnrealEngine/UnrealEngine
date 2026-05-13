@@ -4,11 +4,17 @@
 
 #include "Rigs/RigHierarchyComponents.h"
 
+#include "PhysicsControlData.h"
+
+#include "RigParticleSimulation.h"
+
 #include "RigDynamicsData.generated.h"
 
 #define UE_API CONTROLRIGDYNAMICS_API
 
 constexpr float RigDynamicsDefaultShapeSize = 10.0f;
+constexpr float RigDynamicsDefaultParticleRadius = 5.0f;
+constexpr float RigDynamicsDefaultParticleMass = 1.0f;
 
 //======================================================================================================================
 USTRUCT(BlueprintType)
@@ -206,41 +212,42 @@ struct FRigDynamicsSolverSettings
 };
 
 //======================================================================================================================
-// Drag-related settings applied to the whole simulation, due to the movement of the simulation
+// Air/ether drag settings applied to the whole simulation, due to the movement of the simulation
 // space (typically as a result of the actor/component moving). These act on top of the per-particle
-// Drag. These settings describe the ether (air resistance) that the drag pulls particles toward.
+// Damping. They describe the air/ether medium that particles are dragged toward.
 USTRUCT(BlueprintType)
 struct FRigDynamicsSimulationDragSettings
 {
 	GENERATED_BODY()
 
-	// Extra drag added to every dynamic particle's own Drag value. Use this when you
-	// want the wind/ether (ExternalLinearVelocity, turbulence) to push every particle in the
-	// simulation, including ones that were authored with a per-particle Drag of zero. 0 disables
-	// it (only the per-particle Drag matters); higher values make every particle damp toward the
-	// ether more aggressively.
+	// Extra air/ether damping added to every dynamic particle's own Damping value. Use this when
+	// you want the wind (ExternalLinearVelocity, turbulence) to push every particle in the
+	// simulation, including ones that were authored with a per-particle Damping of zero. 0 disables
+	// it (only the per-particle Damping matters); higher values make every particle damp toward the
+	// air/ether more aggressively. Like the per-particle Damping, this is scaled by the particle's
+	// bScaleDampingByInverseMass flag so the global baseline shares the particle's mass-scaling choice.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", Units = "Hertz"))
-	float AdditionalDrag = 0.0f;
+	float AdditionalDamping = 0.0f;
 
-	// How much of the simulation frame's linear velocity contributes to the ether target that
+	// How much of the simulation frame's linear velocity contributes to the air/ether target that
 	// particles are dragged toward. 0 means the sim-space linear motion does not affect drag. 1
 	// means particles are pulled toward world-at-rest as the space moves.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float LinearDragMultiplier = 1.0f;
 
-	// How much of the simulation frame's angular velocity contributes to the ether target. As for
+	// How much of the simulation frame's angular velocity contributes to the air/ether target. As for
 	// LinearDragMultiplier but for the rotational part (rotation induced velocity at each particle position).
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float AngularDragMultiplier = 1.0f;
 
-	// Extra linear ether velocity in world space. Particles with non-zero Drag are pulled along
-	// with it, giving a wind-like effect. Typical values are similar to the velocity of the object
-	// or effect, and usually around or less than 1000 for characters/wind.
+	// Extra linear air/ether velocity in world space. Particles with non-zero Damping are pulled
+	// along with it, giving a wind-like effect. Typical values are similar to the velocity of the
+	// object or effect, and usually around or less than 1000 for characters/wind.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (Units = "cm/s"))
 	FVector ExternalLinearVelocity = FVector::ZeroVector;
 
-	// Extra angular ether velocity in world space, units deg/s. Produces a linear ether velocity
-	// of (AngVel x R) at each particle's sim-space position, on top of ExternalLinearVelocity.
+	// Extra angular air/ether velocity in world space, units deg/s. Produces a linear air/ether
+	// velocity of (AngVel x R) at each particle's sim-space position, on top of ExternalLinearVelocity.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (Units = "deg/s"))
 	FVector ExternalAngularVelocity = FVector::ZeroVector;
 
@@ -253,7 +260,7 @@ struct FRigDynamicsSimulationDragSettings
 //======================================================================================================================
 // Master gain on the pseudo-forces (Coriolis, centrifugal, Euler, linear) caused by movement of the
 // simulation space itself (typically, movement of the actor/component). 0 disables inertial-frame
-// coupling entirely. These properties will not affect (air/ether) drag effects.
+// coupling entirely. These properties will not affect air/ether drag effects.
 USTRUCT(BlueprintType)
 struct FRigDynamicsInertialForceSettings
 {
@@ -291,7 +298,7 @@ struct FRigDynamicsInertialForceSettings
 
 //======================================================================================================================
 // How the simulation-space linear/angular velocity and acceleration are conditioned (vertical scale
-// + clamps) before being passed to the the inertial pseudo- forces and the drag/ether effects.
+// + clamps) before being passed to the inertial pseudo-forces and the air/ether drag effects.
 // These do not affect teleport detection.
 USTRUCT(BlueprintType)
 struct FRigDynamicsSimulationSpaceMotion
@@ -352,7 +359,7 @@ struct FRigDynamicsSimulationSpaceMotion
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
 	FRigDynamicsInertialForceSettings InertialForces;
 
-	// Ether (air)/drag. Uses the conditioned linear and angular velocities above.
+	// Air/ether drag. Uses the conditioned linear and angular velocities above.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
 	FRigDynamicsSimulationDragSettings Drag;
 };
@@ -488,7 +495,7 @@ enum class ERigDynamicsParticleValueDisplay : uint8
 	Strength,
 	DampingRatio,
 	ExtraDamping,
-	Drag,
+	Damping,
 	TargetMode,
 	AngleLimit,
 	AngleLimitStrength,
@@ -549,6 +556,134 @@ struct FRigDynamicsVisualizationSettings
 };
 
 //======================================================================================================================
+USTRUCT(BlueprintType)
+struct FRigDynamicsParticleProperties
+{
+	GENERATED_BODY()
+
+	// The radius of the particle, used for collision
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", Units = "Centimeters"))
+	float Radius = RigDynamicsDefaultParticleRadius;
+
+	// The mass of the particle, affecting how it will respond to constraints (and external forces etc)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0001", Units = "Kilograms"))
+	float Mass = RigDynamicsDefaultParticleMass;
+
+	// How the particle moves
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	ERigParticleSimulationMovementType MovementType = ERigParticleSimulationMovementType::Simulated;
+
+	// Scales the solver gravity
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	float GravityMultiplier = 1.0f;
+
+	// The strength which we drive towards the target (when simulated). This is the oscillation
+	// frequency, so low values will be soft and springy, but values significantly above
+	// 1/timestep will track the target very accurately.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control, meta = (ClampMin = "0.0", Units = "Hertz"))
+	float Strength = 2.0f;
+
+	// DampingRatio for the tracking particle target
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control, meta = (ClampMin = "0.0"))
+	float DampingRatio = 0.5f;
+
+	// Additional damping for tracking the particle target
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control, meta = (ClampMin = "0.0", Units = "Hertz"))
+	float ExtraDamping = 0.0f;
+
+	// When true, Strength is a mass-independent natural frequency. When false, the
+	// spring/damper acts as a true force, so heavier particles oscillate more slowly. Applies to
+	// target tracking only - the per-particle angle limit is always acceleration-mode regardless of
+	// this flag.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
+	bool bAccelerationMode = true;
+
+	// If TargetVelocityInfluence = 1 then the target's velocity will be used for damping. If 0 then the
+	// damping is in simulation space (so acting more like drag)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
+	float TargetVelocityInfluence = 1.0f;
+
+	// 0 = SimSpace (child tracks absolute animation target), 1 = directional (child+parent track
+	// animation direction). Values between blend the two modes.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float TargetMode = 0.5f;
+
+	// Constrains this particle to align with the target direction from its parent, to within this
+	// angle (in degrees). This effectively gives us a limit on the deviation from the target pose.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = AngleLimits, meta = (ClampMin = "0.0", Units = "Degrees"))
+	float AngleLimit = 0.0f;
+
+	// The strength of the angle limit constraint (oscillation frequency). High values impose the
+	// limit more rigidly, low values allow soft/springy deviation before settling. Zero disables
+	// the angle limit.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = AngleLimits, meta = (ClampMin = "0.0", Units = "Hertz"))
+	float AngleLimitStrength = 0.0f;
+
+	// Air/ether damping (like drag). Particle velocity in simulation space is relaxed toward the
+	// local air/ether (world-at-rest, plus any simulation-space motion scaled by the solver's
+	// linear / angular drag multipliers). With bScaleDampingByInverseMass=false, the relaxation
+	// timescale is 1/Damping for any mass. With bScaleDampingByInverseMass=true, Damping is divided
+	// by mass so lighter particles damp faster, making this behave more like drag.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Drag, meta = (DisplayName = "Damping/Drag", ClampMin = "0.0", Units = "Hertz"))
+	float Damping = 0.0f;
+
+	// When true, Damping is divided by mass (drag-like - light particles damp faster). When false,
+	// Damping is mass-independent (same relaxation timescale for any mass). Matches the
+	// FRigPhysicsDynamics::bScaleDampingByInverseMass flag in ControlRigPhysics.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Drag, meta = (DisplayName = "Treat damping as drag"))
+	bool bScaleDampingByInverseMass = false;
+
+	// If false, this particle ignores all colliders regardless of NoCollisionColliders.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Collision)
+	bool bCollideWithColliders = true;
+
+	// A list of colliders we shouldn't collide with
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Collision)
+	TArray<FRigComponentKey> NoCollisionColliders;
+
+	// A list of other particles we should collide with
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Collision)
+	TArray<FRigComponentKey> CollisionParticles;
+
+	// A list of confiners that will keep this particle inside their shapes (opt-in).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Collision)
+	TArray<FRigComponentKey> Confiners;
+};
+
+//======================================================================================================================
+// A single per-frame force record queued by the AddDynamicsParticleForce node and consumed by the
+// solver in UpdatePreDynamics. Particles have no orientation or extents, so there is no torque or
+// location offset; just a direction/magnitude, the space the direction is given in, and the
+// interpretation (force / acceleration / impulse / velocity change).
+//======================================================================================================================
+USTRUCT(BlueprintType)
+struct FRigDynamicsParticleForce
+{
+	GENERATED_BODY()
+
+	FRigDynamicsParticleForce() = default;
+
+	FRigDynamicsParticleForce(
+		const FVector& InForce, EPhysicsControlSpace InSpace, EPhysicsControlForceType InType)
+		: Force(InForce), Space(InSpace), Type(InType) {}
+
+	// Direction and magnitude. Interpretation (units etc) depends on Type.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Force)
+	FVector Force = FVector::ZeroVector;
+
+	// Frame the Force is expressed in. Body means the space of the particle's owning bone in the
+	// input pose (animation pose at the time of the step, before simulation writeback).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Force)
+	EPhysicsControlSpace Space = EPhysicsControlSpace::World;
+
+	// How Force is interpreted: Force (kg cm/s^2), Acceleration (cm/s^2, mass-independent),
+	// Impulse (kg cm/s, one-shot momentum change), VelocityChange (cm/s, one-shot, mass-independent).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Force)
+	EPhysicsControlForceType Type = EPhysicsControlForceType::Force;
+};
+
+//======================================================================================================================
+UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsParticleProperties& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsTeleportDetectionSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsInertialForceSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceMotion& Data);

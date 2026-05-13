@@ -152,7 +152,7 @@ void FRigDynamicsSimulationSpaceState::Update(
 		if (bTeleport)
 		{
 			// Suppress bogus motion this frame. Zeroing velocity means CalculateMotion injects no
-			// ether-drag / Coriolis / centrifugal for this frame. Resetting UpdatesSinceReset to 0
+			// air/ether drag / Coriolis / centrifugal for this frame. Resetting UpdatesSinceReset to 0
 			// means the next Update's acceleration will be forced to zero, and CalculateMotion will
 			// mark bAccelerationsValid = false (needs >= 2) for one more frame.
 			LinearVelocity = FVector::ZeroVector;
@@ -242,7 +242,7 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 		WorldAngAccel = WorldAngAccel.GetClampedToMaxSize(FMath::DegreesToRadians(SpaceMotion.MaxAngularAcceleration));
 	}
 
-	// External ether velocity: user-authored wind / vortex / turbulence. Kept separate from the
+	// External air/ether velocity: user-authored wind / vortex / turbulence. Kept separate from the
 	// sim-space motion above so the drag multipliers only scale the sim-space contribution.
 	FVector WorldExtLinVel = Drag.ExternalLinearVelocity;
 	FVector WorldExtAngVel = FMath::DegreesToRadians(Drag.ExternalAngularVelocity);
@@ -271,7 +271,7 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 	Result.CoriolisAmount      = SpaceMotion.InertialForces.CoriolisAmount;
 	Result.LinearDragMultiplier = FMath::Clamp(Drag.LinearDragMultiplier, 0.0f, 1.0f);
 	Result.AngularDragMultiplier = FMath::Clamp(Drag.AngularDragMultiplier, 0.0f, 1.0f);
-	Result.AdditionalDrag = FMath::Max(Drag.AdditionalDrag, 0.0f);
+	Result.AdditionalDamping = FMath::Max(Drag.AdditionalDamping, 0.0f);
 	Result.bAccelerationsValid = UpdatesSinceReset >= 2;
 
 	return Result;

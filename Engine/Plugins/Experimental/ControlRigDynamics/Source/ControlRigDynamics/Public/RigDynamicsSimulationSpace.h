@@ -30,7 +30,7 @@ public:
 	void Reset(const FTransform& InComponentTM, const FTransform& InSimulationSpaceTM);
 
 	// Calculates the simulation space motion data from the current state and SpaceMotion (which
-	// holds the conditioning, the inertial-force amount, and the nested drag/ether settings),
+	// holds the conditioning, the inertial-force amount, and the nested air/ether drag settings),
 	// ready to be passed to RigParticleSimulation::Simulate.
 	RigParticleSimulation::FSimulationSpaceMotion CalculateMotion(
 		const FRigDynamicsSimulationSpaceMotion& SpaceMotion,

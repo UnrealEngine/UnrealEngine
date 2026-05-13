@@ -92,8 +92,12 @@ struct FParticleInfo
 	FSimVector ExternalForce = FSimVector::ZeroVector;
 	ERigParticleSimulationMovementType MovementType = ERigParticleSimulationMovementType::Simulated;
 
-	// Ether drag rate (1/time). Zero disables per-particle drag. See UpdateParticle.
-	float Drag = 0.0f;
+	// Air/ether drag rate (1/time). Zero disables per-particle drag. See UpdateParticle.
+	float Damping = 0.0f;
+
+	// When true, Damping is scaled by InvMass (drag-like - lighter particles damp faster).
+	// When false, Damping is mass-independent (same relaxation timescale for any mass).
+	bool bScaleDampingByInverseMass = false;
 };
 
 //======================================================================================================================
@@ -345,7 +349,7 @@ struct FSolverSettings
 
 //======================================================================================================================
 // Describes the motion of the simulation's reference frame, so the simulation can apply
-// inertial pseudo-forces and ether drag. All quantities are in simulation space (the same
+// inertial pseudo-forces and air/ether drag. All quantities are in simulation space (the same
 // space as the particles). Populated by the solver before calling Simulate().
 //======================================================================================================================
 struct FSimulationSpaceMotion
@@ -355,20 +359,20 @@ struct FSimulationSpaceMotion
 	FSimVector LinearAcceleration = FSimVector::ZeroVector;
 	FSimVector AngularAcceleration = FSimVector::ZeroVector;   // rad/s^2
 
-	// Extra ether velocity in simulation space. Particles with non-zero Drag are pulled toward
-	// ExternalLinearVelocity + (ExternalAngularVelocity x R), in addition to the implicit ether
-	// velocity induced by the simulation space's own motion.
+	// Extra air/ether velocity in simulation space. Particles with non-zero Damping are pulled
+	// toward ExternalLinearVelocity + (ExternalAngularVelocity x R), in addition to the implicit
+	// air/ether velocity induced by the simulation space's own motion.
 	FSimVector ExternalLinearVelocity = FSimVector::ZeroVector;
 	FSimVector ExternalAngularVelocity = FSimVector::ZeroVector; // rad/s
 
-	float LinearDragMultiplier = 0.0f;   // Ether coupling for linear frame motion [0,1]
-	float AngularDragMultiplier = 0.0f;  // Ether coupling for angular frame motion [0,1]
-	float AdditionalDrag = 0.0f;         // Added to every dynamic particle's own Drag rate
-	float InertialForceAmount = 0.0f;    // Overall multiplier on inertial pseudo-forces [0,1]
-	float LinearEulerAmount = 1.0f;      // Per-term gain on the -a_frame translational force [0,1]
-	float AngularEulerAmount = 1.0f;     // Per-term gain on the -alpha x r Euler force [0,1]
-	float CentrifugalAmount = 1.0f;      // Per-term gain on the -w x (w x r) centrifugal force [0,1]
-	float CoriolisAmount = 1.0f;         // Per-term gain on the -2 w x v Coriolis force [0,1]
+	float LinearDragMultiplier = 0.0f;   // Air/ether coupling for linear frame motion [typically 0,1]
+	float AngularDragMultiplier = 0.0f;  // Air/ether coupling for angular frame motion [typically 0,1]
+	float AdditionalDamping = 0.0f;      // Added to every dynamic particle's own Damping rate
+	float InertialForceAmount = 0.0f;    // Overall multiplier on inertial pseudo-forces [typically 0,1]
+	float LinearEulerAmount = 1.0f;      // Per-term gain on the -a_frame translational force [typically 0,1]
+	float AngularEulerAmount = 1.0f;     // Per-term gain on the -alpha x r Euler force [typically 0,1]
+	float CentrifugalAmount = 1.0f;      // Per-term gain on the -w x (w x r) centrifugal force [typically 0,1]
+	float CoriolisAmount = 1.0f;         // Per-term gain on the -2 w x v Coriolis force [typically 0,1]
 
 	bool bAccelerationsValid = false;
 };
@@ -377,12 +381,13 @@ struct FSimulationSpaceMotion
 // Optionally updates a single particle's simulation properties for the current frame. If the values
 // have changed, it should be called once per particle, before simulation.
 //
-// Index                     - particle index into the simulation state arrays
-// InMass                    - particle mass (used with movement type to compute InvMass)
-// InGravityMultiplier       - scales solver gravity for this particle
-// InRadius                  - collision radius
-// InDrag                    - ether drag rate in 1/time (zero disables per-particle drag)
-// bInCollideWithColliders   - false disables collider contacts for this particle
+// Index                          - particle index into the simulation state arrays
+// InMass                         - particle mass (used with movement type to compute InvMass)
+// InGravityMultiplier            - scales solver gravity for this particle
+// InRadius                       - collision radius
+// InDamping                      - air/ether drag rate in 1/time (zero disables per-particle drag)
+// bInScaleDampingByInverseMass   - true scales damping by InvMass (drag-like), false leaves it mass-independent
+// bInCollideWithColliders        - false disables collider contacts for this particle
 //======================================================================================================================
 UE_API void UpdateParticle(
 	FSimulationState&                  State,
@@ -390,7 +395,8 @@ UE_API void UpdateParticle(
 	float                              InMass,
 	float                              InGravityMultiplier,
 	float                              InRadius,
-	float                              InDrag,
+	float                              InDamping,
+	bool                               bInScaleDampingByInverseMass,
 	bool                               bInCollideWithColliders);
 
 //======================================================================================================================
@@ -408,6 +414,10 @@ UE_API void UpdateParticle(
 // InTargetMode              - 0 = SimSpace, 1 = directional, blend in between
 // InAngleLimit              - max deviation from target direction in degrees
 // InAngleLimitStrength      - oscillation frequency for the angle limit softness
+// bInAccelerationMode       - target tracking only. True (default): compliance/damping cancel mass so
+//                             frequency is mass-independent. False: spring/damper acts as a true force;
+//                             heavier particles oscillate slower. The angle-limit constraint is always
+//                             acceleration-mode regardless of this flag.
 //======================================================================================================================
 UE_API void UpdateParticleTarget(
 	FSimulationState&                  State,
@@ -420,7 +430,8 @@ UE_API void UpdateParticleTarget(
 	float                              InTargetVelocityInfluence,
 	float                              InTargetMode,
 	float                              InAngleLimit,
-	float                              InAngleLimitStrength);
+	float                              InAngleLimitStrength,
+	bool                               bInAccelerationMode);
 
 //======================================================================================================================
 // Updates a single collider for the current frame. Should be called once per collider per update,
@@ -450,12 +461,13 @@ UE_API void UpdateHardDistanceConstraint(
 
 //======================================================================================================================
 // Updates a single user-defined soft distance constraint for the current frame. Recomputes the
-// target distance and compliance/damping from the given parameters. Call once per constraint per 
-// update when values have changed.
+// target distance and compliance/damping from the given parameters. Call once per constraint per
+// update when values have changed. bInAccelerationMode true (default) cancels mass from the
+// compliance/damping so natural frequency is mass-independent; false makes it a force-mode spring.
 //======================================================================================================================
 UE_API void UpdateSoftDistanceConstraint(
 	FSimulationState& State, int32 Index, float InLengthMultiplier, float InExtraLength,
-	float InStrength, float InDampingRatio, float InExtraDamping);
+	float InStrength, float InDampingRatio, float InExtraDamping, bool bInAccelerationMode);
 
 //======================================================================================================================
 // Updates a single cone limit for the current frame. Recomputes the angle limit and
@@ -522,7 +534,7 @@ inline void UpdateHardDistanceConstraint(
 //======================================================================================================================
 inline void UpdateSoftDistanceConstraint(
 	FSimulationState& State, const int32 Index, const float InLengthMultiplier, const float InExtraLength,
-	const float InStrength, const float InDampingRatio, const float InExtraDamping)
+	const float InStrength, const float InDampingRatio, const float InExtraDamping, const bool bInAccelerationMode)
 {
 	check(State.SoftDistanceConstraintInfos.IsValidIndex(Index));
 	const FSoftDistanceConstraintInfo& Info = State.SoftDistanceConstraintInfos[Index];
@@ -531,11 +543,26 @@ inline void UpdateSoftDistanceConstraint(
 	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
 	FSoftDistanceConstraint& Constraint = State.SoftDistanceConstraints[Index];
 	Constraint.TargetDistance = FSimVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
-	const float W = InStrength * TWO_PI;
-	const float InvMassSum =
-		State.Particles[Info.ParentIndex].InvMass + State.Particles[Info.ChildIndex].InvMass;
-	Constraint.Compliance = InvMassSum / FMath::Max(W * W, KINDA_SMALL_NUMBER);
-	Constraint.Damping = (2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMassSum, KINDA_SMALL_NUMBER);
+	// Clamp Strength to >= 0: a negative value would give the same Compliance magnitude as |Strength|
+	// (W is squared) but make the 2*ratio*W damping term negative, injecting energy. Strength = 0
+	// disables the spring while still letting ExtraDamping apply.
+	const float Strength = FMath::Max(InStrength, 0.0f);
+	const float W = Strength * TWO_PI;
+	const float WSquaredSafe = FMath::Max(W * W, KINDA_SMALL_NUMBER);
+	if (bInAccelerationMode)
+	{
+		// Acceleration mode bakes InvMassSum into compliance/damping so the XPBD lambda cancels mass.
+		const float InvMassSum =
+			State.Particles[Info.ParentIndex].InvMass + State.Particles[Info.ChildIndex].InvMass;
+		Constraint.Compliance = InvMassSum / WSquaredSafe;
+		Constraint.Damping = (2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMassSum, KINDA_SMALL_NUMBER);
+	}
+	else
+	{
+		// Force mode leaves mass out, so heavier (lower InvMassSum) particle pairs feel a stiffer constraint.
+		Constraint.Compliance = 1.0f / WSquaredSafe;
+		Constraint.Damping = 2.0f * InDampingRatio * W + InExtraDamping;
+	}
 }
 
 //======================================================================================================================
@@ -549,7 +576,10 @@ inline void UpdateConeLimit(
 		&& State.Particles.IsValidIndex(Info.ChildIndex));
 	FConeLimit& ConeLimit = State.ConeLimits[Index];
 	ConeLimit.Angle = FMath::DegreesToRadians(InAngleDegrees);
-	const float W = InStrength * TWO_PI;
+	// Clamp Strength to >= 0 to stop negative values producing the same Compliance magnitude as
+	// |Strength| while flipping the 2*ratio*W damping term negative (energy injection).
+	const float Strength = FMath::Max(InStrength, 0.0f);
+	const float W = Strength * TWO_PI;
 	const float InvMassSum = State.Particles[Info.GrandparentIndex].InvMass
 		+ State.Particles[Info.ParentIndex].InvMass + State.Particles[Info.ChildIndex].InvMass;
 	ConeLimit.Compliance = InvMassSum / FMath::Max(W * W, KINDA_SMALL_NUMBER);
@@ -581,14 +611,16 @@ inline void UpdateParticle(
 	const float       InMass,
 	const float       InGravityMultiplier,
 	const float       InRadius,
-	const float       InDrag,
+	const float       InDamping,
+	const bool        bInScaleDampingByInverseMass,
 	const bool        bInCollideWithColliders)
 {
 	check(State.ParticleInfos.IsValidIndex(Index) && State.Particles.IsValidIndex(Index) &&
 		State.ParticleColliders.IsValidIndex(Index));
 	FParticleInfo& Info = State.ParticleInfos[Index];
 	Info.GravityMultiplier = InGravityMultiplier;
-	Info.Drag = InDrag;
+	Info.Damping = InDamping;
+	Info.bScaleDampingByInverseMass = bInScaleDampingByInverseMass;
 	State.Particles[Index].InvMass = (Info.MovementType == ERigParticleSimulationMovementType::Simulated) ?
 		1.0f / FMath::Max(InMass, KINDA_SMALL_NUMBER) : 0.0f;
 	State.ParticleColliders[Index].Radius = InRadius;

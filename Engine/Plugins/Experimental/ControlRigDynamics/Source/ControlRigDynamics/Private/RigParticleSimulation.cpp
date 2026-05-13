@@ -78,21 +78,23 @@ static void StepParticleDynamic(
 		(Particle.Position - Particle.PrevPosition) * InDtRatio + Acceleration * FMath::Square(InDeltaTime);
 	Particle.PrevPosition = OldPosition;
 
-	// Ether drag: relax the particle's velocity toward the local ether velocity in simulation
-	// space. The coupling rate is (Info.Drag + AdditionalDrag) per unit mass, so 1/rate is the
-	// relaxation timescale for a unit-mass particle; lighter particles (higher InvMass) damp
-	// faster. AdditionalDrag is a global baseline that lets ether wind push every particle, even
-	// ones authored with Info.Drag = 0.
-	const float EffectiveDrag = Info.Drag + SimulationSpaceMotion.AdditionalDrag;
-	if (EffectiveDrag > KINDA_SMALL_NUMBER)
+	// Air/ether drag: relax the particle's velocity toward the local air/ether velocity in
+	// simulation space. Per-particle Info.Damping and the global SimulationSpaceMotion.AdditionalDamping
+	// sum into a single effective rate, and the per-particle bScaleDampingByInverseMass governs
+	// both: when true, the effective rate is divided by mass so lighter particles damp faster;
+	// when false, every particle has the same relaxation timescale regardless of mass. The global
+	// AdditionalDamping deliberately follows the per-particle flag so both terms share one mass-scaling
+	// choice - mixing mass-scaled with mass-independent within a single particle would be confusing.
+	const float EffectiveDamping = Info.Damping + SimulationSpaceMotion.AdditionalDamping;
+	if (EffectiveDamping > KINDA_SMALL_NUMBER)
 	{
 		const FSimVector R = Particle.Position;
 
-		// Ether velocity is the sum of two contributions:
+		// Air/ether velocity is the sum of two contributions:
 		// * Sim-space motion: world-at-rest as seen from the moving frame, scaled by the drag
 		//   multipliers. InertialForceAmount deliberately does not apply here - it only gates
 		//   the inertial pseudo-forces above.
-		// * External ether velocity authored by the user (wind / vortex / turbulence), applied
+		// * External air/ether velocity authored by the user (wind / vortex / turbulence), applied
 		//   1:1 without scaling by the drag multipliers.
 		const FSimVector WxR = FSimVector::CrossProduct(SimulationSpaceMotion.AngularVelocity, R);
 		const FSimVector ExtWxR = FSimVector::CrossProduct(SimulationSpaceMotion.ExternalAngularVelocity, R);
@@ -103,10 +105,12 @@ static void StepParticleDynamic(
 			+ SimulationSpaceMotion.ExternalLinearVelocity
 			+ ExtWxR;
 
-		const float DragRate = 1.0f - FMath::Exp(-EffectiveDrag * Particle.InvMass * InDeltaTime);
+		const float Exponent = Info.bScaleDampingByInverseMass
+			? EffectiveDamping * Particle.InvMass * InDeltaTime : EffectiveDamping * InDeltaTime;
+		const float DampingRate = 1.0f - FMath::Exp(-Exponent);
 
 		const FSimVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
-		const FSimVector NewVel = FMath::Lerp(CurrentVel, EtherVel, DragRate);
+		const FSimVector NewVel = FMath::Lerp(CurrentVel, EtherVel, DampingRate);
 		Particle.PrevPosition = Particle.Position - NewVel * InDeltaTime;
 	}
 }
@@ -948,7 +952,8 @@ void UpdateParticleTarget(
 	const float        InTargetVelocityInfluence,
 	const float        InTargetMode,
 	const float        InAngleLimit,
-	const float        InAngleLimitStrength)
+	const float        InAngleLimitStrength,
+	const bool         bInAccelerationMode)
 {
 	FParticleInfo& Info = State.ParticleInfos[Index];
 	const FParticle& Particle = State.Particles[Index];
@@ -968,6 +973,13 @@ void UpdateParticleTarget(
 		return;
 	}
 
+	// Clamp Strengths to >= 0. ClampMin on the UPROPERTYs only catches editor entry; Set nodes and
+	// programmatic writes can still push negative values. Without this, W = Strength * TWO_PI would
+	// flip negative and the 2*ratio*W damping term would become negative (energy injection) while
+	// Compliance = InvMass / W^2 would still produce the same stiffness as |Strength|.
+	const float Strength = FMath::Max(InStrength, 0.0f);
+	const float AngleLimitStrength = FMath::Max(InAngleLimitStrength, 0.0f);
+
 	// Unified parent lookup. ParticleInfos and Particles are parallel arrays with identical size,
 	// so a single validity check covers both.
 	const bool bHasParent = State.Particles.IsValidIndex(Info.ParentParticleIndex);
@@ -977,7 +989,7 @@ void UpdateParticleTarget(
 	// Compute and store the normalized direction from parent to this particle in the target pose.
 	// Needed when TargetMode > 0 (directional contribution) or when angle limits are active.
 	// It is intentional that both directions use the current ParentParticleTargetPosition.
-	const bool bAngleLimitActive = InAngleLimitStrength > KINDA_SMALL_NUMBER;
+	const bool bAngleLimitActive = AngleLimitStrength > KINDA_SMALL_NUMBER;
 	if ((InTargetMode > KINDA_SMALL_NUMBER || bAngleLimitActive) && ParentInfo)
 	{
 		const FSimVector& ParentTargetPos = ParentInfo->TargetPosition;
@@ -992,8 +1004,11 @@ void UpdateParticleTarget(
 		const float AngleLimitRadians = FMath::DegreesToRadians(FMath::Max(InAngleLimit, 0.0f));
 		FMath::SinCos(&ParticleTarget.SinAngleLimit, &ParticleTarget.CosAngleLimit, AngleLimitRadians);
 
-		const float W = InAngleLimitStrength * TWO_PI;
+		const float W = AngleLimitStrength * TWO_PI;
 		const float InvMassSum = Particle.InvMass + ParentParticle->InvMass;
+		// Angle limit is acceleration-mode only - bInAccelerationMode does not gate this. Force-mode
+		// behaviour on the angle limit is not supported (the limit would become useless on heavy
+		// particles, which would deflect under the parent's own corrective force).
 		ParticleTarget.AngleLimitCompliance = InvMassSum / FMath::Max(W * W, KINDA_SMALL_NUMBER);
 	}
 	else
@@ -1006,14 +1021,26 @@ void UpdateParticleTarget(
 	ParticleTarget.TargetVelocityInfluence = InTargetVelocityInfluence;
 	ParticleTarget.TargetMode = InTargetMode;
 
-	// Scale compliance by the effective inverse mass so the constraint frequency is
-	// mass-independent. Parent contribution is weighted by Alpha^2 (from the squared Jacobian).
+	// In acceleration mode (default) the effective inverse mass is folded into compliance/damping
+	// so the constraint's natural frequency is mass-independent. Parent contribution is weighted by
+	// Alpha^2 (from the squared Jacobian). In force mode the mass term drops out, so heavier
+	// particles oscillate more slowly (period proportional to sqrt(mass)).
 	const float Alpha = ParentParticle ? InTargetMode : 0.0f;
 	const float ParentInvMass = ParentParticle ? ParentParticle->InvMass : 0.0f;
 	const float InvMass = Particle.InvMass + Alpha * Alpha * ParentInvMass;
-	const float W = InStrength * TWO_PI;
-	ParticleTarget.Compliance = InvMass / FMath::Max(W * W, KINDA_SMALL_NUMBER);
-	ParticleTarget.Damping = (2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMass, KINDA_SMALL_NUMBER);
+	const float W = Strength * TWO_PI;
+	const float WSquaredSafe = FMath::Max(W * W, KINDA_SMALL_NUMBER);
+	if (bInAccelerationMode)
+	{
+		ParticleTarget.Compliance = InvMass / WSquaredSafe;
+		ParticleTarget.Damping =
+			(2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMass, KINDA_SMALL_NUMBER);
+	}
+	else
+	{
+		ParticleTarget.Compliance = 1.0f / WSquaredSafe;
+		ParticleTarget.Damping = 2.0f * InDampingRatio * W + InExtraDamping;
+	}
 }
 
 //======================================================================================================================
@@ -1126,11 +1153,8 @@ void UpdateDynamicsStep(
 				check(SimulationState.Particles.IsValidIndex(Info.ParentIndex) &&
 					SimulationState.Particles.IsValidIndex(Info.ChildIndex));
 				SolveSoftDistanceConstraint(
-					Constraint,
-					SimulationState.Particles[Info.ParentIndex],
-					SimulationState.Particles[Info.ChildIndex],
-					DeltaTime,
-					InvDeltaTime);
+					Constraint, SimulationState.Particles[Info.ParentIndex], SimulationState.Particles[Info.ChildIndex],
+					DeltaTime, InvDeltaTime);
 			}
 
 			// Cone limits (angular constraints between triples of particles)
@@ -1143,12 +1167,9 @@ void UpdateDynamicsStep(
 					SimulationState.Particles.IsValidIndex(Info.ParentIndex) &&
 					SimulationState.Particles.IsValidIndex(Info.ChildIndex));
 				SolveConeLimit(
-					ConeLimit,
-					SimulationState.Particles[Info.GrandparentIndex],
-					SimulationState.Particles[Info.ParentIndex],
-					SimulationState.Particles[Info.ChildIndex],
-					DeltaTime,
-					InvDeltaTime);
+					ConeLimit, SimulationState.Particles[Info.GrandparentIndex],
+					SimulationState.Particles[Info.ParentIndex], SimulationState.Particles[Info.ChildIndex],
+					DeltaTime, InvDeltaTime);
 			}
 
 			// Hard distance constraints come later to reduce stretching
@@ -1160,10 +1181,8 @@ void UpdateDynamicsStep(
 				check(SimulationState.Particles.IsValidIndex(Info.ParentIndex) &&
 					SimulationState.Particles.IsValidIndex(Info.ChildIndex));
 				SolveHardDistanceConstraint(
-					Constraint,
-					SimulationState.Particles[Info.ParentIndex],
-					SimulationState.Particles[Info.ChildIndex],
-					false);
+					Constraint, SimulationState.Particles[Info.ParentIndex],
+					SimulationState.Particles[Info.ChildIndex], false);
 			}
 
 			// Collisions between particles
@@ -1198,8 +1217,8 @@ void UpdateDynamicsStep(
 				FParticle& Particle = SimulationState.Particles[ParticleIndex];
 				const FParticleConfinement& Confinement = SimulationState.ParticleConfinement[ParticleIndex];
 				SolveConfinerContacts(
-					Particle, Confinement,
-					SimulationState.Confiners, SimulationState.ConfinerStrengths, InvDeltaTime);
+					Particle, Confinement, SimulationState.Confiners,
+					SimulationState.ConfinerStrengths, InvDeltaTime);
 			}
 
 			// Skeletal distance constraints come last to eliminate stretching. We also make them
@@ -1215,10 +1234,8 @@ void UpdateDynamicsStep(
 				check(SimulationState.Particles.IsValidIndex(Info.ParentIndex) &&
 					SimulationState.Particles.IsValidIndex(Info.ChildIndex));
 				SolveHardDistanceConstraint(
-					Constraint,
-					SimulationState.Particles[Info.ParentIndex],
-					SimulationState.Particles[Info.ChildIndex],
-					bOnlyMoveChild);
+					Constraint, SimulationState.Particles[Info.ParentIndex],
+					SimulationState.Particles[Info.ChildIndex], bOnlyMoveChild);
 			}
 		}
 	}

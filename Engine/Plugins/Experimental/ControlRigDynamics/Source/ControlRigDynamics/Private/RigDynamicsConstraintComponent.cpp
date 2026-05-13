@@ -15,6 +15,15 @@ void FRigDynamicsConstraintComponent::Serialize(FArchive& Ar)
 	Ar << ExtraDamping;
 	Ar << LengthMultiplier;
 	Ar << ExtraLength;
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::AccelerationModeAndDamping)
+	{
+		Ar << bAccelerationMode;
+	}
+	else if (Ar.IsLoading())
+	{
+		// Preserve current behaviour for legacy saves: the existing XPBD math is already accel mode.
+		bAccelerationMode = true;
+	}
 }
 
 //======================================================================================================================
