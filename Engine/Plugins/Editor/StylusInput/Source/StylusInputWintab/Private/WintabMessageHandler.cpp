@@ -193,6 +193,11 @@ bool FWintabMessageHandler::ProcessMessage(const HWND Hwnd, const uint32 Msg, co
 			UpdateWindowRectCallback.Execute();
 			break;
 		}
+	case WM_DISPLAYCHANGE:
+		{
+			UpdateTabletContextsCallback.Execute();
+			break;
+		}
 	default:
 		;
 	}

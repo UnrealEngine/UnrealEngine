@@ -160,47 +160,58 @@ namespace UE::StylusInput::Wintab
 
 	void SetPropertyX(FStylusInputPacket& Packet, const PACKET& WintabPacket, const int8* Data)
 	{
-		const int32& TabletContextInputWidth = reinterpret_cast<const int*>(Data)[0];
-		const int32& VirtualScreenWidth = reinterpret_cast<const int*>(Data)[1];
-
-		const RECT *const * WindowRect = reinterpret_cast<const RECT *const *>(Data + sizeof(int32) * 2);
+		const RECT *const * WindowRect = reinterpret_cast<const RECT *const *>(Data);
 		const int32& WindowOffsetX = (*WindowRect)->left;
 
-		Packet.X = static_cast<float>(WintabPacket.pkX) * VirtualScreenWidth / TabletContextInputWidth - WindowOffsetX;
+		const int32* DataInt = reinterpret_cast<const int32*>(Data + sizeof(WindowRect));
+		const int32& TabletContextInputWidth = DataInt[0];
+		const int32& VirtualScreenWidth = DataInt[1];
+		const int32& VirtualOriginX = DataInt[2];
+
+		Packet.X = static_cast<float>(WintabPacket.pkX) * VirtualScreenWidth / TabletContextInputWidth + VirtualOriginX - WindowOffsetX;
 	}
 	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyX)>);
 
-	void AssignSetPropertyXData(int8 *const Data, const int32 TabletContextInputWidth, const int32 VirtualScreenWidth, const RECT* WindowRect)
+	void AssignSetPropertyXData(int8* const Data, const int32 TabletContextInputWidth, const int32 VirtualScreenWidth, const int32 VirtualOriginX,
+	                            const RECT* WindowRect)
 	{
-		int32* DataInt = reinterpret_cast<int32*>(Data);
+		const RECT** DataRect = reinterpret_cast<const RECT**>(Data);
+		*DataRect = WindowRect;
+
+		int32* DataInt = reinterpret_cast<int32*>(Data + sizeof(DataRect));
 		*DataInt++ = TabletContextInputWidth;
 		*DataInt++ = VirtualScreenWidth;
-
-		const RECT** DataRect = reinterpret_cast<const RECT**>(DataInt);
-		*DataRect = WindowRect;
+		*DataInt = VirtualOriginX;
 	}
 
 	void SetPropertyY(FStylusInputPacket& Packet, const PACKET& WintabPacket, const int8* Data)
 	{
-		const int32& TabletContextInputHeight = reinterpret_cast<const int*>(Data)[0];
-		const int32& VirtualScreenHeight = reinterpret_cast<const int*>(Data)[1];
-
-		const RECT *const * WindowRect = reinterpret_cast<const RECT *const *>(Data + sizeof(int32) * 2);
+		const RECT *const * WindowRect = reinterpret_cast<const RECT *const *>(Data);
 		const int32& WindowOffsetY = (*WindowRect)->top;
 
-		Packet.Y = static_cast<float>(WintabPacket.pkY) * VirtualScreenHeight / TabletContextInputHeight - WindowOffsetY;
+		const int32* DataInt = reinterpret_cast<const int32*>(Data + sizeof(WindowRect));
+		const int32& TabletContextInputHeight = DataInt[0];
+		const int32& VirtualScreenHeight = DataInt[1];
+		const int32& VirtualOriginY = DataInt[2];
+
+		Packet.Y = static_cast<float>(WintabPacket.pkY) * VirtualScreenHeight / TabletContextInputHeight + VirtualOriginY - WindowOffsetY;
 	}
 	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyY)>);
 
-	void AssignSetPropertyYData(int8 *const Data, const int32 TabletContextInputHeight, const int32 VirtualScreenHeight, const RECT* WindowRect)
+	void AssignSetPropertyYData(int8* const Data, const int32 TabletContextInputHeight, const int32 VirtualScreenHeight, const int32 VirtualOriginY,
+	                            const RECT* WindowRect)
 	{
-		int32* DataInt = reinterpret_cast<int32*>(Data);
+		const RECT** DataRect = reinterpret_cast<const RECT**>(Data);
+		*DataRect = WindowRect;
+
+		int32* DataInt = reinterpret_cast<int32*>(Data + sizeof(DataRect));
 		*DataInt++ = TabletContextInputHeight;
 		*DataInt++ = VirtualScreenHeight;
-
-		const RECT** DataRect = reinterpret_cast<const RECT**>(DataInt);
-		*DataRect = WindowRect;
+		*DataInt = VirtualOriginY;
 	}
+
+	static_assert(sizeof(const RECT*) + sizeof(int32) * 3 <= FPacketPropertyHandler::SetPropertyDataBufferLength,
+	              "FPacketPropertyHandler::SetPropertyData buffer too small for X/Y property data");
 
 	void SetPropertyZ(FStylusInputPacket& Packet, const PACKET& WintabPacket, const int8* Data)
 	{
@@ -371,7 +382,9 @@ namespace UE::StylusInput::Wintab
 				FPacketPropertyHandler& PropertyHandler = AddProperty(EPacketPropertyType::X, static_cast<ETabletPropertyMetricUnit>(Axis.axUnits), Axis.axMin,
 				                                                      Axis.axMax, Fix32ToFloat(Axis.axResolution));
 				PropertyHandler.SetProperty = &SetPropertyX;
-				AssignSetPropertyXData(PropertyHandler.SetPropertyData, WintabContext.lcInExtX, WintabAPI.GetSystemMetrics(SM_CXVIRTUALSCREEN), &WindowRect);
+				AssignSetPropertyXData(PropertyHandler.SetPropertyData, WintabContext.lcInExtX,
+				                       WintabAPI.GetSystemMetrics(SM_CXVIRTUALSCREEN), WintabAPI.GetSystemMetrics(SM_XVIRTUALSCREEN),
+				                       &WindowRect);
 			}
 			else
 			{
@@ -388,7 +401,9 @@ namespace UE::StylusInput::Wintab
 				FPacketPropertyHandler& PropertyHandler = AddProperty(EPacketPropertyType::Y, static_cast<ETabletPropertyMetricUnit>(Axis.axUnits), Axis.axMin,
 				                                                      Axis.axMax, Fix32ToFloat(Axis.axResolution));
 				PropertyHandler.SetProperty = &SetPropertyY;
-				AssignSetPropertyYData(PropertyHandler.SetPropertyData, WintabContext.lcInExtY, WintabAPI.GetSystemMetrics(SM_CYVIRTUALSCREEN), &WindowRect);
+				AssignSetPropertyYData(PropertyHandler.SetPropertyData, WintabContext.lcInExtY,
+				                       WintabAPI.GetSystemMetrics(SM_CYVIRTUALSCREEN), WintabAPI.GetSystemMetrics(SM_YVIRTUALSCREEN),
+				                       &WindowRect);
 			}
 			else
 			{
