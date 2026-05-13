@@ -24,7 +24,7 @@ struct FStreamableHandle;
 enum class ECommonInputType : uint8;
 enum EOrientation : int;
 
-DECLARE_EVENT_OneParam(FCommonAnalogCursor, FVirtualPointerVisibilityChanged, bool);
+DECLARE_EVENT_OneParam(FCommonAnalogCursor, FVirtualPointerEnabledChanged, bool);
 
 /**
  * Analog cursor preprocessor that tastefully hijacks things a bit to support controller navigation by moving a hidden cursor around based on focus.
@@ -71,10 +71,11 @@ public:
 	UE_API TWeakPtr<SWidget> GetLastCursorTarget() const;
 
 	UE_API bool IsUsingFakeTouch() const;
+	UE_API bool IsVirtualPointerEnabled() const;
 	UE_API bool IsUsingVirtualPointer() const;
 	UE_API void SetVirtualPointerVisibility(bool bVisible);
 
-	UE_API FVirtualPointerVisibilityChanged& GetOnVirtualPointerVisibilityChanged();
+	UE_API FVirtualPointerEnabledChanged& GetOnVirtualPointerEnabledChanged();
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
@@ -125,7 +126,7 @@ protected:
 	
 	bool bShouldHandleRightAnalog = true;
 
-	FVirtualPointerVisibilityChanged OnVirtualPointerVisibilityChanged;
+	FVirtualPointerEnabledChanged OnVirtualPointerEnabledChanged;
 
 private:
 
@@ -154,7 +155,8 @@ private:
 	float TimeUntilScrollUpdate = 0.f;
 
 	bool bShowVirtualPointer = false;
-	bool bLastBroadcastVirtualPointerVisible = false;
+	bool bLastBroadcastVirtualPointerEnabled = false;
+	bool bDidEnableSoftwareCursorWidgets = false;
 	ECursorVisualState CurrentVirtualPointerVisualState = ECursorVisualState::Default;
 	bool bVirtualAcceptDown = false;
 	float HoldElapsedTime = 0.f;

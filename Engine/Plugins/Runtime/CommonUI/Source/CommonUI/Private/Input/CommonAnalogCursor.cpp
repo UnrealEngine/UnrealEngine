@@ -709,15 +709,17 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 	FSlateApplication& SlateApp = FSlateApplication::Get();
 	if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
 	{
-		const bool bVirtualPointerEnabled = IsUsingVirtualPointer();
-		if (bVirtualPointerEnabled != bLastBroadcastVirtualPointerVisible)
+		const bool bVirtualPointerEnabled = IsVirtualPointerEnabled();
+		if (bVirtualPointerEnabled != bLastBroadcastVirtualPointerEnabled)
 		{
-			bLastBroadcastVirtualPointerVisible = bVirtualPointerEnabled;
-			OnVirtualPointerVisibilityChanged.Broadcast(bVirtualPointerEnabled);
+			bLastBroadcastVirtualPointerEnabled = bVirtualPointerEnabled;
+			OnVirtualPointerEnabledChanged.Broadcast(bVirtualPointerEnabled);
 		}
-		const bool bShowCursor = bIsAnalogMovementEnabled || ActionRouter.ShouldAlwaysShowCursor() || ActiveInputMethod == ECommonInputType::MouseAndKeyboard || bVirtualPointerEnabled;
 
-		if (!bShowCursor || bVirtualPointerEnabled)
+		const bool bIsUsingVirtualPointer = IsUsingVirtualPointer();
+		const bool bShowCursor = bIsAnalogMovementEnabled || ActionRouter.ShouldAlwaysShowCursor() || ActiveInputMethod == ECommonInputType::MouseAndKeyboard || bIsUsingVirtualPointer;
+
+		if (!bShowCursor || bIsUsingVirtualPointer)
 		{
 			SlateApp.SetPlatformCursorVisibility(false);
 		}
@@ -726,7 +728,7 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 		{
 			APlayerController* PC = LocalPlayer->GetPlayerController(ActionRouter.GetWorld());
 			// Also show virtual pointer when on gamepad with cursor visible (e.g. UI menu), not only when IsUsingVirtualPointer()
-			const bool bShouldShowVirtualPointerWidget = bVirtualPointerEnabled || (IsUsingGamepad() && PC && PC->ShouldShowMouseCursor());
+			const bool bShouldShowVirtualPointerWidget = bIsUsingVirtualPointer || (IsUsingGamepad() && PC && PC->ShouldShowMouseCursor());
 
 			if (PC)
 			{
@@ -747,6 +749,13 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 						ViewportClient->SetSoftwareCursorWidget(EMouseCursor::Custom, GetOrLoadDefaultVirtualPointer());
 					}
 					ViewportClient->SetUseSoftwareCursorWidgets(bShouldShowVirtualPointerWidget);
+					bDidEnableSoftwareCursorWidgets = bShouldShowVirtualPointerWidget;
+					FSlateApplication::Get().QueryCursor();
+				}
+				else if (bDidEnableSoftwareCursorWidgets)
+				{
+					ViewportClient->SetUseSoftwareCursorWidgets(false);
+					bDidEnableSoftwareCursorWidgets = false;
 					FSlateApplication::Get().QueryCursor();
 				}
 			}
@@ -765,9 +774,14 @@ bool FCommonAnalogCursor::IsUsingFakeTouch() const
 	return FSlateApplication::Get().IsFakingTouchEvents() && ActiveInputMethod == ECommonInputType::Touch;
 }
 
+bool FCommonAnalogCursor::IsVirtualPointerEnabled() const
+{
+	return bEnableCommonUIVirtualPointer && bShowVirtualPointer;
+}
+
 bool FCommonAnalogCursor::IsUsingVirtualPointer() const
 {
-	return (IsUsingGamepad() || IsUsingFakeTouch()) && bEnableCommonUIVirtualPointer && bShowVirtualPointer;
+	return (IsUsingGamepad() || IsUsingFakeTouch()) && IsVirtualPointerEnabled();
 }
 
 void FCommonAnalogCursor::SetVirtualPointerVisibility(bool bVisible)
@@ -785,9 +799,9 @@ void FCommonAnalogCursor::SetVirtualPointerVisibility(bool bVisible)
 	UpdateVirtualPointerVisualState();
 }
 
-FVirtualPointerVisibilityChanged& FCommonAnalogCursor::GetOnVirtualPointerVisibilityChanged()
+FVirtualPointerEnabledChanged& FCommonAnalogCursor::GetOnVirtualPointerEnabledChanged()
 {
-	return OnVirtualPointerVisibilityChanged;
+	return OnVirtualPointerEnabledChanged;
 }
 
 bool FCommonAnalogCursor::ShouldHideCursor() const

@@ -329,7 +329,7 @@ void UCommonUIActionRouterBase::Initialize(FSubsystemCollectionBase& Collection)
 		{
 			AnalogCursor = MakeAnalogCursor();
 			PostAnalogCursorCreate();
-			AnalogCursor->GetOnVirtualPointerVisibilityChanged().AddUObject(this, &UCommonUIActionRouterBase::HandleVirtualPointerVisibility);
+			AnalogCursor->GetOnVirtualPointerEnabledChanged().AddUObject(this, &UCommonUIActionRouterBase::HandleVirtualPointerEnabled);
 
 			if (bCheckGameViewportClientValid && !GEngine->GameViewportClientClass->IsChildOf<UCommonGameViewportClient>())
 			{
@@ -377,7 +377,7 @@ void UCommonUIActionRouterBase::Deinitialize()
 		SlateApplication.UnregisterInputPreProcessor(AnalogCursor);
 		if (AnalogCursor.IsValid())
 		{
-			AnalogCursor->GetOnVirtualPointerVisibilityChanged().RemoveAll(this);
+			AnalogCursor->GetOnVirtualPointerEnabledChanged().RemoveAll(this);
 			AnalogCursor->Deinitialize();
 			AnalogCursor.Reset();
 		}
@@ -878,9 +878,9 @@ bool UCommonUIActionRouterBase::ShouldAlwaysShowCursor() const
 	{
 		bUsingMouseForTouch |= GameViewportClient->GetUseMouseForTouch();
 	}
-	bool bUsingVirtualPointer = AnalogCursor.IsValid() ? AnalogCursor->IsUsingVirtualPointer()  : false;
+	bool bVirtualPointerEnabled = AnalogCursor.IsValid() ? AnalogCursor->IsVirtualPointerEnabled() : false;
 
-	return bAlwaysShowCursor || bUsingMouseForTouch || bUsingVirtualPointer;
+	return bAlwaysShowCursor || bUsingMouseForTouch || bVirtualPointerEnabled;
 }
 
 ECommonInputMode UCommonUIActionRouterBase::GetActiveInputMode(ECommonInputMode DefaultInputMode) const
@@ -890,7 +890,17 @@ ECommonInputMode UCommonUIActionRouterBase::GetActiveInputMode(ECommonInputMode 
 
 EMouseCaptureMode UCommonUIActionRouterBase::GetActiveMouseCaptureMode(EMouseCaptureMode DefaultMouseCapture) const
 {
-	return ActiveInputConfig.IsSet() ? ActiveInputConfig.GetValue().GetMouseCaptureMode() : DefaultMouseCapture;
+	EMouseCaptureMode Mode = ActiveInputConfig.IsSet() ? ActiveInputConfig.GetValue().GetMouseCaptureMode() : DefaultMouseCapture;
+	
+	const bool bVirtualPointerEnabled = AnalogCursor.IsValid() ? AnalogCursor->IsVirtualPointerEnabled() : false;
+	if (bVirtualPointerEnabled && Mode == EMouseCaptureMode::CapturePermanently)
+	{
+		// While VP is enabled, mouse-up releases capture each click, so plain CapturePermanently drops
+		// every subsequent mouse-down in FSceneViewport (HasMouseCapture()=false on entry).
+		Mode = EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown;
+	}
+
+	return Mode;
 }
 
 void UCommonUIActionRouterBase::HandleRootWidgetSlateReleased(TWeakPtr<FActivatableTreeRoot> WeakRoot)
@@ -1083,7 +1093,7 @@ void UCommonUIActionRouterBase::HandlePostGarbageCollect()
 	}
 }
 
-void UCommonUIActionRouterBase::HandleVirtualPointerVisibility(bool bVisible)
+void UCommonUIActionRouterBase::HandleVirtualPointerEnabled(bool bEnabled)
 {
 	RefreshUIInputConfig();
 }
@@ -2055,7 +2065,7 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 
 					const bool bWasCursorHidden = !PC->ShouldShowMouseCursor();
 
-					GameViewportClient->SetMouseCaptureMode(NewConfig.GetMouseCaptureMode());
+					GameViewportClient->SetMouseCaptureMode(GetActiveMouseCaptureMode()); // ActiveInputConfig has already been updated with NewConfig
 					GameViewportClient->SetHideCursorDuringCapture(NewConfig.HideCursorDuringViewportCapture() && !ShouldAlwaysShowCursor());
 					GameViewportClient->SetMouseLockMode(NewConfig.GetMouseLockMode());
 
