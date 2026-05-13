@@ -17,6 +17,7 @@
 
 #include "DynamicMesh/DynamicMeshTriangleAttribute.h"
 #include "Parameterization/DynamicMeshUVEditor.h"
+#include "Parameterization/MeshUVPacking.h"
 #include "MeshQueries.h"
 
 #include "VEUV/VEUVOptimizer.h"
@@ -383,6 +384,25 @@ namespace MegaMeshChannelCollectionLocals
 		}
 	}
 
+	/**
+	 * Repack a UV overlay's islands without per-island rescaling, using the section domain's target resolution and gutter
+	 */
+	void PackUVOverlayPreservingScale(Geometry::FDynamicMeshUVOverlay* UVOverlay, const FSectionDomainMapping& InSectionDomainMapping)
+	{
+		const int32 EffectiveRes = FMath::Min(InSectionDomainMapping.MinImageResolution, InSectionDomainMapping.MaxImageResolution);
+		const float GutterTexels = FMath::Max(1.0f, InSectionDomainMapping.GetGutterTexelCount());
+		// StandardPack uses a 1-pixel gutter at its rasterization resolution (its GutterSize parameter is only for StackPack)
+		// Set TargetRes such that one pixel covers GutterTexels output texels at the final atlas scale
+		const int32 PackTargetRes = FMath::Max(1, FMath::RoundToInt(EffectiveRes / GutterTexels));
+
+		UVOverlay->SplitBowties();
+		Geometry::FDynamicMeshUVPacker Packer(UVOverlay);
+		Packer.TextureResolution = PackTargetRes;
+		Packer.bAllowFlips = false;
+		Packer.bPreserveScale = true;
+		Packer.StandardPack();
+	}
+
 	void CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, TArray<TArray<int32>>& OutIslandTriangles)
 	{
 		// Before packing UVs, compute from-scratch UV layouts if needed
@@ -417,14 +437,7 @@ namespace MegaMeshChannelCollectionLocals
 							// Quick initial UV layout method, TODO: revisit algorithm choice and scale
 							Geometry::FDynamicMeshUVEditor UVEditor(&Mesh, 0, true);
 							UVEditor.SetTriangleUVsFromBoxProjection(AllMeshTIDs, [](const FVector3d& V) { return V; }, Geometry::FFrame3d(), FVector3d(100, 100, 100));
-							// Cap EffectiveRes at MaxImageResolution to match the final ImageResolution ceiling
-							const int32 EffectiveRes = FMath::Min(InSectionDomainMapping.MinImageResolution, InSectionDomainMapping.MaxImageResolution);
-							const float GutterTexels = FMath::Max(1.0f, InSectionDomainMapping.GetGutterTexelCount());
-							
-							// QuickPack ignores GutterSize and uses 1-pixel gutters at its rasterization resolution --
-							// Set TargetRes such that one pixel covers GutterTexels output texels at the final atlas scale
-							const int32 QuickPackTargetRes = FMath::Max(1, FMath::RoundToInt(EffectiveRes / GutterTexels));
-							UVEditor.QuickPack(QuickPackTargetRes);
+							PackUVOverlayPreservingScale(Mesh.Attributes()->GetUVLayer(0), InSectionDomainMapping);
 							UVEditor.ScaleUVAreaTo3DArea(AllMeshTIDs, true, .00001);
 						}
 					},
