@@ -167,7 +167,7 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync actor desc data from world to TEDS"),
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
 				.SetExecutionMode(EExecutionMode::GameThread),
 				[](IQueryContext& Context, RowHandle ActorDescRow, const FWorldPartitionHandleColumn& ActorDescColumn, FGuidColumn& GuidColumn,
 					FTypedElementLabelColumn& LabelColumn, FTypedElementClassTypeInfoColumn& TypeInfoColumn, const FTypedElementWorldColumn& WorldColumn)
