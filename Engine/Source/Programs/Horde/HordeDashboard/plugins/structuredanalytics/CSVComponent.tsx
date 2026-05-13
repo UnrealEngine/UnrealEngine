@@ -47,8 +47,6 @@ export const CSVTable: React.FC<{ dataProvider: IDataProvider, columnProvider: I
     // #region -- Refs & State --
 
     const containerRef = useRef<HTMLDivElement>(null);
-    const topScrollRef = useRef<HTMLDivElement>(null);
-    const topScrollInnerRef = useRef<HTMLDivElement>(null);
     const [scrollWidth, setScrollWidth] = useState<number>(0);
     const [sortColumn, setSortColumn] = useState<string | null>(null);
     const [sortDirection, setSortDirection] = useState<SortDirection>(null);
@@ -145,19 +143,6 @@ export const CSVTable: React.FC<{ dataProvider: IDataProvider, columnProvider: I
             return sortDirection === "asc" ? comparison : -comparison;
         });
     }, [dataProvider.data, sortColumn, sortDirection]);
-
-    // Synchronize scrolling between top and bottom scrollbars
-    const handleTopScroll = useCallback(() => {
-        if (topScrollRef.current && containerRef.current) {
-            containerRef.current.scrollLeft = topScrollRef.current.scrollLeft;
-        }
-    }, []);
-
-    const handleBottomScroll = useCallback(() => {
-        if (topScrollRef.current && containerRef.current) {
-            topScrollRef.current.scrollLeft = containerRef.current.scrollLeft;
-        }
-    }, []);
 
     // #endregion -- Callback Construction --
 
@@ -340,31 +325,10 @@ export const CSVTable: React.FC<{ dataProvider: IDataProvider, columnProvider: I
 
     return (
         <>
-            {/* Top scrollbar */}
-            <div
-                ref={topScrollRef}
-                onScroll={handleTopScroll}
-                style={{
-                    width: 'calc(100% - 4px)',
-                    overflowX: 'auto',
-                    overflowY: 'hidden',
-                    marginRight: '4px',
-                }}
-            >
-                <div
-                    ref={topScrollInnerRef}
-                    style={{
-                        width: scrollWidth > 0 ? `${scrollWidth}px` : '100%',
-                        height: '1px',
-                    }}
-                />
-            </div>
-
             {/* Table container */}
             <div
                 id="d3-container"
                 ref={containerRef}
-                onScroll={handleBottomScroll}
                 style={{
                     height: '80%',
                     width: 'calc(100% - 4px)',
