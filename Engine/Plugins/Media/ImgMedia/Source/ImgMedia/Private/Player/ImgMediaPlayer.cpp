@@ -383,6 +383,12 @@ void FImgMediaPlayer::TickInput(FTimespan DeltaTime, FTimespan /*Timecode*/)
 		return;
 	}
 
+	// Sync the loader's paused-refresh flag from the player state every tick. Anything that
+	// isn't actively Playing - Stopped (e.g. "play on open" disabled), Paused, Preparing -
+	// counts as paused for refresh purposes: the play head doesn't advance, so the displayed
+	// frame's tiles should be allowed to refresh when visibility inputs change.
+	Loader->SetIsPaused(CurrentState != EMediaState::Playing);
+
 	Loader->TickFrame();
 
 	// finalize loader initialization
@@ -582,11 +588,6 @@ bool FImgMediaPlayer::Seek(const FTimespan& Time, const FMediaSeekParams& InAddi
 	if (CurrentState == EMediaState::Stopped)
 	{
 		CurrentState = EMediaState::Paused;
-
-		if (Loader.IsValid())
-		{
-			Loader->SetIsPaused(true);
-		}
 	}
 
 	CurrentTime = Time;
@@ -647,11 +648,6 @@ bool FImgMediaPlayer::SetRate(float Rate)
 		LastNonZeroRate = Rate;
 		CurrentState = EMediaState::Playing;
 
-		if (Loader.IsValid())
-		{
-			Loader->SetIsPaused(false);
-		}
-
 		EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackResumed);
 
 		return true;
@@ -663,11 +659,6 @@ bool FImgMediaPlayer::SetRate(float Rate)
 		LastNonZeroRate = CurrentRate;
 		CurrentRate = Rate;
 		CurrentState = EMediaState::Paused;
-
-		if (Loader.IsValid())
-		{
-			Loader->SetIsPaused(true);
-		}
 
 		EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackSuspended);
 		return true;
