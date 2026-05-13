@@ -68,6 +68,7 @@ public:
 	virtual void PostInitProperties() override;
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual void PostLoad() override;
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	//~ End UObject overrides
 
 	/** Get the unique ID of this schema */
@@ -158,8 +159,8 @@ public:
 	FSoftObjectPath ParentSchema;
 
 	/** The thumbnail image to use for this schema and assemblies built from this schema */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
-	TObjectPtr<UTexture2D> ThumbnailImage;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default", meta = (DisplayName = "Thumbnail Image"))
+	TSoftObjectPtr<UTexture2D> ThumbnailTexture;
 
 	/**
 	 * If checked, the selected override will be used to initialize the Level property for a new Assembly made from this Schema.
@@ -191,10 +192,17 @@ public:
 	/** Metadata key identifying the schema's DefaultLevel as a linkable target. */
 	static CINEASSEMBLYTOOLS_API const FString DefaultLevelMetadataKey;
 
+	/** Asset registry tag holding the soft object path of the schema's thumbnail texture, so thumbnail display can resolve without loading the schema. */
+	static CINEASSEMBLYTOOLS_API const FName AssetRegistryTag_ThumbnailTexture;
+
 	static CINEASSEMBLYTOOLS_API const FName SchemaGuidPropertyName;
 
 protected:
-#if WITH_EDITORONLY_DATA 
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "ThumbnailImage is deprecated. Use ThumbnailTexture instead (now a soft reference).")
+	UPROPERTY()
+	TObjectPtr<UTexture2D> ThumbnailImage_DEPRECATED;
+
 	UE_DEPRECATED(5.8, "Subsequences to create are now represented by the SubAssembly sections of the TemplateSequence.")
 	UPROPERTY()
 	TArray<FString> SubsequencesToCreate_DEPRECATED;

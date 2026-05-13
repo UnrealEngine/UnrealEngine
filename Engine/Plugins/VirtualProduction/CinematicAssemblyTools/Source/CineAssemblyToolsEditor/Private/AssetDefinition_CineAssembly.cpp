@@ -3,13 +3,13 @@
 #include "AssetDefinition_CineAssembly.h"
 #include "AssetToolsModule.h"
 #include "CineAssembly.h"
+#include "CineAssemblyAssetTags.h"
+#include "CineAssemblySchema.h"
 #include "CineAssemblyToolsStyle.h"
 #include "CineAssemblyEditorFunctionLibrary.h"
 #include "CineAssemblyToolsEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
-
-DEFINE_LOG_CATEGORY_STATIC(LogCineAssemblyDefinition, Log, All)
 
 FText UAssetDefinition_CineAssembly::GetAssetDisplayName() const
 {
@@ -18,8 +18,14 @@ FText UAssetDefinition_CineAssembly::GetAssetDisplayName() const
 
 FText UAssetDefinition_CineAssembly::GetAssetDisplayName(const FAssetData& AssetData) const
 {
-	const FAssetDataTagMapSharedView::FFindTagResult AssemblyType = AssetData.TagsAndValues.FindTag(UCineAssembly::AssetRegistryTag_AssemblyType);
+	const FAssetData SchemaAssetData = UE::CineAssemblyTools::Private::GetSchemaAssetData(AssetData);
+	if (SchemaAssetData.IsValid())
+	{
+		return FText::FromName(SchemaAssetData.AssetName);
+	}
 
+	// Fallback to the older AssemblyType tag
+	const FAssetDataTagMapSharedView::FFindTagResult AssemblyType = AssetData.TagsAndValues.FindTag(UCineAssembly::AssetRegistryTag_AssemblyType);
 	if (AssemblyType.IsSet())
 	{
 		return FText::FromString(AssemblyType.GetValue());
@@ -59,26 +65,40 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_CineAssembly::GetAssetCateg
 
 const FSlateBrush* UAssetDefinition_CineAssembly::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const
 {
-	if (const UCineAssembly* const CineAssembly = Cast<UCineAssembly>(InAssetData.GetAsset()))
+	using namespace UE::CineAssemblyTools::Private;
+
+	FCineAssemblyToolsStyle& Style = FCineAssemblyToolsStyle::Get();
+	const FSlateBrush* DefaultBrush = Style.GetBrush("ClassThumbnail.CineAssembly");
+
+	const FAssetData SchemaAssetData = GetSchemaAssetData(InAssetData);
+	if (!SchemaAssetData.IsValid())
 	{
-		const UCineAssemblySchema* Schema = CineAssembly->GetSchema();
-		if (Schema && Schema->ThumbnailImage)
-		{
-			// Use the thumbnail brush associated with the schema
-			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-			TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(UCineAssemblySchema::StaticClass()).Pin();
-
-			if (AssetTypeActions)
-			{
-				const FAssetData AssetData = FAssetData(Schema);
-				const FName AssetClassName = AssetData.AssetClassPath.GetAssetName();
-
-				return AssetTypeActions->GetThumbnailBrush(AssetData, AssetClassName);
-			}
-		}
+		return DefaultBrush;
 	}
 
-	return FCineAssemblyToolsStyle::Get().GetBrush("ClassThumbnail.CineAssembly");
+	const FGuid SchemaGuid = GetSchemaID(SchemaAssetData, UCineAssemblySchema::SchemaGuidPropertyName);
+	if (!SchemaGuid.IsValid())
+	{
+		return DefaultBrush;
+	}
+
+	const FName ThumbnailBrushName = Style.GetThumbnailBrushNameForSchema(SchemaGuid);
+	const FSlateBrush* ThumbnailBrush = Style.GetBrush(ThumbnailBrushName);
+
+	if (!ThumbnailBrush || ThumbnailBrush == Style.GetDefaultBrush())
+	{
+		const FSoftObjectPath ThumbnailPath = GetSchemaThumbnailPath(SchemaAssetData);
+		if (ThumbnailPath.IsNull())
+		{
+			return DefaultBrush;
+		}
+
+		UTexture2D* Texture = Cast<UTexture2D>(ThumbnailPath.TryLoad());
+		Style.SetThumbnailBrushTextureForSchema(SchemaGuid, Texture);
+		ThumbnailBrush = Style.GetBrush(ThumbnailBrushName);
+	}
+
+	return ThumbnailBrush;
 }
 
 EAssetCommandResult UAssetDefinition_CineAssembly::OpenAssets(const FAssetOpenArgs& OpenArgs) const

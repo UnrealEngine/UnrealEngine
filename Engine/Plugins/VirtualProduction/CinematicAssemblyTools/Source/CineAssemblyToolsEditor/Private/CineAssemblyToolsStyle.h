@@ -5,6 +5,8 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 
+#include "Misc/Guid.h"
+
 class UTexture2D;
 
 /** Slate style set that defines all the styles for the Cinematic Assembly Tools */
@@ -16,15 +18,15 @@ public:
 	/** Access the singleton instance for this style set */
 	static FCineAssemblyToolsStyle& Get();
 
-	/** Returns the name of the thumbnail brush associated with the input schema */
-	FName GetThumbnailBrushNameForSchema(const FString& SchemaName) const;
+	/** Returns the name of the thumbnail brush associated with the schema identified by the input GUID */
+	FName GetThumbnailBrushNameForSchema(const FGuid& SchemaGuid) const;
 
-	/** 
-	 * Sets the texture resource used by the thumbnail brush associated with the input schema.
-	 * If the input schema does not have a thumbnail brush associated with it yet, a new one will be created first.
+	/**
+	 * Sets the texture resource used by the thumbnail brush associated with the schema identified by the input GUID.
+	 * If the schema does not have a thumbnail brush associated with it yet, a new one will be created first.
 	 * If the texture resource is null, the brush will fallback to using a predefined icon.
 	 */
-	void SetThumbnailBrushTextureForSchema(const FString& SchemaName, UTexture2D* BrushTexture);
+	void SetThumbnailBrushTextureForSchema(const FGuid& SchemaGuid, UTexture2D* BrushTexture);
 
 private:
 

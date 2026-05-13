@@ -12,12 +12,15 @@
 #include "MovieScene.h"
 #include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
+#include "UObject/AssetRegistryTagsContext.h"
 
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
 #endif
 
 const FName UCineAssemblySchema::SchemaGuidPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, SchemaGuid);
+const FName UCineAssemblySchema::AssetRegistryTag_ThumbnailTexture = "SchemaThumbnailTexture";
+
 const FString UCineAssemblySchema::DefaultLevelMetadataKey = TEXT("DefaultLevel");
 
 UCineAssemblySchema::UCineAssemblySchema()
@@ -87,6 +90,12 @@ void UCineAssemblySchema::PostLoad()
 
 #if WITH_EDITOR
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ThumbnailImage_DEPRECATED && ThumbnailTexture.IsNull())
+	{
+		ThumbnailTexture = ThumbnailImage_DEPRECATED.Get();
+		ThumbnailImage_DEPRECATED = nullptr;
+	}
+
 	// Fix-up old schema assets that were created before support was added for the fully editable template sequence
 	// If a top-level Template was previously set, use it to initialize the TemplateSequence
 	if (TemplateSequence && TemplateSequence->GetMovieScene())
@@ -175,6 +184,14 @@ void UCineAssemblySchema::PostLoad()
 			}
 		}
 	}
+}
+
+void UCineAssemblySchema::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+	const FString TagValue = !ThumbnailTexture.IsNull() ? ThumbnailTexture.ToSoftObjectPath().ToString() : FString();
+	Context.AddTag(FAssetRegistryTag(AssetRegistryTag_ThumbnailTexture, TagValue, FAssetRegistryTag::TT_Hidden));
 }
 
 FString UCineAssemblySchema::GetDefaultAssemblyName() const

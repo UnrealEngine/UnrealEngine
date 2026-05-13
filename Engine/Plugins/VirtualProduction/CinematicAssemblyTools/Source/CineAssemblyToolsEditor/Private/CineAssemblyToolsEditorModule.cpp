@@ -107,6 +107,9 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 	// Register the SubAssembly Track Editor used by the Schema Sequencer tool
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	RegisterSubTrackEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FSubAssemblyTrackEditor::CreateTrackEditor));
+
+	// Listen for property changes on UCineAssemblySchema so that the Style brush cache stays in sync
+	SchemaPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FCineAssemblyToolsEditorModule::OnSchemaPropertyChanged);
 }
 
 void FCineAssemblyToolsEditorModule::RegisterProductionExtension(const UScriptStruct& DataScriptStruct)
@@ -198,6 +201,7 @@ void FCineAssemblyToolsEditorModule::OnPostEngineInit()
 void FCineAssemblyToolsEditorModule::ShutdownModule()
 {
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(SchemaPropertyChangedHandle);
 	TakeRecorderIntegration.Reset();
 
 	if (UObjectInitialized() && FSlateApplication::IsInitialized())
@@ -234,6 +238,23 @@ void FCineAssemblyToolsEditorModule::ShutdownModule()
 	GConfig->EmptySection(*OpenTabSection, GEditorPerProjectIni);
 	SaveOpenTabs(ManagedAssemblyTabs);
 	SaveOpenTabs(ManagedSchemaTabs);
+}
+
+void FCineAssemblyToolsEditorModule::OnSchemaPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	const UCineAssemblySchema* Schema = Cast<UCineAssemblySchema>(Object);
+	if (!Schema)
+	{
+		return;
+	}
+
+	if (PropertyChangedEvent.GetPropertyName() != GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, ThumbnailTexture))
+	{
+		return;
+	}
+
+	UTexture2D* Texture = Schema->ThumbnailTexture.LoadSynchronous();
+	FCineAssemblyToolsStyle::Get().SetThumbnailBrushTextureForSchema(Schema->GetSchemaGuid(), Texture);
 }
 
 void FCineAssemblyToolsEditorModule::RegisterTokens()

@@ -2,6 +2,7 @@
 
 #include "AssetDefinition_CineAssemblySchema.h"
 
+#include "CineAssemblyAssetTags.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblyToolsEditorModule.h"
 #include "CineAssemblyToolsStyle.h"
@@ -32,25 +33,34 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_CineAssemblySchema::GetAsse
 
 const FSlateBrush* UAssetDefinition_CineAssemblySchema::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const
 {
-	if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(InAssetData.GetAsset()))
+	using namespace UE::CineAssemblyTools::Private;
+
+	FCineAssemblyToolsStyle& Style = FCineAssemblyToolsStyle::Get();
+	const FSlateBrush* DefaultBrush = Style.GetBrush("ClassThumbnail.CineAssemblySchema");
+
+	const FGuid SchemaID = GetSchemaID(InAssetData, UCineAssemblySchema::SchemaGuidPropertyName);
+	if (!SchemaID.IsValid())
 	{
-		FCineAssemblyToolsStyle& Style = FCineAssemblyToolsStyle::Get();
-
-		// Get the thumbnail brush associated with this schema asset
-		const FName ThumbnailBrushName = Style.GetThumbnailBrushNameForSchema(CineAssemblySchema->SchemaName);
-		const FSlateBrush* ThumbnailBrush = Style.GetBrush(ThumbnailBrushName);
-
-		// If no thumbnail brush exists yet for this schema, create a new one
-		if (!ThumbnailBrush || ThumbnailBrush == Style.GetDefaultBrush())
-		{
-			Style.SetThumbnailBrushTextureForSchema(CineAssemblySchema->SchemaName, CineAssemblySchema->ThumbnailImage);
-			ThumbnailBrush = Style.GetBrush(ThumbnailBrushName);
-		}
-
-		return ThumbnailBrush;
+		return DefaultBrush;
 	}
 
-	return FCineAssemblyToolsStyle::Get().GetBrush("ClassThumbnail.CineAssemblySchema");
+	const FName ThumbnailBrushName = Style.GetThumbnailBrushNameForSchema(SchemaID);
+	const FSlateBrush* ThumbnailBrush = Style.GetBrush(ThumbnailBrushName);
+
+	if (!ThumbnailBrush || ThumbnailBrush == Style.GetDefaultBrush())
+	{
+		const FSoftObjectPath ThumbnailPath = GetSchemaThumbnailPath(InAssetData);
+		if (ThumbnailPath.IsNull())
+		{
+			return DefaultBrush;
+		}
+
+		UTexture2D* Texture = Cast<UTexture2D>(ThumbnailPath.TryLoad());
+		Style.SetThumbnailBrushTextureForSchema(SchemaID, Texture);
+		ThumbnailBrush = Style.GetBrush(ThumbnailBrushName);
+	}
+
+	return ThumbnailBrush;
 }
 
 FAssetSupportResponse UAssetDefinition_CineAssemblySchema::CanRename(const FAssetData& InAsset) const

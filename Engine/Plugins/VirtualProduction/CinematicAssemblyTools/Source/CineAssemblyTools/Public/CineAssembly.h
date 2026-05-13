@@ -385,6 +385,10 @@ public:
 
 	/** The asset registry tag that contains the assembly type information */
 	static CINEASSEMBLYTOOLS_API const FName AssetRegistryTag_AssemblyType;
+
+	/** The asset registry tag that contains the value of the associated Schema ID */
+	static CINEASSEMBLYTOOLS_API const FName AssetRegistryTag_SchemaGuid;
+
 	static CINEASSEMBLYTOOLS_API const FName AssemblyGuidPropertyName;
 
 private:
