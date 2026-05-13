@@ -752,7 +752,12 @@ namespace Audio
 
 		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped)
 		{
-			AudioStreamInfo.StreamState = EAudioOutputStreamState::Stopping;
+			// If no render thread is running, nothing will transition Stopping → Stopped,
+			// and TryFinishStopGeneratingAudio() will poll the full timeout. Set Stopped
+			// directly so cleanup completes the next tick.
+			AudioStreamInfo.StreamState = bIsGeneratingAudio
+				? EAudioOutputStreamState::Stopping
+				: EAudioOutputStreamState::Stopped;
 		}
 
 		if (AudioRenderEvent != nullptr)
