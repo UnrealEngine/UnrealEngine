@@ -994,7 +994,7 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 				}
 				else
 				{
-					UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::StartStreaming. AsyncError: %d.", RequestData.AsyncError);
+					UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::StartStreaming. AsyncError: %d.", static_cast<uint32>(RequestData.AsyncError));
 				}
 
 				Delegate.ExecuteIfBound(RequestData.DelegateResult);
