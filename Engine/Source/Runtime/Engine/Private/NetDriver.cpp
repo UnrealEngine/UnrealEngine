@@ -8420,8 +8420,9 @@ bool UNetDriver::ShouldForwardFunction(AActor* Actor, UFunction* Function, void*
 void UNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms)
 {
 	AActor* OwningActor = Cast<AActor>(RootObject);
-	if (!ensure(OwningActor != nullptr))
+	if (!OwningActor)
 	{
+		//  Only actors can forward RPCs to the demo netdriver
 		return;
 	}
 
