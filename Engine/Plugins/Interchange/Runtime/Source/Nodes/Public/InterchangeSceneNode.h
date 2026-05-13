@@ -252,11 +252,11 @@ public:
 
 	/** Gets whether the scene node was part of a Named LOD Group, indicating if it should show up in the scene or not. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	UE_API bool GetCustomDotNotInstanciateInLevel(bool& bOutDotNotInstanciateInLevel) const;
+	UE_API bool GetCustomDoNotInstantiateInLevel(bool& bOutDoNotInstantiateInLevel) const;
 
 	/** Sets whether the scene node was part of a Named LOD Group, indicating if it should show up in the scene or not. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	UE_API bool SetCustomDotNotInstanciateInLevel(bool bInDotNotInstanciateInLevel);
+	UE_API bool SetCustomDoNotInstantiateInLevel(bool bInDoNotInstantiateInLevel);
 
 	/***********************************************************************************************
 	* UInterchangeJointNode Deprecation Begin
@@ -371,7 +371,7 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(IsSceneRoot);
 
 	//For storing flag in case SceneNode is part of a Named LOD Group.
-	IMPLEMENT_NODE_ATTRIBUTE_KEY(DotNotInstanciateInLevel);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(DoNotInstantiateInLevel);
 
 protected:
 

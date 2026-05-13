@@ -455,7 +455,7 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 	}
 
 	bool IsPartOfNamedLODGroup = false;
-	if (SceneNode->GetCustomDotNotInstanciateInLevel(IsPartOfNamedLODGroup) && IsPartOfNamedLODGroup)
+	if (SceneNode->GetCustomDoNotInstantiateInLevel(IsPartOfNamedLODGroup) && IsPartOfNamedLODGroup)
 	{
 		//Note: this scenarios impose a possible issue where children of these skipped Actors we would still want to create.
 		return;
