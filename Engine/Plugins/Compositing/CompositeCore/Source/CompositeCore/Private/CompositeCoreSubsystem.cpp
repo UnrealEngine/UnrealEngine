@@ -12,8 +12,10 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "ISettingsEditorModule.h"
+#include "ISourceControlModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
+#include "SourceControlHelpers.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
 
@@ -26,20 +28,37 @@ namespace
 #if WITH_EDITOR
 	void UpdateDependentPropertyInConfigFile(URendererSettings* RendererSettings, FProperty* RendererProperty)
 	{
-		FString RelativePath = RendererSettings->GetDefaultConfigFilename();
-		FString FullPath = FPaths::ConvertRelativePathToFull(RelativePath);
+		const FString RelativePath = RendererSettings->GetDefaultConfigFilename();
+		const FString FullPath = FPaths::ConvertRelativePathToFull(RelativePath);
 
-		const bool bIsWriteable = !FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*FullPath);
+		const bool bIsReadOnly = FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*FullPath);
+		bool bCheckedOutFromSourceControl = false;
 
-		if (!bIsWriteable)
+		if (bIsReadOnly)
 		{
-			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, false);
+			// Prefer to check out via the editor's source-control provider so the user sees the file
+			// appear in their pending changelist. Falls through to a raw read-only toggle on failure
+			// (provider disabled, not connected, or file untracked).
+			if (ISourceControlModule::Get().IsEnabled())
+			{
+				bCheckedOutFromSourceControl = USourceControlHelpers::CheckOutOrAddFile(FullPath);
+				if (!bCheckedOutFromSourceControl)
+				{
+					UE_LOGF(LogCompositeCore, Warning, "Could not check out '%ls' via source control: %ls", *FullPath, *USourceControlHelpers::LastErrorMsg().ToString());
+				}
+			}
+
+			if (!bCheckedOutFromSourceControl)
+			{
+				FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, false);
+			}
 		}
 
 		RendererSettings->UpdateSinglePropertyInConfigFile(RendererProperty, RendererSettings->GetDefaultConfigFilename());
 
-		// Restore original state for source control
-		if (!bIsWriteable)
+		// If we only made the file writable on the file system (no source-control checkout),
+		// restore the read-only bit so a future sync from source control isn't blocked.
+		if (bIsReadOnly && !bCheckedOutFromSourceControl)
 		{
 			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, true);
 		}

@@ -40,6 +40,7 @@ public class CompositeCore : ModuleRules
 					"SettingsEditor",
 					"Slate",
 					"SlateCore",
+					"SourceControl",
 				}
 			);
 		}
