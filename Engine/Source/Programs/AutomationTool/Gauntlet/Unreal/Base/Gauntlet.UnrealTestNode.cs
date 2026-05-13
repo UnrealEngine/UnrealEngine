@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using AutomationTool;
@@ -336,12 +337,12 @@ namespace Gauntlet
 		/// <summary>
 		/// Collection of events thrown by gauntlet itself during the test run.
 		/// </summary>
-		protected IReadOnlyList<UnrealTestEvent> TestNodeEvents => _TestNodeEvents;
-		private List<UnrealTestEvent> _TestNodeEvents { get; set; } = new List<UnrealTestEvent>();
+		protected IReadOnlyCollection<UnrealTestEvent> TestNodeEvents => _TestNodeEvents;
+		private ConcurrentQueue<UnrealTestEvent> _TestNodeEvents { get; set; } = new();
 
 		public override void AddTestEvent(UnrealTestEvent InEvent)
 		{
-			_TestNodeEvents.Add(InEvent);
+			_TestNodeEvents.Enqueue(InEvent);
 		}
 
 		/// <summary>
