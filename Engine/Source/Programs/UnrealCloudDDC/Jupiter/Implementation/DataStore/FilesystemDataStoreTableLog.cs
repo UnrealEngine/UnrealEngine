@@ -245,7 +245,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		}
 	}
 
-	public async Task ReconcileLogEntriesAsync(CancellationToken cancellationToken)
+	public async Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default)
 	{
 		Dictionary<string, long> knownRemoteFiles = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 		await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, _remotePathBase, cancellationToken))
@@ -269,7 +269,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			}
 		}
 
-		if (stateDirectory.Exists)
+		if (stateDirectory.Exists && allowUploads)
 		{
 			foreach (FileInfo localFile in stateDirectory.EnumerateFiles())
 			{

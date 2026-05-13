@@ -284,10 +284,11 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 		await _filesystemTableLog.DropPartitionAsync(cancellationToken);
 	}
 
-	public Task ReconcileLogEntriesAsync(CancellationToken cancellationToken)
+	public Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default)
 	{
-		return _filesystemTableLog.ReconcileLogEntriesAsync(cancellationToken);
+		return _filesystemTableLog.ReconcileLogEntriesAsync(allowUploads: false, cancellationToken);
 	}
+
 	public IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, CancellationToken cancellationToken = default)
 	{
 		return _filesystemTableLog.GetEntriesAsync(startSegment, cancellationToken);

@@ -20,7 +20,7 @@ public interface IDataStoreTableLog
 	public Task FlushAsync();
 	Task DownloadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken);
 
-	public Task ReconcileLogEntriesAsync(CancellationToken cancellationToken);
+	public Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default);
 	public Task DropPartitionAsync(CancellationToken cancellationToken);
 	public Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken);
 
@@ -162,8 +162,8 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 				// this makes sure we have all the segments of each prefix available locally, this needs to be as fast as possible as it will block startup
 				IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
-				//_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-				await log.ReconcileLogEntriesAsync(innertoken);
+				_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
+				await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
 
 				if (shouldHydrate)
 				{
@@ -197,7 +197,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 						// this prefix only exists locally
 						IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
 						//_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-						await log.ReconcileLogEntriesAsync(innertoken);
+						await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
 
 						//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
 						if (shouldHydrate)

@@ -95,8 +95,7 @@ public class GalileoBlobIndex : IBlobIndex
 					{
 						ulong rawSize = 0; // we are unable to determine rawsize as the Scylla tables do not store it
 						await _datastoreBlobIndex.AddBlobToIndexAsync(ns, blobIdentifier, rawSize, cancellationToken: cancellationToken);
-						_logger.LogWarning("Repaired {Blob} in {Namespace}", blobIdentifier, ns);
-
+						_logger.LogInformation("Repaired {Blob} in {Namespace}", blobIdentifier, ns);
 					}
 				}
 			}

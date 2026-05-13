@@ -187,8 +187,15 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize) : IDis
 			}
 		}
 
-		await readTask;
-
+		try
+		{
+			await readTask;
+		}
+		catch (ArgumentOutOfRangeException e)
+		{
+			throw new InvalidStreamException("Exception raised when reading data store object stream", e);
+		}
+		
 		// process any remaining objects
 		while (objects.TryDequeue(out (DataStorePartitionKey, byte[]) pair))
 		{
@@ -202,4 +209,4 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize) : IDis
 	}
 }
 
-internal class InvalidStreamException(string msg) : Exception(msg);
+internal class InvalidStreamException(string msg, Exception? e = null) : Exception(msg, e);
