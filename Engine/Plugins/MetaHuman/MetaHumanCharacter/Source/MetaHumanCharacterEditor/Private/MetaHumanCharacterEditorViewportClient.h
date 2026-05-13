@@ -47,7 +47,7 @@ public:
 	TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> WeakCharacterActor;
 	TWeakObjectPtr<UMetaHumanCharacter> WeakCharacter;
 
-	void FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate);
+	void FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate, bool bInInstant = false);
 	void SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate);
 	void RescheduleFocus();
 
