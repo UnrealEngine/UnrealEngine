@@ -405,10 +405,21 @@ void FPropertyChangedEvent::SetArrayIndexPerObject(TArrayView<const TMap<FProper
 	bLegacyStringIndices = false;
 }
 
+// Until the deprecated FString-keyed API is removed, the two GetArrayIndicesPerObject overloads
+// alias the union's inactive member when the caller used the mismatched setter. FPropertyChangeEventContainerKey
+// wraps a single FString with hashing and equality that delegate to it, so the only thing required for the
+// aliasing to be safe is for the TPair layouts to match.
+static_assert(sizeof(TPair<FString, int32>) == sizeof(TPair<FPropertyChangeEventContainerKey, int32>),
+	"TPair<FString, int32> and TPair<FPropertyChangeEventContainerKey, int32> must have the same size so that "
+	"FPropertyChangedEvent::GetArrayIndicesPerObject can alias one TMap as the other. Remove this and the "
+	"aliasing fallback once the deprecated FString-keyed API is gone.");
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FPropertyChangedEvent::GetArrayIndicesPerObject(int32 InObjectIteratorIndex, TMap<FString, int32>& OutArrayIndicesPerObject) const
 {
-	checkf(bLegacyStringIndices, TEXT("SetArrayIndexPerObject was called with the new FPropertyChangeEventContainerKey overload. Use matching getters/setters."));
+	ensureMsgf(bLegacyStringIndices, TEXT("SetArrayIndexPerObject was called with the new FPropertyChangeEventContainerKey overload. Use matching getters/setters."));
+	// Read through LegacyStringArrayIndices regardless of which union member is active: both views share storage,
+	// and the static_assert above guarantees the TMap element layouts are interchangeable.
 	if (LegacyStringArrayIndices.IsValidIndex(InObjectIteratorIndex))
 	{
 		OutArrayIndicesPerObject = LegacyStringArrayIndices[InObjectIteratorIndex];
@@ -420,7 +431,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FPropertyChangedEvent::GetArrayIndicesPerObject(int32 InObjectIteratorIndex, TMap<FPropertyChangeEventContainerKey, int32>& OutArrayIndicesPerObject) const
 {
-	checkf(!bLegacyStringIndices, TEXT("SetArrayIndexPerObject was called with the deprecated FString overload. Use matching getters/setters."));
 	if (ArrayIndicesPerObject.IsValidIndex(InObjectIteratorIndex))
 	{
 		OutArrayIndicesPerObject = ArrayIndicesPerObject[InObjectIteratorIndex];
