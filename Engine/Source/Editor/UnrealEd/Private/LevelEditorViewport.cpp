@@ -136,51 +136,6 @@ namespace LevelEditorViewportLocals
 {
 	const FText DropObjectsTransactionName = LOCTEXT("PlaceObjects", "Place Objects");
 
-	// By default, IsAnyActorLocked includes non-actor elements because we expect that a caller just wants to
-	//  know whether the viewport camera is locked to something, whatever it is. However, just in case any
-	//  licensees do an IsAnyActorLocked call immediately followed by a blind GetActiveActorLock dereference,
-	//  we'll give them this cvar.
-	static bool bIsAnyActorLockedIncludesElements = true;
-	static FAutoConsoleVariableRef CVarIsAnyActorLockedIncludesElements(
-		TEXT("Editor.Piloting.IsAnyActorLockedIncludesElements"),
-		bIsAnyActorLockedIncludesElements,
-		TEXT("When true, FLevelEditorViewportClient::IsAnyActorLocked() also returns true when the viewport is piloting a non-actor typed element."),
-		ECVF_Default);
-
-	UObject* GetObjectFromElement(const FTypedElementHandle& Handle)
-	{
-		if (!Handle.IsSet())
-		{
-			return nullptr;
-		}
-
-		if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
-		{
-			if (ITypedElementObjectInterface* ObjectInterface = Registry->GetElementInterface<ITypedElementObjectInterface>(Handle))
-			{
-				return ObjectInterface->GetObject(Handle);
-			}
-		}
-		return nullptr;
-	}
-
-	bool TryToGetTransformFromElement(const FTypedElementHandle& Handle, FTransform& TransformOut)
-	{
-		if (!Handle.IsSet())
-		{
-			return false;
-		}
-
-		if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
-		{
-			if (TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(Handle))
-			{
-				return WorldElement.GetWorldTransform(TransformOut);
-			}
-		}
-		return false;
-	}
-
 	/**
 	 * Calls Func on each element in ElementArray that represents an actor.
 	 */
@@ -207,31 +162,6 @@ namespace LevelEditorViewportLocals
 
 			Func(*Actor);
 		}
-	}
-}
-
-FLevelViewportActorLock::FLevelViewportActorLock(const FTypedElementHandle& InElement)
-	: LockedElement(InElement)
-{
-	LockedActor = ActorElementDataUtil::GetActorFromHandle(InElement, /*bSilent*/ true);
-}
-
-FLevelViewportActorLock::FLevelViewportActorLock(AActor* InActor)
-	: LockedActor(InActor)
-{
-	if (InActor)
-	{
-		LockedElement = UEngineElementsLibrary::AcquireEditorActorElementHandle(InActor);
-	}
-}
-
-FLevelViewportActorLock::FLevelViewportActorLock(AActor* InActor, TOptional<EAspectRatioAxisConstraint> InAspectRatioAxisConstraint)
-	: LockedActor(InActor)
-	, AspectRatioAxisConstraint(InAspectRatioAxisConstraint)
-{
-	if (InActor)
-	{
-		LockedElement = UEngineElementsLibrary::AcquireEditorActorElementHandle(InActor);
 	}
 }
 
@@ -2700,26 +2630,20 @@ void FLevelEditorViewportClient::BeginCameraMovement(bool bHasMovement)
 	{
 		if (!bIsCameraMoving)
 		{
-			if (!bIsCameraMovingOnTick)
+			AActor* ActorLock = GetActiveActorLock().Get();
+			if (!bIsCameraMovingOnTick && ActorLock)
 			{
-				if (AActor* ActorLock = GetActiveActorLock().Get())
+				GEditor->BroadcastBeginCameraMovement(*ActorLock);
+				// consider modification from piloting as relative location changes
+				FProperty* TransformProperty = FComponentElementLevelEditorViewportInteractionCustomization::GetEditTransformProperty(UE::Widget::WM_Translate);
+				if (TransformProperty)
 				{
-					GEditor->BroadcastBeginCameraMovement(*ActorLock);
-					// consider modification from piloting as relative location changes
-					FProperty* TransformProperty = FComponentElementLevelEditorViewportInteractionCustomization::GetEditTransformProperty(UE::Widget::WM_Translate);
-					if (TransformProperty)
-					{
-						// Create edit property event
-						FEditPropertyChain PropertyChain;
-						PropertyChain.AddHead(TransformProperty);
+					// Create edit property event
+					FEditPropertyChain PropertyChain;
+					PropertyChain.AddHead(TransformProperty);
 
-						// Broadcast Pre Edit change notification, we can't call PreEditChange directly on Actor or ActorComponent from here since it will unregister the components until PostEditChange
-						FCoreUObjectDelegates::OnPreObjectPropertyChanged.Broadcast(ActorLock, PropertyChain);
-					}
-				}
-				else if (UObject* Object = LevelEditorViewportLocals::GetObjectFromElement(GetActiveElementLock()))
-				{
-					GEditor->BroadcastBeginCameraMovement(*Object);
+					// Broadcast Pre Edit change notification, we can't call PreEditChange directly on Actor or ActorComponent from here since it will unregister the components until PostEditChange
+					FCoreUObjectDelegates::OnPreObjectPropertyChanged.Broadcast(ActorLock, PropertyChain);
 				}
 			}
 
@@ -2774,25 +2698,21 @@ void FLevelEditorViewportClient::EndCameraMovement()
 			// Broadcast Post Edit change notification, we can't call PostEditChangeProperty directly on Actor or ActorComponent from here since it wasn't pair with a proper PreEditChange
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(ActorLock, PropertyChangedEvent);
 		}
-		else if (UObject* ObjectLock = LevelEditorViewportLocals::GetObjectFromElement(GetActiveElementLock()))
-		{
-			GEditor->BroadcastEndCameraMovement(*ObjectLock);
-		}
 	}
 }
 
 void FLevelEditorViewportClient::PerspectiveCameraMoved()
 {
-	// Update the locked item (if any) from the camera
-	MoveLockedItemToCamera();
+	// Update the locked actor (if any) from the camera
+	MoveLockedActorToCamera();
 
-	// If any other viewports pilot the same actor or element, we need to update them
-	if (IsAnyElementLocked())
+	// If any other viewports have this actor locked too, we need to update them
+	if( GetActiveActorLock().IsValid() )
 	{
 		// Skip hit proxy invalidation during mouse-look rotation since the user is not clicking on anything
 		constexpr bool bCheckRealtime = false;
 		const bool bInvalidateHitProxies = !(ViewportNavigationHelper && ViewportNavigationHelper->bIsMouseLooking);
-		UpdateLockedViewports(ActorLocks.ActorLock, bCheckRealtime, bInvalidateHitProxies);
+		UpdateLockedActorViewports(GetActiveActorLock().Get(), bCheckRealtime, bInvalidateHitProxies);
 	}
 
 	// Broadcast 'camera moved' delegate
@@ -3140,22 +3060,13 @@ void FLevelEditorViewportClient::UpdateViewForLockedActor(float DeltaTime)
 	ControllingActorExtraPostProcessBlends.Empty();
 	ControllingActorExtraPostProcessBlendWeights.Empty();
 
-	// Check if the viewport is transitioning
-	FViewportCameraTransform& ViewTransform = GetViewTransform();
-	if (!ViewTransform.IsPlaying())
+	const FLevelViewportActorLock& ActiveLock = ActorLocks.GetLock();
+	AActor* Actor = ActiveLock.GetLockedActor();
+	if( Actor != NULL )
 	{
-		auto SetNewLookAtLocation = [this]()
-		{
-			const double DistanceToCurrentLookAt = FVector::Dist(GetViewLocation(), GetLookAtLocation());
-
-			const FQuat CameraOrientation = FQuat::MakeFromEuler(GetViewRotation().Euler());
-			FVector Direction = CameraOrientation.RotateVector(FVector(1, 0, 0));
-
-			SetLookAtLocation(GetViewLocation() + Direction * DistanceToCurrentLookAt);
-		};
-
-		const FLevelViewportActorLock& ActiveLock = ActorLocks.GetLock();
-		if (AActor* Actor = ActiveLock.GetLockedActor())
+		// Check if the viewport is transitioning
+		FViewportCameraTransform& ViewTransform = GetViewTransform();
+		if (!ViewTransform.IsPlaying())
 		{
 			// Update transform
 			bool bGotCameraView = false;
@@ -3165,7 +3076,7 @@ void FLevelEditorViewportClient::UpdateViewForLockedActor(float DeltaTime)
 				UActorComponent* const ViewComponent = FindViewComponentForActor(Actor);
 				if (ViewComponent != nullptr)
 				{
-					if (ensure(ViewComponent->GetEditorPreviewInfo(DeltaTime, ControllingActorViewInfo)))
+					if ( ensure(ViewComponent->GetEditorPreviewInfo(DeltaTime, ControllingActorViewInfo)) )
 					{
 						bUseControllingActorViewInfo = true;
 						if (UCameraComponent* CameraComponent = Cast<UCameraComponent>(ViewComponent))
@@ -3202,19 +3113,12 @@ void FLevelEditorViewportClient::UpdateViewForLockedActor(float DeltaTime)
 				}
 			}
 
-			SetNewLookAtLocation();
-		}
-		// If we don't have a locked actor, try a locked element
-		else if (const FTypedElementHandle& LockedElement = ActiveLock.GetLockedElement())
-		{
-			FTransform ElementTransform;
-			if (LevelEditorViewportLocals::TryToGetTransformFromElement(LockedElement, ElementTransform))
-			{
-				SetViewLocation(ElementTransform.GetLocation());
-				SetViewRotation(ElementTransform.Rotator());
+			const double DistanceToCurrentLookAt = FVector::Dist( GetViewLocation() , GetLookAtLocation() );
 
-				SetNewLookAtLocation();
-			}
+			const FQuat CameraOrientation = FQuat::MakeFromEuler( GetViewRotation().Euler() );
+			FVector Direction = CameraOrientation.RotateVector( FVector(1,0,0) );
+
+			SetLookAtLocation( GetViewLocation() + Direction * DistanceToCurrentLookAt );
 		}
 	}
 }
@@ -3861,6 +3765,15 @@ void FLevelEditorViewportClient::TrackingStarted( const FInputEventState& InInpu
 				}
 			}
 		}
+		else
+		{
+			AActor* ActiveActorLock = GetActiveActorLock().Get();
+			if (ActiveActorLock && !ActiveActorLock->IsLockLocation() && TrackingTransaction.TransCount == 0 && !CachedPilotTransform.IsSet())
+			{
+				// Cache Pilot Actor transform before piloting ends
+				CachedPilotTransform = ActiveActorLock->GetTransform();
+			}
+		}
 
 		if (TrackingTransaction.IsActive() || TrackingTransaction.IsPending())
 		{
@@ -4013,10 +3926,7 @@ void FLevelEditorViewportClient::OnMapChanged(UWorld* InWorld, EMapChangeType Ma
 void FLevelEditorViewportClient::OnActorMoved(AActor* InActor)
 {
 	// Update the cameras from their locked actor (if any)
-	if (InActor && IsActorLocked(InActor))
-	{
-		MoveCameraToLockedItem(/*bInvalidateHitProxies*/ true);
-	}
+	UpdateLockedActorViewport(InActor, false);
 }
 
 void FLevelEditorViewportClient::NudgeSelectedObjects( const struct FInputEventState& InputState )
@@ -4275,129 +4185,97 @@ FMatrix FLevelEditorViewportClient::GetWidgetCoordSystem() const
 	return FEditorViewportClient::GetWidgetCoordSystem();
 }
 
-void FLevelEditorViewportClient::MoveLockedItemToCamera()
+void FLevelEditorViewportClient::MoveLockedActorToCamera()
 {
-	const FTypedElementHandle& LockedElement = GetActiveElementLock();
-	if (!LockedElement)
-	{
-		// Expect that element includes actor case
-		ensure(!IsAnyActorLocked());
-		return;
-	}
-
-	TTypedElement<ITypedElementWorldInterface> LockedElementWorldInterface;
-	UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
-	if (ensure(Registry) && LockedElement)
-	{
-		LockedElementWorldInterface = Registry->GetElement<ITypedElementWorldInterface>(LockedElement);
-	}
-	if (!ensure(LockedElementWorldInterface))
-	{
-		return;
-	}
-
-	if (!LockedElementWorldInterface.CanMoveElement(ETypedElementWorldType::Editor))
-	{
-		return;
-	}
-	
-	// We'll be moving the locked item to the camera using GetViewLocation/Rotation(), but these
-	//  actually give orbit-relative values when in orbit mode. Toggle orbit mode off to put them
-	//  in world space.
-	ToggleOrbitCamera(false);
-
-	// Legacy path for actors
+	// If turned on, move any selected actors to the cameras location/rotation
 	AActor* ActiveActorLock = GetActiveActorLock().Get();
 	if (ActiveActorLock)
 	{
-		if (TrackingTransaction.TransCount > 0)
+		if (!ActiveActorLock->IsLockLocation())
 		{
-			SnapshotTransactionBuffer(ActiveActorLock);
+			if (TrackingTransaction.TransCount > 0)
+			{
+				SnapshotTransactionBuffer(ActiveActorLock);
+
+				USceneComponent* ActiveActorLockComponent = ActiveActorLock->GetRootComponent();
+				if (ActiveActorLockComponent && !ActiveActorLockComponent->IsCreatedByConstructionScript())
+				{
+					SnapshotTransactionBuffer(ActiveActorLockComponent);
+				}
+			}
+
+			// Need to disable orbit camera before setting actor position so that the viewport camera location is converted back
+			ToggleOrbitCamera(false);
 
 			USceneComponent* ActiveActorLockComponent = ActiveActorLock->GetRootComponent();
-			if (ActiveActorLockComponent && !ActiveActorLockComponent->IsCreatedByConstructionScript())
+			TOptional<FRotator> PreviousRotator;
+			if (ActiveActorLockComponent)
 			{
-				SnapshotTransactionBuffer(ActiveActorLockComponent);
+				PreviousRotator = ActiveActorLockComponent->GetRelativeRotation();
+			}
+
+			// If we're locked to a camera then we're reflecting the camera view and not the actor position. We need to reflect that delta when we reposition the piloted actor
+			if (bUseControllingActorViewInfo)
+			{
+				const UActorComponent* ViewComponent = FindViewComponentForActor(ActiveActorLock);
+				if (const UCameraComponent* CameraViewComponent = Cast<UCameraComponent>(ViewComponent))
+				{
+					FTransform AdditiveOffset;
+					float AdditiveFOV;
+					CameraViewComponent->GetAdditiveOffset(AdditiveOffset, AdditiveFOV);
+					const FTransform RelativeTransform = (AdditiveOffset * CameraViewComponent->GetComponentTransform()).Inverse();
+					const FTransform DesiredTransform = FTransform(GetViewRotation(), GetViewLocation());
+					ActiveActorLock->SetActorTransform(ActiveActorLock->GetActorTransform() * RelativeTransform * DesiredTransform);
+				}
+				else if (const USceneComponent* SceneViewComponent = Cast<USceneComponent>(ViewComponent))
+				{
+					const FTransform RelativeTransform = SceneViewComponent->GetComponentTransform().Inverse();
+					const FTransform DesiredTransform = FTransform(GetViewRotation(), GetViewLocation());
+					ActiveActorLock->SetActorTransform(ActiveActorLock->GetActorTransform() * RelativeTransform * DesiredTransform);
+				}
+			}
+			else
+			{
+				ActiveActorLock->SetActorLocation(GetViewLocation(), false);
+				ActiveActorLock->SetActorRotation(GetViewRotation());
+			}
+
+			// If Selected actor is the piloted one, have the pivot follow it.
+			if (USelection* const SelectedActors = GEditor->GetSelectedActors())
+			{
+				if (ActiveActorLock == SelectedActors->GetBottom<AActor>())
+				{
+					GEditor->SetPivot(ActiveActorLock->GetActorLocation(), false, true);
+				}
+			}
+
+			if (ActiveActorLockComponent)
+			{
+				const FRotator Rot = PreviousRotator.GetValue();
+				FRotator ActorRotWind, ActorRotRem;
+				Rot.GetWindingAndRemainder(ActorRotWind, ActorRotRem);
+				const FQuat ActorQ = ActorRotRem.Quaternion();
+				const FQuat ResultQ = ActiveActorLockComponent->GetRelativeRotation().Quaternion();
+				FRotator NewActorRotRem = FRotator(ResultQ);
+				ActorRotRem.SetClosestToMe(NewActorRotRem);
+				FRotator DeltaRot = NewActorRotRem - ActorRotRem;
+				DeltaRot.Normalize();
+				ActiveActorLockComponent->SetRelativeRotationExact(Rot + DeltaRot);
 			}
 		}
 
-		USceneComponent* ActiveActorLockComponent = ActiveActorLock->GetRootComponent();
-		TOptional<FRotator> PreviousRotator;
-		if (ActiveActorLockComponent)
-		{
-			PreviousRotator = ActiveActorLockComponent->GetRelativeRotation();
-		}
-
-		// If we're locked to a camera then we're reflecting the camera view and not the actor position. We need to reflect that delta when we reposition the piloted actor
-		if (bUseControllingActorViewInfo)
-		{
-			const UActorComponent* ViewComponent = FindViewComponentForActor(ActiveActorLock);
-			if (const UCameraComponent* CameraViewComponent = Cast<UCameraComponent>(ViewComponent))
-			{
-				FTransform AdditiveOffset;
-				float AdditiveFOV;
-				CameraViewComponent->GetAdditiveOffset(AdditiveOffset, AdditiveFOV);
-				const FTransform RelativeTransform = (AdditiveOffset * CameraViewComponent->GetComponentTransform()).Inverse();
-				const FTransform DesiredTransform = FTransform(GetViewRotation(), GetViewLocation());
-				ActiveActorLock->SetActorTransform(ActiveActorLock->GetActorTransform() * RelativeTransform * DesiredTransform);
-			}
-			else if (const USceneComponent* SceneViewComponent = Cast<USceneComponent>(ViewComponent))
-			{
-				const FTransform RelativeTransform = SceneViewComponent->GetComponentTransform().Inverse();
-				const FTransform DesiredTransform = FTransform(GetViewRotation(), GetViewLocation());
-				ActiveActorLock->SetActorTransform(ActiveActorLock->GetActorTransform() * RelativeTransform * DesiredTransform);
-			}
-		}
-		else
-		{
-			ActiveActorLock->SetActorLocation(GetViewLocation(), false);
-			ActiveActorLock->SetActorRotation(GetViewRotation());
-		}
-
-		if (ActiveActorLockComponent)
-		{
-			const FRotator Rot = PreviousRotator.GetValue();
-			FRotator ActorRotWind, ActorRotRem;
-			Rot.GetWindingAndRemainder(ActorRotWind, ActorRotRem);
-			const FQuat ActorQ = ActorRotRem.Quaternion();
-			const FQuat ResultQ = ActiveActorLockComponent->GetRelativeRotation().Quaternion();
-			FRotator NewActorRotRem = FRotator(ResultQ);
-			ActorRotRem.SetClosestToMe(NewActorRotRem);
-			FRotator DeltaRot = NewActorRotRem - ActorRotRem;
-			DeltaRot.Normalize();
-			ActiveActorLockComponent->SetRelativeRotationExact(Rot + DeltaRot);
-		}
-		
 		if (ABrush* Brush = Cast<ABrush>(ActiveActorLock))
 		{
 			Brush->SetNeedRebuild(Brush->GetLevel());
 		}
-	}//end actor legacy path
-	else // if not actor
-	{
-		// TODO: We should support similar kind of rotator wraparound value preservation
-		//  for non-actors, to work nicely with things that might be animating the rotation
-		//  values. Currently we don't have an API to get an editor-set rotator value, though.
-		LockedElementWorldInterface.SetWorldTransform(FTransform(GetViewRotation(), GetViewLocation()));
+
+		FScopedLevelDirtied LevelDirtyCallback;
+		LevelDirtyCallback.Request();
+
+		// Skip hit proxy invalidation during mouse-look rotation since the user is not clicking on anything
+		const bool bInvalidateHitProxies = !(ViewportNavigationHelper && ViewportNavigationHelper->bIsMouseLooking);
+		GEditor->RedrawLevelEditingViewports(bInvalidateHitProxies);
 	}
-
-	// If Selected item is the piloted one, have the pivot follow it.
-	if (const UTypedElementSelectionSet* SelectionSet = GetSelectionSet())
-	{
-		FTransform ElementTransform;
-		if (SelectionSet->GetBottomSelectedElement<ITypedElementWorldInterface>() == LockedElementWorldInterface
-			&& ensure(LockedElementWorldInterface.GetWorldTransform(ElementTransform)))
-		{
-			GEditor->SetPivot(ElementTransform.GetLocation(), false, true);
-		}
-	}
-
-	FScopedLevelDirtied LevelDirtyCallback;
-	LevelDirtyCallback.Request();
-
-	// Skip hit proxy invalidation during mouse-look rotation since the user is not clicking on anything
-	const bool bInvalidateHitProxies = !(ViewportNavigationHelper && ViewportNavigationHelper->bIsMouseLooking);
-	GEditor->RedrawLevelEditingViewports(bInvalidateHitProxies);
 }
 
 bool FLevelEditorViewportClient::HaveSelectedObjectsBeenChanged() const
@@ -4468,11 +4346,6 @@ UTypedElementSelectionSet* FLevelEditorViewportClient::GetMutableSelectionSet() 
 
 void FLevelEditorViewportClient::MoveCameraToLockedActor(const bool bInvalidateHitProxies)
 {
-	MoveCameraToLockedItem(bInvalidateHitProxies);
-}
-
-void FLevelEditorViewportClient::MoveCameraToLockedItem(const bool bInvalidateHitProxies)
-{
 	// Do a slightly shorter version of the code in UpdateViewForLockedActor where we don't care about
 	// post-process settings.
 	const FLevelViewportActorLock& ActiveLock = ActorLocks.GetLock();
@@ -4516,16 +4389,6 @@ void FLevelEditorViewportClient::MoveCameraToLockedItem(const bool bInvalidateHi
 
 		constexpr bool bInvalidateChildViews = true;
 		Invalidate(bInvalidateChildViews, bInvalidateHitProxies);
-	}
-	// If we don't have a locked actor, try a locked element
-	else if (const FTypedElementHandle& LockedElement = ActiveLock.GetLockedElement())
-	{
-		FTransform ElementTransform;
-		if (LevelEditorViewportLocals::TryToGetTransformFromElement(LockedElement, ElementTransform))
-		{
-			SetViewLocation(ElementTransform.GetLocation());
-			SetViewRotation(ElementTransform.Rotator());
-		}
 	}
 }
 
@@ -4617,59 +4480,37 @@ UActorComponent* FLevelEditorViewportClient::FindViewComponentForActor(AActor co
 
 void FLevelEditorViewportClient::SetActorLock(AActor* Actor)
 {
+	// If we had an active lock and are clearing it, also end the transaction for that lock
+	if (!Actor)
+	{
+		AActor* ActiveActorLock = GetActiveActorLock().Get();
+		if (ActiveActorLock && !ActiveActorLock->IsLockLocation() && CachedPilotTransform.IsSet())
+		{
+			FTransform EndPosition = ActiveActorLock->GetTransform();
+			ActiveActorLock->SetActorTransform(CachedPilotTransform.GetValue());
+			{
+				const FScopedTransaction Transaction(LOCTEXT("PilotTransaction", "Pilot Actor"));
+				ActiveActorLock->Modify();
+				ActiveActorLock->SetActorTransform(EndPosition);
+			}
+
+			CachedPilotTransform = TOptional<FTransform>();
+		}
+	}
 	SetActorLock(FLevelViewportActorLock(Actor));
 }
 
 void FLevelEditorViewportClient::SetActorLock(const FLevelViewportActorLock& InActorLock)
 {
-	// To handle transacting the pilot movement, get the world interfaces for the previous 
-	//  and current locked items
-
-	const FTypedElementHandle& PreviousElement = ActorLocks.ActorLock.GetLockedElement();
-	const FTypedElementHandle& NewElement = InActorLock.GetLockedElement();
-
-	TTypedElement<ITypedElementWorldInterface> PreviousWorldElement;
-	TTypedElement<ITypedElementWorldInterface> NewWorldElement;
-	UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
-	if (ensure(Registry))
+	if (ActorLocks.ActorLock.LockedActor != InActorLock.LockedActor)
 	{
-		PreviousWorldElement = Registry->GetElement<ITypedElementWorldInterface>(PreviousElement);
-		NewWorldElement = Registry->GetElement<ITypedElementWorldInterface>(NewElement);
-	}
-
-	if (PreviousElement != NewElement)
-	{
-		FTransform ElementTransform;
-		if (PreviousWorldElement
-			&& CachedPilotTransform.IsSet()
-			&& ensure(PreviousWorldElement.GetWorldTransform(ElementTransform)))
-		{
-			PreviousWorldElement.SetWorldTransform(CachedPilotTransform.GetValue());
-			const FScopedTransaction Transaction(LOCTEXT("PilotTransaction", "Pilot Actor"));
-			PreviousWorldElement.SetWorldTransform(ElementTransform);
-		}
-
 		SetIsCameraCut();
-
-		if (PreviousElement)
-		{
-			PreviousActorLocks.ActorLock = ActorLocks.ActorLock;
-		}
-
-		CachedPilotTransform.Reset();
-
-		if (NewWorldElement && NewWorldElement.CanMoveElement(ETypedElementWorldType::Editor) 
-			&& ensure(NewWorldElement.GetWorldTransform(ElementTransform)))
-		{
-			CachedPilotTransform = ElementTransform;
-		}
+	}
+	if (ActorLocks.ActorLock.LockedActor.IsValid())
+	{
+		PreviousActorLocks.ActorLock = ActorLocks.ActorLock;
 	}
 	ActorLocks.ActorLock = InActorLock;
-}
-
-void FLevelEditorViewportClient::SetElementLock(FTypedElementHandle InElementHandle)
-{
-	SetActorLock(FLevelViewportActorLock(InElementHandle));
 }
 
 void FLevelEditorViewportClient::SetCinematicActorLock(AActor* Actor)
@@ -4679,21 +4520,15 @@ void FLevelEditorViewportClient::SetCinematicActorLock(AActor* Actor)
 
 void FLevelEditorViewportClient::SetCinematicActorLock(const FLevelViewportActorLock& InActorLock)
 {
-	FLevelViewportActorLock NewLock = InActorLock;
-	if (NewLock.LockedActor.IsValid() && !NewLock.GetLockedElement())
-	{
-		NewLock = FLevelViewportActorLock(InActorLock.GetLockedActor());
-	}
-
-	if (ActorLocks.CinematicActorLock.LockedActor != NewLock.LockedActor)
+	if (ActorLocks.CinematicActorLock.LockedActor != InActorLock.LockedActor)
 	{
 		SetIsCameraCut();
 	}
-	if (ActorLocks.CinematicActorLock.LockedActor.IsValid() || ActorLocks.CinematicActorLock.GetLockedElement())
+	if (ActorLocks.CinematicActorLock.LockedActor.IsValid())
 	{
 		PreviousActorLocks.CinematicActorLock = ActorLocks.CinematicActorLock;
 	}
-	ActorLocks.CinematicActorLock = MoveTemp(NewLock);
+	ActorLocks.CinematicActorLock = InActorLock;
 }
 
 bool FLevelEditorViewportClient::IsActorLocked(const TWeakObjectPtr<const AActor> InActor) const
@@ -4701,50 +4536,29 @@ bool FLevelEditorViewportClient::IsActorLocked(const TWeakObjectPtr<const AActor
 	return (InActor.IsValid() && GetActiveActorLock() == InActor);
 }
 
-bool FLevelEditorViewportClient::IsElementLocked(const FTypedElementHandle& Handle) const
-{
-	return Handle.IsSet() && GetActiveElementLock() == Handle;
-}
-
 bool FLevelEditorViewportClient::IsAnyActorLocked() const
 {
-	if (LevelEditorViewportLocals::bIsAnyActorLockedIncludesElements)
-	{
-		return IsAnyElementLocked() 
-			// If no element locked, it should mean that we don't have an actor locked. But for
-			//  safety we will guard against the two not being in sync
-			|| !ensure(!GetActiveActorLock().IsValid());
-	}
 	return GetActiveActorLock().IsValid();
 }
 
-bool FLevelEditorViewportClient::IsAnyElementLocked() const
+void FLevelEditorViewportClient::UpdateLockedActorViewports(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies)
 {
-	return !!GetActiveElementLock();
-}
-
-void FLevelEditorViewportClient::UpdateLockedViewports(const FLevelViewportActorLock& LockedItem, const bool bCheckRealtime, const bool bInvalidateHitProxies)
-{
-	// Loop through all the other viewports, checking to see if the camera needs updating based on the locked item
+	// Loop through all the other viewports, checking to see if the camera needs updating based on the locked actor
 	for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
 	{
-		if (Client && Client != this)
+		if( Client && Client != this )
 		{
-			Client->UpdateIfLockedToItem(LockedItem, bCheckRealtime, bInvalidateHitProxies);
+			Client->UpdateLockedActorViewport(InActor, bCheckRealtime, bInvalidateHitProxies);
 		}
 	}
 }
 
-void FLevelEditorViewportClient::UpdateIfLockedToItem(const FLevelViewportActorLock& LockedItem, const bool bCheckRealtime, const bool bInvalidateHitProxies)
+void FLevelEditorViewportClient::UpdateLockedActorViewport(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies)
 {
-	if (bCheckRealtime && !IsRealtime())
+	// If this viewport has the actor locked and we need to update the camera, then do so
+	if( IsActorLocked(InActor) && ( !bCheckRealtime || IsRealtime() ) )
 	{
-		return;
-	}
-
-	if (IsActorLocked(LockedItem.GetLockedActor()) || IsElementLocked(LockedItem.GetLockedElement()))
-	{
-		MoveCameraToLockedItem(bInvalidateHitProxies);
+		MoveCameraToLockedActor(bInvalidateHitProxies);
 	}
 }
 

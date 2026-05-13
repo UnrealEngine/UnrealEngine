@@ -7,10 +7,6 @@
 #include "Bookmarks/IBookmarkTypeTools.h"
 #include "Camera/CameraActor.h"
 #include "EditorInteractiveGizmoManager.h"
-#include "Elements/Framework/TypedElementHandle.h"
-#include "Elements/Framework/TypedElementRegistry.h"
-#include "Elements/Framework/TypedElementSelectionSet.h"
-#include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "EditorViewportCommands.h"
 #include "Engine/SceneCapture.h"
 #include "Engine/GameViewportClient.h"
@@ -50,21 +46,6 @@
 
 namespace UE::LevelEditor::Private
 {
-
-UTypedElementSelectionSet* GetEditorSelectionSet()
-{
-	const FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
-	if (!LevelEditorModule)
-	{
-		return nullptr;
-	}
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetFirstLevelEditor();
-	if (!LevelEditor)
-	{
-		return nullptr;
-	}
-	return LevelEditor->GetEditorModeManager().GetEditorSelectionSet();
-}
 
 bool IsLandscapeLODSettingChecked(FLevelEditorViewportClient& ViewportClient, int8 Value)
 {
@@ -363,7 +344,7 @@ FToolMenuEntry CreateEjectActorPilotEntry()
 					{
 						if (TSharedPtr<::SLevelViewport> EditorViewport = LevelViewportWeak.Pin())
 						{
-							return EditorViewport->IsAnyElementLocked();
+							return EditorViewport->IsAnyActorLocked();
 						}
 						return false;
 					}
@@ -378,9 +359,9 @@ FToolMenuEntry CreateEjectActorPilotEntry()
 				// So, we create the entry using FToolMenuEntry::InitMenuEntry, and we create our own Action to handle it.
 				FToolMenuEntry EjectPilotActor = FToolMenuEntry::InitMenuEntry(
 					"EjectActorPilot",
-					LOCTEXT("EjectActorPilotLabel", "Stop Piloting Item"),
+					LOCTEXT("EjectActorPilotLabel", "Stop Piloting Actor"),
 					LOCTEXT(
-						"EjectActorPilotTooltip", "Stop piloting an item with the current viewport. Unlocks the viewport's position and orientation from the item the viewport is currently piloting."
+						"EjectActorPilotTooltip", "Stop piloting an actor with the current viewport. Unlocks the viewport's position and orientation from the actor the viewport is currently piloting."
 					),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelViewport.EjectActorPilot"),
 					EjectActorPilotAction,
@@ -392,7 +373,7 @@ FToolMenuEntry CreateEjectActorPilotEntry()
 					{
 						if (TSharedPtr<::SLevelViewport> LevelViewport = LevelViewportWeak.Pin())
 						{
-							return LevelViewport->IsAnyElementLocked();
+							return LevelViewport->IsAnyActorLocked();
 						}
 
 						return true;
@@ -413,24 +394,13 @@ FText GetCameraSubmenuLabelFromLevelViewport(const TWeakPtr<::SLevelViewport>& I
 	{
 		const FLevelEditorViewportClient& LevelViewportClient = LevelViewport->GetLevelViewportClient();
 
-		if (!LevelViewportClient.IsAnyElementLocked())
+		if (!LevelViewportClient.IsAnyActorLocked())
 		{
 			return UnrealEd::GetCameraSubmenuLabelFromViewportType(LevelViewportClient.GetViewportType());
 		}
 		else if (TStrongObjectPtr<AActor> ActorLock = LevelViewportClient.GetActiveActorLock().Pin())
 		{
 			return FText::FromString(ActorLock->GetActorNameOrLabel());
-		}
-		else if (FTypedElementHandle LockedElement = LevelViewportClient.GetActorLock().GetLockedElement())
-		{
-			UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
-			ITypedElementObjectInterface* ObjectInterface = ensure(Registry) ? Registry->GetElementInterface<ITypedElementObjectInterface>(LockedElement) : nullptr;
-			const UObject* PilotObject = ObjectInterface ? ObjectInterface->GetObject(LockedElement) : nullptr;
-			if (PilotObject)
-			{
-				return FText::FromName(PilotObject->GetFName());
-			}
-			return LOCTEXT("UnknownObjectLabel", "Unknown Item");
 		}
 	}
 
@@ -442,7 +412,7 @@ FSlateIcon GetCameraSubmenuIconFromLevelViewport(const TWeakPtr<::SLevelViewport
 	if (TSharedPtr<::SLevelViewport> LevelViewport = InLevelEditorViewportClientWeak.Pin())
 	{
 		const FLevelEditorViewportClient& LevelViewportClient = LevelViewport->GetLevelViewportClient();
-		if (!LevelViewportClient.IsAnyElementLocked())
+		if (!LevelViewportClient.IsAnyActorLocked())
 		{
 			const FName IconName =
 				UnrealEd::GetCameraSubmenuIconFNameFromViewportType(LevelViewportClient.GetViewportType());
@@ -580,38 +550,28 @@ FToolMenuEntry CreatePilotSubmenu(TWeakPtr<::SLevelViewport> LevelViewportWeak)
 
 				bool bShowPilotSelectedActorEntry = false;
 
-				FText SelectedItemLabel = LOCTEXT("UnknownPilotItem", "Unknown");
+				AActor* SelectedActor = nullptr;
 				if (TSharedPtr<::SLevelViewport> LevelViewport = LevelViewportWeak.Pin())
 				{
-					const FLevelEditorViewportClient& ViewportClient = LevelViewport->GetLevelViewportClient();
-					const UTypedElementSelectionSet* SelectionSet = GetEditorSelectionSet();
-					if (ViewportClient.IsPerspective()
-						&& !ViewportClient.IsLockedToCinematic()
-						&& !LevelViewport->IsSelectedElementLocked()
-						&& SelectionSet
-						&& SelectionSet->GetNumSelectedElements() == 1)
+					TArray<AActor*> SelectedActors;
+					GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors);
+
+					if (!SelectedActors.IsEmpty() && !LevelViewport->IsSelectedActorLocked())
 					{
-						if (UObject* SelectedObject = SelectionSet->GetTopSelectedObject())
-						{
-							bShowPilotSelectedActorEntry = true;
-							if (const AActor* SelectedActor = Cast<AActor>(SelectedObject))
-							{
-								SelectedItemLabel = FText::FromString(SelectedActor->GetActorLabel());
-							}
-							else
-							{
-								SelectedItemLabel = FText::FromName(SelectedObject->GetFName());
-							}
-						}
+						SelectedActor = SelectedActors[0];
+						const FLevelEditorViewportClient& ViewportClient = LevelViewport->GetLevelViewportClient();
+
+						bShowPilotSelectedActorEntry = SelectedActor && ViewportClient.IsPerspective()
+													&& !ViewportClient.IsLockedToCinematic();
 					}
 				}
 
 				if (bShowPilotSelectedActorEntry)
 				{
-					// Pilot Selected Item Entry
+					// Pilot Selected Actor Entry
 					PilotSection.AddMenuEntry(
 						FLevelViewportCommands::Get().PilotSelectedActor,
-						FText::Format(LOCTEXT("PilotActor", "Pilot '{0}'"), SelectedItemLabel)
+						FText::Format(LOCTEXT("PilotActor", "Pilot '{0}'"), FText::FromString(SelectedActor->GetActorLabel()))
 					);
 				}
 
@@ -629,7 +589,7 @@ FToolMenuEntry CreatePilotSubmenu(TWeakPtr<::SLevelViewport> LevelViewportWeak)
 							{
 								if (TSharedPtr<::SLevelViewport> EditorViewport = LevelViewportWeak.Pin())
 								{
-									return EditorViewport->IsAnyElementLocked();
+									return EditorViewport->IsAnyActorLocked();
 								}
 								return false;
 							}
