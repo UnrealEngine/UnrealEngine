@@ -1052,8 +1052,6 @@ protected:
 	FMoverAuxStateContext CachedLastAuxState;
 
 	friend class UBaseMovementMode;
-	friend class UMoverNetworkPhysicsLiaisonComponent;
-	friend class UMoverNetworkPhysicsLiaisonComponentBase;
 	friend class UMoverDebugComponent;
 	friend class UBasedMovementUtils;
 };
