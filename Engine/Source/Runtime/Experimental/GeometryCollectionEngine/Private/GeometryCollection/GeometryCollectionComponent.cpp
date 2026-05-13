@@ -144,6 +144,9 @@ FAutoConsoleVariableRef CVarGeometryCollectionNetAwakeningMode(TEXT("p.Chaos.GC.
 bool bGeometryCollectionCustomRendererHiddenActorFix = true;
 FAutoConsoleVariableRef CVarGeometryCollectionCustomRendererHiddenActorFix(TEXT("p.Chaos.GC.CustomRendererHiddenActorFix"), bGeometryCollectionCustomRendererHiddenActorFix, TEXT("When true custom renderer will account for the actor hidden flag"));
 
+bool bChaos_GC_DestroyProxyOnSetSimulatePhysicsFalse = false;
+FAutoConsoleVariableRef CVarChaosGCDestroyProxyOnSetSimulatePhysicsFalse(TEXT("p.Chaos.GC.DestroyProxyOnSetSimulatePhysicsFalse"), bChaos_GC_DestroyProxyOnSetSimulatePhysicsFalse, TEXT("When true, calling SetSimulatePhysics(false) on a Geometry Collection component destroys its physics proxy. Default false preserves legacy behavior of keeping the proxy alive."));
+
 // this cvar enables by default the fix for the render issue happening when a cluster with children breaks from a remove on break cluster crumbling event 
 // this should remain true unless an issue is found with it ( note this was introduce right after 5.5 )
 bool bGeometryCollectionRemoveOnBreakDecayFix = true;
@@ -1330,6 +1333,10 @@ void UGeometryCollectionComponent::SetSimulatePhysics(bool bEnabled)
 		{
 			RegisterAndInitializePhysicsProxy();
 		}
+	}
+	else if (!bEnabled && PhysicsProxy && bChaos_GC_DestroyProxyOnSetSimulatePhysicsFalse)
+	{
+		DestroyPhysicsState();
 	}
 }
 
