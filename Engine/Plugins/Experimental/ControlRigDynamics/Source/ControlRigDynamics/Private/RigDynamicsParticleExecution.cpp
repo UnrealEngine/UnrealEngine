@@ -290,8 +290,82 @@ IMPLEMENT_GET_DYNAMICS_PARTICLE(DampingRatio)
 IMPLEMENT_SET_DYNAMICS_PARTICLE(ExtraDamping)
 IMPLEMENT_GET_DYNAMICS_PARTICLE(ExtraDamping)
 //======================================================================================================================
-IMPLEMENT_SET_DYNAMICS_PARTICLE(Drag)
-IMPLEMENT_GET_DYNAMICS_PARTICLE(Drag)
+// Set Drag puts the particle into drag mode: the stored Damping field holds the drag coefficient and
+// bScaleDampingByInverseMass is forced true so the solver computes rate = Damping * InvMass.
+//======================================================================================================================
+FRigUnit_HierarchySetDynamicsParticleDrag_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigDynamicsParticleComponent* Component =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		Component->ParticleProperties.Damping = Drag;
+		Component->ParticleProperties.bScaleDampingByInverseMass = true;
+	}
+}
+
+//======================================================================================================================
+// Get Drag returns the drag-mode interpretation of the particle's current state: in drag mode the
+// stored Damping already is the drag coefficient; in damping mode the stored Damping is the rate
+// directly, so we multiply by Mass to give an equivalent drag coefficient.
+//======================================================================================================================
+FRigUnit_HierarchyGetDynamicsParticleDrag_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (const FRigDynamicsParticleComponent* Component =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		Drag = Component->ParticleProperties.bScaleDampingByInverseMass
+			? Component->ParticleProperties.Damping
+			: Component->ParticleProperties.Damping * Component->ParticleProperties.Mass;
+	}
+}
+
+//======================================================================================================================
+// Set Damping puts the particle into damping mode: the stored Damping field holds the rate directly
+// and bScaleDampingByInverseMass is forced false so the solver computes rate = Damping.
+//======================================================================================================================
+FRigUnit_HierarchySetDynamicsParticleDamping_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigDynamicsParticleComponent* Component =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		Component->ParticleProperties.Damping = Damping;
+		Component->ParticleProperties.bScaleDampingByInverseMass = false;
+	}
+}
+
+//======================================================================================================================
+// Get Damping returns the damping-mode interpretation: in damping mode the stored Damping is the
+// rate directly; in drag mode the stored Damping is the drag coefficient, so we divide by Mass to
+// recover the effective rate.
+//======================================================================================================================
+FRigUnit_HierarchyGetDynamicsParticleDamping_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (const FRigDynamicsParticleComponent* Component =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		const float Mass = FMath::Max(Component->ParticleProperties.Mass, KINDA_SMALL_NUMBER);
+		Damping = Component->ParticleProperties.bScaleDampingByInverseMass
+			? Component->ParticleProperties.Damping / Mass
+			: Component->ParticleProperties.Damping;
+	}
+}
+
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_PARTICLE(TargetVelocityInfluence)
 IMPLEMENT_GET_DYNAMICS_PARTICLE(TargetVelocityInfluence)
@@ -329,6 +403,62 @@ FRigUnit_HierarchyGetDynamicsParticleCollideWithColliders_Execute()
 		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
 	{
 		bCollideWithColliders = Component->ParticleProperties.bCollideWithColliders;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetDynamicsParticleAccelerationMode_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigDynamicsParticleComponent* Component =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		Component->ParticleProperties.bAccelerationMode = bAccelerationMode;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyGetDynamicsParticleAccelerationMode_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (const FRigDynamicsParticleComponent* Component =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		bAccelerationMode = Component->ParticleProperties.bAccelerationMode;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetDynamicsParticleScaleDampingByInverseMass_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigDynamicsParticleComponent* Component =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		Component->ParticleProperties.bScaleDampingByInverseMass = bScaleDampingByInverseMass;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyGetDynamicsParticleScaleDampingByInverseMass_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (const FRigDynamicsParticleComponent* Component =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		bScaleDampingByInverseMass = Component->ParticleProperties.bScaleDampingByInverseMass;
 	}
 }
 

@@ -49,6 +49,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard", Units = "Hertz"))
 	float ExtraDamping = 0.0f;
 
+	// For soft constraints: When true, Strength is a mass-independent natural frequency. When
+	// false, the spring/damper acts as a true force, so heavier particles oscillate more slowly.
+	// For hard constraints, this has no effect.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	bool bAccelerationMode = true;
+
 	// The target length will be calculated automatically, multiplied by this
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
 	float LengthMultiplier = 1.0f;

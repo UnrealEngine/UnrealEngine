@@ -5,6 +5,68 @@
 #include "RigDynamicsObjectVersion.h"
 
 //======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigDynamicsParticleProperties& Data)
+{
+	Ar << Data.Radius;
+	Ar << Data.Mass;
+	Ar << Data.MovementType;
+	Ar << Data.GravityMultiplier;
+	Ar << Data.Strength;
+	Ar << Data.DampingRatio;
+	Ar << Data.ExtraDamping;
+	Ar << Data.TargetVelocityInfluence;
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::TargetModeFloat)
+	{
+		Ar << Data.TargetMode;
+	}
+	else
+	{
+		// Ignore old data (we have no legacy assets)
+		uint8 LegacyTargetMode = 1;
+		Ar << LegacyTargetMode;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::AngleLimit)
+	{
+		Ar << Data.AngleLimit;
+		Ar << Data.AngleLimitStrength;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::NoCollisionColliders)
+	{
+		Ar << Data.NoCollisionColliders;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::CollisionParticles)
+	{
+		Ar << Data.CollisionParticles;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::CollideWithColliders)
+	{
+		Ar << Data.bCollideWithColliders;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ParticleDrag)
+	{
+		// Field was renamed from Drag to Damping in AccelerationModeAndDamping; on-disk bytes unchanged.
+		Ar << Data.Damping;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::Confiners)
+	{
+		Ar << Data.Confiners;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::AccelerationModeAndDamping)
+	{
+		Ar << Data.bAccelerationMode;
+		Ar << Data.bScaleDampingByInverseMass;
+	}
+	else if (Ar.IsLoading())
+	{
+		// Preserve current behaviour for legacy saves: the existing XPBD math is already acceleration
+		// mode, and the legacy Drag field was always mass-scaled.
+		Data.bAccelerationMode = true;
+		Data.bScaleDampingByInverseMass = true;
+	}
+	return Ar;
+}
+
+//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeBox& Data)
 {
 	Ar << Data.Name;
@@ -58,9 +120,11 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationDragSettings& Data)
 {
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::SimulationAdditionalDrag)
 	{
-		Ar << Data.AdditionalDrag;
+		// Field was renamed from AdditionalDrag to AdditionalDamping in AccelerationModeAndDamping;
+		// on-disk bytes unchanged.
+		Ar << Data.AdditionalDamping;
 	}
-	// Older saves leave AdditionalDrag at the constructor default of 0 (no global drag baseline).
+	// Older saves leave AdditionalDamping at the constructor default of 0 (no global drag baseline).
 	Ar << Data.LinearDragMultiplier;
 	Ar << Data.AngularDragMultiplier;
 	Ar << Data.ExternalLinearVelocity;

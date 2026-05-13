@@ -50,7 +50,7 @@ struct FRigUnit_SpawnDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 	UPROPERTY(meta = (Input))
 	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
 
-	// Drag settings (ether drag multipliers, external ether velocity, turbulence). On the
+	// Air/ether drag settings (drag multipliers, external air/ether velocity, turbulence). On the
 	// replacement unit these live nested inside SpaceMotion.Drag.
 	UPROPERTY(meta = (Input))
 	FRigDynamicsSimulationDragSettings DragSettings;
@@ -93,7 +93,7 @@ struct FRigUnit_SpawnDynamicsSolver1 : public FRigUnit_DynamicsBaseMutable
 	FRigDynamicsTeleportDetectionSettings TeleportDetection;
 
 	// How the simulation-space linear/angular velocity and acceleration are conditioned (vertical scale
-	// + clamps) before being passed to the the inertial/pseudo-forces and the air/ether drag effects.
+	// + clamps) before being passed to the inertial pseudo-forces and the air/ether drag effects.
 	// These do not affect teleport detection.
 	UPROPERTY(meta = (Input))
 	FRigDynamicsSimulationSpaceMotion SpaceMotion;

@@ -529,7 +529,10 @@ struct FRigUnit_HierarchyGetDynamicsParticleExtraDamping : public FRigUnit_Dynam
 };
 
 //======================================================================================================================
-// Sets the ether drag of a Dynamics particle
+// Sets the particle into "drag" mode. Writes the Drag value to ParticleProperties.Damping and
+// forces bScaleDampingByInverseMass = true, so the effective damping rate is Drag * InvMass
+// (heavier particles damp slower, resulting in the drag-like behaviour). Use Set Damping instead
+// for a mass-independent rate.
 USTRUCT(meta = (DisplayName = "Set Dynamics Particle Drag", Varying))
 struct FRigUnit_HierarchySetDynamicsParticleDrag : public FRigUnit_DynamicsBaseMutable
 {
@@ -543,13 +546,15 @@ struct FRigUnit_HierarchySetDynamicsParticleDrag : public FRigUnit_DynamicsBaseM
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
-	// Ether drag (1/time). Zero disables per-particle drag.
+	// Air/ether drag coefficient (1/time). Effective coupling rate = Drag * InvMass.
 	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
 	float Drag = 0.0f;
 };
 
 //======================================================================================================================
-// Gets the ether drag of a Dynamics particle
+// Reads the particle's air/ether drag value, converting from Damping if the particle is in
+// mass-independent mode (Drag = Damping * Mass) so the output always carries the drag-mode
+// interpretation regardless of how the particle was authored.
 USTRUCT(meta = (DisplayName = "Get Dynamics Particle Drag", Varying))
 struct FRigUnit_HierarchyGetDynamicsParticleDrag : public FRigUnit_DynamicsBase
 {
@@ -563,9 +568,54 @@ struct FRigUnit_HierarchyGetDynamicsParticleDrag : public FRigUnit_DynamicsBase
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
-	// Ether drag (1/time). Zero means per-particle drag is disabled.
+	// Air/ether drag coefficient (1/time). Effective coupling rate = Drag * InvMass.
 	UPROPERTY(meta = (Output, Units = "Hertz"))
 	float Drag = 0.0f;
+};
+
+//======================================================================================================================
+// Sets the particle into "damping" mode: writes the Damping value to ParticleProperties.Damping and
+// forces bScaleDampingByInverseMass = false, so the effective coupling rate is Damping directly
+// (mass-independent - every particle has the same relaxation timescale). Use Set Drag instead for
+// the drag-like, mass-scaled behaviour.
+USTRUCT(meta = (DisplayName = "Set Dynamics Particle Damping", Varying))
+struct FRigUnit_HierarchySetDynamicsParticleDamping : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// Air/ether damping rate (1/time). Effective coupling rate = Damping, regardless of mass.
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
+	float Damping = 0.0f;
+};
+
+//======================================================================================================================
+// Reads the particle's air/ether damping value, converting from Drag if the particle is in drag
+// mode (Damping = Damping_stored / Mass) so the output always carries the damping-mode
+// interpretation regardless of how the particle was authored.
+USTRUCT(meta = (DisplayName = "Get Dynamics Particle Damping", Varying))
+struct FRigUnit_HierarchyGetDynamicsParticleDamping : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to query
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// Air/ether damping rate (1/time). Effective coupling rate = Damping, regardless of mass.
+	UPROPERTY(meta = (Output, Units = "Hertz"))
+	float Damping = 0.0f;
 };
 
 //======================================================================================================================
@@ -774,6 +824,88 @@ struct FRigUnit_HierarchyGetDynamicsParticleCollideWithColliders : public FRigUn
 	// If false, this particle ignores all colliders regardless of NoCollisionColliders.
 	UPROPERTY(meta = (Output))
 	bool bCollideWithColliders = true;
+};
+
+//======================================================================================================================
+// Sets whether the particle's target drive is interpreted in acceleration mode (mass-independent
+// natural frequency) or force mode (heavier particles oscillate more slowly). Affects target
+// tracking only - the per-particle angle limit is always acceleration-mode.
+USTRUCT(meta = (DisplayName = "Set Dynamics Particle Acceleration Mode", Varying))
+struct FRigUnit_HierarchySetDynamicsParticleAccelerationMode : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// True (default) for mass-independent natural frequency; false for a true force-mode spring.
+	UPROPERTY(meta = (Input))
+	bool bAccelerationMode = true;
+};
+
+//======================================================================================================================
+// Gets the acceleration-mode flag of a Dynamics particle.
+USTRUCT(meta = (DisplayName = "Get Dynamics Particle Acceleration Mode", Varying))
+struct FRigUnit_HierarchyGetDynamicsParticleAccelerationMode : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to query
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// True for mass-independent natural frequency; false for a true force-mode spring.
+	UPROPERTY(meta = (Output))
+	bool bAccelerationMode = true;
+};
+
+//======================================================================================================================
+// Sets whether the particle's Damping is scaled by inverse mass (drag-like) or mass-independent.
+USTRUCT(meta = (DisplayName = "Set Dynamics Particle Scale Damping By Inverse Mass", Varying))
+struct FRigUnit_HierarchySetDynamicsParticleScaleDampingByInverseMass : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// True: Damping is divided by mass (drag-like). False (default): Damping is mass-independent.
+	UPROPERTY(meta = (Input))
+	bool bScaleDampingByInverseMass = false;
+};
+
+//======================================================================================================================
+// Gets the scale-damping-by-inverse-mass flag of a Dynamics particle.
+USTRUCT(meta = (DisplayName = "Get Dynamics Particle Scale Damping By Inverse Mass", Varying))
+struct FRigUnit_HierarchyGetDynamicsParticleScaleDampingByInverseMass : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to query
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// True: Damping is divided by mass (drag-like). False: Damping is mass-independent.
+	UPROPERTY(meta = (Output))
+	bool bScaleDampingByInverseMass = false;
 };
 
 //======================================================================================================================

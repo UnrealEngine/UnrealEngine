@@ -69,6 +69,12 @@ struct FRigUnit_SpawnDynamicsConstraint : public FRigUnit_DynamicsBaseMutable
 	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard", Units = "Hertz"))
 	float ExtraDamping = 0.0f;
 
+	// For soft constraints: When true, Strength is a mass-independent natural frequency. When
+	// false, the spring/damper acts as a true force, so heavier particles oscillate more slowly.
+	// For hard constraints, this has no effect.
+	UPROPERTY(meta = (Input, EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	bool bAccelerationMode = true;
+
 	// The target length will be calculated automatically, multiplied by this
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float LengthMultiplier = 1.0f;
@@ -300,6 +306,47 @@ struct FRigUnit_HierarchyGetDynamicsConstraintExtraLength : public FRigUnit_Dyna
 	// Added on to the target length after the automatic/multiplication
 	UPROPERTY(meta = (Output, Units = "Centimeters"))
 	float ExtraLength = 0.0f;
+};
+
+//======================================================================================================================
+// Sets whether a Dynamics constraint is in acceleration mode (mass-independent natural frequency)
+// or force mode (heavier particles oscillate slower). No effect on Hard constraints.
+USTRUCT(meta = (DisplayName = "Set Dynamics Constraint Acceleration Mode", Varying))
+struct FRigUnit_HierarchySetDynamicsConstraintAccelerationMode : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// True (default) for mass-independent natural frequency; false for a true force-mode spring.
+	UPROPERTY(meta = (Input))
+	bool bAccelerationMode = true;
+};
+
+//======================================================================================================================
+// Gets whether a Dynamics constraint is in acceleration mode.
+USTRUCT(meta = (DisplayName = "Get Dynamics Constraint Acceleration Mode", Varying))
+struct FRigUnit_HierarchyGetDynamicsConstraintAccelerationMode : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to query
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// True for mass-independent natural frequency; false for a true force-mode spring.
+	UPROPERTY(meta = (Output))
+	bool bAccelerationMode = true;
 };
 
 #undef UE_API

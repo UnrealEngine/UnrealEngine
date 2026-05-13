@@ -42,6 +42,7 @@ struct FRigDynamicsObjectVersion
 		InertialForcePerTermAmounts,
 		SimulationAdditionalDrag,
 		EvaluationIntervalReset,
+		AccelerationModeAndDamping,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

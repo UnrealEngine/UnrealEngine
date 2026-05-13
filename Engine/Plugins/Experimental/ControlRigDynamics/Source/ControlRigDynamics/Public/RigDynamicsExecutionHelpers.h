@@ -54,7 +54,7 @@ struct FParticleChainCurves
 		InitFlatOne(StrengthMultiplier);
 		InitFlatOne(DampingRatioMultiplier);
 		InitFlatOne(ExtraDampingMultiplier);
-		InitFlatOne(DragMultiplier);
+		InitFlatOne(DampingMultiplier);
 		InitFlatOne(TargetModeMultiplier);
 		InitFlatOne(AngleLimitMultiplier);
 		InitFlatOne(AngleLimitStrengthMultiplier);
@@ -90,10 +90,10 @@ struct FParticleChainCurves
 		meta = (XAxisName = "Chain Position", YAxisName = "Extra Damping Multiplier"))
 	FRuntimeFloatCurve ExtraDampingMultiplier;
 
-	// Multiplier on ParticleProperties.Drag along each chain.
+	// Multiplier on ParticleProperties.Damping along each chain.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
-		meta = (XAxisName = "Chain Position", YAxisName = "Drag Multiplier"))
-	FRuntimeFloatCurve DragMultiplier;
+		meta = (XAxisName = "Chain Position", YAxisName = "Damping Multiplier"))
+	FRuntimeFloatCurve DampingMultiplier;
 
 	// Multiplier on ParticleProperties.TargetMode along each chain.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
@@ -125,7 +125,7 @@ struct FRigDynamicsSolverCreationSettings
 	FRigDynamicsSolverSettings SolverSettings;
 
 	// Simulation-space motion conditioning (vertical scale + clamps), with the inertial-force
-	// gain and ether/drag settings nested inside.
+	// gain and air/ether drag settings nested inside.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverCreation)
 	FRigDynamicsSimulationSpaceMotion SpaceMotion;
 
