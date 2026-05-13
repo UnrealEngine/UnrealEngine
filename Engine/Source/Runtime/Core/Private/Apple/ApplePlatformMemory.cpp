@@ -386,8 +386,8 @@ FPlatformMemoryStats FApplePlatformMemory::GetStats()
 	// Gather platform memory stats for the host and the specific process.
 	vm_statistics64 Stats{};
 	task_vm_info ProcessStats{};
-	mach_msg_type_number_t StatsSize = sizeof(Stats);
-	mach_msg_type_number_t ProcessStatsSize = sizeof(ProcessStats);
+	mach_msg_type_number_t StatsSize = HOST_VM_INFO64_COUNT;
+	mach_msg_type_number_t ProcessStatsSize = TASK_VM_INFO_COUNT;
 	FMemory::Memset(&Stats, 0, StatsSize);
 	if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info_t)&Stats, &StatsSize))
 	{
