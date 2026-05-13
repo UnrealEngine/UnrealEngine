@@ -625,7 +625,7 @@ namespace GeometryCollection::Facades
 	TArray<FVector> FPointsFacade::GetPointsAsArray() const
 	{
 		TArray<FVector> OutArray;
-		
+
 		if (IsValid())
 		{
 			const TManagedArray<FVector3f>& Point = ConstCollection.GetAttribute<FVector3f>(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup);
@@ -638,8 +638,15 @@ namespace GeometryCollection::Facades
 				OutArray[Idx] = FVector(Point[Idx]);
 			}
 		}
-		
+
 		return OutArray;
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	TArray<FVector3f> FPointsFacade::GetPointsAsFloatArray() const
+	{
+		return TArray<FVector3f>(GetPointsAsArray());
 	}
 
 	/* ------------------------------------------------------------------------------------------------------------- */
@@ -689,7 +696,7 @@ namespace GeometryCollection::Facades
 	const TArray<FVector2f>& FPointsFacade::GetVector2AttributeValues(const FName InAttribute) const
 	{
 		static TArray<FVector2f> EmptyArray;
-		
+
 		if (const TManagedArray<FVector2f>* Attr = ConstCollection.FindAttribute<FVector2f>(InAttribute, FPointsFacade::PointsGroup))
 		{
 			return Attr->GetConstArray();
@@ -712,7 +719,217 @@ namespace GeometryCollection::Facades
 		return EmptyArray;
 	}
 
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	void FPointsFacade::TransformPoints(const FTransform& InTransform)
+	{
+		if (ensure(MutableCollection))
+		{
+			if (IsValid())
+			{
+				TManagedArray<FVector3f>& PointsArr = MutableCollection->ModifyAttribute<FVector3f>(FPointsFacade::PointAttribute, FPointsFacade::PointsGroup);
+
+				const int32 NumPoints = GetNumPoints();
+
+				if (NumPoints > 0)
+				{
+					for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+					{
+						PointsArr[Idx] = FVector3f(InTransform.TransformPosition(FVector(PointsArr[Idx])));
+					}
+				}
+			}
+		}
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	bool FPointsFacade::GeneratePointsInBox(const FBox& InBox, float InPointSeparation)
+	{
+		if (InPointSeparation < 1.f)
+		{
+			InPointSeparation = 1.f;
+		}
+
+		FVector Extent = 2.f * InBox.GetExtent();
+		FVector Center = InBox.GetCenter();
+
+		FVector NewExtent;
+		NewExtent.X = (FMath::CeilToDouble(Extent.X / InPointSeparation) + 1.f) * InPointSeparation;
+		NewExtent.Y = (FMath::CeilToDouble(Extent.Y / InPointSeparation) + 1.f) * InPointSeparation;
+		NewExtent.Z = (FMath::CeilToDouble(Extent.Z / InPointSeparation) + 1.f) * InPointSeparation;
+
+		FVector Min = Center - 0.5 * NewExtent;
+		FVector Max = Center + 0.5 * NewExtent;
+
+		const int32 NumX = FMath::Min(1000, int32(NewExtent.X / InPointSeparation)) + 1;
+		const int32 NumY = FMath::Min(1000, int32(NewExtent.Y / InPointSeparation)) + 1;
+		const int32 NumZ = FMath::Min(1000, int32(NewExtent.Z / InPointSeparation)) + 1;
+
+		const uint32 NumPoints = NumX * NumY * NumZ;
+		if (NumPoints > 0)
+		{
+			TArray<FVector> Points;
+			Points.Reserve(NumPoints);
+
+			for (int32 IdxZ = 0; IdxZ < NumZ; ++IdxZ)
+			{
+				for (int32 IdxX = 0; IdxX < NumX; ++IdxX)
+				{
+					for (int32 IdxY = 0; IdxY < NumY; ++IdxY)
+					{
+						const double X = Min.X + double(IdxX) * InPointSeparation;
+						const double Y = Min.Y + double(IdxY) * InPointSeparation;
+						const double Z = Min.Z + double(IdxZ) * InPointSeparation;
+
+						Points.Add(FVector(X, Y, Z));
+					}
+				}
+			}
+
+			AddPoints(Points);
+
+			return true;
+		}
+
+		return false;
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	bool FPointsFacade::GeneratePointsOnPlane(const FBox& InBox, const int32 InPlaneOrientation, float InPointSeparation, float InOffset)
+	{
+		if (InPointSeparation < 1.0)
+		{
+			InPointSeparation = 1.f;
+		}
+
+		InOffset = FMath::Clamp(InOffset, -1.f, 1.f);
+
+		FVector Extent = 2.f * InBox.GetExtent();
+		FVector Center = InBox.GetCenter();
+
+		FVector NewExtent;
+		NewExtent.X = (FMath::CeilToDouble(Extent.X / InPointSeparation) + 1.f) * InPointSeparation;
+		NewExtent.Y = (FMath::CeilToDouble(Extent.Y / InPointSeparation) + 1.f) * InPointSeparation;
+		NewExtent.Z = (FMath::CeilToDouble(Extent.Z / InPointSeparation) + 1.f) * InPointSeparation;
+
+		FVector Min = Center - 0.5 * NewExtent;
+		FVector Max = Center + 0.5 * NewExtent;
+
+		const int32 NumX = FMath::Min(1000, int32(NewExtent.X / InPointSeparation)) + 1;
+		const int32 NumY = FMath::Min(1000, int32(NewExtent.Y / InPointSeparation)) + 1;
+		const int32 NumZ = FMath::Min(1000, int32(NewExtent.Z / InPointSeparation)) + 1;
+
+		TArray<FVector> Points;
+		int32 NumPoints = 0;
+
+		// XYPlane
+		if (InPlaneOrientation == 0)
+		{
+			NumPoints = NumX * NumY;
+			if (NumPoints > 0)
+			{
+				Points.Reserve(NumPoints);
+
+				for (int32 IdxX = 0; IdxX < NumX; ++IdxX)
+				{
+					for (int32 IdxY = 0; IdxY < NumY; ++IdxY)
+					{
+						const double X = Min.X + double(IdxX) * InPointSeparation;
+						const double Y = Min.Y + double(IdxY) * InPointSeparation;
+						const double Z = Center.Z + InOffset * 0.5 * Extent.Z;
+
+						Points.Add(FVector(X, Y, Z));
+					}
+				}
+			}
+		}
+		// YZPlane
+		else if (InPlaneOrientation == 1)
+		{
+			NumPoints = NumY * NumZ;
+			if (NumPoints > 0)
+			{
+				Points.Reserve(NumPoints);
+
+				for (int32 IdxY = 0; IdxY < NumY; ++IdxY)
+				{
+					for (int32 IdxZ = 0; IdxZ < NumZ; ++IdxZ)
+					{
+						const double X = Center.X + InOffset * 0.5 * Extent.X;
+						const double Y = Min.Y + double(IdxY) * InPointSeparation;
+						const double Z = Min.Z + double(IdxZ) * InPointSeparation;
+
+						Points.Add(FVector(X, Y, Z));
+					}
+				}
+			}
+		}
+		// ZXPlane
+		else if (InPlaneOrientation == 2)
+		{
+			NumPoints = NumX * NumZ;
+			if (NumPoints > 0)
+			{
+				Points.Reserve(NumPoints);
+
+				for (int32 IdxZ = 0; IdxZ < NumZ; ++IdxZ)
+				{
+					for (int32 IdxX = 0; IdxX < NumX; ++IdxX)
+					{
+						const double X = Min.X + double(IdxX) * InPointSeparation;
+						const double Y = Center.Y + InOffset * 0.5 * Extent.Y;
+						const double Z = Min.Z + double(IdxZ) * InPointSeparation;
+
+						Points.Add(FVector(X, Y, Z));
+					}
+				}
+			}
+		}
+
+		AddPoints(Points);
+
+		return NumPoints > 0;
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	FBox FPointsFacade::GetBoundingBox()
+	{
+		if (GetNumPoints() > 0)
+		{
+			FBox BoundingBox = FBox(ForceInit);
+
+			TArray<FVector> Points = GetPointsAsArray();
+
+			for (FVector& Point : Points)
+			{
+				BoundingBox += Point;
+			}
+
+			return BoundingBox;
+		}
+
+		return FBox(ForceInit);
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
+
+	FSphere FPointsFacade::GetBoundingSphere()
+	{
+		if (GetNumPoints() > 0)
+		{
+			TArray<FVector> Points = GetPointsAsArray();
+
+			FSphere BoundingSphere(&Points[0], Points.Num());
+
+			return BoundingSphere;
+		}
+
+		return FSphere(ForceInit);
+	}
+
+	/* ------------------------------------------------------------------------------------------------------------- */
 
 }
-
-

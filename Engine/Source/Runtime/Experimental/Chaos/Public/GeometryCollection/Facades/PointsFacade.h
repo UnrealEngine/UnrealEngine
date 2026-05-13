@@ -115,6 +115,7 @@ namespace GeometryCollection::Facades
 		* Get the points as a TArray<FVector> (it returns the point positions, all attributes will be lost)
 		*/
 		CHAOS_API TArray<FVector> GetPointsAsArray() const;
+		CHAOS_API TArray<FVector3f> GetPointsAsFloatArray() const;
 
 		/**
 		* Get the values of a specified attribute as an array
@@ -124,6 +125,31 @@ namespace GeometryCollection::Facades
 		CHAOS_API const TArray<int32>& GetIntAttributeValues(const FName InAttribute) const;
 		CHAOS_API const TArray<FVector2f>& GetVector2AttributeValues(const FName InAttribute) const;
 		CHAOS_API const TArray<FVector3f>& GetVector3AttributeValues(const FName InAttribute) const;
+
+		/**
+		* Transform points
+		*/
+		CHAOS_API void TransformPoints(const FTransform& InTransform);
+
+		/**
+		* Generate points in an AABB
+		*/
+		CHAOS_API bool GeneratePointsInBox(const FBox& InBox, float InPointSeparation);
+
+		/**
+		* Generate points in an AABB on a plane
+		*/
+		CHAOS_API bool GeneratePointsOnPlane(const FBox& InBox, const int32 InPlaneOrientation, float InPointSeparation, float InOffset);
+
+		/**
+		* Computes the smallest AABB for the points
+		*/
+		CHAOS_API FBox GetBoundingBox();
+
+		/**
+		* Computes the smallest bounding sphere for the points
+		*/
+		CHAOS_API FSphere GetBoundingSphere();
 
 	private:
 		const FManagedArrayCollection& ConstCollection;
