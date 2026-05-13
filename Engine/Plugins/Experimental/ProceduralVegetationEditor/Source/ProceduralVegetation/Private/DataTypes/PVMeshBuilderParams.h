@@ -278,15 +278,13 @@ struct FPVMeshBuilderDisplacementParams
 	TObjectPtr<UTexture2D> Texture = nullptr;
 
 	UPROPERTY(EditAnywhere, Category="Displacement", DisplayName="Scale",
-		meta=(ClampMin=0.0f, ClampMax=10.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
-			"Intensity of displacement effect.\n\nSets the overall strength of the displacement. Higher values exaggerate surface depth and detail, while lower values apply subtle variation. Use to balance realism with mesh stability."
-		))
+		meta=(Tooltip= "Intensity of displacement effect.\n\nSets the overall strength of the displacement. Higher values exaggerate surface depth and detail, while lower values apply subtle variation. Use to balance realism with mesh stability.")
+		)
 	float Strength = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category="Displacement", DisplayName="Bias",
-		meta=(ClampMin=0.0f, ClampMax=10.0f, UIMin=0.0f, UIMax=10.0f, Tooltip=
-			"Shifts the midpoint of displacement.\n\nOffsets the neutral level of the displacement map. Positive bias lifts the surface outward. Useful for correcting textures that displace unevenly or need centering."
-		))
+		meta=(Tooltip = "Shifts the midpoint of displacement.\n\nOffsets the neutral level of the displacement map. Positive bias lifts the surface outward. Useful for correcting textures that displace unevenly or need centering.")
+		)
 	float Bias = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Displacement", DisplayName="UV Scale",
