@@ -171,6 +171,12 @@ void FRegisteredPropertyTrackEditor::GenerateKeysFromPropertyChanged(const UE::M
 		return;
 	}
 
+	// Allow specialized tracks to process the source value (e.g. UMovieSceneVisibilityTrack inverts bool).
+	if (UMovieScenePropertyTrack* PropertyTrack = SectionToKey ? SectionToKey->GetTypedOuter<UMovieScenePropertyTrack>() : nullptr)
+	{
+		PropertyTrack->ProcessSourceValueForKeying(PropertyAndValue.Key, PropertyAndValue.Value);
+	}
+
 	if (PropertyDefinition.Handler->SupportsProperty(PropertyDefinition, *PropertyAndValue.Key))
 	{
 		// Coerce the value to its operating type
@@ -354,6 +360,9 @@ void FRegisteredPropertyTrackEditor::ProcessKeyOperation(UObject* Object, TArray
 	{
 		return;
 	}
+
+	// Allow specialized tracks to process the source value (e.g. UMovieSceneVisibilityTrack inverts bool).
+	Track->ProcessSourceValueForKeying(PropertyAndValue->Key, PropertyAndValue->Value);
 
 	const UE::MovieScene::FPropertyDefinition* PropertyDefinition = FindMatchingPropertyDefinition(PropertyAndValue->Key);
 	if (!PropertyDefinition)
