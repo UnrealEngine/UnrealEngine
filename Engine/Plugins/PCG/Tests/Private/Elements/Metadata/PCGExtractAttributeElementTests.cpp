@@ -9,15 +9,17 @@
 //
 // Test summary:
 //
-// Happy path & edge cases:
+// Normal path & edge cases:
 //  - AtIndex::Basic::FirstEntry:                  Index=0 of 3 entries, double attribute
 //  - AtIndex::Basic::MiddleEntry:                 Index=1 of 3 entries
 //  - AtIndex::Basic::LastEntry:                   Index=2 of 3 entries
 //  - AtIndex::Basic::PropertyToSource:            Index=0 of 3 entries, target $Transform on points, write into @Source
+//  - AtIndex::Basic::CrossDomain:                 Write from/to data domain
 //  - AtIndex::OOB::Negative:                      Index=-1 → error, no output
 //  - AtIndex::OOB::TooLarge:                      Index=N → error, no output
 //  - AtIndex::OOB::EmptyInput:                    0 entries, Index=0 → error
 //  - AtIndex::RegressionTest::DiscardExtraNames:  Output attribute should discard any extra names
+//  - AtIndex::RegressionTest::DiscardDataDomain:  Output attribute should write into the element domain.
 //
 // Cross-type axis (one mid index per element type):
 //  - AtIndex::CrossType::Int32:         int32 attribute extraction
@@ -51,6 +53,7 @@
 #include "Metadata/PCGMetadataAttribute.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
+#include "Metadata/PCGMetadataDomain.h"
 
 class FPCGExtractAttributeTest : public PCGTests::FPCGSingleElementBaseTest<UPCGExtractAttributeSettings>
 {
@@ -67,18 +70,22 @@ public:
 	// non-basic structs — CreateAttribute<T> picks the right overload and the typed
 	// return upcasts cleanly to FPCGMetadataAttributeBase*.
 	template <typename T>
-	UPCGParamData* MakeParam(const TArray<T>& PerEntry, FName InAttrName = SourceAttrName)
+	UPCGParamData* MakeParam(const TArray<T>& PerEntry, FName InAttrName = SourceAttrName, FPCGMetadataDomainID DomainID = PCGMetadataDomainID::Default)
 	{
 		UPCGParamData* ParamData = NewObject<UPCGParamData>();
 		check(ParamData && ParamData->Metadata);
 
-		FPCGMetadataAttributeBase* Attr = ParamData->Metadata->CreateAttribute<T>(
+		FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetMetadataDomain(DomainID);
+		REQUIRE(Domain);
+		REQUIRE((Domain->SupportsMultiEntries() || PerEntry.Num() <= 1));
+
+		FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<T>(
 			InAttrName, T{}, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
 		check(Attr);
 
 		for (const T& Value : PerEntry)
 		{
-			const PCGMetadataEntryKey Key = ParamData->Metadata->AddEntry();
+			const PCGMetadataEntryKey Key = Domain->AddEntry();
 			Attr->SetValue<T>(Key, Value);
 		}
 
@@ -111,11 +118,11 @@ public:
 	// Configuration / execution
 	// ------------------------------------------------------------------
 
-	void ConfigureAtIndex(int32 InIndex, FName InAttrName = SourceAttrName, FName InOutputName = OutputAttrName)
+	void ConfigureAtIndex(int32 InIndex, const FString& InAttrName = SourceAttrName.ToString(), const FString& InOutputName = OutputAttrName.ToString())
 	{
 		TypedSettings->Index = InIndex;
-		TypedSettings->InputSource = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(InAttrName);
-		TypedSettings->OutputAttributeName.SetAttributeName(InOutputName);
+		TypedSettings->InputSource.Update(InAttrName);
+		TypedSettings->OutputAttributeName.Update(InOutputName);
 	}
 
 	void AddInput(UPCGData* Data)
@@ -144,18 +151,20 @@ public:
 
 	// Read a basic-type single-attribute value at the given metadata entry key.
 	template <typename T>
-	T ReadAttr(const UPCGData* OutData, FName AttrName, PCGMetadataEntryKey EntryKey)
+	T ReadAttr(const UPCGData* OutData, FName AttrName, PCGMetadataEntryKey EntryKey, FPCGMetadataDomainID DomainID = PCGMetadataDomainID::Default)
 	{
 		const UPCGMetadata* OutMetadata = OutData->ConstMetadata();
 		REQUIRE(OutMetadata);
-		const FPCGMetadataAttributeBase* Attr = OutMetadata->GetConstAttribute(AttrName);
+		const FPCGMetadataDomain* OutDomain = OutMetadata->GetConstMetadataDomain(DomainID);
+		REQUIRE(OutDomain);
+		const FPCGMetadataAttributeBase* Attr = OutDomain->GetConstAttribute(AttrName);
 		REQUIRE(Attr);
 		return Attr->GetValueFromItemKey<T>(EntryKey);
 	}
 };
 
 // =============================================================================
-// Happy path & edge cases
+// Normal path & edge cases
 // =============================================================================
 
 TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::Basic", "[PCG][ExtractAttribute][AtIndex]")
@@ -210,6 +219,38 @@ TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::Basi
 	REQUIRE(OutParam);
 	CHECK(OutParam->Metadata->GetLocalItemCount() == 1);
 	CHECK(ReadAttr<FTransform>(OutData, OutputAttributeName, PCGFirstEntryKey).Equals(Transform));
+}
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::CrossDomain", "[PCG][ExtractAttribute][AtIndex]")
+{
+	// Same source data, sweep across first / middle / last indexes.
+	const TArray<double> Source = { 10.5 };
+
+	auto [Index, Expected, InputSource, InputAttributeName, InputDomain, OutputTarget, OutputAttributeName, OutputDomain] = GENERATE(
+		table<int32, double, FString, FName, FPCGMetadataDomainID, FString, FName, FPCGMetadataDomainID>({
+			{0, 10.5, TEXT("@Data.Source"), "Source", PCGMetadataDomainID::Data, TEXT("@Source"), "Source", PCGMetadataDomainID::Data},
+			{0, 10.5, TEXT("@Data.Source"), "Source", PCGMetadataDomainID::Data, TEXT("Target"), "Target", PCGMetadataDomainID::Elements},
+			{0, 10.5, TEXT("Source"), "Source", PCGMetadataDomainID::Elements, TEXT("@Data.Target"), "Target", PCGMetadataDomainID::Data}
+			}));
+
+	DYNAMIC_SECTION("" << InputSource << "->" << OutputTarget)
+	{
+		ConfigureAtIndex(Index, InputSource, OutputTarget);
+		AddInput(MakeParam<double>(Source, InputAttributeName, InputDomain));
+
+		ExecuteElement();
+
+		CHECK(NumErrors == 0);
+
+		const UPCGData* OutData = RequireSingleOutput();
+		const UPCGParamData* OutParam = Cast<const UPCGParamData>(OutData);
+		REQUIRE(OutParam);
+		const FPCGMetadataDomain* Domain = OutParam->ConstMetadata()->GetConstMetadataDomain(OutputDomain);
+		REQUIRE(Domain);
+		CHECK(Domain->GetLocalItemCount() == 1);
+
+		CHECK(ReadAttr<double>(OutData, OutputAttributeName, PCGFirstEntryKey, OutputDomain) == Expected);
+	}
 }
 
 TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::OOB", "[PCG][ExtractAttribute][AtIndex]")
@@ -274,6 +315,43 @@ TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::Regr
 		const UPCGParamData* OutParam = Cast<const UPCGParamData>(OutData);
 		REQUIRE(OutParam);
 		CHECK(OutParam->Metadata->GetLocalItemCount() == 1);
+
+		CHECK(ReadAttr<double>(OutData, ExpectedOutputName, PCGFirstEntryKey) == Expected);
+	}
+}
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::RegressionTest::DiscardDataDomain", "[PCG][ExtractAttribute][AtIndex]")
+{
+	// Same source data, sweep across first / middle / last indexes.
+	const TArray<double> Source = { 10.5, 20.5, 30.5 };
+
+	auto [Index, Expected, OutputTarget, ExpectedOutputName] = GENERATE(
+		table<int32, double, FString, FName>({
+			{0, 10.5, TEXT("@Data.Blou"), "Blou"},
+			{1, 20.5, TEXT("@Data.Bla"), "Bla"}
+			}));
+
+	DYNAMIC_SECTION("Index " << Index)
+	{
+		TypedSettings->Index = Index;
+		TypedSettings->InputSource = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(SourceAttrName);
+		TypedSettings->OutputAttributeName.Update(OutputTarget);
+		TypedSettings->bForceOutputAttributeToBeInElementsDomain = true;
+
+		AddInput(MakeParam<double>(Source));
+
+		ExecuteElement();
+
+		CHECK(NumErrors == 0);
+
+		const UPCGData* OutData = RequireSingleOutput();
+		const UPCGParamData* OutParam = Cast<const UPCGParamData>(OutData);
+		REQUIRE(OutParam);
+		CHECK(OutParam->Metadata->GetLocalItemCount() == 1);
+		const FPCGMetadataDomain* DataDomain = OutParam->Metadata->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+
+		// If the data domain has no attribute it would have never been initialized. So it is either null or it should not have the attribute.
+		CHECK((DataDomain == nullptr || !DataDomain->HasAttribute(ExpectedOutputName)));
 
 		CHECK(ReadAttr<double>(OutData, ExpectedOutputName, PCGFirstEntryKey) == Expected);
 	}

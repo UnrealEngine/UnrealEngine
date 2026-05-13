@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
+#include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -35,6 +36,11 @@ void PCGExtractAttribute::ExtractAttribute(const PCGExtractAttribute::FExtractAt
 		FPCGAttributePropertyOutputSelector OutputTarget = Params.OutputAttributeName->CopyAndFixSource(&InputSource);
 		// Make sure the OutputTarget is an attribute, and also discard the extra names as this is a new attribute
 		OutputTarget.SetAttributeName(OutputTarget.GetName(), /*bResetExtraNames=*/true);
+
+		if (Params.bForceOutputAttributeToBeInElementsDomain)
+		{
+			OutputTarget.SetDomainName(NAME_None);
+		}
 
 		TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Input.Data, InputSource);
 		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Input.Data, InputSource);
@@ -91,6 +97,14 @@ void PCGExtractAttribute::ExtractAttribute(const PCGExtractAttribute::FExtractAt
 				Params.OnSuccessExtractionCallback(Input);
 			}
 		}
+	}
+}
+
+UPCGExtractAttributeSettings::UPCGExtractAttributeSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		bForceOutputAttributeToBeInElementsDomain = false;
 	}
 }
 
@@ -151,6 +165,7 @@ bool FPCGExtractAttributeElement::ExecuteInternal(FPCGContext* Context) const
 		.InputSource = &Settings->InputSource,
 		.Index = Settings->Index,
 		.OutputAttributeName = &Settings->OutputAttributeName,
+		.bForceOutputAttributeToBeInElementsDomain = Settings->bForceOutputAttributeToBeInElementsDomain
 	};
 
 	PCGExtractAttribute::ExtractAttribute(Params);

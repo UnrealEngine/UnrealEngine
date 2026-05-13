@@ -58,6 +58,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
 	FPCGAttributePropertyOutputSelector OutputAttributeName;
 
+	/** For deprecation, old node was discarding the output domain and was always writing to the Elements domain. This will be false for new nodes. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Deprecation", meta = (EditCondition = "bForceOutputAttributeToBeInElementsDomain", EditConditionHides))
+	bool bForceOutputAttributeToBeInElementsDomain = true;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FName InputAttributeName_DEPRECATED = NAME_None;

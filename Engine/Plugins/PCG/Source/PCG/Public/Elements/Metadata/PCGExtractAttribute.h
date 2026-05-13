@@ -43,6 +43,12 @@ namespace PCGExtractAttribute
 		
 		/** Extra function that can be called after the extraction succeeded with the input data. */
 		TFunction<void(const FPCGTaggedData&)> OnSuccessExtractionCallback;
+
+		/** 
+		* For deprecation, old behavior was discarding the output domain and was always writing to the Elements domain.
+		* Since ExtractAttribute function was not exported, external users could not use it, so default to false in the general case.
+		*/
+		bool bForceOutputAttributeToBeInElementsDomain = false;
 	};
 
 	/**
@@ -62,6 +68,8 @@ class UPCGExtractAttributeSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	UPCGExtractAttributeSettings();
+
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override;
@@ -86,6 +94,10 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
 	FPCGAttributePropertyOutputSelector OutputAttributeName;
+
+	/** For deprecation, old node was discarding the output domain and was always writing to the Elements domain. This will be false for new nodes. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Deprecation", meta = (EditCondition="bForceOutputAttributeToBeInElementsDomain", EditConditionHides))
+	bool bForceOutputAttributeToBeInElementsDomain = true;
 };
 
 class FPCGExtractAttributeElement : public IPCGElement
