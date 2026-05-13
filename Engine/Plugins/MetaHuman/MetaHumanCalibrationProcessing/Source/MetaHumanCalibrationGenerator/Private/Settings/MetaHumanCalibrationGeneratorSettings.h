@@ -60,7 +60,7 @@ private:
 
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override final
 	{
-		if (InPropertyChangedEvent.MemberProperty->GetName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCalibrationGeneratorSettings, CoverageMap))
+		if (!InPropertyChangedEvent.MemberProperty || InPropertyChangedEvent.MemberProperty->GetName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCalibrationGeneratorSettings, CoverageMap))
 		{
 			CoverageMapChanged.Broadcast();
 		}
