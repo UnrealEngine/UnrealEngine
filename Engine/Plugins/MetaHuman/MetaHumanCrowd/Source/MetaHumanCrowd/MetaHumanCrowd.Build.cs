@@ -31,6 +31,8 @@ public class MetaHumanCrowd : ModuleRules
 			"MassSpawner",
 			"MeshDescription",
 			"MetaHumanCharacter",
+			"Mover",
+			"MoverMassIntegration",
 			"MetaHumanCharacterPalette",
 			"MetaHumanDefaultPipeline",
 			"NavigationSystem",
