@@ -265,14 +265,14 @@
 			<Property Name="AllModulesArg" Value="-allmodules"/>
 			
 			<!-- We invoke QueryTargets to generate LiveLinkHub's TargetInfo.json file which would otherwise be missing since we're invoking UBT without a -project arg. -->
-			<!--<QueryTargets ProjectFile="Engine/Source/Programs/LiveLinkHub/LiveLinkHub.uproject" Tag="#UnrealEditor Mac"/>-->
+			<QueryTargets ProjectFile="Engine/Source/Programs/LiveLinkHub/LiveLinkHub.uproject" Tag="#UnrealEditor Mac"/>
 
 			<Compile Target="UnrealEditor" Platform="Mac" Configuration="DebugGame" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(AllModulesArg) $(MacArchitectureArg)"/>
 			<Compile Target="UnrealEditor" Platform="Mac" Configuration="Development" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(AllModulesArg) $(MacArchitectureArg)"/>
 
 			<!-- Note: We compile LiveLinkHub here because we share a modular build environment with the editor. This drastically reduces its build time and prevents having duplicate files in the MakeInstalledBuild step. -->
-			<!--<Compile Target="LiveLinkHub" Configuration="Development" Platform="Mac" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(MacArchitectureArg)" />-->
-			<!--<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Mac/LiveLinkHub.target" With="#UnrealEditor Mac"/>-->
+			<Compile Target="LiveLinkHub" Configuration="Development" Platform="Mac" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(MacArchitectureArg)" />
+			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Mac/LiveLinkHub.target" With="#UnrealEditor Mac"/>
 
 			<Property Name="UnrealEditorExceptions" Value=""/>
 			<Property Name="UnrealEditorExceptions" Value="$(PluginsExceptions)" If="$(CompileDatasmithPlugins)"/>
