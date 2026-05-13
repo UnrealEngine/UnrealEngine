@@ -32,6 +32,7 @@ class AdvanceOneTimeStepTask;
 class IPhysicsReplication;
 class IPhysicsReplicationLOD;
 class FPhysicsReplicationCache;
+class FPhysicsReplicationQuantization;
 class FPhysInterface_Chaos;
 class FChaosSolversModule;
 struct FForceFieldProxy;
@@ -310,7 +311,22 @@ public:
 		return PhysicsReplicationCache.Get();
 	}
 
-	/** Create the replication cache if one doesn't exist */
+	/** Get the FPhysicsReplicationQuantization. Created on demand without forcing
+	 *  the replication cache to be created. */
+	FPhysicsReplicationQuantization* GetPhysicsReplicationQuantization()
+	{
+		CreatePhysicsReplicationQuantization();
+		return PhysicsReplicationQuantization.Get();
+	}
+
+	/** Create the quantization manager if one doesn't exist. */
+	ENGINE_API void CreatePhysicsReplicationQuantization();
+
+	/** Create the replication cache if one doesn't exist.
+	 *  @note The quantization manager is created first to keep its PostSolve sim
+	 *  callback registered ahead of the cache's. Sim callback execution order follows
+	 *  registration order. Reordering this can cause the cache to record pre snap
+	 *  state and break the rewind cache's bit equality with the wire grid. */
 	ENGINE_API void CreatePhysicsReplicationCache();
 
 	struct UE_DEPRECATED(5.5, "Deprecated, ReplicationCache has been moved to FPhysicsReplicationCache")
@@ -374,6 +390,7 @@ private:
 	TSet<FRemoteObjectId> MigratedPrimitiveComponentOwnerIds;
 
 	TUniquePtr<FPhysicsReplicationCache> PhysicsReplicationCache;
+	TUniquePtr<FPhysicsReplicationQuantization> PhysicsReplicationQuantization;
 
 	TSet<UPrimitiveComponent*> CollisionEventRegistrations;
 	TSet<UPrimitiveComponent*> GlobalCollisionEventRegistrations;

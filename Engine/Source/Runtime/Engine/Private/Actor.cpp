@@ -21,6 +21,7 @@
 #include "UObject/CoreNetContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/PhysicsReplicationQuantization.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/Package.h"
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
@@ -4626,7 +4627,30 @@ void AActor::SetReplicates(bool bInReplicates)
 
 void AActor::SetReplicateMovement(bool bInReplicateMovement)
 {
+	const bool bWasReplicatingMovement = IsReplicatingMovement();
 	SetReplicatingMovement(bInReplicateMovement);
+
+	// Update per-frame physics quantization registration
+	if (bWasReplicatingMovement != bInReplicateMovement)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (FPhysScene_Chaos* Scene = static_cast<FPhysScene_Chaos*>(World->GetPhysicsScene()))
+			{
+				if (FPhysicsReplicationQuantization* Quant = Scene->GetPhysicsReplicationQuantization())
+				{
+					if (bInReplicateMovement)
+					{
+						Quant->RegisterActor(this);
+					}
+					else
+					{
+						Quant->UnregisterActor(this);
+					}
+				}
+			}
+		}
+	}
 }
 
 void AActor::SetAutonomousProxy(const bool bInAutonomousProxy, const bool bAllowForcePropertyCompare)

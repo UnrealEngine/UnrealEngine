@@ -47,6 +47,7 @@
 #include "Chaos/ImplicitFwd.h"
 #include "Chaos/ImplicitObjectScaled.h"
 #include "Chaos/PhysicsObjectInterface.h"
+#include "Physics/PhysicsReplicationQuantization.h"
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshComponentPhysics"
 
@@ -1304,6 +1305,8 @@ void USkeletalMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 #if UE_ENABLE_DEBUG_DRAWING
 		SendRenderDebugPhysics();
 #endif
+		// Update per-frame physics quantization registration
+		UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/true);
 	}
 	else
 	{
@@ -1319,6 +1322,9 @@ void USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UOb
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
 
 	check(IsAsyncDestroyPhysicsStateRunning());
+
+	// Update per-frame physics quantization registration
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
 
 	DestroyPhysicsStateInternal();
 
@@ -1948,6 +1954,8 @@ void USkeletalMeshComponent::OnCreatePhysicsState()
 #if UE_ENABLE_DEBUG_DRAWING
 		SendRenderDebugPhysics();
 #endif
+		// Update per-frame physics quantization registration
+		UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/true);
 	}
 	else
 	{
@@ -1964,6 +1972,9 @@ void USkeletalMeshComponent::OnCreatePhysicsState()
 void USkeletalMeshComponent::OnDestroyPhysicsState()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnDestroyPhysicsState);
+
+	// Update per-frame physics quantization registration
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
 
 	DestroyPhysicsStateInternal();
 

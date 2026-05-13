@@ -1199,6 +1199,22 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 
 				//for now just mark anything that changed as enabled during resim. TODO: use bubble
 				DirtyParticleInfo.GetObjectPtr()->SetEnabledDuringResim(true);
+
+				// Clear stale friction anchors. Relative shape positions changed during
+				// rewind so the cached anchor would generate wrong tangential forces on
+				// the first resim step.
+				if (RigidParticle)
+				{
+					RigidParticle->ParticleCollisions().VisitCollisions(
+						[](FPBDCollisionConstraint& Constraint) -> ECollisionVisitorResult
+						{
+							for (FManifoldPoint& MP : Constraint.GetManifoldPoints())
+							{
+								MP.Flags.bHasStaticFrictionAnchor = false;
+							}
+							return ECollisionVisitorResult::Continue;
+						});
+				}
 			}
 
 			if (DirtyParticleInfo.InitializedOnStep > RewindFrame)
