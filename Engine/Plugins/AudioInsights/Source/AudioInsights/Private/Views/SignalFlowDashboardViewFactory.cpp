@@ -49,9 +49,9 @@ namespace UE::Audio::Insights
 
 		constexpr float CollapsedActiveEntryMenuHeight = 22.0f;
 
-		constexpr float ToolbarButtonHeight = 20.0f;
-		constexpr float ToolbarButtonPaddingX = 8.0f;
-		constexpr float ToolbarButtonPaddingY = 8.0f;
+		constexpr float ToolbarButtonHeight = 16.0f;
+		constexpr float ToolbarButtonPaddingX = 4.0f;
+		constexpr float ToolbarButtonPaddingY = 4.0f;
 
 		// Maximum allowed gap between consecutive real-node X positions across the graph.
 		// Gaps exceeding this are compressed in the post-layout compaction step.
