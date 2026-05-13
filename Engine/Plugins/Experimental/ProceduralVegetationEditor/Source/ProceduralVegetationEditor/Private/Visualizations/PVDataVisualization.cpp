@@ -476,7 +476,7 @@ void FPVDataVisualization::FoliageGridRenderer(const UPVData* Data, const FManag
 	constexpr float CellPadding = 100.0f;
 	constexpr int32 MaxCharsPerLine = 25;
 	constexpr float CharAspectRatio = 0.6f;
-	constexpr int32 NumAttrLines = 8;
+	constexpr int32 NumAttrLines = 9;
 	const float CellSize = MaxFoliageBounds.GetSize().GetMax() + CellPadding;
 	const float TextWorldSize = CellSize / (MaxCharsPerLine * CharAspectRatio);
 	const float TextGap = TextWorldSize * 1.0f;
@@ -605,9 +605,9 @@ void FPVDataVisualization::FoliageGridRenderer(const UPVData* Data, const FManag
 		const auto [Tris, Verts] = GetMeshTrisAndVerts(FoliageObject);
 		const FPVFoliageAttributes& Attrs = Info.Attributes;
 		const FString BottomText = FString::Printf(
-			TEXT("Tris: %d\nVerts: %d\nLight: %.2f\nUpAlign: %.2f\nHealth: %.2f\nTip: %s\nHeight: %.2f\nGeneration: %.2f"),
+			TEXT("Tris: %d\nVerts: %d\nLight: %.2f\nScale: %.2f\nUpAlign: %.2f\nHealth: %.2f\nTip: %s\nHeight: %.2f\nGeneration: %.2f"),
 			Tris, Verts,
-			Attrs.Light, Attrs.UpAlignment,
+			Attrs.Light, Attrs.Scale, Attrs.UpAlignment,
 			Attrs.Health, Attrs.Tip ? TEXT("Yes") : TEXT("No"),
 			Attrs.Height, Attrs.Generation);
 		const FVector AttrBaseRef = CellCenter + FVector(0.0f, 0.0f, MaxFoliageBounds.Min.Z - TextGap);
