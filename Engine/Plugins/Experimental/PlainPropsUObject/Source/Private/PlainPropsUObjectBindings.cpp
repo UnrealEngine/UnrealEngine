@@ -4867,7 +4867,9 @@ FPlainPropsBindingCapture::FPlainPropsBindingCapture()
 
 FPlainPropsBindingCapture::~FPlainPropsBindingCapture()
 {
+#if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectPostCDOCompiled.Remove(OnBpCdoCompiledHandle);
+#endif
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(PostCDODelegateHandle);
 }
 
