@@ -111,6 +111,13 @@ public:
 	/** Must be called from GameThread */
 	COREUOBJECT_API void SweepForMissedPackages();
 
+	/**
+	 * Computes aggregate stats from the in-memory tracked asset reads and pushes them
+	 * to CsvProfiler SetMetadata under `assetreads_*`. Called automatically at the end 
+	 * of Shutdown() and SweepAndFlushToFile()
+	 */
+	COREUOBJECT_API void AppendCSVMetadataStats() const;
+
 private:
 	FAssetReadLogger();
 	~FAssetReadLogger();

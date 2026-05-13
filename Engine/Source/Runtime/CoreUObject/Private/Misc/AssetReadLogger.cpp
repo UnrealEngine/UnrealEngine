@@ -31,6 +31,10 @@
 #include "UObject/LinkerLoad.h"
 #include "IO/IoDispatcherInternal.h"
 
+#if CSV_PROFILER
+#include "ProfilingDebugging/CsvProfiler.h"
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogAssetReadLogger, Log, All);
 
 static FAutoConsoleCommand GAssetReadLoggerSweepAndFlushCmd(
@@ -42,6 +46,25 @@ static FAutoConsoleCommand GAssetReadLoggerSweepAndFlushCmd(
 		if (Logger.IsEnabled())
 		{
 			Logger.SweepAndFlushToFile();
+		}
+		else
+		{
+			UE_LOG(LogAssetReadLogger, Warning, TEXT("AssetReadLogger is not enabled. Use -LogAssetReads to enable."));
+		}
+	})
+);
+
+// Pushes asset-read aggregate stats into the csvprofiler metadata. Convenience command
+// for debugging. This is automatically called on OnCSVProfileEnd delegate.
+static FAutoConsoleCommand GAssetReadLoggerAppendCsvMetadataCmd(
+	TEXT("AssetReadLogger.AppendCsvMetadata"),
+	TEXT("Push asset-read aggregate stats (assetreads_*) to the CsvProfiler metadata trailer"),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		FAssetReadLogger& Logger = FAssetReadLogger::Get();
+		if (Logger.IsEnabled())
+		{
+			Logger.AppendCSVMetadataStats();
 		}
 		else
 		{
@@ -199,6 +222,20 @@ bool FAssetReadLogger::Initialize()
 		EngineInitCompleteDelegateHandle.Reset();
 	});
 
+#if CSV_PROFILER
+	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
+	{
+		CsvProfiler->OnCSVProfileEnd().AddLambda([]()
+		{
+			FAssetReadLogger& Logger = FAssetReadLogger::Get();
+			if (Logger.IsEnabled())
+			{
+				Logger.AppendCSVMetadataStats();
+			}
+		});
+	}
+#endif
+
 	return true;
 }
 
@@ -350,6 +387,165 @@ int64 FAssetReadLogger::GetUniqueAssetCount() const
 int64 FAssetReadLogger::GetTotalReadAttempts() const
 {
 	return TotalReadsAttempted.load();
+}
+
+// Aggregates the in-memory tracked reads and set per-key metadata values via csv profiler
+// Surfaced stats under `assetreads_*`.
+void FAssetReadLogger::AppendCSVMetadataStats() const
+{
+#if CSV_PROFILER
+	if (!bIsEnabled.load())
+	{
+		return;
+	}
+
+	int64 TotalAssets = 0;
+	int64 TotalBytes = 0;
+	int64 LargestBytes = 0;
+	FString LargestPath;
+	int64 PreInitBytes = 0;
+	TSet<FString> UniqueContainerNames;
+	TSet<int32> UniqueChunkIDs;
+	TMap<EAssetContainerType, int64> AssetsByContainer;
+	TMap<EAssetContainerType, int64> BytesByContainer;
+	TMap<int32, int64> BytesByChunk;
+
+	{
+		FRWScopeLock ReadLock(AssetReadLock, SLT_ReadOnly);
+
+		for (const FAssetReadInfo& Info : UniqueAssetReads)
+		{
+			TotalAssets++;
+			TotalBytes += Info.SizeBytes;
+
+			AssetsByContainer.FindOrAdd(Info.ContainerType, 0)++;
+			BytesByContainer.FindOrAdd(Info.ContainerType, 0) += Info.SizeBytes;
+
+			if (!Info.ContainerName.IsEmpty())
+			{
+				UniqueContainerNames.Add(Info.ContainerName);
+			}
+			if (Info.ChunkID >= 0)
+			{
+				UniqueChunkIDs.Add(Info.ChunkID);
+				BytesByChunk.FindOrAdd(Info.ChunkID, 0) += Info.SizeBytes;
+			}
+
+			if (Info.SizeBytes > LargestBytes)
+			{
+				LargestBytes = Info.SizeBytes;
+				LargestPath = Info.AssetPath;
+			}
+
+			if (Info.ThreadName == TEXT("PreInit"))
+			{
+				PreInitBytes += Info.SizeBytes;
+			}
+		}
+	}
+
+	if (TotalAssets == 0)
+	{
+		UE_LOG(LogAssetReadLogger, Log, TEXT("AppendCSVMetadataStats: no tracked reads, skipping CsvProfiler metadata push."));
+		return;
+	}
+
+	FCsvProfiler* const CsvProfiler = FCsvProfiler::Get();
+	if (!CsvProfiler)
+	{
+		UE_LOG(LogAssetReadLogger, Warning, TEXT("AppendCSVMetadataStats: CSV Profiler is null. Skipping..."));
+		return;
+	}
+
+	constexpr double BytesPerMB = 1048576.0;
+	auto BytesToMB = [](int64 Bytes) -> double { return static_cast<double>(Bytes) / BytesPerMB; };
+
+	const TCHAR* KeyPrefix = TEXT("assetreads_");
+	auto MakeKey = [KeyPrefix](const FString& Suffix) -> FString
+	{
+		return FString::Printf(TEXT("%s%s"), KeyPrefix, *Suffix);
+	};
+
+	auto SetInt = [&MakeKey, CsvProfiler](const FString& Suffix, int64 Value)
+	{
+		const FString Key = MakeKey(Suffix);
+		const FString Value64 = FString::Printf(TEXT("%lld"), Value);
+		CsvProfiler->SetMetadata(*Key, *Value64);
+	};
+
+	auto SetMB = [&MakeKey, CsvProfiler](const FString& Suffix, double Mb)
+	{
+		const FString Key = MakeKey(Suffix);
+		const FString Value = FString::Printf(TEXT("%.1f"), Mb);
+		CsvProfiler->SetMetadata(*Key, *Value);
+	};
+
+	auto SetStr = [&MakeKey, CsvProfiler](const FString& Suffix, const FString& Value)
+	{
+		const FString Key = MakeKey(Suffix);
+		CsvProfiler->SetMetadata(*Key, *Value);
+	};
+
+	SetInt(TEXT("totalAssets"), TotalAssets);
+	SetMB(TEXT("totalMB"), BytesToMB(TotalBytes));
+	SetInt(TEXT("uniqueContainers"), UniqueContainerNames.Num());
+	SetInt(TEXT("uniqueChunks"), UniqueChunkIDs.Num());
+
+	for (const TPair<EAssetContainerType, int64>& Pair : AssetsByContainer)
+	{
+		const FString TypeName(LexToString(Pair.Key));
+		SetInt(FString::Printf(TEXT("%s_assets"), *TypeName), Pair.Value);
+	}
+
+	for (const TPair<EAssetContainerType, int64>& Pair : BytesByContainer)
+	{
+		const FString TypeName(LexToString(Pair.Key));
+		SetMB(FString::Printf(TEXT("%s_MB"), *TypeName), BytesToMB(Pair.Value));
+	}
+
+	SetMB(TEXT("largestAssetMB"), BytesToMB(LargestBytes));
+	SetStr(TEXT("largestAssetPath"), LargestPath);
+
+	if (TotalBytes > 0)
+	{
+		const double PreInitPct = 100.0 * static_cast<double>(PreInitBytes) / static_cast<double>(TotalBytes);
+		SetMB(TEXT("preinitPct"), PreInitPct); 
+	}
+
+	if (BytesByChunk.Num() > 0)
+	{
+		// Top-N chunks by byte volume, mirroring AssetReadLogProcessor.DefaultTopN = 5.
+		constexpr int32 TopN = 5;
+		TArray<TPair<int32, int64>> SortedChunks;
+		SortedChunks.Reserve(BytesByChunk.Num());
+		for (const TPair<int32, int64>& Pair : BytesByChunk)
+		{
+			SortedChunks.Add(Pair);
+		}
+		SortedChunks.Sort([](const TPair<int32, int64>& A, const TPair<int32, int64>& B)
+		{
+			return A.Value > B.Value;
+		});
+
+		FString TopChunks;
+		const int32 Limit = FMath::Min(TopN, SortedChunks.Num());
+		for (int32 i = 0; i < Limit; ++i)
+		{
+			if (i > 0)
+			{
+				TopChunks += TEXT(",");
+			}
+			TopChunks += FString::Printf(TEXT("%d:%.1f"), SortedChunks[i].Key, BytesToMB(SortedChunks[i].Value));
+		}
+		SetStr(TEXT("topChunks"), TopChunks);
+	}
+
+	UE_LOG(LogAssetReadLogger, Log,
+		TEXT("AppendCSVMetadataStats: pushed assets=%lld totalMB=%.1f containers=%d chunks=%d to CsvProfiler"),
+		TotalAssets, BytesToMB(TotalBytes), UniqueContainerNames.Num(), UniqueChunkIDs.Num());
+#else 
+	UE_LOG(LogAssetReadLogger, Warning, TEXT("AppendCSVMetadataStats: CsvProfiler disabled."));
+#endif // CSV_PROFILER
 }
 
 // Registers all delegate hooks for tracking package loads:
