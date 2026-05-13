@@ -9,6 +9,7 @@
 #include "Elements/Actor/ActorElementLevelEditorViewportInteractionCustomization.h"
 
 #include "Editor.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "LevelEditorViewport.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -65,7 +66,20 @@ void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipula
 			}
 			else if (!GEditor->UsePercentageBasedScaling())
 			{
-				ModifyScale(SceneComponent, InDragAxis, AdjustedScale);
+				bool bNeedsModifyScale = true;
+				if(const FLevelEditorViewportClient* EditorViewportClient = GetLevelEditorViewportClient())
+				{
+					if (UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(EditorViewportClient->GetModeTools()))
+					{
+						// The new gizmo system handles snapping and other scale adjustments
+						bNeedsModifyScale = false;
+					}
+				}
+
+				if (bNeedsModifyScale)
+				{
+					ModifyScale(SceneComponent, InDragAxis, AdjustedScale);
+				}
 			}
 
 			ModifiedDeltaTransform.SetTranslation(AdjustedDrag);

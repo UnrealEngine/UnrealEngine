@@ -9,11 +9,10 @@
 #include "Elements/Component/ComponentElementLevelEditorViewportInteractionCustomization.h"
 
 #include "Editor.h"
-#include "EditorInteractiveGizmoManager.h"
-#include "TransformGizmoEditorSettings.h"
 #include "Engine/Brush.h"
 #include "Editor/GroupActor.h"
 #include "ActorGroupingUtils.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "LevelEditorViewport.h"
 
 void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode)
@@ -64,9 +63,10 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 			bool bNeedsModifyScale = true;
 			if(const FLevelEditorViewportClient* EditorViewportClient = GetLevelEditorViewportClient())
 			{
-				if(UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(EditorViewportClient->GetModeTools()))
+				if (UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(EditorViewportClient->GetModeTools()))
 				{
-					bNeedsModifyScale = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.ScaleType != EGizmoTransformScaleType::PercentageBased;
+					// The new gizmo system handles snapping and other scale adjustments
+					bNeedsModifyScale = false;
 				}
 			}
 
