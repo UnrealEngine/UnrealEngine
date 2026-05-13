@@ -1239,6 +1239,12 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 
 bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool  bEstimateJointsFromMesh)
 {
+	if (InVertices.IsEmpty())
+	{
+		UE_LOGF(LogMetaHumanCoreTechLib, Error, "Conform failed. Input vertices is empty");
+		return false;	
+	}
+
 	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(InVertices);
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen = UE::MetaHuman::GetEigenVertices(VerticesDNASpace);
 	TArray<float> JointRotationsView;
@@ -1255,7 +1261,8 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions options;
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState =Impl->MHCBodyAPI->CreateState();
 	options.isAPose = bTargetIsInAPose;
-	NewBodyState->SetApplyFloorOffset(false);
+	const bool bApplyFloorOffset = !bTargetIsInAPose; // apply floor offset only when reposing to A Pose
+	NewBodyState->SetApplyFloorOffset(bApplyFloorOffset);
 	Impl->MHCBodyAPI->ClearVertexDeltas(*NewBodyState);
 
 	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount, TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ESolveStepType InSolveStepType) -> bool
