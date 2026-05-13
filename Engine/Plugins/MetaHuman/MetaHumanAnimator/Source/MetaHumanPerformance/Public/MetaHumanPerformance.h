@@ -470,7 +470,12 @@ public:
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetIdentity(UMetaHumanIdentity* InIdentity);
 
-	/** Clamped to footage range. Negative values are treated as zero. */
+	/**
+	 * Sets the processing range. Clamped to the active mode's frame limits, or
+	 * held and applied later if no source data is loaded yet. If the request
+	 * has no overlap with the limits, snaps to the full extent. Negative
+	 * values are treated as zero.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Performance")
 	METAHUMANPERFORMANCE_API void SetProcessingRange(int32 InStartFrame, int32 InEndFrame);
 
@@ -676,6 +681,17 @@ private:
 
 	METAHUMANPERFORMANCE_API void UpdateCaptureDataConfigName();
 	METAHUMANPERFORMANCE_API void OnCaptureDataInternalsChanged();
+
+	// Wrappers around AddUObject / RemoveAll that keep SubscribedFootageCaptureData
+	// in sync with the real registration.
+	void SubscribeFootageObserver(UFootageCaptureData* InFootage);
+	void UnsubscribeFootageObserver(UFootageCaptureData* InFootage);
+
+	// The transaction system can roll back FootageCaptureData but cannot reverse
+	// the delegate registration on the other UObject; this mirror lets
+	// PostEditUndo detect and fix the divergence.
+	TWeakObjectPtr<UFootageCaptureData> SubscribedFootageCaptureData;
+
 	METAHUMANPERFORMANCE_API TArray<UE::MetaHuman::FSequencedImageTrackInfo> CreateSequencedImageTrackInfos();
 	METAHUMANPERFORMANCE_API bool FootageCaptureDataViewLookupsAreValid() const;
 
@@ -686,6 +702,16 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanFaceAnimationSolver> PreviousDefaultSolver;
+
+	// SetProcessingRange may be called before source data is loaded. The request
+	// is held here and applied by the next ApplySourceDataChange that runs against
+	// valid limits.
+	UPROPERTY(Transient)
+	bool bHasPendingProcessingRange = false;
+	UPROPERTY(Transient)
+	uint32 PendingStartFrameToProcess = 0;
+	UPROPERTY(Transient)
+	uint32 PendingEndFrameToProcess = 0;
 
 	UPROPERTY()
 	TArray<FFrameTrackingContourData> ContourTrackingResults_DEPRECATED;
@@ -707,6 +733,10 @@ private:
 	METAHUMANPERFORMANCE_API void EstimateFocalLengthProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 
 	METAHUMANPERFORMANCE_API bool HasFrameRateNominatorEqualZero();
+
+	// Sentinel for "no source data is loaded yet" - the active source yields no
+	// usable frame range.
+	bool HasEmptyProcessingLimits() const;
 
 	void ApplySourceDataChange();
 
