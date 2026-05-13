@@ -15,9 +15,6 @@ public:
 
 	/** Command that activates the "DMC Polygroups" tool for generating bone-based polygroups. */
 	TSharedPtr<FUICommandInfo> BeginDirectMeshPolygroupTool;
-	
-	/** Command that activates the "DMC Control" tool for per-polygroup pose and selection. */
-	TSharedPtr<FUICommandInfo> BeginDirectMeshControlTool;
 
 	/** Initialize commands. */
 	virtual void RegisterCommands() override;
