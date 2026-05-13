@@ -24,7 +24,7 @@ struct FImgMediaSphereVisibilityProviderParams : public FImgMediaVisibilityProvi
  * selections per visible mip level. Optionally raises the upscale mip level
  * near the poles when bAdaptivePoleMipUpscaling is set.
  */
-class FImgMediaSphereVisibilityProvider final : public IMediaTileVisibilityProvider
+class FImgMediaSphereVisibilityProvider final : public FMediaTileVisibilityProvider
 {
 public:
 	explicit FImgMediaSphereVisibilityProvider(const FImgMediaSphereVisibilityProviderParams& InParams);

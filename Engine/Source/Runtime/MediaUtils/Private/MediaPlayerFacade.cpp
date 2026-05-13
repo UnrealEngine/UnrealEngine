@@ -3669,6 +3669,15 @@ void FMediaPlayerFacade::ReceiveMediaEvent(EMediaEvent Event)
 				break;
 			}
 
+			case EMediaEvent::Internal_RequestVideoSampleRefresh:
+			{
+				// Clear the "last sample still good" cache so the next TickInput re-fetches even if player is paused.
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade [%ls]: Request video sample refresh", *PlayerGuid.ToString());
+				FScopeLock Lock(&TimeValueLock);
+				LastVideoSampleProcessedTimeRange = TRange<FMediaTimeStamp>::Empty();
+				break;
+			}
+
 			default:
 			{
 				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Received media event %ls", *MediaUtils::EventToString(Event));

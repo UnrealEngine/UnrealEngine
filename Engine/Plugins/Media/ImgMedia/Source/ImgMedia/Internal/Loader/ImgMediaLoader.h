@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/LruCache.h"
 #include "Containers/Queue.h"
+#include "IMediaEventSink.h"
 #include "IMediaSamples.h"
 #include "IMediaTextureSample.h"
 #include "IMediaView.h"
@@ -12,12 +13,15 @@
 #include "Misc/FrameRate.h"
 #include "Templates/SharedPointer.h"
 
+#include <atomic>
+
 class FImgMediaGlobalCache;
 class FImgMediaLoaderWork;
 class FImgMediaScheduler;
 class FImgMediaTextureSample;
 class FMediaTimeStamp;
 class IImgMediaReader;
+class IMediaEventSink;
 class IQueuedWork;
 
 struct FImgMediaFrame;
@@ -87,13 +91,19 @@ public:
 	 * @param bInFillGapsInSequence     If true, gaps in the image sequence are filled with blank frames.
 	 * @param InLayerName               EXR layer to select. Empty string reads the default (un-prefixed) channels.
 	 * @param InSmartCacheSettings      Settings controlling the smart cache pre-fetching behavior.
+	 * @param InEventSink               Optional event sink for Internal_RequestVideoSampleRefresh; the
+	 *                                  caller owns the sink and must keep it alive. Null disables.
+	 * @param InPlayerGuid              Player's identifier (same value lives on FMediaPlayerFacade and FImgMediaPlayer);
+	 *                                  used in log lines for cross-layer correlation. Defaults to an empty GUID.
 	 */
 	FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::ThreadSafe>& InScheduler,
 		const TSharedRef<FImgMediaGlobalCache, ESPMode::ThreadSafe>& InGlobalCache,
 		const TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>& InSourceColorSettings,
 		bool bInFillGapsInSequence,
 		const FString& InLayerName,
-		const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings);
+		const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings,
+		IMediaEventSink* InEventSink = nullptr,
+		const FGuid& InPlayerGuid = FGuid());
 
 	/** Virtual destructor. */
 	virtual ~FImgMediaLoader();
@@ -225,6 +235,9 @@ public:
 	{
 		return TileVisibilityResolver;
 	}
+
+	/** Player identifier mirrored from FImgMediaPlayer; useful for cross-layer log correlation. */
+	const FGuid& GetPlayerGuid() const { return PlayerGuid; }
 
 	/**
 	 * Get the width and height of the image sequence.
@@ -412,10 +425,8 @@ public:
 	 */
 	void SetIsPlaybackBlocking(bool bIsBlocking);
 
-	/**
-	 * Handler for when the (owning) player's state changes to EMediaState::Paused.
-	 */
-	void HandlePause();
+	/** Mirror the owning player's paused state into the loader; used by Update / IsCachedFrameInRange. */
+	void SetIsPaused(bool bInIsPaused);
 
 	/** Query if time represents last first frame or before */
 	bool IsFrameFirst(const FTimespan& TimeStamp) const;
@@ -705,6 +716,19 @@ private:
 	
 	/** Index of the previously requested frame. */
 	int32 LastRequestedFrame;
+
+	/** Loop flag stashed from the last RequestFrame so TickFrame's paused-replay Update sees the right wrap-around state. */
+	bool LastRequestedLoop = false;
+
+	/** Player-supplied sink for Internal_RequestVideoSampleRefresh events. Outlives the loader; null disables. */
+	IMediaEventSink* EventSink = nullptr;
+
+	/** Player identifier (mirrors FImgMediaPlayer::PlayerGuid); included in log lines for cross-layer correlation. */
+	FGuid PlayerGuid;
+
+	/** Mirror of the owning player's paused state; pushed via SetIsPaused. Atomic because NotifyWorkComplete reads it from worker threads. */
+	std::atomic<bool> bIsPaused{false};
+
 	/** Counter used to retry loading frames again. */
 	int32 RetryCount;
 

@@ -16,7 +16,9 @@ class FImgMediaTileVisibilityResolver
 {
 public:
 	FImgMediaTileVisibilityResolver();
-	~FImgMediaTileVisibilityResolver() = default;
+
+	/** Unsubscribes from every live provider so a late broadcast cannot reach the dying resolver. */
+	~FImgMediaTileVisibilityResolver();
 
 	/** Set the sequence (size, tiling, mip count) used when resolving tiles. Invalidates the snapshot. */
 	void SetSequenceInfo(const FMediaSequenceInfo& InInfo);
@@ -39,7 +41,7 @@ public:
 	/** True if at least one alive provider is registered. */
 	bool HasProviders() const;
 
-	/** Force the next GetSnapshot to rebuild. Called once per frame on OnEndFrame. */
+	/** Force the next GetSnapshot to rebuild. Called once per frame from FImgMediaLoader::TickFrame. */
 	void InvalidateSnapshot();
 
 	/** Get the merged tile-visibility request, lazily rebuilt if invalidated. Thread-safe. */
@@ -52,11 +54,20 @@ public:
 	void AddVisibilitySnapshotDebugOverlay();
 
 private:
+	struct FProviderEntry
+	{
+		TWeakPtr<IMediaTileVisibilityProvider> Weak;
+		FDelegateHandle OnInputsChangedHandle;
+	};
+
+	/** Removes the OnInputsChanged subscription if the provider is still alive and clears the handle. */
+	static void UnsubscribeFromProvider(FProviderEntry& InOutEntry);
+
 	/** Guards Providers, SequenceInfo, and CachedSnapshot. */
 	mutable FCriticalSection Mutex;
 
 	/** Registered providers held weakly; the consumer owns the strong reference. */
-	TArray<TWeakPtr<IMediaTileVisibilityProvider>> Providers;
+	TArray<FProviderEntry> Providers;
 
 	/** The sequence we resolve tiles for. */
 	FMediaSequenceInfo SequenceInfo;

@@ -31,6 +31,7 @@ namespace MediaUtils
 		case EMediaEvent::Internal_VideoSamplesUnavailable: return TEXT("Internal: VideoSamplesUnavailable");
 		case EMediaEvent::Internal_AudioSamplesAvailable: return TEXT("Internal: AudioSamplesAvailable");
 		case EMediaEvent::Internal_AudioSamplesUnavailable: return TEXT("Internal: AudioSamplesUnavailable");
+		case EMediaEvent::Internal_RequestVideoSampleRefresh: return TEXT("Internal: RequestVideoSampleRefresh");
 
 
 		// no default case; all cases must be implemented!

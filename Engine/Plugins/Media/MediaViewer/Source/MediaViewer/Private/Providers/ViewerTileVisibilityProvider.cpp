@@ -10,8 +10,24 @@ namespace UE::MediaViewer::Private
 
 void FViewerTileVisibilityProvider::Update(const FUpdateInputs& InInputs)
 {
-	FScopeLock Lock(&Mutex);
-	Inputs = InInputs;
+	bool bChanged = false;
+	{
+		FScopeLock Lock(&Mutex);
+		const bool bSame =
+			Inputs.VisibleSourceRect == InInputs.VisibleSourceRect
+			&& Inputs.DisplayedSizePx == InInputs.DisplayedSizePx
+			&& Inputs.MipOverride == InInputs.MipOverride;
+		if (!bSame)
+		{
+			Inputs = InInputs;
+			bChanged = true;
+		}
+	}
+	// Broadcast outside the mutex.
+	if (bChanged)
+	{
+		BroadcastOnInputsChanged();
+	}
 }
 
 void FViewerTileVisibilityProvider::GatherVisibleTiles(const FMediaSequenceInfo& InSequenceInfo,

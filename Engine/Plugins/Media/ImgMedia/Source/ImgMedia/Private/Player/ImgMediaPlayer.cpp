@@ -82,6 +82,7 @@ void FImgMediaPlayer::Close()
 	}
 
 	RemoveMediaTextureTrackerEventHandlers();
+	MediaTextureWeakPtr.Reset();
 	OwnedTileVisibilityProviders.Reset();
 
 	Scheduler->UnregisterLoader(Loader.ToSharedRef());
@@ -336,7 +337,8 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 	// initialize image loader on a separate thread
 	FImgMediaLoaderSmartCacheSettings SmartCacheSettings(bIsSmartCacheEnabled, (float)SmartCacheTimeToLookAhead);
 	Loader = MakeShared<FImgMediaLoader, ESPMode::ThreadSafe>(Scheduler.ToSharedRef(),
-		GlobalCache.ToSharedRef(), SourceColorSettings, bFillGapsInSequence, LayerName, SmartCacheSettings);
+		GlobalCache.ToSharedRef(), SourceColorSettings, bFillGapsInSequence, LayerName, SmartCacheSettings,
+		&EventSink, PlayerGuid);
 	Scheduler->RegisterLoader(Loader.ToSharedRef());
 
 	RebuildTileVisibilityProviders();
@@ -583,7 +585,7 @@ bool FImgMediaPlayer::Seek(const FTimespan& Time, const FMediaSeekParams& InAddi
 
 		if (Loader.IsValid())
 		{
-			Loader->HandlePause();
+			Loader->SetIsPaused(true);
 		}
 	}
 
@@ -645,6 +647,11 @@ bool FImgMediaPlayer::SetRate(float Rate)
 		LastNonZeroRate = Rate;
 		CurrentState = EMediaState::Playing;
 
+		if (Loader.IsValid())
+		{
+			Loader->SetIsPaused(false);
+		}
+
 		EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackResumed);
 
 		return true;
@@ -659,7 +666,7 @@ bool FImgMediaPlayer::SetRate(float Rate)
 
 		if (Loader.IsValid())
 		{
-			Loader->HandlePause();
+			Loader->SetIsPaused(true);
 		}
 
 		EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackSuspended);

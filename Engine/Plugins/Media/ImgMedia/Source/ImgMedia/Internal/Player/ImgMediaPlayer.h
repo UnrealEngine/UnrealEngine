@@ -67,11 +67,15 @@ public:
 	virtual bool Open(const FString& Url, const IMediaOptions* Options) override;
 	virtual bool Open(const FString& Url, const IMediaOptions* Options, const FMediaPlayerOptions* PlayerOptions) override;
 	virtual bool Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& Archive, const FString& OriginalUrl, const IMediaOptions* Options) override;
+	virtual void SetGuid(const FGuid& Guid) override { PlayerGuid = Guid; }
 	virtual void TickInput(FTimespan DeltaTime, FTimespan Timecode) override;
 	virtual bool FlushOnSeekStarted() const override;
 	virtual bool FlushOnSeekCompleted() const override;
 	virtual bool GetPlayerFeatureFlag(EFeatureFlag flag) const override;
 	//~ End IMediaPlayer
+
+	/** Facade-supplied identifier; same value lives on FMediaPlayerFacade::PlayerGuid for cross-layer log correlation. */
+	const FGuid& GetPlayerGuid() const { return PlayerGuid; }
 
 protected:
 	/**
@@ -156,6 +160,9 @@ private:
 
 	/** The URL of the currently opened media. */
 	FString CurrentUrl;
+
+	/** Stable per-facade identifier pushed down by FMediaPlayerFacade::SetGuid; used in logs to correlate across the facade and loader/reader layers. */
+	FGuid PlayerGuid;
 
 	/** Whether an offset to delta time has been applied yet. */
 	bool DeltaTimeHackApplied;

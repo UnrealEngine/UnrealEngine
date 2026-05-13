@@ -55,6 +55,14 @@ static TAutoConsoleVariable<bool> CVarImgMediaMipMapDebugEnable(
 	TEXT("   1: on\n"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarImgMediaPausedRefreshEnabled(
+	TEXT("ImgMedia.PausedRefresh"),
+	true,
+	TEXT("Enables player tile visibility refresh while paused.\n")
+	TEXT("   0: off\n")
+	TEXT("   1: on (default)\n"),
+	ECVF_Default);
+
 namespace ImgMediaLoader
 {
 	void CheckAndUpdateImgDimensions(FIntPoint& InOutSequenceDim, const FIntPoint& InNewDim)
@@ -70,7 +78,7 @@ namespace ImgMediaLoader
 	}
 
 	// Check if [CurrentFrame] is contained in the [OffsetCount] number of frames after [OriginFrame], also taking into account looping and play direction.
-	bool IsCachedFrameInRange(int32 CurrentFrame, int32 OriginFrame, int32 OffsetCount, int32 TotalNumFrames, float PlayRate)
+	bool IsCachedFrameInRange(int32 CurrentFrame, int32 OriginFrame, int32 OffsetCount, int32 TotalNumFrames, float PlayRate, bool bInIsPaused)
 	{
 		if (OffsetCount <= 0)
 		{
@@ -82,8 +90,11 @@ namespace ImgMediaLoader
 
 		const int32 PlayRateSign = (PlayRate >= 0.0f) ? 1 : -1;
 
-		// We start one frame away, since it's generally to late to enqueue additional update work for the current cached frame.
-		for (int32 Offset = 1; Offset <= OffsetCount; ++Offset)
+		// Unless the player is paused, we start one frame away, since it's generally too late to enqueue additional
+		// update work for the current cached frame.
+		const int32 StartOffset = bInIsPaused ? 0 : 1;
+
+		for (int32 Offset = StartOffset; Offset <= OffsetCount; ++Offset)
 		{
 			int32 OffsetFrame = FMath::WrapExclusive(OriginFrame + PlayRateSign * Offset, 0, TotalNumFrames);
 			if (OffsetFrame == CurrentFrame)
@@ -173,7 +184,9 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	const TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>& InSourceColorSettings,
 	bool bInFillGapsInSequence,
 	const FString& InLayerName,
-	const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings)
+	const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings,
+	IMediaEventSink* InEventSink,
+	const FGuid& InPlayerGuid)
 	: Frames(1)
 	, Initialized(false)
 	, bFillGapsInSequence(bInFillGapsInSequence)
@@ -192,6 +205,8 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	, SequenceDuration(FTimespan::Zero())
 	, SequenceFrameRate(0, 0)
 	, LastRequestedFrame(INDEX_NONE)
+	, EventSink(InEventSink)
+	, PlayerGuid(InPlayerGuid)
 	, RetryCount(0)
 	, NextFrameNumberJobID(0)
 	, UseGlobalCache(false)
@@ -209,13 +224,13 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	QueuedSampleFetch.LastTimeStamp.SetTimeAndIndexValue(FTimespan::Zero(), 0);
 	QueuedSampleFetch.LastDuration = FTimespan::Zero();
 
-	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Created", this);
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p [%ls]: Created", this, *PlayerGuid.ToString());
 }
 
 
 FImgMediaLoader::~FImgMediaLoader()
 {
-	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Destroyed", this);
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p [%ls]: Destroyed", this, *PlayerGuid.ToString());
 
 	// clean up work item pool
 	for (auto Work : WorkPool)
@@ -248,6 +263,12 @@ void FImgMediaLoader::TickFrame()
 		TileVisibilityResolver->AddVisibilitySnapshotDebugOverlay();
 	}
 	TileVisibilityResolver->InvalidateSnapshot();
+
+	// Paused-Refresh: drive Update here to detect tile visibility changes and trigger refresh.
+	if (bIsPaused && LastRequestedFrame != INDEX_NONE && CVarImgMediaPausedRefreshEnabled.GetValueOnGameThread())
+	{
+		Update(LastRequestedFrame, 0.0f, LastRequestedLoop);
+	}
 }
 
 
@@ -327,10 +348,15 @@ void FImgMediaLoader::SetIsPlaybackBlocking(bool bIsBlocking)
 	UpdateBandwidthThrottling();
 }
 
-void FImgMediaLoader::HandlePause()
+void FImgMediaLoader::SetIsPaused(bool bInIsPaused)
 {
+	bIsPaused.store(bInIsPaused, std::memory_order_relaxed);
 #if WITH_EDITOR
-	Bandwidth.EmptyCache();
+	if (bInIsPaused)
+	{
+		// Rolling-window measurements across a pause boundary are meaningless.
+		Bandwidth.EmptyCache();
+	}
 #endif
 }
 
@@ -752,6 +778,8 @@ bool FImgMediaLoader::RequestFrame(FTimespan Time, float PlayRate, bool Loop)
 
 bool FImgMediaLoader::RequestFrame(int32 FrameNumber, float PlayRate, bool Loop)
 {
+	LastRequestedLoop = Loop;
+
 	if ((FrameNumber == INDEX_NONE) || (FrameNumber == LastRequestedFrame))
 	{
 		// Make sure we call the reader even if we do no update - just in case it does anything
@@ -1442,7 +1470,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 			// No, we need one.
 			NeedFrame = true;
 		}
-		else if(ImgMediaLoader::IsCachedFrameInRange(FrameNumber, PlayHeadFrame, FrameInvalidationMaxCount, NumImagePaths, PlayRate))
+		else if(ImgMediaLoader::IsCachedFrameInRange(FrameNumber, PlayHeadFrame, FrameInvalidationMaxCount, NumImagePaths, PlayRate, bIsPaused))
 		{
 			// Yes. Check if we have all the desired tiles per mip level.
 			TMap<int32, FMediaTileSelection> DesiredMipsAndTiles;
@@ -1452,7 +1480,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 
 			if (NeedFrame)
 			{
-				UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Invalidating frame %i at play head %i due to missing mips or tiles.", this, FrameNumber, PlayHeadFrame);
+				UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p [%ls]: Invalidating frame %i at play head %i due to missing mips or tiles.", this, *PlayerGuid.ToString(), FrameNumber, PlayHeadFrame);
 			}
 		}
 
@@ -1542,34 +1570,52 @@ bool FImgMediaLoader::TryAddEmptyFrame(int32 FrameNumber)
 void FImgMediaLoader::NotifyWorkComplete(FImgMediaLoaderWork& CompletedWork, int32 JobID, int32 FrameNumber,
 	const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>& Frame, float WorkTime)
 {
-	FScopeLock Lock(&CriticalSection);
-
-	// if frame is still needed, add it to the cache
-	if (QueuedFrameNumbers.Remove({ FrameNumber, JobID }) > 0)
+	bool bFrameWasAdded = false;
+	bool bFrameMatchesLastRequested = false;
 	{
-		AddFrameToCache(FrameNumber, Frame);
+		FScopeLock Lock(&CriticalSection);
 
-		// Reduce SkipFramesCounter when at skip level 0, otherwise it will never go down
-		// unless we have a lot more bandwidth than needed.
-		if ((bIsSkipFramesEnabled) && (SkipFramesLevel == 0) && (SkipFramesCounter > 0))
+		// if frame is still needed, add it to the cache
+		if (QueuedFrameNumbers.Remove({ FrameNumber, JobID }) > 0)
 		{
-			SkipFramesCounter--;
+			AddFrameToCache(FrameNumber, Frame);
+			bFrameWasAdded = true;
+
+			// Reduce SkipFramesCounter when at skip level 0, otherwise it will never go down
+			// unless we have a lot more bandwidth than needed.
+			if ((bIsSkipFramesEnabled) && (SkipFramesLevel == 0) && (SkipFramesCounter > 0))
+			{
+				SkipFramesCounter--;
+			}
 		}
-	}
 
-	// Make sure the frame is no longer cancelled, otherwise we might end up cancelling this frame
-	// later on inadvertently!
-	Reader->UncancelFrame(FrameNumber);
+		// Make sure the frame is no longer canceled, otherwise we might end up cancelling this frame
+		// later on inadvertently!
+		Reader->UncancelFrame(FrameNumber);
 
-	WorkPool.Push(&CompletedWork);
+		WorkPool.Push(&CompletedWork);
 
 #if WITH_EDITOR
-	// Update bandwidth.
-	if (Frame.IsValid() && WorkTime > 0.0)
-	{
-		Bandwidth.Update(Frame, WorkTime);
-	}
+		// Update bandwidth. (Keep inside CriticalSection)
+		if (Frame.IsValid() && WorkTime > 0.0)
+		{
+			Bandwidth.Update(Frame, WorkTime);
+		}
 #endif
+
+		// Captured under the lock - LastRequestedFrame is written from the game thread without
+		// synchronization with this worker callback, so the comparison must happen here.
+		bFrameMatchesLastRequested = (FrameNumber == LastRequestedFrame);
+	}
+
+	// Tiles for the displayed frame just changed; signal the facade to drop its sample cache.
+	// Outside CriticalSection because ReceiveMediaEvent takes its own locks on the facade side.
+	if (bIsPaused.load(std::memory_order_relaxed) && bFrameWasAdded && bFrameMatchesLastRequested
+		&& EventSink != nullptr
+		&& CVarImgMediaPausedRefreshEnabled.GetValueOnAnyThread())
+	{
+		EventSink->ReceiveMediaEvent(EMediaEvent::Internal_RequestVideoSampleRefresh);
+	}
 }
 
 void FImgMediaLoader::AddFrameToCache(int32 FrameNumber, const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>& Frame)
