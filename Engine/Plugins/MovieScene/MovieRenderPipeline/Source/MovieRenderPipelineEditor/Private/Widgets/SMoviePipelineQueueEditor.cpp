@@ -1786,14 +1786,17 @@ void SMoviePipelineQueueEditor::Construct(const FArguments& InArgs)
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_JobName)
 			.FillWidth(0.25f)
+			.MinSize(80.f)
 			.DefaultLabel(LOCTEXT("QueueHeaderJobName_Text", "Job"))
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_Settings)
 			.FillWidth(0.25f)
+			.MinSize(80.f)
 			.DefaultLabel(LOCTEXT("QueueHeaderSettings_Text", "Configuration"))
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_Output)
 			.FillWidth(0.45f)
+			.MinSize(80.f)
 			.DefaultLabel(LOCTEXT("QueueHeaderOutput_Text", "Output"))
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_Status)
