@@ -437,7 +437,7 @@ public:
 	{
 		T::SetIsPersistent(false);
 		T::SetUseUnversionedPropertySerialization(true);
-		T::SetPortFlags(PPF_AvoidRemoteObjectMigration);
+		T::SetPortFlags(PPF_AvoidRemoteObjectMigration|PPF_ForceTaggedSerialization);
 
 		if (T::IsLoading())
 		{
@@ -1392,7 +1392,7 @@ FORCENOINLINE void ResetRemoteObjects(const TArray<UObject*>& ObjectHierarchy)
 		for (TFieldIterator<FProperty> It(ObjectToReset->GetClass()); It; ++It)
 		{
 			FProperty* Property = *It;
-			if (!Property->HasAnyPropertyFlags(CPF_Deprecated | CPF_SkipSerialization))
+			if (!Property->HasAnyPropertyFlags(CPF_Deprecated))
 			{
 				Property->CopyCompleteValue_InContainer(ObjectToReset, Archetype);
 			}
