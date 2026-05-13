@@ -209,10 +209,16 @@ void ULiveLinkTransformAxisSwitchPreProcessor::PostEditChangeChainProperty(struc
 	static const FName NAME_OffsetPosition = GET_MEMBER_NAME_CHECKED(ThisClass, OffsetPosition);
 	static const FName NAME_OffsetOrientation = GET_MEMBER_NAME_CHECKED(ThisClass, OffsetOrientation);
 
-	const FName PropertyName = PropertyChangedEvent.Property->GetFName();
-	const FName StructName = PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName();
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+	const FEditPropertyChain::TDoubleLinkedListNode* ActiveMemberNode = PropertyChangedEvent.PropertyChain.GetActiveMemberNode();
+	const FProperty* MemberProperty = ActiveMemberNode ? ActiveMemberNode->GetValue() : nullptr;
+	const FName StructName = MemberProperty ? MemberProperty->GetFName() : NAME_None;
 
-	if ((PropertyName == NAME_FrontAxis) || (PropertyName == NAME_RightAxis) || (PropertyName == NAME_UpAxis))
+	if (!PropertyChangedEvent.Property || !MemberProperty)
+	{
+		Instance.Reset();
+	}
+	else if ((PropertyName == NAME_FrontAxis) || (PropertyName == NAME_RightAxis) || (PropertyName == NAME_UpAxis))
 	{
 		Instance.Reset();
 	}
