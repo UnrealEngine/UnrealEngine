@@ -464,6 +464,9 @@ struct FExternPrinterHLSL
 	void (*LowerValueFunction)(const FValue* Value, void* UserData) = {};
 	void* LowerValueUserData = {};
 
+	// Internal state used by the argument-list helpers (BeginArgs/ListSeparator/EndArgs). See those tags for usage.
+	bool bFirstListItem = false;
+
 	// Whether or not we are printing the regular value or its differential.
 	bool IsNotDifferential() const { return Differential == EExternDifferential::None; }
 	bool IsDifferential() const { return Differential != EExternDifferential::None; }
@@ -529,13 +532,36 @@ struct FExternPrinterHLSL
 		return *this;
 	}
 
+	FExternPrinterHLSL& operator<<(PrintTokens::EBeginArgs)
+	{
+		Buffer.AppendChar(TEXT('('));
+		bFirstListItem = true;
+		return *this;
+	}
+
+	FExternPrinterHLSL& operator<<(PrintTokens::EEndArgs)
+	{
+		Buffer.AppendChar(TEXT(')'));
+		return *this;
+	}
+
+	FExternPrinterHLSL& operator<<(PrintTokens::EListSeparator)
+	{
+		if (!bFirstListItem)
+		{
+			Buffer.Append(TEXTVIEW(", "));
+		}
+		bFirstListItem = false;
+		return *this;
+	}
+
 	FExternPrinterHLSL& operator<<(const MIR::FValue* Value)
 	{
 		checkf(LowerValueFunction, TEXT("No HLSL generator was provided to this printer instance."));
 		LowerValueFunction(Value, LowerValueUserData);
 		return *this;
 	}
-	
+
 	FExternPrinterHLSL& operator<<(FStringView String)
 	{
 		return operator<<(String.GetData());

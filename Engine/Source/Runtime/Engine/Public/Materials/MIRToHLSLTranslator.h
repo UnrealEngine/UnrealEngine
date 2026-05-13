@@ -26,4 +26,10 @@ struct FMaterialIRToHLSLTranslation
 	void Run(TMap<FString, FString>& OutShaderParameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
+// Returns the HLSL name of the material uniform buffer for the given shader stage.
+inline const TCHAR* GetMaterialUBName(MIR::EStage Stage)
+{
+	return Stage == MIR::Stage_Vertex ? TEXT("__Material_UB_VS__") : TEXT("__Material_UB__");
+}
+
 #endif // #if WITH_EDITOR

@@ -1437,40 +1437,6 @@ FValueRef FEmitter::SparseVolumeTextureUniform(FName Name, USparseVolumeTexture*
 	return EmitPrototype(*this, Proto);
 }
 
-static FValueRef EmitSparseVolumeTextureRead(FEmitter& Em, FValueRef Texture, FValueRef TexCoord, FValueRef MipValue, FValueRef TexCoordDdx, FValueRef TexCoordDdy, ESVTAttributeSet AttributeSet, ETextureReadMode Mode, ESamplerSourceMode SamplerSourceMode)
-{
-	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	PrototypePixel.TextureUniform = Texture;
-	PrototypePixel.TexCoord = TexCoord;
-	PrototypePixel.MipValue = MipValue;
-	PrototypePixel.TexCoordDdx = TexCoordDdx;
-	PrototypePixel.TexCoordDdy = TexCoordDdy;
-	PrototypePixel.SVTAttributeSet = AttributeSet;
-	PrototypePixel.Mode = Mode;
-	PrototypePixel.SamplerSourceMode = SamplerSourceMode;
-
-	FTextureRead PrototypeCompute = PrototypePixel;
-
-	if (Mode == ETextureReadMode::MipAuto)
-	{
-		FValueRef AnalyticalDdx = Em.TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X);
-		FValueRef AnalyticalDdy = AnalyticalDdx.IsValid() ? Em.TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y) : FValueRef{};
-		if (AnalyticalDdy.IsValid())
-		{
-			PrototypeCompute.Mode = ETextureReadMode::Derivatives;
-			PrototypeCompute.TexCoordDdx = AnalyticalDdx;
-			PrototypeCompute.TexCoordDdy = AnalyticalDdy;
-		}
-	}
-
-	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypePixel.Type);
-	StageSwitch.Args[Stage_Vertex] = Em.AnalysisError(PrototypePixel.Type, TEXTVIEW("SparseVolumeTextureSample is not supported in the vertex shader"));
-	StageSwitch.Args[Stage_Pixel] = EmitPrototype(Em, PrototypePixel);
-	StageSwitch.Args[Stage_Compute] = EmitPrototype(Em, PrototypeCompute);
-
-	return EmitPrototype(Em, StageSwitch);
-}
-
 // For now, only a small subset of opcodes are supported: TextureSize, TexelSize, and RuntimeVirtualTextureUniform.
 FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload)
 {
@@ -4335,11 +4301,6 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 		return FPoison::Get();
 	}
 
-	if (Texture->IsA(MIR::VK_SparseVolumeTextureUniform))
-	{
-		return EmitSparseVolumeTextureRead(*this, Texture, TexCoord, {}, {}, {}, BaseAttributes.SVTAttributeSet, ETextureReadMode::MipAuto, BaseAttributes.SamplerSourceMode);
-	}
-
 	// Cast the texture coordinate to the type necessary for sampling given texture. Texture is unchanged;
 	// only TexCoord can be turned into poison if the cast fails.
 	CastTexCoord(*this, Texture, TexCoord);
@@ -4424,11 +4385,6 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 		return FPoison::Get();
 	}
 
-	if (Texture->IsA(MIR::VK_SparseVolumeTextureUniform))
-	{
-		return EmitSparseVolumeTextureRead(*this, Texture, TexCoord, MipLevel, {}, {}, BaseAttributes.SVTAttributeSet, ETextureReadMode::MipLevel, BaseAttributes.SamplerSourceMode);
-	}
-
 	// Cast the texture coordinate to the type necessary for sampling given texture.
 	CastTexCoord(*this, Texture, TexCoord);
 
@@ -4469,11 +4425,6 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	if (IsAnyPoison(Texture, TexCoord, MipBias))
 	{
 		return FPoison::Get();
-	}
-
-	if (Texture->IsA(MIR::VK_SparseVolumeTextureUniform))
-	{
-		return EmitSparseVolumeTextureRead(*this, Texture, TexCoord, MipBias, {}, {}, BaseAttributes.SVTAttributeSet, ETextureReadMode::MipBias, BaseAttributes.SamplerSourceMode);
 	}
 
 	// Cast the texture coordinate to the type necessary for sampling given texture.
@@ -4541,11 +4492,6 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	if (IsAnyPoison(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
 	{
 		return FPoison::Get();
-	}
-
-	if (Texture->IsA(MIR::VK_SparseVolumeTextureUniform))
-	{
-		return EmitSparseVolumeTextureRead(*this, Texture, TexCoord, {}, TexCoordDdx, TexCoordDdy, BaseAttributes.SVTAttributeSet, ETextureReadMode::Derivatives, BaseAttributes.SamplerSourceMode);
 	}
 
 	// Cast the texture coordinate to the type necessary for sampling given texture.

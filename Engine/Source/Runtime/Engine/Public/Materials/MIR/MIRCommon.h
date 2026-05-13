@@ -156,6 +156,35 @@ uintptr_t GetTypeToken()
 	return reinterpret_cast<uintptr_t>(&Token);
 }
 
+// Generic HLSL print tags. Streamed with Printer << TagName to emit the corresponding chunk.
+namespace PrintTokens {
+
+	// No-op tag. Useful as a "return nothing" sentinel from a function that expects a printer chain element.
+	enum ENoOp { NoOp };
+
+	// Emits a newline followed by current-line indentation.
+	enum ENewLine { NewLine };
+
+	// Terminates an HLSL statement: adds ';' if not already present (and not after '}') then breaks the line.
+	enum EEndOfStatement { EndOfStatement };
+
+	// Opens a new indented HLSL block: '{' on a new line, then increases indent.
+	enum EOpenBlock { OpenBlock };
+
+	// Closes the current HLSL block: decreases indent, writes '}'.
+	enum ECloseBlock { CloseBlock };
+
+	// Writes the current line indentation (tabs).
+	enum EIndentation { Indentation };
+
+	// Argument-list tags. Use the typical pattern:
+	//   Printer << TEXTVIEW("MyFunc") << BeginArgs << ListSeparator << ArgA << ListSeparator << ArgB << EndArgs;
+	enum EBeginArgs { BeginArgs };
+	enum EEndArgs { EndArgs };
+	enum EListSeparator { ListSeparator };
+
+} // namespace PrintTokens
+
 } // namespace MIR
 
 #endif // #if WITH_EDITOR

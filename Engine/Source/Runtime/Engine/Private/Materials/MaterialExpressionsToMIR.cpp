@@ -275,6 +275,7 @@
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRExtern.h"
+#include "Materials/MIRToHLSLTranslator.h"
 #include "Misc/MemStackUtility.h"
 #include "RenderUtils.h"
 #include "Shader/Preshader2.h"
@@ -2955,6 +2956,279 @@ void UMaterialExpressionSparseVolumeTextureObjectParameter::Build(MIR::FEmitter&
 	Em.Output(0, Em.SparseVolumeTextureUniform(GetParameterName(), Metadata.Value.SparseVolumeTexture, SAMPLERTYPE_LinearColor));
 }
 
+// Emits the SVT address-mode enumerant (SVTADDRESSMODE_WRAP / _CLAMP / _MIRROR) for a TextureAddress value.
+static void EmitSVTAddressMode(MIR::FExternPrinterHLSL& Printer, TextureAddress Addr)
+{
+	switch (Addr)
+	{
+		case TA_Clamp:  Printer << TEXTVIEW("SVTADDRESSMODE_CLAMP");  break;
+		case TA_Mirror: Printer << TEXTVIEW("SVTADDRESSMODE_MIRROR"); break;
+		case TA_Wrap:   
+		default:		Printer << TEXTVIEW("SVTADDRESSMODE_WRAP");   break; // Fall back to Wrap.
+	}
+}
+
+// Resolves the three per-axis TextureAddress modes from the SVT asset and the requested SamplerSourceMode.
+static void ResolveSVTAddressModes(USparseVolumeTexture const* SVT, ESamplerSourceMode SamplerSourceMode, TextureAddress& OutAddressX, TextureAddress& OutAddressY, TextureAddress& OutAddressZ)
+{
+	OutAddressX = OutAddressY = OutAddressZ = TA_Wrap;
+	if (!SVT)
+	{
+		return;
+	}
+	switch (SamplerSourceMode)
+	{
+		case SSM_FromTextureAsset:
+			OutAddressX = SVT->GetTextureAddressX();
+			OutAddressY = SVT->GetTextureAddressY();
+			OutAddressZ = SVT->GetTextureAddressZ();
+			break;
+		case SSM_Wrap_WorldGroupSettings:
+			OutAddressX = OutAddressY = OutAddressZ = TA_Wrap;
+			break;
+		case SSM_Clamp_WorldGroupSettings:
+		case SSM_TerrainWeightmapGroupSettings:
+			OutAddressX = OutAddressY = OutAddressZ = TA_Clamp;
+			break;
+		default:
+			checkNoEntry();
+			break;
+	}
+}
+
+// Emits a SparseVolumeTexture sample as a chain of three small FExterns.
+static FValueRef EmitSparseVolumeTextureReadExtern(MIR::FEmitter& Em, FValueRef SVTValue, FValueRef UVW, FValueRef MipValue, FValueRef TexCoordDdx, FValueRef TexCoordDdy, int32 AttributeSet, MIR::ETextureReadMode Mode, ESamplerSourceMode SamplerSourceMode)
+{
+	using namespace MIR::PrintTokens;
+
+	// MipLevel extern: produces float value.
+	struct FSVTMipLevelExtern
+	{
+		MIR::ETextureReadMode Mode;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXTVIEW("SVTMipLevel"),
+				.Type  = MIR::FType::MakeFloatScalar(),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			if (Mode == MIR::ETextureReadMode::MipLevel)
+			{
+				Printer << Printer.Arg(0);
+				return;
+			}
+
+			Printer << TEXTVIEW("SparseVolumeTextureCalculateMipLevel") << BeginArgs;
+			Printer << ListSeparator << Printer.Arg(0);
+			switch (Mode)
+			{
+				case MIR::ETextureReadMode::MipAuto:
+					Printer << ListSeparator << TEXTVIEW("DDX(") << Printer.Arg(1) << TEXTVIEW(")");
+					Printer << ListSeparator << TEXTVIEW("DDY(") << Printer.Arg(1) << TEXTVIEW(")");
+					Printer << ListSeparator << TEXTVIEW("0.0");
+					break;
+				case MIR::ETextureReadMode::MipBias:
+					Printer << ListSeparator << TEXTVIEW("DDX(") << Printer.Arg(1) << TEXTVIEW(")");
+					Printer << ListSeparator << TEXTVIEW("DDY(") << Printer.Arg(1) << TEXTVIEW(")");
+					Printer << ListSeparator << Printer.Arg(2);
+					break;
+				case MIR::ETextureReadMode::Derivatives:
+					Printer << ListSeparator << Printer.Arg(1);
+					Printer << ListSeparator << Printer.Arg(2);
+					Printer << ListSeparator << TEXTVIEW("0.0");
+					break;
+				default:
+					UE_MIR_UNREACHABLE();
+			}
+			Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
+			Printer << EndArgs;
+		}
+
+		void EmitDebugInfo(FString& Out) const
+		{
+			Out.Appendf(TEXT("Mode=%d"), (int32)Mode);
+		}
+
+		void CopyTo(FSVTMipLevelExtern& Other) const
+		{
+			Other.Mode = Mode;
+		}
+	};
+
+	// PageTableSample extern: produces float3 voxel-space coords for a single integer mip level.
+	struct FSVTPageTableSampleExtern
+	{
+		TextureAddress AddressX;
+		TextureAddress AddressY;
+		TextureAddress AddressZ;
+		bool bIsSecondMip;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXTVIEW("SVTPageTableSample"),
+				.Type  = MIR::FType::MakeFloatVector(3),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			MIR::FSparseVolumeTextureUniform const* SVTUniform = Printer.Arg(0)->As<MIR::FSparseVolumeTextureUniform>();
+			check(SVTUniform && SVTUniform->Analysis_UniformIndex != INDEX_NONE);
+			const int32 N = SVTUniform->Analysis_UniformIndex;
+			const TCHAR* UBName = GetMaterialUBName(Printer.Stage);
+
+			const FStringView PageTableFn = bIsSecondMip ? TEXTVIEW("SparseVolumeTextureSamplePageTableSecondMipWrapper") : TEXTVIEW("SparseVolumeTextureSamplePageTable");
+
+			Printer << PageTableFn << BeginArgs;
+			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePageTable_") << N;
+			Printer << ListSeparator << Printer.Arg(0);  // Unpacked SVT uniform struct
+			Printer << ListSeparator << Printer.Arg(1);  // TexCoord
+			Printer << ListSeparator; EmitSVTAddressMode(Printer, AddressX);
+			Printer << ListSeparator; EmitSVTAddressMode(Printer, AddressY);
+			Printer << ListSeparator; EmitSVTAddressMode(Printer, AddressZ);
+			Printer << ListSeparator << Printer.Arg(2);  // Pre-rounded mip level
+			Printer << EndArgs;
+		}
+
+		void EmitDebugInfo(FString& Out) const
+		{
+			Out.Appendf(TEXT("bIsSecondMip=%d, AddressX=%d, AddressY=%d, AddressZ=%d"), bIsSecondMip ? 1 : 0, (int32)AddressX, (int32)AddressY, (int32)AddressZ);
+		}
+
+		void CopyTo(FSVTPageTableSampleExtern& Other) const
+		{
+			Other.AddressX = AddressX;
+			Other.AddressY = AddressY;
+			Other.AddressZ = AddressZ;
+			Other.bIsSecondMip = bIsSecondMip;
+		}
+	};
+
+	// PhysicalSample extern: produces float4 sample from the physical tile data textures.
+	struct FSVTPhysicalSampleExtern
+	{
+		int32 AttributeSet;
+		bool bIsSecondMip;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXTVIEW("SVTPhysicalSample"),
+				.Type  = MIR::FType::MakeFloatVector(4),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			MIR::FSparseVolumeTextureUniform const* SVTUniform = Printer.Arg(0)->As<MIR::FSparseVolumeTextureUniform>();
+			check(SVTUniform && SVTUniform->Analysis_UniformIndex != INDEX_NONE);
+			const int32 N = SVTUniform->Analysis_UniformIndex;
+			const TCHAR* UBName = GetMaterialUBName(Printer.Stage);
+
+			const FStringView Fn = bIsSecondMip ? TEXTVIEW("SparseVolumeTextureSamplePhysicalTileDataSecondMipWrapper") : TEXTVIEW("SparseVolumeTextureSamplePhysicalTileData");
+
+			Printer << Fn << BeginArgs;
+			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysicalA_") << N;
+			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysicalB_") << N;
+			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysical_") << N << TEXTVIEW("Sampler");
+			Printer << ListSeparator << Printer.Arg(1);  // Page-table coord
+			Printer << ListSeparator << AttributeSet;
+			Printer << EndArgs;
+		}
+
+		void EmitDebugInfo(FString& Out) const
+		{
+			Out.Appendf(TEXT("AttributeSet=%d, bIsSecondMip=%d"), AttributeSet, bIsSecondMip ? 1 : 0);
+		}
+
+		void CopyTo(FSVTPhysicalSampleExtern& Other) const
+		{
+			Other.AttributeSet = AttributeSet;
+			Other.bIsSecondMip = bIsSecondMip;
+		}
+	};
+
+	// CombineMips extern: produces float4 by lerping the two physical samples.
+	struct FSVTCombineMipsExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXTVIEW("SVTCombineMips"),
+				.Type  = MIR::FType::MakeFloatVector(4),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << TEXTVIEW("SparseVolumeTextureCombineMipSamples") << BeginArgs;
+			Printer << ListSeparator << Printer.Arg(0);
+			Printer << ListSeparator << Printer.Arg(1);
+			Printer << ListSeparator << Printer.Arg(2);
+			Printer << EndArgs;
+		}
+	};
+
+	TextureAddress AddrX = TA_Wrap;
+	TextureAddress AddrY = TA_Wrap;
+	TextureAddress AddrZ = TA_Wrap;
+	if (MIR::FSparseVolumeTextureUniform const* SVTUniform = SVTValue->As<MIR::FSparseVolumeTextureUniform>())
+	{
+		ResolveSVTAddressModes(SVTUniform->SparseVolumeTexture, SamplerSourceMode, AddrX, AddrY, AddrZ);
+	}
+
+	auto BuildOneStage = [&](MIR::ETextureReadMode StageMode, FValueRef DdxArg, FValueRef DdyArg) -> FValueRef
+	{
+		FValueRef MipLevel;
+		switch (StageMode)
+		{
+			case MIR::ETextureReadMode::MipLevel:		MipLevel = Em.Extern<FSVTMipLevelExtern>({ StageMode }, MipValue);					break;
+			case MIR::ETextureReadMode::MipAuto:		MipLevel = Em.Extern<FSVTMipLevelExtern>({ StageMode }, SVTValue, UVW);				break;
+			case MIR::ETextureReadMode::MipBias:		MipLevel = Em.Extern<FSVTMipLevelExtern>({ StageMode }, SVTValue, UVW, MipValue);	break;
+			case MIR::ETextureReadMode::Derivatives:	MipLevel = Em.Extern<FSVTMipLevelExtern>({ StageMode }, SVTValue, DdxArg, DdyArg);	break;
+			default: UE_MIR_UNREACHABLE();
+		}
+
+		const FValueRef FloorMip = Em.Floor(MipLevel);
+		const FValueRef CeilMip  = Em.Ceil(MipLevel);
+		const FValueRef FracMip  = Em.Frac(MipLevel);
+
+		const FValueRef PageTableLo = Em.Extern<FSVTPageTableSampleExtern>({ AddrX, AddrY, AddrZ, /*bIsSecondMip=*/false }, SVTValue, UVW, FloorMip);
+		const FValueRef PageTableHi = Em.Extern<FSVTPageTableSampleExtern>({ AddrX, AddrY, AddrZ, /*bIsSecondMip=*/true  }, SVTValue, UVW, CeilMip);
+
+		const FValueRef SampleLo = Em.Extern<FSVTPhysicalSampleExtern>({ AttributeSet, /*bIsSecondMip=*/false }, SVTValue, PageTableLo);
+		const FValueRef SampleHi = Em.Extern<FSVTPhysicalSampleExtern>({ AttributeSet, /*bIsSecondMip=*/true  }, SVTValue, PageTableHi);
+
+		return Em.Extern<FSVTCombineMipsExtern>({}, SampleLo, SampleHi, FracMip);
+	};
+
+	const MIR::FType ResultType = MIR::FType::MakeFloatVector(4);
+	const FValueRef VertexValue = Em.AnalysisError(ResultType, TEXTVIEW("SparseVolumeTextureSample is not supported in the vertex shader"));
+	const FValueRef PixelValue = BuildOneStage(Mode, TexCoordDdx, TexCoordDdy);
+	
+	FValueRef ComputeValue = PixelValue;
+	if (Mode == MIR::ETextureReadMode::MipAuto)
+	{
+		FValueRef AnalyticalDdx = Em.TryAnalyticalPartialDerivative(UVW, MIR::EDerivativeAxis::X);
+		FValueRef AnalyticalDdy = AnalyticalDdx.IsValid() ? Em.TryAnalyticalPartialDerivative(UVW, MIR::EDerivativeAxis::Y) : FValueRef{};
+		if (AnalyticalDdy.IsValid())
+		{
+			ComputeValue = BuildOneStage(MIR::ETextureReadMode::Derivatives, AnalyticalDdx, AnalyticalDdy);
+		}
+	}
+
+	return Em.StageSwitch(ResultType, VertexValue, PixelValue, ComputeValue);
+}
+
 static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionSparseVolumeTextureSample* Expr, FValueRef SVTValue)
 {
 	FValueRef UVW = Em.TryInput(&Expr->Coordinates);
@@ -2974,36 +3248,30 @@ static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMateria
 		MipValueRef = Em.CheckIsScalar(Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue));
 	}
 
-	for (MIR::ESVTAttributeSet Channel : { MIR::ESVTAttributeSet::AttributesA, MIR::ESVTAttributeSet::AttributesB })
+	// For Derivative mode the explicit DDX/DDY inputs are evaluated once and shared across both attribute channels.
+	FValueRef ExplicitDdx;
+	FValueRef ExplicitDdy;
+	if (Expr->MipValueMode == TMVM_Derivative)
 	{
-		MIR::FTextureSampleAttributes Attrs;
-		Attrs.SamplerSourceMode = Expr->SamplerSource;
-		Attrs.SVTAttributeSet = Channel;
+		// Match column count to UVW then demote any LWC to float.
+		ExplicitDdx = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDX), UVW->Type));
+		ExplicitDdy = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDY), UVW->Type));
+	}
 
-		FValueRef Sample;
+	static constexpr int32 NumSVTAttributeSets = 2;
+	for (int32 Channel = 0; Channel < NumSVTAttributeSets; ++Channel)
+	{
+		MIR::ETextureReadMode ReadMode;
 		switch (Expr->MipValueMode)
 		{
-			case TMVM_None:
-				Sample = Em.TextureSample(SVTValue, UVW, false, Attrs);
-				break;
-			case TMVM_MipBias:
-				Sample = Em.TextureSampleBias(SVTValue, UVW, MipValueRef, false, Attrs);
-				break;
-			case TMVM_MipLevel:
-				Sample = Em.TextureSampleLevel(SVTValue, UVW, MipValueRef, false, Attrs);
-				break;
-			case TMVM_Derivative:
-			{
-				// Match column count to UVW then demote any LWC to float.
-				FValueRef DdX = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDX), UVW->Type));
-				FValueRef DdY = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDY), UVW->Type));
-				Sample = Em.TextureSampleGrad(SVTValue, UVW, DdX, DdY, false, Attrs);
-				break;
-			}
-			default:
-				UE_MIR_UNREACHABLE();
+			case TMVM_None:       ReadMode = MIR::ETextureReadMode::MipAuto;     break;
+			case TMVM_MipBias:    ReadMode = MIR::ETextureReadMode::MipBias;     break;
+			case TMVM_MipLevel:   ReadMode = MIR::ETextureReadMode::MipLevel;    break;
+			case TMVM_Derivative: ReadMode = MIR::ETextureReadMode::Derivatives; break;
+			default: UE_MIR_UNREACHABLE();
 		}
-		Em.Output((int32)Channel, Sample);
+
+		Em.Output(Channel, EmitSparseVolumeTextureReadExtern(Em, SVTValue, UVW, MipValueRef, ExplicitDdx, ExplicitDdy, Channel, ReadMode, Expr->SamplerSource));
 	}
 }
 

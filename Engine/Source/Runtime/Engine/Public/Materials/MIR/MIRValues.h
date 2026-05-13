@@ -996,14 +996,6 @@ enum class ETextureReadMode
 // Returns the string representation of given mode.
 const TCHAR* LexToString(ETextureReadMode Mode);
 
-// Attribute set to sample from a sparse volume texture.
-enum class ESVTAttributeSet : uint32
-{
-	AttributesA = 0,
-	AttributesB = 1,
-	Num = 2,
-};
-
 // This instruction performs texture read operaation (sample or gather).
 struct FTextureRead : TInstruction<VK_TextureRead, 6>
 {
@@ -1033,9 +1025,6 @@ struct FTextureRead : TInstruction<VK_TextureRead, 6>
 
 	// The sampler type to use for sampling.
 	EMaterialSamplerType SamplerType : 8;
-
-	// Attribute channel to fetch. Only meaningful when TextureUniform is FSparseVolumeTextureUniform.
-	ESVTAttributeSet SVTAttributeSet : 2;
 
 	// Whether anisotropic filtering is used or not. Used for Virtual Textures.
 	uint32 bUseAnisoSampler : 1;

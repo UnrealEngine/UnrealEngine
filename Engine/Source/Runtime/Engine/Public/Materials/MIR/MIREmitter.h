@@ -203,9 +203,6 @@ struct FTextureSampleAttributes
 
 	// True if adaptive runtime virtual texture sampling is used. Only used for virtual textures.
 	bool bIsAdaptive : 1 { false };
-
-	// Selects which SVT attribute channel to sample. Only read when the texture is an FSparseVolumeTextureUniform.
-	ESVTAttributeSet SVTAttributeSet { ESVTAttributeSet::Num };
 };
 
 //

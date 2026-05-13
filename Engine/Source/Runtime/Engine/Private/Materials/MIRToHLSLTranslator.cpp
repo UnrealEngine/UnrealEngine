@@ -24,23 +24,13 @@
 #include "RenderUtils.h"
 #include "ShaderCore.h"
 #include "ShaderCompiler.h"
-#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "VT/RuntimeVirtualTexture.h"
 
 #if WITH_EDITOR
 
-
 #define TAB "    "
 
-enum ENoOp { NoOp };
-enum ENewLine { NewLine };
-enum EEndOfStatement { EndOfStatement };
-enum EOpenBlock { OpenBlock };
-enum ECloseBlock { CloseBlock };
-enum EIndentation { Indentation };
-enum EBeginArgs { BeginArgs };
-enum EEndArgs { EndArgs };
-enum EListSeparator { ListSeparator };
+using namespace MIR::PrintTokens;
 
 struct FPrinter
 {
@@ -674,128 +664,6 @@ struct FEntryPointCodeGen
 		Printer << TEXTVIEW("SparseVolumeTextureUnpackUniforms(")
 			<< GetMaterialUBName() << TEXTVIEW(".SVTPackedUniform[") << N << TEXTVIEW("*2], ")
 			<< GetMaterialUBName() << TEXTVIEW(".SVTPackedUniform[") << N << TEXTVIEW("*2+1])");
-	}
-
-	void LowerSparseVolumeTextureRead(const MIR::FTextureRead* TextureRead)
-	{
-		const MIR::FSparseVolumeTextureUniform* SVTUniform = TextureRead->TextureUniform->As<MIR::FSparseVolumeTextureUniform>();
-		check(SVTUniform);
-		const int32 N = SVTUniform->Analysis_UniformIndex;
-		check(N >= 0);
-
-		TextureAddress AddressX = TA_Wrap, AddressY = TA_Wrap, AddressZ = TA_Wrap;
-		if (USparseVolumeTexture const* SVT = SVTUniform->SparseVolumeTexture)
-		{
-			switch (TextureRead->SamplerSourceMode)
-			{
-				case SSM_FromTextureAsset:
-					AddressX = SVT->GetTextureAddressX();
-					AddressY = SVT->GetTextureAddressY();
-					AddressZ = SVT->GetTextureAddressZ();
-					break;
-				case SSM_Wrap_WorldGroupSettings:
-					AddressX = AddressY = AddressZ = TA_Wrap;
-					break;
-				case SSM_Clamp_WorldGroupSettings:
-				case SSM_TerrainWeightmapGroupSettings:
-					AddressX = AddressY = AddressZ = TA_Clamp;
-					break;
-				default:
-					checkNoEntry();
-					break;
-			}
-		}
-
-		auto GetSVTAddressMode = [](TextureAddress Addr) -> FStringView
-		{
-			switch (Addr)
-			{
-				case TA_Wrap:   return TEXTVIEW("SVTADDRESSMODE_WRAP");
-				case TA_Clamp:  return TEXTVIEW("SVTADDRESSMODE_CLAMP");
-				case TA_Mirror: return TEXTVIEW("SVTADDRESSMODE_MIRROR");
-				default: checkNoEntry(); return TEXTVIEW("SVTADDRESSMODE_WRAP");
-			}
-		};
-
-		auto EmitMipLevel = [&]()
-		{
-			switch (TextureRead->Mode)
-			{
-				case MIR::ETextureReadMode::MipLevel:
-					LowerValue(TextureRead->MipValue);
-					break;
-				case MIR::ETextureReadMode::MipAuto:
-					Printer << TEXTVIEW("SparseVolumeTextureCalculateMipLevel") << BeginArgs;
-					Printer << ListSeparator << LowerValue(TextureRead->TextureUniform);
-					Printer << ListSeparator << TEXTVIEW("DDX(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
-					Printer << ListSeparator << TEXTVIEW("DDY(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
-					Printer << ListSeparator << TEXTVIEW("0.0");
-					Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
-					Printer << EndArgs;
-					break;
-				case MIR::ETextureReadMode::MipBias:
-					Printer << TEXTVIEW("SparseVolumeTextureCalculateMipLevel") << BeginArgs;
-					Printer << ListSeparator << LowerValue(TextureRead->TextureUniform);
-					Printer << ListSeparator << TEXTVIEW("DDX(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
-					Printer << ListSeparator << TEXTVIEW("DDY(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
-					Printer << ListSeparator << LowerValue(TextureRead->MipValue);
-					Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
-					Printer << EndArgs;
-					break;
-				case MIR::ETextureReadMode::Derivatives:
-					Printer << TEXTVIEW("SparseVolumeTextureCalculateMipLevel") << BeginArgs;
-					Printer << ListSeparator << LowerValue(TextureRead->TextureUniform);
-					Printer << ListSeparator << LowerValue(TextureRead->TexCoordDdx);
-					Printer << ListSeparator << LowerValue(TextureRead->TexCoordDdy);
-					Printer << ListSeparator << TEXTVIEW("0.0");
-					Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
-					Printer << EndArgs;
-					break;
-				default: UE_MIR_UNREACHABLE();
-			}
-		};
-
-		const TCHAR* UBName = GetMaterialUBName();
-		const int32 PhysIdx = (int32)TextureRead->SVTAttributeSet;
-
-		auto EmitPhysUniforms = [&]()
-		{
-			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysicalA_") << N;
-			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysicalB_") << N;
-			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysical_") << N << TEXTVIEW("Sampler");
-		};
-
-		auto EmitPageTableSample = [&](FStringView PageTableFunc, FStringView MipRoundFunc)
-		{
-			Printer << ListSeparator << PageTableFunc << BeginArgs;
-			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePageTable_") << N;
-			Printer << ListSeparator << LowerValue(TextureRead->TextureUniform);
-			Printer << ListSeparator << LowerValue(TextureRead->TexCoord);
-			Printer << ListSeparator << GetSVTAddressMode(AddressX);
-			Printer << ListSeparator << GetSVTAddressMode(AddressY);
-			Printer << ListSeparator << GetSVTAddressMode(AddressZ);
-			Printer << ListSeparator << MipRoundFunc << TEXTVIEW("(");
-			EmitMipLevel();
-			Printer << TEXTVIEW(")");
-			Printer << EndArgs;
-		};
-
-		auto EmitPhysicalTileSample = [&](FStringView PageTableFunc, FStringView MipRoundFunc)
-		{
-			Printer << ListSeparator << TEXTVIEW("SparseVolumeTextureSamplePhysicalTileData") << BeginArgs;
-			EmitPhysUniforms();
-			EmitPageTableSample(PageTableFunc, MipRoundFunc);
-			Printer << ListSeparator << PhysIdx;
-			Printer << EndArgs;
-		};
-
-		Printer << TEXTVIEW("SparseVolumeTextureCombineMipSamples") << BeginArgs;
-		EmitPhysicalTileSample(TEXTVIEW("SparseVolumeTextureSamplePageTable"), TEXTVIEW("floor"));
-		EmitPhysicalTileSample(TEXTVIEW("SparseVolumeTextureSamplePageTableSecondMipWrapper"), TEXTVIEW("ceil"));
-		Printer << ListSeparator << TEXTVIEW("frac(");
-		EmitMipLevel();
-		Printer << TEXTVIEW(")");
-		Printer << EndArgs;
 	}
 
 	void EmitPreshaderBufferReadDoubleVector(uint32 GlobalComponentOffset, int32 SourceComponents, int32 UsedComponents)
@@ -1746,14 +1614,6 @@ struct FEntryPointCodeGen
 
 	void LowerTextureRead(const MIR::FTextureRead* TextureRead)
 	{
-		// Sparse Volume Texture has its own sampling code which calls helper functions in .ush files.
-		// In future we should consider moving that out of the Lower stage and .ush and into native IR emitted by Build().
-		if (TextureRead->TextureUniform->IsA(MIR::VK_SparseVolumeTextureUniform))
-		{
-			LowerSparseVolumeTextureRead(TextureRead);
-			return;
-		}
-
 		bool bSamplerNeedsBrackets = false;
 		LowerSamplerType(TextureRead->SamplerType, bSamplerNeedsBrackets);
 		if (bSamplerNeedsBrackets)
@@ -2094,7 +1954,7 @@ struct FEntryPointCodeGen
 	// Returns the name of the material uniform buffer for the current stage.
 	const TCHAR* GetMaterialUBName() const
 	{
-		return CurrentStage == MIR::Stage_Vertex ? TEXT("__Material_UB_VS__") : TEXT("__Material_UB__");
+		return ::GetMaterialUBName(CurrentStage);
 	}
 
 	void LowerSubstrateDefaultSlab(const MIR::FSubstrateDefaultSlab* SubstrateParameter)
