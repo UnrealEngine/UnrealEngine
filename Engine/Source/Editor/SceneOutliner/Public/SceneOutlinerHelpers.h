@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Columns/SceneOutlinerColumns.h"
 #include "SceneOutlinerPublicTypes.h"
 
 #define UE_API SCENEOUTLINER_API
@@ -31,6 +32,8 @@ namespace SceneOutliner
 		static UE_API void RenameFolder(const FFolder& InFolder, const FText& NewFolderName, UWorld* World);
 		
 		static UE_API bool IsFolderCurrent(const FFolder& InFolder, UWorld* World);
+		
+		static UE_API TWeakObjectPtr<AActor> GetActorFromOutlinerTreeItem(const ISceneOutlinerTreeItem& TreeItem, const TSharedPtr<ISceneOutliner>& Outliner);
 	};
 };
 

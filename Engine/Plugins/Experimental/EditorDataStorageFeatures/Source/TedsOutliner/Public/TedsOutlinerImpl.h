@@ -349,6 +349,7 @@ protected:
 	
 private:
 	void OnSelectionChangedHandler(const UTypedElementSelectionSet* InSelectionSet);
+	RowHandle GetRowHandleFromOutlinerItem(const ISceneOutlinerTreeItem& Item) const;
 
 protected:
 	// TEDS Storage Constructs

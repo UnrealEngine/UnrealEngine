@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Columns/SceneOutlinerColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "Templates/SharedPointer.h"
@@ -14,6 +15,7 @@ namespace UE::Editor::Outliner
 }
 
 class ISceneOutliner;
+struct ISceneOutlinerTreeItem;
 class UToolMenu;
 class SSceneOutliner;
 
@@ -33,7 +35,7 @@ namespace UE::Editor::Outliner
 	// Delegate to get the TreeItemID for a row
 	DECLARE_DELEGATE_RetVal_OneParam(FSceneOutlinerTreeItemID, FTreeItemIDDealiaser, DataStorage::RowHandle);
 
-	// Mapping domain name for Outliners
+	// Mapping domain name for Outliners (kept for backward compatibility; OutlinerMappingDomain in SceneOutlinerColumns.h is the canonical source)
 	inline static const FName MappingDomain = "TedsOutliner";
 }
 
@@ -93,3 +95,4 @@ struct FTedsSceneOutlinerSettingsCacheColumn final : public FEditorDataStorageCo
 
 	TMap<FName, bool> CachedSettings;
 };
+

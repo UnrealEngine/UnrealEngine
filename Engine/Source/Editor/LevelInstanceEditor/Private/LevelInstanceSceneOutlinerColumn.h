@@ -12,7 +12,8 @@ template<typename ItemType> class STableRow;
 class FLevelInstanceSceneOutlinerColumn : public ISceneOutlinerColumn
 {
 public:
-	FLevelInstanceSceneOutlinerColumn(ISceneOutliner& SceneOutliner) {}
+	FLevelInstanceSceneOutlinerColumn(ISceneOutliner& SceneOutliner)
+		: WeakOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
 	virtual ~FLevelInstanceSceneOutlinerColumn() = default;
 	static FName GetID();
 
@@ -22,4 +23,7 @@ public:
 	virtual const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
 	virtual bool SupportsSorting() const override { return false; }
 	//~ End ISceneOutlinerColumn Interface
+
+private:
+	TWeakPtr<ISceneOutliner> WeakOutliner;
 };

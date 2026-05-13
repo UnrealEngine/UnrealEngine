@@ -13,8 +13,14 @@
 #include "Engine/Engine.h"
 #include "ILevelEditor.h"
 #include "LevelEditor.h"
+#include "LevelTreeItem.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "ISceneOutliner.h"
+#include "SceneOutlinerFwd.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
+#include "WorldTreeItem.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "UObject/Package.h"
 
@@ -282,6 +288,43 @@ namespace SceneOutliner
 			return FActorFolders::Get().GetActorEditorContextFolder(*World) == InFolder;
 		}
 		return false;
+	}
+
+	TWeakObjectPtr<AActor> FSceneOutlinerHelpers::GetActorFromOutlinerTreeItem(const ISceneOutlinerTreeItem& TreeItem, const TSharedPtr<ISceneOutliner>& Outliner)
+	{
+		TWeakObjectPtr<AActor> Actor;
+
+		if (const FActorTreeItem* ActorItem = TreeItem.CastTo<FActorTreeItem>())
+		{
+			Actor = ActorItem->Actor;
+		}
+		// Early-out if we can tell that this tree item isn't a TEDS Tree Item
+		else if (TreeItem.IsA<FComponentTreeItem>() || TreeItem.IsA<FFolderTreeItem>() || TreeItem.IsA<FActorDescTreeItem>()
+			|| TreeItem.IsA<FActorFolderTreeItem>() || TreeItem.IsA<FLevelTreeItem>() || TreeItem.IsA<FWorldTreeItem>())
+		{
+			return Actor;
+		}
+
+		if (!Actor.IsValid() && Outliner)
+		{
+			using namespace UE::Editor::DataStorage;
+			if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			{
+				const RowHandle OutlinerRow = Storage->LookupMappedRow(UE::Editor::Outliner::OutlinerMappingDomain,
+					FMapKey(Outliner->GetOutlinerIdentifier()));
+				if (const FTedsOutlinerRowHandleDealiaserColumn* Dealiaser = Storage->GetColumn<FTedsOutlinerRowHandleDealiaserColumn>(OutlinerRow);
+					Dealiaser && Dealiaser->GetRowHandle.IsBound())
+				{
+					const RowHandle ItemRow = Dealiaser->GetRowHandle.Execute(TreeItem);
+					if (const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(ItemRow))
+					{
+						Actor = Cast<AActor>(ObjectColumn->Object.Get());
+					}
+				}
+			}
+		}
+		
+		return Actor;
 	}
 }
 

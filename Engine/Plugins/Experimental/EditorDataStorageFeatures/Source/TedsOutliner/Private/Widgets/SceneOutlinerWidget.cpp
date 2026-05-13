@@ -241,6 +241,9 @@ void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(
 	InitOptions.FilterBarOptions.bHasFilterBar = true;
 	InitOptions.bShowTransient = true;
 
+	const FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
+	SceneOutlinerModule.CreateActorBrowserColumns(InitOptions);
+
 	// Similar to what is done in SLevelEditor::CreateSceneOutliner, bind a callback that adjusts 
 	//  the context menu to have all the level editor context menu sections.
 	TWeakPtr<ILevelEditor> WeakLevelEditor;

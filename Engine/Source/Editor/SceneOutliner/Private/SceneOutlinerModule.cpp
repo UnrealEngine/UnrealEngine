@@ -233,7 +233,7 @@ void FSceneOutlinerModule::CreateActorBrowserColumns(FSceneOutlinerInitializatio
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 	// The source control column should be visible by default in source-controlled levels using external actors
 	ESceneOutlinerColumnVisibility SourceControlColumnVisibility = (SourceControlModule.IsEnabled() && InWorld && InWorld->PersistentLevel->IsUsingExternalActors()) ? ESceneOutlinerColumnVisibility::Visible : ESceneOutlinerColumnVisibility::Invisible;
-	InInitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::SourceControl(), FSceneOutlinerColumnInfo(SourceControlColumnVisibility, 30, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::SourceControl_Localized()));
+	InInitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::SourceControl(), FSceneOutlinerColumnInfo(SourceControlColumnVisibility, 95, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::SourceControl_Localized()));
 
 	// We want the unsaved column to be visible by default in partitioned levels
 	ESceneOutlinerColumnVisibility UnsavedColumnVisibility = (InWorld && InWorld->IsPartitionedWorld()) ? ESceneOutlinerColumnVisibility::Visible : ESceneOutlinerColumnVisibility::Invisible;
