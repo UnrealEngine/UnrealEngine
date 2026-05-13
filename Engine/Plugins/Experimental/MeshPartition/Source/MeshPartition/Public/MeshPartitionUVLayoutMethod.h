@@ -18,6 +18,18 @@ enum class EChannelCollectionUVLayoutMethod : uint8
 	ReferenceBoxProject		= 2,
 	// Volume-encoded UVs produced by the VEUV plugin.
 	VolumeEncoded			= 3		UMETA(DisplayName = "Volume Encoded (VEUV)"),
+	// Project all triangles onto a single plane.
+	PlaneProject			= 4		UMETA(DisplayName = "Plane Project"),
+};
+
+// Source of the projection-plane normal for the PlaneProject UV layout method.
+UENUM()
+enum class EPlaneProjectionNormalSource : uint8
+{
+	// Use the area-weighted average of the section's triangle normals.
+	AverageNormal,
+	// Use a fixed normal supplied by the asset.
+	FixedPlane,
 };
 
 } // namespace UE::MeshPartition

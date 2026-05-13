@@ -79,7 +79,7 @@ static TAutoConsoleVariable<int32> CVarMeshPartition_UnwrapUVsMethod(
 	TEXT("MeshPartition.Channels.UnwrapUVsMethod"),
 	-1,
 	TEXT("Override for the UV unwrap method. -1 (default): use the value from the MeshPartitionDefinition asset. ")
-	TEXT("1: Fast Box Project. 2: Reference Box Project. 3: Volume Encoded (VEUV)."),
+	TEXT("1: Fast Box Project. 2: Reference Box Project. 3: Volume Encoded (VEUV). 4: Plane Project."),
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
@@ -117,7 +117,7 @@ static TOptional<EChannelCollectionUVLayoutMethod> GetUVLayoutMethodCVarOverride
 {
 	const int32 UVMethodCVar = CVarMeshPartition_UnwrapUVsMethod.GetValueOnAnyThread();
 	if (UVMethodCVar >= static_cast<int32>(EChannelCollectionUVLayoutMethod::FastBoxProject) &&
-		UVMethodCVar <= static_cast<int32>(EChannelCollectionUVLayoutMethod::VolumeEncoded))
+		UVMethodCVar <= static_cast<int32>(EChannelCollectionUVLayoutMethod::PlaneProject))
 	{
 		return static_cast<EChannelCollectionUVLayoutMethod>(UVMethodCVar);
 	}
@@ -157,6 +157,9 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		Options.VEUV.SamplesPerSquareMeter = InDefinition->GetChannelVEUVSamplesPerSquareMeter();
 		Options.VEUV.VoxelCount = InDefinition->GetChannelVEUVVoxelCount();
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		Options.PlaneProjection.NormalSource = InDefinition->GetChannelPlaneProjectionNormalSource();
+		Options.PlaneProjection.FixedNormal = InDefinition->GetChannelPlaneProjectionFixedNormal();
 	}
 	return Options;
 }
