@@ -180,6 +180,14 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("InstantiateFromPhysicsAsset can only be used during Setup"));
 		return;
 	}
+
+	// The construction event can be re-entered in preview without re-instantiating the unit, so
+	// wipe any output arrays from prior runs before we start appending fresh keys.
+	PhysicsBodyComponentKeys.Reset();
+	PhysicsJointComponentKeys.Reset();
+	SimSpaceControlComponentKeys.Reset();
+	ParentSpaceControlComponentKeys.Reset();
+
 	if (!PhysicsAsset)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("InstantiateFromPhysicsAsset needs a valid physics asset"));
@@ -573,6 +581,12 @@ FRigUnit_HierarchyImportCollisionFromPhysicsAsset_Execute()
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("InstantiateFromPhysicsAsset can only be used during Setup"));
 		return;
 	}
+
+	// The construction event can be re-entered in preview without re-instantiating the unit, so
+	// wipe any output arrays from prior runs before we start appending fresh keys.
+	BoneKeys.Reset();
+	PhysicsBodyComponentKeys.Reset();
+
 	if (!PhysicsAsset)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("InstantiateFromPhysicsAsset needs a valid physics asset"));
