@@ -7,6 +7,7 @@
 #include "CompositeWorldSubsystem.generated.h"
 
 class ACompositeActor;
+class SNotificationItem;
 
 /**
  * Subsystem for composite actors, deriving from the CompositeCore subsystem.
@@ -32,7 +33,21 @@ public:
 	/** Get all registered composite actors. */
 	const TSet<TWeakObjectPtr<ACompositeActor>>& GetActors() const;
 
+	/** Whether the recommended project settings for Composite actors are set (auto exposure off, screen percentage manual @ 100). */
+	static bool IsCompositeActorSettingsValid();
+
 private:
+	/** Once per editor session, surface a recommendation toast if Composite-actor project settings are not at recommended values. */
+	void ValidateCompositeActorSettings();
+
+#if WITH_EDITOR
+	/** Shows the editor toast that offers to apply the recommended settings. */
+	void CompositeActorSettingsNotification();
+
+	/** Weak handle to the active recommendation toast so it can be dismissed when acted upon. */
+	TWeakPtr<SNotificationItem> CompositeActorNotificationItem;
+#endif
+
 	/** List of registered actors. */
 	TSet<TWeakObjectPtr<ACompositeActor>> CompositeActors;
 

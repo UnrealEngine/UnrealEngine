@@ -51,6 +51,7 @@ public class Composite : ModuleRules
 					"UnrealEd",
 					"Slate",
 					"SlateCore",
+					"SourceControl",
 					"GeometryCore",
 					"ModelingComponentsEditorOnly",
 					"CQTest",
