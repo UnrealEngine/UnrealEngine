@@ -23,6 +23,12 @@
 DEFINE_LOG_CATEGORY(LogD3D12RHI);
 DEFINE_LOG_CATEGORY(LogD3D12GapRecorder);
 
+int32 GD3D12RequestExitOnGPUTimeout = 0;
+static FAutoConsoleVariableRef CVarD3D12RequestExitOnGPUTimeout(
+	TEXT("D3D12.RequestExitOnGPUTimeout"),
+	GD3D12RequestExitOnGPUTimeout,
+	TEXT("Request exit on GPU timeouts, useful for external crash handlers"));
+
 int32 GD3D12BindResourceLabels = 1;
 static FAutoConsoleVariableRef CVarD3D12BindResourceLabels(
 	TEXT("d3d12.BindResourceLabels"),
@@ -971,6 +977,12 @@ void FD3D12DynamicRHI::HandleGpuTimeout(FD3D12Payload* Payload, double SecondsSi
 #if WITH_RHI_BREADCRUMBS
 	DumpActiveBreadcrumbs(FRHIBreadcrumbState::EVerbosity::Warning);
 #endif
+
+	if (GD3D12RequestExitOnGPUTimeout)
+	{
+		GIsCriticalError = true;
+		FPlatformMisc::RequestExit(true, TEXT("FD3D12DynamicRHI::HandleGpuTimeout"));
+	}
 }
 
 void FD3D12DynamicRHI::SetupD3D12Debug()

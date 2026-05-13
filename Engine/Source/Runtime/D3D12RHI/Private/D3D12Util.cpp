@@ -1124,6 +1124,7 @@ void FD3D12DynamicRHI::HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* 
 	LogMessage(true);
 
 	// Force shutdown, we can't do anything useful anymore.
+	GIsCriticalError = true;
 	FPlatformMisc::RequestExit(true, TEXT("D3D12Util.HandleFailedD3D12Result"));
 }
 
