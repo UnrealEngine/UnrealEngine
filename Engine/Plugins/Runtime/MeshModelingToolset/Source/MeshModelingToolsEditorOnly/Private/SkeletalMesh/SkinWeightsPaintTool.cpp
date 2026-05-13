@@ -508,6 +508,27 @@ class FPaintToolWeightsDataSource : public UE::Geometry::TBoneWeightsDataSource<
 {
 public:
 
+	enum class EWeightSource : uint8 { PreChange, Current };
+
+	struct FWeightSourceScope
+	{
+		FWeightSourceScope(FPaintToolWeightsDataSource& InDataSource, EWeightSource InTransientSource)
+			: DataSource(InDataSource), PreviousSource(InDataSource.Source)
+		{
+			DataSource.Source = InTransientSource;
+		}
+		~FWeightSourceScope()
+		{
+			DataSource.Source = PreviousSource;
+		}
+		FWeightSourceScope(const FWeightSourceScope&) = delete;
+		FWeightSourceScope& operator=(const FWeightSourceScope&) = delete;
+
+	private:
+		FPaintToolWeightsDataSource& DataSource;
+		EWeightSource PreviousSource;
+	};
+
 	FPaintToolWeightsDataSource(const FSkinToolWeights* InWeights)
 		: Weights(InWeights)
 	{
@@ -518,27 +539,33 @@ public:
 
 	virtual int32 GetBoneNum(const int32 VertexID) override
 	{
-		return Weights->PreChangeWeights[VertexID].Num();
+		return GetBuffer()[VertexID].Num();
 	}
 
 	virtual int32 GetBoneIndex(const int32 VertexID, const int32 Index) override
 	{
-		return Weights->PreChangeWeights[VertexID][Index].BoneID;
+		return GetBuffer()[VertexID][Index].BoneID;
 	}
 
 	virtual float GetBoneWeight(const int32 VertexID, const int32 Index) override
 	{
-		return Weights->PreChangeWeights[VertexID][Index].Weight;
+		return GetBuffer()[VertexID][Index].Weight;
 	}
 
 	virtual float GetWeightOfBoneOnVertex(const int32 VertexID, const int32 BoneIndex) override
 	{
-		return Weights->GetWeightOfBoneOnVertex(BoneIndex, VertexID, Weights->PreChangeWeights);
+		return Weights->GetWeightOfBoneOnVertex(BoneIndex, VertexID, GetBuffer());
 	}
 
-protected:
-	
+private:
+
+	const TArray<VertexWeights>& GetBuffer() const
+	{
+		return Source == EWeightSource::Current ? Weights->CurrentWeights : Weights->PreChangeWeights;
+	}
+
 	const FSkinToolWeights* Weights = nullptr;
+	EWeightSource Source = EWeightSource::PreChange;
 };
 
 void FDirectEditWeightState::Reset()
@@ -2944,6 +2971,8 @@ void USkinWeightsPaintTool::OnBeginDrag(const FRay& WorldRay)
 	StartStamp = UBaseBrushTool::LastBrushStamp;
 	LastStamp = StartStamp;
 	bStampPending = true;
+	LastStampWorldPosition.Reset();
+	LastStampWorldRadius = 0.0;
 	LongTransactions.Open(LOCTEXT("PaintWeightChange", "Paint skin weights."), GetToolManager());
 }
 
@@ -2997,11 +3026,18 @@ void USkinWeightsPaintTool::CalculateVertexROI(
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinTool::CalculateVertexROI);
 
-	auto DistanceToFalloff = [this](int32 InVertexID, float InDistanceSq)-> float
+	// Accumulating Relax bypasses the per-stroke max-falloff clamp so stamps compound;
+	// other modes keep the clamp so lower-falloff re-stamps can't dial back a higher one.
+	const bool bIsAccumulatingRelax =
+		WeightToolProperties->BrushMode == EWeightEditOperation::Relax
+		&& WeightToolProperties->RelaxBrushAdvancedConfig.bAccumulate;
+
+	auto DistanceToFalloff = [this, bIsAccumulatingRelax](int32 InVertexID, float InDistanceSq) -> float
 	{
 		const float CurrentFalloff = CalculateBrushFalloff(FMath::Sqrt(InDistanceSq));
-		const float UseFalloff = Weights.SetCurrentFalloffAndGetMaxFalloffThisStroke(InVertexID, CurrentFalloff);
-		return UseFalloff;
+		return bIsAccumulatingRelax
+			? CurrentFalloff
+			: Weights.SetCurrentFalloffAndGetMaxFalloffThisStroke(InVertexID, CurrentFalloff);
 	};
 	
 	if (WeightToolProperties->GetBrushConfig().FalloffMode == EWeightBrushFalloffMode::Volume)
@@ -3262,7 +3298,26 @@ void USkinWeightsPaintTool::ApplyStamp(const FBrushStampData& Stamp)
 	{
 		return;
 	}
-	
+
+	// Dwell throttle for accumulating Relax. Mirrors UMeshSculptToolBase::UpdateStampPendingState
+	// (5% of combined radii in world space).
+	if (bIsInRelaxMode && WeightToolProperties->RelaxBrushAdvancedConfig.bAccumulate)
+	{
+		const FVector3d CurrentWorldPos(Stamp.WorldPosition);
+		const double CurrentBrushWorldRadius = CurrentBrushRadius;
+		if (LastStampWorldPosition.IsSet())
+		{
+			constexpr double SpacingFraction = 0.05;
+			const double Spacing = SpacingFraction * (LastStampWorldRadius + CurrentBrushWorldRadius);
+			if (FVector3d::Distance(CurrentWorldPos, LastStampWorldPosition.GetValue()) < Spacing)
+			{
+				return; // too close to the last accepted stamp — skip
+			}
+		}
+		LastStampWorldPosition = CurrentWorldPos;
+		LastStampWorldRadius = CurrentBrushWorldRadius;
+	}
+
 	// get the vertices under the brush, and their squared distances to the brush center
 	// when using "Volume" brush, distances are straight line
 	// when using "Surface" brush, distances are geodesics
@@ -3278,10 +3333,10 @@ void USkinWeightsPaintTool::ApplyStamp(const FBrushStampData& Stamp)
 		// generate a weight edit from this stamp (includes modifications caused by normalization)
 		if (WeightToolProperties->BrushMode == EWeightEditOperation::Relax)
 		{
-			// use mesh topology to iteratively smooth weights across neighboring vertices
+			// One smoothing pass per stamp; wiggling supplies the iteration count.
 			const float UseStrength = CalculateBrushStrengthToUse(EWeightEditOperation::Relax);
-			constexpr int32 RelaxIterationsPerStamp = 3;
-			CreateWeightEditsToRelaxVertices(VerticesInStamp, VertexFalloffs, UseStrength, RelaxIterationsPerStamp, WeightEditsFromStamp);
+			const bool bUsePreChangeWeight = !WeightToolProperties->RelaxBrushAdvancedConfig.bAccumulate;
+			CreateWeightEditsToRelaxVertices(VerticesInStamp, VertexFalloffs, UseStrength, bUsePreChangeWeight, WeightEditsFromStamp);
 		}
 		else
 		{
@@ -3408,46 +3463,50 @@ void USkinWeightsPaintTool::CreateWeightEditsToRelaxVertices(
 	TArray<int32> VertexIndices,
 	TArray<float> VertexFalloffs,
 	const float Strength,
-	const int32 Iterations,
+	const bool bUsePreChangeWeight,
 	FMultiBoneWeightEdits& InOutWeightEdits)
 {
-	if (!ensure(SmoothWeightsOp))
+	if (!ensure(SmoothWeightsOp) || !ensure(SmoothWeightsDataSource))
 	{
 		return;
 	}
-	
-	for (int32 Iteration=0; Iteration < Iterations; ++Iteration)
+
+	FPaintToolWeightsDataSource* DataSource = static_cast<FPaintToolWeightsDataSource*>(SmoothWeightsDataSource.Get());
+	const FPaintToolWeightsDataSource::EWeightSource TransientSource = bUsePreChangeWeight
+		? FPaintToolWeightsDataSource::EWeightSource::PreChange
+		: FPaintToolWeightsDataSource::EWeightSource::Current;
+	const FPaintToolWeightsDataSource::FWeightSourceScope SourceScope(*DataSource, TransientSource);
+
+	for (int32 VertexIndex = 0; VertexIndex < VertexIndices.Num(); ++VertexIndex)
 	{
-		for (int32 VertexIndex = 0; VertexIndex < VertexIndices.Num(); ++VertexIndex)
+		const int32 VertexID = VertexIndices[VertexIndex];
+		const float UseFalloff = VertexFalloffs.IsValidIndex(VertexIndex)
+			? VertexFalloffs[VertexIndex] * Strength
+			: Strength;
+
+		TMap<int32, float> FinalWeights;
+		const bool bSmoothSuccess = SmoothWeightsOp->SmoothWeightsAtVertex(VertexID, UseFalloff, GetFinalLockedBoneIndices(), FinalWeights);
+		if (!ensure(bSmoothSuccess))
 		{
-			const int32 VertexID = VertexIndices[VertexIndex];
-			constexpr float PercentPerIteration = 0.95f;
-			const float UseFalloff = (VertexFalloffs.IsValidIndex(VertexIndex) ? VertexFalloffs[VertexIndex] * Strength : Strength) * PercentPerIteration;
+			continue;
+		}
 
-			TMap<int32, float> FinalWeights;
-			const bool bSmoothSuccess = SmoothWeightsOp->SmoothWeightsAtVertex(VertexID, UseFalloff, GetFinalLockedBoneIndices() ,FinalWeights);
-			if (!ensure(bSmoothSuccess))
-			{
-				continue;
-			}
-
-			// apply weight edits
-			for (const TTuple<BoneIndex, float>& FinalWeight : FinalWeights)
-			{
-				// record an edit for this vertex, for this bone
-				const int32 BoneIndex = FinalWeight.Key;
-				const float RawWeight = FinalWeight.Value;
-				// The smoothing operator is expected to keep results on the [0,1] simplex.
-				// Ensure here so out-of-range values are surfaced during development; clamp
-				// after so a one-off stale value (e.g. left over in PreChangeWeights from an
-				// earlier buggy stroke) doesn't corrupt CurrentWeights at runtime.
-				ensureMsgf(RawWeight >= 0.f && RawWeight <= 1.f,
-					TEXT("Smoothing produced out-of-range weight %f for bone %d on vertex %d."),
-					RawWeight, BoneIndex, VertexID);
-				const float NewWeight = FMath::Clamp(RawWeight, 0.f, 1.f);
-				constexpr bool bPruneInfluence = false;
-				InOutWeightEdits.MergeSingleEdit(BoneIndex, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
-			}
+		// apply weight edits
+		for (const TTuple<BoneIndex, float>& FinalWeight : FinalWeights)
+		{
+			// record an edit for this vertex, for this bone
+			const int32 BoneIndex = FinalWeight.Key;
+			const float RawWeight = FinalWeight.Value;
+			// The smoothing operator is expected to keep results on the [0,1] simplex.
+			// Ensure here so out-of-range values are surfaced during development; clamp
+			// after so a one-off stale value (e.g. left over in PreChangeWeights from an
+			// earlier buggy stroke) doesn't corrupt CurrentWeights at runtime.
+			ensureMsgf(RawWeight >= 0.f && RawWeight <= 1.f,
+				TEXT("Smoothing produced out-of-range weight %f for bone %d on vertex %d."),
+				RawWeight, BoneIndex, VertexID);
+			const float NewWeight = FMath::Clamp(RawWeight, 0.f, 1.f);
+			constexpr bool bPruneInfluence = false;
+			InOutWeightEdits.MergeSingleEdit(BoneIndex, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
 		}
 	}
 }
@@ -3986,40 +4045,48 @@ void USkinWeightsPaintTool::EditWeightsOnVertices(
 	{
 		return;
 	}
-	
-	// create weight edits from setting the weight directly
-	FMultiBoneWeightEdits DirectWeightEdits;
-	const TArray<float> VertexFalloffs = {}; // no falloff
+
+	const TArray<float> VertexFalloffs = {}; // no falloff in mesh-selection mode
+
+	if (bShouldTransact)
+	{
+		BeginChange();
+	}
 
 	if (EditOperation == EWeightEditOperation::Relax)
 	{
-		CreateWeightEditsToRelaxVertices(
-			MeshSelector->GetSelectedVertices(),
-			VertexFalloffs,
-			Value,
-			Iterations,
-			DirectWeightEdits);
+		// Mesh-mode Relax always compounds: each iteration reads the prior iteration's
+		// output via CurrentWeights, independent of the brush's bAccumulate setting.
+		constexpr bool bUsePreChangeWeight = false;
+		for (int32 i = 0; i < Iterations; ++i)
+		{
+			FMultiBoneWeightEdits IterEdits;
+			CreateWeightEditsToRelaxVertices(
+				MeshSelector->GetSelectedVertices(),
+				VertexFalloffs,
+				Value,
+				bUsePreChangeWeight,
+				IterEdits);
+			ApplyWeightEditsWithoutTransaction(IterEdits);
+		}
 	}
 	else
 	{
+		FMultiBoneWeightEdits DirectWeightEdits;
 		CreateWeightEditsForVertices(
-				EditOperation,
-				Bone,
-				VertexIndices,
-				VertexFalloffs,
-				Value,
-				DirectWeightEdits);
+			EditOperation,
+			Bone,
+			VertexIndices,
+			VertexFalloffs,
+			Value,
+			DirectWeightEdits);
+		ApplyWeightEditsWithoutTransaction(DirectWeightEdits);
 	}
-	
-	// apply the changes
+
 	if (bShouldTransact)
 	{
 		const FText TransactionLabel = LOCTEXT("EditWeightChange", "Edit skin weights directly.");
-		ApplyWeightEditsAsTransaction(DirectWeightEdits, TransactionLabel);
-	}
-	else
-	{
-		ApplyWeightEditsWithoutTransaction(DirectWeightEdits);
+		EndChange(TransactionLabel);
 	}
 }
 

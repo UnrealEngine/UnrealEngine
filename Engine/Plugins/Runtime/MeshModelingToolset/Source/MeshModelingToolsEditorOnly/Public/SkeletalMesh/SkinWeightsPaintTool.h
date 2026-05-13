@@ -428,6 +428,16 @@ struct FSkinWeightBrushConfig
 	EWeightBrushFalloffMode FalloffMode = EWeightBrushFalloffMode::Surface;
 };
 
+USTRUCT()
+struct FSkinWeightRelaxBrushAdvancedConfig
+{
+	GENERATED_BODY()
+
+	// When true, Relax stamps read CurrentWeights so wiggling the brush keeps smoothing.
+	UPROPERTY()
+	bool bAccumulate = true;
+};
+
 struct FDirectEditWeightState
 {
 	EWeightEditOperation EditMode;
@@ -511,6 +521,9 @@ public:
 	FSkinWeightBrushConfig BrushConfigMultiply;
 	UPROPERTY(Config)
 	FSkinWeightBrushConfig BrushConfigRelax;
+
+	UPROPERTY(Config)
+	FSkinWeightRelaxBrushAdvancedConfig RelaxBrushAdvancedConfig;
 
 	// Radius and FalloffMode behave as shared brush state across all brush modes (matching the
 	// sculpt tool's pattern). Storage is still per-mode for config serialization compatibility;
@@ -971,6 +984,11 @@ protected:
 	bool bStampPending;
 	int32 TriangleUnderStamp;
 	FVector StampLocalPos;
+
+	// Last accepted stamp's world-space position/radius; consulted by the Relax-accumulate
+	// dwell throttle in ApplyStamp.
+	TOptional<FVector3d> LastStampWorldPosition;
+	double LastStampWorldRadius = 0.0;
 	
 	// generating bone weight edits to be stored in a transaction
 	// does not actually change the weight buffers
@@ -981,12 +999,14 @@ protected:
 		const TArray<float>& VertexFalloffs,
 		const float InValue,
 		SkinPaintTool::FMultiBoneWeightEdits& InOutWeightEdits);
-	// same as CreateWeightEditsForVertices() but specific to relaxation (topology aware operation)
+	// Single smoothing pass. To iterate, pair each call with ApplyWeightEditsWithoutTransaction
+	// so CurrentWeights advances before the next call. bUsePreChangeWeight=false reads
+	// CurrentWeights for cross-call compounding; true reads the at-stroke-start snapshot.
 	UE_API void CreateWeightEditsToRelaxVertices(
 		TArray<int32> VerticesToEdit,
 		TArray<float> VertexFalloffs,
 		const float Strength,
-		const int32 Iterations,
+		const bool bUsePreChangeWeight,
 		SkinPaintTool::FMultiBoneWeightEdits& InOutWeightEdits);
 
 	// used to accelerate mesh queries
