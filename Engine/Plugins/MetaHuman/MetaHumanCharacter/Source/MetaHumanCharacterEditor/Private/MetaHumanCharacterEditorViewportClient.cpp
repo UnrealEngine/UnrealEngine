@@ -1123,7 +1123,7 @@ void FMetaHumanCharacterViewportClient::ProcessAccumulatedPointerInput(FViewport
 			if (Delta != 0)
 			{
 				LightRotation += float(Delta) / float(InViewport->GetSizeXY().X) * 360.0f;
-				if (LightRotation > 180.0f) LightRotation -= 360.0f;
+				LightRotation = FMath::Clamp(LightRotation, -270.0f, 270.0f);
 				Subsystem->UpdateLightRotation(Character, LightRotation);
 				Invalidate();
 			}
