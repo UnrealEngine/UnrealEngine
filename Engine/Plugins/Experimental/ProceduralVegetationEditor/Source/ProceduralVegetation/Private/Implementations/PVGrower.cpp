@@ -931,8 +931,10 @@ void FPVGrower::GenerateLeaves(const FPVGrowerParams& InGrowerParams, UPVGrowerD
 			const FVector CrossVec = FVector::CrossProduct(Apical, Up);
 
 			// Number of leaves at this position (whorled count or 1-2 for alternate/opposite)
+			// Hash-mix loop vars so adjacent (BranchNumber, i) positions cross RoundToInt buckets instead of clumping.
+			const uint32 LeafSeedHash = HashCombine(HashCombine(GetTypeHash(BranchNumber), GetTypeHash(i)), GetTypeHash(InGrowerParams.RandomSeed));
 			const int32 NumLeaves = FMath::Max(
-				FMath::RoundToInt(FMath::Lerp((float)MinBuds, (float)MaxBuds, RandomValue((uint32)(BranchNumber + i + InGrowerParams.RandomSeed + 9001)))), 1);
+				FMath::RoundToInt(FMath::Lerp((float)MinBuds, (float)MaxBuds, RandomValue(LeafSeedHash))), (int32)MinBuds);
 			const float AxillaryDegRad = FMath::DegreesToRadians(360.0f / (float)NumLeaves);
 
 			for (int32 j = 0; j < NumLeaves; ++j)
@@ -1244,7 +1246,7 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSprouts(const FPVGrowerParams& InGrowerPa
 			//FRandomStream ApicalPriorityRandomStream(Point->Bud.BudNumber + Cycle + 220);
 			//float ApicalPriorityRandom = 1 - ApicalPriorityRandomStream.FRand();
 
-			float ApicalPriorityRandom = FMath::Clamp(RandomValue(Point->Bud.BudNumber + InCycle + 1 + 122), 0.0, 1.0);
+			float ApicalPriorityRandom = FMath::Clamp(RandomValue(Point->Bud.BudNumber + InCycle + 1 + InGrowerParams.RandomSeed + 122), 0.0, 1.0);
 			float ApicalPriority = ApicalPriorityRandom * ApicalPriorityMultiplier;
 			
 			if (ApicalPriority > (1.0 - ApicalPriorityGradient))
@@ -1267,13 +1269,13 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSprouts(const FPVGrowerParams& InGrowerPa
 			//FRandomStream AxillaryRandomStream(Point->Bud.BudNumber + 1);
 			//float AxillaryRandom = 1 - AxillaryRandomStream.FRand();
 
-			float AxillaryRandom = RandomValue(Point->Bud.BudNumber + 136);
+			float AxillaryRandom = RandomValue(Point->Bud.BudNumber + InGrowerParams.RandomSeed + 136);
 
 			if (InGrowerParams.TrunkGrowth.bAxillaryRetry)
 			{
 				//FRandomStream AxillaryRetryRandomStream(Point->Bud.BudNumber + Cycle + 1);
 				//float AxillaryRetryRandom = 1 - AxillaryRandomStream.FRand();
-				float AxillaryRetryRandom = RandomValue(Point->Bud.BudNumber + InCycle + 1 + 136);
+				float AxillaryRetryRandom = RandomValue(Point->Bud.BudNumber + InCycle + 1 + InGrowerParams.RandomSeed + 136);
 				AxillaryRandom = AxillaryRetryRandom;
 			}
 
@@ -1346,7 +1348,7 @@ void FPVGrower::SetNumberOfTriggered(TArray<UPVGrowerPoint*> Sprouts, const FPVG
 		{
 			FVector2f NewRange = FVector2f(BifurcationLocal.SplitMin, BifurcationLocal.SplitMax);
 			float RandomBud = FMath::GetMappedRangeValueClamped( FVector2f(0.0,1.0),NewRange ,Random);//FMath::Lerp(PhyllotaxyLocal.CodominantBudMin, PhyllotaxyLocal.CodominantBudMax ,Random);
-			NumTriggered = static_cast<int>(RandomBud);
+			NumTriggered = FMath::RoundToInt(RandomBud);
 			Sprout->Bud.Status.Triggered = 1;
 			Sprout->Bud.Status.NumTriggered = NumTriggered;
 		}
@@ -1357,7 +1359,7 @@ void FPVGrower::SetNumberOfTriggered(TArray<UPVGrowerPoint*> Sprouts, const FPVG
 			float RandomBud = FMath::GetMappedRangeValueClamped( FVector2f(0.0,1.0),NewRange ,Random);//FMath::Lerp(PhyllotaxyLocal.CodominantBudMin, PhyllotaxyLocal.CodominantBudMax ,Random);
 			
 			//float RandomBud = FMath::Lerp(GetPhyllotaxyMin(PhyllotaxyLocal), GetPhyllotaxyMax(PhyllotaxyLocal) ,Random);
-			NumTriggered = static_cast<int>(RandomBud);
+			NumTriggered = FMath::RoundToInt(RandomBud);
 			Sprout->Bud.Status.Triggered = 1;
 			Sprout->Bud.Status.NumTriggered = NumTriggered;
 		}
@@ -1544,7 +1546,7 @@ void FPVGrower::ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<
 			float CytokininRandom = BifurcationLocal.CytokininRandomness;
     
 			// Calculate Cytokinin
-			FRandomStream CytokininRandomStream(Sprout->Bud.BudNumber + 277);
+			FRandomStream CytokininRandomStream(Sprout->Bud.BudNumber + InGrowerParams.RandomSeed + 277);
 			float CytokininRandomValue = CytokininRandomStream.FRand() * CytokininBuildup;
 			float NewCytokininValue = Sprout->Bud.HormoneLevels.Cytokinin + FMath::Lerp(CytokininBuildup,CytokininRandomValue,CytokininRandom);
 			NewCytokininValue = FMath::Clamp(NewCytokininValue,0,1);
@@ -1735,7 +1737,7 @@ void FPVGrower::AxillaryGrowthCycle(const FPVGrowerParams& InGrowerParams, TArra
 				}
 
 				//Adjust Directions for phototropism
-				FRandomStream RandomStream(i + 298);
+				FRandomStream RandomStream(Sprout->Bud.BudNumber + i + InGrowerParams.RandomSeed + 298);
 				float RandomX = RandomStream.FRand();
 				float RandomY = RandomStream.FRand();
 				RotationAngle = FMath::DegreesToRadians(DirectionalParamsLocal.AxillaryRandomAngle);
@@ -3177,7 +3179,7 @@ bool FPVGrower::LightSenescence(const FPVGrowerParams& InGrowerParams, UPVGrower
 {
 	bool Deactivate = false;
 
-	FRandomStream RandomStream(Primitive->BranchNumber);
+	FRandomStream RandomStream(Primitive->BranchNumber + InGrowerParams.RandomSeed);
 	const float RandomThreshold = RandomStream.FRand();
 	
 	float LateralMaristem = Bud.LateralMeristem.LateralMeristem;
@@ -3235,7 +3237,7 @@ void FPVGrower::SetDegradationAmount(const FPVGrowerParams& InGrowerParams, UPVG
 			float Denominator = (InGrowerParams.TrunkGrowth.IncrementalRadius * Cycle);
 			Denominator = Denominator < KINDA_SMALL_NUMBER ? KINDA_SMALL_NUMBER : Denominator;
 			float Retention = Bud.LateralMeristem.LateralMeristem / Denominator;
-			float AdditionalDegradation = RandomValue(BudNumber + Cycle) - Retention;
+			float AdditionalDegradation = RandomValue(BudNumber + Cycle + InGrowerParams.RandomSeed) - Retention;
 			AdditionalDegradation = FMath::Clamp(AdditionalDegradation,0,1);
 			//TODO: Investigate degradation Should be just an Add.
 			AdditionalDegradation *= Primitive->Senescence.DegradationAmount;
@@ -3282,7 +3284,7 @@ bool FPVGrower::ApplyAgeSenescence(const FPVGrowerParams& InGrowerParams, UPVGro
 	bool bDeactivate = false;
 
 	int AbscissionThreshold = int(rint(FMath::GetMappedRangeValueClamped(FVector2f(0,1),
-		FVector2f(InGrowerParams.AgeSenescence.SenescenceMin,InGrowerParams.AgeSenescence.SenescenceMax), RandomValue(Bud.BudNumber))));
+		FVector2f(InGrowerParams.AgeSenescence.SenescenceMin,InGrowerParams.AgeSenescence.SenescenceMax), RandomValue(Bud.BudNumber + InGrowerParams.RandomSeed))));
 	float RetentionThreshold = (InGrowerParams.TrunkGrowth.IncrementalRadius * 100) * (1- InGrowerParams.AgeSenescence.RetentionRadius);
 	int AgeRetention = Bud.LateralMeristem.LateralMeristem > RetentionThreshold ? 1 : 0;
     
