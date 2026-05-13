@@ -23,7 +23,9 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogUObjectTrace, Log, All);
 
-UE_TRACE_MINIMAL_CHANNEL_DEFINE(CoreUObjectChannel, "UObject Trace", false)
+UE_TRACE_MINIMAL_CHANNEL_DEFINE(CoreUObjectChannel,
+	"Information about the currently loaded UObjects. Used by Object Profiler and Memory Snapshot to explore memory usage.",
+	false)
 
 namespace UE::Trace
 {

@@ -9,7 +9,9 @@
 #include "String/ParseTokens.h"
 #include "RHIDefinitions.h"
 
-UE_TRACE_CHANNEL_DEFINE(RenderTraceChannel);
+UE_TRACE_CHANNEL_DEFINE(RenderTraceChannel,
+	"RHI command lists, render-graph (RDG) passes, translate jobs, GPU payload submissions and sync points/fences; "
+	"consumed by the RenderTraceInsights plugin.");
 
 #if UE_RENDER_TRACING_ENABLED
 

@@ -34,7 +34,9 @@ namespace UE::Slate::Private
 
 //-----------------------------------------------------------------------------------//
 
-UE_TRACE_CHANNEL_DEFINE(SlateChannel)
+UE_TRACE_CHANNEL_DEFINE(SlateChannel,
+	"Slate widget lifecycle and per-frame counts (add/remove, invalidation reasons, tick/timer/repaint/volatile counts); "
+	"visualized by the Slate Insights plugin.")
 
 UE_TRACE_EVENT_BEGIN(SlateTrace, ApplicationTickAndDrawWidgets)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
