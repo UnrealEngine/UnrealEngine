@@ -103,7 +103,9 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FVirtualShadowMapUniformParameters, "Virt
 // Disabled by default: use either console command "CsvCategory VSM" or command line argument "-CsvCategories=VSM[,...]" to enable.
 CSV_DEFINE_CATEGORY(VSM, false);
 
-UE_TRACE_CHANNEL_DEFINE(VSMChannel, "Virtual Shadow Maps");
+UE_TRACE_CHANNEL_DEFINE(VSMChannel,
+	"Virtual Shadow Map per-frame page statistics and cache diagnostics; "
+	"emits Insights counters (use 'trace.enable counters,vsm' to view).");
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("VSM Nanite Views (Primary)"), STAT_VSMNaniteViewsPrimary, STATGROUP_ShadowRendering);
 DECLARE_DWORD_COUNTER_STAT(TEXT("VSM Single Page Count"), STAT_VSMSinglePageCount, STATGROUP_ShadowRendering);
