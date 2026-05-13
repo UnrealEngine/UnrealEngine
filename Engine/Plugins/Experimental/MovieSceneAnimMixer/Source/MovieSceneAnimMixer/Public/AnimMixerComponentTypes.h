@@ -28,6 +28,12 @@ struct FLayerBlendTaskBuilder
 {
 	TFunction<TSharedPtr<FAnimNextEvaluationTask>(double LayerWeight)> BuildTask;
 
+	// Maximum mask passthrough across all bones in the layer's accumulated mask, in [0,1].
+	// 1.0 = at least one bone fully exposes the layer (or no mask at all); 0.0 = fully masked out.
+	// Used by the mixer's anim-notify exposure pass to decide how much a layer suppresses notifies
+	// from lower layers.
+	float MaskMaxBoneWeight = 1.0f;
+
 	bool IsValid() const { return static_cast<bool>(BuildTask); }
 	TSharedPtr<FAnimNextEvaluationTask> Build(double LayerWeight) const { return BuildTask ? BuildTask(LayerWeight) : nullptr; }
 };

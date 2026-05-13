@@ -49,6 +49,7 @@
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "AnimSubsystem_SequencerMixer.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
+#include "Systems/MovieSceneMixedSkeletalAnimationSystem.h"
 #include "MirroringTask.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
 #include "EvaluationVM/Tasks/TransitionEvaluationTask.h"
@@ -76,7 +77,7 @@ struct FProgramBuildFilter
 	// If >= 0, only entries with priority <= MaxPriority are included
 	int32 MaxPriority = -1;
 
-	// When true, skip ConvertRootMotionToWorldSpaceTask — result is in animation space
+	// When true, skip ConvertRootMotionToWorldSpaceTask - result is in animation space
 	bool bSkipRootMotionConversion = false;
 
 	// When set, the conversion task writes the pre-conversion animation-space root here
@@ -286,16 +287,46 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 	return {};
 }
 
+// One section's contribution to a layer's notify dispatch. IntraLayerWeight is the
+// section's normalized weight within its priority group, or for transitions the
+// (1 - alpha) / alpha crossfade of from/to. Matches legacy MultiWayBlend semantics
+// (non-additives normalize, additives don't).
+struct FNotifyContribution
+{
+	TSharedPtr<FMovieSceneAnimMixerEntry> Entry;
+	double IntraLayerWeight = 1.0;
+};
+
+// Per-layer notify dispatch info collected during program build, resolved into
+// FSequencerMixerPendingNotifyBatch entries in a final reverse pass that walks layers
+// top-to-bottom accumulating the exposure factor.
+struct FNotifyLayerInfo
+{
+	double LayerWeight = 1.0;
+	float MaskMaxBoneWeight = 1.0f;
+	TArray<FNotifyContribution> Contributions;
+};
+
 // Build an evaluation program from a mixer's entries with optional filtering.
 // Handles transition detection (transitions whose from/to sections are filtered out
 // are ignored, and the surviving section is treated normally), priority grouping,
 // blend stacks, root motion space conversion, and mirroring.
 // Does NOT include FAnimNextStoreRootTransformTask - caller adds that if needed.
+// If OutNotifyBatches is non-null, per-section anim-notify batches are appended with
+// their effective final dispatch weight.
 static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 	const FMovieSceneAnimMixer& Mixer,
 	const FProgramBuildContext& Context,
-	const FProgramBuildFilter& Filter = {})
+	const FProgramBuildFilter& Filter = {},
+	TArray<FSequencerMixerPendingNotifyBatch>* OutNotifyBatches = nullptr)
 {
+	// Crossfade alpha of the transition entry, captured before the transition pass
+	// overwrites CombinedWeight to 1.0 (see transition handling below).
+	TMap<FMovieSceneAnimMixerEntry*, double> TransitionAlphaByEntry;
+
+	// Populated as we walk each priority/layer group; resolved into OutNotifyBatches after the
+	// main loop so we can compute each layer's exposure given the higher layers above it.
+	TArray<FNotifyLayerInfo> NotifyLayers;
 	// First pass: determine which non-transition entries pass the filter.
 	// We need this to decide which transitions are valid.
 	TSet<FObjectKey> IncludedSectionOwners;
@@ -439,12 +470,14 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 		}
 
 		// Compute the interpolated section weight for the layer blend.
-		// The transition's CombinedWeight is the crossfade alpha (0→1).
+		// The transition's CombinedWeight is the crossfade alpha (0..1).
 		double TransitionAlpha = Entry->CombinedWeight;
 		double FromWeight = FromEntry ? FromEntry->SectionWeight : 1.0;
 		double ToWeight = ToEntry ? ToEntry->SectionWeight : 1.0;
 		Entry->SectionWeight = FMath::Lerp(FromWeight, ToWeight, TransitionAlpha);
 		Entry->CombinedWeight = 1.0;
+
+		TransitionAlphaByEntry.Add(Entry.Get(), TransitionAlpha);
 	}
 
 	// Third pass: collect all entries that will actually be evaluated.
@@ -604,6 +637,19 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 		}
 	};
 
+	// Append the additive task for an entry, plus its un-normalized notify contribution to
+	// the current layer (additives are not normalized within priority - matches legacy
+	// AdditiveBlendNode bNormalizeAlpha=false).
+	auto AppendAdditive = [&](const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry, FNotifyLayerInfo& InNotifyLayer)
+	{
+		AppendEntryEvaluation(MixerEntry);
+		Program->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry->EasingWeight));
+		if (OutNotifyBatches)
+		{
+			InNotifyLayer.Contributions.Add({MixerEntry, MixerEntry->EasingWeight});
+		}
+	};
+
 	// Main evaluation loop- two-level: intra-layer, then inter-layer blend.
 	bool bFirstLayer = true;
 	for (int32 Index = 0; Index < NumEntries; )
@@ -634,11 +680,34 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 			}
 		}
 
+		FNotifyLayerInfo NotifyLayer;
+
 		if (TransitionEntry)
 		{
 			// Transition: produces a single blended pose from from/to
 			AppendEntryEvaluation(TransitionEntry);
 			LayerWeight = TransitionEntry->SectionWeight;
+
+			// The transition entry itself has no notifies; fire the from/to sections'
+			// notifies weighted by the crossfade alpha.
+			if (OutNotifyBatches)
+			{
+				const double TransitionAlpha = TransitionAlphaByEntry.FindRef(TransitionEntry.Get());
+
+				UMovieSceneAnimTransitionSectionBase* TransitionSection =
+					Cast<UMovieSceneAnimTransitionSectionBase>(TransitionEntry->EntityOwner.ResolveObjectPtr());
+				if (TransitionSection && TransitionSection->IsValid())
+				{
+					if (TSharedPtr<FMovieSceneAnimMixerEntry> FromEntry = Mixer.FindEntryByOwner(FObjectKey(TransitionSection->FromSection)))
+					{
+						NotifyLayer.Contributions.Add({FromEntry, 1.0 - TransitionAlpha});
+					}
+					if (TSharedPtr<FMovieSceneAnimMixerEntry> ToEntry = Mixer.FindEntryByOwner(FObjectKey(TransitionSection->ToSection)))
+					{
+						NotifyLayer.Contributions.Add({ToEntry, TransitionAlpha});
+					}
+				}
+			}
 
 			// Process additives at this priority, skip everything else
 			for ( ; Index < NumEntries; ++Index)
@@ -650,8 +719,7 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 				}
 				if (MixerEntry->bAdditive && MixerEntry->EvalTask.IsValid())
 				{
-					AppendEntryEvaluation(MixerEntry);
-					Program->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry->EasingWeight));
+					AppendAdditive(MixerEntry, NotifyLayer);
 				}
 			}
 		}
@@ -680,8 +748,7 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 				if (MixerEntry->bAdditive)
 				{
 					// Additives are applied after the absolute result
-					AppendEntryEvaluation(MixerEntry);
-					Program->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry->EasingWeight));
+					AppendAdditive(MixerEntry, NotifyLayer);
 					continue;
 				}
 
@@ -711,6 +778,16 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 							static_cast<float>(IntraWeight / AccumulatedGroupWeight)));
 					}
 				}
+
+				// Non-additive entries normalize within their priority group when overlapping
+				// (legacy MultiWayBlend bNormalizeAlpha=true); a sole entry contributes at 1.0.
+				if (OutNotifyBatches)
+				{
+					const double NormalizedIntra = bNeedsSeparateWeightStack
+						? IntraWeight / AccumulatedGroupWeight
+						: 1.0;
+					NotifyLayer.Contributions.Add({MixerEntry, NormalizedIntra});
+				}
 			}
 
 			if (bNeedsSeparateWeightStack)
@@ -720,7 +797,7 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 			}
 			else
 			{
-				// Single entry: combined weight (easing × section weight) controls
+				// Single entry: combined weight (easing * section weight) controls
 				// the blend with the base/lower layer
 				LayerWeight = PeekEntry->CombinedWeight;
 			}
@@ -753,6 +830,7 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 					if (Builder->IsValid())
 					{
 						LayerBlendTask = Builder->Build(LayerWeight);
+						NotifyLayer.MaskMaxBoneWeight = Builder->MaskMaxBoneWeight;
 					}
 				}
 			}
@@ -766,6 +844,47 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 			{
 				Program->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(LayerWeight));
 			}
+		}
+
+		if (OutNotifyBatches)
+		{
+			NotifyLayer.LayerWeight = LayerWeight;
+			NotifyLayers.Add(MoveTemp(NotifyLayer));
+		}
+	}
+
+	// Walk layers top-to-bottom, accumulating Exposure as the product over upper layers of
+	// (1 - upper.LayerWeight * upper.MaskMaxBoneWeight). Each contribution's dispatch weight
+	// is IntraLayerWeight * LayerWeight * Exposure, gated at ZERO_ANIMWEIGHT_THRESH.
+	if (OutNotifyBatches)
+	{
+		double Exposure = 1.0;
+		for (int32 LayerIdx = NotifyLayers.Num() - 1; LayerIdx >= 0; --LayerIdx)
+		{
+			FNotifyLayerInfo& NotifyLayer = NotifyLayers[LayerIdx];
+			for (FNotifyContribution& Contribution : NotifyLayer.Contributions)
+			{
+				TSharedPtr<FMovieSceneAnimMixerEntry>& Entry = Contribution.Entry;
+				if (!Entry || Entry->PendingNotifies.IsEmpty())
+				{
+					continue;
+				}
+
+				const double EffectiveWeight = Contribution.IntraLayerWeight * NotifyLayer.LayerWeight * Exposure;
+				if (EffectiveWeight > ZERO_ANIMWEIGHT_THRESH)
+				{
+					FSequencerMixerPendingNotifyBatch Batch;
+					Batch.Notifies = MoveTemp(Entry->PendingNotifies);
+					Batch.Weight = static_cast<float>(EffectiveWeight);
+					OutNotifyBatches->Add(MoveTemp(Batch));
+				}
+				else
+				{
+					Entry->PendingNotifies.Reset();
+				}
+			}
+
+			Exposure *= FMath::Clamp(1.0 - NotifyLayer.LayerWeight * NotifyLayer.MaskMaxBoneWeight, 0.0, 1.0);
 		}
 	}
 
@@ -792,6 +911,16 @@ namespace UE::MovieScene
 			if (MixerEntry)
 			{
 				MixerEntry->EvalTask = Task;
+
+				// The Task component holds any FAnimNextEvaluationTask derivative; gate on the
+				// runtime type before downcasting since a sibling-type static_cast would be UB.
+				MixerEntry->PendingNotifies.Reset();
+				if (Task && Task->GetStruct() == FMovieSceneSkeletalAnimationEvaluationTask::StaticStruct())
+				{
+					FMovieSceneSkeletalAnimationEvaluationTask* AnimTask =
+						static_cast<FMovieSceneSkeletalAnimationEvaluationTask*>(Task.Get());
+					MixerEntry->PendingNotifies = MoveTemp(AnimTask->AnimationData.PendingNotifies);
+				}
 
 				if (MixerEntry->bSkipPoseWeight)
 				{
@@ -1008,7 +1137,10 @@ namespace UE::MovieScene
 
 					FProgramBuildFilter BuildFilter;
 					BuildFilter.bSkipFirstInterLayerBlend = true;
-					Mixer->EvaluationProgram = BuildProgramFromEntries(*Mixer, BuildContext, BuildFilter);
+
+					// Notify batches stay on the bus mixer; consuming mixers fold them in below.
+					Mixer->PendingNotifyBatches.Reset();
+					Mixer->EvaluationProgram = BuildProgramFromEntries(*Mixer, BuildContext, BuildFilter, &Mixer->PendingNotifyBatches);
 
 					// Check root motion per-frame since entries can change
 					bool bHasRootMotion = false;
@@ -1059,7 +1191,7 @@ namespace UE::MovieScene
 		}
 
 		// Get an InstanceHandle from the mixer's entries (any valid entry will do).
-		// Mixer entities themselves don't carry InstanceHandle — only section entities do.
+		// Mixer entities themselves don't carry InstanceHandle - only section entities do.
 		static FInstanceHandle GetInstanceHandleFromMixer(const FMovieSceneAnimMixer& Mixer)
 		{
 			for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Mixer.WeakEntries)
@@ -1132,12 +1264,55 @@ namespace UE::MovieScene
 
 			// Build program from entries. Gap entries (null EvalTask) are naturally
 			// skipped, so this returns null during a full gap.
-			Mixer->EvaluationProgram = BuildProgramFromEntries(*Mixer, BuildContext, BuildFilter);
+			Mixer->PendingNotifyBatches.Reset();
+			Mixer->EvaluationProgram = BuildProgramFromEntries(*Mixer, BuildContext, BuildFilter, &Mixer->PendingNotifyBatches);
+
+			// Forward notify batches from any bus mixers feeding this consuming mixer, scaled
+			// by the bus section's CombinedWeight. This does not account for the bus section's
+			// layer position or exposure within the consuming mix, which is a deliberate
+			// approximation - the bus pose has already been evaluated independently.
+			for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Mixer->WeakEntries)
+			{
+				TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin();
+				if (!Entry)
+				{
+					continue;
+				}
+				UMovieSceneAnimBusSection* BusSection = Cast<UMovieSceneAnimBusSection>(Entry->EntityOwner.ResolveObjectPtr());
+				if (!BusSection)
+				{
+					continue;
+				}
+				FMovieSceneAnimMixerKey BusKey;
+				BusKey.BoundObjectKey = MeshComponent.GetObject();
+				BusKey.Target = TInstancedStruct<FMovieSceneAnimBusTarget>::Make(BusSection->BusName);
+				TSharedPtr<FMovieSceneAnimMixer> BusMixer = Mixers->FindRef(BusKey);
+				if (!BusMixer || BusMixer->PendingNotifyBatches.IsEmpty())
+				{
+					continue;
+				}
+				const float SectionWeight = static_cast<float>(Entry->CombinedWeight);
+				if (SectionWeight <= ZERO_ANIMWEIGHT_THRESH)
+				{
+					continue;
+				}
+				for (const FSequencerMixerPendingNotifyBatch& BusBatch : BusMixer->PendingNotifyBatches)
+				{
+					const float ForwardWeight = BusBatch.Weight * SectionWeight;
+					if (ForwardWeight <= ZERO_ANIMWEIGHT_THRESH)
+					{
+						continue;
+					}
+					FSequencerMixerPendingNotifyBatch& Forwarded = Mixer->PendingNotifyBatches.AddDefaulted_GetRef();
+					Forwarded.Notifies = BusBatch.Notifies;
+					Forwarded.Weight = ForwardWeight;
+				}
+			}
 
 			if (RootMotion)
 			{
 				// Check if any entry produces root motion. If none do, this is a
-				// gap (either full — no real entries at all, or soft — only non-root-motion
+				// gap (either full - no real entries at all, or soft - only non-root-motion
 				// sections like facial are active). In either case, apply the persisted
 				// gap transform if configured.
 				bool bAnyEntryHasRootMotion = false;
@@ -1189,7 +1364,7 @@ namespace UE::MovieScene
 
 				if (Mixer->EvaluationProgram)
 				{
-					// Skip the store task during bake — bake captures the root
+					// Skip the store task during bake - bake captures the root
 					// motion attribute directly from the result keyframe.
 					if (!Target.GetPtr<FMovieSceneMixerBakeTarget>())
 					{
@@ -1475,6 +1650,33 @@ TSharedPtr<FMovieSceneMixerRootMotionComponentData> UMovieSceneAnimMixerSystem::
 		}
 	}
 	return nullptr;
+}
+
+TSharedPtr<FMovieSceneAnimMixer> UMovieSceneAnimMixerSystem::FindMixer(const FMovieSceneAnimMixerKey& InKey) const
+{
+	return Mixers.FindRef(InKey);
+}
+
+TArray<FSequencerMixerPendingNotifyBatch> UMovieSceneAnimMixerSystem::ConsumeMixerNotifyBatches(
+	UMovieSceneEntitySystemLinker* Linker,
+	UObject* BoundObject,
+	const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target)
+{
+	if (!Linker)
+	{
+		return {};
+	}
+	UMovieSceneAnimMixerSystem* MixerSystem = Linker->FindSystem<UMovieSceneAnimMixerSystem>();
+	if (!MixerSystem)
+	{
+		return {};
+	}
+	TSharedPtr<FMovieSceneAnimMixer> Mixer = MixerSystem->FindMixer(FMovieSceneAnimMixerKey({ FObjectKey(BoundObject), Target }));
+	if (!Mixer)
+	{
+		return {};
+	}
+	return MoveTemp(Mixer->PendingNotifyBatches);
 }
 
 UMovieSceneAnimationMixerLayer* UMovieSceneAnimMixerSystem::FindMixerLayer(

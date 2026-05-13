@@ -155,8 +155,11 @@ namespace UE::MovieScene
 			if (MixerSubsystem)
 			{
 				MixerSubsystem->RegisterEvalTask(BlueprintNodeName, MixerTask);
+
+				MixerSubsystem->StagePendingNotifyBatches(BlueprintNodeName,
+					UMovieSceneAnimMixerSystem::ConsumeMixerNotifyBatches(Linker, SkeletalMeshComponent, Target));
 			}
-			
+
 			if (!SkeletalMeshComponent->IsPostEvaluatingAnimation() && SkeletalMeshComponent->PoseTickedThisFrame())
 			{
 				SkeletalMeshComponent->TickAnimation(0.f, false);
