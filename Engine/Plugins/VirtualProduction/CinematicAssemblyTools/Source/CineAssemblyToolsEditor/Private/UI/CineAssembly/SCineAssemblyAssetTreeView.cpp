@@ -801,6 +801,7 @@ TSharedRef<ITableRow> SCineAssemblyAssetTreeView::OnGenerateTreeRow(TSharedPtr<I
 								.Contexts({ TreeItem->NamingTokenContext.Get() })
 								.FilterArgs(FilterArgs)
 								.EvaluationFrequency(1.0f)
+								.ShowUnsetTokenWarning(bShouldEvaluateTokens)
 								.TextBoxPadding(FMargin(4, 2, 0, 2))
 								.IsReadOnly(bIsReadOnly || TreeItem->IsReadOnly())
 								.DisplayTokenIcon(false)

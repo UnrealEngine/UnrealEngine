@@ -851,6 +851,7 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeDuplicateNameWidget()
 				.Contexts({ NamingTokenContext.Get() })
 				.FilterArgs(FilterArgs)
 				.EvaluationFrequency(1.0f)
+				.ShowUnsetTokenWarning(true)
 				.IsReadOnly_Lambda([this]()
 					{
 						return TreeItem->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::DuplicateOriginal;
