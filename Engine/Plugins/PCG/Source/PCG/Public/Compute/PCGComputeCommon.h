@@ -154,8 +154,8 @@ namespace PCGComputeHelpers
 	/** Produces the data interface name of a data label resolver. */
 	FString GetDataLabelResolverName(FName InPinLabel);
 
-	EPixelFormat GetPixelFormatFromPCGRenderTargetFormat(EPCGRenderTargetFormat InRenderTargetFormat);
-	EPCGRenderTargetFormat GetPCGRenderTargetFormatFromPixelFormat(EPixelFormat InPixelFormat);
+	PCG_API EPixelFormat GetPixelFormatFromPCGRenderTargetFormat(EPCGRenderTargetFormat InRenderTargetFormat);
+	PCG_API EPCGRenderTargetFormat GetPCGRenderTargetFormatFromPixelFormat(EPixelFormat InPixelFormat);
 
 #if WITH_EDITOR
 	void ConvertObjectPathToShaderFilePath(FString& InOutPath);
