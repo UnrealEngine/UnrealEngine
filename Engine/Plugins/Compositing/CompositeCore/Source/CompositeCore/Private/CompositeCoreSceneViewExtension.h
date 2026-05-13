@@ -26,13 +26,6 @@ namespace UE
 {
 	namespace CompositeCore
 	{
-		/** External pooled render target and its accompanying metadata. */
-		struct FExternalRenderTarget
-		{
-			TRefCountPtr<IPooledRenderTarget> RenderTarget = {};
-			FResourceMetadata Metadata = {};
-		};
-
 		/** Collection of external textures scoped to internal RDG access. */
 		struct FScopedExternalTextureMap
 		{
@@ -137,9 +130,6 @@ private:
 	/** Collection of primitives to render as a custom render pass and composite after post-processing. .*/
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> CompositePrimitives;
 
-	/** Array of external texture inputs. */
-	TSortedMap<UE::CompositeCore::ResourceId, UE::CompositeCore::FExternalRenderTarget> ExternalInputs_RenderThread;
-
 	/** Custom render pass render targets for each active view .*/
 	TSortedMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
 
@@ -159,7 +149,7 @@ private:
 	TSet<EViewModeIndex> AllowedViewModes;
 
 	/** List of scene captures to render-update this frame. */
-	TArray<TWeakObjectPtr<USceneCaptureComponent2D>, SceneRenderingAllocator> SceneCapturesUpdateQueue;
+	TArray<TWeakObjectPtr<USceneCaptureComponent2D>> SceneCapturesUpdateQueue;
 
 	/**
 	* Map of cached proxy output textures per view (post-processing only currently).

@@ -310,7 +310,7 @@ namespace UE
 			bool IsEmpty() const;
 
 			/** Array of user-defined external input texture overrides, where array index + ResourceId::ExternalRangeStart maps to the ResourceId. */
-			TArray<FExternalTexture, SceneRenderingAllocator> ExternalInputs;
+			TArray<FExternalTexture> ExternalInputs;
 
 			/** Pre-processing passes applied on specific texture resources at the start of rendering. Passes within a value array execute strictly in array order. */
 			TSortedMap<ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
@@ -328,7 +328,7 @@ namespace UE
 			TSet<EViewModeIndex> AllowedViewModes;
 
 			/** List of scene captures to render-update this frame. */
-			TArray<TWeakObjectPtr<USceneCaptureComponent2D>, SceneRenderingAllocator> SceneCapturesUpdateQueue;
+			TArray<TWeakObjectPtr<USceneCaptureComponent2D>> SceneCapturesUpdateQueue;
 		};
 
 		/**
