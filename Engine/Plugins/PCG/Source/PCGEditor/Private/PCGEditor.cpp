@@ -4620,6 +4620,8 @@ void FPCGEditor::OnMapChanged(UWorld* InWorld, EMapChangeType InMapChangedType)
 			UpdateDefaultExecutionSource();
 		}
 
+		InspectionDataManager.Cleanup();
+
 		RefreshViews();
 
 		// Subsystem has been torn down and rebuilt.

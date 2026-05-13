@@ -29,6 +29,8 @@ void FPCGEditorInspectionDataManager::Cleanup()
 		{
 			PCGSourceBeingInspected->GetExecutionState().GetInspection().DisableInspection();
 		}
+
+		PCGSourceBeingInspected.Reset();
 	}
 
 	if (LastValidPCGSourceBeingInspected.IsValid())
@@ -37,9 +39,16 @@ void FPCGEditorInspectionDataManager::Cleanup()
 		{
 			LastValidPCGSourceBeingInspected->GetExecutionState().GetInspection().DisableInspection();
 		}
+
+		LastValidPCGSourceBeingInspected.Reset();
 	}
 
 	OnInspectedStackChangedDelegate.Clear();
+
+	for (FPCGEditorInspectionDataEntry& Entry : InspectionEntries)
+	{
+		Entry.Clear();
+	}
 }
 
 void FPCGEditorInspectionDataManager::SetStackBeingInspected(const FPCGStack& FullStack)
