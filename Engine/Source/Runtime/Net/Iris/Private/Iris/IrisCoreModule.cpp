@@ -14,6 +14,7 @@
 #include "Iris/Core/IrisLog.h"
 #include "Iris/ReplicationState/DefaultPropertyNetSerializerInfos.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
+#include "Iris/ReplicationSystem/IrisCreationFlowLog.h"
 #include "Iris/ReplicationSystem/LegacyPushModel.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -57,7 +58,11 @@ private:
 		RegisterPropertyNetSerializerSelectorTypes();
 
 		UE_NET_IRIS_INIT_LEGACY_PUSH_MODEL();
-		
+
+#if UE_NET_ENABLE_IRISCREATIONFLOWLOG
+		UE::Net::CreationFlowLog::Init();
+#endif // UE_NET_ENABLE_IRISCREATIONFLOWLOG
+
 		ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddRaw(this, &FIrisCoreModule::OnModulesChanged);
 		RepSysCreatedHandle = UE::Net::FReplicationSystemFactory::GetReplicationSystemCreatedDelegate().AddRaw(this, &FIrisCoreModule::OnRepSystemCreated);
 		RepSysDestroyedHandle = UE::Net::FReplicationSystemFactory::GetReplicationSystemDestroyedDelegate().AddRaw(this, &FIrisCoreModule::OnRepSystemDestroyed);
@@ -82,6 +87,10 @@ private:
 		UE::Net::FReplicationSystemFactory::GetReplicationSystemDestroyedDelegate().Remove(RepSysDestroyedHandle);
 		RepSysCreatedHandle.Reset();
 		RepSysDestroyedHandle.Reset();
+
+#if UE_NET_ENABLE_IRISCREATIONFLOWLOG
+		UE::Net::CreationFlowLog::Shutdown();
+#endif // UE_NET_ENABLE_IRISCREATIONFLOWLOG
 
 		UE_NET_IRIS_SHUTDOWN_LEGACY_PUSH_MODEL();
 	}
