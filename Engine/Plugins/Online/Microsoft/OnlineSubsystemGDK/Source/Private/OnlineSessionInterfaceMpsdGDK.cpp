@@ -1793,7 +1793,7 @@ bool IsSessionSettingsValueDifferent(const FString& SettingName, const FString& 
 	}
 }
 
-bool FOnlineSessionMpsdGDK::WriteSettingsToGDKJson(const FOnlineSessionSettings& SessionSettings, FGDKMultiplayerSessionHandle GDKSession, FGDKUserHandle HostUser)
+bool FOnlineSessionMpsdGDK::WriteSettingsToGDKJson(const FOnlineSessionSettings& SessionSettings, FGDKMultiplayerSessionHandle GDKSession, FGDKUserHandle HostUser, FOnlineSubsystemGDK* GDKSubsystem)
 {
 	bool bHasChanged = false;
 
@@ -1930,7 +1930,6 @@ bool FOnlineSessionMpsdGDK::WriteSettingsToGDKJson(const FOnlineSessionSettings&
 		}
 
 		const FString HostUserName(TEXT("HostGDKUserName"));
-		const FOnlineSubsystemGDK* const GDKSubsystem = static_cast<FOnlineSubsystemGDK*>(IOnlineSubsystem::Get(GDK_SUBSYSTEM));
 		const FOnlineIdentityGDKPtr GDKIdentity = GDKSubsystem->GetIdentityGDK();
 		const FString Gamertag = GDKIdentity->GetPlayerNickname(HostUser);
 		const FString GDKUserNameString(FString::Printf(TEXT("\"%s\""), *Gamertag));
@@ -2418,7 +2417,7 @@ bool FOnlineSessionMpsdGDK::InternalStartCreateSession(
 	FGDKUserHandle GDKUser;
 	XblContextGetUser(GDKContext, GDKUser.GetInitReference());
 		
-	WriteSettingsToGDKJson(SessionSettings, GDKSession, GDKUser);
+	WriteSettingsToGDKJson(SessionSettings, GDKSession, GDKUser, GDKSubsystem);
 
 	bool bCreateActivity = AreInvitesAndJoinViaPresenceAllowed(SessionSettings);
 	GDKSubsystem->CreateAndDispatchAsyncTaskSerial<FOnlineAsyncTaskGDKCreateSession>(

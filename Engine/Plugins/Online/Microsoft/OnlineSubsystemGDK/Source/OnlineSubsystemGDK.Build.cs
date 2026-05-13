@@ -39,6 +39,14 @@ public class OnlineSubsystemGDK : ModuleRules
 			}
 		);
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
+				"UnrealEd"
+			});
+		}
+
 		// Modules our Publics require
 		PublicDependencyModuleNames.AddRange(
 			new string[] {

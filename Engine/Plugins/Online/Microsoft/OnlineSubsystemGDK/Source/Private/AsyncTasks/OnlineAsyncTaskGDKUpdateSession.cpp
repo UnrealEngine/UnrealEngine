@@ -60,7 +60,7 @@ void FOnlineAsyncTaskGDKUpdateSession::Initialize()
 
 bool FOnlineAsyncTaskGDKUpdateSession::UpdateSession(FGDKMultiplayerSessionHandle Session)
 {
-	const bool SessionSettingsChanged = FOnlineSessionMpsdGDK::WriteSettingsToGDKJson(UpdatedSessionSettings, Session, FGDKUserHandle());
+	const bool SessionSettingsChanged = FOnlineSessionMpsdGDK::WriteSettingsToGDKJson(UpdatedSessionSettings, Session, FGDKUserHandle(), Subsystem);
 
 	// TODO: there might be other good things to update here?
 

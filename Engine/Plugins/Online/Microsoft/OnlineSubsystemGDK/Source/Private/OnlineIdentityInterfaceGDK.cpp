@@ -24,6 +24,10 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Algo/Count.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
 namespace
 {
 	/** Helper function to get an Unreal login status from a User. */
@@ -345,7 +349,7 @@ bool FOnlineIdentityGDK::AddUserAccount(FGDKUserHandle InUser)
 			if (!OnlineUsers.Contains(GDKUserId))
 			{
 				UE_LOG_ONLINE_IDENTITY(Log, TEXT("User %s added to OnlineUsers"), *GDKUserId->ToString());
-				TSharedRef<FUserOnlineAccountGDK> OnlineUser(MakeShared<FUserOnlineAccountGDK>(InUser));
+				TSharedRef<FUserOnlineAccountGDK> OnlineUser(MakeShared<FUserOnlineAccountGDK>(InUser, AsShared()));
 				OnlineUsers.Add(GDKUserId, MoveTemp(OnlineUser));
 				CachedUsers.Add(InUser);
 				return true;
@@ -487,7 +491,7 @@ void FOnlineIdentityGDK::SetUserXSTSToken(FGDKUserHandle User, const FString& Au
 	const TSharedRef<FUserOnlineAccountGDK>* const FoundUser = OnlineUsers.Find(GDKUserId);
 	if (FoundUser == nullptr)
 	{
-		TSharedRef<FUserOnlineAccountGDK> OnlineUser(MakeShared<FUserOnlineAccountGDK>(User));
+		TSharedRef<FUserOnlineAccountGDK> OnlineUser(MakeShared<FUserOnlineAccountGDK>(User, AsShared()));
 		OnlineUser->SetAccessToken(AuthToken);
 		OnlineUsers.Add(GDKUserId, OnlineUser);
 	}
@@ -509,9 +513,20 @@ void FOnlineIdentityGDK::OnEngineInitComplete()
 	RefreshGamepadsAndUsers();
 }
 
+#if WITH_EDITOR
+void FOnlineIdentityGDK::OnPostPIEStarted(bool bIsSimulating)
+{
+	RefreshGamepadsAndUsers();
+}
+#endif
+
 void FOnlineIdentityGDK::HookGDKEvents()
 {
 	AppInitComplete = FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FOnlineIdentityGDK::OnEngineInitComplete);
+
+#if WITH_EDITOR
+	PostPIEStartedHandle = FEditorDelegates::PostPIEStarted.AddRaw(this, &FOnlineIdentityGDK::OnPostPIEStarted);
+#endif
 
 	InputDeviceConnectionChanged = IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddRaw(this, &FOnlineIdentityGDK::OnInputDeviceConnectionChange);
 	InputDevicePairingChanged = IPlatformInputDeviceMapper::Get().GetOnInputDevicePairingChange().AddRaw(this, &FOnlineIdentityGDK::OnInputDevicePairingChange);
@@ -523,6 +538,9 @@ void FOnlineIdentityGDK::HookGDKEvents()
 void FOnlineIdentityGDK::UnhookGDKEvents()
 {
 	FCoreDelegates::OnFEngineLoopInitComplete.Remove(AppInitComplete);
+#if WITH_EDITOR
+	FEditorDelegates::PostPIEStarted.Remove(PostPIEStartedHandle);
+#endif
 	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(InputDeviceConnectionChanged);
 	IPlatformInputDeviceMapper::Get().GetOnInputDevicePairingChange().Remove(InputDevicePairingChanged);
 }
@@ -774,15 +792,7 @@ FString FUserOnlineAccountGDK::GetDisplayName(const FString& Platform /*= FStrin
 {
 	FString Result;
 
-	const IOnlineSubsystem* const Subsystem = IOnlineSubsystem::Get(GDK_SUBSYSTEM);
-
-	if (Subsystem == nullptr)
-	{
-		UE_LOG_ONLINE_IDENTITY(Warning, TEXT("[FUserOnlineAccountGDK::GetDisplayName] Couldn't get an online subsystem"));
-		return Result;
-	}
-
-	const IOnlineIdentityPtr IdentityInterface = Subsystem->GetIdentityInterface();
+	const FOnlineIdentityGDKPtr IdentityInterface = IdentityInterfaceWeakPtr.Pin();
 	if (!IdentityInterface.IsValid())
 	{
 		UE_LOG_ONLINE_IDENTITY(Warning, TEXT("[FUserOnlineAccountGDK::GetDisplayName] Couldn't get the identity interface"));
