@@ -481,7 +481,7 @@ void FPCGTrackingManager::UnregisterExecutionSource(IPCGGraphExecutionSource* In
 		// In this particular case, we don't remove the PCG component from the octree and we won't delete the mapping, but mark it to be removed
 		// at next Subsystem tick. If we call "RemapPCGComponent" before, we will re-connect everything correctly.
 		// Ignore this if we force (aka when we actually unregister the delayed one)		
-		if (!bForce && PCGComponent && PCGComponent->IsCreatedByConstructionScript())
+		if (!bForce && PCGComponent && GetWorld() && GetWorld()->bIsRunningConstructionScript && PCGComponent->IsCreatedByConstructionScript())
 		{
 			PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 			DelayedComponentsToUnregister.Add(PCGComponent);
