@@ -1152,6 +1152,7 @@ bool FPCGGraphExecutor::ProcessScheduledTasks(double EndTime)
 
 				if (PCGGraphExecutionLogging::CullingLogEnabled())
 				{
+					PCG::TScopeLock ChildScopeLock(TasksLock);
 					PCGGraphExecutionLogging::LogGraphPostSchedule(Tasks, TaskSuccessors);
 				}
 
@@ -2894,6 +2895,12 @@ void FPCGGraphExecutor::CullInactiveDownstreamNodes(FPCGTaskId InCompletedTaskId
 					const UPCGNode* Node = RemovedTask.Node;
 					const int PinCount = Node ? Node->GetOutputPins().Num() : 0;
 
+					// Dynamically culled grid linkage tasks must do special processing to prevent downstream tasks from never finishing execution
+					if (RemovedTask.Element && RemovedTask.Element->IsGridLinkage())
+					{
+						static_cast<PCGGraphExecutor::FPCGGridLinkageElement*>(RemovedTask.Element.Get())->OnUpstreamLinkCulled(RemovedTask.ExecutionSource.Get());
+					}
+
 					if (PinCount > 0)
 					{
 						// Deactivate all output pins.
@@ -3486,6 +3493,20 @@ namespace PCGGraphExecutor
 		return PCGSystemSwitches::CVarPassGPUDataThroughGridLinks.GetValueOnAnyThread();
 	}
 
+	bool FPCGGridLinkageElement::ExecuteInternal(FPCGContext* InContext) const
+	{
+		check(InContext);
+		FPCGGridLinkageContext* Context = static_cast<FPCGGridLinkageContext*>(InContext);
+
+		return ExecuteGridLinkage(
+			GenerationGrid,
+			FromGrid,
+			ToGrid,
+			ResourceKey,
+			UpstreamPinLabel,
+			Context);
+	}
+
 	bool ExecuteGridLinkage(
 		uint32 InGenerationGrid,
 		uint32 InFromGrid,
@@ -3662,6 +3683,31 @@ namespace PCGGraphExecutor
 
 		return true;
 	}
+
+	void FPCGGridLinkageElement::OnUpstreamLinkCulled(IPCGGraphExecutionSource* InExecutionSource) const
+	{
+		if (!InExecutionSource)
+		{
+			return;
+		}
+
+		const IPCGGraphExecutionState& ExecutionState = InExecutionSource->GetExecutionState();
+
+		// Non-hierarchical generation - no linkage required - data should just pass through.
+		if (!ExecutionState.GetGraph()->IsHierarchicalGenerationEnabled()
+			|| !ensure(PCGHiGenGrid::IsValidGridSize(FromGrid) || FromGrid == PCGHiGenGrid::UnboundedGridSize()))
+		{
+			return;
+		}
+
+		if (FromGrid == GenerationGrid && FromGrid != ToGrid)
+		{
+			FPCGDataCollection EmptyData;
+			PCGGraphExecutionLogging::LogGridLinkageTaskStoreNullDataOnCulled(InExecutionSource, GenerationGrid, FromGrid, ToGrid, ResourceKey);
+
+			ExecutionState.StoreOutputDataForPin(ResourceKey, EmptyData);
+		}
+	}
 }
 
 UPCGGridLinkageSettings::UPCGGridLinkageSettings()
@@ -3679,23 +3725,5 @@ FPCGElementPtr UPCGGridLinkageSettings::CreateElement() const
 		ResolvedUpstreamPin = UpstreamPin.Get();
 	}
 
-	const FName UpstreamPinLabel = ResolvedUpstreamPin ? ResolvedUpstreamPin->Properties.Label : NAME_None;
-
-	auto GridLinkageOperation = [this, UpstreamPinLabel](FPCGContext* InContext)
-	{
-		return PCGGraphExecutor::ExecuteGridLinkage(
-			GenerationGrid,
-			FromGrid,
-			ToGrid,
-			ResourceKey,
-			UpstreamPinLabel,
-			static_cast<FPCGGridLinkageContext*>(InContext));
-	};
-
-	FPCGGenericElement::FContextAllocator ContextAllocator = [](const FPCGInitializeElementParams&)
-	{
-		return new FPCGGridLinkageContext();
-	};
-
-	return MakeShared<PCGGraphExecutor::FPCGGridLinkageElement>(GridLinkageOperation, ContextAllocator, FromGrid, ToGrid, GenerationGrid, ResourceKey, ResolvedUpstreamPin);
+	return MakeShared<PCGGraphExecutor::FPCGGridLinkageElement>(FromGrid, ToGrid, GenerationGrid, ResourceKey, ResolvedUpstreamPin);
 }
