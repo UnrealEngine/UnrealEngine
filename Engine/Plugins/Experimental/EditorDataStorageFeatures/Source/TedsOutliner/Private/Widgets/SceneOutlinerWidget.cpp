@@ -45,6 +45,7 @@
 #include "WorldTreeItem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
+#include "TedsAlertColumns.h"
 #include "Subsystems/ActorEditorContextSubsystem.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -347,6 +348,8 @@ void FTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::DataStorage::IC
 	}
 	
 	AddFavoriteFilters(DataStorage, Filters);
+	AddAlertFilters(DataStorage, Filters);
+	AddSCCFilters(DataStorage, Filters);
 }
 
 void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const
@@ -1074,6 +1077,153 @@ void FTedsSceneOutlinerWidgetConstructor::AddFavoriteFilters(UE::Editor::DataSto
 			.All<FFavoriteTag>()
 			.Compile())
 		));
+}
+
+void FTedsSceneOutlinerWidgetConstructor::AddAlertFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+	
+	const TSharedPtr<FFilterCategory> AlertFilterCategory = MakeShared<FFilterCategory>(LOCTEXT("AlertFilterCategory", "Alerts"),
+		LOCTEXT("AlertFilterCategoryTooltip", "Filters for items in the Outliner that have any alerts (warning or errors)"));
+
+	// Add a filter for warning alert
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"Warning",
+		LOCTEXT("WarningFilterName", "Warning"),
+		LOCTEXT("WarningFilterTooltip", "Only show items that have a warning."),
+		NAME_None,
+		AlertFilterCategory,
+		[](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTedsAlertColumn> AlertColumns)
+		{
+			Context.ForEachRow([&Result](RowHandle Row, const FTedsAlertColumn& AlertColumn)
+			{
+				Result.Add(Row, AlertColumn.AlertType == FTedsAlertColumnType::Warning);
+			}, AlertColumns);
+		}));
+
+	// Add a filter for error alert
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"Error",
+		LOCTEXT("ErrorFilterName", "Error"),
+		LOCTEXT("ErrorFilterTooltip", "Only show items that have an error."),
+		NAME_None,
+		AlertFilterCategory,
+		[](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTedsAlertColumn> AlertColumns)
+		{
+			Context.ForEachRow([&Result](RowHandle Row, const FTedsAlertColumn& AlertColumn)
+			{
+				Result.Add(Row, AlertColumn.AlertType == FTedsAlertColumnType::Error);
+			}, AlertColumns);
+		}));
+
+	// Add a filter for items that have any alert
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"Alert",
+		LOCTEXT("AlertFilterName", "Any Alerts"),
+		LOCTEXT("AlertFilterTooltip", "Only show items that have any alerts (warning or error)."),
+		NAME_None,
+		AlertFilterCategory,
+		DataStorage->RegisterQuery(
+			Select()
+			.Where()
+			.All<FTedsAlertColumn>()
+			.Compile())
+		));
+}
+
+void FTedsSceneOutlinerWidgetConstructor::AddSCCFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+	
+	// Only show the filters if we are populating TEDS with revision control data
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.RevisionControl.AutoPopulateState"));
+	
+	if(!CVar || !CVar->GetBool())
+	{
+		return;
+	}
+
+	const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!Storage)
+	{
+		return;
+	}
+
+	// SCC Category
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	const TSharedPtr<FFilterCategory> SCCFilterCategory = LevelEditorModule.GetOutlinerFilterCategory(FLevelEditorOutlinerBuiltInCategories::SourceControl());
+
+	// Add a filter for items that are checked out
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"CheckedOut",
+		LOCTEXT("CheckedOutFilterName", "Checked Out"),
+		LOCTEXT("CheckedOutFilterTooltip", "Only show items that you have checked out or pending for add."),
+		NAME_None,
+		SCCFilterCategory,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
+			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
+		{
+			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
+			{
+				bool bIsLocked = false;
+				if (DataStorage)
+				{
+					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
+					{
+						bIsLocked = SccState->bIsLocked;
+					}
+				}
+				Result.Add(Row, bIsLocked);
+			}, PackageRefColumns);
+		})));
+	
+	// Add a filter for items that are not at head revision
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"NotCurrent",
+		LOCTEXT("NotCurrentFilterName", "Not at Head Revision"),
+		LOCTEXT("NotCurrentFilterTooltip", "Only show items that have a new revision available."),
+		NAME_None,
+		SCCFilterCategory,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
+			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
+		{
+			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
+			{
+				bool bIsNotCurrent = false;
+				if (DataStorage)
+				{
+					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
+					{
+						bIsNotCurrent = SccState->bIsNotCurrent;
+					}
+				}
+				Result.Add(Row, bIsNotCurrent);
+			}, PackageRefColumns);
+		})));
+	
+	// Add a filter for items that are checked out by others
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"CheckedOutByOther",
+		LOCTEXT("CheckedOutByOthersFilterName", "Checked Out by Other"),
+		LOCTEXT("CheckedOutByOthersFilterTooltip", "Only show items that are checked out by someone else."),
+		NAME_None,
+		SCCFilterCategory,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
+			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
+		{
+			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
+			{
+				bool bIsExternallyEdited = false;
+				if (DataStorage)
+				{
+					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
+					{
+						bIsExternallyEdited = SccState->bIsExternallyEdited;
+					}
+				}
+				Result.Add(Row, bIsExternallyEdited);
+			}, PackageRefColumns);
+		})));
 }
 
 FTedsSceneOutlinerActorEditorContextSubsystemFilter::FTedsSceneOutlinerActorEditorContextSubsystemFilter(const FName& InFilterName, const FText InFilterDisplayName,
