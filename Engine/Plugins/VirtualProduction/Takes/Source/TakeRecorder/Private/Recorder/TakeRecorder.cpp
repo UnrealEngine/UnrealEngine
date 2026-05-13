@@ -1397,8 +1397,11 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 			}
 #endif // WITH_EDITOR
 
-			// Lock the meta data so it can't be changed without implicitly unlocking it now
-			AssetMetaData->Lock();
+			if (Parameters.User.bAutoLock)
+			{
+				// When auto-locking, lock the meta data so it can't be changed without implicitly unlocking it now
+				AssetMetaData->Lock();
+			}
 
 			if (Parameters.User.bSaveRecordedAssets)
 			{
