@@ -10,6 +10,7 @@
 #include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
+#include "Styling/SlateIconFinder.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 
@@ -69,9 +70,7 @@ namespace MenuExtension_TextureCubeArray
 					{
 						const TAttribute<FText> Label = LOCTEXT("Texture_TextureCubeArray", "Create Texture Cube Array");
 						const TAttribute<FText> ToolTip = LOCTEXT("Texture_CreateTextureCubeArrayTooltip", "Creates a new texture cube array.");
-
-						static const FName NameTextureCube("ClassIcon.TextureCube");
-						const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), NameTextureCube);
+						const FSlateIcon Icon = FSlateIconFinder::FindIconForClass(UTextureCubeArray::StaticClass());
 						const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateTextureArray);
 
 						InSection.AddMenuEntry("Texture_TextureCubeArray", Label, ToolTip, Icon, UIAction);

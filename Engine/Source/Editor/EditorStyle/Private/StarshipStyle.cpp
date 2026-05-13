@@ -6856,6 +6856,7 @@ void FStarshipEditorStyle::FStyle::SetupClassIconsAndThumbnails()
 			{TEXT("LightmassVolume")},
 			{TEXT("LiveLinkPreset")},
 			{TEXT("Material")},
+			{TEXT("MaterialCacheVirtualTextureTag")},
 			{TEXT("MaterialFunction")},
 			{TEXT("MaterialInstanceActor")},
 			{TEXT("MaterialInstanceConstant")},

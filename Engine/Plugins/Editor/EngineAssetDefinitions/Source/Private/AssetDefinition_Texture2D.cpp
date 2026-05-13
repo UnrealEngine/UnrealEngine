@@ -16,6 +16,7 @@
 #include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
+#include "Styling/SlateIconFinder.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 
@@ -127,7 +128,7 @@ namespace MenuExtension_Texture2D
 					{
 						const TAttribute<FText> Label = LOCTEXT("Texture2D_CreateSlateBrush", "Create Slate Brush");
 						const TAttribute<FText> ToolTip = LOCTEXT("Texture2D_CreateSlateBrushToolTip", "Creates a new slate brush using this texture.");
-						const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.SlateBrushAsset");
+						const FSlateIcon Icon = FSlateIconFinder::FindIconForClass(USlateBrushAsset::StaticClass());
 						const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateSlateBrush);
 
 						InSection.AddMenuEntry("Texture2D_CreateSlateBrush", Label, ToolTip, Icon, UIAction);
@@ -140,7 +141,7 @@ namespace MenuExtension_Texture2D
 						{
 							const TAttribute<FText> Label = LOCTEXT("Texture_Texture2DArray", "Create Texture Array");
 							const TAttribute<FText> ToolTip = LOCTEXT("Texture_CreateTexture2DArrayTooltip", "Creates a new texture array.");
-							const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2DArray"); 
+							const FSlateIcon Icon = FSlateIconFinder::FindIconForClass(UTexture2DArray::StaticClass());
 							const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateTextureArray);
 
 							InSection.AddMenuEntry("Texture_Texture2DArray", Label, ToolTip, Icon, UIAction);
@@ -151,7 +152,7 @@ namespace MenuExtension_Texture2D
 					{
 						const TAttribute<FText> Label = LOCTEXT("Texture2D_CreateVolumeTexture", "Create Volume Texture");
 						const TAttribute<FText> ToolTip = LOCTEXT("Texture2D_CreateVolumeTextureToolTip", "Creates a new volume texture using this texture.");
-						const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.VolumeTexture");
+						const FSlateIcon Icon = FSlateIconFinder::FindIconForClass(UVolumeTexture::StaticClass());
 						const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateVolumeTexture);
 
 						InSection.AddMenuEntry("Texture2D_CreateVolumeTexture", Label, ToolTip, Icon, UIAction);
