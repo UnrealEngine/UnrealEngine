@@ -29,20 +29,31 @@ namespace UE::MetaHuman::CrowdMaterialEditorUtils
 		TMap<FName, FMetaHumanCrowdFaceSlotLODs>& OutSlotToSourceLODs);
 
 	/**
+	 * Which face-mesh variant a material-override pass is targeting. Selects which of the
+	 * override's Actor/Instanced soft material pointers wins, and drives generated MIC names.
+	 */
+	enum class EFaceMeshVariant : uint8
+	{
+		Actor,
+		Instanced,
+	};
+
+	/**
 	 * Replaces material slots on InMesh whose name matches an entry in InOverrides with a fresh
 	 * UMaterialInstanceConstant parented to the override material. Scalar, vector and texture
 	 * parameters are copied from the existing slot MIC so any per-character data (e.g.
 	 * synthesised textures, makeup tweaks) survives the swap.
 	 *
 	 * Slots without a matching override, or whose entry has a null Material, are left
-	 * untouched. The new MIC is named "MI_{InMICNamePrefix}_{InAssetName}_{SlotName}_{InVariantSuffix}".
+	 * untouched. The new MIC is named "MI_{InMICNamePrefix}_{InAssetName}_{SlotName}_{VariantSuffix}",
+	 * where VariantSuffix is "Actor" or "Inst" derived from InVariant.
 	 */
 	void ApplySlotMaterialOverrides(
 		TNotNull<USkeletalMesh*> InMesh,
 		const TArray<FMetaHumanCrowdFaceMaterialOverride>& InOverrides,
 		const FString& InMICNamePrefix,
 		const FString& InAssetName,
-		const FString& InVariantSuffix,
+		EFaceMeshVariant InVariant,
 		UObject* InOuter);
 
 	/**

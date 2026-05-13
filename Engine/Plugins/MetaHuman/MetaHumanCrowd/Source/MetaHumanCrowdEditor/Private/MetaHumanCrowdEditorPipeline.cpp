@@ -53,6 +53,54 @@ namespace UE::MetaHuman::CrowdEditorPipelinePrivate
 {
 
 /**
+ * Composite key used by the combo-MIC baker to look up per-(groom, head) baked-texture entries.
+ * File-scoped (rather than function-local) so a friend GetTypeHash can be defined alongside it.
+ */
+struct FGroomBakedKey
+{
+	FMetaHumanPaletteItemKey HeadKey;
+	FMetaHumanPaletteItemKey GroomKey;
+
+	bool operator==(const FGroomBakedKey& Other) const
+	{
+		return HeadKey == Other.HeadKey && GroomKey == Other.GroomKey;
+	}
+};
+
+inline uint32 GetTypeHash(const FGroomBakedKey& In)
+{
+	return HashCombine(GetTypeHash(In.HeadKey), GetTypeHash(In.GroomKey));
+}
+
+/**
+ * Content key for face combo-MIC dedup: parent material pointer + sorted (slot -> texture) pairs.
+ * Two combos that resolve to the same content key share a single baked MIC.
+ * File-scoped so GetTypeHash can be defined alongside it (friend definitions are not
+ * permitted in function-local classes).
+ */
+struct FMICContentKey
+{
+	UMaterialInterface* Parent = nullptr;
+	TArray<TTuple<FName, UTexture*>> SlotTextures; // sorted by FName for determinism
+
+	bool operator==(const FMICContentKey& Other) const
+	{
+		return Parent == Other.Parent && SlotTextures == Other.SlotTextures;
+	}
+};
+
+inline uint32 GetTypeHash(const FMICContentKey& Key)
+{
+	uint32 Hash = GetTypeHash(Key.Parent);
+	for (const TTuple<FName, UTexture*>& Pair : Key.SlotTextures)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(Pair.Key));
+		Hash = HashCombine(Hash, GetTypeHash(Pair.Value));
+	}
+	return Hash;
+}
+
+/**
  * Creates a per-mesh ASTPD by copying Sequences and Layers from a root provider
  * and binding SkinnedAsset to the given skeletal mesh.
  *
@@ -722,16 +770,30 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionHeadBuildOutput> HeadCollectionBuildOutputs;
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionBodyBuildOutput> BodyCollectionBuildOutputs;
 
-	// Record the face material slots the runtime should wrap in MIDs
+	// Record the face material slots the runtime should wrap in MIDs, plus the per-slot
+	// custom-data offset layout (used to write per-instance face color params into the face
+	// ISKM's custom-data buffer at AssembleCollection time).
 	{
-		TArray<FName>& SlotNames = GetCollectionBuildOutput().FaceMaterialSlotsForRuntimeMID;
+		FMetaHumanCrowdCollectionBuildOutput& CollectionBuildOutput = GetCollectionBuildOutput();
+		TArray<FName>& SlotNames = CollectionBuildOutput.FaceMaterialSlotsForRuntimeMID;
+		TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial>& SlotLayout = CollectionBuildOutput.FaceSlotCustomDataLayout;
 		SlotNames.Reset();
+		SlotLayout.Reset();
 
 		for (const FMetaHumanCrowdFaceMaterialOverride& Override : FaceMaterialOverrides)
 		{
-			if (!Override.SlotName.IsNone() && !Override.Material.IsNull())
+			if (Override.SlotName.IsNone() || (Override.ActorMaterial.IsNull() && Override.InstancedMaterial.IsNull()))
 			{
-				SlotNames.AddUnique(Override.SlotName);
+				continue;
+			}
+
+			SlotNames.AddUnique(Override.SlotName);
+
+			if (!Override.InstanceParameterNameToCustomDataFormat.IsEmpty())
+			{
+				FMetaHumanCrowdOutfitInstancedMaterial& Entry = SlotLayout.FindOrAdd(Override.SlotName);
+				Entry.InstancedComponentMaterial = nullptr;
+				Entry.InstanceParameterNameToCustomDataFormat = Override.InstanceParameterNameToCustomDataFormat;
 			}
 		}
 	}
@@ -848,12 +910,21 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				{
 					// Use any wrapped slot's override material to query parameters - assumes all
 					// wrapped overrides share a parent so the bag reflects a coherent set.
+					// Prefer the instanced parent (matches the ISKM path); fall back to actor
+					// if the override only authored the actor variant.
 					const FMetaHumanCrowdFaceMaterialOverride* AnyOverride = FaceMaterialOverrides.FindByPredicate(
 						[&WrappedSlots](const FMetaHumanCrowdFaceMaterialOverride& Candidate)
 						{
-							return WrappedSlots.Contains(Candidate.SlotName) && !Candidate.Material.IsNull();
+							return WrappedSlots.Contains(Candidate.SlotName)
+								&& (!Candidate.InstancedMaterial.IsNull() || !Candidate.ActorMaterial.IsNull());
 						});
-					UMaterialInterface* SyntheticFaceMaterial = AnyOverride ? AnyOverride->Material.LoadSynchronous() : nullptr;
+					UMaterialInterface* SyntheticFaceMaterial = nullptr;
+					if (AnyOverride)
+					{
+						SyntheticFaceMaterial = !AnyOverride->InstancedMaterial.IsNull()
+							? AnyOverride->InstancedMaterial.LoadSynchronous()
+							: AnyOverride->ActorMaterial.LoadSynchronous();
+					}
 					if (SyntheticFaceMaterial)
 					{
 						const auto FetchSyntheticName = UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate::CreateLambda(
@@ -921,7 +992,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				FaceMaterialOverrides,
 				TEXT("Face"),
 				FacePair.Key.ToAssetNameString(),
-				TEXT("Inst"),
+				UE::MetaHuman::CrowdMaterialEditorUtils::EFaceMeshVariant::Instanced,
 				Params.OuterForGeneratedAssets);
 
 			UE::MetaHuman::CrowdMaterialEditorUtils::BuildSlotSourceLODsMap(
@@ -931,6 +1002,24 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
 				HeadBuildOutput.InstancedFaceMesh, InstancedMeshMinLOD, InstancedMeshQualityLevelMinLOD);
+
+			// Snapshot per-slot MICs after ApplySlotMaterialOverrides has reparented them.
+			// BuildFaceMICCombos uses these as parents for the generated combo MICs.
+			{
+				TMap<FName, TObjectPtr<UMaterialInterface>>& SourceMICs = HeadBuildOutput.InstancedFaceSourceMICs;
+				SourceMICs.Reset();
+				for (const FName& SlotName : GetCollectionBuildOutput().FaceMaterialSlotsForRuntimeMID)
+				{
+					for (const FSkeletalMaterial& Mat : HeadBuildOutput.InstancedFaceMesh->GetMaterials())
+					{
+						if (Mat.MaterialSlotName == SlotName)
+						{
+							SourceMICs.Add(SlotName, Mat.MaterialInterface);
+							break;
+						}
+					}
+				}
+			}
 		}
 	}
 
@@ -1243,7 +1332,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				FaceMaterialOverrides,
 				TEXT("Face"),
 				ItemKey.ToAssetNameString(),
-				TEXT("Actor"),
+				UE::MetaHuman::CrowdMaterialEditorUtils::EFaceMeshVariant::Actor,
 				Params.OuterForGeneratedAssets);
 
 			UE::MetaHuman::CrowdMaterialEditorUtils::BuildSlotSourceLODsMap(
@@ -1263,6 +1352,218 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 		UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
 			HeadBuildOutput.ActorFaceMesh, ActorMeshMinLOD, ActorMeshQualityLevelMinLOD);
+	}
+
+	// 4a-bis. Bake face MICs per (head, equipped-groom) combo.
+	//
+	// Replaces the per-Assemble UMaterialInstanceDynamic creation in the runtime AssembleCollection
+	// path with shared UMaterialInstanceConstant pointers, so UMetaHumanInstances that resolve to
+	// the same combo render with the same material asset.
+	//
+	// Combo key dimensions: (HeadKey, [(PipelineSlot, EquippedGroomKey)...]) where the slot list
+	// is the set of pipeline slots whose items contribute a {Slot}AttributeMap binding to the
+	// face material. A slot can also carry a default-keyed sentinel meaning "nothing equipped".
+	{
+		FMetaHumanCrowdCollectionBuildOutput& CollectionBuildOutput = GetCollectionBuildOutput();
+		CollectionBuildOutput.FaceAffectingPipelineSlots.Reset();
+		CollectionBuildOutput.FaceMICsByCombo.Reset();
+
+		const TArray<FName>& WrappedSlots = CollectionBuildOutput.FaceMaterialSlotsForRuntimeMID;
+
+		// Per pipeline slot, the equipped-groom keys we'll enumerate against. The default-
+		// constructed key is the "nothing equipped" sentinel.
+		TMap<FName, TArray<FMetaHumanPaletteItemKey>> SlotToItemKeys;
+
+		// Per (head, equipped-groom key), the corresponding FMetaHumanCrowdGroomBakedTextureEntry
+		// (Texture + PipelineSlotName + AppliesAtFaceLODs + MinLOD). Resolved up front so the
+		// combo-baking loop just looks it up.
+		using UE::MetaHuman::CrowdEditorPipelinePrivate::FGroomBakedKey;
+		TMap<FGroomBakedKey, FMetaHumanCrowdGroomBakedTextureEntry> GroomBakedEntries;
+
+		// Walk every groom item that contributes face bindings; record its leaf key under its
+		// pipeline slot, and record its per-head baked entries.
+		for (const FMetaHumanCrowdGroomFaceParameterBinding& Binding : CollectionBuildOutput.GroomFaceParameterBindings)
+		{
+			if (Binding.GroomItemPath.GetNumPathEntries() == 0)
+			{
+				continue;
+			}
+
+			const FMetaHumanPaletteItemKey GroomLeafKey = Binding.GroomItemPath.GetPathEntry(0);
+			SlotToItemKeys.FindOrAdd(Binding.PipelineSlotName).AddUnique(GroomLeafKey);
+
+			// Look up the (groom, head) baked-texture entry on the integrated collection groom output.
+			if (const FMetaHumanPipelineBuiltData* GroomBuiltData = BuiltData->PaletteBuiltData.ItemBuiltData.View().Find(Binding.GroomItemPath))
+			{
+				if (const FMetaHumanCrowdCollectionGroomBuildOutput* GroomOutput = GroomBuiltData->BuildOutput.GetPtr<FMetaHumanCrowdCollectionGroomBuildOutput>())
+				{
+					if (const FMetaHumanCrowdGroomBakedTextureEntry* Entry = GroomOutput->ItemToBakedGroomTexture.Find(Binding.HeadItemKey))
+					{
+						GroomBakedEntries.Add(FGroomBakedKey{ Binding.HeadItemKey, GroomLeafKey }, *Entry);
+					}
+				}
+			}
+		}
+
+		// Append the "nothing equipped" sentinel to every slot's enumeration list. The runtime
+		// uses a default-constructed FMetaHumanPaletteItemKey for slots with no current selection.
+		for (TPair<FName, TArray<FMetaHumanPaletteItemKey>>& Pair : SlotToItemKeys)
+		{
+			Pair.Value.AddUnique(FMetaHumanPaletteItemKey());
+		}
+
+		// Record the slot list (sorted) for the runtime to use when constructing combo keys.
+		SlotToItemKeys.GetKeys(CollectionBuildOutput.FaceAffectingPipelineSlots);
+		CollectionBuildOutput.FaceAffectingPipelineSlots.Sort(
+			[](const FName& A, const FName& B)
+			{
+				return A.LexicalLess(B);
+			});
+
+		// Skip combo baking entirely when there's nothing to enumerate (e.g. no grooms target the
+		// face). The runtime will then take the fallback path which still creates per-Assemble MIDs.
+		if (CollectionBuildOutput.FaceAffectingPipelineSlots.IsEmpty() || WrappedSlots.IsEmpty())
+		{
+			// Nothing to bake.
+		}
+		else
+		{
+			using UE::MetaHuman::CrowdEditorPipelinePrivate::FMICContentKey;
+			TMap<FMICContentKey, UMaterialInstanceConstant*> MICCache;
+
+			// Resolve the {PipelineSlot -> AttributeMap texture} map for a given (face slot, combo)
+			// pair. Returns the input texture for each slot in the combo (nullptr if the slot's
+			// groom doesn't overlap the face slot's source LODs, or no groom is equipped).
+			auto ResolveSlotTextures = [&](
+				const FMetaHumanCrowdFaceSlotLODs* InSlotLODs,
+				const FMetaHumanCrowdFaceMICComboKey& InComboKey) -> TArray<TTuple<FName, UTexture*>>
+			{
+				TArray<TTuple<FName, UTexture*>> Result;
+				Result.Reserve(InComboKey.EquippedGrooms.Num());
+				for (const FMetaHumanCrowdFaceMICComboSlot& Entry : InComboKey.EquippedGrooms)
+				{
+					UTexture* TextureToUse = nullptr;
+					if (!Entry.EquippedGroomKey.IsNull())
+					{
+						if (const FMetaHumanCrowdGroomBakedTextureEntry* Entry2 = GroomBakedEntries.Find(FGroomBakedKey{ InComboKey.HeadKey, Entry.EquippedGroomKey }))
+						{
+							const bool bAnyOverlap = InSlotLODs && InSlotLODs->SourceLODs.ContainsByPredicate(
+								[Entry2](int32 SourceLOD)
+								{
+									return Entry2->AppliesAtFaceLODs.Contains(SourceLOD);
+								});
+							if (bAnyOverlap)
+							{
+								TextureToUse = Entry2->Texture.Get();
+							}
+						}
+					}
+					Result.Emplace(Entry.PipelineSlotName, TextureToUse);
+				}
+				// Sort by slot name so the content key is order-independent.
+				Result.Sort([](const TTuple<FName, UTexture*>& A, const TTuple<FName, UTexture*>& B)
+				{
+					return A.Key.LexicalLess(B.Key);
+				});
+				return Result;
+			};
+
+			// Bake (or reuse) one MIC for a (face slot, combo) pair. Cached on content key so
+			// combos that produce byte-identical MICs share a single asset.
+			int32 NextMICIndex = 0;
+			auto BakeOrReuseMIC = [&](
+				UMaterialInterface* InSourceMIC,
+				const FName& InFaceSlotName,
+				const FMetaHumanCrowdFaceSlotLODs* InSlotLODs,
+				FStringView InVariantTag,
+				const FMetaHumanCrowdFaceMICComboKey& InComboKey,
+				const FString& InHeadAssetName) -> UMaterialInstanceConstant*
+			{
+				FMICContentKey ContentKey;
+				ContentKey.Parent = InSourceMIC;
+				ContentKey.SlotTextures = ResolveSlotTextures(InSlotLODs, InComboKey);
+
+				if (UMaterialInstanceConstant* const* Existing = MICCache.Find(ContentKey))
+				{
+					return *Existing;
+				}
+
+				// Cache miss, bake a new MIC
+				const FString DesiredName = FString::Format(
+					TEXT("MI_FaceCombo_{0}_{1}_{2}_{3}"),
+					{ InHeadAssetName, InFaceSlotName.ToString(), FString(InVariantTag), NextMICIndex++ });
+
+				UMaterialInstanceConstant* NewMIC = NewObject<UMaterialInstanceConstant>(
+					Params.OuterForGeneratedAssets, FName(*DesiredName), RF_Public);
+				NewMIC->SetParentEditorOnly(InSourceMIC);
+
+				for (const TTuple<FName, UTexture*>& Pair : ContentKey.SlotTextures)
+				{
+					const FName AttributeMapParam(*FString::Printf(TEXT("%sAttributeMap"), *Pair.Key.ToString()));
+					NewMIC->SetTextureParameterValueEditorOnly(AttributeMapParam, Pair.Value);
+				}
+
+				MICCache.Add(MoveTemp(ContentKey), NewMIC);
+				return NewMIC;
+			};
+
+			// Recursive cross-product enumeration over CollectionBuildOutput.FaceAffectingPipelineSlots.
+			TArray<FMetaHumanCrowdFaceMICComboSlot> CurrentCombo;
+			CurrentCombo.Reserve(CollectionBuildOutput.FaceAffectingPipelineSlots.Num());
+
+			TFunction<void(int32, const FMetaHumanPaletteItemKey&, FMetaHumanCrowdCollectionHeadBuildOutput&)> Enumerate;
+			Enumerate = [&](int32 SlotIdx, const FMetaHumanPaletteItemKey& HeadKey, FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput)
+			{
+				if (SlotIdx == CollectionBuildOutput.FaceAffectingPipelineSlots.Num())
+				{
+					// Combo complete. Bake all wrapped slots for both variants.
+					FMetaHumanCrowdFaceMICComboKey ComboKey;
+					ComboKey.HeadKey = HeadKey;
+					ComboKey.EquippedGrooms = CurrentCombo;
+
+					FMetaHumanCrowdFaceMICSet& MICSet = CollectionBuildOutput.FaceMICsByCombo.Add(ComboKey);
+
+					const FString HeadAssetName = HeadKey.ToAssetNameString();
+
+					for (const FName& WrappedSlot : WrappedSlots)
+					{
+						if (TObjectPtr<UMaterialInterface>* InstSrc = HeadBuildOutput.InstancedFaceSourceMICs.Find(WrappedSlot))
+						{
+							if (*InstSrc)
+							{
+								const FMetaHumanCrowdFaceSlotLODs* SlotLODs = HeadBuildOutput.InstancedFaceSlotSourceLODs.Find(WrappedSlot);
+								MICSet.InstancedSlotToMIC.Add(WrappedSlot,
+									BakeOrReuseMIC(*InstSrc, WrappedSlot, SlotLODs, TEXTVIEW("Inst"), ComboKey, HeadAssetName));
+							}
+						}
+					}
+					return;
+				}
+
+				const FName& SlotName = CollectionBuildOutput.FaceAffectingPipelineSlots[SlotIdx];
+				const TArray<FMetaHumanPaletteItemKey>* ItemKeys = SlotToItemKeys.Find(SlotName);
+				if (!ItemKeys)
+				{
+					return;
+				}
+
+				for (const FMetaHumanPaletteItemKey& ItemKey : *ItemKeys)
+				{
+					FMetaHumanCrowdFaceMICComboSlot& Entry = CurrentCombo.AddDefaulted_GetRef();
+					Entry.PipelineSlotName = SlotName;
+					Entry.EquippedGroomKey = ItemKey;
+					Enumerate(SlotIdx + 1, HeadKey, HeadBuildOutput);
+					CurrentCombo.Pop(EAllowShrinking::No);
+				}
+			};
+
+			// Enumerate per head.
+			for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionHeadBuildOutput>& HeadPair : HeadCollectionBuildOutputs)
+			{
+				CurrentCombo.Reset();
+				Enumerate(0, HeadPair.Key, HeadPair.Value);
+			}
+		}
 	}
 
 	// 4b. Actor body meshes

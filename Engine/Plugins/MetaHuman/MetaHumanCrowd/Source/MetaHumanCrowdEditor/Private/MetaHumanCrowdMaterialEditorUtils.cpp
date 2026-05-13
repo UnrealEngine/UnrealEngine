@@ -66,7 +66,7 @@ namespace UE::MetaHuman::CrowdMaterialEditorUtils
 		const TArray<FMetaHumanCrowdFaceMaterialOverride>& InOverrides,
 		const FString& InMICNamePrefix,
 		const FString& InAssetName,
-		const FString& InVariantSuffix,
+		EFaceMeshVariant InVariant,
 		UObject* InOuter)
 	{
 		if (InOverrides.IsEmpty())
@@ -74,17 +74,26 @@ namespace UE::MetaHuman::CrowdMaterialEditorUtils
 			return;
 		}
 
+		const bool bIsInstancedVariant = InVariant == EFaceMeshVariant::Instanced;
+		const FString VariantSuffix = bIsInstancedVariant ? TEXT("Inst") : TEXT("Actor");
+
+		auto SelectVariantSoftPtr = [bIsInstancedVariant](const FMetaHumanCrowdFaceMaterialOverride& Override) -> const TSoftObjectPtr<UMaterialInterface>&
+		{
+			return bIsInstancedVariant ? Override.InstancedMaterial : Override.ActorMaterial;
+		};
+
 		// Build a slot-name -> material lookup, warning on duplicates (first wins).
 		TMap<FName, UMaterialInterface*> OverrideBySlot;
 		OverrideBySlot.Reserve(InOverrides.Num());
 		for (const FMetaHumanCrowdFaceMaterialOverride& Override : InOverrides)
 		{
-			if (Override.SlotName.IsNone() || Override.Material.IsNull())
+			const TSoftObjectPtr<UMaterialInterface>& VariantMaterial = SelectVariantSoftPtr(Override);
+			if (Override.SlotName.IsNone() || VariantMaterial.IsNull())
 			{
 				continue;
 			}
 
-			UMaterialInterface* LoadedMaterial = Override.Material.LoadSynchronous();
+			UMaterialInterface* LoadedMaterial = VariantMaterial.LoadSynchronous();
 			if (!LoadedMaterial)
 			{
 				UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
@@ -130,7 +139,7 @@ namespace UE::MetaHuman::CrowdMaterialEditorUtils
 			}
 
 			const FString DesiredName = FString::Format(TEXT("MI_{0}_{1}_{2}_{3}"),
-				{ InMICNamePrefix, InAssetName, SlotEntry.MaterialSlotName.ToString(), InVariantSuffix });
+				{ InMICNamePrefix, InAssetName, SlotEntry.MaterialSlotName.ToString(), VariantSuffix });
 			UMaterialInstanceConstant* NewMIC = NewObject<UMaterialInstanceConstant>(InOuter, FName(*DesiredName), RF_Public);
 			NewMIC->SetParentEditorOnly(*FoundOverride);
 

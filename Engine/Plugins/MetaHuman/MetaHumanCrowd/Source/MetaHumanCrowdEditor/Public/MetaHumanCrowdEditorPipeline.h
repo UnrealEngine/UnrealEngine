@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "Item/MetaHumanCrowdOutfitPipeline.h"
 #include "PerQualityLevelProperties.h"
 #include "UObject/PerPlatformProperties.h"
 
@@ -32,9 +33,26 @@ struct FMetaHumanCrowdFaceMaterialOverride
 	UPROPERTY(EditAnywhere, Category = "Face")
 	FName SlotName;
 
-	/** Override parent material. None = leave the slot alone. */
+	/**
+	 * Override parent material for the actor face variant. Reads color from MIC scalar
+	 * parameters (driven by per-actor MIDs at runtime). None = leave the slot alone.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Face")
-	TSoftObjectPtr<UMaterialInterface> Material;
+	TSoftObjectPtr<UMaterialInterface> ActorMaterial;
+
+	/**
+	 * Override parent material for the instanced (ISKM) face variant. Reads color from
+	 * per-instance custom data (written into the face ISKM's custom-data buffer at
+	 * AssembleCollection time). None = leave the slot alone.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Face")
+	TSoftObjectPtr<UMaterialInterface> InstancedMaterial;
+
+	/**
+	 * Per-instance custom-data offsets for parameters that drive this face slot's material.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Face")
+	TMap<FName, FMetaHumanCrowdOutfitCustomDataFormat> InstanceParameterNameToCustomDataFormat;
 };
 
 UCLASS(EditInlineNew)

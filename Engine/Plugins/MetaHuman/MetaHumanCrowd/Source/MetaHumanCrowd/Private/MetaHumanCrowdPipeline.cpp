@@ -12,9 +12,22 @@
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCrowdLog.h"
+#include "MetaHumanCrowdMaterialUtils.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "StructUtils/PropertyBag.h"
+
+uint32 GetTypeHash(const FMetaHumanCrowdFaceMICComboKey& Key)
+{
+	uint32 Hash = GetTypeHash(Key.HeadKey);
+	for (const FMetaHumanCrowdFaceMICComboSlot& Entry : Key.EquippedGrooms)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(Entry));
+	}
+	return Hash;
+}
 
 namespace
 {
@@ -61,6 +74,166 @@ namespace
 			if (MID)
 			{
 				OutFaceMaterialOverrides.Add(SlotEntry.MaterialSlotName, MID);
+			}
+		}
+	}
+
+	/**
+	 * Build the face ISKM's per-instance custom-data float buffer for this assembly.
+	 *
+	 * Sources color parameter values from the equipped grooms' assembly parameter bags (via
+	 * GroomFaceParameterBindings), routes them through the face slot's custom-data layout
+	 * (FaceSlotCustomDataLayout), and writes the result into
+	 * AssemblyOutput.InstancedFaceMeshCustomDataFloats. Replaces per-MID Scalar/Vector writes
+	 * that ApplyGroomFaceParameterBindings used to do for hair colour params.
+	 */
+	void BuildInstancedFaceCustomData(
+		const UMetaHumanCollectionPipeline::FAssembleCollectionParams& Params,
+		const FMetaHumanPaletteItemKey& InHeadItemKey,
+		const FMetaHumanCrowdCollectionBuildOutput& InCollectionBuildOutput,
+		FMetaHumanCrowdAssemblyOutput& InOutAssemblyOutput)
+	{
+		const TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial>& SlotLayout = InCollectionBuildOutput.FaceSlotCustomDataLayout;
+		if (SlotLayout.IsEmpty())
+		{
+			return;
+		}
+
+		const int32 BufferSize = UE::MetaHuman::MaterialUtils::ComputeISKMCustomDataSize(SlotLayout);
+		if (BufferSize <= 0)
+		{
+			return;
+		}
+
+		TArray<float>& Buffer = InOutAssemblyOutput.InstancedFaceMeshCustomDataFloats;
+		Buffer.Reset();
+		Buffer.SetNumZeroed(BufferSize);
+
+		for (const FMetaHumanCrowdGroomFaceParameterBinding& Binding : InCollectionBuildOutput.GroomFaceParameterBindings)
+		{
+			if (Binding.HeadItemKey != InHeadItemKey)
+			{
+				continue;
+			}
+
+			if (Binding.GroomItemPath.GetNumPathEntries() == 0)
+			{
+				continue;
+			}
+
+			// Only equipped grooms contribute. An unequipped groom doesn't write to the buffer
+			// (defaults of 0 stay in place, matching what the face material reads as "no input").
+			const FMetaHumanPaletteItemKey GroomLeafKey = Binding.GroomItemPath.GetPathEntry(0);
+			bool bEquipped = false;
+			for (const FMetaHumanPipelineSlotSelectionData& SlotSelection : Params.SlotSelections)
+			{
+				if (SlotSelection.Selection.SelectedItem == GroomLeafKey)
+				{
+					bEquipped = true;
+					break;
+				}
+			}
+			if (!bEquipped)
+			{
+				continue;
+			}
+
+			const FInstancedPropertyBag* AssemblyParameterBag = Params.AssemblyParameters.Find(Binding.GroomItemPath);
+			if (!AssemblyParameterBag)
+			{
+				continue;
+			}
+
+			const UPropertyBag* PropertyBag = AssemblyParameterBag->GetPropertyBagStruct();
+			if (!PropertyBag)
+			{
+				continue;
+			}
+
+			for (const FMetaHumanMaterialParameter& Parameter : Binding.Parameters)
+			{
+				const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag->FindPropertyDescByName(Parameter.InstanceParameterName);
+				if (!PropertyDesc)
+				{
+					continue;
+				}
+
+				const FName FormatLookupKey = Parameter.MaterialParameter.Name;
+
+				for (const FName& FaceSlotName : Parameter.SlotNames)
+				{
+					const FMetaHumanCrowdOutfitInstancedMaterial* SlotEntry = SlotLayout.Find(FaceSlotName);
+					if (!SlotEntry)
+					{
+						continue;
+					}
+
+					const FMetaHumanCrowdOutfitCustomDataFormat* CustomDataFormat = SlotEntry->InstanceParameterNameToCustomDataFormat.Find(FormatLookupKey);
+					if (!CustomDataFormat)
+					{
+						continue;
+					}
+
+					switch (Parameter.ParameterType)
+					{
+					case EMetaHumanRuntimeMaterialParameterType::Toggle:
+						{
+							const TValueOrError<bool, EPropertyBagResult> Result = AssemblyParameterBag->GetValueBool(*PropertyDesc);
+							if (Result.HasValue() && Buffer.IsValidIndex(CustomDataFormat->CustomDataOffset))
+							{
+								Buffer[CustomDataFormat->CustomDataOffset] = Result.GetValue() ? 1.0f : 0.0f;
+							}
+						}
+						break;
+
+					case EMetaHumanRuntimeMaterialParameterType::Scalar:
+						{
+							const TValueOrError<float, EPropertyBagResult> Result = AssemblyParameterBag->GetValueFloat(*PropertyDesc);
+							if (Result.HasValue() && Buffer.IsValidIndex(CustomDataFormat->CustomDataOffset))
+							{
+								Buffer[CustomDataFormat->CustomDataOffset] = Result.GetValue();
+							}
+						}
+						break;
+
+					case EMetaHumanRuntimeMaterialParameterType::Vector:
+						{
+							const TValueOrError<FLinearColor*, EPropertyBagResult> Result = AssemblyParameterBag->GetValueStruct<FLinearColor>(*PropertyDesc);
+							if (!Result.HasValue() || Result.GetValue() == nullptr)
+							{
+								break;
+							}
+
+							int32 Offset = CustomDataFormat->CustomDataOffset;
+							for (int32 ComponentIndex = 0; ComponentIndex < 4; ComponentIndex++)
+							{
+								bool bChannelUsed = false;
+								switch (ComponentIndex)
+								{
+								case 0: bChannelUsed = CustomDataFormat->bUseChannelR; break;
+								case 1: bChannelUsed = CustomDataFormat->bUseChannelG; break;
+								case 2: bChannelUsed = CustomDataFormat->bUseChannelB; break;
+								case 3: bChannelUsed = CustomDataFormat->bUseChannelA; break;
+								}
+
+								if (!bChannelUsed)
+								{
+									continue;
+								}
+
+								if (Buffer.IsValidIndex(Offset))
+								{
+									Buffer[Offset] = Result.GetValue()->Component(ComponentIndex);
+								}
+								Offset++;
+							}
+						}
+						break;
+
+					default:
+						break;
+					}
+				}
 			}
 		}
 	}
@@ -246,16 +419,49 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 				AssemblyOutput.InstancedFaceMeshTransformProvider = HeadBuildOutput->InstancedFaceMeshTransformProvider;
 				AssemblyOutput.BakedAnimRootProvider = HeadBuildOutput->BakedAnimRootProvider;
 
+				// Actor variant: always create fresh per-Assemble MIDs parented to the face
+				// mesh's own slot materials.
 				CreateFaceMaterialOverrides(
 					AssemblyOutput.ActorFaceMesh,
 					CollectionBuildOutput.FaceMaterialSlotsForRuntimeMID,
 					Params.OuterForGeneratedObjects,
 					AssemblyOutput.ActorFaceMaterialOverrides);
-				CreateFaceMaterialOverrides(
-					AssemblyOutput.InstancedFaceMesh,
-					CollectionBuildOutput.FaceMaterialSlotsForRuntimeMID,
-					Params.OuterForGeneratedObjects,
-					AssemblyOutput.InstancedFaceMaterialOverrides);
+
+				// Look up the pre-baked face MIC set for the current (head, equipped-grooms) combo.
+				FMetaHumanCrowdFaceMICComboKey ComboKey;
+				ComboKey.HeadKey = HeadItemKey;
+				ComboKey.EquippedGrooms.Reserve(CollectionBuildOutput.FaceAffectingPipelineSlots.Num());
+
+				for (const FName& SlotName : CollectionBuildOutput.FaceAffectingPipelineSlots)
+				{
+					FMetaHumanCrowdFaceMICComboSlot& Entry = ComboKey.EquippedGrooms.AddDefaulted_GetRef();
+					Entry.PipelineSlotName = SlotName;
+					(void)UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, SlotName, Entry.EquippedGroomKey);
+				}
+
+				// Instanced variant: assign the shared combo MIC directly.
+				if (const FMetaHumanCrowdFaceMICSet* MICSet = CollectionBuildOutput.FaceMICsByCombo.Find(ComboKey))
+				{
+					for (const TPair<FName, TObjectPtr<UMaterialInstanceConstant>>& Pair : MICSet->InstancedSlotToMIC)
+					{
+						AssemblyOutput.InstancedFaceMaterialOverrides.Add(Pair.Key, Pair.Value);
+					}
+				}
+				else
+				{
+					// No pre-baked combo, fall back to fresh per-Assemble MIDs
+					CreateFaceMaterialOverrides(
+						AssemblyOutput.InstancedFaceMesh,
+						CollectionBuildOutput.FaceMaterialSlotsForRuntimeMID,
+						Params.OuterForGeneratedObjects,
+						AssemblyOutput.InstancedFaceMaterialOverrides);
+				}
+
+				BuildInstancedFaceCustomData(
+					Params,
+					HeadItemKey,
+					CollectionBuildOutput,
+					AssemblyOutput);
 			}
 		}
 	}
