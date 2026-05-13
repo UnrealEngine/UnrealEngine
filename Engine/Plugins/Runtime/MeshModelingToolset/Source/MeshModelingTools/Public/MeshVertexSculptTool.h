@@ -368,6 +368,25 @@ protected:
 	UE_API void UpdateBrushType(EMeshVertexSculptBrushType BrushType);
 
 	UE_API virtual void UpdateBrushType(int32 BrushID);
+	
+	/**
+	 * Fetch the BrushFrame in World space with considerations for symmetry. When symmetry is enabled,
+	 * the frame will always be in the positive side of the symmetry plane to simplify the mirror ROI
+	 * computation. This should be used wherever we use the BrushFrame to compute an ROI to properly
+	 * support symmetry.
+	 * @return The brush frame in world space.
+	 */
+	FFrame3d GetSymmetricBrushFrameWorld() const;
+
+	/**
+	 * Fetch the BrushFrame in Local space with considerations for symmetry. When symmetry is enabled,
+	 * the frame will always be in the positive side of the symmetry plane to simplify the mirror ROI
+	 * computation. This should be used wherever we use the BrushFrame to compute an ROI to properly
+	 * support symmetry.
+	 * 
+	 * @return The brush frame in local space.
+	 */
+	FFrame3d GetSymmetricBrushFrameLocal() const;
 protected:
 
 	TUniquePtr<UE::Geometry::FPolygroupSet> ActiveGroupSet;

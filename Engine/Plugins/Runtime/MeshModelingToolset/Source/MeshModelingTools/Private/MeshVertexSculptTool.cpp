@@ -630,6 +630,9 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 	WaitForPendingUndoRedoUpdate();		// cannot start stroke if there is an outstanding undo/redo update
 
 	UpdateBrushPosition(WorldRay);
+	
+	const FFrame3d LocalFrame = GetSymmetricBrushFrameLocal();
+	const FFrame3d WorldFrame = GetSymmetricBrushFrameWorld();
 
 	bool bUpdatedROI = false;
 	TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
@@ -638,8 +641,8 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 		ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::InitialROI_ViewAligned)
 	{
 		bUpdatedROI = true;
-		UpdateROI(GetBrushFrameLocal());
-		UpdateStrokeReferencePlaneForROI(GetBrushFrameLocal(), TriangleROIArray,
+		UpdateROI(LocalFrame);
+		UpdateStrokeReferencePlaneForROI(LocalFrame, TriangleROIArray,
 			ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::InitialROI_ViewAligned);
 	}
 	else if (ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::WorkPlane)
@@ -652,13 +655,13 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 		if (!bUpdatedROI)
 		{
 			bUpdatedROI = true;
-			UpdateROI(GetBrushFrameLocal());
+			UpdateROI(LocalFrame);
 		}
 	}
 
 	// initialize first "Last Stamp", so that we can assume all stamps in stroke have a valid previous stamp
-	LastStamp.WorldFrame = GetBrushFrameWorld();
-	LastStamp.LocalFrame = GetBrushFrameLocal();
+	LastStamp.WorldFrame = WorldFrame;
+	LastStamp.LocalFrame = LocalFrame;
 	LastStamp.Radius = GetCurrentBrushRadius();
 	LastStamp.Falloff = GetCurrentBrushFalloff();
 	LastStamp.Direction = GetInInvertStroke() ? -1.0 : 1.0;
@@ -667,14 +670,6 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 	LastStamp.TimeStamp = FDateTime::Now();
 
 	PreviousRayDirection = FVector3d::ZeroVector;
-
-	// If applying symmetry, make sure the stamp is on the "positive" side. 
-	if (bApplySymmetry)
-	{
-		LastStamp.LocalFrame = Symmetry->GetPositiveSideFrame(LastStamp.LocalFrame);
-		LastStamp.WorldFrame = LastStamp.LocalFrame;
-		LastStamp.WorldFrame.Transform(CurTargetTransform);
-	}
 
 	LastStamp.PrevLocalFrame = LastStamp.LocalFrame;
 	LastStamp.PrevWorldFrame = LastStamp.WorldFrame;
@@ -1061,9 +1056,9 @@ bool UMeshVertexSculptTool::UpdateStampPosition(const FRay& WorldRay)
 	CurrentStamp = LastStamp;
 	//CurrentStamp.DeltaTime = FMathd::Min((FDateTime::Now() - LastStamp.TimeStamp).GetTotalSeconds(), 1.0);
 	CurrentStamp.DeltaTime = 0.03;		// 30 fps - using actual time is no good now that we support variable stamps!
-	CurrentStamp.WorldFrame = GetBrushFrameWorld();
+	CurrentStamp.WorldFrame = GetSymmetricBrushFrameWorld();
 	CurrentStamp.Radius = GetActiveBrushRadius();
-	CurrentStamp.LocalFrame = GetBrushFrameLocal();
+	CurrentStamp.LocalFrame = GetSymmetricBrushFrameLocal();
 	CurrentStamp.Power = GetActiveBrushStrength();
 
 	if (bHaveBrushAlpha && (AlphaProperties->RotationAngle != 0 || AlphaProperties->bRandomize))
@@ -1077,13 +1072,6 @@ bool UMeshVertexSculptTool::UpdateStampPosition(const FRay& WorldRay)
 		// possibly should be done in base brush...
 		CurrentStamp.WorldFrame.Rotate(FQuaterniond(CurrentStamp.WorldFrame.Z(), UseAngle, true));
 		CurrentStamp.LocalFrame.Rotate(FQuaterniond(CurrentStamp.LocalFrame.Z(), UseAngle, true));
-	}
-
-	if (bApplySymmetry)
-	{
-		CurrentStamp.LocalFrame = Symmetry->GetPositiveSideFrame(CurrentStamp.LocalFrame);
-		CurrentStamp.WorldFrame = CurrentStamp.LocalFrame;
-		CurrentStamp.WorldFrame.Transform(CurTargetTransform);
 	}
 
 	CurrentStamp.PrevLocalFrame = LastStamp.LocalFrame;
@@ -2037,6 +2025,23 @@ void UMeshVertexSculptTool::UpdateBrushType(int32 BrushID)
 	SetToolPropertySourceEnabled(AlphaProperties, bEnableAlpha);
 
 	GetToolManager()->DisplayMessage(Builder.ToText(), EToolMessageLevel::UserNotification);
+}
+
+FFrame3d UMeshVertexSculptTool::GetSymmetricBrushFrameWorld() const
+{
+	FFrame3d OutFrame = GetBrushFrameWorld();
+	if (bApplySymmetry)
+	{
+		OutFrame = GetSymmetricBrushFrameLocal();
+		OutFrame.Transform(CurTargetTransform);
+	}
+	return OutFrame;
+}
+
+FFrame3d UMeshVertexSculptTool::GetSymmetricBrushFrameLocal() const
+{
+	const FFrame3d LocalFrame = GetBrushFrameLocal();
+	return bApplySymmetry && Symmetry ? Symmetry->GetPositiveSideFrame(LocalFrame) : LocalFrame;
 }
 
 bool UMeshVertexSculptTool::DoesTargetHaveSculptLayers() const
