@@ -53,19 +53,19 @@ FORCEINLINE FVector CalculateLinearVelocity(const FVector& PrevP, const FVector&
 	return (Dt > UE_SMALL_NUMBER) ? (CurrentP - PrevP) / Dt : FVector::ZeroVector;
 }
 
-// Converts strength/damping ratio/extra damping into spring stiffness/damping.
+// Converts strength/damping ratio/extra damping into spring stiffness/damping. Clamps strength to >= 0.
 template<typename TOut>
 void ConvertStrengthToSpringParams(
 	TOut& OutSpring, TOut& OutDamping,
 	double InStrength, double InDampingRatio, double InExtraDamping)
 {
-	TOut AngularFrequency = TOut(InStrength * UE_DOUBLE_TWO_PI);
+	const double ClampedStrength = FMath::Max(InStrength, 0.0);
+	TOut AngularFrequency = TOut(ClampedStrength * UE_DOUBLE_TWO_PI);
 	TOut Stiffness = AngularFrequency * AngularFrequency;
 
 	OutSpring = Stiffness;
 	OutDamping = TOut(InExtraDamping + 2 * InDampingRatio * AngularFrequency);
 }
-
 
 // Converts spring/damping values into strength/damping ratio/extra damping. This tries to get
 // as much damping into the damping ratio term as possible, without letting it go above 1.
