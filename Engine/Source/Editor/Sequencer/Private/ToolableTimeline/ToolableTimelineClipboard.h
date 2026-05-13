@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -78,7 +78,7 @@ TSet<FGuid> GetObjectBindingGuidsFromChannelModels(const TSet<TWeakViewModelPtr<
 /**
  * Checks whether the current toolable timeline clipboard source set contains any keys.
  * If the timeline has selected keys, this checks that selection. Otherwise, it checks whether the
- * current cached channel set contains any keys that could participate in a clipboard operation.
+ * current cached channel set contains any keys on the scrub head frame.
  *
  * @param InTimeline Timeline whose current clipboard source set should be inspected.
  * @return True if a copy/cut/delete operation would have any keys to operate on.
@@ -88,14 +88,15 @@ bool HasAnyKeysForClipboardOperation(const ToolableTimeline::FToolableTimeline& 
 /**
  * Builds a cache-driven clipboard from the timeline's current clipboard source keys.
  *
- * Selected keys are copied when present. Otherwise, all keys from the current cached channel
- * set are copied. The resulting clipboard stores one entry per matched cached channel.
+ * Selected keys are copied when present. Otherwise, keys are copied from the scrub head frame
+ * in the current cached channel set.
  *
  * @param InTimeline Timeline providing the source keys and channel cache.
  * @param InSequencer Sequencer used to supply clipboard timing environment data.
  * @return A populated clipboard, or nullptr if there were no copyable keys.
  */
-TSharedPtr<FToolableTimelineClipboard> BuildClipboardFromTimelineKeys(const ToolableTimeline::FToolableTimeline& InTimeline, const FSequencer& InSequencer);
+TSharedPtr<FToolableTimelineClipboard> BuildClipboardFromTimelineKeys(const ToolableTimeline::FToolableTimeline& InTimeline
+	, const FSequencer& InSequencer);
 
 /**
  * Returns whether any clipboard entry can resolve to one of the current cached channels.

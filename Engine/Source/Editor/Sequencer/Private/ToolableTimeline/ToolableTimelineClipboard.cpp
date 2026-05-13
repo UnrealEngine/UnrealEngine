@@ -9,6 +9,7 @@
 #include "SequencerClipboardReconciler.h"
 #include "SequencerSelectedKey.h"
 #include "ToolableTimeline/ToolableTimeline.h"
+#include "ToolableTimeline/ToolableTimeSliderController.h"
 
 namespace UE::Sequencer::ToolableTimelineClipboard
 {
@@ -152,15 +153,17 @@ bool DoesClipboardIdentifierMatchChannel(const FToolableTimelineChannelClipboard
 	return InIdentifier == BuildChannelClipboardIdentifier(InChannelModel);
 }
 
-TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetAllKeysByChannel(const ToolableTimeline::FToolableTimeline& InTimeline)
+TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetScrubFrameKeysByChannel(const ToolableTimeline::FToolableTimeline& InTimeline)
 {
+	const TRange<FFrameNumber> ScrubRange = InTimeline.GetTimeSliderController()->GetScrubWholeFrameRange();
+
 	TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> OutKeysByChannel;
 
 	EnumerateClipboardChannels(InTimeline, false
-		, [&OutKeysByChannel](const FClipboardChannelContext& InContext)
+		, [&OutKeysByChannel, &ScrubRange](const FClipboardChannelContext& InContext)
 		{
 			TArray<FKeyHandle> KeyHandles;
-			InContext.KeyArea->GetKeyHandles(KeyHandles);
+			InContext.KeyArea->GetKeyHandles(KeyHandles, ScrubRange);
 
 			if (!KeyHandles.IsEmpty())
 			{
@@ -174,9 +177,9 @@ TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetAllKeysByChannel(const To
 TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> GetKeysByChannelForClipboardOperation(const ToolableTimeline::FToolableTimeline& InTimeline)
 {
 	const TSet<FSequencerSelectedKey>& SelectedKeys = InTimeline.GetKeySelection().GetSelectedKeys();
-	return !SelectedKeys.IsEmpty()
-		? GetSelectedKeysByChannel(InTimeline)
-		: GetAllKeysByChannel(InTimeline);
+	return SelectedKeys.IsEmpty()
+		? GetScrubFrameKeysByChannel(InTimeline)
+		: GetSelectedKeysByChannel(InTimeline);
 }
 
 TOptional<FFrameNumber> FindCopyRelativeTime(const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& InKeysByChannel)
@@ -261,10 +264,12 @@ bool HasAnyKeysForClipboardOperation(const ToolableTimeline::FToolableTimeline& 
 		return true;
 	}
 
+	const TRange<FFrameNumber> KeyRange = InTimeline.GetTimeSliderController()->GetScrubWholeFrameRange();
+
 	bool bHasAnyKeys = false;
 
 	EnumerateClipboardChannels(InTimeline, false
-		, [&bHasAnyKeys](const FClipboardChannelContext& InContext)
+		, [&bHasAnyKeys, &KeyRange](const FClipboardChannelContext& InContext)
 		{
 			if (bHasAnyKeys)
 			{
@@ -272,7 +277,7 @@ bool HasAnyKeysForClipboardOperation(const ToolableTimeline::FToolableTimeline& 
 			}
 
 			TArray<FKeyHandle> KeyHandles;
-			InContext.KeyArea->GetKeyHandles(KeyHandles);
+			InContext.KeyArea->GetKeyHandles(KeyHandles, KeyRange);
 
 			bHasAnyKeys = !KeyHandles.IsEmpty();
 		});
@@ -280,7 +285,8 @@ bool HasAnyKeysForClipboardOperation(const ToolableTimeline::FToolableTimeline& 
 	return bHasAnyKeys;
 }
 
-TSharedPtr<FToolableTimelineClipboard> BuildClipboardFromTimelineKeys(const ToolableTimeline::FToolableTimeline& InTimeline, const FSequencer& InSequencer)
+TSharedPtr<FToolableTimelineClipboard> BuildClipboardFromTimelineKeys(const ToolableTimeline::FToolableTimeline& InTimeline
+	, const FSequencer& InSequencer)
 {
 	const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel = GetKeysByChannelForClipboardOperation(InTimeline);
 	if (KeysByChannel.IsEmpty())

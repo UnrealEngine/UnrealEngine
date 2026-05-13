@@ -1261,6 +1261,8 @@ bool FToolableTimeline::Internal_DeleteSelectedKeys()
 		return bAnythingRemoved;
 	}
 
+	const TRange<FFrameNumber> DeleteRange = TimeSliderController->GetScrubWholeFrameRange();
+
 	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : GetChannelModels())
 	{
 		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
@@ -1282,7 +1284,7 @@ bool FToolableTimeline::Internal_DeleteSelectedKeys()
 		}
 
 		TArray<FKeyHandle> KeyHandles;
-		KeyArea->GetKeyHandles(KeyHandles);
+		KeyArea->GetKeyHandles(KeyHandles, DeleteRange);
 		if (KeyHandles.IsEmpty())
 		{
 			continue;
