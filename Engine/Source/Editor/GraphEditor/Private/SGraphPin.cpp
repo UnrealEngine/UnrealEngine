@@ -1403,7 +1403,7 @@ TSharedPtr<IToolTip> SGraphPin::GetToolTip()
 
 FText SGraphPin::GetTooltipText() const
 {
-	if(!ensure(!bGraphDataInvalid))
+	if(bGraphDataInvalid)
 	{
 		return FText();
 	}
