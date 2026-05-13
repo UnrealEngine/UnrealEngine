@@ -171,6 +171,147 @@ void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::registerControls(Contr
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
+struct TwistSwingJointsEvaluatorFactory {
+
+    JointsEvaluator::Pointer operator()(RotationType rotationType,
+                                        tdm::rot_seq rotationSequence,
+                                        tdm::rot_sign rotationSigns,
+                                        dna::RotationUnit rotationUnit,
+                                        Vector<TwistSwingSetup> setups,
+                                        MemoryResource* memRes) {
+        if (rotationType == RotationType::Quaternions) {
+            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, PassthroughAdapter>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                      PassthroughAdapter{},
+                                                                                      nullptr,
+                                                                                      memRes);
+        }
+
+#ifdef RL_BUILD_WITH_XYZ_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::xyz) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xyz>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            }
+        }
+#endif  // RL_BUILD_WITH_XYZ_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_XZY_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::xzy) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xzy>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xzy>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            }
+        }
+#endif  // RL_BUILD_WITH_XZY_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_YXZ_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::yxz) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yxz>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yxz>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            }
+        }
+#endif  // RL_BUILD_WITH_YXZ_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_YZX_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::yzx) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yzx>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yzx>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            }
+        }
+#endif  // RL_BUILD_WITH_YZX_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_ZXY_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::zxy) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zxy>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zxy>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            }
+        }
+#endif  // RL_BUILD_WITH_ZXY_ROTATION_ORDER
+
+#ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
+        if (rotationSequence == tdm::rot_seq::zyx) {
+            if (rotationUnit == dna::RotationUnit::degrees) {
+                using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zyx>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            } else {
+                using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>;
+                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
+                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
+                                                                                          Q2E{rotationSigns},
+                                                                                          nullptr,
+                                                                                          memRes);
+            }
+        }
+#endif  // RL_BUILD_WITH_ZYX_ROTATION_ORDER
+
+        return nullptr;
+    }
+};
+
+template<typename TValue, typename TFVec256, typename TFVec128>
 JointsEvaluator::Pointer TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::build() {
     const EvaluatorType type =
         (meta->initializationMethod == InitializationMethod::Restore) ? meta->popFrontEvaluator() : EvaluatorType::Auto;
@@ -180,136 +321,17 @@ JointsEvaluator::Pointer TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::bu
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
+    TwistSwingJointsEvaluatorFactory<TValue, TFVec256, TFVec128> factory;
+    auto evaluator =
+        factory(config.rotationType, meta->rotationSequence, meta->rotationSigns, rotationUnit, std::move(setups), memRes);
+
+    if (evaluator == nullptr) {
+        meta->pushBackEvaluator(EvaluatorType::Null);
+        return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
+    }
+
     meta->pushBackEvaluator(EvaluatorType::Concrete);
-    if (config.rotationType == RotationType::Quaternions) {
-        using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, PassthroughAdapter>;
-        return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                  PassthroughAdapter{},
-                                                                                  nullptr,
-                                                                                  memRes);
-    }
-
-#ifdef RL_BUILD_WITH_XYZ_ROTATION_ORDER
-    if (meta->rotationSequence == tdm::rot_seq::xyz) {
-        if (rotationUnit == dna::RotationUnit::degrees) {
-            using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xyz>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        } else {
-            using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        }
-    }
-#endif  // RL_BUILD_WITH_XYZ_ROTATION_ORDER
-
-#ifdef RL_BUILD_WITH_XZY_ROTATION_ORDER
-    if (meta->rotationSequence == tdm::rot_seq::xzy) {
-        if (rotationUnit == dna::RotationUnit::degrees) {
-            using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xzy>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        } else {
-            using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xzy>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        }
-    }
-#endif  // RL_BUILD_WITH_XZY_ROTATION_ORDER
-
-#ifdef RL_BUILD_WITH_YXZ_ROTATION_ORDER
-    if (meta->rotationSequence == tdm::rot_seq::yxz) {
-        if (rotationUnit == dna::RotationUnit::degrees) {
-            using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yxz>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        } else {
-            using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yxz>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        }
-    }
-#endif  // RL_BUILD_WITH_YXZ_ROTATION_ORDER
-
-#ifdef RL_BUILD_WITH_YZX_ROTATION_ORDER
-    if (meta->rotationSequence == tdm::rot_seq::yzx) {
-        if (rotationUnit == dna::RotationUnit::degrees) {
-            using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yzx>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        } else {
-            using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yzx>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        }
-    }
-#endif  // RL_BUILD_WITH_YZX_ROTATION_ORDER
-
-#ifdef RL_BUILD_WITH_ZXY_ROTATION_ORDER
-    if (meta->rotationSequence == tdm::rot_seq::zxy) {
-        if (rotationUnit == dna::RotationUnit::degrees) {
-            using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zxy>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        } else {
-            using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zxy>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        }
-    }
-#endif  // RL_BUILD_WITH_ZXY_ROTATION_ORDER
-
-#ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
-    if (meta->rotationSequence == tdm::rot_seq::zyx) {
-        if (rotationUnit == dna::RotationUnit::degrees) {
-            using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zyx>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        } else {
-            using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>;
-            using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, Q2E>;
-            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups),
-                                                                                      Q2E{meta->rotationSigns},
-                                                                                      nullptr,
-                                                                                      memRes);
-        }
-    }
-#endif  // RL_BUILD_WITH_ZYX_ROTATION_ORDER
-
-    return nullptr;
+    return evaluator;
 }
 
 }  // namespace rl4
