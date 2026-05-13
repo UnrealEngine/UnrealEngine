@@ -511,12 +511,11 @@ struct FPCGGridLinkageContext : public FPCGContext
 namespace PCGGraphExecutor
 {
 	/** Marshals data across grid sizes at execution time. */
-	class FPCGGridLinkageElement : public FPCGGenericElement
+	class FPCGGridLinkageElement : public IPCGElementWithCustomContext<FPCGGridLinkageContext>
 	{
 	public:
-		FPCGGridLinkageElement(TFunction<bool(FPCGContext*)> InOperation, const FContextAllocator& InContextAllocator, uint32 InFromGrid, uint32 InToGrid, uint32 InGenerationGrid, const FString& InResourceKey, const UPCGPin* InUpstreamPin)
-			: FPCGGenericElement(InOperation, InContextAllocator)
-			, FromGrid(InFromGrid)
+		FPCGGridLinkageElement(uint32 InFromGrid, uint32 InToGrid, uint32 InGenerationGrid, const FString& InResourceKey, const UPCGPin* InUpstreamPin)
+			: FromGrid(InFromGrid)
 			, ToGrid(InToGrid)
 			, GenerationGrid(InGenerationGrid)
 			, ResourceKey(InResourceKey)
@@ -524,18 +523,23 @@ namespace PCGGraphExecutor
 			if (IsValid(InUpstreamPin))
 			{
 				UpstreamPin = TWeakObjectPtr(InUpstreamPin);
+				UpstreamPinLabel = InUpstreamPin->Properties.Label;
 			}
 		}
 
 		//~Begin IPCGElement interface
 	public:
 		virtual bool IsGridLinkage() const override { return true; }
+		virtual bool ExecuteInternal(FPCGContext* Context) const override;
+
 	protected:
 		virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override;
 		virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 		//~End IPCGElement interface
 
 	public:
+		void OnUpstreamLinkCulled(IPCGGraphExecutionSource* InSource) const;
+
 		const UPCGPin* GetUpstreamPin() const { return UpstreamPin.Get(); }
 		uint32 GetFromGridSize() const { return FromGrid; }
 		uint32 GetToGridSize() const { return ToGrid; }
@@ -546,7 +550,6 @@ namespace PCGGraphExecutor
 #endif
 
 	private:
-		// These values are stored here so that we can compare two grid linkage elements for equivalence.
 		uint32 FromGrid = PCGHiGenGrid::UninitializedGridSize();
 		uint32 ToGrid = PCGHiGenGrid::UninitializedGridSize();
 
@@ -554,6 +557,7 @@ namespace PCGGraphExecutor
 		uint32 GenerationGrid = PCGHiGenGrid::UninitializedGridSize();
 
 		FString ResourceKey;
+		FName UpstreamPinLabel = NAME_None;
 		TWeakObjectPtr<const UPCGPin> UpstreamPin = nullptr;
 	};
 

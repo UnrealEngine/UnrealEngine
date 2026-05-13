@@ -582,23 +582,6 @@ void FPCGGraphCompiler::CreateGridLinkages(
 				const uint32 FromGrid = InOutTaskGenerationGrid[TaskInput.TaskId];
 				const uint32 ToGrid = InOutTaskGenerationGrid[TaskId];
 
-				// This lambda runs at execution time and attempts to retrieve the data from a larger grid. Capture by value is intentional.
-				auto GridLinkageOperation = [FromGrid, ToGrid, ResourceKey, InGenerationGrid, UpstreamPinLabel=UpstreamPinProps.Label](FPCGContext* InContext)
-				{
-					return PCGGraphExecutor::ExecuteGridLinkage(
-						InGenerationGrid,
-						FromGrid,
-						ToGrid,
-						ResourceKey,
-						UpstreamPinLabel,
-						static_cast<FPCGGridLinkageContext*>(InContext));
-				};
-
-				FPCGGenericElement::FContextAllocator ContextAllocator = [](const FPCGInitializeElementParams&)
-				{
-					return new FPCGGridLinkageContext();
-				};
-
 #if WITH_EDITOR
 				if (bIsCooking)
 				{
@@ -615,7 +598,7 @@ void FPCGGraphCompiler::CreateGridLinkages(
 				else
 #endif
 				{
-					LinkTask.Element = MakeShared<PCGGraphExecutor::FPCGGridLinkageElement>(GridLinkageOperation, ContextAllocator, FromGrid, ToGrid, InGenerationGrid, ResourceKey, UpstreamPin);
+					LinkTask.Element = MakeShared<PCGGraphExecutor::FPCGGridLinkageElement>(FromGrid, ToGrid, InGenerationGrid, ResourceKey, UpstreamPin);
 				}
 
 				// Now splice in the new task - redirect the downstream task to grab its input from the link task.

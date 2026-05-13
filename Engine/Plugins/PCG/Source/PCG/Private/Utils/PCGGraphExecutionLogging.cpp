@@ -502,4 +502,21 @@ namespace PCGGraphExecutionLogging
 			*InResourcePath);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
+
+	void LogGridLinkageTaskStoreNullDataOnCulled(const IPCGGraphExecutionSource* InExecutionSource, uint32 InGenerationGrid, uint32 InFromGridSize, uint32 InToGridSize, const FString& InResourcePath)
+	{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
+		if (!LogEnabled())
+		{
+			return;
+		}
+
+		UE_LOGF(LogPCG, Log, "[GRIDLINKING] [%ls] STORE NULL ON CULLED. GenerationGridSize=%u, FromGridSize=%u, ToGridSize=%u, Path=%ls",
+			*PCGLog::GetExecutionSourceName(InExecutionSource, /*bUseLabel=*/true),
+			InGenerationGrid,
+			InFromGridSize,
+			InToGridSize,
+			*InResourcePath);
+#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
+	}
 }
