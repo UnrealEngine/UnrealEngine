@@ -143,21 +143,43 @@ namespace MenuExtension_MetaHumanCharacter
 					{
 						const FMetaHumanPaletteItemKey ItemKeyToRemove = Item.GetItemKey();
 
-						if (Collection->TryRemoveItem(ItemKeyToRemove))
-						{
-							// Remove any external wardrobe items from WardrobeIndividualAssets since they are not being referenced
-							FEditorOnlyAssetReference ExternalWardrobeItem;
-							if (ItemKeyToRemove.TryGetExternalWardrobeItem(ExternalWardrobeItem))
-							{
-								if (FMetaHumanCharacterWardrobeIndividualAssets* IndividualAssets = Character->WardrobeIndividualAssets.Find(Item.SlotName))
-								{
-									IndividualAssets->Items.Remove(TSoftObjectPtr<UMetaHumanWardrobeItem>(ExternalWardrobeItem.ToSoftObjectPath()));
-								}
-							}
-						}
-						else
+						if (!Collection->TryRemoveItem(ItemKeyToRemove))
 						{
 							UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error removing {ItemKey} from {CharacterName}", ItemKeyToRemove.ToDebugString(), Character->GetName());
+						}
+					}
+
+					// Build the set of wardrobe-item soft paths still referenced by surviving palette items, per slot.
+					TMap<FName, TSet<FSoftObjectPath>> KeptPathsPerSlot;
+					for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
+					{
+						FEditorOnlyAssetReference ExternalWardrobeItem;
+						if (Item.GetItemKey().TryGetExternalWardrobeItem(ExternalWardrobeItem))
+						{
+							KeptPathsPerSlot.FindOrAdd(Item.SlotName).Add(ExternalWardrobeItem.ToSoftObjectPath());
+						}
+					}
+
+					// Prune WardrobeIndividualAssets: drop entries no longer referenced by any surviving palette item,
+					// then drop slot entries left empty.
+					for (auto SlotIt = Character->WardrobeIndividualAssets.CreateIterator(); SlotIt; ++SlotIt)
+					{
+						const TSet<FSoftObjectPath>* KeptPaths = KeptPathsPerSlot.Find(SlotIt.Key());
+
+						const int32 RemovedCount = SlotIt.Value().Items.RemoveAll(
+							[KeptPaths](const TSoftObjectPtr<UMetaHumanWardrobeItem>& WardrobeItem)
+							{
+								return !KeptPaths || !KeptPaths->Contains(WardrobeItem.ToSoftObjectPath());
+							});
+
+						if (RemovedCount > 0)
+						{
+							Character->Modify();
+						}
+
+						if (SlotIt.Value().Items.IsEmpty())
+						{
+							SlotIt.RemoveCurrent();
 						}
 					}
 				}
@@ -206,7 +228,7 @@ namespace MenuExtension_MetaHumanCharacter
 									}
 									{
 										const FText Label = LOCTEXT("MetaHumanCharacter_RemoveUnusedWardrobeItems", "Remove Unused Wardrobe Items");
-										const FText Tooltip = LOCTEXT("MetaHumanCharacter_RemoveUnusedWardrobeItemsTooltip", "Removes referecens to unused wardrobe items from this character."
+										const FText Tooltip = LOCTEXT("MetaHumanCharacter_RemoveUnusedWardrobeItemsTooltip", "Removes references to unused wardrobe items from this character."
 																														 "Useful to prevent invalid references when packaging the character for Fab");
 										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
 										const FUIAction UIAction = FUIAction(
