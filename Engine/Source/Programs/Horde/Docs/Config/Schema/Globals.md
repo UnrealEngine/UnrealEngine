@@ -290,8 +290,7 @@ Name | Description
 ---- | -----------
 `None` | Not specified
 `Initial` | Initial version number
-`PoolsInConfigFiles` | Ability to add/remove pools via the REST API is removed. Pools should be configured through globals.json instead.
-`IncrementalPoolMigration` | Safe hybrid mode for incremental pool migration. Pools are read from both config files and the database, with deduplication. Config file pools take priority — database pools with matching IDs are skipped. The pool editor UI remains visible for database-managed pools. Use /api/v1/server/migrate/pool-config to export remaining database pools.
+`PoolsInConfigFiles` | All pools are managed through config files. Database pool reads are disabled.
 `Latest` | Latest version number
 `LatestPlusOne` | One after the last defined version number
 
@@ -352,7 +351,6 @@ Name | Description
 `fleetManagers` | [FleetManagerInfo](#fleetmanagerinfo)`[]`<br>List of fleet managers for this pool. The first strategy with a matching condition will be picked. If empty or no conditions match, a default fleet manager will be used.
 `leaseUtilizationSettings` | [LeaseUtilizationSettings](#leaseutilizationsettings)<br>Settings for lease utilization pool sizing strategy (if used)
 `jobQueueSettings` | [JobQueueSettings](#jobqueuesettings)<br>Settings for job queue pool sizing strategy (if used)
-`computeQueueAwsMetricSettings` | [ComputeQueueAwsMetricSettings](#computequeueawsmetricsettings)<br>
 
 ## PoolColor (Enum)
 

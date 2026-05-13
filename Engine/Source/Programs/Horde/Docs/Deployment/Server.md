@@ -56,7 +56,7 @@ For additional guidance, see the comments within the YAML file.
 We don't provide any prebuilt binaries for running the server on Mac, though it's relatively straightforward to
 install all the prerequisites using [Homebrew](https://brew.sh/).
 
-1. Install the .NET 8 SDK
+1. Install the .NET 10 SDK
 
     ```bash
     brew install dotnet-sdk

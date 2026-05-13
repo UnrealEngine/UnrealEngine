@@ -45,7 +45,7 @@ UnrealGameSync can be [found here](https://dev.epicgames.com/documentation/en-us
 
 ## Installation (Mac)
 
-1. Install the [.NET 8 Runtime](https://dotnet.microsoft.com/en-us/download) and
+1. Install the [.NET 10 Runtime](https://dotnet.microsoft.com/en-us/download) and
    [Helix Command Line Tools](https://www.perforce.com/products/helix-core-apps/command-line-client).
 
 2. Open a terminal and run:
@@ -61,7 +61,7 @@ UnrealGameSync can be [found here](https://dev.epicgames.com/documentation/en-us
 
 ## Installation (Linux)
 
-1. Install the [.NET 8 Runtime](https://dotnet.microsoft.com/en-us/download) and
+1. Install the [.NET 10 Runtime](https://dotnet.microsoft.com/en-us/download) and
    [Helix Command Line Tools](https://www.perforce.com/products/helix-core-apps/command-line-client).
 
 2. Open a terminal and run:

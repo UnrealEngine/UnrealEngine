@@ -29,6 +29,6 @@ The Horde Automation Hub surfaces individual and suite [Gauntlet](https://docs.u
 
     ![Automation Labels](../Images/Tutorial-TestAutomation-Labels.png)
 
-3. Once completed the test results will be availble in the [Automation Hub](../Config/AutomationHub.md) which features finely grained filters and views that can cross compare platforms and streams.
+3. Once completed the test results will be availble in the [Automation Hub](../Config/TestAutomationHub.md) which features finely grained filters and views that can cross compare platforms and streams.
 
     ![Test Results](../Images/Tutorial-TestAutomation-TestResult.png)
