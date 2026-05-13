@@ -126,6 +126,8 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 	CanDeleteDelegate = InArgs._CanDelete;
 	OnDeletedFolderDelegate = InArgs._OnDeletedFolder;
 	CanDeleteFolderDelegate = InArgs._CanDeleteFolder;
+	OnApplyHeadOnlyDelegate = InArgs._OnApplyHeadOnly;
+	OnApplyBodyOnlyDelegate = InArgs._OnApplyBodyOnly;
 
 	Thumbnail = GenerateThumbnailWidget();
 
@@ -513,10 +515,34 @@ TSharedRef<SWidget> SMetaHumanCharacterAssetViewItem::GenerateAssetItemContextMe
 			NAME_None,
 			EUserInterfaceActionType::Button
 		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AssetViewItem_ApplyHeadOnly_Label", "Apply Head Only"),
+			LOCTEXT("AssetViewItem_ApplyHeadOnly_Tooltip", "Apply only the head part of this preset"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &SMetaHumanCharacterAssetViewItem::OnApplyHeadOnlyClicked))
+		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AssetViewItem_ApplyBodyOnly_Label", "Apply Body Only"),
+			LOCTEXT("AssetViewItem_ApplyBodyOnly_Tooltip", "Apply only the body part of this preset"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &SMetaHumanCharacterAssetViewItem::OnApplyBodyOnlyClicked))
+		);
 	}
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
+}
+
+void SMetaHumanCharacterAssetViewItem::OnApplyHeadOnlyClicked()
+{
+	OnApplyHeadOnlyDelegate.ExecuteIfBound(AssetItem);
+}
+
+void SMetaHumanCharacterAssetViewItem::OnApplyBodyOnlyClicked()
+{
+	OnApplyBodyOnlyDelegate.ExecuteIfBound(AssetItem);
 }
 
 const FSlateBrush* SMetaHumanCharacterAssetViewItem::GetAssetAreaOverlayBackgroundImage() const
@@ -756,6 +782,8 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 	IsItemChecked = InArgs._IsItemChecked;
 	IsItemAvailable = InArgs._IsItemAvailable;
 	IsItemActive = InArgs._IsItemActive;
+	OnItemApplyHeadOnlyDelegate = InArgs._OnItemApplyHeadOnly;
+	OnItemApplyBodyOnlyDelegate = InArgs._OnItemApplyBodyOnly;
 
 	AssetThumbnailPool = MakeShared<FAssetThumbnailPool>(ThumbnailPoolSize);
 
@@ -1175,6 +1203,8 @@ TSharedRef<ITableRow> SMetaHumanCharacterEditorAssetsView::OnGenerateTile(TShare
 		.CanDelete(CanDeleteItemDelegate)
 		.OnDeletedFolder(this, &SMetaHumanCharacterEditorAssetsView::OnDeletedFolder)
 		.CanDeleteFolder(this, &SMetaHumanCharacterEditorAssetsView::CanDeleteFolder)
+		.OnApplyHeadOnly(OnItemApplyHeadOnlyDelegate)
+		.OnApplyBodyOnly(OnItemApplyBodyOnlyDelegate)
 		.ToolTipText(LOCTEXT("AssetViewItem_Tooltip", "Double click to apply to MetaHuman."));
 	
 	TableRowWidget->SetContent(Item);
@@ -1325,6 +1355,8 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Construct(const FArguments& InArg
 	IsItemChecked = InArgs._IsItemChecked;
 	IsItemAvailable = InArgs._IsItemAvailable;
 	IsItemActive = InArgs._IsItemActive;
+	OnItemApplyHeadOnlyDelegate = InArgs._OnItemApplyHeadOnly;
+	OnItemApplyBodyOnlyDelegate = InArgs._OnItemApplyBodyOnly;
 
 	ChildSlot
 		[
@@ -1791,6 +1823,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(
 		.OnHadleVirtualItem(OnHandleVirtualItemDelegate)
 		.OnFolderDeleted(OnFolderDeletedDelegate)
 		.CanDeleteFolder(CanDeleteFolderDelegate)
+		.OnItemApplyHeadOnly(OnItemApplyHeadOnlyDelegate)
+		.OnItemApplyBodyOnly(OnItemApplyBodyOnlyDelegate)
 		.Visibility_Lambda([ArrowButton]()
 			{
 				return ArrowButton->IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;

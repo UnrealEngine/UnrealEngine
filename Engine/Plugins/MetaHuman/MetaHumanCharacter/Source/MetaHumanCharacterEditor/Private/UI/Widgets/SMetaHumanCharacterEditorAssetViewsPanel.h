@@ -140,6 +140,12 @@ public:
 		/** Called to get wheter the owner folder of this item can be deleted. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, CanDeleteFolder)
 
+		/** Called when "Apply Head Only" is selected from the context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnApplyHeadOnly)
+
+		/** Called when "Apply Body Only" is selected from the context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnApplyBodyOnly)
+
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
@@ -160,6 +166,12 @@ private:
 
 	/** Generates the context menu for this item. */
 	TSharedRef<SWidget> GenerateAssetItemContextMenu();
+
+	/** Executes the OnApplyHeadOnly delegate for this item. */
+	void OnApplyHeadOnlyClicked();
+
+	/** Executes the OnApplyBodyOnly delegate for this item. */
+	void OnApplyBodyOnlyClicked();
 
 	/** Gets the context menu unique name. */
 	FName GetContextMenuName() const { return FName(TEXT("MetaHumanCharacter.AssetViewItem.ContextMenu")); }
@@ -247,6 +259,12 @@ private:
 
 	/** The delegate to execute to get wheter the owner folder of this item can be deleted. */
 	FMetaHumanCharacterEditorOnGetItemState CanDeleteFolderDelegate;
+
+	/** The delegate to execute when "Apply Head Only" is selected from the context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnApplyHeadOnlyDelegate;
+
+	/** The delegate to execute when "Apply Body Only" is selected from the context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnApplyBodyOnlyDelegate;
 
 	/** Reference to the thumbnail widget. */
 	TSharedPtr<SWidget> Thumbnail;
@@ -365,6 +383,12 @@ public:
 
 		/** Called to get the item active state. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, IsItemActive)
+
+		/** Called when "Apply Head Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyHeadOnly)
+
+		/** Called when "Apply Body Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyBodyOnly)
 
 	SLATE_END_ARGS()
 
@@ -505,6 +529,12 @@ private:
 	/** The delegate to execute to get the item active state. */
 	FMetaHumanCharacterEditorOnGetItemState IsItemActive;
 
+	/** The delegate to execute when "Apply Head Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyHeadOnlyDelegate;
+
+	/** The delegate to execute when "Apply Body Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyBodyOnlyDelegate;
+
 	/** Keeps track of the subscriber handle to the directory observer. */
 	FDelegateHandle SubscriberHandle;
 
@@ -638,6 +668,12 @@ public:
 
 		/** Called to get the item active state. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, IsItemActive)
+
+		/** Called when "Apply Head Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyHeadOnly)
+
+		/** Called when "Apply Body Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyBodyOnly)
 
 	SLATE_END_ARGS()
 
@@ -792,6 +828,12 @@ private:
 
 	/** The delegate to execute to get the item active state. */
 	FMetaHumanCharacterEditorOnGetItemState IsItemActive;
+
+	/** The delegate to execute when "Apply Head Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyHeadOnlyDelegate;
+
+	/** The delegate to execute when "Apply Body Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyBodyOnlyDelegate;
 
 	/** Timer handle used when asset views refresh is requested. */
 	FTimerHandle RefreshAssetViewsTimerHandle;

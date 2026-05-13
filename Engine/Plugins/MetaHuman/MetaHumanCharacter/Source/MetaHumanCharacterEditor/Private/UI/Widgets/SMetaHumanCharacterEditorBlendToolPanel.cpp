@@ -291,6 +291,8 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 	OnItemActivatedDelegate = InArgs._OnItemActivated;
 	OnOverrideItemThumbnailDelegate = InArgs._OnOverrideItemThumbnail;
 	OnFilterAssetDataDelegate = InArgs._OnFilterAssetData;
+	OnItemApplyHeadOnlyDelegate = InArgs._OnItemApplyHeadOnly;
+	OnItemApplyBodyOnlyDelegate = InArgs._OnItemApplyBodyOnly;
 
 	CharacterWeakPtr = InCharacter;
 	BlendToolWeakPtr = InBlendTool;
@@ -581,6 +583,8 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 				.OnHadleVirtualItem(this, &SMetaHumanCharacterEditorBlendToolPanel::OnHandleBlendVirtualItem)
 				.OnItemActivated(OnItemActivatedDelegate)
 				.OnOverrideThumbnail(OnOverrideItemThumbnailDelegate)
+				.OnItemApplyHeadOnly(OnItemApplyHeadOnlyDelegate)
+				.OnItemApplyBodyOnly(OnItemApplyBodyOnlyDelegate)
 			]
 		];
 }

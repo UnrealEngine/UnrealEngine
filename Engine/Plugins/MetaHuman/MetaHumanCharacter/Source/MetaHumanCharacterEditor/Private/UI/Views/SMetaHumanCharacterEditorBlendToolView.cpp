@@ -196,6 +196,32 @@ void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated(TSharedPtr
 	}
 }
 
+void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemApplyHeadOnly(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
+{
+	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
+	if (BlendTool && Item.IsValid())
+	{
+		const FAssetData AssetData = Item->AssetData;
+		if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetData.GetAsset()))
+		{
+			BlendTool->BlendToMetaHumanCharacterPresetHeadOnly(Character);
+		}
+	}
+}
+
+void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemApplyBodyOnly(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
+{
+	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
+	if (BlendTool && Item.IsValid())
+	{
+		const FAssetData AssetData = Item->AssetData;
+		if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetData.GetAsset()))
+		{
+			BlendTool->BlendToMetaHumanCharacterPresetBodyOnly(Character);
+		}
+	}
+}
+
 TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolView::CreateBlendToolViewBlendPanelSection()
 {
 	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
@@ -225,6 +251,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolView::CreateBlendToolViewB
 					.OnItemContentSet(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemContentSet)
 					.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemContentDeleted)
 					.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
+					.OnItemApplyHeadOnly(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemApplyHeadOnly)
+					.OnItemApplyBodyOnly(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemApplyBodyOnly)
 					.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorBlendToolView::OnOverrideItemThumbnailBrush)
 					.OnFilterAssetData(this, &SMetaHumanCharacterEditorBlendToolView::OnFilterAddAssetDataToAssetView)
 				]

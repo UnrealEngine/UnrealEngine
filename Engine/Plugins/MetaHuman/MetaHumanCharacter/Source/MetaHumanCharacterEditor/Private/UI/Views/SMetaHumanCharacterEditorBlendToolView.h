@@ -57,6 +57,12 @@ public:
 	/** Called when an item is double clicked in the presets of the blend tool panel. */
 	void OnBlendToolItemActivated(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
 
+	/** Called when "Apply Head Only" is selected from an item's context menu in the blend tool panel. */
+	void OnBlendToolItemApplyHeadOnly(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
+
+	/** Called when "Apply Body Only" is selected from an item's context menu in the blend tool panel. */
+	void OnBlendToolItemApplyBodyOnly(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
+
 private:
 	/** Creates the section widget for showing the Presets properties. */
 	TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection();

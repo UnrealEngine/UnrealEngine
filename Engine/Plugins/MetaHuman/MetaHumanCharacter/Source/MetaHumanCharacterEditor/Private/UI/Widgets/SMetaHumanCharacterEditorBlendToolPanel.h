@@ -124,6 +124,12 @@ public:
 		/* Called to determine if asset data should be added asset views. */
 		SLATE_EVENT(FMetaHumanCharacterFilterAssetData, OnFilterAssetData)
 
+		/** Called when "Apply Head Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyHeadOnly)
+
+		/** Called when "Apply Body Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyBodyOnly)
+
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
@@ -143,6 +149,12 @@ public:
 
 	/** The delegate to execute to override the item thumbnail brush. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnOverrideItemThumbnailDelegate;
+
+	/** The delegate to execute when "Apply Head Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyHeadOnlyDelegate;
+
+	/** The delegate to execute when "Apply Body Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyBodyOnlyDelegate;
 
 	FMetaHumanCharacterFilterAssetData OnFilterAssetDataDelegate;
 
