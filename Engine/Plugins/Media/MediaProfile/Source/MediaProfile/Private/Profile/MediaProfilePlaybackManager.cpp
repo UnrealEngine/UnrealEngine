@@ -366,6 +366,61 @@ namespace MediaProfilePlaybackManager
 		} CachedViewportFlags;
 #endif
 	};
+
+	/** Keeps track of what media textures are being captured by media outputs in the media profile to help determine when the captures should be automatically restarted on changes */
+	class FMediaTextureCapture
+	{
+	public:
+		FMediaTextureCapture(UMediaOutput* InMediaOutput)
+			: MediaOutput(InMediaOutput)
+		{ }
+
+		/** Updates the media texture and capture options of the media texture capture */
+		void UpdateMediaTexture(UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, const FMediaCaptureTransform& InCaptureTransform, bool bInAutoRestartCapture)
+		{
+			MediaTexture = InMediaTexture;
+			CaptureOptions = InCaptureOptions;
+			CaptureTransform = InCaptureTransform;
+			bAutoRestartCapture = bInAutoRestartCapture;
+			
+			if (MediaTexture.IsValid())
+			{
+				LastMediaTextureSize = FIntPoint(MediaTexture->GetWidth(), MediaTexture->GetHeight());
+			}
+		}
+		
+		/** Checks whether the media texture has changed size since the last check */
+		bool NeedsCaptureRestart()
+		{
+			if (!MediaOutput.IsValid() || !MediaTexture.IsValid())
+			{
+				return false;
+			}
+			
+			const FIntPoint MediaTextureSize = FIntPoint(MediaTexture->GetWidth(), MediaTexture->GetHeight());
+			const bool bTextureSizeChanged = MediaTextureSize != LastMediaTextureSize;
+			LastMediaTextureSize = MediaTextureSize;
+			return bTextureSizeChanged && bAutoRestartCapture;
+		}
+		
+		/** The media output that is capturing the media texture */
+		TWeakObjectPtr<UMediaOutput> MediaOutput = nullptr;
+		
+		/** The media texture being captured */
+		TWeakObjectPtr<UMediaTexture> MediaTexture = nullptr;
+		
+		/** The options the media texture capture was initialized with */
+		FMediaCaptureOptions CaptureOptions;
+		
+		/** The transform the media texture capture was initialized with */
+		FMediaCaptureTransform CaptureTransform;
+		
+		/** Whether the media texture capture can auto-restart when a change is detected */
+		bool bAutoRestartCapture = false;
+		
+		/** Keeps track of the last media texture size to recognize changes in media texture resolution that indicate a capture restart is needed */
+		FIntPoint LastMediaTextureSize = FIntPoint::ZeroValue;
+	};
 }
 
 bool MediaProfilePlaybackManager::IsActiveViewportCaptureAllowed()
@@ -434,6 +489,57 @@ UMediaProfilePlaybackManager::~UMediaProfilePlaybackManager()
 #else
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 #endif
+}
+
+void UMediaProfilePlaybackManager::Tick(float DeltaTime)
+{
+	using namespace MediaProfilePlaybackManager;
+	
+	TArray<TSharedPtr<FMediaTextureCapture>> ChangedMediaTextures;
+	for (TSharedPtr<FMediaTextureCapture>& MediaTextureCapture : MediaTextureCaptures)
+	{
+		if (!MediaTextureCapture.IsValid())
+		{
+			continue;
+		}
+		
+		if (MediaTextureCapture->NeedsCaptureRestart())
+		{
+			ChangedMediaTextures.Add(MediaTextureCapture);
+		}
+	}
+	
+	for (TSharedPtr<FMediaTextureCapture>& ChangedMediaTexture : ChangedMediaTextures)
+	{
+		RestartMediaTextureOutput(
+			ChangedMediaTexture->MediaOutput.Get(),
+			ChangedMediaTexture->MediaTexture.Get(), 
+			ChangedMediaTexture->CaptureOptions,
+			ChangedMediaTexture->CaptureTransform,
+			ChangedMediaTexture->bAutoRestartCapture);
+	}
+}
+
+ETickableTickType UMediaProfilePlaybackManager::GetTickableTickType() const
+{
+	return HasAnyFlags(RF_ClassDefaultObject) ? ETickableTickType::Never : ETickableTickType::Conditional;
+}
+
+bool UMediaProfilePlaybackManager::IsTickable() const
+{
+	// Keep track of whether the media textures being captured have changed size, requiring a capture restart
+	// Check every tick if their size has changed, and if so, call Restart on the capture
+	return !MediaTextureCaptures.IsEmpty();
+}
+
+UWorld* UMediaProfilePlaybackManager::GetTickableGameObjectWorld() const
+{
+	return GetWorld();
+}
+
+TStatId UMediaProfilePlaybackManager::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UMediaProfilePlaybackManager, STATGROUP_Tickables);
 }
 
 UMediaTexture* UMediaProfilePlaybackManager::GetSourceMediaTextureFromIndex(int32 InMediaSourceIndex) const
@@ -1096,6 +1202,18 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenMediaTextureOutputFromIndex(int
 
 	if (MediaCapture->CaptureMediaTexture(InMediaTexture, InCaptureOptions, InTransform.GetRotationValue(true), InTransform.GetScaleValue()))
 	{
+		int32 MediaTextureCaptureIndex = MediaTextureCaptures.IndexOfByPredicate([MediaOutput](const TSharedPtr<MediaProfilePlaybackManager::FMediaTextureCapture>& InOutputMediaTexture)
+		{
+			return InOutputMediaTexture->MediaOutput == MediaOutput;
+		});
+
+		if (MediaTextureCaptureIndex == INDEX_NONE)
+		{
+			MediaTextureCaptureIndex = MediaTextureCaptures.Add(MakeShared<MediaProfilePlaybackManager::FMediaTextureCapture>(MediaOutput));
+		}
+
+		MediaTextureCaptures[MediaTextureCaptureIndex]->UpdateMediaTexture(InMediaTexture, InCaptureOptions, InTransform, bAutoRestartCapture);
+
 #if WITH_EDITOR
 		if (bAutoRestartCapture)
 		{
@@ -1658,6 +1776,7 @@ void UMediaProfilePlaybackManager::Cleanup()
 
 	ManagedOutputViewports.Empty();
 	ActiveOutputViewports.Empty();
+	MediaTextureCaptures.Empty();
 
 #if WITH_EDITOR
 	FEditorDelegates::PostPIEStarted.RemoveAll(this);
@@ -1680,6 +1799,11 @@ void UMediaProfilePlaybackManager::CleanUpCaptureResources(UMediaOutput* InMedia
 	ActiveOutputViewports.RemoveAll([InMediaOutput](const TSharedPtr<MediaProfilePlaybackManager::FActiveViewport>& InViewport)
 	{
 		return InViewport->MediaOutput == InMediaOutput;
+	});
+
+	MediaTextureCaptures.RemoveAll([InMediaOutput](const TSharedPtr<MediaProfilePlaybackManager::FMediaTextureCapture>& InMediaTextureCapture)
+	{
+		return !InMediaTextureCapture.IsValid() || InMediaTextureCapture->MediaOutput.Get() == InMediaOutput;
 	});
 
 #if WITH_EDITOR

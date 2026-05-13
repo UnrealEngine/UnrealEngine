@@ -10,6 +10,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Core",
+					"Engine"
 				});
 				
 			
@@ -17,7 +18,6 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"CoreUObject",
-					"Engine",
 					"MediaAssets",
 					"MediaIOCore"
 				});

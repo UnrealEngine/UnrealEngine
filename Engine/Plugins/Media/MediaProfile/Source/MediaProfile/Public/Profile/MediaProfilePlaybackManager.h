@@ -5,6 +5,7 @@
 #include "UObject/Object.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/TimerHandle.h"
+#include "Tickable.h"
 #include "UObject/SoftObjectPtr.h"
 
 #include "MediaProfilePlaybackManager.generated.h"
@@ -26,6 +27,7 @@ namespace MediaProfilePlaybackManager
 {
 	class FManagedViewport;
 	class FActiveViewport;
+	class FMediaTextureCapture;
 	
 	/**
 	 * Queries a config property (MediaProfile.bAllowActiveViewportCapture, in DefaultEngine.ini) to determine if active viewport capture is allowed.
@@ -42,7 +44,7 @@ namespace MediaProfilePlaybackManager
 
 /** Manages playback of media items within a media profile */
 UCLASS()
-class MEDIAPROFILE_API UMediaProfilePlaybackManager : public UObject
+class MEDIAPROFILE_API UMediaProfilePlaybackManager : public UObject, public FTickableGameObject
 {
 	GENERATED_BODY()
 
@@ -54,6 +56,16 @@ public:
 	virtual ~UMediaProfilePlaybackManager() override;
 	
 public:
+	//~ Begin FTickableGameObject
+	virtual void Tick(float DeltaTime) override;
+	virtual ETickableTickType GetTickableTickType() const override;
+	virtual bool IsTickable() const override;
+	virtual UWorld* GetTickableGameObjectWorld() const override;
+	virtual TStatId GetStatId() const override;
+	virtual bool IsTickableInEditor() const override { return true; }
+	virtual bool IsTickableWhenPaused() const override { return true; }
+	//~ End FTickableGameObject
+	
 	/**
 	 * Gets the media texture that is outputting the specified media source
 	 * @param InMediaSourceIndex The index of the media source within the media profile
@@ -454,6 +466,9 @@ private:
 
 	/** A list of active viewports that are being captured from */
 	TArray<TSharedPtr<MediaProfilePlaybackManager::FActiveViewport>> ActiveOutputViewports;
+
+	/** A list of media textures that are being captured from */
+	TArray<TSharedPtr<MediaProfilePlaybackManager::FMediaTextureCapture>> MediaTextureCaptures;
 
 	/** Keeps track of which captures have reported an error with the capture */
 	TSet<TObjectPtr<UMediaCapture>> CapturesWithError;
