@@ -6540,7 +6540,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 	}
 	else
 	{
-		FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ InImportParams.bAdaptNeck };
+		FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ !InImportParams.bIsolateHeadFromBody };
 
 		const bool bFitted = FitToFaceDna(InMetaHumanCharacter, InFaceDna, FitToTargetOptions);
 
@@ -6731,7 +6731,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(UMetaHum
 		return ErrorCode;
 	}
 
-	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ InImportParams.bAdaptNeck};
+	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ !InImportParams.bIsolateHeadFromBody};
 
 	const bool bFitted = FitStateToTargetVertices(InCharacter, ConformalVertices, FitToTargetOptions);
 

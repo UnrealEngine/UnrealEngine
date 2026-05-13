@@ -125,6 +125,12 @@ private:
 	/** Creates the section widget for showing the Body Joints properties */
 	TSharedRef<SWidget> CreateImportBodyJointsSection();
 
+	/** True if the DNA body property should be enabled (disabled when bIsolateHeadFromBody is set). */
+	bool IsDNABodyEnabled() const;
+
+	/** True if the replace mesh property should be enabled (disabled when bImportWholeRig is set). */
+	bool IsReplaceMeshEnabled() const;
+
 	/** True if the auto rig helper joints property should be enabled. */
 	bool IsAutoRigHelperJointsEnabled() const;
 
@@ -196,6 +202,9 @@ private:
 
 	/** Creates the section widget for showing the Body Joints properties */
 	TSharedRef<SWidget> CreateImportBodyJointsSection();
+
+	/** True if the body mesh property should be enabled (disabled when bIsolateHeadFromBody is set). */
+	bool IsBodyMeshEnabled() const;
 
 	/** True if the head mesh properties should be enabled. */
 	bool IsHeadMeshPropertyEnabledByClass(TSubclassOf<UStreamableRenderAsset> Class) const;

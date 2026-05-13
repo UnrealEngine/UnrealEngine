@@ -411,11 +411,11 @@ struct FImportFromDNAParams
 {
 	GENERATED_BODY()
 
-	// Blend the neck area with the body
+	// Separates the head from the body, preventing the head being updated by any body changes
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options")
-	bool bAdaptNeck = true;
+	bool bIsolateHeadFromBody = false;
 
-	// Set to true to import the DNA and create a fully rigged Character which cannot be edited (and any other options will be ignored); if false, the DNA will be fitted to give an editable mesh
+	// When enabled, the entire rig is replaced from the DNA file (mesh, joints, skin weights and RBFs), resulting in a fixed, non-editable body type. If unchecked, the head DNA file will only be used for neck alignment.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options")
 	bool bImportWholeRig = true;
 
@@ -443,9 +443,9 @@ struct FImportFromTemplateParams
 {
 	GENERATED_BODY()
 
-	// Blend the neck area with the body
+	// Separates the head from the body, preventing the head being updated by any body changes
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
-	bool bAdaptNeck = true;
+	bool bIsolateHeadFromBody = false;
 
 	// Get corresponding vertices from template mesh by matching the template mesh's UVs to MH standard
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")

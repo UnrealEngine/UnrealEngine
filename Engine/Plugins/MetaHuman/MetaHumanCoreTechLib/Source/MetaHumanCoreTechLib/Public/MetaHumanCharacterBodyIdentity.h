@@ -56,8 +56,8 @@ struct FConformBodyParams
 	UPROPERTY(EditAnywhere, Category = "Conform", AdvancedDisplay)
 	bool bEstimateJointsFromMesh = false;
 
-	/** When disabled, current helper joint positions and RBF weights will be preserved.
-	 * When enabled, helper joints will be repositioned to fit the new mesh, and RBF weights will be updated. */
+	/** When enabled, helper joints will be repositioned to fit the new mesh, and RBF weights will be updated.
+	 * When disabled, current helper joint positions and RBF weights will be preserved. */
 	UPROPERTY(EditAnywhere, Category = "Import Mesh")
 	bool bAutoRigHelperJoints = true;
 
