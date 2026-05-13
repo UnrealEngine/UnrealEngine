@@ -5,6 +5,7 @@
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGHelpers.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "PVCommon.h"
 
@@ -19,11 +20,11 @@ UPVPointScatterSettings::UPVPointScatterSettings(const FObjectInitializer& InObj
 		DebugSettings.PointScale = 0.5f;
 		DebugSettings.ScaleMethod = EPCGDebugVisScaleMethod::Relative;
 
-		static const FSoftObjectPath PointMeshPath(TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/SM_Cone.SM_Cone"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> PointMeshFinder(TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/SM_Cone.SM_Cone"));
 
-		if (UStaticMesh* PointMeshAsset = Cast<UStaticMesh>(PointMeshPath.TryLoad()))
+		if (PointMeshFinder.Succeeded())
 		{
-			DebugSettings.PointMesh = PointMeshAsset;
+			DebugSettings.PointMesh = PointMeshFinder.Object;
 		}
 #endif
 		
