@@ -20,22 +20,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCopyPasteMixedBrushAndActorTest, "System.Edito
 bool FCopyPasteMixedBrushAndActorTest::RunTest(const FString& Parameters)
 {
 	UWorld* World = FAutomationEditorCommonUtils::CreateNewMap();
-	if (!TestNotNull(TEXT("CreateNewMap returned a world"), World))
-	{
-		return false;
-	}
+	UTEST_NOT_NULL(TEXT("CreateNewMap returned a world"), World);
 
 	AUnrealEdCopyPasteTestActor* TestActor = World->SpawnActor<AUnrealEdCopyPasteTestActor>();
 	ATriggerVolume* Brush = World->SpawnActor<ATriggerVolume>();
 
-	if (!TestNotNull(TEXT("Spawned non-brush test actor"), TestActor))
-	{
-		return false;
-	}
-	if (!TestNotNull(TEXT("Spawned brush"), Brush))
-	{
-		return false;
-	}
+	UTEST_NOT_NULL(TEXT("Spawned non-brush test actor"), TestActor);
+	UTEST_NOT_NULL(TEXT("Spawned brush"), Brush);
 
 	TestActor->TestTag = TEXT("NonBrush");
 
@@ -72,14 +63,8 @@ bool FCopyPasteMixedBrushAndActorTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	if (!TestNotNull(TEXT("Pasted non-brush actor located"), PastedTestActor))
-	{
-		return false;
-	}
-	if (!TestNotNull(TEXT("Pasted brush located"), PastedBrush))
-	{
-		return false;
-	}
+	UTEST_NOT_NULL(TEXT("Pasted non-brush actor located"), PastedTestActor);
+	UTEST_NOT_NULL(TEXT("Pasted brush located"), PastedBrush);
 
 	// Non-brush path (Pass 1a create + Pass 1b properties): TestTag must round-trip.
 	TestEqual(TEXT("Pasted non-brush retained TestTag"), PastedTestActor->TestTag, FName(TEXT("NonBrush")));

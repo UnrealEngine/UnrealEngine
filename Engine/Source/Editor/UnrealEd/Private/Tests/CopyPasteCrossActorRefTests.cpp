@@ -99,38 +99,14 @@ bool FCopyPasteCrossActorSubObjectRefTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	if (!TestNotNull(TEXT("Pasted A located by TestTag"), PastedA))
-	{
-		return false;
-	}
-	if (!TestNotNull(TEXT("Pasted B located by TestTag"), PastedB))
-	{
-		return false;
-	}
-	if (!TestNotNull(TEXT("Pasted A has a default TestComponent sub-object"), PastedA->TestComponent.Get()))
-	{
-		return false;
-	}
-	if (!TestNotNull(TEXT("Pasted B has a default TestComponent sub-object"), PastedB->TestComponent.Get()))
-	{
-		return false;
-	}
-	if (!TestNotNull(TEXT("Pasted A has an InstanceSubobject"), PastedA->InstanceSubobject.Get()))
-	{
-		return false;
-	}
-	if (!TestNotNull(TEXT("Pasted B has an InstanceSubobject"), PastedB->InstanceSubobject.Get()))
-	{
-		return false;
-	}
-	if (!TestNotNull(TEXT("Pasted A has a NestedSubobject"), PastedA->InstanceSubobject->NestedSubobject.Get()))
-	{
-		return false;
-	}
-	if (!TestNotNull(TEXT("Pasted B has a NestedSubobject"), PastedB->InstanceSubobject->NestedSubobject.Get()))
-	{
-		return false;
-	}
+	UTEST_NOT_NULL(TEXT("Pasted A located by TestTag"), PastedA);
+	UTEST_NOT_NULL(TEXT("Pasted B located by TestTag"), PastedB);
+	UTEST_NOT_NULL(TEXT("Pasted A has a default TestComponent sub-object"), PastedA->TestComponent.Get());
+	UTEST_NOT_NULL(TEXT("Pasted B has a default TestComponent sub-object"), PastedB->TestComponent.Get());
+	UTEST_NOT_NULL(TEXT("Pasted A has an InstanceSubobject"), PastedA->InstanceSubobject.Get());
+	UTEST_NOT_NULL(TEXT("Pasted B has an InstanceSubobject"), PastedB->InstanceSubobject.Get());
+	UTEST_NOT_NULL(TEXT("Pasted A has a NestedSubobject"), PastedA->InstanceSubobject->NestedSubobject.Get());
+	UTEST_NOT_NULL(TEXT("Pasted B has a NestedSubobject"), PastedB->InstanceSubobject->NestedSubobject.Get());
 
 	// Instance sub-objects must be deep-copied (distinct from originals, outer'd to the pasted actors).
 	TestEqual(TEXT("Pasted A's InstanceSubobject is owned by pasted A"), PastedA->InstanceSubobject->GetOuter(), static_cast<UObject*>(PastedA));
