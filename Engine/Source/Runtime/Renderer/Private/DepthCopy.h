@@ -40,5 +40,13 @@ public:
 // This one does a depth buffer copy via pixel shader depth output. This is valid on some platform having moore complex HTile management.
 void AddViewDepthCopyPSPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SourceSceneDepthTexture, FRDGTextureRef DestinationDepthTexture, bool bKeepDestStencil = false);
 
+enum class EDepthCopyStencilMode : uint8
+{
+	Clear,  // Zero stencil - PS path
+	Keep,   // Preserve destination stencil - allows fast CS+HTILE path when available
+};
+
+void AddViewDepthCopyPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SourceDepthTexture, FRDGTextureRef DestinationDepthTexture, EDepthCopyStencilMode StencilMode = EDepthCopyStencilMode::Clear);
+
 };
 
