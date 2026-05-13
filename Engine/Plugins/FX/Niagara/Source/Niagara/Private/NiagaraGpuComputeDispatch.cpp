@@ -882,7 +882,7 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 			NewInstanceCount = FMath::Min(NewInstanceCount, MaxBufferInstances);
 
 			// Calculate new maximum count
-			NewInstanceCount = FMath::Max(ComputeContext->CurrentMaxInstances_RT, NewInstanceCount);
+			ComputeContext->CurrentMaxInstances_RT = FMath::Max(ComputeContext->CurrentMaxInstances_RT, NewInstanceCount);
 
 			if (!GNiagaraBatcherFreeBufferEarly || (NewInstanceCount > 0))
 			{
