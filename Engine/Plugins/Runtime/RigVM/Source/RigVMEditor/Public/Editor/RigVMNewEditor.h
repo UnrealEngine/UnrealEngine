@@ -94,6 +94,9 @@ protected:
 	UE_API virtual void OnBlueprintChangedInnerImpl(IRigVMEditorAssetInterface* InBlueprint, bool bIsJustBeingCompiled) override;
 	UE_API virtual void RefreshEditorsImpl(ERefreshRigVMEditorReason::Type Reason) override;
 	UE_API virtual void SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents) override;
+
+	/** Called when the graph canvas was double clicked */
+	UE_API void HandleGraphCanvasDoubleClicked(UEdGraph* InGraph);
 	UE_API void OnClosedActionMenu(UEdGraph* InEdGraph) const;
 	UE_API virtual FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed) override;
 	UE_API virtual void AddReferencedObjectsImpl(FReferenceCollector& Collector) override;
@@ -244,6 +247,10 @@ protected:
 	bool bIsActionMenuContextSensitive;
 
 	FName ElementInDetailsPanel = NAME_None;
+
+	/** Last frame in which the graph was double clicked. Useful to filter excess double clicks in a single frame */
+	uint64 LastDoubleClickFrame = TNumericLimits<uint64>::Max();
+
 	UE_API void HandlePreVariablesChanged(FName InName);
 	UE_API void HandlePostVariablesChanged(FName InName);
 };

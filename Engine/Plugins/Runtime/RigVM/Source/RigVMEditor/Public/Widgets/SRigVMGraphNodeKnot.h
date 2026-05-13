@@ -18,6 +18,7 @@ class SRigVMGraphNodeKnot : public SGraphNodeKnot
 	// SGraphNode interface
 	UE_API virtual void EndUserInteraction() const override;
 	UE_API virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
+	UE_API virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
 
 	UE_API void HandleNodeBeginRemoval();
 	UE_API void UpdateGraphNode() override;

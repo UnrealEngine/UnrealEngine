@@ -8,8 +8,11 @@
 #include "BlueprintEditorTabs.h"
 #include "IMessageLogListing.h"
 #include "K2Node_Composite.h"
+#include "EdGraph/RigVMEdGraph.h"
 #include "RigVMSettings.h"
 #include "SGraphPanel.h"
+#include "SGraphNode.h"
+#include "SGraphPin.h"
 #include "SRigVMGraphTitleBar.h"
 #include "UnrealEdGlobals.h"
 #include "Editor/SRigVMActionMenu.h"
@@ -1731,10 +1734,251 @@ void FRigVMNewEditor::SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor
 	// InEvents.OnDoubleClicked = SGraphEditor::FOnDoubleClicked::CreateSP(this, &FRigVMNewEditor::NavigateToParentGraphByDoubleClick);
 	//
 
+	// Direct Reroute Node Editing feature (URigVMEditorSettings::bDirectRerouteNodeEditing).
+	// Bound only in the new editor - the legacy editor must preserve
+	// FBlueprintEditor::NavigateToParentGraphByDoubleClick on its canvas double-click.
+	InEvents.OnDoubleClicked = SGraphEditor::FOnDoubleClicked::CreateSP(this, &FRigVMNewEditor::HandleGraphCanvasDoubleClicked, InGraph);
+
 	// Custom menu for K2 schemas
 	if(InGraph->Schema != nullptr && InGraph->Schema->IsChildOf(UEdGraphSchema_K2::StaticClass()))
 	{
 		InEvents.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateSP(this, &FRigVMNewEditor::OnCreateGraphActionMenu);
+	}
+}
+
+void FRigVMNewEditor::HandleGraphCanvasDoubleClicked(UEdGraph* InGraph)
+{
+	URigVMEdGraph* RigEdGraph = Cast<URigVMEdGraph>(InGraph);
+	URigVMController* Controller = RigEdGraph ? RigEdGraph->GetController() : nullptr;
+	const URigVMGraph* RigGraph = RigEdGraph ? RigEdGraph->GetModel() : nullptr;
+	const TSharedPtr<SGraphEditor> GraphEditor = GetGraphEditor(InGraph);
+	SGraphPanel* Panel = GraphEditor.IsValid() ? GraphEditor->GetGraphPanel() : nullptr;
+	if (!RigEdGraph ||
+		!Controller ||
+		!RigGraph ||
+		!GraphEditor.IsValid() ||
+		!Panel)
+	{
+		return;
+	}
+
+	const IRigVMClientHost* ClientHost = RigGraph->GetImplementingOuter<IRigVMClientHost>();
+	const UClass* SettingsClass = ClientHost ? ClientHost->GetRigVMEditorSettingsClass() : URigVMEditorSettings::StaticClass();
+	const URigVMEditorSettings* Settings = GetDefault<URigVMEditorSettings>(SettingsClass);
+	if (!Settings->bDirectRerouteNodeEditing)
+	{
+		return;
+	}
+
+	// Adding reroute nodes can be slow, hence do only once per frame,
+	// to avoid any oddities when clicking faster than frame time
+	if (GFrameCounter == LastDoubleClickFrame)
+	{
+		return;
+	}
+	LastDoubleClickFrame = GFrameCounter;
+
+	// Similar to Graph Editor's FConnectionDrawingPolicy::CheckSplineConnectionOverlapWithCursor
+	float Zoom = 1.f;
+	FVector2f IgnoredViewLoc(ForceInitToZero);
+	GraphEditor->GetViewLocation(IgnoredViewLoc, Zoom);
+
+	const FVector2D CursorScreen = FVector2D(FSlateApplication::Get().GetCursorPos());
+	const FVector2D PanelLocalPos = Panel->GetCachedGeometry().AbsoluteToLocal(CursorScreen);
+	const FVector2D GraphPos = FVector2D(Panel->PanelCoordToGraphCoord(PanelLocalPos));
+
+	constexpr double HalfWidthGraph  = 100.0;
+	constexpr double HalfHeightGraph = 100.0;
+	const FBox2D SearchBox(
+		FVector2D(GraphPos.X - HalfWidthGraph,  GraphPos.Y - HalfHeightGraph),
+		FVector2D(GraphPos.X + HalfWidthGraph,  GraphPos.Y + HalfHeightGraph));
+
+	const auto GetPinGraphPos =
+		[&](URigVMPin* ModelPin, EEdGraphPinDirection Dir) -> TOptional<FVector2D>
+		{
+			const URigVMNode* Node = ModelPin ? ModelPin->GetNode() : nullptr;
+			if (!ModelPin ||
+				!Node)
+			{
+				return {};
+			}
+
+			UEdGraphNode* EdNode = RigEdGraph->FindNodeForModelNodeName(Node->GetFName());
+			UEdGraphPin* EdPin = EdNode ? EdNode->FindPin(*ModelPin->GetPinPath(), Dir) : nullptr;
+			if (!EdNode ||
+				!EdPin)
+			{
+				return {};
+			}
+
+			const TSharedPtr<SGraphNode> NodeWidget = Panel->GetNodeWidgetFromGuid(EdNode->NodeGuid);
+			const TSharedPtr<SGraphPin> PinWidget = NodeWidget.IsValid() ? NodeWidget->FindWidgetForPin(EdPin) : nullptr;
+			if (!NodeWidget.IsValid() ||
+				!PinWidget.IsValid())
+			{
+				return {};
+			}
+
+			return FVector2D(Node->GetPosition()) + FVector2D(PinWidget->GetNodeOffset());
+		};
+
+	// Detects reversed reroutes - matches the drawing policy's heuristic for tangent direction.
+	const auto IsBackwardsReroute =
+		[&](const URigVMNode* ModelNode) -> bool
+		{
+			if (!Cast<URigVMRerouteNode>(ModelNode))
+			{
+				return false;
+			}
+
+			UEdGraphNode* EdNode = RigEdGraph->FindNodeForModelNodeName(ModelNode->GetFName());
+			if (!EdNode)
+			{
+				return false;
+			}
+
+			int32 InputIdx = 0;
+			int32 OutputIdx = 0;
+			if (!EdNode->ShouldDrawNodeAsControlPointOnly(InputIdx, OutputIdx))
+			{
+				return false;
+			}
+
+			const TArray<UEdGraphPin*>& Pins = EdNode->GetAllPins();
+			if (!Pins.IsValidIndex(InputIdx) || !Pins.IsValidIndex(OutputIdx))
+			{
+				return false;
+			}
+
+			const auto AvgLinkedX = [](const UEdGraphPin* Pin) -> TOptional<double>
+			{
+				double Sum = 0.0;
+				int32 Count = 0;
+				for (UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					if (const UEdGraphNode* LinkedNode = Linked ? Linked->GetOwningNode() : nullptr)
+					{
+						Sum += LinkedNode->NodePosX;
+						++Count;
+					}
+				}
+				return Count > 0 ? TOptional<double>(Sum / Count) : TOptional<double>();
+			};
+
+			const TOptional<double> LeftAvg = AvgLinkedX(Pins[InputIdx]);
+			const TOptional<double> RightAvg = AvgLinkedX(Pins[OutputIdx]);
+			if (LeftAvg.IsSet() && RightAvg.IsSet())
+			{
+				return RightAvg.GetValue() < LeftAvg.GetValue();
+			}
+
+			const double CenterX = static_cast<double>(EdNode->NodePosX);
+			if (LeftAvg.IsSet())
+			{
+				return CenterX < LeftAvg.GetValue();
+			}
+			if (RightAvg.IsSet())
+			{
+				return RightAvg.GetValue() < CenterX;
+			}
+			return false;
+		};
+
+	// Match FRigVMEdGraphConnectionDrawingPolicy::UseLowDetailConnections().
+	const bool bLowDetail = Zoom <= 0.175f;
+
+	const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
+	constexpr int32 NumSamples = 16;
+	constexpr double MaximumTangentContribution = 4.0 / 27.0;
+
+	URigVMLink* BestLink = nullptr;
+	double BestDistSquared = TNumericLimits<double>::Max();
+
+	for (URigVMLink* Link : RigGraph->GetLinks())
+	{
+		if (!Link)
+		{
+			continue;
+		}
+
+		const TOptional<FVector2D> OptionalPoint0 = GetPinGraphPos(Link->GetSourcePin(), EGPD_Output);
+		const TOptional<FVector2D> OptionalPoint1 = GetPinGraphPos(Link->GetTargetPin(), EGPD_Input);
+		if (!OptionalPoint0.IsSet() ||
+			!OptionalPoint1.IsSet())
+		{
+			continue;
+		}
+		const FVector2D Point0 = OptionalPoint0.GetValue();
+		const FVector2D Point1 = OptionalPoint1.GetValue();
+
+		FVector2D P0Tangent = FVector2D::ZeroVector;
+		FVector2D P1Tangent = FVector2D::ZeroVector;
+		if (!bLowDetail)
+		{
+			const FVector2D SplineTangent = FVector2D(GraphEditorSettings->ComputeSplineTangent(FVector2f(Point0), FVector2f(Point1)));
+			P0Tangent = IsBackwardsReroute(Link->GetSourcePin()->GetNode()) ? -SplineTangent : SplineTangent;
+			P1Tangent = IsBackwardsReroute(Link->GetTargetPin()->GetNode()) ? -SplineTangent : SplineTangent;
+		}
+
+		// Stage 1: AABB pre-filter, skip if the spline can't reach the search box.
+		FBox2D Bounds(ForceInit);
+		Bounds += Point0;
+		Bounds += Point1;
+		if (!bLowDetail)
+		{
+			Bounds += Point0 + MaximumTangentContribution * P0Tangent;
+			Bounds += Point1 - MaximumTangentContribution * P1Tangent;
+		}
+		if (!SearchBox.Intersect(Bounds))
+		{
+			continue;
+		}
+
+		// Stage 2: Sample the spline. Only count samples that land inside the box.
+		double LinkMinDistSquared = TNumericLimits<double>::Max();
+		if (bLowDetail)
+		{
+			const FVector2D Closest = FMath::ClosestPointOnSegment2D(GraphPos, Point0, Point1);
+			if (SearchBox.IsInside(Closest))
+			{
+				LinkMinDistSquared = FVector2D::DistSquared(GraphPos, Closest);
+			}
+		}
+		else
+		{
+			FVector2D Prev = FMath::CubicInterp(Point0, P0Tangent, Point1, P1Tangent, 0.0);
+			for (int32 iSampleIndex = 0; iSampleIndex < NumSamples; ++iSampleIndex)
+			{
+				const double Alpha = static_cast<double>(iSampleIndex + 1) / NumSamples;
+				const FVector2D Next = FMath::CubicInterp(Point0, P0Tangent, Point1, P1Tangent, Alpha);
+				const FVector2D Closest = FMath::ClosestPointOnSegment2D(GraphPos, Prev, Next);
+				if (SearchBox.IsInside(Closest))
+				{
+					const double DistSquared = FVector2D::DistSquared(GraphPos, Closest);
+					if (DistSquared < LinkMinDistSquared)
+					{
+						LinkMinDistSquared = DistSquared;
+					}
+				}
+				Prev = Next;
+			}
+		}
+
+		if (LinkMinDistSquared < BestDistSquared)
+		{
+			BestDistSquared = LinkMinDistSquared;
+			BestLink = Link;
+		}
+	}
+
+	if (BestLink)
+	{
+		const FVector2D KnotHalfSize(21.f, 12.f);
+
+		const FString NodeName;
+		constexpr bool bSetupUndo = true;
+		constexpr bool bPrintPythonCommand = true;
+		Controller->AddRerouteNodeOnLink(BestLink, GraphPos - KnotHalfSize, NodeName, bSetupUndo, bPrintPythonCommand);
 	}
 }
 

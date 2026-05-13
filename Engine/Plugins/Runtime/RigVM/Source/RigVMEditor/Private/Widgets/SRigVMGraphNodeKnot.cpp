@@ -2,14 +2,84 @@
 
 #include "Widgets/SRigVMGraphNodeKnot.h"
 #include "Widgets/SToolTip.h"
+#include "EdGraph/RigVMEdGraph.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "IDocumentation.h"
+#include "RigVMModel/RigVMClient.h"
+#include "RigVMModel/RigVMGraph.h"
+#include "RigVMSettings.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "SRigVMGraphNodeKnot"
+
+/** Graph pin for RigVM reroute (knot) nodes. Branches behavior on URigVMEditorSettings::bDirectRerouteNodeEditing. */
+class SRigVMGraphPinKnot
+	: public SGraphPinKnot
+{
+public:
+	virtual FReply OnPinMouseDown(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent) override
+	{
+		// Subclass-aware settings read (matches the canvas-side handler).
+		const UEdGraphNode* OwningNode = GraphPinObj ? GraphPinObj->GetOwningNode() : nullptr;
+		const URigVMEdGraph* RigEdGraph = OwningNode ? Cast<URigVMEdGraph>(OwningNode->GetGraph()) : nullptr;
+		const URigVMGraph* RigGraph = RigEdGraph ? RigEdGraph->GetModel() : nullptr;
+		const IRigVMClientHost* ClientHost = RigGraph ? RigGraph->GetImplementingOuter<IRigVMClientHost>() : nullptr;
+		const UClass* SettingsClass = ClientHost ? ClientHost->GetRigVMEditorSettingsClass() : URigVMEditorSettings::StaticClass();
+		const bool bDirectRerouteNodeEditing = GetDefault<URigVMEditorSettings>(SettingsClass)->bDirectRerouteNodeEditing;
+		if (!bDirectRerouteNodeEditing)
+		{
+			return SGraphPinKnot::OnPinMouseDown(SenderGeometry, MouseEvent);
+		}
+
+		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton &&
+			GraphPinObj &&
+			!GraphPinObj->bNotConnectable &&
+			IsEditingEnabled())
+		{
+			if (MouseEvent.IsControlDown())
+			{
+				// Ctrl+LMB creates a connection by dragging much like common graph pins
+				return SGraphPin::OnPinMouseDown(SenderGeometry, MouseEvent);
+			}
+			if (MouseEvent.GetModifierKeys().AnyModifiersDown())
+			{
+				// Use defaults when any other modifier is down (Alt-delete etc.)
+				return SGraphPinKnot::OnPinMouseDown(SenderGeometry, MouseEvent);
+			}
+
+			const bool bFullyConnected = [this]() -> bool
+			{
+				const UEdGraphNode* OwningNode = GraphPinObj ? GraphPinObj->GetOwningNode() : nullptr;
+				if (!OwningNode)
+				{
+					return false;
+				}
+				for (const UEdGraphPin* SiblingPin : OwningNode->Pins)
+				{
+					if (!SiblingPin || SiblingPin->LinkedTo.IsEmpty())
+					{
+						return false;
+					}
+				}
+				return true;
+			}();
+
+			if (!bFullyConnected)
+			{
+				// Dangling knot: extend connections instead of moving the node.
+				return SGraphPin::OnPinMouseDown(SenderGeometry, MouseEvent);
+			}
+
+			// Plain LMB falls through to the node for move
+			return FReply::Unhandled();
+		}
+
+		return SGraphPinKnot::OnPinMouseDown(SenderGeometry, MouseEvent);
+	}
+};
 
 void SRigVMGraphNodeKnot::Construct(const FArguments& InArgs, UEdGraphNode* InKnot)
 {
@@ -75,6 +145,11 @@ void SRigVMGraphNodeKnot::HandleNodeBeginRemoval()
 	OutputPins.Reset();
 	
 	InvalidateGraphData();
+}
+
+TSharedPtr<SGraphPin> SRigVMGraphNodeKnot::CreatePinWidget(UEdGraphPin* Pin) const
+{
+	return SNew(SRigVMGraphPinKnot, Pin);
 }
 
 void SRigVMGraphNodeKnot::UpdateGraphNode()
