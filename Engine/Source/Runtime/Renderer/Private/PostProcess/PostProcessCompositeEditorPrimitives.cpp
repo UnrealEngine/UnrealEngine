@@ -88,12 +88,7 @@ static void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdL
 	const auto ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
 	// Force all translucent editor primitives to standard translucent rendering
-	const ETranslucencyPass::Type TranslucencyPass = ETranslucencyPass::TPT_TranslucencyStandard;
-
-	if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandard)
-	{
-		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
-	}
+	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
 
 	View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::Translucent, SDPG_Foreground);
 
@@ -499,6 +494,17 @@ FScreenPassTexture AddEditorPrimitivePass(
 	// Draws the editor translucent primitives on top of the opaque scene primitives
 	if (View.Family->EngineShowFlags.CompositeEditorPrimitives && View.bHasTranslucentViewMeshElements)
 	{
+		// SetTranslucentRenderState can pick a stencil-write DSS (responsive-AA / distortion mask bits)
+		// for translucent materials. Output is color-only. Bind a transient depth-stencil sink to absorb those writes.
+		FRDGTextureDesc DepthStencilSinkDesc = FRDGTextureDesc::Create2D(
+			Output.Texture->Desc.Extent,
+			PF_DepthStencil,
+			FClearValueBinding::DepthFar,
+			TexCreate_DepthStencilTargetable);
+		DepthStencilSinkDesc.NumSamples = Output.Texture->Desc.NumSamples;
+		FRDGTextureRef DepthStencilSink = GraphBuilder.CreateTexture(
+			DepthStencilSinkDesc, TEXT("Editor.TranslucentPrimitivesDSSink"));
+
 		FEditorPrimitivesPassParameters* PassParameters = GraphBuilder.AllocParameters<FEditorPrimitivesPassParameters>();
 		PassParameters->View = EditorView->GetShaderParameters();
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
@@ -507,6 +513,11 @@ FScreenPassTexture AddEditorPrimitivePass(
 		PassParameters->InstanceCulling = InstanceCullingManager.GetDummyInstanceCullingUniformBuffer();
 		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 		PassParameters->RenderTargets[0].SetLoadAction(ERenderTargetLoadAction::ELoad);
+		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
+			DepthStencilSink,
+			ERenderTargetLoadAction::ENoAction,
+			ERenderTargetLoadAction::EClear,
+			FExclusiveDepthStencil::DepthNop_StencilWrite);
 
 		const FCompositePrimitiveInputs::EBasePassType BasePassType = Inputs.BasePassType;
 
@@ -531,7 +542,7 @@ FScreenPassTexture AddEditorPrimitivePass(
 				RHICmdList.SetViewport(OutputViewportRect.Min.X, OutputViewportRect.Min.Y, 0.0f, OutputViewportRect.Max.X, OutputViewportRect.Max.Y, 1.0f);
 
 				FMeshPassProcessorRenderState DrawRenderState;
-				DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthRead_StencilNop);
+				DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthNop_StencilWrite);
 				DrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());
 
 				// Draw foreground editor primitives.
