@@ -179,6 +179,9 @@ private:
 	/** Returns true if the path already exists in the asset registry */
 	bool DoesPathExist(const FString& Path) const;
 
+	/** Resolves any naming tokens in the input template path against the active production context. Returns the resolved path string. */
+	FString ResolveTemplatePath(const FString& TemplatePath) const;
+
 private:
 	/** The source template folder items for the tree view */
 	TArray<TSharedPtr<FTemplateFolderTreeItem>> FolderItemsSource;
@@ -197,6 +200,9 @@ private:
 
 	/** The mostly recently added tree item, used to allow the user to immediately rename the item after the tree view updates to show it */
 	TSharedPtr<FTemplateFolderTreeItem> MostRecentlyAddedItem;
+
+	/** Guards against re-entrant SetTemplateFolderName when FMessageDialog::Open's nested message pump dispatches a second OnTextCommitted. */
+	bool bIsSettingTemplateFolderName = false;
 
 	FDelegateHandle ActiveProductionChangedHandle;
 };
