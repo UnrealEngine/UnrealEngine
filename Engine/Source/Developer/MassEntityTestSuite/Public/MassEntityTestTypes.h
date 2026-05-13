@@ -295,6 +295,17 @@ struct FTestConstSharedFragment_Int : public FMassConstSharedFragment
 	FTestConstSharedFragment_Int(const int32 InValue = 0) : Value(InValue) {}
 };
 
+/** Const shared fragment that wraps an FInstancedStruct member - used to repro UE-371947 where
+ *  GetStructInstanceCrc32 fails to factor the FInstancedStruct payload into the resulting hash. */
+USTRUCT()
+struct FTestConstSharedFragment_Instanced : public FMassConstSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FInstancedStruct Instance;
+};
+
 USTRUCT()
 struct FTestSharedFragment_Float : public FMassSharedFragment
 {

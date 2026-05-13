@@ -1028,6 +1028,55 @@ struct FSharedFragmentValues_GetOrCreateConstWithStruct : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FSharedFragmentValues_GetOrCreateConstWithStruct, "System.Mass.SharedFragments.GetOrCreate.ConstWithStruct");
 
+// Reproducer for UE-371947: shared fragments that contain an FInstancedStruct member must produce
+// distinct CRC hashes when their FInstancedStruct payload differs. If the hash collapses, the
+// SharedFragmentsContainer aliases the second fragment to the first via FindOrAdd(Hash, ...) and
+// distinct configs that differ only in their FInstancedStruct payload silently share storage.
+struct FSharedFragmentValues_GetOrCreateConstWithInstancedStruct : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FTestConstSharedFragment_Instanced FragmentA;
+		FragmentA.Instance.InitializeAs<FTestFragment_Int>(11);
+
+		FTestConstSharedFragment_Instanced FragmentB;
+		FragmentB.Instance.InitializeAs<FTestFragment_Int>(11);
+
+		FTestConstSharedFragment_Instanced FragmentC;
+		FragmentC.Instance.InitializeAs<FTestFragment_Int>(22);
+
+		// Sanity check: the CRC helper used internally by GetOrCreateConstSharedFragment must
+		// distinguish payloads that differ only in their FInstancedStruct member.
+		const uint32 HashA = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(FragmentA));
+		const uint32 HashC = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(FragmentC));
+		AITEST_NOT_EQUAL("CRC hash must differ when the FInstancedStruct payload differs", HashA, HashC);
+
+		const FConstSharedStruct SharedFragmentA = EntityManager->GetOrCreateConstSharedFragment(FragmentA);
+		const FConstSharedStruct SharedFragmentB = EntityManager->GetOrCreateConstSharedFragment(FragmentB);
+		const FConstSharedStruct SharedFragmentC = EntityManager->GetOrCreateConstSharedFragment(FragmentC);
+
+		AITEST_EQUAL("Fragments with identical FInstancedStruct payloads should share storage"
+			, SharedFragmentA, SharedFragmentB);
+		AITEST_NOT_EQUAL("Fragments with different FInstancedStruct payloads must NOT share storage"
+			, SharedFragmentA, SharedFragmentC);
+
+		// And the retrieved values must match what was put in (they get aliased on the bug).
+		const FTestConstSharedFragment_Instanced& StoredA = SharedFragmentA.Get<const FTestConstSharedFragment_Instanced>();
+		const FTestConstSharedFragment_Instanced& StoredC = SharedFragmentC.Get<const FTestConstSharedFragment_Instanced>();
+		AITEST_NOT_NULL("Stored fragment A should retain its FInstancedStruct payload"
+			, StoredA.Instance.GetPtr<const FTestFragment_Int>());
+		AITEST_NOT_NULL("Stored fragment C should retain its FInstancedStruct payload"
+			, StoredC.Instance.GetPtr<const FTestFragment_Int>());
+		AITEST_EQUAL("Stored fragment A should preserve the original int value"
+			, StoredA.Instance.Get<const FTestFragment_Int>().Value, 11);
+		AITEST_EQUAL("Stored fragment C should preserve the original int value"
+			, StoredC.Instance.Get<const FTestFragment_Int>().Value, 22);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedFragmentValues_GetOrCreateConstWithInstancedStruct, "System.Mass.SharedFragments.GetOrCreate.ConstWithInstancedStruct");
+
 } // FMassEntityTest
 
 UE_ENABLE_OPTIMIZATION_SHIP
