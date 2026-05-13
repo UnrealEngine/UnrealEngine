@@ -19,7 +19,6 @@ FDirectMeshControlCommands::FDirectMeshControlCommands() :
 void FDirectMeshControlCommands::RegisterCommands()
 {
 	UI_COMMAND(BeginDirectMeshPolygroupTool, "DMC Polygroups", "Generate polygroups for surface selection", EUserInterfaceActionType::ToggleButton, FInputChord());
-	UI_COMMAND(BeginDirectMeshControlTool, "DMC Control", "Surface selection manipulation", EUserInterfaceActionType::ToggleButton, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE
