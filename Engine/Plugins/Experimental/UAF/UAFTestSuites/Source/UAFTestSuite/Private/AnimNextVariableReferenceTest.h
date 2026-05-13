@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Variables/AnimNextVariableReference.h"
+
 #include "AnimNextVariableReferenceTest.generated.h"
 
 USTRUCT()
@@ -15,4 +17,14 @@ struct FUAFVariableReferenceTestStruct
 	
 	UPROPERTY()
 	float FloatVariable = 0.f;
+};
+
+UCLASS()
+class UUAFVariableReferenceHolderTestObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FAnimNextVariableReference Ref;
 };

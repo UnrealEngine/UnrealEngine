@@ -5,9 +5,11 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "CoreMinimal.h"
+#include "Entries/AnimNextVariableEntry.h"
 #include "Misc/TransactionCommon.h"
 #include "UncookedOnlyUtils.h"
 #include "Misc/AutomationTest.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/BufferWriter.h"
 #include "Serialization/MemoryReader.h"
@@ -17,6 +19,7 @@
 #include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "UObject/Class.h"
+#include "UObject/Package.h"
 
 namespace UE::UAF::Tests
 {
@@ -129,6 +132,43 @@ bool FVariableReferenceTest::RunTest(const FString& InParameters)
 			FAnimNextVariableReference::ValidateVariableNameAndGuid(CopiedVariableReference.Name, CopiedVariableReference.CachedGuid, CopiedVariableReference.GetObject(), OwnerName);
 			AddErrorIfFalse(CopiedVariableReference == RenamedBoolVariableReference, TEXT("Expected Variable Reference for redirect Struct Property to match direct (struct property) Variable Reference"));
 		}
+	}
+
+	// Ref-replacement archive (FArchiveReplaceObjectRef) drives PostSerialize after Object is remapped to a duplicate
+	{
+		const FName ConsolidateVarName("ConsolidatedFloat");
+		UUAFSharedVariables* SourceVars = CastChecked<UUAFSharedVariables>(Factory->FactoryCreateNew(UUAFSharedVariables::StaticClass(), GetTransientPackage(), TEXT("ConsolidateSourceVars"), RF_Public | RF_Standalone | RF_Transactional, nullptr, nullptr, NAME_None));
+		UUAFSharedVariables_EditorData* SourceEditorData = UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(SourceVars);
+		UAnimNextVariableEntry* SourceEntry = SourceEditorData->AddVariable(ConsolidateVarName, FAnimNextParamType(FAnimNextParamType::EValueType::Float));
+		check(SourceEntry);
+		const FGuid SourceGuid = SourceEntry->Guid;
+
+		UUAFSharedVariables* DuplicateVars = DuplicateObject<UUAFSharedVariables>(SourceVars, GetTransientPackage(), TEXT("ConsolidateDuplicateVars"));
+		check(DuplicateVars);
+		
+		UUAFSharedVariables_EditorData* DuplicatedEditorData = UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(DuplicateVars);
+
+		UAnimNextVariableEntry* DuplicateEntry = Cast<UAnimNextVariableEntry>(DuplicatedEditorData->FindEntry(ConsolidateVarName));
+		AddErrorIfFalse(DuplicateEntry != nullptr, TEXT("Duplicate UUAFSharedVariables should contain the variable entry"));
+		if (DuplicateEntry == nullptr)
+		{
+			return false;
+		}
+		AddErrorIfFalse(DuplicateEntry->Guid != SourceGuid, TEXT("Duplicate variable entry should regenerate Guid via PostDuplicate"));
+
+		UUAFVariableReferenceHolderTestObject* Holder = NewObject<UUAFVariableReferenceHolderTestObject>(GetTransientPackage(), UUAFVariableReferenceHolderTestObject::StaticClass(), TEXT("ConsolidateHolder"), RF_Transient);
+		Holder->Ref = FAnimNextVariableReference::FromName(ConsolidateVarName, SourceVars);
+		AddErrorIfFalse(Holder->Ref.CachedGuid == SourceGuid, TEXT("Reference should initially carry the source variable Guid"));
+
+		// Run the same ref-replacement archive that ObjectTools::ConsolidateObjects uses
+		AddExpectedMessage(TEXT("Out-of-date variable reference"), ELogVerbosity::Warning);
+		TMap<UObject*, UObject*> ReplacementMap;
+		ReplacementMap.Add(SourceVars, DuplicateVars);
+		FArchiveReplaceObjectRef<UObject> ReplaceArchive(Holder, ReplacementMap);
+
+		AddErrorIfFalse(Holder->Ref.GetObject() == DuplicateVars, TEXT("Engine remap should have updated Object to the duplicate asset"));
+		AddErrorIfFalse(Holder->Ref.GetName() == ConsolidateVarName, TEXT("Name should be preserved through the ref-replacement archive"));
+		AddErrorIfFalse(Holder->Ref.CachedGuid == DuplicateEntry->Guid, TEXT("PostSerialize ref-collector branch should rebind CachedGuid to the duplicate variable Guid"));
 	}
 
 	return true;

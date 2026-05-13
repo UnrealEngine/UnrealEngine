@@ -135,6 +135,11 @@ void FAnimNextVariableReference::PostSerialize(const FArchive& Ar)
 			ValidateVariableNameAndGuid(Name, CachedGuid, Object, Ar.GetArchiveState().GetArchiveName());
 		}
 	}
+	else if (Ar.IsObjectReferenceCollector() && Ar.IsModifyingWeakAndStrongReferences() && Name != NAME_None)
+	{
+		// Object may have just been remapped by a ref-replacement archive; re-resolve CachedGuid for the current Object.
+		ValidateVariableNameAndGuid(Name, CachedGuid, Object, Ar.GetArchiveState().GetArchiveName());
+	}
 }
 
 void FAnimNextVariableReference::ValidateVariableNameAndGuid(FName& InOutName, FGuid& InOutGuid, const UObject* InSourceObject, const FString& OwnerName)
