@@ -38,6 +38,7 @@ class UPersonaEditorModeManagerContext;
 class FEditorViewportClient;
 class UVolumetricBrushStampIndicator;
 class USkeletonModifier;
+class USkinWeightsPaintTool;
 class SButton;
 class SReferenceSkeletonTree;
 class FSkeletalMeshNotifierBindScope;
@@ -179,20 +180,54 @@ namespace SkinPaintTool
 			bool bPruneInfluence,
 			const TArray<VertexWeights>& InPreChangeWeights);
 		void MergeEdits(const FSingleBoneWeightEdits& BoneWeightEdits);
-		float GetVertexDeltaFromEdits(const int32 BoneIndex, const int32 VertexIndex);
-		void AddEditedVerticesToSet(TSet<int32>& OutEditedVertexSet) const;
-		
+
 		// map of bone indices to weight edits made to that bone
 		TMap<BoneIndex, FSingleBoneWeightEdits> PerBoneWeightEdits;
 	};
-	
+
+	// Sparse first-touch gate over a fixed vertex window. Mask gives O(1) dedup;
+	// Vertices gives O(touched) iteration. Clear() only wipes the bits that were
+	// set, so clearing scales with what was touched, not with mesh size.
+	struct FVertexChangeTracker
+	{
+		TBitArray<> Mask;
+		TArray<int32> Vertices;
+
+		void Init(int32 NumVertices)
+		{
+			Mask.Init(false, NumVertices);
+			Vertices.Reset();
+		}
+
+		// Returns true on the first Mark this window; false if already marked.
+		bool Mark(int32 VertexID)
+		{
+			if (Mask[VertexID]) { return false; }
+			Mask[VertexID] = true;
+			Vertices.Add(VertexID);
+			return true;
+		}
+
+		void Clear()
+		{
+			for (const int32 V : Vertices) { Mask[V] = false; }
+			Vertices.Reset();
+		}
+
+		bool IsEmpty() const { return Vertices.IsEmpty(); }
+	};
+
+	// Captures a per-vertex Before/After snapshot of weights touched in a stroke. Storing the
+	// full VertexWeights avoids per-bone delta replay and order-dependent eviction at undo time.
 	class FMeshSkinWeightsChange : public FToolCommandChange
 	{
 	public:
-		FMeshSkinWeightsChange(const FName InSkinWeightProfile)
+		FMeshSkinWeightsChange(const FName InSkinWeightProfile, int32 NumVertices)
 			: FToolCommandChange()
 			, SkinWeightProfile(InSkinWeightProfile)
-		{}
+		{
+			PerTransactionVertexChangeTracker.Init(NumVertices);
+		}
 
 		virtual FString ToString() const override
 		{
@@ -200,17 +235,29 @@ namespace SkinPaintTool
 		}
 
 		virtual void Apply(UObject* Object) override;
-
 		virtual void Revert(UObject* Object) override;
 
-		void StoreBoneWeightEdit(const FSingleBoneWeightEdits& BoneWeightEdit, const TFunction<int32(int32)>& VertexIndexConverter);
-		
-		void StoreMultipleWeightEdits(const FMultiBoneWeightEdits& WeightEdits, const TFunction<int32(int32)>& VertexIndexConverter);
+		// Called per stamp during a stroke to accumulate touched vertices/bones into the change.
+		void StoreMultipleWeightEdits(const FMultiBoneWeightEdits& WeightEdits);
+
+		// Captures Before/After snapshots from the tool's weight buffers. Must run before
+		// SyncWeightBuffers (which overwrites PreChangeWeights).
+		void Close(USkinWeightsPaintTool* Tool);
 
 	private:
-		FMultiBoneWeightEdits AllWeightEdits;
+		static void RestoreVertexFromSnapshot(USkinWeightsPaintTool* Tool, int32 VertexID, const VertexWeights& Snapshot);
+
 		FName SkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
-		
+
+		// First-touch-this-transaction gate. Mark() dedups touches; Vertices drives Close's
+		// snapshot capture and Apply/Revert's replay.
+		FVertexChangeTracker PerTransactionVertexChangeTracker;
+
+		// Parallel with PerTransactionVertexChangeTracker.Vertices, populated by Close.
+		TArray<VertexWeights> BeforeStates;
+		TArray<VertexWeights> AfterStates;
+
+		TSet<BoneIndex> ChangedBones;
 	};
 
 	// intermediate storage of the weight maps for duration of tool
@@ -244,21 +291,9 @@ namespace SkinPaintTool
 			const float NewWeight,
 			const TArray<VertexWeights>& InVertexWeights);
 
-		void SetWeightOfBoneOnVertex(
-			const int32 BoneIndex,
-			const int32 VertexID,
-			const float Weight,
-			TArray<VertexWeights>& InOutVertexData);
-
 		void RemoveInfluenceFromVertex(
 			const VertexIndex VertexID,
 			const BoneIndex BoneID,
-			TArray<VertexWeights>& InOutVertexWeights);
-
-		void AddNewInfluenceToVertex(
-			const VertexIndex VertexID,
-			const BoneIndex BoneIndex,
-			const float Weight,
 			TArray<VertexWeights>& InOutVertexWeights);
 
 		// some weight editing operations are RELATIVE to existing weights before the change started (Multiply, Add etc)
@@ -268,7 +303,7 @@ namespace SkinPaintTool
 
 		float SetCurrentFalloffAndGetMaxFalloffThisStroke(int32 VertexID, float CurrentStrength);
 
-		void ApplyEditsToCurrentWeights(const FMultiBoneWeightEdits& Edits);
+		void ApplyEditsToCurrentWeights(const FMultiBoneWeightEdits& Edits, FVertexChangeTracker& InOutVertexChangeTracker);
 
 		void UpdateIsBoneWeighted(BoneIndex BoneToUpdate);
 
@@ -285,6 +320,14 @@ namespace SkinPaintTool
 		// values range from 0-1, this allows brushes to sweep over the same vertex, and apply only the maximum amount
 		// of modification (add/replace/relax etc) that was encountered for the duration of the stroke.
 		TArray<float> MaxFalloffPerVertexThisStroke;
+
+		// Per-stamp scratch used by ApplyEditsToCurrentWeights. Persistent allocation; reset
+		// in place between calls. PerWeightEditVertexChangeTracker gates the first touch of a
+		// vertex's slot during a stamp and drives the patch-back loop.
+		using BoneWeight = TPair<BoneIndex, float>;
+		using UnlimitedVertexWeights = TArray<BoneWeight, TInlineAllocator<16>>;
+		TArray<UnlimitedVertexWeights> PerWeightEditScratchPad;
+		FVertexChangeTracker PerWeightEditVertexChangeTracker;
 
 		// record which bones have any weight assigned to them
 		TArray<bool> IsBoneWeighted;
@@ -701,6 +744,9 @@ class USkinWeightsPaintTool :
 {
 	GENERATED_BODY()
 
+	// Undo/redo writes vertex snapshots straight into Weights.
+	friend class SkinPaintTool::FMeshSkinWeightsChange;
+
 public:
 	static constexpr const TCHAR* ActionCommandsContextName = TEXT("SkeletalMeshModelingToolsSkinWeightsPaintTool");
 
@@ -708,7 +754,6 @@ public:
 	UE_API virtual EMeshLODIdentifier GetEditingLOD();
 	UE_API virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms();
 	UE_API virtual void ToggleBoneManipulation(bool bEnable);
-	
 
 	// UBaseBrushTool overrides
 	virtual bool HasCancel() const override { return true; }
@@ -741,11 +786,8 @@ public:
 	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
 
-	// using when ToolChange is applied via Undo/Redo
-	UE_API void ExternalUpdateWeights(const int32 BoneIndex, const TMap<int32, float>& IndexValues);
+	// Switches active skin profile during undo/redo replay.
 	UE_API void ExternalUpdateSkinWeightLayer(const FName InSkinWeightProfile);
-	UE_API void ExternalAddInfluenceToVertices(const BoneIndex InfluenceToAdd, const TArray<VertexIndex>& Vertices);
-	UE_API void ExternalRemoveInfluenceFromVertices(const BoneIndex InfluenceToRemove, const TArray<VertexIndex>& Vertices);
 
 	// weight editing operations (selection based)
 	UE_API void MirrorWeights(EAxis::Type Axis, EMirrorDirection Direction);
@@ -983,9 +1025,9 @@ protected:
 	// vertex colors updated when switching current bone or initializing whole mesh
 	UE_API void UpdateVertexColorForAllVertices();
 	bool bVertexColorsNeedUpdated = false;
-	// vertex colors updated when make sparse edits to subset of vertices
+	// Per-tick gate for vertex-color refresh. OnTick consumes and Clear()s.
 	UE_API void UpdateVertexColorForSubsetOfVertices();
-	TSet<int32> VerticesToUpdateColor;
+	SkinPaintTool::FVertexChangeTracker PerColorUpdateVertexChangeTracker;
 	UE_API FVector4f GetColorOfVertex(VertexIndex InVertexIndex, BoneIndex InBoneIndex) const;
 
 	// which bone are we currently painting?

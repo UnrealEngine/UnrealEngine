@@ -1335,11 +1335,17 @@ void FMultiBoneWeightEdits::MergeSingleEdit(
 		}
 	}
 	
-	// record a modification of this vertex weight
+	// record a modification of this vertex weight. Pruned influences are recorded
+	// only in VerticesRemovedFrom below — keeping them out of NewWeights/OldWeights
+	// stops ApplyEditsToCurrentWeights' scratchpad fold from re-adding the bone at
+	// weight 0 after the strip-pruned pass has just removed it.
 	FSingleBoneWeightEdits& BoneWeightEdit = PerBoneWeightEdits.FindOrAdd(BoneIndex);
 	BoneWeightEdit.BoneIndex = BoneIndex;
-	BoneWeightEdit.NewWeights.Add(VertexID, NewWeight);
-	BoneWeightEdit.OldWeights.FindOrAdd(VertexID, OldWeight);
+	if (!bPruneInfluence)
+	{
+		BoneWeightEdit.NewWeights.Add(VertexID, NewWeight);
+		BoneWeightEdit.OldWeights.FindOrAdd(VertexID, OldWeight);
+	}
 
 	// record when an influence is REMOVED (unless it was not connected to the vertex)
 	if (bPruneInfluence && bWasAlreadyAnInfluence)
@@ -1374,27 +1380,6 @@ void FMultiBoneWeightEdits::MergeEdits(const FSingleBoneWeightEdits& BoneWeightE
 		int32 VertexIndex = NewWeight.Key;
 		PerBoneWeightEdits[BoneIndex].NewWeights.Add(VertexIndex, NewWeight.Value);
 		PerBoneWeightEdits[BoneIndex].OldWeights.FindOrAdd(VertexIndex, BoneWeightEdits.OldWeights[VertexIndex]);
-	}
-}
-
-float FMultiBoneWeightEdits::GetVertexDeltaFromEdits(const int32 BoneIndex, const int32 VertexIndex)
-{
-	PerBoneWeightEdits.FindOrAdd(BoneIndex);
-	if (const float* NewVertexWeight = PerBoneWeightEdits[BoneIndex].NewWeights.Find(VertexIndex))
-	{
-		return *NewVertexWeight - PerBoneWeightEdits[BoneIndex].OldWeights[VertexIndex];
-	}
-
-	return 0.0f;
-}
-
-void FMultiBoneWeightEdits::AddEditedVerticesToSet(TSet<int32>& OutEditedVertexSet) const
-{
-	TSet<int32> VerticesInEdit;
-	for (const TTuple<int32, FSingleBoneWeightEdits>& Pair : PerBoneWeightEdits)
-	{
-		Pair.Value.NewWeights.GetKeys(VerticesInEdit);
-		OutEditedVertexSet.Append(VerticesInEdit);
 	}
 }
 
@@ -1678,6 +1663,11 @@ void FSkinToolWeights::InitializeSkinWeights(
 	// maintain relax-per stroke map
 	MaxFalloffPerVertexThisStroke.SetNumZeroed(MaxVertexIndex);
 
+	// Weight-edit scratch buffers used by ApplyEditsToCurrentWeights; sized to vertex count
+	// and reused between calls (the pad and the tracker are cleared in place per stamp).
+	PerWeightEditScratchPad.SetNum(MaxVertexIndex);
+	PerWeightEditVertexChangeTracker.Init(MaxVertexIndex);
+
 	// maintain bool-per-bone if weighted or not
 	IsBoneWeighted.Init(false, Deformer.BoneNames.Num());
 	for (const VertexWeights& VertexData : CurrentWeights)
@@ -1924,82 +1914,6 @@ float FSkinToolWeights::GetWeightOfBoneOnVertex(
 	return 0.f;
 }
 
-void FSkinToolWeights::SetWeightOfBoneOnVertex(
-	const int32 BoneIndex,
-	const int32 VertexID,
-	const float Weight,
-	TArray<VertexWeights>& InOutVertexWeights)
-{
-	Deformer.SetVertexNeedsUpdated(VertexID);
-
-	if (!ensure(BoneIndex != INDEX_NONE))
-	{
-		return;
-	}
-	
-	// incoming weights are assumed to be normalized already, so set it directly
-	VertexWeights& VertexWeights = InOutVertexWeights[VertexID];
-	for (FVertexBoneWeight& BoneWeight : VertexWeights)
-	{
-		if (BoneWeight.BoneID == BoneIndex)
-		{
-			BoneWeight.Weight = Weight;
-			return;
-		}
-	}
-
-	// bone not already an influence on this vertex, so we need to add it..
-
-	// if the weight was pruned, it won't be recorded in the VertexWeights array,
-	// but we also don't want to add it back
-	if (FMath::IsNearlyEqual(Weight, 0.f))
-	{
-		return;
-	}
-
-	// if vertex has room for more influences, then simply add it
-	if (VertexWeights.Num() < UE::AnimationCore::MaxInlineBoneWeightCount)
-	{
-		// add a new influence to this vertex
-		AddNewInfluenceToVertex(VertexID, BoneIndex, Weight,InOutVertexWeights);
-		return;
-	}
-
-	//
-	// uh oh, we're out of room for more influences on this vertex, so lets kick the smallest influence to make room
-	//
-
-	// find the smallest influence
-	float SmallestInfluence = TNumericLimits<float>::Max();
-	int32 SmallestInfluenceIndex = INDEX_NONE;
-	for (int32 InfluenceIndex=0; InfluenceIndex<VertexWeights.Num(); ++InfluenceIndex)
-	{
-		const FVertexBoneWeight& BoneWeight = VertexWeights[InfluenceIndex];
-		if (BoneWeight.Weight <= SmallestInfluence)
-		{
-			SmallestInfluence = BoneWeight.Weight;
-			SmallestInfluenceIndex = InfluenceIndex;
-		}
-	}
-
-	// replace smallest influence
-	FVertexBoneWeight& BoneWeightToReplace = VertexWeights[SmallestInfluenceIndex];
-	BoneWeightToReplace.Weight = Weight;
-	BoneWeightToReplace.BoneID = BoneIndex;
-	BoneWeightToReplace.VertexInBoneSpace = Deformer.InvCSRefPoseTransforms[BoneIndex].TransformPosition(Deformer.RefPoseVertexPositions[VertexID]);
-
-	// now we need to re-normalize because the stamp does not handle maximum influences
-	float TotalWeight = 0.f;
-	for (const FVertexBoneWeight& BoneWeight : VertexWeights)
-	{
-		TotalWeight += BoneWeight.Weight;
-	}
-	for (FVertexBoneWeight& BoneWeight : VertexWeights)
-	{
-		BoneWeight.Weight /= TotalWeight;
-	}
-}
-
 void FSkinToolWeights::RemoveInfluenceFromVertex(
 	const VertexIndex InVertexID,
 	const BoneIndex InBoneID,
@@ -2027,49 +1941,6 @@ void FSkinToolWeights::RemoveInfluenceFromVertex(
 	SingleVertexWeights.RemoveAt(IndexOfBoneInVertex);
 }
 
-void FSkinToolWeights::AddNewInfluenceToVertex(
-	const VertexIndex InVertexID,
-	const BoneIndex InBoneID,
-	const float Weight,
-	TArray<VertexWeights>& InOutVertexWeights)
-{		
-	// should never be adding an influence to a vertex that doesn't exist
-	if (!ensure(InOutVertexWeights.IsValidIndex(InVertexID)))
-	{
-		return;
-	}
-
-	// get list of weights on this single vertex
-	VertexWeights& SingleVertexWeights = InOutVertexWeights[InVertexID];
-
-	// should never be trying to add more influences beyond the max per-vertex limit
-	if (!ensure(SingleVertexWeights.Num() < UE::AnimationCore::MaxInlineBoneWeightCount))
-	{
-		return;
-	}
-
-	const int32 IndexOfBoneInVertex = SingleVertexWeights.IndexOfByPredicate([&InBoneID](const FVertexBoneWeight& CurrentVertexWeight)
-	{
-		return CurrentVertexWeight.BoneID == InBoneID;
-	});
-
-	// should never be adding an influence that already exists on a vertex
-	if (!ensure(IndexOfBoneInVertex == INDEX_NONE))
-	{
-		return;
-	}
-
-	// should never be adding an influence that doesn't exist in the skeleton
-	if (!ensure(Deformer.InvCSRefPoseTransforms.IsValidIndex(InBoneID)))
-	{
-		return;
-	}
-
-	// add a new influence to this vertex
-	const FVector PosLocalToBone = Deformer.InvCSRefPoseTransforms[InBoneID].TransformPosition(Deformer.RefPoseVertexPositions[InVertexID]);
-	SingleVertexWeights.Emplace(InBoneID, PosLocalToBone, Weight);
-}
-
 void FSkinToolWeights::SyncWeightBuffers()
 {
 	PreChangeWeights = CurrentWeights;
@@ -2090,9 +1961,9 @@ float FSkinToolWeights::SetCurrentFalloffAndGetMaxFalloffThisStroke(int32 Vertex
 	return MaxFalloffThisStroke;
 }
 
-void FSkinToolWeights::ApplyEditsToCurrentWeights(const FMultiBoneWeightEdits& Edits)
+void FSkinToolWeights::ApplyEditsToCurrentWeights(const FMultiBoneWeightEdits& Edits, FVertexChangeTracker& InOutVertexChangeTracker)
 {
-	// remove influences so that SetWeightOfBoneOnVertex doesn't have to
+	// Strip pruned influences first so the scratch pad seeds from a post-removal CurrentWeights.
 	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& BoneWeightEdits : Edits.PerBoneWeightEdits)
 	{
 		BoneIndex InfluenceToRemove = BoneWeightEdits.Key;
@@ -2101,26 +1972,138 @@ void FSkinToolWeights::ApplyEditsToCurrentWeights(const FMultiBoneWeightEdits& E
 			RemoveInfluenceFromVertex(VertexID, InfluenceToRemove, CurrentWeights);
 		}
 	}
-	
-	// apply weight edits to the CurrentWeights data
-	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& BoneWeightEdits : Edits.PerBoneWeightEdits)
+
+	// Pass 1: fold each (bone, vertex, weight) edit into the per-vertex scratchpad.
+	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& BoneEdits : Edits.PerBoneWeightEdits)
 	{
-		const FSingleBoneWeightEdits& WeightEdits = BoneWeightEdits.Value;
-		const int32 BoneIndex = WeightEdits.BoneIndex;
-		check(BoneIndex != INDEX_NONE);
+		const FSingleBoneWeightEdits& WeightEdits = BoneEdits.Value;
+		const int32 EditedBoneIndex = WeightEdits.BoneIndex;
+		check(EditedBoneIndex != INDEX_NONE);
+
 		for (const TTuple<int32, float>& NewWeight : WeightEdits.NewWeights)
 		{
 			const int32 VertexID = NewWeight.Key;
 			const float Weight = NewWeight.Value;
-			SetWeightOfBoneOnVertex(BoneIndex, VertexID, Weight, CurrentWeights);
+
+			UnlimitedVertexWeights& VertexWeights = PerWeightEditScratchPad[VertexID];
+			if (PerWeightEditVertexChangeTracker.Mark(VertexID))
+			{
+				// First touch this stamp: seed from CurrentWeights so subsequent edits
+				// merge against the post-strip baseline.
+				VertexWeights.Reserve(CurrentWeights[VertexID].Num());
+				for (const FVertexBoneWeight& BW : CurrentWeights[VertexID])
+				{
+					VertexWeights.Emplace(BW.BoneID, BW.Weight);
+				}
+			}
+
+			bool bFoundExisting = false;
+			for (BoneWeight& Pair : VertexWeights)
+			{
+				if (Pair.Key == EditedBoneIndex)
+				{
+					Pair.Value = Weight;
+					bFoundExisting = true;
+					break;
+				}
+			}
+			if (!bFoundExisting)
+			{
+				VertexWeights.Emplace(EditedBoneIndex, Weight);
+			}
 		}
 	}
 
-	// weights on Bones were modified, so update IsBoneWeighted array
+	// Pass 2: sort+truncate (conditional), renormalize (conditional), patch back into CurrentWeights.
+	constexpr float NormalizationTolerance = 1.e-4f;
+	for (const int32 VertexID : PerWeightEditVertexChangeTracker.Vertices)
+	{
+		UnlimitedVertexWeights& VertexWeights = PerWeightEditScratchPad[VertexID];
+
+		const bool bWasTruncated = VertexWeights.Num() > UE::AnimationCore::MaxInlineBoneWeightCount;
+		if (bWasTruncated)
+		{
+			// Descending sort so SetNum drops the smallest weights from the tail; zero-weight
+			// influences sink first.
+			VertexWeights.Sort([](const BoneWeight& A, const BoneWeight& B)
+			{
+				return A.Value > B.Value;
+			});
+			VertexWeights.SetNum(UE::AnimationCore::MaxInlineBoneWeightCount, EAllowShrinking::No);
+		}
+
+		// Truncation above is the only path that legitimately denormalizes VertexWeights —
+		// sort + SetNum drops the smallest weights from the tail. Every other entry point
+		// either comes from CreateWeightEditForVertex or PruneWeights, both of which produce
+		// NewWeights summing to 1 - TotalLockedWeights; the strip-pruned-influences pass +
+		// survivor fold preserves that invariant.
+		float Total = 0.f;
+		for (const BoneWeight& Pair : VertexWeights)
+		{
+			Total += Pair.Value;
+		}
+
+		auto Renormalize = [&VertexWeights, Total]()
+		{
+			if (Total > KINDA_SMALL_NUMBER)
+			{
+				for (BoneWeight& Pair : VertexWeights)
+				{
+					Pair.Value /= Total;
+				}
+			}
+		};
+
+		if (bWasTruncated)
+		{
+			// Truncation dropped weight off the tail — renormalize the survivors.
+			Renormalize();
+		}
+		else if (!ensure(FMath::IsNearlyEqual(Total, 1.0f, NormalizationTolerance)))
+		{
+			// Upstream edit producer emitted denormalized weights. Surface via ensure
+			// (catches the bug in dev), then recover so users don't see broken weights.
+			Renormalize();
+		}
+
+		// Patch in place so surviving bones keep their cached VertexInBoneSpace.
+		SkinPaintTool::VertexWeights& Dest = CurrentWeights[VertexID];
+		for (int32 i = Dest.Num() - 1; i >= 0; --i)
+		{
+			const BoneIndex Bone = Dest[i].BoneID;
+			const bool bStillPresent = VertexWeights.ContainsByPredicate(
+				[Bone](const BoneWeight& Pair) { return Pair.Key == Bone; });
+			if (!bStillPresent)
+			{
+				Dest.RemoveAt(i);
+			}
+		}
+		for (const BoneWeight& Pair : VertexWeights)
+		{
+			const int32 ExistingIdx = Dest.IndexOfByPredicate(
+				[&Pair](const FVertexBoneWeight& BW) { return BW.BoneID == Pair.Key; });
+			if (ExistingIdx != INDEX_NONE)
+			{
+				Dest[ExistingIdx].Weight = Pair.Value;
+			}
+			else
+			{
+				const FVector PosLocalToBone = Deformer.InvCSRefPoseTransforms[Pair.Key].TransformPosition(
+					Deformer.RefPoseVertexPositions[VertexID]);
+				Dest.Emplace(Pair.Key, PosLocalToBone, Pair.Value);
+			}
+		}
+		Deformer.SetVertexNeedsUpdated(VertexID);
+
+		VertexWeights.Reset();
+		InOutVertexChangeTracker.Mark(VertexID);
+	}
+
+	PerWeightEditVertexChangeTracker.Clear();
+
 	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& BoneWeightEdits : Edits.PerBoneWeightEdits)
 	{
-		const BoneIndex CurrentBoneIndex = BoneWeightEdits.Key;
-		UpdateIsBoneWeighted(CurrentBoneIndex);
+		UpdateIsBoneWeighted(BoneWeightEdits.Key);
 	}
 }
 
@@ -2166,103 +2149,92 @@ BoneIndex FSkinToolWeights::GetParentBoneToWeightTo(BoneIndex ChildBone)
 	return ParentBoneIndex;
 }
 
+void FMeshSkinWeightsChange::RestoreVertexFromSnapshot(
+	USkinWeightsPaintTool* Tool,
+	const int32 VertexID,
+	const VertexWeights& Snapshot)
+{
+	FSkinToolWeights& Weights = Tool->Weights;
+	Weights.CurrentWeights[VertexID] = Snapshot;
+	Weights.PreChangeWeights[VertexID] = Snapshot;
+	Weights.Deformer.SetVertexNeedsUpdated(VertexID);
+	Tool->PerColorUpdateVertexChangeTracker.Mark(VertexID);
+}
+
 void FMeshSkinWeightsChange::Apply(UObject* Object)
 {
 	USkinWeightsPaintTool* Tool = CastChecked<USkinWeightsPaintTool>(Object);
-
 	Tool->ExternalUpdateSkinWeightLayer(SkinWeightProfile);
-	
-	// apply weight edits
-	for (TTuple<BoneIndex, FSingleBoneWeightEdits>& Pair : AllWeightEdits.PerBoneWeightEdits)
-	{
-		const BoneIndex BoneID = Pair.Key;
-		
-		// add and/or remove this bone from vertices
-		// (any weight removed by this influence is presumed to be added back in a normalized fashion by ExternalUpdateWeights)
-		Tool->ExternalRemoveInfluenceFromVertices(BoneID, Pair.Value.VerticesRemovedFrom);
-		Tool->ExternalAddInfluenceToVertices(BoneID, Pair.Value.VerticesAddedTo);
 
-		// update the weights on this bone to use the new weights
-		Tool->ExternalUpdateWeights(BoneID, Pair.Value.NewWeights);
+	const TArray<int32>& ChangedVertices = PerTransactionVertexChangeTracker.Vertices;
+	check(ChangedVertices.Num() == AfterStates.Num());
+	for (int32 i = 0; i < ChangedVertices.Num(); ++i)
+	{
+		RestoreVertexFromSnapshot(Tool, ChangedVertices[i], AfterStates[i]);
 	}
+
+	for (const BoneIndex Bone : ChangedBones)
+	{
+		Tool->Weights.UpdateIsBoneWeighted(Bone);
+	}
+
+	Tool->OnWeightsChanged.Broadcast();
 }
 
 void FMeshSkinWeightsChange::Revert(UObject* Object)
 {
 	USkinWeightsPaintTool* Tool = CastChecked<USkinWeightsPaintTool>(Object);
-
-	// update the skin weight profile
 	Tool->ExternalUpdateSkinWeightLayer(SkinWeightProfile);
-	
-	// apply weight edits
-	for (TTuple<int32, FSingleBoneWeightEdits>& Pair : AllWeightEdits.PerBoneWeightEdits)
+
+	const TArray<int32>& ChangedVertices = PerTransactionVertexChangeTracker.Vertices;
+	check(ChangedVertices.Num() == BeforeStates.Num());
+	for (int32 i = 0; i < ChangedVertices.Num(); ++i)
 	{
-		const BoneIndex BoneID = Pair.Key;
-		
-		// add back vertices that this bone was removed from
-		Tool->ExternalAddInfluenceToVertices(BoneID, Pair.Value.VerticesRemovedFrom);
-		// remove vertices that this bone was added to
-		Tool->ExternalRemoveInfluenceFromVertices(BoneID, Pair.Value.VerticesAddedTo);
-		
-		// set the weights back to what they were before this change
-		Tool->ExternalUpdateWeights(BoneID, Pair.Value.OldWeights);
+		RestoreVertexFromSnapshot(Tool, ChangedVertices[i], BeforeStates[i]);
 	}
 
-	// notify dependent systems
+	for (const BoneIndex Bone : ChangedBones)
+	{
+		Tool->Weights.UpdateIsBoneWeighted(Bone);
+	}
+
 	Tool->OnWeightsChanged.Broadcast();
 }
 
-void FMeshSkinWeightsChange::StoreBoneWeightEdit(const FSingleBoneWeightEdits& BoneWeightEdit, const TFunction<int32(int32)>& VertexIndexConverter)
+void FMeshSkinWeightsChange::StoreMultipleWeightEdits(const FMultiBoneWeightEdits& WeightEdits)
 {
-	if (VertexIndexConverter)
+	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& Pair : WeightEdits.PerBoneWeightEdits)
 	{
-		// remap vertex indices of old and new weights using the supplied converter function
-		FSingleBoneWeightEdits RemappedBoneWeightEdits = BoneWeightEdit;
-		TMap<VertexIndex, float> RemappedWeights;
-
-		// remap vertex indices in NEW weights
-		for (TPair<VertexIndex, float>& NewWeight : RemappedBoneWeightEdits.NewWeights)
+		ChangedBones.Add(Pair.Key);
+		for (const TTuple<int32, float>& NewWeight : Pair.Value.NewWeights)
 		{
-			RemappedWeights.Add(VertexIndexConverter(NewWeight.Key), NewWeight.Value);
+			PerTransactionVertexChangeTracker.Mark(NewWeight.Key);
 		}
-		RemappedBoneWeightEdits.NewWeights = RemappedWeights;
-
-		// remap vertex indices in OLD weights
-		RemappedWeights.Reset();
-		for (TPair<VertexIndex, float>& OldWeight : RemappedBoneWeightEdits.OldWeights)
+		for (const int32 VertexID : Pair.Value.VerticesAddedTo)
 		{
-			RemappedWeights.Add(VertexIndexConverter(OldWeight.Key), OldWeight.Value);
+			PerTransactionVertexChangeTracker.Mark(VertexID);
 		}
-		RemappedBoneWeightEdits.OldWeights = RemappedWeights;
-
-		// remap vertex indices that had this influence added to them
-		for (int32 VertArrayIndex=0; VertArrayIndex<RemappedBoneWeightEdits.VerticesAddedTo.Num(); ++VertArrayIndex)
+		for (const int32 VertexID : Pair.Value.VerticesRemovedFrom)
 		{
-			RemappedBoneWeightEdits.VerticesAddedTo[VertArrayIndex] = VertexIndexConverter(VertArrayIndex);
+			PerTransactionVertexChangeTracker.Mark(VertexID);
 		}
-
-		// remap vertex indices that had this influence removed from them
-		for (int32 VertArrayIndex=0; VertArrayIndex<RemappedBoneWeightEdits.VerticesRemovedFrom.Num(); ++VertArrayIndex)
-		{
-			RemappedBoneWeightEdits.VerticesRemovedFrom[VertArrayIndex] = VertexIndexConverter(VertArrayIndex);
-		}
-
-		// merge the weight edits
-		AllWeightEdits.MergeEdits(RemappedBoneWeightEdits);
-		return;
 	}
-
-	// store weight edits directly	
-	AllWeightEdits.MergeEdits(BoneWeightEdit);
 }
 
-void FMeshSkinWeightsChange::StoreMultipleWeightEdits(const FMultiBoneWeightEdits& WeightEdits, const TFunction<int32(int32)>& VertexIndexConverter)
+void FMeshSkinWeightsChange::Close(USkinWeightsPaintTool* Tool)
 {
-	// store weight edits
-	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& BoneWeightEdits : WeightEdits.PerBoneWeightEdits)
+	const FSkinToolWeights& Weights = Tool->Weights;
+	const TArray<int32>& ChangedVertices = PerTransactionVertexChangeTracker.Vertices;
+	BeforeStates.Reset(ChangedVertices.Num());
+	AfterStates.Reset(ChangedVertices.Num());
+	for (const int32 VertexID : ChangedVertices)
 	{
-		StoreBoneWeightEdit(BoneWeightEdits.Value, VertexIndexConverter);
+		BeforeStates.Add(Weights.PreChangeWeights[VertexID]);
+		AfterStates.Add(Weights.CurrentWeights[VertexID]);
 	}
+	// Mask is no longer needed once Close has frozen the Vertices list — Apply/Revert
+	// only walk Vertices. Free the mask memory; keep Vertices for replay.
+	PerTransactionVertexChangeTracker.Mask.Empty();
 }
 
 FSkinWeightsPaintToolCommands::FSkinWeightsPaintToolCommands()
@@ -2690,10 +2662,10 @@ void USkinWeightsPaintTool::OnTick(float DeltaTime)
 		bConfigDirty = false;
 	}
 
-	if (!VerticesToUpdateColor.IsEmpty())
+	if (!PerColorUpdateVertexChangeTracker.IsEmpty())
 	{
 		UpdateVertexColorForSubsetOfVertices();
-		VerticesToUpdateColor.Empty();
+		PerColorUpdateVertexChangeTracker.Clear();
 	}
 
 	// sparsely updates vertex positions (only on vertices with modified weights)
@@ -2734,6 +2706,9 @@ void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDyn
 	Weights = FSkinToolWeights();
 	Weights.Profile = GetActiveSkinWeightProfileName();
 	Weights.InitializeSkinWeights(this, InDynamicMesh);
+	// Size the per-tick color tracker to the new mesh; the previous mesh's tracker
+	// may have been smaller (or larger, with isolation).
+	PerColorUpdateVertexChangeTracker.Init(InDynamicMesh.MaxVertexID());
 	bVertexColorsNeedUpdated = true;
 	
 	// update smooth operator (this must be done after PreviewMesh & Weights have been updated)
@@ -3176,7 +3151,7 @@ void USkinWeightsPaintTool::UpdateVertexColorForSubsetOfVertices()
 			TArray<int> ElementIds;
 			UE::Geometry::FDynamicMeshColorOverlay* ColorOverlay = Mesh.Attributes()->PrimaryColors();
 			const int32 CurrentBoneIndex = GetBoneIndexFromName(CurrentBone);
-			for (const int32 VertexID : VerticesToUpdateColor)
+			for (const int32 VertexID : PerColorUpdateVertexChangeTracker.Vertices)
 			{
 				FVector4f NewColor(GetColorOfVertex(VertexID, CurrentBoneIndex));
 				ColorOverlay->GetVertexElements(VertexID, ElementIds);
@@ -3512,13 +3487,8 @@ void USkinWeightsPaintTool::InitializeSmoothWeightsOperator(const FDynamicMesh3&
 
 void USkinWeightsPaintTool::ApplyWeightEditsWithoutTransaction(const FMultiBoneWeightEdits& WeightEdits)
 {
-	// apply weights to current weights (triggers sparse deformation update)
-	Weights.ApplyEditsToCurrentWeights(WeightEdits);
-	// update list of vertices needing updated vertex colors
-	WeightEdits.AddEditedVerticesToSet(VerticesToUpdateColor);
-	// store changes in the transaction buffer, but keep it open
-	auto PartialToFullVertexConverter = [this](int32 InVertexIndex){ return GetSelectionIsolator()->PartialToFullMeshVertexIndex(InVertexIndex); };
-	ActiveChange->StoreMultipleWeightEdits(WeightEdits, PartialToFullVertexConverter);
+	Weights.ApplyEditsToCurrentWeights(WeightEdits, PerColorUpdateVertexChangeTracker);
+	ActiveChange->StoreMultipleWeightEdits(WeightEdits);
 }
 
 void USkinWeightsPaintTool::ApplyWeightEditsAsTransaction(const FMultiBoneWeightEdits& WeightEdits, const FText& TransactionLabel)
@@ -3700,12 +3670,13 @@ bool USkinWeightsPaintTool::IsBypassingAllLocks() const
 void USkinWeightsPaintTool::BeginChange()
 {
 	const FName SkinProfile = GetActiveSkinWeightProfileName();
-	ActiveChange = MakeUnique<FMeshSkinWeightsChange>(SkinProfile);
+	ActiveChange = MakeUnique<FMeshSkinWeightsChange>(SkinProfile, Weights.PreChangeWeights.Num());
 }
 
 void USkinWeightsPaintTool::EndChange(const FText& TransactionLabel)
 {
-	// sync weight buffers
+	// Close before Sync — Sync overwrites PreChangeWeights and Close needs it for Before snapshots.
+	ActiveChange->Close(this);
 	Weights.SyncWeightBuffers();
 	
 	// record transaction
@@ -3715,24 +3686,6 @@ void USkinWeightsPaintTool::EndChange(const FText& TransactionLabel)
 
 	// notify dependent systems
 	OnWeightsChanged.Broadcast();
-}
-
-void USkinWeightsPaintTool::ExternalUpdateWeights(const int32 BoneIndex, const TMap<int32, float>& NewValues)
-{
-	for (const TTuple<int32, float>& Pair : NewValues)
-	{
-		// weights are always stored in transactions as full mesh indices
-		// if we are in an isolated selection, we must convert them to the partial mesh for them to be applied
-		const int32 VertexID = SelectionIsolator->FullToPartialMeshVertexIndex(Pair.Key);
-		const float Weight = Pair.Value;
-		Weights.SetWeightOfBoneOnVertex(BoneIndex, VertexID, Weight, Weights.CurrentWeights);
-		Weights.SetWeightOfBoneOnVertex(BoneIndex, VertexID, Weight, Weights.PreChangeWeights);
-
-		// queue update of vertex colors
-		VerticesToUpdateColor.Add(VertexID);
-	}
-
-	Weights.UpdateIsBoneWeighted(BoneIndex);
 }
 
 void USkinWeightsPaintTool::ExternalUpdateSkinWeightLayer(const FName InSkinWeightProfile)
@@ -3767,29 +3720,6 @@ void USkinWeightsPaintTool::ExternalUpdateSkinWeightLayer(const FName InSkinWeig
 	case ESkinWeightChangeState::None:
 		default:
 		break;
-	}
-}
-
-void USkinWeightsPaintTool::ExternalAddInfluenceToVertices(
-	const BoneIndex InfluenceToAdd,
-	const TArray<VertexIndex>& Vertices)
-{
-	for (const VertexIndex VertexID : Vertices)
-	{
-		constexpr float DefaultWeight = 0.f;
-		Weights.AddNewInfluenceToVertex(VertexID, InfluenceToAdd, DefaultWeight, Weights.CurrentWeights);
-		Weights.AddNewInfluenceToVertex(VertexID, InfluenceToAdd, DefaultWeight, Weights.PreChangeWeights);
-	}
-}
-
-void USkinWeightsPaintTool::ExternalRemoveInfluenceFromVertices(
-	const BoneIndex InfluenceToRemove,
-	const TArray<VertexIndex>& Vertices)
-{
-	for (const VertexIndex VertexID : Vertices)
-	{
-		Weights.RemoveInfluenceFromVertex(VertexID, InfluenceToRemove, Weights.CurrentWeights);
-		Weights.RemoveInfluenceFromVertex(VertexID, InfluenceToRemove, Weights.PreChangeWeights);
 	}
 }
 
@@ -4105,32 +4035,25 @@ void USkinWeightsPaintTool::PruneWeights(float Threshold, const TArray<BoneIndex
 	const TArray<VertexIndex>& VerticesToPrune = MeshSelector->GetSelectedVertices();
 	for (const VertexIndex VertexID : VerticesToPrune)
 	{
-		TArray<BoneIndex> InfluencesToPrune;
 		const VertexWeights& VertexWeights = Weights.CurrentWeights[VertexID];
+
+		// Track which bones are getting pruned so the renormalize pass below can skip them.
+		TArray<BoneIndex, TInlineAllocator<UE::AnimationCore::MaxInlineBoneWeightCount>> PrunedBones;
 		for (const FVertexBoneWeight& BoneWeight : VertexWeights)
 		{
 			if (BoneWeight.Weight < Threshold || BonesToPrune.Contains(BoneWeight.BoneID))
 			{
-				InfluencesToPrune.Add(BoneWeight.BoneID);
-
-				// store a weight edit to remove this weight
+				PrunedBones.Add(BoneWeight.BoneID);
 				constexpr float NewWeight = 0.f;
 				constexpr bool bPruneInfluence = true;
 				WeightEditsFromPrune.MergeSingleEdit(BoneWeight.BoneID, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
 			}
 		}
 
-		// remove the influence from the vertex in the CURRENT weights
-		// this prevents ApplyWeightEdits() from ever using this influence as a dumping ground for normalization
-		for (const BoneIndex InfluenceToPrune : InfluencesToPrune)
+		const int32 NumSurviving = VertexWeights.Num() - PrunedBones.Num();
+		if (NumSurviving == 0)
 		{
-			Weights.RemoveInfluenceFromVertex(VertexID, InfluenceToPrune, Weights.CurrentWeights);
-		}
-
-		// at this point, influences are pruned but this may leave the vertex non-normalized
-		if (VertexWeights.IsEmpty())
-		{
-			// we pruned ALL influences from a vertex, so dump all weight on root
+			// All influences pruned — dump full weight on root so the vertex stays normalized.
 			constexpr BoneIndex RootBoneIndex = 0;
 			constexpr bool bPruneInfluence = false;
 			constexpr float NewWeight = 1.f;
@@ -4138,20 +4061,25 @@ void USkinWeightsPaintTool::PruneWeights(float Threshold, const TArray<BoneIndex
 		}
 		else
 		{
-			// re-normalize all existing weights
 			float TotalWeight = 0.f;
 			for (const FVertexBoneWeight& BoneWeight : VertexWeights)
 			{
-				TotalWeight += BoneWeight.Weight;
+				if (!PrunedBones.Contains(BoneWeight.BoneID))
+				{
+					TotalWeight += BoneWeight.Weight;
+				}
 			}
 
-			// if there were no other weights to normalize (all zero), then simply evenly distribute the weight on the recorded influences
+			// All survivors at zero → split evenly so the vertex has well-defined weights.
 			const bool bNoOtherWeights = FMath::IsNearlyEqual(TotalWeight, 0.f);
-			const float EvenlySplitWeight = 1.0f / VertexWeights.Num();
+			const float EvenlySplitWeight = 1.0f / NumSurviving;
 
-			// record weight edits to normalize the weight across the remaining influences
 			for (const FVertexBoneWeight& BoneWeight : VertexWeights)
 			{
+				if (PrunedBones.Contains(BoneWeight.BoneID))
+				{
+					continue;
+				}
 				constexpr bool bPruneInfluence = false;
 				const float NewWeight = bNoOtherWeights ? EvenlySplitWeight : BoneWeight.Weight / TotalWeight;
 				WeightEditsFromPrune.MergeSingleEdit(BoneWeight.BoneID, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
