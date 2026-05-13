@@ -16,6 +16,7 @@
 void UActorWorldPartitionPinnedDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	RegisterActorAddWorldPartitionPinnedColumn(DataStorage);
+	RegisterActorDescAddWorldPartitionPinnedColumn(DataStorage);
 	RegisterWorldToColumnQuery(DataStorage);
 	RegisterColumnToWorldQuery(DataStorage);
 }
@@ -57,8 +58,8 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorAddWorldPartitio
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	// Actor descs already have the pinned column in the table, since all actor descs want the column. 
-	// So we only need to add to actors which conditionally want the column
+	// Only actors that support pinning get the column. Actor descs are handled separately by
+	// RegisterActorDescAddWorldPartitionPinnedColumn since pin support is checked against the actor desc instance.
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Actor World Partition Pinned Object to New Column"),
@@ -83,6 +84,36 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorAddWorldPartitio
 			})
 		.Where()
 			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.None<FWorldPartitionPinnedColumn>()
+		.Compile()
+	);
+}
+
+void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorDescAddWorldPartitionPinnedColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Actor Desc World Partition Pinned Object to New Column"),
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)).SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FWorldPartitionHandleColumn& HandleColumn, const FGuidColumn& GuidColumn, const FTypedElementWorldColumn& WorldColumn)
+			{
+				if (FLoaderAdapterPinnedActors::SupportsPinning(*HandleColumn.Handle))
+				{
+					bool bIsPinned = false;
+					if (const UWorld* World = WorldColumn.World.Get())
+					{
+						if (const UWorldPartition* WorldPartition = World->GetWorldPartition())
+						{
+							bIsPinned = WorldPartition->IsActorPinned(GuidColumn.Guid);
+						}
+					}
+					Context.AddColumn(Row, FWorldPartitionPinnedColumn{ .bIsPinned = bIsPinned });
+				}
+			})
+		.Where()
+			.All<FActorDescTag, FTypedElementSyncFromWorldTag>()
 			.None<FWorldPartitionPinnedColumn>()
 		.Compile()
 	);

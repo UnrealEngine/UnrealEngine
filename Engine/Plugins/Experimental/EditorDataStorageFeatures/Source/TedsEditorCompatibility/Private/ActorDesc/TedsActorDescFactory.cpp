@@ -133,8 +133,8 @@ void UTedsActorDescFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvide
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::DataStorage::UnloadedActor;
 
-	TableHandle ActorDescTable = DataStorage.RegisterTable<FActorDescTag, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn, 
-	FTypedElementWorldColumn, FWorldPartitionHandleColumn, FWorldPartitionPinnedColumn, FGuidColumn>(
+	TableHandle ActorDescTable = DataStorage.RegisterTable<FActorDescTag, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn,
+	FTypedElementWorldColumn, FWorldPartitionHandleColumn, FGuidColumn>(
 		GetActorDescTableName());
 	
 	DataStorage.RegisterTableForeignKey(ActorDescTable, FName("Serialization"), 

@@ -32,6 +32,12 @@ private:
 	void RegisterActorAddWorldPartitionPinnedColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 
 	/**
+	 * Adds FWorldPartitionPinnedColumn to actor desc rows that support pinning
+	 * and do not already have the column.
+	 */
+	void RegisterActorDescAddWorldPartitionPinnedColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+
+	/**
 	 * Syncs the World Partition pinned state to FWorldPartitionPinnedColumn if they differ.
 	 */
 	void RegisterWorldToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
