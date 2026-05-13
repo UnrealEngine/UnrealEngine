@@ -263,7 +263,10 @@ void UMassAgentComponent::SetEntityHandleInternal(const FMassEntityHandle NewHan
 			if (FMassActorFragment* ActorInfo = EntitySubsystem->GetEntityManager().GetFragmentDataPtr<FMassActorFragment>(AgentHandle))
 			{
 				checkf(!ActorInfo->IsValid(), TEXT("Expecting ActorInfo fragment to be null"));
-				ActorInfo->SetAndUpdateHandleMap(AgentHandle, GetOwner(), !IsNetSimulating()/*bIsOwnedByMass*/);
+
+				// Not a puppet, so not owned by Mass
+				const bool bIsOwnedByMass = false;
+				ActorInfo->SetAndUpdateHandleMap(AgentHandle, GetOwner(), bIsOwnedByMass);
 			}
 			// @todo consider adding the fragment with an appropriate initialization, if the fragment's missing
 		}
