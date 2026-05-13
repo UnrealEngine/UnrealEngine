@@ -147,6 +147,20 @@ static bool IsOutfitSlot(const UMetaHumanCharacterPipelineSpecification* Spec, F
 
 UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 {
+	{
+		ActorMeshMinLOD.Default = 0;
+		ActorMeshMinLOD.PerPlatform.Add(TEXT("Mobile"), 1);
+
+		ActorMeshQualityLevelMinLOD.Default = 0;
+		ActorMeshQualityLevelMinLOD.PerQuality.Add(static_cast<int32>(EPerQualityLevels::Low), 1);
+
+		InstancedMeshMinLOD.Default = 0;
+		InstancedMeshMinLOD.PerPlatform.Add(TEXT("Mobile"), 1);
+
+		InstancedMeshQualityLevelMinLOD.Default = 0;
+		InstancedMeshQualityLevelMinLOD.PerQuality.Add(static_cast<int32>(EPerQualityLevels::Low), 1);
+	}
+
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
 
 	{
@@ -914,6 +928,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				HeadBuildOutput.InstancedFaceMesh,
 				InstancedFaceLODs,
 				HeadBuildOutput.InstancedFaceSlotSourceLODs);
+
+			UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
+				HeadBuildOutput.InstancedFaceMesh, InstancedMeshMinLOD, InstancedMeshQualityLevelMinLOD);
 		}
 	}
 
@@ -936,6 +953,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			BodyBuildOutput.InstancedBodyMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 				BodyPair.Value, InstancedBodyParams, Params.OuterForGeneratedAssets);
+
+			UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
+				BodyBuildOutput.InstancedBodyMesh, InstancedMeshMinLOD, InstancedMeshQualityLevelMinLOD);
 		}
 	}
 
@@ -977,6 +997,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					BundlePair.Value, InstancedParams, Params.OuterForGeneratedAssets);
 				if (Mesh)
 				{
+					UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
+						Mesh, InstancedMeshMinLOD, InstancedMeshQualityLevelMinLOD);
+
 					InstancedMeshMap.Add(BundlePair.Key, Mesh);
 				}
 			}
@@ -992,6 +1015,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					BundlePair.Value, ActorParams, Params.OuterForGeneratedAssets);
 				if (Mesh)
 				{
+					UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
+						Mesh, ActorMeshMinLOD, ActorMeshQualityLevelMinLOD);
+
 					ActorMeshMap.Add(BundlePair.Key, Mesh);
 				}
 			}
@@ -1124,6 +1150,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 						GroomGroomTextureMinLOD,
 						LoadedInvisibleMaterial);
 
+					UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
+						Mesh, InstancedMeshMinLOD, InstancedMeshQualityLevelMinLOD);
+
 					InstancedMeshMap.Add(ItemKey, Mesh);
 					GroomGeneratedAssetMetadata.Emplace(
 						Mesh,
@@ -1148,6 +1177,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 						ActorParams.LODsToKeep,
 						GroomGroomTextureMinLOD,
 						LoadedInvisibleMaterial);
+
+					UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
+						Mesh, ActorMeshMinLOD, ActorMeshQualityLevelMinLOD);
 
 					ActorMeshMap.Add(ItemKey, Mesh);
 					GroomGeneratedAssetMetadata.Emplace(
@@ -1229,15 +1261,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			HeadBuildOutput.ActorFaceMesh->SetPostProcessAnimGraphLODThreshold(SourceDNAMesh->GetPostProcessAnimGraphLODThreshold());
 		}
 
-		// Set mobile MinLOD -- on mobile, only use the last (lowest-quality) LOD in the actor set.
-		// Desktop keeps the default (0) so the LOD system selects freely.
-		if (HeadBuildOutput.ActorFaceMesh && ActorFaceLODs.Num() > 1)
-		{
-			FPerPlatformInt MinLod;
-			MinLod.Default = 0;
-			MinLod.PerPlatform.Add(TEXT("Mobile"), ActorFaceLODs.Num() - 1);
-			HeadBuildOutput.ActorFaceMesh->SetMinLod(MoveTemp(MinLod));
-		}
+		UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
+			HeadBuildOutput.ActorFaceMesh, ActorMeshMinLOD, ActorMeshQualityLevelMinLOD);
 	}
 
 	// 4b. Actor body meshes
@@ -1265,6 +1290,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				BodyBuildOutput.ActorBodyMesh->SetPhysicsAsset(SourcePhysicsAsset);
 			}
 		}
+
+		UE::MetaHuman::CrowdEditorUtilities::ApplyMinLODToMesh(
+			BodyBuildOutput.ActorBodyMesh, ActorMeshMinLOD, ActorMeshQualityLevelMinLOD);
 	}
 
 

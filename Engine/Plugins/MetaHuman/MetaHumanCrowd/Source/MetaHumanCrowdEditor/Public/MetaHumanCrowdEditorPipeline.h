@@ -3,6 +3,8 @@
 #pragma once
 
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "PerQualityLevelProperties.h"
+#include "UObject/PerPlatformProperties.h"
 
 #include "MetaHumanCrowdEditorPipeline.generated.h"
 
@@ -75,6 +77,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
 	TArray<int32> ActorBodyLODs = { 1 };
 
+	/** Per-platform MinLOD applied to every actor skeletal mesh produced */
+	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
+	FPerPlatformInt ActorMeshMinLOD;
+
+	/**
+	 * Per-quality-level MinLOD applied to every actor skeletal mesh produced.
+	 *
+	 * Note that this is only used if the Use Skeletal Mesh Min LOD Per Quality Levels project setting is enabled.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
+	FPerQualityLevelInt ActorMeshQualityLevelMinLOD;
+
 	/** Face LOD indices for instanced meshes. Also used for instanced groom binding meshes. */
 	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")
 	TArray<int32> InstancedFaceLODs = { 4, 6 };
@@ -82,6 +96,18 @@ public:
 	/** Body/outfit LOD indices for instanced meshes. */
 	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")
 	TArray<int32> InstancedBodyLODs = { 2, 3 };
+
+	/** Per-platform MinLOD applied to every instanced skeletal mesh produced. */
+	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")
+	FPerPlatformInt InstancedMeshMinLOD;
+
+	/**
+	 * Per-quality-level MinLOD applied to every instanced skeletal mesh produced.
+	 *
+	 * Note that this is only used if the Use Skeletal Mesh Min LOD Per Quality Levels project setting is enabled.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")
+	FPerQualityLevelInt InstancedMeshQualityLevelMinLOD;
 
 	/** Whether to include the teeth mesh section in instanced meshes. */
 	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")

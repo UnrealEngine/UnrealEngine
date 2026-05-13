@@ -91,6 +91,41 @@ void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 	Mesh->NaniteSettings.bEnabled = true;
 }
 
+void ApplyMinLODToMesh(USkeletalMesh* Mesh, const FPerPlatformInt& MinLOD, const FPerQualityLevelInt& QualityLevelMinLOD)
+{
+	if (!Mesh)
+	{
+		return;
+	}
+
+	const int32 NumLODs = Mesh->GetLODNum();
+	if (NumLODs <= 0)
+	{
+		return;
+	}
+
+	const int32 MaxValidLOD = NumLODs - 1;
+
+	FPerPlatformInt ClampedMinLOD;
+	ClampedMinLOD.Default = FMath::Clamp(MinLOD.Default, 0, MaxValidLOD);
+	ClampedMinLOD.PerPlatform.Reserve(MinLOD.PerPlatform.Num());
+	for (const TPair<FName, int32>& Pair : MinLOD.PerPlatform)
+	{
+		ClampedMinLOD.PerPlatform.Add(Pair.Key, FMath::Clamp(Pair.Value, 0, MaxValidLOD));
+	}
+
+	FPerQualityLevelInt ClampedQualityLevelMinLOD;
+	ClampedQualityLevelMinLOD.Default = FMath::Clamp(QualityLevelMinLOD.Default, 0, MaxValidLOD);
+	ClampedQualityLevelMinLOD.PerQuality.Reserve(QualityLevelMinLOD.PerQuality.Num());
+	for (const TPair<int32, int32>& Pair : QualityLevelMinLOD.PerQuality)
+	{
+		ClampedQualityLevelMinLOD.PerQuality.Add(Pair.Key, FMath::Clamp(Pair.Value, 0, MaxValidLOD));
+	}
+
+	Mesh->SetMinLod(MoveTemp(ClampedMinLOD));
+	Mesh->SetQualityLevelMinLod(MoveTemp(ClampedQualityLevelMinLOD));
+}
+
 void RemoveUnusedBones(TNotNull<USkeletalMesh*> Mesh)
 {
 	UE::MetaHuman::CrowdEditorUtilities::FScopedSkeletalMeshChange ScopedSkeletalMeshChange(Mesh);

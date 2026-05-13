@@ -5,8 +5,10 @@
 #include "IO/IoHash.h"
 #include "Misc/Guid.h"
 #include "Misc/NotNull.h"
+#include "PerQualityLevelProperties.h"
 #include "SkeletalMeshTypes.h"
 #include "UObject/NameTypes.h"
+#include "UObject/PerPlatformProperties.h"
 
 class UAnimSequence;
 class UObject;
@@ -21,6 +23,13 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 	 * Enables Nanite on a mesh, changing any settings necessary to ensure it will render correctly.
 	 */
 	void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh);
+
+	/**
+	 * Applies per-platform and per-quality-level MinLOD to a skeletal mesh.
+	 * 
+	 * Values are clamped to the valid range [0, GetLODNum() - 1] before being written to the asset.
+	 */
+	void ApplyMinLODToMesh(USkeletalMesh* Mesh, const FPerPlatformInt& MinLOD, const FPerQualityLevelInt& QualityLevelMinLOD);
 
 	/** Remove unskinned bones to reduce animation cost */
 	void RemoveUnusedBones(TNotNull<USkeletalMesh*> Mesh);
