@@ -136,26 +136,36 @@ void FTedsOutlinerModule::StartupModule()
 	{
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		if (Storage)
-	{
+		{
 			Operations::RegisterDropOperations(*Storage);
 		}
 	};
 	
 	if (AreEditorDataStorageFeaturesEnabled())
-		{
+	{
 		OnDataStorage();
-		}
+	}
 	else
+	{
+		TedsInitializedHandle = OnEditorDataStorageFeaturesEnabled().AddLambda(OnDataStorage);
+	}
+
+	// Register generic (non-SceneGraph) drop operations on the TEDS Outliner once the editor is up.
+	// SceneGraph-specific drop ops live in EntityEditor and are registered there separately when EntityFramework is enabled.
+	EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddLambda([this](double)
+	{
+		using namespace UE::Editor::DataStorage;
+		if (AreEditorDataStorageFeaturesEnabled() && Storage)
 		{
-		// Register generic (non-SceneGraph) drop operations on the TEDS Outliner once the editor is up.
-		// SceneGraph-specific drop ops live in EntityEditor and are registered there separately when EntityFramework is enabled.
-		EditorInitializedHandle = OnEditorDataStorageFeaturesEnabled().AddLambda(OnDataStorage);
+			Operations::RegisterDropOperations(*Storage);
 		}
+	});
 }
 
 void FTedsOutlinerModule::ShutdownModule()
 {
-	OnEditorDataStorageFeaturesEnabled().Remove(EditorInitializedHandle);
+	OnEditorDataStorageFeaturesEnabled().Remove(TedsInitializedHandle);
+	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
 	UnregisterLevelEditorTedsOutlinerTab();
 	IModuleInterface::ShutdownModule();
 }
