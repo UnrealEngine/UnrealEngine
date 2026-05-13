@@ -310,7 +310,9 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportMesh()
 		ErrorCode = EImportErrorCode::InvalidInputData;
 	}
 
-	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyMesh(Character, OutVertices, BodyParams.bAutoRigHelperJoints))
+	const bool bImportMeshSucceeded = (ErrorCode == EImportErrorCode::Success)
+		&& Subsystem->SetBodyMesh(Character, OutVertices, BodyParams.bAutoRigHelperJoints);
+	if (bImportMeshSucceeded)
 	{
 		// Add command change to undo stack
 		TUniquePtr<FImportToolStateCommandChange> CommandChange = MakeUnique<FImportToolStateCommandChange>(
@@ -331,6 +333,14 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportMesh()
 		}
 
 		DisplayConformError(ErrorMessageText);
+	}
+
+	{
+		UE::MetaHuman::Analytics::FConformEventExtras Extras;
+		Extras.Operation = UE::MetaHuman::Analytics::EConformOperation::ImportMesh;
+		Extras.Parts = UE::MetaHuman::Analytics::EConformParts::Body;
+		Extras.bBodySuccess = bImportMeshSucceeded;
+		UE::MetaHuman::Analytics::RecordConformFromDnaEvent(Character, Extras);
 	}
 }
 
@@ -433,6 +443,30 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 		}
 	}
 
+	{
+		const bool bUserWantsBody = !DNABody.FilePath.IsEmpty();
+		const bool bUserWantsHead = !DNAHead.FilePath.IsEmpty();
+		if (bUserWantsBody || bUserWantsHead)
+		{
+			UE::MetaHuman::Analytics::FConformEventExtras Extras;
+			Extras.Operation = UE::MetaHuman::Analytics::EConformOperation::Conform;
+			Extras.Parts = (bUserWantsBody && bUserWantsHead) ? UE::MetaHuman::Analytics::EConformParts::HeadAndBody
+				: bUserWantsHead                                ? UE::MetaHuman::Analytics::EConformParts::Head
+				                                                : UE::MetaHuman::Analytics::EConformParts::Body;
+			if (bUserWantsBody)
+			{
+				Extras.bBodySuccess = (BodyErrorCode == EImportErrorCode::Success);
+			}
+			if (bUserWantsHead)
+			{
+				Extras.bHeadSuccess = bConformedFaceStateFromBody
+					? (BodyErrorCode == EImportErrorCode::Success)
+					: (HeadErrorCode == EImportErrorCode::Success);
+			}
+			UE::MetaHuman::Analytics::RecordConformFromDnaEvent(Character, Extras);
+		}
+	}
+
 	if (bConformCompleted && (HeadErrorCode == EImportErrorCode::Success || BodyErrorCode == EImportErrorCode::Success))
 	{
 		TUniquePtr<FImportToolDNACommandChange> CommandChange = MakeUnique<FImportToolDNACommandChange>(
@@ -499,6 +533,13 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportJoints()
 			ErrorMessageText = LOCTEXT("FailedToImportBodyJoints", "Failed to import body bones");
 		}
 		DisplayConformError(ErrorMessageText);
+	}
+
+	{
+		UE::MetaHuman::Analytics::FImportJointsEventExtras Extras;
+		Extras.Source = TEXT("DNA");
+		Extras.bSuccess = (ErrorCode == EImportErrorCode::Success);
+		UE::MetaHuman::Analytics::RecordImportJointsEvent(Character, Extras);
 	}
 }
 
@@ -593,6 +634,23 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportWholeRig()
 		}
 		DisplayConformError(ErrorMessageText);
 	}
+
+	{
+		const bool bUserWantsBody = !DNABody.FilePath.IsEmpty();
+		const bool bUserWantsHead = !DNAHead.FilePath.IsEmpty();
+		if (bUserWantsBody || bUserWantsHead)
+		{
+			UE::MetaHuman::Analytics::FConformEventExtras Extras;
+			Extras.Operation = UE::MetaHuman::Analytics::EConformOperation::ImportWholeRig;
+			Extras.Parts = (bUserWantsBody && bUserWantsHead) ? UE::MetaHuman::Analytics::EConformParts::HeadAndBody
+				: bUserWantsHead                                ? UE::MetaHuman::Analytics::EConformParts::Head
+				                                                : UE::MetaHuman::Analytics::EConformParts::Body;
+			const bool bOverallSucceeded = (ErrorCode == EImportErrorCode::Success);
+			if (bUserWantsBody) { Extras.bBodySuccess = bOverallSucceeded; }
+			if (bUserWantsHead) { Extras.bHeadSuccess = bOverallSucceeded; }
+			UE::MetaHuman::Analytics::RecordConformFromDnaEvent(Character, Extras);
+		}
+	}
 }
 
 bool UMetaHumanCharacterImportFromDNAProperties::GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const
@@ -639,7 +697,14 @@ void UMetaHumanCharacterImportFromIdentityProperties::ImportMesh()
 	OwnerTool->UpdateOriginalState();
 	EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromIdentity(Character, ImportedMetaHumanIdentity, ImportOptions);
 
-	UE::MetaHuman::Analytics::RecordConformFaceFromIdentityEvent(Character);
+	// Analytics: Identity tool's Import Mesh button is head-only (Identity is a face-conform asset).
+	{
+		UE::MetaHuman::Analytics::FConformEventExtras Extras;
+		Extras.Operation = UE::MetaHuman::Analytics::EConformOperation::ImportMesh;
+		Extras.Parts = UE::MetaHuman::Analytics::EConformParts::Head;
+		Extras.bHeadSuccess = (ErrorCode == EImportErrorCode::Success);
+		UE::MetaHuman::Analytics::RecordConformFromIdentityEvent(Character, Extras);
+	}
 
 	if (ErrorCode == EImportErrorCode::Success)
 	{
@@ -739,8 +804,6 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportMesh()
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	ImportTask.EnterProgressFrame(0.5f);
 	
-	UE::MetaHuman::Analytics::RecordConformFaceFromTemplateEvent(Character);
-	
 	UObject* ImportedMetaHumanBodyTemplate = BodyMesh.ToSoftObjectPath().IsValid() ? BodyMesh.LoadSynchronous() : nullptr;
 	UObject* ImportedMetaHumanHeadTemplate = HeadMesh.ToSoftObjectPath().IsValid() ? HeadMesh.LoadSynchronous() : nullptr;
 	
@@ -784,6 +847,33 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportMesh()
 	if (ImportedMetaHumanBodyTemplate && BodyImportErrorCode == EImportErrorCode::Success)
 	{
 		bConformBody = Subsystem->SetBodyMesh(Character, OutVertices, BodyParams.bAutoRigHelperJoints);
+	}
+
+	{
+		const bool bUserWantsBody = BodyMesh.ToSoftObjectPath().IsValid();
+		const bool bUserWantsHead = HeadMesh.ToSoftObjectPath().IsValid();
+		if (bUserWantsBody || bUserWantsHead)
+		{
+			UE::MetaHuman::Analytics::FConformEventExtras Extras;
+			Extras.Operation = UE::MetaHuman::Analytics::EConformOperation::ImportMesh;
+			Extras.Parts = (bUserWantsBody && bUserWantsHead) ? UE::MetaHuman::Analytics::EConformParts::HeadAndBody
+				: bUserWantsHead                                ? UE::MetaHuman::Analytics::EConformParts::Head
+				                                                : UE::MetaHuman::Analytics::EConformParts::Body;
+			if (bUserWantsBody)
+			{
+				Extras.bBodySuccess = (ImportedMetaHumanBodyTemplate != nullptr)
+					&& (BodyImportErrorCode == EImportErrorCode::Success)
+					&& bConformBody;
+			}
+			if (bUserWantsHead)
+			{
+				Extras.bHeadSuccess = (ImportedMetaHumanHeadTemplate != nullptr)
+					&& (HeadImportErrorCode == EImportErrorCode::Success);
+				Extras.bImportEyes = (ImportedLeftEyeMesh != nullptr) || (ImportedRightEyeMesh != nullptr);
+				Extras.bImportTeeth = (ImportedTeethMesh != nullptr);
+			}
+			UE::MetaHuman::Analytics::RecordConformFromTemplateEvent(Character, Extras);
+		}
 	}
 
 	if ((HeadImportErrorCode == EImportErrorCode::Success || BodyImportErrorCode == EImportErrorCode::Success) && bConformBody)
@@ -943,6 +1033,32 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 		}
 	}
 
+	{
+		const bool bUserWantsBody = BodyMesh.ToSoftObjectPath().IsValid();
+		const bool bUserWantsHead = HeadMesh.ToSoftObjectPath().IsValid();
+		if (bUserWantsBody || bUserWantsHead)
+		{
+			UE::MetaHuman::Analytics::FConformEventExtras Extras;
+			Extras.Operation = UE::MetaHuman::Analytics::EConformOperation::Conform;
+			Extras.Parts = (bUserWantsBody && bUserWantsHead) ? UE::MetaHuman::Analytics::EConformParts::HeadAndBody
+				: bUserWantsHead                                ? UE::MetaHuman::Analytics::EConformParts::Head
+				                                                : UE::MetaHuman::Analytics::EConformParts::Body;
+			if (bUserWantsBody)
+			{
+				Extras.bBodySuccess = (ImportedMetaHumanBodyTemplate != nullptr)
+					&& (BodyErrorCode == EImportErrorCode::Success);
+			}
+			if (bUserWantsHead)
+			{
+				Extras.bHeadSuccess = (ImportedMetaHumanHeadTemplate != nullptr)
+					&& (HeadErrorCode == EImportErrorCode::Success);
+				Extras.bImportEyes = (ImportedLeftEyeMesh != nullptr) || (ImportedRightEyeMesh != nullptr);
+				Extras.bImportTeeth = (ImportedTeethMesh != nullptr);
+			}
+			UE::MetaHuman::Analytics::RecordConformFromTemplateEvent(Character, Extras);
+		}
+	}
+
 	if (bConformCompleted && (HeadErrorCode == EImportErrorCode::Success || BodyErrorCode == EImportErrorCode::Success))
 	{
 		TUniquePtr<FImportToolStateCommandChange> CommandChange = MakeUnique<FImportToolStateCommandChange>(
@@ -982,40 +1098,46 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportJoints()
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	TArray<FVector3f> JointTranslations;
 	TArray<FVector3f> JointRotations;
-	UObject* StaticOrSkelMesh = BodyMesh.LoadSynchronous();
-	if (Cast<USkeletalMesh>(StaticOrSkelMesh) == nullptr)
-	{
-		return;
-	}
-	
 	USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(BodyMesh.LoadSynchronous());
-	EImportErrorCode ErrorCode = Subsystem->GetJointsForBodyConforming(SkelMesh, JointTranslations, JointRotations);
 
-	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyJoints(Character, JointTranslations, JointRotations, BodyParams.bImportHelperJoints))
+	EImportErrorCode ErrorCode = EImportErrorCode::InvalidInputData;
+	if (SkelMesh != nullptr)
 	{
-		// Add command change to undo stack
-		TUniquePtr<FImportToolStateCommandChange> CommandChange = MakeUnique<FImportToolStateCommandChange>(
-			OwnerTool->GetOriginalFaceState(),
-			OwnerTool->GetOriginalBodyState(),
-			Character,
-			OwnerTool->GetToolManager());
+		ErrorCode = Subsystem->GetJointsForBodyConforming(SkelMesh, JointTranslations, JointRotations);
 
-		// update original state in tool so undo works as expected
-		OwnerTool->UpdateOriginalState();
-		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolImportJointsTemplateCommandChangeUndo", "Body bones import"));
-		
-		// make sure we clear any errors
-		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
-	}
-	else
-	{
-		FText ErrorMessageText;
-		if (!GetErrorMessageText(ErrorCode, ErrorMessageText))
+		if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyJoints(Character, JointTranslations, JointRotations, BodyParams.bImportHelperJoints))
 		{
-			ErrorMessageText = LOCTEXT("FailedToImportBodyJointsFromTemplate", "Failed to import body joints");
-		}
+			// Add command change to undo stack
+			TUniquePtr<FImportToolStateCommandChange> CommandChange = MakeUnique<FImportToolStateCommandChange>(
+				OwnerTool->GetOriginalFaceState(),
+				OwnerTool->GetOriginalBodyState(),
+				Character,
+				OwnerTool->GetToolManager());
 
-		DisplayConformError(ErrorMessageText);
+			// update original state in tool so undo works as expected
+			OwnerTool->UpdateOriginalState();
+			OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolImportJointsTemplateCommandChangeUndo", "Body bones import"));
+
+			// make sure we clear any errors
+			OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
+		}
+		else
+		{
+			FText ErrorMessageText;
+			if (!GetErrorMessageText(ErrorCode, ErrorMessageText))
+			{
+				ErrorMessageText = LOCTEXT("FailedToImportBodyJointsFromTemplate", "Failed to import body joints");
+			}
+
+			DisplayConformError(ErrorMessageText);
+		}
+	}
+
+	{
+		UE::MetaHuman::Analytics::FImportJointsEventExtras Extras;
+		Extras.Source = TEXT("Template");
+		Extras.bSuccess = (ErrorCode == EImportErrorCode::Success);
+		UE::MetaHuman::Analytics::RecordImportJointsEvent(Character, Extras);
 	}
 }
 

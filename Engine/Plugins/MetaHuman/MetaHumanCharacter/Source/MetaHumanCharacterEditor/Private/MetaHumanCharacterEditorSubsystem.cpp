@@ -5310,10 +5310,10 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 		}
 	}
 
-	if (ErrorCode == EImportErrorCode::Success)
-	{
-		UE::MetaHuman::Analytics::RecordImportBodyDNAEvent(InMetaHumanCharacter);
-	}
+	// Analytics: removed. This is the UE_DEPRECATED(5.7) ImportFromBodyDna path with no
+	// current Editor callers. BlueprintCallable / Python callers don't reach here either
+	// (BP path goes through the string-overload of `ImportBodyWholeRig`). The Tool layer
+	// fires `ToolActivate.Conform` for user-facing actions — see MetaHumanCharacterAnalytics.h.
 
 	return ErrorCode;
 }
@@ -6556,8 +6556,6 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 
 	if (bSuccess)
 	{
-		UE::MetaHuman::Analytics::RecordImportFaceDNAEvent(InMetaHumanCharacter);
-
 		return EImportErrorCode::Success;
 	}
 	return EImportErrorCode::FittingError;
@@ -6591,7 +6589,13 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(UMetaHuma
 		return EImportErrorCode::GeneralError;
 	}
 
-	return ImportFromFaceDna(InCharacter, DNAReader.ToSharedRef(), InImportParams);
+	const EImportErrorCode ErrorCode = ImportFromFaceDna(InCharacter, DNAReader.ToSharedRef(), InImportParams);
+
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		UE::MetaHuman::Analytics::RecordImportFaceDNAEvent(InCharacter);
+	}
+	return ErrorCode;
 }
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const UMetaHumanIdentity*> InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams)
@@ -8195,11 +8199,6 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(TNotNull
 		}
 	}
 
-	if (ErrorCode == EImportErrorCode::Success)
-	{
-		UE::MetaHuman::Analytics::RecordImportBodyDNAEvent(InMetaHumanCharacter);
-	}
-
 	return ErrorCode;
 }
 
@@ -8233,6 +8232,11 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(UMetaHum
 			}
 		}
 		ErrorCode = ImportBodyWholeRig(InMetaHumanCharacter, BodyDNAReader.ToSharedRef(), HeadDNAReader);
+	}
+
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		UE::MetaHuman::Analytics::RecordImportBodyDNAEvent(InMetaHumanCharacter);
 	}
 	return ErrorCode;
 }
