@@ -150,7 +150,7 @@ public:
 		return EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::Timeline);
 	}
 
-	uint64 GetTimelineSemaphoreValue();
+	void GetTimelineSemaphoreValue(uint64& OutValue);
 	bool WaitForTimelineSemaphoreValue(uint64 Value, uint64 Timeout);
 
 private:
