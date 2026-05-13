@@ -350,9 +350,9 @@ void FImgMediaLoader::SetIsPlaybackBlocking(bool bIsBlocking)
 
 void FImgMediaLoader::SetIsPaused(bool bInIsPaused)
 {
-	bIsPaused.store(bInIsPaused, std::memory_order_relaxed);
+	const bool bWasPaused = bIsPaused.exchange(bInIsPaused, std::memory_order_relaxed);
 #if WITH_EDITOR
-	if (bInIsPaused)
+	if (bInIsPaused && !bWasPaused)
 	{
 		// Rolling-window measurements across a pause boundary are meaningless.
 		Bandwidth.EmptyCache();
