@@ -224,7 +224,7 @@ int32 UMetaHumanMassRepresentationSubsystem::BuildAndAddInstanceRepresentation(U
 			HeadMaterialOverrides);
 
 		MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(FaceMeshDescription);
-		CustomData.Add(FaceMeshDescription, {});
+		CustomData.Add(FaceMeshDescription, AssemblyOutput->InstancedFaceMeshCustomDataFloats);
 #if !UE_BUILD_SHIPPING
 		PerMeshRoles.Add(UE::MetaHuman::Crowd::ISKMRole::Face);
 #endif // !UE_BUILD_SHIPPING

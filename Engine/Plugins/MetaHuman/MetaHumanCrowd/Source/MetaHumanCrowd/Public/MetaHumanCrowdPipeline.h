@@ -14,6 +14,8 @@
 
 class UAnimSequenceTransformProviderData;
 class UAnimSequence;
+class UMaterialInterface;
+class UMaterialInstanceConstant;
 
 USTRUCT()
 struct FMetaHumanCrowdFaceSlotLODs
@@ -58,6 +60,14 @@ public:
 	/** See ActorFaceSlotSourceLODs; same meaning, instanced face mesh. */
 	UPROPERTY()
 	TMap<FName, FMetaHumanCrowdFaceSlotLODs> InstancedFaceSlotSourceLODs;
+
+	/**
+	 * Snapshot of the instanced face mesh's per-slot MIC after ApplySlotMaterialOverrides has
+	 * reparented runtime-MID slots. Consumed by BuildFaceMICCombos as the parent for the
+	 * generated combo MICs. Keys mirror FaceMaterialSlotsForRuntimeMID.
+	 */
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UMaterialInterface>> InstancedFaceSourceMICs;
 };
 
 /**
@@ -98,6 +108,79 @@ public:
 	TArray<FMetaHumanMaterialParameter> Parameters;
 };
 
+/**
+ * Single (pipeline slot, equipped-groom key) entry inside FMetaHumanCrowdFaceMICComboKey.
+ */
+USTRUCT()
+struct FMetaHumanCrowdFaceMICComboSlot
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FName PipelineSlotName;
+
+	UPROPERTY()
+	FMetaHumanPaletteItemKey EquippedGroomKey;
+
+	bool operator==(const FMetaHumanCrowdFaceMICComboSlot& Other) const
+	{
+		return PipelineSlotName == Other.PipelineSlotName && EquippedGroomKey == Other.EquippedGroomKey;
+	}
+
+	friend uint32 GetTypeHash(const FMetaHumanCrowdFaceMICComboSlot& In)
+	{
+		return HashCombine(GetTypeHash(In.PipelineSlotName), GetTypeHash(In.EquippedGroomKey));
+	}
+};
+
+/**
+ * Identifies a (head, equipped-grooms) combination that drives a unique face MIC set.
+ *
+ * EquippedGrooms is sorted by slot name for stable hashing and equality. A default-constructed
+ * EquippedGroomKey means "no groom equipped in this slot".
+ *
+ * Built by the editor pipeline by enumerating across face-affecting slots, looked up at runtime
+ * by AssembleCollection to share face MaterialInterface pointers across UMetaHumanInstances.
+ */
+USTRUCT()
+struct FMetaHumanCrowdFaceMICComboKey
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FMetaHumanPaletteItemKey HeadKey;
+
+	UPROPERTY()
+	TArray<FMetaHumanCrowdFaceMICComboSlot> EquippedGrooms;
+
+	bool operator==(const FMetaHumanCrowdFaceMICComboKey& Other) const
+	{
+		return HeadKey == Other.HeadKey && EquippedGrooms == Other.EquippedGrooms;
+	}
+
+	friend UE_API uint32 GetTypeHash(const FMetaHumanCrowdFaceMICComboKey& Key);
+};
+
+/**
+ * Pre-baked face MICs for one (head, groom combo) pair. Actor and instanced variants are stored
+ * separately because each has its own source MIC identity (per ApplySlotMaterialOverrides).
+ */
+USTRUCT()
+struct FMetaHumanCrowdFaceMICSet
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * Per-face-slot shared MIC for the instanced (ISKM) variant, assigned directly at
+	 * AssembleCollection time.
+	 */
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UMaterialInstanceConstant>> InstancedSlotToMIC;
+};
+
 /** Build output for the collection pipeline itself (not per-item). */
 USTRUCT()
 struct FMetaHumanCrowdCollectionBuildOutput
@@ -132,6 +215,41 @@ public:
 	 */
 	UPROPERTY()
 	TArray<FMetaHumanCrowdGroomFaceParameterBinding> GroomFaceParameterBindings;
+
+	/**
+	 * Per face slot, the parameter-name -> custom-data-offset format map authored on the
+	 * editor pipeline's FaceMaterialOverrides[i].InstanceParameterNameToCustomDataFormat.
+	 *
+	 * Captured at build time so the runtime AssembleCollection can write per-instance face
+	 * colour parameters into the face ISKM's custom-data buffer without round-tripping back
+	 * to the editor pipeline.
+	 *
+	 * Keys are face material slot names (matching FaceMaterialSlotsForRuntimeMID). Values are
+	 * the same shape as FMetaHumanCrowdOutfitInstancedMaterial::InstanceParameterNameToCustomDataFormat
+	 * so the existing MaterialUtils::SetInstanceParametersOnCustomData path can be reused.
+	 */
+	UPROPERTY()
+	TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial> FaceSlotCustomDataLayout;
+
+	/**
+	 * Pipeline slot names that participate in the face-MIC combo enumeration, sorted
+	 * alphabetically. Recorded at build time so the runtime knows which slots to read from
+	 * Params.SlotSelections when constructing the FaceMICsByCombo lookup key.
+	 */
+	UPROPERTY()
+	TArray<FName> FaceAffectingPipelineSlots;
+
+	/**
+	 * Pre-baked face MICs keyed by (head, equipped-grooms) combo. Replaces the per-Assemble
+	 * face MID creation: at runtime, AssembleCollection looks up the MIC set for the current
+	 * selection and assigns it directly to {Actor,Instanced}FaceMaterialOverrides. The shared
+	 * MaterialInterface pointer across UMetaHumanInstances with the same combo lets the Mass
+	 * ISKM subsystem batch them into a single ISKMC.
+	 *
+	 * Populated by UMetaHumanCrowdEditorPipeline::BuildFaceMICCombos.
+	 */
+	UPROPERTY()
+	TMap<FMetaHumanCrowdFaceMICComboKey, FMetaHumanCrowdFaceMICSet> FaceMICsByCombo;
 };
 
 /** Collection-level build output for a body item. */
@@ -356,6 +474,16 @@ public:
 	/** Per-instance face MIDs for the instanced face mesh. Same shape as ActorFaceMaterialOverrides. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TMap<FName, TObjectPtr<UMaterialInterface>> InstancedFaceMaterialOverrides;
+
+	/**
+	 * Per-instance custom-data float buffer for the instanced face ISKM. Single flat array
+	 * shared across every face material slot; per-slot offsets defined by
+	 * FMetaHumanCrowdCollectionBuildOutput::FaceSlotCustomDataLayout. Written by
+	 * AssembleCollection from the equipped grooms' assembly parameter bags via
+	 * FMetaHumanCrowdGroomFaceParameterBinding. Empty when no face slot has a custom-data layout.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<float> InstancedFaceMeshCustomDataFloats;
 };
 
 UCLASS(MinimalAPI, Abstract, Blueprintable, EditInlineNew)
