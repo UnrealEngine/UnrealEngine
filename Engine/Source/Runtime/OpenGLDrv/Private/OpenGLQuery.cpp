@@ -372,6 +372,17 @@ bool FOpenGLRenderQuery::PollQueryResults(FOpenGLRenderQuery* TargetQuery)
 	return TargetQuery == nullptr;
 }
 
+void FOpenGLRenderQuery::DrainActiveQueries()
+{
+	VERIFY_GL_SCOPE();
+
+	// Block until every in-flight query has been read back from the GPU.
+	while (ActiveQueries.First)
+	{
+		ActiveQueries.First->CacheResult(/*bWait=*/ true);
+	}
+}
+
 void FOpenGLRenderQuery::Cleanup()
 {
 	VERIFY_GL_SCOPE();
@@ -591,6 +602,32 @@ void FOpenGLGPUFence::PollFencesUntil(FGraphEvent* Target)
 	}
 
 	checkf(!Target, TEXT("Attempt to poll for a specific fence, but it was not found in the queue."));
+}
+
+void FOpenGLGPUFence::DrainActiveSyncs()
+{
+	VERIFY_GL_SCOPE();
+
+	// Block until every pending sync has been resolved and its GL object deleted.
+	// PollFences() is non-blocking and may leave syncs in the queue if the GPU hasn't
+	// finished yet. At shutdown we must wait.
+	while (FGLSync* Sync = ActiveSyncs.Peek())
+	{
+		switch (FOpenGL::ClientWaitSync(Sync->GLSync, 0, 0xffffffff'ffffffff))
+		{
+		case FOpenGL::FR_AlreadySignaled:
+		case FOpenGL::FR_ConditionSatisfied:
+			break;
+
+		default:
+			UE_LOGF(LogOpenGL, Warning, "DrainActiveSyncs: waiting on FGLSync fence 0x%p failed.", Sync);
+			break;
+		}
+
+		Sync->Event->DispatchSubsequents();
+		FOpenGL::DeleteSync(Sync->GLSync);
+		ActiveSyncs.Pop();
+	}
 }
 
 void FOpenGLGPUFence::WriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList)

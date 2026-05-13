@@ -1235,6 +1235,7 @@ public:
 	bool CacheResult(bool bWait);
 
 	static bool PollQueryResults(FOpenGLRenderQuery* TargetQuery = nullptr);
+	static void DrainActiveQueries();
 	static void Cleanup();
 
 private:
@@ -1430,6 +1431,8 @@ public:
 	{
 		PollFencesUntil(nullptr);
 	}
+
+	static void DrainActiveSyncs();
 };
 
 class FOpenGLStagingBuffer final : public FRHIStagingBuffer

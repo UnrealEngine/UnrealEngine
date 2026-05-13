@@ -1351,6 +1351,7 @@ void FOpenGLDynamicRHI::Shutdown()
 	check(IsInGameThread() && IsInRenderingThread()); // require that the render thread has been shut down
 
 	Profiler.Shutdown();
+	FOpenGLGPUFence::DrainActiveSyncs();
 	Cleanup();
 
 	FOpenGLRenderQuery::Cleanup();
@@ -1540,8 +1541,10 @@ void FOpenGLProfiler::Setup()
 
 void FOpenGLProfiler::Shutdown()
 {
-	// Drain the query readback queue
-	FOpenGLRenderQuery::PollQueryResults();
+	// Drain the query readback queue, blocking until all in-flight queries have results.
+	// PollQueryResults() is non-blocking and may leave queries pending if the GPU hasn't
+	// finished yet. At shutdown we must wait for all queries to finish.
+	FOpenGLRenderQuery::DrainActiveQueries();
 }
 
 void FOpenGLProfiler::EndFrame(FRHIEndFrameArgs const& Args)
