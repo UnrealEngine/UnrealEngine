@@ -2036,6 +2036,8 @@ void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutColl
 		PScaleArray[i] = PointScaleAttr[i];
 	}
 
+	const TArray<float> OriginalPScaleArray = PScaleArray;
+
 	// Track points that have already had a ramp applied across passes.
 	// Junction points are shared between the last point of a parent branch (gen N)
 	// and the first point of a child branch (gen N+1). Processing in ascending generation
@@ -2054,6 +2056,9 @@ void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutColl
 			continue;
 		}
 
+		float MinPScale = TNumericLimits<float>::Max();
+		float MaxPScale = TNumericLimits<float>::Lowest();
+
 		// Collect generation points, skipping any already claimed by a lower-generation pass
 		TArray<int32> GenerationPoints;
 		for (int32 BranchIdx = 0; BranchIdx < NumBranches; ++BranchIdx)
@@ -2063,6 +2068,12 @@ void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutColl
 			{
 				for (const int32 Pt : BranchPointsAttr[BranchIdx])
 				{
+					if(BranchGen == LookupGeneration && OriginalPScaleArray.IsValidIndex(Pt))
+					{
+						MinPScale = FMath::Min(MinPScale, OriginalPScaleArray[Pt]);
+						MaxPScale = FMath::Max(MaxPScale, OriginalPScaleArray[Pt]);
+					}
+					
 					if (!GlobalProcessedPoints.Contains(Pt))
 					{
 						GenerationPoints.Add(Pt);
@@ -2080,13 +2091,7 @@ void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutColl
 		GlobalProcessedPoints.Append(GenerationPoints);
 
 		// Find pscale range across this generation's (deduplicated) points
-		float MinPScale = TNumericLimits<float>::Max();
-		float MaxPScale = TNumericLimits<float>::Lowest();
-		for (const int32 Pt : GenerationPoints)
-		{
-			MinPScale = FMath::Min(MinPScale, PScaleArray[Pt]);
-			MaxPScale = FMath::Max(MaxPScale, PScaleArray[Pt]);
-		}
+		
 
 		if (MaxPScale <= 0.0f || FMath::IsNearlyEqual(MinPScale, MaxPScale))
 		{
@@ -2099,11 +2104,7 @@ void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutColl
 
 		for (const int32 GenPt : GenerationPoints)
 		{
-			const float BasePScale = PScaleArray[GenPt];
-			if (BasePScale <= 0.0f)
-			{
-				continue;
-			}
+			const float BasePScale = OriginalPScaleArray[GenPt];
 
 			// Ramp lookup: normalize pscale within generation range → ramp → fraction of MaxPScale
 			const float RelativeT     = FMath::GetRangePct(MinPScale, MaxPScale, BasePScale);
@@ -2111,7 +2112,7 @@ void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutColl
 			const float AdjustedScale = RampVal * MaxPScale;
 			const float Ratio         = AdjustedScale / BasePScale;
 
-			PScaleArray[GenPt] = AdjustedScale;
+			PScaleArray[GenPt] = FMath::Lerp(MinPScale, MaxPScale, RampVal);//AdjustedScale;
 
 			// Find child branches originating at this point's bud, plus their sub-children
 			const int32 BudNum = PointBudNumberAttr[GenPt];
