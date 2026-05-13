@@ -2,6 +2,7 @@
 
 #include "MetaHumanCharacterEditorMeshImportTool.h"
 #include "MetaHumanCharacterEditorMeshImportContextObject.h"
+#include "MetaHumanCharacterAnalytics.h"
 
 #include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"
@@ -818,6 +819,37 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 	else
 	{
 		OwnerTool->DisplayError( LOCTEXT("FailedToStartBodyConform", "Failed to Start Body Conform"));
+	}
+
+	{
+		UE::MetaHuman::Analytics::FMeshConformEventExtras Extras;
+		if (bIsAutoSolve)
+		{
+			Extras.Step = TEXT("Auto");
+		}
+		else if (bDisableBodySolve && !bDisableFaceSolve)
+		{
+			Extras.Step = TEXT("FaceOnly");
+		}
+		else if (bDisableFaceSolve && !bDisableBodySolve)
+		{
+			Extras.Step = TEXT("BodyOnly");
+		}
+		else
+		{
+			Extras.Step = TEXT("Unknown");
+		}
+		switch (ConformTargetMesh.TargetPartsType)
+		{
+			case ETargetPartsType::Combined:    Extras.TargetPartsType = TEXT("Combined");    break;
+			case ETargetPartsType::BodyOnly:    Extras.TargetPartsType = TEXT("BodyOnly");    break;
+			case ETargetPartsType::HeadOnly:    Extras.TargetPartsType = TEXT("HeadOnly");    break;
+			case ETargetPartsType::HeadAndBody: Extras.TargetPartsType = TEXT("HeadAndBody"); break;
+			default:                            Extras.TargetPartsType = TEXT("Unknown");     break;
+		}
+		Extras.bSuccess      = bConformStarted;
+		Extras.bHasKeyPoints = KeyPointCorrespondences.Num() > 0;
+		UE::MetaHuman::Analytics::RecordMeshConformEvent(MetaHumanCharacter, Extras);
 	}
 
 	OwnerTool->OnUpdateFacialTrackingCurvesDelegate.Broadcast();

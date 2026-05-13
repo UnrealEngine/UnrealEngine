@@ -3,6 +3,7 @@
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterBodyIdentity.h"
+#include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanCharacterAssetEditor.h"
@@ -72,8 +73,13 @@ namespace UE::MetaHuman::Analytics
 
 		void FinishRecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& EventAttributes)
 		{
-			check(FEngineAnalytics::IsAvailable());
+			// Soft early-return guards a shutdown race: EVENT_BEGIN_BODY checks IsAvailable() but FEngineAnalytics::Shutdown() can fire between the macro's gate and here.
+			if (!FEngineAnalytics::IsAvailable())
+			{
+				return;
+			}
 			const FString FullEventName = EventNamePrefix + EventName;
+
 			FEngineAnalytics::GetProvider().RecordEvent(FullEventName, EventAttributes);
 		}
 
@@ -184,12 +190,6 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 	{
 		NO_ANALYTICS_CIRCUIT_BREAK();
 
-		if (ToolNameString.Contains(TEXT("Conform")))
-		{
-			// we ignore this here because we pick the required details up in the RecordConform...events defined below
-			return;
-		}
-
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter);
@@ -240,68 +240,110 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 		{
 			DNA,
 			Template,
-			Identity
+			Identity,
 		};
 
-		enum class EConformType
+		static const TCHAR* OperationToString(EConformOperation Operation)
 		{
-			Face,
-			Body
-		};
+			switch (Operation)
+			{
+				case EConformOperation::Conform:        return TEXT("Conform");
+				case EConformOperation::ImportMesh:     return TEXT("ImportMesh");
+				case EConformOperation::ImportWholeRig: return TEXT("ImportWholeRig");
+				default:                                return TEXT("Unknown");
+			}
+		}
 
-		void RecordConformEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, EConformType ConformType, EConformSource ConformSource)
+		static const TCHAR* PartsToString(EConformParts Parts)
+		{
+			switch (Parts)
+			{
+				case EConformParts::Head:        return TEXT("Head");
+				case EConformParts::Body:        return TEXT("Body");
+				case EConformParts::HeadAndBody: return TEXT("HeadAndBody");
+				default:                         return TEXT("Unknown");
+			}
+		}
+
+		static const TCHAR* SourceToString(EConformSource Source)
+		{
+			switch (Source)
+			{
+				case EConformSource::DNA:      return TEXT("DNA");
+				case EConformSource::Identity: return TEXT("Identity");
+				case EConformSource::Template: return TEXT("Template");
+				default:                       return TEXT("Unknown");
+			}
+		}
+
+		void RecordConformEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, EConformSource Source, const FConformEventExtras& InExtras)
 		{
 			EVENT_BEGIN_BODY(ToolActivate.Conform);
-			switch (ConformType)
+
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"),    SourceToString(Source)));
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Operation"), OperationToString(InExtras.Operation)));
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Parts"),     PartsToString(InExtras.Parts)));
+
+			// Per-part outcomes — emit iff the caller marked them set (defensive default).
+			if (InExtras.bHeadSuccess.IsSet())
 			{
-			case EConformType::Face:
-				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Type"), TEXT("Face")));
-				break;
-			case EConformType::Body:
-				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Type"), TEXT("Body")));
-				break;
-			default:;
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bHeadSuccess"), InExtras.bHeadSuccess.GetValue()));
 			}
-			switch (ConformSource)
+			if (InExtras.bBodySuccess.IsSet())
 			{
-			case EConformSource::DNA:
-				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), TEXT("DNA")));
-				break;
-			case EConformSource::Identity:
-				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), TEXT("Identity")));
-				break;
-			case EConformSource::Template:
-				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), TEXT("Template")));
-				break;
-			default:;
-			}			
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bBodySuccess"), InExtras.bBodySuccess.GetValue()));
+			}
+
+			// Template-only extras
+			if (InExtras.bImportEyes.IsSet())
+			{
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bImportEyes"), InExtras.bImportEyes.GetValue()));
+			}
+			if (InExtras.bImportTeeth.IsSet())
+			{
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bImportTeeth"), InExtras.bImportTeeth.GetValue()));
+			}
+
+			for (const FAnalyticsEventAttribute& Attr : InExtras.ExtraAttributes)
+			{
+				EventAttributes.Add(Attr);
+			}
+
 			EVENT_END_BODY();
 		}
 	}
 
-	void RecordConformFaceFromDnaEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	void RecordConformFromDnaEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FConformEventExtras& InExtras)
 	{
-		RecordConformEvent(InMetaHumanCharacter, EConformType::Face, EConformSource::DNA);
+		RecordConformEvent(InMetaHumanCharacter, EConformSource::DNA, InExtras);
 	}
 
-	void RecordConformFaceFromTemplateEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	void RecordConformFromIdentityEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FConformEventExtras& InExtras)
 	{
-		RecordConformEvent(InMetaHumanCharacter, EConformType::Face, EConformSource::Template);
+		RecordConformEvent(InMetaHumanCharacter, EConformSource::Identity, InExtras);
 	}
 
-	void RecordConformFaceFromIdentityEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	void RecordConformFromTemplateEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FConformEventExtras& InExtras)
 	{
-		RecordConformEvent(InMetaHumanCharacter, EConformType::Face, EConformSource::Identity);
+		RecordConformEvent(InMetaHumanCharacter, EConformSource::Template, InExtras);
 	}
 
-	void RecordConformBodyFromDnaEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	void RecordImportJointsEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FImportJointsEventExtras& InExtras)
 	{
-		RecordConformEvent(InMetaHumanCharacter, EConformType::Body, EConformSource::DNA);
+		EVENT_BEGIN_BODY(ToolActivate.ImportJoints);
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), InExtras.Source));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bSuccess"), InExtras.bSuccess));
+		EVENT_END_BODY();
 	}
 
-	void RecordConformBodyFromTemplateEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+	void RecordMeshConformEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FMeshConformEventExtras& InExtras)
 	{
-		RecordConformEvent(InMetaHumanCharacter, EConformType::Body, EConformSource::Template);
+		EVENT_BEGIN_BODY(ToolActivate.MeshConform);
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Step"), InExtras.Step));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("TargetPartsType"), InExtras.TargetPartsType));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bSuccess"), InExtras.bSuccess));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bHasKeyPoints"), InExtras.bHasKeyPoints));
+		EVENT_END_BODY();
 	}
 }
 
