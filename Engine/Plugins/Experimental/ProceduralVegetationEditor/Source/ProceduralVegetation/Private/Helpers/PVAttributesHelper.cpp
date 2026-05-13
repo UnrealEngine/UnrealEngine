@@ -185,7 +185,8 @@ int32 PV::AttributesHelper::GetBranchGeneration(
 {
 	if (!ValidateAttributeCollection(
 		BudDevelopmentAttribute,
-		BranchPointsAttribute
+		BranchPointsAttribute,
+		BranchParentNumberAttribute
 	))
 	{
 		return INDEX_NONE;
