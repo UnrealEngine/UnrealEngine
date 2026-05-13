@@ -25,8 +25,8 @@ public class RedisCloudEventSource : ICloudEventSource
 		_logger = logger;
 		_tracer = tracer;
 
-		RegisterEventCallback(OnNewDataStoreSegment);
-		RegisterEventCallback(OnNewDataStoreSegmentId);
+		RegisterEventCallback<DataStoreNewSegmentMessage>(data => OnNewDataStoreSegment?.Invoke(data));
+		RegisterEventCallback<DataStoreNewSegmentIdMessage>(data => OnNewDataStoreSegmentId?.Invoke(data));
 	}
 
 	private void RegisterEventCallback<T>(Action<T>? action)
