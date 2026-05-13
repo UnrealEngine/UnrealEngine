@@ -29,7 +29,7 @@ enum class EMetaHumanCharacterOverlay : uint8
 {
 	NoOverlay UMETA(ToolTip = "Removes Overlay"),
 	OverlayMesh UMETA(ToolTip = "Places the target mesh on top of everything"),
-	OverlayMetaHuman UMETA(ToolTip = "Places the MetaHuman mesh on top of everything"),
+	OverlayMetaHuman UMETA(DisplayName = "Overlay MetaHuman", ToolTip = "Places the MetaHuman mesh on top of everything"),
 	Count UMETA(Hidden)
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterOverlay, EMetaHumanCharacterOverlay::Count);
