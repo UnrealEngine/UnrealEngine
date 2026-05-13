@@ -273,7 +273,6 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 
 		// Find the first node with viewport editing active (one-at-a-time enforcement).
 		// A node is active if toggled (bTemporaryManualEditingEnabled) or the panel selected it.
-		// @todo_pcg: GetExecutedNodeStacks only returns top-level nodes. Nodes inside subgraphs are not visited here.
 		ActiveEditingNode.Reset();
 		CachedDeltaContext.Reset();
 

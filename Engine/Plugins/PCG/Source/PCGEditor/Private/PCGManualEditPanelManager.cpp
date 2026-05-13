@@ -122,19 +122,19 @@ void FPCGManualEditPanelManager::UpdateManualEditPanelVisibility()
 		return;
 	}
 
-	// Check if any nodes are marked or actively editing
+	// Check if any nodes are marked or actively editing, including nodes inside embedded or asset subgraphs.
 	bool bPanelShouldBeVisible = false;
-	for (const UPCGNode* Node : Graph->GetNodes())
+	Graph->ForEachNodeRecursively([&bPanelShouldBeVisible](const UPCGNode* Node)
 	{
-		if (Node && Node->GetSettingsInterface())
+		const UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr;
+		if (Settings && (Settings->bMarkedForManualEditing || Settings->bTemporaryManualEditingEnabled))
 		{
-			if (Node->GetSettingsInterface()->bMarkedForManualEditing || Node->GetSettingsInterface()->bTemporaryManualEditingEnabled)
-			{
-				bPanelShouldBeVisible = true;
-				break;
-			}
+			bPanelShouldBeVisible = true;
+			return false;
 		}
-	}
+
+		return true;
+	});
 
 	if (!bPanelShouldBeVisible)
 	{
@@ -302,7 +302,7 @@ void FPCGManualEditPanelManager::DismissManualEditPanel()
 	const UPCGComponent* Component = TrackedPCGComponent.Get();
 	if (const UPCGGraph* PCGGraph = Component ? Component->GetGraph() : nullptr)
 	{
-		for (UPCGNode* Node : PCGGraph->GetNodes())
+		PCGGraph->ForEachNodeRecursively([](UPCGNode* Node)
 		{
 			if (UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr)
 			{
@@ -313,7 +313,9 @@ void FPCGManualEditPanelManager::DismissManualEditPanel()
 					Node->OnNodeChangedDelegate.Broadcast(Node, EPCGChangeType::Cosmetic);
 				}
 			}
-		}
+
+			return true;
+		});
 	}
 
 	if (FPCGComponentVisualizer* Visualizer = PCG::ManualEditPanel::FindPCGComponentVisualizer())
