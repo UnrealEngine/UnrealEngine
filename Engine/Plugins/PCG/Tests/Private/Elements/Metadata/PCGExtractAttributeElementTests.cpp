@@ -10,12 +10,14 @@
 // Test summary:
 //
 // Happy path & edge cases:
-//  - AtIndex::Basic::FirstEntry:        Index=0 of 3 entries, double attribute
-//  - AtIndex::Basic::MiddleEntry:       Index=1 of 3 entries
-//  - AtIndex::Basic::LastEntry:         Index=2 of 3 entries
-//  - AtIndex::OOB::Negative:            Index=-1 → error, no output
-//  - AtIndex::OOB::TooLarge:            Index=N → error, no output
-//  - AtIndex::OOB::EmptyInput:          0 entries, Index=0 → error
+//  - AtIndex::Basic::FirstEntry:                  Index=0 of 3 entries, double attribute
+//  - AtIndex::Basic::MiddleEntry:                 Index=1 of 3 entries
+//  - AtIndex::Basic::LastEntry:                   Index=2 of 3 entries
+//  - AtIndex::Basic::PropertyToSource:            Index=0 of 3 entries, target $Transform on points, write into @Source
+//  - AtIndex::OOB::Negative:                      Index=-1 → error, no output
+//  - AtIndex::OOB::TooLarge:                      Index=N → error, no output
+//  - AtIndex::OOB::EmptyInput:                    0 entries, Index=0 → error
+//  - AtIndex::RegressionTest::DiscardExtraNames:  Output attribute should discard any extra names
 //
 // Cross-type axis (one mid index per element type):
 //  - AtIndex::CrossType::Int32:         int32 attribute extraction
@@ -186,6 +188,30 @@ TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::Basi
 	}
 }
 
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::Basic::PropertyToSource", "[PCG][ExtractAttribute][AtIndex]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+	PointData->SetNumPoints(3);
+	const FTransform Transform = FTransform{ FRotator::MakeFromEuler(FVector{-10, 20, 30}), FVector{1, 2, 3}, FVector{0.1, 0.2, 0.3} };
+	PointData->SetTransform(Transform);
+
+	TypedSettings->Index = 0;
+	TypedSettings->InputSource = FPCGAttributePropertySelector::CreatePointPropertySelector<FPCGAttributePropertyInputSelector>(EPCGPointProperties::Transform);
+
+	const FName OutputAttributeName = "Transform";
+
+	AddInput(PointData);
+	ExecuteElement();
+
+	CHECK(NumErrors == 0);
+
+	const UPCGData* OutData = RequireSingleOutput();
+	const UPCGParamData* OutParam = Cast<const UPCGParamData>(OutData);
+	REQUIRE(OutParam);
+	CHECK(OutParam->Metadata->GetLocalItemCount() == 1);
+	CHECK(ReadAttr<FTransform>(OutData, OutputAttributeName, PCGFirstEntryKey).Equals(Transform));
+}
+
 TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::OOB", "[PCG][ExtractAttribute][AtIndex]")
 {
 	auto [Source, Index] = GENERATE(
@@ -218,6 +244,39 @@ TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::OOB:
 
 	CHECK(NumErrors >= 1);
 	ExpectNoOutput();
+}
+
+TEST_CASE_METHOD(FPCGExtractAttributeTest, "PCG::ExtractAttribute::AtIndex::RegressionTest::DiscardExtraNames", "[PCG][ExtractAttribute][AtIndex]")
+{
+	// Same source data, sweep across first / middle / last indexes.
+	const TArray<double> Source = { 10.5, 20.5, 30.5 };
+
+	auto [Index, Expected, OutputTarget, ExpectedOutputName] = GENERATE(
+		table<int32, double, FString, FName>({
+			{0, 10.5, TEXT("@Source."), SourceAttrName},
+			{1, 20.5, TEXT("Bla."), "Bla"},
+			{2, 30.5, TEXT("Blou.Bla"), "Blou"}
+			}));
+
+	DYNAMIC_SECTION("Index " << Index)
+	{
+		TypedSettings->Index = Index;
+		TypedSettings->InputSource = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(SourceAttrName);
+		TypedSettings->OutputAttributeName.Update(OutputTarget);
+
+		AddInput(MakeParam<double>(Source));
+
+		ExecuteElement();
+
+		CHECK(NumErrors == 0);
+
+		const UPCGData* OutData = RequireSingleOutput();
+		const UPCGParamData* OutParam = Cast<const UPCGParamData>(OutData);
+		REQUIRE(OutParam);
+		CHECK(OutParam->Metadata->GetLocalItemCount() == 1);
+
+		CHECK(ReadAttr<double>(OutData, ExpectedOutputName, PCGFirstEntryKey) == Expected);
+	}
 }
 
 // =============================================================================
