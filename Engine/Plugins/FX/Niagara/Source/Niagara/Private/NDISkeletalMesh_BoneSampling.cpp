@@ -1052,7 +1052,11 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFilteredSocketOrBoneBoneAt(FVectorVME
 		for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 		{
 			const int32 FilteredIndex = IndexParam.GetAndAdvance();
-			if (FilteredIndex < NumFilteredBones)
+			if (FilteredIndex < 0)
+			{
+				OutBoneIndex.SetAndAdvance(-1);
+			}
+			else if (FilteredIndex < NumFilteredBones)
 			{
 				OutBoneIndex.SetAndAdvance(InstData->FilteredAndUnfilteredBones[FilteredIndex]);
 			}
