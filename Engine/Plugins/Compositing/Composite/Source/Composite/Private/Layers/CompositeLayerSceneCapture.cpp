@@ -62,6 +62,7 @@ void UCompositeLayerSceneCapture::PreEditChange(FProperty* PropertyAboutToChange
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
 	{
 		RestorePrimitiveVisibilityState();
+		SpawnableBindings.CachePreEditState(Actors);
 	}
 }
 
@@ -73,7 +74,8 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 	
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
 	{
-		SetActors(MoveTemp(Actors));
+		SetActorsInternal(MoveTemp(Actors));
+		SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bCustomRenderPass))
 	{
@@ -100,7 +102,11 @@ void UCompositeLayerSceneCapture::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	SetActors(MoveTemp(Actors));
+	// Actors and SpawnableBindings.Bindings are both UPROPERTY on this object, so the transaction
+	// system restores them atomically — the parallel-array invariant is preserved without an
+	// explicit SyncOnPropertyChange. SetActorsInternal is re-run to refresh non-transactional
+	// state (primitive visibility, scene capture component setup) that the transaction does not capture.
+	SetActorsInternal(MoveTemp(Actors));
 
 	SetCustomRenderPass(bCustomRenderPass);
 }
@@ -126,6 +132,11 @@ void UCompositeLayerSceneCapture::PostTransacted(const FTransactionObjectEvent& 
 
 void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
 {
+	if (SpawnableBindings.TickResolveStale(Actors, InWorld, GetUniqueID()))
+	{
+		UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+	}
+
 	/**
 	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
 	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
@@ -169,7 +180,7 @@ FCompositeCorePassProxy* UCompositeLayerSceneCapture::GetProxy(const UE::Composi
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
-	Inputs[1] = GetDefaultSecondInput(InContext);
+	Inputs[1] = GetDefaultSecondInput(InContext);	
 
 	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SceneCapture"), ELensDistortionHandling::Disabled);
 }
@@ -180,6 +191,13 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSceneCapture::GetActors() co
 }
 
 void UCompositeLayerSceneCapture::SetActors(TArray<TSoftObjectPtr<AActor>> InActors)
+{
+	SpawnableBindings.CachePreEditState(Actors);
+	SetActorsInternal(MoveTemp(InActors));
+	SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
+}
+
+void UCompositeLayerSceneCapture::SetActorsInternal(TArray<TSoftObjectPtr<AActor>> InActors)
 {
 	RestorePrimitiveVisibilityState();
 

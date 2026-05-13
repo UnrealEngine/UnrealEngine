@@ -166,6 +166,23 @@ void UCompositeLayerSingleLightShadow::SetRenderTargetResolution(FIntPoint InRen
 }
 
 #if WITH_EDITOR
+void UCompositeLayerSingleLightShadow::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (!PropertyAboutToChange)
+	{
+		return;
+	}
+
+	const FName PropertyName = PropertyAboutToChange->GetFName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ShadowCastingActors))
+	{
+		SpawnableBindings.CachePreEditState(ShadowCastingActors);
+	}
+}
+
 void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -174,7 +191,8 @@ void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEv
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ShadowCastingActors))
 	{
-		SetShadowCastingActors(MoveTemp(ShadowCastingActors));
+		SetShadowCastingActorsInternal(MoveTemp(ShadowCastingActors));
+		SpawnableBindings.SyncOnPropertyChange(ShadowCastingActors, GetWorld());
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution))
 	{
@@ -186,7 +204,12 @@ void UCompositeLayerSingleLightShadow::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	SetShadowCastingActors(MoveTemp(ShadowCastingActors));
+	// ShadowCastingActors and SpawnableBindings.Bindings are both UPROPERTY on this object, so the
+	// transaction system restores them atomically — the parallel-array invariant is preserved
+	// without an explicit SyncOnPropertyChange. SetShadowCastingActorsInternal is re-run to refresh
+	// non-transactional state (scene capture component show-only list) that the transaction does
+	// not capture.
+	SetShadowCastingActorsInternal(MoveTemp(ShadowCastingActors));
 }
 
 void UCompositeLayerSingleLightShadow::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
@@ -210,6 +233,8 @@ void UCompositeLayerSingleLightShadow::PostTransacted(const FTransactionObjectEv
 
 void UCompositeLayerSingleLightShadow::OnEndOfFrameUpdate(UWorld* InWorld)
 {
+	SpawnableBindings.TickResolveStale(ShadowCastingActors, InWorld, GetUniqueID());
+
 	/**
 	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
 	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
@@ -357,7 +382,14 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSingleLightShadow::GetShadow
 
 void UCompositeLayerSingleLightShadow::SetShadowCastingActors(TArray<TSoftObjectPtr<AActor>> InShadowCaster)
 {
-	ShadowCastingActors = InShadowCaster;
+	SpawnableBindings.CachePreEditState(ShadowCastingActors);
+	SetShadowCastingActorsInternal(MoveTemp(InShadowCaster));
+	SpawnableBindings.SyncOnPropertyChange(ShadowCastingActors, GetWorld());
+}
+
+void UCompositeLayerSingleLightShadow::SetShadowCastingActorsInternal(TArray<TSoftObjectPtr<AActor>> InShadowCasters)
+{
+	ShadowCastingActors = MoveTemp(InShadowCasters);
 
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	if (!IsValid(CompositeActor))

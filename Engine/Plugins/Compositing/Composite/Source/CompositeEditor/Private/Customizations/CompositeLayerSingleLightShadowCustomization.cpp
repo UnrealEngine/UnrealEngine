@@ -47,7 +47,7 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeLayerDetails(IDetai
 		UCompositeLayerSingleLightShadow* SingleLightShadow = Cast<UCompositeLayerSingleLightShadow>(Objects[0].Get());
 
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ActorContent", LOCTEXT("ActorListGroupName", "Shadow Casting Content"), false, true);
-		FCompositeActorPickerListRef ActorListRef(SingleLightShadow, GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ShadowCastingActors), &SingleLightShadow->ShadowCastingActors);
+		FCompositeActorPickerListRef ActorListRef(SingleLightShadow, GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ShadowCastingActors), &SingleLightShadow->ShadowCastingActors, &SingleLightShadow->SpawnableBindings);
 
 		ActorListGroup.SetToolTip(ActorListRef.GetToolTipText());
 		ActorListGroup.AddWidgetRow()

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CompositeLayerBase.h"
+#include "CompositeSpawnableBinding.h"
 
 #include "Engine/TextureRenderTarget2D.h"
 #include "Containers/ContainersFwd.h"
@@ -124,9 +125,16 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "Composite", meta = (AllowPrivateAccess = true))
 	FIntPoint RenderTargetResolution;
 
+	/** Apply actor-change side effects without touching spawnable bindings. */
+	void SetActorsInternal(TArray<TSoftObjectPtr<AActor>> InActors);
+
 	/** List of reflection & shadow caster actors. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "Composite")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "Composite", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> Actors;
+
+	/** Parallel spawnable binding data for the Actors array. */
+	UPROPERTY()
+	FCompositeSpawnableBindings SpawnableBindings;
 
 public:
 	/**

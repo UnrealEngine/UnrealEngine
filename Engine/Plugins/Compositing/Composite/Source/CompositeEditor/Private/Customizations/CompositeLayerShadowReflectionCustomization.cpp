@@ -47,7 +47,7 @@ void FCompositeLayerShadowReflectionCustomization::CustomizeLayerDetails(IDetail
 		UCompositeLayerShadowReflection* ShadowReflection = Cast<UCompositeLayerShadowReflection>(Objects[0].Get());
 
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ShadowReflectionCatcherContent", LOCTEXT("ActorListGroupName", "Shadow/Reflection Catcher Content"), false, true);
-		FCompositeActorPickerListRef ActorListRef(ShadowReflection, GET_MEMBER_NAME_CHECKED(UCompositeLayerShadowReflection, Actors), &ShadowReflection->Actors);
+		FCompositeActorPickerListRef ActorListRef(ShadowReflection, GET_MEMBER_NAME_CHECKED(UCompositeLayerShadowReflection, Actors), &ShadowReflection->Actors, &ShadowReflection->SpawnableBindings);
 
 		ActorListGroup.SetToolTip(ActorListRef.GetToolTipText());
 		ActorListGroup.AddWidgetRow()

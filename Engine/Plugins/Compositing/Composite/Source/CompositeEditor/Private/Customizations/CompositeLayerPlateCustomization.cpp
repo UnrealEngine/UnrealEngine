@@ -87,7 +87,7 @@ void FCompositeLayerPlateCustomization::CustomizeLayerDetails(IDetailLayoutBuild
 		UCompositeLayerPlate* Plate = Cast<UCompositeLayerPlate>(Objects[0].Get());
 
 		IDetailGroup& ActorListGroup = PlateCategory.AddGroup("CompositeMeshContent", LOCTEXT("CompositeMeshGroupName", "Composite Mesh Content"), false, true);
-		FCompositeActorPickerListRef ActorListRef(Plate, GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, CompositeMeshes), &Plate->CompositeMeshes);
+		FCompositeActorPickerListRef ActorListRef(Plate, GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, CompositeMeshes), &Plate->CompositeMeshes, &Plate->SpawnableBindings);
 		ActorListRef.OnActorsAdded.BindSP(this, &FCompositeLayerPlateCustomization::OnCompositeMeshActorsAdded);
 
 		TArray<FName> HiddenColumns;

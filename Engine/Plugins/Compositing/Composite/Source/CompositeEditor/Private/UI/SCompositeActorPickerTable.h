@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CompositeSpawnableBinding.h"
 #include "EditorUndoClient.h"
 #include "AssetRegistry/AssetData.h"
 #include "UObject/SoftObjectPtr.h"
@@ -23,8 +24,8 @@ struct FCompositeActorPickerListRef
 	DECLARE_DELEGATE_OneParam(FOnActorsAdded, TArray<TSoftObjectPtr<AActor>>&);
 
 public:
-	FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TSoftObjectPtr<AActor>>* InActorList);
-	
+	FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TSoftObjectPtr<AActor>>* InActorList, const FCompositeSpawnableBindings* InSpawnableBindings = nullptr);
+
 	FCompositeActorPickerListRef() { }
 	
 	/** Gets whether the pointer to the actor list is valid */
@@ -54,6 +55,9 @@ public:
 
 	/** Raised when any actors are added to the actor list */
 	FOnActorsAdded OnActorsAdded;
+
+	/** Optional read-only view of the layer's spawnable side-channel; when non-null the widget shows [Pending Spawnable] for stale entries. */
+	const FCompositeSpawnableBindings* SpawnableBindings = nullptr;
 };
 
 /**
@@ -87,6 +91,15 @@ public:
 public:
 	/** Returns default scene outliner filters that check IsAllowedPrimitiveClass and optionally exclude ACompositeMeshActor. */
 	static TSharedPtr<FSceneOutlinerFilters> MakeDefaultSceneOutlinerFilters(bool bExcludeCompositeMeshActors = true);
+
+	/**
+	 * True if InActor is eligible to be added to a Composite layer/pass actor list.
+	 * Non-transient actors always qualify. Transient actors only qualify when they are
+	 * sequencer spawnables — those resolve through the parallel FCompositeSpawnableBindings
+	 * side-channel. Other transients (editor previews, runtime-only spawns, drag-preview
+	 * duplicates) are rejected.
+	 */
+	static bool IsAllowedActor(AActor* InActor);
 
 	SLATE_BEGIN_ARGS(SCompositeActorPickerTable) : _ShowApplyMaterialSection(false) { }
 		SLATE_ATTRIBUTE(TSharedPtr<FSceneOutlinerFilters>, SceneOutlinerFilters)

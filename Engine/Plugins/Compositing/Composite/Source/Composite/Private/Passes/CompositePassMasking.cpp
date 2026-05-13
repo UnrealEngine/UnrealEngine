@@ -147,6 +147,14 @@ TStatId UCompositePassMasking::GetStatId() const
 
 void UCompositePassMasking::Tick(float DeltaTime)
 {
+	// Per-primitive bVisible state set by UpdatePrimitiveVisibilityState isn't replayed by the
+	// per-frame ShowOnlyComponents refresh below, so re-apply it when a stale spawnable resolves.
+	if (SpawnableBindings.TickResolveStale(MaskActors, GetTickableGameObjectWorld(), GetUniqueID())
+		&& MaskingMode == ECompositeMaskingMode::Geometry)
+	{
+		UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+	}
+
 	UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent();
 	if (!IsValid(SceneCaptureComponent))
 	{
@@ -261,12 +269,19 @@ void UCompositePassMasking::SetMaskingMode(ECompositeMaskingMode InMaskingMode)
 	}
 }
 
-const TArray<TSoftObjectPtr<AActor>>& UCompositePassMasking::GetMaskActors() const
+const TArray<TSoftObjectPtr<AActor>> UCompositePassMasking::GetMaskActors() const
 {
 	return MaskActors;
 }
 
 void UCompositePassMasking::SetMaskActors(TArray<TSoftObjectPtr<AActor>> InMaskActors)
+{
+	SpawnableBindings.CachePreEditState(MaskActors);
+	SetMaskActorsInternal(MoveTemp(InMaskActors));
+	SpawnableBindings.SyncOnPropertyChange(MaskActors, GetTickableGameObjectWorld());
+}
+
+void UCompositePassMasking::SetMaskActorsInternal(TArray<TSoftObjectPtr<AActor>> InMaskActors)
 {
 	if (MaskingMode == ECompositeMaskingMode::Geometry)
 	{
@@ -358,9 +373,14 @@ void UCompositePassMasking::PreEditChange(FProperty* PropertyAboutToChange)
 	{
 		PreEditMaskingMode = MaskingMode;
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskActors) && MaskingMode == ECompositeMaskingMode::Geometry)
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskActors))
 	{
-		RestorePrimitiveVisibilityState();
+		SpawnableBindings.CachePreEditState(MaskActors);
+
+		if (MaskingMode == ECompositeMaskingMode::Geometry)
+		{
+			RestorePrimitiveVisibilityState();
+		}
 	}
 }
 
@@ -382,7 +402,8 @@ void UCompositePassMasking::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskActors))
 	{
-		SetMaskActors(MaskActors);
+		SetMaskActorsInternal(MoveTemp(MaskActors));
+		SpawnableBindings.SyncOnPropertyChange(MaskActors, GetTickableGameObjectWorld());
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bVisibleInSceneCaptureOnly))
 	{
@@ -392,6 +413,18 @@ void UCompositePassMasking::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	{
 		SetRenderTargetResolution(RenderTargetResolution);
 	}
+}
+
+void UCompositePassMasking::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	// MaskActors and SpawnableBindings.Bindings are restored by the transaction system, but the
+	// per-primitive bVisible flags that Restore/UpdatePrimitiveVisibilityState mutate are not part
+	// of the transaction. Other Composite layers (Plate, SceneCapture, etc.) self-heal because they
+	// reapply visibility/holdout state unconditionally in Tick; this pass does not, so we explicitly
+	// re-run the internal setter to bring primitive visibility back in sync with the restored array.
+	SetMaskActorsInternal(MoveTemp(MaskActors));
 }
 #endif
 

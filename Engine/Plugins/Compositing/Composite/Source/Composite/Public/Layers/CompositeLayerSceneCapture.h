@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CompositeLayerBase.h"
+#include "CompositeSpawnableBinding.h"
 
 #include "CompositeLayerSceneCapture.generated.h"
 
@@ -91,13 +92,20 @@ private:
 	/** Restore scene capture visibility on registered mesh actors primitives. */
 	void RestorePrimitiveVisibilityState()  const;
 
+	/** Apply actor-change side effects (visibility, scene capture update) without touching spawnable bindings. */
+	void SetActorsInternal(TArray<TSoftObjectPtr<AActor>> InActors);
+
 	/**
 	 * List of actors to be rendered from the scene capture.
-	 * 
+	 *
 	 * Automatically sets the scene capture's ShowOnlyComponents when updated.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "Composite", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> Actors;
+
+	/** Parallel spawnable binding data for the Actors array. */
+	UPROPERTY()
+	FCompositeSpawnableBindings SpawnableBindings;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "CachedVisibilityInSceneCapture is now deprecated.")
