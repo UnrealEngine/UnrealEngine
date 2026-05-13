@@ -12,6 +12,8 @@
 
 namespace UE::Audio::Insights
 {
+	class FAudioEventLogDashboardViewFactory;
+
 	class FAudioInsightsEditorModule final : public IAudioInsightsEditorModule
 	{
 	public:
@@ -27,6 +29,8 @@ namespace UE::Audio::Insights
 		virtual void ShutdownModule() override;
 		virtual void RegisterDashboardViewFactory(TSharedRef<IDashboardViewFactory> InDashboardFactory) override;
 		virtual void UnregisterDashboardViewFactory(FName InName) override;
+		virtual void RegisterEventLogCategories(const TMap<FString, TSet<FString>>& InCategoriesToEvents) override;
+
 		virtual ::Audio::FDeviceId GetDeviceId() const override;
 
 		TSharedPtr<FEditorDashboardFactory> GetDashboardFactory();
@@ -50,7 +54,8 @@ namespace UE::Audio::Insights
 		inline static const FName AudioInsightsEditorModuleName = "AudioInsightsEditor";
 
 		TSharedPtr<FEditorDashboardFactory> DashboardFactory;
-		
+		TSharedPtr<FAudioEventLogDashboardViewFactory> EventLogViewFactory;
+
 		FVirtualLoopsDebugDraw VirtualLoopsDebugDraw;
 
 		TSharedPtr<FPluginTemplateDescription> AudioInsightsPluginTemplateDescription;

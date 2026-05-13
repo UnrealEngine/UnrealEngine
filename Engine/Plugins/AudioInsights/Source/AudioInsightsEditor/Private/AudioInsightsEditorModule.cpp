@@ -44,12 +44,13 @@ namespace UE::Audio::Insights
 		TSharedRef<FSoundDashboardViewFactory> SoundsDashboard = MakeShared<FSoundDashboardViewFactory>();
 		TSharedRef<FSoundPlotsDashboardViewFactory> PlotsDashboard = MakeShared<FSoundPlotsDashboardViewFactory>();
 		TSharedRef<FSubmixDashboardViewFactory> SubmixDashboard = MakeShared<FSubmixDashboardViewFactory>();
+		EventLogViewFactory = MakeShared<FAudioEventLogDashboardViewFactory>();
 
 		// @TODO UE-274216: Decide what to do with the Viewport dashboard
 		//DashboardFactory->RegisterViewFactory(MakeShared<FViewportDashboardViewFactory>());
 		DashboardFactory->RegisterViewFactory(MakeShared<FLogDashboardViewFactory>());
 		DashboardFactory->RegisterViewFactory(MakeShared<FDetailsDashboardViewFactory>());
-		DashboardFactory->RegisterViewFactory(MakeShared<FAudioEventLogDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(EventLogViewFactory.ToSharedRef());
 		DashboardFactory->RegisterViewFactory(SoundsDashboard);
 		DashboardFactory->RegisterViewFactory(MakeShared<FVirtualLoopDashboardViewFactory>());
 		DashboardFactory->RegisterViewFactory(SubmixDashboard);
@@ -103,6 +104,7 @@ namespace UE::Audio::Insights
 		}
 
 		AudioInsightsPluginTemplateDescription.Reset();
+		EventLogViewFactory.Reset();
 		DashboardFactory.Reset();
 	}
 
@@ -116,6 +118,14 @@ namespace UE::Audio::Insights
 		DashboardFactory->UnregisterViewFactory(InName);
 	}
 
+	void FAudioInsightsEditorModule::RegisterEventLogCategories(const TMap<FString, TSet<FString>>& InCategoriesToEvents)
+	{
+		if (EventLogViewFactory.IsValid())
+		{
+			EventLogViewFactory->RegisterExternalEventTypes(InCategoriesToEvents);
+		}
+	}
+	
 	::Audio::FDeviceId FAudioInsightsEditorModule::GetDeviceId() const
 	{
 		return DashboardFactory->GetDeviceId();
