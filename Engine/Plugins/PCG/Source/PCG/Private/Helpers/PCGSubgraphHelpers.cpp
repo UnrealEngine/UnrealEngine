@@ -33,7 +33,7 @@ namespace PCGSubgraphHelpersExtra
 #endif // WITH_EDITOR
 
 		/** First pass on the nodes to collapse, gathering information about special nodes like Graph Parameters. */
-		static FCollapsingInformation CreateAndInitialize(const TArray<UPCGNode*>& InNodesToCollapse, const FInstancedPropertyBag& InGraphParameters, UPCGGraph* InOriginalGraph);
+		static FCollapsingInformation CreateAndInitialize(const TArray<UPCGNode*>& InNodesToCollapse, const FInstancedPropertyBag& InGraphParameters, UPCGGraph* InOriginalGraph, TSubclassOf<UPCGBaseSubgraphSettings> InSubgraphSettingsClass);
 		bool ValidateCollapseIsNotIntroducingCycle();
 
 		void SetNewGraphAndUpdatePositions(UPCGGraph* NewGraph);
@@ -80,6 +80,8 @@ namespace PCGSubgraphHelpersExtra
 
 		UPCGGraph* OriginalGraph = nullptr;
 		UPCGGraph* NewGraph = nullptr;
+
+		TSubclassOf<UPCGBaseSubgraphSettings> SubgraphSettingsClass = UPCGSubgraphSettings::StaticClass();
 
 		TMap<UPCGGraph*, UPCGGraph*> DuplicatedEmbeddedSubgraphs;
 
@@ -133,13 +135,18 @@ namespace PCGSubgraphHelpersExtra
 		TSet<UPCGPin*> OriginalPinsToBreakEdges;
 	};
 
-	FCollapsingInformation FCollapsingInformation::CreateAndInitialize(const TArray<UPCGNode*>& InNodesToCollapse, const FInstancedPropertyBag& InGraphParameters, UPCGGraph* InOriginalGraph)
+	FCollapsingInformation FCollapsingInformation::CreateAndInitialize(const TArray<UPCGNode*>& InNodesToCollapse, const FInstancedPropertyBag& InGraphParameters, UPCGGraph* InOriginalGraph, TSubclassOf<UPCGBaseSubgraphSettings> InSubgraphSettingsClass)
 	{
 		check(InOriginalGraph);
 
 		FCollapsingInformation CollapseInfo{};
 		CollapseInfo.GraphParameters = &InGraphParameters;
 		CollapseInfo.OriginalGraph = InOriginalGraph;
+		
+		if (InSubgraphSettingsClass)
+		{
+			CollapseInfo.SubgraphSettingsClass = InSubgraphSettingsClass;
+		}
 
 		for (UPCGNode* PCGNode : InNodesToCollapse)
 		{
@@ -345,8 +352,8 @@ namespace PCGSubgraphHelpersExtra
 		check(OriginalGraph && NewGraph);
 
 		UPCGSettings* DefaultNodeSettings = nullptr;
-		UPCGNode* SubgraphNode = OriginalGraph->AddNodeOfType(UPCGSubgraphSettings::StaticClass(), DefaultNodeSettings);
-		UPCGSubgraphSettings* DefaultSubgraphSettings = CastChecked<UPCGSubgraphSettings>(DefaultNodeSettings);
+		UPCGNode* SubgraphNode = OriginalGraph->AddNodeOfType(SubgraphSettingsClass, DefaultNodeSettings);
+		UPCGBaseSubgraphSettings* DefaultSubgraphSettings = CastChecked<UPCGBaseSubgraphSettings>(DefaultNodeSettings);
 		DefaultSubgraphSettings->SetSubgraph(NewGraph);
 
 		check(SubgraphNode);
@@ -796,7 +803,7 @@ UPCGGraph* FPCGSubgraphHelpers::CollapseIntoSubgraph(UPCGGraph* InOriginalGraph,
 	return OutSubgraph;
 }
 
-UPCGGraph* FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(UPCGGraph* InOriginalGraph, const TArray<UPCGNode*>& InNodesToCollapse, const TArray<UObject*>& InExtraNodesToCollapse, FText& OutFailReason, UPCGGraph* OptionalPreAllocatedGraph)
+UPCGGraph* FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(UPCGGraph* InOriginalGraph, const TArray<UPCGNode*>& InNodesToCollapse, const TArray<UObject*>& InExtraNodesToCollapse, FText& OutFailReason, UPCGGraph* OptionalPreAllocatedGraph, TSubclassOf<UPCGBaseSubgraphSettings> InSubgraphSettingsClass)
 {
 	// Don't collapse into a subgraph if you don't have at least 2 nodes
 	if (!InOriginalGraph)
@@ -814,7 +821,7 @@ UPCGGraph* FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(UPCGGraph* InOrig
 	const FInstancedPropertyBag* GraphParameters = InOriginalGraph->GetUserParametersStruct();
 	check(GraphParameters);
 
-	PCGSubgraphHelpersExtra::FCollapsingInformation CollapseInfo = PCGSubgraphHelpersExtra::FCollapsingInformation::CreateAndInitialize(InNodesToCollapse, *GraphParameters, InOriginalGraph);
+	PCGSubgraphHelpersExtra::FCollapsingInformation CollapseInfo = PCGSubgraphHelpersExtra::FCollapsingInformation::CreateAndInitialize(InNodesToCollapse, *GraphParameters, InOriginalGraph, InSubgraphSettingsClass);
 
 	// If we have at most 1 valid node to collapse, just exit
 	if (!CollapseInfo.HasEnoughValidNodes())
