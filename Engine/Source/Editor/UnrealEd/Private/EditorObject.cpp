@@ -1803,6 +1803,14 @@ static const TCHAR* ImportPropertiesStep(
 		}
 	}
 
+	if (ObjectRemapper)
+	{
+		for (const auto& DefinedProperty : DefinedProperties)
+		{
+			RemapProperty(DefinedProperty.Property, DefinedProperty.Index, *ObjectRemapper, DestData);
+		}
+	}
+
 	return CurrentSourceText;
 }
 

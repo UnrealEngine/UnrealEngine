@@ -1364,30 +1364,38 @@ UObject* ULevelFactory::LevelFactoryCreateText
 		PackageFactory->FactoryCreateText(UPackage::StaticClass(), nullptr, NewPackageName, RF_NoFlags, 0, TEXT("T3D"), MapPkg_BufferStart, MapPkg_BufferEnd, Warn);
 	}
 
-	// Pass 1: Sort out all the properties on the individual actors
-	bool bIsMoveToStreamingLevel =(FCString::Stricmp(Type, TEXT("move")) == 0);
+	bool bIsMoveToStreamingLevel = (FCString::Stricmp(Type, TEXT("move")) == 0);
+	// Pass 1a: Create all sub-objects across every pasted actor so cross-actor sub-object references
+	// resolve via the shared ExistingToNewMap in Pass 1b.
 	{
 		FScopedSlowTask SlowTask(NewActorMap.Num(), LOCTEXT("Importing Actors", "Importing Actors"));
 		SlowTask.MakeDialogDelayed(1.f);
 
-		for (auto& ActorMapElement : NewActorMap)
+		for( auto It = NewActorMap.CreateIterator(); It; ++It )
 		{
-			AActor* Actor = ActorMapElement.Key;
+			SlowTask.EnterProgressFrame();
 
-			// Import properties if the new actor is 
-			bool		bActorChanged = false;
-			const FString&	PropText = ActorMapElement.Value;
-			if ( Actor->ShouldImport(FStringView(PropText), bIsMoveToStreamingLevel) )
+			AActor* Actor = It.Key();
+			const FString& PropText = It.Value();
+
+			if (!Actor->ShouldImport(FStringView(PropText), bIsMoveToStreamingLevel))
+			{
+				Actor->Destroy();
+				It.RemoveCurrent();
+				continue;
+			}
+
+			// Brushes need legacy single pass
+			if (ABrush* Brush = Cast<ABrush>(Actor))
 			{
 				const FName OldPath = Actor->GetFolderPath();
 
 				Actor->PreEditChange(nullptr);
 
-				// Remapping of sub-objects across actors is currently dependant on the order in which we import those actors 
+				// Remapping of sub-objects across actors is currently dependent on the order in which we import those actors 
 				// so for now make it unsupported for consistency by copying the ExistingToNewMap for every imported actor.
 				TMap<FSoftObjectPath, UObject*> CopyExistingToNewMap(ExistingToNewMap);
 				ImportObjectProperties( (uint8*)Actor, *PropText, Actor->GetClass(), Actor, Actor, Warn, 0, INDEX_NONE, NULL, &CopyExistingToNewMap);
-				bActorChanged = true;
 
 				// Path might have been set through OnLevelActorAdded (i.e. by UActorEditorContextSubsystem).
 				// If that's the case, then let's restore it here, as ImportObjectProperties might have
@@ -1401,38 +1409,29 @@ UObject* ULevelFactory::LevelFactoryCreateText
 				{
 					GEditor->SelectActor( Actor, true, false, true );
 				}
-			}
-			else // This actor is new, but rejected to import its properties, so just delete...
-			{
-				Actor->Destroy();
-				continue;
-			}
 
-			// If this is a newly imported brush, validate it.  If it's a newly imported dynamic brush, rebuild it first.
-			// Previously, this just called bspValidateBrush.  However, that caused the dynamic brushes which require a valid BSP tree
-			// to be built to break after being duplicated.  Calling RebuildBrush will rebuild the BSP tree from the imported polygons.
-			ABrush* Brush = Cast<ABrush>(Actor);
-			if( bActorChanged && Brush && Brush->Brush )
-			{
-				const bool bIsStaticBrush = Brush->IsStaticBrush();
-				if( !bIsStaticBrush )
+				// If this is a newly imported brush, validate it.  If it's a newly imported dynamic brush, rebuild it first.
+				// Previously, this just called bspValidateBrush.  However, that caused the dynamic brushes which require a valid BSP tree
+				// to be built to break after being duplicated.  Calling RebuildBrush will rebuild the BSP tree from the imported polygons.
+				if (Brush->Brush)
 				{
-					FBSPOps::RebuildBrush( Brush->Brush );
+					const bool bIsStaticBrush = Brush->IsStaticBrush();
+					if (!bIsStaticBrush)
+					{
+						FBSPOps::RebuildBrush( Brush->Brush );
+					}
+
+					FBSPOps::bspValidateBrush(Brush->Brush, true, false);
 				}
 
-				FBSPOps::bspValidateBrush(Brush->Brush, true, false);
-			}
-
-			// Copy brushes' model pointers over to their BrushComponent, to keep compatibility with old T3Ds.
-			if( Brush && bActorChanged )
-			{
-				if( Brush->GetBrushComponent() ) // Should always be the case, but not asserting so that old broken content won't crash.
+				// Copy brushes' model pointers over to their BrushComponent, to keep compatibility with old T3Ds.
+				if (Brush->GetBrushComponent()) // Should always be the case, but not asserting so that old broken content won't crash.
 				{
 					Brush->GetBrushComponent()->Brush = Brush->Brush;
 
 					// We need to avoid duplicating default/ builder brushes. This is done by destroying all brushes that are CSG_Active and are not
 					// the default brush in their respective levels.
-					if( Brush->IsStaticBrush() && Brush->BrushType==Brush_Default )
+					if (Brush->IsStaticBrush() && Brush->BrushType==Brush_Default)
 					{
 						bool bIsDefaultBrush = false;
 						
@@ -1451,24 +1450,119 @@ UObject* ULevelFactory::LevelFactoryCreateText
 						if( !bIsDefaultBrush )
 						{
 							World->DestroyActor( Brush );
-
+							It.RemoveCurrent();
 							// Since the actor has been destroyed, skip the rest of this iteration of the loop.
 							continue;
 						}
 					}
 				}
-			}
-			
-			// If the actor was imported . . .
-			if( bActorChanged )
-			{
+
 				// Let the actor deal with having been imported, if desired.
 				Actor->PostEditImport();
 
 				// Notify actor its properties have changed.
 				Actor->PostEditChange();
 			}
+			else
+			{
+				EditorUtilities::FMultiStepsImportObjectParams CreateParams;
+				CreateParams.DestData       = (uint8*)Actor;
+				CreateParams.SourceText     = PropText;
+				CreateParams.ObjectStruct   = Actor->GetClass();
+				CreateParams.SubobjectRoot  = Actor;
+				CreateParams.SubobjectOuter = Actor;
+				CreateParams.Warn           = Warn;
+				CreateParams.ObjectRemapper = &ExistingToNewMap;
+
+				if (!EditorUtilities::ImportCreateObjectsStep(CreateParams))
+				{
+					Actor->Destroy();
+					It.RemoveCurrent();
+					continue;
+				}
+			}
+		}
+	}
+
+	// Pass 1b: Import properties for every surviving non-brush actor. All cross-actor sub-object paths are
+	// now registered in ExistingToNewMap from Pass 1a, so RemapProperty resolves them symmetrically.
+	{
+		FScopedSlowTask SlowTask(NewActorMap.Num(), LOCTEXT("Importing Actors Properties", "Importing Actors Properties"));
+		SlowTask.MakeDialogDelayed(1.f);
+
+		for( auto It = NewActorMap.CreateIterator(); It; ++It )
+		{
 			SlowTask.EnterProgressFrame();
+
+			AActor* Actor = It.Key();
+			if (Actor->IsA<ABrush>())
+			{
+				// Brush already processed in Pass 1a
+				continue;
+			}
+
+			{
+				TArray<UObject*> Objects;
+				GetObjectsWithOuter(Actor, Objects);
+				for (UObject* Object : Objects)
+				{
+					if (IsValid(Object))
+					{
+						Object->PreEditChange(nullptr);
+					}
+				}
+			}
+
+			const FString& PropText = It.Value();
+			const FName OldPath = Actor->GetFolderPath();
+			Actor->PreEditChange(nullptr);
+
+			EditorUtilities::FMultiStepsImportObjectParams PropParams;
+			PropParams.DestData              = (uint8*)Actor;
+			PropParams.SourceText            = PropText;
+			PropParams.ObjectStruct          = Actor->GetClass();
+			PropParams.SubobjectRoot         = Actor;
+			PropParams.SubobjectOuter        = Actor;
+			PropParams.Warn                  = Warn;
+			PropParams.ObjectRemapper        = &ExistingToNewMap;
+			if (!EditorUtilities::ImportObjectsPropertiesStep(PropParams))
+			{
+				Actor->Destroy();
+				It.RemoveCurrent();
+				continue;
+			}
+
+			// Path might have been set through OnLevelActorAdded (i.e. by UActorEditorContextSubsystem).
+			// If that's the case, then let's restore it here, as ImportObjectProperties might have
+			// overridden that with an imported value that we'd like to discard.
+			if (!OldPath.IsNone())
+			{
+				Actor->SetFolderPath(OldPath);
+			}
+
+			if (GWorld == World)
+			{
+				GEditor->SelectActor(Actor, true, false, true);
+			}
+
+			{
+				TArray<UObject*> Objects;
+				GetObjectsWithOuter(Actor, Objects);
+				for (UObject* Object : Objects)
+				{
+					if (IsValid(Object))
+					{
+						Object->PostEditImport();
+						Object->PostEditChange();
+					}
+				}
+			}
+
+			// Let the actor deal with having been imported, if desired.
+			Actor->PostEditImport();
+
+			// Notify actor its properties have changed.
+			Actor->PostEditChange();
 		}
 	}
 
