@@ -344,6 +344,18 @@ public:
 		return false;
 	}
 
+	/** Returns true if the frustum has been rotated to fit the context size.
+	*
+	* @param InViewportProxy - The owning viewport proxy
+	* @param InContextNum - Index of view that is being processed for this viewport
+	*
+	* @return True if succeeded.
+	*/
+	virtual bool IsFrustumRotatedToFitContextSize_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy, const uint32 InContextNum)
+	{
+		return false;
+	}
+
 	/**
 	* Returns if a policy provides warp&blend feature
 	*

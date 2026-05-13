@@ -4,6 +4,8 @@
 
 #include "Render/GUILayer/IDisplayClusterGUILayerController.h"
 
+#include "Templates/RefCounting.h"
+
 #include "PixelFormat.h"
 #include "RHIResources.h"
 #include "UnrealClient.h"
@@ -11,6 +13,7 @@
 class FRDGBuilder;
 class FSceneViewFamily;
 class IDisplayClusterViewportProxy;
+struct IPooledRenderTarget;
 
 
 /**
@@ -33,23 +36,26 @@ public:
 	/** Singleton access */
 	static FDisplayClusterGuiLayerController& Get();
 
+	/** Converts output mode index to the enum value */
+	static IDisplayClusterGUILayerController::EGuiOutputMode GetOutputModeFromInt(int32 InOutputMode);
+
 public:
 
 	//~ Begin IDisplayClusterGUILayerController interface
 
-	/** Returns true if GUI controller is enabled during current session */
-	virtual bool IsEnabled() const override
-	{
-		return bEnabled;
-	}
+	/** Return current operation mode */
+	virtual EGuiOutputMode GetOutputMode() const override;
 
-	/** Returns current GUI layer texture size */
-	virtual FIntPoint GetGuiLayerTextureSize() override;
+	/** Returns true if GUI controller is currently enabled */
+	virtual bool IsEnabled() const override;
+
+	/** Returns current GUI layer texture size or {0, 0} if disabled */
+	virtual FIntPoint GetGuiLayerTextureSize() const override;
 
 	/** Returns current GUI layer texture if available, otherwise invalid reference */
 	virtual FTextureRHIRef GetGuiLayerTexture_RenderThread() override
 	{
-		return TexViewportGUILayerRHI;
+		return TextureGUI;
 	}
 
 	//~ End IDisplayClusterGUILayerController interface
@@ -75,20 +81,8 @@ public:
 
 private:
 
-	/**
-	 * Supported GUI output modes
-	 */
-	enum class EGuiOutputMode : uint8
-	{
-		Hidden     = 0, // Never render to the output
-		Whole      = 1, // Render in the output (backbuffer) space like UE natively does
-		Propagated = 2, // Per-viewport GUI output
-	};
-
-	/** Converts current output mode cvar value into a corresponding enum */
-	EGuiOutputMode GetOutputMode() const;
-
-private:
+	/** Extracts operation mode from the cvar */
+	EGuiOutputMode ExtractOutputModeFromCvar() const;
 
 	/**
 	 * Slate pre-Tick callback, used to substitute original game viewport buffer with our custom texture
@@ -114,10 +108,10 @@ private:
 	 * @param PixelFormat    - Pixel format of the new texture
 	 *
 	*/
-	void UpdateTempTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& StorageTexture, FTextureRHIRef& FromTexture, const TCHAR* Name, EPixelFormat PixelFormat = PF_Unknown);
+	void UpdateTempTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& StorageTexture, FTextureRHIRef& FromTexture, const TCHAR* Name, EPixelFormat PixelFormat);
 
-	/** Auxiliary function to create an RHI texture using another RHI texture as a template, overriding some of the reference parameters. */
-	FTextureRHIRef CreateTextureFrom_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& FromTexture, const TCHAR* Name, EPixelFormat PixelFormat = PF_Unknown);
+	/** Auxiliary function to create an RHI texture. */
+	FTextureRHIRef CreateTextureFrom_RenderThread(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, EPixelFormat PixelFormat, const FIntPoint& InSize);
 
 	/** Auxiliary function to create an RDG texture. */
 	FRDGTextureRef CreateTextureFrom_RenderThread(FRDGBuilder& GraphBuilder, const TCHAR* Name, const FIntPoint& Size, EPixelFormat PixelFormat, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding);
@@ -130,7 +124,7 @@ private:
 
 private:
 
-	/** Whether GUI layer propagation is active within current session */
+	/** Whether GUI layer operation is allowed */
 	const bool bEnabled;
 
 	/** Current GUI output mode (game thread) */
@@ -139,9 +133,18 @@ private:
 	/** Current GUI output mode (render thread) */
 	EGuiOutputMode OutputModeRT = EGuiOutputMode::Whole;
 
-	/** The RHI texture reference to the original game viewport buffer  */
-	FTextureRHIRef TexViewportOriginalRHI;
+	/** Current GUI texture resolution (game thread) */
+	FIntPoint TextureResolution = FIntPoint::ZeroValue;
 
-	/** Internal RHI texture used by Slate to draw UI. */
-	FTextureRHIRef TexViewportGUILayerRHI;
+	/** Current GUI texture resolution (render thread) */
+	FIntPoint TextureResolutionRT = FIntPoint::ZeroValue;
+
+	/** The RHI texture reference to the original game viewport buffer */
+	FTextureRHIRef TextureViewport;
+
+	/** Internal RHI texture used to redirect GUI rendering to */
+	FTextureRHIRef TextureGUI;
+
+	/** Internal RDG texture used to share the rotated GUI among different graph builders (post-render callbacks) */
+	TRefCountPtr<IPooledRenderTarget> TextureRotatedGUI;
 };

@@ -16,21 +16,32 @@
 class IDisplayClusterGUILayerController
 {
 public:
+
 	virtual ~IDisplayClusterGUILayerController() = default;
 
 public:
 
-	/** Returns true if GUI controller is enabled during current session */
+	/**
+	 * Supported operation modes
+	 */
+	enum class EGuiOutputMode : uint8
+	{
+		Disabled   = 0, // GUI layer controller is completely disabled
+		Hidden     = 1, // Never render to the output
+		Whole      = 2, // Render in the output (backbuffer) space like UE natively does
+		Propagated = 3, // Per-viewport GUI output
+	};
+
+public:
+
+	/** Return current operation mode */
+	virtual EGuiOutputMode GetOutputMode() const = 0;
+
+	/** Returns true if GUI controller is currently enabled */
 	virtual bool IsEnabled() const = 0;
 
-	UE_DEPRECATED(5.8, "This function is deprecated. Use IsEnabled. ")
-	virtual bool IsActiveThisFrame() const
-	{
-		return IsEnabled();
-	}
-
-	/** Returns current GUI layer texture size */
-	virtual FIntPoint GetGuiLayerTextureSize() = 0;
+	/** Returns current GUI layer texture size, or {0, 0} if disabled. */
+	virtual FIntPoint GetGuiLayerTextureSize() const = 0;
 
 	/** Returns current GUI layer texture if available, otherwise invalid reference */
 	virtual FTextureRHIRef GetGuiLayerTexture_RenderThread() = 0;

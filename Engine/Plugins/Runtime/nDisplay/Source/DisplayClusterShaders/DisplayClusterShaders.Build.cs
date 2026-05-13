@@ -12,14 +12,14 @@ public class DisplayClusterShaders : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"Projects"
+				"Projects",
+				"RenderCore",
 			});
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"DisplayCluster",
 				"DisplayClusterWarp",
-				"RenderCore",
 				"RHI",
 				"Renderer"
 			});

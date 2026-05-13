@@ -536,9 +536,16 @@ namespace UE::nDisplay::Monitor
 			return;
 		}
 
+		// Make sure the GUI controller is active 
+		IDisplayClusterGUILayerController& GuiCtrl = RenderMgr->GetGuiLayerController();
+		if (!GuiCtrl.IsEnabled())
+		{
+			return;
+		}
+
 		// Get GUI texture size
 		static const FString SourceName = TEXT("UI");
-		const FIntPoint CurrentSize = RenderMgr->GetGuiLayerController().GetGuiLayerTextureSize();
+		const FIntPoint CurrentSize = GuiCtrl.GetGuiLayerTextureSize();
 
 		// Ignore invalid resource size
 		if (CurrentSize.GetMin() < 1)

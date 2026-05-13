@@ -22,8 +22,9 @@ struct FDisplayClusterShaderParameters_GenerateMips;
 struct FDisplayClusterShaderParameters_MediaPQ;
 struct FDisplayClusterShaderParameters_Overlay;
 struct FDisplayClusterShaderParameters_PostprocessBlur;
-struct FDisplayClusterShaderParameters_WarpBlend;
+struct FDisplayClusterShaderParameters_TransformTexture;
 struct FDisplayClusterShaderParameters_UVLightCards;
+struct FDisplayClusterShaderParameters_WarpBlend;
 
 
 class IDisplayClusterShaders : public IModuleInterface
@@ -161,6 +162,14 @@ public:
 	* @param Parameters   - Render parameters
 	*/
 	virtual void AddDrawOverlayPass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_Overlay& Parameters) const = 0;
+
+	/**
+	* Adds a texture transformation pass
+	*
+	* @param GraphBuilder - RDG builder
+	* @param Parameters   - Render parameters
+	*/
+	virtual void AddTransformTexturePass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_TransformTexture& Parameters) const = 0;
 
 	/**
 	* Return new instance of the resource utils.
