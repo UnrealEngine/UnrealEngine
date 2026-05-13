@@ -187,6 +187,8 @@ void UMoverComponent::OnRegister()
 
 	Super::OnRegister();
 
+	RefreshSharedSettings();
+	
 	// JAH NOTE: here we may need to do something to cause the simulation to re-initialize since its modes pointers are now wrong
 	//  Likely: can we just trigger a re-init of the Simulation?  Might need to be via the backend component's OnRegister
 	FindAndRegisterDefaults();
