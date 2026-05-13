@@ -22,14 +22,19 @@
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Columns/TedsOutlinerColumns.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Widgets/SEverythingPicker.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
 #include "ActorDesc/TedsActorDescColumns.h"
+#include "Columns/TedsActorWorldPartitionColumns.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/ActorDescContainerInstance.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutlinerContextMenuHelpers"
 
@@ -58,10 +63,16 @@ namespace UE::Editor::Outliner::Helpers
 			{
 			}
 
-			int32 Num() const { return Items.Num(); }
+			int32 Num() const
+			{
+				return Items.Num();
+			}
 
 			// Raw item access for loops that don't need TEDS filtering (e.g. root-object computation).
-			const TArray<FSceneOutlinerTreeItemPtr>& GetItems() const { return Items; }
+			const TArray<FSceneOutlinerTreeItemPtr>& GetItems() const
+			{
+				return Items;
+			}
 
 			int32 Count(TFunctionRef<bool(RowHandle)> Predicate) const
 			{
@@ -503,7 +514,10 @@ namespace UE::Editor::Outliner::Helpers
 				TWeakPtr<SSceneOutliner> WeakOutliner,
 				TWeakObjectPtr<UWorld> World)
 			{
-				FToolMenuSection& EditorContextSection = InMenu->FindOrAddSection("ActorEditorContextSection", LOCTEXT("ActorEditorContextSectionName", "Actor Editor Context"));
+				FToolMenuSection& EditorContextSection = InMenu->FindOrAddSection(
+					"ActorEditorContextSection",
+					LOCTEXT("ActorEditorContextSectionName", "Actor Editor Context"),
+					FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
 
 				auto IsFolderRow = [&Storage](RowHandle Row)
 					{
@@ -610,7 +624,7 @@ namespace UE::Editor::Outliner::Helpers
 
 		namespace ActorDesc
 		{
-			static const FWorldPartitionActorDescInstance* ResolveActorDescInstance(DataStorage::RowHandle Row)
+			static const FWorldPartitionActorDescInstance* ResolveActorDescInstance(RowHandle Row)
 			{
 				using namespace UE::Editor::DataStorage;
 
@@ -619,27 +633,26 @@ namespace UE::Editor::Outliner::Helpers
 				{
 					return nullptr;
 				}
-				if (const FWorldPartitionHandleColumn* HandleCol = Storage->GetColumn<FWorldPartitionHandleColumn>(Row))
+				if (const FWorldPartitionHandleColumn* HandleColumn = Storage->GetColumn<FWorldPartitionHandleColumn>(Row))
 				{
-					return *HandleCol->Handle;
+					return *HandleColumn->Handle;
 				}
 				return nullptr;
 			}
 
-			static void FocusActorBoundsForRow(DataStorage::RowHandle Row)
+			static void FocusActorBoundsForRow(RowHandle Row)
 			{
 				if (const FWorldPartitionActorDescInstance* DescInstance = ResolveActorDescInstance(Row))
 				{
 					const FBox EditorBounds = DescInstance->GetEditorBounds();
 					if (EditorBounds.IsValid && GEditor)
 					{
-						const bool bActiveViewportOnly = true;
-						GEditor->MoveViewportCamerasToBox(EditorBounds, bActiveViewportOnly, 0.5f);
+						GEditor->MoveViewportCamerasToBox(EditorBounds, /*bActiveViewportOnly=*/ true, 0.5f);
 					}
 				}
 			}
 
-			static void CopyActorFilePathToClipboardForRow(DataStorage::RowHandle Row)
+			static void CopyActorFilePathToClipboardForRow(RowHandle Row)
 			{
 				if (const FWorldPartitionActorDescInstance* DescInstance = ResolveActorDescInstance(Row))
 				{
@@ -654,6 +667,158 @@ namespace UE::Editor::Outliner::Helpers
 						FPlatformApplicationMisc::ClipboardCopy(*Result);
 					}
 				}
+			}
+
+			// Per-row pin info.
+			// populated for rows that carry FWorldPartitionPinnedColumn (i.e. rows that support pinning).
+			struct FRowPinInfo
+			{
+				UWorldPartition* WorldPartition = nullptr;
+				FGuid Guid;
+				bool bIsPinned = false;
+			};
+
+			// Resolve pin info for a row that supports pinning. Presence of FWorldPartitionPinnedColumn is the signal.
+			static bool ResolveRowPinInfo(ICoreProvider& Storage, RowHandle Row, FRowPinInfo& Out)
+			{
+				const FWorldPartitionPinnedColumn* PinnedColumn = Storage.GetColumn<FWorldPartitionPinnedColumn>(Row);
+				if (!PinnedColumn)
+				{
+					return false;
+				}
+
+				const FGuidColumn* GuidColumn = Storage.GetColumn<FGuidColumn>(Row);
+				const FTypedElementWorldColumn* WorldColumn = Storage.GetColumn<FTypedElementWorldColumn>(Row);
+				if (!GuidColumn || !WorldColumn)
+				{
+					return false;
+				}
+				UWorldPartition* WorldPartition = WorldColumn->World.IsValid() ? WorldColumn->World->GetWorldPartition() : nullptr;
+				if (!WorldPartition)
+				{
+					return false;
+				}
+
+				Out.WorldPartition = WorldPartition;
+				Out.Guid = GuidColumn->Guid;
+				Out.bIsPinned = PinnedColumn->bIsPinned;
+				return true;
+			}
+
+			// Mirrors FActorFolderTreeItem::CanChangeChildrenPinnedState: folder row in a partitioned, non-game world whose root is the persistent level.
+			static bool IsPartitionedFolderRow(ICoreProvider& Storage, RowHandle Row, UWorld* World)
+			{
+				if (!World || World->IsGameWorld() || !World->IsPartitionedWorld())
+				{
+					return false;
+				}
+				const FFolderCompatibilityColumn* FolderColumn = Storage.GetColumn<FFolderCompatibilityColumn>(Row);
+				if (!FolderColumn)
+				{
+					return false;
+				}
+				return FFolder::IsRootObjectPersistentLevel(FolderColumn->Folder.GetRootObject());
+			}
+
+			// Visit a root row plus every descendant via the EditorObjectHierarchy.
+			static void GatherForceLoadGuids(
+				RowHandle RootRow,
+				ICoreProvider& Storage,
+				FHierarchyHandle Hierarchy,
+				TMap<UWorldPartition*, TSet<FGuid>>& OutSeen)
+			{
+				if (RootRow == InvalidRowHandle || !Storage.IsValidHierarchyHandle(Hierarchy))
+				{
+					return;
+				}
+
+				Storage.WalkDepthFirst(Hierarchy, RootRow,
+					[&Storage, &OutSeen]
+					(const ICoreProvider&, RowHandle, RowHandle TargetRow)
+					{
+						FRowPinInfo Info;
+						if (!ResolveRowPinInfo(Storage, TargetRow, Info))
+						{
+							return;
+						}
+						OutSeen.FindOrAdd(Info.WorldPartition).Add(Info.Guid);
+					},
+					ICoreProvider::ETraversalOrder::PreOrder);
+			}
+
+			struct FForceLoadSelectionInfo
+			{
+				TMap<UWorldPartition*, TArray<FGuid>> GuidsByPartition;
+				int32 NumSelectedItems = 0;
+				int32 NumSelectedFolders = 0;
+				int32 NumPinnedTopLevel = 0;  // top-level Actor/ActorDesc rows already pinned
+				bool bAnyPinnable = false;    // any top-level row that is pin-capable
+			};
+
+			static FForceLoadSelectionInfo ClassifyForceLoadSelection(
+				const TArray<FSceneOutlinerTreeItemPtr>& InItems,
+				ICoreProvider& Storage,
+				UWorld* World)
+			{
+				FForceLoadSelectionInfo Info;
+				Info.NumSelectedItems = InItems.Num();
+
+				// Top-level pass: counters mirror FActorBrowsingMode::FillDefaultContextBaseMenu's Context lookup.
+				for (const FSceneOutlinerTreeItemPtr& Item : InItems)
+				{
+					if (!Item.IsValid())
+					{
+						continue;
+					}
+					const FTedsOutlinerTreeItem* TedsItem = Item->CastTo<FTedsOutlinerTreeItem>();
+					if (!TedsItem)
+					{
+						continue;
+					}
+					const RowHandle Row = TedsItem->GetRowHandle();
+
+					FRowPinInfo PinInfo;
+					if (ResolveRowPinInfo(Storage, Row, PinInfo))
+					{
+						Info.bAnyPinnable = true;
+						if (PinInfo.bIsPinned)
+						{
+							++Info.NumPinnedTopLevel;
+						}
+					}
+					else if (Storage.HasColumns<FFolderCompatibilityColumn>(Row))
+					{
+						++Info.NumSelectedFolders;
+						if (IsPartitionedFolderRow(Storage, Row, World))
+						{
+							Info.bAnyPinnable = true;
+						}
+					}
+				}
+
+				// Walk the TEDS EditorObjectHierarchy from each top-level row to collect descendants.
+				TMap<UWorldPartition*, TSet<FGuid>> Seen;
+				const FHierarchyHandle Hierarchy = Storage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+				for (const FSceneOutlinerTreeItemPtr& Item : InItems)
+				{
+					if (!Item.IsValid())
+					{
+						continue;
+					}
+					const FTedsOutlinerTreeItem* TedsItem = Item->CastTo<FTedsOutlinerTreeItem>();
+					if (!TedsItem)
+					{
+						continue;
+					}
+					GatherForceLoadGuids(TedsItem->GetRowHandle(), Storage, Hierarchy, Seen);
+				}
+
+				for (TPair<UWorldPartition*, TSet<FGuid>>& Pair : Seen)
+				{
+					Info.GuidsByPartition.Add(Pair.Key, Pair.Value.Array());
+				}
+
+				return Info;
 			}
 		} // namespace ActorDesc
 	} // namespace Private
@@ -707,21 +872,18 @@ namespace UE::Editor::Outliner::Helpers
 		TWeakPtr<SSceneOutliner> WeakOutliner,
 		TWeakObjectPtr<UWorld> World)
 	{
-		// TODO: Implement actor desc (unloaded actor) context menu entries.
-		// Use  to guard,
-		// then Selection.ForEach([&Storage](RowHandle Row) { return Storage.HasColumns<FActorDescTag>(Row); }, ...) to iterate.
-
-		const int32 Count = Selection.Count([&Storage](RowHandle Row)
-			{
-				return Storage.HasColumns<FActorDescTag>(Row);
-			});
-
-		if (Count == 0)
+		if (Selection.Num() == 0)
 		{
 			return;
 		}
 
-		if (Selection.Num() == 1)
+		const int32 NumActorDescs = Selection.Count([&Storage](RowHandle Row)
+			{
+				return Storage.HasColumns<FActorDescTag>(Row);
+			});
+
+		// Single-select per-instance entries: gate to one ActorDesc to mirror FActorDescTreeItem::GenerateContextMenu.
+		if (Selection.Num() == 1 && NumActorDescs == 1)
 		{
 			FSceneOutlinerTreeItemPtr SelectedItem = Selection.GetItems()[0];
 
@@ -746,9 +908,165 @@ namespace UE::Editor::Outliner::Helpers
 						Private::ActorDesc::CopyActorFilePathToClipboardForRow(Private::GetRow(SelectedItem));
 					})));
 		}
-		else
+
+		// Force Load / Release Force Load: partitioned-world only, mirrors ActorBrowsingMode.cpp:781-811.
+		if (World.IsValid() && World->IsPartitionedWorld())
 		{
-			
+			// Capture the top-level selection so the lambdas can re-walk children at execute/can-execute time.
+			const TArray<FSceneOutlinerTreeItemPtr> SelectedItems = Selection.GetItems();
+
+			FToolMenuSection& MainSection = InMenu->FindOrAddSection(
+				"MainSection",
+				LOCTEXT("OutlinerSectionName", "Outliner"),
+				FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
+
+			MainSection.AddMenuEntry(
+				"ForceLoadItems",
+				LOCTEXT("ForceLoad", "Force Load"),
+				LOCTEXT("ForceLoadTooltip", "Keep the selected items loaded in the editor even when they don't overlap a loaded World Partition region"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([SelectedItems, WeakOutliner, World]()
+					{
+						ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+						if (!Storage)
+						{
+							return;
+						}
+						const Private::ActorDesc::FForceLoadSelectionInfo Info = Private::ActorDesc::ClassifyForceLoadSelection(SelectedItems, *Storage, World.Get());
+						if (!GEditor)
+						{
+							for (const TPair<UWorldPartition*, TArray<FGuid>>& Pair : Info.GuidsByPartition)
+							{
+								if (Pair.Key && Pair.Value.Num() > 0)
+								{
+									Pair.Key->PinActors(Pair.Value);
+								}
+							}
+							return;
+						}
+
+						// Clear current selection, pin, then re-select every freshly
+						// pinned actor as a single batched selection change so the user lands on the loaded set.
+						USelection* SelectedActors = GEditor->GetSelectedActors();
+						SelectedActors->BeginBatchSelectOperation();
+						GEditor->SelectNone(/*bNoteSelectionChange=*/false, /*bDeselectBSPSurfs=*/true);
+
+						for (const TPair<UWorldPartition*, TArray<FGuid>>& Pair : Info.GuidsByPartition)
+						{
+							if (Pair.Key && Pair.Value.Num() > 0)
+							{
+								Pair.Key->PinActors(Pair.Value);
+							}
+						}
+
+						AActor* LastPinnedActor = nullptr;
+
+						// Resolve every pinned guid via FWorldPartitionHandle; works for actors that
+						// were already loaded as well as ones PinActors just brought in.
+						for (const TPair<UWorldPartition*, TArray<FGuid>>& Pair : Info.GuidsByPartition)
+						{
+							if (!Pair.Key)
+							{
+								continue;
+							}
+							for (const FGuid& Guid : Pair.Value)
+							{
+								FWorldPartitionHandle Handle(Pair.Key, Guid);
+								if (!Handle.IsValid())
+								{
+									continue;
+								}
+								if (AActor* Actor = Handle->GetActor())
+								{
+									GEditor->SelectActor(Actor, /*bInSelected=*/true, /*bNotify=*/false);
+									LastPinnedActor = Actor;
+								}
+							}
+						}
+
+						SelectedActors->EndBatchSelectOperation(/*bNotify=*/true);
+
+						// Scroll into view the last Actor pinned
+						if (LastPinnedActor)
+						{
+							if (TSharedPtr<SSceneOutliner> Outliner = WeakOutliner.Pin())
+							{
+								ICompatibilityProvider* CompatibilityProvider = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+								if (!CompatibilityProvider)
+								{
+									return;
+								}
+
+								const RowHandle LastPinnedRow = CompatibilityProvider->FindRowWithCompatibleObject(LastPinnedActor);
+								const RowHandle OutlinerRow = Storage->LookupMappedRow(MappingDomain, FMapKey(Outliner->GetOutlinerIdentifier()));
+
+								if (const FTedsOutlinerPendingItemActionsColumn* Column = Storage->GetColumn<FTedsOutlinerPendingItemActionsColumn>(OutlinerRow))
+								{
+									if (Column->OnRegisterPendingItemActions && LastPinnedRow != InvalidRowHandle)
+									{
+										Column->OnRegisterPendingItemActions->Broadcast(LastPinnedRow, SceneOutliner::ENewItemAction::ScrollIntoView);
+									}
+								}
+							}
+						}
+					}),
+					FCanExecuteAction::CreateLambda([SelectedItems, World]()
+					{
+						ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+						if (!Storage)
+						{
+							return false;
+						}
+						const Private::ActorDesc::FForceLoadSelectionInfo Info = Private::ActorDesc::ClassifyForceLoadSelection(
+							SelectedItems, *Storage, World.Get());
+						if (!Info.bAnyPinnable)
+						{
+							return false;
+						}
+						// Enable when not every selected item is already pinned, or any folder is selected.
+						return Info.NumPinnedTopLevel != Info.NumSelectedItems || Info.NumSelectedFolders > 0;
+					})));
+
+			MainSection.AddMenuEntry(
+				"ReleaseForceLoadItems",
+				LOCTEXT("ReleaseForceLoad", "Release Force Load"),
+				LOCTEXT("ReleaseForceLoadTooltip", "Allow the World Partition system to load and unload the selected items automatically"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([SelectedItems, World]()
+					{
+						ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+						if (!Storage)
+						{
+							return;
+						}
+						const Private::ActorDesc::FForceLoadSelectionInfo Info = Private::ActorDesc::ClassifyForceLoadSelection(
+							SelectedItems, *Storage, World.Get());
+						for (const TPair<UWorldPartition*, TArray<FGuid>>& Pair : Info.GuidsByPartition)
+						{
+							if (Pair.Key && Pair.Value.Num() > 0)
+							{
+								Pair.Key->UnpinActors(Pair.Value);
+							}
+						}
+					}),
+					FCanExecuteAction::CreateLambda([SelectedItems, World]()
+					{
+						ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+						if (!Storage)
+						{
+							return false;
+						}
+						const Private::ActorDesc::FForceLoadSelectionInfo Info = Private::ActorDesc::ClassifyForceLoadSelection(
+							SelectedItems, *Storage, World.Get());
+						if (!Info.bAnyPinnable)
+						{
+							return false;
+						}
+						// Enable when at least one selected item is pinned, or any folder is selected.
+						return Info.NumPinnedTopLevel > 0 || Info.NumSelectedFolders > 0;
+					})));
 		}
 	}
 
