@@ -1106,7 +1106,10 @@ void UDataflowEdNode::PostEditUndo()
 	// Refresh the current graph, so the pins or whatever happened to this object can be reflected to the graph
 	if (UEdGraph* const ParentGraph = GetGraph())
 	{
-		ParentGraph->NotifyGraphChanged();
+		if (IsValid(ParentGraph) && ParentGraph->Schema)
+		{
+			ParentGraph->NotifyGraphChanged();
+		}
 	}
 
 	// Make sure to re-sync the Dataflow connections
