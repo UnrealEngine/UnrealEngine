@@ -97,6 +97,7 @@ bool FEditorPrimitivesBasePassMeshProcessor::ProcessDeferredShadingPath(const FM
 		false, // 128bit
 		false, // bIsDebug
 		GBL_Default,
+		nullptr, // Mesh Shader
 		&BasePassShaders.VertexShader,
 		&BasePassShaders.PixelShader
 		))

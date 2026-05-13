@@ -73,7 +73,7 @@ struct FSplitTask
 
 void FSplitTask::Init( uint VisibleClusterIndex, uint TriIndex )
 {
-	Encoded.x = ( VisibleClusterIndex << 7 ) | TriIndex;
+	Encoded.x = PackClusterIndexAndTriIndex(VisibleClusterIndex, TriIndex);
 	Encoded.y = BarycentricMax;
 	Encoded.z = BarycentricMax << 16;
 	Encoded.w = 0;

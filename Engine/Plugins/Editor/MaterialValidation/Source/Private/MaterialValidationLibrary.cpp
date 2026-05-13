@@ -1568,6 +1568,7 @@ static const FName UsageFlagPropertyIds[] = {
 	"PID_UsageVirtualHeightfieldMesh",
 	"PID_UsageNanite",
 	"PID_UsageVoxels",
+	"PID_UsageCurves",
 	"PID_UsageVolumetricCloud",
 	"PID_UsageHeterogeneousVolumes",
 	"PID_UsageStaticMesh",

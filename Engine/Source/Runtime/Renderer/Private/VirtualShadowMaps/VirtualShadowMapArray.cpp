@@ -4360,7 +4360,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 	SharedContext.FeatureLevel = SceneRenderer.FeatureLevel;
 	SharedContext.ShaderPlatform = SceneRenderer.ShaderPlatform;
 	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
-	SharedContext.Pipeline = Nanite::EPipeline::Shadows;
+	SharedContext.Pipeline = Nanite::ERasterPipeline::Shadows;
 
 	check(PhysicalPagePoolRDG != nullptr);
 
@@ -5088,6 +5088,7 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 	BaseParams.TargetMipLevel = 0;
 	BaseParams.TargetMipCount = 1;	// No mips for clipmaps
 	BaseParams.Flags = 0U;
+	Nanite::SetViewFrameIndex(&CullingView, BaseParams);
 
 	if (Clipmap->GetLightSceneInfo().Proxy)
 	{
@@ -5202,8 +5203,9 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 
 	BaseParams.Flags |= CacheEntry->IsUncached() ? NANITE_VIEW_FLAG_UNCACHED : 0U;
 	BaseParams.Flags |= CacheEntry->ShouldUseReceiverMask() ? NANITE_VIEW_FLAG_USE_RECEIVER_MASK : 0U;
-
+	
 	Nanite::SetCullingViewOverrides(&CullingView, BaseParams);
+	
 	for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
 	{
 		FVirtualShadowMapCacheEntry& LevelEntry = CacheEntry->ShadowMapEntries[Index];

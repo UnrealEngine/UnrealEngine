@@ -507,6 +507,7 @@ void CalculateRasterStats()
 			NumEmptyHWRasterGroups += (HWCount != 0u ? 0u : 1u);
 		
 			NumPostPassIndirections += SWCount + HWCount;
+
 			NumActiveRasterGroups++;
 		}
 	}

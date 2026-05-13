@@ -114,7 +114,7 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 
 		if (VisibleClusterIndex != 0xFFFFFFFF)
 		{
-			checkSlow(IsVisibleClusterIndexImposter(VisibleClusterIndex) || VisibleClusterIndex < DepthExportConfig.w);
+			checkSlow(VisibleClusterIndex < DepthExportConfig.w);
 
 			float NaniteDepthValue = asfloat(DepthInt);
 

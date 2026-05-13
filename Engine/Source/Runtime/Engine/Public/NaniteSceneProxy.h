@@ -52,6 +52,7 @@ struct FMaterialAuditEntry
 	uint8 bHasUnsupportedBlendMode		: 1;
 	uint8 bHasUnsupportedShadingModel	: 1;
 	uint8 bHasPixelDepthOffset			: 1;
+	uint8 bHasTranslucency				: 1;
 	uint8 bHasTessellationEnabled		: 1;
 	uint8 bHasVertexInterpolator		: 1;
 	uint8 bHasVertexUVs					: 1;
@@ -134,6 +135,16 @@ struct FMaterialAudit
 		}
 		return FVector4f(1.0f);
 	}
+
+	inline bool HasTranslucency(int32 MaterialIndex) const
+	{
+		if (Entries.IsValidIndex(MaterialIndex))
+		{
+			return Entries[MaterialIndex].bHasTranslucency;
+		}
+
+		return false;
+	}
 };
 
 ENGINE_API void AuditMaterials(const USkinnedMeshComponent* Component, FMaterialAudit& Audit, bool bSetMaterialUsage = true);
@@ -167,6 +178,7 @@ struct FResourceMeshInfo
 	uint32 NumNodes = 0;
 	uint32 NumVertices = 0;
 	uint32 NumTriangles = 0;
+	uint32 NumCurves = 0;
 	uint32 NumMaterials = 0;
 	uint32 NumSegments = 0;
 
@@ -181,15 +193,13 @@ struct FResourcePrimitiveInfo
 {
 	uint32 ResourceID = INDEX_NONE;
 	uint32 HierarchyOffset = INDEX_NONE;
-	uint32 ImposterIndex = INDEX_NONE;
 	uint32 AssemblyTransformOffset = INDEX_NONE;
 	uint32 AssemblyTransformCount = 0;
 
 	FResourcePrimitiveInfo() = default;
-	explicit FResourcePrimitiveInfo(const FResources& Resources);
+	ENGINE_API explicit FResourcePrimitiveInfo(const FResources& Resources);
 };
 
-// Note: Keep NANITE_FILTER_FLAGS_NUM_BITS in sync
 enum class EFilterFlags : uint8
 {
 	None					= 0u,
@@ -237,7 +247,9 @@ public:
 		uint8 bHasPerInstanceRandomID		: 1 = false;
 		uint8 bHasPerInstanceCustomData		: 1 = false;
 		uint8 bHasVoxels					: 1	= false;
+		uint8 bHasCurves					: 1	= false;
 		uint8 bHidden						: 1 = false;
+		uint8 bTranslucent					: 1 = false;
 		uint8 bCastShadow					: 1 = false;
 		uint8 bAlwaysEvaluateWPO			: 1 = false;
 	#if WITH_EDITORONLY_DATA
@@ -277,6 +289,7 @@ public:
 		bHasPixelProgrammableRaster = false;
 		bHasDynamicDisplacement = false;
 		bHasVoxels = false;
+		bHasCurves = false;
 		bReverseCulling = false;
 		bHasPerClusterDisplacementFallbackRaster = false;
 		bImplementsStreamableAssetGathering = true;
@@ -294,6 +307,7 @@ public:
 		bHasPixelProgrammableRaster = false;
 		bHasDynamicDisplacement = false;
 		bHasVoxels = false;
+		bHasCurves = false;
 		bReverseCulling = false;
 		bHasPerClusterDisplacementFallbackRaster = false;
 		bImplementsStreamableAssetGathering = true;
@@ -353,6 +367,11 @@ public:
 	inline bool HasVoxels() const
 	{
 		return bHasVoxels;
+	}
+
+	inline bool HasCurves() const
+	{
+		return bHasCurves;
 	}
 
 	inline const TArray<FMaterialSection>& GetMaterialSections() const
@@ -456,6 +475,7 @@ protected:
 	uint8 bHasPixelProgrammableRaster : 1;
 	uint8 bHasDynamicDisplacement : 1;
 	uint8 bHasVoxels : 1;
+	uint8 bHasCurves : 1;
 	uint8 bReverseCulling : 1;
 	uint8 bHasPerClusterDisplacementFallbackRaster : 1;
 #if WITH_EDITOR

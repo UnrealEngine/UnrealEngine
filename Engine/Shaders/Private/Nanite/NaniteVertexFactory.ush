@@ -256,20 +256,6 @@ void SetVertexParameterAttributeData(inout FMaterialVertexParameters VertexParam
 	VertexParameters.LWCData = MakeMaterialLWCData(VertexParameters);
 }
 
-// Group of transforms needed to transform a Nanite vertex
-struct FNaniteVertTransforms
-{
-	float4x4 LocalToTranslatedWorld;
-	float4x4 PrevLocalToTranslatedWorld;
-	float4x4 TranslatedWorldToClip;
-	float3x3 LocalToWorldNoScale;
-	float3x3 PrevLocalToWorldNoScale;
-	float3x3 WorldToLocalVector;
-	float3x3 PrevWorldToLocalVector;
-	float3x3 TranslatedWorldToFirstPerson;
-	float3x3 PrevTranslatedWorldToFirstPerson;
-};
-
 struct FNaniteTransformedVert
 {
 	uint VertIndex;
@@ -283,51 +269,11 @@ struct FNaniteTransformedVert
 	float4 Color;
 	FNaniteTangentBasis TangentBasis;
 	float SplineDist;
+	float CurveRadius;
 #if NUM_TEX_COORD_INTERPOLATORS
 	float2 CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS];
 #endif
 };
-
-FNaniteVertTransforms CalculateNaniteVertexTransforms(FInstanceSceneData InstanceData, FInstanceDynamicData InstanceDynamicData, FNaniteView NaniteView)
-{
-	const float4x4 LocalToTranslatedWorld = InstanceDynamicData.LocalToTranslatedWorld;
-	const float4x4 PrevLocalToTranslatedWorld = InstanceDynamicData.PrevLocalToTranslatedWorld;
-	const float3 InvNonUniformScale = InstanceData.InvNonUniformScale;
-
-	// Should be Pow2(InvScale) but that requires renormalization
-	float3x3 LocalToWorldNoScale = (float3x3)LocalToTranslatedWorld;
-	LocalToWorldNoScale[0] *= InvNonUniformScale.x;
-	LocalToWorldNoScale[1] *= InvNonUniformScale.y;
-	LocalToWorldNoScale[2] *= InvNonUniformScale.z;
-
-	float3x3 PrevLocalToWorldNoScale = (float3x3)PrevLocalToTranslatedWorld;
-	PrevLocalToWorldNoScale[0] *= InvNonUniformScale.x;
-	PrevLocalToWorldNoScale[1] *= InvNonUniformScale.y;
-	PrevLocalToWorldNoScale[2] *= InvNonUniformScale.z;
-
-	float3x3 WorldToLocalVector = DFToFloat3x3(InstanceData.WorldToLocal);
-	
-	// TODO: We need PrevWorldToLocal here, but we don't have it
-	const float3 SqInvNonUniformScale = Pow2(InvNonUniformScale);
-	float3x3 PrevWorldToLocalVector = DFToFloat3x3(InstanceData.PrevLocalToWorld);
-	PrevWorldToLocalVector[0] *= SqInvNonUniformScale.x;
-	PrevWorldToLocalVector[1] *= SqInvNonUniformScale.y;
-	PrevWorldToLocalVector[2] *= SqInvNonUniformScale.z;
-	PrevWorldToLocalVector = transpose(PrevWorldToLocalVector);
-
-	FNaniteVertTransforms Transforms;
-	Transforms.LocalToTranslatedWorld		= LocalToTranslatedWorld;
-	Transforms.PrevLocalToTranslatedWorld	= PrevLocalToTranslatedWorld;
-	Transforms.TranslatedWorldToClip		= NaniteView.TranslatedWorldToClip;
-	Transforms.LocalToWorldNoScale			= LocalToWorldNoScale;
-	Transforms.PrevLocalToWorldNoScale		= PrevLocalToWorldNoScale;
-	Transforms.WorldToLocalVector			= WorldToLocalVector;
-	Transforms.PrevWorldToLocalVector		= PrevWorldToLocalVector;
-	Transforms.TranslatedWorldToFirstPerson = NaniteView.FirstPersonTransform;
-	Transforms.PrevTranslatedWorldToFirstPerson = NaniteView.PrevFirstPersonTransform;
-
-	return Transforms;
-}
 
 HLSL_STATIC_ASSERT(sizeof(FNaniteVertTransforms) == 408, "Unexpected size of FNaniteVertTransforms. Update WaveReadLaneAt to reflect changes.");
 FNaniteVertTransforms WaveReadLaneAt(FNaniteVertTransforms In, uint SrcIndex)
@@ -541,6 +487,8 @@ void FetchTransformedNaniteVerts(
 	}
 	else
 	{
+		// * Triangles: N == 3
+		// * Curves   : N == 2
 		UNROLL
 		for(uint i = 0; i < N; i++)
 		{
@@ -556,6 +504,7 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 	FNaniteTransformedVert Vert = (FNaniteTransformedVert)0;
 
 	Vert.VertIndex			= InVert.VertIndex;
+	Vert.CurveRadius		= InVert.CurveRadius;
 	Vert.Color				= InVert.Color;
 	Vert.TangentBasis		= InVert.TangentBasis;
 	Vert.PointLocal			= InVert.PointLocal;
@@ -674,7 +623,7 @@ FNaniteTransformedVert FetchTransformedNaniteVertex(
 	return TransformNaniteVertex(PrimitiveData, InstanceData, Transforms, Vert, bEvaluateWPO);
 }
 
-HLSL_STATIC_ASSERT(sizeof(FNaniteTransformedVert) == (144 + 8 * NUM_TEX_COORD_INTERPOLATORS), "Unexpected size of FNaniteTransformedVert. WaveReadLaneAt implementation needs to be updated.");
+HLSL_STATIC_ASSERT(sizeof(FNaniteTransformedVert) == (148 + 8 * NUM_TEX_COORD_INTERPOLATORS), "Unexpected size of FNaniteTransformedVert. WaveReadLaneAt implementation needs to be updated.");
 FNaniteTransformedVert WaveReadLaneAt(FNaniteTransformedVert Vert, uint SrcIndex)
 {
 	FNaniteTransformedVert Result;
@@ -803,6 +752,22 @@ FNanitePixelAttributes GetPixelAttributes(
 	return PixelAttributes;
 }
 
+// Used by Curves. 
+// To avoid duplicated code for Verts<2>, forward the call to the Verts<3> version with dummy data.
+FNanitePixelAttributes GetPixelAttributes(
+	FInstanceSceneData InstanceData,
+	FCluster Cluster,
+	FNaniteVertTransforms Transforms,
+	FNaniteTransformedVert Verts[2],
+	FBarycentrics Barycentrics)
+{
+	FNaniteTransformedVert Verts01Dummy2[3];
+	Verts01Dummy2[0] = Verts[0];
+	Verts01Dummy2[1] = Verts[1];
+	Verts01Dummy2[2] = (FNaniteTransformedVert)0;
+	return GetPixelAttributes(InstanceData, Cluster, Transforms, Verts01Dummy2, Barycentrics);
+}
+
 float GetNaniteVoxelTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FNaniteTransformedVert Vert)
 {
 	// VOXELTODO
@@ -814,15 +779,30 @@ float GetNaniteVoxelTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView Na
 	return 1.0f;
 }
 
+float GetNaniteCurveTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FNaniteTransformedVert Vert0, FNaniteTransformedVert Vert1)
+{
+	return 1.0f;
+}
+
 float GetNaniteTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FCluster Cluster, FBarycentrics Barycentrics, FNaniteTransformedVert Verts[1])
 {
 	// Assume voxel
 	return GetNaniteVoxelTwoSidedSign(InstanceData, NaniteView, Verts[0]);
 }
 
+float GetNaniteTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FCluster Cluster, FBarycentrics Barycentrics, FNaniteTransformedVert Verts[2])
+{
+	// Assume curve
+	return GetNaniteCurveTwoSidedSign(InstanceData, NaniteView, Verts[0], Verts[1]);
+}
+
 float GetNaniteTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FCluster Cluster, FBarycentrics Barycentrics, FNaniteTransformedVert Verts[3])
 {
-	if (Cluster.bVoxel)
+	if (Cluster.bCurve)
+	{
+		return GetNaniteCurveTwoSidedSign(InstanceData, NaniteView, Verts[0], Verts[1]);
+	}
+	else if (Cluster.bVoxel)
 	{
 		return GetNaniteVoxelTwoSidedSign(InstanceData, NaniteView, Verts[0]);
 	}
@@ -1052,12 +1032,30 @@ FBarycentrics CalculateBarycentrics(
 	FNaniteView NaniteView,
 	FInstanceSceneData InstanceData,
 	FCluster Cluster,
+	FNaniteTransformedVert Verts[2],
+	float4 SvPosition)
+{
+	// Calculate perspective correct barycentric coordinates with screen derivatives
+	const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
+	return CalculateSegmentBarycentrics(PixelClip, Verts[0].PointClip, Verts[1].PointClip, NaniteView.ViewSizeAndInvSize.zw);
+}
+
+FBarycentrics CalculateBarycentrics(
+	FNaniteView NaniteView,
+	FInstanceSceneData InstanceData,
+	FCluster Cluster,
 	FNaniteTransformedVert Verts[3],
 	float4 SvPosition)
 {
 	FBarycentrics Barycentrics;
 
-	if (!Cluster.bVoxel)
+	if (Cluster.bCurve)
+	{
+		// Calculate perspective correct barycentric coordinates with screen derivatives
+		const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
+		return CalculateSegmentBarycentrics(PixelClip, Verts[0].PointClip, Verts[1].PointClip, NaniteView.ViewSizeAndInvSize.zw);
+	}
+	else if (!Cluster.bVoxel)
 	{
 		// Calculate perspective correct barycentric coordinates with screen derivatives
 		const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
@@ -1110,7 +1108,6 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters_Inner(
 	bool bCalcBarycentrics,
 	uint3 TriIndices,
 	bool bCalcTriIndices,
-	bool bIsImposter,
 	inout FVertexFactoryInterpolantsVSToPS Interpolants,
 	float4 SvPosition)
 {
@@ -1131,13 +1128,16 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters_Inner(
 		VoxelData = ReconstructVoxel(NaniteView, PrimitiveData, InstanceData, InstanceViewData, VisibleCluster, Cluster, SvPosition, TriIndex);
 		TriIndices = VoxelData.VertIndex;
 	}
+	else if (Cluster.bCurve)
+	{
+		TriIndices = DecodeSegmentIndices(Cluster, TriIndex);
+	}
 	else if( bCalcTriIndices )
 	{
 		TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 	}
 
-	// Don't evaluate WPO for imposter pixels or for clusters that don't have WPO enabled
-	bool bEvaluateWPO = !bIsImposter;
+	bool bEvaluateWPO = true;
 #if !ALWAYS_EVALUATE_WORLD_POSITION_OFFSET
 	bEvaluateWPO &= (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0;
 #endif
@@ -1156,12 +1156,8 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters_Inner(
 
 	if( Cluster.bVoxel )
 	{
-		float Depth = NaniteView.ViewToClip[3][2] / ( SvPosition.z - NaniteView.ViewToClip[2][2] );
-
 		// TODO: Should we explicitly take voxel size / sampling rate into account ?
-		const bool bOrtho = NaniteView.ViewToClip[3][3] >= 1;
-		const float ViewToPixels = NaniteView.ViewToClip[1][1] * NaniteView.ViewSizeAndInvSize.y * 0.5f;
-		const float dViewPos_dXY = ( bOrtho ? 1.0f : Depth ) / ViewToPixels;
+		const float dViewPos_dXY = GetdViewPosdXY(NaniteView, SvPosition.z);
 			
 		// DDX and DDY should be orthogonal to behave nicely with anisotropic filtering.
 		// We have no direction information, so for now just use some orthogonal basis that is unlikely to be aligned with any projection the material shader might do.
@@ -1195,8 +1191,7 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(FNaniteView NaniteVi
 	uint DepthInt = 0;
 	uint VisibleClusterIndex = 0;
 	uint TriIndex = 0;
-	bool bIsImposter = false;
-	UnpackVisPixel(PackedPixel, DepthInt, VisibleClusterIndex, TriIndex, bIsImposter);
+	UnpackVisPixel(PackedPixel, DepthInt, VisibleClusterIndex, TriIndex);
 
 	// Update to real depth from VisBuffer
 	SvPosition.z = asfloat(DepthInt);
@@ -1210,15 +1205,24 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(FNaniteView NaniteVi
 #endif
 		FCluster Cluster						= GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex );
 
-	#if NANITE_SHADING_PASS_FORCE_VOXELS
+	#if NANITE_SHADING_PASS_FORCE_CURVES
+		Cluster.bVoxel = false;
+		Cluster.bCurve = true;
+		Cluster.CompileTimeCouldBeCurve = true;
+		Result = FetchNaniteMaterialPixelParameters_Inner<2>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition); 
+	#elif NANITE_SHADING_PASS_FORCE_VOXELS
 		Cluster.bVoxel = true;
-		Result = FetchNaniteMaterialPixelParameters_Inner<1>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, bIsImposter, Interpolants, SvPosition);
+		Cluster.bCurve = false;
+		Cluster.CompileTimeCouldBeCurve = false;
+		Result = FetchNaniteMaterialPixelParameters_Inner<1>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
 	#elif NANITE_SHADING_PASS_FORCE_TRIANGLES
 		Cluster.bVoxel = false;
-		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, bIsImposter, Interpolants, SvPosition);
+		Cluster.bCurve = false;
+		Cluster.CompileTimeCouldBeCurve = false;
+		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
 	#else
 		// Voxels and Triangles in same permutation. Used by Lumen.
-		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, bIsImposter, Interpolants, SvPosition);
+		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
 	#endif
 
 	}

@@ -2103,6 +2103,11 @@ bool FMaterialResource::IsUsedWithVoxels() const
 	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_Voxels) : Material->GetUsageByFlag(MATUSAGE_Voxels);
 }
 
+bool FMaterialResource::IsUsedWithCurves() const
+{
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_Curves) : Material->GetUsageByFlag(MATUSAGE_Curves);
+}
+
 bool FMaterialResource::IsUsedWithVolumetricCloud() const
 {
 	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_VolumetricCloud) : Material->GetUsageByFlag(MATUSAGE_VolumetricCloud);
@@ -6209,6 +6214,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bIsUsedWithNeuralNetworks = InMaterial->IsUsedWithNeuralNetworks();
 	bIsUsedWithNanite = InMaterial->IsUsedWithNanite();
 	bIsUsedWithVoxels = InMaterial->IsUsedWithVoxels();
+	bIsUsedWithCurves = InMaterial->IsUsedWithCurves();
 	bIsStencilTestEnabled = InMaterial->IsStencilTestEnabled();
 	bIsTranslucencySurface = InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_Surface || InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_SurfacePerPixelLighting;
 	bShouldDisableDepthTest = InMaterial->ShouldDisableDepthTest();

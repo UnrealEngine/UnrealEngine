@@ -22,7 +22,6 @@
 #define RASTER_BIN_DEPTHBLOCK				(RASTER_BIN_PASS == NANITE_RASTER_BIN_DEPTHBLOCK)
 #define RASTER_BIN_FINALIZE					(RASTER_BIN_PASS == NANITE_RASTER_BIN_FINALIZE)
 
-
 #ifndef VIRTUAL_TEXTURE_TARGET
 #define VIRTUAL_TEXTURE_TARGET 0
 #endif
@@ -99,6 +98,7 @@ uint GetRemappedRasterBinFromIndex(
 	uint InRenderFlags,
 	bool bFallbackRasterBin,
 	bool bVoxel,
+	bool bCurve,
 	bool bIsDeforming)
 {
 	FNaniteMaterialFlags MaterialFlags = (FNaniteMaterialFlags)0;
@@ -113,7 +113,7 @@ uint GetRemappedRasterBinFromIndex(
 		MaterialFlags
 	);
 
-	return RemapRasterBin(RasterBin, InRenderFlags, MaterialFlags, bVoxel, bIsDeforming);
+	return RemapRasterBin(RasterBin, InRenderFlags, MaterialFlags, bVoxel, bCurve, bIsDeforming);
 }
 
 #if NANITE_TESSELLATION
@@ -423,13 +423,20 @@ void ExportRasterGroup(uint RasterGroup, uint RasterBin, FNaniteMaterialFlags Ma
 		// Materials requiring finite differences must run the HW path (SW lanes are processing random triangles)
 		bSoftware = false;
 	}
+	
+	if (MaterialFlags.bTranslucent)
+	{
+		// Translucency is currently only supported with hardware raster
+		bSoftware = false;
+	}
 
 #if FORCE_BATCHING
 	const bool bForceBatching = true;
 #else
 	const bool bForceBatching = false;
 #endif
-	bool bUseBatch = !bSoftware && bUsePrimOrMeshShader && (bForceBatching || MaterialFlags.bVertexProgrammable);
+	bool bUseBatch = !bSoftware && bUsePrimOrMeshShader && (bForceBatching || MaterialFlags.bVertexProgrammable || MaterialFlags.bTranslucent);
+
 	if (MaterialFlags.bDisplacement)
 	{
 		// Displacement forces 100% software, and also the vert reuse batching
@@ -438,6 +445,12 @@ void ExportRasterGroup(uint RasterGroup, uint RasterBin, FNaniteMaterialFlags Ma
 	}
 
 	if (Cluster.bVoxel)
+	{
+		bSoftware = true;
+		bUseBatch = false;
+	}
+
+	if (Cluster.bCurve)
 	{
 		bSoftware = true;
 		bUseBatch = false;
@@ -518,9 +531,8 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 	#else
 		const uint PatchEncoded = VisiblePatches.Load(VisibleIndex * 16);
 	#endif
-
-		uint VisibleClusterIndex	= PatchEncoded.x >> 7;
-		uint TriIndex				= PatchEncoded.x & 0x7F;
+		uint VisibleClusterIndex, TriIndex;
+		UnpackClusterIndexAndTriIndex(PatchEncoded, VisibleClusterIndex, TriIndex);
 
 		FVisibleCluster VisibleCluster = GetVisibleCluster( VisibleClusterIndex, VIRTUAL_TEXTURE_TARGET );
 		FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked( VisibleCluster.InstanceId );
@@ -537,6 +549,7 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 			RenderFlags,
 			/* bFallbackRasterBin */ false,
 			Cluster.bVoxel,
+			Cluster.bCurve,
 			bIsDeforming
 		);
 
@@ -649,21 +662,21 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 
 			// The 0th material range is always non-zero length
 			{
-				RasterBin0 = GetRemappedRasterBinFromIndex(NaniteView, Cluster.Material0Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
+				RasterBin0 = GetRemappedRasterBinFromIndex(NaniteView, Cluster.Material0Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, Cluster.bCurve, bIsDeforming);
 				BinMaterialFlags0 = GetRasterBinMaterialFlags(RasterBin0);
 			}
 
 			BRANCH
 			if (Cluster.Material1Length > 0u)
 			{
-				RasterBin1 = GetRemappedRasterBinFromIndex(NaniteView, Cluster.Material1Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
+				RasterBin1 = GetRemappedRasterBinFromIndex(NaniteView, Cluster.Material1Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, Cluster.bCurve, bIsDeforming);
 				BinMaterialFlags1 = GetRasterBinMaterialFlags(RasterBin1);
 			}
 
 			BRANCH
 			if (Material2Length > 0)
 			{
-				RasterBin2 = GetRemappedRasterBinFromIndex(NaniteView, Cluster.Material2Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
+				RasterBin2 = GetRemappedRasterBinFromIndex(NaniteView, Cluster.Material2Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, Cluster.bCurve, bIsDeforming);
 				BinMaterialFlags2 = GetRasterBinMaterialFlags(RasterBin2);
 			}
 
@@ -698,6 +711,8 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 				RasterLen1 = Cluster.Material1Length;
 				RasterLen2 = Material2Length;
 			}
+
+			
 			
 			// The 0th material range is always non-zero length
 			{
@@ -747,7 +762,7 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 				uint MaterialIndex;
 				DecodeMaterialRange(EncodedRange, TriStart, TriLength, MaterialIndex);
 
-				const uint RasterBinN = GetRemappedRasterBinFromIndex(NaniteView, MaterialIndex, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
+				const uint RasterBinN = GetRemappedRasterBinFromIndex(NaniteView, MaterialIndex, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, Cluster.bCurve, bIsDeforming);
 				const FNaniteMaterialFlags BinMaterialFlags = GetRasterBinMaterialFlags(RasterBinN);
 				const bool bAllowMerging = IsNaniteMaterialMergingAllowed(RasterBinN, BinMaterialFlags);
 

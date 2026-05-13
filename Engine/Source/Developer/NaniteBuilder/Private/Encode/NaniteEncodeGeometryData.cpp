@@ -105,7 +105,7 @@ static int32 ShortestWrap(int32 Value, uint32 NumBits)
 		return 0;
 	}
 	const int32 Shift = 32 - NumBits;
-	const int32 NumValues = (1 << NumBits);
+	const int32 NumValues = (1u << NumBits);
 	const int32 MinValue = -(NumValues >> 1);
 	const int32 MaxValue = (NumValues >> 1) - 1;
 
@@ -345,6 +345,7 @@ static void CalculateEncodingInfo(FEncodingInfo& Info, const FCluster& Cluster, 
 {
 	const uint32 NumClusterVerts	= Cluster.Verts.Num();
 	const uint32 NumClusterTris		= Cluster.NumTris;
+	const uint32 NumClusterCurves	= Cluster.NumCurves;
 	const uint32 MaxBones			= Cluster.Verts.Format.NumBoneInfluences;
 
 	FMemory::Memzero(Info);
@@ -363,7 +364,7 @@ static void CalculateEncodingInfo(FEncodingInfo& Info, const FCluster& Cluster, 
 
 	GpuSizes.BrickData = Cluster.Bricks.Num() * sizeof(FPackedBrick);
 
-	const uint32 NumPositions = (Cluster.NumTris != 0) ? NumClusterVerts : 0;
+	const uint32 NumPositions = (Cluster.NumTris != 0 || Cluster.NumCurves != 0) ? NumClusterVerts : 0;
 #if NANITE_USE_UNCOMPRESSED_VERTEX_DATA
 	const uint32 AttribBytesPerVertex = (3 * sizeof(float) + (Cluster.Verts.Format.bHasTangents ? (4 * sizeof(float)) : 0) + sizeof(uint32) + Cluster.Verts.Format.NumTexCoords * 2 * sizeof(float));
 
@@ -373,6 +374,8 @@ static void CalculateEncodingInfo(FEncodingInfo& Info, const FCluster& Cluster, 
 	Info.ColorMode = NANITE_VERTEX_COLOR_MODE_VARIABLE;
 	Info.NormalPrecision = 0;
 	Info.TangentPrecision = 0;
+	Info.CurveRadiusBits = 0;
+	Info.CurveRadiusScale = 1;
 
 	// TODO: Nanite-Skinning: Implement uncompressed path
 
@@ -392,6 +395,24 @@ static void CalculateEncodingInfo(FEncodingInfo& Info, const FCluster& Cluster, 
 	// Normals
 	Info.NormalPrecision = NormalPrecision;
 	Info.TangentPrecision = TangentPrecision;
+
+	// Curve radius
+	Info.CurveRadiusBits = 0;
+	Info.CurveRadiusScale = 1;
+	if (Cluster.Verts.Format.bHasCurveRadius)
+	{
+		float CurveRadiusMax = 0;
+		for (uint32 i = 0; i < NumClusterVerts; i++)
+		{
+			CurveRadiusMax = FMath::Max(CurveRadiusMax, Cluster.Verts.GetCurveRadius(i));
+		}
+		const float CurveRadiusScale	= CurveRadiusMax > 0 ? CurveRadiusMax : 1.f;
+		const int32 CurveRadiusBits	= NANITE_MAX_CURVE_RADIUS_QUANTIZATION_BITS ;
+
+		Info.BitsPerAttribute 	+= CurveRadiusBits;
+		Info.CurveRadiusBits	= CurveRadiusBits;
+		Info.CurveRadiusScale  	= CurveRadiusScale;
+	}
 
 	// Vertex colors
 	Info.ColorMode = NANITE_VERTEX_COLOR_MODE_CONSTANT;
@@ -481,6 +502,7 @@ void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& Cluster
 {
 	const uint32 NumClusterVerts = Cluster.Verts.Num();
 	const uint32 NumClusterTris = Cluster.NumTris;
+	const uint32 NumClusterCurves = Cluster.NumCurves;
 
 	Streams.VertexRefBitmask.AddZeroed(NANITE_MAX_CLUSTER_VERTICES / 32);
 
@@ -556,7 +578,7 @@ void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& Cluster
 			uint32 ClusterIndex;
 
 			bool operator==(const FClusterRef& Other) const { return PageIndex == Other.PageIndex && ClusterIndex == Other.ClusterIndex; }
-			bool operator<(const FClusterRef& Other) const { return (PageIndex != Other.PageIndex) ? (PageIndex < Other.PageIndex) : (ClusterIndex == Other.ClusterIndex); }
+			bool operator<(const FClusterRef& Other) const { return (PageIndex != Other.PageIndex) ? (PageIndex < Other.PageIndex) : (ClusterIndex < Other.ClusterIndex); }
 		};
 
 		// Make list of unique Page-Cluster pairs
@@ -634,7 +656,14 @@ void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& Cluster
 			const float TangentYSign = Cluster.Verts.GetTangentYSign(VertexIndex) < 0.0f ? -1.0f : 1.0f;
 			BitWriter_Attribute.PutBits(*(uint32*)&TangentYSign, 32);
 		}
-
+		
+		// CurveRadius
+		if (Cluster.Verts.Format.bHasCurveRadius)
+		{
+			uint32 CurveRadiusDW = *(uint32*)&Cluster.Verts.GetCurveRadius(VertexIndex);
+			BitWriter_Attribute.PutBits(CurveRadiusDW, 32);
+		}
+		
 		// Color
 		uint32 ColorDW = Cluster.Verts.Format.bHasColors ? Cluster.Verts.GetColor(VertexIndex).ToFColor(false).DWColor() : 0xFFFFFFFFu;
 		BitWriter_Attribute.PutBits(ColorDW, 32);
@@ -715,9 +744,10 @@ void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& Cluster
 	const uint32 BytesPerPositionComponent = (FMath::Max3(Cluster.QuantizedPosBits.X, Cluster.QuantizedPosBits.Y, Cluster.QuantizedPosBits.Z) + 7) / 8;
 	const uint32 BytesPerNormalComponent = (EncodingInfo.NormalPrecision + 7) / 8;
 	const uint32 BytesPerTangentComponent = (EncodingInfo.TangentPrecision + 1 + 7) / 8;
+	const uint32 BytesPerCurveRadiusComponent = (EncodingInfo.CurveRadiusBits + 7) / 8;
 
 	// Position
-	if (Cluster.NumTris != 0)
+	if (!Cluster.IsVoxel())
 	{	
 		FIntVector PrevPosition = FIntVector((1 << Cluster.QuantizedPosBits.X) >> 1, (1 << Cluster.QuantizedPosBits.Y) >> 1, (1 << Cluster.QuantizedPosBits.Z) >> 1);
 
@@ -800,6 +830,24 @@ void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& Cluster
 			WriteZigZagDelta(TangentDelta, BytesPerTangentComponent);
 				
 			PrevTangentBits = TangentBits;
+		}
+	}
+
+	// Curve Radius
+	if (Cluster.Verts.Format.bHasCurveRadius)
+	{
+		uint32 PrevCurveRadiusValue = 0u;
+		for (uint32 LocalVertexIndex = 0; LocalVertexIndex < NumUniqueToVertices; LocalVertexIndex++)
+		{
+			uint32 VertexIndex = LocalVertexIndex;
+			if( bUseVertexRefs )
+				VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
+
+			const uint32 CurveRadius8bits = FMath::Clamp(uint32(Cluster.Verts.GetCurveRadius(VertexIndex) / EncodingInfo.CurveRadiusScale * 255.f), 0u, 0xFFu);
+			const uint32 CurveRadiusDelta = ShortestWrap(CurveRadius8bits - PrevCurveRadiusValue, EncodingInfo.CurveRadiusBits);
+			WriteZigZagDelta(CurveRadiusDelta, BytesPerCurveRadiusComponent);
+			
+			PrevCurveRadiusValue = CurveRadius8bits;
 		}
 	}
 

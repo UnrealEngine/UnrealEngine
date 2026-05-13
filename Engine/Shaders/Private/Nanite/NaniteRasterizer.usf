@@ -5,6 +5,17 @@
 
 #define SPLIT_WORK_QUEUE NANITE_TESSELLATION	// TODO: Remove once shader rewriter has been fixed (UE-202409)
 #define ALLOW_SUBSTRATE_TREE 0
+#define NANITE_CURVES_DEBUG_DRAW 0
+#define NANITE_CURVES_SUBDIVISION_ENABLE 0
+#define NANITE_CURVES_DITHERING 1
+
+#define IS_CURVE_RASTERIZER (defined(RasterCurveDebug) || defined(CurveTileCount) || defined(CurveTileWrite))
+#if IS_CURVE_RASTERIZER
+#define NANITE_MATERIAL_INCLUDES 0
+#define NANITE_PIXEL_PROGRAMMABLE 0
+#define NANITE_CURVES 1
+#include "NaniteVertexDeformation.ush"
+#endif
 
 #include "NaniteRasterizationCommon.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapPageAccessCommon.ush"
@@ -15,6 +26,13 @@
 #include "../ComputeShaderUtils.ush"
 #include "../Random.ush"
 #include "../Matrices.ush"
+#if NANITE_CURVES
+#include "NaniteCurveCommon.ush"
+#endif
+
+#if NANITE_CURVES && NANITE_CURVES_DEBUG_DRAW
+#include "../ShaderPrint.ush"
+#endif
 
 #if NANITE_TESSELLATION
 #include "NaniteTessellation.ush"
@@ -63,6 +81,12 @@ ALLOW_NO_PS_EXPORT
 	#define THREADGROUP_SIZE 32
 #else
 	#define THREADGROUP_SIZE 64
+#endif
+
+#if NANITE_CURVES == 0 && NANITE_VOXELS == 0 && PATCHES == 0
+#define NANITE_TRIANGLES 1
+#else
+#define NANITE_TRIANGLES 0
 #endif
 
 #if COMPUTESHADER && (NANITE_PIXEL_PROGRAMMABLE && !NANITE_TESSELLATION) || NANITE_VOXELS
@@ -280,6 +304,7 @@ FRaster CreateRaster( FNaniteView NaniteView, FVisibleCluster VisibleCluster )
 	#define VERTEX_CACHE_SIZE 256
 #endif
 
+#if NANITE_TRIANGLES || PATCHES
 // Use SOA layout as some compilers will pad float3 array to 4 components per vertex.
 groupshared float GroupVertsX[VERTEX_CACHE_SIZE];
 groupshared float GroupVertsY[VERTEX_CACHE_SIZE];
@@ -296,6 +321,7 @@ float3 GetGroupVert(uint Index)
 {
 	return float3(GroupVertsX[Index], GroupVertsY[Index], GroupVertsZ[Index]);
 }
+#endif
 
 #if NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
 groupshared float4x4 GroupLocalToTranslatedWorld;
@@ -306,6 +332,8 @@ groupshared float2   GroupViewportBias;
 groupshared int4     GroupScissorRect;
 #endif
 
+
+#if NANITE_TRIANGLES
 struct FCachedVertex
 {
 	FNaniteTransformedVert TransformedVert;
@@ -330,7 +358,7 @@ groupshared float2 VertexCache_CustomizedUVs2[64];
 groupshared float2 VertexCache_CustomizedUVs3[64];
 groupshared float4 VertexCache_PointSubpixelClip[64];
 
-HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 160 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update StoreVertexToLDS to reflect changes." );
+HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 164 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update StoreVertexToLDS to reflect changes." );
 void StoreVertexToLDS( uint VertexIndex, FCachedVertex Vertex )
 {
 	const uint CacheIndex = VertexIndex & 63u;
@@ -362,7 +390,7 @@ void StoreVertexToLDS( uint VertexIndex, FCachedVertex Vertex )
 	VertexCache_PointSubpixelClip[CacheIndex]	= Vertex.PointSubpixelClip;
 }
 
-HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 160 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update LoadVertexFromLDS to reflect changes." );
+HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 164 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update LoadVertexFromLDS to reflect changes." );
 FCachedVertex LoadVertexFromLDS( uint VertexIndex )
 {	
 	const uint CacheIndex = VertexIndex & 63u;
@@ -431,8 +459,6 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 	FInstanceDynamicData InstanceDynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 
 	FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES);
-	if( TriRange.Num == 0 )
-		TriRange.Num = Cluster.NumTris;
 
 	FMaterialShader MaterialShader;
 	MaterialShader.PrimitiveData		= PrimitiveData;
@@ -855,7 +881,9 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 
 #endif
 }
+#endif // NANITE_TRIANGLES
 
+#if PATCHES
 void PatchRasterize( uint GroupID, uint GroupThreadIndex ) 
 {
 #if NANITE_TESSELLATION
@@ -1088,6 +1116,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 	}
 #endif
 }
+#endif // PATCHES
 
 #if NANITE_VOXELS
 #include "Voxel/Voxel.ush"
@@ -1805,6 +1834,584 @@ void ClusterTraceBricks( uint GroupID, uint GroupThreadIndex )
 }
 #endif // NANITE_VOXELS
 
+#if NANITE_CURVES
+
+struct FCurveDDA
+{
+	float2 Coord;
+	float2 DeltaDist;
+	float2 Step;
+	float2 SideDist;
+};
+
+FCurveDDA CurveDDACreateContext(float2 RayStart, float2 RayDir)
+{
+	const float2 RayDirRcp = 1.0f / RayDir;
+
+	FCurveDDA Context;
+	Context.Coord = floor(RayStart);
+	Context.DeltaDist = abs(RayDirRcp);
+	Context.Step = sign(RayDir);
+	Context.SideDist = (Context.Coord - RayStart + max(Context.Step, 0.0f)) * RayDirRcp;
+
+	return Context;
+}
+
+void CurveDDAAdvance(inout FCurveDDA Context)
+{
+	if (Context.SideDist.x < Context.SideDist.y)
+	{
+		Context.SideDist.x += Context.DeltaDist.x;
+		Context.Coord.x += Context.Step.x;
+	}
+	else
+	{
+		Context.SideDist.y += Context.DeltaDist.y;
+		Context.Coord.y += Context.Step.y;
+	}
+}
+
+float4 InterpolateCubicBezier(float4 P0, float4 P1, float4 P2, float4 P3, float Alpha)
+{
+	const float a  = Alpha;
+	const float a2 = a * a;
+	const float a3 = a * a2;
+
+	const float b  = (1-Alpha);
+	const float b2 = (b * b);
+	const float b3 = (b * b2);
+	return b3*P0 + (3*b2*a)*P1 + (3*b*a2)*P2 + a3*P3;
+}
+
+// Input
+// * Pos0.xy : screen pos in pixels
+// * Pos.z   : view-space depth
+// * Pos.w   : curve radius in pixels
+void RasterizeSegmentImmediate(
+	FRaster Raster,
+	int4 ViewRect,
+	float4 Pos0, float4 Pos1,
+	uint SourcePixelValue,
+	float2 vTranslation,
+	uint FrameIndex)
+{
+	uint2 Out = 0;
+	FCurveDDA DDAContext = CurveDDACreateContext(Pos0.xy, normalize(Pos1.xy - Pos0.xy));
+	const int2 StartCoord = (int2)floor(Pos0.xy);
+	const int2 EndCoord = (int2)floor(Pos1.xy);
+
+	const int2 Extent = abs(EndCoord - StartCoord);
+	const int MaxStep = max(Extent.x, Extent.y);
+
+	for (int DDAIt = 0; DDAIt < 256; ++DDAIt)
+	{
+		const int2 TileCoord = (int2)floor(DDAContext.Coord);
+		if (all(TileCoord >= ViewRect.xy) && all(TileCoord < ViewRect.zw))
+		{
+			const uint2 PixelPos = TileCoord;
+			const float S = DDAIt / float(MaxStep); // Coarse approx.
+			
+			FVisBufferPixel Pixel = CreateVisBufferPixel( PixelPos + vTranslation, SourcePixelValue, lerp(Pos0.z, Pos1.z, S));
+			bool bWrite = true;
+			#if VIRTUAL_TEXTURE_TARGET
+			Pixel.PhysicalPosition.xy = Pixel.Position;
+			Pixel.PhysicalPosition.z = Raster.ArrayIndex;
+			if (!Raster.bSinglePage)
+			{
+				FCachedPageTable PageTranslation;
+				bWrite = PageTranslation(Pixel);
+			}
+			#endif
+
+			#if NANITE_CURVES_DITHERING && NANITE_MATERIAL_INCLUDES
+			const float Coverage = saturate(lerp(Pos0.w, Pos1.w, S));
+			bWrite = bWrite && GetDitheredCoverage(PixelPos, FrameIndex, Coverage) > 0;
+			#endif
+
+			if (bWrite)
+			{
+				#if VISUALIZE
+				Pixel.VisualizeValues = GetVisualizeValues();
+				#endif
+				Pixel.WriteOverdraw();
+				Pixel.Write();
+			}
+		}
+
+		if (all(TileCoord == EndCoord))
+		{
+			break;
+		}
+		CurveDDAAdvance(DDAContext);
+	}
+}
+
+#if NANITE_CURVES_DEBUG_DRAW
+void DrawTangentBasis(inout FShaderPrintContext Ctx, FInstanceDynamicData InstanceDynamicData, FCluster Cluster, FNaniteLocalVertex P0, float3 TWS_P0, float3 TWS_P1)
+{
+	if (Cluster.bHasTangents)
+	{
+		const float3 TWS_TX = mul(float4(P0.RawAttributeData.TangentXAndSign.xyz, 0.0f), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+		const float3 TWS_TZ = mul(float4(P0.RawAttributeData.TangentZ, 0.0f), InstanceDynamicData.LocalToTranslatedWorld).xyz;			
+		const float3 TWS_TY = cross(TWS_TX, TWS_TZ);
+		AddLineTWS(Ctx, TWS_P0, TWS_P0 + TWS_TX, ColorRed);
+		AddLineTWS(Ctx, TWS_P0, TWS_P0 + TWS_TY, ColorGreen);
+		AddLineTWS(Ctx, TWS_P0, TWS_P0 + TWS_TZ, ColorBlue);
+	}
+	else
+	{
+		const float3 T = normalize(TWS_P1 - TWS_P0);
+		const float3x3 TangentBasis = GetTangentBasis(T);
+		const float3 TWS_TX = TangentBasis[0];
+		const float3 TWS_TY = TangentBasis[1];
+		const float3 TWS_TZ = TangentBasis[2];
+		AddLineTWS(Ctx, TWS_P0, TWS_P0 + TWS_TX, ColorRed);
+		AddLineTWS(Ctx, TWS_P0, TWS_P0 + TWS_TY, ColorGreen);
+		AddLineTWS(Ctx, TWS_P0, TWS_P0 + TWS_TZ, ColorBlue);
+	}
+}
+#endif
+
+float2 TransformToScreen(float4 ClipPos, uint2 InViewSize)
+{
+	const float2 NSS_P0 = (ClipPos.xy / ClipPos.w) * float2(0.5f,-0.5f) + float2(0.5f,0.5f);
+	const float2 SS_P0 = NSS_P0.xy * InViewSize;
+	return SS_P0;
+}
+
+float PointToLineDistanceInPixels(float2 P0, float2 L0, float2 Ps)
+{
+	float2 Ls = Ps - P0;
+	float2 PsProj = dot(L0, Ls) * L0 + P0;
+	float2 LsPerp = Ps - PsProj;
+	float Dist2  = dot(LsPerp, LsPerp);
+	return sqrt(Dist2);
+}
+
+uint ComputeNumSegments(float MaxDistanceInPixels)
+{
+	const float D = 0.5f * log2(MaxDistanceInPixels / CurveSubdivisionThreshold);
+	const uint NumSegments = 1u << uint(ceil(D));
+	return clamp(NumSegments, 0, CurveSubdivisionMaxSegments);
+}
+
+uint4 GetClusterMinMaxRect(FCluster Cluster, FInstanceDynamicData InstanceDynamicData, FNaniteView NaniteView)
+{
+	const bool bIsOrtho = IsOrthoProjection( NaniteView.ViewToClip );
+	const bool bNearClip = (NaniteView.Flags & NANITE_VIEW_FLAG_NEAR_CLIP) != 0u;
+	const FFrustumCullData FrustumCull = BoxCullFrustum( Cluster.BoxBoundsCenter, Cluster.BoxBoundsExtent, InstanceDynamicData.LocalToTranslatedWorld, NaniteView.TranslatedWorldToClip, NaniteView.ViewToClip, bIsOrtho, bNearClip, true /*bSkipCullFrustum*/ );
+
+	const float2 fMinRect = clamp(FrustumCull.RectMin.xy * float2(0.5f,-0.5f) + 0.5f, 0.f, 1.f);
+	const float2 fMaxRect = clamp(FrustumCull.RectMax.xy * float2(0.5f,-0.5f) + 0.5f, 0.f, 1.f);
+	// Min/Max.y is swapped on purpose
+	const uint2 MinRect = floor(float2(fMinRect.x, fMaxRect.y) * float2(NumTilesX, NumTilesY));
+	const uint2 MaxRect = ceil (float2(fMaxRect.x, fMinRect.y) * float2(NumTilesX, NumTilesY));
+	return uint4(MinRect, MaxRect);
+}
+
+void RasterClusterBound(FCluster Cluster, FRaster Raster, uint2 MinRect, uint2 MaxRect, uint GroupThreadIndex, uint ThreadGroupSize)
+{
+	const uint2 RectExtent = uint2(MaxRect.x - MinRect.x, MaxRect.y - MinRect.y);
+	const uint NumTiles = RectExtent.x * RectExtent.y;
+	const uint LoopCount = DivideAndRoundUp(NumTiles, ThreadGroupSize);
+	for (uint LoopIt = 0; LoopIt < LoopCount; ++LoopIt)
+	{
+		const uint TileIt = GroupThreadIndex + LoopIt * ThreadGroupSize;
+		const uint2 TileCoord = MinRect + uint2(TileIt % RectExtent.x, TileIt / RectExtent.x);
+		if (TileIt < NumTiles)
+		{
+			const uint TileIndex = ComputeTileIndex(Raster, TileCoord.y, TileCoord.x);
+			InterlockedAdd(RWTileCount[TileIndex], Cluster.NumCurves);
+		}
+	}
+}
+
+#if NANITE_MATERIAL_INCLUDES
+
+void BuildSegmentTrianglePoints(
+	FRaster Raster,
+	FNaniteView NaniteView,
+	float3 PointTWS,
+	float3 TangentTWS,
+	float  WorldRadius,
+	inout float4 OutPointClip_Left,
+	inout float4 OutPointClip_Right)
+{
+	const float3 RightTranslatedWorld = normalize(cross(TangentTWS, -NaniteView.ViewForward));
+	const float3 PointTWS_0 = PointTWS + RightTranslatedWorld * WorldRadius;
+	const float3 PointTWS_1 = PointTWS - RightTranslatedWorld * WorldRadius;
+
+	OutPointClip_Left = mul( float4( PointTWS_0, 1 ), NaniteView.TranslatedWorldToClip );
+	OutPointClip_Right = mul( float4( PointTWS_1, 1 ), NaniteView.TranslatedWorldToClip );
+
+	OutPointClip_Left = CalculateSubpixelCoordinates(Raster, OutPointClip_Left);
+	OutPointClip_Right = CalculateSubpixelCoordinates(Raster, OutPointClip_Right);
+}
+
+void RasterSegmentTriangle(
+	FRaster Raster,
+	FMaterialShader MaterialShader,
+	uint SourcePixelValue,
+	float3 P0, float3 P1, float3 P2)
+{
+	float4 Verts[3];
+	Verts[0] = float4(P0,1);
+	Verts[1] = float4(P1,1);
+	Verts[2] = float4(P2,1);
+
+	FRasterTri Tri = SetupTriangle< NANITE_SUBPIXEL_SAMPLES, !NANITE_TWO_SIDED >( Raster.ScissorRect, Verts );
+		
+	if( Tri.bIsValid )
+	{
+		const uint2 VisualizeValues = GetVisualizeValues();
+
+		#if VIRTUAL_TEXTURE_TARGET && NANITE_LATE_VSM_PAGE_TRANSLATION
+		if (!Raster.bSinglePage)
+		{
+			// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
+			TNaniteWritePixel< FMaterialShader, FCachedPageTable > NaniteWritePixel;
+			NaniteWritePixel.Raster = Raster;
+			NaniteWritePixel.Shader = MaterialShader;
+			NaniteWritePixel.PixelValue = SourcePixelValue;
+			NaniteWritePixel.VisualizeValues = VisualizeValues;
+			RasterizeTri_Adaptive( Tri, NaniteWritePixel );
+		}
+		else
+		#endif
+		{
+			// @lh-todo: Explicitly initialize structs with empty struct fields until DXC/SPIR-V can handle it properly
+			TNaniteWritePixel< FMaterialShader > NaniteWritePixel;
+			NaniteWritePixel.Raster = Raster;
+			NaniteWritePixel.Shader = MaterialShader;
+			NaniteWritePixel.PixelValue = SourcePixelValue;
+			NaniteWritePixel.VisualizeValues = VisualizeValues;
+			RasterizeTri_Adaptive( Tri, NaniteWritePixel );
+		}
+	}
+}
+#endif
+
+// Return a transition factor between current and parent cluster (in [0..1])
+//  * 0: Parent cluster
+//  * 1: Child  cluster
+float ComputeClusterLODTransition(
+	FNaniteView NaniteView,
+	FInstanceSceneData InstanceData,
+	FInstanceDynamicData DynamicData,
+	FCluster Cluster)
+{
+	const FNodeCullingBounds Bounds = InitNodeCullingBounds(InstanceData, Cluster);
+	FNodeCullingBounds ParentBounds = Bounds;
+	ParentBounds.Sphere.w = Cluster.ParentSphereBoundRadius;
+
+	float2 ParentProjectedEdgeScale = GetProjectedEdgeScales( NaniteView, InstanceData, DynamicData, ParentBounds.Sphere ).x;
+	float UniformScale 		= Bounds.MeshMinDeformScale * min3( InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z );
+	float ParentThreshold	= NaniteView.LODScale * UniformScale * Cluster.ParentLODError;
+	float Threshold 		= NaniteView.LODScale * UniformScale * Cluster.LODError;
+
+	return 1.f - saturate((ParentProjectedEdgeScale.x - Threshold) / max(ParentThreshold - Threshold, 1.e-4f));
+}
+
+// - When enabled, used triangle based geometry
+// - When disabled, used DDA-like line geometry (does not take into account line thickness)
+#define USE_SEGMENT_TRIANGLE 1
+
+struct FTransformedCurvePoint
+{
+	// Used by Triangle geometry
+	float3 ClipPointLeft;
+	float3 ClipPointRight;
+	
+	// Used by Line geometry
+	float  WorldRadius;
+	float  RadiusInPixel;
+	float4 ClipPoint;
+};
+
+FTransformedCurvePoint WaveReadAdjacentLane(FTransformedCurvePoint In)
+{
+	FTransformedCurvePoint Out;
+	#if NANITE_MATERIAL_INCLUDES && USE_SEGMENT_TRIANGLE
+	// Triangle based geometry - Used for primary & shadow views
+	{
+		#if COMPILER_SUPPORTS_WAVE_READCROSSLANE
+		Out.ClipPointLeft 	= WaveReadCrossLane(In.ClipPointLeft, WaveGetLaneIndex()+1);
+		Out.ClipPointRight 	= WaveReadCrossLane(In.ClipPointRight, WaveGetLaneIndex()+1);
+		#else
+		Out.ClipPointLeft 	= WaveReadLaneAt(In.ClipPointLeft, WaveGetLaneIndex()+1);
+		Out.ClipPointRight 	= WaveReadLaneAt(In.ClipPointRight, WaveGetLaneIndex()+1);
+		#endif
+	}
+	#else
+	// Line based geometry - Used by tiled rasterizer for primary views
+	{
+		#if COMPILER_SUPPORTS_WAVE_READCROSSLANE
+		Out.WorldRadius 	= WaveReadCrossLane(In.WorldRadius, WaveGetLaneIndex()+1);
+		Out.RadiusInPixel 	= WaveReadCrossLane(In.RadiusInPixel, WaveGetLaneIndex()+1);
+		Out.ClipPoint 		= WaveReadCrossLane(In.ClipPoint, WaveGetLaneIndex()+1);
+		#else
+		Out.WorldRadius		= WaveReadLaneAt(In.WorldRadius, WaveGetLaneIndex()+1);
+		Out.RadiusInPixel 	= WaveReadLaneAt(In.RadiusInPixel, WaveGetLaneIndex()+1);
+		Out.ClipPoint 		= WaveReadLaneAt(In.ClipPoint, WaveGetLaneIndex()+1);
+		#endif
+	}
+	#endif
+	return Out;
+}
+
+template<typename FSegmentOp>
+void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGroupSize, FSegmentOp SegmentOp, bool bComputeClusterMinMaxZ=false)
+{
+	const FClusterRef ClusterRef = FetchClusterRef<false>(GroupID);
+
+	FVisibleCluster VisibleCluster = GetVisibleCluster( ClusterRef.VisibleIndex, VIRTUAL_TEXTURE_TARGET );
+	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked( VisibleCluster.InstanceId );
+	FNaniteView NaniteView = GetNaniteView( VisibleCluster.ViewId );
+#if NANITE_VERTEX_PROGRAMMABLE || NANITE_PIXEL_PROGRAMMABLE
+	ResolvedView = ResolveView(NaniteView);
+#endif
+	FCluster Cluster = GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_CURVES );
+	FRaster Raster = CreateRaster( NaniteView, VisibleCluster );
+	FInstanceDynamicData InstanceDynamicData = CalculateInstanceDynamicData( NaniteView, InstanceData );
+
+	#if VIRTUAL_TEXTURE_TARGET && NANITE_LATE_VSM_PAGE_TRANSLATION
+	if (!Raster.bSinglePage)
+	{
+		UNROLL
+		for (uint Offset = 0; Offset < NANITE_VSM_PAGE_TABLE_CACHE_DIM * NANITE_VSM_PAGE_TABLE_CACHE_DIM; Offset += ThreadGroupSize)
+		{
+			FetchAndCachePageTableEntry(NaniteView, VisibleCluster.vPage, VisibleCluster.vPageEnd, Offset + GroupThreadIndex);
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+	#endif
+
+#if ALWAYS_EVALUATE_WORLD_POSITION_OFFSET
+	const bool bEvaluateWPO = true;
+#else
+	const bool bEvaluateWPO = (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0;
+#endif
+
+	#if NANITE_CURVES_DEBUG_DRAW
+	FShaderPrintContext Ctx = InitShaderPrintContext(true, uint2(50, 50));
+	#endif
+
+	#if VIRTUAL_TEXTURE_TARGET
+	const uint4 ViewRect = uint4(VisibleCluster.vPage * VSM_PAGE_SIZE, VisibleCluster.vPageEnd * VSM_PAGE_SIZE + VSM_PAGE_SIZE);
+	#else
+	const uint4 ViewRect = uint4(0, 0, NaniteView.ViewSizeAndInvSize.xy);
+	#endif
+
+	const uint NumPointPerCurve = Cluster.NumVerts / Cluster.NumCurves;
+	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+	const FInstanceViewData InstanceViewData = GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
+
+	#if NANITE_MATERIAL_INCLUDES
+	FMaterialShader MaterialShader;
+	MaterialShader.PrimitiveData		= PrimitiveData;
+	MaterialShader.InstanceData			= InstanceData;
+	MaterialShader.InstanceDynamicData	= InstanceDynamicData;
+	MaterialShader.NaniteView			= NaniteView;
+	MaterialShader.Cluster 				= Cluster;
+	MaterialShader.VisibleCluster 		= VisibleCluster;
+	MaterialShader.VertTransforms 		= CalculateNaniteVertexTransforms( InstanceData, InstanceDynamicData, NaniteView );
+	const float4x4 VertTransforms_TranslatedWorldToClip = MaterialShader.VertTransforms.TranslatedWorldToClip;
+	const float3x3 VertTransforms_LocalToWorldNoScale = MaterialShader.VertTransforms.LocalToWorldNoScale;
+	#else
+	const float4x4 VertTransforms_TranslatedWorldToClip = NaniteView.TranslatedWorldToClip;
+	const float4x4 VertTransforms_LocalToWorldNoScale = InstanceDynamicData.LocalToTranslatedWorld;
+	#endif
+
+	// For now clusters' global minZ/maxZ is computed during the tile count phase, but this could be moved into its own pass 
+	// to leverage local min/max and reduce atomic contention.
+	if (bComputeClusterMinMaxZ)
+	{
+		const float  InstanceUniformScale = min3( InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z );
+		const float3 SphereBoundsCenterTranslatedWorld = mul(float4(Cluster.LODBounds.xyz, 1.0f), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+		const float  SphereBoundScaledRadius = Cluster.LODBounds.w * InstanceUniformScale;
+
+		const float3 SphereBoundsCenterView = mul(float4(SphereBoundsCenterTranslatedWorld, 1.f), NaniteView.TranslatedWorldToView).xyz;
+		const float4 SphereBoundsNearClip = mul(float4(SphereBoundsCenterView - SphereBoundScaledRadius, 1.f), NaniteView.ViewToClip);
+		const float4 SphereBoundsFarClip = mul(float4(SphereBoundsCenterView + SphereBoundScaledRadius, 1.f), NaniteView.ViewToClip);
+
+		// Reverse-Z
+		InterlockedMin(RWTileMinMaxZ[0], asuint(SphereBoundsFarClip.z/SphereBoundsFarClip.w));
+		InterlockedMax(RWTileMinMaxZ[1], asuint(SphereBoundsNearClip.z/SphereBoundsNearClip.w));
+	}
+
+	// Use cluster bound for tile allocation
+	#if defined(CurveTileCount) && USE_CLUSTER_BOUNDS
+	{
+		const uint4 ClusterMinMaxRect = GetClusterMinMaxRect(Cluster, InstanceDynamicData, NaniteView);
+
+		const uint ClusterNumSegments = Cluster.NumVerts - Cluster.NumCurves;
+		const uint2 ClusterRectExtent = ClusterMinMaxRect.zw - ClusterMinMaxRect.xy;
+		const uint ClusterNumTiles = ClusterRectExtent.x * ClusterRectExtent.y;
+
+		// Use fast conservative allocation if the number of tiles covered by the projected bound is smaller than:
+		// * The number of segments (for dense/compact clusters)
+		// * The number of tiles covered by each curve (for cluster with few long curves)
+		const bool bUseClusterBound = ClusterNumSegments > ClusterNumTiles || Cluster.NumCurves * max(ClusterRectExtent.x, ClusterRectExtent.y) > ClusterNumTiles;
+		if (bUseClusterBound)
+		{
+			RasterClusterBound(Cluster, Raster, ClusterMinMaxRect.xy, ClusterMinMaxRect.zw, GroupThreadIndex, ThreadGroupSize);
+			return;
+		}
+	}
+	#endif
+
+	// Note: WAVE SIZE needs to be >= GlobalMaxNumPointPerCurve (=32)
+	// Among a cluster, part of the curves are persitent, part of the curves are faded as a cluster transition to its parent
+	const float TransitionFactor = ComputeClusterLODTransition(NaniteView, InstanceData, InstanceDynamicData, Cluster);
+	const uint AdaptiveCurveCount = uint(TransitionFactor * (Cluster.NumCurves - Cluster.CurveFadingIndex));
+	const uint VisibleCurveCount  = Cluster.CurveFadingIndex + AdaptiveCurveCount;
+
+	const uint NumPoints = Cluster.NumCurves * NumPointPerCurve;
+	const uint LoopCount = DivideAndRoundUp(NumPoints, ThreadGroupSize);
+	for (uint LoopIt = 0; LoopIt < LoopCount; ++LoopIt)
+	{
+		const uint PointIt = GroupThreadIndex + LoopIt * ThreadGroupSize;// AoS
+		const uint CurveIt = PointIt / NumPointPerCurve;
+
+		// Cull the curve if it is faded
+		const bool bCull = CurveIt >= VisibleCurveCount;
+		if (bCull)
+		{
+			continue;
+		}
+
+		FTransformedCurvePoint TransformedCurvePoint0 = (FTransformedCurvePoint)0;
+
+		// Load and transform points in register
+		{
+			const uint PointIndex0 = PointIt;
+			if (PointIt < NumPoints)
+			{
+				#if NANITE_MATERIAL_INCLUDES
+				const FNaniteTransformedVert Point0 = FetchTransformedNaniteVertex(PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), MaterialShader.VertTransforms, Cluster, VisibleCluster, PointIndex0, bEvaluateWPO );
+				const float3 Point0_PointWorld = Point0.PointWorld;
+				const float3 N0 = mul(Point0.TangentBasis.TangentZ, VertTransforms_LocalToWorldNoScale).xyz;
+				float Radius0_World = Point0.CurveRadius * InstanceData.NonUniformScale.w;
+				#else
+				// NANITE_NUM_TEXCOORDS_TO_DECODE is not defined as it is part of the VF data. But we don't need UV daata. Is this an issue? 
+				const FNanitePostDeformVertex PostDeformVertex0 = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, PointIndex0, 1 /*NANITE_NUM_TEXCOORDS_TO_DECODE*/);
+				const float3 Point0_PointWorld = mul(float4(PostDeformVertex0.Position, 1), VertTransforms_LocalToWorldNoScale).xyz;
+				const float3 N0 = mul(float4(PostDeformVertex0.TangentBasis.TangentZ, 0), VertTransforms_LocalToWorldNoScale).xyz;
+				float Radius0_World = PostDeformVertex0.CurveRadius * InstanceData.NonUniformScale.w;
+				#endif
+
+				const float4 PointClip = mul(float4(Point0_PointWorld, 1), VertTransforms_TranslatedWorldToClip);				
+				const float dXY_dViewPos0 = GetdViewPosdXY(NaniteView, (PointClip.z / PointClip.w), true /*bInv*/);
+				const float RadiusInPixel0 = Radius0_World * dXY_dViewPos0;
+
+				// For shadow force curve width to 1px to avoid aliased shadow
+				#if VIRTUAL_TEXTURE_TARGET
+				const float MinWorldRadius0For1px = 0.5f / dXY_dViewPos0;
+				Radius0_World = max(MinWorldRadius0For1px, Radius0_World);
+				#endif
+
+				#if NANITE_MATERIAL_INCLUDES && USE_SEGMENT_TRIANGLE
+				float4 Point0Clip_Left  = 0;
+				float4 Point0Clip_Right = 0;
+				BuildSegmentTrianglePoints(Raster, NaniteView, Point0_PointWorld, N0, Radius0_World, Point0Clip_Left, Point0Clip_Right);
+
+				TransformedCurvePoint0.ClipPointLeft 	= Point0Clip_Left.xyz;
+				TransformedCurvePoint0.ClipPointRight 	= Point0Clip_Right.xyz;
+				#else
+				TransformedCurvePoint0.WorldRadius 	= Radius0_World;
+				TransformedCurvePoint0.RadiusInPixel= RadiusInPixel0;
+				TransformedCurvePoint0.ClipPoint 	= mul(float4(Point0_PointWorld, 1), VertTransforms_TranslatedWorldToClip);
+				#endif
+			}
+		}
+
+		// Rasterize segments
+		{
+
+			// When using triangle based geometry, use adjacent lane data for fetching clip position.
+			FTransformedCurvePoint TransformedCurvePoint1 = WaveReadAdjacentLane(TransformedCurvePoint0);
+
+			// Simple curve rasterizer using DDA
+			// * 1 thread == 1 segments
+			// * Wave work is unbalanced and write are scattered
+			// * Large segment won't be displayed correctly due to max number DDA steps
+			if (CurveIt < Cluster.NumCurves && (PointIt % NumPointPerCurve) < NumPointPerCurve-1)
+			{				
+				{
+					// Rasterize subdivided segments
+					{
+						float2 vTranslation = 0;
+						#if VIRTUAL_TEXTURE_TARGET
+						vTranslation = Raster.vTranslation.xy;
+						#endif
+						const uint SourceVertIndex = min(CurveIt*NumPointPerCurve + PointIt, NANITE_MAX_CLUSTER_TRIANGLES /*127u*/);
+						const uint SourcePixelValue = PackVisPixelX(ClusterRef.VisibleIndex, SourceVertIndex);
+						#if NANITE_MATERIAL_INCLUDES
+							#if !USE_SEGMENT_TRIANGLE
+							{
+								const float4 CS_Point0 = TransformedCurvePoint0.ClipPoint;
+								const float4 CS_Point1 = TransformedCurvePoint1.ClipPoint;
+								const float2 SS_P0 = TransformToScreen(CS_Point0, NaniteView.ViewSizeAndInvSize.xy);
+								const float2 SS_P1 = TransformToScreen(CS_Point1, NaniteView.ViewSizeAndInvSize.xy);
+								const float4 PosData0 = float4(SS_P0, CS_Point0.z / CS_Point0.w, TransformedCurvePoint0.RadiusInPixel);
+								const float4 PosData1 = float4(SS_P1, CS_Point1.z / CS_Point1.w, TransformedCurvePoint1.RadiusInPixel);
+								RasterizeSegmentImmediate(Raster, ViewRect, PosData0, PosData1, SourcePixelValue, vTranslation, NaniteView.FrameIndex);
+							}
+							#else
+							{
+								RasterSegmentTriangle(Raster, MaterialShader, SourcePixelValue, TransformedCurvePoint0.ClipPointLeft, TransformedCurvePoint0.ClipPointRight, TransformedCurvePoint1.ClipPointLeft);
+								RasterSegmentTriangle(Raster, MaterialShader, SourcePixelValue, TransformedCurvePoint0.ClipPointRight, TransformedCurvePoint1.ClipPointRight, TransformedCurvePoint1.ClipPointLeft);
+							}
+							#endif
+						#else
+						float4 Clip_CS_P0 = TransformedCurvePoint0.ClipPoint;
+						float4 Clip_CS_P1 = TransformedCurvePoint1.ClipPoint;
+						float4 Clip_Aux_0 = float4(2.0 * TransformedCurvePoint0.WorldRadius, 0.0, 0.0, 0.0);
+						float4 Clip_Aux_1 = float4(2.0 * TransformedCurvePoint1.WorldRadius, 0.0, 0.0, 0.0);
+						if (SegmentClipHomogeneous(Clip_CS_P0, Clip_CS_P1, Clip_Aux_0, Clip_Aux_1))
+						{
+							FCurveSegment Seg;
+							Seg.ID = SourcePixelValue;
+							Seg.PosA = float3(TransformToScreen(Clip_CS_P0, NaniteView.ViewSizeAndInvSize.xy), Clip_CS_P0.z / Clip_CS_P0.w);
+							Seg.PosB = float3(TransformToScreen(Clip_CS_P1, NaniteView.ViewSizeAndInvSize.xy), Clip_CS_P1.z / Clip_CS_P1.w);
+							Seg.WidthA = Clip_Aux_0.x * GetdViewPosdXY(NaniteView, Seg.PosA.z, true /*bInv*/);
+							Seg.WidthB = Clip_Aux_1.x * GetdViewPosdXY(NaniteView, Seg.PosB.z, true /*bInv*/);
+
+							#if VIRTUAL_TEXTURE_TARGET
+							Seg.PosA.xy += vTranslation;
+							Seg.PosB.xy += vTranslation;
+							#endif
+
+							// Avoid rasterizing segment which have same projected endpoints. 
+							// This causes incorrect rasterization inside RasterizeSegmentSorted (R=0 -> N = NaN)
+							if (any(Seg.PosA != Seg.PosB))
+							{
+								SegmentOp(Raster, Seg);
+							}
+						}
+						#endif
+					}
+				}
+			}
+		}
+	}
+}
+
+struct FSegmentOpVisibility
+{
+	void operator()(FCurveSegment Seg)
+	{
+		// NOP
+	}
+};
+
+void ClusterRasterizeCurves(uint VisibleIndex, uint GroupThreadIndex)
+{
+	FSegmentOpVisibility SegmentOp;
+	RasterizeClusterCurves(VisibleIndex, GroupThreadIndex, THREADGROUP_SIZE, SegmentOp);
+}
+#endif // NANITE_CURVES
+
 #if WORKGRAPH_NODE
 [Shader("node")]
 [NodeLaunch("broadcasting")]
@@ -1822,12 +2429,18 @@ void MicropolyRasterize(
 {
 #if NANITE_VOXELS
 	ClusterTraceBricks( GroupID, GroupIndex );
+#elif NANITE_CURVES
+	ClusterRasterizeCurves( GroupID, GroupIndex );
 #elif PATCHES
 	PatchRasterize( GroupID, GroupIndex );
 #else // NANITE_TRIANGLES
 	ClusterRasterize( GroupID, GroupIndex );
 #endif
 }
+
+#define HW_RASTERIZER (defined(HWRasterizePS) || defined(CommonRasterizerVS) || defined(HWRasterizeVS) || defined(HWRasterizeMS) || defined(HWRasterizePS))
+
+#if HW_RASTERIZER
 
 #define VERTEX_TO_TRIANGLE_MASKS			(NANITE_PRIM_SHADER && (!DEPTH_ONLY || NANITE_PIXEL_PROGRAMMABLE))
 
@@ -2217,8 +2830,6 @@ PrimitiveOutput HWRasterizeVS(PrimitiveInput Input)
 #endif
 
 	FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES);
-	if( TriRange.Num == 0 )
-		TriRange.Num = Cluster.NumTris;
 
 #if NANITE_VERT_REUSE_BATCH
 #if VERTEX_TO_TRIANGLE_MASKS
@@ -2475,6 +3086,7 @@ void HWRasterizeMS(
 	BRANCH
 	if (bValidIndex)
 	{
+		
 		TriRange = ClusterRef.TriRange;
 
 		VisibleCluster = GetVisibleCluster(ClusterRef.VisibleIndex, VIRTUAL_TEXTURE_TARGET);
@@ -2487,8 +3099,6 @@ void HWRasterizeMS(
 	#endif
 
 		Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES);
-		if( TriRange.Num == 0 )
-			TriRange.Num = Cluster.NumTris;
 
 		TriIndex = TriRange.Start + GroupThreadID;
 
@@ -2591,8 +3201,6 @@ VSOut HWRasterizeVS(
 #endif
 
 	FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES);
-	if( TriRange.Num == 0 )
-		TriRange.Num = Cluster.NumTris;
 
 	BRANCH
 	if( LocalTriIndex < TriRange.Num )
@@ -2860,3 +3468,64 @@ void HWRasterizePS(VSOut In
 	}
 }
 
+#endif // HW_RASTERIZER
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+#define WIDTH_SCALE 1.0
+
+#ifdef CurveTileCount
+struct FSegmentOpTileCount
+{
+	void operator()(FRaster Raster, FCurveSegment Seg)
+	{
+		SegmentScreenToTile(Seg, TILE_WIDTH);
+		Seg.WidthA *= WIDTH_SCALE;
+		Seg.WidthB *= WIDTH_SCALE;
+
+		FRasterOpTileCount RasterOp;
+		RasterOp.Raster = Raster;
+		RasterOp.Seg = Seg;
+		RasterizeSegment<true>(Seg, RasterOp);
+	}
+};
+
+[numthreads(GROUP_SIZE, 1, 1)]
+void CurveTileCount(
+	uint DispatchThreadID	: SV_DispatchThreadID,
+	uint GroupID			: SV_GroupID,
+	uint GroupThreadIndex	: SV_GroupIndex)
+{
+	FSegmentOpTileCount SegmentOp;
+	RasterizeClusterCurves(GroupID, GroupThreadIndex, GROUP_SIZE, SegmentOp, TILE_PRIM_ENCODE_REL_DEPTH /*RasterizeClusterCurves*/);
+}
+#endif// CurveTileCount
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+#ifdef CurveTileWrite
+struct FSegmentOpTileWrite
+{
+	void operator()(FRaster Raster, FCurveSegment Seg)
+	{
+		SegmentScreenToTile(Seg, TILE_WIDTH);
+		Seg.WidthA *= WIDTH_SCALE;
+		Seg.WidthB *= WIDTH_SCALE;
+
+		FRasterOpTileWrite RasterOp;
+		RasterOp.Raster = Raster;
+		RasterOp.Seg = Seg;
+		RasterizeSegment<true>(Seg, RasterOp);
+	}
+};
+
+[numthreads(GROUP_SIZE, 1, 1)]
+void CurveTileWrite(
+	uint DispatchThreadID	: SV_DispatchThreadID,
+	uint GroupID			: SV_GroupID,
+	uint GroupThreadIndex	: SV_GroupIndex)
+{
+	FSegmentOpTileWrite SegmentOp;
+	RasterizeClusterCurves(GroupID, GroupThreadIndex, GROUP_SIZE, SegmentOp, false /*RasterizeClusterCurves*/);
+}
+#endif// CurveTileWrite

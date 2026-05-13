@@ -858,7 +858,8 @@ private:
 		FInstanceCullingManager& InstanceCullingManager,
 		bool bStandardTranslucentCanRenderSeparate,
 		const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult,
-		FRDGTextureMSAA& OutSharedDepthTexture);
+		FRDGTextureMSAA& OutSharedDepthTexture,
+		const TArrayView<Nanite::FRasterResults>& NaniteRasterResults);
 
 	/** Renders the scene's translucency given a specific pass. */
 	static void RenderTranslucencyInner(
@@ -874,7 +875,8 @@ private:
 		FRDGTextureRef SceneColorCopyTexture,
 		ETranslucencyPass::Type TranslucencyPass,
 		FInstanceCullingManager& InstanceCullingManager,
-		bool bStandardTranslucentCanRenderSeparate);
+		bool bStandardTranslucentCanRenderSeparate,
+		const TArrayView<Nanite::FRasterResults>& NaniteRasterResults);
 
 	void UpscaleTranslucencyIfNeeded(
 		FRDGBuilder& GraphBuilder,

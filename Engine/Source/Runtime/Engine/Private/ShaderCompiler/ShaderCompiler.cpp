@@ -4353,6 +4353,9 @@ void GlobalBeginCompileShader(
 		const bool bNanitePlatform = DoesRuntimeSupportNanite(ShaderPlatform, false, true);
 		SET_SHADER_DEFINE(Input.Environment, NANITE_ASSEMBLY_DATA, bNanitePlatform && NaniteAssembliesSupported());
 		SET_SHADER_DEFINE(Input.Environment, NANITE_VOXEL_DATA, bNanitePlatform && NaniteVoxelsSupported());
+
+		// Set Nanite Curve definitions
+		SET_SHADER_DEFINE(Input.Environment, NANITE_CURVE_DATA, bNanitePlatform && NaniteCurvesSupported());
 	}
 
 	// Add required symbols from the shader binding layout if set

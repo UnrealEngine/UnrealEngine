@@ -158,7 +158,7 @@ private:
 	class FUploader
 	{
 	public:
-		static constexpr int32 MaterialScatterStride = 2;
+		static constexpr int32 MaterialScatterStride = 4;
 		TByteAddressBufferScatterUploader<FPackedPrimitiveData> PrimitiveDataUploader;
 		TByteAddressBufferScatterUploader<uint32, MaterialScatterStride> MaterialDataUploader;
 	};

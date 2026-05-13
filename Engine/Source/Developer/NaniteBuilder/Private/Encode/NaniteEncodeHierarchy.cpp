@@ -22,7 +22,9 @@ struct FIntermediateNode
 	uint32				MipLevel					= MAX_int32;
 	
 	FBounds3f			Bound;
-	TArray< uint32 >	Children;
+	TArray<uint32>		Children;
+
+	TArray<uint32>		BoneIndices;
 
 	bool IsLeaf() const { return PartIndex != MAX_uint32; }
 	bool IsAssemblyRef() const { return NewAssemblyInstanceIndex != MAX_uint32; }
@@ -38,7 +40,75 @@ struct FHierarchyNode
 	uint32		NumChildren[NANITE_MAX_BVH_NODE_FANOUT];
 	uint32		ClusterGroupPartIndex[NANITE_MAX_BVH_NODE_FANOUT];
 	uint32		AssemblyTransformIndex[NANITE_MAX_BVH_NODE_FANOUT];
+
+	TArray<uint32> BoneIndices[NANITE_MAX_BVH_NODE_FANOUT];
 };
+
+static uint32 PackNumBones_BoneIndicesOffset(uint32 NumBones, uint32 BoneIndicesOffset)
+{
+	check(NumBones <= (1u << NANITE_HIERARCHY_NUM_BONES_BITS) - 1u);
+	check(BoneIndicesOffset <= (1u << NANITE_HIERARCHY_BONE_INDICES_OFFSET_BITS) - 1u);
+	return BoneIndicesOffset | (NumBones << NANITE_HIERARCHY_BONE_INDICES_OFFSET_BITS);
+}
+
+static void UnpackNumBones_BoneIndicesOffset(uint32 Packed, uint32& OutNumBones, uint32& OutBoneIndicesOffset)
+{
+	OutBoneIndicesOffset = Packed & ((1u << NANITE_HIERARCHY_BONE_INDICES_OFFSET_BITS) - 1u);
+	OutNumBones = Packed >> NANITE_HIERARCHY_BONE_INDICES_OFFSET_BITS;
+}
+
+static TArray<uint32> MergeLists(const TArray<uint32>& List0, const TArray<uint32>& List1)
+{
+	TArray<uint32> MergedList;
+	MergedList.Reserve(List0.Num() + List1.Num());
+
+	int32 Index0 = 0;
+	int32 Index1 = 0;
+
+	while (Index0 < List0.Num() && Index1 < List1.Num())
+	{
+		const uint32 Value0 = List0[Index0];
+		const uint32 Value1 = List1[Index1];
+		const uint32 MinValue = FMath::Min(Value0, Value1);
+
+		Index0 += (Value0 == MinValue) ? 1 : 0;
+		Index1 += (Value1 == MinValue) ? 1 : 0;
+
+		MergedList.Add(MinValue);
+	}
+
+	while (Index0 < List0.Num())
+	{
+		MergedList.Add(List0[Index0++]);
+	}
+
+	while (Index1 < List1.Num())
+	{
+		MergedList.Add(List1[Index1++]);
+	}
+
+	return MergedList;
+}
+
+static void AppendToBoneList(TArray<uint32>& List, const TArray<uint32>& ToAppend, bool& bOverflow)
+{
+	if (bOverflow)
+		return;
+
+	if (ToAppend.Num() == 0)
+	{
+		List.Empty();
+		bOverflow = true;
+		return;
+	}
+
+	List = MergeLists(List, ToAppend);
+	if (List.Num() > NANITE_MAX_HIERARCHY_BONE_INFLUENCES)
+	{
+		List.Empty();
+		bOverflow = true;
+	}
+}
 
 static void WriteDotGraph(const TArray<FHierarchyNode>& Nodes)
 {
@@ -174,6 +244,7 @@ static uint32 BuildHierarchyRecursive(
 			HNode.NumChildren[ChildIndex] = Part.Clusters.Num();
 			HNode.ClusterGroupPartIndex[ChildIndex] = ChildNode->PartIndex;
 			HNode.AssemblyTransformIndex[ChildIndex] = ChildNewAssemblyInstanceIndex;
+			HNode.BoneIndices[ChildIndex] = ChildNode->BoneIndices;
 
 			check(HNode.NumChildren[ChildIndex] <= NANITE_MAX_CLUSTERS_PER_GROUP);
 			Part.HierarchyNodeRefs.Add(FHierarchyNodeRef{ HNodeIndex, ChildIndex });
@@ -204,6 +275,10 @@ static uint32 BuildHierarchyRecursive(
 			TArray< FSphere3f, TInlineAllocator<NANITE_MAX_BVH_NODE_FANOUT> > LODBoundSpheres;
 			float MinLODError = MAX_flt;
 			float MaxParentLODError = 0.0f;
+			
+			TArray<uint32> BoneIndices;
+			bool bBoneIndicesOverflow = false;
+
 			for (uint32 GrandChildIndex = 0; GrandChildIndex < NANITE_MAX_BVH_NODE_FANOUT && ChildHNode.NumChildren[GrandChildIndex] != 0; GrandChildIndex++)
 			{
 				const uint32 GrandChildAssemblyTransformIndex = ChildHNode.AssemblyTransformIndex[GrandChildIndex];
@@ -233,6 +308,8 @@ static uint32 BuildHierarchyRecursive(
 				
 				MinLODError = FMath::Min(MinLODError, GrandChildMinLODError);
 				MaxParentLODError = FMath::Max(MaxParentLODError, GrandChildMaxParentLODError);
+
+				AppendToBoneList(BoneIndices, ChildHNode.BoneIndices[GrandChildIndex], bBoneIndicesOverflow);
 			}
 
 			FSphere3f LODBounds = FSphere3f(LODBoundSpheres.GetData(), LODBoundSpheres.Num());
@@ -246,6 +323,7 @@ static uint32 BuildHierarchyRecursive(
 			HNode.NumChildren[ChildIndex] = NANITE_MAX_CLUSTERS_PER_GROUP;
 			HNode.ClusterGroupPartIndex[ChildIndex] = MAX_uint32;
 			HNode.AssemblyTransformIndex[ChildIndex] = ChildNewAssemblyInstanceIndex;
+			HNode.BoneIndices[ChildIndex] = BoneIndices;
 		}
 	}
 
@@ -499,9 +577,11 @@ static FFloat16 Float32ToFloat16Floor(float Value)
 	return ValueF16;
 }
 
-static void PackHierarchyNode(FPackedHierarchyNode& OutNode, const FHierarchyNode& InNode, const TArray<FClusterGroup>& Groups, const TArray<FClusterGroupPart>& GroupParts, const uint32 NumResourceRootPages)
+static void PackHierarchyNode(FResources& Resources, FPackedHierarchyNode& OutNode, const FHierarchyNode& InNode, const TArray<FClusterGroup>& Groups, const TArray<FClusterGroupPart>& GroupParts, const uint32 NumResourceRootPages)
 {
-	static_assert(NANITE_MAX_RESOURCE_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_GROUP_BITS + NANITE_MAX_GROUP_PARTS_BITS <= 32, "");
+	static_assert(NANITE_MAX_RESOURCE_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_GROUP_BITS + NANITE_MAX_GROUP_PARTS_BITS <= 32);
+	static_assert(NANITE_HIERARCHY_NUM_BONES_BITS + NANITE_HIERARCHY_BONE_INDICES_OFFSET_BITS <= 32);
+	static_assert(NANITE_MAX_HIERARCHY_BONE_INFLUENCES <= (1 << NANITE_HIERARCHY_NUM_BONES_BITS) - 1);
 	for (uint32 i = 0; i < NANITE_MAX_BVH_NODE_FANOUT; i++)
 	{
 		OutNode.LODBounds[i] = FVector4f(InNode.LODBounds[i].Center, InNode.LODBounds[i].W);
@@ -536,7 +616,64 @@ static void PackHierarchyNode(FPackedHierarchyNode& OutNode, const FHierarchyNod
 		OutNode.Misc2[ i ].GroupPartSize_AssemblyPartIndex =
 			(InNode.AssemblyTransformIndex[i] & NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS) |
 			(GroupPartSize << NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS);
+
+		const uint32 NumBones = InNode.BoneIndices[i].Num();
+		if (NumBones > 0)
+		{
+			const uint32 BoneIndicesOffset = Resources.BoneIndices.Num();	//TODO: We could potentially deduplicate bone sets
+			check(NumBones <= NANITE_MAX_HIERARCHY_BONE_INFLUENCES);
+			OutNode.Misc2[i].NumBones_BoneIndicesOffset = PackNumBones_BoneIndicesOffset(NumBones, BoneIndicesOffset);
+
+			// Pack two 16-bit bone indices per dword
+			const uint32 NumDwords = (NumBones + 1) / 2;
+			for (uint32 j = 0; j < NumDwords; j++)
+			{
+				const uint32 Idx0 = j * 2;
+				const uint32 Idx1 = j * 2 + 1;
+				check(InNode.BoneIndices[i][Idx0] < (1u << NANITE_MAX_BONE_INDEX_BITS));
+				uint32 Packed = InNode.BoneIndices[i][Idx0];
+				if (Idx1 < NumBones)
+				{
+					check(InNode.BoneIndices[i][Idx1] < (1u << NANITE_MAX_BONE_INDEX_BITS));
+					Packed |= InNode.BoneIndices[i][Idx1] << NANITE_MAX_BONE_INDEX_BITS;
+				}
+				Resources.BoneIndices.Add(Packed);
+			}
+		}
+		else
+		{
+			OutNode.Misc2[i].NumBones_BoneIndicesOffset = 0;
+		}
 	}
+}
+
+// Collect the unique set of bone indices influencing a cluster group part, sorted by bone index.
+// Sort order also provides GPU cache locality when loading bone transforms (which are laid out by index).
+static TArray<uint32> GatherPartBoneIndices(const FClusterGroupPart& Part, const TArray<FEncodingInfo>& EncodingInfos)
+{
+	TArray<uint32> BoneIndices;
+
+	for (const uint32 ClusterIndex : Part.Clusters)
+	{
+		const TArray<FClusterBoneInfluence>& ClusterBones = EncodingInfos[ClusterIndex].BoneInfluence.ClusterBoneInfluences;
+
+		if (ClusterBones.Num() == 0)
+		{
+			return TArray<uint32>();
+		}
+
+		for (const FClusterBoneInfluence& BoneInfluence : ClusterBones)
+		{
+			BoneIndices.AddUnique(BoneInfluence.BoneIndex);
+			if (BoneIndices.Num() > NANITE_MAX_HIERARCHY_BONE_INFLUENCES)
+			{
+				return TArray<uint32>();
+			}
+		}
+	}
+
+	BoneIndices.Sort();
+	return BoneIndices;
 }
 
 static uint32 BuildHierarchy(
@@ -545,6 +682,7 @@ static uint32 BuildHierarchy(
 	const TArray<FClusterGroupPart>& Parts,
 	const TArray<uint32>& AssemblyRoots,
 	const TArray<uint32>& PartIndices,
+	const TArray<FEncodingInfo>& EncodingInfos,
 	bool bAssemblyPart)
 {
 	const TArray<FClusterGroup>& Groups = ClusterDAG.Groups;
@@ -580,6 +718,10 @@ static uint32 BuildHierarchy(
 			const uint32 NodeIndex = FirstNodeIndex + i;
 			FIntermediateNode& Node = Nodes[NodeIndex];
 			Node.Bound = Part.Bounds;
+			if (!bAssemblyPart)
+			{
+				Node.BoneIndices = GatherPartBoneIndices(Part, EncodingInfos);
+			}
 			Node.PartIndex = PartIndex;
 			Node.MipLevel = Group.MipLevel + 1;
 			NodesByMip[Group.MipLevel + 1].Add(NodeIndex);
@@ -681,12 +823,12 @@ static uint32 BuildHierarchy(
 	return RootIndex;
 }
 
-
 void BuildHierarchies(
 	FResources& Resources,
 	const FClusterDAG& ClusterDAG,
 	TArray<FPage>& Pages,
 	TArray<FClusterGroupPart>& Parts,
+	TArray<FEncodingInfo>& EncodingInfos,
 	uint32 NumMeshes)
 {
 	TArray<TArray<uint32>> RootMeshGroupParts;
@@ -724,7 +866,7 @@ void BuildHierarchies(
 		uint32 RootIndex = MAX_uint32;
 		if (GroupParts.Num() > 0)
 		{
-			RootIndex = BuildHierarchy(Nodes, ClusterDAG, Parts, AssemblyRoots, GroupParts, true);
+			RootIndex = BuildHierarchy(Nodes, ClusterDAG, Parts, AssemblyRoots, GroupParts, EncodingInfos, true);
 		}
 
 		AssemblyRoots[AssemblyPartIndex] = RootIndex;
@@ -732,7 +874,7 @@ void BuildHierarchies(
 
 	for (uint32 MeshIndex = 0; MeshIndex < NumMeshes; MeshIndex++)
 	{
-		const uint32 RootIndex = BuildHierarchy(Nodes, ClusterDAG, Parts, AssemblyRoots, RootMeshGroupParts[MeshIndex], false);
+		const uint32 RootIndex = BuildHierarchy(Nodes, ClusterDAG, Parts, AssemblyRoots, RootMeshGroupParts[MeshIndex], EncodingInfos, false);
 
 		TArray<FHierarchyNode> HierarchyNodes;
 		bool bIsInstanceDependent;
@@ -751,9 +893,27 @@ void BuildHierarchies(
 		Resources.HierarchyNodes.AddDefaulted(NumHierarchyNodes);
 		for (uint32 i = 0; i < NumHierarchyNodes; i++)
 		{
-			PackHierarchyNode(Resources.HierarchyNodes[PackedBaseIndex + i], HierarchyNodes[i], ClusterDAG.Groups, Parts, Resources.NumRootPages);
+			PackHierarchyNode(Resources, Resources.HierarchyNodes[PackedBaseIndex + i], HierarchyNodes[i], ClusterDAG.Groups, Parts, Resources.NumRootPages);
 		}
 	}
+	
+	// Relocate Indices offset to after HierarchyNodes
+	for (FPackedHierarchyNode& HierarchyNode : Resources.HierarchyNodes)
+	{
+		for (uint32 i = 0; i < NANITE_MAX_BVH_NODE_FANOUT; i++)
+		{
+			uint32& Packed = HierarchyNode.Misc2[i].NumBones_BoneIndicesOffset;
+			uint32 NumBones, Offset;
+			UnpackNumBones_BoneIndicesOffset(Packed, NumBones, Offset);
+			if (NumBones)
+			{
+				Offset += Resources.HierarchyNodes.Num() * NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS;
+				Packed = PackNumBones_BoneIndicesOffset(NumBones, Offset);
+			}
+		}
+		
+	}
+
 }
 
 } // namespace Nanite

@@ -44,6 +44,7 @@
 #include "Nanite/NaniteShared.h"
 #include "NaniteDefinitions.h"
 #include "NaniteSceneProxy.h"
+#include "NaniteTranslucency.h"
 #include "NaniteVertexFactory.h"
 #include "NaniteVisualizationData.h"
 #include "PipelineStateCache.h"
@@ -815,7 +816,7 @@ void BuildShadingCommands(FRDGBuilder& GraphBuilder, FScene& Scene, ENaniteMeshP
 	}
 }
 
-uint32 PackMaterialBitFlags(const FMaterial& Material, uint32 BoundTargetMask, bool bNoDerivativeOps, bool bVoxel)
+uint32 PackMaterialBitFlags(const FMaterial& Material, uint32 BoundTargetMask, bool bNoDerivativeOps, bool bVoxel, bool bCurve)
 {
 	const bool bMaterialHasProgrammableVertexUVs = Material.HasVertexInterpolator() || Material.GetNumCustomizedUVs() > 0;
 
@@ -828,6 +829,7 @@ uint32 PackMaterialBitFlags(const FMaterial& Material, uint32 BoundTargetMask, b
 	Flags.bNoDerivativeOps = bNoDerivativeOps;
 	Flags.bTwoSided = Material.IsTwoSided();
 	Flags.bVoxel = bVoxel;
+	Flags.bCurve = bCurve;
 
 	const bool bPixelProgrammable = IsNaniteMaterialPixelProgrammable(Flags);
 	Flags.bVertexUVs = bMaterialHasProgrammableVertexUVs && bPixelProgrammable;
@@ -837,11 +839,221 @@ uint32 PackMaterialBitFlags(const FMaterial& Material, uint32 BoundTargetMask, b
 	return ((BoundTargetMask & 0xFFu) << 24u) | (PackedFlags & 0x00FFFFFFu);
 }
 
+bool LoadTranslucencyPassPipeline(
+	const FScene& Scene,
+	FSceneProxyBase* SceneProxy,
+	FSceneProxyBase::FMaterialSection& Section,
+	FNaniteRasterPipeline& Pipeline
+)
+{
+	static const bool bAllowStaticLighting = IsStaticLightingAllowed();
+
+	const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
+
+	FNaniteTranslucencyFactory* NaniteTranslucencyFactory = Nanite::GTranslucencyFactoryResource.GetVertexFactory();
+	FVertexFactoryType* NaniteTranslucencyFactoryType = NaniteTranslucencyFactory->GetType();
+
+	// NOTE: We don't want to fallback to default material (compiler error, etc..), because that will not be a translucent material.
+#if 1
+	const FMaterialRenderProxy* MaterialProxy = Section.ShadingMaterialProxy;
+	if (MaterialProxy)
+	{
+		const FMaterial* Material = MaterialProxy->GetMaterialNoFallback(FeatureLevel);
+		if (!Material)
+		{
+			MaterialProxy = nullptr;
+		}
+	}
+
+	if (!MaterialProxy)
+	{
+		return false;
+	}
+#else
+	const FMaterialRenderProxy* MaterialProxy = Section.ShadingMaterialProxy;
+	while (MaterialProxy)
+	{
+		const FMaterial* Material = MaterialProxy->GetMaterialNoFallback(FeatureLevel);
+		if (Material)
+		{
+			break;
+		}
+		MaterialProxy = MaterialProxy->GetFallback(FeatureLevel);
+	}
+	check(MaterialProxy);
+#endif
+
+	ELightMapPolicyType LightMapPolicyType = ELightMapPolicyType::LMP_NO_LIGHTMAP;
+
+	FLightCacheInterface* LightCacheInterface = nullptr;
+	if (bAllowStaticLighting)
+	{
+		FPrimitiveSceneProxy::FLCIArray LCIs;
+		SceneProxy->GetLCIs(LCIs);
+
+		// We expect a Nanite scene proxy can only ever have a single LCI, or none in cases like skeletal meshes
+		check(LCIs.Num() <= 1u);
+		if (LCIs.Num() == 1u)
+		{
+			LightCacheInterface = LCIs[0];
+		}
+	}
+
+	TShaderRef<TBasePassMeshShaderPolicyParamType<FUniformLightMapPolicy>> TranslucencyMeshShader;
+	TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>> TranslucencyVertexShader;
+	TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>> TranslucencyPixelShader;
+
+	const bool bMSSupported = GRHISupportsMeshShadersTier0;
+
+	auto LoadTranslucentMaterial = [&](const FMaterialRenderProxy* MaterialProxyPtr)
+	{
+		const FMaterial& ShadingMaterial = MaterialProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
+		checkf(Nanite::IsSupportedMaterialDomain(ShadingMaterial.GetMaterialDomain()), TEXT("Material '%s' uses unsupported material domain '%s'."),
+			*ShadingMaterial.GetFriendlyName(), *MaterialDomainString(ShadingMaterial.GetMaterialDomain()));
+		checkf(IsTranslucentOnlyBlendMode(ShadingMaterial), TEXT("Material '%s' uses invalid blend mode '%s'."),
+			*ShadingMaterial.GetFriendlyName(), *GetBlendModeString(ShadingMaterial.GetBlendMode()));
+
+		const FMaterialShadingModelField ShadingModels = ShadingMaterial.GetShadingModels();		
+
+		if (LightCacheInterface)
+		{
+			LightMapPolicyType = FBasePassMeshProcessor::GetUniformLightMapPolicyType(FeatureLevel, &Scene, LightCacheInterface, SceneProxy, ShadingMaterial);
+		}
+
+		bool bRequiresExplicit128bitRT = false; // TODO: bRequiresExplicit128bitRT((Flags & EFlags::bRequires128bitRT) == EFlags::bRequires128bitRT)
+		bool bOITBasePass = OIT::IsSortedPixelsEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
+
+		bool bShadersValid = GetBasePassShaders<FUniformLightMapPolicy>(
+			ShadingMaterial,
+			NaniteTranslucencyFactoryType,
+			FUniformLightMapPolicy(LightMapPolicyType),
+			FeatureLevel,
+			bRequiresExplicit128bitRT,
+			Scene.RequiresDebugMaterials(),
+			GBL_Default,
+			bMSSupported ? &TranslucencyMeshShader : nullptr,
+			&TranslucencyVertexShader,
+			&TranslucencyPixelShader,
+			bOITBasePass
+		);
+
+		return bShadersValid;
+	};
+
+	bool bLoaded = LoadTranslucentMaterial(MaterialProxy);
+	if (!bLoaded)
+	{
+		//MaterialProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
+		//bLoaded = LoadTranslucentMaterial(MaterialProxy);
+	}
+
+	if (bLoaded)
+	{
+		Pipeline.TranslucencyPassData = MakePimpl<FNaniteTranslucencyPassData, EPimplPtrMode::DeepCopy>();
+		Pipeline.TranslucencyPassData->TypedMeshShader = TranslucencyMeshShader;
+		Pipeline.TranslucencyPassData->TypedVertexShader = TranslucencyVertexShader;
+		Pipeline.TranslucencyPassData->TypedPixelShader = TranslucencyPixelShader;
+		Pipeline.TranslucencyPassData->MaterialProxy = MaterialProxy;
+		Pipeline.TranslucencyPassData->Material = MaterialProxy->GetMaterialNoFallback(FeatureLevel);
+		check(Pipeline.TranslucencyPassData->Material != nullptr);
+
+		TBasePassShaderElementData<FUniformLightMapPolicy> ShaderElementData(LightCacheInterface);
+		ShaderElementData.InitializeMeshMaterialData();
+
+		// Mesh Shader Path
+		if (Pipeline.TranslucencyPassData->TypedMeshShader.IsValid())
+		{
+			FMeshProcessorShaders MeshProcessorShaders;
+			MeshProcessorShaders.MeshShader = Pipeline.TranslucencyPassData->TypedMeshShader;
+			MeshProcessorShaders.PixelShader = Pipeline.TranslucencyPassData->TypedPixelShader;
+
+			Pipeline.TranslucencyPassData->ShaderBindingsMSPS.Initialize(MeshProcessorShaders);
+
+			int32 BindingDataOffset = 0;
+
+			// Mesh
+			{
+				FMeshDrawSingleShaderBindings SingleShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsMSPS.GetSingleShaderBindings(SF_Mesh, BindingDataOffset);
+				Pipeline.TranslucencyPassData->TypedMeshShader->GetShaderBindings(
+					&Scene,
+					FeatureLevel,
+					SceneProxy,
+					*Pipeline.TranslucencyPassData->MaterialProxy,
+					*Pipeline.TranslucencyPassData->Material,
+					ShaderElementData,
+					SingleShaderBindings
+				);
+			}
+
+			// Pixel
+			{
+				FMeshDrawSingleShaderBindings SingleShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsMSPS.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+				Pipeline.TranslucencyPassData->TypedPixelShader->GetShaderBindings(
+					&Scene,
+					FeatureLevel,
+					SceneProxy,
+					*Pipeline.TranslucencyPassData->MaterialProxy,
+					*Pipeline.TranslucencyPassData->Material,
+					ShaderElementData,
+					SingleShaderBindings
+				);
+			}
+
+			Pipeline.TranslucencyPassData->ShaderBindingsMSPS.Finalize(&MeshProcessorShaders);
+		}
+
+		// Vertex Shader Path
+		if (Pipeline.TranslucencyPassData->TypedVertexShader.IsValid())
+		{
+			FMeshProcessorShaders MeshProcessorShaders;
+			MeshProcessorShaders.VertexShader = Pipeline.TranslucencyPassData->TypedVertexShader;
+			MeshProcessorShaders.PixelShader = Pipeline.TranslucencyPassData->TypedPixelShader;
+
+			Pipeline.TranslucencyPassData->ShaderBindingsVSPS.Initialize(MeshProcessorShaders);
+
+			int32 BindingDataOffset = 0;
+
+			// Vertex
+			{
+				FMeshDrawSingleShaderBindings SingleShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsVSPS.GetSingleShaderBindings(SF_Vertex, BindingDataOffset);
+				Pipeline.TranslucencyPassData->TypedVertexShader->GetShaderBindings(
+					&Scene,
+					FeatureLevel,
+					SceneProxy,
+					*Pipeline.TranslucencyPassData->MaterialProxy,
+					*Pipeline.TranslucencyPassData->Material,
+					ShaderElementData,
+					SingleShaderBindings
+				);
+			}
+
+			// Pixel
+			{
+				FMeshDrawSingleShaderBindings SingleShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsVSPS.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+				Pipeline.TranslucencyPassData->TypedPixelShader->GetShaderBindings(
+					&Scene,
+					FeatureLevel,
+					SceneProxy,
+					*Pipeline.TranslucencyPassData->MaterialProxy,
+					*Pipeline.TranslucencyPassData->Material,
+					ShaderElementData,
+					SingleShaderBindings
+				);
+			}
+
+			Pipeline.TranslucencyPassData->ShaderBindingsVSPS.Finalize(&MeshProcessorShaders);
+		}
+	}
+
+	return bLoaded;
+}
+
 bool LoadBasePassPipeline(
 	const FScene& Scene,
 	FSceneProxyBase* SceneProxy,
 	FSceneProxyBase::FMaterialSection& Section,
 	bool bVoxel,
+	bool bCurve,
 	FNaniteShadingPipeline& ShadingPipeline
 )
 {
@@ -905,6 +1117,7 @@ bool LoadBasePassPipeline(
 				FUniformLightMapPolicy(LightMapPolicyType),
 				FeatureLevel,
 				bVoxel,
+				bCurve,
 				Scene.RequiresDebugMaterials(),
 				bUseWorkGraphShaders ? SF_WorkGraphComputeNode : SF_Compute,
 				&BasePassShader
@@ -931,7 +1144,8 @@ bool LoadBasePassPipeline(
 		ShadingPipeline.bIsMasked			= !!Section.MaterialRelevance.bMasked;
 		ShadingPipeline.bNoDerivativeOps	= HasNoDerivativeOps(ShadingPipeline.ComputeShader);
 		ShadingPipeline.bVoxel				= bVoxel;
-		ShadingPipeline.MaterialBitFlags	= PackMaterialBitFlags(*ShadingPipeline.Material, ShadingPipeline.BoundTargetMask, ShadingPipeline.bNoDerivativeOps, bVoxel);
+		ShadingPipeline.bCurve				= bCurve;
+		ShadingPipeline.MaterialBitFlags	= PackMaterialBitFlags(*ShadingPipeline.Material, ShadingPipeline.BoundTargetMask, ShadingPipeline.bNoDerivativeOps, bVoxel, bCurve);
 
 		ShadingPipeline.BasePassData = MakePimpl<FNaniteBasePassData, EPimplPtrMode::DeepCopy>();
 		ShadingPipeline.BasePassData->TypedShader = BasePassShader;
@@ -1015,7 +1229,7 @@ inline void RecordShadingParameters(
 
 	if (ShadingCommand.Pipeline->ComputeShader || ShadingCommand.Pipeline->WorkGraphShader)
 	{
-		ShadingCommand.Pipeline->BasePassData->TypedShader->SetPassParameters(
+		ShadingCommand.Pipeline->BasePassData->TypedShader->SetPassParameters(	//RUNETODO: Is it safe to use BasePassData from the pipeline?
 			BatchedParameters,
 			ViewRect,
 			ShadingCommand.PassData,
@@ -1034,8 +1248,9 @@ inline void RecordShadingCommand(
 )
 {
 #if WANTS_DRAW_MESH_EVENTS
-	SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SWShading, !!ShadingConfig.bShowDrawEvents && !ShadingCommand.Pipeline->bVoxel, TEXT("%s"),			GetShadingMaterialName(ShadingCommand.Pipeline->MaterialProxy));
-	SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SWShading, !!ShadingConfig.bShowDrawEvents &&  ShadingCommand.Pipeline->bVoxel, TEXT("%s (Voxels)"),	GetShadingMaterialName(ShadingCommand.Pipeline->MaterialProxy));
+	SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SWShading, !!ShadingConfig.bShowDrawEvents && !ShadingCommand.Pipeline->bVoxel && !ShadingCommand.Pipeline->bCurve, TEXT("%s"),			GetShadingMaterialName(ShadingCommand.Pipeline->MaterialProxy));
+	SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SWShading, !!ShadingConfig.bShowDrawEvents &&  ShadingCommand.Pipeline->bVoxel && !ShadingCommand.Pipeline->bCurve, TEXT("%s (Voxels)"),	GetShadingMaterialName(ShadingCommand.Pipeline->MaterialProxy));
+	SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SWShading, !!ShadingConfig.bShowDrawEvents && !ShadingCommand.Pipeline->bVoxel &&  ShadingCommand.Pipeline->bCurve, TEXT("%s (Curves)"),	GetShadingMaterialName(ShadingCommand.Pipeline->MaterialProxy));
 #endif
 
 	const uint32 IndirectOffset = (ShadingCommand.ArgsIndex * IndirectArgStride);
@@ -1311,6 +1526,8 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 		UniformParameters->InvDiceRate = RasterResults.InvDiceRate;
 		UniformParameters->RenderFlags = RasterResults.RenderFlags;
 		UniformParameters->DebugFlags = RasterResults.DebugFlags;
+		UniformParameters->CurveSubdivisionThreshold = Nanite::FGlobalResources::GetCurveSubdivisionThreshold();
+		UniformParameters->CurveSubdivisionMaxSegments = Nanite::FGlobalResources::GetCurveSubdivisionMaxSegments();
 		Result.NaniteRaster = GraphBuilder.CreateUniformBuffer(UniformParameters);
 	}
 
@@ -1461,6 +1678,7 @@ void DispatchBasePass(
 	SCOPED_NAMED_EVENT(DispatchBasePass, FColor::Emerald);
 
 	ShadingCommands.SetupTask.Wait();
+	ShadingCommands.BuildCommandsTask.Wait();
 
 	if (ShadingCommands.NumCommands == 0u)
 	{
@@ -2222,9 +2440,15 @@ void CollectBasePassShadingPSOInitializers(
 
 	auto CollectBasePass = [&]()
 	{
+		for (uint32 Curve = 0; Curve < 2; Curve++)
 		for (uint32 Voxel = 0; Voxel < 2; Voxel++)
 		{
+			if (Curve == 1 && Voxel == 1)
+			{
+				continue;
+			}
 			const bool bVoxel = (Voxel == 1);
+			const bool bCurve = (Curve == 1);
 			for (ELightMapPolicyType UniformLightMapPolicyType : UniformLightMapPolicyTypes)
 			{
 				TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>> BasePassComputeShader;
@@ -2235,6 +2459,7 @@ void CollectBasePassShadingPSOInitializers(
 					FUniformLightMapPolicy(UniformLightMapPolicyType),
 					FeatureLevel,
 					bVoxel,
+					bCurve,
 					false, // bIsDebug
 					SF_Compute,
 					&BasePassComputeShader
@@ -2276,9 +2501,11 @@ FNaniteRasterPipeline FNaniteRasterPipeline::GetFixedFunctionPipeline(uint8 BinM
 	Pipeline.RasterMaterial = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 	Pipeline.bIsTwoSided = (BinMask & NANITE_FIXED_FUNCTION_BIN_TWOSIDED) != 0;
 	Pipeline.bVoxel = (BinMask & NANITE_FIXED_FUNCTION_BIN_VOXEL) != 0;
+	Pipeline.bCurve = (BinMask & NANITE_FIXED_FUNCTION_BIN_CURVE) != 0;
 	Pipeline.bSplineMesh = (BinMask & NANITE_FIXED_FUNCTION_BIN_SPLINE) != 0;
 	Pipeline.bSkinnedMesh = (BinMask & NANITE_FIXED_FUNCTION_BIN_SKINNED) != 0;
 	Pipeline.bCastShadow = (BinMask & NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW) != 0;
+	Pipeline.bTranslucent = false;
 	return Pipeline;
 }
 
@@ -2315,6 +2542,8 @@ uint32 FNaniteRasterPipeline::GetPipelineHash() const
 	HashKey.MaterialFlags |= bVertexUVs					? 0x100u : 0x0u;
 	HashKey.MaterialFlags |= bVoxel						? 0x200u : 0x0u;
 	HashKey.MaterialFlags |= bFirstPersonLerp			? 0x400u : 0x0u;
+	HashKey.MaterialFlags |= bCurve						? 0x800u : 0x0u;
+	HashKey.MaterialFlags |= bTranslucent				? 0x1000u : 0x0u;
 	HashKey.MaterialHash   = FHashKey::PointerHash(RasterMaterial);
 
 	if (bDisplacementEnabled || bIsDisplacementFallback)
@@ -2324,6 +2553,11 @@ uint32 FNaniteRasterPipeline::GetPipelineHash() const
 	if (bDisplacementEnabled && bHasDisplacementFadeOut)
 	{
 		HashKey.DisplacementFadeRange = DisplacementFadeRange;
+	}
+
+	if (bTranslucent)
+	{
+		// GW-TODO: Hash TranslucencyPassData!
 	}
 
 	const uint64 PipelineHash = CityHash64((char*)&HashKey, sizeof(FHashKey));
@@ -2337,7 +2571,8 @@ uint32 FNaniteRasterPipeline::GetFixedFunctionBinMask() const
 		(bSplineMesh  ? NANITE_FIXED_FUNCTION_BIN_SPLINE      : 0) |
 		(bSkinnedMesh ? NANITE_FIXED_FUNCTION_BIN_SKINNED     : 0) |
 		(bCastShadow  ? NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW : 0) |
-		(bVoxel       ? NANITE_FIXED_FUNCTION_BIN_VOXEL       : 0);
+		(bVoxel       ? NANITE_FIXED_FUNCTION_BIN_VOXEL       : 0) |
+		(bCurve       ? NANITE_FIXED_FUNCTION_BIN_CURVE       : 0);
 }
 
 bool FNaniteRasterPipeline::IsPSOPrecaching(ERHIFeatureLevel::Type FeatureLevel, FGraphEventArray& OutAsyncPSOCompileEvents) const
@@ -2478,6 +2713,13 @@ void FNaniteRasterPipelines::AllocateFixedFunctionBins()
 	// We let the registration succeed because permutations are not actually fetched for the fixed function material here.
 	// When caching the raster passes we remap skinned | spline => skinned permutation and also skip launching these bins.
 
+	// When Curve is activated and Voxel is not activated, we allocate more bins than necesssary as the bins are allocated 
+	// contiguously, while Voxel's bins are inbetween triangles' & curves' bins.
+	//   Curve bin
+	//   v 
+	// 0010 1111 1111
+	//    ^
+	//    Voxel bin
 	for (uint32 BinMask = 0; BinMask <= Nanite::FGlobalResources::GetFixedFunctionBinMask(); ++BinMask)
 	{
 		FFixedFunctionBin Bin;
@@ -2994,6 +3236,7 @@ void DispatchLumenMeshCapturePass(
 
 	FNaniteShadingCommands& ShadingCommands = Scene.NaniteShadingCommands[ENaniteMeshPass::LumenCardCapture];
 	ShadingCommands.SetupTask.Wait();
+	ShadingCommands.BuildCommandsTask.Wait();
 
 	struct FLumenCaptureTile
 	{
@@ -3186,6 +3429,8 @@ void DispatchLumenMeshCapturePass(
 			UniformParameters->InvDiceRate					= RasterResults.InvDiceRate;
 			UniformParameters->RenderFlags					= RasterResults.RenderFlags;
 			UniformParameters->DebugFlags					= RasterResults.DebugFlags;
+			UniformParameters->CurveSubdivisionThreshold 	= Nanite::FGlobalResources::GetCurveSubdivisionThreshold();
+			UniformParameters->CurveSubdivisionMaxSegments	= Nanite::FGlobalResources::GetCurveSubdivisionMaxSegments();
 
 			LumenCardPassParameters->NaniteRaster				= GraphBuilder.CreateUniformBuffer(UniformParameters);
 		}
@@ -3265,8 +3510,9 @@ void DispatchLumenMeshCapturePass(
 
 				const FNaniteShadingPipeline& ShadingPipeline = *ShadingCommand.Pipeline;
 			#if WANTS_DRAW_MESH_EVENTS
-				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, LumenCS, GShowMaterialDrawEvents != 0 && !ShadingCommand.Pipeline->bVoxel, TEXT("%s [%d tiles]"),				GetShadingMaterialName(ShadingCommand.Pipeline->MaterialProxy), CapturePass.TotalTileCount);
-				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, LumenCS, GShowMaterialDrawEvents != 0 &&  ShadingCommand.Pipeline->bVoxel, TEXT("%s [%d tiles] (Voxels)"),	GetShadingMaterialName(ShadingCommand.Pipeline->MaterialProxy), CapturePass.TotalTileCount);
+				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, LumenCS, GShowMaterialDrawEvents != 0 && !ShadingPipeline.bVoxel && !ShadingPipeline.bCurve, TEXT("%s [%d tiles]"),			GetShadingMaterialName(ShadingPipeline.MaterialProxy), CapturePass.TotalTileCount);
+				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, LumenCS, GShowMaterialDrawEvents != 0 &&  ShadingPipeline.bVoxel && !ShadingPipeline.bCurve, TEXT("%s [%d tiles] (Voxels)"),	GetShadingMaterialName(ShadingPipeline.MaterialProxy), CapturePass.TotalTileCount);
+				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, LumenCS, GShowMaterialDrawEvents != 0 && !ShadingPipeline.bVoxel &&  ShadingPipeline.bCurve, TEXT("%s [%d tiles] (Curves)"),	GetShadingMaterialName(ShadingPipeline.MaterialProxy), CapturePass.TotalTileCount);
 			#endif
 
 				TRDGUniformBufferRef<FLumenCardOutputs> LumenCardOutputs = LumenCardPassParameters->LumenCardOutputs.GetUniformBuffer();

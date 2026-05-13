@@ -468,6 +468,9 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 	Verts.TangentY.SetNumUninitialized(LerpVerts.Num());
 	Verts.TangentZ.SetNumUninitialized(LerpVerts.Num());
 
+	// CurveRadius not supported
+	check(Verts.CurveRadius.Num() == 0);
+
 	for (int32 UVCoord = 0; UVCoord < Verts.UVs.Num(); ++UVCoord)
 	{
 		Verts.UVs[UVCoord].SetNumUninitialized(LerpVerts.Num());

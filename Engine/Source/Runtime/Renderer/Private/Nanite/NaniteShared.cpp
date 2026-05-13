@@ -5,6 +5,7 @@
 #include "RenderUtils.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
+#include "SceneViewState.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "SceneRelativeViewMatrices.h"
 #include "UnrealEngine.h"
@@ -82,11 +83,114 @@ FAutoConsoleVariableRef CVarNaniteMaxVisibleAssemblyParts(
 	ECVF_RenderThreadSafe
 );
 
-#define MAX_CLUSTERS	(16 * 1024 * 1024)
+static float GNaniteCurveSubdivisionThreshold = 2.f;
+static FAutoConsoleVariableRef CVarNaniteCurveSubdivisionThreshold(
+	TEXT("r.Nanite.Curve.SubdivisionThreshold"),
+	GNaniteCurveSubdivisionThreshold,
+	TEXT("Curve segment subdivision Threshold in pixels"),
+	ECVF_RenderThreadSafe
+);
 
+static int32 GNaniteCurveSubdivisionMaxSegments = 16;
+static FAutoConsoleVariableRef CVarNaniteCurveSubdivisionMaxSegments(
+	TEXT("r.Nanite.Curve.SubdivisionMaxSegments"),
+	GNaniteCurveSubdivisionMaxSegments,
+	TEXT("Max number of segements in which a curve portion is subdivided into segment"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarNaniteMeshShaderRasterization(
+	TEXT("r.Nanite.MeshShaderRasterization"),
+	1,
+	TEXT("If available, use mesh shaders for hardware rasterization."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarNanitePrimShaderRasterization(
+	TEXT("r.Nanite.PrimShaderRasterization"),
+	1,
+	TEXT("If available, use primitive shaders for hardware rasterization."),
+	ECVF_RenderThreadSafe
+);
+
+#define MAX_CLUSTERS	(16 * 1024 * 1024)
 
 namespace Nanite
 {
+
+bool UseMeshShader(EShaderPlatform ShaderPlatform, Nanite::ERasterPipeline Pipeline)
+{
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersTier1(ShaderPlatform))
+	{
+		return false;
+	}
+
+	if (!NaniteMeshShadersSupported(ShaderPlatform))
+	{
+		return false;
+	}
+
+	// Disable mesh shaders if global clip planes are enabled and the platform cannot support MS with clip distance output
+	static const auto AllowGlobalClipPlaneVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AllowGlobalClipPlane"));
+	static const bool bAllowGlobalClipPlane = (AllowGlobalClipPlaneVar && AllowGlobalClipPlaneVar->GetValueOnAnyThread() != 0);
+	const bool bMSSupportsClipDistance = FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersWithClipDistance(ShaderPlatform);
+
+	// We require tier1 support to utilize primitive attributes
+	const bool bSupported = CVarNaniteMeshShaderRasterization.GetValueOnAnyThread() != 0 && GRHISupportsMeshShadersTier1 && (!bAllowGlobalClipPlane || bMSSupportsClipDistance);
+	return bSupported;
+}
+
+bool UsePrimitiveShader()
+{
+	return CVarNanitePrimShaderRasterization.GetValueOnAnyThread() != 0 && GRHISupportsPrimitiveShaders;
+}
+
+bool IsMeshShaderRasterPath(const ERasterHardwarePath HardwarePath)
+{
+	return
+	(
+		HardwarePath == ERasterHardwarePath::MeshShader ||
+		HardwarePath == ERasterHardwarePath::MeshShaderNV ||
+		HardwarePath == ERasterHardwarePath::MeshShaderWrapped
+	);
+}
+
+ERasterHardwarePath GetRasterHardwarePath(EShaderPlatform ShaderPlatform, Nanite::ERasterPipeline Pipeline)
+{
+	ERasterHardwarePath HardwarePath = ERasterHardwarePath::VertexShader;
+	
+	if (UseMeshShader(ShaderPlatform, Pipeline))
+	{
+		// TODO: Cleaner detection later
+		const bool bNVExtension = FDataDrivenShaderPlatformInfo::GetMaxMeshShaderThreadGroupSize(ShaderPlatform) == 32u;
+
+		if (bNVExtension)
+		{
+			HardwarePath = ERasterHardwarePath::MeshShaderNV;
+		}
+		else if (FDataDrivenShaderPlatformInfo::GetRequiresUnwrappedMeshShaderArgs(ShaderPlatform))
+		{
+			HardwarePath = ERasterHardwarePath::MeshShader;
+		}
+		else
+		{
+			HardwarePath = ERasterHardwarePath::MeshShaderWrapped;
+		}
+	}
+	else if (UsePrimitiveShader())
+	{
+		HardwarePath = ERasterHardwarePath::PrimitiveShader;
+	}
+
+	if (FDataDrivenShaderPlatformInfo::GetStripNaniteVertexShaders(ShaderPlatform))
+	{
+		checkf(HardwarePath != ERasterHardwarePath::VertexShader,
+			   TEXT("Vertex shaders are not compiled in for Nanite, which is a fatal error when disabling mesh or primitive shaders. Set bStripNaniteVertexShaders=false in DDPI and recook.")
+			   );
+	}
+
+	return HardwarePath;
+}
 
 void FPackedView::UpdateLODScales(const float NaniteMaxPixelsPerEdge, const float MinPixelsPerEdgeHW)
 {
@@ -108,10 +212,19 @@ void SetCullingViewOverrides(FViewInfo const* InCullingView, Nanite::FPackedView
 		InOutParams.CullingViewScreenMultipleSq = CalcStaticMeshLODScreenMultipleForRadiusSquared(InCullingView->ViewMatrices.GetViewToClip(), InCullingView->LODDistanceFactor);
 		InOutParams.CullingViewMinRadiusTestFactorSq = FMath::Square(InCullingView->LODDistanceFactor * InOutParams.MinBoundsRadius);
 		InOutParams.SceneRendererPrimaryViewId = InCullingView->SceneRendererPrimaryViewId;
+		SetViewFrameIndex(InCullingView, InOutParams);
 	}
 	else
 	{
 		InOutParams.bUseCullingViewOverrides = false;
+	}
+}
+
+void SetViewFrameIndex(FViewInfo const* InView, Nanite::FPackedViewParams& InOutParams)
+{
+	if (InView != nullptr)
+	{
+		InOutParams.FrameIndex = InView->ViewState? InView->ViewState->FrameIndex : 0u;
 	}
 }
 
@@ -232,9 +345,10 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 	PackedView.SceneRendererPrimaryViewId = Params.SceneRendererPrimaryViewId;
 	PackedView.DynamicDepthCullRange = Params.DynamicDepthCullRange;
 
+	PackedView.FrameIndex = Params.FrameIndex;
+
 	PackedView.Pad0 = 0.0f;
 	PackedView.Pad1 = 0.0f;
-	PackedView.Pad2 = 0.0f;
 
 	return PackedView;
 
@@ -295,7 +409,7 @@ FPackedViewParams CreateViewParamsFromViewInfo
 	Params.MaxPixelsPerEdgeMultipler = MaxPixelsPerEdgeMultipler;
 	Params.GlobalClippingPlane = View.GlobalClippingPlane;
 	Params.SceneRendererPrimaryViewId = View.SceneRendererPrimaryViewId;
-
+	SetViewFrameIndex(&View, Params);
 	return Params;
 }
 
@@ -407,10 +521,23 @@ uint32 FGlobalResources::GetMaxVisibleAssemblyParts()
 	return FMath::Min(GNaniteMaxVisibleAssemblyParts, NANITE_MAX_ASSEMBLY_TRANSFORMS);
 }
 
+float FGlobalResources::GetCurveSubdivisionThreshold()
+{
+	return FMath::Clamp(GNaniteCurveSubdivisionThreshold, 0.01f, 32.f);
+}
+
+uint32 FGlobalResources::GetCurveSubdivisionMaxSegments()
+{
+	return FMath::Clamp(GNaniteCurveSubdivisionMaxSegments, 1, 32);
+}
+
 uint32 FGlobalResources::GetFixedFunctionBinMask()
 {
 	// NOTE: This must match NANITE_FIXED_FUNCTION_BIN_MASK in shaders!
-	return NaniteVoxelsSupported() ? 0x1Fu : 0xFu;
+	uint32 Out = 0xFu;
+	Out |= NaniteVoxelsSupported() ? 0x10u : 0u;
+	Out |= NaniteCurvesSupported() ? 0x20u : 0u;
+	return Out;
 }
 
 bool FGlobalResources::UseExtendedClusterSize()

@@ -15,7 +15,6 @@
 #include "NaniteDataDecode.ush"
 #include "NaniteHZBCull.ush"
 #include "NaniteWritePixel.ush"
-#include "NaniteImposter.ush"
 
 #include "../SceneCulling/SceneCulling.ush"
 
@@ -23,71 +22,6 @@
 MAX_OCCUPANCY
 DISABLE_TARGET_OCCUPANCY_WARNING
 #endif
-
-void DrawImposter( FNaniteView NaniteView, FInstanceSceneData InstanceData, uint InstanceId, float3 BoundsCenter, float3 BoundsExtent, uint ImposterIndex, FScreenRect Rect )
-{
-	// High bit flags it as an imposter
-	uint ImposterPixelCode = (1u << 31) | (InstanceId << 8) | (1u << 7);
-
-	bool bOrtho = NaniteView.ViewToClip[3][3] >= 1;
-
-	for( int y = Rect.Pixels.y; y <= Rect.Pixels.w; y++ )
-	{
-		for( int x = Rect.Pixels.x; x <= Rect.Pixels.z; x++ )
-		{
-			uint2 PixelPos = uint2(x,y);
-
-			// FIXME
-			float2 Jitter = NaniteView.ViewToClip[2].xy * 0.5 * NaniteView.ViewSizeAndInvSize.xy;
-			int FrameRand = (int)(Jitter.x * 417.0f);
-
-			float2 Noise = Rand3DPCG16( int3( PixelPos, FrameRand ) ).xy / 65535.0;
-			float2 PixelClip = ( ( PixelPos + 0.5 ) * NaniteView.ViewSizeAndInvSize.zw - 0.5 ) * float2(2, -2);
-
-			FDFVector3 RayWorldOrigin;
-			float3 RayWorldDirection;
-			if( bOrtho )
-			{
-				float3 NearPoint = mul( float4( PixelPos + 0.5, 1, 1 ), NaniteView.SVPositionToTranslatedWorld ).xyz;
-				float3 FarPoint  = mul( float4( PixelPos + 0.5, 0, 1 ), NaniteView.SVPositionToTranslatedWorld ).xyz;
-				RayWorldOrigin = DFFastSubtract( NearPoint, NaniteView.PreViewTranslation );
-				RayWorldDirection = FarPoint - NearPoint;
-				Noise = 0.5;
-			}
-			else
-			{
-				RayWorldOrigin = NaniteView.WorldCameraOrigin;
-				RayWorldDirection = mul( float4( PixelPos + 0.5, 0, 1 ), NaniteView.SVPositionToTranslatedWorld ).xyz;
-			}
-	
-			FRay RayLocal;
-			RayLocal.Origin		= DFMultiplyAffineDemote( RayWorldOrigin, InstanceData.WorldToLocal );
-			RayLocal.Direction	= DFMultiplyVector( RayWorldDirection, InstanceData.WorldToLocal );
-
-			uint2 ImposterPixel = RayIntersectImposter( RayLocal, ImposterIndex, BoundsCenter, BoundsExtent, Noise );
-
-			if( ImposterPixel.y != 0 )
-			{
-				float Depth = asfloat( ImposterPixel.y );
-				//float4 HitClip = mul( float4( 0, 0, Depth, 1 ), NaniteView.ViewToClip );
-				//float DeviceZ = HitClip.z / HitClip.w;
-				float DeviceZ = NaniteView.ViewToClip[3][2] / Depth + NaniteView.ViewToClip[2][2];
-				
-				if( bOrtho )
-					DeviceZ = 1 - Depth;
-
-				uint TriIndex = ImposterPixel.x;
-				uint PixelValue = ImposterPixelCode + TriIndex;
-				WritePixel( OutVisBuffer64, PixelValue, NaniteView.ViewRect.xy + PixelPos, asuint( DeviceZ ) );
-
-				#if 0//VISUALIZE
-					WritePixel( OutDbgBuffer64, 0, PixelPos, asuint( DeviceZ ) );
-					InterlockedAdd(OutDbgBuffer32[ PixelPos ], 1);
-				#endif
-			}
-		}
-	}
-}
 
 // Partially implements FPrimitiveSceneProxy::IsShown() - missing view filter lists and some misc. tests
 bool IsPrimitiveShown(FPrimitiveSceneData PrimitiveData, uint RenderFlags, bool bIsShadowPass)
@@ -203,7 +137,6 @@ bool IsPrimitiveShown(FPrimitiveSceneData PrimitiveData, uint RenderFlags, bool 
 
 uint NumInstances;
 uint NumViews;
-int ImposterMaxPixels;
 uint IsExplicitDraw;
 
 StructuredBuffer<FInstanceDraw>			InInstanceDraws;
@@ -468,25 +401,6 @@ void InstanceCull(
 			}
 		#endif
 
-			// NOTE: Imposters not supported currently with virtual targets
-#if CULLING_PASS != CULLING_PASS_EXPLICIT_LIST && !VIRTUAL_TEXTURE_TARGET && NANITE_IMPOSTERS_SUPPORTED
-			// Draw imposters
-			const bool bHasNaniteImposter = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_NANITE_IMPOSTER) != 0u;
-			if (bHasNaniteImposter && Cull.bIsVisible && !Cull.bWasOccluded)
-			{
-				FFrustumCullData FrustumCull = BoxCullFrustum(LocalBoundsCenter, LocalBoundsExtent, DynamicData.LocalToTranslatedWorld, NaniteView.TranslatedWorldToClip, NaniteView.ViewToClip, Cull.bIsOrtho, Cull.bNearClip, true);
-				FScreenRect Rect = GetScreenRect( NaniteView.ViewRect, FrustumCull, 4 );
-
-				if( all( Rect.Pixels.zw - Rect.Pixels.xy <= ImposterMaxPixels ) )
-				{
-					uint ImposterIndex = PrimitiveData.PackedNaniteFlags & NANITE_IMPOSTER_INDEX_MASK;
-					ImposterIndex = CondMask(ImposterIndex == NANITE_IMPOSTER_INDEX_MASK, INVALID_NANITE_IMPOSTER_INDEX, ImposterIndex);
-					DrawImposter(NaniteView, InstanceData, InstanceId, LocalBoundsCenter, LocalBoundsExtent, ImposterIndex, Rect);
-					Cull.bIsVisible = false;
-				}
-			}
-#endif
-		
 			if( Cull.bIsVisible && !Cull.bWasOccluded )
 			{
 				uint NodeOffset = 0;

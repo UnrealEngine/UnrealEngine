@@ -154,12 +154,13 @@ enum class EVertexFactoryFlags : uint32
 	DoesNotSupportNullPixelShader         = 1u << 15,
 	SupportsGPUSkinPassThrough            = 1u << 16,
 	SupportsComputeShading                = 1u << 17,
-	SupportsLumenMeshCards                = 1u << 18,
-	SupportsLandscape                     = 1u << 19,
-	IncludesFwdShader                     = 1u << 20,
-	SupportsTriangleSorting               = 1u << 21,
-	// Supports GPUScene on non-mobile feature levels only
-	SupportsGPUSceneNonMobile             = 1u << 22
+	SupportsMeshShading                   = 1u << 18,
+	SupportsLumenMeshCards                = 1u << 19,
+	SupportsLandscape                     = 1u << 20,
+	IncludesFwdShader                     = 1u << 21,
+	SupportsTriangleSorting               = 1u << 22,
+        // Supports GPUScene on non-mobile feature levels only
+	SupportsGPUSceneNonMobile             = 1u << 23
 };
 ENUM_CLASS_FLAGS(EVertexFactoryFlags);
 
@@ -421,6 +422,7 @@ public:
 	bool SupportsNullPixelShader() const               { return !HasFlags(EVertexFactoryFlags::DoesNotSupportNullPixelShader); }
 	bool SupportsGPUSkinPassThrough() const            { return HasFlags(EVertexFactoryFlags::SupportsGPUSkinPassThrough); }
 	bool SupportsComputeShading() const                { return HasFlags(EVertexFactoryFlags::SupportsComputeShading); }
+	bool SupportsMeshShading() const                   { return HasFlags(EVertexFactoryFlags::SupportsMeshShading); }
 	bool SupportsLumenMeshCards() const                { return HasFlags(EVertexFactoryFlags::SupportsLumenMeshCards); }
 	bool SupportsLandscape() const                     { return HasFlags(EVertexFactoryFlags::SupportsLandscape); }
 	bool IncludesFwdShaderFile() const                 { return HasFlags(EVertexFactoryFlags::IncludesFwdShader); }

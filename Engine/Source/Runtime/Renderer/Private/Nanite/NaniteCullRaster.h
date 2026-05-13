@@ -46,21 +46,12 @@ enum class EOutputBufferMode : uint8
 	DepthOnly,
 };
 
-enum class EPipeline : uint8
-{
-	Primary,
-	Shadows,
-	Lumen,
-	HitProxy,
-	MaterialCache
-};
-
 struct FSharedContext
 {
 	FGlobalShaderMap* ShaderMap;
 	ERHIFeatureLevel::Type FeatureLevel;
 	EShaderPlatform ShaderPlatform;
-	EPipeline Pipeline;
+	ERasterPipeline Pipeline;
 };
 
 struct FRasterContext
@@ -101,7 +92,9 @@ struct FRasterResults
 	FRDGBufferRef	AssemblyTransforms	= nullptr;
 	FRDGBufferRef	AssemblyMeta		= nullptr;
 	FRDGBufferRef	RasterBinMeta		= nullptr;
-	FRDGBufferRef	RasterBinDataPost	= nullptr;
+	FRDGBufferRef	RasterBinData		= nullptr;
+	FRDGBufferRef	RasterBinArgs		= nullptr;
+	FRDGBufferRef	RasterGroupMeta		= nullptr;
 
 	FRDGTextureRef	VisBuffer64			= nullptr;
 	FRDGTextureRef	DbgBuffer64			= nullptr;
@@ -111,6 +104,8 @@ struct FRasterResults
 
 	FRDGBufferRef	ClearTileArgs		= nullptr;
 	FRDGBufferRef	ClearTileBuffer		= nullptr;
+
+	FNaniteTranslucencyContext TranslucencyContext;
 
 	FNaniteVisibilityQuery* VisibilityQuery = nullptr;
 

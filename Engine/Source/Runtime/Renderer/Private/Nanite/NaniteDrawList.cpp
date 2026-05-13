@@ -218,21 +218,28 @@ void FNaniteMaterialListContext::AddShadingBin(
 	FPrimitiveSceneInfo& PrimitiveSceneInfo,
 	const FNaniteShadingBin& TriangleShadingBin,
 	const FNaniteShadingBin& VoxelShadingBin,
+	const FNaniteShadingBin& CurveShadingBin,
 	ENaniteMeshPass::Type MeshPass,
 	uint8 SectionIndex)
 {
 	FNaniteMaterialSlot& MaterialSlot = GetMaterialSlotForWrite(PrimitiveSceneInfo, MeshPass, SectionIndex);
 	check(MaterialSlot.TriangleShadingBin == 0xFFFFu);
 	check(MaterialSlot.VoxelShadingBin == 0xFFFFu);
+	check(MaterialSlot.CurveShadingBin == 0xFFFFu);
 
 	MaterialSlot.TriangleShadingBin = TriangleShadingBin.BinIndex;
 	MaterialSlot.VoxelShadingBin = VoxelShadingBin.BinIndex;
+	MaterialSlot.CurveShadingBin = CurveShadingBin.BinIndex;
 
 	PrimitiveSceneInfo.NaniteShadingBins[MeshPass].Add(TriangleShadingBin);
 
 	if (VoxelShadingBin.IsValid())
 	{
 		PrimitiveSceneInfo.NaniteShadingBins[MeshPass].Add(VoxelShadingBin);
+	}
+	if (CurveShadingBin.IsValid())
+	{
+		PrimitiveSceneInfo.NaniteShadingBins[MeshPass].Add(CurveShadingBin);
 	}
 }
 
@@ -301,9 +308,10 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 				// (but still collect the graph events for async update when PSOs are done compiling)
 				bool bHasShadingPipeline = MaterialSectionData.TriangleShadingAsyncPSOCompilationEvents.IsEmpty();
 
+				const FNaniteRasterPipeline& RasterPipeline = MaterialSectionData.RasterPipeline;
+
 				// Register raster bin
 				{
-					const FNaniteRasterPipeline& RasterPipeline = MaterialSectionData.RasterPipeline;
 
 					FNaniteRasterBin PrimaryRasterBin;
 					FNaniteRasterBin FallbackRasterBin;
@@ -348,33 +356,43 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 				}
 
 				// Register shading bin
-				if (bHasShadingPipeline || MaterialsExtension == nullptr)
+				if (!RasterPipeline.bTranslucent)
 				{
-					const FNaniteShadingPipeline& TriangleShadingPipeline = MaterialSectionData.TriangleShadingPipeline;					
-					const FNaniteShadingBin TriangleShadingBin = ShadingPipelines.Register(TriangleShadingPipeline);
-
-					FNaniteShadingBin VoxelShadingBin;
-					const FNaniteShadingPipeline& VoxelShadingPipeline = MaterialSectionData.VoxelShadingPipeline;
-					if (VoxelShadingPipeline.ComputeShader)
+					if (bHasShadingPipeline || MaterialsExtension == nullptr)
 					{
-						VoxelShadingBin = ShadingPipelines.Register(VoxelShadingPipeline);
-					}
+						const FNaniteShadingPipeline& TriangleShadingPipeline = MaterialSectionData.TriangleShadingPipeline;
+						const FNaniteShadingBin TriangleShadingBin = ShadingPipelines.Register(TriangleShadingPipeline);
+
+						FNaniteShadingBin VoxelShadingBin;
+						const FNaniteShadingPipeline& VoxelShadingPipeline = MaterialSectionData.VoxelShadingPipeline;
+						if (VoxelShadingPipeline.ComputeShader)
+						{
+							VoxelShadingBin = ShadingPipelines.Register(VoxelShadingPipeline);
+						}
 					
-					AddShadingBin(*PrimitiveSceneInfo, TriangleShadingBin, VoxelShadingBin, ENaniteMeshPass::Type(MeshPassIndex), uint8(MaterialSectionIndex));
+						FNaniteShadingBin CurveShadingBin;
+						const FNaniteShadingPipeline& CurveShadingPipeline = MaterialSectionData.CurveShadingPipeline;
+						if (CurveShadingPipeline.ComputeShader)
+						{
+							CurveShadingBin = ShadingPipelines.Register(CurveShadingPipeline);
+						}
 
-					if (ShadingBins)
-					{
-						ShadingBins->Add(FNaniteVisibility::FShadingBin{ TriangleShadingBin.BinIndex, VoxelShadingBin.BinIndex });
+						AddShadingBin(*PrimitiveSceneInfo, TriangleShadingBin, VoxelShadingBin, CurveShadingBin, ENaniteMeshPass::Type(MeshPassIndex), uint8(MaterialSectionIndex));
+
+						if (ShadingBins)
+						{
+							ShadingBins->Add(FNaniteVisibility::FShadingBin { TriangleShadingBin.BinIndex, VoxelShadingBin.BinIndex, CurveShadingBin.BinIndex });
+						}
 					}
-				}
-				else
-				{
-					check(MeshPassIndex == ENaniteMeshPass::LumenCardCapture);
+					else
+					{
+						check(MeshPassIndex == ENaniteMeshPass::LumenCardCapture);
 
-					FPSOCompilationData& PSOCompilationData = AsyncPSOCompileEventsPerPrimitiveSceneIndex.FindOrAdd(PrimitiveSceneInfo);
-					PSOCompilationData.bAddToLumenScene = true;
-					PSOCompilationData.bRequestStaticMeshUpdate = true;
-					PSOCompilationData.AsyncCompileEvents.Append(MaterialSectionData.TriangleShadingAsyncPSOCompilationEvents);
+						FPSOCompilationData& PSOCompilationData = AsyncPSOCompileEventsPerPrimitiveSceneIndex.FindOrAdd(PrimitiveSceneInfo);
+						PSOCompilationData.bAddToLumenScene = true;
+						PSOCompilationData.bRequestStaticMeshUpdate = true;
+						PSOCompilationData.AsyncCompileEvents.Append(MaterialSectionData.TriangleShadingAsyncPSOCompilationEvents);
+					}
 				}
 			}
 

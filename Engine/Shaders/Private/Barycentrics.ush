@@ -25,6 +25,38 @@ TDual<T> Lerp( T Value0, T Value1, T Value2, FBarycentrics Barycentrics )
 	return Result;
 }
 
+float3 GetSegmentBarycentrics(float2 PixelClip, float4 PointClip0, float4 PointClip1)
+{
+	const float2 RcpW = rcp(float2(PointClip0.w, PointClip1.w));
+	const float3 Pos0 = PointClip0.xyz * RcpW.x;
+	const float3 Pos1 = PointClip1.xyz * RcpW.y;
+	const float2 P10  = Pos1.xy - Pos0.xy;
+	const float InvNorm= rcp(dot(P10, P10));
+	const float2 PRel = PixelClip - Pos0.xy;
+	const float S = clamp(dot(P10, PRel) * InvNorm, 0.f, 1.f);
+
+	const float u = 1 - S;
+	const float v = S;
+	const float u_perspective = u * RcpW.x;
+	const float v_perspective = v * RcpW.y;
+	const float denom = rcp(u_perspective + v_perspective);
+	return float3(u_perspective * denom, v_perspective * denom, 0);
+}
+
+/** Calculates perspective correct barycentric coordinates and partial derivatives for a segment with a U Coordinate. */
+FBarycentrics CalculateSegmentBarycentrics(float2 PixelClip, float4 PointClip0, float4 PointClip1, float2 ViewInvSize)
+{
+	const float3 V   = GetSegmentBarycentrics(PixelClip,                                   PointClip0, PointClip1);
+	const float3 V10 = GetSegmentBarycentrics(PixelClip + float2(2.0f * ViewInvSize.x, 0), PointClip0, PointClip1);
+	const float3 V01 = GetSegmentBarycentrics(PixelClip + float2(0,-2.0f * ViewInvSize.y), PointClip0, PointClip1);
+
+	FBarycentrics Out;
+	Out.Value    = V;
+	Out.Value_dx = V10 - V;
+	Out.Value_dy = V01 - V;
+	return Out;
+}
+
 /** Calculates perspective correct barycentric coordinates and partial derivatives using screen derivatives. */
 FBarycentrics CalculateTriangleBarycentrics(float2 PixelClip, float4 PointClip0, float4 PointClip1, float4 PointClip2, float2 ViewInvSize)
 {

@@ -69,6 +69,7 @@ void FNaniteVisualizationData::Initialize()
 		AddVisualizationMode(TEXT("Voxels"), LOCTEXT("Voxels", "Voxels"), FModeType::Advanced, NANITE_VISUALIZE_VOXELS, false);
 		AddVisualizationMode(TEXT("Assemblies"), LOCTEXT("Assemblies", "Assemblies"), FModeType::Advanced, NANITE_VISUALIZE_ASSEMBLIES, false);
 		AddVisualizationMode(TEXT("Skinning"), LOCTEXT("Skinning", "Skinning"), FModeType::Advanced, NANITE_VISUALIZE_SKINNING, false);
+		AddVisualizationMode(TEXT("Curves"), LOCTEXT("Curves", "Curves"), FModeType::Advanced, NANITE_VISUALIZE_CURVES, false);
 
 		ConfigureConsoleCommand();
 

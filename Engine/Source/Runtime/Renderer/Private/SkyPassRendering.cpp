@@ -80,6 +80,7 @@ bool FSkyPassMeshProcessor::Process(
 			false, // 128bit
 			false, // bIsDebug
 			GBL_Default,
+			nullptr, // Mesh Shader
 			&SkyPassShaders.VertexShader,
 			&SkyPassShaders.PixelShader
 			))
@@ -205,6 +206,7 @@ void FSkyPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& S
 			false, // 128bit
 			false, // bIsDebug
 			GBL_Default,
+			nullptr, // Mesh Shader
 			&SkyPassShaders.VertexShader,
 			&SkyPassShaders.PixelShader
 		))

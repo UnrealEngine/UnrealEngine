@@ -262,8 +262,22 @@ static FAutoConsoleVariableRef CVarEnableProxyInstanceTransform(TEXT("r.HairStra
 
 //------------------------------------------------------------------------------------------------------------
 
+bool UsesNanite(const UGroomComponent* In)
+{
+	return In && In->GroomAsset && In->GroomAsset->UsesNanite();
+}
+
 // Forward declaration of the GroomComponent function that is retrieving a ref counted group instance ptr given an index
 TRefCountPtr<FHairGroupInstance> GetRefCountedHairGroupInstance(const UGroomComponent* GroomComponent, const int32 GroupIndex);
+TRefCountPtr<FHairGroupInstance> GetRefCountedHairGroupInstance(const FNDIHairStrandsData* ProxyData)
+{
+	// When a groom asset use Nanite geometry, we don't support simulation and can't retrieve the HairInstance data.
+	if (ProxyData && !ProxyData->bUsesNanite)
+	{
+		return GetRefCountedHairGroupInstance(ProxyData->HairGroupInstSource.Get(), ProxyData->HairGroupIndex);
+	}
+	return nullptr;
+}
 
 //------------------------------------------------------------------------------------------------------------
 // Helper struct/function to extracting used resource prior to dispatching
@@ -1133,7 +1147,7 @@ void UNiagaraDataInterfaceHairStrands::SimCachePostReadFrame(void* OptionalPerIn
 				FMemMark MemMark(FMemStack::Get());
 				FRDGBuilder GraphBuilder(RHICmdList);
 
-				const TRefCountPtr<FHairGroupInstance> HairGroupInstance = GetRefCountedHairGroupInstance(ProxyData.HairGroupInstSource.Get(), ProxyData.HairGroupIndex);
+				const TRefCountPtr<FHairGroupInstance> HairGroupInstance = GetRefCountedHairGroupInstance(&ProxyData);
 				
 				FNiagaraDataBuffer& ParticlesBuffer = DataSet_RT->GetCurrentDataChecked();
 				if(!GEnableProxyInstanceTransform)
@@ -3532,8 +3546,7 @@ void UNiagaraDataInterfaceHairStrands::SetShaderParameters(const FNiagaraDataInt
 	FNDIHairStrandsProxy& DIProxy = Context.GetProxy<FNDIHairStrandsProxy>();
 	FNDIHairStrandsData* ProxyData = DIProxy.SystemInstancesToProxyData.Find(Context.GetSystemInstanceID());
 	
-	const TRefCountPtr<FHairGroupInstance> HairGroupInstance = ProxyData ?
-		GetRefCountedHairGroupInstance(ProxyData->HairGroupInstSource.Get(), ProxyData->HairGroupIndex) : nullptr;
+	const TRefCountPtr<FHairGroupInstance> HairGroupInstance = GetRefCountedHairGroupInstance(ProxyData);
 
 	FHairGroupInstanceRDG InstanceRDG = Convert(GraphBuilder, HairGroupInstance);
 	
@@ -3724,8 +3737,7 @@ void FNDIHairStrandsProxy::PostSimulate(const FNDIGpuComputePostSimulateContext&
 		return;
 	}
 
-	const TRefCountPtr<FHairGroupInstance> HairGroupInstance = ProxyData ?
-		GetRefCountedHairGroupInstance(ProxyData->HairGroupInstSource.Get(), ProxyData->HairGroupIndex) : nullptr;
+	const TRefCountPtr<FHairGroupInstance> HairGroupInstance = GetRefCountedHairGroupInstance(ProxyData);
 
 	// MGPU DeformedPositionBuffer copy after simulation
 	FHairStrandsDeformedResource* GuideDeformedBuffer = HairGroupInstance.IsValid() ? HairGroupInstance->Guides.DeformedResource : nullptr;

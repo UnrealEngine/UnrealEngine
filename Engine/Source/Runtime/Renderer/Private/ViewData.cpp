@@ -83,6 +83,7 @@ int32 FRendererViewDataManager::RegisterPrimaryView(const FViewInfo& ViewInfo)
 	Params.MaxPixelsPerEdgeMultipler = 1.0f;
 	Params.InstanceOcclusionQueryMask = ViewInfo.PrevViewInfo.InstanceOcclusionQueryMask;
 	Params.SceneRendererPrimaryViewId = ViewInfo.SceneRendererPrimaryViewId;
+	Nanite::SetViewFrameIndex(&ViewInfo, Params);
 
 	return RegisterView(Params);
 }

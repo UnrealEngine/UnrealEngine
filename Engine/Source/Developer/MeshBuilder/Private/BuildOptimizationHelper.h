@@ -271,6 +271,7 @@ public:
 		OriginalVertices.TangentX = Vertices.TangentX;
 		OriginalVertices.TangentY = Vertices.TangentY;
 		OriginalVertices.TangentZ = Vertices.TangentZ;
+		OriginalVertices.CurveRadius = Vertices.CurveRadius;
 		OriginalVertices.Color = Vertices.Color;
 		OriginalVertices.UVs = Vertices.UVs;
 
@@ -319,6 +320,10 @@ public:
 					Vertices.TangentX[Indices[Index]] = OriginalVertices.TangentX[OriginalIndices[Index]];
 					Vertices.TangentY[Indices[Index]] = OriginalVertices.TangentY[OriginalIndices[Index]];
 					Vertices.TangentZ[Indices[Index]] = OriginalVertices.TangentZ[OriginalIndices[Index]];
+					if (Vertices.CurveRadius.Num() > 0)
+					{
+						Vertices.CurveRadius[Indices[Index]] = OriginalVertices.CurveRadius[OriginalIndices[Index]];
+					}
 					if (Vertices.Color.Num() > 0)
 					{
 						Vertices.Color[Indices[Index]] = OriginalVertices.Color[OriginalIndices[Index]];

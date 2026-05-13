@@ -200,12 +200,21 @@ void ExportDebugViewPS(
 				{
 					uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 
-					FNanitePostDeformVertex Verts[3];
-					FetchAndDeformLocalNaniteVerts<3>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, TriIndices, 0, Verts);
-
 					FBarycentrics Barycentrics;
-					if (!Cluster.bVoxel)
+					if (Cluster.bCurve)
 					{
+						FNanitePostDeformVertex Verts[2];
+						FetchAndDeformLocalNaniteVerts<2>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, TriIndices, 0, Verts);
+						const float4 PointClip0 = mul(float4(mul(float4(Verts[0].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz, 1), NaniteView.TranslatedWorldToClip);
+						const float4 PointClip1 = mul(float4(mul(float4(Verts[1].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz, 1), NaniteView.TranslatedWorldToClip);
+			
+						const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
+						Barycentrics = CalculateSegmentBarycentrics(PixelClip, PointClip0, PointClip1, NaniteView.ViewSizeAndInvSize.zw);
+					}
+					else if (!Cluster.bVoxel)
+					{
+						FNanitePostDeformVertex Verts[3];
+						FetchAndDeformLocalNaniteVerts<3>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, TriIndices, 0, Verts);
 						const float4 PointClip0 = mul(float4(mul(float4(Verts[0].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz, 1), NaniteView.TranslatedWorldToClip);
 						const float4 PointClip1 = mul(float4(mul(float4(Verts[1].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz, 1), NaniteView.TranslatedWorldToClip);
 						const float4 PointClip2 = mul(float4(mul(float4(Verts[2].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz, 1), NaniteView.TranslatedWorldToClip);

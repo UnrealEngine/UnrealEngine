@@ -522,6 +522,8 @@ void RenderFrontLayerTranslucencyGBuffer(
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
 	bool bOutputExtendedGBuffer)
 {
+	// TODO: Implement Nanite support
+
 	const EMeshPass::Type MeshPass = EMeshPass::FrontLayerTranslucencyGBuffer;
 	const float ViewportScale = 1.0f;
 	FIntRect GBufferViewRect = GetScaledRect(View.ViewRect, ViewportScale);
@@ -651,6 +653,8 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	bool bRenderOnlyForVSMPageMarking)
 {
+	// TODO: Implement Nanite support
+
 	// bNeedFrontLayerData:
 	// 0 : No front layer
 	// 1 : Front layer data requested by Lumen reflection

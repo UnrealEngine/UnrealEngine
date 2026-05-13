@@ -942,8 +942,11 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 
 					FNaniteRasterPipeline& RasterPipeline = MaterialSectionData.RasterPipeline;
 					RasterPipeline.RasterMaterial = MaterialSection.RasterMaterialProxy;
+
+					RasterPipeline.bTranslucent |= MaterialSection.bTranslucent;
 					RasterPipeline.bIsTwoSided = !!MaterialSection.MaterialRelevance.bTwoSided;
 					RasterPipeline.bCastShadow = MaterialSection.bCastShadow;
+					
 					// Spline and Skinned mesh are mutually exclusive
 					RasterPipeline.bSkinnedMesh = NaniteProxy->IsSkinnedMesh();
 					if (RasterPipeline.bSkinnedMesh)
@@ -985,31 +988,45 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 					RasterPipeline.IsPSOPrecaching(Scene->GetFeatureLevel(), MaterialSectionData.RasterAsyncPSOCompilationEvents);
 
 					FNaniteShadingPipeline& TriangleShadingPipeline = MaterialSectionData.TriangleShadingPipeline;
-					switch (MeshPassIndex)
+					if (RasterPipeline.bTranslucent)
 					{
-						case ENaniteMeshPass::BasePass:
-						{
-							bool bLoaded = LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, false, TriangleShadingPipeline);
-							check(bLoaded);
-
-							FNaniteShadingPipeline& VoxelShadingPipeline = MaterialSectionData.VoxelShadingPipeline;
-							if (MaterialSection.bHasVoxels)
-							{
-								LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, true, VoxelShadingPipeline);
-							}
-							break;
-						}
-						case ENaniteMeshPass::LumenCardCapture:
-						{
-							LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline, MaterialSectionData.TriangleShadingAsyncPSOCompilationEvents);
-							break;
-						}
-						case ENaniteMeshPass::MaterialCache:
-						{
-							LoadMaterialCacheNaniteShadingPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline);
-							break;
-						}
+						check(!MaterialSection.bHasVoxels); // TODO: Not implemented
+						bool bLoaded = LoadTranslucencyPassPipeline(*Scene, NaniteProxy, MaterialSection, RasterPipeline);
 					}
+					else
+					{
+						switch (MeshPassIndex)
+						{
+							case ENaniteMeshPass::BasePass:
+							{
+								bool bLoaded = LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, false, false, TriangleShadingPipeline);
+								check(bLoaded);
+
+								FNaniteShadingPipeline& VoxelShadingPipeline = MaterialSectionData.VoxelShadingPipeline;
+								if (MaterialSection.bHasVoxels)
+								{
+									LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, true, false, VoxelShadingPipeline);
+								}
+
+								FNaniteShadingPipeline& CurveShadingPipeline = MaterialSectionData.CurveShadingPipeline;
+								if (MaterialSection.bHasCurves)
+								{
+									LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, false, true, CurveShadingPipeline);
+								}
+								break;
+							}
+							case ENaniteMeshPass::LumenCardCapture:
+							{
+								LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline, MaterialSectionData.TriangleShadingAsyncPSOCompilationEvents);
+								break;
+							}
+							case ENaniteMeshPass::MaterialCache:
+							{
+								LoadMaterialCacheNaniteShadingPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline);
+								break;
+							}
+						}
+					} // Translucent
 				}
 			}
 		}

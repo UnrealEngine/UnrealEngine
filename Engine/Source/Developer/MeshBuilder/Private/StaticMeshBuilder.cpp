@@ -548,6 +548,9 @@ static void BuildNaniteFallbackMeshDescription(
 			);
 		}
 
+		// No CurveRadius for static meshes
+		check(InMeshData.Vertices.CurveRadius.Num() == 0);
+
 		const float BinormalSign = GetBasisDeterminantSign(FVector(TangentX), FVector(TangentY), FVector(TangentZ));
 		const FColor Color = InMeshData.Vertices.Color.IsValidIndex(InVertIndex) ?
 			InMeshData.Vertices.Color[InVertIndex] : FColor::White;
@@ -1497,6 +1500,7 @@ struct FPendingVertex
 	FVector3f TangentX;
 	FVector3f TangentY;
 	FVector3f TangentZ;
+	float CurveRadius;
 	FColor Color;
 	TStaticArray<FVector2f, MAX_STATIC_TEXCOORDS> UVs;
 };
@@ -1522,6 +1526,14 @@ bool AreVerticesEqual(const FPendingVertex& Vertex, const FMeshBuildVertexData& 
 	if (!NormalsEqual(Vertex.TangentY, VertexData.TangentY[CompareVertex]))
 	{
 		return false;
+	}
+
+	if (VertexData.CurveRadius.Num() > 0)
+	{
+		if (Vertex.CurveRadius != VertexData.CurveRadius[CompareVertex])
+		{
+			return false;
+		}
 	}
 
 	if (VertexData.Color.Num() > 0)
@@ -1582,6 +1594,9 @@ void BuildVertexBuffer(
 	bool bValidColors = false;
 	const int32 NumTextureCoord = VertexInstanceUVs.IsValid() ? VertexInstanceUVs.GetNumChannels() : 0;
 	const FVector3f BuildScale(BuildSettings.BuildScale3D);
+
+	// No curve radius for meshes
+	const bool bValidCurveRadius = false;
 
 	// set up vertex buffer elements
 	BuildVertexData.Position.Reserve(NumVertexInstances);

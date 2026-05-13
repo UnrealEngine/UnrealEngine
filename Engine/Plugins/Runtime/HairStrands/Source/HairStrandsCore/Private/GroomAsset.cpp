@@ -46,17 +46,19 @@
 #include "RenderGraphBuilder.h"
 #include "UObject/DevObjectVersion.h"
 #include "GroomVisualizationData.h"
+#include "NaniteGroomBuilder.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #endif
+#include "Misc/CoreMisc.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GroomAsset)
 
-
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "PlatformInfo.h"
 #endif
 
@@ -118,6 +120,84 @@ uint32 GetAssetNameHash(const FString& In)
 static int32 GHairMaxSimulatedLOD = -1;
 static FAutoConsoleVariableRef CVarHairMaxSimulatedLOD(TEXT("r.HairStrands.MaxSimulatedLOD"), GHairMaxSimulatedLOD, TEXT("Maximum hair LOD to be simulated"));
 static bool IsHairLODSimulationEnabled(const int32 LODIndex) { return (LODIndex >= 0 && (GHairMaxSimulatedLOD < 0 || (GHairMaxSimulatedLOD >= 0 && LODIndex <= GHairMaxSimulatedLOD))); }
+
+static int32 GHairStrandsUsesNaniteGroom = 0;
+static FAutoConsoleVariableRef CVarHairStrandsUsesNaniteGroom(TEXT("r.HairStrands.Nanite"), GHairStrandsUsesNaniteGroom, TEXT("Experimental: Use Nanite to render groom geometry. Works only with non-simulated grooms and is incompatible with groom binding."), ECVF_ReadOnly);
+static bool UsesNaniteGroom()
+{
+	return NaniteCurvesSupported() && GHairStrandsUsesNaniteGroom > 0;
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+// Nanite
+bool UGroomAsset::UsesNanite() const
+{
+	return GetRenderData() != nullptr;
+}
+
+FGroomAssetRenderData* UGroomAsset::GetRenderData()
+{
+	return RenderData.Get();
+}
+
+const FGroomAssetRenderData* UGroomAsset::GetRenderData() const
+{
+	return RenderData.Get();
+}
+
+void UGroomAsset::SetRenderData(TUniquePtr<class FGroomAssetRenderData>&& InRenderData)
+{
+	RenderData = MoveTemp(InRenderData);
+}
+
+bool UGroomAsset::HasValidNaniteData() const
+{
+	if (const FGroomAssetRenderData* SMRenderData = GetRenderData())
+	{
+		return SMRenderData->HasValidNaniteData();
+	}
+
+	return false;
+}
+
+bool UGroomAsset::HasNaniteFallbackMesh(EShaderPlatform ShaderPlatform) const
+{	
+	return false;
+}
+
+#if WITH_EDITOR
+void UGroomAsset::ClearAllCachedCookedPlatformData()
+{
+	if (UsesNaniteGroom())
+	{
+		if (FGroomAssetRenderData* SMRenderData = GetRenderData())
+		{
+			SMRenderData->GetResources()->DropBulkData();
+		}
+	}
+
+	Super::ClearAllCachedCookedPlatformData();
+}
+#endif
+
+UMaterialInterface* UGroomAsset::GetNaniteAuditMaterial(int32 MaterialIndex) const
+{
+	UMaterialInterface* Out = nullptr;
+	if (GetHairGroupsMaterials().IsValidIndex(MaterialIndex))
+	{
+		Out = GetHairGroupsMaterials()[MaterialIndex].Material;
+	}
+	return Out;
+}
+
+const Nanite::FMaterialAudit* UGroomAsset::GetNaniteMaterials() const
+{
+	if (const FGroomAssetRenderData* LocalRenderData = GetRenderData())
+	{
+		return LocalRenderData->GetMaterialAudit();
+	}
+	return nullptr;
+}
 
 /////////////////////////////////////////////////////////////////////////////////////////
 // Asset dump function
@@ -902,6 +982,26 @@ void UGroomAsset::Serialize(FArchive& Ar)
 		// Old format serialized the computed groom data directly, but are no longer supported
 		UE_LOGF(LogHairStrands, Error, "[Groom] The groom asset %ls is too old. Please reimported the groom from its original source file.", *GetName());
 	}
+
+	// Basic handling of Nanite resources
+	if (UsesNaniteGroom())
+	{
+		#if WITH_EDITOR
+		if (bIsCookedOrCooking && DoesTargetPlatformSupportNanite(Ar.CookingTarget()))
+		{			
+			GetRenderData()->Serialize(Ar, this, true);
+		}
+		#else
+		if (DoesPlatformSupportNanite(GMaxRHIShaderPlatform))
+		{
+			check(Ar.IsLoading());
+			SetRenderData(MakeUnique<FGroomAssetRenderData>());
+			GetRenderData()->InitNaniteResources();
+			GetRenderData()->Serialize(Ar, this, true);
+			GetRenderData()->BuildMaterials(this);
+		}
+		#endif
+	}
 }
 
 UGroomAsset::UGroomAsset(const FObjectInitializer& ObjectInitializer)
@@ -1129,6 +1229,11 @@ void UGroomAsset::InitResources()
 	InitCardsResources();
 	InitMeshesResources();
 
+	if (FGroomAssetRenderData* LocalRenderData = GetRenderData())
+	{
+		LocalRenderData->InitResources(GetWorld() ? GetWorld()->GetFeatureLevel() : ERHIFeatureLevel::Num, this);
+	}
+
 	bIsInitialized = true;
 }
 
@@ -1144,6 +1249,11 @@ void UGroomAsset::ReleaseResource()
 		ReleaseStrandsResource(GroupIndex);
 		ReleaseCardsResource(GroupIndex);
 		ReleaseMeshesResource(GroupIndex);
+	}
+
+	if (FGroomAssetRenderData* LocalRenderData = GetRenderData())
+	{
+		LocalRenderData->ReleaseResources();
 	}
 }
 
@@ -2603,6 +2713,20 @@ bool UGroomAsset::CacheDerivedDatas()
 	{
 		bSucceed = bSucceed && CacheDerivedData(GroupIndex);
 	}
+
+	#if WITH_EDITOR
+	if (UsesNaniteGroom())
+	{
+		// Cache derived data for the running platform.
+		ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
+		ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
+		if (DoesTargetPlatformSupportNanite(RunningPlatform))
+		{
+			SetRenderData(MakeUnique<FGroomAssetRenderData>());
+			GetRenderData()->Cache(RunningPlatform, this/*, LODSettings*/);
+		}
+	}
+	#endif
 
 	if (bSucceed)
 	{

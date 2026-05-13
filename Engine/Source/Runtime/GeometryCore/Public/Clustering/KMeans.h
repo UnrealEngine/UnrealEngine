@@ -68,20 +68,22 @@ public:
 
 	TVectorType DivideBy(int32 Index, int32 InDivider)
 	{ 
+		typedef typename TVectorType::FReal NumericType;
+
 		#if PLATFORM_SUPPORT_FLOATING_INTERLOCKED_ADD
 		if (bUseAtomicType)
 		{
 			TVectorType Out;
 			for (uint32 ComponentIndex = 0; ComponentIndex < TVectorType::NumComponents; ++ComponentIndex)
 			{
-				Out[ComponentIndex] = AtomicValues[ComponentIndex][Index] / InDivider;
+				Out[ComponentIndex] = NumericType(AtomicValues[ComponentIndex][Index]) / NumericType(InDivider);
 			}
 			return Out;
 		}
 		else
 		#endif
 		{
-			return Values[Index] / InDivider;
+			return Values[Index] / NumericType(InDivider);
 		}
 	}
 

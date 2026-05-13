@@ -784,7 +784,7 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 		SharedContext.FeatureLevel = Scene->GetFeatureLevel();
 		SharedContext.ShaderPlatform = Scene->GetShaderPlatform();
 		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
-		SharedContext.Pipeline = Nanite::EPipeline::HitProxy;
+		SharedContext.Pipeline = Nanite::ERasterPipeline::HitProxy;
 
 		FIntRect HitProxyTextureRect(0, 0, HitProxyTextureSize.X, HitProxyTextureSize.Y);
 

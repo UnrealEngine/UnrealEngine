@@ -964,6 +964,7 @@ static const FName UsageColumnIds[] = {
 	"CID_UsageVirtualHeightfieldMesh",
 	"CID_UsageNanite",
 	"CID_UsageVoxels",
+	"CID_UsageCurves",
 	"CID_UsageVolumetricCloud",
 	"CID_UsageHeterogeneousVolumes",
 	"CID_UsageStaticMesh",
