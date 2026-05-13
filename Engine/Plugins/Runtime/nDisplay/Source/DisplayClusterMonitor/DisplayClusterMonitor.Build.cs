@@ -10,6 +10,7 @@ public class DisplayClusterMonitor : ModuleRules
 			new string[] {
 				"DisplayCluster",
 				"DisplayClusterConfiguration",
+				"DisplayClusterShaders",
 				"Engine",
 				"MediaIOCore",
 				"NDIMedia",

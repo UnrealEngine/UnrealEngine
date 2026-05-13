@@ -10,6 +10,7 @@
 #include "Shaders/DisplayClusterShadersGenerateMips.h"
 #include "Shaders/DisplayClusterShadersMedia.h"
 #include "Shaders/DisplayClusterShadersOverlay.h"
+#include "Shaders/DisplayClusterShadersTransformTexture.h"
 #include "Shaders/DisplayClusterShadersPreprocess_UVLightCards.h"
 #include "Shaders/DisplayClusterShadersPostprocess_Blur.h"
 #include "Shaders/DisplayClusterShadersPostprocess_OutputRemap.h"
@@ -79,6 +80,11 @@ void FDisplayClusterShadersModule::AddPQToLinearPass(FRDGBuilder& GraphBuilder, 
 void FDisplayClusterShadersModule::AddDrawOverlayPass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_Overlay& Parameters) const
 {
 	FDisplayClusterShadersOverlay::AddOverlayBlendingPass(GraphBuilder, Parameters);
+}
+
+void FDisplayClusterShadersModule::AddTransformTexturePass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_TransformTexture& Parameters) const
+{
+	FDisplayClusterShadersTransformTexture::AddTransformTexturePass(GraphBuilder, Parameters);
 }
 
 TSharedRef<IDisplayClusterShadersTextureUtils> FDisplayClusterShadersModule::CreateTextureUtils_RenderThread(FRHICommandListImmediate& RHICmdList) const

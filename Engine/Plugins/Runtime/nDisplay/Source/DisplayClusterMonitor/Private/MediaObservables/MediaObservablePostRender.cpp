@@ -3,13 +3,17 @@
 #include "MediaObservables/MediaObservablePostRender.h"
 
 #include "Render/IDisplayClusterRenderManager.h"
+#include "Render/Projection/IDisplayClusterProjectionPolicy.h"
 #include "Render/Viewport/IDisplayClusterViewport.h"
 #include "Render/Viewport/IDisplayClusterViewportManager.h"
 #include "Render/Viewport/IDisplayClusterViewportProxy.h"
 
+#include "ShaderParameters/DisplayClusterShaderParameters_TransformTexture.h"
+
 #include "DisplayClusterMonitorLog.h"
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
+#include "IDisplayClusterShaders.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 
@@ -18,9 +22,7 @@ namespace UE::nDisplay::Monitor
 {
 	FMediaObservablePostRender::FMediaObservablePostRender(const FGuid& InObservableId, const FString& InObservableName, const FString& InResourceId)
 		: FMediaObservableBase(InObservableId, InObservableName, InResourceId)
-	{
-	}
-
+	{ }
 
 	bool FMediaObservablePostRender::StartCapture()
 	{
@@ -78,10 +80,44 @@ namespace UE::nDisplay::Monitor
 			{
 				if (Textures.Num() > 0 && Regions.Num() > 0 && Textures[0])
 				{
-					FRDGTextureRef SrcTextureRef = RegisterExternalTexture(GraphBuilder, Textures[0], TEXT("DCObservablePostRender"));
+					// Is frustum currently rotated?
+					bool bFrustumRotated = false;
+					if (const TSharedPtr<IDisplayClusterProjectionPolicy> ProjectionPolicy = ViewportProxy->GetProjectionPolicy_RenderThread())
+					{
+						bFrustumRotated = ProjectionPolicy->IsFrustumRotatedToFitContextSize_RenderThread(ViewportProxy, 0);
+					}
 
-					FMediaOutputTextureInfo TextureInfo{ SrcTextureRef, Regions[0] };
-					ExportMediaData_RenderThread(GraphBuilder, TextureInfo);
+					// If the frustum is rotated, undo the rotation before capturing
+					if (bFrustumRotated)
+					{
+						// Prepare request data
+						FDisplayClusterShaderParameters_TransformTexture TransformParams;
+						TransformParams.InputTexture      = RegisterExternalTexture(GraphBuilder, Textures[0], TEXT("nD.ViewportToRotate"));
+						TransformParams.InputRegion       = Regions[0];
+						TransformParams.TranformationType = FDisplayClusterShaderParameters_TransformTexture::ETranformation::Rotation_270; // 90 ccw
+
+						// Rotate the texture back. We don't provide any output textures, it will be created automatically
+						IDisplayClusterShaders::Get().AddTransformTexturePass(GraphBuilder, TransformParams);
+
+						// Now capture the un-rotated texture
+						if (TransformParams.OutputTexture)
+						{
+							ExportMediaData_RenderThread(
+								GraphBuilder,
+								FMediaOutputTextureInfo
+								{
+									.Texture = TransformParams.OutputTexture,
+									.Region  = { FIntPoint::ZeroValue, TransformParams.OutputTexture->Desc.Extent}, // capture whole output
+								});
+						}
+					}
+					// Otherwise, capture it as is
+					else
+					{
+						FRDGTextureRef SrcTextureRef = RegisterExternalTexture(GraphBuilder, Textures[0], TEXT("DCObservablePostRender"));
+						FMediaOutputTextureInfo TextureInfo{ SrcTextureRef, Regions[0] };
+						ExportMediaData_RenderThread(GraphBuilder, TextureInfo);
+					}
 				}
 			}
 		}

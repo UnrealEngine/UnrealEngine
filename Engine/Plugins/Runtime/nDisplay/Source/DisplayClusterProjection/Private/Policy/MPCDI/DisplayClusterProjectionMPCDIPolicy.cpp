@@ -309,6 +309,18 @@ bool FDisplayClusterProjectionMPCDIPolicy::IsFrustumRotatedToFitContextSize(IDis
 	return false;
 }
 
+bool FDisplayClusterProjectionMPCDIPolicy::IsFrustumRotatedToFitContextSize_RenderThread(const IDisplayClusterViewportProxy* InViewportProxy, const uint32 InContextNum)
+{
+	check(IsInRenderingThread());
+
+	if (WarpBlendContexts_Proxy.IsValidIndex(InContextNum))
+	{
+		return WarpBlendContexts_Proxy[InContextNum].bFrustumRotated;
+	}
+
+	return false;
+}
+
 bool FDisplayClusterProjectionMPCDIPolicy::IsWarpBlendSupported(const IDisplayClusterViewport* InViewport) const
 {
 	return true;
