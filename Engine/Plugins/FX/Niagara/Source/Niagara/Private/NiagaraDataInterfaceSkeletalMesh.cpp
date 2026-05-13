@@ -2041,14 +2041,14 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		if (SkinnedMesh->GetLODInfo(CachedLODIdx)->bAllowCPUAccess)
 		{
 			const bool LODDataNumVerticesCorrect = CachedLODData->GetNumVertices() > 0;
-			const bool LODDataPositonNumVerticesCorrect = CachedLODData->StaticVertexBuffers.PositionVertexBuffer.GetNumVertices() > 0;
+			const bool LODDataPositionNumVerticesCorrect = CachedLODData->StaticVertexBuffers.PositionVertexBuffer.GetNumVertices() > 0;
 			const bool SkinWeightBufferNumVerticesCorrect = SkinWeightBuffer->GetNumVertices() > 0;
 			const bool bIndexBufferValid = CachedLODData->MultiSizeIndexContainer.IsIndexBufferValid();
 			const bool bIndexBufferFound = bIndexBufferValid && (CachedLODData->MultiSizeIndexContainer.GetIndexBuffer() != nullptr);
 			const bool bIndexBufferNumCorrect = bIndexBufferFound && (CachedLODData->MultiSizeIndexContainer.GetIndexBuffer()->Num() > 0);
 
 			bAllowCPUMeshDataAccess = LODDataNumVerticesCorrect &&
-				LODDataPositonNumVerticesCorrect &&
+				LODDataPositionNumVerticesCorrect &&
 				SkinWeightBufferNumVerticesCorrect &&
 				bIndexBufferValid &&
 				bIndexBufferFound &&
