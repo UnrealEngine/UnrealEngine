@@ -4,7 +4,9 @@
 
 #include "DynamicMeshEditor.h"
 #include "InteractiveToolManager.h"
+#include "MeshPartition.h"
 #include "MeshPartitionComponentBackedTarget.h"
+#include "MeshPartitionPreviewSection.h"
 #include "MeshPartitionSectionToolTarget.h"
 #include "MeshBoundaryLoops.h"
 #include "MeshOpPreviewHelpers.h"
@@ -39,7 +41,10 @@ UInteractiveTool* UStitchToolBuilder::BuildTool(const FToolBuilderState& InScene
 			Target = InSceneState.TargetManager->BuildTarget(Component, GetTargetRequirements());
 		}
 		// Then find another non-megamesh target which meet the base requirements. This will be the target mesh to stitch into the megamesh.
-		else if (TargetToStitch == nullptr)
+		// Skip components that belong to a MeshPartition (preview sections or the MeshPartition actor itself).
+		else if (TargetToStitch == nullptr
+			&& !Component->GetOwner()->IsA<MeshPartition::APreviewSection>()
+			&& !Component->GetOwner()->IsA<MeshPartition::AMeshPartition>())
 		{
 			TargetToStitch = InSceneState.TargetManager->BuildTarget(Component, GetStitchableTargetRequirements());
 		}
@@ -69,7 +74,9 @@ bool UStitchToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) con
 			++NumMegaMeshTargets;
 		}
 		// Then collect all other non-megamesh targets which meet the base requirements. These will be the target meshes to stitch into the megamesh.
-		else
+		// Skip components that belong to a MeshPartition (preview sections or the MeshPartition actor itself).
+		else if (!Component->GetOwner()->IsA<MeshPartition::APreviewSection>()
+			&& !Component->GetOwner()->IsA<MeshPartition::AMeshPartition>())
 		{
 			++NumStitchableMeshes;
 		}
