@@ -83,6 +83,8 @@ namespace uba
 		u32 memoryGroupId = 0; // Group that calculates average of memory usage.
 
 		u64 predictedMemoryUsage = 0; // If zero, this will not be used for memory predictions
+
+		bool skipAsSuccessWhenScheduled = false; // If set to true, then this process will be seen as successful straight away when scheduled
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

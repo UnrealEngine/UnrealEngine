@@ -86,6 +86,7 @@ namespace uba
 
 		CacheFetchInfo* cacheInfo = nullptr;
 
+		u64 predictedMemoryUsage = 0;
 		const u8* knownInputs;
 		const u8* knownOutputs;
 		u32 knownInputsCount;
@@ -93,7 +94,7 @@ namespace uba
 		float weight = 1.0f;
 		u32 cacheBucketId = 0; // Zero means this process will not check cache
 		u32 memoryGroupId = 0; // Zero means no memory group so this process will not be taken into account in memory allocations
-		u64 predictedMemoryUsage = 0;
+		bool skipAsSuccessWhenScheduled = false;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -133,17 +134,19 @@ namespace uba
 	class SkippedProcess : public Process
 	{
 	public:
-		SkippedProcess(const ProcessStartInfo& i) : startInfo(i) {}
-		virtual u32 GetExitCode() override { return ProcessCancelExitCode; }
+		SkippedProcess(const ProcessStartInfo& i, u32 exitCode) : m_startInfo(i), m_exitCode(exitCode) {}
+		virtual u32 GetExitCode() override { return m_exitCode; }
 		virtual bool HasExited() override { return true; }
 		virtual bool WaitForExit(u32 millisecondsTimeout) override{ return true; }
-		virtual const ProcessStartInfo& GetStartInfo() const override { return startInfo; }
+		virtual const ProcessStartInfo& GetStartInfo() const override { return m_startInfo; }
 		virtual const Vector<ProcessLogLine>& GetLogLines() const override { static Vector<ProcessLogLine> v{ProcessLogLine{TC("Skipped"), LogEntryType_Warning}}; return v; }
 		virtual const Vector<u8>& GetTrackedInputs() const override { static Vector<u8> v; return v;}
 		virtual const Vector<u8>& GetTrackedOutputs() const override { static Vector<u8> v; return v;}
+		virtual u64 GetTotalWallTime() const override { return 0; }
 		virtual bool IsRemote() const override { return false; }
 		virtual ProcessExecutionType GetExecutionType() const override { return ProcessExecutionType_Skipped; }
-		ProcessStartInfoHolder startInfo;
+		ProcessStartInfoHolder m_startInfo;
+		u32 m_exitCode;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -399,6 +402,7 @@ namespace uba
 		info2->weight = info.weight;
 		info2->cacheBucketId = info.cacheBucketId;
 		info2->memoryGroupId = info.memoryGroupId;
+		info2->skipAsSuccessWhenScheduled = info.skipAsSuccessWhenScheduled;
 		info2->predictedMemoryUsage = info.predictedMemoryUsage;
 
 		const ApplicationRules* rules = m_session.GetRules(*info2);
@@ -1737,6 +1741,18 @@ namespace uba
 				};
 			UBA_ASSERT(si.rules);
 
+			if (info->skipAsSuccessWhenScheduled)
+			{
+				m_session.GetWorkManager().AddWork([si](const WorkContext& context)
+				{
+					ProcessHandle ph(new SkippedProcess(si, 0));
+					ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
+					if (auto func = si.exitedFunc)
+						func(si.userData, ph, exitedResponse);
+				}, 1, TC("Skip"), ColorWork);
+				return true;
+			}
+
 			if (isLocal)
 				m_session.RunProcess(si, true, canDetour);
 			else
@@ -2061,7 +2077,7 @@ namespace uba
 
 	void Scheduler::SkipProcess(ProcessStartInfo2& info)
 	{
-		ProcessHandle ph(new SkippedProcess(info));
+		ProcessHandle ph(new SkippedProcess(info, ProcessCancelExitCode));
 		ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
 		if (auto func = info.exitedFunc)
 			func(info.userData, ph, exitedResponse);
