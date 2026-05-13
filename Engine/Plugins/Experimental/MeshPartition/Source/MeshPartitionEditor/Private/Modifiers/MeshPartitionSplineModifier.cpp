@@ -131,15 +131,13 @@ namespace MegaMeshSplineModifierLocals
 }
 
 USplineModifier::USplineModifier()
-	: SplineDelegateHelper(MakeUnique<FSplineDelegateHelper>(this, [this]()
-		{
-			CurrentCachedData.Reset();
-			OnChanged(ComputeBounds(), EChangeType::StateChange);
-		}))
 {
 }
 
-USplineModifier::~USplineModifier() = default;
+USplineModifier::~USplineModifier()
+{
+	UnregisterSplineDelegates();
+}
 
 void USplineModifier::PreEditChange(FProperty* InPropertyAboutToChange)
 {
@@ -194,9 +192,9 @@ void USplineModifier::PostEditChangeProperty(FPropertyChangedEvent& InPropertyCh
 	}
 	else if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(USplineModifier, SplinePtr))
 	{
-		// Handle when the bound spline component is changed; Register handles unregistering any previously bound spline as well
+		// Handle when the bound spline component is changed; note RegisterSplineDelegates handles unregistering any previously bound spline as well
 		CurrentCachedData.Reset();
-		SplineDelegateHelper->Register(GetSplineComponent());
+		RegisterSplineDelegates();
 	}
 }
 
@@ -255,13 +253,13 @@ void USplineModifier::InitializeModifier()
 
 	if (TemplateSplineComponentName.IsEmpty())
 	{
-		SplineDelegateHelper->Register(GetSplineComponent());
+		RegisterSplineDelegates();
 		return;
 	}
 
 	if (SplinePtr.IsValid() && SplinePtr->GetName() == TemplateSplineComponentName)
 	{
-		SplineDelegateHelper->Register(GetSplineComponent());
+		RegisterSplineDelegates();
 		return;
 	}
 
@@ -276,18 +274,18 @@ void USplineModifier::InitializeModifier()
 			if ((SplineComponent->GetName() == TemplateSplineComponentName) && (SplineComponent->GetOwner() == GetOwner()))
 			{
 				SetSplineComponent(SplineComponent);
-				// SetSplineComponent registers spline delegates
+				// SetSplineComponent calls RegisterSplineDelegates
 				return;
 			}
 		}
 	}
 
-	SplineDelegateHelper->Register(GetSplineComponent());
+	RegisterSplineDelegates();
 }
 
 void USplineModifier::UninitializeModifier()
 {
-	SplineDelegateHelper->Unregister();
+	UnregisterSplineDelegates();
 
 	if (EdgeFalloffCurve && EdgeFalloffUpdateHandle.IsValid())
 	{
@@ -295,6 +293,74 @@ void USplineModifier::UninitializeModifier()
 	}
 
 	Super::UninitializeModifier();
+}
+
+void USplineModifier::RegisterSplineDelegates()
+{
+	UnregisterSplineDelegates();
+
+	USplineComponent* const Spline = GetSplineComponent();
+	if (!Spline)
+	{
+		return;
+	}
+
+	RegisteredSpline = Spline;
+
+	OnSplineTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddWeakLambda(this,
+		[this](UObject* Object, const FTransactionObjectEvent& Transaction)
+		{
+			if (Object == RegisteredSpline.Get() && Transaction.GetEventType() == ETransactionObjectEventType::UndoRedo)
+			{
+				CurrentCachedData.Reset();
+				OnChanged(ComputeBounds(), EChangeType::StateChange);
+			}
+		});
+
+	// OnSplineChanged fires on spline property changes (see USplineComponent::PostEditChangeChainProperty)
+	OnSplineChangedHandle = Spline->GetOnSplineChanged().AddWeakLambda(this,
+		[this]()
+		{
+			CurrentCachedData.Reset();
+			OnChanged(ComputeBounds(), EChangeType::StateChange);
+		});
+}
+
+void USplineModifier::UnregisterSplineDelegates()
+{
+	if (OnSplineTransactedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectTransacted.Remove(OnSplineTransactedHandle);
+		OnSplineTransactedHandle.Reset();
+	}
+
+	if (OnSplineChangedHandle.IsValid())
+	{
+		// Use the spline we bound to, not the current one: SplinePtr may have been swapped to a different instance.
+		if (USplineComponent* const Spline = RegisteredSpline.Get())
+		{
+			Spline->GetOnSplineChanged().Remove(OnSplineChangedHandle);
+		}
+		OnSplineChangedHandle.Reset();
+	}
+
+	RegisteredSpline.Reset();
+}
+
+void USplineModifier::PostEditComponentMove(bool bFinished)
+{
+	// Catches spline-point moves; property edits (bClosedLoop, etc.) come through OnSplineChanged.
+	if (bFinished && CurrentCachedData)
+	{
+		USplineComponent* Spline = GetSplineComponent();
+
+		if (!Spline || Spline->GetVersion() != LastSplineVersion)
+		{
+			CurrentCachedData.Reset();
+		}
+	}
+
+	Super::PostEditComponentMove(bFinished);
 }
 
 
@@ -333,7 +399,7 @@ void USplineModifier::SetSplineComponent(USplineComponent* Spline, bool bUpdate)
 	{
 		// Silent mode: assign without firing PostEditChangeProperty, so register here directly.
 		SplinePtr = TSoftObjectPtr<USplineComponent>(FSoftObjectPath(Spline));
-		SplineDelegateHelper->Register(GetSplineComponent());
+		RegisterSplineDelegates();
 	}
 }
 
