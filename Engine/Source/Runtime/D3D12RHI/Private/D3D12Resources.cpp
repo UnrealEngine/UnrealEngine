@@ -144,7 +144,8 @@ FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 	// Back buffers may be referenced outside of command lists (during presents), however D3DX12Residency.h library
 	// uses fences tied to command lists to detect when it's safe to evict a resource, which is wrong for back buffers.
 	// External/shared resources may be referenced by command buffers in third-party code.
-	bRequiresResidencyTracking = !Desc.bExternal && !Desc.bBackBuffer;
+	const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
+	bRequiresResidencyTracking = !Desc.bExternal && !Desc.bBackBuffer && (!bMultiGPUEnabled || IsGPUOnly(InHeapType, HeapProps));
 #endif
 
 	// On Windows it's sadly enough not possible to get the GPU virtual address from the resource directly
@@ -709,7 +710,8 @@ void FD3D12Heap::SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, bool bIn
 	SetD3D12ObjectName(HeapIn, InName);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-	bRequiresResidencyTracking = true;
+	const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
+	bRequiresResidencyTracking = !bMultiGPUEnabled || IsGPUOnly(HeapDesc.Properties.Type, &HeapDesc.Properties);
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	// Create a buffer placed resource on the heap to extract the gpu virtual address
@@ -803,8 +805,12 @@ HRESULT FD3D12Adapter::CreateCommittedResource(
 	TRefCountPtr<ID3D12Resource> pResource;
 	const bool bRequiresInitialization = (InDesc.Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) != 0;
 	D3D12_HEAP_FLAGS HeapFlags = (bHeapNotZeroedSupported && !bRequiresInitialization) ? FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED : D3D12_HEAP_FLAG_NONE;
+
+	const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
+	const bool bIsGPUOnlyHeap = IsGPUOnly(HeapProps.Type);
+
 #if ENABLE_RESIDENCY_MANAGEMENT
-	if (!GD3D12StartResourceResident)
+	if (!GD3D12StartResourceResident && (!bMultiGPUEnabled || bIsGPUOnlyHeap))
 	{
 		HeapFlags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
 	}
@@ -856,7 +862,10 @@ HRESULT FD3D12Adapter::CreateCommittedResource(
 		// Set a default name (can override later).
 		SetD3D12ResourceName(*ppOutResource, Name);
 
-		(*ppOutResource)->StartTrackingForResidency();
+		if (!bMultiGPUEnabled || bIsGPUOnlyHeap)
+		{
+			(*ppOutResource)->StartTrackingForResidency();
+		}
 		
 
 		TraceMemoryAllocation(*ppOutResource);

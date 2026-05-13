@@ -78,8 +78,12 @@ void FD3D12MemoryPool::Init()
 		{
 			Desc.Flags |= FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED;
 		}
+
+		const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
+		const bool bIsGPUOnlyHeap = IsGPUOnly(InitConfig.HeapType);
+
 #if ENABLE_RESIDENCY_MANAGEMENT
-		if (!GD3D12StartResourceResident)
+		if (!GD3D12StartResourceResident && (!bMultiGPUEnabled || bIsGPUOnlyHeap))
 		{
 			Desc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
 		}
@@ -101,7 +105,10 @@ void FD3D12MemoryPool::Init()
 		BackingHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask(), TraceHeapId);
 		BackingHeap->SetHeap(Heap, TEXT("PoolAllocator Heap"));
 
-		BackingHeap->BeginTrackingResidency(Desc.SizeInBytes);
+		if (!bMultiGPUEnabled || bIsGPUOnlyHeap)
+		{
+			BackingHeap->BeginTrackingResidency(Desc.SizeInBytes);
+		}
 	}
 	else
 	{
@@ -479,8 +486,11 @@ void FD3D12PoolAllocator::AllocateResource(
 				HeapDesc.Flags |= D3D12_HEAP_FLAG_SHARED;
 			}
 
+			const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
+			const bool bIsGPUOnlyHeap = IsGPUOnly(InitConfig.HeapType);
+
 #if ENABLE_RESIDENCY_MANAGEMENT
-			if (!GD3D12StartResourceResident)
+			if (!GD3D12StartResourceResident && (!bMultiGPUEnabled || bIsGPUOnlyHeap))
 			{
 				HeapDesc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
 			}
@@ -492,7 +502,10 @@ void FD3D12PoolAllocator::AllocateResource(
 			bool bTrack = false;
 			BackingHeap->SetHeap(Heap, InName, bTrack);
 
-			BackingHeap->BeginTrackingResidency(HeapDesc.SizeInBytes);
+			if (!bMultiGPUEnabled || bIsGPUOnlyHeap)
+			{
+				BackingHeap->BeginTrackingResidency(HeapDesc.SizeInBytes);
+			}
 
 			VERIFYD3D12RESULT(
 				Adapter->CreatePlacedResource(
