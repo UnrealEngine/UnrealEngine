@@ -11,7 +11,7 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeString.h"
-#include "MuT/NodeColour.h"
+#include "MuT/NodeColor.h"
 
 #include "Misc/Guid.h"
 

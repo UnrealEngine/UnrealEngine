@@ -13,9 +13,9 @@
 namespace UE::Mutable::Private
 {
 
-    /** Base class of any node that outputs a colour.
+    /** Base class of any node that outputs a color.
 	*/
-    class NodeColour : public Node
+    class NodeColor : public Node
     {
     public:
 
@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
     protected:
 
         /** Forbidden. Manage with the Ptr<> template. */
-        inline ~NodeColour() = default;
+        inline ~NodeColor() = default;
 
 	private:
 

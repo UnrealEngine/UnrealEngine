@@ -198,12 +198,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageMakeGrowMap::IsImagePlainConstant(FVector4f& colour) const
+	bool ASTOpImageMakeGrowMap::IsImagePlainConstant(FVector4f& color) const
 	{
 		bool res = false;
 		if (Mask.child())
 		{
-			Mask.child()->IsImagePlainConstant(colour);
+			Mask.child()->IsImagePlainConstant(color);
 		}
 		return res;
 	}

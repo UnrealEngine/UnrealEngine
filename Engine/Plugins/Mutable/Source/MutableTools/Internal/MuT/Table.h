@@ -30,7 +30,7 @@ namespace UE::Mutable::Private
 
 
 	//! A table that contains many rows and defines attributes like meshes, images,
-	//! colours, etc. for every column. It is useful to define a big number of similarly structured
+	//! colors, etc. for every column. It is useful to define a big number of similarly structured
 	//! objects, by using the NodeDatabase in a model expression.
 	//! \ingroup model
 	class FTable : public RefCounted

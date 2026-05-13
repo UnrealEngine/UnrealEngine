@@ -146,7 +146,7 @@ namespace UE::Mutable::Private
 				break;
 			}
 
-            case EOpType::IM_LAYERCOLOUR:
+            case EOpType::IM_LAYERCOLOR:
             {
                 recurse = false;
 				const ASTOpImageLayerColor* op = static_cast<const ASTOpImageLayerColor*>(node.get());
@@ -557,11 +557,11 @@ namespace UE::Mutable::Private
 
 				// See if there is a better format for this image
 				FVector4f PlainColor;
-				if (pOld->IsPlainColour(PlainColor))
+				if (pOld->IsPlainColor(PlainColor))
 				{
 					// It is more efficient to just have an instruction for it instead, to avoid the overhead
 					// of data loading. 
-					// Warning This eliminates the mips. \TODO: Add support for mips in plaincolour instruction?
+					// Warning This eliminates the mips. \TODO: Add support for mips in plaincolor instruction?
 					Ptr<ASTOpConstantColor> NewColor = new ASTOpConstantColor;
 					NewColor->Value = PlainColor;
 

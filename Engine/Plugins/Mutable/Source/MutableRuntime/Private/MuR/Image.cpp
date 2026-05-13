@@ -374,7 +374,7 @@ namespace UE::Mutable::Private
 	}
 
 	//---------------------------------------------------------------------------------------------
-	bool FImage::IsPlainColour(FVector4f& OutColor) const
+	bool FImage::IsPlainColor(FVector4f& OutColor) const
 	{
 		bool Result = true;
 

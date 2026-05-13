@@ -39,7 +39,7 @@ namespace UE::Mutable::Private
 		virtual Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
 		virtual FImageDesc GetImageDesc(bool bReturnBestOption, FGetImageDescContext*) const override;
 		virtual void GetLayoutBlockSize(int32* OutBlockX, int32* OutBlockY) override;
-		virtual bool IsImagePlainConstant(FVector4f& OutColour) const override;
+		virtual bool IsImagePlainConstant(FVector4f& OutColor) const override;
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
 

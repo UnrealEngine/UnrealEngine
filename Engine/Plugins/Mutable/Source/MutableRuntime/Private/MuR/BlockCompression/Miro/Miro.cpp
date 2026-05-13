@@ -79,9 +79,9 @@ namespace impl
 
 
 	//-------------------------------------------------------------------------------------------------
-	//! Unpack a 16 bit colour and also return it as int
+	//! Unpack a 16 bit color and also return it as int
 	//-------------------------------------------------------------------------------------------------
-	inline int Unpack565(uint8 const* packed, uint8* colour)
+	inline int Unpack565(uint8 const* packed, uint8* color)
 	{
 		// build the packed value
 		int value = ((int)packed[0] << 0) + ((int)packed[1] << 8);
@@ -92,10 +92,10 @@ namespace impl
 		uint8 blue = (uint8)(value & 0x1F);
 
 		// scale up to 8 bits
-		colour[0] = stb__Expand5[red];
-		colour[1] = stb__Expand6[green];
-		colour[2] = stb__Expand5[blue];
-		colour[3] = 255;
+		color[0] = stb__Expand5[red];
+		color[1] = stb__Expand6[green];
+		color[2] = stb__Expand5[blue];
+		color[3] = 255;
 
 		// return the value
 		return value;
@@ -7650,7 +7650,7 @@ namespace miro
 				{
 					uint8 block[4 * 4 * 4];
 
-					uint8 const* colourBlock = rowFrom + 8;
+					uint8 const* colorBlock = rowFrom + 8;
 					uint8 const* alphaBlock = rowFrom;
 
 					bcdec::bcdec_bc2(rowFrom, block, 4 * 4);
@@ -7698,7 +7698,7 @@ namespace miro
 				{
 					uint8 block[4 * 4 * 4];
 
-					//uint8 const* colourBlock = from + 8;
+					//uint8 const* colorBlock = from + 8;
 
 					// TODO, can skip alpha part
 					bcdec::bcdec_bc2(rowFrom, block, 4 * 4);
@@ -7839,7 +7839,7 @@ namespace miro
 				{
 					FMiroPixelBlock4x4_4Bytes block;
 
-					//uint8 const* colourBlock = from + 8;
+					//uint8 const* colorBlock = from + 8;
 					//uint8 const* alphaBlock = from;
 
 					bcdec::bcdec_bc3(rowFrom, block.Bytes, 4 * 4);
@@ -7940,7 +7940,7 @@ namespace miro
 				// set the constant white alpha part
 				FMemory::Memset(blockTo, 0xff, 8);
 
-				// Copy the colour part
+				// Copy the color part
 				FMemory::Memcpy(blockTo + 8, blockFrom, 8);
 			}
 		};
@@ -10603,7 +10603,7 @@ namespace miro::SubImageDecompression
 			{
 				uint8 Block[4 * 4 * 4];
 
-				//uint8 const* ColourBlock = RowFrom + 8;
+				//uint8 const* ColorBlock = RowFrom + 8;
 				//uint8 const* AlphaBlock = RowFrom;
 
 				bcdec::bcdec_bc2(RowFrom, Block, 4 * 4);
@@ -10648,7 +10648,7 @@ namespace miro::SubImageDecompression
 			{
 				uint8 Block[4 * 4 * 4];
 
-				//uint8 const* ColourBlock = from + 8;
+				//uint8 const* ColorBlock = from + 8;
 
 				// TODO, can skip alpha part
 				bcdec::bcdec_bc2(RowFrom, Block, 4 * 4);
@@ -10692,7 +10692,7 @@ namespace miro::SubImageDecompression
 			{
 				FMiroPixelBlock4x4_4Bytes Block;
 
-				//uint8 const* ColourBlock = From + 8;
+				//uint8 const* ColorBlock = From + 8;
 				//uint8 const* AlphaBlock = From;
 
 				bcdec::bcdec_bc3(RowFrom, Block.Bytes, 4 * 4);

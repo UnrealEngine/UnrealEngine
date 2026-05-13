@@ -439,7 +439,7 @@ namespace UE::Mutable::Private
                 {
                     switch (yesType)
                     {
-                        case EOpType::IM_LAYERCOLOUR:
+                        case EOpType::IM_LAYERCOLOR:
                         {
                             optimised = true;
 
@@ -487,17 +487,17 @@ namespace UE::Mutable::Private
 
 //							OP blackOp;
 //							blackOp.type = EOpType::CO_CONSTANT;
-//							blackOp.args.ColourConstant.value[0] = 0;
-//							blackOp.args.ColourConstant.value[1] = 0;
-//							blackOp.args.ColourConstant.value[2] = 0;
-//							blackOp.args.ColourConstant.value[3] = 1;
+//							blackOp.args.ColorConstant.value[0] = 0;
+//							blackOp.args.ColorConstant.value[1] = 0;
+//							blackOp.args.ColorConstant.value[2] = 0;
+//							blackOp.args.ColorConstant.value[3] = 1;
 
 //							OP plainOp;
-//							plainOp.type = EOpType::IM_PLAINCOLOUR;
-//							plainOp.args.ImagePlainColour.colour = program.AddOp( blackOp );
-//							plainOp.args.ImagePlainColour.format = L_UByte;
-//							plainOp.args.ImagePlainColour.size = ;
-//							plainOp.args.ImagePlainColour.LODs = ;
+//							plainOp.type = EOpType::IM_PLAINCOLOR;
+//							plainOp.args.ImagePlainColor.color = program.AddOp( blackOp );
+//							plainOp.args.ImagePlainColor.format = L_UByte;
+//							plainOp.args.ImagePlainColor.size = ;
+//							plainOp.args.ImagePlainColor.LODs = ;
 
 //							OP resizeOp;
 //							resizeOp.type = EOpType::IM_RESIZELIKE;
@@ -540,7 +540,7 @@ namespace UE::Mutable::Private
                 {
                     switch (noType)
                     {
-                        case EOpType::IM_LAYERCOLOUR:
+                        case EOpType::IM_LAYERCOLOR:
                         {
                             optimised = true;
 
@@ -722,7 +722,7 @@ namespace UE::Mutable::Private
 
 
 //                    // TODO: Other operations
-//                    case EOpType::IM_SOFTLIGHTCOLOUR:
+//                    case EOpType::IM_SOFTLIGHTCOLOR:
 //                    {
 //                        // Move the switch down the base
 //                        OP::ADDRESS baseAt = 0;
@@ -740,7 +740,7 @@ namespace UE::Mutable::Private
 //                            {
 //                                bsw.args.Switch.conditions[b] = it->first;
 //                                bsw.args.Switch.values[b] =
-//                                        program.m_code[it->second].args.ImageLayerColour.base;
+//                                        program.m_code[it->second].args.ImageLayerColor.base;
 //                                ++it;
 //                            }
 
@@ -764,7 +764,7 @@ namespace UE::Mutable::Private
 //                            {
 //                                bsw.args.Switch.conditions[b] = it->first;
 //                                bsw.args.Switch.values[b] =
-//                                        program.m_code[it->second].args.ImageLayerColour.mask;
+//                                        program.m_code[it->second].args.ImageLayerColor.mask;
 //                                ++it;
 //                            }
 
@@ -772,8 +772,8 @@ namespace UE::Mutable::Private
 //                            maskAt = program.AddOp( bsw );
 //                        }
 
-//                        // Move the switch down the colour
-//                        OP::ADDRESS colourAt = 0;
+//                        // Move the switch down the color
+//                        OP::ADDRESS colorAt = 0;
 //                        for ( map<uint16,OP::ADDRESS>::const_iterator it=chain.cases.begin();
 //                              it != chain.cases.end();
 //                              )
@@ -788,19 +788,19 @@ namespace UE::Mutable::Private
 //                            {
 //                                bsw.args.Switch.conditions[b] = it->first;
 //                                bsw.args.Switch.values[b] =
-//                                        program.m_code[it->second].args.ImageLayerColour.colour;
+//                                        program.m_code[it->second].args.ImageLayerColor.color;
 //                                ++it;
 //                            }
 
-//                            bsw.args.Switch.def = colourAt;
-//                            colourAt = program.AddOp( bsw );
+//                            bsw.args.Switch.def = colorAt;
+//                            colorAt = program.AddOp( bsw );
 //                        }
 
 //                        OP top;
 //                        top.type = branchType;
-//                        top.args.ImageLayerColour.base = baseAt;
-//                        top.args.ImageLayerColour.mask = maskAt;
-//                        top.args.ImageLayerColour.colour = colourAt;
+//                        top.args.ImageLayerColor.base = baseAt;
+//                        top.args.ImageLayerColor.mask = maskAt;
+//                        top.args.ImageLayerColor.color = colorAt;
 //                        At = program.AddOp( top );
 //                        optimised = true;
 //                        break;
@@ -852,7 +852,7 @@ namespace UE::Mutable::Private
                 {
                     switch ( blockType )
                     {
-                    case EOpType::IM_LAYERCOLOUR:
+                    case EOpType::IM_LAYERCOLOR:
                     {
                         optimised = true;
 
@@ -985,7 +985,7 @@ namespace UE::Mutable::Private
             {
                 switch ( blockType )
                 {
-                case EOpType::IM_LAYERCOLOUR:
+                case EOpType::IM_LAYERCOLOR:
                 {
                     optimised = true;
 
@@ -1148,7 +1148,7 @@ namespace UE::Mutable::Private
             {
                 switch ( baseType )
                 {
-                case EOpType::IM_LAYERCOLOUR:
+                case EOpType::IM_LAYERCOLOR:
                 {
                     optimised = true;
 
@@ -1284,30 +1284,30 @@ namespace UE::Mutable::Private
                 {
                     switch ( baseType )
                     {
-                    case EOpType::IM_BLENDCOLOUR:
-                    case EOpType::IM_SOFTLIGHTCOLOUR:
-                    case EOpType::IM_HARDLIGHTCOLOUR:
-                    case EOpType::IM_BURNCOLOUR:
-                    case EOpType::IM_SCREENCOLOUR:
-                    case EOpType::IM_OVERLAYCOLOUR:
-                    case EOpType::IM_DODGECOLOUR:
-                    case EOpType::IM_MULTIPLYCOLOUR:
+                    case EOpType::IM_BLENDCOLOR:
+                    case EOpType::IM_SOFTLIGHTCOLOR:
+                    case EOpType::IM_HARDLIGHTCOLOR:
+                    case EOpType::IM_BURNCOLOR:
+                    case EOpType::IM_SCREENCOLOR:
+                    case EOpType::IM_OVERLAYCOLOR:
+                    case EOpType::IM_DODGECOLOR:
+                    case EOpType::IM_MULTIPLYCOLOR:
                     {
                         if ( OptimisationOptions.m_optimiseOverlappedMasks )
                         {
                             OP::ADDRESS maskAt = op.args.ImageLayer.mask;
                             OP::ADDRESS baseMaskAt =
-                                    program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColour.mask;
+                                    program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColor.mask;
                             OP::ADDRESS blendedMaskAt =
-                                    program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColour.mask;
-                            OP::ADDRESS baseColourAt =
-                                    program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColour.colour;
-                            OP::ADDRESS blendedColourAt =
-                                    program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColour.colour;
+                                    program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColor.mask;
+                            OP::ADDRESS baseColorAt =
+                                    program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColor.color;
+                            OP::ADDRESS blendedColorAt =
+                                    program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColor.color;
 
                             // Check extra conditions on the masks
                             if ( maskAt && baseMaskAt && blendedMaskAt
-                                 && (baseColourAt==blendedColourAt)
+                                 && (baseColorAt==blendedColorAt)
                                  && !AreMasksOverlapping( program, baseMaskAt, blendedMaskAt )
                                  && !AreMasksOverlapping( program, baseMaskAt, maskAt ) )
                             {
@@ -1317,9 +1317,9 @@ namespace UE::Mutable::Private
                                 OP baseOp;
                                 baseOp.type = EOpType::IM_BLEND;
                                 baseOp.args.ImageLayer.base =
-                                        program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColour.base;
+                                        program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColor.base;
                                 baseOp.args.ImageLayer.blended =
-                                        program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColour.base;
+                                        program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColor.base;
                                 baseOp.args.ImageLayer.mask = maskAt;
 
                                 // TODO: Find out why these are not equivalent
@@ -1336,9 +1336,9 @@ namespace UE::Mutable::Private
 
                                 OP top;
                                 top.type = baseType;
-                                top.args.ImageLayerColour.base = program.AddOp( baseOp );
-                                top.args.ImageLayerColour.mask = program.AddOp( maskOp );
-                                top.args.ImageLayerColour.colour = baseColourAt;
+                                top.args.ImageLayerColor.base = program.AddOp( baseOp );
+                                top.args.ImageLayerColor.mask = program.AddOp( maskOp );
+                                top.args.ImageLayerColor.color = baseColorAt;
                                 At = program.AddOp( top );
                             }
                         }
@@ -1367,13 +1367,13 @@ namespace UE::Mutable::Private
 
             switch ( sourceOp->GetOpType() )
             {
-            case EOpType::IM_LAYERCOLOUR:
+            case EOpType::IM_LAYERCOLOR:
             {
                 const ASTOpImageLayerColor* typedSource = static_cast<const ASTOpImageLayerColor*>(sourceOp.get());
 
-                bool colourHasRuntime = HasRuntimeParamVisitor.HasAny( typedSource->color.child() );
+                bool colorHasRuntime = HasRuntimeParamVisitor.HasAny( typedSource->color.child() );
 
-                if (colourHasRuntime)
+                if (colorHasRuntime)
                 {
                     bModified = true;
 
@@ -1460,7 +1460,7 @@ namespace UE::Mutable::Private
             switch ( At->GetOpType() )
             {
             // TODO: Code shared with the constant data format optimisation visitor
-            case EOpType::IM_LAYERCOLOUR:
+            case EOpType::IM_LAYERCOLOR:
             {
                 const ASTOpImageLayerColor* TypedOp = static_cast<const ASTOpImageLayerColor*>(At.get());
 

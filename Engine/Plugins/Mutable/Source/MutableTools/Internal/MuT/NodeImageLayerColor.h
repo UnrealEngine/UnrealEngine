@@ -2,27 +2,27 @@
 
 #pragma once
 
+#include "MuR/Image.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
-#include "MuT/NodeColour.h"
-#include "MuR/Image.h"
+#include "MuT/NodeColor.h"
 
 #define UE_API MUTABLETOOLS_API
 
 namespace UE::Mutable::Private
 {
 
-	/** Node that multiplies the colors of an image, channel by channel. */
-	class NodeImagePlainColour : public NodeImage
+	/** This node applies a layer blending effect on a base image using a mask and a color. */
+	class NodeImageLayerColor : public NodeImage
 	{
 	public:
 
-		Ptr<NodeColour> Colour;
-		int32 SizeX = 4;
-		int32 SizeY = 4;
-		EImageFormat Format = EImageFormat::RGBA_UByte;
+		Ptr<NodeImage> Base;
+		Ptr<NodeImage> Mask;
+		Ptr<NodeColor> Color;
+		EBlendType Type;
 
 	public:
 
@@ -33,7 +33,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImagePlainColour() = default;
+		~NodeImageLayerColor() = default;
 
 	private:
 

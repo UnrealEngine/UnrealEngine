@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "NodeColour.h"
+#include "NodeColor.h"
 
 #include "MuR/Ptr.h"
 #include "MuT/NodeExternal.h"
@@ -11,7 +11,7 @@
 
 namespace UE::Mutable::Private
 {
-	class NodeColourExternal : public NodeColour
+	class NodeColorExternal : public NodeColor
 	{
 	public:
 		// Node Interface
@@ -20,7 +20,7 @@ namespace UE::Mutable::Private
 
 	protected:
 		// Forbidden. Manage with the Ptr<> template.
-		virtual ~NodeColourExternal() override = default;
+		virtual ~NodeColorExternal() override = default;
 
 	private:
 		static UE_API FNodeType StaticType;

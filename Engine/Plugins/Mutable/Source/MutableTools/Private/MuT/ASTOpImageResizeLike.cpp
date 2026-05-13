@@ -157,14 +157,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageResizeLike::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageResizeLike::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+		OutColor = FVector4f(0.0f,0.0f,0.0f,1.0f);
 
 		if (Source)
 		{
-			bResult = Source->IsImagePlainConstant(OutColour);
+			bResult = Source->IsImagePlainConstant(OutColor);
 		}
 
 		return bResult;

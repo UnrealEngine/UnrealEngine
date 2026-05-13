@@ -66,7 +66,7 @@ namespace UE::Mutable::Private
 		virtual void GetBlockLayoutSize(uint64 BlockId, int32* pBlockX, int32* pBlockY, FBlockLayoutSizeCache* cache) override;
 		virtual void GetLayoutBlockSize(int32* pBlockX, int32* pBlockY) override;
 		virtual bool GetNonBlackRect(FImageRect& maskUsage) const override;
-		virtual bool IsImagePlainConstant(FVector4f& colour) const override;
+		virtual bool IsImagePlainConstant(FVector4f& color) const override;
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
 		virtual EClosedMeshTest IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* Cache) const override;

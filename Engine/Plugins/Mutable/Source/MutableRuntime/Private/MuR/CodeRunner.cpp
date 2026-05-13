@@ -24,7 +24,7 @@
 #include "MuR/OpImageBinarise.h"
 #include "MuR/OpImageBlend.h"
 #include "MuR/OpImageLayer.h"
-#include "MuR/OpImageColourMap.h"
+#include "MuR/OpImageColorMap.h"
 #include "MuR/OpImageDisplace.h"
 #include "MuR/OpImageInterpolate.h"
 #include "MuR/OpImageLuminance.h"
@@ -2991,15 +2991,15 @@ namespace UE::Mutable::Private
 		switch (type)
         {
 
-        case EOpType::IM_LAYERCOLOUR:
+        case EOpType::IM_LAYERCOLOR:
         {
-			FOperation::ImageLayerColourArgs Args = Program.GetOpArgs<FOperation::ImageLayerColourArgs>(Item.At);
+			FOperation::ImageLayerColorArgs Args = Program.GetOpArgs<FOperation::ImageLayerColorArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
                            FScheduledOp( Args.base, Item),
-                           FScheduledOp::FromOpAndOptions( Args.colour, Item, 0),
+                           FScheduledOp::FromOpAndOptions( Args.color, Item, 0),
                            FScheduledOp( Args.mask, Item) );
                 break;
 
@@ -4350,9 +4350,9 @@ namespace UE::Mutable::Private
             break;
         }
 
-        case EOpType::IM_COLOURMAP:
+        case EOpType::IM_COLORMAP:
         {
-			FOperation::ImageColourMapArgs Args = Program.GetOpArgs<FOperation::ImageColourMapArgs>(Item.At);
+			FOperation::ImageColorMapArgs Args = Program.GetOpArgs<FOperation::ImageColorMapArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4364,7 +4364,7 @@ namespace UE::Mutable::Private
 
             case 1:
             {
-            	MUTABLE_CPUPROFILER_SCOPE(IM_COLOURMAP_1)
+            	MUTABLE_CPUPROFILER_SCOPE(IM_COLORMAP_1)
             		
                 TManagedPtr<const FImage> Source = LoadImage( FCacheAddress(Args.Base,Item) );
                 TManagedPtr<const FImage> Mask = LoadImage( FCacheAddress(Args.Mask,Item) );
@@ -4375,18 +4375,18 @@ namespace UE::Mutable::Private
 				// Be defensive: ensure image sizes match.
 				if (Mask->GetSize() != Source->GetSize())
 				{
-					MUTABLE_CPUPROFILER_SCOPE(ImageResize_ForColourmap);
+					MUTABLE_CPUPROFILER_SCOPE(ImageResize_ForColormap);
 					TManagedPtr<FImage> Resized = CreateImage(Source->GetSizeX(), Source->GetSizeY(), 1, Mask->GetFormat(), EInitializationType::NotInitialized);
 					ImOp.ImageResizeLinear(Resized.Get(), 0, Mask.Get());
 					Mask = Resized;
 				}
 
 				TManagedPtr<FImage> Result = CreateImage(Source->GetSizeX(), Source->GetSizeY(), Source->GetLODCount(), Source->GetFormat(), EInitializationType::NotInitialized);
-				ImageColourMap( Result.Get(), Source.Get(), Mask.Get(), Map.Get(), bOnlyOneMip);
+				ImageColorMap( Result.Get(), Source.Get(), Mask.Get(), Map.Get(), bOnlyOneMip);
 
 				if (bOnlyOneMip)
 				{
-					MUTABLE_CPUPROFILER_SCOPE(ImageColourMap_MipFix);
+					MUTABLE_CPUPROFILER_SCOPE(ImageColorMap_MipFix);
 					FMipmapGenerationSettings DummyMipSettings{};
 					ImageMipmapInPlace(Settings.ImageCompressionQuality, Result.Get(), DummyMipSettings);
 				}
@@ -4457,7 +4457,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-        case EOpType::IM_PLAINCOLOUR:
+        case EOpType::IM_PLAINCOLOR:
         {
 			FOperation::ImagePlainColorArgs Args = Program.GetOpArgs<FOperation::ImagePlainColorArgs>(Item.At);
             switch (Item.Stage)
@@ -4468,7 +4468,7 @@ namespace UE::Mutable::Private
 
             case 1:
             {
-            	MUTABLE_CPUPROFILER_SCOPE(IM_PLAINCOLOUR_1)
+            	MUTABLE_CPUPROFILER_SCOPE(IM_PLAINCOLOR_1)
             		
 				FVector4f c = LoadColor(FScheduledOp::FromOpAndOptions(Args.Color, Item, 0));
 
@@ -5984,9 +5984,9 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Colour(const FScheduledOp& Item)
+    void CodeRunner::RunCode_Color(const FScheduledOp& Item)
     {
-		MUTABLE_CPUPROFILER_SCOPE(RunCode_Colour);
+		MUTABLE_CPUPROFILER_SCOPE(RunCode_Color);
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -6005,14 +6005,14 @@ namespace UE::Mutable::Private
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
             FVector4f V;
-            Parameters.GetColourValue( Args.variable, V, Index.Get());
+            Parameters.GetColorValue( Args.variable, V, Index.Get());
             StoreColor( Item, V );
             break;
         }
 
         case EOpType::CO_SAMPLEIMAGE:
         {
-			FOperation::ColourSampleImageArgs Args = Program.GetOpArgs<FOperation::ColourSampleImageArgs>(Item.At);
+			FOperation::ColorSampleImageArgs Args = Program.GetOpArgs<FOperation::ColorSampleImageArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -6061,7 +6061,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_SWIZZLE:
         {
-			FOperation::ColourSwizzleArgs Args = Program.GetOpArgs<FOperation::ColourSwizzleArgs>(Item.At);
+			FOperation::ColorSwizzleArgs Args = Program.GetOpArgs<FOperation::ColorSwizzleArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -6098,7 +6098,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_FROMSCALARS:
         {
-			FOperation::ColourFromScalarsArgs Args = Program.GetOpArgs<FOperation::ColourFromScalarsArgs>(Item.At);
+			FOperation::ColorFromScalarsArgs Args = Program.GetOpArgs<FOperation::ColorFromScalarsArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -8100,7 +8100,7 @@ namespace UE::Mutable::Private
 				break;
 
 			case EDataType::Color:
-				RunCode_Colour(Item);
+				RunCode_Color(Item);
 				break;
 
 			case EDataType::Matrix:
@@ -8379,10 +8379,10 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOR:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_LAYERCOLOUR);
-			FOperation::ImageLayerColourArgs Args = Program.GetOpArgs<FOperation::ImageLayerColourArgs>(Item.At);
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_LAYERCOLOR);
+			FOperation::ImageLayerColorArgs Args = Program.GetOpArgs<FOperation::ImageLayerColorArgs>(Item.At);
 
 			switch (Item.Stage)
 			{
@@ -8940,10 +8940,10 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_COLOURMAP:
+		case EOpType::IM_COLORMAP:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_COLOURMAP);
-			FOperation::ImageColourMapArgs Args = Program.GetOpArgs<FOperation::ImageColourMapArgs>(Item.At);
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_COLORMAP);
+			FOperation::ImageColorMapArgs Args = Program.GetOpArgs<FOperation::ImageColorMapArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0: 
@@ -9011,9 +9011,9 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PLAINCOLOUR);
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PLAINCOLOR);
 			FOperation::ImagePlainColorArgs Args = Program.GetOpArgs<FOperation::ImagePlainColorArgs>(Item.At);
 			
 			FExtendedImageDesc Result;

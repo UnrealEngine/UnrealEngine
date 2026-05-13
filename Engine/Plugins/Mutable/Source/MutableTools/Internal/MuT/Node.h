@@ -65,9 +65,9 @@ namespace UE::Mutable::Private
 			ImageBinarise,
 			ImageLuminance,
 			ImageLayer,
-			ImageLayerColour,
+			ImageLayerColor,
 			ImageResize,
-			ImagePlainColour,
+			ImagePlainColor,
 			ImageProject,
 			ImageMipmap,
 			ImageSwitch,
@@ -203,7 +203,7 @@ namespace UE::Mutable::Private
 			
 			ImageMaterialBreak,
 			ScalarMaterialBreak,
-			ColourMaterialBreak,
+			ColorMaterialBreak,
 			
 			Count
 		};

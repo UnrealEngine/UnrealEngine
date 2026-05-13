@@ -63,7 +63,7 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	//! Grow the image copying border colours, by using an external mask as reference
+	//! Grow the image copying border colors, by using an external mask as reference
 	//---------------------------------------------------------------------------------------------
 	inline void ImageGrow( FImage* pImage, const FImage* pMask )
 	{

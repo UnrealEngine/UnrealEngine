@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
 		virtual bool IsEqual(const ASTOp&) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef) const override;
 		virtual void Link(FProgram&, FLinkerOptions*) override;
-		virtual bool IsColourConstant(FVector4f& OutColour) const override;
+		virtual bool IsColorConstant(FVector4f& OutColor) const override;
 	};
 
 }

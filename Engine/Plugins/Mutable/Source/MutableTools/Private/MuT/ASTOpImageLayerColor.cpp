@@ -93,7 +93,7 @@ namespace UE::Mutable::Private
 		// Already linked?
 		if (!LinkedAddress)
 		{
-			FOperation::ImageLayerColourArgs Args;
+			FOperation::ImageLayerColorArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.blendType = (uint8)blendType;
@@ -109,7 +109,7 @@ namespace UE::Mutable::Private
 
 			if (color) 
 			{
-				Args.colour = color->LinkedAddress;
+				Args.color = color->LinkedAddress;
 			}
 
 			if (mask) 
@@ -194,16 +194,16 @@ namespace UE::Mutable::Private
 		// Plain masks optimization
 		if (mask.child() && !(Flags & FOperation::ImageLayerArgs::F_USE_MASK_FROM_BLENDED) )
 		{
-			FVector4f colour;
-			if (mask.child()->IsImagePlainConstant(colour))
+			FVector4f Color;
+			if (mask.child()->IsImagePlainConstant(Color))
 			{
 				// For masks we only use one channel
-				if (FMath::IsNearlyZero(colour[0]))
+				if (FMath::IsNearlyZero(Color[0]))
 				{
 					// If the mask is black, we can skip the entire operation
 					at = base.child();
 				}
-				else if (FMath::IsNearlyEqual(colour[0], 1, UE_SMALL_NUMBER))
+				else if (FMath::IsNearlyEqual(Color[0], 1, UE_SMALL_NUMBER))
 				{
 					// If the mask is white, we can remove it
 					Ptr<ASTOpImageLayerColor> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayerColor>(this);
@@ -354,11 +354,11 @@ namespace UE::Mutable::Private
 //                OP op = Program.m_code[baseAt];
 
 //                OP aOp = Program.m_code[at];
-//                aOp.Args.ImageLayerColour.base = Program.m_code[baseAt].Args.Conditional.yes;
+//                aOp.Args.ImageLayerColor.base = Program.m_code[baseAt].Args.Conditional.yes;
 //                op.args.Conditional.yes = Program.AddOp( aOp );
 
 //                OP bOp = Program.m_code[at];
-//                bOp.Args.ImageLayerColour.base = Program.m_code[baseAt].Args.Conditional.no;
+//                bOp.Args.ImageLayerColor.base = Program.m_code[baseAt].Args.Conditional.no;
 //                op.args.Conditional.no = Program.AddOp( bOp );
 
 //                at = Program.AddOp( op );

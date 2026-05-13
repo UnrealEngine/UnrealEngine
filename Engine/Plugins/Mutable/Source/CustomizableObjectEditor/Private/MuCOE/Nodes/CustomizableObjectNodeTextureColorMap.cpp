@@ -1,18 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CustomizableObjectNodeTextureColourMap.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTextureColorMap.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeTextureColourMap)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeTextureColorMap)
 
 class UCustomizableObjectNodeRemapPins;
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-void UCustomizableObjectNodeTextureColourMap::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCustomizableObjectNodeTextureColorMap::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Texture"), LOCTEXT("Texture", "Texture"));
 	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Base"), LOCTEXT("Base", "Base"));
@@ -21,7 +21,7 @@ void UCustomizableObjectNodeTextureColourMap::AllocateDefaultPins(UCustomizableO
 }
 
 
-void UCustomizableObjectNodeTextureColourMap::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+void UCustomizableObjectNodeTextureColorMap::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 	
@@ -36,21 +36,21 @@ void UCustomizableObjectNodeTextureColourMap::BackwardsCompatibleFixup(int32 Cus
 }
 
 
-FText UCustomizableObjectNodeTextureColourMap::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCustomizableObjectNodeTextureColorMap::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Texture_Map", "Texture Colour Map");
+	return LOCTEXT("Texture_Map", "Texture Color Map");
 }
 
 
-FLinearColor UCustomizableObjectNodeTextureColourMap::GetNodeTitleColor() const
+FLinearColor UCustomizableObjectNodeTextureColorMap::GetNodeTitleColor() const
 {
 	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Texture);
 }
 
 
-FText UCustomizableObjectNodeTextureColourMap::GetTooltipText() const
+FText UCustomizableObjectNodeTextureColorMap::GetTooltipText() const
 {
-	return LOCTEXT("Texture_Gradient_Sample_Tooltip", "Map colours of map using values form image.");
+	return LOCTEXT("Texture_Gradient_Sample_Tooltip", "Map colors of map using values form image.");
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -17,11 +17,11 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
-#include "MuT/NodeColourConstant.h"
-#include "MuT/NodeColourFromScalars.h"
-#include "MuT/NodeImageLayerColour.h"
+#include "MuT/NodeColorConstant.h"
+#include "MuT/NodeColorFromScalars.h"
+#include "MuT/NodeImageLayerColor.h"
 #include "MuT/NodeImageMultiLayer.h"
-#include "MuT/NodeImagePlainColour.h"
+#include "MuT/NodeImagePlainColor.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeImageResize.h"
 #include "MuT/NodeImageSwitch.h"
@@ -185,24 +185,24 @@ UE::Mutable::Private::NodeImagePtr GenerateMutableSourceGroupProjector(const int
 		return UE::Mutable::Private::NodeImagePtr();
 	}
 	
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColourConstant> ZeroColorNode = new UE::Mutable::Private::NodeColourConstant();
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColorConstant> ZeroColorNode = new UE::Mutable::Private::NodeColorConstant();
 	ZeroColorNode->Value = FVector4f(0.f, 0.f, 0.f, 1.0f);
 
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColour> ZeroPlainColourNode = new UE::Mutable::Private::NodeImagePlainColour;
-	ZeroPlainColourNode->SizeX = TextureSize;
-	ZeroPlainColourNode->SizeY = TextureSize;
-	ZeroPlainColourNode->Colour = ZeroColorNode;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImagePlainColor> ZeroPlainColorNode = new UE::Mutable::Private::NodeImagePlainColor;
+	ZeroPlainColorNode->SizeX = TextureSize;
+	ZeroPlainColorNode->SizeY = TextureSize;
+	ZeroPlainColorNode->Color = ZeroColorNode;
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwizzle> ZeroChannelNode = new UE::Mutable::Private::NodeImageSwizzle;
 	ZeroChannelNode->SetFormat( UE::Mutable::Private::EImageFormat::L_UByte );
-	ZeroChannelNode->Sources[0] = ZeroPlainColourNode;
+	ZeroChannelNode->Sources[0] = ZeroPlainColorNode;
 	ZeroChannelNode->SourceChannels[0] = 2; // Just take a zeroed channel for the base alpha
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarConstant> OneConstantNode = new UE::Mutable::Private::NodeScalarConstant;
 	OneConstantNode->Value = 1.f;
 
 	UE::Mutable::Private::NodeImagePtr ResultAlpha = ZeroChannelNode;
-	UE::Mutable::Private::NodeImagePtr ResultImage = ZeroPlainColourNode;
+	UE::Mutable::Private::NodeImagePtr ResultImage = ZeroPlainColorNode;
 
 	for (int32 i = 0; i < ImageNodes.Num(); ++i)
 	{
@@ -219,10 +219,10 @@ UE::Mutable::Private::NodeImagePtr GenerateMutableSourceGroupProjector(const int
 			{
 				TextureSize = NewTextureSize;
 
-				ZeroPlainColourNode = new UE::Mutable::Private::NodeImagePlainColour;
-				ZeroPlainColourNode->SizeX = TextureSize;
-				ZeroPlainColourNode->SizeY = TextureSize;
-				ZeroPlainColourNode->Colour = ZeroColorNode;
+				ZeroPlainColorNode = new UE::Mutable::Private::NodeImagePlainColor;
+				ZeroPlainColorNode->SizeX = TextureSize;
+				ZeroPlainColorNode->SizeY = TextureSize;
+				ZeroPlainColorNode->Color = ZeroColorNode;
 			}
 		}
 
@@ -231,15 +231,15 @@ UE::Mutable::Private::NodeImagePtr GenerateMutableSourceGroupProjector(const int
 		ImageNodesAlphaChannelNode->Sources[0] = ImageNodes[i];
 		ImageNodesAlphaChannelNode->SourceChannels[0] = 3;
 
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColourFromScalars> ColourFromScalars = new UE::Mutable::Private::NodeColourFromScalars;
-		ColourFromScalars->X = ImageNodes_ProjectorTempData[i].NodeOpacityParameter;
-		ColourFromScalars->Y = ImageNodes_ProjectorTempData[i].NodeOpacityParameter;
-		ColourFromScalars->Z = ImageNodes_ProjectorTempData[i].NodeOpacityParameter;
-		ColourFromScalars->W = OneConstantNode;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColorFromScalars> ColorFromScalars = new UE::Mutable::Private::NodeColorFromScalars;
+		ColorFromScalars->X = ImageNodes_ProjectorTempData[i].NodeOpacityParameter;
+		ColorFromScalars->Y = ImageNodes_ProjectorTempData[i].NodeOpacityParameter;
+		ColorFromScalars->Z = ImageNodes_ProjectorTempData[i].NodeOpacityParameter;
+		ColorFromScalars->W = OneConstantNode;
 
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageLayerColour> OpacityMultiLayerNode = new UE::Mutable::Private::NodeImageLayerColour;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageLayerColor> OpacityMultiLayerNode = new UE::Mutable::Private::NodeImageLayerColor;
 		OpacityMultiLayerNode->Type = UE::Mutable::Private::EBlendType::BT_MULTIPLY;
-		OpacityMultiLayerNode->Colour = ColourFromScalars;
+		OpacityMultiLayerNode->Color = ColorFromScalars;
 		OpacityMultiLayerNode->Base = ImageNodesAlphaChannelNode;
 		//OpacityMultiLayerNode->SetMask(OneChannelNode); // No mask needed
 

@@ -190,20 +190,20 @@ UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImageCompose::GetImageSizeEx
 }
 
 
-bool ASTOpImageCompose::IsImagePlainConstant(FVector4f& colour) const
+bool ASTOpImageCompose::IsImagePlainConstant(FVector4f& color) const
 {
 	bool res = false;
 
 	if (BlockImage.child())
 	{
-		BlockImage->IsImagePlainConstant(colour);
+		BlockImage->IsImagePlainConstant(color);
 	}
 
 	if (res && Base.child())
 	{
-		FVector4f baseColour;
-		res = Base->IsImagePlainConstant(baseColour);
-		res &= (colour == baseColour);
+		FVector4f baseColor;
+		res = Base->IsImagePlainConstant(baseColor);
+		res &= (color == baseColor);
 	}
 
 	return res;

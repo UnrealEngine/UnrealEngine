@@ -5,9 +5,8 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeColour.h"
-#include "MuT/NodeScalar.h"
-#include "MuT/NodeImage.h"
+#include "MuT/NodeColor.h"
+#include "MuT/Table.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -15,26 +14,28 @@
 namespace UE::Mutable::Private
 {
 
-	/** Obtain a colour by sampling an image at specific homogeneous coordinates.
+	/** This node provides the meshes stored in the column of a table.
 	*/
-	class NodeColourSampleImage : public NodeColour
+	class NodeColorTable : public NodeColor
 	{
 	public:
 
-		Ptr<NodeImage> Image;
-		Ptr<NodeScalar> X;
-		Ptr<NodeScalar> Y;
+		FString ParameterName;
+		Ptr<FTable> Table;
+		FString ColumnName;
+		bool bNoneOption = false;
+		FString DefaultRowName;
 
 	public:
 
 		// Node interface
-		virtual const FNodeType* GetType() const { return &StaticType; }
+		virtual const FNodeType* GetType() const override { return GetStaticType(); }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeColourSampleImage() = default;
+		~NodeColorTable() = default;
 
 	private:
 

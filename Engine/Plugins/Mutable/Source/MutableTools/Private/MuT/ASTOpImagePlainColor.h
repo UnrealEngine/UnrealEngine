@@ -29,7 +29,7 @@ namespace UE::Mutable::Private
 		ASTOpImagePlainColor(const ASTOpImagePlainColor&) = delete;
 		~ASTOpImagePlainColor();
 
-		virtual EOpType GetOpType() const override { return EOpType::IM_PLAINCOLOUR; }
+		virtual EOpType GetOpType() const override { return EOpType::IM_PLAINCOLOR; }
 		virtual uint32 Hash() const override;
 		virtual bool IsEqual(const ASTOp&) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef ) const override;

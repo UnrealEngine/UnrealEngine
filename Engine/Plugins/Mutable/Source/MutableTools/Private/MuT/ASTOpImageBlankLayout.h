@@ -46,7 +46,7 @@ namespace UE::Mutable::Private
 		virtual FImageDesc GetImageDesc(bool bReturnBestOption, FGetImageDescContext*) const override;
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
 		virtual void GetLayoutBlockSize(int* OutBlockX, int* OutBlockY) override;
-		virtual bool IsImagePlainConstant(FVector4f& colour) const override;
+		virtual bool IsImagePlainConstant(FVector4f& color) const override;
 
 	};
 

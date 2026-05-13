@@ -171,14 +171,14 @@ namespace UE::Mutable::Private
 
 					External->Inputs.Emplace(External.get(), InputResult.op);
 			}
-			else if (Input->GetType()->IsA(NodeColour::GetStaticType()))
+			else if (Input->GetType()->IsA(NodeColor::GetStaticType()))
 			{
-				 FGenericGenerationOptions ColourOptions = Options.ColourOptions.IsSet() ?
-					Options.ColourOptions.GetValue() :
+				 FGenericGenerationOptions ColorOptions = Options.ColorOptions.IsSet() ?
+					Options.ColorOptions.GetValue() :
 					FGenericGenerationOptions();
     					
 				FColorGenerationResult InputResult;
-				GenerateColor(InputResult, ColourOptions, static_pointer_cast<NodeColour>(Input));
+				GenerateColor(InputResult, ColorOptions, static_pointer_cast<NodeColor>(Input));
 
 					External->Inputs.Emplace(External.get(), InputResult.op);
 			}
@@ -265,9 +265,9 @@ namespace UE::Mutable::Private
 				{
 					GenericOptions = Options.MeshStaticOptions.GetValue();
 				}
-				else if (Options.ColourOptions.IsSet())
+				else if (Options.ColorOptions.IsSet())
 				{
-					GenericOptions = Options.ColourOptions.GetValue();
+					GenericOptions = Options.ColorOptions.GetValue();
 				}
 				else if (Options.ImageOptions.IsSet())
 				{

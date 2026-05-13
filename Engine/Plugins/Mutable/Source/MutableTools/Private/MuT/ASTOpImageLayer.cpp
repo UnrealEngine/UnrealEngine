@@ -194,7 +194,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Convert to image layer color if blend is plain
-		if (!at && blendAt && blendAt->GetOpType() == EOpType::IM_PLAINCOLOUR)
+		if (!at && blendAt && blendAt->GetOpType() == EOpType::IM_PLAINCOLOR)
 		{
 			// TODO: May some flags be supported?
 			if (Flags == 0)
@@ -215,16 +215,16 @@ namespace UE::Mutable::Private
 		// Plain masks optimization
 		if (!at && maskAt)
 		{
-			FVector4f colour;
-			if (maskAt->IsImagePlainConstant(colour))
+			FVector4f color;
+			if (maskAt->IsImagePlainConstant(color))
 			{
 				// For masks we only use one channel
-				if (FMath::IsNearlyZero(colour[0]))
+				if (FMath::IsNearlyZero(color[0]))
 				{
 					// If the mask is black, we can skip the entire operation
 					at = base.child();
 				}
-				else if (FMath::IsNearlyEqual(colour[0], 1, UE_SMALL_NUMBER))
+				else if (FMath::IsNearlyEqual(color[0], 1, UE_SMALL_NUMBER))
 				{
 					// If the mask is white, we can remove it
 					Ptr<ASTOpImageLayer> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
@@ -263,7 +263,7 @@ namespace UE::Mutable::Private
 
 					switch (CurrentBlend->GetOpType())
 					{
-					case EOpType::IM_LAYERCOLOUR:
+					case EOpType::IM_LAYERCOLOR:
 					{
 						const ASTOpImageLayerColor* BlendLayer = static_cast<const ASTOpImageLayerColor*>(CurrentBlend.get());
 						if (BlendLayer->blendTypeAlpha == EBlendType::BT_NONE)
@@ -562,14 +562,14 @@ namespace UE::Mutable::Private
 			{
 				const ASTOpSwitch* BlendSwitch = static_cast<const ASTOpSwitch*>(blendAt.get());
 
-				// If at least a switch option is a plain colour, sink the layer into the switch
+				// If at least a switch option is a plain color, sink the layer into the switch
 				bool bWorthSinking = false;
 				for (int32 v = 0; v < BlendSwitch->Cases.Num(); ++v)
 				{
 					if (BlendSwitch->Cases[v].Branch)
 					{
 						// \TODO: Use the smarter query function to detect plain images?
-						if (BlendSwitch->Cases[v].Branch->GetOpType() == EOpType::IM_PLAINCOLOUR)
+						if (BlendSwitch->Cases[v].Branch->GetOpType() == EOpType::IM_PLAINCOLOR)
 						{
 							bWorthSinking = true;
 							break;
@@ -637,14 +637,14 @@ namespace UE::Mutable::Private
 			{
 				const ASTOpSwitch* MaskSwitch = static_cast<const ASTOpSwitch*>(maskAt.get());
 
-				// If at least a switch option is a plain colour, sink the layer into the switch
+				// If at least a switch option is a plain color, sink the layer into the switch
 				bool bWorthSinking = false;
 				for (int32 v = 0; v < MaskSwitch->Cases.Num(); ++v)
 				{
 					if (MaskSwitch->Cases[v].Branch)
 					{
 						// \TODO: Use the smarter query function to detect plain images?
-						if (MaskSwitch->Cases[v].Branch->GetOpType() == EOpType::IM_PLAINCOLOUR)
+						if (MaskSwitch->Cases[v].Branch->GetOpType() == EOpType::IM_PLAINCOLOR)
 						{
 							bWorthSinking = true;
 							break;

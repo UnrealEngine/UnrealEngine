@@ -162,12 +162,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageBlankLayout::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageBlankLayout::IsImagePlainConstant(FVector4f& OutColor) const
 	{
-		OutColour[0] = 0;
-		OutColour[1] = 0;
-		OutColour[2] = 0;
-		OutColour[3] = 0;
+		OutColor[0] = 0;
+		OutColor[1] = 0;
+		OutColor[2] = 0;
+		OutColor[3] = 0;
 		return true;
 	}
 

@@ -379,7 +379,7 @@ namespace UE::Mutable::Private
 					case EOpType::ME_REMOVEMASK:
 					case EOpType::ME_PREPARELAYOUT:
 					case EOpType::ME_ADDMETADATA:
-					case EOpType::IM_PLAINCOLOUR:
+					case EOpType::IM_PLAINCOLOR:
 						bHasSpecialOpInSubgraph = true;
 						break;
 

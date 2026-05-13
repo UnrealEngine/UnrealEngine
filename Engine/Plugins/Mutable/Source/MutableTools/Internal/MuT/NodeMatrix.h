@@ -8,7 +8,7 @@
 
 namespace UE::Mutable::Private
 {
-	/** Base class of any node that outputs a colour.
+	/** Base class of any node that outputs a color.
 	*/
 	class NodeMatrix : public Node
 	{

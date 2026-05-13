@@ -859,8 +859,8 @@ namespace UE::Mutable::Private
         //! Return the size in pixels of the layout grid block for the image operation
         virtual void GetLayoutBlockSize( int32* pBlockX, int32* pBlockY );
 
-        virtual bool IsImagePlainConstant(FVector4f& colour ) const;
-        virtual bool IsColourConstant(FVector4f& colour ) const;
+        virtual bool IsImagePlainConstant(FVector4f& color ) const;
+        virtual bool IsColorConstant(FVector4f& color ) const;
 
         //!
         virtual bool GetNonBlackRect( FImageRect& maskUsage ) const;

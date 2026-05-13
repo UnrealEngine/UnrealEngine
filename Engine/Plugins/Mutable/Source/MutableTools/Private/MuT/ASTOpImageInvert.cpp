@@ -141,19 +141,19 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageInvert::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageInvert::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(1.0f,1.0f,1.0f,1.0f);
+		OutColor = FVector4f(1.0f,1.0f,1.0f,1.0f);
 
 		if (Base)
 		{
-			bResult = Base->IsImagePlainConstant(OutColour);
+			bResult = Base->IsImagePlainConstant(OutColor);
 			if (bResult)
 			{
-				OutColour[0] = 1.0f - OutColour[0];
-				OutColour[1] = 1.0f - OutColour[1];
-				OutColour[2] = 1.0f - OutColour[2];
+				OutColor[0] = 1.0f - OutColor[0];
+				OutColor[1] = 1.0f - OutColor[1];
+				OutColor[2] = 1.0f - OutColor[2];
 			}
 		}
 

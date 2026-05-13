@@ -5,8 +5,9 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeColour.h"
+#include "MuT/NodeColor.h"
 #include "MuT/NodeScalar.h"
+#include "MuT/NodeImage.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -14,16 +15,15 @@
 namespace UE::Mutable::Private
 {
 
-	/** Obtain a colour by sampling an image at specific homogeneous coordinates.
+	/** Obtain a color by sampling an image at specific homogeneous coordinates.
 	*/
-	class NodeColourFromScalars : public NodeColour
+	class NodeColorSampleImage : public NodeColor
 	{
 	public:
 
+		Ptr<NodeImage> Image;
 		Ptr<NodeScalar> X;
 		Ptr<NodeScalar> Y;
-		Ptr<NodeScalar> Z;
-		Ptr<NodeScalar> W;
 
 	public:
 
@@ -34,7 +34,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeColourFromScalars() = default;
+		~NodeColorSampleImage() = default;
 
 	private:
 

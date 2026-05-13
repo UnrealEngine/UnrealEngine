@@ -20,8 +20,8 @@
 #include "MuT/ErrorLog.h"
 #include "MuT/Node.h"
 #include "MuT/NodeBool.h"
-#include "MuT/NodeColourExternal.h"
-#include "MuT/NodeColourSampleImage.h"
+#include "MuT/NodeColorExternal.h"
+#include "MuT/NodeColorSampleImage.h"
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeExternal.h"
@@ -69,17 +69,17 @@ namespace UE::Mutable::Private
 	class ASTOpMaterialModify;
 	class ASTOpParameter;
 	class FLayout;
-	class NodeColourArithmeticOperation;
-	class NodeColourConstant;
-	class NodeColourFromScalars;
-	class NodeColourParameter;
-	class NodeColourSwitch;
-	class NodeColourTable;
-	class NodeColourVariation;
+	class NodeColorArithmeticOperation;
+	class NodeColorConstant;
+	class NodeColorFromScalars;
+	class NodeColorParameter;
+	class NodeColorSwitch;
+	class NodeColorTable;
+	class NodeColorVariation;
 	class NodeColorToSRGB;
-	class NodeColourMaterialBreak;
+	class NodeColorMaterialBreak;
 	class NodeImageBinarise;
-	class NodeImageColourMap;
+	class NodeImageColorMap;
 	class NodeImageConditional;
 	class NodeImageConstant;
 	class NodeImageFormat;
@@ -87,14 +87,14 @@ namespace UE::Mutable::Private
 	class NodeImageInterpolate;
 	class NodeImageInvert;
 	class NodeImageLayer;
-	class NodeImageLayerColour;
+	class NodeImageLayerColor;
 	class NodeImageLuminance;
 	class NodeImageMaterialBreak;
 	class NodeImageMipmap;
 	class NodeImageMultiLayer;
 	class NodeImageNormalComposite;
 	class NodeImageObjectParameter;
-	class NodeImagePlainColour;
+	class NodeImagePlainColor;
 	class NodeImageResize;
 	class NodeImageSaturate;
 	class NodeImageSwitch;
@@ -572,13 +572,13 @@ namespace UE::Mutable::Private
 		void GenerateImage_Saturate(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageSaturate*);
 		void GenerateImage_Table(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageTable*);
 		void GenerateImage_Swizzle(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageSwizzle*);
-		void GenerateImage_ColourMap(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageColourMap*);
+		void GenerateImage_ColorMap(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageColorMap*);
 		void GenerateImage_Binarise(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageBinarise*);
 		void GenerateImage_Luminance(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageLuminance*);
 		void GenerateImage_Layer(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageLayer*);
-		void GenerateImage_LayerColour(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageLayerColour*);
+		void GenerateImage_LayerColor(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageLayerColor*);
 		void GenerateImage_Resize(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageResize*);
-		void GenerateImage_PlainColour(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImagePlainColour*);
+		void GenerateImage_PlainColor(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImagePlainColor*);
 		void GenerateImage_Project(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageProject*);
 		void GenerateImage_Mipmap(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageMipmap*);
 		void GenerateImage_Switch(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageSwitch*);
@@ -973,7 +973,7 @@ namespace UE::Mutable::Private
     		TOptional<FGenericGenerationOptions> ScalarOptions;
     		
     		// GenerateColor
-    		TOptional<FGenericGenerationOptions> ColourOptions;
+    		TOptional<FGenericGenerationOptions> ColorOptions;
 
     		// GenerateMaterial
     		TOptional<FMaterialGenerationOptions> MaterialOptions;
@@ -985,7 +985,7 @@ namespace UE::Mutable::Private
     				//MeshDynamicOptions == Other.MeshDynamicOptions &&
    					ImageOptions == Other.ImageOptions &&
  					ScalarOptions == Other.ScalarOptions &&
- 					ColourOptions == Other.ColourOptions &&
+ 					ColorOptions == Other.ColorOptions &&
  					MaterialOptions == Other.MaterialOptions;
     		}
 
@@ -1019,9 +1019,9 @@ namespace UE::Mutable::Private
     				return *ScalarOptions;
     			}
     			
-    			if (ColourOptions.IsSet())
+    			if (ColorOptions.IsSet())
     			{
-    				return *ColourOptions;
+    				return *ColorOptions;
     			}
     			
     			if (MaterialOptions.IsSet())
@@ -1168,19 +1168,19 @@ namespace UE::Mutable::Private
 		};
 		FGeneratedColors GeneratedColors;
 
-		void GenerateColor(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColour>&);
-		void GenerateColor_Constant(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourConstant>&);
-		void GenerateColor_Parameter(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourParameter>&);
-		void GenerateColor_Switch(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourSwitch>&);
-		void GenerateColor_SampleImage(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourSampleImage>&);
-		void GenerateColor_FromScalars(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourFromScalars>&);
-		void GenerateColor_Arithmetic(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourArithmeticOperation>&);
-		void GenerateColor_Variation(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourVariation>&);
+		void GenerateColor(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColor>&);
+		void GenerateColor_Constant(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorConstant>&);
+		void GenerateColor_Parameter(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorParameter>&);
+		void GenerateColor_Switch(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorSwitch>&);
+		void GenerateColor_SampleImage(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorSampleImage>&);
+		void GenerateColor_FromScalars(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorFromScalars>&);
+		void GenerateColor_Arithmetic(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorArithmeticOperation>&);
+		void GenerateColor_Variation(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorVariation>&);
 		void GenerateColor_ToSRGB(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorToSRGB>&);
-		void GenerateColor_Table(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourTable>&);
-		void GenerateColor_MaterialBreak(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourMaterialBreak>&);
-		void GenerateColor_External(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColourExternal>&);
-		Ptr<ASTOp> GenerateMissingColourCode(const TCHAR* strWhere, const void* errorContext);
+		void GenerateColor_Table(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorTable>&);
+		void GenerateColor_MaterialBreak(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorMaterialBreak>&);
+		void GenerateColor_External(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorExternal>&);
+		Ptr<ASTOp> GenerateMissingColorCode(const TCHAR* strWhere, const void* errorContext);
 
 		//-----------------------------------------------------------------------------------------
 		// Strings

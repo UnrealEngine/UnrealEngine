@@ -29,12 +29,12 @@
 #include "MuT/NodeImageInterpolate.h"
 #include "MuT/NodeImageInvert.h"
 #include "MuT/NodeImageLayer.h"
-#include "MuT/NodeImageLayerColour.h"
+#include "MuT/NodeImageLayerColor.h"
 #include "MuT/NodeImageLuminance.h"
 #include "MuT/NodeImageMipmap.h"
 #include "MuT/NodeImageMultiLayer.h"
 #include "MuT/NodeImageNormalComposite.h"
-#include "MuT/NodeImagePlainColour.h"
+#include "MuT/NodeImagePlainColor.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeImageResize.h"
 #include "MuT/NodeImageSaturate.h"
@@ -42,19 +42,19 @@
 #include "MuT/NodeImageSwizzle.h"
 #include "MuT/NodeImageTransform.h"
 #include "MuT/NodeImageVariation.h"
-#include "MuT/NodeImageColourMap.h"
+#include "MuT/NodeImageColorMap.h"
 #include "MuT/NodeBool.h"
-#include "MuT/NodeColour.h"
-#include "MuT/NodeColourSwitch.h"
-#include "MuT/NodeColourVariation.h"
-#include "MuT/NodeColourConstant.h"
-#include "MuT/NodeColourParameter.h"
-#include "MuT/NodeColourSampleImage.h"
-#include "MuT/NodeColourArithmeticOperation.h"
-#include "MuT/NodeColourFromScalars.h"
-#include "MuT/NodeColourTable.h"
+#include "MuT/NodeColor.h"
+#include "MuT/NodeColorSwitch.h"
+#include "MuT/NodeColorVariation.h"
+#include "MuT/NodeColorConstant.h"
+#include "MuT/NodeColorParameter.h"
+#include "MuT/NodeColorSampleImage.h"
+#include "MuT/NodeColorArithmeticOperation.h"
+#include "MuT/NodeColorFromScalars.h"
+#include "MuT/NodeColorTable.h"
 #include "MuT/NodeColorToSRGB.h"
-#include "MuT/NodeColourMaterialBreak.h"
+#include "MuT/NodeColorMaterialBreak.h"
 #include "MuT/NodeScalarSwitch.h"
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarVariation.h"
@@ -92,7 +92,7 @@
 #include "MuT/NodeString.h"
 #include "MuT/NodeStringConstant.h"
 #include "MuT/NodeStringParameter.h"
-#include "MuT/NodeColourExternal.h"
+#include "MuT/NodeColorExternal.h"
 #include "MuT/NodeExternal.h"
 #include "MuT/NodeExternalOperation.h"
 #include "MuT/NodeExternalParameter.h"
@@ -209,12 +209,12 @@ namespace UE::Mutable::Private
 	FNodeType NodeImageInterpolate::StaticType = FNodeType(Node::EType::ImageInterpolate, NodeImage::GetStaticType());
 	FNodeType NodeImageInvert::StaticType = FNodeType(Node::EType::ImageInvert, NodeImage::GetStaticType());
 	FNodeType NodeImageLayer::StaticType = FNodeType(Node::EType::ImageLayer, NodeImage::GetStaticType());
-	FNodeType NodeImageLayerColour::StaticType = FNodeType(Node::EType::ImageLayerColour, NodeImage::GetStaticType());
+	FNodeType NodeImageLayerColor::StaticType = FNodeType(Node::EType::ImageLayerColor, NodeImage::GetStaticType());
 	FNodeType NodeImageLuminance::StaticType = FNodeType(Node::EType::ImageLuminance, NodeImage::GetStaticType());
 	FNodeType NodeImageMipmap::StaticType = FNodeType(Node::EType::ImageMipmap, NodeImage::GetStaticType());
 	FNodeType NodeImageMultiLayer::StaticType = FNodeType(Node::EType::ImageMultiLayer, NodeImage::GetStaticType());
 	FNodeType NodeImageNormalComposite::StaticType = FNodeType(Node::EType::ImageNormalComposite, NodeImage::GetStaticType());
-	FNodeType NodeImagePlainColour::StaticType = FNodeType(Node::EType::ImagePlainColour, NodeImage::GetStaticType());
+	FNodeType NodeImagePlainColor::StaticType = FNodeType(Node::EType::ImagePlainColor, NodeImage::GetStaticType());
 	FNodeType NodeImageProject::StaticType = FNodeType(Node::EType::ImageProject, NodeImage::GetStaticType());
 	FNodeType NodeImageResize::StaticType = FNodeType(Node::EType::ImageResize, NodeImage::GetStaticType());
 	FNodeType NodeImageSaturate::StaticType = FNodeType(Node::EType::ImageSaturate, NodeImage::GetStaticType());
@@ -222,7 +222,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeImageSwizzle::StaticType = FNodeType(Node::EType::ImageSwizzle, NodeImage::GetStaticType());
 	FNodeType NodeImageTransform::StaticType = FNodeType(Node::EType::ImageTransform, NodeImage::GetStaticType());
 	FNodeType NodeImageVariation::StaticType = FNodeType(Node::EType::ImageVariation, NodeImage::GetStaticType());
-	FNodeType NodeImageColourMap::StaticType = FNodeType(Node::EType::ImageColorMap, NodeImage::GetStaticType());
+	FNodeType NodeImageColorMap::StaticType = FNodeType(Node::EType::ImageColorMap, NodeImage::GetStaticType());
 	FNodeType NodeImageFromMaterialParameter::StaticType = FNodeType(Node::EType::ImageFromMaterialParameter, NodeImage::GetStaticType());
 	FNodeType NodeImageExternal::StaticType = FNodeType(Node::EType::ImageExternal, NodeImage::GetStaticType());
 	FNodeType NodeImageConvert::StaticType = FNodeType(Node::EType::ImageConvert, NodeImage::GetStaticType());
@@ -230,17 +230,17 @@ namespace UE::Mutable::Private
 	FNodeType NodeImageObject::StaticType = FNodeType(Node::EType::ImageObject, NodeImage::GetStaticType()); // TODO GMT It should not inherit forom NodeImage but Node.
 	FNodeType NodeImageObjectParameter::StaticType = FNodeType(Node::EType::ImageObjectParameter, NodeImage::GetStaticType());
 	
-	FNodeType NodeColour::StaticType = FNodeType(Node::EType::Color, Node::GetStaticType());
-	FNodeType NodeColourConstant::StaticType = FNodeType(Node::EType::ColorConstant, NodeColour::GetStaticType());
-	FNodeType NodeColourParameter::StaticType = FNodeType(Node::EType::ColorParameter, NodeColour::GetStaticType());
-	FNodeType NodeColourSwitch::StaticType = FNodeType(Node::EType::ColorSwitch, NodeColour::GetStaticType());
-	FNodeType NodeColourVariation::StaticType = FNodeType(Node::EType::ColorVariation, NodeColour::GetStaticType());
-	FNodeType NodeColourTable::StaticType = FNodeType(Node::EType::ColorTable, NodeColour::GetStaticType());
-	FNodeType NodeColourArithmeticOperation::StaticType = FNodeType(Node::EType::ColorArithmeticOperation, NodeColour::GetStaticType());
-	FNodeType NodeColourSampleImage::StaticType = FNodeType(Node::EType::ColorSampleImage, NodeColour::GetStaticType());
-	FNodeType NodeColourFromScalars::StaticType = FNodeType(Node::EType::ColorFromScalars, NodeColour::GetStaticType());
-	FNodeType NodeColorToSRGB::StaticType = FNodeType(Node::EType::ColorLinearToSRGB, NodeColour::GetStaticType());
-	FNodeType NodeColourExternal::StaticType = FNodeType(Node::EType::ColorExternal, NodeColour::GetStaticType());
+	FNodeType NodeColor::StaticType = FNodeType(Node::EType::Color, Node::GetStaticType());
+	FNodeType NodeColorConstant::StaticType = FNodeType(Node::EType::ColorConstant, NodeColor::GetStaticType());
+	FNodeType NodeColorParameter::StaticType = FNodeType(Node::EType::ColorParameter, NodeColor::GetStaticType());
+	FNodeType NodeColorSwitch::StaticType = FNodeType(Node::EType::ColorSwitch, NodeColor::GetStaticType());
+	FNodeType NodeColorVariation::StaticType = FNodeType(Node::EType::ColorVariation, NodeColor::GetStaticType());
+	FNodeType NodeColorTable::StaticType = FNodeType(Node::EType::ColorTable, NodeColor::GetStaticType());
+	FNodeType NodeColorArithmeticOperation::StaticType = FNodeType(Node::EType::ColorArithmeticOperation, NodeColor::GetStaticType());
+	FNodeType NodeColorSampleImage::StaticType = FNodeType(Node::EType::ColorSampleImage, NodeColor::GetStaticType());
+	FNodeType NodeColorFromScalars::StaticType = FNodeType(Node::EType::ColorFromScalars, NodeColor::GetStaticType());
+	FNodeType NodeColorToSRGB::StaticType = FNodeType(Node::EType::ColorLinearToSRGB, NodeColor::GetStaticType());
+	FNodeType NodeColorExternal::StaticType = FNodeType(Node::EType::ColorExternal, NodeColor::GetStaticType());
 
 	FNodeType NodeMesh::StaticType = FNodeType(Node::EType::Mesh, Node::GetStaticType());
 	FNodeType NodeMeshConstant::StaticType = FNodeType(Node::EType::MeshConstant, NodeMesh::GetStaticType());
@@ -303,7 +303,7 @@ namespace UE::Mutable::Private
 	
 	FNodeType NodeImageMaterialBreak::StaticType = FNodeType(Node::EType::ImageMaterialBreak, NodeImage::GetStaticType());
 	FNodeType NodeScalarMaterialBreak::StaticType = FNodeType(Node::EType::ScalarMaterialBreak, NodeScalar::GetStaticType());
-	FNodeType NodeColourMaterialBreak::StaticType = FNodeType(Node::EType::ColourMaterialBreak, NodeColour::GetStaticType());
+	FNodeType NodeColorMaterialBreak::StaticType = FNodeType(Node::EType::ColorMaterialBreak, NodeColor::GetStaticType());
 
 
 	FNodeType::FNodeType()

@@ -223,7 +223,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
 			// Just make sure the format is the right one and forget the op
 			Ptr<ASTOpImagePlainColor> NewOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(sourceAt);
@@ -321,12 +321,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImagePixelFormat::IsImagePlainConstant(FVector4f& colour) const
+	bool ASTOpImagePixelFormat::IsImagePlainConstant(FVector4f& color) const
 	{
 		bool res = false;
 		if (Source.child())
 		{
-			Source.child()->IsImagePlainConstant(colour);
+			Source.child()->IsImagePlainConstant(color);
 		}
 		return res;
 	}
@@ -546,7 +546,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOR:
 		{
 			if (GetOpToolsDesc(at->GetOpType()).bSupportedBasePixelFormats[(size_t)format])
 			{

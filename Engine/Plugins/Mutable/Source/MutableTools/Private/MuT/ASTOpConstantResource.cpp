@@ -676,7 +676,7 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	bool ASTOpConstantResource::IsImagePlainConstant(FVector4f& colour) const
+	bool ASTOpConstantResource::IsImagePlainConstant(FVector4f& color) const
 	{
 		bool res = false;
 		switch (Type)
@@ -688,14 +688,14 @@ namespace UE::Mutable::Private
 			if (pImage->GetSizeX() <= 0 || pImage->GetSizeY() <= 0)
 			{
 				res = true;
-				colour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+				color = FVector4f(0.0f,0.0f,0.0f,1.0f);
 			}
-			else if (pImage->Flags & FImage::IF_IS_PLAIN_COLOUR_VALID)
+			else if (pImage->Flags & FImage::IF_IS_PLAIN_COLOR_VALID)
 			{
-				if (pImage->Flags & FImage::IF_IS_PLAIN_COLOUR)
+				if (pImage->Flags & FImage::IF_IS_PLAIN_COLOR)
 				{
 					res = true;
-					colour = pImage->Sample(FVector2f(0, 0));
+					color = pImage->Sample(FVector2f(0, 0));
 				}
 				else
 				{
@@ -704,13 +704,13 @@ namespace UE::Mutable::Private
 			}
 			else
 			{
-				if (pImage->IsPlainColour(colour))
+				if (pImage->IsPlainColor(color))
 				{
 					res = true;
-					pImage->Flags |= FImage::IF_IS_PLAIN_COLOUR;
+					pImage->Flags |= FImage::IF_IS_PLAIN_COLOR;
 				}
 
-				pImage->Flags |= FImage::IF_IS_PLAIN_COLOUR_VALID;
+				pImage->Flags |= FImage::IF_IS_PLAIN_COLOR_VALID;
 			}
 			break;
 		}

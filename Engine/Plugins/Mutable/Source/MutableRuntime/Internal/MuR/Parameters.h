@@ -45,7 +45,7 @@ namespace UE::Mutable::Private
         /** Floating point value in the range of 0.0 to 1.0 */
         Float,
 
-        /** Floating point RGBA colour, with each channel ranging from 0.0 to 1.0 */
+        /** Floating point RGBA color, with each channel ranging from 0.0 to 1.0 */
         Color,
 
         /** 3D Projector type, defining a position, scale and orientation.Basically used for projected decals. */
@@ -638,18 +638,18 @@ namespace UE::Mutable::Private
         //! \param pos Only for multidimensional parameters: relevant position to set in the ranges
         UE_API void SetFloatValue( int32 Index, float Value, const FRangeIndex* Pos=nullptr );
 
-		//! Return the value of a colour parameter.
+		//! Return the value of a color parameter.
 		//! \pre The parameter specified by index is a T_FLOAT.
         //! \param index Index of the parameter from 0 to GetCount()-1
-        //! \param OutColor Values where every resulting colour channel will be stored
+        //! \param OutColor Values where every resulting color channel will be stored
         //! \param pos Only for multidimensional parameters: relevant position to get in the ranges
-        UE_API void GetColourValue( int32 Index, FVector4f& OutColor, const FRangeIndex* Pos=nullptr ) const;
+        UE_API void GetColorValue( int32 Index, FVector4f& OutColor, const FRangeIndex* Pos=nullptr ) const;
 
-		//! If the parameter is of the colour type, set its value.
+		//! If the parameter is of the color type, set its value.
 		//! \param index Index of the parameter from 0 to GetCount()-1
         //! \param r,g,b new value of the parameter
         //! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-        UE_API void SetColourValue( int32 Index, FVector4f Color, const FRangeIndex* Pos=nullptr );
+        UE_API void SetColorValue( int32 Index, FVector4f Color, const FRangeIndex* Pos=nullptr );
 
 		//! Return the value of a projector parameter, as a 4x4 matrix. The matrix is supposed to be
 		//! a linear transform in column-major.

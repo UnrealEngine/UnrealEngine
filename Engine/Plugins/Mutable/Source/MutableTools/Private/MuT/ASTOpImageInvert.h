@@ -34,7 +34,7 @@ namespace UE::Mutable::Private
 		virtual void Link(FProgram&, FLinkerOptions*) override;
 		virtual FImageDesc GetImageDesc(bool bReturnBestOption, FGetImageDescContext*) const override;
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
-		virtual bool IsImagePlainConstant(FVector4f& colour) const override;
+		virtual bool IsImagePlainConstant(FVector4f& color) const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
 
 	};

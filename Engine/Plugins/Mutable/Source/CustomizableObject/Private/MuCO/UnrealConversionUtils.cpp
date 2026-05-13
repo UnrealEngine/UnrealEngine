@@ -437,7 +437,7 @@ namespace UnrealConversionUtils
 				int32 Offset;
 				MutableMeshVertexBuffers.GetChannel(Buffer, 0, &Semantic, &SemanticIndex, &Format, &ComponentCount, &Offset);
 
-				// colour buffer?
+				// color buffer?
 				if (Semantic == UE::Mutable::Private::EMeshBufferSemantic::Color)
 				{
 					LODResource.StaticVertexBuffers.ColorVertexBuffer.Init(1, bAllowCPUAccess);
@@ -534,7 +534,7 @@ namespace UnrealConversionUtils
 				int32 Offset;
 				MutableMeshVertexBuffers.GetChannel(Buffer, 0, &Semantic, &SemanticIndex, &Format, &ComponentCount, &Offset);
 
-				// colour buffer?
+				// color buffer?
 				if (Semantic == UE::Mutable::Private::EMeshBufferSemantic::Color)
 				{
 					const void* DataPtr = MutableMeshVertexBuffers.GetBufferData(Buffer);
@@ -1796,7 +1796,7 @@ namespace UnrealConversionUtils
 				}
 			}
 
-			// Colour buffer
+			// Color buffer
 			if (Context->OriginalLOD->StaticVertexBuffers.ColorVertexBuffer.GetNumVertices() > 0)
 			{
 				MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Color)

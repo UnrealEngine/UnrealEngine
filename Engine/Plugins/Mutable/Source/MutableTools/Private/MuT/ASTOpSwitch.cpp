@@ -492,7 +492,7 @@ namespace UE::Mutable::Private
 
 	bool ASTOpSwitch::IsImagePlainConstant(FVector4f&) const
 	{
-		// We could check if every option is plain and exactly the same colour, but probably it is
+		// We could check if every option is plain and exactly the same color, but probably it is
 		// not worth.
 		return false;
 	}

@@ -277,7 +277,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_SAMPLEIMAGE:
         {
-			FOperation::ColourSampleImageArgs args = program.GetOpArgs<FOperation::ColourSampleImageArgs>(at);
+			FOperation::ColorSampleImageArgs args = program.GetOpArgs<FOperation::ColorSampleImageArgs>(at);
             f(args.Image );
             f(args.X );
             f(args.Y );
@@ -286,7 +286,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_SWIZZLE:
         {
-			FOperation::ColourSwizzleArgs args = program.GetOpArgs<FOperation::ColourSwizzleArgs>(at);
+			FOperation::ColorSwizzleArgs args = program.GetOpArgs<FOperation::ColorSwizzleArgs>(at);
             for (int t=0;t<MUTABLE_OP_MAX_SWIZZLE_CHANNELS;++t)
             {
                 f(args.sources[t] );
@@ -296,7 +296,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_FROMSCALARS:
         {
-			FOperation::ColourFromScalarsArgs args = program.GetOpArgs<FOperation::ColourFromScalarsArgs>(at);
+			FOperation::ColorFromScalarsArgs args = program.GetOpArgs<FOperation::ColorFromScalarsArgs>(at);
 			for (int32 t = 0; t < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++t)
 			{
 				f(args.V[t]);
@@ -329,12 +329,12 @@ namespace UE::Mutable::Private
             break;
         }
 
-        case EOpType::IM_LAYERCOLOUR:
+        case EOpType::IM_LAYERCOLOR:
         {
-			FOperation::ImageLayerColourArgs args = program.GetOpArgs<FOperation::ImageLayerColourArgs>(at);
+			FOperation::ImageLayerColorArgs args = program.GetOpArgs<FOperation::ImageLayerColorArgs>(at);
             f(args.base );
         	f(args.mask );
-            f(args.colour );
+            f(args.color );
             break;
         }
 
@@ -457,9 +457,9 @@ namespace UE::Mutable::Private
             break;
         }
 
-        case EOpType::IM_COLOURMAP:
+        case EOpType::IM_COLORMAP:
         {
-			FOperation::ImageColourMapArgs Args = program.GetOpArgs<FOperation::ImageColourMapArgs>(at);
+			FOperation::ImageColorMapArgs Args = program.GetOpArgs<FOperation::ImageColorMapArgs>(at);
             f(Args.Base );
             f(Args.Mask );
             f(Args.Map );
@@ -474,7 +474,7 @@ namespace UE::Mutable::Private
             break;
         }
 
-        case EOpType::IM_PLAINCOLOUR:
+        case EOpType::IM_PLAINCOLOR:
         {
 			FOperation::ImagePlainColorArgs args = program.GetOpArgs<FOperation::ImagePlainColorArgs>(at);
             f(args.Color );

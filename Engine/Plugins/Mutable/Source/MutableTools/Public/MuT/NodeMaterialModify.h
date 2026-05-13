@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MuT/NodeMaterial.h"
-#include "MuT/NodeColour.h"
+#include "MuT/NodeColor.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeImage.h"
 #include "MuR/Material.h"
@@ -30,7 +30,7 @@ namespace UE::Mutable::Private
 
 		Ptr<NodeMaterial> MaterialSource;
 		TMap<FParameterKey, FImageParameterData> ImageParameters;
-		TMap<FParameterKey, Ptr<NodeColour>> ColorParameters;
+		TMap<FParameterKey, Ptr<NodeColor>> ColorParameters;
 		TMap<FParameterKey, Ptr<NodeScalar>> ScalarParameters;
 
 	public:

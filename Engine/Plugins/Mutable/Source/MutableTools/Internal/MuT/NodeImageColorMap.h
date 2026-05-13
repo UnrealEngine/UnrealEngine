@@ -5,41 +5,40 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeColour.h"
-#include "MuT/NodeScalar.h"
+#include "MuT/NodeImage.h"
 
 #define UE_API MUTABLETOOLS_API
-
 
 namespace UE::Mutable::Private
 {
 
-    /** This node selects an output Colour from a set of input Colours based on a parameter. 
+	/** This node changes the colors of a selectd part of the image, applying a color map from
+	* conteined in another image.
 	*/
-    class NodeColourSwitch : public NodeColour
+	class NodeImageColorMap : public NodeImage
 	{
 	public:
 
-		Ptr<NodeScalar> Parameter;
-		TArray<Ptr<NodeColour>> Options;
+		Ptr<NodeImage> Base;
+		Ptr<NodeImage> Mask;
+		Ptr<NodeImage> Map;
 
 	public:
 
-		/** Node type hierarchy data. */
-		virtual const FNodeType* GetType() const { return &StaticType; }
+		// Node Interface
+		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeColourSwitch() = default;
+		~NodeImageColorMap() = default;
 
 	private:
 
 		static UE_API FNodeType StaticType;
 
 	};
-
 
 }
 

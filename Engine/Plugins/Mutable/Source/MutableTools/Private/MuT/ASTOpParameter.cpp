@@ -217,7 +217,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpParameter::IsColourConstant(FVector4f&) const
+	bool ASTOpParameter::IsColorConstant(FVector4f&) const
 	{
 		return false;
 	}

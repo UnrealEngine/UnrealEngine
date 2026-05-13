@@ -513,7 +513,7 @@ namespace UE::Mutable::Private
     }
 
 
-    void FParameters::GetColourValue( int32 Index, FVector4f& OutValue, const FRangeIndex* Pos ) const
+    void FParameters::GetColorValue( int32 Index, FVector4f& OutValue, const FRangeIndex* Pos ) const
     {
         check( Index>=0 && Index<(int32)Values.Num() );
         check( GetType(Index)== EParameterType::Color );
@@ -555,7 +555,7 @@ namespace UE::Mutable::Private
     }
 
 
-    void FParameters::SetColourValue( int32 Index, FVector4f InValue, const FRangeIndex* Pos )
+    void FParameters::SetColorValue( int32 Index, FVector4f InValue, const FRangeIndex* Pos )
     {
         check( Index>=0 && Index<(int32)Values.Num() );
         check( GetType(Index)== EParameterType::Color );

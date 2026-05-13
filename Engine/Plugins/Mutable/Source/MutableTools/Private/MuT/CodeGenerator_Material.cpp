@@ -370,7 +370,7 @@ namespace UE::Mutable::Private
 			}
 
 			// Colors
-			for (const TPair<FParameterKey, Ptr<NodeColour>>& ColorParameterData : Node->ColorParameters)
+			for (const TPair<FParameterKey, Ptr<NodeColor>>& ColorParameterData : Node->ColorParameters)
 			{
 				FColorGenerationResult ColorResult;
 				FGenericGenerationOptions ColorOptions;

@@ -749,7 +749,7 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 			{
 				if (VectorParameter.ParameterName == Name || (Uid.IsValid() && VectorParameter.Id == Uid))
 				{
-					MutableParameters->SetColourValue(ParamIndex, VectorParameter.ParameterValue);
+					MutableParameters->SetColorValue(ParamIndex, VectorParameter.ParameterValue);
  
 					break;
 				}
@@ -1221,7 +1221,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			else // Not found in Instance Parameters. Use Mutable Parameters.
 			{
 				FVector4f V;
-				MutableParameters->GetColourValue(ParamIndex, V);
+				MutableParameters->GetColorValue(ParamIndex, V);
 				Param.ParameterValue = V;
 			}
  

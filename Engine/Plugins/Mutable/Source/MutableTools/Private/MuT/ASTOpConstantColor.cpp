@@ -70,9 +70,9 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpConstantColor::IsColourConstant(FVector4f& OutColour) const
+	bool ASTOpConstantColor::IsColorConstant(FVector4f& OutColor) const
 	{
-		OutColour = Value;
+		OutColor = Value;
 		return true;
 	}
 

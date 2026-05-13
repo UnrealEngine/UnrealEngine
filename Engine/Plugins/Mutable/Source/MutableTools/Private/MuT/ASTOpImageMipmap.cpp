@@ -153,9 +153,9 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
-			// Set the mipmap generation on the plaincolour operation
+			// Set the mipmap generation on the plaincolor operation
 			Ptr<ASTOpImagePlainColor> mop = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(sourceAt);
 			mop->LODs = Levels;
 			at = mop;
@@ -248,12 +248,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageMipmap::IsImagePlainConstant(FVector4f& colour) const
+	bool ASTOpImageMipmap::IsImagePlainConstant(FVector4f& color) const
 	{
 		bool res = false;
 		if (Source.child())
 		{
-			Source.child()->IsImagePlainConstant(colour);
+			Source.child()->IsImagePlainConstant(color);
 		}
 		return res;
 	}
