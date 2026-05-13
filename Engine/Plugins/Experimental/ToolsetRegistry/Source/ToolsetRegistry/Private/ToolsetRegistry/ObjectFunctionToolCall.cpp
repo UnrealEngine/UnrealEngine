@@ -257,6 +257,35 @@ namespace UE::ToolsetRegistry
 	// UE::ToolsetRegistry::FObjectFunctionToolCall
 	//
 
+	namespace
+	{
+		// True only if the object is live and is the current version of its type.
+		// TWeakObjectPtr::Get() handles destruction but happily returns the old
+		// object while it lingers post-reinstance - invoking through it crashes
+		// in the scripting runtime whose bindings have already been freed.
+		bool IsLiveAndCurrent(const UObject* Obj)
+		{
+			if (!Obj || Obj->HasAnyFlags(RF_NewerVersionExists))
+			{
+				return false;
+			}
+			const UClass* RelevantClass = nullptr;
+			if (const UFunction* AsFunc = Cast<UFunction>(Obj))
+			{
+				RelevantClass = AsFunc->GetOwnerClass();
+			}
+			else if (const UClass* AsClass = Cast<UClass>(Obj))
+			{
+				RelevantClass = AsClass;
+			}
+			else
+			{
+				RelevantClass = Obj->GetClass();
+			}
+			return !RelevantClass || !RelevantClass->HasAnyClassFlags(CLASS_NewerVersionExists);
+		}
+	}
+
 	FObjectFunctionToolCall::FObjectFunctionToolCall(
 		TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction) :
 		InstanceObject(InInstanceObject),
@@ -265,6 +294,12 @@ namespace UE::ToolsetRegistry
 	{
 		FunctionSchemaJsonObject = ToolsetJson::StructToJsonSchema(InFunction);
 		check(FunctionSchemaJsonObject);
+	}
+
+	const UFunction* FObjectFunctionToolCall::GetFunction() const
+	{
+		UFunction* F = Function.Get();
+		return IsLiveAndCurrent(F) ? F : nullptr;
 	}
 
 	TSharedPtr<FObjectFunctionToolCall> FObjectFunctionToolCall::Create(
@@ -288,7 +323,7 @@ namespace UE::ToolsetRegistry
 	{
 		UFunction* LiveFunction = Function.Get();
 		UObject* LiveInstance = InstanceObject.Get();
-		if (!LiveFunction || !LiveInstance)
+		if (!IsLiveAndCurrent(LiveFunction) || !IsLiveAndCurrent(LiveInstance))
 		{
 			return FJsonValueOrErrorFuture::MakeError(FString::Printf(
 				TEXT("Function \"%s\" is no longer available."), *FunctionName));
