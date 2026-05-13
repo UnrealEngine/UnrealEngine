@@ -4600,9 +4600,9 @@ bool ShouldBind(const UStruct* Struct)
 			return true;
 		}
 	}
-	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct) && !!(static_cast<const UScriptStruct*>(Struct)->StructFlags & STRUCT_SerializeNative))
 	{
-		return !!(static_cast<const UScriptStruct*>(Struct)->StructFlags & STRUCT_SerializeNative);
+		return true;
 	}
 	// Just as we need to include custom serialize structs without properties for BindMembers and GetSuperToBind,
 	// we also need to include all custom bound structs.
