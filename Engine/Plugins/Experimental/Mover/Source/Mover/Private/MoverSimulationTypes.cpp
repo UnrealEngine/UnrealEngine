@@ -2,10 +2,7 @@
 
 #include "MoverSimulationTypes.h"
 #include "MoverGameplayTagLog.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
-#include "PBDRigidsSolver.h"
 #include "GameFramework/GameStateBase.h"
-#include "Physics/NetworkPhysicsComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverSimulationTypes)
 
