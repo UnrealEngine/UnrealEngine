@@ -57,9 +57,7 @@
 #import <UserNotifications/UserNotifications.h>
 
 #if !PLATFORM_TVOS
-#if defined(__IPHONE_17_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_17_0
 #import <AVFAudio/AVAudioApplication.h>
-#endif
 #import <AVFoundation/AVAudioSession.h>
 #endif
 
