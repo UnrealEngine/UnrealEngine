@@ -868,16 +868,16 @@ namespace MegaMeshChannelCollectionLocals
 			Section_AreaUV += TriangleAreaUV;
 		}
 
-		// Project the 3d area corresponding to a fully filled uv domain
-		// ignore the gutter area
-		double ProjectedSectionDomainArea3D = (Section_AreaUV <= 0 ? 0.0 : Section_Area3D / Section_AreaUV);
+		// NaturalImageResolution is a ratio of the section's 3D area and the user's texel-size target,
+		// (not from the pre-pack UV areas, which each UV layout method picks at an arbitrary scale,
+		// and which the downstream packer renormalises to [0,1] regardless).
+		const double TexelSize_Unit = InOutSectionDomainMapping.TexelSize3D; // Size of one texel in position unit [u] assigned from definition
+		const double NaturalImageResolution = FMath::Sqrt(Section_Area3D) / TexelSize_Unit;
 
-		// And estimate the size of that "fully filled" 3d square
-		double SectionSize = FMath::Sqrt(ProjectedSectionDomainArea3D);
-
-		// From the required Texel size (in 3d unit) evaluate the ideal image resolution
-		double TexelSize_Unit = InOutSectionDomainMapping.TexelSize3D; // Size of one texel in position unit [u] assigned from definition
-		double UVScaledImageResolution = SectionSize / TexelSize_Unit; // Concrete image size per uv space unit [texel/uv]
+		// Size3D / SizeUV reports the 3D-vs-UV size ratio derived from the current UV space,
+		// for downstream consumers like TexcoordMetrics. (Not used for ImageResolution.)
+		const double ProjectedSectionDomainArea3D = (Section_AreaUV <= 0 ? 0.0 : Section_Area3D / Section_AreaUV);
+		const double SectionSize = FMath::Sqrt(ProjectedSectionDomainArea3D);
 
 		// Ensure the lower image resolution is at least 1 so that downstream texture allocation
 		// receives a valid (>0) extent (e.g. a degenerate / sub-pixel mesh still gets a 1x1 texture).
@@ -887,7 +887,7 @@ namespace MegaMeshChannelCollectionLocals
 		// exceeding INT32_MAX (e.g. from huge meshes or tiny TexelSize) cannot overflow into a
 		// negative int32 and produce an invalid (negative-when-reinterpreted) RasterResolution.
 		const double IdealImageResolution = FMath::Clamp(
-			UVScaledImageResolution,
+			NaturalImageResolution,
 			(double)EffectiveMinImageResolution,
 			(double)InOutSectionDomainMapping.MaxImageResolution);
 
