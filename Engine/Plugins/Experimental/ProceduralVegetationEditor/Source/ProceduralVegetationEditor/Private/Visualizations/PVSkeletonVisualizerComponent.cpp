@@ -324,7 +324,7 @@ TArray<FLinearColor> UPVSkeletonVisualizerComponent::GetVisualizationColors() co
 	{
 		for (int32 Index = 0; Index < NumPoints; ++Index)
 		{
-			PointColors[Index] = PV::Utilities::GetRandomHueColor(1 - (VisualizationValues[Index] - MinValue) / Range);
+			PointColors[Index] = PV::Utilities::GetRandomHueColor(1 - VisualizationValues[Index]);
 		}
 	}
 

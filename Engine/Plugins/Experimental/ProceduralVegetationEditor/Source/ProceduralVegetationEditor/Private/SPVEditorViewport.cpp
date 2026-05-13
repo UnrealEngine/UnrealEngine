@@ -852,6 +852,7 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 															FExecuteAction::CreateSPLambda(
 																this, [this, Mode]
 																	{
+																		DebugVisualizationMode = Mode;
 																		if (SkeletonVisualizerComponent)
 																		{
 																			SkeletonVisualizerComponent->SetVisualizationMode(Mode);
@@ -972,15 +973,19 @@ void SPVEditorViewport::OnVisualizationModeChanged(EPVVisualizationMode InMode)
 
 void SPVEditorViewport::OnNodeInspectionChanged(IPVRenderSettings* InSettings)
 {
-	SupportedRenderTypes = InSettings->GetSupportedRenderTypes();
-	CurrentVisualizationMode = EPVVisualizationMode::Default;
-	InspectedNodeSettings = InSettings;
-
-	InspectedNodeSettings->SetCurrentRenderType(InSettings->GetDefaultRenderType());
-
-	if (IsAutoFocusViewportChecked())
+	if (InspectedNodeSettings != InSettings)
 	{
-		bFocusOnNextUpdate = true;
+		SupportedRenderTypes = InSettings->GetSupportedRenderTypes();
+		CurrentVisualizationMode = EPVVisualizationMode::Default;
+		InspectedNodeSettings = InSettings;
+		DebugVisualizationMode = ESkeletonVisualizationModes::None;
+
+		InspectedNodeSettings->SetCurrentRenderType(InSettings->GetDefaultRenderType());
+
+		if (IsAutoFocusViewportChecked())
+		{
+			bFocusOnNextUpdate = true;
+		}
 	}
 }
 
@@ -1041,6 +1046,7 @@ void SPVEditorViewport::SetSkeletonVisualizerComponent(TObjectPtr<UPVSkeletonVis
 	if (SkeletonVisualizerComponent)
 	{
 		SkeletonVisualizerComponent->SetUseMeshPreview(GetDefault<UPVEditorSettings>()->bUseMeshSkeletonPreview);
+		SkeletonVisualizerComponent->SetVisualizationMode(DebugVisualizationMode);
 	}
 }
 
