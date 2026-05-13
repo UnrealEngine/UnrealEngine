@@ -7,6 +7,7 @@
 #include "Misc/Guid.h"
 #include "Async/Async.h"
 #include "ProfilingDebugging/ScopedTimers.h"
+#include "GameFramework/OnlineReplStructs.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -66,6 +67,17 @@ namespace UE::Net::LocalFileReplay
 	constexpr int32 MaxEncryptionKeySizeBytes = 4096;
 
 	TAutoConsoleVariable<int32> CVarMaxFriendlySerializeBytes(TEXT("localReplay.MaxFriendlySerializeBytes"), 64 * 1024, TEXT("Maximum allowed serialized bytes when reading friendly name from file header."));
+	
+	TAutoConsoleVariable<bool> CVarbUsePlayerAccountIdPostfix(
+		TEXT("localReplay.UsePlayerAccountIdPostfix"),
+#if UE_BUILD_SHIPPING
+		false
+#else
+		true,
+#endif
+		TEXT("If true, the local replay filenames have the local player's accountId as a postfix. Useful to spectate multiple clients in the same device."),
+		ECVF_Cheat
+	);
 };
 
 const uint32 FLocalFileNetworkReplayStreamer::FileMagic = 0x1CA2E27F;
@@ -918,12 +930,14 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 
 				CurrentStreamName = FinalDemoName;
 
+				UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::StartStreaming. Filename: %ls.", *FinalDemoName);
+
 				const FString FullDemoFilename = GetDemoFullFilename(FinalDemoName);
 
 				// only record to valid replay file names
 				if ((FinalDemoName.IsEmpty() || !FullDemoFilename.EndsWith(FNetworkReplayStreaming::GetReplayFileExtension())))
 				{
-					UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::StartStreaming. Invalid replay file name for recording: %ls", *FullDemoFilename);
+					UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::StartStreaming. Invalid replay file name for recording: %ls.", *FullDemoFilename);
 					RequestData.AsyncError = ELocalFileReplayResult::InvalidName;
 					return;
 				}
@@ -945,7 +959,7 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 				LocalFileAr = CreateLocalFileWriter(FullDemoFilename);
 				if (!LocalFileAr.IsValid())
 				{
-					UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::StartStreaming. LocalFileAr.IsValid == false.");
+					UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::StartStreaming. Invalid LocalFileAr. You may need to enable localReplay.UsePlayerAccountIdPostfix.");
 					RequestData.AsyncError = ELocalFileReplayResult::FileWriter;
 					TaskReplayInfo.bIsValid = false;
 					return;
@@ -977,6 +991,10 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 				if (RequestData.AsyncError == ELocalFileReplayResult::Success)
 				{
 					UpdateCurrentReplayInfo(TaskReplayInfo, EUpdateReplayInfoFlags::FullUpdate);
+				}
+				else
+				{
+					UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::StartStreaming. AsyncError: %d.", RequestData.AsyncError);
 				}
 
 				Delegate.ExecuteIfBound(RequestData.DelegateResult);
@@ -1043,7 +1061,7 @@ void FLocalFileNetworkReplayStreamer::StopStreaming()
 
 		AddGenericRequestToQueue<ELocalFileReplayResult>(EQueuedLocalFileRequestType::StopRecording,
 			[this, TotalLengthInMS](ELocalFileReplayResult& ReplayResult)
-				{
+			{
 				if (LocalFileAr.IsValid())
 				{
 					// Set the final values of these header properties
@@ -2953,7 +2971,7 @@ bool FLocalFileNetworkReplayStreamer::CleanUpOldReplays(const FString& DemoPath,
 				return Other.TimeStamp < TimeStamp;
 			}
 		};
-		
+
 		// All the replays in the base DemoPath come first
 		TArray<FAutoReplayInfo> SortedAutoReplays;
 		{
@@ -3063,7 +3081,14 @@ FString FLocalFileNetworkReplayStreamer::GetAutomaticDemoName() const
 			return FString();
 		}
 
-		return AutoPrefix + FDateTime::Now().ToString();
+		const FString FinalDemoName =
+			UE::Net::LocalFileReplay::CVarbUsePlayerAccountIdPostfix->GetBool()
+			? AutoPrefix + GetLocalPlayerUniqueNetId() + "-" + FDateTime::Now().ToString()
+			: AutoPrefix + FDateTime::Now().ToString();
+
+		UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::CleanUpOldReplays. FinalDemoName: %ls.", *FinalDemoName);
+
+		return FinalDemoName;
 	}
 	else
 	{
@@ -3092,6 +3117,9 @@ FString FLocalFileNetworkReplayStreamer::GetAutomaticDemoName() const
 
 			++i;
 		}
+
+		UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::CleanUpOldReplays. FinalDemoName: %ls.", *FinalDemoName);
+
 		return FinalDemoName;
 	}
 }
@@ -3100,6 +3128,29 @@ const FString& FLocalFileNetworkReplayStreamer::GetDefaultDemoSavePath()
 {
 	static const FString DefaultDemoSavePath = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("Demos/"));
 	return DefaultDemoSavePath;
+}
+
+FString FLocalFileNetworkReplayStreamer::GetLocalPlayerUniqueNetId() const
+{
+	if (GEngine)
+	{
+		if (UWorld* World = GWorld.GetReference())
+		{
+			if (const APlayerController* LocalPC = GEngine->GetFirstLocalPlayerController(World))
+			{
+				if (const ULocalPlayer* LocalPlayer = LocalPC->GetLocalPlayer())
+				{
+					const FUniqueNetIdRepl LocalPlayerNetId = LocalPlayer->GetPreferredUniqueNetId();
+					if (LocalPlayerNetId.IsValid())
+					{
+						return LocalPlayerNetId->ToString();
+					}
+				}
+			}
+		}
+	}
+
+	return FString();
 }
 
 uint32 FLocalFileNetworkReplayStreamer::GetMaxFriendlyNameSize() const

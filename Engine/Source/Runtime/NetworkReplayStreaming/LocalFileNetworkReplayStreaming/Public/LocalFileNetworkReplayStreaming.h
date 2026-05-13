@@ -748,6 +748,8 @@ protected:
 	// (it will be overwritten).
 	LOCALFILENETWORKREPLAYSTREAMING_API FString GetAutomaticDemoName() const;
 
+	FString GetLocalPlayerUniqueNetId() const;
+
 	/** Handle to the archive that will read/write the demo header */
 	FLocalFileStreamFArchive HeaderAr;
 

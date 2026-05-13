@@ -127,7 +127,7 @@ FReplayCustomVersion::Type FReplayHelper::GetPlaybackReplayVersion() const
 
 void FReplayHelper::OnStartRecordingComplete(const FStartStreamingResult& Result)
 {
-	check(Result.bRecording);
+	checkf(Result.bRecording, TEXT("FReplayRecordHelper::StartRecordingComplete: bRecording is false. You may need to enable localReplay.UsePlayerAccountIdPostfix."));
 
 	bIsWaitingForStream = false;
 	bWasStartRecordingSuccessful = Result.WasSuccessful();
