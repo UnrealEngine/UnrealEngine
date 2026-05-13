@@ -134,6 +134,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFrameProcessed, int32 InFrame);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnProcessingFinished, TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 	DECLARE_MULTICAST_DELEGATE(FOnStage1ProcessingFinished);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnStageProcessingFinished, int32 InCurrentStage);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnControlRigClassChanged, TSubclassOf<class UControlRig> InControlRigClass);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnControlRigAssetReferenceChanged, const FControlRigAssetStrongReference& InControlRigAssetReference);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnHeadMovementModeChanged, EPerformanceHeadMovementMode InHeadMovementMode);
@@ -154,7 +155,9 @@ public:
 	FOnRealtimeAudioChanged& OnRealtimeAudioChanged() { return OnRealtimeAudioChangedDelegate; }
 	FOnFrameProcessed& OnFrameProcessed() { return OnFrameProcessedDelegate; }
 	FOnProcessingFinished& OnProcessingFinished() { return OnProcessingFinishedDelegate; }
+	UE_DEPRECATED(5.8, "This function is deprecated. Please use OnStageProcessingFinished instead.")
 	FOnStage1ProcessingFinished& OnStage1ProcessingFinished() { return OnStage1ProcessingFinishedDelegate; }
+	FOnStageProcessingFinished& OnStageProcessingFinished() { return OnStageProcessingFinishedDelegate; }
 	UE_DEPRECATED(5.8, "This function is deprecated. Please use OnControlRigAssetReferenceChanged instead.")
 	FOnControlRigClassChanged& OnControlRigClassChanged() { return OnControlRigClassChangedDelegate; }
 	FOnControlRigAssetReferenceChanged& OnControlRigAssetReferenceChanged() { return OnControlRigAssetReferenceChangedDelegate; }
@@ -521,6 +524,7 @@ public:
 	int32 GetPipelineStage() const { return PipelineStage; }
 	int32 GetPipelineFrameRange() const { return PipelineFrameRangesIndex; }
 	int32 GetPipelineFrameRanges() const { return PipelineFrameRanges.Num(); }
+	TArray<FFrameRange> GetPipelineFrameRangesArray() const { return PipelineFrameRanges; }
 
 	int32 GetTotalPipelineStage() const;
 
@@ -606,6 +610,7 @@ private:
 	FOnFrameProcessed OnFrameProcessedDelegate;
 	FOnProcessingFinished OnProcessingFinishedDelegate;
 	FOnStage1ProcessingFinished OnStage1ProcessingFinishedDelegate;
+	FOnStageProcessingFinished OnStageProcessingFinishedDelegate;
 	FOnControlRigClassChanged OnControlRigClassChangedDelegate;
 	FOnControlRigAssetReferenceChanged OnControlRigAssetReferenceChangedDelegate;
 	FOnHeadMovementModeChanged OnHeadMovementModeChangedDelegate;

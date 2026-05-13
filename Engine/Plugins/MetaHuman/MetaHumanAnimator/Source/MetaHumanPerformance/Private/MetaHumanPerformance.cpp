@@ -2928,8 +2928,12 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 
 	if (PipelineStage == 1)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		OnStage1ProcessingFinishedDelegate.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	OnStageProcessingFinishedDelegate.Broadcast(PipelineStage);
 
 	if (PipelineStage >= MaxStages)
 	{
