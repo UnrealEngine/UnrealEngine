@@ -525,6 +525,15 @@ public:
 	UPROPERTY(Config)
 	FSkinWeightRelaxBrushAdvancedConfig RelaxBrushAdvancedConfig;
 
+	// Persisted form of USkinWeightsPaintTool::LockedBoneIndices. Stored by name so a
+	// renamed/removed bone between launches drops the lock instead of mis-locking.
+	UPROPERTY()
+	TArray<FName> LockedBoneNames;
+
+	// Cache key for the per-mesh RestoreProperties/SaveProperties round-trip; populated
+	// at Setup from the skeletal mesh asset path. Transient.
+	FString PropertySetCacheIdentifier;
+
 	// Radius and FalloffMode behave as shared brush state across all brush modes (matching the
 	// sculpt tool's pattern). Storage is still per-mode for config serialization compatibility;
 	// these setters propagate the value to every BrushConfig entry so the modes stay in lockstep.

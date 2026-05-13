@@ -2335,7 +2335,20 @@ void USkinWeightsPaintTool::Setup()
 	
 	// create a custom set of properties inheriting from the base tool properties
 	WeightToolProperties = NewObject<USkinWeightsPaintToolProperties>(this);
-	WeightToolProperties->RestoreProperties(this);
+
+	// Per-mesh cache key — mirrors UMorphTargetMaskTool (MorphTargetMaskTool.cpp:74-85).
+	{
+		FString AssetPath = TEXT("UnknownAsset");
+		if (const ISkeletalMeshBackedTarget* SkeletalMeshBackedTarget = Cast<ISkeletalMeshBackedTarget>(Target))
+		{
+			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshBackedTarget->GetSkeletalMesh())
+			{
+				AssetPath = SkeletalMesh->GetPathName();
+			}
+		}
+		WeightToolProperties->PropertySetCacheIdentifier = MoveTemp(AssetPath);
+	}
+	WeightToolProperties->RestoreProperties(this, WeightToolProperties->PropertySetCacheIdentifier);
 	WeightToolProperties->WeightTool = this;
 	WeightToolProperties->bSpecifyRadius = true;
 	// watch for skin weight layer changes
@@ -2401,6 +2414,19 @@ void USkinWeightsPaintTool::Setup()
 	else
 	{
 		UpdateCurrentlyEditedMesh(EditedMesh);
+	}
+
+	// Best-effort recovery of the per-mesh lock cache against the now-initialized
+	// BoneNameToIndexMap. Names that no longer resolve (renamed/removed bones) drop
+	// silently — under-locking beats mis-locking a name collision.
+	LockedBoneIndices.Reset();
+	for (const FName& BoneName : WeightToolProperties->LockedBoneNames)
+	{
+		const BoneIndex Index = GetBoneIndexFromName(BoneName);
+		if (Index != INDEX_NONE)
+		{
+			LockedBoneIndices.Add(Index);
+		}
 	}
 
 	// bind the skeletal mesh editor context
@@ -3646,8 +3672,22 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 		WeightToolProperties->LinearColorRamp.OnColorCurveChangedDelegate.RemoveAll(this);
 	}
 
-	// save tool properties
-	WeightToolProperties->SaveProperties(this);
+	// Snapshot the lock set into the persisted name list on non-Cancel. On Cancel,
+	// leave LockedBoneNames as the values restored at Setup so the cache rolls back.
+	if (ShutdownType != EToolShutdownType::Cancel)
+	{
+		WeightToolProperties->LockedBoneNames.Reset(LockedBoneIndices.Num());
+		for (const BoneIndex Index : LockedBoneIndices)
+		{
+			const FName Name = GetBoneNameFromIndex(Index);
+			if (Name != NAME_None)
+			{
+				WeightToolProperties->LockedBoneNames.Add(Name);
+			}
+		}
+	}
+
+	WeightToolProperties->SaveProperties(this, WeightToolProperties->PropertySetCacheIdentifier);
 	RemoveToolPropertySource(WeightToolProperties);
 
 	// shutdown polygon selection mechanic
