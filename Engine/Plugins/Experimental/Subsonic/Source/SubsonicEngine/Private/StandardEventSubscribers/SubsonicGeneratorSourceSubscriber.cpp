@@ -12,6 +12,7 @@
 #include "IAudioMixerGeneratorSource.h"
 #include "IAudioParameterTransmitter.h"
 #include "MetasoundSource.h"
+#include "Misc/App.h"
 #include "Sound/SoundBase.h"
 #include "StandardEventSubscribers/SubsonicRelay.h"
 #include "StructUtils/PropertyBag.h"
@@ -247,7 +248,18 @@ namespace UE::Subsonic
 				return Result;
 			}
 
-			TSharedRef<FWaveGenerator> WaveGen = MakeShared<FWaveGenerator>(Sound.CreateSoundWaveProxy(), &AudioDevice);
+			// Skip the wave path in non-audio contexts. USoundWave::GetSoundWaveProxy()
+			// returns a default-initialized proxy when !FApp::CanEverRenderAudio(), and
+			// while the deref is technically safe (TSharedRef is non-null), the data
+			// behind it is empty and not useful for playback. Mirror the gate applied
+			// elsewhere in this CL for the codec path.
+			if (!FApp::CanEverRenderAudio())
+			{
+				return FCreatedGenerator{ };
+			}
+
+			const TSharedRef<const FSoundWaveProxy> Proxy = Sound.GetSoundWaveProxy();
+			TSharedRef<FWaveGenerator> WaveGen = MakeShared<FWaveGenerator>(Proxy->GetSoundWaveDataRef(), &AudioDevice);
 			Result.Generator = MakeShared<FSubsonicGenerator>(WaveGen, SampleRate);
 			return Result;
 		}

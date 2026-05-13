@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sound/SoundWaveProxyPlayer.h"
-#include "Sound/SoundWaveProxyDecodeCache.h"
+
 #include "Audio.h"
-#include "AudioDevice.h"
+#include "AudioDecompress.h"
 #include "DSP/FloatArrayMath.h"
 #include "Interfaces/IAudioFormat.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Sound/SoundWaveProxyDecodeCache.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 #include "Templates/SharedPointer.h"
 
@@ -17,34 +18,24 @@ FSoundWaveProxyPlayer::FSoundWaveProxyPlayer(const FSettings& InSettings)
 
 }
 
-bool FSoundWaveProxyPlayer::SetSoundWave(FSoundWaveProxyPtr InWaveProxy)
-{
-	if (!InWaveProxy.IsValid())
+bool FSoundWaveProxyPlayer::SetSoundWave(const TSharedRef<const FSoundWaveData>& InWaveData)
+{ 
+	SoundWaveDataPtr = InWaveData.ToSharedPtr();
+	check(SoundWaveDataPtr);
+	
+	if (!IsValidSoundWaveData(*SoundWaveDataPtr))
 	{
+		UE_LOG(LogAudio, Warning, TEXT("Failed to Set Sound Wave in FSoundWaveProxyPlayer(), Package: %s"), *WriteToString<64>(SoundWaveDataPtr->GetPackageName()));
 		Reset(Settings);
 		return false;
 	}
 
-#if PLATFORM_DESKTOP
-	// make sure we have the most up-to-date data for the Sound Wave
-	InWaveProxy->TryGetLatest();
-#endif // PLATFORM_DESKTOP
-	
-	if (!IsValidSoundWaveProxy(InWaveProxy.ToSharedRef()))
+	if (!InitializeDecoder(Settings.MaxDecodeSizeFrames))
 	{
-		UE_LOGF(LogAudio, Warning, "Failed to Set Sound Wave in FSoundWaveProxyPlayer(), Package: %ls", *WriteToString<64>(InWaveProxy->GetPackageName()));
+		UE_LOG(LogAudio, Warning, TEXT("Failed to InitializeDecoder in FSoundWaveProxyPlayer(), Package: %s"), *WriteToString<64>(SoundWaveDataPtr->GetPackageName()));
 		Reset(Settings);
 		return false;
 	}
-
-	if (!InitializeDecoder(InWaveProxy.ToSharedRef(), Settings.MaxDecodeSizeFrames))
-	{
-		UE_LOGF(LogAudio, Warning, "Failed to InitializeDecoder in FSoundWaveProxyPlayer(), Package: %ls", *WriteToString<64>(InWaveProxy->GetPackageName()));
-		Reset(Settings);
-		return false;
-	}
-	
-	SoundWave = InWaveProxy;
 	SourceAudio.Reset();
 	SourceFrameIndex = 0;
 	AudioSyncFrameIndex = 0;
@@ -52,7 +43,7 @@ bool FSoundWaveProxyPlayer::SetSoundWave(FSoundWaveProxyPtr InWaveProxy)
 	SetLoop(bIsLooping, CurrentLoopStartTime, CurrentLoopDuration);
 	bFallbackSeekMethodWarningLogged = false;
 	bHasNearlyFinished = false;
-	SortedCuePoints = SoundWave->GetCuePointsAndLoopRegions();
+	SortedCuePoints = SoundWaveDataPtr->GetCuePointsAndLoopRegions();
 	Algo::SortBy(SortedCuePoints, &FSoundWaveCuePoint::FramePosition);
 
 	InitializeResampler(NumChannels);
@@ -67,6 +58,18 @@ bool FSoundWaveProxyPlayer::SetSoundWave(FSoundWaveProxyPtr InWaveProxy)
 	Chan0SamplesSinceQueuedSubtitles = 0;
 
 	return true;
+}
+
+
+bool FSoundWaveProxyPlayer::SetSoundWave(FSoundWaveProxyPtr InWaveProxy)
+{
+	if (!InWaveProxy.IsValid())
+	{
+		Reset(Settings);
+		return false;
+	}
+	
+	return SetSoundWave(InWaveProxy->GetSoundWaveDataRef());
 }
 
 int32 FSoundWaveProxyPlayer::GetOutputNumChannels() const
@@ -105,12 +108,12 @@ float FSoundWaveProxyPlayer::GetSourceDuration() const
 
 bool FSoundWaveProxyPlayer::IsPlayerValid() const
 {
-	return SoundWave.IsValid() && CompressedAudioInfo.IsValid();
+	return SoundWaveDataPtr.IsValid() && CompressedAudioInfo.IsValid();
 }
 
 void FSoundWaveProxyPlayer::Reset(const FSettings& NewSettings)
 {
-	SoundWave.Reset();
+	SoundWaveDataPtr.Reset();
 	Settings = NewSettings;
 	DecodeBuffer.Reset();
 	CompressedAudioInfo.Reset();
@@ -141,23 +144,23 @@ TUniquePtr<FSoundWaveProxyPlayer> FSoundWaveProxyPlayer::Create(const FSettings&
 	return TUniquePtr<FSoundWaveProxyPlayer>(new FSoundWaveProxyPlayer(InSettings));
 }
 
-bool FSoundWaveProxyPlayer::IsValidSoundWaveProxy(FSoundWaveProxyRef InWaveProxy)
+bool FSoundWaveProxyPlayer::IsValidSoundWaveData(const FSoundWaveData& InWaveData)
 {
-	if (InWaveProxy->GetSampleRate() <= 0.f)
+	if (InWaveData.GetSampleRate() <= 0.f)
 	{
-		UE_LOGF(LogAudio, Warning, "Cannot create FSoundWaveProxyPlayer due to invalid sample rate (%f). Package: %ls", InWaveProxy->GetSampleRate(), *InWaveProxy->GetPackageName().ToString());
+		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyPlayer due to invalid sample rate (%f). Package: %s"), InWaveData.GetSampleRate(), *InWaveData.GetPackageName().ToString());
 		return false;
 	}
 
-	if (InWaveProxy->GetNumChannels() <= 0)
+	if (InWaveData.GetNumChannels() <= 0)
 	{
-		UE_LOGF(LogAudio, Warning, "Cannot create FSoundWaveProxyPlayer due to invalid num channels (%d). Package: %ls", InWaveProxy->GetNumChannels(), *InWaveProxy->GetPackageName().ToString());
+		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyPlayer due to invalid num channels (%d). Package: %s"), InWaveData.GetNumChannels(), *InWaveData.GetPackageName().ToString());
 		return false;
 	}
 
-	if (InWaveProxy->GetNumFrames() <= 0)
+	if (InWaveData.GetNumFrames() <= 0)
 	{
-		UE_LOGF(LogAudio, Warning, "Cannot create FSoundWaveProxyPlayer due to invalid num frames (%d). Package: %ls", InWaveProxy->GetNumFrames(), *InWaveProxy->GetPackageName().ToString());
+		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyPlayer due to invalid num frames (%d). Package: %s"), InWaveData.GetNumFrames(), *InWaveData.GetPackageName().ToString());
 		return  false;
 	}
 
@@ -166,7 +169,7 @@ bool FSoundWaveProxyPlayer::IsValidSoundWaveProxy(FSoundWaveProxyRef InWaveProxy
 
 void FSoundWaveProxyPlayer::GenerateSourceEvents(int32 BlockFrameIndex, int32 NumFrames, TArray<FSourceEvent>& OutEvents)
 {
-	check(SoundWave.IsValid());
+	check(SoundWaveDataPtr.IsValid());
 
 	if (IsFinished())
 	{
@@ -286,13 +289,13 @@ void FSoundWaveProxyPlayer::RenderMultiChannelAudio(int32 BlockFrameIndex, Audio
 
 void FSoundWaveProxyPlayer::RenderMultiChannelAudio(const Audio::FMultichannelBufferView& OutMultiChannelAudio)
 {
-	check(SoundWave.IsValid());
-	
+	check(SoundWaveDataPtr.IsValid());
+
 	if (!ensure(Settings.OutputNumChannels == OutMultiChannelAudio.Num()))
 	{
 		return;
 	}
-	
+
 	if (IsFinished())
 	{
 		for (const TArrayView<float>& Audio : OutMultiChannelAudio)
@@ -366,7 +369,7 @@ void FSoundWaveProxyPlayer::RenderMultiChannelAudio(const Audio::FMultichannelBu
 	constexpr static float kSubtitleRequeueDuration = 0.1f;					// How long in seconds to wait before queueing again, slightly shorter than the display duration.
 
 	// Uses the first channel to count samples, so check that there's a channel there first.
-	if (SoundWave->HasSubtitleAssetUserData() && NumChannels > 0)
+	if (SoundWaveDataPtr->HasSubtitleAssetUserData() && NumChannels > 0)
 	{
 		Chan0SamplesSinceQueuedSubtitles += OutMultiChannelAudio[0].Num();
 		check(Settings.OutputSampleRate > 0);
@@ -378,7 +381,7 @@ void FSoundWaveProxyPlayer::RenderMultiChannelAudio(const Audio::FMultichannelBu
 
 			// Send the sound's name to the subtitle system, where it will look up any associated subtitles and play them.
 			// SubtitlesSubsystem will receive the delegate and send the FNames to the game thread for queueing.
-			FSubtitlesAndClosedCaptionsDelegates::QueueSubtitleFromSoundWaveName.ExecuteIfBound(SoundWave->GetFName(), SoundWave->GetPackageName(), kSubtitleDisplayDuration);
+			FSubtitlesAndClosedCaptionsDelegates::QueueSubtitleFromSoundWaveName.ExecuteIfBound(SoundWaveDataPtr->GetFName(), SoundWaveDataPtr->GetPackageName(), kSubtitleDisplayDuration);
 		}
 	}
 }
@@ -387,7 +390,7 @@ int32 FSoundWaveProxyPlayer::GenerateSourceAudio(TArrayView<float> OutAudio)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSoundWaveProxyPlayer::GenerateSourceAudio);
 
-	check(SoundWave.IsValid());
+	check(SoundWaveDataPtr.IsValid());
 
 	int32 NumFramesRequested = OutAudio.Num() / NumChannels;
 
@@ -459,7 +462,7 @@ int32 FSoundWaveProxyPlayer::GenerateSourceAudioInternal(TArrayView<float> OutAu
 	while (!bFinished && NumFramesRemaining > 0)
 	{
 		int32 NumBytesStreamed = 0;
-		if (SoundWave->IsStreaming())
+		if (SoundWaveDataPtr->IsStreaming())
 		{
 			bFinished = CompressedAudioInfo->StreamCompressedData(ByteBuffer, false, BufferSize, NumBytesStreamed);
 		}
@@ -508,7 +511,7 @@ int32 FSoundWaveProxyPlayer::SimulateSeekForward(int32 NumFrames)
 	while (!bFinished && NumFramesRemaining > 0)
 	{
 		int32 NumBytesStreamed = 0;
-		if (SoundWave->IsStreaming())
+		if (SoundWaveDataPtr->IsStreaming())
 		{
 			bFinished = CompressedAudioInfo->StreamCompressedData(ByteBuffer, false, BufferSize, NumBytesStreamed);
 		}
@@ -557,6 +560,11 @@ float FSoundWaveProxyPlayer::GetSpeed() const
 
 bool FSoundWaveProxyPlayer::SeekToTime(float TimeSeconds)
 {
+	if (SampleRate <= 0 || NumFramesInWave < 0)
+	{
+		return false;
+	}
+
 	int32 InFrame = FMath::Clamp(static_cast<int32>(TimeSeconds * SampleRate), 0, NumFramesInWave);
 	return SeekToFrame(InFrame);
 }
@@ -567,7 +575,7 @@ void FSoundWaveProxyPlayer::SetLoop(bool InIsLooping, float InLoopStartTimeSecon
 	CurrentLoopStartTime = InLoopStartTimeSeconds;
 	CurrentLoopDuration = InLoopDurationSeconds;
 
-	if (!SoundWave)
+	if (!SoundWaveDataPtr)
 	{
 		return;
 	}
@@ -586,7 +594,7 @@ void FSoundWaveProxyPlayer::SetLoop(bool InIsLooping, float InLoopStartTimeSecon
 
 bool FSoundWaveProxyPlayer::IsLooping() const
 {
-	if (!SoundWave)
+	if (!SoundWaveDataPtr)
 	{
 		return false;
 	}
@@ -595,7 +603,7 @@ bool FSoundWaveProxyPlayer::IsLooping() const
 
 bool FSoundWaveProxyPlayer::IsFinished() const
 {
-	if (!SoundWave)
+	if (!SoundWaveDataPtr)
 	{
 		return false;
 	}
@@ -610,7 +618,7 @@ bool FSoundWaveProxyPlayer::IsFinished() const
 
 float FSoundWaveProxyPlayer::GetCurrentPlaybackTimeSeconds() const
 {
-	if (!SoundWave)
+	if (!SoundWaveDataPtr)
 	{
 		return 0.0f;
 	}
@@ -624,7 +632,7 @@ float FSoundWaveProxyPlayer::GetCurrentPlaybackTimeSeconds() const
 
 int32 FSoundWaveProxyPlayer::GetCurrentPlaybackFrame() const
 {
-	if (!SoundWave)
+	if (!SoundWaveDataPtr)
 	{
 		return 0;
 	}
@@ -635,7 +643,7 @@ int32 FSoundWaveProxyPlayer::GetCurrentPlaybackFrame() const
 
 float FSoundWaveProxyPlayer::GetPlaybackProgress() const
 {
-	if (!SoundWave)
+	if (!SoundWaveDataPtr)
 	{
 		return 0.0f;
 	}
@@ -649,7 +657,7 @@ float FSoundWaveProxyPlayer::GetPlaybackProgress() const
 
 float FSoundWaveProxyPlayer::GetLoopProgress() const
 {
-	if (!SoundWave)
+	if (!SoundWaveDataPtr)
 	{
 		return 0.0f;
 	}
@@ -677,7 +685,7 @@ const TArray<FSoundWaveCuePoint>& FSoundWaveProxyPlayer::GetCuePoints() const
 
 bool FSoundWaveProxyPlayer::SeekToFrame(int32 InFrame)
 {
-	if (!SoundWave)
+	if (!SoundWaveDataPtr)
 	{
 		UE_LOGF(LogAudio, Error, "FSoundWaveProxyPlayer::SeekToFrame, failed to seek - no Sound Wave set!");
 		return false;
@@ -690,7 +698,7 @@ bool FSoundWaveProxyPlayer::SeekToFrame(int32 InFrame)
 		// set the current frame index, but indicate that we've still failed
 		SourceFrameIndex = InFrame;
 		AudioSyncFrameIndex = InFrame;
-		UE_LOGF(LogAudio, Verbose, "FSoundWaveProxyPlayer::SeekToFrame, failed to seek due to the decoder being invalid!: %ls", *SoundWave->GetFName().ToString());
+		UE_LOGF(LogAudio, Verbose, "FSoundWaveProxyPlayer::SeekToFrame, failed to seek due to the decoder being invalid!: %ls", *SoundWaveDataPtr->GetFName().ToString());
 		return false;
 	}
 
@@ -703,7 +711,7 @@ bool FSoundWaveProxyPlayer::SeekToFrame(int32 InFrame)
 	// reset the "NearlyFinished" flag
 	bHasNearlyFinished = false;
 
-	if (SoundWave->IsSeekable() && CompressedAudioInfo)
+	if (SoundWaveDataPtr->IsSeekable() && CompressedAudioInfo)
 	{
 		CompressedAudioInfo->SeekToFrame(InFrame);
 		SourceFrameIndex = InFrame;
@@ -711,10 +719,10 @@ bool FSoundWaveProxyPlayer::SeekToFrame(int32 InFrame)
 		return true;
 	}
 
-	FName Format = SoundWave->GetRuntimeFormat();
+	FName Format = SoundWaveDataPtr->GetRuntimeFormat();
 	UE_LOGF(LogAudio, Warning, "Attempt to seek on non-seekable wave: (format:%ls) for wave (package:%ls) to frame '%d'",
 		*Format.ToString(),
-		*SoundWave->GetPackageName().ToString(),
+		*SoundWaveDataPtr->GetPackageName().ToString(),
 		InFrame);
 	
 	// For non-seekable streaming waves, use a fallback method to seek
@@ -722,17 +730,17 @@ bool FSoundWaveProxyPlayer::SeekToFrame(int32 InFrame)
 	const bool bSimulateSeek = SimulateSeekCVar ? SimulateSeekCVar->GetInt() == 1 : false;
 	if (bSimulateSeek)
 	{
-		UE_CLOGF(bFallbackSeekMethodWarningLogged == false, LogAudio, Warning, "Simulating seeking in wave which is not seekable (package:%ls). For better performance, set wave to a seekable format", *SoundWave->GetPackageName().ToString());
+		UE_CLOG(bFallbackSeekMethodWarningLogged == false, LogAudio, Warning, TEXT("Simulating seeking in wave which is not seekable (package:%s). For better performance, set wave to a seekable format"), *SoundWaveDataPtr->GetPackageName().ToString());
 		bFallbackSeekMethodWarningLogged = true;
 
 		if (InFrame < SourceFrameIndex)
 		{
 			// if we're seeking backwards, we need to reset the decoder
-			if (!InitializeDecoder(SoundWave.ToSharedRef(), Settings.MaxDecodeSizeFrames))
+			if (!InitializeDecoder(Settings.MaxDecodeSizeFrames))
 			{
 				SourceFrameIndex = InFrame;
 				AudioSyncFrameIndex = InFrame;
-				UE_LOGF(LogAudio, Verbose, "FSoundWaveProxyPlayer::SeekToFrame, failed to seek due to the decoder being invalid!: %ls", *SoundWave->GetFName().ToString());
+				UE_LOGF(LogAudio, Verbose, "FSoundWaveProxyPlayer::SeekToFrame, failed to seek due to the decoder being invalid!: %ls", *SoundWaveDataPtr->GetFName().ToString());
 				return false;
 			}
 			SourceFrameIndex = 0;
@@ -749,53 +757,64 @@ bool FSoundWaveProxyPlayer::SeekToFrame(int32 InFrame)
 }
 
 
-bool FSoundWaveProxyPlayer::InitializeDecoder(const FSoundWaveProxyRef& InWaveProxy, int32 MaxDecodeSizeInFrames)
+bool FSoundWaveProxyPlayer::InitializeDecoder(int32 MaxDecodeSizeInFrames)
 {
 	using namespace Audio;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSoundWaveProxyPlayer::InitializeDecoder);
 
-	FName Format = InWaveProxy->GetRuntimeFormat();
-	TUniquePtr<ICompressedAudioInfo> InfoInstance;
+	const TSharedRef<const FSoundWaveData> SoundWaveDataRef = SoundWaveDataPtr.ToSharedRef();
+	FName Format = SoundWaveDataRef->GetRuntimeFormat();
+	IAudioInfoFactory* Factory = IAudioInfoFactoryRegistry::Get().Find(Format);
+	if (!ensure(Factory))
+	{
+		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to find AudioInfoFactory for format: %s"),
+			*SoundWaveDataRef->GetPackageName().ToString(), *Format.ToString());
+		return false;
+	}
 
+	// Fast path: try the decode cache before falling back to the factory. The cache
+	// returns nullptr if disabled or if the wave duration exceeds the auto-cache
+	// threshold, in which case we just construct a fresh decoder from the factory.
+	TUniquePtr<ICompressedAudioInfo> InfoInstance;
 	if (SoundWaveProxyDecodeCache::IsEnabled())
 	{
-		InfoInstance = SoundWaveProxyDecodeCache::CreateDecoderInstance(InWaveProxy);
+		InfoInstance = SoundWaveProxyDecodeCache::CreateDecoderInstance(SoundWaveDataRef);
 	}
 
 	if (!InfoInstance.IsValid())
 	{
-		InfoInstance.Reset(IAudioInfoFactoryRegistry::Get().Create(Format, InWaveProxy->GetFName()));
+		InfoInstance.Reset(IAudioInfoFactoryRegistry::Get().Create(Format, SoundWaveDataRef->GetFName()));
 	}
 
 	if (!ensure(InfoInstance.IsValid()))
 	{
-		UE_LOGF(LogAudio, Error, "FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %ls). Unable to create info from factory for format: %ls", *InWaveProxy->GetPackageName().ToString(), *Format.ToString());
+		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to create info from factory for for format: %s"), *SoundWaveDataRef->GetPackageName().ToString(), *Format.ToString());
 		return false;
 	}
 
 	FSoundQualityInfo Info;
-	if (InWaveProxy->IsStreaming())
+	if (SoundWaveDataPtr->IsStreaming())
 	{
-		if (!InfoInstance->StreamCompressedInfo(InWaveProxy, &Info))
+		if (!InfoInstance->StreamCompressedInfo(SoundWaveDataPtr.ToSharedRef(), &Info))
 		{
-			UE_LOGF(LogAudio, Error, "FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %ls). Unable to stream compressed info for streaming wave", *InWaveProxy->GetPackageName().ToString());
+			UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to stream compressed info for streaming wave"), *SoundWaveDataPtr->GetPackageName().ToString());
 			return false;
 		}
 	}
 	else
 	{
-		if (!InfoInstance->ReadCompressedInfo(InWaveProxy->GetResourceData(), InWaveProxy->GetResourceSize(), &Info))
+		if (!InfoInstance->ReadCompressedInfo(SoundWaveDataPtr->GetResourceData(), SoundWaveDataPtr->GetResourceSize(), &Info))
 		{
-			UE_LOGF(LogAudio, Error, "FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %ls). Unable to read compressed info for non-streaming wave", *InWaveProxy->GetPackageName().ToString());
+			UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to read compressed info for non-streaming wave"), *SoundWaveDataPtr->GetPackageName().ToString());
 			return false;
 		}
 	}
 
-	SampleRate = InWaveProxy->GetSampleRate();
-	NumChannels = InWaveProxy->GetNumChannels();
-	NumFramesInWave = InWaveProxy->GetNumFrames();
-	DurationSeconds = InWaveProxy->GetDuration();
+	SampleRate = SoundWaveDataPtr->GetSampleRate();
+	NumChannels = SoundWaveDataPtr->GetNumChannels();
+	NumFramesInWave = SoundWaveDataPtr->GetNumFrames();
+	DurationSeconds = SoundWaveDataPtr->GetDuration();
 
 	CompressedAudioInfo.Reset(InfoInstance.Release());
 

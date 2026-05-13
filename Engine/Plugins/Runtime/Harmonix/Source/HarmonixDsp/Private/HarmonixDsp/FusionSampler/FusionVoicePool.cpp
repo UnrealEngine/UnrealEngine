@@ -294,7 +294,7 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 		return nullptr;
 	}
 
-	if (!InKeyzone->SoundWaveProxy)
+	if (!InKeyzone->SoundWaveData)
 	{
 		UE_LOGF(LogFusionVoicePool, Warning, "Asked to allocate a InSampler voice for an invalid sample");
 		return nullptr;
@@ -308,7 +308,7 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 			FName FactoryName = InKeyzone->TimeStretchConfig.PitchShifter.Name;
 			UE_LOGF(LogFusionVoicePool, Warning,
 				"Attempting to play a fusion InKeyzone that is set to \"maintain time\", but no shifter factory was available for assigned Pitch Shifter: %ls. Check project configuration! (%ls)",
-				*FactoryName.ToString(), *InKeyzone->SoundWaveProxy->GetFName().ToString());
+				*FactoryName.ToString(), *InKeyzone->SoundWaveData->GetFName().ToString());
 			return nullptr;
 		}
 

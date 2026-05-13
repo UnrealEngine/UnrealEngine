@@ -75,6 +75,11 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnAudioDeviceCreated, Audio::FDeviceId /* AudioDeviceId*/);
 	static ENGINE_API FOnAudioDeviceCreated OnAudioDeviceCreated;
 
+	// This delegate is called just before an audio device is destroyed,
+	// allowing listeners to flush any async work that could deadlock during OnAudioDeviceDestroyed.
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnPreAudioDeviceDestroyed, Audio::FDeviceId /* AudioDeviceId*/);
+	static ENGINE_API FOnPreAudioDeviceDestroyed OnPreAudioDeviceDestroyed;
+
 	// This delegate is called whenever an audio device is destroyed.
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnAudioDeviceDestroyed, Audio::FDeviceId /* AudioDeviceId*/);
 	static ENGINE_API FOnAudioDeviceDestroyed OnAudioDeviceDestroyed;

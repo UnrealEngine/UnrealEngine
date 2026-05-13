@@ -107,12 +107,20 @@ float FSoundWaveProxyDecodeCache::GetAutoDurationThreshold() const
 }
 
 
-TUniquePtr<ICompressedAudioInfo> FSoundWaveProxyDecodeCache::CreateDecoderInstance(const FSoundWaveProxyRef& InSoundWaveProxy)
+TUniquePtr<ICompressedAudioInfo> FSoundWaveProxyDecodeCache::CreateDecoderInstance(const FSoundWaveDataRef& InSoundWaveData)
 {
 	LLM_SCOPE_BYTAG(Audio_SoundWaveDecodeCache);
 
-	return MakeUnique<FSoundWaveProxyDecodeCacheDecoder>(InSoundWaveProxy);
+	return MakeUnique<FSoundWaveProxyDecodeCacheDecoder>(InSoundWaveData);
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+TUniquePtr<ICompressedAudioInfo> FSoundWaveProxyDecodeCache::CreateDecoderInstance(const FSoundWaveProxyRef& InSoundWaveProxy)
+{
+	// Forward to the data-ref overload; the proxy is just a broker for FSoundWaveData.
+	return CreateDecoderInstance(InSoundWaveProxy->GetSoundWaveDataRef());
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FSoundWaveProxyDecodeCache::FDecodedSoundWaveChunkPtr FSoundWaveProxyDecodeCache::GetDecodedChunk(const FDecodedSoundWaveChunkKey& InKey)
 {
@@ -229,14 +237,21 @@ bool SoundWaveProxyDecodeCache::IsEnabled()
 	}
 }
 
-TUniquePtr<ICompressedAudioInfo> SoundWaveProxyDecodeCache::CreateDecoderInstance(const FSoundWaveProxyRef& InSoundWaveProxy)
+TUniquePtr<ICompressedAudioInfo> SoundWaveProxyDecodeCache::CreateDecoderInstance(const FSoundWaveDataRef& InSoundWaveData)
 {
 	FSoundWaveProxyDecodeCache* DecodeCache = FSoundWaveProxyDecodeCache::Get();
 	float AutoDurationThresholdHold = DecodeCache->GetAutoDurationThreshold();
-	if (InSoundWaveProxy->GetDuration() <= AutoDurationThresholdHold)
+	if (InSoundWaveData->GetDuration() <= AutoDurationThresholdHold)
 	{
-		return DecodeCache->CreateDecoderInstance(InSoundWaveProxy);
+		return DecodeCache->CreateDecoderInstance(InSoundWaveData);
 	}
 	return nullptr;
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+TUniquePtr<ICompressedAudioInfo> SoundWaveProxyDecodeCache::CreateDecoderInstance(const FSoundWaveProxyRef& InSoundWaveProxy)
+{
+	return CreateDecoderInstance(InSoundWaveProxy->GetSoundWaveDataRef());
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

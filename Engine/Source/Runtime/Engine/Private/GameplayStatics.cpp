@@ -1806,7 +1806,7 @@ void UGameplayStatics::PrimeSound(USoundBase* InSound)
 
 		if (InSoundWave->HasStreamingChunks() && InSoundWave->GetNumChunks() > 1)
 		{
-			IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(InSoundWave->CreateSoundWaveProxy(), 1, [](EAudioChunkLoadResult) {});
+			IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(InSoundWave->GetSoundWaveProxy()->GetSoundWaveDataRef(), 1, [](EAudioChunkLoadResult) {});
 		}
 	}
 }

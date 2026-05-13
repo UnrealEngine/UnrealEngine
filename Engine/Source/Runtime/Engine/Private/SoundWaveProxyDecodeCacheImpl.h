@@ -97,6 +97,7 @@ class FSoundWaveProxyDecodeCache
 {
 public:
 	using FSoundWaveProxyRef = TSharedRef<FSoundWaveProxy, ESPMode::ThreadSafe>;
+	using FSoundWaveDataRef = TSharedRef<const FSoundWaveData, ESPMode::ThreadSafe>;
 	using FDecodedSoundWaveChunkPtr = TSharedPtr<FDecodedSoundWaveChunk, ESPMode::ThreadSafe>;
 
 	FSoundWaveProxyDecodeCache();
@@ -105,6 +106,9 @@ public:
 	int32 GetFramesPerChunk() const;
 	FSoundWaveProxyCacheInfo GetInfo() const;
 	float GetAutoDurationThreshold() const;
+	TUniquePtr<ICompressedAudioInfo> CreateDecoderInstance(const FSoundWaveDataRef& InSoundWaveData);
+
+	UE_DEPRECATED(5.8, "Use the TSharedRef<const FSoundWaveData>& overload instead.")
 	TUniquePtr<ICompressedAudioInfo> CreateDecoderInstance(const FSoundWaveProxyRef& InSoundWaveProxy);
 
 	/**

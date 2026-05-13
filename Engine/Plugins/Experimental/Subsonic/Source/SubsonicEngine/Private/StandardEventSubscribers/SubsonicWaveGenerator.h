@@ -9,7 +9,7 @@ namespace Audio
 	class FMixerDevice;
 }
 
-class FSoundWaveProxy;
+class FSoundWaveData;
 class FSoundWaveProxyPlayer;
 
 namespace UE::Subsonic
@@ -20,7 +20,7 @@ namespace UE::Subsonic
 	class FWaveGenerator : public ISoundGenerator
 	{
 	public:
-		FWaveGenerator(const TSharedPtr<FSoundWaveProxy>& SoundWaveProxy, Audio::FMixerDevice* MixerDevice);
+		FWaveGenerator(TSharedRef<const FSoundWaveData> SoundWaveData, Audio::FMixerDevice* MixerDevice);
 
 		virtual ~FWaveGenerator() override;
 
