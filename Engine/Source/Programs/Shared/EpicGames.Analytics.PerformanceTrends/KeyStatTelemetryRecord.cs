@@ -10,9 +10,20 @@ namespace EpicGames.Analytics
 	/// Telemetry record that describes key stats for performance tests.
 	/// </summary>
 	[AnalyticsTableGen]
+	[TelemetryEvent(DefaultEventName)]
 	[Table("horde.state_performance_key_stats", Schema = "ingest")]
 	public record KeyStatTelemetryRecord : PerformanceTrendTelemetry
 	{
+		/// <summary>
+		/// Default event name for the KeyStatTelemetryRecord.
+		/// </summary>
+		public const string DefaultEventName = "State.Performance.KeyStats";
+
+		/// <summary>
+		/// Current schema version.
+		/// </summary>
+		public static readonly int CurrentSchemaVersion = 1;
+
 		/// <summary>
 		///Dynamic resolution max percentage.
 		/// </summary>
@@ -89,6 +100,10 @@ namespace EpicGames.Analytics
 		/// No arg constructor for ORM construction.
 		/// </summary>
 		/// <remarks>Used for ORM instantiation.</remarks>
-		public KeyStatTelemetryRecord() : base() { }
+		public KeyStatTelemetryRecord() : base()
+		{
+			EventName = DefaultEventName;
+			SchemaVersion = CurrentSchemaVersion;
+		}
 	}
 }
