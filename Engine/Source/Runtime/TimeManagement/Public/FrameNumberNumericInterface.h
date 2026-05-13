@@ -180,7 +180,7 @@ struct FFrameNumberInterface : public INumericTypeInterface<double>
 			{
 				FFrameTime ExistingTime = FFrameRate::TransformTime(FFrameTime::FromDecimal(InExistingValue), DestinationFrameRate, SourceFrameRate);
 
-				TValueOrError<double, FExpressionError> Result = Parser.Evaluate(*InString, (double)(ExistingTime.GetFrame().Value));
+				TValueOrError<double, FExpressionError> Result = Parser.Evaluate(*InString, ExistingTime.AsDecimal());
 				if (Result.IsValid())
 				{
 					FFrameTime ResultTime = FFrameRate::TransformTime(FFrameTime::FromDecimal(Result.GetValue()), SourceFrameRate, DestinationFrameRate);
