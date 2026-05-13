@@ -368,6 +368,8 @@ namespace UE::Editor::DataStorage
 		Model->SetQueryStack(InRowQueryStack);
 		TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(Model->GetDataStorageInterface(), HierarchyInterface, Model->GetRowNode());
 		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(ExecutorInstanceName, TopLevelRowsNode);
+		QueryStackExecutor.Update();
+		OnModelChanged();
 	}
 
 	void SHierarchyViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns)
