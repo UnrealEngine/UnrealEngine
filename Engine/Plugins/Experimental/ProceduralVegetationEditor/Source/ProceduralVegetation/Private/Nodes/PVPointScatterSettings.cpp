@@ -5,6 +5,7 @@
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGHelpers.h"
 #include "UObject/SoftObjectPath.h"
+#include "Engine/StaticMesh.h"
 #include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVPointScatterSettings"
@@ -17,6 +18,13 @@ UPVPointScatterSettings::UPVPointScatterSettings(const FObjectInitializer& InObj
 #if WITH_EDITOR
 		DebugSettings.PointScale = 0.5f;
 		DebugSettings.ScaleMethod = EPCGDebugVisScaleMethod::Relative;
+
+		static const FSoftObjectPath PointMeshPath(TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/SM_Cone.SM_Cone"));
+
+		if (UStaticMesh* PointMeshAsset = Cast<UStaticMesh>(PointMeshPath.TryLoad()))
+		{
+			DebugSettings.PointMesh = PointMeshAsset;
+		}
 #endif
 		
 		TWeakObjectPtr WeakThis(this);
