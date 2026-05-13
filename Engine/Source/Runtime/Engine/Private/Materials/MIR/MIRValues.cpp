@@ -30,7 +30,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_ShadingModel: return TEXT("ShadingModel");
 		case VK_PrimitiveUniform: return TEXT("PrimitiveUniform");
 		case VK_TextureUniform: return TEXT("TextureUniform");
-		case VK_VirtualTextureUniform: return TEXT("VirtualTextureUniform");
+		case VK_RuntimeVirtualTextureUniform: return TEXT("RuntimeVirtualTextureUniform");
 		case VK_SparseVolumeTextureUniform: return TEXT("SparseVolumeTextureUniform");
 		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
 		case VK_Nop: return TEXT("Nop");
@@ -130,7 +130,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_ShadingModel: return sizeof(FShadingModel);
 		case VK_PrimitiveUniform: return sizeof(FPrimitiveUniform);
 		case VK_TextureUniform: return sizeof(FTextureUniform);
-		case VK_VirtualTextureUniform: return sizeof(FVirtualTextureUniform);
+		case VK_RuntimeVirtualTextureUniform: return sizeof(FRuntimeVirtualTextureUniform);
 		case VK_SparseVolumeTextureUniform: return sizeof(FSparseVolumeTextureUniform);
 		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
 		case VK_Nop: return sizeof(FNop);
@@ -672,7 +672,7 @@ UObject* FValue::GetTextureObject() const
 	{
 		return TextureObject->Texture;
 	}
-	if (const FVirtualTextureUniform* RVTextureObject = As<FVirtualTextureUniform>())
+	if (const FRuntimeVirtualTextureUniform* RVTextureObject = As<FRuntimeVirtualTextureUniform>())
 	{
 		return RVTextureObject->VirtualTexture;
 	}
@@ -697,7 +697,7 @@ int32 FValue::GetUniformIndex() const
 	{
 		return Uniform->Analysis_UniformIndex;
 	}
-	if (const MIR::FVirtualTextureUniform* Uniform = As<MIR::FVirtualTextureUniform>())
+	if (const MIR::FRuntimeVirtualTextureUniform* Uniform = As<MIR::FRuntimeVirtualTextureUniform>())
 	{
 		return Uniform->Analysis_UniformIndex;
 	}

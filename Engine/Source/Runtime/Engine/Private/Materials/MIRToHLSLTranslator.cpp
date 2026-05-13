@@ -546,7 +546,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
 			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
 			case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
-			case MIR::VK_VirtualTextureUniform: LowerVirtualTextureUniform(static_cast<const MIR::FVirtualTextureUniform*>(Value)); break;
+			case MIR::VK_RuntimeVirtualTextureUniform: LowerRuntimeVirtualTextureUniform(static_cast<const MIR::FRuntimeVirtualTextureUniform*>(Value)); break;
 			case MIR::VK_SparseVolumeTextureUniform: LowerSparseVolumeTextureUniform(static_cast<const MIR::FSparseVolumeTextureUniform*>(Value)); break;
 			case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
 			case MIR::VK_PrimitiveUniform: EmitPreshaderBufferRead(Value); break;
@@ -652,9 +652,9 @@ struct FEntryPointCodeGen
 		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(TextureUniform->Type, true) << TEXTVIEW("_") << TextureUniform->Analysis_UniformIndex;
 	}
 
-	void LowerVirtualTextureUniform(const MIR::FVirtualTextureUniform* VirtualTextureUniform)
+	void LowerRuntimeVirtualTextureUniform(const MIR::FRuntimeVirtualTextureUniform* RuntimeVirtualTextureUniform)
 	{
-		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(MIR::FType::MakeRuntimeVirtualTexture(), true) << TEXTVIEW("_") << VirtualTextureUniform->Analysis_UniformIndex;
+		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(MIR::FType::MakeRuntimeVirtualTexture(), true) << TEXTVIEW("_") << RuntimeVirtualTextureUniform->Analysis_UniformIndex;
 	}
 
 	void LowerSparseVolumeTextureUniform(const MIR::FSparseVolumeTextureUniform* SVTUniform)

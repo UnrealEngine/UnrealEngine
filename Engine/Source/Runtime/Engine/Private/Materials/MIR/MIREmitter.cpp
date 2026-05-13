@@ -1404,7 +1404,7 @@ FValueRef FEmitter::VirtualTextureUniform(FName Name, URuntimeVirtualTexture* Vi
 	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(Name);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	FVirtualTextureUniform Proto = MakePrototype<FVirtualTextureUniform>(FType::MakeRuntimeVirtualTexture());
+	FRuntimeVirtualTextureUniform Proto = MakePrototype<FRuntimeVirtualTextureUniform>(FType::MakeRuntimeVirtualTexture());
 	Proto.Name = FScriptName{ ParameterInfo.Name };
 	Proto.VirtualTexture = VirtualTexture;
 	Proto.VTLayerIndex = VTLayerIndex;
@@ -4185,7 +4185,7 @@ static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMa
 		{
 			InSamplerType = TextureUniform->SamplerType;
 		}
-		else if (MIR::As<MIR::FVirtualTextureUniform>(TextureValue))
+		else if (MIR::As<MIR::FRuntimeVirtualTextureUniform>(TextureValue))
 		{
 			InSamplerType = SAMPLERTYPE_VirtualMasks;
 		}

@@ -142,7 +142,7 @@ static void VTPageTableRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FVTPag
 	uint16 VTPageTableIndex = 0;
 	int32 PreallocatedStackTextureIndex = INDEX_NONE;
 
-	if (const MIR::FVirtualTextureUniform* VTUniform = MIR::As<MIR::FVirtualTextureUniform>(VTPageTableRead->VirtualTextureUniform))
+	if (const MIR::FRuntimeVirtualTextureUniform* VTUniform = MIR::As<MIR::FRuntimeVirtualTextureUniform>(VTPageTableRead->VirtualTextureUniform))
 	{
 		TextureUniformIndex = VTUniform->Analysis_UniformIndex;
 		VTLayerIndex = VTUniform->VTLayerIndex;
@@ -158,7 +158,7 @@ static void VTPageTableRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FVTPag
 	else
 	{
 		const MIR::FTextureUniform* TexUniform = MIR::As<MIR::FTextureUniform>(VTPageTableRead->VirtualTextureUniform);
-		checkf(TexUniform && TexUniform->Type.IsVirtualTexture(), TEXT("VTPageTableRead's VirtualTextureUniform must be FVirtualTextureUniform or a VirtualTexture FTextureUniform"));
+		checkf(TexUniform && TexUniform->Type.IsVirtualTexture(), TEXT("VTPageTableRead's VirtualTextureUniform must be FRuntimeVirtualTextureUniform or a VirtualTexture FTextureUniform"));
 		TextureUniformIndex = TexUniform->Analysis_UniformIndex;
 	}
 
@@ -348,9 +348,9 @@ static void TextureUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FTextureUnifor
 	}
 }
 
-static void VirtualTextureUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FVirtualTextureUniform* VirtualTextureUniform)
+static void RuntimeVirtualTextureUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FRuntimeVirtualTextureUniform* RuntimeVirtualTextureUniform)
 {
-	VirtualTextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(VirtualTextureUniform->Name), VirtualTextureUniform->VirtualTexture, MCT_TextureVirtual, VirtualTextureUniform->VTLayerIndex, VirtualTextureUniform->Association, VirtualTextureUniform->LayerIndex);
+	RuntimeVirtualTextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(RuntimeVirtualTextureUniform->Name), RuntimeVirtualTextureUniform->VirtualTexture, MCT_TextureVirtual, RuntimeVirtualTextureUniform->VTLayerIndex, RuntimeVirtualTextureUniform->Association, RuntimeVirtualTextureUniform->LayerIndex);
 }
 
 static void SparseVolumeTextureUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FSparseVolumeTextureUniform* SVTUniform)
@@ -372,11 +372,11 @@ static void PreshaderParameter_Analyze(FValueAnalyzer& Analyzer, MIR::FPreshader
 		SourceAssociation = TextureUniform->Association;
 		SourceLayerIndex = TextureUniform->LayerIndex;
 	}
-	else if (MIR::FVirtualTextureUniform* VirtualTextureUniform = Parameter->SourceParameter->As<MIR::FVirtualTextureUniform>())
+	else if (MIR::FRuntimeVirtualTextureUniform* RuntimeVirtualTextureUniform = Parameter->SourceParameter->As<MIR::FRuntimeVirtualTextureUniform>())
 	{
-		SourceParameterName = FName{ VirtualTextureUniform->Name };
-		SourceAssociation = VirtualTextureUniform->Association;
-		SourceLayerIndex = VirtualTextureUniform->LayerIndex;
+		SourceParameterName = FName{ RuntimeVirtualTextureUniform->Name };
+		SourceAssociation = RuntimeVirtualTextureUniform->Association;
+		SourceLayerIndex = RuntimeVirtualTextureUniform->LayerIndex;
 	}
 	else
 	{
@@ -533,7 +533,7 @@ static bool IsPreshaderCandidate(const MIR::FValue* Value)
 		&& Value->HasFlags(MIR::EValueFlags::Uniform)
 		&& !Value->IsConstant()
 		&& !Value->IsA(MIR::VK_TextureUniform)
-		&& !Value->IsA(MIR::VK_VirtualTextureUniform)
+		&& !Value->IsA(MIR::VK_RuntimeVirtualTextureUniform)
 		&& !Value->IsA(MIR::VK_SparseVolumeTextureUniform);
 }
 
@@ -699,7 +699,7 @@ void FValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(MaterialParameterCollection);
 		EXPAND_CASE(PrimitiveUniform);
 		EXPAND_CASE(TextureUniform);
-		EXPAND_CASE(VirtualTextureUniform);
+		EXPAND_CASE(RuntimeVirtualTextureUniform);
 		EXPAND_CASE(SparseVolumeTextureUniform);
 		EXPAND_CASE(PreshaderParameter);
 		EXPAND_CASE(SetMaterialOutput);

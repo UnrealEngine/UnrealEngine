@@ -65,7 +65,7 @@ enum EValueKind
 	VK_ShadingModel,
 	VK_PrimitiveUniform,
 	VK_TextureUniform,
-	VK_VirtualTextureUniform,
+	VK_RuntimeVirtualTextureUniform,
 	VK_SparseVolumeTextureUniform,
 	VK_GetVertexInterpolator,
 
@@ -476,7 +476,7 @@ struct FTextureUniform : TValue<VK_TextureUniform>
 };
 
 // It represents a runtime virtual texture (RVT) uniform value.
-struct FVirtualTextureUniform : TValue<VK_VirtualTextureUniform>
+struct FRuntimeVirtualTextureUniform : TValue<VK_RuntimeVirtualTextureUniform>
 {
 	// A uniquely identifying name.
 	FScriptName Name; // Is FMinimalName ok too?
@@ -511,6 +511,7 @@ struct FSparseVolumeTextureUniform : TValue<VK_SparseVolumeTextureUniform>
 	// Note: USparseVolumeTexture does not extend UTexture.
 	USparseVolumeTexture* SparseVolumeTexture;
 
+	// The sampler type associated to this texture object.
 	EMaterialSamplerType SamplerType : 16;
 
 	// Whether this parameter belongs to a layer, blend, or is global.

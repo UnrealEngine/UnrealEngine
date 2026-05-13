@@ -195,7 +195,6 @@ struct FTextureSampleAttributes
 	ESamplerSourceMode SamplerSourceMode { SSM_FromTextureAsset };
 	
 	// Specifies which sampler type to use. By default SAMPLERTYPE_MAX which implies the sampler type is fetched from the texture object.
-	// See SamplerType field in FTextureUniform or FVirtualTextureUniform.
 	EMaterialSamplerType SamplerType { SAMPLERTYPE_MAX };
 
 	// Specifies whether to enable virtual texture sampling feedback. Enabled by default. Not used on vertex stage.

@@ -170,7 +170,7 @@ static FString BuildValueName(const FValue* Value)
 	{
 		Result = TU->Name.ToString();
 	}
-	else if (const FVirtualTextureUniform* VTU = Value->As<FVirtualTextureUniform>())
+	else if (const FRuntimeVirtualTextureUniform* VTU = Value->As<FRuntimeVirtualTextureUniform>())
 	{
 		Result = VTU->Name.ToString();
 	}
@@ -868,10 +868,10 @@ struct FDebugDumpIRState
 			Out.Appendf(TEXT("[UniformIndex #%d SamplerType=\"%s\"]"), TextureUniform->Analysis_UniformIndex, *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureUniform->SamplerType).ToString());
 			ReferencedUniforms.AddUnique({ TextureUniform->Analysis_UniformIndex, TextureUniform });
 		}
-		else if (const FVirtualTextureUniform* VirtualTextureUniform = Value->As<FVirtualTextureUniform>())
+		else if (const FRuntimeVirtualTextureUniform* RuntimeVirtualTextureUniform = Value->As<FRuntimeVirtualTextureUniform>())
 		{
-			Out.Appendf(TEXT("[UniformIndex #%d]"), VirtualTextureUniform->Analysis_UniformIndex);
-			ReferencedUniforms.AddUnique({ VirtualTextureUniform->Analysis_UniformIndex, VirtualTextureUniform });
+			Out.Appendf(TEXT("[UniformIndex #%d]"), RuntimeVirtualTextureUniform->Analysis_UniformIndex);
+			ReferencedUniforms.AddUnique({ RuntimeVirtualTextureUniform->Analysis_UniformIndex, RuntimeVirtualTextureUniform });
 		}
 		else
 		{
@@ -1024,9 +1024,9 @@ struct FDebugDumpIRState
 			{
 				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), TextureUniform->Analysis_UniformIndex, *TextureUniform->Name.ToString(), TEXT("Texture"));
 			}
-			else if (const FVirtualTextureUniform* VirtualTextureUniform = Value->As<FVirtualTextureUniform>())
+			else if (const FRuntimeVirtualTextureUniform* RuntimeVirtualTextureUniform = Value->As<FRuntimeVirtualTextureUniform>())
 			{
-				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), VirtualTextureUniform->Analysis_UniformIndex, *VirtualTextureUniform->Name.ToString(), TEXT("VirtualTexture"));
+				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"), RuntimeVirtualTextureUniform->Analysis_UniformIndex, *RuntimeVirtualTextureUniform->Name.ToString(), TEXT("RuntimeVirtualTexture"));
 			}
 		}
 	}
