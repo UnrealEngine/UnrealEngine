@@ -67,6 +67,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, SelectedItem)
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, HighlightedItem)
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, ActiveAudioDeviceEntry)
+		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, FocusedItem)
 		SLATE_ATTRIBUTE(TWeakPtr<SSignalFlowScrollBox>, HorizontalScrollBox)
 		SLATE_ATTRIBUTE(TWeakPtr<SSignalFlowScrollBox>, VerticalScrollBox)
 		SLATE_ATTRIBUTE(ESignalFlowJustification, GraphJustification)
@@ -225,6 +226,7 @@ namespace UE::Audio::Insights
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> SelectedItem;
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> HighlightedItem;
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> ActiveAudioDeviceEntry;
+		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> FocusedItem;
 		TAttribute<ESignalFlowJustification> GraphJustification;
 		TAttribute<bool> ShowNodeDetails;
 		TAttribute<bool> DisplayAmpPeakInDb;
