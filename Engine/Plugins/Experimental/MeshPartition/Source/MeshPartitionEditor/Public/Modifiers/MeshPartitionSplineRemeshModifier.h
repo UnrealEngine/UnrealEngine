@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MeshPartitionRemeshModifier.h"
+#include "Modifiers/MeshPartitionSplineDelegateHelper.h"
 #include "MeshPartitionSplineRemeshModifier.generated.h"
 
 #define UE_API MESHPARTITIONEDITOR_API
@@ -22,6 +23,7 @@ class USplineRemeshModifier : public MeshPartition::URemeshModifierBase
 	GENERATED_BODY()
 
 public:
+	UE_API USplineRemeshModifier();
 	virtual ~USplineRemeshModifier() = default;
 
 	// Rebuild modifier state based on the spline. Note: Use if anything seems weird or out of date!
@@ -33,7 +35,9 @@ public:
 private:
 
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
-	UE_API virtual void PostEditComponentMove(bool bFinished) override;
+
+	UE_API virtual void InitializeModifier() override;
+	UE_API virtual void UninitializeModifier() override;
 
 	UE_API virtual TSharedPtr<const MeshPartition::IModifierBackgroundOp> CreateBackgroundOp(const MeshPartition::EBuildType InBuildType) const override;
 	UE_API virtual TArray<FBox> ComputeBounds() const override;
@@ -83,6 +87,8 @@ private:
 	mutable TSharedPtr<const FSplineCachedSurfaceData> CurrentCachedData;
 	mutable uint32 LastSplineVersion = 0;
 
+	/** Manages spline-change delegate registration/unregistration. */
+	TUniquePtr<FSplineDelegateHelper> SplineDelegateHelper;
 };
 } // namespace UE::MeshPartition
 

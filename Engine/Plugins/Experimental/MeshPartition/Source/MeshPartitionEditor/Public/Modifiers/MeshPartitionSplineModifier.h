@@ -10,6 +10,7 @@
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionModifierComponent.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Modifiers/MeshPartitionSplineDelegateHelper.h"
 #include "Polygon2.h"
 #include "Templates/SharedPointer.h"
 
@@ -128,12 +129,9 @@ public:
 	// UObject Implementation
 	UE_API virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostLoad() override;
 	// End UObject Implementation
-
-	// USceneComponent Implementation
-	UE_API virtual void PostEditComponentMove(bool bFinished) override;
-	// End USceneComponent Implementation
 
 	// MeshPartition::UModifierComponent Implementation
 	UE_API virtual void InitializeModifier() override;
@@ -150,6 +148,7 @@ public:
 	UE_API void UpdateSplineData();
 
 	UE_API void SetSplineComponent(USplineComponent* InSplineComponent, bool bUpdate = true);
+	UE_API USplineComponent* GetSplineComponent() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Spline", meta = (DisplayName = "Set Spline Component"))
 	UE_API virtual void BP_SetSplineComponent(USplineComponent* InSplineComponent) override;
@@ -393,7 +392,6 @@ private:
 	UPROPERTY(EditAnywhere, Category = "WeightChannels")
 	TArray<FSplineModifierWeightEntry> WeightChannels;
 
-	UE_API USplineComponent* GetSplineComponent() const;
 	UE_API void UpdateWhenEdgeFalloffChanges(UCurveBase* Curve, EPropertyChangeType::Type);
 	
 	UE_API FBox ComputeLocalBounds() const;
@@ -407,18 +405,8 @@ private:
 	mutable FInterpCurveVector ProjectedSplineCurve;
 	mutable FCriticalSection ProjectedSplineCurveMutex;
 
-	/** Delegate handle for listening to undo/redo on the spline component */
-	FDelegateHandle OnSplineTransactedHandle;
-
-	/** Delegate handle for listening to property changes on the spline component */
-	FDelegateHandle OnSplineChangedHandle;
-
-	/** The spline our delegates are currently bound to. Used to unbind from the right instance after SplinePtr changes. */
-	TWeakObjectPtr<USplineComponent> RegisteredSpline;
-
-	/** Register/unregister the listeners that watch for spline component changes */
-	void RegisterSplineDelegates();
-	void UnregisterSplineDelegates();
+	/** Manages spline-change delegate registration/unregistration. */
+	TUniquePtr<FSplineDelegateHelper> SplineDelegateHelper;
 
 	friend class MegaMeshSplineModifierLocals::FBackgroundOp; // for FSharedData
 };
