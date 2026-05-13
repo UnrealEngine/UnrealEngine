@@ -456,6 +456,13 @@ public:
 
 	virtual uint32 GetSizeBytes() const = 0;
 
+	/** Returns the sort key for a shader, derived from its output hash. */
+	inline uint32 GetSortKey(int32 ShaderIndex) const
+	{
+		check(IsValidShaderIndex(ShaderIndex));
+		return SortKeys[ShaderIndex];
+	}
+
 protected:
 	RENDERCORE_API explicit FShaderMapResource(EShaderPlatform InPlatform, int32 NumShaders);
 	RENDERCORE_API virtual ~FShaderMapResource();
@@ -466,6 +473,8 @@ protected:
 #if RHI_RAYTRACING
 		Size += RayTracingLibraryIndices.GetAllocatedSize();
 #endif
+		Size += SortKeys.GetAllocatedSize();
+
 		return Size;
 	}
 
@@ -485,6 +494,9 @@ protected:
 	{
 		return RHIShaders[ShaderIndex].exchange(Shader, std::memory_order_acquire);
 	}
+	
+	/** Populate SortKeys from shader hashes. Called by derived constructors. */
+	void InitSortKeys();
 
 private:
 
@@ -511,6 +523,9 @@ private:
 
 	/** The number of references to this shader map. */
 	std::atomic<int32> NumRefs;
+	
+	/** Shader Draw sort keys derived from shader hashes, computed at construction time. */
+	TArray<uint32> SortKeys;
 };
 
 class FShaderMapResourceCode : public FRefCountedObject
@@ -604,10 +619,7 @@ private:
 class FShaderMapResource_InlineCode : public FShaderMapResource
 {
 public:
-	FShaderMapResource_InlineCode(EShaderPlatform InPlatform, FShaderMapResourceCode* InCode)
-		: FShaderMapResource(InPlatform, InCode->ShaderCodeResources.Num())
-		, Code(InCode)
-	{}
+	FShaderMapResource_InlineCode(EShaderPlatform InPlatform, FShaderMapResourceCode* InCode);
 
 	// FShaderMapResource interface
 	RENDERCORE_API virtual FShaderHash GetShaderHash(int32 ShaderIndex) override;
@@ -866,8 +878,8 @@ public:
 	
 	RENDERCORE_API const FShaderHash& GetOutputHash() const;
 
-	/** Returns an identifier suitable for deterministic sorting of shaders between sessions. */
-	uint32 GetSortKey() const { return SortKey; }
+	UE_DEPRECATED(5.9, "Sort Key is no longer stored on FShader. Please use TShaderRef for getting the Sort Key.")
+	uint32 GetSortKey() const { return 0; }
 
 	RENDERCORE_API void Finalize(const FShaderMapResourceCode* Code);
 
@@ -991,9 +1003,6 @@ private:
 	/** The number of instructions the shader takes to execute. */
 	LAYOUT_FIELD_EDITORONLY(uint32, NumInstructions);
 
-	/** Truncated version of OutputHash, intended for sorting. Not suitable for unique shader identification. */
-	LAYOUT_FIELD(uint32, SortKey);
-
 	/** Number of texture samplers the shader uses. */
 	LAYOUT_FIELD_EDITORONLY(uint32, NumTextureSamplers);
 
@@ -1054,6 +1063,19 @@ public:
 	FShaderMapResource* GetResource() const;
 
 	inline ShaderType* operator->() const { return ShaderContent; }
+
+	/** Returns the sort key for this shader, computed from the shader's output hash. */
+	inline uint32 GetSortKey() const
+	{
+		if (ShaderContent)
+		{
+			if (FShaderMapResource* Resource = GetResource())
+			{
+				Resource->GetSortKey(ShaderContent->GetResourceIndex());
+			}
+		}
+		return 0;
+	}
 
 	inline FRHIShader* GetRHIShaderBase(EShaderFrequency Frequency, bool bRequired = true) const
 	{

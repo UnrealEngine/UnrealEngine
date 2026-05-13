@@ -751,19 +751,19 @@ void FDeferredShadingSceneRenderer::RenderPrePassHMD(FRDGBuilder& GraphBuilder, 
 	}
 }
 
-FMeshDrawCommandSortKey CalculateDepthPassMeshStaticSortKey(bool bIsMasked, const FMeshMaterialShader* VertexShader, const FMeshMaterialShader* PixelShader)
+FMeshDrawCommandSortKey CalculateDepthPassMeshStaticSortKey(bool bIsMasked, const TShaderRef<FMeshMaterialShader>& VertexShader, const TShaderRef<FMeshMaterialShader>& PixelShader)
 {
 	FMeshDrawCommandSortKey SortKey;
 	if (GEarlyZSortMasked)
 	{
-		SortKey.BasePass.VertexShaderHash = (VertexShader ? VertexShader->GetSortKey() : 0) & 0xFFFF;
-		SortKey.BasePass.PixelShaderHash = PixelShader ? PixelShader->GetSortKey() : 0;
+		SortKey.BasePass.VertexShaderHash = VertexShader.GetSortKey() & 0xFFFF;
+		SortKey.BasePass.PixelShaderHash = PixelShader.GetSortKey();
 		SortKey.BasePass.Masked = bIsMasked ? 1 : 0;
 	}
 	else
 	{
-		SortKey.Generic.VertexShaderHash = VertexShader ? VertexShader->GetSortKey() : 0;
-		SortKey.Generic.PixelShaderHash = PixelShader ? PixelShader->GetSortKey() : 0;
+		SortKey.Generic.VertexShaderHash = VertexShader.GetSortKey();
+		SortKey.Generic.PixelShaderHash = PixelShader.GetSortKey();
 	}
 	
 	return SortKey;
@@ -839,7 +839,7 @@ bool FDepthPassMeshProcessor::Process(
 	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, true);
 
 	const bool bIsMasked = IsMaskedBlendMode(MaterialResource);
-	const FMeshDrawCommandSortKey SortKey = CalculateDepthPassMeshStaticSortKey(bIsMasked, DepthPassShaders.VertexShader.GetShader(), DepthPassShaders.PixelShader.GetShader());
+	const FMeshDrawCommandSortKey SortKey = CalculateDepthPassMeshStaticSortKey(bIsMasked, DepthPassShaders.VertexShader, DepthPassShaders.PixelShader);
 
 	BuildMeshDrawCommands(
 		MeshBatch,

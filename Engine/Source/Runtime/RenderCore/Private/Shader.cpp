@@ -780,10 +780,6 @@ FShader::FShader(const CompiledShaderInitializerType& Initializer)
 {
 	checkSlow(Initializer.OutputHash != FShaderHash());
 
-	// Only store a truncated hash to minimize memory overhead
-	static_assert(sizeof(SortKey) <= sizeof(Initializer.OutputHash.Hash));
-	FMemory::Memcpy(&SortKey, &Initializer.OutputHash.Hash, sizeof(SortKey));
-
 #if WITH_EDITORONLY_DATA
 	OutputHash = Initializer.OutputHash;
 

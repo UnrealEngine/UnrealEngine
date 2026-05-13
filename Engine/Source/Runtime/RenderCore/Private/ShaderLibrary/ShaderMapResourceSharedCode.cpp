@@ -36,6 +36,8 @@ FShaderMapResource_SharedCode::FShaderMapResource_SharedCode(FShaderLibraryInsta
 			LibraryInstance->Library->AddRefPreloadedShaderGroup(ShaderGroupIndex);
 		}
 	}
+
+	InitSortKeys();
 }
 
 FShaderMapResource_SharedCode::~FShaderMapResource_SharedCode()

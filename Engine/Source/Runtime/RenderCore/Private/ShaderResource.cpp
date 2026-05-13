@@ -497,6 +497,22 @@ void FShaderMapResource::Release()
 	}
 }
 
+void FShaderMapResource::InitSortKeys()
+{
+	SortKeys.SetNumUninitialized(NumRHIShaders);
+	
+	for (int32 i = 0; i < static_cast<int32>(NumRHIShaders); ++i)
+	{
+		uint32 Key = 0;
+		FShaderHash Hash = GetShaderHash(i);
+		static_assert(sizeof(Key) <= sizeof(Hash.Hash));
+
+		// Only store a truncated hash to minimize memory overhead
+		FMemory::Memcpy(&Key, &Hash.Hash, sizeof(Key));
+		SortKeys[i] = Key;
+	}
+}
+
 void FShaderMapResource::ReleaseShaders()
 {
 	// Note that this function must not reset the RHIShaders pointer nor NumRHIShaders. This will be destroyed automatically in the destructor.
@@ -664,6 +680,12 @@ FRHIShader* FShaderMapResource::CreateShaderOrCrash(int32 ShaderIndex, bool bReq
 	}
 
 	return Shader;
+}
+
+FShaderMapResource_InlineCode::FShaderMapResource_InlineCode(EShaderPlatform InPlatform, FShaderMapResourceCode* InCode) 
+	: FShaderMapResource(InPlatform, InCode->ShaderCodeResources.Num()), Code(InCode)
+{
+	InitSortKeys();
 }
 
 FShaderHash FShaderMapResource_InlineCode::GetShaderHash(int32 ShaderIndex)

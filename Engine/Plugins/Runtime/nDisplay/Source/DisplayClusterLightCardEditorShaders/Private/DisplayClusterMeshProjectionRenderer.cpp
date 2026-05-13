@@ -133,7 +133,7 @@ public:
 		ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(*Material, OverrideSettings);
 
 		ShaderElementDataType ShaderElementData = CreateShaderElementData(MeshBatch, PrimitiveSceneProxy, StaticMeshId);
-		FMeshDrawCommandSortKey SortKey = CreateMeshSortKey(MeshBatch, PrimitiveSceneProxy, *Material, PassShaders.VertexShader.GetShader(), PassShaders.PixelShader.GetShader());
+		FMeshDrawCommandSortKey SortKey = CreateMeshSortKey(MeshBatch, PrimitiveSceneProxy, *Material, PassShaders.VertexShader, PassShaders.PixelShader);
 
 		DrawRenderState.SetStencilRef(StencilValue);
 
@@ -188,8 +188,8 @@ protected:
 	virtual FMeshDrawCommandSortKey CreateMeshSortKey(const FMeshBatch& RESTRICT MeshBatch,
 		const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 		const FMaterial& Material,
-		const FMeshMaterialShader* VertexShader,
-		const FMeshMaterialShader* PixelShader)
+		const TShaderRef<FMeshMaterialShader>& VertexShader,
+		const TShaderRef<FMeshMaterialShader>& PixelShader)
 	{
 		return CalculateMeshStaticSortKey(VertexShader, PixelShader);
 	}
@@ -375,8 +375,8 @@ protected:
 	virtual FMeshDrawCommandSortKey CreateMeshSortKey(const FMeshBatch& RESTRICT MeshBatch,
 		const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 		const FMaterial& Material,
-		const FMeshMaterialShader* VertexShader,
-		const FMeshMaterialShader* PixelShader) override
+		const TShaderRef<FMeshMaterialShader>& VertexShader,
+		const TShaderRef<FMeshMaterialShader>& PixelShader) override
 	{
 		FMeshDrawCommandSortKey SortKey = FMeshDrawCommandSortKey::Default;
 
@@ -403,8 +403,8 @@ protected:
 		}
 		else
 		{
-			SortKey.BasePass.VertexShaderHash = (VertexShader ? VertexShader->GetSortKey() : 0) & 0xFFFF;
-			SortKey.BasePass.PixelShaderHash = PixelShader ? PixelShader->GetSortKey() : 0;
+			SortKey.BasePass.VertexShaderHash = VertexShader.GetSortKey() & 0xFFFF;
+			SortKey.BasePass.PixelShaderHash = PixelShader.GetSortKey();
 			SortKey.BasePass.Masked = IsMaskedBlendMode(Material) ? 1 : 0;
 		}
 

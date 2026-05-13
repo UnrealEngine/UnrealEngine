@@ -10,13 +10,13 @@
 
 extern bool MobileLocalLightsUseSinglePermutation(EShaderPlatform ShaderPlatform);
 
-static FMeshDrawCommandSortKey GetMobileSingleLayerWaterSortKey(bool bIsMasked, bool bIsBackground, const FMeshMaterialShader* VertexShader, const FMeshMaterialShader* PixelShader)
+static FMeshDrawCommandSortKey GetMobileSingleLayerWaterSortKey(bool bIsMasked, bool bIsBackground, const TShaderRef<FMeshMaterialShader>& VertexShader, const TShaderRef<FMeshMaterialShader>& PixelShader)
 {
 	FMeshDrawCommandSortKey SortKey;
 	SortKey.BasePass.Masked = (bIsMasked ? 1 : 0);
 	SortKey.BasePass.Background = (bIsBackground ? 1 : 0); // background flag in second bit
-	SortKey.BasePass.VertexShaderHash = (VertexShader ? VertexShader->GetSortKey() : 0) & 0xFFFF;
-	SortKey.BasePass.PixelShaderHash = PixelShader ? PixelShader->GetSortKey() : 0;
+	SortKey.BasePass.VertexShaderHash = VertexShader.GetSortKey() & 0xFFFF;
+	SortKey.BasePass.PixelShaderHash = PixelShader.GetSortKey();
 	return SortKey;
 };
 
@@ -150,7 +150,7 @@ bool FMobileSingleLayerWaterPassMeshProcessor::Process(
 	bool bIsBackground = PrimitiveSceneProxy ? PrimitiveSceneProxy->TreatAsBackgroundForOcclusion() : false;
 	// Default static sort key separates masked and non-masked geometry, generic mesh sorting will also sort by PSO
 	// if platform wants front to back sorting, this key will be recomputed in InitViews
-	FMeshDrawCommandSortKey SortKey = GetMobileSingleLayerWaterSortKey(bIsMasked, bIsBackground, BasePassShaders.VertexShader.GetShader(), BasePassShaders.PixelShader.GetShader());
+	FMeshDrawCommandSortKey SortKey = GetMobileSingleLayerWaterSortKey(bIsMasked, bIsBackground, BasePassShaders.VertexShader, BasePassShaders.PixelShader);
 
 	const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(MeshBatch);
 	ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(MaterialResource, OverrideSettings);

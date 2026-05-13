@@ -1741,12 +1741,21 @@ void DrawDynamicMeshPassPrivate(
 	}
 }
 
-
 FMeshDrawCommandSortKey CalculateMeshStaticSortKey(const FMeshMaterialShader* VertexShader, const FMeshMaterialShader* PixelShader)
 {
+	// No sorting for deprecated path. Slower performance but safe.
 	FMeshDrawCommandSortKey SortKey;
-	SortKey.Generic.VertexShaderHash = VertexShader ? VertexShader->GetSortKey() : 0;
-	SortKey.Generic.PixelShaderHash = PixelShader ? PixelShader->GetSortKey() : 0;
+	SortKey.Generic.VertexShaderHash = 0;
+	SortKey.Generic.PixelShaderHash = 0;
+
+	return SortKey;
+}
+
+FMeshDrawCommandSortKey CalculateMeshStaticSortKey(const TShaderRef<FMeshMaterialShader>& VertexShader, const TShaderRef<FMeshMaterialShader>& PixelShader)
+{
+	FMeshDrawCommandSortKey SortKey;
+	SortKey.Generic.VertexShaderHash = VertexShader.GetSortKey();
+	SortKey.Generic.PixelShaderHash = PixelShader.GetSortKey();
 
 	return SortKey;
 }

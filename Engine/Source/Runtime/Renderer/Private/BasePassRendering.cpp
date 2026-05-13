@@ -498,11 +498,11 @@ FMeshDrawCommandSortKey CalculateTranslucentMeshStaticSortKey(const FPrimitiveSc
 	return SortKey;
 }
 
-static FMeshDrawCommandSortKey CalculateBasePassMeshStaticSortKey(EDepthDrawingMode EarlyZPassMode, const bool bIsMasked, const bool bBackground, const FMeshMaterialShader* VertexShader, const FMeshMaterialShader* PixelShader)
+static FMeshDrawCommandSortKey CalculateBasePassMeshStaticSortKey(EDepthDrawingMode EarlyZPassMode, const bool bIsMasked, const bool bBackground, const TShaderRef<FMeshMaterialShader>& VertexShader, const TShaderRef<FMeshMaterialShader>& PixelShader)
 {
 	FMeshDrawCommandSortKey SortKey;
-	SortKey.BasePass.VertexShaderHash = (VertexShader ? VertexShader->GetSortKey() : 0) & 0xFFFF;
-	SortKey.BasePass.PixelShaderHash = PixelShader ? PixelShader->GetSortKey() : 0;
+	SortKey.BasePass.VertexShaderHash = VertexShader.GetSortKey() & 0xFFFF;
+	SortKey.BasePass.PixelShaderHash = PixelShader.GetSortKey();
 	SortKey.BasePass.Background = bBackground;
 	if (EarlyZPassMode != DDM_None)
 	{
@@ -2059,8 +2059,8 @@ bool FBasePassMeshProcessor::Process(
 			EarlyZPassMode,
 			bIsMasked,
 			PrimitiveSceneProxy && PrimitiveSceneProxy->TreatAsBackgroundForOcclusion(),
-			BasePassShaders.VertexShader.GetShader(),
-			BasePassShaders.PixelShader.GetShader());
+			BasePassShaders.VertexShader,
+			BasePassShaders.PixelShader);
 	}
 
 	BuildMeshDrawCommands(
