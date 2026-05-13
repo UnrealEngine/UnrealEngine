@@ -393,7 +393,7 @@ TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringS
 		{
 			enum ETestEnumAsByte { ETestEnumAsByte_Zero = 0 };
 			TEnumAsByte<ETestEnumAsByte> EnumAsByteParam = ETestEnumAsByte_Zero;
-			STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("%d"), EnumAsByteParam));
+			STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, TEXT("%d"), EnumAsByteParam));
 		}
 	}
 

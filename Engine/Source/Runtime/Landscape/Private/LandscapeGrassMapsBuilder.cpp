@@ -1128,7 +1128,7 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 					UE_LOGF(LogGrass, Warning, "Unexpected content change while generating grass maps synchronously (Component:%p %p %ls Ticks:%d WorldType:%d OldHash:%x NewHash:%x StateHash:%x NumElems:%d)",
 						Component, State->Component, *Component->GetPathName(),
 						State->TickCount,
-						World->WorldType, Component->GrassData->GenerationHash, CurrentGrassMapGenHash, State->GrassMapGenerationHash,
+						EnumToUnderlyingType(World->WorldType), Component->GrassData->GenerationHash, CurrentGrassMapGenHash, State->GrassMapGenerationHash,
 						Component->GrassData->NumElements);
 
 					UE_LOGF(LogGrass, Warning, "  GrassBuilder State: Pend:%d (Heap:%d) Strm:%d Rend:%d Fetch:%d Pop:%d NR:%d Total:%d",

@@ -4,11 +4,9 @@
 #include <type_traits>
 #include "CoreTypes.h"
 #include "Concepts/UnscopedEnum.h"
-#include "Templates/Requires.h"
 #include "Templates/Identity.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Traits/IsCharType.h"
-#include "Traits/IsTEnumAsByte.h"
 #include "Traits/IsTString.h"
 #include "Containers/ContainersFwd.h"
 
@@ -77,7 +75,7 @@ namespace UE::Core::Private
 		inline constexpr bool TIsFloatOrDouble_V = std::is_same_v<float, T> || std::is_same_v<double, T>;
 
 		template <typename T>
-		inline constexpr bool TIsIntegralEnum_V = UE::CUnscopedEnum<T> || TIsTEnumAsByte_V<T>;
+		inline constexpr bool TIsIntegralEnum_V = UE::CUnscopedEnum<T>;
 
 		template <typename CharType, typename...>
 		struct TCheckFormatString;
@@ -563,3 +561,8 @@ namespace UE::Core
 	template <typename FmtType, typename... ArgTypes>
 	using TCheckedFormatString = ::UE::Core::Private::FormatStringSan::TCheckedFormatStringPrivate<FmtType, TIdentity_T<ArgTypes>...>;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Templates/Requires.h"
+#include "Traits/IsTEnumAsByte.h"
+#endif

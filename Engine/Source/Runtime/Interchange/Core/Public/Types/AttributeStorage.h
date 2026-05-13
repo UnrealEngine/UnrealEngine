@@ -40,6 +40,7 @@
 #include "Misc/Timespan.h"
 #include "Serialization/Archive.h"
 #include "Templates/UnrealTemplate.h"
+#include "Traits/IsTEnumAsByte.h"
 #include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"
 

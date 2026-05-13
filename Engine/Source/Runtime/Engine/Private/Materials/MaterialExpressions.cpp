@@ -8402,7 +8402,7 @@ const TCHAR* GetChannelMaskParameterName(TEnumAsByte<EChannelMaskParameterColor:
 	case EChannelMaskParameterColor::Alpha:
 		Output = TEXT("Alpha"); break;
 	default:
-		checkf(false, TEXT("Invalid MaskChannel %d"), InMaskChannel); break;
+		checkf(false, TEXT("Invalid MaskChannel %d"), EnumToUnderlyingType(InMaskChannel)); break;
 	}
 
 	return Output;

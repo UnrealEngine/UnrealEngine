@@ -1690,7 +1690,7 @@ bool UTexture::IsCookPlatformTilingDisabled(const ITargetPlatformSettings* Targe
 
 		checkf(LODGroup < TextureLODSettings->TextureLODGroups.Num(), 
 			TEXT("A texture had passed a bad LODGroup to UTexture::IsCookPlatformTilingDisabled (%d, out of %d groups). The texture name is '%s'."), 
-			LODGroup, TextureLODSettings->TextureLODGroups.Num(), *GetPathName());
+			EnumToUnderlyingType(LODGroup), TextureLODSettings->TextureLODGroups.Num(), *GetPathName());
 
 		return TextureLODSettings->TextureLODGroups[LODGroup].CookPlatformTilingDisabled;
 	}
