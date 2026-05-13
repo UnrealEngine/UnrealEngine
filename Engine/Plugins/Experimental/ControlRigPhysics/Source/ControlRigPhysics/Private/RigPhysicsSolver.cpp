@@ -1795,10 +1795,10 @@ void FRigPhysicsSolver::UpdatePostPhysics(
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdatePostPhysics);
 
-	if (Alpha == 0.0f)
-	{
-		return;
-	}
+	// Note that if Alpha <= 0 then we won't actually get here - StepPhysicsSolver will have
+	// returned early.
+	check(Alpha > 0.0f);
+
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent.SolverSettings;
 	bool bGotInvalidSimulationData = false;
 
@@ -1823,30 +1823,15 @@ void FRigPhysicsSolver::UpdatePostPhysics(
 			}
 
 			// Calculate the target TM even if we're going to reset - it's likely useful for
-			// debugging (and this should be rare!)
+			// debugging (and this should be rare!) The component stores the raw physics
+			// transform; the Alpha * PhysicsBlendWeight blend happens at hierarchy writeback.
 			Record.FinalComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(SolverSettings, SimSpaceTM);
-
-			// TODO rework this - currently in does the interpolation here, and stores it in
-			// the component, but I think the component should store the actual physics transform,
-			// and interpolation should only happen when we write back into the bone transform.
-			if (Alpha < 0.999f)
-			{
-				// TODO Note that this uses Alpha to blend in component space.
-				// This can cause joint separation. We probably want an option to blend
-				// in local (joint) space, perhaps splitting the alpha into orientation
-				// and position.
-				FQuat TargetQ = FQuat::Slerp(
-					Record.SourceComponentSpaceTM.GetRotation(), Record.FinalComponentSpaceTM.GetRotation(), Alpha);
-				FVector TargetT = FMath::Lerp(
-					Record.SourceComponentSpaceTM.GetTranslation(), Record.FinalComponentSpaceTM.GetTranslation(), Alpha);
-				Record.FinalComponentSpaceTM.SetRotation(TargetQ);
-				Record.FinalComponentSpaceTM.SetTranslation(TargetT);
-			}
 
 			if (FRigPhysicsBodyComponent* PhysicsBodyComponent = Cast<FRigPhysicsBodyComponent>(
 				Hierarchy.FindComponent(ComponentKey)))
 			{
 				PhysicsBodyComponent->ForceAndTorques.Empty();
+				Record.PhysicsBlendWeight = PhysicsBodyComponent->BodyData.PhysicsBlendWeight;
 				SetPhysicsBodyComponentState(SolverSettings, Record, *PhysicsBodyComponent);
 			}
 		}
@@ -1920,11 +1905,42 @@ void FRigPhysicsSolver::UpdatePostPhysics(
 
 				if (Record.TargetElementKey.IsValid())
 				{
+					// Combine the overall Alpha with the per-body PhysicsBlendWeight.
+					// EffectiveAlpha = 0 leaves the bone at the input animation pose (no write).
+					// EffectiveAlpha = 1 writes the raw physics transform. Values in between
+					// slerp/lerp toward the source bone in component space.
+					//
+					// TODO this blends in component space, which can cause joint separation. We
+					// probably want an option to blend in local (joint) space, perhaps splitting
+					// the alpha into orientation and position. The split below into
+					// rotation/translation makes that future rework less intrusive.
+					//
 					// Note that we set bAffectChildren = true (i.e. don't counter-animate
-					// children), so that attached animation bones will follow physics, but we
-					// rely on our bodies being sorted so we work out from the leaf nodes so as
-					// not to disturb previously set bodies.
-					Hierarchy.SetGlobalTransform(Record.TargetElementKey, Record.FinalComponentSpaceTM, false, true);
+					// children), so attached animation bones follow physics. We rely on
+					// SortedBodyComponentKeys being in root-to-leaf order: setting a parent's
+					// global drags its descendants along (because we asked for no counter-
+					// animation), but the descendants' own writes come later and reassert their
+					// targets, so no body is left displaced by an ancestor's write.
+					const float EffectiveAlpha = Alpha * Record.PhysicsBlendWeight;
+					if (EffectiveAlpha >= 0.999f)
+					{
+						Hierarchy.SetGlobalTransform(Record.TargetElementKey, Record.FinalComponentSpaceTM, false, true);
+					}
+					else if (EffectiveAlpha > 0.0f)
+					{
+						FTransform BlendedTM = Record.FinalComponentSpaceTM;
+						const FQuat BlendedQ = FQuat::Slerp(
+							Record.SourceComponentSpaceTM.GetRotation(),
+							Record.FinalComponentSpaceTM.GetRotation(), EffectiveAlpha);
+						const FVector BlendedT = FMath::Lerp(
+							Record.SourceComponentSpaceTM.GetTranslation(),
+							Record.FinalComponentSpaceTM.GetTranslation(), EffectiveAlpha);
+						BlendedTM.SetRotation(BlendedQ);
+						BlendedTM.SetTranslation(BlendedT);
+						Hierarchy.SetGlobalTransform(Record.TargetElementKey, BlendedTM, false, true);
+					}
+					// else EffectiveAlpha <= 0 - skip the write entirely so the bone stays at
+					// whatever the input animation set it to.
 				}
 			}
 		}

@@ -105,6 +105,11 @@ struct FRigBodyRecord
 	FTransform PrevSourceComponentSpaceTM;
 	FVector    PrevSourceComponentSpaceVelocity = FVector::ZeroVector;
 	FVector    PrevSourceComponentSpaceAngularVelocity = FVector::ZeroVector;
+
+	// Cached from PhysicsBodyComponent.BodyData.PhysicsBlendWeight inside UpdatePostPhysics
+	// so the hierarchy-writeback loop can compute EffectiveAlpha = Alpha * PhysicsBlendWeight
+	// without a second component lookup. Default 1.0 = fully physics.
+	float PhysicsBlendWeight = 1.0f;
 };
 
 //======================================================================================================================

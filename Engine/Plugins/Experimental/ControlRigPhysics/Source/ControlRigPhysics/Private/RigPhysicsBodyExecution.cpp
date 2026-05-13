@@ -329,8 +329,6 @@ FRigUnit_HierarchySetPhysicsBodyGravityMultiplier_Execute()
 }
 
 //======================================================================================================================
-// TODO implement fully. Note that this isn't completely obvious - sometimes we want to blend 
-// back in the hierarchy space, and sometimes in simulation space.
 FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
