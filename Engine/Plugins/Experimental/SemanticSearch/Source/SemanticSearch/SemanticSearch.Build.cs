@@ -28,9 +28,9 @@ public class SemanticSearch : ModuleRules
 				"UnrealEd",
 				"DeveloperSettings",
 				"FAISS",
-				"Json",        
 				"JsonUtilities",
-
+				"PCG",
+				"PCGToolset",
 			});
 
 		PublicDependencyModuleNames.AddRange(
