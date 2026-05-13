@@ -2748,6 +2748,11 @@ namespace UnrealBuildTool
 				Result.MinCpuArchX64 = (MinimumCpuArchitectureX64)Rules.MinCpuArchX64;
 			}
 
+			if (Rules.bMinCpuArchAPX != null)
+			{
+				Result.bMinCpuArchAPX = (bool)Rules.bMinCpuArchAPX;
+			}
+
 			// Set the macro used to check whether monolithic headers can be used
 			if ((Rules.bTreatAsEngineModule || Target.bWarnAboutMonolithicHeadersIncluded) && (Rules.IWYUSupport == IWYUSupport.None || !Target.bEnforceIWYU))
 			{

@@ -951,6 +951,12 @@ namespace UnrealBuildTool
 		public MinimumCpuArchitectureX64? MinCpuArchX64 { get; set; } = null;
 
 		/// <summary>
+		/// Direct the compiler to compile with APX support for X64.
+		/// Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without APX support.
+		/// </summary>
+		public bool? bMinCpuArchAPX { get; set; } = null;
+
+		/// <summary>
 		/// Enable buffer security checks.  This should usually be enabled as it prevents severe security risks.
 		/// </summary>
 		public bool bEnableBufferSecurityChecks { get; set; } = true;

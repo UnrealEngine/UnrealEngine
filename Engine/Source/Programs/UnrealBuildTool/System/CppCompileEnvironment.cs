@@ -777,6 +777,12 @@ namespace UnrealBuildTool
 		public MinimumCpuArchitectureX64 MinCpuArchX64 = MinimumCpuArchitectureX64.Default;
 
 		/// <summary>
+		/// Direct the compiler to compile with APX support for X64.
+		/// Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without APX support.
+		/// </summary>
+		public bool bMinCpuArchAPX = false;
+
+		/// <summary>
 		/// Select a minimum ARM64 target CPU. This will change what ARMv8(9)-A ISA + extension code will be compiled for.
 		/// Changing it from default will guarantee not to work on all ARM64 CPUs.
 		/// Currently supported by clang compiler only
@@ -968,6 +974,7 @@ namespace UnrealBuildTool
 			CppStandard = Other.CppStandard;
 			CStandard = Other.CStandard;
 			MinCpuArchX64 = Other.MinCpuArchX64;
+			bMinCpuArchAPX = Other.bMinCpuArchAPX;
 			MinArm64CpuTarget = Other.MinArm64CpuTarget;
 			bEnableCoroutines = Other.bEnableCoroutines;
 			IncludeOrderVersion = Other.IncludeOrderVersion;

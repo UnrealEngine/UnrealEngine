@@ -1171,6 +1171,22 @@ namespace UnrealBuildTool
 				}
 			}
 
+			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.bMinCpuArchAPX)
+			{
+				if (Target.WindowsPlatform.Compiler.IsIntel())
+				{
+					Arguments.Add("-mapxf");
+				}
+				else if (Target.WindowsPlatform.Compiler.IsClang() && EnvVars.CompilerVersion >= new VersionNumber(21))
+				{
+					Arguments.Add("-mapxf");
+				}
+				else if (Target.WindowsPlatform.Compiler.IsMSVC() && EnvVars.CompilerVersion >= new VersionNumber(14, 51))
+				{
+					Arguments.Add("/feature:APX");
+				}
+			}
+
 			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.MinCpuArchX64 == MinimumCpuArchitectureX64.None && Target.WindowsPlatform.Compiler.IsIntel())
 			{
 				// Intel oneAPI has /arch switch for sse4.2. Use it when no minimum is set.

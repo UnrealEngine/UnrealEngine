@@ -977,6 +977,12 @@ namespace UnrealBuildTool
 				}
 			}
 
+			// Compile with support for APX on X64 architectures
+			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.bMinCpuArchAPX)
+			{
+				Arguments.Add("-mapxf");
+			}
+
 			// Treat chars as signed on arm64
 			if (CompileEnvironment.Architecture == UnrealArch.Arm64)
 			{
