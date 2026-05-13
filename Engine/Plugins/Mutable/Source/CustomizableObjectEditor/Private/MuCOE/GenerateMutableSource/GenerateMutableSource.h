@@ -126,7 +126,7 @@ struct FMorphNodeData
 	UCustomizableObjectNode* OwningNode;
 
 	// Name of the morph that will be applied
-	FString MorphTargetName;
+	FName MorphTargetName;
 
 	// Pin to the node that generates the factor of the morph
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> FactorNode;

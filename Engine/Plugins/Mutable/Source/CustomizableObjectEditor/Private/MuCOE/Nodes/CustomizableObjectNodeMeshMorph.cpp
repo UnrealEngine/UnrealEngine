@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
 
+#include "CustomizableObjectNodeStaticString.h"
 #include "Engine/SkeletalMesh.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectGraph.h"
@@ -9,6 +10,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 
@@ -142,6 +144,59 @@ void UCustomizableObjectNodeMeshMorph::Serialize(FArchive& Ar)
 			SelectionMethod = EBoneDeformSelectionMethod::ALL_BUT_SELECTED;
 			BonesToDeform.Empty();
 		}
+	}
+}
+
+
+bool UCustomizableObjectNodeMeshMorph::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return  &Pin == MorphTargetNamePin();
+}
+
+
+FText UCustomizableObjectNodeMeshMorph::GetPinEditableName(const UEdGraphPin& Pin) const
+{
+	return CanRenamePin(Pin) == true ? FText::FromString(MorphTargetName) : FText();
+}
+
+
+void UCustomizableObjectNodeMeshMorph::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
+{
+	if (CanRenamePin(Pin))
+	{
+		MorphTargetName = Value.ToString();
+	}
+}
+
+FName UCustomizableObjectNodeMeshMorph::GetMorphTargetName(FMutableGraphGenerationContext& GenerationContext) const
+{
+	const UEdGraphPin* InputMorphNamePin = MorphTargetNamePin();
+	check(InputMorphNamePin);
+	if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputMorphNamePin))
+	{
+		if (const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, &GenerationContext.MacroNodesStack))
+		{
+			if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
+			{
+				// Use the value set in the connected Static string node
+				return FName(StringNode->Value);
+			}
+			else
+			{
+				GenerationContext.Log(LOCTEXT("MorphStringNodeTypeNotHandled", "Could not extract the target name from the connected string providing node."), this, EMessageSeverity::Error);
+				return NAME_None;
+			}
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not find a linked String node."), this, EMessageSeverity::Error);
+			return NAME_None;
+		}
+	}
+	else
+	{
+		// If no connection is found to the input name pin then use the value stored locally
+		return FName(MorphTargetName);
 	}
 }
 

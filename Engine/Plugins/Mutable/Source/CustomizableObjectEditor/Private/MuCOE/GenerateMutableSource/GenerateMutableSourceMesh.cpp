@@ -1889,7 +1889,7 @@ UE::Mutable::Private::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	
 	// Factor
 	//GenerateMorphFactor(MorphNode, , GenerationContext, Result);
-	Result->Name = FName(TypedNodeMorphs[MorphIndex].MorphTargetName);
+	Result->Name = TypedNodeMorphs[MorphIndex].MorphTargetName;
 	Result->Factor = TypedNodeMorphs[MorphIndex].FactorNode;
 
 	// Base
@@ -1946,7 +1946,7 @@ TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, 
 				// Generate Factor
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> FactorNode = GenerateMorphFactor(Node, *MorphPin, GenerationContext);
 
-				OutMorphData.Add({ Node, MorphPinName, FactorNode, MeshPin});
+				OutMorphData.Add({ Node, FName(MorphPinName), FactorNode, MeshPin});
 			}
 		}
 	}
@@ -2200,26 +2200,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMorph->MeshPin()))
 		{
-			FString MorphTargetName = TypedNodeMorph->MorphTargetName;
-
-			if (UEdGraphPin* MorphTargetNamePin = TypedNodeMorph->MorphTargetNamePin())
-			{
-				if (const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePin))
-				{
-					if (const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedStringPin, &GenerationContext.MacroNodesStack))
-					{
-						if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
-						{
-							MorphTargetName = StringNode->Value;
-						}
-					}
-					else
-					{
-						GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not find a linked String node."), Node);
-					}
-				}
-			}
-			
 			// Base Mesh
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> BaseMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData,
 				false, bOnlyConnectedLOD);
@@ -2231,6 +2211,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				
 				if (FactorNode)
 				{
+					const FName MorphTargetName = TypedNodeMorph->GetMorphTargetName(GenerationContext);
 					FMorphNodeData NewMorphData = { TypedNodeMorph, MorphTargetName, FactorNode, TypedNodeMorph->MeshPin() };
 					
 					// Apply the morphs to the mesh

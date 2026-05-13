@@ -10,6 +10,7 @@
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
+struct FMutableGraphGenerationContext;
 struct FMeshReshapeBoneReference;
 enum class EBoneDeformSelectionMethod : uint8;
 
@@ -30,7 +31,10 @@ public:
 	virtual FString GetRefreshMessage() const override;
 	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	
+	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
+	virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
+
 protected:
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
@@ -54,10 +58,13 @@ public:
 
 	virtual void Serialize(FArchive& Ar) override;
 	
+	FName GetMorphTargetName(FMutableGraphGenerationContext& GenerationContext) const;
 
-	UPROPERTY(Category=MeshMorph, EditAnywhere)
+private:
+	UPROPERTY()
 	FString MorphTargetName;
 
+public:
 	/** Experimental - Enable the deformation of the skeleton of the base mesh. */
 	UPROPERTY(EditAnywhere, Category = ReshapeSkeleton)
 	bool bReshapeSkeleton = false;
