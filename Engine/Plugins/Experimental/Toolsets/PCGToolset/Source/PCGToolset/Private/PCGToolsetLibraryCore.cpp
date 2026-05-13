@@ -271,7 +271,7 @@ bool PCGToolsetLibrary::Graph::SetGraphInstanceParams(UPCGGraphInstance* GraphIn
 	TSharedPtr<FJsonObject> Wrapped = MakeShared<FJsonObject>();
 	Wrapped->SetObjectField(TEXT("ParametersOverrides"), Overrides);
 
-	return UToolsetLibrary::SetObjectProperties(GraphInstance, Json::ToJsonString(Wrapped), EBypassContainerCheck::Yes);
+	return UToolsetLibrary::SetObjectProperties(GraphInstance, Json::ToJsonString(Wrapped));
 }
 
 FPCGNodeInfo PCGToolsetLibrary::Graph::GetNodeInfo(const UPCGNode* Node)

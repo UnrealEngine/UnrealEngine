@@ -775,20 +775,9 @@ void EmitPostChangeNotify(const FPropertyAccessChangeNotify* InChangeNotify, con
 
 		if (!InIdenticalValue || InChangeNotify->NotifyMode == EPropertyAccessChangeNotifyMode::Always)
 		{
-			// ArrayIndicesPerObject storage must outlive PropertyEvent and PropertyChainEvent below.
-			TArray<TMap<FString, int32>> ArrayIndicesPerObject;
-
 			// Notify that the change has occurred
 			FPropertyChangedEvent PropertyEvent(InChangeNotify->ChangedPropertyChain.GetActiveNode()->GetValue(), InChangeNotify->ChangeType, MakeArrayView(&InChangeNotify->ChangedObject, 1));
 			PropertyEvent.SetActiveMemberProperty(InChangeNotify->ChangedPropertyChain.GetActiveMemberNode()->GetValue());
-
-			if (!InChangeNotify->ElementIndicesMap.IsEmpty())
-			{
-				ArrayIndicesPerObject.Add(InChangeNotify->ElementIndicesMap);
-				PropertyEvent.SetArrayIndexPerObject(MakeArrayView(ArrayIndicesPerObject));
-				PropertyEvent.ObjectIteratorIndex = 0;
-			}
-
 			FPropertyChangedChainEvent PropertyChainEvent(const_cast<FEditPropertyChain&>(InChangeNotify->ChangedPropertyChain), PropertyEvent);
 			InChangeNotify->ChangedObject->PostEditChangeChainProperty(PropertyChainEvent);
 		}
