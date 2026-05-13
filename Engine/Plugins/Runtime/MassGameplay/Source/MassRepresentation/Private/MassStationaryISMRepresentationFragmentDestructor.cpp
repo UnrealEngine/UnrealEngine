@@ -47,7 +47,10 @@ void UMassStationaryISMRepresentationFragmentDestructor::Execute(FMassEntityMana
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			FMassRepresentationFragment& Representation = RepresentationList[EntityIt];
-			if (Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance)
+			// Also handle pending init: CurrentRepresentation is actor type but ISM instance is still live
+			if (Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance
+				|| (Representation.IsWaitingForActorVisualReadiness()
+					&& Representation.PrevRepresentation == EMassRepresentationType::StaticMeshInstance))
 			{
 				const int32 ISMInfoIndex = Representation.StaticMeshDescHandle.ToIndex();
 				if (!ISMInfosView.IsValidIndex(ISMInfoIndex))
@@ -66,8 +69,11 @@ void UMassStationaryISMRepresentationFragmentDestructor::Execute(FMassEntityMana
 					}
 				}
 				Representation.CurrentRepresentation = EMassRepresentationType::None;
+				Representation.SetIsWaitingForActorVisualReadiness(false);
 			}
-			else if (Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance)
+			else if (Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance
+				|| (Representation.IsWaitingForActorVisualReadiness()
+					&& Representation.PrevRepresentation == EMassRepresentationType::SkinnedMeshInstance))
 			{
 				const int32 MeshInfoIndex = Representation.SkinnedMeshDescHandle.ToIndex();
 				if (!MeshInfosView.IsValidIndex(MeshInfoIndex))
@@ -86,6 +92,7 @@ void UMassStationaryISMRepresentationFragmentDestructor::Execute(FMassEntityMana
 					}
 				}
 				Representation.CurrentRepresentation = EMassRepresentationType::None;
+				Representation.SetIsWaitingForActorVisualReadiness(false);
 			}
 		}
 	});

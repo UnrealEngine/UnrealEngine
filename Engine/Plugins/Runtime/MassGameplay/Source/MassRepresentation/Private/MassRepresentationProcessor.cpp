@@ -25,6 +25,24 @@ namespace UE::Mass::Representation
 {
 	int32 bAllowKeepActorExtraFrame = 1;
 	FAutoConsoleVariableRef CVarAllowKeepActorExtraFrame(TEXT("ai.massrepresentation.AllowKeepActorExtraFrame"), bAllowKeepActorExtraFrame, TEXT("Allow the mass representation to keep actor an extra frame when switching to ISM"), ECVF_Default);
+
+	int32 bAllowWaitForActorVisualReadiness = 1;
+	FAutoConsoleVariableRef CVarAllowWaitForActorVisualReadiness(
+		TEXT("ai.massrepresentation.AllowWaitForActorVisualReadiness"),
+		bAllowWaitForActorVisualReadiness,
+		TEXT("Cvar gate for the FMassRepresentationParameters::bWaitForActorVisualReadiness opt-in. When non-zero ")
+		TEXT("the per-archetype param controls whether the ISM/SkinnedMesh stays visible while the spawned actor's ")
+		TEXT("IsActorReadyForRepresentation hook reports not-ready. Set to 0 to force-disable globally."),
+		ECVF_Default);
+
+	int32 MaxActorVisualReadinessWaitFrames = FMassRepresentationFragment::MaxActorVisualReadinessWaitFrames;
+	FAutoConsoleVariableRef CVarMaxActorVisualReadinessWaitFrames(
+		TEXT("ai.massrepresentation.MaxActorVisualReadinessWaitFrames"),
+		MaxActorVisualReadinessWaitFrames,
+		TEXT("Safety cap on how many frames Mass will keep an entity on its mesh representation while waiting for ")
+		TEXT("IsActorReadyForRepresentation to return true. After the cap the actor is force-enabled and a warning ")
+		TEXT("is logged. Set to 0 to disable the cap. Max value 255."),
+		ECVF_Default);
 }
 
 //----------------------------------------------------------------------//
@@ -71,6 +89,8 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 	const TArrayView<FMassActorFragment> ActorList = Context.GetMutableFragmentView<FMassActorFragment>();
 
 	const bool bDoKeepActorExtraFrame = UE::Mass::Representation::ShouldKeepActorExtraFrame(RepresentationParams);
+	const bool bDoWaitForActorVisualReadiness = UE::Mass::Representation::bAllowWaitForActorVisualReadiness
+		? RepresentationParams.bWaitForActorVisualReadiness : false;
 
 	// Iterate over all entities, and:
 	// 1. Find their current EMassRepresentationType value based on their current RepresentationLOD;
@@ -96,7 +116,10 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 
 		// Keeping a copy of the that last calculated previous representation
 		const EMassRepresentationType PrevRepresentationCopy = Representation.PrevRepresentation;
-		Representation.PrevRepresentation = Representation.CurrentRepresentation;
+		if (!Representation.IsWaitingForActorVisualReadiness())
+		{
+			Representation.PrevRepresentation = Representation.CurrentRepresentation;
+		}
 
 		// === 1. Find the current EMassRepresentationType value based on their current RepresentationLOD		
 		EMassRepresentationType WantedRepresentationType = RepresentationParams.LODRepresentation[FMath::Min((int32)RepresentationLOD.LOD, (int32)EMassLOD::Off)];
@@ -138,6 +161,7 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 			// Set CurrentRepresentation = None so we get a chance to see CurrentRepresentation != WantedRepresentationType and spawn
 			// another actor.
 			Representation.CurrentRepresentation = EMassRepresentationType::None;
+			Representation.SetIsWaitingForActorVisualReadiness(false);
 		}
 		// === 2 end
 
@@ -190,6 +214,22 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 				{
 					const bool bHighResActor = WantedRepresentationType == EMassRepresentationType::HighResSpawnedActor;
 
+					if (Representation.IsWaitingForActorVisualReadiness()
+						&& Representation.LowResTemplateActorIndex == Representation.HighResTemplateActorIndex)
+					{
+						// LOD oscillated between LowRes/HighRes while we were waiting for actor readiness, AND both
+						// variants share the same template actor - same physical actor, just a different "enabled type"
+						// label. The actor is still disabled and the prior mesh representation is still rendering. Just
+						// retarget the wanted variant; the bIsWaitingForActorVisualReadiness branch below will re-poll readiness and
+						// enable as the new variant.
+						//
+						// When the templates differ we deliberately fall through to the normal spawn path so it can
+						// re-issue a spawn against the correct template (releasing the wrong-template actor along the
+						// way). That resets the pending state.
+						Representation.CurrentRepresentation = WantedRepresentationType;
+						break;
+					}
+
 					// Reuse actor, if it is valid and not owned by mass or same representation as low res without a valid spawning request
 					AActor* NewActor = nullptr;
 					if (!Actor || ActorInfo.IsOwnedByMass())
@@ -229,19 +269,75 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 						// Needs to be done before enabling the actor so the animation initialization can use the new values
 						if (UE::Mass::Representation::IsValidMeshRepresentation(Representation.CurrentRepresentation))
 						{
-							RepresentationActorManagement->TeleportActor(Representation.PrevTransform, *NewActor, Context.Defer());
+							RepresentationActorManagement->TeleportActor(TransformFragment.GetTransform(), *NewActor, Context.Defer());
 						}
 
-						RepresentationActorManagement->SetActorEnabled(bHighResActor ? EMassActorEnabledType::HighRes : EMassActorEnabledType::LowRes, *NewActor, EntityIt, Context.Defer());
-						Representation.CurrentRepresentation = WantedRepresentationType;
+						const bool bActorReady = RepresentationActorManagement->IsActorReadyForRepresentation(*NewActor);
+						const bool bHasMeshFallback = UE::Mass::Representation::IsValidMeshRepresentation(Representation.CurrentRepresentation);
+						// Two reasons to defer enabling the actor:
+						//   - bDoWaitForActorVisualReadiness: wait one frame so downstream observers/initializers run before the actor is shown.
+						//     Only honoured when an ISM/SkinnedMesh is actually covering the gap; without one the deferral would just
+						//     create a 1-frame invisibility hole for no benefit.
+						//   - !bActorReady: wait until IsActorReadyForRepresentation reports true (e.g. async-streamed mesh asset loaded).
+						//     This case is honoured even without a mesh fallback - accepting brief invisibility is preferred over
+						//     showing a not-yet-ready (typically blank) actor. The MaxActorVisualReadinessWaitFrames cap bounds the wait.
+						const bool bShouldDefer = (bDoWaitForActorVisualReadiness && bHasMeshFallback) || !bActorReady;
+
+						if (bShouldDefer)
+						{
+							// If we're re-entering after a differing-template fall-through, the prior template's frame count
+							// would otherwise carry over against the new actor's wait - reset to keep the timeout faithful to
+							// the new actor.
+							Representation.SetIsWaitingForActorVisualReadiness(true);
+							Representation.CurrentRepresentation = WantedRepresentationType;
+						}
+						else
+						{
+							const EMassActorEnabledType EnabledType = bHighResActor
+								? EMassActorEnabledType::HighRes : EMassActorEnabledType::LowRes;
+							RepresentationActorManagement->SetActorEnabled(EnabledType, *NewActor, EntityIt, Context.Defer());
+							Representation.CurrentRepresentation = WantedRepresentationType;
+							// If we got here via differing-template fall-through with bIsWaitingForActorVisualReadiness carried over from
+							// the prior template's wait, the new actor is ready and just got enabled - clear pending so the
+							// re-poll branch doesn't fire a redundant SetActorEnabled next frame.
+							Representation.SetIsWaitingForActorVisualReadiness(false);
+						}
 					}
 					else if (!Actor)
 					{
 						Representation.CurrentRepresentation = RepresentationParams.CachedDefaultRepresentationType;
+						// We arrive here when the spawn is async-pending (NewActor null) and there's no live Actor on the
+						// fragment. If we entered via a differing-template fall-through with bIsWaitingForActorVisualReadiness still set
+						// from the prior template's wait, leaving the flag set would cause next frame's CachedDefault case
+						// (typically StaticMeshInstance) to hit its bIsWaitingForActorVisualReadiness guard and cancel the legitimate
+						// in-flight new-template spawn. Clear pending state so the spawn handle drives to completion.
+						Representation.SetIsWaitingForActorVisualReadiness(false);
+					}
+					else if (Representation.IsWaitingForActorVisualReadiness())
+					{
+						// NewActor is null (async spawn pending against the new template) but Actor is still the
+						// wrong-template actor that hasn't yet been released by OnPreActorSpawn. We need to:
+						//   1. Avoid the bIsWaitingForActorVisualReadiness re-poll branch enabling the wrong-template actor, AND
+						//   2. Avoid the Switcher removing the ISM that's currently covering the visual gap.
+						// Rolling CurrentRepresentation back to PrevRepresentation (still the prior mesh, frozen by the
+						// guard at the top of the loop while pending) makes Wanted != Current next frame so the spawn
+						// switch re-runs, while keeping Prev == Current so the Switcher sees no transition. Clearing
+						// pending lets the NewActor-non-null path re-set it cleanly when OnPreActorSpawn fires.
+						Representation.CurrentRepresentation = Representation.PrevRepresentation;
+						Representation.SetIsWaitingForActorVisualReadiness(false);
 					}
 					break;
 				}
 				case EMassRepresentationType::StaticMeshInstance:
+					if (Representation.IsWaitingForActorVisualReadiness())
+					{
+						// LOD oscillated back to ISM while waiting for actor visual readiness. ISM was never removed,
+						// so cancel the pending init and release the never-enabled actor.
+						DisableActorForISM(Actor);
+						Representation.SetIsWaitingForActorVisualReadiness(false);
+						Representation.CurrentRepresentation = EMassRepresentationType::StaticMeshInstance;
+						break;
+					}
 					if (!bDoKeepActorExtraFrame || !UE::Mass::Representation::IsValidActorRepresentation(Representation.PrevRepresentation))
 					{
 						DisableActorForISM(Actor);
@@ -253,6 +349,13 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 					Representation.PrevTransform = TransformFragment.GetTransform();
 					break;
 				case EMassRepresentationType::SkinnedMeshInstance:
+					if (Representation.IsWaitingForActorVisualReadiness())
+					{
+						DisableActorForISM(Actor);
+						Representation.SetIsWaitingForActorVisualReadiness(false);
+						Representation.CurrentRepresentation = EMassRepresentationType::SkinnedMeshInstance;
+						break;
+					}
 					if (!bDoKeepActorExtraFrame || !UE::Mass::Representation::IsValidActorRepresentation(Representation.PrevRepresentation))
 					{
 						DisableActorForISM(Actor);
@@ -273,10 +376,68 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 						RepresentationActorManagement->SetActorEnabled(EMassActorEnabledType::Disabled, *Actor, EntityIt, Context.Defer());
 					}
 					Representation.CurrentRepresentation = EMassRepresentationType::None;
+					Representation.SetIsWaitingForActorVisualReadiness(false);
 					break;
 				default:
 					checkf(false, TEXT("Unsupported LOD type"));
 					break;
+			}
+		}
+		else if (Representation.IsWaitingForActorVisualReadiness())
+		{
+			// We get here when the spawn block on a previous frame deferred enabling the actor (either the
+			// 1-frame init delay or the wait-for-actor-readiness path). Re-poll readiness each frame; once
+			// the actor reports ready (or has gone away), enable it and clear the pending flag so the ISM
+			// Switcher removes the mesh instance this frame.
+			// !Actor is treated as "ready" so the wait terminates: the next frame the !IsValid(Actor)
+			// destruction-recovery branch above (CurrentRepresentation == LowRes/HighRes) will reset
+			// CurrentRepresentation back to None and trigger a fresh spawn cycle.
+			const bool bActorReady = !Actor || RepresentationActorManagement->IsActorReadyForRepresentation(*Actor);
+
+			// Safety cap: if an override never reports ready (broken asset reference, missing component, etc.) we'd
+			// burn a virtual call per frame forever. After EffectiveMaxFrames frames we force-enable and warn.
+			// The counter is uint8 (saturates at 255), so the cap is clamped to 255 - log the effective value
+			// rather than the raw cvar value so the warning is honest about what we waited for.
+			const int32 EffectiveMaxFrames = FMath::Min(UE::Mass::Representation::MaxActorVisualReadinessWaitFrames, FMassRepresentationFragment::MaxActorVisualReadinessWaitFrames);
+			const bool bHitTimeout = !bActorReady && EffectiveMaxFrames > 0
+				&& Representation.IsActorVisualRedinessTimedOut(EffectiveMaxFrames);
+
+			if (bHitTimeout)
+			{
+				UE_LOGF(LogMassRepresentation, Warning,
+					"%s: IsActorReadyForRepresentation never returned true within %d frames for entity %ls, "
+					"force-enabling actor %ls. The actor will likely render with missing/blank mesh until streaming "
+					"completes. Verify your override's logic.",
+					__FUNCTION__, EffectiveMaxFrames,
+					*MassAgentEntityHandle.DebugGetDescription(),
+					Actor ? *Actor->GetName() : TEXT("<null>"));
+			}
+
+			if (bActorReady || bHitTimeout)
+			{
+				if (Actor)
+				{
+					// Re-teleport to the entity's current transform. The pending wait can span many frames and the
+					// underlying entity (driving the ISM) may have moved since the deferral frame's TeleportActor call.
+					// Without this the actor would render and collide at the stale spawn-frame position.
+					//
+					// Caveat: SetActorEnabled below calls SetActorTickEnabled SYNCHRONOUSLY (only collision-toggle is
+					// deferred), so a tick fired between this call returning and the deferred command flush would still
+					// see the stale transform. Override authors who do position-sensitive work in tick should not rely
+					// on the actor's transform being correct at the first tick after re-enable.
+					RepresentationActorManagement->TeleportActor(TransformFragment.GetTransform(), *Actor, Context.Defer());
+
+					const bool bHighResActor = Representation.CurrentRepresentation == EMassRepresentationType::HighResSpawnedActor;
+					RepresentationActorManagement->SetActorEnabled(
+						bHighResActor ? EMassActorEnabledType::HighRes : EMassActorEnabledType::LowRes,
+						*Actor, EntityIt, Context.Defer());
+				}
+				Representation.SetIsWaitingForActorVisualReadiness(false);
+			}
+			else
+			{
+				// Still not ready - keep ISM visible, actor disabled, flag set; we'll re-check next frame.
+				Representation.IncreaseActorVisualReadinessWaitFrames();
 			}
 		}
 		else if (bDoKeepActorExtraFrame
