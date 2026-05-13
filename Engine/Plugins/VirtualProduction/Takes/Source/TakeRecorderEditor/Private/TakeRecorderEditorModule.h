@@ -46,6 +46,11 @@ private:
 	void RegisterSettings();
 	void UnregisterSettings();
 
+	/** Register / unregister the "TakeRecorder" listing with the editor Message Log so messages
+	    written via FMessageLog("TakeRecorder") get a labelled entry in the Message Log UI. */
+	void RegisterMessageLogListing();
+	void UnregisterMessageLogListing();
+
 	void RegisterMenus();
 
 	void OnEditorClose();

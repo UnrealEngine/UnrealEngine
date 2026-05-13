@@ -27,6 +27,7 @@ public class TakeRecorderEditor : ModuleRules
 				"MovieSceneTracks",
 				"LevelSequence",
 				"InputCore",
+				"MessageLog",
 				"UnrealEd",
 				"WorkspaceMenuStructure",
 				"SequencerCore",

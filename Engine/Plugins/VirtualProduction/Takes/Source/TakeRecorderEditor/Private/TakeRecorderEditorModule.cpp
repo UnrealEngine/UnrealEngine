@@ -8,6 +8,7 @@
 #include "SequencerUtilities.h"
 #include "Customization/NamingTokenDirectoryPathCustomization.h"
 #include "Customization/TakeRecorderProjectSettingsCustomization.h"
+#include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "LevelEditor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -350,6 +351,7 @@ void FTakeRecorderEditorModule::StartupModule()
 	RegisterDetailCustomizations();
 	RegisterLevelEditorExtensions();
 	RegisterSettings();
+	RegisterMessageLogListing();
 	TimecodeManagement = MakeUnique<UE::TakeRecorder::FHitchlessProtectionRootLogic>();
 	if (GIsEditor)
 	{
@@ -404,6 +406,7 @@ void FTakeRecorderEditorModule::ShutdownModule()
 	UnregisterDetailCustomizations();
 	UnregisterLevelEditorExtensions();
 	UnregisterSettings();
+	UnregisterMessageLogListing();
 
 	bMenusRegisteredAtModuleStartup = false;
 
@@ -605,6 +608,23 @@ void FTakeRecorderEditorModule::UnregisterSettings()
 		SettingsModule->UnregisterSettings("Project", "Plugins", "Take Recorder");
 		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "Take Recorder");
 		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "TakeRecorderSequenceEditor");
+	}
+}
+
+void FTakeRecorderEditorModule::RegisterMessageLogListing()
+{
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	FMessageLogInitializationOptions InitOptions;
+	InitOptions.bShowFilters = true;
+	InitOptions.bShowPages = true;
+	MessageLogModule.RegisterLogListing("TakeRecorder", LOCTEXT("TakeRecorderLog", "Take Recorder"), InitOptions);
+}
+
+void FTakeRecorderEditorModule::UnregisterMessageLogListing()
+{
+	if (FMessageLogModule* MessageLogModule = FModuleManager::GetModulePtr<FMessageLogModule>("MessageLog"))
+	{
+		MessageLogModule->UnregisterLogListing("TakeRecorder");
 	}
 }
 

@@ -96,6 +96,13 @@ private:
 
 	bool bAnimationRecorderCreated;
 
+	/** True if RecordSampleImpl tried to initialize the AnimationRecorder on the first sample
+	    but ObjectToRecord's weak pointer was already null (typically because the source
+	    SkeletalMeshComponent was destroyed between CreateTrack and the first sample). When set,
+	    further initialization attempts are skipped and the failure is surfaced on record finish
+	    to the user through the editor Message Log. */
+	bool bRecordingFailedToStart = false;
+
 	/** Animation Recorder */
 	TSharedPtr<UE::AnimationRecording::IAnimRecorderInstance> AnimationRecorder;
 

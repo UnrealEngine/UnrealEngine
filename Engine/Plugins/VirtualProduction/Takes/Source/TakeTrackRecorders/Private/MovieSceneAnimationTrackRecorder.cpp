@@ -24,6 +24,7 @@
 
 #if WITH_EDITOR
 #include "AnimationRecorder.h"
+#include "Logging/MessageLog.h"
 #include "SequenceRecorderSettings.h"
 #include "SequenceRecorderUtils.h"
 #include "ObjectTools.h"
@@ -60,10 +61,17 @@ void UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence(const AA
 {
 	UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
 
-	SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
+	TStrongObjectPtr<USkeletalMeshComponent> StrongSkeletalMeshComponent = SkeletalMeshComponent.Pin();
+	if (!StrongSkeletalMeshComponent.IsValid())
+	{
+		return;
+	}
+
+	SkeletalMesh = StrongSkeletalMeshComponent->GetSkeletalMeshAsset();
+
 	if (SkeletalMesh.IsValid())
 	{
-		ComponentTransform = SkeletalMeshComponent->GetComponentToWorld().GetRelativeTransform(Actor->GetTransform());
+		ComponentTransform = StrongSkeletalMeshComponent->GetComponentToWorld().GetRelativeTransform(Actor->GetTransform());
 	#if WITH_EDITOR
 		FString AnimationAssetName = Actor->GetActorLabel();
 	#else // WITH_EDITOR
@@ -93,7 +101,7 @@ void UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence(const AA
 			FAssetRegistryModule::AssetCreated(AnimSequence.Get());
 
 			// Assign the skeleton we're recording to the newly created Animation Sequence.
-			AnimSequence->SetSkeleton(SkeletalMeshComponent->GetSkeletalMeshAsset()->GetSkeleton());
+			AnimSequence->SetSkeleton(StrongSkeletalMeshComponent->GetSkeletalMeshAsset()->GetSkeleton());
 		}
 	}
 
@@ -122,115 +130,117 @@ void UMovieSceneAnimationTrackRecorder::CreateTrackImpl()
 {
 	if (MovieScene.IsValid())
 	{
-		AActor* Actor = nullptr;
-		SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(ObjectToRecord.Get());
-		Actor = SkeletalMeshComponent->GetOwner();
-
-		// Build an asset path to record our new animation asset to.
-		FString PathToRecordTo = FPackageName::GetLongPackagePath(MovieScene->GetOutermost()->GetPathName());
-		FString BaseName = MovieScene->GetName();
-		
-		FDirectoryPath AnimationDirectory;
-		AnimationDirectory.Path = PathToRecordTo;
-
-		UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
-		if (AnimSettings->AnimationSubDirectory.Len())
+		if (TStrongObjectPtr<UObject> StrongObjectToRecord = ObjectToRecord.Pin())
 		{
-			AnimationDirectory.Path /= AnimSettings->AnimationSubDirectory;
-		}
+			AActor* Actor = nullptr;
+			SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(StrongObjectToRecord.Get());
+			Actor = SkeletalMeshComponent->GetOwner();
 
-		CreateAnimationAssetAndSequence(Actor, AnimationDirectory);
+			// Build an asset path to record our new animation asset to.
+			FString PathToRecordTo = FPackageName::GetLongPackagePath(MovieScene->GetOutermost()->GetPathName());
+			FString BaseName = MovieScene->GetName();
 
-		if (AnimSequence.IsValid())
-		{
-			//If we are syncing to a timecode provider use that's frame rate as our frame rate since
-			//otherwise use the displayrate.
-			const TOptional<FQualifiedFrameTime> CurrentFrameTime = FApp::GetCurrentFrameTime();
-			FFrameRate SampleRate = CurrentFrameTime.IsSet() ? CurrentFrameTime.GetValue().Rate : MovieScene->GetDisplayRate();
+			FDirectoryPath AnimationDirectory;
+			AnimationDirectory.Path = PathToRecordTo;
 
-			FText Error;
-			FString Name = SkeletalMeshComponent->GetName();
-			FName SerializedType("Animation");
-			FString FileName = FString::Printf(TEXT("%s_%s"), *(SerializedType.ToString()), *Name);
-
-			float IntervalTime = SampleRate.AsDecimal() > 0.0f ? 1.0f / SampleRate.AsDecimal() : FAnimationRecordingSettings::DefaultSampleFrameRate.AsInterval();
-			FAnimationFileHeader Header(SerializedType, ObjectGuid, IntervalTime);
-
-			USkeleton* AnimSkeleton = AnimSequence->GetSkeleton();
-			// add all frames
-
-			const USkinnedMeshComponent* const LeaderPoseComponentInst = SkeletalMeshComponent->LeaderPoseComponent.Get();
-			const TArray<FTransform>* SpaceBases;
-			if (LeaderPoseComponentInst)
+			UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
+			if (AnimSettings->AnimationSubDirectory.Len())
 			{
-				SpaceBases = &LeaderPoseComponentInst->GetComponentSpaceTransforms();
+				AnimationDirectory.Path /= AnimSettings->AnimationSubDirectory;
 			}
-			else
+
+			CreateAnimationAssetAndSequence(Actor, AnimationDirectory);
+
+			if (AnimSequence.IsValid())
 			{
-				SpaceBases = &SkeletalMeshComponent->GetComponentSpaceTransforms();
-			}
-			for (int32 BoneIndex = 0; BoneIndex < SpaceBases->Num(); ++BoneIndex)
-			{
-				// verify if this bone exists in skeleton
-				const int32 BoneTreeIndex = AnimSkeleton->GetSkeletonBoneIndexFromMeshBoneIndex(
-					SkeletalMeshComponent->LeaderPoseComponent != nullptr ? 
-					SkeletalMeshComponent->LeaderPoseComponent->GetSkinnedAsset() :
-					SkeletalMeshComponent->GetSkinnedAsset(), BoneIndex);
-				if (BoneTreeIndex != INDEX_NONE)
+				//If we are syncing to a timecode provider use that's frame rate as our frame rate since
+				//otherwise use the displayrate.
+				const TOptional<FQualifiedFrameTime> CurrentFrameTime = FApp::GetCurrentFrameTime();
+				FFrameRate SampleRate = CurrentFrameTime.IsSet() ? CurrentFrameTime.GetValue().Rate : MovieScene->GetDisplayRate();
+
+				FText Error;
+				FString Name = SkeletalMeshComponent->GetName();
+				FName SerializedType("Animation");
+				FString FileName = FString::Printf(TEXT("%s_%s"), *(SerializedType.ToString()), *Name);
+
+				float IntervalTime = SampleRate.AsDecimal() > 0.0f ? 1.0f / SampleRate.AsDecimal() : FAnimationRecordingSettings::DefaultSampleFrameRate.AsInterval();
+				FAnimationFileHeader Header(SerializedType, ObjectGuid, IntervalTime);
+
+				USkeleton* AnimSkeleton = AnimSequence->GetSkeleton();
+				// add all frames
+
+				const USkinnedMeshComponent* const LeaderPoseComponentInst = SkeletalMeshComponent->LeaderPoseComponent.Get();
+				const TArray<FTransform>* SpaceBases;
+				if (LeaderPoseComponentInst)
 				{
-					// add tracks for the bone existing
-					FName BoneTreeName = AnimSkeleton->GetReferenceSkeleton().GetBoneName(BoneTreeIndex);
-					Header.AddNewRawTrack(BoneTreeName);
+					SpaceBases = &LeaderPoseComponentInst->GetComponentSpaceTransforms();
 				}
-			}
-			Header.ActorGuid = GetActorInSequence(Actor, MovieScene.Get());
-			Header.StartTime = 0.f; // ToDo: This should be assigned after the recording actually starts.
+				else
+				{
+					SpaceBases = &SkeletalMeshComponent->GetComponentSpaceTransforms();
+				}
+				for (int32 BoneIndex = 0; BoneIndex < SpaceBases->Num(); ++BoneIndex)
+				{
+					// verify if this bone exists in skeleton
+					const int32 BoneTreeIndex = AnimSkeleton->GetSkeletonBoneIndexFromMeshBoneIndex(
+						SkeletalMeshComponent->LeaderPoseComponent != nullptr ?
+						SkeletalMeshComponent->LeaderPoseComponent->GetSkinnedAsset() :
+						SkeletalMeshComponent->GetSkinnedAsset(), BoneIndex);
+					if (BoneTreeIndex != INDEX_NONE)
+					{
+						// add tracks for the bone existing
+						FName BoneTreeName = AnimSkeleton->GetReferenceSkeleton().GetBoneName(BoneTreeIndex);
+						Header.AddNewRawTrack(BoneTreeName);
+					}
+				}
+				Header.ActorGuid = GetActorInSequence(Actor, MovieScene.Get());
+				Header.StartTime = 0.f; // ToDo: This should be assigned after the recording actually starts.
 
-			if (!AnimationSerializer.OpenForWrite(FileName, Header, Error))
-			{
-			#if WITH_EDITOR
-				//UE_LOGF(LogFrameTransport, Error, "Cannot open frame debugger cache %ls. Failed to create archive.", *InFilename);
-				UE_LOGF(AnimationSerialization, Warning, "Error Opening Animation Sequencer File: Object '%ls' Error '%ls'", *(Name), *(Error.ToString()));
-			#endif // WITH_EDITOR
-			}
-			bAnimationRecorderCreated = false;
-
-			UMovieSceneSkeletalAnimationTrack* AnimTrack = MovieScene->FindTrack<UMovieSceneSkeletalAnimationTrack>(ObjectGuid);
-			if (!AnimTrack)
-			{
-				AnimTrack = MovieScene->AddTrack<UMovieSceneSkeletalAnimationTrack>(ObjectGuid);
-			}
-			else
-			{
-				AnimTrack->RemoveAllAnimationData();
-			}
-
-			if (AnimTrack)
-			{
-				FText AnimationTrackDisplayName = AnimSettings->AnimationTrackName;
-				if (const ULevelSequence* LeaderLevelSequence = OwningTakeRecorderSource->GetRootLevelSequence())
+				if (!AnimationSerializer.OpenForWrite(FileName, Header, Error))
 				{
 				#if WITH_EDITOR
-					const UTakeMetaData* AssetMetaData = LeaderLevelSequence->FindMetaData<UTakeMetaData>();
-
-					UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
-					Context->Actor = Actor;
-			
-					AnimationTrackDisplayName = FText::FromString(AssetMetaData->GenerateAssetPath(AnimationTrackDisplayName.ToString(), Context));
+					//UE_LOGF(LogFrameTransport, Error, "Cannot open frame debugger cache %ls. Failed to create archive.", *InFilename);
+					UE_LOGF(AnimationSerialization, Warning, "Error Opening Animation Sequencer File: Object '%ls' Error '%ls'", *(Name), *(Error.ToString()));
 				#endif // WITH_EDITOR
 				}
-				
-			#if WITH_EDITOR
-				AnimTrack->SetDisplayName(AnimationTrackDisplayName);
-			#endif // WITH_EDITOR
+				bAnimationRecorderCreated = false;
 
-				AnimTrack->AddNewAnimation(FFrameNumber(0), AnimSequence.Get());
-				MovieSceneSection = Cast<UMovieSceneSkeletalAnimationSection>(AnimTrack->GetAllSections()[0]);
-				MovieSceneSection->Params.bForceCustomMode = true;
+				UMovieSceneSkeletalAnimationTrack* AnimTrack = MovieScene->FindTrack<UMovieSceneSkeletalAnimationTrack>(ObjectGuid);
+				if (!AnimTrack)
+				{
+					AnimTrack = MovieScene->AddTrack<UMovieSceneSkeletalAnimationTrack>(ObjectGuid);
+				}
+				else
+				{
+					AnimTrack->RemoveAllAnimationData();
+				}
+
+				if (AnimTrack)
+				{
+					FText AnimationTrackDisplayName = AnimSettings->AnimationTrackName;
+					if (const ULevelSequence* LeaderLevelSequence = OwningTakeRecorderSource->GetRootLevelSequence())
+					{
+					#if WITH_EDITOR
+						const UTakeMetaData* AssetMetaData = LeaderLevelSequence->FindMetaData<UTakeMetaData>();
+
+						UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
+						Context->Actor = Actor;
+
+						AnimationTrackDisplayName = FText::FromString(AssetMetaData->GenerateAssetPath(AnimationTrackDisplayName.ToString(), Context));
+					#endif // WITH_EDITOR
+					}
+
+				#if WITH_EDITOR
+					AnimTrack->SetDisplayName(AnimationTrackDisplayName);
+				#endif // WITH_EDITOR
+
+					AnimTrack->AddNewAnimation(FFrameNumber(0), AnimSequence.Get());
+					MovieSceneSection = Cast<UMovieSceneSkeletalAnimationSection>(AnimTrack->GetAllSections()[0]);
+					MovieSceneSection->Params.bForceCustomMode = true;
+				}
 			}
 		}
 	}
-
 }
 
 void UMovieSceneAnimationTrackRecorder::StopRecordingImpl()
@@ -249,12 +259,12 @@ void UMovieSceneAnimationTrackRecorder::StopRecordingImpl()
 }
 
 void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
-{ 
+{
  	if(MovieSceneSection.IsValid() && AnimSequence.IsValid() && MovieSceneSection->HasStartFrame())
  	{
  		FFrameRate   TickResolution  = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
  		FFrameNumber SequenceLength  = (AnimSequence->GetPlayLength() * TickResolution).FloorToFrame();
- 		
+
  		MovieSceneSection->SetEndFrame(TRangeBound<FFrameNumber>::Exclusive(MovieSceneSection->GetInclusiveStartFrame() + SequenceLength));
  	}
 
@@ -263,6 +273,17 @@ void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
 	{
 		TakesUtils::SaveAsset(GetAnimSequence(), TrackRecorderSettings.bRecordToPossessable);
 	}
+
+#if WITH_EDITOR
+	if (bRecordingFailedToStart)
+	{
+		FMessageLog TakeRecorderMessageLog("TakeRecorder");
+		TakeRecorderMessageLog.Warning(FText::Format(
+			LOCTEXT("AnimRecorderInitFailed", "Animation recorder failed to be created, possibly due to the target object no longer being valid. Binding: '{0}'."),
+			FText::FromString(ObjectGuid.ToString())));
+		TakeRecorderMessageLog.Notify(LOCTEXT("AnimRecorderInitFailedNotify", "Animation recording was skipped for one or more bindings."));
+	}
+#endif // WITH_EDITOR
 }
 
 void UMovieSceneAnimationTrackRecorder::CancelTrackImpl()
@@ -289,7 +310,7 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 	//  Note we wait for first tick so that we can make sure all of the attach tracks are set up .
 	float CurrentSeconds = CurrentTime.AsSeconds();
 
-	if (!bAnimationRecorderCreated)
+	if (!bAnimationRecorderCreated && !bRecordingFailedToStart)
 	{
 		/*
 		//Reset the start times based upon when the animation really starts.
@@ -310,55 +331,64 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 			MovieSceneSection->SetStartFrame(TRangeBound<FFrameNumber>::Inclusive(CurrentFrame));
 		}
 		*/
-		bAnimationRecorderCreated = true;
-		AActor* Actor = nullptr;
-		SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(ObjectToRecord.Get());
-		Actor = SkeletalMeshComponent->GetOwner();
-		USceneComponent* RootComponent = Actor->GetRootComponent();
-		USceneComponent* AttachParent = RootComponent ? RootComponent->GetAttachParent() : nullptr;
-
-		UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
-		//In Sequence Recorder this would be done via checking if the component was dynamically created, due to changes in how the take recorder handles this, it no longer 
-		//possible so it seems if it's native do root, otherwise use the setting
-		//we what we did on the track recorder since later we need to actually remove the root and transfer to the transform track if needed.
-		bRootWasRemoved = SkeletalMeshComponent->CreationMethod != EComponentCreationMethod::Native ? false : AnimSettings->bRemoveRootAnimation;
-
-		//If not removing root we also don't record in world space ( not totally sure if it matters but matching up with Sequence Recorder)
-		bool bRecordInWorldSpace = bRootWasRemoved == false ? false : true;
-
-		FTrackRecorderSettings TrackRecorderSettings;
-		if (OwningTakeRecorderSource)
+		if (TStrongObjectPtr<UObject> StrongObjectToRecord = ObjectToRecord.Pin())
 		{
-			TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
-		}
+			bAnimationRecorderCreated = true;
+			AActor* Actor = nullptr;
+			SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(StrongObjectToRecord.Get());
+			Actor = SkeletalMeshComponent->GetOwner();
+			USceneComponent* RootComponent = Actor->GetRootComponent();
+			USceneComponent* AttachParent = RootComponent ? RootComponent->GetAttachParent() : nullptr;
 
-		if (bRecordInWorldSpace && AttachParent && OwningTakeRecorderSource)
+			UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
+			//In Sequence Recorder this would be done via checking if the component was dynamically created, due to changes in how the take recorder handles this, it no longer 
+			//possible so it seems if it's native do root, otherwise use the setting
+			//we what we did on the track recorder since later we need to actually remove the root and transfer to the transform track if needed.
+			bRootWasRemoved = SkeletalMeshComponent->CreationMethod != EComponentCreationMethod::Native ? false : AnimSettings->bRemoveRootAnimation;
+
+			//If not removing root we also don't record in world space ( not totally sure if it matters but matching up with Sequence Recorder)
+			bool bRecordInWorldSpace = bRootWasRemoved == false ? false : true;
+
+			FTrackRecorderSettings TrackRecorderSettings;
+			if (OwningTakeRecorderSource)
+			{
+				TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
+			}
+
+			if (bRecordInWorldSpace && AttachParent && OwningTakeRecorderSource)
+			{
+				// We capture world space transforms for actors if they're attached, but we're not recording the attachment parent
+				bRecordInWorldSpace = !OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachParent->GetOwner());
+			}
+
+			FFrameRate SampleRate = MovieScene->GetDisplayRate();
+
+			//Set this up here so we know that it's parent sources have also been added so we record in the correct space
+			FAnimationRecordingSettings RecordingSettings;
+			RecordingSettings.SampleFrameRate = SampleRate;
+			RecordingSettings.InterpMode = AnimSettings->InterpMode;
+			RecordingSettings.TangentMode = AnimSettings->TangentMode;
+			RecordingSettings.bSetRetargetSourceAsset = AnimSettings->bSetRetargetSourceAsset;
+			RecordingSettings.Length = 0;
+			RecordingSettings.bRecordInWorldSpace = bRecordInWorldSpace;
+			RecordingSettings.bRemoveRootAnimation = bRootWasRemoved;
+			RecordingSettings.bCheckDeltaTimeAtBeginning = false;
+			RecordingSettings.IncludeAnimationNames = TrackRecorderSettings.IncludeAnimationNames;
+			RecordingSettings.ExcludeAnimationNames = TrackRecorderSettings.ExcludeAnimationNames;
+
+			AnimationRecorder = MakeShared<FAnimRecorderInstance>();
+
+			AnimationRecorder->Init(SkeletalMeshComponent.Get(), AnimSequence.Get(), &AnimationSerializer, RecordingSettings);
+			AnimationRecorder->BeginRecording();
+		}
+		else
 		{
-			// We capture world space transforms for actors if they're attached, but we're not recording the attachment parent
-			bRecordInWorldSpace = !OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachParent->GetOwner());
+			// Recorder failed to be created, possibly due to the target object no longer being valid.
+			bRecordingFailedToStart = true;
+			UE_LOGF(AnimationSerialization, Warning, "Animation recorder failed to be created, possibly due to the target object no longer being valid.");
 		}
-
-		FFrameRate SampleRate = MovieScene->GetDisplayRate();
-
-		//Set this up here so we know that it's parent sources have also been added so we record in the correct space
-		FAnimationRecordingSettings RecordingSettings;
-		RecordingSettings.SampleFrameRate = SampleRate;
-		RecordingSettings.InterpMode = AnimSettings->InterpMode;
-		RecordingSettings.TangentMode = AnimSettings->TangentMode;
-		RecordingSettings.bSetRetargetSourceAsset = AnimSettings->bSetRetargetSourceAsset;
-		RecordingSettings.Length = 0;
-		RecordingSettings.bRecordInWorldSpace = bRecordInWorldSpace;
-		RecordingSettings.bRemoveRootAnimation = bRootWasRemoved;
-		RecordingSettings.bCheckDeltaTimeAtBeginning = false;
-		RecordingSettings.IncludeAnimationNames = TrackRecorderSettings.IncludeAnimationNames;
-		RecordingSettings.ExcludeAnimationNames = TrackRecorderSettings.ExcludeAnimationNames;
-
-		AnimationRecorder = MakeShared<FAnimRecorderInstance>();
-
-		AnimationRecorder->Init(SkeletalMeshComponent.Get(), AnimSequence.Get(), &AnimationSerializer, RecordingSettings);
-		AnimationRecorder->BeginRecording();
 	}
-	else
+	else if (bAnimationRecorderCreated)
 	{
 		float DeltaTime = CurrentSeconds - PreviousSeconds;
 		AnimationRecorder->Update(DeltaTime);
