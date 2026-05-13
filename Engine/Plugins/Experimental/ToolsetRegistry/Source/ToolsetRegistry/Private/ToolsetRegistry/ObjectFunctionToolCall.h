@@ -70,11 +70,11 @@ namespace UE::ToolsetRegistry
 			TOptional<FFunctionInputParamsJson>(),
 			TSharedPtr<FToolCallExceptionHandler> ExceptionHandler = nullptr) const;
 
-		/** Returns the wrapped UFunction, or nullptr if it has been destroyed. */
-		const UFunction* GetFunction() const
-		{
-			return Function.Get();
-		}
+		/**
+		 * Returns the wrapped UFunction, or nullptr if it has been destroyed or
+		 * superseded by a newer version (reinstanced class, reloaded package).
+		 */
+		const UFunction* GetFunction() const;
 
 	private:
 		FJsonValueOrError BuildValidFunctionInputParamsJsonObject(
