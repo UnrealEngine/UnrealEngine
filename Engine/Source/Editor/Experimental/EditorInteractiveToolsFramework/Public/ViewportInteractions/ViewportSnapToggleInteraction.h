@@ -25,7 +25,6 @@ public:
 	UE_API UViewportSnapToggleInteraction();
 
 	//~ Begin UViewportInteraction
-	UE_API virtual void Initialize(UViewportInteractionsBehaviorSource* InViewportInteractionsBehaviorSource) override;
 	UE_API virtual void Shutdown() override;
 	//~ End UViewportInteraction
 
@@ -52,14 +51,12 @@ private:
 	static bool CanTemporaryDisableSnapping();
 
 	void SetTRSSnapping(bool bEnable) const;
-	void OnWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode);
+	UE::Widget::EWidgetMode GetWidgetMode() const; 
 	void CacheTRSSnapping();
 	void CacheSurfaceSnapping();
 
 
 	TWeakObjectPtr<UViewportQuickToggleInputBehavior> QuickToggleBehaviorWeak;
-
-	UE::Widget::EWidgetMode CurrentWidgetMode;
 
 	bool bCachedTRSSnapping = false;
 	bool bCachedSurfaceSnapping = false;
