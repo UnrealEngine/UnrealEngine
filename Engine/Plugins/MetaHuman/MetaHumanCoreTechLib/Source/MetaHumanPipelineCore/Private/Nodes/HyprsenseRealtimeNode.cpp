@@ -1521,6 +1521,37 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 				epic::core::BurnPointsIntoImage(TrackingPoints, DebugImageOut.Width, DebugImageOut.Height, DebugImageOut.Data, 0, 0, 255, 2);
 			}
 
+			// Warn if the source-image face region is smaller than half the solver
+			// input. The solver input is the warp of the source image guided by
+			// TrackingPoints, so the points' axis-aligned bbox (in source-image coords
+			// here) is the area being sampled. SmallFaceSolver expects 128x256,
+			// GenericRigSolver expects 256x512; sampling from a smaller source region
+			// forces an upscale and can degrade animation quality.
+			if (TrackingPoints.Num() > 0)
+			{
+				double MinX = TrackingPoints[0].X;
+				double MaxX = TrackingPoints[0].X;
+				double MinY = TrackingPoints[0].Y;
+				double MaxY = TrackingPoints[0].Y;
+				for (const FVector2D& TrackingPoint : TrackingPoints)
+				{
+					MinX = FMath::Min(MinX, TrackingPoint.X);
+					MaxX = FMath::Max(MaxX, TrackingPoint.X);
+					MinY = FMath::Min(MinY, TrackingPoint.Y);
+					MaxY = FMath::Max(MaxY, TrackingPoint.Y);
+				}
+				const double FaceRegionWidth = MaxX - MinX;
+				const double FaceRegionHeight = MaxY - MinY;
+				const float FaceSizeThreshold = 0.5f;
+				if (FaceRegionWidth < FaceSizeThreshold * SolverInputSizeX || FaceRegionHeight < FaceSizeThreshold * SolverInputSizeY)
+				{
+					UE_LOGF(LogMetaHumanPipeline, Warning,
+						"Tracked face region (%.0fx%.0f px) is less than %.0f%% of the solver input size (%ux%u px). "
+						"The face may be too small in the image, which can degrade animation quality.",
+						FaceRegionWidth, FaceRegionHeight, FaceSizeThreshold*100, SolverInputSizeX, SolverInputSizeY);
+				}
+			}
+
 			// Prepare image for solver
 			Matrix23f SolverTransformInv;
 			const Matrix23f SolverTransform = GetTransformFromPoints(TrackingPoints, FVector2D(SolverInputSizeX, SolverInputSizeY), true, SolverTransformInv);
