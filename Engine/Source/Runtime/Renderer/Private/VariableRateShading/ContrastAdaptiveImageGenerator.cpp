@@ -73,6 +73,9 @@ class FCalculateShadingRateImageCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FCalculateShadingRateImageCS);
 	SHADER_USE_PARAMETER_STRUCT(FCalculateShadingRateImageCS, FGlobalShader);
 
+	static constexpr uint32 ThreadGroupSizeX = 16;
+	static constexpr uint32 ThreadGroupSizeY = 8;
+
 	class FHardwareTileSize : SHADER_PERMUTATION_SPARSE_INT("HARDWARE_TILE_SIZE", 8, 16);
 	class FOutputHardwareImage : SHADER_PERMUTATION_BOOL("OUTPUT_HARDWARE_IMAGE");
 	class FOutputSoftwareImage : SHADER_PERMUTATION_BOOL("OUTPUT_SOFTWARE_IMAGE");
@@ -80,9 +83,11 @@ class FCalculateShadingRateImageCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, LuminanceTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, LuminanceSampler)
 		SHADER_PARAMETER(FVector4f, ViewRect)
 		SHADER_PARAMETER(float, EdgeThreshold)
 		SHADER_PARAMETER(float, ConservativeEdgeThreshold)
+		SHADER_PARAMETER(FVector2f, InvLuminanceTextureSize)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, HardwareShadingRateImage)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, SoftwareShadingRateImage)
 	END_SHADER_PARAMETER_STRUCT()
@@ -96,7 +101,6 @@ class FCalculateShadingRateImageCS : public FGlobalShader
 
 		if (bSoftwareVRS && !IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6))
 		{
-			// SM6 is required for the quad operations used to create 2x2 tile software shading rate images
 			return false;
 		}
 
@@ -106,6 +110,8 @@ class FCalculateShadingRateImageCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_X"), ThreadGroupSizeX);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), ThreadGroupSizeY);
 	}
 
 	static void InitParameters(
@@ -117,10 +123,13 @@ class FCalculateShadingRateImageCS : public FGlobalShader
 		FRDGTextureUAV* SoftwareShadingRateImage)
 	{
 		Parameters.LuminanceTexture = Luminance;
+		Parameters.LuminanceSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		Parameters.ViewRect = FVector4f(ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
 		const float cEdgeThresholdCorrectionValue = bIsHDR10 ? CVarCAS_HDR10CorrectionMultiplier.GetValueOnRenderThread() : 1.0;
 		Parameters.EdgeThreshold = cEdgeThresholdCorrectionValue * CVarCASEdgeThreshold.GetValueOnRenderThread();
 		Parameters.ConservativeEdgeThreshold = cEdgeThresholdCorrectionValue * CVarCASConservativeEdgeThreshold.GetValueOnRenderThread();
+		const FIntPoint LuminanceExtent = Luminance->Desc.Extent;
+		Parameters.InvLuminanceTextureSize = FVector2f(1.0f / LuminanceExtent.X, 1.0f / LuminanceExtent.Y);
 		Parameters.HardwareShadingRateImage = HardwareShadingRateImage;
 		Parameters.SoftwareShadingRateImage = SoftwareShadingRateImage;
 	}
@@ -384,12 +393,17 @@ void AddCreateShadingRateImagePass(
 		FIntRect LuminanceRect = ViewInfo.PrevViewInfo.LuminanceViewRectHistory;
 
 		{
-			// If not using HW VRS, use (8,8) groups. Otherwise, match HW tile size.
-			const FIntPoint TileSize = bCreateHardwareImages ? FVariableRateShadingImageManager::GetSRITileSize(/*bSoftwareVRS=*/false) : FIntPoint(8, 8);
-			check(TileSize.X == TileSize.Y);
+			// One thread per Luma texture quad
+			const int32 HardwareTileSize = bCreateHardwareImages
+				? FVariableRateShadingImageManager::GetSRITileSize(/*bSoftwareVRS=*/false).X
+				: 8;
+			const FIntPoint TileSize(FCalculateShadingRateImageCS::ThreadGroupSizeX, FCalculateShadingRateImageCS::ThreadGroupSizeY);
+			const FIntPoint DispatchSize(
+				FMath::DivideAndRoundUp(LuminanceRect.Size().X, 2),
+				FMath::DivideAndRoundUp(LuminanceRect.Size().Y, 2));
 
 			FCalculateShadingRateImageCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FCalculateShadingRateImageCS::FHardwareTileSize>(TileSize.X);
+			PermutationVector.Set<FCalculateShadingRateImageCS::FHardwareTileSize>(HardwareTileSize);
 			PermutationVector.Set<FCalculateShadingRateImageCS::FOutputHardwareImage>(bCreateHardwareImages);
 			PermutationVector.Set<FCalculateShadingRateImageCS::FOutputSoftwareImage>(bCreateSoftwareImages);
 
@@ -415,7 +429,7 @@ void AddCreateShadingRateImagePass(
 				ERDGPassFlags::AsyncCompute | ERDGPassFlags::NeverCull,
 				ComputeShader,
 				PassParameters,
-				FComputeShaderUtils::GetGroupCount(LuminanceRect.Size(), TileSize));
+				FComputeShaderUtils::GetGroupCount(DispatchSize, TileSize));
 		}
 	}
 }
