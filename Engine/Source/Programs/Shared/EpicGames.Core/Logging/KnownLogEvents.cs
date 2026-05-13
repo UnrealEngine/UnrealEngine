@@ -66,6 +66,11 @@ namespace EpicGames.Core
 		public static EventId UBA { get; } = new EventId(111);
 
 		/// <summary>
+		/// Verse build diagnostic
+		/// </summary>
+		public static EventId Verse_Build { get; } = new EventId(112);
+
+		/// <summary>
 		/// Linker error
 		/// </summary>
 		public static EventId Linker { get; } = new EventId(200);

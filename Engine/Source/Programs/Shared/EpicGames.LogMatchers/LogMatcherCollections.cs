@@ -30,6 +30,7 @@ public static class LogMatcherCollections
 		new SourceFileLineEventMatcher(),
 		new SystemicEventMatcher(),
 		new UnsecureHttpMatcher(),
+		new VerseBuildEventMatcher(),
 		new WorldLeakEventMatcher(),
 		new WriteDummyPipeMatcher(),
 		new ZenCliEventMatcher(),
