@@ -628,6 +628,14 @@ bool FIOSInputInterface::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutput
 
 void FIOSInputInterface::SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value)
 {
+    // If a controller with CoreHaptics support is bound to this id, route the feedback to its handles.
+    // The phone-vibration fallback below stays in place for SiriRemote/older MFi pads with no GCDeviceHaptics.
+    if (ControllerHasHaptics(ControllerId))
+    {
+        FAppleControllerInterface::SetForceFeedbackChannelValue(ControllerId, ChannelType, Value);
+        return;
+    }
+
     if(IsGamepadAttached() && bControllersBlockDeviceFeedback)
     {
         Value = 0.0f;
@@ -693,6 +701,14 @@ void FIOSInputInterface::SetForceFeedbackChannelValue(int32 ControllerId, FForce
 
 void FIOSInputInterface::SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values)
 {
+    // Prefer the controller's GCDeviceHaptics when available so we don't lose per-channel resolution
+    // by collapsing to a single max value for phone vibration.
+    if (ControllerHasHaptics(ControllerId))
+    {
+        FAppleControllerInterface::SetForceFeedbackChannelValues(ControllerId, Values);
+        return;
+    }
+
     // Use largest vibration state as value
     float MaxLeft = Values.LeftLarge > Values.LeftSmall ? Values.LeftLarge : Values.LeftSmall;
     float MaxRight = Values.RightLarge > Values.RightSmall ? Values.RightLarge : Values.RightSmall;

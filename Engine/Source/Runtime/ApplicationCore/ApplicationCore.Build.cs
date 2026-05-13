@@ -58,6 +58,7 @@ public class ApplicationCore : ModuleRules
 			}
 			
 			PublicFrameworks.Add("GameController");
+			PublicFrameworks.Add("CoreHaptics");
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 		{
@@ -78,6 +79,9 @@ public class ApplicationCore : ModuleRules
 			PublicIncludePaths.AddRange(new string[] {"Runtime/ApplicationCore/Public/IOS"});
 			PublicIncludePaths.AddRange(new string[] {"Runtime/ApplicationCore/Private/Apple"});
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "SoundSwitch");
+
+			PublicFrameworks.Add("GameController");
+			PublicFrameworks.Add("CoreHaptics");
 
 			// export ApplicationCore symbols for embedded Dlls
 			ModuleSymbolVisibility = ModuleRules.SymbolVisibility.VisibileForDll;

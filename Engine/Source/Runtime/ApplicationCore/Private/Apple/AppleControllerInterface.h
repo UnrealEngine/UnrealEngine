@@ -12,6 +12,7 @@
 #endif
 
 #include <GameController/GameController.h>
+#include <CoreHaptics/CoreHaptics.h>
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAppleController, Log, All);
 
@@ -90,12 +91,16 @@ public:
 	void SendControllerEvents();
 
 	/**
-	 * Force Feedback implementation
+	 * Force Feedback / haptics / lightbar / adaptive trigger implementation routed through GameController and CoreHaptics.
 	 */
-	virtual void SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override {}
-	virtual void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &values) override {}
-	virtual void SetLightColor(int32 ControllerId, FColor Color) override {}
-	virtual void ResetLightColor(int32 ControllerId) override {}
+	virtual void SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
+	virtual void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values) override;
+	virtual void SetLightColor(int32 ControllerId, FColor Color) override;
+	virtual void ResetLightColor(int32 ControllerId) override;
+	virtual void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property) override;
+
+	/** Returns true when the controller bound to ControllerId exposes a non-nil GCDeviceHaptics. */
+	bool ControllerHasHaptics(int32 ControllerId) const;
 
 	bool IsControllerAssignedToGamepad(int32 ControllerId) const;
 	bool IsGamepadAttached() const;
@@ -117,6 +122,8 @@ protected:
 	
 	void SignalEvent(EAppleControllerEventType InEventType, GCController* InController);
 
+	struct FUserController;
+
 private:
 
 	void HandleConnection(GCController* Controller);
@@ -125,6 +132,10 @@ private:
 	void SetCurrentController(GCController* Controller);
 
 	void CaptureControllerState(const GCController* Controller, uint32 ControllerIndex);
+
+	void InitializeHapticsForController(FUserController& UserController);
+	void TearDownHapticsForController(FUserController& UserController);
+	void ApplyForceFeedbackValues(FUserController& UserController, const FForceFeedbackValues& Values);
 
 protected:
 
@@ -136,6 +147,19 @@ protected:
 		GCController* Controller;
 		ControllerType ControllerType;
 		PlayerIndex PlayerIndex;
+
+		// CoreHaptics state — lazily initialized on first SetForceFeedback* call when the controller exposes
+		// a non-nil GCController.haptics. All fields start nil/zeroed via FMemory::Memzero on connect/disconnect;
+		CHHapticEngine* EngineHandlesLeft;
+		CHHapticEngine* EngineHandlesRight;
+		id<CHHapticPatternPlayer> PlayerHandlesLeft;
+		id<CHHapticPatternPlayer> PlayerHandlesRight;
+		bool bHapticsInitialized;
+		bool bHapticsInitFailed;
+		bool bSplitHandleLocalities;
+		bool bHapticsPlayersStarted;       // true while at least one player is in the running state
+		FForceFeedbackValues LastForceFeedbackValues;
+		FColor DefaultLightColor;          // captured at connect time, used by ResetLightColor
 
 #if !PLATFORM_MAC
 		FQuat ReferenceAttitude;

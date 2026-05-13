@@ -94,7 +94,30 @@ public:
 		else if(HIDControllerInterface.IsValid()) 	return HIDControllerInterface->IsGamepadAttached();
 		return false;
 	}
-	
+
+	// IInputInterface forwarders. The legacy HIDInputInterface has no haptics or lightbar, so these are
+	// only meaningful when the GameController-based path is selected
+	void SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value)
+	{
+		if (AppleControllerInterface.IsValid()) AppleControllerInterface->SetForceFeedbackChannelValue(ControllerId, ChannelType, Value);
+	}
+	void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues& Values)
+	{
+		if (AppleControllerInterface.IsValid()) AppleControllerInterface->SetForceFeedbackChannelValues(ControllerId, Values);
+	}
+	void SetLightColor(int32 ControllerId, FColor Color)
+	{
+		if (AppleControllerInterface.IsValid()) AppleControllerInterface->SetLightColor(ControllerId, Color);
+	}
+	void ResetLightColor(int32 ControllerId)
+	{
+		if (AppleControllerInterface.IsValid()) AppleControllerInterface->ResetLightColor(ControllerId);
+	}
+	void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property)
+	{
+		if (AppleControllerInterface.IsValid()) AppleControllerInterface->SetDeviceProperty(ControllerId, Property);
+	}
+
 	FMacControllerInterface(const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler)
 	{
 		if(CVarMacControllerPreferGCImpl.GetValueOnAnyThread() > 0)
@@ -1946,6 +1969,9 @@ void FMacApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceFee
 			InputDevice->SetChannelValue(ControllerId, ChannelType, Value);
 		}
 	}
+
+	// Route to the GameController-backed implementation when it owns this controller id.
+	HIDInput->SetForceFeedbackChannelValue(ControllerId, ChannelType, Value);
 }
 
 void FMacApplication::SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values)
@@ -1967,6 +1993,23 @@ void FMacApplication::SetForceFeedbackChannelValues(int32 ControllerId, const FF
 			}
 		}
 	}
+
+	HIDInput->SetForceFeedbackChannelValues(ControllerId, Values);
+}
+
+void FMacApplication::SetLightColor(int32 ControllerId, FColor Color)
+{
+	HIDInput->SetLightColor(ControllerId, Color);
+}
+
+void FMacApplication::ResetLightColor(int32 ControllerId)
+{
+	HIDInput->ResetLightColor(ControllerId);
+}
+
+void FMacApplication::SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property)
+{
+	HIDInput->SetDeviceProperty(ControllerId, Property);
 }
 
 void FMacApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values)

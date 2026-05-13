@@ -4,6 +4,7 @@
 
 #include "Apple/AppleStringUtils.h"
 #include "HAL/PlatformTime.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/ScopeLock.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/InputDeviceRegistry.h"
@@ -21,6 +22,73 @@ namespace
 	static const FName XboxControllerTypeName = "Xbox Wireless Controller";
 	static const FName DualShockControllerTypeName = "PS4 Wireless Controller";
 	static const FName DualSenseControllerTypeName = "PS5 Wireless Controller";
+
+	// Continuous haptic events use a long duration and are looped with sendParameters; a 30s window keeps
+	// them from ever ending under sustained vibration without tying up loop bookkeeping.
+	static constexpr NSTimeInterval AppleControllerContinuousHapticDuration = 30.0;
+
+	// Map FForceFeedbackValues to a single (intensity, sharpness) pair for one side of the gamepad.
+	// Convention shared with other UE platforms: large motors map to low-frequency rumble (low sharpness),
+	// small motors map to high-frequency buzz (high sharpness). The combined intensity is the max of the two.
+	static void ResolveSideIntensitySharpness(float Large, float Small, float& OutIntensity, float& OutSharpness)
+	{
+		OutIntensity = FMath::Clamp(FMath::Max(Large, Small), 0.0f, 1.0f);
+		// When both are zero, intensity is zero and sharpness is irrelevant; keep it at 0 to avoid feeding NaN.
+		const float Total = Large + Small;
+		OutSharpness = (Total > 0.0f) ? FMath::Clamp(Small / Total, 0.0f, 1.0f) : 0.0f;
+	}
+
+	API_AVAILABLE(ios(14.0), macos(11.0), tvos(14.0))
+	static CHHapticPattern* BuildContinuousHapticPattern(float Intensity, float Sharpness)
+	{
+		CHHapticEventParameter* IntensityParam = [[[CHHapticEventParameter alloc]
+			initWithParameterID:CHHapticEventParameterIDHapticIntensity value:Intensity] autorelease];
+		CHHapticEventParameter* SharpnessParam = [[[CHHapticEventParameter alloc]
+			initWithParameterID:CHHapticEventParameterIDHapticSharpness value:Sharpness] autorelease];
+
+		CHHapticEvent* Event = [[[CHHapticEvent alloc]
+			initWithEventType:CHHapticEventTypeHapticContinuous
+			parameters:@[IntensityParam, SharpnessParam]
+			relativeTime:0.0
+			duration:AppleControllerContinuousHapticDuration] autorelease];
+
+		NSError* PatternError = nil;
+		CHHapticPattern* Pattern = [[[CHHapticPattern alloc]
+			initWithEvents:@[Event]
+			parameters:@[]
+			error:&PatternError] autorelease];
+
+		if (PatternError != nil)
+		{
+			UE_LOGF(LogAppleController, Warning, "Failed to build continuous haptic pattern: %ls", *FString([PatternError localizedDescription]));
+			return nil;
+		}
+		return Pattern;
+	}
+
+	API_AVAILABLE(ios(14.0), macos(11.0), tvos(14.0))
+	static void SendDynamicHapticParameters(id<CHHapticPatternPlayer> Player, float Intensity, float Sharpness)
+	{
+		if (Player == nil)
+		{
+			return;
+		}
+		CHHapticDynamicParameter* IntensityParam = [[[CHHapticDynamicParameter alloc]
+			initWithParameterID:CHHapticDynamicParameterIDHapticIntensityControl
+			value:Intensity
+			relativeTime:0.0] autorelease];
+		CHHapticDynamicParameter* SharpnessParam = [[[CHHapticDynamicParameter alloc]
+			initWithParameterID:CHHapticDynamicParameterIDHapticSharpnessControl
+			value:Sharpness
+			relativeTime:0.0] autorelease];
+
+		NSError* SendError = nil;
+		[Player sendParameters:@[IntensityParam, SharpnessParam] atTime:CHHapticTimeImmediate error:&SendError];
+		if (SendError != nil)
+		{
+			UE_LOGF(LogAppleController, Verbose, "sendParameters failed: %ls", *FString([SendError localizedDescription]));
+		}
+	}
 }
 
 FString FAppleControllerInterface::HardwareDeviceIdentifier_DefaultGamepad;
@@ -374,6 +442,18 @@ void FAppleControllerInterface::HandleConnection(GCController* Controller)
 		
 		Controllers[ControllerIndex].PlayerIndex = (PlayerIndex)ControllerIndex;
 		Controllers[ControllerIndex].Controller = [Controller retain];
+		Controllers[ControllerIndex].DefaultLightColor = FColor::Black;
+		if (@available(iOS 14.0, macOS 11.0, tvOS 14.0, *))
+		{
+			if (Controller.light != nil)
+			{
+				const GCColor* CurrentLight = Controller.light.color;
+				Controllers[ControllerIndex].DefaultLightColor = FColor(
+					(uint8)FMath::Clamp(CurrentLight.red   * 255.0f, 0.0f, 255.0f),
+					(uint8)FMath::Clamp(CurrentLight.green * 255.0f, 0.0f, 255.0f),
+					(uint8)FMath::Clamp(CurrentLight.blue  * 255.0f, 0.0f, 255.0f));
+			}
+		}
 		SetControllerType(ControllerIndex);
 		
 		// Reset values for contoller buttons and axis
@@ -461,7 +541,10 @@ void FAppleControllerInterface::HandleDisconnect(GCController* Controller)
 			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
 			DeviceMapper.RemapControllerIdToPlatformUserAndDevice(UserController.PlayerIndex, OUT UserId, OUT DeviceId);
 			DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, UserId, EInputDeviceConnectionState::Disconnected);
-			
+
+			// Release CoreHaptics state before Memzero so the retained ObjC pointers do not leak.
+			TearDownHapticsForController(UserController);
+
 			[UserController.Controller release];
 			
 			FMemory::Memzero(&UserController, sizeof(Controllers[ControllerIndex]));
@@ -754,5 +837,451 @@ void FAppleControllerInterface::HandleAnalogGamepad(const FGamepadKeyNames::Type
 	if (bSendAnalogChangedMessage)
 	{
 		MessageHandler->OnControllerAnalog(UEAxis, UserId, DeviceId, AxisValue);
+	}
+}
+
+bool FAppleControllerInterface::ControllerHasHaptics(int32 ControllerId) const
+{
+	if (ControllerId < 0 || ControllerId >= UE_ARRAY_COUNT(Controllers))
+	{
+		return false;
+	}
+	GCController* Cont = Controllers[ControllerId].Controller;
+	if (Cont == nil)
+	{
+		return false;
+	}
+	if (@available(iOS 14.0, macOS 11.0, tvOS 14.0, *))
+	{
+		return Cont.haptics != nil;
+	}
+	return false;
+}
+
+void FAppleControllerInterface::InitializeHapticsForController(FUserController& UserController)
+{
+	if (UserController.bHapticsInitialized || UserController.bHapticsInitFailed)
+	{
+		return;
+	}
+	if (UserController.Controller == nil)
+	{
+		return;
+	}
+
+	if (@available(iOS 14.0, macOS 11.0, tvOS 14.0, *))
+	{
+		GCDeviceHaptics* Haptics = UserController.Controller.haptics;
+		if (Haptics == nil)
+		{
+			UserController.bHapticsInitFailed = true;
+			return;
+		}
+
+		NSSet<GCHapticsLocality>* Supported = Haptics.supportedLocalities;
+		const bool bHasLeft    = [Supported containsObject:GCHapticsLocalityLeftHandle];
+		const bool bHasRight   = [Supported containsObject:GCHapticsLocalityRightHandle];
+		const bool bHasHandles = [Supported containsObject:GCHapticsLocalityHandles];
+		const bool bHasDefault = [Supported containsObject:GCHapticsLocalityDefault];
+
+		UserController.bSplitHandleLocalities = bHasLeft && bHasRight;
+
+		GCHapticsLocality LeftLocality = nil;
+		GCHapticsLocality RightLocality = nil;
+		if (UserController.bSplitHandleLocalities)
+		{
+			LeftLocality = GCHapticsLocalityLeftHandle;
+			RightLocality = GCHapticsLocalityRightHandle;
+		}
+		else if (bHasHandles)
+		{
+			LeftLocality = GCHapticsLocalityHandles;
+		}
+		else if (bHasDefault)
+		{
+			LeftLocality = GCHapticsLocalityDefault;
+		}
+		else
+		{
+			UE_LOGF(LogAppleController, Log, "Controller exposes haptics but no usable locality; disabling.");
+			UserController.bHapticsInitFailed = true;
+			return;
+		}
+
+		auto BuildEngineAndPlayer = [this, &UserController](GCDeviceHaptics* H, GCHapticsLocality Locality,
+			CHHapticEngine*& OutEngine, id<CHHapticPatternPlayer>& OutPlayer) -> bool
+		{
+			CHHapticEngine* Engine = [H createEngineWithLocality:Locality];
+			if (Engine == nil)
+			{
+				return false;
+			}
+
+			[Engine retain];
+			Engine.playsHapticsOnly = YES;
+			Engine.autoShutdownEnabled = NO;
+
+			// Reset/stop callbacks fire on Apple's internal queue. Plain bool stores are racy in theory,
+			// but the only consumer is the next SetForceFeedback* call on the game thread which performs
+			// a single read; a stale-by-one-frame read at worst delays re-init by one tick.
+			FUserController* UCPtr = &UserController;
+			Engine.resetHandler = ^{
+				UCPtr->bHapticsInitialized = false;
+				UCPtr->bHapticsPlayersStarted = false;
+			};
+			Engine.stoppedHandler = ^(CHHapticEngineStoppedReason) {
+				UCPtr->bHapticsInitialized = false;
+				UCPtr->bHapticsPlayersStarted = false;
+			};
+
+			NSError* StartError = nil;
+			if (![Engine startAndReturnError:&StartError])
+			{
+				UE_LOGF(LogAppleController, Warning, "Failed to start CHHapticEngine: %ls", *FString([StartError localizedDescription]));
+				[Engine release];
+				return false;
+			}
+
+			// Build the pattern with full static intensity. CHHapticDynamicParameterIDHapticIntensityControl
+			// MULTIPLIES the static value, so a static of 0 would mean every dynamic update produces silence.
+			// Static sharpness is left at 0 because the dynamic sharpness parameter is ADDITIVE (0 + N = N).
+			CHHapticPattern* Pattern = BuildContinuousHapticPattern(1.0f, 0.0f);
+			if (Pattern == nil)
+			{
+				[Engine stopWithCompletionHandler:nil];
+				[Engine release];
+				return false;
+			}
+
+			NSError* PlayerError = nil;
+			id<CHHapticPatternPlayer> Player = [Engine createPlayerWithPattern:Pattern error:&PlayerError];
+			if (Player == nil)
+			{
+				UE_LOGF(LogAppleController, Warning, "Failed to create haptic player: %ls", *FString([PlayerError localizedDescription]));
+				[Engine stopWithCompletionHandler:nil];
+				[Engine release];
+				return false;
+			}
+			[Player retain];
+
+			OutEngine = Engine;
+			OutPlayer = Player;
+			return true;
+		};
+
+		if (!BuildEngineAndPlayer(Haptics, LeftLocality, UserController.EngineHandlesLeft, UserController.PlayerHandlesLeft))
+		{
+			UserController.bHapticsInitFailed = true;
+			return;
+		}
+
+		if (UserController.bSplitHandleLocalities)
+		{
+			if (!BuildEngineAndPlayer(Haptics, RightLocality, UserController.EngineHandlesRight, UserController.PlayerHandlesRight))
+			{
+				// Roll back the left-side engine so we don't leak it; fall back to non-split mode.
+				[UserController.PlayerHandlesLeft release];
+				UserController.PlayerHandlesLeft = nil;
+				[UserController.EngineHandlesLeft stopWithCompletionHandler:nil];
+				[UserController.EngineHandlesLeft release];
+				UserController.EngineHandlesLeft = nil;
+				UserController.bSplitHandleLocalities = false;
+
+				if (bHasHandles)
+				{
+					if (!BuildEngineAndPlayer(Haptics, GCHapticsLocalityHandles, UserController.EngineHandlesLeft, UserController.PlayerHandlesLeft))
+					{
+						UserController.bHapticsInitFailed = true;
+						return;
+					}
+				}
+				else
+				{
+					UserController.bHapticsInitFailed = true;
+					return;
+				}
+			}
+		}
+
+		UserController.bHapticsInitialized = true;
+		UserController.bHapticsPlayersStarted = false;
+		UserController.LastForceFeedbackValues = FForceFeedbackValues();
+	}
+}
+
+void FAppleControllerInterface::TearDownHapticsForController(FUserController& UserController)
+{
+	if (@available(iOS 14.0, macOS 11.0, tvOS 14.0, *))
+	{
+		// Stop and release players first so their handlers don't fire against a freed engine.
+		if (UserController.PlayerHandlesLeft != nil)
+		{
+			NSError* StopErr = nil;
+			[UserController.PlayerHandlesLeft stopAtTime:CHHapticTimeImmediate error:&StopErr];
+			[UserController.PlayerHandlesLeft release];
+			UserController.PlayerHandlesLeft = nil;
+		}
+		if (UserController.PlayerHandlesRight != nil)
+		{
+			NSError* StopErr = nil;
+			[UserController.PlayerHandlesRight stopAtTime:CHHapticTimeImmediate error:&StopErr];
+			[UserController.PlayerHandlesRight release];
+			UserController.PlayerHandlesRight = nil;
+		}
+		if (UserController.EngineHandlesLeft != nil)
+		{
+			[UserController.EngineHandlesLeft stopWithCompletionHandler:nil];
+			[UserController.EngineHandlesLeft release];
+			UserController.EngineHandlesLeft = nil;
+		}
+		if (UserController.EngineHandlesRight != nil)
+		{
+			[UserController.EngineHandlesRight stopWithCompletionHandler:nil];
+			[UserController.EngineHandlesRight release];
+			UserController.EngineHandlesRight = nil;
+		}
+	}
+	UserController.bHapticsInitialized = false;
+	UserController.bHapticsInitFailed = false;
+	UserController.bSplitHandleLocalities = false;
+	UserController.bHapticsPlayersStarted = false;
+	UserController.LastForceFeedbackValues = FForceFeedbackValues();
+}
+
+void FAppleControllerInterface::ApplyForceFeedbackValues(FUserController& UserController, const FForceFeedbackValues& Values)
+{
+	if (@available(iOS 14.0, macOS 11.0, tvOS 14.0, *))
+	{
+		if (!UserController.bHapticsInitialized)
+		{
+			InitializeHapticsForController(UserController);
+		}
+		if (!UserController.bHapticsInitialized)
+		{
+			return;
+		}
+
+		float LeftIntensity = 0.0f;
+		float LeftSharpness = 0.0f;
+		float RightIntensity = 0.0f;
+		float RightSharpness = 0.0f;
+		ResolveSideIntensitySharpness(Values.LeftLarge,  Values.LeftSmall,  LeftIntensity,  LeftSharpness);
+		ResolveSideIntensitySharpness(Values.RightLarge, Values.RightSmall, RightIntensity, RightSharpness);
+
+		const bool bAnythingActive = (LeftIntensity > 0.0f) || (RightIntensity > 0.0f);
+
+		// Lazy-start players: the underlying CHHapticEvent is continuous and will run for ~30s once started,
+		// so we only call start() when transitioning from idle->active and stop() on the reverse transition.
+		if (bAnythingActive && !UserController.bHapticsPlayersStarted)
+		{
+			NSError* StartError = nil;
+			if (UserController.PlayerHandlesLeft != nil &&
+				![UserController.PlayerHandlesLeft startAtTime:CHHapticTimeImmediate error:&StartError])
+			{
+				UE_LOGF(LogAppleController, Warning, "Failed to start left haptic player: %ls", *FString([StartError localizedDescription]));
+			}
+			if (UserController.bSplitHandleLocalities && UserController.PlayerHandlesRight != nil &&
+				![UserController.PlayerHandlesRight startAtTime:CHHapticTimeImmediate error:&StartError])
+			{
+				UE_LOGF(LogAppleController, Warning, "Failed to start right haptic player: %ls", *FString([StartError localizedDescription]));
+			}
+			UserController.bHapticsPlayersStarted = true;
+		}
+
+		if (UserController.bSplitHandleLocalities)
+		{
+			SendDynamicHapticParameters(UserController.PlayerHandlesLeft,  LeftIntensity,  LeftSharpness);
+			SendDynamicHapticParameters(UserController.PlayerHandlesRight, RightIntensity, RightSharpness);
+		}
+		else
+		{
+			// Combined-handles mode: collapse both sides into a single intensity/sharpness pair.
+			const float CombinedIntensity = FMath::Max(LeftIntensity, RightIntensity);
+			const float CombinedTotal = LeftIntensity + RightIntensity;
+			const float CombinedSharpness = (CombinedTotal > 0.0f)
+				? FMath::Clamp((LeftSharpness * LeftIntensity + RightSharpness * RightIntensity) / CombinedTotal, 0.0f, 1.0f)
+				: 0.0f;
+			SendDynamicHapticParameters(UserController.PlayerHandlesLeft, CombinedIntensity, CombinedSharpness);
+		}
+
+		if (!bAnythingActive && UserController.bHapticsPlayersStarted)
+		{
+			NSError* StopError = nil;
+			if (UserController.PlayerHandlesLeft != nil)
+			{
+				[UserController.PlayerHandlesLeft stopAtTime:CHHapticTimeImmediate error:&StopError];
+			}
+			if (UserController.bSplitHandleLocalities && UserController.PlayerHandlesRight != nil)
+			{
+				[UserController.PlayerHandlesRight stopAtTime:CHHapticTimeImmediate error:&StopError];
+			}
+			UserController.bHapticsPlayersStarted = false;
+		}
+
+		UserController.LastForceFeedbackValues = Values;
+	}
+}
+
+void FAppleControllerInterface::SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value)
+{
+	if (ControllerId < 0 || ControllerId >= UE_ARRAY_COUNT(Controllers))
+	{
+		return;
+	}
+	FUserController& UserController = Controllers[ControllerId];
+	if (UserController.Controller == nil)
+	{
+		return;
+	}
+
+	FForceFeedbackValues Values = UserController.LastForceFeedbackValues;
+	switch (ChannelType)
+	{
+		case FForceFeedbackChannelType::LEFT_LARGE:  Values.LeftLarge  = Value; break;
+		case FForceFeedbackChannelType::LEFT_SMALL:  Values.LeftSmall  = Value; break;
+		case FForceFeedbackChannelType::RIGHT_LARGE: Values.RightLarge = Value; break;
+		case FForceFeedbackChannelType::RIGHT_SMALL: Values.RightSmall = Value; break;
+	}
+	ApplyForceFeedbackValues(UserController, Values);
+}
+
+void FAppleControllerInterface::SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues& Values)
+{
+	if (ControllerId < 0 || ControllerId >= UE_ARRAY_COUNT(Controllers))
+	{
+		return;
+	}
+	FUserController& UserController = Controllers[ControllerId];
+	if (UserController.Controller == nil)
+	{
+		return;
+	}
+	ApplyForceFeedbackValues(UserController, Values);
+}
+
+void FAppleControllerInterface::SetLightColor(int32 ControllerId, FColor Color)
+{
+	if (ControllerId < 0 || ControllerId >= UE_ARRAY_COUNT(Controllers))
+	{
+		return;
+	}
+	GCController* Cont = Controllers[ControllerId].Controller;
+	if (Cont == nil)
+	{
+		return;
+	}
+	if (@available(iOS 14.0, macOS 11.0, tvOS 14.0, *))
+	{
+		if (Cont.light != nil)
+		{
+			Cont.light.color = [[[GCColor alloc]
+				initWithRed:(float)Color.R / 255.0f
+				green:(float)Color.G / 255.0f
+				blue:(float)Color.B / 255.0f] autorelease];
+		}
+	}
+}
+
+void FAppleControllerInterface::ResetLightColor(int32 ControllerId)
+{
+	if (ControllerId < 0 || ControllerId >= UE_ARRAY_COUNT(Controllers))
+	{
+		return;
+	}
+	const FColor& Default = Controllers[ControllerId].DefaultLightColor;
+	SetLightColor(ControllerId, Default);
+}
+
+void FAppleControllerInterface::SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property)
+{
+	if (Property == nullptr)
+	{
+		return;
+	}
+	if (ControllerId < 0 || ControllerId >= UE_ARRAY_COUNT(Controllers))
+	{
+		return;
+	}
+	GCController* Cont = Controllers[ControllerId].Controller;
+	if (Cont == nil)
+	{
+		return;
+	}
+
+	const FName PropertyName = Property->Name;
+
+	if (PropertyName == FInputDeviceLightColorProperty::PropertyName())
+	{
+		const FInputDeviceLightColorProperty* Light = static_cast<const FInputDeviceLightColorProperty*>(Property);
+		if (Light->bEnable)
+		{
+			SetLightColor(ControllerId, Light->Color);
+		}
+		else
+		{
+			ResetLightColor(ControllerId);
+		}
+		return;
+	}
+
+	// Adaptive-trigger properties only apply to GCDualSenseGamepad. iOS 14.5 / macOS 11.3 minimum.
+	if (@available(iOS 14.5, macOS 11.3, tvOS 14.5, *))
+	{
+		if (![Cont.extendedGamepad isKindOfClass:[GCDualSenseGamepad class]])
+		{
+			return;
+		}
+		GCDualSenseGamepad* DS = (GCDualSenseGamepad*)Cont.extendedGamepad;
+
+		auto ApplyToTriggers = [DS](EInputDeviceTriggerMask Mask, void (^Fn)(GCDualSenseAdaptiveTrigger*))
+		{
+			if (EnumHasAnyFlags(Mask, EInputDeviceTriggerMask::Left))
+			{
+				Fn(DS.leftTrigger);
+			}
+			if (EnumHasAnyFlags(Mask, EInputDeviceTriggerMask::Right))
+			{
+				Fn(DS.rightTrigger);
+			}
+		};
+
+		if (PropertyName == FInputDeviceTriggerResetProperty::PropertyName())
+		{
+			const FInputDeviceTriggerResetProperty* Reset = static_cast<const FInputDeviceTriggerResetProperty*>(Property);
+			ApplyToTriggers(Reset->AffectedTriggers, ^(GCDualSenseAdaptiveTrigger* T){ [T setModeOff]; });
+		}
+		else if (PropertyName == FInputDeviceTriggerFeedbackProperty::PropertyName())
+		{
+			const FInputDeviceTriggerFeedbackProperty* Feedback = static_cast<const FInputDeviceTriggerFeedbackProperty*>(Property);
+			const float StartPos = FMath::Clamp((float)Feedback->Position / 255.0f, 0.0f, 1.0f);
+			const float Strength = FMath::Clamp((float)Feedback->Strengh  / 255.0f, 0.0f, 1.0f);
+			ApplyToTriggers(Feedback->AffectedTriggers, ^(GCDualSenseAdaptiveTrigger* T)
+			{
+				[T setModeFeedbackWithStartPosition:StartPos resistiveStrength:Strength];
+			});
+		}
+		else if (PropertyName == FInputDeviceTriggerResistanceProperty::PropertyName())
+		{
+			const FInputDeviceTriggerResistanceProperty* Resist = static_cast<const FInputDeviceTriggerResistanceProperty*>(Property);
+			const float StartPos = FMath::Clamp((float)Resist->StartPosition / 255.0f, 0.0f, 1.0f);
+			const float EndPos   = FMath::Clamp((float)Resist->EndPosition   / 255.0f, 0.0f, 1.0f);
+			// Apple takes a single resistive strength for weapon mode; average the two strengths.
+			const float Strength = FMath::Clamp(((float)Resist->StartStrengh + (float)Resist->EndStrengh) / 510.0f, 0.0f, 1.0f);
+			ApplyToTriggers(Resist->AffectedTriggers, ^(GCDualSenseAdaptiveTrigger* T)
+			{
+				[T setModeWeaponWithStartPosition:StartPos endPosition:EndPos resistiveStrength:Strength];
+			});
+		}
+		else if (PropertyName == FInputDeviceTriggerVibrationProperty::PropertyName())
+		{
+			const FInputDeviceTriggerVibrationProperty* Vib = static_cast<const FInputDeviceTriggerVibrationProperty*>(Property);
+			const float StartPos  = FMath::Clamp((float)Vib->TriggerPosition    / 255.0f, 0.0f, 1.0f);
+			const float Amplitude = FMath::Clamp((float)Vib->VibrationAmplitude / 255.0f, 0.0f, 1.0f);
+			const float Frequency = FMath::Clamp((float)Vib->VibrationFrequency / 255.0f, 0.0f, 1.0f);
+			ApplyToTriggers(Vib->AffectedTriggers, ^(GCDualSenseAdaptiveTrigger* T)
+			{
+				[T setModeVibrationWithStartPosition:StartPos amplitude:Amplitude frequency:Frequency];
+			});
+		}
 	}
 }
