@@ -56,7 +56,9 @@ bool UMeshPartitionDefinition::DoesPropertyNameRequireRebuild(const FName& InMem
 			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelTexelSize)) ||
 			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelUVLayoutMethod)) ||
 			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelVEUVSamplesPerSquareMeter)) ||
-			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelVEUVVoxelCount));
+			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelVEUVVoxelCount)) ||
+			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelPlaneProjectionNormalSource)) ||
+			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelPlaneProjectionFixedNormal));
 }
 
 TConstArrayView<MeshPartition::FCompiledSectionBuildVariant> UMeshPartitionDefinition::GetCompiledSectionBuildVariants() const
@@ -104,6 +106,8 @@ void UMeshPartitionDefinition::GatherDependencies(MeshPartition::IDependencyInte
 	InDependencies += static_cast<uint8>(ChannelUVLayoutMethod);
 	InDependencies += ChannelVEUVSamplesPerSquareMeter;
 	InDependencies += ChannelVEUVVoxelCount;
+	InDependencies += static_cast<uint8>(ChannelPlaneProjectionNormalSource);
+	InDependencies += ChannelPlaneProjectionFixedNormal;
 
 	for (const MeshPartition::FPhysicalMaterialChannel& PhysicalChannel : PhysicalMaterialChannels)
 	{

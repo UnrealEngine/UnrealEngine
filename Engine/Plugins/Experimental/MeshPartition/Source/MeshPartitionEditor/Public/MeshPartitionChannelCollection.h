@@ -44,6 +44,15 @@ struct FVEUVLayoutOptions
 	bool bAcceptOutputOnFailure = false;
 };
 
+// Options specific to the PlaneProject UV layout method
+struct FPlaneProjectionLayoutOptions
+{
+	// Whether to project along the section's area-weighted average normal or a fixed direction.
+	EPlaneProjectionNormalSource NormalSource = EPlaneProjectionNormalSource::FixedPlane;
+	// Plane normal used when NormalSource is FixedPlane. Need not be unit length; normalized at use.
+	FVector FixedNormal = FVector(0.0, 0.0, 1.0);
+};
+
 struct FChannelCollectionUVLayoutOptions
 {
 	MESHPARTITIONEDITOR_API static FChannelCollectionUVLayoutOptions GetDefaults();
@@ -57,6 +66,7 @@ struct FChannelCollectionUVLayoutOptions
 	EChannelUVUnwrapQuality UVQuality = EChannelUVUnwrapQuality::Full;
 	UE_EXPERIMENTAL(5.8, "VEUV layout options are experimental; the parameter set may change without deprecation as the algorithm evolves.")
 	FVEUVLayoutOptions VEUV;
+	FPlaneProjectionLayoutOptions PlaneProjection;
 };
 
 struct FSectionDomainMapping

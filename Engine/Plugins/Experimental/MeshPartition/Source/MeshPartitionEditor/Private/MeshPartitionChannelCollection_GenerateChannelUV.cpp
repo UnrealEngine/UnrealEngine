@@ -457,6 +457,68 @@ namespace MegaMeshChannelCollectionLocals
 		OutIslandTriangles = MoveTemp(IslandTriangles);
 	}
 
+	void CreateUVLayout_SetTriangleUVsFromPlaneProjection(FMeshData& InOutSectionMesh, const FPlaneProjectionLayoutOptions& InOptions, TArray<TArray<int32>>& OutIslandTriangles)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateUVLayout_SetTriangleUVsFromPlaneProjection);
+
+		if (InOutSectionMesh.TriangleCount() == 0 || InOutSectionMesh.VertexCount() == 0)
+		{
+			OutIslandTriangles = { {} };
+			return;
+		}
+		const int32 MaxVertexID = InOutSectionMesh.MaxVertexID();
+
+		// Choose the projection-plane normal
+		FVector3d FrameNormal;
+		if (InOptions.NormalSource == EPlaneProjectionNormalSource::AverageNormal)
+		{
+			FVector3d Accum = FVector3d::ZeroVector;
+			for (int32 TID : InOutSectionMesh.TriangleIndicesItr())
+			{
+				FVector3d A, B, C;
+				InOutSectionMesh.GetTriVertices(TID, A, B, C);
+				// Sum 2*Area*Normal for area-weighted average
+				Accum += FVector3d::CrossProduct(B - A, C - A);
+			}
+			FrameNormal = Accum.GetSafeNormal();
+		}
+		else
+		{
+			FrameNormal = FVector3d(InOptions.FixedNormal).GetSafeNormal();
+		}
+		if (FrameNormal.IsNearlyZero())
+		{
+			FrameNormal = FVector3d::ZAxisVector;
+		}
+
+		const FFrame3d ProjectionFrame(FVector3d::ZeroVector, FrameNormal);
+
+		// UVs will be renormalized downstream; set this scale just to keep them in a sensible range / to match box projection
+		constexpr double Scale = 1.0 / 100.0;
+
+		// Plane projection is single-valued per position, so vertex UVs map 1:1 and no UV-split is needed.
+		ParallelFor(MaxVertexID, [&InOutSectionMesh, &ProjectionFrame, Scale](int32 VertexID)
+		{
+			if (!InOutSectionMesh.IsVertex(VertexID))
+			{
+				return;
+			}
+			const FVector3d Pos = InOutSectionMesh.GetVertex(VertexID);
+			const FVector2d UV = ProjectionFrame.ToPlaneUV(Pos, 2) * Scale;
+			InOutSectionMesh.SetChannelUV(VertexID, FVector2f(UV));
+		});
+
+		// Assign all triangles Base ID 0, since they all land in the same UV island
+		TArray<TArray<int32>> IslandTriangles = { {} };
+		IslandTriangles[0].Reserve(InOutSectionMesh.TriangleCount());
+		for (int32 TID : InOutSectionMesh.TriangleIndicesItr())
+		{
+			InOutSectionMesh.SetBaseID(TID, 0);
+			IslandTriangles[0].Add(TID);
+		}
+		OutIslandTriangles = MoveTemp(IslandTriangles);
+	}
+
 	void CreateUVLayout_SetTriangleUVsFromBoxProjection(FMeshData& InOutSectionMesh, TArray<TArray<int32>>& OutIslandTriangles)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateUVLayout_SetTriangleUVsFromBoxProjection);
@@ -1230,6 +1292,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	case EChannelCollectionUVLayoutMethod::ReferenceBoxProject:
 		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(DomainMapping, InOutSectionMesh, IslandTriangles);
+		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
+		break;
+
+	case EChannelCollectionUVLayoutMethod::PlaneProject:
+		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsFromPlaneProjection(InOutSectionMesh, GenerationOptions.PlaneProjection, IslandTriangles);
 		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
 		break;
 

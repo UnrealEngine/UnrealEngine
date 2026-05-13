@@ -180,6 +180,8 @@ public:
 	float GetChannelVEUVSamplesPerSquareMeter() const { return ChannelVEUVSamplesPerSquareMeter; }
 	UE_EXPERIMENTAL(5.8, "VEUV layout parameters are experimental; the accessor and underlying property may change without deprecation as the algorithm evolves.")
 	FIntVector GetChannelVEUVVoxelCount() const { return ChannelVEUVVoxelCount; }
+	EPlaneProjectionNormalSource GetChannelPlaneProjectionNormalSource() const { return ChannelPlaneProjectionNormalSource; }
+	FVector GetChannelPlaneProjectionFixedNormal() const { return ChannelPlaneProjectionFixedNormal; }
 
 	const TArray<FPhysicalMaterialChannel>& GetPhysicalMaterialChannels() const { return PhysicalMaterialChannels; }
 	UPhysicalMaterial* GetDefaultPhysicalMaterial() const { return DefaultPhysicalMaterial; }
@@ -272,6 +274,18 @@ private:
 		meta=(EditCondition="ChannelUVLayoutMethod == EChannelCollectionUVLayoutMethod::VolumeEncoded", EditConditionHides,
 			ClampMin="1", ClampMax="16", DisplayName="VEUV Voxel Count"))
 	FIntVector ChannelVEUVVoxelCount = FIntVector(4, 4, 1);
+
+	// Source of the projection-plane normal: the section's area-weighted average triangle normal, or a fixed direction below.
+	UPROPERTY(EditAnywhere, Category = "Material|Plane Projection",
+		meta=(EditCondition="ChannelUVLayoutMethod == EChannelCollectionUVLayoutMethod::PlaneProject", EditConditionHides,
+			DisplayName="Plane Projection Normal Source"))
+	EPlaneProjectionNormalSource ChannelPlaneProjectionNormalSource = EPlaneProjectionNormalSource::FixedPlane;
+
+	// Fixed plane normal used when ChannelPlaneProjectionNormalSource is FixedPlane. Need not be unit length; normalized at use.
+	UPROPERTY(EditAnywhere, Category = "Material|Plane Projection",
+		meta=(EditCondition="ChannelUVLayoutMethod == EChannelCollectionUVLayoutMethod::PlaneProject && ChannelPlaneProjectionNormalSource == EPlaneProjectionNormalSource::FixedPlane", EditConditionHides,
+			DisplayName="Plane Projection Fixed Normal"))
+	FVector ChannelPlaneProjectionFixedNormal = FVector(0.0, 0.0, 1.0);
 
 	UPROPERTY(EditAnywhere, Category = "Material|Physics")
 	TArray<FPhysicalMaterialChannel> PhysicalMaterialChannels;
