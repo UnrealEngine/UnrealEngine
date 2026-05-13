@@ -950,7 +950,7 @@ FWidgetReplacementReport UUMGToolSet::ReplaceWidgetWithTemplate(UWidgetBlueprint
 bool UUMGToolSet::ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot)
 {
 	FText OutErrorMessage;
-	if (!FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(WidgetBlueprint, WidgetToReplace, NamedSlot, OutErrorMessage))
+	if (!FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(WidgetBlueprint, WidgetToReplace, NamedSlot, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::DeleteSilently, OutErrorMessage))
 	{
 		UKismetSystemLibrary::RaiseScriptError(OutErrorMessage.ToString());
 		return false;

@@ -150,32 +150,14 @@ public:
 	static UE_API bool DoesFunctionExistInClass(UClass* Class, UFunction* Function, FText& OutError);
 
 	/**
-	 * Wraps the referenced widgets in a new parent widget of WidgetClass, reparenting them under the wrapper.
-	 * Editor-facing entry point (e.g. context menu): resolves each FWidgetReference to its template widget
-	 * via GetTemplate() and forwards to the TArray<UWidget*> overload. Null templates are skipped; no-ops if
-	 * BP or WidgetClass is null, or if Widgets is empty. The operation is wrapped in an undo transaction.
-	 * Returns void — use the TArray<UWidget*> overloads if the caller needs the created wrappers.
-	 */
-	static UE_API void WrapWidgets(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* BP, TSet<FWidgetReference> Widgets, UClass* WidgetClass);
-	/**
 	 * Wraps selected widgets in a new parent widget of the specified class.
-	 * The FWidgetReference overload is for editor use (e.g., context menu). The TArray<UWidget*> overloads
-	 * work with template widgets directly and are suitable for programmatic use without an editor instance.
 	 * Returns the newly created wrapper widget(s).
 	 */
-	static UE_API TArray<UWidget*> WrapWidgets(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* BP, TArray<UWidget*> Widgets, UClass* WidgetClass);
 	static UE_API TArray<UWidget*> WrapWidgets(UWidgetBlueprint* BP, TArray<UWidget*> Widgets, UClass* WidgetClass);
-
-	/**
-	 * Replaces a single-child panel widget with its child, preserving named-slot host wiring
-	 * and parent linkage. Used by the editor "Replace With Child" command.
-	 */
-	static UE_API void ReplaceWidgetWithChild(UWidgetBlueprint* BP, FWidgetReference Widget);
 
 	/**
 	 * Replaces a single-child panel widget with its child, preserving named-slot host wiring and
 	 * parent linkage. The widget to replace must be a UPanelWidget with exactly one child.
-	 * Headless variant suitable for programmatic / toolset use — no editor required, no prompts.
 	 *
 	 * @param WidgetBlueprint    The widget blueprint containing the panel widget.
 	 * @param WidgetToReplace    The panel widget (must be a UPanelWidget with exactly one child and in WidgetBlueprint's tree).
@@ -185,16 +167,8 @@ public:
 	static UE_API bool ReplaceWidgetWithChild(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FText& OutErrorMessage);
 
 	/**
-	 * Replaces a widget that hosts named slots with the content currently assigned to the
-	 * specified named slot, preserving parent linkage and root-widget wiring. Used by the
-	 * editor "Replace With '{slot}'" command.
-	 */
-	static UE_API void ReplaceWidgetWithNamedSlot(UWidgetBlueprint* BP, FWidgetReference Widget, FName NamedSlot);
-
-	/**
 	 * Replaces a host widget with the content of one of its named slots, preserving parent
 	 * linkage and root-widget wiring. Validates inputs and aborts without side effects on failure.
-	 * Headless variant suitable for programmatic / toolset use — no editor required.
 	 *
 	 * @param WidgetBlueprint    The widget blueprint containing the host widget.
 	 * @param WidgetToReplace    The host widget (must implement INamedSlotInterface and be in WidgetBlueprint's tree).
@@ -206,7 +180,7 @@ public:
 	 *                           passes WarnAndAskUser.
 	 * @return true on success, false if validation failed (no side effects on failure).
 	 */
-	static UE_API bool ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot, FText& OutErrorMessage, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType DeleteWarningType = FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::DeleteSilently);
+	static UE_API bool ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType DeleteWarningType, FText& OutErrorMessage);
 
 private:
 	static void FixupWidgetBlueprintReferences(UWidgetBlueprint* WidgetBlueprint, UClass* OldClass, UClass* NewWidgetClass, FName VariableName);
