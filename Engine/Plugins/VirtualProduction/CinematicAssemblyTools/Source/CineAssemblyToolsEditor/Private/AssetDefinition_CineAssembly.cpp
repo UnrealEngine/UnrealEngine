@@ -36,6 +36,11 @@ FText UAssetDefinition_CineAssembly::GetAssetDisplayName(const FAssetData& Asset
 
 FText UAssetDefinition_CineAssembly::GetAssetDescription(const FAssetData& AssetData) const
 {
+	if (!AssetData.IsAssetLoaded())
+	{
+		return LOCTEXT("AssetDescription_NotLoaded", "Load this Cine Assembly to preview its notes");
+	}
+
 	if (const UCineAssembly* const CineAssembly = Cast<UCineAssembly>(AssetData.GetAsset()))
 	{
 		if (!CineAssembly->AssemblyNote.IsEmpty())
