@@ -134,32 +134,16 @@ void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCor
 	AllowedViewModes = InWork.AllowedViewModes;
 	SceneCapturesUpdateQueue = MoveTemp(InWork.SceneCapturesUpdateQueue);
 
+	// External textures are intentionally NOT snapshotted here. The underlying FRHITexture is
+	// resolved per-frame in FScopedExternalTextureMap so it picks up media-texture / render-target
+	// updates that happen later in the same frame (e.g., FMediaTextureResource::Render runs from
+	// IMediaModule::TickPostEngine, after ACompositeActor::Tick has already enqueued this command).
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
 		[FrameWork = MoveTemp(InWork), WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList) mutable
 		{
 			TSharedPtr<FCompositeCoreSceneViewExtension> SVE = StaticCastSharedPtr<FCompositeCoreSceneViewExtension>(WeakThis.Pin());
 			if (SVE.IsValid())
 			{
-				SVE->ExternalInputs_RenderThread.Reset();
-
-				for (int32 Index=0; Index < FrameWork.ExternalInputs.Num(); ++Index)
-				{
-					const UE::CompositeCore::FExternalTexture& ExternalInput = FrameWork.ExternalInputs[Index];
-					TStrongObjectPtr<UTexture> ExternalTexture = ExternalInput.Texture.Pin();
-					
-					if (ExternalTexture.IsValid())
-					{
-						if (FTextureResource* TexResource = ExternalTexture->GetResource())
-						{
-							const UE::CompositeCore::ResourceId MapIndex = UE::CompositeCore::MakeExternalResourceId(Index);
-
-							UE::CompositeCore::FExternalRenderTarget& Target = SVE->ExternalInputs_RenderThread.Add(MapIndex);
-							Target.RenderTarget = CreateRenderTarget(TexResource->GetTextureRHI(), ExternalInput.Metadata.DebugName);
-							Target.Metadata = ExternalInput.Metadata;
-						}
-					}
-				}
-
 				SVE->RenderWork_RenderThread = MoveTemp(FrameWork);
 			}
 		});
@@ -179,7 +163,6 @@ void FCompositeCoreSceneViewExtension::ResetRenderWork_GameThread()
 			if (SVE.IsValid())
 			{
 				SVE->RenderWork_RenderThread.Reset();
-				SVE->ExternalInputs_RenderThread.Reset();
 			}
 		});
 }
@@ -496,7 +479,9 @@ UE::CompositeCore::FScopedExternalTextureMap::FScopedExternalTextureMap(const FC
 {
 	using namespace UE::CompositeCore;
 
-	Textures.Reserve(2 + SVE.ExternalInputs_RenderThread.Num());
+	const TArray<FExternalTexture>& ExternalInputs = SVE.GetRenderWork().ExternalInputs;
+
+	Textures.Reserve(2 + ExternalInputs.Num());
 
 	{
 		FPassInput& Resource = Textures.Add(ResourceId::BuiltInEmpty);
@@ -519,18 +504,41 @@ UE::CompositeCore::FScopedExternalTextureMap::FScopedExternalTextureMap(const FC
 		}
 	}
 
-	RestoreToExternal.Reserve(SVE.ExternalInputs_RenderThread.Num());
+	RestoreToExternal.Reserve(ExternalInputs.Num());
 
-	for (const auto& Pair : SVE.ExternalInputs_RenderThread)
+	// Always emit an entry for every declared external slot.
+	auto SetTransparentDummy = [this](FPassInput& Resource, const FResourceMetadata& Metadata)
 	{
-		const TRefCountPtr<IPooledRenderTarget>& PooledRenderTarget = Pair.Value.RenderTarget;
+		Resource.Texture = FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) };
+		Resource.Metadata = Metadata;
+		Resource.Metadata.bInvertedAlpha = false;
+	};
+
+	for (int32 Index = 0; Index < ExternalInputs.Num(); ++Index)
+	{
+		const FExternalTexture& ExternalInput = ExternalInputs[Index];
+		const ResourceId MapIndex = MakeExternalResourceId(Index);
+		FPassInput& Resource = Textures.Add(MapIndex);
+
+		// Resolve the RHI texture at point of use so we pick up media-texture / render-target
+		// updates produced after SetRenderWork_GameThread was called this frame.
+		TStrongObjectPtr<UTexture> ExternalTexture = ExternalInput.Texture.Pin();
+		FTextureResource* TexResource = ExternalTexture.IsValid() ? ExternalTexture->GetResource() : nullptr;
+		FRHITexture* RHITexture = (TexResource != nullptr) ? TexResource->GetTextureRHI() : nullptr;
+
+		if (RHITexture == nullptr)
+		{
+			SetTransparentDummy(Resource, ExternalInput.Metadata);
+			continue;
+		}
+
+		TRefCountPtr<IPooledRenderTarget> PooledRenderTarget = CreateRenderTarget(RHITexture, ExternalInput.Metadata.DebugName);
 		FRDGTextureRef TextureResource = GraphBuilder.RegisterExternalTexture(PooledRenderTarget);
 
 		if (ensureMsgf(TextureResource, TEXT("Failed external pooled render target registration.")))
 		{
-			FPassInput& Resource = Textures.Add(Pair.Key);
 			Resource.Texture = FScreenPassTexture{ TextureResource };
-			Resource.Metadata = Pair.Value.Metadata;
+			Resource.Metadata = ExternalInput.Metadata;
 
 			/**
 			 * Mark for internal access and store to reset in destructor.
@@ -548,6 +556,10 @@ UE::CompositeCore::FScopedExternalTextureMap::FScopedExternalTextureMap(const FC
 
 				RestoreToExternal.Add(TextureResource);
 			}
+		}
+		else
+		{
+			SetTransparentDummy(Resource, ExternalInput.Metadata);
 		}
 	}
 }
@@ -714,7 +726,13 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 	using namespace UE::CompositeCore;
 
 	const FScopedExternalTextureMap ExternalTextures{ *this, GraphBuilder, InView };
-	const TArray<const FCompositeCorePassProxy*>& Passes = GetRenderWork().FramePasses[InLocation];
+
+	const TArray<const FCompositeCorePassProxy*>* PassesPtr = GetRenderWork().FramePasses.Find(InLocation);
+	if ((PassesPtr == nullptr) || PassesPtr->IsEmpty())
+	{
+		return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
+	}
+	const TArray<const FCompositeCorePassProxy*>& Passes = *PassesPtr;
 
 	FPassContext PassContext;
 	PassContext.SceneTextures = Inputs.SceneTextures;
