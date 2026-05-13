@@ -13,6 +13,7 @@ class FPCGEditor;
 class IPCGDeltaVisualization;
 class UPCGEditorGraphNodeBase;
 struct FPCGStack;
+struct FSlateBrush;
 
 /** Whether the delta was consumed. Used for override detection. */
 enum class EPCGDeltaOrphanStatus : uint8
@@ -75,7 +76,11 @@ public:
 
 private:
 	FReply OnClearNodeOverrides();
+	FReply OnClearOrphanedOverrides();
+	bool HasOrphanedDeltas() const;
+	const FSlateBrush* GetClearOrphanedOverridesBrush() const;
 	void OnClearSelectedOverrides(TArray<FPCGDeltaOverrideItemPtr> InItems);
+	void RemoveDeltaItems(TArray<FPCGDeltaOverrideItemPtr> InItems, const FText& InTransactionText);
 
 	TSharedRef<ITableRow> OnGenerateRow(FPCGDeltaOverrideItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable);
 	TSharedPtr<SWidget> OnListViewContextMenuOpening();

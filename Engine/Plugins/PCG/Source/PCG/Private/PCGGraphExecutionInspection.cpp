@@ -299,6 +299,11 @@ void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecuti
 			PCG::TUniqueScopeLock WriteLock(NodeToStacksWithOverridesAppliedLock);
 			NodeToStacksWithOverridesApplied.Reset();
 		}
+
+		{
+			PCG::TUniqueScopeLock WriteLock(ResolvedDeltasLock);
+			ResolvedDeltas.Reset();
+		}
 	}
 }
 
@@ -363,6 +368,19 @@ bool FPCGGraphExecutionInspection::NodeAppliedDataOverrides(const UPCGNode* InNo
 	PCG::TSharedScopeLock ReadLock(NodeToStacksWithOverridesAppliedLock);
 	const TSet<FPCGStack>* FoundStacks = NodeToStacksWithOverridesApplied.Find(InNode);
 	return FoundStacks && FoundStacks->Contains(Stack);
+}
+
+void FPCGGraphExecutionInspection::NotifyDeltasResolved(const FPCGSourceDataStorageKey& InStorageKey, TArray<FPCGDeltaKey>&& InResolvedDeltas) const
+{
+	PCG::TUniqueScopeLock WriteLock(ResolvedDeltasLock);
+	ResolvedDeltas.Add(InStorageKey, MoveTemp(InResolvedDeltas));
+}
+
+bool FPCGGraphExecutionInspection::IsDeltaResolved(const FPCGSourceDataStorageKey& InStorageKey, const FPCGDeltaKey& InDeltaKey) const
+{
+	PCG::TSharedScopeLock ReadLock(ResolvedDeltasLock);
+	const TArray<FPCGDeltaKey>* Resolved = ResolvedDeltas.Find(InStorageKey);
+	return Resolved && Resolved->Contains(InDeltaKey);
 }
 
 void FPCGGraphExecutionInspection::AddReferencedObjects(FReferenceCollector& Collector)
