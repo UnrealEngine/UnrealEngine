@@ -283,11 +283,12 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		const FVector ProjectedVelocity = StartingSyncState->GetVelocity_WorldSpace() + DefaultSimInputs->Gravity * DeltaSeconds;
 		FVector TargetVelocity = ProjectedVelocity - PhysicsObjectGravityVelocity;
 
-		// If we have movement intent and not moving straight up/down then use the proposed move plane velocity
-		// otherwise just fall with gravity
+		// If we have movement intent, non-vertical current velocity, or a proposed horizontal velocity, use the proposed move plane velocity.
+		// Otherwise just fall with gravity.
 		constexpr float ParallelCosThreshold = 0.999f;
 		const bool bNonVerticalVelocity = !FVector::Parallel(TargetVelocity.GetSafeNormal(), UpDirection, ParallelCosThreshold);
-		const bool bUseProposedMove = bNonVerticalVelocity || ProposedMove.bHasDirIntent;
+		const bool bHasProposedHorizontalVelocity = !FVector::VectorPlaneProject(ProposedMove.LinearVelocity, UpDirection).IsNearlyZero();
+		const bool bUseProposedMove = bNonVerticalVelocity || ProposedMove.bHasDirIntent || bHasProposedHorizontalVelocity;
 		bool bNormalVelocityIntent = false;
 
 		if (bUseProposedMove)
