@@ -37,7 +37,7 @@ struct FBodyConformSolveSettings
 	GENERATED_BODY();
 	
 	/* Name of the solver pipeline to use. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pipeline Solve")
+	UPROPERTY(BlueprintReadWrite, Category = "Pipeline Solve")
 	FString PipelineName;
 
 	/* Whether to solve for body pose. */
@@ -48,25 +48,21 @@ struct FBodyConformSolveSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
 	bool bSymmetricalSolve = false;
 	
-	/* Whether to enforce an anatomically plausible pose during solve. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	bool bEnforceAnatomicalPose = false;
-
 	/* Number of fitting passes. More = finer result but slower. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	int Iterations = 9;
+	int Iterations = 13;
 
 	/* How strongly the surface tries to match the scan. Higher = tighter fit to scan geometry. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	FWeightSchedule IcpGeometryWeight = { 7.611f, 100.0f, EWeightScheduleCurve::Linear };
+	FWeightSchedule IcpGeometryWeight = { 70.0f, 70.0f, EWeightScheduleCurve::Static };
 
 	/* Maximum distance (mm) to consider a scan point as a match. Ramps down each iteration for progressively tighter matching. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	FWeightSchedule IcpSearchTolerance = { 30.0f, 10.0f, EWeightScheduleCurve::Linear };
+	FWeightSchedule IcpSearchTolerance = { 50.0f, 50.0f, EWeightScheduleCurve::Static };
 
 	/* Rejects scan points whose surface normal disagrees with the model normal. Lower = more permissive matching. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	FWeightSchedule IcpNormalCompatibility = { 0.92f, 0.92f, EWeightScheduleCurve::Static };
+	FWeightSchedule IcpNormalCompatibility = { 0.8f, 0.8f, EWeightScheduleCurve::Static };
 
 	/* How strongly detected body keypoints (shoulders, hips, etc.) pull the rig into pose. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
@@ -74,23 +70,23 @@ struct FBodyConformSolveSettings
 
 	/* How strongly 2D landmark positions guide the fit. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	FWeightSchedule IcpLandmarksWeight = { 0.2f, 0.01f, EWeightScheduleCurve::Quadratic };
+	FWeightSchedule IcpLandmarksWeight = { 0.557f, 0.0f, EWeightScheduleCurve::Linear };
 
 	/* Resistance to overall shape change. Higher = stays closer to the base model shape. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	FWeightSchedule RegularizationGlobalControls = { 0.682f, 0.671f, EWeightScheduleCurve::Quadratic };
+	FWeightSchedule RegularizationGlobalControls = { 0.682f, 0.682f, EWeightScheduleCurve::Static };
 
 	/* Resistance to local surface deformation. Higher = smoother surface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	FWeightSchedule RegularizationLocalControls = { 0.517f, 0.299f, EWeightScheduleCurve::Quadratic };
+	FWeightSchedule RegularizationLocalControls = { 1.0f, 1.0f, EWeightScheduleCurve::Static };
 
 	/* Resistance to changing body proportions. Higher = preserves original proportions. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	FWeightSchedule RegularizationProportions = { 0.517f, 0.517f, EWeightScheduleCurve::Static };
+	FWeightSchedule RegularizationProportions = { 1.0f, 1.0f, EWeightScheduleCurve::Static };
 
 	/* Resistance to changing joint angles. Higher = stays closer to detected pose. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	FWeightSchedule RegularizationPose = { 2.238f, 0.895f, EWeightScheduleCurve::Quadratic };
+	FWeightSchedule RegularizationPose = { 2.0f, 0.5f, EWeightScheduleCurve::Linear };
 
 	/* Number of points used to resample curve constraints. Higher = more accurate curve matching. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
@@ -98,15 +94,15 @@ struct FBodyConformSolveSettings
 
 	/* Number of fitting passes for face solve. More = finer result but slower. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	int FaceIterations = 3;
+	int FaceIterations = 7;
 	
 	/* How strongly the face surface tries to match the scan. Higher = tighter fit to scan geometry. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	FWeightSchedule FaceIcpWeight = { 10.0f, 20.0f, EWeightScheduleCurve::Linear };
+	FWeightSchedule FaceIcpWeight = { 30.0f, 30.0f, EWeightScheduleCurve::Static };
 
 	/* Maximum distance (mm) to consider a scan point as a match for face solve. Ramps down each iteration for progressively tighter matching. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	FWeightSchedule FaceIcpSearchTolerance = { 30.0f, 1.0f, EWeightScheduleCurve::Linear };
+	FWeightSchedule FaceIcpSearchTolerance = { 30.0f, 30.0f, EWeightScheduleCurve::Static };
 
 	/* Rejects scan points whose surface normal disagrees with the model normal for face solve. Lower = more permissive matching. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
@@ -114,15 +110,15 @@ struct FBodyConformSolveSettings
 
 	/* How strongly detected face keypoints (eye corners, nose tip, etc.) pull the rig into pose for face solve. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	FWeightSchedule FaceKeypointWeight = { 1.0f, 1.0f, EWeightScheduleCurve::Static };
+	FWeightSchedule FaceKeypointWeight = { 10.0f, 10.0f, EWeightScheduleCurve::Static };
 
 	/* How strongly 2D face landmark positions guide the face fit. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	FWeightSchedule FaceLandmark2DWeight = { 0.1f, 0.1f, EWeightScheduleCurve::Static };
+	FWeightSchedule FaceLandmark2DWeight = { 0.2f, 0.2f, EWeightScheduleCurve::Static };
 
 	/* Regularization strength for the face patch blend model. Higher = less face deformation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	FWeightSchedule ModelRegularization = { 100.0f, 100.0f, EWeightScheduleCurve::Static };
+	FWeightSchedule ModelRegularization = { 10.0f, 10.0f, EWeightScheduleCurve::Static };
 
 	/* Smoothness penalty for face patch deformation. Higher = smoother face patches. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
@@ -130,17 +126,21 @@ struct FBodyConformSolveSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
 	float LandmarkDamping = 0.01f;
+	
+	/* Apply neck seam smoothing after solve */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam")
+	bool bApplyNeckSeamSmoothing = true;
+	
+	/* Number of fitting passes for the neck seam. More = finer result but slower. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam")
+	int SeamIterations = 3;
 
 	/* Laplacian smoothness regularization on vertex offsets for the neck seam. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	float SeamLaplacian = 0.8f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam")
+	float SeamLaplacian = 1.5f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	int SeamRings = 3;
-
-	/* Number of fitting passes for the neck seam. More = finer result but slower. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	int SeamIterations = 5;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Neck Seam")
+	int SeamRings = 12;
 };
 
 USTRUCT(BlueprintType)
@@ -150,7 +150,7 @@ struct FRefinementSettings
 	
 	/* Number of fitting passes. More = finer result but slower. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
-	int Iterations = 2;
+	int Iterations = 5;
 
 	/* Weight of the vertex position constraint relative to other constraints. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
@@ -174,7 +174,7 @@ struct FRefinementSettings
 	
 	/* Strain regularization resisting stretching and compression. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
-	float Strain = 0.053f;
+	float Strain = 0.135f;
 
 	/* Regularization penalizing the magnitude of per-vertex offsets. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
@@ -182,10 +182,10 @@ struct FRefinementSettings
 
 	/* Small regularization term on vertex variables for numerical stability. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
-	float VertexRegularization = 1e-4f;
+	float VertexRegularization = 3e-3f;
 
 	/* Maximum distance (mm) to consider a scan point as a match. Ramps down each iteration for progressively tighter matching. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
-	float DistanceTolerance = 2.0f;
+	float DistanceTolerance = 5.95f;
 
 };

@@ -59,6 +59,7 @@ struct MetaHumanCreatorBodyAPI::Private
     std::map<std::string, std::vector<PhysicsVolumeDefinition>> physicsBodiesVolumes;
 	
 	std::shared_ptr<MeshLandmarks<float>> faceTrackingLandmarks;
+	std::optional<Eigen::VectorXf> defaultFacePatchParams;
     
     mutable struct MeshQuery
     {
@@ -141,8 +142,7 @@ static bool LoadJsonMask(VertexWeights<float>& output, const JsonElement& masksJ
 static bool BuildSolveTargetMesh(
 									const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
 									const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
-									std::shared_ptr<Mesh<float>>& outMesh,
-									Eigen::VectorXf& outVertexWeights)
+									std::shared_ptr<Mesh<float>>& outMesh)
 {
 	const int numVertices = static_cast<int>(vertices.cols());
 	const int numTriangles = static_cast<int>(triangleIndices.cols());
@@ -166,17 +166,7 @@ static bool BuildSolveTargetMesh(
 	targetMesh->SetVertices(vertices);
 	targetMesh->CalculateVertexNormals();
 
-	bool bInvalidMeshTopology = false;
-	auto vertexWeights = geoutils::CalculateMaskBasedOnMeshTopology<float>(*targetMesh, bInvalidMeshTopology);
-
-	if (bInvalidMeshTopology)
-	{
-		LOG_ERROR("Target mesh topology is completely degenerate");
-		return false;
-	}
-
 	outMesh = targetMesh;
-	outVertexWeights = vertexWeights;
 	return true;
 }
 
@@ -184,11 +174,10 @@ bool MetaHumanCreatorBodyAPI::BuildCombinedSolveTarget(const Eigen::Ref<const Ei
 											const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
 											const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
 											const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
-											BodyShapeEditorTarget& outSolveTarget,
-											Eigen::VectorXf& outVertexWeights)
+											BodyShapeEditorTarget& outSolveTarget)
 {
 	std::shared_ptr<Mesh<float>> mesh;
-	if (!BuildSolveTargetMesh(vertices, triangleIndices, mesh, outVertexWeights))
+	if (!BuildSolveTargetMesh(vertices, triangleIndices, mesh))
 		return false;
 
 	outSolveTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Combined, mesh);
@@ -202,11 +191,10 @@ bool MetaHumanCreatorBodyAPI::BuildHeadOnlySolveTarget(const Eigen::Ref<const Ei
 											const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
 											const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
 											const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
-											BodyShapeEditorTarget& outSolveTarget,
-											Eigen::VectorXf& outVertexWeights)
+											BodyShapeEditorTarget& outSolveTarget)
 {
 	std::shared_ptr<Mesh<float>> mesh;
-	if (!BuildSolveTargetMesh(vertices, triangleIndices, mesh, outVertexWeights))
+	if (!BuildSolveTargetMesh(vertices, triangleIndices, mesh))
 		return false;
 
 	outSolveTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Head, mesh);
@@ -220,11 +208,10 @@ bool MetaHumanCreatorBodyAPI::BuildBodyOnlySolveTarget(const Eigen::Ref<const Ei
 											const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
 											const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
 											const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
-											BodyShapeEditorTarget& outSolveTarget,
-											Eigen::VectorXf& outVertexWeights)
+											BodyShapeEditorTarget& outSolveTarget)
 {
 	std::shared_ptr<Mesh<float>> mesh;
-	if (!BuildSolveTargetMesh(vertices, triangleIndices, mesh, outVertexWeights))
+	if (!BuildSolveTargetMesh(vertices, triangleIndices, mesh))
 		return false;
 
 	outSolveTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Body, mesh);
@@ -240,16 +227,14 @@ bool MetaHumanCreatorBodyAPI::BuildHeadAndBodySolveTarget(const Eigen::Ref<const
 											const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> bodyTriangleIndices,
 											const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
 											const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
-											BodyShapeEditorTarget& outSolveTarget,
-											Eigen::VectorXf& outHeadVertexWeights,
-											Eigen::VectorXf& outBodyVertexWeights)
+											BodyShapeEditorTarget& outSolveTarget)
 {
 	std::shared_ptr<Mesh<float>> headMesh;
-	if (!BuildSolveTargetMesh(headVertices, headTriangleIndices, headMesh, outHeadVertexWeights))
+	if (!BuildSolveTargetMesh(headVertices, headTriangleIndices, headMesh))
 		return false;
 
 	std::shared_ptr<Mesh<float>> bodyMesh;
-	if (!BuildSolveTargetMesh(bodyVertices, bodyTriangleIndices, bodyMesh, outBodyVertexWeights))
+	if (!BuildSolveTargetMesh(bodyVertices, bodyTriangleIndices, bodyMesh))
 		return false;
 
 	outSolveTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Head, headMesh);
@@ -391,6 +376,11 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         std::sort(APIInstance->m->presetNames.begin(), APIInstance->m->presetNames.end());
 
         APIInstance->SetFacePatchBlendModel(FacePatchBlendModel);
+        if (FacePatchBlendModel)
+        {
+            const auto defaultFaceState = FacePatchBlendModel->CreateState();
+            APIInstance->m->defaultFacePatchParams = defaultFaceState.SerializeToVector();
+        }
     	APIInstance->m->faceTrackingLandmarks = FaceTrackingLandmarks;
     	
     	APIInstance->m->pipelinePresetsJsonFilepath = PipelinePresetsPath;
@@ -562,9 +552,15 @@ bool MetaHumanCreatorBodyAPI::SetFacePatchBlendModelParameters(State& state, con
 	try
 	{
 		TITAN_RESET_ERROR;
-		PatchBlendModel<float>::State* pbmState = state.m->ptr->GetFaceState();
+		auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
+		PatchBlendModel<float>::State* pbmState = newBodyShapeState->GetFaceState();
+		if (!pbmState)
+		{
+			return false;
+		}
 		pbmState->DeserializeFromVector(parameters);
-		m->ptr.EvaluateState(*state.m->ptr);
+		m->ptr.EvaluateState(*newBodyShapeState);
+		state.m->ptr = newBodyShapeState;
 		return true;
 	}
 	catch (const std::exception& e)
@@ -573,12 +569,47 @@ bool MetaHumanCreatorBodyAPI::SetFacePatchBlendModelParameters(State& state, con
 	}
 }
 
+bool MetaHumanCreatorBodyAPI::State::GetFacePatchBlendModelParameters(Eigen::VectorXf& OutParameters) const
+{
+	try
+	{
+		TITAN_RESET_ERROR;
+		const PatchBlendModel<float>::State* pbmState = m->ptr->GetFaceState();
+		if (!pbmState)
+		{
+			return false;
+		}
+		OutParameters = pbmState->SerializeToVector();
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		TITAN_HANDLE_EXCEPTION("failure to get face patch blend model parameters: {}", e.what());
+	}
+}
+
+bool MetaHumanCreatorBodyAPI::AreFacePatchBlendModelParametersDefault(const State& state) const
+{
+    if (!m->defaultFacePatchParams.has_value())
+    {
+        return false;
+    }
+    const PatchBlendModel<float>::State* pbmState = state.m->ptr->GetFaceState();
+    if (!pbmState)
+    {
+        return false;
+    }
+    return pbmState->SerializeToVector() == m->defaultFacePatchParams.value();
+}
+
 bool MetaHumanCreatorBodyAPI::ResetFacePatchBlendModel(State& state) const
 {
     try
     {
         TITAN_RESET_ERROR;
-        m->ptr.ResetFaceState(*state.m->ptr);
+    	auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
+        m->ptr.ResetFaceState(*newBodyShapeState);
+    	state.m->ptr = newBodyShapeState;
         return true;
     }
     catch (const std::exception& e)
@@ -632,7 +663,9 @@ bool MetaHumanCreatorBodyAPI::RestoreState(trio::BoundedIOStream* Stream, std::s
     try
     {
         TITAN_RESET_ERROR;
-        OutState->m->ptr = m->ptr.RestoreState(Stream);
+    	auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*OutState->m->ptr);
+    	newBodyShapeState = m->ptr.RestoreState(Stream);
+    	OutState->m->ptr = newBodyShapeState;
     }
     catch (const std::exception& e)
     {
@@ -732,25 +765,33 @@ void MetaHumanCreatorBodyAPI::GetNeutralJointTransform(const std::vector<Eigen::
 
 void MetaHumanCreatorBodyAPI::SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InJoints) const
 {
-    m->ptr.SetNeutralJointsTranslations(*State.m->ptr, InJoints);
+	auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+    m->ptr.SetNeutralJointsTranslations(*newBodyShapeState, InJoints);
+	State.m->ptr = newBodyShapeState;
 }
 
 void MetaHumanCreatorBodyAPI::SetNeutralJointRotations(State& State, av::ConstArrayView<float> inJointRotations) const
 {
-    m->ptr.SetNeutralJointRotations(*State.m->ptr, inJointRotations);
-}
-
-void MetaHumanCreatorBodyAPI::ResetPose(State& State) const
-{
-    m->ptr.ResetPoseGuiControls(*State.m->ptr);
-    m->ptr.EvaluateState(*State.m->ptr);
+	auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+    m->ptr.SetNeutralJointRotations(*newBodyShapeState, inJointRotations);
+	State.m->ptr = newBodyShapeState;
 }
 
 void MetaHumanCreatorBodyAPI::ResetGuiControls(State& State) const
 {
     const Eigen::VectorXf& guiControls = State.m->ptr->GetGuiControls();
-    State.m->ptr->SetGuiControls(Eigen::VectorXf::Zero(guiControls.size()));
-    m->ptr.EvaluateState(*State.m->ptr);
+	auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+    newBodyShapeState->SetGuiControls(Eigen::VectorXf::Zero(guiControls.size()));
+    m->ptr.EvaluateState(*newBodyShapeState);
+	State.m->ptr = newBodyShapeState;
+}
+
+void MetaHumanCreatorBodyAPI::ResetScale(State& State) const
+{
+    auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+    newBodyShapeState->SetUniformScale(1.0f);
+    m->ptr.EvaluateState(*newBodyShapeState);
+    State.m->ptr = newBodyShapeState;
 }
 
 void MetaHumanCreatorBodyAPI::UpdateEvaluatePose(State& State, bool bEvaluatePose) const
@@ -777,7 +818,9 @@ void MetaHumanCreatorBodyAPI::UpdateApplyFloorOffset(State& State, bool bApplyFl
 
 void MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const
 {
-    m->ptr.SetNeutralMesh(*State.m->ptr, inMesh);
+	auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+    m->ptr.SetNeutralMesh(*newBodyShapeState, inMesh);
+	State.m->ptr = newBodyShapeState;
 }
 
 av::ConstArrayView<int> MetaHumanCreatorBodyAPI::CoreJoints() const
@@ -799,7 +842,9 @@ void MetaHumanCreatorBodyAPI::FixJoints(State& State) const
 
 void MetaHumanCreatorBodyAPI::VolumetricallyFitHandAndFeetJoints(State& State) const
 {
-    m->ptr.VolumetricallyFitHandAndFeetJoints(*State.m->ptr);
+	auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+    m->ptr.VolumetricallyFitHandAndFeetJoints(*newBodyShapeState);
+	State.m->ptr = newBodyShapeState;
 }
 
 const std::string& MetaHumanCreatorBodyAPI::LegacyBodyName(int LegacyBodyIndex) const
@@ -973,9 +1018,11 @@ bool MetaHumanCreatorBodyAPI::ClearVertexDeltas(State& State) const
     try
     {
         TITAN_RESET_ERROR;
-        const Eigen::Index numVerts = State.m->ptr->GetVertexDeltas().cols();
-        State.m->ptr->SetVertexDeltas(Eigen::Matrix<float, 3, -1>::Zero(3, numVerts));
-        m->ptr.EvaluateState(*State.m->ptr);
+    	auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+        const Eigen::Index numVerts = newBodyShapeState->GetVertexDeltas().cols();
+        newBodyShapeState->SetVertexDeltas(Eigen::Matrix<float, 3, -1>::Zero(3, numVerts));
+        m->ptr.EvaluateState(*newBodyShapeState);
+    	State.m->ptr = newBodyShapeState;
         return true;
     }
     catch (const std::exception& e)
@@ -989,7 +1036,9 @@ bool MetaHumanCreatorBodyAPI::ClearJointDeltas(State& State) const
 	try
 	{
 		TITAN_RESET_ERROR;
-		m->ptr.ClearJointDeltas(*State.m->ptr);
+		auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+		m->ptr.ClearJointDeltas(*newBodyShapeState);
+		State.m->ptr = newBodyShapeState;
 		return true;
 	}
 	catch (const std::exception& e)
@@ -1003,13 +1052,32 @@ bool MetaHumanCreatorBodyAPI::AdaptNeckSeam(State& State, const AdaptNeckSeamPar
     try
     {
         TITAN_RESET_ERROR;
-        m->ptr.AdaptNeckSeam(*State.m->ptr, Params.laplacianWeight, Params.rings, Params.iterations, Params.seamLockSide);
+    	auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+        m->ptr.AdaptNeckSeam(*newBodyShapeState, Params.laplacianWeight, Params.rings, Params.iterations, Params.seamLockSide);
+    	State.m->ptr = newBodyShapeState;
     	return true;
     }
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to adapt neck seam: {}", e.what());
     }
+}
+
+bool MetaHumanCreatorBodyAPI::ResetNeckSeam(State& State) const
+{
+	try
+	{
+		TITAN_RESET_ERROR;
+		auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+		const Eigen::Index numVerts = newBodyShapeState->GetBodySeamDelta().cols();
+		newBodyShapeState->SetBodySeamDelta(Eigen::Matrix<float, 3, -1>::Zero(3, numVerts));		
+		State.m->ptr = newBodyShapeState;
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		TITAN_HANDLE_EXCEPTION("failure to reset neck seam: {}", e.what());
+	}
 }
 
 bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices, av::ConstArrayView<float> jointRotations, IterationFunc iterationFunc) const
@@ -1561,6 +1629,12 @@ av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetGuiControls() const
     return av::ConstArrayView<float>(guiControls.data(), guiControls.size());
 }
 
+bool MetaHumanCreatorBodyAPI::State::AreGuiControlsZero() const
+{
+    const Eigen::VectorXf& guiControls = m->ptr->GetGuiControls();
+    return guiControls.isZero();
+}
+
 av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetRawControls() const
 {
     const Eigen::VectorXf& rawControls = m->ptr->GetRawControls();
@@ -1568,8 +1642,10 @@ av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetRawControls() const
 }
 
 void MetaHumanCreatorBodyAPI::State::SetCustomVertexInfluenceWeightsLOD0( const SparseMatrix<float>& vertexInfluenceWeights)
-{
-   m->ptr->SetVertexInfluenceWeights(vertexInfluenceWeights);
+{	
+    auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*m->ptr);
+    newBodyShapeState->SetVertexInfluenceWeights(vertexInfluenceWeights);
+	m->ptr = newBodyShapeState;
 }
 
 Eigen::Matrix3Xf MetaHumanCreatorBodyAPI::State::GetContourVertices(int ConstraintIndex) const

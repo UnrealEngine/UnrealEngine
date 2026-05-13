@@ -257,8 +257,7 @@ namespace UE::MetaHuman
 	bool BuildSolveTarget(
 		const FConformTargetParams& InConformTargetParams,
 		std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> InMHCBodyAPI,
-		TITAN_NAMESPACE::BodyShapeEditorTarget& OutSolveTarget,
-		Eigen::VectorXf& OutTargetVertexWeights)
+		TITAN_NAMESPACE::BodyShapeEditorTarget& OutSolveTarget)
 	{
 		const FConformTargetMesh& TargetMesh = InConformTargetParams.ConformTargetMesh;
 
@@ -278,25 +277,24 @@ namespace UE::MetaHuman
 				GetEigenVertices(HeadVerticesDNASpace),
 				GetEigenVertexIndices(TargetMesh.HeadVertexIndices),
 				KeyPointCorrespondences, LandmarkConstraints,
-				OutSolveTarget, OutTargetVertexWeights);
+				OutSolveTarget);
 			break;
 		case ETargetPartsType::BodyOnly:
 			bBuildOk = TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::BuildBodyOnlySolveTarget(
 				GetEigenVertices(BodyVerticesDNASpace),
 				GetEigenVertexIndices(TargetMesh.BodyVertexIndices),
 				KeyPointCorrespondences, LandmarkConstraints,
-				OutSolveTarget, OutTargetVertexWeights);
+				OutSolveTarget);
 			break;
 		case ETargetPartsType::HeadAndBody:
 			{
-				Eigen::VectorXf HeadTargetVertexWeights;
 				bBuildOk = TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::BuildHeadAndBodySolveTarget(
 					GetEigenVertices(HeadVerticesDNASpace),
 					GetEigenVertexIndices(TargetMesh.HeadVertexIndices),
 					GetEigenVertices(BodyVerticesDNASpace),
 					GetEigenVertexIndices(TargetMesh.BodyVertexIndices),
 					KeyPointCorrespondences, LandmarkConstraints,
-					OutSolveTarget, HeadTargetVertexWeights, OutTargetVertexWeights);
+					OutSolveTarget);
 				break;
 			}
 		case ETargetPartsType::Combined:
@@ -305,7 +303,7 @@ namespace UE::MetaHuman
 				GetEigenVertices(BodyVerticesDNASpace),
 				GetEigenVertexIndices(TargetMesh.BodyVertexIndices),
 				KeyPointCorrespondences, LandmarkConstraints,
-				OutSolveTarget, OutTargetVertexWeights);
+				OutSolveTarget);
 			break;
 		}
 
@@ -333,8 +331,7 @@ namespace UE::MetaHuman
 	bool BuildSolveTarget(
 		const FRefinementTargetParams& InRefinementTargetParams,
 		std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> InMHCBodyAPI,
-		TITAN_NAMESPACE::BodyShapeEditorTarget& OutSolveTarget,
-		Eigen::VectorXf& OutTargetVertexWeights)
+		TITAN_NAMESPACE::BodyShapeEditorTarget& OutSolveTarget)
 	{
 		const FConformTargetMesh& TargetMesh = InRefinementTargetParams.ConformTargetMesh;
 
@@ -354,14 +351,14 @@ namespace UE::MetaHuman
 				GetEigenVertices(HeadVerticesDNASpace),
 				GetEigenVertexIndices(TargetMesh.HeadVertexIndices),
 				KeyPointCorrespondences, LandmarkConstraints,
-				OutSolveTarget, OutTargetVertexWeights);
+				OutSolveTarget);
 			break;
 		case ETargetPartsType::BodyOnly:
 			bBuildOk = TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::BuildBodyOnlySolveTarget(
 				GetEigenVertices(BodyVerticesDNASpace),
 				GetEigenVertexIndices(TargetMesh.BodyVertexIndices),
 				KeyPointCorrespondences, LandmarkConstraints,
-				OutSolveTarget, OutTargetVertexWeights);
+				OutSolveTarget);
 			break;
 		case ETargetPartsType::HeadAndBody:
 		{
@@ -372,7 +369,7 @@ namespace UE::MetaHuman
 				GetEigenVertices(BodyVerticesDNASpace),
 				GetEigenVertexIndices(TargetMesh.BodyVertexIndices),
 				KeyPointCorrespondences, LandmarkConstraints,
-				OutSolveTarget, HeadTargetVertexWeights, OutTargetVertexWeights);
+				OutSolveTarget);
 			break;
 		}
 		case ETargetPartsType::Combined:
@@ -381,7 +378,7 @@ namespace UE::MetaHuman
 				GetEigenVertices(BodyVerticesDNASpace),
 				GetEigenVertexIndices(TargetMesh.BodyVertexIndices),
 				KeyPointCorrespondences, LandmarkConstraints,
-				OutSolveTarget, OutTargetVertexWeights);
+				OutSolveTarget);
 			break;
 		}
 
@@ -1081,10 +1078,18 @@ void FMetaHumanCharacterBodyIdentity::FState::ResetFaceModel()
 	check(Impl->MHCBodyState);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
 	Impl->MHCBodyAPI->ResetFacePatchBlendModel(*NewBodyShapeState);
-
-	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::AdaptNeckSeamParams NeckSeamParams;
-	NeckSeamParams.seamLockSide = TITAN_NAMESPACE::SeamLockSide::Body;
-	Impl->MHCBodyAPI->AdaptNeckSeam(*NewBodyShapeState, NeckSeamParams);
+	
+	if (NewBodyShapeState->AreGuiControlsZero())
+	{
+		Impl->MHCBodyAPI->ResetNeckSeam(*NewBodyShapeState);
+	}
+	else
+	{
+		TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::AdaptNeckSeamParams NeckSeamParams;
+		NeckSeamParams.seamLockSide = TITAN_NAMESPACE::SeamLockSide::Body;
+		Impl->MHCBodyAPI->AdaptNeckSeam(*NewBodyShapeState, NeckSeamParams);
+	}
+	
 	Impl->MHCBodyState = NewBodyShapeState;
 }
 
@@ -1093,12 +1098,20 @@ void FMetaHumanCharacterBodyIdentity::FState::ResetBodyOnly()
 	check(Impl->MHCBodyState);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
 	Impl->MHCBodyAPI->ResetGuiControls(*NewBodyShapeState);
+	Impl->MHCBodyAPI->ResetScale(*NewBodyShapeState);
 	Impl->MHCBodyAPI->ClearJointDeltas(*NewBodyShapeState);
 
-	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::AdaptNeckSeamParams NeckSeamParams;
-	NeckSeamParams.seamLockSide = TITAN_NAMESPACE::SeamLockSide::Face;
-	Impl->MHCBodyAPI->AdaptNeckSeam(*NewBodyShapeState, NeckSeamParams);
-	Impl->MHCBodyState = NewBodyShapeState;
+	if (Impl->MHCBodyAPI->AreFacePatchBlendModelParametersDefault(*NewBodyShapeState))
+	{
+		Impl->MHCBodyAPI->ResetNeckSeam(*NewBodyShapeState);
+	}
+	else
+	{
+		TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::AdaptNeckSeamParams NeckSeamParams;
+		NeckSeamParams.seamLockSide = TITAN_NAMESPACE::SeamLockSide::Face;
+		Impl->MHCBodyAPI->AdaptNeckSeam(*NewBodyShapeState, NeckSeamParams);
+	}
+	 Impl->MHCBodyState = NewBodyShapeState;
 }
 
 void FMetaHumanCharacterBodyIdentity::FState::ClearVertexDeltas()
@@ -1240,7 +1253,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 		}	
 	}
 	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions options;
-	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState =Impl->MHCBodyAPI->CreateState();
 	options.isAPose = bTargetIsInAPose;
 	NewBodyState->SetApplyFloorOffset(false);
 	Impl->MHCBodyAPI->ClearVertexDeltas(*NewBodyState);
@@ -1293,8 +1306,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::AlignToTargetMesh(const FConformTa
 	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(bUseHeadVertices ? TargetMesh.HeadVertices : TargetMesh.BodyVertices);
 
 	TITAN_NAMESPACE::BodyShapeEditorTarget SolveTarget;
-	Eigen::VectorXf TargetVertexWeights;
-	if (!UE::MetaHuman::BuildSolveTarget(InConformTargetParams, Impl->MHCBodyAPI, SolveTarget, TargetVertexWeights))
+	if (!UE::MetaHuman::BuildSolveTarget(InConformTargetParams, Impl->MHCBodyAPI, SolveTarget))
 	{
 		return false;
 	}
@@ -1321,7 +1333,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 	// Build a solve target using the appropriate function for the target parts type
 	TITAN_NAMESPACE::BodyShapeEditorTarget SolveTarget;
 	Eigen::VectorXf TargetVertexWeights;
-	if (!UE::MetaHuman::BuildSolveTarget(InConformTargetParams, Impl->MHCBodyAPI, SolveTarget, TargetVertexWeights))
+	if (!UE::MetaHuman::BuildSolveTarget(InConformTargetParams, Impl->MHCBodyAPI, SolveTarget))
 	{
 		return false;
 	}
@@ -1334,12 +1346,6 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	NewBodyState->SetApplyFloorOffset(false);
 	Impl->MHCBodyAPI->ClearVertexDeltas(*NewBodyState);
-	
-	if (InConformTargetParams.StartingHeadModelCoefficients.Num() > 0)
-	{
-		const Eigen::Map<const Eigen::VectorXf> FaceModelParamsEigen((const float*)InConformTargetParams.StartingHeadModelCoefficients.GetData(), InConformTargetParams.StartingHeadModelCoefficients.Num());
-		Impl->MHCBodyAPI->SetFacePatchBlendModelParameters(*NewBodyState, FaceModelParamsEigen);
-	}
 
 	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount, TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ESolveStepType InSolveStepType)
 	{
@@ -1377,6 +1383,18 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 			{
 				return false;
 			}
+
+			if (SolveSettings.bApplyNeckSeamSmoothing)
+			{
+				TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::AdaptNeckSeamParams NeckSeamParams;
+				NeckSeamParams.iterations = SolveSettings.SeamIterations;
+				NeckSeamParams.laplacianWeight = SolveSettings.SeamLaplacian;
+				NeckSeamParams.rings = SolveSettings.SeamRings;
+				if (!Impl->MHCBodyAPI->AdaptNeckSeam(*NewBodyState, NeckSeamParams))
+				{
+					return false;
+				}
+			}
 		}
 		
 		// if doing face solve step
@@ -1385,6 +1403,18 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 			if (!Impl->MHCBodyAPI->FitFaceToArbitraryTarget(*NewBodyState, SolveOptions, SolveTarget,IterationUpdate))
 			{
 				return false;
+			}
+			
+			if (SolveSettings.bApplyNeckSeamSmoothing)
+			{
+				TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::AdaptNeckSeamParams NeckSeamParams;
+				NeckSeamParams.iterations = SolveSettings.SeamIterations;
+				NeckSeamParams.laplacianWeight = SolveSettings.SeamLaplacian;
+				NeckSeamParams.rings = SolveSettings.SeamRings;
+				if (!Impl->MHCBodyAPI->AdaptNeckSeam(*NewBodyState, NeckSeamParams))
+				{
+					return false;
+				}
 			}
 		}
 	}
@@ -1409,10 +1439,8 @@ bool FMetaHumanCharacterBodyIdentity::FState::RefineVerticesToTarget(const FRefi
 		return false;
 	}
 
-	const FConformTargetMesh& TargetMesh = InRefinementTargetParams.ConformTargetMesh;
 	TITAN_NAMESPACE::BodyShapeEditorTarget SolveTarget;
-	Eigen::VectorXf TargetVertexWeights;
-	if (!UE::MetaHuman::BuildSolveTarget(InRefinementTargetParams, Impl->MHCBodyAPI, SolveTarget, TargetVertexWeights))
+	if (!UE::MetaHuman::BuildSolveTarget(InRefinementTargetParams, Impl->MHCBodyAPI, SolveTarget))
 	{
 		return false;
 	}
