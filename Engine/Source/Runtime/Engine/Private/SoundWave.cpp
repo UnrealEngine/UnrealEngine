@@ -232,7 +232,7 @@ FSoundWaveData::~FSoundWaveData()
 
 void FSoundWaveData::CacheRuntimeFormatDependentState(const FName InFormatName)
 {
-	check(!InFormatName.IsNone());
+	// FindRuntimeFormat returns NAME_None for templates / dedicated servers / !FApp::CanEverRenderAudio() contexts
 	if (!InFormatName.IsNone())
 	{
 		// Save format.
