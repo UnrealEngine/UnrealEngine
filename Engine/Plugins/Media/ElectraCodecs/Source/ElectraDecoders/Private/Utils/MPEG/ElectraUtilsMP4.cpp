@@ -199,7 +199,38 @@ namespace ElectraDecodersUtil
 					auto Stts = InTrack->FindBoxRecursive<MP4Boxes::FMP4BoxSTTS>(MP4Utilities::MakeBoxAtom('s','t','t','s'), 5);
 					if (Mdhd.IsValid() && Stts.IsValid() && Stts->GetEntries().Num())
 					{
-						cvid.FrameRate = FFrameRate(Mdhd->GetTimescale(), Stts->GetEntries()[0].sample_delta);
+						if (Stts->HasConstantSampleDuration())
+						{
+							// Simple case: all frames have the same decode delta.
+							cvid.FrameRate = FFrameRate(Mdhd->GetTimescale(), Stts->GetConstantSampleDuration());
+						}
+						else
+						{
+							// Variable decode deltas (common with B-frame reordering in Android HEVC).
+							// Compute the average rate from totals and snap to the nearest integer rate
+							// if close, since the variance is typically just a muxer artifact.
+							const uint32 Timescale = Mdhd->GetTimescale();
+							const uint32 TotalSamples = Stts->GetNumTotalSamples();
+							const int64 TotalDuration = Stts->GetTotalDuration();
+							if (TotalSamples > 0 && TotalDuration > 0 && Timescale > 0)
+							{
+								const double AvgFps = (double)TotalSamples * Timescale / TotalDuration;
+								const double NearestInt = FMath::RoundToDouble(AvgFps);
+								// Snap to integer rate if within 0.05% (tight enough to not confuse 29.97/23.976 with 30/24)
+								if (NearestInt > 0 && FMath::Abs(AvgFps - NearestInt) / NearestInt < 0.0005)
+								{
+									cvid.FrameRate = FFrameRate((uint32)NearestInt, 1);
+								}
+								else
+								{
+									// Non-integer rate (e.g. 29.97): encode as milliFPS/1000.
+									// We can't pass the raw rational (TotalSamples*Timescale / TotalDuration)
+									// to FFrameRate directly because that uint32 multiplication overflows
+									// for videos longer than ~26 minutes at 90kHz timescale.
+									cvid.FrameRate = FFrameRate(FMath::RoundToInt32(AvgFps * 1000), 1000);
+								}
+							}
+						}
 					}
 					for(auto& Ch : Visuals[0]->GetChildren())
 					{
