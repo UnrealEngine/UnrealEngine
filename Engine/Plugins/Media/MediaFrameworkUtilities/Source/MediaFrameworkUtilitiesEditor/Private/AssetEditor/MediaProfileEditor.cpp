@@ -471,6 +471,28 @@ bool FMediaProfileEditor::CanSaveAsset() const
 	return FAssetEditorToolkit::CanSaveAsset();
 }
 
+bool FMediaProfileEditor::IsSaveAssetVisible() const
+{
+	// Hide the save button entirely for transient profiles rather than showing it disabled.
+	if (IsEditingTransientProfile())
+	{
+		return false;
+	}
+
+	return FAssetEditorToolkit::IsSaveAssetVisible();
+}
+
+bool FMediaProfileEditor::IsFindInContentBrowserButtonVisible() const
+{
+	// No asset to browse to for transient profiles.
+	if (IsEditingTransientProfile())
+	{
+		return false;
+	}
+
+	return FAssetEditorToolkit::IsFindInContentBrowserButtonVisible();
+}
+
 UE::Editor::Toolbars::ECreateStatusBarOptions FMediaProfileEditor::GetStatusBarCreationOptions() const
 {
 	using namespace UE::Editor::Toolbars;

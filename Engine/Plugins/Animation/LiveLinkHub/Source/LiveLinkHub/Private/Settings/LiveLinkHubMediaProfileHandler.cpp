@@ -4,15 +4,16 @@
 
 #include "Editor.h"
 #include "Engine/EngineCustomTimeStep.h"
+#include "Engine/SystemTimeTimecodeProvider.h"
 #include "Engine/TimecodeProvider.h"
 #include "MediaOutput.h"
-#include "MediaProfileMenus.h"
 #include "MediaSource.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
 #include "Profile/MediaProfileSettings.h"
 #include "Settings/LiveLinkHubSessionExtraData_MediaProfile.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "TimecodeCustomTimeStep.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -22,14 +23,20 @@ FLiveLinkHubMediaProfileHandler::FLiveLinkHubMediaProfileHandler()
 {
 	RegisterExtraDataHandler();
 
-	// Bind to the transient profile creation delegate so that we are the single owner
-	// of the transient UMediaProfile, avoiding duplicate objects in the transient package.
-	UE::MediaProfile::Menus::OnCreateTransientMediaProfile().BindRaw(this, &FLiveLinkHubMediaProfileHandler::GetOrCreateTransientMediaProfile);
+	// Listen for profile changes so we can adopt transient profiles created by other systems
+	// (e.g. MediaProfileMenus) and ensure they have default timing instances.
+	MediaProfileChangedHandle = IMediaProfileManager::Get().OnMediaProfileChanged().AddRaw(
+		this, &FLiveLinkHubMediaProfileHandler::OnMediaProfileChanged);
 }
 
 FLiveLinkHubMediaProfileHandler::~FLiveLinkHubMediaProfileHandler()
 {
-	UE::MediaProfile::Menus::OnCreateTransientMediaProfile().Unbind();
+	if (MediaProfileChangedHandle.IsValid()
+		&& FModuleManager::Get().IsModuleLoaded(TEXT("MediaProfile")))
+	{
+		IMediaProfileManager::Get().OnMediaProfileChanged().Remove(MediaProfileChangedHandle);
+	}
+
 	UnregisterExtraDataHandler();
 }
 
@@ -46,7 +53,9 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionSaving(ULiveLinkHubSessi
 
 	// Clear previous preset state.
 	Preset.MediaSources.Empty();
+	Preset.MediaSourceLabels.Empty();
 	Preset.MediaOutputs.Empty();
+	Preset.MediaOutputLabels.Empty();
 	Preset.TimecodeProvider = nullptr;
 	Preset.CustomTimeStep = nullptr;
 	Preset.bOverrideTimecodeProvider = false;
@@ -69,6 +78,7 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionSaving(ULiveLinkHubSessi
 			if (UMediaSource* DuplicatedSource = DuplicateObject<UMediaSource>(Source, InExtraData))
 			{
 				Preset.MediaSources.Add(DuplicatedSource);
+				Preset.MediaSourceLabels.Add(Profile->GetLabelForMediaSource(i));
 			}
 			else
 			{
@@ -86,6 +96,7 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionSaving(ULiveLinkHubSessi
 			if (UMediaOutput* DuplicatedOutput = DuplicateObject<UMediaOutput>(Output, InExtraData))
 			{
 				Preset.MediaOutputs.Add(DuplicatedOutput);
+				Preset.MediaOutputLabels.Add(Profile->GetLabelForMediaOutput(i));
 			}
 			else
 			{
@@ -137,7 +148,7 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 
 	if (!InExtraData)
 	{
-		// New/empty session — no media profile to restore.
+		// New/empty session - no media profile to restore.
 		bEditorWasOpenBeforeClear = false;
 		return;
 	}
@@ -166,13 +177,20 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 
 	// Restore only profile-owned sources. Device-injected sources will be re-added
 	// by their own session restore handlers (e.g. LiveLinkDevice streaming capability).
-	for (UMediaSource* Source : Preset.MediaSources)
+	for (int32 i = 0; i < Preset.MediaSources.Num(); ++i)
 	{
+		UMediaSource* Source = Preset.MediaSources[i];
 		if (Source)
 		{
 			if (UMediaSource* DuplicatedSource = DuplicateObject<UMediaSource>(Source, Profile))
 			{
 				Profile->AddMediaSource(DuplicatedSource);
+
+				// Restore the user-defined label so the editor layout can match panels by name.
+				if (Preset.MediaSourceLabels.IsValidIndex(i))
+				{
+					Profile->SetLabelForMediaSource(Profile->NumMediaSources() - 1, Preset.MediaSourceLabels[i]);
+				}
 			}
 			else
 			{
@@ -182,13 +200,20 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 	}
 
 	// Restore profile-owned outputs.
-	for (UMediaOutput* Output : Preset.MediaOutputs)
+	for (int32 i = 0; i < Preset.MediaOutputs.Num(); ++i)
 	{
+		UMediaOutput* Output = Preset.MediaOutputs[i];
 		if (Output)
 		{
 			if (UMediaOutput* DuplicatedOutput = DuplicateObject<UMediaOutput>(Output, Profile))
 			{
 				Profile->AddMediaOutput(DuplicatedOutput);
+
+				// Restore the user-defined label.
+				if (Preset.MediaOutputLabels.IsValidIndex(i))
+				{
+					Profile->SetLabelForMediaOutput(Profile->NumMediaOutputs() - 1, Preset.MediaOutputLabels[i]);
+				}
 			}
 			else
 			{
@@ -210,13 +235,16 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 	}
 	Profile->bOverrideCustomTimeStep = Preset.bOverrideCustomTimeStep;
 
+	// Ensure default timing instances exist even if the preset didn't have them.
+	EnsureDefaultTimingInstances(Profile);
+
 	// Ensure the proxy arrays match the restored source/output counts BEFORE Apply() runs.
 	// Apply() calls FixNumSourcesAndOutputs() which resizes MediaSources/MediaOutputs to match
-	// the proxy count — if proxies aren't set up first, our restored arrays get wiped to zero.
+	// the proxy count - if proxies aren't set up first, our restored arrays get wiped to zero.
 	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(Profile->NumMediaSources(), false);
 	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(Profile->NumMediaOutputs(), false);
 
-	// Set as the current media profile — this calls Apply().
+	// Set as the current media profile - this calls Apply().
 	IMediaProfileManager::Get().SetCurrentMediaProfile(Profile);
 
 	UE_LOG(LogLiveLinkHubMediaProfile, Log, TEXT("Restored media profile: %d sources, %d outputs"),
@@ -230,22 +258,41 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 	}
 }
 
-UMediaProfile* FLiveLinkHubMediaProfileHandler::GetOrCreateTransientMediaProfile()
+void FLiveLinkHubMediaProfileHandler::OnMediaProfileChanged(UMediaProfile* PreviousProfile, UMediaProfile* NewProfile)
 {
-	if (!TransientMediaProfile.IsValid())
+	if (!NewProfile)
 	{
-		CreateTransientMediaProfile();
-
-		// Also set it as the current profile.
-		IMediaProfileManager::Get().SetCurrentMediaProfile(TransientMediaProfile.Get());
+		return;
 	}
 
-	return TransientMediaProfile.Get();
+	// If a transient profile was created externally (e.g. by MediaProfileMenus), adopt it
+	// so that we track it and can add default timing instances.
+	if (NewProfile->GetPackage() == GetTransientPackage() && NewProfile != TransientMediaProfile.Get())
+	{
+		TransientMediaProfile = TStrongObjectPtr<UMediaProfile>(NewProfile);
+		EnsureDefaultTimingInstances(NewProfile);
+	}
 }
 
-UMediaProfile* FLiveLinkHubMediaProfileHandler::GetTransientMediaProfile() const
+void FLiveLinkHubMediaProfileHandler::EnsureDefaultTimingInstances(UMediaProfile* Profile)
 {
-	return TransientMediaProfile.Get();
+	if (!Profile)
+	{
+		return;
+	}
+
+	// Populate default timecode provider and custom time step so the editor shows
+	// editable instances immediately. USystemTimeTimecodeProvider is always valid
+	// (no LiveLink subject required).
+	if (!Profile->TimecodeProvider)
+	{
+		Profile->TimecodeProvider = NewObject<USystemTimeTimecodeProvider>(Profile);
+	}
+
+	if (!Profile->CustomTimeStep)
+	{
+		Profile->CustomTimeStep = NewObject<UTimecodeCustomTimeStep>(Profile);
+	}
 }
 
 UMediaProfile* FLiveLinkHubMediaProfileHandler::CreateTransientMediaProfile()
@@ -253,6 +300,8 @@ UMediaProfile* FLiveLinkHubMediaProfileHandler::CreateTransientMediaProfile()
 	TransientMediaProfile.Reset();
 	
 	UMediaProfile* Profile = NewObject<UMediaProfile>(GetTransientPackage());
+
+	EnsureDefaultTimingInstances(Profile);
 
 	TransientMediaProfile = TStrongObjectPtr<UMediaProfile>(Profile);
 	return Profile;
