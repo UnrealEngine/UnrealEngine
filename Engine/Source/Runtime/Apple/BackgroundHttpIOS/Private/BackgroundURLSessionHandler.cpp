@@ -377,6 +377,7 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 - (void)SaveFileHashHelperState;
 - (NSString*)GetTempPathForURL:(NSURL* _Nonnull)URL WithRequestID:(NSString*)RequestID;
 - (NSMutableArray<__kindof NSURL*>*)ReorderCDNsByReachability:(NSMutableArray<__kindof NSURL*>*)URLs;
+- (NSMutableArray<__kindof NSURL*>*)OrderURLs:(NSArray<__kindof NSURL*>*)Candidates ByCDNs:(NSArray<__kindof FBackgroundNSURLCDNInfo*>*)CDNs;
 - (NSArray<__kindof FBackgroundNSURLCDNInfo*>*)GetCDNInfo;
 - (NSURLSessionDownloadTask*)CreateDownloadForURL:(NSURL* _Nonnull)URL WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData;
 - (NSURLSessionDownloadTask*)CreateDownloadForResumeData:(NSData* _Nonnull)ResumeData WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData;
@@ -439,6 +440,7 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 	std::promise<void> _AllDownloadsPromise;
 	std::future<void> _AllDownloadsFuture;
 	NSMutableArray<__kindof FBackgroundNSURLCDNInfo*>* _CDNInfo;
+	NSObject* _CDNProbeGate; // Serializes HEAD probes in ReorderCDNsByReachability
 	NSTimer* _ForegroundStaleDownloadCheckTimer;
 	BackgroundHttpFileHashHelperPtr _HelperPtr;
 	int32 _MaximumConnectionsPerHost;
@@ -548,6 +550,7 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	_AllDownloadsFuture = _AllDownloadsPromise.get_future();
 	_NextDownloadId = InvalidDownloadId + 1;
 	_CDNInfo = [NSMutableArray new];
+	_CDNProbeGate = [NSObject new];
 	_ForegroundStaleDownloadCheckTimer = nil;
 	_bAnyTaskDidCompleteWithError = false;
 
@@ -670,6 +673,12 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 		_CDNInfo = nil;
 	}
 
+	if (_CDNProbeGate != nil)
+	{
+		[_CDNProbeGate release];
+		_CDNProbeGate = nil;
+	}
+
 	if (_ForegroundStaleDownloadCheckTimer != nil)
 	{
 		[_ForegroundStaleDownloadCheckTimer release];
@@ -724,6 +733,37 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	}
 }
 
+// Orders candidate URLs by their matching CDN, just appending any candidate without a match.
+- (NSMutableArray<__kindof NSURL*>*)OrderURLs:(NSArray<__kindof NSURL*>*)Candidates ByCDNs:(NSArray<__kindof FBackgroundNSURLCDNInfo*>*)CDNs
+{
+	// Array sizes are assumed small enough that hashmap is not needed
+
+	NSMutableArray<__kindof NSURL*>* Result = [NSMutableArray arrayWithCapacity:[Candidates count]];
+
+	for (FBackgroundNSURLCDNInfo* Info in CDNs)
+	{
+		for (NSURL* URL in Candidates)
+		{
+			if ([Info.CDNHost isEqualToString:URL.host])
+			{
+				[Result addObject:URL];
+				break;
+			}
+		}
+	}
+
+	// Add CDN's that weren't present at first lookup
+	for (NSURL* URL in Candidates)
+	{
+		if (![Result containsObject:URL])
+		{
+			[Result addObject:URL];
+		}
+	}
+
+	return Result;
+}
+
 - (NSMutableArray<__kindof NSURL*>*)ReorderCDNsByReachability:(NSMutableArray<__kindof NSURL*>*)URLs
 {
 	if (_HeadRequestTimeout == 0 || [URLs count] == 0)
@@ -731,98 +771,128 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 		return URLs;
 	}
 
+	// Fast path: re-uses existing CDN info.
 	@synchronized (_CDNInfo)
 	{
-		if ([_CDNInfo count] == 0)
+		if ([_CDNInfo count] != 0)
 		{
-			UE_DNLD_LOG(@"Starting to check for CDN reachability");
-			
-			std::shared_ptr<std::atomic<int32>> PendingTasks = std::make_shared<std::atomic<int32>>();
-			std::shared_ptr<std::promise<void>> PendingTasksFinished = std::make_shared<std::promise<void>>();
-			std::shared_ptr<std::atomic<bool>> WaitingForTasksCompletionHandlers = std::make_shared<std::atomic<bool>>(true);
+			return [self OrderURLs:URLs ByCDNs:_CDNInfo];
+		}
+	}
 
-			PendingTasks->fetch_add((int32)URLs.count);
-
-			NSDate* StartTime = [NSDate date];
-
-			for (NSURL* URL in URLs)
+	// We only allow a single-fligh CDN info update.
+	@synchronized (_CDNProbeGate)
+	{
+		// A prior gate holder may have already published the info.
+		@synchronized (_CDNInfo)
+		{
+			if ([_CDNInfo count] != 0)
 			{
-				NSMutableURLRequest* Request = [NSMutableURLRequest requestWithURL:URL];
-				// Use HEAD request because we want the smallest response possible from the CDN to see if the connection works at all.
-				[Request setHTTPMethod:@"HEAD"];
-
-				UE_DNLD_LOG(@"Create data task for '%@'", Request.URL.absoluteString);
-
-				// Note, completion handler might be invoked after end of this method.
-				NSURLSessionDataTask* Task = [_HeadRequestSession dataTaskWithRequest:Request completionHandler:^(NSData* _Nullable Data, NSURLResponse* _Nullable Response, NSError* _Nullable Error)
-				{
-					// The delegate can be invoked from other thread way past invalidateAndCancel,
-					// we cannot modify _CDNInfo without synchronization.
-					if (!WaitingForTasksCompletionHandlers->load())
-					{
-						return;
-					}
-
-					const NSTimeInterval ResponseTime = -[StartTime timeIntervalSinceNow];
-
-					bool bIsOk = false;
-					const bool bIsTimeout = (Error != nil) ? (Error.code == NSURLErrorTimedOut || Error.code == NSURLErrorCancelled) : false;
-
-					if (Response != nil && [Response isKindOfClass:[NSHTTPURLResponse class]])
-					{
-						NSHTTPURLResponse* HTTPResponse = (NSHTTPURLResponse*)Response;
-						UE_DNLD_LOG(@"Finished data task for '%@' (host '%@') with status code %li and response time %f", Request.URL.absoluteString, Request.URL.host, HTTPResponse.statusCode, ResponseTime);
-
-						if (HTTPResponse.statusCode < HTTPStatusCodeErrorBadRequest)
-						{
-							bIsOk = true;
-						}
-					}
-					else
-					{
-						UE_DNLD_LOG(@"Finished data task for '%@' with error '%@' (%i, %i) and response time %f", Request.URL.absoluteString, (Error != nil ? Error.localizedDescription : @"nil"), (Error != nil ? (int32)Error.code : 0), bIsTimeout ? 1 : 0, ResponseTime);
-					}
-
-					FBackgroundNSURLCDNInfo* Info = [[FBackgroundNSURLCDNInfo alloc] init];
-					[Info SetFromURL:Request.URL];
-					if (bIsOk)
-					{
-						[Info setResponse:EBackgroundNSURLCDNInfoResponse::Ok];
-					}
-					else if (bIsTimeout)
-					{
-						[Info setResponse:EBackgroundNSURLCDNInfoResponse::Timeout];
-					}
-					else
-					{
-						[Info setResponse:EBackgroundNSURLCDNInfoResponse::Error];
-					}
-					[Info setResponseTime:ResponseTime];
-					[_CDNInfo addObject:Info];
-					[Info release];
-
-					if (PendingTasks->fetch_add(-1) <= 1)
-					{
-						UE_DNLD_LOG(@"Finished all data tasks for CDN reachability");
-						PendingTasksFinished->set_value();
-					}
-				}];
-				[Task setPriority:NSURLSessionTaskPriorityHigh];
-				[Task resume];
+				return [self OrderURLs:URLs ByCDNs:_CDNInfo];
 			}
+		}
 
-			PendingTasksFinished->get_future().wait_for(std::chrono::milliseconds(_HeadRequestTimeout));
-			UE_DNLD_LOG(@"Finished waiting for CDN reachability");
+		UE_DNLD_LOG(@"Starting to check for CDN reachability");
 
-			WaitingForTasksCompletionHandlers->store(false);
-			[_HeadRequestSession resetWithCompletionHandler:^{}];
+		// Requests will put results into a local Pending state, which is later
+		// published into _CDNInfo.
+		NSMutableArray<__kindof FBackgroundNSURLCDNInfo*>* Pending = [NSMutableArray array];
 
+		std::shared_ptr<std::atomic<int32>> InflightCount = std::make_shared<std::atomic<int32>>((int32)URLs.count);
+		std::shared_ptr<std::promise<void>> Done = std::make_shared<std::promise<void>>();
+		std::shared_ptr<std::atomic<bool>> AcceptWrites = std::make_shared<std::atomic<bool>>(true);
+
+		NSDate* StartTime = [NSDate date];
+
+		for (NSURL* URL in URLs)
+		{
+			NSMutableURLRequest* Request = [NSMutableURLRequest requestWithURL:URL];
+			// Use HEAD request because we want the smallest response possible from the CDN to see if the connection works at all.
+			[Request setHTTPMethod:@"HEAD"];
+
+			UE_DNLD_LOG(@"Create data task for '%@'", Request.URL.absoluteString);
+
+			// Note, completion handler might be invoked after end of this method.
+			NSURLSessionDataTask* Task = [_HeadRequestSession dataTaskWithRequest:Request completionHandler:^(NSData* _Nullable Data, NSURLResponse* _Nullable Response, NSError* _Nullable Error)
+			{
+				// Fast reject — handler may fire after wait_for; skipping the decrement is fine since Done is no longer awaited.
+				if (!AcceptWrites->load())
+				{
+					return;
+				}
+
+				const NSTimeInterval ResponseTime = -[StartTime timeIntervalSinceNow];
+
+				bool bIsOk = false;
+				const bool bIsTimeout = (Error != nil) ? (Error.code == NSURLErrorTimedOut || Error.code == NSURLErrorCancelled) : false;
+
+				if (Response != nil && [Response isKindOfClass:[NSHTTPURLResponse class]])
+				{
+					NSHTTPURLResponse* HTTPResponse = (NSHTTPURLResponse*)Response;
+					UE_DNLD_LOG(@"Finished data task for '%@' (host '%@') with status code %li and response time %f", Request.URL.absoluteString, Request.URL.host, HTTPResponse.statusCode, ResponseTime);
+
+					if (HTTPResponse.statusCode < HTTPStatusCodeErrorBadRequest)
+					{
+						bIsOk = true;
+					}
+				}
+				else
+				{
+					UE_DNLD_LOG(@"Finished data task for '%@' with error '%@' (%i, %i) and response time %f", Request.URL.absoluteString, (Error != nil ? Error.localizedDescription : @"nil"), (Error != nil ? (int32)Error.code : 0), bIsTimeout ? 1 : 0, ResponseTime);
+				}
+
+				FBackgroundNSURLCDNInfo* Info = [[FBackgroundNSURLCDNInfo alloc] init];
+				[Info SetFromURL:Request.URL];
+				if (bIsOk)
+				{
+					[Info setResponse:EBackgroundNSURLCDNInfoResponse::Ok];
+				}
+				else if (bIsTimeout)
+				{
+					[Info setResponse:EBackgroundNSURLCDNInfoResponse::Timeout];
+				}
+				else
+				{
+					[Info setResponse:EBackgroundNSURLCDNInfoResponse::Error];
+				}
+				[Info setResponseTime:ResponseTime];
+
+				@synchronized (Pending)
+				{
+					if (AcceptWrites->load())
+					{
+						[Pending addObject:Info];
+					}
+				}
+				[Info release];
+
+				if (InflightCount->fetch_sub(1) == 1)
+				{
+					UE_DNLD_LOG(@"Finished all data tasks for CDN reachability");
+					Done->set_value();
+				}
+			}];
+			[Task setPriority:NSURLSessionTaskPriorityHigh];
+			[Task resume];
+		}
+
+		Done->get_future().wait_for(std::chrono::milliseconds(_HeadRequestTimeout));
+		UE_DNLD_LOG(@"Finished waiting for CDN reachability");
+
+		AcceptWrites->store(false);
+		[_HeadRequestSession resetWithCompletionHandler:^{}];
+
+		// AcceptWrites was flipped above, so any handler entering Pending now reads
+		// false and skips. So either task added info or won't touch it (in a case of
+		// timeout).
+		@synchronized (Pending)
+		{
 			for (NSUInteger URLIndex = 0; URLIndex < [URLs count]; URLIndex++)
 			{
 				NSURL* URL = [URLs objectAtIndex:URLIndex];
 				bool bFoundCDNInfo = false;
 
-				for (FBackgroundNSURLCDNInfo* Info in _CDNInfo)
+				for (FBackgroundNSURLCDNInfo* Info in Pending)
 				{
 					if ([Info.CDNHost isEqualToString:URL.host])
 					{
@@ -839,12 +909,12 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 					// If cdn/networking hasn't provided us with any info, consider request timed out
 					[Info setResponse:EBackgroundNSURLCDNInfoResponse::Timeout];
 					[Info setProvidedOrder:URLIndex];
-					[_CDNInfo addObject:Info];
+					[Pending addObject:Info];
 					[Info release];
 				}
 			}
-			
-			[_CDNInfo sortUsingComparator:^NSComparisonResult(FBackgroundNSURLCDNInfo* _Nonnull A, FBackgroundNSURLCDNInfo* _Nonnull B)
+
+			[Pending sortUsingComparator:^NSComparisonResult(FBackgroundNSURLCDNInfo* _Nonnull A, FBackgroundNSURLCDNInfo* _Nonnull B)
 			{
 				const double KeyA = [A SortingKeyWith:_bCDNReorderByPingTime];
 				const double KeyB = [B SortingKeyWith:_bCDNReorderByPingTime];
@@ -863,35 +933,19 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 				}
 			}];
 
-			for (NSUInteger i = 0; i < [_CDNInfo count]; i++)
+			for (NSUInteger i = 0; i < [Pending count]; i++)
 			{
-				FBackgroundNSURLCDNInfo* Info = [_CDNInfo objectAtIndex:i];
+				FBackgroundNSURLCDNInfo* Info = [Pending objectAtIndex:i];
 				UE_DNLD_LOG(@"%lu CDN '%@' AbsoluteURL '%@' Response:%u ResponseTime:%f ProvidedOrder:%lu SortingKey:%f", i, Info.CDNHost, Info.CDNAbsoluteURL, Info.Response, Info.ResponseTime, (unsigned long)Info.ProvidedOrder, [Info SortingKeyWith:_bCDNReorderByPingTime]);
 			}
 		}
 
-		// Array sizes are assumed small enough that hashmap is not needed
-		NSMutableArray<__kindof NSURL*>* Result = [NSMutableArray arrayWithCapacity:[URLs count]];
+		NSMutableArray<__kindof NSURL*>* Result = [self OrderURLs:URLs ByCDNs:Pending];
 
-		for (FBackgroundNSURLCDNInfo* Info in _CDNInfo)
+		// _CDNInfo is write-once, published under the  _CDNProbeGate.
+		@synchronized (_CDNInfo)
 		{
-			for (NSURL* URL in URLs)
-			{
-				if ([Info.CDNHost isEqualToString:URL.host])
-				{
-					[Result addObject:URL];
-					break;
-				}
-			}
-		}
-
-		// Add CDN's that weren't present at first lookup
-		for (NSURL* URL in URLs)
-		{
-			if (![Result containsObject:URL])
-			{
-				[Result addObject:URL];
-			}
+			[_CDNInfo addObjectsFromArray:Pending];
 		}
 
 		return Result;
@@ -902,7 +956,7 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 {
 	@synchronized (_CDNInfo)
 	{
-		return _CDNInfo;
+		return [[_CDNInfo copy] autorelease];
 	}
 }
 
