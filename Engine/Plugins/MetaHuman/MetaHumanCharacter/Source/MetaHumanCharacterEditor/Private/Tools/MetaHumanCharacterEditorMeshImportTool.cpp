@@ -648,6 +648,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
 	FFitToTargetOptions Options;
 	Options.AlignmentOptions = EAlignmentOptions::None;
+	FaceState->ClearFromBodyVertexDeltas();
 	FaceState->FitFromBodyVertices(BodyState->GetVerticesAndVertexNormals().Vertices, Options);
 	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState);
 
