@@ -32,7 +32,7 @@ public:
 	UFUNCTION(meta=(AICallable), Category = "Dataflow|Graph")
 	static FString CreateGraph(
 		const FString& Name,
-		const FString& Path = TEXT("/Game/Dataflow"));
+		const FString& Path);
 
 	/**
 	 * Returns the complete structure of a Dataflow graph including all nodes and connections.
@@ -230,4 +230,83 @@ public:
 	 */
 	UFUNCTION(meta=(AICallable), Category = "Dataflow|Comments")
 	static void RemoveCommentBox(UDataflow* Graph, const FString& CommentId);
+
+	// Assets ----------------------------------------------------------------------------------------------------------
+
+	/**
+	 * Returns a JSON list of every UClass that can host an embedded Dataflow graph
+	 * (i.e. implements IDataflowInstanceInterface). Each entry has "className",
+	 * "displayName", and "modulePath" fields.
+	 *
+	 * Use the "className" value as input to CreateDataflowCompatibleAsset or
+	 * ListDataflowTemplatesForAssetClass.
+	 *
+	 * @return JSON array of compatible asset type descriptors
+	 */
+	UFUNCTION(meta=(AICallable), Category = "Dataflow|Assets")
+	static FString ListDataflowCompatibleAssetTypes();
+
+	/**
+	 * Creates a new Dataflow-compatible asset (e.g. ChaosClothAsset, GeometryCollection,
+	 * FleshAsset, GroomAsset) with an empty embedded Dataflow graph.
+	 *
+	 * @param ClassName - Asset class name with or without the "U"/"A" prefix
+	 *                    (e.g. "ChaosClothAsset" or "UChaosClothAsset")
+	 * @param Name      - Name for the new asset
+	 * @param Path      - Content folder path where the asset should be created. Defaults to "/Game/Dataflow"
+	 * @return The full asset path of the created asset, or empty string on failure
+	 */
+	UFUNCTION(meta=(AICallable), Category = "Dataflow|Assets")
+	static FString CreateDataflowCompatibleAsset(
+		const FString& ClassName,
+		const FString& Name,
+		const FString& Path = TEXT("/Game/Dataflow"));
+
+	/**
+	 * Creates a new Dataflow-compatible asset and initialises its embedded Dataflow graph
+	 * from a registered template in one step.
+	 *
+	 * @param ClassName  - Asset class name with or without the "U"/"A" prefix
+	 * @param Name       - Name for the new asset
+	 * @param Path       - Content folder path
+	 * @param TemplateId - Template identifier returned by ListDataflowTemplatesForAssetClass.
+	 *                     Pass an empty string to create with an empty embedded graph
+	 *                     (equivalent to CreateDataflowCompatibleAsset).
+	 * @return The full asset path of the created asset, or empty string on failure
+	 */
+	UFUNCTION(meta=(AICallable), Category = "Dataflow|Assets")
+	static FString CreateDataflowCompatibleAssetFromTemplate(
+		const FString& ClassName,
+		const FString& Name,
+		const FString& Path,
+		const FString& TemplateId);
+
+	// Templates -------------------------------------------------------------------------------------------------------
+
+	/**
+	 * Returns a JSON list of Dataflow templates registered for the given asset class.
+	 * Templates registered for parent classes are included (class hierarchy walk).
+	 *
+	 * @param ClassName     - Asset class name with or without the "U"/"A" prefix
+	 * @param bIncludeBlank - When true, include a "Blank" option (empty graph) at the start
+	 * @return JSON array of `{ "templateId", "displayName", "tooltip" }` objects.
+	 *         "templateId" is opaque - pass it back to AssignDataflowTemplate or
+	 *         CreateDataflowCompatibleAssetFromTemplate.
+	 */
+	UFUNCTION(meta=(AICallable), Category = "Dataflow|Templates")
+	static FString ListDataflowTemplatesForAssetClass(
+		const FString& ClassName,
+		const bool bIncludeBlank = true);
+
+	/**
+	 * Assigns a Dataflow template to an existing Dataflow-compatible asset by duplicating
+	 * the template graph and embedding it. Replaces any existing embedded graph.
+	 *
+	 * @param Asset      - The target asset (must implement IDataflowInstanceInterface)
+	 * @param TemplateId - Template identifier returned by ListDataflowTemplatesForAssetClass.
+	 *                     Pass an empty string to assign a fresh empty graph.
+	 * @return true on success, false on failure
+	 */
+	UFUNCTION(meta=(AICallable), Category = "Dataflow|Templates")
+	static bool AssignDataflowTemplate(UObject* Asset, const FString& TemplateId);
 };

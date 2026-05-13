@@ -2,16 +2,20 @@
 
 #include "DataflowAgentToolset.h"
 
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "Dataflow/DataflowAssetEditUtils.h"
 #include "Dataflow/DataflowConnection.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowGraph.h"
 #include "Dataflow/DataflowInputOutput.h"
+#include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowTemplateRegistry.h"
 #include "Dataflow/DataflowVariableNodes.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -28,6 +32,7 @@
 #include "ScopedTransaction.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectIterator.h"
@@ -216,6 +221,54 @@ namespace DataflowAgentToolset
 	{
 		if (!EdNode) return nullptr;
 		return UDataflow::GetDataflowAssetFromEdGraph(EdNode->GetGraph());
+	}
+
+	/**
+	 * Resolve a Dataflow-compatible asset UClass from a user-supplied name.
+	 * Accepts short names ("ChaosClothAsset"), prefixed names ("UChaosClothAsset"),
+	 * or full path names ("/Script/ChaosClothAssetEngine.ChaosClothAsset").
+	 * Validates the class implements IDataflowInstanceInterface and is not abstract/deprecated.
+	 * Returns nullptr (and raises a script error) on failure.
+	 */
+	static UClass* ResolveDataflowCompatibleClass(const FString& ClassName)
+	{
+		if (ClassName.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("ClassName must be provided"));
+			return nullptr;
+		}
+
+		// TryFindTypeSlow handles both full path names and short names without the U/A prefix
+		// (UClass::GetName() omits the prefix). FindClass below covers the "UChaosClothAsset"
+		// form where the caller included the prefix.
+		UClass* Class = UClass::TryFindTypeSlow<UClass>(ClassName);
+		if (!Class)
+		{
+			Class = FindClass(FName(*ClassName));
+		}
+		if (!Class)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Unknown class '%s'"), *ClassName));
+			return nullptr;
+		}
+
+		if (Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Class '%s' is abstract or deprecated"), *ClassName));
+			return nullptr;
+		}
+
+		if (!Class->ImplementsInterface(UDataflowInstanceInterface::StaticClass()))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Class '%s' is not Dataflow-compatible (does not implement IDataflowInstanceInterface)"),
+				*ClassName));
+			return nullptr;
+		}
+
+		return Class;
 	}
 }
 
@@ -1108,4 +1161,211 @@ void UDataflowAgentToolset::RemoveCommentBox(UDataflow* Graph, const FString& Co
 	Graph->Modify();
 	Graph->RemoveNode(FoundComment, /*bBreakLinks=*/false);
 	Graph->MarkPackageDirty();
+}
+
+// ---------------------------------------------------------------------------
+// Assets
+// ---------------------------------------------------------------------------
+
+FString UDataflowAgentToolset::ListDataflowCompatibleAssetTypes()
+{
+	TArray<TSharedPtr<FJsonValue>> Result;
+	const UClass* const Interface = UDataflowInstanceInterface::StaticClass();
+
+	for (TObjectIterator<UClass> It; It; ++It)
+	{
+		UClass* const Class = *It;
+		if (Class == Interface) continue;
+		if (Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Interface)) continue;
+		if (!Class->ImplementsInterface(Interface)) continue;
+
+		TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
+		Entry->SetStringField(TEXT("className"), Class->GetName());
+		Entry->SetStringField(TEXT("displayName"), Class->GetDisplayNameText().ToString());
+		Entry->SetStringField(TEXT("modulePath"), Class->GetPathName());
+		Result.Add(MakeShared<FJsonValueObject>(Entry));
+	}
+
+	return DataflowAgentToolset::JsonArrayToString(Result);
+}
+
+namespace DataflowAgentToolset
+{
+	/**
+	 * Shared implementation for CreateDataflowCompatibleAsset and
+	 * CreateDataflowCompatibleAssetFromTemplate. Pass nullptr for TemplatePath when
+	 * no template is desired (the embedded graph is still created, empty).
+	 */
+	static FString CreateDataflowCompatibleAssetImpl(
+		const FString& ClassName,
+		const FString& Name,
+		const FString& Path,
+		const FString* TemplatePath)
+	{
+		if (Name.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Name parameter must be provided"));
+			return {};
+		}
+
+		UClass* const Class = ResolveDataflowCompatibleClass(ClassName);
+		if (!Class)
+		{
+			return {};
+		}
+
+		const FString TargetPath = Path.IsEmpty() ? TEXT("/Game") : Path;
+		const FString FullPath = TargetPath / Name;
+
+		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
+		FString UniquePackageName;
+		FString UniqueAssetName;
+		AssetToolsModule.Get().CreateUniqueAssetName(FullPath, FString(), UniquePackageName, UniqueAssetName);
+
+		UPackage* const Package = CreatePackage(*UniquePackageName);
+		if (!Package)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Could not create package '%s'"), *UniquePackageName));
+			return {};
+		}
+
+		// FactoryCreateNew requires a non-null TemplatePath pointer to take the
+		// embedded-Dataflow path (see AssetDefinition_DataflowAsset.cpp:650). An
+		// empty string falls through to a fresh empty graph; a non-empty string
+		// loads and duplicates the template.
+		const FString EmptyTemplatePath;
+		const FString* const PathToUse = TemplatePath ? TemplatePath : &EmptyTemplatePath;
+		constexpr EObjectFlags Flags = RF_Public | RF_Standalone | RF_Transactional;
+
+		UObject* const NewAsset = UE::DataflowAssetDefinitionHelpers::FactoryCreateNew(
+			Class,
+			Package,
+			FName(*UniqueAssetName),
+			Flags,
+			PathToUse,
+			/*bEmbedDataflow=*/true,
+			/*AssetPrefix=*/nullptr);
+
+		if (!NewAsset)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Could not create asset '%s' of class '%s'"), *UniqueAssetName, *ClassName));
+			return {};
+		}
+
+		FAssetRegistryModule::AssetCreated(NewAsset);
+		NewAsset->MarkPackageDirty();
+		return NewAsset->GetPathName();
+	}
+}
+
+FString UDataflowAgentToolset::CreateDataflowCompatibleAsset(
+	const FString& ClassName,
+	const FString& Name,
+	const FString& Path)
+{
+	return DataflowAgentToolset::CreateDataflowCompatibleAssetImpl(ClassName, Name, Path, /*TemplatePath=*/nullptr);
+}
+
+FString UDataflowAgentToolset::CreateDataflowCompatibleAssetFromTemplate(
+	const FString& ClassName,
+	const FString& Name,
+	const FString& Path,
+	const FString& TemplateId)
+{
+	return DataflowAgentToolset::CreateDataflowCompatibleAssetImpl(ClassName, Name, Path, &TemplateId);
+}
+
+// ---------------------------------------------------------------------------
+// Templates
+// ---------------------------------------------------------------------------
+
+FString UDataflowAgentToolset::ListDataflowTemplatesForAssetClass(
+	const FString& ClassName,
+	const bool bIncludeBlank)
+{
+	UClass* const Class = DataflowAgentToolset::ResolveDataflowCompatibleClass(ClassName);
+	if (!Class)
+	{
+		return {};
+	}
+
+	const TArray<FDataflowTemplateOption> Options =
+		FDataflowTemplateRegistry::Get().GetTemplateOptions(Class, bIncludeBlank);
+
+	TArray<TSharedPtr<FJsonValue>> Result;
+	Result.Reserve(Options.Num());
+	for (const FDataflowTemplateOption& Option : Options)
+	{
+		TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
+		Entry->SetStringField(TEXT("templateId"), Option.TemplateId.ToString());
+		Entry->SetStringField(TEXT("displayName"), Option.DisplayName.ToString());
+		Entry->SetStringField(TEXT("tooltip"), Option.Tooltip.ToString());
+		Result.Add(MakeShared<FJsonValueObject>(Entry));
+	}
+
+	return DataflowAgentToolset::JsonArrayToString(Result);
+}
+
+bool UDataflowAgentToolset::AssignDataflowTemplate(UObject* Asset, const FString& TemplateId)
+{
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset parameter must be provided"));
+		return false;
+	}
+
+	if (!Asset->GetClass()->ImplementsInterface(UDataflowInstanceInterface::StaticClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Asset '%s' is not Dataflow-compatible (does not implement IDataflowInstanceInterface)"),
+			*Asset->GetName()));
+		return false;
+	}
+
+	// Load the template if a non-empty id was supplied. An empty id means "blank graph",
+	// matching the picker's NAME_None convention (AssetDefinition_DataflowAsset.cpp:255).
+	UDataflow* Source = nullptr;
+	if (!TemplateId.IsEmpty())
+	{
+		Source = LoadObject<UDataflow>(nullptr, *TemplateId);
+		if (!Source)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Could not load Dataflow template '%s'"), *TemplateId));
+			return false;
+		}
+	}
+
+	FScopedTransaction Transaction(INVTEXT("AssignDataflowTemplateToolCall"));
+	Asset->Modify();
+
+	// Mirror AssetDefinition_DataflowAsset.cpp:259-273: duplicate the template into the
+	// asset (or create a fresh empty graph), strip standalone flags, set transactional,
+	// and wire it up via the InstanceUtils helper.
+	UDataflow* const Embedded = Source
+		? DuplicateObject<UDataflow>(Source, Asset, TEXT("EmbeddedDataflow"))
+		: NewObject<UDataflow>(Asset, UDataflow::StaticClass(), TEXT("EmbeddedDataflow"), RF_Transactional);
+
+	if (!Embedded)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to create embedded Dataflow"));
+		return false;
+	}
+
+	if (Source)
+	{
+		Embedded->ClearFlags(RF_Public | RF_Standalone);
+		Embedded->SetFlags(RF_Transactional);
+	}
+
+	if (!UE::Dataflow::InstanceUtils::SetDataflowAssetOnObject(Embedded, Asset))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to assign embedded Dataflow to asset"));
+		return false;
+	}
+
+	Asset->MarkPackageDirty();
+	return true;
 }
