@@ -85,6 +85,8 @@ protected:
 					// Restore the PreviousSkinSettings of the tool to what we are applying so that
 					// new commands are created with the correct previous settings
 					SkinTool->PreviousSkinSettings = InSkinSettings;
+
+					SkinToolProperties->OnSkinToolCommandChangeApplied.Broadcast();
 				}
 			}
 		}

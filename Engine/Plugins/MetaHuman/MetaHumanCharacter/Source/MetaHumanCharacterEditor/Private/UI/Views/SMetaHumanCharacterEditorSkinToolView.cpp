@@ -625,6 +625,19 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateTextureSourceSe
 	TSharedRef<IStructureDetailsView> TextureSourcesDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, TextureSourcesResolutionsStruct);
 	check(TextureSourcesDetailsView->GetWidget().IsValid());
 
+	// Refresh on undo/redo.
+	SkinToolProperties->OnSkinToolCommandChangeApplied.AddSPLambda(this,
+		[WeakDetailsView = TWeakPtr<IStructureDetailsView>(TextureSourcesDetailsView)]()
+		{
+			if (const TSharedPtr<IStructureDetailsView> PinnedView = WeakDetailsView.Pin())
+			{
+				if (IDetailsView* InnerView = PinnedView->GetDetailsView())
+				{
+					InnerView->InvalidateCachedState();
+				}
+			}
+		});
+
 	TSharedRef<SHorizontalBox> ResolutionsPresetBox = SNew(SHorizontalBox);
 
 	for (ERequestTextureResolution Resolution : TEnumRange<ERequestTextureResolution>())
@@ -638,7 +651,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateTextureSourceSe
 			{			
 				return SkinToolProperties->DesiredTextureSourcesResolutions.AreAllResolutionsEqualTo(Resolution) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			})
-			.OnCheckStateChanged_Lambda([SkinToolProperties, Resolution](ECheckBoxState NewState)
+			.OnCheckStateChanged_Lambda([SkinToolProperties, Resolution, WeakDetailsView = TWeakPtr<IStructureDetailsView>(TextureSourcesDetailsView)](ECheckBoxState NewState)
 			{
 				SkinToolProperties->DesiredTextureSourcesResolutions.SetAllResolutionsTo(Resolution);
 
@@ -646,6 +659,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateTextureSourceSe
 
 				FPropertyChangedEvent ChangeEvent(TextureResolutionsProperty, EPropertyChangeType::ValueSet);
 				SkinToolProperties->PostEditChangeProperty(ChangeEvent);
+
+				// Refresh after direct memory write.
+				if (const TSharedPtr<IStructureDetailsView> PinnedView = WeakDetailsView.Pin())
+				{
+					if (IDetailsView* InnerView = PinnedView->GetDetailsView())
+					{
+						InnerView->InvalidateCachedState();
+					}
+				}
 			})
 			[
 				SNew(STextBlock)
