@@ -22,14 +22,15 @@ FSoundWaveScrubber::~FSoundWaveScrubber()
 {
 }
 
-void FSoundWaveScrubber::Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
+void FSoundWaveScrubber::Init(TSharedRef<const FSoundWaveProxy> InSoundWaveProxyRef, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
 {
-	check(InSoundWaveProxyPtr.IsValid());
-	SoundWaveProxyPtr = InSoundWaveProxyPtr;
+	SoundWaveDataPtr = InSoundWaveProxyRef->GetSoundWaveDataRef();
+	check(SoundWaveDataPtr.IsValid());
+	check(InSampleRate > 0);
 
 	AudioMixerSampleRate = InSampleRate;
-	SourceFileSampleRate = SoundWaveProxyPtr->GetSampleRate();
-	SourceFileDurationSeconds = SoundWaveProxyPtr->GetDuration();
+	SourceFileSampleRate = SoundWaveDataPtr->GetSampleRate();
+	SourceFileDurationSeconds = SoundWaveDataPtr->GetDuration();
 	NumChannels = InNumChannels;
 
 	TargetGrainDurationRange = { 0.4f, 0.05f };
@@ -49,6 +50,17 @@ void FSoundWaveScrubber::Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSa
 
 	// This could result in a decoder error if there is an issue with the sound wave proxy
 	DecodeToDataChunk(DecodedChunks[0], DecoderSeekTimeSeconds);
+}
+
+void FSoundWaveScrubber::Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
+{
+	if (!ensure(InSoundWaveProxyPtr))
+	{
+		return;
+	}
+
+	TSharedRef<const FSoundWaveProxy> ProxyRef = InSoundWaveProxyPtr->AsShared();
+	this->Init(ProxyRef, InSampleRate, InNumChannels, InPlayheadTimeSeconds);
 }
 
 int32 FSoundWaveScrubber::GetDecodedDataChunkIndexForCurrentReadIndex(int32 InReadFrameIndex)
@@ -107,7 +119,7 @@ void FSoundWaveScrubber::DecodeToDataChunk(FDecodedDataChunk& InOutDataChunk, fl
 	check(SourceFileSampleRate > 0.0f);
 	check(InDecoderSeekTimeSeconds >= 0.0f);
 	check(NumChannels > 0);
-	check(SoundWaveProxyPtr.IsValid());
+	check(SoundWaveDataPtr.IsValid());
 
 	if (!SoundWaveProxyPlayerPtr.IsValid())
 	{
@@ -115,16 +127,16 @@ void FSoundWaveScrubber::DecodeToDataChunk(FDecodedDataChunk& InOutDataChunk, fl
 		check(!bHasErrorWithDecoder);
 
 		// Create the proxy player, which is our decoder. Initialize it at the initial playhead time
-		int32 SourceFileNumChanels = SoundWaveProxyPtr->GetNumChannels();
+		int32 SourceFileNumChanels = SoundWaveDataPtr->GetNumChannels();
 		FSoundWaveProxyPlayer::FSettings ProxyPlayerSettings(SourceFileSampleRate, SourceFileNumChanels);
 		ProxyPlayerSettings.MaxDecodeSizeFrames = DecodedAudioSizeInSeconds * SourceFileSampleRate;
 		SoundWaveProxyPlayerPtr = FSoundWaveProxyPlayer::Create(ProxyPlayerSettings);
-		SoundWaveProxyPlayerPtr->SetSoundWave(SoundWaveProxyPtr);
+		SoundWaveProxyPlayerPtr->SetSoundWave(SoundWaveDataPtr.ToSharedRef());
 
 		if (!SoundWaveProxyPlayerPtr->IsPlayerValid())
 		{
 			bHasErrorWithDecoder = true;
-			UE_LOGF(LogAudioMixer, Warning, "Unable to make a Sound Wave Proxy Player for sound wave '%ls' in the sound wave scrubber.", *SoundWaveProxyPtr->GetFName().ToString());
+			UE_LOGF(LogAudioMixer, Warning, "Unable to make a Sound Wave Proxy Player for sound wave '%ls' in the sound wave scrubber.", *SoundWaveDataPtr->GetFName().ToString());
 			return;
 		}
 
@@ -231,7 +243,7 @@ int32 FSoundWaveScrubber::RenderAudio(TArrayView<float>& OutAudio)
 
 	// If we have an error with our decoder, we don't need to render audio
 	// To avoid spamming, we'll allow it to render silence
-	if (bHasErrorWithDecoder)
+	if (bHasErrorWithDecoder || !SoundWaveDataPtr.IsValid())
 	{
 		return OutAudio.Num();
 	}
@@ -530,10 +542,21 @@ void FSoundWaveScrubber::RenderActiveGrains(TArrayView<float>& OutAudio, int32 I
 	}
 }
 
-void FSoundWaveScrubberGenerator::Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
+void FSoundWaveScrubberGenerator::Init(TSharedRef<const FSoundWaveProxy> InSoundWaveProxyRef, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
 {
 	NumChannels = InNumChannels;
-	SoundWaveScrubber.Init(InSoundWaveProxyPtr, InSampleRate, InNumChannels, InPlayheadTimeSeconds);
+	SoundWaveScrubber.Init(InSoundWaveProxyRef, InSampleRate, InNumChannels, InPlayheadTimeSeconds);
+}
+
+void FSoundWaveScrubberGenerator::Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds)
+{
+	if (!ensure(InSoundWaveProxyPtr))
+	{
+		return;
+	}
+
+	TSharedRef<const FSoundWaveProxy> ProxyRef = InSoundWaveProxyPtr->AsShared();
+	this->Init(ProxyRef, InSampleRate, InNumChannels, InPlayheadTimeSeconds);
 }
 
 void FSoundWaveScrubberGenerator::SetIsScrubbing(bool bInIsScrubbing)
@@ -588,12 +611,12 @@ ISoundGeneratorPtr UScrubbedSound::CreateSoundGenerator(const FSoundGeneratorIni
 
 	if (SoundWaveToScrub)
 	{
-		FSoundWaveProxyPtr SoundWaveProxyPtr = SoundWaveToScrub->CreateSoundWaveProxy();
+		TSharedRef<const FSoundWaveProxy> SoundWaveProxyRef = SoundWaveToScrub->GetSoundWaveProxy();
 
 		SoundWaveScrubber = ISoundGeneratorPtr(new FSoundWaveScrubberGenerator());
 
 		FSoundWaveScrubberGenerator* Scrubber = static_cast<FSoundWaveScrubberGenerator*>(SoundWaveScrubber.Get());
-		Scrubber->Init(SoundWaveProxyPtr, InParams.SampleRate, NumChannels, PlayheadTimeSeconds);
+		Scrubber->Init(SoundWaveProxyRef, InParams.SampleRate, NumChannels, PlayheadTimeSeconds);
 		Scrubber->SetIsScrubbing(bIsScrubbing);
 		Scrubber->SetIsScrubbingWhileStationary(bScrubWhileStationary);
 		Scrubber->SetGrainDurationRange(GrainDurationRange);

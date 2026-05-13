@@ -3,6 +3,7 @@
 #include "MetasoundGeneratorModule.h"
 #include "MetasoundGeneratorModuleImpl.h"
 
+#include "AudioDeviceManager.h"
 #include "Containers/Array.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
@@ -71,6 +72,15 @@ namespace Metasound
 		// at that point the OnChanged delegate ran with no pool to apply to. Re-apply now.
 		Private::ApplyOperatorPoolMaxNumOperators(CVarMetaSoundExperimentalOperatorPoolSetMaxNumOperators.GetValueOnAnyThread());
 
+		PreAudioDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.AddLambda(
+			[WeakPool = OperatorPool.ToWeakPtr()](Audio::FDeviceId /* DeviceId */)
+			{
+				if (TSharedPtr<FOperatorPool> Pool = WeakPool.Pin())
+				{
+					Pool->StopAsyncTasks();
+				}
+			});
+
 #if CSV_PROFILER && !UE_BUILD_SHIPPING && METASOUND_OPERATORCACHEPROFILER_ENABLED
 		CsvEndFrameDelegateHandle = FCsvProfiler::Get()->OnCSVProfileEndFrame().AddLambda([WeakCounterManager = OperatorInstanceCounterManager.ToWeakPtr()]
 		{
@@ -92,6 +102,9 @@ namespace Metasound
 
 	void FMetasoundGeneratorModule::ShutdownModule()
 	{
+		FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.Remove(PreAudioDeviceDestroyedHandle);
+		PreAudioDeviceDestroyedHandle.Reset();
+
 #if CSV_PROFILER && !UE_BUILD_SHIPPING
 		FCsvProfiler::Get()->OnCSVProfileEndFrame().Remove(CsvEndFrameDelegateHandle);
 		CsvEndFrameDelegateHandle.Reset();

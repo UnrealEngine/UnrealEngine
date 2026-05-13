@@ -278,6 +278,34 @@ namespace Metasound
 			// Reset flag to track render cost.
 			bDidWaveRenderThisBlock = false;
 
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+			// Mid-playback hot-reload: if the SoundWave's data has been republished since
+			// playback started, rebind the player to the new snapshot and seek back to where
+			// we were. CurrentSoundWaveData is the snapshot the player is currently rendering.
+			// Skip if the sound naturally finished — re-binding past EOF is pointless.
+			if (bIsPlaying && WaveAsset->IsSoundWaveValid() && CurrentSoundWaveData.IsValid() && ProxyPlayer.IsValid() && !ProxyPlayer->IsFinished())
+			{
+				const TSharedPtr<const FSoundWaveProxy> Proxy = WaveAsset->GetWaveProxy();
+				if (Proxy.IsValid() && !Proxy->IsLatestData(CurrentSoundWaveData.Get()))
+				{
+					const float ResumeTimeSeconds = ProxyPlayer->GetCurrentPlaybackTimeSeconds();
+					const TSharedRef<const FSoundWaveData> NewData = Proxy->GetSoundWaveDataRef();
+					// Only commit the snapshot after SetSoundWave succeeds. On failure, leave
+					// CurrentSoundWaveData unchanged (so the next tick can retry) and clear
+					// bIsPlaying so the operator stops trying to render against a dead player.
+					if (ProxyPlayer->SetSoundWave(NewData))
+					{
+						CurrentSoundWaveData = NewData;
+						ProxyPlayer->SeekToTime(ResumeTimeSeconds);
+					}
+					else
+					{
+						bIsPlaying = false;
+					}
+				}
+			}
+#endif // UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+
 			if (ProxyPlayer.IsValid())
 			{
 				ProxyPlayer->SetSpeed(CalculateSpeedFromPitchShift());
@@ -331,6 +359,8 @@ namespace Metasound
 			ProxyPlayer->Reset(PlayerSettings);
 
 			CurrentWaveAsset = FWaveAsset();
+			// Clear the hot-reload snapshot so the next StartPlaying captures a fresh one.
+			CurrentSoundWaveData.Reset();
 			bIsPlaying = false;
 			bDidWaveRenderThisBlock = false;
 		}
@@ -339,13 +369,9 @@ namespace Metasound
 
 		void ExecuteSubblocks()
 		{
-#if PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
-			// Hot reload sound
-			if (bIsPlaying && WaveAsset->IsSoundWaveValid() && WaveAsset->GetSoundWaveProxy()->TryGetLatest())
-			{
-				StartPlaying();
-			}
-#endif // PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
+			// Hot reload is handled at the top of Execute() via the FSoundWaveProxy broker
+			// (CurrentSoundWaveData / IsLatestData / SetSoundWave), so this used to call into
+			// the now-removed FSoundWaveProxy::TryGetLatest().
 
 			// Parse triggers and render audio
 			int32 PlayTrigIndex = 0;
@@ -502,7 +528,18 @@ namespace Metasound
 		{
 			check(ProxyPlayer.IsValid());
 			CurrentWaveAsset = *WaveAsset;
-			if (ProxyPlayer->SetSoundWave(CurrentWaveAsset.GetSoundWaveProxy()))
+			// Snapshot the SoundWaveData and bind it to the player. Hold the snapshot in
+			// CurrentSoundWaveData so the Execute() hot-reload check can detect a republish
+			// and rebind mid-playback (see UE_USOUNDWAVE_HOT_RELOADING_ENABLED branch).
+			const TSharedPtr<const FSoundWaveProxy> Proxy = CurrentWaveAsset.GetWaveProxy();
+			if (!Proxy.IsValid())
+			{
+				bIsPlaying = false;
+				return false;
+			}
+			const TSharedRef<const FSoundWaveData> NewSoundWaveData = Proxy->GetSoundWaveDataRef();
+			CurrentSoundWaveData = NewSoundWaveData;
+			if (ProxyPlayer->SetSoundWave(NewSoundWaveData))
 			{
 				ProxyPlayer->SetSpeed(CalculateSpeedFromPitchShift());
 				ProxyPlayer->SetLoop(*bLoop, LoopStartTime->GetSeconds(), LoopDuration->GetSeconds());
@@ -541,6 +578,7 @@ namespace Metasound
 		TArray<FName> OutputAudioBufferVertexNames;
 
 		// Internal state
+		TSharedPtr<const FSoundWaveData> CurrentSoundWaveData;
 		bool bIsPlaying = false;
 		bool bDidWaveRenderThisBlock = false;
 		FWaveAsset CurrentWaveAsset;

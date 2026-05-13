@@ -3,41 +3,31 @@
 #include "SoundWaveProxyDecodeCacheDecoder.h"
 #include "SoundWaveProxyDecodeCacheImpl.h"
 
-FSoundWaveProxyDecodeCacheDecoder::FSoundWaveProxyDecodeCacheDecoder(const FSoundWaveProxyRef& InWaveProxy)
+FSoundWaveProxyDecodeCacheDecoder::FSoundWaveProxyDecodeCacheDecoder(const FSoundWaveDataRef& InWaveData)
 {
-	FName Format = InWaveProxy->GetRuntimeFormat();
-	CompressedAudioInfo = TUniquePtr<ICompressedAudioInfo>(IAudioInfoFactoryRegistry::Get().Create(Format, InWaveProxy->GetFName()));
+	FName Format = InWaveData->GetRuntimeFormat();
+	CompressedAudioInfo = TUniquePtr<ICompressedAudioInfo>(IAudioInfoFactoryRegistry::Get().Create(Format, InWaveData->GetFName()));
 	if (!CompressedAudioInfo)
 	{
 		UE_LOGF(LogAudio, Error, "FSoundWaveProxyDecodeCacheDecoder::FSoundWaveProxyDecodeCacheDecoder() Failed to create a compressed audio info struct for format %ls", *Format.ToString());
 	}
 	// Need to do this to make sure the wrapper of concrete implementations functions correctly
-	NumChannels = InWaveProxy->GetNumChannels();
-	NumFramesInWave = InWaveProxy->GetNumFrames();
-	WaveGuid = InWaveProxy->GetSoundWaveData()->GetGUID();
-	SampleRate = InWaveProxy->GetSampleRate();
+	NumChannels = InWaveData->GetNumChannels();
+	NumFramesInWave = InWaveData->GetNumFrames();
+	WaveGuid = InWaveData->GetGUID();
+	WaveName = InWaveData->GetFName();
+	SampleRate = InWaveData->GetSampleRate();
 #if WITH_EDITOR
-	ChunkRevision = InWaveProxy->GetCurrentChunkRevision();
+	ChunkRevision = InWaveData->GetCurrentChunkRevision();
 #endif // #if WITH_EDITOR
-} 
-
-bool FSoundWaveProxyDecodeCacheDecoder::StreamCompressedInfo(USoundWave* Wave, struct FSoundQualityInfo* QualityInfo)
-{
-	if (CompressedAudioInfo)
-	{
-		return CompressedAudioInfo->StreamCompressedInfo(Wave, QualityInfo);
-	}
-	return false;
 }
 
-bool FSoundWaveProxyDecodeCacheDecoder::StreamCompressedInfo(const FSoundWaveProxyPtr& Wave, struct FSoundQualityInfo* QualityInfo)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FSoundWaveProxyDecodeCacheDecoder::FSoundWaveProxyDecodeCacheDecoder(const FSoundWaveProxyRef& InWaveProxy)
+	: FSoundWaveProxyDecodeCacheDecoder(InWaveProxy->GetSoundWaveDataRef())
 {
-	if (CompressedAudioInfo)
-	{
-		return CompressedAudioInfo->StreamCompressedInfo(Wave, QualityInfo);
-	}
-	return false;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FSoundWaveProxyDecodeCacheDecoder::ReadCompressedInfo(const uint8* InSrcBufferData, uint32 InSrcBufferDataSize, struct FSoundQualityInfo* QualityInfo)
 {
@@ -159,22 +149,21 @@ int32 FSoundWaveProxyDecodeCacheDecoder::GetCurrentChunkOffset() const
 	return INDEX_NONE;
 }
 
-const FSoundWaveProxyPtr& FSoundWaveProxyDecodeCacheDecoder::GetStreamingSoundWave() const
-{ 
-	if (CompressedAudioInfo)
-	{
-		return CompressedAudioInfo->GetStreamingSoundWave();
-	}
-	// Return a null/empty reference in case we don't have a CompressedAudioInfo
-	static const FSoundWaveProxyPtr Empty;
-	return Empty;
-}
-
-bool FSoundWaveProxyDecodeCacheDecoder::StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InWaveProxy, struct FSoundQualityInfo* QualityInfo)
+const TSharedPtr<const FSoundWaveData>& FSoundWaveProxyDecodeCacheDecoder::GetStreamingSoundWaveData() const
 {
 	if (CompressedAudioInfo)
 	{
-		return CompressedAudioInfo->StreamCompressedInfoInternal(InWaveProxy, QualityInfo);
+		return CompressedAudioInfo->GetStreamingSoundWaveData();
+	}
+	static const TSharedPtr<const FSoundWaveData> Empty;
+	return Empty;
+}
+
+bool FSoundWaveProxyDecodeCacheDecoder::StreamCompressedInfoInternal(const TSharedRef<const FSoundWaveData>& InWaveData, struct FSoundQualityInfo* QualityInfo)
+{
+	if (CompressedAudioInfo)
+	{
+		return CompressedAudioInfo->StreamCompressedInfo(InWaveData, QualityInfo);
 	}
 	return false;
 }

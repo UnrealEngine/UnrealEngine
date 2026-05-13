@@ -233,6 +233,9 @@ FAudioDeviceManager::~FAudioDeviceManager()
 		// Notify anyone listening to the device manager that we are about to destroy the audio device.
 		for (Audio::FDeviceId DeviceId : DeviceIds)
 		{
+			// Fire pre-destroy first so async tasks (e.g. operator pool removals) can
+			// be drained before OnAudioDeviceDestroyed subscribers attempt pool mutations.
+			FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.Broadcast(DeviceId);
 			FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.Broadcast(DeviceId);
 		}
 	}
@@ -601,6 +604,9 @@ void FAudioDeviceManager::DecrementDevice(Audio::FDeviceId DeviceID, UWorld* InW
 			if (Container.NumberOfHandlesToThisDevice == 1)
 			{
 				bDestroyingDevice = true;
+				// Fire pre-destroy first so async tasks (e.g. operator pool removals) can
+				// be drained before OnAudioDeviceDestroyed subscribers attempt pool mutations.
+				FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.Broadcast(DeviceID);
 				FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.Broadcast(DeviceID);
 
 				// Subsystems deinitialization
@@ -1699,4 +1705,5 @@ FAudioDeviceManager::FAudioDeviceContainer::~FAudioDeviceContainer()
 }
 
 FAudioDeviceManagerDelegates::FOnAudioDeviceCreated FAudioDeviceManagerDelegates::OnAudioDeviceCreated;
+FAudioDeviceManagerDelegates::FOnPreAudioDeviceDestroyed FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed;
 FAudioDeviceManagerDelegates::FOnAudioDeviceDestroyed FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed;
