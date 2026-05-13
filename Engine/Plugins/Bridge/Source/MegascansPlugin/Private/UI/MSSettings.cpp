@@ -39,10 +39,13 @@ void UMaterialPresetsSettings::PostEditChangeProperty(FPropertyChangedEvent& Pro
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	// TODO : Only save the property thats getting changed.
+	// Use ToSoftObjectPath() rather than operator-> so we don't dereference an unset
+	// or unloaded TSoftObjectPtr. An empty path persists when a slot is cleared,
+	// which preserves the "Default material is used if field is left empty" contract.
 	UMaterialAssetSettings* MatOverridePathSettings = GetMutableDefault<UMaterialAssetSettings>();
-	MatOverridePathSettings->MasterMaterial3d = MasterMaterial3d->GetPathName();
-	MatOverridePathSettings->MasterMaterialPlant = MasterMaterialPlant->GetPathName();
-	MatOverridePathSettings->MasterMaterialSurface = MasterMaterialSurface->GetPathName();
+	MatOverridePathSettings->MasterMaterial3d = MasterMaterial3d.ToSoftObjectPath().ToString();
+	MatOverridePathSettings->MasterMaterialPlant = MasterMaterialPlant.ToSoftObjectPath().ToString();
+	MatOverridePathSettings->MasterMaterialSurface = MasterMaterialSurface.ToSoftObjectPath().ToString();
 
 	MatOverridePathSettings->SaveConfig();
 
