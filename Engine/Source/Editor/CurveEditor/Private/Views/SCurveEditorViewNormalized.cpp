@@ -178,11 +178,31 @@ void SCurveEditorViewNormalized::FrameVertical(double InOutputMin, double InOutp
 
 void SCurveEditorViewNormalized::OnCurveListChanged()
 {
-	InternalUpdateViewToTransformCurves();
-	bDrawParamsCacheNeedsRebuild = true;
+	// Init only curves we haven't initialized yet, then drop entries for curves no longer in the view.
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	if (CurveEditor.IsValid())
+	{
+		const TSharedRef<FCurveEditor> CurveEditorRef = CurveEditor.ToSharedRef();
+		for (TPair<FCurveModelID, FCurveInfo>& Entry : CurveInfoByID)
+		{
+			if (!InitializedCurves.Contains(Entry.Key))
+			{
+				RecomputeViewToCurveTransform(CurveEditorRef, Entry.Key, Entry.Value);
+				InitializedCurves.Add(Entry.Key);
+			}
+		}
+	}
+
+	for (auto It = InitializedCurves.CreateIterator(); It; ++It)
+	{
+		if (!CurveInfoByID.Contains(*It))
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
-void SCurveEditorViewNormalized::UpdateViewToTransformCurves(double InputMin, double InputMax) 
+void SCurveEditorViewNormalized::UpdateViewToTransformCurves(double InputMin, double InputMax)
 {
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (!CurveEditor)
@@ -190,30 +210,31 @@ void SCurveEditorViewNormalized::UpdateViewToTransformCurves(double InputMin, do
 		return;
 	}
 
-	for (auto It = CurveInfoByID.CreateIterator(); It; ++It)
+	const TSharedRef<FCurveEditor> CurveEditorRef = CurveEditor.ToSharedRef();
+	for (TPair<FCurveModelID, FCurveInfo>& Entry : CurveInfoByID)
 	{
-		FCurveModel* Curve = CurveEditor->FindCurve(It.Key());
-		if (!ensureAlways(Curve))
-		{
-			continue;
-		}
-		
-		// Consider the whole time range when getting the value range...
-		double MinTime, MaxTime;
-		Curve->GetTimeRange(MinTime, MaxTime);
-		// ... but clamp it to the time range the user has set with the time controller
-		ClampToTimeController(MinTime, MaxTime);
-
-		double CurveOutputMin = 0, CurveOutputMax = 1;
-		Curve->GetValueRange(MinTime, MaxTime, CurveOutputMin, CurveOutputMax);
-
-		const FTransform2d NewViewToCurveTransform = CalculateViewToCurveTransform(CurveOutputMin, CurveOutputMax);
-		if (NewViewToCurveTransform != It->Value.ViewToCurveTransform)
-		{
-			It->Value.ViewToCurveTransform = NewViewToCurveTransform;
-			bDrawParamsCacheNeedsRebuild = true;
-		}
+		RecomputeViewToCurveTransform(CurveEditorRef, Entry.Key, Entry.Value);
 	}
+}
+
+void SCurveEditorViewNormalized::RecomputeViewToCurveTransform(const TSharedRef<FCurveEditor>& CurveEditor, FCurveModelID CurveID, FCurveInfo& CurveInfo)
+{
+	FCurveModel* Curve = CurveEditor->FindCurve(CurveID);
+	if (!ensureAlways(Curve))
+	{
+		return;
+	}
+
+	// Consider the whole time range when getting the value range...
+	double MinTime, MaxTime;
+	Curve->GetTimeRange(MinTime, MaxTime);
+	// ... but clamp it to the time range the user has set with the time controller
+	ClampToTimeController(MinTime, MaxTime);
+
+	double CurveOutputMin = 0, CurveOutputMax = 1;
+	Curve->GetValueRange(MinTime, MaxTime, CurveOutputMin, CurveOutputMax);
+
+	CurveInfo.ViewToCurveTransform = CalculateViewToCurveTransform(CurveOutputMin, CurveOutputMax);
 }
 
 
@@ -223,12 +244,6 @@ void SCurveEditorViewNormalized::Tick(const FGeometry& AllottedGeometry, const d
 	if (CurveEditor.IsValid() && !CurveEditor->AreBoundTransformUpdatesSuppressed())
 	{
 		InternalUpdateViewToTransformCurves();
-	}
-
-	if (bDrawParamsCacheNeedsRebuild)
-	{
-		bDrawParamsCacheNeedsRebuild = false;
-		CheckCacheAndInvalidateIfNeeded();
 	}
 
 	SInteractiveCurveEditorView::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);

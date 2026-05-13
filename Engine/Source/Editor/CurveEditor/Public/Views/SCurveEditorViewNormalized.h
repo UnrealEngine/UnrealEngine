@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "HAL/Platform.h"
 #include "Rendering/RenderingCommon.h"
 #include "Templates/SharedPointer.h"
@@ -57,8 +58,11 @@ protected:
 	UE_API void ClampToTimeController(double& OutMin, double& OutMax) const;
 
 private:
-	/** Set when transforms or curve set change; consumed in Tick. */
-	bool bDrawParamsCacheNeedsRebuild = false;
+	/** Recomputes a single curve's ViewToCurveTransform from its current value range. */
+	void RecomputeViewToCurveTransform(const TSharedRef<FCurveEditor>& CurveEditor, FCurveModelID CurveID, FCurveInfo& CurveInfo);
+
+	/** Curve IDs whose ViewToCurveTransform has been computed at least once. */
+	TSet<FCurveModelID> InitializedCurves;
 };
 
 #undef UE_API
