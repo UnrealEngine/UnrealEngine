@@ -29,6 +29,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Recorder/TakeRecorderSubsystem.h"
 
 // EditorWidgets includes
 #include "SDropTarget.h"
@@ -300,7 +301,9 @@ private:
 			{
 				if (UTakeMetaData* TakeMetaData = OwningSequence->FindMetaData<UTakeMetaData>())
 				{
-					if (TakeMetaData->Recorded())
+					const UTakeRecorderSubsystem* Subsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
+					const bool bRecordIsIntoSequence = Subsystem != nullptr ? Subsystem->GetTakeRecorderMode() == ETakeRecorderMode::RecordIntoSequence : false;
+					if (TakeMetaData->Recorded() && !bRecordIsIntoSequence)
 					{
 						return EVisibility::Hidden;
 					}

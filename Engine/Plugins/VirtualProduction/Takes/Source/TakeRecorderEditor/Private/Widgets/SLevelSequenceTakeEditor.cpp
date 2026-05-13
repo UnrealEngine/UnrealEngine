@@ -391,7 +391,17 @@ void SLevelSequenceTakeEditor::AddDetails(const TPair<const UClass*, TArray<UObj
 		Details->RegisterInstancedCustomPropertyTypeLayout(FName(TEXT("ActorRecordedProperty")), FOnGetPropertyTypeCustomizationInstance::CreateLambda(&MakeShared<FRecordedPropertyCustomization >));
 		Details->SetObjects(Pair.Value);
 
-		Details->SetEnabled(LevelSequenceAttribute.IsSet() && LevelSequenceAttribute.Get()->FindMetaData<UTakeMetaData>() ? !LevelSequenceAttribute.Get()->FindMetaData<UTakeMetaData>()->Recorded() : true);
+		bool bDetailsCanBeEnabled = true;
+		if (ULevelSequence* AttrLevelSequence = LevelSequenceAttribute.IsSet() ? LevelSequenceAttribute.Get() : nullptr)
+		{
+			if (UTakeMetaData* TakeMetaData = AttrLevelSequence->FindMetaData<UTakeMetaData>())
+			{
+				const UTakeRecorderSubsystem* Subsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
+				const bool bRecordIsIntoSequence = Subsystem != nullptr && Subsystem->GetTakeRecorderMode() == ETakeRecorderMode::RecordIntoSequence;
+				bDetailsCanBeEnabled = !TakeMetaData->Recorded() || bRecordIsIntoSequence;
+			}
+		}
+		Details->SetEnabled(bDetailsCanBeEnabled);
 
 		Details->OnFinishedChangingProperties().AddSP(this, &SLevelSequenceTakeEditor::OnDetailsPropertiesChanged);
 		OnDetailsViewAddedEvent.ExecuteIfBound(Details);
