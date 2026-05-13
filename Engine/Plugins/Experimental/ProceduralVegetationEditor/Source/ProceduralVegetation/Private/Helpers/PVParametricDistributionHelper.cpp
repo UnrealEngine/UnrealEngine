@@ -427,12 +427,14 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			}
 			PreviousAcceptedPosition = Pos;
 
+			// Hash-mix loop vars so adjacent (BranchIndex, j) positions cross RandRange buckets instead of clumping.
+			const uint32 SeedHash = HashCombine(HashCombine(GetTypeHash(BranchIndex), GetTypeHash(j)), GetTypeHash(RandomSeed));
 			int32 NumBuds = IndexedRandomIntInclusive(
-				BranchIndex + RandomSeed + 256,
+				static_cast<int32>(SeedHash),
 				MinBudsLeaf,
 				MaxBudsLeaf);
 
-			NumBuds = FMath::Max(NumBuds, 1);
+			NumBuds = FMath::Max(NumBuds, MinBudsLeaf);
 
 			const bool bIsTipInstance =
 				FMath::IsNearlyEqual(AttachmentPointLengthFromRoot, LFRofTip, 0.001f) &&
