@@ -183,7 +183,7 @@ FPlatformMemoryStats FMacPlatformMemory::GetStats()
 
 	// Gather platform memory stats.
 	vm_statistics64 Stats;
-	mach_msg_type_number_t StatsSize = sizeof(Stats);
+	mach_msg_type_number_t StatsSize = HOST_VM_INFO64_COUNT;
 	if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info_t)&Stats, &StatsSize) != KERN_SUCCESS)
 	{
 		UE_LOGF(LogTemp, Warning, "Failed to fetch vm statistics");
@@ -200,7 +200,7 @@ FPlatformMemoryStats FMacPlatformMemory::GetStats()
 
 	// Just get memory information for the process and report the working set instead
 	task_vm_info TaskInfo;
-	mach_msg_type_number_t TaskInfoCount = sizeof(TaskInfo);
+	mach_msg_type_number_t TaskInfoCount = TASK_VM_INFO_COUNT;
 	if (task_info( mach_task_self(), TASK_VM_INFO, (task_info_t)&TaskInfo, &TaskInfoCount ) != KERN_SUCCESS)
 	{
 		UE_LOGF(LogTemp, Warning, "Failed to fetch vm statistics");
