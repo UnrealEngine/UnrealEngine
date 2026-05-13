@@ -551,7 +551,7 @@ bool FVideoDecoderImpl::InternalDecoderCreate()
 		ReplayAccessUnits.Empty();
 		ReplayingAccessUnits.Empty();
 	}
-	bMustBeSuspendedInBackground = ElectraDecodersUtil::GetVariantValueSafeI64(Features, IElectraDecoderFeature::MustBeSuspendedInBackground, 0) != 0;
+	bMustBeSuspendedInBackground = MustSuspendDecodersInBackground(ElectraDecodersUtil::GetVariantValueSafeI64(Features, IElectraDecoderFeature::MustBeSuspendedInBackground, 0) != 0);
 	if (bMustBeSuspendedInBackground)
 	{
 		FGBGHandlers = MakeSharedTS<FFGBGNotificationHandlers>();
